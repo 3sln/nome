@@ -1,0 +1,160 @@
+;; B26 (D1418): the Prince compatibility bridge's rewrite, `nome.prince`.
+;;
+;; THE EXPECTED SHEETS ARE WRITTEN OUT WHOLE, byte for byte, because the
+;; promise is a source-to-source rewrite that keeps everything it does not
+;; rename: a comment, a line break, a space before a `}`. A law that checked
+;; only that `-nome-caption-page` appears somewhere would pass a rewrite that
+;; reflowed the sheet. And each case also says what was REPORTED, in order,
+;; because a diagnostic is half the contract -- asserting only an absence
+;; passes on an empty report (the mutation norm).
+(ns nome.princetest
+  (:require [nome.lang :refer [I32 Cells Blob Bytes new-bytes bytes-len bytes-at]]
+            [nome.test :refer [deftest assert-eq new-cells text-blob]]
+            [nome.port :refer [cells-len cells-at blob-len blob-u8]]
+            [nome.prince :refer [pc-rewrite pc-text pc-prepare pc-row pc-find
+                                 pm-decl pm-at]]
+            [nome.pctable :refer [pc-records pc-rec-role-map pc-rec-profile
+                                  pc-rec-float-placement pc-rec-float-reference]]
+            [kin.lang :refer [defn return let set while if do comment + - * < >= == !=]]))
+
+(defn ^I32 same [^Bytes got ^Blob want]
+  (if (!= (bytes-len got) (blob-len want)) (return 0))
+  (let [^:mut ^I32 i 0]
+    (while (< i (bytes-len got))
+      (do (if (!= (bytes-at got i) (blob-u8 want i)) (return 0))
+          (set i (+ i 1)))))
+  (return 1))
+
+(defn ^I32 rewrites [^Blob src ^I32 style ^Blob want]
+  (comment "1 when the sheet rewrites to `want` exactly.")
+  (let [^Cells seen (new-cells) ^Bytes out (new-bytes) ^Bytes jobs (new-bytes)]
+    (pc-rewrite src style seen out jobs)
+    (return (same out want))))
+
+(defn ^I32 reported [^Blob src]
+  (comment "How many names the sheet reports.")
+  (let [^Cells seen (new-cells) ^Bytes out (new-bytes) ^Bytes jobs (new-bytes)]
+    (pc-rewrite src 0 seen out jobs)
+    (return (cells-len seen))))
+
+(defn ^I32 first-report [^Blob src]
+  (let [^Cells seen (new-cells) ^Bytes out (new-bytes) ^Bytes jobs (new-bytes)]
+    (pc-rewrite src 0 seen out jobs)
+    (if (== (cells-len seen) 0) (return -1))
+    (return (cells-at seen 0))))
+
+(defn ^I32 report-is [^Blob src ^Blob want]
+  (comment "1 when the diagnostics' text is `want` exactly.")
+  (let [^Cells seen (new-cells) ^Bytes out (new-bytes) ^Bytes jobs (new-bytes)
+        ^Bytes text (new-bytes)]
+    (pc-rewrite src 0 seen out jobs)
+    (pc-text seen text)
+    (return (same text want))))
+
+(defn ^I32 jobs-are [^Blob src ^Blob want]
+  (let [^Cells seen (new-cells) ^Bytes out (new-bytes) ^Bytes jobs (new-bytes)]
+    (pc-rewrite src 0 seen out jobs)
+    (return (same jobs want))))
+
+(defn ^I32 record-named [^Blob name]
+  (let [^I32 m (pc-find (pm-decl) name 0 (blob-len name) 0 0)]
+    (if (< m 0) (return -1))
+    (return (pc-row m 0))))
+
+(deftest test-untouched
+  (comment "A sheet with no Prince name is its own bytes, and reports nothing.")
+  (let [^Blob src (text-blob "p { color: red } /* c */ @page { margin: 1in }")]
+    (assert-eq (rewrites src 0 src) 1 "no Prince name: the source")
+    (assert-eq (reported src) 0 "and no report")))
+
+(deftest test-renames
+  (comment "Exact names, unprefixed and prefixed, with comments and spacing kept.")
+  (assert-eq (rewrites (text-blob "/* keep */ p { caption-page: following /* x */ }") 0
+                       (text-blob "/* keep */ p { -nome-caption-page: following /* x */ }")) 1
+             "caption-page, comments kept")
+  (assert-eq (rewrites (text-blob "h1{-prince-bookmark-level:1;-prince-hyphenate-lines:2}") 0
+                       (text-blob "h1{bookmark-level:1;hyphenate-limit-lines:2}")) 1
+             "standardised spellings")
+  (assert-eq (rewrites (text-blob "p{margin-outside:3mm;MARGIN-INSIDE:1cm}") 0
+                       (text-blob "p{-nome-inset-outside:3mm;-nome-inset-inside:1cm}")) 1
+             "binding margins, case folded")
+  (assert-eq (rewrites (text-blob "p{\\2D prince-margin-inside:1em}") 0
+                       (text-blob "p{-nome-inset-inside:1em}")) 1
+             "an escaped name is the name")
+  (assert-eq (rewrites (text-blob "caption-page:all") 1 (text-blob "-nome-caption-page:all")) 1
+             "a style attribute")
+  (assert-eq (rewrites (text-blob "span{float:prince-column-footnote}") 0
+                       (text-blob "span{float:-nome-column-footnote}")) 1
+             "Prince 13's column footnote keyword"))
+
+(deftest test-pdf-at-rule
+  (comment "`@prince-pdf` and its exact descriptors, keywords renamed and an")
+  (comment "`auto` that nome has no word for dropped with its declaration.")
+  (assert-eq (rewrites (text-blob "@prince-pdf { -prince-pdf-page-mode: show-bookmarks; -prince-pdf-duplex: auto }") 0
+                       (text-blob "@-nome-pdf { page-mode: use-outlines;}")) 1
+             "page-mode renamed, duplex auto dropped")
+  (assert-eq (rewrites (text-blob "@-prince-pdf{-prince-pdf-duplex:duplex-flip-long-edge;-prince-pdf-print-scaling:auto;-prince-pdf-paper-tray:pick-tray-by-pdf-size}") 0
+                       (text-blob "@-nome-pdf{duplex:flip-long-edge;print-scaling:app-default;pick-tray-by-size:true}")) 1
+             "duplex, print scaling and paper tray")
+  (assert-eq (rewrites (text-blob "p{-prince-pdf-page-mode:show-bookmarks}") 0
+                       (text-blob "p{-prince-pdf-page-mode:show-bookmarks}")) 1
+             "a descriptor outside the at-rule is left alone"))
+
+(deftest test-column-footnote-pair
+  (comment "Prince 17's two declarations in one rule are nome's one value,")
+  (comment "and neither is reported; split across rules they are both left")
+  (comment "and both reported.")
+  (let [^Blob pair (text-blob "p{float-reference:column;float-placement:footnote}")
+        ^Blob split (text-blob "a{float-reference:column}b{float-placement:footnote}")]
+    (assert-eq (rewrites pair 0 (text-blob "p{float-reference:column;float:-nome-column-footnote}")) 1
+               "the pair becomes -nome-column-footnote")
+    (assert-eq (reported pair) 0 "and reports nothing")
+    (assert-eq (rewrites split 0 split) 1 "split across rules: left")
+    (assert-eq (reported split) 2 "and both reported")
+    (assert-eq (first-report split) (pc-rec-float-reference) "in the order met")
+    (assert-eq (reported (text-blob "p{float-reference:page;float-placement:footnote}")) 2
+               "a page reference is not the pair")))
+
+(deftest test-role-map
+  (comment "The map expands to rules after its at-rule; an entry naming a")
+  (comment "custom type has no nome form, and only then is it reported.")
+  (let [^Blob lossy (text-blob "@prince-pdf{-prince-pdf-role-map: chapter Sect, \"my-note\" Note, x Custom}")
+        ^Blob clean (text-blob "@prince-pdf { -prince-pdf-role-map: aside Note; }")]
+    (assert-eq (rewrites lossy 0 (text-blob "@-nome-pdf{}\nchapter { -nome-pdf-role: Sect }\nmy-note { -nome-pdf-role: Note }")) 1
+               "two entries expanded, the custom one dropped")
+    (assert-eq (first-report lossy) (pc-rec-role-map) "and the role map reported")
+    (assert-eq (rewrites clean 0 (text-blob "@-nome-pdf { }\naside { -nome-pdf-role: Note }")) 1
+               "a whole map")
+    (assert-eq (reported clean) 0 "is not reported")))
+
+(deftest test-reports
+  (comment "Every kind of finding, once each, in the order first met.")
+  (let [^Blob many (text-blob "@page :recto { margin: 1pvw } @media prince { p { color: prince-color(x); inset-inside: 0 } } q { inset-inside: 1px; clear: inside }")]
+    (assert-eq (reported many) 6 "recto, pvw, prince, prince-color, inset-inside, clear: inside")
+    (assert-eq (rewrites many 0 many) 1 "and nothing rewritten"))
+  (assert-eq (report-is (text-blob "p{-prince-float-policy:x}")
+                        (text-blob "-prince-float-policy: unsupported: Require page floats in source order. SPEC 12.2 page-float refinement candidate."))
+             1 "a report's words")
+  (assert-eq (reported (text-blob "a{-prince-float-tail:x}b{-prince-float-tail:y}")) 1 "once per name")
+  (assert-eq (first-report (text-blob "p{inset-inside:1em}")) (record-named (text-blob "inset-inside"))
+             "Prince's positioned inset is not nome's margin")
+  (assert-eq (reported (text-blob "@prince-pdf{-prince-pdf-script:x}")) 1 "a refused descriptor"))
+
+(deftest test-job-settings
+  (comment "What a sheet cannot carry, as settings, and reported.")
+  (assert-eq (jobs-are (text-blob "@prince-pdf{-prince-pdf-profile:\"PDF/A-3b+PDF/UA-1\";-prince-pdf-output-intent:url(fogra.icc)}")
+                       (text-blob "conformance=PDF/A-3b\npdf-ua=yes\noutput-intent=fogra.icc\nextensions=on\n"))
+             1 "profile, output intent, and the extensions the rewrite needs")
+  (assert-eq (jobs-are (text-blob "@prince-pdf{-prince-pdf-profile:\"PDF/X-1a:2003\";-prince-pdf-color-conversion:output-intent} input{-prince-pdf-form:enable}")
+                       (text-blob "pdf-x=PDF/X-1a\ncolor-conversion=cmyk\nforms=interactive\nextensions=on\n"))
+             1 "PDF/X, colour conversion and forms")
+  (assert-eq (jobs-are (text-blob "@prince-pdf{-prince-pdf-profile:\"PDF/A-1u\"}") (text-blob "extensions=on\n"))
+             1 "PDF/A-1 has no level u")
+  (assert-eq (first-report (text-blob "@prince-pdf{-prince-pdf-profile:\"PDF/A-2b\"}")) (pc-rec-profile)
+             "and the profile is reported"))
+
+(deftest test-setting-off
+  (comment "With `prince-compat` off -- the default -- preparation does nothing.")
+  (let [^Cells seen (new-cells) ^Bytes out (new-bytes)]
+    (assert-eq (pc-prepare (text-blob "p{caption-page:all}") 0 seen out) 0 "off: no rewrite")
+    (assert-eq (cells-len seen) 0 "and no report")))

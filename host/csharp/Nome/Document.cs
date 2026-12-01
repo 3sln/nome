@@ -57,6 +57,9 @@ public sealed class Document {
     internal readonly nome.Port.Cells StyleIndex = nome.Port.NewCells();
     internal readonly nome.Port.Cells Cnames = nome.Port.NewCells();
     internal readonly nome.Port.Cells Ctext = nome.Port.NewCells();
+    // The Prince names the bridge reported (B26, `prince-compat`):
+    // `nome.prince`'s record numbers, once each, in the order first met.
+    internal readonly nome.Port.Cells Pcseen = nome.Port.NewCells();
     // The layer rows, their names and their order, PER ORIGIN -- `@layer a` in
     // two sheets of one origin is ONE layer (D199), so a fresh arena per sheet
     // would make them two.
@@ -279,7 +282,7 @@ public sealed class Document {
 
     internal void BuildSheet(nome.StyleSheet s) {
         LayerArenas(s.Origin); var outb=nome.Port.NewBytes();
-        nome.Resolvesheet.RbBuild(s.Src,outb,s.Rules,s.Decls,s.Sels,s.Toks,s.Owner,s.Applies,Cnames,Ctext,Lys[s.Origin],LyText[s.Origin],Cfg.ViewportWidth,Cfg.ViewportHeight,Cfg.DevicePixelRatio,Cfg.RootFontSize,s.Layer,Utf8(s.Media));
+        nome.Resolvesheet.RbBuild(s.Src,outb,s.Rules,s.Decls,s.Sels,s.Toks,s.Owner,s.Applies,Cnames,Ctext,Lys[s.Origin],LyText[s.Origin],Cfg.ViewportWidth,Cfg.ViewportHeight,Cfg.DevicePixelRatio,Cfg.RootFontSize,s.Layer,Utf8(s.Media),Pcseen);
         s.Src=nome.Port.BytesBlob(outb);
     }
 
@@ -783,6 +786,14 @@ public sealed class Document {
         return System.Text.Encoding.UTF8.GetString(nome.Port.BytesBlob(msg));
     }
 
+    /// <summary>The Prince compatibility warning (B26, `pc-text`).</summary>
+    internal string PrinceCompat() {
+        if (nome.Port.CellsLen(Pcseen) == 0) return "";
+        var msg = nome.Port.NewBytes();
+        nome.Prince.PcText(Pcseen, msg);
+        return System.Text.Encoding.UTF8.GetString(nome.Port.BytesBlob(msg));
+    }
+
     /// <summary>The missing-word-list warning (B14/B15, `sr-missing`).</summary>
     internal string MissingSegmentation() {
         var msg = nome.Port.NewBytes();
@@ -1278,7 +1289,7 @@ public sealed class Document {
             var outb = nome.Port.NewBytes();
             istyle.At = nome.Resolvesheet.RbStyleAttr(
                 System.Text.Encoding.UTF8.GetBytes(v), outb, istyle.Rules,
-                istyle.Decls, istyle.Sels, istyle.Toks, Cnames, Ctext);
+                istyle.Decls, istyle.Sels, istyle.Toks, Cnames, Ctext, Pcseen);
             if (istyle.At < 0) {
                 continue;
             }

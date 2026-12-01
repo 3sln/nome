@@ -7,7 +7,9 @@ use crate::nome::cssvalues::*;
 use crate::nome::custom::*;
 use crate::nome::layers::*;
 use crate::nome::media::*;
+use crate::nome::prince::*;
 use crate::nome::resolveplan::*;
+use crate::nome::settings::*;
 use crate::nome::sheet::*;
 use crate::nome::sheetcache::*;
 use crate::nome::shorthand::*;
@@ -47,20 +49,7 @@ pub fn rb_blank(b: &[u8]) -> i32 {
     }
     return 1;
 }
-pub fn rb_style_attr(attr: &[u8], mut out: &mut Vec<u8>, mut rules: &mut crate::port::Cells, mut decls: &mut crate::port::Cells, mut sels: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut cnames: &mut crate::port::Cells, mut ctext: &mut crate::port::Cells) -> i32 {
-    // A `style` ATTRIBUTE's sheet (HK.6; D577, D608, D564, D175): its
-    // bytes tokenized, the shorthand lexicon appended to `out` as to
-    // every sheet's, one declaration-list rule built (`build-style`),
-    // the validity pass every sheet gets, then the shorthands expanded
-    // after it. Answers the rule, or -1 for a blank attribute, which is
-    // no sheet. `out` is the sheet's source from here on. Its custom
-    // properties are keyed in the document's `cnames`/`ctext` like a
-    // sheet's (`cp-scan`, D1404): unkeyed they were dropped, so a
-    // `--x` set only in a `style` attribute reached no `var()` and no
-    // `style()` query.
-    if rb_blank(attr) == 1 {
-        return -1;
-    }
+pub(crate) fn rb_style_body(attr: &[u8], mut out: &mut Vec<u8>, mut rules: &mut crate::port::Cells, mut decls: &mut crate::port::Cells, mut sels: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut cnames: &mut crate::port::Cells, mut ctext: &mut crate::port::Cells) -> i32 {
     css_tokenize(toks, attr);
     rp_copy(out, attr, 0, crate::port::blob_len(attr));
     if syn_base(attr) < 0 {
@@ -76,6 +65,30 @@ pub fn rb_style_attr(attr: &[u8], mut out: &mut Vec<u8>, mut rules: &mut crate::
     cp_scan(cnames, ctext, decls, rules, b, toks);
     sh_expand(rules, decls, &mut crate::port::Cells::new(), toks, b, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
     return at;
+}
+pub fn rb_style_attr(attr: &[u8], mut out: &mut Vec<u8>, mut rules: &mut crate::port::Cells, mut decls: &mut crate::port::Cells, mut sels: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut cnames: &mut crate::port::Cells, mut ctext: &mut crate::port::Cells, mut pcseen: &mut crate::port::Cells) -> i32 {
+    // A `style` ATTRIBUTE's sheet (HK.6; D577, D608, D564, D175): its
+    // bytes tokenized, the shorthand lexicon appended to `out` as to
+    // every sheet's, one declaration-list rule built (`build-style`),
+    // the validity pass every sheet gets, then the shorthands expanded
+    // after it. Answers the rule, or -1 for a blank attribute, which is
+    // no sheet. `out` is the sheet's source from here on. Its custom
+    // properties are keyed in the document's `cnames`/`ctext` like a
+    // sheet's (`cp-scan`, D1404): unkeyed they were dropped, so a
+    // `--x` set only in a `style` attribute reached no `var()` and no
+    // `style()` query.
+    // With `prince-compat` on, its Prince names are rewritten first
+    // (`pc-prepare`, B26) and reported into the document's `pcseen`.
+    if rb_blank(attr) == 1 {
+        return -1;
+    }
+    if sk_prince_compat_on() == 1 {
+        let pre: &mut Vec<u8> = &mut Vec::<u8>::new();
+        if pc_prepare(attr, 1, pcseen, pre) == 1 {
+            return rb_style_body(&(pre)[..], out, rules, decls, sels, toks, cnames, ctext);
+        }
+    }
+    return rb_style_body(attr, out, rules, decls, sels, toks, cnames, ctext);
 }
 pub(crate) fn rb_applies(mut applies: &mut crate::port::Cells, rules: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, mq: &[u8], w: i32, h: i32, dpr: i32, root: i32) -> i32 {
     // Each rule's condition mark against a `w` by `h` page (`md-fill`),
@@ -95,12 +108,23 @@ pub(crate) fn rb_applies(mut applies: &mut crate::port::Cells, rules: &mut crate
     }
     return 0;
 }
-pub fn rb_build(src: &[u8], mut out: &mut Vec<u8>, mut rules: &mut crate::port::Cells, mut decls: &mut crate::port::Cells, mut sels: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut owner: &mut crate::port::Cells, mut applies: &mut crate::port::Cells, mut cnames: &mut crate::port::Cells, mut ctext: &mut crate::port::Cells, mut ly: &mut crate::port::Cells, mut lytext: &mut crate::port::Cells, vw: i32, vh: i32, dpr: i32, root: i32, layer: i32, media: &[u8]) -> i32 {
+pub fn rb_build(src: &[u8], mut out: &mut Vec<u8>, mut rules: &mut crate::port::Cells, mut decls: &mut crate::port::Cells, mut sels: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut owner: &mut crate::port::Cells, mut applies: &mut crate::port::Cells, mut cnames: &mut crate::port::Cells, mut ctext: &mut crate::port::Cells, mut ly: &mut crate::port::Cells, mut lytext: &mut crate::port::Cells, vw: i32, vh: i32, dpr: i32, root: i32, layer: i32, media: &[u8], mut pcseen: &mut crate::port::Cells) -> i32 {
     // A sheet built and its conditions marked against the config's `vw`
     // by `vh` page, the medium before any projection names one; a
     // projection marks them again against its own (`rb-mark`, D1227).
+    // With `prince-compat` on, a sheet the cache does not hold has its
+    // Prince names rewritten before the parse (`pc-prepare`, B26).
     if sc_load(src, out, rules, decls, sels, toks) == 0 {
-        rb_parse(src, out, rules, decls, sels, toks, cnames, ctext);
+        if sk_prince_compat_on() == 1 {
+            let pre: &mut Vec<u8> = &mut Vec::<u8>::new();
+            if pc_prepare(src, 0, pcseen, pre) == 1 {
+                rb_parse(&(pre)[..], out, rules, decls, sels, toks, cnames, ctext);
+            } else {
+                rb_parse(src, out, rules, decls, sels, toks, cnames, ctext);
+            }
+        } else {
+            rb_parse(src, out, rules, decls, sels, toks, cnames, ctext);
+        }
     }
     let b: &[u8] = &(out)[..];
     rb_applies(applies, rules, b, toks, media, vw, vh, dpr, root);

@@ -5457,7 +5457,60 @@ theirs.
 Also refused: executing script in the *input* document, in any form. Prince
 does; nome does not, and §4 is the whole reason.
 
-### 12.4 When a standard lands
+### 12.4 The Prince compatibility bridge
+
+Stylesheets written for Prince are the largest body of paged-media CSS there
+is, and most of what they say nome already does under another name. The bridge
+is **opt-in and one-way**: the `prince-compat` setting (off by default in every
+binding; on implies `extensions`) rewrites a sheet's Prince names to nome's
+before the sheet is prepared, and `nome migrate --from prince` writes the same
+rewrite to a file, so a Prince name is a bridge to nome's name and never a
+second spelling of it. With the setting off nothing is rewritten or reported
+and every output is byte-identical to a build without the bridge.
+
+* **The table governs.** Every name in Prince's published CSS surface is
+  classified once (B26, D1417; `docs/research/data/prince-compat.edn`):
+  `exact` (a lossless rewrite, keyword renames included), `differs`, `refused`
+  (12.3), or `unsupported`. The rewrite is generated from that data
+  (`kin/scripts/princecompat.py` writes `nome.pctable`; `nome.prince` reads it),
+  and so is [the docs table](docs/prince-compat.md). A name is found by its
+  token: a declaration or descriptor name, an at-keyword, a function, a
+  keyword in a property's value, a unit, a pseudo-class or a media type;
+  names and keywords compare decoded and ASCII case-folded, as CSS's do.
+* **Exact names are rewritten, source to source.** The sheet is tokenized,
+  parsed as nome parses it, and only the tokens that spell an exact Prince
+  name are replaced, so everything between them -- comments, white space, the
+  author's formatting -- is kept byte for byte. Both of Prince 17's spellings
+  are read where it has two (`-prince-caption-page` and `caption-page`). A
+  `@prince-pdf` descriptor is renamed only inside that at-rule; a keyword
+  that maps to nome's default (`auto`) drops its declaration. Prince's
+  `inset-inside`/`-outside` are positioned offsets and are **not** nome's
+  binding margins, which are Prince's `margin-inside`/`-outside` (12.2).
+* **Three rewrites are not renames.** `-prince-pdf-role-map` expands to one
+  `key { -nome-pdf-role: Type }` rule per entry, after its at-rule; an entry
+  whose type is not one of ISO 32000-1's standard structure types (Prince
+  writes custom types into a RoleMap; nome writes the standard type
+  directly, 12.2) has no nome form, is dropped, and the role map is reported.
+  Prince 17's column footnote, `float-reference: column` and
+  `float-placement: footnote` declared in one rule, becomes `float:
+  -nome-column-footnote`; split across rules it is not mechanical (the
+  cascade, not the sheet, would pair them), and both are reported. And the
+  five Prince names that are job settings in nome (profile, tagged, output
+  intent, colour conversion, forms) cannot be carried by a sheet: they are
+  reported, and `migrate` prints the settings they correspond to.
+* **Everything else is reported, never silently dropped.** With the setting
+  on, each Prince name a document's sheets use that is not exact -- and is
+  not consumed by one of the rewrites above -- is reported once per document,
+  in the order first met, through the projection's warnings (Go
+  `Projection.PrinceCompat()`, Rust `prince_compat()`, Java `princeCompat()`,
+  C# `PrinceCompat()`, the JS SDK's `engine.princeCompat`, the CLI's `nome:
+  warning: prince-compat:`): the name, its class, nome's nearest name and the
+  table's note. The name itself stays in the sheet, where nome drops it as it
+  drops any name it does not know. A record whose name is not a stylesheet
+  token (script in the input document, a link fragment, `counter()`'s policy
+  argument) is never reported; the docs table says which.
+
+### 12.5 When a standard lands
 
 For anything shipped under §12.2:
 

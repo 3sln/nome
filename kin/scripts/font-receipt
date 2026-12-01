@@ -19,13 +19,14 @@ if __name__=='__main__':
     cases=json.loads((work/'cases.json').read_text())
     settings={}
     for index,(name,ua,medium) in enumerate(cases):
-        if not name.startswith(('extensions-','settings-')):continue
+        if not name.startswith(('extensions-','settings-','prince-compat-')):continue
         pdf=(work/f'rust-{index}.pdf').read_bytes()
         for arm in arms:assert (work/f'{arm}-{index}.pdf').read_bytes()==pdf,(mode,arm,name)
         checked=subprocess.run(['qpdf','--check',str(work/f'rust-{index}.pdf')],capture_output=True)
         assert checked.returncode==0,(name,checked.stdout,checked.stderr)
         settings[name]=hashlib.sha256(pdf).hexdigest()
     assert settings['extensions-off']!=settings['extensions-on'],'extensions must move PDF bytes'
+    assert settings['prince-compat-off']!=settings['prince-compat-on'],'prince-compat must move PDF bytes'
     indices={}
     for index,(name,ua,medium) in enumerate(cases):indices.setdefault(name,index)
     for left,right in [('settings-base','settings-two'),('settings-base','settings-four'),('settings-two','settings-fold'),('settings-fold','settings-fold-short'),('settings-base','settings-long'),('settings-long','settings-short')]:

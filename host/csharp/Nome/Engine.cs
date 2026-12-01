@@ -246,6 +246,18 @@ public sealed class Engine {
                     return outp;
                 }
                 throw Refused(value, "forms setting", "static, interactive");
+            // B26 (SPEC 12.4): Prince's names through the compatibility
+            // bridge; on implies `extensions` (kin's `sk-extensions-on`).
+            case "prince-compat":
+                if (value == "on") {
+                    outp[nome.Settings.SkPrinceCompat()] = 1;
+                    return outp;
+                }
+                if (value == "off") {
+                    outp[nome.Settings.SkPrinceCompat()] = 0;
+                    return outp;
+                }
+                throw Refused(value, "prince-compat setting", "on, off");
             case "extensions":
                 if (value == "on") {
                     outp[nome.Settings.SkExtensions()] = nome.Extension.XnOn();
@@ -277,7 +289,7 @@ public sealed class Engine {
             }
             throw new System.ArgumentException("`" + name + "` is not a setting " +
                 "nome has. It has: conformance, pdf-ua, duplex, imposition, " +
-                "extensions, n-up, font-sources, forms, encryption, user-password, " +
+                "extensions, prince-compat, n-up, font-sources, forms, encryption, user-password, " +
                 "owner-password, permissions, factur-x, object-streams, output-format, raster-dpi, svg-text.");
         }
 
@@ -881,6 +893,7 @@ public sealed class Engine {
         if (p.Missing > 0) p.MissingText = d.MissingText(info);
         p.MissingHyphenationText = d.MissingHyphenation();
         p.MissingSegmentationText = d.MissingSegmentation();
+        p.PrinceCompatText = d.PrinceCompat();
         if (svgRequest==1) p.PrepareSVG(this,d);
         return p;
     }

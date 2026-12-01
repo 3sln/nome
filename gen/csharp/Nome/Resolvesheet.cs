@@ -38,20 +38,7 @@ public static class Resolvesheet {
         }
         return 1;
     }
-    public static int RbStyleAttr(byte[] attr, nome.Port.Bytes @out, nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells sels, nome.Port.Cells toks, nome.Port.Cells cnames, nome.Port.Cells ctext) {
-        // A `style` ATTRIBUTE's sheet (HK.6; D577, D608, D564, D175): its
-        // bytes tokenized, the shorthand lexicon appended to `out` as to
-        // every sheet's, one declaration-list rule built (`build-style`),
-        // the validity pass every sheet gets, then the shorthands expanded
-        // after it. Answers the rule, or -1 for a blank attribute, which is
-        // no sheet. `out` is the sheet's source from here on. Its custom
-        // properties are keyed in the document's `cnames`/`ctext` like a
-        // sheet's (`cp-scan`, D1404): unkeyed they were dropped, so a
-        // `--x` set only in a `style` attribute reached no `var()` and no
-        // `style()` query.
-        if (RbBlank(attr) == 1) {
-            return -1;
-        }
+    internal static int RbStyleBody(byte[] attr, nome.Port.Bytes @out, nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells sels, nome.Port.Cells toks, nome.Port.Cells cnames, nome.Port.Cells ctext) {
         Csstokens.CssTokenize(toks, attr);
         Resolveplan.RpCopy(@out, attr, 0, nome.Port.BlobLen(attr));
         if (Shorthand.SynBase(attr) < 0) {
@@ -67,6 +54,30 @@ public static class Resolvesheet {
         Custom.CpScan(cnames, ctext, decls, rules, b, toks);
         Shorthand.ShExpand(rules, decls, nome.Port.NewCells(), toks, b, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
         return at;
+    }
+    public static int RbStyleAttr(byte[] attr, nome.Port.Bytes @out, nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells sels, nome.Port.Cells toks, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Cells pcseen) {
+        // A `style` ATTRIBUTE's sheet (HK.6; D577, D608, D564, D175): its
+        // bytes tokenized, the shorthand lexicon appended to `out` as to
+        // every sheet's, one declaration-list rule built (`build-style`),
+        // the validity pass every sheet gets, then the shorthands expanded
+        // after it. Answers the rule, or -1 for a blank attribute, which is
+        // no sheet. `out` is the sheet's source from here on. Its custom
+        // properties are keyed in the document's `cnames`/`ctext` like a
+        // sheet's (`cp-scan`, D1404): unkeyed they were dropped, so a
+        // `--x` set only in a `style` attribute reached no `var()` and no
+        // `style()` query.
+        // With `prince-compat` on, its Prince names are rewritten first
+        // (`pc-prepare`, B26) and reported into the document's `pcseen`.
+        if (RbBlank(attr) == 1) {
+            return -1;
+        }
+        if (Settings.SkPrinceCompatOn() == 1) {
+            nome.Port.Bytes pre = nome.Port.NewBytes();
+            if (Prince.PcPrepare(attr, 1, pcseen, pre) == 1) {
+                return RbStyleBody(nome.Port.BytesBlob(pre), @out, rules, decls, sels, toks, cnames, ctext);
+            }
+        }
+        return RbStyleBody(attr, @out, rules, decls, sels, toks, cnames, ctext);
     }
     internal static int RbApplies(nome.Port.Cells applies, nome.Port.Cells rules, byte[] b, nome.Port.Cells toks, byte[] mq, int w, int h, int dpr, int root) {
         // Each rule's condition mark against a `w` by `h` page (`md-fill`),
@@ -86,12 +97,23 @@ public static class Resolvesheet {
         }
         return 0;
     }
-    public static int RbBuild(byte[] src, nome.Port.Bytes @out, nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells sels, nome.Port.Cells toks, nome.Port.Cells owner, nome.Port.Cells applies, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Cells ly, nome.Port.Cells lytext, int vw, int vh, int dpr, int root, int layer, byte[] media) {
+    public static int RbBuild(byte[] src, nome.Port.Bytes @out, nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells sels, nome.Port.Cells toks, nome.Port.Cells owner, nome.Port.Cells applies, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Cells ly, nome.Port.Cells lytext, int vw, int vh, int dpr, int root, int layer, byte[] media, nome.Port.Cells pcseen) {
         // A sheet built and its conditions marked against the config's `vw`
         // by `vh` page, the medium before any projection names one; a
         // projection marks them again against its own (`rb-mark`, D1227).
+        // With `prince-compat` on, a sheet the cache does not hold has its
+        // Prince names rewritten before the parse (`pc-prepare`, B26).
         if (Sheetcache.ScLoad(src, @out, rules, decls, sels, toks) == 0) {
-            RbParse(src, @out, rules, decls, sels, toks, cnames, ctext);
+            if (Settings.SkPrinceCompatOn() == 1) {
+                nome.Port.Bytes pre = nome.Port.NewBytes();
+                if (Prince.PcPrepare(src, 0, pcseen, pre) == 1) {
+                    RbParse(nome.Port.BytesBlob(pre), @out, rules, decls, sels, toks, cnames, ctext);
+                } else {
+                    RbParse(src, @out, rules, decls, sels, toks, cnames, ctext);
+                }
+            } else {
+                RbParse(src, @out, rules, decls, sels, toks, cnames, ctext);
+            }
         }
         byte[] b = nome.Port.BytesBlob(@out);
         RbApplies(applies, rules, b, toks, media, vw, vh, dpr, root);

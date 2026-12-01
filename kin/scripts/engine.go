@@ -2544,6 +2544,53 @@ func main() {
         cfg.Setting("extensions","off").Setting("pdf-ua","no");nomeapi.New(cfg)
     }
 
+    // B26 (D1418, SPEC 12.4): the Prince compatibility bridge. With
+    // `prince-compat` on, a Prince sheet's exact names are rewritten at sheet
+    // preparation (authored, style attribute and fetched sheets alike), the
+    // setting implies `extensions`, and every Prince name nome does not map
+    // is reported once on the projection. Off, the same document is what it
+    // always was: Prince's names are unknown and nothing is reported.
+    {
+        on:=func() (eng *nomeapi.Engine, why string) {
+            defer func(){if r:=recover();r!=nil{why=fmt.Sprint(r)}}()
+            cfg:=nomeapi.NewConfig();cfg.Setting("prince-compat","on");return nomeapi.New(cfg),""
+        }
+        e,why:=on()
+        check("B26 prince-compat: the setting exists",why,"")
+        if e!=nil {
+            off:=nomeapi.New(nomeapi.NewConfig())
+            med:=nomeapi.Medium{Inline:12800,FirstRoom:12800,NextRoom:12800}
+            src:=`<style>@prince-pdf{-prince-pdf-page-mode:show-bookmarks;-prince-pdf-duplex:duplex-flip-long-edge;-prince-pdf-role-map:aside Note, x Custom}
+                table{caption-page:following}#x{margin-inside:17px;-prince-float-policy:in-order}#y{inset-inside:3px;-prince-float-policy:normal}
+                .fr{float-reference:column;float-placement:footnote}.p13{float:prince-column-footnote}.split{float-placement:footnote}</style>
+                <table id=t><caption>c</caption></table><p id=x>x</p><p id=y>y</p><aside id=a>a</aside>
+                <p>a<span id=fr class=fr>n</span><span id=p13 class=p13>m</span><span id=s class=split>o</span><span id=st style="margin-outside:5px">q</span></p>`
+            value:=func(eng *nomeapi.Engine, id, prop string) string { d:=eng.Expand(src);d.Resolve(eng);return d.Value(byID(d,id),prop) }
+            check("B26 prince-compat: margin-inside is -nome-inset-inside",value(e,"x","-nome-inset-inside")+" | "+value(off,"x","-nome-inset-inside"),"17px | ")
+            check("B26 prince-compat: caption-page is -nome-caption-page",value(e,"t","-nome-caption-page")+" | "+value(off,"t","-nome-caption-page"),"following | ")
+            check("B26 prince-compat: a style attribute is rewritten",value(e,"st","-nome-inset-outside"),"5px")
+            check("B26 prince-compat: Prince 17's column footnote pair and Prince 13's keyword",value(e,"fr","float")+" "+value(e,"p13","float")+" "+value(e,"s","float")+" | "+value(off,"p13","float"),"-nome-column-footnote -nome-column-footnote none | none")
+            check("B26 prince-compat: the role map is per-element -nome-pdf-role",value(e,"a","-nome-pdf-role")+" | "+value(off,"a","-nome-pdf-role"),"Note | ")
+            check("B26 prince-compat: implies extensions",func() string { d:=e.Expand(`<p id=n style="-nome-inset-inside:9px">n</p>`);return d.Value(byID(d,"n"),"-nome-inset-inside") }(),"9px")
+            pdf:=e.Render(src,med);plain:=off.Render(src,med)
+            check("B26 prince-compat: @prince-pdf reaches the catalog",fmt.Sprint(bytes.Contains(pdf,[]byte("/PageMode /UseOutlines")),bytes.Contains(pdf,[]byte("/Duplex /DuplexFlipLongEdge")))+" | "+fmt.Sprint(bytes.Contains(plain,[]byte("/PageMode")),bytes.Contains(plain,[]byte("/Duplex"))),"true true | false false")
+            report:=func(eng *nomeapi.Engine, s string) string { d:=eng.Expand(s);d.Resolve(eng);return eng.Project(d,med).PrinceCompat() }
+            names:=func(text string) string { var out []string;for _,l:=range strings.Split(text,"\n") {if l!="" {out=append(out,strings.SplitN(l,":",2)[0])}};return strings.Join(out,",") }
+            // Once each in the order met: the role map's custom type, the
+            // float policy twice, Prince's positioned inset, and the lone
+            // float-placement; none of the mapped names.
+            check("B26 prince-compat: every unmapped name, once, in order",names(report(e,src)),"-prince-pdf-role-map,-prince-float-policy,inset-inside,float-placement")
+            check("B26 prince-compat: a report says the class and the note",strings.SplitN(strings.Split(report(e,src),"\n")[2],"NOT",2)[0],"inset-inside: unsupported: In Prince these are inside/outside OFFSETS of positioned elements, ")
+            check("B26 prince-compat: off reports nothing",report(off,src),"")
+            check("B26 prince-compat: a fetched sheet is rewritten and reported",func() string {
+                cfg:=nomeapi.NewConfig();cfg.Setting("prince-compat","on")
+                cfg.Resolver("mem",func(u string) resources.Outcome {return resources.Outcome{Kind:resources.Found,Bytes:[]byte(`#f{margin-inside:23px;-prince-text-replace:"a" "b"}`)}})
+                eng:=nomeapi.New(cfg);linked:=`<link rel=stylesheet href="mem:prince"><p id=f>x</p>`;d:=eng.Expand(linked);d.Resolve(eng)
+                return d.Value(byID(d,"f"),"-nome-inset-inside")+" "+names(eng.Project(d,med).PrinceCompat())
+            }(),"23px -prince-text-replace")
+        }
+    }
+
     // D1412 binding-relative insets (SPEC 12.2, the `extensions` flag on):
     // `-nome-inset-inside`/`-outside` are a block-level box's margins on the
     // binding edge of each page it is laid out on and on the edge away from

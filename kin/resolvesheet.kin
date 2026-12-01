@@ -1,7 +1,7 @@
 ;; Fetched stylesheet preparation is the same pipeline as an authored sheet.
 ;; Hosts bind the source and native arena fields; every ordering decision is here.
 (ns nome.resolvesheet
-  (:require [nome.lang :refer [I32 Blob Cells Bytes new-cells bytes-len bytes-push bytes-blob]]
+  (:require [nome.lang :refer [I32 Blob Cells Bytes new-cells new-bytes bytes-len bytes-push bytes-blob]]
             [nome.port :refer [cells-len cells-at cells-set cells-push cells-drop blob-len blob-u8]]
             [nome.media :refer [md-fill]]
             [nome.cssvalues :refer [ctx-fill]]
@@ -15,6 +15,8 @@
             [nome.sheetcache :refer [sc-load]]
             [nome.conds :refer [cd-mark]]
             [nome.layers :refer [ly-scan]]
+            [nome.prince :refer [pc-prepare]]
+            [nome.settings :refer [sk-prince-compat-on]]
             [kin.lang :refer [defn return let set while if do comment + < > <= == != and]]))
 
 (defn ^:pub ^I32 rb-parse [^Blob src ^:mut ^Bytes out ^:mut ^Cells rules ^:mut ^Cells decls
@@ -48,20 +50,9 @@
         (set i (+ i 1)))))
   (return 1))
 
-(defn ^:pub ^I32 rb-style-attr [^Blob attr ^:mut ^Bytes out ^:mut ^Cells rules ^:mut ^Cells decls
-                               ^:mut ^Cells sels ^:mut ^Cells toks
-                               ^:mut ^Cells cnames ^:mut ^Cells ctext]
-  (comment "A `style` ATTRIBUTE's sheet (HK.6; D577, D608, D564, D175): its")
-  (comment "bytes tokenized, the shorthand lexicon appended to `out` as to")
-  (comment "every sheet's, one declaration-list rule built (`build-style`),")
-  (comment "the validity pass every sheet gets, then the shorthands expanded")
-  (comment "after it. Answers the rule, or -1 for a blank attribute, which is")
-  (comment "no sheet. `out` is the sheet's source from here on. Its custom")
-  (comment "properties are keyed in the document's `cnames`/`ctext` like a")
-  (comment "sheet's (`cp-scan`, D1404): unkeyed they were dropped, so a")
-  (comment "`--x` set only in a `style` attribute reached no `var()` and no")
-  (comment "`style()` query.")
-  (if (== (rb-blank attr) 1) (return -1))
+(defn ^I32 rb-style-body [^Blob attr ^:mut ^Bytes out ^:mut ^Cells rules ^:mut ^Cells decls
+                          ^:mut ^Cells sels ^:mut ^Cells toks
+                          ^:mut ^Cells cnames ^:mut ^Cells ctext]
   (css-tokenize toks attr)
   (rp-copy out attr 0 (blob-len attr))
   (if (< (syn-base attr) 0)
@@ -75,6 +66,28 @@
     (sh-expand rules decls (new-cells) toks b (new-cells) (new-cells) (new-cells)
                (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))
     (return at)))
+
+(defn ^:pub ^I32 rb-style-attr [^Blob attr ^:mut ^Bytes out ^:mut ^Cells rules ^:mut ^Cells decls
+                               ^:mut ^Cells sels ^:mut ^Cells toks
+                               ^:mut ^Cells cnames ^:mut ^Cells ctext ^:mut ^Cells pcseen]
+  (comment "A `style` ATTRIBUTE's sheet (HK.6; D577, D608, D564, D175): its")
+  (comment "bytes tokenized, the shorthand lexicon appended to `out` as to")
+  (comment "every sheet's, one declaration-list rule built (`build-style`),")
+  (comment "the validity pass every sheet gets, then the shorthands expanded")
+  (comment "after it. Answers the rule, or -1 for a blank attribute, which is")
+  (comment "no sheet. `out` is the sheet's source from here on. Its custom")
+  (comment "properties are keyed in the document's `cnames`/`ctext` like a")
+  (comment "sheet's (`cp-scan`, D1404): unkeyed they were dropped, so a")
+  (comment "`--x` set only in a `style` attribute reached no `var()` and no")
+  (comment "`style()` query.")
+  (comment "With `prince-compat` on, its Prince names are rewritten first")
+  (comment "(`pc-prepare`, B26) and reported into the document's `pcseen`.")
+  (if (== (rb-blank attr) 1) (return -1))
+  (if (== (sk-prince-compat-on) 1)
+    (let [^Bytes pre (new-bytes)]
+      (if (== (pc-prepare attr 1 pcseen pre) 1)
+        (return (rb-style-body (bytes-blob pre) out rules decls sels toks cnames ctext)))))
+  (return (rb-style-body attr out rules decls sels toks cnames ctext)))
 
 (defn ^I32 rb-applies [^:mut ^Cells applies ^Cells rules ^Blob b ^Cells toks
                        ^Blob mq ^I32 w ^I32 h ^I32 dpr ^I32 root]
@@ -96,12 +109,19 @@
 (defn ^:pub ^I32 rb-build [^Blob src ^:mut ^Bytes out ^:mut ^Cells rules ^:mut ^Cells decls
                           ^:mut ^Cells sels ^:mut ^Cells toks ^:mut ^Cells owner ^:mut ^Cells applies
                           ^:mut ^Cells cnames ^:mut ^Cells ctext ^:mut ^Cells ly ^:mut ^Cells lytext
-                          ^I32 vw ^I32 vh ^I32 dpr ^I32 root ^I32 layer ^Blob media]
+                          ^I32 vw ^I32 vh ^I32 dpr ^I32 root ^I32 layer ^Blob media ^:mut ^Cells pcseen]
   (comment "A sheet built and its conditions marked against the config's `vw`")
   (comment "by `vh` page, the medium before any projection names one; a")
   (comment "projection marks them again against its own (`rb-mark`, D1227).")
+  (comment "With `prince-compat` on, a sheet the cache does not hold has its")
+  (comment "Prince names rewritten before the parse (`pc-prepare`, B26).")
   (if (== (sc-load src out rules decls sels toks) 0)
-    (rb-parse src out rules decls sels toks cnames ctext))
+    (if (== (sk-prince-compat-on) 1)
+      (let [^Bytes pre (new-bytes)]
+        (if (== (pc-prepare src 0 pcseen pre) 1)
+          (rb-parse (bytes-blob pre) out rules decls sels toks cnames ctext)
+          (rb-parse src out rules decls sels toks cnames ctext)))
+      (rb-parse src out rules decls sels toks cnames ctext)))
   (let [^Blob b (bytes-blob out)]
     (rb-applies applies rules b toks media vw vh dpr root)
     (ly-scan ly lytext owner rules b toks layer))

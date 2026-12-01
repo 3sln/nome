@@ -109,6 +109,14 @@ public sealed class Projection {
     // the text first has them; that text breaks only where UAX #14 or
     // `overflow-wrap` lets it. Thai's is built in. "" when none.
     public string MissingSegmentation() { return MissingSegmentationText; }
+    internal string PrinceCompatText = "";
+    // The Prince compatibility warning (B26, SPEC 12.4): with the
+    // `prince-compat` setting on, each Prince name the document's sheets use
+    // that nome does not map exactly -- one that differs, is refused (SPEC
+    // 12.3) or is unsupported -- once, in the order first met, a line each:
+    // the name, its class, nome's nearest name and the mapping table's note
+    // (docs/prince-compat.md). "" when none, and always with it off.
+    public string PrinceCompat() { return PrinceCompatText; }
     /// TWO IS THE FLOOR: settling is a cycle of length one.
     public int Rounds() { return rounds; }
     /// Whether it settled rather than cycled -- ambiguous, not runaway.

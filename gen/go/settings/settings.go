@@ -59,8 +59,12 @@ func SkSvgText() int32 {
 	return 11
 }
 
-func SkKinds() int32 {
+func SkPrinceCompat() int32 {
 	return 12
+}
+
+func SkKinds() int32 {
+	return 13
 }
 
 func SkMostUp() int32 {
@@ -142,6 +146,9 @@ func SkMost(kind int32) int32 {
 	if kind == SkRasterDpi() {
 		return 2400
 	}
+	if kind == SkPrinceCompat() {
+		return 1
+	}
 	return -1
 }
 
@@ -185,8 +192,18 @@ func SkClaim() int32 {
 	return conform.CnClaim(SkOf(SkProfilePart()), SkOf(SkProfileLevel()), SkOf(SkProfileUa()))
 }
 
+func SkPrinceCompatOn() int32 {
+	// 1 when Prince's names are read through the bridge (B26).
+	return SkOf(SkPrinceCompat())
+}
+
 func SkExtensionsOn() int32 {
-	// SPEC §12.2's flag, as `nome.extension` wants it.
+	// SPEC §12.2's flag, as `nome.extension` wants it. `prince-compat`
+	// implies it (SPEC 12.4): the bridge rewrites `@prince-pdf` to
+	// `@-nome-pdf`, which the flag off would drop again.
+	if SkOf(SkPrinceCompat()) == 1 {
+		return extension.XnOn()
+	}
 	return SkOf(SkExtensions())
 }
 

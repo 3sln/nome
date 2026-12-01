@@ -42,8 +42,11 @@ pub fn sk_raster_dpi() -> i32 {
 pub fn sk_svg_text() -> i32 {
     return 11;
 }
-pub fn sk_kinds() -> i32 {
+pub fn sk_prince_compat() -> i32 {
     return 12;
+}
+pub fn sk_kinds() -> i32 {
+    return 13;
 }
 pub fn sk_most_up() -> i32 {
     // The most page boxes nome will put on one side of a sheet, which
@@ -122,6 +125,9 @@ pub fn sk_most(kind: i32) -> i32 {
     if kind == sk_raster_dpi() {
         return 2400;
     }
+    if kind == sk_prince_compat() {
+        return 1;
+    }
     return -1;
 }
 pub fn sk_holds(kind: i32, value: i32) -> i32 {
@@ -160,8 +166,17 @@ pub fn sk_claim() -> i32 {
     // the claim they mean.
     return cn_claim(sk_of(sk_profile_part()), sk_of(sk_profile_level()), sk_of(sk_profile_ua()));
 }
+pub fn sk_prince_compat_on() -> i32 {
+    // 1 when Prince's names are read through the bridge (B26).
+    return sk_of(sk_prince_compat());
+}
 pub fn sk_extensions_on() -> i32 {
-    // SPEC §12.2's flag, as `nome.extension` wants it.
+    // SPEC §12.2's flag, as `nome.extension` wants it. `prince-compat`
+    // implies it (SPEC 12.4): the bridge rewrites `@prince-pdf` to
+    // `@-nome-pdf`, which the flag off would drop again.
+    if sk_of(sk_prince_compat()) == 1 {
+        return xn_on();
+    }
     return sk_of(sk_extensions());
 }
 pub fn sk_forms_on() -> i32 {

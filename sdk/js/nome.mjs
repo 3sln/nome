@@ -608,6 +608,8 @@ export class Engine {
           // B15's warning, as the native hosts' projections carry it.
           this.missingHyphenation=this._nome._said(this._x.nome_projection_missing_hyphenation(projection));
           this.missingSegmentation=this._nome._said(this._x.nome_projection_missing_segmentation(projection));
+          // B26's warning: the Prince names nome does not map, with prince-compat on.
+          this.princeCompat=this._nome._said(this._x.nome_projection_prince_compat(projection));
           if (await supplyRenderAssets(this, doc) > 0) {
             this._x.nome_projection_drop(projection);
             projection = -1;

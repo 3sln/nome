@@ -268,6 +268,18 @@ public final class Engine {
                     return out;
                 }
                 throw refused(value, "forms setting", "static, interactive");
+            // B26 (SPEC 12.4): Prince's names through the compatibility
+            // bridge; on implies `extensions` (kin's `sk-extensions-on`).
+            case "prince-compat":
+                if (value.equals("on")) {
+                    out.put(nome.Settings.skPrinceCompat(), 1);
+                    return out;
+                }
+                if (value.equals("off")) {
+                    out.put(nome.Settings.skPrinceCompat(), 0);
+                    return out;
+                }
+                throw refused(value, "prince-compat setting", "on, off");
             case "extensions":
                 if (value.equals("on")) {
                     out.put(nome.Settings.skExtensions(),
@@ -301,7 +313,7 @@ public final class Engine {
             }
             throw new IllegalArgumentException("`" + name + "` is not a setting "
                 + "nome has. It has: conformance, pdf-ua, duplex, imposition, "
-                + "extensions, n-up, font-sources, forms, encryption, user-password, "
+                + "extensions, prince-compat, n-up, font-sources, forms, encryption, user-password, "
                 + "owner-password, permissions, factur-x, object-streams, output-format, raster-dpi, svg-text.");
         }
 
@@ -760,6 +772,7 @@ public final class Engine {
         if (p.missing > 0) p.missingText = d.missingText(info);
         p.missingHyphenation = d.missingHyphenation();
         p.missingSegmentation = d.missingSegmentation();
+        p.princeCompat = d.princeCompat();
         if (svgRequest==1) p.prepareSVG(this,d);
         return p;
     }

@@ -33,6 +33,7 @@ import (
 	"nome/layers"
 	"nome/resolveloop"
 	"nome/resolveplan"
+	"nome/prince"
 	"nome/resolvesheet"
 	"nome/substitute"
 	"nome/unitfaces"
@@ -97,6 +98,9 @@ type Document struct {
 	styleIndex *port.Cells
 	cnames     *port.Cells
 	ctext      *port.Cells
+	// pcseen is the Prince names the bridge reported (B26, `prince-compat`):
+	// `nome.prince`'s record numbers, once each, in the order first met.
+	pcseen *port.Cells
 	lys        map[int32]*port.Cells
 	// pstyle is the cascade's answer for a PSEUDO-ELEMENT, by its code --
 	// one arena each, filled on demand by `cw-pseudo`. A pseudo-element's
@@ -1398,6 +1402,15 @@ func (d *Document) addSheet(e *Engine, src []byte, origin, ctx int32) *Sheet {
 	return s
 }
 
+// princeSeen is the document's record of reported Prince names, made on
+// first use: both constructors leave it nil.
+func (d *Document) princeSeen() *port.Cells {
+	if d.pcseen == nil {
+		d.pcseen = port.NewCells()
+	}
+	return d.pcseen
+}
+
 // buildSheet is everything that happens to a sheet's bytes, split out
 // because the resolve phase does it to a placeholder that is ALREADY in the
 // list -- appending it there would put a linked sheet after every inline one
@@ -1405,7 +1418,7 @@ func (d *Document) addSheet(e *Engine, src []byte, origin, ctx int32) *Sheet {
 func (d *Document) buildSheet(e *Engine, s *Sheet) {
 	d.layerArenas(s.Origin)
 	out := port.NewBytes()
-	resolvesheet.RbBuild(s.Src, out, s.Rules, s.Decls, s.Sels, s.Toks, s.Owner, s.Applies, d.cnames, d.ctext, d.lys[s.Origin], d.lyText[s.Origin], d.cfg.ViewportWidth, d.cfg.ViewportHeight, d.cfg.DevicePixelRatio, d.cfg.RootFontSize, s.Layer, []byte(s.Media))
+	resolvesheet.RbBuild(s.Src, out, s.Rules, s.Decls, s.Sels, s.Toks, s.Owner, s.Applies, d.cnames, d.ctext, d.lys[s.Origin], d.lyText[s.Origin], d.cfg.ViewportWidth, d.cfg.ViewportHeight, d.cfg.DevicePixelRatio, d.cfg.RootFontSize, s.Layer, []byte(s.Media), d.princeSeen())
 	s.Src = out.V
 }
 
@@ -1484,7 +1497,7 @@ func (e *Engine) cascadeOnce(d *Document) {
 			Inline: true}
 		out := port.NewBytes()
 		is.at = resolvesheet.RbStyleAttr([]byte(v), out,
-			is.Rules, is.Decls, is.Sels, is.Toks, d.cnames, d.ctext)
+			is.Rules, is.Decls, is.Sels, is.Toks, d.cnames, d.ctext, d.princeSeen())
 		if is.at < 0 {
 			continue
 		}
@@ -2659,6 +2672,8 @@ type Projection struct {
 	missingHyphenation string
 	// missingSegmentation is the same warning for word lists (B14/B15).
 	missingSegmentation string
+	// princeCompat is the Prince compatibility warning (B26).
+	princeCompat string
 }
 
 // pageGeo is one cell of the geometry row a page reads: the first page's, else
@@ -2756,6 +2771,17 @@ func (p *Projection) MissingHyphenation() string {
 // `overflow-wrap` lets it. Thai's is built in. "" when nothing is missing.
 func (p *Projection) MissingSegmentation() string {
 	return p.missingSegmentation
+}
+
+// PrinceCompat is the Prince compatibility warning (B26, SPEC 12.4): with
+// the `prince-compat` setting on, each Prince name the document's sheets use
+// that nome does not map exactly -- one that differs, is refused (SPEC 12.3)
+// or is unsupported -- once, in the order first met, a line each: the name,
+// its class, nome's nearest name and the mapping table's note
+// (docs/prince-compat.md). "" when there is none, and always with the
+// setting off.
+func (p *Projection) PrinceCompat() string {
+	return p.princeCompat
 }
 
 // MissingGlyphText is the same warning in words, for a log: each character
@@ -3081,6 +3107,11 @@ func (e *Engine) projectOnce(d *Document, m Medium) *Projection {
 	segs := port.NewBytes()
 	if segreg.SrMissing(d.Nodes, d.Text, segs) > 0 {
 		p.missingSegmentation = string(segs.V)
+	}
+	if d.pcseen != nil && port.CellsLen(d.pcseen) > 0 {
+		words := port.NewBytes()
+		prince.PcText(d.pcseen, words)
+		p.princeCompat = string(words.V)
 	}
 	if emitfile.EfSvgRequest(imgs, d.cssImageTable()) == 1 {
 		p.prepareSVG(e, d, faces, fdesc, fspan)

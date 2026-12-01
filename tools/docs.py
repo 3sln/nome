@@ -206,10 +206,12 @@ def main():
     if args.check or args.lint:
         assert target.read_text() == generated, 'stale CSS support; run bb docs'
         pkg.run('kin/scripts/limits-table', '--check')
+        pkg.run('python3', 'kin/scripts/princecompat.py', '--docs', '--check')
         lint()
     else:
         target.write_text(generated)
         pkg.run('kin/scripts/limits-table')
+        pkg.run('python3', 'kin/scripts/princecompat.py', '--docs')
     if args.lint: return
     receipt = {'examples': examples(args.check)}
     if args.check:

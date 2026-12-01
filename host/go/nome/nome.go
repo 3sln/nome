@@ -1016,6 +1016,16 @@ func settingNamed(name, value string) map[int32]int32 {
 			return map[int32]int32{settings.SkExtensions(): extension.XnOff()}
 		}
 		return bad("extensions setting", "on, off")
+	// B26 (SPEC 12.4): Prince's names through the compatibility bridge; on
+	// implies `extensions` (kin's `sk-extensions-on` reads both).
+	case "prince-compat":
+		if value == "on" {
+			return map[int32]int32{settings.SkPrinceCompat(): 1}
+		}
+		if value == "off" {
+			return map[int32]int32{settings.SkPrinceCompat(): 0}
+		}
+		return bad("prince-compat setting", "on, off")
 	// A NUMBER AND NOT A WORD, and RANGE-CHECKED HERE because the range is
 	// `nome.settings`' own: `SkHolds` is the authority and this asks it rather
 	// than repeating the bound.
@@ -1034,7 +1044,7 @@ func settingNamed(name, value string) map[int32]int32 {
 		return map[int32]int32{settings.SkUp(): int32(n)}
 	}
 	panic(fmt.Sprintf("`%s` is not a setting nome has. It has: conformance, "+
-		"pdf-ua, duplex, imposition, extensions, n-up, font-sources, forms, "+
+		"pdf-ua, duplex, imposition, extensions, prince-compat, n-up, font-sources, forms, "+
 		"encryption, user-password, owner-password, permissions, factur-x, "+
 		"object-streams, output-format, raster-dpi, svg-text.", name))
 }

@@ -41,8 +41,11 @@ public static class Settings {
     public static int SkSvgText() {
         return 11;
     }
-    public static int SkKinds() {
+    public static int SkPrinceCompat() {
         return 12;
+    }
+    public static int SkKinds() {
+        return 13;
     }
     public static int SkMostUp() {
         // The most page boxes nome will put on one side of a sheet, which
@@ -121,6 +124,9 @@ public static class Settings {
         if (kind == SkRasterDpi()) {
             return 2400;
         }
+        if (kind == SkPrinceCompat()) {
+            return 1;
+        }
         return -1;
     }
     public static int SkHolds(int kind, int value) {
@@ -159,8 +165,17 @@ public static class Settings {
         // the claim they mean.
         return Conform.CnClaim(SkOf(SkProfilePart()), SkOf(SkProfileLevel()), SkOf(SkProfileUa()));
     }
+    public static int SkPrinceCompatOn() {
+        // 1 when Prince's names are read through the bridge (B26).
+        return SkOf(SkPrinceCompat());
+    }
     public static int SkExtensionsOn() {
-        // SPEC §12.2's flag, as `nome.extension` wants it.
+        // SPEC §12.2's flag, as `nome.extension` wants it. `prince-compat`
+        // implies it (SPEC 12.4): the bridge rewrites `@prince-pdf` to
+        // `@-nome-pdf`, which the flag off would drop again.
+        if (SkOf(SkPrinceCompat()) == 1) {
+            return Extension.XnOn();
+        }
         return SkOf(SkExtensions());
     }
     public static int SkFormsOn() {

@@ -359,6 +359,18 @@ pub extern "C" fn nome_projection_missing_segmentation(projection: i32) -> i32 {
     said(words)
 }
 
+// The Prince compatibility warning of a projection (B26): with the
+// `prince-compat` setting on, the Prince names its sheets use that nome does
+// not map exactly, a line each; its length in the result buffer.
+#[no_mangle]
+pub extern "C" fn nome_projection_prince_compat(projection: i32) -> i32 {
+    let words = PROJECTIONS.with(|ps| match ps.borrow().get(projection as usize) {
+        Some(Some((_, _, p))) => p.prince_compat(),
+        _ => String::new(),
+    });
+    said(words)
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn nome_config_limit(cfg: i32, np: *const u8, nn: i32, value: i32) {
     CONFIGS.with(|c| {

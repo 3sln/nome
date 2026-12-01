@@ -37,6 +37,7 @@ var said = [][2]string{
 	{"output-format", "svg"},
 	{"raster-dpi", "192"},
 	{"svg-text", "outline"},
+	{"prince-compat", "on"},
 }
 
 func caught(f func()) (msg string) {
@@ -74,6 +75,8 @@ func kindOf(s string) int32 {
 		return settings.SkRasterDpi()
 	case "svg-text":
 		return settings.SkSvgText()
+	case "prince-compat":
+		return settings.SkPrinceCompat()
 	case "duplex":
 		return settings.SkDuplex()
 	}

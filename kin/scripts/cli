@@ -63,6 +63,44 @@ with tempfile.TemporaryDirectory(prefix='nome-cli-') as tmp:
     except Exception as e:  # noqa: BLE001
         check(False, 'package cli_checks', repr(e))
 
+# --- B26 (D1418): nome migrate --from prince, and --prince-compat -------------
+with tempfile.TemporaryDirectory(prefix='nome-cli-prince-') as tmp:
+    app = Path(tmp)
+    prince = ('/* print */\n@prince-pdf {\n  -prince-pdf-page-mode: show-bookmarks;\n'
+              '  -prince-pdf-profile: "PDF/A-3b";\n  -prince-pdf-role-map: aside Note;\n}\n'
+              'p { margin-inside: 2cm; /* binding */ -prince-float-policy: in-order }\n')
+    want = ('/* print */\n@-nome-pdf {\n  page-mode: use-outlines;\n'
+            '  -prince-pdf-profile: "PDF/A-3b";\n}\naside { -nome-pdf-role: Note }\n'
+            'p { -nome-inset-inside: 2cm; /* binding */ -prince-float-policy: in-order }\n')
+    (app / 'print.css').write_text(prince)
+    r = subprocess.run([binary, 'migrate', '--from', 'prince', 'print.css', '-o', 'out.css'], cwd=app, capture_output=True, text=True)
+    out = (app / 'out.css').read_text() if (app / 'out.css').exists() else ''
+    check(r.returncode == 0 and out == want, 'migrate --from prince rewrites exact names and keeps comments and layout',
+          r.stderr + '\n' + out)
+    check(r.stderr.splitlines() == ['nome: not mapped: -prince-pdf-profile: differs, nome settings conformance / pdf-x / pdf-ua: '
+                                    'PDF/A, PDF/X, PDF/UA conformance are job settings in nome with their own names and preflight '
+                                    'refusals (docs/settings.md), not CSS.',
+                                    'nome: not mapped: -prince-float-policy: unsupported: Require page floats in source order. '
+                                    'SPEC 12.2 page-float refinement candidate.',
+                                    'nome: job setting: --setting conformance=PDF/A-3b',
+                                    'nome: job setting: --setting extensions=on'],
+          'migrate reports what it could not map and the job settings, in order', r.stderr)
+    r = subprocess.run([binary, 'migrate', '--from', 'prince', '-'], cwd=app, input=prince, capture_output=True, text=True)
+    check(r.returncode == 0 and r.stdout == want, 'migrate reads standard input and writes standard output', r.stderr)
+    r = subprocess.run([binary, 'migrate', '--from', 'weasyprint', 'print.css'], cwd=app, capture_output=True, text=True)
+    check(r.returncode != 0 and 'prince only' in r.stderr, 'migrate refuses another source', r.stderr)
+    r = subprocess.run([binary, 'migrate', 'print.css'], cwd=app, capture_output=True, text=True)
+    check(r.returncode != 0 and 'migrate --from prince' in r.stderr, 'migrate without --from is a usage error', r.stderr)
+    (app / 'doc.html').write_text('<!doctype html><html lang=en><title>P</title><style>' + prince + '</style><p>x</p></html>')
+    on = subprocess.run([binary, 'doc.html', '-o', 'on.pdf', '--prince-compat'], cwd=app, capture_output=True, text=True)
+    off = subprocess.run([binary, 'doc.html', '-o', 'off.pdf'], cwd=app, capture_output=True, text=True)
+    warned = [l for l in on.stderr.splitlines() if l.startswith('nome: warning: prince-compat: ')]
+    check(on.returncode == 0 and [l.split(':')[3].strip() for l in warned] == ['-prince-pdf-profile', '-prince-float-policy'],
+          '--prince-compat reports each unmapped name once', on.stderr)
+    check(off.returncode == 0 and 'prince-compat' not in off.stderr, 'without it, nothing is reported', off.stderr)
+    check(b'/PageMode /UseOutlines' in (app / 'on.pdf').read_bytes() and b'/PageMode' not in (app / 'off.pdf').read_bytes(),
+          '--prince-compat carries @prince-pdf to the catalog; without it the sheet is unknown')
+
 # --- the catalogue -----------------------------------------------------------
 tsv = (ROOT / 'release/resources.tsv').read_text()
 rows = [l.split('\t') for l in tsv.splitlines() if l and not l.startswith('#')]

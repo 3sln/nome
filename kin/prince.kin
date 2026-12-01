@@ -1,0 +1,746 @@
+;; B26 (D1418): the Prince compatibility bridge. SPEC 12.4.
+;;
+;; A STYLESHEET WRITTEN FOR PRINCE IS REWRITTEN, ONCE, BEFORE IT IS PREPARED,
+;; and the rewrite is the same one `nome migrate --from prince` prints. That
+;; is the whole design: the bridge is a source-to-source pass over the sheet's
+;; own tokens, so the cascade never learns a second spelling of anything -- a
+;; Prince name reaches it as the `-nome-` or standard name it maps to, or as
+;; itself, which nome does not know and drops as it drops any unknown name.
+;; With `prince-compat` off nothing here runs, so the sheet's bytes, and every
+;; output, are what they were.
+;;
+;; THE TABLE IS `nome.pctable`, generated from B26's classified data
+;; (docs/research/data/prince-compat.edn, D1417). What is here is how a name
+;; is FOUND -- a declaration name, an at-keyword, a function, a keyword in a
+;; value, a unit, a pseudo-class, a media type -- and the three things that
+;; are not renames:
+;;
+;; 1. `-prince-pdf-role-map`, one map in `@prince-pdf`, EXPANDS to one
+;;    `-nome-pdf-role` rule per entry after the at-rule. An entry whose type is
+;;    not one of ISO 32000-1's standard structure types (a custom type, which
+;;    Prince writes into a RoleMap, or `none`) has no nome form and is dropped
+;;    with the role map's diagnostic.
+;; 2. Prince 17's column footnote is TWO declarations, `float-reference:
+;;    column` and `float-placement: footnote`; in one rule they become `float:
+;;    -nome-column-footnote` (Prince 13's single keyword is a plain rename).
+;;    Split across rules it is not mechanical, and both are reported.
+;; 3. Five Prince names are JOB SETTINGS in nome (profile, tagged, output
+;;    intent, colour conversion, forms). A sheet cannot carry them; the rewrite
+;;    reports them and writes the settings they correspond to for `migrate`.
+;;
+;; EVERY OTHER PRINCE NAME THAT IS NOT EXACT IS REPORTED, once per document:
+;; `seen` holds record numbers in the order first met, and `pc-text` writes
+;; them as the projection's warning.
+(ns nome.prince
+  (:require [nome.lang :refer [I32 Blob Cells Bytes new-cells new-bytes
+                               bytes-len bytes-at bytes-push bytes-drop]]
+            [nome.port :refer [cells-len cells-at cells-push cells-set cells-drop
+                               blob-len blob-u8]]
+            [nome.csstokens :refer [css-tokenize ct-ident ct-function ct-at-keyword
+                                    ct-string ct-url ct-unit ct-colon ct-semicolon
+                                    ct-comma ct-whitespace ct-comment ct-rbrace
+                                    ct-integer ct-hash-id name-cp name-next]]
+            [nome.sheet :refer [build build-style rule-at decl-at rule-count
+                                decl-count rf-kind rf-name rf-prelude rf-prelude-end
+                                rf-first-decl rk-at rk-style df-next df-name df-value
+                                df-value-end df-owner block-end at-is-media]]
+            [nome.extension :refer [xn-fold xn-role-named]]
+            [nome.roles :refer [ro-none]]
+            [nome.settings :refer [sk-prince-compat-on]]
+            [nome.pctable :refer [pc-records pc-matches pc-byte pc-rec-cell
+                                  pc-match-cell pc-word-cell
+                                  pc-rec-role-map pc-rec-float-reference
+                                  pc-rec-prince-float-reference
+                                  pc-rec-float-placement
+                                  pc-rec-prince-float-placement pc-rec-profile
+                                  pc-rec-tagged pc-rec-output-intent
+                                  pc-rec-color-conversion pc-rec-form
+                                  pc-w-exact pc-w-sep pc-w-nome pc-w-nl
+                                  pc-w-role-open pc-w-role-close pc-w-float
+                                  pc-w-colnote pc-w-footnote pc-w-column
+                                  pc-w-prefix pc-w-auto pc-w-none pc-w-false
+                                  pc-w-disable pc-w-enable pc-w-output-intent
+                                  pc-w-url pc-w-set-conformance pc-w-set-pdf-ua
+                                  pc-w-set-pdf-x pc-w-set-output-intent
+                                  pc-w-set-cmyk pc-w-set-forms
+                                  pc-w-set-extensions pc-w-pdfa pc-w-pdfua1
+                                  pc-w-pdfx1a pc-w-pdfx3 pc-w-pdfx4]]
+            [kin.lang :refer [defn declarefn return let set while if comment do
+                              and or + - * < > <= >= == != quot]]))
+
+(declarefn pc-handle-decl)
+
+;; ------------------------------------------------------------ the table
+
+;; How a match row is found in a sheet (`kin/scripts/princecompat.py`).
+(defn ^:pub ^I32 pm-decl [] (return 0))
+(defn ^:pub ^I32 pm-pdf-decl [] (return 1))
+(defn ^:pub ^I32 pm-at [] (return 2))
+(defn ^:pub ^I32 pm-function [] (return 3))
+(defn ^:pub ^I32 pm-value [] (return 4))
+(defn ^:pub ^I32 pm-unit [] (return 5))
+(defn ^:pub ^I32 pm-pseudo [] (return 6))
+(defn ^:pub ^I32 pm-pseudo-fn [] (return 7))
+(defn ^:pub ^I32 pm-media [] (return 8))
+(defn ^:pub ^I32 pm-value-rename [] (return 9))
+
+(defn ^:pub ^I32 pc-class-exact [] (return 0))
+
+(defn ^:pub ^I32 pc-rec [^I32 r ^I32 field]
+  (comment "Field `field` of record `r`: 0 class, 1 standard, 2-3 the Prince")
+  (comment "name, 4-5 the nome target, 6-7 the note (offset, length).")
+  (return (pc-rec-cell 0 (+ (* r 8) field))))
+
+(defn ^:pub ^I32 pc-row [^I32 m ^I32 field]
+  (comment "Field `field` of match row `m`: 0 record, 1 kind, 2-3 the token,")
+  (comment "4-5 the property it must be in, 6-7 the rewrite.")
+  (return (pc-match-cell 0 (+ (* m 8) field))))
+
+(defn ^I32 put-table [^:mut ^Bytes out ^I32 off ^I32 wide]
+  (let [^:mut ^I32 k 0]
+    (while (< k wide)
+      (do (bytes-push out (pc-byte 0 (+ off k)))
+          (set k (+ k 1)))))
+  (return 0))
+
+(defn ^I32 put-word [^:mut ^Bytes out ^I32 w]
+  (return (put-table out (pc-word-cell 0 (* w 2)) (pc-word-cell 0 (+ (* w 2) 1)))))
+
+(defn ^I32 put-src [^:mut ^Bytes out ^Blob b ^I32 from ^I32 to]
+  (let [^:mut ^I32 k from]
+    (while (< k to)
+      (do (bytes-push out (blob-u8 b k))
+          (set k (+ k 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 pc-same [^Blob b ^I32 from ^I32 to ^I32 off ^I32 wide]
+  (comment "Whether the source range spells the table's bytes: DECODED and")
+  (comment "ASCII-folded, as every CSS name is compared (`\\2D prince-pdf` is")
+  (comment "`-prince-pdf`).")
+  (if (< wide 0) (return 0))
+  (let [^:mut ^I32 j from
+        ^:mut ^I32 k 0]
+    (while (< j to)
+      (do (if (>= k wide) (return 0))
+          (if (!= (xn-fold (name-cp b j to)) (pc-byte 0 (+ off k))) (return 0))
+          (set j (name-next b j to))
+          (set k (+ k 1))))
+    (if (!= k wide) (return 0))
+    (return 1)))
+
+(defn ^:pub ^I32 pc-find [^I32 kind ^Blob b ^I32 from ^I32 to ^I32 sfrom ^I32 sto]
+  (comment "The match row of this kind the source range spells, inside the")
+  (comment "property `sfrom`..`sto` names, or -1. A row with no property")
+  (comment "matches in any.")
+  (let [^:mut ^I32 m 0]
+    (while (< m (pc-matches))
+      (do (if (== (pc-row m 1) kind)
+            (if (== (pc-same b from to (pc-row m 2) (pc-row m 3)) 1)
+              (if (== (pc-row m 5) 0)
+                (return m)
+                (if (== (pc-same b sfrom sto (pc-row m 4) (pc-row m 5)) 1)
+                  (return m)))))
+          (set m (+ m 1))))
+    (return -1)))
+
+(defn ^:pub ^I32 pc-note [^:mut ^Cells seen ^I32 rec]
+  (comment "Report a record once per document: `seen` keeps them in the")
+  (comment "order they were first met. Answers 1 when this is the first time.")
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len seen))
+      (do (if (== (cells-at seen i) rec) (return 0))
+          (set i (+ i 1)))))
+  (cells-push seen rec)
+  (return 1))
+
+;; ------------------------------------------------------------ the edits
+;;
+;; An edit replaces source bytes `from`..`to` with a table range (source 0)
+;; or a range of the scratch arena (source 1). Five cells each.
+
+(defn ^I32 edit [^:mut ^Cells ed ^I32 from ^I32 to ^I32 source ^I32 off ^I32 wide]
+  (cells-push ed from)
+  (cells-push ed to)
+  (cells-push ed source)
+  (cells-push ed off)
+  (cells-push ed wide)
+  (return 0))
+
+(defn ^I32 edit-word [^:mut ^Cells ed ^I32 from ^I32 to ^I32 w]
+  (return (edit ed from to 0 (pc-word-cell 0 (* w 2)) (pc-word-cell 0 (+ (* w 2) 1)))))
+
+(defn ^I32 tok-start [^Cells toks ^I32 t] (return (cells-at toks (+ t 1))))
+(defn ^I32 tok-end [^Cells toks ^I32 t]
+  (return (+ (cells-at toks (+ t 1)) (cells-at toks (+ t 2)))))
+
+(defn ^I32 quiet [^I32 k]
+  (comment "A token that carries no meaning of its own here: white space, a")
+  (comment "comment, and the flags that ride after a number or a hash.")
+  (if (== k (ct-whitespace)) (return 1))
+  (if (== k (ct-comment)) (return 1))
+  (if (== k (ct-integer)) (return 1))
+  (if (== k (ct-unit)) (return 1))
+  (if (== k (ct-hash-id)) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 pc-only-word [^Blob b ^Cells toks ^Cells decls ^I32 d ^I32 w]
+  (comment "Whether declaration `d`'s value is the one keyword `w`.")
+  (let [^:mut ^I32 t (decl-at decls d (df-value))
+        ^I32 stop (decl-at decls d (df-value-end))
+        ^:mut ^I32 count 0
+        ^:mut ^I32 hit 0]
+    (while (< t stop)
+      (do (if (== (quiet (cells-at toks t)) 0)
+            (do (set count (+ count 1))
+                (if (== (cells-at toks t) (ct-ident))
+                  (if (== (pc-same b (tok-start toks t) (tok-end toks t)
+                                   (pc-word-cell 0 (* w 2)) (pc-word-cell 0 (+ (* w 2) 1))) 1)
+                    (set hit 1)))))
+          (set t (+ t 3))))
+    (if (and (== count 1) (== hit 1)) (return 1))
+    (return 0)))
+
+(defn ^I32 drop-end [^Cells toks ^Cells decls ^I32 d ^I32 size]
+  (comment "Where a dropped declaration ends: after its `;`, or before the")
+  (comment "`}` that closes its block (past any `!important`).")
+  (let [^:mut ^I32 t (decl-at decls d (df-value-end))
+        ^I32 n (cells-len toks)]
+    (while (< t n)
+      (do (if (== (cells-at toks t) (ct-semicolon)) (return (tok-end toks t)))
+          (if (== (cells-at toks t) (ct-rbrace)) (return (tok-start toks t)))
+          (set t (+ t 3))))
+    (return size)))
+
+(defn ^I32 drop-start [^Cells toks ^I32 nt]
+  (comment "Where a dropped declaration starts: its name, or the white space")
+  (comment "before it, so a dropped line leaves no blank line behind.")
+  (if (>= nt 3)
+    (if (== (cells-at toks (- nt 3)) (ct-whitespace)) (return (tok-start toks (- nt 3)))))
+  (return (tok-start toks nt)))
+
+(defn ^I32 value-end [^Cells toks ^Cells decls ^I32 d ^I32 size]
+  (comment "The byte a declaration's value ends at.")
+  (let [^I32 t (decl-at decls d (df-value-end))]
+    (if (< t (cells-len toks)) (return (tok-start toks t)))
+    (return size)))
+
+(defn ^I32 decl-rec [^Blob b ^Cells toks ^Cells decls ^I32 d]
+  (comment "The record a declaration's name is, or -1.")
+  (let [^I32 nt (decl-at decls d (df-name))
+        ^I32 m (pc-find (pm-decl) b (tok-start toks nt) (tok-end toks nt) 0 0)]
+    (if (>= m 0) (return (pc-row m 0)))
+    (return -1)))
+
+(defn ^I32 partner [^Blob b ^Cells toks ^Cells rules ^Cells decls ^I32 d ^I32 a ^I32 c ^I32 w]
+  (comment "Whether `d`'s rule has another declaration of record `a` or `c`")
+  (comment "whose value is the keyword `w`: the other half of Prince 17's")
+  (comment "column footnote.")
+  (let [^I32 o (decl-at decls d (df-owner))
+        ^:mut ^I32 x (rule-at rules o (rf-first-decl))]
+    (while (>= x 0)
+      (do (if (!= x d)
+            (let [^I32 r (decl-rec b toks decls x)]
+              (if (or (== r a) (== r c))
+                (if (== (pc-only-word b toks decls x w) 1) (return 1)))))
+          (set x (decl-at decls x (df-next)))))
+    (return 0)))
+
+(defn ^I32 in-pdf [^Blob b ^Cells toks ^Cells rules ^I32 r]
+  (comment "Whether rule `r` is `@prince-pdf` (or `@-prince-pdf`): an at-rule")
+  (comment "whose name is an at-keyword row with a rewrite.")
+  (if (< r 0) (return 0))
+  (if (!= (rule-at rules r (rf-kind)) (rk-at)) (return 0))
+  (let [^I32 nt (rule-at rules r (rf-name))
+        ^I32 m (pc-find (pm-at) b (+ (tok-start toks nt) 1) (tok-end toks nt) 0 0)]
+    (if (< m 0) (return 0))
+    (if (> (pc-row m 7) 0) (return 1))
+    (return 0)))
+
+;; ---------------------------------------------------------- job settings
+
+(defn ^I32 add-line [^:mut ^Bytes jobs ^Bytes line]
+  (comment "Append `line` and a newline unless `jobs` already has that line.")
+  (let [^I32 n (bytes-len jobs)
+        ^I32 w (bytes-len line)
+        ^:mut ^I32 at 0]
+    (while (< at n)
+      (let [^:mut ^I32 e at]
+        (while (and (< e n) (!= (bytes-at jobs e) 10)) (set e (+ e 1)))
+        (if (== (- e at) w)
+          (let [^:mut ^I32 k 0 ^:mut ^I32 same 1]
+            (while (< k w)
+              (do (if (!= (bytes-at jobs (+ at k)) (bytes-at line k)) (set same 0))
+                  (set k (+ k 1))))
+            (if (== same 1) (return 0))))
+        (set at (+ e 1))))
+    (let [^:mut ^I32 k2 0]
+      (while (< k2 w)
+        (do (bytes-push jobs (bytes-at line k2))
+            (set k2 (+ k2 1)))))
+    (bytes-push jobs 10)
+    (return 1)))
+
+(defn ^I32 word-line [^:mut ^Bytes jobs ^I32 w]
+  (let [^Bytes line (new-bytes)]
+    (put-word line w)
+    (return (add-line jobs line))))
+
+(defn ^I32 starts [^Blob b ^I32 from ^I32 to ^I32 w]
+  (comment "Whether the raw bytes `from`..`to` start with word `w`.")
+  (let [^I32 off (pc-word-cell 0 (* w 2))
+        ^I32 wide (pc-word-cell 0 (+ (* w 2) 1))
+        ^:mut ^I32 k 0]
+    (if (> wide (- to from)) (return 0))
+    (while (< k wide)
+      (do (if (!= (blob-u8 b (+ from k)) (pc-byte 0 (+ off k))) (return 0))
+          (set k (+ k 1))))
+    (return 1)))
+
+(defn ^I32 profile-part [^:mut ^Bytes jobs ^Blob b ^I32 from ^I32 to]
+  (comment "One `+`-separated part of a `-prince-pdf-profile` string, as the")
+  (comment "setting it is: `PDF/A-2b` conformance, `PDF/UA-1` pdf-ua,")
+  (comment "`PDF/X-1a:2003` pdf-x. Anything else has no nome setting and the")
+  (comment "record's own diagnostic says so.")
+  (let [^:mut ^I32 a from ^:mut ^I32 z to]
+    (while (and (< a z) (== (blob-u8 b a) 32)) (set a (+ a 1)))
+    (while (and (< a z) (== (blob-u8 b (- z 1)) 32)) (set z (- z 1)))
+    (if (and (== (- z a) 8) (== (starts b a z (pc-w-pdfa)) 1))
+      (let [^I32 part (blob-u8 b (+ a 6))
+            ^I32 level (blob-u8 b (+ a 7))]
+        (if (and (>= part 49) (<= part 51))
+          (if (or (or (== level 97) (== level 98)) (and (== level 117) (!= part 49)))
+            (let [^Bytes line (new-bytes)]
+              (put-word line (pc-w-set-conformance))
+              (bytes-push line part)
+              (bytes-push line level)
+              (return (add-line jobs line)))))
+        (return 0)))
+    (if (and (== (- z a) 8) (== (starts b a z (pc-w-pdfua1)) 1))
+      (return (word-line jobs (pc-w-set-pdf-ua))))
+    (let [^:mut ^I32 x -1]
+      (if (== (starts b a z (pc-w-pdfx1a)) 1) (set x (pc-w-pdfx1a))
+        (if (== (starts b a z (pc-w-pdfx3)) 1) (set x (pc-w-pdfx3))
+          (if (and (== (- z a) 7) (== (starts b a z (pc-w-pdfx4)) 1)) (set x (pc-w-pdfx4)))))
+      (if (>= x 0)
+        (let [^Bytes xline (new-bytes)]
+          (put-word xline (pc-w-set-pdf-x))
+          (put-word xline x)
+          (return (add-line jobs xline)))))
+    (return 0)))
+
+(defn ^I32 job-setting [^:mut ^Bytes jobs ^Blob b ^Cells toks ^Cells decls ^I32 d ^I32 rec]
+  (comment "The job setting a Prince declaration corresponds to, appended to")
+  (comment "`jobs` as `name=value` (docs/settings.md's spelling, which every")
+  (comment "binding accepts; `output-intent=` is the profile's file).")
+  (let [^:mut ^I32 t (decl-at decls d (df-value))
+        ^I32 stop (decl-at decls d (df-value-end))]
+    (while (< t stop)
+      (let [^I32 k (cells-at toks t)
+            ^I32 s (tok-start toks t)
+            ^I32 e (tok-end toks t)]
+        (if (== rec (pc-rec-profile))
+          (if (== k (ct-string))
+            (let [^:mut ^I32 a (+ s 1) ^:mut ^I32 j (+ s 1) ^I32 z (- e 1)]
+              (while (<= j z)
+                (do (if (or (== j z) (== (blob-u8 b j) 43))
+                      (do (profile-part jobs b a j)
+                          (set a (+ j 1))))
+                    (set j (+ j 1)))))))
+        (if (== rec (pc-rec-tagged))
+          (if (== k (ct-ident))
+            (if (and (and (== (pc-same b s e (pc-word-cell 0 (* (pc-w-auto) 2)) (pc-word-cell 0 (+ (* (pc-w-auto) 2) 1))) 0)
+                          (== (pc-same b s e (pc-word-cell 0 (* (pc-w-none) 2)) (pc-word-cell 0 (+ (* (pc-w-none) 2) 1))) 0))
+                     (and (== (pc-same b s e (pc-word-cell 0 (* (pc-w-false) 2)) (pc-word-cell 0 (+ (* (pc-w-false) 2) 1))) 0)
+                          (== (pc-same b s e (pc-word-cell 0 (* (pc-w-disable) 2)) (pc-word-cell 0 (+ (* (pc-w-disable) 2) 1))) 0)))
+              (word-line jobs (pc-w-set-pdf-ua)))))
+        (if (== rec (pc-rec-output-intent))
+          (let [^Bytes oline (new-bytes)]
+            (if (== k (ct-url))
+              (let [^:mut ^I32 a2 (+ s 4) ^:mut ^I32 z2 (- e 1)]
+                (while (and (< a2 z2) (== (blob-u8 b a2) 32)) (set a2 (+ a2 1)))
+                (while (and (< a2 z2) (== (blob-u8 b (- z2 1)) 32)) (set z2 (- z2 1)))
+                (put-word oline (pc-w-set-output-intent))
+                (put-src oline b a2 z2)
+                (add-line jobs oline)))
+            (if (== k (ct-string))
+              (if (> t (decl-at decls d (df-value)))
+                (if (== (cells-at toks (- t 3)) (ct-function))
+                  (if (== (pc-same b (tok-start toks (- t 3)) (- (tok-end toks (- t 3)) 1)
+                                   (pc-word-cell 0 (* (pc-w-url) 2)) (pc-word-cell 0 (+ (* (pc-w-url) 2) 1))) 1)
+                    (do (put-word oline (pc-w-set-output-intent))
+                        (put-src oline b (+ s 1) (- e 1))
+                        (add-line jobs oline))))))))
+        (if (== rec (pc-rec-color-conversion))
+          (if (== k (ct-ident))
+            (if (== (pc-same b s e (pc-word-cell 0 (* (pc-w-output-intent) 2)) (pc-word-cell 0 (+ (* (pc-w-output-intent) 2) 1))) 1)
+              (word-line jobs (pc-w-set-cmyk)))))
+        (if (== rec (pc-rec-form))
+          (if (== k (ct-ident))
+            (if (== (pc-same b s e (pc-word-cell 0 (* (pc-w-enable) 2)) (pc-word-cell 0 (+ (* (pc-w-enable) 2) 1))) 1)
+              (word-line jobs (pc-w-set-forms)))))
+        (set t (+ t 3)))))
+  (return 0))
+
+;; ------------------------------------------------------------ the role map
+
+(defn ^I32 ident-byte [^I32 c]
+  (if (and (>= c 97) (<= c 122)) (return 1))
+  (if (and (>= c 65) (<= c 90)) (return 1))
+  (if (and (>= c 48) (<= c 57)) (return 1))
+  (if (or (== c 45) (== c 95)) (return 1))
+  (return 0))
+
+(defn ^I32 ident-bytes [^Blob b ^I32 from ^I32 to]
+  (comment "Whether raw bytes are a plain identifier a type selector can be:")
+  (comment "letters, digits, `-` and `_`, not starting with a digit.")
+  (if (>= from to) (return 0))
+  (let [^I32 c0 (blob-u8 b from)]
+    (if (and (>= c0 48) (<= c0 57)) (return 0)))
+  (let [^:mut ^I32 k from]
+    (while (< k to)
+      (let [^I32 c (blob-u8 b k)]
+        (if (== (ident-byte c) 0) (return 0))
+        (set k (+ k 1)))))
+  (return 1))
+
+(defn ^I32 role-map [^:mut ^Bytes ins ^Blob b ^Cells toks ^Cells decls ^I32 d]
+  (comment "Expand `-prince-pdf-role-map: key Type, ...` into `key {")
+  (comment "-nome-pdf-role: Type }` rules appended to `ins`. A key is an")
+  (comment "identifier or a string that is one; a type is a standard structure")
+  (comment "type as ISO 32000-1 spells it (`xn-role-named`). Answers the")
+  (comment "number of entries that had no nome form (custom types, `none`,")
+  (comment "anything malformed).")
+  (let [^:mut ^I32 t (decl-at decls d (df-value))
+        ^I32 stop (decl-at decls d (df-value-end))
+        ^:mut ^I32 lossy 0
+        ^:mut ^I32 seen-tokens 0
+        ^:mut ^I32 key -1
+        ^:mut ^I32 kind -1]
+    (while (<= t stop)
+      (do (if (or (== t stop) (== (cells-at toks t) (ct-comma)))
+            (do (if (> seen-tokens 0)
+                  (if (or (!= seen-tokens 2) (< kind 0))
+                    (set lossy (+ lossy 1))
+                    (let [^I32 ks (tok-start toks key)
+                          ^I32 ke (tok-end toks key)
+                          ^:mut ^I32 ka ks
+                          ^:mut ^I32 kz ke
+                          ^:mut ^I32 ok 1]
+                      (if (== (cells-at toks key) (ct-string))
+                        (do (set ka (+ ks 1))
+                            (set kz (- ke 1))
+                            (set ok (ident-bytes b ka kz))))
+                      (if (== (xn-role-named b (tok-start toks kind) (tok-end toks kind)) (ro-none))
+                        (set ok 0))
+                      (if (== ok 1)
+                        (do (put-word ins (pc-w-nl))
+                            (put-src ins b ka kz)
+                            (put-word ins (pc-w-role-open))
+                            (put-src ins b (tok-start toks kind) (tok-end toks kind))
+                            (put-word ins (pc-w-role-close)))
+                        (set lossy (+ lossy 1))))))
+                (set seen-tokens 0)
+                (set key -1)
+                (set kind -1))
+            (if (== (quiet (cells-at toks t)) 0)
+              (do (set seen-tokens (+ seen-tokens 1))
+                  (if (== seen-tokens 1)
+                    (if (or (== (cells-at toks t) (ct-ident)) (== (cells-at toks t) (ct-string)))
+                      (set key t)
+                      (set kind -2)))
+                  (if (== seen-tokens 2)
+                    (if (and (== (cells-at toks t) (ct-ident)) (!= kind -2))
+                      (set kind t)
+                      (set kind -2))))))
+          (set t (+ t 3))))
+    (return lossy)))
+
+;; ------------------------------------------------------------ the rewrite
+
+(defn ^I32 pc-handle-decl [^Blob b ^Cells toks ^Cells rules ^Cells decls ^I32 d
+                           ^:mut ^Cells ed ^:mut ^Bytes ins ^:mut ^Cells seen
+                           ^:mut ^Bytes jobs ^:mut ^Cells st]
+  (comment "One declaration whose name may be Prince's. `st` is the walk's")
+  (comment "state: 0 the byte the walk skips to, 1 whether the result needs")
+  (comment "`extensions`.")
+  (let [^I32 nt (decl-at decls d (df-name))
+        ^I32 ns (tok-start toks nt)
+        ^I32 ne (tok-end toks nt)
+        ^I32 owner (decl-at decls d (df-owner))
+        ^I32 pdf (in-pdf b toks rules owner)
+        ^:mut ^I32 m (pc-find (pm-decl) b ns ne 0 0)]
+    (if (< m 0) (set m (pc-find (pm-pdf-decl) b ns ne 0 0)))
+    (if (< m 0) (return 0))
+    (let [^I32 rec (pc-row m 0)
+          ^I32 vend (value-end toks decls d (blob-len b))]
+      (comment "THE ROLE MAP, inside `@prince-pdf`: expanded after the at-rule.")
+      (if (== rec (pc-rec-role-map))
+        (if (== pdf 1)
+          (let [^I32 mark (bytes-len ins)
+                ^I32 lossy (role-map ins b toks decls d)
+                ^I32 shut (block-end toks (rule-at rules owner (rf-prelude-end)) (cells-len toks))
+                ^:mut ^I32 at (blob-len b)]
+            (if (< shut (cells-len toks)) (set at (tok-end toks shut)))
+            (edit ed (drop-start toks nt) (drop-end toks decls d (blob-len b)) 0 0 0)
+            (if (> (bytes-len ins) mark)
+              (do (edit ed at at 1 mark (- (bytes-len ins) mark))
+                  (cells-set st 1 1)))
+            (if (> lossy 0) (pc-note seen rec))
+            (cells-set st 0 (drop-end toks decls d (blob-len b)))
+            (return 0))
+          (do (pc-note seen rec) (return 0))))
+      (comment "PRINCE 17'S COLUMN FOOTNOTE: the pair in one rule.")
+      (if (or (== rec (pc-rec-float-placement)) (== rec (pc-rec-prince-float-placement)))
+        (if (== (pc-only-word b toks decls d (pc-w-footnote)) 1)
+          (if (== (partner b toks rules decls d (pc-rec-float-reference)
+                           (pc-rec-prince-float-reference) (pc-w-column)) 1)
+            (do (edit-word ed ns ne (pc-w-float))
+                (let [^:mut ^I32 v (decl-at decls d (df-value))]
+                  (while (< v (decl-at decls d (df-value-end)))
+                    (do (if (== (cells-at toks v) (ct-ident))
+                          (edit-word ed (tok-start toks v) (tok-end toks v) (pc-w-colnote)))
+                        (set v (+ v 3)))))
+                (cells-set st 0 vend)
+                (cells-set st 1 1)
+                (return 0)))))
+      (if (or (== rec (pc-rec-float-reference)) (== rec (pc-rec-prince-float-reference)))
+        (if (== (pc-only-word b toks decls d (pc-w-column)) 1)
+          (if (== (partner b toks rules decls d (pc-rec-float-placement)
+                           (pc-rec-prince-float-placement) (pc-w-footnote)) 1)
+            (do (cells-set st 0 vend)
+                (return 0)))))
+      (comment "THE JOB SETTINGS: reported, and written for `migrate`.")
+      (if (or (or (== rec (pc-rec-profile)) (== rec (pc-rec-tagged)))
+              (or (or (== rec (pc-rec-output-intent)) (== rec (pc-rec-color-conversion)))
+                  (== rec (pc-rec-form))))
+        (do (job-setting jobs b toks decls d rec)
+            (pc-note seen rec)
+            (cells-set st 0 vend)
+            (return 0)))
+      (if (!= (pc-rec rec 0) (pc-class-exact))
+        (do (pc-note seen rec) (return 0)))
+      (comment "AN EXACT NAME. A `@prince-pdf` descriptor is renamed only")
+      (comment "inside that at-rule, where it means anything; its keywords")
+      (comment "are renamed with it, and a keyword that maps to nothing drops")
+      (comment "the declaration (`auto`, nome's default).")
+      (if (and (== (pc-row m 1) (pm-pdf-decl)) (== pdf 0)) (return 0))
+      (let [^:mut ^I32 v2 (decl-at decls d (df-value))
+            ^:mut ^I32 omit 0]
+        (while (< v2 (decl-at decls d (df-value-end)))
+          (do (if (== (cells-at toks v2) (ct-ident))
+                (let [^I32 r2 (pc-find (pm-value-rename) b (tok-start toks v2) (tok-end toks v2) ns ne)]
+                  (if (>= r2 0)
+                    (if (< (pc-row r2 7) 0) (set omit 1)))))
+              (set v2 (+ v2 3))))
+        (if (== omit 1)
+          (do (edit ed (drop-start toks nt) (drop-end toks decls d (blob-len b)) 0 0 0)
+              (cells-set st 0 (drop-end toks decls d (blob-len b)))
+              (return 0))))
+      (if (> (pc-row m 7) 0)
+        (do (edit ed ns ne 0 (pc-row m 6) (pc-row m 7))
+            (cells-set st 1 1)))
+      (let [^:mut ^I32 v3 (decl-at decls d (df-value))]
+        (while (< v3 (decl-at decls d (df-value-end)))
+          (do (if (== (cells-at toks v3) (ct-ident))
+                (let [^I32 r3 (pc-find (pm-value-rename) b (tok-start toks v3) (tok-end toks v3) ns ne)]
+                  (if (>= r3 0)
+                    (edit ed (tok-start toks v3) (tok-end toks v3) 0 (pc-row r3 6) (pc-row r3 7)))))
+              (set v3 (+ v3 3)))))
+      (if (== (pc-row m 1) (pm-pdf-decl)) (cells-set st 0 vend))
+      (return 0))))
+
+(defn ^I32 sort-edits [^:mut ^Cells ed]
+  (comment "Stable insertion sort by the edit's first byte: an expansion")
+  (comment "lands after its at-rule, later than the edits inside it.")
+  (let [^I32 count (quot (cells-len ed) 5)
+        ^:mut ^I32 i 1]
+    (while (< i count)
+      (do (let [^:mut ^I32 j i]
+            (while (and (> j 0) (> (cells-at ed (* (- j 1) 5)) (cells-at ed (* j 5))))
+              (do (let [^:mut ^I32 f 0]
+                    (while (< f 5)
+                      (let [^I32 x (cells-at ed (+ (* j 5) f))]
+                        (cells-set ed (+ (* j 5) f) (cells-at ed (+ (* (- j 1) 5) f)))
+                        (cells-set ed (+ (* (- j 1) 5) f) x)
+                        (set f (+ f 1)))))
+                  (set j (- j 1)))))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 pc-rewrite [^Blob b ^I32 style ^:mut ^Cells seen ^:mut ^Bytes out
+                             ^:mut ^Bytes jobs]
+  (comment "Rewrite one sheet's Prince names (a `style` attribute's")
+  (comment "declarations when `style` is 1). `out` gets the whole rewritten")
+  (comment "sheet, byte for byte the source between the edits, so comments and")
+  (comment "formatting survive; `seen` the records reported; `jobs` the job")
+  (comment "settings the sheet asks for, a line each. Answers the number of")
+  (comment "edits: with none, `out` is the source unchanged.")
+  (bytes-drop out 0)
+  (let [^Cells toks (new-cells)
+        ^Cells rules (new-cells)
+        ^Cells decls (new-cells)
+        ^Cells sels (new-cells)
+        ^Cells ed (new-cells)
+        ^Bytes ins (new-bytes)
+        ^Cells dn (new-cells)
+        ^Cells dv (new-cells)
+        ^Cells pre (new-cells)
+        ^Cells st (new-cells)
+        ^I32 size (blob-len b)]
+    (css-tokenize toks b)
+    (if (== style 1)
+      (build-style rules decls sels (new-cells) (new-cells) (new-cells) b toks)
+      (build rules decls sels (new-cells) (new-cells) (new-cells) b toks))
+    (cells-push st 0)
+    (cells-push st 0)
+    (comment "WHICH DECLARATION OR RULE EACH TOKEN BELONGS TO, indexed by")
+    (comment "token: a declaration's name, a declaration's value, a prelude.")
+    (let [^I32 n (cells-len toks)
+          ^:mut ^I32 i 0]
+      (while (< i (quot n 3))
+        (do (cells-push dn -1)
+            (cells-push dv -1)
+            (cells-push pre -1)
+            (set i (+ i 1))))
+      (let [^:mut ^I32 d 0]
+        (while (< d (decl-count decls))
+          (do (cells-set dn (quot (decl-at decls d (df-name)) 3) d)
+              (let [^:mut ^I32 v (decl-at decls d (df-value))]
+                (while (< v (decl-at decls d (df-value-end)))
+                  (do (cells-set dv (quot v 3) d)
+                      (set v (+ v 3)))))
+              (set d (+ d 1)))))
+      (let [^:mut ^I32 r 0]
+        (while (< r (rule-count rules))
+          (do (if (or (== (rule-at rules r (rf-kind)) (rk-at)) (== (rule-at rules r (rf-kind)) (rk-style)))
+                (if (>= (rule-at rules r (rf-prelude)) 0)
+                  (let [^:mut ^I32 p (rule-at rules r (rf-prelude))
+                        ^:mut ^I32 pend (rule-at rules r (rf-prelude-end))]
+                    (if (> pend n) (set pend n))
+                    (while (< p pend)
+                      (do (cells-set pre (quot p 3) r)
+                          (set p (+ p 3)))))))
+              (set r (+ r 1)))))
+      (comment "THE WALK, in source order.")
+      (let [^:mut ^I32 t 0]
+        (while (< t n)
+          (let [^I32 k (cells-at toks t)
+                ^I32 s (tok-start toks t)
+                ^I32 e (tok-end toks t)
+                ^I32 slot (quot t 3)]
+            (if (>= s (cells-at st 0))
+              (if (== k (ct-at-keyword))
+                (let [^I32 am (pc-find (pm-at) b (+ s 1) e 0 0)]
+                  (if (>= am 0)
+                    (if (> (pc-row am 7) 0)
+                      (do (edit ed (+ s 1) e 0 (pc-row am 6) (pc-row am 7))
+                          (cells-set st 1 1))
+                      (pc-note seen (pc-row am 0)))))
+                (if (>= (cells-at dn slot) 0)
+                  (pc-handle-decl b toks rules decls (cells-at dn slot) ed ins seen jobs st)
+                  (if (>= (cells-at dv slot) 0)
+                    (let [^I32 vd (cells-at dv slot)
+                          ^I32 vt (decl-at decls vd (df-name))
+                          ^I32 vs (tok-start toks vt)
+                          ^I32 ve (tok-end toks vt)
+                          ^:mut ^I32 vm -1]
+                      (if (== k (ct-ident)) (set vm (pc-find (pm-value) b s e vs ve)))
+                      (if (== k (ct-function)) (set vm (pc-find (pm-function) b s (- e 1) vs ve)))
+                      (if (== k (ct-unit)) (set vm (pc-find (pm-unit) b s e 0 0)))
+                      (if (>= vm 0)
+                        (if (> (pc-row vm 7) 0)
+                          (do (edit ed s e 0 (pc-row vm 6) (pc-row vm 7))
+                              (cells-set st 1 1))
+                          (pc-note seen (pc-row vm 0)))))
+                    (if (>= (cells-at pre slot) 0)
+                      (let [^:mut ^I32 pm -1]
+                        (if (and (== k (ct-colon)) (< (+ t 3) n))
+                          (let [^I32 nk (cells-at toks (+ t 3))]
+                            (if (== nk (ct-ident))
+                              (set pm (pc-find (pm-pseudo) b (tok-start toks (+ t 3)) (tok-end toks (+ t 3)) 0 0)))
+                            (if (== nk (ct-function))
+                              (set pm (pc-find (pm-pseudo-fn) b (tok-start toks (+ t 3)) (- (tok-end toks (+ t 3)) 1) 0 0)))))
+                        (if (== k (ct-ident))
+                          (let [^I32 owner (cells-at pre slot)]
+                            (if (== (rule-at rules owner (rf-kind)) (rk-at))
+                              (if (== (at-is-media b toks (rule-at rules owner (rf-name))) 1)
+                                (set pm (pc-find (pm-media) b s e 0 0))))))
+                        (if (>= pm 0) (pc-note seen (pc-row pm 0)))))))))
+            (set t (+ t 3))))))
+    (if (== (cells-at st 1) 1)
+      (word-line jobs (pc-w-set-extensions)))
+    (comment "THE EDITS, applied in source order.")
+    (sort-edits ed)
+    (let [^I32 count (quot (cells-len ed) 5)
+          ^:mut ^I32 at 0
+          ^:mut ^I32 i2 0]
+      (if (== count 0)
+        (do (put-src out b 0 size)
+            (return 0)))
+      (while (< i2 count)
+        (let [^I32 from (cells-at ed (* i2 5))
+              ^I32 to (cells-at ed (+ (* i2 5) 1))
+              ^I32 source (cells-at ed (+ (* i2 5) 2))
+              ^I32 off (cells-at ed (+ (* i2 5) 3))
+              ^I32 wide (cells-at ed (+ (* i2 5) 4))]
+          (if (>= from at)
+            (do (put-src out b at from)
+                (if (== source 0)
+                  (put-table out off wide)
+                  (let [^:mut ^I32 c off]
+                    (while (< c (+ off wide))
+                      (do (bytes-push out (bytes-at ins c))
+                          (set c (+ c 1))))))
+                (set at to)))
+          (set i2 (+ i2 1))))
+      (put-src out b at size)
+      (return count))))
+
+(defn ^:pub ^I32 pc-prepare [^Blob b ^I32 style ^:mut ^Cells seen ^:mut ^Bytes out]
+  (comment "Sheet preparation's door (`nome.resolvesheet`): with")
+  (comment "`prince-compat` off, nothing -- 0, and the caller keeps its own")
+  (comment "bytes. On, the rewrite; 1 when `out` holds a changed sheet.")
+  (if (== (sk-prince-compat-on) 0) (return 0))
+  (let [^Bytes jobs (new-bytes)
+        ^I32 count (pc-rewrite b style seen out jobs)]
+    (if (> count 0) (return 1))
+    (return 0)))
+
+(defn ^:pub ^I32 pc-text [^Cells seen ^:mut ^Bytes out]
+  (comment "The diagnostics, a line each in the order first met: the Prince")
+  (comment "name, its class, nome's nearest name where there is one, and the")
+  (comment "table's note -- `-prince-float-policy: unsupported: ...`.")
+  (comment "Answers how many.")
+  (bytes-drop out 0)
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len seen))
+      (let [^I32 r (cells-at seen i)]
+        (if (> i 0) (put-word out (pc-w-nl)))
+        (put-table out (pc-rec r 2) (pc-rec r 3))
+        (put-word out (pc-w-sep))
+        (put-word out (+ (pc-w-exact) (pc-rec r 0)))
+        (if (> (pc-rec r 5) 0)
+          (do (put-word out (pc-w-nome))
+              (put-table out (pc-rec r 4) (pc-rec r 5))))
+        (if (> (pc-rec r 7) 0)
+          (do (put-word out (pc-w-sep))
+              (put-table out (pc-rec r 6) (pc-rec r 7))))
+        (set i (+ i 1)))))
+  (return (cells-len seen)))
+
+;; -------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe []
+  (comment "Through the identity gate: the table's shape and every match")
+  (comment "row's fields.")
+  (let [^:mut ^I32 acc 7919
+        ^:mut ^I32 m 0]
+    (set acc (+ (* acc 31) (pc-records)))
+    (set acc (+ (* acc 31) (pc-matches)))
+    (while (< m (pc-matches))
+      (do (let [^:mut ^I32 f 0]
+            (while (< f 8)
+              (do (set acc (+ (* acc 31) (pc-row m f)))
+                  (set f (+ f 1)))))
+          (set m (+ m 1))))
+    (return acc)))

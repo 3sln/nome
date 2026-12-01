@@ -193,6 +193,13 @@ export declare class Engine {
    */
   missingSegmentation?: string;
   /**
+   * The last render's Prince compatibility warning (B26): with the
+   * `prince-compat` setting on, each Prince name its sheets use that nome
+   * does not map exactly, a line each (name, class, nome's nearest name, the
+   * mapping table's note); empty when none.
+   */
+  princeCompat?: string;
+  /**
    * Parse, expand to the fixpoint, and cascade.
    *
    * THE LOOP IS ON THIS SIDE (SPEC §2.0.3): the module is stepped -- named an

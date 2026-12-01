@@ -3,11 +3,11 @@
 //! and manages the pinned language resources the library itself never
 //! fetches (`store`, B15).
 mod store;
-use nome::{Config, Engine, Medium, resources};
+use nome::{Config, Engine, Medium, resources, migrate_prince};
 use std::{env, fs, path::PathBuf};
 use store::{Kind, Store};
 const VERSION: &str = "0.1.0";
-const USAGE: &str = "nome input.html -o out.pdf|out.png|out.svg [--format pdf|png|svg] [--setting NAME=VALUE] [--impose booklet|nup=N|none] [--limit NAME=INTEGER] [--root DIR] [--allow-host HOST] [--attach FILE[,RELATIONSHIP[,MIME[,DESCRIPTION]]]] [--output-intent PROFILE.icc] [--hyphenation TAG=PATH[:FORMAT]] [--segmentation TAG=PATH] [--font-pack NAME[=PATH]] [--pack NAME|PATH] [--offline|--no-fetch] [--lockfile PATH] [--catalogue PATH]\n       nome resources list|fetch|verify|pin|prune [ID|TAG...] [--all] [--offline] [--lockfile PATH] [--catalogue PATH]";
+const USAGE: &str = "nome input.html -o out.pdf|out.png|out.svg [--format pdf|png|svg] [--setting NAME=VALUE] [--impose booklet|nup=N|none] [--limit NAME=INTEGER] [--root DIR] [--allow-host HOST] [--attach FILE[,RELATIONSHIP[,MIME[,DESCRIPTION]]]] [--output-intent PROFILE.icc] [--hyphenation TAG=PATH[:FORMAT]] [--segmentation TAG=PATH] [--font-pack NAME[=PATH]] [--pack NAME|PATH] [--offline|--no-fetch] [--lockfile PATH] [--catalogue PATH] [--prince-compat]\n       nome resources list|fetch|verify|pin|prune [ID|TAG...] [--all] [--offline] [--lockfile PATH] [--catalogue PATH]\n       nome migrate --from prince input.css [-o output.css]";
 const RESOURCES_USAGE: &str = "nome resources list                 the catalogue, what is cached and what is locked
 nome resources fetch ID|TAG|PACK... download into the cache (a pack: its members; none named: the lockfile's; --all: every entry)
 nome resources verify [ID|TAG...]   re-check cached files' size and SHA-256, and that locked ones are cached
@@ -48,8 +48,9 @@ fn register(cfg: &mut Config, kind: &Kind, id: &str, tags: &[String], format: &s
 
 /// Engine::render's three stages, so the projection's warnings can be read:
 /// the bytes, the missing-glyph warning and the missing-dictionary tags --
-/// hyphenation's, then segmentation's.
-fn render_once(cfg: &Config, source: &str) -> (Vec<u8>, Option<String>, (String, String)) {
+/// hyphenation's, then segmentation's -- and the Prince compatibility
+/// warning (B26), a line per name.
+fn render_once(cfg: &Config, source: &str) -> (Vec<u8>, Option<String>, (String, String), String) {
     let engine = Engine::new(cfg);
     let mut doc = engine.expand(source);
     doc.resolve(&engine);
@@ -61,12 +62,60 @@ fn render_once(cfg: &Config, source: &str) -> (Vec<u8>, Option<String>, (String,
             projection.missing_glyphs(), projection.missing_glyph_text()))
     } else { None };
     let missing = (projection.missing_hyphenation(), projection.missing_segmentation());
-    (engine.emit(&mut projection, &mut doc), glyphs, missing)
+    let prince = projection.prince_compat();
+    (engine.emit(&mut projection, &mut doc), glyphs, missing, prince)
+}
+
+/// `nome migrate --from prince input.css [-o output.css]` (B26, SPEC 12.4):
+/// the `prince-compat` rewrite as a file. The rewrite is kin's
+/// (`nome.prince`, through `nome::migrate_prince`); this only reads, writes
+/// and reports. The sheet goes to `-o` or standard output; what was not
+/// mapped and the job settings to use go to standard error.
+const MIGRATE_USAGE: &str = "nome migrate --from prince input.css [-o output.css]";
+fn migrate_command(argv: &[String]) -> Result<(), String> {
+    let (mut from, mut input, mut output) = (None, None, None);
+    let mut args = argv.iter();
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--help" | "-h" => { println!("{MIGRATE_USAGE}"); return Ok(()); }
+            "--from" => from = Some(args.next().ok_or("--from requires a value")?.clone()),
+            "-o" | "--output" => output = Some(PathBuf::from(args.next().ok_or_else(|| format!("{arg} requires a value"))?)),
+            _ if arg.starts_with('-') && arg != "-" => return Err(format!("unknown option {arg}\n{MIGRATE_USAGE}")),
+            _ => { if input.replace(PathBuf::from(arg)).is_some() { return Err(format!("one input is required\n{MIGRATE_USAGE}")); } }
+        }
+    }
+    match from.as_deref() {
+        Some("prince") => {}
+        Some(other) => return Err(format!("--from {other}: nome migrates from prince only")),
+        None => return Err(MIGRATE_USAGE.into()),
+    }
+    let input = input.ok_or(MIGRATE_USAGE)?;
+    let css = if input.as_os_str() == "-" {
+        let mut v = Vec::new();
+        std::io::Read::read_to_end(&mut std::io::stdin(), &mut v).map_err(|e| e.to_string())?;
+        v
+    } else {
+        fs::read(&input).map_err(|e| format!("{}: {e}", input.display()))?
+    };
+    let m = migrate_prince(&css);
+    match &output {
+        Some(path) => fs::write(path, &m.css).map_err(|e| format!("{}: {e}", path.display()))?,
+        None => std::io::Write::write_all(&mut std::io::stdout(), &m.css).map_err(|e| e.to_string())?,
+    }
+    for line in m.unmapped.lines() { eprintln!("nome: not mapped: {line}"); }
+    for line in m.settings.lines() {
+        match line.split_once('=') {
+            Some(("output-intent", file)) => eprintln!("nome: job setting: --output-intent {file}"),
+            _ => eprintln!("nome: job setting: --setting {line}"),
+        }
+    }
+    Ok(())
 }
 
 fn run() -> Result<(), String> {
     let argv: Vec<String> = env::args().skip(1).collect();
     if argv.first().map(String::as_str) == Some("resources") { return resources_command(&argv[1..]); }
+    if argv.first().map(String::as_str) == Some("migrate") { return migrate_command(&argv[1..]); }
     let mut args = argv.into_iter();
     let mut cfg = Config::new();
     // A FIXED RANDOM SOURCE FOR TESTS (D1415): `NOME_FIXED_ENTROPY` sets this
@@ -87,6 +136,8 @@ fn run() -> Result<(), String> {
             "--version" => { println!("nome {VERSION}"); return Ok(()); }
             "--help" | "-h" => { println!("{USAGE}"); return Ok(()); }
             "--offline" | "--no-fetch" => offline = true,
+            // B26: Prince's names through the compatibility bridge.
+            "--prince-compat" => { cfg.setting("prince-compat", "on"); }
             "--output-intent" => {
                 // The press's ICC profile (B13), by its file.
                 let value = args.next().ok_or_else(|| format!("{arg} requires a value"))?;
@@ -229,7 +280,7 @@ fn run() -> Result<(), String> {
         let data = fs::read(path).map_err(|e| format!("--segmentation {}: {e}", path.display()))?;
         cfg.segmentation(tag, "icu", &data).map_err(|e| format!("--segmentation {tag}: {e}"))?;
     }
-    let (mut bytes, mut glyphs, mut missing) = render_once(&cfg, &source);
+    let (mut bytes, mut glyphs, mut missing, prince) = render_once(&cfg, &source);
     // A language no dictionary answered -- a hyphenation dictionary for a
     // `hyphens: auto` language, a word list for a Lao, Khmer or Myanmar run
     // (B14/B15) -- the catalogue's for it, from the cache or fetched -- never
@@ -265,10 +316,11 @@ fn run() -> Result<(), String> {
             }
         }
         if !registered.is_empty() {
-            (bytes, glyphs, missing) = render_once(&cfg, &source);
+            (bytes, glyphs, missing, _) = render_once(&cfg, &source);
         }
     }
     if let Some(g) = glyphs { eprintln!("{g}"); }
+    for line in prince.lines() { eprintln!("nome: warning: prince-compat: {line}"); }
     if !missing.0.is_empty() {
         eprintln!("nome: warning: missing-hyphenation: no dictionary for {} (hyphens: auto breaks only at &shy;)", missing.0);
         for hint in &hints { eprintln!("nome: hint: {hint}"); }

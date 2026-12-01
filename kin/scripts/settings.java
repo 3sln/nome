@@ -24,6 +24,7 @@ public class Main {
             case "output-format": return nome.Settings.skOutputFormat();
             case "raster-dpi": return nome.Settings.skRasterDpi();
             case "svg-text": return nome.Settings.skSvgText();
+            case "prince-compat": return nome.Settings.skPrinceCompat();
         case "extensions": return nome.Settings.skExtensions();
             case "profile-part": return nome.Settings.skProfilePart();
             case "profile-level": return nome.Settings.skProfileLevel();
@@ -69,6 +70,7 @@ public class Main {
         {"output-format", "svg"},
         {"raster-dpi", "192"},
         {"svg-text", "outline"},
+        {"prince-compat", "on"},
             };
             StringBuilder out = new StringBuilder();
             for (String[] sv : said) {

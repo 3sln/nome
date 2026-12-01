@@ -26,7 +26,7 @@
         ^Bytes out (new-bytes) ^Cells rules (new-cells) ^Cells decls (new-cells) ^Cells names (new-cells) ^Cells text (new-cells) ^Cells medium (new-cells)]
     (rbt-medium medium)
     (rb-build src out rules decls (new-cells) (new-cells) (new-cells) (new-cells)
-              names text (new-cells) (new-cells) 51200 38400 1000000 1024 -1 (text-blob ""))
+              names text (new-cells) (new-cells) 51200 38400 1000000 1024 -1 (text-blob "") (new-cells))
     (let [^I32 key (cp-key (cn-find names text (text-blob "--x") 0 3))]
       (assert-eq (cn-inherits names key) 0 "registration survives descriptor prune"))
     (assert-eq (rule-count rules) 3 "synthetic root, registration and style positions remain")
@@ -40,7 +40,7 @@
   (let [^Cells names (new-cells) ^Cells text (new-cells)
         ^Cells rules (new-cells) ^Cells decls (new-cells)
         ^I32 at (rb-style-attr (text-blob "--x: 5px; color: red") (new-bytes) rules decls
-                               (new-cells) (new-cells) names text)]
+                               (new-cells) (new-cells) names text (new-cells))]
     (assert-eq at 0 "the rule")
     (assert-eq (rbt-chain rules decls at) 2 "the custom declaration and the colour are kept")
     (assert-eq (cells-len text) 3 "the name x with its dashes is one entry: -, -, x")))
@@ -50,7 +50,7 @@
   (comment "declaration-list rule, the validity pass, then the shorthands.")
   (let [^Blob src (text-blob "flex: 1; color: bogus; width: 1s; margin: 1px 2px")
         ^Bytes out (new-bytes) ^Cells rules (new-cells) ^Cells decls (new-cells)
-        ^I32 at (rb-style-attr src out rules decls (new-cells) (new-cells) (new-cells) (new-cells))]
+        ^I32 at (rb-style-attr src out rules decls (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))]
     (assert-eq at 0 "the rule build-style answers")
     (assert-eq (rbt-chain rules decls at) 7 "three flex and four margin longhands; colour and width dropped")
     (assert-eq (bytes-len out) (+ (blob-len src) (syn-text-len 0)) "the lexicon appended")
@@ -58,7 +58,7 @@
   (let [^Bytes ws (new-bytes) ^Bytes vt (new-bytes)]
     (bytes-push ws 32) (bytes-push ws 9) (bytes-push ws 10) (bytes-push ws 13) (bytes-push ws 12)
     (bytes-push vt 32) (bytes-push vt 11)
-    (assert-eq (rb-style-attr (bytes-blob ws) (new-bytes) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells)) -1
+    (assert-eq (rb-style-attr (bytes-blob ws) (new-bytes) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells)) -1
                "ASCII white space is no sheet")
     (assert-eq (rb-blank (bytes-blob vt)) 0 "a vertical tab is not HTML white space"))
   (assert-eq (rb-blank (text-blob "")) 1 "nor is nothing")
@@ -68,7 +68,7 @@
   (let [^Cells rules (new-cells) ^Cells applies (new-cells) ^Cells medium (new-cells)]
     (rbt-medium medium)
     (rb-build (text-blob "p{color:red}") (new-bytes) rules (new-cells) (new-cells) (new-cells) (new-cells) applies
-              (new-cells) (new-cells) (new-cells) (new-cells) 51200 38400 1000000 1024 -1 (text-blob "not all"))
+              (new-cells) (new-cells) (new-cells) (new-cells) 51200 38400 1000000 1024 -1 (text-blob "not all") (new-cells))
     (assert-eq (rule-count rules) 2 "synthetic root and nonmatching style remain parsed")
     (assert-eq (cells-len applies) 2 "one mark per parsed rule")
     (assert-eq (cells-at applies 1) 0 "it contributes no style rules")))
@@ -148,7 +148,7 @@
        ^Cells medium (new-cells) ^:mut ^I32 i 0]
   (rbt-source 0 src) (rbt-medium medium)
   (rb-build (bytes-blob src) (new-bytes) (new-cells) (new-cells) (new-cells) (new-cells)
-            owner applies (new-cells) (new-cells) (new-cells) (new-cells) 51200 38400 1000000 1024 9 (text-blob "not all"))
+            owner applies (new-cells) (new-cells) (new-cells) (new-cells) 51200 38400 1000000 1024 9 (text-blob "not all") (new-cells))
   (while (< i (cells-len applies))
    (do (assert-eq (cells-at applies i) 0 "import media is not cached")
        (assert-eq (cells-at owner i) 9 "outer layer is not cached")
@@ -164,7 +164,7 @@
 (deftest test-resolve-sheet-marks-again-against-a-projection-page
   (let [^Bytes out (new-bytes) ^Cells rules (new-cells) ^Cells applies (new-cells) ^Cells toks (new-cells)]
     (rb-build (text-blob "@media (max-width:700px){p{color:red}}") out rules (new-cells) (new-cells) toks (new-cells) applies
-              (new-cells) (new-cells) (new-cells) (new-cells) 51200 38400 1000000 1024 -1 (text-blob ""))
+              (new-cells) (new-cells) (new-cells) (new-cells) 51200 38400 1000000 1024 -1 (text-blob "") (new-cells))
     (assert-eq (cells-at applies 2) 0 "an 800px config page is wider than 700px")
     (assert-eq (rb-mark applies rules (bytes-blob out) toks (text-blob "") 40800 52800 0 1000000 1024) 1
                "a 637.5px page moves the mark")

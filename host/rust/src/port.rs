@@ -621,6 +621,7 @@ fn setting_spec(kind: i32) -> (&'static str, i32) {
         9 => ("OUTPUT_FORMAT", 0),
         10 => ("RASTER_DPI", 96),
         11 => ("SVG_TEXT", 0),
+        12 => ("PRINCE_COMPAT", 0),
         _ => ("UNKNOWN", 0),
     }
 }

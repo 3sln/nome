@@ -16,6 +16,7 @@ variables; wasm uses configuration without an environment.
 | `pdf-ua` | `no` | `yes` adds PDF/UA-1 tagging/requirements independently of PDF/A |
 | `font-sources` | `bundled` | `bundled+system`, `system+bundled`; see [fonts](fonts.md) |
 | `extensions` | `off` | `on` admits registered prefixed CSS and PDF preferences |
+| `prince-compat` | `off` | `on` reads stylesheets written for Prince through the [compatibility bridge](#prince-compatibility); implies `extensions` |
 | `n-up` | `1` | Integer from 1 through 64 page boxes per sheet side |
 | `imposition` | `cut` | `fold` takes two-up (folio), four-up (quarto) or eight-up (octavo); see below |
 | `duplex` | `simplex` | `flip-long-edge`, `flip-short-edge` |
@@ -173,6 +174,59 @@ share the single title-bearing `ViewerPreferences` dictionary.
 C/C++, wasm/JS and pod. Source-keyed binding receipts are regenerated when
 runtime inputs change; each arm must match the Rust PDF, and qpdf checks the
 setting controls. No publication or remote workflow is part of this gate.
+
+## Prince compatibility
+
+`prince-compat: off` is the default, and with it a Prince name is what it
+always was: an unknown name, dropped, and the output is byte for byte what it
+was before the setting existed. `prince-compat: on` (CLI `--prince-compat`)
+rewrites each stylesheet's Prince names once, at sheet preparation (authored,
+`style` attribute, fetched and imported sheets alike), before nome reads it,
+and turns `extensions` on, since what it rewrites to is `-nome-` names. The
+rewrite and its table are generated from B26's classification of Prince's
+published CSS: see [Prince compatibility](prince-compat.md) for every name,
+and [SPEC 12.4](../SPEC.md#124-the-prince-compatibility-bridge) for the policy.
+
+- Exact names are renamed, in both of Prince's spellings where it has two:
+  `@prince-pdf` to `@-nome-pdf` with its page mode, duplex, print scaling,
+  paper tray and title descriptors (and their keywords: `show-bookmarks` is
+  `use-outlines`; an `auto` nome has no word for drops the declaration),
+  `margin-inside`/`-outside` to `-nome-inset-inside`/`-outside`,
+  `caption-page` to `-nome-caption-page`, Prince 13's `float:
+  prince-column-footnote` to `-nome-column-footnote`, and Prince's spellings
+  of `bookmark-*` and `hyphenate-*` to the standard names.
+- Prince 17's column footnote, `float-reference: column` with
+  `float-placement: footnote` in one rule, becomes `float:
+  -nome-column-footnote`.
+- `-prince-pdf-role-map: key Type, ...` in `@prince-pdf` becomes a
+  `key { -nome-pdf-role: Type }` rule per entry after the at-rule. A key is an
+  element name; an entry whose type is not a standard structure type (Prince
+  writes custom types into a PDF RoleMap; nome writes no RoleMap) has no nome
+  form and is reported.
+- Every other Prince name -- one whose nome counterpart differs, one SPEC 12.3
+  refuses, one nome lacks -- stays as written (so nome drops it) and is
+  reported once per document on the projection: Go `Projection.PrinceCompat()`,
+  Rust `prince_compat()`, Java `princeCompat()`, C# `PrinceCompat()`, the JS
+  SDK's `engine.princeCompat`, and `nome: warning: prince-compat:` on the CLI.
+  Each line is the name, its class, nome's nearest name and the table's note.
+- `-prince-pdf-profile`, `-tagged`, `-output-intent`, `-color-conversion` and
+  `-prince-pdf-form` are job settings in nome (`conformance`, `pdf-x`,
+  `pdf-ua`, the output intent, `color-conversion`, `forms`); a stylesheet
+  cannot set them, so they are reported, and `nome migrate` prints them.
+
+`nome migrate --from prince input.css [-o output.css]` writes the same
+rewrite as a file, byte for byte the source between the rewrites (comments and
+formatting kept), so a sheet moves to nome's names once rather than relying on
+the bridge. It prints what it could not map (`nome: not mapped:`) and the job
+settings to use (`nome: job setting: --setting conformance=PDF/A-3b`,
+`--output-intent fogra.icc`, `--setting extensions=on` when the result uses a
+`-nome-` name). Embedders have the same rewrite in Rust as
+`nome::migrate_prince`.
+
+```sh unverified: illustrative command for a built CLI
+nome migrate --from prince print.css -o print.nome.css
+nome input.html -o out.pdf --prince-compat
+```
 
 ## Imposition and duplex
 

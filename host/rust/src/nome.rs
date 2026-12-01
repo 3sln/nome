@@ -22,6 +22,7 @@ use crate::nome::bundledfonts;
 use crate::nome::hyphenreg;
 use crate::nome::respack;
 use crate::nome::segreg;
+use crate::nome::prince;
 
 // THE BUNDLED DICTIONARIES (B15): the port builds the registry through these,
 // once, when a paragraph first hyphenates; a slim build (the `slim` feature)
@@ -645,6 +646,13 @@ fn setting_named(name: &str, value: &str) -> Vec<(i32, i32)> {
             "off" => vec![(sk::sk_extensions(), xn::xn_off())],
             _ => bad("extensions setting", "on, off"),
         },
+        // B26 (SPEC 12.4): Prince's names through the compatibility bridge; on
+        // implies `extensions` (kin's `sk-extensions-on` reads both).
+        "prince-compat" => match value {
+            "on" => vec![(sk::sk_prince_compat(), 1)],
+            "off" => vec![(sk::sk_prince_compat(), 0)],
+            _ => bad("prince-compat setting", "on, off"),
+        },
         // A NUMBER AND NOT A WORD, and RANGE-CHECKED HERE because the range is
         // `nome.settings`' own: `sk-holds` is the authority and this asks it rather
         // than repeating the bound.
@@ -660,9 +668,43 @@ fn setting_named(name: &str, value: &str) -> Vec<(i32, i32)> {
             vec![(sk::sk_up(), n)]
         }
         _ => panic!("`{}` is not a setting nome has. It has: conformance, pdf-ua, \
-                     duplex, imposition, extensions, n-up, font-sources, forms, \
+                     duplex, imposition, extensions, prince-compat, n-up, font-sources, forms, \
                      encryption, user-password, owner-password, permissions, factur-x, \
                      object-streams, output-format, raster-dpi, svg-text.", name),
+    }
+}
+
+/// What `nome migrate --from prince` makes of a stylesheet written for Prince
+/// (B26, SPEC 12.4): the same rewrite the `prince-compat` setting applies at
+/// sheet preparation, as text.
+pub struct PrinceMigration {
+    /// The sheet with every exact Prince name rewritten to its `-nome-` or
+    /// standard name, byte for byte the source between the rewrites (so
+    /// comments and formatting survive), and `-prince-pdf-role-map` expanded
+    /// to `-nome-pdf-role` rules after its at-rule.
+    pub css: Vec<u8>,
+    /// Each Prince name left as written -- it differs, is refused or is
+    /// unsupported -- once, a line each, as `Projection::prince_compat` says it.
+    pub unmapped: String,
+    /// The job settings the sheet asked for and cannot carry, `name=value` a
+    /// line each in `Config::setting`'s spelling (`output-intent=FILE` is the
+    /// profile `Config::output_intent` takes); `extensions=on` when the
+    /// rewrite uses a `-nome-` name.
+    pub settings: String,
+}
+
+/// Rewrites a Prince stylesheet (B26). Pure: no engine, no settings.
+pub fn migrate_prince(css: &[u8]) -> PrinceMigration {
+    let mut seen = port::Cells::new();
+    let mut out = Vec::new();
+    let mut jobs = Vec::new();
+    prince::pc_rewrite(css, 0, &mut seen, &mut out, &mut jobs);
+    let mut text = Vec::new();
+    prince::pc_text(&mut seen, &mut text);
+    PrinceMigration {
+        css: out,
+        unmapped: String::from_utf8_lossy(&text).to_string(),
+        settings: String::from_utf8_lossy(&jobs).to_string(),
     }
 }
 
@@ -1208,6 +1250,7 @@ pub struct Projection {
     missing_text: String,
     missing_hyphenation: String,
     missing_segmentation: String,
+    prince_compat: String,
 }
 
 impl Projection {
@@ -1260,6 +1303,13 @@ impl Projection {
     /// order the text first has them; that text breaks only where UAX #14 or
     /// `overflow-wrap` lets it. Thai's is built in. Empty when none.
     pub fn missing_segmentation(&self) -> String { self.missing_segmentation.clone() }
+    /// The Prince compatibility warning (B26, SPEC 12.4): with the
+    /// `prince-compat` setting on, each Prince name the document's sheets use
+    /// that nome does not map exactly -- one that differs, is refused (SPEC
+    /// 12.3) or is unsupported -- once, in the order first met, a line each:
+    /// the name, its class, nome's nearest name and the mapping table's note
+    /// (docs/prince-compat.md). Empty when none, and always with it off.
+    pub fn prince_compat(&self) -> String { self.prince_compat.clone() }
     /// How many rounds the loop ran. TWO IS THE FLOOR: settling is a cycle of
     /// length one, so it takes two states to see it.
     pub fn rounds(&self) -> i32 { self.rounds }
@@ -1529,6 +1579,9 @@ pub struct Document {
     cq: port::Cells,
     cnames: port::Cells,
     ctext: port::Cells,
+    /// The Prince names the bridge reported (B26, `prince-compat`):
+    /// `nome.prince`'s record numbers, once each, in the order first met.
+    pcseen: port::Cells,
     lys: Vec<(i32, port::Cells)>,
     /// Where a layer's NAME is copied, per origin -- the Go half's comment
     /// is the argument: `@layer a` in two sheets of one origin is ONE layer,
@@ -1649,6 +1702,7 @@ impl Document {
             cq: port::Cells::new(),
             cnames: port::Cells::new(),
             ctext: port::Cells::new(),
+            pcseen: port::Cells::new(),
             lys: Vec::new(),
             ly_text: Vec::new(),
             objects: HashMap::new(),
@@ -2128,7 +2182,13 @@ impl Engine {
             missing_text: String::new(),
             missing_hyphenation: String::new(),
             missing_segmentation: String::new(),
+            prince_compat: String::new(),
         };
+        if port::cells_len(&d.pcseen) > 0 {
+            let mut words = Vec::new();
+            prince::pc_text(&mut d.pcseen, &mut words);
+            projection.prince_compat = String::from_utf8_lossy(&words).to_string();
+        }
         let mut segs = Vec::new();
         if segreg::sr_missing(&mut d.nodes, &mut d.text, &mut segs) > 0 {
             projection.missing_segmentation = String::from_utf8_lossy(&segs).to_string();
@@ -2681,7 +2741,7 @@ pub fn add_sheet(d: &mut Document, src: &[u8], origin: i32, ctx: i32) {
 /// `Document` every one of these calls also borrows.
 fn build_sheet(d:&mut Document,mut s:Sheet) -> Sheet {
     let o=d.ord_for(s.origin); let mut out=Vec::new();
-    resolvesheet::rb_build(&s.src,&mut out,&mut s.rules,&mut s.decls,&mut s.sels,&mut s.toks,&mut s.owner,&mut s.applies,&mut d.cnames,&mut d.ctext,&mut d.lys[o].1,&mut d.ly_text[o].1,d.cfg.viewport_width,d.cfg.viewport_height,d.cfg.device_pixel_ratio,d.cfg.root_font_size,s.layer,s.media.as_bytes());
+    resolvesheet::rb_build(&s.src,&mut out,&mut s.rules,&mut s.decls,&mut s.sels,&mut s.toks,&mut s.owner,&mut s.applies,&mut d.cnames,&mut d.ctext,&mut d.lys[o].1,&mut d.ly_text[o].1,d.cfg.viewport_width,d.cfg.viewport_height,d.cfg.device_pixel_ratio,d.cfg.root_font_size,s.layer,s.media.as_bytes(),&mut d.pcseen);
     s.src=out; s
 }
 
@@ -2755,7 +2815,7 @@ impl Engine {
             is.inline = true;
             let mut out = Vec::new();
             is.at = resolvesheet::rb_style_attr(sv.as_bytes(), &mut out, &mut is.rules,
-                                                &mut is.decls, &mut is.sels, &mut is.toks, &mut d.cnames, &mut d.ctext);
+                                                &mut is.decls, &mut is.sels, &mut is.toks, &mut d.cnames, &mut d.ctext, &mut d.pcseen);
             if is.at < 0 {
                 continue;
             }

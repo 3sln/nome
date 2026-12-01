@@ -75,6 +75,10 @@ CASES = [("invoice-services", 0, [38400, 51200, 51200, 0, 0]),
 extension_source='<!doctype html><html lang=en><title>Extensions</title><style>@-nome-pdf{page-layout:two-page-right;hide-toolbar:true;num-copies:3}</style><p>Extension control</p></html>'
 for name in ['extensions-off','extensions-on']:put(name+'.html',extension_source)
 CASES += [(name,0,[19200,12800,16000,0,0]) for name in ['extensions-off','extensions-on']]
+# B26 (D1418): a Prince sheet, through the bridge and without it, in every ABI.
+prince_source='<!doctype html><html lang=en><title>Prince</title><style>@prince-pdf{-prince-pdf-page-mode:show-bookmarks}p{margin-inside:20px}</style><p>Prince control</p></html>'
+for name in ['prince-compat-off','prince-compat-on']:put(name+'.html',prince_source)
+CASES += [(name,0,[19200,12800,16000,0,0]) for name in ['prince-compat-off','prince-compat-on']]
 # A uses one case table for every ABI, including print-job settings.
 SETTINGS_CASES = [
     ("settings-base", {}),
@@ -89,7 +93,7 @@ SETTINGS_CASES = [
     # D1300: a job setting that is not a number reaches every binding too.
     ("settings-objstm", {"object-streams":"on"}),
 ]
-CASE_SETTINGS = {"extensions-on": {"extensions":"on"}, **dict(SETTINGS_CASES),
+CASE_SETTINGS = {"extensions-on": {"extensions":"on"}, "prince-compat-on": {"prince-compat":"on"}, **dict(SETTINGS_CASES),
                  "settings-invoice-two": {"n-up":"2"}}
 for name, choices in SETTINGS_CASES:
     fixture = "test/forms/fields.html" if name.startswith("settings-forms") else "test/imposition/pages.html"

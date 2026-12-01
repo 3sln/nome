@@ -33,7 +33,7 @@ public static class Resolvesheettest {
         nome.Port.Cells text = nome.Port.NewCells();
         nome.Port.Cells medium = nome.Port.NewCells();
         RbtMedium(medium);
-        Resolvesheet.RbBuild(src, @out, rules, decls, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), names, text, nome.Port.NewCells(), nome.Port.NewCells(), 51200, 38400, 1000000, 1024, -1, nome.Port.TextBlob(""));
+        Resolvesheet.RbBuild(src, @out, rules, decls, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), names, text, nome.Port.NewCells(), nome.Port.NewCells(), 51200, 38400, 1000000, 1024, -1, nome.Port.TextBlob(""), nome.Port.NewCells());
         int key = Custom.CpKey(Custom.CnFind(names, text, nome.Port.TextBlob("--x"), 0, 3));
         nome.Port.AssertEq(Custom.CnInherits(names, key), 0, "registration survives descriptor prune");
         nome.Port.AssertEq(Sheet.RuleCount(rules), 3, "synthetic root, registration and style positions remain");
@@ -49,7 +49,7 @@ public static class Resolvesheettest {
         nome.Port.Cells text = nome.Port.NewCells();
         nome.Port.Cells rules = nome.Port.NewCells();
         nome.Port.Cells decls = nome.Port.NewCells();
-        int at = Resolvesheet.RbStyleAttr(nome.Port.TextBlob("--x: 5px; color: red"), nome.Port.NewBytes(), rules, decls, nome.Port.NewCells(), nome.Port.NewCells(), names, text);
+        int at = Resolvesheet.RbStyleAttr(nome.Port.TextBlob("--x: 5px; color: red"), nome.Port.NewBytes(), rules, decls, nome.Port.NewCells(), nome.Port.NewCells(), names, text, nome.Port.NewCells());
         nome.Port.AssertEq(at, 0, "the rule");
         nome.Port.AssertEq(RbtChain(rules, decls, at), 2, "the custom declaration and the colour are kept");
         nome.Port.AssertEq(nome.Port.CellsLen(text), 3, "the name x with its dashes is one entry: -, -, x");
@@ -62,7 +62,7 @@ public static class Resolvesheettest {
         nome.Port.Bytes @out = nome.Port.NewBytes();
         nome.Port.Cells rules = nome.Port.NewCells();
         nome.Port.Cells decls = nome.Port.NewCells();
-        int at = Resolvesheet.RbStyleAttr(src, @out, rules, decls, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
+        int at = Resolvesheet.RbStyleAttr(src, @out, rules, decls, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
         nome.Port.AssertEq(at, 0, "the rule build-style answers");
         nome.Port.AssertEq(RbtChain(rules, decls, at), 7, "three flex and four margin longhands; colour and width dropped");
         nome.Port.AssertEq(nome.Port.BytesLen(@out), nome.Port.BlobLen(src) + 84, "the lexicon appended");
@@ -76,7 +76,7 @@ public static class Resolvesheettest {
         nome.Port.BytesPush(ws, 12);
         nome.Port.BytesPush(vt, 32);
         nome.Port.BytesPush(vt, 11);
-        nome.Port.AssertEq(Resolvesheet.RbStyleAttr(nome.Port.BytesBlob(ws), nome.Port.NewBytes(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells()), -1, "ASCII white space is no sheet");
+        nome.Port.AssertEq(Resolvesheet.RbStyleAttr(nome.Port.BytesBlob(ws), nome.Port.NewBytes(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells()), -1, "ASCII white space is no sheet");
         nome.Port.AssertEq(Resolvesheet.RbBlank(nome.Port.BytesBlob(vt)), 0, "a vertical tab is not HTML white space");
         nome.Port.AssertEq(Resolvesheet.RbBlank(nome.Port.TextBlob("")), 1, "nor is nothing");
         nome.Port.AssertEq(Resolvesheet.RbBlank(nome.Port.TextBlob(" x ")), 0, "a declaration is");
@@ -87,7 +87,7 @@ public static class Resolvesheettest {
         nome.Port.Cells applies = nome.Port.NewCells();
         nome.Port.Cells medium = nome.Port.NewCells();
         RbtMedium(medium);
-        Resolvesheet.RbBuild(nome.Port.TextBlob("p{color:red}"), nome.Port.NewBytes(), rules, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), applies, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), 51200, 38400, 1000000, 1024, -1, nome.Port.TextBlob("not all"));
+        Resolvesheet.RbBuild(nome.Port.TextBlob("p{color:red}"), nome.Port.NewBytes(), rules, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), applies, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), 51200, 38400, 1000000, 1024, -1, nome.Port.TextBlob("not all"), nome.Port.NewCells());
         nome.Port.AssertEq(Sheet.RuleCount(rules), 2, "synthetic root and nonmatching style remain parsed");
         nome.Port.AssertEq(nome.Port.CellsLen(applies), 2, "one mark per parsed rule");
         nome.Port.AssertEq(nome.Port.CellsAt(applies, 1), 0, "it contributes no style rules");
@@ -251,7 +251,7 @@ public static class Resolvesheettest {
         int i = 0;
         RbtSource(0, src);
         RbtMedium(medium);
-        Resolvesheet.RbBuild(nome.Port.BytesBlob(src), nome.Port.NewBytes(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), owner, applies, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), 51200, 38400, 1000000, 1024, 9, nome.Port.TextBlob("not all"));
+        Resolvesheet.RbBuild(nome.Port.BytesBlob(src), nome.Port.NewBytes(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), owner, applies, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), 51200, 38400, 1000000, 1024, 9, nome.Port.TextBlob("not all"), nome.Port.NewCells());
         while (i < nome.Port.CellsLen(applies)) {
             nome.Port.AssertEq(nome.Port.CellsAt(applies, i), 0, "import media is not cached");
             nome.Port.AssertEq(nome.Port.CellsAt(owner, i), 9, "outer layer is not cached");
@@ -272,7 +272,7 @@ public static class Resolvesheettest {
         nome.Port.Cells rules = nome.Port.NewCells();
         nome.Port.Cells applies = nome.Port.NewCells();
         nome.Port.Cells toks = nome.Port.NewCells();
-        Resolvesheet.RbBuild(nome.Port.TextBlob("@media (max-width:700px){p{color:red}}"), @out, rules, nome.Port.NewCells(), nome.Port.NewCells(), toks, nome.Port.NewCells(), applies, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), 51200, 38400, 1000000, 1024, -1, nome.Port.TextBlob(""));
+        Resolvesheet.RbBuild(nome.Port.TextBlob("@media (max-width:700px){p{color:red}}"), @out, rules, nome.Port.NewCells(), nome.Port.NewCells(), toks, nome.Port.NewCells(), applies, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), 51200, 38400, 1000000, 1024, -1, nome.Port.TextBlob(""), nome.Port.NewCells());
         nome.Port.AssertEq(nome.Port.CellsAt(applies, 2), 0, "an 800px config page is wider than 700px");
         nome.Port.AssertEq(Resolvesheet.RbMark(applies, rules, nome.Port.BytesBlob(@out), toks, nome.Port.TextBlob(""), 40800, 52800, 0, 1000000, 1024), 1, "a 637.5px page moves the mark");
         nome.Port.AssertEq(nome.Port.CellsAt(applies, 2), 1, "and the rule applies");

@@ -425,6 +425,7 @@ public final class Port {
             case 9: return "OUTPUT_FORMAT";
             case 10: return "RASTER_DPI";
             case 11: return "SVG_TEXT";
+            case 12: return "PRINCE_COMPAT";
             default: return "UNKNOWN";
         }
     }

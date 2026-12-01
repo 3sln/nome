@@ -61,6 +61,9 @@ public final class Document {
     final nome.Port.Cells styleIndex = nome.Port.newCells();
     final nome.Port.Cells cnames = nome.Port.newCells();
     final nome.Port.Cells ctext = nome.Port.newCells();
+    /// The Prince names the bridge reported (B26, `prince-compat`):
+    /// `nome.prince`'s record numbers, once each, in the order first met.
+    final nome.Port.Cells pcseen = nome.Port.newCells();
     /// The layer rows, their names and their order, PER ORIGIN -- `@layer a` in
     /// two sheets of one origin is ONE layer (D199), so a fresh arena per sheet
     /// would make them two.
@@ -316,7 +319,7 @@ public final class Document {
     /// when it arrives.
     void buildSheet(nome.StyleSheet s) {
         layerArenas(s.origin); nome.Port.Bytes out=nome.Port.newBytes();
-        nome.Resolvesheet.rbBuild(s.src,out,s.rules,s.decls,s.sels,s.toks,s.owner,s.applies,cnames,ctext,lys.get(s.origin),lyText.get(s.origin),cfg.viewportWidth,cfg.viewportHeight,cfg.devicePixelRatio,cfg.rootFontSize,s.layer,utf8(s.media));
+        nome.Resolvesheet.rbBuild(s.src,out,s.rules,s.decls,s.sels,s.toks,s.owner,s.applies,cnames,ctext,lys.get(s.origin),lyText.get(s.origin),cfg.viewportWidth,cfg.viewportHeight,cfg.devicePixelRatio,cfg.rootFontSize,s.layer,utf8(s.media),pcseen);
         s.src=nome.Port.bytesBlob(out);
     }
 
@@ -692,6 +695,14 @@ public final class Document {
     String missingHyphenation() {
         nome.Port.Bytes msg = nome.Port.newBytes();
         nome.Hyphenreg.hrMissing(nodes, attrs, text, utText, utRows, 0, msg);
+        return new String(nome.Port.bytesBlob(msg), java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    /** The Prince compatibility warning (B26, {@code pc-text}). */
+    String princeCompat() {
+        if (nome.Port.cellsLen(pcseen) == 0) return "";
+        nome.Port.Bytes msg = nome.Port.newBytes();
+        nome.Prince.pcText(pcseen, msg);
         return new String(nome.Port.bytesBlob(msg), java.nio.charset.StandardCharsets.UTF_8);
     }
 
@@ -1339,7 +1350,7 @@ public final class Document {
             nome.Port.Bytes out = nome.Port.newBytes();
             is.at = nome.Resolvesheet.rbStyleAttr(
                 v.getBytes(java.nio.charset.StandardCharsets.UTF_8), out,
-                is.rules, is.decls, is.sels, is.toks, cnames, ctext);
+                is.rules, is.decls, is.sels, is.toks, cnames, ctext, pcseen);
             if (is.at < 0) {
                 continue;
             }

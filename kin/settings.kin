@@ -80,7 +80,12 @@
 ;; font, 1 outlines (`nome.svgout`). Read only when the format is SVG.
 (defn ^:pub ^I32 sk-svg-text [] (return 11))
 
-(defn ^:pub ^I32 sk-kinds [] (return 12))
+;; B26 (D1418): whether a stylesheet written for Prince is read through the
+;; compatibility bridge (`nome.prince`). On implies `extensions`, because every
+;; name the bridge rewrites to is a `-nome-` one or a standard one.
+(defn ^:pub ^I32 sk-prince-compat [] (return 12))
+
+(defn ^:pub ^I32 sk-kinds [] (return 13))
 
 (defn ^:pub ^I32 sk-most-up []
   (comment "The most page boxes nome will put on one side of a sheet, which")
@@ -117,6 +122,7 @@
   (if (== kind (sk-output-format)) (return 2))
   (if (== kind (sk-svg-text)) (return 1))
   (if (== kind (sk-raster-dpi)) (return 2400))
+  (if (== kind (sk-prince-compat)) (return 1))
   (return -1))
 
 (defn ^:pub ^I32 sk-holds [^I32 kind ^I32 value]
@@ -152,8 +158,15 @@
                     (sk-of (sk-profile-level))
                     (sk-of (sk-profile-ua)))))
 
+(defn ^:pub ^I32 sk-prince-compat-on []
+  (comment "1 when Prince's names are read through the bridge (B26).")
+  (return (sk-of (sk-prince-compat))))
+
 (defn ^:pub ^I32 sk-extensions-on []
-  (comment "SPEC §12.2's flag, as `nome.extension` wants it.")
+  (comment "SPEC §12.2's flag, as `nome.extension` wants it. `prince-compat`")
+  (comment "implies it (SPEC 12.4): the bridge rewrites `@prince-pdf` to")
+  (comment "`@-nome-pdf`, which the flag off would drop again.")
+  (if (== (sk-of (sk-prince-compat)) 1) (return (xn-on)))
   (return (sk-of (sk-extensions))))
 
 (defn ^:pub ^I32 sk-forms-on []

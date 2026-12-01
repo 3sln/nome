@@ -11,7 +11,9 @@ import (
 	"nome/layers"
 	"nome/media"
 	"nome/port"
+	"nome/prince"
 	"nome/resolveplan"
+	"nome/settings"
 	"nome/sheet"
 	"nome/sheetcache"
 	"nome/shorthand"
@@ -54,20 +56,7 @@ func RbBlank(b []byte) int32 {
 	return 1
 }
 
-func RbStyleAttr(attr []byte, out *port.Bytes, rules *port.Cells, decls *port.Cells, sels *port.Cells, toks *port.Cells, cnames *port.Cells, ctext *port.Cells) int32 {
-	// A `style` ATTRIBUTE's sheet (HK.6; D577, D608, D564, D175): its
-	// bytes tokenized, the shorthand lexicon appended to `out` as to
-	// every sheet's, one declaration-list rule built (`build-style`),
-	// the validity pass every sheet gets, then the shorthands expanded
-	// after it. Answers the rule, or -1 for a blank attribute, which is
-	// no sheet. `out` is the sheet's source from here on. Its custom
-	// properties are keyed in the document's `cnames`/`ctext` like a
-	// sheet's (`cp-scan`, D1404): unkeyed they were dropped, so a
-	// `--x` set only in a `style` attribute reached no `var()` and no
-	// `style()` query.
-	if RbBlank(attr) == 1 {
-		return -1
-	}
+func rbStyleBody(attr []byte, out *port.Bytes, rules *port.Cells, decls *port.Cells, sels *port.Cells, toks *port.Cells, cnames *port.Cells, ctext *port.Cells) int32 {
 	csstokens.CssTokenize(toks, attr)
 	resolveplan.RpCopy(out, attr, 0, port.BlobLen(attr))
 	if shorthand.SynBase(attr) < 0 {
@@ -83,6 +72,31 @@ func RbStyleAttr(attr []byte, out *port.Bytes, rules *port.Cells, decls *port.Ce
 	custom.CpScan(cnames, ctext, decls, rules, b, toks)
 	shorthand.ShExpand(rules, decls, port.NewCells(), toks, b, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
 	return at
+}
+
+func RbStyleAttr(attr []byte, out *port.Bytes, rules *port.Cells, decls *port.Cells, sels *port.Cells, toks *port.Cells, cnames *port.Cells, ctext *port.Cells, pcseen *port.Cells) int32 {
+	// A `style` ATTRIBUTE's sheet (HK.6; D577, D608, D564, D175): its
+	// bytes tokenized, the shorthand lexicon appended to `out` as to
+	// every sheet's, one declaration-list rule built (`build-style`),
+	// the validity pass every sheet gets, then the shorthands expanded
+	// after it. Answers the rule, or -1 for a blank attribute, which is
+	// no sheet. `out` is the sheet's source from here on. Its custom
+	// properties are keyed in the document's `cnames`/`ctext` like a
+	// sheet's (`cp-scan`, D1404): unkeyed they were dropped, so a
+	// `--x` set only in a `style` attribute reached no `var()` and no
+	// `style()` query.
+	// With `prince-compat` on, its Prince names are rewritten first
+	// (`pc-prepare`, B26) and reported into the document's `pcseen`.
+	if RbBlank(attr) == 1 {
+		return -1
+	}
+	if settings.SkPrinceCompatOn() == 1 {
+		var pre *port.Bytes = port.NewBytes()
+		if prince.PcPrepare(attr, 1, pcseen, pre) == 1 {
+			return rbStyleBody(port.BytesBlob(pre), out, rules, decls, sels, toks, cnames, ctext)
+		}
+	}
+	return rbStyleBody(attr, out, rules, decls, sels, toks, cnames, ctext)
 }
 
 func rbApplies(applies *port.Cells, rules *port.Cells, b []byte, toks *port.Cells, mq []byte, w int32, h int32, dpr int32, root int32) int32 {
@@ -104,12 +118,23 @@ func rbApplies(applies *port.Cells, rules *port.Cells, b []byte, toks *port.Cell
 	return 0
 }
 
-func RbBuild(src []byte, out *port.Bytes, rules *port.Cells, decls *port.Cells, sels *port.Cells, toks *port.Cells, owner *port.Cells, applies *port.Cells, cnames *port.Cells, ctext *port.Cells, ly *port.Cells, lytext *port.Cells, vw int32, vh int32, dpr int32, root int32, layer int32, media []byte) int32 {
+func RbBuild(src []byte, out *port.Bytes, rules *port.Cells, decls *port.Cells, sels *port.Cells, toks *port.Cells, owner *port.Cells, applies *port.Cells, cnames *port.Cells, ctext *port.Cells, ly *port.Cells, lytext *port.Cells, vw int32, vh int32, dpr int32, root int32, layer int32, media []byte, pcseen *port.Cells) int32 {
 	// A sheet built and its conditions marked against the config's `vw`
 	// by `vh` page, the medium before any projection names one; a
 	// projection marks them again against its own (`rb-mark`, D1227).
+	// With `prince-compat` on, a sheet the cache does not hold has its
+	// Prince names rewritten before the parse (`pc-prepare`, B26).
 	if sheetcache.ScLoad(src, out, rules, decls, sels, toks) == 0 {
-		RbParse(src, out, rules, decls, sels, toks, cnames, ctext)
+		if settings.SkPrinceCompatOn() == 1 {
+			var pre *port.Bytes = port.NewBytes()
+			if prince.PcPrepare(src, 0, pcseen, pre) == 1 {
+				RbParse(port.BytesBlob(pre), out, rules, decls, sels, toks, cnames, ctext)
+			} else {
+				RbParse(src, out, rules, decls, sels, toks, cnames, ctext)
+			}
+		} else {
+			RbParse(src, out, rules, decls, sels, toks, cnames, ctext)
+		}
 	}
 	var b []byte = port.BytesBlob(out)
 	rbApplies(applies, rules, b, toks, media, vw, vh, dpr, root)
