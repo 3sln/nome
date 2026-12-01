@@ -1,0 +1,12 @@
+mixed | go 20.632->20.598 (-0.2%) pps 117->112 pages 208/208 bytes-same True | rust 12.265->12.245 (-0.2%) pps 174->172 pages 208/208 bytes-same True
+invoices | go 13.840->13.747 (-0.7%) pps 90->91 pages 108/108 bytes-same True | rust 8.032->7.962 (-0.9%) pps 134->146 pages 108/108 bytes-same True
+chromediff | go 22.457->20.790 (-7.4%) pps 45->50 pages 93/93 bytes-same True | rust 13.519->12.830 (-5.1%) pps 69->70 pages 93/93 bytes-same True
+book12 | go 8.254->8.167 (-1.1%) pps 124->123 pages 96/96 bytes-same True | rust 4.806->4.784 (-0.4%) pps 209->217 pages 96/96 bytes-same True
+book48 | go 32.124->31.901 (-0.7%) pps 135->136 pages 384/384 bytes-same True | rust 18.970->18.859 (-0.6%) pps 220->223 pages 384/384 bytes-same True
+filters | go 151.332->22.168 (-85.4%) pps 3->21 pages 40/40 bytes-same True | rust 89.933->13.799 (-84.7%) pps 7->31 pages 40/40 bytes-same True
+book192 | go 135.341->135.563 (+0.2%) pps 108->103 pages 1536/1536 bytes-same True | rust 78.263->78.483 (+0.3%) pps 214->191 pages 1536/1536 bytes-same True
+realistic12 | go 15.597->15.568 (-0.2%) pps 83->81 pages 101/101 bytes-same True | rust 9.054->9.029 (-0.3%) pps 142->142 pages 101/101 bytes-same True
+realistic48 | go 62.877->62.989 (+0.2%) pps 76->66 pages 394/394 bytes-same True | rust 36.808->36.763 (-0.1%) pps 120->117 pages 394/394 bytes-same True
+# Above: HEAD 43f848e9 (D1401) -> D1403, bench/path10x/compare.py native arms, a warm-up and three alternating rounds, median retired instructions in G; pps is pages per median CPU-second (load 15-25).
+# filters: docs/research/data/d1403/filterset.py, 40 documents, each one inline SVG with five filtered elements (feImage of an element and of a data: PNG, a pattern fill and a stroked path under hueRotate+blur, a FillPaint gradient blur, a drop shadow through offset/composite/morphology/blend).
+# book192 and realistic48 samples spread about +-1% in both hosts (Rust book192 77.35-78.86G across both arms), so their +0.2/+0.3% is noise; nothing in this change runs more often on a book.

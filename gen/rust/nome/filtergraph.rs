@@ -72,40 +72,61 @@ pub(crate) fn fq_sigma(v: i32, dpi: i32) -> i32 {
     return vp_div((v as i64) * (dpi as i64), 1536 as i64);
 }
 pub(crate) fn fq_zero(mut out: &mut crate::port::Cells, n: i32) -> i32 {
+    // B21 (D1403): fills and appends, not a push a cell -- the same cells.
     crate::port::cells_drop(out, 0);
-    let mut i: i32 = 0;
-    while i < n {
-        crate::port::cells_push(out, 0);
-        i += 1;
-    }
+    crate::port::cells_fill(out, n, 0);
     return 0;
 }
 pub(crate) fn fq_zero_push(mut out: &mut crate::port::Cells, n: i32) -> i32 {
-    let mut i: i32 = 0;
-    while i < n {
-        crate::port::cells_push(out, 0);
-        i += 1;
-    }
+    crate::port::cells_fill(out, n, 0);
     return 0;
 }
 pub(crate) fn fq_append_from(src: &mut crate::port::Cells, from: i32, n: i32, mut out: &mut crate::port::Cells) -> i32 {
-    let mut i: i32 = 0;
-    while i < n {
-        crate::port::cells_push(out, crate::port::cells_at(src, from + i));
-        i += 1;
-    }
+    crate::port::cells_append(out, src, from, n);
     return 0;
 }
 pub(crate) fn fq_copy(src: &mut crate::port::Cells, from: i32, n: i32, mut out: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(out, 0);
-    let mut i: i32 = 0;
-    while i < n {
-        crate::port::cells_push(out, crate::port::cells_at(src, from + i));
-        i += 1;
-    }
+    crate::port::cells_append(out, src, from, n);
     return 0;
 }
-pub(crate) fn fq_luts(mut tolin: &mut crate::port::Cells, mut fromlin: &mut crate::port::Cells) -> i32 {
+pub(crate) static FQ_TOLIN_TABLE: [i32; 256] = [
+    0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3,
+    4, 4, 4, 4, 4, 5, 5, 5, 5, 6, 6, 6, 6, 7, 7, 7,
+    8, 8, 8, 8, 9, 9, 9, 10, 10, 10, 11, 11, 12, 12, 12, 13,
+    13, 13, 14, 14, 15, 15, 16, 16, 17, 17, 17, 18, 18, 19, 19, 20,
+    20, 21, 22, 22, 23, 23, 24, 24, 25, 25, 26, 27, 27, 28, 29, 29,
+    30, 30, 31, 32, 32, 33, 34, 35, 35, 36, 37, 37, 38, 39, 40, 41,
+    41, 42, 43, 44, 45, 45, 46, 47, 48, 49, 50, 51, 51, 52, 53, 54,
+    55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70,
+    71, 72, 73, 74, 76, 77, 78, 79, 80, 81, 82, 84, 85, 86, 87, 88,
+    90, 91, 92, 93, 95, 96, 97, 99, 100, 101, 103, 104, 105, 107, 108, 109,
+    111, 112, 114, 115, 116, 118, 119, 121, 122, 124, 125, 127, 128, 130, 131, 133,
+    134, 136, 138, 139, 141, 142, 144, 146, 147, 149, 151, 152, 154, 156, 157, 159,
+    161, 163, 164, 166, 168, 170, 171, 173, 175, 177, 179, 181, 183, 184, 186, 188,
+    190, 192, 194, 196, 198, 200, 202, 204, 206, 208, 210, 212, 214, 216, 218, 220,
+    222, 224, 226, 229, 231, 233, 235, 237, 239, 242, 244, 246, 248, 250, 253, 255
+];
+pub(crate) static FQ_FROMLIN_TABLE: [i32; 256] = [
+    0, 13, 22, 28, 34, 38, 42, 46, 50, 53, 56, 59, 61, 64, 66, 69,
+    71, 73, 75, 77, 79, 81, 83, 85, 86, 88, 90, 92, 93, 95, 96, 98,
+    99, 101, 102, 104, 105, 106, 108, 109, 110, 112, 113, 114, 115, 117, 118, 119,
+    120, 121, 122, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136,
+    137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 148, 149, 150, 151,
+    152, 153, 154, 155, 155, 156, 157, 158, 159, 159, 160, 161, 162, 163, 163, 164,
+    165, 166, 167, 167, 168, 169, 170, 170, 171, 172, 173, 173, 174, 175, 175, 176,
+    177, 178, 178, 179, 180, 180, 181, 182, 182, 183, 184, 185, 185, 186, 187, 187,
+    188, 189, 189, 190, 190, 191, 192, 192, 193, 194, 194, 195, 196, 196, 197, 197,
+    198, 199, 199, 200, 200, 201, 202, 202, 203, 203, 204, 205, 205, 206, 206, 207,
+    208, 208, 209, 209, 210, 210, 211, 212, 212, 213, 213, 214, 214, 215, 215, 216,
+    216, 217, 218, 218, 219, 219, 220, 220, 221, 221, 222, 222, 223, 223, 224, 224,
+    225, 226, 226, 227, 227, 228, 228, 229, 229, 230, 230, 231, 231, 232, 232, 233,
+    233, 234, 234, 235, 235, 236, 236, 237, 237, 238, 238, 238, 239, 239, 240, 240,
+    241, 241, 242, 242, 243, 243, 244, 244, 245, 245, 246, 246, 246, 247, 247, 248,
+    248, 249, 249, 250, 250, 251, 251, 251, 252, 252, 253, 253, 254, 254, 255, 255
+];
+pub fn fq_luts_compute(mut tolin: &mut crate::port::Cells, mut fromlin: &mut crate::port::Cells) -> i32 {
     let mut i: i32 = 0;
     while i < 256 {
         let c: i32 = vp_div((i as i64) * (16777216 as i64), 255 as i64);
@@ -125,6 +146,15 @@ pub(crate) fn fq_luts(mut tolin: &mut crate::port::Cells, mut fromlin: &mut crat
         }
         crate::port::cells_push(tolin, l);
         crate::port::cells_push(fromlin, s);
+        i += 1;
+    }
+    return 0;
+}
+pub fn fq_luts(mut tolin: &mut crate::port::Cells, mut fromlin: &mut crate::port::Cells) -> i32 {
+    let mut i: i32 = 0;
+    while i < 256 {
+        crate::port::cells_push(tolin, FQ_TOLIN_TABLE[(i) as usize]);
+        crate::port::cells_push(fromlin, FQ_FROMLIN_TABLE[(i) as usize]);
         i += 1;
     }
     return 0;
@@ -315,15 +345,11 @@ pub(crate) fn fq_blur_capped(a: &mut crate::port::Cells, w: i32, h: i32, sx: i32
     let src: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let dst: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let tmp: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let mut i: i32 = 0;
     lk_charge_pixels(budget, w, h);
     lk_charge_pixels(budget, w, h);
     crate::port::cells_push(src, w);
     crate::port::cells_push(src, h);
-    while i < crate::port::cells_len(a) {
-        crate::port::cells_push(src, crate::port::cells_at(a, i));
-        i += 1;
-    }
+    crate::port::cells_append(src, a, 0, crate::port::cells_len(a));
     bu_blur_axes(dst, src, tmp, sx, sy);
     fq_copy(dst, 2, crate::port::cells_len(a), out);
     return 0;
@@ -409,36 +435,34 @@ pub(crate) fn fq_over(mut dst: &mut crate::port::Cells, src: &mut crate::port::C
     }
     return 0;
 }
+pub(crate) fn fq_matrix_row(g: &mut crate::port::Cells, row: i32, u0: i32, u1: i32, u2: i32, u3: i32) -> i32 {
+    let sum: i64 = (((crate::port::cells_at(g, row) as i64) * (u0 as i64)) + ((crate::port::cells_at(g, row + 1) as i64) * (u1 as i64))) + ((((crate::port::cells_at(g, row + 2) as i64) * (u2 as i64)) + ((crate::port::cells_at(g, row + 3) as i64) * (u3 as i64))) + ((crate::port::cells_at(g, row + 4) as i64) * (255 as i64)));
+    let mut v: i32 = vp_div(sum, 65536 as i64);
+    if v < 0 {
+        v = 0;
+    }
+    if v > 255 {
+        v = 255;
+    }
+    return v;
+}
 pub(crate) fn fq_matrix(a: &mut crate::port::Cells, g: &mut crate::port::Cells, at: i32, mut out: &mut crate::port::Cells) -> i32 {
     // §9.6 on unpremultiplied colour; the offsets are fractions of one.
+    // B21 (D1403): the four rows in locals, not two arenas a pixel.
     fq_zero(out, crate::port::cells_len(a));
     let mut p: i32 = 0;
     while p < crate::port::cells_len(a) {
         let alpha: i32 = crate::port::cells_at(a, p + 3);
-        let unpre: &mut crate::port::Cells = &mut crate::port::Cells::new();
-        let next: &mut crate::port::Cells = &mut crate::port::Cells::new();
-        let mut c: i32 = 0;
-        crate::port::cells_push(unpre, su_unpremul(crate::port::cells_at(a, p), alpha));
-        crate::port::cells_push(unpre, su_unpremul(crate::port::cells_at(a, p + 1), alpha));
-        crate::port::cells_push(unpre, su_unpremul(crate::port::cells_at(a, p + 2), alpha));
-        crate::port::cells_push(unpre, alpha);
-        while c < 4 {
-            let row: i32 = at + (c * 5);
-            let sum: i64 = (((crate::port::cells_at(g, row) as i64) * (crate::port::cells_at(unpre, 0) as i64)) + ((crate::port::cells_at(g, row + 1) as i64) * (crate::port::cells_at(unpre, 1) as i64))) + ((((crate::port::cells_at(g, row + 2) as i64) * (crate::port::cells_at(unpre, 2) as i64)) + ((crate::port::cells_at(g, row + 3) as i64) * (crate::port::cells_at(unpre, 3) as i64))) + ((crate::port::cells_at(g, row + 4) as i64) * (255 as i64)));
-            let mut v: i32 = vp_div(sum, 65536 as i64);
-            if v < 0 {
-                v = 0;
-            }
-            if v > 255 {
-                v = 255;
-            }
-            crate::port::cells_push(next, v);
-            c += 1;
-        }
-        let na: i32 = crate::port::cells_at(next, 3);
-        crate::port::cells_set(out, p, su_mul(crate::port::cells_at(next, 0), na));
-        crate::port::cells_set(out, p + 1, su_mul(crate::port::cells_at(next, 1), na));
-        crate::port::cells_set(out, p + 2, su_mul(crate::port::cells_at(next, 2), na));
+        let u0: i32 = su_unpremul(crate::port::cells_at(a, p), alpha);
+        let u1: i32 = su_unpremul(crate::port::cells_at(a, p + 1), alpha);
+        let u2: i32 = su_unpremul(crate::port::cells_at(a, p + 2), alpha);
+        let r: i32 = fq_matrix_row(g, at, u0, u1, u2, alpha);
+        let gg: i32 = fq_matrix_row(g, at + 5, u0, u1, u2, alpha);
+        let b: i32 = fq_matrix_row(g, at + 10, u0, u1, u2, alpha);
+        let na: i32 = fq_matrix_row(g, at + 15, u0, u1, u2, alpha);
+        crate::port::cells_set(out, p, su_mul(r, na));
+        crate::port::cells_set(out, p + 1, su_mul(gg, na));
+        crate::port::cells_set(out, p + 2, su_mul(b, na));
         crate::port::cells_set(out, p + 3, na);
         p += 4;
     }
@@ -1511,7 +1535,6 @@ pub fn fq_run(source: &mut crate::port::Cells, g: &mut crate::port::Cells, at: i
         let mut cy0: i32 = ry0;
         let mut cx1: i32 = rx1;
         let mut cy1: i32 = ry1;
-        let mut k: i32 = 0;
         if cx0 < 0 {
             cx0 = 0;
         }
@@ -1546,10 +1569,7 @@ pub fn fq_run(source: &mut crate::port::Cells, g: &mut crate::port::Cells, at: i
             fq_zero(out, n);
         }
         fq_mask(out, w, h, cx0, cy0, cx1, cy1);
-        while k < n {
-            crate::port::cells_push(results, crate::port::cells_at(out, k));
-            k += 1;
-        }
+        crate::port::cells_append(results, out, 0, n);
         crate::port::cells_push(spaces, crate::port::cells_at(g, q + 7));
         crate::port::cells_push(rects, cx0);
         crate::port::cells_push(rects, cy0);
@@ -1559,16 +1579,12 @@ pub fn fq_run(source: &mut crate::port::Cells, g: &mut crate::port::Cells, at: i
         i += 1;
     }
     let last: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let mut kk: i32 = 0;
     fq_copy(results, (count - 1) * n, n, last);
     fq_space(last, crate::port::cells_at(spaces, count - 1), 0, tolin, fromlin);
     crate::port::cells_drop(pixels, 0);
     crate::port::cells_push(pixels, w);
     crate::port::cells_push(pixels, h);
-    while kk < n {
-        crate::port::cells_push(pixels, crate::port::cells_at(last, kk));
-        kk += 1;
-    }
+    crate::port::cells_append(pixels, last, 0, n);
     // Pixel units: the caller places the island under a scale of 96/dpi,
     // so its corners land on whole device pixels rather than rounded LU.
     crate::port::cells_drop(geometry, 0);

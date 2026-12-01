@@ -31,7 +31,7 @@
             [nome.hyphen :refer [hy-registered-count hy-registered-find]]
             [nome.paintcolor :refer [pc-parse]]
             [nome.lang :refer [I32 I64 Blob Cells i64 i32 new-cells]]
-            [nome.port :refer [cells-at cells-len cells-drop cells-push cells-set blob-u8]]
+            [nome.port :refer [cells-at cells-len cells-drop cells-push cells-set cells-fill blob-u8 blob-len]]
             [nome.props :refer [prop-extension-start prop-container-type prop-container-name prop-line-clamp prop-webkit-line-clamp prop-webkit-box-orient prop-background-attachment prop-font-synthesis prop-font-variation-settings prop-font-optical-sizing prop-font-synthesis-weight prop-font-synthesis-style prop-column-span prop-appearance prop-accent-color prop-filter prop-backdrop-filter prop-text-orientation prop-text-combine-upright prop-text-autospace prop-text-spacing-trim prop-ruby-position prop-ruby-align prop-ruby-overhang prop-text-emphasis-style prop-text-emphasis-color prop-text-emphasis-position prop-hanging-punctuation prop-hyphenate-limit-last prop-float-defer prop-image-orientation prop-image-rendering prop-mix-blend-mode prop-isolation prop-mask-image prop-mask-mode prop-mask-size prop-mask-position prop-mask-repeat prop-mask-origin prop-mask-clip prop-mask-composite prop-text-align-last prop-text-justify prop-aspect-ratio prop-outline-style prop-outline-width prop-outline-color prop-outline-offset prop-text-shadow prop-box-shadow prop-transform prop-transform-origin prop-transform-box prop-text-overflow prop-font-kerning prop-font-variant-numeric prop-font-variant-ligatures prop-font-variant-caps prop-font-variant-position prop-font-feature-settings prop-font-variant-east-asian prop-font-variant-alternates prop-word-break prop-overflow-wrap prop-line-break
                                 prop-border-collapse prop-border-spacing prop-table-layout prop-empty-cells
                                 prop-white-space-collapse prop-text-wrap-mode
@@ -859,6 +859,33 @@
           ^I32 span (cells-at rows (+ i 1))]
       (return (kw-index t at (+ at span) table)))))
 
+;; B21 (D1403), BA8: A KEYWORD ONCE A TEXT. The table interns its texts, so a
+;; text is its start in `t` and `kw-index` of it is a function of that start,
+;; its length and the table asked. `memo` (any arena, empty at the start of a
+;; pass over one `t`) keeps three cells a start: the length the answer was
+;; made for, the table plus one, and the word. Two texts start at one offset
+;; only when the first is empty, and an empty text is no word without asking;
+;; a start asked of another table is asked again and overwritten. So the
+;; answer is `ut-word`'s by construction (`pf-colour-memo`'s argument, D1092).
+(defn ^:pub ^I32 ut-word-memo [^Blob t ^Cells rows ^I32 el ^I32 slot ^I32 table ^:mut ^Cells memo]
+  (let [^I32 i (ut-at rows el slot)]
+    (if (< i 0)
+      (return -1))
+    (let [^I32 at (cells-at rows i)
+          ^I32 span (cells-at rows (+ i 1))
+          ^I32 key (* at 3)]
+      (if (<= span 0)
+        (return (kw-index t at (+ at span) table)))
+      (if (< (cells-len memo) (+ key 3))
+        (cells-fill memo (- (* (+ (blob-len t) 1) 3) (cells-len memo)) 0))
+      (if (< (cells-len memo) (+ key 3))
+        (return (kw-index t at (+ at span) table)))
+      (if (and (== (cells-at memo key) span) (== (cells-at memo (+ key 1)) (+ table 1)))
+        (return (cells-at memo (+ key 2))))
+      (let [^I32 w (kw-index t at (+ at span) table)]
+        (cells-set memo key span) (cells-set memo (+ key 1) (+ table 1)) (cells-set memo (+ key 2) w)
+        (return w)))))
+
 (defn ^:pub ^I32 ut-text-orientation [^Blob t ^Cells rows ^I32 el]
   (comment "B9: `text-orientation` as `nome.wm`'s code -- `wm-mixed` (the")
   (comment "initial value, and what a node with no row answers), `wm-upright`")
@@ -1647,6 +1674,10 @@
   (comment "and a caller threads the side index through rather than this")
   (comment "file naming five near-identical functions.")
   (return (ut-border-style-word (ut-word t rows el slot (kwt-border-style)))))
+
+(defn ^:pub ^I32 ut-border-style-memo [^Blob t ^Cells rows ^I32 el ^I32 slot ^:mut ^Cells memo]
+  (comment "`ut-border-style` through `ut-word-memo` (B21, D1403).")
+  (return (ut-border-style-word (ut-word-memo t rows el slot (kwt-border-style) memo))))
 
 (defn ^:pub ^I32 ut-flex-align-word [^I32 w]
   (comment "`kwt-flex-align`'s index as `nome.flexcross`'s code; `normal`")

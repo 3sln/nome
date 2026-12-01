@@ -67,40 +67,46 @@ pub fn bu_taps(mut out: &mut crate::port::Cells, sigma: i32) -> i32 {
     crate::port::cells_push(out, 0);
     return 0;
 }
-pub(crate) fn bu_at(src: &mut crate::port::Cells, w: i32, h: i32, line: i32, step: i32, down: i32, c: i32) -> i32 {
-    // One channel of the pixel at `step` along `line`, whichever
-    // way the pass is going. Off the end is nothing, which is
-    // `su-get`'s own answer and the reason a shadow fades at its
-    // edge instead of repeating.
-    // 
-    // `su-get`'s arithmetic with the pass's own `w` and `h`: `src` is
-    // not written during a pass, so its header cannot change, and
-    // `c` is a channel the pass names. Reading the header again for
-    // every tap was most of a Go shadow's cost (D1289).
-    let mut x: i32 = step;
-    let mut y: i32 = line;
-    if down == 1 {
-        x = line;
-        y = step;
-    }
-    if x < 0 {
-        return 0;
-    }
-    if y < 0 {
-        return 0;
-    }
-    if x >= w {
-        return 0;
-    }
-    if y >= h {
-        return 0;
-    }
-    return crate::port::cells_at(src, su_head() + ((((y * w) + x) * su_channels()) + c));
-}
 pub(crate) fn bu_mean(sum: i32, near: i32, far: i32, fraction: i32, span: i32) -> i32 {
     // The window's mean: the whole pixels at full weight and the
     // two just outside at `fraction` of one, in 256ths.
     return round_div((sum * 256) + (fraction * (near + far)), span);
+}
+pub(crate) fn bu_off(base: i32, stride: i32, steps: i32, s: i32) -> i32 {
+    // Where pixel `s` of the line starts, or -1 off either end.
+    if s < 0 {
+        return -1;
+    }
+    if s >= steps {
+        return -1;
+    }
+    return base + (s * stride);
+}
+pub(crate) fn bu_read(src: &mut crate::port::Cells, off: i32, c: i32) -> i32 {
+    if off < 0 {
+        return 0;
+    }
+    return crate::port::cells_at(src, off + c);
+}
+pub(crate) fn bu_tap(src: &mut crate::port::Cells, base: i32, stride: i32, steps: i32, s: i32, c: i32) -> i32 {
+    return bu_read(src, bu_off(base, stride, steps, s), c);
+}
+pub(crate) fn bu_clamp(v: i32, hi: i32) -> i32 {
+    if v < 0 {
+        return 0;
+    }
+    if v > hi {
+        return hi;
+    }
+    return v;
+}
+pub(crate) fn bu_put(mut dst: &mut crate::port::Cells, at: i32, r: i32, g: i32, b: i32, a: i32) -> i32 {
+    let al: i32 = bu_clamp(a, 255);
+    crate::port::cells_set(dst, at, bu_clamp(bu_clamp(r, 255), al));
+    crate::port::cells_set(dst, at + 1, bu_clamp(bu_clamp(g, 255), al));
+    crate::port::cells_set(dst, at + 2, bu_clamp(bu_clamp(b, 255), al));
+    crate::port::cells_set(dst, at + 3, al);
+    return 0;
 }
 pub(crate) fn bu_pass(mut dst: &mut crate::port::Cells, src: &mut crate::port::Cells, reach: i32, fraction: i32, down: i32) -> i32 {
     // One box blur along one axis: every output pixel is the mean
@@ -120,9 +126,13 @@ pub(crate) fn bu_pass(mut dst: &mut crate::port::Cells, src: &mut crate::port::C
     su_new(dst, w, h);
     let mut lines: i32 = h;
     let mut steps: i32 = w;
+    let mut stride: i32 = su_channels();
+    let mut across: i32 = w * su_channels();
     if down == 1 {
         lines = w;
         steps = h;
+        stride = w * su_channels();
+        across = su_channels();
     }
     let mut a: i32 = 0;
     while a < lines {
@@ -131,6 +141,7 @@ pub(crate) fn bu_pass(mut dst: &mut crate::port::Cells, src: &mut crate::port::C
         let mut sb: i32 = 0;
         let mut sa: i32 = 0;
         let mut b: i32 = 0;
+        let base: i32 = su_head() + (a * across);
         // Priming the window for the first pixel: only
         // the half of it that is on the surface has
         // anything in it, because everything before the
@@ -139,24 +150,23 @@ pub(crate) fn bu_pass(mut dst: &mut crate::port::Cells, src: &mut crate::port::C
         // window's edge would be.
         let mut k: i32 = 0;
         while k <= reach {
-            sr += bu_at(src, w, h, a, k, down, 0);
-            sg += bu_at(src, w, h, a, k, down, 1);
-            sb += bu_at(src, w, h, a, k, down, 2);
-            sa += bu_at(src, w, h, a, k, down, 3);
+            sr += bu_tap(src, base, stride, steps, k, 0);
+            sg += bu_tap(src, base, stride, steps, k, 1);
+            sb += bu_tap(src, base, stride, steps, k, 2);
+            sa += bu_tap(src, base, stride, steps, k, 3);
             k += 1;
         }
         while b < steps {
-            let lo: i32 = b - (reach + 1);
-            let hi: i32 = b + (reach + 1);
-            if down == 1 {
-                su_set(dst, a, b, bu_mean(sr, bu_at(src, w, h, a, lo, down, 0), bu_at(src, w, h, a, hi, down, 0), fraction, span), bu_mean(sg, bu_at(src, w, h, a, lo, down, 1), bu_at(src, w, h, a, hi, down, 1), fraction, span), bu_mean(sb, bu_at(src, w, h, a, lo, down, 2), bu_at(src, w, h, a, hi, down, 2), fraction, span), bu_mean(sa, bu_at(src, w, h, a, lo, down, 3), bu_at(src, w, h, a, hi, down, 3), fraction, span));
-            } else {
-                su_set(dst, b, a, bu_mean(sr, bu_at(src, w, h, a, lo, down, 0), bu_at(src, w, h, a, hi, down, 0), fraction, span), bu_mean(sg, bu_at(src, w, h, a, lo, down, 1), bu_at(src, w, h, a, hi, down, 1), fraction, span), bu_mean(sb, bu_at(src, w, h, a, lo, down, 2), bu_at(src, w, h, a, hi, down, 2), fraction, span), bu_mean(sa, bu_at(src, w, h, a, lo, down, 3), bu_at(src, w, h, a, hi, down, 3), fraction, span));
-            }
-            sr = (sr - bu_at(src, w, h, a, b - reach, down, 0)) + bu_at(src, w, h, a, b + reach + 1, down, 0);
-            sg = (sg - bu_at(src, w, h, a, b - reach, down, 1)) + bu_at(src, w, h, a, b + reach + 1, down, 1);
-            sb = (sb - bu_at(src, w, h, a, b - reach, down, 2)) + bu_at(src, w, h, a, b + reach + 1, down, 2);
-            sa = (sa - bu_at(src, w, h, a, b - reach, down, 3)) + bu_at(src, w, h, a, b + reach + 1, down, 3);
+            let lo: i32 = bu_off(base, stride, steps, b - (reach + 1));
+            let hi: i32 = bu_off(base, stride, steps, b + (reach + 1));
+            let out: i32 = bu_off(base, stride, steps, b - reach);
+            bu_put(dst, base + (b * stride), bu_mean(sr, bu_read(src, lo, 0), bu_read(src, hi, 0), fraction, span), bu_mean(sg, bu_read(src, lo, 1), bu_read(src, hi, 1), fraction, span), bu_mean(sb, bu_read(src, lo, 2), bu_read(src, hi, 2), fraction, span), bu_mean(sa, bu_read(src, lo, 3), bu_read(src, hi, 3), fraction, span));
+            // The pixel leaving the window and the one entering it,
+            // which is the far tap `hi` itself.
+            sr = (sr - bu_read(src, out, 0)) + bu_read(src, hi, 0);
+            sg = (sg - bu_read(src, out, 1)) + bu_read(src, hi, 1);
+            sb = (sb - bu_read(src, out, 2)) + bu_read(src, hi, 2);
+            sa = (sa - bu_read(src, out, 3)) + bu_read(src, hi, 3);
             b += 1;
         }
         a += 1;

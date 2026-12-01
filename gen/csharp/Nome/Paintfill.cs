@@ -27,6 +27,23 @@ public static class Paintfill {
         }
         return 0;
     }
+    public static int PfHiddenMemo(byte[] t, nome.Port.Cells rows, nome.Port.Cells nodes, int el, nome.Port.Cells memo) {
+        // `pf-hidden` through `ut-word-memo` (B21, D1403).
+        if (el < 0) {
+            return 0;
+        }
+        int at = el;
+        if (Dom.NodeAt(nodes, at, Dom.NfKind()) == Dom.NkText()) {
+            at = Dom.NodeAt(nodes, at, Dom.NfParent());
+        }
+        if (at < 0) {
+            return 0;
+        }
+        if (Usedtext.UtWordMemo(t, rows, at, Usedtext.UsVisibility(), Kwtable.KwtVisibility(), memo) >= 0) {
+            return 1;
+        }
+        return 0;
+    }
     public static int PfColour(byte[] t, nome.Port.Cells rows, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, nome.Port.Cells @out, int el, int slot) {
         // One computed colour: 1 with the word `0xAARRGGBB` as `out`'s
         // only cell, or 0 with `out` empty for a colour nothing should
@@ -342,6 +359,7 @@ public static class Paintfill {
         nome.Port.CellsDrop(@out, 0);
         int n = Boxtree.BxCount(boxes);
         nome.Port.Cells memo = nome.Port.NewCells();
+        nome.Port.Cells words = nome.Port.NewCells();
         int b = 0;
         while (b < n) {
             int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
@@ -349,7 +367,7 @@ public static class Paintfill {
             int word = 0;
             int shown = 0;
             if (el >= 0) {
-                if (PfHidden(t, rows, nodes, el) == 0) {
+                if (PfHiddenMemo(t, rows, nodes, el, words) == 0) {
                     shown = 1;
                 }
             }
@@ -437,13 +455,14 @@ public static class Paintfill {
         nome.Port.CellsDrop(@out, 0);
         int n = Boxtree.BxCount(boxes);
         nome.Port.Cells memo = nome.Port.NewCells();
+        nome.Port.Cells words = nome.Port.NewCells();
         int b = 0;
         while (b < n) {
             int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
             int shown = 0;
             int i = 0;
             if (el >= 0) {
-                if (PfHidden(t, rows, nodes, el) == 0) {
+                if (PfHiddenMemo(t, rows, nodes, el, words) == 0) {
                     shown = 1;
                 }
             }
@@ -461,8 +480,8 @@ public static class Paintfill {
                     colourSlot = Usedtext.UsBorderTopColor() + i;
                 }
                 if (shown == 1) {
-                    style = Usedtext.UtBorderStyle(t, rows, el, styleSlot);
-                    width = Usedlen.UlLineWidth(t, rows, lens, el, widthK, styleSlot);
+                    style = Usedtext.UtBorderStyleMemo(t, rows, el, styleSlot, words);
+                    width = Usedlen.UlLineWidthStyled(t, rows, lens, el, widthK, style);
                     if (PfColourMemo(t, rows, toks, prog, ops, stack, ctx, col, memo, el, colourSlot) == 1) {
                         space = PfSpace(col);
                         word = nome.Port.CellsAt(col, 0);
@@ -501,11 +520,12 @@ public static class Paintfill {
         // wrote.
         nome.Port.CellsDrop(@out, 0);
         int n = Boxtree.BxCount(boxes);
+        nome.Port.Cells words = nome.Port.NewCells();
         int b = 0;
         while (b < n) {
             int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
             int corner = 0;
-            if (PfHidden(t, rows, nodes, el) == 1) {
+            if (PfHiddenMemo(t, rows, nodes, el, words) == 1) {
                 el = -1;
             }
             while (corner < 4) {
@@ -965,20 +985,25 @@ public static class Paintfill {
         // in-flow block that makes no stacking context. `opacity` below one
         // makes a stacking context too (D918). Answers how many boxes.
         nome.Port.CellsDrop(@out, 0);
+        // B21 (D1403): `position` and `float` are read once a box, through
+        // `ut-word-memo`; `ut-floats` is the float word then eligibility.
         int n = Boxtree.BxCount(boxes);
         int transforms = Htmltransform.HtAny(t, rows);
         int filters = Filtervalue.FvEnabled(rows);
         long auto = ((long) 65536) * ((long) 65536);
+        nome.Port.Cells words = nome.Port.NewCells();
         int b = 0;
         while (b < n) {
             int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
+            int position = Usedtext.UtWordMemo(t, rows, el, Usedtext.UsPosition(), Kwtable.KwtPositioned(), words);
+            int side = Usedtext.UtWordMemo(t, rows, el, Usedtext.UsFloat(), Kwtable.KwtFloatSide(), words);
             int kind = Paint.PaBlock();
             int posed = 0;
             int zauto = 1;
             int z = 0;
             int floats = 0;
             if (Boxtree.BxAt(boxes, b, Boxtree.BfOuter()) == Display.OtInline()) {
-                if (Usedtext.UtFloats(t, rows, nodes, el) == 0) {
+                if ((side < 0) || (Usedtext.UtFloatEligible(t, rows, nodes, el) == 0)) {
                     kind = Paint.PaInline();
                 }
             }
@@ -993,10 +1018,10 @@ public static class Paintfill {
                 if (Dom.NodeAt(nodes, el, Dom.NfKind()) == Dom.NkText()) {
                     kind = Paint.PaText();
                 }
-                if (Usedtext.UtWord(t, rows, el, Usedtext.UsPosition(), Kwtable.KwtPositioned()) >= 0) {
+                if (position >= 0) {
                     posed = 1;
                 }
-                if (Usedtext.UtWord(t, rows, el, Usedtext.UsFloat(), Kwtable.KwtFloatSide()) >= 0) {
+                if (side >= 0) {
                     floats = 1;
                 }
                 long zi = PfZIndex(t, rows, el);
@@ -1011,8 +1036,8 @@ public static class Paintfill {
                     zauto = Paint.PaAsZAuto(zauto, bits);
                 }
             }
-            if (((filters == 1) && (Filtervalue.FvActive(t, rows, el) == 1)) || ((Usedtext.UtWord(t, rows, el, Usedtext.UsPosition(), Kwtable.KwtPositioned()) == 3) || (((transforms == 1) && (Htmltransform.HtActive(boxes, nodes, t, rows, b) == 1)) || (((Usedtext.UtBlendMode(t, rows, el) > 0) || (Usedtext.UtIsolation(t, rows, el) == 1)) || ((Usedtext.UtClipActive(t, rows, el) == 1) || (Usedtext.UtMaskActive(t, rows, el) == 1)))))) {
-                if (Usedtext.UtWord(t, rows, el, Usedtext.UsPosition(), Kwtable.KwtPositioned()) < 0) {
+            if (((filters == 1) && (Filtervalue.FvActive(t, rows, el) == 1)) || ((position == 3) || (((transforms == 1) && (Htmltransform.HtActive(boxes, nodes, t, rows, b) == 1)) || (((Usedtext.UtBlendMode(t, rows, el) > 0) || (Usedtext.UtIsolation(t, rows, el) == 1)) || ((Usedtext.UtClipActive(t, rows, el) == 1) || (Usedtext.UtMaskActive(t, rows, el) == 1)))))) {
+                if (position < 0) {
                     z = 0;
                     zauto = 1;
                 }

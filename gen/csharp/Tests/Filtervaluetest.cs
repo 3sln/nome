@@ -509,4 +509,107 @@ public static class Filtervaluetest {
         nome.Port.CellsPush(records, Shadowvalue.SvMagic());
         nome.Port.AssertEq(Filtervalue.FvPrograms(records), 0, "native form records do not enable filtering");
     }
+    [Xunit.Fact]
+    public static void TestFqLutsPinned() {
+        nome.Port.Cells tl = nome.Port.NewCells();
+        nome.Port.Cells fl = nome.Port.NewCells();
+        nome.Port.Cells ctl = nome.Port.NewCells();
+        nome.Port.Cells cfl = nome.Port.NewCells();
+        int i = 0;
+        Filtergraph.FqLuts(tl, fl);
+        Filtergraph.FqLutsCompute(ctl, cfl);
+        nome.Port.AssertEq(nome.Port.CellsLen(tl), 256, "to-linear entries");
+        nome.Port.AssertEq(nome.Port.CellsLen(fl), 256, "from-linear entries");
+        while (i < 256) {
+            nome.Port.AssertEq(nome.Port.CellsAt(tl, i), nome.Port.CellsAt(ctl, i), "to-linear entry");
+            nome.Port.AssertEq(nome.Port.CellsAt(fl, i), nome.Port.CellsAt(cfl, i), "from-linear entry");
+            i += 1;
+        }
+    }
+    [Xunit.Fact]
+    public static void TestGroupSkipsOnlyWhatCompositeKeeps() {
+        int op = 0;
+        int wrong = 0;
+        while (op < Surface.SuOperators()) {
+            int mode = 0;
+            while (mode < 2) {
+                nome.Port.Cells src = nome.Port.NewCells();
+                nome.Port.Cells got = nome.Port.NewCells();
+                nome.Port.Cells want = nome.Port.NewCells();
+                int x = 0;
+                Surface.SuNew(src, 3, 1);
+                Surface.SuSet(src, 1, 0, 40, 20, 10, 128);
+                Surface.SuSet(src, 2, 0, 200, 100, 50, 255);
+                Surface.SuNew(got, 3, 1);
+                Surface.SuNew(want, 3, 1);
+                while (x < 3) {
+                    Surface.SuSet(got, x, 0, 30, 60, 90, 255);
+                    Surface.SuSet(want, x, 0, 30, 60, 90, 255);
+                    x += 1;
+                }
+                Surface.SuGroup(got, src, 0, 0, 200, mode * 3, op);
+                x = 0;
+                while (x < 3) {
+                    int sa = Surface.SuGet(src, x, 0, 3);
+                    Surface.SuComposite(want, x, 0, Surface.SuUnpremul(Surface.SuGet(src, x, 0, 0), sa), Surface.SuUnpremul(Surface.SuGet(src, x, 0, 1), sa), Surface.SuUnpremul(Surface.SuGet(src, x, 0, 2), sa), Surface.SuMul(sa, 200), mode * 3, op);
+                    x += 1;
+                }
+                x = 0;
+                while (x < 12) {
+                    if (Surface.SuGet(got, x / 4, 0, x % 4) != Surface.SuGet(want, x / 4, 0, x % 4)) {
+                        wrong += 1;
+                    }
+                    x += 1;
+                }
+                mode += 1;
+            }
+            op += 1;
+        }
+        nome.Port.AssertEq(wrong, 0, "group channels that differ from composite");
+    }
+    [Xunit.Fact]
+    public static void TestFormPictureJoinsItsWholeBorder() {
+        nome.Port.Cells form = nome.Port.NewCells();
+        nome.Port.Cells path = nome.Port.NewCells();
+        nome.Port.Cells data = nome.Port.NewCells();
+        nome.Port.Cells rows = nome.Port.NewCells();
+        nome.Port.Cells tape = nome.Port.NewCells();
+        nome.Port.Cells pixels = nome.Port.NewCells();
+        int i = 0;
+        nome.Port.CellsPush(path, 1);
+        nome.Port.CellsPush(path, 4);
+        nome.Port.CellsPush(path, 0);
+        nome.Port.CellsPush(path, 0);
+        nome.Port.CellsPush(path, 4096);
+        nome.Port.CellsPush(path, 0);
+        nome.Port.CellsPush(path, 4096);
+        nome.Port.CellsPush(path, 4096);
+        nome.Port.CellsPush(path, 0);
+        nome.Port.CellsPush(path, 4096);
+        Displaylist.DlPutFill(form, 0, 0, -65536, path);
+        while (i < nome.Port.CellsLen(form)) {
+            nome.Port.CellsPush(data, nome.Port.CellsAt(form, i));
+            i += 1;
+        }
+        nome.Port.CellsPush(rows, 0);
+        nome.Port.CellsPush(rows, nome.Port.CellsLen(form));
+        nome.Port.CellsPush(rows, 4096);
+        nome.Port.CellsPush(rows, 4096);
+        nome.Port.CellsPush(rows, 0);
+        nome.Port.CellsPush(rows, 0);
+        nome.Port.CellsPush(rows, 4);
+        i = 7;
+        while (i < 13) {
+            nome.Port.CellsPush(rows, 0);
+            i += 1;
+        }
+        Displaylist.DlPutImage(tape, 0, 64, 0, 300, 192);
+        nome.Port.AssertEq(Rasterdl.RdlRender(tape, new byte[0][], data, rows, 0, 96, 8, 6, 0, 0, pixels, nome.Port.NewCells()), 0, "the Form renders");
+        nome.Port.AssertEq(Surface.SuGet(pixels, 0, 1, 3), 0, "left of the border");
+        nome.Port.AssertEq(Surface.SuGet(pixels, 1, 0, 3), 255, "the border's first column");
+        nome.Port.AssertEq(Surface.SuGet(pixels, 4, 2, 3), 255, "its last whole column on its last row");
+        nome.Port.AssertEq(Surface.SuGet(pixels, 5, 2, 3), 120, "its fractional column");
+        nome.Port.AssertEq(Surface.SuGet(pixels, 6, 1, 3), 0, "right of the border");
+        nome.Port.AssertEq(Surface.SuGet(pixels, 2, 3, 3), 0, "below the border");
+    }
 }

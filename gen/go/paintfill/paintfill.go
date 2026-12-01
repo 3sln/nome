@@ -57,6 +57,24 @@ func PfHidden(t []byte, rows *port.Cells, nodes *port.Cells, el int32) int32 {
 	return 0
 }
 
+func PfHiddenMemo(t []byte, rows *port.Cells, nodes *port.Cells, el int32, memo *port.Cells) int32 {
+	// `pf-hidden` through `ut-word-memo` (B21, D1403).
+	if el < 0 {
+		return 0
+	}
+	var at int32 = el
+	if dom.NodeAt(nodes, at, dom.NfKind()) == dom.NkText() {
+		at = dom.NodeAt(nodes, at, dom.NfParent())
+	}
+	if at < 0 {
+		return 0
+	}
+	if usedtext.UtWordMemo(t, rows, at, usedtext.UsVisibility(), kwtable.KwtVisibility(), memo) >= 0 {
+		return 1
+	}
+	return 0
+}
+
 func PfColour(t []byte, rows *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, out *port.Cells, el int32, slot int32) int32 {
 	// One computed colour: 1 with the word `0xAARRGGBB` as `out`'s
 	// only cell, or 0 with `out` empty for a colour nothing should
@@ -387,6 +405,7 @@ func PfBackgrounds(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Ce
 	port.CellsDrop(out, 0)
 	var n int32 = boxtree.BxCount(boxes)
 	var memo *port.Cells = port.NewCells()
+	var words *port.Cells = port.NewCells()
 	var b int32 = 0
 	for b < n {
 		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
@@ -394,7 +413,7 @@ func PfBackgrounds(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Ce
 		var word int32 = 0
 		var shown int32 = 0
 		if el >= 0 {
-			if PfHidden(t, rows, nodes, el) == 0 {
+			if PfHiddenMemo(t, rows, nodes, el, words) == 0 {
 				shown = 1
 			}
 		}
@@ -485,13 +504,14 @@ func PfBorders(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells,
 	port.CellsDrop(out, 0)
 	var n int32 = boxtree.BxCount(boxes)
 	var memo *port.Cells = port.NewCells()
+	var words *port.Cells = port.NewCells()
 	var b int32 = 0
 	for b < n {
 		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
 		var shown int32 = 0
 		var i int32 = 0
 		if el >= 0 {
-			if PfHidden(t, rows, nodes, el) == 0 {
+			if PfHiddenMemo(t, rows, nodes, el, words) == 0 {
 				shown = 1
 			}
 		}
@@ -509,8 +529,8 @@ func PfBorders(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells,
 				colourSlot = usedtext.UsBorderTopColor() + i
 			}
 			if shown == 1 {
-				style = usedtext.UtBorderStyle(t, rows, el, styleSlot)
-				width = usedlen.UlLineWidth(t, rows, lens, el, widthK, styleSlot)
+				style = usedtext.UtBorderStyleMemo(t, rows, el, styleSlot, words)
+				width = usedlen.UlLineWidthStyled(t, rows, lens, el, widthK, style)
 				if PfColourMemo(t, rows, toks, prog, ops, stack, ctx, col, memo, el, colourSlot) == 1 {
 					space = PfSpace(col)
 					word = port.CellsAt(col, 0)
@@ -551,11 +571,12 @@ func PfRadii(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, s
 	// wrote.
 	port.CellsDrop(out, 0)
 	var n int32 = boxtree.BxCount(boxes)
+	var words *port.Cells = port.NewCells()
 	var b int32 = 0
 	for b < n {
 		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
 		var corner int32 = 0
-		if PfHidden(t, rows, nodes, el) == 1 {
+		if PfHiddenMemo(t, rows, nodes, el, words) == 1 {
 			el = -1
 		}
 		for corner < 4 {
@@ -1050,20 +1071,25 @@ func PfPaintBoxes(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []by
 	// in-flow block that makes no stacking context. `opacity` below one
 	// makes a stacking context too (D918). Answers how many boxes.
 	port.CellsDrop(out, 0)
+	// B21 (D1403): `position` and `float` are read once a box, through
+	// `ut-word-memo`; `ut-floats` is the float word then eligibility.
 	var n int32 = boxtree.BxCount(boxes)
 	var transforms int32 = htmltransform.HtAny(t, rows)
 	var filters int32 = filtervalue.FvEnabled(rows)
 	var auto int64 = int64(65536) * int64(65536)
+	var words *port.Cells = port.NewCells()
 	var b int32 = 0
 	for b < n {
 		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+		var position int32 = usedtext.UtWordMemo(t, rows, el, usedtext.UsPosition(), kwtable.KwtPositioned(), words)
+		var side int32 = usedtext.UtWordMemo(t, rows, el, usedtext.UsFloat(), kwtable.KwtFloatSide(), words)
 		var kind int32 = paint.PaBlock()
 		var posed int32 = 0
 		var zauto int32 = 1
 		var z int32 = 0
 		var floats int32 = 0
 		if boxtree.BxAt(boxes, b, boxtree.BfOuter()) == display.OtInline() {
-			if usedtext.UtFloats(t, rows, nodes, el) == 0 {
+			if (side < 0) || (usedtext.UtFloatEligible(t, rows, nodes, el) == 0) {
 				kind = paint.PaInline()
 			}
 		}
@@ -1078,10 +1104,10 @@ func PfPaintBoxes(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []by
 			if dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkText() {
 				kind = paint.PaText()
 			}
-			if usedtext.UtWord(t, rows, el, usedtext.UsPosition(), kwtable.KwtPositioned()) >= 0 {
+			if position >= 0 {
 				posed = 1
 			}
-			if usedtext.UtWord(t, rows, el, usedtext.UsFloat(), kwtable.KwtFloatSide()) >= 0 {
+			if side >= 0 {
 				floats = 1
 			}
 			var zi int64 = PfZIndex(t, rows, el)
@@ -1096,8 +1122,8 @@ func PfPaintBoxes(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []by
 				zauto = paint.PaAsZAuto(zauto, bits)
 			}
 		}
-		if ((filters == 1) && (filtervalue.FvActive(t, rows, el) == 1)) || ((usedtext.UtWord(t, rows, el, usedtext.UsPosition(), kwtable.KwtPositioned()) == 3) || (((transforms == 1) && (htmltransform.HtActive(boxes, nodes, t, rows, b) == 1)) || (((usedtext.UtBlendMode(t, rows, el) > 0) || (usedtext.UtIsolation(t, rows, el) == 1)) || ((usedtext.UtClipActive(t, rows, el) == 1) || (usedtext.UtMaskActive(t, rows, el) == 1))))) {
-			if usedtext.UtWord(t, rows, el, usedtext.UsPosition(), kwtable.KwtPositioned()) < 0 {
+		if ((filters == 1) && (filtervalue.FvActive(t, rows, el) == 1)) || ((position == 3) || (((transforms == 1) && (htmltransform.HtActive(boxes, nodes, t, rows, b) == 1)) || (((usedtext.UtBlendMode(t, rows, el) > 0) || (usedtext.UtIsolation(t, rows, el) == 1)) || ((usedtext.UtClipActive(t, rows, el) == 1) || (usedtext.UtMaskActive(t, rows, el) == 1))))) {
+			if position < 0 {
 				z = 0
 				zauto = 1
 			}

@@ -37,6 +37,7 @@
             [nome.imagemeta :refer [im-css-magic im-bg-magic im-prefix im-open im-close im-find im-copy]]
             [nome.props :refer [prop-mask-image prop-background-image prop-border-image-source]]
             [nome.usedtext :refer [ut-blend-mode ut-isolation ut-mask-active ut-any-mask us-mask-image ut-from ut-to ut-clip-active ut-word ut-colour-word ut-border-style
+                                   ut-word-memo ut-border-style-memo ut-float-eligible
                                    ut-box-code-last ut-box-code ut-at
                                    ut-rtl ut-floats ut-bg-repeat-half ut-bg-fixed ut-integer
                                    us-position
@@ -52,7 +53,7 @@
                                    us-border-bottom-right-radius
                                    us-border-bottom-left-radius
                                    us-background-image]]
-            [nome.usedlen :refer [ul-alpha ul-line-width ul-box-edge
+            [nome.usedlen :refer [ul-alpha ul-line-width ul-line-width-styled ul-box-edge
                                   ul-padding ul-border-width
                                   ul-column-rule-width ul-radius-half
                                   ul-bg-size-half ul-bg-position-of]]
@@ -91,6 +92,19 @@
     (if (< at 0)
       (return 0))
     (if (>= (ut-word t rows at (us-visibility) (kwt-visibility)) 0)
+      (return 1))
+    (return 0)))
+
+(defn ^:pub ^I32 pf-hidden-memo [^Blob t ^Cells rows ^Cells nodes ^I32 el ^:mut ^Cells memo]
+  (comment "`pf-hidden` through `ut-word-memo` (B21, D1403).")
+  (if (< el 0)
+    (return 0))
+  (let [^:mut ^I32 at el]
+    (if (== (node-at nodes at (nf-kind)) (nk-text))
+      (set at (node-at nodes at (nf-parent))))
+    (if (< at 0)
+      (return 0))
+    (if (>= (ut-word-memo t rows at (us-visibility) (kwt-visibility) memo) 0)
       (return 1))
     (return 0)))
 
@@ -363,6 +377,7 @@
   (cells-drop out 0)
   (let [^I32 n (bx-count boxes)
         ^Cells memo (new-cells)
+        ^Cells words (new-cells)
         ^:mut ^I32 b 0]
     (while (< b n)
       (do (let [^I32 el (bx-at boxes b (bf-el))
@@ -370,7 +385,7 @@
                 ^:mut ^I32 word 0
                 ^:mut ^I32 shown 0]
             (if (>= el 0)
-              (if (== (pf-hidden t rows nodes el) 0)
+              (if (== (pf-hidden-memo t rows nodes el words) 0)
                 (set shown 1)))
             (if (== shown 1)
               (if (== (pf-colour-memo t rows toks prog ops stack ctx col
@@ -450,13 +465,14 @@
   (cells-drop out 0)
   (let [^I32 n (bx-count boxes)
         ^Cells memo (new-cells)
+        ^Cells words (new-cells)
         ^:mut ^I32 b 0]
     (while (< b n)
       (do (let [^I32 el (bx-at boxes b (bf-el))
                 ^:mut ^I32 shown 0
                 ^:mut ^I32 i 0]
             (if (>= el 0)
-              (if (== (pf-hidden t rows nodes el) 0)
+              (if (== (pf-hidden-memo t rows nodes el words) 0)
                 (set shown 1)))
             (while (< i 5)
               (do (let [^:mut ^I32 style-slot (us-column-rule-style)
@@ -471,9 +487,9 @@
                           (set width-k (+ (ul-border-width) i))
                           (set colour-slot (+ (us-border-top-color) i))))
                     (if (== shown 1)
-                      (do (set style (ut-border-style t rows el style-slot))
-                          (set width (ul-line-width t rows lens el width-k
-                                                    style-slot))
+                      (do (set style (ut-border-style-memo t rows el style-slot words))
+                          (set width (ul-line-width-styled t rows lens el width-k
+                                                           style))
                           (if (== (pf-colour-memo t rows toks prog ops
                                                   stack ctx col memo el
                                                   colour-slot)
@@ -509,11 +525,12 @@
   (comment "wrote.")
   (cells-drop out 0)
   (let [^I32 n (bx-count boxes)
+        ^Cells words (new-cells)
         ^:mut ^I32 b 0]
     (while (< b n)
       (do (let [^:mut ^I32 el (bx-at boxes b (bf-el))
                 ^:mut ^I32 corner 0]
-            (if (== (pf-hidden t rows nodes el) 1)
+            (if (== (pf-hidden-memo t rows nodes el words) 1)
               (set el -1))
             (while (< corner 4)
               (do (let [^:mut ^I32 k 0]
@@ -869,18 +886,23 @@
   (comment "in-flow block that makes no stacking context. `opacity` below one")
   (comment "makes a stacking context too (D918). Answers how many boxes.")
   (cells-drop out 0)
+  (comment "B21 (D1403): `position` and `float` are read once a box, through")
+  (comment "`ut-word-memo`; `ut-floats` is the float word then eligibility.")
   (let [^I32 n (bx-count boxes) ^I32 transforms (ht-any t rows) ^I32 filters (fv-enabled rows)
         ^I64 auto (* (i64 65536) (i64 65536))
+        ^Cells words (new-cells)
         ^:mut ^I32 b 0]
     (while (< b n)
       (do (let [^I32 el (bx-at boxes b (bf-el))
+                ^I32 position (ut-word-memo t rows el (us-position) (kwt-positioned) words)
+                ^I32 side (ut-word-memo t rows el (us-float) (kwt-float-side) words)
                 ^:mut ^I32 kind (pa-block)
                 ^:mut ^I32 posed 0
                 ^:mut ^I32 zauto 1
                 ^:mut ^I32 z 0
                 ^:mut ^I32 floats 0]
             (if (== (bx-at boxes b (bf-outer)) (ot-inline))
-              (if (== (ut-floats t rows nodes el) 0)
+              (if (or (< side 0) (== (ut-float-eligible t rows nodes el) 0))
                 (set kind (pa-inline))))
             (if (or (>= (pf-image-width imgs el) 0) (== (md-math nodes el) 1))
               (if (== kind (pa-inline))
@@ -889,9 +911,9 @@
             (if (>= el 0)
               (do (if (== (node-at nodes el (nf-kind)) (nk-text))
                     (set kind (pa-text)))
-                  (if (>= (ut-word t rows el (us-position) (kwt-positioned)) 0)
+                  (if (>= position 0)
                     (set posed 1))
-                  (if (>= (ut-word t rows el (us-float) (kwt-float-side)) 0)
+                  (if (>= side 0)
                     (set floats 1))
                   (let [^I64 zi (pf-z-index t rows el)]
                     (if (!= zi auto)
@@ -903,11 +925,11 @@
                       (set z (pa-as-z z zauto bits))
                       (set zauto (pa-as-z-auto zauto bits))))))
             (if (or (and (== filters 1) (== (fv-active t rows el) 1))
-                    (or (== (ut-word t rows el (us-position) (kwt-positioned)) 3)
+                    (or (== position 3)
                     (or (and (== transforms 1) (== (ht-active boxes nodes t rows b) 1))
                     (or (or (> (ut-blend-mode t rows el) 0) (== (ut-isolation t rows el) 1))
                         (or (== (ut-clip-active t rows el) 1) (== (ut-mask-active t rows el) 1))))))
-              (do (if (< (ut-word t rows el (us-position) (kwt-positioned)) 0) (do (set z 0) (set zauto 1)))
+              (do (if (< position 0) (do (set z 0) (set zauto 1)))
                   (set posed 1) (set z (pa-as-z z zauto (pa-tr-opacity))) (set zauto 0)))
             (cells-push out -1)
             (cells-push out kind)

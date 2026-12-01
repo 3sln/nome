@@ -1653,6 +1653,32 @@ public final class Usedtext {
         int span = nome.Port.cellsAt(rows, i + 1);
         return Kwtable.kwIndex(t, at, at + span, table);
     }
+    public static int utWordMemo(byte[] t, nome.Port.Cells rows, int el, int slot, int table, nome.Port.Cells memo) {
+        int i = utAt(rows, el, slot);
+        if (i < 0) {
+            return -1;
+        }
+        int at = nome.Port.cellsAt(rows, i);
+        int span = nome.Port.cellsAt(rows, i + 1);
+        int key = at * 3;
+        if (span <= 0) {
+            return Kwtable.kwIndex(t, at, at + span, table);
+        }
+        if (nome.Port.cellsLen(memo) < (key + 3)) {
+            nome.Port.cellsFill(memo, ((nome.Port.blobLen(t) + 1) * 3) - nome.Port.cellsLen(memo), 0);
+        }
+        if (nome.Port.cellsLen(memo) < (key + 3)) {
+            return Kwtable.kwIndex(t, at, at + span, table);
+        }
+        if ((nome.Port.cellsAt(memo, key) == span) && (nome.Port.cellsAt(memo, key + 1) == (table + 1))) {
+            return nome.Port.cellsAt(memo, key + 2);
+        }
+        int w = Kwtable.kwIndex(t, at, at + span, table);
+        nome.Port.cellsSet(memo, key, span);
+        nome.Port.cellsSet(memo, key + 1, table + 1);
+        nome.Port.cellsSet(memo, key + 2, w);
+        return w;
+    }
     public static int utTextOrientation(byte[] t, nome.Port.Cells rows, int el) {
         // B9: `text-orientation` as `nome.wm`'s code -- `wm-mixed` (the
         // initial value, and what a node with no row answers), `wm-upright`
@@ -2768,6 +2794,10 @@ public final class Usedtext {
         // and a caller threads the side index through rather than this
         // file naming five near-identical functions.
         return utBorderStyleWord(utWord(t, rows, el, slot, Kwtable.kwtBorderStyle()));
+    }
+    public static int utBorderStyleMemo(byte[] t, nome.Port.Cells rows, int el, int slot, nome.Port.Cells memo) {
+        // `ut-border-style` through `ut-word-memo` (B21, D1403).
+        return utBorderStyleWord(utWordMemo(t, rows, el, slot, Kwtable.kwtBorderStyle(), memo));
     }
     public static int utFlexAlignWord(int w) {
         // `kwt-flex-align`'s index as `nome.flexcross`'s code; `normal`

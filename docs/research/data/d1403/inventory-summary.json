@@ -1,0 +1,45 @@
+{
+ "before": "43f848e9 (main D1401)",
+ "after": "D1403 candidate (the runtime as committed)",
+ "cohorts": {
+  "0": {
+   "inputs": 376,
+   "identical": 376,
+   "hosts_agree": true,
+   "baseline": "58b3c7da648cdf7158841e12c686a565ca51457d"
+  },
+  "1": {
+   "inputs": 376,
+   "identical": 376,
+   "hosts_agree": true,
+   "baseline": "58b3c7da648cdf7158841e12c686a565ca51457d"
+  },
+  "2": {
+   "inputs": 376,
+   "identical": 376,
+   "hosts_agree": true,
+   "baseline": "58b3c7da648cdf7158841e12c686a565ca51457d"
+  },
+  "3": {
+   "inputs": 375,
+   "identical": 375,
+   "hosts_agree": true,
+   "baseline": "58b3c7da648cdf7158841e12c686a565ca51457d"
+  }
+ },
+ "inputs": 1503,
+ "identical": 1503,
+ "renders": 12024,
+ "hosts": [
+  "go",
+  "rust",
+  "java",
+  "csharp"
+ ],
+ "filter_set": {
+  "source": "docs/research/data/d1403/filterset.py, 40 documents",
+  "inputs": 40,
+  "identical": 40,
+  "renders": 320
+ }
+}

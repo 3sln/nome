@@ -50,7 +50,7 @@
                                    us-grid-column-start us-grid-column-end us-grid-row-start us-grid-row-end us-justify-self us-justify-items us-grid-auto-flow us-box-sizing us-overflow-x us-overflow-y us-clear us-list-style-position
                                    us-content-visibility us-caption-side us-font-family us-font-weight us-font-style us-font-stretch us-text-decoration-line us-text-decoration-style us-background-image us-string-set
                                    ut-bg-repeat-half ut-box-code
-                                   ut-box-code-last]]
+                                   ut-box-code-last ut-word ut-word-memo us-float us-position]]
             [nome.props :refer [prop-direction prop-unicode-bidi prop-top
                                 prop-right prop-bottom prop-left
                                 prop-flex-basis prop-row-gap prop-column-gap
@@ -80,6 +80,7 @@
                                 prop-grid-column-start prop-grid-column-end prop-grid-row-start prop-grid-row-end prop-justify-self prop-justify-items prop-grid-auto-flow prop-box-sizing prop-overflow-x prop-overflow-y prop-clear prop-list-style-position
                                 prop-content-visibility prop-caption-side prop-font-family prop-font-weight prop-font-style prop-font-stretch prop-text-decoration-line prop-text-decoration-style prop-background-image prop-string-set]]
             [nome.cssvalues :refer [ck-none ck-rgba ck-current]]
+            [nome.kwtable :refer [kwt-float-side kwt-positioned]]
             [nome.clip :refer [cp-border cp-padding cp-content]]
             [nome.background :refer [bg-repeat bg-no-repeat bg-space
                                      bg-round]]
@@ -672,3 +673,23 @@
     (add-attr nodes attrs p 0 4 4 2)
     (assert-eq (ut-cjk-region nodes attrs text c) 1 "inherited from the parent")
     (assert-eq (ut-cjk-region nodes attrs text lone) -1 "no lang anywhere")))
+
+;; B21 (D1403): `ut-word-memo` is `ut-word`, cold and warm, and a text
+;; asked of a second table is that table's answer, not the first's.
+(deftest test-word-memo-is-ut-word-per-table
+  (let [^Cells rows (new-cells) ^Cells memo (new-cells)
+        ^Blob txt (text-blob "preservenowraprightrtlautouppercase full-widthbidi-overrideLeftinline-flexabsolute")]
+    (table rows)
+    (assert-eq (ut-word-memo txt rows 2 (us-float) (kwt-float-side) memo)
+               (ut-word txt rows 2 (us-float) (kwt-float-side)) "Left as a float side")
+    (assert-eq (ut-word-memo txt rows 2 (us-float) (kwt-positioned) memo)
+               (ut-word txt rows 2 (us-float) (kwt-positioned)) "Left as a position")
+    (assert-eq (ut-word-memo txt rows 2 (us-float) (kwt-positioned) memo) -1 "Left is no position")
+    (assert-eq (ut-word-memo txt rows 2 (us-float) (kwt-float-side) memo)
+               (ut-word txt rows 2 (us-float) (kwt-float-side)) "Left as a float side again")
+    (assert-eq (ut-word-memo txt rows 2 (us-position) (kwt-positioned) memo)
+               (ut-word txt rows 2 (us-position) (kwt-positioned)) "absolute")
+    (assert-eq (ut-word-memo txt rows 3 (us-float) (kwt-float-side) memo)
+               (ut-word txt rows 3 (us-float) (kwt-float-side)) "right")
+    (assert-eq (ut-word-memo txt rows 1 (us-float) (kwt-float-side) memo) -1 "an empty span")
+    (assert-eq (ut-word-memo txt rows 4 (us-float) (kwt-float-side) memo) -1 "past the rows")))

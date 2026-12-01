@@ -8,6 +8,7 @@ import (
 	"nome/displaylist"
 	"nome/filteradmit"
 	"nome/filtergradient"
+	"nome/filtergraph"
 	"nome/filtermath"
 	"nome/filterpaint"
 	"nome/filterraster"
@@ -17,6 +18,7 @@ import (
 	"nome/pdfdl"
 	"nome/port"
 	"nome/props"
+	"nome/rasterdl"
 	"nome/shadowraster"
 	"nome/shadowvalue"
 	"nome/surface"
@@ -529,4 +531,107 @@ func TestNativeFormRecordIsNotAFilterProgram(t *testing.T) {
 	port.CellsPush(records, 0)
 	port.CellsPush(records, shadowvalue.SvMagic())
 	port.AssertEq(t, filtervalue.FvPrograms(records), 0, "native form records do not enable filtering")
+}
+
+func TestFqLutsPinned(t *testing.T) {
+	var tl *port.Cells = port.NewCells()
+	var fl *port.Cells = port.NewCells()
+	var ctl *port.Cells = port.NewCells()
+	var cfl *port.Cells = port.NewCells()
+	var i int32 = 0
+	filtergraph.FqLuts(tl, fl)
+	filtergraph.FqLutsCompute(ctl, cfl)
+	port.AssertEq(t, port.CellsLen(tl), 256, "to-linear entries")
+	port.AssertEq(t, port.CellsLen(fl), 256, "from-linear entries")
+	for i < 256 {
+		port.AssertEq(t, port.CellsAt(tl, i), port.CellsAt(ctl, i), "to-linear entry")
+		port.AssertEq(t, port.CellsAt(fl, i), port.CellsAt(cfl, i), "from-linear entry")
+		i += 1
+	}
+}
+
+func TestGroupSkipsOnlyWhatCompositeKeeps(t *testing.T) {
+	var op int32 = 0
+	var wrong int32 = 0
+	for op < surface.SuOperators() {
+		var mode int32 = 0
+		for mode < 2 {
+			var src *port.Cells = port.NewCells()
+			var got *port.Cells = port.NewCells()
+			var want *port.Cells = port.NewCells()
+			var x int32 = 0
+			surface.SuNew(src, 3, 1)
+			surface.SuSet(src, 1, 0, 40, 20, 10, 128)
+			surface.SuSet(src, 2, 0, 200, 100, 50, 255)
+			surface.SuNew(got, 3, 1)
+			surface.SuNew(want, 3, 1)
+			for x < 3 {
+				surface.SuSet(got, x, 0, 30, 60, 90, 255)
+				surface.SuSet(want, x, 0, 30, 60, 90, 255)
+				x += 1
+			}
+			surface.SuGroup(got, src, 0, 0, 200, mode*3, op)
+			x = 0
+			for x < 3 {
+				var sa int32 = surface.SuGet(src, x, 0, 3)
+				surface.SuComposite(want, x, 0, surface.SuUnpremul(surface.SuGet(src, x, 0, 0), sa), surface.SuUnpremul(surface.SuGet(src, x, 0, 1), sa), surface.SuUnpremul(surface.SuGet(src, x, 0, 2), sa), surface.SuMul(sa, 200), mode*3, op)
+				x += 1
+			}
+			x = 0
+			for x < 12 {
+				if surface.SuGet(got, x/4, 0, x%4) != surface.SuGet(want, x/4, 0, x%4) {
+					wrong += 1
+				}
+				x += 1
+			}
+			mode += 1
+		}
+		op += 1
+	}
+	port.AssertEq(t, wrong, 0, "group channels that differ from composite")
+}
+
+func TestFormPictureJoinsItsWholeBorder(t *testing.T) {
+	var form *port.Cells = port.NewCells()
+	var path *port.Cells = port.NewCells()
+	var data *port.Cells = port.NewCells()
+	var rows *port.Cells = port.NewCells()
+	var tape *port.Cells = port.NewCells()
+	var pixels *port.Cells = port.NewCells()
+	var i int32 = 0
+	port.CellsPush(path, 1)
+	port.CellsPush(path, 4)
+	port.CellsPush(path, 0)
+	port.CellsPush(path, 0)
+	port.CellsPush(path, 4096)
+	port.CellsPush(path, 0)
+	port.CellsPush(path, 4096)
+	port.CellsPush(path, 4096)
+	port.CellsPush(path, 0)
+	port.CellsPush(path, 4096)
+	displaylist.DlPutFill(form, 0, 0, -65536, path)
+	for i < port.CellsLen(form) {
+		port.CellsPush(data, port.CellsAt(form, i))
+		i += 1
+	}
+	port.CellsPush(rows, 0)
+	port.CellsPush(rows, port.CellsLen(form))
+	port.CellsPush(rows, 4096)
+	port.CellsPush(rows, 4096)
+	port.CellsPush(rows, 0)
+	port.CellsPush(rows, 0)
+	port.CellsPush(rows, 4)
+	i = 7
+	for i < 13 {
+		port.CellsPush(rows, 0)
+		i += 1
+	}
+	displaylist.DlPutImage(tape, 0, 64, 0, 300, 192)
+	port.AssertEq(t, rasterdl.RdlRender(tape, [][]byte{}, data, rows, 0, 96, 8, 6, 0, 0, pixels, port.NewCells()), 0, "the Form renders")
+	port.AssertEq(t, surface.SuGet(pixels, 0, 1, 3), 0, "left of the border")
+	port.AssertEq(t, surface.SuGet(pixels, 1, 0, 3), 255, "the border's first column")
+	port.AssertEq(t, surface.SuGet(pixels, 4, 2, 3), 255, "its last whole column on its last row")
+	port.AssertEq(t, surface.SuGet(pixels, 5, 2, 3), 120, "its fractional column")
+	port.AssertEq(t, surface.SuGet(pixels, 6, 1, 3), 0, "right of the border")
+	port.AssertEq(t, surface.SuGet(pixels, 2, 3, 3), 0, "below the border")
 }

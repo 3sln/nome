@@ -952,6 +952,24 @@ func UlLineWidth(t []byte, rows *port.Cells, lens *port.Cells, el int32, k int32
 	return border.BdComputedWidth(usedtext.UtBorderStyle(t, rows, el, styleSlot), width)
 }
 
+func UlLineWidthStyled(t []byte, rows *port.Cells, lens *port.Cells, el int32, k int32, style int32) int32 {
+	// `ul-line-width` for a caller that has read the side's style
+	// already (`ut-border-style`'s code): the same width, one keyword
+	// match fewer (B21, D1403).
+	var w int32 = UlWord(t, rows, el, k)
+	var width int32 = UlLength(lens, el, k)
+	if w == 2 {
+		width = lu.LuOne()
+	}
+	if w == 3 {
+		width = 3 * lu.LuOne()
+	}
+	if w == 4 {
+		width = 5 * lu.LuOne()
+	}
+	return border.BdComputedWidth(style, width)
+}
+
 func UlBoxEdge(t []byte, rows *port.Cells, lens *port.Cells, el int32, k int32) int32 {
 	// A margin or padding side in LayoutUnits: a percentage is
 	// layout's, and this answers only the length a `calc()` adds to

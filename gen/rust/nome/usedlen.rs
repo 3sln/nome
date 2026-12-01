@@ -867,6 +867,23 @@ pub fn ul_line_width(t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::
     }
     return bd_computed_width(ut_border_style(t, rows, el, style_slot), width);
 }
+pub fn ul_line_width_styled(t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, el: i32, k: i32, style: i32) -> i32 {
+    // `ul-line-width` for a caller that has read the side's style
+    // already (`ut-border-style`'s code): the same width, one keyword
+    // match fewer (B21, D1403).
+    let w: i32 = ul_word(t, rows, el, k);
+    let mut width: i32 = ul_length(lens, el, k);
+    if w == 2 {
+        width = lu_one();
+    }
+    if w == 3 {
+        width = 3 * lu_one();
+    }
+    if w == 4 {
+        width = 5 * lu_one();
+    }
+    return bd_computed_width(style, width);
+}
 pub fn ul_box_edge(t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, el: i32, k: i32) -> i32 {
     // A margin or padding side in LayoutUnits: a percentage is
     // layout's, and this answers only the length a `calc()` adds to

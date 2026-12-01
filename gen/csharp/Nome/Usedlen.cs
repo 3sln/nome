@@ -855,6 +855,23 @@ public static class Usedlen {
         }
         return Border.BdComputedWidth(Usedtext.UtBorderStyle(t, rows, el, styleSlot), width);
     }
+    public static int UlLineWidthStyled(byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, int el, int k, int style) {
+        // `ul-line-width` for a caller that has read the side's style
+        // already (`ut-border-style`'s code): the same width, one keyword
+        // match fewer (B21, D1403).
+        int w = UlWord(t, rows, el, k);
+        int width = UlLength(lens, el, k);
+        if (w == 2) {
+            width = Lu.LuOne();
+        }
+        if (w == 3) {
+            width = 3 * Lu.LuOne();
+        }
+        if (w == 4) {
+            width = 5 * Lu.LuOne();
+        }
+        return Border.BdComputedWidth(style, width);
+    }
     public static int UlBoxEdge(byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, int el, int k) {
         // A margin or padding side in LayoutUnits: a percentage is
         // layout's, and this answers only the length a `calc()` adds to

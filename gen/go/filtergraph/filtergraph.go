@@ -85,46 +85,67 @@ func fqSigma(v int32, dpi int32) int32 {
 }
 
 func fqZero(out *port.Cells, n int32) int32 {
+	// B21 (D1403): fills and appends, not a push a cell -- the same cells.
 	port.CellsDrop(out, 0)
-	var i int32 = 0
-	for i < n {
-		port.CellsPush(out, 0)
-		i += 1
-	}
+	port.CellsFill(out, n, 0)
 	return 0
 }
 
 func fqZeroPush(out *port.Cells, n int32) int32 {
-	var i int32 = 0
-	for i < n {
-		port.CellsPush(out, 0)
-		i += 1
-	}
+	port.CellsFill(out, n, 0)
 	return 0
 }
 
 func fqAppendFrom(src *port.Cells, from int32, n int32, out *port.Cells) int32 {
-	srcV := src.V
-	var i int32 = 0
-	for i < n {
-		port.CellsPush(out, srcV[from+i])
-		i += 1
-	}
+	port.CellsAppend(out, src, from, n)
 	return 0
 }
 
 func fqCopy(src *port.Cells, from int32, n int32, out *port.Cells) int32 {
-	srcV := src.V
 	port.CellsDrop(out, 0)
-	var i int32 = 0
-	for i < n {
-		port.CellsPush(out, srcV[from+i])
-		i += 1
-	}
+	port.CellsAppend(out, src, from, n)
 	return 0
 }
 
-func fqLuts(tolin *port.Cells, fromlin *port.Cells) int32 {
+var fqTolinTable [256]int32 = [256]int32{
+	0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+	1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3,
+	4, 4, 4, 4, 4, 5, 5, 5, 5, 6, 6, 6, 6, 7, 7, 7,
+	8, 8, 8, 8, 9, 9, 9, 10, 10, 10, 11, 11, 12, 12, 12, 13,
+	13, 13, 14, 14, 15, 15, 16, 16, 17, 17, 17, 18, 18, 19, 19, 20,
+	20, 21, 22, 22, 23, 23, 24, 24, 25, 25, 26, 27, 27, 28, 29, 29,
+	30, 30, 31, 32, 32, 33, 34, 35, 35, 36, 37, 37, 38, 39, 40, 41,
+	41, 42, 43, 44, 45, 45, 46, 47, 48, 49, 50, 51, 51, 52, 53, 54,
+	55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70,
+	71, 72, 73, 74, 76, 77, 78, 79, 80, 81, 82, 84, 85, 86, 87, 88,
+	90, 91, 92, 93, 95, 96, 97, 99, 100, 101, 103, 104, 105, 107, 108, 109,
+	111, 112, 114, 115, 116, 118, 119, 121, 122, 124, 125, 127, 128, 130, 131, 133,
+	134, 136, 138, 139, 141, 142, 144, 146, 147, 149, 151, 152, 154, 156, 157, 159,
+	161, 163, 164, 166, 168, 170, 171, 173, 175, 177, 179, 181, 183, 184, 186, 188,
+	190, 192, 194, 196, 198, 200, 202, 204, 206, 208, 210, 212, 214, 216, 218, 220,
+	222, 224, 226, 229, 231, 233, 235, 237, 239, 242, 244, 246, 248, 250, 253, 255,
+}
+
+var fqFromlinTable [256]int32 = [256]int32{
+	0, 13, 22, 28, 34, 38, 42, 46, 50, 53, 56, 59, 61, 64, 66, 69,
+	71, 73, 75, 77, 79, 81, 83, 85, 86, 88, 90, 92, 93, 95, 96, 98,
+	99, 101, 102, 104, 105, 106, 108, 109, 110, 112, 113, 114, 115, 117, 118, 119,
+	120, 121, 122, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136,
+	137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 148, 149, 150, 151,
+	152, 153, 154, 155, 155, 156, 157, 158, 159, 159, 160, 161, 162, 163, 163, 164,
+	165, 166, 167, 167, 168, 169, 170, 170, 171, 172, 173, 173, 174, 175, 175, 176,
+	177, 178, 178, 179, 180, 180, 181, 182, 182, 183, 184, 185, 185, 186, 187, 187,
+	188, 189, 189, 190, 190, 191, 192, 192, 193, 194, 194, 195, 196, 196, 197, 197,
+	198, 199, 199, 200, 200, 201, 202, 202, 203, 203, 204, 205, 205, 206, 206, 207,
+	208, 208, 209, 209, 210, 210, 211, 212, 212, 213, 213, 214, 214, 215, 215, 216,
+	216, 217, 218, 218, 219, 219, 220, 220, 221, 221, 222, 222, 223, 223, 224, 224,
+	225, 226, 226, 227, 227, 228, 228, 229, 229, 230, 230, 231, 231, 232, 232, 233,
+	233, 234, 234, 235, 235, 236, 236, 237, 237, 238, 238, 238, 239, 239, 240, 240,
+	241, 241, 242, 242, 243, 243, 244, 244, 245, 245, 246, 246, 246, 247, 247, 248,
+	248, 249, 249, 250, 250, 251, 251, 251, 252, 252, 253, 253, 254, 254, 255, 255,
+}
+
+func FqLutsCompute(tolin *port.Cells, fromlin *port.Cells) int32 {
 	var i int32 = 0
 	for i < 256 {
 		var c int32 = vectorpath.VpDiv(int64(i)*int64(16777216), int64(255))
@@ -144,6 +165,16 @@ func fqLuts(tolin *port.Cells, fromlin *port.Cells) int32 {
 		}
 		port.CellsPush(tolin, l)
 		port.CellsPush(fromlin, s)
+		i += 1
+	}
+	return 0
+}
+
+func FqLuts(tolin *port.Cells, fromlin *port.Cells) int32 {
+	var i int32 = 0
+	for i < 256 {
+		port.CellsPush(tolin, fqTolinTable[i])
+		port.CellsPush(fromlin, fqFromlinTable[i])
 		i += 1
 	}
 	return 0
@@ -347,21 +378,16 @@ func fqBlur(a *port.Cells, w int32, h int32, sx int32, sy int32, out *port.Cells
 }
 
 func fqBlurCapped(a *port.Cells, w int32, h int32, sx int32, sy int32, out *port.Cells, budget *port.Cells) int32 {
-	aV := a.V
 	var src *port.Cells = port.NewCells()
 	var dst *port.Cells = port.NewCells()
 	var tmp *port.Cells = port.NewCells()
-	var i int32 = 0
 	limits.LkChargePixels(budget, w, h)
 	limits.LkChargePixels(budget, w, h)
 	port.CellsPush(src, w)
 	port.CellsPush(src, h)
-	for i < int32(len(aV)) {
-		port.CellsPush(src, aV[i])
-		i += 1
-	}
+	port.CellsAppend(src, a, 0, port.CellsLen(a))
 	blur.BuBlurAxes(dst, src, tmp, sx, sy)
-	fqCopy(dst, 2, int32(len(aV)), out)
+	fqCopy(dst, 2, port.CellsLen(a), out)
 	return 0
 }
 
@@ -452,38 +478,37 @@ func fqOver(dst *port.Cells, src *port.Cells) int32 {
 	return 0
 }
 
+func fqMatrixRow(g *port.Cells, row int32, u0 int32, u1 int32, u2 int32, u3 int32) int32 {
+	gV := g.V
+	var sum int64 = ((int64(gV[row]) * int64(u0)) + (int64(gV[row+1]) * int64(u1))) + (((int64(gV[row+2]) * int64(u2)) + (int64(gV[row+3]) * int64(u3))) + (int64(gV[row+4]) * int64(255)))
+	var v int32 = vectorpath.VpDiv(sum, int64(65536))
+	if v < 0 {
+		v = 0
+	}
+	if v > 255 {
+		v = 255
+	}
+	return v
+}
+
 func fqMatrix(a *port.Cells, g *port.Cells, at int32, out *port.Cells) int32 {
 	aV := a.V
-	gV := g.V
 	// §9.6 on unpremultiplied colour; the offsets are fractions of one.
+	// B21 (D1403): the four rows in locals, not two arenas a pixel.
 	fqZero(out, int32(len(aV)))
 	var p int32 = 0
 	for p < int32(len(aV)) {
 		var alpha int32 = aV[p+3]
-		var unpre *port.Cells = port.NewCells()
-		var next *port.Cells = port.NewCells()
-		var c int32 = 0
-		port.CellsPush(unpre, surface.SuUnpremul(aV[p], alpha))
-		port.CellsPush(unpre, surface.SuUnpremul(aV[p+1], alpha))
-		port.CellsPush(unpre, surface.SuUnpremul(aV[p+2], alpha))
-		port.CellsPush(unpre, alpha)
-		for c < 4 {
-			var row int32 = at + (c * 5)
-			var sum int64 = ((int64(gV[row]) * int64(port.CellsAt(unpre, 0))) + (int64(gV[row+1]) * int64(port.CellsAt(unpre, 1)))) + (((int64(gV[row+2]) * int64(port.CellsAt(unpre, 2))) + (int64(gV[row+3]) * int64(port.CellsAt(unpre, 3)))) + (int64(gV[row+4]) * int64(255)))
-			var v int32 = vectorpath.VpDiv(sum, int64(65536))
-			if v < 0 {
-				v = 0
-			}
-			if v > 255 {
-				v = 255
-			}
-			port.CellsPush(next, v)
-			c += 1
-		}
-		var na int32 = port.CellsAt(next, 3)
-		port.CellsSet(out, p, surface.SuMul(port.CellsAt(next, 0), na))
-		port.CellsSet(out, p+1, surface.SuMul(port.CellsAt(next, 1), na))
-		port.CellsSet(out, p+2, surface.SuMul(port.CellsAt(next, 2), na))
+		var u0 int32 = surface.SuUnpremul(aV[p], alpha)
+		var u1 int32 = surface.SuUnpremul(aV[p+1], alpha)
+		var u2 int32 = surface.SuUnpremul(aV[p+2], alpha)
+		var r int32 = fqMatrixRow(g, at, u0, u1, u2, alpha)
+		var gg int32 = fqMatrixRow(g, at+5, u0, u1, u2, alpha)
+		var b int32 = fqMatrixRow(g, at+10, u0, u1, u2, alpha)
+		var na int32 = fqMatrixRow(g, at+15, u0, u1, u2, alpha)
+		port.CellsSet(out, p, surface.SuMul(r, na))
+		port.CellsSet(out, p+1, surface.SuMul(gg, na))
+		port.CellsSet(out, p+2, surface.SuMul(b, na))
 		port.CellsSet(out, p+3, na)
 		p += 4
 	}
@@ -548,12 +573,11 @@ func fqBlend(a *port.Cells, b *port.Cells, mode int32, out *port.Cells) int32 {
 }
 
 func fqMorph(a *port.Cells, w int32, h int32, dilate int32, rx int32, ry int32, out *port.Cells) int32 {
-	aV := a.V
 	// §9.17: the darkest (erode) or brightest (dilate) of each channel
 	// over a (2rx+1) by (2ry+1) window, one axis at a time.
 	var across *port.Cells = port.NewCells()
 	var axis int32 = 0
-	fqCopy(a, 0, int32(len(aV)), across)
+	fqCopy(a, 0, port.CellsLen(a), across)
 	for axis < 2 {
 		var next *port.Cells = port.NewCells()
 		var r int32 = rx
@@ -561,7 +585,7 @@ func fqMorph(a *port.Cells, w int32, h int32, dilate int32, rx int32, ry int32, 
 		if axis == 1 {
 			r = ry
 		}
-		fqZero(next, int32(len(aV)))
+		fqZero(next, port.CellsLen(a))
 		for y < h {
 			var x int32 = 0
 			for x < w {
@@ -1009,7 +1033,6 @@ func fqClampByte(v int64) int32 {
 }
 
 func fqConvolve(a *port.Cells, g *port.Cells, p int32, w int32, h int32, out *port.Cells) int32 {
-	aV := a.V
 	gV := g.V
 	var ox int32 = gV[p]
 	var oy int32 = gV[p+1]
@@ -1023,7 +1046,7 @@ func fqConvolve(a *port.Cells, g *port.Cells, p int32, w int32, h int32, out *po
 	var kernel int32 = p + 9
 	var y int32 = 0
 	if (valid == 0) || (divisor == 0) {
-		return fqCopy(a, 0, int32(len(aV)), out)
+		return fqCopy(a, 0, port.CellsLen(a), out)
 	}
 	fqZero(out, (w*h)*4)
 	for y < h {
@@ -1071,10 +1094,10 @@ func fqConvolve(a *port.Cells, g *port.Cells, p int32, w int32, h int32, out *po
 					}
 					if inside == 1 {
 						var src int32 = ((sy * w) + sx) * 4
-						var sa int32 = aV[src+3]
+						var sa int32 = port.CellsAt(a, src+3)
 						var ch int32 = 0
 						for ch < 4 {
-							var v int32 = aV[src+ch]
+							var v int32 = port.CellsAt(a, src+ch)
 							if (keep == 1) && (ch < 3) {
 								v = surface.SuUnpremul(v, sa)
 							}
@@ -1087,7 +1110,7 @@ func fqConvolve(a *port.Cells, g *port.Cells, p int32, w int32, h int32, out *po
 				i += 1
 			}
 			var at int32 = ((y * w) + x) * 4
-			var alpha int32 = aV[at+3]
+			var alpha int32 = port.CellsAt(a, at+3)
 			var c int32 = 0
 			var b255 int64 = (int64(bias) * int64(255)) / int64(65536)
 			if keep == 0 {
@@ -1475,23 +1498,22 @@ func fqClamp(v int32, low int32, high int32) int32 {
 }
 
 func FqRun(source *port.Cells, g *port.Cells, at int32, faces [][]byte, data *port.Cells, rows *port.Cells, bgbase int32, ctm *port.Cells, canvas *port.Cells, pixels *port.Cells, geometry *port.Cells, budget *port.Cells) int32 {
-	gV := g.V
 	canvasV := canvas.V
 	// 1 with the result in `pixels` (a surface) and `geometry` its grid
 	// (left top w h in pixels, then dpi), 0 when nothing is drawn, -1 refused.
-	if ((at + svgfilter.SfHead()) < 0) || ((at + svgfilter.SfHead()) > int32(len(gV))) {
+	if ((at + svgfilter.SfHead()) < 0) || ((at + svgfilter.SfHead()) > port.CellsLen(g)) {
 		return -1
 	}
-	if gV[at] != svgfilter.SfMagic() {
+	if port.CellsAt(g, at) != svgfilter.SfMagic() {
 		return -1
 	}
-	var fx int32 = gV[at+1]
-	var fy int32 = gV[at+2]
-	var fw int32 = gV[at+3]
-	var fh int32 = gV[at+4]
-	var fill int32 = gV[at+5]
-	var stroke int32 = gV[at+6]
-	var count int32 = gV[at+7]
+	var fx int32 = port.CellsAt(g, at+1)
+	var fy int32 = port.CellsAt(g, at+2)
+	var fw int32 = port.CellsAt(g, at+3)
+	var fh int32 = port.CellsAt(g, at+4)
+	var fill int32 = port.CellsAt(g, at+5)
+	var stroke int32 = port.CellsAt(g, at+6)
+	var count int32 = port.CellsAt(g, at+7)
 	var dpi int32 = FqDpi(ctm)
 	var left int32 = 0
 	var top int32 = 0
@@ -1558,7 +1580,7 @@ func FqRun(source *port.Cells, g *port.Cells, at int32, faces [][]byte, data *po
 	}
 	fqCopy(surface, 2, n, sg)
 	fqAlphaOf(sg, sa)
-	fqLuts(tolin, fromlin)
+	FqLuts(tolin, fromlin)
 	// D1401: a paint server's FillPaint and StrokePaint tapes follow the
 	// primitives; each is rendered once, transparent if refused.
 	var offsets *port.Cells = port.NewCells()
@@ -1577,10 +1599,10 @@ func FqRun(source *port.Cells, g *port.Cells, at int32, faces [][]byte, data *po
 	for (pk < 2) && ((fill == 1) || (stroke == 1)) {
 		var paint *port.Cells = port.NewCells()
 		var body *port.Cells = port.NewCells()
-		if gV[at+5+pk] == 1 {
+		if port.CellsAt(g, at+5+pk) == 1 {
 			var o int32 = port.CellsAt(offsets, pt)
 			limits.LkChargePixels(budget, w, h)
-			fqCopy(g, o+1, gV[o], body)
+			fqCopy(g, o+1, port.CellsAt(g, o), body)
 			if rasterdl.RdlRender(body, faces, data, rows, bgbase, dpi, w, h, left, top, paint, budget) >= 0 {
 				fqAppendFrom(paint, 2, n, paints)
 			} else {
@@ -1593,22 +1615,21 @@ func FqRun(source *port.Cells, g *port.Cells, at int32, faces [][]byte, data *po
 		pk += 1
 	}
 	for i < count {
-		if (q + svgfilter.SfFixed()) > int32(len(gV)) {
+		if (q + svgfilter.SfFixed()) > port.CellsLen(g) {
 			return -1
 		}
-		if (q + svgfilter.SfPrimSize(g, q)) > int32(len(gV)) {
+		if (q + svgfilter.SfPrimSize(g, q)) > port.CellsLen(g) {
 			return -1
 		}
-		var rx0 int32 = fqFloor(gV[q+3], dpi) - left
-		var ry0 int32 = fqFloor(gV[q+4], dpi) - top
-		var rx1 int32 = fqCeil(gV[q+3]+gV[q+5], dpi) - left
-		var ry1 int32 = fqCeil(gV[q+4]+gV[q+6], dpi) - top
+		var rx0 int32 = fqFloor(port.CellsAt(g, q+3), dpi) - left
+		var ry0 int32 = fqFloor(port.CellsAt(g, q+4), dpi) - top
+		var rx1 int32 = fqCeil(port.CellsAt(g, q+3)+port.CellsAt(g, q+5), dpi) - left
+		var ry1 int32 = fqCeil(port.CellsAt(g, q+4)+port.CellsAt(g, q+6), dpi) - top
 		var out *port.Cells = port.NewCells()
 		var cx0 int32 = rx0
 		var cy0 int32 = ry0
 		var cx1 int32 = rx1
 		var cy1 int32 = ry1
-		var k int32 = 0
 		if cx0 < 0 {
 			cx0 = 0
 		}
@@ -1621,20 +1642,20 @@ func FqRun(source *port.Cells, g *port.Cells, at int32, faces [][]byte, data *po
 		if cy1 > h {
 			cy1 = h
 		}
-		if (gV[q+5] <= 0) || (gV[q+6] <= 0) {
+		if (port.CellsAt(g, q+5) <= 0) || (port.CellsAt(g, q+6) <= 0) {
 			cx1 = cx0
 			cy1 = cy0
 		}
-		if (gV[q] == 0) && (gV[q+svgfilter.SfFixed()+1] > 0) {
+		if (port.CellsAt(g, q) == 0) && (port.CellsAt(g, q+svgfilter.SfFixed()+1) > 0) {
 			var image *port.Cells = port.NewCells()
 			var body *port.Cells = port.NewCells()
 			var p int32 = q + svgfilter.SfFixed()
 			// D1401: feImage, the href's paint on the same grid (sRGB).
 			limits.LkChargePixels(budget, w, h)
-			fqCopy(g, p+2, gV[p+1], body)
+			fqCopy(g, p+2, port.CellsAt(g, p+1), body)
 			if rasterdl.RdlRender(body, faces, data, rows, bgbase, dpi, w, h, left, top, image, budget) >= 0 {
 				fqCopy(image, 2, n, out)
-				fqSpace(out, 0, gV[q+7], tolin, fromlin)
+				fqSpace(out, 0, port.CellsAt(g, q+7), tolin, fromlin)
 			}
 		} else {
 			fqPrimitive(g, q, w, h, dpi, left, top, cx0, cy0, cx1, cy1, results, spaces, rects, sg, sa, fill, stroke, paints, tolin, fromlin, out, budget)
@@ -1643,11 +1664,8 @@ func FqRun(source *port.Cells, g *port.Cells, at int32, faces [][]byte, data *po
 			fqZero(out, n)
 		}
 		fqMask(out, w, h, cx0, cy0, cx1, cy1)
-		for k < n {
-			port.CellsPush(results, port.CellsAt(out, k))
-			k += 1
-		}
-		port.CellsPush(spaces, gV[q+7])
+		port.CellsAppend(results, out, 0, n)
+		port.CellsPush(spaces, port.CellsAt(g, q+7))
 		port.CellsPush(rects, cx0)
 		port.CellsPush(rects, cy0)
 		port.CellsPush(rects, cx1)
@@ -1656,16 +1674,12 @@ func FqRun(source *port.Cells, g *port.Cells, at int32, faces [][]byte, data *po
 		i += 1
 	}
 	var last *port.Cells = port.NewCells()
-	var kk int32 = 0
 	fqCopy(results, (count-1)*n, n, last)
 	fqSpace(last, port.CellsAt(spaces, count-1), 0, tolin, fromlin)
 	port.CellsDrop(pixels, 0)
 	port.CellsPush(pixels, w)
 	port.CellsPush(pixels, h)
-	for kk < n {
-		port.CellsPush(pixels, port.CellsAt(last, kk))
-		kk += 1
-	}
+	port.CellsAppend(pixels, last, 0, n)
 	// Pixel units: the caller places the island under a scale of 96/dpi,
 	// so its corners land on whole device pixels rather than rounded LU.
 	port.CellsDrop(geometry, 0)

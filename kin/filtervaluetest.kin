@@ -8,12 +8,14 @@
            [nome.filtergradient :refer [fg-map fg-run]]
            [nome.filteradmit :refer [fu-raster fu-run-raster]]
            [nome.filterraster :refer [fr-render]]
+           [nome.rasterdl :refer [rdl-render]]
            [nome.filterpaint :refer [fc-resolve]]
+           [nome.filtergraph :refer [fq-luts fq-luts-compute]]
            [nome.pdfdl :refer [pd-image-sampling]]
            [nome.shadowvalue :refer [sv-magic]]
            [nome.shadowraster :refer [sr-zlib]]
            [nome.inflate :refer [iz-zlib-limit]]
-           [nome.surface :refer [su-get]]
+           [nome.surface :refer [su-get su-new su-set su-group su-composite su-unpremul su-mul su-operators]]
            [nome.displaylist :refer [dl-put-fill dl-put-group dl-put-ungroup dl-put-image]]
            [nome.usedtext :refer [ut-extra-prop ut-extra-field ut-slot-count us-filter us-backdrop-filter
                                   ut-sparse-count ut-sparse-push-presence ut-sparse-width]]
@@ -290,3 +292,62 @@
   (cells-push records -16777216) (cells-push records -16777216)
   (cells-push records 0) (cells-push records (sv-magic))
   (assert-eq (fv-programs records) 0 "native form records do not enable filtering")))
+(deftest test-fq-luts-pinned
+ ;; B21 (D1403): the colour-space tables are the arithmetic they replaced.
+ (let [^Cells tl (new-cells) ^Cells fl (new-cells) ^Cells ctl (new-cells) ^Cells cfl (new-cells) ^:mut ^I32 i 0]
+  (fq-luts tl fl) (fq-luts-compute ctl cfl)
+  (assert-eq (cells-len tl) 256 "to-linear entries") (assert-eq (cells-len fl) 256 "from-linear entries")
+  (while (< i 256)
+   (do (assert-eq (cells-at tl i) (cells-at ctl i) "to-linear entry")
+       (assert-eq (cells-at fl i) (cells-at cfl i) "from-linear entry")
+       (set i (+ i 1))))))
+(deftest test-group-skips-only-what-composite-keeps
+ ;; B21 (D1403): `su-group` skips a transparent source pixel only where the
+ ;; operator keeps the backdrop; under every operator and two blend modes it
+ ;; is `su-composite` pixel by pixel, transparent pixels and all.
+ (let [^:mut ^I32 op 0 ^:mut ^I32 wrong 0]
+  (while (< op (su-operators))
+   (let [^:mut ^I32 mode 0]
+    (while (< mode 2)
+     (let [^Cells src (new-cells) ^Cells got (new-cells) ^Cells want (new-cells) ^:mut ^I32 x 0]
+      (su-new src 3 1) (su-set src 1 0 40 20 10 128) (su-set src 2 0 200 100 50 255)
+      (su-new got 3 1) (su-new want 3 1)
+      (while (< x 3) (do (su-set got x 0 30 60 90 255) (su-set want x 0 30 60 90 255) (set x (+ x 1))))
+      (su-group got src 0 0 200 (* mode 3) op)
+      (set x 0)
+      (while (< x 3)
+       (let [^I32 sa (su-get src x 0 3)]
+        (su-composite want x 0 (su-unpremul (su-get src x 0 0) sa) (su-unpremul (su-get src x 0 1) sa)
+                      (su-unpremul (su-get src x 0 2) sa) (su-mul sa 200) (* mode 3) op)
+        (set x (+ x 1))))
+      (set x 0)
+      (while (< x 12)
+       (do (if (!= (su-get got (quot x 4) 0 (rem x 4)) (su-get want (quot x 4) 0 (rem x 4))) (set wrong (+ wrong 1)))
+           (set x (+ x 1))))
+      (set mode (+ mode 1)))))
+   (set op (+ op 1)))
+  (assert-eq wrong 0 "group channels that differ from composite")))
+(deftest test-form-picture-joins-its-whole-border
+ ;; B21 (D1403): a Form picture joins only its border clip's device box, and
+ ;; that box is every pixel it covers: an opaque Form placed at x = 1 px,
+ ;; 4.6875 px wide and 3 px tall leaves column 0 and row 3 empty, columns
+ ;; 1-4 opaque and column 5 at the clip's and the fill's 0.6875 coverage
+ ;; twice over -- HEAD's answer before the window (D1401's full join).
+ (let [^Cells form (new-cells) ^Cells path (new-cells) ^Cells data (new-cells) ^Cells rows (new-cells)
+       ^Cells tape (new-cells) ^Cells pixels (new-cells) ^:mut ^I32 i 0]
+  (cells-push path 1) (cells-push path 4)
+  (cells-push path 0) (cells-push path 0) (cells-push path 4096) (cells-push path 0)
+  (cells-push path 4096) (cells-push path 4096) (cells-push path 0) (cells-push path 4096)
+  (dl-put-fill form 0 0 -65536 path)
+  (while (< i (cells-len form)) (do (cells-push data (cells-at form i)) (set i (+ i 1))))
+  (cells-push rows 0) (cells-push rows (cells-len form)) (cells-push rows 4096) (cells-push rows 4096)
+  (cells-push rows 0) (cells-push rows 0) (cells-push rows 4)
+  (set i 7) (while (< i 13) (do (cells-push rows 0) (set i (+ i 1))))
+  (dl-put-image tape 0 64 0 300 192)
+  (assert-eq (rdl-render tape (new-blobs) data rows 0 96 8 6 0 0 pixels (new-cells)) 0 "the Form renders")
+  (assert-eq (su-get pixels 0 1 3) 0 "left of the border")
+  (assert-eq (su-get pixels 1 0 3) 255 "the border's first column")
+  (assert-eq (su-get pixels 4 2 3) 255 "its last whole column on its last row")
+  (assert-eq (su-get pixels 5 2 3) 120 "its fractional column")
+  (assert-eq (su-get pixels 6 1 3) 0 "right of the border")
+  (assert-eq (su-get pixels 2 3 3) 0 "below the border")))

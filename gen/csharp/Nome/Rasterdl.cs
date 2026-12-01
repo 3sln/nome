@@ -76,16 +76,15 @@ public static class Rasterdl {
         }
         return Surface.SuBlend(pixels, x, y, Filtermath.FmComponent(word, 0), Filtermath.FmComponent(word, 1), Filtermath.FmComponent(word, 2), a, blend);
     }
-    internal static int RdlJoin(nome.Port.Cells dst, nome.Port.Cells src, nome.Port.Cells clips, int clip, int alpha, int blend) {
+    internal static int RdlJoinWithin(nome.Port.Cells dst, nome.Port.Cells src, nome.Port.Cells clips, int clip, int alpha, int blend, int x0, int y0, int x1, int y1) {
         if (clip < 0) {
-            return Surface.SuGroup(dst, src, 0, 0, alpha, blend, 3);
+            return Surface.SuGroupWithin(dst, src, 0, 0, x0, y0, x1, y1, alpha, blend, 3);
         }
         int w = Surface.SuWidth(src);
-        int h = Surface.SuHeight(src);
-        int y = 0;
-        while (y < h) {
-            int x = 0;
-            while (x < w) {
+        int y = y0;
+        while (y < y1) {
+            int x = x0;
+            while (x < x1) {
                 int sa = Surface.SuGet(src, x, y, 3);
                 int c = RdlClip(clips, clip, (y * w) + x);
                 if ((sa > 0) && (c > 0)) {
@@ -96,6 +95,11 @@ public static class Rasterdl {
             y += 1;
         }
         return 0;
+    }
+    internal static int RdlJoin(nome.Port.Cells dst, nome.Port.Cells src, nome.Port.Cells clips, int clip, int alpha, int blend) {
+        int w = Surface.SuWidth(src);
+        int h = Surface.SuHeight(src);
+        return RdlJoinWithin(dst, src, clips, clip, alpha, blend, 0, 0, w, h);
     }
     internal static int RdlCoordinate(nome.Port.Cells matrix, nome.Port.Cells inverse, int x, int y, int axis) {
         long dx = ((((long) x) * ((long) 1024)) + ((long) 512)) - ((long) nome.Port.CellsAt(matrix, 4));
@@ -360,10 +364,16 @@ public static class Rasterdl {
             Displaylist.DlPutUnclip(paint);
             nome.Port.Cells group = nome.Port.NewCells();
             int end = nome.Port.CellsLen(paint);
+            nome.Port.Cells borderEdges = nome.Port.NewCells();
+            nome.Port.Cells borderBox = nome.Port.NewCells();
             if (RdlWalk(paint, 0, end, faces, data, rows, bgbase, matrix, w, h, depth + 1, group, budget) < 0) {
                 return -1;
             }
-            return RdlJoin(pixels, group, clips, clip, alpha, blend);
+            if (Filterraster.FrDevicePath(border, 0, nome.Port.CellsLen(border), matrix, 0, 0, 64, 1, borderEdges) < 0) {
+                return RdlJoin(pixels, group, clips, clip, alpha, blend);
+            }
+            RdlBounds(borderEdges, w, h, borderBox);
+            return RdlJoinWithin(pixels, group, clips, clip, alpha, blend, nome.Port.CellsAt(borderBox, 0), nome.Port.CellsAt(borderBox, 1), nome.Port.CellsAt(borderBox, 2), nome.Port.CellsAt(borderBox, 3));
         }
         if ((kind != 1) && (kind != 2)) {
             return -1;

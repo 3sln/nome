@@ -75,42 +75,53 @@ func BuTaps(out *port.Cells, sigma int32) int32 {
 	return 0
 }
 
-func buAt(src *port.Cells, w int32, h int32, line int32, step int32, down int32, c int32) int32 {
-	srcV := src.V
-	// One channel of the pixel at `step` along `line`, whichever
-	// way the pass is going. Off the end is nothing, which is
-	// `su-get`'s own answer and the reason a shadow fades at its
-	// edge instead of repeating.
-	//
-	// `su-get`'s arithmetic with the pass's own `w` and `h`: `src` is
-	// not written during a pass, so its header cannot change, and
-	// `c` is a channel the pass names. Reading the header again for
-	// every tap was most of a Go shadow's cost (D1289).
-	var x int32 = step
-	var y int32 = line
-	if down == 1 {
-		x = line
-		y = step
-	}
-	if x < 0 {
-		return 0
-	}
-	if y < 0 {
-		return 0
-	}
-	if x >= w {
-		return 0
-	}
-	if y >= h {
-		return 0
-	}
-	return srcV[surface.SuHead()+((((y*w)+x)*surface.SuChannels())+c)]
-}
-
 func buMean(sum int32, near int32, far int32, fraction int32, span int32) int32 {
 	// The window's mean: the whole pixels at full weight and the
 	// two just outside at `fraction` of one, in 256ths.
 	return lu.RoundDiv((sum*256)+(fraction*(near+far)), span)
+}
+
+func buOff(base int32, stride int32, steps int32, s int32) int32 {
+	// Where pixel `s` of the line starts, or -1 off either end.
+	if s < 0 {
+		return -1
+	}
+	if s >= steps {
+		return -1
+	}
+	return base + (s * stride)
+}
+
+func buRead(src *port.Cells, off int32, c int32) int32 {
+	srcV := src.V
+	if off < 0 {
+		return 0
+	}
+	return srcV[off+c]
+}
+
+func buTap(src *port.Cells, base int32, stride int32, steps int32, s int32, c int32) int32 {
+	return buRead(src, buOff(base, stride, steps, s), c)
+}
+
+func buClamp(v int32, hi int32) int32 {
+	if v < 0 {
+		return 0
+	}
+	if v > hi {
+		return hi
+	}
+	return v
+}
+
+func buPut(dst *port.Cells, at int32, r int32, g int32, b int32, a int32) int32 {
+	dstV := dst.V
+	var al int32 = buClamp(a, 255)
+	dstV[at] = buClamp(buClamp(r, 255), al)
+	dstV[at+1] = buClamp(buClamp(g, 255), al)
+	dstV[at+2] = buClamp(buClamp(b, 255), al)
+	dstV[at+3] = al
+	return 0
 }
 
 func buPass(dst *port.Cells, src *port.Cells, reach int32, fraction int32, down int32) int32 {
@@ -131,9 +142,13 @@ func buPass(dst *port.Cells, src *port.Cells, reach int32, fraction int32, down 
 	surface.SuNew(dst, w, h)
 	var lines int32 = h
 	var steps int32 = w
+	var stride int32 = surface.SuChannels()
+	var across int32 = w * surface.SuChannels()
 	if down == 1 {
 		lines = w
 		steps = h
+		stride = w * surface.SuChannels()
+		across = surface.SuChannels()
 	}
 	var a int32 = 0
 	for a < lines {
@@ -142,6 +157,7 @@ func buPass(dst *port.Cells, src *port.Cells, reach int32, fraction int32, down 
 		var sb int32 = 0
 		var sa int32 = 0
 		var b int32 = 0
+		var base int32 = surface.SuHead() + (a * across)
 		// Priming the window for the first pixel: only
 		// the half of it that is on the surface has
 		// anything in it, because everything before the
@@ -150,24 +166,23 @@ func buPass(dst *port.Cells, src *port.Cells, reach int32, fraction int32, down 
 		// window's edge would be.
 		var k int32 = 0
 		for k <= reach {
-			sr += buAt(src, w, h, a, k, down, 0)
-			sg += buAt(src, w, h, a, k, down, 1)
-			sb += buAt(src, w, h, a, k, down, 2)
-			sa += buAt(src, w, h, a, k, down, 3)
+			sr += buTap(src, base, stride, steps, k, 0)
+			sg += buTap(src, base, stride, steps, k, 1)
+			sb += buTap(src, base, stride, steps, k, 2)
+			sa += buTap(src, base, stride, steps, k, 3)
 			k += 1
 		}
 		for b < steps {
-			var lo int32 = b - (reach + 1)
-			var hi int32 = b + (reach + 1)
-			if down == 1 {
-				surface.SuSet(dst, a, b, buMean(sr, buAt(src, w, h, a, lo, down, 0), buAt(src, w, h, a, hi, down, 0), fraction, span), buMean(sg, buAt(src, w, h, a, lo, down, 1), buAt(src, w, h, a, hi, down, 1), fraction, span), buMean(sb, buAt(src, w, h, a, lo, down, 2), buAt(src, w, h, a, hi, down, 2), fraction, span), buMean(sa, buAt(src, w, h, a, lo, down, 3), buAt(src, w, h, a, hi, down, 3), fraction, span))
-			} else {
-				surface.SuSet(dst, b, a, buMean(sr, buAt(src, w, h, a, lo, down, 0), buAt(src, w, h, a, hi, down, 0), fraction, span), buMean(sg, buAt(src, w, h, a, lo, down, 1), buAt(src, w, h, a, hi, down, 1), fraction, span), buMean(sb, buAt(src, w, h, a, lo, down, 2), buAt(src, w, h, a, hi, down, 2), fraction, span), buMean(sa, buAt(src, w, h, a, lo, down, 3), buAt(src, w, h, a, hi, down, 3), fraction, span))
-			}
-			sr = (sr - buAt(src, w, h, a, b-reach, down, 0)) + buAt(src, w, h, a, b+reach+1, down, 0)
-			sg = (sg - buAt(src, w, h, a, b-reach, down, 1)) + buAt(src, w, h, a, b+reach+1, down, 1)
-			sb = (sb - buAt(src, w, h, a, b-reach, down, 2)) + buAt(src, w, h, a, b+reach+1, down, 2)
-			sa = (sa - buAt(src, w, h, a, b-reach, down, 3)) + buAt(src, w, h, a, b+reach+1, down, 3)
+			var lo int32 = buOff(base, stride, steps, b-(reach+1))
+			var hi int32 = buOff(base, stride, steps, b+(reach+1))
+			var out int32 = buOff(base, stride, steps, b-reach)
+			buPut(dst, base+(b*stride), buMean(sr, buRead(src, lo, 0), buRead(src, hi, 0), fraction, span), buMean(sg, buRead(src, lo, 1), buRead(src, hi, 1), fraction, span), buMean(sb, buRead(src, lo, 2), buRead(src, hi, 2), fraction, span), buMean(sa, buRead(src, lo, 3), buRead(src, hi, 3), fraction, span))
+			// The pixel leaving the window and the one entering it,
+			// which is the far tap `hi` itself.
+			sr = (sr - buRead(src, out, 0)) + buRead(src, hi, 0)
+			sg = (sg - buRead(src, out, 1)) + buRead(src, hi, 1)
+			sb = (sb - buRead(src, out, 2)) + buRead(src, hi, 2)
+			sa = (sa - buRead(src, out, 3)) + buRead(src, hi, 3)
 			b += 1
 		}
 		a += 1

@@ -538,3 +538,135 @@ all. Every PDF is identical, and the four hosts agree on every one
 - BA10a–d.
 - `cs-configs` per style class, if `lang` can join its key.
 - S-E.
+
+## 10. Slice 5 (D1403)
+
+HEAD D1401 `43f848e9` against D1403, measured as in section 9:
+`bench/path10x/compare.py`'s native arms, a warm-up, then three alternating
+rounds, median retired instructions (load 15–25). Data:
+[data/d1403/perf.txt](data/d1403/perf.txt).
+
+**1. The SVG filter raster island.** D1401 made a filter-heavy document
+about four times slower. The new workload `filters` is
+[data/d1403/filterset.py](data/d1403/filterset.py)'s 40 documents. Each has
+one inline SVG with five filtered elements: an feImage graph (an element and
+a data: PNG), a pattern fill and a stroked path under hueRotate and a blur,
+a FillPaint gradient blur, and a drop shadow through offset, composite,
+morphology and blend.
+
+Darwin's `pprof` was no guide here. It put 60–67% of the samples in the
+port's thread-id syscall, which a counter showed ran 97,110 times for the
+whole set. The steps below were found with `sample` and with instruction
+counts of ablated builds.
+
+Go instructions on the set, step by step (each step the same bytes):
+
+| Step | Go (G) |
+|---|---:|
+| HEAD | 151.1 |
+| fills, appends, the group skip, pinned tables, indexed blur | 33.6 |
+| a Form picture joins only its border's device box | 23.5 |
+| the colour matrix in locals | 22.4 |
+| the blur's taps read by pixel offset | 22.0 |
+
+- **The pattern source was most of it.** `rdl-pattern-form` draws the
+  pattern's Form once a cell. Each cell was an `rdl-picture` with a group
+  the size of the island (zeroed by a push a channel) and a join over every
+  pixel of it, through `su-composite`. One document charged 12 million
+  pixels this way. Three changes, each the same arithmetic:
+  - `su-new-budget` fills its zeros at once (`cells-fill`).
+  - `su-group` skips a transparent source pixel when the operator keeps the
+    backdrop there (`su-fb` of nothing is 255). Then `fa` is nought and each
+    channel is su-mul(255, cb), which is cb. The source is read by index.
+  - A Form picture's paint is all under its border clip. `rdl-shape` writes
+    that clip's coverage only inside `rdl-bounds` of the same edges, so the
+    group is transparent outside them, and `rdl-join-within` joins that box
+    alone.
+- **The colour-space tables are data.** `fq-luts` computed 512 sRGB powers
+  for every island. `fq-tolin-table` and `fq-fromlin-table` hold the
+  answers, and the law `test-fq-luts-pinned` holds them equal to
+  `fq-luts-compute`, the arithmetic kept.
+- **Copies and zeros in bulk.** `fq-zero`, `fq-copy` and the result arenas
+  use `cells-fill` and `cells-append` instead of a push a cell.
+- **`fq-matrix`** made two arenas a pixel. It now keeps the four rows in
+  locals.
+- **The blur** (`bu-pass`) reads a line by its base and stride. `bu-off`
+  finds where a tap's pixel starts, or -1 off the line, once for all four
+  channels. `bu-put` writes the pixel `su-set` would, without reading the
+  header again.
+
+Measured, not landed: the mean by a reciprocal (m = ceil(2^54/span), exact
+for every span a window has). It cost Go 5.5% more instructions, because a
+division is one instruction on arm64. Rendering each pattern cell on a
+surface the size of its box would remove the last full-island zeroing, but
+the device points round half away from zero, so a shifted origin can round
+a point differently. It needs the origin carried past the rounding through
+every `rdl-*` reader.
+
+**2. BA8: a keyword once a text.** `ut-word-memo` (kin/usedtext.kin) keeps
+`kw-index`'s answer for each interned text start, with its length and the
+table asked. Two texts start at one offset only when the first is empty,
+which is never kept. A start asked of another table is asked again. The
+four paint-input passes go through it: `pf-hidden-memo`,
+`ut-border-style-memo`, and `position` and `float` read once a box in
+`pf-paint-boxes`. `pf-borders` passes the style it has read to
+`ul-line-width-styled`, so it does not read it again. This removes 858,000
+of book48's 4,986,461 `kw-index` calls. The paint inputs' share was mostly
+slot reads, not keyword matches, so book48 moves 0.6–0.7%. The rest of the
+calls are layout's: `lo-facts-row` 527,000, `ul-box-edge` 491,000,
+`ut-border-style` from table and box painting 279,000, and `lo-flex-cells`
+256,000.
+
+**3. R4: measured, not landed.** A first probe in `dz-find` (with no match
+yet, a candidate that differs at its third byte is not compared) removed
+12,123 of book48's 3,184,195 `dz-same` calls (0.4%). A chain's candidates
+almost all share their first three bytes. `st-enabled` is read once a page
+(D1393). What R4 has left is S-E's K1/K3 codegen in the kin repository.
+
+**4. `cs-configs` per style class: not landed.** `lang` is an attribute
+inherited through an ancestor walk (`ut-primary-lang`, `ut-ot-language`).
+It is not part of the computed rows. To key on it, a pass would have to
+give every element a language id first, and that is not clean enough for
+0.57% of book48.
+
+**Instructions, HEAD → D1403** (pages and bytes identical on every row):
+
+| Workload | Go (G) | Rust (G) |
+|---|---:|---:|
+| mixed | 20.632→20.598 (−0.2%) | 12.265→12.245 (−0.2%) |
+| invoices | 13.840→13.747 (−0.7%) | 8.032→7.962 (−0.9%) |
+| chromediff | 22.457→20.790 (−7.4%) | 13.519→12.830 (−5.1%) |
+| book12 | 8.254→8.167 (−1.1%) | 4.806→4.784 (−0.4%) |
+| book48 | 32.124→31.901 (−0.7%) | 18.970→18.859 (−0.6%) |
+| book192 | 135.341→135.563 (+0.2%)* | 78.263→78.483 (+0.3%)* |
+| realistic12 | 15.597→15.568 (−0.2%) | 9.054→9.029 (−0.3%) |
+| realistic48 | 62.877→62.989 (+0.2%)* | 36.808→36.763 (−0.1%) |
+| filters | 151.332→22.168 (−85.4%) | 89.933→13.799 (−84.7%) |
+
+\* Inside the run's spread. Rust's book192 samples run from 77.35G to 78.86G
+across both arms, and nothing in this change runs more often on a book.
+
+Filters at pages per median CPU-second: Go 3 → 21, Rust 7 → 31.
+Chromediff's shadows and filters go through the same surfaces.
+
+**Byte identity.** `kin/scripts/overflow-inventory --expect-after-identical`
+ran in four cohorts over D1395's input set, now 1,503 inputs with one more
+tracked test file (HEAD against this build, four hosts each, 12,024
+renders). Every PDF is identical, and the hosts agree on every one
+([data/d1403/inventory-summary.json](data/d1403/inventory-summary.json)).
+The 40 filter documents ran through the same four hosts and both builds:
+320 renders, all identical.
+
+**Mutants** ([data/d1403/mutations.txt](data/d1403/mutations.txt),
+`kin/scripts/d1403-mutations.py`): see the D1403 row.
+
+**Left.**
+
+- BA7.
+- BA10a–d.
+- A keyword memo for layout's `ut-word` readers. That means threading a memo
+  through `lo-facts-row`, `ul-box-edge` and the flex cells, about 0.5% of a
+  book.
+- The pattern cell on its own surface, if the origin can be carried past the
+  rounding.
+- S-E.

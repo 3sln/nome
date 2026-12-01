@@ -83,16 +83,15 @@ pub(crate) fn rdl_put(mut pixels: &mut crate::port::Cells, x: i32, y: i32, word:
     }
     return su_blend(pixels, x, y, fm_component(word, 0), fm_component(word, 1), fm_component(word, 2), a, blend);
 }
-pub(crate) fn rdl_join(mut dst: &mut crate::port::Cells, src: &mut crate::port::Cells, clips: &mut crate::port::Cells, clip: i32, alpha: i32, blend: i32) -> i32 {
+pub(crate) fn rdl_join_within(mut dst: &mut crate::port::Cells, src: &mut crate::port::Cells, clips: &mut crate::port::Cells, clip: i32, alpha: i32, blend: i32, x0: i32, y0: i32, x1: i32, y1: i32) -> i32 {
     if clip < 0 {
-        return su_group(dst, src, 0, 0, alpha, blend, 3);
+        return su_group_within(dst, src, 0, 0, x0, y0, x1, y1, alpha, blend, 3);
     }
     let w: i32 = su_width(src);
-    let h: i32 = su_height(src);
-    let mut y: i32 = 0;
-    while y < h {
-        let mut x: i32 = 0;
-        while x < w {
+    let mut y: i32 = y0;
+    while y < y1 {
+        let mut x: i32 = x0;
+        while x < x1 {
             let sa: i32 = su_get(src, x, y, 3);
             let c: i32 = rdl_clip(clips, clip, (y * w) + x);
             if (sa > 0) && (c > 0) {
@@ -103,6 +102,11 @@ pub(crate) fn rdl_join(mut dst: &mut crate::port::Cells, src: &mut crate::port::
         y += 1;
     }
     return 0;
+}
+pub(crate) fn rdl_join(mut dst: &mut crate::port::Cells, src: &mut crate::port::Cells, clips: &mut crate::port::Cells, clip: i32, alpha: i32, blend: i32) -> i32 {
+    let w: i32 = su_width(src);
+    let h: i32 = su_height(src);
+    return rdl_join_within(dst, src, clips, clip, alpha, blend, 0, 0, w, h);
 }
 pub(crate) fn rdl_coordinate(matrix: &mut crate::port::Cells, inverse: &mut crate::port::Cells, x: i32, y: i32, axis: i32) -> i32 {
     let dx: i64 = (((x as i64) * (1024 as i64)) + (512 as i64)) - (crate::port::cells_at(matrix, 4) as i64);
@@ -367,10 +371,16 @@ pub(crate) fn rdl_picture(source: &mut crate::port::Cells, at: i32, id: i32, op:
         dl_put_unclip(paint);
         let group: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let end: i32 = crate::port::cells_len(paint);
+        let border_edges: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let border_box: &mut crate::port::Cells = &mut crate::port::Cells::new();
         if rdl_walk(paint, 0, end, faces, data, rows, bgbase, matrix, w, h, depth + 1, group, budget) < 0 {
             return -1;
         }
-        return rdl_join(pixels, group, clips, clip, alpha, blend);
+        if fr_device_path(border, 0, crate::port::cells_len(border), matrix, 0, 0, 64, 1, border_edges) < 0 {
+            return rdl_join(pixels, group, clips, clip, alpha, blend);
+        }
+        rdl_bounds(border_edges, w, h, border_box);
+        return rdl_join_within(pixels, group, clips, clip, alpha, blend, crate::port::cells_at(border_box, 0), crate::port::cells_at(border_box, 1), crate::port::cells_at(border_box, 2), crate::port::cells_at(border_box, 3));
     }
     if (kind != 1) && (kind != 2) {
         return -1;

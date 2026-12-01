@@ -41,11 +41,11 @@
 (ns nome.surface
   (:require [nome.limits :refer [lk-pixel-area lk-charge-pixels]] [nome.lang :refer [I32 Cells new-cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
-                               cells-set]]
+                               cells-set cells-fill]]
             [nome.lu :refer [round-div]]
             [nome.blend :refer [bl-blend]]
             [kin.lang :refer [defn return let set while if comment do
-                              + - * < > <= >= == != quot]]))
+                              + - * < > <= >= == != quot or]]))
 
 (defn ^:pub ^I32 su-head []
   (comment "Cells before the first pixel: the width and the height.")
@@ -82,11 +82,8 @@
     (return 0))
   (if (< h 0)
     (return 0))
-  (let [^I32 n (* (* w h) (su-channels))
-        ^:mut ^I32 i 0]
-    (while (< i n)
-      (do (cells-push buf 0)
-          (set i (+ i 1)))))
+  (comment "B21 (D1403): one fill, not a push a channel -- the same zeros.")
+  (cells-fill buf (* (* w h) (su-channels)) 0)
   (return 0))
 
 (defn ^:pub ^I32 su-new [^:mut ^Cells buf ^I32 w ^I32 h]
@@ -393,31 +390,49 @@
 ;; and then halves the result, which is a different picture wherever they
 ;; overlap.
 
-(defn ^:pub ^I32 su-group [^:mut ^Cells dst ^Cells src ^I32 dx ^I32 dy
-                           ^I32 alpha ^I32 mode ^I32 op]
-  (comment "One surface onto another at an offset, as a single element.")
+(defn ^:pub ^I32 su-group-within [^:mut ^Cells dst ^Cells src ^I32 dx ^I32 dy
+                                  ^I32 x0 ^I32 y0 ^I32 x1 ^I32 y1
+                                  ^I32 alpha ^I32 mode ^I32 op]
+  (comment "`su-group` over the source's pixels x0..x1 by y0..y1 alone, for a")
+  (comment "caller that knows every other source pixel is transparent and the")
+  (comment "operator keeps the backdrop there (B21, D1403).")
   (comment "")
   (comment "THE SOURCE IS UN-PREMULTIPLIED ON THE WAY OUT AND THE GROUP'S")
   (comment "ALPHA IS MULTIPLIED IN. `su-composite` takes a colour and a")
   (comment "coverage, because that is what a caller drawing a shape has;")
   (comment "a buffer holds contributions, because that is what compositing")
   (comment "produces. The two forms meet here, once a pixel.")
+  (comment "")
+  (comment "A TRANSPARENT SOURCE PIXEL IS SKIPPED when the operator keeps the")
+  (comment "whole backdrop under it (`su-fb` of nothing is 255): then `fa` is")
+  (comment "nought and every channel is su-mul(255, cb), which is cb, so")
+  (comment "`su-composite` would write back what is there. The source is read")
+  (comment "by index: the window is inside it, so `su-get` would answer the same.")
   (let [^I32 w (su-width src)
-        ^I32 h (su-height src)
         ^I32 ga (su-clamp alpha (su-opaque))
-        ^:mut ^I32 y 0]
-    (while (< y h)
-      (do (let [^:mut ^I32 x 0]
-            (while (< x w)
-              (do (let [^I32 sa (su-get src x y 3)]
-                    (su-composite dst (+ dx x) (+ dy y)
-                                  (su-unpremul (su-get src x y 0) sa)
-                                  (su-unpremul (su-get src x y 1) sa)
-                                  (su-unpremul (su-get src x y 2) sa)
-                                  (su-mul sa ga) mode op))
+        ^I32 keeps (su-fb op 0 0)
+        ^:mut ^I32 y y0]
+    (while (< y y1)
+      (do (let [^:mut ^I32 x x0
+                ^:mut ^I32 at (+ (su-head) (* (+ (* y w) x0) (su-channels)))]
+            (while (< x x1)
+              (do (let [^I32 sa (cells-at src (+ at 3))]
+                    (if (or (> sa 0) (!= keeps (su-opaque)))
+                      (su-composite dst (+ dx x) (+ dy y)
+                                    (su-unpremul (cells-at src at) sa)
+                                    (su-unpremul (cells-at src (+ at 1)) sa)
+                                    (su-unpremul (cells-at src (+ at 2)) sa)
+                                    (su-mul sa ga) mode op)))
+                  (set at (+ at (su-channels)))
                   (set x (+ x 1)))))
           (set y (+ y 1)))))
   (return 0))
+
+(defn ^:pub ^I32 su-group [^:mut ^Cells dst ^Cells src ^I32 dx ^I32 dy
+                           ^I32 alpha ^I32 mode ^I32 op]
+  (comment "One surface onto another at an offset, as a single element.")
+  (let [^I32 w (su-width src) ^I32 h (su-height src)]
+    (return (su-group-within dst src dx dy 0 0 w h alpha mode op))))
 
 ;; ------------------------------------------ 11.5's soft masks
 ;;

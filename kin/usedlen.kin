@@ -767,6 +767,18 @@
     (return (bd-computed-width (ut-border-style t rows el style-slot)
                                width))))
 
+(defn ^:pub ^I32 ul-line-width-styled [^Blob t ^Cells rows ^Cells lens ^I32 el
+                                       ^I32 k ^I32 style]
+  (comment "`ul-line-width` for a caller that has read the side's style")
+  (comment "already (`ut-border-style`'s code): the same width, one keyword")
+  (comment "match fewer (B21, D1403).")
+  (let [^I32 w (ul-word t rows el k)
+        ^:mut ^I32 width (ul-length lens el k)]
+    (if (== w 2) (set width (lu-one)))
+    (if (== w 3) (set width (* 3 (lu-one))))
+    (if (== w 4) (set width (* 5 (lu-one))))
+    (return (bd-computed-width style width))))
+
 (defn ^:pub ^I32 ul-box-edge [^Blob t ^Cells rows ^Cells lens ^I32 el
                               ^I32 k]
   (comment "A margin or padding side in LayoutUnits: a percentage is")

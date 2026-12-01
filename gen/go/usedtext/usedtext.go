@@ -1898,6 +1898,34 @@ func UtWord(t []byte, rows *port.Cells, el int32, slot int32, table int32) int32
 	return kwtable.KwIndex(t, at, at+span, table)
 }
 
+func UtWordMemo(t []byte, rows *port.Cells, el int32, slot int32, table int32, memo *port.Cells) int32 {
+	rowsV := rows.V
+	var i int32 = UtAt(rows, el, slot)
+	if i < 0 {
+		return -1
+	}
+	var at int32 = rowsV[i]
+	var span int32 = rowsV[i+1]
+	var key int32 = at * 3
+	if span <= 0 {
+		return kwtable.KwIndex(t, at, at+span, table)
+	}
+	if port.CellsLen(memo) < (key + 3) {
+		port.CellsFill(memo, ((port.BlobLen(t)+1)*3)-port.CellsLen(memo), 0)
+	}
+	if port.CellsLen(memo) < (key + 3) {
+		return kwtable.KwIndex(t, at, at+span, table)
+	}
+	if (port.CellsAt(memo, key) == span) && (port.CellsAt(memo, key+1) == (table + 1)) {
+		return port.CellsAt(memo, key+2)
+	}
+	var w int32 = kwtable.KwIndex(t, at, at+span, table)
+	port.CellsSet(memo, key, span)
+	port.CellsSet(memo, key+1, table+1)
+	port.CellsSet(memo, key+2, w)
+	return w
+}
+
 func UtTextOrientation(t []byte, rows *port.Cells, el int32) int32 {
 	// B9: `text-orientation` as `nome.wm`'s code -- `wm-mixed` (the
 	// initial value, and what a node with no row answers), `wm-upright`
@@ -3080,6 +3108,11 @@ func UtBorderStyle(t []byte, rows *port.Cells, el int32, slot int32) int32 {
 	// and a caller threads the side index through rather than this
 	// file naming five near-identical functions.
 	return UtBorderStyleWord(UtWord(t, rows, el, slot, kwtable.KwtBorderStyle()))
+}
+
+func UtBorderStyleMemo(t []byte, rows *port.Cells, el int32, slot int32, memo *port.Cells) int32 {
+	// `ut-border-style` through `ut-word-memo` (B21, D1403).
+	return UtBorderStyleWord(UtWordMemo(t, rows, el, slot, kwtable.KwtBorderStyle(), memo))
 }
 
 func UtFlexAlignWord(w int32) int32 {

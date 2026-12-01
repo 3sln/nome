@@ -14,7 +14,7 @@
             [nome.rastergradient :refer [rg-sample]]
             [nome.raster :refer [ra-row]]
             [nome.surface :refer [su-new-budget su-width su-height su-get su-mul
-                                  su-group su-through su-mask-at su-unpremul su-over su-blend]]
+                                  su-group su-group-within su-through su-mask-at su-unpremul su-over su-blend]]
             [nome.limits :refer [lk-charge-pixels]]
             [kin.lang :refer [defn declarefn return let set while if do + - * quot rem
                               < > <= >= == != and or]]))
@@ -59,12 +59,15 @@
       (return (su-over pixels x y (fm-component word 0) (fm-component word 1) (fm-component word 2) a)))
     (return (su-blend pixels x y (fm-component word 0) (fm-component word 1) (fm-component word 2) a blend))))
 
-(defn ^I32 rdl-join [^:mut ^Cells dst ^Cells src ^Cells clips ^I32 clip ^I32 alpha ^I32 blend]
-  (if (< clip 0) (return (su-group dst src 0 0 alpha blend 3)))
-  (let [^I32 w (su-width src) ^I32 h (su-height src) ^:mut ^I32 y 0]
-    (while (< y h)
-      (let [^:mut ^I32 x 0]
-        (while (< x w)
+(defn ^I32 rdl-join-within [^:mut ^Cells dst ^Cells src ^Cells clips ^I32 clip ^I32 alpha ^I32 blend
+                           ^I32 x0 ^I32 y0 ^I32 x1 ^I32 y1]
+  ;; B21 (D1403): `rdl-join` over a window outside which `src` is known to be
+  ;; transparent; a transparent pixel joins nothing, by either branch.
+  (if (< clip 0) (return (su-group-within dst src 0 0 x0 y0 x1 y1 alpha blend 3)))
+  (let [^I32 w (su-width src) ^:mut ^I32 y y0]
+    (while (< y y1)
+      (let [^:mut ^I32 x x0]
+        (while (< x x1)
           (let [^I32 sa (su-get src x y 3) ^I32 c (rdl-clip clips clip (+ (* y w) x))]
             (if (and (> sa 0) (> c 0))
               (rdl-put dst x y (fm-pack (su-unpremul (su-get src x y 0) sa)
@@ -73,6 +76,10 @@
             (set x (+ x 1))))
         (set y (+ y 1)))))
   (return 0))
+
+(defn ^I32 rdl-join [^:mut ^Cells dst ^Cells src ^Cells clips ^I32 clip ^I32 alpha ^I32 blend]
+  (let [^I32 w (su-width src) ^I32 h (su-height src)]
+    (return (rdl-join-within dst src clips clip alpha blend 0 0 w h))))
 
 (defn ^I32 rdl-coordinate [^Cells matrix ^Cells inverse ^I32 x ^I32 y ^I32 axis]
   (let [^I64 dx (- (+ (* (i64 x) (i64 1024)) (i64 512)) (i64 (cells-at matrix 4)))
@@ -249,9 +256,17 @@
                   (set i (+ i 1))))
               (set j (+ j 1)))))
         (dl-put-unclip paint)
-        (let [^Cells group (new-cells) ^I32 end (cells-len paint)]
+        (let [^Cells group (new-cells) ^I32 end (cells-len paint) ^Cells border-edges (new-cells) ^Cells border-box (new-cells)]
           (if (< (rdl-walk paint 0 end faces data rows bgbase matrix w h (+ depth 1) group budget) 0) (return -1))
-          (return (rdl-join pixels group clips clip alpha blend)))))
+          ;; B21 (D1403): everything in `paint` is under the border clip, whose
+          ;; coverage `rdl-shape` writes only inside `rdl-bounds` of the same
+          ;; edges (the walk's first op, under `matrix`), so the group is
+          ;; transparent outside them and only they are joined.
+          (if (< (fr-device-path border 0 (cells-len border) matrix 0 0 64 1 border-edges) 0)
+            (return (rdl-join pixels group clips clip alpha blend)))
+          (rdl-bounds border-edges w h border-box)
+          (return (rdl-join-within pixels group clips clip alpha blend (cells-at border-box 0) (cells-at border-box 1)
+                                   (cells-at border-box 2) (cells-at border-box 3))))))
     (if (and (!= kind 1) (!= kind 2)) (return -1))
     (let [^Cells inverse (new-cells) ^Cells raw (new-cells) ^Cells opacity (new-cells)
           ^Cells info (new-cells) ^Cells path (new-cells) ^Cells edges (new-cells) ^Cells bounds (new-cells)

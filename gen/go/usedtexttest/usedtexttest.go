@@ -13,6 +13,7 @@ import (
 	"nome/dom"
 	"nome/flexcross"
 	"nome/hyphenreg"
+	"nome/kwtable"
 	"nome/lines"
 	"nome/para"
 	"nome/port"
@@ -528,4 +529,19 @@ func TestALanguageNamesACjkRegion(t *testing.T) {
 	dom.AddAttr(nodes, attrs, p, 0, 4, 4, 2)
 	port.AssertEq(t, usedtext.UtCjkRegion(nodes, attrs, text, c), 1, "inherited from the parent")
 	port.AssertEq(t, usedtext.UtCjkRegion(nodes, attrs, text, lone), -1, "no lang anywhere")
+}
+
+func TestWordMemoIsUtWordPerTable(t *testing.T) {
+	var rows *port.Cells = port.NewCells()
+	var memo *port.Cells = port.NewCells()
+	var txt []byte = port.TextBlob("preservenowraprightrtlautouppercase full-widthbidi-overrideLeftinline-flexabsolute")
+	table(rows)
+	port.AssertEq(t, usedtext.UtWordMemo(txt, rows, 2, usedtext.UsFloat(), kwtable.KwtFloatSide(), memo), usedtext.UtWord(txt, rows, 2, usedtext.UsFloat(), kwtable.KwtFloatSide()), "Left as a float side")
+	port.AssertEq(t, usedtext.UtWordMemo(txt, rows, 2, usedtext.UsFloat(), kwtable.KwtPositioned(), memo), usedtext.UtWord(txt, rows, 2, usedtext.UsFloat(), kwtable.KwtPositioned()), "Left as a position")
+	port.AssertEq(t, usedtext.UtWordMemo(txt, rows, 2, usedtext.UsFloat(), kwtable.KwtPositioned(), memo), -1, "Left is no position")
+	port.AssertEq(t, usedtext.UtWordMemo(txt, rows, 2, usedtext.UsFloat(), kwtable.KwtFloatSide(), memo), usedtext.UtWord(txt, rows, 2, usedtext.UsFloat(), kwtable.KwtFloatSide()), "Left as a float side again")
+	port.AssertEq(t, usedtext.UtWordMemo(txt, rows, 2, usedtext.UsPosition(), kwtable.KwtPositioned(), memo), usedtext.UtWord(txt, rows, 2, usedtext.UsPosition(), kwtable.KwtPositioned()), "absolute")
+	port.AssertEq(t, usedtext.UtWordMemo(txt, rows, 3, usedtext.UsFloat(), kwtable.KwtFloatSide(), memo), usedtext.UtWord(txt, rows, 3, usedtext.UsFloat(), kwtable.KwtFloatSide()), "right")
+	port.AssertEq(t, usedtext.UtWordMemo(txt, rows, 1, usedtext.UsFloat(), kwtable.KwtFloatSide(), memo), -1, "an empty span")
+	port.AssertEq(t, usedtext.UtWordMemo(txt, rows, 4, usedtext.UsFloat(), kwtable.KwtFloatSide(), memo), -1, "past the rows")
 }

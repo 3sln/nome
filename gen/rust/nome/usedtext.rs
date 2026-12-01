@@ -1670,6 +1670,32 @@ pub fn ut_word(t: &[u8], rows: &mut crate::port::Cells, el: i32, slot: i32, tabl
     let span: i32 = crate::port::cells_at(rows, i + 1);
     return kw_index(t, at, at + span, table);
 }
+pub fn ut_word_memo(t: &[u8], rows: &mut crate::port::Cells, el: i32, slot: i32, table: i32, mut memo: &mut crate::port::Cells) -> i32 {
+    let i: i32 = ut_at(rows, el, slot);
+    if i < 0 {
+        return -1;
+    }
+    let at: i32 = crate::port::cells_at(rows, i);
+    let span: i32 = crate::port::cells_at(rows, i + 1);
+    let key: i32 = at * 3;
+    if span <= 0 {
+        return kw_index(t, at, at + span, table);
+    }
+    if crate::port::cells_len(memo) < (key + 3) {
+        crate::port::cells_fill(memo, ((crate::port::blob_len(t) + 1) * 3) - crate::port::cells_len(memo), 0);
+    }
+    if crate::port::cells_len(memo) < (key + 3) {
+        return kw_index(t, at, at + span, table);
+    }
+    if (crate::port::cells_at(memo, key) == span) && (crate::port::cells_at(memo, key + 1) == (table + 1)) {
+        return crate::port::cells_at(memo, key + 2);
+    }
+    let w: i32 = kw_index(t, at, at + span, table);
+    crate::port::cells_set(memo, key, span);
+    crate::port::cells_set(memo, key + 1, table + 1);
+    crate::port::cells_set(memo, key + 2, w);
+    return w;
+}
 pub fn ut_text_orientation(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
     // B9: `text-orientation` as `nome.wm`'s code -- `wm-mixed` (the
     // initial value, and what a node with no row answers), `wm-upright`
@@ -2785,6 +2811,10 @@ pub fn ut_border_style(t: &[u8], rows: &mut crate::port::Cells, el: i32, slot: i
     // and a caller threads the side index through rather than this
     // file naming five near-identical functions.
     return ut_border_style_word(ut_word(t, rows, el, slot, kwt_border_style()));
+}
+pub fn ut_border_style_memo(t: &[u8], rows: &mut crate::port::Cells, el: i32, slot: i32, mut memo: &mut crate::port::Cells) -> i32 {
+    // `ut-border-style` through `ut-word-memo` (B21, D1403).
+    return ut_border_style_word(ut_word_memo(t, rows, el, slot, kwt_border_style(), memo));
 }
 pub fn ut_flex_align_word(w: i32) -> i32 {
     // `kwt-flex-align`'s index as `nome.flexcross`'s code; `normal`

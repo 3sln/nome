@@ -47,12 +47,8 @@ pub fn su_new_budget(mut buf: &mut crate::port::Cells, w: i32, h: i32, mut limit
     if h < 0 {
         return 0;
     }
-    let n: i32 = (w * h) * su_channels();
-    let mut i: i32 = 0;
-    while i < n {
-        crate::port::cells_push(buf, 0);
-        i += 1;
-    }
+    // B21 (D1403): one fill, not a push a channel -- the same zeros.
+    crate::port::cells_fill(buf, (w * h) * su_channels(), 0);
     return 0;
 }
 pub fn su_new(mut buf: &mut crate::port::Cells, w: i32, h: i32) -> i32 {
@@ -353,28 +349,46 @@ pub fn su_composite(mut buf: &mut crate::port::Cells, x: i32, y: i32, r: i32, g:
     crate::port::cells_set(buf, at + 3, su_clamp(fa + su_mul(fb, ba), su_opaque()));
     return 0;
 }
-pub fn su_group(mut dst: &mut crate::port::Cells, src: &mut crate::port::Cells, dx: i32, dy: i32, alpha: i32, mode: i32, op: i32) -> i32 {
-    // One surface onto another at an offset, as a single element.
+pub fn su_group_within(mut dst: &mut crate::port::Cells, src: &mut crate::port::Cells, dx: i32, dy: i32, x0: i32, y0: i32, x1: i32, y1: i32, alpha: i32, mode: i32, op: i32) -> i32 {
+    // `su-group` over the source's pixels x0..x1 by y0..y1 alone, for a
+    // caller that knows every other source pixel is transparent and the
+    // operator keeps the backdrop there (B21, D1403).
     // 
     // THE SOURCE IS UN-PREMULTIPLIED ON THE WAY OUT AND THE GROUP'S
     // ALPHA IS MULTIPLIED IN. `su-composite` takes a colour and a
     // coverage, because that is what a caller drawing a shape has;
     // a buffer holds contributions, because that is what compositing
     // produces. The two forms meet here, once a pixel.
+    // 
+    // A TRANSPARENT SOURCE PIXEL IS SKIPPED when the operator keeps the
+    // whole backdrop under it (`su-fb` of nothing is 255): then `fa` is
+    // nought and every channel is su-mul(255, cb), which is cb, so
+    // `su-composite` would write back what is there. The source is read
+    // by index: the window is inside it, so `su-get` would answer the same.
     let w: i32 = su_width(src);
-    let h: i32 = su_height(src);
     let ga: i32 = su_clamp(alpha, su_opaque());
-    let mut y: i32 = 0;
-    while y < h {
-        let mut x: i32 = 0;
-        while x < w {
-            let sa: i32 = su_get(src, x, y, 3);
-            su_composite(dst, dx + x, dy + y, su_unpremul(su_get(src, x, y, 0), sa), su_unpremul(su_get(src, x, y, 1), sa), su_unpremul(su_get(src, x, y, 2), sa), su_mul(sa, ga), mode, op);
+    let keeps: i32 = su_fb(op, 0, 0);
+    let mut y: i32 = y0;
+    while y < y1 {
+        let mut x: i32 = x0;
+        let mut at: i32 = su_head() + (((y * w) + x0) * su_channels());
+        while x < x1 {
+            let sa: i32 = crate::port::cells_at(src, at + 3);
+            if (sa > 0) || (keeps != su_opaque()) {
+                su_composite(dst, dx + x, dy + y, su_unpremul(crate::port::cells_at(src, at), sa), su_unpremul(crate::port::cells_at(src, at + 1), sa), su_unpremul(crate::port::cells_at(src, at + 2), sa), su_mul(sa, ga), mode, op);
+            }
+            at += su_channels();
             x += 1;
         }
         y += 1;
     }
     return 0;
+}
+pub fn su_group(mut dst: &mut crate::port::Cells, src: &mut crate::port::Cells, dx: i32, dy: i32, alpha: i32, mode: i32, op: i32) -> i32 {
+    // One surface onto another at an offset, as a single element.
+    let w: i32 = su_width(src);
+    let h: i32 = su_height(src);
+    return su_group_within(dst, src, dx, dy, 0, 0, w, h, alpha, mode, op);
 }
 pub fn su_luminosity(r: i32, g: i32, b: i32) -> i32 {
     // 11.5.3's DeviceRGB conversion: `Y = 0.30 x R + 0.59 x G +

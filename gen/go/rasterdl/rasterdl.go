@@ -96,16 +96,15 @@ func rdlPut(pixels *port.Cells, x int32, y int32, word int32, coverage int32, bl
 	return surface.SuBlend(pixels, x, y, filtermath.FmComponent(word, 0), filtermath.FmComponent(word, 1), filtermath.FmComponent(word, 2), a, blend)
 }
 
-func rdlJoin(dst *port.Cells, src *port.Cells, clips *port.Cells, clip int32, alpha int32, blend int32) int32 {
+func rdlJoinWithin(dst *port.Cells, src *port.Cells, clips *port.Cells, clip int32, alpha int32, blend int32, x0 int32, y0 int32, x1 int32, y1 int32) int32 {
 	if clip < 0 {
-		return surface.SuGroup(dst, src, 0, 0, alpha, blend, 3)
+		return surface.SuGroupWithin(dst, src, 0, 0, x0, y0, x1, y1, alpha, blend, 3)
 	}
 	var w int32 = surface.SuWidth(src)
-	var h int32 = surface.SuHeight(src)
-	var y int32 = 0
-	for y < h {
-		var x int32 = 0
-		for x < w {
+	var y int32 = y0
+	for y < y1 {
+		var x int32 = x0
+		for x < x1 {
 			var sa int32 = surface.SuGet(src, x, y, 3)
 			var c int32 = rdlClip(clips, clip, (y*w)+x)
 			if (sa > 0) && (c > 0) {
@@ -116,6 +115,12 @@ func rdlJoin(dst *port.Cells, src *port.Cells, clips *port.Cells, clip int32, al
 		y += 1
 	}
 	return 0
+}
+
+func rdlJoin(dst *port.Cells, src *port.Cells, clips *port.Cells, clip int32, alpha int32, blend int32) int32 {
+	var w int32 = surface.SuWidth(src)
+	var h int32 = surface.SuHeight(src)
+	return rdlJoinWithin(dst, src, clips, clip, alpha, blend, 0, 0, w, h)
 }
 
 func rdlCoordinate(matrix *port.Cells, inverse *port.Cells, x int32, y int32, axis int32) int32 {
@@ -395,10 +400,16 @@ func rdlPicture(source *port.Cells, at int32, id int32, op int32, faces [][]byte
 		displaylist.DlPutUnclip(paint)
 		var group *port.Cells = port.NewCells()
 		var end int32 = port.CellsLen(paint)
+		var borderEdges *port.Cells = port.NewCells()
+		var borderBox *port.Cells = port.NewCells()
 		if rdlWalk(paint, 0, end, faces, data, rows, bgbase, matrix, w, h, depth+1, group, budget) < 0 {
 			return -1
 		}
-		return rdlJoin(pixels, group, clips, clip, alpha, blend)
+		if filterraster.FrDevicePath(border, 0, port.CellsLen(border), matrix, 0, 0, 64, 1, borderEdges) < 0 {
+			return rdlJoin(pixels, group, clips, clip, alpha, blend)
+		}
+		rdlBounds(borderEdges, w, h, borderBox)
+		return rdlJoinWithin(pixels, group, clips, clip, alpha, blend, port.CellsAt(borderBox, 0), port.CellsAt(borderBox, 1), port.CellsAt(borderBox, 2), port.CellsAt(borderBox, 3))
 	}
 	if (kind != 1) && (kind != 2) {
 		return -1

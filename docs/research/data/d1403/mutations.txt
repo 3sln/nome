@@ -1,0 +1,8 @@
+D1403 mutants (kin/scripts/d1403-mutations.py; unit = kin/scripts/unit go, blur = kin/scripts/blur), on the tree rebased on D1404.
+group skips a transparent pixel under every operator: RED rc=1 --- FAIL: TestGroupSkipsOnlyWhatCompositeKeeps (0.00s) | FAIL go | FAIL
+form join window a pixel short: RED rc=1 --- FAIL: TestFormPictureJoinsItsWholeBorder (0.00s) | FAIL go | FAIL
+to-linear table read as from-linear: RED rc=1 FAIL go (full output: --- FAIL TestFqLutsPinned, "to-linear entry")
+word memo ignores the table: RED rc=1 --- FAIL: TestWordMemoIsUtWordPerTable (0.00s) | FAIL go | FAIL
+blur tap reads one past the line: RED rc=1 (panic: index out of range [5122] with length 5122)
+blur window drops one pixel too early (`(- b reach)` -> `(- b (+ reach 1))`, run by hand): RED rc=1 (blur: 6 of 44, worst 100.0% of a full channel)
+Earlier history: a first group mutant that dropped `keeps` made Go's build fail on an unused local (not counted); the window mutant SURVIVED D1401's `svg b19` engine rows, so test-form-picture-joins-its-whole-border was written for it.

@@ -51,6 +51,23 @@ pub fn pf_hidden(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::por
     }
     return 0;
 }
+pub fn pf_hidden_memo(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, el: i32, mut memo: &mut crate::port::Cells) -> i32 {
+    // `pf-hidden` through `ut-word-memo` (B21, D1403).
+    if el < 0 {
+        return 0;
+    }
+    let mut at: i32 = el;
+    if node_at(nodes, at, nf_kind()) == nk_text() {
+        at = node_at(nodes, at, nf_parent());
+    }
+    if at < 0 {
+        return 0;
+    }
+    if ut_word_memo(t, rows, at, us_visibility(), kwt_visibility(), memo) >= 0 {
+        return 1;
+    }
+    return 0;
+}
 pub fn pf_colour(t: &[u8], rows: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, mut out: &mut crate::port::Cells, el: i32, slot: i32) -> i32 {
     // One computed colour: 1 with the word `0xAARRGGBB` as `out`'s
     // only cell, or 0 with `out` empty for a colour nothing should
@@ -366,6 +383,7 @@ pub fn pf_backgrounds(boxes: &mut crate::port::Cells, nodes: &mut crate::port::C
     crate::port::cells_drop(out, 0);
     let n: i32 = bx_count(boxes);
     let memo: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let words: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut b: i32 = 0;
     while b < n {
         let el: i32 = bx_at(boxes, b, bf_el());
@@ -373,7 +391,7 @@ pub fn pf_backgrounds(boxes: &mut crate::port::Cells, nodes: &mut crate::port::C
         let mut word: i32 = 0;
         let mut shown: i32 = 0;
         if el >= 0 {
-            if pf_hidden(t, rows, nodes, el) == 0 {
+            if pf_hidden_memo(t, rows, nodes, el, words) == 0 {
                 shown = 1;
             }
         }
@@ -461,13 +479,14 @@ pub fn pf_borders(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells
     crate::port::cells_drop(out, 0);
     let n: i32 = bx_count(boxes);
     let memo: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let words: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut b: i32 = 0;
     while b < n {
         let el: i32 = bx_at(boxes, b, bf_el());
         let mut shown: i32 = 0;
         let mut i: i32 = 0;
         if el >= 0 {
-            if pf_hidden(t, rows, nodes, el) == 0 {
+            if pf_hidden_memo(t, rows, nodes, el, words) == 0 {
                 shown = 1;
             }
         }
@@ -485,8 +504,8 @@ pub fn pf_borders(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells
                 colour_slot = us_border_top_color() + i;
             }
             if shown == 1 {
-                style = ut_border_style(t, rows, el, style_slot);
-                width = ul_line_width(t, rows, lens, el, width_k, style_slot);
+                style = ut_border_style_memo(t, rows, el, style_slot, words);
+                width = ul_line_width_styled(t, rows, lens, el, width_k, style);
                 if pf_colour_memo(t, rows, toks, prog, ops, stack, ctx, col, memo, el, colour_slot) == 1 {
                     space = pf_space(col);
                     word = crate::port::cells_at(col, 0);
@@ -525,11 +544,12 @@ pub fn pf_radii(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, 
     // wrote.
     crate::port::cells_drop(out, 0);
     let n: i32 = bx_count(boxes);
+    let words: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut b: i32 = 0;
     while b < n {
         let mut el: i32 = bx_at(boxes, b, bf_el());
         let mut corner: i32 = 0;
-        if pf_hidden(t, rows, nodes, el) == 1 {
+        if pf_hidden_memo(t, rows, nodes, el, words) == 1 {
             el = -1;
         }
         while corner < 4 {
@@ -989,20 +1009,25 @@ pub fn pf_paint_boxes(boxes: &mut crate::port::Cells, kids: &mut crate::port::Ce
     // in-flow block that makes no stacking context. `opacity` below one
     // makes a stacking context too (D918). Answers how many boxes.
     crate::port::cells_drop(out, 0);
+    // B21 (D1403): `position` and `float` are read once a box, through
+    // `ut-word-memo`; `ut-floats` is the float word then eligibility.
     let n: i32 = bx_count(boxes);
     let transforms: i32 = ht_any(t, rows);
     let filters: i32 = fv_enabled(rows);
     let auto: i64 = (65536 as i64) * (65536 as i64);
+    let words: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut b: i32 = 0;
     while b < n {
         let el: i32 = bx_at(boxes, b, bf_el());
+        let position: i32 = ut_word_memo(t, rows, el, us_position(), kwt_positioned(), words);
+        let side: i32 = ut_word_memo(t, rows, el, us_float(), kwt_float_side(), words);
         let mut kind: i32 = pa_block();
         let mut posed: i32 = 0;
         let mut zauto: i32 = 1;
         let mut z: i32 = 0;
         let mut floats: i32 = 0;
         if bx_at(boxes, b, bf_outer()) == ot_inline() {
-            if ut_floats(t, rows, nodes, el) == 0 {
+            if (side < 0) || (ut_float_eligible(t, rows, nodes, el) == 0) {
                 kind = pa_inline();
             }
         }
@@ -1017,10 +1042,10 @@ pub fn pf_paint_boxes(boxes: &mut crate::port::Cells, kids: &mut crate::port::Ce
             if node_at(nodes, el, nf_kind()) == nk_text() {
                 kind = pa_text();
             }
-            if ut_word(t, rows, el, us_position(), kwt_positioned()) >= 0 {
+            if position >= 0 {
                 posed = 1;
             }
-            if ut_word(t, rows, el, us_float(), kwt_float_side()) >= 0 {
+            if side >= 0 {
                 floats = 1;
             }
             let zi: i64 = pf_z_index(t, rows, el);
@@ -1035,8 +1060,8 @@ pub fn pf_paint_boxes(boxes: &mut crate::port::Cells, kids: &mut crate::port::Ce
                 zauto = pa_as_z_auto(zauto, bits);
             }
         }
-        if ((filters == 1) && (fv_active(t, rows, el) == 1)) || ((ut_word(t, rows, el, us_position(), kwt_positioned()) == 3) || (((transforms == 1) && (ht_active(boxes, nodes, t, rows, b) == 1)) || (((ut_blend_mode(t, rows, el) > 0) || (ut_isolation(t, rows, el) == 1)) || ((ut_clip_active(t, rows, el) == 1) || (ut_mask_active(t, rows, el) == 1))))) {
-            if ut_word(t, rows, el, us_position(), kwt_positioned()) < 0 {
+        if ((filters == 1) && (fv_active(t, rows, el) == 1)) || ((position == 3) || (((transforms == 1) && (ht_active(boxes, nodes, t, rows, b) == 1)) || (((ut_blend_mode(t, rows, el) > 0) || (ut_isolation(t, rows, el) == 1)) || ((ut_clip_active(t, rows, el) == 1) || (ut_mask_active(t, rows, el) == 1))))) {
+            if position < 0 {
                 z = 0;
                 zauto = 1;
             }

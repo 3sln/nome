@@ -60,12 +60,8 @@ func SuNewBudget(buf *port.Cells, w int32, h int32, limitBudget *port.Cells) int
 	if h < 0 {
 		return 0
 	}
-	var n int32 = (w * h) * SuChannels()
-	var i int32 = 0
-	for i < n {
-		port.CellsPush(buf, 0)
-		i += 1
-	}
+	// B21 (D1403): one fill, not a push a channel -- the same zeros.
+	port.CellsFill(buf, (w*h)*SuChannels(), 0)
 	return 0
 }
 
@@ -398,28 +394,48 @@ func SuComposite(buf *port.Cells, x int32, y int32, r int32, g int32, b int32, a
 	return 0
 }
 
-func SuGroup(dst *port.Cells, src *port.Cells, dx int32, dy int32, alpha int32, mode int32, op int32) int32 {
-	// One surface onto another at an offset, as a single element.
+func SuGroupWithin(dst *port.Cells, src *port.Cells, dx int32, dy int32, x0 int32, y0 int32, x1 int32, y1 int32, alpha int32, mode int32, op int32) int32 {
+	srcV := src.V
+	// `su-group` over the source's pixels x0..x1 by y0..y1 alone, for a
+	// caller that knows every other source pixel is transparent and the
+	// operator keeps the backdrop there (B21, D1403).
 	//
 	// THE SOURCE IS UN-PREMULTIPLIED ON THE WAY OUT AND THE GROUP'S
 	// ALPHA IS MULTIPLIED IN. `su-composite` takes a colour and a
 	// coverage, because that is what a caller drawing a shape has;
 	// a buffer holds contributions, because that is what compositing
 	// produces. The two forms meet here, once a pixel.
+	//
+	// A TRANSPARENT SOURCE PIXEL IS SKIPPED when the operator keeps the
+	// whole backdrop under it (`su-fb` of nothing is 255): then `fa` is
+	// nought and every channel is su-mul(255, cb), which is cb, so
+	// `su-composite` would write back what is there. The source is read
+	// by index: the window is inside it, so `su-get` would answer the same.
 	var w int32 = SuWidth(src)
-	var h int32 = SuHeight(src)
 	var ga int32 = suClamp(alpha, SuOpaque())
-	var y int32 = 0
-	for y < h {
-		var x int32 = 0
-		for x < w {
-			var sa int32 = SuGet(src, x, y, 3)
-			SuComposite(dst, dx+x, dy+y, SuUnpremul(SuGet(src, x, y, 0), sa), SuUnpremul(SuGet(src, x, y, 1), sa), SuUnpremul(SuGet(src, x, y, 2), sa), SuMul(sa, ga), mode, op)
+	var keeps int32 = SuFb(op, 0, 0)
+	var y int32 = y0
+	for y < y1 {
+		var x int32 = x0
+		var at int32 = SuHead() + (((y * w) + x0) * SuChannels())
+		for x < x1 {
+			var sa int32 = srcV[at+3]
+			if (sa > 0) || (keeps != SuOpaque()) {
+				SuComposite(dst, dx+x, dy+y, SuUnpremul(srcV[at], sa), SuUnpremul(srcV[at+1], sa), SuUnpremul(srcV[at+2], sa), SuMul(sa, ga), mode, op)
+			}
+			at += SuChannels()
 			x += 1
 		}
 		y += 1
 	}
 	return 0
+}
+
+func SuGroup(dst *port.Cells, src *port.Cells, dx int32, dy int32, alpha int32, mode int32, op int32) int32 {
+	// One surface onto another at an offset, as a single element.
+	var w int32 = SuWidth(src)
+	var h int32 = SuHeight(src)
+	return SuGroupWithin(dst, src, dx, dy, 0, 0, w, h, alpha, mode, op)
 }
 
 func SuLuminosity(r int32, g int32, b int32) int32 {

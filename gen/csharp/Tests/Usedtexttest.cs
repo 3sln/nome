@@ -497,4 +497,19 @@ public static class Usedtexttest {
         nome.Port.AssertEq(Usedtext.UtCjkRegion(nodes, attrs, text, c), 1, "inherited from the parent");
         nome.Port.AssertEq(Usedtext.UtCjkRegion(nodes, attrs, text, lone), -1, "no lang anywhere");
     }
+    [Xunit.Fact]
+    public static void TestWordMemoIsUtWordPerTable() {
+        nome.Port.Cells rows = nome.Port.NewCells();
+        nome.Port.Cells memo = nome.Port.NewCells();
+        byte[] txt = nome.Port.TextBlob("preservenowraprightrtlautouppercase full-widthbidi-overrideLeftinline-flexabsolute");
+        Table(rows);
+        nome.Port.AssertEq(Usedtext.UtWordMemo(txt, rows, 2, Usedtext.UsFloat(), Kwtable.KwtFloatSide(), memo), Usedtext.UtWord(txt, rows, 2, Usedtext.UsFloat(), Kwtable.KwtFloatSide()), "Left as a float side");
+        nome.Port.AssertEq(Usedtext.UtWordMemo(txt, rows, 2, Usedtext.UsFloat(), Kwtable.KwtPositioned(), memo), Usedtext.UtWord(txt, rows, 2, Usedtext.UsFloat(), Kwtable.KwtPositioned()), "Left as a position");
+        nome.Port.AssertEq(Usedtext.UtWordMemo(txt, rows, 2, Usedtext.UsFloat(), Kwtable.KwtPositioned(), memo), -1, "Left is no position");
+        nome.Port.AssertEq(Usedtext.UtWordMemo(txt, rows, 2, Usedtext.UsFloat(), Kwtable.KwtFloatSide(), memo), Usedtext.UtWord(txt, rows, 2, Usedtext.UsFloat(), Kwtable.KwtFloatSide()), "Left as a float side again");
+        nome.Port.AssertEq(Usedtext.UtWordMemo(txt, rows, 2, Usedtext.UsPosition(), Kwtable.KwtPositioned(), memo), Usedtext.UtWord(txt, rows, 2, Usedtext.UsPosition(), Kwtable.KwtPositioned()), "absolute");
+        nome.Port.AssertEq(Usedtext.UtWordMemo(txt, rows, 3, Usedtext.UsFloat(), Kwtable.KwtFloatSide(), memo), Usedtext.UtWord(txt, rows, 3, Usedtext.UsFloat(), Kwtable.KwtFloatSide()), "right");
+        nome.Port.AssertEq(Usedtext.UtWordMemo(txt, rows, 1, Usedtext.UsFloat(), Kwtable.KwtFloatSide(), memo), -1, "an empty span");
+        nome.Port.AssertEq(Usedtext.UtWordMemo(txt, rows, 4, Usedtext.UsFloat(), Kwtable.KwtFloatSide(), memo), -1, "past the rows");
+    }
 }

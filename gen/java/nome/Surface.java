@@ -47,12 +47,8 @@ public final class Surface {
         if (h < 0) {
             return 0;
         }
-        int n = (w * h) * suChannels();
-        int i = 0;
-        while (i < n) {
-            nome.Port.cellsPush(buf, 0);
-            i += 1;
-        }
+        // B21 (D1403): one fill, not a push a channel -- the same zeros.
+        nome.Port.cellsFill(buf, (w * h) * suChannels(), 0);
         return 0;
     }
     public static int suNew(nome.Port.Cells buf, int w, int h) {
@@ -353,28 +349,46 @@ public final class Surface {
         nome.Port.cellsSet(buf, at + 3, suClamp(fa + suMul(fb, ba), suOpaque()));
         return 0;
     }
-    public static int suGroup(nome.Port.Cells dst, nome.Port.Cells src, int dx, int dy, int alpha, int mode, int op) {
-        // One surface onto another at an offset, as a single element.
+    public static int suGroupWithin(nome.Port.Cells dst, nome.Port.Cells src, int dx, int dy, int x0, int y0, int x1, int y1, int alpha, int mode, int op) {
+        // `su-group` over the source's pixels x0..x1 by y0..y1 alone, for a
+        // caller that knows every other source pixel is transparent and the
+        // operator keeps the backdrop there (B21, D1403).
         // 
         // THE SOURCE IS UN-PREMULTIPLIED ON THE WAY OUT AND THE GROUP'S
         // ALPHA IS MULTIPLIED IN. `su-composite` takes a colour and a
         // coverage, because that is what a caller drawing a shape has;
         // a buffer holds contributions, because that is what compositing
         // produces. The two forms meet here, once a pixel.
+        // 
+        // A TRANSPARENT SOURCE PIXEL IS SKIPPED when the operator keeps the
+        // whole backdrop under it (`su-fb` of nothing is 255): then `fa` is
+        // nought and every channel is su-mul(255, cb), which is cb, so
+        // `su-composite` would write back what is there. The source is read
+        // by index: the window is inside it, so `su-get` would answer the same.
         int w = suWidth(src);
-        int h = suHeight(src);
         int ga = suClamp(alpha, suOpaque());
-        int y = 0;
-        while (y < h) {
-            int x = 0;
-            while (x < w) {
-                int sa = suGet(src, x, y, 3);
-                suComposite(dst, dx + x, dy + y, suUnpremul(suGet(src, x, y, 0), sa), suUnpremul(suGet(src, x, y, 1), sa), suUnpremul(suGet(src, x, y, 2), sa), suMul(sa, ga), mode, op);
+        int keeps = suFb(op, 0, 0);
+        int y = y0;
+        while (y < y1) {
+            int x = x0;
+            int at = suHead() + (((y * w) + x0) * suChannels());
+            while (x < x1) {
+                int sa = nome.Port.cellsAt(src, at + 3);
+                if ((sa > 0) || (keeps != suOpaque())) {
+                    suComposite(dst, dx + x, dy + y, suUnpremul(nome.Port.cellsAt(src, at), sa), suUnpremul(nome.Port.cellsAt(src, at + 1), sa), suUnpremul(nome.Port.cellsAt(src, at + 2), sa), suMul(sa, ga), mode, op);
+                }
+                at += suChannels();
                 x += 1;
             }
             y += 1;
         }
         return 0;
+    }
+    public static int suGroup(nome.Port.Cells dst, nome.Port.Cells src, int dx, int dy, int alpha, int mode, int op) {
+        // One surface onto another at an offset, as a single element.
+        int w = suWidth(src);
+        int h = suHeight(src);
+        return suGroupWithin(dst, src, dx, dy, 0, 0, w, h, alpha, mode, op);
     }
     public static int suLuminosity(int r, int g, int b) {
         // 11.5.3's DeviceRGB conversion: `Y = 0.30 x R + 0.59 x G +

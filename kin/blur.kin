@@ -32,7 +32,7 @@
 ;; six one-dimensional passes do the work of one square kernel.
 (ns nome.blur
   (:require [nome.lang :refer [I32 I64 Cells new-cells i64 i32]]
-            [nome.port :refer [cells-drop cells-push cells-at cells-len]]
+            [nome.port :refer [cells-drop cells-push cells-at cells-len cells-set]]
             [nome.lu :refer [round-div]]
             [nome.surface :refer [su-new su-get su-set su-width su-height
                                   su-channels su-head]]
@@ -98,32 +98,42 @@
   (cells-push out 0)
   (return 0))
 
-(defn ^I32 bu-at [^Cells src ^I32 w ^I32 h ^I32 line ^I32 step ^I32 down
-                  ^I32 c]
-  (comment "One channel of the pixel at `step` along `line`, whichever")
-  (comment "way the pass is going. Off the end is nothing, which is")
-  (comment "`su-get`'s own answer and the reason a shadow fades at its")
-  (comment "edge instead of repeating.")
-  (comment "")
-  (comment "`su-get`'s arithmetic with the pass's own `w` and `h`: `src` is")
-  (comment "not written during a pass, so its header cannot change, and")
-  (comment "`c` is a channel the pass names. Reading the header again for")
-  (comment "every tap was most of a Go shadow's cost (D1289).")
-  (let [^:mut ^I32 x step
-        ^:mut ^I32 y line]
-    (if (== down 1)
-      (do (set x line)
-          (set y step)))
-    (if (< x 0) (return 0))
-    (if (< y 0) (return 0))
-    (if (>= x w) (return 0))
-    (if (>= y h) (return 0))
-    (return (cells-at src (+ (su-head) (+ (* (+ (* y w) x) (su-channels)) c))))))
-
 (defn ^I32 bu-mean [^I32 sum ^I32 near ^I32 far ^I32 fraction ^I32 span]
   (comment "The window's mean: the whole pixels at full weight and the")
   (comment "two just outside at `fraction` of one, in 256ths.")
   (return (round-div (+ (* sum 256) (* fraction (+ near far))) span)))
+
+;; B21 (D1403): THE PASS READS BY INDEX. `bu-at` checked both coordinates
+;; and rebuilt the index for every tap, and `su-set` read the header again for
+;; every pixel; a line is one base and one stride, and the only bound a tap
+;; can cross is the line's own ends. `bu-tap` is `bu-at` along a line already
+;; known to be on the surface, and `bu-put` is `su-set` at an index already
+;; known to be inside: the same reads, clamps and writes.
+(defn ^I32 bu-off [^I32 base ^I32 stride ^I32 steps ^I32 s]
+  (comment "Where pixel `s` of the line starts, or -1 off either end.")
+  (if (< s 0) (return -1))
+  (if (>= s steps) (return -1))
+  (return (+ base (* s stride))))
+
+(defn ^I32 bu-read [^Cells src ^I32 off ^I32 c]
+  (if (< off 0) (return 0))
+  (return (cells-at src (+ off c))))
+
+(defn ^I32 bu-tap [^Cells src ^I32 base ^I32 stride ^I32 steps ^I32 s ^I32 c]
+  (return (bu-read src (bu-off base stride steps s) c)))
+
+(defn ^I32 bu-clamp [^I32 v ^I32 hi]
+  (if (< v 0) (return 0))
+  (if (> v hi) (return hi))
+  (return v))
+
+(defn ^I32 bu-put [^:mut ^Cells dst ^I32 at ^I32 r ^I32 g ^I32 b ^I32 a]
+  (let [^I32 al (bu-clamp a 255)]
+    (cells-set dst at (bu-clamp (bu-clamp r 255) al))
+    (cells-set dst (+ at 1) (bu-clamp (bu-clamp g 255) al))
+    (cells-set dst (+ at 2) (bu-clamp (bu-clamp b 255) al))
+    (cells-set dst (+ at 3) al))
+  (return 0))
 
 (defn ^I32 bu-pass [^:mut ^Cells dst ^Cells src ^I32 reach ^I32 fraction
                     ^I32 down]
@@ -143,17 +153,22 @@
         ^I32 span (+ (* (+ (* 2 reach) 1) 256) (* 2 fraction))]
     (su-new dst w h)
     (let [^:mut ^I32 lines h
-          ^:mut ^I32 steps w]
+          ^:mut ^I32 steps w
+          ^:mut ^I32 stride (su-channels)
+          ^:mut ^I32 across (* w (su-channels))]
       (if (== down 1)
         (do (set lines w)
-            (set steps h)))
+            (set steps h)
+            (set stride (* w (su-channels)))
+            (set across (su-channels))))
       (let [^:mut ^I32 a 0]
         (while (< a lines)
           (do (let [^:mut ^I32 sr 0
                     ^:mut ^I32 sg 0
                     ^:mut ^I32 sb 0
                     ^:mut ^I32 sa 0
-                    ^:mut ^I32 b 0]
+                    ^:mut ^I32 b 0
+                    ^I32 base (+ (su-head) (* a across))]
                 (comment "Priming the window for the first pixel: only")
                 (comment "the half of it that is on the surface has")
                 (comment "anything in it, because everything before the")
@@ -162,49 +177,26 @@
                 (comment "window's edge would be.")
                 (let [^:mut ^I32 k 0]
                   (while (<= k reach)
-                    (do (set sr (+ sr (bu-at src w h a k down 0)))
-                        (set sg (+ sg (bu-at src w h a k down 1)))
-                        (set sb (+ sb (bu-at src w h a k down 2)))
-                        (set sa (+ sa (bu-at src w h a k down 3)))
+                    (do (set sr (+ sr (bu-tap src base stride steps k 0)))
+                        (set sg (+ sg (bu-tap src base stride steps k 1)))
+                        (set sb (+ sb (bu-tap src base stride steps k 2)))
+                        (set sa (+ sa (bu-tap src base stride steps k 3)))
                         (set k (+ k 1)))))
                 (while (< b steps)
-                  (do (let [^I32 lo (- b (+ reach 1))
-                            ^I32 hi (+ b (+ reach 1))]
-                        (if (== down 1)
-                          (su-set dst a b
-                                  (bu-mean sr (bu-at src w h a lo down 0)
-                                           (bu-at src w h a hi down 0)
-                                           fraction span)
-                                  (bu-mean sg (bu-at src w h a lo down 1)
-                                           (bu-at src w h a hi down 1)
-                                           fraction span)
-                                  (bu-mean sb (bu-at src w h a lo down 2)
-                                           (bu-at src w h a hi down 2)
-                                           fraction span)
-                                  (bu-mean sa (bu-at src w h a lo down 3)
-                                           (bu-at src w h a hi down 3)
-                                           fraction span))
-                          (su-set dst b a
-                                  (bu-mean sr (bu-at src w h a lo down 0)
-                                           (bu-at src w h a hi down 0)
-                                           fraction span)
-                                  (bu-mean sg (bu-at src w h a lo down 1)
-                                           (bu-at src w h a hi down 1)
-                                           fraction span)
-                                  (bu-mean sb (bu-at src w h a lo down 2)
-                                           (bu-at src w h a hi down 2)
-                                           fraction span)
-                                  (bu-mean sa (bu-at src w h a lo down 3)
-                                           (bu-at src w h a hi down 3)
-                                           fraction span))))
-                      (set sr (+ (- sr (bu-at src w h a (- b reach) down 0))
-                                 (bu-at src w h a (+ b reach 1) down 0)))
-                      (set sg (+ (- sg (bu-at src w h a (- b reach) down 1))
-                                 (bu-at src w h a (+ b reach 1) down 1)))
-                      (set sb (+ (- sb (bu-at src w h a (- b reach) down 2))
-                                 (bu-at src w h a (+ b reach 1) down 2)))
-                      (set sa (+ (- sa (bu-at src w h a (- b reach) down 3))
-                                 (bu-at src w h a (+ b reach 1) down 3)))
+                  (do (let [^I32 lo (bu-off base stride steps (- b (+ reach 1)))
+                            ^I32 hi (bu-off base stride steps (+ b (+ reach 1)))
+                            ^I32 out (bu-off base stride steps (- b reach))]
+                        (bu-put dst (+ base (* b stride))
+                                (bu-mean sr (bu-read src lo 0) (bu-read src hi 0) fraction span)
+                                (bu-mean sg (bu-read src lo 1) (bu-read src hi 1) fraction span)
+                                (bu-mean sb (bu-read src lo 2) (bu-read src hi 2) fraction span)
+                                (bu-mean sa (bu-read src lo 3) (bu-read src hi 3) fraction span))
+                        (comment "The pixel leaving the window and the one entering it,")
+                        (comment "which is the far tap `hi` itself.")
+                        (set sr (+ (- sr (bu-read src out 0)) (bu-read src hi 0)))
+                        (set sg (+ (- sg (bu-read src out 1)) (bu-read src hi 1)))
+                        (set sb (+ (- sb (bu-read src out 2)) (bu-read src hi 2)))
+                        (set sa (+ (- sa (bu-read src out 3)) (bu-read src hi 3))))
                       (set b (+ b 1)))))
               (set a (+ a 1)))))))
   (return 0))

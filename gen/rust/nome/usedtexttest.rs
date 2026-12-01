@@ -10,6 +10,7 @@ use crate::nome::cssvalues::*;
 use crate::nome::dom::*;
 use crate::nome::flexcross::*;
 use crate::nome::hyphenreg::*;
+use crate::nome::kwtable::*;
 use crate::nome::lines::*;
 use crate::nome::para::*;
 use crate::nome::props::*;
@@ -507,4 +508,19 @@ fn test_a_language_names_a_cjk_region() {
     add_attr(nodes, attrs, p, 0, 4, 4, 2);
     crate::port::assert_eq(ut_cjk_region(nodes, attrs, text, c), 1, "inherited from the parent");
     crate::port::assert_eq(ut_cjk_region(nodes, attrs, text, lone), -1, "no lang anywhere");
+}
+#[test]
+fn test_word_memo_is_ut_word_per_table() {
+    let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let memo: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let txt: &[u8] = &crate::port::text_blob("preservenowraprightrtlautouppercase full-widthbidi-overrideLeftinline-flexabsolute")[..];
+    table(rows);
+    crate::port::assert_eq(ut_word_memo(txt, rows, 2, us_float(), kwt_float_side(), memo), ut_word(txt, rows, 2, us_float(), kwt_float_side()), "Left as a float side");
+    crate::port::assert_eq(ut_word_memo(txt, rows, 2, us_float(), kwt_positioned(), memo), ut_word(txt, rows, 2, us_float(), kwt_positioned()), "Left as a position");
+    crate::port::assert_eq(ut_word_memo(txt, rows, 2, us_float(), kwt_positioned(), memo), -1, "Left is no position");
+    crate::port::assert_eq(ut_word_memo(txt, rows, 2, us_float(), kwt_float_side(), memo), ut_word(txt, rows, 2, us_float(), kwt_float_side()), "Left as a float side again");
+    crate::port::assert_eq(ut_word_memo(txt, rows, 2, us_position(), kwt_positioned(), memo), ut_word(txt, rows, 2, us_position(), kwt_positioned()), "absolute");
+    crate::port::assert_eq(ut_word_memo(txt, rows, 3, us_float(), kwt_float_side(), memo), ut_word(txt, rows, 3, us_float(), kwt_float_side()), "right");
+    crate::port::assert_eq(ut_word_memo(txt, rows, 1, us_float(), kwt_float_side(), memo), -1, "an empty span");
+    crate::port::assert_eq(ut_word_memo(txt, rows, 4, us_float(), kwt_float_side(), memo), -1, "past the rows");
 }

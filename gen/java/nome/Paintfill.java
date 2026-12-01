@@ -27,6 +27,23 @@ public final class Paintfill {
         }
         return 0;
     }
+    public static int pfHiddenMemo(byte[] t, nome.Port.Cells rows, nome.Port.Cells nodes, int el, nome.Port.Cells memo) {
+        // `pf-hidden` through `ut-word-memo` (B21, D1403).
+        if (el < 0) {
+            return 0;
+        }
+        int at = el;
+        if (Dom.nodeAt(nodes, at, Dom.nfKind()) == Dom.nkText()) {
+            at = Dom.nodeAt(nodes, at, Dom.nfParent());
+        }
+        if (at < 0) {
+            return 0;
+        }
+        if (Usedtext.utWordMemo(t, rows, at, Usedtext.usVisibility(), Kwtable.kwtVisibility(), memo) >= 0) {
+            return 1;
+        }
+        return 0;
+    }
     public static int pfColour(byte[] t, nome.Port.Cells rows, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, nome.Port.Cells out, int el, int slot) {
         // One computed colour: 1 with the word `0xAARRGGBB` as `out`'s
         // only cell, or 0 with `out` empty for a colour nothing should
@@ -342,6 +359,7 @@ public final class Paintfill {
         nome.Port.cellsDrop(out, 0);
         int n = Boxtree.bxCount(boxes);
         nome.Port.Cells memo = nome.Port.newCells();
+        nome.Port.Cells words = nome.Port.newCells();
         int b = 0;
         while (b < n) {
             int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
@@ -349,7 +367,7 @@ public final class Paintfill {
             int word = 0;
             int shown = 0;
             if (el >= 0) {
-                if (pfHidden(t, rows, nodes, el) == 0) {
+                if (pfHiddenMemo(t, rows, nodes, el, words) == 0) {
                     shown = 1;
                 }
             }
@@ -437,13 +455,14 @@ public final class Paintfill {
         nome.Port.cellsDrop(out, 0);
         int n = Boxtree.bxCount(boxes);
         nome.Port.Cells memo = nome.Port.newCells();
+        nome.Port.Cells words = nome.Port.newCells();
         int b = 0;
         while (b < n) {
             int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
             int shown = 0;
             int i = 0;
             if (el >= 0) {
-                if (pfHidden(t, rows, nodes, el) == 0) {
+                if (pfHiddenMemo(t, rows, nodes, el, words) == 0) {
                     shown = 1;
                 }
             }
@@ -461,8 +480,8 @@ public final class Paintfill {
                     colourSlot = Usedtext.usBorderTopColor() + i;
                 }
                 if (shown == 1) {
-                    style = Usedtext.utBorderStyle(t, rows, el, styleSlot);
-                    width = Usedlen.ulLineWidth(t, rows, lens, el, widthK, styleSlot);
+                    style = Usedtext.utBorderStyleMemo(t, rows, el, styleSlot, words);
+                    width = Usedlen.ulLineWidthStyled(t, rows, lens, el, widthK, style);
                     if (pfColourMemo(t, rows, toks, prog, ops, stack, ctx, col, memo, el, colourSlot) == 1) {
                         space = pfSpace(col);
                         word = nome.Port.cellsAt(col, 0);
@@ -501,11 +520,12 @@ public final class Paintfill {
         // wrote.
         nome.Port.cellsDrop(out, 0);
         int n = Boxtree.bxCount(boxes);
+        nome.Port.Cells words = nome.Port.newCells();
         int b = 0;
         while (b < n) {
             int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
             int corner = 0;
-            if (pfHidden(t, rows, nodes, el) == 1) {
+            if (pfHiddenMemo(t, rows, nodes, el, words) == 1) {
                 el = -1;
             }
             while (corner < 4) {
@@ -965,20 +985,25 @@ public final class Paintfill {
         // in-flow block that makes no stacking context. `opacity` below one
         // makes a stacking context too (D918). Answers how many boxes.
         nome.Port.cellsDrop(out, 0);
+        // B21 (D1403): `position` and `float` are read once a box, through
+        // `ut-word-memo`; `ut-floats` is the float word then eligibility.
         int n = Boxtree.bxCount(boxes);
         int transforms = Htmltransform.htAny(t, rows);
         int filters = Filtervalue.fvEnabled(rows);
         long auto = ((long) 65536) * ((long) 65536);
+        nome.Port.Cells words = nome.Port.newCells();
         int b = 0;
         while (b < n) {
             int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
+            int position = Usedtext.utWordMemo(t, rows, el, Usedtext.usPosition(), Kwtable.kwtPositioned(), words);
+            int side = Usedtext.utWordMemo(t, rows, el, Usedtext.usFloat(), Kwtable.kwtFloatSide(), words);
             int kind = Paint.paBlock();
             int posed = 0;
             int zauto = 1;
             int z = 0;
             int floats = 0;
             if (Boxtree.bxAt(boxes, b, Boxtree.bfOuter()) == Display.otInline()) {
-                if (Usedtext.utFloats(t, rows, nodes, el) == 0) {
+                if ((side < 0) || (Usedtext.utFloatEligible(t, rows, nodes, el) == 0)) {
                     kind = Paint.paInline();
                 }
             }
@@ -993,10 +1018,10 @@ public final class Paintfill {
                 if (Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkText()) {
                     kind = Paint.paText();
                 }
-                if (Usedtext.utWord(t, rows, el, Usedtext.usPosition(), Kwtable.kwtPositioned()) >= 0) {
+                if (position >= 0) {
                     posed = 1;
                 }
-                if (Usedtext.utWord(t, rows, el, Usedtext.usFloat(), Kwtable.kwtFloatSide()) >= 0) {
+                if (side >= 0) {
                     floats = 1;
                 }
                 long zi = pfZIndex(t, rows, el);
@@ -1011,8 +1036,8 @@ public final class Paintfill {
                     zauto = Paint.paAsZAuto(zauto, bits);
                 }
             }
-            if (((filters == 1) && (Filtervalue.fvActive(t, rows, el) == 1)) || ((Usedtext.utWord(t, rows, el, Usedtext.usPosition(), Kwtable.kwtPositioned()) == 3) || (((transforms == 1) && (Htmltransform.htActive(boxes, nodes, t, rows, b) == 1)) || (((Usedtext.utBlendMode(t, rows, el) > 0) || (Usedtext.utIsolation(t, rows, el) == 1)) || ((Usedtext.utClipActive(t, rows, el) == 1) || (Usedtext.utMaskActive(t, rows, el) == 1)))))) {
-                if (Usedtext.utWord(t, rows, el, Usedtext.usPosition(), Kwtable.kwtPositioned()) < 0) {
+            if (((filters == 1) && (Filtervalue.fvActive(t, rows, el) == 1)) || ((position == 3) || (((transforms == 1) && (Htmltransform.htActive(boxes, nodes, t, rows, b) == 1)) || (((Usedtext.utBlendMode(t, rows, el) > 0) || (Usedtext.utIsolation(t, rows, el) == 1)) || ((Usedtext.utClipActive(t, rows, el) == 1) || (Usedtext.utMaskActive(t, rows, el) == 1)))))) {
+                if (position < 0) {
                     z = 0;
                     zauto = 1;
                 }

@@ -68,40 +68,46 @@ public static class Blur {
         nome.Port.CellsPush(@out, 0);
         return 0;
     }
-    internal static int BuAt(nome.Port.Cells src, int w, int h, int line, int step, int down, int c) {
-        // One channel of the pixel at `step` along `line`, whichever
-        // way the pass is going. Off the end is nothing, which is
-        // `su-get`'s own answer and the reason a shadow fades at its
-        // edge instead of repeating.
-        // 
-        // `su-get`'s arithmetic with the pass's own `w` and `h`: `src` is
-        // not written during a pass, so its header cannot change, and
-        // `c` is a channel the pass names. Reading the header again for
-        // every tap was most of a Go shadow's cost (D1289).
-        int x = step;
-        int y = line;
-        if (down == 1) {
-            x = line;
-            y = step;
-        }
-        if (x < 0) {
-            return 0;
-        }
-        if (y < 0) {
-            return 0;
-        }
-        if (x >= w) {
-            return 0;
-        }
-        if (y >= h) {
-            return 0;
-        }
-        return nome.Port.CellsAt(src, Surface.SuHead() + ((((y * w) + x) * Surface.SuChannels()) + c));
-    }
     internal static int BuMean(int sum, int near, int far, int fraction, int span) {
         // The window's mean: the whole pixels at full weight and the
         // two just outside at `fraction` of one, in 256ths.
         return Lu.RoundDiv((sum * 256) + (fraction * (near + far)), span);
+    }
+    internal static int BuOff(int @base, int stride, int steps, int s) {
+        // Where pixel `s` of the line starts, or -1 off either end.
+        if (s < 0) {
+            return -1;
+        }
+        if (s >= steps) {
+            return -1;
+        }
+        return @base + (s * stride);
+    }
+    internal static int BuRead(nome.Port.Cells src, int off, int c) {
+        if (off < 0) {
+            return 0;
+        }
+        return nome.Port.CellsAt(src, off + c);
+    }
+    internal static int BuTap(nome.Port.Cells src, int @base, int stride, int steps, int s, int c) {
+        return BuRead(src, BuOff(@base, stride, steps, s), c);
+    }
+    internal static int BuClamp(int v, int hi) {
+        if (v < 0) {
+            return 0;
+        }
+        if (v > hi) {
+            return hi;
+        }
+        return v;
+    }
+    internal static int BuPut(nome.Port.Cells dst, int at, int r, int g, int b, int a) {
+        int al = BuClamp(a, 255);
+        nome.Port.CellsSet(dst, at, BuClamp(BuClamp(r, 255), al));
+        nome.Port.CellsSet(dst, at + 1, BuClamp(BuClamp(g, 255), al));
+        nome.Port.CellsSet(dst, at + 2, BuClamp(BuClamp(b, 255), al));
+        nome.Port.CellsSet(dst, at + 3, al);
+        return 0;
     }
     internal static int BuPass(nome.Port.Cells dst, nome.Port.Cells src, int reach, int fraction, int down) {
         // One box blur along one axis: every output pixel is the mean
@@ -121,9 +127,13 @@ public static class Blur {
         Surface.SuNew(dst, w, h);
         int lines = h;
         int steps = w;
+        int stride = Surface.SuChannels();
+        int across = w * Surface.SuChannels();
         if (down == 1) {
             lines = w;
             steps = h;
+            stride = w * Surface.SuChannels();
+            across = Surface.SuChannels();
         }
         int a = 0;
         while (a < lines) {
@@ -132,6 +142,7 @@ public static class Blur {
             int sb = 0;
             int sa = 0;
             int b = 0;
+            int @base = Surface.SuHead() + (a * across);
             // Priming the window for the first pixel: only
             // the half of it that is on the surface has
             // anything in it, because everything before the
@@ -140,24 +151,23 @@ public static class Blur {
             // window's edge would be.
             int k = 0;
             while (k <= reach) {
-                sr += BuAt(src, w, h, a, k, down, 0);
-                sg += BuAt(src, w, h, a, k, down, 1);
-                sb += BuAt(src, w, h, a, k, down, 2);
-                sa += BuAt(src, w, h, a, k, down, 3);
+                sr += BuTap(src, @base, stride, steps, k, 0);
+                sg += BuTap(src, @base, stride, steps, k, 1);
+                sb += BuTap(src, @base, stride, steps, k, 2);
+                sa += BuTap(src, @base, stride, steps, k, 3);
                 k += 1;
             }
             while (b < steps) {
-                int lo = b - (reach + 1);
-                int hi = b + (reach + 1);
-                if (down == 1) {
-                    Surface.SuSet(dst, a, b, BuMean(sr, BuAt(src, w, h, a, lo, down, 0), BuAt(src, w, h, a, hi, down, 0), fraction, span), BuMean(sg, BuAt(src, w, h, a, lo, down, 1), BuAt(src, w, h, a, hi, down, 1), fraction, span), BuMean(sb, BuAt(src, w, h, a, lo, down, 2), BuAt(src, w, h, a, hi, down, 2), fraction, span), BuMean(sa, BuAt(src, w, h, a, lo, down, 3), BuAt(src, w, h, a, hi, down, 3), fraction, span));
-                } else {
-                    Surface.SuSet(dst, b, a, BuMean(sr, BuAt(src, w, h, a, lo, down, 0), BuAt(src, w, h, a, hi, down, 0), fraction, span), BuMean(sg, BuAt(src, w, h, a, lo, down, 1), BuAt(src, w, h, a, hi, down, 1), fraction, span), BuMean(sb, BuAt(src, w, h, a, lo, down, 2), BuAt(src, w, h, a, hi, down, 2), fraction, span), BuMean(sa, BuAt(src, w, h, a, lo, down, 3), BuAt(src, w, h, a, hi, down, 3), fraction, span));
-                }
-                sr = (sr - BuAt(src, w, h, a, b - reach, down, 0)) + BuAt(src, w, h, a, b + reach + 1, down, 0);
-                sg = (sg - BuAt(src, w, h, a, b - reach, down, 1)) + BuAt(src, w, h, a, b + reach + 1, down, 1);
-                sb = (sb - BuAt(src, w, h, a, b - reach, down, 2)) + BuAt(src, w, h, a, b + reach + 1, down, 2);
-                sa = (sa - BuAt(src, w, h, a, b - reach, down, 3)) + BuAt(src, w, h, a, b + reach + 1, down, 3);
+                int lo = BuOff(@base, stride, steps, b - (reach + 1));
+                int hi = BuOff(@base, stride, steps, b + (reach + 1));
+                int @out = BuOff(@base, stride, steps, b - reach);
+                BuPut(dst, @base + (b * stride), BuMean(sr, BuRead(src, lo, 0), BuRead(src, hi, 0), fraction, span), BuMean(sg, BuRead(src, lo, 1), BuRead(src, hi, 1), fraction, span), BuMean(sb, BuRead(src, lo, 2), BuRead(src, hi, 2), fraction, span), BuMean(sa, BuRead(src, lo, 3), BuRead(src, hi, 3), fraction, span));
+                // The pixel leaving the window and the one entering it,
+                // which is the far tap `hi` itself.
+                sr = (sr - BuRead(src, @out, 0)) + BuRead(src, hi, 0);
+                sg = (sg - BuRead(src, @out, 1)) + BuRead(src, hi, 1);
+                sb = (sb - BuRead(src, @out, 2)) + BuRead(src, hi, 2);
+                sa = (sa - BuRead(src, @out, 3)) + BuRead(src, hi, 3);
                 b += 1;
             }
             a += 1;

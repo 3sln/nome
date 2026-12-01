@@ -5,6 +5,7 @@ use crate::nome::cssvalues::*;
 use crate::nome::displaylist::*;
 use crate::nome::filteradmit::*;
 use crate::nome::filtergradient::*;
+use crate::nome::filtergraph::*;
 use crate::nome::filtermath::*;
 use crate::nome::filterpaint::*;
 use crate::nome::filterraster::*;
@@ -13,6 +14,7 @@ use crate::nome::filtervalue::*;
 use crate::nome::inflate::*;
 use crate::nome::pdfdl::*;
 use crate::nome::props::*;
+use crate::nome::rasterdl::*;
 use crate::nome::shadowraster::*;
 use crate::nome::shadowvalue::*;
 use crate::nome::surface::*;
@@ -521,4 +523,107 @@ fn test_native_form_record_is_not_a_filter_program() {
     crate::port::cells_push(records, 0);
     crate::port::cells_push(records, sv_magic());
     crate::port::assert_eq(fv_programs(records), 0, "native form records do not enable filtering");
+}
+#[test]
+fn test_fq_luts_pinned() {
+    let tl: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fl: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ctl: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cfl: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    fq_luts(tl, fl);
+    fq_luts_compute(ctl, cfl);
+    crate::port::assert_eq(crate::port::cells_len(tl), 256, "to-linear entries");
+    crate::port::assert_eq(crate::port::cells_len(fl), 256, "from-linear entries");
+    while i < 256 {
+        crate::port::assert_eq(crate::port::cells_at(tl, i), crate::port::cells_at(ctl, i), "to-linear entry");
+        crate::port::assert_eq(crate::port::cells_at(fl, i), crate::port::cells_at(cfl, i), "from-linear entry");
+        i += 1;
+    }
+}
+#[test]
+fn test_group_skips_only_what_composite_keeps() {
+    let mut op: i32 = 0;
+    let mut wrong: i32 = 0;
+    while op < su_operators() {
+        let mut mode: i32 = 0;
+        while mode < 2 {
+            let src: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let got: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let want: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let mut x: i32 = 0;
+            su_new(src, 3, 1);
+            su_set(src, 1, 0, 40, 20, 10, 128);
+            su_set(src, 2, 0, 200, 100, 50, 255);
+            su_new(got, 3, 1);
+            su_new(want, 3, 1);
+            while x < 3 {
+                su_set(got, x, 0, 30, 60, 90, 255);
+                su_set(want, x, 0, 30, 60, 90, 255);
+                x += 1;
+            }
+            su_group(got, src, 0, 0, 200, mode * 3, op);
+            x = 0;
+            while x < 3 {
+                let sa: i32 = su_get(src, x, 0, 3);
+                su_composite(want, x, 0, su_unpremul(su_get(src, x, 0, 0), sa), su_unpremul(su_get(src, x, 0, 1), sa), su_unpremul(su_get(src, x, 0, 2), sa), su_mul(sa, 200), mode * 3, op);
+                x += 1;
+            }
+            x = 0;
+            while x < 12 {
+                if su_get(got, x / 4, 0, x % 4) != su_get(want, x / 4, 0, x % 4) {
+                    wrong += 1;
+                }
+                x += 1;
+            }
+            mode += 1;
+        }
+        op += 1;
+    }
+    crate::port::assert_eq(wrong, 0, "group channels that differ from composite");
+}
+#[test]
+fn test_form_picture_joins_its_whole_border() {
+    let form: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let path: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let data: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pixels: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    crate::port::cells_push(path, 1);
+    crate::port::cells_push(path, 4);
+    crate::port::cells_push(path, 0);
+    crate::port::cells_push(path, 0);
+    crate::port::cells_push(path, 4096);
+    crate::port::cells_push(path, 0);
+    crate::port::cells_push(path, 4096);
+    crate::port::cells_push(path, 4096);
+    crate::port::cells_push(path, 0);
+    crate::port::cells_push(path, 4096);
+    dl_put_fill(form, 0, 0, -65536, path);
+    while i < crate::port::cells_len(form) {
+        crate::port::cells_push(data, crate::port::cells_at(form, i));
+        i += 1;
+    }
+    crate::port::cells_push(rows, 0);
+    crate::port::cells_push(rows, crate::port::cells_len(form));
+    crate::port::cells_push(rows, 4096);
+    crate::port::cells_push(rows, 4096);
+    crate::port::cells_push(rows, 0);
+    crate::port::cells_push(rows, 0);
+    crate::port::cells_push(rows, 4);
+    i = 7;
+    while i < 13 {
+        crate::port::cells_push(rows, 0);
+        i += 1;
+    }
+    dl_put_image(tape, 0, 64, 0, 300, 192);
+    crate::port::assert_eq(rdl_render(tape, &[], data, rows, 0, 96, 8, 6, 0, 0, pixels, &mut crate::port::Cells::new()), 0, "the Form renders");
+    crate::port::assert_eq(su_get(pixels, 0, 1, 3), 0, "left of the border");
+    crate::port::assert_eq(su_get(pixels, 1, 0, 3), 255, "the border's first column");
+    crate::port::assert_eq(su_get(pixels, 4, 2, 3), 255, "its last whole column on its last row");
+    crate::port::assert_eq(su_get(pixels, 5, 2, 3), 120, "its fractional column");
+    crate::port::assert_eq(su_get(pixels, 6, 1, 3), 0, "right of the border");
+    crate::port::assert_eq(su_get(pixels, 2, 3, 3), 0, "below the border");
 }
