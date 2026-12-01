@@ -203,24 +203,11 @@ public static class Port {
             + " is an error rather than an empty resource.");
     }
 
-    // @kin:link:form:clock-seconds: {:template "nome.Port.ClockSeconds()" :arity 0}
-    public static long ClockSeconds() {
-        string v = System.Environment.GetEnvironmentVariable("NOME_FIXED_TIME");
-        if (v != null) return long.Parse(v, System.Globalization.CultureInfo.InvariantCulture);
-        return System.DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-    }
-
-    // The ONE THING ONLY A HOST CAN ANSWER: an unpredictable number, or the
-    // fixed one a test asked for. The mixing that turns it into words is
-    // `nome.splitmix`, in kin, once. D646.
-    //
-    // @kin:link:form:entropy-seed: {:template "nome.Port.EntropySeed()" :arity 0}
-    public static long EntropySeed() {
-        string v = System.Environment.GetEnvironmentVariable("NOME_FIXED_ENTROPY");
-        if (v != null) return long.Parse(v, System.Globalization.CultureInfo.InvariantCulture);
-        // THE PLATFORM'S CSPRNG (D1300): an encrypted PDF's keys come from this.
-        return System.BitConverter.ToInt64(System.Security.Cryptography.RandomNumberGenerator.GetBytes(8), 0);
-    }
+    // THE CLOCK AND THE ENTROPY ARE NOT PORTS ANY MORE (D1415). Nothing in
+    // kin reads a clock -- the writer takes its dates from the document --
+    // and the random bytes encryption needs reach kin in the emission job,
+    // read by the host layer (`Engine.Config.Entropy`) from the engine's own config
+    // rather than from a process-wide `NOME_FIXED_ENTROPY`.
 
     // @kin:link:form:limit-of: {:template "nome.Port.LimitOf({0})" :arity 1}
     public static int LimitOf(int kind) {

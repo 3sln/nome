@@ -8,9 +8,10 @@
 ;; computed `(seed * K + i) >> 16` and shifted a small index straight out, so
 ;; that word 0 and word 1 of a document's `/ID` came out EQUAL.
 ;;
-;; THAT IS THE SHAPE kin EXISTS TO REMOVE. The port now hands over a SEED and
-;; nothing else, which is the one thing only a host can answer -- a clock, or
-;; `NOME_FIXED_ENTROPY` -- and the arithmetic is here, once.
+;; THAT IS THE SHAPE kin EXISTS TO REMOVE. The host hands over a SEED and
+;; nothing else, which is the one thing only a host can answer -- and since
+;; D1415 it hands it over as an argument, read from the engine's config,
+;; rather than through a port -- and the arithmetic is here, once.
 ;;
 ;; THE CONSTANTS ARE BUILT FROM TWO 32-BIT HALVES because an unannotated
 ;; integer literal in kin is an `I32` and these do not fit in one. Building

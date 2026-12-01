@@ -412,6 +412,12 @@ func main() {
 		cfg.Setting(kv[0], kv[1])
 	}
 	cfg.BaseURL = o.base
+	// NOME_FIXED_ENTROPY=seed (D1415): the config's fixed random source, which
+	// the drivers set and the library itself never reads from the environment.
+	if v, ok := os.LookupEnv("NOME_FIXED_ENTROPY"); ok {
+		seed, _ := strconv.ParseInt(v, 10, 64)
+		cfg.FixedEntropy(seed)
+	}
 	// NOME_JOB_SETTINGS=name=value;... and NOME_OUTPUT_INTENT=path (D1377):
 	// the string settings and the press profile of a CMYK / PDF/X job, the
 	// same four lines in every driver so the four hosts render one job.

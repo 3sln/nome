@@ -16,28 +16,32 @@
 ;; stream are written after the pass and are left in the clear, as 7.6.1 says.
 ;;
 ;; WHERE THE RANDOMNESS COMES FROM, which the D row states (D510, B4 item
-;; 16). The file key, the four 8-byte salts, the `/Perms` filler and every
-;; IV come from one AES-256 counter-mode generator keyed by SHA-256 of four
-;; `entropy-seed` words and the file identifier. The hosts answer
-;; `entropy-seed` from their platform's CSPRNG, so by default every
-;; encrypted file is fresh; `NOME_FIXED_ENTROPY` fixes the seed, and then the
-;; output is a pure function of the document and the seed -- byte-identical
-;; in four hosts, as the gates need. The identifier is a content hash
-;; (`pm-id`) and is not secret; the seed is the secret.
+;; 16, D1415). The file key, the four 8-byte salts, the `/Perms` filler and
+;; every IV come from one AES-256 counter-mode generator keyed by SHA-256 of
+;; the job's 32 random bytes (`jb-entropy-of`) and the file identifier. THE
+;; BYTES ARE AN INPUT, not a port kin calls: the host reads its engine
+;; config's entropy source -- the platform's CSPRNG unless the embedder
+;; replaced it -- and puts them in the job it hands to emission, as it hands
+;; over a resource. So by default every encrypted file is fresh; a fixed
+;; source makes the output a pure function of the document and the bytes --
+;; byte-identical in four hosts, as the gates need, and per engine rather than
+;; per process. A job with no bytes is refused by name. The identifier is a
+;; content hash (`pm-id`) and is not secret; the bytes are the secret.
 (ns nome.pdfcrypt
   (:require [nome.lang :refer [I32 I64 Cells new-cells i64 i32 shr64 shl64]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop cells-set
-                               cells-append entropy-seed]]
+                               cells-append]]
             [nome.digest :refer [dg-sha256 dg-sha384 dg-sha512]]
             [nome.aes :refer [ae-expand ae-block ae-cbc]]
-            [nome.pdfjob :refer [jb-text jb-perms jb-user-password jb-owner-password]]
+            [nome.pdfjob :refer [jb-text jb-perms jb-user-password jb-owner-password
+                                 jb-entropy-of jb-entropy-bytes]]
             [nome.cryptwords :refer [cw-write cw-cells cw-start cw-size cw-byte
                                      cw-encrypt-dict cw-enc-u cw-enc-oe cw-enc-ue cw-enc-p
                                      cw-enc-perms cw-enc-end cw-length-name cw-stream-kw
                                      cw-stream-tail]]
             [nome.pdfwrite :refer [pw-open pw-close pw-int pw-hex-string pw-objects
                                    pw-offset]]
-            [kin.lang :refer [defn return let set while if do comment
+            [kin.lang :refer [defn return let set while if do comment panic
                               + - * quot rem < > <= >= == != and or
                               bit-and]]))
 
@@ -59,17 +63,16 @@
   (cells-append out from at n)
   (return 0))
 
-(defn ^:pub ^I32 pc-seed [^Cells file-id ^:mut ^Cells st]
-  (comment "Keys the generator: SHA-256 of four seed words, little-endian,")
-  (comment "and the file identifier.")
+(defn ^:pub ^I32 pc-seed [^Cells job ^Cells file-id ^:mut ^Cells st]
+  (comment "Keys the generator: SHA-256 of the job's 32 random bytes (four")
+  (comment "seed words, little-endian, as the port used to answer them) and")
+  (comment "the file identifier. Fewer bytes than that is a host that read no")
+  (comment "source, and a key from nothing would be a key anyone can guess.")
   (let [^Cells material (new-cells) ^Cells seedhash (new-cells) ^Cells w (new-cells)
         ^:mut ^I32 k 0]
-    (while (< k 4)
-      (do (let [^I64 s (entropy-seed) ^:mut ^I32 b 0]
-            (while (< b 8)
-              (do (cells-push material (i32 (bit-and (shr64 s (* b 8)) (i64 255))))
-                  (set b (+ b 1)))))
-          (set k (+ k 1))))
+    (if (< (jb-entropy-of job material) (jb-entropy-bytes))
+      (panic "entropy-unavailable: encryption needs 32 random bytes and the engine's entropy source gave none; a wasm embedder supplies them (the JavaScript SDK passes crypto.getRandomValues), every other host reads its config's source, the platform's CSPRNG by default"))
+    (cells-drop material (jb-entropy-bytes))
     (cells-append material file-id 0 (cells-len file-id))
     (dg-sha256 material seedhash)
     (ae-expand seedhash 0 8 w)
@@ -149,7 +152,7 @@
   (comment "Every value of the `/Encrypt` dictionary, ISO 32000-2 Algorithms")
   (comment "8, 9 and 10. With no owner password the owner's is 32 generator")
   (comment "bytes nobody knows, so the permissions hold.")
-  (pc-seed file-id st)
+  (pc-seed job file-id st)
   (let [^Cells upw (new-cells) ^Cells opw (new-cells) ^Cells file-key (new-cells)
         ^Cells salts (new-cells) ^Cells hash (new-cells) ^Cells none (new-cells)
         ^Cells u (new-cells) ^Cells part (new-cells) ^:mut ^I32 i 0]

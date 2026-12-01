@@ -1461,6 +1461,9 @@ static class Driver {
     static nome.Engine Make(string baseUrl, string root) {
         var cfg = nome.Engine.NewConfig();
         cfg.BaseURL = baseUrl;
+        // NOME_FIXED_ENTROPY=seed (D1415): see the Go driver.
+        string fixedSeed = System.Environment.GetEnvironmentVariable("NOME_FIXED_ENTROPY");
+        if (fixedSeed != null) cfg.FixedEntropy(long.Parse(fixedSeed, System.Globalization.CultureInfo.InvariantCulture));
         // NOME_JOB_SETTINGS=name=value;... and NOME_OUTPUT_INTENT=path (D1377).
         foreach (var spec in (System.Environment.GetEnvironmentVariable("NOME_JOB_SETTINGS") ?? "").Split(';')) {
             int eq = spec.IndexOf('=');

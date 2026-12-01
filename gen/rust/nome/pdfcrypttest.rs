@@ -45,6 +45,19 @@ pub(crate) fn same_text(got: &mut crate::port::Cells, b: &[u8]) -> i32 {
     }
     return 1;
 }
+pub(crate) fn same_cells(a: &mut crate::port::Cells, b: &mut crate::port::Cells) -> i32 {
+    if crate::port::cells_len(a) != crate::port::cells_len(b) {
+        return 0;
+    }
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(a) {
+        if crate::port::cells_at(a, i) != crate::port::cells_at(b, i) {
+            return 0;
+        }
+        i += 1;
+    }
+    return 1;
+}
 #[test]
 fn test_algorithm_2b() {
     let pw: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -179,4 +192,58 @@ fn test_attachments() {
     pa_utf8(v, order);
     crate::port::assert_eq(crate::port::cells_len(order), 3, "three code points");
     crate::port::assert_eq(crate::port::cells_at(order, 0), 233, "U+00E9");
+}
+pub(crate) fn seeded(bytes: &[u8], mut out: &mut crate::port::Cells) -> i32 {
+    let job: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let own: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let id: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let st: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    jb_set(job, jb_encryption(), &crate::port::text_blob("aes-256")[..]);
+    jb_put_option(job, 3, 7);
+    jb_with_entropy(job, bytes, own);
+    crate::port::cells_push(id, 1);
+    crate::port::cells_push(id, 2);
+    pc_seed(own, id, st);
+    pc_random(st, out, 16);
+    return 0;
+}
+#[test]
+fn test_the_entropy_record() {
+    let job: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let own: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let v: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let a: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let b: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let c: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    jb_set(job, jb_encryption(), &crate::port::text_blob("aes-256")[..]);
+    jb_put_option(job, 3, 7);
+    crate::port::assert_eq(jb_entropy_of(job, v), 0, "no bytes until the host gives some");
+    jb_with_entropy(job, &crate::port::text_blob("0123456789abcdef0123456789abcdef")[..], own);
+    crate::port::assert_eq(crate::port::cells_len(job), crate::port::cells_len(own) - 34, "the engine's job is not changed");
+    crate::port::assert_eq(jb_entropy_of(own, v), 32, "thirty-two bytes");
+    crate::port::assert_eq(crate::port::cells_at(v, 31), 102, "the last is `f`");
+    crate::port::assert_eq(jb_encrypting(own), 1, "a text record before them still reads");
+    crate::port::assert_eq(jb_option(own, 3), 7, "and a numeric one");
+    jb_attach(own, &crate::port::text_blob("a")[..], &crate::port::text_blob("b")[..], &crate::port::text_blob("")[..], &crate::port::text_blob("")[..], &crate::port::text_blob("")[..], &crate::port::text_blob("")[..]);
+    crate::port::assert_eq(jb_attachments(own), 1, "a record after them is found");
+    seeded(&crate::port::text_blob("0123456789abcdef0123456789abcdef")[..], a);
+    seeded(&crate::port::text_blob("0123456789abcdef0123456789abcdef")[..], b);
+    seeded(&crate::port::text_blob("0123456789abcdef0123456789abcdeg")[..], c);
+    crate::port::assert_eq(same_cells(a, b), 1, "the same bytes key the same generator");
+    crate::port::assert_eq(same_cells(a, c), 0, "the last byte reaches the key");
+}
+#[test]
+fn test_too_few_random_bytes_are_refused() {
+    let job: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let short: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let whole: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let id: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let st: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    jb_set(job, jb_encryption(), &crate::port::text_blob("aes-256")[..]);
+    crate::port::cells_push(id, 1);
+    jb_with_entropy(job, &crate::port::text_blob("0123456789abcdef0123456789abcde")[..], short);
+    jb_with_entropy(job, &crate::port::text_blob("0123456789abcdef0123456789abcdef")[..], whole);
+    crate::port::assert_throws("no bytes: entropy-unavailable", || { pc_seed(job, id, st); });
+    crate::port::assert_throws("thirty-one bytes: entropy-unavailable", || { pc_seed(short, id, st); });
+    crate::port::assert_no_throw("thirty-two bytes key the generator", || { pc_seed(whole, id, st); });
 }

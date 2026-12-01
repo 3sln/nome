@@ -3,23 +3,15 @@
 
 use crate::nome::splitmix::*;
 
-pub fn doc_id_word(i: i32) -> i32 {
-    // One word of the /ID, which is four of these in a real document.
-    // 
-    // THE PORT HANDS OVER A SEED AND THE MIXING IS kin'S, which is
-    // D646: `entropy-u32` used to take the index INTO the host, so the
-    // SplitMix step existed four times in four languages and had
-    // already been got wrong once. What only a host can answer is the
-    // seed; everything after it is arithmetic.
-    return sm_word(crate::port::entropy_seed(), i);
+pub fn doc_id_word(seed: i64, i: i32) -> i32 {
+    // One word a seed gives at index `i`. THE MIXING IS kin'S, which
+    // is D646: the SplitMix step used to exist four times in four
+    // languages and had already been got wrong once.
+    return sm_word(seed, i);
 }
-pub fn created_at() -> i64 {
-    // Seconds since the epoch, for /CreationDate.
-    return crate::port::clock_seconds();
-}
-pub fn stamp_checksum() -> i32 {
-    // Both together, so one number proves both are injectable.
-    let a: i32 = doc_id_word(0);
-    let b: i32 = doc_id_word(1);
+pub fn stamp_checksum(seed: i64) -> i32 {
+    // Words 0 and 1 together, so one number proves both.
+    let a: i32 = doc_id_word(seed, 0);
+    let b: i32 = doc_id_word(seed, 1);
     return a ^ b;
 }

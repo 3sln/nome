@@ -37,22 +37,19 @@ public static class Pdfcrypt {
         nome.Port.CellsAppend(@out, from, at, n);
         return 0;
     }
-    public static int PcSeed(nome.Port.Cells fileId, nome.Port.Cells st) {
-        // Keys the generator: SHA-256 of four seed words, little-endian,
-        // and the file identifier.
+    public static int PcSeed(nome.Port.Cells job, nome.Port.Cells fileId, nome.Port.Cells st) {
+        // Keys the generator: SHA-256 of the job's 32 random bytes (four
+        // seed words, little-endian, as the port used to answer them) and
+        // the file identifier. Fewer bytes than that is a host that read no
+        // source, and a key from nothing would be a key anyone can guess.
         nome.Port.Cells material = nome.Port.NewCells();
         nome.Port.Cells seedhash = nome.Port.NewCells();
         nome.Port.Cells w = nome.Port.NewCells();
         int k = 0;
-        while (k < 4) {
-            long s = nome.Port.EntropySeed();
-            int b = 0;
-            while (b < 8) {
-                nome.Port.CellsPush(material, (int) (((long)((ulong)(s) >> (b * 8))) & ((long) 255)));
-                b += 1;
-            }
-            k += 1;
+        if (Pdfjob.JbEntropyOf(job, material) < Pdfjob.JbEntropyBytes()) {
+            throw new System.ArgumentException("entropy-unavailable: encryption needs 32 random bytes and the engine's entropy source gave none; a wasm embedder supplies them (the JavaScript SDK passes crypto.getRandomValues), every other host reads its config's source, the platform's CSPRNG by default");
         }
+        nome.Port.CellsDrop(material, Pdfjob.JbEntropyBytes());
         nome.Port.CellsAppend(material, fileId, 0, nome.Port.CellsLen(fileId));
         Digest.DgSha256(material, seedhash);
         Aes.AeExpand(seedhash, 0, 8, w);
@@ -173,7 +170,7 @@ public static class Pdfcrypt {
         // Every value of the `/Encrypt` dictionary, ISO 32000-2 Algorithms
         // 8, 9 and 10. With no owner password the owner's is 32 generator
         // bytes nobody knows, so the permissions hold.
-        PcSeed(fileId, st);
+        PcSeed(job, fileId, st);
         nome.Port.Cells upw = nome.Port.NewCells();
         nome.Port.Cells opw = nome.Port.NewCells();
         nome.Port.Cells fileKey = nome.Port.NewCells();

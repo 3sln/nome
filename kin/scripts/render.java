@@ -43,6 +43,9 @@ public class Render {
         final String b = base, r = root;
         nome.Engine.Config cfg = nome.Engine.newConfig();
         cfg.baseURL = base;
+        // NOME_FIXED_ENTROPY=seed (D1415): see the Go driver.
+        String fixedSeed = System.getenv("NOME_FIXED_ENTROPY");
+        if (fixedSeed != null) cfg.fixedEntropy(Long.parseLong(fixedSeed));
         // NOME_JOB_SETTINGS=name=value;... and NOME_OUTPUT_INTENT=path (D1377).
         String jobSettings = System.getenv("NOME_JOB_SETTINGS");
         if (jobSettings != null) {

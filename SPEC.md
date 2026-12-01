@@ -2587,14 +2587,21 @@ are additions rather than rewrites.
   dictionary (ISO 32000-2 §7.6.4, Algorithms 2.B, 8, 9, 10) and the
   cross-reference stream in the clear. SHA-2, MD5 and AES are kin
   (`nome.digest`, `nome.aes`), so four hosts agree byte for byte. The
-  randomness is the one thing a host answers: `entropy-seed` is the platform's
-  CSPRNG, mixed with the file identifier into an AES counter-mode generator in
-  kin; `NOME_FIXED_ENTROPY` fixes it for tests. `wasm32-unknown-unknown` has
-  no CSPRNG, so its embedder supplies one (B22): the module takes random bytes
-  through `nome_entropy` (eight a seed; the JavaScript SDK passes
-  `crypto.getRandomValues` bytes before every emission) or a fixed seed
-  through `nome_entropy_fixed` (the SDK's `fixedEntropy` load option, tests
-  only); with neither, encryption refuses `entropy-unavailable`. **A password
+  randomness is the one thing a host answers, and it answers it as an INPUT
+  (D1415): at an encrypting emission the host reads 32 bytes from the engine
+  config's Entropy port (§8; the platform's CSPRNG by default) and puts them
+  in the emission job, and kin mixes them with the file identifier into an
+  AES counter-mode generator. No link form reads a process-wide source. A
+  config's fixed source (a seed's eight bytes, repeated) is for tests and is
+  not refused -- it makes the file a pure function of document and seed,
+  which is what the gates compare -- so a production embedder keeps the
+  default; the CLI and the test drivers set it from `NOME_FIXED_ENTROPY`.
+  `wasm32-unknown-unknown` has no CSPRNG, so its embedder supplies one (B22):
+  the module's configs read random bytes it was given through `nome_entropy`
+  (the JavaScript SDK passes `crypto.getRandomValues` bytes before every
+  emission) or a fixed seed through `nome_entropy_fixed` (the SDK's
+  `fixedEntropy` load option, tests only); with neither, or a source that
+  fails, encryption refuses `entropy-unavailable`. **A password
   is prepared by SASLprep** (RFC 4013, `nome.saslprep`) before it is hashed,
   as ISO 32000-2 7.6.4.3.3 asks, then encoded as UTF-8 and cut to 127 bytes:
   non-ASCII spaces become SPACE, B.1 characters go, NFKC, and a prohibited
@@ -4130,7 +4137,7 @@ rendered again; `--segmentation TAG=PATH` registers a file).
 | `Image` | encoded resource handles and attachment storage | native ownership and lifetimes; implemented codecs and format decisions are kin's |
 | `FontSource` | opt-in platform directory facts and bounded system font file `Blob`s; absent on wasm/browser; bundled bytes use `Resource` | hosts enumerate/read; kin indexes name/OS2 and TTC members, caches by mtimes and matches faces |
 | `Task` | fork / join (§6) | four unrelated concurrency models |
-| `Clock`, `Entropy` | time and randomness, injectable | determinism (§7) demands they be fakeable |
+| `Entropy` | random bytes for encryption, on the engine's config (§8); the platform's CSPRNG by default | only the platform has them, and determinism (§7) demands they be fakeable. The host reads them and hands them to kin in the emission job, as it hands over a resource; kin calls no port for them (D1415). There is no `Clock`: the writer reads no time (§2.3) |
 | `Provider` | `acquire(key, options)` / `release(thing)` for expanders (§2.0.2) | config, data sources and the like are the embedder's entirely |
 
 Note what is **not** in the table: shaping, layout, and anything that decides
@@ -4849,8 +4856,11 @@ proving the thing it exists to prove.
 * **No iteration over an unordered collection** whose order can reach the
   output. Where a map must be iterated, it is sorted first, by a key defined in
   the spec.
-* **Time and randomness are injected.** PDF `/CreationDate` and `/ID` come from
-  the `Clock` and `Entropy` ports, which a test replaces with constants.
+* **Time is not read and randomness is injected.** PDF `/CreationDate` and
+  `/ModDate` come from the document or are omitted, and `/ID` is a content
+  fingerprint (§2.3), so neither is random or timed. Encryption's keys, salts
+  and IVs are the one random input; they come from the engine config's
+  `Entropy` port (§8), which a test fixes per engine (D1415).
 * **No address-dependent behaviour**: no pointer identity, no hash of an
   address, no allocation-order dependence.
 
@@ -4871,8 +4881,10 @@ serialized and read back, which is what makes the staged API worth exposing at
 all rather than hiding behind `render`.
 
 Ports are supplied on the config, with a default set per language. An embedder
-that wants a sandboxed resource loader, a fixed clock, or its own font source
-replaces one and keeps the rest.
+that wants a sandboxed resource loader, a fixed random source, or its own font
+source replaces one and keeps the rest. A port belongs to the config it was set
+on: two engines in one process may use two random sources, and none is read
+from the environment by the library (D1415).
 
 Custom element expanders are registered on the config too, each with an
 optional opaque version token (§2.0.1):

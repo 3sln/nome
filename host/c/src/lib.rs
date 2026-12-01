@@ -426,6 +426,15 @@ pub unsafe extern "C" fn nome_config_limit(cfg: *mut nome_api::Config,
     guard(-1, || { k.limit(&text(name, name_len), value); 0 })
 }
 
+// THE ENTROPY PORT FIXED, FOR TESTS (D1415): an encrypting emit then reads
+// `seed`'s eight bytes, little-endian, repeated, instead of the platform's
+// CSPRNG -- on this config alone. Never in production.
+#[no_mangle]
+pub unsafe extern "C" fn nome_config_fixed_entropy(cfg: *mut nome_api::Config, seed: i64) -> i32 {
+    let Some(k) = cfg.as_mut() else { return -1 };
+    guard(-1, || { k.fixed_entropy(seed); 0 })
+}
+
 // --- the engine and the document ---------------------------------------------
 
 #[no_mangle]

@@ -657,6 +657,9 @@ pub(crate) fn jb_next(job: &mut crate::port::Cells, at: i32) -> i32 {
     if crate::port::cells_at(job, at) == 4 {
         return (at + 2) + crate::port::cells_at(job, at + 1);
     }
+    if crate::port::cells_at(job, at) == 5 {
+        return (at + 2) + crate::port::cells_at(job, at + 1);
+    }
     let mut p: i32 = at + 2;
     let mut f: i32 = 0;
     while f < 5 {
@@ -762,6 +765,55 @@ pub fn jb_with_profiles(job: &mut crate::port::Cells, profiles: &mut crate::port
         }
     }
     return 0;
+}
+pub fn jb_entropy_bytes() -> i32 {
+    // How many random bytes an encrypting emit needs from its host:
+    // four 64-bit seed words, which `nome.pdfcrypt` hashes with the
+    // file identifier into its generator's key.
+    return 32;
+}
+pub fn jb_with_entropy(job: &mut crate::port::Cells, bytes: &[u8], mut out: &mut crate::port::Cells) -> i32 {
+    // D1415: `job` and then the engine's random bytes as a record of
+    // their own (kind 5: their count, the bytes), into `out` -- the job
+    // one emission reads. The engine's job is not changed, so two
+    // emissions never share bytes and two engines never share a source.
+    crate::port::cells_drop(out, 0);
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(job) {
+        crate::port::cells_push(out, crate::port::cells_at(job, i));
+        i += 1;
+    }
+    crate::port::cells_push(out, 5);
+    crate::port::cells_push(out, crate::port::blob_len(bytes));
+    i = 0;
+    while i < crate::port::blob_len(bytes) {
+        crate::port::cells_push(out, crate::port::blob_u8(bytes, i));
+        i += 1;
+    }
+    return 0;
+}
+pub fn jb_entropy_of(job: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // The last random bytes the host put in the job, into `out`; their
+    // count, 0 when the host gave none.
+    crate::port::cells_drop(out, 0);
+    let mut at: i32 = 0;
+    let mut found: i32 = -1;
+    while at < crate::port::cells_len(job) {
+        if crate::port::cells_at(job, at) == 5 {
+            found = at;
+        }
+        at = jb_next(job, at);
+    }
+    if found < 0 {
+        return 0;
+    }
+    let n: i32 = crate::port::cells_at(job, found + 1);
+    let mut i: i32 = 0;
+    while i < n {
+        crate::port::cells_push(out, crate::port::cells_at(job, (found + 2) + i));
+        i += 1;
+    }
+    return n;
 }
 pub fn jb_profile_table(job: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // The `@color-profile` table a document's job carries, into

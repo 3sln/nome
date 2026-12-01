@@ -46,6 +46,39 @@ public final class Engine {
         /** The job's non-numeric inputs (D1300), `nome.pdfjob`'s table. */
         final nome.Port.Cells job = nome.Port.newCells();
 
+        /** SPEC 8's Entropy port (D1415); null is the platform's CSPRNG. */
+        java.util.function.Consumer<byte[]> entropy;
+
+        /**
+         * Replaces the random source an encrypting emit reads (SPEC 8's
+         * Entropy port; null restores the default, {@link java.security.SecureRandom}).
+         * It is asked to fill 32 bytes an emission, only when the job
+         * encrypts, and ON THIS CONFIG ALONE, so two engines in one process
+         * may read two sources. A source that throws refuses the emit with
+         * {@code entropy-unavailable}.
+         *
+         * IT MUST BE A CRYPTOGRAPHICALLY SECURE SOURCE for a file anyone
+         * relies on: whoever can predict the bytes can decrypt the file
+         * without its password. {@code new SecureRandom()::nextBytes} is one.
+         */
+        public Config entropy(java.util.function.Consumer<byte[]> fill) {
+            this.entropy = fill;
+            return this;
+        }
+
+        /**
+         * Fixes the random source to {@code seed}'s eight bytes,
+         * little-endian, repeated -- FOR TESTS: an encrypted PDF is then a
+         * pure function of the document and the seed, the same bytes in every
+         * host. The test drivers set it from {@code NOME_FIXED_ENTROPY}; the
+         * engine itself reads no environment variable for it.
+         */
+        public Config fixedEntropy(long seed) {
+            return entropy(b -> {
+                for (int i = 0; i < b.length; i++) b[i] = (byte) (seed >>> (8 * (i % 8)));
+            });
+        }
+
         /**
          * A file the PDF carries (D1300): an embedded file and an associated
          * file of the document (ISO 32000-2 14.13). An empty mime is
@@ -537,7 +570,33 @@ public final class Engine {
         nome.Hyphenreg.hrPack(cfg.hyph, pack);
         this.hyph = nome.Port.bytesBlob(pack).clone();
         nome.Port.installHyphenation(hyph);
+        this.entropy = cfg.entropy != null ? cfg.entropy : PLATFORM_ENTROPY::nextBytes;
         this.cfg = cfg;
+    }
+
+    /** The Entropy port's default: the platform's CSPRNG (D1300). */
+    private static final java.security.SecureRandom PLATFORM_ENTROPY = new java.security.SecureRandom();
+
+    /** The config's random source as it was when this engine was built (D1415). */
+    final java.util.function.Consumer<byte[]> entropy;
+
+    /**
+     * The job one emission reads: {@code job} and, when it encrypts, this
+     * engine's random bytes ({@code nome.pdfjob}'s kind-5 record). Host code
+     * because only the platform has the bytes; whether they are needed and
+     * what they key is kin's.
+     */
+    nome.Port.Cells withEntropy(nome.Port.Cells job) {
+        if (nome.Pdfjob.jbEncrypting(job) != 1) return job;
+        byte[] b = new byte[nome.Pdfjob.jbEntropyBytes()];
+        try {
+            entropy.accept(b);
+        } catch (RuntimeException e) {
+            throw new RuntimeException("entropy-unavailable: the engine's entropy source failed: " + e.getMessage(), e);
+        }
+        nome.Port.Cells own = nome.Port.newCells();
+        nome.Pdfjob.jbWithEntropy(job, b, own);
+        return own;
     }
 
     /** The registered hyphenation dictionaries, packed (B15): installed on the
@@ -723,7 +782,7 @@ public final class Engine {
         nome.Port.Cells keys = nome.Port.newCells(), out = nome.Port.newCells();
         byte[][] pictures = d.emissionPictures(this, keys, p.geoCells());
         int bgBase = nome.Emitfile.efBgBase(keys);
-        d.emitFile(p, paint, pictures, bgBase, out, job);
+        d.emitFile(p, paint, pictures, bgBase, out, withEntropy(job));
         byte[] file = new byte[nome.Port.cellsLen(out)];
         for (int i = 0; i < file.length; i++) file[i] = (byte) nome.Port.cellsAt(out, i);
         return file;

@@ -5,8 +5,6 @@
 package port
 
 import (
-	"crypto/rand"
-	"encoding/binary"
 	"fmt"
 	"io"
 	"os"
@@ -17,7 +15,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"time"
 )
 
 // @kin:link:form:utf8-len: {:template "port.Utf8Len({0})" :import "nome/port" :arity 1}
@@ -185,34 +182,11 @@ func ResourceGet(url string) ([]byte, error) {
 			"than an empty resource.", scheme, url)
 }
 
-// @kin:link:form:clock-seconds: {:template "port.ClockSeconds()" :import "nome/port" :arity 0}
-func ClockSeconds() int64 {
-	if v, ok := os.LookupEnv("NOME_FIXED_TIME"); ok {
-		n, _ := strconv.ParseInt(v, 10, 64)
-		return n
-	}
-	return time.Now().Unix()
-}
-
-// EntropySeed is the ONE THING ONLY A HOST CAN ANSWER: an unpredictable
-// number, or the fixed one a test asked for. The mixing that turns it into
-// words is `nome.splitmix`, in kin, once -- it used to be twenty lines here
-// and in three other languages, which is what D646 removed.
-//
-// @kin:link:form:entropy-seed: {:template "port.EntropySeed()" :import "nome/port" :arity 0}
-func EntropySeed() int64 {
-	if v, ok := os.LookupEnv("NOME_FIXED_ENTROPY"); ok {
-		seed, _ := strconv.ParseInt(v, 10, 64)
-		return seed
-	}
-	// THE PLATFORM'S CSPRNG (D1300): an encrypted PDF's file key and salts
-	// are generated from this, so a clock reading is not enough.
-	var b [8]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		panic(fmt.Sprintf("entropy-seed: the platform's random source failed: %v", err))
-	}
-	return int64(binary.LittleEndian.Uint64(b[:]))
-}
+// THE CLOCK AND THE ENTROPY ARE NOT PORTS ANY MORE (D1415). Nothing in kin
+// reads a clock -- the writer takes its dates from the document -- and the
+// random bytes encryption needs reach kin in the emission job, read by the
+// host layer (`nome.Config.Entropy`) from the engine's own config rather than
+// from a process-wide `NOME_FIXED_ENTROPY`.
 
 // @kin:link:form:limit-of: {:template "port.LimitOf({0})" :import "nome/port" :arity 1}
 func LimitOf(kind int32) int32 {

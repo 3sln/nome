@@ -46,6 +46,8 @@ Use this binding’s Config setting/limit methods before constructing the engine
 `Config::attach` embeds a file (Factur-X with `factur-x` and `PDF/A-3b`), and
 `encryption` set to `aes-256` with `user-password`, `owner-password` and
 `permissions` encrypts the PDF (AES-256, R6); `object-streams` `on` packs it.
+Its keys come from the platform's CSPRNG; `Config::fixed_entropy(seed)` fixes
+the source for tests only ([encryption](../settings.md#encryption)).
 `Config::hyphenation(tag, format, bytes)`, `Config::segmentation(tag, "icu",
 bytes)` and `Config::pack(bytes)` register a hyphenation dictionary, a word list
 and a resource pack, as every binding does; a refusal throws `nome::Error`.

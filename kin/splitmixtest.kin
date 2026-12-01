@@ -18,8 +18,8 @@
             [kin.lang :refer [defn return let set while do comment + < >= !=]]))
 
 ;; The two values `bb check` pins, written here as well so a reader can see
-;; what the pin is a pin ON: words 0 and 1 of a document's `/ID` under
-;; `NOME_FIXED_ENTROPY=12345`. If `k64` rebuilt a constant wrongly the hash
+;; what the pin is a pin ON: words 0 and 1 of seed 12345, which `bb check`
+;; passes to `stamp-checksum`. If `k64` rebuilt a constant wrongly the hash
 ;; would still mix -- it just would not be SplitMix64 -- and only writing the
 ;; values down catches that.
 (deftest test-the-step-is-splitmix64

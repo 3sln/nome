@@ -506,6 +506,41 @@ pub struct Config {
     /// The hyphenation dictionaries registered by `hyphenation` (B15),
     /// `nome.hyphenreg`'s registry; `Engine::new` packs it.
     hyph: port::Cells,
+    /// SPEC §8's Entropy port (D1415): where an encrypting emit reads its
+    /// random bytes. `None` is the default, the platform's CSPRNG
+    /// (`os_entropy`); `entropy` replaces it and `fixed_entropy` fixes it.
+    /// An `Rc` for the reason the resolvers are one.
+    entropy: Option<Rc<dyn Fn(&mut [u8]) -> std::result::Result<(), String>>>,
+}
+
+/// THE PLATFORM'S CSPRNG, the Entropy port's default (D1300, D1415):
+/// `/dev/urandom` where there is one; elsewhere std's OS-seeded SipHash keys,
+/// mixed with the clock and a counter. wasm32-unknown-unknown has neither a
+/// random source nor a clock, so there the default refuses and its embedder
+/// supplies one (the wasm binding sets `Config::entropy` from the bytes the
+/// JavaScript SDK hands it, B22).
+fn os_entropy(buf: &mut [u8]) -> std::result::Result<(), String> {
+    if cfg!(all(target_arch = "wasm32", target_os = "unknown")) {
+        return Err("this module was given no random bytes; the JavaScript SDK supplies crypto.getRandomValues, a raw embedder calls nome_entropy before emitting".to_string());
+    }
+    use std::io::Read;
+    if let Ok(mut f) = std::fs::File::open("/dev/urandom") {
+        if f.read_exact(buf).is_ok() {
+            return Ok(());
+        }
+    }
+    use std::hash::{BuildHasher, Hasher};
+    for (i, chunk) in buf.chunks_mut(8).enumerate() {
+        let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+        h.write_u128(std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0));
+        h.write_usize(i);
+        let w = h.finish().to_le_bytes();
+        chunk.copy_from_slice(&w[..chunk.len()]);
+    }
+    Ok(())
 }
 
 /// The one place the EMBEDDER'S SPELLINGS live.
@@ -665,6 +700,7 @@ impl Default for Config {
             limits: Vec::new(),
             job: port::Cells::new(),
             hyph: port::Cells::new(),
+            entropy: None,
             expanders: Vec::new(),
             viewport_width: 800 * 64,
             viewport_height: 600 * 64,
@@ -694,6 +730,48 @@ impl Config {
         let mut c = Config::default();
         c.sheet(&user_agent_sheet(), cascade::or_ua());
         c
+    }
+
+    /// Replaces the random source an encrypting emit reads (SPEC §8's
+    /// Entropy port; the default is `os_entropy`, the platform's CSPRNG).
+    /// It is asked to fill 32 bytes an emission, only when the job encrypts,
+    /// and ON THIS CONFIG ALONE, so two engines in one thread may read two
+    /// sources. An `Err` refuses the emit with `entropy-unavailable`.
+    ///
+    /// IT MUST BE A CRYPTOGRAPHICALLY SECURE SOURCE for a file anyone relies
+    /// on: whoever can predict the bytes can decrypt the file without its
+    /// password.
+    pub fn entropy<F>(&mut self, f: F)
+    where F: Fn(&mut [u8]) -> std::result::Result<(), String> + 'static {
+        self.entropy = Some(Rc::new(f));
+    }
+
+    /// Fixes the random source to `seed`'s eight bytes, little-endian,
+    /// repeated -- FOR TESTS: an encrypted PDF is then a pure function of the
+    /// document and the seed, the same bytes in every host. The CLI and the
+    /// test drivers set it from `NOME_FIXED_ENTROPY`; the engine itself reads
+    /// no environment variable for it.
+    pub fn fixed_entropy(&mut self, seed: i64) {
+        let w = seed.to_le_bytes();
+        self.entropy(move |b: &mut [u8]| {
+            for (i, x) in b.iter_mut().enumerate() { *x = w[i % 8]; }
+            Ok(())
+        });
+    }
+
+    /// The job one emission reads: `job` and, when it encrypts, the engine's
+    /// random bytes (`nome.pdfjob`'s kind-5 record). Host code because only
+    /// the platform has the bytes; whether they are needed and what they key
+    /// is kin's.
+    fn with_entropy(&self, job: port::Cells) -> port::Cells {
+        let mut job = job;
+        if crate::nome::pdfjob::jb_encrypting(&mut job) != 1 { return job; }
+        let mut b = vec![0u8; crate::nome::pdfjob::jb_entropy_bytes() as usize];
+        let got = match &self.entropy { Some(f) => f(&mut b), None => os_entropy(&mut b) };
+        if let Err(e) = got { panic!("entropy-unavailable: {}", e); }
+        let mut own = port::Cells::new();
+        crate::nome::pdfjob::jb_with_entropy(&mut job, &b, &mut own);
+        own
     }
 
     /// Supplies a stylesheet at an origin — 0 for a user-agent sheet, 1 for
@@ -1900,6 +1978,7 @@ impl Engine {
         // D1405: the document's profiles ride in its own copy of the job.
         let mut job=self.cfg.job.clone();
         if port::cells_len(&d.profiles) > 0 { let mut own=port::Cells::new(); crate::nome::pdfjob::jb_with_profiles(&mut job,&mut d.profiles,&mut own); job=own; }
+        let mut job=self.cfg.with_entropy(job);
         emitfile::ef_emit_job(&mut paint.steps, &mut paint.colours, &mut paint.borders,
             &mut paint.radii, &mut paint.images, &mut paint.lattice, &mut paint.index,
             &mut p.placed, &mut p.windows, &mut p.frags, &mut p.texts, &mut p.runs,

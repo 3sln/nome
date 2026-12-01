@@ -294,6 +294,12 @@ export NOME_FIXED_ENTROPY=12345
 run_all "job-pdf"
 agree "encrypted, packed, attached and Factur-X PDFs are one file in four hosts" ":"
 unset NOME_FIXED_ENTROPY
+# D1415: THE ENTROPY IS ON THE ENGINE'S CONFIG, NOT IN THE PROCESS. Two engines
+# in one process with fixed seeds 1 and 2 print two different files, each the
+# same file when rendered again, and the same two files in four hosts; two
+# engines on the default CSPRNG print two different files.
+run_all "two-engines"
+agree "two engines, two fixed sources: two files, each deterministic, in four hosts" " true true true"
 run_all "bad-spelling-encryption=aes-128"
 agree "an unknown encryption is refused" "takes none or aes-256"
 run_all "bad-spelling-permissions=print,fly"

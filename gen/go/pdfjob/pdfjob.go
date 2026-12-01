@@ -708,6 +708,9 @@ func jbNext(job *port.Cells, at int32) int32 {
 	if jobV[at] == 4 {
 		return (at + 2) + jobV[at+1]
 	}
+	if jobV[at] == 5 {
+		return (at + 2) + jobV[at+1]
+	}
 	var p int32 = at + 2
 	var f int32 = 0
 	for f < 5 {
@@ -829,6 +832,60 @@ func JbWithProfiles(job *port.Cells, profiles *port.Cells, out *port.Cells) int3
 		}
 	}
 	return 0
+}
+
+func JbEntropyBytes() int32 {
+	// How many random bytes an encrypting emit needs from its host:
+	// four 64-bit seed words, which `nome.pdfcrypt` hashes with the
+	// file identifier into its generator's key.
+	return 32
+}
+
+func JbWithEntropy(job *port.Cells, bytes []byte, out *port.Cells) int32 {
+	jobV := job.V
+	// D1415: `job` and then the engine's random bytes as a record of
+	// their own (kind 5: their count, the bytes), into `out` -- the job
+	// one emission reads. The engine's job is not changed, so two
+	// emissions never share bytes and two engines never share a source.
+	port.CellsDrop(out, 0)
+	var i int32 = 0
+	for i < int32(len(jobV)) {
+		port.CellsPush(out, jobV[i])
+		i += 1
+	}
+	port.CellsPush(out, 5)
+	port.CellsPush(out, port.BlobLen(bytes))
+	i = 0
+	for i < port.BlobLen(bytes) {
+		port.CellsPush(out, port.BlobU8(bytes, i))
+		i += 1
+	}
+	return 0
+}
+
+func JbEntropyOf(job *port.Cells, out *port.Cells) int32 {
+	jobV := job.V
+	// The last random bytes the host put in the job, into `out`; their
+	// count, 0 when the host gave none.
+	port.CellsDrop(out, 0)
+	var at int32 = 0
+	var found int32 = -1
+	for at < int32(len(jobV)) {
+		if jobV[at] == 5 {
+			found = at
+		}
+		at = jbNext(job, at)
+	}
+	if found < 0 {
+		return 0
+	}
+	var n int32 = jobV[found+1]
+	var i int32 = 0
+	for i < n {
+		port.CellsPush(out, jobV[(found+2)+i])
+		i += 1
+	}
+	return n
 }
 
 func JbProfileTable(job *port.Cells, out *port.Cells) int32 {

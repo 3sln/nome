@@ -45,6 +45,19 @@ public static class Pdfcrypttest {
         }
         return 1;
     }
+    internal static int SameCells(nome.Port.Cells a, nome.Port.Cells b) {
+        if (nome.Port.CellsLen(a) != nome.Port.CellsLen(b)) {
+            return 0;
+        }
+        int i = 0;
+        while (i < nome.Port.CellsLen(a)) {
+            if (nome.Port.CellsAt(a, i) != nome.Port.CellsAt(b, i)) {
+                return 0;
+            }
+            i += 1;
+        }
+        return 1;
+    }
     [Xunit.Fact]
     public static void TestAlgorithm2b() {
         nome.Port.Cells pw = nome.Port.NewCells();
@@ -179,5 +192,59 @@ public static class Pdfcrypttest {
         Pdfattach.PaUtf8(v, order);
         nome.Port.AssertEq(nome.Port.CellsLen(order), 3, "three code points");
         nome.Port.AssertEq(nome.Port.CellsAt(order, 0), 233, "U+00E9");
+    }
+    internal static int Seeded(byte[] bytes, nome.Port.Cells @out) {
+        nome.Port.Cells job = nome.Port.NewCells();
+        nome.Port.Cells own = nome.Port.NewCells();
+        nome.Port.Cells id = nome.Port.NewCells();
+        nome.Port.Cells st = nome.Port.NewCells();
+        Pdfjob.JbSet(job, Pdfjob.JbEncryption(), nome.Port.TextBlob("aes-256"));
+        Pdfjob.JbPutOption(job, 3, 7);
+        Pdfjob.JbWithEntropy(job, bytes, own);
+        nome.Port.CellsPush(id, 1);
+        nome.Port.CellsPush(id, 2);
+        Pdfcrypt.PcSeed(own, id, st);
+        Pdfcrypt.PcRandom(st, @out, 16);
+        return 0;
+    }
+    [Xunit.Fact]
+    public static void TestTheEntropyRecord() {
+        nome.Port.Cells job = nome.Port.NewCells();
+        nome.Port.Cells own = nome.Port.NewCells();
+        nome.Port.Cells v = nome.Port.NewCells();
+        nome.Port.Cells a = nome.Port.NewCells();
+        nome.Port.Cells b = nome.Port.NewCells();
+        nome.Port.Cells c = nome.Port.NewCells();
+        Pdfjob.JbSet(job, Pdfjob.JbEncryption(), nome.Port.TextBlob("aes-256"));
+        Pdfjob.JbPutOption(job, 3, 7);
+        nome.Port.AssertEq(Pdfjob.JbEntropyOf(job, v), 0, "no bytes until the host gives some");
+        Pdfjob.JbWithEntropy(job, nome.Port.TextBlob("0123456789abcdef0123456789abcdef"), own);
+        nome.Port.AssertEq(nome.Port.CellsLen(job), nome.Port.CellsLen(own) - 34, "the engine's job is not changed");
+        nome.Port.AssertEq(Pdfjob.JbEntropyOf(own, v), 32, "thirty-two bytes");
+        nome.Port.AssertEq(nome.Port.CellsAt(v, 31), 102, "the last is `f`");
+        nome.Port.AssertEq(Pdfjob.JbEncrypting(own), 1, "a text record before them still reads");
+        nome.Port.AssertEq(Pdfjob.JbOption(own, 3), 7, "and a numeric one");
+        Pdfjob.JbAttach(own, nome.Port.TextBlob("a"), nome.Port.TextBlob("b"), nome.Port.TextBlob(""), nome.Port.TextBlob(""), nome.Port.TextBlob(""), nome.Port.TextBlob(""));
+        nome.Port.AssertEq(Pdfjob.JbAttachments(own), 1, "a record after them is found");
+        Seeded(nome.Port.TextBlob("0123456789abcdef0123456789abcdef"), a);
+        Seeded(nome.Port.TextBlob("0123456789abcdef0123456789abcdef"), b);
+        Seeded(nome.Port.TextBlob("0123456789abcdef0123456789abcdeg"), c);
+        nome.Port.AssertEq(SameCells(a, b), 1, "the same bytes key the same generator");
+        nome.Port.AssertEq(SameCells(a, c), 0, "the last byte reaches the key");
+    }
+    [Xunit.Fact]
+    public static void TestTooFewRandomBytesAreRefused() {
+        nome.Port.Cells job = nome.Port.NewCells();
+        nome.Port.Cells @short = nome.Port.NewCells();
+        nome.Port.Cells whole = nome.Port.NewCells();
+        nome.Port.Cells id = nome.Port.NewCells();
+        nome.Port.Cells st = nome.Port.NewCells();
+        Pdfjob.JbSet(job, Pdfjob.JbEncryption(), nome.Port.TextBlob("aes-256"));
+        nome.Port.CellsPush(id, 1);
+        Pdfjob.JbWithEntropy(job, nome.Port.TextBlob("0123456789abcdef0123456789abcde"), @short);
+        Pdfjob.JbWithEntropy(job, nome.Port.TextBlob("0123456789abcdef0123456789abcdef"), whole);
+        nome.Port.AssertThrows("no bytes: entropy-unavailable", () => { _ = Pdfcrypt.PcSeed(job, id, st); });
+        nome.Port.AssertThrows("thirty-one bytes: entropy-unavailable", () => { _ = Pdfcrypt.PcSeed(@short, id, st); });
+        nome.Port.AssertNoThrow("thirty-two bytes key the generator", () => { _ = Pdfcrypt.PcSeed(whole, id, st); });
     }
 }

@@ -20,7 +20,9 @@ Kin owns parsing, style, shaping, layout, pagination, paint and PDF serializatio
 Hosts supply I/O, storage and scheduling. Layout uses integer LayoutUnits
 (1/64 CSS pixel); deterministic fixed-point algorithms implement paint math.
 Task completion order cannot reorder merged results. Package versions and host
-clock dates are not inputs to generated PDF metadata.
+clock dates are not inputs to generated PDF metadata. The one random input is an
+encrypted file's keys, read from the config's entropy source, which a test fixes
+per engine ([encryption](settings.md#encryption)).
 
 Use the default [bundled fonts](fonts.md). Explicit system-font modes depend on
 the installed inventory and its updates; they are different inputs. Authored

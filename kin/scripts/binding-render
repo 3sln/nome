@@ -20,7 +20,7 @@ work = build / "binding-render"
 work.mkdir(exist_ok=True)
 subprocess.run([sys.executable,str(repo/"kin/scripts/limits-fixtures"),str(work)],check=True)
 for name in ["nodes","pages"]:(work/("prod-"+name+".html")).write_text("<p>limit</p>")
-env = dict(os.environ, NOME_FIXED_ENTROPY="4242", NOME_LIMIT_NODES="1", NOME_LIMIT_PAGES="0",
+env = dict(os.environ, NOME_LIMIT_NODES="1", NOME_LIMIT_PAGES="0",
            NOME_SETTING_PROFILE_UA="0", NOME_SETTING_FONT_SOURCES="1")
 
 def run(args, cwd=None, input=None):
@@ -205,8 +205,8 @@ fn main() {
     std::fs::write(format!("{root}/rust-refused-segmentation.txt"),c.segmentation("lo","dic",&lo).unwrap_err()).unwrap();
     std::fs::write(format!("{root}/rust-refused-pack.txt"),c.pack(&pk[..pk.len()-1]).unwrap_err()).unwrap();
     std::fs::write(format!("{root}/rust-after-refusals.pdf"),Engine::new(&c).render(&rsrc,rm())).unwrap();
-    // B22: an encrypted file under the fixed seed (the env's NOME_FIXED_ENTROPY), for the wasm arm.
-    let mut c=config(false);c.setting("encryption","aes-256");c.setting("user-password","\u{2168}\u{00ad}");c.setting("owner-password","owner");
+    // B22: an encrypted file under the fixed seed 4242 -- the config's, D1415 -- for the wasm arm.
+    let mut c=config(false);c.fixed_entropy(4242);c.setting("encryption","aes-256");c.setting("user-password","\u{2168}\u{00ad}");c.setting("owner-password","owner");
     let src=std::fs::read_to_string(format!("{root}/invoice-services.html")).unwrap();
     std::fs::write(format!("{root}/rust-encrypted.pdf"),Engine::new(&c).render(&src,Medium{inline:38400,first_room:51200,next_room:51200,mode:0,dir:0})).unwrap();
 }

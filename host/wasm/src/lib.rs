@@ -28,6 +28,12 @@ thread_local! {
     static ENGINES: RefCell<Vec<nome_api::Engine>> = RefCell::new(Vec::new());
     static CONFIGS: RefCell<Vec<nome_api::Config>> = RefCell::new(Vec::new());
     static DRIVERS: RefCell<Vec<Option<nome_api::Driver>>> = RefCell::new(Vec::new());
+    /// THE EMBEDDER'S RANDOM SOURCE where the platform has none (B22, D1415):
+    /// a fixed seed, or a pool of random bytes the embedder supplied, read
+    /// eight bytes at a time. Every config this module makes reads it as its
+    /// Entropy port (`Config::entropy`), so it is per module instance -- the
+    /// SDK's `load` -- and never reached by kin except as the job's bytes.
+    static ENTROPY: RefCell<(Option<i64>, Vec<u8>)> = RefCell::new((None, Vec::new()));
     /// WHAT THE SDK HAS ALREADY FETCHED, by resolved URL. A deferring resolver
     /// answers out of this, so the module never fetches anything itself.
     /// `Some(bytes)` is what was fetched and `None` is "I looked and there is
@@ -219,6 +225,7 @@ pub extern "C" fn nome_config() -> i32 {
         let mut c = c.borrow_mut();
         let mut cfg=nome_api::Config::new();
         cfg.resolver("nome-font",deferred_resource);
+        cfg.entropy(embedder_entropy);
         c.push(cfg);
         (c.len() - 1) as i32
     })
@@ -263,15 +270,16 @@ pub unsafe extern "C" fn nome_config_attach(cfg: i32, np: *const u8, nn: i32, dp
 // supplies `crypto.getRandomValues` bytes before every emission.
 #[no_mangle]
 pub unsafe extern "C" fn nome_entropy(p: *const u8, n: i32) {
-    crate::port::entropy_supply(&bytes(p, n));
+    let supplied = bytes(p, n);
+    ENTROPY.with(|e| { let mut e = e.borrow_mut(); e.1.clear(); e.1.extend_from_slice(&supplied); });
 }
 
-// A fixed seed for tests, as `NOME_FIXED_ENTROPY` is natively (`on` 0 lifts
-// it): every seed is `hi << 32 | lo`.
+// A fixed seed for tests, as `Config::fixed_entropy` is natively (`on` 0 lifts
+// it): the seed is `hi << 32 | lo`, its eight bytes repeated.
 #[no_mangle]
 pub extern "C" fn nome_entropy_fixed(lo: i32, hi: i32, on: i32) {
     let seed = ((hi as i64) << 32) | (lo as u32 as i64);
-    crate::port::entropy_fix(if on != 0 { Some(seed) } else { None });
+    ENTROPY.with(|e| e.borrow_mut().0 = if on != 0 { Some(seed) } else { None });
 }
 
 // A hyphenation dictionary for a language tag (B15; SPEC 5.3), from its bytes in
@@ -678,12 +686,32 @@ pub unsafe extern "C" fn nome_config_base(cfg: i32, p: *const u8, len: i32) {
 
 // --- the engine and the document ---------------------------------------------
 
+// The module's Entropy port (D1415): the fixed seed's bytes, or the next bytes of
+// the pool; short of either, `entropy-unavailable`.
+fn embedder_entropy(b: &mut [u8]) -> Result<(), String> {
+    ENTROPY.with(|e| {
+        let mut e = e.borrow_mut();
+        if let Some(seed) = e.0 {
+            let w = seed.to_le_bytes();
+            for (i, x) in b.iter_mut().enumerate() { *x = w[i % 8]; }
+            return Ok(());
+        }
+        if e.1.len() < b.len() {
+            return Err("this module was given no random bytes; the JavaScript SDK supplies crypto.getRandomValues, a raw embedder calls nome_entropy before emitting".to_string());
+        }
+        b.copy_from_slice(&e.1[..b.len()]);
+        e.1.drain(..b.len());
+        Ok(())
+    })
+}
+
 // An engine with the default config, which is the one an embedder gets before it
 // configures anything.
 #[no_mangle]
 pub extern "C" fn nome_engine() -> i32 {
     let mut cfg = nome_api::Config::new();
     cfg.resolver("nome-font",deferred_resource);
+    cfg.entropy(embedder_entropy);
     ENGINES.with(|e| {
         let mut e = e.borrow_mut();
         e.push(nome_api::Engine::new(&cfg));

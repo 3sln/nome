@@ -383,16 +383,45 @@ refuses `encryption-pdf-ua-accessibility`. A password or permission list
 without `encryption: aes-256` refuses `encryption-not-enabled`. Object streams
 and attachments combine with encryption.
 
-The file key, salts and IVs come from the hosts' `entropy-seed`, which is the
-platform's CSPRNG (Go `crypto/rand`, Java `SecureRandom`, .NET
-`RandomNumberGenerator`, Rust `/dev/urandom` or std's OS-seeded keys), mixed
-with the file identifier in kin. Every encrypted file therefore has fresh keys.
-`NOME_FIXED_ENTROPY` fixes the seed for tests, which then get byte-identical
-files in four hosts; it must not be set in production. The wasm binding
-(`wasm32-unknown-unknown`) has no random source of its own: the JavaScript SDK
-supplies `crypto.getRandomValues` bytes before every emission (`nome_entropy`),
-and its `fixedEntropy` load option is the test seed; a raw embedder that
-supplies neither gets `entropy-unavailable`.
+The file key, salts and IVs come from 32 random bytes the host reads from the
+engine config's **entropy source** at every encrypting emission, mixed with the
+file identifier in kin. The source is SPEC 8's Entropy port, and its default
+is the platform's CSPRNG (Go `crypto/rand`, Java `SecureRandom`, .NET
+`RandomNumberGenerator`, Rust `/dev/urandom` or std's OS-seeded keys), so every
+encrypted file has fresh keys. It is read only when the job encrypts, and it
+belongs to one config, so two engines in one process can use two sources.
+
+| Host | Replace the source | Fix it for tests |
+| --- | --- | --- |
+| Go | `cfg.Entropy(io.Reader)` | `cfg.FixedEntropy(seed)` |
+| Rust | `cfg.entropy(Fn(&mut [u8]) -> Result<(), String>)` | `cfg.fixed_entropy(seed)` |
+| Java | `cfg.entropy(Consumer<byte[]>)` | `cfg.fixedEntropy(seed)` |
+| C# | `cfg.Entropy(Action<byte[]>)` | `cfg.FixedEntropy(seed)` |
+| C / C++ | -- | `nome_config_fixed_entropy(cfg, seed)` / `cfg.fixed_entropy(seed)` |
+| pod | -- | `config-fixed-entropy cfg "seed"` |
+| CLI | -- | `NOME_FIXED_ENTROPY=seed` |
+| JavaScript | -- | `load(path, {fixedEntropy})` |
+
+A fixed seed's eight bytes, little-endian, are repeated to fill the 32, so an
+encrypted file is then a pure function of the document and the seed --
+byte-identical in every host. **A fixed source is for tests only**: anyone who
+knows the seed opens the file without its password. nome does not refuse one
+(SPEC 2.3 is silent on it and the gates need it), so production must leave the
+default or supply a CSPRNG. `NOME_FIXED_ENTROPY` is read only by the CLI and the
+test drivers, which turn it into the config's fixed source; the library reads no
+environment variable for it. A source that fails or runs short refuses the
+emission `entropy-unavailable`.
+
+The wasm binding (`wasm32-unknown-unknown`) has no random source of its own,
+so each module instance's configs read a pool its embedder fills: the
+JavaScript SDK supplies `crypto.getRandomValues` bytes before every emission
+(`nome_entropy`), and its `fixedEntropy` load option is the test seed
+(`nome_entropy_fixed`); a raw embedder that supplies neither gets
+`entropy-unavailable`.
+
+nome reads no clock: `/CreationDate` and `/ModDate` come from the document's
+`dcterms.created` and `dcterms.modified` or are omitted, and a file identifier
+is a content fingerprint, so there is no clock to configure (D1415).
 
 ## CMYK and PDF/X
 

@@ -31,7 +31,7 @@ if shutil.disk_usage(repo).free < 10 * 1024**3:
     raise SystemExit('Stop: less than 10 GiB free')
 subprocess.run(['df', '-h', repo], check=True)
 env = dict(os.environ, GOCACHE=str(repo / '.cache/go-build'), GOFLAGS='-trimpath',
-           LC_ALL='en_US.UTF-8', NOME_FIXED_TIME='1700000000', NOME_FIXED_ENTROPY='12345')
+           LC_ALL='en_US.UTF-8', NOME_FIXED_ENTROPY='12345')
 rows = {mode: [] for mode in ('cold', 'warm')}
 digests = set()
 with tempfile.TemporaryDirectory(prefix='nome-svglogos-') as tmp:

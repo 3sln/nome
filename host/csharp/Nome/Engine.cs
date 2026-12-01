@@ -37,6 +37,35 @@ public sealed class Engine {
         /// The job's non-numeric inputs (D1300), `nome.pdfjob`'s table.
         internal readonly nome.Port.Cells Job = nome.Port.NewCells();
 
+        /// SPEC 8's Entropy port (D1415); null is the platform's CSPRNG.
+        internal System.Action<byte[]> EntropySource;
+
+        /// Replaces the random source an encrypting emit reads (SPEC 8's
+        /// Entropy port; null restores the default,
+        /// `RandomNumberGenerator.Fill`). It is asked to fill 32 bytes an
+        /// emission, only when the job encrypts, and ON THIS CONFIG ALONE, so
+        /// two engines in one process may read two sources. A source that
+        /// throws refuses the emit with `entropy-unavailable`.
+        ///
+        /// IT MUST BE A CRYPTOGRAPHICALLY SECURE SOURCE for a file anyone
+        /// relies on: whoever can predict the bytes can decrypt the file
+        /// without its password.
+        public Config Entropy(System.Action<byte[]> fill) {
+            EntropySource = fill;
+            return this;
+        }
+
+        /// Fixes the random source to `seed`'s eight bytes, little-endian,
+        /// repeated -- FOR TESTS: an encrypted PDF is then a pure function of
+        /// the document and the seed, the same bytes in every host. The test
+        /// drivers set it from `NOME_FIXED_ENTROPY`; the engine itself reads
+        /// no environment variable for it.
+        public Config FixedEntropy(long seed) {
+            return Entropy(b => {
+                for (int i = 0; i < b.Length; i++) b[i] = (byte)((ulong)seed >> (8 * (i % 8)));
+            });
+        }
+
         /// A file the PDF carries (D1300): an embedded file and an associated
         /// file of the document (ISO 32000-2 14.13). An empty mime is
         /// application/octet-stream; relationship (Source, Data, Alternative,
@@ -495,7 +524,28 @@ public sealed class Engine {
         nome.Hyphenreg.HrPack(cfg.Hyph, pack);
         Hyph = (byte[])nome.Port.BytesBlob(pack).Clone();
         nome.Port.InstallHyphenation(Hyph);
+        entropy = cfg.EntropySource ?? (b => System.Security.Cryptography.RandomNumberGenerator.Fill(b));
         this.cfg = cfg;
+    }
+
+    /// The config's random source as it was when this engine was built (D1415).
+    private readonly System.Action<byte[]> entropy;
+
+    /// The job one emission reads: `job` and, when it encrypts, this engine's
+    /// random bytes (`nome.pdfjob`'s kind-5 record). Host code because only
+    /// the platform has the bytes; whether they are needed and what they key
+    /// is kin's.
+    internal nome.Port.Cells WithEntropy(nome.Port.Cells job) {
+        if (nome.Pdfjob.JbEncrypting(job) != 1) return job;
+        var b = new byte[nome.Pdfjob.JbEntropyBytes()];
+        try {
+            entropy(b);
+        } catch (System.Exception e) {
+            throw new System.Exception("entropy-unavailable: the engine's entropy source failed: " + e.Message, e);
+        }
+        var own = nome.Port.NewCells();
+        nome.Pdfjob.JbWithEntropy(job, b, own);
+        return own;
     }
 
     // The registered hyphenation dictionaries, packed (B15): installed on the
@@ -851,7 +901,7 @@ public sealed class Engine {
         nome.Port.Cells keys = nome.Port.NewCells(), output = nome.Port.NewCells();
         byte[][] pictures = d.EmissionPictures(this, keys, p.GeoCells());
         int bgBase = nome.Emitfile.EfBgBase(keys);
-        d.EmitFile(p, paint, pictures, bgBase, output, job);
+        d.EmitFile(p, paint, pictures, bgBase, output, WithEntropy(job));
         byte[] file = new byte[nome.Port.CellsLen(output)];
         for (int i = 0; i < file.Length; i++) file[i] = (byte) nome.Port.CellsAt(output, i);
         return file;

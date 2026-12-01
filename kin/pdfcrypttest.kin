@@ -4,13 +4,14 @@
 ;; encryption pass uses, and the job table's words.
 (ns nome.pdfcrypttest
   (:require [nome.lang :refer [I32 Cells Blob]]
-            [nome.test :refer [deftest assert-eq new-cells text-blob]]
+            [nome.test :refer [deftest assert-eq assert-throws assert-no-throw new-cells text-blob]]
             [nome.port :refer [cells-push cells-len cells-at cells-drop blob-len blob-u8]]
-            [nome.pdfcrypt :refer [pc-hash pc-literal pc-hex pc-object]]
+            [nome.pdfcrypt :refer [pc-hash pc-literal pc-hex pc-object pc-seed pc-random]]
             [nome.pdfjob :refer [jb-find jb-set jb-text jb-perms jb-perm-bits jb-encrypting
                                  jb-fx-level jb-packed jb-attach jb-attachments jb-attachment
                                  jb-relationship jb-copy jb-name jb-data jb-encryption
-                                 jb-permissions jb-factur-x jb-object-streams jb-user-password]]
+                                 jb-permissions jb-factur-x jb-object-streams jb-user-password
+                                 jb-with-entropy jb-entropy-of jb-option jb-put-option]]
             [nome.pdfattach :refer [pa-invoice pa-order pa-utf8]]
             [kin.lang :refer [defn return let set while if do comment + - * < >= == !=]]))
 
@@ -37,6 +38,13 @@
   (let [^:mut ^I32 i 0]
     (while (< i (cells-len got))
       (do (if (!= (cells-at got i) (blob-u8 b i)) (return 0)) (set i (+ i 1)))))
+  (return 1))
+
+(defn ^I32 same-cells [^Cells a ^Cells b]
+  (if (!= (cells-len a) (cells-len b)) (return 0))
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len a))
+      (do (if (!= (cells-at a i) (cells-at b i)) (return 0)) (set i (+ i 1)))))
   (return 1))
 
 (deftest test-algorithm-2b
@@ -126,3 +134,53 @@
     (pa-utf8 v order)
     (assert-eq (cells-len order) 3 "three code points")
     (assert-eq (cells-at order 0) 233 "U+00E9")))
+
+;; D1415: THE RANDOM BYTES ARE A JOB INPUT. The host appends them to its own
+;; copy of the job at emit; the records around them must still read, and the
+;; generator they key must be a function of the bytes alone -- the same bytes
+;; the same stream, one byte different a different one, which is what lets two
+;; engines with two fixed sources print two files and each the same file twice.
+(defn ^I32 seeded [^Blob bytes ^:mut ^Cells out]
+  (let [^Cells job (new-cells) ^Cells own (new-cells) ^Cells id (new-cells) ^Cells st (new-cells)]
+    (jb-set job (jb-encryption) (text-blob "aes-256"))
+    (jb-put-option job 3 7)
+    (jb-with-entropy job bytes own)
+    (cells-push id 1) (cells-push id 2)
+    (pc-seed own id st)
+    (pc-random st out 16))
+  (return 0))
+
+(deftest test-the-entropy-record
+  (let [^Cells job (new-cells) ^Cells own (new-cells) ^Cells v (new-cells)
+        ^Cells a (new-cells) ^Cells b (new-cells) ^Cells c (new-cells)]
+    (jb-set job (jb-encryption) (text-blob "aes-256"))
+    (jb-put-option job 3 7)
+    (assert-eq (jb-entropy-of job v) 0 "no bytes until the host gives some")
+    (jb-with-entropy job (text-blob "0123456789abcdef0123456789abcdef") own)
+    (assert-eq (cells-len job) (- (cells-len own) 34) "the engine's job is not changed")
+    (assert-eq (jb-entropy-of own v) 32 "thirty-two bytes")
+    (assert-eq (cells-at v 31) 102 "the last is `f`")
+    (assert-eq (jb-encrypting own) 1 "a text record before them still reads")
+    (assert-eq (jb-option own 3) 7 "and a numeric one")
+    (jb-attach own (text-blob "a") (text-blob "b") (text-blob "") (text-blob "") (text-blob "") (text-blob ""))
+    (assert-eq (jb-attachments own) 1 "a record after them is found")
+    (seeded (text-blob "0123456789abcdef0123456789abcdef") a)
+    (seeded (text-blob "0123456789abcdef0123456789abcdef") b)
+    (seeded (text-blob "0123456789abcdef0123456789abcdeg") c)
+    (assert-eq (same-cells a b) 1 "the same bytes key the same generator")
+    (assert-eq (same-cells a c) 0 "the last byte reaches the key")))
+
+;; AND A JOB WITH TOO FEW BYTES IS REFUSED IN KIN, not only by the host that
+;; read them: a host that forgot to read its source, or read 31 bytes, must not
+;; get a key from nothing. (A mutation that dropped this check survived the
+;; engine gate, whose dry source is refused by the Go host first.)
+(deftest test-too-few-random-bytes-are-refused
+  (let [^Cells job (new-cells) ^Cells short (new-cells) ^Cells whole (new-cells)
+        ^Cells id (new-cells) ^Cells st (new-cells)]
+    (jb-set job (jb-encryption) (text-blob "aes-256"))
+    (cells-push id 1)
+    (jb-with-entropy job (text-blob "0123456789abcdef0123456789abcde") short)
+    (jb-with-entropy job (text-blob "0123456789abcdef0123456789abcdef") whole)
+    (assert-throws (pc-seed job id st) "no bytes: entropy-unavailable")
+    (assert-throws (pc-seed short id st) "thirty-one bytes: entropy-unavailable")
+    (assert-no-throw (pc-seed whole id st) "thirty-two bytes key the generator")))

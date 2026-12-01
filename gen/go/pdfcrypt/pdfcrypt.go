@@ -54,22 +54,19 @@ func pcSlice(from *port.Cells, at int32, n int32, out *port.Cells) int32 {
 	return 0
 }
 
-func PcSeed(fileId *port.Cells, st *port.Cells) int32 {
-	// Keys the generator: SHA-256 of four seed words, little-endian,
-	// and the file identifier.
+func PcSeed(job *port.Cells, fileId *port.Cells, st *port.Cells) int32 {
+	// Keys the generator: SHA-256 of the job's 32 random bytes (four
+	// seed words, little-endian, as the port used to answer them) and
+	// the file identifier. Fewer bytes than that is a host that read no
+	// source, and a key from nothing would be a key anyone can guess.
 	var material *port.Cells = port.NewCells()
 	var seedhash *port.Cells = port.NewCells()
 	var w *port.Cells = port.NewCells()
 	var k int32 = 0
-	for k < 4 {
-		var s int64 = port.EntropySeed()
-		var b int32 = 0
-		for b < 8 {
-			port.CellsPush(material, int32(int64(uint64(s)>>uint(b*8))&int64(255)))
-			b += 1
-		}
-		k += 1
+	if pdfjob.JbEntropyOf(job, material) < pdfjob.JbEntropyBytes() {
+		panic("entropy-unavailable: encryption needs 32 random bytes and the engine's entropy source gave none; a wasm embedder supplies them (the JavaScript SDK passes crypto.getRandomValues), every other host reads its config's source, the platform's CSPRNG by default")
 	}
+	port.CellsDrop(material, pdfjob.JbEntropyBytes())
 	port.CellsAppend(material, fileId, 0, port.CellsLen(fileId))
 	digest.DgSha256(material, seedhash)
 	aes.AeExpand(seedhash, 0, 8, w)
@@ -195,7 +192,7 @@ func PcSetup(job *port.Cells, fileId *port.Cells, st *port.Cells) int32 {
 	// Every value of the `/Encrypt` dictionary, ISO 32000-2 Algorithms
 	// 8, 9 and 10. With no owner password the owner's is 32 generator
 	// bytes nobody knows, so the permissions hold.
-	PcSeed(fileId, st)
+	PcSeed(job, fileId, st)
 	var upw *port.Cells = port.NewCells()
 	var opw *port.Cells = port.NewCells()
 	var fileKey *port.Cells = port.NewCells()

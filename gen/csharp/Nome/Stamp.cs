@@ -5,24 +5,16 @@ namespace nome;
 
 
 public static class Stamp {
-    public static int DocIdWord(int i) {
-        // One word of the /ID, which is four of these in a real document.
-        // 
-        // THE PORT HANDS OVER A SEED AND THE MIXING IS kin'S, which is
-        // D646: `entropy-u32` used to take the index INTO the host, so the
-        // SplitMix step existed four times in four languages and had
-        // already been got wrong once. What only a host can answer is the
-        // seed; everything after it is arithmetic.
-        return Splitmix.SmWord(nome.Port.EntropySeed(), i);
+    public static int DocIdWord(long seed, int i) {
+        // One word a seed gives at index `i`. THE MIXING IS kin'S, which
+        // is D646: the SplitMix step used to exist four times in four
+        // languages and had already been got wrong once.
+        return Splitmix.SmWord(seed, i);
     }
-    public static long CreatedAt() {
-        // Seconds since the epoch, for /CreationDate.
-        return nome.Port.ClockSeconds();
-    }
-    public static int StampChecksum() {
-        // Both together, so one number proves both are injectable.
-        int a = DocIdWord(0);
-        int b = DocIdWord(1);
+    public static int StampChecksum(long seed) {
+        // Words 0 and 1 together, so one number proves both.
+        int a = DocIdWord(seed, 0);
+        int b = DocIdWord(seed, 1);
         return a ^ b;
     }
 }

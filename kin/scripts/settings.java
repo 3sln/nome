@@ -101,8 +101,21 @@ public class Main {
                 .attach("data.csv", "a,b\n1,2\n".getBytes(u), "text/csv", "Data", "Export", "");
             nome.Engine.Config fx = nome.Engine.newConfig().setting("conformance", "PDF/A-3b").setting("factur-x", "EN 16931")
                 .attach("factur-x.xml", "<x/>".getBytes(u), "text/xml", "Alternative", "Invoice", "2025-01-31T09:30:00Z");
+            String fixed = System.getenv("NOME_FIXED_ENTROPY");
+            if (fixed != null) { enc.fixedEntropy(Long.parseLong(fixed)); fx.fixedEntropy(Long.parseLong(fixed)); }
             System.out.println(fnv(new nome.Engine(enc).render(src, new nome.Medium(51200, 64000, 64000, 0, 0))) + " "
                 + fnv(new nome.Engine(fx).render(src, new nome.Medium(51200, 64000, 64000, 0, 0))));
+        } else if (arg.equals("two-engines")) {
+            // D1415: see the Go arm.
+            String src = "<!doctype html><html><head><style>@page{size:300px 200px;margin:20px}</style></head><body><p>Secret</p></body></html>";
+            nome.Medium m = new nome.Medium(51200, 64000, 64000, 0, 0);
+            nome.Engine a = new nome.Engine(nome.Engine.newConfig().setting("encryption", "aes-256").setting("user-password", "u").fixedEntropy(1));
+            nome.Engine b = new nome.Engine(nome.Engine.newConfig().setting("encryption", "aes-256").setting("user-password", "u").fixedEntropy(2));
+            byte[] a1 = a.render(src, m), b1 = b.render(src, m), a2 = a.render(src, m);
+            byte[] r1 = new nome.Engine(nome.Engine.newConfig().setting("encryption", "aes-256").setting("user-password", "u")).render(src, m);
+            byte[] r2 = new nome.Engine(nome.Engine.newConfig().setting("encryption", "aes-256").setting("user-password", "u")).render(src, m);
+            System.out.println(fnv(a1) + " " + fnv(b1) + " " + java.util.Arrays.equals(a1, a2) + " "
+                + !java.util.Arrays.equals(a1, b1) + " " + !java.util.Arrays.equals(r1, r2));
         } else if (arg.equals("bad-attach")) {
             System.out.println(caught(() -> nome.Engine.newConfig().attach("a.txt", new byte[0], "", "Other", "", "")));
         } else if (arg.startsWith("bad-spelling-")) {

@@ -82,6 +82,11 @@ int32_t nome_config_setting(nome_config *cfg, const char *name, int32_t name_len
                             const char *value, int32_t value_len);
 int32_t nome_config_limit(nome_config *cfg, const char *name, int32_t name_len,
                           int32_t value);
+/* The random source an encrypting emit reads is the platform's CSPRNG by
+ * default (SPEC 8's Entropy port). This fixes it, on this config alone, to
+ * seed's eight bytes little-endian, repeated -- FOR TESTS: a file encrypted
+ * from a known seed opens without its password (D1415). */
+int32_t nome_config_fixed_entropy(nome_config *cfg, int64_t seed);
 /* A file the PDF embeds (D1300). mime "" is application/octet-stream;
  * relationship "" is Unspecified (else Source, Data, Alternative, Supplement,
  * EncryptedPayload, FormData, Schema); modified is "" or YYYY-MM-DDTHH:MM:SSZ.

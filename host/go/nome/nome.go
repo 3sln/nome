@@ -25,8 +25,10 @@
 package nome
 
 import (
+	"crypto/rand"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"reflect"
 	"strconv"
@@ -544,6 +546,63 @@ type Config struct {
 	// `nome.hyphenreg`'s registry; `New` packs it into the engine's
 	// execution context.
 	hyph *port.Cells
+	// entropy is SPEC §8's Entropy port (D1415): where an encrypting emit
+	// reads its random bytes. Nil is the default, the platform's CSPRNG
+	// (`crypto/rand`); `Entropy` replaces it and `FixedEntropy` fixes it.
+	entropy func([]byte) error
+}
+
+// Entropy replaces the random source an encrypting emit reads (SPEC §8's
+// Entropy port; nil restores the default, `crypto/rand.Reader`). It is read
+// only when the job encrypts -- 32 bytes an emission, which key the file key,
+// salts and IVs -- and ON THIS CONFIG ALONE, so two engines in one process
+// may read two sources. A source that fails or runs short refuses the emit
+// with `entropy-unavailable`.
+//
+// IT MUST BE A CRYPTOGRAPHICALLY SECURE SOURCE for a file anyone relies on:
+// whoever can predict the bytes can decrypt the file without its password.
+func (c *Config) Entropy(r io.Reader) *Config {
+	c.entropy = nil
+	if r != nil {
+		c.entropy = func(b []byte) error { _, err := io.ReadFull(r, b); return err }
+	}
+	return c
+}
+
+// FixedEntropy fixes the random source to `seed`'s eight bytes,
+// little-endian, repeated -- FOR TESTS: an encrypted PDF is then a pure
+// function of the document and the seed, the same bytes in every host. The
+// CLI and the test drivers set it from `NOME_FIXED_ENTROPY`; the engine
+// itself reads no environment variable for it.
+func (c *Config) FixedEntropy(seed int64) *Config {
+	c.entropy = func(b []byte) error {
+		for i := range b {
+			b[i] = byte(uint64(seed) >> (8 * (i % 8)))
+		}
+		return nil
+	}
+	return c
+}
+
+// withEntropy is the job one emission reads: `job` and, when it encrypts,
+// the engine's random bytes (`nome.pdfjob`'s kind-5 record). Host code
+// because only the platform has the bytes; whether they are needed and what
+// they key is kin's.
+func (c *Config) withEntropy(job *port.Cells) *port.Cells {
+	if pdfjob.JbEncrypting(job) != 1 {
+		return job
+	}
+	fill := c.entropy
+	if fill == nil {
+		fill = func(b []byte) error { _, err := io.ReadFull(rand.Reader, b); return err }
+	}
+	b := make([]byte, pdfjob.JbEntropyBytes())
+	if err := fill(b); err != nil {
+		panic(fmt.Sprintf("entropy-unavailable: the engine's entropy source failed: %v", err))
+	}
+	own := port.NewCells()
+	pdfjob.JbWithEntropy(job, b, own)
+	return own
 }
 
 // Hyphenation registers a hyphenation dictionary for a BCP 47 language tag

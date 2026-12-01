@@ -204,26 +204,11 @@ public final class Port {
             + " is an error rather than an empty resource.");
     }
 
-    // @kin:link:form:clock-seconds: {:template "nome.Port.clockSeconds()" :arity 0}
-    public static long clockSeconds() {
-        String v = System.getenv("NOME_FIXED_TIME");
-        if (v != null) return Long.parseLong(v);
-        return System.currentTimeMillis() / 1000L;
-    }
-
-    // The ONE THING ONLY A HOST CAN ANSWER: an unpredictable number, or the
-    // fixed one a test asked for. The mixing that turns it into words is
-    // `nome.splitmix`, in kin, once. D646.
-    //
-    // @kin:link:form:entropy-seed: {:template "nome.Port.entropySeed()" :arity 0}
-    private static final java.security.SecureRandom RANDOM = new java.security.SecureRandom();
-
-    public static long entropySeed() {
-        String v = System.getenv("NOME_FIXED_ENTROPY");
-        if (v != null) return Long.parseLong(v);
-        // THE PLATFORM'S CSPRNG (D1300): an encrypted PDF's keys come from this.
-        return RANDOM.nextLong();
-    }
+    // THE CLOCK AND THE ENTROPY ARE NOT PORTS ANY MORE (D1415). Nothing in
+    // kin reads a clock -- the writer takes its dates from the document --
+    // and the random bytes encryption needs reach kin in the emission job,
+    // read by the host layer (`Engine.Config.entropy`) from the engine's own config
+    // rather than from a process-wide `NOME_FIXED_ENTROPY`.
 
     // @kin:link:form:limit-of: {:template "nome.Port.limitOf({0})" :arity 1}
     public static int limitOf(int kind) {

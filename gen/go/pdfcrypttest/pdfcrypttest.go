@@ -57,6 +57,22 @@ func sameText(got *port.Cells, b []byte) int32 {
 	return 1
 }
 
+func sameCells(a *port.Cells, b *port.Cells) int32 {
+	aV := a.V
+	bV := b.V
+	if int32(len(aV)) != int32(len(bV)) {
+		return 0
+	}
+	var i int32 = 0
+	for i < int32(len(aV)) {
+		if aV[i] != bV[i] {
+			return 0
+		}
+		i += 1
+	}
+	return 1
+}
+
 func TestAlgorithm2b(t *testing.T) {
 	var pw *port.Cells = port.NewCells()
 	var salt *port.Cells = port.NewCells()
@@ -190,4 +206,59 @@ func TestAttachments(t *testing.T) {
 	pdfattach.PaUtf8(v, order)
 	port.AssertEq(t, port.CellsLen(order), 3, "three code points")
 	port.AssertEq(t, port.CellsAt(order, 0), 233, "U+00E9")
+}
+
+func seeded(bytes []byte, out *port.Cells) int32 {
+	var job *port.Cells = port.NewCells()
+	var own *port.Cells = port.NewCells()
+	var id *port.Cells = port.NewCells()
+	var st *port.Cells = port.NewCells()
+	pdfjob.JbSet(job, pdfjob.JbEncryption(), port.TextBlob("aes-256"))
+	pdfjob.JbPutOption(job, 3, 7)
+	pdfjob.JbWithEntropy(job, bytes, own)
+	port.CellsPush(id, 1)
+	port.CellsPush(id, 2)
+	pdfcrypt.PcSeed(own, id, st)
+	pdfcrypt.PcRandom(st, out, 16)
+	return 0
+}
+
+func TestTheEntropyRecord(t *testing.T) {
+	var job *port.Cells = port.NewCells()
+	var own *port.Cells = port.NewCells()
+	var v *port.Cells = port.NewCells()
+	var a *port.Cells = port.NewCells()
+	var b *port.Cells = port.NewCells()
+	var c *port.Cells = port.NewCells()
+	pdfjob.JbSet(job, pdfjob.JbEncryption(), port.TextBlob("aes-256"))
+	pdfjob.JbPutOption(job, 3, 7)
+	port.AssertEq(t, pdfjob.JbEntropyOf(job, v), 0, "no bytes until the host gives some")
+	pdfjob.JbWithEntropy(job, port.TextBlob("0123456789abcdef0123456789abcdef"), own)
+	port.AssertEq(t, port.CellsLen(job), port.CellsLen(own)-34, "the engine's job is not changed")
+	port.AssertEq(t, pdfjob.JbEntropyOf(own, v), 32, "thirty-two bytes")
+	port.AssertEq(t, port.CellsAt(v, 31), 102, "the last is `f`")
+	port.AssertEq(t, pdfjob.JbEncrypting(own), 1, "a text record before them still reads")
+	port.AssertEq(t, pdfjob.JbOption(own, 3), 7, "and a numeric one")
+	pdfjob.JbAttach(own, port.TextBlob("a"), port.TextBlob("b"), port.TextBlob(""), port.TextBlob(""), port.TextBlob(""), port.TextBlob(""))
+	port.AssertEq(t, pdfjob.JbAttachments(own), 1, "a record after them is found")
+	seeded(port.TextBlob("0123456789abcdef0123456789abcdef"), a)
+	seeded(port.TextBlob("0123456789abcdef0123456789abcdef"), b)
+	seeded(port.TextBlob("0123456789abcdef0123456789abcdeg"), c)
+	port.AssertEq(t, sameCells(a, b), 1, "the same bytes key the same generator")
+	port.AssertEq(t, sameCells(a, c), 0, "the last byte reaches the key")
+}
+
+func TestTooFewRandomBytesAreRefused(t *testing.T) {
+	var job *port.Cells = port.NewCells()
+	var short *port.Cells = port.NewCells()
+	var whole *port.Cells = port.NewCells()
+	var id *port.Cells = port.NewCells()
+	var st *port.Cells = port.NewCells()
+	pdfjob.JbSet(job, pdfjob.JbEncryption(), port.TextBlob("aes-256"))
+	port.CellsPush(id, 1)
+	pdfjob.JbWithEntropy(job, port.TextBlob("0123456789abcdef0123456789abcde"), short)
+	pdfjob.JbWithEntropy(job, port.TextBlob("0123456789abcdef0123456789abcdef"), whole)
+	port.AssertThrows(t, "no bytes: entropy-unavailable", func() { _ = pdfcrypt.PcSeed(job, id, st) })
+	port.AssertThrows(t, "thirty-one bytes: entropy-unavailable", func() { _ = pdfcrypt.PcSeed(short, id, st) })
+	port.AssertNoThrow(t, "thirty-two bytes key the generator", func() { _ = pdfcrypt.PcSeed(whole, id, st) })
 }

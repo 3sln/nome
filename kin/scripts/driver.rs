@@ -360,6 +360,10 @@ fn main() {
     cfg.viewport_width = o.vw;
     cfg.viewport_height = o.vh;
     cfg.base_url = o.base.clone();
+    // NOME_FIXED_ENTROPY=seed (D1415): see the Go driver.
+    if let Ok(v) = std::env::var("NOME_FIXED_ENTROPY") {
+        cfg.fixed_entropy(v.parse::<i64>().unwrap_or(0));
+    }
     // NOME_JOB_SETTINGS=name=value;... and NOME_OUTPUT_INTENT=path (D1377).
     if let Ok(specs) = std::env::var("NOME_JOB_SETTINGS") {
         for spec in specs.split(';') {

@@ -262,6 +262,13 @@ public:
             throw Error(detail::last_error());
         return *this;
     }
+    /// Fixes the Entropy port -- the platform's CSPRNG by default -- to
+    /// `seed`'s eight bytes, little-endian, repeated: FOR TESTS (D1415).
+    Config &fixed_entropy(int64_t seed) {
+        if (nome_config_fixed_entropy(raw_, seed) < 0)
+            throw Error(detail::last_error());
+        return *this;
+    }
 
     Config &files(std::string_view root, std::string_view extensions = {}) {
         if (nome_config_files(raw_,root.data(),static_cast<int32_t>(root.size()),

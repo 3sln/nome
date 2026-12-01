@@ -14,7 +14,7 @@ export function load(wasmPath: string, options?: LoadOptions): Promise<Nome>;
 
 /**
  * `fixedEntropy` fixes the random source an encrypted PDF's key, salts and IVs
- * come from, as `NOME_FIXED_ENTROPY` does natively -- for tests only. Without it
+ * come from, as a native config's fixed entropy does -- for tests only. Without it
  * the SDK supplies `crypto.getRandomValues` bytes before each emission.
  */
 export interface LoadOptions { fixedEntropy?: bigint | number | string; }

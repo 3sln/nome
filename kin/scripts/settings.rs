@@ -128,9 +128,33 @@ fn main() {
         let mut fx = nome_api::Config::new();
         fx.setting("conformance", "PDF/A-3b"); fx.setting("factur-x", "EN 16931");
         fx.attach("factur-x.xml", b"<x/>", "text/xml", "Alternative", "Invoice", "2025-01-31T09:30:00Z");
+        if let Ok(v) = std::env::var("NOME_FIXED_ENTROPY") {
+            let seed: i64 = v.parse().unwrap_or(0);
+            enc.fixed_entropy(seed);
+            fx.fixed_entropy(seed);
+        }
         let a = fnv(&nome_api::Engine::new(&enc).render(src, m()));
         let b = fnv(&nome_api::Engine::new(&fx).render(src, m()));
         println!("{} {}", a, b);
+    } else if arg == "two-engines" {
+        // D1415: see the Go arm.
+        let src = "<!doctype html><html><head><style>@page{size:300px 200px;margin:20px}</style></head><body><p>Secret</p></body></html>";
+        let m = || nome_api::Medium { inline: 51200, first_room: 64000, next_room: 64000, mode: 0, dir: 0 };
+        let fnv = |b: &[u8]| -> String {
+            let mut h: u32 = 2166136261;
+            for c in b { h ^= *c as u32; h = h.wrapping_mul(16777619); }
+            format!("{}:{}", b.len(), h)
+        };
+        let enc = |seed: Option<i64>| {
+            let mut c = nome_api::Config::new();
+            c.setting("encryption", "aes-256"); c.setting("user-password", "u");
+            if let Some(s) = seed { c.fixed_entropy(s); }
+            nome_api::Engine::new(&c)
+        };
+        let (a, b) = (enc(Some(1)), enc(Some(2)));
+        let (a1, b1, a2) = (a.render(src, m()), b.render(src, m()), a.render(src, m()));
+        let (r1, r2) = (enc(None).render(src, m()), enc(None).render(src, m()));
+        println!("{} {} {} {} {}", fnv(&a1), fnv(&b1), a1 == a2, a1 != b1, r1 != r2);
     } else if arg == "bad-attach" {
         println!("{}", caught(|| {
             let mut cfg = nome_api::Config::new();

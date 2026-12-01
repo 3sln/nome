@@ -46,6 +46,9 @@ Use this binding’s Config setting/limit methods before constructing the engine
 `Config::attach` embeds a file (Factur-X with `factur-x` and `PDF/A-3b`), and
 `encryption` set to `aes-256` with `user-password`, `owner-password` and
 `permissions` encrypts the PDF (AES-256, R6); `object-streams` `on` packs it.
+Its keys come from the config's entropy source, the platform's CSPRNG unless
+`cfg.entropy(|buf| ...)` replaces it; `cfg.fixed_entropy(seed)` fixes it for tests
+only ([encryption](../settings.md#encryption)).
 See [settings](../settings.md), the [generated limits](../limits.md),
 [fonts](../fonts.md) and [resolver security](../security.md). External resource
 schemes are opt-in. Pin resource bytes and keep bundled fonts for the

@@ -4,29 +4,19 @@
 package stamp
 
 import (
-	"nome/port"
 	"nome/splitmix"
 )
 
-func DocIdWord(i int32) int32 {
-	// One word of the /ID, which is four of these in a real document.
-	//
-	// THE PORT HANDS OVER A SEED AND THE MIXING IS kin'S, which is
-	// D646: `entropy-u32` used to take the index INTO the host, so the
-	// SplitMix step existed four times in four languages and had
-	// already been got wrong once. What only a host can answer is the
-	// seed; everything after it is arithmetic.
-	return splitmix.SmWord(port.EntropySeed(), i)
+func DocIdWord(seed int64, i int32) int32 {
+	// One word a seed gives at index `i`. THE MIXING IS kin'S, which
+	// is D646: the SplitMix step used to exist four times in four
+	// languages and had already been got wrong once.
+	return splitmix.SmWord(seed, i)
 }
 
-func CreatedAt() int64 {
-	// Seconds since the epoch, for /CreationDate.
-	return port.ClockSeconds()
-}
-
-func StampChecksum() int32 {
-	// Both together, so one number proves both are injectable.
-	var a int32 = DocIdWord(0)
-	var b int32 = DocIdWord(1)
+func StampChecksum(seed int64) int32 {
+	// Words 0 and 1 together, so one number proves both.
+	var a int32 = DocIdWord(seed, 0)
+	var b int32 = DocIdWord(seed, 1)
 	return a ^ b
 }

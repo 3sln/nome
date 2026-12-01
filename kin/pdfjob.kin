@@ -15,7 +15,12 @@
 ;; `2 relationship` and then five fields, each `n b0..bn-1`: name, MIME type,
 ;; description, modification date, data.
 ;; A numeric output choice is `3 kind value`, already validated by the host
-;; configuration. It travels with the job through emission.
+;; configuration. It travels with the job through emission. A document's
+;; `@color-profile` table is `4 n c0..cn-1` (D1405). THE ENGINE'S RANDOM
+;; BYTES are `5 n b0..bn-1` (D1415): the host reads its config's entropy
+;; source and appends them to its own copy of the job at emit, only when the
+;; job encrypts, so `nome.pdfcrypt` receives randomness as an input as it
+;; receives a resource, and no link form reads a process-wide source.
 ;;
 ;; EVERY VALUE IS CHECKED WHEN IT IS SET, so a misspelling fails at
 ;; `Setting`, where the embedder wrote it, and not at emit. What depends on
@@ -401,6 +406,7 @@
   (if (== (cells-at job at) 1) (return (+ (+ at 3) (cells-at job (+ at 2)))))
   (if (== (cells-at job at) 3) (return (+ at 3)))
   (if (== (cells-at job at) 4) (return (+ (+ at 2) (cells-at job (+ at 1)))))
+  (if (== (cells-at job at) 5) (return (+ (+ at 2) (cells-at job (+ at 1)))))
   (let [^:mut ^I32 p (+ at 2) ^:mut ^I32 f 0]
     (while (< f 5) (do (set p (+ (+ p 1) (cells-at job p))) (set f (+ f 1))))
     (return p)))
@@ -475,6 +481,39 @@
           (set i 0)
           (while (< i (cells-len profiles)) (do (cells-push out (cells-at profiles i)) (set i (+ i 1)))))))
   (return 0))
+
+(defn ^:pub ^I32 jb-entropy-bytes []
+  (comment "How many random bytes an encrypting emit needs from its host:")
+  (comment "four 64-bit seed words, which `nome.pdfcrypt` hashes with the")
+  (comment "file identifier into its generator's key.")
+  (return 32))
+
+(defn ^:pub ^I32 jb-with-entropy [^Cells job ^Blob bytes ^:mut ^Cells out]
+  (comment "D1415: `job` and then the engine's random bytes as a record of")
+  (comment "their own (kind 5: their count, the bytes), into `out` -- the job")
+  (comment "one emission reads. The engine's job is not changed, so two")
+  (comment "emissions never share bytes and two engines never share a source.")
+  (cells-drop out 0)
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len job)) (do (cells-push out (cells-at job i)) (set i (+ i 1))))
+    (cells-push out 5)
+    (cells-push out (blob-len bytes))
+    (set i 0)
+    (while (< i (blob-len bytes)) (do (cells-push out (blob-u8 bytes i)) (set i (+ i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 jb-entropy-of [^Cells job ^:mut ^Cells out]
+  (comment "The last random bytes the host put in the job, into `out`; their")
+  (comment "count, 0 when the host gave none.")
+  (cells-drop out 0)
+  (let [^:mut ^I32 at 0 ^:mut ^I32 found -1]
+    (while (< at (cells-len job))
+      (do (if (== (cells-at job at) 5) (set found at))
+          (set at (jb-next job at))))
+    (if (< found 0) (return 0))
+    (let [^I32 n (cells-at job (+ found 1)) ^:mut ^I32 i 0]
+      (while (< i n) (do (cells-push out (cells-at job (+ (+ found 2) i))) (set i (+ i 1))))
+      (return n))))
 
 (defn ^:pub ^I32 jb-profile-table [^Cells job ^:mut ^Cells out]
   (comment "The `@color-profile` table a document's job carries, into")

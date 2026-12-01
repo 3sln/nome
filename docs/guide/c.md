@@ -72,6 +72,8 @@ Use this binding’s Config setting/limit methods before constructing the engine
 `nome_config_attach` embeds a file (Factur-X with `factur-x` and `PDF/A-3b`), and
 `encryption` set to `aes-256` with `user-password`, `owner-password` and
 `permissions` encrypts the PDF (AES-256, R6); `object-streams` `on` packs it.
+Its keys come from the platform's CSPRNG; `nome_config_fixed_entropy(cfg, seed)`
+fixes the source for tests only ([encryption](../settings.md#encryption)).
 `nome_config_hyphenation`, `nome_config_segmentation` and `nome_config_pack`
 register a hyphenation dictionary, a word list and a resource pack, as every
 binding does; a refusal returns -1 with kin's reason in `nome_last_error`.

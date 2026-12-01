@@ -69,6 +69,14 @@ fn run() -> Result<(), String> {
     if argv.first().map(String::as_str) == Some("resources") { return resources_command(&argv[1..]); }
     let mut args = argv.into_iter();
     let mut cfg = Config::new();
+    // A FIXED RANDOM SOURCE FOR TESTS (D1415): `NOME_FIXED_ENTROPY` sets this
+    // config's entropy, the one place outside a test driver that reads it; the
+    // library reads no environment variable for it. Never in production -- a
+    // file encrypted from a known seed opens without its password.
+    if let Ok(v) = env::var("NOME_FIXED_ENTROPY") {
+        let seed: i64 = v.trim().parse().map_err(|_| format!("NOME_FIXED_ENTROPY={v}: not a 64-bit integer"))?;
+        cfg.fixed_entropy(seed);
+    }
     let (mut input, mut output, mut root) = (None, None, None);
     let mut hosts = Vec::new();
     let (mut hyphenation, mut packs, mut resource_packs) = (Vec::new(), Vec::new(), Vec::new());

@@ -656,6 +656,9 @@ public final class Pdfjob {
         if (nome.Port.cellsAt(job, at) == 4) {
             return (at + 2) + nome.Port.cellsAt(job, at + 1);
         }
+        if (nome.Port.cellsAt(job, at) == 5) {
+            return (at + 2) + nome.Port.cellsAt(job, at + 1);
+        }
         int p = at + 2;
         int f = 0;
         while (f < 5) {
@@ -761,6 +764,55 @@ public final class Pdfjob {
             }
         }
         return 0;
+    }
+    public static int jbEntropyBytes() {
+        // How many random bytes an encrypting emit needs from its host:
+        // four 64-bit seed words, which `nome.pdfcrypt` hashes with the
+        // file identifier into its generator's key.
+        return 32;
+    }
+    public static int jbWithEntropy(nome.Port.Cells job, byte[] bytes, nome.Port.Cells out) {
+        // D1415: `job` and then the engine's random bytes as a record of
+        // their own (kind 5: their count, the bytes), into `out` -- the job
+        // one emission reads. The engine's job is not changed, so two
+        // emissions never share bytes and two engines never share a source.
+        nome.Port.cellsDrop(out, 0);
+        int i = 0;
+        while (i < nome.Port.cellsLen(job)) {
+            nome.Port.cellsPush(out, nome.Port.cellsAt(job, i));
+            i += 1;
+        }
+        nome.Port.cellsPush(out, 5);
+        nome.Port.cellsPush(out, nome.Port.blobLen(bytes));
+        i = 0;
+        while (i < nome.Port.blobLen(bytes)) {
+            nome.Port.cellsPush(out, nome.Port.blobU8(bytes, i));
+            i += 1;
+        }
+        return 0;
+    }
+    public static int jbEntropyOf(nome.Port.Cells job, nome.Port.Cells out) {
+        // The last random bytes the host put in the job, into `out`; their
+        // count, 0 when the host gave none.
+        nome.Port.cellsDrop(out, 0);
+        int at = 0;
+        int found = -1;
+        while (at < nome.Port.cellsLen(job)) {
+            if (nome.Port.cellsAt(job, at) == 5) {
+                found = at;
+            }
+            at = jbNext(job, at);
+        }
+        if (found < 0) {
+            return 0;
+        }
+        int n = nome.Port.cellsAt(job, found + 1);
+        int i = 0;
+        while (i < n) {
+            nome.Port.cellsPush(out, nome.Port.cellsAt(job, (found + 2) + i));
+            i += 1;
+        }
+        return n;
     }
     public static int jbProfileTable(nome.Port.Cells job, nome.Port.Cells out) {
         // The `@color-profile` table a document's job carries, into

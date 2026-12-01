@@ -101,8 +101,25 @@ if (arg == "extensions-on") {
         .Attach("data.csv", u.GetBytes("a,b\n1,2\n"), "text/csv", "Data", "Export", "");
     var fx = nome.Engine.NewConfig().Setting("conformance", "PDF/A-3b").Setting("factur-x", "EN 16931")
         .Attach("factur-x.xml", u.GetBytes("<x/>"), "text/xml", "Alternative", "Invoice", "2025-01-31T09:30:00Z");
+    string fixedSeed = System.Environment.GetEnvironmentVariable("NOME_FIXED_ENTROPY");
+    if (fixedSeed != null) {
+        long seed = long.Parse(fixedSeed, System.Globalization.CultureInfo.InvariantCulture);
+        enc.FixedEntropy(seed); fx.FixedEntropy(seed);
+    }
     System.Console.WriteLine(Fnv(new nome.Engine(enc).Render(src, new nome.Medium(51200, 64000, 64000, 0, 0))) + " "
         + Fnv(new nome.Engine(fx).Render(src, new nome.Medium(51200, 64000, 64000, 0, 0))));
+} else if (arg == "two-engines") {
+    // D1415: see the Go arm.
+    string src = "<!doctype html><html><head><style>@page{size:300px 200px;margin:20px}</style></head><body><p>Secret</p></body></html>";
+    var m = new nome.Medium(51200, 64000, 64000, 0, 0);
+    System.Func<nome.Engine.Config> enc = () => nome.Engine.NewConfig().Setting("encryption", "aes-256").Setting("user-password", "u");
+    var a = new nome.Engine(enc().FixedEntropy(1));
+    var b = new nome.Engine(enc().FixedEntropy(2));
+    byte[] a1 = a.Render(src, m), b1 = b.Render(src, m), a2 = a.Render(src, m);
+    byte[] r1 = new nome.Engine(enc()).Render(src, m), r2 = new nome.Engine(enc()).Render(src, m);
+    System.Console.WriteLine(Fnv(a1) + " " + Fnv(b1) + " " + (System.Linq.Enumerable.SequenceEqual(a1, a2) ? "true" : "false") + " "
+        + (!System.Linq.Enumerable.SequenceEqual(a1, b1) ? "true" : "false") + " "
+        + (!System.Linq.Enumerable.SequenceEqual(r1, r2) ? "true" : "false"));
 } else if (arg == "bad-attach") {
     System.Console.WriteLine(Caught(() => nome.Engine.NewConfig().Attach("a.txt", new byte[0], "", "Other", "", "")));
 } else if (arg.StartsWith("bad-spelling-")) {

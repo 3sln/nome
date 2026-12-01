@@ -2910,6 +2910,7 @@ func (e *Engine) emitStage(p *Projection, d *Document) []byte {
 		pdfjob.JbWithProfiles(job, d.profiles, own)
 		job = own
 	}
+	job = e.cfg.withEntropy(job)
 	emitfile.EfEmitJob(paint.steps, paint.colours, paint.borders, paint.radii,
 		paint.images, paint.lattice, paint.index, p.placed, p.windows, p.frags,
 		p.texts, p.runs, p.mode, p.geo, p.prog, p.Pages(), pictures, p.svg, bgBase, faces,

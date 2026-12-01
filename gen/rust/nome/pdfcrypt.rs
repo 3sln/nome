@@ -39,22 +39,19 @@ pub(crate) fn pc_slice(from: &mut crate::port::Cells, at: i32, n: i32, mut out: 
     crate::port::cells_append(out, from, at, n);
     return 0;
 }
-pub fn pc_seed(file_id: &mut crate::port::Cells, mut st: &mut crate::port::Cells) -> i32 {
-    // Keys the generator: SHA-256 of four seed words, little-endian,
-    // and the file identifier.
+pub fn pc_seed(job: &mut crate::port::Cells, file_id: &mut crate::port::Cells, mut st: &mut crate::port::Cells) -> i32 {
+    // Keys the generator: SHA-256 of the job's 32 random bytes (four
+    // seed words, little-endian, as the port used to answer them) and
+    // the file identifier. Fewer bytes than that is a host that read no
+    // source, and a key from nothing would be a key anyone can guess.
     let material: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let seedhash: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let w: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut k: i32 = 0;
-    while k < 4 {
-        let s: i64 = crate::port::entropy_seed();
-        let mut b: i32 = 0;
-        while b < 8 {
-            crate::port::cells_push(material, (((((s) as u64) >> (b * 8)) as i64) & (255 as i64)) as i32);
-            b += 1;
-        }
-        k += 1;
+    if jb_entropy_of(job, material) < jb_entropy_bytes() {
+        panic!("{}", "entropy-unavailable: encryption needs 32 random bytes and the engine's entropy source gave none; a wasm embedder supplies them (the JavaScript SDK passes crypto.getRandomValues), every other host reads its config's source, the platform's CSPRNG by default");
     }
+    crate::port::cells_drop(material, jb_entropy_bytes());
     crate::port::cells_append(material, file_id, 0, crate::port::cells_len(file_id));
     dg_sha256(material, seedhash);
     ae_expand(seedhash, 0, 8, w);
@@ -175,7 +172,7 @@ pub fn pc_setup(job: &mut crate::port::Cells, file_id: &mut crate::port::Cells, 
     // Every value of the `/Encrypt` dictionary, ISO 32000-2 Algorithms
     // 8, 9 and 10. With no owner password the owner's is 32 generator
     // bytes nobody knows, so the permissions hold.
-    pc_seed(file_id, st);
+    pc_seed(job, file_id, st);
     let upw: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let opw: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let file_key: &mut crate::port::Cells = &mut crate::port::Cells::new();

@@ -132,8 +132,8 @@ export async function load(wasmPath, options) {
 
 // The module from bytes already in hand -- a browser fetches its own.
 //
-// `options.fixedEntropy` FIXES THE RANDOM SOURCE for tests (B22), as
-// `NOME_FIXED_ENTROPY` does natively: an encrypted PDF is then a pure function
+// `options.fixedEntropy` FIXES THE RANDOM SOURCE for tests (B22), as a
+// native config's fixed entropy does (D1415): an encrypted PDF is then a pure function
 // of the document and the seed, byte-identical to the native hosts'. Never in
 // production.
 export async function loadFrom(bytes, options) {

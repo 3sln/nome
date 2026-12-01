@@ -4,6 +4,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 
 	"nome/nome"
@@ -112,7 +113,8 @@ func main() {
 	case arg == "job-pdf":
 		// D1300: the job's non-numeric inputs reach the writer alike in four
 		// hosts -- encryption, permissions, object streams, an attachment, and
-		// Factur-X under PDF/A-3 -- as the same bytes (NOME_FIXED_ENTROPY).
+		// Factur-X under PDF/A-3 -- as the same bytes (NOME_FIXED_ENTROPY,
+		// which this driver turns into the config's fixed entropy: D1415).
 		src := "<!doctype html><html lang=en><head><title>Job</title><meta name=\"dcterms.modified\" content=\"2025-01-31T09:30:00Z\"><style>@page{size:300px 200px;margin:20px}body{font:12px sans-serif}</style></head><body><p>Invoice total 100 EUR</p></body></html>"
 		m := nome.Medium{Inline: 51200, FirstRoom: 64000, NextRoom: 64000}
 		fnv := func(b []byte) string {
@@ -129,7 +131,25 @@ func main() {
 		fx := nome.NewConfig().Setting("conformance", "PDF/A-3b").Setting("factur-x", "EN 16931").
 			Attach(nome.Attachment{Name: "factur-x.xml", Data: []byte("<x/>"), MIME: "text/xml", Relationship: "Alternative",
 				Description: "Invoice", Modified: "2025-01-31T09:30:00Z"})
+		if v, ok := os.LookupEnv("NOME_FIXED_ENTROPY"); ok {
+			seed, _ := strconv.ParseInt(v, 10, 64)
+			enc.FixedEntropy(seed)
+			fx.FixedEntropy(seed)
+		}
 		fmt.Println(fnv(nome.New(enc).Render(src, m)), fnv(nome.New(fx).Render(src, m)))
+	case arg == "two-engines":
+		// D1415: THE ENTROPY IS THE ENGINE'S, NOT THE PROCESS'S. Two engines
+		// in one process with two fixed sources print two files, each the
+		// same file twice; two with the default CSPRNG print two files too.
+		src := "<!doctype html><html><head><style>@page{size:300px 200px;margin:20px}</style></head><body><p>Secret</p></body></html>"
+		m := nome.Medium{Inline: 51200, FirstRoom: 64000, NextRoom: 64000}
+		enc := func() *nome.Config {
+			return nome.NewConfig().Setting("encryption", "aes-256").Setting("user-password", "u")
+		}
+		a, b := nome.New(enc().FixedEntropy(1)), nome.New(enc().FixedEntropy(2))
+		a1, b1, a2 := a.Render(src, m), b.Render(src, m), a.Render(src, m)
+		r1, r2 := nome.New(enc()).Render(src, m), nome.New(enc()).Render(src, m)
+		fmt.Println(fnvOf(a1), fnvOf(b1), string(a1) == string(a2), string(a1) != string(b1), string(r1) != string(r2))
 	case arg == "bad-attach":
 		fmt.Println(caught(func() {
 			nome.NewConfig().Attach(nome.Attachment{Name: "a.txt", Relationship: "Other"})
@@ -159,4 +179,14 @@ func main() {
 	default:
 		fmt.Println(settings.SkOf(kindOf(arg)))
 	}
+}
+
+// fnvOf is the job-pdf arm's FNV-1a over a file, with its length.
+func fnvOf(b []byte) string {
+	h := uint32(2166136261)
+	for _, c := range b {
+		h ^= uint32(c)
+		h *= 16777619
+	}
+	return fmt.Sprintf("%d:%d", len(b), h)
 }

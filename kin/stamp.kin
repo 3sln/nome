@@ -1,42 +1,37 @@
-;; P2.4: the two values a PDF carries that are not in the document.
+;; P2.4: the /ID word a seed gives, kept as `bb check`'s four-language probe
+;; of `nome.splitmix`.
 ;;
-;; Emission writes a `/CreationDate` and an `/ID`, and neither comes from the
-;; source. SPEC 7 requires that the same input produce byte-identical output
-;; on every target and every run -- so these two are the only places nome is
-;; allowed to be non-deterministic, and they are INJECTABLE precisely so that
-;; a test can take that away.
+;; THIS WAS WRITTEN FOR A `/CreationDate` AND AN `/ID` THAT NOME DOES NOT
+;; WRITE THIS WAY. The writer reads no clock -- dates come from the
+;; document's `dcterms.created` / `dcterms.modified` or are omitted (SPEC
+;; 2.3) -- and a file identifier is a content fingerprint (`pm-id`), not a
+;; random number. So these functions have no production caller; `bb check`
+;; pins `stamp-checksum` in four languages, which is what proves SplitMix's
+;; wrapping arithmetic agrees.
 ;;
-;; They are real kin ports, unlike the resource resolver and the provider:
-;; emission is kin code, so kin is what asks for them.
+;; AND THEY TAKE THE SEED AS AN ARGUMENT (D1415). They used to call the
+;; `clock-seconds` and `entropy-seed` link forms, which read
+;; `NOME_FIXED_TIME` / `NOME_FIXED_ENTROPY` process-wide; SPEC 8 puts the
+;; ports on the engine's config, so randomness reaches kin as an input (the
+;; job's random bytes, `nome.pdfjob`) and the clock, which nothing read, is
+;; gone.
 ;;
-;; `doc-id-word` TAKES AN INDEX rather than being a generator. A generator has
-;; state, and state in a port is state kin would have to thread through every
-;; caller; an index makes the value a pure function of a position, which is
-;; also what makes the fixed-value case reproducible rather than merely
-;; repeatable. The PORT below it is smaller still -- it answers a seed and
-;; nothing else, because that is the only part a host knows. D646.
+;; `doc-id-word` TAKES AN INDEX rather than being a generator: an index
+;; makes the value a pure function of a position, which is also what makes
+;; the fixed-seed case reproducible rather than merely repeatable. D646.
 (ns nome.stamp
   (:require [nome.lang :refer [I32 I64]]
-            [nome.port :refer [clock-seconds entropy-seed]]
             [nome.splitmix :refer [sm-word]]
-            [kin.lang :refer [defn return let comment + * bit-xor]]))
+            [kin.lang :refer [defn return let comment bit-xor]]))
 
-(defn ^:pub ^I32 doc-id-word [^I32 i]
-  (comment "One word of the /ID, which is four of these in a real document.")
-  (comment "")
-  (comment "THE PORT HANDS OVER A SEED AND THE MIXING IS kin'S, which is")
-  (comment "D646: `entropy-u32` used to take the index INTO the host, so the")
-  (comment "SplitMix step existed four times in four languages and had")
-  (comment "already been got wrong once. What only a host can answer is the")
-  (comment "seed; everything after it is arithmetic.")
-  (return (sm-word (entropy-seed) i)))
+(defn ^:pub ^I32 doc-id-word [^I64 seed ^I32 i]
+  (comment "One word a seed gives at index `i`. THE MIXING IS kin'S, which")
+  (comment "is D646: the SplitMix step used to exist four times in four")
+  (comment "languages and had already been got wrong once.")
+  (return (sm-word seed i)))
 
-(defn ^:pub ^I64 created-at []
-  (comment "Seconds since the epoch, for /CreationDate.")
-  (return (clock-seconds)))
-
-(defn ^:pub ^I32 stamp-checksum []
-  (comment "Both together, so one number proves both are injectable.")
-  (let [^I32 a (doc-id-word 0)
-        ^I32 b (doc-id-word 1)]
+(defn ^:pub ^I32 stamp-checksum [^I64 seed]
+  (comment "Words 0 and 1 together, so one number proves both.")
+  (let [^I32 a (doc-id-word seed 0)
+        ^I32 b (doc-id-word seed 1)]
     (return (bit-xor a b))))

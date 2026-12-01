@@ -510,7 +510,7 @@ const VARS: &[&str] = &[
     "config-expander", "config-resolver", "config-provider",
     "engine", "expand", "parse", "settle", "resolve",
     "config-setting", "config-limit", "config-attach", "config-output-intent", "config-files", "config-http", "medium", "render", "emit",
-    "config-hyphenation", "config-segmentation", "config-pack",
+    "config-hyphenation", "config-segmentation", "config-pack", "config-fixed-entropy",
     "driver", "driver-next", "driver-apply", "driver-drop",
     "driver-force", "driver-pending", "driver-has-expander", "driver-path",
     "is-custom", "live", "resource",
@@ -553,6 +553,20 @@ fn invoke(var: &str, a: &[Json]) -> Json {
                     if var == "config-setting" { k.setting(&arg(1).text(), &arg(2).text()); }
                     else { k.limit(&arg(1).text(), arg(2).i32()); }
                 }
+            });
+            Json::Null
+        }
+        // THE ENTROPY PORT FIXED, FOR TESTS (D1415): config, seed as a decimal
+        // string (a JSON number cannot carry 64 bits). An encrypting emit then
+        // reads the seed's eight bytes, little-endian, repeated.
+        "config-fixed-entropy" => {
+            let seed = arg(1).text();
+            let seed: i64 = match seed.trim().parse() {
+                Ok(s) => s,
+                Err(_) => panic!("config-fixed-entropy: `{seed}` is not a 64-bit integer"),
+            };
+            CONFIGS.with(|c| {
+                if let Some(k) = c.borrow_mut().get_mut(arg(0).i32() as usize) { k.fixed_entropy(seed); }
             });
             Json::Null
         }
