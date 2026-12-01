@@ -90,7 +90,7 @@
             [nome.breakprop :refer [pr-propagate pr-no-context]]
             [nome.multicol :refer [mu-is-multicol]]
             [nome.exclusion :refer [ex-rec-find ex-rec-at ex-rec-ref
-                                    ex-rec-taken ex-ref-margin ex-ref-border
+                                    ex-rec-take ex-rec-prepare ex-ref-margin ex-ref-border
                                     ex-ref-padding]]
             [nome.flexcross :refer [ca-stretch ca-flex-end ca-center]]
             [nome.flexmain :refer [mn-spread mn-justify-normal]]
@@ -4512,7 +4512,10 @@
         ^:mut ^I32 rw fw
         ^:mut ^I32 rh fh
         ^:mut ^I32 last -1
-        ^:mut ^I32 s 0]
+        ^:mut ^I32 s 0
+        ^Cells frame (new-cells)
+        ^Cells geo (new-cells)
+        ^Cells take (new-cells)]
     (comment "THE REFERENCE BOX, PHYSICAL: `nome.blocklayout`'s edges are")
     (comment "the float's own logical ones, so an `rtl` float's start is its")
     (comment "right.")
@@ -4534,17 +4537,35 @@
           (set ry (+ ry pbs))
           (set rw (- rw (+ left right)))
           (set rh (- rh (+ pbs pbe)))))
+    (comment "WHAT THE SHAPE NEEDS OF ITS BOX, made once (D1410): a box")
+    (comment "value's radii under its reference box, an `inset() round`'s, a")
+    (comment "path's segments (`ex-rec-prepare`). The frame is physical,")
+    (comment "margins then borders then paddings, each left top right bottom.")
+    (cells-push frame (- bx is))
+    (cells-push frame (- by fbs))
+    (cells-push frame (- ie (+ bx fw)))
+    (cells-push frame (- fbe (+ by fh)))
+    (if (== rtl 1)
+      (do (cells-push frame bie) (cells-push frame bbs)
+          (cells-push frame bis) (cells-push frame bbe)
+          (cells-push frame pie) (cells-push frame pbs)
+          (cells-push frame pis) (cells-push frame pbe))
+      (do (cells-push frame bis) (cells-push frame bbs)
+          (cells-push frame bie) (cells-push frame bbe)
+          (cells-push frame pis) (cells-push frame pbs)
+          (cells-push frame pie) (cells-push frame pbe)))
+    (ex-rec-prepare shapes at rx ry rw rh fw fh frame geo)
     (set s (* (quot bs (lu-one)) (lu-one)))
     (if (> s bs)
       (set s (- s (lu-one))))
     (while (< s be)
       (do (let [^I32 lo (lu-max s bs)
                 ^I32 hi (lu-min (+ s (lu-one)) be)]
-            (if (== (ex-rec-taken shapes at side rx ry rw rh is ie lo hi 0) 1)
-              (let [^I32 ts (ex-rec-taken shapes at side rx ry rw rh is ie
-                                          lo hi 1)
-                    ^I32 te (ex-rec-taken shapes at side rx ry rw rh is ie
-                                          lo hi 2)
+            (if (== (ex-rec-take shapes at geo side rx ry rw rh is ie lo hi
+                                 take)
+                    1)
+              (let [^I32 ts (cells-at take 0)
+                    ^I32 te (cells-at take 1)
                     ^:mut ^I32 joined 0]
                 (if (> te 0)
                   (if (< ts pwidth)

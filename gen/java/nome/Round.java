@@ -4381,6 +4381,9 @@ public final class Round {
         int rh = fh;
         int last = -1;
         int s = 0;
+        nome.Port.Cells frame = nome.Port.newCells();
+        nome.Port.Cells geo = nome.Port.newCells();
+        nome.Port.Cells take = nome.Port.newCells();
         // THE REFERENCE BOX, PHYSICAL: `nome.blocklayout`'s edges are
         // the float's own logical ones, so an `rtl` float's start is its
         // right.
@@ -4416,6 +4419,34 @@ public final class Round {
             rw -= left + right;
             rh -= pbs + pbe;
         }
+        // WHAT THE SHAPE NEEDS OF ITS BOX, made once (D1410): a box
+        // value's radii under its reference box, an `inset() round`'s, a
+        // path's segments (`ex-rec-prepare`). The frame is physical,
+        // margins then borders then paddings, each left top right bottom.
+        nome.Port.cellsPush(frame, bx - is);
+        nome.Port.cellsPush(frame, by - fbs);
+        nome.Port.cellsPush(frame, ie - (bx + fw));
+        nome.Port.cellsPush(frame, fbe - (by + fh));
+        if (rtl == 1) {
+            nome.Port.cellsPush(frame, bie);
+            nome.Port.cellsPush(frame, bbs);
+            nome.Port.cellsPush(frame, bis);
+            nome.Port.cellsPush(frame, bbe);
+            nome.Port.cellsPush(frame, pie);
+            nome.Port.cellsPush(frame, pbs);
+            nome.Port.cellsPush(frame, pis);
+            nome.Port.cellsPush(frame, pbe);
+        } else {
+            nome.Port.cellsPush(frame, bis);
+            nome.Port.cellsPush(frame, bbs);
+            nome.Port.cellsPush(frame, bie);
+            nome.Port.cellsPush(frame, bbe);
+            nome.Port.cellsPush(frame, pis);
+            nome.Port.cellsPush(frame, pbs);
+            nome.Port.cellsPush(frame, pie);
+            nome.Port.cellsPush(frame, pbe);
+        }
+        Exclusion.exRecPrepare(shapes, at, rx, ry, rw, rh, fw, fh, frame, geo);
         s = (bs / Lu.luOne()) * Lu.luOne();
         if (s > bs) {
             s -= Lu.luOne();
@@ -4423,9 +4454,9 @@ public final class Round {
         while (s < be) {
             int lo = Lu.luMax(s, bs);
             int hi = Lu.luMin(s + Lu.luOne(), be);
-            if (Exclusion.exRecTaken(shapes, at, side, rx, ry, rw, rh, is, ie, lo, hi, 0) == 1) {
-                int ts = Exclusion.exRecTaken(shapes, at, side, rx, ry, rw, rh, is, ie, lo, hi, 1);
-                int te = Exclusion.exRecTaken(shapes, at, side, rx, ry, rw, rh, is, ie, lo, hi, 2);
+            if (Exclusion.exRecTake(shapes, at, geo, side, rx, ry, rw, rh, is, ie, lo, hi, take) == 1) {
+                int ts = nome.Port.cellsAt(take, 0);
+                int te = nome.Port.cellsAt(take, 1);
                 int joined = 0;
                 if (te > 0) {
                     if (ts < pwidth) {

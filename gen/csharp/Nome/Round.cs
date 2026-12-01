@@ -4381,6 +4381,9 @@ public static class Round {
         int rh = fh;
         int last = -1;
         int s = 0;
+        nome.Port.Cells frame = nome.Port.NewCells();
+        nome.Port.Cells geo = nome.Port.NewCells();
+        nome.Port.Cells take = nome.Port.NewCells();
         // THE REFERENCE BOX, PHYSICAL: `nome.blocklayout`'s edges are
         // the float's own logical ones, so an `rtl` float's start is its
         // right.
@@ -4416,6 +4419,34 @@ public static class Round {
             rw -= left + right;
             rh -= pbs + pbe;
         }
+        // WHAT THE SHAPE NEEDS OF ITS BOX, made once (D1410): a box
+        // value's radii under its reference box, an `inset() round`'s, a
+        // path's segments (`ex-rec-prepare`). The frame is physical,
+        // margins then borders then paddings, each left top right bottom.
+        nome.Port.CellsPush(frame, bx - @is);
+        nome.Port.CellsPush(frame, by - fbs);
+        nome.Port.CellsPush(frame, ie - (bx + fw));
+        nome.Port.CellsPush(frame, fbe - (by + fh));
+        if (rtl == 1) {
+            nome.Port.CellsPush(frame, bie);
+            nome.Port.CellsPush(frame, bbs);
+            nome.Port.CellsPush(frame, bis);
+            nome.Port.CellsPush(frame, bbe);
+            nome.Port.CellsPush(frame, pie);
+            nome.Port.CellsPush(frame, pbs);
+            nome.Port.CellsPush(frame, pis);
+            nome.Port.CellsPush(frame, pbe);
+        } else {
+            nome.Port.CellsPush(frame, bis);
+            nome.Port.CellsPush(frame, bbs);
+            nome.Port.CellsPush(frame, bie);
+            nome.Port.CellsPush(frame, bbe);
+            nome.Port.CellsPush(frame, pis);
+            nome.Port.CellsPush(frame, pbs);
+            nome.Port.CellsPush(frame, pie);
+            nome.Port.CellsPush(frame, pbe);
+        }
+        Exclusion.ExRecPrepare(shapes, at, rx, ry, rw, rh, fw, fh, frame, geo);
         s = (bs / Lu.LuOne()) * Lu.LuOne();
         if (s > bs) {
             s -= Lu.LuOne();
@@ -4423,9 +4454,9 @@ public static class Round {
         while (s < be) {
             int lo = Lu.LuMax(s, bs);
             int hi = Lu.LuMin(s + Lu.LuOne(), be);
-            if (Exclusion.ExRecTaken(shapes, at, side, rx, ry, rw, rh, @is, ie, lo, hi, 0) == 1) {
-                int ts = Exclusion.ExRecTaken(shapes, at, side, rx, ry, rw, rh, @is, ie, lo, hi, 1);
-                int te = Exclusion.ExRecTaken(shapes, at, side, rx, ry, rw, rh, @is, ie, lo, hi, 2);
+            if (Exclusion.ExRecTake(shapes, at, geo, side, rx, ry, rw, rh, @is, ie, lo, hi, take) == 1) {
+                int ts = nome.Port.CellsAt(take, 0);
+                int te = nome.Port.CellsAt(take, 1);
                 int joined = 0;
                 if (te > 0) {
                     if (ts < pwidth) {

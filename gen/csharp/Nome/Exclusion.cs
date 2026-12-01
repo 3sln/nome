@@ -615,6 +615,295 @@ public static class Exclusion {
         }
         return ExRoundBand(@out, work, from, to, Lu.LuSub(bstart, margin), Lu.LuAdd(bend, margin), Lu.LuSub(istart, margin), Lu.LuAdd(iend, margin));
     }
+    internal static int ExPick(int covers, int lo, int hi, int which) {
+        // `which` 0 answers whether the band is covered at all, 1 its
+        // inline start, 2 its inline end -- three questions of one
+        // computation, because kin cannot answer two numbers and a caller
+        // here has no arena to answer them into.
+        if (which == 0) {
+            return covers;
+        }
+        if (which == 1) {
+            return lo;
+        }
+        return hi;
+    }
+    internal static int ExCeilQ(long a, int b) {
+        // `a / b` rounded UP, for a positive `b` -- `ex-ceil-div` rounds
+        // away from nought, which is down below it.
+        if (a < ((long) 0)) {
+            return (int) (a / ((long) b));
+        }
+        return ExCeilDiv(a, b);
+    }
+    internal static int ExReachInset(int y0, int y1, int na, int nb, int fa, int fb, int u) {
+        // How far one side of a box with corner shaping is pulled in at
+        // row `u`: the larger of its two corners' insets, as
+        // `ex-side-inset` reads a row.
+        return Lu.LuMax(ExInset(na, nb, Lu.LuSub(u, y0)), ExInset(fa, fb, Lu.LuSub(y1, u)));
+    }
+    internal static int ExReachD(int m, int from, int to, int u) {
+        // The disc's half-width at the band from row `u`, ceiled: `m` at
+        // a row inside the band, nothing from `m` away.
+        int d = Lu.LuMax(0, Lu.LuMax(Lu.LuSub(from, u), Lu.LuSub(u, to)));
+        if (d >= m) {
+            return 0;
+        }
+        return ExCeilRoot((((long) m) * ((long) m)) - (((long) d) * ((long) d)));
+    }
+    internal static int ExReachUp(int y0, int y1, int na, int nb, int fa, int fb, int m, int from, int to, int u) {
+        // 1 where the swept reach still RISES at row `u`. Its slope is the
+        // corner's -- `-(a/b) w / sqrt(b^2 - w^2)`, `w` the row's offset
+        // from the corner's centre -- plus the disc's, `q / sqrt(m^2 -
+        // q^2)`, `q` signed towards the band; multiplied through by the
+        // two roots and `b` it is `q b S2 - a w S1`, two products of three
+        // lengths, which an i64 holds. A root of nothing is a vertical
+        // tangent and decides alone.
+        int q = 0;
+        int a = 0;
+        int b = 0;
+        int w = 0;
+        if (u < from) {
+            q = Lu.LuSub(from, u);
+        }
+        if (u > to) {
+            q = Lu.LuSub(to, u);
+        }
+        int s1 = Lu.LuRoot((((long) m) * ((long) m)) - (((long) q) * ((long) q)));
+        if (s1 == 0) {
+            if (q > 0) {
+                return 1;
+            } else {
+                return 0;
+            }
+        }
+        if ((na > 0) && ((nb > 0) && (Lu.LuSub(u, y0) < nb))) {
+            a = na;
+            b = nb;
+            w = Lu.LuSub(Lu.LuSub(u, y0), nb);
+        } else if ((fa > 0) && ((fb > 0) && (Lu.LuSub(y1, u) < fb))) {
+            a = fa;
+            b = fb;
+            w = Lu.LuSub(u, Lu.LuSub(y1, fb));
+        }
+        if (b == 0) {
+            if (q > 0) {
+                return 1;
+            } else {
+                return 0;
+            }
+        }
+        int s2 = Lu.LuRoot((((long) b) * ((long) b)) - (((long) w) * ((long) w)));
+        if (s2 == 0) {
+            if (w < 0) {
+                return 1;
+            } else {
+                return 0;
+            }
+        }
+        if ((((((long) q) * ((long) b)) * ((long) s2)) - ((((long) a) * ((long) w)) * ((long) s1))) > ((long) 0)) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int ExReachHat(int y0, int y1, int na, int nb, int fa, int fb, int m, int from, int to, int u) {
+        // A bound on the reach over the unit interval `[u, u + 1]`: each
+        // term at whichever end it is larger.
+        return Lu.LuAdd(Lu.LuMax(0 - ExReachInset(y0, y1, na, nb, fa, fb, u), 0 - ExReachInset(y0, y1, na, nb, fa, fb, u + 1)), Lu.LuMax(ExReachD(m, from, to, u), ExReachD(m, from, to, u + 1)));
+    }
+    public static int ExSideReach(int edge, int dir, int y0, int y1, int na, int nb, int fa, int fb, int m, int from, int to) {
+        // How far one side of a box with corner shaping -- its edge at
+        // `edge`, outward along `dir` (1 for the inline end, -1 for the
+        // start), its near corner `na` across and `nb` down, its far one
+        // `fa` and `fb` -- reaches into the band once swept by `m`. The
+        // caller has asked whether it reaches at all; `m` is positive.
+        int lr = Lu.LuMax(y0, Lu.LuSub(from, m));
+        int hr = Lu.LuMin(y1, Lu.LuAdd(to, m));
+        if (lr >= hr) {
+            return Lu.LuAdd(edge, dir * Lu.LuAdd(0 - ExReachInset(y0, y1, na, nb, fa, fb, lr), ExReachD(m, from, to, lr)));
+        }
+        int lo = lr;
+        int hi = hr;
+        // THE FIRST ROW WHERE IT STOPS RISING, by bisection.
+        while (lo < hi) {
+            int mid = lo + ((hi - lo) / 2);
+            if (ExReachUp(y0, y1, na, nb, fa, fb, m, from, to, mid) == 1) {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        int best = 0 - 2147483647;
+        int k = lo - 2;
+        // THE UNIT INTERVALS EITHER SIDE OF IT, so that a slope sign
+        // the floored roots misjudged by a row still lands inside.
+        while (k <= (lo + 1)) {
+            if ((k >= lr) && (k < hr)) {
+                best = Lu.LuMax(best, ExReachHat(y0, y1, na, nb, fa, fb, m, from, to, k));
+            }
+            k += 1;
+        }
+        return Lu.LuAdd(edge, dir * best);
+    }
+    public static int ExRoundSpan(nome.Port.Cells radii, int x0, int y0, int x1, int y1, int m, int from, int to, int which) {
+        // A box with corner shaping -- `nome.radius`'s eight radii in
+        // `radii`, physical -- swept by `m`, as `ex-pick` asks. With no
+        // margin it is `ex-round-band`'s reading of a row; with one, each
+        // side is `ex-side-reach`, which is exact for a circular corner
+        // and an elliptical one alike, so neither is refused any more.
+        if (x0 > x1) {
+            return 0;
+        }
+        if (m <= 0) {
+            if (ExCovers(from, to, y0, y1) == 0) {
+                return 0;
+            }
+            int s = Lu.LuAdd(x0, ExSideInset(from, to, y0, y1, ExRadiusAt(radii, 0), ExRadiusAt(radii, 1), ExRadiusAt(radii, 6), ExRadiusAt(radii, 7)));
+            int e = Lu.LuSub(x1, ExSideInset(from, to, y0, y1, ExRadiusAt(radii, 2), ExRadiusAt(radii, 3), ExRadiusAt(radii, 4), ExRadiusAt(radii, 5)));
+            if (s > e) {
+                return 0;
+            }
+            return ExPick(1, s, e, which);
+        }
+        int d = 0;
+        if (to <= y0) {
+            d = Lu.LuSub(y0, to);
+        } else if (from >= y1) {
+            d = Lu.LuSub(from, y1);
+        }
+        if (d >= m) {
+            return 0;
+        }
+        if (which == 0) {
+            return 1;
+        }
+        if (which == 1) {
+            return ExSideReach(x0, -1, y0, y1, ExRadiusAt(radii, 0), ExRadiusAt(radii, 1), ExRadiusAt(radii, 6), ExRadiusAt(radii, 7), m, from, to);
+        }
+        return ExSideReach(x1, 1, y0, y1, ExRadiusAt(radii, 2), ExRadiusAt(radii, 3), ExRadiusAt(radii, 4), ExRadiusAt(radii, 5), m, from, to);
+    }
+    public static int ExOvalSweep(int cx, int cy, int rx, int ry, int m, int from, int to, int which) {
+        // An ellipse swept by `m`: the box `2rx` by `2ry` whose four
+        // corners are the ellipse's quarters and meet, read by the same
+        // two sides -- one function for both, because an ellipse IS that
+        // box.
+        if (rx < 0) {
+            return 0;
+        }
+        if (ry < 0) {
+            return 0;
+        }
+        int x0 = Lu.LuSub(cx, rx);
+        int x1 = Lu.LuAdd(cx, rx);
+        int y0 = Lu.LuSub(cy, ry);
+        int y1 = Lu.LuAdd(cy, ry);
+        int d = 0;
+        if (to <= y0) {
+            d = Lu.LuSub(y0, to);
+        } else if (from >= y1) {
+            d = Lu.LuSub(from, y1);
+        }
+        if (d >= m) {
+            return 0;
+        }
+        if (which == 0) {
+            return 1;
+        }
+        if (which == 1) {
+            return ExSideReach(x0, -1, y0, y1, rx, ry, rx, ry, m, from, to);
+        }
+        return ExSideReach(x1, 1, y0, y1, rx, ry, rx, ry, m, from, to);
+    }
+    internal static int ExNone() {
+        return 0 - 2147483647;
+    }
+    public static int ExSegHi(int ax, int ay, int bx, int by, int m, int from, int to) {
+        // How far right the segment `a b` swept by `m` reaches into the
+        // band, or `ex-none` where it does not reach it. Three parts,
+        // and the capsule is their union:
+        // 
+        //   the rows of the segment inside the band, at `x + m`;
+        //   a disc at either end;
+        //   the long side: rows below the band are best at
+        //   `u* = to + dx m / len`, where the capsule's side is the
+        //   segment's own line at `to` plus `m len / dy` -- when `u*` is on
+        //   the segment, otherwise the end disc already answered. Rows
+        //   above are the mirror, `from - |dx| m / len`.
+        // 
+        // EVERY TERM IS CEILED, so the answer is the capsule's or one unit
+        // past it; and the test for `u*` is one row lenient either way,
+        // because the closed form is never below the capsule.
+        int x0 = ax;
+        int y0 = ay;
+        int x1 = bx;
+        int y1 = by;
+        int best = ExNone();
+        if (y0 > y1) {
+            x0 = bx;
+            y0 = by;
+            x1 = ax;
+            y1 = ay;
+        }
+        if (Lu.LuMax(0, Lu.LuMax(Lu.LuSub(from, y1), Lu.LuSub(y0, to))) >= m) {
+            return ExNone();
+        }
+        int elo = Lu.LuMax(y0, from);
+        int ehi = Lu.LuMin(y1, to);
+        int dx = Lu.LuSub(x1, x0);
+        int dy = Lu.LuSub(y1, y0);
+        if (elo <= ehi) {
+            if (dy == 0) {
+                best = Lu.LuAdd(Lu.LuMax(x0, x1), m);
+            } else {
+                best = Lu.LuAdd(Lu.LuMax(Lu.LuAdd(x0, ExCeilQ(((long) dx) * ((long) Lu.LuSub(elo, y0)), dy)), Lu.LuAdd(x0, ExCeilQ(((long) dx) * ((long) Lu.LuSub(ehi, y0)), dy))), m);
+            }
+        }
+        int d0 = Lu.LuMax(0, Lu.LuMax(Lu.LuSub(from, y0), Lu.LuSub(y0, to)));
+        int d1 = Lu.LuMax(0, Lu.LuMax(Lu.LuSub(from, y1), Lu.LuSub(y1, to)));
+        if (d0 < m) {
+            best = Lu.LuMax(best, Lu.LuAdd(x0, ExEllipseHalf(m, m, d0)));
+        }
+        if (d1 < m) {
+            best = Lu.LuMax(best, Lu.LuAdd(x1, ExEllipseHalf(m, m, d1)));
+        }
+        if (dy > 0) {
+            int seglen = ExCeilRoot((((long) dx) * ((long) dx)) + (((long) dy) * ((long) dy)));
+            long ml = ((long) m) * ((long) seglen);
+            if (dx > 0) {
+                int ub = Lu.LuAdd(to, (int) ((((long) dx) * ((long) m)) / ((long) seglen)));
+                if ((ub >= (y0 - 1)) && (ub <= (y1 + 1))) {
+                    best = Lu.LuMax(best, Lu.LuAdd(x0, ExCeilQ((((long) dx) * ((long) Lu.LuSub(to, y0))) + ml, dy)));
+                }
+            }
+            if (dx < 0) {
+                int ua = Lu.LuSub(from, (int) ((((long) (0 - dx)) * ((long) m)) / ((long) seglen)));
+                if ((ua >= (y0 - 1)) && (ua <= (y1 + 1))) {
+                    best = Lu.LuMax(best, Lu.LuAdd(x0, ExCeilQ((((long) dx) * ((long) Lu.LuSub(from, y0))) + ml, dy)));
+                }
+            }
+        }
+        return best;
+    }
+    public static int ExSegReach(int ax, int ay, int bx, int by, int m, int from, int to, int which) {
+        // `ex-seg-hi` as `ex-pick` asks, the start side as the mirror
+        // image of the end side; `ex-none` where the segment's sweep does
+        // not reach the band.
+        if (which == 2) {
+            return ExSegHi(ax, ay, bx, by, m, from, to);
+        }
+        int h = ExSegHi(0 - ax, ay, 0 - bx, by, m, from, to);
+        if (h == ExNone()) {
+            if (which == 0) {
+                return 0;
+            } else {
+                return ExNone();
+            }
+        }
+        if (which == 0) {
+            return 1;
+        }
+        return 0 - h;
+    }
     public static int ExFnBox() {
         return 0;
     }
@@ -629,6 +918,9 @@ public static class Exclusion {
     }
     public static int ExFnPolygon() {
         return 4;
+    }
+    public static int ExFnPath() {
+        return 5;
     }
     public static int ExRefContent() {
         return 0;
@@ -1001,18 +1293,117 @@ public static class Exclusion {
         }
         return ExPosition(b, toks, p + 1, end, ctx, prog, ops, stack, @out);
     }
+    internal static int ExCornerPick(int c, int n) {
+        // Which of `n` written radii corner `c` takes -- `border-radius`'s
+        // shorthand: one is every corner, two are top-left and
+        // bottom-right then the other two, three give bottom-left the
+        // second.
+        if (c < n) {
+            return c;
+        }
+        if ((c % 2) < n) {
+            return c % 2;
+        }
+        return 0;
+    }
+    internal static int ExNegative(nome.Port.Cells pairs, int k) {
+        // Whether pair `k` is a negative length -- `border-radius` refuses
+        // one. A `calc()` that mixes signs is not judged here.
+        int pct = nome.Port.CellsAt(pairs, k * 2);
+        int add = nome.Port.CellsAt(pairs, (k * 2) + 1);
+        if ((pct <= 0) && (add < 0)) {
+            return 1;
+        }
+        if ((pct < 0) && (add <= 0)) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int ExRoundRadii(byte[] b, nome.Port.Cells toks, int i, int end, nome.Port.Cells ctx, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells @out) {
+        // `round <'border-radius'>` after `inset()`'s insets (D1410): one
+        // to four radii across, an optional `/` and one to four down,
+        // pushed expanded as eight pairs in `nome.radius`'s order --
+        // top-left across and down, top-right, bottom-right, bottom-left.
+        // Down takes across where no `/` gave it. Answers 1, or nought.
+        nome.Port.Cells xs = nome.Port.NewCells();
+        nome.Port.Cells ys = nome.Port.NewCells();
+        int slash = 0;
+        int p = ExNext(toks, i, end);
+        while (p < end) {
+            if (ExTk(toks, p) == Csstokens.CtDelim()) {
+                if ((slash == 1) || (nome.Port.BlobU8(b, ExTat(toks, p)) != 47)) {
+                    return 0;
+                }
+                slash = 1;
+                p = ExNext(toks, p + 1, end);
+            } else {
+                if (slash == 0) {
+                    p = ExLp(b, toks, p, end, ctx, prog, ops, stack, xs);
+                } else {
+                    p = ExLp(b, toks, p, end, ctx, prog, ops, stack, ys);
+                }
+                if (p < 0) {
+                    return 0;
+                }
+                p = ExNext(toks, p, end);
+            }
+        }
+        int nx = nome.Port.CellsLen(xs) / 2;
+        int ny = nome.Port.CellsLen(ys) / 2;
+        int c = 0;
+        if ((nx == 0) || (nx > 4)) {
+            return 0;
+        }
+        if ((slash == 1) && (ny == 0)) {
+            return 0;
+        }
+        if (ny > 4) {
+            return 0;
+        }
+        while (c < nx) {
+            if (ExNegative(xs, c) == 1) {
+                return 0;
+            }
+            c += 1;
+        }
+        c = 0;
+        while (c < ny) {
+            if (ExNegative(ys, c) == 1) {
+                return 0;
+            }
+            c += 1;
+        }
+        c = 0;
+        while (c < 4) {
+            int ix = ExCornerPick(c, nx);
+            nome.Port.CellsPush(@out, nome.Port.CellsAt(xs, ix * 2));
+            nome.Port.CellsPush(@out, nome.Port.CellsAt(xs, (ix * 2) + 1));
+            if (ny == 0) {
+                nome.Port.CellsPush(@out, nome.Port.CellsAt(xs, ix * 2));
+                nome.Port.CellsPush(@out, nome.Port.CellsAt(xs, (ix * 2) + 1));
+            } else {
+                int iy = ExCornerPick(c, ny);
+                nome.Port.CellsPush(@out, nome.Port.CellsAt(ys, iy * 2));
+                nome.Port.CellsPush(@out, nome.Port.CellsAt(ys, (iy * 2) + 1));
+            }
+            c += 1;
+        }
+        return 1;
+    }
     internal static int ExInsetArgs(byte[] b, nome.Port.Cells toks, int i, int end, nome.Port.Cells ctx, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells @out) {
         // `inset()`: one to four lengths, `margin`'s way -- top, right,
         // bottom, left, each missing one its opposite's -- and an optional
-        // `round`, read past and not kept (see above).
+        // `round <'border-radius'>` (D1410), whose eight radii follow.
         int @base = nome.Port.CellsLen(@out);
         int got = 0;
+        int rounded = -1;
         int p = ExNext(toks, i, end);
         int going = 1;
         while (going == 1) {
             if (p < end) {
                 if (ExTk(toks, p) == Csstokens.CtIdent()) {
                     if (ExKw(b, ExTat(toks, p), ExTspan(toks, p), 5, 114, 111, 117, 110) == 1) {
+                        rounded = p + 1;
                         going = 0;
                     } else {
                         return 0;
@@ -1048,6 +1439,84 @@ public static class Exclusion {
         if (got < 4) {
             nome.Port.CellsPush(@out, nome.Port.CellsAt(@out, @base + 2));
             nome.Port.CellsPush(@out, nome.Port.CellsAt(@out, @base + 3));
+        }
+        if (rounded >= 0) {
+            return ExRoundRadii(b, toks, rounded, end, ctx, prog, ops, stack, @out);
+        }
+        return 1;
+    }
+    internal static int ExBoxArgs(byte[] b, nome.Port.Cells toks, int i, int end, int which, nome.Port.Cells ctx, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells @out) {
+        // `rect()` (`which` 0) and `xywh()` (1), §3.1's other two
+        // rectangles, READ AS THE `inset()` THEY ARE (D1410): four pairs,
+        // top right bottom left, then the same optional `round`. A pair
+        // holds a percentage and a length, so `100% - r` is a pair too:
+        // 
+        //   rect(t r b l)    inset(t, 100% - r, 100% - b, l), `auto` the
+        //                    reference box's own edge
+        //   xywh(x y w h)    inset(y, 100% - x - w, 100% - y - h, x)
+        // 
+        // Four values exactly; `xywh()`'s width and height may not be
+        // negative.
+        nome.Port.Cells v = nome.Port.NewCells();
+        int got = 0;
+        int rounded = -1;
+        int p = ExNext(toks, i, end);
+        while (p < end) {
+            if ((ExTk(toks, p) == Csstokens.CtIdent()) && (ExKw(b, ExTat(toks, p), ExTspan(toks, p), 5, 114, 111, 117, 110) == 1)) {
+                rounded = p + 1;
+                p = end;
+            } else {
+                if (got >= 4) {
+                    return 0;
+                }
+                if ((which == 0) && ((ExTk(toks, p) == Csstokens.CtIdent()) && (ExKw(b, ExTat(toks, p), ExTspan(toks, p), 4, 97, 117, 116, 111) == 1))) {
+                    if ((got == 1) || (got == 2)) {
+                        nome.Port.CellsPush(v, 6400);
+                    } else {
+                        nome.Port.CellsPush(v, 0);
+                    }
+                    nome.Port.CellsPush(v, 0);
+                    p += 1;
+                } else {
+                    p = ExLp(b, toks, p, end, ctx, prog, ops, stack, v);
+                }
+                if (p < 0) {
+                    return 0;
+                }
+                got += 1;
+                p = ExNext(toks, p, end);
+            }
+        }
+        if (got != 4) {
+            return 0;
+        }
+        if (which == 0) {
+            nome.Port.CellsPush(@out, nome.Port.CellsAt(v, 0));
+            nome.Port.CellsPush(@out, nome.Port.CellsAt(v, 1));
+            nome.Port.CellsPush(@out, 6400 - nome.Port.CellsAt(v, 2));
+            nome.Port.CellsPush(@out, 0 - nome.Port.CellsAt(v, 3));
+            nome.Port.CellsPush(@out, 6400 - nome.Port.CellsAt(v, 4));
+            nome.Port.CellsPush(@out, 0 - nome.Port.CellsAt(v, 5));
+            nome.Port.CellsPush(@out, nome.Port.CellsAt(v, 6));
+            nome.Port.CellsPush(@out, nome.Port.CellsAt(v, 7));
+        } else {
+            if (ExNegative(v, 2) == 1) {
+                return 0;
+            }
+            if (ExNegative(v, 3) == 1) {
+                return 0;
+            }
+            nome.Port.CellsPush(@out, nome.Port.CellsAt(v, 2));
+            nome.Port.CellsPush(@out, nome.Port.CellsAt(v, 3));
+            nome.Port.CellsPush(@out, (6400 - nome.Port.CellsAt(v, 0)) - nome.Port.CellsAt(v, 4));
+            nome.Port.CellsPush(@out, (0 - nome.Port.CellsAt(v, 1)) - nome.Port.CellsAt(v, 5));
+            nome.Port.CellsPush(@out, (6400 - nome.Port.CellsAt(v, 2)) - nome.Port.CellsAt(v, 6));
+            nome.Port.CellsPush(@out, (0 - nome.Port.CellsAt(v, 3)) - nome.Port.CellsAt(v, 7));
+            nome.Port.CellsPush(@out, nome.Port.CellsAt(v, 0));
+            nome.Port.CellsPush(@out, nome.Port.CellsAt(v, 1));
+        }
+        if (rounded >= 0) {
+            return ExRoundRadii(b, toks, rounded, end, ctx, prog, ops, stack, @out);
         }
         return 1;
     }
@@ -1101,6 +1570,70 @@ public static class Exclusion {
         }
         return 1;
     }
+    internal static int ExPathArgs(byte[] b, nome.Port.Cells toks, int i, int end, nome.Port.Cells @out) {
+        // `path()` (D1410): an optional fill rule and a comma, then one
+        // string of SVG path data, pushed as the rule (1 for `evenodd`)
+        // and the ops `sp-parse` makes of it -- Q10 pixels in the
+        // reference box, every arc and quadratic already a cubic. A path
+        // the grammar refuses is not read, whole, as SVG's `d` is not.
+        int p = ExNext(toks, i, end);
+        int rule = 0;
+        if (p >= end) {
+            return 0;
+        }
+        if (ExTk(toks, p) == Csstokens.CtIdent()) {
+            if (ExKw(b, ExTat(toks, p), ExTspan(toks, p), 7, 101, 118, 101, 110) == 1) {
+                rule = 1;
+            } else if (ExKw(b, ExTat(toks, p), ExTspan(toks, p), 7, 110, 111, 110, 122) == 0) {
+                return 0;
+            }
+            p = ExNext(toks, p + 1, end);
+            if (p >= end) {
+                return 0;
+            }
+            if (ExTk(toks, p) != Csstokens.CtComma()) {
+                return 0;
+            }
+            p = ExNext(toks, p + 1, end);
+        }
+        if (p >= end) {
+            return 0;
+        }
+        if (ExTk(toks, p) != Csstokens.CtString()) {
+            return 0;
+        }
+        if (ExNext(toks, p + 1, end) < end) {
+            return 0;
+        }
+        int at = ExTat(toks, p);
+        int span = ExTspan(toks, p);
+        int stop = at + span;
+        nome.Port.Bytes raw = nome.Port.NewBytes();
+        nome.Port.Cells ops = nome.Port.NewCells();
+        if (span > 1) {
+            if (nome.Port.BlobU8(b, stop - 1) == nome.Port.BlobU8(b, at)) {
+                stop -= 1;
+            }
+        }
+        int k = at + 1;
+        while (k < stop) {
+            nome.Port.BytesPush(raw, Csstokens.NameCp(b, k, stop));
+            k = Csstokens.NameNext(b, k, stop);
+        }
+        if (Svgpath.SpParse(nome.Port.BytesBlob(raw), ops, 16) == 0) {
+            return 0;
+        }
+        if (nome.Port.CellsLen(ops) == 0) {
+            return 0;
+        }
+        nome.Port.CellsPush(@out, rule);
+        int q = 0;
+        while (q < nome.Port.CellsLen(ops)) {
+            nome.Port.CellsPush(@out, nome.Port.CellsAt(ops, q));
+            q += 1;
+        }
+        return 1;
+    }
     internal static int ExRefWord(byte[] b, int at, int span) {
         // Which `<shape-box>` a word is, or -1.
         if (ExKw(b, at, span, 10, 109, 97, 114, 103) == 1) {
@@ -1131,6 +1664,15 @@ public static class Exclusion {
         }
         if (ExKw(b, at, span, 8, 112, 111, 108, 121) == 1) {
             return ExFnPolygon();
+        }
+        if (ExKw(b, at, span, 5, 112, 97, 116, 104) == 1) {
+            return ExFnPath();
+        }
+        if (ExKw(b, at, span, 5, 114, 101, 99, 116) == 1) {
+            return 6;
+        }
+        if (ExKw(b, at, span, 5, 120, 121, 119, 104) == 1) {
+            return 7;
         }
         return -1;
     }
@@ -1186,9 +1728,20 @@ public static class Exclusion {
                         if (which == ExFnPolygon()) {
                             ok = ExPolygonArgs(b, toks, i + 1, shut, ctx, prog, ops, stack, @out);
                         }
+                        if (which == ExFnPath()) {
+                            ok = ExPathArgs(b, toks, i + 1, shut, @out);
+                        }
+                        if (which >= 6) {
+                            ok = ExBoxArgs(b, toks, i + 1, shut, which - 6, ctx, prog, ops, stack, @out);
+                        }
                     }
                     if (ok == 1) {
                         shapefn = which;
+                        // `rect()` and `xywh()` are written as the
+                        // `inset()` they are.
+                        if (which >= 6) {
+                            shapefn = ExFnInset();
+                        }
                         after = shut + 1;
                     }
                 }
@@ -1237,19 +1790,6 @@ public static class Exclusion {
     }
     internal static int ExVal(nome.Port.Cells shapes, int at, int k) {
         return nome.Port.CellsAt(shapes, (at + ExRecHead()) + k);
-    }
-    internal static int ExPick(int covers, int lo, int hi, int which) {
-        // `which` 0 answers whether the band is covered at all, 1 its
-        // inline start, 2 its inline end -- three questions of one
-        // computation, because kin cannot answer two numbers and a caller
-        // here has no arena to answer them into.
-        if (which == 0) {
-            return covers;
-        }
-        if (which == 1) {
-            return lo;
-        }
-        return hi;
     }
     public static int ExRectSpan(int x0, int y0, int x1, int y1, int m, int from, int to, int which) {
         // A rectangle swept by a disc of radius `m` -- §6.3's margin on a
@@ -1343,6 +1883,135 @@ public static class Exclusion {
         }
         return ExPick(any, lo, hi, which);
     }
+    internal static int ExPolySweep(nome.Port.Cells shapes, int at, int rx, int ry, int rw, int rh, int m, int from, int to, int which) {
+        // A polygon record swept by `m` (D1410): every edge's capsule,
+        // unioned -- `ex-seg-reach` over the edges. The polygon's own
+        // rows need nothing more, because its extremes in any slab are on
+        // an edge and an edge's in-band rows are already its capsule's.
+        int n = ExRecAt(shapes, at, ExRecCount()) / 4;
+        int best = ExNone();
+        int any = 0;
+        int e = 0;
+        if (n < 2) {
+            return 0;
+        }
+        while (e < n) {
+            int nx = (e + 1) % n;
+            int x0 = ExVx(shapes, at, e, rx, rw);
+            int y0 = ExVy(shapes, at, e, ry, rh);
+            int x1 = ExVx(shapes, at, nx, rx, rw);
+            int y1 = ExVy(shapes, at, nx, ry, rh);
+            if (which == 0) {
+                if (ExSegReach(x0, y0, x1, y1, m, from, to, 0) == 1) {
+                    return 1;
+                }
+            }
+            if (which == 1) {
+                int v = ExSegReach(x0, y0, x1, y1, m, from, to, 1);
+                if (v != ExNone()) {
+                    if (any == 0) {
+                        best = v;
+                        any = 1;
+                    } else {
+                        best = Lu.LuMin(best, v);
+                    }
+                }
+            }
+            if (which == 2) {
+                int v = ExSegReach(x0, y0, x1, y1, m, from, to, 2);
+                if (v != ExNone()) {
+                    best = Lu.LuMax(best, v);
+                    any = 1;
+                }
+            }
+            e += 1;
+        }
+        if (which == 0) {
+            return 0;
+        }
+        return best;
+    }
+    public static int ExPathSpan(nome.Port.Cells geo, int m, int from, int to, int which) {
+        // A flattened `path()` (`ex-rec-prepare`): cell 0 the flattening's
+        // slack in LayoutUnits, then segments of four cells, x y x y. The
+        // band is read `slack` wider either way and the answer outset by
+        // it, because every point of the curve is within `slack` of its
+        // chord in both coordinates -- a line path has none, and is the
+        // polygon exactly. Without a margin it is `ex-polygon-band`'s walk
+        // over the segments (the fill rule cannot move an extreme: every
+        // edge borders the filled area under either rule); with one it is
+        // the capsules' union.
+        if (nome.Port.CellsLen(geo) < 5) {
+            return 0;
+        }
+        int s = nome.Port.CellsAt(geo, 0);
+        int f = Lu.LuSub(from, s);
+        int t = Lu.LuAdd(to, s);
+        int n = (nome.Port.CellsLen(geo) - 1) / 4;
+        int lo = 0;
+        int hi = 0;
+        int any = 0;
+        int g = 0;
+        if (m <= 0) {
+            int bs = nome.Port.CellsAt(geo, 2);
+            int be = nome.Port.CellsAt(geo, 2);
+            while (g < n) {
+                bs = Lu.LuMin(bs, Lu.LuMin(nome.Port.CellsAt(geo, (g * 4) + 2), nome.Port.CellsAt(geo, (g * 4) + 4)));
+                be = Lu.LuMax(be, Lu.LuMax(nome.Port.CellsAt(geo, (g * 4) + 2), nome.Port.CellsAt(geo, (g * 4) + 4)));
+                g += 1;
+            }
+            if (ExCovers(f, t, bs, be) == 0) {
+                return 0;
+            }
+            g = 0;
+            while (g < n) {
+                int x0 = nome.Port.CellsAt(geo, (g * 4) + 1);
+                int y0 = nome.Port.CellsAt(geo, (g * 4) + 2);
+                int x1 = nome.Port.CellsAt(geo, (g * 4) + 3);
+                int y1 = nome.Port.CellsAt(geo, (g * 4) + 4);
+                int elo = Lu.LuMax(Lu.LuMin(y0, y1), f);
+                int ehi = Lu.LuMin(Lu.LuMax(y0, y1), t);
+                if (elo <= ehi) {
+                    int ai = ExEdgeAt(y0, x0, y1, x1, elo);
+                    int bi = ExEdgeAt(y0, x0, y1, x1, ehi);
+                    if (y0 == y1) {
+                        ai = x0;
+                        bi = x1;
+                    }
+                    if (any == 0) {
+                        lo = Lu.LuMin(ai, bi);
+                        hi = Lu.LuMax(ai, bi);
+                        any = 1;
+                    } else {
+                        lo = Lu.LuMin(lo, Lu.LuMin(ai, bi));
+                        hi = Lu.LuMax(hi, Lu.LuMax(ai, bi));
+                    }
+                }
+                g += 1;
+            }
+            return ExPick(any, Lu.LuSub(lo, s), Lu.LuAdd(hi, s), which);
+        }
+        while (g < n) {
+            int x0 = nome.Port.CellsAt(geo, (g * 4) + 1);
+            int y0 = nome.Port.CellsAt(geo, (g * 4) + 2);
+            int x1 = nome.Port.CellsAt(geo, (g * 4) + 3);
+            int y1 = nome.Port.CellsAt(geo, (g * 4) + 4);
+            if (ExSegReach(x0, y0, x1, y1, m, f, t, 0) == 1) {
+                int a = ExSegReach(x0, y0, x1, y1, m, f, t, 1);
+                int b = ExSegReach(x0, y0, x1, y1, m, f, t, 2);
+                if (any == 0) {
+                    lo = a;
+                    hi = b;
+                    any = 1;
+                } else {
+                    lo = Lu.LuMin(lo, a);
+                    hi = Lu.LuMax(hi, b);
+                }
+            }
+            g += 1;
+        }
+        return ExPick(any, Lu.LuSub(lo, s), Lu.LuAdd(hi, s), which);
+    }
     internal static int ExAxisRadius(int mode, int pct, int add, int basis, int c, int lo, int hi) {
         // One radius of an ellipse along one axis: §3.1's `closest-side`
         // and `farthest-side` measure from the centre to the reference
@@ -1358,52 +2027,334 @@ public static class Exclusion {
         }
         return ExRes(pct, add, basis);
     }
-    public static int ExRecSpan(nome.Port.Cells shapes, int at, int rx, int ry, int rw, int rh, int from, int to, int which) {
+    internal static int ExInsetEdge(nome.Port.Cells shapes, int at, int rw, int rh, int k) {
+        // Inset `k` of an `inset()` record -- 0 top, 1 right, 2 bottom, 3
+        // left -- against a `rw` by `rh` reference box, after the crossing
+        // reduction below.
+        // 
+        // INSETS THAT CROSS ARE REDUCED UNTIL THEY MEET (§3.1: `a pair of
+        // insets in either dimension that add up to more than the used
+        // dimension ... use the CSS Backgrounds 3 §4.5 Overlapping Curves
+        // rules to proportionally reduce the inset effect to 100%`), as
+        // `cp-inset` does for a clip -- so two that meet across leave a
+        // VERTICAL LINE, which still narrows (§2), and two that meet down
+        // leave a horizontal one, which is empty.
+        int t = ExRes(ExVal(shapes, at, 0), ExVal(shapes, at, 1), rh);
+        int r = ExRes(ExVal(shapes, at, 2), ExVal(shapes, at, 3), rw);
+        int bt = ExRes(ExVal(shapes, at, 4), ExVal(shapes, at, 5), rh);
+        int l = ExRes(ExVal(shapes, at, 6), ExVal(shapes, at, 7), rw);
+        if (Lu.LuAdd(l, r) > rw) {
+            if (Lu.LuAdd(l, r) > 0) {
+                l = Lu.LuScale(l, rw, Lu.LuAdd(l, r));
+                r = Lu.LuSub(rw, l);
+            }
+        }
+        if (Lu.LuAdd(t, bt) > rh) {
+            if (Lu.LuAdd(t, bt) > 0) {
+                t = Lu.LuScale(t, rh, Lu.LuAdd(t, bt));
+                bt = Lu.LuSub(rh, t);
+            }
+        }
+        if (k == 0) {
+            return t;
+        }
+        if (k == 1) {
+            return r;
+        }
+        if (k == 2) {
+            return bt;
+        }
+        return l;
+    }
+    internal static int ExQ10(int v) {
+        // A Q10 pixel coordinate in LayoutUnits, rounded half away.
+        if (v < 0) {
+            return 0 - (((0 - v) + 8) / 16);
+        }
+        return (v + 8) / 16;
+    }
+    internal static int ExOff16(int v) {
+        // 1 where a Q10 coordinate is not a whole LayoutUnit.
+        if ((v % 16) == 0) {
+            return 0;
+        }
+        return 1;
+    }
+    internal static int ExPushSeg(nome.Port.Cells @out, int rx, int ry, int x0, int y0, int x1, int y1) {
+        // One segment, Q10 in and LayoutUnits out; answers 1 where a
+        // coordinate was rounded.
+        nome.Port.CellsPush(@out, Lu.LuAdd(rx, ExQ10(x0)));
+        nome.Port.CellsPush(@out, Lu.LuAdd(ry, ExQ10(y0)));
+        nome.Port.CellsPush(@out, Lu.LuAdd(rx, ExQ10(x1)));
+        nome.Port.CellsPush(@out, Lu.LuAdd(ry, ExQ10(y1)));
+        return Lu.LuMax(Lu.LuMax(ExOff16(x0), ExOff16(y0)), Lu.LuMax(ExOff16(x1), ExOff16(y1)));
+    }
+    internal static int ExAbs64(long v) {
+        if (v < ((long) 0)) {
+            return (int) (((long) 0) - v);
+        }
+        return (int) v;
+    }
+    internal static int ExFlatCubic(nome.Port.Cells @out, int rx, int ry, int x0, int y0, int x1, int y1, int x2, int y2, int x3, int y3, int depth) {
+        // A cubic as chords, halved until each is FLAT: the curve is
+        // within `3/4 max(|P1 - (2P0 + P3)/3|, |P2 - (P0 + 2P3)/3|)` of
+        // its chord at the same parameter, in each coordinate -- the
+        // chord is the cubic whose controls are those two points. Answers
+        // the worst such bound over the chords, in Q10, so the caller can
+        // read the band that much wider. A LayoutUnit, or the tenth
+        // halving, whichever comes first.
+        int d = Lu.LuMax(Lu.LuMax(ExAbs64(((((long) 3) * ((long) x1)) - (((long) 2) * ((long) x0))) - ((long) x3)), ExAbs64(((((long) 3) * ((long) y1)) - (((long) 2) * ((long) y0))) - ((long) y3))), Lu.LuMax(ExAbs64(((((long) 3) * ((long) x2)) - ((long) x0)) - (((long) 2) * ((long) x3))), ExAbs64(((((long) 3) * ((long) y2)) - ((long) y0)) - (((long) 2) * ((long) y3)))));
+        if ((d <= 64) || (depth >= 10)) {
+            ExPushSeg(@out, rx, ry, x0, y0, x3, y3);
+            return (d / 4) + 1;
+        }
+        int ax = (x0 + x1) / 2;
+        int ay = (y0 + y1) / 2;
+        int bx = (x1 + x2) / 2;
+        int by = (y1 + y2) / 2;
+        int cx = (x2 + x3) / 2;
+        int cy = (y2 + y3) / 2;
+        int dx = (ax + bx) / 2;
+        int dy = (ay + by) / 2;
+        int ex2 = (bx + cx) / 2;
+        int ey2 = (by + cy) / 2;
+        int fx = (dx + ex2) / 2;
+        int fy = (dy + ey2) / 2;
+        int left = ExFlatCubic(@out, rx, ry, x0, y0, ax, ay, dx, dy, fx, fy, depth + 1);
+        int right = ExFlatCubic(@out, rx, ry, fx, fy, ex2, ey2, cx, cy, x3, y3, depth + 1);
+        return Lu.LuMax(left, right);
+    }
+    internal static int ExPrepPath(nome.Port.Cells shapes, int at, int rx, int ry, nome.Port.Cells @out) {
+        // A path record's ops as segments in the band's frame, every
+        // subpath closed -- a fill closes an open one -- with the slack
+        // in cell 0: the cubics' worst chord bound and two units for their
+        // halving and the arcs' fit, a unit where a point was rounded to
+        // LayoutUnits, and nothing for a path of whole-unit lines.
+        nome.Port.CellsDrop(@out, 0);
+        nome.Port.CellsPush(@out, 0);
+        int n = ExRecAt(shapes, at, ExRecCount());
+        int k = 1;
+        int cx = 0;
+        int cy = 0;
+        int sx = 0;
+        int sy = 0;
+        int open = 0;
+        int curve = 0;
+        int off = 0;
+        while ((k + 1) < n) {
+            int op = ExVal(shapes, at, k);
+            int cnt = ExVal(shapes, at, k + 1);
+            if (op == 1) {
+                if (open == 1) {
+                    if ((cx != sx) || (cy != sy)) {
+                        off = Lu.LuMax(off, ExPushSeg(@out, rx, ry, cx, cy, sx, sy));
+                    }
+                }
+                cx = ExVal(shapes, at, k + 2);
+                cy = ExVal(shapes, at, k + 3);
+                sx = cx;
+                sy = cy;
+                open = 1;
+            }
+            if (op == 2) {
+                int x = ExVal(shapes, at, k + 2);
+                int y = ExVal(shapes, at, k + 3);
+                off = Lu.LuMax(off, ExPushSeg(@out, rx, ry, cx, cy, x, y));
+                cx = x;
+                cy = y;
+            }
+            if (op == 3) {
+                int x = ExVal(shapes, at, k + 6);
+                int y = ExVal(shapes, at, k + 7);
+                curve = Lu.LuMax(curve, ExFlatCubic(@out, rx, ry, cx, cy, ExVal(shapes, at, k + 2), ExVal(shapes, at, k + 3), ExVal(shapes, at, k + 4), ExVal(shapes, at, k + 5), x, y, 0));
+                cx = x;
+                cy = y;
+            }
+            if (op == 4) {
+                if ((cx != sx) || (cy != sy)) {
+                    off = Lu.LuMax(off, ExPushSeg(@out, rx, ry, cx, cy, sx, sy));
+                }
+                cx = sx;
+                cy = sy;
+            }
+            k = (k + 2) + cnt;
+        }
+        if (open == 1) {
+            if ((cx != sx) || (cy != sy)) {
+                off = Lu.LuMax(off, ExPushSeg(@out, rx, ry, cx, cy, sx, sy));
+            }
+        }
+        int slack = off;
+        if (curve > 0) {
+            slack = (slack + ((curve + 15) / 16)) + 2;
+        }
+        nome.Port.CellsSet(@out, 0, slack);
+        return 0;
+    }
+    internal static int ExGrow(int r, int m) {
+        // §5's `margin-box` corner: `max(r + m, 0)` where the margin is
+        // nothing or less, and css-backgrounds-3's sharpened growth --
+        // `rd-grow`, the cubic and all -- where it is more.
+        if (m > 0) {
+            return Radius.RdGrow(r, m);
+        }
+        return Radius.RdInner(r, 0 - m);
+    }
+    internal static int ExMarginSide(int j) {
+        // Which margin radius `j` of the eight grows by, as an index of
+        // `frame`: across takes the left or right, down the top or bottom,
+        // corners top-left, top-right, bottom-right, bottom-left.
+        if (j == 0) {
+            return 0;
+        }
+        if (j == 1) {
+            return 1;
+        }
+        if (j == 2) {
+            return 2;
+        }
+        if (j == 3) {
+            return 1;
+        }
+        if (j == 4) {
+            return 2;
+        }
+        if (j == 5) {
+            return 3;
+        }
+        if (j == 6) {
+            return 0;
+        }
+        return 3;
+    }
+    public static int ExRecPrepare(nome.Port.Cells shapes, int at, int rx, int ry, int rw, int rh, int bw, int bh, nome.Port.Cells frame, nome.Port.Cells @out) {
+        // What record `at` needs once its reference box is known, made
+        // ONCE per float rather than once per band (D1410): `ex-rec-span`
+        // reads it as `geo`. `frame` is twelve thicknesses, physical --
+        // the margins, then the borders, then the paddings, each left top
+        // right bottom -- and `bw` by `bh` the border box.
+        // 
+        //   a box value  its eight corner radii for its reference box: the
+        //                border box's used ones (§4.5), stepped in by the
+        //                border and the padding (`rd-step`), or grown by
+        //                the margin (§5, `ex-grow`)
+        //   inset round  eight radii, percentages of the REFERENCE box
+        //                (§3: `all the lengths expressed in percentages
+        //                are resolved from the used dimensions of the
+        //                reference box`), reduced against the rectangle
+        //   path         its segments (`ex-prep-path`)
+        // 
+        // Anything else leaves `out` empty.
+        nome.Port.CellsDrop(@out, 0);
+        int shapefn = ExRecAt(shapes, at, ExRecFn());
+        int n = ExRecAt(shapes, at, ExRecCount());
+        nome.Port.Cells raw = nome.Port.NewCells();
+        nome.Port.Cells used = nome.Port.NewCells();
+        if (shapefn == ExFnPath()) {
+            return ExPrepPath(shapes, at, rx, ry, @out);
+        }
+        if ((shapefn == ExFnInset()) && (n >= 24)) {
+            int iw = Lu.LuMax(0, Lu.LuSub(Lu.LuSub(rw, ExInsetEdge(shapes, at, rw, rh, 3)), ExInsetEdge(shapes, at, rw, rh, 1)));
+            int ih = Lu.LuMax(0, Lu.LuSub(Lu.LuSub(rh, ExInsetEdge(shapes, at, rw, rh, 0)), ExInsetEdge(shapes, at, rw, rh, 2)));
+            int j = 0;
+            while (j < 8) {
+                int basis = rw;
+                if ((j % 2) == 1) {
+                    basis = rh;
+                }
+                nome.Port.CellsPush(raw, 0);
+                nome.Port.CellsPush(raw, ExRes(ExVal(shapes, at, 8 + (j * 2)), ExVal(shapes, at, 9 + (j * 2)), basis));
+                j += 1;
+            }
+            return Radius.RdUsed(@out, raw, iw, ih);
+        }
+        if ((shapefn == ExFnBox()) && (n >= 16)) {
+            int refkind = ExRecAt(shapes, at, ExRecRef());
+            int j = 0;
+            while (j < 16) {
+                nome.Port.CellsPush(raw, ExVal(shapes, at, j));
+                j += 1;
+            }
+            Radius.RdUsed(used, raw, bw, bh);
+            if (refkind == ExRefBorder()) {
+                j = 0;
+                while (j < 8) {
+                    nome.Port.CellsPush(@out, nome.Port.CellsAt(used, j));
+                    j += 1;
+                }
+                return 0;
+            }
+            if (refkind == ExRefMargin()) {
+                nome.Port.CellsDrop(raw, 0);
+                j = 0;
+                while (j < 8) {
+                    nome.Port.CellsPush(raw, 0);
+                    nome.Port.CellsPush(raw, ExGrow(nome.Port.CellsAt(used, j), nome.Port.CellsAt(frame, ExMarginSide(j))));
+                    j += 1;
+                }
+                return Radius.RdUsed(@out, raw, rw, rh);
+            }
+            Radius.RdStep(raw, used, nome.Port.CellsAt(frame, 5), nome.Port.CellsAt(frame, 6), nome.Port.CellsAt(frame, 7), nome.Port.CellsAt(frame, 4));
+            if (refkind == ExRefPadding()) {
+                j = 0;
+                while (j < 8) {
+                    nome.Port.CellsPush(@out, nome.Port.CellsAt(raw, j));
+                    j += 1;
+                }
+                return 0;
+            }
+            return Radius.RdStep(@out, raw, nome.Port.CellsAt(frame, 9), nome.Port.CellsAt(frame, 10), nome.Port.CellsAt(frame, 11), nome.Port.CellsAt(frame, 8));
+        }
+        return 0;
+    }
+    internal static int ExGeoRound(nome.Port.Cells geo) {
+        // Whether `ex-rec-prepare` left a box any rounding to read.
+        if (nome.Port.CellsLen(geo) < 8) {
+            return 0;
+        }
+        int k = 0;
+        while (k < 8) {
+            if (nome.Port.CellsAt(geo, k) > 0) {
+                return 1;
+            }
+            k += 1;
+        }
+        return 0;
+    }
+    public static int ExRecSpan(nome.Port.Cells shapes, int at, nome.Port.Cells geo, int rx, int ry, int rw, int rh, int from, int to, int which) {
         // The float area record `at` describes over the band, as
         // `ex-pick` asks -- its reference box at (`rx`, `ry`), `rw` by
         // `rh`, in whatever frame the band is in, and BEFORE §2's clip and
-        // take, which `ex-rec-taken` adds.
+        // take, which `ex-rec-taken` adds. `geo` is what
+        // `ex-rec-prepare` made of the record for that box once: the
+        // corner radii of a box value or an `inset() round`, a path's
+        // segments.
         // 
         // THE MARGIN IS EXACT WHERE §6.3's SWEEP IS A SHAPE OF THE SAME
-        // FAMILY: a circle of `r + m`, a rectangle with corners of `m`
-        // (`ex-margin-exact`). For an ELLIPSE and a POLYGON it is a BOUND:
-        // a point within `m` of the shape is in a row within `m` of the
-        // band and within `m` across of the shape there, so the band of the
-        // shape over `[from - m, to + m]` outset by `m` holds the sweep. It
-        // is exact at the shape's widest rows and wider by under `m`
-        // elsewhere -- wider, never narrower, which is the direction §1.3
-        // allows; constructing the true offset curve is the leaf that stays
-        // open.
+        // FAMILY: a circle of `r + m`, a square-cornered rectangle with
+        // corners of `m` (`ex-margin-exact`). Everywhere else it is the
+        // sweep constructed (D1410): an edge's capsule, a corner's or an
+        // ellipse's peak (`ex-side-reach`).
         int shapefn = ExRecAt(shapes, at, ExRecFn());
         int m = Lu.LuMax(ExRecAt(shapes, at, ExRecMargin()), 0);
         if (shapefn == ExFnBox()) {
+            if (ExGeoRound(geo) == 1) {
+                return ExRoundSpan(geo, rx, ry, Lu.LuAdd(rx, rw), Lu.LuAdd(ry, rh), m, from, to, which);
+            }
             return ExRectSpan(rx, ry, Lu.LuAdd(rx, rw), Lu.LuAdd(ry, rh), m, from, to, which);
         }
         if (shapefn == ExFnInset()) {
-            int t = ExRes(ExVal(shapes, at, 0), ExVal(shapes, at, 1), rh);
-            int r = ExRes(ExVal(shapes, at, 2), ExVal(shapes, at, 3), rw);
-            int bt = ExRes(ExVal(shapes, at, 4), ExVal(shapes, at, 5), rh);
-            int l = ExRes(ExVal(shapes, at, 6), ExVal(shapes, at, 7), rw);
-            // INSETS THAT CROSS ARE REDUCED UNTIL THEY MEET (§3.1: `a pair
-            // of insets in either dimension that add up to more than the
-            // used dimension ... use the CSS Backgrounds 3 §4.5 Overlapping
-            // Curves rules to proportionally reduce the inset effect to
-            // 100%`), as `cp-inset` does for a clip -- so two that meet
-            // across leave a VERTICAL LINE, which still narrows (§2), and
-            // two that meet down leave a horizontal one, which is empty.
-            if (Lu.LuAdd(l, r) > rw) {
-                if (Lu.LuAdd(l, r) > 0) {
-                    l = Lu.LuScale(l, rw, Lu.LuAdd(l, r));
-                    r = Lu.LuSub(rw, l);
-                }
+            int x0 = Lu.LuAdd(rx, ExInsetEdge(shapes, at, rw, rh, 3));
+            int y0 = Lu.LuAdd(ry, ExInsetEdge(shapes, at, rw, rh, 0));
+            int x1 = Lu.LuSub(Lu.LuAdd(rx, rw), ExInsetEdge(shapes, at, rw, rh, 1));
+            int y1 = Lu.LuSub(Lu.LuAdd(ry, rh), ExInsetEdge(shapes, at, rw, rh, 2));
+            if (ExGeoRound(geo) == 1) {
+                return ExRoundSpan(geo, x0, y0, x1, y1, m, from, to, which);
             }
-            if (Lu.LuAdd(t, bt) > rh) {
-                if (Lu.LuAdd(t, bt) > 0) {
-                    t = Lu.LuScale(t, rh, Lu.LuAdd(t, bt));
-                    bt = Lu.LuSub(rh, t);
-                }
-            }
-            return ExRectSpan(Lu.LuAdd(rx, l), Lu.LuAdd(ry, t), Lu.LuSub(Lu.LuAdd(rx, rw), r), Lu.LuSub(Lu.LuAdd(ry, rh), bt), m, from, to, which);
+            return ExRectSpan(x0, y0, x1, y1, m, from, to, which);
+        }
+        if (shapefn == ExFnPath()) {
+            return ExPathSpan(geo, m, from, to, which);
         }
         if (shapefn == ExFnCircle()) {
             int cx = Lu.LuAdd(rx, ExRes(ExVal(shapes, at, 3), ExVal(shapes, at, 4), rw));
@@ -1430,11 +2381,6 @@ public static class Exclusion {
             rad = Lu.LuAdd(rad, m);
             return ExOvalSpan(cx, cy, rad, rad, from, to, which);
         }
-        int lo2 = 0;
-        int hi2 = 0;
-        int any2 = 0;
-        int wfrom = Lu.LuSub(from, m);
-        int wto = Lu.LuAdd(to, m);
         if (shapefn == ExFnEllipse()) {
             int ex = Lu.LuAdd(rx, ExRes(ExVal(shapes, at, 6), ExVal(shapes, at, 7), rw));
             int ey = Lu.LuAdd(ry, ExRes(ExVal(shapes, at, 8), ExVal(shapes, at, 9), rh));
@@ -1443,36 +2389,65 @@ public static class Exclusion {
             if (ery < 0) {
                 return 0;
             }
-            any2 = ExOvalSpan(ex, ey, erx, ery, wfrom, wto, 0);
-            lo2 = ExOvalSpan(ex, ey, erx, ery, wfrom, wto, 1);
-            hi2 = ExOvalSpan(ex, ey, erx, ery, wfrom, wto, 2);
+            if (m > 0) {
+                return ExOvalSweep(ex, ey, erx, ery, m, from, to, which);
+            }
+            return ExOvalSpan(ex, ey, erx, ery, from, to, which);
         }
         if (shapefn == ExFnPolygon()) {
-            any2 = ExPolySpan(shapes, at, rx, ry, rw, rh, wfrom, wto, 0);
-            lo2 = ExPolySpan(shapes, at, rx, ry, rw, rh, wfrom, wto, 1);
-            hi2 = ExPolySpan(shapes, at, rx, ry, rw, rh, wfrom, wto, 2);
+            if (m > 0) {
+                return ExPolySweep(shapes, at, rx, ry, rw, rh, m, from, to, which);
+            }
+            return ExPolySpan(shapes, at, rx, ry, rw, rh, from, to, which);
         }
-        return ExPick(any2, Lu.LuSub(lo2, m), Lu.LuAdd(hi2, m), which);
+        return 0;
     }
-    public static int ExRecTaken(nome.Port.Cells shapes, int at, int side, int rx, int ry, int rw, int rh, int mstart, int mend, int from, int to, int which) {
+    public static int ExRecTaken(nome.Port.Cells shapes, int at, nome.Port.Cells geo, int side, int rx, int ry, int rw, int rh, int mstart, int mend, int from, int to, int which) {
         // What the float record `at` describes TAKES over the band, as
         // `ex-pick` asks: `ex-rec-span` clipped to the margin box's
         // inline extent `[mstart, mend]` (`ex-clip`) and widened to its own
         // side's edge (`ex-taken`) -- the two numbers a `nome.floats` row
         // holds. The block half of the clip is the caller's: it asks only
         // about bands inside the margin box.
-        if (ExRecSpan(shapes, at, rx, ry, rw, rh, from, to, 0) == 0) {
+        if (ExRecSpan(shapes, at, geo, rx, ry, rw, rh, from, to, 0) == 0) {
             return 0;
         }
-        int s = Lu.LuMax(ExRecSpan(shapes, at, rx, ry, rw, rh, from, to, 1), mstart);
-        int e = Lu.LuMin(ExRecSpan(shapes, at, rx, ry, rw, rh, from, to, 2), mend);
+        if (side == ExSideStart()) {
+            int e = Lu.LuMin(ExRecSpan(shapes, at, geo, rx, ry, rw, rh, from, to, 2), mend);
+            if (Lu.LuMax(ExRecSpan(shapes, at, geo, rx, ry, rw, rh, from, to, 1), mstart) > e) {
+                return 0;
+            }
+            return ExPick(1, mstart, e, which);
+        }
+        int s = Lu.LuMax(ExRecSpan(shapes, at, geo, rx, ry, rw, rh, from, to, 1), mstart);
+        if (s > Lu.LuMin(ExRecSpan(shapes, at, geo, rx, ry, rw, rh, from, to, 2), mend)) {
+            return 0;
+        }
+        return ExPick(1, s, mend, which);
+    }
+    public static int ExRecTake(nome.Port.Cells shapes, int at, nome.Port.Cells geo, int side, int rx, int ry, int rw, int rh, int mstart, int mend, int from, int to, nome.Port.Cells @out) {
+        // `ex-rec-taken`'s three answers at once, for the caller that
+        // wants all three: 1 with the take's start and end pushed to
+        // `out`, or nought with `out` empty. ONE `ex-rec-span` a question
+        // rather than three -- a swept curve is a bisection each, and a
+        // float asks once a pixel row (D1410).
+        nome.Port.CellsDrop(@out, 0);
+        if (ExRecSpan(shapes, at, geo, rx, ry, rw, rh, from, to, 0) == 0) {
+            return 0;
+        }
+        int s = Lu.LuMax(ExRecSpan(shapes, at, geo, rx, ry, rw, rh, from, to, 1), mstart);
+        int e = Lu.LuMin(ExRecSpan(shapes, at, geo, rx, ry, rw, rh, from, to, 2), mend);
         if (s > e) {
             return 0;
         }
         if (side == ExSideStart()) {
-            return ExPick(1, mstart, e, which);
+            nome.Port.CellsPush(@out, mstart);
+            nome.Port.CellsPush(@out, e);
+        } else {
+            nome.Port.CellsPush(@out, s);
+            nome.Port.CellsPush(@out, mend);
         }
-        return ExPick(1, s, mend, which);
+        return 1;
     }
     public static int Probe(nome.Port.Cells @out, nome.Port.Cells work, nome.Port.Cells pts) {
         // Through the identity gate: every shape over bands that walk
@@ -1611,19 +2586,50 @@ public static class Exclusion {
         // AND A FLOAT'S RECORDS (D1030): every basic shape, a margin on
         // each, both sides of the take, over bands walking past both of
         // the reference box's ends -- percentages resolved against a box
-        // that is not a multiple of anything.
-        int kind = 0;
-        while (kind < 5) {
+        // that is not a multiple of anything. D1410 adds the rest: every
+        // kind with and without a margin, an `inset() round`, a box value
+        // with its border radii under each reference box, and a path with
+        // a curve in it, each prepared as the float's caller prepares it.
+        int v = 0;
+        nome.Port.Cells geo = nome.Port.NewCells();
+        nome.Port.Cells frame = nome.Port.NewCells();
+        nome.Port.CellsPush(frame, 640);
+        nome.Port.CellsPush(frame, -64);
+        nome.Port.CellsPush(frame, 1280);
+        nome.Port.CellsPush(frame, 0);
+        nome.Port.CellsPush(frame, 64);
+        nome.Port.CellsPush(frame, 128);
+        nome.Port.CellsPush(frame, 192);
+        nome.Port.CellsPush(frame, 0);
+        nome.Port.CellsPush(frame, 320);
+        nome.Port.CellsPush(frame, 0);
+        nome.Port.CellsPush(frame, 100);
+        nome.Port.CellsPush(frame, 640);
+        while (v < 16) {
+            int kind = v % 6;
             nome.Port.CellsDrop(pts, 0);
             nome.Port.CellsPush(pts, 4);
             nome.Port.CellsPush(pts, kind);
-            nome.Port.CellsPush(pts, ExRefMargin());
-            nome.Port.CellsPush(pts, (kind % 2) * 333);
+            nome.Port.CellsPush(pts, (v / 6) % 2);
+            if (nome.Port.CellsAt(pts, 2) == 1) {
+                nome.Port.CellsSet(pts, 2, ExRefMargin());
+            }
+            if (v >= 12) {
+                nome.Port.CellsSet(pts, 2, v - 12);
+            }
+            nome.Port.CellsPush(pts, (v % 2) * 333);
+            nome.Port.CellsPush(pts, 0);
             if (kind == ExFnBox()) {
-                nome.Port.CellsPush(pts, 0);
+                if (v >= 6) {
+                    int r = 0;
+                    while (r < 8) {
+                        nome.Port.CellsPush(pts, Radius.RdLength());
+                        nome.Port.CellsPush(pts, 300 + (r * 97));
+                        r += 1;
+                    }
+                }
             }
             if (kind == ExFnInset()) {
-                nome.Port.CellsPush(pts, 8);
                 nome.Port.CellsPush(pts, 0);
                 nome.Port.CellsPush(pts, 640);
                 nome.Port.CellsPush(pts, 1300);
@@ -1632,9 +2638,16 @@ public static class Exclusion {
                 nome.Port.CellsPush(pts, 211);
                 nome.Port.CellsPush(pts, 777);
                 nome.Port.CellsPush(pts, 64);
+                if (v >= 6) {
+                    int r = 0;
+                    while (r < 8) {
+                        nome.Port.CellsPush(pts, (r % 3) * 700);
+                        nome.Port.CellsPush(pts, 120 + (r * 61));
+                        r += 1;
+                    }
+                }
             }
             if (kind == ExFnCircle()) {
-                nome.Port.CellsPush(pts, 7);
                 nome.Port.CellsPush(pts, ExRadiusClosest());
                 nome.Port.CellsPush(pts, 0);
                 nome.Port.CellsPush(pts, 0);
@@ -1644,7 +2657,6 @@ public static class Exclusion {
                 nome.Port.CellsPush(pts, -90);
             }
             if (kind == ExFnEllipse()) {
-                nome.Port.CellsPush(pts, 10);
                 nome.Port.CellsPush(pts, ExRadiusLength());
                 nome.Port.CellsPush(pts, 1900);
                 nome.Port.CellsPush(pts, 17);
@@ -1657,7 +2669,6 @@ public static class Exclusion {
                 nome.Port.CellsPush(pts, 0);
             }
             if (kind == ExFnPolygon()) {
-                nome.Port.CellsPush(pts, 12);
                 nome.Port.CellsPush(pts, 0);
                 nome.Port.CellsPush(pts, 100);
                 nome.Port.CellsPush(pts, 0);
@@ -1671,19 +2682,63 @@ public static class Exclusion {
                 nome.Port.CellsPush(pts, 6400);
                 nome.Port.CellsPush(pts, -600);
             }
+            if (kind == ExFnPath()) {
+                nome.Port.CellsPush(pts, v % 2);
+                nome.Port.CellsPush(pts, 1);
+                nome.Port.CellsPush(pts, 2);
+                nome.Port.CellsPush(pts, 1024);
+                nome.Port.CellsPush(pts, 3000);
+                nome.Port.CellsPush(pts, 2);
+                nome.Port.CellsPush(pts, 2);
+                nome.Port.CellsPush(pts, 61440);
+                nome.Port.CellsPush(pts, 517);
+                nome.Port.CellsPush(pts, 3);
+                nome.Port.CellsPush(pts, 6);
+                nome.Port.CellsPush(pts, 102400);
+                nome.Port.CellsPush(pts, 8000);
+                nome.Port.CellsPush(pts, 70000);
+                nome.Port.CellsPush(pts, 90000);
+                nome.Port.CellsPush(pts, 30001);
+                nome.Port.CellsPush(pts, 81920);
+                nome.Port.CellsPush(pts, 2);
+                nome.Port.CellsPush(pts, 2);
+                nome.Port.CellsPush(pts, 5000);
+                nome.Port.CellsPush(pts, 40000);
+            }
+            nome.Port.CellsSet(pts, 4, nome.Port.CellsLen(pts) - 5);
             acc = (acc * 31) + (ExRecFind(pts, 4) + 1);
+            ExRecPrepare(pts, 0, 70, -30, 6211, 5003, 5500, 4800, frame, geo);
+            int gq = 0;
+            while (gq < nome.Port.CellsLen(geo)) {
+                acc = (acc * 31) + (nome.Port.CellsAt(geo, gq) + 1);
+                gq += 1;
+            }
             int rb = -900;
             while (rb <= 7500) {
                 int w = 0;
                 while (w < 3) {
-                    acc = (acc * 31) + (ExRecSpan(pts, 0, 70, -30, 6211, 5003, rb, rb + 517, w) + 1);
-                    acc = (acc * 31) + (ExRecTaken(pts, 0, ExSideStart(), 70, -30, 6211, 5003, 0, 6400, rb, rb + 517, w) + 1);
-                    acc = (acc * 31) + (ExRecTaken(pts, 0, ExSideEnd(), 70, -30, 6211, 5003, 0, 6400, rb, rb + 517, w) + 1);
+                    acc = (acc * 31) + (ExRecSpan(pts, 0, geo, 70, -30, 6211, 5003, rb, rb + 517, w) + 1);
+                    acc = (acc * 31) + (ExRecTaken(pts, 0, geo, ExSideStart(), 70, -30, 6211, 5003, 0, 6400, rb, rb + 517, w) + 1);
+                    acc = (acc * 31) + (ExRecTaken(pts, 0, geo, ExSideEnd(), 70, -30, 6211, 5003, 0, 6400, rb, rb + 517, w) + 1);
                     w += 1;
+                }
+                acc = (acc * 31) + (ExRecTake(pts, 0, geo, rb % 2, 70, -30, 6211, 5003, 0, 6400, rb, rb + 517, work) + 1);
+                int tq = 0;
+                while (tq < nome.Port.CellsLen(work)) {
+                    acc = (acc * 31) + (nome.Port.CellsAt(work, tq) + 1);
+                    tq += 1;
                 }
                 rb += 293;
             }
-            kind += 1;
+            v += 1;
+        }
+        int sg = -3000;
+        while (sg <= 3000) {
+            acc = (acc * 31) + (ExSegReach(100, sg, 2900, sg + 1711, 333, 0, 517, 0) + 1);
+            acc = (acc * 31) + (ExSegReach(100, sg, 2900, sg + 1711, 333, 0, 517, 1) + 1);
+            acc = (acc * 31) + (ExSegReach(2900, sg, 100, sg + 1711, 333, 0, 517, 2) + 1);
+            acc = (acc * 31) + (ExOvalSweep(1000, sg, 1700, 911, 400, 0, 517, 2) + 1);
+            sg += 173;
         }
         return acc;
     }

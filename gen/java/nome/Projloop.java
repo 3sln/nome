@@ -476,6 +476,46 @@ public final class Projloop {
         }
         return 0;
     }
+    public static int pjRadiusSlot(int corner) {
+        // `border-radius`'s clockwise order: top-left, top-right,
+        // bottom-right, bottom-left.
+        if (corner == 0) {
+            return Usedtext.usBorderTopLeftRadius();
+        }
+        if (corner == 1) {
+            return Usedtext.usBorderTopRightRadius();
+        }
+        if (corner == 2) {
+            return Usedtext.usBorderBottomRightRadius();
+        }
+        return Usedtext.usBorderBottomLeftRadius();
+    }
+    public static int pjShapeRadii(byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, int root, int vw, int vh, int el, int start, nome.Port.Cells out) {
+        // A box value's BORDER RADII, appended to its record (D1410): §5
+        // `these edges include border-radius curvature`. Sixteen cells,
+        // `nome.radius`'s kind and value for each of the eight, as
+        // `pf-radii` reads them for paint; `ex-rec-prepare` resolves them
+        // once the float's box is known.
+        nome.Port.Cells toks = nome.Port.newCells();
+        nome.Port.Cells prog = nome.Port.newCells();
+        nome.Port.Cells ops = nome.Port.newCells();
+        nome.Port.Cells stack = nome.Port.newCells();
+        nome.Port.Cells ctx = nome.Port.newCells();
+        nome.Port.Cells rout = nome.Port.newCells();
+        int corner = 0;
+        while (corner < 4) {
+            int k = 0;
+            while (k < 2) {
+                int kind = Usedlen.ulRadiusHalf(t, rows, sizes, toks, prog, ops, stack, ctx, root, vw, vh, el, pjRadiusSlot(corner), k, rout);
+                nome.Port.cellsPush(out, kind);
+                nome.Port.cellsPush(out, nome.Port.cellsAt(rout, 0));
+                k += 1;
+            }
+            corner += 1;
+        }
+        nome.Port.cellsSet(out, start + Exclusion.exRecCount(), nome.Port.cellsAt(out, start + Exclusion.exRecCount()) + 16);
+        return 0;
+    }
     public static int pjFloatShapes(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells model, nome.Port.Cells style, nome.Port.Cells sindex, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, int root, int vw, int vh, nome.Port.Cells out) {
         // `nome.exclusion`'s `shapes` arena (D1031, from the hosts in
         // D1226): one record per floated box whose `shape-outside` is not
@@ -528,7 +568,12 @@ public final class Projloop {
                     }
                     Csstokens.cssTokenize(toks, nome.Port.bytesBlob(src));
                     Cssvalues.ctxFill(ctx, Usedlen.ulFontSize(sizes, Usedtext.utWriter(rows, el, Usedtext.usShapeOutside()), root), root, 0, 0, 0, 0, vw, vh, 0);
-                    Exclusion.exParseOutside(out, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), ctx, nome.Port.bytesBlob(src), toks, b, margin);
+                    int start = nome.Port.cellsLen(out);
+                    if (Exclusion.exParseOutside(out, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), ctx, nome.Port.bytesBlob(src), toks, b, margin) == 1) {
+                        if (nome.Port.cellsAt(out, start + Exclusion.exRecFn()) == Exclusion.exFnBox()) {
+                            pjShapeRadii(t, rows, sizes, root, vw, vh, el, start, out);
+                        }
+                    }
                 }
             }
             b += 1;

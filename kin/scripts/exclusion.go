@@ -857,6 +857,7 @@ func main() {
 	// holds those to the geometry, so agreement holds the records to it too.
 	{
 		rec := port.NewCells()
+		geo := port.NewCells()
 		head := func(fn, ref, margin int32, vals ...int32) {
 			port.CellsDrop(rec, 0)
 			for _, v := range append([]int32{1, fn, ref, margin, int32(len(vals))}, vals...) {
@@ -864,11 +865,11 @@ func main() {
 			}
 		}
 		span := func(from, to int32) (int32, int32, bool) {
-			if exclusion.ExRecSpan(rec, 0, 0, 0, 6400, 6400, from, to, 0) == 0 {
+			if exclusion.ExRecSpan(rec, 0, geo, 0, 0, 6400, 6400, from, to, 0) == 0 {
 				return 0, 0, false
 			}
-			return exclusion.ExRecSpan(rec, 0, 0, 0, 6400, 6400, from, to, 1),
-				exclusion.ExRecSpan(rec, 0, 0, 0, 6400, 6400, from, to, 2), true
+			return exclusion.ExRecSpan(rec, 0, geo, 0, 0, 6400, 6400, from, to, 1),
+				exclusion.ExRecSpan(rec, 0, geo, 0, 0, 6400, 6400, from, to, 2), true
 		}
 		agree := func(what string, ref func(from, to int32) int32) {
 			for from := int32(-700); from <= 7100; from += 97 {
@@ -939,61 +940,286 @@ func main() {
 			})
 		}
 
-		// A MARGIN ON AN ELLIPSE OR A POLYGON IS A BOUND, and the bound must
-		// HOLD the sweep: every point within `m` of the shape's edge, sampled
-		// densely, lies inside the band of every row it reaches -- and the
-		// bound is no wider than the widest such point by more than `m`.
-		sweep := func(what string, edge [][2]float64, m int32) {
-			for from := int32(-900); from <= 7300; from += 131 {
-				to := from + 640
-				lo, hi, ok := span(from, to)
-				wlo, whi := math.Inf(1), math.Inf(-1)
-				for _, q := range edge {
-					for _, y := range []float64{float64(from), float64(to), q[1]} {
-						if y < float64(from) || y > float64(to) {
-							continue
+		// A MARGIN IS THE SWEEP (§6.3, D1410), and the band must HOLD it and
+		// be NO WIDER than it by more than `tight`: every point within `m` of
+		// the shape's edge -- the edge sampled densely, the disc's half-width
+		// at the band's nearest row -- lies inside the band, and the band's
+		// ends are within `tight` LayoutUnits of the widest such points. The
+		// sampling can only understate the sweep, so the first test is safe
+		// and the second is the one that measures. `prep` builds `geo` as the
+		// float's caller does. Without a margin the same oracle holds the
+		// curve itself (m = 0: the points in the band).
+		worst := map[string]float64{}
+		frame := port.NewCells()
+		for i := 0; i < 12; i++ {
+			port.CellsPush(frame, 0)
+		}
+		prep := func() {
+			exclusion.ExRecPrepare(rec, 0, 0, 0, 6400, 6400, 6400, 6400, frame, geo)
+		}
+		sweep := func(what string, edge [][2]float64, m int32, tight float64) {
+			prep()
+			for from := int32(-900); from <= 7300; from += 37 {
+				for _, h := range []int32{1, 64, 640} {
+					to := from + h
+					lo, hi, ok := span(from, to)
+					// `ex-rec-take` is `ex-rec-taken`'s three answers at once
+					for _, side := range []int32{exclusion.ExSideStart(), exclusion.ExSideEnd()} {
+						took := port.NewCells()
+						t0 := exclusion.ExRecTake(rec, 0, geo, side, 0, 0, 6400, 6400, 0, 6400, from, to, took)
+						t1, t2 := int32(0), int32(0)
+						if t0 == 1 {
+							t1, t2 = port.CellsAt(took, 0), port.CellsAt(took, 1)
 						}
+						says(t0 == exclusion.ExRecTaken(rec, 0, geo, side, 0, 0, 6400, 6400, 0, 6400, from, to, 0) &&
+							(t0 == 0 || (t1 == exclusion.ExRecTaken(rec, 0, geo, side, 0, 0, 6400, 6400, 0, 6400, from, to, 1) &&
+								t2 == exclusion.ExRecTaken(rec, 0, geo, side, 0, 0, 6400, 6400, 0, 6400, from, to, 2))),
+							fmt.Sprintf("%s over [%d, %d]: ex-rec-take is not ex-rec-taken", what, from, to))
+					}
+					wlo, whi := math.Inf(1), math.Inf(-1)
+					edgeNear := false
+					for _, q := range edge {
+						y := math.Min(math.Max(q[1], float64(from)), float64(to))
 						d := math.Abs(y - q[1])
 						if d > float64(m) {
 							continue
 						}
-						w := math.Sqrt(float64(m)*float64(m) - d*d)
+						if d > float64(m)-1.5 {
+							edgeNear = true
+						}
+						w := math.Sqrt(math.Max(0, float64(m)*float64(m)-d*d))
 						wlo = math.Min(wlo, q[0]-w)
 						whi = math.Max(whi, q[0]+w)
 					}
+					if math.IsInf(wlo, 1) {
+						says(!ok || edgeNear, fmt.Sprintf("%s over [%d, %d] answered %d..%d where the sweep is not",
+							what, from, to, lo, hi))
+						continue
+					}
+					if !ok && edgeNear {
+						continue
+					}
+					says(ok && float64(lo) <= wlo+1e-6 && float64(hi) >= whi-1e-6,
+						fmt.Sprintf("%s over [%d, %d] is %v %d..%d, the sweep %.2f..%.2f",
+							what, from, to, ok, lo, hi, wlo, whi))
+					over := math.Max(wlo-float64(lo), float64(hi)-whi)
+					if over > worst[what] {
+						worst[what] = over
+					}
+					says(ok && over <= tight,
+						fmt.Sprintf("%s over [%d, %d] is %d..%d, wider than the sweep %.2f..%.2f by more than %v",
+							what, from, to, lo, hi, wlo, whi, tight))
 				}
-				if math.IsInf(wlo, 1) {
-					continue
-				}
-				says(ok && float64(lo) <= wlo+1e-6 && float64(hi) >= whi-1e-6,
-					fmt.Sprintf("%s's margin bound over [%d, %d] is %v %d..%d, the sweep %.2f..%.2f",
-						what, from, to, ok, lo, hi, wlo, whi))
-				says(ok && float64(lo) >= wlo-float64(m)-2 && float64(hi) <= whi+float64(m)+2,
-					fmt.Sprintf("%s's margin bound over [%d, %d] is wider than m past the sweep", what, from, to))
 			}
 		}
-		{
-			var edge [][2]float64
-			for k := 0; k < 4000; k++ {
-				t := 2 * math.Pi * float64(k) / 4000
-				edge = append(edge, [2]float64{3200 + 1700*math.Cos(t), 3000 + 911*math.Sin(t)})
+		ellipseEdge := func(cx, cy, rx, ry float64) (edge [][2]float64) {
+			for k := 0; k < 40000; k++ {
+				t := 2 * math.Pi * float64(k) / 40000
+				edge = append(edge, [2]float64{cx + rx*math.Cos(t), cy + ry*math.Sin(t)})
 			}
-			head(exclusion.ExFnEllipse(), exclusion.ExRefMargin(), 400,
-				exclusion.ExRadiusLength(), 0, 1700, exclusion.ExRadiusLength(), 0, 911,
-				0, 3200, 0, 3000)
-			sweep("an ellipse", edge, 400)
-			poly := [][2]float64{{0, 0}, {6400, 0}, {0, 6400}}
-			edge = nil
+			return
+		}
+		polyEdge := func(poly [][2]float64) (edge [][2]float64) {
 			for i := range poly {
 				a, b := poly[i], poly[(i+1)%len(poly)]
-				for k := 0; k <= 2000; k++ {
-					f := float64(k) / 2000
+				for k := 0; k <= 8000; k++ {
+					f := float64(k) / 8000
 					edge = append(edge, [2]float64{a[0] + (b[0]-a[0])*f, a[1] + (b[1]-a[1])*f})
 				}
 			}
-			head(exclusion.ExFnPolygon(), exclusion.ExRefMargin(), 640,
-				0, 0, 0, 0, 0, 6400, 0, 0, 0, 0, 0, 6400)
-			sweep("a triangle", edge, 640)
+			return
+		}
+		// A box with corner shaping as the oracle sees it: four quarter
+		// ellipses (tl, tr, br, bl, each across and down) joined by its sides.
+		roundEdge := func(x0, y0, x1, y1 float64, r [8]float64) (edge [][2]float64) {
+			type c struct{ cx, cy, rx, ry, a0 float64 }
+			cs := []c{{x0 + r[0], y0 + r[1], r[0], r[1], math.Pi},
+				{x1 - r[2], y0 + r[3], r[2], r[3], 1.5 * math.Pi},
+				{x1 - r[4], y1 - r[5], r[4], r[5], 0},
+				{x0 + r[6], y1 - r[7], r[6], r[7], 0.5 * math.Pi}}
+			for _, q := range cs {
+				for k := 0; k <= 20000; k++ {
+					t := q.a0 + 0.5*math.Pi*float64(k)/20000
+					edge = append(edge, [2]float64{q.cx + q.rx*math.Cos(t), q.cy + q.ry*math.Sin(t)})
+				}
+			}
+			corners := [][2]float64{{x0 + r[0], y0}, {x1 - r[2], y0}, {x1, y0 + r[3]}, {x1, y1 - r[5]},
+				{x1 - r[4], y1}, {x0 + r[6], y1}, {x0, y1 - r[7]}, {x0, y0 + r[1]}}
+			for i := 0; i < 8; i += 2 {
+				a, b := corners[i], corners[i+1]
+				for k := 0; k <= 4000; k++ {
+					f := float64(k) / 4000
+					edge = append(edge, [2]float64{a[0] + (b[0]-a[0])*f, a[1] + (b[1]-a[1])*f})
+				}
+			}
+			return
+		}
+		for _, m := range []int32{400, 64, 1} {
+			head(exclusion.ExFnEllipse(), exclusion.ExRefMargin(), m,
+				exclusion.ExRadiusLength(), 0, 1700, exclusion.ExRadiusLength(), 0, 911,
+				0, 3200, 0, 3000)
+			sweep(fmt.Sprint("an ellipse swept by ", m), ellipseEdge(3200, 3000, 1700, 911), m, 32)
+		}
+		head(exclusion.ExFnEllipse(), exclusion.ExRefMargin(), 640,
+			exclusion.ExRadiusLength(), 0, 200, exclusion.ExRadiusLength(), 0, 2900,
+			0, 1000, 0, 3000)
+		sweep("a tall thin ellipse swept", ellipseEdge(1000, 3000, 200, 2900), 640, 32)
+		head(exclusion.ExFnEllipse(), exclusion.ExRefMargin(), 333,
+			exclusion.ExRadiusLength(), 0, 2900, exclusion.ExRadiusLength(), 0, 150,
+			0, 3200, 0, 3000)
+		sweep("a flat ellipse swept", ellipseEdge(3200, 3000, 2900, 150), 333, 32)
+		for _, c := range []struct {
+			what string
+			poly [][2]float64
+			m    int32
+		}{
+			{"a triangle swept", [][2]float64{{0, 0}, {6400, 0}, {0, 6400}}, 640},
+			{"a concave polygon swept", [][2]float64{{640, 640}, {5760, 3200}, {2560, 3200}, {5760, 5760}, {640, 5760}}, 640},
+			{"a skew quadrilateral swept", [][2]float64{{100, 300}, {4300, 2600}, {2100, 3900}, {1700, -600}}, 333},
+			{"a horizontal line swept", [][2]float64{{1000, 3000}, {5000, 3000}}, 500},
+		} {
+			var vals []int32
+			for _, v := range c.poly {
+				vals = append(vals, 0, int32(v[0]), 0, int32(v[1]))
+			}
+			head(exclusion.ExFnPolygon(), exclusion.ExRefMargin(), c.m, vals...)
+			sweep(c.what, polyEdge(c.poly), c.m, 2)
+		}
+		// AN INSET WITH ELLIPTICAL CORNERS: radii in the record are
+		// percentages of the REFERENCE box (6400 high, so tl's 25% down is
+		// 1600 -- of the 4800-high rectangle it would be 1200) and lengths,
+		// reduced against the rectangle (tl's 1600 down and bl's 4000 overrun
+		// its 4800 height, so §4.5 scales all eight by 4800/5600).
+		{
+			rr := []int32{0, 1920, 1600, 0, 0, 2500, 0, 800, 0, 300, 0, 2200, 0, 900, 0, 4000}
+			ins := []int32{0, 640, 0, 1280, 0, 960, 0, 320}
+			for _, m := range []int32{0, 1, 300, 777} {
+				head(exclusion.ExFnInset(), exclusion.ExRefMargin(), m, append(append([]int32{}, ins...), rr...)...)
+				f := 4800.0 / 5600.0
+				// the used radii are whole units (`rd-used` rounds each)
+				var r [8]float64
+				for i, v := range []float64{1920, 1600, 2500, 800, 300, 2200, 900, 4000} {
+					r[i] = math.Round(v * f)
+				}
+				sweep(fmt.Sprint("an inset round swept by ", m), roundEdge(320, 640, 6400-1280, 6400-960, r), m, 32)
+			}
+		}
+		// A PATH WITH A CURVE, flattened: a quarter-circle arc and a cubic.
+		{
+			b := []byte("path('M10 10 L60 10 A40 40 0 0 1 100 50 C100 90 30 120 10 70 Z')")
+			toks := port.NewCells()
+			csstokens.CssTokenize(toks, b)
+			ctx := port.NewCells()
+			cssvalues.CtxFill(ctx, 1024, 1024, 0, 0, 0, 0, 51200, 38400, 0)
+			var edge [][2]float64
+			add := func(f func(t float64) (float64, float64)) {
+				for k := 0; k <= 20000; k++ {
+					x, y := f(float64(k) / 20000)
+					edge = append(edge, [2]float64{x * 64, y * 64})
+				}
+			}
+			add(func(t float64) (float64, float64) { return 10 + 50*t, 10 })
+			add(func(t float64) (float64, float64) {
+				a := -math.Pi/2 + t*math.Pi/2
+				return 60 + 40*math.Cos(a), 50 + 40*math.Sin(a)
+			})
+			add(func(t float64) (float64, float64) {
+				u := 1 - t
+				return u*u*u*100 + 3*u*u*t*100 + 3*u*t*t*30 + t*t*t*10, u*u*u*50 + 3*u*u*t*90 + 3*u*t*t*120 + t*t*t*70
+			})
+			add(func(t float64) (float64, float64) { return 10, 70 - 60*t })
+			for _, m := range []int32{0, 500} {
+				port.CellsDrop(rec, 0)
+				says(exclusion.ExParseOutside(rec, port.NewCells(), port.NewCells(), port.NewCells(),
+					ctx, b, toks, 1, m) == 1, "the curved path was not read")
+				sweep(fmt.Sprint("a curved path swept by ", m), edge, m, 120)
+			}
+			says(port.CellsAt(geo, 0) > 0 && port.CellsAt(geo, 0) <= 4,
+				fmt.Sprint("a curved path's slack is not a few units: ", port.CellsAt(geo, 0)))
+			b = []byte("path('M0 0 L100 0 L0 100 Z')")
+			toks = port.NewCells()
+			csstokens.CssTokenize(toks, b)
+			port.CellsDrop(rec, 0)
+			exclusion.ExParseOutside(rec, port.NewCells(), port.NewCells(), port.NewCells(), ctx, b, toks, 1, 0)
+			prep()
+			says(port.CellsAt(geo, 0) == 0, "a path of whole-unit lines has slack")
+			for from := int32(-700); from <= 7100; from += 97 {
+				lo, hi, ok := span(from, from+640)
+				head(exclusion.ExFnPolygon(), exclusion.ExRefMargin(), 0, 0, 0, 0, 0, 0, 6400, 0, 0, 0, 0, 0, 6400)
+				port.CellsDrop(geo, 0)
+				plo, phi, pok := span(from, from+640)
+				port.CellsDrop(rec, 0)
+				exclusion.ExParseOutside(rec, port.NewCells(), port.NewCells(), port.NewCells(), ctx, b, toks, 1, 0)
+				prep()
+				says(ok == pok && lo == plo && hi == phi,
+					fmt.Sprintf("a path of lines over [%d, %d] is %v %d..%d, its polygon %v %d..%d", from, from+640, ok, lo, hi, pok, plo, phi))
+			}
+			port.CellsDrop(geo, 0)
+		}
+		// A BOX VALUE'S RADII UNDER EACH REFERENCE BOX (§5, D1410): a border
+		// box 6400 by 4800 with radii 1280/2560 top-left and 640 elsewhere;
+		// margins 0 0 2560 640 (left top right bottom), borders 64 128 192 256,
+		// paddings 320 0 0 320. Each answer is computed here from §5's own
+		// sentences, not read back.
+		{
+			radii := []int32{1280, 2560, 640, 640, 640, 640, 640, 640}
+			var vals []int32
+			for _, r := range radii {
+				vals = append(vals, radius.RdLength(), r)
+			}
+			fr := port.NewCells()
+			for _, v := range []int32{0, 0, 2560, 640, 64, 128, 192, 256, 320, 0, 0, 320} {
+				port.CellsPush(fr, v)
+			}
+			grow := func(r, m float64) int32 {
+				if m <= 0 {
+					return int32(math.Max(r+m, 0))
+				}
+				if r >= m {
+					return int32(r + m)
+				}
+				q := r/m - 1
+				return int32(math.Round(r + m*(1+q*q*q)))
+			}
+			inner := func(r, t int32) int32 {
+				if r-t < 0 {
+					return 0
+				}
+				return r - t
+			}
+			// across takes left/right, down top/bottom: tl tr br bl
+			wantMargin := []int32{grow(1280, 0), grow(2560, 0), grow(640, 2560), grow(640, 0),
+				grow(640, 2560), grow(640, 640), grow(640, 0), grow(640, 640)}
+			wantPadding := []int32{inner(1280, 64), inner(2560, 128), inner(640, 192), inner(640, 128),
+				inner(640, 192), inner(640, 256), inner(640, 64), inner(640, 256)}
+			wantContent := []int32{inner(wantPadding[0], 320), inner(wantPadding[1], 0),
+				inner(wantPadding[2], 0), inner(wantPadding[3], 0), inner(wantPadding[4], 0),
+				inner(wantPadding[5], 320), inner(wantPadding[6], 320), inner(wantPadding[7], 320)}
+			for _, c := range []struct {
+				ref  int32
+				want []int32
+			}{
+				{exclusion.ExRefBorder(), radii},
+				{exclusion.ExRefMargin(), wantMargin},
+				{exclusion.ExRefPadding(), wantPadding},
+				{exclusion.ExRefContent(), wantContent},
+			} {
+				head(exclusion.ExFnBox(), c.ref, 0, vals...)
+				exclusion.ExRecPrepare(rec, 0, 0, 0, 9000, 6000, 6400, 4800, fr, geo)
+				var got []int32
+				for i := int32(0); i < port.CellsLen(geo); i++ {
+					got = append(got, port.CellsAt(geo, i))
+				}
+				says(fmt.Sprint(got) == fmt.Sprint(c.want),
+					fmt.Sprintf("a box value's radii under reference box %d: got %v, want %v", c.ref, got, c.want))
+			}
+			// AND A BOX WITH NO RADII KEEPS ITS SQUARE CORNERS, as before.
+			head(exclusion.ExFnBox(), exclusion.ExRefMargin(), 0)
+			exclusion.ExRecPrepare(rec, 0, 0, 0, 9000, 6000, 6400, 4800, fr, geo)
+			says(port.CellsLen(geo) == 0, "a box value with no radii prepared some")
+		}
+		if verbose {
+			fmt.Println("  worst overstatement past the sweep, in LayoutUnits:", worst)
 		}
 
 		// PERCENTAGES ARE OF THE REFERENCE BOX (§3.1): a circle's of
@@ -1004,7 +1230,7 @@ func main() {
 			// the half-width at the centre row is the inline radius
 			_, hi, _ := func() (int32, int32, bool) {
 				cy := int32(128 + 1600)
-				return 0, exclusion.ExRecSpan(rec, 0, 64, 128, 6400, 3200, cy, cy, 2), true
+				return 0, exclusion.ExRecSpan(rec, 0, geo, 64, 128, 6400, 3200, cy, cy, 2), true
 			}()
 			return hi
 		}
@@ -1026,32 +1252,32 @@ func main() {
 		// AND WHAT A FLOAT TAKES: clipped to its margin box, one side only.
 		head(exclusion.ExFnCircle(), exclusion.ExRefMargin(), 640,
 			exclusion.ExRadiusLength(), 0, 3200, 0, 3200, 0, 3200)
-		says(exclusion.ExRecTaken(rec, 0, exclusion.ExSideStart(), 0, 0, 6400, 6400,
+		says(exclusion.ExRecTaken(rec, 0, geo, exclusion.ExSideStart(), 0, 0, 6400, 6400,
 			0, 6400, 3000, 3400, 2) == 6400, "a margin grew a shape past its margin box")
-		says(exclusion.ExRecTaken(rec, 0, exclusion.ExSideStart(), 0, 0, 6400, 6400,
+		says(exclusion.ExRecTaken(rec, 0, geo, exclusion.ExSideStart(), 0, 0, 6400, 6400,
 			0, 6400, 3000, 3400, 1) == 0, "a start float's take did not start at its margin box")
-		says(exclusion.ExRecTaken(rec, 0, exclusion.ExSideEnd(), 0, 0, 6400, 6400,
+		says(exclusion.ExRecTaken(rec, 0, geo, exclusion.ExSideEnd(), 0, 0, 6400, 6400,
 			0, 6400, 3000, 3400, 2) == 6400, "an end float's take did not end at its margin box")
 		head(exclusion.ExFnCircle(), exclusion.ExRefMargin(), 0,
 			exclusion.ExRadiusLength(), 0, 1000, 0, 3200, 0, 3200)
-		says(exclusion.ExRecTaken(rec, 0, exclusion.ExSideEnd(), 0, 0, 6400, 6400,
+		says(exclusion.ExRecTaken(rec, 0, geo, exclusion.ExSideEnd(), 0, 0, 6400, 6400,
 			0, 6400, 3000, 3400, 1) == 2200, "an end float's take is not the shape's start")
-		says(exclusion.ExRecTaken(rec, 0, exclusion.ExSideEnd(), 0, 0, 6400, 6400,
+		says(exclusion.ExRecTaken(rec, 0, geo, exclusion.ExSideEnd(), 0, 0, 6400, 6400,
 			0, 6400, 100, 200, 0) == 0, "a band the shape misses was taken")
 		// INSETS THAT CROSS MEET (§3.1, Backgrounds 3 §4.5): across, a
 		// vertical line where they meet -- 8000 : 4000 of 6400 -- which
 		// narrows; down, a horizontal one, which is empty.
 		head(exclusion.ExFnInset(), exclusion.ExRefMargin(), 0,
 			0, 0, 0, 4000, 0, 0, 0, 8000)
-		says(exclusion.ExRecSpan(rec, 0, 0, 0, 6400, 6400, 0, 6400, 0) == 1 &&
-			exclusion.ExRecSpan(rec, 0, 0, 0, 6400, 6400, 0, 6400, 1) == 4267 &&
-			exclusion.ExRecSpan(rec, 0, 0, 0, 6400, 6400, 0, 6400, 2) == 4267,
+		says(exclusion.ExRecSpan(rec, 0, geo, 0, 0, 6400, 6400, 0, 6400, 0) == 1 &&
+			exclusion.ExRecSpan(rec, 0, geo, 0, 0, 6400, 6400, 0, 6400, 1) == 4267 &&
+			exclusion.ExRecSpan(rec, 0, geo, 0, 0, 6400, 6400, 0, 6400, 2) == 4267,
 			fmt.Sprint("insets that cross across did not meet where they are in proportion: ",
-				exclusion.ExRecSpan(rec, 0, 0, 0, 6400, 6400, 0, 6400, 1), " ",
-				exclusion.ExRecSpan(rec, 0, 0, 0, 6400, 6400, 0, 6400, 2)))
+				exclusion.ExRecSpan(rec, 0, geo, 0, 0, 6400, 6400, 0, 6400, 1), " ",
+				exclusion.ExRecSpan(rec, 0, geo, 0, 0, 6400, 6400, 0, 6400, 2)))
 		head(exclusion.ExFnInset(), exclusion.ExRefMargin(), 0,
 			0, 5000, 0, 0, 0, 5000, 0, 0)
-		says(exclusion.ExRecSpan(rec, 0, 0, 0, 6400, 6400, 0, 6400, 0) == 0,
+		says(exclusion.ExRecSpan(rec, 0, geo, 0, 0, 6400, 6400, 0, 6400, 0) == 0,
 			"insets that cross down enclosed an area")
 
 		// --------------------------------------------------- and the parser
@@ -1076,6 +1302,7 @@ func main() {
 		}
 		C, E, I, P, B := exclusion.ExFnCircle(), exclusion.ExFnEllipse(),
 			exclusion.ExFnInset(), exclusion.ExFnPolygon(), exclusion.ExFnBox()
+		PT := exclusion.ExFnPath()
 		M, BO, PA, CO := exclusion.ExRefMargin(), exclusion.ExRefBorder(),
 			exclusion.ExRefPadding(), exclusion.ExRefContent()
 		L, CL, FA := exclusion.ExRadiusLength(), exclusion.ExRadiusClosest(),
@@ -1099,7 +1326,19 @@ func main() {
 			{"inset(10px)", 0, []int32{7, I, M, 0, 8, 0, 640, 0, 640, 0, 640, 0, 640}},
 			{"inset(10px 20%)", 0, []int32{7, I, M, 0, 8, 0, 640, 1280, 0, 0, 640, 1280, 0}},
 			{"inset(1px 2px 3px)", 0, []int32{7, I, M, 0, 8, 0, 64, 0, 128, 0, 192, 0, 128}},
-			{"inset(1px 2px 3px 4px round 5px)", 0, []int32{7, I, M, 0, 8, 0, 64, 0, 128, 0, 192, 0, 256}},
+			{"inset(1px 2px 3px 4px round 5px)", 0, []int32{7, I, M, 0, 24, 0, 64, 0, 128, 0, 192, 0, 256, 0, 320, 0, 320, 0, 320, 0, 320, 0, 320, 0, 320, 0, 320, 0, 320}},
+			{"inset(0 round 10px 20% / 5px)", 0, []int32{7, I, M, 0, 24, 0, 0, 0, 0, 0, 0, 0, 0, 0, 640, 0, 320, 1280, 0, 0, 320, 0, 640, 0, 320, 1280, 0, 0, 320}},
+			{"inset(0 round 1px 2px 3px / 4px 5px 6px 7px)", 0, []int32{7, I, M, 0, 24, 0, 0, 0, 0, 0, 0, 0, 0, 0, 64, 0, 256, 0, 128, 0, 320, 0, 192, 0, 384, 0, 128, 0, 448}},
+			{"inset(1px round -2px)", 0, nil},
+			{"inset(1px round)", 0, nil},
+			{"inset(1px round 1px /)", 0, nil},
+			{"inset(1px round 1px / 2px / 3px)", 0, nil},
+			{"path('M0 0 L1 0 Z')", 0, []int32{7, PT, M, 0, 11, 0, 1, 2, 0, 0, 2, 2, 1024, 0, 4, 0}},
+			{"path(evenodd, \"M0 0 L1 1\") content-box", 0, []int32{7, PT, CO, 0, 9, 1, 1, 2, 0, 0, 2, 2, 1024, 1024}},
+			{"path('M0 0', 'x')", 0, nil},
+			{"path(sideways, 'M0 0')", 0, nil},
+			{"path('L1 1')", 0, nil},
+			{"path(nonzero 'M0 0')", 0, nil},
 			{"polygon(0 0, 100% 0, 0 100%)", 0, []int32{7, P, M, 0, 12, 0, 0, 0, 0, 6400, 0, 0, 0, 0, 0, 6400, 0}},
 			{"polygon(evenodd, 1px 2px, 3px 4px)", 0, []int32{7, P, M, 0, 8, 0, 64, 0, 128, 0, 192, 0, 256}},
 			{"content-box", 0, []int32{7, B, CO, 0, 0}},
@@ -1117,7 +1356,13 @@ func main() {
 			{"circle() ellipse()", 0, nil},
 			{"content-box border-box", 0, nil},
 			{"url(a.png)", 0, nil},
-			{"xywh(0 0 10px 10px)", 0, nil},
+			{"xywh(0 0 10px 10px)", 0, []int32{7, I, M, 0, 8, 0, 0, 6400, -640, 6400, -640, 0, 0}},
+			{"xywh(10% 1px 50% 2px round 3px)", 0, []int32{7, I, M, 0, 24, 0, 64, 2560, 0, 6400, -192, 640, 0, 0, 192, 0, 192, 0, 192, 0, 192, 0, 192, 0, 192, 0, 192, 0, 192}},
+			{"rect(10px auto auto 5%)", 0, []int32{7, I, M, 0, 8, 0, 640, 0, 0, 0, 0, 320, 0}},
+			{"rect(auto 90% 1px auto)", 0, []int32{7, I, M, 0, 8, 0, 0, 640, 0, 6400, -64, 0, 0}},
+			{"xywh(1px 2px -3px 4px)", 0, nil},
+			{"rect(1px 2px 3px)", 0, nil},
+			{"xywh(auto 2px 3px 4px)", 0, nil},
 			{"circle(red)", 0, nil},
 		} {
 			got := parse(c.src, c.margin)

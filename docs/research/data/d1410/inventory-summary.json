@@ -1,0 +1,17 @@
+{
+  "decision": "D1410",
+  "baseline": "e934cdfffacd41b132b150677445b314fdecb1a7",
+  "before_drivers": "main e934cdff",
+  "after_drivers": "D1410 on e934cdff",
+  "inputs": 1506,
+  "hosts": [
+    "go",
+    "rust",
+    "java",
+    "csharp"
+  ],
+  "renders": 12048,
+  "hosts_agree": true,
+  "byte_identical": 1506,
+  "changed": []
+}

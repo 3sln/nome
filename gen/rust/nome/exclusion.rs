@@ -4,6 +4,8 @@
 use crate::nome::csstokens::*;
 use crate::nome::cssvalues::*;
 use crate::nome::lu::*;
+use crate::nome::radius::*;
+use crate::nome::svgpath::*;
 
 pub fn ex_ceil_root(n: i64) -> i32 {
     // The smallest integer whose square is at least `n` -- `lu-root`
@@ -615,6 +617,295 @@ pub fn ex_margin_band(mut out: &mut crate::port::Cells, mut work: &mut crate::po
     }
     return ex_round_band(out, work, from, to, lu_sub(bstart, margin), lu_add(bend, margin), lu_sub(istart, margin), lu_add(iend, margin));
 }
+pub(crate) fn ex_pick(covers: i32, lo: i32, hi: i32, which: i32) -> i32 {
+    // `which` 0 answers whether the band is covered at all, 1 its
+    // inline start, 2 its inline end -- three questions of one
+    // computation, because kin cannot answer two numbers and a caller
+    // here has no arena to answer them into.
+    if which == 0 {
+        return covers;
+    }
+    if which == 1 {
+        return lo;
+    }
+    return hi;
+}
+pub(crate) fn ex_ceil_q(a: i64, b: i32) -> i32 {
+    // `a / b` rounded UP, for a positive `b` -- `ex-ceil-div` rounds
+    // away from nought, which is down below it.
+    if a < (0 as i64) {
+        return (a / (b as i64)) as i32;
+    }
+    return ex_ceil_div(a, b);
+}
+pub(crate) fn ex_reach_inset(y0: i32, y1: i32, na: i32, nb: i32, fa: i32, fb: i32, u: i32) -> i32 {
+    // How far one side of a box with corner shaping is pulled in at
+    // row `u`: the larger of its two corners' insets, as
+    // `ex-side-inset` reads a row.
+    return lu_max(ex_inset(na, nb, lu_sub(u, y0)), ex_inset(fa, fb, lu_sub(y1, u)));
+}
+pub(crate) fn ex_reach_d(m: i32, from: i32, to: i32, u: i32) -> i32 {
+    // The disc's half-width at the band from row `u`, ceiled: `m` at
+    // a row inside the band, nothing from `m` away.
+    let d: i32 = lu_max(0, lu_max(lu_sub(from, u), lu_sub(u, to)));
+    if d >= m {
+        return 0;
+    }
+    return ex_ceil_root(((m as i64) * (m as i64)) - ((d as i64) * (d as i64)));
+}
+pub(crate) fn ex_reach_up(y0: i32, y1: i32, na: i32, nb: i32, fa: i32, fb: i32, m: i32, from: i32, to: i32, u: i32) -> i32 {
+    // 1 where the swept reach still RISES at row `u`. Its slope is the
+    // corner's -- `-(a/b) w / sqrt(b^2 - w^2)`, `w` the row's offset
+    // from the corner's centre -- plus the disc's, `q / sqrt(m^2 -
+    // q^2)`, `q` signed towards the band; multiplied through by the
+    // two roots and `b` it is `q b S2 - a w S1`, two products of three
+    // lengths, which an i64 holds. A root of nothing is a vertical
+    // tangent and decides alone.
+    let mut q: i32 = 0;
+    let mut a: i32 = 0;
+    let mut b: i32 = 0;
+    let mut w: i32 = 0;
+    if u < from {
+        q = lu_sub(from, u);
+    }
+    if u > to {
+        q = lu_sub(to, u);
+    }
+    let s1: i32 = lu_root(((m as i64) * (m as i64)) - ((q as i64) * (q as i64)));
+    if s1 == 0 {
+        if q > 0 {
+            return 1;
+        } else {
+            return 0;
+        }
+    }
+    if (na > 0) && ((nb > 0) && (lu_sub(u, y0) < nb)) {
+        a = na;
+        b = nb;
+        w = lu_sub(lu_sub(u, y0), nb);
+    } else if (fa > 0) && ((fb > 0) && (lu_sub(y1, u) < fb)) {
+        a = fa;
+        b = fb;
+        w = lu_sub(u, lu_sub(y1, fb));
+    }
+    if b == 0 {
+        if q > 0 {
+            return 1;
+        } else {
+            return 0;
+        }
+    }
+    let s2: i32 = lu_root(((b as i64) * (b as i64)) - ((w as i64) * (w as i64)));
+    if s2 == 0 {
+        if w < 0 {
+            return 1;
+        } else {
+            return 0;
+        }
+    }
+    if ((((q as i64) * (b as i64)) * (s2 as i64)) - (((a as i64) * (w as i64)) * (s1 as i64))) > (0 as i64) {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn ex_reach_hat(y0: i32, y1: i32, na: i32, nb: i32, fa: i32, fb: i32, m: i32, from: i32, to: i32, u: i32) -> i32 {
+    // A bound on the reach over the unit interval `[u, u + 1]`: each
+    // term at whichever end it is larger.
+    return lu_add(lu_max(0 - ex_reach_inset(y0, y1, na, nb, fa, fb, u), 0 - ex_reach_inset(y0, y1, na, nb, fa, fb, u + 1)), lu_max(ex_reach_d(m, from, to, u), ex_reach_d(m, from, to, u + 1)));
+}
+pub fn ex_side_reach(edge: i32, dir: i32, y0: i32, y1: i32, na: i32, nb: i32, fa: i32, fb: i32, m: i32, from: i32, to: i32) -> i32 {
+    // How far one side of a box with corner shaping -- its edge at
+    // `edge`, outward along `dir` (1 for the inline end, -1 for the
+    // start), its near corner `na` across and `nb` down, its far one
+    // `fa` and `fb` -- reaches into the band once swept by `m`. The
+    // caller has asked whether it reaches at all; `m` is positive.
+    let lr: i32 = lu_max(y0, lu_sub(from, m));
+    let hr: i32 = lu_min(y1, lu_add(to, m));
+    if lr >= hr {
+        return lu_add(edge, dir * lu_add(0 - ex_reach_inset(y0, y1, na, nb, fa, fb, lr), ex_reach_d(m, from, to, lr)));
+    }
+    let mut lo: i32 = lr;
+    let mut hi: i32 = hr;
+    // THE FIRST ROW WHERE IT STOPS RISING, by bisection.
+    while lo < hi {
+        let mid: i32 = lo + ((hi - lo) / 2);
+        if ex_reach_up(y0, y1, na, nb, fa, fb, m, from, to, mid) == 1 {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    let mut best: i32 = 0 - 2147483647;
+    let mut k: i32 = lo - 2;
+    // THE UNIT INTERVALS EITHER SIDE OF IT, so that a slope sign
+    // the floored roots misjudged by a row still lands inside.
+    while k <= (lo + 1) {
+        if (k >= lr) && (k < hr) {
+            best = lu_max(best, ex_reach_hat(y0, y1, na, nb, fa, fb, m, from, to, k));
+        }
+        k += 1;
+    }
+    return lu_add(edge, dir * best);
+}
+pub fn ex_round_span(radii: &mut crate::port::Cells, x0: i32, y0: i32, x1: i32, y1: i32, m: i32, from: i32, to: i32, which: i32) -> i32 {
+    // A box with corner shaping -- `nome.radius`'s eight radii in
+    // `radii`, physical -- swept by `m`, as `ex-pick` asks. With no
+    // margin it is `ex-round-band`'s reading of a row; with one, each
+    // side is `ex-side-reach`, which is exact for a circular corner
+    // and an elliptical one alike, so neither is refused any more.
+    if x0 > x1 {
+        return 0;
+    }
+    if m <= 0 {
+        if ex_covers(from, to, y0, y1) == 0 {
+            return 0;
+        }
+        let s: i32 = lu_add(x0, ex_side_inset(from, to, y0, y1, ex_radius_at(radii, 0), ex_radius_at(radii, 1), ex_radius_at(radii, 6), ex_radius_at(radii, 7)));
+        let e: i32 = lu_sub(x1, ex_side_inset(from, to, y0, y1, ex_radius_at(radii, 2), ex_radius_at(radii, 3), ex_radius_at(radii, 4), ex_radius_at(radii, 5)));
+        if s > e {
+            return 0;
+        }
+        return ex_pick(1, s, e, which);
+    }
+    let mut d: i32 = 0;
+    if to <= y0 {
+        d = lu_sub(y0, to);
+    } else if from >= y1 {
+        d = lu_sub(from, y1);
+    }
+    if d >= m {
+        return 0;
+    }
+    if which == 0 {
+        return 1;
+    }
+    if which == 1 {
+        return ex_side_reach(x0, -1, y0, y1, ex_radius_at(radii, 0), ex_radius_at(radii, 1), ex_radius_at(radii, 6), ex_radius_at(radii, 7), m, from, to);
+    }
+    return ex_side_reach(x1, 1, y0, y1, ex_radius_at(radii, 2), ex_radius_at(radii, 3), ex_radius_at(radii, 4), ex_radius_at(radii, 5), m, from, to);
+}
+pub fn ex_oval_sweep(cx: i32, cy: i32, rx: i32, ry: i32, m: i32, from: i32, to: i32, which: i32) -> i32 {
+    // An ellipse swept by `m`: the box `2rx` by `2ry` whose four
+    // corners are the ellipse's quarters and meet, read by the same
+    // two sides -- one function for both, because an ellipse IS that
+    // box.
+    if rx < 0 {
+        return 0;
+    }
+    if ry < 0 {
+        return 0;
+    }
+    let x0: i32 = lu_sub(cx, rx);
+    let x1: i32 = lu_add(cx, rx);
+    let y0: i32 = lu_sub(cy, ry);
+    let y1: i32 = lu_add(cy, ry);
+    let mut d: i32 = 0;
+    if to <= y0 {
+        d = lu_sub(y0, to);
+    } else if from >= y1 {
+        d = lu_sub(from, y1);
+    }
+    if d >= m {
+        return 0;
+    }
+    if which == 0 {
+        return 1;
+    }
+    if which == 1 {
+        return ex_side_reach(x0, -1, y0, y1, rx, ry, rx, ry, m, from, to);
+    }
+    return ex_side_reach(x1, 1, y0, y1, rx, ry, rx, ry, m, from, to);
+}
+pub(crate) fn ex_none() -> i32 {
+    return 0 - 2147483647;
+}
+pub fn ex_seg_hi(ax: i32, ay: i32, bx: i32, by: i32, m: i32, from: i32, to: i32) -> i32 {
+    // How far right the segment `a b` swept by `m` reaches into the
+    // band, or `ex-none` where it does not reach it. Three parts,
+    // and the capsule is their union:
+    // 
+    //   the rows of the segment inside the band, at `x + m`;
+    //   a disc at either end;
+    //   the long side: rows below the band are best at
+    //   `u* = to + dx m / len`, where the capsule's side is the
+    //   segment's own line at `to` plus `m len / dy` -- when `u*` is on
+    //   the segment, otherwise the end disc already answered. Rows
+    //   above are the mirror, `from - |dx| m / len`.
+    // 
+    // EVERY TERM IS CEILED, so the answer is the capsule's or one unit
+    // past it; and the test for `u*` is one row lenient either way,
+    // because the closed form is never below the capsule.
+    let mut x0: i32 = ax;
+    let mut y0: i32 = ay;
+    let mut x1: i32 = bx;
+    let mut y1: i32 = by;
+    let mut best: i32 = ex_none();
+    if y0 > y1 {
+        x0 = bx;
+        y0 = by;
+        x1 = ax;
+        y1 = ay;
+    }
+    if lu_max(0, lu_max(lu_sub(from, y1), lu_sub(y0, to))) >= m {
+        return ex_none();
+    }
+    let elo: i32 = lu_max(y0, from);
+    let ehi: i32 = lu_min(y1, to);
+    let dx: i32 = lu_sub(x1, x0);
+    let dy: i32 = lu_sub(y1, y0);
+    if elo <= ehi {
+        if dy == 0 {
+            best = lu_add(lu_max(x0, x1), m);
+        } else {
+            best = lu_add(lu_max(lu_add(x0, ex_ceil_q((dx as i64) * (lu_sub(elo, y0) as i64), dy)), lu_add(x0, ex_ceil_q((dx as i64) * (lu_sub(ehi, y0) as i64), dy))), m);
+        }
+    }
+    let d0: i32 = lu_max(0, lu_max(lu_sub(from, y0), lu_sub(y0, to)));
+    let d1: i32 = lu_max(0, lu_max(lu_sub(from, y1), lu_sub(y1, to)));
+    if d0 < m {
+        best = lu_max(best, lu_add(x0, ex_ellipse_half(m, m, d0)));
+    }
+    if d1 < m {
+        best = lu_max(best, lu_add(x1, ex_ellipse_half(m, m, d1)));
+    }
+    if dy > 0 {
+        let seglen: i32 = ex_ceil_root(((dx as i64) * (dx as i64)) + ((dy as i64) * (dy as i64)));
+        let ml: i64 = (m as i64) * (seglen as i64);
+        if dx > 0 {
+            let ub: i32 = lu_add(to, (((dx as i64) * (m as i64)) / (seglen as i64)) as i32);
+            if (ub >= (y0 - 1)) && (ub <= (y1 + 1)) {
+                best = lu_max(best, lu_add(x0, ex_ceil_q(((dx as i64) * (lu_sub(to, y0) as i64)) + ml, dy)));
+            }
+        }
+        if dx < 0 {
+            let ua: i32 = lu_sub(from, ((((0 - dx) as i64) * (m as i64)) / (seglen as i64)) as i32);
+            if (ua >= (y0 - 1)) && (ua <= (y1 + 1)) {
+                best = lu_max(best, lu_add(x0, ex_ceil_q(((dx as i64) * (lu_sub(from, y0) as i64)) + ml, dy)));
+            }
+        }
+    }
+    return best;
+}
+pub fn ex_seg_reach(ax: i32, ay: i32, bx: i32, by: i32, m: i32, from: i32, to: i32, which: i32) -> i32 {
+    // `ex-seg-hi` as `ex-pick` asks, the start side as the mirror
+    // image of the end side; `ex-none` where the segment's sweep does
+    // not reach the band.
+    if which == 2 {
+        return ex_seg_hi(ax, ay, bx, by, m, from, to);
+    }
+    let h: i32 = ex_seg_hi(0 - ax, ay, 0 - bx, by, m, from, to);
+    if h == ex_none() {
+        if which == 0 {
+            return 0;
+        } else {
+            return ex_none();
+        }
+    }
+    if which == 0 {
+        return 1;
+    }
+    return 0 - h;
+}
 pub fn ex_fn_box() -> i32 {
     return 0;
 }
@@ -629,6 +920,9 @@ pub fn ex_fn_ellipse() -> i32 {
 }
 pub fn ex_fn_polygon() -> i32 {
     return 4;
+}
+pub fn ex_fn_path() -> i32 {
+    return 5;
 }
 pub fn ex_ref_content() -> i32 {
     return 0;
@@ -1001,18 +1295,117 @@ pub(crate) fn ex_round_args(b: &[u8], toks: &mut crate::port::Cells, i: i32, end
     }
     return ex_position(b, toks, p + 1, end, ctx, prog, ops, stack, out);
 }
+pub(crate) fn ex_corner_pick(c: i32, n: i32) -> i32 {
+    // Which of `n` written radii corner `c` takes -- `border-radius`'s
+    // shorthand: one is every corner, two are top-left and
+    // bottom-right then the other two, three give bottom-left the
+    // second.
+    if c < n {
+        return c;
+    }
+    if (c % 2) < n {
+        return c % 2;
+    }
+    return 0;
+}
+pub(crate) fn ex_negative(pairs: &mut crate::port::Cells, k: i32) -> i32 {
+    // Whether pair `k` is a negative length -- `border-radius` refuses
+    // one. A `calc()` that mixes signs is not judged here.
+    let pct: i32 = crate::port::cells_at(pairs, k * 2);
+    let add: i32 = crate::port::cells_at(pairs, (k * 2) + 1);
+    if (pct <= 0) && (add < 0) {
+        return 1;
+    }
+    if (pct < 0) && (add <= 0) {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn ex_round_radii(b: &[u8], toks: &mut crate::port::Cells, i: i32, end: i32, mut ctx: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // `round <'border-radius'>` after `inset()`'s insets (D1410): one
+    // to four radii across, an optional `/` and one to four down,
+    // pushed expanded as eight pairs in `nome.radius`'s order --
+    // top-left across and down, top-right, bottom-right, bottom-left.
+    // Down takes across where no `/` gave it. Answers 1, or nought.
+    let xs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ys: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut slash: i32 = 0;
+    let mut p: i32 = ex_next(toks, i, end);
+    while p < end {
+        if ex_tk(toks, p) == ct_delim() {
+            if (slash == 1) || (crate::port::blob_u8(b, ex_tat(toks, p)) != 47) {
+                return 0;
+            }
+            slash = 1;
+            p = ex_next(toks, p + 1, end);
+        } else {
+            if slash == 0 {
+                p = ex_lp(b, toks, p, end, ctx, prog, ops, stack, xs);
+            } else {
+                p = ex_lp(b, toks, p, end, ctx, prog, ops, stack, ys);
+            }
+            if p < 0 {
+                return 0;
+            }
+            p = ex_next(toks, p, end);
+        }
+    }
+    let nx: i32 = crate::port::cells_len(xs) / 2;
+    let ny: i32 = crate::port::cells_len(ys) / 2;
+    let mut c: i32 = 0;
+    if (nx == 0) || (nx > 4) {
+        return 0;
+    }
+    if (slash == 1) && (ny == 0) {
+        return 0;
+    }
+    if ny > 4 {
+        return 0;
+    }
+    while c < nx {
+        if ex_negative(xs, c) == 1 {
+            return 0;
+        }
+        c += 1;
+    }
+    c = 0;
+    while c < ny {
+        if ex_negative(ys, c) == 1 {
+            return 0;
+        }
+        c += 1;
+    }
+    c = 0;
+    while c < 4 {
+        let ix: i32 = ex_corner_pick(c, nx);
+        crate::port::cells_push(out, crate::port::cells_at(xs, ix * 2));
+        crate::port::cells_push(out, crate::port::cells_at(xs, (ix * 2) + 1));
+        if ny == 0 {
+            crate::port::cells_push(out, crate::port::cells_at(xs, ix * 2));
+            crate::port::cells_push(out, crate::port::cells_at(xs, (ix * 2) + 1));
+        } else {
+            let iy: i32 = ex_corner_pick(c, ny);
+            crate::port::cells_push(out, crate::port::cells_at(ys, iy * 2));
+            crate::port::cells_push(out, crate::port::cells_at(ys, (iy * 2) + 1));
+        }
+        c += 1;
+    }
+    return 1;
+}
 pub(crate) fn ex_inset_args(b: &[u8], toks: &mut crate::port::Cells, i: i32, end: i32, mut ctx: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // `inset()`: one to four lengths, `margin`'s way -- top, right,
     // bottom, left, each missing one its opposite's -- and an optional
-    // `round`, read past and not kept (see above).
+    // `round <'border-radius'>` (D1410), whose eight radii follow.
     let base: i32 = crate::port::cells_len(out);
     let mut got: i32 = 0;
+    let mut rounded: i32 = -1;
     let mut p: i32 = ex_next(toks, i, end);
     let mut going: i32 = 1;
     while going == 1 {
         if p < end {
             if ex_tk(toks, p) == ct_ident() {
                 if ex_kw(b, ex_tat(toks, p), ex_tspan(toks, p), 5, 114, 111, 117, 110) == 1 {
+                    rounded = p + 1;
                     going = 0;
                 } else {
                     return 0;
@@ -1048,6 +1441,84 @@ pub(crate) fn ex_inset_args(b: &[u8], toks: &mut crate::port::Cells, i: i32, end
     if got < 4 {
         crate::port::cells_push(out, crate::port::cells_at(out, base + 2));
         crate::port::cells_push(out, crate::port::cells_at(out, base + 3));
+    }
+    if rounded >= 0 {
+        return ex_round_radii(b, toks, rounded, end, ctx, prog, ops, stack, out);
+    }
+    return 1;
+}
+pub(crate) fn ex_box_args(b: &[u8], toks: &mut crate::port::Cells, i: i32, end: i32, which: i32, mut ctx: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // `rect()` (`which` 0) and `xywh()` (1), §3.1's other two
+    // rectangles, READ AS THE `inset()` THEY ARE (D1410): four pairs,
+    // top right bottom left, then the same optional `round`. A pair
+    // holds a percentage and a length, so `100% - r` is a pair too:
+    // 
+    //   rect(t r b l)    inset(t, 100% - r, 100% - b, l), `auto` the
+    //                    reference box's own edge
+    //   xywh(x y w h)    inset(y, 100% - x - w, 100% - y - h, x)
+    // 
+    // Four values exactly; `xywh()`'s width and height may not be
+    // negative.
+    let v: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut got: i32 = 0;
+    let mut rounded: i32 = -1;
+    let mut p: i32 = ex_next(toks, i, end);
+    while p < end {
+        if (ex_tk(toks, p) == ct_ident()) && (ex_kw(b, ex_tat(toks, p), ex_tspan(toks, p), 5, 114, 111, 117, 110) == 1) {
+            rounded = p + 1;
+            p = end;
+        } else {
+            if got >= 4 {
+                return 0;
+            }
+            if (which == 0) && ((ex_tk(toks, p) == ct_ident()) && (ex_kw(b, ex_tat(toks, p), ex_tspan(toks, p), 4, 97, 117, 116, 111) == 1)) {
+                if (got == 1) || (got == 2) {
+                    crate::port::cells_push(v, 6400);
+                } else {
+                    crate::port::cells_push(v, 0);
+                }
+                crate::port::cells_push(v, 0);
+                p += 1;
+            } else {
+                p = ex_lp(b, toks, p, end, ctx, prog, ops, stack, v);
+            }
+            if p < 0 {
+                return 0;
+            }
+            got += 1;
+            p = ex_next(toks, p, end);
+        }
+    }
+    if got != 4 {
+        return 0;
+    }
+    if which == 0 {
+        crate::port::cells_push(out, crate::port::cells_at(v, 0));
+        crate::port::cells_push(out, crate::port::cells_at(v, 1));
+        crate::port::cells_push(out, 6400 - crate::port::cells_at(v, 2));
+        crate::port::cells_push(out, 0 - crate::port::cells_at(v, 3));
+        crate::port::cells_push(out, 6400 - crate::port::cells_at(v, 4));
+        crate::port::cells_push(out, 0 - crate::port::cells_at(v, 5));
+        crate::port::cells_push(out, crate::port::cells_at(v, 6));
+        crate::port::cells_push(out, crate::port::cells_at(v, 7));
+    } else {
+        if ex_negative(v, 2) == 1 {
+            return 0;
+        }
+        if ex_negative(v, 3) == 1 {
+            return 0;
+        }
+        crate::port::cells_push(out, crate::port::cells_at(v, 2));
+        crate::port::cells_push(out, crate::port::cells_at(v, 3));
+        crate::port::cells_push(out, (6400 - crate::port::cells_at(v, 0)) - crate::port::cells_at(v, 4));
+        crate::port::cells_push(out, (0 - crate::port::cells_at(v, 1)) - crate::port::cells_at(v, 5));
+        crate::port::cells_push(out, (6400 - crate::port::cells_at(v, 2)) - crate::port::cells_at(v, 6));
+        crate::port::cells_push(out, (0 - crate::port::cells_at(v, 3)) - crate::port::cells_at(v, 7));
+        crate::port::cells_push(out, crate::port::cells_at(v, 0));
+        crate::port::cells_push(out, crate::port::cells_at(v, 1));
+    }
+    if rounded >= 0 {
+        return ex_round_radii(b, toks, rounded, end, ctx, prog, ops, stack, out);
     }
     return 1;
 }
@@ -1101,6 +1572,70 @@ pub(crate) fn ex_polygon_args(b: &[u8], toks: &mut crate::port::Cells, i: i32, e
     }
     return 1;
 }
+pub(crate) fn ex_path_args(b: &[u8], toks: &mut crate::port::Cells, i: i32, end: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // `path()` (D1410): an optional fill rule and a comma, then one
+    // string of SVG path data, pushed as the rule (1 for `evenodd`)
+    // and the ops `sp-parse` makes of it -- Q10 pixels in the
+    // reference box, every arc and quadratic already a cubic. A path
+    // the grammar refuses is not read, whole, as SVG's `d` is not.
+    let mut p: i32 = ex_next(toks, i, end);
+    let mut rule: i32 = 0;
+    if p >= end {
+        return 0;
+    }
+    if ex_tk(toks, p) == ct_ident() {
+        if ex_kw(b, ex_tat(toks, p), ex_tspan(toks, p), 7, 101, 118, 101, 110) == 1 {
+            rule = 1;
+        } else if ex_kw(b, ex_tat(toks, p), ex_tspan(toks, p), 7, 110, 111, 110, 122) == 0 {
+            return 0;
+        }
+        p = ex_next(toks, p + 1, end);
+        if p >= end {
+            return 0;
+        }
+        if ex_tk(toks, p) != ct_comma() {
+            return 0;
+        }
+        p = ex_next(toks, p + 1, end);
+    }
+    if p >= end {
+        return 0;
+    }
+    if ex_tk(toks, p) != ct_string() {
+        return 0;
+    }
+    if ex_next(toks, p + 1, end) < end {
+        return 0;
+    }
+    let at: i32 = ex_tat(toks, p);
+    let span: i32 = ex_tspan(toks, p);
+    let mut stop: i32 = at + span;
+    let raw: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let ops: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    if span > 1 {
+        if crate::port::blob_u8(b, stop - 1) == crate::port::blob_u8(b, at) {
+            stop -= 1;
+        }
+    }
+    let mut k: i32 = at + 1;
+    while k < stop {
+        crate::port::bytes_push(raw, name_cp(b, k, stop));
+        k = name_next(b, k, stop);
+    }
+    if sp_parse(&(raw)[..], ops, 16) == 0 {
+        return 0;
+    }
+    if crate::port::cells_len(ops) == 0 {
+        return 0;
+    }
+    crate::port::cells_push(out, rule);
+    let mut q: i32 = 0;
+    while q < crate::port::cells_len(ops) {
+        crate::port::cells_push(out, crate::port::cells_at(ops, q));
+        q += 1;
+    }
+    return 1;
+}
 pub(crate) fn ex_ref_word(b: &[u8], at: i32, span: i32) -> i32 {
     // Which `<shape-box>` a word is, or -1.
     if ex_kw(b, at, span, 10, 109, 97, 114, 103) == 1 {
@@ -1131,6 +1666,15 @@ pub(crate) fn ex_fn_word(b: &[u8], at: i32, span: i32) -> i32 {
     }
     if ex_kw(b, at, span, 8, 112, 111, 108, 121) == 1 {
         return ex_fn_polygon();
+    }
+    if ex_kw(b, at, span, 5, 112, 97, 116, 104) == 1 {
+        return ex_fn_path();
+    }
+    if ex_kw(b, at, span, 5, 114, 101, 99, 116) == 1 {
+        return 6;
+    }
+    if ex_kw(b, at, span, 5, 120, 121, 119, 104) == 1 {
+        return 7;
     }
     return -1;
 }
@@ -1186,9 +1730,20 @@ pub fn ex_parse_outside(mut out: &mut crate::port::Cells, mut prog: &mut crate::
                     if which == ex_fn_polygon() {
                         ok = ex_polygon_args(b, toks, i + 1, shut, ctx, prog, ops, stack, out);
                     }
+                    if which == ex_fn_path() {
+                        ok = ex_path_args(b, toks, i + 1, shut, out);
+                    }
+                    if which >= 6 {
+                        ok = ex_box_args(b, toks, i + 1, shut, which - 6, ctx, prog, ops, stack, out);
+                    }
                 }
                 if ok == 1 {
                     shapefn = which;
+                    // `rect()` and `xywh()` are written as the
+                    // `inset()` they are.
+                    if which >= 6 {
+                        shapefn = ex_fn_inset();
+                    }
                     after = shut + 1;
                 }
             }
@@ -1237,19 +1792,6 @@ pub fn ex_res(pct: i32, add: i32, basis: i32) -> i32 {
 }
 pub(crate) fn ex_val(shapes: &mut crate::port::Cells, at: i32, k: i32) -> i32 {
     return crate::port::cells_at(shapes, (at + ex_rec_head()) + k);
-}
-pub(crate) fn ex_pick(covers: i32, lo: i32, hi: i32, which: i32) -> i32 {
-    // `which` 0 answers whether the band is covered at all, 1 its
-    // inline start, 2 its inline end -- three questions of one
-    // computation, because kin cannot answer two numbers and a caller
-    // here has no arena to answer them into.
-    if which == 0 {
-        return covers;
-    }
-    if which == 1 {
-        return lo;
-    }
-    return hi;
 }
 pub fn ex_rect_span(x0: i32, y0: i32, x1: i32, y1: i32, m: i32, from: i32, to: i32, which: i32) -> i32 {
     // A rectangle swept by a disc of radius `m` -- §6.3's margin on a
@@ -1343,6 +1885,135 @@ pub(crate) fn ex_poly_span(shapes: &mut crate::port::Cells, at: i32, rx: i32, ry
     }
     return ex_pick(any, lo, hi, which);
 }
+pub(crate) fn ex_poly_sweep(shapes: &mut crate::port::Cells, at: i32, rx: i32, ry: i32, rw: i32, rh: i32, m: i32, from: i32, to: i32, which: i32) -> i32 {
+    // A polygon record swept by `m` (D1410): every edge's capsule,
+    // unioned -- `ex-seg-reach` over the edges. The polygon's own
+    // rows need nothing more, because its extremes in any slab are on
+    // an edge and an edge's in-band rows are already its capsule's.
+    let n: i32 = ex_rec_at(shapes, at, ex_rec_count()) / 4;
+    let mut best: i32 = ex_none();
+    let mut any: i32 = 0;
+    let mut e: i32 = 0;
+    if n < 2 {
+        return 0;
+    }
+    while e < n {
+        let nx: i32 = (e + 1) % n;
+        let x0: i32 = ex_vx(shapes, at, e, rx, rw);
+        let y0: i32 = ex_vy(shapes, at, e, ry, rh);
+        let x1: i32 = ex_vx(shapes, at, nx, rx, rw);
+        let y1: i32 = ex_vy(shapes, at, nx, ry, rh);
+        if which == 0 {
+            if ex_seg_reach(x0, y0, x1, y1, m, from, to, 0) == 1 {
+                return 1;
+            }
+        }
+        if which == 1 {
+            let v: i32 = ex_seg_reach(x0, y0, x1, y1, m, from, to, 1);
+            if v != ex_none() {
+                if any == 0 {
+                    best = v;
+                    any = 1;
+                } else {
+                    best = lu_min(best, v);
+                }
+            }
+        }
+        if which == 2 {
+            let v: i32 = ex_seg_reach(x0, y0, x1, y1, m, from, to, 2);
+            if v != ex_none() {
+                best = lu_max(best, v);
+                any = 1;
+            }
+        }
+        e += 1;
+    }
+    if which == 0 {
+        return 0;
+    }
+    return best;
+}
+pub fn ex_path_span(geo: &mut crate::port::Cells, m: i32, from: i32, to: i32, which: i32) -> i32 {
+    // A flattened `path()` (`ex-rec-prepare`): cell 0 the flattening's
+    // slack in LayoutUnits, then segments of four cells, x y x y. The
+    // band is read `slack` wider either way and the answer outset by
+    // it, because every point of the curve is within `slack` of its
+    // chord in both coordinates -- a line path has none, and is the
+    // polygon exactly. Without a margin it is `ex-polygon-band`'s walk
+    // over the segments (the fill rule cannot move an extreme: every
+    // edge borders the filled area under either rule); with one it is
+    // the capsules' union.
+    if crate::port::cells_len(geo) < 5 {
+        return 0;
+    }
+    let s: i32 = crate::port::cells_at(geo, 0);
+    let f: i32 = lu_sub(from, s);
+    let t: i32 = lu_add(to, s);
+    let n: i32 = (crate::port::cells_len(geo) - 1) / 4;
+    let mut lo: i32 = 0;
+    let mut hi: i32 = 0;
+    let mut any: i32 = 0;
+    let mut g: i32 = 0;
+    if m <= 0 {
+        let mut bs: i32 = crate::port::cells_at(geo, 2);
+        let mut be: i32 = crate::port::cells_at(geo, 2);
+        while g < n {
+            bs = lu_min(bs, lu_min(crate::port::cells_at(geo, (g * 4) + 2), crate::port::cells_at(geo, (g * 4) + 4)));
+            be = lu_max(be, lu_max(crate::port::cells_at(geo, (g * 4) + 2), crate::port::cells_at(geo, (g * 4) + 4)));
+            g += 1;
+        }
+        if ex_covers(f, t, bs, be) == 0 {
+            return 0;
+        }
+        g = 0;
+        while g < n {
+            let x0: i32 = crate::port::cells_at(geo, (g * 4) + 1);
+            let y0: i32 = crate::port::cells_at(geo, (g * 4) + 2);
+            let x1: i32 = crate::port::cells_at(geo, (g * 4) + 3);
+            let y1: i32 = crate::port::cells_at(geo, (g * 4) + 4);
+            let elo: i32 = lu_max(lu_min(y0, y1), f);
+            let ehi: i32 = lu_min(lu_max(y0, y1), t);
+            if elo <= ehi {
+                let mut ai: i32 = ex_edge_at(y0, x0, y1, x1, elo);
+                let mut bi: i32 = ex_edge_at(y0, x0, y1, x1, ehi);
+                if y0 == y1 {
+                    ai = x0;
+                    bi = x1;
+                }
+                if any == 0 {
+                    lo = lu_min(ai, bi);
+                    hi = lu_max(ai, bi);
+                    any = 1;
+                } else {
+                    lo = lu_min(lo, lu_min(ai, bi));
+                    hi = lu_max(hi, lu_max(ai, bi));
+                }
+            }
+            g += 1;
+        }
+        return ex_pick(any, lu_sub(lo, s), lu_add(hi, s), which);
+    }
+    while g < n {
+        let x0: i32 = crate::port::cells_at(geo, (g * 4) + 1);
+        let y0: i32 = crate::port::cells_at(geo, (g * 4) + 2);
+        let x1: i32 = crate::port::cells_at(geo, (g * 4) + 3);
+        let y1: i32 = crate::port::cells_at(geo, (g * 4) + 4);
+        if ex_seg_reach(x0, y0, x1, y1, m, f, t, 0) == 1 {
+            let a: i32 = ex_seg_reach(x0, y0, x1, y1, m, f, t, 1);
+            let b: i32 = ex_seg_reach(x0, y0, x1, y1, m, f, t, 2);
+            if any == 0 {
+                lo = a;
+                hi = b;
+                any = 1;
+            } else {
+                lo = lu_min(lo, a);
+                hi = lu_max(hi, b);
+            }
+        }
+        g += 1;
+    }
+    return ex_pick(any, lu_sub(lo, s), lu_add(hi, s), which);
+}
 pub(crate) fn ex_axis_radius(mode: i32, pct: i32, add: i32, basis: i32, c: i32, lo: i32, hi: i32) -> i32 {
     // One radius of an ellipse along one axis: §3.1's `closest-side`
     // and `farthest-side` measure from the centre to the reference
@@ -1358,52 +2029,334 @@ pub(crate) fn ex_axis_radius(mode: i32, pct: i32, add: i32, basis: i32, c: i32, 
     }
     return ex_res(pct, add, basis);
 }
-pub fn ex_rec_span(shapes: &mut crate::port::Cells, at: i32, rx: i32, ry: i32, rw: i32, rh: i32, from: i32, to: i32, which: i32) -> i32 {
+pub(crate) fn ex_inset_edge(shapes: &mut crate::port::Cells, at: i32, rw: i32, rh: i32, k: i32) -> i32 {
+    // Inset `k` of an `inset()` record -- 0 top, 1 right, 2 bottom, 3
+    // left -- against a `rw` by `rh` reference box, after the crossing
+    // reduction below.
+    // 
+    // INSETS THAT CROSS ARE REDUCED UNTIL THEY MEET (§3.1: `a pair of
+    // insets in either dimension that add up to more than the used
+    // dimension ... use the CSS Backgrounds 3 §4.5 Overlapping Curves
+    // rules to proportionally reduce the inset effect to 100%`), as
+    // `cp-inset` does for a clip -- so two that meet across leave a
+    // VERTICAL LINE, which still narrows (§2), and two that meet down
+    // leave a horizontal one, which is empty.
+    let mut t: i32 = ex_res(ex_val(shapes, at, 0), ex_val(shapes, at, 1), rh);
+    let mut r: i32 = ex_res(ex_val(shapes, at, 2), ex_val(shapes, at, 3), rw);
+    let mut bt: i32 = ex_res(ex_val(shapes, at, 4), ex_val(shapes, at, 5), rh);
+    let mut l: i32 = ex_res(ex_val(shapes, at, 6), ex_val(shapes, at, 7), rw);
+    if lu_add(l, r) > rw {
+        if lu_add(l, r) > 0 {
+            l = lu_scale(l, rw, lu_add(l, r));
+            r = lu_sub(rw, l);
+        }
+    }
+    if lu_add(t, bt) > rh {
+        if lu_add(t, bt) > 0 {
+            t = lu_scale(t, rh, lu_add(t, bt));
+            bt = lu_sub(rh, t);
+        }
+    }
+    if k == 0 {
+        return t;
+    }
+    if k == 1 {
+        return r;
+    }
+    if k == 2 {
+        return bt;
+    }
+    return l;
+}
+pub(crate) fn ex_q10(v: i32) -> i32 {
+    // A Q10 pixel coordinate in LayoutUnits, rounded half away.
+    if v < 0 {
+        return 0 - (((0 - v) + 8) / 16);
+    }
+    return (v + 8) / 16;
+}
+pub(crate) fn ex_off16(v: i32) -> i32 {
+    // 1 where a Q10 coordinate is not a whole LayoutUnit.
+    if (v % 16) == 0 {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn ex_push_seg(mut out: &mut crate::port::Cells, rx: i32, ry: i32, x0: i32, y0: i32, x1: i32, y1: i32) -> i32 {
+    // One segment, Q10 in and LayoutUnits out; answers 1 where a
+    // coordinate was rounded.
+    crate::port::cells_push(out, lu_add(rx, ex_q10(x0)));
+    crate::port::cells_push(out, lu_add(ry, ex_q10(y0)));
+    crate::port::cells_push(out, lu_add(rx, ex_q10(x1)));
+    crate::port::cells_push(out, lu_add(ry, ex_q10(y1)));
+    return lu_max(lu_max(ex_off16(x0), ex_off16(y0)), lu_max(ex_off16(x1), ex_off16(y1)));
+}
+pub(crate) fn ex_abs64(v: i64) -> i32 {
+    if v < (0 as i64) {
+        return ((0 as i64) - v) as i32;
+    }
+    return v as i32;
+}
+pub(crate) fn ex_flat_cubic(mut out: &mut crate::port::Cells, rx: i32, ry: i32, x0: i32, y0: i32, x1: i32, y1: i32, x2: i32, y2: i32, x3: i32, y3: i32, depth: i32) -> i32 {
+    // A cubic as chords, halved until each is FLAT: the curve is
+    // within `3/4 max(|P1 - (2P0 + P3)/3|, |P2 - (P0 + 2P3)/3|)` of
+    // its chord at the same parameter, in each coordinate -- the
+    // chord is the cubic whose controls are those two points. Answers
+    // the worst such bound over the chords, in Q10, so the caller can
+    // read the band that much wider. A LayoutUnit, or the tenth
+    // halving, whichever comes first.
+    let d: i32 = lu_max(lu_max(ex_abs64((((3 as i64) * (x1 as i64)) - ((2 as i64) * (x0 as i64))) - (x3 as i64)), ex_abs64((((3 as i64) * (y1 as i64)) - ((2 as i64) * (y0 as i64))) - (y3 as i64))), lu_max(ex_abs64((((3 as i64) * (x2 as i64)) - (x0 as i64)) - ((2 as i64) * (x3 as i64))), ex_abs64((((3 as i64) * (y2 as i64)) - (y0 as i64)) - ((2 as i64) * (y3 as i64)))));
+    if (d <= 64) || (depth >= 10) {
+        ex_push_seg(out, rx, ry, x0, y0, x3, y3);
+        return (d / 4) + 1;
+    }
+    let ax: i32 = (x0 + x1) / 2;
+    let ay: i32 = (y0 + y1) / 2;
+    let bx: i32 = (x1 + x2) / 2;
+    let by: i32 = (y1 + y2) / 2;
+    let cx: i32 = (x2 + x3) / 2;
+    let cy: i32 = (y2 + y3) / 2;
+    let dx: i32 = (ax + bx) / 2;
+    let dy: i32 = (ay + by) / 2;
+    let ex2: i32 = (bx + cx) / 2;
+    let ey2: i32 = (by + cy) / 2;
+    let fx: i32 = (dx + ex2) / 2;
+    let fy: i32 = (dy + ey2) / 2;
+    let left: i32 = ex_flat_cubic(out, rx, ry, x0, y0, ax, ay, dx, dy, fx, fy, depth + 1);
+    let right: i32 = ex_flat_cubic(out, rx, ry, fx, fy, ex2, ey2, cx, cy, x3, y3, depth + 1);
+    return lu_max(left, right);
+}
+pub(crate) fn ex_prep_path(shapes: &mut crate::port::Cells, at: i32, rx: i32, ry: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // A path record's ops as segments in the band's frame, every
+    // subpath closed -- a fill closes an open one -- with the slack
+    // in cell 0: the cubics' worst chord bound and two units for their
+    // halving and the arcs' fit, a unit where a point was rounded to
+    // LayoutUnits, and nothing for a path of whole-unit lines.
+    crate::port::cells_drop(out, 0);
+    crate::port::cells_push(out, 0);
+    let n: i32 = ex_rec_at(shapes, at, ex_rec_count());
+    let mut k: i32 = 1;
+    let mut cx: i32 = 0;
+    let mut cy: i32 = 0;
+    let mut sx: i32 = 0;
+    let mut sy: i32 = 0;
+    let mut open: i32 = 0;
+    let mut curve: i32 = 0;
+    let mut off: i32 = 0;
+    while (k + 1) < n {
+        let op: i32 = ex_val(shapes, at, k);
+        let cnt: i32 = ex_val(shapes, at, k + 1);
+        if op == 1 {
+            if open == 1 {
+                if (cx != sx) || (cy != sy) {
+                    off = lu_max(off, ex_push_seg(out, rx, ry, cx, cy, sx, sy));
+                }
+            }
+            cx = ex_val(shapes, at, k + 2);
+            cy = ex_val(shapes, at, k + 3);
+            sx = cx;
+            sy = cy;
+            open = 1;
+        }
+        if op == 2 {
+            let x: i32 = ex_val(shapes, at, k + 2);
+            let y: i32 = ex_val(shapes, at, k + 3);
+            off = lu_max(off, ex_push_seg(out, rx, ry, cx, cy, x, y));
+            cx = x;
+            cy = y;
+        }
+        if op == 3 {
+            let x: i32 = ex_val(shapes, at, k + 6);
+            let y: i32 = ex_val(shapes, at, k + 7);
+            curve = lu_max(curve, ex_flat_cubic(out, rx, ry, cx, cy, ex_val(shapes, at, k + 2), ex_val(shapes, at, k + 3), ex_val(shapes, at, k + 4), ex_val(shapes, at, k + 5), x, y, 0));
+            cx = x;
+            cy = y;
+        }
+        if op == 4 {
+            if (cx != sx) || (cy != sy) {
+                off = lu_max(off, ex_push_seg(out, rx, ry, cx, cy, sx, sy));
+            }
+            cx = sx;
+            cy = sy;
+        }
+        k = (k + 2) + cnt;
+    }
+    if open == 1 {
+        if (cx != sx) || (cy != sy) {
+            off = lu_max(off, ex_push_seg(out, rx, ry, cx, cy, sx, sy));
+        }
+    }
+    let mut slack: i32 = off;
+    if curve > 0 {
+        slack = (slack + ((curve + 15) / 16)) + 2;
+    }
+    crate::port::cells_set(out, 0, slack);
+    return 0;
+}
+pub(crate) fn ex_grow(r: i32, m: i32) -> i32 {
+    // §5's `margin-box` corner: `max(r + m, 0)` where the margin is
+    // nothing or less, and css-backgrounds-3's sharpened growth --
+    // `rd-grow`, the cubic and all -- where it is more.
+    if m > 0 {
+        return rd_grow(r, m);
+    }
+    return rd_inner(r, 0 - m);
+}
+pub(crate) fn ex_margin_side(j: i32) -> i32 {
+    // Which margin radius `j` of the eight grows by, as an index of
+    // `frame`: across takes the left or right, down the top or bottom,
+    // corners top-left, top-right, bottom-right, bottom-left.
+    if j == 0 {
+        return 0;
+    }
+    if j == 1 {
+        return 1;
+    }
+    if j == 2 {
+        return 2;
+    }
+    if j == 3 {
+        return 1;
+    }
+    if j == 4 {
+        return 2;
+    }
+    if j == 5 {
+        return 3;
+    }
+    if j == 6 {
+        return 0;
+    }
+    return 3;
+}
+pub fn ex_rec_prepare(shapes: &mut crate::port::Cells, at: i32, rx: i32, ry: i32, rw: i32, rh: i32, bw: i32, bh: i32, frame: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // What record `at` needs once its reference box is known, made
+    // ONCE per float rather than once per band (D1410): `ex-rec-span`
+    // reads it as `geo`. `frame` is twelve thicknesses, physical --
+    // the margins, then the borders, then the paddings, each left top
+    // right bottom -- and `bw` by `bh` the border box.
+    // 
+    //   a box value  its eight corner radii for its reference box: the
+    //                border box's used ones (§4.5), stepped in by the
+    //                border and the padding (`rd-step`), or grown by
+    //                the margin (§5, `ex-grow`)
+    //   inset round  eight radii, percentages of the REFERENCE box
+    //                (§3: `all the lengths expressed in percentages
+    //                are resolved from the used dimensions of the
+    //                reference box`), reduced against the rectangle
+    //   path         its segments (`ex-prep-path`)
+    // 
+    // Anything else leaves `out` empty.
+    crate::port::cells_drop(out, 0);
+    let shapefn: i32 = ex_rec_at(shapes, at, ex_rec_fn());
+    let n: i32 = ex_rec_at(shapes, at, ex_rec_count());
+    let raw: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let used: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    if shapefn == ex_fn_path() {
+        return ex_prep_path(shapes, at, rx, ry, out);
+    }
+    if (shapefn == ex_fn_inset()) && (n >= 24) {
+        let iw: i32 = lu_max(0, lu_sub(lu_sub(rw, ex_inset_edge(shapes, at, rw, rh, 3)), ex_inset_edge(shapes, at, rw, rh, 1)));
+        let ih: i32 = lu_max(0, lu_sub(lu_sub(rh, ex_inset_edge(shapes, at, rw, rh, 0)), ex_inset_edge(shapes, at, rw, rh, 2)));
+        let mut j: i32 = 0;
+        while j < 8 {
+            let mut basis: i32 = rw;
+            if (j % 2) == 1 {
+                basis = rh;
+            }
+            crate::port::cells_push(raw, 0);
+            crate::port::cells_push(raw, ex_res(ex_val(shapes, at, 8 + (j * 2)), ex_val(shapes, at, 9 + (j * 2)), basis));
+            j += 1;
+        }
+        return rd_used(out, raw, iw, ih);
+    }
+    if (shapefn == ex_fn_box()) && (n >= 16) {
+        let refkind: i32 = ex_rec_at(shapes, at, ex_rec_ref());
+        let mut j: i32 = 0;
+        while j < 16 {
+            crate::port::cells_push(raw, ex_val(shapes, at, j));
+            j += 1;
+        }
+        rd_used(used, raw, bw, bh);
+        if refkind == ex_ref_border() {
+            j = 0;
+            while j < 8 {
+                crate::port::cells_push(out, crate::port::cells_at(used, j));
+                j += 1;
+            }
+            return 0;
+        }
+        if refkind == ex_ref_margin() {
+            crate::port::cells_drop(raw, 0);
+            j = 0;
+            while j < 8 {
+                crate::port::cells_push(raw, 0);
+                crate::port::cells_push(raw, ex_grow(crate::port::cells_at(used, j), crate::port::cells_at(frame, ex_margin_side(j))));
+                j += 1;
+            }
+            return rd_used(out, raw, rw, rh);
+        }
+        rd_step(raw, used, crate::port::cells_at(frame, 5), crate::port::cells_at(frame, 6), crate::port::cells_at(frame, 7), crate::port::cells_at(frame, 4));
+        if refkind == ex_ref_padding() {
+            j = 0;
+            while j < 8 {
+                crate::port::cells_push(out, crate::port::cells_at(raw, j));
+                j += 1;
+            }
+            return 0;
+        }
+        return rd_step(out, raw, crate::port::cells_at(frame, 9), crate::port::cells_at(frame, 10), crate::port::cells_at(frame, 11), crate::port::cells_at(frame, 8));
+    }
+    return 0;
+}
+pub(crate) fn ex_geo_round(geo: &mut crate::port::Cells) -> i32 {
+    // Whether `ex-rec-prepare` left a box any rounding to read.
+    if crate::port::cells_len(geo) < 8 {
+        return 0;
+    }
+    let mut k: i32 = 0;
+    while k < 8 {
+        if crate::port::cells_at(geo, k) > 0 {
+            return 1;
+        }
+        k += 1;
+    }
+    return 0;
+}
+pub fn ex_rec_span(shapes: &mut crate::port::Cells, at: i32, geo: &mut crate::port::Cells, rx: i32, ry: i32, rw: i32, rh: i32, from: i32, to: i32, which: i32) -> i32 {
     // The float area record `at` describes over the band, as
     // `ex-pick` asks -- its reference box at (`rx`, `ry`), `rw` by
     // `rh`, in whatever frame the band is in, and BEFORE §2's clip and
-    // take, which `ex-rec-taken` adds.
+    // take, which `ex-rec-taken` adds. `geo` is what
+    // `ex-rec-prepare` made of the record for that box once: the
+    // corner radii of a box value or an `inset() round`, a path's
+    // segments.
     // 
     // THE MARGIN IS EXACT WHERE §6.3's SWEEP IS A SHAPE OF THE SAME
-    // FAMILY: a circle of `r + m`, a rectangle with corners of `m`
-    // (`ex-margin-exact`). For an ELLIPSE and a POLYGON it is a BOUND:
-    // a point within `m` of the shape is in a row within `m` of the
-    // band and within `m` across of the shape there, so the band of the
-    // shape over `[from - m, to + m]` outset by `m` holds the sweep. It
-    // is exact at the shape's widest rows and wider by under `m`
-    // elsewhere -- wider, never narrower, which is the direction §1.3
-    // allows; constructing the true offset curve is the leaf that stays
-    // open.
+    // FAMILY: a circle of `r + m`, a square-cornered rectangle with
+    // corners of `m` (`ex-margin-exact`). Everywhere else it is the
+    // sweep constructed (D1410): an edge's capsule, a corner's or an
+    // ellipse's peak (`ex-side-reach`).
     let shapefn: i32 = ex_rec_at(shapes, at, ex_rec_fn());
     let m: i32 = lu_max(ex_rec_at(shapes, at, ex_rec_margin()), 0);
     if shapefn == ex_fn_box() {
+        if ex_geo_round(geo) == 1 {
+            return ex_round_span(geo, rx, ry, lu_add(rx, rw), lu_add(ry, rh), m, from, to, which);
+        }
         return ex_rect_span(rx, ry, lu_add(rx, rw), lu_add(ry, rh), m, from, to, which);
     }
     if shapefn == ex_fn_inset() {
-        let mut t: i32 = ex_res(ex_val(shapes, at, 0), ex_val(shapes, at, 1), rh);
-        let mut r: i32 = ex_res(ex_val(shapes, at, 2), ex_val(shapes, at, 3), rw);
-        let mut bt: i32 = ex_res(ex_val(shapes, at, 4), ex_val(shapes, at, 5), rh);
-        let mut l: i32 = ex_res(ex_val(shapes, at, 6), ex_val(shapes, at, 7), rw);
-        // INSETS THAT CROSS ARE REDUCED UNTIL THEY MEET (§3.1: `a pair
-        // of insets in either dimension that add up to more than the
-        // used dimension ... use the CSS Backgrounds 3 §4.5 Overlapping
-        // Curves rules to proportionally reduce the inset effect to
-        // 100%`), as `cp-inset` does for a clip -- so two that meet
-        // across leave a VERTICAL LINE, which still narrows (§2), and
-        // two that meet down leave a horizontal one, which is empty.
-        if lu_add(l, r) > rw {
-            if lu_add(l, r) > 0 {
-                l = lu_scale(l, rw, lu_add(l, r));
-                r = lu_sub(rw, l);
-            }
+        let x0: i32 = lu_add(rx, ex_inset_edge(shapes, at, rw, rh, 3));
+        let y0: i32 = lu_add(ry, ex_inset_edge(shapes, at, rw, rh, 0));
+        let x1: i32 = lu_sub(lu_add(rx, rw), ex_inset_edge(shapes, at, rw, rh, 1));
+        let y1: i32 = lu_sub(lu_add(ry, rh), ex_inset_edge(shapes, at, rw, rh, 2));
+        if ex_geo_round(geo) == 1 {
+            return ex_round_span(geo, x0, y0, x1, y1, m, from, to, which);
         }
-        if lu_add(t, bt) > rh {
-            if lu_add(t, bt) > 0 {
-                t = lu_scale(t, rh, lu_add(t, bt));
-                bt = lu_sub(rh, t);
-            }
-        }
-        return ex_rect_span(lu_add(rx, l), lu_add(ry, t), lu_sub(lu_add(rx, rw), r), lu_sub(lu_add(ry, rh), bt), m, from, to, which);
+        return ex_rect_span(x0, y0, x1, y1, m, from, to, which);
+    }
+    if shapefn == ex_fn_path() {
+        return ex_path_span(geo, m, from, to, which);
     }
     if shapefn == ex_fn_circle() {
         let cx: i32 = lu_add(rx, ex_res(ex_val(shapes, at, 3), ex_val(shapes, at, 4), rw));
@@ -1430,11 +2383,6 @@ pub fn ex_rec_span(shapes: &mut crate::port::Cells, at: i32, rx: i32, ry: i32, r
         rad = lu_add(rad, m);
         return ex_oval_span(cx, cy, rad, rad, from, to, which);
     }
-    let mut lo2: i32 = 0;
-    let mut hi2: i32 = 0;
-    let mut any2: i32 = 0;
-    let wfrom: i32 = lu_sub(from, m);
-    let wto: i32 = lu_add(to, m);
     if shapefn == ex_fn_ellipse() {
         let ex: i32 = lu_add(rx, ex_res(ex_val(shapes, at, 6), ex_val(shapes, at, 7), rw));
         let ey: i32 = lu_add(ry, ex_res(ex_val(shapes, at, 8), ex_val(shapes, at, 9), rh));
@@ -1443,36 +2391,65 @@ pub fn ex_rec_span(shapes: &mut crate::port::Cells, at: i32, rx: i32, ry: i32, r
         if ery < 0 {
             return 0;
         }
-        any2 = ex_oval_span(ex, ey, erx, ery, wfrom, wto, 0);
-        lo2 = ex_oval_span(ex, ey, erx, ery, wfrom, wto, 1);
-        hi2 = ex_oval_span(ex, ey, erx, ery, wfrom, wto, 2);
+        if m > 0 {
+            return ex_oval_sweep(ex, ey, erx, ery, m, from, to, which);
+        }
+        return ex_oval_span(ex, ey, erx, ery, from, to, which);
     }
     if shapefn == ex_fn_polygon() {
-        any2 = ex_poly_span(shapes, at, rx, ry, rw, rh, wfrom, wto, 0);
-        lo2 = ex_poly_span(shapes, at, rx, ry, rw, rh, wfrom, wto, 1);
-        hi2 = ex_poly_span(shapes, at, rx, ry, rw, rh, wfrom, wto, 2);
+        if m > 0 {
+            return ex_poly_sweep(shapes, at, rx, ry, rw, rh, m, from, to, which);
+        }
+        return ex_poly_span(shapes, at, rx, ry, rw, rh, from, to, which);
     }
-    return ex_pick(any2, lu_sub(lo2, m), lu_add(hi2, m), which);
+    return 0;
 }
-pub fn ex_rec_taken(shapes: &mut crate::port::Cells, at: i32, side: i32, rx: i32, ry: i32, rw: i32, rh: i32, mstart: i32, mend: i32, from: i32, to: i32, which: i32) -> i32 {
+pub fn ex_rec_taken(shapes: &mut crate::port::Cells, at: i32, geo: &mut crate::port::Cells, side: i32, rx: i32, ry: i32, rw: i32, rh: i32, mstart: i32, mend: i32, from: i32, to: i32, which: i32) -> i32 {
     // What the float record `at` describes TAKES over the band, as
     // `ex-pick` asks: `ex-rec-span` clipped to the margin box's
     // inline extent `[mstart, mend]` (`ex-clip`) and widened to its own
     // side's edge (`ex-taken`) -- the two numbers a `nome.floats` row
     // holds. The block half of the clip is the caller's: it asks only
     // about bands inside the margin box.
-    if ex_rec_span(shapes, at, rx, ry, rw, rh, from, to, 0) == 0 {
+    if ex_rec_span(shapes, at, geo, rx, ry, rw, rh, from, to, 0) == 0 {
         return 0;
     }
-    let s: i32 = lu_max(ex_rec_span(shapes, at, rx, ry, rw, rh, from, to, 1), mstart);
-    let e: i32 = lu_min(ex_rec_span(shapes, at, rx, ry, rw, rh, from, to, 2), mend);
+    if side == ex_side_start() {
+        let e: i32 = lu_min(ex_rec_span(shapes, at, geo, rx, ry, rw, rh, from, to, 2), mend);
+        if lu_max(ex_rec_span(shapes, at, geo, rx, ry, rw, rh, from, to, 1), mstart) > e {
+            return 0;
+        }
+        return ex_pick(1, mstart, e, which);
+    }
+    let s: i32 = lu_max(ex_rec_span(shapes, at, geo, rx, ry, rw, rh, from, to, 1), mstart);
+    if s > lu_min(ex_rec_span(shapes, at, geo, rx, ry, rw, rh, from, to, 2), mend) {
+        return 0;
+    }
+    return ex_pick(1, s, mend, which);
+}
+pub fn ex_rec_take(shapes: &mut crate::port::Cells, at: i32, geo: &mut crate::port::Cells, side: i32, rx: i32, ry: i32, rw: i32, rh: i32, mstart: i32, mend: i32, from: i32, to: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // `ex-rec-taken`'s three answers at once, for the caller that
+    // wants all three: 1 with the take's start and end pushed to
+    // `out`, or nought with `out` empty. ONE `ex-rec-span` a question
+    // rather than three -- a swept curve is a bisection each, and a
+    // float asks once a pixel row (D1410).
+    crate::port::cells_drop(out, 0);
+    if ex_rec_span(shapes, at, geo, rx, ry, rw, rh, from, to, 0) == 0 {
+        return 0;
+    }
+    let s: i32 = lu_max(ex_rec_span(shapes, at, geo, rx, ry, rw, rh, from, to, 1), mstart);
+    let e: i32 = lu_min(ex_rec_span(shapes, at, geo, rx, ry, rw, rh, from, to, 2), mend);
     if s > e {
         return 0;
     }
     if side == ex_side_start() {
-        return ex_pick(1, mstart, e, which);
+        crate::port::cells_push(out, mstart);
+        crate::port::cells_push(out, e);
+    } else {
+        crate::port::cells_push(out, s);
+        crate::port::cells_push(out, mend);
     }
-    return ex_pick(1, s, mend, which);
+    return 1;
 }
 pub fn probe(mut out: &mut crate::port::Cells, mut work: &mut crate::port::Cells, mut pts: &mut crate::port::Cells) -> i32 {
     // Through the identity gate: every shape over bands that walk
@@ -1611,19 +2588,50 @@ pub fn probe(mut out: &mut crate::port::Cells, mut work: &mut crate::port::Cells
     // AND A FLOAT'S RECORDS (D1030): every basic shape, a margin on
     // each, both sides of the take, over bands walking past both of
     // the reference box's ends -- percentages resolved against a box
-    // that is not a multiple of anything.
-    let mut kind: i32 = 0;
-    while kind < 5 {
+    // that is not a multiple of anything. D1410 adds the rest: every
+    // kind with and without a margin, an `inset() round`, a box value
+    // with its border radii under each reference box, and a path with
+    // a curve in it, each prepared as the float's caller prepares it.
+    let mut v: i32 = 0;
+    let geo: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frame: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(frame, 640);
+    crate::port::cells_push(frame, -64);
+    crate::port::cells_push(frame, 1280);
+    crate::port::cells_push(frame, 0);
+    crate::port::cells_push(frame, 64);
+    crate::port::cells_push(frame, 128);
+    crate::port::cells_push(frame, 192);
+    crate::port::cells_push(frame, 0);
+    crate::port::cells_push(frame, 320);
+    crate::port::cells_push(frame, 0);
+    crate::port::cells_push(frame, 100);
+    crate::port::cells_push(frame, 640);
+    while v < 16 {
+        let kind: i32 = v % 6;
         crate::port::cells_drop(pts, 0);
         crate::port::cells_push(pts, 4);
         crate::port::cells_push(pts, kind);
-        crate::port::cells_push(pts, ex_ref_margin());
-        crate::port::cells_push(pts, (kind % 2) * 333);
+        crate::port::cells_push(pts, (v / 6) % 2);
+        if crate::port::cells_at(pts, 2) == 1 {
+            crate::port::cells_set(pts, 2, ex_ref_margin());
+        }
+        if v >= 12 {
+            crate::port::cells_set(pts, 2, v - 12);
+        }
+        crate::port::cells_push(pts, (v % 2) * 333);
+        crate::port::cells_push(pts, 0);
         if kind == ex_fn_box() {
-            crate::port::cells_push(pts, 0);
+            if v >= 6 {
+                let mut r: i32 = 0;
+                while r < 8 {
+                    crate::port::cells_push(pts, rd_length());
+                    crate::port::cells_push(pts, 300 + (r * 97));
+                    r += 1;
+                }
+            }
         }
         if kind == ex_fn_inset() {
-            crate::port::cells_push(pts, 8);
             crate::port::cells_push(pts, 0);
             crate::port::cells_push(pts, 640);
             crate::port::cells_push(pts, 1300);
@@ -1632,9 +2640,16 @@ pub fn probe(mut out: &mut crate::port::Cells, mut work: &mut crate::port::Cells
             crate::port::cells_push(pts, 211);
             crate::port::cells_push(pts, 777);
             crate::port::cells_push(pts, 64);
+            if v >= 6 {
+                let mut r: i32 = 0;
+                while r < 8 {
+                    crate::port::cells_push(pts, (r % 3) * 700);
+                    crate::port::cells_push(pts, 120 + (r * 61));
+                    r += 1;
+                }
+            }
         }
         if kind == ex_fn_circle() {
-            crate::port::cells_push(pts, 7);
             crate::port::cells_push(pts, ex_radius_closest());
             crate::port::cells_push(pts, 0);
             crate::port::cells_push(pts, 0);
@@ -1644,7 +2659,6 @@ pub fn probe(mut out: &mut crate::port::Cells, mut work: &mut crate::port::Cells
             crate::port::cells_push(pts, -90);
         }
         if kind == ex_fn_ellipse() {
-            crate::port::cells_push(pts, 10);
             crate::port::cells_push(pts, ex_radius_length());
             crate::port::cells_push(pts, 1900);
             crate::port::cells_push(pts, 17);
@@ -1657,7 +2671,6 @@ pub fn probe(mut out: &mut crate::port::Cells, mut work: &mut crate::port::Cells
             crate::port::cells_push(pts, 0);
         }
         if kind == ex_fn_polygon() {
-            crate::port::cells_push(pts, 12);
             crate::port::cells_push(pts, 0);
             crate::port::cells_push(pts, 100);
             crate::port::cells_push(pts, 0);
@@ -1671,19 +2684,63 @@ pub fn probe(mut out: &mut crate::port::Cells, mut work: &mut crate::port::Cells
             crate::port::cells_push(pts, 6400);
             crate::port::cells_push(pts, -600);
         }
+        if kind == ex_fn_path() {
+            crate::port::cells_push(pts, v % 2);
+            crate::port::cells_push(pts, 1);
+            crate::port::cells_push(pts, 2);
+            crate::port::cells_push(pts, 1024);
+            crate::port::cells_push(pts, 3000);
+            crate::port::cells_push(pts, 2);
+            crate::port::cells_push(pts, 2);
+            crate::port::cells_push(pts, 61440);
+            crate::port::cells_push(pts, 517);
+            crate::port::cells_push(pts, 3);
+            crate::port::cells_push(pts, 6);
+            crate::port::cells_push(pts, 102400);
+            crate::port::cells_push(pts, 8000);
+            crate::port::cells_push(pts, 70000);
+            crate::port::cells_push(pts, 90000);
+            crate::port::cells_push(pts, 30001);
+            crate::port::cells_push(pts, 81920);
+            crate::port::cells_push(pts, 2);
+            crate::port::cells_push(pts, 2);
+            crate::port::cells_push(pts, 5000);
+            crate::port::cells_push(pts, 40000);
+        }
+        crate::port::cells_set(pts, 4, crate::port::cells_len(pts) - 5);
         acc = (acc * 31) + (ex_rec_find(pts, 4) + 1);
+        ex_rec_prepare(pts, 0, 70, -30, 6211, 5003, 5500, 4800, frame, geo);
+        let mut gq: i32 = 0;
+        while gq < crate::port::cells_len(geo) {
+            acc = (acc * 31) + (crate::port::cells_at(geo, gq) + 1);
+            gq += 1;
+        }
         let mut rb: i32 = -900;
         while rb <= 7500 {
             let mut w: i32 = 0;
             while w < 3 {
-                acc = (acc * 31) + (ex_rec_span(pts, 0, 70, -30, 6211, 5003, rb, rb + 517, w) + 1);
-                acc = (acc * 31) + (ex_rec_taken(pts, 0, ex_side_start(), 70, -30, 6211, 5003, 0, 6400, rb, rb + 517, w) + 1);
-                acc = (acc * 31) + (ex_rec_taken(pts, 0, ex_side_end(), 70, -30, 6211, 5003, 0, 6400, rb, rb + 517, w) + 1);
+                acc = (acc * 31) + (ex_rec_span(pts, 0, geo, 70, -30, 6211, 5003, rb, rb + 517, w) + 1);
+                acc = (acc * 31) + (ex_rec_taken(pts, 0, geo, ex_side_start(), 70, -30, 6211, 5003, 0, 6400, rb, rb + 517, w) + 1);
+                acc = (acc * 31) + (ex_rec_taken(pts, 0, geo, ex_side_end(), 70, -30, 6211, 5003, 0, 6400, rb, rb + 517, w) + 1);
                 w += 1;
+            }
+            acc = (acc * 31) + (ex_rec_take(pts, 0, geo, rb % 2, 70, -30, 6211, 5003, 0, 6400, rb, rb + 517, work) + 1);
+            let mut tq: i32 = 0;
+            while tq < crate::port::cells_len(work) {
+                acc = (acc * 31) + (crate::port::cells_at(work, tq) + 1);
+                tq += 1;
             }
             rb += 293;
         }
-        kind += 1;
+        v += 1;
+    }
+    let mut sg: i32 = -3000;
+    while sg <= 3000 {
+        acc = (acc * 31) + (ex_seg_reach(100, sg, 2900, sg + 1711, 333, 0, 517, 0) + 1);
+        acc = (acc * 31) + (ex_seg_reach(100, sg, 2900, sg + 1711, 333, 0, 517, 1) + 1);
+        acc = (acc * 31) + (ex_seg_reach(2900, sg, 100, sg + 1711, 333, 0, 517, 2) + 1);
+        acc = (acc * 31) + (ex_oval_sweep(1000, sg, 1700, 911, 400, 0, 517, 2) + 1);
+        sg += 173;
     }
     return acc;
 }

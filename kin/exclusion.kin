@@ -59,30 +59,34 @@
 ;; says the same thing about a float of zero height, in `fl-overlaps`, and
 ;; the agreement is not a coincidence: it is the same geometry.
 ;;
-;; WHAT IS NOT HERE. `shape-margin` (§6.3), whose expansion is `the smallest
-;; contour (in the shrink-wrap sense) that includes all the points that are
-;; the shape-margin distance outward in the perpendicular direction` -- for a
-;; circle that is one addition and for anything else it is an offset curve,
-;; which is not a basic shape and has to be CONSTRUCTED (the section says so:
-;; `must be constructed before making any wrap decisions`). A box with corner
-;; shaping, which §5's `margin-box` value asks for, is the next leaf and is
-;; `nome.radius`'s eight radii read at a row. `shape-image-threshold` (§6.2)
-;; is a shape out of a bitmap's alpha and needs a decoded image. And which
+;; WHAT IS ALSO HERE, SINCE D1410. `shape-margin` (§6.3), whose expansion is
+;; `the smallest contour (in the shrink-wrap sense) that includes all the
+;; points that are the shape-margin distance outward in the perpendicular
+;; direction` -- for a circle one addition, for anything else an offset curve
+;; that has to be CONSTRUCTED (`must be constructed before making any wrap
+;; decisions`): the sweep section below constructs the band of it. A box
+;; with corner shaping (§5's box values, `inset() round`) is `nome.radius`'s
+;; eight radii read at a row. WHAT IS NOT: `shape-image-threshold` (§6.2), a
+;; shape out of a bitmap's alpha, which needs a decoded image. And which
 ;; shape a float HAS is the cascade's answer: this module READS it
 ;; (`ex-parse-outside`, D1030) into a record whose values wait for the
 ;; reference box, and `nome.round` asks the record for bands once layout has
 ;; placed the float.
 (ns nome.exclusion
-  (:require [nome.lang :refer [I32 I64 i64 i32 Cells Blob]]
+  (:require [nome.lang :refer [I32 I64 i64 i32 Cells Blob Bytes new-cells
+                               new-bytes bytes-push bytes-blob]]
             [nome.port :refer [cells-push cells-drop cells-at cells-len
                                cells-set blob-u8]]
             [nome.lu :refer [lu-add lu-sub lu-min lu-max lu-scale lu-root]]
             [nome.csstokens :refer [ct-ident ct-function ct-number
                                     ct-percentage ct-dimension ct-whitespace
                                     ct-comment ct-unit ct-integer ct-hash-id
-                                    ct-comma ct-lparen ct-rparen]]
+                                    ct-comma ct-lparen ct-rparen ct-delim
+                                    ct-string name-cp name-next]]
             [nome.cssvalues :refer [abs-length-split number-value]]
-            [kin.lang :refer [defn return let set while if comment do
+            [nome.radius :refer [rd-used rd-grow rd-inner rd-step rd-length]]
+            [nome.svgpath :refer [sp-parse]]
+            [kin.lang :refer [defn return let set while if comment do and or
                               + - * < > <= >= == != quot rem]]))
 
 ;; ------------------------------------------------------ the two arithmetics
@@ -724,6 +728,314 @@
                          (lu-sub bstart margin) (lu-add bend margin)
                          (lu-sub istart margin) (lu-add iend margin))))
 
+;; ------------------------------------- §6.3's sweep, constructed (D1410)
+;;
+;; THE SHAPES WHOSE SWEEP IS NOT ONE OF THEMSELVES. `ex-margin-exact`
+;; answers nought for an ellipse, a polygon and a box with elliptical
+;; corners, and for them the band is answered here from the sweep's own
+;; definition rather than from a shape of the same family: a point of the
+;; base shape at row `u` reaches every row within `m` of it, by
+;; `sqrt(m^2 - d^2)` across at distance `d`. So the swept extent over a band
+;; `[from, to]` is
+;;
+;;   max over rows u of   E(u) + sqrt(m^2 - d(u)^2)
+;;
+;; where `E(u)` is how far the base shape reaches at row `u` and `d(u)` the
+;; distance from `u` to the band (nothing inside it). §6.3's `smallest
+;; contour` changes nothing a band can see: a band reads only the two
+;; extremes, and those are on the outer contour.
+;;
+;; TWO SHAPES OF ANSWER. A STRAIGHT EDGE has one in closed form -- the swept
+;; segment is a capsule, whose long sides are the segment moved `m` along
+;; its normal, which is `m x len / |dy|` across -- so a polygon (and a
+;; flattened path) is exact to the one outward rounding (`ex-seg-hi`). A
+;; CURVED SIDE -- a rounded corner, and so an ellipse, which is a box whose
+;; four corners meet -- has none: the maximum is a root of a quartic. But
+;; both terms are CONCAVE in `u` (a convex shape's reach, a disc's
+;; half-width), so their sum has one peak, and the sign of its slope is a
+;; comparison of two products that fit an i64 (`ex-reach-up`); a bisection
+;; on that sign finds the peak row, and the peak is then read over the unit
+;; intervals either side of it with each term at its larger end
+;; (`ex-reach-hat`) -- a bound on the real maximum, because both terms are
+;; monotone between integer rows (their flat parts start and end on whole
+;; units). WIDER BY AT MOST WHAT THE CURVE MOVES IN ONE LAYOUT UNIT, never
+;; narrower, which is §1.3's direction; `bb exclusion` holds every answer
+;; to a dense floating-point sweep in the harness.
+
+(defn ^I32 ex-pick [^I32 covers ^I32 lo ^I32 hi ^I32 which]
+  (comment "`which` 0 answers whether the band is covered at all, 1 its")
+  (comment "inline start, 2 its inline end -- three questions of one")
+  (comment "computation, because kin cannot answer two numbers and a caller")
+  (comment "here has no arena to answer them into.")
+  (if (== which 0)
+    (return covers))
+  (if (== which 1)
+    (return lo))
+  (return hi))
+
+(defn ^I32 ex-ceil-q [^I64 a ^I32 b]
+  (comment "`a / b` rounded UP, for a positive `b` -- `ex-ceil-div` rounds")
+  (comment "away from nought, which is down below it.")
+  (if (< a (i64 0))
+    (return (i32 (quot a (i64 b)))))
+  (return (ex-ceil-div a b)))
+
+(defn ^I32 ex-reach-inset [^I32 y0 ^I32 y1 ^I32 na ^I32 nb ^I32 fa ^I32 fb
+                           ^I32 u]
+  (comment "How far one side of a box with corner shaping is pulled in at")
+  (comment "row `u`: the larger of its two corners' insets, as")
+  (comment "`ex-side-inset` reads a row.")
+  (return (lu-max (ex-inset na nb (lu-sub u y0))
+                  (ex-inset fa fb (lu-sub y1 u)))))
+
+(defn ^I32 ex-reach-d [^I32 m ^I32 from ^I32 to ^I32 u]
+  (comment "The disc's half-width at the band from row `u`, ceiled: `m` at")
+  (comment "a row inside the band, nothing from `m` away.")
+  (let [^I32 d (lu-max 0 (lu-max (lu-sub from u) (lu-sub u to)))]
+    (if (>= d m)
+      (return 0))
+    (return (ex-ceil-root (- (* (i64 m) (i64 m)) (* (i64 d) (i64 d)))))))
+
+(defn ^I32 ex-reach-up [^I32 y0 ^I32 y1 ^I32 na ^I32 nb ^I32 fa ^I32 fb
+                        ^I32 m ^I32 from ^I32 to ^I32 u]
+  (comment "1 where the swept reach still RISES at row `u`. Its slope is the")
+  (comment "corner's -- `-(a/b) w / sqrt(b^2 - w^2)`, `w` the row's offset")
+  (comment "from the corner's centre -- plus the disc's, `q / sqrt(m^2 -")
+  (comment "q^2)`, `q` signed towards the band; multiplied through by the")
+  (comment "two roots and `b` it is `q b S2 - a w S1`, two products of three")
+  (comment "lengths, which an i64 holds. A root of nothing is a vertical")
+  (comment "tangent and decides alone.")
+  (let [^:mut ^I32 q 0
+        ^:mut ^I32 a 0
+        ^:mut ^I32 b 0
+        ^:mut ^I32 w 0]
+    (if (< u from)
+      (set q (lu-sub from u)))
+    (if (> u to)
+      (set q (lu-sub to u)))
+    (let [^I32 s1 (lu-root (- (* (i64 m) (i64 m)) (* (i64 q) (i64 q))))]
+      (if (== s1 0)
+        (if (> q 0)
+          (return 1)
+          (return 0)))
+      (if (and (> na 0) (and (> nb 0) (< (lu-sub u y0) nb)))
+        (do (set a na) (set b nb) (set w (lu-sub (lu-sub u y0) nb)))
+        (if (and (> fa 0) (and (> fb 0) (< (lu-sub y1 u) fb)))
+          (do (set a fa) (set b fb) (set w (lu-sub u (lu-sub y1 fb))))))
+      (if (== b 0)
+        (if (> q 0)
+          (return 1)
+          (return 0)))
+      (let [^I32 s2 (lu-root (- (* (i64 b) (i64 b)) (* (i64 w) (i64 w))))]
+        (if (== s2 0)
+          (if (< w 0)
+            (return 1)
+            (return 0)))
+        (if (> (- (* (* (i64 q) (i64 b)) (i64 s2))
+                  (* (* (i64 a) (i64 w)) (i64 s1)))
+               (i64 0))
+          (return 1))
+        (return 0)))))
+
+(defn ^I32 ex-reach-hat [^I32 y0 ^I32 y1 ^I32 na ^I32 nb ^I32 fa ^I32 fb
+                         ^I32 m ^I32 from ^I32 to ^I32 u]
+  (comment "A bound on the reach over the unit interval `[u, u + 1]`: each")
+  (comment "term at whichever end it is larger.")
+  (return (lu-add (lu-max (- 0 (ex-reach-inset y0 y1 na nb fa fb u))
+                          (- 0 (ex-reach-inset y0 y1 na nb fa fb (+ u 1))))
+                  (lu-max (ex-reach-d m from to u)
+                          (ex-reach-d m from to (+ u 1))))))
+
+(defn ^:pub ^I32 ex-side-reach [^I32 edge ^I32 dir ^I32 y0 ^I32 y1
+                                ^I32 na ^I32 nb ^I32 fa ^I32 fb
+                                ^I32 m ^I32 from ^I32 to]
+  (comment "How far one side of a box with corner shaping -- its edge at")
+  (comment "`edge`, outward along `dir` (1 for the inline end, -1 for the")
+  (comment "start), its near corner `na` across and `nb` down, its far one")
+  (comment "`fa` and `fb` -- reaches into the band once swept by `m`. The")
+  (comment "caller has asked whether it reaches at all; `m` is positive.")
+  (let [^I32 lr (lu-max y0 (lu-sub from m))
+        ^I32 hr (lu-min y1 (lu-add to m))]
+    (if (>= lr hr)
+      (return (lu-add edge
+                      (* dir (lu-add (- 0 (ex-reach-inset y0 y1 na nb fa fb lr))
+                                     (ex-reach-d m from to lr))))))
+    (let [^:mut ^I32 lo lr
+          ^:mut ^I32 hi hr]
+      (comment "THE FIRST ROW WHERE IT STOPS RISING, by bisection.")
+      (while (< lo hi)
+        (let [^I32 mid (+ lo (quot (- hi lo) 2))]
+          (if (== (ex-reach-up y0 y1 na nb fa fb m from to mid) 1)
+            (set lo (+ mid 1))
+            (set hi mid))))
+      (let [^:mut ^I32 best (- 0 2147483647)
+            ^:mut ^I32 k (- lo 2)]
+        (comment "THE UNIT INTERVALS EITHER SIDE OF IT, so that a slope sign")
+        (comment "the floored roots misjudged by a row still lands inside.")
+        (while (<= k (+ lo 1))
+          (do (if (and (>= k lr) (< k hr))
+                (set best (lu-max best (ex-reach-hat y0 y1 na nb fa fb m
+                                                     from to k))))
+              (set k (+ k 1))))
+        (return (lu-add edge (* dir best)))))))
+
+(defn ^:pub ^I32 ex-round-span [^Cells radii ^I32 x0 ^I32 y0 ^I32 x1
+                                ^I32 y1 ^I32 m ^I32 from ^I32 to ^I32 which]
+  (comment "A box with corner shaping -- `nome.radius`'s eight radii in")
+  (comment "`radii`, physical -- swept by `m`, as `ex-pick` asks. With no")
+  (comment "margin it is `ex-round-band`'s reading of a row; with one, each")
+  (comment "side is `ex-side-reach`, which is exact for a circular corner")
+  (comment "and an elliptical one alike, so neither is refused any more.")
+  (if (> x0 x1)
+    (return 0))
+  (if (<= m 0)
+    (do (if (== (ex-covers from to y0 y1) 0)
+          (return 0))
+        (let [^I32 s (lu-add x0 (ex-side-inset from to y0 y1
+                                               (ex-radius-at radii 0)
+                                               (ex-radius-at radii 1)
+                                               (ex-radius-at radii 6)
+                                               (ex-radius-at radii 7)))
+              ^I32 e (lu-sub x1 (ex-side-inset from to y0 y1
+                                               (ex-radius-at radii 2)
+                                               (ex-radius-at radii 3)
+                                               (ex-radius-at radii 4)
+                                               (ex-radius-at radii 5)))]
+          (if (> s e)
+            (return 0))
+          (return (ex-pick 1 s e which)))))
+  (let [^:mut ^I32 d 0]
+    (if (<= to y0)
+      (set d (lu-sub y0 to))
+      (if (>= from y1)
+        (set d (lu-sub from y1))))
+    (if (>= d m)
+      (return 0)))
+  (if (== which 0)
+    (return 1))
+  (if (== which 1)
+    (return (ex-side-reach x0 -1 y0 y1 (ex-radius-at radii 0)
+                           (ex-radius-at radii 1) (ex-radius-at radii 6)
+                           (ex-radius-at radii 7) m from to)))
+  (return (ex-side-reach x1 1 y0 y1 (ex-radius-at radii 2)
+                         (ex-radius-at radii 3) (ex-radius-at radii 4)
+                         (ex-radius-at radii 5) m from to)))
+
+(defn ^:pub ^I32 ex-oval-sweep [^I32 cx ^I32 cy ^I32 rx ^I32 ry ^I32 m
+                                ^I32 from ^I32 to ^I32 which]
+  (comment "An ellipse swept by `m`: the box `2rx` by `2ry` whose four")
+  (comment "corners are the ellipse's quarters and meet, read by the same")
+  (comment "two sides -- one function for both, because an ellipse IS that")
+  (comment "box.")
+  (if (< rx 0)
+    (return 0))
+  (if (< ry 0)
+    (return 0))
+  (let [^I32 x0 (lu-sub cx rx)
+        ^I32 x1 (lu-add cx rx)
+        ^I32 y0 (lu-sub cy ry)
+        ^I32 y1 (lu-add cy ry)]
+    (let [^:mut ^I32 d 0]
+      (if (<= to y0)
+        (set d (lu-sub y0 to))
+        (if (>= from y1)
+          (set d (lu-sub from y1))))
+      (if (>= d m)
+        (return 0)))
+    (if (== which 0)
+      (return 1))
+    (if (== which 1)
+      (return (ex-side-reach x0 -1 y0 y1 rx ry rx ry m from to)))
+    (return (ex-side-reach x1 1 y0 y1 rx ry rx ry m from to))))
+
+(defn ^I32 ex-none [] (return (- 0 2147483647)))
+
+(defn ^:pub ^I32 ex-seg-hi [^I32 ax ^I32 ay ^I32 bx ^I32 by ^I32 m
+                            ^I32 from ^I32 to]
+  (comment "How far right the segment `a b` swept by `m` reaches into the")
+  (comment "band, or `ex-none` where it does not reach it. Three parts,")
+  (comment "and the capsule is their union:")
+  (comment "")
+  (comment "  the rows of the segment inside the band, at `x + m`;")
+  (comment "  a disc at either end;")
+  (comment "  the long side: rows below the band are best at")
+  (comment "  `u* = to + dx m / len`, where the capsule's side is the")
+  (comment "  segment's own line at `to` plus `m len / dy` -- when `u*` is on")
+  (comment "  the segment, otherwise the end disc already answered. Rows")
+  (comment "  above are the mirror, `from - |dx| m / len`.")
+  (comment "")
+  (comment "EVERY TERM IS CEILED, so the answer is the capsule's or one unit")
+  (comment "past it; and the test for `u*` is one row lenient either way,")
+  (comment "because the closed form is never below the capsule.")
+  (let [^:mut ^I32 x0 ax
+        ^:mut ^I32 y0 ay
+        ^:mut ^I32 x1 bx
+        ^:mut ^I32 y1 by
+        ^:mut ^I32 best (ex-none)]
+    (if (> y0 y1)
+      (do (set x0 bx) (set y0 by) (set x1 ax) (set y1 ay)))
+    (if (>= (lu-max 0 (lu-max (lu-sub from y1) (lu-sub y0 to))) m)
+      (return (ex-none)))
+    (let [^I32 elo (lu-max y0 from)
+          ^I32 ehi (lu-min y1 to)
+          ^I32 dx (lu-sub x1 x0)
+          ^I32 dy (lu-sub y1 y0)]
+      (if (<= elo ehi)
+        (if (== dy 0)
+          (set best (lu-add (lu-max x0 x1) m))
+          (set best (lu-add (lu-max (lu-add x0 (ex-ceil-q (* (i64 dx)
+                                                             (i64 (lu-sub elo y0)))
+                                                          dy))
+                                    (lu-add x0 (ex-ceil-q (* (i64 dx)
+                                                             (i64 (lu-sub ehi y0)))
+                                                          dy)))
+                            m))))
+      (let [^I32 d0 (lu-max 0 (lu-max (lu-sub from y0) (lu-sub y0 to)))
+            ^I32 d1 (lu-max 0 (lu-max (lu-sub from y1) (lu-sub y1 to)))]
+        (if (< d0 m)
+          (set best (lu-max best (lu-add x0 (ex-ellipse-half m m d0)))))
+        (if (< d1 m)
+          (set best (lu-max best (lu-add x1 (ex-ellipse-half m m d1))))))
+      (if (> dy 0)
+        (let [^I32 seglen (ex-ceil-root (+ (* (i64 dx) (i64 dx))
+                                        (* (i64 dy) (i64 dy))))
+              ^I64 ml (* (i64 m) (i64 seglen))]
+          (if (> dx 0)
+            (let [^I32 ub (lu-add to (i32 (quot (* (i64 dx) (i64 m))
+                                                 (i64 seglen))))]
+              (if (and (>= ub (- y0 1)) (<= ub (+ y1 1)))
+                (set best (lu-max best
+                                  (lu-add x0 (ex-ceil-q (+ (* (i64 dx)
+                                                              (i64 (lu-sub to y0)))
+                                                           ml)
+                                                        dy)))))))
+          (if (< dx 0)
+            (let [^I32 ua (lu-sub from (i32 (quot (* (i64 (- 0 dx)) (i64 m))
+                                                   (i64 seglen))))]
+              (if (and (>= ua (- y0 1)) (<= ua (+ y1 1)))
+                (set best (lu-max best
+                                  (lu-add x0 (ex-ceil-q (+ (* (i64 dx)
+                                                              (i64 (lu-sub from y0)))
+                                                           ml)
+                                                        dy)))))))))
+      (return best))))
+
+(defn ^:pub ^I32 ex-seg-reach [^I32 ax ^I32 ay ^I32 bx ^I32 by ^I32 m
+                               ^I32 from ^I32 to ^I32 which]
+  (comment "`ex-seg-hi` as `ex-pick` asks, the start side as the mirror")
+  (comment "image of the end side; `ex-none` where the segment's sweep does")
+  (comment "not reach the band.")
+  (if (== which 2)
+    (return (ex-seg-hi ax ay bx by m from to)))
+  (let [^I32 h (ex-seg-hi (- 0 ax) ay (- 0 bx) by m from to)]
+    (if (== h (ex-none))
+      (if (== which 0)
+        (return 0)
+        (return (ex-none))))
+    (if (== which 0)
+      (return 1))
+    (return (- 0 h))))
+
 ;; ------------------------------------------ the shape a float HAS (D1030)
 ;;
 ;; css-shapes-1 §3's `shape-outside`, read: the computed value a host hands
@@ -746,9 +1058,15 @@
 ;; and `ex-rec-span` resolves at layout's.
 ;;
 ;;   inset    top right bottom left               4 pairs
+;;            [and its `round`: tl-x tl-y tr-x tr-y   8 more pairs (D1410)]
+;;             br-x br-y bl-x bl-y
 ;;   circle   mode radius  cx cy                  1 + 3 pairs
 ;;   ellipse  mode rx  mode ry  cx cy             2 + 4 pairs
 ;;   polygon  x y  x y  ...                       2 pairs a vertex
+;;   path     rule, then `nome.vectorpath`'s ops  in Q10 pixels (D1410)
+;;   box      [border-radius: a kind and a value  16 cells, `nome.radius`'s
+;;             for each of eight radii]            input, from the host's
+;;                                                 projection (D1410)
 ;;
 ;; A radius's `mode` is `ex-radius-length` for a length-percentage and
 ;; `closest-side`/`farthest-side` otherwise (whose pair is nought).
@@ -758,19 +1076,21 @@
 ;; `nome.round` derives from it are too, so a polygon's `x y` is read as it
 ;; is written.
 ;;
-;; WHAT IS NOT READ, AND WHAT IT BECOMES. `inset()`'s `round` and a box
-;; value's corner shaping (§5) are not read: the corners stay square,
-;; which is a float area a LITTLE WIDER than the rounded one -- never
-;; narrower, which is the direction §1.3's `as necessary` allows. A
-;; `<position>` of three or four values, `xywh()`, `rect()`, `path()`,
-;; `shape()` and an `<image>` are not read at all: the record is not
-;; written and the float wraps its margin box, as one with `none` does.
+;; WHAT IS NOT READ, AND WHAT IT BECOMES. A `<position>` of three or four
+;; values, `shape()`, a `polygon()` with `round` and an
+;; `<image>` are not read at all: the record is not written and the float
+;; wraps its margin box, as one with `none` does -- a float area WIDER than
+;; the shape's, never narrower, which is the direction §1.3's `as
+;; necessary` allows. `inset()`'s `round` and a box value's corner shaping
+;; (§5) ARE read since D1410, and `path()`, and `rect()` and `xywh()` as the
+;; `inset()` each one is.
 
 (defn ^:pub ^I32 ex-fn-box [] (return 0))
 (defn ^:pub ^I32 ex-fn-inset [] (return 1))
 (defn ^:pub ^I32 ex-fn-circle [] (return 2))
 (defn ^:pub ^I32 ex-fn-ellipse [] (return 3))
 (defn ^:pub ^I32 ex-fn-polygon [] (return 4))
+(defn ^:pub ^I32 ex-fn-path [] (return 5))
 
 (defn ^:pub ^I32 ex-ref-content [] (return 0))
 (defn ^:pub ^I32 ex-ref-padding [] (return 1))
@@ -1036,15 +1356,95 @@
       (return 0))
     (return (ex-position b toks (+ p 1) end ctx prog ops stack out))))
 
+(defn ^I32 ex-corner-pick [^I32 c ^I32 n]
+  (comment "Which of `n` written radii corner `c` takes -- `border-radius`'s")
+  (comment "shorthand: one is every corner, two are top-left and")
+  (comment "bottom-right then the other two, three give bottom-left the")
+  (comment "second.")
+  (if (< c n)
+    (return c))
+  (if (< (rem c 2) n)
+    (return (rem c 2)))
+  (return 0))
+
+(defn ^I32 ex-negative [^Cells pairs ^I32 k]
+  (comment "Whether pair `k` is a negative length -- `border-radius` refuses")
+  (comment "one. A `calc()` that mixes signs is not judged here.")
+  (let [^I32 pct (cells-at pairs (* k 2))
+        ^I32 add (cells-at pairs (+ (* k 2) 1))]
+    (if (and (<= pct 0) (< add 0))
+      (return 1))
+    (if (and (< pct 0) (<= add 0))
+      (return 1))
+    (return 0)))
+
+(defn ^I32 ex-round-radii [^Blob b ^Cells toks ^I32 i ^I32 end
+                           ^:mut ^Cells ctx ^:mut ^Cells prog
+                           ^:mut ^Cells ops ^:mut ^Cells stack
+                           ^:mut ^Cells out]
+  (comment "`round <'border-radius'>` after `inset()`'s insets (D1410): one")
+  (comment "to four radii across, an optional `/` and one to four down,")
+  (comment "pushed expanded as eight pairs in `nome.radius`'s order --")
+  (comment "top-left across and down, top-right, bottom-right, bottom-left.")
+  (comment "Down takes across where no `/` gave it. Answers 1, or nought.")
+  (let [^Cells xs (new-cells)
+        ^Cells ys (new-cells)
+        ^:mut ^I32 slash 0
+        ^:mut ^I32 p (ex-next toks i end)]
+    (while (< p end)
+      (if (== (ex-tk toks p) (ct-delim))
+        (do (if (or (== slash 1) (!= (blob-u8 b (ex-tat toks p)) 47))
+              (return 0))
+            (set slash 1)
+            (set p (ex-next toks (+ p 1) end)))
+        (do (if (== slash 0)
+              (set p (ex-lp b toks p end ctx prog ops stack xs))
+              (set p (ex-lp b toks p end ctx prog ops stack ys)))
+            (if (< p 0)
+              (return 0))
+            (set p (ex-next toks p end)))))
+    (let [^I32 nx (quot (cells-len xs) 2)
+          ^I32 ny (quot (cells-len ys) 2)
+          ^:mut ^I32 c 0]
+      (if (or (== nx 0) (> nx 4))
+        (return 0))
+      (if (and (== slash 1) (== ny 0))
+        (return 0))
+      (if (> ny 4)
+        (return 0))
+      (while (< c nx)
+        (do (if (== (ex-negative xs c) 1)
+              (return 0))
+            (set c (+ c 1))))
+      (set c 0)
+      (while (< c ny)
+        (do (if (== (ex-negative ys c) 1)
+              (return 0))
+            (set c (+ c 1))))
+      (set c 0)
+      (while (< c 4)
+        (let [^I32 ix (ex-corner-pick c nx)]
+          (cells-push out (cells-at xs (* ix 2)))
+          (cells-push out (cells-at xs (+ (* ix 2) 1)))
+          (if (== ny 0)
+            (do (cells-push out (cells-at xs (* ix 2)))
+                (cells-push out (cells-at xs (+ (* ix 2) 1))))
+            (let [^I32 iy (ex-corner-pick c ny)]
+              (cells-push out (cells-at ys (* iy 2)))
+              (cells-push out (cells-at ys (+ (* iy 2) 1)))))
+          (set c (+ c 1))))
+      (return 1))))
+
 (defn ^I32 ex-inset-args [^Blob b ^Cells toks ^I32 i ^I32 end
                           ^:mut ^Cells ctx ^:mut ^Cells prog
                           ^:mut ^Cells ops ^:mut ^Cells stack
                           ^:mut ^Cells out]
   (comment "`inset()`: one to four lengths, `margin`'s way -- top, right,")
   (comment "bottom, left, each missing one its opposite's -- and an optional")
-  (comment "`round`, read past and not kept (see above).")
+  (comment "`round <'border-radius'>` (D1410), whose eight radii follow.")
   (let [^I32 base (cells-len out)
         ^:mut ^I32 got 0
+        ^:mut ^I32 rounded -1
         ^:mut ^I32 p (ex-next toks i end)
         ^:mut ^I32 going 1]
     (while (== going 1)
@@ -1052,7 +1452,8 @@
         (if (== (ex-tk toks p) (ct-ident))
           (if (== (ex-kw b (ex-tat toks p) (ex-tspan toks p) 5 114 111 117 110)
                   1)
-            (set going 0)
+            (do (set rounded (+ p 1))
+                (set going 0))
             (return 0))
           (do (if (>= got 4)
                 (return 0))
@@ -1075,6 +1476,73 @@
     (if (< got 4)
       (do (cells-push out (cells-at out (+ base 2)))
           (cells-push out (cells-at out (+ base 3)))))
+    (if (>= rounded 0)
+      (return (ex-round-radii b toks rounded end ctx prog ops stack out)))
+    (return 1)))
+
+(defn ^I32 ex-box-args [^Blob b ^Cells toks ^I32 i ^I32 end ^I32 which
+                        ^:mut ^Cells ctx ^:mut ^Cells prog
+                        ^:mut ^Cells ops ^:mut ^Cells stack
+                        ^:mut ^Cells out]
+  (comment "`rect()` (`which` 0) and `xywh()` (1), §3.1's other two")
+  (comment "rectangles, READ AS THE `inset()` THEY ARE (D1410): four pairs,")
+  (comment "top right bottom left, then the same optional `round`. A pair")
+  (comment "holds a percentage and a length, so `100% - r` is a pair too:")
+  (comment "")
+  (comment "  rect(t r b l)    inset(t, 100% - r, 100% - b, l), `auto` the")
+  (comment "                   reference box's own edge")
+  (comment "  xywh(x y w h)    inset(y, 100% - x - w, 100% - y - h, x)")
+  (comment "")
+  (comment "Four values exactly; `xywh()`'s width and height may not be")
+  (comment "negative.")
+  (let [^Cells v (new-cells)
+        ^:mut ^I32 got 0
+        ^:mut ^I32 rounded -1
+        ^:mut ^I32 p (ex-next toks i end)]
+    (while (< p end)
+      (if (and (== (ex-tk toks p) (ct-ident))
+               (== (ex-kw b (ex-tat toks p) (ex-tspan toks p) 5 114 111 117 110)
+                   1))
+        (do (set rounded (+ p 1))
+            (set p end))
+        (do (if (>= got 4)
+              (return 0))
+            (if (and (== which 0)
+                     (and (== (ex-tk toks p) (ct-ident))
+                          (== (ex-kw b (ex-tat toks p) (ex-tspan toks p) 4 97
+                                     117 116 111)
+                              1)))
+              (do (if (or (== got 1) (== got 2))
+                    (cells-push v 6400)
+                    (cells-push v 0))
+                  (cells-push v 0)
+                  (set p (+ p 1)))
+              (set p (ex-lp b toks p end ctx prog ops stack v)))
+            (if (< p 0)
+              (return 0))
+            (set got (+ got 1))
+            (set p (ex-next toks p end)))))
+    (if (!= got 4)
+      (return 0))
+    (if (== which 0)
+      (do (cells-push out (cells-at v 0)) (cells-push out (cells-at v 1))
+          (cells-push out (- 6400 (cells-at v 2)))
+          (cells-push out (- 0 (cells-at v 3)))
+          (cells-push out (- 6400 (cells-at v 4)))
+          (cells-push out (- 0 (cells-at v 5)))
+          (cells-push out (cells-at v 6)) (cells-push out (cells-at v 7)))
+      (do (if (== (ex-negative v 2) 1)
+            (return 0))
+          (if (== (ex-negative v 3) 1)
+            (return 0))
+          (cells-push out (cells-at v 2)) (cells-push out (cells-at v 3))
+          (cells-push out (- (- 6400 (cells-at v 0)) (cells-at v 4)))
+          (cells-push out (- (- 0 (cells-at v 1)) (cells-at v 5)))
+          (cells-push out (- (- 6400 (cells-at v 2)) (cells-at v 6)))
+          (cells-push out (- (- 0 (cells-at v 3)) (cells-at v 7)))
+          (cells-push out (cells-at v 0)) (cells-push out (cells-at v 1))))
+    (if (>= rounded 0)
+      (return (ex-round-radii b toks rounded end ctx prog ops stack out)))
     (return 1)))
 
 (defn ^I32 ex-polygon-args [^Blob b ^Cells toks ^I32 i ^I32 end
@@ -1120,6 +1588,59 @@
       (return 0))
     (return 1)))
 
+(defn ^I32 ex-path-args [^Blob b ^Cells toks ^I32 i ^I32 end
+                         ^:mut ^Cells out]
+  (comment "`path()` (D1410): an optional fill rule and a comma, then one")
+  (comment "string of SVG path data, pushed as the rule (1 for `evenodd`)")
+  (comment "and the ops `sp-parse` makes of it -- Q10 pixels in the")
+  (comment "reference box, every arc and quadratic already a cubic. A path")
+  (comment "the grammar refuses is not read, whole, as SVG's `d` is not.")
+  (let [^:mut ^I32 p (ex-next toks i end)
+        ^:mut ^I32 rule 0]
+    (if (>= p end)
+      (return 0))
+    (if (== (ex-tk toks p) (ct-ident))
+      (do (if (== (ex-kw b (ex-tat toks p) (ex-tspan toks p) 7 101 118 101 110)
+                  1)
+            (set rule 1)
+            (if (== (ex-kw b (ex-tat toks p) (ex-tspan toks p) 7 110 111 110 122)
+                    0)
+              (return 0)))
+          (set p (ex-next toks (+ p 1) end))
+          (if (>= p end)
+            (return 0))
+          (if (!= (ex-tk toks p) (ct-comma))
+            (return 0))
+          (set p (ex-next toks (+ p 1) end))))
+    (if (>= p end)
+      (return 0))
+    (if (!= (ex-tk toks p) (ct-string))
+      (return 0))
+    (if (< (ex-next toks (+ p 1) end) end)
+      (return 0))
+    (let [^I32 at (ex-tat toks p)
+          ^I32 span (ex-tspan toks p)
+          ^:mut ^I32 stop (+ at span)
+          ^Bytes raw (new-bytes)
+          ^Cells ops (new-cells)]
+      (if (> span 1)
+        (if (== (blob-u8 b (- stop 1)) (blob-u8 b at))
+          (set stop (- stop 1))))
+      (let [^:mut ^I32 k (+ at 1)]
+        (while (< k stop)
+          (do (bytes-push raw (name-cp b k stop))
+              (set k (name-next b k stop)))))
+      (if (== (sp-parse (bytes-blob raw) ops 16) 0)
+        (return 0))
+      (if (== (cells-len ops) 0)
+        (return 0))
+      (cells-push out rule)
+      (let [^:mut ^I32 q 0]
+        (while (< q (cells-len ops))
+          (do (cells-push out (cells-at ops q))
+              (set q (+ q 1)))))
+      (return 1))))
+
 (defn ^I32 ex-ref-word [^Blob b ^I32 at ^I32 span]
   (comment "Which `<shape-box>` a word is, or -1.")
   (if (== (ex-kw b at span 10 109 97 114 103) 1) (return (ex-ref-margin)))
@@ -1135,6 +1656,9 @@
   (if (== (ex-kw b at span 7 99 105 114 99) 1) (return (ex-fn-circle)))
   (if (== (ex-kw b at span 8 101 108 108 105) 1) (return (ex-fn-ellipse)))
   (if (== (ex-kw b at span 8 112 111 108 121) 1) (return (ex-fn-polygon)))
+  (if (== (ex-kw b at span 5 112 97 116 104) 1) (return (ex-fn-path)))
+  (if (== (ex-kw b at span 5 114 101 99 116) 1) (return 6))
+  (if (== (ex-kw b at span 5 120 121 119 104) 1) (return 7))
   (return -1))
 
 (defn ^:pub ^I32 ex-parse-outside [^:mut ^Cells out ^:mut ^Cells prog
@@ -1186,9 +1710,18 @@
                                                  prog ops stack out)))
                         (if (== which (ex-fn-polygon))
                           (set ok (ex-polygon-args b toks (+ i 1) shut ctx
-                                                   prog ops stack out)))))
+                                                   prog ops stack out)))
+                        (if (== which (ex-fn-path))
+                          (set ok (ex-path-args b toks (+ i 1) shut out)))
+                        (if (>= which 6)
+                          (set ok (ex-box-args b toks (+ i 1) shut (- which 6)
+                                               ctx prog ops stack out)))))
                   (if (== ok 1)
                     (do (set shapefn which)
+                        (comment "`rect()` and `xywh()` are written as the")
+                        (comment "`inset()` they are.")
+                        (if (>= which 6)
+                          (set shapefn (ex-fn-inset)))
                         (set after (+ shut 1)))))))
             (if (< after 0)
               (do (cells-drop out start)
@@ -1228,17 +1761,6 @@
 
 (defn ^I32 ex-val [^Cells shapes ^I32 at ^I32 k]
   (return (cells-at shapes (+ (+ at (ex-rec-head)) k))))
-
-(defn ^I32 ex-pick [^I32 covers ^I32 lo ^I32 hi ^I32 which]
-  (comment "`which` 0 answers whether the band is covered at all, 1 its")
-  (comment "inline start, 2 its inline end -- three questions of one")
-  (comment "computation, because kin cannot answer two numbers and a caller")
-  (comment "here has no arena to answer them into.")
-  (if (== which 0)
-    (return covers))
-  (if (== which 1)
-    (return lo))
-  (return hi))
 
 (defn ^:pub ^I32 ex-rect-span [^I32 x0 ^I32 y0 ^I32 x1 ^I32 y1 ^I32 m
                                ^I32 from ^I32 to ^I32 which]
@@ -1324,6 +1846,109 @@
               (set e (+ e 1))))
         (return (ex-pick any lo hi which))))))
 
+(defn ^I32 ex-poly-sweep [^Cells shapes ^I32 at ^I32 rx ^I32 ry ^I32 rw
+                          ^I32 rh ^I32 m ^I32 from ^I32 to ^I32 which]
+  (comment "A polygon record swept by `m` (D1410): every edge's capsule,")
+  (comment "unioned -- `ex-seg-reach` over the edges. The polygon's own")
+  (comment "rows need nothing more, because its extremes in any slab are on")
+  (comment "an edge and an edge's in-band rows are already its capsule's.")
+  (let [^I32 n (quot (ex-rec-at shapes at (ex-rec-count)) 4)
+        ^:mut ^I32 best (ex-none)
+        ^:mut ^I32 any 0
+        ^:mut ^I32 e 0]
+    (if (< n 2)
+      (return 0))
+    (while (< e n)
+      (do (let [^I32 nx (rem (+ e 1) n)
+                ^I32 x0 (ex-vx shapes at e rx rw)
+                ^I32 y0 (ex-vy shapes at e ry rh)
+                ^I32 x1 (ex-vx shapes at nx rx rw)
+                ^I32 y1 (ex-vy shapes at nx ry rh)]
+            (if (== which 0)
+              (if (== (ex-seg-reach x0 y0 x1 y1 m from to 0) 1)
+                (return 1)))
+            (if (== which 1)
+              (let [^I32 v (ex-seg-reach x0 y0 x1 y1 m from to 1)]
+                (if (!= v (ex-none))
+                  (if (== any 0)
+                    (do (set best v) (set any 1))
+                    (set best (lu-min best v))))))
+            (if (== which 2)
+              (let [^I32 v (ex-seg-reach x0 y0 x1 y1 m from to 2)]
+                (if (!= v (ex-none))
+                  (do (set best (lu-max best v)) (set any 1))))))
+          (set e (+ e 1))))
+    (if (== which 0)
+      (return 0))
+    (return best)))
+
+(defn ^:pub ^I32 ex-path-span [^Cells geo ^I32 m ^I32 from ^I32 to
+                               ^I32 which]
+  (comment "A flattened `path()` (`ex-rec-prepare`): cell 0 the flattening's")
+  (comment "slack in LayoutUnits, then segments of four cells, x y x y. The")
+  (comment "band is read `slack` wider either way and the answer outset by")
+  (comment "it, because every point of the curve is within `slack` of its")
+  (comment "chord in both coordinates -- a line path has none, and is the")
+  (comment "polygon exactly. Without a margin it is `ex-polygon-band`'s walk")
+  (comment "over the segments (the fill rule cannot move an extreme: every")
+  (comment "edge borders the filled area under either rule); with one it is")
+  (comment "the capsules' union.")
+  (if (< (cells-len geo) 5)
+    (return 0))
+  (let [^I32 s (cells-at geo 0)
+        ^I32 f (lu-sub from s)
+        ^I32 t (lu-add to s)
+        ^I32 n (quot (- (cells-len geo) 1) 4)
+        ^:mut ^I32 lo 0
+        ^:mut ^I32 hi 0
+        ^:mut ^I32 any 0
+        ^:mut ^I32 g 0]
+    (if (<= m 0)
+      (let [^:mut ^I32 bs (cells-at geo 2)
+            ^:mut ^I32 be (cells-at geo 2)]
+        (while (< g n)
+          (do (set bs (lu-min bs (lu-min (cells-at geo (+ (* g 4) 2))
+                                         (cells-at geo (+ (* g 4) 4)))))
+              (set be (lu-max be (lu-max (cells-at geo (+ (* g 4) 2))
+                                         (cells-at geo (+ (* g 4) 4)))))
+              (set g (+ g 1))))
+        (if (== (ex-covers f t bs be) 0)
+          (return 0))
+        (set g 0)
+        (while (< g n)
+          (do (let [^I32 x0 (cells-at geo (+ (* g 4) 1))
+                    ^I32 y0 (cells-at geo (+ (* g 4) 2))
+                    ^I32 x1 (cells-at geo (+ (* g 4) 3))
+                    ^I32 y1 (cells-at geo (+ (* g 4) 4))
+                    ^I32 elo (lu-max (lu-min y0 y1) f)
+                    ^I32 ehi (lu-min (lu-max y0 y1) t)]
+                (if (<= elo ehi)
+                  (let [^:mut ^I32 ai (ex-edge-at y0 x0 y1 x1 elo)
+                        ^:mut ^I32 bi (ex-edge-at y0 x0 y1 x1 ehi)]
+                    (if (== y0 y1)
+                      (do (set ai x0) (set bi x1)))
+                    (if (== any 0)
+                      (do (set lo (lu-min ai bi))
+                          (set hi (lu-max ai bi))
+                          (set any 1))
+                      (do (set lo (lu-min lo (lu-min ai bi)))
+                          (set hi (lu-max hi (lu-max ai bi))))))))
+              (set g (+ g 1))))
+        (return (ex-pick any (lu-sub lo s) (lu-add hi s) which))))
+    (while (< g n)
+      (do (let [^I32 x0 (cells-at geo (+ (* g 4) 1))
+                ^I32 y0 (cells-at geo (+ (* g 4) 2))
+                ^I32 x1 (cells-at geo (+ (* g 4) 3))
+                ^I32 y1 (cells-at geo (+ (* g 4) 4))]
+            (if (== (ex-seg-reach x0 y0 x1 y1 m f t 0) 1)
+              (let [^I32 a (ex-seg-reach x0 y0 x1 y1 m f t 1)
+                    ^I32 b (ex-seg-reach x0 y0 x1 y1 m f t 2)]
+                (if (== any 0)
+                  (do (set lo a) (set hi b) (set any 1))
+                  (do (set lo (lu-min lo a)) (set hi (lu-max hi b)))))))
+          (set g (+ g 1))))
+    (return (ex-pick any (lu-sub lo s) (lu-add hi s) which))))
+
 (defn ^I32 ex-axis-radius [^I32 mode ^I32 pct ^I32 add ^I32 basis ^I32 c
                            ^I32 lo ^I32 hi]
   (comment "One radius of an ellipse along one axis: §3.1's `closest-side`")
@@ -1338,51 +1963,296 @@
       (return (lu-max near far)))
     (return (ex-res pct add basis))))
 
-(defn ^:pub ^I32 ex-rec-span [^Cells shapes ^I32 at ^I32 rx ^I32 ry
-                              ^I32 rw ^I32 rh ^I32 from ^I32 to ^I32 which]
+(defn ^I32 ex-inset-edge [^Cells shapes ^I32 at ^I32 rw ^I32 rh ^I32 k]
+  (comment "Inset `k` of an `inset()` record -- 0 top, 1 right, 2 bottom, 3")
+  (comment "left -- against a `rw` by `rh` reference box, after the crossing")
+  (comment "reduction below.")
+  (comment "")
+  (comment "INSETS THAT CROSS ARE REDUCED UNTIL THEY MEET (§3.1: `a pair of")
+  (comment "insets in either dimension that add up to more than the used")
+  (comment "dimension ... use the CSS Backgrounds 3 §4.5 Overlapping Curves")
+  (comment "rules to proportionally reduce the inset effect to 100%`), as")
+  (comment "`cp-inset` does for a clip -- so two that meet across leave a")
+  (comment "VERTICAL LINE, which still narrows (§2), and two that meet down")
+  (comment "leave a horizontal one, which is empty.")
+  (let [^:mut ^I32 t (ex-res (ex-val shapes at 0) (ex-val shapes at 1) rh)
+        ^:mut ^I32 r (ex-res (ex-val shapes at 2) (ex-val shapes at 3) rw)
+        ^:mut ^I32 bt (ex-res (ex-val shapes at 4) (ex-val shapes at 5) rh)
+        ^:mut ^I32 l (ex-res (ex-val shapes at 6) (ex-val shapes at 7) rw)]
+    (if (> (lu-add l r) rw)
+      (if (> (lu-add l r) 0)
+        (do (set l (lu-scale l rw (lu-add l r)))
+            (set r (lu-sub rw l)))))
+    (if (> (lu-add t bt) rh)
+      (if (> (lu-add t bt) 0)
+        (do (set t (lu-scale t rh (lu-add t bt)))
+            (set bt (lu-sub rh t)))))
+    (if (== k 0) (return t))
+    (if (== k 1) (return r))
+    (if (== k 2) (return bt))
+    (return l)))
+
+(defn ^I32 ex-q10 [^I32 v]
+  (comment "A Q10 pixel coordinate in LayoutUnits, rounded half away.")
+  (if (< v 0)
+    (return (- 0 (quot (+ (- 0 v) 8) 16))))
+  (return (quot (+ v 8) 16)))
+
+(defn ^I32 ex-off16 [^I32 v]
+  (comment "1 where a Q10 coordinate is not a whole LayoutUnit.")
+  (if (== (rem v 16) 0)
+    (return 0))
+  (return 1))
+
+(defn ^I32 ex-push-seg [^:mut ^Cells out ^I32 rx ^I32 ry ^I32 x0 ^I32 y0
+                        ^I32 x1 ^I32 y1]
+  (comment "One segment, Q10 in and LayoutUnits out; answers 1 where a")
+  (comment "coordinate was rounded.")
+  (cells-push out (lu-add rx (ex-q10 x0)))
+  (cells-push out (lu-add ry (ex-q10 y0)))
+  (cells-push out (lu-add rx (ex-q10 x1)))
+  (cells-push out (lu-add ry (ex-q10 y1)))
+  (return (lu-max (lu-max (ex-off16 x0) (ex-off16 y0))
+                  (lu-max (ex-off16 x1) (ex-off16 y1)))))
+
+(defn ^I32 ex-abs64 [^I64 v]
+  (if (< v (i64 0))
+    (return (i32 (- (i64 0) v))))
+  (return (i32 v)))
+
+(defn ^I32 ex-flat-cubic [^:mut ^Cells out ^I32 rx ^I32 ry
+                          ^I32 x0 ^I32 y0 ^I32 x1 ^I32 y1
+                          ^I32 x2 ^I32 y2 ^I32 x3 ^I32 y3 ^I32 depth]
+  (comment "A cubic as chords, halved until each is FLAT: the curve is")
+  (comment "within `3/4 max(|P1 - (2P0 + P3)/3|, |P2 - (P0 + 2P3)/3|)` of")
+  (comment "its chord at the same parameter, in each coordinate -- the")
+  (comment "chord is the cubic whose controls are those two points. Answers")
+  (comment "the worst such bound over the chords, in Q10, so the caller can")
+  (comment "read the band that much wider. A LayoutUnit, or the tenth")
+  (comment "halving, whichever comes first.")
+  (let [^I32 d (lu-max (lu-max (ex-abs64 (- (- (* (i64 3) (i64 x1))
+                                               (* (i64 2) (i64 x0)))
+                                            (i64 x3)))
+                               (ex-abs64 (- (- (* (i64 3) (i64 y1))
+                                               (* (i64 2) (i64 y0)))
+                                            (i64 y3))))
+                       (lu-max (ex-abs64 (- (- (* (i64 3) (i64 x2)) (i64 x0))
+                                            (* (i64 2) (i64 x3))))
+                               (ex-abs64 (- (- (* (i64 3) (i64 y2)) (i64 y0))
+                                            (* (i64 2) (i64 y3))))))]
+    (if (or (<= d 64) (>= depth 10))
+      (do (ex-push-seg out rx ry x0 y0 x3 y3)
+          (return (+ (quot d 4) 1))))
+    (let [^I32 ax (quot (+ x0 x1) 2) ^I32 ay (quot (+ y0 y1) 2)
+          ^I32 bx (quot (+ x1 x2) 2) ^I32 by (quot (+ y1 y2) 2)
+          ^I32 cx (quot (+ x2 x3) 2) ^I32 cy (quot (+ y2 y3) 2)
+          ^I32 dx (quot (+ ax bx) 2) ^I32 dy (quot (+ ay by) 2)
+          ^I32 ex2 (quot (+ bx cx) 2) ^I32 ey2 (quot (+ by cy) 2)
+          ^I32 fx (quot (+ dx ex2) 2) ^I32 fy (quot (+ dy ey2) 2)
+          ^I32 left (ex-flat-cubic out rx ry x0 y0 ax ay dx dy fx fy
+                                   (+ depth 1))
+          ^I32 right (ex-flat-cubic out rx ry fx fy ex2 ey2 cx cy x3 y3
+                                    (+ depth 1))]
+      (return (lu-max left right)))))
+
+(defn ^I32 ex-prep-path [^Cells shapes ^I32 at ^I32 rx ^I32 ry
+                         ^:mut ^Cells out]
+  (comment "A path record's ops as segments in the band's frame, every")
+  (comment "subpath closed -- a fill closes an open one -- with the slack")
+  (comment "in cell 0: the cubics' worst chord bound and two units for their")
+  (comment "halving and the arcs' fit, a unit where a point was rounded to")
+  (comment "LayoutUnits, and nothing for a path of whole-unit lines.")
+  (cells-drop out 0)
+  (cells-push out 0)
+  (let [^I32 n (ex-rec-at shapes at (ex-rec-count))
+        ^:mut ^I32 k 1
+        ^:mut ^I32 cx 0 ^:mut ^I32 cy 0
+        ^:mut ^I32 sx 0 ^:mut ^I32 sy 0
+        ^:mut ^I32 open 0
+        ^:mut ^I32 curve 0
+        ^:mut ^I32 off 0]
+    (while (< (+ k 1) n)
+      (let [^I32 op (ex-val shapes at k)
+            ^I32 cnt (ex-val shapes at (+ k 1))]
+        (if (== op 1)
+          (do (if (== open 1)
+                (if (or (!= cx sx) (!= cy sy))
+                  (set off (lu-max off (ex-push-seg out rx ry cx cy sx sy)))))
+              (set cx (ex-val shapes at (+ k 2)))
+              (set cy (ex-val shapes at (+ k 3)))
+              (set sx cx) (set sy cy) (set open 1)))
+        (if (== op 2)
+          (let [^I32 x (ex-val shapes at (+ k 2))
+                ^I32 y (ex-val shapes at (+ k 3))]
+            (set off (lu-max off (ex-push-seg out rx ry cx cy x y)))
+            (set cx x) (set cy y)))
+        (if (== op 3)
+          (let [^I32 x (ex-val shapes at (+ k 6))
+                ^I32 y (ex-val shapes at (+ k 7))]
+            (set curve (lu-max curve
+                               (ex-flat-cubic out rx ry cx cy
+                                              (ex-val shapes at (+ k 2))
+                                              (ex-val shapes at (+ k 3))
+                                              (ex-val shapes at (+ k 4))
+                                              (ex-val shapes at (+ k 5))
+                                              x y 0)))
+            (set cx x) (set cy y)))
+        (if (== op 4)
+          (do (if (or (!= cx sx) (!= cy sy))
+                (set off (lu-max off (ex-push-seg out rx ry cx cy sx sy))))
+              (set cx sx) (set cy sy)))
+        (set k (+ (+ k 2) cnt))))
+    (if (== open 1)
+      (if (or (!= cx sx) (!= cy sy))
+        (set off (lu-max off (ex-push-seg out rx ry cx cy sx sy)))))
+    (let [^:mut ^I32 slack off]
+      (if (> curve 0)
+        (set slack (+ (+ slack (quot (+ curve 15) 16)) 2)))
+      (cells-set out 0 slack)))
+  (return 0))
+
+(defn ^I32 ex-grow [^I32 r ^I32 m]
+  (comment "§5's `margin-box` corner: `max(r + m, 0)` where the margin is")
+  (comment "nothing or less, and css-backgrounds-3's sharpened growth --")
+  (comment "`rd-grow`, the cubic and all -- where it is more.")
+  (if (> m 0)
+    (return (rd-grow r m)))
+  (return (rd-inner r (- 0 m))))
+
+(defn ^I32 ex-margin-side [^I32 j]
+  (comment "Which margin radius `j` of the eight grows by, as an index of")
+  (comment "`frame`: across takes the left or right, down the top or bottom,")
+  (comment "corners top-left, top-right, bottom-right, bottom-left.")
+  (if (== j 0) (return 0))
+  (if (== j 1) (return 1))
+  (if (== j 2) (return 2))
+  (if (== j 3) (return 1))
+  (if (== j 4) (return 2))
+  (if (== j 5) (return 3))
+  (if (== j 6) (return 0))
+  (return 3))
+
+(defn ^:pub ^I32 ex-rec-prepare [^Cells shapes ^I32 at ^I32 rx ^I32 ry
+                                 ^I32 rw ^I32 rh ^I32 bw ^I32 bh
+                                 ^Cells frame ^:mut ^Cells out]
+  (comment "What record `at` needs once its reference box is known, made")
+  (comment "ONCE per float rather than once per band (D1410): `ex-rec-span`")
+  (comment "reads it as `geo`. `frame` is twelve thicknesses, physical --")
+  (comment "the margins, then the borders, then the paddings, each left top")
+  (comment "right bottom -- and `bw` by `bh` the border box.")
+  (comment "")
+  (comment "  a box value  its eight corner radii for its reference box: the")
+  (comment "               border box's used ones (§4.5), stepped in by the")
+  (comment "               border and the padding (`rd-step`), or grown by")
+  (comment "               the margin (§5, `ex-grow`)")
+  (comment "  inset round  eight radii, percentages of the REFERENCE box")
+  (comment "               (§3: `all the lengths expressed in percentages")
+  (comment "               are resolved from the used dimensions of the")
+  (comment "               reference box`), reduced against the rectangle")
+  (comment "  path         its segments (`ex-prep-path`)")
+  (comment "")
+  (comment "Anything else leaves `out` empty.")
+  (cells-drop out 0)
+  (let [^I32 shapefn (ex-rec-at shapes at (ex-rec-fn))
+        ^I32 n (ex-rec-at shapes at (ex-rec-count))
+        ^Cells raw (new-cells)
+        ^Cells used (new-cells)]
+    (if (== shapefn (ex-fn-path))
+      (return (ex-prep-path shapes at rx ry out)))
+    (if (and (== shapefn (ex-fn-inset)) (>= n 24))
+      (let [^I32 iw (lu-max 0 (lu-sub (lu-sub rw (ex-inset-edge shapes at rw rh 3))
+                                      (ex-inset-edge shapes at rw rh 1)))
+            ^I32 ih (lu-max 0 (lu-sub (lu-sub rh (ex-inset-edge shapes at rw rh 0))
+                                      (ex-inset-edge shapes at rw rh 2)))
+            ^:mut ^I32 j 0]
+        (while (< j 8)
+          (let [^:mut ^I32 basis rw]
+            (if (== (rem j 2) 1)
+              (set basis rh))
+            (cells-push raw 0)
+            (cells-push raw (ex-res (ex-val shapes at (+ 8 (* j 2)))
+                                    (ex-val shapes at (+ 9 (* j 2))) basis))
+            (set j (+ j 1))))
+        (return (rd-used out raw iw ih))))
+    (if (and (== shapefn (ex-fn-box)) (>= n 16))
+      (let [^I32 refkind (ex-rec-at shapes at (ex-rec-ref))
+            ^:mut ^I32 j 0]
+        (while (< j 16)
+          (do (cells-push raw (ex-val shapes at j))
+              (set j (+ j 1))))
+        (rd-used used raw bw bh)
+        (if (== refkind (ex-ref-border))
+          (do (set j 0)
+              (while (< j 8)
+                (do (cells-push out (cells-at used j))
+                    (set j (+ j 1))))
+              (return 0)))
+        (if (== refkind (ex-ref-margin))
+          (do (cells-drop raw 0)
+              (set j 0)
+              (while (< j 8)
+                (do (cells-push raw 0)
+                    (cells-push raw (ex-grow (cells-at used j)
+                                             (cells-at frame (ex-margin-side j))))
+                    (set j (+ j 1))))
+              (return (rd-used out raw rw rh))))
+        (rd-step raw used (cells-at frame 5) (cells-at frame 6)
+                 (cells-at frame 7) (cells-at frame 4))
+        (if (== refkind (ex-ref-padding))
+          (do (set j 0)
+              (while (< j 8)
+                (do (cells-push out (cells-at raw j))
+                    (set j (+ j 1))))
+              (return 0)))
+        (return (rd-step out raw (cells-at frame 9) (cells-at frame 10)
+                         (cells-at frame 11) (cells-at frame 8)))))
+    (return 0)))
+
+(defn ^I32 ex-geo-round [^Cells geo]
+  (comment "Whether `ex-rec-prepare` left a box any rounding to read.")
+  (if (< (cells-len geo) 8)
+    (return 0))
+  (let [^:mut ^I32 k 0]
+    (while (< k 8)
+      (do (if (> (cells-at geo k) 0)
+            (return 1))
+          (set k (+ k 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 ex-rec-span [^Cells shapes ^I32 at ^Cells geo ^I32 rx
+                              ^I32 ry ^I32 rw ^I32 rh ^I32 from ^I32 to
+                              ^I32 which]
   (comment "The float area record `at` describes over the band, as")
   (comment "`ex-pick` asks -- its reference box at (`rx`, `ry`), `rw` by")
   (comment "`rh`, in whatever frame the band is in, and BEFORE §2's clip and")
-  (comment "take, which `ex-rec-taken` adds.")
+  (comment "take, which `ex-rec-taken` adds. `geo` is what")
+  (comment "`ex-rec-prepare` made of the record for that box once: the")
+  (comment "corner radii of a box value or an `inset() round`, a path's")
+  (comment "segments.")
   (comment "")
   (comment "THE MARGIN IS EXACT WHERE §6.3's SWEEP IS A SHAPE OF THE SAME")
-  (comment "FAMILY: a circle of `r + m`, a rectangle with corners of `m`")
-  (comment "(`ex-margin-exact`). For an ELLIPSE and a POLYGON it is a BOUND:")
-  (comment "a point within `m` of the shape is in a row within `m` of the")
-  (comment "band and within `m` across of the shape there, so the band of the")
-  (comment "shape over `[from - m, to + m]` outset by `m` holds the sweep. It")
-  (comment "is exact at the shape's widest rows and wider by under `m`")
-  (comment "elsewhere -- wider, never narrower, which is the direction §1.3")
-  (comment "allows; constructing the true offset curve is the leaf that stays")
-  (comment "open.")
+  (comment "FAMILY: a circle of `r + m`, a square-cornered rectangle with")
+  (comment "corners of `m` (`ex-margin-exact`). Everywhere else it is the")
+  (comment "sweep constructed (D1410): an edge's capsule, a corner's or an")
+  (comment "ellipse's peak (`ex-side-reach`).")
   (let [^I32 shapefn (ex-rec-at shapes at (ex-rec-fn))
         ^I32 m (lu-max (ex-rec-at shapes at (ex-rec-margin)) 0)]
     (if (== shapefn (ex-fn-box))
-      (return (ex-rect-span rx ry (lu-add rx rw) (lu-add ry rh) m from to
-                            which)))
+      (do (if (== (ex-geo-round geo) 1)
+            (return (ex-round-span geo rx ry (lu-add rx rw) (lu-add ry rh) m
+                                   from to which)))
+          (return (ex-rect-span rx ry (lu-add rx rw) (lu-add ry rh) m from to
+                                which))))
     (if (== shapefn (ex-fn-inset))
-      (let [^:mut ^I32 t (ex-res (ex-val shapes at 0) (ex-val shapes at 1) rh)
-            ^:mut ^I32 r (ex-res (ex-val shapes at 2) (ex-val shapes at 3) rw)
-            ^:mut ^I32 bt (ex-res (ex-val shapes at 4) (ex-val shapes at 5) rh)
-            ^:mut ^I32 l (ex-res (ex-val shapes at 6) (ex-val shapes at 7) rw)]
-        (comment "INSETS THAT CROSS ARE REDUCED UNTIL THEY MEET (§3.1: `a pair")
-        (comment "of insets in either dimension that add up to more than the")
-        (comment "used dimension ... use the CSS Backgrounds 3 §4.5 Overlapping")
-        (comment "Curves rules to proportionally reduce the inset effect to")
-        (comment "100%`), as `cp-inset` does for a clip -- so two that meet")
-        (comment "across leave a VERTICAL LINE, which still narrows (§2), and")
-        (comment "two that meet down leave a horizontal one, which is empty.")
-        (if (> (lu-add l r) rw)
-          (if (> (lu-add l r) 0)
-            (do (set l (lu-scale l rw (lu-add l r)))
-                (set r (lu-sub rw l)))))
-        (if (> (lu-add t bt) rh)
-          (if (> (lu-add t bt) 0)
-            (do (set t (lu-scale t rh (lu-add t bt)))
-                (set bt (lu-sub rh t)))))
-        (return (ex-rect-span (lu-add rx l) (lu-add ry t)
-                              (lu-sub (lu-add rx rw) r)
-                              (lu-sub (lu-add ry rh) bt) m from to which))))
+      (let [^I32 x0 (lu-add rx (ex-inset-edge shapes at rw rh 3))
+            ^I32 y0 (lu-add ry (ex-inset-edge shapes at rw rh 0))
+            ^I32 x1 (lu-sub (lu-add rx rw) (ex-inset-edge shapes at rw rh 1))
+            ^I32 y1 (lu-sub (lu-add ry rh) (ex-inset-edge shapes at rw rh 2))]
+        (if (== (ex-geo-round geo) 1)
+          (return (ex-round-span geo x0 y0 x1 y1 m from to which)))
+        (return (ex-rect-span x0 y0 x1 y1 m from to which))))
+    (if (== shapefn (ex-fn-path))
+      (return (ex-path-span geo m from to which)))
     (if (== shapefn (ex-fn-circle))
       (let [^I32 cx (lu-add rx (ex-res (ex-val shapes at 3)
                                        (ex-val shapes at 4) rw))
@@ -1406,34 +2276,29 @@
           (return 0))
         (set rad (lu-add rad m))
         (return (ex-oval-span cx cy rad rad from to which))))
-    (let [^:mut ^I32 lo2 0
-          ^:mut ^I32 hi2 0
-          ^:mut ^I32 any2 0
-          ^I32 wfrom (lu-sub from m)
-          ^I32 wto (lu-add to m)]
-      (if (== shapefn (ex-fn-ellipse))
-        (let [^I32 ex (lu-add rx (ex-res (ex-val shapes at 6)
-                                         (ex-val shapes at 7) rw))
-              ^I32 ey (lu-add ry (ex-res (ex-val shapes at 8)
-                                         (ex-val shapes at 9) rh))
-              ^I32 erx (ex-axis-radius (ex-val shapes at 0) (ex-val shapes at 1)
-                                       (ex-val shapes at 2) rw ex rx
-                                       (lu-add rx rw))
-              ^I32 ery (ex-axis-radius (ex-val shapes at 3) (ex-val shapes at 4)
-                                       (ex-val shapes at 5) rh ey ry
-                                       (lu-add ry rh))]
-          (if (< ery 0)
-            (return 0))
-          (set any2 (ex-oval-span ex ey erx ery wfrom wto 0))
-          (set lo2 (ex-oval-span ex ey erx ery wfrom wto 1))
-          (set hi2 (ex-oval-span ex ey erx ery wfrom wto 2))))
-      (if (== shapefn (ex-fn-polygon))
-        (do (set any2 (ex-poly-span shapes at rx ry rw rh wfrom wto 0))
-            (set lo2 (ex-poly-span shapes at rx ry rw rh wfrom wto 1))
-            (set hi2 (ex-poly-span shapes at rx ry rw rh wfrom wto 2))))
-      (return (ex-pick any2 (lu-sub lo2 m) (lu-add hi2 m) which)))))
+    (if (== shapefn (ex-fn-ellipse))
+      (let [^I32 ex (lu-add rx (ex-res (ex-val shapes at 6)
+                                       (ex-val shapes at 7) rw))
+            ^I32 ey (lu-add ry (ex-res (ex-val shapes at 8)
+                                       (ex-val shapes at 9) rh))
+            ^I32 erx (ex-axis-radius (ex-val shapes at 0) (ex-val shapes at 1)
+                                     (ex-val shapes at 2) rw ex rx
+                                     (lu-add rx rw))
+            ^I32 ery (ex-axis-radius (ex-val shapes at 3) (ex-val shapes at 4)
+                                     (ex-val shapes at 5) rh ey ry
+                                     (lu-add ry rh))]
+        (if (< ery 0)
+          (return 0))
+        (if (> m 0)
+          (return (ex-oval-sweep ex ey erx ery m from to which)))
+        (return (ex-oval-span ex ey erx ery from to which))))
+    (if (== shapefn (ex-fn-polygon))
+      (do (if (> m 0)
+            (return (ex-poly-sweep shapes at rx ry rw rh m from to which)))
+          (return (ex-poly-span shapes at rx ry rw rh from to which))))
+    (return 0)))
 
-(defn ^:pub ^I32 ex-rec-taken [^Cells shapes ^I32 at ^I32 side
+(defn ^:pub ^I32 ex-rec-taken [^Cells shapes ^I32 at ^Cells geo ^I32 side
                                ^I32 rx ^I32 ry ^I32 rw ^I32 rh
                                ^I32 mstart ^I32 mend
                                ^I32 from ^I32 to ^I32 which]
@@ -1443,15 +2308,43 @@
   (comment "side's edge (`ex-taken`) -- the two numbers a `nome.floats` row")
   (comment "holds. The block half of the clip is the caller's: it asks only")
   (comment "about bands inside the margin box.")
-  (if (== (ex-rec-span shapes at rx ry rw rh from to 0) 0)
+  (if (== (ex-rec-span shapes at geo rx ry rw rh from to 0) 0)
     (return 0))
-  (let [^I32 s (lu-max (ex-rec-span shapes at rx ry rw rh from to 1) mstart)
-        ^I32 e (lu-min (ex-rec-span shapes at rx ry rw rh from to 2) mend)]
+  (if (== side (ex-side-start))
+    (let [^I32 e (lu-min (ex-rec-span shapes at geo rx ry rw rh from to 2)
+                         mend)]
+      (if (> (lu-max (ex-rec-span shapes at geo rx ry rw rh from to 1) mstart)
+             e)
+        (return 0))
+      (return (ex-pick 1 mstart e which))))
+  (let [^I32 s (lu-max (ex-rec-span shapes at geo rx ry rw rh from to 1)
+                       mstart)]
+    (if (> s (lu-min (ex-rec-span shapes at geo rx ry rw rh from to 2) mend))
+      (return 0))
+    (return (ex-pick 1 s mend which))))
+
+(defn ^:pub ^I32 ex-rec-take [^Cells shapes ^I32 at ^Cells geo ^I32 side
+                              ^I32 rx ^I32 ry ^I32 rw ^I32 rh
+                              ^I32 mstart ^I32 mend ^I32 from ^I32 to
+                              ^:mut ^Cells out]
+  (comment "`ex-rec-taken`'s three answers at once, for the caller that")
+  (comment "wants all three: 1 with the take's start and end pushed to")
+  (comment "`out`, or nought with `out` empty. ONE `ex-rec-span` a question")
+  (comment "rather than three -- a swept curve is a bisection each, and a")
+  (comment "float asks once a pixel row (D1410).")
+  (cells-drop out 0)
+  (if (== (ex-rec-span shapes at geo rx ry rw rh from to 0) 0)
+    (return 0))
+  (let [^I32 s (lu-max (ex-rec-span shapes at geo rx ry rw rh from to 1)
+                       mstart)
+        ^I32 e (lu-min (ex-rec-span shapes at geo rx ry rw rh from to 2)
+                       mend)]
     (if (> s e)
       (return 0))
     (if (== side (ex-side-start))
-      (return (ex-pick 1 mstart e which)))
-    (return (ex-pick 1 s mend which))))
+      (do (cells-push out mstart) (cells-push out e))
+      (do (cells-push out s) (cells-push out mend)))
+    (return 1)))
 
 (defn ^:pub ^I32 probe [^:mut ^Cells out ^:mut ^Cells work
                         ^:mut ^Cells pts]
@@ -1588,64 +2481,123 @@
     (comment "AND A FLOAT'S RECORDS (D1030): every basic shape, a margin on")
     (comment "each, both sides of the take, over bands walking past both of")
     (comment "the reference box's ends -- percentages resolved against a box")
-    (comment "that is not a multiple of anything.")
-    (let [^:mut ^I32 kind 0]
-      (while (< kind 5)
-        (do (cells-drop pts 0)
-            (cells-push pts 4)
-            (cells-push pts kind)
-            (cells-push pts (ex-ref-margin))
-            (cells-push pts (* (rem kind 2) 333))
-            (if (== kind (ex-fn-box))
-              (cells-push pts 0))
-            (if (== kind (ex-fn-inset))
-              (do (cells-push pts 8)
-                  (cells-push pts 0) (cells-push pts 640)
-                  (cells-push pts 1300) (cells-push pts 0)
-                  (cells-push pts 0) (cells-push pts 211)
-                  (cells-push pts 777) (cells-push pts 64)))
-            (if (== kind (ex-fn-circle))
-              (do (cells-push pts 7)
-                  (cells-push pts (ex-radius-closest))
-                  (cells-push pts 0) (cells-push pts 0)
-                  (cells-push pts 2100) (cells-push pts 50)
-                  (cells-push pts 3200) (cells-push pts -90)))
-            (if (== kind (ex-fn-ellipse))
-              (do (cells-push pts 10)
-                  (cells-push pts (ex-radius-length))
-                  (cells-push pts 1900) (cells-push pts 17)
-                  (cells-push pts (ex-radius-farthest))
-                  (cells-push pts 0) (cells-push pts 0)
-                  (cells-push pts 3200) (cells-push pts 0)
-                  (cells-push pts 4000) (cells-push pts 0)))
-            (if (== kind (ex-fn-polygon))
-              (do (cells-push pts 12)
-                  (cells-push pts 0) (cells-push pts 100)
-                  (cells-push pts 0) (cells-push pts 300)
-                  (cells-push pts 6400) (cells-push pts 0)
-                  (cells-push pts 4100) (cells-push pts 9)
-                  (cells-push pts 1700) (cells-push pts 0)
-                  (cells-push pts 6400) (cells-push pts -600)))
-            (set acc (+ (* acc 31) (+ (ex-rec-find pts 4) 1)))
-            (let [^:mut ^I32 rb -900]
-              (while (<= rb 7500)
-                (do (let [^:mut ^I32 w 0]
-                      (while (< w 3)
-                        (do (set acc (+ (* acc 31)
-                                        (+ (ex-rec-span pts 0 70 -30 6211
-                                                        5003 rb (+ rb 517) w)
-                                           1)))
-                            (set acc (+ (* acc 31)
-                                        (+ (ex-rec-taken pts 0 (ex-side-start)
-                                                         70 -30 6211 5003
-                                                         0 6400 rb (+ rb 517) w)
-                                           1)))
-                            (set acc (+ (* acc 31)
-                                        (+ (ex-rec-taken pts 0 (ex-side-end)
-                                                         70 -30 6211 5003
-                                                         0 6400 rb (+ rb 517) w)
-                                           1)))
-                            (set w (+ w 1)))))
-                    (set rb (+ rb 293)))))
-            (set kind (+ kind 1)))))
+    (comment "that is not a multiple of anything. D1410 adds the rest: every")
+    (comment "kind with and without a margin, an `inset() round`, a box value")
+    (comment "with its border radii under each reference box, and a path with")
+    (comment "a curve in it, each prepared as the float's caller prepares it.")
+    (let [^:mut ^I32 v 0
+          ^Cells geo (new-cells)
+          ^Cells frame (new-cells)]
+      (cells-push frame 640) (cells-push frame -64) (cells-push frame 1280)
+      (cells-push frame 0) (cells-push frame 64) (cells-push frame 128)
+      (cells-push frame 192) (cells-push frame 0) (cells-push frame 320)
+      (cells-push frame 0) (cells-push frame 100) (cells-push frame 640)
+      (while (< v 16)
+        (let [^I32 kind (rem v 6)]
+          (cells-drop pts 0)
+          (cells-push pts 4)
+          (cells-push pts kind)
+          (cells-push pts (rem (quot v 6) 2))
+          (if (== (cells-at pts 2) 1)
+            (cells-set pts 2 (ex-ref-margin)))
+          (if (>= v 12)
+            (cells-set pts 2 (- v 12)))
+          (cells-push pts (* (rem v 2) 333))
+          (cells-push pts 0)
+          (if (== kind (ex-fn-box))
+            (if (>= v 6)
+              (let [^:mut ^I32 r 0]
+                (while (< r 8)
+                  (do (cells-push pts (rd-length))
+                      (cells-push pts (+ 300 (* r 97)))
+                      (set r (+ r 1)))))))
+          (if (== kind (ex-fn-inset))
+            (do (cells-push pts 0) (cells-push pts 640)
+                (cells-push pts 1300) (cells-push pts 0)
+                (cells-push pts 0) (cells-push pts 211)
+                (cells-push pts 777) (cells-push pts 64)
+                (if (>= v 6)
+                  (let [^:mut ^I32 r 0]
+                    (while (< r 8)
+                      (do (cells-push pts (* (rem r 3) 700))
+                          (cells-push pts (+ 120 (* r 61)))
+                          (set r (+ r 1))))))))
+          (if (== kind (ex-fn-circle))
+            (do (cells-push pts (ex-radius-closest))
+                (cells-push pts 0) (cells-push pts 0)
+                (cells-push pts 2100) (cells-push pts 50)
+                (cells-push pts 3200) (cells-push pts -90)))
+          (if (== kind (ex-fn-ellipse))
+            (do (cells-push pts (ex-radius-length))
+                (cells-push pts 1900) (cells-push pts 17)
+                (cells-push pts (ex-radius-farthest))
+                (cells-push pts 0) (cells-push pts 0)
+                (cells-push pts 3200) (cells-push pts 0)
+                (cells-push pts 4000) (cells-push pts 0)))
+          (if (== kind (ex-fn-polygon))
+            (do (cells-push pts 0) (cells-push pts 100)
+                (cells-push pts 0) (cells-push pts 300)
+                (cells-push pts 6400) (cells-push pts 0)
+                (cells-push pts 4100) (cells-push pts 9)
+                (cells-push pts 1700) (cells-push pts 0)
+                (cells-push pts 6400) (cells-push pts -600)))
+          (if (== kind (ex-fn-path))
+            (do (cells-push pts (rem v 2))
+                (cells-push pts 1) (cells-push pts 2)
+                (cells-push pts 1024) (cells-push pts 3000)
+                (cells-push pts 2) (cells-push pts 2)
+                (cells-push pts 61440) (cells-push pts 517)
+                (cells-push pts 3) (cells-push pts 6)
+                (cells-push pts 102400) (cells-push pts 8000)
+                (cells-push pts 70000) (cells-push pts 90000)
+                (cells-push pts 30001) (cells-push pts 81920)
+                (cells-push pts 2) (cells-push pts 2)
+                (cells-push pts 5000) (cells-push pts 40000)))
+          (cells-set pts 4 (- (cells-len pts) 5))
+          (set acc (+ (* acc 31) (+ (ex-rec-find pts 4) 1)))
+          (ex-rec-prepare pts 0 70 -30 6211 5003 5500 4800 frame geo)
+          (let [^:mut ^I32 gq 0]
+            (while (< gq (cells-len geo))
+              (do (set acc (+ (* acc 31) (+ (cells-at geo gq) 1)))
+                  (set gq (+ gq 1)))))
+          (let [^:mut ^I32 rb -900]
+            (while (<= rb 7500)
+              (do (let [^:mut ^I32 w 0]
+                    (while (< w 3)
+                      (do (set acc (+ (* acc 31)
+                                      (+ (ex-rec-span pts 0 geo 70 -30 6211
+                                                      5003 rb (+ rb 517) w)
+                                         1)))
+                          (set acc (+ (* acc 31)
+                                      (+ (ex-rec-taken pts 0 geo (ex-side-start)
+                                                       70 -30 6211 5003
+                                                       0 6400 rb (+ rb 517) w)
+                                         1)))
+                          (set acc (+ (* acc 31)
+                                      (+ (ex-rec-taken pts 0 geo (ex-side-end)
+                                                       70 -30 6211 5003
+                                                       0 6400 rb (+ rb 517) w)
+                                         1)))
+                          (set w (+ w 1)))))
+                  (set acc (+ (* acc 31)
+                              (+ (ex-rec-take pts 0 geo (rem rb 2) 70 -30 6211
+                                              5003 0 6400 rb (+ rb 517) work)
+                                 1)))
+                  (let [^:mut ^I32 tq 0]
+                    (while (< tq (cells-len work))
+                      (do (set acc (+ (* acc 31) (+ (cells-at work tq) 1)))
+                          (set tq (+ tq 1)))))
+                  (set rb (+ rb 293)))))
+          (set v (+ v 1)))))
+    (let [^:mut ^I32 sg -3000]
+      (while (<= sg 3000)
+        (do (set acc (+ (* acc 31)
+                        (+ (ex-seg-reach 100 sg 2900 (+ sg 1711) 333 0 517 0) 1)))
+            (set acc (+ (* acc 31)
+                        (+ (ex-seg-reach 100 sg 2900 (+ sg 1711) 333 0 517 1) 1)))
+            (set acc (+ (* acc 31)
+                        (+ (ex-seg-reach 2900 sg 100 (+ sg 1711) 333 0 517 2) 1)))
+            (set acc (+ (* acc 31)
+                        (+ (ex-oval-sweep 1000 sg 1700 911 400 0 517 2) 1)))
+            (set sg (+ sg 173)))))
     (return acc)))

@@ -2214,6 +2214,27 @@ geometry `@page` makes and the break values -- and the stack, which the loop
 over rounds never needed: a round calls nothing back. The floats'
 `shape-outside` records and the viewport are kin's (D1226).
 
+**A float's shape is answered OUTWARD, never inward, and these are the bounds
+(D1410).** css-shapes-1 §1.3 shortens a line box `as necessary to avoid
+intersections`, so `nome.exclusion` may overstate a float area and never
+understate it. A rectangle, a circle and a straight edge are exact to one
+ceiling. A `shape-margin` (§6.3) is the shape SWEPT by a disc: a circle's is a
+circle and a square-cornered box's has corners of exactly the margin
+(exact); a polygon's and a flattened path's are every edge's capsule (exact to
+a LayoutUnit); a rounded corner's -- and so an ellipse's, which is a box whose
+four quarters meet -- is the peak of a concave function found by bisection
+and read over the unit rows either side, wider by at most what the curve
+and the disc move in one LayoutUnit -- a unit or two along a side, more where
+the sweep's own edge is near-horizontal (`bb exclusion` holds every answer
+inside 32 units, half a pixel, of a dense floating-point sweep; the worst it
+measures is 28). A `path()` is flattened to chords within a LayoutUnit of the
+curve and its band is read `s` rows wider and outset by `s`, the slack (a few
+units; none for a path of whole-unit lines, which is its polygon exactly). Rows
+read wider overstate most near a horizontal tangent, by up to `sqrt(2 r s)`
+for a curve of radius `r` (the gate holds its path within 120 units, two
+pixels; it measures 104). The fill rule never moves a band: every edge
+borders the filled area under either rule.
+
 **The state a round is compared on is the page assignment of every BOX, in box
 order, followed by one BAND DIGEST per box** (`rd-bands-digest`: nought for a
 box with no bands). The digest is what keeps a round whose bands moved — and
@@ -4459,7 +4480,8 @@ by `nome.layoutbreak` since D1144), the grid line-name arenas, the
 medium's five numbers before `@page`'s geometry, and the document's viewport
 arena `vp` with the config's viewport (D1226). It reads each float's
 `shape-outside` record itself (`pj-float-shapes`, from the computed VALUE's
-tokens, HK.6's), and when its own geometry prelude moves the first page's area
+tokens, HK.6's; with a box value's sixteen border-radius cells appended,
+D1410), and when its own geometry prelude moves the first page's area
 from the host's `pj-viewport-guess` it fills the used lengths and the layout
 facts again before the loop.
 Since D1124, `pj-project` selects that geometry after break propagation, from

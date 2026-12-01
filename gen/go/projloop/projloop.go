@@ -560,6 +560,48 @@ func pjNone(v *port.Bytes) int32 {
 	return 0
 }
 
+func pjRadiusSlot(corner int32) int32 {
+	// `border-radius`'s clockwise order: top-left, top-right,
+	// bottom-right, bottom-left.
+	if corner == 0 {
+		return usedtext.UsBorderTopLeftRadius()
+	}
+	if corner == 1 {
+		return usedtext.UsBorderTopRightRadius()
+	}
+	if corner == 2 {
+		return usedtext.UsBorderBottomRightRadius()
+	}
+	return usedtext.UsBorderBottomLeftRadius()
+}
+
+func pjShapeRadii(t []byte, rows *port.Cells, sizes *port.Cells, root int32, vw int32, vh int32, el int32, start int32, out *port.Cells) int32 {
+	// A box value's BORDER RADII, appended to its record (D1410): §5
+	// `these edges include border-radius curvature`. Sixteen cells,
+	// `nome.radius`'s kind and value for each of the eight, as
+	// `pf-radii` reads them for paint; `ex-rec-prepare` resolves them
+	// once the float's box is known.
+	var toks *port.Cells = port.NewCells()
+	var prog *port.Cells = port.NewCells()
+	var ops *port.Cells = port.NewCells()
+	var stack *port.Cells = port.NewCells()
+	var ctx *port.Cells = port.NewCells()
+	var rout *port.Cells = port.NewCells()
+	var corner int32 = 0
+	for corner < 4 {
+		var k int32 = 0
+		for k < 2 {
+			var kind int32 = usedlen.UlRadiusHalf(t, rows, sizes, toks, prog, ops, stack, ctx, root, vw, vh, el, pjRadiusSlot(corner), k, rout)
+			port.CellsPush(out, kind)
+			port.CellsPush(out, port.CellsAt(rout, 0))
+			k += 1
+		}
+		corner += 1
+	}
+	port.CellsSet(out, start+exclusion.ExRecCount(), port.CellsAt(out, start+exclusion.ExRecCount())+16)
+	return 0
+}
+
 func PjFloatShapes(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, model *port.Cells, style *port.Cells, sindex *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, root int32, vw int32, vh int32, out *port.Cells) int32 {
 	// `nome.exclusion`'s `shapes` arena (D1031, from the hosts in
 	// D1226): one record per floated box whose `shape-outside` is not
@@ -612,7 +654,12 @@ func PjFloatShapes(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Ce
 				}
 				csstokens.CssTokenize(toks, port.BytesBlob(src))
 				cssvalues.CtxFill(ctx, usedlen.UlFontSize(sizes, usedtext.UtWriter(rows, el, usedtext.UsShapeOutside()), root), root, 0, 0, 0, 0, vw, vh, 0)
-				exclusion.ExParseOutside(out, port.NewCells(), port.NewCells(), port.NewCells(), ctx, port.BytesBlob(src), toks, b, margin)
+				var start int32 = port.CellsLen(out)
+				if exclusion.ExParseOutside(out, port.NewCells(), port.NewCells(), port.NewCells(), ctx, port.BytesBlob(src), toks, b, margin) == 1 {
+					if port.CellsAt(out, start+exclusion.ExRecFn()) == exclusion.ExFnBox() {
+						pjShapeRadii(t, rows, sizes, root, vw, vh, el, start, out)
+					}
+				}
 			}
 		}
 		b += 1

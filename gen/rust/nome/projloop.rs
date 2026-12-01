@@ -512,6 +512,46 @@ pub(crate) fn pj_none(v: &mut Vec<u8>) -> i32 {
     }
     return 0;
 }
+pub(crate) fn pj_radius_slot(corner: i32) -> i32 {
+    // `border-radius`'s clockwise order: top-left, top-right,
+    // bottom-right, bottom-left.
+    if corner == 0 {
+        return us_border_top_left_radius();
+    }
+    if corner == 1 {
+        return us_border_top_right_radius();
+    }
+    if corner == 2 {
+        return us_border_bottom_right_radius();
+    }
+    return us_border_bottom_left_radius();
+}
+pub(crate) fn pj_shape_radii(t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, el: i32, start: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // A box value's BORDER RADII, appended to its record (D1410): §5
+    // `these edges include border-radius curvature`. Sixteen cells,
+    // `nome.radius`'s kind and value for each of the eight, as
+    // `pf-radii` reads them for paint; `ex-rec-prepare` resolves them
+    // once the float's box is known.
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let prog: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ops: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let stack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ctx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rout: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut corner: i32 = 0;
+    while corner < 4 {
+        let mut k: i32 = 0;
+        while k < 2 {
+            let kind: i32 = ul_radius_half(t, rows, sizes, toks, prog, ops, stack, ctx, root, vw, vh, el, pj_radius_slot(corner), k, rout);
+            crate::port::cells_push(out, kind);
+            crate::port::cells_push(out, crate::port::cells_at(rout, 0));
+            k += 1;
+        }
+        corner += 1;
+    }
+    crate::port::cells_set(out, start + ex_rec_count(), crate::port::cells_at(out, start + ex_rec_count()) + 16);
+    return 0;
+}
 pub fn pj_float_shapes(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, model: &mut crate::port::Cells, style: &mut crate::port::Cells, sindex: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, mut out: &mut crate::port::Cells) -> i32 {
     // `nome.exclusion`'s `shapes` arena (D1031, from the hosts in
     // D1226): one record per floated box whose `shape-outside` is not
@@ -564,7 +604,12 @@ pub fn pj_float_shapes(boxes: &mut crate::port::Cells, nodes: &mut crate::port::
                 }
                 css_tokenize(toks, &(src)[..]);
                 ctx_fill(ctx, ul_font_size(sizes, ut_writer(rows, el, us_shape_outside()), root), root, 0, 0, 0, 0, vw, vh, 0);
-                ex_parse_outside(out, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), ctx, &(src)[..], toks, b, margin);
+                let start: i32 = crate::port::cells_len(out);
+                if ex_parse_outside(out, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), ctx, &(src)[..], toks, b, margin) == 1 {
+                    if crate::port::cells_at(out, start + ex_rec_fn()) == ex_fn_box() {
+                        pj_shape_radii(t, rows, sizes, root, vw, vh, el, start, out);
+                    }
+                }
             }
         }
         b += 1;

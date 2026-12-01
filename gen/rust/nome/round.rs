@@ -4411,6 +4411,9 @@ pub(crate) fn rd_shape_strips(shapes: &mut crate::port::Cells, at: i32, model: &
     let mut rh: i32 = fh;
     let mut last: i32 = -1;
     let mut s: i32 = 0;
+    let frame: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let geo: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let take: &mut crate::port::Cells = &mut crate::port::Cells::new();
     // THE REFERENCE BOX, PHYSICAL: `nome.blocklayout`'s edges are
     // the float's own logical ones, so an `rtl` float's start is its
     // right.
@@ -4446,6 +4449,34 @@ pub(crate) fn rd_shape_strips(shapes: &mut crate::port::Cells, at: i32, model: &
         rw -= left + right;
         rh -= pbs + pbe;
     }
+    // WHAT THE SHAPE NEEDS OF ITS BOX, made once (D1410): a box
+    // value's radii under its reference box, an `inset() round`'s, a
+    // path's segments (`ex-rec-prepare`). The frame is physical,
+    // margins then borders then paddings, each left top right bottom.
+    crate::port::cells_push(frame, bx - is);
+    crate::port::cells_push(frame, by - fbs);
+    crate::port::cells_push(frame, ie - (bx + fw));
+    crate::port::cells_push(frame, fbe - (by + fh));
+    if rtl == 1 {
+        crate::port::cells_push(frame, bie);
+        crate::port::cells_push(frame, bbs);
+        crate::port::cells_push(frame, bis);
+        crate::port::cells_push(frame, bbe);
+        crate::port::cells_push(frame, pie);
+        crate::port::cells_push(frame, pbs);
+        crate::port::cells_push(frame, pis);
+        crate::port::cells_push(frame, pbe);
+    } else {
+        crate::port::cells_push(frame, bis);
+        crate::port::cells_push(frame, bbs);
+        crate::port::cells_push(frame, bie);
+        crate::port::cells_push(frame, bbe);
+        crate::port::cells_push(frame, pis);
+        crate::port::cells_push(frame, pbs);
+        crate::port::cells_push(frame, pie);
+        crate::port::cells_push(frame, pbe);
+    }
+    ex_rec_prepare(shapes, at, rx, ry, rw, rh, fw, fh, frame, geo);
     s = (bs / lu_one()) * lu_one();
     if s > bs {
         s -= lu_one();
@@ -4453,9 +4484,9 @@ pub(crate) fn rd_shape_strips(shapes: &mut crate::port::Cells, at: i32, model: &
     while s < be {
         let lo: i32 = lu_max(s, bs);
         let hi: i32 = lu_min(s + lu_one(), be);
-        if ex_rec_taken(shapes, at, side, rx, ry, rw, rh, is, ie, lo, hi, 0) == 1 {
-            let ts: i32 = ex_rec_taken(shapes, at, side, rx, ry, rw, rh, is, ie, lo, hi, 1);
-            let te: i32 = ex_rec_taken(shapes, at, side, rx, ry, rw, rh, is, ie, lo, hi, 2);
+        if ex_rec_take(shapes, at, geo, side, rx, ry, rw, rh, is, ie, lo, hi, take) == 1 {
+            let ts: i32 = crate::port::cells_at(take, 0);
+            let te: i32 = crate::port::cells_at(take, 1);
             let mut joined: i32 = 0;
             if te > 0 {
                 if ts < pwidth {

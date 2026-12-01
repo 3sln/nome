@@ -1,0 +1,7 @@
+capsule side dropped: RED -- exclusion: 31487 of 32042 (98.3%); a concave polygon swept over [-567, 73] is true 343..937, the sweep 343.17..937.08
+slope sign flipped: RED -- exclusion: 29753 of 32042 (92.9%); an ellipse swept by 400 over [1098, 1738] is true 2615..3785, the sweep 2614.84..3785.16
+peak read at its row only: RED -- exclusion: 31948 of 32042 (99.7%); an ellipse swept by 400 over [1690, 1691] is true 3091..3309, the sweep 3080.52..3319.48
+margin-box top-right across grows by the left margin: RED -- exclusion: 32041 of 32042 (100.0%); a box value's radii under reference box 3: got [1280 2560 640 640 2120 1280 640 1280], want [1280 2560 2120 640 2120 1280 640 1280]
+xywh right forgets the width: RED -- exclusion: 32041 of 32042 (100.0%); parsing `xywh(10% 1px 50% 2px round 3px)`: got [7 1 3 0 24 0 64 5760 0 6400 -192 640 0 0 192 0 192 0 192 0 192 0 192 0 192 0 192 0 192], want [7 1 3 0 24 0 64 2560 0 6400 -192 640 0 0 192 0 192 0 192 0 192 0 192 0 192 0 192 0 192]
+path slack ignored: RED -- exclusion: 31609 of 32042 (98.6%); a curved path swept by 0 over [25, 665] is true 640..4193, the sweep 640.00..4196.73
+round radii percentages of the rectangle: RED -- exclusion: 30136 of 32042 (94.1%); an inset round swept by 0 over [25, 665] is true 1717..3408, the sweep 1653.13..3550.11

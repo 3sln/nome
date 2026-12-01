@@ -4672,6 +4672,9 @@ func rdShapeStrips(shapes *port.Cells, at int32, model *port.Cells, facts *port.
 	var rh int32 = fh
 	var last int32 = -1
 	var s int32 = 0
+	var frame *port.Cells = port.NewCells()
+	var geo *port.Cells = port.NewCells()
+	var take *port.Cells = port.NewCells()
 	// THE REFERENCE BOX, PHYSICAL: `nome.blocklayout`'s edges are
 	// the float's own logical ones, so an `rtl` float's start is its
 	// right.
@@ -4707,6 +4710,34 @@ func rdShapeStrips(shapes *port.Cells, at int32, model *port.Cells, facts *port.
 		rw -= left + right
 		rh -= pbs + pbe
 	}
+	// WHAT THE SHAPE NEEDS OF ITS BOX, made once (D1410): a box
+	// value's radii under its reference box, an `inset() round`'s, a
+	// path's segments (`ex-rec-prepare`). The frame is physical,
+	// margins then borders then paddings, each left top right bottom.
+	port.CellsPush(frame, bx-is)
+	port.CellsPush(frame, by-fbs)
+	port.CellsPush(frame, ie-(bx+fw))
+	port.CellsPush(frame, fbe-(by+fh))
+	if rtl == 1 {
+		port.CellsPush(frame, bie)
+		port.CellsPush(frame, bbs)
+		port.CellsPush(frame, bis)
+		port.CellsPush(frame, bbe)
+		port.CellsPush(frame, pie)
+		port.CellsPush(frame, pbs)
+		port.CellsPush(frame, pis)
+		port.CellsPush(frame, pbe)
+	} else {
+		port.CellsPush(frame, bis)
+		port.CellsPush(frame, bbs)
+		port.CellsPush(frame, bie)
+		port.CellsPush(frame, bbe)
+		port.CellsPush(frame, pis)
+		port.CellsPush(frame, pbs)
+		port.CellsPush(frame, pie)
+		port.CellsPush(frame, pbe)
+	}
+	exclusion.ExRecPrepare(shapes, at, rx, ry, rw, rh, fw, fh, frame, geo)
 	s = (bs / lu.LuOne()) * lu.LuOne()
 	if s > bs {
 		s -= lu.LuOne()
@@ -4714,9 +4745,9 @@ func rdShapeStrips(shapes *port.Cells, at int32, model *port.Cells, facts *port.
 	for s < be {
 		var lo int32 = lu.LuMax(s, bs)
 		var hi int32 = lu.LuMin(s+lu.LuOne(), be)
-		if exclusion.ExRecTaken(shapes, at, side, rx, ry, rw, rh, is, ie, lo, hi, 0) == 1 {
-			var ts int32 = exclusion.ExRecTaken(shapes, at, side, rx, ry, rw, rh, is, ie, lo, hi, 1)
-			var te int32 = exclusion.ExRecTaken(shapes, at, side, rx, ry, rw, rh, is, ie, lo, hi, 2)
+		if exclusion.ExRecTake(shapes, at, geo, side, rx, ry, rw, rh, is, ie, lo, hi, take) == 1 {
+			var ts int32 = port.CellsAt(take, 0)
+			var te int32 = port.CellsAt(take, 1)
 			var joined int32 = 0
 			if te > 0 {
 				if ts < pwidth {

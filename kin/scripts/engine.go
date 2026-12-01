@@ -15634,6 +15634,65 @@ func main() {
 			check("and a value it does not read wraps the margin box",
 				xs(paged(sfl("left", "shape-outside:circle(10px 20px)", ""))),
 				"6400 6400 6400 6400 6400")
+			// --- D1410: CORNERS, MARGINS AND PATHS. `inset(0 round 0 40px
+			// 40px 0 / 0 50px 50px 0)` rounds the two right corners into
+			// quarter ellipses 40px across and 50px down about (60, 50): the
+			// first line's widest row is 20, where the edge is 60 + 40 x
+			// sqrt(1 - 0.36) = 92px (5888); the second's is row 40, 60 +
+			// 40 x sqrt(0.96) = 99.19px, CEILED in LayoutUnits (3840 +
+			// 2509); the third holds the straight edge (6400). It was the
+			// square box (6400 every line) while `round` was read past.
+			check("an inset() round shapes its corners as quarter ellipses",
+				xs(paged(sfl("left", "shape-outside:inset(0 round 0 40px 40px 0 / 0 50px 50px 0)", ""))),
+				"5888 6349 6400 6349 5888")
+			// A BOX VALUE HAS ITS BORDER RADII (§5): `border-box` with a
+			// right-hand 50px radius is circle(50%)'s right half.
+			check("and border-box wraps the border radius",
+				xs(paged(sfl("left", "shape-outside:border-box", "border-radius:0 50px 50px 0"))),
+				"5760 6336 6400 6336 5760")
+			// `padding-box` steps the radius in by the border (§4.2): a 10px
+			// right border leaves 40px across and 50px down -- the inset row.
+			check("and padding-box steps the radius in by the border",
+				xs(paged(sfl("left", "shape-outside:padding-box", "border-right:10px solid;border-radius:0 50px 50px 0"))),
+				"5888 6349 6400 6349 5888")
+			// AND `margin-box` GROWS IT BY css-backgrounds-3's CUBIC (`rd-grow`,
+			// P5.8): a 20px radius under a 40px right margin is 20 + 40 x (1 +
+			// (0.5 - 1)^3) = 55px across, its 40px down unchanged by no top
+			// margin -- a quarter ellipse about (85, 40) in a 140px margin box.
+			// Row 20 is 85 + 55 x sqrt(0.75) = 132.63px (5440 + 3049); plain
+			// r + m (60px) would be 8446.
+			check("and margin-box grows the radius by the margin, sharpened",
+				xs(paged(sfl("left", "shape-outside:margin-box", "margin-right:40px;border-radius:20px / 40px"))),
+				"8489 8960 8960 8960 8489")
+			// A MARGIN ON AN ELLIPSE IS ITS SWEEP (§6.3), not the ellipse with
+			// both radii grown and not the band of rows within the margin:
+			// `ellipse(40px 30px)` about (50, 50) with 10px is, for the first
+			// line, max over rows u of 40 sqrt(1 - ((u-50)/30)^2) + sqrt(100 -
+			// (u-20)^2) = 33.204px, so 83.204px (5325.03, ceiled 5326); the
+			// second 98.435px (6299.86). The bisection's answer is read over
+			// the unit rows either side of the peak, so it is OUTWARD by what
+			// the curve moves in a unit -- 5328 and 6301, two units and one past
+			// the exact ceilings (SPEC §2.2.1). The bound it replaced read 5748.
+			check("and shape-margin on an ellipse is the swept ellipse",
+				xs(paged(sfl("left", "shape-outside:ellipse(40px 30px);shape-margin:10px", ""))),
+				"5328 6301 6400 6301 5328")
+			// AND rect() IS THE inset() IT IS: rect(0 92px auto 0) is
+			// inset(0 8px 0 0), so every line starts at 92px (5888).
+			check("and rect() is read as its inset()",
+				xs(paged(sfl("left", "shape-outside:rect(0 92px auto 0)", ""))),
+				"5888 5888 5888 5888 5888")
+			// AND ON A POLYGON: the triangle's hypotenuse x = 100 - y swept
+			// by 10px is the parallel line 10 sqrt(2) further out, so the
+			// second line's edge is 80 + 14.142 = 94.142px (6025.1, ceiled);
+			// the first is clipped to the margin box (§2).
+			check("and shape-margin on a polygon offsets its edges",
+				xs(paged(sfl("left", "shape-outside:polygon(0 0, 100% 0, 0 100%);shape-margin:10px", ""))),
+				"6400 6026 4746 3466 2186")
+			// path() IS AN SVG PATH IN THE REFERENCE BOX: the same triangle
+			// as lines is the polygon's answer exactly.
+			check("and path() of lines is the polygon",
+				xs(paged(sfl("left", `shape-outside:path('M0 0 L100 0 L0 100 Z')`, ""))),
+				"6400 5120 3840 2560 1280")
 			// A RIGHT FLOAT IS THE MIRROR: a right-aligned line ends where the
 			// circle begins, 300 + 50 - 40 = 310px (19840) at the first line,
 			// so its run starts there less the word's 71.25px (4560).
