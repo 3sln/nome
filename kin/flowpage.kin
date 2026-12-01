@@ -403,7 +403,11 @@
                     (do (fg-style-cell raw b (+ (bm-min-block) k) out)
                         (fg-style-cell raw b (+ (bm-block-bound-pct) k) out)))
                   (set k (+ k 1))))
-            (cells-set out (+ row (bm-border-box)) flags))
+            ;; D1414: the column-stretch mark is the round's, not the
+            ;; style's: kept from the model whose widths are kept.
+            (cells-set out (+ row (bm-border-box))
+                       (+ (- flags (bit-and flags 512))
+                          (bit-and (bm-at source b (bm-border-box)) 512))))
           (set b (+ b 1)))))
   (return 0))
 

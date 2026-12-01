@@ -427,6 +427,32 @@ pub fn bm_content_block(model: &mut crate::port::Cells, r#box: i32) -> i32 {
     }
     return 0;
 }
+pub fn bm_set_col_stretch(mut model: &mut crate::port::Cells, r#box: i32) -> i32 {
+    if r#box < 0 {
+        return 0;
+    }
+    if r#box >= bm_count(model) {
+        return 0;
+    }
+    let at: i32 = (r#box * bm_stride()) + bm_border_box();
+    let flags: i32 = crate::port::cells_at(model, at);
+    if (flags & 512) == 0 {
+        crate::port::cells_set(model, at, flags + 512);
+    }
+    return 0;
+}
+pub fn bm_col_stretch(model: &mut crate::port::Cells, r#box: i32) -> i32 {
+    if r#box < 0 {
+        return 0;
+    }
+    if r#box >= bm_count(model) {
+        return 0;
+    }
+    if (crate::port::cells_at(model, (r#box * bm_stride()) + bm_border_box()) & 512) == 512 {
+        return 1;
+    }
+    return 0;
+}
 pub fn bm_set_ortho(mut model: &mut crate::port::Cells, r#box: i32, mode: i32) -> i32 {
     // B9 (D1357): mark `box` an ORTHOGONAL FLOW ROOT (css-writing-modes-4
     // 7.3) whose content is laid out in `mode`: bits 64, 128 and 256 of
@@ -520,7 +546,59 @@ pub fn bm_atomic_pct_blocks(model: &mut crate::port::Cells, boxes: &mut crate::p
     }
     return 0;
 }
-pub fn bm_resolve_blocks(mut model: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, r#box: i32, cblock: i32) -> i32 {
+pub(crate) fn bm_stretch_cb(model: &mut crate::port::Cells, facts: &mut crate::port::Cells, boxes: &mut crate::port::Cells, r#box: i32, inner: i32) -> i32 {
+    // The block size `box`'s in-flow stretched items take, or auto.
+    if sz_is_auto(inner) == 1 {
+        return sz_auto();
+    }
+    if bx_at(boxes, r#box, bf_inner()) != it_flex() {
+        return sz_auto();
+    }
+    if bm_at(model, r#box, bm_flex_dir()) >= 2 {
+        return sz_auto();
+    }
+    if bm_at(model, r#box, bm_flex_wrap()) != 0 {
+        return sz_auto();
+    }
+    return inner;
+}
+pub(crate) fn bm_stretched_block(model: &mut crate::port::Cells, facts: &mut crate::port::Cells, r#box: i32, stretch: i32) -> i32 {
+    // Item `box`'s definite stretched block size in a container whose
+    // `bm-stretch-cb` is `stretch`, or auto where it is not one.
+    if sz_is_auto(stretch) == 1 {
+        return sz_auto();
+    }
+    if af_at(facts, r#box, af_flow()) != 1 {
+        return sz_auto();
+    }
+    if bm_at(model, r#box, bm_align_self()) != ca_stretch() {
+        return sz_auto();
+    }
+    if bm_ortho_mode(model, r#box) >= 0 {
+        return sz_auto();
+    }
+    if sz_is_auto(bm_at(model, r#box, bm_block_size())) == 0 {
+        return sz_auto();
+    }
+    let ms: i32 = bm_at(model, r#box, bm_margin_block_start());
+    let me: i32 = bm_at(model, r#box, bm_margin_block_end());
+    if (sz_is_auto(ms) == 1) || (sz_is_auto(me) == 1) {
+        return sz_auto();
+    }
+    let hi: i32 = bm_block_max_of(model, r#box);
+    let mut v: i32 = stretch - ((ms + me) + (bm_at(model, r#box, bm_edges_block_start()) + bm_at(model, r#box, bm_edges_block_end())));
+    if (hi >= 0) && (v > hi) {
+        v = hi;
+    }
+    if v < bm_at(model, r#box, bm_min_block()) {
+        v = bm_at(model, r#box, bm_min_block());
+    }
+    if v < 0 {
+        v = 0;
+    }
+    return v;
+}
+pub(crate) fn bm_resolve_blocks_in(mut model: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, r#box: i32, cblock: i32, stretch: i32) -> i32 {
     // Every percentage block size below `box`, top-down, against
     // the containing block's DEFINITE block size `cblock` -- `sz-auto`
     // when it has none, where a percentage stays `auto` (§10.5). A
@@ -626,15 +704,22 @@ pub fn bm_resolve_blocks(mut model: &mut crate::port::Cells, mut facts: &mut cra
                 inner = sz_auto();
             }
         }
+        if sz_is_auto(inner) == 1 {
+            inner = bm_stretched_block(model, facts, r#box, stretch);
+        }
     }
     let n: i32 = bx_at(boxes, r#box, bf_count());
+    let kstretch: i32 = bm_stretch_cb(model, facts, boxes, r#box, inner);
     let mut k: i32 = 0;
     while k < n {
         let kid: i32 = bx_kid(boxes, kids, r#box, k);
-        bm_resolve_blocks(model, facts, boxes, kids, kid, inner);
+        bm_resolve_blocks_in(model, facts, boxes, kids, kid, inner, kstretch);
         k += 1;
     }
     return 0;
+}
+pub fn bm_resolve_blocks(mut model: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, r#box: i32, cblock: i32) -> i32 {
+    return bm_resolve_blocks_in(model, facts, boxes, kids, r#box, cblock, sz_auto());
 }
 pub fn bm_set_bound_pct(mut model: &mut crate::port::Cells, r#box: i32, which: i32, pct: i32) -> i32 {
     // A percentage clamp: `which` 0 is the minimum, 1 the maximum;
@@ -4472,7 +4557,9 @@ pub(crate) fn bl_col_line(mut frags: &mut crate::port::Cells, mut kidbuf: &mut c
         // (§9.6 step 1), which `ca-offset` leaves to it.
         // A STRETCHED ITEM IN A WRAPPING COLUMN IS ITS LINE'S
         // WIDTH, having been laid out at its own (D972).
-        if wrap != 0 {
+        // D1414: and only an item whose width is `auto` -- the
+        // one `nome.round` wrote and marked, or one still auto.
+        if (wrap != 0) && ((bm_col_stretch(model, kq) == 1) || ((sz_is_auto(bm_inline_of(model, kq)) == 1) && (sz_is_auto(bm_pct_of(model, kq)) == 1))) {
             if bm_at(model, kq, bm_align_self()) == ca_stretch() {
                 if sz_is_auto(bm_at(model, kq, bm_margin_inline_start())) == 0 {
                     if sz_is_auto(bm_at(model, kq, bm_margin_inline_end())) == 0 {
@@ -4631,6 +4718,100 @@ pub(crate) fn bl_col_big(mut frags: &mut crate::port::Cells, mut links: &mut cra
     crate::port::cells_drop(kidbuf, at + 3);
     return bl_col_child(boxes, kids, r#box, kb);
 }
+pub(crate) fn bl_col_forced(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, frags: &mut crate::port::Cells, kidbuf: &mut crate::port::Cells, kmark: i32, count: i32, kind: i32, room: i32) -> i32 {
+    // D1414: the first item row past the first of a single-line column
+    // that a forced break comes before -- its own `break-before` or
+    // the row above's `break-after`, each as `bl-flex-item-break` reads
+    // it -- or -1.
+    // Only rows starting above the room: a later one is cut at the
+    // room first.
+    let mut i: i32 = 1;
+    while (i < count) && (crate::port::cells_at(kidbuf, (kmark + (i * 3)) + 2) < room) {
+        let kb: i32 = fr_at(frags, crate::port::cells_at(kidbuf, kmark + (i * 3)), ff_box());
+        let pb: i32 = fr_at(frags, crate::port::cells_at(kidbuf, kmark + ((i - 1) * 3)), ff_box());
+        let v: i32 = bk_combine(bl_flex_item_break(boxes, kids, facts, model, brk, pb, bl_after(), 0), bl_flex_item_break(boxes, kids, facts, model, brk, kb, bl_before(), 0));
+        if bk_forces(v, kind) == 1 {
+            return i;
+        }
+        i += 1;
+    }
+    return -1;
+}
+pub(crate) fn bl_col_extent(frags: &mut crate::port::Cells, model: &mut crate::port::Cells, kidbuf: &mut crate::port::Cells, kmark: i32, count: i32) -> i32 {
+    // D1414: where the last of `count` item rows a forced break kept
+    // ends, its margin box, from the container's border-box top.
+    let at: i32 = kmark + ((count - 1) * 3);
+    let f: i32 = crate::port::cells_at(kidbuf, at);
+    let kb: i32 = fr_at(frags, f, ff_box());
+    return (crate::port::cells_at(kidbuf, at + 2) + fr_at(frags, f, ff_block_size())) + bl_margin(bm_at(model, kb, bm_margin_block_end()));
+}
+pub(crate) fn bl_forces_any(v: i32) -> i32 {
+    if bk_forces(v, bk_type_page()) == 1 {
+        return 1;
+    }
+    if bk_forces(v, bk_type_column()) == 1 {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn bl_inner_forced(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, brk: &mut crate::port::Cells, r#box: i32, depth: i32) -> i32 {
+    // D1414: whether a forced break lies INSIDE `box` -- between two of
+    // its in-flow children or deeper -- which a column item laid out
+    // unbounded never takes. Its first child's `break-before` and last
+    // child's `break-after` are not inside: they are the box's own
+    // (propagated, css-break-3 3.1.1).
+    if depth > 16 {
+        return 0;
+    }
+    let n: i32 = bx_at(boxes, r#box, bf_count());
+    let mut lo: i32 = -1;
+    let mut hi: i32 = -1;
+    let mut k: i32 = 0;
+    while k < n {
+        let c: i32 = bx_kid(boxes, kids, r#box, k);
+        if (c >= 0) && (af_at(facts, c, af_flow()) == 1) {
+            if lo < 0 {
+                lo = c;
+            }
+            hi = c;
+        }
+        k += 1;
+    }
+    k = 0;
+    while k < n {
+        let c: i32 = bx_kid(boxes, kids, r#box, k);
+        if (c >= 0) && (af_at(facts, c, af_flow()) == 1) {
+            if c != lo {
+                if bl_forces_any(bl_break_at(brk, c, bl_before())) == 1 {
+                    return 1;
+                }
+            }
+            if c != hi {
+                if bl_forces_any(bl_break_at(brk, c, bl_after())) == 1 {
+                    return 1;
+                }
+            }
+            if bl_inner_forced(boxes, kids, facts, brk, c, depth + 1) == 1 {
+                return 1;
+            }
+        }
+        k += 1;
+    }
+    return 0;
+}
+pub(crate) fn bl_col_any_inner(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, brk: &mut crate::port::Cells, frags: &mut crate::port::Cells, kidbuf: &mut crate::port::Cells, kmark: i32, count: i32, room: i32) -> i32 {
+    // D1414: whether any of `count` column item rows that starts above
+    // the room holds a forced break inside (`bl-inner-forced`). Rows
+    // below it are the next page's, so a long column's scan is a page's.
+    let mut i: i32 = 0;
+    while (i < count) && (crate::port::cells_at(kidbuf, (kmark + (i * 3)) + 2) < room) {
+        if bl_inner_forced(boxes, kids, facts, brk, fr_at(frags, crate::port::cells_at(kidbuf, kmark + (i * 3)), ff_box()), 0) == 1 {
+            return 1;
+        }
+        i += 1;
+    }
+    return 0;
+}
 pub(crate) fn bl_col_split(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, inner: i32, kmark: i32, count: i32, room: i32, mode: i32, dir: i32, reverse: i32) -> i32 {
     // The items' rows (frag, inline, block offset from the border box)
     // on `kidbuf` from `kmark`, cut at the room: answers the child index
@@ -4654,6 +4835,25 @@ pub(crate) fn bl_col_split(mut frags: &mut crate::port::Cells, mut links: &mut c
         let kb: i32 = fr_at(frags, f, ff_box());
         let sz: i32 = fr_at(frags, f, ff_block_size());
         let me: i32 = bl_margin(bm_at(model, kb, bm_margin_block_end()));
+        // D1414: AN ITEM THAT FITS BUT HOLDS A FORCED BREAK is laid
+        // out against the room left; where it breaks the column
+        // breaks with it, and where it does not the trial is dropped.
+        if (((y + sz) + me) <= room) && ((reverse == 0) && (y < room)) {
+            if bl_inner_forced(boxes, kids, facts, brk, kb, 0) == 1 {
+                let imark_f: i32 = crate::port::cells_len(frags);
+                let imark_l: i32 = crate::port::cells_len(links);
+                let imark_r: i32 = crate::port::cells_len(results);
+                let ig: i32 = bl_isolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kb, inner, room - y, -1, bk_type_page(), mode, dir);
+                if fr_at(frags, ig, ff_break()) != fr_complete() {
+                    crate::port::cells_set(kidbuf, at, ig);
+                    crate::port::cells_drop(kidbuf, at + 3);
+                    return bl_col_child(boxes, kids, r#box, kb);
+                }
+                crate::port::cells_drop(frags, imark_f);
+                crate::port::cells_drop(links, imark_l);
+                crate::port::cells_drop(results, imark_r);
+            }
+        }
         if ((y + sz) + me) > room {
             // One starting at or past the room goes whole.
             if (v > 0) && (y >= room) {
@@ -4736,10 +4936,10 @@ pub(crate) fn bl_flex_col(mut frags: &mut crate::port::Cells, mut links: &mut cr
     let emark_r: i32 = crate::port::cells_len(results);
     let gap: i32 = bm_at(model, r#box, bm_col_gap());
     let eis: i32 = lu_clamp(bm_at(model, r#box, bm_edges_inline_start()));
-    let ebs: i32 = lu_clamp(bm_at(model, r#box, bm_edges_block_start()));
     let ebe: i32 = lu_clamp(bm_at(model, r#box, bm_edges_block_end()));
     let k0: i32 = bl_col_resume(tokens, boxes, r#box);
     let cresumed: i32 = bl_resumed(tokens, r#box);
+    let ebs: i32 = bl_edge_start(model, brk, r#box, cresumed);
     let crev: i32 = bl_col_rev_visual(model, facts, tokens, boxes, r#box, reverse, cresumed);
     let mut kend: i32 = n;
     let mut count: i32 = 0;
@@ -4965,6 +5165,8 @@ pub(crate) fn bl_flex_col(mut frags: &mut crate::port::Cells, mut links: &mut cr
     let mut total: i32 = ebs + (content + ebe);
     let mut placed: i32 = count;
     let splits: i32 = bl_col_splits(model, tokens, boxes, r#box, room, kind, nl);
+    let mut fstop: i32 = -1;
+    let mut fcount: i32 = count;
     let mut wcons: i32 = 0;
     if wbig >= 0 {
         let wb: i32 = bl_col_big(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, inner, kmark, wbig, room, mode, dir, reverse);
@@ -4984,13 +5186,40 @@ pub(crate) fn bl_flex_col(mut frags: &mut crate::port::Cells, mut links: &mut cr
         crate::port::cells_drop(kidbuf, kmark + (wcut * 3));
         placed = wcut;
     }
+    // D1414: A FORCED BREAK BETWEEN ITEMS (css-flexbox-1 10: in a
+    // column, a forced break on an item other than the first or
+    // last applies to the item) cuts the column there whether or
+    // not it fits; the rows before it are cut at the room as usual.
     if splits == 1 {
-        if total > room {
-            stop = bl_col_split(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, inner, kmark, count, room, mode, dir, reverse);
-            if stop != fr_complete() {
-                total = room;
-                placed = (crate::port::cells_len(kidbuf) - kmark) / 3;
+        if reverse == 0 {
+            let fb: i32 = bl_col_forced(boxes, kids, facts, model, brk, frags, kidbuf, kmark, count, kind, room);
+            if fb > 0 {
+                fstop = bl_col_child(boxes, kids, r#box, fr_at(frags, crate::port::cells_at(kidbuf, kmark + (fb * 3)), ff_box()));
+                crate::port::cells_drop(kidbuf, kmark + (fb * 3));
+                placed = fb;
+                fcount = fb;
+                total = bl_col_extent(frags, model, kidbuf, kmark, fb) + bl_edge_end(model, brk, r#box, fstop);
             }
+        }
+    }
+    if splits == 1 {
+        if (total > room) || ((reverse == 0) && (bl_col_any_inner(boxes, kids, facts, brk, frags, kidbuf, kmark, fcount, room) == 1)) {
+            stop = bl_col_split(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, inner, kmark, fcount, room, mode, dir, reverse);
+            if stop != fr_complete() {
+                placed = (crate::port::cells_len(kidbuf) - kmark) / 3;
+                // D1414: cut by a forced break inside an item
+                // that fits, the fragment ends at that item.
+                if total > room {
+                    total = room;
+                } else {
+                    total = bl_col_extent(frags, model, kidbuf, kmark, placed) + bl_edge_end(model, brk, r#box, stop);
+                }
+            }
+        }
+    }
+    if fstop >= 0 {
+        if stop == fr_complete() {
+            stop = fstop;
         }
     }
     let span: i32 = bl_flush(links, kidbuf, kmark, frags, facts, r#box, isize);
@@ -5627,6 +5856,36 @@ pub(crate) fn bl_sub_y(model: &mut crate::port::Cells, cands: &mut crate::port::
     }
     return y;
 }
+pub(crate) fn bl_grid_block_align(model: &mut crate::port::Cells, kq: i32) -> i32 {
+    // The item's `align-self` as its auto block margins make it.
+    let s: i32 = sz_is_auto(bm_at(model, kq, bm_margin_block_start()));
+    let e: i32 = sz_is_auto(bm_at(model, kq, bm_margin_block_end()));
+    if (s + e) == 2 {
+        return ca_center();
+    }
+    if s == 1 {
+        return ca_flex_end();
+    }
+    if e == 1 {
+        return ca_flex_start();
+    }
+    return bm_at(model, kq, bm_align_self());
+}
+pub(crate) fn bl_grid_block_shift(model: &mut crate::port::Cells, kq: i32, al: i32, spare: i32) -> i32 {
+    // How far down its area the item sits for alignment `al`.
+    if spare < 0 {
+        if (sz_is_auto(bm_at(model, kq, bm_margin_block_start())) + sz_is_auto(bm_at(model, kq, bm_margin_block_end()))) > 0 {
+            return 0;
+        }
+    }
+    if al == ca_flex_end() {
+        return spare;
+    }
+    if al == ca_center() {
+        return spare / 2;
+    }
+    return 0;
+}
 pub(crate) fn bl_sub_place(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, model: &mut crate::port::Cells, facts: &mut crate::port::Cells, cands: &mut crate::port::Cells, nrows: i32, gtab: i32, gexp: i32, rgap: i32, kb: i32, f: i32, row: i32, rows: i32) -> i32 {
     // Subgrid `kb`'s items (fragment `f`, in rows `row`..) moved onto
     // the parent's sized rows: each to its area's top, its `align-self`
@@ -5654,7 +5913,7 @@ pub(crate) fn bl_sub_place(mut frags: &mut crate::port::Cells, mut links: &mut c
                     rbot -= bm_at(model, kb, bm_edges_block_end()) + bl_margin(bm_at(model, kb, bm_margin_block_end()));
                 }
                 let area: i32 = rbot - rtop;
-                let al: i32 = bm_at(model, kc, bm_align_self());
+                let al: i32 = bl_grid_block_align(model, kc);
                 let mut y: i32 = rtop + top;
                 if al == ca_stretch() {
                     if af_at(facts, kc, af_height_auto()) == 1 {
@@ -5662,12 +5921,7 @@ pub(crate) fn bl_sub_place(mut frags: &mut crate::port::Cells, mut links: &mut c
                     }
                 }
                 let spare: i32 = area - (fr_at(frags, cf, ff_block_size()) + (top + bot));
-                if al == ca_flex_end() {
-                    y += spare;
-                }
-                if al == ca_center() {
-                    y += spare / 2;
-                }
+                y += bl_grid_block_shift(model, kc, al, spare);
                 crate::port::cells_set(links, ((first + j) * fl_stride()) + 2, y);
             }
         }
@@ -6225,22 +6479,18 @@ pub fn bl_grid(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::
             area += crate::port::cells_at(cands, row + j);
             j += 1;
         }
-        if bm_at(model, kq, bm_align_self()) == ca_stretch() {
+        if bl_grid_block_align(model, kq) == ca_stretch() {
             if af_at(facts, kq, af_height_auto()) == 1 {
                 crate::port::cells_set(frags, (fq * fr_stride()) + ff_block_size(), area - (top + bot));
             }
         }
         // AND ANY OTHER `align-self` (D963) moves the item in
         // its area -- the space its margin box leaves, all of
-        // it for `end` and half for `center`.
+        // it for `end` and half for `center` -- as its `auto`
+        // block margins do first (D1414).
         let spare: i32 = area - (fr_at(frags, fq, ff_block_size()) + (top + bot));
-        let al: i32 = bm_at(model, kq, bm_align_self());
-        if al == ca_flex_end() {
-            y += spare;
-        }
-        if al == ca_center() {
-            y += spare / 2;
-        }
+        let al: i32 = bl_grid_block_align(model, kq);
+        y += bl_grid_block_shift(model, kq, al, spare);
         crate::port::cells_set(kidbuf, (ibase + (q * 3)) + 1, eis + (bl_grid_cell(model, r#box, kq, bm_grid_x()) + bl_margin(bm_at(model, kq, bm_margin_inline_start()))));
         crate::port::cells_set(kidbuf, (ibase + (q * 3)) + 2, ebs + ((y - shift) + top));
         q += 1;

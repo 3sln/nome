@@ -470,7 +470,7 @@ pub(crate) fn fg_restore(raw: &mut crate::port::Cells, source: &mut crate::port:
             }
             k += 1;
         }
-        crate::port::cells_set(out, row + bm_border_box(), flags);
+        crate::port::cells_set(out, row + bm_border_box(), (flags - (flags & 512)) + (bm_at(source, b, bm_border_box()) & 512));
         b += 1;
     }
     return 0;

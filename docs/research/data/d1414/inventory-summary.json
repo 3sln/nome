@@ -1,0 +1,12 @@
+{
+ "baseline": "main a6f4dd64 four-host drivers (also run against 3dd5f1f9/D1413 with the same result)",
+ "after": "D1414 tree rebased on a6f4dd64, four-host drivers",
+ "inputs": 1506,
+ "byte_identical": 1503,
+ "hosts_agree_every_pdf": true,
+ "changed": {
+  "test/wpt/css/css-break/flexbox/single-line-column-flex-fragmentation-068a-print.html": "forced break between column flex items: 1 -> 2 pages, now pixel-identical to its reference (mutant M4 keeps 1 page)",
+  "test/wpt/css/css-page/margin-boxes/auto-margins-001-print-ref.html": "grid auto margins centre the body grid squares in their cells (mutants M2, M7)",
+  "test/wpt/css/css-page/margin-boxes/dimensions-001-print-ref.html": "a stretched flex item is definite: its 70% child is 140px (mutant M3)"
+ }
+}

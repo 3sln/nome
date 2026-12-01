@@ -406,6 +406,32 @@ public static class Blocklayout {
         }
         return 0;
     }
+    public static int BmSetColStretch(nome.Port.Cells model, int box) {
+        if (box < 0) {
+            return 0;
+        }
+        if (box >= BmCount(model)) {
+            return 0;
+        }
+        int at = (box * BmStride()) + BmBorderBox();
+        int flags = nome.Port.CellsAt(model, at);
+        if ((flags & 512) == 0) {
+            nome.Port.CellsSet(model, at, flags + 512);
+        }
+        return 0;
+    }
+    public static int BmColStretch(nome.Port.Cells model, int box) {
+        if (box < 0) {
+            return 0;
+        }
+        if (box >= BmCount(model)) {
+            return 0;
+        }
+        if ((nome.Port.CellsAt(model, (box * BmStride()) + BmBorderBox()) & 512) == 512) {
+            return 1;
+        }
+        return 0;
+    }
     public static int BmSetOrtho(nome.Port.Cells model, int box, int mode) {
         // B9 (D1357): mark `box` an ORTHOGONAL FLOW ROOT (css-writing-modes-4
         // 7.3) whose content is laid out in `mode`: bits 64, 128 and 256 of
@@ -499,7 +525,59 @@ public static class Blocklayout {
         }
         return 0;
     }
-    public static int BmResolveBlocks(nome.Port.Cells model, nome.Port.Cells facts, nome.Port.Cells boxes, nome.Port.Cells kids, int box, int cblock) {
+    internal static int BmStretchCb(nome.Port.Cells model, nome.Port.Cells facts, nome.Port.Cells boxes, int box, int inner) {
+        // The block size `box`'s in-flow stretched items take, or auto.
+        if (Sizing.SzIsAuto(inner) == 1) {
+            return Sizing.SzAuto();
+        }
+        if (Boxtree.BxAt(boxes, box, Boxtree.BfInner()) != Display.ItFlex()) {
+            return Sizing.SzAuto();
+        }
+        if (BmAt(model, box, BmFlexDir()) >= 2) {
+            return Sizing.SzAuto();
+        }
+        if (BmAt(model, box, BmFlexWrap()) != 0) {
+            return Sizing.SzAuto();
+        }
+        return inner;
+    }
+    internal static int BmStretchedBlock(nome.Port.Cells model, nome.Port.Cells facts, int box, int stretch) {
+        // Item `box`'s definite stretched block size in a container whose
+        // `bm-stretch-cb` is `stretch`, or auto where it is not one.
+        if (Sizing.SzIsAuto(stretch) == 1) {
+            return Sizing.SzAuto();
+        }
+        if (Adjoin.AfAt(facts, box, Adjoin.AfFlow()) != 1) {
+            return Sizing.SzAuto();
+        }
+        if (BmAt(model, box, BmAlignSelf()) != Flexcross.CaStretch()) {
+            return Sizing.SzAuto();
+        }
+        if (BmOrthoMode(model, box) >= 0) {
+            return Sizing.SzAuto();
+        }
+        if (Sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 0) {
+            return Sizing.SzAuto();
+        }
+        int ms = BmAt(model, box, BmMarginBlockStart());
+        int me = BmAt(model, box, BmMarginBlockEnd());
+        if ((Sizing.SzIsAuto(ms) == 1) || (Sizing.SzIsAuto(me) == 1)) {
+            return Sizing.SzAuto();
+        }
+        int hi = BmBlockMaxOf(model, box);
+        int v = stretch - ((ms + me) + (BmAt(model, box, BmEdgesBlockStart()) + BmAt(model, box, BmEdgesBlockEnd())));
+        if ((hi >= 0) && (v > hi)) {
+            v = hi;
+        }
+        if (v < BmAt(model, box, BmMinBlock())) {
+            v = BmAt(model, box, BmMinBlock());
+        }
+        if (v < 0) {
+            v = 0;
+        }
+        return v;
+    }
+    internal static int BmResolveBlocksIn(nome.Port.Cells model, nome.Port.Cells facts, nome.Port.Cells boxes, nome.Port.Cells kids, int box, int cblock, int stretch) {
         // Every percentage block size below `box`, top-down, against
         // the containing block's DEFINITE block size `cblock` -- `sz-auto`
         // when it has none, where a percentage stays `auto` (§10.5). A
@@ -605,15 +683,22 @@ public static class Blocklayout {
                     inner = Sizing.SzAuto();
                 }
             }
+            if (Sizing.SzIsAuto(inner) == 1) {
+                inner = BmStretchedBlock(model, facts, box, stretch);
+            }
         }
         int n = Boxtree.BxAt(boxes, box, Boxtree.BfCount());
+        int kstretch = BmStretchCb(model, facts, boxes, box, inner);
         int k = 0;
         while (k < n) {
             int kid = Boxtree.BxKid(boxes, kids, box, k);
-            BmResolveBlocks(model, facts, boxes, kids, kid, inner);
+            BmResolveBlocksIn(model, facts, boxes, kids, kid, inner, kstretch);
             k += 1;
         }
         return 0;
+    }
+    public static int BmResolveBlocks(nome.Port.Cells model, nome.Port.Cells facts, nome.Port.Cells boxes, nome.Port.Cells kids, int box, int cblock) {
+        return BmResolveBlocksIn(model, facts, boxes, kids, box, cblock, Sizing.SzAuto());
     }
     public static int BmSetBoundPct(nome.Port.Cells model, int box, int which, int pct) {
         // A percentage clamp: `which` 0 is the minimum, 1 the maximum;
@@ -4451,7 +4536,9 @@ public static class Blocklayout {
             // (§9.6 step 1), which `ca-offset` leaves to it.
             // A STRETCHED ITEM IN A WRAPPING COLUMN IS ITS LINE'S
             // WIDTH, having been laid out at its own (D972).
-            if (wrap != 0) {
+            // D1414: and only an item whose width is `auto` -- the
+            // one `nome.round` wrote and marked, or one still auto.
+            if ((wrap != 0) && ((BmColStretch(model, kq) == 1) || ((Sizing.SzIsAuto(BmInlineOf(model, kq)) == 1) && (Sizing.SzIsAuto(BmPctOf(model, kq)) == 1)))) {
                 if (BmAt(model, kq, BmAlignSelf()) == Flexcross.CaStretch()) {
                     if (Sizing.SzIsAuto(BmAt(model, kq, BmMarginInlineStart())) == 0) {
                         if (Sizing.SzIsAuto(BmAt(model, kq, BmMarginInlineEnd())) == 0) {
@@ -4610,6 +4697,100 @@ public static class Blocklayout {
         nome.Port.CellsDrop(kidbuf, at + 3);
         return BlColChild(boxes, kids, box, kb);
     }
+    internal static int BlColForced(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells frags, nome.Port.Cells kidbuf, int kmark, int count, int kind, int room) {
+        // D1414: the first item row past the first of a single-line column
+        // that a forced break comes before -- its own `break-before` or
+        // the row above's `break-after`, each as `bl-flex-item-break` reads
+        // it -- or -1.
+        // Only rows starting above the room: a later one is cut at the
+        // room first.
+        int i = 1;
+        while ((i < count) && (nome.Port.CellsAt(kidbuf, (kmark + (i * 3)) + 2) < room)) {
+            int kb = Fragment.FrAt(frags, nome.Port.CellsAt(kidbuf, kmark + (i * 3)), Fragment.FfBox());
+            int pb = Fragment.FrAt(frags, nome.Port.CellsAt(kidbuf, kmark + ((i - 1) * 3)), Fragment.FfBox());
+            int v = Breaks.BkCombine(BlFlexItemBreak(boxes, kids, facts, model, brk, pb, BlAfter(), 0), BlFlexItemBreak(boxes, kids, facts, model, brk, kb, BlBefore(), 0));
+            if (Breaks.BkForces(v, kind) == 1) {
+                return i;
+            }
+            i += 1;
+        }
+        return -1;
+    }
+    internal static int BlColExtent(nome.Port.Cells frags, nome.Port.Cells model, nome.Port.Cells kidbuf, int kmark, int count) {
+        // D1414: where the last of `count` item rows a forced break kept
+        // ends, its margin box, from the container's border-box top.
+        int at = kmark + ((count - 1) * 3);
+        int f = nome.Port.CellsAt(kidbuf, at);
+        int kb = Fragment.FrAt(frags, f, Fragment.FfBox());
+        return (nome.Port.CellsAt(kidbuf, at + 2) + Fragment.FrAt(frags, f, Fragment.FfBlockSize())) + BlMargin(BmAt(model, kb, BmMarginBlockEnd()));
+    }
+    internal static int BlForcesAny(int v) {
+        if (Breaks.BkForces(v, Breaks.BkTypePage()) == 1) {
+            return 1;
+        }
+        if (Breaks.BkForces(v, Breaks.BkTypeColumn()) == 1) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int BlInnerForced(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells brk, int box, int depth) {
+        // D1414: whether a forced break lies INSIDE `box` -- between two of
+        // its in-flow children or deeper -- which a column item laid out
+        // unbounded never takes. Its first child's `break-before` and last
+        // child's `break-after` are not inside: they are the box's own
+        // (propagated, css-break-3 3.1.1).
+        if (depth > 16) {
+            return 0;
+        }
+        int n = Boxtree.BxAt(boxes, box, Boxtree.BfCount());
+        int lo = -1;
+        int hi = -1;
+        int k = 0;
+        while (k < n) {
+            int c = Boxtree.BxKid(boxes, kids, box, k);
+            if ((c >= 0) && (Adjoin.AfAt(facts, c, Adjoin.AfFlow()) == 1)) {
+                if (lo < 0) {
+                    lo = c;
+                }
+                hi = c;
+            }
+            k += 1;
+        }
+        k = 0;
+        while (k < n) {
+            int c = Boxtree.BxKid(boxes, kids, box, k);
+            if ((c >= 0) && (Adjoin.AfAt(facts, c, Adjoin.AfFlow()) == 1)) {
+                if (c != lo) {
+                    if (BlForcesAny(BlBreakAt(brk, c, BlBefore())) == 1) {
+                        return 1;
+                    }
+                }
+                if (c != hi) {
+                    if (BlForcesAny(BlBreakAt(brk, c, BlAfter())) == 1) {
+                        return 1;
+                    }
+                }
+                if (BlInnerForced(boxes, kids, facts, brk, c, depth + 1) == 1) {
+                    return 1;
+                }
+            }
+            k += 1;
+        }
+        return 0;
+    }
+    internal static int BlColAnyInner(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells brk, nome.Port.Cells frags, nome.Port.Cells kidbuf, int kmark, int count, int room) {
+        // D1414: whether any of `count` column item rows that starts above
+        // the room holds a forced break inside (`bl-inner-forced`). Rows
+        // below it are the next page's, so a long column's scan is a page's.
+        int i = 0;
+        while ((i < count) && (nome.Port.CellsAt(kidbuf, (kmark + (i * 3)) + 2) < room)) {
+            if (BlInnerForced(boxes, kids, facts, brk, Fragment.FrAt(frags, nome.Port.CellsAt(kidbuf, kmark + (i * 3)), Fragment.FfBox()), 0) == 1) {
+                return 1;
+            }
+            i += 1;
+        }
+        return 0;
+    }
     internal static int BlColSplit(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int inner, int kmark, int count, int room, int mode, int dir, int reverse) {
         // The items' rows (frag, inline, block offset from the border box)
         // on `kidbuf` from `kmark`, cut at the room: answers the child index
@@ -4633,6 +4814,25 @@ public static class Blocklayout {
             int kb = Fragment.FrAt(frags, f, Fragment.FfBox());
             int sz = Fragment.FrAt(frags, f, Fragment.FfBlockSize());
             int me = BlMargin(BmAt(model, kb, BmMarginBlockEnd()));
+            // D1414: AN ITEM THAT FITS BUT HOLDS A FORCED BREAK is laid
+            // out against the room left; where it breaks the column
+            // breaks with it, and where it does not the trial is dropped.
+            if ((((y + sz) + me) <= room) && ((reverse == 0) && (y < room))) {
+                if (BlInnerForced(boxes, kids, facts, brk, kb, 0) == 1) {
+                    int imarkF = nome.Port.CellsLen(frags);
+                    int imarkL = nome.Port.CellsLen(links);
+                    int imarkR = nome.Port.CellsLen(results);
+                    int ig = BlIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kb, inner, room - y, -1, Breaks.BkTypePage(), mode, dir);
+                    if (Fragment.FrAt(frags, ig, Fragment.FfBreak()) != Fragment.FrComplete()) {
+                        nome.Port.CellsSet(kidbuf, at, ig);
+                        nome.Port.CellsDrop(kidbuf, at + 3);
+                        return BlColChild(boxes, kids, box, kb);
+                    }
+                    nome.Port.CellsDrop(frags, imarkF);
+                    nome.Port.CellsDrop(links, imarkL);
+                    nome.Port.CellsDrop(results, imarkR);
+                }
+            }
             if (((y + sz) + me) > room) {
                 // One starting at or past the room goes whole.
                 if ((v > 0) && (y >= room)) {
@@ -4715,10 +4915,10 @@ public static class Blocklayout {
         int emarkR = nome.Port.CellsLen(results);
         int gap = BmAt(model, box, BmColGap());
         int eis = Lu.LuClamp(BmAt(model, box, BmEdgesInlineStart()));
-        int ebs = Lu.LuClamp(BmAt(model, box, BmEdgesBlockStart()));
         int ebe = Lu.LuClamp(BmAt(model, box, BmEdgesBlockEnd()));
         int k0 = BlColResume(tokens, boxes, box);
         int cresumed = BlResumed(tokens, box);
+        int ebs = BlEdgeStart(model, brk, box, cresumed);
         int crev = BlColRevVisual(model, facts, tokens, boxes, box, reverse, cresumed);
         int kend = n;
         int count = 0;
@@ -4944,6 +5144,8 @@ public static class Blocklayout {
         int total = ebs + (content + ebe);
         int placed = count;
         int splits = BlColSplits(model, tokens, boxes, box, room, kind, nl);
+        int fstop = -1;
+        int fcount = count;
         int wcons = 0;
         if (wbig >= 0) {
             int wb = BlColBig(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, inner, kmark, wbig, room, mode, dir, reverse);
@@ -4963,13 +5165,40 @@ public static class Blocklayout {
             nome.Port.CellsDrop(kidbuf, kmark + (wcut * 3));
             placed = wcut;
         }
+        // D1414: A FORCED BREAK BETWEEN ITEMS (css-flexbox-1 10: in a
+        // column, a forced break on an item other than the first or
+        // last applies to the item) cuts the column there whether or
+        // not it fits; the rows before it are cut at the room as usual.
         if (splits == 1) {
-            if (total > room) {
-                stop = BlColSplit(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, inner, kmark, count, room, mode, dir, reverse);
-                if (stop != Fragment.FrComplete()) {
-                    total = room;
-                    placed = (nome.Port.CellsLen(kidbuf) - kmark) / 3;
+            if (reverse == 0) {
+                int fb = BlColForced(boxes, kids, facts, model, brk, frags, kidbuf, kmark, count, kind, room);
+                if (fb > 0) {
+                    fstop = BlColChild(boxes, kids, box, Fragment.FrAt(frags, nome.Port.CellsAt(kidbuf, kmark + (fb * 3)), Fragment.FfBox()));
+                    nome.Port.CellsDrop(kidbuf, kmark + (fb * 3));
+                    placed = fb;
+                    fcount = fb;
+                    total = BlColExtent(frags, model, kidbuf, kmark, fb) + BlEdgeEnd(model, brk, box, fstop);
                 }
+            }
+        }
+        if (splits == 1) {
+            if ((total > room) || ((reverse == 0) && (BlColAnyInner(boxes, kids, facts, brk, frags, kidbuf, kmark, fcount, room) == 1))) {
+                stop = BlColSplit(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, inner, kmark, fcount, room, mode, dir, reverse);
+                if (stop != Fragment.FrComplete()) {
+                    placed = (nome.Port.CellsLen(kidbuf) - kmark) / 3;
+                    // D1414: cut by a forced break inside an item
+                    // that fits, the fragment ends at that item.
+                    if (total > room) {
+                        total = room;
+                    } else {
+                        total = BlColExtent(frags, model, kidbuf, kmark, placed) + BlEdgeEnd(model, brk, box, stop);
+                    }
+                }
+            }
+        }
+        if (fstop >= 0) {
+            if (stop == Fragment.FrComplete()) {
+                stop = fstop;
             }
         }
         int span = BlFlush(links, kidbuf, kmark, frags, facts, box, isize);
@@ -5606,6 +5835,36 @@ public static class Blocklayout {
         }
         return y;
     }
+    internal static int BlGridBlockAlign(nome.Port.Cells model, int kq) {
+        // The item's `align-self` as its auto block margins make it.
+        int s = Sizing.SzIsAuto(BmAt(model, kq, BmMarginBlockStart()));
+        int e = Sizing.SzIsAuto(BmAt(model, kq, BmMarginBlockEnd()));
+        if ((s + e) == 2) {
+            return Flexcross.CaCenter();
+        }
+        if (s == 1) {
+            return Flexcross.CaFlexEnd();
+        }
+        if (e == 1) {
+            return Flexcross.CaFlexStart();
+        }
+        return BmAt(model, kq, BmAlignSelf());
+    }
+    internal static int BlGridBlockShift(nome.Port.Cells model, int kq, int al, int spare) {
+        // How far down its area the item sits for alignment `al`.
+        if (spare < 0) {
+            if ((Sizing.SzIsAuto(BmAt(model, kq, BmMarginBlockStart())) + Sizing.SzIsAuto(BmAt(model, kq, BmMarginBlockEnd()))) > 0) {
+                return 0;
+            }
+        }
+        if (al == Flexcross.CaFlexEnd()) {
+            return spare;
+        }
+        if (al == Flexcross.CaCenter()) {
+            return spare / 2;
+        }
+        return 0;
+    }
     internal static int BlSubPlace(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells model, nome.Port.Cells facts, nome.Port.Cells cands, int nrows, int gtab, int gexp, int rgap, int kb, int f, int row, int rows) {
         // Subgrid `kb`'s items (fragment `f`, in rows `row`..) moved onto
         // the parent's sized rows: each to its area's top, its `align-self`
@@ -5633,7 +5892,7 @@ public static class Blocklayout {
                         rbot -= BmAt(model, kb, BmEdgesBlockEnd()) + BlMargin(BmAt(model, kb, BmMarginBlockEnd()));
                     }
                     int area = rbot - rtop;
-                    int al = BmAt(model, kc, BmAlignSelf());
+                    int al = BlGridBlockAlign(model, kc);
                     int y = rtop + top;
                     if (al == Flexcross.CaStretch()) {
                         if (Adjoin.AfAt(facts, kc, Adjoin.AfHeightAuto()) == 1) {
@@ -5641,12 +5900,7 @@ public static class Blocklayout {
                         }
                     }
                     int spare = area - (Fragment.FrAt(frags, cf, Fragment.FfBlockSize()) + (top + bot));
-                    if (al == Flexcross.CaFlexEnd()) {
-                        y += spare;
-                    }
-                    if (al == Flexcross.CaCenter()) {
-                        y += spare / 2;
-                    }
+                    y += BlGridBlockShift(model, kc, al, spare);
                     nome.Port.CellsSet(links, ((first + j) * Fragment.FlStride()) + 2, y);
                 }
             }
@@ -6204,22 +6458,18 @@ public static class Blocklayout {
                 area += nome.Port.CellsAt(cands, row + j);
                 j += 1;
             }
-            if (BmAt(model, kq, BmAlignSelf()) == Flexcross.CaStretch()) {
+            if (BlGridBlockAlign(model, kq) == Flexcross.CaStretch()) {
                 if (Adjoin.AfAt(facts, kq, Adjoin.AfHeightAuto()) == 1) {
                     nome.Port.CellsSet(frags, (fq * Fragment.FrStride()) + Fragment.FfBlockSize(), area - (top + bot));
                 }
             }
             // AND ANY OTHER `align-self` (D963) moves the item in
             // its area -- the space its margin box leaves, all of
-            // it for `end` and half for `center`.
+            // it for `end` and half for `center` -- as its `auto`
+            // block margins do first (D1414).
             int spare = area - (Fragment.FrAt(frags, fq, Fragment.FfBlockSize()) + (top + bot));
-            int al = BmAt(model, kq, BmAlignSelf());
-            if (al == Flexcross.CaFlexEnd()) {
-                y += spare;
-            }
-            if (al == Flexcross.CaCenter()) {
-                y += spare / 2;
-            }
+            int al = BlGridBlockAlign(model, kq);
+            y += BlGridBlockShift(model, kq, al, spare);
             nome.Port.CellsSet(kidbuf, (ibase + (q * 3)) + 1, eis + (BlGridCell(model, box, kq, BmGridX()) + BlMargin(BmAt(model, kq, BmMarginInlineStart()))));
             nome.Port.CellsSet(kidbuf, (ibase + (q * 3)) + 2, ebs + ((y - shift) + top));
             q += 1;

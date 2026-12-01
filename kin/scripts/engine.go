@@ -1726,6 +1726,85 @@ func main() {
         check("B24 legacy -webkit-box: vertical stacks its children",blue(`<div class=g style="display:-webkit-box;-webkit-box-orient:vertical"><div style="width:100px">a</div><div style="width:50px">b</div></div>`),"[0,0,6400,1135 0,1135,3200,1135]")
         check("B24 legacy -webkit-box: flex-direction does not turn it",blue(`<div class=g style="display:-webkit-box;flex-direction:column"><div style="width:100px">a</div><div style="width:50px">b</div></div>`),"[0,0,6400,1135 6400,0,3200,1135]")
         check("grid implicit tracks: and grid-auto-columns too",blue(`<div class=g style="display:grid;grid-template-columns:100px;grid-auto-columns:50px 70px"><div style="grid-row:1;grid-column:2">b</div><div style="grid-row:1;grid-column:3">c</div><div style="grid-row:1;grid-column:1">a</div></div>`),"[6400,0,3200,1135 9600,0,4480,1135 0,0,6400,1135]")
+        // D1414 (B25): css-flexbox-1 9.4 step 11 stretches only an item whose
+        // cross size is `auto`. In a 100px wrapping column the 10px item sits
+        // in its 100px line at its own width (it was widened to the line),
+        // and the 30px one in the second line keeps its 30px; an auto-width
+        // one is still widened, and a 10% one is 40px of the 400px container.
+        check("D1414 wrapping column: an item with a definite width keeps it",blue(`<div class=g style="display:flex;flex-direction:column;flex-wrap:wrap;align-content:flex-start;height:100px"><div style="width:10px;height:30px"></div><div style="width:100px;height:40px"></div><div style="width:30px;height:40px"></div></div>`),"[0,0,640,1920 0,1920,6400,2560 6400,0,1920,2560]")
+        check("D1414 wrapping column: (control) an auto-width item is stretched to its line",blue(`<div class=g style="display:flex;flex-direction:column;flex-wrap:wrap;align-content:flex-start;height:100px"><div style="height:30px"></div><div style="width:100px;height:40px"></div><div style="width:30px;height:40px"></div></div>`),"[0,0,6400,1920 0,1920,6400,2560 6400,0,1920,2560]")
+        check("D1414 wrapping column: a percentage width keeps it too",blue(`<div class=g style="display:flex;flex-direction:column;flex-wrap:wrap;align-content:flex-start;height:100px"><div style="width:10%;height:30px"></div><div style="width:100px;height:40px"></div></div>`),"[0,0,2560,1920 0,1920,6400,2560]")
+        // D1414: A GRID ITEM'S AUTO MARGINS (css-grid-2 11.2) in both axes:
+        // a 20px item with `margin: auto` in a 100px area is at 40px,40px; a
+        // top auto margin alone puts it at the bottom (80px). An item with an
+        // auto margin is not stretched -- `x` is its fit-content width (8px)
+        // at the area's end; a text item with `margin-top: auto` is its line
+        // tall at the bottom -- and the margins win over `justify-self`/
+        // `align-self: end`. A 120px item in a 100px column and 10px row is
+        // at the area's start (the spare nought), where `end` overflows it.
+        check("D1414 grid auto margins: margin auto centres an item in its area both ways",blue(`<div class=g style="display:grid;grid-template-columns:100px 100px;grid-template-rows:100px"><div style="width:20px;height:20px;margin:auto"></div><div style="width:20px;height:20px;margin-top:auto"></div></div>`),"[2560,2560,1280,1280 6400,5120,1280,1280]")
+        check("D1414 grid auto margins: one auto margin is not stretched and pushes from its side",blue(`<div class=g style="display:grid;grid-template-columns:100px 100px;grid-template-rows:100px"><div style="height:20px;margin-left:auto">x</div><div style="margin-top:auto">x</div></div>`),"[5888,0,512,1280 6400,5265,6400,1135]")
+        check("D1414 grid auto margins: they win over justify-self and align-self",blue(`<div class=g style="display:grid;grid-template-columns:100px 100px;grid-template-rows:100px"><div style="height:20px;margin-right:auto;justify-self:end">x</div><div style="margin-bottom:auto;align-self:end">x</div></div>`),"[0,0,512,1280 6400,0,6400,1135]")
+        check("D1414 grid auto margins: a negative spare is nought (control: end alignment overflows)",blue(`<div class=g style="display:grid;grid-template-columns:100px 100px;grid-template-rows:10px"><div style="height:20px;width:120px;margin:auto"></div><div style="height:20px;width:120px;align-self:end;justify-self:end"></div></div>`),"[0,0,7680,1280 5120,-640,7680,1280]")
+        // D1414: A STRETCHED ITEM IS DEFINITE (css-flexbox-1 9.8 item 1) in
+        // a single-line row of definite height: 50% of the 100px item is
+        // 50px; with 10px padding and a 20px margin the item is 70px, so
+        // 35px. A flex-start item and a wrapping row's item are not definite
+        // (their child's 50% is auto, nought). Nested: the 100px-wide
+        // stretched flex item of a 200px row is definite, so its child's 70%
+        // is 140px, centred by its auto block margins (dimensions-001's
+        // reference).
+        check("D1414 stretched flex item: a percentage height inside is of its stretched size",blue(`<div style="display:flex;height:100px"><div class=g><div style="height:50%;width:10px"></div></div></div>`),"[0,0,640,3200]")
+        check("D1414 stretched flex item: less its margins and padding",blue(`<div style="display:flex;height:100px"><div class=g style="padding-top:10px;margin-bottom:20px"><div style="height:50%;width:10px"></div></div></div>`),"[0,640,640,2240]")
+        check("D1414 stretched flex item: (control) a flex-start item's is auto",blue(`<div style="display:flex;height:100px"><div class=g style="align-self:flex-start"><div style="height:50%;width:10px"></div></div></div>`),"[0,0,640,0]")
+        check("D1414 stretched flex item: (control) and a wrapping row's",blue(`<div style="display:flex;height:100px;flex-wrap:wrap"><div class=g><div style="height:50%;width:10px"></div></div></div>`),"[0,0,640,0]")
+        check("D1414 stretched flex item: nested, the stretched item a flex container",blue(`<div style="display:flex;height:200px"><div style="display:flex;width:100px" class=g><div style="width:70%;height:70%;margin:auto 0"></div></div></div>`),"[0,1920,4480,8960]")
+    }
+
+    // D1414 (B25): FORCED BREAKS IN A COLUMN FLEX CONTAINER THAT FITS
+    // (css-flexbox-1 10), and break propagation into a flex container
+    // (css-break-3 3.1.1 with flexbox's rules). 200px pages (12800 LU); each
+    // page's blue fills. A 10px border's column has a 20px spacer above it:
+    // item 3's break-before puts items 3 and 4 on page two, at its top (no
+    // block-start edge on the continuation, css-break-3 5.4) -- they were all
+    // on page one. Before the room cut where the column also overflows: the
+    // 220px item 4 cannot break and goes to the next page, sliced there. A
+    // reversed column stays exempt. A forced break INSIDE an item that fits
+    // -- a nested column, a nested wrapping row, a block -- cuts the column
+    // there too (the item is laid out against the room). The first item's
+    // break-before, a
+    // single-line row's item's, and the last item's break-after are the
+    // container's own, so the container (a blue child of `.g`) starts or
+    // ends a page; they did not move it.
+    {
+        e:=nomeapi.New(nomeapi.NewConfig())
+        med:=nomeapi.Medium{Inline:25600,FirstRoom:12800,NextRoom:12800,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
+        pblue:=func(body string) string {
+            d:=e.Expand(`<!doctype html><style>body{margin:0}.g>div{background:blue}</style>`+body);d.Resolve(e)
+            pr:=e.Project(d,med);var all []string
+            for pg:=int32(0);pg<pr.Pages();pg++ {
+                t:=port.NewCells();pr.DisplayList(e,d,pg,t);var out []string
+                for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
+                    if displaylist.DlOp(t,a)!=displaylist.DlFill() || displaylist.DlFillColour(t,a)!=-16776961 {continue}
+                    p:=displaylist.DlFillPathAt(t,a);x0,y0:=port.CellsAt(t,p+2),port.CellsAt(t,p+3);x1,y1:=x0,y0
+                    for k:=int32(1);k<4;k++ {x,y:=port.CellsAt(t,p+2+k*2),port.CellsAt(t,p+3+k*2);if x<x0 {x0=x};if y<y0 {y0=y};if x>x1 {x1=x};if y>y1 {y1=y}}
+                    out=append(out,fmt.Sprint(x0,",",y0,",",x1-x0,",",y1-y0))
+                }
+                all=append(all,fmt.Sprint("p",pg," [",strings.Join(out," "),"]"))
+            }
+            return strings.Join(all," ")
+        }
+        check("D1414 column flex breaks: a forced break between items of a column that fits",pblue(`<div style="height:20px"></div><div class=g style="display:flex;flex-direction:column;border:10px solid"><div style="height:20px"></div><div style="height:20px"></div><div style="break-before:page;height:20px"></div><div style="height:20px"></div></div>`),"p0 [640,1920,24320,1280 640,3200,24320,1280] p1 [640,0,24320,1280 640,1280,24320,1280]")
+        check("D1414 column flex breaks: and a break-after",pblue(`<div style="height:20px"></div><div class=g style="display:flex;flex-direction:column"><div style="height:20px"></div><div style="height:20px;break-after:page"></div><div style="height:20px"></div></div>`),"p0 [0,1280,25600,1280 0,2560,25600,1280] p1 [0,0,25600,1280]")
+        check("D1414 column flex breaks: and in one that overflows, before the room cut",pblue(`<div style="height:20px"></div><div class=g style="display:flex;flex-direction:column;border:10px solid"><div style="height:20px"></div><div style="height:20px"></div><div style="break-before:page;height:20px"></div><div style="height:220px"></div></div>`),"p0 [640,1920,24320,1280 640,3200,24320,1280] p1 [640,0,24320,1280] p2 [640,0,24320,14080] p3 [640,-12800,24320,14080]")
+        check("D1414 column flex breaks: (control) a reversed column is not cut",pblue(`<div style="height:20px"></div><div class=g style="display:flex;flex-direction:column-reverse"><div style="height:20px"></div><div style="height:20px"></div><div style="break-before:page;height:20px"></div></div>`),"p0 [0,3840,25600,1280 0,2560,25600,1280 0,1280,25600,1280]")
+        check("D1414 column flex breaks: inside a nested column that fits",pblue(`<div style="height:20px"></div><div style="display:flex;flex-direction:column"><div class=g style="display:flex;flex-direction:column"><div style="height:20px"></div><div style="height:20px;break-before:page"></div></div></div>`),"p0 [0,1280,25600,1280] p1 [0,0,25600,1280]")
+        check("D1414 column flex breaks: and between the lines of a nested wrapping row",pblue(`<div style="height:20px"></div><div style="display:flex;flex-direction:column"><div class=g style="display:flex;flex-wrap:wrap;width:100px"><div style="height:20px;width:100%"></div><div style="height:20px;width:100%;break-before:page"></div></div></div>`),"p0 [0,1280,6400,1280] p1 [0,0,6400,1280]")
+        check("D1414 column flex breaks: and inside a block item",pblue(`<div style="height:20px"></div><div style="display:flex;flex-direction:column"><div class=g><div style="height:20px"></div><div style="height:20px;break-before:page"></div></div><div style="height:20px"></div></div>`),"p0 [0,1280,25600,1280] p1 [0,0,25600,1280]")
+        check("D1414 flex break propagation: a column's first item's break-before is the container's",pblue(`<div class=g><div style="height:20px"></div><div style="display:flex;flex-direction:column"><div style="height:20px;break-before:page"></div><div style="height:20px"></div></div></div>`),"p0 [0,0,25600,1280] p1 [0,0,25600,2560]")
+        check("D1414 flex break propagation: a single-line row's item's",pblue(`<div class=g><div style="height:20px"></div><div style="display:flex"><div style="height:20px;width:20px"></div><div style="height:20px;width:20px;break-before:page"></div></div></div>`),"p0 [0,0,25600,1280] p1 [0,0,25600,1280]")
+        check("D1414 flex break propagation: through a block around the row",pblue(`<div class=g><div style="height:20px"></div><div><div style="display:flex"><div style="height:20px;width:20px;break-before:page"></div></div></div><div style="height:20px"></div></div>`),"p0 [0,0,25600,1280] p1 [0,0,25600,1280 0,1280,25600,1280]")
+        check("D1414 flex break propagation: a column's last item's break-after",pblue(`<div class=g><div style="height:20px"></div><div style="display:flex;flex-direction:column"><div style="height:20px"></div><div style="height:20px;break-after:page"></div></div><div style="height:20px"></div></div>`),"p0 [0,0,25600,1280 0,1280,25600,2560] p1 [0,0,25600,1280]")
     }
 
     // D1323 (B7): container queries, css-conditional-5 9. A rule under
@@ -7664,8 +7743,13 @@ func main() {
 		fmt.Sprint(bytes.Count(render(`<html style="break-before:left"><head><style>`+
 			`p{height:20px;margin:0}body{margin:0}</style></head><body>`+
 			`<p>a</p><p style="break-before:left">b</p></body></html>`), []byte("/Type /Page "))), "3")
-	check("and a flex item's does not leave its container",
-		propagated(`<p>a</p><div style="display:flex"><p style="break-before:page">b</p></div>`), "1")
+	// D1414: css-flexbox-1 10 does propagate it -- a single-line row's
+	// items are all on its first line, whose break-before values are the
+	// container's -- so the break goes before the flex container (it was
+	// exempt, D1124's reading of 3.1.1's "layout modes which define more
+	// specific rules").
+	check("and a flex item's reaches its container (css-flexbox-1 10)",
+		propagated(`<p>a</p><div style="display:flex"><p style="break-before:page">b</p></div>`), "2")
 	// AND THE LEGACY ONE IS A SHORTHAND OF THE MODERN (D937), css-break-3 §3.4,
 	// so the later of the two declarations wins: the hosts read the legacy
 	// property when `break-*` said `auto`, so a later `break-before: auto`

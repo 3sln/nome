@@ -206,7 +206,7 @@ with one stated substitution, used only as evidence.
 Evidence (mutations, gate logs and the four-host inventory) is under
 `docs/research/data/d1207/` to `d1212/`.
 
-## Rates (B18, as of D1399; macOS Poppler 26.08.0)
+## Rates (B18, as of D1414; macOS Poppler 26.08.0)
 
 Rates count executed tests, and skips are counted separately. This is a
 selected subset, not a rate over an entire upstream suite. D1205 vendored 26
@@ -220,7 +220,7 @@ show its gaps.
 | Suite | Pass / executed | Rate | Skips |
 |---|---:|---:|---:|
 | css-page | 12 / 15 | 80% | 0 |
-| css-break | 12 / 16 | 75% | 0 |
+| css-break | 13 / 16 | 81.3% | 0 |
 | css-gcpm | 0 / 0 | N/A | suite: 20 upstream manual tests excluded |
 | css-fonts | 1 / 1 | 100% | 2 |
 | css-text | 16 / 17 | 94.1% | 0 |
@@ -235,7 +235,7 @@ show its gaps.
 | css-multicol | 9 / 15 | 60% | 0 |
 | css-writing-modes | 8 / 13 | 61.5% | 0 |
 | mathml | 10 / 16 | 62.5% | 0 |
-| **Total** | **80 / 108** | **74.1%** | **2 cases + 1 suite** |
+| **Total** | **81 / 108** | **75.0%** | **2 cases + 1 suite** |
 
 The 84 added files total 170,673 bytes, pinned by SHA-256 like the rest. The
 whole gate runs in about 3.5 minutes locally (four 50-second shards). The

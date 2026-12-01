@@ -714,6 +714,32 @@ pub(crate) fn rd_pr_merge(mut brk: &mut crate::port::Cells, prev: i32, c: i32) -
     crate::port::cells_set(brk, pa, bk_auto());
     return 1;
 }
+pub(crate) fn rd_pr_flex(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, b: i32) -> i32 {
+    // D1414: how flex container `b` takes its items' forced breaks
+    // (css-flexbox-1 10): 2, a single-line row -- every item is on its
+    // first and last line; 1, a column (its first and last item) or a
+    // wrapping row (its first item is on its first line, its last on
+    // its last); 0, a reversed column or a `wrap-reverse` row, whose
+    // first item in order is not the first in the flow, left exempt.
+    if bx_at(boxes, b, bf_inner()) != it_flex() {
+        return 0;
+    }
+    let fdir: i32 = bm_at(model, b, bm_flex_dir());
+    let fwrap: i32 = bm_at(model, b, bm_flex_wrap());
+    if fdir == 3 {
+        return 0;
+    }
+    if fdir == 2 {
+        return 1;
+    }
+    if fwrap == 2 {
+        return 0;
+    }
+    if fwrap == 0 {
+        return 2;
+    }
+    return 1;
+}
 pub fn rd_propagate_breaks(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, root: i32, blank: &mut crate::port::Cells, mut brk: &mut crate::port::Cells) -> i32 {
     let n: i32 = bx_count(boxes);
     let order: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -797,6 +823,23 @@ pub fn rd_propagate_breaks(boxes: &mut crate::port::Cells, kids: &mut crate::por
                 crate::port::cells_push(moot, 1);
             }
         }
+        // D1414: A SINGLE-LINE ROW's items are all on its first and
+        // last line, so each one's forced value reaches the container
+        // (css-flexbox-1 10); a column's or a wrapping row's first and
+        // last item are the ones above (`rd-pr-flex`).
+        if rd_pr_flex(boxes, model, b) == 2 {
+            let mut fk: i32 = 0;
+            while fk < nk {
+                let fc: i32 = bx_kid(boxes, kids, b, fk);
+                if (fc >= 0) && (fc < n) {
+                    if rd_pr_takes(boxes, facts, fc) == 1 {
+                        crate::port::cells_set(firsts, fc, 1);
+                        crate::port::cells_set(lasts, fc, 1);
+                    }
+                }
+                fk += 1;
+            }
+        }
         i += 1;
     }
     i = 0;
@@ -820,7 +863,9 @@ pub fn rd_propagate_breaks(boxes: &mut crate::port::Cells, kids: &mut crate::por
             ctx = bk_type_column();
         }
         if bx_at(boxes, b, bf_inner()) == it_flex() {
-            reorders = 1;
+            if rd_pr_flex(boxes, model, b) == 0 {
+                reorders = 1;
+            }
         }
         if bx_at(boxes, b, bf_inner()) == it_grid() {
             reorders = 1;
@@ -2583,6 +2628,9 @@ pub(crate) fn rd_flex_column_widths(mut model: &mut crate::port::Cells, boxes: &
                         used = hi;
                     }
                     crate::port::cells_set(model, (kid * bm_stride()) + bm_inline_size(), used);
+                    if (rd_is_stretch(model, kid) == 1) && (sz_is_auto(bm_pct_of(model, kid)) == 1) {
+                        bm_set_col_stretch(model, kid);
+                    }
                     any = 1;
                 }
             }
@@ -3570,8 +3618,22 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                     if bm_ortho_mode(model, kid) < 0 {
                         let fill: i32 = w - ((bm_at(model, kid, bm_edges_inline_start()) + bm_at(model, kid, bm_edges_inline_end())) + (bl_margin(bm_at(model, kid, bm_margin_inline_start())) + bl_margin(bm_at(model, kid, bm_margin_inline_end()))));
                         let auto: i32 = sz_is_auto(bm_inline_of(model, kid));
-                        let js: i32 = bm_at(model, kid, bm_justify_self());
+                        let am_s: i32 = sz_is_auto(bm_at(model, kid, bm_margin_inline_start()));
+                        let am_e: i32 = sz_is_auto(bm_at(model, kid, bm_margin_inline_end()));
+                        let mut js: i32 = bm_at(model, kid, bm_justify_self());
                         let mut used: i32 = fill;
+                        // D1414: AN `auto` MARGIN ALONG THE ROW (css-grid-2
+                        // 11.2, css-align-3 6.1) takes the area's spare room
+                        // before `justify-self` does: the item is not
+                        // stretched, both auto centre it, one alone pushes
+                        // it from that side; a negative spare is nought.
+                        if (am_s + am_e) == 2 {
+                            js = ca_center();
+                        } else if am_s == 1 {
+                            js = ca_flex_end();
+                        } else if am_e == 1 {
+                            js = ca_flex_start();
+                        }
                         // `stretch` FILLS THE AREA and anything else
                         // is `fit-content` (css-grid-1 §6.2, D963):
                         // the max-content width, no less than the
@@ -3622,10 +3684,10 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                                 crate::port::cells_set(model, at + bm_inline_size(), used);
                             }
                         }
-                        if js == ca_flex_end() {
+                        if (js == ca_flex_end()) && ((fill > used) || ((am_s + am_e) == 0)) {
                             x += fill - used;
                         }
-                        if js == ca_center() {
+                        if (js == ca_center()) && ((fill > used) || ((am_s + am_e) == 0)) {
                             x += (fill - used) / 2;
                         }
                     }

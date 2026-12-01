@@ -771,6 +771,33 @@ func rdPrMerge(brk *port.Cells, prev int32, c int32) int32 {
 	return 1
 }
 
+func rdPrFlex(boxes *port.Cells, model *port.Cells, b int32) int32 {
+	// D1414: how flex container `b` takes its items' forced breaks
+	// (css-flexbox-1 10): 2, a single-line row -- every item is on its
+	// first and last line; 1, a column (its first and last item) or a
+	// wrapping row (its first item is on its first line, its last on
+	// its last); 0, a reversed column or a `wrap-reverse` row, whose
+	// first item in order is not the first in the flow, left exempt.
+	if boxtree.BxAt(boxes, b, boxtree.BfInner()) != display.ItFlex() {
+		return 0
+	}
+	var fdir int32 = blocklayout.BmAt(model, b, blocklayout.BmFlexDir())
+	var fwrap int32 = blocklayout.BmAt(model, b, blocklayout.BmFlexWrap())
+	if fdir == 3 {
+		return 0
+	}
+	if fdir == 2 {
+		return 1
+	}
+	if fwrap == 2 {
+		return 0
+	}
+	if fwrap == 0 {
+		return 2
+	}
+	return 1
+}
+
 func RdPropagateBreaks(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, root int32, blank *port.Cells, brk *port.Cells) int32 {
 	brkV := brk.V
 	var n int32 = boxtree.BxCount(boxes)
@@ -855,6 +882,23 @@ func RdPropagateBreaks(boxes *port.Cells, kids *port.Cells, facts *port.Cells, m
 				port.CellsPush(moot, 1)
 			}
 		}
+		// D1414: A SINGLE-LINE ROW's items are all on its first and
+		// last line, so each one's forced value reaches the container
+		// (css-flexbox-1 10); a column's or a wrapping row's first and
+		// last item are the ones above (`rd-pr-flex`).
+		if rdPrFlex(boxes, model, b) == 2 {
+			var fk int32 = 0
+			for fk < nk {
+				var fc int32 = boxtree.BxKid(boxes, kids, b, fk)
+				if (fc >= 0) && (fc < n) {
+					if rdPrTakes(boxes, facts, fc) == 1 {
+						port.CellsSet(firsts, fc, 1)
+						port.CellsSet(lasts, fc, 1)
+					}
+				}
+				fk += 1
+			}
+		}
 		i += 1
 	}
 	i = 0
@@ -878,7 +922,9 @@ func RdPropagateBreaks(boxes *port.Cells, kids *port.Cells, facts *port.Cells, m
 			ctx = breaks.BkTypeColumn()
 		}
 		if boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItFlex() {
-			reorders = 1
+			if rdPrFlex(boxes, model, b) == 0 {
+				reorders = 1
+			}
 		}
 		if boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItGrid() {
 			reorders = 1
@@ -2760,6 +2806,9 @@ func rdFlexColumnWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, 
 						used = hi
 					}
 					modelV[(kid*blocklayout.BmStride())+blocklayout.BmInlineSize()] = used
+					if (rdIsStretch(model, kid) == 1) && (sizing.SzIsAuto(blocklayout.BmPctOf(model, kid)) == 1) {
+						blocklayout.BmSetColStretch(model, kid)
+					}
 					any = 1
 				}
 			}
@@ -3776,8 +3825,22 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 					if blocklayout.BmOrthoMode(model, kid) < 0 {
 						var fill int32 = w - ((blocklayout.BmAt(model, kid, blocklayout.BmEdgesInlineStart()) + blocklayout.BmAt(model, kid, blocklayout.BmEdgesInlineEnd())) + (blocklayout.BlMargin(blocklayout.BmAt(model, kid, blocklayout.BmMarginInlineStart())) + blocklayout.BlMargin(blocklayout.BmAt(model, kid, blocklayout.BmMarginInlineEnd()))))
 						var auto int32 = sizing.SzIsAuto(blocklayout.BmInlineOf(model, kid))
+						var amS int32 = sizing.SzIsAuto(blocklayout.BmAt(model, kid, blocklayout.BmMarginInlineStart()))
+						var amE int32 = sizing.SzIsAuto(blocklayout.BmAt(model, kid, blocklayout.BmMarginInlineEnd()))
 						var js int32 = blocklayout.BmAt(model, kid, blocklayout.BmJustifySelf())
 						var used int32 = fill
+						// D1414: AN `auto` MARGIN ALONG THE ROW (css-grid-2
+						// 11.2, css-align-3 6.1) takes the area's spare room
+						// before `justify-self` does: the item is not
+						// stretched, both auto centre it, one alone pushes
+						// it from that side; a negative spare is nought.
+						if (amS + amE) == 2 {
+							js = flexcross.CaCenter()
+						} else if amS == 1 {
+							js = flexcross.CaFlexEnd()
+						} else if amE == 1 {
+							js = flexcross.CaFlexStart()
+						}
 						// `stretch` FILLS THE AREA and anything else
 						// is `fit-content` (css-grid-1 §6.2, D963):
 						// the max-content width, no less than the
@@ -3828,10 +3891,10 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 								port.CellsSet(model, at+blocklayout.BmInlineSize(), used)
 							}
 						}
-						if js == flexcross.CaFlexEnd() {
+						if (js == flexcross.CaFlexEnd()) && ((fill > used) || ((amS + amE) == 0)) {
 							x += fill - used
 						}
-						if js == flexcross.CaCenter() {
+						if (js == flexcross.CaCenter()) && ((fill > used) || ((amS + amE) == 0)) {
 							x += (fill - used) / 2
 						}
 					}

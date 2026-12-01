@@ -515,7 +515,7 @@ func fgRestore(raw *port.Cells, source *port.Cells, boxes *port.Cells, out *port
 			}
 			k += 1
 		}
-		port.CellsSet(out, row+blocklayout.BmBorderBox(), flags)
+		port.CellsSet(out, row+blocklayout.BmBorderBox(), (flags-(flags&512))+(blocklayout.BmAt(source, b, blocklayout.BmBorderBox())&512))
 		b += 1
 	}
 	return 0

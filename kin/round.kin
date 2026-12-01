@@ -60,7 +60,7 @@
             [nome.tablepage :refer [tp-repeated]]
             [nome.ortho :refer [or-fit or-fallback or-column-width or-used-inline]]
             [nome.intrinsic :refer [in-turn]]
-            [nome.blocklayout :refer [bl-cp-base bl-cp-code bm-ortho-mode bm-set-pct bm-pct-add-of bl-band bm-content-block bm-clamp-inline bm-base-first bl-layout bl-layout-frame bl-forced br-stride bl-break-at bl-before bl-stride bm-pct-of bm-explicit-min bm-compressible
+            [nome.blocklayout :refer [bl-cp-base bl-cp-code bm-ortho-mode bm-set-pct bm-pct-add-of bl-band bm-content-block bm-clamp-inline bm-base-first bl-layout bl-layout-frame bl-forced br-stride bl-break-at bl-before bl-stride bm-pct-of bm-explicit-min bm-compressible bm-set-col-stretch
                                       bl-token-at bl-split-base bl-fragment-room
                                       bl-root-room bl-root-block bl-root-inline bl-root-margin
                                       bm-at bm-inline-of bm-used-inline bm-block-size
@@ -92,7 +92,7 @@
             [nome.exclusion :refer [ex-rec-find ex-rec-at ex-rec-ref
                                     ex-rec-take ex-rec-prepare ex-ref-margin ex-ref-border
                                     ex-ref-padding]]
-            [nome.flexcross :refer [ca-stretch ca-flex-end ca-center]]
+            [nome.flexcross :refer [ca-stretch ca-flex-start ca-flex-end ca-center]]
             [nome.flexmain :refer [mn-spread mn-justify-normal]]
             [nome.positioned :refer [po-inline po-block po-start po-size
                                      po-parents po-container po-cb-inline
@@ -961,6 +961,22 @@
       (cells-set brk pa (bk-auto))
       (return 1))))
 
+(defn ^I32 rd-pr-flex [^Cells boxes ^Cells model ^I32 b]
+  (comment "D1414: how flex container `b` takes its items' forced breaks")
+  (comment "(css-flexbox-1 10): 2, a single-line row -- every item is on its")
+  (comment "first and last line; 1, a column (its first and last item) or a")
+  (comment "wrapping row (its first item is on its first line, its last on")
+  (comment "its last); 0, a reversed column or a `wrap-reverse` row, whose")
+  (comment "first item in order is not the first in the flow, left exempt.")
+  (if (!= (bx-at boxes b (bf-inner)) (it-flex)) (return 0))
+  (let [^I32 fdir (bm-at model b (bm-flex-dir))
+        ^I32 fwrap (bm-at model b (bm-flex-wrap))]
+    (if (== fdir 3) (return 0))
+    (if (== fdir 2) (return 1))
+    (if (== fwrap 2) (return 0))
+    (if (== fwrap 0) (return 2))
+    (return 1)))
+
 (defn ^:pub ^I32 rd-propagate-breaks [^Cells boxes ^Cells kids ^Cells facts
                                       ^Cells model ^I32 root ^Cells blank
                                       ^:mut ^Cells brk]
@@ -1023,7 +1039,20 @@
                   (if (== lead 1) (do (cells-push moot lo) (cells-push moot 0)))))
             (if (>= hi 0)
               (do (cells-set lasts hi 1)
-                  (if (== trail 1) (do (cells-push moot hi) (cells-push moot 1))))))
+                  (if (== trail 1) (do (cells-push moot hi) (cells-push moot 1)))))
+            (comment "D1414: A SINGLE-LINE ROW's items are all on its first and")
+            (comment "last line, so each one's forced value reaches the container")
+            (comment "(css-flexbox-1 10); a column's or a wrapping row's first and")
+            (comment "last item are the ones above (`rd-pr-flex`).")
+            (if (== (rd-pr-flex boxes model b) 2)
+              (let [^:mut ^I32 fk 0]
+                (while (< fk nk)
+                  (do (let [^I32 fc (bx-kid boxes kids b fk)]
+                        (if (and (>= fc 0) (< fc n))
+                          (if (== (rd-pr-takes boxes facts fc) 1)
+                            (do (cells-set firsts fc 1)
+                                (cells-set lasts fc 1)))))
+                      (set fk (+ fk 1)))))))
           (set i (+ i 1))))
     (set i 0)
     (while (< i (cells-len order))
@@ -1045,7 +1074,8 @@
                     1)
               (set ctx (bk-type-column)))
             (if (== (bx-at boxes b (bf-inner)) (it-flex))
-              (set reorders 1))
+              (if (== (rd-pr-flex boxes model b) 0)
+                (set reorders 1)))
             (if (== (bx-at boxes b (bf-inner)) (it-grid))
               (set reorders 1))
             (cells-push arena pp)
@@ -2805,6 +2835,9 @@
                     (if (> used hi)
                       (set used hi))
                     (cells-set model (+ (* kid (bm-stride)) (bm-inline-size)) used)
+                    (if (and (== (rd-is-stretch model kid) 1)
+                             (== (sz-is-auto (bm-pct-of model kid)) 1))
+                      (bm-set-col-stretch model kid))
                     (set any 1))))))
           (set k (+ k 1))))
     (return any)))
@@ -3725,8 +3758,21 @@
                                                   (+ (bl-margin (bm-at model kid (bm-margin-inline-start)))
                                                      (bl-margin (bm-at model kid (bm-margin-inline-end))))))
                                 ^I32 auto (sz-is-auto (bm-inline-of model kid))
-                                ^I32 js (bm-at model kid (bm-justify-self))
+                                ^I32 am-s (sz-is-auto (bm-at model kid (bm-margin-inline-start)))
+                                ^I32 am-e (sz-is-auto (bm-at model kid (bm-margin-inline-end)))
+                                ^:mut ^I32 js (bm-at model kid (bm-justify-self))
                                 ^:mut ^I32 used fill]
+                            (comment "D1414: AN `auto` MARGIN ALONG THE ROW (css-grid-2")
+                            (comment "11.2, css-align-3 6.1) takes the area's spare room")
+                            (comment "before `justify-self` does: the item is not")
+                            (comment "stretched, both auto centre it, one alone pushes")
+                            (comment "it from that side; a negative spare is nought.")
+                            (if (== (+ am-s am-e) 2)
+                              (set js (ca-center))
+                              (if (== am-s 1)
+                                (set js (ca-flex-end))
+                                (if (== am-e 1)
+                                  (set js (ca-flex-start)))))
                             (comment "`stretch` FILLS THE AREA and anything else")
                             (comment "is `fit-content` (css-grid-1 §6.2, D963):")
                             (comment "the max-content width, no less than the")
@@ -3768,9 +3814,9 @@
                             (if (== auto 1)
                               (if (== (sz-is-auto (bm-pct-of model kid)) 1)
                                 (cells-set model (+ at (bm-inline-size)) used)))
-                            (if (== js (ca-flex-end))
+                            (if (and (== js (ca-flex-end)) (or (> fill used) (== (+ am-s am-e) 0)))
                               (set x (+ x (- fill used))))
-                            (if (== js (ca-center))
+                            (if (and (== js (ca-center)) (or (> fill used) (== (+ am-s am-e) 0)))
                               (set x (+ x (quot (- fill used) 2))))))
                           (if (== (rd-col-subgrid gridcols boxes kid) 1)
                             (rd-subgrid-record subcols model sizes kid (+ col 1) span gap))

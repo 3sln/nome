@@ -154,12 +154,12 @@
    :suite "css-page",
    :expect "fail",
    :reason
-   "B25 (D1399 sizes the boxes by css-page-3 5.3.2.2: a box that is not generated has width nought, and AC's width is double A's and C's where neither is auto, so the top-center and right-middle boxes now take the edge's remaining space): the test renders as specified; the REFERENCE differs -- its body grid's corner squares have `margin: auto` and nome does not resolve auto margins of a grid item in its row axis (css-grid-1 11.2), so they sit at their cells' top edge instead of centred. 30316 pixels."}
+   "B25 (D1399 sizes the boxes by css-page-3 5.3.2.2: a box that is not generated has width nought, and AC's width is double A's and C's where neither is auto, so the top-center and right-middle boxes now take the edge's remaining space): the test renders as specified; the REFERENCE differs. D1414 resolves a grid item's auto margins in both axes (css-grid-2 11.2), so the reference's corner squares are now centred in their cells; what is left is the reference's own page-area text, which wraps into a taller middle row than the test's page area holds, moving the left and right squares of that row. Page one 49,626 -> 47,834 pixels (local Poppler 26.08)."}
   {:test "css/css-page/margin-boxes/dimensions-001-print.html",
    :suite "css-page",
    :expect "fail",
    :reason
-   "B25 (D1399 resolves margin-box percentages against the containing block of css-page-3 5.3.1, so @top-left is 60x20 as the reference's): the REFERENCE differs -- its 70% box is `height: 70%` inside a stretched flex item, a definite size (css-flexbox-1 9.8) that nome reads as auto, so the reference's box is its content's height where the test's @right-middle is 70% of the 200px available height. 2495 pixels."}
+   "B25 (D1399 resolves margin-box percentages against the containing block of css-page-3 5.3.1, so @top-left is 60x20 as the reference's; D1414 makes the reference's stretched flex item definite, css-flexbox-1 9.8, so its 70% box is 140px tall as the test's @right-middle): one pixel differs (3,550 before D1414), an antialiased corner of the 70% box's border, channel difference 1 (local Poppler 26.08). Upstream has no fuzzy metadata, so no tolerance is added."}
   {:test "css/css-page/body-background-vrl-print.html",
    :suite "css-page",
    :expect "fail",
@@ -194,9 +194,7 @@
    :expect "pass"}
   {:test "css/css-break/flexbox/single-line-column-flex-fragmentation-068a-print.html",
    :suite "css-break",
-   :expect "fail",
-   :reason
-   "B25 (B18 triage): break-before:page on an item of a column flex container is not honoured (css-flexbox-1 10: forced breaks between items of a single-line column); 1 page vs 2."}
+   :expect "pass"}
   {:test "css/css-break/flexbox/multi-line-row-flex-fragmentation-082a-print.html",
    :suite "css-break",
    :expect "pass"}

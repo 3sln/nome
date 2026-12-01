@@ -684,6 +684,32 @@ public final class Round {
         nome.Port.cellsSet(brk, pa, Breaks.bkAuto());
         return 1;
     }
+    public static int rdPrFlex(nome.Port.Cells boxes, nome.Port.Cells model, int b) {
+        // D1414: how flex container `b` takes its items' forced breaks
+        // (css-flexbox-1 10): 2, a single-line row -- every item is on its
+        // first and last line; 1, a column (its first and last item) or a
+        // wrapping row (its first item is on its first line, its last on
+        // its last); 0, a reversed column or a `wrap-reverse` row, whose
+        // first item in order is not the first in the flow, left exempt.
+        if (Boxtree.bxAt(boxes, b, Boxtree.bfInner()) != Display.itFlex()) {
+            return 0;
+        }
+        int fdir = Blocklayout.bmAt(model, b, Blocklayout.bmFlexDir());
+        int fwrap = Blocklayout.bmAt(model, b, Blocklayout.bmFlexWrap());
+        if (fdir == 3) {
+            return 0;
+        }
+        if (fdir == 2) {
+            return 1;
+        }
+        if (fwrap == 2) {
+            return 0;
+        }
+        if (fwrap == 0) {
+            return 2;
+        }
+        return 1;
+    }
     public static int rdPropagateBreaks(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, int root, nome.Port.Cells blank, nome.Port.Cells brk) {
         int n = Boxtree.bxCount(boxes);
         nome.Port.Cells order = nome.Port.newCells();
@@ -767,6 +793,23 @@ public final class Round {
                     nome.Port.cellsPush(moot, 1);
                 }
             }
+            // D1414: A SINGLE-LINE ROW's items are all on its first and
+            // last line, so each one's forced value reaches the container
+            // (css-flexbox-1 10); a column's or a wrapping row's first and
+            // last item are the ones above (`rd-pr-flex`).
+            if (rdPrFlex(boxes, model, b) == 2) {
+                int fk = 0;
+                while (fk < nk) {
+                    int fc = Boxtree.bxKid(boxes, kids, b, fk);
+                    if ((fc >= 0) && (fc < n)) {
+                        if (rdPrTakes(boxes, facts, fc) == 1) {
+                            nome.Port.cellsSet(firsts, fc, 1);
+                            nome.Port.cellsSet(lasts, fc, 1);
+                        }
+                    }
+                    fk += 1;
+                }
+            }
             i += 1;
         }
         i = 0;
@@ -790,7 +833,9 @@ public final class Round {
                 ctx = Breaks.bkTypeColumn();
             }
             if (Boxtree.bxAt(boxes, b, Boxtree.bfInner()) == Display.itFlex()) {
-                reorders = 1;
+                if (rdPrFlex(boxes, model, b) == 0) {
+                    reorders = 1;
+                }
             }
             if (Boxtree.bxAt(boxes, b, Boxtree.bfInner()) == Display.itGrid()) {
                 reorders = 1;
@@ -2553,6 +2598,9 @@ public final class Round {
                             used = hi;
                         }
                         nome.Port.cellsSet(model, (kid * Blocklayout.bmStride()) + Blocklayout.bmInlineSize(), used);
+                        if ((rdIsStretch(model, kid) == 1) && (Sizing.szIsAuto(Blocklayout.bmPctOf(model, kid)) == 1)) {
+                            Blocklayout.bmSetColStretch(model, kid);
+                        }
                         any = 1;
                     }
                 }
@@ -3540,8 +3588,22 @@ public final class Round {
                         if (Blocklayout.bmOrthoMode(model, kid) < 0) {
                             int fill = w - ((Blocklayout.bmAt(model, kid, Blocklayout.bmEdgesInlineStart()) + Blocklayout.bmAt(model, kid, Blocklayout.bmEdgesInlineEnd())) + (Blocklayout.blMargin(Blocklayout.bmAt(model, kid, Blocklayout.bmMarginInlineStart())) + Blocklayout.blMargin(Blocklayout.bmAt(model, kid, Blocklayout.bmMarginInlineEnd()))));
                             int auto = Sizing.szIsAuto(Blocklayout.bmInlineOf(model, kid));
+                            int amS = Sizing.szIsAuto(Blocklayout.bmAt(model, kid, Blocklayout.bmMarginInlineStart()));
+                            int amE = Sizing.szIsAuto(Blocklayout.bmAt(model, kid, Blocklayout.bmMarginInlineEnd()));
                             int js = Blocklayout.bmAt(model, kid, Blocklayout.bmJustifySelf());
                             int used = fill;
+                            // D1414: AN `auto` MARGIN ALONG THE ROW (css-grid-2
+                            // 11.2, css-align-3 6.1) takes the area's spare room
+                            // before `justify-self` does: the item is not
+                            // stretched, both auto centre it, one alone pushes
+                            // it from that side; a negative spare is nought.
+                            if ((amS + amE) == 2) {
+                                js = Flexcross.caCenter();
+                            } else if (amS == 1) {
+                                js = Flexcross.caFlexEnd();
+                            } else if (amE == 1) {
+                                js = Flexcross.caFlexStart();
+                            }
                             // `stretch` FILLS THE AREA and anything else
                             // is `fit-content` (css-grid-1 §6.2, D963):
                             // the max-content width, no less than the
@@ -3592,10 +3654,10 @@ public final class Round {
                                     nome.Port.cellsSet(model, at + Blocklayout.bmInlineSize(), used);
                                 }
                             }
-                            if (js == Flexcross.caFlexEnd()) {
+                            if ((js == Flexcross.caFlexEnd()) && ((fill > used) || ((amS + amE) == 0))) {
                                 x += fill - used;
                             }
-                            if (js == Flexcross.caCenter()) {
+                            if ((js == Flexcross.caCenter()) && ((fill > used) || ((amS + amE) == 0))) {
                                 x += (fill - used) / 2;
                             }
                         }

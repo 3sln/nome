@@ -445,7 +445,7 @@ public final class Flowpage {
                 }
                 k += 1;
             }
-            nome.Port.cellsSet(out, row + Blocklayout.bmBorderBox(), flags);
+            nome.Port.cellsSet(out, row + Blocklayout.bmBorderBox(), (flags - (flags & 512)) + (Blocklayout.bmAt(source, b, Blocklayout.bmBorderBox()) & 512));
             b += 1;
         }
         return 0;

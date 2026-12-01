@@ -528,6 +528,36 @@ func BmContentBlock(model *port.Cells, box int32) int32 {
 	return 0
 }
 
+func BmSetColStretch(model *port.Cells, box int32) int32 {
+	modelV := model.V
+	if box < 0 {
+		return 0
+	}
+	if box >= BmCount(model) {
+		return 0
+	}
+	var at int32 = (box * BmStride()) + BmBorderBox()
+	var flags int32 = modelV[at]
+	if (flags & 512) == 0 {
+		modelV[at] = (flags + 512)
+	}
+	return 0
+}
+
+func BmColStretch(model *port.Cells, box int32) int32 {
+	modelV := model.V
+	if box < 0 {
+		return 0
+	}
+	if box >= BmCount(model) {
+		return 0
+	}
+	if (modelV[(box*BmStride())+BmBorderBox()] & 512) == 512 {
+		return 1
+	}
+	return 0
+}
+
 func BmSetOrtho(model *port.Cells, box int32, mode int32) int32 {
 	modelV := model.V
 	// B9 (D1357): mark `box` an ORTHOGONAL FLOW ROOT (css-writing-modes-4
@@ -636,7 +666,61 @@ func BmAtomicPctBlocks(model *port.Cells, boxes *port.Cells) int32 {
 	return 0
 }
 
-func BmResolveBlocks(model *port.Cells, facts *port.Cells, boxes *port.Cells, kids *port.Cells, box int32, cblock int32) int32 {
+func bmStretchCb(model *port.Cells, facts *port.Cells, boxes *port.Cells, box int32, inner int32) int32 {
+	// The block size `box`'s in-flow stretched items take, or auto.
+	if sizing.SzIsAuto(inner) == 1 {
+		return sizing.SzAuto()
+	}
+	if boxtree.BxAt(boxes, box, boxtree.BfInner()) != display.ItFlex() {
+		return sizing.SzAuto()
+	}
+	if BmAt(model, box, BmFlexDir()) >= 2 {
+		return sizing.SzAuto()
+	}
+	if BmAt(model, box, BmFlexWrap()) != 0 {
+		return sizing.SzAuto()
+	}
+	return inner
+}
+
+func bmStretchedBlock(model *port.Cells, facts *port.Cells, box int32, stretch int32) int32 {
+	// Item `box`'s definite stretched block size in a container whose
+	// `bm-stretch-cb` is `stretch`, or auto where it is not one.
+	if sizing.SzIsAuto(stretch) == 1 {
+		return sizing.SzAuto()
+	}
+	if adjoin.AfAt(facts, box, adjoin.AfFlow()) != 1 {
+		return sizing.SzAuto()
+	}
+	if BmAt(model, box, BmAlignSelf()) != flexcross.CaStretch() {
+		return sizing.SzAuto()
+	}
+	if BmOrthoMode(model, box) >= 0 {
+		return sizing.SzAuto()
+	}
+	if sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 0 {
+		return sizing.SzAuto()
+	}
+	var ms int32 = BmAt(model, box, BmMarginBlockStart())
+	var me int32 = BmAt(model, box, BmMarginBlockEnd())
+	if (sizing.SzIsAuto(ms) == 1) || (sizing.SzIsAuto(me) == 1) {
+		return sizing.SzAuto()
+	}
+	var hi int32 = bmBlockMaxOf(model, box)
+	var v int32 = stretch - ((ms + me) + (BmAt(model, box, BmEdgesBlockStart()) + BmAt(model, box, BmEdgesBlockEnd())))
+	if (hi >= 0) && (v > hi) {
+		v = hi
+	}
+	if v < BmAt(model, box, BmMinBlock()) {
+		v = BmAt(model, box, BmMinBlock())
+	}
+	if v < 0 {
+		v = 0
+	}
+	return v
+}
+
+func bmResolveBlocksIn(model *port.Cells, facts *port.Cells, boxes *port.Cells, kids *port.Cells, box int32, cblock int32, stretch int32) int32 {
 	// Every percentage block size below `box`, top-down, against
 	// the containing block's DEFINITE block size `cblock` -- `sz-auto`
 	// when it has none, where a percentage stays `auto` (§10.5). A
@@ -742,15 +826,23 @@ func BmResolveBlocks(model *port.Cells, facts *port.Cells, boxes *port.Cells, ki
 				inner = sizing.SzAuto()
 			}
 		}
+		if sizing.SzIsAuto(inner) == 1 {
+			inner = bmStretchedBlock(model, facts, box, stretch)
+		}
 	}
 	var n int32 = boxtree.BxAt(boxes, box, boxtree.BfCount())
+	var kstretch int32 = bmStretchCb(model, facts, boxes, box, inner)
 	var k int32 = 0
 	for k < n {
 		var kid int32 = boxtree.BxKid(boxes, kids, box, k)
-		BmResolveBlocks(model, facts, boxes, kids, kid, inner)
+		bmResolveBlocksIn(model, facts, boxes, kids, kid, inner, kstretch)
 		k += 1
 	}
 	return 0
+}
+
+func BmResolveBlocks(model *port.Cells, facts *port.Cells, boxes *port.Cells, kids *port.Cells, box int32, cblock int32) int32 {
+	return bmResolveBlocksIn(model, facts, boxes, kids, box, cblock, sizing.SzAuto())
 }
 
 func BmSetBoundPct(model *port.Cells, box int32, which int32, pct int32) int32 {
@@ -4810,7 +4902,9 @@ func blColLine(frags *port.Cells, kidbuf *port.Cells, model *port.Cells, facts *
 		// (§9.6 step 1), which `ca-offset` leaves to it.
 		// A STRETCHED ITEM IN A WRAPPING COLUMN IS ITS LINE'S
 		// WIDTH, having been laid out at its own (D972).
-		if wrap != 0 {
+		// D1414: and only an item whose width is `auto` -- the
+		// one `nome.round` wrote and marked, or one still auto.
+		if (wrap != 0) && ((BmColStretch(model, kq) == 1) || ((sizing.SzIsAuto(BmInlineOf(model, kq)) == 1) && (sizing.SzIsAuto(BmPctOf(model, kq)) == 1))) {
 			if BmAt(model, kq, BmAlignSelf()) == flexcross.CaStretch() {
 				if sizing.SzIsAuto(BmAt(model, kq, BmMarginInlineStart())) == 0 {
 					if sizing.SzIsAuto(BmAt(model, kq, BmMarginInlineEnd())) == 0 {
@@ -4979,6 +5073,108 @@ func blColBig(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 	return blColChild(boxes, kids, box, kb)
 }
 
+func blColForced(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, frags *port.Cells, kidbuf *port.Cells, kmark int32, count int32, kind int32, room int32) int32 {
+	kidbufV := kidbuf.V
+	// D1414: the first item row past the first of a single-line column
+	// that a forced break comes before -- its own `break-before` or
+	// the row above's `break-after`, each as `bl-flex-item-break` reads
+	// it -- or -1.
+	// Only rows starting above the room: a later one is cut at the
+	// room first.
+	var i int32 = 1
+	for (i < count) && (kidbufV[(kmark+(i*3))+2] < room) {
+		var kb int32 = fragment.FrAt(frags, kidbufV[kmark+(i*3)], fragment.FfBox())
+		var pb int32 = fragment.FrAt(frags, kidbufV[kmark+((i-1)*3)], fragment.FfBox())
+		var v int32 = breaks.BkCombine(blFlexItemBreak(boxes, kids, facts, model, brk, pb, BlAfter(), 0), blFlexItemBreak(boxes, kids, facts, model, brk, kb, BlBefore(), 0))
+		if breaks.BkForces(v, kind) == 1 {
+			return i
+		}
+		i += 1
+	}
+	return -1
+}
+
+func blColExtent(frags *port.Cells, model *port.Cells, kidbuf *port.Cells, kmark int32, count int32) int32 {
+	kidbufV := kidbuf.V
+	// D1414: where the last of `count` item rows a forced break kept
+	// ends, its margin box, from the container's border-box top.
+	var at int32 = kmark + ((count - 1) * 3)
+	var f int32 = kidbufV[at]
+	var kb int32 = fragment.FrAt(frags, f, fragment.FfBox())
+	return (kidbufV[at+2] + fragment.FrAt(frags, f, fragment.FfBlockSize())) + BlMargin(BmAt(model, kb, BmMarginBlockEnd()))
+}
+
+func blForcesAny(v int32) int32 {
+	if breaks.BkForces(v, breaks.BkTypePage()) == 1 {
+		return 1
+	}
+	if breaks.BkForces(v, breaks.BkTypeColumn()) == 1 {
+		return 1
+	}
+	return 0
+}
+
+func blInnerForced(boxes *port.Cells, kids *port.Cells, facts *port.Cells, brk *port.Cells, box int32, depth int32) int32 {
+	// D1414: whether a forced break lies INSIDE `box` -- between two of
+	// its in-flow children or deeper -- which a column item laid out
+	// unbounded never takes. Its first child's `break-before` and last
+	// child's `break-after` are not inside: they are the box's own
+	// (propagated, css-break-3 3.1.1).
+	if depth > 16 {
+		return 0
+	}
+	var n int32 = boxtree.BxAt(boxes, box, boxtree.BfCount())
+	var lo int32 = -1
+	var hi int32 = -1
+	var k int32 = 0
+	for k < n {
+		var c int32 = boxtree.BxKid(boxes, kids, box, k)
+		if (c >= 0) && (adjoin.AfAt(facts, c, adjoin.AfFlow()) == 1) {
+			if lo < 0 {
+				lo = c
+			}
+			hi = c
+		}
+		k += 1
+	}
+	k = 0
+	for k < n {
+		var c int32 = boxtree.BxKid(boxes, kids, box, k)
+		if (c >= 0) && (adjoin.AfAt(facts, c, adjoin.AfFlow()) == 1) {
+			if c != lo {
+				if blForcesAny(BlBreakAt(brk, c, BlBefore())) == 1 {
+					return 1
+				}
+			}
+			if c != hi {
+				if blForcesAny(BlBreakAt(brk, c, BlAfter())) == 1 {
+					return 1
+				}
+			}
+			if blInnerForced(boxes, kids, facts, brk, c, depth+1) == 1 {
+				return 1
+			}
+		}
+		k += 1
+	}
+	return 0
+}
+
+func blColAnyInner(boxes *port.Cells, kids *port.Cells, facts *port.Cells, brk *port.Cells, frags *port.Cells, kidbuf *port.Cells, kmark int32, count int32, room int32) int32 {
+	kidbufV := kidbuf.V
+	// D1414: whether any of `count` column item rows that starts above
+	// the room holds a forced break inside (`bl-inner-forced`). Rows
+	// below it are the next page's, so a long column's scan is a page's.
+	var i int32 = 0
+	for (i < count) && (kidbufV[(kmark+(i*3))+2] < room) {
+		if blInnerForced(boxes, kids, facts, brk, fragment.FrAt(frags, kidbufV[kmark+(i*3)], fragment.FfBox()), 0) == 1 {
+			return 1
+		}
+		i += 1
+	}
+	return 0
+}
+
 func blColSplit(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, inner int32, kmark int32, count int32, room int32, mode int32, dir int32, reverse int32) int32 {
 	// The items' rows (frag, inline, block offset from the border box)
 	// on `kidbuf` from `kmark`, cut at the room: answers the child index
@@ -5002,6 +5198,25 @@ func blColSplit(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 		var kb int32 = fragment.FrAt(frags, f, fragment.FfBox())
 		var sz int32 = fragment.FrAt(frags, f, fragment.FfBlockSize())
 		var me int32 = BlMargin(BmAt(model, kb, BmMarginBlockEnd()))
+		// D1414: AN ITEM THAT FITS BUT HOLDS A FORCED BREAK is laid
+		// out against the room left; where it breaks the column
+		// breaks with it, and where it does not the trial is dropped.
+		if (((y + sz) + me) <= room) && ((reverse == 0) && (y < room)) {
+			if blInnerForced(boxes, kids, facts, brk, kb, 0) == 1 {
+				var imarkF int32 = port.CellsLen(frags)
+				var imarkL int32 = port.CellsLen(links)
+				var imarkR int32 = port.CellsLen(results)
+				var ig int32 = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kb, inner, room-y, -1, breaks.BkTypePage(), mode, dir)
+				if fragment.FrAt(frags, ig, fragment.FfBreak()) != fragment.FrComplete() {
+					port.CellsSet(kidbuf, at, ig)
+					port.CellsDrop(kidbuf, at+3)
+					return blColChild(boxes, kids, box, kb)
+				}
+				port.CellsDrop(frags, imarkF)
+				port.CellsDrop(links, imarkL)
+				port.CellsDrop(results, imarkR)
+			}
+		}
 		if ((y + sz) + me) > room {
 			// One starting at or past the room goes whole.
 			if (v > 0) && (y >= room) {
@@ -5086,10 +5301,10 @@ func blFlexCol(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 	var emarkR int32 = port.CellsLen(results)
 	var gap int32 = BmAt(model, box, BmColGap())
 	var eis int32 = lu.LuClamp(BmAt(model, box, BmEdgesInlineStart()))
-	var ebs int32 = lu.LuClamp(BmAt(model, box, BmEdgesBlockStart()))
 	var ebe int32 = lu.LuClamp(BmAt(model, box, BmEdgesBlockEnd()))
 	var k0 int32 = blColResume(tokens, boxes, box)
 	var cresumed int32 = BlResumed(tokens, box)
+	var ebs int32 = BlEdgeStart(model, brk, box, cresumed)
 	var crev int32 = blColRevVisual(model, facts, tokens, boxes, box, reverse, cresumed)
 	var kend int32 = n
 	var count int32 = 0
@@ -5315,6 +5530,8 @@ func blFlexCol(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 	var total int32 = ebs + (content + ebe)
 	var placed int32 = count
 	var splits int32 = blColSplits(model, tokens, boxes, box, room, kind, nl)
+	var fstop int32 = -1
+	var fcount int32 = count
 	var wcons int32 = 0
 	if wbig >= 0 {
 		var wb int32 = blColBig(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, inner, kmark, wbig, room, mode, dir, reverse)
@@ -5334,13 +5551,40 @@ func blFlexCol(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 		port.CellsDrop(kidbuf, kmark+(wcut*3))
 		placed = wcut
 	}
+	// D1414: A FORCED BREAK BETWEEN ITEMS (css-flexbox-1 10: in a
+	// column, a forced break on an item other than the first or
+	// last applies to the item) cuts the column there whether or
+	// not it fits; the rows before it are cut at the room as usual.
 	if splits == 1 {
-		if total > room {
-			stop = blColSplit(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, inner, kmark, count, room, mode, dir, reverse)
-			if stop != fragment.FrComplete() {
-				total = room
-				placed = (port.CellsLen(kidbuf) - kmark) / 3
+		if reverse == 0 {
+			var fb int32 = blColForced(boxes, kids, facts, model, brk, frags, kidbuf, kmark, count, kind, room)
+			if fb > 0 {
+				fstop = blColChild(boxes, kids, box, fragment.FrAt(frags, port.CellsAt(kidbuf, kmark+(fb*3)), fragment.FfBox()))
+				port.CellsDrop(kidbuf, kmark+(fb*3))
+				placed = fb
+				fcount = fb
+				total = blColExtent(frags, model, kidbuf, kmark, fb) + BlEdgeEnd(model, brk, box, fstop)
 			}
+		}
+	}
+	if splits == 1 {
+		if (total > room) || ((reverse == 0) && (blColAnyInner(boxes, kids, facts, brk, frags, kidbuf, kmark, fcount, room) == 1)) {
+			stop = blColSplit(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, inner, kmark, fcount, room, mode, dir, reverse)
+			if stop != fragment.FrComplete() {
+				placed = (port.CellsLen(kidbuf) - kmark) / 3
+				// D1414: cut by a forced break inside an item
+				// that fits, the fragment ends at that item.
+				if total > room {
+					total = room
+				} else {
+					total = blColExtent(frags, model, kidbuf, kmark, placed) + BlEdgeEnd(model, brk, box, stop)
+				}
+			}
+		}
+	}
+	if fstop >= 0 {
+		if stop == fragment.FrComplete() {
+			stop = fstop
 		}
 	}
 	var span int32 = blFlush(links, kidbuf, kmark, frags, facts, box, isize)
@@ -6022,6 +6266,38 @@ func blSubY(model *port.Cells, cands *port.Cells, nrows int32, gtab int32, gexp 
 	return y
 }
 
+func blGridBlockAlign(model *port.Cells, kq int32) int32 {
+	// The item's `align-self` as its auto block margins make it.
+	var s int32 = sizing.SzIsAuto(BmAt(model, kq, BmMarginBlockStart()))
+	var e int32 = sizing.SzIsAuto(BmAt(model, kq, BmMarginBlockEnd()))
+	if (s + e) == 2 {
+		return flexcross.CaCenter()
+	}
+	if s == 1 {
+		return flexcross.CaFlexEnd()
+	}
+	if e == 1 {
+		return flexcross.CaFlexStart()
+	}
+	return BmAt(model, kq, BmAlignSelf())
+}
+
+func blGridBlockShift(model *port.Cells, kq int32, al int32, spare int32) int32 {
+	// How far down its area the item sits for alignment `al`.
+	if spare < 0 {
+		if (sizing.SzIsAuto(BmAt(model, kq, BmMarginBlockStart())) + sizing.SzIsAuto(BmAt(model, kq, BmMarginBlockEnd()))) > 0 {
+			return 0
+		}
+	}
+	if al == flexcross.CaFlexEnd() {
+		return spare
+	}
+	if al == flexcross.CaCenter() {
+		return spare / 2
+	}
+	return 0
+}
+
 func blSubPlace(frags *port.Cells, links *port.Cells, model *port.Cells, facts *port.Cells, cands *port.Cells, nrows int32, gtab int32, gexp int32, rgap int32, kb int32, f int32, row int32, rows int32) int32 {
 	fragsV := frags.V
 	linksV := links.V
@@ -6052,7 +6328,7 @@ func blSubPlace(frags *port.Cells, links *port.Cells, model *port.Cells, facts *
 					rbot -= BmAt(model, kb, BmEdgesBlockEnd()) + BlMargin(BmAt(model, kb, BmMarginBlockEnd()))
 				}
 				var area int32 = rbot - rtop
-				var al int32 = BmAt(model, kc, BmAlignSelf())
+				var al int32 = blGridBlockAlign(model, kc)
 				var y int32 = rtop + top
 				if al == flexcross.CaStretch() {
 					if adjoin.AfAt(facts, kc, adjoin.AfHeightAuto()) == 1 {
@@ -6060,12 +6336,7 @@ func blSubPlace(frags *port.Cells, links *port.Cells, model *port.Cells, facts *
 					}
 				}
 				var spare int32 = area - (fragment.FrAt(frags, cf, fragment.FfBlockSize()) + (top + bot))
-				if al == flexcross.CaFlexEnd() {
-					y += spare
-				}
-				if al == flexcross.CaCenter() {
-					y += spare / 2
-				}
+				y += blGridBlockShift(model, kc, al, spare)
 				linksV[((first+j)*fragment.FlStride())+2] = y
 			}
 		}
@@ -6624,22 +6895,18 @@ func BlGrid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *p
 			area += port.CellsAt(cands, row+j)
 			j += 1
 		}
-		if BmAt(model, kq, BmAlignSelf()) == flexcross.CaStretch() {
+		if blGridBlockAlign(model, kq) == flexcross.CaStretch() {
 			if adjoin.AfAt(facts, kq, adjoin.AfHeightAuto()) == 1 {
 				port.CellsSet(frags, (fq*fragment.FrStride())+fragment.FfBlockSize(), area-(top+bot))
 			}
 		}
 		// AND ANY OTHER `align-self` (D963) moves the item in
 		// its area -- the space its margin box leaves, all of
-		// it for `end` and half for `center`.
+		// it for `end` and half for `center` -- as its `auto`
+		// block margins do first (D1414).
 		var spare int32 = area - (fragment.FrAt(frags, fq, fragment.FfBlockSize()) + (top + bot))
-		var al int32 = BmAt(model, kq, BmAlignSelf())
-		if al == flexcross.CaFlexEnd() {
-			y += spare
-		}
-		if al == flexcross.CaCenter() {
-			y += spare / 2
-		}
+		var al int32 = blGridBlockAlign(model, kq)
+		y += blGridBlockShift(model, kq, al, spare)
 		port.CellsSet(kidbuf, (ibase+(q*3))+1, eis+(BlGridCell(model, box, kq, BmGridX())+BlMargin(BmAt(model, kq, BmMarginInlineStart()))))
 		port.CellsSet(kidbuf, (ibase+(q*3))+2, ebs+((y-shift)+top))
 		q += 1

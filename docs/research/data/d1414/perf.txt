@@ -1,0 +1,11 @@
+40 small docs: before min/median 1.094/1.171 -> after 1.132/1.157 (CPU s; load 13.9; bytes identical True)
+book 12: before min/median 0.704/0.739 -> after 0.676/0.737 (CPU s; load 13.9; bytes identical True)
+book 12 in a column flex container: before min/median 4.517/4.682 -> after 6.795/7.002 (CPU s; load 13.9; bytes identical False)
+# Go drivers, main 3dd5f1f9 against the D1414 tree rebased on it, seven alternating rounds, child CPU seconds;
+# the column book is book 12 wrapped in display:flex;flex-direction:column.
+# The column book's bytes differ by design: its twelve chapter h1 `break-before: page` are now honoured
+# inside the column (92 -> 96 pages), and each cut lays the rest of the column out again on the next page
+# (the D1298 column already lays its remaining items out unbounded per page). With the chapter breaks set
+# to auto, one run each: 4.15 -> 4.35 s user.
+# Earlier (pre-rebase, before the forced-break scans were bounded by the room): 40 small docs
+# 0.976/1.088 -> 1.060/1.108, book 12 0.620/0.707 -> 0.648/0.684, column book 4.000/4.336 -> 5.935/6.440.

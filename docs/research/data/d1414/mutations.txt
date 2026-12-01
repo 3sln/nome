@@ -1,0 +1,13 @@
+group A M1 a wrapping column stretches every stretch item (D972 as it was): RED -- rc=1; D1414 wrapping column: an item with a definite width keeps it | D1414 wrapping column: a percentage width keeps it too
+group A M2 grid block-axis auto margins ignored: RED -- rc=1; D1414 grid auto margins: margin auto centres an item in its area both ways | D1414 grid auto margins: one auto margin is not stretched and pushes from its side
+group A M3 no stretched item is definite: RED -- rc=1; D1414 stretched flex item: a percentage height inside is of its stretched size | D1414 stretched flex item: less its margins and padding
+group A M4 no forced break between column items: RED -- rc=1; D1414 column flex breaks: a forced break between items of a column that fits | D1414 column flex breaks: and a break-after
+group A M5 a flex container takes none of its items' breaks: RED -- rc=1; D1414 flex break propagation: a column's first item's break-before is the container's | D1414 flex break propagation: a single-line row's item's
+group A M13 no forced break inside an item that fits: RED -- rc=1; D1414 column flex breaks: inside a nested column that fits | D1414 column flex breaks: and between the lines of a nested wrapping row
+group B M6 the round never marks a column stretch item: RED -- rc=1; D1414 wrapping column: (control) an auto-width item is stretched to its line
+group B M7 grid row-axis auto margins ignored: RED -- rc=1; D1414 grid auto margins: margin auto centres an item in its area both ways | D1414 grid auto margins: a negative spare is nought (control: end alignment overflows)
+group B M8 the stretched size keeps the margins and edges: RED -- rc=1; D1414 stretched flex item: less its margins and padding
+group B M9 a single-line row takes only its first and last item's: RED -- rc=1; D1414 flex break propagation: a single-line row's item's
+group B M10 a column continuation keeps its block-start edge: RED -- rc=1; D1414 column flex breaks: a forced break between items of a column that fits
+group B M11 a negative spare still centres: RED -- rc=1; D1414 grid auto margins: a negative spare is nought (control: end alignment overflows)
+group B M12 the forced cut fills the room (a block-end edge kept): RED -- rc=1; D1414 column flex breaks: a forced break between items of a column that fits

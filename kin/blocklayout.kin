@@ -57,7 +57,7 @@
             [nome.gridtrack :refer [gt-length gt-flex gt-auto]]
             [nome.flexcross :refer [ca-line-cross ca-offset ca-none ca-outer
                                     ca-item-cross ca-stretch ca-flex-end
-                                    ca-line-ascent
+                                    ca-flex-start ca-line-ascent
                                     ca-center
                                     ca-stretch-lines ca-content-offset ca-auto-offset]]
             [nome.floats :refer [fl-clear fl-clear-upto fl-fit fl-band-width fl-hold fl-held
@@ -523,6 +523,27 @@
     (return 1))
   (return 0))
 
+;; D1414: AND BIT 512, a WRAPPING COLUMN's stretched item whose `auto`
+;; width `nome.round` wrote as its own (D972) so the line could be collected:
+;; `bl-col-line` widens it to its line. An item with a definite width is not
+;; one (css-flexbox-1 9.4 step 11 stretches only an auto cross size) -- the
+;; written width and an authored one are the same cell, so the mark says which.
+(defn ^:pub ^I32 bm-set-col-stretch [^:mut ^Cells model ^I32 box]
+  (if (< box 0) (return 0))
+  (if (>= box (bm-count model)) (return 0))
+  (let [^I32 at (+ (* box (bm-stride)) (bm-border-box))
+        ^I32 flags (cells-at model at)]
+    (if (== (bit-and flags 512) 0)
+      (cells-set model at (+ flags 512))))
+  (return 0))
+
+(defn ^:pub ^I32 bm-col-stretch [^Cells model ^I32 box]
+  (if (< box 0) (return 0))
+  (if (>= box (bm-count model)) (return 0))
+  (if (== (bit-and (cells-at model (+ (* box (bm-stride)) (bm-border-box))) 512) 512)
+    (return 1))
+  (return 0))
+
 (defn ^:pub ^I32 bm-set-ortho [^:mut ^Cells model ^I32 box ^I32 mode]
   (comment "B9 (D1357): mark `box` an ORTHOGONAL FLOW ROOT (css-writing-modes-4")
   (comment "7.3) whose content is laid out in `mode`: bits 64, 128 and 256 of")
@@ -604,9 +625,45 @@
           (set b (+ b 1))))
     (return 0)))
 
-(defn ^:pub ^I32 bm-resolve-blocks [^:mut ^Cells model ^:mut ^Cells facts
-                                    ^Cells boxes ^Cells kids ^I32 box
-                                    ^I32 cblock]
+;; D1414: A STRETCHED FLEX ITEM'S SIZE IS DEFINITE (css-flexbox-1 9.8 item 1):
+;; in a single-line row container with a definite block size, an item with
+;; `align-self: stretch`, no `auto` block margin and an `auto` height is as
+;; tall as the container's content box less its margins and edges (clamped),
+;; and its children's percentage heights resolve against that. Its own cell
+;; stays `auto` (layout stretches it as before); `stretch` is the container's
+;; definite inner block size, or `sz-auto` where it is none of that.
+(defn ^I32 bm-stretch-cb [^Cells model ^Cells facts ^Cells boxes ^I32 box
+                          ^I32 inner]
+  (comment "The block size `box`'s in-flow stretched items take, or auto.")
+  (if (== (sz-is-auto inner) 1) (return (sz-auto)))
+  (if (!= (bx-at boxes box (bf-inner)) (it-flex)) (return (sz-auto)))
+  (if (>= (bm-at model box (bm-flex-dir)) 2) (return (sz-auto)))
+  (if (!= (bm-at model box (bm-flex-wrap)) 0) (return (sz-auto)))
+  (return inner))
+
+(defn ^I32 bm-stretched-block [^Cells model ^Cells facts ^I32 box ^I32 stretch]
+  (comment "Item `box`'s definite stretched block size in a container whose")
+  (comment "`bm-stretch-cb` is `stretch`, or auto where it is not one.")
+  (if (== (sz-is-auto stretch) 1) (return (sz-auto)))
+  (if (!= (af-at facts box (af-flow)) 1) (return (sz-auto)))
+  (if (!= (bm-at model box (bm-align-self)) (ca-stretch)) (return (sz-auto)))
+  (if (>= (bm-ortho-mode model box) 0) (return (sz-auto)))
+  (if (== (sz-is-auto (bm-at model box (bm-block-size))) 0) (return (sz-auto)))
+  (let [^I32 ms (bm-at model box (bm-margin-block-start))
+        ^I32 me (bm-at model box (bm-margin-block-end))]
+    (if (or (== (sz-is-auto ms) 1) (== (sz-is-auto me) 1)) (return (sz-auto)))
+    (let [^I32 hi (bm-block-max-of model box)
+          ^:mut ^I32 v (- stretch (+ (+ ms me)
+                                     (+ (bm-at model box (bm-edges-block-start))
+                                        (bm-at model box (bm-edges-block-end)))))]
+      (if (and (>= hi 0) (> v hi)) (set v hi))
+      (if (< v (bm-at model box (bm-min-block))) (set v (bm-at model box (bm-min-block))))
+      (if (< v 0) (set v 0))
+      (return v))))
+
+(defn ^I32 bm-resolve-blocks-in [^:mut ^Cells model ^:mut ^Cells facts
+                                 ^Cells boxes ^Cells kids ^I32 box
+                                 ^I32 cblock ^I32 stretch]
   (comment "Every percentage block size below `box`, top-down, against")
   (comment "the containing block's DEFINITE block size `cblock` -- `sz-auto`")
   (comment "when it has none, where a percentage stays `auto` (§10.5). A")
@@ -690,14 +747,22 @@
     (if (== plain 0)
       (do (set inner (bm-at model box (bm-block-size)))
           (if (!= (mp-flags model box) 0)
-            (if (== (bit-and (mp-flags model box) 256) 0) (set inner (sz-auto))))))
+            (if (== (bit-and (mp-flags model box) 256) 0) (set inner (sz-auto))))
+          (if (== (sz-is-auto inner) 1)
+            (set inner (bm-stretched-block model facts box stretch)))))
     (let [^I32 n (bx-at boxes box (bf-count))
+          ^I32 kstretch (bm-stretch-cb model facts boxes box inner)
           ^:mut ^I32 k 0]
       (while (< k n)
         (do (let [^I32 kid (bx-kid boxes kids box k)]
-              (bm-resolve-blocks model facts boxes kids kid inner))
+              (bm-resolve-blocks-in model facts boxes kids kid inner kstretch))
             (set k (+ k 1))))))
   (return 0))
+
+(defn ^:pub ^I32 bm-resolve-blocks [^:mut ^Cells model ^:mut ^Cells facts
+                                    ^Cells boxes ^Cells kids ^I32 box
+                                    ^I32 cblock]
+  (return (bm-resolve-blocks-in model facts boxes kids box cblock (sz-auto))))
 
 (defn ^:pub ^I32 bm-set-bound-pct [^:mut ^Cells model ^I32 box ^I32 which
                                    ^I32 pct]
@@ -4788,7 +4853,12 @@
               (comment "(§9.6 step 1), which `ca-offset` leaves to it.")
               (comment "A STRETCHED ITEM IN A WRAPPING COLUMN IS ITS LINE'S")
               (comment "WIDTH, having been laid out at its own (D972).")
-              (if (!= wrap 0)
+              (comment "D1414: and only an item whose width is `auto` -- the")
+              (comment "one `nome.round` wrote and marked, or one still auto.")
+              (if (and (!= wrap 0)
+                       (or (== (bm-col-stretch model kq) 1)
+                           (and (== (sz-is-auto (bm-inline-of model kq)) 1)
+                                (== (sz-is-auto (bm-pct-of model kq)) 1))))
                 (if (== (bm-at model kq (bm-align-self)) (ca-stretch))
                   (if (== (sz-is-auto (bm-at model kq (bm-margin-inline-start))) 0)
                     (if (== (sz-is-auto (bm-at model kq (bm-margin-inline-end))) 0)
@@ -4962,6 +5032,85 @@
       (cells-drop kidbuf (+ at 3))
       (return (bl-col-child boxes kids box kb)))))
 
+(defn ^I32 bl-col-forced [^Cells boxes ^Cells kids ^Cells facts ^Cells model
+                          ^Cells brk ^Cells frags ^Cells kidbuf ^I32 kmark
+                          ^I32 count ^I32 kind ^I32 room]
+  (comment "D1414: the first item row past the first of a single-line column")
+  (comment "that a forced break comes before -- its own `break-before` or")
+  (comment "the row above's `break-after`, each as `bl-flex-item-break` reads")
+  (comment "it -- or -1.")
+  (comment "Only rows starting above the room: a later one is cut at the")
+  (comment "room first.")
+  (let [^:mut ^I32 i 1]
+    (while (and (< i count) (< (cells-at kidbuf (+ (+ kmark (* i 3)) 2)) room))
+      (do (let [^I32 kb (fr-at frags (cells-at kidbuf (+ kmark (* i 3))) (ff-box))
+                ^I32 pb (fr-at frags (cells-at kidbuf (+ kmark (* (- i 1) 3))) (ff-box))
+                ^I32 v (bk-combine (bl-flex-item-break boxes kids facts model brk pb (bl-after) 0)
+                                   (bl-flex-item-break boxes kids facts model brk kb (bl-before) 0))]
+            (if (== (bk-forces v kind) 1)
+              (return i)))
+          (set i (+ i 1))))
+    (return -1)))
+
+(defn ^I32 bl-col-extent [^Cells frags ^Cells model ^Cells kidbuf ^I32 kmark
+                          ^I32 count]
+  (comment "D1414: where the last of `count` item rows a forced break kept")
+  (comment "ends, its margin box, from the container's border-box top.")
+  (let [^I32 at (+ kmark (* (- count 1) 3))
+        ^I32 f (cells-at kidbuf at)
+        ^I32 kb (fr-at frags f (ff-box))]
+    (return (+ (+ (cells-at kidbuf (+ at 2)) (fr-at frags f (ff-block-size)))
+               (bl-margin (bm-at model kb (bm-margin-block-end)))))))
+
+(defn ^I32 bl-forces-any [^I32 v]
+  (if (== (bk-forces v (bk-type-page)) 1) (return 1))
+  (if (== (bk-forces v (bk-type-column)) 1) (return 1))
+  (return 0))
+
+(defn ^I32 bl-inner-forced [^Cells boxes ^Cells kids ^Cells facts ^Cells brk
+                            ^I32 box ^I32 depth]
+  (comment "D1414: whether a forced break lies INSIDE `box` -- between two of")
+  (comment "its in-flow children or deeper -- which a column item laid out")
+  (comment "unbounded never takes. Its first child's `break-before` and last")
+  (comment "child's `break-after` are not inside: they are the box's own")
+  (comment "(propagated, css-break-3 3.1.1).")
+  (if (> depth 16) (return 0))
+  (let [^I32 n (bx-at boxes box (bf-count))
+        ^:mut ^I32 lo -1
+        ^:mut ^I32 hi -1
+        ^:mut ^I32 k 0]
+    (while (< k n)
+      (do (let [^I32 c (bx-kid boxes kids box k)]
+            (if (and (>= c 0) (== (af-at facts c (af-flow)) 1))
+              (do (if (< lo 0) (set lo c))
+                  (set hi c))))
+          (set k (+ k 1))))
+    (set k 0)
+    (while (< k n)
+      (do (let [^I32 c (bx-kid boxes kids box k)]
+            (if (and (>= c 0) (== (af-at facts c (af-flow)) 1))
+              (do (if (!= c lo)
+                    (if (== (bl-forces-any (bl-break-at brk c (bl-before))) 1) (return 1)))
+                  (if (!= c hi)
+                    (if (== (bl-forces-any (bl-break-at brk c (bl-after))) 1) (return 1)))
+                  (if (== (bl-inner-forced boxes kids facts brk c (+ depth 1)) 1) (return 1)))))
+          (set k (+ k 1))))
+    (return 0)))
+
+(defn ^I32 bl-col-any-inner [^Cells boxes ^Cells kids ^Cells facts ^Cells brk
+                             ^Cells frags ^Cells kidbuf ^I32 kmark ^I32 count
+                             ^I32 room]
+  (comment "D1414: whether any of `count` column item rows that starts above")
+  (comment "the room holds a forced break inside (`bl-inner-forced`). Rows")
+  (comment "below it are the next page's, so a long column's scan is a page's.")
+  (let [^:mut ^I32 i 0]
+    (while (and (< i count) (< (cells-at kidbuf (+ (+ kmark (* i 3)) 2)) room))
+      (do (if (== (bl-inner-forced boxes kids facts brk
+                                   (fr-at frags (cells-at kidbuf (+ kmark (* i 3))) (ff-box)) 0) 1)
+            (return 1))
+          (set i (+ i 1))))
+    (return 0)))
+
 (defn ^I32 bl-col-split [^:mut ^Cells frags ^:mut ^Cells links
                          ^:mut ^Cells results ^:mut ^Cells struts
                          ^:mut ^Cells kidbuf
@@ -4992,6 +5141,27 @@
                   ^I32 kb (fr-at frags f (ff-box))
                   ^I32 sz (fr-at frags f (ff-block-size))
                   ^I32 me (bl-margin (bm-at model kb (bm-margin-block-end)))]
+              (comment "D1414: AN ITEM THAT FITS BUT HOLDS A FORCED BREAK is laid")
+              (comment "out against the room left; where it breaks the column")
+              (comment "breaks with it, and where it does not the trial is dropped.")
+              (if (and (<= (+ (+ y sz) me) room)
+                       (and (== reverse 0) (< y room)))
+                (if (== (bl-inner-forced boxes kids facts brk kb 0) 1)
+                  (let [^I32 imark-f (cells-len frags)
+                        ^I32 imark-l (cells-len links)
+                        ^I32 imark-r (cells-len results)
+                        ^I32 ig (bl-isolated frags links results struts kidbuf
+                                             boxes kids facts cands model flts
+                                             brk lines tokens intr heights kb
+                                             inner (- room y) -1 (bk-type-page)
+                                             mode dir)]
+                    (if (!= (fr-at frags ig (ff-break)) (fr-complete))
+                      (do (cells-set kidbuf at ig)
+                          (cells-drop kidbuf (+ at 3))
+                          (return (bl-col-child boxes kids box kb))))
+                    (cells-drop frags imark-f)
+                    (cells-drop links imark-l)
+                    (cells-drop results imark-r))))
               (if (> (+ (+ y sz) me) room)
                 (do (comment "One starting at or past the room goes whole.")
                     (if (and (> v 0) (>= y room))
@@ -5073,10 +5243,12 @@
         ^I32 emark-r (cells-len results)
         ^I32 gap (bm-at model box (bm-col-gap))
         ^I32 eis (lu-clamp (bm-at model box (bm-edges-inline-start)))
-        ^I32 ebs (lu-clamp (bm-at model box (bm-edges-block-start)))
         ^I32 ebe (lu-clamp (bm-at model box (bm-edges-block-end)))
         ^I32 k0 (bl-col-resume tokens boxes box)
         ^I32 cresumed (bl-resumed tokens box)
+        ;; D1414: A CONTINUATION CARRIES NO BLOCK-START EDGE unless the box
+        ;; is cloned (css-break-3 5.4), as a block's and a row's do.
+        ^I32 ebs (bl-edge-start model brk box cresumed)
         ^I32 crev (bl-col-rev-visual model facts tokens boxes box reverse
                                      cresumed)
         ^:mut ^I32 kend n
@@ -5274,6 +5446,8 @@
             ^:mut ^I32 total (+ ebs (+ content ebe))
             ^:mut ^I32 placed count
             ^I32 splits (bl-col-splits model tokens boxes box room kind nl)
+            ^:mut ^I32 fstop -1
+            ^:mut ^I32 fcount count
             ^:mut ^I32 wcons 0]
         (if (>= wbig 0)
           (let [^I32 wb (bl-col-big frags links results struts kidbuf boxes kids
@@ -5294,15 +5468,42 @@
                                              (ff-box))))
               (cells-drop kidbuf (+ kmark (* wcut 3)))
               (set placed wcut)))
+        (comment "D1414: A FORCED BREAK BETWEEN ITEMS (css-flexbox-1 10: in a")
+        (comment "column, a forced break on an item other than the first or")
+        (comment "last applies to the item) cuts the column there whether or")
+        (comment "not it fits; the rows before it are cut at the room as usual.")
         (if (== splits 1)
-          (if (> total room)
+          (if (== reverse 0)
+            (let [^I32 fb (bl-col-forced boxes kids facts model brk frags
+                                         kidbuf kmark count kind room)]
+              (if (> fb 0)
+                (do (set fstop (bl-col-child boxes kids box
+                                             (fr-at frags (cells-at kidbuf (+ kmark (* fb 3)))
+                                                    (ff-box))))
+                    (cells-drop kidbuf (+ kmark (* fb 3)))
+                    (set placed fb)
+                    (set fcount fb)
+                    (set total (+ (bl-col-extent frags model kidbuf kmark fb)
+                                  (bl-edge-end model brk box fstop))))))))
+        (if (== splits 1)
+          (if (or (> total room)
+                  (and (== reverse 0)
+                       (== (bl-col-any-inner boxes kids facts brk frags kidbuf kmark fcount room) 1)))
             (do (set stop (bl-col-split frags links results struts kidbuf boxes
                                         kids facts cands model flts brk lines
-                                        tokens intr heights box inner kmark count
+                                        tokens intr heights box inner kmark fcount
                                         room mode dir reverse))
                 (if (!= stop (fr-complete))
-                  (do (set total room)
-                      (set placed (quot (- (cells-len kidbuf) kmark) 3)))))))
+                  (do (set placed (quot (- (cells-len kidbuf) kmark) 3))
+                      (comment "D1414: cut by a forced break inside an item")
+                      (comment "that fits, the fragment ends at that item.")
+                      (if (> total room)
+                        (set total room)
+                        (set total (+ (bl-col-extent frags model kidbuf kmark placed)
+                                      (bl-edge-end model brk box stop)))))))))
+        (if (>= fstop 0)
+          (if (== stop (fr-complete))
+            (set stop fstop)))
         (let [^I32 span (bl-flush links kidbuf kmark frags facts box isize)
               ^I32 frag (bl-fragment model facts frags box isize total mode span
                                  placed (fr-no-baseline) (fr-no-baseline)
@@ -5968,6 +6169,29 @@
       (set y (+ y (cells-at cands (+ nrows r)))))
     (return y)))
 
+;; D1414: A GRID ITEM'S `auto` MARGINS IN THE BLOCK AXIS (css-grid-2 11.2,
+;; css-align-3 6.1) take its area's spare room before `align-self` does: an
+;; item with one is not stretched, both centre it, one alone pushes it from
+;; that side, and a negative spare is nought (the item sits at the start).
+(defn ^I32 bl-grid-block-align [^Cells model ^I32 kq]
+  (comment "The item's `align-self` as its auto block margins make it.")
+  (let [^I32 s (sz-is-auto (bm-at model kq (bm-margin-block-start)))
+        ^I32 e (sz-is-auto (bm-at model kq (bm-margin-block-end)))]
+    (if (== (+ s e) 2) (return (ca-center)))
+    (if (== s 1) (return (ca-flex-end)))
+    (if (== e 1) (return (ca-flex-start)))
+    (return (bm-at model kq (bm-align-self)))))
+
+(defn ^I32 bl-grid-block-shift [^Cells model ^I32 kq ^I32 al ^I32 spare]
+  (comment "How far down its area the item sits for alignment `al`.")
+  (if (< spare 0)
+    (if (> (+ (sz-is-auto (bm-at model kq (bm-margin-block-start)))
+              (sz-is-auto (bm-at model kq (bm-margin-block-end)))) 0)
+      (return 0)))
+  (if (== al (ca-flex-end)) (return spare))
+  (if (== al (ca-center)) (return (quot spare 2)))
+  (return 0))
+
 (defn ^I32 bl-sub-place [^:mut ^Cells frags ^:mut ^Cells links ^Cells model
                          ^Cells facts ^Cells cands ^I32 nrows ^I32 gtab
                          ^I32 gexp ^I32 rgap ^I32 kb ^I32 f ^I32 row ^I32 rows]
@@ -5999,17 +6223,14 @@
                     (set rbot (- rbot (+ (bm-at model kb (bm-edges-block-end))
                                          (bl-margin (bm-at model kb (bm-margin-block-end)))))))
                   (let [^I32 area (- rbot rtop)
-                        ^I32 al (bm-at model kc (bm-align-self))
+                        ^I32 al (bl-grid-block-align model kc)
                         ^:mut ^I32 y (+ rtop top)]
                     (if (== al (ca-stretch))
                       (if (== (af-at facts kc (af-height-auto)) 1)
                         (cells-set frags (+ (* cf (fr-stride)) (ff-block-size))
                                    (- area (+ top bot)))))
                     (let [^I32 spare (- area (+ (fr-at frags cf (ff-block-size)) (+ top bot)))]
-                      (if (== al (ca-flex-end))
-                        (set y (+ y spare)))
-                      (if (== al (ca-center))
-                        (set y (+ y (quot spare 2)))))
+                      (set y (+ y (bl-grid-block-shift model kc al spare))))
                     (cells-set links (+ (* (+ first j) (fl-stride)) 2) y))))))
           (set j (+ j 1))))
     (return 0)))
@@ -6508,20 +6729,18 @@
               (while (< j rows)
                 (do (set area (+ area (cells-at cands (+ row j))))
                     (set j (+ j 1))))
-              (if (== (bm-at model kq (bm-align-self)) (ca-stretch))
+              (if (== (bl-grid-block-align model kq) (ca-stretch))
                 (if (== (af-at facts kq (af-height-auto)) 1)
                   (cells-set frags (+ (* fq (fr-stride)) (ff-block-size))
                              (- area (+ top bot)))))
               (comment "AND ANY OTHER `align-self` (D963) moves the item in")
               (comment "its area -- the space its margin box leaves, all of")
-              (comment "it for `end` and half for `center`.")
+              (comment "it for `end` and half for `center` -- as its `auto`")
+              (comment "block margins do first (D1414).")
               (let [^I32 spare (- area (+ (fr-at frags fq (ff-block-size))
                                           (+ top bot)))
-                    ^I32 al (bm-at model kq (bm-align-self))]
-                (if (== al (ca-flex-end))
-                  (set y (+ y spare)))
-                (if (== al (ca-center))
-                  (set y (+ y (quot spare 2)))))
+                    ^I32 al (bl-grid-block-align model kq)]
+                (set y (+ y (bl-grid-block-shift model kq al spare))))
               (cells-set kidbuf (+ (+ ibase (* q 3)) 1)
                          (+ eis (+ (bl-grid-cell model box kq (bm-grid-x))
                                    (bl-margin (bm-at model kq

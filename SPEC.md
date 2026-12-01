@@ -983,7 +983,21 @@ This stage owns:
   container's `align-items`/`justify-items`. A flexed or stretched item that
   is itself a flex container with an `auto` height is laid out again at its
   final size, which is definite (css-flexbox-1 §9.8, D1255), in a wrapping
-  row's page window as in a whole container (D1264).
+  row's page window as in a whole container (D1264). **A stretched item of a
+  single-line row with a definite block size is definite too (§9.8 item 1,
+  D1414)**: its content box -- the container's inner block size less its
+  margins and edges, clamped -- is what its children's percentage heights
+  resolve against (the item's own size cell stays `auto`; layout stretches
+  it as before). An item of a container whose block size is `auto` is not
+  made definite by its line's size (§9.4 step 11's relayout), and a wrapping
+  row's is not either. **In a wrapping column only an item whose width is
+  `auto` is widened to its line (§9.4 step 11, D1414)**: one with a definite
+  or percentage width keeps it (the line's start, `stretch` acting as
+  `flex-start`). **A grid item's `auto` margins (css-grid-2 §11.2, D1414)**
+  take its area's room before `justify-self`/`align-self` do, in both axes:
+  an item with one is not stretched (its `auto` width is fit-content), two
+  centre it, one alone pushes it from that side, and where the area is too
+  small they are nought.
 * **The viewport is the first page's page area, and the three viewport-unit
   families are one.** `vw` and friends resolve against the page area of the
   first page of the projection (css-values-4 §6.1.2, css-page-3 §3: its edges
@@ -2163,7 +2177,20 @@ from there, content-sized (its `height` and `min-height` were the first
 fragment's to consume); one whose first item cannot break moves whole, and
 where no page holds that item either, the item alone is sliced (css-break-3
 §4.4), the column's token its index, the next page showing it from the band's
-end and the items after it fragmenting as usual (D1351). A
+end and the items after it fragmenting as usual (D1351). A forced break
+between two of its items -- the later one's `break-before` or the earlier
+one's `break-after`, as its line reads them (a nested flex container's
+first or last items' included) -- cuts it there whether it fits or not
+(css-flexbox-1 §10, D1414): the fragment ends at the last item kept, its
+block-end edge only under `box-decoration-break: clone`, and items before
+the break that pass the room are cut at the room as above; a continuation
+carries no block-start edge unless cloned (css-break-3 §5.4, as a block
+does). BREAK PROPAGATION INTO A FLEX CONTAINER (§10, D1414): an unreversed
+column's first item's `break-before` and last item's `break-after`, every
+item's of a single-line row (all are on its first and last line), and a
+wrapping row's first item's `break-before` and last item's `break-after`
+are its own (css-break-3 §3.1.1's propagation), so they break before or
+after it; a `column-reverse` and a `wrap-reverse` row stay exempt. A
 `column-reverse` container is cut the same way in visual order -- the
 unfragmented picture cut where the page ends, its continuation laying out
 the children up to the cut one, its visually first item (its last child)

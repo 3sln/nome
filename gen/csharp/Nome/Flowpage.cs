@@ -445,7 +445,7 @@ public static class Flowpage {
                 }
                 k += 1;
             }
-            nome.Port.CellsSet(@out, row + Blocklayout.BmBorderBox(), flags);
+            nome.Port.CellsSet(@out, row + Blocklayout.BmBorderBox(), (flags - (flags & 512)) + (Blocklayout.BmAt(source, b, Blocklayout.BmBorderBox()) & 512));
             b += 1;
         }
         return 0;
