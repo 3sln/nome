@@ -55,6 +55,26 @@ pub fn pcx_rule_spec(mut sels: &mut crate::port::Cells, b: &[u8], toks: &mut cra
     }
     return pcx_spec(sels, i);
 }
+pub fn pcx_cond_spec() -> i32 {
+    return 16777216;
+}
+pub fn pcx_rule_spec_cond(mut sels: &mut crate::port::Cells, mut nths: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, rules: &mut crate::port::Cells, r: i32, pb: &[u8], pfrom: i32, pto: i32, first: i32, blank: i32, left: i32, right: i32, cpg: &mut crate::port::Cells, want: i32) -> i32 {
+    // D1421: `pcx-rule-spec` for the rule's `:nth()` selectors filed
+    // under condition `want` (`nome.pagesel`'s `pm-best-cond`): the
+    // specificity they match with on a page where it holds, or -1.
+    let n: i32 = pm_compile_nth(b, toks, rule_at(rules, r, rf_prelude()), rule_at(rules, r, rf_prelude_end()), sels, nths);
+    if n <= 0 {
+        return -1;
+    }
+    if crate::port::cells_len(nths) == 0 {
+        return -1;
+    }
+    let i: i32 = pm_best_cond(cpg, b, sels, nths, pb, pfrom, pto, first, blank, left, right, want);
+    if i < 0 {
+        return -1;
+    }
+    return pcx_spec(sels, i);
+}
 pub(crate) fn pcx_fold(c: i32) -> i32 {
     // ASCII case folding, which every name in this file is compared
     // under: an at-keyword and a keyword are both case-insensitive.
@@ -616,7 +636,15 @@ pub(crate) fn pcx_add_boxes(mut cand: &mut crate::port::Cells, rules: &mut crate
     }
     return n;
 }
-pub fn pcx_collect_in(mut cand: &mut crate::port::Cells, rules: &mut crate::port::Cells, decls: &mut crate::port::Cells, mut sels: &mut crate::port::Cells, owner: &mut crate::port::Cells, ord: &mut crate::port::Cells, applies: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, pb: &[u8], pfrom: i32, pto: i32, first: i32, blank: i32, left: i32, right: i32, which: i32, origin: i32, r#box: i32) -> i32 {
+pub(crate) fn pcx_add_rule(mut cand: &mut crate::port::Cells, rules: &mut crate::port::Cells, decls: &mut crate::port::Cells, owner: &mut crate::port::Cells, ord: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, r: i32, which: i32, origin: i32, spec: i32, r#box: i32) -> i32 {
+    // One matching page rule's declarations for `box` (its own when
+    // negative) at `spec`. Answers how many were added.
+    if r#box < 0 {
+        return pcx_add(cand, decls, rule_at(rules, r, rf_first_decl()), which, origin, spec, ly_slot(ord, crate::port::cells_at(owner, r)));
+    }
+    return pcx_add_boxes(cand, rules, decls, owner, ord, b, toks, r, which, origin, spec, r#box);
+}
+pub fn pcx_collect_cond(mut cand: &mut crate::port::Cells, rules: &mut crate::port::Cells, decls: &mut crate::port::Cells, mut sels: &mut crate::port::Cells, owner: &mut crate::port::Cells, ord: &mut crate::port::Cells, applies: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, pb: &[u8], pfrom: i32, pto: i32, first: i32, blank: i32, left: i32, right: i32, which: i32, origin: i32, r#box: i32, cpg: &mut crate::port::Cells, ncond: i32) -> i32 {
     // Every declaration of this sheet that applies to one PAGE in one
     // context, appended to the candidate arena: the PAGE BOX's own when
     // `box` is negative, and one of the sixteen margin boxes otherwise.
@@ -637,7 +665,16 @@ pub fn pcx_collect_in(mut cand: &mut crate::port::Cells, rules: &mut crate::port
     // from the page rule to its children, and only the LAYER is read off
     // the child itself -- which is the same layer, and is read there
     // because that is where `nome.layers` writes it.
+    // 
+    // D1421: AND EACH OF `conds` `:nth()` CONDITIONS (`cpg`'s, see
+    // `nome.pagesel`) a rule's selectors are filed under adds the
+    // rule's declarations once more, their specificity carrying the
+    // condition above `pcx-cond-spec` -- IN THE RULE'S OWN PLACE, so
+    // order of appearance, which is the row index, is still the
+    // document's. The caller takes the condition back off before any
+    // cascade compares them (`nome.cascadeloop`'s `cw-page-push`).
     let n: i32 = rule_count(rules);
+    let nths: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut added: i32 = 0;
     if n <= 0 {
         return 0;
@@ -648,12 +685,16 @@ pub fn pcx_collect_in(mut cand: &mut crate::port::Cells, rules: &mut crate::port
             if rule_at(rules, r, rf_kind()) == rk_at() {
                 if at_is_page(b, toks, rule_at(rules, r, rf_name())) == 1 {
                     let spec: i32 = pcx_rule_spec(sels, b, toks, rules, r, pb, pfrom, pto, first, blank, left, right);
+                    let mut c: i32 = 0;
                     if spec >= 0 {
-                        if r#box < 0 {
-                            added += pcx_add(cand, decls, rule_at(rules, r, rf_first_decl()), which, origin, spec, ly_slot(ord, crate::port::cells_at(owner, r)));
-                        } else {
-                            added += pcx_add_boxes(cand, rules, decls, owner, ord, b, toks, r, which, origin, spec, r#box);
+                        added += pcx_add_rule(cand, rules, decls, owner, ord, b, toks, r, which, origin, spec, r#box);
+                    }
+                    while c < ncond {
+                        let cs: i32 = pcx_rule_spec_cond(sels, nths, b, toks, rules, r, pb, pfrom, pto, first, blank, left, right, cpg, c);
+                        if cs >= 0 {
+                            added += pcx_add_rule(cand, rules, decls, owner, ord, b, toks, r, which, origin, cs + ((c + 1) * pcx_cond_spec()), r#box);
                         }
+                        c += 1;
                     }
                 }
             }
@@ -661,6 +702,10 @@ pub fn pcx_collect_in(mut cand: &mut crate::port::Cells, rules: &mut crate::port
         r = next_in_tree(rules, r);
     }
     return added;
+}
+pub fn pcx_collect_in(mut cand: &mut crate::port::Cells, rules: &mut crate::port::Cells, decls: &mut crate::port::Cells, mut sels: &mut crate::port::Cells, owner: &mut crate::port::Cells, ord: &mut crate::port::Cells, applies: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, pb: &[u8], pfrom: i32, pto: i32, first: i32, blank: i32, left: i32, right: i32, which: i32, origin: i32, r#box: i32) -> i32 {
+    // `pcx-collect-cond` with no `:nth()` conditions.
+    return pcx_collect_cond(cand, rules, decls, sels, owner, ord, applies, b, toks, pb, pfrom, pto, first, blank, left, right, which, origin, r#box, &mut crate::port::Cells::new(), 0);
 }
 pub fn pcx_collect(mut cand: &mut crate::port::Cells, rules: &mut crate::port::Cells, decls: &mut crate::port::Cells, mut sels: &mut crate::port::Cells, owner: &mut crate::port::Cells, ord: &mut crate::port::Cells, applies: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, pb: &[u8], pfrom: i32, pto: i32, first: i32, blank: i32, left: i32, right: i32, which: i32, origin: i32) -> i32 {
     // The PAGE BOX's own context, which is what a caller with no margin

@@ -355,11 +355,16 @@ public static class Projloop {
         }
         return read;
     }
-    public static int PjFlow(nome.Port.Cells notes, nome.Port.Cells style) {
+    public static int PjFlow(nome.Port.Cells notes, nome.Port.Cells style, nome.Port.Cells cpg) {
         // Whether a projection takes the footnote/named-page path: a
-        // footnote, or a declared `page` (CD13, css-page-3 8.1). Every
-        // other document keeps the ordinary path and its bytes.
+        // footnote, a declared `page` (CD13, css-page-3 8.1), or an
+        // `@page` rule with `:nth()` (D1421), whose pages are told apart
+        // only page by page. Every other document keeps the ordinary path
+        // and its bytes.
         if (Footnote.FnRecordCount(notes) > 0) {
+            return 1;
+        }
+        if (Pagesel.PmNthConds(cpg) > 0) {
             return 1;
         }
         return Flowpage.FgDeclared(style);
@@ -397,7 +402,7 @@ public static class Projloop {
         }
         return 0;
     }
-    public static int PjPageGeometry(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells pgen, nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells style, nome.Port.Cells sindex, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Cells brk, nome.Port.Cells notes, nome.Port.Bytes ptext, nome.Port.Cells pnames, nome.Port.Cells pused, nome.Port.Cells pcache, nome.Port.Cells geo, int broot, int inline, int firstRoom, int nextRoom, int mode, int dir, int root) {
+    public static int PjPageGeometry(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells pgen, nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells style, nome.Port.Cells sindex, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Cells brk, nome.Port.Cells notes, nome.Port.Bytes ptext, nome.Port.Cells pnames, nome.Port.Cells pused, nome.Port.Cells pcache, nome.Port.Cells pgroups, nome.Port.Cells geo, int broot, int inline, int firstRoom, int nextRoom, int mode, int dir, int root) {
         // The page geometry rows a projection takes (D1124): the break
         // values, carried to where they can happen (D1068: a first child's
         // `break-before` and a last child's `break-after` are its
@@ -413,10 +418,14 @@ public static class Projloop {
         PjMediumBox(inline, firstRoom, mode, mbox);
         Layoutbreak.LbFill(boxes, kids, nodes, t, rows, brk);
         Footflow.FlInit(boxes, nodes, text, pgen, t, rows, facts, notes);
-        flow = PjFlow(notes, style);
+        flow = PjFlow(notes, style, cpg);
         Layoutbreak.LbBlankBlocks(boxes, kids, nodes, text, t, rows, blank);
+        nome.Port.CellsDrop(pgroups, 0);
         if (flow == 1) {
             Flowpage.FgInit(boxes, kids, nodes, facts, style, sindex, cnames, ctext, cdt, cdx, cdb, blank, ptext, pnames, pused);
+            // D1421: the page groups, from each element's OWN break,
+            // before `fg-breaks` adds those a change of name forces.
+            Flowpage.FgGroupsInit(cpg, boxes, brk, pnames, root, nome.Port.CellsAt(mbox, 0), nome.Port.CellsAt(mbox, 1), inline, firstRoom, nextRoom, pgroups);
             Flowpage.FgBreaks(boxes, kids, nome.Port.BytesBlob(ptext), pnames, pused, brk);
         }
         Round.RdPropagateBreaks(boxes, kids, facts, model, broot, blank, brk);
@@ -430,6 +439,21 @@ public static class Projloop {
             if (flow == 1) {
                 pfirst = Flowpage.FgFirst(cpg, boxes, kids, nome.Port.BytesBlob(ptext), pnames, pused, broot);
                 Flowpage.FgRootGeo(pcache, pfirst, geo);
+                // D1421: the first page's own row, when `:nth()`
+                // conditions hold on it -- its area is the
+                // viewport, as a `:first` page's is.
+                if (nome.Port.CellsLen(pgroups) > 0) {
+                    int v0 = Flowpage.FgNthName(cpg, boxes, kids, nome.Port.BytesBlob(ptext), pnames, nome.Port.NewCells(), nome.Port.NewCells(), broot, pgroups, nome.Port.NewCells(), 0, 1, pfirst);
+                    nome.Port.Cells g0 = nome.Port.NewCells();
+                    int c0 = 0;
+                    if (v0 != pfirst) {
+                        Flowpage.FgVgeo(cpg, cdt, cdx, cdb, pgroups, mode, dir, prog, v0, g0);
+                        while (c0 < Pagectx.PcxGeoStride()) {
+                            nome.Port.CellsSet(geo, c0, nome.Port.CellsAt(g0, c0));
+                            c0 += 1;
+                        }
+                    }
+                }
             }
         }
         return pfirst;
@@ -468,13 +492,14 @@ public static class Projloop {
         nome.Port.Cells vpnames = nome.Port.NewCells();
         nome.Port.Cells vpused = nome.Port.NewCells();
         nome.Port.Cells vpcache = nome.Port.NewCells();
+        nome.Port.Cells vpgroups = nome.Port.NewCells();
         int c = 0;
         int changed = 0;
         while (c < nome.Port.CellsLen(facts)) {
             nome.Port.CellsPush(vfacts, nome.Port.CellsAt(facts, c));
             c += 1;
         }
-        PjPageGeometry(boxes, kids, nodes, text, t, rows, vfacts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, vbrk, vnotes, vptext, vpnames, vpused, vpcache, vgeo, broot, inline, firstRoom, nextRoom, mode, dir, root);
+        PjPageGeometry(boxes, kids, nodes, text, t, rows, vfacts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, vbrk, vnotes, vptext, vpnames, vpused, vpcache, vpgroups, vgeo, broot, inline, firstRoom, nextRoom, mode, dir, root);
         PjFirstArea(vgeo, mode, varea);
         if ((Cssvalues.VpWidth(vp, vw) != nome.Port.CellsAt(varea, 0)) || (Cssvalues.VpHeight(vp, vh) != nome.Port.CellsAt(varea, 1))) {
             changed = 1;
@@ -860,6 +885,7 @@ public static class Projloop {
         nome.Port.Cells pnames = nome.Port.NewCells();
         nome.Port.Cells pused = nome.Port.NewCells();
         nome.Port.Cells pcache = nome.Port.NewCells();
+        nome.Port.Cells pgroups = nome.Port.NewCells();
         nome.Port.Cells pmetrics = nome.Port.NewCells();
         nome.Port.Cells pframes = nome.Port.NewCells();
         nome.Port.Cells pbudget = nome.Port.NewCells();
@@ -909,13 +935,13 @@ public static class Projloop {
         if (broot >= 0) {
             relem = Boxtree.BxAt(boxes, broot, Boxtree.BfEl());
         }
-        pfirst = PjPageGeometry(boxes, kids, nodes, text, t, rows, facts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, brk, notes, ptext, pnames, pused, pcache, geo, broot, inline, firstRoom, nextRoom, mode, dir, root);
+        pfirst = PjPageGeometry(boxes, kids, nodes, text, t, rows, facts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, brk, notes, ptext, pnames, pused, pcache, pgroups, geo, broot, inline, firstRoom, nextRoom, mode, dir, root);
         if (nome.Port.CellsLen(pcache) > 0) {
             flow = 1;
         }
         int prog = Round.RdProjectionProgression(brk, broot, mode, dir);
         if (flow == 1) {
-            Flowpage.FgMetrics(cpg, cdt, cdx, cdb, pcache, boxes, kids, facts, nodes, nome.Port.BytesBlob(ptext), pnames, pused, t, rows, pfirst, relem, prog, root, vw, vh, mode, pmetrics);
+            Flowpage.FgMetrics(cpg, cdt, cdx, cdb, pcache, boxes, kids, facts, nodes, nome.Port.BytesBlob(ptext), pnames, pused, t, rows, pfirst, relem, prog, root, vw, vh, mode, pgroups, dir, pmetrics);
             pvary = nome.Port.CellsAt(pmetrics, 1);
             pwidth = nome.Port.CellsAt(pmetrics, 0);
         }
@@ -1066,7 +1092,7 @@ public static class Projloop {
             // ROOM, the token it gives back, and again.
             if (flow == 1) {
                 int noteProg = Round.RdProjectionProgression(brk, broot, mode, dir);
-                Footflow.FlRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, cuts, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, footer, flinks, fanchors, funi, praw, pcache, nome.Port.BytesBlob(ptext), pnames, pused, pframes, pbudget, gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, noteProg, broot, inline, nextRoom, mode, dir, atomics, fcalled);
+                Footflow.FlRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, cuts, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, footer, flinks, fanchors, funi, praw, pcache, nome.Port.BytesBlob(ptext), pnames, pused, pgroups, pframes, pbudget, gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, noteProg, broot, inline, nextRoom, mode, dir, atomics, fcalled);
             } else if (sectionRoot >= 0) {
                 Round.RdPrintedFragsReusing(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, nextRoom, mode, dir, sectionRoot, sectionPath, sectionStarts, sectionDirty, sectionRecords, priorSections, priorFrags, priorLinks, priorResults, priorRoots, layoutWork);
                 Round.RdTokenPages(frags, links, pagefrags, pages);

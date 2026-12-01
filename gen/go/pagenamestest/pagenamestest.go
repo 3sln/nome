@@ -4,7 +4,9 @@
 package pagenamestest
 
 import (
+	"nome/csstokens"
 	"nome/pagenames"
+	"nome/pagesel"
 	"nome/port"
 	"testing"
 )
@@ -60,4 +62,57 @@ func TestFootnoteAndMarginContextBanksDoNotAlias(t *testing.T) {
 	port.AssertEq(t, port.CellsAt(out, 0), 67, "the last base margin selector keeps its identity")
 	port.AssertEq(t, port.CellsAt(out, pagenames.PnRow()), 68, "the first base footnote selector is separate")
 	port.AssertEq(t, port.CellsAt(out, 2*pagenames.PnRow()), 71, "the named last footnote selector remains a footnote context")
+}
+
+func TestConditionedCodesAndNameIdsRoundTrip(t *testing.T) {
+	var cpg *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	pagenames.PnIntern(cpg, port.TextBlob("a"), 0, 1)
+	var v2 int32 = pagenames.PnVid(cpg, 1, 2)
+	var v3 int32 = pagenames.PnVid(cpg, 1, 3)
+	var v5 int32 = pagenames.PnVid(cpg, 1, 5)
+	port.AssertEq(t, pagenames.PnCode(pagenames.PnCondCode(75, 3)), 75, "a conditioned code keeps its context")
+	port.AssertEq(t, pagenames.PnCodeCond(pagenames.PnCondCode(75, 3)), 3, "and its condition")
+	port.AssertEq(t, pagenames.PnCodeCond(75), -1, "a plain code has no condition")
+	port.AssertEq(t, pagenames.PnCode(-1144), -1, "a marker row is no candidate")
+	port.AssertEq(t, pagenames.PnVid(cpg, 1, 0), 1, "no condition holds: the id is the name's")
+	port.AssertEq(t, pagenames.PnVidId(cpg, v5), 1, "the name survives the conditions")
+	port.AssertEq(t, pagenames.PnVidMask(cpg, v5), 5, "and the conditions survive the name")
+	candidate(cpg, 3, 10)
+	candidate(cpg, pagenames.PnCondCode(pagenames.PnSpan()+3, 1), 20)
+	candidate(cpg, pagenames.PnCondCode(2, 0), 30)
+	port.AssertEq(t, pagenames.PnContext(cpg, 1, out), 1, "a conditioned row is not read when its condition does not hold")
+	port.AssertEq(t, pagenames.PnContext(cpg, v2, out), 2, "and is when it does")
+	port.AssertEq(t, port.CellsAt(out, pagenames.PnRow()), 3, "under its own context")
+	port.AssertEq(t, port.CellsAt(out, pagenames.PnRow()+1), 21, "with its own facts")
+	port.AssertEq(t, pagenames.PnContext(cpg, v3, out), 3, "an unqualified conditioned row reaches a named page too")
+	port.AssertEq(t, port.CellsAt(out, 2*pagenames.PnRow()), 2, "in the order the arena holds them")
+}
+
+func TestNthConditionsHoldByIndexAndGroup(t *testing.T) {
+	var cpg *port.Cells = port.NewCells()
+	var toks *port.Cells = port.NewCells()
+	var sels *port.Cells = port.NewCells()
+	var nths *port.Cells = port.NewCells()
+	var groups *port.Cells = port.NewCells()
+	var src []byte = port.TextBlob(":nth(2n+1), :nth(1 of ch), ch:nth(2), :nth(1)")
+	var gb []byte = port.TextBlob("ch")
+	csstokens.CssTokenize(toks, src)
+	port.AssertEq(t, pagesel.PmCompileNth(src, toks, 0, port.CellsLen(toks), sels, nths), 4, "four selectors")
+	port.AssertEq(t, pagesel.PmNthIntern(cpg, src, sels, nths, 0), 0, "the first compound is condition 0")
+	port.AssertEq(t, pagesel.PmNthIntern(cpg, src, sels, nths, 1), 1, "the second, 1")
+	port.AssertEq(t, pagesel.PmNthIntern(cpg, src, sels, nths, 2), 2, "the third, 2")
+	port.AssertEq(t, pagesel.PmNthIntern(cpg, src, sels, nths, 0), 0, "an interned compound is found again")
+	port.AssertEq(t, pagesel.PmNthConds(cpg), 3, "three conditions")
+	port.AssertEq(t, pagesel.PmNthMask(cpg, 1, gb, groups), 1, "page 1 in no group: only the odd pages hold")
+	port.AssertEq(t, pagesel.PmNthMask(cpg, 2, gb, groups), 4, "page 2 in no group: ch:nth(2) counts the document")
+	port.CellsPush(groups, 0)
+	port.CellsPush(groups, 2)
+	port.CellsPush(groups, 1)
+	port.AssertEq(t, pagesel.PmNthMask(cpg, 4, gb, groups), 2, "page 4, first of a ch group: of ch holds")
+	port.CellsDrop(groups, 0)
+	port.CellsPush(groups, 0)
+	port.CellsPush(groups, 2)
+	port.CellsPush(groups, 2)
+	port.AssertEq(t, pagesel.PmNthMask(cpg, 3, gb, groups), 5, "page 3, second of its group: odd, and ch:nth(2) in the group")
 }

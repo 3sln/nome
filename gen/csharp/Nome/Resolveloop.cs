@@ -437,7 +437,7 @@ public static class Resolveloop {
         }
         i = 0;
         while (i < n) {
-            int raw = nome.Port.CellsAt(cpg, i * 7);
+            int raw = Pagenames.PnCode(nome.Port.CellsAt(cpg, i * 7));
             if ((raw >= 0) && ((raw % Pagenames.PnSpan()) < (Pagenames.PnSelectors() * 17))) {
                 if (nome.Port.CellsAt(cpg, (i * 7) + 1) == Props.PropBackgroundImage()) {
                     int which = nome.Port.CellsAt(cpg, (i * 7) + 2);

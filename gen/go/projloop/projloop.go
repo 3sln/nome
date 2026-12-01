@@ -31,6 +31,7 @@ import (
 	"nome/pagectx"
 	"nome/pagefloat"
 	"nome/pageref"
+	"nome/pagesel"
 	"nome/pagesize"
 	"nome/pdfdl"
 	"nome/pngread"
@@ -435,11 +436,16 @@ func pjFloatOffsets(boxes *port.Cells, nodes *port.Cells, style *port.Cells, sin
 	return read
 }
 
-func PjFlow(notes *port.Cells, style *port.Cells) int32 {
+func PjFlow(notes *port.Cells, style *port.Cells, cpg *port.Cells) int32 {
 	// Whether a projection takes the footnote/named-page path: a
-	// footnote, or a declared `page` (CD13, css-page-3 8.1). Every
-	// other document keeps the ordinary path and its bytes.
+	// footnote, a declared `page` (CD13, css-page-3 8.1), or an
+	// `@page` rule with `:nth()` (D1421), whose pages are told apart
+	// only page by page. Every other document keeps the ordinary path
+	// and its bytes.
 	if footnote.FnRecordCount(notes) > 0 {
+		return 1
+	}
+	if pagesel.PmNthConds(cpg) > 0 {
 		return 1
 	}
 	return flowpage.FgDeclared(style)
@@ -482,7 +488,7 @@ func pjVaryingBlock(geo *port.Cells, model *port.Cells, facts *port.Cells, mode 
 	return 0
 }
 
-func PjPageGeometry(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.Cells, t []byte, rows *port.Cells, facts *port.Cells, model *port.Cells, pgen *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, style *port.Cells, sindex *port.Cells, cnames *port.Cells, ctext *port.Cells, brk *port.Cells, notes *port.Cells, ptext *port.Bytes, pnames *port.Cells, pused *port.Cells, pcache *port.Cells, geo *port.Cells, broot int32, inline int32, firstRoom int32, nextRoom int32, mode int32, dir int32, root int32) int32 {
+func PjPageGeometry(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.Cells, t []byte, rows *port.Cells, facts *port.Cells, model *port.Cells, pgen *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, style *port.Cells, sindex *port.Cells, cnames *port.Cells, ctext *port.Cells, brk *port.Cells, notes *port.Cells, ptext *port.Bytes, pnames *port.Cells, pused *port.Cells, pcache *port.Cells, pgroups *port.Cells, geo *port.Cells, broot int32, inline int32, firstRoom int32, nextRoom int32, mode int32, dir int32, root int32) int32 {
 	// The page geometry rows a projection takes (D1124): the break
 	// values, carried to where they can happen (D1068: a first child's
 	// `break-before` and a last child's `break-after` are its
@@ -498,10 +504,14 @@ func PjPageGeometry(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text
 	PjMediumBox(inline, firstRoom, mode, mbox)
 	layoutbreak.LbFill(boxes, kids, nodes, t, rows, brk)
 	footflow.FlInit(boxes, nodes, text, pgen, t, rows, facts, notes)
-	flow = PjFlow(notes, style)
+	flow = PjFlow(notes, style, cpg)
 	layoutbreak.LbBlankBlocks(boxes, kids, nodes, text, t, rows, blank)
+	port.CellsDrop(pgroups, 0)
 	if flow == 1 {
 		flowpage.FgInit(boxes, kids, nodes, facts, style, sindex, cnames, ctext, cdt, cdx, cdb, blank, ptext, pnames, pused)
+		// D1421: the page groups, from each element's OWN break,
+		// before `fg-breaks` adds those a change of name forces.
+		flowpage.FgGroupsInit(cpg, boxes, brk, pnames, root, port.CellsAt(mbox, 0), port.CellsAt(mbox, 1), inline, firstRoom, nextRoom, pgroups)
 		flowpage.FgBreaks(boxes, kids, port.BytesBlob(ptext), pnames, pused, brk)
 	}
 	round.RdPropagateBreaks(boxes, kids, facts, model, broot, blank, brk)
@@ -515,6 +525,21 @@ func PjPageGeometry(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text
 		if flow == 1 {
 			pfirst = flowpage.FgFirst(cpg, boxes, kids, port.BytesBlob(ptext), pnames, pused, broot)
 			flowpage.FgRootGeo(pcache, pfirst, geo)
+			// D1421: the first page's own row, when `:nth()`
+			// conditions hold on it -- its area is the
+			// viewport, as a `:first` page's is.
+			if port.CellsLen(pgroups) > 0 {
+				var v0 int32 = flowpage.FgNthName(cpg, boxes, kids, port.BytesBlob(ptext), pnames, port.NewCells(), port.NewCells(), broot, pgroups, port.NewCells(), 0, 1, pfirst)
+				var g0 *port.Cells = port.NewCells()
+				var c0 int32 = 0
+				if v0 != pfirst {
+					flowpage.FgVgeo(cpg, cdt, cdx, cdb, pgroups, mode, dir, prog, v0, g0)
+					for c0 < pagectx.PcxGeoStride() {
+						port.CellsSet(geo, c0, port.CellsAt(g0, c0))
+						c0 += 1
+					}
+				}
+			}
 		}
 	}
 	return pfirst
@@ -556,13 +581,14 @@ func PjViewport(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *po
 	var vpnames *port.Cells = port.NewCells()
 	var vpused *port.Cells = port.NewCells()
 	var vpcache *port.Cells = port.NewCells()
+	var vpgroups *port.Cells = port.NewCells()
 	var c int32 = 0
 	var changed int32 = 0
 	for c < int32(len(factsV)) {
 		port.CellsPush(vfacts, factsV[c])
 		c += 1
 	}
-	PjPageGeometry(boxes, kids, nodes, text, t, rows, vfacts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, vbrk, vnotes, vptext, vpnames, vpused, vpcache, vgeo, broot, inline, firstRoom, nextRoom, mode, dir, root)
+	PjPageGeometry(boxes, kids, nodes, text, t, rows, vfacts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, vbrk, vnotes, vptext, vpnames, vpused, vpcache, vpgroups, vgeo, broot, inline, firstRoom, nextRoom, mode, dir, root)
 	PjFirstArea(vgeo, mode, varea)
 	if (cssvalues.VpWidth(vp, vw) != port.CellsAt(varea, 0)) || (cssvalues.VpHeight(vp, vh) != port.CellsAt(varea, 1)) {
 		changed = 1
@@ -967,6 +993,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	var pnames *port.Cells = port.NewCells()
 	var pused *port.Cells = port.NewCells()
 	var pcache *port.Cells = port.NewCells()
+	var pgroups *port.Cells = port.NewCells()
 	var pmetrics *port.Cells = port.NewCells()
 	var pframes *port.Cells = port.NewCells()
 	var pbudget *port.Cells = port.NewCells()
@@ -1016,13 +1043,13 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	if broot >= 0 {
 		relem = boxtree.BxAt(boxes, broot, boxtree.BfEl())
 	}
-	pfirst = PjPageGeometry(boxes, kids, nodes, text, t, rows, facts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, brk, notes, ptext, pnames, pused, pcache, geo, broot, inline, firstRoom, nextRoom, mode, dir, root)
+	pfirst = PjPageGeometry(boxes, kids, nodes, text, t, rows, facts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, brk, notes, ptext, pnames, pused, pcache, pgroups, geo, broot, inline, firstRoom, nextRoom, mode, dir, root)
 	if port.CellsLen(pcache) > 0 {
 		flow = 1
 	}
 	var prog int32 = round.RdProjectionProgression(brk, broot, mode, dir)
 	if flow == 1 {
-		flowpage.FgMetrics(cpg, cdt, cdx, cdb, pcache, boxes, kids, facts, nodes, port.BytesBlob(ptext), pnames, pused, t, rows, pfirst, relem, prog, root, vw, vh, mode, pmetrics)
+		flowpage.FgMetrics(cpg, cdt, cdx, cdb, pcache, boxes, kids, facts, nodes, port.BytesBlob(ptext), pnames, pused, t, rows, pfirst, relem, prog, root, vw, vh, mode, pgroups, dir, pmetrics)
 		pvary = port.CellsAt(pmetrics, 1)
 		pwidth = port.CellsAt(pmetrics, 0)
 	}
@@ -1173,7 +1200,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		// ROOM, the token it gives back, and again.
 		if flow == 1 {
 			var noteProg int32 = round.RdProjectionProgression(brk, broot, mode, dir)
-			footflow.FlRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, cuts, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, footer, flinks, fanchors, funi, praw, pcache, port.BytesBlob(ptext), pnames, pused, pframes, pbudget, gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, noteProg, broot, inline, nextRoom, mode, dir, atomics, fcalled)
+			footflow.FlRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, cuts, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, footer, flinks, fanchors, funi, praw, pcache, port.BytesBlob(ptext), pnames, pused, pgroups, pframes, pbudget, gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, noteProg, broot, inline, nextRoom, mode, dir, atomics, fcalled)
 		} else if sectionRoot >= 0 {
 			round.RdPrintedFragsReusing(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, nextRoom, mode, dir, sectionRoot, sectionPath, sectionStarts, sectionDirty, sectionRecords, priorSections, priorFrags, priorLinks, priorResults, priorRoots, layoutWork)
 			round.RdTokenPages(frags, links, pagefrags, pages)

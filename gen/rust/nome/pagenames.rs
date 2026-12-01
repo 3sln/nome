@@ -79,19 +79,22 @@ pub fn pn_sheet(mut cpg: &mut crate::port::Cells, rules: &mut crate::port::Cells
         return 0;
     }
     let sels: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let nths: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut r: i32 = rule_at(rules, 0, rf_first_kid());
     let mut pages: i32 = 0;
     while r >= 0 {
         if cd_applies(applies, r) == 1 {
             if rule_at(rules, r, rf_kind()) == rk_at() {
                 if at_is_page(b, toks, rule_at(rules, r, rf_name())) == 1 {
-                    let count: i32 = pm_compile(b, toks, rule_at(rules, r, rf_prelude()), rule_at(rules, r, rf_prelude_end()), sels);
+                    let count: i32 = pm_compile_nth(b, toks, rule_at(rules, r, rf_prelude()), rule_at(rules, r, rf_prelude_end()), sels, nths);
                     let mut i: i32 = 0;
                     pages += 1;
                     while i < count {
                         if pm_name_start(sels, i) >= 0 {
                             pn_intern(cpg, b, pm_name_start(sels, i), pm_name_end(sels, i));
                         }
+                        // D1421: and its `:nth()` condition, if any.
+                        pm_nth_intern(cpg, b, sels, nths, i);
                         i += 1;
                     }
                 }
@@ -101,13 +104,89 @@ pub fn pn_sheet(mut cpg: &mut crate::port::Cells, rules: &mut crate::port::Cells
     }
     return pages;
 }
-pub fn pn_context(cpg: &mut crate::port::Cells, id: i32, mut out: &mut crate::port::Cells) -> i32 {
+pub fn pn_cond_base() -> i32 {
+    return 16777216;
+}
+pub fn pn_vid_span() -> i32 {
+    return 32768;
+}
+pub fn pn_cond_code(code: i32, cond: i32) -> i32 {
+    return 0 - (pn_cond_base() + ((code * 32) + cond));
+}
+pub fn pn_code(raw: i32) -> i32 {
+    // A candidate's context, conditioned or not; -1 for a marker row.
+    if raw >= 0 {
+        return raw;
+    }
+    if raw <= (0 - pn_cond_base()) {
+        return ((0 - raw) - pn_cond_base()) / 32;
+    }
+    return -1;
+}
+pub fn pn_code_cond(raw: i32) -> i32 {
+    // A conditioned candidate's condition, else -1.
+    if raw <= (0 - pn_cond_base()) {
+        return ((0 - raw) - pn_cond_base()) % 32;
+    }
+    return -1;
+}
+pub fn pn_has_bit(mask: i32, bit: i32) -> i32 {
+    let mut m: i32 = mask;
+    let mut k: i32 = 0;
+    while k < bit {
+        m = m / 2;
+        k += 1;
+    }
+    return m % 2;
+}
+pub fn pn_vid(cpg: &mut crate::port::Cells, id: i32, mask: i32) -> i32 {
+    // A page's name id with the conditions that hold on it.
+    if mask == 0 {
+        return id;
+    }
+    if id >= pn_vid_span() {
+        return id;
+    }
+    if pn_count(cpg) >= pn_vid_span() {
+        return id;
+    }
+    return id + (mask * pn_vid_span());
+}
+pub fn pn_vid_id(cpg: &mut crate::port::Cells, vid: i32) -> i32 {
+    // The bank a page's name id reads.
+    if vid < pn_vid_span() {
+        return vid;
+    }
+    if pn_count(cpg) >= pn_vid_span() {
+        return vid;
+    }
+    return vid % pn_vid_span();
+}
+pub fn pn_vid_mask(cpg: &mut crate::port::Cells, vid: i32) -> i32 {
+    if vid < pn_vid_span() {
+        return 0;
+    }
+    if pn_count(cpg) >= pn_vid_span() {
+        return 0;
+    }
+    return vid / pn_vid_span();
+}
+pub fn pn_context(cpg: &mut crate::port::Cells, vid: i32, mut out: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(out, 0);
+    let id: i32 = pn_vid_id(cpg, vid);
+    let mask: i32 = pn_vid_mask(cpg, vid);
     let offset: i32 = id * pn_span();
     let mut at: i32 = 0;
     while at < crate::port::cells_len(cpg) {
-        let code: i32 = crate::port::cells_at(cpg, at);
+        let mut code: i32 = crate::port::cells_at(cpg, at);
         let mut normalized: i32 = -1;
+        // D1421: a conditioned row counts as its context's when
+        // the page's mask says its condition holds.
+        if (mask != 0) && (code <= (0 - pn_cond_base())) {
+            if pn_has_bit(mask, pn_code_cond(code)) == 1 {
+                code = pn_code(code);
+            }
+        }
         if (code >= 0) && (code < pn_span()) {
             normalized = code;
         }

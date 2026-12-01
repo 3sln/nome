@@ -30,7 +30,7 @@
 ;; selector's -- which §4.4 says by example rather than by rule, and the example
 ;; is in the corpus.
 (ns nome.pagectx
-  (:require [nome.lang :refer [I32 Blob Cells]]
+  (:require [nome.lang :refer [I32 Blob Cells new-cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop cells-set]]
             [nome.sheet :refer [rule-count rule-at rf-kind rf-first-kid
                                 rf-first-decl rf-prelude rf-prelude-end
@@ -41,7 +41,8 @@
                                   cf-prop cf-decl]]
             [nome.conds :refer [cd-applies]]
             [nome.layers :refer [ly-slot]]
-            [nome.pagesel :refer [pm-f pm-g pm-h pm-compile pm-best]]
+            [nome.pagesel :refer [pm-f pm-g pm-h pm-compile pm-best
+                                  pm-compile-nth pm-best-cond]]
             [nome.csstokens :refer [ct-ident ct-whitespace ct-comment
                                     ct-function ct-lparen ct-rparen
                                     ct-number
@@ -97,6 +98,28 @@
     (if (== n 0)
       (return 0))
     (let [^I32 i (pm-best b sels pb pfrom pto first blank left right)]
+      (if (< i 0)
+        (return -1))
+      (return (pcx-spec sels i)))))
+
+(defn ^:pub ^I32 pcx-cond-spec [] (return 16777216))
+
+(defn ^:pub ^I32 pcx-rule-spec-cond [^:mut ^Cells sels ^:mut ^Cells nths
+                                     ^Blob b ^Cells toks ^Cells rules ^I32 r
+                                     ^Blob pb ^I32 pfrom ^I32 pto
+                                     ^I32 first ^I32 blank ^I32 left ^I32 right
+                                     ^Cells cpg ^I32 want]
+  (comment "D1421: `pcx-rule-spec` for the rule's `:nth()` selectors filed")
+  (comment "under condition `want` (`nome.pagesel`'s `pm-best-cond`): the")
+  (comment "specificity they match with on a page where it holds, or -1.")
+  (let [^I32 n (pm-compile-nth b toks (rule-at rules r (rf-prelude))
+                               (rule-at rules r (rf-prelude-end)) sels nths)]
+    (if (<= n 0)
+      (return -1))
+    (if (== (cells-len nths) 0)
+      (return -1))
+    (let [^I32 i (pm-best-cond cpg b sels nths pb pfrom pto first blank left
+                               right want)]
       (if (< i 0)
         (return -1))
       (return (pcx-spec sels i)))))
@@ -410,12 +433,24 @@
           (set k (rule-at rules k (rf-next)))))
     (return n)))
 
-(defn ^:pub ^I32 pcx-collect-in [^:mut ^Cells cand ^Cells rules ^Cells decls
-                                 ^:mut ^Cells sels ^Cells owner ^Cells ord
-                                 ^Cells applies ^Blob b ^Cells toks
-                                 ^Blob pb ^I32 pfrom ^I32 pto
-                                 ^I32 first ^I32 blank ^I32 left ^I32 right
-                                 ^I32 which ^I32 origin ^I32 box]
+(defn ^I32 pcx-add-rule [^:mut ^Cells cand ^Cells rules ^Cells decls
+                        ^Cells owner ^Cells ord ^Blob b ^Cells toks ^I32 r
+                        ^I32 which ^I32 origin ^I32 spec ^I32 box]
+  (comment "One matching page rule's declarations for `box` (its own when")
+  (comment "negative) at `spec`. Answers how many were added.")
+  (if (< box 0)
+    (return (pcx-add cand decls (rule-at rules r (rf-first-decl)) which origin
+                     spec (ly-slot ord (cells-at owner r)))))
+  (return (pcx-add-boxes cand rules decls owner ord b toks r which origin spec
+                         box)))
+
+(defn ^:pub ^I32 pcx-collect-cond [^:mut ^Cells cand ^Cells rules ^Cells decls
+                                   ^:mut ^Cells sels ^Cells owner ^Cells ord
+                                   ^Cells applies ^Blob b ^Cells toks
+                                   ^Blob pb ^I32 pfrom ^I32 pto
+                                   ^I32 first ^I32 blank ^I32 left ^I32 right
+                                   ^I32 which ^I32 origin ^I32 box
+                                   ^Cells cpg ^I32 ncond]
   (comment "Every declaration of this sheet that applies to one PAGE in one")
   (comment "context, appended to the candidate arena: the PAGE BOX's own when")
   (comment "`box` is negative, and one of the sixteen margin boxes otherwise.")
@@ -436,7 +471,16 @@
   (comment "from the page rule to its children, and only the LAYER is read off")
   (comment "the child itself -- which is the same layer, and is read there")
   (comment "because that is where `nome.layers` writes it.")
+  (comment "")
+  (comment "D1421: AND EACH OF `conds` `:nth()` CONDITIONS (`cpg`'s, see")
+  (comment "`nome.pagesel`) a rule's selectors are filed under adds the")
+  (comment "rule's declarations once more, their specificity carrying the")
+  (comment "condition above `pcx-cond-spec` -- IN THE RULE'S OWN PLACE, so")
+  (comment "order of appearance, which is the row index, is still the")
+  (comment "document's. The caller takes the condition back off before any")
+  (comment "cascade compares them (`nome.cascadeloop`'s `cw-page-push`).")
   (let [^I32 n (rule-count rules)
+        ^Cells nths (new-cells)
         ^:mut ^I32 added 0]
     (if (<= n 0)
       (return 0))
@@ -446,22 +490,38 @@
               (if (== (rule-at rules r (rf-kind)) (rk-at))
                 (if (== (at-is-page b toks (rule-at rules r (rf-name))) 1)
                   (let [^I32 spec (pcx-rule-spec sels b toks rules r pb pfrom
-                                                 pto first blank left right)]
+                                                 pto first blank left right)
+                        ^:mut ^I32 c 0]
                     (if (>= spec 0)
-                      (if (< box 0)
-                        (set added
-                             (+ added
-                                (pcx-add cand decls
-                                         (rule-at rules r (rf-first-decl))
-                                         which origin spec
-                                         (ly-slot ord (cells-at owner r)))))
-                        (set added
-                             (+ added
-                                (pcx-add-boxes cand rules decls owner ord
-                                               b toks r which origin
-                                               spec box)))))))))
+                      (set added (+ added (pcx-add-rule cand rules decls owner
+                                                        ord b toks r which
+                                                        origin spec box))))
+                    (while (< c ncond)
+                      (let [^I32 cs (pcx-rule-spec-cond sels nths b toks rules
+                                                        r pb pfrom pto first
+                                                        blank left right cpg c)]
+                        (if (>= cs 0)
+                          (set added
+                               (+ added
+                                  (pcx-add-rule cand rules decls owner ord b
+                                                toks r which origin
+                                                (+ cs (* (+ c 1)
+                                                         (pcx-cond-spec)))
+                                                box))))
+                        (set c (+ c 1))))))))
             (set r (next-in-tree rules r)))))
     (return added)))
+
+(defn ^:pub ^I32 pcx-collect-in [^:mut ^Cells cand ^Cells rules ^Cells decls
+                                 ^:mut ^Cells sels ^Cells owner ^Cells ord
+                                 ^Cells applies ^Blob b ^Cells toks
+                                 ^Blob pb ^I32 pfrom ^I32 pto
+                                 ^I32 first ^I32 blank ^I32 left ^I32 right
+                                 ^I32 which ^I32 origin ^I32 box]
+  (comment "`pcx-collect-cond` with no `:nth()` conditions.")
+  (return (pcx-collect-cond cand rules decls sels owner ord applies b toks pb
+                            pfrom pto first blank left right which origin box
+                            (new-cells) 0)))
 
 (defn ^:pub ^I32 pcx-collect [^:mut ^Cells cand ^Cells rules ^Cells decls
                               ^:mut ^Cells sels ^Cells owner ^Cells ord

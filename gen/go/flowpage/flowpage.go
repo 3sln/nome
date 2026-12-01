@@ -219,6 +219,156 @@ func FgCache(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells,
 	return count + 1
 }
 
+func FgGroupsHeader() int32 {
+	return 6
+}
+
+func FgGroupsInit(cpg *port.Cells, boxes *port.Cells, brk *port.Cells, pages *port.Cells, font int32, mw int32, mh int32, inline int32, first int32, next int32, out *port.Cells) int32 {
+	port.CellsDrop(out, 0)
+	if pagesel.PmNthConds(cpg) == 0 {
+		return 0
+	}
+	port.CellsPush(out, font)
+	port.CellsPush(out, mw)
+	port.CellsPush(out, mh)
+	port.CellsPush(out, inline)
+	port.CellsPush(out, first)
+	port.CellsPush(out, next)
+	var b int32 = 0
+	for b < boxtree.BxCount(boxes) {
+		var starts int32 = 0
+		if (namedpage.NpApplies(pages, b) == 1) && (namedpage.NpFrom(pages, b) >= 0) {
+			if breaks.BkForces(blocklayout.BlBreakAt(brk, b, blocklayout.BlBefore()), breaks.BkTypePage()) == 1 {
+				starts = 1
+			}
+		}
+		port.CellsPush(out, starts)
+		b += 1
+	}
+	return 1
+}
+
+func fgStarts(pgroups *port.Cells, box int32) int32 {
+	pgroupsV := pgroups.V
+	var at int32 = FgGroupsHeader() + box
+	if at >= int32(len(pgroupsV)) {
+		return 0
+	}
+	return pgroupsV[at]
+}
+
+func fgGroupVisit(pgroups *port.Cells, pages *port.Cells, gstart *port.Cells, at int32, page int32, open int32, out *port.Cells) int32 {
+	gstartV := gstart.V
+	if fgStarts(pgroups, at) == 0 {
+		return 0
+	}
+	if (gstartV[at] < 0) && (open == 1) {
+		gstartV[at] = page
+	}
+	if gstartV[at] < 0 {
+		return 0
+	}
+	port.CellsPush(out, namedpage.NpFrom(pages, at))
+	port.CellsPush(out, namedpage.NpTo(pages, at))
+	port.CellsPush(out, (page-gstartV[at])+1)
+	return 1
+}
+
+func FgGroups(boxes *port.Cells, kids *port.Cells, pages *port.Cells, lines *port.Cells, tokens *port.Cells, root int32, pgroups *port.Cells, gstart *port.Cells, page int32, open int32, out *port.Cells) int32 {
+	tokensV := tokens.V
+	// The groups page `page` is in, as `nome.pagesel` reads them: the
+	// group's name span and the page's position in it. `open` says
+	// whether the page may open a group (one with content can).
+	port.CellsDrop(out, 0)
+	if port.CellsLen(gstart) == 0 {
+		port.CellsFill(gstart, boxtree.BxCount(boxes), -1)
+	}
+	var at int32 = root
+	for at >= 0 {
+		fgGroupVisit(pgroups, pages, gstart, at, page, open, out)
+		if blocklayout.BlLineCount(lines, at) > 0 {
+			at = -1
+		} else if fgFlow(boxtree.BxAt(boxes, at, boxtree.BfInner())) == 0 {
+			at = -1
+		} else {
+			var k int32 = 0
+			var child int32 = -1
+			if at < int32(len(tokensV)) {
+				k = tokensV[at]
+			}
+			if k < 0 {
+				k = 0
+			}
+			for (child < 0) && (k < boxtree.BxAt(boxes, at, boxtree.BfCount())) {
+				var candidate int32 = boxtree.BxKid(boxes, kids, at, k)
+				if namedpage.NpApplies(pages, candidate) == 1 {
+					child = candidate
+				}
+				k += 1
+			}
+			at = child
+		}
+	}
+	return port.CellsLen(out) / 3
+}
+
+func FgNthName(cpg *port.Cells, boxes *port.Cells, kids *port.Cells, names []byte, pages *port.Cells, lines *port.Cells, tokens *port.Cells, root int32, pgroups *port.Cells, gstart *port.Cells, page int32, open int32, name int32) int32 {
+	pgroupsV := pgroups.V
+	// Page `page`'s name id with the `:nth()` conditions that hold on
+	// it (`nome.pagenames`' `pn-vid`); `name` itself when no rule has
+	// one. The index is the page's place in the document from 1.
+	if int32(len(pgroupsV)) == 0 {
+		return name
+	}
+	var groups *port.Cells = port.NewCells()
+	FgGroups(boxes, kids, pages, lines, tokens, root, pgroups, gstart, page, open, groups)
+	var id int32 = pagenames.PnVidId(cpg, name)
+	var mask int32 = pagesel.PmNthMask(cpg, page+1, names, groups)
+	return pagenames.PnVid(cpg, id, mask)
+}
+
+func FgVgeo(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, pgroups *port.Cells, mode int32, dir int32, prog int32, vid int32, geo *port.Cells) int32 {
+	pgroupsV := pgroups.V
+	// The three geometry rows `fg-cache` holds for a name, for a name
+	// id with conditions in it, against the same medium.
+	var normalized *port.Cells = port.NewCells()
+	pagenames.PnContext(cpg, vid, normalized)
+	port.CellsDrop(geo, 0)
+	return cascadeloop.CwPageGeometryProgression(normalized, cdt, cdx, cdb, pgroupsV[0], pgroupsV[1], pgroupsV[2], mode, dir, pgroupsV[3], pgroupsV[4], pgroupsV[5], prog, geo)
+}
+
+func fgVfind(vcache *port.Cells, vid int32) int32 {
+	vcacheV := vcache.V
+	var stride int32 = 1 + (3 * pagectx.PcxGeoStride())
+	var at int32 = 0
+	for at < int32(len(vcacheV)) {
+		if vcacheV[at] == vid {
+			return at + 1
+		}
+		at += stride
+	}
+	return -1
+}
+
+func FgVensure(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, pgroups *port.Cells, mode int32, dir int32, prog int32, vid int32, vcache *port.Cells) int32 {
+	// A conditioned name id's geometry, made once and kept in `vcache`.
+	if pagenames.PnVidMask(cpg, vid) == 0 {
+		return 0
+	}
+	if fgVfind(vcache, vid) >= 0 {
+		return 0
+	}
+	var geo *port.Cells = port.NewCells()
+	var i int32 = 0
+	FgVgeo(cpg, cdt, cdx, cdb, pgroups, mode, dir, prog, vid, geo)
+	port.CellsPush(vcache, vid)
+	for i < (3 * pagectx.PcxGeoStride()) {
+		port.CellsPush(vcache, port.CellsAt(geo, i))
+		i += 1
+	}
+	return 1
+}
+
 func FgCell(cache *port.Cells, id int32, page int32, prog int32, field int32) int32 {
 	cacheV := cache.V
 	var row int32 = 0
@@ -243,7 +393,8 @@ func FgRootGeo(cache *port.Cells, id int32, geo *port.Cells) int32 {
 	return 0
 }
 
-func FgMetrics(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, cache *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, nodes *port.Cells, names []byte, pages *port.Cells, used *port.Cells, t []byte, rows *port.Cells, firstName int32, rel int32, prog int32, font int32, vw int32, vh int32, mode int32, info *port.Cells) int32 {
+func FgMetrics(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, cache *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, nodes *port.Cells, names []byte, pages *port.Cells, used *port.Cells, t []byte, rows *port.Cells, firstName int32, rel int32, prog int32, font int32, vw int32, vh int32, mode int32, pgroups *port.Cells, dir int32, info *port.Cells) int32 {
+	pgroupsV := pgroups.V
 	port.CellsDrop(info, 0)
 	var needed *port.Cells = port.NewCells()
 	var normalized *port.Cells = port.NewCells()
@@ -291,6 +442,51 @@ func FgMetrics(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cell
 		}
 		i += 1
 	}
+	// D1421: and each name's pages under each `:nth()` condition
+	// alone and under all of them, which bound what any page can
+	// be: the widest a conditioned page is, and whether its area
+	// differs.
+	if int32(len(pgroupsV)) > 0 {
+		var ncond int32 = pagesel.PmNthConds(cpg)
+		var vgeo *port.Cells = port.NewCells()
+		var vi int32 = 0
+		for vi < n {
+			if port.CellsAt(needed, vi) == 1 {
+				var m int32 = 0
+				var bit int32 = 1
+				for m <= ncond {
+					var mask int32 = bit
+					if m == ncond {
+						mask = bit - 1
+					}
+					var vid int32 = pagenames.PnVid(cpg, vi, mask)
+					if vid != vi {
+						var vp int32 = 0
+						FgVgeo(cpg, cdt, cdx, cdb, pgroups, mode, dir, prog, vid, vgeo)
+						pagenames.PnContext(cpg, vid, normalized)
+						for vp < 3 {
+							var vw2 int32 = port.CellsAt(vgeo, (vp*pagectx.PcxGeoStride())+pagectx.PcxGeoInlineField(mode))
+							var vh2 int32 = port.CellsAt(vgeo, (vp*pagectx.PcxGeoStride())+pagectx.PcxGeoRoomField(mode))
+							if vw2 > maxWidth {
+								maxWidth = vw2
+							}
+							footarea.FaStyle(normalized, cdt, cdx, cdb, t, rows, rel, vp, prog, vw2, vh2, font, vw, vh, area)
+							if common < 0 {
+								common = port.CellsAt(area, 0)
+							}
+							if common != port.CellsAt(area, 0) {
+								varies = 1
+							}
+							vp += 1
+						}
+					}
+					bit *= 2
+					m += 1
+				}
+			}
+			vi += 1
+		}
+	}
 	port.CellsPush(info, maxWidth)
 	port.CellsPush(info, varies)
 	port.CellsPush(info, common)
@@ -302,6 +498,40 @@ func FgFrame(cache *port.Cells, id int32, page int32, prog int32, frames *port.C
 	var i int32 = 0
 	for i < pagectx.PcxGeoStride() {
 		var cell int32 = FgCell(cache, id, page, prog, i)
+		port.CellsPush(frames, cell)
+		i += 1
+	}
+	return 0
+}
+
+func FgVcell(cpg *port.Cells, cache *port.Cells, vcache *port.Cells, vid int32, page int32, prog int32, field int32) int32 {
+	vcacheV := vcache.V
+	// `fg-cell` for a name id that may carry `:nth()` conditions.
+	var base int32 = fgVfind(vcache, vid)
+	if base < 0 {
+		return FgCell(cache, pagenames.PnVidId(cpg, vid), page, prog, field)
+	}
+	var row int32 = 0
+	if page > 0 {
+		row = 2
+		if round.RdPageLeft(page, prog) == 1 {
+			row = 1
+		}
+	}
+	return vcacheV[base+((row*pagectx.PcxGeoStride())+field)]
+}
+
+func FgVblank(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, cache *port.Cells, pgroups *port.Cells, mode int32, dir int32, prog int32, vid int32, vcache *port.Cells, page int32, field int32) int32 {
+	// `fg-vensure`, then `fg-vcell`: one call where a binding needs both.
+	FgVensure(cpg, cdt, cdx, cdb, pgroups, mode, dir, prog, vid, vcache)
+	return FgVcell(cpg, cache, vcache, vid, page, prog, field)
+}
+
+func FgVframe(cpg *port.Cells, cache *port.Cells, vcache *port.Cells, vid int32, page int32, prog int32, frames *port.Cells) int32 {
+	port.CellsPush(frames, vid)
+	var i int32 = 0
+	for i < pagectx.PcxGeoStride() {
+		var cell int32 = FgVcell(cpg, cache, vcache, vid, page, prog, i)
 		port.CellsPush(frames, cell)
 		i += 1
 	}

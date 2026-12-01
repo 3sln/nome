@@ -11,7 +11,8 @@
                                   us-column-width us-column-count us-column-span]]
             [nome.kwtable :refer [kwt-layout-word kwt-column-span]]
             [nome.textfaces :refer [tf-box-parents]]
-            [nome.flowpage :refer [fg-pending fg-cell fg-frame fg-layout-model fg-page-side]]
+            [nome.flowpage :refer [fg-pending fg-layout-model fg-page-side
+                                   fg-nth-name fg-vensure fg-vcell fg-vframe fg-vblank]]
             [nome.pagenames :refer [pn-context]]
             [nome.pagectx :refer [pcx-geo-inline-field pcx-geo-room-field]]
             [nome.footarea :refer [fa-style fa-overhead fa-limit]]
@@ -635,6 +636,7 @@
                          ^Cells pgen ^Cells pimg ^Blobs faces ^Blob fdesc ^Cells fspan
                          ^:mut ^Cells footer ^:mut ^Cells flinks ^:mut ^Cells fanchors ^:mut ^Cells funi
                          ^Cells raw ^Cells pcache ^Blob ptext ^Cells pnames ^Cells pused
+                         ^Cells pgroups
                          ^:mut ^Cells pframes ^:mut ^Cells pbudget ^Cells gridcols ^Cells track-intr ^I32 tracks ^I32 tables
                          ^Cells insets
                          ^I32 first-name ^I32 force-reflow
@@ -655,6 +657,7 @@
         ^Cells finfo (new-cells) ^Cells ft (new-cells) ^Cells fl (new-cells)
         ^Cells fa (new-cells) ^Cells fu (new-cells) ^:mut ^I32 shared force-reflow
         ^:mut ^I32 last-name first-name
+        ^Cells gstart (new-cells) ^Cells vcache (new-cells)
         ^Cells placed (new-cells) ^Cells windows (new-cells)
         ^Cells units (new-cells) ^Cells trial-frags (new-cells) ^Cells trial-links (new-cells)
         ^Cells line-next (new-cells) ^I32 line-count (quot (cells-len lines) (bl-lines-stride))
@@ -696,9 +699,13 @@
             ^Cells page-cpg (new-cells)]
         (if (== done 0)
           (set name (fg-pending cpg boxes kids ptext pnames pused lines tokens root)))
+        ;; D1421: and the `:nth()` conditions that hold on this page.
+        (set name (fg-nth-name cpg boxes kids ptext pnames lines tokens root pgroups
+                               gstart page 1 name))
+        (fg-vensure cpg cdt cdx cdb pgroups mode dir prog name vcache)
         (pn-context cpg name page-cpg)
-        (let [^I32 pw (fg-cell pcache name page prog (pcx-geo-inline-field mode))
-            ^I32 ph (fg-cell pcache name page prog (pcx-geo-room-field mode))
+        (let [^I32 pw (fg-vcell cpg pcache vcache name page prog (pcx-geo-inline-field mode))
+            ^I32 ph (fg-vcell cpg pcache vcache name page prog (pcx-geo-room-field mode))
             ^I32 page-room (bl-fragment-room ph)
             ^I32 side (fg-page-side insets page prog)
             ^I32 styled (fa-style page-cpg cdt cdx cdb t rows rel page prog pw ph
@@ -728,7 +735,7 @@
                   (if (or (or (!= pw accepted-width) (!= ph accepted-height)) (!= side accepted-side))
                     (fl-progress-carry boxes main-model progress-extents current-tokens))))))
         (cells-push sizes pw) (cells-push sizes ph)
-        (fg-frame pcache name page prog pframes)
+        (fg-vframe cpg pcache vcache name page prog pframes)
         (let [^:mut ^I32 want 0]
           (if (== done 0)
             (if (> n 0)
@@ -902,11 +909,14 @@
             (if (== (rd-table-blank-before boxes kids brk tokens model root
                                           (+ (+ page 1) lead) (rd-progression mode dir)) 1)
               (let [^I32 blank (cells-len pagefrags)
-                    ^I32 next-name (fg-pending cpg boxes kids ptext pnames pused lines tokens root)
-                    ^I32 bw (fg-cell pcache next-name blank prog (pcx-geo-inline-field mode))
-                    ^I32 bh (fg-cell pcache next-name blank prog (pcx-geo-room-field mode))]
+                    ^I32 pending-name (fg-pending cpg boxes kids ptext pnames pused lines tokens root)
+                    ^I32 next-name (fg-nth-name cpg boxes kids ptext pnames lines tokens root
+                                                pgroups gstart blank 0 pending-name)
+                    ^I32 bw (fg-vblank cpg cdt cdx cdb pcache pgroups mode dir prog next-name
+                                       vcache blank (pcx-geo-inline-field mode))
+                    ^I32 bh (fg-vcell cpg pcache vcache next-name blank prog (pcx-geo-room-field mode))]
                 (cells-push pagefrags -1) (cells-push pbudget 0) (cells-push sizes bw) (cells-push sizes bh)
-                (fg-frame pcache next-name blank prog pframes))))))))
+                (fg-vframe cpg pcache vcache next-name blank prog pframes))))))))
     (comment "D1419: the page each record's call was accepted on.")
     (let [^:mut ^I32 ci 0]
       (while (< ci n)

@@ -5961,6 +5961,57 @@ func main() {
     check("forced breaks across white space: and a named page's forced break",namedWS["pages"]+" "+namedWS["box-widths"],"2 6400 12800")
     namedSame:=footGeometry(namedFootCSS,`<div class=narrow><p>a</p></div><div class=narrow><p>b</p></div>`,6400,6400)
     check("named page without a footnote: equal names share a page of that name",namedSame["pages"]+" "+namedSame["box-widths"],"1 6400")
+    // D1421, css-gcpm-3 3.1-3.2: `:nth(An+B [of <custom-ident>]?)`. Every
+    // page is 200x100px (12800LU wide) unless a matching rule narrows it to
+    // 100px (6400LU); the box widths name which pages matched. Content is
+    // empty blocks, so a 250px run is three 100px pages.
+    d1421NthCSS:=`@page{size:200px 100px;margin:0}`
+    d1421NthPages:=func(css,body string)string{g:=footGeometry(d1421NthCSS+css,body,6400,6400);return g["pages"]+" "+g["box-widths"]}
+    d1421Tall:=`<div style="height:250px"></div>`
+    check("D1421 :nth: An+B selects the document page with that index",d1421NthPages(`@page :nth(2){size:100px 100px}`,d1421Tall),"3 12800 6400 12800")
+    check("D1421 :nth: 2n+1 selects the odd pages",d1421NthPages(`@page :nth(2n+1){size:100px 100px}`,d1421Tall),"3 6400 12800 6400")
+    check("D1421 :nth: odd, -n+2 and even spellings",d1421NthPages(`@page :nth(odd){size:100px 100px}`,d1421Tall)+" | "+d1421NthPages(`@page :nth(-n+2){size:100px 100px}`,d1421Tall)+" | "+d1421NthPages(`@page :NTH( even ){size:100px 100px}`,d1421Tall),"3 6400 12800 6400 | 3 6400 6400 12800 | 3 12800 6400 12800")
+    // css-page-3 4.4 puts :first in g and :right in h; gcpm-3 says
+    // :nth(1) selects what :first does, so :nth counts in g: it beats
+    // :right (page 1 is a right page in LTR) and ties :first, the later
+    // rule winning.
+    check("D1421 :nth: counts with :first, above :right",d1421NthPages(`@page :nth(1){size:100px 100px}@page :right{size:200px 100px}`,d1421Tall)+" | "+d1421NthPages(`@page :nth(1){size:100px 100px}@page :first{size:200px 100px}`,d1421Tall)+" | "+d1421NthPages(`@page :first{size:200px 100px}@page :nth(1){size:100px 100px}`,d1421Tall),"3 6400 12800 12800 | 3 12800 12800 12800 | 3 6400 12800 12800")
+    check("D1421 :nth: a list keeps its other selectors",d1421NthPages(`@page :nth(3), :nth(1){size:100px 100px}`,d1421Tall),"3 6400 12800 6400")
+    check("D1421 :nth: invalid arguments drop the rule",d1421NthPages(`@page :nth(x){size:100px 100px}@page :nth(1 of){size:100px 100px}@page :nth(1 of a b){size:100px 100px}@page :nth(1.5){size:100px 100px}@page :nth (1){size:100px 100px}@page :nth(){size:100px 100px}`,d1421Tall),"3 12800 12800 12800")
+    // 3.2: an element with `page` and a forced break starts a page group,
+    // the pages its instance creates. Chapter one is 150px (pages 1-2),
+    // chapter two 50px (page 3).
+    d1421Chapters:=`<div class=ch style="height:150px"></div><div class=ch style="height:50px"></div>`
+    d1421GroupCSS:=`.ch{page:body;break-before:page}`
+    check("D1421 page groups: :nth(1 of name) is each group's first page",d1421NthPages(d1421GroupCSS+`@page :nth(1 of body){size:100px 100px}`,d1421Chapters),"3 6400 12800 6400")
+    check("D1421 page groups: :nth(2 of name) counts within the group",d1421NthPages(d1421GroupCSS+`@page :nth(2 of body){size:100px 100px}`,d1421Chapters),"3 12800 6400 12800")
+    check("D1421 page groups: another name's group does not count",d1421NthPages(d1421GroupCSS+`@page :nth(1 of other){size:100px 100px}`,d1421Chapters),"3 12800 12800 12800")
+    check("D1421 page groups: :nth without of still counts the document",d1421NthPages(d1421GroupCSS+`@page :nth(3){size:100px 100px}`,d1421Chapters),"3 12800 12800 6400")
+    // "When the :nth() selector is applied to a named page, and that named
+    // page is part of a page-group, it selects the nth page in the group."
+    check("D1421 page groups: name:nth counts within that name's group",d1421NthPages(d1421GroupCSS+`@page body:nth(1){size:100px 100px}`,d1421Chapters),"3 6400 12800 6400")
+    // Without a forced break there is no group: name:nth counts the
+    // document, and :nth(of) matches nothing.
+    d1421NoGroup:=`.ch{page:body}`
+    check("D1421 page groups: no forced break, no group",d1421NthPages(d1421NoGroup+`@page :nth(1 of body){size:100px 100px}`,d1421Chapters)+" | "+d1421NthPages(d1421NoGroup+`@page body:nth(2){size:100px 100px}`,d1421Chapters),"2 12800 12800 | 2 12800 6400")
+    // A blank page a `right` break inserts is created by neither chapter:
+    // chapter one is page 1, page 2 is blank, chapter two is page 3.
+    d1421RightCSS:=`.ch{page:body;break-before:right}`
+    d1421Short:=`<div class=ch style="height:50px"></div><div class=ch style="height:50px"></div>`
+    check("D1421 page groups: a blank page before a group is not in it",d1421NthPages(d1421RightCSS+`@page :nth(1 of body){size:100px 100px}`,d1421Short)+" | "+d1421NthPages(d1421RightCSS+`@page :nth(2 of body){size:100px 100px}`,d1421Short),"3 6400 12800 6400 | 3 12800 12800 12800")
+    // Nested groups: a page is in each group it falls in (3.2's example).
+    d1421Nested:=`<div class=ch><div style="height:150px"></div><div class=sec style="height:150px"></div></div>`
+    check("D1421 page groups: nested groups count separately",d1421NthPages(`.ch{page:A;break-before:page}.sec{page:B;break-before:page}@page :nth(1 of B){size:100px 100px}`,d1421Nested)+" | "+d1421NthPages(`.ch{page:A;break-before:page}.sec{page:B;break-before:page}@page :nth(3 of A){size:100px 100px}`,d1421Nested),"4 12800 12800 6400 12800 | 4 12800 12800 6400 12800")
+    // A wider :nth() page breaks its lines at its own width. 100px holds
+    // three NNNN groups a line and 200px six (the physical-width rows
+    // above); 20px lines, five to a 100px page: page 1 takes 15 groups, the
+    // wide page 2 the other 9 in two lines, not three.
+    d1421Wide:=footGeometry(`@page{size:100px 100px;margin:0}@page :nth(2){size:200px 100px}`,`<p>`+strings.TrimSpace(strings.Repeat("NNNN ",24))+`</p>`,6400,6400)
+    check("D1421 :nth: a wider page breaks its lines at its own width",d1421Wide["pages"]+" "+d1421Wide["box-widths"]+" "+d1421Wide["n-lines"],"2 6400 12800 0:5 1:2")
+    // Margin boxes cascade per page too: a green top-center on page 2 only.
+    d1421NthMargin:=footGeometry(`@page{size:200px 100px;margin:20px}@page :nth(2){@top-center{content:"";width:50px;background:#0f0}}`,d1421Tall,6400,6400)
+    d1421MarginPages:=[]string{};for _,f:=range strings.Fields(d1421NthMargin["area"]){d1421MarginPages=append(d1421MarginPages,strings.SplitN(f,":",2)[0])}
+    check("D1421 :nth: margin boxes cascade per page",strings.Join(d1421MarginPages," "),"1")
     // CD21, Page3 3.1: the page background paints the whole page box --
     // the bleed area, margins included -- under the document canvas. Area
     // origin is the tape's (0,0), so the box starts at -(left,top):

@@ -874,7 +874,7 @@ public static class Selectors {
         }
         return 0;
     }
-    internal static int BalancedEnd(nome.Port.Cells toks, int i, int n) {
+    public static int BalancedEnd(nome.Port.Cells toks, int i, int n) {
         // Past the `)` that closes the function opened just before `i`,
         // counting nested parens. Used to find a functional pseudo's
         // argument range without parsing it twice.
@@ -1598,7 +1598,7 @@ public static class Selectors {
         }
         return 0;
     }
-    internal static int NthArg(nome.Port.Cells @out, byte[] b, nome.Port.Cells toks, int i, int shut, int code) {
+    public static int NthArg(nome.Port.Cells @out, byte[] b, nome.Port.Cells toks, int i, int shut, int code) {
         // An An+B argument. Answers past the `)`, or -1.
         int firstAt = Nospace(toks, i, shut);
         if (firstAt >= shut) {
@@ -2202,7 +2202,7 @@ public static class Selectors {
         }
         return PrevElement(nodes, s);
     }
-    internal static int NthMatches(int a, int bb, int index) {
+    public static int NthMatches(int a, int bb, int index) {
         // Does `index` satisfy An+B? With A zero it is an equality; with A
         // non-zero, `(index - B)` must be a non-negative multiple.
         if (a == 0) {

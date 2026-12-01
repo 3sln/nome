@@ -39,14 +39,27 @@
 ;; INCREASE SPECIFICITY`, so `:first:first` beats `:first`. That is stated
 ;; rather than implied, because a reader who deduplicated would be writing a
 ;; different specification.
+;;
+;; D1421: AND css-gcpm-3 §3.1 ADDS ONE, `:nth( <an+b> [of <custom-ident>]? )`,
+;; vendored at `test/running/css-gcpm-3.html`. It asks what no other page
+;; pseudo-class asks -- the page's INDEX, and the page groups (§3.2) it sits
+;; in -- and neither is known until the document is paginated. So a selector
+;; with one is compiled here like any other, but its `:nth()` items go to a
+;; second arena, `pm-matches` says it does not match (it cannot know), and
+;; the cascade files its declarations under a CONDITION that pagination
+;; answers page by page (`pm-nth-intern`, `pm-nth-holds`). gcpm-3 gives no
+;; specificity for it; it says `@page :nth(1)` selects what `@page :first`
+;; does, so it counts where `:first` counts, in g.
 (ns nome.pagesel
-  (:require [nome.lang :refer [I32 Blob Cells]]
+  (:require [nome.lang :refer [I32 Blob Bytes Cells new-cells new-bytes
+                               bytes-push bytes-blob bytes-len]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
-                               cells-set]]
+                               cells-set blob-u8]]
             [nome.csstokens :refer [ct-ident ct-colon ct-comma ct-whitespace
-                                    ct-comment name-cp name-next
+                                    ct-comment ct-function name-cp name-next
                                     css-tokenize]]
-            [kin.lang :refer [defn return let set while if comment do
+            [nome.selectors :refer [balanced-end nth-arg nth-matches]]
+            [kin.lang :refer [defn declarefn return let set while if comment do and or
                               + - * < > <= >= == != quot rem bit-and bit-or]]))
 
 ;; A selector is SIX CELLS: where its type name starts and ends in the
@@ -60,6 +73,10 @@
 (defn ^:pub ^I32 pm-never []
   (comment "The type name is `auto`, which `must never match`.")
   (return 16))
+(defn ^:pub ^I32 pm-nth []
+  (comment "D1421: the selector has an `:nth()`, whose items are in the")
+  (comment "second arena and which only pagination can answer.")
+  (return 32))
 
 (defn ^:pub ^I32 pm-limit []
   (comment "§4.4: `implementations may have limitations on the size of f, g")
@@ -99,8 +116,8 @@
   (return c))
 
 (defn ^I32 pm-word [^I32 which ^I32 k]
-  (comment "`left`, `right`, `first`, `blank` and `auto`, spelled out")
-  (comment "because kin has no string literal.")
+  (comment "`left`, `right`, `first`, `blank`, `auto`, `nth` and `of`,")
+  (comment "spelled out because kin has no string literal.")
   (if (== which 0)
     (do (if (== k 0) (return 108))
         (if (== k 1) (return 101))
@@ -124,6 +141,13 @@
         (if (== k 2) (return 97))
         (if (== k 3) (return 110))
         (return 107)))
+  (if (== which 5)
+    (do (if (== k 0) (return 110))
+        (if (== k 1) (return 116))
+        (return 104)))
+  (if (== which 6)
+    (do (if (== k 0) (return 111))
+        (return 102)))
   (if (== k 0) (return 97))
   (if (== k 1) (return 117))
   (if (== k 2) (return 116))
@@ -134,6 +158,8 @@
   (if (== which 1) (return 5))
   (if (== which 2) (return 5))
   (if (== which 3) (return 5))
+  (if (== which 5) (return 3))
+  (if (== which 6) (return 2))
   (return 4))
 
 (defn ^I32 pm-name-is [^Blob b ^I32 at ^I32 end ^I32 which]
@@ -203,13 +229,84 @@
     (return (pm-limit)))
   (return (+ v 1)))
 
+;; --------------------------------------------------------- :nth() items
+;;
+;; FIVE CELLS AN ITEM in the second arena: which selector it belongs to, A
+;; and B, and where the `of` name starts and ends (-1 for none). A selector
+;; may carry several -- `:nth(odd):nth(-n+9)` is legal and means both.
+
+(defn ^:pub ^I32 pm-nth-row [] (return 5))
+
+(defn ^:pub ^I32 pm-nth-count [^Cells nths]
+  (return (quot (cells-len nths) (pm-nth-row))))
+
+(defn ^:pub ^I32 pm-nth-field [^Cells nths ^I32 k ^I32 f]
+  (comment "Field f of item k: 0 selector, 1 A, 2 B, 3 and 4 the `of` name.")
+  (return (cells-at nths (+ (* k (pm-nth-row)) f))))
+
+(defn ^I32 pm-nth-arg [^Blob b ^Cells toks ^I32 j ^I32 to ^I32 sel
+                       ^:mut ^Cells nths]
+  (comment "`:nth(` is at `j`, a function token. Its argument, `<an+b> [of")
+  (comment "<custom-ident>]?`, onto `nths`; answers the index past the `)`,")
+  (comment "or -1. The An+B is `nome.selectors`' reader -- the same")
+  (comment "microsyntax `:nth-child()` takes, tokenizer quirks and all --")
+  (comment "handed only the tokens before the `of`.")
+  (let [^I32 shut (balanced-end toks (+ j 3) to)]
+    (if (< shut 0)
+      (return -1))
+    (let [^:mut ^I32 of -1
+          ^:mut ^I32 k (+ j 3)]
+      (while (< k shut)
+        (do (if (< of 0)
+              (if (== (cells-at toks k) (ct-ident))
+                (if (== (pm-name-is b (pm-start toks k) (pm-end toks k) 6) 1)
+                  (set of k))))
+            (set k (+ k 3))))
+      (let [^:mut ^I32 stop shut
+            ^Cells anb (new-cells)]
+        (if (>= of 0)
+          (set stop of))
+        (if (< (nth-arg anb b toks (+ j 3) stop 0) 0)
+          (return -1))
+        (let [^I32 a (cells-at anb 2)
+              ^I32 bb (cells-at anb 3)
+              ^:mut ^I32 nfrom -1
+              ^:mut ^I32 nto -1]
+          (if (>= of 0)
+            (let [^I32 nm (pm-skip toks (+ of 3) shut)]
+              (comment "`of` and then ONE identifier: `:nth(1 of)` and")
+              (comment "`:nth(1 of a b)` are both refused.")
+              (if (>= nm shut)
+                (return -1))
+              (if (!= (pm-kind toks nm) (ct-ident))
+                (return -1))
+              (if (< (pm-skip toks (+ nm 3) shut) shut)
+                (return -1))
+              (set nfrom (pm-start toks nm))
+              (set nto (pm-end toks nm))))
+          (cells-push nths sel)
+          (cells-push nths a)
+          (cells-push nths bb)
+          (cells-push nths nfrom)
+          (cells-push nths nto)
+          (return (+ shut 3)))))))
+
+(declarefn pm-compile-nth)
+
 (defn ^:pub ^I32 pm-compile [^Blob b ^Cells toks ^I32 from ^I32 to
                              ^:mut ^Cells sels]
+  (comment "`pm-compile-nth` for a caller with no use for the `:nth()`")
+  (comment "items: the selectors still compile and still carry `pm-nth`.")
+  (return (pm-compile-nth b toks from to sels (new-cells))))
+
+(defn ^:pub ^I32 pm-compile-nth [^Blob b ^Cells toks ^I32 from ^I32 to
+                                 ^:mut ^Cells sels ^:mut ^Cells nths]
   (comment "An `@page` prelude into a list of selectors, or -1 if it is not")
   (comment "one. AN EMPTY PRELUDE IS A LIST OF NOTHING and matches every")
   (comment "page; an empty selector INSIDE a list is a syntax error, which")
   (comment "is what the `!` in `[ <ident-token>? <pseudo-page>* ]!` says.")
   (cells-drop sels 0)
+  (cells-drop nths 0)
   (let [^:mut ^I32 j (pm-skip toks from to)]
     (if (>= j to)
       (return 0))
@@ -244,6 +341,27 @@
                           (do (set j (+ j 3))
                               (if (>= j to)
                                 (return -1))
+                              (if (== (pm-kind toks j) (ct-function))
+                                (do (comment "D1421: `:nth(`, and no other")
+                                    (comment "function is a page")
+                                    (comment "pseudo-class. The token's")
+                                    (comment "span ends with its `(`.")
+                                    (if (== (pm-name-is b (pm-start toks j)
+                                                        (- (pm-end toks j) 1)
+                                                        5)
+                                            0)
+                                      (return -1))
+                                    (let [^I32 past (pm-nth-arg b toks j to
+                                                                (pm-count sels)
+                                                                nths)]
+                                      (if (< past 0)
+                                        (return -1))
+                                      (set g (pm-bump g))
+                                      (set flags (bit-or flags (pm-nth)))
+                                      (comment "Step back one token: the")
+                                      (comment "loop's tail steps past it.")
+                                      (set j (- past 3))))
+                              (do
                               (if (!= (pm-kind toks j) (ct-ident))
                                 (return -1))
                               (let [^I32 s (pm-start toks j)
@@ -265,7 +383,7 @@
                                             (set flags
                                                  (bit-or flags
                                                          (pm-blank))))
-                                        (return -1))))))
+                                        (return -1))))))))
                               (set parts (+ parts 1))
                               (set j (+ j 3))))))))
               (if (== parts 0)
@@ -296,13 +414,26 @@
 
 ;; ------------------------------------------------------------- matching
 
+(declarefn pm-matches-base)
+
 (defn ^:pub ^I32 pm-matches [^Blob b ^Cells sels ^I32 i
                              ^Blob pb ^I32 pfrom ^I32 pto
                              ^I32 first ^I32 blank ^I32 left ^I32 right]
   (comment "§4.2: `a page selector is said to match a given page if and")
   (comment "only if ALL of its components match the page.` The page is")
   (comment "given as its type name -- an empty range for a page with none")
-  (comment "-- and four facts about where it falls.")
+  (comment "-- and four facts about where it falls. A selector with an")
+  (comment "`:nth()` needs a fifth fact these do not carry, so it does not")
+  (comment "match here: `pm-matches-base` is the rest of the question, and")
+  (comment "the condition the cascade files it under is the fifth.")
+  (if (!= (bit-and (pm-flags sels i) (pm-nth)) 0)
+    (return 0))
+  (return (pm-matches-base b sels i pb pfrom pto first blank left right)))
+
+(defn ^:pub ^I32 pm-matches-base [^Blob b ^Cells sels ^I32 i
+                                  ^Blob pb ^I32 pfrom ^I32 pto
+                                  ^I32 first ^I32 blank ^I32 left ^I32 right]
+  (comment "Every component but `:nth()`.")
   (let [^I32 flags (pm-flags sels i)]
     (if (!= (bit-and flags (pm-never)) 0)
       (return 0))
@@ -356,6 +487,253 @@
                     (set best i)))))
           (set i (+ i 1))))
     (return best)))
+
+;; ------------------------------------------------- :nth() as a condition
+;;
+;; WHICH PAGES AN `:nth()` SELECTOR MATCHES IS KNOWN ONLY AFTER PAGINATION, and
+;; the `@page` cascade is collected before it (`nome.cascadeloop`). So each
+;; distinct `:nth()` compound -- every item of one selector, in order -- is
+;; interned as a CONDITION, numbered per document, and the cascade files the
+;; selector's declarations under its number; pagination says which numbers
+;; hold on each page (`pm-nth-mask`), and a page reads the declarations of
+;; the conditions that hold for it.
+;;
+;; THE TABLE LIVES IN THE CALLER'S ARENA, as rows of seven cells beside its
+;; own (`nome.pagenames`' `cpg`), marked so no other reader takes them for a
+;; candidate: an item row `[-1150 cond item A B mode length]` and a row a
+;; name byte `[-1151 cond item k byte 0 0]`.
+;;
+;; THREE MODES, from §3.1 and §3.2. `:nth(An+B)` on a rule with no type
+;; selector counts the document's pages (mode 0). `:nth(An+B of name)`
+;; counts the pages of each page group of that name (mode 1). And `:nth()`
+;; on a NAMED page -- `When the :nth() selector is applied to a named page,
+;; and that named page is part of a page-group, it selects the nth page in
+;; the page group` -- counts within that name's groups when the page is in
+;; one, and the document otherwise (mode 2).
+;;
+;; AT MOST `pm-nth-limit` CONDITIONS, because a page carries the set that
+;; holds as bits (`nome.pagenames`' `pn-vid`). A compound past the limit is
+;; never interned and its selector never matches -- the clamp §4.4 allows a
+;; specificity, written down rather than an overflow.
+
+(defn ^:pub ^I32 pm-nth-limit [] (return 16))
+(defn ^I32 pm-cond-marker [] (return -1150))
+(defn ^I32 pm-cond-byte-marker [] (return -1151))
+
+(defn ^:pub ^I32 pm-nth-conds [^Cells cpg]
+  (comment "How many conditions the arena holds.")
+  (let [^:mut ^I32 at 0
+        ^:mut ^I32 n 0]
+    (while (< at (cells-len cpg))
+      (do (if (== (cells-at cpg at) (pm-cond-marker))
+            (if (>= (cells-at cpg (+ at 1)) n)
+              (set n (+ (cells-at cpg (+ at 1)) 1))))
+          (set at (+ at 7))))
+    (return n)))
+
+(defn ^I32 pm-item-mode [^Cells sels ^Cells nths ^I32 k]
+  (let [^I32 i (pm-nth-field nths k 0)]
+    (if (>= (pm-nth-field nths k 3) 0)
+      (return 1))
+    (if (== (pm-f sels i) 1)
+      (return 2))
+    (return 0)))
+
+(defn ^I32 pm-item-from [^Cells sels ^Cells nths ^I32 k]
+  (comment "Where the name an item counts groups of starts: the `of` name,")
+  (comment "else the selector's type name, else -1.")
+  (if (>= (pm-nth-field nths k 3) 0)
+    (return (pm-nth-field nths k 3)))
+  (return (pm-name-start sels (pm-nth-field nths k 0))))
+
+(defn ^I32 pm-item-to [^Cells sels ^Cells nths ^I32 k]
+  (if (>= (pm-nth-field nths k 3) 0)
+    (return (pm-nth-field nths k 4)))
+  (return (pm-name-end sels (pm-nth-field nths k 0))))
+
+(defn ^I32 pm-cond-name [^Cells cpg ^I32 cond ^I32 item ^:mut ^Bytes out]
+  (comment "Condition `cond` item `item`'s name bytes into `out`.")
+  (let [^:mut ^I32 at 0]
+    (while (< at (cells-len cpg))
+      (do (if (== (cells-at cpg at) (pm-cond-byte-marker))
+            (if (== (cells-at cpg (+ at 1)) cond)
+              (if (== (cells-at cpg (+ at 2)) item)
+                (bytes-push out (cells-at cpg (+ at 4))))))
+          (set at (+ at 7))))
+    (return (bytes-len out))))
+
+(defn ^I32 pm-cond-row [^Cells cpg ^I32 cond ^I32 item]
+  (comment "Where condition `cond`'s item row `item` is, or -1.")
+  (let [^:mut ^I32 at 0]
+    (while (< at (cells-len cpg))
+      (do (if (== (cells-at cpg at) (pm-cond-marker))
+            (if (== (cells-at cpg (+ at 1)) cond)
+              (if (== (cells-at cpg (+ at 2)) item)
+                (return at))))
+          (set at (+ at 7))))
+    (return -1)))
+
+(defn ^I32 pm-cond-same [^Cells cpg ^I32 cond ^Blob b ^Cells sels
+                         ^Cells nths ^I32 i]
+  (comment "Is selector i's `:nth()` compound condition `cond`? Item for")
+  (comment "item, in order: A, B, mode and name (decoded, case-sensitive).")
+  (let [^:mut ^I32 item 0
+        ^:mut ^I32 k 0]
+    (while (< k (pm-nth-count nths))
+      (do (if (== (pm-nth-field nths k 0) i)
+            (let [^I32 row (pm-cond-row cpg cond item)]
+              (if (< row 0)
+                (return 0))
+              (if (!= (cells-at cpg (+ row 3)) (pm-nth-field nths k 1))
+                (return 0))
+              (if (!= (cells-at cpg (+ row 4)) (pm-nth-field nths k 2))
+                (return 0))
+              (if (!= (cells-at cpg (+ row 5)) (pm-item-mode sels nths k))
+                (return 0))
+              (if (> (cells-at cpg (+ row 5)) 0)
+                (let [^Bytes nm (new-bytes)]
+                  (pm-cond-name cpg cond item nm)
+                  (if (== (pm-same-name (bytes-blob nm) 0 (bytes-len nm) b
+                                        (pm-item-from sels nths k)
+                                        (pm-item-to sels nths k))
+                          0)
+                    (return 0))))
+              (set item (+ item 1))))
+          (set k (+ k 1))))
+    (if (>= (pm-cond-row cpg cond item) 0)
+      (return 0))
+    (return 1)))
+
+(defn ^:pub ^I32 pm-nth-find [^Cells cpg ^Blob b ^Cells sels ^Cells nths
+                              ^I32 i]
+  (comment "The condition selector i's `:nth()` compound was interned as,")
+  (comment "or -1 (none, or it was past the limit).")
+  (if (== (bit-and (pm-flags sels i) (pm-nth)) 0)
+    (return -1))
+  (let [^I32 n (pm-nth-conds cpg)
+        ^:mut ^I32 c 0]
+    (while (< c n)
+      (do (if (== (pm-cond-same cpg c b sels nths i) 1)
+            (return c))
+          (set c (+ c 1))))
+    (return -1)))
+
+(defn ^:pub ^I32 pm-nth-intern [^:mut ^Cells cpg ^Blob b ^Cells sels
+                                ^Cells nths ^I32 i]
+  (comment "Selector i's condition, added when it is new and the table is")
+  (comment "not full; -1 when it has none or there is no room.")
+  (if (== (bit-and (pm-flags sels i) (pm-nth)) 0)
+    (return -1))
+  (let [^I32 old (pm-nth-find cpg b sels nths i)]
+    (if (>= old 0)
+      (return old)))
+  (let [^I32 cond (pm-nth-conds cpg)
+        ^:mut ^I32 item 0
+        ^:mut ^I32 k 0]
+    (if (>= cond (pm-nth-limit))
+      (return -1))
+    (while (< k (pm-nth-count nths))
+      (do (if (== (pm-nth-field nths k 0) i)
+            (let [^I32 mode (pm-item-mode sels nths k)
+                  ^:mut ^I32 at -1
+                  ^:mut ^I32 to -1]
+              (if (> mode 0)
+                (do (set at (pm-item-from sels nths k))
+                    (set to (pm-item-to sels nths k))))
+              (cells-push cpg (pm-cond-marker)) (cells-push cpg cond)
+              (cells-push cpg item) (cells-push cpg (pm-nth-field nths k 1))
+              (cells-push cpg (pm-nth-field nths k 2)) (cells-push cpg mode)
+              (cells-push cpg (- to at))
+              (let [^:mut ^I32 j at]
+                (while (< j to)
+                  (do (cells-push cpg (pm-cond-byte-marker)) (cells-push cpg cond)
+                      (cells-push cpg item) (cells-push cpg (- j at))
+                      (cells-push cpg (blob-u8 b j)) (cells-push cpg 0)
+                      (cells-push cpg 0)
+                      (set j (+ j 1)))))
+              (set item (+ item 1))))
+          (set k (+ k 1))))
+    (return cond)))
+
+(defn ^:pub ^I32 pm-best-cond [^Cells cpg ^Blob b ^Cells sels ^Cells nths
+                               ^Blob pb ^I32 pfrom ^I32 pto
+                               ^I32 first ^I32 blank ^I32 left ^I32 right
+                               ^I32 want]
+  (comment "`pm-best` over the selectors filed under condition `want`: the")
+  (comment "most specific that matches everything but its `:nth()`, a tie")
+  (comment "to the later one; -1 for none.")
+  (let [^I32 n (pm-count sels)
+        ^:mut ^I32 best -1
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (!= (bit-and (pm-flags sels i) (pm-nth)) 0)
+            (if (== (pm-matches-base b sels i pb pfrom pto first blank left
+                                     right)
+                    1)
+              (if (== (pm-nth-find cpg b sels nths i) want)
+                (if (== best -1)
+                  (set best i)
+                  (if (== (pm-beats sels best i) 0)
+                    (set best i))))))
+          (set i (+ i 1))))
+    (return best)))
+
+;; A PAGE'S GROUPS are rows of three cells -- where the group's name starts
+;; and ends in `gb`, and the page's position in it, from 1 -- and its INDEX
+;; is its position in the document, from 1, blank pages included: `:nth() is
+;; not related to the page counter, which may reset`.
+
+(defn ^I32 pm-item-holds [^Cells cpg ^I32 row ^I32 cond ^I32 item
+                          ^I32 index ^Blob gb ^Cells groups]
+  (let [^I32 a (cells-at cpg (+ row 3))
+        ^I32 bb (cells-at cpg (+ row 4))
+        ^I32 mode (cells-at cpg (+ row 5))]
+    (if (== mode 0)
+      (return (nth-matches a bb index)))
+    (let [^Bytes nm (new-bytes)
+          ^:mut ^I32 any 0
+          ^:mut ^I32 g 0]
+      (pm-cond-name cpg cond item nm)
+      (while (< (* g 3) (cells-len groups))
+        (do (if (== (pm-same-name (bytes-blob nm) 0 (bytes-len nm) gb
+                                  (cells-at groups (* g 3))
+                                  (cells-at groups (+ (* g 3) 1)))
+                    1)
+              (do (set any 1)
+                  (if (== (nth-matches a bb (cells-at groups (+ (* g 3) 2))) 1)
+                    (return 1))))
+            (set g (+ g 1))))
+      (if (== mode 2)
+        (if (== any 0)
+          (return (nth-matches a bb index))))
+      (return 0))))
+
+(defn ^:pub ^I32 pm-nth-holds [^Cells cpg ^I32 cond ^I32 index ^Blob gb
+                               ^Cells groups]
+  (comment "Does condition `cond` hold on a page? Every item must.")
+  (let [^:mut ^I32 item 0
+        ^:mut ^I32 row (pm-cond-row cpg cond 0)]
+    (if (< row 0)
+      (return 0))
+    (while (>= row 0)
+      (do (if (== (pm-item-holds cpg row cond item index gb groups) 0)
+            (return 0))
+          (set item (+ item 1))
+          (set row (pm-cond-row cpg cond item))))
+    (return 1)))
+
+(defn ^:pub ^I32 pm-nth-mask [^Cells cpg ^I32 index ^Blob gb ^Cells groups]
+  (comment "The conditions that hold on a page, as bits.")
+  (let [^I32 n (pm-nth-conds cpg)
+        ^:mut ^I32 mask 0
+        ^:mut ^I32 bit 1
+        ^:mut ^I32 c 0]
+    (while (< c n)
+      (do (if (== (pm-nth-holds cpg c index gb groups) 1)
+            (set mask (bit-or mask bit)))
+          (set bit (* bit 2))
+          (set c (+ c 1))))
+    (return mask)))
 
 ;; ------------------------------------------------------------- the probe
 

@@ -758,7 +758,7 @@ func flProgressCarry(boxes *port.Cells, model *port.Cells, extents *port.Cells, 
 	return 0
 }
 
-func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *port.Cells, state *port.Cells, boxes *port.Cells, kids *port.Cells, nodes *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, sizes *port.Cells, cuts *port.Cells, texts *port.Cells, runs *port.Cells, records *port.Cells, noteout *port.Cells, arects *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, t []byte, rows *port.Cells, attrs *port.Cells, text *port.Cells, wmd *port.Cells, imgs *port.Cells, pgen *port.Cells, pimg *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, footer *port.Cells, flinks *port.Cells, fanchors *port.Cells, funi *port.Cells, raw *port.Cells, pcache *port.Cells, ptext []byte, pnames *port.Cells, pused *port.Cells, pframes *port.Cells, pbudget *port.Cells, gridcols *port.Cells, trackIntr *port.Cells, tracks int32, tables int32, insets *port.Cells, firstName int32, forceReflow int32, rel int32, font int32, vw int32, vh int32, prog int32, root int32, width int32, room int32, mode int32, dir int32, atomics *port.Cells, fcalled *port.Cells) int32 {
+func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *port.Cells, state *port.Cells, boxes *port.Cells, kids *port.Cells, nodes *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, sizes *port.Cells, cuts *port.Cells, texts *port.Cells, runs *port.Cells, records *port.Cells, noteout *port.Cells, arects *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, t []byte, rows *port.Cells, attrs *port.Cells, text *port.Cells, wmd *port.Cells, imgs *port.Cells, pgen *port.Cells, pimg *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, footer *port.Cells, flinks *port.Cells, fanchors *port.Cells, funi *port.Cells, raw *port.Cells, pcache *port.Cells, ptext []byte, pnames *port.Cells, pused *port.Cells, pgroups *port.Cells, pframes *port.Cells, pbudget *port.Cells, gridcols *port.Cells, trackIntr *port.Cells, tracks int32, tables int32, insets *port.Cells, firstName int32, forceReflow int32, rel int32, font int32, vw int32, vh int32, prog int32, root int32, width int32, room int32, mode int32, dir int32, atomics *port.Cells, fcalled *port.Cells) int32 {
 	cutsV := cuts.V
 	port.CellsDrop(frags, 0)
 	port.CellsDrop(links, 0)
@@ -792,6 +792,8 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 	var fu *port.Cells = port.NewCells()
 	var shared int32 = forceReflow
 	var lastName int32 = firstName
+	var gstart *port.Cells = port.NewCells()
+	var vcache *port.Cells = port.NewCells()
 	var placed *port.Cells = port.NewCells()
 	var windows *port.Cells = port.NewCells()
 	var units *port.Cells = port.NewCells()
@@ -869,9 +871,11 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 		if done == 0 {
 			name = flowpage.FgPending(cpg, boxes, kids, ptext, pnames, pused, lines, tokens, root)
 		}
+		name = flowpage.FgNthName(cpg, boxes, kids, ptext, pnames, lines, tokens, root, pgroups, gstart, page, 1, name)
+		flowpage.FgVensure(cpg, cdt, cdx, cdb, pgroups, mode, dir, prog, name, vcache)
 		pagenames.PnContext(cpg, name, pageCpg)
-		var pw int32 = flowpage.FgCell(pcache, name, page, prog, pagectx.PcxGeoInlineField(mode))
-		var ph int32 = flowpage.FgCell(pcache, name, page, prog, pagectx.PcxGeoRoomField(mode))
+		var pw int32 = flowpage.FgVcell(cpg, pcache, vcache, name, page, prog, pagectx.PcxGeoInlineField(mode))
+		var ph int32 = flowpage.FgVcell(cpg, pcache, vcache, name, page, prog, pagectx.PcxGeoRoomField(mode))
 		var pageRoom int32 = blocklayout.BlFragmentRoom(ph)
 		var side int32 = flowpage.FgPageSide(insets, page, prog)
 		var styled int32 = footarea.FaStyle(pageCpg, cdt, cdx, cdb, t, rows, rel, page, prog, pw, ph, font, vw, vh, ainfo)
@@ -911,7 +915,7 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 		}
 		port.CellsPush(sizes, pw)
 		port.CellsPush(sizes, ph)
-		flowpage.FgFrame(pcache, name, page, prog, pframes)
+		flowpage.FgVframe(cpg, pcache, vcache, name, page, prog, pframes)
 		var want int32 = 0
 		if done == 0 {
 			if n > 0 {
@@ -1111,14 +1115,15 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 			var lead int32 = round.RdLeadBlanks(brk, root, round.RdProgression(mode, dir))
 			if round.RdTableBlankBefore(boxes, kids, brk, tokens, model, root, (page+1)+lead, round.RdProgression(mode, dir)) == 1 {
 				var blank int32 = port.CellsLen(pagefrags)
-				var nextName int32 = flowpage.FgPending(cpg, boxes, kids, ptext, pnames, pused, lines, tokens, root)
-				var bw int32 = flowpage.FgCell(pcache, nextName, blank, prog, pagectx.PcxGeoInlineField(mode))
-				var bh int32 = flowpage.FgCell(pcache, nextName, blank, prog, pagectx.PcxGeoRoomField(mode))
+				var pendingName int32 = flowpage.FgPending(cpg, boxes, kids, ptext, pnames, pused, lines, tokens, root)
+				var nextName int32 = flowpage.FgNthName(cpg, boxes, kids, ptext, pnames, lines, tokens, root, pgroups, gstart, blank, 0, pendingName)
+				var bw int32 = flowpage.FgVblank(cpg, cdt, cdx, cdb, pcache, pgroups, mode, dir, prog, nextName, vcache, blank, pagectx.PcxGeoInlineField(mode))
+				var bh int32 = flowpage.FgVcell(cpg, pcache, vcache, nextName, blank, prog, pagectx.PcxGeoRoomField(mode))
 				port.CellsPush(pagefrags, -1)
 				port.CellsPush(pbudget, 0)
 				port.CellsPush(sizes, bw)
 				port.CellsPush(sizes, bh)
-				flowpage.FgFrame(pcache, nextName, blank, prog, pframes)
+				flowpage.FgVframe(cpg, pcache, vcache, nextName, blank, prog, pframes)
 			}
 		}
 	}

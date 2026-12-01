@@ -18,6 +18,7 @@ use crate::nome::kwtable::*;
 use crate::nome::logical::*;
 use crate::nome::pagectx::*;
 use crate::nome::pagenames::*;
+use crate::nome::pagesel::*;
 use crate::nome::propname::*;
 use crate::nome::props::*;
 use crate::nome::round::*;
@@ -582,18 +583,36 @@ pub(crate) fn cw_page_child_mask(rules: &mut crate::port::Cells, b: &[u8], toks:
 }
 pub(crate) fn cw_page_push(mut cpg: &mut crate::port::Cells, cand: &mut crate::port::Cells, code: i32) -> i32 {
     // A candidate arena's rows onto `cpg`, each led by `code`.
+    // D1421: a row `pcx-collect-cond` filed under an `:nth()`
+    // condition carries it above `pcx-cond-spec` in its specificity;
+    // it is led by the conditioned code (`pn-cond-code`) instead, with
+    // the specificity it really has -- or dropped, for a bank past what
+    // a page's name id can carry (`pn-vid-span`).
     let mut i: i32 = 0;
+    let mut n: i32 = 0;
     while i < cand_count(cand) {
         let mut f: i32 = 0;
-        crate::port::cells_push(cpg, code);
-        while f < cand_stride() {
-            let v: i32 = crate::port::cells_at(cand, (i * cand_stride()) + f);
-            crate::port::cells_push(cpg, v);
-            f += 1;
+        let spec: i32 = crate::port::cells_at(cand, (i * cand_stride()) + cf_spec());
+        let cond: i32 = (spec / pcx_cond_spec()) - 1;
+        if cond < 0 {
+            crate::port::cells_push(cpg, code);
+        } else if (code / pn_span()) < pn_vid_span() {
+            crate::port::cells_push(cpg, pn_cond_code(code, cond));
+        }
+        if (cond < 0) || ((code / pn_span()) < pn_vid_span()) {
+            n += 1;
+            while f < cand_stride() {
+                let mut v: i32 = crate::port::cells_at(cand, (i * cand_stride()) + f);
+                if f == cf_spec() {
+                    v = spec % pcx_cond_spec();
+                }
+                crate::port::cells_push(cpg, v);
+                f += 1;
+            }
         }
         i += 1;
     }
-    return cand_count(cand);
+    return n;
 }
 pub(crate) fn cw_page_named_sheet(mut cpg: &mut crate::port::Cells, rules: &mut crate::port::Cells, decls: &mut crate::port::Cells, owner: &mut crate::port::Cells, ord: &mut crate::port::Cells, applies: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, which: i32, origin: i32, pb: &[u8], pfrom: i32, pto: i32, offset: i32) -> i32 {
     // One sheet's `@page` candidates for each context, as the hosts'
@@ -601,6 +620,7 @@ pub(crate) fn cw_page_named_sheet(mut cpg: &mut crate::port::Cells, rules: &mut 
     // this sheet's rows. Answers how many.
     let cand: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let margins: i32 = cw_page_child_mask(rules, b, toks);
+    let ncond: i32 = pm_nth_conds(cpg);
     let mut k: i32 = 0;
     let mut added: i32 = 0;
     while k < cw_page_contexts() {
@@ -622,21 +642,21 @@ pub(crate) fn cw_page_named_sheet(mut cpg: &mut crate::port::Cells, rules: &mut 
             right = 1;
         }
         crate::port::cells_drop(cand, 0);
-        pcx_collect(cand, rules, decls, &mut crate::port::Cells::new(), owner, ord, applies, b, toks, pb, pfrom, pto, first, 0, left, right, which, origin);
+        pcx_collect_cond(cand, rules, decls, &mut crate::port::Cells::new(), owner, ord, applies, b, toks, pb, pfrom, pto, first, 0, left, right, which, origin, -1, cpg, ncond);
         pcx_only_size(cand, decls, b, toks, 0);
         added += cw_page_push(cpg, cand, offset + k);
         if (margins & 1) == 1 {
             let mut r#box: i32 = 0;
             while r#box < pcx_boxes() {
                 crate::port::cells_drop(cand, 0);
-                pcx_collect_in(cand, rules, decls, &mut crate::port::Cells::new(), owner, ord, applies, b, toks, pb, pfrom, pto, first, 0, left, right, which, origin, r#box);
+                pcx_collect_cond(cand, rules, decls, &mut crate::port::Cells::new(), owner, ord, applies, b, toks, pb, pfrom, pto, first, 0, left, right, which, origin, r#box, cpg, ncond);
                 added += cw_page_push(cpg, cand, offset + cw_margin_code(k, r#box));
                 r#box += 1;
             }
         }
         if (margins & 2) == 2 {
             crate::port::cells_drop(cand, 0);
-            pcx_collect_in(cand, rules, decls, &mut crate::port::Cells::new(), owner, ord, applies, b, toks, pb, pfrom, pto, first, 0, left, right, which, origin, pcx_footnote_box());
+            pcx_collect_cond(cand, rules, decls, &mut crate::port::Cells::new(), owner, ord, applies, b, toks, pb, pfrom, pto, first, 0, left, right, which, origin, pcx_footnote_box(), cpg, ncond);
             added += cw_page_push(cpg, cand, offset + cw_margin_code(k, pcx_footnote_box()));
         }
         k += 1;

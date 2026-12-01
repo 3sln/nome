@@ -93,7 +93,7 @@
                                   cc-reach-scope cc-sel-spec cc-want-slots
                                   cc-want-slot cc-slot-want cc-ix-head
                                   cc-ix-stride cand-stride cand-count cand-at cf-prop
-                                  cf-sheet cf-decl cf-rank cf-origin cc-add
+                                  cf-sheet cf-decl cf-rank cf-origin cf-spec cc-add
                                   cc-beats cc-winner cc-fold-logical
                                   or-author]]
             [nome.computed :refer [sv-add sv-index]]
@@ -107,7 +107,9 @@
             [nome.csstokens :refer [css-tokenize ct-comment ct-ident ct-whitespace]]
             [nome.kwtable :refer [kw-index kwt-border-style]]
             [nome.border :refer [bd-computed-width]]
-            [nome.pagenames :refer [pn-sheet pn-count pn-name pn-span pn-selectors]]
+            [nome.pagenames :refer [pn-sheet pn-count pn-name pn-span pn-selectors
+                                    pn-cond-code pn-vid-span]]
+            [nome.pagesel :refer [pm-nth-conds]]
             [nome.imageset :refer [is-find]]
             [nome.usedtext :refer [ut-writing-mode-of ut-direction-of ut-border-style-word]]
             [nome.props :refer [prop-writing-mode prop-direction prop-margin-top
@@ -118,7 +120,7 @@
                                 prop-border-bottom-style prop-border-left-style
                                 prop-border-top-width prop-border-right-width
                                 prop-border-bottom-width prop-border-left-width]]
-            [nome.pagectx :refer [pcx-collect pcx-collect-in pcx-only-size
+            [nome.pagectx :refer [pcx-collect-cond pcx-cond-spec pcx-only-size
                                   pcx-size pcx-size-invalid pcx-used
                                   pcx-page-box pcx-page-area pcx-geo-stride
                                   pcx-boxes pcx-box pcx-footnote-box]]
@@ -648,16 +650,30 @@
 
 (defn ^I32 cw-page-push [^:mut ^Cells cpg ^Cells cand ^I32 code]
   (comment "A candidate arena's rows onto `cpg`, each led by `code`.")
-  (let [^:mut ^I32 i 0]
+  (comment "D1421: a row `pcx-collect-cond` filed under an `:nth()`")
+  (comment "condition carries it above `pcx-cond-spec` in its specificity;")
+  (comment "it is led by the conditioned code (`pn-cond-code`) instead, with")
+  (comment "the specificity it really has -- or dropped, for a bank past what")
+  (comment "a page's name id can carry (`pn-vid-span`).")
+  (let [^:mut ^I32 i 0 ^:mut ^I32 n 0]
     (while (< i (cand-count cand))
-      (let [^:mut ^I32 f 0]
-        (cells-push cpg code)
-        (while (< f (cand-stride))
-          (let [^I32 v (cells-at cand (+ (* i (cand-stride)) f))]
-            (cells-push cpg v)
-            (set f (+ f 1))))
+      (let [^:mut ^I32 f 0
+            ^I32 spec (cells-at cand (+ (* i (cand-stride)) (cf-spec)))
+            ^I32 cond (- (quot spec (pcx-cond-spec)) 1)]
+        (if (< cond 0)
+          (cells-push cpg code)
+          (if (< (quot code (pn-span)) (pn-vid-span))
+            (cells-push cpg (pn-cond-code code cond))))
+        (if (or (< cond 0) (< (quot code (pn-span)) (pn-vid-span)))
+          (do (set n (+ n 1))
+              (while (< f (cand-stride))
+                (let [^:mut ^I32 v (cells-at cand (+ (* i (cand-stride)) f))]
+                  (if (== f (cf-spec))
+                    (set v (rem spec (pcx-cond-spec))))
+                  (cells-push cpg v)
+                  (set f (+ f 1))))))
         (set i (+ i 1))))
-    (return (cand-count cand))))
+    (return n)))
 
 (defn ^I32 cw-page-named-sheet [^:mut ^Cells cpg ^Cells rules ^Cells decls
                           ^Cells owner ^Cells ord ^Cells applies ^Blob b
@@ -667,6 +683,7 @@
   (comment "this sheet's rows. Answers how many.")
   (let [^Cells cand (new-cells)
         ^I32 margins (cw-page-child-mask rules b toks)
+        ^I32 ncond (pm-nth-conds cpg)
         ^:mut ^I32 k 0
         ^:mut ^I32 added 0]
     (while (< k (cw-page-contexts))
@@ -678,26 +695,28 @@
         (if (== k 2) (set left 1))
         (if (== k 3) (set right 1))
         (cells-drop cand 0)
-        (pcx-collect cand rules decls (new-cells) owner ord applies b toks
-                     pb pfrom pto first 0 left right which
-                     origin)
+        (pcx-collect-cond cand rules decls (new-cells) owner ord applies b
+                          toks pb pfrom pto first 0 left right which origin -1
+                          cpg ncond)
         (pcx-only-size cand decls b toks 0)
         (set added (+ added (cw-page-push cpg cand (+ offset k))))
         (if (== (bit-and margins 1) 1)
           (let [^:mut ^I32 box 0]
             (while (< box (pcx-boxes))
               (do (cells-drop cand 0)
-                  (pcx-collect-in cand rules decls (new-cells) owner ord
-                                  applies b toks pb pfrom pto
-                                  first 0 left right which origin box)
+                  (pcx-collect-cond cand rules decls (new-cells) owner ord
+                                    applies b toks pb pfrom pto
+                                    first 0 left right which origin box
+                                    cpg ncond)
                   (set added (+ added (cw-page-push cpg cand
                                                     (+ offset (cw-margin-code k box)))))
                   (set box (+ box 1))))))
         (if (== (bit-and margins 2) 2)
           (do (cells-drop cand 0)
-              (pcx-collect-in cand rules decls (new-cells) owner ord applies
-                              b toks pb pfrom pto first 0 left
-                              right which origin (pcx-footnote-box))
+              (pcx-collect-cond cand rules decls (new-cells) owner ord
+                                applies b toks pb pfrom pto first 0 left
+                                right which origin (pcx-footnote-box)
+                                cpg ncond)
               (set added (+ added (cw-page-push cpg cand
                                     (+ offset (cw-margin-code k (pcx-footnote-box))))))))
         (set k (+ k 1))))

@@ -46,6 +46,14 @@ type match struct {
 	line                     int
 }
 
+// D1421: one `:nth()` item, `nth <selector> <A> <B> <of-name|->`, in the
+// order the prelude writes them.
+type nthItem struct {
+	i, a, b int32
+	of      string
+	line    int
+}
+
 type caseRow struct {
 	prelude string
 	line    int
@@ -54,6 +62,7 @@ type caseRow struct {
 	specs   []spec
 	names   []named
 	matches []match
+	nths    []nthItem
 }
 
 func tokens(src string) *port.Cells {
@@ -123,6 +132,18 @@ func main() {
 				want = ""
 			}
 			r.names = append(r.names, named{num(f[0]), want, n})
+		case "nth":
+			f := strings.Fields(rest)
+			if len(f) != 4 {
+				fmt.Printf("  FAIL %s:%d: nth wants a selector, A, B and a name\n", path, n)
+				os.Exit(1)
+			}
+			want := f[3]
+			if want == "-" {
+				want = ""
+			}
+			r := rows[len(rows)-1]
+			r.nths = append(r.nths, nthItem{num(f[0]), num(f[1]), num(f[2]), want, n})
 		case "match":
 			f := strings.Fields(rest)
 			if len(f) != 7 || f[5] != "->" {
@@ -149,11 +170,12 @@ func main() {
 	fh.Close()
 
 	sels := port.NewCells()
+	nths := port.NewCells()
 	valid, refused := 0, 0
 	for _, r := range rows {
 		src := []byte(r.prelude)
 		toks := tokens(r.prelude)
-		got := pagesel.PmCompile(src, toks, 0, port.CellsLen(toks), sels)
+		got := pagesel.PmCompileNth(src, toks, 0, port.CellsLen(toks), sels, nths)
 		if !r.told {
 			note(fmt.Sprintf("line %d: no answer recorded -- nome says %d",
 				r.line, got))
@@ -183,6 +205,41 @@ func main() {
 				continue
 			}
 			pass++
+		}
+
+		// D1421: the `:nth()` items, every one and in order. A prelude
+		// that lists none must have none.
+		if int32(len(r.nths)) != pagesel.PmNthCount(nths) {
+			note(fmt.Sprintf("%q (line %d): %d :nth() items, the corpus "+
+				"says %d", r.prelude, r.line, pagesel.PmNthCount(nths),
+				len(r.nths)))
+		} else {
+			for k, it := range r.nths {
+				kk := int32(k)
+				from, to := pagesel.PmNthField(nths, kk, 3), pagesel.PmNthField(nths, kk, 4)
+				same := int32(0)
+				if it.of == "" {
+					if from == -1 {
+						same = 1
+					}
+				} else if from >= 0 {
+					same = pagesel.PmSameName(src, from, to, []byte(it.of), 0,
+						int32(len(it.of)))
+				}
+				if pagesel.PmNthField(nths, kk, 0) != it.i ||
+					pagesel.PmNthField(nths, kk, 1) != it.a ||
+					pagesel.PmNthField(nths, kk, 2) != it.b || same != 1 {
+					note(fmt.Sprintf("%q (line %d): :nth() item %d is "+
+						"selector %d, %dn%+d, the corpus says selector %d, "+
+						"%dn%+d of %q", r.prelude, it.line, k,
+						pagesel.PmNthField(nths, kk, 0),
+						pagesel.PmNthField(nths, kk, 1),
+						pagesel.PmNthField(nths, kk, 2), it.i, it.a, it.b,
+						it.of))
+					continue
+				}
+				pass++
+			}
 		}
 
 		// THE NAME IS COMPARED THROUGH nome's OWN DECODER, because an

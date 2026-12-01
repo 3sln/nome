@@ -5,11 +5,12 @@
   (:require [nome.lang :refer [I32 Blob Bytes Cells new-cells new-bytes bytes-blob bytes-len bytes-push bytes-drop]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop blob-u8]]
             [nome.pagectx :refer [pcx-boxes]]
-            [nome.pagesel :refer [pm-same-name pm-compile pm-count pm-name-start pm-name-end]]
+            [nome.pagesel :refer [pm-same-name pm-compile-nth pm-count
+                                  pm-name-start pm-name-end pm-nth-intern]]
             [nome.sheet :refer [rule-count rule-at rf-kind rf-first-kid rf-name
                                 rf-prelude rf-prelude-end rk-at at-is-page next-in-tree]]
             [nome.conds :refer [cd-applies]]
-            [kin.lang :refer [defn return let set while if do + - * < > <= >= == != and quot]]))
+            [kin.lang :refer [defn return let set while if do comment + - * < > <= >= == != and quot rem]]))
 
 (defn ^:pub ^I32 pn-row [] (return 7))
 (defn ^:pub ^I32 pn-selectors [] (return 4))
@@ -55,30 +56,95 @@
 
 (defn ^:pub ^I32 pn-sheet [^:mut ^Cells cpg ^Cells rules ^Cells applies ^Blob b ^Cells toks]
   (if (== (rule-count rules) 0) (return 0))
-  (let [^Cells sels (new-cells) ^:mut ^I32 r (rule-at rules 0 (rf-first-kid))
+  (let [^Cells sels (new-cells) ^Cells nths (new-cells)
+        ^:mut ^I32 r (rule-at rules 0 (rf-first-kid))
         ^:mut ^I32 pages 0]
     (while (>= r 0)
       (do (if (== (cd-applies applies r) 1)
             (if (== (rule-at rules r (rf-kind)) (rk-at))
               (if (== (at-is-page b toks (rule-at rules r (rf-name))) 1)
-                (let [^I32 count (pm-compile b toks (rule-at rules r (rf-prelude))
-                                            (rule-at rules r (rf-prelude-end)) sels)
+                (let [^I32 count (pm-compile-nth b toks (rule-at rules r (rf-prelude))
+                                                (rule-at rules r (rf-prelude-end)) sels nths)
                       ^:mut ^I32 i 0]
                   (set pages (+ pages 1))
                   (while (< i count)
                     (do (if (>= (pm-name-start sels i) 0)
                           (pn-intern cpg b (pm-name-start sels i) (pm-name-end sels i)))
+                        (comment "D1421: and its `:nth()` condition, if any.")
+                        (pm-nth-intern cpg b sels nths i)
                         (set i (+ i 1))))))))
             (set r (next-in-tree rules r))))
     (return pages)))
 
+;; D1421: A CONDITIONED CANDIDATE, one an `:nth()` selector contributed. Its
+;; context cell is NEGATIVE and below every marker, so a reader that asks for
+;; a context by number never meets it: `-(2^24 + 32 x code + cond)`, `code`
+;; the context it would have had and `cond` the condition (`nome.pagesel`'s
+;; `pm-nth-intern`) that has to hold for it to count.
+;;
+;; AND A PAGE CARRIES ITS CONDITIONS IN ITS NAME ID: `id + 2^15 x mask`, the
+;; mask the conditions that hold on it. A frame's name is how every reader
+;; after pagination finds a page's context (`pn-context`), so the one cell
+;; says both which bank and which conditioned rows. A document with 2^15
+;; page names or more gets no `:nth()` -- its ids would not decode -- which
+;; is a limit and is written down as one.
+
+(defn ^:pub ^I32 pn-cond-base [] (return 16777216))
+(defn ^:pub ^I32 pn-vid-span [] (return 32768))
+
+(defn ^:pub ^I32 pn-cond-code [^I32 code ^I32 cond]
+  (return (- 0 (+ (pn-cond-base) (+ (* code 32) cond)))))
+
+(defn ^:pub ^I32 pn-code [^I32 raw]
+  (comment "A candidate's context, conditioned or not; -1 for a marker row.")
+  (if (>= raw 0) (return raw))
+  (if (<= raw (- 0 (pn-cond-base)))
+    (return (quot (- (- 0 raw) (pn-cond-base)) 32)))
+  (return -1))
+
+(defn ^:pub ^I32 pn-code-cond [^I32 raw]
+  (comment "A conditioned candidate's condition, else -1.")
+  (if (<= raw (- 0 (pn-cond-base)))
+    (return (rem (- (- 0 raw) (pn-cond-base)) 32)))
+  (return -1))
+
+(defn ^:pub ^I32 pn-has-bit [^I32 mask ^I32 bit]
+  (let [^:mut ^I32 m mask ^:mut ^I32 k 0]
+    (while (< k bit)
+      (do (set m (quot m 2)) (set k (+ k 1))))
+    (return (rem m 2))))
+
+(defn ^:pub ^I32 pn-vid [^Cells cpg ^I32 id ^I32 mask]
+  (comment "A page's name id with the conditions that hold on it.")
+  (if (== mask 0) (return id))
+  (if (>= id (pn-vid-span)) (return id))
+  (if (>= (pn-count cpg) (pn-vid-span)) (return id))
+  (return (+ id (* mask (pn-vid-span)))))
+
+(defn ^:pub ^I32 pn-vid-id [^Cells cpg ^I32 vid]
+  (comment "The bank a page's name id reads.")
+  (if (< vid (pn-vid-span)) (return vid))
+  (if (>= (pn-count cpg) (pn-vid-span)) (return vid))
+  (return (rem vid (pn-vid-span))))
+
+(defn ^:pub ^I32 pn-vid-mask [^Cells cpg ^I32 vid]
+  (if (< vid (pn-vid-span)) (return 0))
+  (if (>= (pn-count cpg) (pn-vid-span)) (return 0))
+  (return (quot vid (pn-vid-span))))
+
 ;; A named page also reads every matching unqualified rule, including sheets
 ;; seen before its type was registered. Specificity/origin/layer remain intact.
-(defn ^:pub ^I32 pn-context [^Cells cpg ^I32 id ^:mut ^Cells out]
+(defn ^:pub ^I32 pn-context [^Cells cpg ^I32 vid ^:mut ^Cells out]
   (cells-drop out 0)
-  (let [^I32 offset (* id (pn-span)) ^:mut ^I32 at 0]
+  (let [^I32 id (pn-vid-id cpg vid) ^I32 mask (pn-vid-mask cpg vid)
+        ^I32 offset (* id (pn-span)) ^:mut ^I32 at 0]
     (while (< at (cells-len cpg))
-      (do (let [^I32 code (cells-at cpg at) ^:mut ^I32 normalized -1]
+      (do (let [^:mut ^I32 code (cells-at cpg at) ^:mut ^I32 normalized -1]
+            (comment "D1421: a conditioned row counts as its context's when")
+            (comment "the page's mask says its condition holds.")
+            (if (and (!= mask 0) (<= code (- 0 (pn-cond-base))))
+              (if (== (pn-has-bit mask (pn-code-cond code)) 1)
+                (set code (pn-code code))))
             (if (and (>= code 0) (< code (pn-span))) (set normalized code))
             (if (and (>= code offset) (< code (+ offset (pn-span))))
               (set normalized (- code offset)))

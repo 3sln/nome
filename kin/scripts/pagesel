@@ -20,7 +20,9 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/nome-pagesel.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 ./kin/scripts/emit > /dev/null
-for m in pagesel csstokens cells limits dom; do
+# D1421: `nome.pagesel` reads An+B through `nome.selectors`, so every module
+# goes in, derived rather than listed (D487); Go builds only what it imports.
+for m in $(ls gen/go); do
   mkdir -p "$work/$m"
   cp "gen/go/$m/$m.go" "$work/$m/"
 done

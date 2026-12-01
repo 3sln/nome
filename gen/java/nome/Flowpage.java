@@ -177,6 +177,141 @@ public final class Flowpage {
         }
         return count + 1;
     }
+    public static int fgGroupsHeader() {
+        return 6;
+    }
+    public static int fgGroupsInit(nome.Port.Cells cpg, nome.Port.Cells boxes, nome.Port.Cells brk, nome.Port.Cells pages, int font, int mw, int mh, int inline, int first, int next, nome.Port.Cells out) {
+        nome.Port.cellsDrop(out, 0);
+        if (Pagesel.pmNthConds(cpg) == 0) {
+            return 0;
+        }
+        nome.Port.cellsPush(out, font);
+        nome.Port.cellsPush(out, mw);
+        nome.Port.cellsPush(out, mh);
+        nome.Port.cellsPush(out, inline);
+        nome.Port.cellsPush(out, first);
+        nome.Port.cellsPush(out, next);
+        int b = 0;
+        while (b < Boxtree.bxCount(boxes)) {
+            int starts = 0;
+            if ((Namedpage.npApplies(pages, b) == 1) && (Namedpage.npFrom(pages, b) >= 0)) {
+                if (Breaks.bkForces(Blocklayout.blBreakAt(brk, b, Blocklayout.blBefore()), Breaks.bkTypePage()) == 1) {
+                    starts = 1;
+                }
+            }
+            nome.Port.cellsPush(out, starts);
+            b += 1;
+        }
+        return 1;
+    }
+    public static int fgStarts(nome.Port.Cells pgroups, int box) {
+        int at = fgGroupsHeader() + box;
+        if (at >= nome.Port.cellsLen(pgroups)) {
+            return 0;
+        }
+        return nome.Port.cellsAt(pgroups, at);
+    }
+    public static int fgGroupVisit(nome.Port.Cells pgroups, nome.Port.Cells pages, nome.Port.Cells gstart, int at, int page, int open, nome.Port.Cells out) {
+        if (fgStarts(pgroups, at) == 0) {
+            return 0;
+        }
+        if ((nome.Port.cellsAt(gstart, at) < 0) && (open == 1)) {
+            nome.Port.cellsSet(gstart, at, page);
+        }
+        if (nome.Port.cellsAt(gstart, at) < 0) {
+            return 0;
+        }
+        nome.Port.cellsPush(out, Namedpage.npFrom(pages, at));
+        nome.Port.cellsPush(out, Namedpage.npTo(pages, at));
+        nome.Port.cellsPush(out, (page - nome.Port.cellsAt(gstart, at)) + 1);
+        return 1;
+    }
+    public static int fgGroups(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells pages, nome.Port.Cells lines, nome.Port.Cells tokens, int root, nome.Port.Cells pgroups, nome.Port.Cells gstart, int page, int open, nome.Port.Cells out) {
+        // The groups page `page` is in, as `nome.pagesel` reads them: the
+        // group's name span and the page's position in it. `open` says
+        // whether the page may open a group (one with content can).
+        nome.Port.cellsDrop(out, 0);
+        if (nome.Port.cellsLen(gstart) == 0) {
+            nome.Port.cellsFill(gstart, Boxtree.bxCount(boxes), -1);
+        }
+        int at = root;
+        while (at >= 0) {
+            fgGroupVisit(pgroups, pages, gstart, at, page, open, out);
+            if (Blocklayout.blLineCount(lines, at) > 0) {
+                at = -1;
+            } else if (fgFlow(Boxtree.bxAt(boxes, at, Boxtree.bfInner())) == 0) {
+                at = -1;
+            } else {
+                int k = 0;
+                int child = -1;
+                if (at < nome.Port.cellsLen(tokens)) {
+                    k = nome.Port.cellsAt(tokens, at);
+                }
+                if (k < 0) {
+                    k = 0;
+                }
+                while ((child < 0) && (k < Boxtree.bxAt(boxes, at, Boxtree.bfCount()))) {
+                    int candidate = Boxtree.bxKid(boxes, kids, at, k);
+                    if (Namedpage.npApplies(pages, candidate) == 1) {
+                        child = candidate;
+                    }
+                    k += 1;
+                }
+                at = child;
+            }
+        }
+        return nome.Port.cellsLen(out) / 3;
+    }
+    public static int fgNthName(nome.Port.Cells cpg, nome.Port.Cells boxes, nome.Port.Cells kids, byte[] names, nome.Port.Cells pages, nome.Port.Cells lines, nome.Port.Cells tokens, int root, nome.Port.Cells pgroups, nome.Port.Cells gstart, int page, int open, int name) {
+        // Page `page`'s name id with the `:nth()` conditions that hold on
+        // it (`nome.pagenames`' `pn-vid`); `name` itself when no rule has
+        // one. The index is the page's place in the document from 1.
+        if (nome.Port.cellsLen(pgroups) == 0) {
+            return name;
+        }
+        nome.Port.Cells groups = nome.Port.newCells();
+        fgGroups(boxes, kids, pages, lines, tokens, root, pgroups, gstart, page, open, groups);
+        int id = Pagenames.pnVidId(cpg, name);
+        int mask = Pagesel.pmNthMask(cpg, page + 1, names, groups);
+        return Pagenames.pnVid(cpg, id, mask);
+    }
+    public static int fgVgeo(nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells pgroups, int mode, int dir, int prog, int vid, nome.Port.Cells geo) {
+        // The three geometry rows `fg-cache` holds for a name, for a name
+        // id with conditions in it, against the same medium.
+        nome.Port.Cells normalized = nome.Port.newCells();
+        Pagenames.pnContext(cpg, vid, normalized);
+        nome.Port.cellsDrop(geo, 0);
+        return Cascadeloop.cwPageGeometryProgression(normalized, cdt, cdx, cdb, nome.Port.cellsAt(pgroups, 0), nome.Port.cellsAt(pgroups, 1), nome.Port.cellsAt(pgroups, 2), mode, dir, nome.Port.cellsAt(pgroups, 3), nome.Port.cellsAt(pgroups, 4), nome.Port.cellsAt(pgroups, 5), prog, geo);
+    }
+    public static int fgVfind(nome.Port.Cells vcache, int vid) {
+        int stride = 1 + (3 * Pagectx.pcxGeoStride());
+        int at = 0;
+        while (at < nome.Port.cellsLen(vcache)) {
+            if (nome.Port.cellsAt(vcache, at) == vid) {
+                return at + 1;
+            }
+            at += stride;
+        }
+        return -1;
+    }
+    public static int fgVensure(nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells pgroups, int mode, int dir, int prog, int vid, nome.Port.Cells vcache) {
+        // A conditioned name id's geometry, made once and kept in `vcache`.
+        if (Pagenames.pnVidMask(cpg, vid) == 0) {
+            return 0;
+        }
+        if (fgVfind(vcache, vid) >= 0) {
+            return 0;
+        }
+        nome.Port.Cells geo = nome.Port.newCells();
+        int i = 0;
+        fgVgeo(cpg, cdt, cdx, cdb, pgroups, mode, dir, prog, vid, geo);
+        nome.Port.cellsPush(vcache, vid);
+        while (i < (3 * Pagectx.pcxGeoStride())) {
+            nome.Port.cellsPush(vcache, nome.Port.cellsAt(geo, i));
+            i += 1;
+        }
+        return 1;
+    }
     public static int fgCell(nome.Port.Cells cache, int id, int page, int prog, int field) {
         int row = 0;
         if (page > 0) {
@@ -197,7 +332,7 @@ public final class Flowpage {
         }
         return 0;
     }
-    public static int fgMetrics(nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells cache, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells nodes, byte[] names, nome.Port.Cells pages, nome.Port.Cells used, byte[] t, nome.Port.Cells rows, int firstName, int rel, int prog, int font, int vw, int vh, int mode, nome.Port.Cells info) {
+    public static int fgMetrics(nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells cache, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells nodes, byte[] names, nome.Port.Cells pages, nome.Port.Cells used, byte[] t, nome.Port.Cells rows, int firstName, int rel, int prog, int font, int vw, int vh, int mode, nome.Port.Cells pgroups, int dir, nome.Port.Cells info) {
         nome.Port.cellsDrop(info, 0);
         nome.Port.Cells needed = nome.Port.newCells();
         nome.Port.Cells normalized = nome.Port.newCells();
@@ -245,6 +380,51 @@ public final class Flowpage {
             }
             i += 1;
         }
+        // D1421: and each name's pages under each `:nth()` condition
+        // alone and under all of them, which bound what any page can
+        // be: the widest a conditioned page is, and whether its area
+        // differs.
+        if (nome.Port.cellsLen(pgroups) > 0) {
+            int ncond = Pagesel.pmNthConds(cpg);
+            nome.Port.Cells vgeo = nome.Port.newCells();
+            int vi = 0;
+            while (vi < n) {
+                if (nome.Port.cellsAt(needed, vi) == 1) {
+                    int m = 0;
+                    int bit = 1;
+                    while (m <= ncond) {
+                        int mask = bit;
+                        if (m == ncond) {
+                            mask = bit - 1;
+                        }
+                        int vid = Pagenames.pnVid(cpg, vi, mask);
+                        if (vid != vi) {
+                            int vp = 0;
+                            fgVgeo(cpg, cdt, cdx, cdb, pgroups, mode, dir, prog, vid, vgeo);
+                            Pagenames.pnContext(cpg, vid, normalized);
+                            while (vp < 3) {
+                                int vw2 = nome.Port.cellsAt(vgeo, (vp * Pagectx.pcxGeoStride()) + Pagectx.pcxGeoInlineField(mode));
+                                int vh2 = nome.Port.cellsAt(vgeo, (vp * Pagectx.pcxGeoStride()) + Pagectx.pcxGeoRoomField(mode));
+                                if (vw2 > maxWidth) {
+                                    maxWidth = vw2;
+                                }
+                                Footarea.faStyle(normalized, cdt, cdx, cdb, t, rows, rel, vp, prog, vw2, vh2, font, vw, vh, area);
+                                if (common < 0) {
+                                    common = nome.Port.cellsAt(area, 0);
+                                }
+                                if (common != nome.Port.cellsAt(area, 0)) {
+                                    varies = 1;
+                                }
+                                vp += 1;
+                            }
+                        }
+                        bit *= 2;
+                        m += 1;
+                    }
+                }
+                vi += 1;
+            }
+        }
         nome.Port.cellsPush(info, maxWidth);
         nome.Port.cellsPush(info, varies);
         nome.Port.cellsPush(info, common);
@@ -255,6 +435,36 @@ public final class Flowpage {
         int i = 0;
         while (i < Pagectx.pcxGeoStride()) {
             int cell = fgCell(cache, id, page, prog, i);
+            nome.Port.cellsPush(frames, cell);
+            i += 1;
+        }
+        return 0;
+    }
+    public static int fgVcell(nome.Port.Cells cpg, nome.Port.Cells cache, nome.Port.Cells vcache, int vid, int page, int prog, int field) {
+        // `fg-cell` for a name id that may carry `:nth()` conditions.
+        int base = fgVfind(vcache, vid);
+        if (base < 0) {
+            return fgCell(cache, Pagenames.pnVidId(cpg, vid), page, prog, field);
+        }
+        int row = 0;
+        if (page > 0) {
+            row = 2;
+            if (Round.rdPageLeft(page, prog) == 1) {
+                row = 1;
+            }
+        }
+        return nome.Port.cellsAt(vcache, base + ((row * Pagectx.pcxGeoStride()) + field));
+    }
+    public static int fgVblank(nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells cache, nome.Port.Cells pgroups, int mode, int dir, int prog, int vid, nome.Port.Cells vcache, int page, int field) {
+        // `fg-vensure`, then `fg-vcell`: one call where a binding needs both.
+        fgVensure(cpg, cdt, cdx, cdb, pgroups, mode, dir, prog, vid, vcache);
+        return fgVcell(cpg, cache, vcache, vid, page, prog, field);
+    }
+    public static int fgVframe(nome.Port.Cells cpg, nome.Port.Cells cache, nome.Port.Cells vcache, int vid, int page, int prog, nome.Port.Cells frames) {
+        nome.Port.cellsPush(frames, vid);
+        int i = 0;
+        while (i < Pagectx.pcxGeoStride()) {
+            int cell = fgVcell(cpg, cache, vcache, vid, page, prog, i);
             nome.Port.cellsPush(frames, cell);
             i += 1;
         }

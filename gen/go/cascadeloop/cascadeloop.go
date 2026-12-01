@@ -21,6 +21,7 @@ import (
 	"nome/logical"
 	"nome/pagectx"
 	"nome/pagenames"
+	"nome/pagesel"
 	"nome/port"
 	"nome/propname"
 	"nome/props"
@@ -644,18 +645,36 @@ func cwPageChildMask(rules *port.Cells, b []byte, toks *port.Cells) int32 {
 func cwPagePush(cpg *port.Cells, cand *port.Cells, code int32) int32 {
 	candV := cand.V
 	// A candidate arena's rows onto `cpg`, each led by `code`.
+	// D1421: a row `pcx-collect-cond` filed under an `:nth()`
+	// condition carries it above `pcx-cond-spec` in its specificity;
+	// it is led by the conditioned code (`pn-cond-code`) instead, with
+	// the specificity it really has -- or dropped, for a bank past what
+	// a page's name id can carry (`pn-vid-span`).
 	var i int32 = 0
+	var n int32 = 0
 	for i < cascade.CandCount(cand) {
 		var f int32 = 0
-		port.CellsPush(cpg, code)
-		for f < cascade.CandStride() {
-			var v int32 = candV[(i*cascade.CandStride())+f]
-			port.CellsPush(cpg, v)
-			f += 1
+		var spec int32 = candV[(i*cascade.CandStride())+cascade.CfSpec()]
+		var cond int32 = (spec / pagectx.PcxCondSpec()) - 1
+		if cond < 0 {
+			port.CellsPush(cpg, code)
+		} else if (code / pagenames.PnSpan()) < pagenames.PnVidSpan() {
+			port.CellsPush(cpg, pagenames.PnCondCode(code, cond))
+		}
+		if (cond < 0) || ((code / pagenames.PnSpan()) < pagenames.PnVidSpan()) {
+			n += 1
+			for f < cascade.CandStride() {
+				var v int32 = candV[(i*cascade.CandStride())+f]
+				if f == cascade.CfSpec() {
+					v = spec % pagectx.PcxCondSpec()
+				}
+				port.CellsPush(cpg, v)
+				f += 1
+			}
 		}
 		i += 1
 	}
-	return cascade.CandCount(cand)
+	return n
 }
 
 func cwPageNamedSheet(cpg *port.Cells, rules *port.Cells, decls *port.Cells, owner *port.Cells, ord *port.Cells, applies *port.Cells, b []byte, toks *port.Cells, which int32, origin int32, pb []byte, pfrom int32, pto int32, offset int32) int32 {
@@ -664,6 +683,7 @@ func cwPageNamedSheet(cpg *port.Cells, rules *port.Cells, decls *port.Cells, own
 	// this sheet's rows. Answers how many.
 	var cand *port.Cells = port.NewCells()
 	var margins int32 = cwPageChildMask(rules, b, toks)
+	var ncond int32 = pagesel.PmNthConds(cpg)
 	var k int32 = 0
 	var added int32 = 0
 	for k < CwPageContexts() {
@@ -685,21 +705,21 @@ func cwPageNamedSheet(cpg *port.Cells, rules *port.Cells, decls *port.Cells, own
 			right = 1
 		}
 		port.CellsDrop(cand, 0)
-		pagectx.PcxCollect(cand, rules, decls, port.NewCells(), owner, ord, applies, b, toks, pb, pfrom, pto, first, 0, left, right, which, origin)
+		pagectx.PcxCollectCond(cand, rules, decls, port.NewCells(), owner, ord, applies, b, toks, pb, pfrom, pto, first, 0, left, right, which, origin, -1, cpg, ncond)
 		pagectx.PcxOnlySize(cand, decls, b, toks, 0)
 		added += cwPagePush(cpg, cand, offset+k)
 		if (margins & 1) == 1 {
 			var box int32 = 0
 			for box < pagectx.PcxBoxes() {
 				port.CellsDrop(cand, 0)
-				pagectx.PcxCollectIn(cand, rules, decls, port.NewCells(), owner, ord, applies, b, toks, pb, pfrom, pto, first, 0, left, right, which, origin, box)
+				pagectx.PcxCollectCond(cand, rules, decls, port.NewCells(), owner, ord, applies, b, toks, pb, pfrom, pto, first, 0, left, right, which, origin, box, cpg, ncond)
 				added += cwPagePush(cpg, cand, offset+CwMarginCode(k, box))
 				box += 1
 			}
 		}
 		if (margins & 2) == 2 {
 			port.CellsDrop(cand, 0)
-			pagectx.PcxCollectIn(cand, rules, decls, port.NewCells(), owner, ord, applies, b, toks, pb, pfrom, pto, first, 0, left, right, which, origin, pagectx.PcxFootnoteBox())
+			pagectx.PcxCollectCond(cand, rules, decls, port.NewCells(), owner, ord, applies, b, toks, pb, pfrom, pto, first, 0, left, right, which, origin, pagectx.PcxFootnoteBox(), cpg, ncond)
 			added += cwPagePush(cpg, cand, offset+CwMarginCode(k, pagectx.PcxFootnoteBox()))
 		}
 		k += 1

@@ -94,19 +94,22 @@ func PnSheet(cpg *port.Cells, rules *port.Cells, applies *port.Cells, b []byte, 
 		return 0
 	}
 	var sels *port.Cells = port.NewCells()
+	var nths *port.Cells = port.NewCells()
 	var r int32 = sheet.RuleAt(rules, 0, sheet.RfFirstKid())
 	var pages int32 = 0
 	for r >= 0 {
 		if conds.CdApplies(applies, r) == 1 {
 			if sheet.RuleAt(rules, r, sheet.RfKind()) == sheet.RkAt() {
 				if sheet.AtIsPage(b, toks, sheet.RuleAt(rules, r, sheet.RfName())) == 1 {
-					var count int32 = pagesel.PmCompile(b, toks, sheet.RuleAt(rules, r, sheet.RfPrelude()), sheet.RuleAt(rules, r, sheet.RfPreludeEnd()), sels)
+					var count int32 = pagesel.PmCompileNth(b, toks, sheet.RuleAt(rules, r, sheet.RfPrelude()), sheet.RuleAt(rules, r, sheet.RfPreludeEnd()), sels, nths)
 					var i int32 = 0
 					pages += 1
 					for i < count {
 						if pagesel.PmNameStart(sels, i) >= 0 {
 							PnIntern(cpg, b, pagesel.PmNameStart(sels, i), pagesel.PmNameEnd(sels, i))
 						}
+						// D1421: and its `:nth()` condition, if any.
+						pagesel.PmNthIntern(cpg, b, sels, nths, i)
 						i += 1
 					}
 				}
@@ -117,14 +120,99 @@ func PnSheet(cpg *port.Cells, rules *port.Cells, applies *port.Cells, b []byte, 
 	return pages
 }
 
-func PnContext(cpg *port.Cells, id int32, out *port.Cells) int32 {
+func PnCondBase() int32 {
+	return 16777216
+}
+
+func PnVidSpan() int32 {
+	return 32768
+}
+
+func PnCondCode(code int32, cond int32) int32 {
+	return 0 - (PnCondBase() + ((code * 32) + cond))
+}
+
+func PnCode(raw int32) int32 {
+	// A candidate's context, conditioned or not; -1 for a marker row.
+	if raw >= 0 {
+		return raw
+	}
+	if raw <= (0 - PnCondBase()) {
+		return ((0 - raw) - PnCondBase()) / 32
+	}
+	return -1
+}
+
+func PnCodeCond(raw int32) int32 {
+	// A conditioned candidate's condition, else -1.
+	if raw <= (0 - PnCondBase()) {
+		return ((0 - raw) - PnCondBase()) % 32
+	}
+	return -1
+}
+
+func PnHasBit(mask int32, bit int32) int32 {
+	var m int32 = mask
+	var k int32 = 0
+	for k < bit {
+		m = m / 2
+		k += 1
+	}
+	return m % 2
+}
+
+func PnVid(cpg *port.Cells, id int32, mask int32) int32 {
+	// A page's name id with the conditions that hold on it.
+	if mask == 0 {
+		return id
+	}
+	if id >= PnVidSpan() {
+		return id
+	}
+	if PnCount(cpg) >= PnVidSpan() {
+		return id
+	}
+	return id + (mask * PnVidSpan())
+}
+
+func PnVidId(cpg *port.Cells, vid int32) int32 {
+	// The bank a page's name id reads.
+	if vid < PnVidSpan() {
+		return vid
+	}
+	if PnCount(cpg) >= PnVidSpan() {
+		return vid
+	}
+	return vid % PnVidSpan()
+}
+
+func PnVidMask(cpg *port.Cells, vid int32) int32 {
+	if vid < PnVidSpan() {
+		return 0
+	}
+	if PnCount(cpg) >= PnVidSpan() {
+		return 0
+	}
+	return vid / PnVidSpan()
+}
+
+func PnContext(cpg *port.Cells, vid int32, out *port.Cells) int32 {
 	cpgV := cpg.V
 	port.CellsDrop(out, 0)
+	var id int32 = PnVidId(cpg, vid)
+	var mask int32 = PnVidMask(cpg, vid)
 	var offset int32 = id * PnSpan()
 	var at int32 = 0
 	for at < int32(len(cpgV)) {
 		var code int32 = cpgV[at]
 		var normalized int32 = -1
+		// D1421: a conditioned row counts as its context's when
+		// the page's mask says its condition holds.
+		if (mask != 0) && (code <= (0 - PnCondBase())) {
+			if PnHasBit(mask, PnCodeCond(code)) == 1 {
+				code = PnCode(code)
+			}
+		}
 		if (code >= 0) && (code < PnSpan()) {
 			normalized = code
 		}

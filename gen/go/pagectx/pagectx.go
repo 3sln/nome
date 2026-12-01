@@ -62,6 +62,28 @@ func PcxRuleSpec(sels *port.Cells, b []byte, toks *port.Cells, rules *port.Cells
 	return PcxSpec(sels, i)
 }
 
+func PcxCondSpec() int32 {
+	return 16777216
+}
+
+func PcxRuleSpecCond(sels *port.Cells, nths *port.Cells, b []byte, toks *port.Cells, rules *port.Cells, r int32, pb []byte, pfrom int32, pto int32, first int32, blank int32, left int32, right int32, cpg *port.Cells, want int32) int32 {
+	// D1421: `pcx-rule-spec` for the rule's `:nth()` selectors filed
+	// under condition `want` (`nome.pagesel`'s `pm-best-cond`): the
+	// specificity they match with on a page where it holds, or -1.
+	var n int32 = pagesel.PmCompileNth(b, toks, sheet.RuleAt(rules, r, sheet.RfPrelude()), sheet.RuleAt(rules, r, sheet.RfPreludeEnd()), sels, nths)
+	if n <= 0 {
+		return -1
+	}
+	if port.CellsLen(nths) == 0 {
+		return -1
+	}
+	var i int32 = pagesel.PmBestCond(cpg, b, sels, nths, pb, pfrom, pto, first, blank, left, right, want)
+	if i < 0 {
+		return -1
+	}
+	return PcxSpec(sels, i)
+}
+
 func pcxFold(c int32) int32 {
 	// ASCII case folding, which every name in this file is compared
 	// under: an at-keyword and a keyword are both case-insensitive.
@@ -639,8 +661,17 @@ func pcxAddBoxes(cand *port.Cells, rules *port.Cells, decls *port.Cells, owner *
 	return n
 }
 
-func PcxCollectIn(cand *port.Cells, rules *port.Cells, decls *port.Cells, sels *port.Cells, owner *port.Cells, ord *port.Cells, applies *port.Cells, b []byte, toks *port.Cells, pb []byte, pfrom int32, pto int32, first int32, blank int32, left int32, right int32, which int32, origin int32, box int32) int32 {
+func pcxAddRule(cand *port.Cells, rules *port.Cells, decls *port.Cells, owner *port.Cells, ord *port.Cells, b []byte, toks *port.Cells, r int32, which int32, origin int32, spec int32, box int32) int32 {
 	ownerV := owner.V
+	// One matching page rule's declarations for `box` (its own when
+	// negative) at `spec`. Answers how many were added.
+	if box < 0 {
+		return pcxAdd(cand, decls, sheet.RuleAt(rules, r, sheet.RfFirstDecl()), which, origin, spec, layers.LySlot(ord, ownerV[r]))
+	}
+	return pcxAddBoxes(cand, rules, decls, owner, ord, b, toks, r, which, origin, spec, box)
+}
+
+func PcxCollectCond(cand *port.Cells, rules *port.Cells, decls *port.Cells, sels *port.Cells, owner *port.Cells, ord *port.Cells, applies *port.Cells, b []byte, toks *port.Cells, pb []byte, pfrom int32, pto int32, first int32, blank int32, left int32, right int32, which int32, origin int32, box int32, cpg *port.Cells, ncond int32) int32 {
 	// Every declaration of this sheet that applies to one PAGE in one
 	// context, appended to the candidate arena: the PAGE BOX's own when
 	// `box` is negative, and one of the sixteen margin boxes otherwise.
@@ -661,7 +692,16 @@ func PcxCollectIn(cand *port.Cells, rules *port.Cells, decls *port.Cells, sels *
 	// from the page rule to its children, and only the LAYER is read off
 	// the child itself -- which is the same layer, and is read there
 	// because that is where `nome.layers` writes it.
+	//
+	// D1421: AND EACH OF `conds` `:nth()` CONDITIONS (`cpg`'s, see
+	// `nome.pagesel`) a rule's selectors are filed under adds the
+	// rule's declarations once more, their specificity carrying the
+	// condition above `pcx-cond-spec` -- IN THE RULE'S OWN PLACE, so
+	// order of appearance, which is the row index, is still the
+	// document's. The caller takes the condition back off before any
+	// cascade compares them (`nome.cascadeloop`'s `cw-page-push`).
 	var n int32 = sheet.RuleCount(rules)
+	var nths *port.Cells = port.NewCells()
 	var added int32 = 0
 	if n <= 0 {
 		return 0
@@ -672,12 +712,16 @@ func PcxCollectIn(cand *port.Cells, rules *port.Cells, decls *port.Cells, sels *
 			if sheet.RuleAt(rules, r, sheet.RfKind()) == sheet.RkAt() {
 				if sheet.AtIsPage(b, toks, sheet.RuleAt(rules, r, sheet.RfName())) == 1 {
 					var spec int32 = PcxRuleSpec(sels, b, toks, rules, r, pb, pfrom, pto, first, blank, left, right)
+					var c int32 = 0
 					if spec >= 0 {
-						if box < 0 {
-							added += pcxAdd(cand, decls, sheet.RuleAt(rules, r, sheet.RfFirstDecl()), which, origin, spec, layers.LySlot(ord, ownerV[r]))
-						} else {
-							added += pcxAddBoxes(cand, rules, decls, owner, ord, b, toks, r, which, origin, spec, box)
+						added += pcxAddRule(cand, rules, decls, owner, ord, b, toks, r, which, origin, spec, box)
+					}
+					for c < ncond {
+						var cs int32 = PcxRuleSpecCond(sels, nths, b, toks, rules, r, pb, pfrom, pto, first, blank, left, right, cpg, c)
+						if cs >= 0 {
+							added += pcxAddRule(cand, rules, decls, owner, ord, b, toks, r, which, origin, cs+((c+1)*PcxCondSpec()), box)
 						}
+						c += 1
 					}
 				}
 			}
@@ -685,6 +729,11 @@ func PcxCollectIn(cand *port.Cells, rules *port.Cells, decls *port.Cells, sels *
 		r = sheet.NextInTree(rules, r)
 	}
 	return added
+}
+
+func PcxCollectIn(cand *port.Cells, rules *port.Cells, decls *port.Cells, sels *port.Cells, owner *port.Cells, ord *port.Cells, applies *port.Cells, b []byte, toks *port.Cells, pb []byte, pfrom int32, pto int32, first int32, blank int32, left int32, right int32, which int32, origin int32, box int32) int32 {
+	// `pcx-collect-cond` with no `:nth()` conditions.
+	return PcxCollectCond(cand, rules, decls, sels, owner, ord, applies, b, toks, pb, pfrom, pto, first, blank, left, right, which, origin, box, port.NewCells(), 0)
 }
 
 func PcxCollect(cand *port.Cells, rules *port.Cells, decls *port.Cells, sels *port.Cells, owner *port.Cells, ord *port.Cells, applies *port.Cells, b []byte, toks *port.Cells, pb []byte, pfrom int32, pto int32, first int32, blank int32, left int32, right int32, which int32, origin int32) int32 {

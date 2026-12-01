@@ -553,7 +553,7 @@ func rsPagePlan(nodes *port.Cells, els *port.Cells, cpg *port.Cells, cdt *port.B
 	}
 	i = 0
 	for i < n {
-		var raw int32 = cpgV[i*7]
+		var raw int32 = pagenames.PnCode(cpgV[i*7])
 		if (raw >= 0) && ((raw % pagenames.PnSpan()) < (pagenames.PnSelectors() * 17)) {
 			if cpgV[(i*7)+1] == props.PropBackgroundImage() {
 				var which int32 = cpgV[(i*7)+2]

@@ -34,7 +34,7 @@
   (:require [nome.lang :refer [I32 Blob Blobs Bytes Cells new-cells new-bytes
                               bytes-len bytes-at bytes-push bytes-drop
                               bytes-blob]]
-            [nome.pagenames :refer [pn-context pn-span]]
+            [nome.pagenames :refer [pn-context pn-span pn-code]]
             [nome.footpayload :refer [fpd-page-name]]
             [nome.tagged :refer [st-enabled]]
             [nome.displaylist :refer [dl-op dl-next dl-owner dl-arg dl-srgb]]
@@ -2148,7 +2148,8 @@
   (if (< (fpd-page-name geo 0) 0) (return (mg-has-any cpg)))
   (let [^:mut ^I32 at 0]
     (while (< at (cells-len cpg))
-      (do (let [^I32 raw (cells-at cpg at)]
+      (do (let [^I32 raw (pn-code (cells-at cpg at))]
+            (comment "D1421: a conditioned row's context counts too.")
             (if (>= raw 0)
               (let [^I32 code (rem raw (pn-span))]
                 (if (and (>= code 4) (< code 68)) (return 1)))))

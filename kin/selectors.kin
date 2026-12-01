@@ -669,7 +669,7 @@
 
 ;; ---------------------------------------------------------- the compounds
 
-(defn ^I32 balanced-end [^Cells toks ^I32 i ^I32 n]
+(defn ^:pub ^I32 balanced-end [^Cells toks ^I32 i ^I32 n]
   (comment "Past the `)` that closes the function opened just before `i`,")
   (comment "counting nested parens. Used to find a functional pseudo's")
   (comment "argument range without parsing it twice.")
@@ -1278,7 +1278,7 @@
     (return -1))
   (return 0))
 
-(defn ^I32 nth-arg [^:mut ^Cells out ^Blob b ^Cells toks ^I32 i ^I32 shut
+(defn ^:pub ^I32 nth-arg [^:mut ^Cells out ^Blob b ^Cells toks ^I32 i ^I32 shut
                     ^I32 code]
   (comment "An An+B argument. Answers past the `)`, or -1.")
   (let [^I32 first-at (nospace toks i shut)]
@@ -1831,7 +1831,7 @@
     (return (next-element nodes s)))
   (return (prev-element nodes s)))
 
-(defn ^I32 nth-matches [^I32 a ^I32 bb ^I32 index]
+(defn ^:pub ^I32 nth-matches [^I32 a ^I32 bb ^I32 index]
   (comment "Does `index` satisfy An+B? With A zero it is an equality; with A")
   (comment "non-zero, `(index - B)` must be a non-negative multiple.")
   (if (== a 0)

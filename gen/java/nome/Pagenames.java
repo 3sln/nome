@@ -78,19 +78,22 @@ public final class Pagenames {
             return 0;
         }
         nome.Port.Cells sels = nome.Port.newCells();
+        nome.Port.Cells nths = nome.Port.newCells();
         int r = Sheet.ruleAt(rules, 0, Sheet.rfFirstKid());
         int pages = 0;
         while (r >= 0) {
             if (Conds.cdApplies(applies, r) == 1) {
                 if (Sheet.ruleAt(rules, r, Sheet.rfKind()) == Sheet.rkAt()) {
                     if (Sheet.atIsPage(b, toks, Sheet.ruleAt(rules, r, Sheet.rfName())) == 1) {
-                        int count = Pagesel.pmCompile(b, toks, Sheet.ruleAt(rules, r, Sheet.rfPrelude()), Sheet.ruleAt(rules, r, Sheet.rfPreludeEnd()), sels);
+                        int count = Pagesel.pmCompileNth(b, toks, Sheet.ruleAt(rules, r, Sheet.rfPrelude()), Sheet.ruleAt(rules, r, Sheet.rfPreludeEnd()), sels, nths);
                         int i = 0;
                         pages += 1;
                         while (i < count) {
                             if (Pagesel.pmNameStart(sels, i) >= 0) {
                                 pnIntern(cpg, b, Pagesel.pmNameStart(sels, i), Pagesel.pmNameEnd(sels, i));
                             }
+                            // D1421: and its `:nth()` condition, if any.
+                            Pagesel.pmNthIntern(cpg, b, sels, nths, i);
                             i += 1;
                         }
                     }
@@ -100,13 +103,89 @@ public final class Pagenames {
         }
         return pages;
     }
-    public static int pnContext(nome.Port.Cells cpg, int id, nome.Port.Cells out) {
+    public static int pnCondBase() {
+        return 16777216;
+    }
+    public static int pnVidSpan() {
+        return 32768;
+    }
+    public static int pnCondCode(int code, int cond) {
+        return 0 - (pnCondBase() + ((code * 32) + cond));
+    }
+    public static int pnCode(int raw) {
+        // A candidate's context, conditioned or not; -1 for a marker row.
+        if (raw >= 0) {
+            return raw;
+        }
+        if (raw <= (0 - pnCondBase())) {
+            return ((0 - raw) - pnCondBase()) / 32;
+        }
+        return -1;
+    }
+    public static int pnCodeCond(int raw) {
+        // A conditioned candidate's condition, else -1.
+        if (raw <= (0 - pnCondBase())) {
+            return ((0 - raw) - pnCondBase()) % 32;
+        }
+        return -1;
+    }
+    public static int pnHasBit(int mask, int bit) {
+        int m = mask;
+        int k = 0;
+        while (k < bit) {
+            m = m / 2;
+            k += 1;
+        }
+        return m % 2;
+    }
+    public static int pnVid(nome.Port.Cells cpg, int id, int mask) {
+        // A page's name id with the conditions that hold on it.
+        if (mask == 0) {
+            return id;
+        }
+        if (id >= pnVidSpan()) {
+            return id;
+        }
+        if (pnCount(cpg) >= pnVidSpan()) {
+            return id;
+        }
+        return id + (mask * pnVidSpan());
+    }
+    public static int pnVidId(nome.Port.Cells cpg, int vid) {
+        // The bank a page's name id reads.
+        if (vid < pnVidSpan()) {
+            return vid;
+        }
+        if (pnCount(cpg) >= pnVidSpan()) {
+            return vid;
+        }
+        return vid % pnVidSpan();
+    }
+    public static int pnVidMask(nome.Port.Cells cpg, int vid) {
+        if (vid < pnVidSpan()) {
+            return 0;
+        }
+        if (pnCount(cpg) >= pnVidSpan()) {
+            return 0;
+        }
+        return vid / pnVidSpan();
+    }
+    public static int pnContext(nome.Port.Cells cpg, int vid, nome.Port.Cells out) {
         nome.Port.cellsDrop(out, 0);
+        int id = pnVidId(cpg, vid);
+        int mask = pnVidMask(cpg, vid);
         int offset = id * pnSpan();
         int at = 0;
         while (at < nome.Port.cellsLen(cpg)) {
             int code = nome.Port.cellsAt(cpg, at);
             int normalized = -1;
+            // D1421: a conditioned row counts as its context's when
+            // the page's mask says its condition holds.
+            if ((mask != 0) && (code <= (0 - pnCondBase()))) {
+                if (pnHasBit(mask, pnCodeCond(code)) == 1) {
+                    code = pnCode(code);
+                }
+            }
             if ((code >= 0) && (code < pnSpan())) {
                 normalized = code;
             }

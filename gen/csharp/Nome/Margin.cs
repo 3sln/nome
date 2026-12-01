@@ -2531,7 +2531,8 @@ public static class Margin {
         }
         int at = 0;
         while (at < nome.Port.CellsLen(cpg)) {
-            int raw = nome.Port.CellsAt(cpg, at);
+            int raw = Pagenames.PnCode(nome.Port.CellsAt(cpg, at));
+            // D1421: a conditioned row's context counts too.
             if (raw >= 0) {
                 int code = raw % Pagenames.PnSpan();
                 if ((code >= 4) && (code < 68)) {

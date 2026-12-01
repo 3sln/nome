@@ -459,7 +459,7 @@ pub(crate) fn rs_page_plan(nodes: &mut crate::port::Cells, els: &mut crate::port
     }
     i = 0;
     while i < n {
-        let raw: i32 = crate::port::cells_at(cpg, i * 7);
+        let raw: i32 = pn_code(crate::port::cells_at(cpg, i * 7));
         if (raw >= 0) && ((raw % pn_span()) < (pn_selectors() * 17)) {
             if crate::port::cells_at(cpg, (i * 7) + 1) == prop_background_image() {
                 let which: i32 = crate::port::cells_at(cpg, (i * 7) + 2);

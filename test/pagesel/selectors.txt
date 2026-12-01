@@ -261,3 +261,87 @@ invalid
 prelude 10px
 invalid
 
+
+# D1421, css-gcpm-3 §3.1: `:nth( <an+b> [of <custom-ident>]? )`, vendored at
+# ../running/css-gcpm-3.html. gcpm-3 gives it no specificity; `@page :nth(1)`
+# selects what `@page :first` does, so it counts where :first does, in g.
+# Flag 32 says it has one. Which pages it matches needs pagination, so it
+# matches nothing here -- the `match` lines show the rest of a list still
+# does. The An+B is nome.selectors' reader; `nth` lines list the items.
+prelude :nth(1)
+valid 1
+spec 0 0 1 0 32
+nth 0 0 1 -
+match - 1 0 0 1 -> -
+
+prelude :nth(2n+1)
+valid 1
+nth 0 2 1 -
+
+prelude :NTH( odd )
+valid 1
+nth 0 2 1 -
+
+prelude :nth(-n+3)
+valid 1
+nth 0 -1 3 -
+
+prelude :nth(even of body)
+valid 1
+spec 0 0 1 0 32
+nth 0 2 0 body
+
+prelude chapter:nth(3 of Body):left
+valid 1
+spec 0 1 1 1 36
+name 0 chapter
+nth 0 0 3 Body
+
+prelude :nth(1), :left
+valid 2
+spec 0 0 1 0 32
+spec 1 0 0 1 4
+nth 0 0 1 -
+match - 1 0 1 0 -> 1
+
+# Two :nth() in one selector: both count, both are items.
+prelude :nth(odd):nth(-n+9)
+valid 1
+spec 0 0 2 0 32
+nth 0 2 1 -
+nth 0 -1 9 -
+
+prelude :nth(1) , x:nth(2 of y)
+valid 2
+nth 0 0 1 -
+nth 1 0 2 y
+
+# Refused: no An+B, a bare `of`, two names, a non-integer, white space
+# before the parenthesis, another function, nothing at all, something
+# after it, and a string where the name goes.
+prelude :nth(x)
+invalid
+
+prelude :nth(1 of)
+invalid
+
+prelude :nth(1 of a b)
+invalid
+
+prelude :nth(1.5)
+invalid
+
+prelude :nth (1)
+invalid
+
+prelude :first(1)
+invalid
+
+prelude :nth()
+invalid
+
+prelude :nth(1)x
+invalid
+
+prelude :nth(1 of "a")
+invalid

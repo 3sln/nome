@@ -6,6 +6,7 @@ package pagesel
 import (
 	"nome/csstokens"
 	"nome/port"
+	"nome/selectors"
 )
 
 func PmRow() int32 {
@@ -31,6 +32,12 @@ func PmRight() int32 {
 func PmNever() int32 {
 	// The type name is `auto`, which `must never match`.
 	return 16
+}
+
+func PmNth() int32 {
+	// D1421: the selector has an `:nth()`, whose items are in the
+	// second arena and which only pagination can answer.
+	return 32
 }
 
 func PmLimit() int32 {
@@ -87,8 +94,8 @@ func pmFold(c int32) int32 {
 }
 
 func pmWord(which int32, k int32) int32 {
-	// `left`, `right`, `first`, `blank` and `auto`, spelled out
-	// because kin has no string literal.
+	// `left`, `right`, `first`, `blank`, `auto`, `nth` and `of`,
+	// spelled out because kin has no string literal.
 	if which == 0 {
 		if k == 0 {
 			return 108
@@ -146,6 +153,21 @@ func pmWord(which int32, k int32) int32 {
 		}
 		return 107
 	}
+	if which == 5 {
+		if k == 0 {
+			return 110
+		}
+		if k == 1 {
+			return 116
+		}
+		return 104
+	}
+	if which == 6 {
+		if k == 0 {
+			return 111
+		}
+		return 102
+	}
 	if k == 0 {
 		return 97
 	}
@@ -170,6 +192,12 @@ func pmWordSize(which int32) int32 {
 	}
 	if which == 3 {
 		return 5
+	}
+	if which == 5 {
+		return 3
+	}
+	if which == 6 {
+		return 2
 	}
 	return 4
 }
@@ -260,12 +288,92 @@ func pmBump(v int32) int32 {
 	return v + 1
 }
 
+func PmNthRow() int32 {
+	return 5
+}
+
+func PmNthCount(nths *port.Cells) int32 {
+	nthsV := nths.V
+	return int32(len(nthsV)) / PmNthRow()
+}
+
+func PmNthField(nths *port.Cells, k int32, f int32) int32 {
+	nthsV := nths.V
+	// Field f of item k: 0 selector, 1 A, 2 B, 3 and 4 the `of` name.
+	return nthsV[(k*PmNthRow())+f]
+}
+
+func pmNthArg(b []byte, toks *port.Cells, j int32, to int32, sel int32, nths *port.Cells) int32 {
+	// `:nth(` is at `j`, a function token. Its argument, `<an+b> [of
+	// <custom-ident>]?`, onto `nths`; answers the index past the `)`,
+	// or -1. The An+B is `nome.selectors`' reader -- the same
+	// microsyntax `:nth-child()` takes, tokenizer quirks and all --
+	// handed only the tokens before the `of`.
+	var shut int32 = selectors.BalancedEnd(toks, j+3, to)
+	if shut < 0 {
+		return -1
+	}
+	var of int32 = -1
+	var k int32 = j + 3
+	for k < shut {
+		if of < 0 {
+			if port.CellsAt(toks, k) == csstokens.CtIdent() {
+				if pmNameIs(b, pmStart(toks, k), pmEnd(toks, k), 6) == 1 {
+					of = k
+				}
+			}
+		}
+		k += 3
+	}
+	var stop int32 = shut
+	var anb *port.Cells = port.NewCells()
+	if of >= 0 {
+		stop = of
+	}
+	if selectors.NthArg(anb, b, toks, j+3, stop, 0) < 0 {
+		return -1
+	}
+	var a int32 = port.CellsAt(anb, 2)
+	var bb int32 = port.CellsAt(anb, 3)
+	var nfrom int32 = -1
+	var nto int32 = -1
+	if of >= 0 {
+		var nm int32 = pmSkip(toks, of+3, shut)
+		// `of` and then ONE identifier: `:nth(1 of)` and
+		// `:nth(1 of a b)` are both refused.
+		if nm >= shut {
+			return -1
+		}
+		if pmKind(toks, nm) != csstokens.CtIdent() {
+			return -1
+		}
+		if pmSkip(toks, nm+3, shut) < shut {
+			return -1
+		}
+		nfrom = pmStart(toks, nm)
+		nto = pmEnd(toks, nm)
+	}
+	port.CellsPush(nths, sel)
+	port.CellsPush(nths, a)
+	port.CellsPush(nths, bb)
+	port.CellsPush(nths, nfrom)
+	port.CellsPush(nths, nto)
+	return shut + 3
+}
+
 func PmCompile(b []byte, toks *port.Cells, from int32, to int32, sels *port.Cells) int32 {
+	// `pm-compile-nth` for a caller with no use for the `:nth()`
+	// items: the selectors still compile and still carry `pm-nth`.
+	return PmCompileNth(b, toks, from, to, sels, port.NewCells())
+}
+
+func PmCompileNth(b []byte, toks *port.Cells, from int32, to int32, sels *port.Cells, nths *port.Cells) int32 {
 	// An `@page` prelude into a list of selectors, or -1 if it is not
 	// one. AN EMPTY PRELUDE IS A LIST OF NOTHING and matches every
 	// page; an empty selector INSIDE a list is a syntax error, which
 	// is what the `!` in `[ <ident-token>? <pseudo-page>* ]!` says.
 	port.CellsDrop(sels, 0)
+	port.CellsDrop(nths, 0)
 	var j int32 = pmSkip(toks, from, to)
 	if j >= to {
 		return 0
@@ -306,25 +414,44 @@ func PmCompile(b []byte, toks *port.Cells, from int32, to int32, sels *port.Cell
 				if j >= to {
 					return -1
 				}
-				if pmKind(toks, j) != csstokens.CtIdent() {
-					return -1
-				}
-				var s int32 = pmStart(toks, j)
-				var e int32 = pmEnd(toks, j)
-				if pmNameIs(b, s, e, 0) == 1 {
-					h = pmBump(h)
-					flags |= PmLeft()
-				} else if pmNameIs(b, s, e, 1) == 1 {
-					h = pmBump(h)
-					flags |= PmRight()
-				} else if pmNameIs(b, s, e, 2) == 1 {
+				if pmKind(toks, j) == csstokens.CtFunction() {
+					// D1421: `:nth(`, and no other
+					// function is a page
+					// pseudo-class. The token's
+					// span ends with its `(`.
+					if pmNameIs(b, pmStart(toks, j), pmEnd(toks, j)-1, 5) == 0 {
+						return -1
+					}
+					var past int32 = pmNthArg(b, toks, j, to, PmCount(sels), nths)
+					if past < 0 {
+						return -1
+					}
 					g = pmBump(g)
-					flags |= PmFirst()
-				} else if pmNameIs(b, s, e, 3) == 1 {
-					g = pmBump(g)
-					flags |= PmBlank()
+					flags |= PmNth()
+					// Step back one token: the
+					// loop's tail steps past it.
+					j = past - 3
 				} else {
-					return -1
+					if pmKind(toks, j) != csstokens.CtIdent() {
+						return -1
+					}
+					var s int32 = pmStart(toks, j)
+					var e int32 = pmEnd(toks, j)
+					if pmNameIs(b, s, e, 0) == 1 {
+						h = pmBump(h)
+						flags |= PmLeft()
+					} else if pmNameIs(b, s, e, 1) == 1 {
+						h = pmBump(h)
+						flags |= PmRight()
+					} else if pmNameIs(b, s, e, 2) == 1 {
+						g = pmBump(g)
+						flags |= PmFirst()
+					} else if pmNameIs(b, s, e, 3) == 1 {
+						g = pmBump(g)
+						flags |= PmBlank()
+					} else {
+						return -1
+					}
 				}
 				parts += 1
 				j += 3
@@ -366,7 +493,18 @@ func PmMatches(b []byte, sels *port.Cells, i int32, pb []byte, pfrom int32, pto 
 	// §4.2: `a page selector is said to match a given page if and
 	// only if ALL of its components match the page.` The page is
 	// given as its type name -- an empty range for a page with none
-	// -- and four facts about where it falls.
+	// -- and four facts about where it falls. A selector with an
+	// `:nth()` needs a fifth fact these do not carry, so it does not
+	// match here: `pm-matches-base` is the rest of the question, and
+	// the condition the cascade files it under is the fifth.
+	if (PmFlags(sels, i) & PmNth()) != 0 {
+		return 0
+	}
+	return PmMatchesBase(b, sels, i, pb, pfrom, pto, first, blank, left, right)
+}
+
+func PmMatchesBase(b []byte, sels *port.Cells, i int32, pb []byte, pfrom int32, pto int32, first int32, blank int32, left int32, right int32) int32 {
+	// Every component but `:nth()`.
 	var flags int32 = PmFlags(sels, i)
 	if (flags & PmNever()) != 0 {
 		return 0
@@ -444,6 +582,287 @@ func PmBest(b []byte, sels *port.Cells, pb []byte, pfrom int32, pto int32, first
 		i += 1
 	}
 	return best
+}
+
+func PmNthLimit() int32 {
+	return 16
+}
+
+func pmCondMarker() int32 {
+	return -1150
+}
+
+func pmCondByteMarker() int32 {
+	return -1151
+}
+
+func PmNthConds(cpg *port.Cells) int32 {
+	cpgV := cpg.V
+	// How many conditions the arena holds.
+	var at int32 = 0
+	var n int32 = 0
+	for at < int32(len(cpgV)) {
+		if cpgV[at] == pmCondMarker() {
+			if cpgV[at+1] >= n {
+				n = cpgV[at+1] + 1
+			}
+		}
+		at += 7
+	}
+	return n
+}
+
+func pmItemMode(sels *port.Cells, nths *port.Cells, k int32) int32 {
+	var i int32 = PmNthField(nths, k, 0)
+	if PmNthField(nths, k, 3) >= 0 {
+		return 1
+	}
+	if PmF(sels, i) == 1 {
+		return 2
+	}
+	return 0
+}
+
+func pmItemFrom(sels *port.Cells, nths *port.Cells, k int32) int32 {
+	// Where the name an item counts groups of starts: the `of` name,
+	// else the selector's type name, else -1.
+	if PmNthField(nths, k, 3) >= 0 {
+		return PmNthField(nths, k, 3)
+	}
+	return PmNameStart(sels, PmNthField(nths, k, 0))
+}
+
+func pmItemTo(sels *port.Cells, nths *port.Cells, k int32) int32 {
+	if PmNthField(nths, k, 3) >= 0 {
+		return PmNthField(nths, k, 4)
+	}
+	return PmNameEnd(sels, PmNthField(nths, k, 0))
+}
+
+func pmCondName(cpg *port.Cells, cond int32, item int32, out *port.Bytes) int32 {
+	cpgV := cpg.V
+	// Condition `cond` item `item`'s name bytes into `out`.
+	var at int32 = 0
+	for at < int32(len(cpgV)) {
+		if cpgV[at] == pmCondByteMarker() {
+			if cpgV[at+1] == cond {
+				if cpgV[at+2] == item {
+					port.BytesPush(out, cpgV[at+4])
+				}
+			}
+		}
+		at += 7
+	}
+	return port.BytesLen(out)
+}
+
+func pmCondRow(cpg *port.Cells, cond int32, item int32) int32 {
+	cpgV := cpg.V
+	// Where condition `cond`'s item row `item` is, or -1.
+	var at int32 = 0
+	for at < int32(len(cpgV)) {
+		if cpgV[at] == pmCondMarker() {
+			if cpgV[at+1] == cond {
+				if cpgV[at+2] == item {
+					return at
+				}
+			}
+		}
+		at += 7
+	}
+	return -1
+}
+
+func pmCondSame(cpg *port.Cells, cond int32, b []byte, sels *port.Cells, nths *port.Cells, i int32) int32 {
+	cpgV := cpg.V
+	// Is selector i's `:nth()` compound condition `cond`? Item for
+	// item, in order: A, B, mode and name (decoded, case-sensitive).
+	var item int32 = 0
+	var k int32 = 0
+	for k < PmNthCount(nths) {
+		if PmNthField(nths, k, 0) == i {
+			var row int32 = pmCondRow(cpg, cond, item)
+			if row < 0 {
+				return 0
+			}
+			if cpgV[row+3] != PmNthField(nths, k, 1) {
+				return 0
+			}
+			if cpgV[row+4] != PmNthField(nths, k, 2) {
+				return 0
+			}
+			if cpgV[row+5] != pmItemMode(sels, nths, k) {
+				return 0
+			}
+			if cpgV[row+5] > 0 {
+				var nm *port.Bytes = port.NewBytes()
+				pmCondName(cpg, cond, item, nm)
+				if PmSameName(port.BytesBlob(nm), 0, port.BytesLen(nm), b, pmItemFrom(sels, nths, k), pmItemTo(sels, nths, k)) == 0 {
+					return 0
+				}
+			}
+			item += 1
+		}
+		k += 1
+	}
+	if pmCondRow(cpg, cond, item) >= 0 {
+		return 0
+	}
+	return 1
+}
+
+func PmNthFind(cpg *port.Cells, b []byte, sels *port.Cells, nths *port.Cells, i int32) int32 {
+	// The condition selector i's `:nth()` compound was interned as,
+	// or -1 (none, or it was past the limit).
+	if (PmFlags(sels, i) & PmNth()) == 0 {
+		return -1
+	}
+	var n int32 = PmNthConds(cpg)
+	var c int32 = 0
+	for c < n {
+		if pmCondSame(cpg, c, b, sels, nths, i) == 1 {
+			return c
+		}
+		c += 1
+	}
+	return -1
+}
+
+func PmNthIntern(cpg *port.Cells, b []byte, sels *port.Cells, nths *port.Cells, i int32) int32 {
+	// Selector i's condition, added when it is new and the table is
+	// not full; -1 when it has none or there is no room.
+	if (PmFlags(sels, i) & PmNth()) == 0 {
+		return -1
+	}
+	var old int32 = PmNthFind(cpg, b, sels, nths, i)
+	if old >= 0 {
+		return old
+	}
+	var cond int32 = PmNthConds(cpg)
+	var item int32 = 0
+	var k int32 = 0
+	if cond >= PmNthLimit() {
+		return -1
+	}
+	for k < PmNthCount(nths) {
+		if PmNthField(nths, k, 0) == i {
+			var mode int32 = pmItemMode(sels, nths, k)
+			var at int32 = -1
+			var to int32 = -1
+			if mode > 0 {
+				at = pmItemFrom(sels, nths, k)
+				to = pmItemTo(sels, nths, k)
+			}
+			port.CellsPush(cpg, pmCondMarker())
+			port.CellsPush(cpg, cond)
+			port.CellsPush(cpg, item)
+			port.CellsPush(cpg, PmNthField(nths, k, 1))
+			port.CellsPush(cpg, PmNthField(nths, k, 2))
+			port.CellsPush(cpg, mode)
+			port.CellsPush(cpg, to-at)
+			var j int32 = at
+			for j < to {
+				port.CellsPush(cpg, pmCondByteMarker())
+				port.CellsPush(cpg, cond)
+				port.CellsPush(cpg, item)
+				port.CellsPush(cpg, j-at)
+				port.CellsPush(cpg, port.BlobU8(b, j))
+				port.CellsPush(cpg, 0)
+				port.CellsPush(cpg, 0)
+				j += 1
+			}
+			item += 1
+		}
+		k += 1
+	}
+	return cond
+}
+
+func PmBestCond(cpg *port.Cells, b []byte, sels *port.Cells, nths *port.Cells, pb []byte, pfrom int32, pto int32, first int32, blank int32, left int32, right int32, want int32) int32 {
+	// `pm-best` over the selectors filed under condition `want`: the
+	// most specific that matches everything but its `:nth()`, a tie
+	// to the later one; -1 for none.
+	var n int32 = PmCount(sels)
+	var best int32 = -1
+	var i int32 = 0
+	for i < n {
+		if (PmFlags(sels, i) & PmNth()) != 0 {
+			if PmMatchesBase(b, sels, i, pb, pfrom, pto, first, blank, left, right) == 1 {
+				if PmNthFind(cpg, b, sels, nths, i) == want {
+					if best == -1 {
+						best = i
+					} else if PmBeats(sels, best, i) == 0 {
+						best = i
+					}
+				}
+			}
+		}
+		i += 1
+	}
+	return best
+}
+
+func pmItemHolds(cpg *port.Cells, row int32, cond int32, item int32, index int32, gb []byte, groups *port.Cells) int32 {
+	cpgV := cpg.V
+	groupsV := groups.V
+	var a int32 = cpgV[row+3]
+	var bb int32 = cpgV[row+4]
+	var mode int32 = cpgV[row+5]
+	if mode == 0 {
+		return selectors.NthMatches(a, bb, index)
+	}
+	var nm *port.Bytes = port.NewBytes()
+	var any int32 = 0
+	var g int32 = 0
+	pmCondName(cpg, cond, item, nm)
+	for (g * 3) < int32(len(groupsV)) {
+		if PmSameName(port.BytesBlob(nm), 0, port.BytesLen(nm), gb, groupsV[g*3], groupsV[(g*3)+1]) == 1 {
+			any = 1
+			if selectors.NthMatches(a, bb, groupsV[(g*3)+2]) == 1 {
+				return 1
+			}
+		}
+		g += 1
+	}
+	if mode == 2 {
+		if any == 0 {
+			return selectors.NthMatches(a, bb, index)
+		}
+	}
+	return 0
+}
+
+func PmNthHolds(cpg *port.Cells, cond int32, index int32, gb []byte, groups *port.Cells) int32 {
+	// Does condition `cond` hold on a page? Every item must.
+	var item int32 = 0
+	var row int32 = pmCondRow(cpg, cond, 0)
+	if row < 0 {
+		return 0
+	}
+	for row >= 0 {
+		if pmItemHolds(cpg, row, cond, item, index, gb, groups) == 0 {
+			return 0
+		}
+		item += 1
+		row = pmCondRow(cpg, cond, item)
+	}
+	return 1
+}
+
+func PmNthMask(cpg *port.Cells, index int32, gb []byte, groups *port.Cells) int32 {
+	// The conditions that hold on a page, as bits.
+	var n int32 = PmNthConds(cpg)
+	var mask int32 = 0
+	var bit int32 = 1
+	var c int32 = 0
+	for c < n {
+		if PmNthHolds(cpg, c, index, gb, groups) == 1 {
+			mask |= bit
+		}
+		bit *= 2
+		c += 1
+	}
+	return mask
 }
 
 func Probe(b []byte, toks *port.Cells, sels *port.Cells) int32 {

@@ -6,7 +6,7 @@
             [nome.csstokens :refer [css-tokenize]]
             [nome.props :refer [prop-font-family prop-background-image]]
             [nome.cascadeloop :refer [cw-text-at cw-text-len]]
-            [nome.pagenames :refer [pn-span pn-selectors]]
+            [nome.pagenames :refer [pn-span pn-selectors pn-code]]
             [nome.pagectx :refer [pcx-page-item]]
             [nome.settings :refer [sk-of sk-font-sources]]
             [nome.imagebudget :refer [ib-charge]] [nome.gradientcontext :refer [gc-normalize]]
@@ -235,7 +235,7 @@
     (if (< rel 0) (return 0))
     (set i 0)
     (while (< i n)
-      (do (let [^I32 raw (cells-at cpg (* i 7))]
+      (do (let [^I32 raw (pn-code (cells-at cpg (* i 7)))]
             (if (and (>= raw 0) (< (rem raw (pn-span)) (* (pn-selectors) 17)))
               (if (== (cells-at cpg (+ (* i 7) 1)) (prop-background-image))
                 (let [^I32 which (cells-at cpg (+ (* i 7) 2)) ^I32 decl (cells-at cpg (+ (* i 7) 3))

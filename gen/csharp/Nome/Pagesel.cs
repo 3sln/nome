@@ -24,6 +24,11 @@ public static class Pagesel {
         // The type name is `auto`, which `must never match`.
         return 16;
     }
+    public static int PmNth() {
+        // D1421: the selector has an `:nth()`, whose items are in the
+        // second arena and which only pagination can answer.
+        return 32;
+    }
     public static int PmLimit() {
         // §4.4: `implementations may have limitations on the size of f, g
         // or h. If so, values higher than the limit must be CLAMPED to
@@ -62,8 +67,8 @@ public static class Pagesel {
         return c;
     }
     internal static int PmWord(int which, int k) {
-        // `left`, `right`, `first`, `blank` and `auto`, spelled out
-        // because kin has no string literal.
+        // `left`, `right`, `first`, `blank`, `auto`, `nth` and `of`,
+        // spelled out because kin has no string literal.
         if (which == 0) {
             if (k == 0) {
                 return 108;
@@ -121,6 +126,21 @@ public static class Pagesel {
             }
             return 107;
         }
+        if (which == 5) {
+            if (k == 0) {
+                return 110;
+            }
+            if (k == 1) {
+                return 116;
+            }
+            return 104;
+        }
+        if (which == 6) {
+            if (k == 0) {
+                return 111;
+            }
+            return 102;
+        }
         if (k == 0) {
             return 97;
         }
@@ -144,6 +164,12 @@ public static class Pagesel {
         }
         if (which == 3) {
             return 5;
+        }
+        if (which == 5) {
+            return 3;
+        }
+        if (which == 6) {
+            return 2;
         }
         return 4;
     }
@@ -223,12 +249,85 @@ public static class Pagesel {
         }
         return v + 1;
     }
+    public static int PmNthRow() {
+        return 5;
+    }
+    public static int PmNthCount(nome.Port.Cells nths) {
+        return nome.Port.CellsLen(nths) / PmNthRow();
+    }
+    public static int PmNthField(nome.Port.Cells nths, int k, int f) {
+        // Field f of item k: 0 selector, 1 A, 2 B, 3 and 4 the `of` name.
+        return nome.Port.CellsAt(nths, (k * PmNthRow()) + f);
+    }
+    internal static int PmNthArg(byte[] b, nome.Port.Cells toks, int j, int to, int sel, nome.Port.Cells nths) {
+        // `:nth(` is at `j`, a function token. Its argument, `<an+b> [of
+        // <custom-ident>]?`, onto `nths`; answers the index past the `)`,
+        // or -1. The An+B is `nome.selectors`' reader -- the same
+        // microsyntax `:nth-child()` takes, tokenizer quirks and all --
+        // handed only the tokens before the `of`.
+        int shut = Selectors.BalancedEnd(toks, j + 3, to);
+        if (shut < 0) {
+            return -1;
+        }
+        int of = -1;
+        int k = j + 3;
+        while (k < shut) {
+            if (of < 0) {
+                if (nome.Port.CellsAt(toks, k) == Csstokens.CtIdent()) {
+                    if (PmNameIs(b, PmStart(toks, k), PmEnd(toks, k), 6) == 1) {
+                        of = k;
+                    }
+                }
+            }
+            k += 3;
+        }
+        int stop = shut;
+        nome.Port.Cells anb = nome.Port.NewCells();
+        if (of >= 0) {
+            stop = of;
+        }
+        if (Selectors.NthArg(anb, b, toks, j + 3, stop, 0) < 0) {
+            return -1;
+        }
+        int a = nome.Port.CellsAt(anb, 2);
+        int bb = nome.Port.CellsAt(anb, 3);
+        int nfrom = -1;
+        int nto = -1;
+        if (of >= 0) {
+            int nm = PmSkip(toks, of + 3, shut);
+            // `of` and then ONE identifier: `:nth(1 of)` and
+            // `:nth(1 of a b)` are both refused.
+            if (nm >= shut) {
+                return -1;
+            }
+            if (PmKind(toks, nm) != Csstokens.CtIdent()) {
+                return -1;
+            }
+            if (PmSkip(toks, nm + 3, shut) < shut) {
+                return -1;
+            }
+            nfrom = PmStart(toks, nm);
+            nto = PmEnd(toks, nm);
+        }
+        nome.Port.CellsPush(nths, sel);
+        nome.Port.CellsPush(nths, a);
+        nome.Port.CellsPush(nths, bb);
+        nome.Port.CellsPush(nths, nfrom);
+        nome.Port.CellsPush(nths, nto);
+        return shut + 3;
+    }
     public static int PmCompile(byte[] b, nome.Port.Cells toks, int from, int to, nome.Port.Cells sels) {
+        // `pm-compile-nth` for a caller with no use for the `:nth()`
+        // items: the selectors still compile and still carry `pm-nth`.
+        return PmCompileNth(b, toks, from, to, sels, nome.Port.NewCells());
+    }
+    public static int PmCompileNth(byte[] b, nome.Port.Cells toks, int from, int to, nome.Port.Cells sels, nome.Port.Cells nths) {
         // An `@page` prelude into a list of selectors, or -1 if it is not
         // one. AN EMPTY PRELUDE IS A LIST OF NOTHING and matches every
         // page; an empty selector INSIDE a list is a syntax error, which
         // is what the `!` in `[ <ident-token>? <pseudo-page>* ]!` says.
         nome.Port.CellsDrop(sels, 0);
+        nome.Port.CellsDrop(nths, 0);
         int j = PmSkip(toks, from, to);
         if (j >= to) {
             return 0;
@@ -269,25 +368,44 @@ public static class Pagesel {
                     if (j >= to) {
                         return -1;
                     }
-                    if (PmKind(toks, j) != Csstokens.CtIdent()) {
-                        return -1;
-                    }
-                    int s = PmStart(toks, j);
-                    int e = PmEnd(toks, j);
-                    if (PmNameIs(b, s, e, 0) == 1) {
-                        h = PmBump(h);
-                        flags |= PmLeft();
-                    } else if (PmNameIs(b, s, e, 1) == 1) {
-                        h = PmBump(h);
-                        flags |= PmRight();
-                    } else if (PmNameIs(b, s, e, 2) == 1) {
+                    if (PmKind(toks, j) == Csstokens.CtFunction()) {
+                        // D1421: `:nth(`, and no other
+                        // function is a page
+                        // pseudo-class. The token's
+                        // span ends with its `(`.
+                        if (PmNameIs(b, PmStart(toks, j), PmEnd(toks, j) - 1, 5) == 0) {
+                            return -1;
+                        }
+                        int past = PmNthArg(b, toks, j, to, PmCount(sels), nths);
+                        if (past < 0) {
+                            return -1;
+                        }
                         g = PmBump(g);
-                        flags |= PmFirst();
-                    } else if (PmNameIs(b, s, e, 3) == 1) {
-                        g = PmBump(g);
-                        flags |= PmBlank();
+                        flags |= PmNth();
+                        // Step back one token: the
+                        // loop's tail steps past it.
+                        j = past - 3;
                     } else {
-                        return -1;
+                        if (PmKind(toks, j) != Csstokens.CtIdent()) {
+                            return -1;
+                        }
+                        int s = PmStart(toks, j);
+                        int e = PmEnd(toks, j);
+                        if (PmNameIs(b, s, e, 0) == 1) {
+                            h = PmBump(h);
+                            flags |= PmLeft();
+                        } else if (PmNameIs(b, s, e, 1) == 1) {
+                            h = PmBump(h);
+                            flags |= PmRight();
+                        } else if (PmNameIs(b, s, e, 2) == 1) {
+                            g = PmBump(g);
+                            flags |= PmFirst();
+                        } else if (PmNameIs(b, s, e, 3) == 1) {
+                            g = PmBump(g);
+                            flags |= PmBlank();
+                        } else {
+                            return -1;
+                        }
                     }
                     parts += 1;
                     j += 3;
@@ -328,7 +446,17 @@ public static class Pagesel {
         // §4.2: `a page selector is said to match a given page if and
         // only if ALL of its components match the page.` The page is
         // given as its type name -- an empty range for a page with none
-        // -- and four facts about where it falls.
+        // -- and four facts about where it falls. A selector with an
+        // `:nth()` needs a fifth fact these do not carry, so it does not
+        // match here: `pm-matches-base` is the rest of the question, and
+        // the condition the cascade files it under is the fifth.
+        if ((PmFlags(sels, i) & PmNth()) != 0) {
+            return 0;
+        }
+        return PmMatchesBase(b, sels, i, pb, pfrom, pto, first, blank, left, right);
+    }
+    public static int PmMatchesBase(byte[] b, nome.Port.Cells sels, int i, byte[] pb, int pfrom, int pto, int first, int blank, int left, int right) {
+        // Every component but `:nth()`.
         int flags = PmFlags(sels, i);
         if ((flags & PmNever()) != 0) {
             return 0;
@@ -404,6 +532,265 @@ public static class Pagesel {
             i += 1;
         }
         return best;
+    }
+    public static int PmNthLimit() {
+        return 16;
+    }
+    internal static int PmCondMarker() {
+        return -1150;
+    }
+    internal static int PmCondByteMarker() {
+        return -1151;
+    }
+    public static int PmNthConds(nome.Port.Cells cpg) {
+        // How many conditions the arena holds.
+        int at = 0;
+        int n = 0;
+        while (at < nome.Port.CellsLen(cpg)) {
+            if (nome.Port.CellsAt(cpg, at) == PmCondMarker()) {
+                if (nome.Port.CellsAt(cpg, at + 1) >= n) {
+                    n = nome.Port.CellsAt(cpg, at + 1) + 1;
+                }
+            }
+            at += 7;
+        }
+        return n;
+    }
+    internal static int PmItemMode(nome.Port.Cells sels, nome.Port.Cells nths, int k) {
+        int i = PmNthField(nths, k, 0);
+        if (PmNthField(nths, k, 3) >= 0) {
+            return 1;
+        }
+        if (PmF(sels, i) == 1) {
+            return 2;
+        }
+        return 0;
+    }
+    internal static int PmItemFrom(nome.Port.Cells sels, nome.Port.Cells nths, int k) {
+        // Where the name an item counts groups of starts: the `of` name,
+        // else the selector's type name, else -1.
+        if (PmNthField(nths, k, 3) >= 0) {
+            return PmNthField(nths, k, 3);
+        }
+        return PmNameStart(sels, PmNthField(nths, k, 0));
+    }
+    internal static int PmItemTo(nome.Port.Cells sels, nome.Port.Cells nths, int k) {
+        if (PmNthField(nths, k, 3) >= 0) {
+            return PmNthField(nths, k, 4);
+        }
+        return PmNameEnd(sels, PmNthField(nths, k, 0));
+    }
+    internal static int PmCondName(nome.Port.Cells cpg, int cond, int item, nome.Port.Bytes @out) {
+        // Condition `cond` item `item`'s name bytes into `out`.
+        int at = 0;
+        while (at < nome.Port.CellsLen(cpg)) {
+            if (nome.Port.CellsAt(cpg, at) == PmCondByteMarker()) {
+                if (nome.Port.CellsAt(cpg, at + 1) == cond) {
+                    if (nome.Port.CellsAt(cpg, at + 2) == item) {
+                        nome.Port.BytesPush(@out, nome.Port.CellsAt(cpg, at + 4));
+                    }
+                }
+            }
+            at += 7;
+        }
+        return nome.Port.BytesLen(@out);
+    }
+    internal static int PmCondRow(nome.Port.Cells cpg, int cond, int item) {
+        // Where condition `cond`'s item row `item` is, or -1.
+        int at = 0;
+        while (at < nome.Port.CellsLen(cpg)) {
+            if (nome.Port.CellsAt(cpg, at) == PmCondMarker()) {
+                if (nome.Port.CellsAt(cpg, at + 1) == cond) {
+                    if (nome.Port.CellsAt(cpg, at + 2) == item) {
+                        return at;
+                    }
+                }
+            }
+            at += 7;
+        }
+        return -1;
+    }
+    internal static int PmCondSame(nome.Port.Cells cpg, int cond, byte[] b, nome.Port.Cells sels, nome.Port.Cells nths, int i) {
+        // Is selector i's `:nth()` compound condition `cond`? Item for
+        // item, in order: A, B, mode and name (decoded, case-sensitive).
+        int item = 0;
+        int k = 0;
+        while (k < PmNthCount(nths)) {
+            if (PmNthField(nths, k, 0) == i) {
+                int row = PmCondRow(cpg, cond, item);
+                if (row < 0) {
+                    return 0;
+                }
+                if (nome.Port.CellsAt(cpg, row + 3) != PmNthField(nths, k, 1)) {
+                    return 0;
+                }
+                if (nome.Port.CellsAt(cpg, row + 4) != PmNthField(nths, k, 2)) {
+                    return 0;
+                }
+                if (nome.Port.CellsAt(cpg, row + 5) != PmItemMode(sels, nths, k)) {
+                    return 0;
+                }
+                if (nome.Port.CellsAt(cpg, row + 5) > 0) {
+                    nome.Port.Bytes nm = nome.Port.NewBytes();
+                    PmCondName(cpg, cond, item, nm);
+                    if (PmSameName(nome.Port.BytesBlob(nm), 0, nome.Port.BytesLen(nm), b, PmItemFrom(sels, nths, k), PmItemTo(sels, nths, k)) == 0) {
+                        return 0;
+                    }
+                }
+                item += 1;
+            }
+            k += 1;
+        }
+        if (PmCondRow(cpg, cond, item) >= 0) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int PmNthFind(nome.Port.Cells cpg, byte[] b, nome.Port.Cells sels, nome.Port.Cells nths, int i) {
+        // The condition selector i's `:nth()` compound was interned as,
+        // or -1 (none, or it was past the limit).
+        if ((PmFlags(sels, i) & PmNth()) == 0) {
+            return -1;
+        }
+        int n = PmNthConds(cpg);
+        int c = 0;
+        while (c < n) {
+            if (PmCondSame(cpg, c, b, sels, nths, i) == 1) {
+                return c;
+            }
+            c += 1;
+        }
+        return -1;
+    }
+    public static int PmNthIntern(nome.Port.Cells cpg, byte[] b, nome.Port.Cells sels, nome.Port.Cells nths, int i) {
+        // Selector i's condition, added when it is new and the table is
+        // not full; -1 when it has none or there is no room.
+        if ((PmFlags(sels, i) & PmNth()) == 0) {
+            return -1;
+        }
+        int old = PmNthFind(cpg, b, sels, nths, i);
+        if (old >= 0) {
+            return old;
+        }
+        int cond = PmNthConds(cpg);
+        int item = 0;
+        int k = 0;
+        if (cond >= PmNthLimit()) {
+            return -1;
+        }
+        while (k < PmNthCount(nths)) {
+            if (PmNthField(nths, k, 0) == i) {
+                int mode = PmItemMode(sels, nths, k);
+                int at = -1;
+                int to = -1;
+                if (mode > 0) {
+                    at = PmItemFrom(sels, nths, k);
+                    to = PmItemTo(sels, nths, k);
+                }
+                nome.Port.CellsPush(cpg, PmCondMarker());
+                nome.Port.CellsPush(cpg, cond);
+                nome.Port.CellsPush(cpg, item);
+                nome.Port.CellsPush(cpg, PmNthField(nths, k, 1));
+                nome.Port.CellsPush(cpg, PmNthField(nths, k, 2));
+                nome.Port.CellsPush(cpg, mode);
+                nome.Port.CellsPush(cpg, to - at);
+                int j = at;
+                while (j < to) {
+                    nome.Port.CellsPush(cpg, PmCondByteMarker());
+                    nome.Port.CellsPush(cpg, cond);
+                    nome.Port.CellsPush(cpg, item);
+                    nome.Port.CellsPush(cpg, j - at);
+                    nome.Port.CellsPush(cpg, nome.Port.BlobU8(b, j));
+                    nome.Port.CellsPush(cpg, 0);
+                    nome.Port.CellsPush(cpg, 0);
+                    j += 1;
+                }
+                item += 1;
+            }
+            k += 1;
+        }
+        return cond;
+    }
+    public static int PmBestCond(nome.Port.Cells cpg, byte[] b, nome.Port.Cells sels, nome.Port.Cells nths, byte[] pb, int pfrom, int pto, int first, int blank, int left, int right, int want) {
+        // `pm-best` over the selectors filed under condition `want`: the
+        // most specific that matches everything but its `:nth()`, a tie
+        // to the later one; -1 for none.
+        int n = PmCount(sels);
+        int best = -1;
+        int i = 0;
+        while (i < n) {
+            if ((PmFlags(sels, i) & PmNth()) != 0) {
+                if (PmMatchesBase(b, sels, i, pb, pfrom, pto, first, blank, left, right) == 1) {
+                    if (PmNthFind(cpg, b, sels, nths, i) == want) {
+                        if (best == -1) {
+                            best = i;
+                        } else if (PmBeats(sels, best, i) == 0) {
+                            best = i;
+                        }
+                    }
+                }
+            }
+            i += 1;
+        }
+        return best;
+    }
+    internal static int PmItemHolds(nome.Port.Cells cpg, int row, int cond, int item, int index, byte[] gb, nome.Port.Cells groups) {
+        int a = nome.Port.CellsAt(cpg, row + 3);
+        int bb = nome.Port.CellsAt(cpg, row + 4);
+        int mode = nome.Port.CellsAt(cpg, row + 5);
+        if (mode == 0) {
+            return Selectors.NthMatches(a, bb, index);
+        }
+        nome.Port.Bytes nm = nome.Port.NewBytes();
+        int any = 0;
+        int g = 0;
+        PmCondName(cpg, cond, item, nm);
+        while ((g * 3) < nome.Port.CellsLen(groups)) {
+            if (PmSameName(nome.Port.BytesBlob(nm), 0, nome.Port.BytesLen(nm), gb, nome.Port.CellsAt(groups, g * 3), nome.Port.CellsAt(groups, (g * 3) + 1)) == 1) {
+                any = 1;
+                if (Selectors.NthMatches(a, bb, nome.Port.CellsAt(groups, (g * 3) + 2)) == 1) {
+                    return 1;
+                }
+            }
+            g += 1;
+        }
+        if (mode == 2) {
+            if (any == 0) {
+                return Selectors.NthMatches(a, bb, index);
+            }
+        }
+        return 0;
+    }
+    public static int PmNthHolds(nome.Port.Cells cpg, int cond, int index, byte[] gb, nome.Port.Cells groups) {
+        // Does condition `cond` hold on a page? Every item must.
+        int item = 0;
+        int row = PmCondRow(cpg, cond, 0);
+        if (row < 0) {
+            return 0;
+        }
+        while (row >= 0) {
+            if (PmItemHolds(cpg, row, cond, item, index, gb, groups) == 0) {
+                return 0;
+            }
+            item += 1;
+            row = PmCondRow(cpg, cond, item);
+        }
+        return 1;
+    }
+    public static int PmNthMask(nome.Port.Cells cpg, int index, byte[] gb, nome.Port.Cells groups) {
+        // The conditions that hold on a page, as bits.
+        int n = PmNthConds(cpg);
+        int mask = 0;
+        int bit = 1;
+        int c = 0;
+        while (c < n) {
+            if (PmNthHolds(cpg, c, index, gb, groups) == 1) {
+                mask |= bit;
+            }
+            bit *= 2;
+            c += 1;
+        }
+        return mask;
     }
     public static int Probe(byte[] b, nome.Port.Cells toks, nome.Port.Cells sels) {
         // Through the identity gate on one prelude that carries every

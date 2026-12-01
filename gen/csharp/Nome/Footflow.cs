@@ -667,7 +667,7 @@ public static class Footflow {
         }
         return 0;
     }
-    public static int FlRun(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells pagefrags, nome.Port.Cells pages, nome.Port.Cells state, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells sizes, nome.Port.Cells cuts, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells records, nome.Port.Cells noteout, nome.Port.Cells arects, nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, byte[] t, nome.Port.Cells rows, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells wmd, nome.Port.Cells imgs, nome.Port.Cells pgen, nome.Port.Cells pimg, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells footer, nome.Port.Cells flinks, nome.Port.Cells fanchors, nome.Port.Cells funi, nome.Port.Cells raw, nome.Port.Cells pcache, byte[] ptext, nome.Port.Cells pnames, nome.Port.Cells pused, nome.Port.Cells pframes, nome.Port.Cells pbudget, nome.Port.Cells gridcols, nome.Port.Cells trackIntr, int tracks, int tables, nome.Port.Cells insets, int firstName, int forceReflow, int rel, int font, int vw, int vh, int prog, int root, int width, int room, int mode, int dir, nome.Port.Cells atomics, nome.Port.Cells fcalled) {
+    public static int FlRun(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells pagefrags, nome.Port.Cells pages, nome.Port.Cells state, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells sizes, nome.Port.Cells cuts, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells records, nome.Port.Cells noteout, nome.Port.Cells arects, nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, byte[] t, nome.Port.Cells rows, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells wmd, nome.Port.Cells imgs, nome.Port.Cells pgen, nome.Port.Cells pimg, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells footer, nome.Port.Cells flinks, nome.Port.Cells fanchors, nome.Port.Cells funi, nome.Port.Cells raw, nome.Port.Cells pcache, byte[] ptext, nome.Port.Cells pnames, nome.Port.Cells pused, nome.Port.Cells pgroups, nome.Port.Cells pframes, nome.Port.Cells pbudget, nome.Port.Cells gridcols, nome.Port.Cells trackIntr, int tracks, int tables, nome.Port.Cells insets, int firstName, int forceReflow, int rel, int font, int vw, int vh, int prog, int root, int width, int room, int mode, int dir, nome.Port.Cells atomics, nome.Port.Cells fcalled) {
         nome.Port.CellsDrop(frags, 0);
         nome.Port.CellsDrop(links, 0);
         nome.Port.CellsDrop(pagefrags, 0);
@@ -700,6 +700,8 @@ public static class Footflow {
         nome.Port.Cells fu = nome.Port.NewCells();
         int shared = forceReflow;
         int lastName = firstName;
+        nome.Port.Cells gstart = nome.Port.NewCells();
+        nome.Port.Cells vcache = nome.Port.NewCells();
         nome.Port.Cells placed = nome.Port.NewCells();
         nome.Port.Cells windows = nome.Port.NewCells();
         nome.Port.Cells units = nome.Port.NewCells();
@@ -777,9 +779,11 @@ public static class Footflow {
             if (done == 0) {
                 name = Flowpage.FgPending(cpg, boxes, kids, ptext, pnames, pused, lines, tokens, root);
             }
+            name = Flowpage.FgNthName(cpg, boxes, kids, ptext, pnames, lines, tokens, root, pgroups, gstart, page, 1, name);
+            Flowpage.FgVensure(cpg, cdt, cdx, cdb, pgroups, mode, dir, prog, name, vcache);
             Pagenames.PnContext(cpg, name, pageCpg);
-            int pw = Flowpage.FgCell(pcache, name, page, prog, Pagectx.PcxGeoInlineField(mode));
-            int ph = Flowpage.FgCell(pcache, name, page, prog, Pagectx.PcxGeoRoomField(mode));
+            int pw = Flowpage.FgVcell(cpg, pcache, vcache, name, page, prog, Pagectx.PcxGeoInlineField(mode));
+            int ph = Flowpage.FgVcell(cpg, pcache, vcache, name, page, prog, Pagectx.PcxGeoRoomField(mode));
             int pageRoom = Blocklayout.BlFragmentRoom(ph);
             int side = Flowpage.FgPageSide(insets, page, prog);
             int styled = Footarea.FaStyle(pageCpg, cdt, cdx, cdb, t, rows, rel, page, prog, pw, ph, font, vw, vh, ainfo);
@@ -819,7 +823,7 @@ public static class Footflow {
             }
             nome.Port.CellsPush(sizes, pw);
             nome.Port.CellsPush(sizes, ph);
-            Flowpage.FgFrame(pcache, name, page, prog, pframes);
+            Flowpage.FgVframe(cpg, pcache, vcache, name, page, prog, pframes);
             int want = 0;
             if (done == 0) {
                 if (n > 0) {
@@ -1019,14 +1023,15 @@ public static class Footflow {
                 int lead = Round.RdLeadBlanks(brk, root, Round.RdProgression(mode, dir));
                 if (Round.RdTableBlankBefore(boxes, kids, brk, tokens, model, root, (page + 1) + lead, Round.RdProgression(mode, dir)) == 1) {
                     int blank = nome.Port.CellsLen(pagefrags);
-                    int nextName = Flowpage.FgPending(cpg, boxes, kids, ptext, pnames, pused, lines, tokens, root);
-                    int bw = Flowpage.FgCell(pcache, nextName, blank, prog, Pagectx.PcxGeoInlineField(mode));
-                    int bh = Flowpage.FgCell(pcache, nextName, blank, prog, Pagectx.PcxGeoRoomField(mode));
+                    int pendingName = Flowpage.FgPending(cpg, boxes, kids, ptext, pnames, pused, lines, tokens, root);
+                    int nextName = Flowpage.FgNthName(cpg, boxes, kids, ptext, pnames, lines, tokens, root, pgroups, gstart, blank, 0, pendingName);
+                    int bw = Flowpage.FgVblank(cpg, cdt, cdx, cdb, pcache, pgroups, mode, dir, prog, nextName, vcache, blank, Pagectx.PcxGeoInlineField(mode));
+                    int bh = Flowpage.FgVcell(cpg, pcache, vcache, nextName, blank, prog, Pagectx.PcxGeoRoomField(mode));
                     nome.Port.CellsPush(pagefrags, -1);
                     nome.Port.CellsPush(pbudget, 0);
                     nome.Port.CellsPush(sizes, bw);
                     nome.Port.CellsPush(sizes, bh);
-                    Flowpage.FgFrame(pcache, nextName, blank, prog, pframes);
+                    Flowpage.FgVframe(cpg, pcache, vcache, nextName, blank, prog, pframes);
                 }
             }
         }

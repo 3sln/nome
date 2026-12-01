@@ -60,7 +60,8 @@
             [nome.boxtree :refer [bx-count bx-at bf-el]]
             [nome.pagefloat :refer [pf-style-stride]]
             [nome.layoutbreak :refer [lb-fill lb-blank-blocks lb-page-floats lb-caption-pages lb-float-offset]]
-            [nome.flowpage :refer [fg-declared fg-init fg-breaks fg-first fg-cache fg-root-geo fg-metrics fg-bands fg-windows fg-raw fg-inset-flow fg-insets]]
+            [nome.flowpage :refer [fg-declared fg-init fg-breaks fg-first fg-cache fg-root-geo fg-metrics fg-bands fg-windows fg-raw fg-inset-flow fg-insets
+                                   fg-groups-init fg-nth-name fg-vgeo]]
             [nome.intrinsic :refer [in-fill-c in-fill-changed in-replace-changed]]
             [nome.footflow :refer [fl-init fl-widths fl-body-mask fl-run]]
             [nome.footarea :refer [fa-style fa-tape]]
@@ -87,6 +88,7 @@
                                  mg-page-counter-values]]
             [nome.pageref :refer [xp-begin-indexed xp-count xp-prepare xp-apply-plan xp-end
                                   xp-footnote-values]]
+            [nome.pagesel :refer [pm-nth-conds]]
             [nome.pagectx :refer [pcx-geo-stride pcx-geo-area-width pcx-geo-area-height
                                   pcx-geo-inline-field pcx-geo-room-field
                                   pcx-footnote-tape-marker pcx-page-bg-marker pcx-page-bgi-marker pcx-page-bgi-stride pcx-page-border-marker pcx-page-border-stride
@@ -360,11 +362,14 @@
           (set box (+ box 1))))
     (return read)))
 
-(defn ^:pub ^I32 pj-flow [^Cells notes ^Cells style]
+(defn ^:pub ^I32 pj-flow [^Cells notes ^Cells style ^Cells cpg]
   (comment "Whether a projection takes the footnote/named-page path: a")
-  (comment "footnote, or a declared `page` (CD13, css-page-3 8.1). Every")
-  (comment "other document keeps the ordinary path and its bytes.")
+  (comment "footnote, a declared `page` (CD13, css-page-3 8.1), or an")
+  (comment "`@page` rule with `:nth()` (D1421), whose pages are told apart")
+  (comment "only page by page. Every other document keeps the ordinary path")
+  (comment "and its bytes.")
   (if (> (fn-record-count notes) 0) (return 1))
+  (if (> (pm-nth-conds cpg) 0) (return 1))
   (return (fg-declared style)))
 
 (defn ^I32 pj-varying-inline [^Cells geo ^I32 mode]
@@ -399,7 +404,8 @@
                                    ^Cells ctext ^:mut ^Cells brk
                                    ^:mut ^Cells notes ^:mut ^Bytes ptext
                                    ^:mut ^Cells pnames ^:mut ^Cells pused
-                                   ^:mut ^Cells pcache ^:mut ^Cells geo
+                                   ^:mut ^Cells pcache ^:mut ^Cells pgroups
+                                   ^:mut ^Cells geo
                                    ^I32 broot ^I32 inline ^I32 first-room
                                    ^I32 next-room ^I32 mode ^I32 dir ^I32 root]
   (comment "The page geometry rows a projection takes (D1124): the break")
@@ -417,10 +423,15 @@
     (pj-medium-box inline first-room mode mbox)
     (lb-fill boxes kids nodes t rows brk)
     (fl-init boxes nodes text pgen t rows facts notes)
-    (set flow (pj-flow notes style))
+    (set flow (pj-flow notes style cpg))
     (lb-blank-blocks boxes kids nodes text t rows blank)
+    (cells-drop pgroups 0)
     (if (== flow 1)
       (do (fg-init boxes kids nodes facts style sindex cnames ctext cdt cdx cdb blank ptext pnames pused)
+          (comment "D1421: the page groups, from each element's OWN break,")
+          (comment "before `fg-breaks` adds those a change of name forces.")
+          (fg-groups-init cpg boxes brk pnames root (cells-at mbox 0) (cells-at mbox 1)
+                          inline first-room next-room pgroups)
           (fg-breaks boxes kids (bytes-blob ptext) pnames pused brk)))
     (rd-propagate-breaks boxes kids facts model broot blank brk)
     (let [^I32 prog (rd-projection-progression brk broot mode dir)
@@ -436,7 +447,21 @@
         (do (fg-cache cpg cdt cdx cdb root mw mh mode dir inline first-room next-room prog pcache)
             (if (== flow 1)
               (do (set pfirst (fg-first cpg boxes kids (bytes-blob ptext) pnames pused broot))
-                  (fg-root-geo pcache pfirst geo))))))
+                  (fg-root-geo pcache pfirst geo)
+                  (comment "D1421: the first page's own row, when `:nth()`")
+                  (comment "conditions hold on it -- its area is the")
+                  (comment "viewport, as a `:first` page's is.")
+                  (if (> (cells-len pgroups) 0)
+                    (let [^I32 v0 (fg-nth-name cpg boxes kids (bytes-blob ptext) pnames
+                                               (new-cells) (new-cells) broot pgroups
+                                               (new-cells) 0 1 pfirst)
+                          ^Cells g0 (new-cells)
+                          ^:mut ^I32 c0 0]
+                      (if (!= v0 pfirst)
+                        (do (fg-vgeo cpg cdt cdx cdb pgroups mode dir prog v0 g0)
+                            (while (< c0 (pcx-geo-stride))
+                              (do (cells-set geo c0 (cells-at g0 c0))
+                                  (set c0 (+ c0 1)))))))))))))
     (return pfirst)))
 
 (defn ^:pub ^I32 pj-viewport-guess [^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb
@@ -484,6 +509,7 @@
         ^Cells vpnames (new-cells)
         ^Cells vpused (new-cells)
         ^Cells vpcache (new-cells)
+        ^Cells vpgroups (new-cells)
         ^:mut ^I32 c 0
         ^:mut ^I32 changed 0]
     (while (< c (cells-len facts))
@@ -491,7 +517,7 @@
           (set c (+ c 1))))
     (pj-page-geometry boxes kids nodes text t rows vfacts model pgen cpg cdt
                       cdx cdb style sindex cnames ctext vbrk vnotes vptext
-                      vpnames vpused vpcache vgeo broot inline first-room
+                      vpnames vpused vpcache vpgroups vgeo broot inline first-room
                       next-room mode dir root)
     (pj-first-area vgeo mode varea)
     (if (or (!= (vp-width vp vw) (cells-at varea 0))
@@ -845,7 +871,7 @@
         ^Cells footer (new-cells) ^Cells flinks (new-cells)
         ^Cells fanchors (new-cells) ^Cells funi (new-cells)
         ^Bytes ptext (new-bytes) ^Cells pnames (new-cells) ^Cells pused (new-cells)
-        ^Cells pcache (new-cells) ^Cells pmetrics (new-cells) ^Cells pframes (new-cells) ^Cells pbudget (new-cells) ^Cells praw (new-cells) ^Cells pmask (new-cells)
+        ^Cells pcache (new-cells) ^Cells pgroups (new-cells) ^Cells pmetrics (new-cells) ^Cells pframes (new-cells) ^Cells pbudget (new-cells) ^Cells praw (new-cells) ^Cells pmask (new-cells)
         ^Cells pinsets (new-cells)
         ^Cells pview (new-cells) ^:mut ^I32 pfirst 0 ^:mut ^I32 pvary 0 ^:mut ^I32 pwidth 0
         ^Cells gridcols (new-cells) ^Cells track-intr (new-cells) ^:mut ^I32 tracks 0
@@ -878,13 +904,13 @@
     (if (>= broot 0) (set relem (bx-at boxes broot (bf-el))))
     (set pfirst (pj-page-geometry boxes kids nodes text t rows facts model pgen
                                   cpg cdt cdx cdb style sindex cnames ctext brk
-                                  notes ptext pnames pused pcache geo broot
+                                  notes ptext pnames pused pcache pgroups geo broot
                                   inline first-room next-room mode dir root))
     (if (> (cells-len pcache) 0) (set flow 1))
     (let [^I32 prog (rd-projection-progression brk broot mode dir)]
       (if (== flow 1)
         (do (fg-metrics cpg cdt cdx cdb pcache boxes kids facts nodes (bytes-blob ptext)
-                        pnames pused t rows pfirst relem prog root vw vh mode pmetrics)
+                        pnames pused t rows pfirst relem prog root vw vh mode pgroups dir pmetrics)
             (set pvary (cells-at pmetrics 1)) (set pwidth (cells-at pmetrics 0)))))
     (set inline (cells-at geo (pcx-geo-inline-field mode)))
     (set first-room (cells-at geo (pcx-geo-room-field mode)))
@@ -1048,7 +1074,7 @@
                       model brk lines intr heights psizes cuts texts runs notes noteout arects
                       cpg cdt cdx cdb t rows attrs text wmd imgs pgen pimg faces fdesc fspan
                       footer flinks fanchors funi praw pcache (bytes-blob ptext) pnames pused
-                      pframes pbudget gridcols track-intr tracks tables pinsets pfirst pvary relem root vw vh
+                      pgroups pframes pbudget gridcols track-intr tracks tables pinsets pfirst pvary relem root vw vh
                       note-prog broot inline next-room mode dir atomics fcalled))
           (if (>= section-root 0)
             (do (rd-printed-frags-reusing frags links results struts kidbuf pagefrags

@@ -2709,7 +2709,8 @@ func mgFrameHasAny(cpg *port.Cells, geo *port.Cells) int32 {
 	}
 	var at int32 = 0
 	for at < int32(len(cpgV)) {
-		var raw int32 = cpgV[at]
+		var raw int32 = pagenames.PnCode(cpgV[at])
+		// D1421: a conditioned row's context counts too.
 		if raw >= 0 {
 			var code int32 = raw % pagenames.PnSpan()
 			if (code >= 4) && (code < 68) {

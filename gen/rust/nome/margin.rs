@@ -2576,7 +2576,8 @@ pub(crate) fn mg_frame_has_any(cpg: &mut crate::port::Cells, geo: &mut crate::po
     }
     let mut at: i32 = 0;
     while at < crate::port::cells_len(cpg) {
-        let raw: i32 = crate::port::cells_at(cpg, at);
+        let raw: i32 = pn_code(crate::port::cells_at(cpg, at));
+        // D1421: a conditioned row's context counts too.
         if raw >= 0 {
             let code: i32 = raw % pn_span();
             if (code >= 4) && (code < 68) {

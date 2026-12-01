@@ -2,6 +2,7 @@
 // source: nome.pagesel
 
 use crate::nome::csstokens::*;
+use crate::nome::selectors::*;
 
 pub fn pm_row() -> i32 {
     return 6;
@@ -21,6 +22,11 @@ pub fn pm_right() -> i32 {
 pub fn pm_never() -> i32 {
     // The type name is `auto`, which `must never match`.
     return 16;
+}
+pub fn pm_nth() -> i32 {
+    // D1421: the selector has an `:nth()`, whose items are in the
+    // second arena and which only pagination can answer.
+    return 32;
 }
 pub fn pm_limit() -> i32 {
     // §4.4: `implementations may have limitations on the size of f, g
@@ -60,8 +66,8 @@ pub(crate) fn pm_fold(c: i32) -> i32 {
     return c;
 }
 pub(crate) fn pm_word(which: i32, k: i32) -> i32 {
-    // `left`, `right`, `first`, `blank` and `auto`, spelled out
-    // because kin has no string literal.
+    // `left`, `right`, `first`, `blank`, `auto`, `nth` and `of`,
+    // spelled out because kin has no string literal.
     if which == 0 {
         if k == 0 {
             return 108;
@@ -119,6 +125,21 @@ pub(crate) fn pm_word(which: i32, k: i32) -> i32 {
         }
         return 107;
     }
+    if which == 5 {
+        if k == 0 {
+            return 110;
+        }
+        if k == 1 {
+            return 116;
+        }
+        return 104;
+    }
+    if which == 6 {
+        if k == 0 {
+            return 111;
+        }
+        return 102;
+    }
     if k == 0 {
         return 97;
     }
@@ -142,6 +163,12 @@ pub(crate) fn pm_word_size(which: i32) -> i32 {
     }
     if which == 3 {
         return 5;
+    }
+    if which == 5 {
+        return 3;
+    }
+    if which == 6 {
+        return 2;
     }
     return 4;
 }
@@ -221,12 +248,85 @@ pub(crate) fn pm_bump(v: i32) -> i32 {
     }
     return v + 1;
 }
+pub fn pm_nth_row() -> i32 {
+    return 5;
+}
+pub fn pm_nth_count(nths: &mut crate::port::Cells) -> i32 {
+    return crate::port::cells_len(nths) / pm_nth_row();
+}
+pub fn pm_nth_field(nths: &mut crate::port::Cells, k: i32, f: i32) -> i32 {
+    // Field f of item k: 0 selector, 1 A, 2 B, 3 and 4 the `of` name.
+    return crate::port::cells_at(nths, (k * pm_nth_row()) + f);
+}
+pub(crate) fn pm_nth_arg(b: &[u8], toks: &mut crate::port::Cells, j: i32, to: i32, sel: i32, mut nths: &mut crate::port::Cells) -> i32 {
+    // `:nth(` is at `j`, a function token. Its argument, `<an+b> [of
+    // <custom-ident>]?`, onto `nths`; answers the index past the `)`,
+    // or -1. The An+B is `nome.selectors`' reader -- the same
+    // microsyntax `:nth-child()` takes, tokenizer quirks and all --
+    // handed only the tokens before the `of`.
+    let shut: i32 = balanced_end(toks, j + 3, to);
+    if shut < 0 {
+        return -1;
+    }
+    let mut of: i32 = -1;
+    let mut k: i32 = j + 3;
+    while k < shut {
+        if of < 0 {
+            if crate::port::cells_at(toks, k) == ct_ident() {
+                if pm_name_is(b, pm_start(toks, k), pm_end(toks, k), 6) == 1 {
+                    of = k;
+                }
+            }
+        }
+        k += 3;
+    }
+    let mut stop: i32 = shut;
+    let anb: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    if of >= 0 {
+        stop = of;
+    }
+    if nth_arg(anb, b, toks, j + 3, stop, 0) < 0 {
+        return -1;
+    }
+    let a: i32 = crate::port::cells_at(anb, 2);
+    let bb: i32 = crate::port::cells_at(anb, 3);
+    let mut nfrom: i32 = -1;
+    let mut nto: i32 = -1;
+    if of >= 0 {
+        let nm: i32 = pm_skip(toks, of + 3, shut);
+        // `of` and then ONE identifier: `:nth(1 of)` and
+        // `:nth(1 of a b)` are both refused.
+        if nm >= shut {
+            return -1;
+        }
+        if pm_kind(toks, nm) != ct_ident() {
+            return -1;
+        }
+        if pm_skip(toks, nm + 3, shut) < shut {
+            return -1;
+        }
+        nfrom = pm_start(toks, nm);
+        nto = pm_end(toks, nm);
+    }
+    crate::port::cells_push(nths, sel);
+    crate::port::cells_push(nths, a);
+    crate::port::cells_push(nths, bb);
+    crate::port::cells_push(nths, nfrom);
+    crate::port::cells_push(nths, nto);
+    return shut + 3;
+}
 pub fn pm_compile(b: &[u8], toks: &mut crate::port::Cells, from: i32, to: i32, mut sels: &mut crate::port::Cells) -> i32 {
+    // `pm-compile-nth` for a caller with no use for the `:nth()`
+    // items: the selectors still compile and still carry `pm-nth`.
+    return pm_compile_nth(b, toks, from, to, sels, &mut crate::port::Cells::new());
+}
+pub fn pm_compile_nth(b: &[u8], toks: &mut crate::port::Cells, from: i32, to: i32, mut sels: &mut crate::port::Cells, mut nths: &mut crate::port::Cells) -> i32 {
     // An `@page` prelude into a list of selectors, or -1 if it is not
     // one. AN EMPTY PRELUDE IS A LIST OF NOTHING and matches every
     // page; an empty selector INSIDE a list is a syntax error, which
     // is what the `!` in `[ <ident-token>? <pseudo-page>* ]!` says.
     crate::port::cells_drop(sels, 0);
+    crate::port::cells_drop(nths, 0);
     let mut j: i32 = pm_skip(toks, from, to);
     if j >= to {
         return 0;
@@ -267,25 +367,44 @@ pub fn pm_compile(b: &[u8], toks: &mut crate::port::Cells, from: i32, to: i32, m
                 if j >= to {
                     return -1;
                 }
-                if pm_kind(toks, j) != ct_ident() {
-                    return -1;
-                }
-                let s: i32 = pm_start(toks, j);
-                let e: i32 = pm_end(toks, j);
-                if pm_name_is(b, s, e, 0) == 1 {
-                    h = pm_bump(h);
-                    flags |= pm_left();
-                } else if pm_name_is(b, s, e, 1) == 1 {
-                    h = pm_bump(h);
-                    flags |= pm_right();
-                } else if pm_name_is(b, s, e, 2) == 1 {
+                if pm_kind(toks, j) == ct_function() {
+                    // D1421: `:nth(`, and no other
+                    // function is a page
+                    // pseudo-class. The token's
+                    // span ends with its `(`.
+                    if pm_name_is(b, pm_start(toks, j), pm_end(toks, j) - 1, 5) == 0 {
+                        return -1;
+                    }
+                    let past: i32 = pm_nth_arg(b, toks, j, to, pm_count(sels), nths);
+                    if past < 0 {
+                        return -1;
+                    }
                     g = pm_bump(g);
-                    flags |= pm_first();
-                } else if pm_name_is(b, s, e, 3) == 1 {
-                    g = pm_bump(g);
-                    flags |= pm_blank();
+                    flags |= pm_nth();
+                    // Step back one token: the
+                    // loop's tail steps past it.
+                    j = past - 3;
                 } else {
-                    return -1;
+                    if pm_kind(toks, j) != ct_ident() {
+                        return -1;
+                    }
+                    let s: i32 = pm_start(toks, j);
+                    let e: i32 = pm_end(toks, j);
+                    if pm_name_is(b, s, e, 0) == 1 {
+                        h = pm_bump(h);
+                        flags |= pm_left();
+                    } else if pm_name_is(b, s, e, 1) == 1 {
+                        h = pm_bump(h);
+                        flags |= pm_right();
+                    } else if pm_name_is(b, s, e, 2) == 1 {
+                        g = pm_bump(g);
+                        flags |= pm_first();
+                    } else if pm_name_is(b, s, e, 3) == 1 {
+                        g = pm_bump(g);
+                        flags |= pm_blank();
+                    } else {
+                        return -1;
+                    }
                 }
                 parts += 1;
                 j += 3;
@@ -326,7 +445,17 @@ pub fn pm_matches(b: &[u8], sels: &mut crate::port::Cells, i: i32, pb: &[u8], pf
     // §4.2: `a page selector is said to match a given page if and
     // only if ALL of its components match the page.` The page is
     // given as its type name -- an empty range for a page with none
-    // -- and four facts about where it falls.
+    // -- and four facts about where it falls. A selector with an
+    // `:nth()` needs a fifth fact these do not carry, so it does not
+    // match here: `pm-matches-base` is the rest of the question, and
+    // the condition the cascade files it under is the fifth.
+    if (pm_flags(sels, i) & pm_nth()) != 0 {
+        return 0;
+    }
+    return pm_matches_base(b, sels, i, pb, pfrom, pto, first, blank, left, right);
+}
+pub fn pm_matches_base(b: &[u8], sels: &mut crate::port::Cells, i: i32, pb: &[u8], pfrom: i32, pto: i32, first: i32, blank: i32, left: i32, right: i32) -> i32 {
+    // Every component but `:nth()`.
     let flags: i32 = pm_flags(sels, i);
     if (flags & pm_never()) != 0 {
         return 0;
@@ -402,6 +531,265 @@ pub fn pm_best(b: &[u8], sels: &mut crate::port::Cells, pb: &[u8], pfrom: i32, p
         i += 1;
     }
     return best;
+}
+pub fn pm_nth_limit() -> i32 {
+    return 16;
+}
+pub(crate) fn pm_cond_marker() -> i32 {
+    return -1150;
+}
+pub(crate) fn pm_cond_byte_marker() -> i32 {
+    return -1151;
+}
+pub fn pm_nth_conds(cpg: &mut crate::port::Cells) -> i32 {
+    // How many conditions the arena holds.
+    let mut at: i32 = 0;
+    let mut n: i32 = 0;
+    while at < crate::port::cells_len(cpg) {
+        if crate::port::cells_at(cpg, at) == pm_cond_marker() {
+            if crate::port::cells_at(cpg, at + 1) >= n {
+                n = crate::port::cells_at(cpg, at + 1) + 1;
+            }
+        }
+        at += 7;
+    }
+    return n;
+}
+pub(crate) fn pm_item_mode(sels: &mut crate::port::Cells, nths: &mut crate::port::Cells, k: i32) -> i32 {
+    let i: i32 = pm_nth_field(nths, k, 0);
+    if pm_nth_field(nths, k, 3) >= 0 {
+        return 1;
+    }
+    if pm_f(sels, i) == 1 {
+        return 2;
+    }
+    return 0;
+}
+pub(crate) fn pm_item_from(sels: &mut crate::port::Cells, nths: &mut crate::port::Cells, k: i32) -> i32 {
+    // Where the name an item counts groups of starts: the `of` name,
+    // else the selector's type name, else -1.
+    if pm_nth_field(nths, k, 3) >= 0 {
+        return pm_nth_field(nths, k, 3);
+    }
+    return pm_name_start(sels, pm_nth_field(nths, k, 0));
+}
+pub(crate) fn pm_item_to(sels: &mut crate::port::Cells, nths: &mut crate::port::Cells, k: i32) -> i32 {
+    if pm_nth_field(nths, k, 3) >= 0 {
+        return pm_nth_field(nths, k, 4);
+    }
+    return pm_name_end(sels, pm_nth_field(nths, k, 0));
+}
+pub(crate) fn pm_cond_name(cpg: &mut crate::port::Cells, cond: i32, item: i32, mut out: &mut Vec<u8>) -> i32 {
+    // Condition `cond` item `item`'s name bytes into `out`.
+    let mut at: i32 = 0;
+    while at < crate::port::cells_len(cpg) {
+        if crate::port::cells_at(cpg, at) == pm_cond_byte_marker() {
+            if crate::port::cells_at(cpg, at + 1) == cond {
+                if crate::port::cells_at(cpg, at + 2) == item {
+                    crate::port::bytes_push(out, crate::port::cells_at(cpg, at + 4));
+                }
+            }
+        }
+        at += 7;
+    }
+    return (out).len() as i32;
+}
+pub(crate) fn pm_cond_row(cpg: &mut crate::port::Cells, cond: i32, item: i32) -> i32 {
+    // Where condition `cond`'s item row `item` is, or -1.
+    let mut at: i32 = 0;
+    while at < crate::port::cells_len(cpg) {
+        if crate::port::cells_at(cpg, at) == pm_cond_marker() {
+            if crate::port::cells_at(cpg, at + 1) == cond {
+                if crate::port::cells_at(cpg, at + 2) == item {
+                    return at;
+                }
+            }
+        }
+        at += 7;
+    }
+    return -1;
+}
+pub(crate) fn pm_cond_same(cpg: &mut crate::port::Cells, cond: i32, b: &[u8], sels: &mut crate::port::Cells, nths: &mut crate::port::Cells, i: i32) -> i32 {
+    // Is selector i's `:nth()` compound condition `cond`? Item for
+    // item, in order: A, B, mode and name (decoded, case-sensitive).
+    let mut item: i32 = 0;
+    let mut k: i32 = 0;
+    while k < pm_nth_count(nths) {
+        if pm_nth_field(nths, k, 0) == i {
+            let row: i32 = pm_cond_row(cpg, cond, item);
+            if row < 0 {
+                return 0;
+            }
+            if crate::port::cells_at(cpg, row + 3) != pm_nth_field(nths, k, 1) {
+                return 0;
+            }
+            if crate::port::cells_at(cpg, row + 4) != pm_nth_field(nths, k, 2) {
+                return 0;
+            }
+            if crate::port::cells_at(cpg, row + 5) != pm_item_mode(sels, nths, k) {
+                return 0;
+            }
+            if crate::port::cells_at(cpg, row + 5) > 0 {
+                let nm: &mut Vec<u8> = &mut Vec::<u8>::new();
+                pm_cond_name(cpg, cond, item, nm);
+                if pm_same_name(&(nm)[..], 0, (nm).len() as i32, b, pm_item_from(sels, nths, k), pm_item_to(sels, nths, k)) == 0 {
+                    return 0;
+                }
+            }
+            item += 1;
+        }
+        k += 1;
+    }
+    if pm_cond_row(cpg, cond, item) >= 0 {
+        return 0;
+    }
+    return 1;
+}
+pub fn pm_nth_find(cpg: &mut crate::port::Cells, b: &[u8], sels: &mut crate::port::Cells, nths: &mut crate::port::Cells, i: i32) -> i32 {
+    // The condition selector i's `:nth()` compound was interned as,
+    // or -1 (none, or it was past the limit).
+    if (pm_flags(sels, i) & pm_nth()) == 0 {
+        return -1;
+    }
+    let n: i32 = pm_nth_conds(cpg);
+    let mut c: i32 = 0;
+    while c < n {
+        if pm_cond_same(cpg, c, b, sels, nths, i) == 1 {
+            return c;
+        }
+        c += 1;
+    }
+    return -1;
+}
+pub fn pm_nth_intern(mut cpg: &mut crate::port::Cells, b: &[u8], sels: &mut crate::port::Cells, nths: &mut crate::port::Cells, i: i32) -> i32 {
+    // Selector i's condition, added when it is new and the table is
+    // not full; -1 when it has none or there is no room.
+    if (pm_flags(sels, i) & pm_nth()) == 0 {
+        return -1;
+    }
+    let old: i32 = pm_nth_find(cpg, b, sels, nths, i);
+    if old >= 0 {
+        return old;
+    }
+    let cond: i32 = pm_nth_conds(cpg);
+    let mut item: i32 = 0;
+    let mut k: i32 = 0;
+    if cond >= pm_nth_limit() {
+        return -1;
+    }
+    while k < pm_nth_count(nths) {
+        if pm_nth_field(nths, k, 0) == i {
+            let mode: i32 = pm_item_mode(sels, nths, k);
+            let mut at: i32 = -1;
+            let mut to: i32 = -1;
+            if mode > 0 {
+                at = pm_item_from(sels, nths, k);
+                to = pm_item_to(sels, nths, k);
+            }
+            crate::port::cells_push(cpg, pm_cond_marker());
+            crate::port::cells_push(cpg, cond);
+            crate::port::cells_push(cpg, item);
+            crate::port::cells_push(cpg, pm_nth_field(nths, k, 1));
+            crate::port::cells_push(cpg, pm_nth_field(nths, k, 2));
+            crate::port::cells_push(cpg, mode);
+            crate::port::cells_push(cpg, to - at);
+            let mut j: i32 = at;
+            while j < to {
+                crate::port::cells_push(cpg, pm_cond_byte_marker());
+                crate::port::cells_push(cpg, cond);
+                crate::port::cells_push(cpg, item);
+                crate::port::cells_push(cpg, j - at);
+                crate::port::cells_push(cpg, crate::port::blob_u8(b, j));
+                crate::port::cells_push(cpg, 0);
+                crate::port::cells_push(cpg, 0);
+                j += 1;
+            }
+            item += 1;
+        }
+        k += 1;
+    }
+    return cond;
+}
+pub fn pm_best_cond(cpg: &mut crate::port::Cells, b: &[u8], sels: &mut crate::port::Cells, nths: &mut crate::port::Cells, pb: &[u8], pfrom: i32, pto: i32, first: i32, blank: i32, left: i32, right: i32, want: i32) -> i32 {
+    // `pm-best` over the selectors filed under condition `want`: the
+    // most specific that matches everything but its `:nth()`, a tie
+    // to the later one; -1 for none.
+    let n: i32 = pm_count(sels);
+    let mut best: i32 = -1;
+    let mut i: i32 = 0;
+    while i < n {
+        if (pm_flags(sels, i) & pm_nth()) != 0 {
+            if pm_matches_base(b, sels, i, pb, pfrom, pto, first, blank, left, right) == 1 {
+                if pm_nth_find(cpg, b, sels, nths, i) == want {
+                    if best == -1 {
+                        best = i;
+                    } else if pm_beats(sels, best, i) == 0 {
+                        best = i;
+                    }
+                }
+            }
+        }
+        i += 1;
+    }
+    return best;
+}
+pub(crate) fn pm_item_holds(cpg: &mut crate::port::Cells, row: i32, cond: i32, item: i32, index: i32, gb: &[u8], groups: &mut crate::port::Cells) -> i32 {
+    let a: i32 = crate::port::cells_at(cpg, row + 3);
+    let bb: i32 = crate::port::cells_at(cpg, row + 4);
+    let mode: i32 = crate::port::cells_at(cpg, row + 5);
+    if mode == 0 {
+        return nth_matches(a, bb, index);
+    }
+    let nm: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let mut any: i32 = 0;
+    let mut g: i32 = 0;
+    pm_cond_name(cpg, cond, item, nm);
+    while (g * 3) < crate::port::cells_len(groups) {
+        if pm_same_name(&(nm)[..], 0, (nm).len() as i32, gb, crate::port::cells_at(groups, g * 3), crate::port::cells_at(groups, (g * 3) + 1)) == 1 {
+            any = 1;
+            if nth_matches(a, bb, crate::port::cells_at(groups, (g * 3) + 2)) == 1 {
+                return 1;
+            }
+        }
+        g += 1;
+    }
+    if mode == 2 {
+        if any == 0 {
+            return nth_matches(a, bb, index);
+        }
+    }
+    return 0;
+}
+pub fn pm_nth_holds(cpg: &mut crate::port::Cells, cond: i32, index: i32, gb: &[u8], groups: &mut crate::port::Cells) -> i32 {
+    // Does condition `cond` hold on a page? Every item must.
+    let mut item: i32 = 0;
+    let mut row: i32 = pm_cond_row(cpg, cond, 0);
+    if row < 0 {
+        return 0;
+    }
+    while row >= 0 {
+        if pm_item_holds(cpg, row, cond, item, index, gb, groups) == 0 {
+            return 0;
+        }
+        item += 1;
+        row = pm_cond_row(cpg, cond, item);
+    }
+    return 1;
+}
+pub fn pm_nth_mask(cpg: &mut crate::port::Cells, index: i32, gb: &[u8], groups: &mut crate::port::Cells) -> i32 {
+    // The conditions that hold on a page, as bits.
+    let n: i32 = pm_nth_conds(cpg);
+    let mut mask: i32 = 0;
+    let mut bit: i32 = 1;
+    let mut c: i32 = 0;
+    while c < n {
+        if pm_nth_holds(cpg, c, index, gb, groups) == 1 {
+            mask |= bit;
+        }
+        bit *= 2;
+        c += 1;
+    }
+    return mask;
 }
 pub fn probe(b: &[u8], mut toks: &mut crate::port::Cells, mut sels: &mut crate::port::Cells) -> i32 {
     // Through the identity gate on one prelude that carries every

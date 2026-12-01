@@ -153,7 +153,11 @@ the `prince-compat` setting can rewrite today:
    `page-group`, `:first-of-group` and `:nth-of-group()` are `unsupported`:
    the catalog has no `page-group` and no group selector. Either 12.1's row
    overstates the state or the feature is unlisted elsewhere; B26 should not
-   count on it.
+   count on it. *Resolved by D1421:* css-gcpm-3 §3 defines `:nth()` and the
+   page groups it counts (an element with `page: <name>` and a forced
+   break), and no `page-group` property; nome now implements both. Prince's
+   three names stay `unsupported` -- a nameless Prince group has no standard
+   form -- with notes pointing at `:nth(N of <name>)`.
 8. **Refused.** Only four names: `-prince-pdf-script`,
    `-prince-pdf-event-scripts`, `prince-script()` and the whole of Prince's
    JavaScript support (input-document script, `Prince.*`). 12.3 names the

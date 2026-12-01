@@ -437,7 +437,7 @@ public final class Resolveloop {
         }
         i = 0;
         while (i < n) {
-            int raw = nome.Port.cellsAt(cpg, i * 7);
+            int raw = Pagenames.pnCode(nome.Port.cellsAt(cpg, i * 7));
             if ((raw >= 0) && ((raw % Pagenames.pnSpan()) < (Pagenames.pnSelectors() * 17))) {
                 if (nome.Port.cellsAt(cpg, (i * 7) + 1) == Props.propBackgroundImage()) {
                     int which = nome.Port.cellsAt(cpg, (i * 7) + 2);

@@ -991,7 +991,7 @@ func takesNth(code int32) int32 {
 	return 0
 }
 
-func balancedEnd(toks *port.Cells, i int32, n int32) int32 {
+func BalancedEnd(toks *port.Cells, i int32, n int32) int32 {
 	toksV := toks.V
 	// Past the `)` that closes the function opened just before `i`,
 	// counting nested parens. Used to find a functional pseudo's
@@ -1243,7 +1243,7 @@ func Pseudo(out *port.Cells, b []byte, toks *port.Cells, i int32, n int32, depth
 			if fc == 0 {
 				return -1
 			}
-			var fshut int32 = balancedEnd(toks, nm+3, n)
+			var fshut int32 = BalancedEnd(toks, nm+3, n)
 			if fshut < 0 {
 				if fc == PsPart() {
 					return partArg(out, toks, nm+3, n)
@@ -1290,12 +1290,12 @@ func Pseudo(out *port.Cells, b []byte, toks *port.Cells, i int32, n int32, depth
 	if fcode == 0 {
 		return -1
 	}
-	var shut int32 = balancedEnd(toks, i+3, n)
+	var shut int32 = BalancedEnd(toks, i+3, n)
 	if shut < 0 {
 		return -1
 	}
 	if takesNth(fcode) == 1 {
-		return nthArg(out, b, toks, i+3, shut, fcode)
+		return NthArg(out, b, toks, i+3, shut, fcode)
 	}
 	if takesSelector(fcode) == 1 {
 		return subArg(out, b, toks, i+3, shut, fcode, depth)
@@ -1757,7 +1757,7 @@ func signOf(b []byte, toks *port.Cells, i int32) int32 {
 	return 0
 }
 
-func nthArg(out *port.Cells, b []byte, toks *port.Cells, i int32, shut int32, code int32) int32 {
+func NthArg(out *port.Cells, b []byte, toks *port.Cells, i int32, shut int32, code int32) int32 {
 	// An An+B argument. Answers past the `)`, or -1.
 	var firstAt int32 = nospace(toks, i, shut)
 	if firstAt >= shut {
@@ -2399,7 +2399,7 @@ func stepSide(nodes *port.Cells, s int32, fromEnd int32) int32 {
 	return prevElement(nodes, s)
 }
 
-func nthMatches(a int32, bb int32, index int32) int32 {
+func NthMatches(a int32, bb int32, index int32) int32 {
 	// Does `index` satisfy An+B? With A zero it is an equality; with A
 	// non-zero, `(index - B)` must be a non-negative multiple.
 	if a == 0 {
@@ -3568,15 +3568,15 @@ func nthOp(nodes *port.Cells, text *port.Cells, prog *port.Cells, i int32, el in
 	var a int32 = progV[i+2]
 	var bb int32 = progV[i+3]
 	if code == PsNthChild() {
-		return nthMatches(a, bb, siblingIndex(nodes, text, el, 0, 0))
+		return NthMatches(a, bb, siblingIndex(nodes, text, el, 0, 0))
 	}
 	if code == PsNthLastChild() {
-		return nthMatches(a, bb, siblingIndex(nodes, text, el, 0, 1))
+		return NthMatches(a, bb, siblingIndex(nodes, text, el, 0, 1))
 	}
 	if code == PsNthOfType() {
-		return nthMatches(a, bb, siblingIndex(nodes, text, el, 1, 0))
+		return NthMatches(a, bb, siblingIndex(nodes, text, el, 1, 0))
 	}
-	return nthMatches(a, bb, siblingIndex(nodes, text, el, 1, 1))
+	return NthMatches(a, bb, siblingIndex(nodes, text, el, 1, 1))
 }
 
 func langMatches(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, el int32, t int32) int32 {
@@ -4510,7 +4510,7 @@ func ParseAnB(out *port.Cells, b []byte, toks *port.Cells) int32 {
 	// can be tested against a corpus of its own rather than only
 	// through the selectors that embed it.
 	var n int32 = port.CellsLen(toks)
-	var e int32 = nthArg(out, b, toks, 0, n, PsNthChild())
+	var e int32 = NthArg(out, b, toks, 0, n, PsNthChild())
 	if e < 0 {
 		return 0
 	}

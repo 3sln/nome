@@ -5318,6 +5318,29 @@ Note that leaders, cross-references and bookmarks live in **css-content-3**, not
 in gcpm-3 — gcpm-3 says so explicitly. Getting that wrong would mean
 implementing three features against the wrong text.
 
+Page selection (D1421, css-gcpm-3 §3) is `:nth( <an+b> [of <custom-ident>]? )`
+in an `@page` selector and the page groups it counts. No draft defines a
+`page-group` property: gcpm-3 only notes that the page-group concept "may
+make the page-group property redundant", so Prince's `page-group`,
+`:first-of-group` and `:nth-of-group()` stay unsupported (docs/prince-compat.md).
+An element whose own `page` is a name and whose own `break-before` forces a
+page break starts a group of that name: the pages its instance creates,
+counted from the first one that begins inside it, so a blank page that a
+`right` break inserts before it is not one of them. A page may be in several
+groups. `:nth(An+B)` counts the document's pages from 1, blank pages included,
+whatever the page counter says. `:nth(An+B of name)` counts within each group
+of that name. On a named page, `name:nth(An+B)` counts within that name's
+group when the page is in one, and the document otherwise; this is §3.1's
+"when the :nth() selector is applied to a named page, and that named page is
+part of a page-group". gcpm-3 gives `:nth()` no specificity. Because
+`@page :nth(1)` selects what `@page :first` does, nome counts it with `:first`
+in css-page-3's g. Only pagination knows which pages match, so the cascade
+files an `:nth()` selector's declarations under a condition. Each page then
+reads those whose condition holds: its size, margins, margin boxes, footnote
+area and backgrounds. A document takes up to 16 distinct `:nth()` compounds;
+later ones never match, a clamp like §4.4's. A document with `:nth()` takes
+the named-page pagination path.
+
 The inline run owning a hyphenation opportunity supplies
 `hyphenate-limit-chars` and `hyphenate-character` (CSS Text 4 §6.3.2–6.3.5,
 D1325 and D1332). A dictionary opportunity uses the run before the break. An

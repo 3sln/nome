@@ -202,6 +202,141 @@ pub fn fg_cache(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate
     }
     return count + 1;
 }
+pub fn fg_groups_header() -> i32 {
+    return 6;
+}
+pub fn fg_groups_init(cpg: &mut crate::port::Cells, boxes: &mut crate::port::Cells, brk: &mut crate::port::Cells, pages: &mut crate::port::Cells, font: i32, mw: i32, mh: i32, inline: i32, first: i32, next: i32, mut out: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_drop(out, 0);
+    if pm_nth_conds(cpg) == 0 {
+        return 0;
+    }
+    crate::port::cells_push(out, font);
+    crate::port::cells_push(out, mw);
+    crate::port::cells_push(out, mh);
+    crate::port::cells_push(out, inline);
+    crate::port::cells_push(out, first);
+    crate::port::cells_push(out, next);
+    let mut b: i32 = 0;
+    while b < bx_count(boxes) {
+        let mut starts: i32 = 0;
+        if (np_applies(pages, b) == 1) && (np_from(pages, b) >= 0) {
+            if bk_forces(bl_break_at(brk, b, bl_before()), bk_type_page()) == 1 {
+                starts = 1;
+            }
+        }
+        crate::port::cells_push(out, starts);
+        b += 1;
+    }
+    return 1;
+}
+pub(crate) fn fg_starts(pgroups: &mut crate::port::Cells, r#box: i32) -> i32 {
+    let at: i32 = fg_groups_header() + r#box;
+    if at >= crate::port::cells_len(pgroups) {
+        return 0;
+    }
+    return crate::port::cells_at(pgroups, at);
+}
+pub(crate) fn fg_group_visit(pgroups: &mut crate::port::Cells, pages: &mut crate::port::Cells, mut gstart: &mut crate::port::Cells, at: i32, page: i32, open: i32, mut out: &mut crate::port::Cells) -> i32 {
+    if fg_starts(pgroups, at) == 0 {
+        return 0;
+    }
+    if (crate::port::cells_at(gstart, at) < 0) && (open == 1) {
+        crate::port::cells_set(gstart, at, page);
+    }
+    if crate::port::cells_at(gstart, at) < 0 {
+        return 0;
+    }
+    crate::port::cells_push(out, np_from(pages, at));
+    crate::port::cells_push(out, np_to(pages, at));
+    crate::port::cells_push(out, (page - crate::port::cells_at(gstart, at)) + 1);
+    return 1;
+}
+pub fn fg_groups(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, pages: &mut crate::port::Cells, lines: &mut crate::port::Cells, tokens: &mut crate::port::Cells, root: i32, pgroups: &mut crate::port::Cells, mut gstart: &mut crate::port::Cells, page: i32, open: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // The groups page `page` is in, as `nome.pagesel` reads them: the
+    // group's name span and the page's position in it. `open` says
+    // whether the page may open a group (one with content can).
+    crate::port::cells_drop(out, 0);
+    if crate::port::cells_len(gstart) == 0 {
+        crate::port::cells_fill(gstart, bx_count(boxes), -1);
+    }
+    let mut at: i32 = root;
+    while at >= 0 {
+        fg_group_visit(pgroups, pages, gstart, at, page, open, out);
+        if bl_line_count(lines, at) > 0 {
+            at = -1;
+        } else if fg_flow(bx_at(boxes, at, bf_inner())) == 0 {
+            at = -1;
+        } else {
+            let mut k: i32 = 0;
+            let mut child: i32 = -1;
+            if at < crate::port::cells_len(tokens) {
+                k = crate::port::cells_at(tokens, at);
+            }
+            if k < 0 {
+                k = 0;
+            }
+            while (child < 0) && (k < bx_at(boxes, at, bf_count())) {
+                let candidate: i32 = bx_kid(boxes, kids, at, k);
+                if np_applies(pages, candidate) == 1 {
+                    child = candidate;
+                }
+                k += 1;
+            }
+            at = child;
+        }
+    }
+    return crate::port::cells_len(out) / 3;
+}
+pub fn fg_nth_name(cpg: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, names: &[u8], pages: &mut crate::port::Cells, lines: &mut crate::port::Cells, tokens: &mut crate::port::Cells, root: i32, pgroups: &mut crate::port::Cells, mut gstart: &mut crate::port::Cells, page: i32, open: i32, name: i32) -> i32 {
+    // Page `page`'s name id with the `:nth()` conditions that hold on
+    // it (`nome.pagenames`' `pn-vid`); `name` itself when no rule has
+    // one. The index is the page's place in the document from 1.
+    if crate::port::cells_len(pgroups) == 0 {
+        return name;
+    }
+    let groups: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    fg_groups(boxes, kids, pages, lines, tokens, root, pgroups, gstart, page, open, groups);
+    let id: i32 = pn_vid_id(cpg, name);
+    let mask: i32 = pm_nth_mask(cpg, page + 1, names, groups);
+    return pn_vid(cpg, id, mask);
+}
+pub fn fg_vgeo(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, pgroups: &mut crate::port::Cells, mode: i32, dir: i32, prog: i32, vid: i32, mut geo: &mut crate::port::Cells) -> i32 {
+    // The three geometry rows `fg-cache` holds for a name, for a name
+    // id with conditions in it, against the same medium.
+    let normalized: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    pn_context(cpg, vid, normalized);
+    crate::port::cells_drop(geo, 0);
+    return cw_page_geometry_progression(normalized, cdt, cdx, cdb, crate::port::cells_at(pgroups, 0), crate::port::cells_at(pgroups, 1), crate::port::cells_at(pgroups, 2), mode, dir, crate::port::cells_at(pgroups, 3), crate::port::cells_at(pgroups, 4), crate::port::cells_at(pgroups, 5), prog, geo);
+}
+pub(crate) fn fg_vfind(vcache: &mut crate::port::Cells, vid: i32) -> i32 {
+    let stride: i32 = 1 + (3 * pcx_geo_stride());
+    let mut at: i32 = 0;
+    while at < crate::port::cells_len(vcache) {
+        if crate::port::cells_at(vcache, at) == vid {
+            return at + 1;
+        }
+        at += stride;
+    }
+    return -1;
+}
+pub fn fg_vensure(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, pgroups: &mut crate::port::Cells, mode: i32, dir: i32, prog: i32, vid: i32, mut vcache: &mut crate::port::Cells) -> i32 {
+    // A conditioned name id's geometry, made once and kept in `vcache`.
+    if pn_vid_mask(cpg, vid) == 0 {
+        return 0;
+    }
+    if fg_vfind(vcache, vid) >= 0 {
+        return 0;
+    }
+    let geo: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    fg_vgeo(cpg, cdt, cdx, cdb, pgroups, mode, dir, prog, vid, geo);
+    crate::port::cells_push(vcache, vid);
+    while i < (3 * pcx_geo_stride()) {
+        crate::port::cells_push(vcache, crate::port::cells_at(geo, i));
+        i += 1;
+    }
+    return 1;
+}
 pub fn fg_cell(cache: &mut crate::port::Cells, id: i32, page: i32, prog: i32, field: i32) -> i32 {
     let mut row: i32 = 0;
     if page > 0 {
@@ -222,7 +357,7 @@ pub fn fg_root_geo(cache: &mut crate::port::Cells, id: i32, mut geo: &mut crate:
     }
     return 0;
 }
-pub fn fg_metrics(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, cache: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, nodes: &mut crate::port::Cells, names: &[u8], pages: &mut crate::port::Cells, used: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, first_name: i32, rel: i32, prog: i32, font: i32, vw: i32, vh: i32, mode: i32, mut info: &mut crate::port::Cells) -> i32 {
+pub fn fg_metrics(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, cache: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, nodes: &mut crate::port::Cells, names: &[u8], pages: &mut crate::port::Cells, used: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, first_name: i32, rel: i32, prog: i32, font: i32, vw: i32, vh: i32, mode: i32, pgroups: &mut crate::port::Cells, dir: i32, mut info: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(info, 0);
     let needed: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let normalized: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -270,6 +405,51 @@ pub fn fg_metrics(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut cra
         }
         i += 1;
     }
+    // D1421: and each name's pages under each `:nth()` condition
+    // alone and under all of them, which bound what any page can
+    // be: the widest a conditioned page is, and whether its area
+    // differs.
+    if crate::port::cells_len(pgroups) > 0 {
+        let ncond: i32 = pm_nth_conds(cpg);
+        let vgeo: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let mut vi: i32 = 0;
+        while vi < n {
+            if crate::port::cells_at(needed, vi) == 1 {
+                let mut m: i32 = 0;
+                let mut bit: i32 = 1;
+                while m <= ncond {
+                    let mut mask: i32 = bit;
+                    if m == ncond {
+                        mask = bit - 1;
+                    }
+                    let vid: i32 = pn_vid(cpg, vi, mask);
+                    if vid != vi {
+                        let mut vp: i32 = 0;
+                        fg_vgeo(cpg, cdt, cdx, cdb, pgroups, mode, dir, prog, vid, vgeo);
+                        pn_context(cpg, vid, normalized);
+                        while vp < 3 {
+                            let vw2: i32 = crate::port::cells_at(vgeo, (vp * pcx_geo_stride()) + pcx_geo_inline_field(mode));
+                            let vh2: i32 = crate::port::cells_at(vgeo, (vp * pcx_geo_stride()) + pcx_geo_room_field(mode));
+                            if vw2 > max_width {
+                                max_width = vw2;
+                            }
+                            fa_style(normalized, cdt, cdx, cdb, t, rows, rel, vp, prog, vw2, vh2, font, vw, vh, area);
+                            if common < 0 {
+                                common = crate::port::cells_at(area, 0);
+                            }
+                            if common != crate::port::cells_at(area, 0) {
+                                varies = 1;
+                            }
+                            vp += 1;
+                        }
+                    }
+                    bit *= 2;
+                    m += 1;
+                }
+            }
+            vi += 1;
+        }
+    }
     crate::port::cells_push(info, max_width);
     crate::port::cells_push(info, varies);
     crate::port::cells_push(info, common);
@@ -280,6 +460,36 @@ pub fn fg_frame(cache: &mut crate::port::Cells, id: i32, page: i32, prog: i32, m
     let mut i: i32 = 0;
     while i < pcx_geo_stride() {
         let cell: i32 = fg_cell(cache, id, page, prog, i);
+        crate::port::cells_push(frames, cell);
+        i += 1;
+    }
+    return 0;
+}
+pub fn fg_vcell(cpg: &mut crate::port::Cells, cache: &mut crate::port::Cells, vcache: &mut crate::port::Cells, vid: i32, page: i32, prog: i32, field: i32) -> i32 {
+    // `fg-cell` for a name id that may carry `:nth()` conditions.
+    let base: i32 = fg_vfind(vcache, vid);
+    if base < 0 {
+        return fg_cell(cache, pn_vid_id(cpg, vid), page, prog, field);
+    }
+    let mut row: i32 = 0;
+    if page > 0 {
+        row = 2;
+        if rd_page_left(page, prog) == 1 {
+            row = 1;
+        }
+    }
+    return crate::port::cells_at(vcache, base + ((row * pcx_geo_stride()) + field));
+}
+pub fn fg_vblank(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, cache: &mut crate::port::Cells, pgroups: &mut crate::port::Cells, mode: i32, dir: i32, prog: i32, vid: i32, mut vcache: &mut crate::port::Cells, page: i32, field: i32) -> i32 {
+    // `fg-vensure`, then `fg-vcell`: one call where a binding needs both.
+    fg_vensure(cpg, cdt, cdx, cdb, pgroups, mode, dir, prog, vid, vcache);
+    return fg_vcell(cpg, cache, vcache, vid, page, prog, field);
+}
+pub fn fg_vframe(cpg: &mut crate::port::Cells, cache: &mut crate::port::Cells, vcache: &mut crate::port::Cells, vid: i32, page: i32, prog: i32, mut frames: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_push(frames, vid);
+    let mut i: i32 = 0;
+    while i < pcx_geo_stride() {
+        let cell: i32 = fg_vcell(cpg, cache, vcache, vid, page, prog, i);
         crate::port::cells_push(frames, cell);
         i += 1;
     }

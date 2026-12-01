@@ -878,7 +878,7 @@ pub(crate) fn takes_nth(code: i32) -> i32 {
     }
     return 0;
 }
-pub(crate) fn balanced_end(toks: &mut crate::port::Cells, i: i32, n: i32) -> i32 {
+pub fn balanced_end(toks: &mut crate::port::Cells, i: i32, n: i32) -> i32 {
     // Past the `)` that closes the function opened just before `i`,
     // counting nested parens. Used to find a functional pseudo's
     // argument range without parsing it twice.
@@ -1602,7 +1602,7 @@ pub(crate) fn sign_of(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32 {
     }
     return 0;
 }
-pub(crate) fn nth_arg(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, i: i32, shut: i32, code: i32) -> i32 {
+pub fn nth_arg(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, i: i32, shut: i32, code: i32) -> i32 {
     // An An+B argument. Answers past the `)`, or -1.
     let first_at: i32 = nospace(toks, i, shut);
     if first_at >= shut {
@@ -2206,7 +2206,7 @@ pub(crate) fn step_side(nodes: &mut crate::port::Cells, s: i32, from_end: i32) -
     }
     return prev_element(nodes, s);
 }
-pub(crate) fn nth_matches(a: i32, bb: i32, index: i32) -> i32 {
+pub fn nth_matches(a: i32, bb: i32, index: i32) -> i32 {
     // Does `index` satisfy An+B? With A zero it is an equality; with A
     // non-zero, `(index - B)` must be a non-negative multiple.
     if a == 0 {

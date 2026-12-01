@@ -49,6 +49,26 @@ public static class Pagectx {
         }
         return PcxSpec(sels, i);
     }
+    public static int PcxCondSpec() {
+        return 16777216;
+    }
+    public static int PcxRuleSpecCond(nome.Port.Cells sels, nome.Port.Cells nths, byte[] b, nome.Port.Cells toks, nome.Port.Cells rules, int r, byte[] pb, int pfrom, int pto, int first, int blank, int left, int right, nome.Port.Cells cpg, int want) {
+        // D1421: `pcx-rule-spec` for the rule's `:nth()` selectors filed
+        // under condition `want` (`nome.pagesel`'s `pm-best-cond`): the
+        // specificity they match with on a page where it holds, or -1.
+        int n = Pagesel.PmCompileNth(b, toks, Sheet.RuleAt(rules, r, Sheet.RfPrelude()), Sheet.RuleAt(rules, r, Sheet.RfPreludeEnd()), sels, nths);
+        if (n <= 0) {
+            return -1;
+        }
+        if (nome.Port.CellsLen(nths) == 0) {
+            return -1;
+        }
+        int i = Pagesel.PmBestCond(cpg, b, sels, nths, pb, pfrom, pto, first, blank, left, right, want);
+        if (i < 0) {
+            return -1;
+        }
+        return PcxSpec(sels, i);
+    }
     internal static int PcxFold(int c) {
         // ASCII case folding, which every name in this file is compared
         // under: an at-keyword and a keyword are both case-insensitive.
@@ -610,7 +630,15 @@ public static class Pagectx {
         }
         return n;
     }
-    public static int PcxCollectIn(nome.Port.Cells cand, nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells sels, nome.Port.Cells owner, nome.Port.Cells ord, nome.Port.Cells applies, byte[] b, nome.Port.Cells toks, byte[] pb, int pfrom, int pto, int first, int blank, int left, int right, int which, int origin, int box) {
+    internal static int PcxAddRule(nome.Port.Cells cand, nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells owner, nome.Port.Cells ord, byte[] b, nome.Port.Cells toks, int r, int which, int origin, int spec, int box) {
+        // One matching page rule's declarations for `box` (its own when
+        // negative) at `spec`. Answers how many were added.
+        if (box < 0) {
+            return PcxAdd(cand, decls, Sheet.RuleAt(rules, r, Sheet.RfFirstDecl()), which, origin, spec, Layers.LySlot(ord, nome.Port.CellsAt(owner, r)));
+        }
+        return PcxAddBoxes(cand, rules, decls, owner, ord, b, toks, r, which, origin, spec, box);
+    }
+    public static int PcxCollectCond(nome.Port.Cells cand, nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells sels, nome.Port.Cells owner, nome.Port.Cells ord, nome.Port.Cells applies, byte[] b, nome.Port.Cells toks, byte[] pb, int pfrom, int pto, int first, int blank, int left, int right, int which, int origin, int box, nome.Port.Cells cpg, int ncond) {
         // Every declaration of this sheet that applies to one PAGE in one
         // context, appended to the candidate arena: the PAGE BOX's own when
         // `box` is negative, and one of the sixteen margin boxes otherwise.
@@ -631,7 +659,16 @@ public static class Pagectx {
         // from the page rule to its children, and only the LAYER is read off
         // the child itself -- which is the same layer, and is read there
         // because that is where `nome.layers` writes it.
+        // 
+        // D1421: AND EACH OF `conds` `:nth()` CONDITIONS (`cpg`'s, see
+        // `nome.pagesel`) a rule's selectors are filed under adds the
+        // rule's declarations once more, their specificity carrying the
+        // condition above `pcx-cond-spec` -- IN THE RULE'S OWN PLACE, so
+        // order of appearance, which is the row index, is still the
+        // document's. The caller takes the condition back off before any
+        // cascade compares them (`nome.cascadeloop`'s `cw-page-push`).
         int n = Sheet.RuleCount(rules);
+        nome.Port.Cells nths = nome.Port.NewCells();
         int added = 0;
         if (n <= 0) {
             return 0;
@@ -642,12 +679,16 @@ public static class Pagectx {
                 if (Sheet.RuleAt(rules, r, Sheet.RfKind()) == Sheet.RkAt()) {
                     if (Sheet.AtIsPage(b, toks, Sheet.RuleAt(rules, r, Sheet.RfName())) == 1) {
                         int spec = PcxRuleSpec(sels, b, toks, rules, r, pb, pfrom, pto, first, blank, left, right);
+                        int c = 0;
                         if (spec >= 0) {
-                            if (box < 0) {
-                                added += PcxAdd(cand, decls, Sheet.RuleAt(rules, r, Sheet.RfFirstDecl()), which, origin, spec, Layers.LySlot(ord, nome.Port.CellsAt(owner, r)));
-                            } else {
-                                added += PcxAddBoxes(cand, rules, decls, owner, ord, b, toks, r, which, origin, spec, box);
+                            added += PcxAddRule(cand, rules, decls, owner, ord, b, toks, r, which, origin, spec, box);
+                        }
+                        while (c < ncond) {
+                            int cs = PcxRuleSpecCond(sels, nths, b, toks, rules, r, pb, pfrom, pto, first, blank, left, right, cpg, c);
+                            if (cs >= 0) {
+                                added += PcxAddRule(cand, rules, decls, owner, ord, b, toks, r, which, origin, cs + ((c + 1) * PcxCondSpec()), box);
                             }
+                            c += 1;
                         }
                     }
                 }
@@ -655,6 +696,10 @@ public static class Pagectx {
             r = Sheet.NextInTree(rules, r);
         }
         return added;
+    }
+    public static int PcxCollectIn(nome.Port.Cells cand, nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells sels, nome.Port.Cells owner, nome.Port.Cells ord, nome.Port.Cells applies, byte[] b, nome.Port.Cells toks, byte[] pb, int pfrom, int pto, int first, int blank, int left, int right, int which, int origin, int box) {
+        // `pcx-collect-cond` with no `:nth()` conditions.
+        return PcxCollectCond(cand, rules, decls, sels, owner, ord, applies, b, toks, pb, pfrom, pto, first, blank, left, right, which, origin, box, nome.Port.NewCells(), 0);
     }
     public static int PcxCollect(nome.Port.Cells cand, nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells sels, nome.Port.Cells owner, nome.Port.Cells ord, nome.Port.Cells applies, byte[] b, nome.Port.Cells toks, byte[] pb, int pfrom, int pto, int first, int blank, int left, int right, int which, int origin) {
         // The PAGE BOX's own context, which is what a caller with no margin

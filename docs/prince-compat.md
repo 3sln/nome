@@ -364,8 +364,8 @@ exact name needs no finding.
 | `margin-alt` | property | unsupported |  | declaration | Top/bottom margin of an element floated to a page or column edge; lengths only. No nome name. |
 | `inset-inside` | property | unsupported |  | declaration | In Prince these are inside/outside OFFSETS of positioned elements, NOT margins. SPEC 12.2 attributes `inset-inside/outside` to Prince for what are Prince's margin-inside/outside; nome's -nome-inset-* names collide in spelling with a different Prince property. |
 | `inset-outside` | property | unsupported |  | declaration | In Prince these are inside/outside OFFSETS of positioned elements, NOT margins. SPEC 12.2 attributes `inset-inside/outside` to Prince for what are Prince's margin-inside/outside; nome's -nome-inset-* names collide in spelling with a different Prince property. |
-| `-prince-page-group` | property | unsupported |  | declaration | Starts a page group (matches :first-of-group, forces a break). SPEC 12.1 lists page groups as css-gcpm-3 but the property catalog has no page-group and no :first-of-group selector. |
-| `page-group` | property | unsupported |  | declaration | Starts a page group (matches :first-of-group, forces a break). SPEC 12.1 lists page groups as css-gcpm-3 but the property catalog has no page-group and no :first-of-group selector. |
+| `-prince-page-group` | property | unsupported |  | declaration | Starts a page group (matches :first-of-group, forces a break). Prince-only: no draft defines it; css-gcpm-3 3.2 makes a group from page: <name> with a forced break, selected by :nth(1 of <name>) (D1421), and a nameless Prince group has no standard form. |
+| `page-group` | property | unsupported |  | declaration | Starts a page group (matches :first-of-group, forces a break). Prince-only: no draft defines it; css-gcpm-3 3.2 makes a group from page: <name> with a forced break, selected by :nth(1 of <name>) (D1421), and a nameless Prince group has no standard form. |
 | `-prince-image-resolution` | property | unsupported |  | declaration | css-images-4 image-resolution; standard-track, not in nome's catalog. |
 | `image-resolution` | property | unsupported |  | declaration | css-images-4 image-resolution; standard-track, not in nome's catalog. |
 | `-prince-background-image-resolution` | property | unsupported |  | declaration | Prince only; no standard form. |
@@ -522,11 +522,11 @@ exact name needs no finding.
 | `:left` | page-selector | exact | `:left` |  | @page selector. |
 | `:right` | page-selector | exact | `:right` |  | @page selector. |
 | `:blank` | page-selector | exact | `:blank` |  | Present in corpus. |
-| `:nth(N)` | page-selector | exact | `:nth()` |  | css-gcpm-3 (SPEC 12.1). |
+| `:nth(N)` | page-selector | exact | `:nth()` |  | css-gcpm-3 3.1 (SPEC 12.1, D1421): An+B over the document, or of <name> over its page groups. |
 | `:recto` | page-selector | unsupported |  | pseudo-class | :recto/:verso as page selectors have no hit (recto/verso exist only as break-* keywords). css-page-3 has no :recto either (Prince spelling). |
 | `:verso` | page-selector | unsupported |  | pseudo-class | As :recto. |
-| `:first-of-group` | page-selector | unsupported |  | pseudo-class | Needs page-group; no hit. |
-| `:nth-of-group(N)` | page-selector | unsupported |  | pseudo-class function | Needs page-group; no hit. |
+| `:first-of-group` | page-selector | unsupported |  | pseudo-class | Needs Prince's page-group. A css-gcpm-3 group's first page is :nth(1 of <name>) (D1421). |
+| `:nth-of-group(N)` | page-selector | unsupported |  | pseudo-class function | Needs Prince's page-group. A css-gcpm-3 group's Nth page is :nth(N of <name>) (D1421). |
 | `:contains(text)` | selector | unsupported |  | pseudo-class function | Prince extension matching text content; not in Selectors 4, and a nome selector engine hit was not found. |
 | `:has()` | selector | exact | `:has()` |  | In kin. |
 | `:is() / :where() / :not()` | selector | exact | `:is() :where() :not()` |  | In kin. |

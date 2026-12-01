@@ -559,18 +559,36 @@ public final class Cascadeloop {
     }
     public static int cwPagePush(nome.Port.Cells cpg, nome.Port.Cells cand, int code) {
         // A candidate arena's rows onto `cpg`, each led by `code`.
+        // D1421: a row `pcx-collect-cond` filed under an `:nth()`
+        // condition carries it above `pcx-cond-spec` in its specificity;
+        // it is led by the conditioned code (`pn-cond-code`) instead, with
+        // the specificity it really has -- or dropped, for a bank past what
+        // a page's name id can carry (`pn-vid-span`).
         int i = 0;
+        int n = 0;
         while (i < Cascade.candCount(cand)) {
             int f = 0;
-            nome.Port.cellsPush(cpg, code);
-            while (f < Cascade.candStride()) {
-                int v = nome.Port.cellsAt(cand, (i * Cascade.candStride()) + f);
-                nome.Port.cellsPush(cpg, v);
-                f += 1;
+            int spec = nome.Port.cellsAt(cand, (i * Cascade.candStride()) + Cascade.cfSpec());
+            int cond = (spec / Pagectx.pcxCondSpec()) - 1;
+            if (cond < 0) {
+                nome.Port.cellsPush(cpg, code);
+            } else if ((code / Pagenames.pnSpan()) < Pagenames.pnVidSpan()) {
+                nome.Port.cellsPush(cpg, Pagenames.pnCondCode(code, cond));
+            }
+            if ((cond < 0) || ((code / Pagenames.pnSpan()) < Pagenames.pnVidSpan())) {
+                n += 1;
+                while (f < Cascade.candStride()) {
+                    int v = nome.Port.cellsAt(cand, (i * Cascade.candStride()) + f);
+                    if (f == Cascade.cfSpec()) {
+                        v = spec % Pagectx.pcxCondSpec();
+                    }
+                    nome.Port.cellsPush(cpg, v);
+                    f += 1;
+                }
             }
             i += 1;
         }
-        return Cascade.candCount(cand);
+        return n;
     }
     public static int cwPageNamedSheet(nome.Port.Cells cpg, nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells owner, nome.Port.Cells ord, nome.Port.Cells applies, byte[] b, nome.Port.Cells toks, int which, int origin, byte[] pb, int pfrom, int pto, int offset) {
         // One sheet's `@page` candidates for each context, as the hosts'
@@ -578,6 +596,7 @@ public final class Cascadeloop {
         // this sheet's rows. Answers how many.
         nome.Port.Cells cand = nome.Port.newCells();
         int margins = cwPageChildMask(rules, b, toks);
+        int ncond = Pagesel.pmNthConds(cpg);
         int k = 0;
         int added = 0;
         while (k < cwPageContexts()) {
@@ -599,21 +618,21 @@ public final class Cascadeloop {
                 right = 1;
             }
             nome.Port.cellsDrop(cand, 0);
-            Pagectx.pcxCollect(cand, rules, decls, nome.Port.newCells(), owner, ord, applies, b, toks, pb, pfrom, pto, first, 0, left, right, which, origin);
+            Pagectx.pcxCollectCond(cand, rules, decls, nome.Port.newCells(), owner, ord, applies, b, toks, pb, pfrom, pto, first, 0, left, right, which, origin, -1, cpg, ncond);
             Pagectx.pcxOnlySize(cand, decls, b, toks, 0);
             added += cwPagePush(cpg, cand, offset + k);
             if ((margins & 1) == 1) {
                 int box = 0;
                 while (box < Pagectx.pcxBoxes()) {
                     nome.Port.cellsDrop(cand, 0);
-                    Pagectx.pcxCollectIn(cand, rules, decls, nome.Port.newCells(), owner, ord, applies, b, toks, pb, pfrom, pto, first, 0, left, right, which, origin, box);
+                    Pagectx.pcxCollectCond(cand, rules, decls, nome.Port.newCells(), owner, ord, applies, b, toks, pb, pfrom, pto, first, 0, left, right, which, origin, box, cpg, ncond);
                     added += cwPagePush(cpg, cand, offset + cwMarginCode(k, box));
                     box += 1;
                 }
             }
             if ((margins & 2) == 2) {
                 nome.Port.cellsDrop(cand, 0);
-                Pagectx.pcxCollectIn(cand, rules, decls, nome.Port.newCells(), owner, ord, applies, b, toks, pb, pfrom, pto, first, 0, left, right, which, origin, Pagectx.pcxFootnoteBox());
+                Pagectx.pcxCollectCond(cand, rules, decls, nome.Port.newCells(), owner, ord, applies, b, toks, pb, pfrom, pto, first, 0, left, right, which, origin, Pagectx.pcxFootnoteBox(), cpg, ncond);
                 added += cwPagePush(cpg, cand, offset + cwMarginCode(k, Pagectx.pcxFootnoteBox()));
             }
             k += 1;

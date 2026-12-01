@@ -28,6 +28,7 @@ use crate::nome::modelmeta::*;
 use crate::nome::pagectx::*;
 use crate::nome::pagefloat::*;
 use crate::nome::pageref::*;
+use crate::nome::pagesel::*;
 use crate::nome::pagesize::*;
 use crate::nome::pdfdl::*;
 use crate::nome::pngread::*;
@@ -396,11 +397,16 @@ pub(crate) fn pj_float_offsets(boxes: &mut crate::port::Cells, nodes: &mut crate
     }
     return read;
 }
-pub fn pj_flow(notes: &mut crate::port::Cells, style: &mut crate::port::Cells) -> i32 {
+pub fn pj_flow(notes: &mut crate::port::Cells, style: &mut crate::port::Cells, cpg: &mut crate::port::Cells) -> i32 {
     // Whether a projection takes the footnote/named-page path: a
-    // footnote, or a declared `page` (CD13, css-page-3 8.1). Every
-    // other document keeps the ordinary path and its bytes.
+    // footnote, a declared `page` (CD13, css-page-3 8.1), or an
+    // `@page` rule with `:nth()` (D1421), whose pages are told apart
+    // only page by page. Every other document keeps the ordinary path
+    // and its bytes.
     if fn_record_count(notes) > 0 {
+        return 1;
+    }
+    if pm_nth_conds(cpg) > 0 {
         return 1;
     }
     return fg_declared(style);
@@ -438,7 +444,7 @@ pub(crate) fn pj_varying_block(geo: &mut crate::port::Cells, model: &mut crate::
     }
     return 0;
 }
-pub fn pj_page_geometry(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, model: &mut crate::port::Cells, pgen: &mut crate::port::Cells, cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, style: &mut crate::port::Cells, sindex: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, mut brk: &mut crate::port::Cells, mut notes: &mut crate::port::Cells, mut ptext: &mut Vec<u8>, mut pnames: &mut crate::port::Cells, mut pused: &mut crate::port::Cells, mut pcache: &mut crate::port::Cells, mut geo: &mut crate::port::Cells, broot: i32, inline: i32, first_room: i32, next_room: i32, mode: i32, dir: i32, root: i32) -> i32 {
+pub fn pj_page_geometry(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, model: &mut crate::port::Cells, pgen: &mut crate::port::Cells, cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, style: &mut crate::port::Cells, sindex: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, mut brk: &mut crate::port::Cells, mut notes: &mut crate::port::Cells, mut ptext: &mut Vec<u8>, mut pnames: &mut crate::port::Cells, mut pused: &mut crate::port::Cells, mut pcache: &mut crate::port::Cells, mut pgroups: &mut crate::port::Cells, mut geo: &mut crate::port::Cells, broot: i32, inline: i32, first_room: i32, next_room: i32, mode: i32, dir: i32, root: i32) -> i32 {
     // The page geometry rows a projection takes (D1124): the break
     // values, carried to where they can happen (D1068: a first child's
     // `break-before` and a last child's `break-after` are its
@@ -454,10 +460,14 @@ pub fn pj_page_geometry(boxes: &mut crate::port::Cells, kids: &mut crate::port::
     pj_medium_box(inline, first_room, mode, mbox);
     lb_fill(boxes, kids, nodes, t, rows, brk);
     fl_init(boxes, nodes, text, pgen, t, rows, facts, notes);
-    flow = pj_flow(notes, style);
+    flow = pj_flow(notes, style, cpg);
     lb_blank_blocks(boxes, kids, nodes, text, t, rows, blank);
+    crate::port::cells_drop(pgroups, 0);
     if flow == 1 {
         fg_init(boxes, kids, nodes, facts, style, sindex, cnames, ctext, cdt, cdx, cdb, blank, ptext, pnames, pused);
+        // D1421: the page groups, from each element's OWN break,
+        // before `fg-breaks` adds those a change of name forces.
+        fg_groups_init(cpg, boxes, brk, pnames, root, crate::port::cells_at(mbox, 0), crate::port::cells_at(mbox, 1), inline, first_room, next_room, pgroups);
         fg_breaks(boxes, kids, &(ptext)[..], pnames, pused, brk);
     }
     rd_propagate_breaks(boxes, kids, facts, model, broot, blank, brk);
@@ -471,6 +481,21 @@ pub fn pj_page_geometry(boxes: &mut crate::port::Cells, kids: &mut crate::port::
         if flow == 1 {
             pfirst = fg_first(cpg, boxes, kids, &(ptext)[..], pnames, pused, broot);
             fg_root_geo(pcache, pfirst, geo);
+            // D1421: the first page's own row, when `:nth()`
+            // conditions hold on it -- its area is the
+            // viewport, as a `:first` page's is.
+            if crate::port::cells_len(pgroups) > 0 {
+                let v0: i32 = fg_nth_name(cpg, boxes, kids, &(ptext)[..], pnames, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), broot, pgroups, &mut crate::port::Cells::new(), 0, 1, pfirst);
+                let g0: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                let mut c0: i32 = 0;
+                if v0 != pfirst {
+                    fg_vgeo(cpg, cdt, cdx, cdb, pgroups, mode, dir, prog, v0, g0);
+                    while c0 < pcx_geo_stride() {
+                        crate::port::cells_set(geo, c0, crate::port::cells_at(g0, c0));
+                        c0 += 1;
+                    }
+                }
+            }
         }
     }
     return pfirst;
@@ -509,13 +534,14 @@ pub fn pj_viewport(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells
     let vpnames: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let vpused: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let vpcache: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let vpgroups: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut c: i32 = 0;
     let mut changed: i32 = 0;
     while c < crate::port::cells_len(facts) {
         crate::port::cells_push(vfacts, crate::port::cells_at(facts, c));
         c += 1;
     }
-    pj_page_geometry(boxes, kids, nodes, text, t, rows, vfacts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, vbrk, vnotes, vptext, vpnames, vpused, vpcache, vgeo, broot, inline, first_room, next_room, mode, dir, root);
+    pj_page_geometry(boxes, kids, nodes, text, t, rows, vfacts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, vbrk, vnotes, vptext, vpnames, vpused, vpcache, vpgroups, vgeo, broot, inline, first_room, next_room, mode, dir, root);
     pj_first_area(vgeo, mode, varea);
     if (vp_width(vp, vw) != crate::port::cells_at(varea, 0)) || (vp_height(vp, vh) != crate::port::cells_at(varea, 1)) {
         changed = 1;
@@ -901,6 +927,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     let pnames: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let pused: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let pcache: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pgroups: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let pmetrics: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let pframes: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let pbudget: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -950,13 +977,13 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     if broot >= 0 {
         relem = bx_at(boxes, broot, bf_el());
     }
-    pfirst = pj_page_geometry(boxes, kids, nodes, text, t, rows, facts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, brk, notes, ptext, pnames, pused, pcache, geo, broot, inline, first_room, next_room, mode, dir, root);
+    pfirst = pj_page_geometry(boxes, kids, nodes, text, t, rows, facts, model, pgen, cpg, cdt, cdx, cdb, style, sindex, cnames, ctext, brk, notes, ptext, pnames, pused, pcache, pgroups, geo, broot, inline, first_room, next_room, mode, dir, root);
     if crate::port::cells_len(pcache) > 0 {
         flow = 1;
     }
     let prog: i32 = rd_projection_progression(brk, broot, mode, dir);
     if flow == 1 {
-        fg_metrics(cpg, cdt, cdx, cdb, pcache, boxes, kids, facts, nodes, &(ptext)[..], pnames, pused, t, rows, pfirst, relem, prog, root, vw, vh, mode, pmetrics);
+        fg_metrics(cpg, cdt, cdx, cdb, pcache, boxes, kids, facts, nodes, &(ptext)[..], pnames, pused, t, rows, pfirst, relem, prog, root, vw, vh, mode, pgroups, dir, pmetrics);
         pvary = crate::port::cells_at(pmetrics, 1);
         pwidth = crate::port::cells_at(pmetrics, 0);
     }
@@ -1107,7 +1134,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         // ROOM, the token it gives back, and again.
         if flow == 1 {
             let note_prog: i32 = rd_projection_progression(brk, broot, mode, dir);
-            fl_run(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, cuts, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, footer, flinks, fanchors, funi, praw, pcache, &(ptext)[..], pnames, pused, pframes, pbudget, gridcols, track_intr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, note_prog, broot, inline, next_room, mode, dir, atomics, fcalled);
+            fl_run(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, cuts, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, footer, flinks, fanchors, funi, praw, pcache, &(ptext)[..], pnames, pused, pgroups, pframes, pbudget, gridcols, track_intr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, note_prog, broot, inline, next_room, mode, dir, atomics, fcalled);
         } else if section_root >= 0 {
             rd_printed_frags_reusing(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, next_room, mode, dir, section_root, section_path, section_starts, section_dirty, section_records, prior_sections, prior_frags, prior_links, prior_results, prior_roots, layout_work);
             rd_token_pages(frags, links, pagefrags, pages);

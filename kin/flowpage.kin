@@ -14,9 +14,11 @@
             [nome.props :refer [prop-page]]
             [nome.computed :refer [sv-count sv-at vf-prop vf-overall]]
             [nome.csstokens :refer [css-tokenize]]
-            [nome.pagesel :refer [pm-compile pm-name-start pm-name-end pm-flags pm-never]]
+            [nome.pagesel :refer [pm-compile pm-name-start pm-name-end pm-flags pm-never
+                                  pm-nth-conds pm-nth-mask]]
             [nome.namedpage :refer [np-resolve np-used np-applies np-from np-to np-start np-forced]]
-            [nome.pagenames :refer [pn-count pn-find pn-context]]
+            [nome.pagenames :refer [pn-count pn-find pn-context pn-vid pn-vid-id
+                                    pn-vid-mask]]
             [nome.cascadeloop :refer [cw-page-geometry-progression]]
             [nome.pagectx :refer [pcx-geo-stride pcx-geo-inline-field pcx-geo-room-field]]
             [nome.round :refer [rd-page-left rd-fp-count rd-fp-at rd-fp-box rd-fp-page
@@ -172,6 +174,131 @@
           (set id (+ id 1))))
     (return (+ count 1))))
 
+;; ------------------------------------------------ D1421: page groups, :nth()
+;;
+;; css-gcpm-3 §3.2: `When the page property is applied to an element that also
+;; has a forced break property applied, a page group is created. The page
+;; group is the collection of all pages created by an instance of that
+;; element.` So a GROUP STARTER is a box `page` applies to whose own `page` is
+;; not `auto` and whose own `break-before` forces a page break -- its own as
+;; authored, read before `fg-breaks` adds the breaks a change of name forces,
+;; which are not the element's property. `pgroups` holds, per box, whether it
+;; starts one, after a six-cell header: the medium `fg-cache` sized its pages
+;; against (root font, medium box, inline size and rooms), which a page whose
+;; `:nth()` conditions hold needs again to size its own. It is EMPTY when no
+;; `@page` rule has an `:nth()`, and then nothing below runs.
+;;
+;; A PAGE IS IN A GROUP when the group's element is open at its start: on the
+;; path `fg-pending` walks from the root to the content the page begins with.
+;; Its position is counted from the page that element first opened on -- and
+;; only a page with content opens one, so a blank page a `right` break
+;; inserts before a chapter is not that chapter's.
+
+(defn ^:pub ^I32 fg-groups-header [] (return 6))
+
+(defn ^:pub ^I32 fg-groups-init [^Cells cpg ^Cells boxes ^Cells brk ^Cells pages
+                                 ^I32 font ^I32 mw ^I32 mh ^I32 inline ^I32 first
+                                 ^I32 next ^:mut ^Cells out]
+  (cells-drop out 0)
+  (if (== (pm-nth-conds cpg) 0) (return 0))
+  (cells-push out font) (cells-push out mw) (cells-push out mh)
+  (cells-push out inline) (cells-push out first) (cells-push out next)
+  (let [^:mut ^I32 b 0]
+    (while (< b (bx-count boxes))
+      (do (let [^:mut ^I32 starts 0]
+            (if (and (== (np-applies pages b) 1) (>= (np-from pages b) 0))
+              (if (== (bk-forces (bl-break-at brk b (bl-before)) (bk-type-page)) 1)
+                (set starts 1)))
+            (cells-push out starts))
+          (set b (+ b 1)))))
+  (return 1))
+
+(defn ^I32 fg-starts [^Cells pgroups ^I32 box]
+  (let [^I32 at (+ (fg-groups-header) box)]
+    (if (>= at (cells-len pgroups)) (return 0))
+    (return (cells-at pgroups at))))
+
+(defn ^I32 fg-group-visit [^Cells pgroups ^Cells pages ^:mut ^Cells gstart
+                           ^I32 at ^I32 page ^I32 open ^:mut ^Cells out]
+  (if (== (fg-starts pgroups at) 0) (return 0))
+  (if (and (< (cells-at gstart at) 0) (== open 1)) (cells-set gstart at page))
+  (if (< (cells-at gstart at) 0) (return 0))
+  (cells-push out (np-from pages at)) (cells-push out (np-to pages at))
+  (cells-push out (+ (- page (cells-at gstart at)) 1))
+  (return 1))
+
+(defn ^:pub ^I32 fg-groups [^Cells boxes ^Cells kids ^Cells pages ^Cells lines
+                            ^Cells tokens ^I32 root ^Cells pgroups ^:mut ^Cells gstart
+                            ^I32 page ^I32 open ^:mut ^Cells out]
+  (comment "The groups page `page` is in, as `nome.pagesel` reads them: the")
+  (comment "group's name span and the page's position in it. `open` says")
+  (comment "whether the page may open a group (one with content can).")
+  (cells-drop out 0)
+  (if (== (cells-len gstart) 0) (cells-fill gstart (bx-count boxes) -1))
+  (let [^:mut ^I32 at root]
+    (while (>= at 0)
+      (do (fg-group-visit pgroups pages gstart at page open out)
+          (if (> (bl-line-count lines at) 0) (set at -1)
+            (if (== (fg-flow (bx-at boxes at (bf-inner))) 0) (set at -1)
+              (let [^:mut ^I32 k 0 ^:mut ^I32 child -1]
+                (if (< at (cells-len tokens)) (set k (cells-at tokens at)))
+                (if (< k 0) (set k 0))
+                (while (and (< child 0) (< k (bx-at boxes at (bf-count))))
+                  (do (let [^I32 candidate (bx-kid boxes kids at k)]
+                        (if (== (np-applies pages candidate) 1)
+                          (set child candidate)))
+                      (set k (+ k 1))))
+                (set at child)))))))
+  (return (quot (cells-len out) 3)))
+
+(defn ^:pub ^I32 fg-nth-name [^Cells cpg ^Cells boxes ^Cells kids ^Blob names
+                              ^Cells pages ^Cells lines ^Cells tokens ^I32 root
+                              ^Cells pgroups ^:mut ^Cells gstart ^I32 page
+                              ^I32 open ^I32 name]
+  (comment "Page `page`'s name id with the `:nth()` conditions that hold on")
+  (comment "it (`nome.pagenames`' `pn-vid`); `name` itself when no rule has")
+  (comment "one. The index is the page's place in the document from 1.")
+  (if (== (cells-len pgroups) 0) (return name))
+  (let [^Cells groups (new-cells)]
+    (fg-groups boxes kids pages lines tokens root pgroups gstart page open groups)
+    (let [^I32 id (pn-vid-id cpg name)
+          ^I32 mask (pm-nth-mask cpg (+ page 1) names groups)]
+      (return (pn-vid cpg id mask)))))
+
+(defn ^:pub ^I32 fg-vgeo [^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb
+                          ^Cells pgroups ^I32 mode ^I32 dir ^I32 prog ^I32 vid
+                          ^:mut ^Cells geo]
+  (comment "The three geometry rows `fg-cache` holds for a name, for a name")
+  (comment "id with conditions in it, against the same medium.")
+  (let [^Cells normalized (new-cells)]
+    (pn-context cpg vid normalized)
+    (cells-drop geo 0)
+    (return (cw-page-geometry-progression normalized cdt cdx cdb
+                                          (cells-at pgroups 0) (cells-at pgroups 1)
+                                          (cells-at pgroups 2) mode dir
+                                          (cells-at pgroups 3) (cells-at pgroups 4)
+                                          (cells-at pgroups 5) prog geo))))
+
+(defn ^I32 fg-vfind [^Cells vcache ^I32 vid]
+  (let [^I32 stride (+ 1 (* 3 (pcx-geo-stride))) ^:mut ^I32 at 0]
+    (while (< at (cells-len vcache))
+      (do (if (== (cells-at vcache at) vid) (return (+ at 1)))
+          (set at (+ at stride))))
+    (return -1)))
+
+(defn ^:pub ^I32 fg-vensure [^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb
+                             ^Cells pgroups ^I32 mode ^I32 dir ^I32 prog ^I32 vid
+                             ^:mut ^Cells vcache]
+  (comment "A conditioned name id's geometry, made once and kept in `vcache`.")
+  (if (== (pn-vid-mask cpg vid) 0) (return 0))
+  (if (>= (fg-vfind vcache vid) 0) (return 0))
+  (let [^Cells geo (new-cells) ^:mut ^I32 i 0]
+    (fg-vgeo cpg cdt cdx cdb pgroups mode dir prog vid geo)
+    (cells-push vcache vid)
+    (while (< i (* 3 (pcx-geo-stride)))
+      (do (cells-push vcache (cells-at geo i)) (set i (+ i 1))))
+    (return 1)))
+
 (defn ^:pub ^I32 fg-cell [^Cells cache ^I32 id ^I32 page ^I32 prog ^I32 field]
   (let [^:mut ^I32 row 0]
     (if (> page 0)
@@ -192,7 +319,7 @@
                               ^Cells boxes ^Cells kids ^Cells facts ^Cells nodes
                               ^Blob names ^Cells pages ^Cells used ^Blob t ^Cells rows
                               ^I32 first-name ^I32 rel ^I32 prog ^I32 font ^I32 vw ^I32 vh ^I32 mode
-                              ^:mut ^Cells info]
+                              ^Cells pgroups ^I32 dir ^:mut ^Cells info]
   (cells-drop info 0)
   (let [^Cells needed (new-cells) ^Cells normalized (new-cells) ^Cells area (new-cells)
         ^:mut ^I32 i 0 ^I32 n (+ (pn-count cpg) 1)
@@ -220,6 +347,35 @@
                       (if (!= common (cells-at area 0)) (set varies 1)))
                     (set p (+ p 1))))))
           (set i (+ i 1))))
+    (comment "D1421: and each name's pages under each `:nth()` condition")
+    (comment "alone and under all of them, which bound what any page can")
+    (comment "be: the widest a conditioned page is, and whether its area")
+    (comment "differs.")
+    (if (> (cells-len pgroups) 0)
+      (let [^I32 ncond (pm-nth-conds cpg) ^Cells vgeo (new-cells)
+            ^:mut ^I32 vi 0]
+        (while (< vi n)
+          (do (if (== (cells-at needed vi) 1)
+                (let [^:mut ^I32 m 0 ^:mut ^I32 bit 1]
+                  (while (<= m ncond)
+                    (let [^:mut ^I32 mask bit]
+                      (if (== m ncond) (set mask (- bit 1)))
+                      (let [^I32 vid (pn-vid cpg vi mask)]
+                        (if (!= vid vi)
+                          (let [^:mut ^I32 vp 0]
+                            (fg-vgeo cpg cdt cdx cdb pgroups mode dir prog vid vgeo)
+                            (pn-context cpg vid normalized)
+                            (while (< vp 3)
+                              (let [^I32 vw2 (cells-at vgeo (+ (* vp (pcx-geo-stride)) (pcx-geo-inline-field mode)))
+                                    ^I32 vh2 (cells-at vgeo (+ (* vp (pcx-geo-stride)) (pcx-geo-room-field mode)))]
+                                (if (> vw2 max-width) (set max-width vw2))
+                                (fa-style normalized cdt cdx cdb t rows rel vp prog vw2 vh2 font vw vh area)
+                                (if (< common 0) (set common (cells-at area 0)))
+                                (if (!= common (cells-at area 0)) (set varies 1))
+                                (set vp (+ vp 1)))))))
+                      (set bit (* bit 2))
+                      (set m (+ m 1))))))
+              (set vi (+ vi 1))))))
     (cells-push info max-width) (cells-push info varies) (cells-push info common)
     (return 0)))
 
@@ -228,6 +384,33 @@
   (let [^:mut ^I32 i 0]
     (while (< i (pcx-geo-stride))
       (do (let [^I32 cell (fg-cell cache id page prog i)] (cells-push frames cell))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 fg-vcell [^Cells cpg ^Cells cache ^Cells vcache ^I32 vid ^I32 page
+                           ^I32 prog ^I32 field]
+  (comment "`fg-cell` for a name id that may carry `:nth()` conditions.")
+  (let [^I32 base (fg-vfind vcache vid)]
+    (if (< base 0) (return (fg-cell cache (pn-vid-id cpg vid) page prog field)))
+    (let [^:mut ^I32 row 0]
+      (if (> page 0)
+        (do (set row 2) (if (== (rd-page-left page prog) 1) (set row 1))))
+      (return (cells-at vcache (+ base (+ (* row (pcx-geo-stride)) field)))))))
+
+(defn ^:pub ^I32 fg-vblank [^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb ^Cells cache
+                            ^Cells pgroups ^I32 mode ^I32 dir ^I32 prog ^I32 vid
+                            ^:mut ^Cells vcache ^I32 page ^I32 field]
+  (comment "`fg-vensure`, then `fg-vcell`: one call where a binding needs both.")
+  (fg-vensure cpg cdt cdx cdb pgroups mode dir prog vid vcache)
+  (return (fg-vcell cpg cache vcache vid page prog field)))
+
+(defn ^:pub ^I32 fg-vframe [^Cells cpg ^Cells cache ^Cells vcache ^I32 vid ^I32 page
+                            ^I32 prog ^:mut ^Cells frames]
+  (cells-push frames vid)
+  (let [^:mut ^I32 i 0]
+    (while (< i (pcx-geo-stride))
+      (do (let [^I32 cell (fg-vcell cpg cache vcache vid page prog i)]
+            (cells-push frames cell))
           (set i (+ i 1)))))
   (return 0))
 

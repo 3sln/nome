@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<title>Page groups</title>
+<!-- D1421, css-gcpm-3 3: :nth() over the document and over page groups. -->
+<style>
+@font-face { font-family: A; src: url(fonts/LiberationSansBold.ttf) }
+@page { size: 300px 200px; margin: 30px 20px;
+  @bottom-center { content: counter(page) }
+}
+@page :nth(2n) { @bottom-right { content: "even" } }
+@page :nth(1 of chapter) { margin-top: 60px;
+  @top-center { content: "Chapter opening"; background: #ddeeff }
+}
+@page chapter:nth(2) { @top-left { content: "second of the chapter" } }
+@page :nth(3 of chapter) { size: 360px 200px }
+.chapter { page: chapter; break-before: page }
+.wide { page: wide; break-before: page }
+@page wide { size: 400px 200px }
+@page :nth(1 of wide) { @top-right { content: "first wide" } }
+body,h1,p { margin: 0; font: 16px A; line-height: 20px }
+</style>
+</head>
+<body>
+<p>Front matter.</p>
+<section class="chapter">
+<h1>One</h1>
+<p>Line</p><p>Line</p><p>Line</p><p>Line</p><p>Line</p><p>Line</p>
+<p>Line</p><p>Line</p><p>Line</p><p>Line</p><p>Line</p><p>Line</p>
+<p>Line</p><p>Line</p><p>Line</p><p>Line</p>
+<div class="wide"><p>A wide insert inside the chapter.</p></div>
+<p>Back in the chapter.</p>
+</section>
+<section class="chapter">
+<h1>Two</h1>
+<p>Line</p><p>Line</p><p>Line</p>
+</section>
+</body>
+</html>

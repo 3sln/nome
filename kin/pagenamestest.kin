@@ -1,8 +1,12 @@
 (ns nome.pagenamestest
   (:require [nome.lang :refer [I32 Blob Bytes Cells new-bytes]]
             [nome.test :refer [deftest assert-eq new-cells text-blob]]
-            [nome.port :refer [cells-at cells-len cells-push]]
-            [nome.pagenames :refer [pn-intern pn-find pn-count pn-context pn-span pn-row]]
+            [nome.port :refer [cells-at cells-len cells-push cells-drop]]
+            [nome.pagenames :refer [pn-intern pn-find pn-count pn-context pn-span pn-row
+                                    pn-code pn-cond-code pn-code-cond pn-vid pn-vid-id
+                                    pn-vid-mask]]
+            [nome.pagesel :refer [pm-compile-nth pm-nth-intern pm-nth-conds pm-nth-mask]]
+            [nome.csstokens :refer [css-tokenize]]
             [kin.lang :refer [defn return let set while if do + * <]]))
 
 (deftest test-page-types-share-decoded-escapes-but-preserve-case
@@ -44,3 +48,48 @@
     (assert-eq (cells-at out 0) 67 "the last base margin selector keeps its identity")
     (assert-eq (cells-at out (pn-row)) 68 "the first base footnote selector is separate")
     (assert-eq (cells-at out (* 2 (pn-row))) 71 "the named last footnote selector remains a footnote context")))
+
+;; D1421: a conditioned candidate's code and a page's name id with its
+;; conditions, each a round trip; and a condition interned from a real
+;; `:nth()` prelude, then asked about pages.
+
+(deftest test-conditioned-codes-and-name-ids-round-trip
+  (let [^Cells cpg (new-cells) ^Cells out (new-cells)]
+    (pn-intern cpg (text-blob "a") 0 1)
+    (let [^I32 v2 (pn-vid cpg 1 2) ^I32 v3 (pn-vid cpg 1 3) ^I32 v5 (pn-vid cpg 1 5)]
+    (assert-eq (pn-code (pn-cond-code 75 3)) 75 "a conditioned code keeps its context")
+    (assert-eq (pn-code-cond (pn-cond-code 75 3)) 3 "and its condition")
+    (assert-eq (pn-code-cond 75) -1 "a plain code has no condition")
+    (assert-eq (pn-code -1144) -1 "a marker row is no candidate")
+    (assert-eq (pn-vid cpg 1 0) 1 "no condition holds: the id is the name's")
+    (assert-eq (pn-vid-id cpg v5) 1 "the name survives the conditions")
+    (assert-eq (pn-vid-mask cpg v5) 5 "and the conditions survive the name")
+    (candidate cpg 3 10)
+    (candidate cpg (pn-cond-code (+ (pn-span) 3) 1) 20)
+    (candidate cpg (pn-cond-code 2 0) 30)
+    (assert-eq (pn-context cpg 1 out) 1 "a conditioned row is not read when its condition does not hold")
+    (assert-eq (pn-context cpg v2 out) 2 "and is when it does")
+    (assert-eq (cells-at out (pn-row)) 3 "under its own context")
+    (assert-eq (cells-at out (+ (pn-row) 1)) 21 "with its own facts")
+    (assert-eq (pn-context cpg v3 out) 3 "an unqualified conditioned row reaches a named page too")
+    (assert-eq (cells-at out (* 2 (pn-row))) 2 "in the order the arena holds them"))))
+
+(deftest test-nth-conditions-hold-by-index-and-group
+  (let [^Cells cpg (new-cells) ^Cells toks (new-cells) ^Cells sels (new-cells)
+        ^Cells nths (new-cells) ^Cells groups (new-cells)
+        ^Blob src (text-blob ":nth(2n+1), :nth(1 of ch), ch:nth(2), :nth(1)")
+        ^Blob gb (text-blob "ch")]
+    (css-tokenize toks src)
+    (assert-eq (pm-compile-nth src toks 0 (cells-len toks) sels nths) 4 "four selectors")
+    (assert-eq (pm-nth-intern cpg src sels nths 0) 0 "the first compound is condition 0")
+    (assert-eq (pm-nth-intern cpg src sels nths 1) 1 "the second, 1")
+    (assert-eq (pm-nth-intern cpg src sels nths 2) 2 "the third, 2")
+    (assert-eq (pm-nth-intern cpg src sels nths 0) 0 "an interned compound is found again")
+    (assert-eq (pm-nth-conds cpg) 3 "three conditions")
+    (assert-eq (pm-nth-mask cpg 1 gb groups) 1 "page 1 in no group: only the odd pages hold")
+    (assert-eq (pm-nth-mask cpg 2 gb groups) 4 "page 2 in no group: ch:nth(2) counts the document")
+    (cells-push groups 0) (cells-push groups 2) (cells-push groups 1)
+    (assert-eq (pm-nth-mask cpg 4 gb groups) 2 "page 4, first of a ch group: of ch holds")
+    (cells-drop groups 0)
+    (cells-push groups 0) (cells-push groups 2) (cells-push groups 2)
+    (assert-eq (pm-nth-mask cpg 3 gb groups) 5 "page 3, second of its group: odd, and ch:nth(2) in the group")))
