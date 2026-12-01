@@ -93,17 +93,9 @@ func PsResources(tape *port.Cells, objects *port.Cells, out *port.Cells) int32 {
 				psWord(out, 6)
 				pdfwrite.PwInt(out, a)
 				psWord(out, 7)
-				if a == 255 {
-					pdfwrite.PwInt(out, 1)
-				} else {
-					pdfwrite.PwReal(out, a, 8)
-				}
+				pdfwrite.PwChannel(out, a)
 				psWord(out, 8)
-				if a == 255 {
-					pdfwrite.PwInt(out, 1)
-				} else {
-					pdfwrite.PwReal(out, a, 8)
-				}
+				pdfwrite.PwChannel(out, a)
 				psWord(out, 9)
 				port.CellsPush(alphas, a)
 			}

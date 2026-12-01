@@ -230,7 +230,7 @@ func TestTheEvenOddRuleIsADifferentOperator(t *testing.T) {
 	port.AssertEq(t, port.CellsAt(out2, port.CellsLen(out2)-2), 42, "and the extra byte is a star")
 }
 
-func TestAColourIsThreeChannelsOverTwoHundredAndFiftySix(t *testing.T) {
+func TestAColourIsThreeChannelsOverTwoHundredAndFiftyFive(t *testing.T) {
 	var path *port.Cells = port.NewCells()
 	var tape *port.Cells = port.NewCells()
 	var out *port.Cells = port.NewCells()
@@ -239,27 +239,7 @@ func TestAColourIsThreeChannelsOverTwoHundredAndFiftySix(t *testing.T) {
 	// Red at half, green at nought, blue whole: 0x80_00_FF.
 	displaylist.DlPutFill(tape, raster.RaNonzero(), 0, opaque(8388863), path)
 	pdfdl.PdOps(tape, 128, port.NewCells(), 0, 0, port.NewCells(), out, port.NewCells(), port.NewCells(), 0, port.NewCells())
-	// `0.5 0 0.99609375 rg`
-	pushAscii(want, 48)
-	pushAscii(want, 46)
-	pushAscii(want, 53)
-	pushAscii(want, 32)
-	pushAscii(want, 48)
-	pushAscii(want, 32)
-	pushAscii(want, 48)
-	pushAscii(want, 46)
-	pushAscii(want, 57)
-	pushAscii(want, 57)
-	pushAscii(want, 54)
-	pushAscii(want, 48)
-	pushAscii(want, 57)
-	pushAscii(want, 51)
-	pushAscii(want, 55)
-	pushAscii(want, 53)
-	pushAscii(want, 32)
-	pushAscii(want, 114)
-	pushAscii(want, 103)
-	pushAscii(want, 10)
+	pushText(want, port.TextBlob("0.502 0 1 rg\n"))
 	var i int32 = 0
 	var m int32 = port.CellsLen(want)
 	var head *port.Cells = port.NewCells()
@@ -267,8 +247,75 @@ func TestAColourIsThreeChannelsOverTwoHundredAndFiftySix(t *testing.T) {
 		port.CellsPush(head, port.CellsAt(out, i))
 		i += 1
 	}
-	port.AssertEq(t, sameBytes(head, want), -1, "half a byte is `0.5` and a whole one is `0.99609375`")
-	port.AssertEq(t, pdfdl.PdByteShift(), 8, "because the shift is eight and not 255")
+	port.AssertEq(t, sameBytes(head, want), -1, "128 is `0.502` and 255 is `1`")
+}
+
+func TestEveryChannelByteComesBack(t *testing.T) {
+	var b int32 = 0
+	var bad int32 = -1
+	var spelt int32 = -1
+	for b < 256 {
+		var out *port.Cells = port.NewCells()
+		pdfwrite.PwChannel(out, b)
+		var width int32 = port.CellsLen(out)
+		var n int32 = 0
+		var k int32 = 2
+		if width == 1 {
+			if port.CellsAt(out, 0) == 49 {
+				n = 10000
+			}
+			if (port.CellsAt(out, 0) != 48) && (port.CellsAt(out, 0) != 49) {
+				spelt = b
+			}
+		} else {
+			if (port.CellsAt(out, 0) != 48) || (port.CellsAt(out, 1) != 46) {
+				spelt = b
+			}
+			if (width < 3) || (width > 6) {
+				spelt = b
+			}
+			if port.CellsAt(out, width-1) == 48 {
+				spelt = b
+			}
+			for k < 6 {
+				n *= 10
+				if k < width {
+					n += port.CellsAt(out, k) - 48
+				}
+				k += 1
+			}
+		}
+		// The writer's bound, |n - b * 10^4 / 255| <= 1/2, in whole
+		// numbers: |n * 510 - b * 20000| <= 255. That is 0.01275 of a
+		// level, so round(n * 255 / 10^4) is b with room to spare.
+		var d int32 = (n * 510) - (b * 20000)
+		if (d > 255) || (d < -255) {
+			bad = b
+		}
+		if (b > 0) && (b < 255) {
+			if (n == 0) || (n == 10000) {
+				bad = b
+			}
+		}
+		b += 1
+	}
+	port.AssertEq(t, bad, -1, "every byte written within 0.00005 of b / 255, so it comes back")
+	port.AssertEq(t, spelt, -1, "`0`, `1`, or `0.` and at most four digits, no trailing zero")
+	var zero *port.Cells = port.NewCells()
+	var one *port.Cells = port.NewCells()
+	var low *port.Cells = port.NewCells()
+	var want0 *port.Cells = port.NewCells()
+	var want1 *port.Cells = port.NewCells()
+	var wantl *port.Cells = port.NewCells()
+	pdfwrite.PwChannel(zero, 0)
+	pdfwrite.PwChannel(one, 255)
+	pdfwrite.PwChannel(low, 1)
+	pushText(want0, port.TextBlob("0"))
+	pushText(want1, port.TextBlob("1"))
+	pushText(wantl, port.TextBlob("0.0039"))
+	port.AssertEq(t, sameBytes(zero, want0), -1, "nought is `0`")
+	port.AssertEq(t, sameBytes(one, want1), -1, "255 is `1`, white is white")
+	port.AssertEq(t, sameBytes(low, wantl), -1, "1 is `0.0039`")
 }
 
 func TestARingOfAnyLengthIsOneSubpath(t *testing.T) {
@@ -381,7 +428,7 @@ func TestAGlyphRunBecomesATextObject(t *testing.T) {
 	// 1024 layout units is sixteen pixels and twelve PDF units; 40 is
 	// 0x28 and 65 is 0x41. AND `ET` CLOSES IT, which §9.4 requires:
 	// `text objects shall not be nested`.
-	pushText(want, port.TextBlob("0.5 0.99609375 0 rg\nBT\n/F0 12 Tf\n1 0 0 1 0.75 0.75 Tm[<0028>]TJ\n1 0 0 1 1.5 0.75 Tm[<0041>]TJ\nET\n"))
+	pushText(want, port.TextBlob("0.502 1 0 rg\nBT\n/F0 12 Tf\n1 0 0 1 0.75 0.75 Tm[<0028>]TJ\n1 0 0 1 1.5 0.75 Tm[<0041>]TJ\nET\n"))
 	port.AssertEq(t, sameBytes(out, want), -1, "the colour, `BT`, the font, a matrix and an array a glyph, `ET`")
 }
 
@@ -997,17 +1044,8 @@ func TestAnOpaqueColourIsANegativeWord(t *testing.T) {
 	// Opaque red: `0xFFFF0000`, which is -65536.
 	displaylist.DlPutFill(tape, raster.RaNonzero(), 0, 0-65536, path)
 	pdfdl.PdOps(tape, 128, port.NewCells(), 0, 0, port.NewCells(), out, port.NewCells(), port.NewCells(), 0, port.NewCells())
-	// `0.99609375 0 0 rg`
-	port.CellsPush(want, 48)
-	port.CellsPush(want, 46)
-	port.CellsPush(want, 57)
-	port.CellsPush(want, 57)
-	port.CellsPush(want, 54)
-	port.CellsPush(want, 48)
-	port.CellsPush(want, 57)
-	port.CellsPush(want, 51)
-	port.CellsPush(want, 55)
-	port.CellsPush(want, 53)
+	// `1 0 0 rg`
+	port.CellsPush(want, 49)
 	port.CellsPush(want, 32)
 	port.CellsPush(want, 48)
 	port.CellsPush(want, 32)
@@ -1034,16 +1072,7 @@ func TestAnOpaqueColourIsANegativeWord(t *testing.T) {
 	port.CellsDrop(want, 0)
 	var c int32 = 0
 	for c < 3 {
-		port.CellsPush(want, 48)
-		port.CellsPush(want, 46)
-		port.CellsPush(want, 57)
-		port.CellsPush(want, 57)
-		port.CellsPush(want, 54)
-		port.CellsPush(want, 48)
-		port.CellsPush(want, 57)
-		port.CellsPush(want, 51)
-		port.CellsPush(want, 55)
-		port.CellsPush(want, 53)
+		port.CellsPush(want, 49)
 		port.CellsPush(want, 32)
 		c += 1
 	}

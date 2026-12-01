@@ -123,7 +123,7 @@ public final class Pdfgradient {
             int i = 0;
             while (i < 3) {
                 int c = ((color + 16777216) / div) % 256;
-                Pdfwrite.pwReal(out, Vectorpath.vpDiv(((long) c) * ((long) 65536), (long) 255), 16);
+                Pdfwrite.pwChannel(out, c);
                 pgWord(out, 1);
                 div = div / 256;
                 i += 1;

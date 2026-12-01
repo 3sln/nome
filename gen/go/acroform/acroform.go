@@ -583,9 +583,10 @@ func AfApHead(out *port.Cells, w int32, h int32) int32 {
 }
 
 func afChannel(out *port.Cells, word int32, shift int32) int32 {
-	// One `0xAARRGGBB` channel over 256, peeled from the bottom so a
-	// negative (opaque) word is safe -- `nome.pdfdl`'s `pd-channel` rule,
-	// so the field's colour is the bytes its appearance wrote.
+	// One `0xAARRGGBB` channel over 255 (`pw-channel`, D1408), peeled
+	// from the bottom so a negative (opaque) word is safe -- `nome.pdfdl`'s
+	// `pd-channel` rule, so the field's colour is the bytes its appearance
+	// wrote.
 	var v int32 = word
 	var i int32 = 0
 	var b int32 = 0
@@ -597,7 +598,7 @@ func afChannel(out *port.Cells, word int32, shift int32) int32 {
 		v = (v - b) / 256
 		i += 1
 	}
-	pdfwrite.PwReal(out, b, 8)
+	pdfwrite.PwChannel(out, b)
 	return 0
 }
 

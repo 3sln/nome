@@ -211,6 +211,58 @@ public static class Pdfwrite {
         PwRealAbs(@out, v, shift);
         return 0;
     }
+    public static int PwChannelPlaces() {
+        // The decimal places a colour channel is written to (D1408).
+        return 4;
+    }
+    public static int PwChannel(nome.Port.Cells @out, int b) {
+        // A COLOUR BYTE AS A NUMBER FROM NOUGHT TO ONE: `b / 255`, the
+        // byte's own meaning (CSS Color 4's `#rrggbb`, a PNG sample, an
+        // alpha byte), so nought is `0` and 255 is `1` EXACTLY -- white is
+        // white, and a full ink lays no less than an image of it (D1408).
+        // 
+        // ROUNDED HALF UP TO FOUR PLACES, by integer arithmetic so four
+        // languages write the same digits: `(b * 20000 + 255) quot 510` is
+        // `b * 10000 / 255` to the nearest, a tie upward. The error is at
+        // most 0.00005, which is 0.01275 of a level -- so a reader that
+        // multiplies by 255 and rounds gets the byte back, every one of the
+        // 256 (`pdfdltest`'s law checks all of them), and one that first
+        // keeps the colour in sixteen bits (Poppler, 1/65536) still does.
+        // Three places would round-trip too (0.1275 of a level), with less
+        // room for a reader's own arithmetic; five would only be longer.
+        // TRAILING ZEROES ARE TRIMMED as `pw-real` trims them: 51 is `0.2`.
+        // 
+        // UNTIL D1408 A BYTE WAS WRITTEN OVER 256 (`pw-real` at a shift of
+        // eight), exact but a level short at the top: 255 was `0.99609375`,
+        // an off-white that a rasteriser draws one level under a picture of
+        // the same colour and a printer may lay trace ink for.
+        int v = b;
+        if (v < 0) {
+            v = 0;
+        }
+        if (v > 255) {
+            v = 255;
+        }
+        int q = ((v * 20000) + 255) / 510;
+        if (q == 0) {
+            PwPut(@out, 48);
+            return 0;
+        }
+        if (q == 10000) {
+            PwPut(@out, 49);
+            return 0;
+        }
+        PwPut(@out, 48);
+        PwPut(@out, 46);
+        int place = 1000;
+        int rest = q;
+        while (rest > 0) {
+            PwPut(@out, 48 + (rest / place));
+            rest = rest % place;
+            place = place / 10;
+        }
+        return 0;
+    }
     public static int PwLuShift() {
         return 8;
     }

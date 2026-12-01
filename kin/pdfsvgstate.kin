@@ -2,7 +2,7 @@
  (:require [nome.pdfblend :refer [pb-resource]]
            [nome.lang :refer [I32 Cells new-cells]]
            [nome.port :refer [cells-at cells-len cells-push]]
-           [nome.pdfwrite :refer [pw-int pw-real pw-ref]]
+           [nome.pdfwrite :refer [pw-int pw-channel pw-ref]]
            [kin.lang :refer [defn defdata return let set while if do + - * quot rem < > <= >= == != and or]]))
 (defdata ps-bytes :emitter kin.lang/flat-array :data [113 10 47 65 67 32 103 115 10 81 10 32 47 71 114 111 117 112 32 60 60 32 47 83 32 47 84 114 97 110 115 112 97 114 101 110 99 121 32 47 73 32 116 114 117 101 32 47 67 83 32 47 68 101 118 105 99 101 82 71 66 32 62 62 32 47 65 32 60 60 32 47 99 97 32 32 47 67 65 32 32 62 62 32 47 67 32 60 60 32 47 83 77 97 115 107 32 60 60 32 47 83 32 47 65 108 112 104 97 32 47 71 32 32 62 62 32 62 62 32 32 47 67 32 60 60 32 47 83 77 97 115 107 32 60 60 32 47 83 32 47 76 117 109 105 110 111 115 105 116 121 32 47 66 67 32 91 48 32 48 32 48 93 32 47 71 32] :accessors {^I32 ps-byte [^I32 ignored ^I32 at]})
 (defdata ps-rows :emitter kin.lang/flat-array :data [0 3 3 1 4 1 5 4 9 2 11 54 65 2 67 8 75 5 80 4 84 2 86 27 113 7 120 3 123 44] :accessors {^I32 ps-row [^I32 ignored ^I32 at]})
@@ -26,8 +26,8 @@
       (while (< i (cells-len alphas)) (do (if (== (cells-at alphas i) a) (set seen 1)) (set i (+ i 1))))
       (if (== seen 0)
        (do (ps-word out 6) (pw-int out a) (ps-word out 7)
-        (if (== a 255) (pw-int out 1) (pw-real out a 8))
-        (ps-word out 8) (if (== a 255) (pw-int out 1) (pw-real out a 8)) (ps-word out 9) (cells-push alphas a)))))
+        (pw-channel out a)
+        (ps-word out 8) (pw-channel out a) (ps-word out 9) (cells-push alphas a)))))
     (if (== (cells-at tape at) 43)
      (let [^I32 mode (cells-at tape (+ at 2)) ^:mut ^I32 k 0 ^:mut ^I32 known 0]
       (while (< k (cells-len blends)) (do (if (== (cells-at blends k) mode) (set known 1)) (set k (+ k 1))))

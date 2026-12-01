@@ -471,9 +471,10 @@ public static class Acroform {
         return 0;
     }
     internal static int AfChannel(nome.Port.Cells @out, int word, int shift) {
-        // One `0xAARRGGBB` channel over 256, peeled from the bottom so a
-        // negative (opaque) word is safe -- `nome.pdfdl`'s `pd-channel` rule,
-        // so the field's colour is the bytes its appearance wrote.
+        // One `0xAARRGGBB` channel over 255 (`pw-channel`, D1408), peeled
+        // from the bottom so a negative (opaque) word is safe -- `nome.pdfdl`'s
+        // `pd-channel` rule, so the field's colour is the bytes its appearance
+        // wrote.
         int v = word;
         int i = 0;
         int b = 0;
@@ -485,7 +486,7 @@ public static class Acroform {
             v = (v - b) / 256;
             i += 1;
         }
-        Pdfwrite.PwReal(@out, b, 8);
+        Pdfwrite.PwChannel(@out, b);
         return 0;
     }
     public static int AfDa(nome.Port.Cells @out, nome.Port.Cells f, int w, int face) {

@@ -1,0 +1,35 @@
+{
+ "baseline": "078fe358fc2a4b7742b2e3094443adcc4f1c0645",
+ "cohorts": [
+  {
+   "cohort": 0,
+   "inputs": 377,
+   "identical": 170,
+   "changed": 207
+  },
+  {
+   "cohort": 1,
+   "inputs": 377,
+   "identical": 120,
+   "changed": 257
+  },
+  {
+   "cohort": 2,
+   "inputs": 376,
+   "identical": 178,
+   "changed": 198
+  },
+  {
+   "cohort": 3,
+   "inputs": 376,
+   "identical": 129,
+   "changed": 247
+  }
+ ],
+ "totals": {
+  "inputs": 1506,
+  "identical": 597,
+  "changed": 909
+ },
+ "note": "kin/scripts/overflow-inventory, main 078fe358 drivers vs D1408 drivers, four hosts each arm (the script asserts the four agree on every input), all tracked test/ HTML + 200 small docs + books 3-192 + 100 SVG invoices. colourdiff-sample.json: every fifth tracked input plus 20 small docs, books 3 and 12 and an SVG invoice (263 inputs, driver-go both arms); every difference is a colour/alpha operand once each side is read back as its byte (colourdiff.py)."
+}

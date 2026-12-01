@@ -79,17 +79,9 @@ pub fn ps_resources(tape: &mut crate::port::Cells, objects: &mut crate::port::Ce
                 ps_word(out, 6);
                 pw_int(out, a);
                 ps_word(out, 7);
-                if a == 255 {
-                    pw_int(out, 1);
-                } else {
-                    pw_real(out, a, 8);
-                }
+                pw_channel(out, a);
                 ps_word(out, 8);
-                if a == 255 {
-                    pw_int(out, 1);
-                } else {
-                    pw_real(out, a, 8);
-                }
+                pw_channel(out, a);
                 ps_word(out, 9);
                 crate::port::cells_push(alphas, a);
             }

@@ -344,7 +344,7 @@ public static class Vectorpathtest {
         nome.Port.CellsPush(dash, 1024);
         Displaylist.DlPutStroke(tape, 0, -65536, 4096, 1, 2, 262144, 512, dash, p);
         nome.Port.AssertEq(VtOps(tape, @out), 1, "one native stroke");
-        nome.Port.AssertThat(VtFind(@out, nome.Port.TextBlob("0.99609375 0 0 RG\n")) >= 0, "stroking colour");
+        nome.Port.AssertThat(VtFind(@out, nome.Port.TextBlob("1 0 0 RG\n")) >= 0, "stroking colour");
         nome.Port.AssertThat(VtFind(@out, nome.Port.TextBlob("3 w\n1 J\n2 j\n4 M\n[1.5 0.75 ] 0.375 d\n")) >= 0, "stroke parameters remain local under CTM");
         nome.Port.AssertThat(VtFind(@out, nome.Port.TextBlob("1.5 12 m\n6 8.25 l\nS\nQ\n")) >= 0, "native line stroke and restored graphics state");
     }

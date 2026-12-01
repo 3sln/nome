@@ -335,7 +335,7 @@
    :suite "css-writing-modes",
    :expect "fail",
    :reason
-   "B25 (D1402 draws the picture in the vertical-lr line upright, 340x37 at x 116 as the reference, centred on the central baseline, and sets a vertical-lr body's text vertically): what is left is not layout -- the test's orange square is a `background: orange` fill, which nome writes as 255/256 of full intensity (0.99609375 0.64453125 0 rg), rasterized 254,164,0, where the reference's is a PNG drawn 255,165,0 and one pixel wider and taller by Poppler's image edge. 10201 pixels, all in the square."}
+   "B25 (D1402 draws the picture in the vertical-lr line upright, 340x37 at x 116 as the reference, centred on the central baseline, and sets a vertical-lr body's text vertically): what is left is not layout -- the test's orange square is a `background: orange` fill and the reference's a PNG. D1408 writes the fill as `1 0.6471 0 rg` (bytes over 255), so Poppler now draws it 255,165,0 like the picture (it was 254,164,0 over 256, 10201 pixels); the 201 left (local Poppler 26.08) are the row and column Poppler's image edge draws past the fill's, one pixel wider and taller."}
   {:test "css/css-writing-modes/table-progression-vrl-001.html",
    :suite "css-writing-modes",
    :expect "fail",

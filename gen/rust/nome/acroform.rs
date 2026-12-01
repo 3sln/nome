@@ -469,9 +469,10 @@ pub fn af_ap_head(mut out: &mut crate::port::Cells, w: i32, h: i32) -> i32 {
     return 0;
 }
 pub(crate) fn af_channel(mut out: &mut crate::port::Cells, word: i32, shift: i32) -> i32 {
-    // One `0xAARRGGBB` channel over 256, peeled from the bottom so a
-    // negative (opaque) word is safe -- `nome.pdfdl`'s `pd-channel` rule,
-    // so the field's colour is the bytes its appearance wrote.
+    // One `0xAARRGGBB` channel over 255 (`pw-channel`, D1408), peeled
+    // from the bottom so a negative (opaque) word is safe -- `nome.pdfdl`'s
+    // `pd-channel` rule, so the field's colour is the bytes its appearance
+    // wrote.
     let mut v: i32 = word;
     let mut i: i32 = 0;
     let mut b: i32 = 0;
@@ -483,7 +484,7 @@ pub(crate) fn af_channel(mut out: &mut crate::port::Cells, word: i32, shift: i32
         v = (v - b) / 256;
         i += 1;
     }
-    pw_real(out, b, 8);
+    pw_channel(out, b);
     return 0;
 }
 pub fn af_da(mut out: &mut crate::port::Cells, f: &mut crate::port::Cells, w: i32, face: i32) -> i32 {

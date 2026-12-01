@@ -2341,6 +2341,15 @@ are additions rather than rewrites.
   (ISO 32000-1 §8.7.3.1): on the page, the page area's left shift and every
   enclosing transform; inside a group's form XObject, only the transforms
   opened inside the form, the form's space being the CTM at its `Do` (D1374).
+  A colour byte -- an `rg`/`RG` channel, a `/ca` or `/CA` alpha, a shading
+  function's stop colour, a form field's `/DA` colour -- is written as the
+  byte OVER 255: nought is `0`, 255 is `1` exactly, and every byte between
+  is rounded half up to four decimal places by integer arithmetic, trailing
+  zeroes dropped (`0.502` for 128). That is within 0.00005 of b/255, so a
+  reader that multiplies by 255 and rounds gets every one of the 256 bytes
+  back, and a solid fill rasterises to the same pixel as an image of its
+  colour (D1408; before it a byte was over 256 and white was `0.99609375`).
+  A CMYK ink or an ICC colour component is its thousandth (`0.25`, `1`).
 * **Fonts**: embedding and subsetting, `CIDFontType2` / `CIDFontType0`, `ToUnicode`
   for extractable text. A CFF face is embedded as the bare CFF
   (`FontFile3` `/CIDFontType0C`). A name-keyed CFF keeps its glyph ids, a

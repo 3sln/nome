@@ -134,7 +134,7 @@ func pgComponents(out *port.Cells, color int32, alpha int32, gray int32, xform *
 		var i int32 = 0
 		for i < 3 {
 			var c int32 = ((color + 16777216) / div) % 256
-			pdfwrite.PwReal(out, vectorpath.VpDiv(int64(c)*int64(65536), int64(255)), 16)
+			pdfwrite.PwChannel(out, c)
 			pgWord(out, 1)
 			div = div / 256
 			i += 1

@@ -214,7 +214,7 @@ fn test_the_even_odd_rule_is_a_different_operator() {
     crate::port::assert_eq(crate::port::cells_at(out2, crate::port::cells_len(out2) - 2), 42, "and the extra byte is a star");
 }
 #[test]
-fn test_a_colour_is_three_channels_over_two_hundred_and_fifty_six() {
+fn test_a_colour_is_three_channels_over_two_hundred_and_fifty_five() {
     let path: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -223,27 +223,7 @@ fn test_a_colour_is_three_channels_over_two_hundred_and_fifty_six() {
     // Red at half, green at nought, blue whole: 0x80_00_FF.
     dl_put_fill(tape, ra_nonzero(), 0, opaque(8388863), path);
     pd_ops(tape, 128, &mut crate::port::Cells::new(), 0, 0, &mut crate::port::Cells::new(), out, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, &mut crate::port::Cells::new());
-    // `0.5 0 0.99609375 rg`
-    push_ascii(want, 48);
-    push_ascii(want, 46);
-    push_ascii(want, 53);
-    push_ascii(want, 32);
-    push_ascii(want, 48);
-    push_ascii(want, 32);
-    push_ascii(want, 48);
-    push_ascii(want, 46);
-    push_ascii(want, 57);
-    push_ascii(want, 57);
-    push_ascii(want, 54);
-    push_ascii(want, 48);
-    push_ascii(want, 57);
-    push_ascii(want, 51);
-    push_ascii(want, 55);
-    push_ascii(want, 53);
-    push_ascii(want, 32);
-    push_ascii(want, 114);
-    push_ascii(want, 103);
-    push_ascii(want, 10);
+    push_text(want, &crate::port::text_blob("0.502 0 1 rg\n")[..]);
     let mut i: i32 = 0;
     let m: i32 = crate::port::cells_len(want);
     let head: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -251,8 +231,75 @@ fn test_a_colour_is_three_channels_over_two_hundred_and_fifty_six() {
         crate::port::cells_push(head, crate::port::cells_at(out, i));
         i += 1;
     }
-    crate::port::assert_eq(same_bytes(head, want), -1, "half a byte is `0.5` and a whole one is `0.99609375`");
-    crate::port::assert_eq(pd_byte_shift(), 8, "because the shift is eight and not 255");
+    crate::port::assert_eq(same_bytes(head, want), -1, "128 is `0.502` and 255 is `1`");
+}
+#[test]
+fn test_every_channel_byte_comes_back() {
+    let mut b: i32 = 0;
+    let mut bad: i32 = -1;
+    let mut spelt: i32 = -1;
+    while b < 256 {
+        let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        pw_channel(out, b);
+        let width: i32 = crate::port::cells_len(out);
+        let mut n: i32 = 0;
+        let mut k: i32 = 2;
+        if width == 1 {
+            if crate::port::cells_at(out, 0) == 49 {
+                n = 10000;
+            }
+            if (crate::port::cells_at(out, 0) != 48) && (crate::port::cells_at(out, 0) != 49) {
+                spelt = b;
+            }
+        } else {
+            if (crate::port::cells_at(out, 0) != 48) || (crate::port::cells_at(out, 1) != 46) {
+                spelt = b;
+            }
+            if (width < 3) || (width > 6) {
+                spelt = b;
+            }
+            if crate::port::cells_at(out, width - 1) == 48 {
+                spelt = b;
+            }
+            while k < 6 {
+                n *= 10;
+                if k < width {
+                    n += crate::port::cells_at(out, k) - 48;
+                }
+                k += 1;
+            }
+        }
+        // The writer's bound, |n - b * 10^4 / 255| <= 1/2, in whole
+        // numbers: |n * 510 - b * 20000| <= 255. That is 0.01275 of a
+        // level, so round(n * 255 / 10^4) is b with room to spare.
+        let d: i32 = (n * 510) - (b * 20000);
+        if (d > 255) || (d < -255) {
+            bad = b;
+        }
+        if (b > 0) && (b < 255) {
+            if (n == 0) || (n == 10000) {
+                bad = b;
+            }
+        }
+        b += 1;
+    }
+    crate::port::assert_eq(bad, -1, "every byte written within 0.00005 of b / 255, so it comes back");
+    crate::port::assert_eq(spelt, -1, "`0`, `1`, or `0.` and at most four digits, no trailing zero");
+    let zero: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let one: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let low: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let want0: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let want1: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let wantl: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    pw_channel(zero, 0);
+    pw_channel(one, 255);
+    pw_channel(low, 1);
+    push_text(want0, &crate::port::text_blob("0")[..]);
+    push_text(want1, &crate::port::text_blob("1")[..]);
+    push_text(wantl, &crate::port::text_blob("0.0039")[..]);
+    crate::port::assert_eq(same_bytes(zero, want0), -1, "nought is `0`");
+    crate::port::assert_eq(same_bytes(one, want1), -1, "255 is `1`, white is white");
+    crate::port::assert_eq(same_bytes(low, wantl), -1, "1 is `0.0039`");
 }
 #[test]
 fn test_a_ring_of_any_length_is_one_subpath() {
@@ -365,7 +412,7 @@ fn test_a_glyph_run_becomes_a_text_object() {
     // 1024 layout units is sixteen pixels and twelve PDF units; 40 is
     // 0x28 and 65 is 0x41. AND `ET` CLOSES IT, which §9.4 requires:
     // `text objects shall not be nested`.
-    push_text(want, &crate::port::text_blob("0.5 0.99609375 0 rg\nBT\n/F0 12 Tf\n1 0 0 1 0.75 0.75 Tm[<0028>]TJ\n1 0 0 1 1.5 0.75 Tm[<0041>]TJ\nET\n")[..]);
+    push_text(want, &crate::port::text_blob("0.502 1 0 rg\nBT\n/F0 12 Tf\n1 0 0 1 0.75 0.75 Tm[<0028>]TJ\n1 0 0 1 1.5 0.75 Tm[<0041>]TJ\nET\n")[..]);
     crate::port::assert_eq(same_bytes(out, want), -1, "the colour, `BT`, the font, a matrix and an array a glyph, `ET`");
 }
 #[test]
@@ -979,17 +1026,8 @@ fn test_an_opaque_colour_is_a_negative_word() {
     // Opaque red: `0xFFFF0000`, which is -65536.
     dl_put_fill(tape, ra_nonzero(), 0, 0 - 65536, path);
     pd_ops(tape, 128, &mut crate::port::Cells::new(), 0, 0, &mut crate::port::Cells::new(), out, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, &mut crate::port::Cells::new());
-    // `0.99609375 0 0 rg`
-    crate::port::cells_push(want, 48);
-    crate::port::cells_push(want, 46);
-    crate::port::cells_push(want, 57);
-    crate::port::cells_push(want, 57);
-    crate::port::cells_push(want, 54);
-    crate::port::cells_push(want, 48);
-    crate::port::cells_push(want, 57);
-    crate::port::cells_push(want, 51);
-    crate::port::cells_push(want, 55);
-    crate::port::cells_push(want, 53);
+    // `1 0 0 rg`
+    crate::port::cells_push(want, 49);
     crate::port::cells_push(want, 32);
     crate::port::cells_push(want, 48);
     crate::port::cells_push(want, 32);
@@ -1016,16 +1054,7 @@ fn test_an_opaque_colour_is_a_negative_word() {
     crate::port::cells_drop(want, 0);
     let mut c: i32 = 0;
     while c < 3 {
-        crate::port::cells_push(want, 48);
-        crate::port::cells_push(want, 46);
-        crate::port::cells_push(want, 57);
-        crate::port::cells_push(want, 57);
-        crate::port::cells_push(want, 54);
-        crate::port::cells_push(want, 48);
-        crate::port::cells_push(want, 57);
-        crate::port::cells_push(want, 51);
-        crate::port::cells_push(want, 55);
-        crate::port::cells_push(want, 53);
+        crate::port::cells_push(want, 49);
         crate::port::cells_push(want, 32);
         c += 1;
     }

@@ -124,7 +124,7 @@ pub(crate) fn pg_components(mut out: &mut crate::port::Cells, color: i32, alpha:
         let mut i: i32 = 0;
         while i < 3 {
             let c: i32 = ((color + 16777216) / div) % 256;
-            pw_real(out, vp_div((c as i64) * (65536 as i64), 255 as i64), 16);
+            pw_channel(out, c);
             pg_word(out, 1);
             div = div / 256;
             i += 1;

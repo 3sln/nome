@@ -37,7 +37,7 @@
 (ns nome.acroform
   (:require [nome.lang :refer [I32 Cells new-cells]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set]]
-            [nome.pdfwrite :refer [pw-lu pw-int pw-real pw-ref pw-name pw-string
+            [nome.pdfwrite :refer [pw-lu pw-int pw-real pw-channel pw-ref pw-name pw-string
                                    pw-hex-string pw-space pw-dict-open pw-dict-close
                                    pw-array-open pw-array-close]]
             [kin.lang :refer [defn defdata declarefn return let set while if comment do
@@ -369,16 +369,17 @@
   (return 0))
 
 (defn ^I32 af-channel [^:mut ^Cells out ^I32 word ^I32 shift]
-  (comment "One `0xAARRGGBB` channel over 256, peeled from the bottom so a")
-  (comment "negative (opaque) word is safe -- `nome.pdfdl`'s `pd-channel` rule,")
-  (comment "so the field's colour is the bytes its appearance wrote.")
+  (comment "One `0xAARRGGBB` channel over 255 (`pw-channel`, D1408), peeled")
+  (comment "from the bottom so a negative (opaque) word is safe -- `nome.pdfdl`'s")
+  (comment "`pd-channel` rule, so the field's colour is the bytes its appearance")
+  (comment "wrote.")
   (let [^:mut ^I32 v word ^:mut ^I32 i 0 ^:mut ^I32 b 0]
     (while (<= i shift)
       (do (set b (rem v 256))
           (if (< b 0) (set b (+ b 256)))
           (set v (quot (- v b) 256))
           (set i (+ i 1))))
-    (pw-real out b 8)
+    (pw-channel out b)
     (return 0)))
 
 (defn ^:pub ^I32 af-da [^:mut ^Cells out ^Cells f ^I32 w ^I32 face]

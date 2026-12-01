@@ -346,7 +346,7 @@ fn test_vector_pdf_strokes_carry_caps_joins_miter_and_dash() {
     crate::port::cells_push(dash, 1024);
     dl_put_stroke(tape, 0, -65536, 4096, 1, 2, 262144, 512, dash, p);
     crate::port::assert_eq(vt_ops(tape, out), 1, "one native stroke");
-    crate::port::assert_that(vt_find(out, &crate::port::text_blob("0.99609375 0 0 RG\n")[..]) >= 0, "stroking colour");
+    crate::port::assert_that(vt_find(out, &crate::port::text_blob("1 0 0 RG\n")[..]) >= 0, "stroking colour");
     crate::port::assert_that(vt_find(out, &crate::port::text_blob("3 w\n1 J\n2 j\n4 M\n[1.5 0.75 ] 0.375 d\n")[..]) >= 0, "stroke parameters remain local under CTM");
     crate::port::assert_that(vt_find(out, &crate::port::text_blob("1.5 12 m\n6 8.25 l\nS\nQ\n")[..]) >= 0, "native line stroke and restored graphics state");
 }

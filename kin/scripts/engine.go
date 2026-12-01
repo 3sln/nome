@@ -390,12 +390,12 @@ func main() {
         page:=func(html string) string { return string(readable(e.Render(html,nomeapi.Medium{Inline:6400,FirstRoom:6400,NextRoom:6400}))) }
         fill:=func(rgb string) string { return rgb+" rg\n0 75 m\n75 75 l\n75 0 l\n0 0 l\nh\nf" }
         green:=page(`<style>body{margin:0;background:green}</style><p>x</p>`)
-        check("canvas: body's background propagates to the page",fmt.Sprint(strings.Contains(green,fill("0 0.5 0"))),"true")
-        check("canvas: and body itself paints nothing more",fmt.Sprint(strings.Count(green,"0 0.5 0 rg")),"1")
+        check("canvas: body's background propagates to the page",fmt.Sprint(strings.Contains(green,fill("0 0.502 0"))),"true")
+        check("canvas: and body itself paints nothing more",fmt.Sprint(strings.Count(green,"0 0.502 0 rg")),"1")
         both:=page(`<style>html{background:red}body{margin:0;background:green}</style><p>x</p>`)
-        check("canvas: a root background is the canvas's",fmt.Sprint(strings.Contains(both,fill("0.99609375 0 0"))),"true")
-        check("canvas: and body keeps its own box",fmt.Sprint(strings.Contains(both,fill("0 0.5 0")),strings.Count(both,"0 0.5 0 rg")),"false 1")
-        check("canvas: a root image stops the propagation",fmt.Sprint(strings.Contains(page(`<style>html{background-image:linear-gradient(red,red)}body{margin:0;background:green}</style><p>x</p>`),fill("0 0.5 0"))),"false")
+        check("canvas: a root background is the canvas's",fmt.Sprint(strings.Contains(both,fill("1 0 0"))),"true")
+        check("canvas: and body keeps its own box",fmt.Sprint(strings.Contains(both,fill("0 0.502 0")),strings.Count(both,"0 0.502 0 rg")),"false 1")
+        check("canvas: a root image stops the propagation",fmt.Sprint(strings.Contains(page(`<style>html{background-image:linear-gradient(red,red)}body{margin:0;background:green}</style><p>x</p>`),fill("0 0.502 0"))),"false")
         check("canvas: no background paints no canvas",fmt.Sprint(strings.Contains(page(`<style>body{margin:0}</style><p>x</p>`),"0 75 m\n75 75 l\n75 0 l\n0 0 l")),"false")
     }
     // D1211: css-values-4 6.1 -- a unitless zero is a <length>, so
@@ -2762,6 +2762,10 @@ func main() {
         check("forms: duplicate names split a level down",has("/T (dup) /Kids [")+" "+has("/T (0) /Parent")+" "+has("/T (1) /Parent"),"true true true")
         check("forms: disabled is read-only and not exported",has("/Ff 5 /V (off)"),"true")
         check("forms: default appearance from the value glyphs",has("/DA (/Helv 12 Tf 0 0 0 rg)"),"true")
+        // D1408: the /DA colour is the value glyphs' bytes over 255 --
+        // #ff8001 is `1 0.502 0.0039`, not `0.99609375 0.5 0.00390625`.
+        tinted:=string(nomeapi.New(nomeapi.NewConfig().Setting("forms","interactive")).Render(`<!doctype html><html lang=en><head><title>F</title></head><body><form><p><input name="t" value="Tint" style="color:#ff8001"></p></form></body></html>`,medium))
+        check("D1408: a field's /DA colour is over 255",fmt.Sprint(regexp.MustCompile(`/DA \([^)]*\)`).FindAllString(tinted,-1)),"[/DA (/Helv 0 Tf 0 g) /DA (/Helv 9.99609375 Tf 1 0.502 0.0039 rg)]")
         tmp,err:=os.CreateTemp("","nome-engine-forms-*.pdf");if err!=nil{panic(err)}
         if _,err=tmp.Write(pdf);err!=nil{panic(err)};tmp.Close();defer os.Remove(tmp.Name())
         if need("qpdf","forms: qpdf --check"){_,err=exec.Command("qpdf","--check",tmp.Name()).CombinedOutput();check("forms: qpdf --check",fmt.Sprint(err),"<nil>")}
@@ -2820,12 +2824,12 @@ func main() {
         check("B13: mixed separators are not a colour",fmt.Sprint(strings.Count(legacy,"0.2 0.3 0.4 0.5 k\n")),"1")
         under:=ops(nomeapi.New(nomeapi.NewConfig()).Render(doc("",`<p style="color:device-cmyk(0 0 0 1);text-decoration:underline">u</p><p style="color:device-cmyk(0 0 0 1);text-decoration:underline #ff0000">v</p>`),medium))
         check("B13: an underline in currentcolor is the text's ink",fmt.Sprint(strings.Count(under,"0 0 0 1 k\n")),"3")
-        check("B13: an underline in its own colour stays sRGB",fmt.Sprint(strings.Contains(under,"0.99609375 0 0 rg\n")),"true")
+        check("B13: an underline in its own colour stays sRGB",fmt.Sprint(strings.Contains(under,"1 0 0 rg\n")),"true")
         // B13 (P5.7 leaf): a decoration given its OWN device-cmyk() is that
         // ink, over sRGB text and over another ink; a line-through too.
         own:=ops(nomeapi.New(nomeapi.NewConfig()).Render(doc("",`<p style="color:#000;text-decoration:underline device-cmyk(1 0 0 0)">w</p><p style="color:device-cmyk(0 0 0 1);text-decoration:line-through device-cmyk(0 0.5 0 0)">x</p>`),medium))
         check("B13: an underline in its own device-cmyk() is its ink",fmt.Sprint(strings.Count(own,"1 0 0 0 k\n"),strings.Count(own,"0 0.5 0 0 k\n")),"1 1")
-        check("B13: its naive sRGB is not written",fmt.Sprint(strings.Contains(own,"0 0.99609375 0.99609375 rg\n")),"false")
+        check("B13: its naive sRGB is not written",fmt.Sprint(strings.Contains(own,"0 1 1 rg\n")),"false")
         png:=nomeapi.New(nomeapi.NewConfig().Setting("output-format","png")).Render(doc("",`<p style="background:device-cmyk(0 1 1 0)">x</p>`),medium)
         check("B13: PNG output draws device-cmyk() as css-color-5's naive red",fmt.Sprint(len(png)>0),"true")
         // Conversion.
@@ -2898,14 +2902,14 @@ func main() {
             check("D1405: rendering-intent chooses the table",fmt.Sprint(fills(svg("",`<p style="color:color(--press 0 0.45 0.2 0.5)">a</p>`))!=fills(svg("",`<p style="color:color(--press-p 0 0.45 0.2 0.5)">a</p>`))),"true")
             check("D1405: cmyk-input 0 45% 20% 50%, relative, is lcms's",fills(svg("",`<p style="color:color(--press 0 45% 20% 50%)">a</p>`)),"#c39fac")
             // Invalid at computed-value time: unset, so `color` inherits.
-            green:=func(inner string)bool{return strings.Contains(ops(render(nomeapi.NewConfig(),"",`<div style="color:#008000"><p style="color:`+inner+`">c</p></div>`)),"0 0.5 0 rg\n")}
+            green:=func(inner string)bool{return strings.Contains(ops(render(nomeapi.NewConfig(),"",`<div style="color:#008000"><p style="color:`+inner+`">c</p></div>`)),"0 0.502 0 rg\n")}
             check("D1405: an unknown profile name is invalid, so color inherits",fmt.Sprint(green("color(--nope 1 0 0)")),"true")
             check("D1405: a channel count that is not the profile's",fmt.Sprint(green("color(--p3 1 0)"),green("color(--press 1 0 0)")),"true true")
             check("D1405: a known one is not",fmt.Sprint(green("color(--p3 1 0 0)")),"false")
-            check("D1405: with no @color-profile at all, color(--x) is invalid and inherits",fmt.Sprint(strings.Contains(ops(nomeapi.New(nomeapi.NewConfig()).Render(doc("",`<div style="color:#008000"><p style="color:color(--x 1 0 0)">c</p></div>`),medium)),"0 0.5 0 rg\n")),"true")
+            check("D1405: with no @color-profile at all, color(--x) is invalid and inherits",fmt.Sprint(strings.Contains(ops(nomeapi.New(nomeapi.NewConfig()).Render(doc("",`<div style="color:#008000"><p style="color:color(--x 1 0 0)">c</p></div>`),medium)),"0 0.502 0 rg\n")),"true")
             check("D1405: a calc() channel is not read",fmt.Sprint(green("color(--p3 calc(0.5) 0 0)")),"true")
             bad:=render(nomeapi.NewConfig(),`<style>@color-profile --bad{src:url(data:text/plain,not%20a%20profile)}</style>`,`<div style="color:#008000"><p style="color:color(--bad 1 0 0)">c</p></div>`)
-            check("D1405: bytes that are not a profile make the colour invalid",fmt.Sprint(strings.Contains(ops(bad),"0 0.5 0 rg\n"),bytes.Contains(bad,[]byte("ICCBased"))),"true false")
+            check("D1405: bytes that are not a profile make the colour invalid",fmt.Sprint(strings.Contains(ops(bad),"0 0.502 0 rg\n"),bytes.Contains(bad,[]byte("ICCBased"))),"true false")
             last:=ops(render(nomeapi.NewConfig(),`<style>@color-profile --x{src:url(`+dataURL("rgb-para.icc")+`)}@color-profile --x{src:url(`+dataURL("rgb-curv.icc")+`)}</style>`,`<p style="color:color(--x 0 1 0)">x</p>`))
             check("D1405: the last @color-profile of a name wins",fmt.Sprint(strings.Contains(last,string(icc("rgb-curv.icc"))),strings.Contains(last,string(icc("rgb-para.icc")))),"true false")
             // A rule no declaration names is not fetched.
@@ -2918,8 +2922,8 @@ func main() {
             own:=ops(render(nomeapi.NewConfig(),"",`<p style="color:color(--p3 1 0 0);text-decoration:underline #0000ff">o</p>`))
             // (Not #ff0000: P3 red's sRGB is clipped to exactly that, and a
             // word that IS the row's sRGB is the row's colour, as an ink's is.)
-            check("D1405: a decoration in its own sRGB colour is that colour, not the profile's",fmt.Sprint(strings.Contains(own,"0 0 0.99609375 rg\n"),strings.Count(own,"/ICC0 cs 1 0 0 scn\n")),"true 1")
-            check("D1405: a shadow in another colour stays sRGB",fmt.Sprint(strings.Contains(deco,"0 0 0.99609375 rg\n")),"true")
+            check("D1405: a decoration in its own sRGB colour is that colour, not the profile's",fmt.Sprint(strings.Contains(own,"0 0 1 rg\n"),strings.Count(own,"/ICC0 cs 1 0 0 scn\n")),"true 1")
+            check("D1405: a shadow in another colour stays sRGB",fmt.Sprint(strings.Contains(deco,"0 0 1 rg\n")),"true")
             check("D1405: a profile colour's alpha is a state",fmt.Sprint(strings.Contains(deco,"/A127 gs\n/ICC1 cs 0 0 0 1 scn\n")),"true")
             png:=nomeapi.New(nomeapi.NewConfig().Setting("output-format","png")).Render(doc(rules,`<p style="background:color(--press 0 1 1 0)">x</p>`),medium)
             check("D1405: PNG output draws the profile's sRGB",fmt.Sprint(len(png)>0),"true")
@@ -5560,7 +5564,7 @@ func main() {
     pbiCSS:=`@page{size:200px 100px;margin:10px 20px 30px 40px;background:#00ff00 url(a.png) no-repeat 10px 5px}html{background:white}`
     pbi:=pbiDoc(pbiCSS,`<p>a</p>`)
     check("page background image: a tile over the whole page box, placed in the page area",fmt.Sprint(strings.Contains(pbi,"/P0 scn\n-30 0 150 75 re"),strings.Contains(pbi,"/Matrix [ 1 0 0 1 37.5 48.75 ]")),"true true")
-    pbiAt,pbiColour,pbiCanvas:=strings.Index(pbi,"/P0 scn"),strings.Index(pbi,"0 0.99609375 0 rg"),strings.Index(pbi,"0.99609375 0.99609375 0.99609375 rg")
+    pbiAt,pbiColour,pbiCanvas:=strings.Index(pbi,"/P0 scn"),strings.Index(pbi,"0 1 0 rg"),strings.Index(pbi,"1 1 1 rg")
     check("page background image: over the page's colour, under the canvas",fmt.Sprint(pbiColour>=0 && pbiColour<pbiAt,pbiAt>=0 && pbiAt<pbiCanvas),"true true")
     check("page background image: a page context selects it",fmt.Sprint(strings.Count(pbiDoc(`@page{size:200px 100px}@page:first{background-image:url(a.png)}`,`<p>a</p><p class=b>b</p>`)," scn\n")),"1")
     check("page background image: none without one",fmt.Sprint(strings.Contains(pbiDoc(`@page{size:200px 100px;background:#00ff00}`,`<p>a</p>`),"/PatternType 1")),"false")
@@ -5646,6 +5650,60 @@ func main() {
         if err:=exec.Command("pdftoppm","-r","96","-singlefile","-f","1","-l","1",f.Name(),f.Name()).Run();err!=nil {return "raster failed"}
         raw,err:=os.ReadFile(f.Name()+".ppm");os.Remove(f.Name()+".ppm");if err!=nil {return "no raster"}
         return b6PixelsOfPPM(raw,pts...)
+    }
+    // D1408: a colour byte is written over 255, so 0 is `0`, 255 is `1` and
+    // every byte between is four places rounded half up (pw-channel). Until
+    // D1408 it was over 256 and white was `0.99609375 0.99609375 0.99609375`.
+    {
+        d1408:=func(css, body string) string {return string(readable(b6Render(css,body,nil)))}
+        white:=d1408("html{background:#ffffff}","")
+        check("D1408: white is `1 1 1 rg`",fmt.Sprint(strings.Contains(white,"\n1 1 1 rg\n"),strings.Contains(white,"0.99609375")),"true false")
+        red:=d1408("",`<div style="background:#ff0000;height:10px"></div>`)
+        check("D1408: full red is `1 0 0 rg`",fmt.Sprint(strings.Contains(red,"\n1 0 0 rg\n")),"true")
+        // 128/255 = 0.50196..., 64/255 = 0.25098..., 32/255 = 0.12549...,
+        // 1/255 = 0.0039215...: four places, half up, trailing zeros dropped.
+        mid:=d1408("",`<div style="background:#804020;height:10px"></div><div style="background:#010203;height:10px"></div>`)
+        check("D1408: a byte between is over 255 to four places",fmt.Sprint(strings.Contains(mid,"\n0.502 0.251 0.1255 rg\n"),strings.Contains(mid,"\n0.0039 0.0078 0.0118 rg\n")),"true true")
+        // Alpha: nome keeps CSS 0.5 as byte 127, so `/ca 0.498` (127/255),
+        // not the old `/ca 0.49609375` (127/256); an opaque colour writes no
+        // constant alpha at all.
+        half:=d1408("",`<div style="background:rgba(0,0,255,0.5);height:10px"></div>`)
+        check("D1408: an alpha byte is over 255 in /ca",fmt.Sprint(regexp.MustCompile(`/ca [0-9.]+`).FindAllString(half,-1)),"[/ca 0.498]")
+        check("D1408: an opaque colour sets no constant alpha",fmt.Sprint(strings.Contains(red,"/ca "),strings.Contains(white,"/ca ")),"false false")
+        svgHalf:=d1408("",`<svg width="20" height="20"><rect width="20" height="20" fill="#0000ff" fill-opacity="0.5" stroke="#ff0000" stroke-opacity="0.5"/></svg>`)
+        check("D1408: an SVG paint's alpha is over 255 too",fmt.Sprint(strings.Contains(svgHalf,"/ca 0.502"),strings.Contains(svgHalf,"0.5 >>")),"true false")
+        ink:=d1408("",`<div style="background:device-cmyk(0 1 0 0);height:10px"></div>`)
+        check("D1408: a full ink is `1`",fmt.Sprint(strings.Contains(ink,"\n0 1 0 0 k\n")),"true")
+        // Poppler draws a fill and a picture of the same bytes as the same
+        // pixel: a 10x10 PNG of each colour beside a 10x10 fill of it.
+        cols:=[][3]uint8{{255,255,255},{255,0,0},{128,64,32},{1,2,254},{200,150,100}}
+        body:=""
+        for i,c:=range cols {
+            im:=image.NewRGBA(image.Rect(0,0,10,10))
+            for y:=0;y<10;y++ {for x:=0;x<10;x++ {im.Set(x,y,color.RGBA{c[0],c[1],c[2],255})}}
+            var pb bytes.Buffer; if err:=png.Encode(&pb,im);err!=nil {panic(err)}
+            name:=fmt.Sprintf("d1408-%d.png",i)
+            b6Pics[name]=pb.Bytes()
+            body+=fmt.Sprintf(`<div style="display:flex"><img src="%s" style="width:10px;height:10px"><div style="width:10px;height:10px;background:rgb(%d,%d,%d)"></div></div>`,name,c[0],c[1],c[2])
+        }
+        same:=func() string {
+            if !need("pdftoppm"){return ""}
+            f,err:=os.CreateTemp("","nome-engine-d1408-*.pdf");if err!=nil {panic(err)}
+            f.Write(b6Render("",body,nil));f.Close();defer os.Remove(f.Name())
+            if err:=exec.Command("pdftoppm","-r","96","-singlefile","-f","1","-l","1",f.Name(),f.Name()).Run();err!=nil {return "raster failed"}
+            raw,err:=os.ReadFile(f.Name()+".ppm");os.Remove(f.Name()+".ppm");if err!=nil {return "no raster"}
+            fs:=strings.Fields(string(raw[:20]));w,_:=strconv.Atoi(fs[1])
+            hdr,nl:=0,0
+            for i,c:=range raw {if c=='\n' {nl++;if nl==3 {hdr=i+1;break}}}
+            px:=func(x,y int) string {at:=hdr+(y*w+x)*3;return fmt.Sprint(raw[at],raw[at+1],raw[at+2])}
+            out:=[]string{}
+            for i:=range cols {
+                pic,fill:=px(5,i*10+5),px(15,i*10+5)
+                out=append(out,fmt.Sprint(pic==fill,pic==fmt.Sprint(cols[i][0],cols[i][1],cols[i][2])))
+            }
+            return strings.Join(out," ")
+        }
+        check("D1408: Poppler draws a solid fill as the same pixel as a PNG of its colour",same(),"true true true true true true true true true true")
     }
     // B19 (D1406): css-masking-1 §8, the mask border. mb.svg is 30x30, its
     // four 10x10 corners opaque black, a 6x10 opaque bar in the top edge's
@@ -7236,9 +7294,9 @@ func main() {
 	}
 	// AND THE BACKGROUND IS IN THE CONTENT STREAM, as `rg` and a subpath and `f`
 	// -- which is the row that says the whole pipeline ran rather than that a
-	// skeleton was written. Red at 255 over 256 is `0.99609375`.
+	// skeleton was written. Red at 255 over 255 is `1` (D1408).
 	check("and the background is a fill in the content stream",
-		fmt.Sprint(bytes.Contains(pdf, []byte("0.99609375 0 0 rg"))), "true")
+		fmt.Sprint(bytes.Contains(pdf, []byte("1 0 0 rg"))), "true")
 	check("and the fill is painted",
 		fmt.Sprint(bytes.Contains(pdf, []byte("\nf\n"))), "true")
 	// AND THE MEDIA BOX IS THE MEDIUM'S, in PDF units: 40800 layout units is 478.125
@@ -7350,8 +7408,8 @@ func main() {
 		`</style></head><body><div style="opacity:0.5;background-color:#ff0000;` +
 		`width:10px;height:10px"></div></body></html>`)
 	for _, want := range []string{"/Subtype /Form", "/Group << /S /Transparency >>",
-		"/A128 gs\n/Fm0 Do\nQ\n", "/A128 << /ca 0.5 >>", "/XObject << /Fm0 ",
-		"0.99609375 0 0 rg"} {
+		"/A128 gs\n/Fm0 Do\nQ\n", "/A128 << /ca 0.502 >>", "/XObject << /Fm0 ",
+		"1 0 0 rg"} {
 		check("and an opacity group's PDF carries "+want,
 			fmt.Sprint(bytes.Contains(groupPDF, []byte(want))), "true")
 	}
@@ -7510,20 +7568,20 @@ func main() {
 	// Medium 40800 x 52800 LU is 637.5 x 825px, so a page top is y = 618.75pt.
 	{
 		raw := func(html string) string { return string(inflated(renderRaw(html))) }
-		green := "0 0.99609375 0 rg"
+		green := "0 1 0 rg"
 		// css-lists-3 3.1 / css-pseudo-4 4.5: a ::marker's colour and font
 		// properties are its box's. 24px is 18pt.
 		mk := raw(`<style>` + fontCSS + `body{margin:0}li{color:#ff0000}li::marker{color:#00ff00;font-size:24px}</style><ol><li>a</li></ol>`)
-		check("::marker: its colour paints the marker", fmt.Sprint(strings.Count(mk, green), strings.Count(mk, "0.99609375 0 0 rg")), "1 1")
+		check("::marker: its colour paints the marker", fmt.Sprint(strings.Count(mk, green), strings.Count(mk, "1 0 0 rg")), "1 1")
 		check("::marker: and its font-size sizes it", fmt.Sprint(strings.Contains(mk, "/F0 18 Tf"), strings.Contains(mk, "/F0 12 Tf")), "true true")
 		plain := raw(`<style>` + fontCSS + `body{margin:0}li{color:#ff0000}li::marker{content:"* "}</style><ol><li>a</li></ol>`)
-		check("::marker: without one it keeps the item's colour", fmt.Sprint(strings.Count(plain, "0.99609375 0 0 rg")), "2")
+		check("::marker: without one it keeps the item's colour", fmt.Sprint(strings.Count(plain, "1 0 0 rg")), "2")
 	}
 	// D1305 (B5): parent clearance.
 	// Medium 40800 x 52800 LU is 637.5 x 825px, so a page top is y = 618.75pt.
 	{
 		raw := func(html string) string { return string(inflated(renderRaw(html))) }
-		green := "0 0.99609375 0 rg"
+		green := "0 1 0 rg"
 		// CSS 2.1 9.5.2: `clear` does not consider floats inside the element.
 		fl := func(html string) string {
 			out := raw(`<style>` + fontCSS + `body{margin:0}</style>` + html)
@@ -7546,7 +7604,7 @@ func main() {
 	// Medium 40800 x 52800 LU is 637.5 x 825px, so a page top is y = 618.75pt.
 	{
 		raw := func(html string) string { return string(inflated(renderRaw(html))) }
-		green := "0 0.99609375 0 rg"
+		green := "0 1 0 rg"
 		// css-multicol-1 4.4: every <line-style>, as in the collapsing border
 		// model. Six one-line paragraphs balance three a column; the 6px rule
 		// is centred on x = 200px = 150pt.
@@ -7554,7 +7612,7 @@ func main() {
 			return raw(`<style>` + fontCSS + `body{margin:0}p{margin:0}</style><div style="column-count:2;column-gap:20px;column-rule:6px ` +
 				style + ` #00ff00;width:400px"><p>aa</p><p>aa</p><p>aa</p><p>aa</p><p>aa</p><p>aa</p></div>`)
 		}
-		dark := "0 0.49609375 0 rg"
+		dark := "0 0.498 0 rg"
 		solid, dashed, dotted := rule("solid"), rule("dashed"), rule("dotted")
 		check("column-rule: solid is one fill", fmt.Sprint(strings.Count(solid, green), strings.Count(solid, "\nW\nn\n")), "1 0")
 		check("column-rule: dashed is marks of twice the width in the rule's clip",
@@ -8020,7 +8078,7 @@ func main() {
 		`p{font:16px A;line-height:20px;width:400px;margin:0;color:LinkText}` +
 		`</style></head><body><p>hello</p></body></html>`)
 	check("and a declared LinkText is the link blue",
-		fmt.Sprint(bytes.Contains(linkPDF, []byte("\n0 0 0.9296875 rg\n"))),
+		fmt.Sprint(bytes.Contains(linkPDF, []byte("\n0 0 0.9333 rg\n"))),
 		"true")
 	// AND A BORDER WITH NO DECLARED COLOUR PAINTS, which is the same gap one
 	// step further: `border-color` is `currentcolor`, and that was `canvastext`.
@@ -8030,7 +8088,7 @@ func main() {
 		`</style></head><body><div></div></body></html>`)
 	check("and a border with no colour of its own paints its currentcolor",
 		fmt.Sprint(bytes.Contains(boxPDF,
-			[]byte("\n0.99609375 0.99609375 0 rg\n"))), "true")
+			[]byte("\n1 1 0 rg\n"))), "true")
 
 	// AND THE TEXT COPIES, which until D847 it did not: the ToUnicode CMap was
 	// written from an EMPTY pair list, so a reader selecting `hello` got nothing.
@@ -8651,7 +8709,7 @@ func main() {
 	// so a red `<span>` was black. Each text box has its own row now.
 	span := dtDoc(`<p style="color:#000000">ab <span style="color:#ff0000">cd</span></p>`)
 	check("a span is drawn in its own colour",
-		fmt.Sprint(bytes.Contains(span, []byte("0.99609375 0 0 rg")),
+		fmt.Sprint(bytes.Contains(span, []byte("1 0 0 rg")),
 			bytes.Contains(span, []byte("0 0 0 rg"))), "true true")
 	check("and a hidden span draws nothing while the rest of its paragraph does",
 		fmt.Sprint(tjs(dtDoc(`<p>ab <span style="visibility:hidden">cd</span></p>`))), "3")
@@ -9624,7 +9682,7 @@ func main() {
 		check("CD12: a spanner splits the columns into sets",at(cd12("column-span:all"),4)+" / "+at(cd12("column-span:all"),6)+" / "+at(cd12("column-span:all"),8),"0 592.08984375 / 0 577.08984375 / 239.0625 577.08984375")
 		check("CD12: a spanner is the container's whole width",strings.Fields(at(cd12("column-span:all;text-align:right"),4))[0],strings.Fields(at(`<p style="width:auto;margin:0;text-align:right">ef</p>`,0))[0])
 		check("CD12: column-span none is the plain container",at(cd12("column-span:none"),4),at(`<div style="columns:2;column-gap:0">`+item("","ab")+item("","cd")+`<p style="width:auto;margin:0">ef</p>`+item("","gh")+item("","ij")+`</div>`,4))
-		check("CD12: each column set draws its rule",fmt.Sprint(strings.Count(string(dtDoc(`<div style="column-rule:2px solid #00ff00;`+cd12("column-span:all")[len(`<div style="`):])), "0 0.99609375 0 rg")),"2")
+		check("CD12: each column set draws its rule",fmt.Sprint(strings.Count(string(dtDoc(`<div style="column-rule:2px solid #00ff00;`+cd12("column-span:all")[len(`<div style="`):])), "0 1 0 rg")),"2")
 		check("CD12: a set's first column is not left empty",at(`<div style="columns:2;column-gap:0"><div></div><p style="width:auto;margin:20px 0 0">aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii</p></div>`,0),"0 592.08984375")
 		// CD15, css-pseudo-4 2.2 and 2.5: ::first-letter styles the first
 		// letter of a block container's first line. At 32px "b" starts where
@@ -9641,7 +9699,7 @@ func main() {
 		cd15big:=fl1(`<p style="width:auto"><span style="font-size:32px">a</span>b</p>`)
 		cd15cap:=fl1(`<p style="width:auto"><span style="float:left;font-size:40px;line-height:40px">a</span>b</p>`)
 		check("CD15: ::first-letter takes its own font size",fmt.Sprint(fl1(`<style>p::first-letter{font-size:32px}</style>`+item("","ab"))),fmt.Sprint(cd15big))
-		check("CD15: and its colour",fmt.Sprint(strings.Contains(string(dtDoc(`<style>p::first-letter{color:#ff0000}</style>`+item("","ab"))),"0.99609375 0 0 rg")),"true")
+		check("CD15: and its colour",fmt.Sprint(strings.Contains(string(dtDoc(`<style>p::first-letter{color:#ff0000}</style>`+item("","ab"))),"1 0 0 rg")),"true")
 		check("CD15: a floated first letter is a drop cap beside the first line",fmt.Sprint(fl1(`<style>p::first-letter{float:left;font-size:40px;line-height:40px}</style>`+item("","ab")))+" "+fly(`<style>p::first-letter{float:left;font-size:40px;line-height:40px}</style>`+item("","ab")),fmt.Sprint(cd15cap," 607.08984375"))
 		check("CD15: a property it may not have is ignored",fmt.Sprint(fl1(`<style>p::first-letter{float:left;width:100px}</style>`+item("","ab"))),fmt.Sprint(cd15a))
 		check("CD15: a div's first letter is its first paragraph's",fmt.Sprint(fl1(`<style>div::first-letter{font-size:32px}</style><div>`+item("","ab")+`</div>`)),fmt.Sprint(cd15big))
@@ -9661,7 +9719,7 @@ func main() {
 		ends:=func(body string) string { g:=tm(body); if len(g)<4 { return fmt.Sprint(g) }; return fmt.Sprint(g[0],g[1],g[len(g)-2],g[len(g)-1]) }
 		check("CD15: ::first-line styles the first line and only it",tmAll(`<style>p::first-line{font-size:32px}</style><p style="width:30px">ab cd</p>`),tmAll(`<p style="width:30px"><span style="font-size:32px">ab </span>cd</p>`))
 		check("CD15: the first line ends where its styled text breaks",ends(`<style>p::first-line{font-size:32px}</style><p style="width:70px">ab cd</p>`),ends(`<p style="width:70px"><span style="font-size:32px">ab </span><br>cd</p>`))
-		check("CD15: a child's own colour wins on the first line",fmt.Sprint(strings.Contains(string(dtDoc(`<style>p::first-line{color:#ff0000}</style>`+item("","ab<span style=\"color:#00ff00\">cd</span>"))),"0.99609375 0 0 rg"),strings.Contains(string(dtDoc(`<style>p::first-line{color:#ff0000}</style>`+item("","ab<span style=\"color:#00ff00\">cd</span>"))),"0 0.99609375 0 rg")),"true true")
+		check("CD15: a child's own colour wins on the first line",fmt.Sprint(strings.Contains(string(dtDoc(`<style>p::first-line{color:#ff0000}</style>`+item("","ab<span style=\"color:#00ff00\">cd</span>"))),"1 0 0 rg"),strings.Contains(string(dtDoc(`<style>p::first-line{color:#ff0000}</style>`+item("","ab<span style=\"color:#00ff00\">cd</span>"))),"0 1 0 rg")),"true true")
 		check("CD15: a div's first line is its first paragraph's",tmAll(`<style>div::first-line{font-size:32px}</style><div>`+item("","ab")+`</div>`),tmAll(`<p style="width:auto"><span style="font-size:32px">ab</span></p>`))
 		tmSorted:=func(body string) string { g:=tm(body); sort.Slice(g,func(i,j int) bool { if g[i][1]!=g[j][1] { return g[i][1]>g[j][1] }; return g[i][0]<g[j][0] }); return fmt.Sprint(g) }
 		check("CD15: a first letter in ::before content is the ::before's",tmSorted(`<style>p::before{content:"ab"}p::first-letter{font-size:32px}</style>`+item("","cd")),tmSorted(`<p style="width:auto"><span style="font-size:32px">a</span>bcd</p>`))
@@ -9704,7 +9762,7 @@ func main() {
 		// control.
 		cd30:=func(body string) (got string) {
 			defer func(){ if r:=recover(); r!=nil { got=fmt.Sprint("panic: ",r) } }()
-			return fmt.Sprint(strings.Contains(string(dtDoc(body)),"0.99609375 0 0 rg"))
+			return fmt.Sprint(strings.Contains(string(dtDoc(body)),"1 0 0 rg"))
 		}
 		check("CD30: nested ::first-letters beside sparse rows do not panic",cd30(`<style>div::first-letter,p::first-letter{color:#ff0000}td{text-overflow:ellipsis}</style><div><p>ab</p></div><table><tr>`+strings.Repeat(`<td></td>`,20)+`</tr></table>`),"true")
 		check("CD30: a first letter in a cell after them",cd30(`<style>td::first-letter{color:#ff0000}td{text-overflow:ellipsis}</style><table><tr>`+strings.Repeat(`<td></td>`,20)+`<td>ab</td></tr></table>`),"true")
@@ -10778,7 +10836,7 @@ func main() {
 	// `text-decoration-thickness` was not read.
 	check("a decorating box's line is in its own colour",
 		fmt.Sprint(bytes.Contains(dtDoc(`<p style="color:#ff0000;text-decoration:underline"><span style="color:#0000ff;text-decoration:line-through">ab</span></p>`),
-			[]byte("0.99609375 0 0 rg"))), "true")
+			[]byte("1 0 0 rg"))), "true")
 	check("and a double underline is two strokes",
 		fmt.Sprint(fills(dtDoc(`<p>ab <u style="text-decoration-style:double">cd</u></p>`))), "2")
 	strokeH := func(pdf []byte) string {
@@ -10869,8 +10927,8 @@ func main() {
 			lastY(`<p>ab</p><p>c</p>`)), "true")
 	check("and a hidden box paints no background",
 		fmt.Sprint(bytes.Contains(dtDoc(`<div style="visibility:hidden;background-color:#ff0000;height:10px"></div>`),
-			[]byte("0.99609375 0 0 rg")), bytes.Contains(dtDoc(`<div style="background-color:#ff0000;height:10px"></div>`),
-			[]byte("0.99609375 0 0 rg"))), "false true")
+			[]byte("1 0 0 rg")), bytes.Contains(dtDoc(`<div style="background-color:#ff0000;height:10px"></div>`),
+			[]byte("1 0 0 rg"))), "false true")
 	// AND `<br>` IS A FORCED BREAK AND `<wbr>` AN OPPORTUNITY (D863), which
 	// HTML's sheet says with values nome does not have: `<br>` breaks the
 	// line, and `<wbr>` lets a word too wide for its line break there.
@@ -11778,8 +11836,8 @@ func main() {
 	check("and the page declares the state it names",
 		fmt.Sprint(bytes.Contains(halfPDF, []byte("/ExtGState << /A"))), "true")
 	check("with an alpha of about one half",
-		fmt.Sprint(bytes.Contains(halfPDF, []byte("/ca 0.49609375")) ||
-			bytes.Contains(halfPDF, []byte("/ca 0.5 "))), "true")
+		fmt.Sprint(bytes.Contains(halfPDF, []byte("/ca 0.498")) ||
+			bytes.Contains(halfPDF, []byte("/ca 0.502 "))), "true")
 	// AND AN OPAQUE BACKGROUND IS UNTOUCHED -- no bracket, no state -- which is
 	// the half that says existing pages did not move.
 	check("and an opaque background gets no graphics state",
@@ -16357,7 +16415,7 @@ func main() {
         pdf:=maskPDF(defs,`<g opacity=".5" clip-path="url(#c)">`+shape+`</g>`)
         check("svg-mask: mask nests inside clip and opacity",fmt.Sprint(bytes.Count(pdf,[]byte("/SMask"))),"2")
         plain:=maskPDF(`<mask id="m"><rect width="200" height="100" fill="lime"/></mask>`,shape)
-        check("svg-mask: CSS green becomes gray 182 of 255",fmt.Sprint(bytes.Contains(readable(plain),[]byte("0.7109375 0.7109375 0.7109375 rg"))),"true")
+        check("svg-mask: CSS green becomes gray 182 of 255",fmt.Sprint(bytes.Contains(readable(plain),[]byte("0.7137 0.7137 0.7137 rg"))),"true")
         degenerate:=maskPDF(`<mask id="m"><rect width="200" height="100" fill="black"/></mask>`,`<line x1="10" y1="50" x2="190" y2="50" stroke="blue" stroke-width="10" mask="url(#m)"/>`)
         // SVG2 8.11: objectBoundingBox effects are ignored for zero geometry
         // dimensions, including stroked horizontal/vertical lines.
@@ -16365,9 +16423,9 @@ func main() {
         override:=maskPDF(`<mask id="m" mask-type="alpha"><rect width="200" height="100" fill="red"/></mask>`,strings.Replace(shape,`mask=`,`style="mask-mode:luminance" mask=`,1))
         check("svg-mask: mask-mode overrides source type",fmt.Sprint(bytes.Contains(override,[]byte("/S /Luminosity"))),"true")
         rootMask:=nomeapi.New(nomeapi.NewConfig()).Render(`<style>@page{size:200px 100px;margin:0}body{margin:0}svg{display:block}</style><svg width="200" height="100" mask="url(#m)"><defs><mask id="m"><rect width="200" height="100" fill="white"/></mask></defs><rect width="200" height="100" fill="blue"/></svg>`,nomeapi.Medium{Inline:12800,FirstRoom:6400,NextRoom:6400})
-        check("svg-mask: root masks its complete vector occurrence",fmt.Sprint(bytes.Contains(readable(rootMask),[]byte("0.99609375 0.99609375 0.99609375 rg"))&&bytes.Contains(rootMask,[]byte("/S /Luminosity"))),"true")
+        check("svg-mask: root masks its complete vector occurrence",fmt.Sprint(bytes.Contains(readable(rootMask),[]byte("1 1 1 rg"))&&bytes.Contains(rootMask,[]byte("/S /Luminosity"))),"true")
         group:=maskPDF(`<mask id="m" maskContentUnits="objectBoundingBox"><rect width="1" height="1" fill="white"/></mask>`,`<g mask="url(#m)"><rect x="10" y="20" width="80" height="40" fill="blue"/></g>`)
-        check("svg-mask: container object bounds retain mask paint",fmt.Sprint(bytes.Contains(readable(group),[]byte("0.99609375 0.99609375 0.99609375 rg"))),"true")
+        check("svg-mask: container object bounds retain mask paint",fmt.Sprint(bytes.Contains(readable(group),[]byte("1 1 1 rg"))),"true")
         for _,name:=range []string{"logo.png","webp/lossless.webp"}{
             cfg:=nomeapi.NewConfig();cfg.BaseURL="https://mask.test/"
             cfg.Resolver("https",func(u string)resources.Outcome{
@@ -16396,7 +16454,7 @@ func main() {
 		far := `<svg width="0" height="0"><linearGradient id="far"><stop offset="0" stop-color="#ff0000"/><stop offset="1" stop-color="#0000ff"/></linearGradient>` +
 			`<linearGradient id="cg"><stop offset="0" stop-color="#ffff00"/><stop offset="1" stop-color="#0000ff"/></linearGradient></svg>`
 		check("svg b21: a sprite's symbol in another root draws through <use>",
-			fmt.Sprint(strings.Contains(b21(defs+`<svg width="50" height="50"><use href="#ic"/></svg>`), "0 0.99609375 0 rg")), "true")
+			fmt.Sprint(strings.Contains(b21(defs+`<svg width="50" height="50"><use href="#ic"/></svg>`), "0 1 0 rg")), "true")
 		check("svg b21: a symbol in a second root fills from a gradient in a third",
 			fmt.Sprint(strings.Contains(b21(defs+far+`<svg width="50" height="50"><use href="#chain"/></svg>`), "/ShadingType 2")), "true")
 		check("svg b21: a sheet's url(#) reaches a gradient in another root",
@@ -16404,7 +16462,7 @@ func main() {
 		check("svg b21: an HTML ancestor's inherited fill reaches a gradient in another root",
 			fmt.Sprint(strings.Contains(b21(far+`<div style="fill:url(#far)"><svg width="50" height="50"><rect width="40" height="40"/></svg></div>`), "/ShadingType 2")), "true")
 		check("svg b21: a root with no reference draws without the others",
-			fmt.Sprint(strings.Contains(b21(defs+far+`<svg width="50" height="50"><rect width="40" height="40" fill="#0000ff"/></svg>`), "0 0 0.99609375 rg")), "true")
+			fmt.Sprint(strings.Contains(b21(defs+far+`<svg width="50" height="50"><rect width="40" height="40" fill="#0000ff"/></svg>`), "0 0 1 rg")), "true")
 	}
 
 	// B17: SVG input that lost content. Each row's expectation is the paint
@@ -16431,7 +16489,7 @@ func main() {
 		check("svg b17: a circle drawn at 300px keeps its four quarter arcs",
 			fmt.Sprint(curves(b17("300", "300", big+`<circle cx="100" cy="100" r="80" fill="#00ff00"/>`)) >= 4), "true")
 		check("svg b17: and its fill",
-			ops(b17("300", "300", big+`<circle cx="100" cy="100" r="80" fill="#00ff00"/>`)), "0 0.99609375 0 rg|f")
+			ops(b17("300", "300", big+`<circle cx="100" cy="100" r="80" fill="#00ff00"/>`)), "0 1 0 rg|f")
 		check("svg b17: an ellipse at 300px", fmt.Sprint(curves(b17("300", "300", big+`<ellipse cx="100" cy="100" rx="80" ry="40" fill="#00ff00"/>`)) >= 4), "true")
 		check("svg b17: a rounded rect at 300px has its four corners",
 			fmt.Sprint(curves(b17("300", "300", big+`<rect x="20" y="20" width="160" height="160" rx="30" fill="#00ff00"/>`)) >= 4), "true")
@@ -16440,34 +16498,34 @@ func main() {
 		check("svg b17: and a circle at 1000px from a 10-unit viewBox (budget 0)",
 			fmt.Sprint(curves(b17("1000", "1000", ` viewBox="0 0 10 10"><circle cx="5" cy="5" r="4"/>`)) >= 4), "true")
 		check("svg b17: hsl() in a fill attribute is green 128",
-			ops(b17("100", "100", `><rect width="50" height="50" fill="hsl(120, 100%, 25%)"/>`)), "0 0.5 0 rg|f")
+			ops(b17("100", "100", `><rect width="50" height="50" fill="hsl(120, 100%, 25%)"/>`)), "0 0.502 0 rg|f")
 		check("svg b17: hwb() too",
-			ops(b17("100", "100", `><rect width="50" height="50" fill="hwb(240 0% 0%)"/>`)), "0 0 0.99609375 rg|f")
+			ops(b17("100", "100", `><rect width="50" height="50" fill="hwb(240 0% 0%)"/>`)), "0 0 1 rg|f")
 		check("svg b17: a legacy rgba() percentage alpha is the fill's opacity",
-			fmt.Sprint(strings.Contains(b17("100", "100", `><rect width="50" height="50" fill="rgba(0, 0, 255, 50%)"/>`), "/ca 0.5")), "true")
+			fmt.Sprint(strings.Contains(b17("100", "100", `><rect width="50" height="50" fill="rgba(0, 0, 255, 50%)"/>`), "/ca 0.502")), "true")
 		check("svg b17: hsla() in stop-color reaches the shading",
 			fmt.Sprint(strings.Contains(b17("100", "100", `><linearGradient id="g"><stop offset="0" stop-color="hsla(120, 100%, 25%, 0.5)"/><stop offset="1" stop-color="#0000ff"/></linearGradient><rect width="50" height="50" fill="url(#g)"/>`), "/ShadingType 2")), "true")
 		check("svg b17: a paint fallback paints its colour when the reference is missing",
-			ops(b17("100", "100", `><rect width="50" height="50" fill="url(#missing) #00ff00"/>`)), "0 0.99609375 0 rg|f")
+			ops(b17("100", "100", `><rect width="50" height="50" fill="url(#missing) #00ff00"/>`)), "0 1 0 rg|f")
 		check("svg b17: and none without one",
 			ops(b17("100", "100", `><rect width="50" height="50" fill="url(#missing)"/>`)), "")
 		check("svg b17: and when the reference is not a paint server",
-			ops(b17("100", "100", `><rect id="r" width="5" height="5" fill="none"/><rect width="50" height="50" fill="url(#r) #00ff00"/>`)), "0 0.99609375 0 rg|f")
+			ops(b17("100", "100", `><rect id="r" width="5" height="5" fill="none"/><rect width="50" height="50" fill="url(#r) #00ff00"/>`)), "0 1 0 rg|f")
 		fallback := b17("100", "100", `><linearGradient id="g"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#000000"/></linearGradient><rect width="50" height="50" fill="url(#g) #ff0000"/>`)
 		check("svg b17: a valid reference ignores its fallback",
-			fmt.Sprint(strings.Contains(fallback, "/ShadingType 2"), strings.Contains(fallback, "0.99609375 0 0 rg")), "true false")
+			fmt.Sprint(strings.Contains(fallback, "/ShadingType 2"), strings.Contains(fallback, "1 0 0 rg")), "true false")
 		check("svg b17: switch renders its first child whose conditions hold",
-			ops(b17("100", "100", `><switch><title>t</title><rect width="10" height="10" fill="#ff0000" requiredExtensions="http://example.org/bogus"/><rect width="20" height="20" fill="#00ff00"/><rect width="30" height="30" fill="#0000ff"/></switch>`)), "0 0.99609375 0 rg|f")
+			ops(b17("100", "100", `><switch><title>t</title><rect width="10" height="10" fill="#ff0000" requiredExtensions="http://example.org/bogus"/><rect width="20" height="20" fill="#00ff00"/><rect width="30" height="30" fill="#0000ff"/></switch>`)), "0 1 0 rg|f")
 		check("svg b17: systemLanguage matches en and en-* only",
-			ops(b17("100", "100", `><rect width="10" height="10" fill="#ff0000" systemLanguage="ru-RU"/><rect width="10" height="10" fill="#00ff00" systemLanguage="fr, en-GB"/><rect width="10" height="10" fill="#0000ff" systemLanguage="eng"/><rect width="10" height="10" fill="#ffff00" systemLanguage=""/>`)), "0 0.99609375 0 rg|f")
+			ops(b17("100", "100", `><rect width="10" height="10" fill="#ff0000" systemLanguage="ru-RU"/><rect width="10" height="10" fill="#00ff00" systemLanguage="fr, en-GB"/><rect width="10" height="10" fill="#0000ff" systemLanguage="eng"/><rect width="10" height="10" fill="#ffff00" systemLanguage=""/>`)), "0 1 0 rg|f")
 		check("svg b17: an empty requiredExtensions is false",
 			ops(b17("100", "100", `><rect width="10" height="10" fill="#ff0000" requiredExtensions=""/>`)), "")
 		check("svg b17: paint-order stroke paints the stroke first",
-			ops(b17("100", "100", `><rect x="10" y="10" width="50" height="50" fill="#00ff00" stroke="#0000ff" stroke-width="4" paint-order="stroke"/>`)), "0 0 0.99609375 RG|3 w|S|0 0.99609375 0 rg|f")
+			ops(b17("100", "100", `><rect x="10" y="10" width="50" height="50" fill="#00ff00" stroke="#0000ff" stroke-width="4" paint-order="stroke"/>`)), "0 0 1 RG|3 w|S|0 1 0 rg|f")
 		check("svg b17: and normal fill first",
-			ops(b17("100", "100", `><rect x="10" y="10" width="50" height="50" fill="#00ff00" stroke="#0000ff" stroke-width="4" style="paint-order:normal"/>`)), "0 0.99609375 0 rg|f|0 0 0.99609375 RG|3 w|S")
+			ops(b17("100", "100", `><rect x="10" y="10" width="50" height="50" fill="#00ff00" stroke="#0000ff" stroke-width="4" style="paint-order:normal"/>`)), "0 1 0 rg|f|0 0 1 RG|3 w|S")
 		check("svg b17: paint-order is inherited",
-			ops(b17("100", "100", `><g paint-order="stroke markers"><rect x="10" y="10" width="50" height="50" fill="#00ff00" stroke="#0000ff" stroke-width="4"/></g>`)), "0 0 0.99609375 RG|3 w|S|0 0.99609375 0 rg|f")
+			ops(b17("100", "100", `><g paint-order="stroke markers"><rect x="10" y="10" width="50" height="50" fill="#00ff00" stroke="#0000ff" stroke-width="4"/></g>`)), "0 0 1 RG|3 w|S|0 1 0 rg|f")
 		// rotate(90) about (50,50): x' = -y + 100, y' = x, so e = 100px (75pt).
 		check("svg b17: transform-origin turns about its point",
 			fmt.Sprint(strings.Contains(b17("100", "100", `><rect width="20" height="10" fill="#00ff00" transform="rotate(90)" transform-origin="50 50"/>`), "0 1 -1 0 75 0 cm")), "true")
@@ -16478,7 +16536,7 @@ func main() {
 		check("svg b17: and without one the turn is about the origin",
 			fmt.Sprint(strings.Contains(b17("100", "100", `><rect width="20" height="10" fill="#00ff00" transform="rotate(90)"/>`), "0 1 -1 0 0 0 cm")), "true")
 		check("svg b17: context-fill and context-stroke in a use are its paint",
-			ops(b17("100", "100", `><defs><path id="p" fill="context-stroke" stroke="context-fill" d="M10 10H50V50Z"/></defs><use href="#p" fill="#0000ff" stroke="#00ff00"/>`)), "0 0.99609375 0 rg|f|0 0 0.99609375 RG|0.75 w|S")
+			ops(b17("100", "100", `><defs><path id="p" fill="context-stroke" stroke="context-fill" d="M10 10H50V50Z"/></defs><use href="#p" fill="#0000ff" stroke="#00ff00"/>`)), "0 1 0 rg|f|0 0 1 RG|0.75 w|S")
 		// viewBox 20x20 into 200x100 with none: x10, y5; a 2px stroke stays 1.5pt.
 		ns := b17("200", "100", ` viewBox="0 0 20 20" preserveAspectRatio="none"><path d="M1 10H19M10 1V19" stroke="#00ff00" stroke-width="2" vector-effect="non-scaling-stroke"/>`)
 		check("svg b17: a non-scaling stroke is stroked under the inverse CTM",
@@ -16486,21 +16544,21 @@ func main() {
 		check("svg b17: a scaling one is not",
 			fmt.Sprint(strings.Contains(b17("200", "100", ` viewBox="0 0 20 20" preserveAspectRatio="none"><path d="M1 10H19" stroke="#00ff00" stroke-width="2"/>`), "0.100006103515625")), "false")
 		check("svg b17: an <a> draws its children",
-			ops(b17("100", "100", `><a href="https://example.org/"><rect width="50" height="50" fill="#00ff00"/></a>`)), "0 0.99609375 0 rg|f")
+			ops(b17("100", "100", `><a href="https://example.org/"><rect width="50" height="50" fill="#00ff00"/></a>`)), "0 1 0 rg|f")
 		// linearRGB black to white: the midpoint stop is linear 0.5, sRGB
 		// 1.055*0.5^(1/2.4)-0.055 = 0.73536, byte 188; a quarter is linear
 		// 0.25, sRGB 0.53710, byte 137. The shading prints them as 188/255 and
-		// 137/255 at 1/65536 (0.73726, 0.53726); in sRGB it has only its two ends.
+		// 137/255 to four places (0.7373, 0.5373, D1408); in sRGB it has only its two ends.
 		lin := b17("160", "20", `><linearGradient id="g" color-interpolation="linearRGB"><stop offset="0" stop-color="#000000"/><stop offset="1" stop-color="#ffffff"/></linearGradient><rect width="160" height="20" fill="url(#g)"/>`)
 		srgb := b17("160", "20", `><linearGradient id="g"><stop offset="0" stop-color="#000000"/><stop offset="1" stop-color="#ffffff"/></linearGradient><rect width="160" height="20" fill="url(#g)"/>`)
 		check("svg b17: a linearRGB gradient samples its stops in linear light",
-			fmt.Sprint(strings.Contains(lin, "/C0 [0.7372589111328125 0.7372589111328125 0.7372589111328125 ]"), strings.Contains(lin, "/C0 [0.537261962890625 0.537261962890625 0.537261962890625 ]")), "true true")
+			fmt.Sprint(strings.Contains(lin, "/C0 [0.7373 0.7373 0.7373 ]"), strings.Contains(lin, "/C0 [0.5373 0.5373 0.5373 ]")), "true true")
 		check("svg b17: and an sRGB one does not",
-			fmt.Sprint(strings.Contains(srgb, "0.7372589111328125"), strings.Count(srgb, "/C0 [")), "false 1")
+			fmt.Sprint(strings.Contains(srgb, "0.7373"), strings.Count(srgb, "/C0 [")), "false 1")
 		check("svg b17: a clip-path inside the clipPath it names is ignored, and the outer clip holds",
-			fmt.Sprint(strings.Contains(ops(b17("100", "100", `><clipPath id="c"><rect width="50" height="50" clip-path="url(#c)"/></clipPath><rect width="80" height="80" fill="#00ff00" clip-path="url(#c)"/><rect x="90" width="5" height="5" fill="#0000ff"/>`)), "0 0.99609375 0 rg|f|0 0 0.99609375 rg|f")), "true")
+			fmt.Sprint(strings.Contains(ops(b17("100", "100", `><clipPath id="c"><rect width="50" height="50" clip-path="url(#c)"/></clipPath><rect width="80" height="80" fill="#00ff00" clip-path="url(#c)"/><rect x="90" width="5" height="5" fill="#0000ff"/>`)), "0 1 0 rg|f|0 0 1 rg|f")), "true")
 		check("svg b17: and an ordinary clipPath still clips",
-			fmt.Sprint(strings.Contains(ops(b17("100", "100", `><clipPath id="c"><rect width="50" height="50"/></clipPath><rect width="80" height="80" fill="#00ff00" clip-path="url(#c)"/>`)), "0 0.99609375 0 rg")), "true")
+			fmt.Sprint(strings.Contains(ops(b17("100", "100", `><clipPath id="c"><rect width="50" height="50"/></clipPath><rect width="80" height="80" fill="#00ff00" clip-path="url(#c)"/>`)), "0 1 0 rg")), "true")
 	}
 
 	// B17 (D1396): an inline SVG's <a> is a /Link annotation over the box of
@@ -16578,7 +16636,7 @@ func main() {
 			"1 0 0 1 22.5 112.5 Tm[<0024>]TJ|1 0 0 1 33.328125 112.5 Tm[<0025>]TJ|0 1 -1 0 150 15 cm|1 0 0 1 0 225 Tm[<0024>]TJ")
 		inks := page(`<g style="color:device-cmyk(0 1 0 0)"><rect width="10" height="10" fill="device-cmyk(0.1 0.2 0.3 0.4)" stroke="device-cmyk(1 0 0 0)"/><rect x="20" width="10" height="10" fill="currentColor"/><rect x="40" width="10" height="10" fill="#ff0000"/></g>`)
 		check("svg b17: device-cmyk() fill and stroke are inks, currentColor takes color's, sRGB stays rg",
-			fmt.Sprint(strings.Contains(inks, "0.1 0.2 0.3 0.4 k\n"), strings.Contains(inks, "1 0 0 0 K\n"), strings.Contains(inks, "0 1 0 0 k\n"), strings.Contains(inks, "0.99609375 0 0 rg\n")),
+			fmt.Sprint(strings.Contains(inks, "0.1 0.2 0.3 0.4 k\n"), strings.Contains(inks, "1 0 0 0 K\n"), strings.Contains(inks, "0 1 0 0 k\n"), strings.Contains(inks, "1 0 0 rg\n")),
 			"true true true true")
 		check("svg b17: a focal radius past r draws the shading from the larger circle inward (SVG 2 13.4.2)",
 			fmt.Sprint(strings.Contains(page(`<radialGradient id="g" fr="0.7"><stop offset="0" stop-color="black"/><stop offset="1" stop-color="white"/></radialGradient><rect width="200" height="200" fill="url(#g)"/>`), "/Coords [0.375 0.375 0.525146484375 0.375 0.375 0.375 ]")),
@@ -16735,12 +16793,12 @@ func main() {
 		}
 		rect := `<rect x="20" y="20" width="100" height="100" fill="#ff0000" filter="url(#f)"/>`
 		check("svg b19: feFlood replaces the element's paint with a vector fill",
-			fmt.Sprint(strings.Contains(ops(string(readable(b19raw(`<filter id="f"><feFlood flood-color="#00ff00"/></filter>`, rect)))), "0 0.99609375 0 rg|f"), " ",
+			fmt.Sprint(strings.Contains(ops(string(readable(b19raw(`<filter id="f"><feFlood flood-color="#00ff00"/></filter>`, rect)))), "0 1 0 rg|f"), " ",
 				pixel(`<filter id="f"><feFlood flood-color="#00ff00"/></filter>`, rect, 60, 60)), "true 0 255 0 a255")
 		check("svg b19: feOffset moves the vector content (30px, 10px) and keeps it a path",
 			fmt.Sprint(strings.Contains(string(readable(b19raw(`<filter id="f"><feOffset dx="30" dy="10"/></filter>`, rect))), "1 0 0 1 22.5 7.5 cm"), len(imagesOf(b19raw(`<filter id="f"><feOffset dx="30" dy="10"/></filter>`, rect)))), "true 0")
 		check("svg b19: a reference to no element ignores the filter chain (§5)",
-			ops(string(readable(b19raw(``, `<rect x="20" y="20" width="100" height="100" fill="#ff0000" filter="url(#none)"/>`)))), "0.99609375 0 0 rg|f")
+			ops(string(readable(b19raw(``, `<rect x="20" y="20" width="100" height="100" fill="#ff0000" filter="url(#none)"/>`)))), "1 0 0 rg|f")
 		check("svg b19: a filter with no primitive does not render the element (§9.3)",
 			pixel(`<filter id="f"/>`, rect, 60, 60), "0 0 0 a0")
 		check("svg b19: a zero-width filter region does not render it either (§8)",
@@ -16783,7 +16841,7 @@ func main() {
 			fmt.Sprint(bytes.Equal(t1, t2), island(t1, 10, 10) != "none" && island(t1, 10, 10) != "0 0 0 a0"), "true true")
 		html := nomeapi.New(nomeapi.NewConfig()).Render(`<style>@page{size:300px 300px;margin:0}body{margin:0}div{width:100px;height:100px;background:#ff0000;filter:url(#f)}</style><svg width="0" height="0" style="position:absolute"><filter id="f"><feFlood flood-color="#00ff00"/></filter></svg><div></div>`, nomeapi.Medium{Inline: 300 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64})
 		check("svg b19: an HTML element's filter: url(#f) runs the graph on its border box",
-			ops(string(readable(html))), "0 0.99609375 0 rg|f")
+			ops(string(readable(html))), "0 1 0 rg|f")
 	}
 
 	// D1148 production SVG assertions, independent of the XML/path laws.
@@ -16882,13 +16940,13 @@ func main() {
 		warm:=eng.Render(markup,medium);check("svg3: a warm engine produces identical document-local resources",fmt.Sprint(bytes.Equal(pdf,warm)),"true")
 		// Existing PDF RGB channels are Q8: channel 255 is 255/256.
 		red:=eng.Render(strings.Replace(markup,`color="blue"`,`color="red"`,1),medium)
-		check("svg3: inherited context paint changes the symbol variant",fmt.Sprint(bytes.Contains(readable(red),[]byte("0.99609375 0 0 rg"))),"true")
+		check("svg3: inherited context paint changes the symbol variant",fmt.Sprint(bytes.Contains(readable(red),[]byte("1 0 0 rg"))),"true")
 		check("svg3: reordered documents cannot poison parsed sources",fmt.Sprint(bytes.Equal(pdf,eng.Render(markup,medium))),"true")
 
         saved:=assets["assets/sprite.svg"]
         assets["assets/sprite.svg"]=strings.Replace(saved,"currentColor","yellow",1)
         revised:=eng.Render(markup,medium)
-        check("svg3: changed bytes invalidate a cached resource version",fmt.Sprint(bytes.Contains(readable(revised),[]byte("0.99609375 0.99609375 0 rg"))),"true")
+        check("svg3: changed bytes invalidate a cached resource version",fmt.Sprint(bytes.Contains(readable(revised),[]byte("1 1 0 rg"))),"true")
         assets["assets/sprite.svg"]=saved
         check("svg3: an earlier version remains an immutable cache entry",fmt.Sprint(bytes.Equal(pdf,eng.Render(markup,medium))),"true")
         pendingSVG=true
@@ -16902,7 +16960,7 @@ func main() {
 		local:=eng.Render(frame+`<svg width="200" height="100"><defs fill="green"><symbol id="p" viewBox="0 0 10 10"><rect width="10" height="10"/></symbol></defs><use href="#p" width="100" height="100" fill="red"/><use href="#p" x="100" width="100" height="100" fill="blue"/></svg>`,medium)
 		check("svg3: different inherited paints need separate symbol Forms",fmt.Sprint(bytes.Count(local,[]byte("/Subtype /Form"))),"3")
 		lp:=readable(local)
-		check("svg3: instances inherit use paint rather than defs ancestors",fmt.Sprint(bytes.Contains(lp,[]byte("0.99609375 0 0 rg"))&&bytes.Contains(lp,[]byte("0 0 0.99609375 rg"))),"true")
+		check("svg3: instances inherit use paint rather than defs ancestors",fmt.Sprint(bytes.Contains(lp,[]byte("1 0 0 rg"))&&bytes.Contains(lp,[]byte("0 0 1 rg"))),"true")
 		cycle:=eng.Render(frame+`<svg width="100" height="100"><defs><g id="a"><use href="#b"/><rect width="10" height="10"/></g><g id="b"><use href="#a"/></g></defs><use href="#a"/></svg>`,medium)
 		check("svg3: cyclic branches terminate and preserve valid siblings",fmt.Sprint(bytes.Count(readable(cycle),[]byte("\nf\n"))),"1")
 		ancestor:=eng.Render(frame+`<svg width="100" height="100"><g id="a"><rect width="10" height="10"/><use href="#a"/></g></svg>`,medium)
@@ -16936,20 +16994,20 @@ func main() {
         eng:=nomeapi.New(cfg);medium:=nomeapi.Medium{Inline:300*64,FirstRoom:200*64,NextRoom:200*64}
         frame:=`<style>body{margin:0}svg{display:block}@page{size:300px 200px;margin:0}</style>`
         for _,tc:=range []struct{name,css,markup,colour string}{
-            {"HTML ancestry","body .icon rect{fill:#ff0000}",`<svg class=icon width=80 height=40><rect width=80 height=40 fill=blue /></svg>`,"0.99609375 0 0 rg"},
-            {"inheritance from HTML","body{fill:#00ff00}",`<svg width=80 height=40><rect width=80 height=40 /></svg>`,"0 0.99609375 0 rg"},
-            {"presentation beats inheritance","body{fill:red}",`<svg width=80 height=40 fill=blue><rect width=80 height=40 /></svg>`,"0 0 0.99609375 rg"},
-            {"custom properties","body{--paint:#00ff00} svg rect{fill:var(--paint)}",`<svg width=80 height=40><rect width=80 height=40 /></svg>`,"0 0.99609375 0 rg"},
-            {"layer beats presentation","@layer a{rect{fill:#00ff00}}",`<svg width=80 height=40><rect width=80 height=40 fill=red /></svg>`,"0 0.99609375 0 rg"},
-            {"invalid computed paint unsets","body{fill:#00ff00} rect{fill:var(--missing)}",`<svg width=80 height=40><rect width=80 height=40 fill=red /></svg>`,"0 0.99609375 0 rg"},
-            {"stroke is a paint longhand","rect{fill:none;stroke:blue;stroke-width:2}",`<svg width=80 height=40><rect x=1 y=1 width=78 height=38 /></svg>`,"0 0 0.99609375 RG"},
-            {"inline important","rect{fill:red!important}",`<svg width=80 height=40><rect style="fill:#00ff00!important" width=80 height=40 /></svg>`,"0 0.99609375 0 rg"},
-            {"namespace URI aliases",`@namespace s "http://www.w3.org/2000/svg"; s|rect{fill:#00ff00}`,`<svg width=80 height=40><rect width=80 height=40 /></svg>`,"0 0.99609375 0 rg"},
-            {"default namespace",`@namespace "http://www.w3.org/1999/xhtml"; rect{fill:red} *|rect{stroke:blue}`,`<svg width=80 height=40><rect width=80 height=40 fill="#00ff00" /></svg>`,"0 0.99609375 0 rg"},
-            {"foreign type cache preserves case","linearGradient{fill:red} lineargradient{fill:blue} rect{fill:#00ff00} RECT{fill:red}",`<svg width=80 height=40><rect width=80 height=40 /></svg>`,"0 0.99609375 0 rg"},
-            {"foreign attribute case","[viewbox]{fill:red}[viewBox]{fill:#00ff00}",`<svg width=80 height=40 viewBox="0 0 80 40"><rect width=80 height=40 /></svg>`,"0 0.99609375 0 rg"},
-            {"attribute namespace",`@namespace x "http://www.w3.org/1999/xlink"; [href]{fill:red}[x|href]{fill:#00ff00}`,`<svg width=80 height=40><rect xlink:href="#r" width=80 height=40 /></svg>`,"0 0.99609375 0 rg"},
-            {"any attribute namespace",`[*|href]{fill:#00ff00}`,`<svg width=80 height=40><rect xlink:href="#r" width=80 height=40 /></svg>`,"0 0.99609375 0 rg"},
+            {"HTML ancestry","body .icon rect{fill:#ff0000}",`<svg class=icon width=80 height=40><rect width=80 height=40 fill=blue /></svg>`,"1 0 0 rg"},
+            {"inheritance from HTML","body{fill:#00ff00}",`<svg width=80 height=40><rect width=80 height=40 /></svg>`,"0 1 0 rg"},
+            {"presentation beats inheritance","body{fill:red}",`<svg width=80 height=40 fill=blue><rect width=80 height=40 /></svg>`,"0 0 1 rg"},
+            {"custom properties","body{--paint:#00ff00} svg rect{fill:var(--paint)}",`<svg width=80 height=40><rect width=80 height=40 /></svg>`,"0 1 0 rg"},
+            {"layer beats presentation","@layer a{rect{fill:#00ff00}}",`<svg width=80 height=40><rect width=80 height=40 fill=red /></svg>`,"0 1 0 rg"},
+            {"invalid computed paint unsets","body{fill:#00ff00} rect{fill:var(--missing)}",`<svg width=80 height=40><rect width=80 height=40 fill=red /></svg>`,"0 1 0 rg"},
+            {"stroke is a paint longhand","rect{fill:none;stroke:blue;stroke-width:2}",`<svg width=80 height=40><rect x=1 y=1 width=78 height=38 /></svg>`,"0 0 1 RG"},
+            {"inline important","rect{fill:red!important}",`<svg width=80 height=40><rect style="fill:#00ff00!important" width=80 height=40 /></svg>`,"0 1 0 rg"},
+            {"namespace URI aliases",`@namespace s "http://www.w3.org/2000/svg"; s|rect{fill:#00ff00}`,`<svg width=80 height=40><rect width=80 height=40 /></svg>`,"0 1 0 rg"},
+            {"default namespace",`@namespace "http://www.w3.org/1999/xhtml"; rect{fill:red} *|rect{stroke:blue}`,`<svg width=80 height=40><rect width=80 height=40 fill="#00ff00" /></svg>`,"0 1 0 rg"},
+            {"foreign type cache preserves case","linearGradient{fill:red} lineargradient{fill:blue} rect{fill:#00ff00} RECT{fill:red}",`<svg width=80 height=40><rect width=80 height=40 /></svg>`,"0 1 0 rg"},
+            {"foreign attribute case","[viewbox]{fill:red}[viewBox]{fill:#00ff00}",`<svg width=80 height=40 viewBox="0 0 80 40"><rect width=80 height=40 /></svg>`,"0 1 0 rg"},
+            {"attribute namespace",`@namespace x "http://www.w3.org/1999/xlink"; [href]{fill:red}[x|href]{fill:#00ff00}`,`<svg width=80 height=40><rect xlink:href="#r" width=80 height=40 /></svg>`,"0 1 0 rg"},
+            {"any attribute namespace",`[*|href]{fill:#00ff00}`,`<svg width=80 height=40><rect xlink:href="#r" width=80 height=40 /></svg>`,"0 1 0 rg"},
         } {
             pdf:=eng.Render(frame+`<style>`+tc.css+`</style>`+tc.markup,medium)
             check("svg4: "+tc.name,fmt.Sprint(bytes.Contains(readable(pdf),[]byte(tc.colour))),"true")
@@ -16961,13 +17019,13 @@ func main() {
         for _,b:=range bounds {if strings.Join(strings.Fields(string(b[1]))," ")=="-7.51171875 -7.51171875 67.51171875 37.51171875" {expandedBounds=true}}
         check("svg4: inline overflow keeps its conservative Form bounds",fmt.Sprint(expandedBounds),"true")
         linked:=eng.Render(frame+`<link rel=stylesheet href=theme.css><svg class=sheet width=80 height=40><rect width=80 height=40 /></svg>`,medium)
-        check("svg4: linked author sheet",fmt.Sprint(bytes.Contains(readable(linked),[]byte("0 0.99609375 0 rg"))),"true")
+        check("svg4: linked author sheet",fmt.Sprint(bytes.Contains(readable(linked),[]byte("0 1 0 rg"))),"true")
         d:=eng.Expand(frame+`<style>svg{width:120px;height:auto}rect{width:100%;height:100%;fill:blue}</style><svg id=t width=80 height=40 viewBox="0 0 2 1"><rect id="shape4" /></svg>`);d.Resolve(eng)
         pr:=eng.Project(d,medium);tp:=port.NewCells();pr.DisplayList(eng,d,0,tp)
         dimensions:="";for i:=int32(0);i<port.CellsLen(tp);i=displaylist.DlNext(tp,i){if displaylist.DlOp(tp,i)==displaylist.DlImage(){dimensions=fmt.Sprintf("%d %d",displaylist.DlImageW(tp,i),displaylist.DlImageH(tp,i))}}
         check("svg4: CSS width with viewBox auto height",dimensions,"7680 3840")
         check("svg4: CSS geometry declaration", d.Value(byID(d,"shape4"),"width")+" "+d.Value(byID(d,"shape4"),"height")+" "+d.Value(byID(d,"shape4"),"fill"),"100% 100% blue")
-        check("svg4: CSS geometry reaches paint",fmt.Sprint(bytes.Contains(readable(eng.Emit(pr,d)),[]byte("0 0 0.99609375 rg"))),"true")
+        check("svg4: CSS geometry reaches paint",fmt.Sprint(bytes.Contains(readable(eng.Emit(pr,d)),[]byte("0 0 1 rg"))),"true")
     }
 
     // SVG Slice 5: every consumer uses the same resolved vector asset contract.
@@ -17272,7 +17330,7 @@ func main() {
         patternTextStroke9:=render9(pattern9,`<text font-family="A" font-size="40" x="20" y="80" fill="none" stroke="url(#p)" stroke-width="3">Tile</text>`)
         check("svg9: patterned glyph strokes remain vector",fmt.Sprint(bytes.Contains(patternTextStroke9,[]byte("/PatternType 1"))&&bytes.Contains(patternTextStroke9,[]byte("3 Tr"))&&bytes.Contains(patternTextStroke9,[]byte("S\n"))&&bytes.Contains(patternTextStroke9,[]byte("/Subtype /Image"))==false),"true")
         circleResource9:=render9(`<pattern id="p" width="32" height="24" patternUnits="userSpaceOnUse" viewBox="0 0 20 10" preserveAspectRatio="none"><circle cx="15" cy="5" r="4" fill="yellow"/></pattern>`,`<rect width="240" height="160" fill="url(#p)"/>`)
-        check("svg9: enlarged pattern viewport retains small circles",fmt.Sprint(bytes.Contains(circleResource9,[]byte(" c\n"))&&bytes.Contains(circleResource9,[]byte("0.99609375 0.99609375 0 rg"))),"true")
+        check("svg9: enlarged pattern viewport retains small circles",fmt.Sprint(bytes.Contains(circleResource9,[]byte(" c\n"))&&bytes.Contains(circleResource9,[]byte("1 1 0 rg"))),"true")
 
 
     }
@@ -17473,7 +17531,7 @@ func main() {
         semantic12:=points(`<math><semantics><mi>x</mi><annotation><mi>y</mi></annotation></semantics></math>`)
         check("math12: semantics suppresses annotation paint",fmt.Sprint(len(semantic12[3354])==1&&len(semantic12[3355])==0),"true")
         error12:=render(`<math><merror><mtext>error</mtext></merror></math>`)
-        check("math12: error boxes paint red frame and light yellow background",fmt.Sprint(bytes.Contains(error12,[]byte("0.99609375 0 0 rg"))&&bytes.Contains(error12,[]byte("0.99609375 0.99609375 0.875 rg"))),"true")
+        check("math12: error boxes paint red frame and light yellow background",fmt.Sprint(bytes.Contains(error12,[]byte("1 0 0 rg"))&&bytes.Contains(error12,[]byte("1 1 0.8784 rg"))),"true")
         brackets12:=points(`<math><mrow><mo>(</mo><mspace width="1em" height="6em" depth="2em"/><mo>)</mo></mrow></math>`)
         check("math12: vertical assemblies include bottom extenders and top",fmt.Sprint(len(brackets12[4862])==1&&len(brackets12[4861])>1&&len(brackets12[4860])==1&&len(brackets12[4865])==1&&len(brackets12[4864])>1&&len(brackets12[4863])==1),"true")
         arrow12:=points(`<math><mover accent=true><mspace width="8em" height="1em"/><mo>←</mo></mover></math>`)
@@ -17499,7 +17557,7 @@ func main() {
         plainTable12:=meta(eng,frame,`<math id=q><mtable><mtr><mtd><mn>1</mn></mtd></mtr></mtable></math>`)
         framedTable12:=meta(eng,frame,`<math id=q><mtable style="border:2px solid blue"><mtr><mtd><mn>1</mn></mtd></mtr></mtable></math>`)
         check("math12: CSS table frames contribute border box geometry",fmt.Sprint(framedTable12[1]-plainTable12[1],framedTable12[2]-plainTable12[2]),"256 256")
-        check("math12: merror author colors override UA paint",fmt.Sprint(!bytes.Contains(render(`<math><merror style="border:0;background:transparent"><mi>x</mi></merror></math>`),[]byte("0.99609375 0.99609375 0.875 rg"))),"true")
+        check("math12: merror author colors override UA paint",fmt.Sprint(!bytes.Contains(render(`<math><merror style="border:0;background:transparent"><mi>x</mi></merror></math>`),[]byte("1 1 0.8784 rg"))),"true")
         spacing12:=meta(eng,frame,`<math id=q><mtable style="border-spacing:2px 3px"><mtr><mtd><mn>1</mn></mtd></mtr></mtable></math>`)
         check("math12: CSS table spacing includes both outer edges",fmt.Sprint(spacing12[1]-plainTable12[1],spacing12[2]-plainTable12[2]),"256 384")
         check("math12: embellished fence shares the row stretch constraint",fmt.Sprint(points(`<math><mrow><mo>(</mo></mrow><mspace width="1em" height="6em" depth="2em"/><mo>)</mo></math>`)),fmt.Sprint(brackets12))
@@ -19874,7 +19932,7 @@ func main() {
         for _,color:=range colors{good:=true;for j,v:=range r.RGB{d:=color[j]-v;if d<0{d=-d};if d>2{good=false}};if good{found=true}}
         check("CSS filters: native color "+r.Name,fmt.Sprint(found),"true")
       }
-      for _,r:=range []struct{css,token string}{{"opacity(.5)","/ca 0.5"},{"drop-shadow(20px 20px black)","/SMask"}}{
+      for _,r:=range []struct{css,token string}{{"opacity(.5)","/ca 0.502"},{"drop-shadow(20px 20px black)","/SMask"}}{
         pdf:=inflated(eng.Render(frame+`<div style="width:80px;height:40px;background:rgb(200,80,40);filter:`+r.css+`">Native foreground</div>`,nomeapi.Medium{Inline:240*64,FirstRoom:180*64,NextRoom:180*64}));check("CSS filters: effect reaches PDF "+r.css,fmt.Sprint(bytes.Contains(pdf,[]byte(r.token))),"true")
       }
     }

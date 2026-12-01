@@ -123,7 +123,7 @@ public static class Pdfgradient {
             int i = 0;
             while (i < 3) {
                 int c = ((color + 16777216) / div) % 256;
-                Pdfwrite.PwReal(@out, Vectorpath.VpDiv(((long) c) * ((long) 65536), (long) 255), 16);
+                Pdfwrite.PwChannel(@out, c);
                 PgWord(@out, 1);
                 div = div / 256;
                 i += 1;

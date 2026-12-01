@@ -80,17 +80,9 @@ public static class Pdfsvgstate {
                     PsWord(@out, 6);
                     Pdfwrite.PwInt(@out, a);
                     PsWord(@out, 7);
-                    if (a == 255) {
-                        Pdfwrite.PwInt(@out, 1);
-                    } else {
-                        Pdfwrite.PwReal(@out, a, 8);
-                    }
+                    Pdfwrite.PwChannel(@out, a);
                     PsWord(@out, 8);
-                    if (a == 255) {
-                        Pdfwrite.PwInt(@out, 1);
-                    } else {
-                        Pdfwrite.PwReal(@out, a, 8);
-                    }
+                    Pdfwrite.PwChannel(@out, a);
                     PsWord(@out, 9);
                     nome.Port.CellsPush(alphas, a);
                 }

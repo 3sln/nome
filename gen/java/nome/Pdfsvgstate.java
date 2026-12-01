@@ -80,17 +80,9 @@ public final class Pdfsvgstate {
                     psWord(out, 6);
                     Pdfwrite.pwInt(out, a);
                     psWord(out, 7);
-                    if (a == 255) {
-                        Pdfwrite.pwInt(out, 1);
-                    } else {
-                        Pdfwrite.pwReal(out, a, 8);
-                    }
+                    Pdfwrite.pwChannel(out, a);
                     psWord(out, 8);
-                    if (a == 255) {
-                        Pdfwrite.pwInt(out, 1);
-                    } else {
-                        Pdfwrite.pwReal(out, a, 8);
-                    }
+                    Pdfwrite.pwChannel(out, a);
                     psWord(out, 9);
                     nome.Port.cellsPush(alphas, a);
                 }

@@ -64,24 +64,13 @@ pub(crate) fn pd_op2(mut out: &mut crate::port::Cells, a: i32, b: i32) -> i32 {
     pd_nl(out);
     return 0;
 }
-pub fn pd_byte_shift() -> i32 {
-    return 8;
-}
 pub(crate) fn pd_channel(mut out: &mut crate::port::Cells, b: i32) -> i32 {
-    // One channel as a number from nought to one. A BYTE OVER 256 AND
-    // NOT OVER 255, which is a choice and not a slip: `pw-real` writes
-    // `v / 2^shift` exactly, and a shift of eight makes every byte an
-    // exact decimal -- 128 is `0.5`, 1 is `0.00390625`. Over 255 the
-    // value would be a repeating fraction that has to be rounded, and
-    // the difference at the top of the range is one part in 256.
-    // 
-    // SO 255 IS WRITTEN AS `0.99609375` AND NOT AS `1`, and that is the
-    // cost of the choice, stated: white is very slightly off-white. The
-    // alternative is rounding every other value instead, which trades an
-    // exact writer for a pretty one -- and P5.7's colour management is
-    // where a real answer belongs, because it has a profile to be exact
-    // WITH RESPECT TO.
-    pw_real(out, b, pd_byte_shift());
+    // One channel as a number from nought to one: the byte OVER 255,
+    // so 255 is `1` and white is white (D1408; `pw-channel` says how it
+    // rounds and why every byte comes back). Until D1408 it was over
+    // 256, exact decimals and a full channel `0.99609375`, one level
+    // short of a picture of the same colour.
+    pw_channel(out, b);
     return 0;
 }
 pub(crate) fn pd_low(v: i32) -> i32 {
@@ -2422,9 +2411,9 @@ pub(crate) fn pd_resources_reg(mut out: &mut crate::port::Cells, fonts: &mut cra
             } else {
                 pd_state_name(out, a);
                 pw_space(out);
-                // `/A128 << /ca 0.5 >>` -- the alpha over 256, by
-                // the same exact-decimal rule as a colour channel
-                // (D842), so 128 is `0.5` exactly.
+                // `/A128 << /ca 0.502 >>` -- the alpha over 255, by
+                // the same rule as a colour channel (D1408), so an
+                // alpha of 255 would be `1`.
                 pw_dict_open(out);
                 pw_space(out);
                 pd_n_ca(out);

@@ -94,7 +94,7 @@
                                   pr-colour-plane pr-alpha-plane
                                   pr-has-alpha pr-idat pr-colour pr-depth
                                   pr-interlace]]
-            [nome.pdfwrite :refer [pw-lu pw-real pw-int pw-begin pw-open
+            [nome.pdfwrite :refer [pw-lu pw-real pw-channel pw-int pw-begin pw-open
                                    pw-close pw-ref pw-dict-open pw-dict-close
                                    pw-array-open pw-array-close pw-space
                                    pw-line pw-stream pw-xref pw-trailer
@@ -154,23 +154,13 @@
 ;; opaque word which this module is the first to look inside, so the packing is
 ;; named here as well as where it is filled: `0xAARRGGBB`.
 
-(defn ^:pub ^I32 pd-byte-shift [] (return 8))
-
 (defn ^I32 pd-channel [^:mut ^Cells out ^I32 b]
-  (comment "One channel as a number from nought to one. A BYTE OVER 256 AND")
-  (comment "NOT OVER 255, which is a choice and not a slip: `pw-real` writes")
-  (comment "`v / 2^shift` exactly, and a shift of eight makes every byte an")
-  (comment "exact decimal -- 128 is `0.5`, 1 is `0.00390625`. Over 255 the")
-  (comment "value would be a repeating fraction that has to be rounded, and")
-  (comment "the difference at the top of the range is one part in 256.")
-  (comment "")
-  (comment "SO 255 IS WRITTEN AS `0.99609375` AND NOT AS `1`, and that is the")
-  (comment "cost of the choice, stated: white is very slightly off-white. The")
-  (comment "alternative is rounding every other value instead, which trades an")
-  (comment "exact writer for a pretty one -- and P5.7's colour management is")
-  (comment "where a real answer belongs, because it has a profile to be exact")
-  (comment "WITH RESPECT TO.")
-  (pw-real out b (pd-byte-shift))
+  (comment "One channel as a number from nought to one: the byte OVER 255,")
+  (comment "so 255 is `1` and white is white (D1408; `pw-channel` says how it")
+  (comment "rounds and why every byte comes back). Until D1408 it was over")
+  (comment "256, exact decimals and a full channel `0.99609375`, one level")
+  (comment "short of a picture of the same colour.")
+  (pw-channel out b)
   (return 0))
 
 (defn ^I32 pd-low [^I32 v]
@@ -2078,9 +2068,9 @@
                     (if (< a 0) (pd-page-mask-state out a xobjects)
                     (do (pd-state-name out a)
                     (pw-space out)
-                    (comment "`/A128 << /ca 0.5 >>` -- the alpha over 256, by")
-                    (comment "the same exact-decimal rule as a colour channel")
-                    (comment "(D842), so 128 is `0.5` exactly.")
+                    (comment "`/A128 << /ca 0.502 >>` -- the alpha over 255, by")
+                    (comment "the same rule as a colour channel (D1408), so an")
+                    (comment "alpha of 255 would be `1`.")
                     (pw-dict-open out)
                     (pw-space out)
                     (pd-n-ca out)

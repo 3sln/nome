@@ -1,0 +1,7 @@
+# D1408 mutants, docs/research/data/d1408/mutate.py (each alone, gate run, source restored); 6 of 6 RED
+M1 pw-channel truncates instead of rounding (bb unit): RED -- TestAColourIsThreeChannelsOverTwoHundredAndFiftyFive, TestEveryChannelByteComesBack
+M2 pw-channel stops at three places (bb unit): RED -- TestEveryChannelByteComesBack
+M3 pd-channel over 256: RED (rc 1) D1408: white is `1 1 1 rg` | D1408: full red is `1 0 0 rg` | D1408: a byte between is over 255 to four places | D1408: an alpha byte is over 255 in /ca | D1408: Poppler draws a solid fill as the same pixel as a PNG of its colour
+M5 gradient stop 16.16: RED (rc 1) svg b17: a linearRGB gradient samples its stops in linear light
+M6 acroform DA over 256: RED (rc 1) D1408: a field's /DA colour is over 255
+M4 svg state alpha over 256 (pw-real a 8; bb engine D1408): RED -- D1408: an SVG paint's alpha is over 255 too (mutate.py now refers pw-real for it; a first run without that failed to emit and is not counted)

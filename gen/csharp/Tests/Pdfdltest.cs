@@ -211,7 +211,7 @@ public static class Pdfdltest {
         nome.Port.AssertEq(nome.Port.CellsAt(out2, nome.Port.CellsLen(out2) - 2), 42, "and the extra byte is a star");
     }
     [Xunit.Fact]
-    public static void TestAColourIsThreeChannelsOverTwoHundredAndFiftySix() {
+    public static void TestAColourIsThreeChannelsOverTwoHundredAndFiftyFive() {
         nome.Port.Cells path = nome.Port.NewCells();
         nome.Port.Cells tape = nome.Port.NewCells();
         nome.Port.Cells @out = nome.Port.NewCells();
@@ -220,27 +220,7 @@ public static class Pdfdltest {
         // Red at half, green at nought, blue whole: 0x80_00_FF.
         Displaylist.DlPutFill(tape, Raster.RaNonzero(), 0, Opaque(8388863), path);
         Pdfdl.PdOps(tape, 128, nome.Port.NewCells(), 0, 0, nome.Port.NewCells(), @out, nome.Port.NewCells(), nome.Port.NewCells(), 0, nome.Port.NewCells());
-        // `0.5 0 0.99609375 rg`
-        PushAscii(want, 48);
-        PushAscii(want, 46);
-        PushAscii(want, 53);
-        PushAscii(want, 32);
-        PushAscii(want, 48);
-        PushAscii(want, 32);
-        PushAscii(want, 48);
-        PushAscii(want, 46);
-        PushAscii(want, 57);
-        PushAscii(want, 57);
-        PushAscii(want, 54);
-        PushAscii(want, 48);
-        PushAscii(want, 57);
-        PushAscii(want, 51);
-        PushAscii(want, 55);
-        PushAscii(want, 53);
-        PushAscii(want, 32);
-        PushAscii(want, 114);
-        PushAscii(want, 103);
-        PushAscii(want, 10);
+        PushText(want, nome.Port.TextBlob("0.502 0 1 rg\n"));
         int i = 0;
         int m = nome.Port.CellsLen(want);
         nome.Port.Cells head = nome.Port.NewCells();
@@ -248,8 +228,75 @@ public static class Pdfdltest {
             nome.Port.CellsPush(head, nome.Port.CellsAt(@out, i));
             i += 1;
         }
-        nome.Port.AssertEq(SameBytes(head, want), -1, "half a byte is `0.5` and a whole one is `0.99609375`");
-        nome.Port.AssertEq(Pdfdl.PdByteShift(), 8, "because the shift is eight and not 255");
+        nome.Port.AssertEq(SameBytes(head, want), -1, "128 is `0.502` and 255 is `1`");
+    }
+    [Xunit.Fact]
+    public static void TestEveryChannelByteComesBack() {
+        int b = 0;
+        int bad = -1;
+        int spelt = -1;
+        while (b < 256) {
+            nome.Port.Cells @out = nome.Port.NewCells();
+            Pdfwrite.PwChannel(@out, b);
+            int width = nome.Port.CellsLen(@out);
+            int n = 0;
+            int k = 2;
+            if (width == 1) {
+                if (nome.Port.CellsAt(@out, 0) == 49) {
+                    n = 10000;
+                }
+                if ((nome.Port.CellsAt(@out, 0) != 48) && (nome.Port.CellsAt(@out, 0) != 49)) {
+                    spelt = b;
+                }
+            } else {
+                if ((nome.Port.CellsAt(@out, 0) != 48) || (nome.Port.CellsAt(@out, 1) != 46)) {
+                    spelt = b;
+                }
+                if ((width < 3) || (width > 6)) {
+                    spelt = b;
+                }
+                if (nome.Port.CellsAt(@out, width - 1) == 48) {
+                    spelt = b;
+                }
+                while (k < 6) {
+                    n *= 10;
+                    if (k < width) {
+                        n += nome.Port.CellsAt(@out, k) - 48;
+                    }
+                    k += 1;
+                }
+            }
+            // The writer's bound, |n - b * 10^4 / 255| <= 1/2, in whole
+            // numbers: |n * 510 - b * 20000| <= 255. That is 0.01275 of a
+            // level, so round(n * 255 / 10^4) is b with room to spare.
+            int d = (n * 510) - (b * 20000);
+            if ((d > 255) || (d < -255)) {
+                bad = b;
+            }
+            if ((b > 0) && (b < 255)) {
+                if ((n == 0) || (n == 10000)) {
+                    bad = b;
+                }
+            }
+            b += 1;
+        }
+        nome.Port.AssertEq(bad, -1, "every byte written within 0.00005 of b / 255, so it comes back");
+        nome.Port.AssertEq(spelt, -1, "`0`, `1`, or `0.` and at most four digits, no trailing zero");
+        nome.Port.Cells zero = nome.Port.NewCells();
+        nome.Port.Cells one = nome.Port.NewCells();
+        nome.Port.Cells low = nome.Port.NewCells();
+        nome.Port.Cells want0 = nome.Port.NewCells();
+        nome.Port.Cells want1 = nome.Port.NewCells();
+        nome.Port.Cells wantl = nome.Port.NewCells();
+        Pdfwrite.PwChannel(zero, 0);
+        Pdfwrite.PwChannel(one, 255);
+        Pdfwrite.PwChannel(low, 1);
+        PushText(want0, nome.Port.TextBlob("0"));
+        PushText(want1, nome.Port.TextBlob("1"));
+        PushText(wantl, nome.Port.TextBlob("0.0039"));
+        nome.Port.AssertEq(SameBytes(zero, want0), -1, "nought is `0`");
+        nome.Port.AssertEq(SameBytes(one, want1), -1, "255 is `1`, white is white");
+        nome.Port.AssertEq(SameBytes(low, wantl), -1, "1 is `0.0039`");
     }
     [Xunit.Fact]
     public static void TestARingOfAnyLengthIsOneSubpath() {
@@ -362,7 +409,7 @@ public static class Pdfdltest {
         // 1024 layout units is sixteen pixels and twelve PDF units; 40 is
         // 0x28 and 65 is 0x41. AND `ET` CLOSES IT, which §9.4 requires:
         // `text objects shall not be nested`.
-        PushText(want, nome.Port.TextBlob("0.5 0.99609375 0 rg\nBT\n/F0 12 Tf\n1 0 0 1 0.75 0.75 Tm[<0028>]TJ\n1 0 0 1 1.5 0.75 Tm[<0041>]TJ\nET\n"));
+        PushText(want, nome.Port.TextBlob("0.502 1 0 rg\nBT\n/F0 12 Tf\n1 0 0 1 0.75 0.75 Tm[<0028>]TJ\n1 0 0 1 1.5 0.75 Tm[<0041>]TJ\nET\n"));
         nome.Port.AssertEq(SameBytes(@out, want), -1, "the colour, `BT`, the font, a matrix and an array a glyph, `ET`");
     }
     [Xunit.Fact]
@@ -976,17 +1023,8 @@ public static class Pdfdltest {
         // Opaque red: `0xFFFF0000`, which is -65536.
         Displaylist.DlPutFill(tape, Raster.RaNonzero(), 0, 0 - 65536, path);
         Pdfdl.PdOps(tape, 128, nome.Port.NewCells(), 0, 0, nome.Port.NewCells(), @out, nome.Port.NewCells(), nome.Port.NewCells(), 0, nome.Port.NewCells());
-        // `0.99609375 0 0 rg`
-        nome.Port.CellsPush(want, 48);
-        nome.Port.CellsPush(want, 46);
-        nome.Port.CellsPush(want, 57);
-        nome.Port.CellsPush(want, 57);
-        nome.Port.CellsPush(want, 54);
-        nome.Port.CellsPush(want, 48);
-        nome.Port.CellsPush(want, 57);
-        nome.Port.CellsPush(want, 51);
-        nome.Port.CellsPush(want, 55);
-        nome.Port.CellsPush(want, 53);
+        // `1 0 0 rg`
+        nome.Port.CellsPush(want, 49);
         nome.Port.CellsPush(want, 32);
         nome.Port.CellsPush(want, 48);
         nome.Port.CellsPush(want, 32);
@@ -1013,16 +1051,7 @@ public static class Pdfdltest {
         nome.Port.CellsDrop(want, 0);
         int c = 0;
         while (c < 3) {
-            nome.Port.CellsPush(want, 48);
-            nome.Port.CellsPush(want, 46);
-            nome.Port.CellsPush(want, 57);
-            nome.Port.CellsPush(want, 57);
-            nome.Port.CellsPush(want, 54);
-            nome.Port.CellsPush(want, 48);
-            nome.Port.CellsPush(want, 57);
-            nome.Port.CellsPush(want, 51);
-            nome.Port.CellsPush(want, 55);
-            nome.Port.CellsPush(want, 53);
+            nome.Port.CellsPush(want, 49);
             nome.Port.CellsPush(want, 32);
             c += 1;
         }
