@@ -8153,11 +8153,15 @@
   (comment "is not its `first` has no start edges and spacing.")
   (let [^:mut ^I32 frame (bl-table-frame model box rh head-count body-end nr sy)]
     (if (== (bl-table-sliced brk box) 0) (return frame))
-    (if (== first 0)
+    (comment "EXCEPT BESIDE A REPEATED HEADER (D1420, css-tables-3 6.2: \"when")
+    (comment "the header rows are being repeated, user agents must leave room")
+    (comment "and if needed render the table top border\"; the footer and the")
+    (comment "bottom border likewise).")
+    (if (and (== first 0) (== head-count 0))
       (set frame (- frame (+ (bm-at model box (bm-edges-block-start)) sy))))
     (comment "AND ONE THAT IS NOT ITS LAST no end edges, nor the spacing after")
     (comment "its last row, which every caller adds to the frame.")
-    (if (== last 0)
+    (if (and (== last 0) (== body-end nr))
       (set frame (- frame (+ (bm-at model box (bm-edges-block-end)) sy))))
     (return frame)))
 
@@ -8180,7 +8184,7 @@
         ^I32 ebe (bm-at model box (bm-edges-block-end))
         ^:mut ^I32 header (+ (bm-at model box (bm-edges-block-start)) sy)
         ^:mut ^I32 footer ebe ^:mut ^I32 r start]
-    (if (and (== sliced 1) (== first 0)) (set header 0))
+    (if (and (== sliced 1) (and (== first 0) (== head-count 0))) (set header 0))
     (if (> head-count 0)
       (set header (+ header (+ (bl-table-span rh 0 head-count sy) sy))))
     (if (> foot-count 0)
@@ -8199,7 +8203,7 @@
           (set r end))))
     (tp-fragments rows header footer room next-room fill)
     (let [^I32 whole (cells-at ends (tp-rows fill 0))]
-      (if (or (== sliced 0) (or (>= whole nr) (== ebe 0)))
+      (if (or (== sliced 0) (or (>= whole nr) (or (== ebe 0) (> foot-count 0))))
         (return whole))
       (cells-drop fill 0)
       (tp-fragments rows header (- footer ebe) room next-room fill)
@@ -8302,7 +8306,7 @@
     (comment "D1402: A SLICED TABLE'S CONTINUATION starts at its first row,")
     (comment "its start edges and outer spacing left on its first fragment.")
     (if (> from 0) (set tfirst 0))
-    (if (and (== sliced 1) (== tfirst 0))
+    (if (and (== sliced 1) (and (== tfirst 0) (== head-count 0)))
       (do (set top0 0) (set cursor 0)))
     (comment "B1 (D1296): a token past `bl-split-base` resumes INSIDE a row.")
     (if (>= from (bl-split-base))
@@ -8594,12 +8598,14 @@
           (set ri (+ ri 1))))
       (set attached (+ attached (bl-table-columns frags links results kidbuf boxes kids model box
                                                    eis top0 (- cursor (+ top0 sy)) mode)))
-      (let [^:mut ^I32 outgoing (fr-complete)]
+      (let [^:mut ^I32 outgoing (fr-complete) ^:mut ^I32 send sliced]
+        (comment "A REPEATED FOOTER KEEPS THE END EDGES (D1420, css-tables-3 6.2).")
+        (if (< body-end nr) (set send 0))
         (if (< stop body-end) (set outgoing stop))
         (if (== splitstop 1) (set outgoing (+ (bl-split-base) split)))
         (if (== splitstop 1) (if (>= bcut 0) (set outgoing (+ (bl-split-base) bcut))))
         (let [^I32 table-span (bl-flush links kidbuf grid-mark frags facts box isize)
-            ^I32 tsize (bl-table-size cursor ebe sy sliced outgoing)
+            ^I32 tsize (bl-table-size cursor ebe sy send outgoing)
             ^I32 table-fragment (bl-fragment model facts frags box isize tsize mode table-span attached
                             (fr-no-baseline) (fr-no-baseline) outgoing)]
         (br-set results table-fragment 0 0 0) (return table-fragment))))))

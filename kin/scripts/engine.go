@@ -1356,6 +1356,76 @@ func main() {
             fmt.Sprint(glyphs(`<select size=2><option>Pear<option>Plum<option>Lime</select>`)),"8")
     }
 
+    // D1420 (P8.1): TEXT CONTROLS ON A LINE AND IN ATOMIC ITEMS. Runs are
+    // glyph runs `size@y` (px, the run's baseline); boxes are the bounding
+    // boxes of one fill colour (px). Derivations beside each row.
+    {
+        e:=nomeapi.New(nomeapi.NewConfig())
+        med:=nomeapi.Medium{Inline:25600,FirstRoom:1280000,NextRoom:1280000,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
+        tape:=func(body string, m nomeapi.Medium, page int32) *port.Cells {
+            d:=e.Expand(`<!doctype html><style>body{margin:0}p{margin:0}</style>`+body);d.Resolve(e);pr:=e.Project(d,m);t:=port.NewCells();pr.DisplayList(e,d,page,t);return t
+        }
+        runs:=func(body string) string {
+            t:=tape(body,med,0);var out []string
+            for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
+                if op:=displaylist.DlOp(t,a);(op==displaylist.DlGlyphs()||op==29)&&displaylist.DlGlyphCount(t,a)>0 {
+                    out=append(out,fmt.Sprintf("%g@%g",float64(displaylist.DlGlyphSize(t,a))/64,float64(displaylist.DlGlyphY(t,a,0))/64))
+                }
+            };return strings.Join(out," ")
+        }
+        fills:=func(t *port.Cells, colour int32) string {
+            var out []string
+            for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
+                if displaylist.DlOp(t,a)!=displaylist.DlFill() || displaylist.DlFillColour(t,a)!=colour {continue}
+                p:=displaylist.DlFillPathAt(t,a);n:=port.CellsAt(t,p+1);y0:=port.CellsAt(t,p+3);y1:=y0
+                for k:=int32(1);k<n;k++ {y:=port.CellsAt(t,p+3+k*2);if y<y0 {y0=y};if y>y1 {y1=y}}
+                out=append(out,fmt.Sprintf("%g+%g",float64(y0)/64,float64(y1-y0)/64))
+            };sort.Strings(out);return strings.Join(out," ")
+        }
+        // css-cascade-5 7.3: a CSS-wide keyword in a shorthand is every
+        // longhand's. `font: inherit` beats the form sheet's 13.333px and
+        // an author `font: 10px` alike (HEAD: 13.3333, 10).
+        check("D1420 font: inherit reaches the longhands, on a control and a span",
+            runs(`<div style="font-size:20px"><input value=Ab style="font:inherit;border:0;padding:0"></div>`)+" | "+
+            runs(`<style>.a{font:10px sans-serif}</style><div style="font-size:20px"><span class=a style="font:inherit">Ab</span></div>`),
+            "20@18 | 20@17.828125")
+        check("D1420 and background: inherit too (the inner box blue, not red)",
+            fills(tape(`<style>.a{background:#f00}</style><div style="background:#00f"><div class=a style="background:inherit;height:5px"></div></div>`,med,0),-65536),"")
+        // css-align-3 9.1: only a scroll container sits on its bottom margin
+        // edge; HTML 15.5's `overflow: clip` input and select are on their
+        // value's baseline, so `x` and the value share one (HEAD: x at the
+        // bottom edge, 46 for the content-box input, 40 for the border-box
+        // select; their values centred at 3+(40-14.89)/2+11.77 = 27.61 and
+        // 1+(38-14.89)/2+11.77 = 24.61).
+        check("D1420 a label beside a text input or select is on its value's baseline",
+            runs(`<p>x<input value=Ab style="height:40px"></p>`)+" | "+runs(`<p>x<select style="height:40px"><option>Ab</select></p>`),
+            "16@27.609375 13.328125@27.609375 | 16@24.609375 13.328125@24.609375")
+        check("D1420 but an overflow: hidden inline-block is still on its bottom edge (control)",
+            runs(`<p>x<span style="display:inline-block;overflow:hidden;height:40px">Ab</span></p>`),"16@40 16@14.265625")
+        // css-ui-4 `field-sizing: fixed`: an empty text input is a filled
+        // one's size, 2+1 edges each side about its 1.125em = 15px minimum
+        // (the 14.89px line is less), 21, and 40+6 with `height: 40px`
+        // (HEAD: 14.89 on a line, its height ignored).
+        check("D1420 an empty text input is as tall as a filled one, on a line and as a flex item",
+            fills(tape(`<p><input style="background:#0f0"></p><p><input value=Ab style="background:#0f0"></p><div style="display:flex;align-items:start"><input style="background:#0f0"></div>`,med,0),-16711936)+" | "+
+            fills(tape(`<p><input style="height:40px;background:#0f0"></p>`,med,0),-16711936),
+            "0+21 21+21 42+21 | 0+46")
+        // css-tables-3 6.2: a repeated header keeps room for the table's
+        // top border. Room 100px, a 4px top border, a 20px header and 20px
+        // rows: page 2 holds 4+20+3*20 = 84, a fourth row would be 104 (HEAD
+        // dropped the border on the continuation: 20+4*20 = 100, four rows).
+        tb:=`<table style="border-spacing:0;border-top:4px solid #f00"><thead><tr><td style="padding:0;height:20px"></td></tr></thead><tbody>`+strings.Repeat(`<tr><td style="padding:0;height:20px;background:#00f"></td></tr>`,8)+`</tbody></table>`
+        small:=nomeapi.Medium{Inline:25600,FirstRoom:6400,NextRoom:6400,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
+        check("D1420 a table's continuation with a repeated header keeps its top border's room",
+            fmt.Sprint(strings.Count(fills(tape(tb,small,1),-16776961),"+")," ",fills(tape(tb,small,1),-65536)),"3 0+4")
+        // And a repeated footer its bottom border's: page 1 holds 3*20+20+4
+        // = 84 (HEAD kept no end edge on a fragment that does not end the
+        // table: 4*20+20 = 100, four rows).
+        tf:=`<table style="border-spacing:0;border-bottom:4px solid #f00"><tfoot><tr><td style="padding:0;height:20px"></td></tr></tfoot><tbody>`+strings.Repeat(`<tr><td style="padding:0;height:20px;background:#00f"></td></tr>`,8)+`</tbody></table>`
+        check("D1420 and a repeated footer keeps its bottom border's",
+            fmt.Sprint(strings.Count(fills(tape(tf,small,0),-16776961),"+")),"3")
+    }
+
     // D1220: inline-block sizing. CSS 2.1 10.6.6 / 10.8.1 -- an empty
     // inline-block takes its own height (within min/max-height, box-sizing
     // honoured) and, having no line boxes, sits on its bottom margin edge;

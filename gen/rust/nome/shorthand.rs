@@ -1557,20 +1557,18 @@ pub(crate) fn one_decl(mut rules: &mut crate::port::Cells, mut decls: &mut crate
         drop_decl(rules, decls, d);
         return pending_head;
     }
-    if (prop == prop_border()) || (prop == prop_outline()) {
-        if decl_wide(b, toks, from, to, prop) >= 0 {
-            let name_wide: i32 = decl_at(decls, d, df_name());
-            let importance_wide: i32 = decl_at(decls, d, df_important());
-            let mut wide_side: i32 = n - 1;
-            let mut wide_head: i32 = -1;
-            while wide_side >= 0 {
-                let wide_property: i32 = longhand_at(prop, wide_side);
-                wide_head = insert_decl(rules, decls, d, name_wide, from, to, importance_wide, wide_property);
-                wide_side -= 1;
-            }
-            drop_decl(rules, decls, d);
-            return wide_head;
+    if decl_wide(b, toks, from, to, prop) >= 0 {
+        let name_wide: i32 = decl_at(decls, d, df_name());
+        let importance_wide: i32 = decl_at(decls, d, df_important());
+        let mut wide_side: i32 = n - 1;
+        let mut wide_head: i32 = -1;
+        while wide_side >= 0 {
+            let wide_property: i32 = longhand_at(prop, wide_side);
+            wide_head = insert_decl(rules, decls, d, name_wide, from, to, importance_wide, wide_property);
+            wide_side -= 1;
         }
+        drop_decl(rules, decls, d);
+        return wide_head;
     }
     let shape: i32 = shape_of(prop);
     if shape == 0 {

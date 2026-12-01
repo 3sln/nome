@@ -1,0 +1,131 @@
+{
+ "baseline": "484c01b9205cc1409517b04c198a20ce71ca3972",
+ "after": "D1420 rebased on it",
+ "hosts": [
+  "go",
+  "rust",
+  "java",
+  "csharp"
+ ],
+ "inputs": 1506,
+ "four_hosts_agree": true,
+ "changed": 38,
+ "changes": {
+  "test/acceptance/forminput/case-04.html": [
+   "empty-control"
+  ],
+  "test/acceptance/forminput/case-36.html": [
+   "empty-control"
+  ],
+  "test/acceptance/invoice-multipage.html": [
+   "table-edges"
+  ],
+  "test/acceptance/report-audit.html": [
+   "table-edges"
+  ],
+  "test/acceptance/statement-bank.html": [
+   "table-edges"
+  ],
+  "test/background/css-backgrounds-3.html": [
+   "table-edges"
+  ],
+  "test/background/css-images-3.html": [
+   "table-edges"
+  ],
+  "test/bookmark/css-content-3.html": [
+   "table-edges"
+  ],
+  "test/bookmark/css-gcpm-3.html": [
+   "table-edges"
+  ],
+  "test/breaks/css-break-3.html": [
+   "table-edges"
+  ],
+  "test/chromediff/form-survey.html": [
+   "clip-baseline"
+  ],
+  "test/chromediff/repro/legend-select-width.html": [
+   "clip-baseline"
+  ],
+  "test/clip/css-masking-1.html": [
+   "table-edges"
+  ],
+  "test/clip/css-shapes-1.html": [
+   "table-edges"
+  ],
+  "test/clip/filter-effects-1.html": [
+   "table-edges"
+  ],
+  "test/counters/css-counter-styles-3.html": [
+   "table-edges"
+  ],
+  "test/counters/css-lists-3-ed.html": [
+   "table-edges"
+  ],
+  "test/counters/css-lists-3.html": [
+   "table-edges"
+  ],
+  "test/driver/render/table-invoice.html": [
+   "table-edges"
+  ],
+  "test/driver/render/table-report.html": [
+   "table-edges"
+  ],
+  "test/flex/css-flexbox-1.html": [
+   "table-edges"
+  ],
+  "test/forms/fields.html": [
+   "clip-baseline"
+  ],
+  "test/grid/css-grid-2.html": [
+   "table-edges"
+  ],
+  "test/logical/css-logical-1.html": [
+   "table-edges"
+  ],
+  "test/mathfn/css-values-4.html": [
+   "table-edges"
+  ],
+  "test/multicol/css-multicol-1.html": [
+   "table-edges"
+  ],
+  "test/pagebox/css-page-3.html": [
+   "table-edges"
+  ],
+  "test/running/css-gcpm-3.html": [
+   "table-edges"
+  ],
+  "test/selectors/content.html": [
+   "clip-baseline",
+   "empty-control"
+  ],
+  "test/selectors/selectors-4.html": [
+   "table-edges"
+  ],
+  "test/surface/compositing-1.html": [
+   "table-edges"
+  ],
+  "test/textcomplete/tall-table-row-between.html": [
+   "table-edges"
+  ],
+  "test/transform/css-transforms-1.html": [
+   "table-edges"
+  ],
+  "test/transform/css-transforms-2.html": [
+   "table-edges"
+  ],
+  "test/ua/rendering.html": [
+   "table-edges"
+  ],
+  "test/wm/css-writing-modes-4.html": [
+   "table-edges"
+  ],
+  "test/wspace/css-text-3.html": [
+   "table-edges"
+  ],
+  "test/xref/css-content-3.html": [
+   "table-edges"
+  ]
+ },
+ "note": "inputs: every tracked test/**/*.html at the baseline, 200 small documents, books 3-192, 100 SVG invoices (kin/scripts/overflow-inventory); causes: the Go driver with that fix alone reverted renders the input differently"
+}

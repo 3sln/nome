@@ -4,7 +4,7 @@
            [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set]]
            [nome.dom :refer [node-at node-put node-count new-node nf-kind nf-start nf-span nf-tag nf-parent nf-first nf-last nf-prev nf-next nf-attrs nk-text nk-element attr-at af-name af-name-span af-value af-value-span af-next]]
            [nome.tags :refer [tag-input tag-select tag-option tag-optgroup tag-textarea tag-fieldset tag-form]]
-           [nome.boxtree :refer [pg-stride pg-size pg-self pg-text pg-empty]]
+           [nome.boxtree :refer [pg-stride pg-size pg-self pg-text]]
            [nome.kwtable :refer [kw-fold kw-space]]
            [kin.lang :refer [defdata defn return let set while if do comment + - * quot rem < > <= >= == != and or]]))
 (defdata fc-words :emitter kin.lang/flat-array :data [116 121 112 101 118 97 108 117 101 99 104 101 99 107 101 100 115 101 108 101 99 116 101 100 100 105 115 97 98 108 101 100 108 97 98 101 108 109 117 108 116 105 112 108 101 115 105 122 101 109 105 110 109 97 120 108 111 119 104 105 103 104 111 112 116 105 109 117 109 110 97 109 101 102 111 114 109 116 101 120 116 110 117 109 98 101 114 101 109 97 105 108 100 97 116 101 99 104 101 99 107 98 111 120 114 97 100 105 111 98 117 116 116 111 110 115 117 98 109 105 116 114 101 115 101 116 104 105 100 100 101 110 105 109 97 103 101 112 97 115 115 119 111 114 100 114 101 97 100 111 110 108 121 112 114 111 103 114 101 115 115 109 101 116 101 114 108 101 103 101 110 100 105 100 102 111 114] :accessors {^I32 fc-byte [^I32 ignored ^I32 i]})
@@ -347,7 +347,14 @@
        ^I32 base (+ (* el (pg-stride)) (* (pg-self) (pg-size)))]
   (if (or (== tag2 (tag-input)) (== tag2 (tag-select))) (set n (fc-value nodes attrs text el value)))
   (if (< n 0) (return 0))
-  (if (== n 0) (do (cells-set pgen base (pg-empty)) (cells-set pgen (+ base 2) 0) (return 1)))
+  (comment "AN EMPTY ONE STILL HAS ITS LINE (D1420; css-ui-4 `field-sizing:")
+  (comment "fixed`, the initial value: its size does not follow its content):")
+  (comment "one space, preserved by the form sheet's `white-space: pre`, so an")
+  (comment "empty text `input` or an option-less `select` is as tall as a filled")
+  (comment "one and on the same baseline, and draws no mark. It had no line: on a")
+  (comment "line it took the line's height, `height` ignored.")
+  (if (and (== n 0) (or (== tag2 (tag-input)) (== tag2 (tag-select))))
+   (do (cells-push value 32) (set n 1)))
   (let [^I32 start (cells-len text) ^:mut ^I32 i 0]
    (while (< i n) (do (cells-push text (cells-at value i)) (set i (+ i 1))))
    (let [^I32 node (new-node nodes (nk-text) start n)]

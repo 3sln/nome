@@ -713,10 +713,15 @@ public static class Formvalue {
         if (n < 0) {
             return 0;
         }
-        if (n == 0) {
-            nome.Port.CellsSet(pgen, @base, Boxtree.PgEmpty());
-            nome.Port.CellsSet(pgen, @base + 2, 0);
-            return 1;
+        // AN EMPTY ONE STILL HAS ITS LINE (D1420; css-ui-4 `field-sizing:
+        // fixed`, the initial value: its size does not follow its content):
+        // one space, preserved by the form sheet's `white-space: pre`, so an
+        // empty text `input` or an option-less `select` is as tall as a filled
+        // one and on the same baseline, and draws no mark. It had no line: on a
+        // line it took the line's height, `height` ignored.
+        if ((n == 0) && ((tag2 == Tags.TagInput()) || (tag2 == Tags.TagSelect()))) {
+            nome.Port.CellsPush(value, 32);
+            n = 1;
         }
         int start = nome.Port.CellsLen(text);
         int i = 0;

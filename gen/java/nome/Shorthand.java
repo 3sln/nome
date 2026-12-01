@@ -1552,20 +1552,18 @@ public final class Shorthand {
             Sheet.dropDecl(rules, decls, d);
             return pendingHead;
         }
-        if ((prop == Props.propBorder()) || (prop == Props.propOutline())) {
-            if (Values.declWide(b, toks, from, to, prop) >= 0) {
-                int nameWide = Sheet.declAt(decls, d, Sheet.dfName());
-                int importanceWide = Sheet.declAt(decls, d, Sheet.dfImportant());
-                int wideSide = n - 1;
-                int wideHead = -1;
-                while (wideSide >= 0) {
-                    int wideProperty = Propname.longhandAt(prop, wideSide);
-                    wideHead = Sheet.insertDecl(rules, decls, d, nameWide, from, to, importanceWide, wideProperty);
-                    wideSide -= 1;
-                }
-                Sheet.dropDecl(rules, decls, d);
-                return wideHead;
+        if (Values.declWide(b, toks, from, to, prop) >= 0) {
+            int nameWide = Sheet.declAt(decls, d, Sheet.dfName());
+            int importanceWide = Sheet.declAt(decls, d, Sheet.dfImportant());
+            int wideSide = n - 1;
+            int wideHead = -1;
+            while (wideSide >= 0) {
+                int wideProperty = Propname.longhandAt(prop, wideSide);
+                wideHead = Sheet.insertDecl(rules, decls, d, nameWide, from, to, importanceWide, wideProperty);
+                wideSide -= 1;
             }
+            Sheet.dropDecl(rules, decls, d);
+            return wideHead;
         }
         int shape = Propname.shapeOf(prop);
         if (shape == 0) {

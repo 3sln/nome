@@ -304,14 +304,19 @@ func TpInlineBlockMetrics(boxes *port.Cells, kids *port.Cells, t []byte, rows *p
 	if (has == 1) && (mode == wm.WmVerticalLr()) {
 		base = hgt - base
 	}
+	// ONLY A SCROLL CONTAINER sits on its bottom margin edge
+	// (css-align-3 9.1, D1420): `overflow: clip` makes none
+	// (css-overflow-3 3.1), so a text `input` or `select` -- clip in
+	// HTML 15.5's sheet -- is on its value's baseline, as a label
+	// beside it expects. Its label sat on the control's bottom edge.
 	if el >= 0 {
 		if usedtext.UtBlank(t, rows, el, usedtext.UsOverflowX()) == 0 {
-			if usedtext.UtWord(t, rows, el, usedtext.UsOverflowX(), kwtable.KwtOverflow()) != 0 {
+			if usedtext.UtWord(t, rows, el, usedtext.UsOverflowX(), kwtable.KwtOverflow()) < 0 {
 				visible = 0
 			}
 		}
 		if usedtext.UtBlank(t, rows, el, usedtext.UsOverflowY()) == 0 {
-			if usedtext.UtWord(t, rows, el, usedtext.UsOverflowY(), kwtable.KwtOverflow()) != 0 {
+			if usedtext.UtWord(t, rows, el, usedtext.UsOverflowY(), kwtable.KwtOverflow()) < 0 {
 				visible = 0
 			}
 		}

@@ -1651,7 +1651,7 @@ This stage owns:
   container's token is `bl-split-base` plus the row (or line) it stopped
   inside. An item that finished on an earlier page continues past its end,
   empty, stretched to the row; a cell whose lines are its own draws on each
-  fragment only the lines that fragment holds (D1351). A table's own block-start border, padding and outer `border-spacing` are on its first fragment and its block-end ones on its last (`box-decoration-break: slice`, the initial value, css-break-3 5.4; `clone` repeats them on every fragment, as before D1402); a fragment that does not finish the table keeps no room back for them. A spanned band no page holds is split the same
+  fragment only the lines that fragment holds (D1351). A table's own block-start border, padding and outer `border-spacing` are on its first fragment and its block-end ones on its last (`box-decoration-break: slice`, the initial value, css-break-3 5.4; `clone` repeats them on every fragment, as before D1402); a fragment that does not finish the table keeps no room back for them -- except that a repeated header keeps the block-start edges and spacing on every fragment, and a repeated footer the block-end ones (css-tables-3 6.2: "user agents must leave room and if needed render the table top border"; D1420). A spanned band no page holds is split the same
   way (D1350, css-tables-3/css-grid-2 §12 fragmentation): the row the room
   ends in fills it and is the fragment's last, the rows wholly below it are
   left unstarted, every cell or item placed in a row up to it is laid out
@@ -3550,7 +3550,14 @@ no drop-down arrow, and its selected options' rows filled #cecece behind their
 text -- every selected one with `multiple`, else the last, and none by default
 (B16). A checkbox or radio button on a line is its own `height` (the form
 sheet's 13px), its baseline its bottom margin edge, as an empty inline-block's
-(B16; it took the control's line height less its margins). A flex or
+(B16; it took the control's line height less its margins). Only a scroll
+container sits on its bottom margin edge (css-align-3 9.1): an `overflow: clip`
+inline-block -- a text `input` (HTML 15.5's sheet) or a drop-down `select` (the
+form sheet, as Chrome's) -- is on its last line's baseline, so a label beside
+one shares its value's baseline (D1420). An empty text `input` or an
+option-less `select` holds one space, preserved by the form sheet's
+`white-space: pre`, so it is a filled one's size and baseline (css-ui-4
+`field-sizing: fixed`, D1420). A flex or
 grid container's children are its items, placed by its own layout; the line the
 text pass measures for that container never places one again (D1223).
 
@@ -3892,7 +3899,10 @@ candidates. Border reset-only image properties and pseudo-elements follow the
 same rule. Substitution preserves token boundaries, and omitted components reset
 to their initial values. Valid empty custom values remain distinct from the
 guaranteed-invalid initial value; they do not select a fallback. See
-`docs/research/variables-shorthands.md`.
+`docs/research/variables-shorthands.md`. A shorthand whose whole value is a
+CSS-wide keyword gives that keyword to every one of its longhands, whatever
+its grammar (css-cascade-5 7.3, D1420; only `border` and `outline` did, so
+`font: inherit` and `background: inherit` were dropped).
 
 D1168 converts retained modern colors only at the supported paint boundary:
 HTML text/decoration/box colors and SVG solid color/fill/stroke use the Q24

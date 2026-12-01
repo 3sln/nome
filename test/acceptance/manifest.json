@@ -437,7 +437,7 @@
         "reason": "Fixed table column origins agree within 0.05pt; all matched word vertical origins within 0.24pt (caption/row half-pixel rounding).",
         "issue": "D1131; docs/research/acceptance.md, raster allowances",
         "raster": {
-          "max_ink_diff": 0.2
+          "max_ink_diff": 0.19
         }
       }
     },

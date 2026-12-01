@@ -1,0 +1,4 @@
+# Go drivers, main 5c0ad139 vs D1420 on it, 7 interleaved rounds, child CPU seconds; 40 small docs (smalldoc.py 0-39) and book 12 (benchbook.py)
+small: before min/median 1.161/1.207 -> after 1.131/1.196 (CPU s; bytes identical True)
+book: before min/median 0.739/0.807 -> after 0.742/0.816 (CPU s; bytes identical True)
+10:36  up 66 days, 18:12, 1 user, load averages: 29.97 27.19 26.16

@@ -291,14 +291,19 @@ pub fn tp_inline_block_metrics(boxes: &mut crate::port::Cells, kids: &mut crate:
     if (has == 1) && (mode == wm_vertical_lr()) {
         base = hgt - base;
     }
+    // ONLY A SCROLL CONTAINER sits on its bottom margin edge
+    // (css-align-3 9.1, D1420): `overflow: clip` makes none
+    // (css-overflow-3 3.1), so a text `input` or `select` -- clip in
+    // HTML 15.5's sheet -- is on its value's baseline, as a label
+    // beside it expects. Its label sat on the control's bottom edge.
     if el >= 0 {
         if ut_blank(t, rows, el, us_overflow_x()) == 0 {
-            if ut_word(t, rows, el, us_overflow_x(), kwt_overflow()) != 0 {
+            if ut_word(t, rows, el, us_overflow_x(), kwt_overflow()) < 0 {
                 visible = 0;
             }
         }
         if ut_blank(t, rows, el, us_overflow_y()) == 0 {
-            if ut_word(t, rows, el, us_overflow_y(), kwt_overflow()) != 0 {
+            if ut_word(t, rows, el, us_overflow_y(), kwt_overflow()) < 0 {
                 visible = 0;
             }
         }

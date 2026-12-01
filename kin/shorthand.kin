@@ -1655,16 +1655,21 @@
               (set pending-side (- pending-side 1))))
           (drop-decl rules decls d)
           (return pending-head)))
-      (if (or (== prop (prop-border)) (== prop (prop-outline)))
-        (if (>= (decl-wide b toks from to prop) 0)
-          (let [^I32 name-wide (decl-at decls d (df-name))
-                ^I32 importance-wide (decl-at decls d (df-important))
-                ^:mut ^I32 wide-side (- n 1) ^:mut ^I32 wide-head -1]
-            (while (>= wide-side 0)
-              (let [^I32 wide-property (longhand-at prop wide-side)]
-                (set wide-head (insert-decl rules decls d name-wide from to importance-wide wide-property))
-                (set wide-side (- wide-side 1))))
-            (drop-decl rules decls d) (return wide-head))))
+      ;; A CSS-WIDE KEYWORD GOES TO EVERY LONGHAND, whatever the shorthand
+      ;; (css-cascade-5 7.3, D1420): only `border` and `outline` were asked,
+      ;; so a grammar shorthand's solver met `inherit` alone, found no
+      ;; component and left the declaration unexpanded -- `font: inherit`
+      ;; (every reset sheet's `input, button { font: inherit }`) and
+      ;; `background: inherit` did nothing.
+      (if (>= (decl-wide b toks from to prop) 0)
+        (let [^I32 name-wide (decl-at decls d (df-name))
+              ^I32 importance-wide (decl-at decls d (df-important))
+              ^:mut ^I32 wide-side (- n 1) ^:mut ^I32 wide-head -1]
+          (while (>= wide-side 0)
+            (let [^I32 wide-property (longhand-at prop wide-side)]
+              (set wide-head (insert-decl rules decls d name-wide from to importance-wide wide-property))
+              (set wide-side (- wide-side 1))))
+          (drop-decl rules decls d) (return wide-head)))
       (let [^I32 shape (shape-of prop)]
         (if (== shape 0)
           (return -1))

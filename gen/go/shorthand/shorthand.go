@@ -1622,20 +1622,18 @@ func oneDecl(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *port.
 		sheet.DropDecl(rules, decls, d)
 		return pendingHead
 	}
-	if (prop == props.PropBorder()) || (prop == props.PropOutline()) {
-		if values.DeclWide(b, toks, from, to, prop) >= 0 {
-			var nameWide int32 = sheet.DeclAt(decls, d, sheet.DfName())
-			var importanceWide int32 = sheet.DeclAt(decls, d, sheet.DfImportant())
-			var wideSide int32 = n - 1
-			var wideHead int32 = -1
-			for wideSide >= 0 {
-				var wideProperty int32 = propname.LonghandAt(prop, wideSide)
-				wideHead = sheet.InsertDecl(rules, decls, d, nameWide, from, to, importanceWide, wideProperty)
-				wideSide -= 1
-			}
-			sheet.DropDecl(rules, decls, d)
-			return wideHead
+	if values.DeclWide(b, toks, from, to, prop) >= 0 {
+		var nameWide int32 = sheet.DeclAt(decls, d, sheet.DfName())
+		var importanceWide int32 = sheet.DeclAt(decls, d, sheet.DfImportant())
+		var wideSide int32 = n - 1
+		var wideHead int32 = -1
+		for wideSide >= 0 {
+			var wideProperty int32 = propname.LonghandAt(prop, wideSide)
+			wideHead = sheet.InsertDecl(rules, decls, d, nameWide, from, to, importanceWide, wideProperty)
+			wideSide -= 1
 		}
+		sheet.DropDecl(rules, decls, d)
+		return wideHead
 	}
 	var shape int32 = propname.ShapeOf(prop)
 	if shape == 0 {

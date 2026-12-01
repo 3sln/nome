@@ -7877,12 +7877,16 @@ public final class Blocklayout {
         if (blTableSliced(brk, box) == 0) {
             return frame;
         }
-        if (first == 0) {
+        // EXCEPT BESIDE A REPEATED HEADER (D1420, css-tables-3 6.2: "when
+        // the header rows are being repeated, user agents must leave room
+        // and if needed render the table top border"; the footer and the
+        // bottom border likewise).
+        if ((first == 0) && (headCount == 0)) {
             frame -= bmAt(model, box, bmEdgesBlockStart()) + sy;
         }
         // AND ONE THAT IS NOT ITS LAST no end edges, nor the spacing after
         // its last row, which every caller adds to the frame.
-        if (last == 0) {
+        if ((last == 0) && (bodyEnd == nr)) {
             frame -= bmAt(model, box, bmEdgesBlockEnd()) + sy;
         }
         return frame;
@@ -7913,7 +7917,7 @@ public final class Blocklayout {
         int header = bmAt(model, box, bmEdgesBlockStart()) + sy;
         int footer = ebe;
         int r = start;
-        if ((sliced == 1) && (first == 0)) {
+        if ((sliced == 1) && ((first == 0) && (headCount == 0))) {
             header = 0;
         }
         if (headCount > 0) {
@@ -7941,7 +7945,7 @@ public final class Blocklayout {
         }
         Tablepage.tpFragments(rows, header, footer, room, nextRoom, fill);
         int whole = nome.Port.cellsAt(ends, Tablepage.tpRows(fill, 0));
-        if ((sliced == 0) || ((whole >= nr) || (ebe == 0))) {
+        if ((sliced == 0) || ((whole >= nr) || ((ebe == 0) || (footCount > 0)))) {
             return whole;
         }
         nome.Port.cellsDrop(fill, 0);
@@ -8071,7 +8075,7 @@ public final class Blocklayout {
         if (from > 0) {
             tfirst = 0;
         }
-        if ((sliced == 1) && (tfirst == 0)) {
+        if ((sliced == 1) && ((tfirst == 0) && (headCount == 0))) {
             top0 = 0;
             cursor = 0;
         }
@@ -8464,6 +8468,11 @@ public final class Blocklayout {
         }
         attached += blTableColumns(frags, links, results, kidbuf, boxes, kids, model, box, eis, top0, cursor - (top0 + sy), mode);
         int outgoing = Fragment.frComplete();
+        int send = sliced;
+        // A REPEATED FOOTER KEEPS THE END EDGES (D1420, css-tables-3 6.2).
+        if (bodyEnd < nr) {
+            send = 0;
+        }
         if (stop < bodyEnd) {
             outgoing = stop;
         }
@@ -8476,7 +8485,7 @@ public final class Blocklayout {
             }
         }
         int tableSpan = blFlush(links, kidbuf, gridMark, frags, facts, box, isize);
-        int tsize = blTableSize(cursor, ebe, sy, sliced, outgoing);
+        int tsize = blTableSize(cursor, ebe, sy, send, outgoing);
         int tableFragment = blFragment(model, facts, frags, box, isize, tsize, mode, tableSpan, attached, Fragment.frNoBaseline(), Fragment.frNoBaseline(), outgoing);
         brSet(results, tableFragment, 0, 0, 0);
         return tableFragment;

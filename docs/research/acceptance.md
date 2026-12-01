@@ -819,3 +819,24 @@ Chrome print through the existing acceptance CDP harness; earlier contracts,
 references and global limits stay fixed. Supplemental static-state and caption
 scenes, native four-host PDF proofs and PrintField tagging are described in
 `static-form-controls.md` and the source-bound receipts in `data/d1187/`.
+
+## D1420 re-measure (2026-12-01)
+
+`bb acceptance --verify` against the committed Chrome 155 references at main
+5c0ad139 was **71 of 72**: `report-audit` failed raster (page 5 ink 0.5008,
+limit 0.2) and text (0.0446). Bisected to D1402 (606dac14; D1399's 123f7de7
+still matched Chrome): its `box-decoration-break: slice` tables dropped the
+block-start edges on every continuation, so a page after the first held one more
+row than Chrome (rows start EQ-001/020/043/066/089 against Chrome's
+001/020/042/064/086) and the last page lost two rows. css-tables-3 6.2 asks for
+the room: "when the header rows are being repeated, user agents must leave room
+and if needed render the table top border"; the same for a repeated footer and
+the bottom border. D1420 keeps those edges beside a repeated header or footer.
+After: **72 of 72**; `report-audit` max MAE 0.00684, ink 0.1684, text exact, so
+its ink allowance tightens 0.2 -> 0.19 (the measured value plus the corpus's
+usual 0.02 margin; the D1402 regression stays far outside it). The only other
+changed score is `invoice-multipage` (MAE 0.01086 -> 0.01097, ink unchanged; its
+repeated header now keeps the table's top edge on page 2 and 3). The live
+Chrome on this machine is 158, not the pinned 155, so the comparison is against
+the committed references; no reference was regenerated. No other allowance has
+more than 0.03 of headroom over its measured score; none was loosened.

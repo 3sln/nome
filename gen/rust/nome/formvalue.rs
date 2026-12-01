@@ -714,10 +714,15 @@ pub fn fc_generate(mut nodes: &mut crate::port::Cells, attrs: &mut crate::port::
     if n < 0 {
         return 0;
     }
-    if n == 0 {
-        crate::port::cells_set(pgen, base, pg_empty());
-        crate::port::cells_set(pgen, base + 2, 0);
-        return 1;
+    // AN EMPTY ONE STILL HAS ITS LINE (D1420; css-ui-4 `field-sizing:
+    // fixed`, the initial value: its size does not follow its content):
+    // one space, preserved by the form sheet's `white-space: pre`, so an
+    // empty text `input` or an option-less `select` is as tall as a filled
+    // one and on the same baseline, and draws no mark. It had no line: on a
+    // line it took the line's height, `height` ignored.
+    if (n == 0) && ((tag2 == tag_input()) || (tag2 == tag_select())) {
+        crate::port::cells_push(value, 32);
+        n = 1;
     }
     let start: i32 = crate::port::cells_len(text);
     let mut i: i32 = 0;

@@ -1,0 +1,21 @@
+    D1420 font: inherit reaches the longhands, on a control and a span
+      want "20@18 | 20@17.828125"
+      got  "13.328125@14.9375 | 10@17.828125"
+    D1420 and background: inherit too (the inner box blue, not red)
+      want ""
+      got  "0+5"
+    D1420 a label beside a text input or select is on its value's baseline
+      want "16@27.609375 13.328125@27.609375 | 16@24.609375 13.328125@24.609375"
+      got  "16@46 13.328125@27.609375 | 16@40 13.328125@24.609375"
+    D1420 an empty text input is as tall as a filled one, on a line and as a flex item
+      want "0+21 21+21 42+21 | 0+46"
+      got  "17.734375+21 2.203125+14.890625 42.203125+21 | 2.203125+14.890625"
+    D1420 a table's continuation with a repeated header keeps its top border's room
+      want "3 0+4"
+      got  "4 0+4"
+    D1420 and a repeated footer keeps its bottom border's
+      want "3"
+      got  "4"
+  engine: 1 of 7 (14.3%)
+exit status 1
+rc=1

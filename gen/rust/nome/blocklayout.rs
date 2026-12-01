@@ -7898,12 +7898,16 @@ pub(crate) fn bl_table_frame_of(model: &mut crate::port::Cells, brk: &mut crate:
     if bl_table_sliced(brk, r#box) == 0 {
         return frame;
     }
-    if first == 0 {
+    // EXCEPT BESIDE A REPEATED HEADER (D1420, css-tables-3 6.2: "when
+    // the header rows are being repeated, user agents must leave room
+    // and if needed render the table top border"; the footer and the
+    // bottom border likewise).
+    if (first == 0) && (head_count == 0) {
         frame -= bm_at(model, r#box, bm_edges_block_start()) + sy;
     }
     // AND ONE THAT IS NOT ITS LAST no end edges, nor the spacing after
     // its last row, which every caller adds to the frame.
-    if last == 0 {
+    if (last == 0) && (body_end == nr) {
         frame -= bm_at(model, r#box, bm_edges_block_end()) + sy;
     }
     return frame;
@@ -7934,7 +7938,7 @@ pub(crate) fn bl_table_window_of(boxes: &mut crate::port::Cells, model: &mut cra
     let mut header: i32 = bm_at(model, r#box, bm_edges_block_start()) + sy;
     let mut footer: i32 = ebe;
     let mut r: i32 = start;
-    if (sliced == 1) && (first == 0) {
+    if (sliced == 1) && ((first == 0) && (head_count == 0)) {
         header = 0;
     }
     if head_count > 0 {
@@ -7962,7 +7966,7 @@ pub(crate) fn bl_table_window_of(boxes: &mut crate::port::Cells, model: &mut cra
     }
     tp_fragments(rows, header, footer, room, next_room, fill);
     let whole: i32 = crate::port::cells_at(ends, tp_rows(fill, 0));
-    if (sliced == 0) || ((whole >= nr) || (ebe == 0)) {
+    if (sliced == 0) || ((whole >= nr) || ((ebe == 0) || (foot_count > 0))) {
         return whole;
     }
     crate::port::cells_drop(fill, 0);
@@ -8092,7 +8096,7 @@ pub(crate) fn bl_table(mut frags: &mut crate::port::Cells, mut links: &mut crate
     if from > 0 {
         tfirst = 0;
     }
-    if (sliced == 1) && (tfirst == 0) {
+    if (sliced == 1) && ((tfirst == 0) && (head_count == 0)) {
         top0 = 0;
         cursor = 0;
     }
@@ -8485,6 +8489,11 @@ pub(crate) fn bl_table(mut frags: &mut crate::port::Cells, mut links: &mut crate
     }
     attached += bl_table_columns(frags, links, results, kidbuf, boxes, kids, model, r#box, eis, top0, cursor - (top0 + sy), mode);
     let mut outgoing: i32 = fr_complete();
+    let mut send: i32 = sliced;
+    // A REPEATED FOOTER KEEPS THE END EDGES (D1420, css-tables-3 6.2).
+    if body_end < nr {
+        send = 0;
+    }
     if stop < body_end {
         outgoing = stop;
     }
@@ -8497,7 +8506,7 @@ pub(crate) fn bl_table(mut frags: &mut crate::port::Cells, mut links: &mut crate
         }
     }
     let table_span: i32 = bl_flush(links, kidbuf, grid_mark, frags, facts, r#box, isize);
-    let tsize: i32 = bl_table_size(cursor, ebe, sy, sliced, outgoing);
+    let tsize: i32 = bl_table_size(cursor, ebe, sy, send, outgoing);
     let table_fragment: i32 = bl_fragment(model, facts, frags, r#box, isize, tsize, mode, table_span, attached, fr_no_baseline(), fr_no_baseline(), outgoing);
     br_set(results, table_fragment, 0, 0, 0);
     return table_fragment;

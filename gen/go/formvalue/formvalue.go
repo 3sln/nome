@@ -755,10 +755,15 @@ func FcGenerate(nodes *port.Cells, attrs *port.Cells, text *port.Cells, pgen *po
 	if n < 0 {
 		return 0
 	}
-	if n == 0 {
-		pgenV[base] = boxtree.PgEmpty()
-		pgenV[base+2] = 0
-		return 1
+	// AN EMPTY ONE STILL HAS ITS LINE (D1420; css-ui-4 `field-sizing:
+	// fixed`, the initial value: its size does not follow its content):
+	// one space, preserved by the form sheet's `white-space: pre`, so an
+	// empty text `input` or an option-less `select` is as tall as a filled
+	// one and on the same baseline, and draws no mark. It had no line: on a
+	// line it took the line's height, `height` ignored.
+	if (n == 0) && ((tag2 == tags.TagInput()) || (tag2 == tags.TagSelect())) {
+		port.CellsPush(value, 32)
+		n = 1
 	}
 	var start int32 = port.CellsLen(text)
 	var i int32 = 0

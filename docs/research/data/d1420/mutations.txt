@@ -1,0 +1,8 @@
+# kin/scripts/d1420-mutations.py at the D1420 tree on 5c0ad139 (each mutant emitted, bb engine D1420 -v; 5 of 5 RED)
+RED  shorthand: wide keyword spread only for border/outline: D1420 font: inherit reaches the longhands, on a control and a span; D1420 and background: inherit too (the inner box blue, not red)
+RED  textpass: overflow clip is a bottom-edge baseline again: D1420 a label beside a text input or select is on its value's baseline; D1420 an empty text input is as tall as a filled one, on a line and as a flex item
+RED  formvalue: an empty control has no line: D1420 an empty text input is as tall as a filled one, on a line and as a flex item
+RED  blocklayout: a repeated header keeps no top edge: D1420 a table's continuation with a repeated header keeps its top border's room
+RED  blocklayout: a repeated footer keeps no bottom edge: D1420 and a repeated footer keeps its bottom border's
+# Rerun on the final tree (484c01b9 base, a space only for input/select):
+RED  formvalue: an empty control has no line: D1420 an empty text input is as tall as a filled one, on a line and as a flex item

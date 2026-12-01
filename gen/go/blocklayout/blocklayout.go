@@ -8395,12 +8395,16 @@ func blTableFrameOf(model *port.Cells, brk *port.Cells, box int32, rh *port.Cell
 	if blTableSliced(brk, box) == 0 {
 		return frame
 	}
-	if first == 0 {
+	// EXCEPT BESIDE A REPEATED HEADER (D1420, css-tables-3 6.2: "when
+	// the header rows are being repeated, user agents must leave room
+	// and if needed render the table top border"; the footer and the
+	// bottom border likewise).
+	if (first == 0) && (headCount == 0) {
 		frame -= BmAt(model, box, BmEdgesBlockStart()) + sy
 	}
 	// AND ONE THAT IS NOT ITS LAST no end edges, nor the spacing after
 	// its last row, which every caller adds to the frame.
-	if last == 0 {
+	if (last == 0) && (bodyEnd == nr) {
 		frame -= BmAt(model, box, BmEdgesBlockEnd()) + sy
 	}
 	return frame
@@ -8433,7 +8437,7 @@ func blTableWindowOf(boxes *port.Cells, model *port.Cells, cellboxes *port.Cells
 	var header int32 = BmAt(model, box, BmEdgesBlockStart()) + sy
 	var footer int32 = ebe
 	var r int32 = start
-	if (sliced == 1) && (first == 0) {
+	if (sliced == 1) && ((first == 0) && (headCount == 0)) {
 		header = 0
 	}
 	if headCount > 0 {
@@ -8461,7 +8465,7 @@ func blTableWindowOf(boxes *port.Cells, model *port.Cells, cellboxes *port.Cells
 	}
 	tablepage.TpFragments(rows, header, footer, room, nextRoom, fill)
 	var whole int32 = port.CellsAt(ends, tablepage.TpRows(fill, 0))
-	if (sliced == 0) || ((whole >= nr) || (ebe == 0)) {
+	if (sliced == 0) || ((whole >= nr) || ((ebe == 0) || (footCount > 0))) {
 		return whole
 	}
 	port.CellsDrop(fill, 0)
@@ -8598,7 +8602,7 @@ func blTable(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 	if from > 0 {
 		tfirst = 0
 	}
-	if (sliced == 1) && (tfirst == 0) {
+	if (sliced == 1) && ((tfirst == 0) && (headCount == 0)) {
 		top0 = 0
 		cursor = 0
 	}
@@ -8991,6 +8995,11 @@ func blTable(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 	}
 	attached += BlTableColumns(frags, links, results, kidbuf, boxes, kids, model, box, eis, top0, cursor-(top0+sy), mode)
 	var outgoing int32 = fragment.FrComplete()
+	var send int32 = sliced
+	// A REPEATED FOOTER KEEPS THE END EDGES (D1420, css-tables-3 6.2).
+	if bodyEnd < nr {
+		send = 0
+	}
 	if stop < bodyEnd {
 		outgoing = stop
 	}
@@ -9003,7 +9012,7 @@ func blTable(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 		}
 	}
 	var tableSpan int32 = blFlush(links, kidbuf, gridMark, frags, facts, box, isize)
-	var tsize int32 = blTableSize(cursor, ebe, sy, sliced, outgoing)
+	var tsize int32 = blTableSize(cursor, ebe, sy, send, outgoing)
 	var tableFragment int32 = blFragment(model, facts, frags, box, isize, tsize, mode, tableSpan, attached, fragment.FrNoBaseline(), fragment.FrNoBaseline(), outgoing)
 	brSet(results, tableFragment, 0, 0, 0)
 	return tableFragment

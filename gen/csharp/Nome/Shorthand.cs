@@ -1552,20 +1552,18 @@ public static class Shorthand {
             Sheet.DropDecl(rules, decls, d);
             return pendingHead;
         }
-        if ((prop == Props.PropBorder()) || (prop == Props.PropOutline())) {
-            if (Values.DeclWide(b, toks, from, to, prop) >= 0) {
-                int nameWide = Sheet.DeclAt(decls, d, Sheet.DfName());
-                int importanceWide = Sheet.DeclAt(decls, d, Sheet.DfImportant());
-                int wideSide = n - 1;
-                int wideHead = -1;
-                while (wideSide >= 0) {
-                    int wideProperty = Propname.LonghandAt(prop, wideSide);
-                    wideHead = Sheet.InsertDecl(rules, decls, d, nameWide, from, to, importanceWide, wideProperty);
-                    wideSide -= 1;
-                }
-                Sheet.DropDecl(rules, decls, d);
-                return wideHead;
+        if (Values.DeclWide(b, toks, from, to, prop) >= 0) {
+            int nameWide = Sheet.DeclAt(decls, d, Sheet.DfName());
+            int importanceWide = Sheet.DeclAt(decls, d, Sheet.DfImportant());
+            int wideSide = n - 1;
+            int wideHead = -1;
+            while (wideSide >= 0) {
+                int wideProperty = Propname.LonghandAt(prop, wideSide);
+                wideHead = Sheet.InsertDecl(rules, decls, d, nameWide, from, to, importanceWide, wideProperty);
+                wideSide -= 1;
             }
+            Sheet.DropDecl(rules, decls, d);
+            return wideHead;
         }
         int shape = Propname.ShapeOf(prop);
         if (shape == 0) {
