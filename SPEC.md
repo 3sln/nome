@@ -2576,6 +2576,17 @@ are additions rather than rewrites.
   `Lbl` and `LBody`, including multiple terms or definitions in a group.
   Formatting whitespace between list items and table groups, rows or cells
   creates no semantic child; any such paint is an artifact.
+  Grouping elements hold only what PDF/UA-1 7.2 lets them (D1416): an `L`
+  holds `L`, `LI` and `Caption`, an `LI` holds `Lbl` and `LBody`. Content
+  in a list that is not an item -- text, a `p`, the content of a custom
+  element (which has no type of its own and passes its content through),
+  a pseudo-element's content -- is wrapped in an `LI` and `LBody` of its
+  own; an element of no type laid out as a list item (a custom element
+  with `display: list-item`) is itself the `LI`, its marker the `Lbl`. A
+  `div` in a `dl` is its name-value group, one `LI`. `menu` is an `L`; an
+  `li` outside any list is a list of one; a `dt` or `dd` outside a `dl` is
+  a `Div`. A `Table` whose only row groups are a head or a foot writes them
+  as its `TBody`. Ruby base text is an `RB`.
   URI and internal links have `/Link` structure elements; every painted
   annotation rectangle has an `/OBJR` in that element, a source `/Pg`, and
   an annotation `/StructParent` whose ParentTree entry points back to it.

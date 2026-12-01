@@ -1,0 +1,13 @@
+D1416 mutants (applied together under .mutation-lock; each aims at different rows),
+`bb engine D1416 -v` with NOME_REQUIRE_TOOLS=1: 2 of 13 (the two guard rows), every
+target row RED. Restored, re-emitted, files compared byte-for-byte with the originals.
+
+M1 st-list-parent attaches a stray list child to the L     -> custom element / p and text / stray in dl rows RED
+M2 st-table-body sees any kid as a body                    -> "a head with no body is the body" RED
+M3 ruby base text stays a Span                             -> "base text is its RB" RED
+M4 st-build never finds a marker (has-marker == 2)         -> "custom list-item element keeps its marker" RED
+M5 the dl group tests for a div parent, not a dl           -> "a div in a dl is its group" RED
+M6 menu is a Div                                           -> "menu is a list" RED
+M7 orphan dt/dd become Div only under a Table              -> "a dt or dd outside a dl is a Div" RED
+M8 an orphan li's L is made but the li not put in it       -> "an li outside a list is a list of one" RED
+and the veraPDF PDF/UA-1 row RED (7.2-19, 7.2-17, 7.2-18, 7.2-14).

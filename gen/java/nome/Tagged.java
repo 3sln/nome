@@ -590,7 +590,7 @@ public final class Tagged {
         if (Dom.nodeAt(nodes, el, Dom.nfKind()) != Dom.nkText()) {
             return 0;
         }
-        if ((role != Roles.roL()) && (role != Roles.roTable()) && (role != Roles.roTr()) && (role != Roles.roThead()) && (role != Roles.roTbody()) && (role != Roles.roTfoot())) {
+        if ((role != Roles.roL()) && (role != Roles.roTable()) && (role != Roles.roTr()) && (role != Roles.roThead()) && (role != Roles.roTbody()) && (role != Roles.roTfoot()) && (role != Roles.roLi()) && (role != Roles.roRuby())) {
             return 0;
         }
         int at = Dom.nodeAt(nodes, el, Dom.nfStart());
@@ -684,6 +684,51 @@ public final class Tagged {
         }
         return any;
     }
+    public static int stListParent(nome.Port.Cells nodes, int el, int role, int group, int parent, nome.Port.Cells tree) {
+        int n = Dom.nodeCount(nodes);
+        int spare = (nome.Port.cellsAt(tree, 0) - 1) - n;
+        if (stAt(tree, parent, 1) == Roles.roL()) {
+            if ((role == Roles.roL()) || (role == Roles.roLi())) {
+                return parent;
+            }
+            stChild(tree, n + el, parent, Roles.roLi());
+            stChild(tree, spare + el, n + el, Roles.roLbody());
+            return spare + el;
+        }
+        if ((role == Roles.roLi()) && (group == 0)) {
+            stChild(tree, spare + el, parent, Roles.roL());
+            return spare + el;
+        }
+        return parent;
+    }
+    public static int stHasMarker(nome.Port.Cells boxes, nome.Port.Cells kids, int box) {
+        int k = 0;
+        while (k < Boxtree.bxAt(boxes, box, Boxtree.bfCount())) {
+            int kidBox = Boxtree.bxKid(boxes, kids, box, k);
+            if (Boxtree.bxAt(boxes, kidBox, Boxtree.bfEl()) == Boxtree.bxMarker()) {
+                return 1;
+            }
+            k += 1;
+        }
+        return 0;
+    }
+    public static int stTableBody(nome.Port.Cells tree, int table) {
+        int kid = stAt(tree, table, 2);
+        while (kid >= 0) {
+            if (stAt(tree, kid, 1) == Roles.roTbody()) {
+                return 0;
+            }
+            kid = stAt(tree, kid, 4);
+        }
+        int part = stAt(tree, table, 2);
+        while (part >= 0) {
+            if ((stAt(tree, part, 1) == Roles.roThead()) || (stAt(tree, part, 1) == Roles.roTfoot())) {
+                stSet(tree, part, 1, Roles.roTbody());
+            }
+            part = stAt(tree, part, 4);
+        }
+        return 1;
+    }
     public static int stEnsure(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells xroles, int el, int fallback, nome.Port.Cells tree) {
         int doc = nome.Port.cellsAt(tree, 0) - 1;
         if (el < 0) {
@@ -696,6 +741,7 @@ public final class Tagged {
         int parent = fallback;
         int kind = Dom.nodeAt(nodes, el, Dom.nfKind());
         int role = -1;
+        int group = 0;
         if (Boxtree.bxGeneratedEl(nodes, text, up) < -1) {
             up = -1;
         }
@@ -747,6 +793,11 @@ public final class Tagged {
         if (kind == Dom.nkText()) {
             role = Roles.roSpan();
         }
+        // D1416: ruby's base text is its RB (ISO 32000-1 14.8.4.3.4: a
+        // Ruby holds RB, RT and RP), as HTML's ruby model makes it.
+        if ((kind == Dom.nkText()) && (stAt(tree, parent, 1) == Roles.roRuby())) {
+            role = Roles.roRb();
+        }
         if (Genalt.gaImage(nodes, text, el) == 1) {
             role = Roles.roFigure();
             if (stAt(tree, parent, 9) >= 0) {
@@ -767,6 +818,16 @@ public final class Tagged {
                 }
             }
         }
+        // D1416: a `div` in a `dl` is its name-value group (HTML 4.4.9),
+        // an LI holding its terms' Lbl and definitions' LBody directly.
+        if ((kind == Dom.nkElement()) && (stAt(tree, parent, 1) == Roles.roL())) {
+            if ((parent < Dom.nodeCount(nodes)) && (Dom.nodeAt(nodes, el, Dom.nfTag()) == Tags.tagDiv())) {
+                if (Dom.nodeAt(nodes, parent, Dom.nfTag()) == Tags.tagDl()) {
+                    role = Roles.roLi();
+                    group = 1;
+                }
+            }
+        }
         if (role == Roles.roDocument()) {
             stLanguage(nodes, attrs, text, el, tree);
             int at = stAt(tree, el, 6);
@@ -784,6 +845,14 @@ public final class Tagged {
         if (kind == Dom.nkElement()) {
             parent = stDefinitionParent(nodes, el, parent, tree);
         }
+        // D1416: a dt or dd outside a dl's item is no Lbl or LBody
+        // (PDF/UA-1 7.2: an LBody sits in an LI) but the Div it reads as.
+        if ((kind == Dom.nkElement()) && ((role == Roles.roLbl()) || (role == Roles.roLbody()))) {
+            if (stAt(tree, parent, 1) != Roles.roLi()) {
+                role = Roles.roDiv();
+            }
+        }
+        parent = stListParent(nodes, el, role, group, parent, tree);
         stChild(tree, el, parent, role);
         stLanguage(nodes, attrs, text, el, tree);
         if ((kind == Dom.nkText()) && (stAt(tree, parent, 9) < 0)) {
@@ -797,7 +866,7 @@ public final class Tagged {
                 stSet(tree, el, 9, Dom.attrAt(attrs, label, Dom.afValueSpan()));
             }
         }
-        if (role == Roles.roLi()) {
+        if ((role == Roles.roLi()) && (group == 0)) {
             int body = Dom.nodeCount(nodes) + el;
             stChild(tree, body, el, Roles.roLbody());
             stSet(tree, el, 14, body);
@@ -1029,7 +1098,7 @@ public final class Tagged {
         }
         nome.Port.Cells xroles = nome.Port.newCells();
         int nb = Boxtree.bxCount(boxes);
-        int nn = ((Dom.nodeCount(nodes) * 2) + (nb * 2)) + 1;
+        int nn = ((Dom.nodeCount(nodes) * 3) + (nb * 2)) + 1;
         nome.Port.Cells stack = nome.Port.newCells();
         int i = 0;
         stAuthorRoles(nodes, attrs, text, t, rows, xroles);
@@ -1066,6 +1135,21 @@ public final class Tagged {
             if (decorative == 0) {
                 if (el >= 0) {
                     owner = stEnsure(nodes, attrs, text, xroles, el, owner, tree);
+                }
+            }
+            // D1416: an element of no type of its own laid out as a list
+            // item in a list (a custom element, `display: list-item`) is the
+            // item, so its marker's Lbl and its content's LBody have one.
+            if ((decorative == 0) && (el >= 0)) {
+                if ((stAt(tree, owner, 1) == Roles.roL()) && (stAt(tree, el, 1) < 0)) {
+                    if (stHasMarker(boxes, kids, box) == 1) {
+                        int itemBody = Dom.nodeCount(nodes) + el;
+                        stChild(tree, el, owner, Roles.roLi());
+                        stChild(tree, itemBody, el, Roles.roLbody());
+                        stSet(tree, el, 14, itemBody);
+                        stLanguage(nodes, attrs, text, el, tree);
+                        owner = el;
+                    }
                 }
             }
             if (el >= 0) {
@@ -1150,6 +1234,9 @@ public final class Tagged {
         stLogicalOrder(nodes, tree);
         i = 0;
         while (i < nn) {
+            if (stAt(tree, i, 1) == Roles.roTable()) {
+                stTableBody(tree, i);
+            }
             if (stAt(tree, i, 1) >= 0) {
                 int count = nome.Port.cellsAt(tree, 2);
                 stSet(tree, i, 5, count);

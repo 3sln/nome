@@ -590,7 +590,7 @@ public static class Tagged {
         if (Dom.NodeAt(nodes, el, Dom.NfKind()) != Dom.NkText()) {
             return 0;
         }
-        if ((role != Roles.RoL()) && (role != Roles.RoTable()) && (role != Roles.RoTr()) && (role != Roles.RoThead()) && (role != Roles.RoTbody()) && (role != Roles.RoTfoot())) {
+        if ((role != Roles.RoL()) && (role != Roles.RoTable()) && (role != Roles.RoTr()) && (role != Roles.RoThead()) && (role != Roles.RoTbody()) && (role != Roles.RoTfoot()) && (role != Roles.RoLi()) && (role != Roles.RoRuby())) {
             return 0;
         }
         int at = Dom.NodeAt(nodes, el, Dom.NfStart());
@@ -684,6 +684,51 @@ public static class Tagged {
         }
         return any;
     }
+    internal static int StListParent(nome.Port.Cells nodes, int el, int role, int group, int parent, nome.Port.Cells tree) {
+        int n = Dom.NodeCount(nodes);
+        int spare = (nome.Port.CellsAt(tree, 0) - 1) - n;
+        if (StAt(tree, parent, 1) == Roles.RoL()) {
+            if ((role == Roles.RoL()) || (role == Roles.RoLi())) {
+                return parent;
+            }
+            StChild(tree, n + el, parent, Roles.RoLi());
+            StChild(tree, spare + el, n + el, Roles.RoLbody());
+            return spare + el;
+        }
+        if ((role == Roles.RoLi()) && (group == 0)) {
+            StChild(tree, spare + el, parent, Roles.RoL());
+            return spare + el;
+        }
+        return parent;
+    }
+    internal static int StHasMarker(nome.Port.Cells boxes, nome.Port.Cells kids, int box) {
+        int k = 0;
+        while (k < Boxtree.BxAt(boxes, box, Boxtree.BfCount())) {
+            int kidBox = Boxtree.BxKid(boxes, kids, box, k);
+            if (Boxtree.BxAt(boxes, kidBox, Boxtree.BfEl()) == Boxtree.BxMarker()) {
+                return 1;
+            }
+            k += 1;
+        }
+        return 0;
+    }
+    internal static int StTableBody(nome.Port.Cells tree, int table) {
+        int kid = StAt(tree, table, 2);
+        while (kid >= 0) {
+            if (StAt(tree, kid, 1) == Roles.RoTbody()) {
+                return 0;
+            }
+            kid = StAt(tree, kid, 4);
+        }
+        int part = StAt(tree, table, 2);
+        while (part >= 0) {
+            if ((StAt(tree, part, 1) == Roles.RoThead()) || (StAt(tree, part, 1) == Roles.RoTfoot())) {
+                StSet(tree, part, 1, Roles.RoTbody());
+            }
+            part = StAt(tree, part, 4);
+        }
+        return 1;
+    }
     internal static int StEnsure(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells xroles, int el, int fallback, nome.Port.Cells tree) {
         int doc = nome.Port.CellsAt(tree, 0) - 1;
         if (el < 0) {
@@ -696,6 +741,7 @@ public static class Tagged {
         int parent = fallback;
         int kind = Dom.NodeAt(nodes, el, Dom.NfKind());
         int role = -1;
+        int group = 0;
         if (Boxtree.BxGeneratedEl(nodes, text, up) < -1) {
             up = -1;
         }
@@ -747,6 +793,11 @@ public static class Tagged {
         if (kind == Dom.NkText()) {
             role = Roles.RoSpan();
         }
+        // D1416: ruby's base text is its RB (ISO 32000-1 14.8.4.3.4: a
+        // Ruby holds RB, RT and RP), as HTML's ruby model makes it.
+        if ((kind == Dom.NkText()) && (StAt(tree, parent, 1) == Roles.RoRuby())) {
+            role = Roles.RoRb();
+        }
         if (Genalt.GaImage(nodes, text, el) == 1) {
             role = Roles.RoFigure();
             if (StAt(tree, parent, 9) >= 0) {
@@ -767,6 +818,16 @@ public static class Tagged {
                 }
             }
         }
+        // D1416: a `div` in a `dl` is its name-value group (HTML 4.4.9),
+        // an LI holding its terms' Lbl and definitions' LBody directly.
+        if ((kind == Dom.NkElement()) && (StAt(tree, parent, 1) == Roles.RoL())) {
+            if ((parent < Dom.NodeCount(nodes)) && (Dom.NodeAt(nodes, el, Dom.NfTag()) == Tags.TagDiv())) {
+                if (Dom.NodeAt(nodes, parent, Dom.NfTag()) == Tags.TagDl()) {
+                    role = Roles.RoLi();
+                    group = 1;
+                }
+            }
+        }
         if (role == Roles.RoDocument()) {
             StLanguage(nodes, attrs, text, el, tree);
             int at = StAt(tree, el, 6);
@@ -784,6 +845,14 @@ public static class Tagged {
         if (kind == Dom.NkElement()) {
             parent = StDefinitionParent(nodes, el, parent, tree);
         }
+        // D1416: a dt or dd outside a dl's item is no Lbl or LBody
+        // (PDF/UA-1 7.2: an LBody sits in an LI) but the Div it reads as.
+        if ((kind == Dom.NkElement()) && ((role == Roles.RoLbl()) || (role == Roles.RoLbody()))) {
+            if (StAt(tree, parent, 1) != Roles.RoLi()) {
+                role = Roles.RoDiv();
+            }
+        }
+        parent = StListParent(nodes, el, role, group, parent, tree);
         StChild(tree, el, parent, role);
         StLanguage(nodes, attrs, text, el, tree);
         if ((kind == Dom.NkText()) && (StAt(tree, parent, 9) < 0)) {
@@ -797,7 +866,7 @@ public static class Tagged {
                 StSet(tree, el, 9, Dom.AttrAt(attrs, label, Dom.AfValueSpan()));
             }
         }
-        if (role == Roles.RoLi()) {
+        if ((role == Roles.RoLi()) && (group == 0)) {
             int body = Dom.NodeCount(nodes) + el;
             StChild(tree, body, el, Roles.RoLbody());
             StSet(tree, el, 14, body);
@@ -1029,7 +1098,7 @@ public static class Tagged {
         }
         nome.Port.Cells xroles = nome.Port.NewCells();
         int nb = Boxtree.BxCount(boxes);
-        int nn = ((Dom.NodeCount(nodes) * 2) + (nb * 2)) + 1;
+        int nn = ((Dom.NodeCount(nodes) * 3) + (nb * 2)) + 1;
         nome.Port.Cells stack = nome.Port.NewCells();
         int i = 0;
         StAuthorRoles(nodes, attrs, text, t, rows, xroles);
@@ -1066,6 +1135,21 @@ public static class Tagged {
             if (decorative == 0) {
                 if (el >= 0) {
                     owner = StEnsure(nodes, attrs, text, xroles, el, owner, tree);
+                }
+            }
+            // D1416: an element of no type of its own laid out as a list
+            // item in a list (a custom element, `display: list-item`) is the
+            // item, so its marker's Lbl and its content's LBody have one.
+            if ((decorative == 0) && (el >= 0)) {
+                if ((StAt(tree, owner, 1) == Roles.RoL()) && (StAt(tree, el, 1) < 0)) {
+                    if (StHasMarker(boxes, kids, box) == 1) {
+                        int itemBody = Dom.NodeCount(nodes) + el;
+                        StChild(tree, el, owner, Roles.RoLi());
+                        StChild(tree, itemBody, el, Roles.RoLbody());
+                        StSet(tree, el, 14, itemBody);
+                        StLanguage(nodes, attrs, text, el, tree);
+                        owner = el;
+                    }
                 }
             }
             if (el >= 0) {
@@ -1150,6 +1234,9 @@ public static class Tagged {
         StLogicalOrder(nodes, tree);
         i = 0;
         while (i < nn) {
+            if (StAt(tree, i, 1) == Roles.RoTable()) {
+                StTableBody(tree, i);
+            }
             if (StAt(tree, i, 1) >= 0) {
                 int count = nome.Port.CellsAt(tree, 2);
                 StSet(tree, i, 5, count);

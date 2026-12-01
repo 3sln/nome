@@ -14,10 +14,10 @@
                               af-name-span af-value af-value-span af-next first-child nf-last nf-prev nf-next nf-shadow]]
             [nome.boxtree :refer [bx-count bx-at bx-kid bf-el bf-count bx-marker
                                   bx-generated-el]]
-            [nome.roles :refer [ro-of ro-named ro-span ro-document ro-li ro-lbl ro-lbody ro-l ro-name ro-div ro-form ro-figure ro-th ro-td ro-link ro-table ro-tr ro-thead ro-tbody ro-tfoot ro-formula ro-annot ro-h ro-caption ro-toc ro-toci ro-note ro-ruby ro-wp ro-warichu]]
+            [nome.roles :refer [ro-of ro-named ro-span ro-document ro-li ro-lbl ro-lbody ro-l ro-name ro-div ro-form ro-figure ro-th ro-td ro-link ro-table ro-tr ro-thead ro-tbody ro-tfoot ro-formula ro-annot ro-h ro-caption ro-toc ro-toci ro-note ro-ruby ro-rb ro-wp ro-warichu]]
             [nome.kwtable :refer [kw-space]]
             [nome.genalt :refer [ga-image ga-alt-at ga-alt-span]]
-            [nome.tags :refer [tag-input tag-select tag-textarea tag-button tag-svg tag-img tag-dt tag-dd tag-a tag-figure]]
+            [nome.tags :refer [tag-input tag-select tag-textarea tag-button tag-svg tag-img tag-dt tag-dd tag-a tag-figure tag-dl tag-div]]
             [nome.settings :refer [sk-claim sk-extensions-on]]
             [nome.usedtext :refer [ut-at ut-from ut-to us-nome-pdf-role]]
             [nome.extension :refer [xn-role-named]]
@@ -505,7 +505,8 @@
   (comment "is not a structural child of those grouping elements.")
   (if (!= (node-at nodes el (nf-kind)) (nk-text)) (return 0))
   (if (and (!= role (ro-l)) (!= role (ro-table)) (!= role (ro-tr))
-           (!= role (ro-thead)) (!= role (ro-tbody)) (!= role (ro-tfoot)))
+           (!= role (ro-thead)) (!= role (ro-tbody)) (!= role (ro-tfoot))
+           (!= role (ro-li)) (!= role (ro-ruby)))
     (return 0))
   (let [^I32 at (node-at nodes el (nf-start))
         ^I32 span (node-at nodes el (nf-span)) ^:mut ^I32 i 0]
@@ -586,6 +587,51 @@
     (if (== any 0) (cells-drop out 0))
     (return any)))
 
+;; D1416, PDF/UA-1 7.2 (ISO 32000-1 14.8.4.3.3): an L holds only L, LI and
+;; Caption, and an LI sits in an L. A structure element that is not a list or
+;; an item but lands in an L -- text, a `p`, the text of a custom element that
+;; has no type of its own and so passes its content through, a pseudo-element's
+;; content -- is wrapped in an item of its own, the LI in the element's second
+;; row and its LBody in the spare band (`st-build`). An `li` outside any list
+;; is a list of one, its L in the spare band. Answers the parent to attach to.
+(defn ^I32 st-list-parent [^Cells nodes ^I32 el ^I32 role ^I32 group ^I32 parent
+                           ^:mut ^Cells tree]
+  (let [^I32 n (node-count nodes)
+        ^I32 spare (- (- (cells-at tree 0) 1) n)]
+    (if (== (st-at tree parent 1) (ro-l))
+      (do (if (or (== role (ro-l)) (== role (ro-li))) (return parent))
+          (st-child tree (+ n el) parent (ro-li))
+          (st-child tree (+ spare el) (+ n el) (ro-lbody))
+          (return (+ spare el))))
+    (if (and (== role (ro-li)) (== group 0))
+      (do (st-child tree (+ spare el) parent (ro-l))
+          (return (+ spare el)))))
+  (return parent))
+
+;; Whether a box holds a ::marker: the element is laid out as a list item.
+(defn ^I32 st-has-marker [^Cells boxes ^Cells kids ^I32 box]
+  (let [^:mut ^I32 k 0]
+    (while (< k (bx-at boxes box (bf-count)))
+      (let [^I32 kid-box (bx-kid boxes kids box k)]
+        (if (== (bx-at boxes kid-box (bf-el)) (bx-marker)) (return 1))
+        (set k (+ k 1)))))
+  (return 0))
+
+;; D1416, PDF/UA-1 7.2 (veraPDF 7.2-13, 7.2-14): a Table with a THead or a
+;; TFoot holds a TBody. HTML lets a table be only a head or a foot; with no
+;; body among its kids, the head and foot ARE its body.
+(defn ^I32 st-table-body [^:mut ^Cells tree ^I32 table]
+  (let [^:mut ^I32 kid (st-at tree table 2)]
+    (while (>= kid 0)
+      (do (if (== (st-at tree kid 1) (ro-tbody)) (return 0))
+          (set kid (st-at tree kid 4)))))
+  (let [^:mut ^I32 part (st-at tree table 2)]
+    (while (>= part 0)
+      (do (if (or (== (st-at tree part 1) (ro-thead)) (== (st-at tree part 1) (ro-tfoot)))
+            (st-set tree part 1 (ro-tbody)))
+          (set part (st-at tree part 4)))))
+  (return 1))
+
 (declarefn st-ensure)
 (defn ^I32 st-ensure [^Cells nodes ^Cells attrs ^Cells text ^Cells xroles ^I32 el
                       ^I32 fallback ^:mut ^Cells tree]
@@ -595,7 +641,7 @@
     (let [^:mut ^I32 up (node-at nodes el (nf-parent))
           ^:mut ^I32 parent fallback
           ^I32 kind (node-at nodes el (nf-kind))
-          ^:mut ^I32 role -1]
+          ^:mut ^I32 role -1 ^:mut ^I32 group 0]
       (if (< (bx-generated-el nodes text up) -1) (set up -1))
       (if (>= up 0) (set parent (st-ensure nodes attrs text xroles up doc tree)))
       (if (>= (st-at tree parent 14) 0) (set parent (st-at tree parent 14)))
@@ -626,6 +672,9 @@
         (if (or (== (node-at nodes el (nf-tag)) (tag-button))
                 (or (== (fc-tag nodes text el 28) 1) (== (fc-tag nodes text el 29) 1))) (set role (ro-form))))
       (if (== kind (nk-text)) (set role (ro-span)))
+      (comment "D1416: ruby's base text is its RB (ISO 32000-1 14.8.4.3.4: a")
+      (comment "Ruby holds RB, RT and RP), as HTML's ruby model makes it.")
+      (if (and (== kind (nk-text)) (== (st-at tree parent 1) (ro-ruby))) (set role (ro-rb)))
       (if (== (ga-image nodes text el) 1)
         (do (set role (ro-figure))
             (if (>= (st-at tree parent 9) 0) (set role (ro-span)))))
@@ -637,6 +686,12 @@
                    (and (!= role (ro-form)) (== (ga-image nodes text el) 0)))
             (if (and (== (st-role-bound role) 0) (== (st-kids-bound (st-at tree parent 1)) 0))
               (set role (cells-at xroles el))))))
+      (comment "D1416: a `div` in a `dl` is its name-value group (HTML 4.4.9),")
+      (comment "an LI holding its terms' Lbl and definitions' LBody directly.")
+      (if (and (== kind (nk-element)) (== (st-at tree parent 1) (ro-l)))
+        (if (and (< parent (node-count nodes)) (== (node-at nodes el (nf-tag)) (tag-div)))
+          (if (== (node-at nodes parent (nf-tag)) (tag-dl))
+            (do (set role (ro-li)) (set group 1)))))
       (if (== role (ro-document))
         (do (st-language nodes attrs text el tree)
             (let [^I32 at (st-at tree el 6) ^I32 span (st-at tree el 7)]
@@ -647,6 +702,11 @@
         (return parent))
       (if (== kind (nk-element))
         (set parent (st-definition-parent nodes el parent tree)))
+      (comment "D1416: a dt or dd outside a dl's item is no Lbl or LBody")
+      (comment "(PDF/UA-1 7.2: an LBody sits in an LI) but the Div it reads as.")
+      (if (and (== kind (nk-element)) (or (== role (ro-lbl)) (== role (ro-lbody))))
+        (if (!= (st-at tree parent 1) (ro-li)) (set role (ro-div))))
+      (set parent (st-list-parent nodes el role group parent tree))
       (st-child tree el parent role)
       (st-language nodes attrs text el tree)
       (if (and (== kind (nk-text)) (< (st-at tree parent 9) 0))
@@ -657,7 +717,7 @@
           (if (>= label 0)
             (do (st-set tree el 8 (attr-at attrs label (af-value)))
                 (st-set tree el 9 (attr-at attrs label (af-value-span)))))))
-      (if (== role (ro-li))
+      (if (and (== role (ro-li)) (== group 0))
         (let [^I32 body (+ (node-count nodes) el)]
           (st-child tree body el (ro-lbody)) (st-set tree el 14 body)))
       (return el))))
@@ -807,7 +867,7 @@
   (if (== (st-enabled) 0) (return 0))
   (let [^Cells xroles (new-cells)
         ^I32 nb (bx-count boxes)
-        ^I32 nn (+ (+ (* (node-count nodes) 2) (* nb 2)) 1)
+        ^I32 nn (+ (+ (* (node-count nodes) 3) (* nb 2)) 1)
         ^Cells stack (new-cells) ^:mut ^I32 i 0]
     (st-author-roles nodes attrs text t rows xroles)
     (cells-push tree nn) (cells-push tree nb) (cells-push tree 0)
@@ -832,6 +892,17 @@
           (if (== (st-decorative nodes attrs text el) 1) (set decorative 1)))
         (if (== decorative 0)
           (if (>= el 0) (set owner (st-ensure nodes attrs text xroles el owner tree))))
+        (comment "D1416: an element of no type of its own laid out as a list")
+        (comment "item in a list (a custom element, `display: list-item`) is the")
+        (comment "item, so its marker's Lbl and its content's LBody have one.")
+        (if (and (== decorative 0) (>= el 0))
+          (if (and (== (st-at tree owner 1) (ro-l)) (< (st-at tree el 1) 0))
+            (if (== (st-has-marker boxes kids box) 1)
+              (let [^I32 item-body (+ (node-count nodes) el)]
+                (st-child tree el owner (ro-li))
+                (st-child tree item-body el (ro-lbody)) (st-set tree el 14 item-body)
+                (st-language nodes attrs text el tree)
+                (set owner el)))))
         (if (>= el 0)
           (if (== (st-container-whitespace nodes text el (st-at tree owner 1)) 1)
             (set decorative 1)))
@@ -880,7 +951,8 @@
     (st-logical-order nodes tree)
     (set i 0)
     (while (< i nn)
-      (do (if (>= (st-at tree i 1) 0)
+      (do (if (== (st-at tree i 1) (ro-table)) (st-table-body tree i))
+          (if (>= (st-at tree i 1) 0)
             (let [^I32 count (cells-at tree 2)]
               (st-set tree i 5 count) (cells-set tree 2 (+ count 1))))
           (set i (+ i 1))))

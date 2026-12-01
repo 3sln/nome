@@ -651,7 +651,7 @@ func stContainerWhitespace(nodes *port.Cells, text *port.Cells, el int32, role i
 	if dom.NodeAt(nodes, el, dom.NfKind()) != dom.NkText() {
 		return 0
 	}
-	if (role != roles.RoL()) && (role != roles.RoTable()) && (role != roles.RoTr()) && (role != roles.RoThead()) && (role != roles.RoTbody()) && (role != roles.RoTfoot()) {
+	if (role != roles.RoL()) && (role != roles.RoTable()) && (role != roles.RoTr()) && (role != roles.RoThead()) && (role != roles.RoTbody()) && (role != roles.RoTfoot()) && (role != roles.RoLi()) && (role != roles.RoRuby()) {
 		return 0
 	}
 	var at int32 = dom.NodeAt(nodes, el, dom.NfStart())
@@ -750,6 +750,55 @@ func StAuthorRoles(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []b
 	return any
 }
 
+func stListParent(nodes *port.Cells, el int32, role int32, group int32, parent int32, tree *port.Cells) int32 {
+	treeV := tree.V
+	var n int32 = dom.NodeCount(nodes)
+	var spare int32 = (treeV[0] - 1) - n
+	if StAt(tree, parent, 1) == roles.RoL() {
+		if (role == roles.RoL()) || (role == roles.RoLi()) {
+			return parent
+		}
+		stChild(tree, n+el, parent, roles.RoLi())
+		stChild(tree, spare+el, n+el, roles.RoLbody())
+		return spare + el
+	}
+	if (role == roles.RoLi()) && (group == 0) {
+		stChild(tree, spare+el, parent, roles.RoL())
+		return spare + el
+	}
+	return parent
+}
+
+func stHasMarker(boxes *port.Cells, kids *port.Cells, box int32) int32 {
+	var k int32 = 0
+	for k < boxtree.BxAt(boxes, box, boxtree.BfCount()) {
+		var kidBox int32 = boxtree.BxKid(boxes, kids, box, k)
+		if boxtree.BxAt(boxes, kidBox, boxtree.BfEl()) == boxtree.BxMarker() {
+			return 1
+		}
+		k += 1
+	}
+	return 0
+}
+
+func stTableBody(tree *port.Cells, table int32) int32 {
+	var kid int32 = StAt(tree, table, 2)
+	for kid >= 0 {
+		if StAt(tree, kid, 1) == roles.RoTbody() {
+			return 0
+		}
+		kid = StAt(tree, kid, 4)
+	}
+	var part int32 = StAt(tree, table, 2)
+	for part >= 0 {
+		if (StAt(tree, part, 1) == roles.RoThead()) || (StAt(tree, part, 1) == roles.RoTfoot()) {
+			stSet(tree, part, 1, roles.RoTbody())
+		}
+		part = StAt(tree, part, 4)
+	}
+	return 1
+}
+
 func stEnsure(nodes *port.Cells, attrs *port.Cells, text *port.Cells, xroles *port.Cells, el int32, fallback int32, tree *port.Cells) int32 {
 	var doc int32 = port.CellsAt(tree, 0) - 1
 	if el < 0 {
@@ -762,6 +811,7 @@ func stEnsure(nodes *port.Cells, attrs *port.Cells, text *port.Cells, xroles *po
 	var parent int32 = fallback
 	var kind int32 = dom.NodeAt(nodes, el, dom.NfKind())
 	var role int32 = -1
+	var group int32 = 0
 	if boxtree.BxGeneratedEl(nodes, text, up) < -1 {
 		up = -1
 	}
@@ -813,6 +863,11 @@ func stEnsure(nodes *port.Cells, attrs *port.Cells, text *port.Cells, xroles *po
 	if kind == dom.NkText() {
 		role = roles.RoSpan()
 	}
+	// D1416: ruby's base text is its RB (ISO 32000-1 14.8.4.3.4: a
+	// Ruby holds RB, RT and RP), as HTML's ruby model makes it.
+	if (kind == dom.NkText()) && (StAt(tree, parent, 1) == roles.RoRuby()) {
+		role = roles.RoRb()
+	}
 	if genalt.GaImage(nodes, text, el) == 1 {
 		role = roles.RoFigure()
 		if StAt(tree, parent, 9) >= 0 {
@@ -833,6 +888,16 @@ func stEnsure(nodes *port.Cells, attrs *port.Cells, text *port.Cells, xroles *po
 			}
 		}
 	}
+	// D1416: a `div` in a `dl` is its name-value group (HTML 4.4.9),
+	// an LI holding its terms' Lbl and definitions' LBody directly.
+	if (kind == dom.NkElement()) && (StAt(tree, parent, 1) == roles.RoL()) {
+		if (parent < dom.NodeCount(nodes)) && (dom.NodeAt(nodes, el, dom.NfTag()) == tags.TagDiv()) {
+			if dom.NodeAt(nodes, parent, dom.NfTag()) == tags.TagDl() {
+				role = roles.RoLi()
+				group = 1
+			}
+		}
+	}
 	if role == roles.RoDocument() {
 		stLanguage(nodes, attrs, text, el, tree)
 		var at int32 = StAt(tree, el, 6)
@@ -850,6 +915,14 @@ func stEnsure(nodes *port.Cells, attrs *port.Cells, text *port.Cells, xroles *po
 	if kind == dom.NkElement() {
 		parent = stDefinitionParent(nodes, el, parent, tree)
 	}
+	// D1416: a dt or dd outside a dl's item is no Lbl or LBody
+	// (PDF/UA-1 7.2: an LBody sits in an LI) but the Div it reads as.
+	if (kind == dom.NkElement()) && ((role == roles.RoLbl()) || (role == roles.RoLbody())) {
+		if StAt(tree, parent, 1) != roles.RoLi() {
+			role = roles.RoDiv()
+		}
+	}
+	parent = stListParent(nodes, el, role, group, parent, tree)
 	stChild(tree, el, parent, role)
 	stLanguage(nodes, attrs, text, el, tree)
 	if (kind == dom.NkText()) && (StAt(tree, parent, 9) < 0) {
@@ -863,7 +936,7 @@ func stEnsure(nodes *port.Cells, attrs *port.Cells, text *port.Cells, xroles *po
 			stSet(tree, el, 9, dom.AttrAt(attrs, label, dom.AfValueSpan()))
 		}
 	}
-	if role == roles.RoLi() {
+	if (role == roles.RoLi()) && (group == 0) {
 		var body int32 = dom.NodeCount(nodes) + el
 		stChild(tree, body, el, roles.RoLbody())
 		stSet(tree, el, 14, body)
@@ -1109,7 +1182,7 @@ func StBuild(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port
 	}
 	var xroles *port.Cells = port.NewCells()
 	var nb int32 = boxtree.BxCount(boxes)
-	var nn int32 = ((dom.NodeCount(nodes) * 2) + (nb * 2)) + 1
+	var nn int32 = ((dom.NodeCount(nodes) * 3) + (nb * 2)) + 1
 	var stack *port.Cells = port.NewCells()
 	var i int32 = 0
 	StAuthorRoles(nodes, attrs, text, t, rows, xroles)
@@ -1146,6 +1219,21 @@ func StBuild(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port
 		if decorative == 0 {
 			if el >= 0 {
 				owner = stEnsure(nodes, attrs, text, xroles, el, owner, tree)
+			}
+		}
+		// D1416: an element of no type of its own laid out as a list
+		// item in a list (a custom element, `display: list-item`) is the
+		// item, so its marker's Lbl and its content's LBody have one.
+		if (decorative == 0) && (el >= 0) {
+			if (StAt(tree, owner, 1) == roles.RoL()) && (StAt(tree, el, 1) < 0) {
+				if stHasMarker(boxes, kids, box) == 1 {
+					var itemBody int32 = dom.NodeCount(nodes) + el
+					stChild(tree, el, owner, roles.RoLi())
+					stChild(tree, itemBody, el, roles.RoLbody())
+					stSet(tree, el, 14, itemBody)
+					stLanguage(nodes, attrs, text, el, tree)
+					owner = el
+				}
 			}
 		}
 		if el >= 0 {
@@ -1230,6 +1318,9 @@ func StBuild(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port
 	StLogicalOrder(nodes, tree)
 	i = 0
 	for i < nn {
+		if StAt(tree, i, 1) == roles.RoTable() {
+			stTableBody(tree, i)
+		}
 		if StAt(tree, i, 1) >= 0 {
 			var count int32 = port.CellsAt(tree, 2)
 			stSet(tree, i, 5, count)

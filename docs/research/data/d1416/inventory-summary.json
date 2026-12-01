@@ -1,0 +1,24 @@
+{
+ "tool": "kin/scripts/overflow-inventory --baseline 7aa09cdc --cohort 0..3",
+ "before": "main 7aa09cdc (D1415) four-host drivers",
+ "after": "D1416 four-host drivers",
+ "cohorts": {
+  "inventory-0.json": {
+   "inputs": 377,
+   "implementation_sha256": "fc74eb86e69b518765a31cfc50d1ab11d5a312cc518d3fe8336e8c982bd4291f"
+  },
+  "inventory-1.json": {
+   "inputs": 377,
+   "implementation_sha256": "fc74eb86e69b518765a31cfc50d1ab11d5a312cc518d3fe8336e8c982bd4291f"
+  },
+  "inventory-2.json": {
+   "inputs": 376,
+   "implementation_sha256": "fc74eb86e69b518765a31cfc50d1ab11d5a312cc518d3fe8336e8c982bd4291f"
+  },
+  "inventory-3.json": {
+   "inputs": 376,
+   "implementation_sha256": "fc74eb86e69b518765a31cfc50d1ab11d5a312cc518d3fe8336e8c982bd4291f"
+  }
+ },
+ "inputs": 1506
+}

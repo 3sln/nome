@@ -605,7 +605,7 @@ pub(crate) fn st_container_whitespace(nodes: &mut crate::port::Cells, text: &mut
     if node_at(nodes, el, nf_kind()) != nk_text() {
         return 0;
     }
-    if (role != ro_l()) && (role != ro_table()) && (role != ro_tr()) && (role != ro_thead()) && (role != ro_tbody()) && (role != ro_tfoot()) {
+    if (role != ro_l()) && (role != ro_table()) && (role != ro_tr()) && (role != ro_thead()) && (role != ro_tbody()) && (role != ro_tfoot()) && (role != ro_li()) && (role != ro_ruby()) {
         return 0;
     }
     let at: i32 = node_at(nodes, el, nf_start());
@@ -699,6 +699,51 @@ pub fn st_author_roles(nodes: &mut crate::port::Cells, attrs: &mut crate::port::
     }
     return any;
 }
+pub(crate) fn st_list_parent(nodes: &mut crate::port::Cells, el: i32, role: i32, group: i32, parent: i32, mut tree: &mut crate::port::Cells) -> i32 {
+    let n: i32 = node_count(nodes);
+    let spare: i32 = (crate::port::cells_at(tree, 0) - 1) - n;
+    if st_at(tree, parent, 1) == ro_l() {
+        if (role == ro_l()) || (role == ro_li()) {
+            return parent;
+        }
+        st_child(tree, n + el, parent, ro_li());
+        st_child(tree, spare + el, n + el, ro_lbody());
+        return spare + el;
+    }
+    if (role == ro_li()) && (group == 0) {
+        st_child(tree, spare + el, parent, ro_l());
+        return spare + el;
+    }
+    return parent;
+}
+pub(crate) fn st_has_marker(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, r#box: i32) -> i32 {
+    let mut k: i32 = 0;
+    while k < bx_at(boxes, r#box, bf_count()) {
+        let kid_box: i32 = bx_kid(boxes, kids, r#box, k);
+        if bx_at(boxes, kid_box, bf_el()) == bx_marker() {
+            return 1;
+        }
+        k += 1;
+    }
+    return 0;
+}
+pub(crate) fn st_table_body(mut tree: &mut crate::port::Cells, table: i32) -> i32 {
+    let mut kid: i32 = st_at(tree, table, 2);
+    while kid >= 0 {
+        if st_at(tree, kid, 1) == ro_tbody() {
+            return 0;
+        }
+        kid = st_at(tree, kid, 4);
+    }
+    let mut part: i32 = st_at(tree, table, 2);
+    while part >= 0 {
+        if (st_at(tree, part, 1) == ro_thead()) || (st_at(tree, part, 1) == ro_tfoot()) {
+            st_set(tree, part, 1, ro_tbody());
+        }
+        part = st_at(tree, part, 4);
+    }
+    return 1;
+}
 pub(crate) fn st_ensure(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, xroles: &mut crate::port::Cells, el: i32, fallback: i32, mut tree: &mut crate::port::Cells) -> i32 {
     let doc: i32 = crate::port::cells_at(tree, 0) - 1;
     if el < 0 {
@@ -711,6 +756,7 @@ pub(crate) fn st_ensure(nodes: &mut crate::port::Cells, attrs: &mut crate::port:
     let mut parent: i32 = fallback;
     let kind: i32 = node_at(nodes, el, nf_kind());
     let mut role: i32 = -1;
+    let mut group: i32 = 0;
     if bx_generated_el(nodes, text, up) < -1 {
         up = -1;
     }
@@ -762,6 +808,11 @@ pub(crate) fn st_ensure(nodes: &mut crate::port::Cells, attrs: &mut crate::port:
     if kind == nk_text() {
         role = ro_span();
     }
+    // D1416: ruby's base text is its RB (ISO 32000-1 14.8.4.3.4: a
+    // Ruby holds RB, RT and RP), as HTML's ruby model makes it.
+    if (kind == nk_text()) && (st_at(tree, parent, 1) == ro_ruby()) {
+        role = ro_rb();
+    }
     if ga_image(nodes, text, el) == 1 {
         role = ro_figure();
         if st_at(tree, parent, 9) >= 0 {
@@ -782,6 +833,16 @@ pub(crate) fn st_ensure(nodes: &mut crate::port::Cells, attrs: &mut crate::port:
             }
         }
     }
+    // D1416: a `div` in a `dl` is its name-value group (HTML 4.4.9),
+    // an LI holding its terms' Lbl and definitions' LBody directly.
+    if (kind == nk_element()) && (st_at(tree, parent, 1) == ro_l()) {
+        if (parent < node_count(nodes)) && (node_at(nodes, el, nf_tag()) == tag_div()) {
+            if node_at(nodes, parent, nf_tag()) == tag_dl() {
+                role = ro_li();
+                group = 1;
+            }
+        }
+    }
     if role == ro_document() {
         st_language(nodes, attrs, text, el, tree);
         let at: i32 = st_at(tree, el, 6);
@@ -799,6 +860,14 @@ pub(crate) fn st_ensure(nodes: &mut crate::port::Cells, attrs: &mut crate::port:
     if kind == nk_element() {
         parent = st_definition_parent(nodes, el, parent, tree);
     }
+    // D1416: a dt or dd outside a dl's item is no Lbl or LBody
+    // (PDF/UA-1 7.2: an LBody sits in an LI) but the Div it reads as.
+    if (kind == nk_element()) && ((role == ro_lbl()) || (role == ro_lbody())) {
+        if st_at(tree, parent, 1) != ro_li() {
+            role = ro_div();
+        }
+    }
+    parent = st_list_parent(nodes, el, role, group, parent, tree);
     st_child(tree, el, parent, role);
     st_language(nodes, attrs, text, el, tree);
     if (kind == nk_text()) && (st_at(tree, parent, 9) < 0) {
@@ -812,7 +881,7 @@ pub(crate) fn st_ensure(nodes: &mut crate::port::Cells, attrs: &mut crate::port:
             st_set(tree, el, 9, attr_at(attrs, label, af_value_span()));
         }
     }
-    if role == ro_li() {
+    if (role == ro_li()) && (group == 0) {
         let body: i32 = node_count(nodes) + el;
         st_child(tree, body, el, ro_lbody());
         st_set(tree, el, 14, body);
@@ -1044,7 +1113,7 @@ pub fn st_build(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, n
     }
     let xroles: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let nb: i32 = bx_count(boxes);
-    let nn: i32 = ((node_count(nodes) * 2) + (nb * 2)) + 1;
+    let nn: i32 = ((node_count(nodes) * 3) + (nb * 2)) + 1;
     let stack: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut i: i32 = 0;
     st_author_roles(nodes, attrs, text, t, rows, xroles);
@@ -1081,6 +1150,21 @@ pub fn st_build(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, n
         if decorative == 0 {
             if el >= 0 {
                 owner = st_ensure(nodes, attrs, text, xroles, el, owner, tree);
+            }
+        }
+        // D1416: an element of no type of its own laid out as a list
+        // item in a list (a custom element, `display: list-item`) is the
+        // item, so its marker's Lbl and its content's LBody have one.
+        if (decorative == 0) && (el >= 0) {
+            if (st_at(tree, owner, 1) == ro_l()) && (st_at(tree, el, 1) < 0) {
+                if st_has_marker(boxes, kids, r#box) == 1 {
+                    let item_body: i32 = node_count(nodes) + el;
+                    st_child(tree, el, owner, ro_li());
+                    st_child(tree, item_body, el, ro_lbody());
+                    st_set(tree, el, 14, item_body);
+                    st_language(nodes, attrs, text, el, tree);
+                    owner = el;
+                }
             }
         }
         if el >= 0 {
@@ -1165,6 +1249,9 @@ pub fn st_build(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, n
     st_logical_order(nodes, tree);
     i = 0;
     while i < nn {
+        if st_at(tree, i, 1) == ro_table() {
+            st_table_body(tree, i);
+        }
         if st_at(tree, i, 1) >= 0 {
             let count: i32 = crate::port::cells_at(tree, 2);
             st_set(tree, i, 5, count);

@@ -1,0 +1,44 @@
+# D1416: `bb settings` red since D1408 -- bisect and verdict
+
+Failure at main c89ca6c1: kin/scripts/imposition-proof (run by
+kin/scripts/settings-proof) raised KeyError 'c196b04d...' on plan `two`: a
+Form program digest not in docs/research/data/d1199/one-up-oracle.json.
+
+Predicate per commit: that commit's own kin/scripts/imposition-proof against
+its Go driver (`kin/scripts/driver build-go <dir>`), symlinked as all four
+host binaries. Range: a713a1d0 (D1288, the oracle's last re-baseline) ..
+c89ca6c1 (main, reproduced bad with the same digest).
+
+    git bisect start c89ca6c1 a713a1d0
+    # good: 078fe358 D1405 (== 18527edf~1)
+    # bad:  18527edf D1408 (same KeyError c196b04d...)
+    # first bad commit: 18527edf D1408: A colour byte is written over 255
+
+VERDICT: STALE ORACLE, NOT A BUG. One-up test/imposition/pages.html, Go:
+
+    fb47bbe09d034b2a6f0f207dd06375e85d34836b626c9140d4db7322b6e84649  D1405 (== the oracle's baseline `before`)
+    9cdf8c35d2b49b01e2f72bc868f5011af037fa55d2c0070d69a312fee8d9a2bf  main c89ca6c1
+
+docs/research/data/d1408/colourdiff.py D1405.pdf main.pdf: exit 0 for the
+one-up file and for the 2-up sheet (no difference left once colour operands
+are normalised to the byte they mean). The raw differences, after qpdf
+--qdf, are 20 content lines, each `0 0 0.9296875 rg` -> `0 0 0.9333 rg`
+(the link colour #0000EE, 238/256 before and 238/255 after -- exactly
+D1408's change), plus the stream lengths and xref offsets that follow.
+Media boxes, resources, annotations, destinations and outlines are
+unchanged (--rebaseline re-verifies them on four hosts before writing).
+
+New one-up page programs (decoded content streams, four hosts agree):
+c196b04d 22a97deb a1c45d01 cdf2fd8c d15abb31; one-up file 9cdf8c35.
+Written by `kin/scripts/imposition-proof --rebaseline <driver dir>` (new in
+D1416); the normal run then passes all seven plans on four hosts.
+
+WHY IT WAS NOT CAUGHT: D1408's gate list (ROADMAP D1408 row) ran engine,
+unit, check, identity, driver, harnesses, limits, cms, color, svgout,
+conformsweep, textcomplete, wpt, reftest, docs, docs --check and the cheap
+sweep -- not `bb settings`, which is the only gate that runs the D1199
+imposition oracle. docs/agent-brief.md now lists `bb settings` beside
+`bb docs --check` for every PDF byte change.
+
+d1199/SHA256SUMS is a D1199 snapshot record and was already stale for both
+JSON files since D1288; it is left as D1199's record.

@@ -2670,7 +2670,7 @@ func main() {
         check("D1412 roles: no element becomes a Document, Link, Form, Annot or H",tags(on,`<p style="-nome-pdf-role:Document">a</p><p style="-nome-pdf-role:Link">b</p><p style="-nome-pdf-role:Form">c</p><p style="-nome-pdf-role:Annot">d</p><p style="-nome-pdf-role:H">e</p>`,"P","Document","Link","Form","Annot","H"),"5 1 0 0 0 0")
         check("D1412 roles: a Figure needs its own alternative text",tags(on,`<div style="-nome-pdf-role:Figure">a</div><div aria-label="A chart" style="-nome-pdf-role:Figure">b</div>`,"Figure","Div"),"1 1")
         check("D1412 roles: list, table and note types are neither given nor taken",tags(on,`<ul><li style="-nome-pdf-role:P">a</li></ul><p style="-nome-pdf-role:Note">n</p><p style="-nome-pdf-role:TD">t</p><div style="-nome-pdf-role:L">l</div>`,"LI","P","Note","TD","L"),"1 2 0 0 1")
-        check("D1412 roles: nor is an element under a list retagged",tags(on,`<ul><my-x style="display:block;-nome-pdf-role:Quote">x</my-x><li>y</li></ul>`,"Quote","LI"),"0 1")
+        check("D1412 roles: nor is an element under a list retagged",tags(on,`<ul><my-x style="display:block;-nome-pdf-role:Quote">x</my-x><li>y</li></ul>`,"Quote","LI"),"0 2") // D1416: my-x's text is an item of its own
         check("D1412 roles: the html element stays the Document",tags(on,`<style>html{-nome-pdf-role:Sect}</style><p>a</p>`,"Document","Sect"),"1 0")
         check("D1412 roles: with extensions off the property is unknown",tags(off,quote,"BlockQuote"),"0")
         if need("verapdf","D1412 roles: veraPDF PDF/UA-1") {
@@ -2696,6 +2696,41 @@ func main() {
         }
     }
 
+
+    // D1416: what PDF/UA-1 7.2 lets a grouping element hold (ISO 32000-1
+    // 14.8.4.3; veraPDF 7.2-13/14/17/18/19/20): an L holds L, LI and Caption,
+    // an LI only Lbl and LBody, an LI sits in an L and an LBody in an LI, a
+    // Table with a THead or TFoot has a TBody. Markup that is not a list
+    // item where one belongs is made one: an element of no structure type of
+    // its own (a custom element) IS the item, anything else is wrapped in an
+    // LI and LBody; a `div` in a `dl` is its group (HTML 4.4.9); an `li`
+    // outside a list is a list of one; `menu` is a list; a `dt` or `dd`
+    // outside a `dl` is a Div; a table head or foot with no body is the
+    // body; ruby base text is its RB (14.8.4.3.4).
+    {
+        c:=nomeapi.NewConfig();c.Setting("pdf-ua","yes");ua:=nomeapi.New(c)
+        med:=nomeapi.Medium{Inline:25600,FirstRoom:12800,NextRoom:12800,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
+        doc:=func(body string) string { return `<!doctype html><html lang=en><title>Lists</title><body>`+body+`</body></html>` }
+        tree:=func(body string) string { return structOutline(ua.Render(doc(body),med)) }
+        check("D1416 lists: a custom element in a list is its item",tree(`<ul><my-item>one</my-item><li>two</li></ul>`),"Document(L(LI(LBody(Span)) LI(Lbl(Span) LBody(Span))))")
+        check("D1416 lists: a custom list-item element keeps its marker in its item",tree(`<ul><my-item style="display:list-item">one</my-item><li>two</li></ul>`),"Document(L(LI(Lbl(Span) LBody(Span)) LI(Lbl(Span) LBody(Span))))")
+        check("D1416 lists: a paragraph or text in a list is wrapped in an item",tree(`<ul><p>para</p>loose<li>two</li></ul>`),"Document(L(LI(LBody(P(Span))) LI(LBody(Span)) LI(Lbl(Span) LBody(Span))))")
+        check("D1416 lists: a div in a dl is its group",tree(`<dl><div><dt>t</dt><dd>d</dd></div><div><dt>u</dt><dd>e</dd></div></dl>`),"Document(L(LI(Lbl(Span) LBody(Span)) LI(Lbl(Span) LBody(Span))))")
+        check("D1416 lists: a stray element in a dl is an item",tree(`<dl><my-x>x</my-x><dt>t</dt><dd>d</dd></dl>`),"Document(L(LI(LBody(Span)) LI(Lbl(Span) LBody(Span))))")
+        check("D1416 lists: an li outside a list is a list of one",tree(`<li>orphan</li>`),"Document(L(LI(Lbl(Span) LBody(Span))))")
+        check("D1416 lists: menu is a list",tree(`<menu><li>m</li></menu>`),"Document(L(LI(Lbl(Span) LBody(Span))))")
+        check("D1416 lists: a dt or dd outside a dl is a Div",tree(`<dd>loose def</dd><dt>loose term</dt>`),"Document(Div(Span) Div(Span))")
+        check("D1416 lists: a list in a list, an item's own list and a dl stay as they were",tree(`<ol><ol><li>x</li></ol><li>y<ul><li>z</li></ul></li></ol><dl><dt>a</dt><dd>b</dd></dl>`),"Document(L(L(LI(Lbl(Span) LBody(Span))) LI(Lbl(Span) LBody(Span L(LI(Lbl(Span) LBody(Span)))))) L(LI(Lbl(Span) LBody(Span))))")
+        check("D1416 tables: a head with no body is the body",tree(`<table><thead><tr><th>h</th></tr></thead></table><table><tfoot><tr><td>f</td></tr></tfoot></table>`),"Document(Table(TBody(TR(TH(Span)))) Table(TBody(TR(TD(Span)))))")
+        check("D1416 tables: a head with a body stays a head",tree(`<table><thead><tr><th>h</th></tr></thead><tbody><tr><td>b</td></tr></tbody></table>`),"Document(Table(THead(TR(TH(Span))) TBody(TR(TD(Span)))))")
+        check("D1416 ruby: base text is its RB",tree(`<ruby>base<rt>kan</rt><rb>more</rb><rp>(</rp><rt>ji</rt><rp>)</rp></ruby>`),"Document(Ruby(RB RT(Span) RB(Span) RT(Span)))")
+        if need("verapdf","D1416 lists, tables and ruby: veraPDF PDF/UA-1") {
+            f,_:=os.CreateTemp("","nome-d1416-*.pdf");f.Write(ua.Render(doc(`<ul><my-item>one</my-item><my-item style="display:list-item">i</my-item><p>para</p>loose<li>two</li></ul><dl><div><dt>t</dt><dd>d</dd></div><my-x>x</my-x></dl><li>orphan</li><menu><li>m</li></menu><dd>loose</dd><table><thead><tr><th>h</th></tr></thead></table><ruby>base<rt>kan</rt></ruby>`),med));f.Close();defer os.Remove(f.Name())
+            out,_:=exec.Command("verapdf","--flavour","ua1",f.Name()).CombinedOutput();m:=regexp.MustCompile(`isCompliant="(\w+)"`).FindSubmatch(out);got:="no report"
+            if m!=nil {got=string(m[1]);for _,r:=range regexp.MustCompile(`clause="([0-9.]+)" testNumber="(\d+)" status="failed"`).FindAllSubmatch(out,-1){got+=" "+string(r[1])+"-"+string(r[2])}}
+            check("D1416 lists, tables and ruby: veraPDF PDF/UA-1",got,"true")
+        }
+    }
 
     // SPEC 2.2: imposition is an emission setting; five logical pages remain five.
     // 2-up: ceil(5/2)=3 sides, 2*100px by80px =150pt by60pt.
@@ -21391,4 +21426,58 @@ func pdfWideText(s string) string {
 	}
 	out.WriteByte('>')
 	return out.String()
+}
+
+// structOutline is a tagged PDF's structure tree as nested types, kids in /K
+// order, marked content left out: `Document(L(LI(Lbl(Span) LBody(Span))))`
+// (D1416). An element with no structure kids prints its bare type.
+func structOutline(pdf []byte) string {
+	plain := string(inflated(pdf))
+	objects := map[string]string{}
+	for _, m := range regexp.MustCompile(`(?s)(\d+) 0 obj\n(.*?)\nendobj`).FindAllStringSubmatch(plain, -1) {
+		objects[m[1]] = m[2]
+	}
+	kidsOf := func(o string) []string {
+		k := regexp.MustCompile(`(?s)/K \[(.*?)\]`).FindStringSubmatch(o)
+		if k == nil {
+			k = regexp.MustCompile(`/K (\d+ 0 R)`).FindStringSubmatch(o)
+		}
+		if k == nil {
+			return nil
+		}
+		body := regexp.MustCompile(`(?s)<<.*?>>`).ReplaceAllString(k[1], "")
+		var out []string
+		for _, r := range regexp.MustCompile(`(\d+) 0 R`).FindAllStringSubmatch(body, -1) {
+			out = append(out, r[1])
+		}
+		return out
+	}
+	var walk func(n string, depth int) string
+	walk = func(n string, depth int) string {
+		o := objects[n]
+		s := regexp.MustCompile(`/S /(\w+)`).FindStringSubmatch(o)
+		if s == nil || depth > 64 {
+			return "?"
+		}
+		var kids []string
+		for _, k := range kidsOf(o) {
+			if strings.Contains(objects[k], "/Type /StructElem") {
+				kids = append(kids, walk(k, depth+1))
+			}
+		}
+		if len(kids) == 0 {
+			return s[1]
+		}
+		return s[1] + "(" + strings.Join(kids, " ") + ")"
+	}
+	for _, o := range objects {
+		if strings.Contains(o, "/Type /StructTreeRoot") {
+			var top []string
+			for _, k := range kidsOf(o) {
+				top = append(top, walk(k, 0))
+			}
+			return strings.Join(top, " ")
+		}
+	}
+	return "no structure tree"
 }

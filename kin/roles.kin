@@ -35,7 +35,7 @@
                                tag-figcaption tag-figure tag-footer
                                tag-form tag-h1 tag-h2 tag-h3 tag-h4
                                tag-h5 tag-h6 tag-header tag-hr tag-html
-                               tag-math tag-svg tag-img tag-input tag-li tag-main tag-nav
+                               tag-math tag-svg tag-img tag-input tag-li tag-main tag-menu tag-nav
                                tag-ol tag-p tag-pre tag-rb tag-rp
                                tag-rt tag-ruby tag-section tag-select
                                tag-span tag-strong tag-sub tag-sup
@@ -202,6 +202,10 @@
   (if (== tag (tag-ol))
     (return (ro-l)))
   (if (== tag (tag-dl))
+    (return (ro-l)))
+  (comment "`menu` is HTML's other list of `li` (4.4.7, \"a toolbar\"), so")
+  (comment "an L too: its `li` children are list items. D1416.")
+  (if (== tag (tag-menu))
     (return (ro-l)))
   (if (== tag (tag-li))
     (return (ro-li)))

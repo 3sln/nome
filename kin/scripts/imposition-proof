@@ -74,8 +74,36 @@ def verify(x,plan):
  prefs=root.get('/ViewerPreferences',{})
  if plan['duplex']:assert prefs['/Duplex']=={1:'/DuplexFlipShortEdge',2:'/DuplexFlipLongEdge'}[plan['duplex']]
  else:assert '/Duplex' not in prefs
+def render(drivers,host,plan,tmp,name):
+    env=dict(os.environ,NOME_SETTING_EXTENSIONS='0',NOME_SETTING_PROFILE_PART='0',NOME_SETTING_PROFILE_UA='0',NOME_SETTING_IMPOSE_UP=str(plan['up']),NOME_SETTING_IMPOSE_MODE=str(plan['mode']),NOME_SETTING_DUPLEX=str(plan['duplex']))
+    binary=drivers/('render-java' if host=='java' else 'driver-'+host)
+    raw=run([binary,'--stage=render','--base=https://example.org/d/','--root='+str(repo/'test'),source],env).split();pdf=bytes(map(int,raw[1:]));assert int(raw[0])==len(pdf)
+    file=Path(tmp)/(name+'-'+host+'.pdf');file.write_bytes(pdf);return pdf,file
+def rebaseline(drivers):
+    with tempfile.TemporaryDirectory(prefix='nome-imposition-rebaseline-') as tmp:
+     digests={};programs=None
+     for host in ['go','rust','java','csharp']:
+      pdf,file=render(drivers,host,plans['one'],tmp,'one');x=pdf_json(file);verify(x,plans['one'])
+      objects=x['qpdf'][1]
+      got=[hashlib.sha256(b''.join(base64.b64decode(objects['obj:'+r]['stream']['data']) for r in page['contents'])).hexdigest() for page in x['pages']]
+      assert programs is None or got==programs,('hosts disagree on page programs',host);programs=got
+      digests[host]=hashlib.sha256(pdf).hexdigest()
+     assert len(set(digests.values()))==1,digests;assert len(set(programs))==5,programs
+    for row,digest in zip(oracle['pages'],programs):row['program_sha256']=digest
+    baseline['before']=digests
+    (repo/'docs/research/data/d1199/one-up-oracle.json').write_text(json.dumps(oracle,indent=2)+'\n')
+    (repo/'docs/research/data/d1199/one-up-baseline.json').write_text(json.dumps(baseline,indent=2)+'\n')
+    print('  ok   rebaselined: one-up '+digests['go'][:8]+', programs '+' '.join(d[:8] for d in programs))
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('drivers',type=Path);p.add_argument('--output',type=Path);a=p.parse_args()
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('drivers',type=Path);p.add_argument('--output',type=Path)
+    # D1416: THE ORACLE'S UPDATE PATH. A deliberate change to page content (D1288's text
+    # runs, D1408's colour bytes over 255) moves the one-up bytes and every page's program
+    # digest and nothing else. --rebaseline renders the one-up plan on four hosts, insists
+    # they agree and that the oracle's media, resources, links and outlines still hold,
+    # then rewrites only the digests; the normal run then proves n-up against them. The
+    # caller shows the content change is the intended one (D1416 used D1408's colourdiff).
+    p.add_argument('--rebaseline',action='store_true');a=p.parse_args()
+    if a.rebaseline:rebaseline(a.drivers);return
     results={}
     with tempfile.TemporaryDirectory(prefix='nome-imposition-proof-') as tmp:
      for name,plan in plans.items():

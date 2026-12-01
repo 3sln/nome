@@ -278,6 +278,11 @@ public static class Roles {
         if (tag == Tags.TagDl()) {
             return RoL();
         }
+        // `menu` is HTML's other list of `li` (4.4.7, "a toolbar"), so
+        // an L too: its `li` children are list items. D1416.
+        if (tag == Tags.TagMenu()) {
+            return RoL();
+        }
         if (tag == Tags.TagLi()) {
             return RoLi();
         }

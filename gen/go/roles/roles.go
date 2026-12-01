@@ -333,6 +333,11 @@ func RoOf(tag int32) int32 {
 	if tag == tags.TagDl() {
 		return RoL()
 	}
+	// `menu` is HTML's other list of `li` (4.4.7, "a toolbar"), so
+	// an L too: its `li` children are list items. D1416.
+	if tag == tags.TagMenu() {
+		return RoL()
+	}
 	if tag == tags.TagLi() {
 		return RoLi()
 	}
