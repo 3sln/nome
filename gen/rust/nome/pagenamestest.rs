@@ -110,3 +110,28 @@ fn test_nth_conditions_hold_by_index_and_group() {
     crate::port::cells_push(groups, 2);
     crate::port::assert_eq(pm_nth_mask(cpg, 3, gb, groups), 5, "page 3, second of its group: odd, and ch:nth(2) in the group");
 }
+#[test]
+fn test_blank_conditions_hold_on_blank_pages() {
+    let cpg: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sels: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let nths: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let groups: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let only: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let src: &[u8] = &crate::port::text_blob(":blank, :nth(2):blank, :nth(2), :left:blank, :left")[..];
+    let gb: &[u8] = &crate::port::text_blob("x")[..];
+    css_tokenize(toks, src);
+    crate::port::assert_eq(pm_compile_nth(src, toks, 0, crate::port::cells_len(toks), sels, nths), 5, "five selectors");
+    crate::port::assert_eq(pm_nth_intern(cpg, src, sels, nths, 0), 0, ":blank alone is condition 0");
+    crate::port::assert_eq(pm_nth_intern(cpg, src, sels, nths, 1), 1, ":nth(2):blank is another");
+    crate::port::assert_eq(pm_nth_intern(cpg, src, sels, nths, 2), 2, ":nth(2) without :blank is a third");
+    crate::port::assert_eq(pm_nth_intern(cpg, src, sels, nths, 3), 0, ":left:blank shares :blank's condition");
+    crate::port::assert_eq(pm_nth_intern(cpg, src, sels, nths, 4), -1, ":left alone has none");
+    crate::port::assert_eq(pm_cond_mask(cpg, 2, 0, gb, groups), 4, "page 2 with content: only :nth(2)");
+    crate::port::assert_eq(pm_cond_mask(cpg, 2, 1, gb, groups), 7, "page 2 blank: all three");
+    crate::port::assert_eq(pm_cond_mask(cpg, 3, 1, gb, groups), 1, "page 3 blank: :blank alone");
+    crate::port::assert_eq(pm_cond_unblank(cpg), 1, ":nth(2) holds on a page with content");
+    pm_nth_intern(only, src, sels, nths, 0);
+    pm_nth_intern(only, src, sels, nths, 1);
+    crate::port::assert_eq(pm_cond_unblank(only), 0, "every condition asks for a blank page");
+}

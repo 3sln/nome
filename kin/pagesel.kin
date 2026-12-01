@@ -78,6 +78,13 @@
   (comment "second arena and which only pagination can answer.")
   (return 32))
 
+(defn ^:pub ^I32 pm-conditioned [^I32 flags]
+  (comment "D1426: whether a selector with these flags waits on pagination:")
+  (comment "an `:nth()`, or a `:blank`, which only the page loop can tell.")
+  (if (!= (bit-and flags (pm-nth)) 0) (return 1))
+  (if (!= (bit-and flags (pm-blank)) 0) (return 1))
+  (return 0))
+
 (defn ^:pub ^I32 pm-limit []
   (comment "§4.4: `implementations may have limitations on the size of f, g")
   (comment "or h. If so, values higher than the limit must be CLAMPED to")
@@ -511,12 +518,23 @@
 ;; the page group` -- counts within that name's groups when the page is in
 ;; one, and the document otherwise (mode 2).
 ;;
+;; AND `:blank` IS A FOURTH (D1426), an item with no numbers after the
+;; compound's `:nth()` items: css-page-3 §4.2.3's blank page is one the page
+;; loop inserts for a spread break, which the cascade cannot see either. So a
+;; selector with `:blank` is filed under a condition too, `:blank` alone or
+;; with its `:nth()`s, and the condition holds on a blank page (mode 3). The
+;; rest of the selector -- name, `:first`, `:left`, `:right` -- is matched
+;; per context as before.
+;;
 ;; AT MOST `pm-nth-limit` CONDITIONS, because a page carries the set that
 ;; holds as bits (`nome.pagenames`' `pn-vid`). A compound past the limit is
 ;; never interned and its selector never matches -- the clamp §4.4 allows a
 ;; specificity, written down rather than an overflow.
 
 (defn ^:pub ^I32 pm-nth-limit [] (return 16))
+(defn ^I32 pm-blank-mode []
+  (comment "D1426: an item that holds on a blank page, `:blank`.")
+  (return 3))
 (defn ^I32 pm-cond-marker [] (return -1150))
 (defn ^I32 pm-cond-byte-marker [] (return -1151))
 
@@ -600,6 +618,14 @@
                     (return 0))))
               (set item (+ item 1))))
           (set k (+ k 1))))
+    (comment "D1426: and a `:blank`, as one more item after them.")
+    (if (!= (bit-and (pm-flags sels i) (pm-blank)) 0)
+      (let [^I32 brow (pm-cond-row cpg cond item)]
+        (if (< brow 0)
+          (return 0))
+        (if (!= (cells-at cpg (+ brow 5)) (pm-blank-mode))
+          (return 0))
+        (set item (+ item 1))))
     (if (>= (pm-cond-row cpg cond item) 0)
       (return 0))
     (return 1)))
@@ -608,7 +634,7 @@
                               ^I32 i]
   (comment "The condition selector i's `:nth()` compound was interned as,")
   (comment "or -1 (none, or it was past the limit).")
-  (if (== (bit-and (pm-flags sels i) (pm-nth)) 0)
+  (if (== (pm-conditioned (pm-flags sels i)) 0)
     (return -1))
   (let [^I32 n (pm-nth-conds cpg)
         ^:mut ^I32 c 0]
@@ -622,7 +648,7 @@
                                 ^Cells nths ^I32 i]
   (comment "Selector i's condition, added when it is new and the table is")
   (comment "not full; -1 when it has none or there is no room.")
-  (if (== (bit-and (pm-flags sels i) (pm-nth)) 0)
+  (if (== (pm-conditioned (pm-flags sels i)) 0)
     (return -1))
   (let [^I32 old (pm-nth-find cpg b sels nths i)]
     (if (>= old 0)
@@ -653,6 +679,10 @@
                       (set j (+ j 1)))))
               (set item (+ item 1))))
           (set k (+ k 1))))
+    (if (!= (bit-and (pm-flags sels i) (pm-blank)) 0)
+      (do (cells-push cpg (pm-cond-marker)) (cells-push cpg cond)
+          (cells-push cpg item) (cells-push cpg 0) (cells-push cpg 0)
+          (cells-push cpg (pm-blank-mode)) (cells-push cpg 0)))
     (return cond)))
 
 (defn ^:pub ^I32 pm-best-cond [^Cells cpg ^Blob b ^Cells sels ^Cells nths
@@ -660,21 +690,23 @@
                                ^I32 first ^I32 blank ^I32 left ^I32 right
                                ^I32 want]
   (comment "`pm-best` over the selectors filed under condition `want`: the")
-  (comment "most specific that matches everything but its `:nth()`, a tie")
-  (comment "to the later one; -1 for none.")
+  (comment "most specific that matches everything but its `:nth()` and")
+  (comment "`:blank`, which the condition carries; a tie to the later one;")
+  (comment "-1 for none.")
   (let [^I32 n (pm-count sels)
         ^:mut ^I32 best -1
         ^:mut ^I32 i 0]
     (while (< i n)
-      (do (if (!= (bit-and (pm-flags sels i) (pm-nth)) 0)
-            (if (== (pm-matches-base b sels i pb pfrom pto first blank left
-                                     right)
-                    1)
-              (if (== (pm-nth-find cpg b sels nths i) want)
-                (if (== best -1)
-                  (set best i)
-                  (if (== (pm-beats sels best i) 0)
-                    (set best i))))))
+      (do (if (== (pm-conditioned (pm-flags sels i)) 1)
+            (let [^I32 bl (bit-or blank (quot (bit-and (pm-flags sels i) (pm-blank))
+                                              (pm-blank)))]
+              (if (== (pm-matches-base b sels i pb pfrom pto first bl left right)
+                      1)
+                (if (== (pm-nth-find cpg b sels nths i) want)
+                  (if (== best -1)
+                    (set best i)
+                    (if (== (pm-beats sels best i) 0)
+                      (set best i)))))))
           (set i (+ i 1))))
     (return best)))
 
@@ -684,10 +716,12 @@
 ;; not related to the page counter, which may reset`.
 
 (defn ^I32 pm-item-holds [^Cells cpg ^I32 row ^I32 cond ^I32 item
-                          ^I32 index ^Blob gb ^Cells groups]
+                          ^I32 index ^I32 blank ^Blob gb ^Cells groups]
   (let [^I32 a (cells-at cpg (+ row 3))
         ^I32 bb (cells-at cpg (+ row 4))
         ^I32 mode (cells-at cpg (+ row 5))]
+    (if (== mode (pm-blank-mode))
+      (return blank))
     (if (== mode 0)
       (return (nth-matches a bb index)))
     (let [^Bytes nm (new-bytes)
@@ -708,32 +742,58 @@
           (return (nth-matches a bb index))))
       (return 0))))
 
-(defn ^:pub ^I32 pm-nth-holds [^Cells cpg ^I32 cond ^I32 index ^Blob gb
-                               ^Cells groups]
+(defn ^:pub ^I32 pm-nth-holds [^Cells cpg ^I32 cond ^I32 index ^I32 blank
+                               ^Blob gb ^Cells groups]
   (comment "Does condition `cond` hold on a page? Every item must.")
   (let [^:mut ^I32 item 0
         ^:mut ^I32 row (pm-cond-row cpg cond 0)]
     (if (< row 0)
       (return 0))
     (while (>= row 0)
-      (do (if (== (pm-item-holds cpg row cond item index gb groups) 0)
+      (do (if (== (pm-item-holds cpg row cond item index blank gb groups) 0)
             (return 0))
           (set item (+ item 1))
           (set row (pm-cond-row cpg cond item))))
     (return 1)))
 
-(defn ^:pub ^I32 pm-nth-mask [^Cells cpg ^I32 index ^Blob gb ^Cells groups]
-  (comment "The conditions that hold on a page, as bits.")
+(defn ^:pub ^I32 pm-cond-mask [^Cells cpg ^I32 index ^I32 blank ^Blob gb
+                               ^Cells groups]
+  (comment "The conditions that hold on a page, as bits: its index, whether")
+  (comment "it is blank (D1426) and its groups.")
   (let [^I32 n (pm-nth-conds cpg)
         ^:mut ^I32 mask 0
         ^:mut ^I32 bit 1
         ^:mut ^I32 c 0]
     (while (< c n)
-      (do (if (== (pm-nth-holds cpg c index gb groups) 1)
+      (do (if (== (pm-nth-holds cpg c index blank gb groups) 1)
             (set mask (bit-or mask bit)))
           (set bit (* bit 2))
           (set c (+ c 1))))
     (return mask)))
+
+(defn ^:pub ^I32 pm-nth-mask [^Cells cpg ^I32 index ^Blob gb ^Cells groups]
+  (comment "`pm-cond-mask` on a page with content.")
+  (return (pm-cond-mask cpg index 0 gb groups)))
+
+(defn ^:pub ^I32 pm-cond-unblank [^Cells cpg]
+  (comment "D1426: whether some condition holds on a page with content --")
+  (comment "one with no `:blank` item. A document whose conditions all ask")
+  (comment "for a blank page needs them only when it has one to give.")
+  (let [^I32 n (pm-nth-conds cpg)
+        ^:mut ^I32 c 0]
+    (while (< c n)
+      (let [^:mut ^I32 item 0
+            ^:mut ^I32 row (pm-cond-row cpg c 0)
+            ^:mut ^I32 blank 0]
+        (while (>= row 0)
+          (do (if (== (cells-at cpg (+ row 5)) (pm-blank-mode))
+                (set blank 1))
+              (set item (+ item 1))
+              (set row (pm-cond-row cpg c item))))
+        (if (== blank 0)
+          (return 1))
+        (set c (+ c 1))))
+    (return 0)))
 
 ;; ------------------------------------------------------------- the probe
 

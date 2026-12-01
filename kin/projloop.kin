@@ -27,7 +27,7 @@
             [nome.fragment :refer [fr-sliced-count fr-box-state]]
             [nome.stickyposition :refer [sp-resolve]]
             [nome.modelmeta :refer [mm-row-count]]
-            [nome.blocklayout :refer [bl-content-inline]]
+            [nome.blocklayout :refer [bl-content-inline bl-break-at bl-stride bl-before bl-after]]
             [nome.transformlayout :refer [tl-position]]
             [nome.inlinerect :refer [ir-image-place]]
             [nome.lang :refer [I32 I64 i64 Blob Blobs Bytes Cells new-cells new-bytes bytes-blob
@@ -74,7 +74,7 @@
             [nome.limits :refer [lk-rounds]]
             [nome.settle :refer [se-running se-settled se-cycling se-push
                                  se-status se-rounds se-winner se-holds se-cycle-length]]
-            [nome.round :refer [rd-ortho-widths rd-ortho-turn rd-abs-widths rd-printed-break rd-printed-frags-reusing
+            [nome.round :refer [rd-wants-side rd-ortho-widths rd-ortho-turn rd-abs-widths rd-printed-break rd-printed-frags-reusing
                                 rd-segment-plan rd-token-pages rd-placements rd-placements-in rd-line-windows
                                 rd-para-bands rd-bands-begin rd-bands-step
                                 rd-bands-same rd-push-band-digests
@@ -88,7 +88,7 @@
                                  mg-page-counter-values]]
             [nome.pageref :refer [xp-begin-indexed xp-count xp-prepare xp-apply-plan xp-end
                                   xp-footnote-values]]
-            [nome.pagesel :refer [pm-nth-conds]]
+            [nome.pagesel :refer [pm-nth-conds pm-cond-unblank]]
             [nome.pagectx :refer [pcx-geo-stride pcx-geo-area-width pcx-geo-area-height
                                   pcx-geo-inline-field pcx-geo-room-field
                                   pcx-footnote-tape-marker pcx-page-bg-marker pcx-page-bgi-marker pcx-page-bgi-stride pcx-page-border-marker pcx-page-border-stride
@@ -362,14 +362,30 @@
           (set box (+ box 1))))
     (return read)))
 
-(defn ^:pub ^I32 pj-flow [^Cells notes ^Cells style ^Cells cpg]
+(defn ^:pub ^I32 pj-spread [^Cells brk]
+  (comment "D1426: whether any box has a break value that can insert a blank")
+  (comment "page -- `left`, `right`, `recto` or `verso` (css-page-3 4.2.3).")
+  (let [^I32 n (quot (cells-len brk) (bl-stride))
+        ^:mut ^I32 b 0]
+    (while (< b n)
+      (do (if (>= (rd-wants-side (bl-break-at brk b (bl-before)) 0) 0)
+            (return 1))
+          (if (>= (rd-wants-side (bl-break-at brk b (bl-after)) 0) 0)
+            (return 1))
+          (set b (+ b 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 pj-flow [^Cells notes ^Cells style ^Cells cpg ^Cells brk]
   (comment "Whether a projection takes the footnote/named-page path: a")
   (comment "footnote, a declared `page` (CD13, css-page-3 8.1), or an")
-  (comment "`@page` rule with `:nth()` (D1421), whose pages are told apart")
-  (comment "only page by page. Every other document keeps the ordinary path")
-  (comment "and its bytes.")
+  (comment "`@page` rule with `:nth()` (D1421) or `:blank` (D1426), whose")
+  (comment "pages are told apart only page by page -- a `:blank` one only")
+  (comment "when a spread break can make a blank page. Every other document")
+  (comment "keeps the ordinary path and its bytes.")
   (if (> (fn-record-count notes) 0) (return 1))
-  (if (> (pm-nth-conds cpg) 0) (return 1))
+  (if (> (pm-nth-conds cpg) 0)
+    (if (or (== (pm-cond-unblank cpg) 1) (== (pj-spread brk) 1))
+      (return 1)))
   (return (fg-declared style)))
 
 (defn ^I32 pj-varying-inline [^Cells geo ^I32 mode]
@@ -423,7 +439,7 @@
     (pj-medium-box inline first-room mode mbox)
     (lb-fill boxes kids nodes t rows brk)
     (fl-init boxes nodes text pgen t rows facts notes)
-    (set flow (pj-flow notes style cpg))
+    (set flow (pj-flow notes style cpg brk))
     (lb-blank-blocks boxes kids nodes text t rows blank)
     (cells-drop pgroups 0)
     (if (== flow 1)

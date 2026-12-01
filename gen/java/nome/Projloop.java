@@ -355,17 +355,36 @@ public final class Projloop {
         }
         return read;
     }
-    public static int pjFlow(nome.Port.Cells notes, nome.Port.Cells style, nome.Port.Cells cpg) {
+    public static int pjSpread(nome.Port.Cells brk) {
+        // D1426: whether any box has a break value that can insert a blank
+        // page -- `left`, `right`, `recto` or `verso` (css-page-3 4.2.3).
+        int n = nome.Port.cellsLen(brk) / Blocklayout.blStride();
+        int b = 0;
+        while (b < n) {
+            if (Round.rdWantsSide(Blocklayout.blBreakAt(brk, b, Blocklayout.blBefore()), 0) >= 0) {
+                return 1;
+            }
+            if (Round.rdWantsSide(Blocklayout.blBreakAt(brk, b, Blocklayout.blAfter()), 0) >= 0) {
+                return 1;
+            }
+            b += 1;
+        }
+        return 0;
+    }
+    public static int pjFlow(nome.Port.Cells notes, nome.Port.Cells style, nome.Port.Cells cpg, nome.Port.Cells brk) {
         // Whether a projection takes the footnote/named-page path: a
         // footnote, a declared `page` (CD13, css-page-3 8.1), or an
-        // `@page` rule with `:nth()` (D1421), whose pages are told apart
-        // only page by page. Every other document keeps the ordinary path
-        // and its bytes.
+        // `@page` rule with `:nth()` (D1421) or `:blank` (D1426), whose
+        // pages are told apart only page by page -- a `:blank` one only
+        // when a spread break can make a blank page. Every other document
+        // keeps the ordinary path and its bytes.
         if (Footnote.fnRecordCount(notes) > 0) {
             return 1;
         }
         if (Pagesel.pmNthConds(cpg) > 0) {
-            return 1;
+            if ((Pagesel.pmCondUnblank(cpg) == 1) || (pjSpread(brk) == 1)) {
+                return 1;
+            }
         }
         return Flowpage.fgDeclared(style);
     }
@@ -418,7 +437,7 @@ public final class Projloop {
         pjMediumBox(inline, firstRoom, mode, mbox);
         Layoutbreak.lbFill(boxes, kids, nodes, t, rows, brk);
         Footflow.flInit(boxes, nodes, text, pgen, t, rows, facts, notes);
-        flow = pjFlow(notes, style, cpg);
+        flow = pjFlow(notes, style, cpg, brk);
         Layoutbreak.lbBlankBlocks(boxes, kids, nodes, text, t, rows, blank);
         nome.Port.cellsDrop(pgroups, 0);
         if (flow == 1) {

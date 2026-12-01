@@ -317,13 +317,15 @@ func FgNthName(cpg *port.Cells, boxes *port.Cells, kids *port.Cells, names []byt
 	// Page `page`'s name id with the `:nth()` conditions that hold on
 	// it (`nome.pagenames`' `pn-vid`); `name` itself when no rule has
 	// one. The index is the page's place in the document from 1.
+	// D1426: a page that may not open a group is the blank page a
+	// spread break inserts (`open` 0), and `:blank` holds on it.
 	if int32(len(pgroupsV)) == 0 {
 		return name
 	}
 	var groups *port.Cells = port.NewCells()
 	FgGroups(boxes, kids, pages, lines, tokens, root, pgroups, gstart, page, open, groups)
 	var id int32 = pagenames.PnVidId(cpg, name)
-	var mask int32 = pagesel.PmNthMask(cpg, page+1, names, groups)
+	var mask int32 = pagesel.PmCondMask(cpg, page+1, 1-open, names, groups)
 	return pagenames.PnVid(cpg, id, mask)
 }
 

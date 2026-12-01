@@ -266,13 +266,15 @@ public static class Flowpage {
         // Page `page`'s name id with the `:nth()` conditions that hold on
         // it (`nome.pagenames`' `pn-vid`); `name` itself when no rule has
         // one. The index is the page's place in the document from 1.
+        // D1426: a page that may not open a group is the blank page a
+        // spread break inserts (`open` 0), and `:blank` holds on it.
         if (nome.Port.CellsLen(pgroups) == 0) {
             return name;
         }
         nome.Port.Cells groups = nome.Port.NewCells();
         FgGroups(boxes, kids, pages, lines, tokens, root, pgroups, gstart, page, open, groups);
         int id = Pagenames.PnVidId(cpg, name);
-        int mask = Pagesel.PmNthMask(cpg, page + 1, names, groups);
+        int mask = Pagesel.PmCondMask(cpg, page + 1, 1 - open, names, groups);
         return Pagenames.PnVid(cpg, id, mask);
     }
     public static int FgVgeo(nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells pgroups, int mode, int dir, int prog, int vid, nome.Port.Cells geo) {

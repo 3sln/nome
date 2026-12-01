@@ -29,6 +29,17 @@ public static class Pagesel {
         // second arena and which only pagination can answer.
         return 32;
     }
+    public static int PmConditioned(int flags) {
+        // D1426: whether a selector with these flags waits on pagination:
+        // an `:nth()`, or a `:blank`, which only the page loop can tell.
+        if ((flags & PmNth()) != 0) {
+            return 1;
+        }
+        if ((flags & PmBlank()) != 0) {
+            return 1;
+        }
+        return 0;
+    }
     public static int PmLimit() {
         // §4.4: `implementations may have limitations on the size of f, g
         // or h. If so, values higher than the limit must be CLAMPED to
@@ -536,6 +547,10 @@ public static class Pagesel {
     public static int PmNthLimit() {
         return 16;
     }
+    internal static int PmBlankMode() {
+        // D1426: an item that holds on a blank page, `:blank`.
+        return 3;
+    }
     internal static int PmCondMarker() {
         return -1150;
     }
@@ -641,6 +656,17 @@ public static class Pagesel {
             }
             k += 1;
         }
+        // D1426: and a `:blank`, as one more item after them.
+        if ((PmFlags(sels, i) & PmBlank()) != 0) {
+            int brow = PmCondRow(cpg, cond, item);
+            if (brow < 0) {
+                return 0;
+            }
+            if (nome.Port.CellsAt(cpg, brow + 5) != PmBlankMode()) {
+                return 0;
+            }
+            item += 1;
+        }
         if (PmCondRow(cpg, cond, item) >= 0) {
             return 0;
         }
@@ -649,7 +675,7 @@ public static class Pagesel {
     public static int PmNthFind(nome.Port.Cells cpg, byte[] b, nome.Port.Cells sels, nome.Port.Cells nths, int i) {
         // The condition selector i's `:nth()` compound was interned as,
         // or -1 (none, or it was past the limit).
-        if ((PmFlags(sels, i) & PmNth()) == 0) {
+        if (PmConditioned(PmFlags(sels, i)) == 0) {
             return -1;
         }
         int n = PmNthConds(cpg);
@@ -665,7 +691,7 @@ public static class Pagesel {
     public static int PmNthIntern(nome.Port.Cells cpg, byte[] b, nome.Port.Cells sels, nome.Port.Cells nths, int i) {
         // Selector i's condition, added when it is new and the table is
         // not full; -1 when it has none or there is no room.
-        if ((PmFlags(sels, i) & PmNth()) == 0) {
+        if (PmConditioned(PmFlags(sels, i)) == 0) {
             return -1;
         }
         int old = PmNthFind(cpg, b, sels, nths, i);
@@ -709,18 +735,29 @@ public static class Pagesel {
             }
             k += 1;
         }
+        if ((PmFlags(sels, i) & PmBlank()) != 0) {
+            nome.Port.CellsPush(cpg, PmCondMarker());
+            nome.Port.CellsPush(cpg, cond);
+            nome.Port.CellsPush(cpg, item);
+            nome.Port.CellsPush(cpg, 0);
+            nome.Port.CellsPush(cpg, 0);
+            nome.Port.CellsPush(cpg, PmBlankMode());
+            nome.Port.CellsPush(cpg, 0);
+        }
         return cond;
     }
     public static int PmBestCond(nome.Port.Cells cpg, byte[] b, nome.Port.Cells sels, nome.Port.Cells nths, byte[] pb, int pfrom, int pto, int first, int blank, int left, int right, int want) {
         // `pm-best` over the selectors filed under condition `want`: the
-        // most specific that matches everything but its `:nth()`, a tie
-        // to the later one; -1 for none.
+        // most specific that matches everything but its `:nth()` and
+        // `:blank`, which the condition carries; a tie to the later one;
+        // -1 for none.
         int n = PmCount(sels);
         int best = -1;
         int i = 0;
         while (i < n) {
-            if ((PmFlags(sels, i) & PmNth()) != 0) {
-                if (PmMatchesBase(b, sels, i, pb, pfrom, pto, first, blank, left, right) == 1) {
+            if (PmConditioned(PmFlags(sels, i)) == 1) {
+                int bl = blank | ((PmFlags(sels, i) & PmBlank()) / PmBlank());
+                if (PmMatchesBase(b, sels, i, pb, pfrom, pto, first, bl, left, right) == 1) {
                     if (PmNthFind(cpg, b, sels, nths, i) == want) {
                         if (best == -1) {
                             best = i;
@@ -734,10 +771,13 @@ public static class Pagesel {
         }
         return best;
     }
-    internal static int PmItemHolds(nome.Port.Cells cpg, int row, int cond, int item, int index, byte[] gb, nome.Port.Cells groups) {
+    internal static int PmItemHolds(nome.Port.Cells cpg, int row, int cond, int item, int index, int blank, byte[] gb, nome.Port.Cells groups) {
         int a = nome.Port.CellsAt(cpg, row + 3);
         int bb = nome.Port.CellsAt(cpg, row + 4);
         int mode = nome.Port.CellsAt(cpg, row + 5);
+        if (mode == PmBlankMode()) {
+            return blank;
+        }
         if (mode == 0) {
             return Selectors.NthMatches(a, bb, index);
         }
@@ -761,7 +801,7 @@ public static class Pagesel {
         }
         return 0;
     }
-    public static int PmNthHolds(nome.Port.Cells cpg, int cond, int index, byte[] gb, nome.Port.Cells groups) {
+    public static int PmNthHolds(nome.Port.Cells cpg, int cond, int index, int blank, byte[] gb, nome.Port.Cells groups) {
         // Does condition `cond` hold on a page? Every item must.
         int item = 0;
         int row = PmCondRow(cpg, cond, 0);
@@ -769,7 +809,7 @@ public static class Pagesel {
             return 0;
         }
         while (row >= 0) {
-            if (PmItemHolds(cpg, row, cond, item, index, gb, groups) == 0) {
+            if (PmItemHolds(cpg, row, cond, item, index, blank, gb, groups) == 0) {
                 return 0;
             }
             item += 1;
@@ -777,20 +817,49 @@ public static class Pagesel {
         }
         return 1;
     }
-    public static int PmNthMask(nome.Port.Cells cpg, int index, byte[] gb, nome.Port.Cells groups) {
-        // The conditions that hold on a page, as bits.
+    public static int PmCondMask(nome.Port.Cells cpg, int index, int blank, byte[] gb, nome.Port.Cells groups) {
+        // The conditions that hold on a page, as bits: its index, whether
+        // it is blank (D1426) and its groups.
         int n = PmNthConds(cpg);
         int mask = 0;
         int bit = 1;
         int c = 0;
         while (c < n) {
-            if (PmNthHolds(cpg, c, index, gb, groups) == 1) {
+            if (PmNthHolds(cpg, c, index, blank, gb, groups) == 1) {
                 mask |= bit;
             }
             bit *= 2;
             c += 1;
         }
         return mask;
+    }
+    public static int PmNthMask(nome.Port.Cells cpg, int index, byte[] gb, nome.Port.Cells groups) {
+        // `pm-cond-mask` on a page with content.
+        return PmCondMask(cpg, index, 0, gb, groups);
+    }
+    public static int PmCondUnblank(nome.Port.Cells cpg) {
+        // D1426: whether some condition holds on a page with content --
+        // one with no `:blank` item. A document whose conditions all ask
+        // for a blank page needs them only when it has one to give.
+        int n = PmNthConds(cpg);
+        int c = 0;
+        while (c < n) {
+            int item = 0;
+            int row = PmCondRow(cpg, c, 0);
+            int blank = 0;
+            while (row >= 0) {
+                if (nome.Port.CellsAt(cpg, row + 5) == PmBlankMode()) {
+                    blank = 1;
+                }
+                item += 1;
+                row = PmCondRow(cpg, c, item);
+            }
+            if (blank == 0) {
+                return 1;
+            }
+            c += 1;
+        }
+        return 0;
     }
     public static int Probe(byte[] b, nome.Port.Cells toks, nome.Port.Cells sels) {
         // Through the identity gate on one prelude that carries every

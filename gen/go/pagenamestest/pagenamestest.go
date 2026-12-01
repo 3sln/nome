@@ -116,3 +116,28 @@ func TestNthConditionsHoldByIndexAndGroup(t *testing.T) {
 	port.CellsPush(groups, 2)
 	port.AssertEq(t, pagesel.PmNthMask(cpg, 3, gb, groups), 5, "page 3, second of its group: odd, and ch:nth(2) in the group")
 }
+
+func TestBlankConditionsHoldOnBlankPages(t *testing.T) {
+	var cpg *port.Cells = port.NewCells()
+	var toks *port.Cells = port.NewCells()
+	var sels *port.Cells = port.NewCells()
+	var nths *port.Cells = port.NewCells()
+	var groups *port.Cells = port.NewCells()
+	var only *port.Cells = port.NewCells()
+	var src []byte = port.TextBlob(":blank, :nth(2):blank, :nth(2), :left:blank, :left")
+	var gb []byte = port.TextBlob("x")
+	csstokens.CssTokenize(toks, src)
+	port.AssertEq(t, pagesel.PmCompileNth(src, toks, 0, port.CellsLen(toks), sels, nths), 5, "five selectors")
+	port.AssertEq(t, pagesel.PmNthIntern(cpg, src, sels, nths, 0), 0, ":blank alone is condition 0")
+	port.AssertEq(t, pagesel.PmNthIntern(cpg, src, sels, nths, 1), 1, ":nth(2):blank is another")
+	port.AssertEq(t, pagesel.PmNthIntern(cpg, src, sels, nths, 2), 2, ":nth(2) without :blank is a third")
+	port.AssertEq(t, pagesel.PmNthIntern(cpg, src, sels, nths, 3), 0, ":left:blank shares :blank's condition")
+	port.AssertEq(t, pagesel.PmNthIntern(cpg, src, sels, nths, 4), -1, ":left alone has none")
+	port.AssertEq(t, pagesel.PmCondMask(cpg, 2, 0, gb, groups), 4, "page 2 with content: only :nth(2)")
+	port.AssertEq(t, pagesel.PmCondMask(cpg, 2, 1, gb, groups), 7, "page 2 blank: all three")
+	port.AssertEq(t, pagesel.PmCondMask(cpg, 3, 1, gb, groups), 1, "page 3 blank: :blank alone")
+	port.AssertEq(t, pagesel.PmCondUnblank(cpg), 1, ":nth(2) holds on a page with content")
+	pagesel.PmNthIntern(only, src, sels, nths, 0)
+	pagesel.PmNthIntern(only, src, sels, nths, 1)
+	port.AssertEq(t, pagesel.PmCondUnblank(only), 0, "every condition asks for a blank page")
+}

@@ -15,7 +15,7 @@
             [nome.computed :refer [sv-count sv-at vf-prop vf-overall]]
             [nome.csstokens :refer [css-tokenize]]
             [nome.pagesel :refer [pm-compile pm-name-start pm-name-end pm-flags pm-never
-                                  pm-nth-conds pm-nth-mask]]
+                                  pm-nth-conds pm-cond-mask]]
             [nome.namedpage :refer [np-resolve np-used np-applies np-from np-to np-start np-forced]]
             [nome.pagenames :refer [pn-count pn-find pn-context pn-vid pn-vid-id
                                     pn-vid-mask]]
@@ -258,11 +258,13 @@
   (comment "Page `page`'s name id with the `:nth()` conditions that hold on")
   (comment "it (`nome.pagenames`' `pn-vid`); `name` itself when no rule has")
   (comment "one. The index is the page's place in the document from 1.")
+  (comment "D1426: a page that may not open a group is the blank page a")
+  (comment "spread break inserts (`open` 0), and `:blank` holds on it.")
   (if (== (cells-len pgroups) 0) (return name))
   (let [^Cells groups (new-cells)]
     (fg-groups boxes kids pages lines tokens root pgroups gstart page open groups)
     (let [^I32 id (pn-vid-id cpg name)
-          ^I32 mask (pm-nth-mask cpg (+ page 1) names groups)]
+          ^I32 mask (pm-cond-mask cpg (+ page 1) (- 1 open) names groups)]
       (return (pn-vid cpg id mask)))))
 
 (defn ^:pub ^I32 fg-vgeo [^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<title>Blank pages</title>
+<!-- D1426, css-page-3 4.2.3: :blank matches the pages a right break inserts. -->
+<style>
+@font-face { font-family: A; src: url(fonts/LiberationSansBold.ttf) }
+@page { size: 300px 200px; margin: 30px 20px;
+  @top-center { content: "Running head" }
+  @bottom-center { content: counter(page) }
+}
+@page :blank { background: #eeeeee;
+  @top-center { content: none }
+  @bottom-left { content: "Left blank" }
+}
+@page :left:blank { margin-left: 40px }
+@page chapter:blank { size: 320px 200px }
+@page :nth(4):blank { @bottom-right { content: "fourth" } }
+.chapter { page: chapter; break-before: right }
+.part { break-before: recto }
+body,h1,p { margin: 0; font: 16px A; line-height: 20px }
+</style>
+</head>
+<body>
+<p>Front matter.</p>
+<section class="chapter"><h1>One</h1><p>Line</p></section>
+<section class="chapter"><h1>Two</h1><p>Line</p></section>
+<section class="part"><h1>Part</h1><p>Line</p></section>
+<section class="part"><h1>Part two</h1><p>Line</p></section>
+</body>
+</html>

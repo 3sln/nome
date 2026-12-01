@@ -436,17 +436,38 @@ func pjFloatOffsets(boxes *port.Cells, nodes *port.Cells, style *port.Cells, sin
 	return read
 }
 
-func PjFlow(notes *port.Cells, style *port.Cells, cpg *port.Cells) int32 {
+func PjSpread(brk *port.Cells) int32 {
+	brkV := brk.V
+	// D1426: whether any box has a break value that can insert a blank
+	// page -- `left`, `right`, `recto` or `verso` (css-page-3 4.2.3).
+	var n int32 = int32(len(brkV)) / blocklayout.BlStride()
+	var b int32 = 0
+	for b < n {
+		if round.RdWantsSide(blocklayout.BlBreakAt(brk, b, blocklayout.BlBefore()), 0) >= 0 {
+			return 1
+		}
+		if round.RdWantsSide(blocklayout.BlBreakAt(brk, b, blocklayout.BlAfter()), 0) >= 0 {
+			return 1
+		}
+		b += 1
+	}
+	return 0
+}
+
+func PjFlow(notes *port.Cells, style *port.Cells, cpg *port.Cells, brk *port.Cells) int32 {
 	// Whether a projection takes the footnote/named-page path: a
 	// footnote, a declared `page` (CD13, css-page-3 8.1), or an
-	// `@page` rule with `:nth()` (D1421), whose pages are told apart
-	// only page by page. Every other document keeps the ordinary path
-	// and its bytes.
+	// `@page` rule with `:nth()` (D1421) or `:blank` (D1426), whose
+	// pages are told apart only page by page -- a `:blank` one only
+	// when a spread break can make a blank page. Every other document
+	// keeps the ordinary path and its bytes.
 	if footnote.FnRecordCount(notes) > 0 {
 		return 1
 	}
 	if pagesel.PmNthConds(cpg) > 0 {
-		return 1
+		if (pagesel.PmCondUnblank(cpg) == 1) || (PjSpread(brk) == 1) {
+			return 1
+		}
 	}
 	return flowpage.FgDeclared(style)
 }
@@ -504,7 +525,7 @@ func PjPageGeometry(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text
 	PjMediumBox(inline, firstRoom, mode, mbox)
 	layoutbreak.LbFill(boxes, kids, nodes, t, rows, brk)
 	footflow.FlInit(boxes, nodes, text, pgen, t, rows, facts, notes)
-	flow = PjFlow(notes, style, cpg)
+	flow = PjFlow(notes, style, cpg, brk)
 	layoutbreak.LbBlankBlocks(boxes, kids, nodes, text, t, rows, blank)
 	port.CellsDrop(pgroups, 0)
 	if flow == 1 {

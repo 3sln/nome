@@ -5356,6 +5356,24 @@ area and backgrounds. A document takes up to 16 distinct `:nth()` compounds;
 later ones never match, a clamp like §4.4's. A document with `:nth()` takes
 the named-page pagination path.
 
+`:blank` (D1426, css-page-3 §4.2.3) matches "content-empty pages that appear
+as a result of forced page breaks", and "only the left, right, recto and verso
+values" of `break-before`/`break-after` make one. nome reads that narrowly: a
+blank page is one the page loop inserts because a spread break asks for the
+side the next page is not on. Other pages with no flow content are not blank:
+the empty first pages a root-level spread break makes are suppressed (§3.3) and
+never printed; a page that a root's block-start margin takes whole (D1385) or
+that holds only out-of-flow content was not made by a spread break, and
+out-of-flow content is printable content anyway. css-page-3 does not say what
+a blank page is named; nome gives it the start page value of the content after
+it, so `chapter:blank` matches the blank page before a chapter, and the page
+is in no page group (above). `:blank` counts in g, so it beats `:left` and
+`:right`, and combines with them, with `:nth()` and with a name; `:first`
+never matches with it, since the first printed page has content. Like
+`:nth()`, the cascade files a `:blank` selector's declarations under a
+condition, sharing the 16. A document with one takes the named-page path only
+when some element has a spread break value.
+
 The inline run owning a hyphenation opportunity supplies
 `hyphenate-limit-chars` and `hyphenate-character` (CSS Text 4 §6.3.2–6.3.5,
 D1325 and D1332). A dictionary opportunity uses the run before the break. An

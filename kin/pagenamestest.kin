@@ -5,7 +5,8 @@
             [nome.pagenames :refer [pn-intern pn-find pn-count pn-context pn-span pn-row
                                     pn-code pn-cond-code pn-code-cond pn-vid pn-vid-id
                                     pn-vid-mask]]
-            [nome.pagesel :refer [pm-compile-nth pm-nth-intern pm-nth-conds pm-nth-mask]]
+            [nome.pagesel :refer [pm-compile-nth pm-nth-intern pm-nth-conds pm-nth-mask
+                                  pm-cond-mask pm-cond-unblank]]
             [nome.csstokens :refer [css-tokenize]]
             [kin.lang :refer [defn return let set while if do + * <]]))
 
@@ -93,3 +94,25 @@
     (cells-drop groups 0)
     (cells-push groups 0) (cells-push groups 2) (cells-push groups 2)
     (assert-eq (pm-nth-mask cpg 3 gb groups) 5 "page 3, second of its group: odd, and ch:nth(2) in the group")))
+
+;; D1426: `:blank` is a condition item of its own, alone or after an `:nth()`
+;; compound, and holds only on a blank page.
+(deftest test-blank-conditions-hold-on-blank-pages
+  (let [^Cells cpg (new-cells) ^Cells toks (new-cells) ^Cells sels (new-cells)
+        ^Cells nths (new-cells) ^Cells groups (new-cells) ^Cells only (new-cells)
+        ^Blob src (text-blob ":blank, :nth(2):blank, :nth(2), :left:blank, :left")
+        ^Blob gb (text-blob "x")]
+    (css-tokenize toks src)
+    (assert-eq (pm-compile-nth src toks 0 (cells-len toks) sels nths) 5 "five selectors")
+    (assert-eq (pm-nth-intern cpg src sels nths 0) 0 ":blank alone is condition 0")
+    (assert-eq (pm-nth-intern cpg src sels nths 1) 1 ":nth(2):blank is another")
+    (assert-eq (pm-nth-intern cpg src sels nths 2) 2 ":nth(2) without :blank is a third")
+    (assert-eq (pm-nth-intern cpg src sels nths 3) 0 ":left:blank shares :blank's condition")
+    (assert-eq (pm-nth-intern cpg src sels nths 4) -1 ":left alone has none")
+    (assert-eq (pm-cond-mask cpg 2 0 gb groups) 4 "page 2 with content: only :nth(2)")
+    (assert-eq (pm-cond-mask cpg 2 1 gb groups) 7 "page 2 blank: all three")
+    (assert-eq (pm-cond-mask cpg 3 1 gb groups) 1 "page 3 blank: :blank alone")
+    (assert-eq (pm-cond-unblank cpg) 1 ":nth(2) holds on a page with content")
+    (pm-nth-intern only src sels nths 0)
+    (pm-nth-intern only src sels nths 1)
+    (assert-eq (pm-cond-unblank only) 0 "every condition asks for a blank page")))

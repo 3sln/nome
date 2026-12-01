@@ -6012,6 +6012,37 @@ func main() {
     d1421NthMargin:=footGeometry(`@page{size:200px 100px;margin:20px}@page :nth(2){@top-center{content:"";width:50px;background:#0f0}}`,d1421Tall,6400,6400)
     d1421MarginPages:=[]string{};for _,f:=range strings.Fields(d1421NthMargin["area"]){d1421MarginPages=append(d1421MarginPages,strings.SplitN(f,":",2)[0])}
     check("D1421 :nth: margin boxes cascade per page",strings.Join(d1421MarginPages," "),"1")
+    // D1426, css-page-3 4.2.3: `:blank matches content-empty pages that
+    // appear as a result of forced page breaks. Only the left, right, recto
+    // and verso values ... can generate pages that match :blank.` Two 50px
+    // chapters, each `break-before: right`: chapter one is page 1 (a right
+    // page in LTR), page 2 is the blank left page the second break inserts,
+    // chapter two is page 3. Widths as in the D1421 rows.
+    d1426Ch:=`<div class=ch style="height:50px"></div><div class=ch style="height:50px"></div>`
+    d1426Right:=`.ch{break-before:right}`
+    check("D1426 :blank: the page a right break inserts",d1421NthPages(d1426Right+`@page :blank{size:100px 100px}`,d1426Ch)+" | "+d1421NthPages(`.ch{break-before:recto}@page :blank{size:100px 100px}`,d1426Ch),"3 12800 6400 12800 | 3 12800 6400 12800")
+    // `page` forces exactly one break and never leaves an empty page; a
+    // `left` break whose next page is already a left page inserts none.
+    check("D1426 :blank: no page is blank without one",d1421NthPages(`.ch{break-before:page}@page :blank{size:100px 100px}`,d1426Ch)+" | "+d1421NthPages(`.ch{break-before:left}@page :blank{size:100px 100px}`,`<div style="height:50px"></div><div class=ch style="height:50px"></div>`),"2 12800 12800 | 2 12800 12800")
+    // A spread break the root takes suppresses the empty first pages (3.3):
+    // they are not printed, so not blank. Three `left` chapters: pages 1
+    // and 2 hold chapters one and two, page 3 is blank, chapter three is
+    // page 4 -- the sides nome gives these pages today (see the D1426 row).
+    check("D1426 :blank: suppressed leading pages are not blank",d1421NthPages(`.ch{break-before:left}@page :blank{size:100px 100px}`,d1426Ch+`<div class=ch style="height:50px"></div>`),"4 12800 12800 6400 12800")
+    // 4.4: :blank counts in g with :first, so it beats :left whatever the
+    // order; it combines with the spread classes (page 2 is a left page) and
+    // never with :first (the first printed page has content).
+    check("D1426 :blank: above :left, combined with :left and :right",d1421NthPages(d1426Right+`@page :blank{size:100px 100px}@page :left{size:200px 100px}`,d1426Ch)+" | "+d1421NthPages(d1426Right+`@page :left:blank{size:100px 100px}`,d1426Ch)+" | "+d1421NthPages(d1426Right+`@page :blank:right{size:100px 100px}`,d1426Ch)+" | "+d1421NthPages(d1426Right+`@page :first:blank{size:100px 100px}`,d1426Ch),"3 12800 6400 12800 | 3 12800 6400 12800 | 3 12800 12800 12800 | 3 12800 12800 12800")
+    // A blank page takes the name of the content after it (SPEC 12.1), and
+    // :nth() counts it.
+    check("D1426 :blank: named pages and :nth()",d1421NthPages(`.ch{page:body;break-before:right}@page body:blank{size:100px 100px}`,d1426Ch)+" | "+d1421NthPages(`.ch{page:body;break-before:right}@page other:blank{size:100px 100px}`,d1426Ch)+" | "+d1421NthPages(d1426Right+`@page :nth(2):blank{size:100px 100px}`,d1426Ch)+" | "+d1421NthPages(d1426Right+`@page :nth(3):blank{size:100px 100px}`,d1426Ch),"3 12800 6400 12800 | 3 12800 12800 12800 | 3 12800 6400 12800 | 3 12800 12800 12800")
+    // 4.2.3's own example: `@page :blank { @top-center { content: none } }`
+    // removes a header the other pages keep, even written first.
+    d1426Margin:=footGeometry(d1426Right+`@page{size:200px 100px;margin:20px}@page :blank{@top-center{content:none}}@page{@top-center{content:"";width:50px;background:#0f0}}`,d1426Ch,6400,6400)
+    d1426MarginPages:=[]string{};for _,f:=range strings.Fields(d1426Margin["area"]){d1426MarginPages=append(d1426MarginPages,strings.SplitN(f,":",2)[0])}
+    check("D1426 :blank: margin boxes, the header suppressed",d1426Margin["pages"]+" "+strings.Join(d1426MarginPages," "),"3 0 2")
+    d1426Bg:=footGeometry(d1426Right+`@page{size:200px 100px;margin:0}@page :blank{background:#00ff00}`,d1426Ch,6400,6400)
+    check("D1426 :blank: the page background",d1426Bg["pages"]+" "+d1426Bg["area"],"3 1:0,0,12800,6400")
     // CD21, Page3 3.1: the page background paints the whole page box --
     // the bleed area, margins included -- under the document canvas. Area
     // origin is the tape's (0,0), so the box starts at -(left,top):

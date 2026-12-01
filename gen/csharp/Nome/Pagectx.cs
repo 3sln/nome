@@ -60,9 +60,8 @@ public static class Pagectx {
         if (n <= 0) {
             return -1;
         }
-        if (nome.Port.CellsLen(nths) == 0) {
-            return -1;
-        }
+        // D1426: a `:blank` selector is filed under a condition with no
+        // `:nth()` item, so an empty `nths` is no reason to stop.
         int i = Pagesel.PmBestCond(cpg, b, sels, nths, pb, pfrom, pto, first, blank, left, right, want);
         if (i < 0) {
             return -1;

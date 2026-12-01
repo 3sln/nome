@@ -66,9 +66,8 @@ pub fn pcx_rule_spec_cond(mut sels: &mut crate::port::Cells, mut nths: &mut crat
     if n <= 0 {
         return -1;
     }
-    if crate::port::cells_len(nths) == 0 {
-        return -1;
-    }
+    // D1426: a `:blank` selector is filed under a condition with no
+    // `:nth()` item, so an empty `nths` is no reason to stop.
     let i: i32 = pm_best_cond(cpg, b, sels, nths, pb, pfrom, pto, first, blank, left, right, want);
     if i < 0 {
         return -1;

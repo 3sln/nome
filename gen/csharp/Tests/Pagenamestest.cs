@@ -110,4 +110,29 @@ public static class Pagenamestest {
         nome.Port.CellsPush(groups, 2);
         nome.Port.AssertEq(Pagesel.PmNthMask(cpg, 3, gb, groups), 5, "page 3, second of its group: odd, and ch:nth(2) in the group");
     }
+    [Xunit.Fact]
+    public static void TestBlankConditionsHoldOnBlankPages() {
+        nome.Port.Cells cpg = nome.Port.NewCells();
+        nome.Port.Cells toks = nome.Port.NewCells();
+        nome.Port.Cells sels = nome.Port.NewCells();
+        nome.Port.Cells nths = nome.Port.NewCells();
+        nome.Port.Cells groups = nome.Port.NewCells();
+        nome.Port.Cells only = nome.Port.NewCells();
+        byte[] src = nome.Port.TextBlob(":blank, :nth(2):blank, :nth(2), :left:blank, :left");
+        byte[] gb = nome.Port.TextBlob("x");
+        Csstokens.CssTokenize(toks, src);
+        nome.Port.AssertEq(Pagesel.PmCompileNth(src, toks, 0, nome.Port.CellsLen(toks), sels, nths), 5, "five selectors");
+        nome.Port.AssertEq(Pagesel.PmNthIntern(cpg, src, sels, nths, 0), 0, ":blank alone is condition 0");
+        nome.Port.AssertEq(Pagesel.PmNthIntern(cpg, src, sels, nths, 1), 1, ":nth(2):blank is another");
+        nome.Port.AssertEq(Pagesel.PmNthIntern(cpg, src, sels, nths, 2), 2, ":nth(2) without :blank is a third");
+        nome.Port.AssertEq(Pagesel.PmNthIntern(cpg, src, sels, nths, 3), 0, ":left:blank shares :blank's condition");
+        nome.Port.AssertEq(Pagesel.PmNthIntern(cpg, src, sels, nths, 4), -1, ":left alone has none");
+        nome.Port.AssertEq(Pagesel.PmCondMask(cpg, 2, 0, gb, groups), 4, "page 2 with content: only :nth(2)");
+        nome.Port.AssertEq(Pagesel.PmCondMask(cpg, 2, 1, gb, groups), 7, "page 2 blank: all three");
+        nome.Port.AssertEq(Pagesel.PmCondMask(cpg, 3, 1, gb, groups), 1, "page 3 blank: :blank alone");
+        nome.Port.AssertEq(Pagesel.PmCondUnblank(cpg), 1, ":nth(2) holds on a page with content");
+        Pagesel.PmNthIntern(only, src, sels, nths, 0);
+        Pagesel.PmNthIntern(only, src, sels, nths, 1);
+        nome.Port.AssertEq(Pagesel.PmCondUnblank(only), 0, "every condition asks for a blank page");
+    }
 }

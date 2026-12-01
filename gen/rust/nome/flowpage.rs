@@ -291,13 +291,15 @@ pub fn fg_nth_name(cpg: &mut crate::port::Cells, boxes: &mut crate::port::Cells,
     // Page `page`'s name id with the `:nth()` conditions that hold on
     // it (`nome.pagenames`' `pn-vid`); `name` itself when no rule has
     // one. The index is the page's place in the document from 1.
+    // D1426: a page that may not open a group is the blank page a
+    // spread break inserts (`open` 0), and `:blank` holds on it.
     if crate::port::cells_len(pgroups) == 0 {
         return name;
     }
     let groups: &mut crate::port::Cells = &mut crate::port::Cells::new();
     fg_groups(boxes, kids, pages, lines, tokens, root, pgroups, gstart, page, open, groups);
     let id: i32 = pn_vid_id(cpg, name);
-    let mask: i32 = pm_nth_mask(cpg, page + 1, names, groups);
+    let mask: i32 = pm_cond_mask(cpg, page + 1, 1 - open, names, groups);
     return pn_vid(cpg, id, mask);
 }
 pub fn fg_vgeo(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, pgroups: &mut crate::port::Cells, mode: i32, dir: i32, prog: i32, vid: i32, mut geo: &mut crate::port::Cells) -> i32 {

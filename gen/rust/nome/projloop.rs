@@ -397,17 +397,36 @@ pub(crate) fn pj_float_offsets(boxes: &mut crate::port::Cells, nodes: &mut crate
     }
     return read;
 }
-pub fn pj_flow(notes: &mut crate::port::Cells, style: &mut crate::port::Cells, cpg: &mut crate::port::Cells) -> i32 {
+pub fn pj_spread(brk: &mut crate::port::Cells) -> i32 {
+    // D1426: whether any box has a break value that can insert a blank
+    // page -- `left`, `right`, `recto` or `verso` (css-page-3 4.2.3).
+    let n: i32 = crate::port::cells_len(brk) / bl_stride();
+    let mut b: i32 = 0;
+    while b < n {
+        if rd_wants_side(bl_break_at(brk, b, bl_before()), 0) >= 0 {
+            return 1;
+        }
+        if rd_wants_side(bl_break_at(brk, b, bl_after()), 0) >= 0 {
+            return 1;
+        }
+        b += 1;
+    }
+    return 0;
+}
+pub fn pj_flow(notes: &mut crate::port::Cells, style: &mut crate::port::Cells, cpg: &mut crate::port::Cells, brk: &mut crate::port::Cells) -> i32 {
     // Whether a projection takes the footnote/named-page path: a
     // footnote, a declared `page` (CD13, css-page-3 8.1), or an
-    // `@page` rule with `:nth()` (D1421), whose pages are told apart
-    // only page by page. Every other document keeps the ordinary path
-    // and its bytes.
+    // `@page` rule with `:nth()` (D1421) or `:blank` (D1426), whose
+    // pages are told apart only page by page -- a `:blank` one only
+    // when a spread break can make a blank page. Every other document
+    // keeps the ordinary path and its bytes.
     if fn_record_count(notes) > 0 {
         return 1;
     }
     if pm_nth_conds(cpg) > 0 {
-        return 1;
+        if (pm_cond_unblank(cpg) == 1) || (pj_spread(brk) == 1) {
+            return 1;
+        }
     }
     return fg_declared(style);
 }
@@ -460,7 +479,7 @@ pub fn pj_page_geometry(boxes: &mut crate::port::Cells, kids: &mut crate::port::
     pj_medium_box(inline, first_room, mode, mbox);
     lb_fill(boxes, kids, nodes, t, rows, brk);
     fl_init(boxes, nodes, text, pgen, t, rows, facts, notes);
-    flow = pj_flow(notes, style, cpg);
+    flow = pj_flow(notes, style, cpg, brk);
     lb_blank_blocks(boxes, kids, nodes, text, t, rows, blank);
     crate::port::cells_drop(pgroups, 0);
     if flow == 1 {

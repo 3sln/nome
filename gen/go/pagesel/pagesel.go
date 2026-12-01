@@ -40,6 +40,18 @@ func PmNth() int32 {
 	return 32
 }
 
+func PmConditioned(flags int32) int32 {
+	// D1426: whether a selector with these flags waits on pagination:
+	// an `:nth()`, or a `:blank`, which only the page loop can tell.
+	if (flags & PmNth()) != 0 {
+		return 1
+	}
+	if (flags & PmBlank()) != 0 {
+		return 1
+	}
+	return 0
+}
+
 func PmLimit() int32 {
 	// §4.4: `implementations may have limitations on the size of f, g
 	// or h. If so, values higher than the limit must be CLAMPED to
@@ -588,6 +600,11 @@ func PmNthLimit() int32 {
 	return 16
 }
 
+func pmBlankMode() int32 {
+	// D1426: an item that holds on a blank page, `:blank`.
+	return 3
+}
+
 func pmCondMarker() int32 {
 	return -1150
 }
@@ -705,6 +722,17 @@ func pmCondSame(cpg *port.Cells, cond int32, b []byte, sels *port.Cells, nths *p
 		}
 		k += 1
 	}
+	// D1426: and a `:blank`, as one more item after them.
+	if (PmFlags(sels, i) & PmBlank()) != 0 {
+		var brow int32 = pmCondRow(cpg, cond, item)
+		if brow < 0 {
+			return 0
+		}
+		if cpgV[brow+5] != pmBlankMode() {
+			return 0
+		}
+		item += 1
+	}
 	if pmCondRow(cpg, cond, item) >= 0 {
 		return 0
 	}
@@ -714,7 +742,7 @@ func pmCondSame(cpg *port.Cells, cond int32, b []byte, sels *port.Cells, nths *p
 func PmNthFind(cpg *port.Cells, b []byte, sels *port.Cells, nths *port.Cells, i int32) int32 {
 	// The condition selector i's `:nth()` compound was interned as,
 	// or -1 (none, or it was past the limit).
-	if (PmFlags(sels, i) & PmNth()) == 0 {
+	if PmConditioned(PmFlags(sels, i)) == 0 {
 		return -1
 	}
 	var n int32 = PmNthConds(cpg)
@@ -731,7 +759,7 @@ func PmNthFind(cpg *port.Cells, b []byte, sels *port.Cells, nths *port.Cells, i 
 func PmNthIntern(cpg *port.Cells, b []byte, sels *port.Cells, nths *port.Cells, i int32) int32 {
 	// Selector i's condition, added when it is new and the table is
 	// not full; -1 when it has none or there is no room.
-	if (PmFlags(sels, i) & PmNth()) == 0 {
+	if PmConditioned(PmFlags(sels, i)) == 0 {
 		return -1
 	}
 	var old int32 = PmNthFind(cpg, b, sels, nths, i)
@@ -775,19 +803,30 @@ func PmNthIntern(cpg *port.Cells, b []byte, sels *port.Cells, nths *port.Cells, 
 		}
 		k += 1
 	}
+	if (PmFlags(sels, i) & PmBlank()) != 0 {
+		port.CellsPush(cpg, pmCondMarker())
+		port.CellsPush(cpg, cond)
+		port.CellsPush(cpg, item)
+		port.CellsPush(cpg, 0)
+		port.CellsPush(cpg, 0)
+		port.CellsPush(cpg, pmBlankMode())
+		port.CellsPush(cpg, 0)
+	}
 	return cond
 }
 
 func PmBestCond(cpg *port.Cells, b []byte, sels *port.Cells, nths *port.Cells, pb []byte, pfrom int32, pto int32, first int32, blank int32, left int32, right int32, want int32) int32 {
 	// `pm-best` over the selectors filed under condition `want`: the
-	// most specific that matches everything but its `:nth()`, a tie
-	// to the later one; -1 for none.
+	// most specific that matches everything but its `:nth()` and
+	// `:blank`, which the condition carries; a tie to the later one;
+	// -1 for none.
 	var n int32 = PmCount(sels)
 	var best int32 = -1
 	var i int32 = 0
 	for i < n {
-		if (PmFlags(sels, i) & PmNth()) != 0 {
-			if PmMatchesBase(b, sels, i, pb, pfrom, pto, first, blank, left, right) == 1 {
+		if PmConditioned(PmFlags(sels, i)) == 1 {
+			var bl int32 = blank | ((PmFlags(sels, i) & PmBlank()) / PmBlank())
+			if PmMatchesBase(b, sels, i, pb, pfrom, pto, first, bl, left, right) == 1 {
 				if PmNthFind(cpg, b, sels, nths, i) == want {
 					if best == -1 {
 						best = i
@@ -802,12 +841,15 @@ func PmBestCond(cpg *port.Cells, b []byte, sels *port.Cells, nths *port.Cells, p
 	return best
 }
 
-func pmItemHolds(cpg *port.Cells, row int32, cond int32, item int32, index int32, gb []byte, groups *port.Cells) int32 {
+func pmItemHolds(cpg *port.Cells, row int32, cond int32, item int32, index int32, blank int32, gb []byte, groups *port.Cells) int32 {
 	cpgV := cpg.V
 	groupsV := groups.V
 	var a int32 = cpgV[row+3]
 	var bb int32 = cpgV[row+4]
 	var mode int32 = cpgV[row+5]
+	if mode == pmBlankMode() {
+		return blank
+	}
 	if mode == 0 {
 		return selectors.NthMatches(a, bb, index)
 	}
@@ -832,7 +874,7 @@ func pmItemHolds(cpg *port.Cells, row int32, cond int32, item int32, index int32
 	return 0
 }
 
-func PmNthHolds(cpg *port.Cells, cond int32, index int32, gb []byte, groups *port.Cells) int32 {
+func PmNthHolds(cpg *port.Cells, cond int32, index int32, blank int32, gb []byte, groups *port.Cells) int32 {
 	// Does condition `cond` hold on a page? Every item must.
 	var item int32 = 0
 	var row int32 = pmCondRow(cpg, cond, 0)
@@ -840,7 +882,7 @@ func PmNthHolds(cpg *port.Cells, cond int32, index int32, gb []byte, groups *por
 		return 0
 	}
 	for row >= 0 {
-		if pmItemHolds(cpg, row, cond, item, index, gb, groups) == 0 {
+		if pmItemHolds(cpg, row, cond, item, index, blank, gb, groups) == 0 {
 			return 0
 		}
 		item += 1
@@ -849,20 +891,52 @@ func PmNthHolds(cpg *port.Cells, cond int32, index int32, gb []byte, groups *por
 	return 1
 }
 
-func PmNthMask(cpg *port.Cells, index int32, gb []byte, groups *port.Cells) int32 {
-	// The conditions that hold on a page, as bits.
+func PmCondMask(cpg *port.Cells, index int32, blank int32, gb []byte, groups *port.Cells) int32 {
+	// The conditions that hold on a page, as bits: its index, whether
+	// it is blank (D1426) and its groups.
 	var n int32 = PmNthConds(cpg)
 	var mask int32 = 0
 	var bit int32 = 1
 	var c int32 = 0
 	for c < n {
-		if PmNthHolds(cpg, c, index, gb, groups) == 1 {
+		if PmNthHolds(cpg, c, index, blank, gb, groups) == 1 {
 			mask |= bit
 		}
 		bit *= 2
 		c += 1
 	}
 	return mask
+}
+
+func PmNthMask(cpg *port.Cells, index int32, gb []byte, groups *port.Cells) int32 {
+	// `pm-cond-mask` on a page with content.
+	return PmCondMask(cpg, index, 0, gb, groups)
+}
+
+func PmCondUnblank(cpg *port.Cells) int32 {
+	cpgV := cpg.V
+	// D1426: whether some condition holds on a page with content --
+	// one with no `:blank` item. A document whose conditions all ask
+	// for a blank page needs them only when it has one to give.
+	var n int32 = PmNthConds(cpg)
+	var c int32 = 0
+	for c < n {
+		var item int32 = 0
+		var row int32 = pmCondRow(cpg, c, 0)
+		var blank int32 = 0
+		for row >= 0 {
+			if cpgV[row+5] == pmBlankMode() {
+				blank = 1
+			}
+			item += 1
+			row = pmCondRow(cpg, c, item)
+		}
+		if blank == 0 {
+			return 1
+		}
+		c += 1
+	}
+	return 0
 }
 
 func Probe(b []byte, toks *port.Cells, sels *port.Cells) int32 {

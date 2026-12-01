@@ -28,6 +28,17 @@ pub fn pm_nth() -> i32 {
     // second arena and which only pagination can answer.
     return 32;
 }
+pub fn pm_conditioned(flags: i32) -> i32 {
+    // D1426: whether a selector with these flags waits on pagination:
+    // an `:nth()`, or a `:blank`, which only the page loop can tell.
+    if (flags & pm_nth()) != 0 {
+        return 1;
+    }
+    if (flags & pm_blank()) != 0 {
+        return 1;
+    }
+    return 0;
+}
 pub fn pm_limit() -> i32 {
     // §4.4: `implementations may have limitations on the size of f, g
     // or h. If so, values higher than the limit must be CLAMPED to
@@ -535,6 +546,10 @@ pub fn pm_best(b: &[u8], sels: &mut crate::port::Cells, pb: &[u8], pfrom: i32, p
 pub fn pm_nth_limit() -> i32 {
     return 16;
 }
+pub(crate) fn pm_blank_mode() -> i32 {
+    // D1426: an item that holds on a blank page, `:blank`.
+    return 3;
+}
 pub(crate) fn pm_cond_marker() -> i32 {
     return -1150;
 }
@@ -640,6 +655,17 @@ pub(crate) fn pm_cond_same(cpg: &mut crate::port::Cells, cond: i32, b: &[u8], se
         }
         k += 1;
     }
+    // D1426: and a `:blank`, as one more item after them.
+    if (pm_flags(sels, i) & pm_blank()) != 0 {
+        let brow: i32 = pm_cond_row(cpg, cond, item);
+        if brow < 0 {
+            return 0;
+        }
+        if crate::port::cells_at(cpg, brow + 5) != pm_blank_mode() {
+            return 0;
+        }
+        item += 1;
+    }
     if pm_cond_row(cpg, cond, item) >= 0 {
         return 0;
     }
@@ -648,7 +674,7 @@ pub(crate) fn pm_cond_same(cpg: &mut crate::port::Cells, cond: i32, b: &[u8], se
 pub fn pm_nth_find(cpg: &mut crate::port::Cells, b: &[u8], sels: &mut crate::port::Cells, nths: &mut crate::port::Cells, i: i32) -> i32 {
     // The condition selector i's `:nth()` compound was interned as,
     // or -1 (none, or it was past the limit).
-    if (pm_flags(sels, i) & pm_nth()) == 0 {
+    if pm_conditioned(pm_flags(sels, i)) == 0 {
         return -1;
     }
     let n: i32 = pm_nth_conds(cpg);
@@ -664,7 +690,7 @@ pub fn pm_nth_find(cpg: &mut crate::port::Cells, b: &[u8], sels: &mut crate::por
 pub fn pm_nth_intern(mut cpg: &mut crate::port::Cells, b: &[u8], sels: &mut crate::port::Cells, nths: &mut crate::port::Cells, i: i32) -> i32 {
     // Selector i's condition, added when it is new and the table is
     // not full; -1 when it has none or there is no room.
-    if (pm_flags(sels, i) & pm_nth()) == 0 {
+    if pm_conditioned(pm_flags(sels, i)) == 0 {
         return -1;
     }
     let old: i32 = pm_nth_find(cpg, b, sels, nths, i);
@@ -708,18 +734,29 @@ pub fn pm_nth_intern(mut cpg: &mut crate::port::Cells, b: &[u8], sels: &mut crat
         }
         k += 1;
     }
+    if (pm_flags(sels, i) & pm_blank()) != 0 {
+        crate::port::cells_push(cpg, pm_cond_marker());
+        crate::port::cells_push(cpg, cond);
+        crate::port::cells_push(cpg, item);
+        crate::port::cells_push(cpg, 0);
+        crate::port::cells_push(cpg, 0);
+        crate::port::cells_push(cpg, pm_blank_mode());
+        crate::port::cells_push(cpg, 0);
+    }
     return cond;
 }
 pub fn pm_best_cond(cpg: &mut crate::port::Cells, b: &[u8], sels: &mut crate::port::Cells, nths: &mut crate::port::Cells, pb: &[u8], pfrom: i32, pto: i32, first: i32, blank: i32, left: i32, right: i32, want: i32) -> i32 {
     // `pm-best` over the selectors filed under condition `want`: the
-    // most specific that matches everything but its `:nth()`, a tie
-    // to the later one; -1 for none.
+    // most specific that matches everything but its `:nth()` and
+    // `:blank`, which the condition carries; a tie to the later one;
+    // -1 for none.
     let n: i32 = pm_count(sels);
     let mut best: i32 = -1;
     let mut i: i32 = 0;
     while i < n {
-        if (pm_flags(sels, i) & pm_nth()) != 0 {
-            if pm_matches_base(b, sels, i, pb, pfrom, pto, first, blank, left, right) == 1 {
+        if pm_conditioned(pm_flags(sels, i)) == 1 {
+            let bl: i32 = blank | ((pm_flags(sels, i) & pm_blank()) / pm_blank());
+            if pm_matches_base(b, sels, i, pb, pfrom, pto, first, bl, left, right) == 1 {
                 if pm_nth_find(cpg, b, sels, nths, i) == want {
                     if best == -1 {
                         best = i;
@@ -733,10 +770,13 @@ pub fn pm_best_cond(cpg: &mut crate::port::Cells, b: &[u8], sels: &mut crate::po
     }
     return best;
 }
-pub(crate) fn pm_item_holds(cpg: &mut crate::port::Cells, row: i32, cond: i32, item: i32, index: i32, gb: &[u8], groups: &mut crate::port::Cells) -> i32 {
+pub(crate) fn pm_item_holds(cpg: &mut crate::port::Cells, row: i32, cond: i32, item: i32, index: i32, blank: i32, gb: &[u8], groups: &mut crate::port::Cells) -> i32 {
     let a: i32 = crate::port::cells_at(cpg, row + 3);
     let bb: i32 = crate::port::cells_at(cpg, row + 4);
     let mode: i32 = crate::port::cells_at(cpg, row + 5);
+    if mode == pm_blank_mode() {
+        return blank;
+    }
     if mode == 0 {
         return nth_matches(a, bb, index);
     }
@@ -760,7 +800,7 @@ pub(crate) fn pm_item_holds(cpg: &mut crate::port::Cells, row: i32, cond: i32, i
     }
     return 0;
 }
-pub fn pm_nth_holds(cpg: &mut crate::port::Cells, cond: i32, index: i32, gb: &[u8], groups: &mut crate::port::Cells) -> i32 {
+pub fn pm_nth_holds(cpg: &mut crate::port::Cells, cond: i32, index: i32, blank: i32, gb: &[u8], groups: &mut crate::port::Cells) -> i32 {
     // Does condition `cond` hold on a page? Every item must.
     let mut item: i32 = 0;
     let mut row: i32 = pm_cond_row(cpg, cond, 0);
@@ -768,7 +808,7 @@ pub fn pm_nth_holds(cpg: &mut crate::port::Cells, cond: i32, index: i32, gb: &[u
         return 0;
     }
     while row >= 0 {
-        if pm_item_holds(cpg, row, cond, item, index, gb, groups) == 0 {
+        if pm_item_holds(cpg, row, cond, item, index, blank, gb, groups) == 0 {
             return 0;
         }
         item += 1;
@@ -776,20 +816,49 @@ pub fn pm_nth_holds(cpg: &mut crate::port::Cells, cond: i32, index: i32, gb: &[u
     }
     return 1;
 }
-pub fn pm_nth_mask(cpg: &mut crate::port::Cells, index: i32, gb: &[u8], groups: &mut crate::port::Cells) -> i32 {
-    // The conditions that hold on a page, as bits.
+pub fn pm_cond_mask(cpg: &mut crate::port::Cells, index: i32, blank: i32, gb: &[u8], groups: &mut crate::port::Cells) -> i32 {
+    // The conditions that hold on a page, as bits: its index, whether
+    // it is blank (D1426) and its groups.
     let n: i32 = pm_nth_conds(cpg);
     let mut mask: i32 = 0;
     let mut bit: i32 = 1;
     let mut c: i32 = 0;
     while c < n {
-        if pm_nth_holds(cpg, c, index, gb, groups) == 1 {
+        if pm_nth_holds(cpg, c, index, blank, gb, groups) == 1 {
             mask |= bit;
         }
         bit *= 2;
         c += 1;
     }
     return mask;
+}
+pub fn pm_nth_mask(cpg: &mut crate::port::Cells, index: i32, gb: &[u8], groups: &mut crate::port::Cells) -> i32 {
+    // `pm-cond-mask` on a page with content.
+    return pm_cond_mask(cpg, index, 0, gb, groups);
+}
+pub fn pm_cond_unblank(cpg: &mut crate::port::Cells) -> i32 {
+    // D1426: whether some condition holds on a page with content --
+    // one with no `:blank` item. A document whose conditions all ask
+    // for a blank page needs them only when it has one to give.
+    let n: i32 = pm_nth_conds(cpg);
+    let mut c: i32 = 0;
+    while c < n {
+        let mut item: i32 = 0;
+        let mut row: i32 = pm_cond_row(cpg, c, 0);
+        let mut blank: i32 = 0;
+        while row >= 0 {
+            if crate::port::cells_at(cpg, row + 5) == pm_blank_mode() {
+                blank = 1;
+            }
+            item += 1;
+            row = pm_cond_row(cpg, c, item);
+        }
+        if blank == 0 {
+            return 1;
+        }
+        c += 1;
+    }
+    return 0;
 }
 pub fn probe(b: &[u8], mut toks: &mut crate::port::Cells, mut sels: &mut crate::port::Cells) -> i32 {
     // Through the identity gate on one prelude that carries every

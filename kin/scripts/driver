@@ -496,7 +496,8 @@ for doc in "$repo/test/driver/render/doc.html" "$repo/test/woff/woff1.html" \
            "$repo/test/driver/render/report.html" "$repo/test/driver/render/root-break.html" \
            "$repo/test/driver/render/table-invoice.html" "$repo/test/driver/render/table-report.html" \
            "$repo/test/driver/render/footnote-report.html" \
-           "$repo/test/driver/render/page-groups.html"; do
+           "$repo/test/driver/render/page-groups.html" \
+           "$repo/test/driver/render/blank-pages.html"; do
   root="$repo/test"
   label="--stage=render $(basename "$doc")"
   run --stage=render
