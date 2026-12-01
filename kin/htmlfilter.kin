@@ -1,0 +1,166 @@
+;; D1409: an HTML element's url() graph gets its feImage tapes. `nome.filtervalue`
+;; compiles an HTML element's `filter` and `backdrop-filter` graphs into the
+;; radii table (effect-11 and effect-12 records, D1390/D1401) without an SVG
+;; painter, so a feImage there had no tape and was transparent black. This
+;; pass, after `fv-build`, draws each feImage that names an element
+;; (`sg-html-fe-image`) into its unresolved graph's params ([element n tape],
+;; `nome.svgfilter`'s layout), and rewrites the box's instruction sizes and
+;; graph records to match. `fv-push-box` moves each tape to its subregion.
+(ns nome.htmlfilter
+  (:require [nome.lang :refer [I32 Blob Bytes Cells new-cells new-bytes bytes-blob bytes-len bytes-push]]
+            [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set cells-append blob-u8 blob-len]]
+            [nome.svgdata :refer [sd-attr sn-href sn-preserve-aspect-ratio]]
+            [nome.svgparse :refer [sv-aspect]]
+            [nome.url :refer [clean parse]]
+            [nome.dataurl :refer [process]]
+            [nome.pngread :refer [pr-signature pr-width pr-height]]
+            [nome.jpeg :refer [jg-start jg-width jg-height]]
+            [nome.lu :refer [lu-from-px]]
+            [nome.svgfilter :refer [sf-magic sf-head sf-fixed sf-prim-size]]
+            [nome.svgstyle :refer [ss-build]]
+            [nome.svgpaint :refer [sg-html-fe-image sg-loops]]
+            [nome.shadowvalue :refer [sv-start sv-magic]]
+            [nome.filtervalue :refer [fv-graph-record fv-backdrop-graph-record fv-backdrop-record]]
+            [kin.lang :refer [defn comment return let set while if do + - * quot rem < > <= >= == != and or]]))
+
+(defn ^I32 hl-images [^Cells u]
+  (comment "1 when the unresolved graph `u` has a feImage without a tape.")
+  (if (or (< (cells-len u) (sf-head)) (!= (cells-at u 0) (sf-magic))) (return 0))
+  (let [^I32 n (cells-at u 7) ^:mut ^I32 q (sf-head) ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (> (+ q (sf-fixed)) (cells-len u)) (return 0))
+          (if (and (== (cells-at u q) 0) (== (cells-at u (+ q 8)) 2)) (return 1))
+          (set q (+ q (sf-prim-size u q))) (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 hl-data [^Blob source ^:mut ^Bytes bytes]
+  (comment "A `data:` URL's bytes (`nome.dataurl`); 0 when it is not one.")
+  (let [^Cells out (new-cells) ^Cells recs (new-cells) ^Cells tmp (new-cells) ^Cells in (new-cells)
+        ^I32 n (clean in source 0 (blob-len source))
+        ^I32 r (parse out recs tmp in 0 n -1 (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))
+        ^Cells body (new-cells) ^:mut ^I32 i 0]
+    (if (< r 0) (return 0))
+    (if (< (process out (new-cells) (new-cells) body (new-cells) recs r) 0) (return 0))
+    (while (< i (cells-len body)) (do (bytes-push bytes (cells-at body i)) (set i (+ i 1)))))
+  (return 1))
+
+(defn ^I32 hl-image [^Cells nodes ^Cells attrs ^Cells text ^I32 fe ^:mut ^Cells tape]
+  (comment "A feImage's `data:` PNG or JPEG at its natural size at the user origin:")
+  (comment "[23 4 0 0 W H] (1/1024 px), the embedded raster (LU), [24]. Answers")
+  (comment "-2 less its preserveAspectRatio (`sf-place-images` fits it to the")
+  (comment "subregion), or 0 when nothing is drawn. Another URL is not fetched here:")
+  (comment "the resolve plan has no want for it (parking lot).")
+  (cells-drop tape 0)
+  (let [^Bytes href (new-bytes) ^Bytes raw (new-bytes) ^Bytes aspect (new-bytes)]
+    (if (== (sd-attr nodes attrs text fe (sn-href) 0 href) 0) (sd-attr nodes attrs text fe (sn-href) 1 href))
+    (if (or (< (bytes-len href) 5) (== (blob-u8 (bytes-blob href) 0) 35)) (return 0))
+    (if (== (hl-data (bytes-blob href) raw) 0) (return 0))
+    (if (or (> (bytes-len raw) 4194292) (< (bytes-len raw) 4)) (return 0))
+    (let [^Blob b (bytes-blob raw) ^:mut ^I32 w 0 ^:mut ^I32 h 0 ^:mut ^I32 codec -10 ^:mut ^I32 i 0]
+      (if (== (pr-signature b) 1) (do (set w (pr-width b)) (set h (pr-height b)))
+        (if (>= (jg-start b) 0) (do (set w (jg-width b)) (set h (jg-height b)) (set codec -11))))
+      (if (or (<= w 0) (<= h 0)) (return 0))
+      (cells-push tape 23) (cells-push tape 4) (cells-push tape 0) (cells-push tape 0)
+      (cells-push tape (* (lu-from-px w) 16)) (cells-push tape (* (lu-from-px h) 16))
+      (cells-push tape 16) (cells-push tape (+ 3 (blob-len b)))
+      (cells-push tape (lu-from-px w)) (cells-push tape (lu-from-px h)) (cells-push tape codec)
+      (while (< i (blob-len b)) (do (cells-push tape (blob-u8 b i)) (set i (+ i 1))))
+      (cells-push tape 24) (cells-push tape 0))
+    (sd-attr nodes attrs text fe (sn-preserve-aspect-ratio) 0 aspect)
+    (return (- -2 (sv-aspect (bytes-blob aspect))))))
+
+(defn ^I32 hl-graph [^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 vw ^I32 vh ^Cells loops
+                     ^Cells u ^:mut ^Cells out]
+  (comment "`u` again with each feImage's tape drawn; its new size.")
+  (let [^I32 start (cells-len out) ^I32 n (cells-at u 7) ^:mut ^I32 q (sf-head) ^:mut ^I32 i 0]
+    (cells-append out u 0 (sf-head))
+    (while (< i n)
+      (let [^I32 size (sf-prim-size u q)]
+        (if (> (+ q size) (cells-len u)) (return -1))
+        (if (and (== (cells-at u q) 0) (== (cells-at u (+ q 8)) 2))
+          (let [^Cells tape (new-cells) ^I32 fe (cells-at u (+ q (sf-fixed))) ^:mut ^I32 own fe]
+            (comment "An image's element cell is -2 less its aspect (no painter reads it).")
+            (if (== (sg-html-fe-image nodes attrs text styles values fe vw vh loops tape) 0)
+              (set own (hl-image nodes attrs text fe tape)))
+            (cells-append out u q 8) (cells-push out (+ 2 (cells-len tape)))
+            (cells-push out own) (cells-push out (cells-len tape)) (cells-append out tape 0 (cells-len tape)))
+          (cells-append out u q size))
+        (set q (+ q size)) (set i (+ i 1))))
+    (cells-append out u q (- (cells-len u) q))
+    (return (- (cells-len out) start))))
+
+(defn ^I32 hl-box [^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 vw ^I32 vh ^Cells loops
+                   ^Cells radii ^I32 from ^I32 to ^I32 effect ^I32 graph-effect ^:mut ^Cells out]
+  (comment "One box's records [from, to) with the graphs of `effect`'s")
+  (comment "instructions redrawn; the rest copied. Answers the graphs redrawn.")
+  (let [^Cells program (new-cells) ^Cells stream (new-cells) ^Cells graphs (new-cells) ^:mut ^I32 r from ^:mut ^I32 s 0 ^:mut ^I32 q 0
+        ^:mut ^I32 drawn 0]
+    (while (< r to)
+      (do (if (== (cells-at radii (+ r 1)) effect) (cells-append program radii (+ r 2) 5))
+          (if (== (cells-at radii (+ r 1)) graph-effect) (cells-append stream radii (+ r 2) 5))
+          (set r (+ r 7))))
+    (while (< q (cells-len program))
+      (do (if (== (cells-at program q) 10)
+            (let [^I32 size (cells-at program (+ q 1)) ^Cells u (new-cells)]
+              (if (or (< size 0) (> (+ s size) (cells-len stream))) (return -1))
+              (cells-append u stream s size) (set s (+ s size))
+              (if (and (> size 0) (== (hl-images u) 1))
+                (let [^I32 grown (hl-graph nodes attrs text styles values vw vh loops u graphs)]
+                  (if (< grown 0) (return -1))
+                  (set drawn (+ drawn 1))
+                  (cells-set program (+ q 1) grown))
+                (cells-append graphs u 0 size))))
+          (set q (+ q 5))))
+    (set r from) (set q 0)
+    (let [^:mut ^I32 written 0]
+      (while (< r to)
+        (let [^I32 kind (cells-at radii (+ r 1))]
+          (if (== kind effect)
+            (do (cells-push out (cells-at radii r)) (cells-push out kind) (cells-append out program q 5) (set q (+ q 5))))
+          (if (== kind graph-effect)
+            (if (== written 0)
+              (let [^:mut ^I32 g 0 ^:mut ^I32 k 0]
+                (set written 1)
+                (while (< g (cells-len graphs))
+                  (do (cells-push out (cells-at radii r)) (cells-push out kind)
+                      (set k 0)
+                      (while (< k 5)
+                        (do (if (< (+ g k) (cells-len graphs)) (cells-push out (cells-at graphs (+ g k))) (cells-push out 0))
+                            (set k (+ k 1))))
+                      (set g (+ g 5)))))))
+          (if (and (!= kind effect) (!= kind graph-effect)) (cells-append out radii r 7))
+          (set r (+ r 7)))))
+    (return drawn)))
+
+(defn ^:pub ^I32 hl-build [^Cells nodes ^Cells attrs ^Cells text ^I32 vw ^I32 vh ^:mut ^Cells radii]
+  (comment "Answers 1 when a graph got a tape, else the table is unchanged.")
+  (let [^I32 start (sv-start radii) ^I32 end (- (cells-len radii) 2) ^:mut ^I32 r start ^:mut ^I32 found 0]
+    (if (>= start end) (return 0))
+    (while (and (< r end) (== found 0))
+      (do (let [^I32 kind (cells-at radii (+ r 1))]
+            (if (or (== kind (fv-graph-record)) (== kind (fv-backdrop-graph-record)))
+              (set found 1)))
+          (set r (+ r 7))))
+    (if (== found 0) (return 0))
+    (let [^Cells styles (new-cells) ^Cells values (new-cells) ^Cells loops (new-cells) ^Cells merged (new-cells)
+          ^Cells boxed (new-cells) ^:mut ^I32 changed 0]
+      (ss-build nodes attrs text 0 styles values)
+      (sg-loops nodes attrs text styles values loops)
+      (cells-append merged radii 0 start)
+      (set r start)
+      (while (< r end)
+        (let [^I32 box (cells-at radii r) ^:mut ^I32 to r]
+          (while (and (< to end) (== (cells-at radii to) box)) (set to (+ to 7)))
+          (cells-drop boxed 0)
+          (let [^I32 first (hl-box nodes attrs text styles values vw vh loops radii r to 4 (fv-graph-record) boxed)
+                ^Cells second (new-cells)]
+            (if (< first 0) (return 0))
+            (let [^I32 again (hl-box nodes attrs text styles values vw vh loops boxed 0 (cells-len boxed) (fv-backdrop-record) (fv-backdrop-graph-record) second)]
+              (if (< again 0) (return 0))
+              (if (> (+ first again) 0) (set changed 1)))
+            (cells-append merged second 0 (cells-len second)))
+          (set r to)))
+      (if (== changed 0) (return 0))
+      (cells-push merged start) (cells-push merged (sv-magic))
+      (cells-drop radii 0) (cells-append radii merged 0 (cells-len merged))))
+  (return 1))

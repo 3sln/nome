@@ -400,6 +400,55 @@ func siFilterScope(source *port.Cells, at int32, canvasW int32, canvasH int32, d
 	return 1
 }
 
+func siBackdropScope(child *port.Cells) int32 {
+	childV := child.V
+	// D1409: 1 when `child` is one filter scope (op 47 to its 48, nothing
+	// else) one of whose url() graphs reads BackgroundImage or
+	// BackgroundAlpha. Its group is the filter's own alpha-255 wrapper, which
+	// then stays in its parent's tape rather than becoming a Form: the paint
+	// before the element is the backdrop, and only that tape holds it.
+	if (int32(len(childV)) < 3) || (displaylist.DlOp(child, 0) != 47) {
+		return 0
+	}
+	var count int32 = displaylist.DlArg(child, 0, 0)
+	var next int32 = displaylist.DlNext(child, 0)
+	var body int32 = 3 + (count * 5)
+	var p int32 = next
+	var depth int32 = 1
+	var g int32 = body
+	var f int32 = 0
+	var reads int32 = 0
+	if (count < 0) || (body > next) {
+		return 0
+	}
+	for (p < int32(len(childV))) && (depth > 0) {
+		if displaylist.DlOp(child, p) == 47 {
+			depth += 1
+		}
+		if displaylist.DlOp(child, p) == 48 {
+			depth -= 1
+		}
+		p = displaylist.DlNext(child, p)
+	}
+	if (depth != 0) || (p != int32(len(childV))) {
+		return 0
+	}
+	for f < count {
+		if childV[3+(f*5)] == 10 {
+			var size int32 = childV[4+(f*5)]
+			if (size < 0) || ((g + size) > next) {
+				return 0
+			}
+			if (size > 0) && (svgfilter.SfReadsBackdrop(child, g) == 1) {
+				reads = 1
+			}
+			g += size
+		}
+		f += 1
+	}
+	return reads
+}
+
 func siExpandBudget(source *port.Cells, canvasW int32, canvasH int32, depth int32, prepared *port.Cells, bgbase int32, data *port.Cells, rows *port.Cells, out *port.Cells, limitBudget *port.Cells) int32 {
 	sourceV := source.V
 	if depth > 64 {
@@ -435,36 +484,43 @@ func siExpandBudget(source *port.Cells, canvasW int32, canvasH int32, depth int3
 			if nesting != 0 {
 				return 0
 			}
-			if svgpaintbounds.SbPaintBounds(child, canvasW, canvasH, bounds) == 0 {
-				return 0
+			if (packed == 255) && (siBackdropScope(child) == 1) {
+				if siExpandBudget(child, canvasW, canvasH, depth+1, prepared, bgbase, data, rows, out, limitBudget) == 0 {
+					return 0
+				}
+				at = cursor
+			} else {
+				if svgpaintbounds.SbPaintBounds(child, canvasW, canvasH, bounds) == 0 {
+					return 0
+				}
+				if siExpandBudget(child, canvasW, canvasH, depth+1, prepared, bgbase, data, rows, resolved, limitBudget) == 0 {
+					return 0
+				}
+				var group int32 = SiGroup(resolved, canvasW, canvasH, bounds, data, rows)
+				if group < 0 {
+					return 0
+				}
+				if blend > 0 {
+					port.CellsPush(out, 43)
+					port.CellsPush(out, 1)
+					port.CellsPush(out, blend)
+				}
+				if (blend == 0) || (alpha < 255) {
+					port.CellsPush(out, 18)
+					port.CellsPush(out, 1)
+					port.CellsPush(out, alpha)
+				}
+				displaylist.DlPutImage(out, group, 0, 0, canvasW, canvasH)
+				if (blend == 0) || (alpha < 255) {
+					port.CellsPush(out, 19)
+					port.CellsPush(out, 0)
+				}
+				if blend > 0 {
+					port.CellsPush(out, 44)
+					port.CellsPush(out, 0)
+				}
+				at = cursor
 			}
-			if siExpandBudget(child, canvasW, canvasH, depth+1, prepared, bgbase, data, rows, resolved, limitBudget) == 0 {
-				return 0
-			}
-			var group int32 = SiGroup(resolved, canvasW, canvasH, bounds, data, rows)
-			if group < 0 {
-				return 0
-			}
-			if blend > 0 {
-				port.CellsPush(out, 43)
-				port.CellsPush(out, 1)
-				port.CellsPush(out, blend)
-			}
-			if (blend == 0) || (alpha < 255) {
-				port.CellsPush(out, 18)
-				port.CellsPush(out, 1)
-				port.CellsPush(out, alpha)
-			}
-			displaylist.DlPutImage(out, group, 0, 0, canvasW, canvasH)
-			if (blend == 0) || (alpha < 255) {
-				port.CellsPush(out, 19)
-				port.CellsPush(out, 0)
-			}
-			if blend > 0 {
-				port.CellsPush(out, 44)
-				port.CellsPush(out, 0)
-			}
-			at = cursor
 		}
 		if (displaylist.DlOp(source, at) == 20) || (displaylist.DlOp(source, at) == 33) {
 			var mask *port.Cells = port.NewCells()
@@ -1136,4 +1192,73 @@ func SiDropUnused(rows *port.Cells, data *port.Cells, bgbase int32, live *port.C
 		id += 1
 	}
 	return dropped
+}
+
+func siScopeTapes(tape *port.Cells, at int32) int32 {
+	tapeV := tape.V
+	// 1 when the filter scope at `at` carries a graph tape.
+	var count int32 = displaylist.DlArg(tape, at, 0)
+	var next int32 = displaylist.DlNext(tape, at)
+	var g int32 = at + 3 + (count * 5)
+	var f int32 = 0
+	if (count < 0) || (g > next) {
+		return 0
+	}
+	for f < count {
+		if tapeV[at+3+(f*5)] == 10 {
+			var size int32 = tapeV[at+4+(f*5)]
+			if (size < 0) || ((g + size) > next) {
+				return 0
+			}
+			if size > 0 {
+				var graph *port.Cells = port.NewCells()
+				var offsets *port.Cells = port.NewCells()
+				svgasset.SaCopy(tape, g, size, graph)
+				if svgfilter.SfTapes(graph, 0, offsets) > 0 {
+					if port.CellsLen(offsets) > 0 {
+						return 1
+					}
+				}
+			}
+			g += size
+		}
+		f += 1
+	}
+	return 0
+}
+
+func SiPageFilterTapesBudget(tape *port.Cells, w int32, h int32, prepared *port.Cells, bgbase int32, data *port.Cells, rows *port.Cells, limitBudget *port.Cells) int32 {
+	// D1409: an HTML element's graph tapes (its feImage elements,
+	// `nome.htmlfilter`) expanded as an SVG scope's are -- groups to Forms,
+	// masks, patterns, embedded rasters -- before the page is lowered. `w`
+	// and `h` are the page's, in the tapes' 1/1024 px. 0 when there are none.
+	var at int32 = 0
+	var found int32 = 0
+	for (at < port.CellsLen(tape)) && (found == 0) {
+		if displaylist.DlOp(tape, at) == 47 {
+			if siScopeTapes(tape, at) == 1 {
+				found = 1
+			}
+		}
+		at = displaylist.DlNext(tape, at)
+	}
+	if found == 0 {
+		return 0
+	}
+	var out *port.Cells = port.NewCells()
+	at = 0
+	for at < port.CellsLen(tape) {
+		var step int32 = displaylist.DlNext(tape, at)
+		if (displaylist.DlOp(tape, at) == 47) && (siScopeTapes(tape, at) == 1) {
+			if siFilterScope(tape, at, w, h, 0, prepared, bgbase, data, rows, out, limitBudget) == 0 {
+				return -1
+			}
+		} else {
+			svgasset.SaCopy(tape, at, step-at, out)
+		}
+		at = step
+	}
+	port.CellsDrop(tape, 0)
+	svgasset.SaCopy(out, 0, port.CellsLen(out), tape)
+	return 1
 }

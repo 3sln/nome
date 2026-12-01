@@ -179,9 +179,67 @@ functions as 256-entry tables) over the source and skips the lowered paint.
 feImage, FillPaint/StrokePaint, BackgroundImage, lighting and
 feConvolveMatrix keep the island image.
 
-**BackgroundImage** is still transparent black. Filter Effects 1 defines it as
-the backdrop of the current isolation group behind the filter region; nome
-makes each SVG group a Form of its own (the filter's alpha-255 wrapper
-included) before filters are lowered, so the paint before the filtered element
-is in a different tape from the one its graph is lowered in. Capturing it needs
-`nome.backdroptape`'s capture threaded from the parent Form (parking lot).
+**BackgroundImage** was still transparent black after D1401 (see D1409).
+
+## D1409: BackgroundImage, resvg's loop rule, feImage on HTML graphs
+
+**BackgroundImage and BackgroundAlpha** (§9.2: `the back drop defined by the
+current isolation group behind the filter region at the time that the filter
+element was invoked`). The paint before the filtered element is the prefix of
+the tape the scope is lowered in (`fc-tape-budget`'s `out`), now passed to
+`fq-run`, which captures it on the island's own grid (`bt-group-capture`,
+`nome.backdroptape`) only when a primitive reads -3/-4
+(`sf-reads-backdrop`); the colour and its alpha follow the FillPaint and
+StrokePaint planes, so `fq-input` and `fq-primitive` kept their signatures.
+The capture starts after the innermost open group that isolates (alpha below
+255, a blend mode or `bv-pack`'s isolated bit, which HTML sets for stacking
+contexts) or an open mask, else at the tape's start; a group opened by the
+last command is the filtered element's own (dlbuild writes it just before the
+scope) and is skipped. Only the transforms opened after the start are
+inverted, so the backdrop lands in the filtered element's user space.
+
+Two structural facts made the earlier attempt impossible and are now handled.
+Every SVG `<g>` that needs a group is a Form of its own, so a group's tape
+starts at the group: that is exactly the isolation boundary, and an SVG
+document's backdrop never reaches the HTML behind it. But the filter's own
+alpha-255 wrapper was a Form too, which put the scope alone in a tape with an
+empty prefix; `si-backdrop-scope` now keeps that wrapper inline when its graph
+reads the backdrop (no other document's bytes change). Left: an SVG element
+whose own opacity, blend or mask group wraps its filter still has that group
+as a Form, so it sees an empty backdrop (parking lot).
+
+Browsers and resvg: Chrome treats both inputs as transparent black, and resvg
+v0.50 maps them to SourceGraphic (`parse_in` warns they are unsupported).
+nome follows Filter Effects 1. resvg's `in=BackgroundImage` therefore matches
+(its backdrop and SourceGraphic are the same square); `in=BackgroundAlpha`
+and `enable-background/filter-on-shape` are recorded differences. Of the 21
+`enable-background` cases (SVG 1.1's property, not read), 17 matched before
+only because nome drew nothing where resvg drew nothing (an empty `<g
+filter>` reading the backdrop), and 4 match now: nome draws the root's
+backdrop there, as Filter Effects 1 says.
+
+**Reference loops** (`sg-loops`). Filter Effects 1 does not define a loop;
+Chrome draws nothing. resvg (usvg's `CycleSearch`) walks references depth
+first from each resource in document order -- a filter to its feImage
+targets, an element to its own and its content's `filter` (a `<use>` stands
+for its target) -- and ignores the reference that reaches a node still being
+walked. nome walks the same graph (filters, masks, patterns and markers as
+roots) when a filtered element's filter has an element feImage, ignores the
+element's `filter` it finds (drawn unfiltered everywhere) or the feImage href
+(transparent). resvg's `self-recursive` and `recursive-links-1` flip to
+matches and `recursive-links-2`/`-3` join the subset as matches.
+
+**feImage on an HTML element's graph** (`nome.htmlfilter`). After `fv-build`,
+`hl-build` walks the radii table's effect-11/12 graph records and draws each
+feImage with `sg-html-fe-image` -- the SVG painter over the HTML document's
+own tree and SVG cascade, without fonts, as `sg-css-mask` does -- into the
+unresolved graph, rewriting the box's instruction sizes. `fv-push-box`
+(`sf-place-images`) moves each tape by its resolved subregion's x and y (the
+painter's curves and transform translations are 1/1024 px in the page tape
+too; a 1/16 scale here drew nothing). An image href is drawn only for a
+`data:` PNG or JPEG (`hl-image`: the raster at its natural size, its
+preserveAspectRatio carried as -2 less the aspect in the element cell, fitted
+at resolve time like `sg-image-at`); another URL has no resolve want and stays
+transparent. Before the page is lowered `si-page-filter-tapes-budget` expands
+the tapes as `si-filter-scope` does for SVG (groups, masks, patterns, embedded
+rasters).

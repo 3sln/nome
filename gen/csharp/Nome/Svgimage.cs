@@ -367,6 +367,53 @@ public static class Svgimage {
         Svgasset.SaCopy(tail, 0, nome.Port.CellsLen(tail), @out);
         return 1;
     }
+    internal static int SiBackdropScope(nome.Port.Cells child) {
+        // D1409: 1 when `child` is one filter scope (op 47 to its 48, nothing
+        // else) one of whose url() graphs reads BackgroundImage or
+        // BackgroundAlpha. Its group is the filter's own alpha-255 wrapper, which
+        // then stays in its parent's tape rather than becoming a Form: the paint
+        // before the element is the backdrop, and only that tape holds it.
+        if ((nome.Port.CellsLen(child) < 3) || (Displaylist.DlOp(child, 0) != 47)) {
+            return 0;
+        }
+        int count = Displaylist.DlArg(child, 0, 0);
+        int next = Displaylist.DlNext(child, 0);
+        int body = 3 + (count * 5);
+        int p = next;
+        int depth = 1;
+        int g = body;
+        int f = 0;
+        int reads = 0;
+        if ((count < 0) || (body > next)) {
+            return 0;
+        }
+        while ((p < nome.Port.CellsLen(child)) && (depth > 0)) {
+            if (Displaylist.DlOp(child, p) == 47) {
+                depth += 1;
+            }
+            if (Displaylist.DlOp(child, p) == 48) {
+                depth -= 1;
+            }
+            p = Displaylist.DlNext(child, p);
+        }
+        if ((depth != 0) || (p != nome.Port.CellsLen(child))) {
+            return 0;
+        }
+        while (f < count) {
+            if (nome.Port.CellsAt(child, 3 + (f * 5)) == 10) {
+                int size = nome.Port.CellsAt(child, 4 + (f * 5));
+                if ((size < 0) || ((g + size) > next)) {
+                    return 0;
+                }
+                if ((size > 0) && (Svgfilter.SfReadsBackdrop(child, g) == 1)) {
+                    reads = 1;
+                }
+                g += size;
+            }
+            f += 1;
+        }
+        return reads;
+    }
     internal static int SiExpandBudget(nome.Port.Cells source, int canvasW, int canvasH, int depth, nome.Port.Cells prepared, int bgbase, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells @out, nome.Port.Cells limitBudget) {
         if (depth > 64) {
             return 0;
@@ -401,36 +448,43 @@ public static class Svgimage {
                 if (nesting != 0) {
                     return 0;
                 }
-                if (Svgpaintbounds.SbPaintBounds(child, canvasW, canvasH, bounds) == 0) {
-                    return 0;
+                if ((packed == 255) && (SiBackdropScope(child) == 1)) {
+                    if (SiExpandBudget(child, canvasW, canvasH, depth + 1, prepared, bgbase, data, rows, @out, limitBudget) == 0) {
+                        return 0;
+                    }
+                    at = cursor;
+                } else {
+                    if (Svgpaintbounds.SbPaintBounds(child, canvasW, canvasH, bounds) == 0) {
+                        return 0;
+                    }
+                    if (SiExpandBudget(child, canvasW, canvasH, depth + 1, prepared, bgbase, data, rows, resolved, limitBudget) == 0) {
+                        return 0;
+                    }
+                    int group = SiGroup(resolved, canvasW, canvasH, bounds, data, rows);
+                    if (group < 0) {
+                        return 0;
+                    }
+                    if (blend > 0) {
+                        nome.Port.CellsPush(@out, 43);
+                        nome.Port.CellsPush(@out, 1);
+                        nome.Port.CellsPush(@out, blend);
+                    }
+                    if ((blend == 0) || (alpha < 255)) {
+                        nome.Port.CellsPush(@out, 18);
+                        nome.Port.CellsPush(@out, 1);
+                        nome.Port.CellsPush(@out, alpha);
+                    }
+                    Displaylist.DlPutImage(@out, group, 0, 0, canvasW, canvasH);
+                    if ((blend == 0) || (alpha < 255)) {
+                        nome.Port.CellsPush(@out, 19);
+                        nome.Port.CellsPush(@out, 0);
+                    }
+                    if (blend > 0) {
+                        nome.Port.CellsPush(@out, 44);
+                        nome.Port.CellsPush(@out, 0);
+                    }
+                    at = cursor;
                 }
-                if (SiExpandBudget(child, canvasW, canvasH, depth + 1, prepared, bgbase, data, rows, resolved, limitBudget) == 0) {
-                    return 0;
-                }
-                int group = SiGroup(resolved, canvasW, canvasH, bounds, data, rows);
-                if (group < 0) {
-                    return 0;
-                }
-                if (blend > 0) {
-                    nome.Port.CellsPush(@out, 43);
-                    nome.Port.CellsPush(@out, 1);
-                    nome.Port.CellsPush(@out, blend);
-                }
-                if ((blend == 0) || (alpha < 255)) {
-                    nome.Port.CellsPush(@out, 18);
-                    nome.Port.CellsPush(@out, 1);
-                    nome.Port.CellsPush(@out, alpha);
-                }
-                Displaylist.DlPutImage(@out, group, 0, 0, canvasW, canvasH);
-                if ((blend == 0) || (alpha < 255)) {
-                    nome.Port.CellsPush(@out, 19);
-                    nome.Port.CellsPush(@out, 0);
-                }
-                if (blend > 0) {
-                    nome.Port.CellsPush(@out, 44);
-                    nome.Port.CellsPush(@out, 0);
-                }
-                at = cursor;
             }
             if ((Displaylist.DlOp(source, at) == 20) || (Displaylist.DlOp(source, at) == 33)) {
                 nome.Port.Cells mask = nome.Port.NewCells();
@@ -1076,5 +1130,71 @@ public static class Svgimage {
             id += 1;
         }
         return dropped;
+    }
+    internal static int SiScopeTapes(nome.Port.Cells tape, int at) {
+        // 1 when the filter scope at `at` carries a graph tape.
+        int count = Displaylist.DlArg(tape, at, 0);
+        int next = Displaylist.DlNext(tape, at);
+        int g = at + 3 + (count * 5);
+        int f = 0;
+        if ((count < 0) || (g > next)) {
+            return 0;
+        }
+        while (f < count) {
+            if (nome.Port.CellsAt(tape, at + 3 + (f * 5)) == 10) {
+                int size = nome.Port.CellsAt(tape, at + 4 + (f * 5));
+                if ((size < 0) || ((g + size) > next)) {
+                    return 0;
+                }
+                if (size > 0) {
+                    nome.Port.Cells graph = nome.Port.NewCells();
+                    nome.Port.Cells offsets = nome.Port.NewCells();
+                    Svgasset.SaCopy(tape, g, size, graph);
+                    if (Svgfilter.SfTapes(graph, 0, offsets) > 0) {
+                        if (nome.Port.CellsLen(offsets) > 0) {
+                            return 1;
+                        }
+                    }
+                }
+                g += size;
+            }
+            f += 1;
+        }
+        return 0;
+    }
+    public static int SiPageFilterTapesBudget(nome.Port.Cells tape, int w, int h, nome.Port.Cells prepared, int bgbase, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells limitBudget) {
+        // D1409: an HTML element's graph tapes (its feImage elements,
+        // `nome.htmlfilter`) expanded as an SVG scope's are -- groups to Forms,
+        // masks, patterns, embedded rasters -- before the page is lowered. `w`
+        // and `h` are the page's, in the tapes' 1/1024 px. 0 when there are none.
+        int at = 0;
+        int found = 0;
+        while ((at < nome.Port.CellsLen(tape)) && (found == 0)) {
+            if (Displaylist.DlOp(tape, at) == 47) {
+                if (SiScopeTapes(tape, at) == 1) {
+                    found = 1;
+                }
+            }
+            at = Displaylist.DlNext(tape, at);
+        }
+        if (found == 0) {
+            return 0;
+        }
+        nome.Port.Cells @out = nome.Port.NewCells();
+        at = 0;
+        while (at < nome.Port.CellsLen(tape)) {
+            int step = Displaylist.DlNext(tape, at);
+            if ((Displaylist.DlOp(tape, at) == 47) && (SiScopeTapes(tape, at) == 1)) {
+                if (SiFilterScope(tape, at, w, h, 0, prepared, bgbase, data, rows, @out, limitBudget) == 0) {
+                    return -1;
+                }
+            } else {
+                Svgasset.SaCopy(tape, at, step - at, @out);
+            }
+            at = step;
+        }
+        nome.Port.CellsDrop(tape, 0);
+        Svgasset.SaCopy(@out, 0, nome.Port.CellsLen(@out), tape);
+        return 1;
     }
 }

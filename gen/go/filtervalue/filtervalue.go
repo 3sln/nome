@@ -525,8 +525,13 @@ func FvPushBox(radii *port.Cells, box int32, x int32, y int32, w int32, h int32,
 			} else {
 				var status int32 = svgfilter.SfResolve(u, x*16, y*16, x*16, y*16, w*16, h*16, 0, 0, r)
 				if status == 1 {
-					port.CellsSet(program, q+1, port.CellsLen(r))
-					fvCopy(r, 0, port.CellsLen(r), tail)
+					var placed int32 = svgfilter.SfPlaceImages(r, tail)
+					if placed < 0 {
+						port.CellsSet(program, q, 7)
+						port.CellsSet(program, q+1, 65536)
+					} else {
+						port.CellsSet(program, q+1, placed)
+					}
 				} else if status == 0 {
 					port.CellsSet(program, q+1, 0)
 				} else {
@@ -583,8 +588,13 @@ func FvPutBackdrop(radii *port.Cells, box int32, x int32, y int32, w int32, h in
 			} else {
 				var status int32 = svgfilter.SfResolve(u, x*16, y*16, x*16, y*16, w*16, h*16, 0, 0, r)
 				if status == 1 {
-					port.CellsSet(program, q+1, port.CellsLen(r))
-					fvCopy(r, 0, port.CellsLen(r), tail)
+					var placed int32 = svgfilter.SfPlaceImages(r, tail)
+					if placed < 0 {
+						port.CellsSet(program, q, 7)
+						port.CellsSet(program, q+1, 65536)
+					} else {
+						port.CellsSet(program, q+1, placed)
+					}
 				} else {
 					port.CellsSet(program, q, 7)
 					port.CellsSet(program, q+1, 65536)

@@ -16,10 +16,11 @@
             [nome.svgclip :refer [sc-wrap-text sc-bounds]]
             [nome.svggradient :refer [gr-resolve gr-find]]
             [nome.lang :refer [I32 I64 i64 Blob Blobs Bytes Cells new-blobs new-cells new-bytes bytes-blob bytes-len bytes-push ]]
-            [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set blob-u8 blob-len]]
+            [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set cells-fill blob-u8 blob-len]]
             [nome.dom :refer [node-at node-count nf-kind nk-element nf-start nf-span nf-first nf-next nf-ns]]
             [nome.svgdata :refer [sd-is sd-blob-is sd-keyword sd-attr sn-mask sn-pattern sn-marker sn-marker-units sn-marker-width sn-marker-height sn-ref-x sn-ref-y sn-orient sn-user-space-on-use sn-text sn-svg sn-g sn-defs sn-symbol sn-use sn-image sn-preserve-aspect-ratio sn-rect sn-circle sn-ellipse sn-line sn-polyline sn-polygon sn-path
-                                  sn-x sn-y sn-cx sn-cy sn-r sn-rx sn-ry sn-x1 sn-y1 sn-x2 sn-y2 sn-width sn-height sn-d sn-points sn-transform sn-href]]
+                                  sn-x sn-y sn-cx sn-cy sn-r sn-rx sn-ry sn-x1 sn-y1 sn-x2 sn-y2 sn-width sn-height sn-d sn-points sn-transform sn-href
+                                  sn-filter sn-fe-image sn-clip-path]]
             [nome.svgasset :refer [sa-unpack sa-copy sa-source-size]]
             [nome.svgstyle :refer [ss-build ss-compute ss-current ss-decode ss-stride ss-resolved-dashes ss-length ss-source-compute]]
             [nome.svgref :refer [sf-context sf-edge sf-source sf-variant sf-href]]
@@ -668,9 +669,133 @@
                   (if (== (sg-markers faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values el vw vh path computed total depth tape) 0) (return 0)))
                  (set step (+ step 1))))))))))
     (return 1))
+;; D1409: A REFERENCE LOOP THROUGH feImage IS CUT AS resvg CUTS IT. A filter
+;; names an element through a feImage href, an element names filters through
+;; its `filter` and its content's; resvg (v0.50, usvg's CycleSearch) walks
+;; that graph depth first from every resource in document order and ignores
+;; each reference that reaches back to one still being walked -- usually an
+;; element's `filter`, which it then draws unfiltered (feImage
+;; self-recursive, recursive-links-1 to -3). Filter Effects 1 does not say
+;; what a loop is; Chrome draws nothing. Only the filter and feImage
+;; references are walked here: other loops are `sg-reference`'s.
+(defn ^I32 sg-loop-target [^Cells nodes ^Cells text ^I32 el]
+  (comment "resvg's feImage targets: a graphic element, g, switch or svg.")
+  (if (or (< el 0) (>= el (node-count nodes))) (return 0))
+  (if (or (!= (node-at nodes el (nf-kind)) (nk-element)) (!= (node-at nodes el (nf-ns)) 2)) (return 0))
+  (if (or (or (or (== (sg-name nodes text el (sn-g)) 1) (== (sg-name nodes text el (sn-svg)) 1))
+              (or (== (sg-name nodes text el (sn-switch)) 1) (== (sg-name nodes text el (sn-use)) 1)))
+          (or (or (or (== (sg-name nodes text el (sn-image)) 1) (== (sg-name nodes text el (sn-text)) 1))
+                  (or (== (sg-name nodes text el (sn-rect)) 1) (== (sg-name nodes text el (sn-circle)) 1)))
+              (or (or (== (sg-name nodes text el (sn-ellipse)) 1) (== (sg-name nodes text el (sn-line)) 1))
+                  (or (or (== (sg-name nodes text el (sn-polyline)) 1) (== (sg-name nodes text el (sn-polygon)) 1))
+                      (== (sg-name nodes text el (sn-path)) 1)))))
+    (return 1))
+  (return 0))
+(defn ^I32 sg-loop-definition [^Cells nodes ^Cells text ^I32 el]
+  (comment "Content a walk skips: resources and definitions are drawn only where named.")
+  (if (or (or (== (sg-name nodes text el (sn-mask)) 1) (== (sg-name nodes text el (sn-pattern)) 1))
+          (or (or (== (sg-name nodes text el (sn-marker)) 1) (== (sg-name nodes text el (sn-filter)) 1))
+              (or (or (== (sg-name nodes text el (sn-clip-path)) 1) (== (sg-name nodes text el (sn-defs)) 1))
+                  (== (sg-name nodes text el (sn-symbol)) 1))))
+    (return 1))
+  (return 0))
+(defn ^I32 sg-fe-target [^Cells nodes ^Cells attrs ^Cells text ^I32 fe]
+  (comment "The element a feImage's fragment href names, -1 for none or an image.")
+  (let [^Bytes href (new-bytes)]
+    (if (== (sd-attr nodes attrs text fe (sn-href) 0 href) 0) (sd-attr nodes attrs text fe (sn-href) 1 href))
+    (if (or (== (bytes-len href) 0) (!= (blob-u8 (bytes-blob href) 0) 35)) (return -1))
+    (return (gr-find nodes attrs text (bytes-blob href)))))
+(defn ^I32 sg-filter-urls [^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 el ^:mut ^Cells out]
+  (comment "Each <filter> the declared `filter` of `el` names: (el filter) pairs.")
+  (let [^I32 at (* (+ (* el (ss-stride)) 57) 6)]
+    (if (or (< el 0) (>= (+ at 5) (cells-len styles))) (return 0))
+    (if (!= (cells-at styles (+ at 5)) 1) (return 0))
+    (let [^I32 start (cells-at styles at) ^I32 n (cells-at styles (+ at 1)) ^:mut ^I32 i 0]
+      (while (< (+ i 4) n)
+        (if (and (and (== (cells-at values (+ start i)) 117) (== (cells-at values (+ start i 1)) 114))
+                 (and (== (cells-at values (+ start i 2)) 108) (== (cells-at values (+ start i 3)) 40)))
+          (let [^Bytes raw (new-bytes) ^:mut ^I32 j i]
+            (while (and (< j n) (!= (cells-at values (+ start j)) 41))
+              (do (bytes-push raw (cells-at values (+ start j))) (set j (+ j 1))))
+            (bytes-push raw 41)
+            (let [^I32 target (gr-find nodes attrs text (bytes-blob raw))]
+              (if (and (>= target 0) (== (sg-name nodes text target (sn-filter)) 1))
+                (do (cells-push out el) (cells-push out target))))
+            (set i j))
+          (set i (+ i 1))))))
+  (return 0))
+(defn ^I32 sg-loop-content [^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 el ^I32 depth ^:mut ^Cells out]
+  (comment "`el`'s own filter references and its content's; a <use> stands for")
+  (comment "the element it copies (resvg keeps that copy as its child).")
+  (if (or (> depth 64) (> (cells-len out) 65536)) (return 0))
+  (sg-filter-urls nodes attrs text styles values el out)
+  (if (== (sg-name nodes text el (sn-use)) 1)
+    (let [^I32 target (sg-fe-target nodes attrs text el)]
+      (if (and (>= target 0) (== (sg-loop-target nodes text target) 1))
+        (sg-loop-content nodes attrs text styles values target (+ depth 1) out))))
+  (let [^:mut ^I32 child (node-at nodes el (nf-first))]
+    (while (>= child 0)
+      (do (if (and (== (node-at nodes child (nf-kind)) (nk-element)) (== (sg-loop-definition nodes text child) 0))
+            (sg-loop-content nodes attrs text styles values child (+ depth 1) out))
+          (set child (node-at nodes child (nf-next)))))) (return 0))
+(defn ^I32 sg-loop-refs [^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 el ^:mut ^Cells out]
+  (comment "What walking `el` follows, as (user target) pairs: a filter's feImage")
+  (comment "hrefs, a mask's, pattern's or marker's content, an element's content.")
+  (if (== (sg-name nodes text el (sn-filter)) 1)
+    (let [^:mut ^I32 child (node-at nodes el (nf-first))]
+      (while (>= child 0)
+        (do (if (and (== (node-at nodes child (nf-kind)) (nk-element)) (== (sg-name nodes text child (sn-fe-image)) 1))
+              (let [^I32 target (sg-fe-target nodes attrs text child)]
+                (if (== (sg-loop-target nodes text target) 1) (do (cells-push out child) (cells-push out target)))))
+            (set child (node-at nodes child (nf-next)))))
+      (return 0)))
+  (if (or (or (== (sg-name nodes text el (sn-mask)) 1) (== (sg-name nodes text el (sn-pattern)) 1)) (== (sg-name nodes text el (sn-marker)) 1))
+    (let [^:mut ^I32 kid (node-at nodes el (nf-first))]
+      (while (>= kid 0)
+        (do (if (and (== (node-at nodes kid (nf-kind)) (nk-element)) (== (sg-loop-definition nodes text kid) 0))
+              (sg-loop-content nodes attrs text styles values kid 0 out))
+            (set kid (node-at nodes kid (nf-next)))))
+      (return 0)))
+  (return (sg-loop-content nodes attrs text styles values el 0 out)))
+(defn ^:pub ^I32 sg-loops [^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^:mut ^Cells out]
+  (comment "Every reference resvg would ignore: the user element (an element for")
+  (comment "its `filter`, a feImage for its href), each once.")
+  (cells-drop out 0)
+  (let [^I32 n (node-count nodes) ^Cells visits (new-cells) ^Cells refs (new-cells) ^Cells frames (new-cells) ^:mut ^I32 el 0]
+    (cells-fill visits n 0)
+    (while (< el n)
+      (do (if (and (and (== (node-at nodes el (nf-kind)) (nk-element)) (== (node-at nodes el (nf-ns)) 2)) (== (cells-at visits el) 0))
+            (if (or (or (== (sg-name nodes text el (sn-filter)) 1) (== (sg-name nodes text el (sn-mask)) 1))
+                    (or (== (sg-name nodes text el (sn-pattern)) 1) (== (sg-name nodes text el (sn-marker)) 1)))
+              (do (cells-set visits el 1)
+                  (cells-push frames el) (cells-push frames (cells-len refs)) (cells-push frames (cells-len refs))
+                  (sg-loop-refs nodes attrs text styles values el refs) (cells-push frames (cells-len refs))
+                  (while (and (> (cells-len frames) 0) (< (cells-len frames) 4096))
+                    (let [^I32 top (- (cells-len frames) 4) ^I32 pos (cells-at frames (+ top 2))]
+                      (if (< pos (cells-at frames (+ top 3)))
+                        (let [^I32 user (cells-at refs pos) ^I32 target (cells-at refs (+ pos 1)) ^I32 state (cells-at visits (cells-at refs (+ pos 1)))]
+                          (cells-set frames (+ top 2) (+ pos 2))
+                          (if (== state 1) (cells-push out user))
+                          (if (== state 0)
+                            (do (cells-set visits target 1)
+                                (cells-push frames target) (cells-push frames (cells-len refs)) (cells-push frames (cells-len refs))
+                                (sg-loop-refs nodes attrs text styles values target refs) (cells-push frames (cells-len refs)))))
+                        (do (cells-set visits (cells-at frames top) 2)
+                            (cells-drop refs (cells-at frames (+ top 1))) (cells-drop frames top))))))))
+          (set el (+ el 1)))))
+  (return 0))
+(defn ^I32 sg-fe-element [^Cells nodes ^Cells attrs ^Cells text ^I32 filter]
+  (comment "1 when a feImage of `filter` names an element.")
+  (let [^:mut ^I32 child (node-at nodes filter (nf-first))]
+    (while (>= child 0)
+      (do (if (and (== (node-at nodes child (nf-kind)) (nk-element)) (== (sg-name nodes text child (sn-fe-image)) 1))
+            (if (>= (sg-fe-target nodes attrs text child) 0) (return 1)))
+          (set child (node-at nodes child (nf-next)))))) (return 0))
+(defn ^I32 sg-in [^Cells list ^I32 v]
+  (let [^:mut ^I32 i 0] (while (< i (cells-len list)) (do (if (== (cells-at list i) v) (return 1)) (set i (+ i 1))))) (return 0))
 (defn ^I32 sg-fe-image [^Blobs faces ^Cells fontdata ^:mut ^Cells uni ^:mut ^Cells wc ^:mut ^Cells pd ^Cells asset ^Cells catalog ^Cells edges ^Cells variants ^:mut ^Cells active ^I32 source
                         ^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 fe ^I32 vw ^I32 vh
-                        ^I32 sx ^I32 sy ^I32 sw ^I32 sh ^Cells total ^I32 depth ^:mut ^Cells tape]
+                        ^I32 sx ^I32 sy ^I32 sw ^I32 sh ^Cells total ^I32 depth ^Cells loops ^:mut ^Cells tape]
  (comment "D1401, Filter Effects 1 §9.15: an element href is drawn as a <use> would")
  (comment "draw it, the subregion's x and y its own (as a <use>'s x and y move its")
  (comment "content); any other href as an <image> filling the subregion with its")
@@ -679,6 +804,8 @@
  (let [^Bytes href (new-bytes) ^Cells own (new-cells) ^:mut ^I32 sampling 2]
   (if (== (sd-attr nodes attrs text fe (sn-href) 0 href) 0) (sd-attr nodes attrs text fe (sn-href) 1 href))
   (if (== (bytes-len href) 0) (return 0))
+  (comment "D1409: an href resvg ignores as a loop draws nothing.")
+  (if (== (sg-in loops fe) 1) (return 0))
   (ss-source-compute nodes styles values fe own)
   (if (and (> (cells-len own) 56) (== (cells-at own 56) 1)) (set sampling 1))
   (ir-push tape sampling)
@@ -713,7 +840,7 @@
   (return (sg-pattern faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values key vw vh reference region computed (new-cells) total 0 depth tape))))
 (defn ^I32 sg-filter-tapes [^Blobs faces ^Cells fontdata ^:mut ^Cells uni ^:mut ^Cells wc ^:mut ^Cells pd ^Cells asset ^Cells catalog ^Cells edges ^Cells variants ^:mut ^Cells active ^I32 source
                             ^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 vw ^I32 vh ^Cells r ^I32 fill-key ^I32 stroke-key
-                            ^Cells reference ^Cells computed ^Cells total ^I32 depth ^:mut ^Cells out]
+                            ^Cells reference ^Cells computed ^Cells total ^I32 depth ^Cells loops ^:mut ^Cells out]
  (comment "D1401: the resolved graph `r` appended to `out` with its feImage and")
  (comment "paint-server tapes drawn (`sf-tapes` order); -1 when malformed.")
  (let [^Cells tapes (new-cells) ^:mut ^I32 q (sf-head) ^:mut ^I32 i 0 ^I32 n (cells-at r 7)]
@@ -721,7 +848,7 @@
    (do (if (and (== (cells-at r q) 0) (>= (cells-at r (+ q 8)) 2))
         (let [^Cells one (new-cells)]
          (if (== (sg-fe-image faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values
-                              (cells-at r (+ q (sf-fixed))) vw vh (cells-at r (+ q 3)) (cells-at r (+ q 4)) (cells-at r (+ q 5)) (cells-at r (+ q 6)) total depth one) 0)
+                              (cells-at r (+ q (sf-fixed))) vw vh (cells-at r (+ q 3)) (cells-at r (+ q 4)) (cells-at r (+ q 5)) (cells-at r (+ q 6)) total depth loops one) 0)
           (cells-drop one 0))
          (cells-push tapes (cells-len one)) (sa-copy one 0 (cells-len one) tapes)))
        (set q (+ q (sf-prim-size r q))) (set i (+ i 1))))
@@ -750,7 +877,8 @@
   (comment "element's bounding box in its user space (1/1024 px).")
   (if (> (fv-graphs program) 0)
    (let [^Cells geometry (new-cells) ^Cells box (new-cells) ^Cells reference (new-cells) ^:mut ^I32 q 0
-         ^:mut ^I32 fill (cells-at computed 1) ^:mut ^I32 stroke (cells-at computed 2) ^:mut ^I32 fill-key 0 ^:mut ^I32 stroke-key 0]
+         ^:mut ^I32 fill (cells-at computed 1) ^:mut ^I32 stroke (cells-at computed 2) ^:mut ^I32 fill-key 0 ^:mut ^I32 stroke-key 0
+         ^Cells loops (new-cells) ^:mut ^I32 looked 0]
     (if (== fill (ss-current)) (set fill (cells-at computed 0)))
     (if (== stroke (ss-current)) (set stroke (cells-at computed 0)))
     (comment "D1401: a paint server is 1, its tape drawn after resolution.")
@@ -776,6 +904,10 @@
            (if (or (>= start (bytes-len reference-name)) (!= (blob-u8 (bytes-blob reference-name) start) 35)) (return 0))
            (let [^I32 target (gr-find nodes attrs text (bytes-blob reference-name))]
             (if (< target 0) (return 0))
+            (comment "D1409: a `filter` that closes a feImage loop is ignored (resvg).")
+            (if (and (== looked 0) (== (sg-fe-element nodes attrs text target) 1))
+             (do (set looked 1) (sg-loops nodes attrs text styles values loops)
+                 (if (== (sg-in loops el) 1) (return 0))))
             (let [^I32 compiled (sf-compile nodes attrs text styles values target vw vh u)]
              (if (== compiled 0) (return 0))
              (cells-set program (+ q 1) 0) (cells-set program (+ q 2) 0)
@@ -786,7 +918,7 @@
                (if (== status 1)
                 (do (if (== fill 1) (cells-push r 0)) (if (== stroke 1) (cells-push r 0))
                     (let [^I32 size (sg-filter-tapes faces fontdata uni wc pd asset catalog edges variants active source nodes attrs text styles values vw vh
-                                                     r fill-key stroke-key reference computed total depth tail)]
+                                                     r fill-key stroke-key reference computed total depth loops tail)]
                      (if (< size 0) (return 0))
                      (cells-set program (+ q 1) size))))))))))
          (set q (+ q 5))))))
@@ -959,6 +1091,23 @@
   (return (sg-effects (new-blobs) (new-cells) (new-cells) (new-cells) (new-cells)
    (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) 0
    nodes attrs text styles values el computed (* w 16) (* h 16) 64 0 content out))))
+
+;; D1409: A feImage IN AN HTML ELEMENT'S GRAPH. No SVG painter runs for an HTML
+;; element, so its graph's feImage is drawn here, from the document's own
+;; tree and SVG cascade as an HTML local mask is (`sg-css-mask`, so without
+;; fonts): the element its href names, as a <use> would draw it, at the user
+;; origin. `nome.filtervalue` moves it to the subregion once the box is known.
+;; 0 when nothing is drawn (an image href, a missing element, a loop).
+(defn ^:pub ^I32 sg-html-fe-image [^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 fe
+                                   ^I32 vw ^I32 vh ^Cells loops ^:mut ^Cells tape]
+ (cells-drop tape 0)
+ (if (< (sg-fe-target nodes attrs text fe) 0) (return 0))
+ (let [^Cells identity (new-cells) ^Cells active (new-cells)]
+  (sv-matrix identity 65536 0 0 65536 0 0)
+  (if (== (sg-fe-image (new-blobs) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) active 0
+                       nodes attrs text styles values fe vw vh 0 0 0 0 identity 0 loops tape) 0)
+   (do (cells-drop tape 0) (return 0))))
+ (return 1))
 
 ;; CSS image scaling owns the concrete size. A root without a viewBox still
 ;; paints in its natural SVG viewport before the image is scaled to its tile.

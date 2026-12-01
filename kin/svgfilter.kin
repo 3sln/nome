@@ -41,7 +41,7 @@
 ;; primitive as [n tape...], the fill's before the stroke's.
 (ns nome.svgfilter
  (:require [nome.lang :refer [I32 I64 i32 i64 Blob Bytes Cells new-cells new-bytes bytes-blob bytes-len]]
-           [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set blob-u8 blob-len]]
+           [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set cells-append blob-u8 blob-len]]
            [nome.dom :refer [node-at nf-kind nf-ns nf-start nf-span nf-first nf-next nk-element]]
            [nome.svgdata :refer [sd-is sd-attr sd-keyword sd-white sn-filter sn-x sn-y sn-width sn-height sn-in sn-in2 sn-result
                                  sn-filter-units sn-primitive-units sn-user-space-on-use sn-object-bounding-box
@@ -669,3 +669,79 @@
         (set q (+ q (sf-prim-size g q))) (set i (+ i 1)))))
   (return 1))
 
+
+(defn ^I32 sf-backdrop-input [^I32 code]
+  (if (or (== code -3) (== code -4)) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 sf-reads-backdrop [^Cells g ^I32 at]
+  (comment "D1409: 1 when a primitive of the graph at `at` (resolved or not: the")
+  (comment "primitives' records are alike) takes BackgroundImage or")
+  (comment "BackgroundAlpha (§9.2), the backdrop of the current isolation group.")
+  (if (or (< at 0) (> (+ at (sf-head)) (cells-len g))) (return 0))
+  (if (!= (cells-at g at) (sf-magic)) (return 0))
+  (let [^I32 n (cells-at g (+ at 7)) ^:mut ^I32 q (+ at (sf-head)) ^:mut ^I32 i 0]
+    (if (or (< n 0) (> n 256)) (return 0))
+    (while (< i n)
+      (do (if (> (+ q (sf-fixed)) (cells-len g)) (return 0))
+          (if (> (+ q (sf-prim-size g q)) (cells-len g)) (return 0))
+          (if (or (== (sf-backdrop-input (cells-at g (+ q 1))) 1) (== (sf-backdrop-input (cells-at g (+ q 2))) 1)) (return 1))
+          (if (== (cells-at g q) 5)
+            (let [^I32 p (+ q (sf-fixed)) ^:mut ^I32 k 0]
+              (while (< k (cells-at g p))
+                (do (if (== (sf-backdrop-input (cells-at g (+ p 1 k))) 1) (return 1)) (set k (+ k 1))))))
+          (set q (+ q (sf-prim-size g q))) (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 sf-image-place [^Cells g ^I32 q ^:mut ^Cells out]
+  (comment "D1409: the matrix that moves the feImage tape at `q` to its subregion:")
+  (comment "an element's by the subregion's x and y; an image's (element cell -2")
+  (comment "less its preserveAspectRatio, `nome.htmlfilter`) also fitted from its")
+  (comment "natural W by H to the subregion as an <image>'s is (`sg-image-at`).")
+  (let [^I32 p (+ q (sf-fixed)) ^I32 own (cells-at g p) ^I32 sx (cells-at g (+ q 3)) ^I32 sy (cells-at g (+ q 4))
+        ^I32 sw (cells-at g (+ q 5)) ^I32 sh (cells-at g (+ q 6))
+        ^:mut ^I32 a 65536 ^:mut ^I32 d 65536 ^:mut ^I32 dx 0 ^:mut ^I32 dy 0]
+    (if (and (<= own -2) (and (> (cells-at g (+ p 1)) 6) (== (cells-at g (+ p 2)) 23)))
+      (let [^I32 align (- -2 own) ^I32 nw (cells-at g (+ p 6)) ^I32 nh (cells-at g (+ p 7))]
+        (if (and (> nw 0) (> nh 0))
+          (if (== align 9)
+            (do (set a (vp-div (* (i64 sw) (i64 65536)) (i64 nw))) (set d (vp-div (* (i64 sh) (i64 65536)) (i64 nh))))
+            (let [^I64 wr (* (i64 sw) (i64 nh)) ^I64 hr (* (i64 sh) (i64 nw)) ^:mut ^I32 dw sw ^:mut ^I32 dh sh]
+              (if (or (and (< align 16) (< wr hr)) (and (>= align 16) (> wr hr)))
+                (set dh (vp-div (* (i64 sw) (i64 nh)) (i64 nw)))
+                (set dw (vp-div (* (i64 sh) (i64 nw)) (i64 nh))))
+              (set a (vp-div (* (i64 dw) (i64 65536)) (i64 nw))) (set d a)
+              (set dx (vp-div (* (i64 (- sw dw)) (i64 (rem (rem align 16) 3))) (i64 2)))
+              (set dy (vp-div (* (i64 (- sh dh)) (i64 (quot (rem align 16) 3))) (i64 2))))))))
+    (cells-push out a) (cells-push out 0) (cells-push out 0) (cells-push out d)
+    (cells-push out (+ sx dx)) (cells-push out (+ sy dy)))
+  (return 0))
+
+(defn ^:pub ^I32 sf-place-images [^Cells g ^:mut ^Cells out]
+  (comment "D1409: an HTML element's resolved graph `g` appended to `out` with")
+  (comment "each feImage tape (`nome.htmlfilter`, drawn at the user origin)")
+  (comment "moved to its subregion's x and y; the new size, -1 when malformed.")
+  (let [^Cells offsets (new-cells) ^Cells tapes (new-cells) ^I32 n (cells-at g 7) ^:mut ^I32 q (sf-head) ^:mut ^I32 i 0
+        ^:mut ^I32 images 0]
+    (if (< (sf-tapes g 0 offsets) 0) (return -1))
+    (while (< i n)
+      (do (if (and (== (cells-at g q) 0) (>= (cells-at g (+ q 8)) 2))
+            (let [^I32 p (+ q (sf-fixed)) ^I32 size (cells-at g (+ p 1))]
+              (set images (+ images 1))
+              (if (> size 0)
+                (let [^Cells place (new-cells)]
+                    (sf-image-place g q place)
+                    (cells-push tapes (+ size 10))
+                    (cells-push tapes 13) (cells-push tapes 6) (cells-append tapes place 0 6)
+                    (let [^:mut ^I32 j 0] (while (< j size) (do (cells-push tapes (cells-at g (+ p 2 j))) (set j (+ j 1)))))
+                    (cells-push tapes 14) (cells-push tapes 0))
+                (cells-push tapes 0))))
+          (set q (+ q (sf-prim-size g q))) (set i (+ i 1))))
+    (comment "A paint server's tape (never one in an HTML graph) stays as it was.")
+    (let [^:mut ^I32 k images ^:mut ^I32 m 0]
+      (while (< k (cells-len offsets))
+        (let [^I32 o (cells-at offsets k)]
+          (cells-push tapes (cells-at g o))
+          (set m 0) (while (< m (cells-at g o)) (do (cells-push tapes (cells-at g (+ o 1 m))) (set m (+ m 1))))
+          (set k (+ k 1)))))
+    (return (sf-retape g 0 tapes out))))

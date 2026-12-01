@@ -1308,3 +1308,159 @@ func SfExportable(g *port.Cells, at int32) int32 {
 	}
 	return 1
 }
+
+func sfBackdropInput(code int32) int32 {
+	if (code == -3) || (code == -4) {
+		return 1
+	}
+	return 0
+}
+
+func SfReadsBackdrop(g *port.Cells, at int32) int32 {
+	gV := g.V
+	// D1409: 1 when a primitive of the graph at `at` (resolved or not: the
+	// primitives' records are alike) takes BackgroundImage or
+	// BackgroundAlpha (§9.2), the backdrop of the current isolation group.
+	if (at < 0) || ((at + SfHead()) > int32(len(gV))) {
+		return 0
+	}
+	if gV[at] != SfMagic() {
+		return 0
+	}
+	var n int32 = gV[at+7]
+	var q int32 = at + SfHead()
+	var i int32 = 0
+	if (n < 0) || (n > 256) {
+		return 0
+	}
+	for i < n {
+		if (q + SfFixed()) > int32(len(gV)) {
+			return 0
+		}
+		if (q + SfPrimSize(g, q)) > int32(len(gV)) {
+			return 0
+		}
+		if (sfBackdropInput(gV[q+1]) == 1) || (sfBackdropInput(gV[q+2]) == 1) {
+			return 1
+		}
+		if gV[q] == 5 {
+			var p int32 = q + SfFixed()
+			var k int32 = 0
+			for k < gV[p] {
+				if sfBackdropInput(gV[p+1+k]) == 1 {
+					return 1
+				}
+				k += 1
+			}
+		}
+		q += SfPrimSize(g, q)
+		i += 1
+	}
+	return 0
+}
+
+func sfImagePlace(g *port.Cells, q int32, out *port.Cells) int32 {
+	gV := g.V
+	// D1409: the matrix that moves the feImage tape at `q` to its subregion:
+	// an element's by the subregion's x and y; an image's (element cell -2
+	// less its preserveAspectRatio, `nome.htmlfilter`) also fitted from its
+	// natural W by H to the subregion as an <image>'s is (`sg-image-at`).
+	var p int32 = q + SfFixed()
+	var own int32 = gV[p]
+	var sx int32 = gV[q+3]
+	var sy int32 = gV[q+4]
+	var sw int32 = gV[q+5]
+	var sh int32 = gV[q+6]
+	var a int32 = 65536
+	var d int32 = 65536
+	var dx int32 = 0
+	var dy int32 = 0
+	if (own <= -2) && ((gV[p+1] > 6) && (gV[p+2] == 23)) {
+		var align int32 = -2 - own
+		var nw int32 = gV[p+6]
+		var nh int32 = gV[p+7]
+		if (nw > 0) && (nh > 0) {
+			if align == 9 {
+				a = vectorpath.VpDiv(int64(sw)*int64(65536), int64(nw))
+				d = vectorpath.VpDiv(int64(sh)*int64(65536), int64(nh))
+			} else {
+				var wr int64 = int64(sw) * int64(nh)
+				var hr int64 = int64(sh) * int64(nw)
+				var dw int32 = sw
+				var dh int32 = sh
+				if ((align < 16) && (wr < hr)) || ((align >= 16) && (wr > hr)) {
+					dh = vectorpath.VpDiv(int64(sw)*int64(nh), int64(nw))
+				} else {
+					dw = vectorpath.VpDiv(int64(sh)*int64(nw), int64(nh))
+				}
+				a = vectorpath.VpDiv(int64(dw)*int64(65536), int64(nw))
+				d = a
+				dx = vectorpath.VpDiv(int64(sw-dw)*int64((align%16)%3), int64(2))
+				dy = vectorpath.VpDiv(int64(sh-dh)*int64((align%16)/3), int64(2))
+			}
+		}
+	}
+	port.CellsPush(out, a)
+	port.CellsPush(out, 0)
+	port.CellsPush(out, 0)
+	port.CellsPush(out, d)
+	port.CellsPush(out, sx+dx)
+	port.CellsPush(out, sy+dy)
+	return 0
+}
+
+func SfPlaceImages(g *port.Cells, out *port.Cells) int32 {
+	gV := g.V
+	// D1409: an HTML element's resolved graph `g` appended to `out` with
+	// each feImage tape (`nome.htmlfilter`, drawn at the user origin)
+	// moved to its subregion's x and y; the new size, -1 when malformed.
+	var offsets *port.Cells = port.NewCells()
+	var tapes *port.Cells = port.NewCells()
+	var n int32 = gV[7]
+	var q int32 = SfHead()
+	var i int32 = 0
+	var images int32 = 0
+	if SfTapes(g, 0, offsets) < 0 {
+		return -1
+	}
+	for i < n {
+		if (gV[q] == 0) && (gV[q+8] >= 2) {
+			var p int32 = q + SfFixed()
+			var size int32 = gV[p+1]
+			images += 1
+			if size > 0 {
+				var place *port.Cells = port.NewCells()
+				sfImagePlace(g, q, place)
+				port.CellsPush(tapes, size+10)
+				port.CellsPush(tapes, 13)
+				port.CellsPush(tapes, 6)
+				port.CellsAppend(tapes, place, 0, 6)
+				var j int32 = 0
+				for j < size {
+					port.CellsPush(tapes, gV[p+2+j])
+					j += 1
+				}
+				port.CellsPush(tapes, 14)
+				port.CellsPush(tapes, 0)
+			} else {
+				port.CellsPush(tapes, 0)
+			}
+		}
+		q += SfPrimSize(g, q)
+		i += 1
+	}
+	// A paint server's tape (never one in an HTML graph) stays as it was.
+	var k int32 = images
+	var m int32 = 0
+	for k < port.CellsLen(offsets) {
+		var o int32 = port.CellsAt(offsets, k)
+		port.CellsPush(tapes, gV[o])
+		m = 0
+		for m < gV[o] {
+			port.CellsPush(tapes, gV[o+1+m])
+			m += 1
+		}
+		k += 1
+	}
+	return SfRetape(g, 0, tapes, out)
+}

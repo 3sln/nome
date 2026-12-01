@@ -233,6 +233,17 @@ public final class Filtergraph {
             fqCopy(sa, 0, n, out);
             return 0;
         }
+        // D1409: BackgroundImage and BackgroundAlpha follow the paints, in
+        // sRGB; without a captured backdrop they are transparent black.
+        if ((code == -3) && (nome.Port.cellsLen(paints) >= (n * 4))) {
+            fqCopy(paints, n * 2, n, out);
+            fqSpace(out, 0, space, tolin, fromlin);
+            return 0;
+        }
+        if ((code == -4) && (nome.Port.cellsLen(paints) >= (n * 4))) {
+            fqCopy(paints, n * 3, n, out);
+            return 0;
+        }
         if ((code == -5) && (fill < 0)) {
             return fqFlood(out, n, fill, 65536, space, tolin, 0, 0, w, h, w);
         }
@@ -1393,9 +1404,10 @@ public final class Filtergraph {
         }
         return v;
     }
-    public static int fqRun(nome.Port.Cells source, nome.Port.Cells g, int at, byte[][] faces, nome.Port.Cells data, nome.Port.Cells rows, int bgbase, nome.Port.Cells ctm, nome.Port.Cells canvas, nome.Port.Cells pixels, nome.Port.Cells geometry, nome.Port.Cells budget) {
+    public static int fqRun(nome.Port.Cells source, nome.Port.Cells g, int at, byte[][] faces, nome.Port.Cells data, nome.Port.Cells rows, int bgbase, nome.Port.Cells ctm, nome.Port.Cells canvas, nome.Port.Cells prefix, nome.Port.Cells pixels, nome.Port.Cells geometry, nome.Port.Cells budget) {
         // 1 with the result in `pixels` (a surface) and `geometry` its grid
         // (left top w h in pixels, then dpi), 0 when nothing is drawn, -1 refused.
+        // `prefix`: the paint before the filtered element in its tape (D1409).
         if (((at + Svgfilter.sfHead()) < 0) || ((at + Svgfilter.sfHead()) > nome.Port.cellsLen(g))) {
             return -1;
         }
@@ -1508,6 +1520,24 @@ public final class Filtergraph {
                 fqZeroPush(paints, n);
             }
             pk += 1;
+        }
+        // D1409: the backdrop on the island's grid, then its alpha.
+        if (Svgfilter.sfReadsBackdrop(g, at) == 1) {
+            nome.Port.Cells backdrop = nome.Port.newCells();
+            nome.Port.Cells colour = nome.Port.newCells();
+            nome.Port.Cells alpha = nome.Port.newCells();
+            if (nome.Port.cellsLen(paints) < (n * 2)) {
+                fqZero(paints, n * 2);
+            }
+            Limits.lkChargePixels(budget, w, h);
+            if ((nome.Port.cellsLen(prefix) > 0) && (Backdroptape.btGroupCapture(prefix, faces, data, rows, bgbase, dpi, left, top, w, h, backdrop, budget) >= 0)) {
+                fqCopy(backdrop, 2, n, colour);
+            } else {
+                fqZero(colour, n);
+            }
+            fqAlphaOf(colour, alpha);
+            nome.Port.cellsAppend(paints, colour, 0, n);
+            nome.Port.cellsAppend(paints, alpha, 0, n);
         }
         while (i < count) {
             if ((q + Svgfilter.sfFixed()) > nome.Port.cellsLen(g)) {
@@ -1645,6 +1675,9 @@ public final class Filtergraph {
             return fqItem(out, 0, 0, 0, fx0, fy0, fx1, fy1, 0);
         }
         if (code == -2) {
+            return -1;
+        }
+        if ((code == -3) || (code == -4)) {
             return -1;
         }
         if ((code == -5) && (fill < 0)) {

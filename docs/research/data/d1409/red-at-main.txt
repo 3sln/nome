@@ -1,0 +1,15 @@
+D1409's svg b19 engine rows run against main 078fe358's gen/go and host/go (scratch workspace, the worktree's kin/scripts/engine.go): 13 of the 14 new or changed rows RED; the walk-order row is a guard (main draws nothing there too).
+    svg b19: a feImage that names its own filtered element cuts the loop at the element's filter, which is drawn unfiltered (resvg)
+    svg b19: BackgroundImage is the isolation group's paint before the element, here offset 100px right; the element itself is the result
+    svg b19: BackgroundAlpha is that backdrop's alpha, black
+    svg b19: the backdrop stops at an isolated group (empty), and reaches past a group that does not isolate
+    svg b19: the backdrop is drawn in the filtered element's own user space
+    svg b19: an HTML element's BackgroundImage is the page painted before it
+    svg b19: an HTML element's own opacity group is not the isolation group its backdrop comes from
+    svg b19: a feImage loop through another element cuts that element's filter: the feImage draws it unfiltered (resvg's recursive-links)
+    svg b19: an HTML element's feImage draws the element it names at the subregion's origin, in the box's user space
+    svg b19: and a group it names through its opacity, as a <use> would
+    svg b19: an HTML element's feImage of a data: image fills its subregion (preserveAspectRatio none)
+    svg b19: and meets it by default, centred (a 20px square in the 50x20 subregion)
+    svg b19: an HTML element's feImage loop draws the element unfiltered
+  engine: 34 of 47 (72.3%)

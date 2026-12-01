@@ -11,7 +11,7 @@
             [nome.port :refer [cells-at cells-set cells-push cells-len cells-drop cells-fill blob-len blob-u8]]
             [nome.imagecodec :refer [ic-image-row]]
             [nome.svgasset :refer [sa-copy sa-decode]]
-            [nome.svgfilter :refer [sf-tapes sf-retape]]
+            [nome.svgfilter :refer [sf-tapes sf-retape sf-reads-backdrop]]
             [nome.svgpaintbounds :refer [sb-paint-bounds]]
             [nome.svgpaint :refer [sg-paint-text sg-paint-css-image]]
             [nome.pdfdl :refer [pd-lone-step pd-image-stride pd-kind-svg-source pd-kind-vector pd-kind-vector-pattern pd-vector-kind]]
@@ -184,6 +184,30 @@
     (sa-copy program 0 (cells-len program) out) (sa-copy tail 0 (cells-len tail) out))
   (return 1))
 
+(defn ^I32 si-backdrop-scope [^Cells child]
+  (comment "D1409: 1 when `child` is one filter scope (op 47 to its 48, nothing")
+  (comment "else) one of whose url() graphs reads BackgroundImage or")
+  (comment "BackgroundAlpha. Its group is the filter's own alpha-255 wrapper, which")
+  (comment "then stays in its parent's tape rather than becoming a Form: the paint")
+  (comment "before the element is the backdrop, and only that tape holds it.")
+  (if (or (< (cells-len child) 3) (!= (dl-op child 0) 47)) (return 0))
+  (let [^I32 count (dl-arg child 0 0) ^I32 next (dl-next child 0) ^I32 body (+ 3 (* count 5))
+        ^:mut ^I32 p next ^:mut ^I32 depth 1 ^:mut ^I32 g body ^:mut ^I32 f 0 ^:mut ^I32 reads 0]
+    (if (or (< count 0) (> body next)) (return 0))
+    (while (and (< p (cells-len child)) (> depth 0))
+      (do (if (== (dl-op child p) 47) (set depth (+ depth 1)))
+          (if (== (dl-op child p) 48) (set depth (- depth 1)))
+          (set p (dl-next child p))))
+    (if (or (!= depth 0) (!= p (cells-len child))) (return 0))
+    (while (< f count)
+      (do (if (== (cells-at child (+ 3 (* f 5))) 10)
+            (let [^I32 size (cells-at child (+ 4 (* f 5)))]
+              (if (or (< size 0) (> (+ g size) next)) (return 0))
+              (if (and (> size 0) (== (sf-reads-backdrop child g) 1)) (set reads 1))
+              (set g (+ g size))))
+          (set f (+ f 1))))
+    (return reads)))
+
 (defn ^I32 si-expand-budget [^Cells source ^I32 canvas-w ^I32 canvas-h ^I32 depth ^Cells prepared ^I32 bgbase ^:mut ^Cells data ^:mut ^Cells rows ^:mut ^Cells out ^:mut ^Cells limit-budget]
   (if (> depth 64) (return 0))
   (let [^:mut ^I32 at 0]
@@ -197,6 +221,10 @@
                   (if (> nesting 0) (let [^I32 next (dl-next source cursor)] (sa-copy source cursor (- next cursor) child)))
                   (if (> nesting 0) (set cursor (dl-next source cursor)))))
               (if (!= nesting 0) (return 0))
+              (if (and (== packed 255) (== (si-backdrop-scope child) 1))
+               (do (if (== (si-expand-budget child canvas-w canvas-h (+ depth 1) prepared bgbase data rows out limit-budget) 0) (return 0))
+                   (set at cursor))
+               (do
               (if (== (sb-paint-bounds child canvas-w canvas-h bounds) 0) (return 0))
               (if (== (si-expand-budget child canvas-w canvas-h (+ depth 1) prepared bgbase data rows resolved limit-budget) 0) (return 0))
               (let [^I32 group (si-group resolved canvas-w canvas-h bounds data rows)]
@@ -207,7 +235,7 @@
                 (dl-put-image out group 0 0 canvas-w canvas-h)
                 (if (or (== blend 0) (< alpha 255)) (do (cells-push out 19) (cells-push out 0)))
                 (if (> blend 0) (do (cells-push out 44) (cells-push out 0))))
-              (set at cursor)))
+              (set at cursor)))))
           (if (or (== (dl-op source at) 20) (== (dl-op source at) 33))
             (let [^Cells mask (new-cells) ^Cells child (new-cells) ^Cells resolved-mask (new-cells) ^Cells resolved-child (new-cells) ^Cells mask-bounds (new-cells) ^Cells child-bounds (new-cells)
                   ^:mut ^I32 header 3 ^:mut ^I32 mode 1 ^:mut ^I32 mask-count (dl-arg source at 2) ^I32 total (dl-len source at)
@@ -543,3 +571,41 @@
           (set id (+ id 1))))
     (return dropped)))
 
+
+(defn ^I32 si-scope-tapes [^Cells tape ^I32 at]
+  (comment "1 when the filter scope at `at` carries a graph tape.")
+  (let [^I32 count (dl-arg tape at 0) ^I32 next (dl-next tape at) ^:mut ^I32 g (+ at 3 (* count 5)) ^:mut ^I32 f 0]
+    (if (or (< count 0) (> g next)) (return 0))
+    (while (< f count)
+      (do (if (== (cells-at tape (+ at 3 (* f 5))) 10)
+            (let [^I32 size (cells-at tape (+ at 4 (* f 5)))]
+              (if (or (< size 0) (> (+ g size) next)) (return 0))
+              (if (> size 0)
+                (let [^Cells graph (new-cells) ^Cells offsets (new-cells)]
+                  (sa-copy tape g size graph)
+                  (if (> (sf-tapes graph 0 offsets) 0) (if (> (cells-len offsets) 0) (return 1)))))
+              (set g (+ g size))))
+          (set f (+ f 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 si-page-filter-tapes-budget [^:mut ^Cells tape ^I32 w ^I32 h ^Cells prepared ^I32 bgbase
+                                             ^:mut ^Cells data ^:mut ^Cells rows ^:mut ^Cells limit-budget]
+  (comment "D1409: an HTML element's graph tapes (its feImage elements,")
+  (comment "`nome.htmlfilter`) expanded as an SVG scope's are -- groups to Forms,")
+  (comment "masks, patterns, embedded rasters -- before the page is lowered. `w`")
+  (comment "and `h` are the page's, in the tapes' 1/1024 px. 0 when there are none.")
+  (let [^:mut ^I32 at 0 ^:mut ^I32 found 0]
+    (while (and (< at (cells-len tape)) (== found 0))
+      (do (if (== (dl-op tape at) 47) (if (== (si-scope-tapes tape at) 1) (set found 1)))
+          (set at (dl-next tape at))))
+    (if (== found 0) (return 0))
+    (let [^Cells out (new-cells)]
+      (set at 0)
+      (while (< at (cells-len tape))
+        (let [^I32 step (dl-next tape at)]
+          (if (and (== (dl-op tape at) 47) (== (si-scope-tapes tape at) 1))
+            (if (== (si-filter-scope tape at w h 0 prepared bgbase data rows out limit-budget) 0) (return -1))
+            (sa-copy tape at (- step at) out))
+          (set at step)))
+      (cells-drop tape 0) (sa-copy out 0 (cells-len out) tape)))
+  (return 1))

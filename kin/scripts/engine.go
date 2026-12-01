@@ -16707,8 +16707,10 @@ func main() {
 			fmt.Sprint(pixel(`<filter id="f"`+user+`><feImage href="`+green+`" x="40" y="40" width="50" height="20" preserveAspectRatio="none"/></filter>`, rect, 85, 55), "|",
 				pixel(`<filter id="f"`+user+`><feImage href="`+green+`" x="40" y="40" width="50" height="20" preserveAspectRatio="none"/></filter>`, rect, 85, 65)),
 			"0 255 0 a255|0 0 0 a0")
-		check("svg b19: a feImage that names its own filtered element is transparent black, not a loop",
-			pixel(`<filter id="f"><feImage href="#me"/></filter>`, `<rect id="me" x="40" y="40" width="100" height="100" fill="#ff0000" filter="url(#f)"/>`, 90, 90), "0 0 0 a0")
+		// D1409: resvg ignores the reference that closes a loop -- here the
+		// rect's own `filter` -- and draws it unfiltered (was transparent).
+		check("svg b19: a feImage that names its own filtered element cuts the loop at the element's filter, which is drawn unfiltered (resvg)",
+			pixel(`<filter id="f"><feImage href="#me"/></filter>`, `<rect id="me" x="40" y="40" width="100" height="100" fill="#ff0000" filter="url(#f)"/>`, 90, 90), "255 0 0 a255")
 		grad := `<linearGradient id="lg"><stop offset="0" stop-color="#0000ff"/><stop offset="1" stop-color="#00ff00"/></linearGradient>`
 		check("svg b19: FillPaint of a gradient is the gradient over the filter region, its bounding box the element's (§9.2)",
 			fmt.Sprint(pixel(grad+`<filter id="f"`+user+` color-interpolation-filters="sRGB"><feOffset in="FillPaint"/></filter>`, `<rect x="40" y="40" width="100" height="100" fill="url(#lg)" filter="url(#f)"/>`, 20, 10), "|",
@@ -16739,6 +16741,114 @@ func main() {
 		check("svg b19: an <img>'s SVG draws a data: feImage but fetches no other href (secure static): that subregion is transparent",
 			fmt.Sprint(htmlPixel(imgsvg, 50, 50), "|", htmlPixel(imgsvg, 150, 150)),
 			"0 255 0 a255|0 0 0 a0")
+	}
+
+	// B19 (D1409): BackgroundImage and BackgroundAlpha are the backdrop of the
+	// current isolation group behind the filter region (Filter Effects 1
+	// §9.2); feImage reference loops are cut as resvg cuts them; an HTML
+	// element's graph draws its feImage's element or data: image. Pixels from
+	// PNG output at 96 dpi; a 200px SVG at the page's top left.
+	{
+		pixel := func(defs, body string, x, y int) string {
+			page := `<style>@page{size:300px 300px;margin:0}body{margin:0}svg{display:block}</style><svg width="200" height="200"><defs>` + defs + `</defs>` + body + `</svg>`
+			out := nomeapi.New(nomeapi.NewConfig().Setting("output-format", "png")).Render(page, nomeapi.Medium{Inline: 300 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64})
+			img, err := png.Decode(bytes.NewReader(out))
+			if err != nil {
+				return "no png"
+			}
+			r, g, b, a := img.At(x, y).RGBA()
+			return fmt.Sprint(r>>8, " ", g>>8, " ", b>>8, " a", a>>8)
+		}
+		htmlPixels := func(html string, xy ...int) string {
+			out := nomeapi.New(nomeapi.NewConfig().Setting("output-format", "png")).Render(`<style>@page{size:300px 300px;margin:0}body{margin:0}</style>`+html, nomeapi.Medium{Inline: 300 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64})
+			img, err := png.Decode(bytes.NewReader(out))
+			if err != nil {
+				return "no png"
+			}
+			var got []string
+			for i := 0; i+1 < len(xy); i += 2 {
+				r, g, b, a := img.At(xy[i], xy[i+1]).RGBA()
+				got = append(got, fmt.Sprint(r>>8, " ", g>>8, " ", b>>8, " a", a>>8))
+			}
+			return strings.Join(got, "|")
+		}
+		shift := func(in string) string {
+			return `<filter id="f" filterUnits="userSpaceOnUse" x="0" y="0" width="200" height="200" color-interpolation-filters="sRGB"><feOffset in="` + in + `" dx="100"/></filter>`
+		}
+		filtered := `<rect x="20" y="70" width="60" height="60" fill="#ff0000" filter="url(#f)"/>`
+		isolated := `<g style="isolation:isolate"><rect x="20" y="70" width="60" height="60" fill="#00ff00"/>` + filtered + `</g>`
+		check("svg b19: BackgroundImage is the isolation group's paint before the element, here offset 100px right; the element itself is the result",
+			fmt.Sprint(pixel(shift("BackgroundImage"), isolated, 150, 100), "|", pixel(shift("BackgroundImage"), isolated, 50, 100)),
+			"0 255 0 a255|0 255 0 a255")
+		check("svg b19: BackgroundAlpha is that backdrop's alpha, black",
+			pixel(shift("BackgroundAlpha"), isolated, 150, 100), "0 0 0 a255")
+		blue := `<rect x="20" y="70" width="60" height="60" fill="#0000ff"/>`
+		check("svg b19: the backdrop stops at an isolated group (empty), and reaches past a group that does not isolate",
+			fmt.Sprint(pixel(shift("BackgroundImage"), blue+`<g style="isolation:isolate">`+filtered+`</g>`, 150, 100), "|",
+				pixel(shift("BackgroundImage"), blue+`<g style="isolation:isolate">`+filtered+`</g>`, 50, 100), "|",
+				pixel(shift("BackgroundImage"), blue+`<g>`+filtered+`</g>`, 150, 100)),
+			"0 0 0 a0|0 0 255 a255|0 0 255 a255")
+		// The filtered rect is 20 user units down in its own space; the
+		// backdrop (parent y 70-130) is captured in that space (y 50-110) and
+		// offset there, so it lands back at parent y 70-130, not 90-150.
+		moved := `<g style="isolation:isolate"><rect x="20" y="70" width="60" height="60" fill="#00ff00"/><g transform="translate(0 20)"><rect x="20" y="50" width="60" height="60" fill="#ff0000" filter="url(#f)"/></g></g>`
+		check("svg b19: the backdrop is drawn in the filtered element's own user space",
+			fmt.Sprint(pixel(shift("BackgroundImage"), moved, 150, 75), "|", pixel(shift("BackgroundImage"), moved, 150, 135)),
+			"0 255 0 a255|0 0 0 a0")
+		// The filter region is the default -10%/120% of the 120x50 box at
+		// y 50: y 45-105. Offset 60px, the green square (y 0-50) shows there
+		// only from y 45 to 50, at x 60-110; the white page box is behind it.
+		bgPage := func(own string) string {
+			return `<svg width="0" height="0" style="position:absolute"><filter id="f" color-interpolation-filters="sRGB"><feOffset in="BackgroundImage" dx="60"/></filter></svg>` +
+				`<div style="width:300px;height:300px;background:#ffffff"><div style="width:50px;height:50px;background:#00ff00"></div><div style="width:120px;height:50px;background:#ff0000;filter:url(#f)` + own + `"></div></div>`
+		}
+		check("svg b19: an HTML element's BackgroundImage is the page painted before it",
+			htmlPixels(bgPage(""), 80, 47, 80, 60, 30, 60), "0 255 0 a255|255 255 255 a255|255 255 255 a255")
+		check("svg b19: an HTML element's own opacity group is not the isolation group its backdrop comes from",
+			htmlPixels(bgPage(";opacity:0.5"), 80, 47), "127 255 127 a255")
+		// An isolated ancestor (a group of its own) starts the backdrop: the
+		// green square before it is not in it, so the region shows the white
+		// page box behind (a mutant that ignores isolation survived without this).
+		check("svg b19: an HTML element's backdrop starts at its isolated ancestor",
+			htmlPixels(`<svg width="0" height="0" style="position:absolute"><filter id="f" color-interpolation-filters="sRGB"><feOffset in="BackgroundImage" dx="60"/></filter></svg>`+
+				`<div style="width:300px;height:300px;background:#ffffff"><div style="width:50px;height:50px;background:#00ff00"></div><div style="isolation:isolate"><div style="width:120px;height:50px;background:#ff0000;filter:url(#f)"></div></div></div>`, 80, 47),
+			"255 255 255 a255")
+		inner := `<filter id="f"><feImage href="#inner"/></filter><rect id="inner" x="10" y="10" width="20" height="20" fill="#0000ff" filter="url(#f)"/>`
+		check("svg b19: a feImage loop through another element cuts that element's filter: the feImage draws it unfiltered (resvg's recursive-links)",
+			fmt.Sprint(pixel(inner, `<rect x="40" y="40" width="100" height="100" fill="#ff0000" filter="url(#f)"/>`, 50, 50), "|",
+				pixel(inner, `<rect x="40" y="40" width="100" height="100" fill="#ff0000" filter="url(#f)"/>`, 100, 100)),
+			"0 0 255 a255|0 0 0 a0")
+		// A loop the walk enters at an element: #a names #t, whose filter #b
+		// names #t again. The walk from #a reaches #t, then #b, whose feImage
+		// closes the loop, so that href is ignored and #t keeps its filter.
+		order := `<filter id="a"><feImage href="#t"/></filter><filter id="b"><feImage href="#t"/></filter><rect id="t" x="10" y="10" width="20" height="20" fill="#0000ff" filter="url(#b)"/>`
+		check("svg b19: where the walk enters a loop at an element, the feImage that closes it is the reference ignored",
+			fmt.Sprint(pixel(order, `<use href="#t" x="40" y="40"/>`, 60, 60), "|",
+				pixel(order, `<rect x="40" y="40" width="100" height="100" fill="#ff0000" filter="url(#a)"/>`, 50, 50)),
+			"0 0 0 a0|0 0 0 a0")
+		feDefs := `<svg width="0" height="0" style="position:absolute"><filter id="f" filterUnits="userSpaceOnUse" x="0" y="0" width="200" height="200"><feImage href="#r" x="30" y="30"/></filter>` +
+			`<filter id="g" filterUnits="userSpaceOnUse" x="0" y="0" width="200" height="200"><feImage href="#grp" x="10" y="100"/></filter>` +
+			`<filter id="d" filterUnits="userSpaceOnUse" x="0" y="0" width="200" height="200"><feImage href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAD0lEQVR4nGNg+M+AQMRxAJ6jD/Flt2QIAAAAAElFTkSuQmCC" x="40" y="40" width="50" height="20" preserveAspectRatio="none"/></filter>` +
+			`<filter id="m" filterUnits="userSpaceOnUse" x="0" y="0" width="200" height="200"><feImage href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAD0lEQVR4nGNg+M+AQMRxAJ6jD/Flt2QIAAAAAElFTkSuQmCC" x="40" y="40" width="50" height="20"/></filter>` +
+			`<filter id="l"><feImage href="#loop"/></filter><rect id="loop" width="30" height="30" fill="#0000ff" filter="url(#l)"/>` +
+			`<rect id="r" width="20" height="20" fill="#0000ff"/><g id="grp" opacity="0.5"><rect width="40" height="20" fill="#0000ff"/><circle cx="50" cy="10" r="10" fill="#00ff00"/></g></svg>`
+		box := func(f string) string {
+			return feDefs + `<div style="margin:20px;width:150px;height:150px;background:#ff0000;filter:url(#` + f + `)"></div>`
+		}
+		check("svg b19: an HTML element's feImage draws the element it names at the subregion's origin, in the box's user space",
+			htmlPixels(box("f"), 55, 55, 45, 55, 75, 55), "0 0 255 a255|0 0 0 a0|0 0 0 a0")
+		// Premultiplied samples: half-opaque blue and green.
+		check("svg b19: and a group it names through its opacity, as a <use> would",
+			htmlPixels(box("g"), 35, 135, 80, 130), "0 0 128 a128|0 128 0 a128")
+		check("svg b19: an HTML element's feImage of a data: image fills its subregion (preserveAspectRatio none)",
+			htmlPixels(box("d"), 85, 65, 85, 85, 115, 65), "0 255 0 a255|0 0 0 a0|0 0 0 a0")
+		check("svg b19: and meets it by default, centred (a 20px square in the 50x20 subregion)",
+			htmlPixels(box("m"), 85, 65, 70, 65, 100, 65), "0 255 0 a255|0 0 0 a0|0 0 0 a0")
+		// The loop: #l names #loop, whose own filter is #l: resvg ignores
+		// #loop's filter, so the HTML box's feImage draws #loop unfiltered at
+		// the default region's origin, 10% of 150px left of and above the box.
+		check("svg b19: an HTML element's feImage loop draws the element unfiltered",
+			htmlPixels(box("l"), 10, 10, 45, 45), "0 0 255 a255|0 0 0 a0")
 	}
 
 	// B19: SVG filter graphs (Filter Effects 1 §7-§15). A graph that only

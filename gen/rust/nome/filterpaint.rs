@@ -716,7 +716,7 @@ pub(crate) fn fc_canvas(ctm: &mut crate::port::Cells, w: i32, h: i32, mut out: &
     }
     return 1;
 }
-pub(crate) fn fc_graph_budget(source: &mut crate::port::Cells, tail: &mut crate::port::Cells, at: i32, size: i32, faces: &[&[u8]], bgbase: i32, owner: i32, ctm: &mut crate::port::Cells, w: i32, h: i32, export: i32, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells) -> i32 {
+pub(crate) fn fc_graph_budget(source: &mut crate::port::Cells, tail: &mut crate::port::Cells, at: i32, size: i32, faces: &[&[u8]], bgbase: i32, owner: i32, ctm: &mut crate::port::Cells, w: i32, h: i32, export: i32, prefix: &mut crate::port::Cells, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells) -> i32 {
     // B19: one url() filter. A graph of size 0 is a filter that disables
     // rendering (Filter Effects 1 §8, §9.3); a source the raster island
     // refuses keeps its unfiltered paint.
@@ -730,7 +730,7 @@ pub(crate) fn fc_graph_budget(source: &mut crate::port::Cells, tail: &mut crate:
     let geometry: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let canvas: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let framed_status: i32 = fc_canvas(ctm, w, h, canvas);
-    let status: i32 = fq_run(source, tail, at, faces, data, rows, bgbase, ctm, canvas, pixels, geometry, limit_budget);
+    let status: i32 = fq_run(source, tail, at, faces, data, rows, bgbase, ctm, canvas, prefix, pixels, geometry, limit_budget);
     if (status == 0) || (framed_status < 0) {
         return 1;
     }
@@ -865,7 +865,7 @@ pub(crate) fn fc_backdrop_budget(source: &mut crate::port::Cells, at: i32, next:
             dl_put_image(input, fc_rgba_image(pixels, data, rows), left * 64, top * 64, pw * 64, ph * 64);
             if size == 0 {
                 fc_copy(input, 0, crate::port::cells_len(input), output);
-            } else if fc_graph_budget(input, tail, graph, size, faces, bgbase, -1, identity, 0, 0, 0, data, rows, output, budget) < 0 {
+            } else if fc_graph_budget(input, tail, graph, size, faces, bgbase, -1, identity, 0, 0, 0, &mut crate::port::Cells::new(), data, rows, output, budget) < 0 {
                 return -1;
             }
             if rdl_render(output, faces, data, rows, bgbase, 96, pw, ph, left, top, filtered, budget) < 0 {
@@ -1049,7 +1049,7 @@ pub(crate) fn fc_tape_budget(source: &mut crate::port::Cells, faces: &[&[u8]], w
                     if (size < 0) || ((graph + size) > crate::port::cells_len(tail)) {
                         return -1;
                     }
-                    if fc_graph_budget(current, tail, graph, size, faces, bgbase, owner, here, w, h, 1, data, rows, result, limit_budget) < 0 {
+                    if fc_graph_budget(current, tail, graph, size, faces, bgbase, owner, here, w, h, 1, out, data, rows, result, limit_budget) < 0 {
                         return -1;
                     }
                     graph += size;

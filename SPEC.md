@@ -2969,18 +2969,40 @@ resolver for an inline SVG, data: URLs only for an image's SVG, which is
 secure static) and fills the subregion under the feImage's
 preserveAspectRatio. Either is sampled bilinearly (§9.15's recommendation)
 unless the feImage's image-rendering asks for pixels. An href that does not
-resolve, cannot be drawn, or names an element already being drawn through it
-(a feImage that reaches its own filtered element, directly or through other
-filters) is transparent black; feImage on an HTML element's graph is too (no
-SVG painter runs for it). FillPaint and StrokePaint (§9.2) are the element's
+resolve or cannot be drawn is transparent black. Filter Effects 1 does not say
+what a reference loop is (Chrome draws nothing); nome cuts one as resvg does
+(D1409, `sg-loops`): the filter references (an element's and its content's
+`filter`, a filter's feImage hrefs) are walked depth first from each resource
+in document order, and a reference that reaches back to one still being walked
+is ignored -- usually an element's `filter`, so the element is drawn
+unfiltered wherever it appears, or else a feImage's href, which then draws
+nothing. On an HTML element's graph (D1409, `nome.htmlfilter`) no SVG painter
+runs, so a feImage is drawn from the document's own tree and SVG cascade, as
+an HTML local mask is (without fonts: an element's text is not drawn): an
+element reference at the subregion's x and y in the box's user space, and a
+`data:` PNG or JPEG href fitted to the subregion by its preserveAspectRatio;
+another URL is not fetched for it (no resolve want; transparent black).
+FillPaint and StrokePaint (§9.2) are the element's
 fill and stroke over the filter region: a colour as a flood, a gradient or
 pattern drawn over the region with the filtered element's bounding box as its
 objectBoundingBox (a tape like feImage's). BackgroundImage and
-BackgroundAlpha are transparent black: Filter Effects 1 defines them as the
-backdrop of the current isolation group behind the filter region, and nome's
-SVG painter makes every group, the filter's own included, a Form of its own, so
-the backdrop a filter would read is not in the tape its graph is lowered from
-(parking lot "What B19 leaves"). `backdrop-filter: url(#f)` (D1401) runs the
+BackgroundAlpha (D1409) are what Filter Effects 1 §9.2 says, `the back drop
+defined by the current isolation group behind the filter region at the time
+that the filter element was invoked`, and its alpha: the paint before the
+filtered element in its tape, from the innermost open group that isolates
+(opacity below one, a blend mode, `isolation: isolate` or, in HTML, a stacking
+context) or open mask, else from the tape's start -- each SVG group is a Form
+of its own, so its tape starts at the group, and an SVG document's backdrop
+never reaches the HTML page behind it. The filtered element's own group
+(written just before its filter scope) is not one, and an SVG filter's
+alpha-255 wrapper is not made a Form when its graph reads the backdrop, so the
+scope stays in its parent's tape (`si-backdrop-scope`); an SVG element's own
+opacity or mask group around its filter is still a Form, so it sees an empty
+backdrop. The backdrop is drawn in the filtered element's user space on the
+island's grid (`bt-group-capture`). Chrome treats both inputs as transparent
+black and resvg as SourceGraphic; nome follows Filter Effects 1, and resvg's `in=BackgroundImage` agrees only because its backdrop and
+SourceGraphic are the same square. `enable-background` (Appendix A, deprecated)
+is not read. `backdrop-filter: url(#f)` (D1401) runs the
 graph over the backdrop the other backdrop functions read, its user space the
 border box's (as for `filter`), at 96 dpi; a graph that disables rendering
 leaves the backdrop unfiltered. The Forms only a filter scope reaches -- the

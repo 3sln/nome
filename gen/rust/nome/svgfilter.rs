@@ -1260,3 +1260,152 @@ pub fn sf_exportable(g: &mut crate::port::Cells, at: i32) -> i32 {
     }
     return 1;
 }
+pub(crate) fn sf_backdrop_input(code: i32) -> i32 {
+    if (code == -3) || (code == -4) {
+        return 1;
+    }
+    return 0;
+}
+pub fn sf_reads_backdrop(g: &mut crate::port::Cells, at: i32) -> i32 {
+    // D1409: 1 when a primitive of the graph at `at` (resolved or not: the
+    // primitives' records are alike) takes BackgroundImage or
+    // BackgroundAlpha (§9.2), the backdrop of the current isolation group.
+    if (at < 0) || ((at + sf_head()) > crate::port::cells_len(g)) {
+        return 0;
+    }
+    if crate::port::cells_at(g, at) != sf_magic() {
+        return 0;
+    }
+    let n: i32 = crate::port::cells_at(g, at + 7);
+    let mut q: i32 = at + sf_head();
+    let mut i: i32 = 0;
+    if (n < 0) || (n > 256) {
+        return 0;
+    }
+    while i < n {
+        if (q + sf_fixed()) > crate::port::cells_len(g) {
+            return 0;
+        }
+        if (q + sf_prim_size(g, q)) > crate::port::cells_len(g) {
+            return 0;
+        }
+        if (sf_backdrop_input(crate::port::cells_at(g, q + 1)) == 1) || (sf_backdrop_input(crate::port::cells_at(g, q + 2)) == 1) {
+            return 1;
+        }
+        if crate::port::cells_at(g, q) == 5 {
+            let p: i32 = q + sf_fixed();
+            let mut k: i32 = 0;
+            while k < crate::port::cells_at(g, p) {
+                if sf_backdrop_input(crate::port::cells_at(g, p + 1 + k)) == 1 {
+                    return 1;
+                }
+                k += 1;
+            }
+        }
+        q += sf_prim_size(g, q);
+        i += 1;
+    }
+    return 0;
+}
+pub(crate) fn sf_image_place(g: &mut crate::port::Cells, q: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // D1409: the matrix that moves the feImage tape at `q` to its subregion:
+    // an element's by the subregion's x and y; an image's (element cell -2
+    // less its preserveAspectRatio, `nome.htmlfilter`) also fitted from its
+    // natural W by H to the subregion as an <image>'s is (`sg-image-at`).
+    let p: i32 = q + sf_fixed();
+    let own: i32 = crate::port::cells_at(g, p);
+    let sx: i32 = crate::port::cells_at(g, q + 3);
+    let sy: i32 = crate::port::cells_at(g, q + 4);
+    let sw: i32 = crate::port::cells_at(g, q + 5);
+    let sh: i32 = crate::port::cells_at(g, q + 6);
+    let mut a: i32 = 65536;
+    let mut d: i32 = 65536;
+    let mut dx: i32 = 0;
+    let mut dy: i32 = 0;
+    if (own <= -2) && ((crate::port::cells_at(g, p + 1) > 6) && (crate::port::cells_at(g, p + 2) == 23)) {
+        let align: i32 = -2 - own;
+        let nw: i32 = crate::port::cells_at(g, p + 6);
+        let nh: i32 = crate::port::cells_at(g, p + 7);
+        if (nw > 0) && (nh > 0) {
+            if align == 9 {
+                a = vp_div((sw as i64) * (65536 as i64), nw as i64);
+                d = vp_div((sh as i64) * (65536 as i64), nh as i64);
+            } else {
+                let wr: i64 = (sw as i64) * (nh as i64);
+                let hr: i64 = (sh as i64) * (nw as i64);
+                let mut dw: i32 = sw;
+                let mut dh: i32 = sh;
+                if ((align < 16) && (wr < hr)) || ((align >= 16) && (wr > hr)) {
+                    dh = vp_div((sw as i64) * (nh as i64), nw as i64);
+                } else {
+                    dw = vp_div((sh as i64) * (nw as i64), nh as i64);
+                }
+                a = vp_div((dw as i64) * (65536 as i64), nw as i64);
+                d = a;
+                dx = vp_div(((sw - dw) as i64) * (((align % 16) % 3) as i64), 2 as i64);
+                dy = vp_div(((sh - dh) as i64) * (((align % 16) / 3) as i64), 2 as i64);
+            }
+        }
+    }
+    crate::port::cells_push(out, a);
+    crate::port::cells_push(out, 0);
+    crate::port::cells_push(out, 0);
+    crate::port::cells_push(out, d);
+    crate::port::cells_push(out, sx + dx);
+    crate::port::cells_push(out, sy + dy);
+    return 0;
+}
+pub fn sf_place_images(g: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // D1409: an HTML element's resolved graph `g` appended to `out` with
+    // each feImage tape (`nome.htmlfilter`, drawn at the user origin)
+    // moved to its subregion's x and y; the new size, -1 when malformed.
+    let offsets: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tapes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let n: i32 = crate::port::cells_at(g, 7);
+    let mut q: i32 = sf_head();
+    let mut i: i32 = 0;
+    let mut images: i32 = 0;
+    if sf_tapes(g, 0, offsets) < 0 {
+        return -1;
+    }
+    while i < n {
+        if (crate::port::cells_at(g, q) == 0) && (crate::port::cells_at(g, q + 8) >= 2) {
+            let p: i32 = q + sf_fixed();
+            let size: i32 = crate::port::cells_at(g, p + 1);
+            images += 1;
+            if size > 0 {
+                let place: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                sf_image_place(g, q, place);
+                crate::port::cells_push(tapes, size + 10);
+                crate::port::cells_push(tapes, 13);
+                crate::port::cells_push(tapes, 6);
+                crate::port::cells_append(tapes, place, 0, 6);
+                let mut j: i32 = 0;
+                while j < size {
+                    crate::port::cells_push(tapes, crate::port::cells_at(g, p + 2 + j));
+                    j += 1;
+                }
+                crate::port::cells_push(tapes, 14);
+                crate::port::cells_push(tapes, 0);
+            } else {
+                crate::port::cells_push(tapes, 0);
+            }
+        }
+        q += sf_prim_size(g, q);
+        i += 1;
+    }
+    // A paint server's tape (never one in an HTML graph) stays as it was.
+    let mut k: i32 = images;
+    let mut m: i32 = 0;
+    while k < crate::port::cells_len(offsets) {
+        let o: i32 = crate::port::cells_at(offsets, k);
+        crate::port::cells_push(tapes, crate::port::cells_at(g, o));
+        m = 0;
+        while m < crate::port::cells_at(g, o) {
+            crate::port::cells_push(tapes, crate::port::cells_at(g, o + 1 + m));
+            m += 1;
+        }
+        k += 1;
+    }
+    return sf_retape(g, 0, tapes, out);
+}

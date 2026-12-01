@@ -149,9 +149,13 @@
   {:test "filters/filter/in=FillPaint.svg", :expect "fail",
    :reason
    "B19 (D1389): Filter Effects 1 §9.2 makes FillPaint the fill paint over the (conceptually infinite) filter region; resvg paints the SourceGraphic instead. nome follows the spec: a blurred square, not a circle."}
-  {:test "filters/filter/in=BackgroundImage.svg", :expect "fail",
+  {:test "filters/filter/in=BackgroundImage.svg", :expect "pass"}
+  {:test "filters/filter/in=BackgroundAlpha.svg", :expect "fail",
    :reason
-   "B19 (D1389): BackgroundImage is transparent black in nome (the isolation group's backdrop is not captured for SVG filters, SPEC \"SVG filter graphs\"); resvg draws the backdrop."}
+   "B19 (D1409): Filter Effects 1 \u00a79.2 makes BackgroundAlpha the alpha of the isolation group's backdrop, so nome offsets a blurred black square; resvg reads BackgroundImage and BackgroundAlpha as SourceGraphic (its parser warns they are unsupported) and draws the seagreen square. nome follows the spec."}
+  {:test "filters/enable-background/filter-on-shape.svg", :expect "fail",
+   :reason
+   "B19 (D1409): enable-background is not in Filter Effects 1 (Appendix A, deprecated); the root is the isolation group, whose backdrop behind the red rect is the green one, so nome draws it offset 100px. resvg reads BackgroundImage as SourceGraphic and draws the red rect there. nome follows the spec."}
   {:test "filters/filter/invalid-FuncIRI.svg", :expect "fail",
    :reason
    "B19 (D1389): Filter Effects 1 §5: a reference to a non-existent object ignores the whole filter chain and the element is drawn unfiltered; resvg (SVG 1.1) does not draw it."}
@@ -210,12 +214,10 @@
   {:test "filters/feImage/link-to-g.svg", :expect "pass"}
   {:test "filters/feImage/link-to-use.svg", :expect "pass"}
   {:test "filters/feImage/preserveAspectRatio=none.svg", :expect "pass"}
-  {:test "filters/feImage/recursive-links-1.svg", :expect "fail",
-   :reason
-   "B19 (D1401): the inner rect's own filter reaches it again, so its feImage is transparent black and the inner result is empty; resvg drops the inner filter and draws the rect. nome keeps \u00a79.15: a reference that cannot be displayed is transparent black."}
-  {:test "filters/feImage/self-recursive.svg", :expect "fail",
-   :reason
-   "B19 (D1401): a feImage that reaches its own filtered element cannot be drawn and is transparent black (Filter Effects 1 \u00a79.15: an href that cannot be displayed fills the subregion with transparent black), so the filtered rect is empty; resvg treats the loop as an error and draws the element unfiltered."}
+  {:test "filters/feImage/recursive-links-1.svg", :expect "pass"}
+  {:test "filters/feImage/recursive-links-2.svg", :expect "pass"}
+  {:test "filters/feImage/recursive-links-3.svg", :expect "pass"}
+  {:test "filters/feImage/self-recursive.svg", :expect "pass"}
   {:test "filters/feImage/shared-with-objectBoundingBox-gradient.svg", :expect "pass"}
   {:test "filters/feImage/with-subregion-1.svg", :expect "pass"}
   {:test "filters/feImage/with-subregion-2.svg", :expect "pass"}
@@ -329,6 +331,22 @@
   "77214e1d340f4408935bfad546b5a553f67e7c7b9821c8b9caf4184b134aef54",
   "tests/filters/feImage/recursive-links-1.png"
   "bbf5db18a60e6cfa1a13980dc4ce8bb8256a944e95c4361444b5464c8ca59fa3",
+  "tests/filters/feImage/recursive-links-2.svg"
+  "8cc04ca0974b708d59d6f24e9b6e0594fa68ef401b463836f404e66fa797d4c8",
+  "tests/filters/feImage/recursive-links-2.png"
+  "bbf5db18a60e6cfa1a13980dc4ce8bb8256a944e95c4361444b5464c8ca59fa3",
+  "tests/filters/feImage/recursive-links-3.svg"
+  "34a05170ee28274e604d44a924df057239e567d7cec7052f007d0cf51ac23274",
+  "tests/filters/feImage/recursive-links-3.png"
+  "17186d455e88ad0593c80732254c8189c0f4c426d5f9933ef3914134061f8b50",
+  "tests/filters/filter/in=BackgroundAlpha.svg"
+  "caa62b7cbfe9068c3ccd235a843d017f268bfb7572f081fa415b45529cc2f569",
+  "tests/filters/filter/in=BackgroundAlpha.png"
+  "1170bae03a38fa4aefaf22b011e97f28240cf6ef928fbee985427690a877ab83",
+  "tests/filters/enable-background/filter-on-shape.svg"
+  "28af5d16f9951e6b17583a312b1951534c116597e38b8296731c27326aa6821f",
+  "tests/filters/enable-background/filter-on-shape.png"
+  "25dd16c101d5b2006804c798aafd434271dccbeedfa2795afdc85a57bb71d182",
   "tests/filters/feImage/self-recursive.svg"
   "c1bd5ea00db0c75c386d3dcfc6c6bc51ff7317b42fc5c9a1e0994771d22bbe76",
   "tests/filters/feImage/self-recursive.png"

@@ -12,7 +12,7 @@
            [nome.lu :refer [lu-add]]
            [nome.svggradient :refer [gr-find]]
            [nome.svgstyle :refer [ss-build]]
-           [nome.svgfilter :refer [sf-compile sf-resolve]]
+           [nome.svgfilter :refer [sf-compile sf-resolve sf-place-images]]
            [nome.csstokens :refer [css-tokenize-range ct-function ct-url ct-lparen ct-rparen ct-whitespace ct-comment name-cp name-next]]
            [nome.kwtable :refer [kw-fold]]
            [nome.cssvalues :refer [ctx-fill abs-length ev-length ev-number ev-percent ev-angle math-value math-angle-64 ck-rgba]]
@@ -235,7 +235,9 @@
           (if (== size 0) (cells-set program (+ q 1) 0)
            (let [^I32 status (sf-resolve u (* x 16) (* y 16) (* x 16) (* y 16) (* w 16) (* h 16) 0 0 r)]
             (if (== status 1)
-             (do (cells-set program (+ q 1) (cells-len r)) (fv-copy r 0 (cells-len r) tail))
+             (let [^I32 placed (sf-place-images r tail)]
+              (if (< placed 0) (do (cells-set program q 7) (cells-set program (+ q 1) 65536))
+               (cells-set program (+ q 1) placed)))
              (if (== status 0) (cells-set program (+ q 1) 0)
               (do (cells-set program q 7) (cells-set program (+ q 1) 65536))))))))
         (set q (+ q 5)))))
@@ -265,7 +267,9 @@
                 (if (== size 0) (cells-set program (+ q 1) 0)
                   (let [^I32 status (sf-resolve u (* x 16) (* y 16) (* x 16) (* y 16) (* w 16) (* h 16) 0 0 r)]
                     (if (== status 1)
-                      (do (cells-set program (+ q 1) (cells-len r)) (fv-copy r 0 (cells-len r) tail))
+                      (let [^I32 placed (sf-place-images r tail)]
+                        (if (< placed 0) (do (cells-set program q 7) (cells-set program (+ q 1) 65536))
+                          (cells-set program (+ q 1) placed)))
                       (do (cells-set program q 7) (cells-set program (+ q 1) 65536)))))))
             (set q (+ q 5)))))
     (cells-push tape (dl-backdrop)) (cells-push tape (+ 5 (cells-len program) (cells-len tail) (cells-len path)))

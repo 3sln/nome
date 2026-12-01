@@ -145,4 +145,82 @@ public final class Backdroptape {
         Displaylist.dlPutUntransform(commands);
         return Rasterdl.rdlRender(commands, faces, data, rows, bgbase, 96, w, h, x, y, pixels, budget);
     }
+    public static int btIsolating(nome.Port.Cells prefix, int at) {
+        int op = Displaylist.dlOp(prefix, at);
+        if (op == 7) {
+            int flags = Displaylist.dlArg(prefix, at, 0);
+            if (((flags % 256) < 255) || ((((flags / 256) % 16) > 0) || (((flags / 4096) % 2) == 1))) {
+                return 1;
+            }
+        }
+        if (op == 41) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int btGroupStart(nome.Port.Cells prefix, nome.Port.Cells stack) {
+        int i = nome.Port.cellsLen(stack) - 1;
+        if (i >= 0) {
+            int top = nome.Port.cellsAt(stack, i);
+            if ((Displaylist.dlOp(prefix, top) == 7) && (Displaylist.dlNext(prefix, top) == nome.Port.cellsLen(prefix))) {
+                i -= 1;
+            }
+        }
+        while (i >= 0) {
+            int at = nome.Port.cellsAt(stack, i);
+            if (btIsolating(prefix, at) == 1) {
+                return Displaylist.dlNext(prefix, at);
+            }
+            i -= 1;
+        }
+        return 0;
+    }
+    public static int btGroupCapture(nome.Port.Cells prefix, byte[][] faces, nome.Port.Cells data, nome.Port.Cells rows, int bgbase, int dpi, int x, int y, int w, int h, nome.Port.Cells pixels, nome.Port.Cells budget) {
+        // The backdrop in the space where `prefix` ends, at `dpi` over the
+        // pixels x y w h (as `rdl-render`); -1 when it cannot be drawn.
+        nome.Port.Cells stack = nome.Port.newCells();
+        nome.Port.Cells matrix = nome.Port.newCells();
+        nome.Port.Cells inverse = nome.Port.newCells();
+        nome.Port.Cells commands = nome.Port.newCells();
+        nome.Port.Cells inner = nome.Port.newCells();
+        btOpen(prefix, stack);
+        int start = btGroupStart(prefix, stack);
+        int k = 0;
+        // Only the transforms opened after the start: what was open before
+        // it is the frame the copied commands are drawn in.
+        while (k < nome.Port.cellsLen(stack)) {
+            if (nome.Port.cellsAt(stack, k) >= start) {
+                nome.Port.cellsPush(inner, nome.Port.cellsAt(stack, k));
+            }
+            k += 1;
+        }
+        if (btMatrix(prefix, inner, matrix) < 0) {
+            return -1;
+        }
+        if (Filterraster.frInverse(matrix, inverse) < 0) {
+            return -1;
+        }
+        nome.Port.cellsPush(inverse, 0);
+        nome.Port.cellsPush(inverse, 0);
+        int tx = 0 - nome.Port.cellsAt(matrix, 4);
+        int ty = 0 - nome.Port.cellsAt(matrix, 5);
+        int ox = Vectorpath.vpTransform(inverse, 0, tx, ty, 0);
+        int oy = Vectorpath.vpTransform(inverse, 0, tx, ty, 1);
+        if ((ox == Vectorpath.vpError()) || (oy == Vectorpath.vpError())) {
+            return -1;
+        }
+        nome.Port.cellsDrop(inverse, 4);
+        nome.Port.cellsPush(inverse, ox);
+        nome.Port.cellsPush(inverse, oy);
+        int i = nome.Port.cellsLen(inner) - 1;
+        Displaylist.dlPutTransform(commands, inverse);
+        nome.Port.cellsAppend(commands, prefix, start, nome.Port.cellsLen(prefix) - start);
+        while (i >= 0) {
+            nome.Port.cellsPush(commands, btClose(Displaylist.dlOp(prefix, nome.Port.cellsAt(inner, i))));
+            nome.Port.cellsPush(commands, 0);
+            i -= 1;
+        }
+        Displaylist.dlPutUntransform(commands);
+        return Rasterdl.rdlRender(commands, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget);
+    }
 }

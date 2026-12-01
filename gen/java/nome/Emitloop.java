@@ -173,6 +173,8 @@ public final class Emitloop {
             Shadowvalue.svBuild(boxes, nodes, t, rows, sizes, root, vw, vh, hidden, radii);
         }
         Filtervalue.fvBuild(boxes, nodes, attrs, text, t, rows, sizes, root, vw, vh, radii);
+        // D1409: an HTML element's graph draws its feImage elements.
+        Htmlfilter.hlBuild(nodes, attrs, text, vw * 16, vh * 16, radii);
         Formpaint.fpBuild(boxes, kids, nodes, attrs, text, t, rows, radii);
         Formpaint.fpShells(radii, colours, borders, Dlbuild.bgStride(), Dlbuild.bsStride(), Dlbuild.bsSideStride());
         Paintfill.pfImages(boxes, nodes, t, rows, sizes, imgs, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), root, vw, vh, images);
@@ -911,6 +913,12 @@ public final class Emitloop {
         }
         if (Imagerender.irResolve(tape, 0, 0, bgbase, imgbytes, imgrows) < 0) {
             throw new IllegalArgumentException("image rendering scope failed");
+        }
+        // D1409: an HTML element's feImage tapes, expanded as an SVG's are.
+        if (Filtervalue.fvPrograms(radii) == 1) {
+            if (Svgimage.siPageFilterTapesBudget(tape, epPageGeo(geo, prog, pg, Pagectx.pcxGeoBoxWidth()) * 16, epFlip(geo, prog, pg) * 16, svgprepared, bgbase, imgbytes, imgrows, limitBudget) < 0) {
+                throw new IllegalArgumentException("HTML filter image lowering failed");
+            }
         }
         if ((svg == 1) || (Filtervalue.fvPrograms(radii) == 1)) {
             if (Filterpaint.fcResolveBudget(tape, faces, epPageGeo(geo, prog, pg, Pagectx.pcxGeoBoxWidth()), epFlip(geo, prog, pg), bgbase, imgbytes, imgrows, limitBudget) < 0) {

@@ -17,6 +17,7 @@ use crate::nome::filtervalue::*;
 use crate::nome::footpayload::*;
 use crate::nome::formpaint::*;
 use crate::nome::htmlclip::*;
+use crate::nome::htmlfilter::*;
 use crate::nome::htmlmask::*;
 use crate::nome::imagerender::*;
 use crate::nome::impose::*;
@@ -210,6 +211,8 @@ pub fn ep_tagged_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::
         sv_build(boxes, nodes, t, rows, sizes, root, vw, vh, hidden, radii);
     }
     fv_build(boxes, nodes, attrs, text, t, rows, sizes, root, vw, vh, radii);
+    // D1409: an HTML element's graph draws its feImage elements.
+    hl_build(nodes, attrs, text, vw * 16, vh * 16, radii);
     fp_build(boxes, kids, nodes, attrs, text, t, rows, radii);
     fp_shells(radii, colours, borders, bg_stride(), bs_stride(), bs_side_stride());
     pf_images(boxes, nodes, t, rows, sizes, imgs, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), root, vw, vh, images);
@@ -948,6 +951,12 @@ pub fn ep_lower_page(mut tape: &mut crate::port::Cells, radii: &mut crate::port:
     }
     if ir_resolve(tape, 0, 0, bgbase, imgbytes, imgrows) < 0 {
         panic!("{}", "image rendering scope failed");
+    }
+    // D1409: an HTML element's feImage tapes, expanded as an SVG's are.
+    if fv_programs(radii) == 1 {
+        if si_page_filter_tapes_budget(tape, ep_page_geo(geo, prog, pg, pcx_geo_box_width()) * 16, ep_flip(geo, prog, pg) * 16, svgprepared, bgbase, imgbytes, imgrows, limit_budget) < 0 {
+            panic!("{}", "HTML filter image lowering failed");
+        }
     }
     if (svg == 1) || (fv_programs(radii) == 1) {
         if fc_resolve_budget(tape, faces, ep_page_geo(geo, prog, pg, pcx_geo_box_width()), ep_flip(geo, prog, pg), bgbase, imgbytes, imgrows, limit_budget) < 0 {

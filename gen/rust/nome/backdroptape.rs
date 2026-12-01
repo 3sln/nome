@@ -146,3 +146,81 @@ pub fn bt_capture(prefix: &mut crate::port::Cells, faces: &[&[u8]], data: &mut c
     dl_put_untransform(commands);
     return rdl_render(commands, faces, data, rows, bgbase, 96, w, h, x, y, pixels, budget);
 }
+pub(crate) fn bt_isolating(prefix: &mut crate::port::Cells, at: i32) -> i32 {
+    let op: i32 = dl_op(prefix, at);
+    if op == 7 {
+        let flags: i32 = dl_arg(prefix, at, 0);
+        if ((flags % 256) < 255) || ((((flags / 256) % 16) > 0) || (((flags / 4096) % 2) == 1)) {
+            return 1;
+        }
+    }
+    if op == 41 {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn bt_group_start(prefix: &mut crate::port::Cells, stack: &mut crate::port::Cells) -> i32 {
+    let mut i: i32 = crate::port::cells_len(stack) - 1;
+    if i >= 0 {
+        let top: i32 = crate::port::cells_at(stack, i);
+        if (dl_op(prefix, top) == 7) && (dl_next(prefix, top) == crate::port::cells_len(prefix)) {
+            i -= 1;
+        }
+    }
+    while i >= 0 {
+        let at: i32 = crate::port::cells_at(stack, i);
+        if bt_isolating(prefix, at) == 1 {
+            return dl_next(prefix, at);
+        }
+        i -= 1;
+    }
+    return 0;
+}
+pub fn bt_group_capture(prefix: &mut crate::port::Cells, faces: &[&[u8]], data: &mut crate::port::Cells, rows: &mut crate::port::Cells, bgbase: i32, dpi: i32, x: i32, y: i32, w: i32, h: i32, mut pixels: &mut crate::port::Cells, mut budget: &mut crate::port::Cells) -> i32 {
+    // The backdrop in the space where `prefix` ends, at `dpi` over the
+    // pixels x y w h (as `rdl-render`); -1 when it cannot be drawn.
+    let stack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let matrix: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let inverse: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let commands: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let inner: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    bt_open(prefix, stack);
+    let start: i32 = bt_group_start(prefix, stack);
+    let mut k: i32 = 0;
+    // Only the transforms opened after the start: what was open before
+    // it is the frame the copied commands are drawn in.
+    while k < crate::port::cells_len(stack) {
+        if crate::port::cells_at(stack, k) >= start {
+            crate::port::cells_push(inner, crate::port::cells_at(stack, k));
+        }
+        k += 1;
+    }
+    if bt_matrix(prefix, inner, matrix) < 0 {
+        return -1;
+    }
+    if fr_inverse(matrix, inverse) < 0 {
+        return -1;
+    }
+    crate::port::cells_push(inverse, 0);
+    crate::port::cells_push(inverse, 0);
+    let tx: i32 = 0 - crate::port::cells_at(matrix, 4);
+    let ty: i32 = 0 - crate::port::cells_at(matrix, 5);
+    let ox: i32 = vp_transform(inverse, 0, tx, ty, 0);
+    let oy: i32 = vp_transform(inverse, 0, tx, ty, 1);
+    if (ox == vp_error()) || (oy == vp_error()) {
+        return -1;
+    }
+    crate::port::cells_drop(inverse, 4);
+    crate::port::cells_push(inverse, ox);
+    crate::port::cells_push(inverse, oy);
+    let mut i: i32 = crate::port::cells_len(inner) - 1;
+    dl_put_transform(commands, inverse);
+    crate::port::cells_append(commands, prefix, start, crate::port::cells_len(prefix) - start);
+    while i >= 0 {
+        crate::port::cells_push(commands, bt_close(dl_op(prefix, crate::port::cells_at(inner, i))));
+        crate::port::cells_push(commands, 0);
+        i -= 1;
+    }
+    dl_put_untransform(commands);
+    return rdl_render(commands, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget);
+}

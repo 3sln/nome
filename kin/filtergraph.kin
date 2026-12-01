@@ -24,7 +24,8 @@
 (ns nome.filtergraph
  (:require [nome.lang :refer [I32 I64 i32 i64 Blobs Cells new-cells]]
            [nome.port :refer [cells-at cells-set cells-len cells-push cells-drop cells-fill cells-append]]
-           [nome.svgfilter :refer [sf-magic sf-head sf-fixed sf-prim-size sf-none sf-tapes]]
+           [nome.svgfilter :refer [sf-magic sf-head sf-fixed sf-prim-size sf-none sf-tapes sf-reads-backdrop]]
+           [nome.backdroptape :refer [bt-group-capture]]
            [nome.svggeom :refer [vg-sin vg-cos]]
            [nome.pow :refer [po-pow]]
            [nome.rasterdl :refer [rdl-render]]
@@ -193,6 +194,11 @@
       (do (fq-copy results (* code n) n out) (fq-space out (cells-at spaces code) space tolin fromlin) (return 0)))
     (if (== code -1) (do (fq-copy sg 0 n out) (fq-space out 0 space tolin fromlin) (return 0)))
     (if (== code -2) (do (fq-copy sa 0 n out) (return 0)))
+    (comment "D1409: BackgroundImage and BackgroundAlpha follow the paints, in")
+    (comment "sRGB; without a captured backdrop they are transparent black.")
+    (if (and (== code -3) (>= (cells-len paints) (* n 4)))
+      (do (fq-copy paints (* n 2) n out) (fq-space out 0 space tolin fromlin) (return 0)))
+    (if (and (== code -4) (>= (cells-len paints) (* n 4))) (do (fq-copy paints (* n 3) n out) (return 0)))
     (if (and (== code -5) (< fill 0)) (return (fq-flood out n fill 65536 space tolin 0 0 w h w)))
     (if (and (== code -6) (< stroke 0)) (return (fq-flood out n stroke 65536 space tolin 0 0 w h w)))
     (fq-zero out n))
@@ -871,9 +877,10 @@
   (if (< v low) (return low)) (if (> v high) (return high)) (return v))
 
 (defn ^:pub ^I32 fq-run [^Cells source ^Cells g ^I32 at ^Blobs faces ^Cells data ^Cells rows ^I32 bgbase ^Cells ctm
-                         ^Cells canvas ^:mut ^Cells pixels ^:mut ^Cells geometry ^:mut ^Cells budget]
+                         ^Cells canvas ^Cells prefix ^:mut ^Cells pixels ^:mut ^Cells geometry ^:mut ^Cells budget]
   (comment "1 with the result in `pixels` (a surface) and `geometry` its grid")
   (comment "(left top w h in pixels, then dpi), 0 when nothing is drawn, -1 refused.")
+  (comment "`prefix`: the paint before the filtered element in its tape (D1409).")
   (if (or (< (+ at (sf-head)) 0) (> (+ at (sf-head)) (cells-len g))) (return -1))
   (if (!= (cells-at g at) (sf-magic)) (return -1))
   (let [^:mut ^I32 fx (cells-at g (+ at 1)) ^:mut ^I32 fy (cells-at g (+ at 2)) ^:mut ^I32 fw (cells-at g (+ at 3)) ^:mut ^I32 fh (cells-at g (+ at 4))
@@ -924,6 +931,16 @@
                 (set pt (+ pt 1)))
               (fq-zero-push paints n))
             (set pk (+ pk 1)))))
+      (comment "D1409: the backdrop on the island's grid, then its alpha.")
+      (if (== (sf-reads-backdrop g at) 1)
+        (let [^Cells backdrop (new-cells) ^Cells colour (new-cells) ^Cells alpha (new-cells)]
+          (if (< (cells-len paints) (* n 2)) (do (fq-zero paints (* n 2))))
+          (lk-charge-pixels budget w h)
+          (if (and (> (cells-len prefix) 0)
+                   (>= (bt-group-capture prefix faces data rows bgbase dpi left top w h backdrop budget) 0))
+            (fq-copy backdrop 2 n colour) (fq-zero colour n))
+          (fq-alpha-of colour alpha)
+          (cells-append paints colour 0 n) (cells-append paints alpha 0 n)))
       (while (< i count)
         (do (if (> (+ q (sf-fixed)) (cells-len g)) (return -1))
             (if (> (+ q (sf-prim-size g q)) (cells-len g)) (return -1))
@@ -1006,6 +1023,7 @@
       (return 0)))
   (if (== code -1) (return (fq-item out 0 0 0 fx0 fy0 fx1 fy1 0)))
   (if (== code -2) (return -1))
+  (if (or (== code -3) (== code -4)) (return -1))
   (if (and (== code -5) (< fill 0)) (return (fq-item out 1 0 0 fx0 fy0 fx1 fy1 fill)))
   (if (or (and (== code -5) (== fill 1)) (and (== code -6) (== stroke 1))) (return -1))
   (if (and (== code -6) (< stroke 0)) (return (fq-item out 1 0 0 fx0 fy0 fx1 fy1 stroke)))

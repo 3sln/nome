@@ -494,8 +494,13 @@ pub fn fv_push_box(radii: &mut crate::port::Cells, r#box: i32, x: i32, y: i32, w
             } else {
                 let status: i32 = sf_resolve(u, x * 16, y * 16, x * 16, y * 16, w * 16, h * 16, 0, 0, r);
                 if status == 1 {
-                    crate::port::cells_set(program, q + 1, crate::port::cells_len(r));
-                    fv_copy(r, 0, crate::port::cells_len(r), tail);
+                    let placed: i32 = sf_place_images(r, tail);
+                    if placed < 0 {
+                        crate::port::cells_set(program, q, 7);
+                        crate::port::cells_set(program, q + 1, 65536);
+                    } else {
+                        crate::port::cells_set(program, q + 1, placed);
+                    }
                 } else if status == 0 {
                     crate::port::cells_set(program, q + 1, 0);
                 } else {
@@ -549,8 +554,13 @@ pub fn fv_put_backdrop(radii: &mut crate::port::Cells, r#box: i32, x: i32, y: i3
             } else {
                 let status: i32 = sf_resolve(u, x * 16, y * 16, x * 16, y * 16, w * 16, h * 16, 0, 0, r);
                 if status == 1 {
-                    crate::port::cells_set(program, q + 1, crate::port::cells_len(r));
-                    fv_copy(r, 0, crate::port::cells_len(r), tail);
+                    let placed: i32 = sf_place_images(r, tail);
+                    if placed < 0 {
+                        crate::port::cells_set(program, q, 7);
+                        crate::port::cells_set(program, q + 1, 65536);
+                    } else {
+                        crate::port::cells_set(program, q + 1, placed);
+                    }
                 } else {
                     crate::port::cells_set(program, q, 7);
                     crate::port::cells_set(program, q + 1, 65536);

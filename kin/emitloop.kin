@@ -26,6 +26,7 @@
                                    afw-cur-at afw-cur-len afw-alt-at afw-alt-len afw-da-size afw-da-colour afw-da-font af-margin]]
             [nome.filterpaint :refer [fc-resolve fc-resolve-budget]]
             [nome.filtervalue :refer [fv-enabled fv-active fv-build fv-programs]]
+            [nome.htmlfilter :refer [hl-build]]
             [nome.imagerender :refer [ir-mode ir-resolve]]
             [nome.blendvalue :refer [bv-pack]]
             [nome.htmlmask :refer [hm-build]]
@@ -41,7 +42,7 @@
             [nome.ellipsis :refer [el-hidden]]
             [nome.borderimage :refer [be-prefix be-stride]]
             [nome.overflowpaint :refer [ov-build]]
-            [nome.svgimage :refer [si-page-effects si-page-effects-budget si-variants si-variants-budget si-needed si-picture-refs si-drop-unused]]
+            [nome.svgimage :refer [si-page-effects si-page-effects-budget si-variants si-variants-budget si-needed si-picture-refs si-drop-unused si-page-filter-tapes-budget]]
             [nome.lang :refer [I32 Blob Blobs Cells new-cells blobs-len
                               blobs-at]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop cells-fill cells-append
@@ -203,6 +204,8 @@
         (do (cells-push hidden (pf-hidden t rows nodes (bx-at boxes hb (bf-el)))) (set hb (+ hb 1))))
       (sv-build boxes nodes t rows sizes root vw vh hidden radii)))
     (fv-build boxes nodes attrs text t rows sizes root vw vh radii)
+    (comment "D1409: an HTML element's graph draws its feImage elements.")
+    (hl-build nodes attrs text (* vw 16) (* vh 16) radii)
     (fp-build boxes kids nodes attrs text t rows radii)
     (fp-shells radii colours borders (bg-stride) (bs-stride) (bs-side-stride))
     (pf-images boxes nodes t rows sizes imgs (new-cells) (new-cells)
@@ -784,6 +787,11 @@
         (if (> lowered 0) (set svg 1))))
     (if (== svg 1) (si-variants-budget tape imgbytes imgrows svgprepared bgbase limit-budget))
     (if (< (ir-resolve tape 0 0 bgbase imgbytes imgrows) 0) (panic "image rendering scope failed"))
+    (comment "D1409: an HTML element's feImage tapes, expanded as an SVG's are.")
+    (if (== (fv-programs radii) 1)
+      (if (< (si-page-filter-tapes-budget tape (* (ep-page-geo geo prog pg (pcx-geo-box-width)) 16) (* (ep-flip geo prog pg) 16)
+                                          svgprepared bgbase imgbytes imgrows limit-budget) 0)
+        (panic "HTML filter image lowering failed")))
     (if (or (== svg 1) (== (fv-programs radii) 1))
       (if (< (fc-resolve-budget tape faces (ep-page-geo geo prog pg (pcx-geo-box-width))
                                (ep-flip geo prog pg) bgbase imgbytes imgrows limit-budget) 0)

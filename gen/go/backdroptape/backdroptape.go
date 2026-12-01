@@ -158,3 +158,86 @@ func BtCapture(prefix *port.Cells, faces [][]byte, data *port.Cells, rows *port.
 	displaylist.DlPutUntransform(commands)
 	return rasterdl.RdlRender(commands, faces, data, rows, bgbase, 96, w, h, x, y, pixels, budget)
 }
+
+func btIsolating(prefix *port.Cells, at int32) int32 {
+	var op int32 = displaylist.DlOp(prefix, at)
+	if op == 7 {
+		var flags int32 = displaylist.DlArg(prefix, at, 0)
+		if ((flags % 256) < 255) || ((((flags / 256) % 16) > 0) || (((flags / 4096) % 2) == 1)) {
+			return 1
+		}
+	}
+	if op == 41 {
+		return 1
+	}
+	return 0
+}
+
+func btGroupStart(prefix *port.Cells, stack *port.Cells) int32 {
+	prefixV := prefix.V
+	stackV := stack.V
+	var i int32 = int32(len(stackV)) - 1
+	if i >= 0 {
+		var top int32 = stackV[i]
+		if (displaylist.DlOp(prefix, top) == 7) && (displaylist.DlNext(prefix, top) == int32(len(prefixV))) {
+			i -= 1
+		}
+	}
+	for i >= 0 {
+		var at int32 = stackV[i]
+		if btIsolating(prefix, at) == 1 {
+			return displaylist.DlNext(prefix, at)
+		}
+		i -= 1
+	}
+	return 0
+}
+
+func BtGroupCapture(prefix *port.Cells, faces [][]byte, data *port.Cells, rows *port.Cells, bgbase int32, dpi int32, x int32, y int32, w int32, h int32, pixels *port.Cells, budget *port.Cells) int32 {
+	// The backdrop in the space where `prefix` ends, at `dpi` over the
+	// pixels x y w h (as `rdl-render`); -1 when it cannot be drawn.
+	var stack *port.Cells = port.NewCells()
+	var matrix *port.Cells = port.NewCells()
+	var inverse *port.Cells = port.NewCells()
+	var commands *port.Cells = port.NewCells()
+	var inner *port.Cells = port.NewCells()
+	btOpen(prefix, stack)
+	var start int32 = btGroupStart(prefix, stack)
+	var k int32 = 0
+	// Only the transforms opened after the start: what was open before
+	// it is the frame the copied commands are drawn in.
+	for k < port.CellsLen(stack) {
+		if port.CellsAt(stack, k) >= start {
+			port.CellsPush(inner, port.CellsAt(stack, k))
+		}
+		k += 1
+	}
+	if btMatrix(prefix, inner, matrix) < 0 {
+		return -1
+	}
+	if filterraster.FrInverse(matrix, inverse) < 0 {
+		return -1
+	}
+	port.CellsPush(inverse, 0)
+	port.CellsPush(inverse, 0)
+	var tx int32 = 0 - port.CellsAt(matrix, 4)
+	var ty int32 = 0 - port.CellsAt(matrix, 5)
+	var ox int32 = vectorpath.VpTransform(inverse, 0, tx, ty, 0)
+	var oy int32 = vectorpath.VpTransform(inverse, 0, tx, ty, 1)
+	if (ox == vectorpath.VpError()) || (oy == vectorpath.VpError()) {
+		return -1
+	}
+	port.CellsDrop(inverse, 4)
+	port.CellsPush(inverse, ox)
+	port.CellsPush(inverse, oy)
+	var i int32 = port.CellsLen(inner) - 1
+	displaylist.DlPutTransform(commands, inverse)
+	port.CellsAppend(commands, prefix, start, port.CellsLen(prefix)-start)
+	for i >= 0 {
+		port.CellsPush(commands, btClose(displaylist.DlOp(prefix, port.CellsAt(inner, i))))
+		port.CellsPush(commands, 0)
+		i -= 1
+	}
+	displaylist.DlPutUntransform(commands)
+	return rasterdl.RdlRender(commands, faces, data, rows, bgbase, dpi, w, h, x, y, pixels, budget)
+}

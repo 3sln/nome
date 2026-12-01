@@ -1263,7 +1263,195 @@ public final class Svgpaint {
         }
         return 1;
     }
-    public static int sgFeImage(byte[][] faces, nome.Port.Cells fontdata, nome.Port.Cells uni, nome.Port.Cells wc, nome.Port.Cells pd, nome.Port.Cells asset, nome.Port.Cells catalog, nome.Port.Cells edges, nome.Port.Cells variants, nome.Port.Cells active, int source, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells styles, nome.Port.Cells values, int fe, int vw, int vh, int sx, int sy, int sw, int sh, nome.Port.Cells total, int depth, nome.Port.Cells tape) {
+    public static int sgLoopTarget(nome.Port.Cells nodes, nome.Port.Cells text, int el) {
+        // resvg's feImage targets: a graphic element, g, switch or svg.
+        if ((el < 0) || (el >= Dom.nodeCount(nodes))) {
+            return 0;
+        }
+        if ((Dom.nodeAt(nodes, el, Dom.nfKind()) != Dom.nkElement()) || (Dom.nodeAt(nodes, el, Dom.nfNs()) != 2)) {
+            return 0;
+        }
+        if ((((Svgshape.sgName(nodes, text, el, Svgdata.snG()) == 1) || (Svgshape.sgName(nodes, text, el, Svgdata.snSvg()) == 1)) || ((Svgshape.sgName(nodes, text, el, Svgdata.snSwitch()) == 1) || (Svgshape.sgName(nodes, text, el, Svgdata.snUse()) == 1))) || ((((Svgshape.sgName(nodes, text, el, Svgdata.snImage()) == 1) || (Svgshape.sgName(nodes, text, el, Svgdata.snText()) == 1)) || ((Svgshape.sgName(nodes, text, el, Svgdata.snRect()) == 1) || (Svgshape.sgName(nodes, text, el, Svgdata.snCircle()) == 1))) || (((Svgshape.sgName(nodes, text, el, Svgdata.snEllipse()) == 1) || (Svgshape.sgName(nodes, text, el, Svgdata.snLine()) == 1)) || (((Svgshape.sgName(nodes, text, el, Svgdata.snPolyline()) == 1) || (Svgshape.sgName(nodes, text, el, Svgdata.snPolygon()) == 1)) || (Svgshape.sgName(nodes, text, el, Svgdata.snPath()) == 1))))) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int sgLoopDefinition(nome.Port.Cells nodes, nome.Port.Cells text, int el) {
+        // Content a walk skips: resources and definitions are drawn only where named.
+        if (((Svgshape.sgName(nodes, text, el, Svgdata.snMask()) == 1) || (Svgshape.sgName(nodes, text, el, Svgdata.snPattern()) == 1)) || (((Svgshape.sgName(nodes, text, el, Svgdata.snMarker()) == 1) || (Svgshape.sgName(nodes, text, el, Svgdata.snFilter()) == 1)) || (((Svgshape.sgName(nodes, text, el, Svgdata.snClipPath()) == 1) || (Svgshape.sgName(nodes, text, el, Svgdata.snDefs()) == 1)) || (Svgshape.sgName(nodes, text, el, Svgdata.snSymbol()) == 1)))) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int sgFeTarget(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int fe) {
+        // The element a feImage's fragment href names, -1 for none or an image.
+        nome.Port.Bytes href = nome.Port.newBytes();
+        if (Svgdata.sdAttr(nodes, attrs, text, fe, Svgdata.snHref(), 0, href) == 0) {
+            Svgdata.sdAttr(nodes, attrs, text, fe, Svgdata.snHref(), 1, href);
+        }
+        if ((nome.Port.bytesLen(href) == 0) || (nome.Port.blobU8(nome.Port.bytesBlob(href), 0) != 35)) {
+            return -1;
+        }
+        return Svggradient.grFind(nodes, attrs, text, nome.Port.bytesBlob(href));
+    }
+    public static int sgFilterUrls(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells styles, nome.Port.Cells values, int el, nome.Port.Cells out) {
+        // Each <filter> the declared `filter` of `el` names: (el filter) pairs.
+        int at = ((el * Svgstyle.ssStride()) + 57) * 6;
+        if ((el < 0) || ((at + 5) >= nome.Port.cellsLen(styles))) {
+            return 0;
+        }
+        if (nome.Port.cellsAt(styles, at + 5) != 1) {
+            return 0;
+        }
+        int start = nome.Port.cellsAt(styles, at);
+        int n = nome.Port.cellsAt(styles, at + 1);
+        int i = 0;
+        while ((i + 4) < n) {
+            if (((nome.Port.cellsAt(values, start + i) == 117) && (nome.Port.cellsAt(values, start + i + 1) == 114)) && ((nome.Port.cellsAt(values, start + i + 2) == 108) && (nome.Port.cellsAt(values, start + i + 3) == 40))) {
+                nome.Port.Bytes raw = nome.Port.newBytes();
+                int j = i;
+                while ((j < n) && (nome.Port.cellsAt(values, start + j) != 41)) {
+                    nome.Port.bytesPush(raw, nome.Port.cellsAt(values, start + j));
+                    j += 1;
+                }
+                nome.Port.bytesPush(raw, 41);
+                int target = Svggradient.grFind(nodes, attrs, text, nome.Port.bytesBlob(raw));
+                if ((target >= 0) && (Svgshape.sgName(nodes, text, target, Svgdata.snFilter()) == 1)) {
+                    nome.Port.cellsPush(out, el);
+                    nome.Port.cellsPush(out, target);
+                }
+                i = j;
+            } else {
+                i += 1;
+            }
+        }
+        return 0;
+    }
+    public static int sgLoopContent(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells styles, nome.Port.Cells values, int el, int depth, nome.Port.Cells out) {
+        // `el`'s own filter references and its content's; a <use> stands for
+        // the element it copies (resvg keeps that copy as its child).
+        if ((depth > 64) || (nome.Port.cellsLen(out) > 65536)) {
+            return 0;
+        }
+        sgFilterUrls(nodes, attrs, text, styles, values, el, out);
+        if (Svgshape.sgName(nodes, text, el, Svgdata.snUse()) == 1) {
+            int target = sgFeTarget(nodes, attrs, text, el);
+            if ((target >= 0) && (sgLoopTarget(nodes, text, target) == 1)) {
+                sgLoopContent(nodes, attrs, text, styles, values, target, depth + 1, out);
+            }
+        }
+        int child = Dom.nodeAt(nodes, el, Dom.nfFirst());
+        while (child >= 0) {
+            if ((Dom.nodeAt(nodes, child, Dom.nfKind()) == Dom.nkElement()) && (sgLoopDefinition(nodes, text, child) == 0)) {
+                sgLoopContent(nodes, attrs, text, styles, values, child, depth + 1, out);
+            }
+            child = Dom.nodeAt(nodes, child, Dom.nfNext());
+        }
+        return 0;
+    }
+    public static int sgLoopRefs(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells styles, nome.Port.Cells values, int el, nome.Port.Cells out) {
+        // What walking `el` follows, as (user target) pairs: a filter's feImage
+        // hrefs, a mask's, pattern's or marker's content, an element's content.
+        if (Svgshape.sgName(nodes, text, el, Svgdata.snFilter()) == 1) {
+            int child = Dom.nodeAt(nodes, el, Dom.nfFirst());
+            while (child >= 0) {
+                if ((Dom.nodeAt(nodes, child, Dom.nfKind()) == Dom.nkElement()) && (Svgshape.sgName(nodes, text, child, Svgdata.snFeImage()) == 1)) {
+                    int target = sgFeTarget(nodes, attrs, text, child);
+                    if (sgLoopTarget(nodes, text, target) == 1) {
+                        nome.Port.cellsPush(out, child);
+                        nome.Port.cellsPush(out, target);
+                    }
+                }
+                child = Dom.nodeAt(nodes, child, Dom.nfNext());
+            }
+            return 0;
+        }
+        if (((Svgshape.sgName(nodes, text, el, Svgdata.snMask()) == 1) || (Svgshape.sgName(nodes, text, el, Svgdata.snPattern()) == 1)) || (Svgshape.sgName(nodes, text, el, Svgdata.snMarker()) == 1)) {
+            int kid = Dom.nodeAt(nodes, el, Dom.nfFirst());
+            while (kid >= 0) {
+                if ((Dom.nodeAt(nodes, kid, Dom.nfKind()) == Dom.nkElement()) && (sgLoopDefinition(nodes, text, kid) == 0)) {
+                    sgLoopContent(nodes, attrs, text, styles, values, kid, 0, out);
+                }
+                kid = Dom.nodeAt(nodes, kid, Dom.nfNext());
+            }
+            return 0;
+        }
+        return sgLoopContent(nodes, attrs, text, styles, values, el, 0, out);
+    }
+    public static int sgLoops(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells styles, nome.Port.Cells values, nome.Port.Cells out) {
+        // Every reference resvg would ignore: the user element (an element for
+        // its `filter`, a feImage for its href), each once.
+        nome.Port.cellsDrop(out, 0);
+        int n = Dom.nodeCount(nodes);
+        nome.Port.Cells visits = nome.Port.newCells();
+        nome.Port.Cells refs = nome.Port.newCells();
+        nome.Port.Cells frames = nome.Port.newCells();
+        int el = 0;
+        nome.Port.cellsFill(visits, n, 0);
+        while (el < n) {
+            if (((Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkElement()) && (Dom.nodeAt(nodes, el, Dom.nfNs()) == 2)) && (nome.Port.cellsAt(visits, el) == 0)) {
+                if (((Svgshape.sgName(nodes, text, el, Svgdata.snFilter()) == 1) || (Svgshape.sgName(nodes, text, el, Svgdata.snMask()) == 1)) || ((Svgshape.sgName(nodes, text, el, Svgdata.snPattern()) == 1) || (Svgshape.sgName(nodes, text, el, Svgdata.snMarker()) == 1))) {
+                    nome.Port.cellsSet(visits, el, 1);
+                    nome.Port.cellsPush(frames, el);
+                    nome.Port.cellsPush(frames, nome.Port.cellsLen(refs));
+                    nome.Port.cellsPush(frames, nome.Port.cellsLen(refs));
+                    sgLoopRefs(nodes, attrs, text, styles, values, el, refs);
+                    nome.Port.cellsPush(frames, nome.Port.cellsLen(refs));
+                    while ((nome.Port.cellsLen(frames) > 0) && (nome.Port.cellsLen(frames) < 4096)) {
+                        int top = nome.Port.cellsLen(frames) - 4;
+                        int pos = nome.Port.cellsAt(frames, top + 2);
+                        if (pos < nome.Port.cellsAt(frames, top + 3)) {
+                            int user = nome.Port.cellsAt(refs, pos);
+                            int target = nome.Port.cellsAt(refs, pos + 1);
+                            int state = nome.Port.cellsAt(visits, nome.Port.cellsAt(refs, pos + 1));
+                            nome.Port.cellsSet(frames, top + 2, pos + 2);
+                            if (state == 1) {
+                                nome.Port.cellsPush(out, user);
+                            }
+                            if (state == 0) {
+                                nome.Port.cellsSet(visits, target, 1);
+                                nome.Port.cellsPush(frames, target);
+                                nome.Port.cellsPush(frames, nome.Port.cellsLen(refs));
+                                nome.Port.cellsPush(frames, nome.Port.cellsLen(refs));
+                                sgLoopRefs(nodes, attrs, text, styles, values, target, refs);
+                                nome.Port.cellsPush(frames, nome.Port.cellsLen(refs));
+                            }
+                        } else {
+                            nome.Port.cellsSet(visits, nome.Port.cellsAt(frames, top), 2);
+                            nome.Port.cellsDrop(refs, nome.Port.cellsAt(frames, top + 1));
+                            nome.Port.cellsDrop(frames, top);
+                        }
+                    }
+                }
+            }
+            el += 1;
+        }
+        return 0;
+    }
+    public static int sgFeElement(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int filter) {
+        // 1 when a feImage of `filter` names an element.
+        int child = Dom.nodeAt(nodes, filter, Dom.nfFirst());
+        while (child >= 0) {
+            if ((Dom.nodeAt(nodes, child, Dom.nfKind()) == Dom.nkElement()) && (Svgshape.sgName(nodes, text, child, Svgdata.snFeImage()) == 1)) {
+                if (sgFeTarget(nodes, attrs, text, child) >= 0) {
+                    return 1;
+                }
+            }
+            child = Dom.nodeAt(nodes, child, Dom.nfNext());
+        }
+        return 0;
+    }
+    public static int sgIn(nome.Port.Cells list, int v) {
+        int i = 0;
+        while (i < nome.Port.cellsLen(list)) {
+            if (nome.Port.cellsAt(list, i) == v) {
+                return 1;
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    public static int sgFeImage(byte[][] faces, nome.Port.Cells fontdata, nome.Port.Cells uni, nome.Port.Cells wc, nome.Port.Cells pd, nome.Port.Cells asset, nome.Port.Cells catalog, nome.Port.Cells edges, nome.Port.Cells variants, nome.Port.Cells active, int source, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells styles, nome.Port.Cells values, int fe, int vw, int vh, int sx, int sy, int sw, int sh, nome.Port.Cells total, int depth, nome.Port.Cells loops, nome.Port.Cells tape) {
         // D1401, Filter Effects 1 §9.15: an element href is drawn as a <use> would
         // draw it, the subregion's x and y its own (as a <use>'s x and y move its
         // content); any other href as an <image> filling the subregion with its
@@ -1276,6 +1464,10 @@ public final class Svgpaint {
             Svgdata.sdAttr(nodes, attrs, text, fe, Svgdata.snHref(), 1, href);
         }
         if (nome.Port.bytesLen(href) == 0) {
+            return 0;
+        }
+        // D1409: an href resvg ignores as a loop draws nothing.
+        if (sgIn(loops, fe) == 1) {
             return 0;
         }
         Svgstyle.ssSourceCompute(nodes, styles, values, fe, own);
@@ -1333,7 +1525,7 @@ public final class Svgpaint {
         }
         return sgPattern(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, key, vw, vh, reference, region, computed, nome.Port.newCells(), total, 0, depth, tape);
     }
-    public static int sgFilterTapes(byte[][] faces, nome.Port.Cells fontdata, nome.Port.Cells uni, nome.Port.Cells wc, nome.Port.Cells pd, nome.Port.Cells asset, nome.Port.Cells catalog, nome.Port.Cells edges, nome.Port.Cells variants, nome.Port.Cells active, int source, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells styles, nome.Port.Cells values, int vw, int vh, nome.Port.Cells r, int fillKey, int strokeKey, nome.Port.Cells reference, nome.Port.Cells computed, nome.Port.Cells total, int depth, nome.Port.Cells out) {
+    public static int sgFilterTapes(byte[][] faces, nome.Port.Cells fontdata, nome.Port.Cells uni, nome.Port.Cells wc, nome.Port.Cells pd, nome.Port.Cells asset, nome.Port.Cells catalog, nome.Port.Cells edges, nome.Port.Cells variants, nome.Port.Cells active, int source, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells styles, nome.Port.Cells values, int vw, int vh, nome.Port.Cells r, int fillKey, int strokeKey, nome.Port.Cells reference, nome.Port.Cells computed, nome.Port.Cells total, int depth, nome.Port.Cells loops, nome.Port.Cells out) {
         // D1401: the resolved graph `r` appended to `out` with its feImage and
         // paint-server tapes drawn (`sf-tapes` order); -1 when malformed.
         nome.Port.Cells tapes = nome.Port.newCells();
@@ -1343,7 +1535,7 @@ public final class Svgpaint {
         while (i < n) {
             if ((nome.Port.cellsAt(r, q) == 0) && (nome.Port.cellsAt(r, q + 8) >= 2)) {
                 nome.Port.Cells one = nome.Port.newCells();
-                if (sgFeImage(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, nome.Port.cellsAt(r, q + Svgfilter.sfFixed()), vw, vh, nome.Port.cellsAt(r, q + 3), nome.Port.cellsAt(r, q + 4), nome.Port.cellsAt(r, q + 5), nome.Port.cellsAt(r, q + 6), total, depth, one) == 0) {
+                if (sgFeImage(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, nome.Port.cellsAt(r, q + Svgfilter.sfFixed()), vw, vh, nome.Port.cellsAt(r, q + 3), nome.Port.cellsAt(r, q + 4), nome.Port.cellsAt(r, q + 5), nome.Port.cellsAt(r, q + 6), total, depth, loops, one) == 0) {
                     nome.Port.cellsDrop(one, 0);
                 }
                 nome.Port.cellsPush(tapes, nome.Port.cellsLen(one));
@@ -1406,6 +1598,8 @@ public final class Svgpaint {
             int stroke = nome.Port.cellsAt(computed, 2);
             int fillKey = 0;
             int strokeKey = 0;
+            nome.Port.Cells loops = nome.Port.newCells();
+            int looked = 0;
             if (fill == Svgstyle.ssCurrent()) {
                 fill = nome.Port.cellsAt(computed, 0);
             }
@@ -1481,6 +1675,14 @@ public final class Svgpaint {
                     if (target < 0) {
                         return 0;
                     }
+                    // D1409: a `filter` that closes a feImage loop is ignored (resvg).
+                    if ((looked == 0) && (sgFeElement(nodes, attrs, text, target) == 1)) {
+                        looked = 1;
+                        sgLoops(nodes, attrs, text, styles, values, loops);
+                        if (sgIn(loops, el) == 1) {
+                            return 0;
+                        }
+                    }
                     int compiled = Svgfilter.sfCompile(nodes, attrs, text, styles, values, target, vw, vh, u);
                     if (compiled == 0) {
                         return 0;
@@ -1499,7 +1701,7 @@ public final class Svgpaint {
                             if (stroke == 1) {
                                 nome.Port.cellsPush(r, 0);
                             }
-                            int size = sgFilterTapes(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, vw, vh, r, fillKey, strokeKey, reference, computed, total, depth, tail);
+                            int size = sgFilterTapes(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, vw, vh, r, fillKey, strokeKey, reference, computed, total, depth, loops, tail);
                             if (size < 0) {
                                 return 0;
                             }
@@ -1874,6 +2076,20 @@ public final class Svgpaint {
         Svgshape.sgRect(path, 0, 0, w * 16, h * 16, 0, 0, 64);
         Displaylist.dlPutCurve(content, 0, 0, -1, path);
         return sgEffects(new byte[0][], nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), 0, nodes, attrs, text, styles, values, el, computed, w * 16, h * 16, 64, 0, content, out);
+    }
+    public static int sgHtmlFeImage(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells styles, nome.Port.Cells values, int fe, int vw, int vh, nome.Port.Cells loops, nome.Port.Cells tape) {
+        nome.Port.cellsDrop(tape, 0);
+        if (sgFeTarget(nodes, attrs, text, fe) < 0) {
+            return 0;
+        }
+        nome.Port.Cells identity = nome.Port.newCells();
+        nome.Port.Cells active = nome.Port.newCells();
+        Svgparse.svMatrix(identity, 65536, 0, 0, 65536, 0, 0);
+        if (sgFeImage(new byte[0][], nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), active, 0, nodes, attrs, text, styles, values, fe, vw, vh, 0, 0, 0, 0, identity, 0, loops, tape) == 0) {
+            nome.Port.cellsDrop(tape, 0);
+            return 0;
+        }
+        return 1;
     }
     public static int sgPaintCssImage(byte[][] faces, nome.Port.Cells fontdata, nome.Port.Cells uni, nome.Port.Cells wc, nome.Port.Cells pd, nome.Port.Cells asset, int w, int h, nome.Port.Cells out) {
         nome.Port.Cells nodes = nome.Port.newCells();

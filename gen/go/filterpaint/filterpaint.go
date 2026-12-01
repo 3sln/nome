@@ -766,7 +766,7 @@ func fcCanvas(ctm *port.Cells, w int32, h int32, out *port.Cells) int32 {
 	return 1
 }
 
-func fcGraphBudget(source *port.Cells, tail *port.Cells, at int32, size int32, faces [][]byte, bgbase int32, owner int32, ctm *port.Cells, w int32, h int32, export int32, data *port.Cells, rows *port.Cells, out *port.Cells, limitBudget *port.Cells) int32 {
+func fcGraphBudget(source *port.Cells, tail *port.Cells, at int32, size int32, faces [][]byte, bgbase int32, owner int32, ctm *port.Cells, w int32, h int32, export int32, prefix *port.Cells, data *port.Cells, rows *port.Cells, out *port.Cells, limitBudget *port.Cells) int32 {
 	// B19: one url() filter. A graph of size 0 is a filter that disables
 	// rendering (Filter Effects 1 §8, §9.3); a source the raster island
 	// refuses keeps its unfiltered paint.
@@ -780,7 +780,7 @@ func fcGraphBudget(source *port.Cells, tail *port.Cells, at int32, size int32, f
 	var geometry *port.Cells = port.NewCells()
 	var canvas *port.Cells = port.NewCells()
 	var framedStatus int32 = fcCanvas(ctm, w, h, canvas)
-	var status int32 = filtergraph.FqRun(source, tail, at, faces, data, rows, bgbase, ctm, canvas, pixels, geometry, limitBudget)
+	var status int32 = filtergraph.FqRun(source, tail, at, faces, data, rows, bgbase, ctm, canvas, prefix, pixels, geometry, limitBudget)
 	if (status == 0) || (framedStatus < 0) {
 		return 1
 	}
@@ -918,7 +918,7 @@ func fcBackdropBudget(source *port.Cells, at int32, next int32, faces [][]byte, 
 			displaylist.DlPutImage(input, fcRgbaImage(pixels, data, rows), left*64, top*64, pw*64, ph*64)
 			if size == 0 {
 				fcCopy(input, 0, port.CellsLen(input), output)
-			} else if fcGraphBudget(input, tail, graph, size, faces, bgbase, -1, identity, 0, 0, 0, data, rows, output, budget) < 0 {
+			} else if fcGraphBudget(input, tail, graph, size, faces, bgbase, -1, identity, 0, 0, 0, port.NewCells(), data, rows, output, budget) < 0 {
 				return -1
 			}
 			if rasterdl.RdlRender(output, faces, data, rows, bgbase, 96, pw, ph, left, top, filtered, budget) < 0 {
@@ -1111,7 +1111,7 @@ func fcTapeBudget(source *port.Cells, faces [][]byte, w int32, h int32, depth in
 					if (size < 0) || ((graph + size) > port.CellsLen(tail)) {
 						return -1
 					}
-					if fcGraphBudget(current, tail, graph, size, faces, bgbase, owner, here, w, h, 1, data, rows, result, limitBudget) < 0 {
+					if fcGraphBudget(current, tail, graph, size, faces, bgbase, owner, here, w, h, 1, out, data, rows, result, limitBudget) < 0 {
 						return -1
 					}
 					graph += size

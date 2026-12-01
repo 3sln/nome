@@ -698,7 +698,7 @@ public final class Filterpaint {
         }
         return 1;
     }
-    public static int fcGraphBudget(nome.Port.Cells source, nome.Port.Cells tail, int at, int size, byte[][] faces, int bgbase, int owner, nome.Port.Cells ctm, int w, int h, int export, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells out, nome.Port.Cells limitBudget) {
+    public static int fcGraphBudget(nome.Port.Cells source, nome.Port.Cells tail, int at, int size, byte[][] faces, int bgbase, int owner, nome.Port.Cells ctm, int w, int h, int export, nome.Port.Cells prefix, nome.Port.Cells data, nome.Port.Cells rows, nome.Port.Cells out, nome.Port.Cells limitBudget) {
         // B19: one url() filter. A graph of size 0 is a filter that disables
         // rendering (Filter Effects 1 §8, §9.3); a source the raster island
         // refuses keeps its unfiltered paint.
@@ -712,7 +712,7 @@ public final class Filterpaint {
         nome.Port.Cells geometry = nome.Port.newCells();
         nome.Port.Cells canvas = nome.Port.newCells();
         int framedStatus = fcCanvas(ctm, w, h, canvas);
-        int status = Filtergraph.fqRun(source, tail, at, faces, data, rows, bgbase, ctm, canvas, pixels, geometry, limitBudget);
+        int status = Filtergraph.fqRun(source, tail, at, faces, data, rows, bgbase, ctm, canvas, prefix, pixels, geometry, limitBudget);
         if ((status == 0) || (framedStatus < 0)) {
             return 1;
         }
@@ -847,7 +847,7 @@ public final class Filterpaint {
                 Displaylist.dlPutImage(input, fcRgbaImage(pixels, data, rows), left * 64, top * 64, pw * 64, ph * 64);
                 if (size == 0) {
                     fcCopy(input, 0, nome.Port.cellsLen(input), output);
-                } else if (fcGraphBudget(input, tail, graph, size, faces, bgbase, -1, identity, 0, 0, 0, data, rows, output, budget) < 0) {
+                } else if (fcGraphBudget(input, tail, graph, size, faces, bgbase, -1, identity, 0, 0, 0, nome.Port.newCells(), data, rows, output, budget) < 0) {
                     return -1;
                 }
                 if (Rasterdl.rdlRender(output, faces, data, rows, bgbase, 96, pw, ph, left, top, filtered, budget) < 0) {
@@ -1031,7 +1031,7 @@ public final class Filterpaint {
                         if ((size < 0) || ((graph + size) > nome.Port.cellsLen(tail))) {
                             return -1;
                         }
-                        if (fcGraphBudget(current, tail, graph, size, faces, bgbase, owner, here, w, h, 1, data, rows, result, limitBudget) < 0) {
+                        if (fcGraphBudget(current, tail, graph, size, faces, bgbase, owner, here, w, h, 1, out, data, rows, result, limitBudget) < 0) {
                             return -1;
                         }
                         graph += size;

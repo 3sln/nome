@@ -484,8 +484,13 @@ public final class Filtervalue {
                 } else {
                     int status = Svgfilter.sfResolve(u, x * 16, y * 16, x * 16, y * 16, w * 16, h * 16, 0, 0, r);
                     if (status == 1) {
-                        nome.Port.cellsSet(program, q + 1, nome.Port.cellsLen(r));
-                        fvCopy(r, 0, nome.Port.cellsLen(r), tail);
+                        int placed = Svgfilter.sfPlaceImages(r, tail);
+                        if (placed < 0) {
+                            nome.Port.cellsSet(program, q, 7);
+                            nome.Port.cellsSet(program, q + 1, 65536);
+                        } else {
+                            nome.Port.cellsSet(program, q + 1, placed);
+                        }
                     } else if (status == 0) {
                         nome.Port.cellsSet(program, q + 1, 0);
                     } else {
@@ -539,8 +544,13 @@ public final class Filtervalue {
                 } else {
                     int status = Svgfilter.sfResolve(u, x * 16, y * 16, x * 16, y * 16, w * 16, h * 16, 0, 0, r);
                     if (status == 1) {
-                        nome.Port.cellsSet(program, q + 1, nome.Port.cellsLen(r));
-                        fvCopy(r, 0, nome.Port.cellsLen(r), tail);
+                        int placed = Svgfilter.sfPlaceImages(r, tail);
+                        if (placed < 0) {
+                            nome.Port.cellsSet(program, q, 7);
+                            nome.Port.cellsSet(program, q + 1, 65536);
+                        } else {
+                            nome.Port.cellsSet(program, q + 1, placed);
+                        }
                     } else {
                         nome.Port.cellsSet(program, q, 7);
                         nome.Port.cellsSet(program, q + 1, 65536);

@@ -173,6 +173,8 @@ public static class Emitloop {
             Shadowvalue.SvBuild(boxes, nodes, t, rows, sizes, root, vw, vh, hidden, radii);
         }
         Filtervalue.FvBuild(boxes, nodes, attrs, text, t, rows, sizes, root, vw, vh, radii);
+        // D1409: an HTML element's graph draws its feImage elements.
+        Htmlfilter.HlBuild(nodes, attrs, text, vw * 16, vh * 16, radii);
         Formpaint.FpBuild(boxes, kids, nodes, attrs, text, t, rows, radii);
         Formpaint.FpShells(radii, colours, borders, Dlbuild.BgStride(), Dlbuild.BsStride(), Dlbuild.BsSideStride());
         Paintfill.PfImages(boxes, nodes, t, rows, sizes, imgs, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), root, vw, vh, images);
@@ -911,6 +913,12 @@ public static class Emitloop {
         }
         if (Imagerender.IrResolve(tape, 0, 0, bgbase, imgbytes, imgrows) < 0) {
             throw new System.ArgumentException("image rendering scope failed");
+        }
+        // D1409: an HTML element's feImage tapes, expanded as an SVG's are.
+        if (Filtervalue.FvPrograms(radii) == 1) {
+            if (Svgimage.SiPageFilterTapesBudget(tape, EpPageGeo(geo, prog, pg, Pagectx.PcxGeoBoxWidth()) * 16, EpFlip(geo, prog, pg) * 16, svgprepared, bgbase, imgbytes, imgrows, limitBudget) < 0) {
+                throw new System.ArgumentException("HTML filter image lowering failed");
+            }
         }
         if ((svg == 1) || (Filtervalue.FvPrograms(radii) == 1)) {
             if (Filterpaint.FcResolveBudget(tape, faces, EpPageGeo(geo, prog, pg, Pagectx.PcxGeoBoxWidth()), EpFlip(geo, prog, pg), bgbase, imgbytes, imgrows, limitBudget) < 0) {

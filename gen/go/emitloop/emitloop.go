@@ -20,6 +20,7 @@ import (
 	"nome/footpayload"
 	"nome/formpaint"
 	"nome/htmlclip"
+	"nome/htmlfilter"
 	"nome/htmlmask"
 	"nome/imagerender"
 	"nome/impose"
@@ -223,6 +224,8 @@ func EpTaggedPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells,
 		shadowvalue.SvBuild(boxes, nodes, t, rows, sizes, root, vw, vh, hidden, radii)
 	}
 	filtervalue.FvBuild(boxes, nodes, attrs, text, t, rows, sizes, root, vw, vh, radii)
+	// D1409: an HTML element's graph draws its feImage elements.
+	htmlfilter.HlBuild(nodes, attrs, text, vw*16, vh*16, radii)
 	formpaint.FpBuild(boxes, kids, nodes, attrs, text, t, rows, radii)
 	formpaint.FpShells(radii, colours, borders, dlbuild.BgStride(), dlbuild.BsStride(), dlbuild.BsSideStride())
 	paintfill.PfImages(boxes, nodes, t, rows, sizes, imgs, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), root, vw, vh, images)
@@ -1009,6 +1012,12 @@ func EpLowerPage(tape *port.Cells, radii *port.Cells, images *port.Cells, geo *p
 	}
 	if imagerender.IrResolve(tape, 0, 0, bgbase, imgbytes, imgrows) < 0 {
 		panic("image rendering scope failed")
+	}
+	// D1409: an HTML element's feImage tapes, expanded as an SVG's are.
+	if filtervalue.FvPrograms(radii) == 1 {
+		if svgimage.SiPageFilterTapesBudget(tape, EpPageGeo(geo, prog, pg, pagectx.PcxGeoBoxWidth())*16, EpFlip(geo, prog, pg)*16, svgprepared, bgbase, imgbytes, imgrows, limitBudget) < 0 {
+			panic("HTML filter image lowering failed")
+		}
 	}
 	if (svg == 1) || (filtervalue.FvPrograms(radii) == 1) {
 		if filterpaint.FcResolveBudget(tape, faces, EpPageGeo(geo, prog, pg, pagectx.PcxGeoBoxWidth()), EpFlip(geo, prog, pg), bgbase, imgbytes, imgrows, limitBudget) < 0 {

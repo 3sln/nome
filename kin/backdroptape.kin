@@ -7,7 +7,7 @@
             [nome.vectorpath :refer [vp-compose vp-transform vp-error]]
             [nome.filterraster :refer [fr-inverse]]
             [nome.rasterdl :refer [rdl-render]]
-            [kin.lang :refer [defn return let set while if do + - * quot rem
+            [kin.lang :refer [defn comment return let set while if do + - * quot rem
                               < > <= >= == != and or]]))
 
 (defn ^I32 bt-close [^I32 op]
@@ -90,3 +90,58 @@
           (set i (- i 1))))
       (dl-put-untransform commands)
       (return (rdl-render commands faces data rows bgbase 96 w h x y pixels budget)))))
+
+;; D1409: BackgroundImage (Filter Effects 1 §9.2, `the back drop defined by
+;; the current isolation group behind the filter region`). The innermost open
+;; group that isolates (an opacity below one, a blend mode, `isolation:
+;; isolate` or a stacking context: `bv-pack`'s three fields) or an open mask
+;; starts it, else the tape does: an SVG group is a Form of its own, so its
+;; tape starts where it does. A group opened by the last command is the
+;; filtered element's own (`dlbuild` writes it just before the scope), whose
+;; backdrop is its parent's.
+(defn ^I32 bt-isolating [^Cells prefix ^I32 at]
+  (let [^I32 op (dl-op prefix at)]
+    (if (== op 7)
+      (let [^I32 flags (dl-arg prefix at 0)]
+        (if (or (< (rem flags 256) 255) (or (> (rem (quot flags 256) 16) 0) (== (rem (quot flags 4096) 2) 1))) (return 1))))
+    (if (== op 41) (return 1)))
+  (return 0))
+
+(defn ^I32 bt-group-start [^Cells prefix ^Cells stack]
+  (let [^:mut ^I32 i (- (cells-len stack) 1)]
+    (if (>= i 0)
+      (let [^I32 top (cells-at stack i)]
+        (if (and (== (dl-op prefix top) 7) (== (dl-next prefix top) (cells-len prefix))) (set i (- i 1)))))
+    (while (>= i 0)
+      (let [^I32 at (cells-at stack i)]
+        (if (== (bt-isolating prefix at) 1) (return (dl-next prefix at)))
+        (set i (- i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 bt-group-capture [^Cells prefix ^Blobs faces ^Cells data ^Cells rows ^I32 bgbase ^I32 dpi
+                                   ^I32 x ^I32 y ^I32 w ^I32 h ^:mut ^Cells pixels ^:mut ^Cells budget]
+  (comment "The backdrop in the space where `prefix` ends, at `dpi` over the")
+  (comment "pixels x y w h (as `rdl-render`); -1 when it cannot be drawn.")
+  (let [^Cells stack (new-cells) ^Cells matrix (new-cells) ^Cells inverse (new-cells)
+        ^Cells commands (new-cells) ^Cells inner (new-cells)]
+    (bt-open prefix stack)
+    (let [^I32 start (bt-group-start prefix stack) ^:mut ^I32 k 0]
+      (comment "Only the transforms opened after the start: what was open before")
+      (comment "it is the frame the copied commands are drawn in.")
+      (while (< k (cells-len stack))
+        (do (if (>= (cells-at stack k) start) (cells-push inner (cells-at stack k))) (set k (+ k 1))))
+      (if (< (bt-matrix prefix inner matrix) 0) (return -1))
+      (if (< (fr-inverse matrix inverse) 0) (return -1))
+      (cells-push inverse 0) (cells-push inverse 0)
+      (let [^I32 tx (- 0 (cells-at matrix 4)) ^I32 ty (- 0 (cells-at matrix 5))
+            ^I32 ox (vp-transform inverse 0 tx ty 0) ^I32 oy (vp-transform inverse 0 tx ty 1)]
+        (if (or (== ox (vp-error)) (== oy (vp-error))) (return -1))
+        (cells-drop inverse 4) (cells-push inverse ox) (cells-push inverse oy))
+      (let [^:mut ^I32 i (- (cells-len inner) 1)]
+        (dl-put-transform commands inverse)
+        (cells-append commands prefix start (- (cells-len prefix) start))
+        (while (>= i 0)
+          (do (cells-push commands (bt-close (dl-op prefix (cells-at inner i)))) (cells-push commands 0)
+              (set i (- i 1))))
+        (dl-put-untransform commands)
+        (return (rdl-render commands faces data rows bgbase dpi w h x y pixels budget))))))

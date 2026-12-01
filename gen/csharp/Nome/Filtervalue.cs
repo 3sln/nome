@@ -484,8 +484,13 @@ public static class Filtervalue {
                 } else {
                     int status = Svgfilter.SfResolve(u, x * 16, y * 16, x * 16, y * 16, w * 16, h * 16, 0, 0, r);
                     if (status == 1) {
-                        nome.Port.CellsSet(program, q + 1, nome.Port.CellsLen(r));
-                        FvCopy(r, 0, nome.Port.CellsLen(r), tail);
+                        int placed = Svgfilter.SfPlaceImages(r, tail);
+                        if (placed < 0) {
+                            nome.Port.CellsSet(program, q, 7);
+                            nome.Port.CellsSet(program, q + 1, 65536);
+                        } else {
+                            nome.Port.CellsSet(program, q + 1, placed);
+                        }
                     } else if (status == 0) {
                         nome.Port.CellsSet(program, q + 1, 0);
                     } else {
@@ -539,8 +544,13 @@ public static class Filtervalue {
                 } else {
                     int status = Svgfilter.SfResolve(u, x * 16, y * 16, x * 16, y * 16, w * 16, h * 16, 0, 0, r);
                     if (status == 1) {
-                        nome.Port.CellsSet(program, q + 1, nome.Port.CellsLen(r));
-                        FvCopy(r, 0, nome.Port.CellsLen(r), tail);
+                        int placed = Svgfilter.SfPlaceImages(r, tail);
+                        if (placed < 0) {
+                            nome.Port.CellsSet(program, q, 7);
+                            nome.Port.CellsSet(program, q + 1, 65536);
+                        } else {
+                            nome.Port.CellsSet(program, q + 1, placed);
+                        }
                     } else {
                         nome.Port.CellsSet(program, q, 7);
                         nome.Port.CellsSet(program, q + 1, 65536);

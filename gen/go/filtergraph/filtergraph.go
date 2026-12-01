@@ -4,6 +4,7 @@
 package filtergraph
 
 import (
+	"nome/backdroptape"
 	"nome/blend"
 	"nome/blur"
 	"nome/convert"
@@ -269,6 +270,17 @@ func fqInput(code int32, space int32, results *port.Cells, spaces *port.Cells, s
 	}
 	if code == -2 {
 		fqCopy(sa, 0, n, out)
+		return 0
+	}
+	// D1409: BackgroundImage and BackgroundAlpha follow the paints, in
+	// sRGB; without a captured backdrop they are transparent black.
+	if (code == -3) && (port.CellsLen(paints) >= (n * 4)) {
+		fqCopy(paints, n*2, n, out)
+		fqSpace(out, 0, space, tolin, fromlin)
+		return 0
+	}
+	if (code == -4) && (port.CellsLen(paints) >= (n * 4)) {
+		fqCopy(paints, n*3, n, out)
 		return 0
 	}
 	if (code == -5) && (fill < 0) {
@@ -1497,10 +1509,11 @@ func fqClamp(v int32, low int32, high int32) int32 {
 	return v
 }
 
-func FqRun(source *port.Cells, g *port.Cells, at int32, faces [][]byte, data *port.Cells, rows *port.Cells, bgbase int32, ctm *port.Cells, canvas *port.Cells, pixels *port.Cells, geometry *port.Cells, budget *port.Cells) int32 {
+func FqRun(source *port.Cells, g *port.Cells, at int32, faces [][]byte, data *port.Cells, rows *port.Cells, bgbase int32, ctm *port.Cells, canvas *port.Cells, prefix *port.Cells, pixels *port.Cells, geometry *port.Cells, budget *port.Cells) int32 {
 	canvasV := canvas.V
 	// 1 with the result in `pixels` (a surface) and `geometry` its grid
 	// (left top w h in pixels, then dpi), 0 when nothing is drawn, -1 refused.
+	// `prefix`: the paint before the filtered element in its tape (D1409).
 	if ((at + svgfilter.SfHead()) < 0) || ((at + svgfilter.SfHead()) > port.CellsLen(g)) {
 		return -1
 	}
@@ -1613,6 +1626,24 @@ func FqRun(source *port.Cells, g *port.Cells, at int32, faces [][]byte, data *po
 			fqZeroPush(paints, n)
 		}
 		pk += 1
+	}
+	// D1409: the backdrop on the island's grid, then its alpha.
+	if svgfilter.SfReadsBackdrop(g, at) == 1 {
+		var backdrop *port.Cells = port.NewCells()
+		var colour *port.Cells = port.NewCells()
+		var alpha *port.Cells = port.NewCells()
+		if port.CellsLen(paints) < (n * 2) {
+			fqZero(paints, n*2)
+		}
+		limits.LkChargePixels(budget, w, h)
+		if (port.CellsLen(prefix) > 0) && (backdroptape.BtGroupCapture(prefix, faces, data, rows, bgbase, dpi, left, top, w, h, backdrop, budget) >= 0) {
+			fqCopy(backdrop, 2, n, colour)
+		} else {
+			fqZero(colour, n)
+		}
+		fqAlphaOf(colour, alpha)
+		port.CellsAppend(paints, colour, 0, n)
+		port.CellsAppend(paints, alpha, 0, n)
 	}
 	for i < count {
 		if (q + svgfilter.SfFixed()) > port.CellsLen(g) {
@@ -1756,6 +1787,9 @@ func fqItems(code int32, lists *port.Cells, starts *port.Cells, fx0 int32, fy0 i
 		return fqItem(out, 0, 0, 0, fx0, fy0, fx1, fy1, 0)
 	}
 	if code == -2 {
+		return -1
+	}
+	if (code == -3) || (code == -4) {
 		return -1
 	}
 	if (code == -5) && (fill < 0) {

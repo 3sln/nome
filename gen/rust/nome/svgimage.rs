@@ -377,6 +377,53 @@ pub(crate) fn si_filter_scope(source: &mut crate::port::Cells, at: i32, canvas_w
     sa_copy(tail, 0, crate::port::cells_len(tail), out);
     return 1;
 }
+pub(crate) fn si_backdrop_scope(child: &mut crate::port::Cells) -> i32 {
+    // D1409: 1 when `child` is one filter scope (op 47 to its 48, nothing
+    // else) one of whose url() graphs reads BackgroundImage or
+    // BackgroundAlpha. Its group is the filter's own alpha-255 wrapper, which
+    // then stays in its parent's tape rather than becoming a Form: the paint
+    // before the element is the backdrop, and only that tape holds it.
+    if (crate::port::cells_len(child) < 3) || (dl_op(child, 0) != 47) {
+        return 0;
+    }
+    let count: i32 = dl_arg(child, 0, 0);
+    let next: i32 = dl_next(child, 0);
+    let body: i32 = 3 + (count * 5);
+    let mut p: i32 = next;
+    let mut depth: i32 = 1;
+    let mut g: i32 = body;
+    let mut f: i32 = 0;
+    let mut reads: i32 = 0;
+    if (count < 0) || (body > next) {
+        return 0;
+    }
+    while (p < crate::port::cells_len(child)) && (depth > 0) {
+        if dl_op(child, p) == 47 {
+            depth += 1;
+        }
+        if dl_op(child, p) == 48 {
+            depth -= 1;
+        }
+        p = dl_next(child, p);
+    }
+    if (depth != 0) || (p != crate::port::cells_len(child)) {
+        return 0;
+    }
+    while f < count {
+        if crate::port::cells_at(child, 3 + (f * 5)) == 10 {
+            let size: i32 = crate::port::cells_at(child, 4 + (f * 5));
+            if (size < 0) || ((g + size) > next) {
+                return 0;
+            }
+            if (size > 0) && (sf_reads_backdrop(child, g) == 1) {
+                reads = 1;
+            }
+            g += size;
+        }
+        f += 1;
+    }
+    return reads;
+}
 pub(crate) fn si_expand_budget(source: &mut crate::port::Cells, canvas_w: i32, canvas_h: i32, depth: i32, prepared: &mut crate::port::Cells, bgbase: i32, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells) -> i32 {
     if depth > 64 {
         return 0;
@@ -411,36 +458,43 @@ pub(crate) fn si_expand_budget(source: &mut crate::port::Cells, canvas_w: i32, c
             if nesting != 0 {
                 return 0;
             }
-            if sb_paint_bounds(child, canvas_w, canvas_h, bounds) == 0 {
-                return 0;
+            if (packed == 255) && (si_backdrop_scope(child) == 1) {
+                if si_expand_budget(child, canvas_w, canvas_h, depth + 1, prepared, bgbase, data, rows, out, limit_budget) == 0 {
+                    return 0;
+                }
+                at = cursor;
+            } else {
+                if sb_paint_bounds(child, canvas_w, canvas_h, bounds) == 0 {
+                    return 0;
+                }
+                if si_expand_budget(child, canvas_w, canvas_h, depth + 1, prepared, bgbase, data, rows, resolved, limit_budget) == 0 {
+                    return 0;
+                }
+                let group: i32 = si_group(resolved, canvas_w, canvas_h, bounds, data, rows);
+                if group < 0 {
+                    return 0;
+                }
+                if blend > 0 {
+                    crate::port::cells_push(out, 43);
+                    crate::port::cells_push(out, 1);
+                    crate::port::cells_push(out, blend);
+                }
+                if (blend == 0) || (alpha < 255) {
+                    crate::port::cells_push(out, 18);
+                    crate::port::cells_push(out, 1);
+                    crate::port::cells_push(out, alpha);
+                }
+                dl_put_image(out, group, 0, 0, canvas_w, canvas_h);
+                if (blend == 0) || (alpha < 255) {
+                    crate::port::cells_push(out, 19);
+                    crate::port::cells_push(out, 0);
+                }
+                if blend > 0 {
+                    crate::port::cells_push(out, 44);
+                    crate::port::cells_push(out, 0);
+                }
+                at = cursor;
             }
-            if si_expand_budget(child, canvas_w, canvas_h, depth + 1, prepared, bgbase, data, rows, resolved, limit_budget) == 0 {
-                return 0;
-            }
-            let group: i32 = si_group(resolved, canvas_w, canvas_h, bounds, data, rows);
-            if group < 0 {
-                return 0;
-            }
-            if blend > 0 {
-                crate::port::cells_push(out, 43);
-                crate::port::cells_push(out, 1);
-                crate::port::cells_push(out, blend);
-            }
-            if (blend == 0) || (alpha < 255) {
-                crate::port::cells_push(out, 18);
-                crate::port::cells_push(out, 1);
-                crate::port::cells_push(out, alpha);
-            }
-            dl_put_image(out, group, 0, 0, canvas_w, canvas_h);
-            if (blend == 0) || (alpha < 255) {
-                crate::port::cells_push(out, 19);
-                crate::port::cells_push(out, 0);
-            }
-            if blend > 0 {
-                crate::port::cells_push(out, 44);
-                crate::port::cells_push(out, 0);
-            }
-            at = cursor;
         }
         if (dl_op(source, at) == 20) || (dl_op(source, at) == 33) {
             let mask: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -1086,4 +1140,70 @@ pub fn si_drop_unused(mut rows: &mut crate::port::Cells, data: &mut crate::port:
         id += 1;
     }
     return dropped;
+}
+pub(crate) fn si_scope_tapes(tape: &mut crate::port::Cells, at: i32) -> i32 {
+    // 1 when the filter scope at `at` carries a graph tape.
+    let count: i32 = dl_arg(tape, at, 0);
+    let next: i32 = dl_next(tape, at);
+    let mut g: i32 = at + 3 + (count * 5);
+    let mut f: i32 = 0;
+    if (count < 0) || (g > next) {
+        return 0;
+    }
+    while f < count {
+        if crate::port::cells_at(tape, at + 3 + (f * 5)) == 10 {
+            let size: i32 = crate::port::cells_at(tape, at + 4 + (f * 5));
+            if (size < 0) || ((g + size) > next) {
+                return 0;
+            }
+            if size > 0 {
+                let graph: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                let offsets: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                sa_copy(tape, g, size, graph);
+                if sf_tapes(graph, 0, offsets) > 0 {
+                    if crate::port::cells_len(offsets) > 0 {
+                        return 1;
+                    }
+                }
+            }
+            g += size;
+        }
+        f += 1;
+    }
+    return 0;
+}
+pub fn si_page_filter_tapes_budget(mut tape: &mut crate::port::Cells, w: i32, h: i32, prepared: &mut crate::port::Cells, bgbase: i32, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells) -> i32 {
+    // D1409: an HTML element's graph tapes (its feImage elements,
+    // `nome.htmlfilter`) expanded as an SVG scope's are -- groups to Forms,
+    // masks, patterns, embedded rasters -- before the page is lowered. `w`
+    // and `h` are the page's, in the tapes' 1/1024 px. 0 when there are none.
+    let mut at: i32 = 0;
+    let mut found: i32 = 0;
+    while (at < crate::port::cells_len(tape)) && (found == 0) {
+        if dl_op(tape, at) == 47 {
+            if si_scope_tapes(tape, at) == 1 {
+                found = 1;
+            }
+        }
+        at = dl_next(tape, at);
+    }
+    if found == 0 {
+        return 0;
+    }
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    at = 0;
+    while at < crate::port::cells_len(tape) {
+        let step: i32 = dl_next(tape, at);
+        if (dl_op(tape, at) == 47) && (si_scope_tapes(tape, at) == 1) {
+            if si_filter_scope(tape, at, w, h, 0, prepared, bgbase, data, rows, out, limit_budget) == 0 {
+                return -1;
+            }
+        } else {
+            sa_copy(tape, at, step - at, out);
+        }
+        at = step;
+    }
+    crate::port::cells_drop(tape, 0);
+    sa_copy(out, 0, crate::port::cells_len(out), tape);
+    return 1;
 }

@@ -1,0 +1,7 @@
+filters | go 22.389->22.427G (+0.17%) cpu-med 2.270->2.214 pages 40/40 | rust 13.929->13.748G (-1.30%) cpu-med 1.322->1.294 pages 40/40 |
+mixed | go 20.974->21.063G (+0.43%) cpu-med 2.064->2.054 pages 208/208 | rust 12.281->12.293G (+0.09%) cpu-med 1.282->1.313 pages 208/208 |
+invoices | go 13.880->14.055G (+1.26%) cpu-med 1.385->1.366 pages 108/108 | rust 8.037->8.083G (+0.57%) cpu-med 0.882->0.907 pages 108/108 |
+book12 | go 8.147->8.155G (+0.10%) cpu-med 0.813->0.825 pages 96/96 | rust 4.771->4.774G (+0.07%) cpu-med 0.463->0.474 pages 96/96 |
+# Above: main 18527edf (D1408) -> D1409, bench/path10x/compare.py native arms (native.sh on four-host driver builds), a warm-up and three alternating rounds (four samples an arm), median retired instructions in G (load 15-25, the four-cohort inventory running alongside every arm).
+# filters: docs/research/data/d1403/filterset.py, 40 documents (D1403's set; each has a feImage of an element, so every one runs the loop walk): +0.17% Go, -1.30% Rust, within D1403's 2%.
+# Samples per arm overlap on every row (invoices Rust main 8.019-8.084G, new 8.018-8.089G; Go 13.836-14.085 vs 13.966-14.074), so the invoices medians' +1.26%/+0.57% are spread, not cost: nothing new runs there but a scan of the radii table for graph records.

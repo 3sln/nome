@@ -1254,4 +1254,153 @@ public final class Svgfilter {
         }
         return 1;
     }
+    public static int sfBackdropInput(int code) {
+        if ((code == -3) || (code == -4)) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int sfReadsBackdrop(nome.Port.Cells g, int at) {
+        // D1409: 1 when a primitive of the graph at `at` (resolved or not: the
+        // primitives' records are alike) takes BackgroundImage or
+        // BackgroundAlpha (§9.2), the backdrop of the current isolation group.
+        if ((at < 0) || ((at + sfHead()) > nome.Port.cellsLen(g))) {
+            return 0;
+        }
+        if (nome.Port.cellsAt(g, at) != sfMagic()) {
+            return 0;
+        }
+        int n = nome.Port.cellsAt(g, at + 7);
+        int q = at + sfHead();
+        int i = 0;
+        if ((n < 0) || (n > 256)) {
+            return 0;
+        }
+        while (i < n) {
+            if ((q + sfFixed()) > nome.Port.cellsLen(g)) {
+                return 0;
+            }
+            if ((q + sfPrimSize(g, q)) > nome.Port.cellsLen(g)) {
+                return 0;
+            }
+            if ((sfBackdropInput(nome.Port.cellsAt(g, q + 1)) == 1) || (sfBackdropInput(nome.Port.cellsAt(g, q + 2)) == 1)) {
+                return 1;
+            }
+            if (nome.Port.cellsAt(g, q) == 5) {
+                int p = q + sfFixed();
+                int k = 0;
+                while (k < nome.Port.cellsAt(g, p)) {
+                    if (sfBackdropInput(nome.Port.cellsAt(g, p + 1 + k)) == 1) {
+                        return 1;
+                    }
+                    k += 1;
+                }
+            }
+            q += sfPrimSize(g, q);
+            i += 1;
+        }
+        return 0;
+    }
+    public static int sfImagePlace(nome.Port.Cells g, int q, nome.Port.Cells out) {
+        // D1409: the matrix that moves the feImage tape at `q` to its subregion:
+        // an element's by the subregion's x and y; an image's (element cell -2
+        // less its preserveAspectRatio, `nome.htmlfilter`) also fitted from its
+        // natural W by H to the subregion as an <image>'s is (`sg-image-at`).
+        int p = q + sfFixed();
+        int own = nome.Port.cellsAt(g, p);
+        int sx = nome.Port.cellsAt(g, q + 3);
+        int sy = nome.Port.cellsAt(g, q + 4);
+        int sw = nome.Port.cellsAt(g, q + 5);
+        int sh = nome.Port.cellsAt(g, q + 6);
+        int a = 65536;
+        int d = 65536;
+        int dx = 0;
+        int dy = 0;
+        if ((own <= -2) && ((nome.Port.cellsAt(g, p + 1) > 6) && (nome.Port.cellsAt(g, p + 2) == 23))) {
+            int align = -2 - own;
+            int nw = nome.Port.cellsAt(g, p + 6);
+            int nh = nome.Port.cellsAt(g, p + 7);
+            if ((nw > 0) && (nh > 0)) {
+                if (align == 9) {
+                    a = Vectorpath.vpDiv(((long) sw) * ((long) 65536), (long) nw);
+                    d = Vectorpath.vpDiv(((long) sh) * ((long) 65536), (long) nh);
+                } else {
+                    long wr = ((long) sw) * ((long) nh);
+                    long hr = ((long) sh) * ((long) nw);
+                    int dw = sw;
+                    int dh = sh;
+                    if (((align < 16) && (wr < hr)) || ((align >= 16) && (wr > hr))) {
+                        dh = Vectorpath.vpDiv(((long) sw) * ((long) nh), (long) nw);
+                    } else {
+                        dw = Vectorpath.vpDiv(((long) sh) * ((long) nw), (long) nh);
+                    }
+                    a = Vectorpath.vpDiv(((long) dw) * ((long) 65536), (long) nw);
+                    d = a;
+                    dx = Vectorpath.vpDiv(((long) (sw - dw)) * ((long) ((align % 16) % 3)), (long) 2);
+                    dy = Vectorpath.vpDiv(((long) (sh - dh)) * ((long) ((align % 16) / 3)), (long) 2);
+                }
+            }
+        }
+        nome.Port.cellsPush(out, a);
+        nome.Port.cellsPush(out, 0);
+        nome.Port.cellsPush(out, 0);
+        nome.Port.cellsPush(out, d);
+        nome.Port.cellsPush(out, sx + dx);
+        nome.Port.cellsPush(out, sy + dy);
+        return 0;
+    }
+    public static int sfPlaceImages(nome.Port.Cells g, nome.Port.Cells out) {
+        // D1409: an HTML element's resolved graph `g` appended to `out` with
+        // each feImage tape (`nome.htmlfilter`, drawn at the user origin)
+        // moved to its subregion's x and y; the new size, -1 when malformed.
+        nome.Port.Cells offsets = nome.Port.newCells();
+        nome.Port.Cells tapes = nome.Port.newCells();
+        int n = nome.Port.cellsAt(g, 7);
+        int q = sfHead();
+        int i = 0;
+        int images = 0;
+        if (sfTapes(g, 0, offsets) < 0) {
+            return -1;
+        }
+        while (i < n) {
+            if ((nome.Port.cellsAt(g, q) == 0) && (nome.Port.cellsAt(g, q + 8) >= 2)) {
+                int p = q + sfFixed();
+                int size = nome.Port.cellsAt(g, p + 1);
+                images += 1;
+                if (size > 0) {
+                    nome.Port.Cells place = nome.Port.newCells();
+                    sfImagePlace(g, q, place);
+                    nome.Port.cellsPush(tapes, size + 10);
+                    nome.Port.cellsPush(tapes, 13);
+                    nome.Port.cellsPush(tapes, 6);
+                    nome.Port.cellsAppend(tapes, place, 0, 6);
+                    int j = 0;
+                    while (j < size) {
+                        nome.Port.cellsPush(tapes, nome.Port.cellsAt(g, p + 2 + j));
+                        j += 1;
+                    }
+                    nome.Port.cellsPush(tapes, 14);
+                    nome.Port.cellsPush(tapes, 0);
+                } else {
+                    nome.Port.cellsPush(tapes, 0);
+                }
+            }
+            q += sfPrimSize(g, q);
+            i += 1;
+        }
+        // A paint server's tape (never one in an HTML graph) stays as it was.
+        int k = images;
+        int m = 0;
+        while (k < nome.Port.cellsLen(offsets)) {
+            int o = nome.Port.cellsAt(offsets, k);
+            nome.Port.cellsPush(tapes, nome.Port.cellsAt(g, o));
+            m = 0;
+            while (m < nome.Port.cellsAt(g, o)) {
+                nome.Port.cellsPush(tapes, nome.Port.cellsAt(g, o + 1 + m));
+                m += 1;
+            }
+            k += 1;
+        }
+        return sfRetape(g, 0, tapes, out);
+    }
 }
