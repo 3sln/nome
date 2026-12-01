@@ -2009,6 +2009,8 @@ impl Engine {
         let mut out = port::Cells::new();
         let mut info = port::Cells::new();
         let mut cimg = d.css_image_table();
+        let (mut skeys, spic) = d.shape_pictures();
+        let spics: Vec<&[u8]> = spic.iter().map(|b| &b[..]).collect();
         let fb: Vec<&[u8]> = d.faces.iter().chain(d.derived.iter()).map(|f| &f.sfnt[..]).collect();
         let [_, _, _, cw_dx, cw_db, _, _, _, cpg, _, _] = &mut d.cw;
         projloop::pj_project(&mut boxes, &mut kids, &mut d.nodes, &mut d.attrs,
@@ -2020,7 +2022,7 @@ impl Engine {
             &mut d.cdt, cw_dx, cw_db, d.pgen.as_mut().unwrap(), &mut d.pimg,
             &mut d.gcx, &mut d.style, &mut d.style_index, &mut d.cnames, &mut d.ctext, &mut geo, root_box, m.inline, m.first_room, m.next_room, m.mode, m.dir,
             d.cfg.root_font_size, &mut d.ut_share[1], d.cfg.viewport_width,
-            d.cfg.viewport_height, &mut d.vp, &mut cimg);
+            d.cfg.viewport_height, &mut d.vp, &mut cimg, &mut skeys, &spics);
         drop(fb);
         d.boxes = Some((boxes, kids, root_box));
         let mut projection=Projection {
@@ -3470,6 +3472,28 @@ impl Document {
     /// phase fetched for a computed value, by its key, with its natural size
     /// after its density (-1 and -1 for bytes no codec reads). In map order:
     /// kin's lookups do not depend on it.
+    /// `pj_float_shapes`' `skeys` and `spics` (D1413): each element's
+    /// fetched `shape-outside` picture as emission binds pictures -- its
+    /// kind, bytes and vector source -- in element order. Kin decodes it.
+    fn shape_pictures(&mut self) -> (port::Cells, Vec<Vec<u8>>) {
+        let prop = projloop::pj_shape_prop();
+        let mut found: Vec<(i32, usize)> = self.css_images.iter()
+            .filter(|(&(_, p, n, code), _)| p == prop && n == 0 && code == 0)
+            .map(|(&(el, _, _, _), &i)| (el, i)).collect();
+        found.sort();
+        let mut keys = port::Cells::new();
+        let mut pics = Vec::new();
+        for (el, i) in found {
+            let mut vector = Vec::new();
+            resolveplan::rp_vector(&mut self.imgs[i].info, &mut vector);
+            port::cells_push(&mut keys, el);
+            pics.push(self.imgs[i].kind.as_bytes().to_vec());
+            pics.push(self.imgs[i].bytes.clone());
+            pics.push(vector);
+        }
+        (keys, pics)
+    }
+
     fn css_image_table(&mut self) -> port::Cells {
         if port::cells_len(&self.ut_rows) == 0 { self.used(); }
         let mut out=port::Cells::new();

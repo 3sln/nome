@@ -2245,7 +2245,42 @@ units; none for a path of whole-unit lines, which is its polygon exactly). Rows
 read wider overstate most near a horizontal tangent, by up to `sqrt(2 r s)`
 for a curve of radius `r` (the gate holds its path within 120 units, two
 pixels; it measures 104). The fill rule never moves a band: every edge
-borders the filled area under either rule.
+borders the filled area under either rule. A capsule's long side is
+`m len / dy` from its edge at a row, so `m len` is ceiled once (not `m`
+times a ceiled length) and, on an edge wider than it is tall, the long side
+answers only where its foot is on the edge (D1413: a flattened arc's
+near-horizontal chords answered hundreds of units past their own ends; the
+curved path's worst fell from 104 to 43).
+
+**`shape()`, `polygon() round` and images (D1413).** `shape()` is read by
+ONE reader for `clip-path` and `shape-outside` (`ex-shape-args`, the tape of
+unresolved pairs a record keeps; `ex-shape-ops`, the tape against a
+reference box as `nome.vectorpath` ops) and flattened as a `path()` is.
+Its grammar is css-shapes-1's editor's draft as vendored, with A COMMA after
+`from <position>` -- every example in the draft writes one -- and SVG's
+semantics where the draft says `identical to that of an SVG Path`: a
+`smooth` cubic reflects only a cubic's second control point, a smooth
+quadratic only a quadratic's, and the starting point otherwise. One arc
+radius takes a percentage of the box's direction-agnostic size, two of its
+width and height; a tape SVG's arc arithmetic refuses takes the reference box
+(never narrower). `polygon(round r, ...)` rounds each vertex with §3.1's
+circle, its tangent distance clamped to half the shorter side, as a path's
+arcs. A `<position>` of four values (two edges and their offsets) is read;
+three values are `background-position`'s alone and the cascade refuses them.
+An `<image>` (§4) is the picture the resolve phase fetched for the value like
+any computed value's `url()` -- the resolver's outcome is the policy, and
+Absent or Denied is `none` (§4: `as if the value none had been specified`)
+-- bound by the host into `pj-project` as emission binds pictures (§5.6) and
+decoded by kin's own codecs (`ic-image-row`, `fr-decode`: EXIF orientation
+applied, a GIF's first frame; an SVG picture, a JPEG 2000 with opacity and
+one past `fr-decode`'s four megapixels are not read and wrap the margin box).
+A pixel counts when its alpha is GREATER than `shape-image-threshold`; the
+record keeps each pixel row's first and one-past-last such pixel, which is
+all a band needs (§2: a float takes everything to its shape's extreme), and
+the picture is stretched over the content box. A pixel is an AREA: a band
+meets a row only through its open interior, and its sweep is the points
+nearer than the margin (`bb exclusion` holds images exactly without a margin
+and to a unit with one). A gradient `<image>` is not read yet.
 
 **The state a round is compared on is the page assignment of every BOX, in box
 order, followed by one BAND DIGEST per box** (`rd-bands-digest`: nought for a
@@ -4443,7 +4478,7 @@ still never calls out (§6, D510):
 | `Bytes` | an owned, growable byte buffer kin writes and reads, viewed as a `Blob` where it is read (`new-bytes`, `bytes-len`, `bytes-at`, `bytes-push`, `bytes-drop`, `bytes-blob`; D1106) -- a `Vec<u8>` in Rust, a slice in Go, a copied `byte[]` view in Java and C# | substitution and the computed value (D1106), every declaration's text, the computed-text table, a `style` attribute's sheet (`rb-style-attr`, B22); generated text next |
 | `Blobs` | a list of immutable blobs, read by shared borrow (`blobs-len`, `blobs-at`; D1054) -- `&[&[u8]]`, `[][]byte`, `byte[][]` -- so no `&mut` is taken out of a container | sheets (D208), faces (D1054), image bytes |
 | A face table | three things the host fills from its resolve phase (D1054): `faces`, a `Blobs` of every face's sfnt in the order the document declared them, then every derived face kin planned (D1299); `fdesc`, a `Blob` of every face's `family;weight;style;stretch;range` descriptor text, concatenated; and `fspan`, a `Cells` with a start and a length a face into `fdesc`. NOTHING ELSE: the em square is the face's own `head`, and its `cmap`, `hhea`, `OS/2`, `post`, `GSUB` and `GPOS` were kin's already | the text pass and its face choice (`nome.textfaces`: the face set, `fp-choose` per element and per character, coverage, the line metrics); since D1125 the resolve program chooses font URLs and descriptors and unwraps WOFF/WOFF2 in kin; hosts keep the returned program handles and perform the requested I/O (§5.3) |
-| The image tables | two `Cells` the host fills from its resolve phase: `imgs` (D1048/D1148), legacy two-cell presence/dimension rows plus an optional SVG metadata tail with independent natural LU dimensions (-1 absent) and ratio (0 absent; the negative -1160/0 marker denotes an intrinsic-free CSS gradient), after density, and `cimg` (D1095), every picture a computed value named, by its key -- element, property row, which image, pseudo-element -- with its natural width and height after its density (-1 for bytes no codec reads), in any order. Which `background-image` items are layers (`bgx`/`bgl`) is kin's, read off the computed-text table (`pf-layer-tables`), and so is which pictures the PDF embeds for them (`pf-bg-pictures`) | the paint arenas' replaced kind, the image arena and the lattices; since D1125 kin chooses picture URLs, densities and header readers; hosts store encoded resource handles and perform the requested I/O (§5.3) |
+| The image tables | two `Cells` the host fills from its resolve phase: `imgs` (D1048/D1148), legacy two-cell presence/dimension rows plus an optional SVG metadata tail with independent natural LU dimensions (-1 absent) and ratio (0 absent; the negative -1160/0 marker denotes an intrinsic-free CSS gradient), after density, and `cimg` (D1095), every picture a computed value named, by its key -- element, property row, which image, pseudo-element -- with its natural width and height after its density (-1 for bytes no codec reads), in any order. Which `background-image` items are layers (`bgx`/`bgl`) is kin's, read off the computed-text table (`pf-layer-tables`), and so is which pictures the PDF embeds for them (`pf-bg-pictures`). D1413 adds `skeys`/`spics` to `pj-project`: each element's fetched `shape-outside` picture (key `n` 0, no pseudo-element, `pj-shape-prop`), in element order, as the three blobs emission binds -- kind, bytes, vector source -- which kin decodes and thresholds | the paint arenas' replaced kind, the image arena and the lattices; since D1125 kin chooses picture URLs, densities and header readers; hosts store encoded resource handles and perform the requested I/O (§5.3) |
 | The writing-mode table | `wmd`, each node's writing mode and direction AS THE CASCADE FOLDED LOGICAL PROPERTIES WITH THEM (D561) -- decided mid-cascade from a winning declaration's own keyword, before any node has a computed-text row. The host filled it (D1050) until the cascade's loop was kin's; since D1104 it is `nome.cascadeloop`'s own arena, a by-product of the pass, and the host hands it on (`cw-wm-grow` out to every node) | the positioned rows and the layout facts |
 | The stylesheets, one call each (D1104) | the cascade's loop is kin's (`nome.cascadeloop`, HK.6): the host calls `cw-begin` once, `cw-sheet` with each stylesheet's own arenas -- its bytes, tokens, rules, declarations, selectors, layer owners, the conditions' marks, its origin, context and tree, its origin's layer order -- in the cascade's order, `cw-inline` with each `style` attribute's, and `cw-cascade`; then `cw-pseudo` for a pseudo-element's arena. A SHEET'S INDEX IN THE CASCADE IS THE ORDER OF THE CALLS, so the host's loop decides nothing. Everything the loop reads out of a sheet after the match -- each declaration's property, rank, CSS-wide keyword and `writing-mode`/`direction` keyword -- is recorded when the sheet is handed in, which is how a winner that "names a SHEET" (D208) needs no sheet afterwards. No list of `Cells` (D1054): each call takes one sheet. The match is over a RANGE of the document-order element list and every result is an arena kin owns, so a range per task stays possible (SPEC 6) | the element cascade, every pseudo-element's, the writing-mode table, the property order -- and, because each declaration's TEXT is kept as its sheet is handed in (`cw-sheet-texts`, D1106; a bundle read back hands its sheets in for their texts alone), `var()` substitution and every computed value (`nome.substitute`): D215's "a token is an offset into ONE blob" answered by keeping the texts, and `Bytes` to splice them. A `style` attribute's sheet is kin's as well (`nome.resolvesheet`'s `rb-style-attr`, B22): the host hands in the attribute's bytes and keeps the arenas kin fills -- its bytes plus the shorthand lexicon, the declaration-list rule, the validity pass and the expansion -- and an attribute that is empty or only ASCII white space (tab, LF, FF, CR, space) is no sheet, where four hosts had trimmed by four rules |
 | Emission picture binding (D1123) | `ef-picture-keys` requests `(element, property, item)` keys in replaced/running then background resource order. Hosts hand in a `Blobs` of immutable `(kind text, encoded bytes, parsed vector-asset bytes)` triples at those keys (empty triples for missing records; the third blob is empty for rasters). `ef-svg-request`/`ef-svg-project` bind SVG variants during projection. `ef-image-rows` reads the existing raster codecs and collision-checks all three blobs to share stream spans; `si-variants` binds the already resolved vector tapes at emission. The face table, DOM, computed-text table (including the three `bookmark-*` slots), placements, link rows, geometry and document base are the other inputs to `ef-emit`. For bookmark labels (D1325), the host supplies the existing box children, generated slots, resolved counters and page assignments. The host copies the output arena to public bytes | image rows and deduplication, font embedding and `NomeN` names, URI resolution and first-box `#id` indexing, outline values and labels, and the entire PDF writer sequence, including `pd-document-body` |
@@ -4493,7 +4528,9 @@ medium's five numbers before `@page`'s geometry, and the document's viewport
 arena `vp` with the config's viewport (D1226). It reads each float's
 `shape-outside` record itself (`pj-float-shapes`, from the computed VALUE's
 tokens, HK.6's; with a box value's sixteen border-radius cells appended,
-D1410), and when its own geometry prelude moves the first page's area
+D1410; an `<image>`'s pixel rows from `skeys`/`spics`, the host's fetched
+`shape-outside` picture per element as kind, bytes and vector blobs, D1413),
+and when its own geometry prelude moves the first page's area
 from the host's `pj-viewport-guess` it fills the used lengths and the layout
 facts again before the loop.
 Since D1124, `pj-project` selects that geometry after break propagation, from

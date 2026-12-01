@@ -15735,6 +15735,130 @@ func main() {
 			check("and path() of lines is the polygon",
 				xs(paged(sfl("left", `shape-outside:path('M0 0 L100 0 L0 100 Z')`, ""))),
 				"6400 5120 3840 2560 1280")
+			// --- D1413: shape(), ONE READER with clip-path's. Of lines it is the
+			// polygon exactly (was the margin box, 6400 every line).
+			check("and shape() of lines is the polygon",
+				xs(paged(sfl("left", "shape-outside:shape(from 0 0, hline to 100%, line by -100% 100%, close)", ""))),
+				"6400 5120 3840 2560 1280")
+			// AN ARC OF ONE PERCENTAGE RADIUS takes it of the box's
+			// direction-agnostic size (§3.1, as circle() does): on a 100px by
+			// 50px float, 50% of sqrt((100^2 + 50^2)/2) is 39.53px; the large
+			// clockwise arc from (0,0) to (0,50) is about (30.62, 25), so the
+			// second line's edge is 70.15px (4489.6, ceiled 4490) -- and the
+			// first and third, at rows 20 and 40, 69.83px and 67.19px. Each is
+			// outward by the flattening's slack (2 units). `of 50% 50%` would
+			// be the 50px by 25px half ellipse, 3203 at the second.
+			check("and shape()'s one arc radius is of the direction-agnostic size",
+				xs(paged(sfl("left", "shape-outside:shape(from 0 0, arc to 0 50px of 50% cw large, close)", "height:50px"))),
+				"4472 4492 4304 0 0")
+			// polygon()'s `round` (§3.1): each corner the circle of the radius
+			// tangent to both sides, its tangent points clamped to half the
+			// shorter side. The triangle's top-right corner (45 degrees) is
+			// touched 20 / tan(22.5) = 48.28px from (100, 0), so its circle is
+			// about (51.72, 20) and the first two lines end at 71.72px (4590,
+			// plus the flattening's slack); its bottom-left corner lifts the
+			// last line clear. Was the margin box: `round` was not read.
+			check("and polygon() round rounds each vertex",
+				xs(paged(sfl("left", "shape-outside:polygon(round 20px, 0 0, 100% 0, 0 100%)", ""))),
+				"4593 4593 3848 2568 0")
+			// A FOUR-VALUE <position> (css-values-4: two edges and their
+			// offsets): circle(50px at top 50px left 10px) is about (10, 50),
+			// so the middle line ends at 60px (3840). Was the margin box.
+			check("and a four-value <position> places the centre",
+				xs(paged(sfl("left", "shape-outside:circle(50px at top 50px left 10px)", ""))),
+				"3200 3776 3840 3776 3200")
+			// --- SHAPES FROM IMAGE (§4, D1413): a 100px PNG whose pixel (x, y)
+			// is opaque where x < 100 - y, alpha 100 where x < 100 - y/2, and
+			// clear elsewhere. The resolve phase fetches it as any computed
+			// value's url(); kin decodes and thresholds it. A line takes the
+			// pixel rows it overlaps: at the initial threshold 0 the alpha-100
+			// wedge counts, so the second line's widest row (20) ends at 90px
+			// (5760); at 0.5 only the opaque triangle does, the polygon's
+			// answers. Was the margin box for every value (url() not read).
+			{
+				img := image.NewNRGBA(image.Rect(0, 0, 100, 100))
+				for y := 0; y < 100; y++ {
+					for x := 0; x < 100; x++ {
+						a := uint8(0)
+						if x < 100-y {
+							a = 255
+						} else if x < 100-y/2 {
+							a = 100
+						}
+						img.SetNRGBA(x, y, color.NRGBA{0, 0, 255, a})
+					}
+				}
+				var tri bytes.Buffer
+				png.Encode(&tri, img)
+				icfg := nomeapi.NewConfig()
+				icfg.BaseURL = "https://example.org/t/"
+				icfg.Resolver("https", func(u string) resources.Outcome {
+					if strings.HasSuffix(u, "tri.png") {
+						return resources.Outcome{Kind: resources.Found, Bytes: tri.Bytes()}
+					}
+					if strings.HasSuffix(u, "denied.png") {
+						return resources.Outcome{Kind: resources.Denied}
+					}
+					if strings.HasSuffix(u, ".png") {
+						return resources.Outcome{Kind: resources.Absent}
+					}
+					return resources.Outcome{Kind: resources.Found, Bytes: realFont}
+				})
+				gi := nomeapi.New(icfg)
+				ipaged := func(body string) string {
+					d := gi.Expand(`<html><head><style>` + fontCSS +
+						`body{margin:0;display:contents}div{margin:0}` +
+						`</style></head><body>` + body + `</body></html>`)
+					d.Resolve(gi)
+					pr := gi.Project(d, nomeapi.Medium{
+						Inline: 40800, FirstRoom: 6400, NextRoom: 6400,
+						Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr(),
+					})
+					tape := port.NewCells()
+					pr.DisplayList(gi, d, 0, tape)
+					var ops []string
+					for at := int32(0); at < port.CellsLen(tape); at = displaylist.DlNext(tape, at) {
+						if displaylist.DlOp(tape, at) == displaylist.DlGlyphs() {
+							ops = append(ops, fmt.Sprint("G", displaylist.DlGlyphX(tape, at, 0), ",",
+								displaylist.DlGlyphY(tape, at, 0)))
+						}
+					}
+					return strings.Join(ops, " ")
+				}
+				check("shape-outside: url() is the image's alpha past the threshold",
+					xs(ipaged(sfl("left", "shape-outside:url(tri.png)", ""))),
+					"6400 5760 5120 4480 3840")
+				check("and shape-image-threshold leaves out the pixels at or under it",
+					xs(ipaged(sfl("left", "shape-outside:url(tri.png);shape-image-threshold:0.5", ""))),
+					"6400 5120 3840 2560 1280")
+				check("and shape-image-threshold takes a percentage",
+					xs(ipaged(sfl("left", "shape-outside:url(tri.png);shape-image-threshold:50%", ""))),
+					"6400 5120 3840 2560 1280")
+				// THE IMAGE FILLS THE CONTENT BOX (§4: `as if it were a replaced
+				// element whose specified width and height are ... the element's
+				// used content box size`): 50px wide beside 50px of padding, the
+				// first line's 100 pixels are 50px (3200), the second's 80 are 40.
+				check("and the image is stretched over the content box",
+					xs(ipaged(sfl("left", "shape-outside:url(tri.png);shape-image-threshold:0.5", "width:50px;padding-right:50px"))),
+					"3200 2560 1920 1280 640")
+				// AND shape-margin SWEEPS THE PIXELS: the second line [20, 40]
+				// reaches row 12, whose pixels end at 88px, 7 rows above it --
+				// 88 + sqrt(100 - 49) = 95.14px (6089.2, ceiled).
+				check("and shape-margin sweeps the pixel rows",
+					xs(ipaged(sfl("left", "shape-outside:url(tri.png);shape-image-threshold:0.5;shape-margin:10px", ""))),
+					"6400 6090 4810 3530 2250")
+				// NO PIXEL PAST THE THRESHOLD IS AN EMPTY FLOAT AREA (§4: `will not
+				// affect wrapping`): every line starts at the left.
+				check("and an image with no pixel past the threshold takes nothing",
+					xs(ipaged(sfl("left", "shape-outside:url(tri.png);shape-image-threshold:1", ""))),
+					"0 0 0 0")
+				// AND ONE THAT DOES NOT LOAD IS `none` (§4: `the effect is as if
+				// the value none had been specified`): the margin box.
+				check("and an image that is absent or denied wraps the margin box",
+					xs(ipaged(sfl("left", "shape-outside:url(gone.png)", "")))+" | "+
+						xs(ipaged(sfl("left", "shape-outside:url(denied.png)", ""))),
+					"6400 6400 6400 6400 6400 | 6400 6400 6400 6400 6400")
+			}
 			// A RIGHT FLOAT IS THE MIRROR: a right-aligned line ends where the
 			// circle begins, 300 + 50 - 40 = 310px (19840) at the first line,
 			// so its run starts there less the word's 71.25px (4560).
@@ -20277,6 +20401,46 @@ func main() {
         };check("HTML clip-path: "+r.Name,got,r.Expected)
         if r.Name=="polygon winding"{check("HTML clip-path: winding property reaches paint",d.Value(byID(d,"probe"),"clip-path"),"polygon(evenodd,0 0,100% 0,100% 100%,0 100%)")}
       }
+      // D1413: THE CLIP'S OWN POINTS, not its bounds. `clipPts` is every
+      // command of the first clip path on the tape, op:x,y ... in page
+      // LayoutUnits, then the winding rule.
+      clipPts:=func(css string) string{
+        d:=eng.Expand(`<style>body{margin:0}#probe{position:absolute;left:20px;top:20px;width:80px;height:40px;box-sizing:border-box;background:red;`+css+`}</style><div id=probe></div>`);d.Resolve(eng);pr:=eng.Project(d,nomeapi.Medium{Inline:300*64,FirstRoom:200*64,NextRoom:200*64});t:=port.NewCells();pr.DisplayList(eng,d,0,t)
+        for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a){if displaylist.DlOp(t,a)!=12{continue};first:=a+3;end:=a+2+displaylist.DlLen(t,a);var out []string
+          for first<end{op:=port.CellsAt(t,first);n:=port.CellsAt(t,first+1);var pts []string;for j:=int32(0);j<n;j+=2{pts=append(pts,fmt.Sprintf("%d,%d",port.CellsAt(t,first+2+j)/16,port.CellsAt(t,first+3+j)/16))};out=append(out,fmt.Sprint(op,":",strings.Join(pts," ")));first+=2+n}
+          return strings.Join(out,"; ")+fmt.Sprintf(" /%d",port.CellsAt(t,a+2))}
+        return "none"}
+      // css-shapes-1 §3: `all the lengths expressed in percentages are resolved
+      // from the used dimensions of THE REFERENCE BOX` -- `round 10%` on the 80
+      // by 40px border box is 8px across (512) and 4px down, not 10% of the 50px
+      // inset rectangle (5px, 320). The path's first point is the top edge where
+      // the top-left curve ends: 20px + 8px = 1792. Was 1600.
+      check("HTML clip-path: inset() round percentages are of the reference box",strings.SplitN(clipPts("clip-path:inset(0 30px 0 0 round 10%)"),";",2)[0],"1:1792,1280")
+      // shape() (css-shapes-1 §3.1), read by the reader shape-outside shares.
+      // Was "none": the function was not read and nothing clipped. A
+      // `<relative-control-point>` hangs off the command's START unless it
+      // says `from end`: (0,0) + (10px,-10px) is page (30px, 10px) =
+      // 1920,640, and the end (40px,0) + (10px,10px) is (70px, 30px) =
+      // 4480,1920.
+      check("HTML clip-path: shape() relative control points take their frames",
+        clipPts("clip-path:shape(from 0 0, curve by 40px 0 with 10px -10px from start / 10px 10px from end)"),
+        "1:1280,1280; 3:1920,640 4480,1920 3840,1280 /0")
+      // A `smooth` after a line takes its START as its first control point
+      // (§3.1's second case), `evenodd` is the rule, and `vline to bottom` and
+      // `with 50% 50%` are positions in the reference box.
+      check("HTML clip-path: shape() smooth after a line, positions and the rule",
+        clipPts("clip-path:shape(evenodd from 10px 10px, hline by 20px, vline to bottom, smooth to 0 0 with 50% 50%, close)"),
+        "1:1920,1920; 2:3200,1920; 2:3200,3840; 3:3200,3840 3840,2560 1280,1280; 4: /1")
+      // AND A SMOOTH QUADRATIC REFLECTS AS SVG's `T` DOES: the same curve as
+      // the path() that writes it in SVG letters.
+      // polygon(round 10px, ...): the right-angled top-left vertex is touched
+      // 10px down its left side, page (20px, 30px) -- where the path begins.
+      // Was "none": round was not read and nothing clipped.
+      check("HTML clip-path: polygon() round starts at its first tangent point",
+        strings.SplitN(clipPts("clip-path:polygon(round 10px, 0 0, 100% 0, 0 100%)"),";",2)[0],"1:1280,1920")
+      check("HTML clip-path: shape() is the path() it spells",
+        clipPts("clip-path:shape(from 0 0, curve to 40px 0 with 20px 20px, smooth by 40px 0)"),
+        clipPts(`clip-path:path("M0 0 Q20 20 40 0 T80 0")`))
       for _,r:=range []struct{name,defs,css,want string}{
         {"SVG reference union",`<clipPath id="c"><rect width="30" height="40"/><circle cx="60" cy="20" r="15"/></clipPath>`,"clip-path:url(#c)","1"},
         {"SVG reference object box",`<clipPath id="c" clipPathUnits="objectBoundingBox"><rect width=".5" height="1"/></clipPath>`,"clip-path:url('#c')","1"},

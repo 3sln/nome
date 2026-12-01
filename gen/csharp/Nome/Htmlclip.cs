@@ -11,11 +11,11 @@ public static class Htmlclip {
         45, 98, 111, 120, 109, 97, 114, 103, 105, 110, 45, 98, 111, 120, 102, 105,
         108, 108, 45, 98, 111, 120, 115, 116, 114, 111, 107, 101, 45, 98, 111, 120,
         118, 105, 101, 119, 45, 98, 111, 120, 112, 97, 116, 104, 101, 118, 101, 110,
-        111, 100, 100, 114, 111, 117, 110, 100, 97, 116
+        111, 100, 100, 114, 111, 117, 110, 100, 97, 116, 115, 104, 97, 112, 101
     };
     internal static readonly int[] HcRows = new int[] {
         0, 4, 4, 11, 15, 11, 26, 10, 36, 10, 46, 8, 54, 10, 64, 8,
-        72, 4, 76, 7, 83, 5, 88, 2
+        72, 4, 76, 7, 83, 5, 88, 2, 90, 5
     };
     public static int HcIs(byte[] t, int from, int to, int word) {
         int i = from;
@@ -93,7 +93,7 @@ public static class Htmlclip {
         }
         return 0;
     }
-    internal static int HcCorners(byte[] t, nome.Port.Cells toks, int from, int end, int w, int h, nome.Port.Cells ctx, nome.Port.Cells radii) {
+    internal static int HcCorners(byte[] t, nome.Port.Cells toks, int from, int end, int rw, int rh, int w, int h, nome.Port.Cells ctx, nome.Port.Cells radii) {
         nome.Port.Cells args = nome.Port.NewCells();
         nome.Port.Cells prog = nome.Port.NewCells();
         nome.Port.Cells ops = nome.Port.NewCells();
@@ -148,9 +148,9 @@ public static class Htmlclip {
                 iy = nx + iy;
             }
             nome.Port.CellsPush(raw, 0);
-            nome.Port.CellsPush(raw, HcPair(args, ix * 2, w));
+            nome.Port.CellsPush(raw, HcPair(args, ix * 2, rw));
             nome.Port.CellsPush(raw, 0);
-            nome.Port.CellsPush(raw, HcPair(args, iy * 2, h));
+            nome.Port.CellsPush(raw, HcPair(args, iy * 2, rh));
             c += 1;
         }
         Radius.RdUsed(radii, raw, w, h);
@@ -185,6 +185,20 @@ public static class Htmlclip {
             a += 1;
         }
         return 1;
+    }
+    internal static int HcOffset(nome.Port.Cells path, int bx, int by) {
+        int cursor = 0;
+        while (cursor < nome.Port.CellsLen(path)) {
+            int n = nome.Port.CellsAt(path, cursor + 1);
+            int k = 0;
+            while (k < n) {
+                nome.Port.CellsSet(path, cursor + 2 + k, bx + nome.Port.CellsAt(path, cursor + 2 + k));
+                nome.Port.CellsSet(path, cursor + 3 + k, by + nome.Port.CellsAt(path, cursor + 3 + k));
+                k += 2;
+            }
+            cursor = cursor + 2 + n;
+        }
+        return 0;
     }
     public static int HcShape(byte[] t, int from, int to, nome.Port.Cells ctx0, int x, int y, int w, int h, nome.Port.Cells edges, nome.Port.Cells boxRadii, nome.Port.Cells path) {
         nome.Port.CellsDrop(path, 0);
@@ -307,18 +321,22 @@ public static class Htmlclip {
             if (Svgpath.SpPrefix(nome.Port.BytesBlob(raw), path, 64) == 0) {
                 return -1;
             }
-            int cursor = 0;
-            while (cursor < nome.Port.CellsLen(path)) {
-                int n = nome.Port.CellsAt(path, cursor + 1);
-                int k = 0;
-                while (k < n) {
-                    nome.Port.CellsSet(path, cursor + 2 + k, bx + nome.Port.CellsAt(path, cursor + 2 + k));
-                    nome.Port.CellsSet(path, cursor + 3 + k, by + nome.Port.CellsAt(path, cursor + 3 + k));
-                    k += 2;
-                }
-                cursor = cursor + 2 + n;
-            }
+            HcOffset(path, bx, by);
             return rule;
+        }
+        if (HcIs(t, nome.Port.CellsAt(toks, functionAt + 1), (nome.Port.CellsAt(toks, functionAt + 1) + nome.Port.CellsAt(toks, functionAt + 2)) - 1, 12) == 1) {
+            nome.Port.Cells tape = nome.Port.NewCells();
+            int nt = nome.Port.CellsLen(fnToks) / 3;
+            if (Exclusion.ExShapeArgs(t, fnToks, 1, nt - 1, ctx, prog, ops, stack, tape) == 0) {
+                return -1;
+            }
+            int ntape = nome.Port.CellsLen(tape);
+            if (Exclusion.ExShapeOps(tape, 0, ntape, bw, bh, 64, path) == 0) {
+                nome.Port.CellsDrop(path, 0);
+                return -1;
+            }
+            HcOffset(path, bx, by);
+            return nome.Port.CellsAt(tape, 0);
         }
         int token = 0;
         int replaced = 0;
@@ -349,7 +367,7 @@ public static class Htmlclip {
                 int a = nome.Port.CellsAt(fnToks, (j * 3) + 1);
                 int n = nome.Port.CellsAt(fnToks, (j * 3) + 2);
                 if (HcIs(t, a, a + n, 10) == 1) {
-                    HcCorners(t, fnToks, j + 1, end, nome.Port.CellsAt(geo, 2), nome.Port.CellsAt(geo, 3), ctx, radii);
+                    HcCorners(t, fnToks, j + 1, end, bw, bh, nome.Port.CellsAt(geo, 2), nome.Port.CellsAt(geo, 3), ctx, radii);
                 }
                 j += 1;
             }
@@ -433,6 +451,28 @@ public static class Htmlclip {
                 j += 4;
             }
             Vectorpath.VpClose(path);
+        }
+        if (which == 8) {
+            nome.Port.Cells pts = nome.Port.NewCells();
+            int j = 6;
+            int k = 0;
+            while (k < nome.Port.CellsLen(fnToks)) {
+                int a = nome.Port.CellsAt(fnToks, k + 1);
+                int n = nome.Port.CellsAt(fnToks, k + 2);
+                if (HcIs(t, a, a + n, 9) == 1) {
+                    rule = 1;
+                }
+                k += 3;
+            }
+            while (j < nome.Port.CellsLen(shape)) {
+                nome.Port.CellsPush(pts, bx + HcPair(shape, j, bw));
+                nome.Port.CellsPush(pts, by + HcPair(shape, j + 2, bh));
+                j += 4;
+            }
+            if (Exclusion.ExRoundPolygonOps(pts, nome.Port.CellsAt(shape, 5) * 16, 64, path) == 0) {
+                nome.Port.CellsDrop(path, 0);
+                Exclusion.ExRoundPolygonOps(pts, 0, 64, path);
+            }
         }
         return rule;
     }

@@ -69,3 +69,10 @@ func TestHtmlClipPolygonKeepsCommaWithAnyPresentOptionalPrefix(t *testing.T) {
 	port.AssertEq(t, clipValid(port.TextBlob("polygon(0 0,100% 0,0 100%)")), values.VrValid(), "whole prefix omitted")
 	port.AssertEq(t, clipValid(port.TextBlob("polygon(evenodd 0 0,100% 0,0 100%)")), values.VrInvalid(), "supplied prefix requires separator")
 }
+
+func TestHtmlClipRoundPercentagesAreOfTheReferenceBox(t *testing.T) {
+	var p *port.Cells = port.NewCells()
+	port.AssertEq(t, shape(port.TextBlob("inset(0 30px 0 0 round 10%)"), p), 0, "nonzero")
+	port.AssertEq(t, port.CellsAt(p, 2), 28672, "28px: 10% of the 80px reference box")
+	port.AssertEq(t, port.CellsAt(p, 3), 20480, "the top edge")
+}

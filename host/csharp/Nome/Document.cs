@@ -849,12 +849,13 @@ public sealed class Document {
         var fspan = nome.Port.NewCells();
         byte[] fdesc = FaceTable(fspan);
         var imgs=ImageTable();
+        var shapeKeys=nome.Port.NewCells();
         nome.Projloop.PjProject(boxes, boxKids, Nodes, Attrs, Text, utText, utRows,
             utSizes, utLens, WmTable(), imgs, FaceBlobs(), fdesc, fspan, facts,
             model, brk, gridNames, gridText, AutoBlock, LinkRows, frags, placed,
             windows, texts, runs, uni, outp, info, cw[8], cdt, cw[3], cw[4], pgen, pimg, gcx, Style, StyleIndex, Cnames, Ctext, geo, boxRoot, m.Inline, m.FirstRoom,
             m.NextRoom, m.Mode, m.Dir, Cfg.RootFontSize, utShare[1], Cfg.ViewportWidth,
-            Cfg.ViewportHeight, vp, CssImageTable());
+            Cfg.ViewportHeight, vp, CssImageTable(), shapeKeys, ShapePictures(shapeKeys));
         return nome.Emitfile.EfSvgRequest(imgs,CssImageTable());
     }
 
@@ -896,6 +897,34 @@ public sealed class Document {
         nome.Port.Cells bgn = nome.Port.NewCells();
         nome.Paintfill.PfLayerTables(Nodes, utText, utRows, CssImageTable(), bgx, bgl, bgn);
         return new nome.Port.Cells[] {bgx, bgl, bgn};
+    }
+
+    /// <summary>`PjFloatShapes`' `skeys` and `spics` (D1413): each element's
+    /// fetched `shape-outside` picture as emission binds pictures -- its kind,
+    /// bytes and vector source -- in element order. Kin decodes it.</summary>
+    private byte[][] ShapePictures(nome.Port.Cells keys) {
+        int prop=nome.Projloop.PjShapeProp();
+        var found=new System.Collections.Generic.SortedDictionary<int, nome.Image>();
+        foreach (var en in cssImages) {
+            string[] k=en.Key.Split(':');
+            if (en.Value!=null && int.Parse(k[1], System.Globalization.CultureInfo.InvariantCulture)==prop
+                && int.Parse(k[2], System.Globalization.CultureInfo.InvariantCulture)==0
+                && int.Parse(k[3], System.Globalization.CultureInfo.InvariantCulture)==0)
+                found[int.Parse(k[0], System.Globalization.CultureInfo.InvariantCulture)]=en.Value;
+        }
+        var output=new byte[found.Count*3][];
+        int i=0;
+        foreach (var en in found) {
+            nome.Image im=en.Value;
+            nome.Port.CellsPush(keys,en.Key);
+            var vector=nome.Port.NewBytes();
+            nome.Resolveplan.RpVector(im.Info,vector);
+            output[i*3]=System.Text.Encoding.UTF8.GetBytes(im.Kind);
+            output[i*3+1]=im.Bytes;
+            output[i*3+2]=nome.Port.BytesBlob(vector);
+            i++;
+        }
+        return output;
     }
 
     /// <summary>`nome.paintfill`'s `cimg` arena (SPEC 5.6): every picture the

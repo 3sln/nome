@@ -11,6 +11,7 @@ import (
 	"nome/csstokens"
 	"nome/cssvalues"
 	"nome/exclusion"
+	"nome/filterraster"
 	"nome/flowpage"
 	"nome/footarea"
 	"nome/footflow"
@@ -19,6 +20,7 @@ import (
 	"nome/footpayload"
 	"nome/formlayout"
 	"nome/fragment"
+	"nome/imagecodec"
 	"nome/inlinerect"
 	"nome/intrinsic"
 	"nome/layoutbreak"
@@ -29,6 +31,8 @@ import (
 	"nome/pagectx"
 	"nome/pageref"
 	"nome/pagesize"
+	"nome/pdfdl"
+	"nome/pngread"
 	"nome/port"
 	"nome/props"
 	"nome/round"
@@ -602,7 +606,122 @@ func pjShapeRadii(t []byte, rows *port.Cells, sizes *port.Cells, root int32, vw 
 	return 0
 }
 
-func PjFloatShapes(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, model *port.Cells, style *port.Cells, sindex *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, root int32, vw int32, vh int32, out *port.Cells) int32 {
+func PjShapeProp() int32 {
+	// The property whose fetched picture a host binds into `spics`
+	// (D1413): `shape-outside`, key `n` 0 of the element itself.
+	return props.PropShapeOutside()
+}
+
+func pjThreshold(v *port.Bytes) int32 {
+	// A computed `shape-image-threshold` (§6.2, an `<opacity-value>`
+	// clamped to [0, 1]) at a million: a number, or a percentage of
+	// one. Its initial value, 0.0, for anything else.
+	var toks *port.Cells = port.NewCells()
+	var k int32 = 0
+	var got int32 = 0
+	csstokens.CssTokenize(toks, port.BytesBlob(v))
+	for k < port.CellsLen(toks) {
+		var kind int32 = port.CellsAt(toks, k)
+		if kind == csstokens.CtNumber() {
+			got = cssvalues.NumberValue(port.BytesBlob(v), port.CellsAt(toks, k+1), port.CellsAt(toks, k+2))
+		}
+		if kind == csstokens.CtPercentage() {
+			got = cssvalues.NumberValue(port.BytesBlob(v), port.CellsAt(toks, k+1), port.CellsAt(toks, k+2)-1) / 100
+		}
+		k += 3
+	}
+	if got < 0 {
+		return 0
+	}
+	if got > 1000000 {
+		return 1000000
+	}
+	return got
+}
+
+func pjShapeImage(kind []byte, b []byte, vector []byte, threshold int32, dims *port.Cells, rows *port.Cells) int32 {
+	// §4's picture for a shape (D1413), decoded by the codecs paint
+	// uses (`ic-image-row`, EXIF orientation applied, a GIF's first
+	// frame) and thresholded: `dims` its width and height and `rows`
+	// each row's first pixel whose alpha is GREATER than the
+	// threshold and one past its last, -1 -1 for none -- what
+	// `ex-push-image` records. Answers 1, or nought for a picture this
+	// does not read -- SVG, a JPEG 2000 with an opacity channel, or
+	// one past `fr-decode`'s size -- which wraps the margin box, as a
+	// value not read does. A JPEG has no alpha: every pixel is opaque.
+	var data *port.Cells = port.NewCells()
+	var row *port.Cells = port.NewCells()
+	var raw *port.Cells = port.NewCells()
+	var alpha *port.Cells = port.NewCells()
+	var info *port.Cells = port.NewCells()
+	imagecodec.IcImageRow(kind, b, vector, data, row)
+	if port.CellsLen(row) < 13 {
+		return 0
+	}
+	var k int32 = port.CellsAt(row, 6)
+	var w int32 = port.CellsAt(row, 2)
+	var h int32 = port.CellsAt(row, 3)
+	var opaque int32 = 0
+	var y int32 = 0
+	if (w <= 0) || (h <= 0) {
+		return 0
+	}
+	if k == pdfdl.PdKindJpeg() {
+		opaque = 1
+		if port.CellsAt(row, 12) >= 5 {
+			w = port.CellsAt(row, 3)
+			h = port.CellsAt(row, 2)
+		}
+	}
+	if k == pdfdl.PdKindJpx() {
+		if port.CellsAt(row, 12) == 1 {
+			return 0
+		}
+		opaque = 1
+	}
+	if opaque == 0 {
+		if (k != pdfdl.PdKindSamples()) && (k != pdfdl.PdKindDecoded()) {
+			return 0
+		}
+		if filterraster.FrDecode(0, data, row, raw, alpha, info) < 0 {
+			return 0
+		}
+		if port.CellsLen(alpha) == 0 {
+			opaque = 1
+		}
+	}
+	port.CellsPush(dims, w)
+	port.CellsPush(dims, h)
+	for y < h {
+		var lo int32 = -1
+		var hi int32 = -1
+		var x int32 = 0
+		if opaque == 1 {
+			if threshold < 1000000 {
+				lo = 0
+				hi = w
+			}
+		} else {
+			for x < w {
+				var a int32 = pngread.PrScale(pngread.PrSampleAt(alpha, 0, port.CellsAt(info, 2), port.CellsAt(row, 12), 1, x, y, 0), port.CellsAt(row, 12))
+				if (int64(a) * int64(1000000)) > (int64(threshold) * int64(255)) {
+					if lo < 0 {
+						lo = x
+					}
+					hi = x + 1
+				}
+				x += 1
+			}
+		}
+		port.CellsPush(rows, lo)
+		port.CellsPush(rows, hi)
+		y += 1
+	}
+	return 1
+}
+
+func PjFloatShapes(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, model *port.Cells, style *port.Cells, sindex *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, root int32, vw int32, vh int32, skeys *port.Cells, spics [][]byte, out *port.Cells) int32 {
+	skeysV := skeys.V
 	// `nome.exclusion`'s `shapes` arena (D1031, from the hosts in
 	// D1226): one record per floated box whose `shape-outside` is not
 	// `none`, read by `ex-parse-outside` from the computed value's
@@ -611,6 +730,12 @@ func PjFloatShapes(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Ce
 	// only its length part (parked: it is of the containing block's
 	// inline size). A value the parser does not read writes nothing,
 	// and the float wraps its margin box as one with `none` does.
+	//
+	// AN `<image>` (D1413) is the picture the resolve phase fetched for
+	// the value: `skeys` the elements the host has one for and `spics`
+	// its kind, bytes and vector source, three blobs each, as
+	// emission's pictures are bound (SPEC §5.6). Decoded and
+	// thresholded here (`pj-shape-image`), recorded as its rows.
 	var b int32 = 0
 	for b < boxtree.BxCount(boxes) {
 		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
@@ -658,6 +783,24 @@ func PjFloatShapes(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Ce
 				if exclusion.ExParseOutside(out, port.NewCells(), port.NewCells(), port.NewCells(), ctx, port.BytesBlob(src), toks, b, margin) == 1 {
 					if port.CellsAt(out, start+exclusion.ExRecFn()) == exclusion.ExFnBox() {
 						pjShapeRadii(t, rows, sizes, root, vw, vh, el, start, out)
+					}
+				} else {
+					var q int32 = 0
+					var found int32 = -1
+					for q < int32(len(skeysV)) {
+						if skeysV[q] == el {
+							found = q
+						}
+						q += 1
+					}
+					if (found >= 0) && (((found * 3) + 2) < int32(len(spics))) {
+						var tv *port.Bytes = port.NewBytes()
+						var dims *port.Cells = port.NewCells()
+						var irows *port.Cells = port.NewCells()
+						substitute.SuText(style, sindex, nodes, cnames, ctext, cdt, cdx, cdb, el, props.PropShapeImageThreshold(), tv)
+						if pjShapeImage((spics)[found*3], (spics)[(found*3)+1], (spics)[(found*3)+2], pjThreshold(tv), dims, irows) == 1 {
+							exclusion.ExPushImage(out, b, margin, port.CellsAt(dims, 0), port.CellsAt(dims, 1), irows)
+						}
 					}
 				}
 			}
@@ -1406,7 +1549,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	return port.CellsLen(pagefrags)
 }
 
-func PjProject(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, wmd *port.Cells, imgs *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, gnames *port.Cells, gtext *port.Cells, auto *port.Cells, tlinks *port.Cells, frags *port.Cells, placed *port.Cells, windows *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, out *port.Cells, info *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, pgen *port.Cells, pimg *port.Cells, gcx *port.Cells, style *port.Cells, sindex *port.Cells, cnames *port.Cells, ctext *port.Cells, geo *port.Cells, broot int32, inline int32, firstRoom int32, nextRoom int32, mode int32, dir int32, root int32, share *port.Cells, vw int32, vh int32, vp *port.Cells, cimg *port.Cells) int32 {
+func PjProject(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, wmd *port.Cells, imgs *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, gnames *port.Cells, gtext *port.Cells, auto *port.Cells, tlinks *port.Cells, frags *port.Cells, placed *port.Cells, windows *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, out *port.Cells, info *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, pgen *port.Cells, pimg *port.Cells, gcx *port.Cells, style *port.Cells, sindex *port.Cells, cnames *port.Cells, ctext *port.Cells, geo *port.Cells, broot int32, inline int32, firstRoom int32, nextRoom int32, mode int32, dir int32, root int32, share *port.Cells, vw int32, vh int32, vp *port.Cells, cimg *port.Cells, skeys *port.Cells, spics [][]byte) int32 {
 	// SPEC 2.2's loop, every host's one call (D1226). The host filled
 	// `sizes`, `lens`, `facts` and `model` against `vp`'s viewport, the
 	// `pj-viewport-guess` it made before the box tree (`vw` by `vh`,
@@ -1424,6 +1567,6 @@ func PjProject(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 	var w int32 = cssvalues.VpWidth(vp, vw)
 	var h int32 = cssvalues.VpHeight(vp, vh)
 	var shapes *port.Cells = port.NewCells()
-	PjFloatShapes(boxes, nodes, t, rows, sizes, lens, model, style, sindex, cnames, ctext, cdt, cdx, cdb, root, w, h, shapes)
+	PjFloatShapes(boxes, nodes, t, rows, sizes, lens, model, style, sindex, cnames, ctext, cdt, cdx, cdb, root, w, h, skeys, spics, shapes)
 	return pjRun(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, brk, shapes, gnames, gtext, auto, tlinks, frags, placed, windows, texts, runs, uni, out, info, cpg, cdt, cdx, cdb, pgen, pimg, gcx, style, sindex, cnames, ctext, geo, broot, inline, firstRoom, nextRoom, mode, dir, root, w, h, cimg)
 }

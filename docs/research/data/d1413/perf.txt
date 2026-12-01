@@ -1,0 +1,12 @@
+Go drivers (main 0dd7db07 vs D1413), child CPU seconds, interleaved rounds, load 13-25 during runs.
+small = 40 small docs, book12 = benchbook 12, shaped = the image/shape document rendered 5 times.
+run 1 (5 rounds): small: before min 1.070 med 1.120 | after min 1.116 med 1.163
+run 1 (5 rounds): book12: before min 0.663 med 0.722 | after min 0.711 med 0.731
+run 1 (5 rounds): shaped: before min 0.125 med 0.132 | after min 0.467 med 0.490
+run 2 (5 rounds): small: before min 1.029 med 1.041 | after min 1.062 med 1.094
+run 2 (5 rounds): book12: before min 0.670 med 0.691 | after min 0.658 med 0.672
+run 2 (5 rounds): shaped: before min 0.116 med 0.133 | after min 0.426 med 0.451
+run 3 (10 rounds): small: before min 1.004 med 1.057 | after min 1.020 med 1.058
+"shaped" was wrapping margin boxes before (url(), shape(), round and four-value
+positions unread); after, two 100px PNGs are decoded per render through
+ic-image-row (which deflates the planes) and fr-decode (which inflates them).

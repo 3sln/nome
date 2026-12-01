@@ -2836,6 +2836,26 @@ func (p *Projection) PageOf(box int32) int32 {
 	return port.CellsAt(p.state, box)
 }
 
+// shapePictures is `pj-float-shapes`' `skeys` and `spics` (D1413): each
+// element's fetched `shape-outside` picture as emission binds pictures --
+// its kind, bytes and vector source -- in element order. Kin decodes it.
+func (d *Document) shapePictures() (*port.Cells, [][]byte) {
+	keys := port.NewCells()
+	var pics [][]byte
+	prop := projloop.PjShapeProp()
+	for _, k := range sortedImgKeys(d.cssImages) {
+		im := d.cssImages[k]
+		if k.prop != prop || k.n != 0 || k.pseudo != 0 || im == nil {
+			continue
+		}
+		vector := port.NewBytes()
+		resolveplan.RpVector(im.Info, vector)
+		port.CellsPush(keys, k.el)
+		pics = append(pics, []byte(im.Kind), im.Bytes, vector.V)
+	}
+	return keys, pics
+}
+
 // Emit is SPEC §8's `emit(projection) → bytes`: a projection as a PDF file.
 //
 // Emission is kin's (HK.4); hosts bind the requested picture bytes and tables.
@@ -3013,12 +3033,13 @@ func (e *Engine) projectOnce(d *Document, m Medium) *Projection {
 	texts, runs, uni := port.NewCells(), port.NewCells(), port.NewCells()
 	out, info := port.NewCells(), port.NewCells()
 	imgs := d.imageTable()
+	skeys, spics := d.shapePictures()
 	projloop.PjProject(d.boxes, d.boxKids, d.Nodes, d.Attrs, d.Text, t, r, sz, l,
 		d.wmTable(), imgs, faces, fdesc, fspan, facts, model, brk,
 		names, gtext, d.autoBlock, d.linkRows, frags,
 		placed, windows, texts, runs, uni, out, info, d.cw[8], d.cdt, d.cw[3],
 		d.cw[4], d.pgen, d.pimg, d.gcx, d.style, d.styleIndex, d.cnames, d.ctext, geo, rootBox, m.Inline, m.FirstRoom, m.NextRoom, m.Mode, m.Dir, d.cfg.RootFontSize,
-		d.utShare[1], d.cfg.ViewportWidth, d.cfg.ViewportHeight, d.vp, d.cssImageTable())
+		d.utShare[1], d.cfg.ViewportWidth, d.cfg.ViewportHeight, d.vp, d.cssImageTable(), skeys, spics)
 	p := &Projection{
 		medium:    m,
 		svg:       port.NewCells(),

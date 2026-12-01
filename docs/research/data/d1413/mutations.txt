@@ -1,0 +1,12 @@
+smooth cubic reflects a quadratic (bb exclusion): RED -- exclusion: 79407 of 80098 (99.1%); a curved shape swept by 0 over [173, 813] is 637..5981, wider than the sweep 640.00..5781.07 by more than 170
+from end read as from start (bb exclusion): RED -- exclusion: 79845 of 80098 (99.7%); a curved shape swept by 0 over [2837, 3477] is true 637..6029, the sweep 640.00..6033.42
+cw drawn as ccw (bb exclusion): RED -- exclusion: 79510 of 79612 (99.9%); a curved shape swept by 0 over [3873, 3874] is true 5767..6047, the sweep 640.38..6044.43
+a pixel row closed at its top (bb exclusion): RED -- exclusion: 80127 of 80142 (100.0%); an image over [0, 640] is true 1280..3200, its pixels false 0..0 (after the gate gained bands aligned to a row; first run SURVIVED)
+image columns scaled by the height (bb exclusion): RED -- exclusion: 80097 of 80098 (100.0%); a stretched image's second row is not 704..1664: 320..1664
+polygon round unclamped (bb exclusion): RED -- exclusion: 78440 of 80098 (97.9%); a rounded concave polygon swept by 0 over [1394, 2034] is true 636..3423, the sweep 640.00..3427.59
+polygon round turns the wrong way (bb exclusion): RED -- exclusion: 78012 of 79758 (97.8%); a rounded triangle swept by 0 over [-604, 36] is true 1275..3314, the sweep 978.75..3610.82
+long side foot not tested (bb exclusion): RED -- exclusion: 78441 of 80098 (97.9%); a concave polygon swept over [-604, 36] is 428..864, wider than the sweep 428.38..851.62 by more than 2
+m len from a ceiled length (bb exclusion): RED -- exclusion: 80094 of 80098 (100.0%); a curved path swept by 500 over [-493, 147] is 537..4122, wider than the sweep 556.63..4046.86 by more than 64
+far-side offset added (bb exclusion): RED -- exclusion: 80097 of 80098 (100.0%); parsing `circle(at right 10% bottom 1px)`: got [7 2 3 0 7 1 0 0 7040 0 6400 -64], want [7 2 3 0 7 1 0 0 5760 0 6400 -64]
+clip round radii of the rectangle again (bb engine): RED -- engine: 5132 of 5133 (100.0%); HTML clip-path: inset() round percentages are of the reference box
+threshold met counts (bb engine): RED -- engine: 5131 of 5133 (100.0%); shape-outside: url() is the image's alpha past the threshold

@@ -1621,6 +1621,8 @@ WELL_KNOWN += ["image-orientation"]
 # `nome.htmlmask`; `mask`, which §7.9 says resets all six (`nome.shorthand`).
 WELL_KNOWN += ["mask", "mask-border-source", "mask-border-slice", "mask-border-width",
                "mask-border-outset", "mask-border-repeat", "mask-border-mode"]
+# D1413: css-shapes-1 §6.2, read by `nome.projloop` for an image shape.
+WELL_KNOWN += ["shape-image-threshold"]
 for n in WELL_KNOWN:
     assert n in index, n
 known = "\n".join(

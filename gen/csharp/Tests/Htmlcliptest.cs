@@ -59,4 +59,11 @@ public static class Htmlcliptest {
         nome.Port.AssertEq(ClipValid(nome.Port.TextBlob("polygon(0 0,100% 0,0 100%)")), Values.VrValid(), "whole prefix omitted");
         nome.Port.AssertEq(ClipValid(nome.Port.TextBlob("polygon(evenodd 0 0,100% 0,0 100%)")), Values.VrInvalid(), "supplied prefix requires separator");
     }
+    [Xunit.Fact]
+    public static void TestHtmlClipRoundPercentagesAreOfTheReferenceBox() {
+        nome.Port.Cells p = nome.Port.NewCells();
+        nome.Port.AssertEq(Shape(nome.Port.TextBlob("inset(0 30px 0 0 round 10%)"), p), 0, "nonzero");
+        nome.Port.AssertEq(nome.Port.CellsAt(p, 2), 28672, "28px: 10% of the 80px reference box");
+        nome.Port.AssertEq(nome.Port.CellsAt(p, 3), 20480, "the top edge");
+    }
 }

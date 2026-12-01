@@ -29,18 +29,18 @@ import (
 	"nome/vectorpath"
 )
 
-var hcWords [90]int32 = [90]int32{
+var hcWords [95]int32 = [95]int32{
 	110, 111, 110, 101, 99, 111, 110, 116, 101, 110, 116, 45, 98, 111, 120, 112,
 	97, 100, 100, 105, 110, 103, 45, 98, 111, 120, 98, 111, 114, 100, 101, 114,
 	45, 98, 111, 120, 109, 97, 114, 103, 105, 110, 45, 98, 111, 120, 102, 105,
 	108, 108, 45, 98, 111, 120, 115, 116, 114, 111, 107, 101, 45, 98, 111, 120,
 	118, 105, 101, 119, 45, 98, 111, 120, 112, 97, 116, 104, 101, 118, 101, 110,
-	111, 100, 100, 114, 111, 117, 110, 100, 97, 116,
+	111, 100, 100, 114, 111, 117, 110, 100, 97, 116, 115, 104, 97, 112, 101,
 }
 
-var hcRows [24]int32 = [24]int32{
+var hcRows [26]int32 = [26]int32{
 	0, 4, 4, 11, 15, 11, 26, 10, 36, 10, 46, 8, 54, 10, 64, 8,
-	72, 4, 76, 7, 83, 5, 88, 2,
+	72, 4, 76, 7, 83, 5, 88, 2, 90, 5,
 }
 
 func HcIs(t []byte, from int32, to int32, word int32) int32 {
@@ -125,7 +125,7 @@ func hcZeroRadii(radii *port.Cells) int32 {
 	return 0
 }
 
-func hcCorners(t []byte, toks *port.Cells, from int32, end int32, w int32, h int32, ctx *port.Cells, radii *port.Cells) int32 {
+func hcCorners(t []byte, toks *port.Cells, from int32, end int32, rw int32, rh int32, w int32, h int32, ctx *port.Cells, radii *port.Cells) int32 {
 	var args *port.Cells = port.NewCells()
 	var prog *port.Cells = port.NewCells()
 	var ops *port.Cells = port.NewCells()
@@ -180,9 +180,9 @@ func hcCorners(t []byte, toks *port.Cells, from int32, end int32, w int32, h int
 			iy = nx + iy
 		}
 		port.CellsPush(raw, 0)
-		port.CellsPush(raw, hcPair(args, ix*2, w))
+		port.CellsPush(raw, hcPair(args, ix*2, rw))
 		port.CellsPush(raw, 0)
-		port.CellsPush(raw, hcPair(args, iy*2, h))
+		port.CellsPush(raw, hcPair(args, iy*2, rh))
 		c += 1
 	}
 	radius.RdUsed(radii, raw, w, h)
@@ -219,6 +219,22 @@ func hcPositionFour(t []byte, from int32, to int32, context *port.Cells, w int32
 		a += 1
 	}
 	return 1
+}
+
+func hcOffset(path *port.Cells, bx int32, by int32) int32 {
+	pathV := path.V
+	var cursor int32 = 0
+	for cursor < int32(len(pathV)) {
+		var n int32 = pathV[cursor+1]
+		var k int32 = 0
+		for k < n {
+			pathV[cursor+2+k] = (bx + pathV[cursor+2+k])
+			pathV[cursor+3+k] = (by + pathV[cursor+3+k])
+			k += 2
+		}
+		cursor = cursor + 2 + n
+	}
+	return 0
 }
 
 func HcShape(t []byte, from int32, to int32, ctx0 *port.Cells, x int32, y int32, w int32, h int32, edges *port.Cells, boxRadii *port.Cells, path *port.Cells) int32 {
@@ -344,18 +360,22 @@ func HcShape(t []byte, from int32, to int32, ctx0 *port.Cells, x int32, y int32,
 		if svgpath.SpPrefix(port.BytesBlob(raw), path, 64) == 0 {
 			return -1
 		}
-		var cursor int32 = 0
-		for cursor < port.CellsLen(path) {
-			var n int32 = port.CellsAt(path, cursor+1)
-			var k int32 = 0
-			for k < n {
-				port.CellsSet(path, cursor+2+k, bx+port.CellsAt(path, cursor+2+k))
-				port.CellsSet(path, cursor+3+k, by+port.CellsAt(path, cursor+3+k))
-				k += 2
-			}
-			cursor = cursor + 2 + n
-		}
+		hcOffset(path, bx, by)
 		return rule
+	}
+	if HcIs(t, port.CellsAt(toks, functionAt+1), (port.CellsAt(toks, functionAt+1)+port.CellsAt(toks, functionAt+2))-1, 12) == 1 {
+		var tape *port.Cells = port.NewCells()
+		var nt int32 = port.CellsLen(fnToks) / 3
+		if exclusion.ExShapeArgs(t, fnToks, 1, nt-1, ctx, prog, ops, stack, tape) == 0 {
+			return -1
+		}
+		var ntape int32 = port.CellsLen(tape)
+		if exclusion.ExShapeOps(tape, 0, ntape, bw, bh, 64, path) == 0 {
+			port.CellsDrop(path, 0)
+			return -1
+		}
+		hcOffset(path, bx, by)
+		return port.CellsAt(tape, 0)
 	}
 	var token int32 = 0
 	var replaced int32 = 0
@@ -386,7 +406,7 @@ func HcShape(t []byte, from int32, to int32, ctx0 *port.Cells, x int32, y int32,
 			var a int32 = port.CellsAt(fnToks, (j*3)+1)
 			var n int32 = port.CellsAt(fnToks, (j*3)+2)
 			if HcIs(t, a, a+n, 10) == 1 {
-				hcCorners(t, fnToks, j+1, end, port.CellsAt(geo, 2), port.CellsAt(geo, 3), ctx, radii)
+				hcCorners(t, fnToks, j+1, end, bw, bh, port.CellsAt(geo, 2), port.CellsAt(geo, 3), ctx, radii)
 			}
 			j += 1
 		}
@@ -470,6 +490,28 @@ func HcShape(t []byte, from int32, to int32, ctx0 *port.Cells, x int32, y int32,
 			j += 4
 		}
 		vectorpath.VpClose(path)
+	}
+	if which == 8 {
+		var pts *port.Cells = port.NewCells()
+		var j int32 = 6
+		var k int32 = 0
+		for k < port.CellsLen(fnToks) {
+			var a int32 = port.CellsAt(fnToks, k+1)
+			var n int32 = port.CellsAt(fnToks, k+2)
+			if HcIs(t, a, a+n, 9) == 1 {
+				rule = 1
+			}
+			k += 3
+		}
+		for j < port.CellsLen(shape) {
+			port.CellsPush(pts, bx+hcPair(shape, j, bw))
+			port.CellsPush(pts, by+hcPair(shape, j+2, bh))
+			j += 4
+		}
+		if exclusion.ExRoundPolygonOps(pts, port.CellsAt(shape, 5)*16, 64, path) == 0 {
+			port.CellsDrop(path, 0)
+			exclusion.ExRoundPolygonOps(pts, 0, 64, path)
+		}
 	}
 	return rule
 }

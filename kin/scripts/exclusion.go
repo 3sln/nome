@@ -959,6 +959,17 @@ func main() {
 		}
 		sweep := func(what string, edge [][2]float64, m int32, tight float64) {
 			prep()
+			// A FLATTENED CURVE IS READ `s` ROWS WIDER (D1410's slack, geo's
+			// first cell), so a band within `s` of the curve may answer: the
+			// oracle counts those points too (D1413, a rounded corner's top).
+			// AN IMAGE IS PIXEL AREAS, open, so its sweep is the points
+			// nearer than `m` and a band exactly `m` away does not reach it.
+			open := exclusion.ExRecAt(rec, 0, exclusion.ExRecFn()) == exclusion.ExFnImage()
+			slack := 0.0
+			if fn := exclusion.ExRecAt(rec, 0, exclusion.ExRecFn()); fn == exclusion.ExFnPath() ||
+				fn == exclusion.ExFnShape() || fn == exclusion.ExFnRoundPolygon() {
+				slack = float64(port.CellsAt(geo, 0))
+			}
 			for from := int32(-900); from <= 7300; from += 37 {
 				for _, h := range []int32{1, 64, 640} {
 					to := from + h
@@ -981,7 +992,11 @@ func main() {
 					for _, q := range edge {
 						y := math.Min(math.Max(q[1], float64(from)), float64(to))
 						d := math.Abs(y - q[1])
-						if d > float64(m) {
+						if d > float64(m)+slack {
+							continue
+						}
+						if d > float64(m) || (open && d == float64(m) && m > 0) {
+							edgeNear = true
 							continue
 						}
 						if d > float64(m)-1.5 {
@@ -1132,7 +1147,8 @@ func main() {
 				port.CellsDrop(rec, 0)
 				says(exclusion.ExParseOutside(rec, port.NewCells(), port.NewCells(), port.NewCells(),
 					ctx, b, toks, 1, m) == 1, "the curved path was not read")
-				sweep(fmt.Sprint("a curved path swept by ", m), edge, m, 120)
+				// 104 at D1410, 43 since D1413 ceiled `m len` once: held at 64
+				sweep(fmt.Sprint("a curved path swept by ", m), edge, m, 64)
 			}
 			says(port.CellsAt(geo, 0) > 0 && port.CellsAt(geo, 0) <= 4,
 				fmt.Sprint("a curved path's slack is not a few units: ", port.CellsAt(geo, 0)))
@@ -1154,6 +1170,231 @@ func main() {
 				says(ok == pok && lo == plo && hi == phi,
 					fmt.Sprintf("a path of lines over [%d, %d] is %v %d..%d, its polygon %v %d..%d", from, from+640, ok, lo, hi, pok, plo, phi))
 			}
+			port.CellsDrop(geo, 0)
+		}
+		// shape() (D1413): ONE READER for clip-path and shape-outside, its
+		// tape resolved against the reference box in `ex-rec-prepare` and
+		// flattened as a path is. A shape of lines -- percentages, a `by`, an
+		// `hline` -- is the polygon exactly, band by band; a curved one is held
+		// to its own curve sampled here from css-shapes-1 §3.1's sentences: a
+		// quadratic `curve`, then a `smooth` cubic whose first control point
+		// is its START (the previous command was a quadratic, and SVG's `S`
+		// reflects only a cubic's) and whose second is `from end`, then a `cw`
+		// arc of 40% 30% whose endpoints are a diameter apart (so its centre is
+		// their midpoint and `cw` from 3 o'clock runs through 6), then a
+		// `vline`.
+		{
+			sctx := port.NewCells()
+			cssvalues.CtxFill(sctx, 1024, 1024, 0, 0, 0, 0, 51200, 38400, 0)
+			sparse := func(src string, m int32) bool {
+				b := []byte(src)
+				toks := port.NewCells()
+				csstokens.CssTokenize(toks, b)
+				port.CellsDrop(rec, 0)
+				return exclusion.ExParseOutside(rec, port.NewCells(), port.NewCells(), port.NewCells(),
+					sctx, b, toks, 1, m) == 1
+			}
+			for _, src := range []string{
+				"shape(from 0 0, hline to 100%, line by -100% 100%, close)",
+				"shape(nonzero from left top, line to right top, line to left bottom)",
+			} {
+				for from := int32(-700); from <= 7100; from += 97 {
+					says(sparse(src, 0), "a shape of lines was not read: "+src)
+					prep()
+					lo, hi, ok := span(from, from+640)
+					says(port.CellsAt(geo, 0) == 0, "a shape of whole-unit lines has slack: "+src)
+					head(exclusion.ExFnPolygon(), exclusion.ExRefMargin(), 0, 0, 0, 0, 0, 0, 6400, 0, 0, 0, 0, 0, 6400)
+					port.CellsDrop(geo, 0)
+					plo, phi, pok := span(from, from+640)
+					says(ok == pok && lo == plo && hi == phi,
+						fmt.Sprintf("%s over [%d, %d] is %v %d..%d, its polygon %v %d..%d", src, from, from+640, ok, lo, hi, pok, plo, phi))
+				}
+			}
+			var edge [][2]float64
+			add := func(f func(t float64) (float64, float64)) {
+				for k := 0; k <= 20000; k++ {
+					x, y := f(float64(k) / 20000)
+					edge = append(edge, [2]float64{x * 64, y * 64})
+				}
+			}
+			add(func(t float64) (float64, float64) {
+				u := 1 - t
+				return u*u*10 + 2*u*t*50 + t*t*90, u*u*10 + 2*u*t*-20 + t*t*10
+			})
+			add(func(t float64) (float64, float64) {
+				u := 1 - t
+				return u*u*u*90 + 3*u*u*t*90 + 3*u*t*t*100 + t*t*t*90, u*u*u*10 + 3*u*u*t*10 + 3*u*t*t*90 + t*t*t*60
+			})
+			add(func(t float64) (float64, float64) {
+				a := t * math.Pi
+				return 50 + 40*math.Cos(a), 60 + 30*math.Sin(a)
+			})
+			add(func(t float64) (float64, float64) { return 10, 60 - 50*t })
+			src := "shape(from 10% 10%, curve to 90% 10% with 50% -20%, smooth by 0 50% with 10% 30% from end, arc to 10% 60% of 40% 30% cw, vline to 10%)"
+			// The arc's bottom is a horizontal tangent of curvature radius
+			// 40^2/30 px (3413 LU), so a band read `s` = 4 rows wider may
+			// overstate by sqrt(2 r s) = 165 LU (SPEC §2.2.1's bound for a
+			// path, the same flattening); the gate holds 170.
+			for _, m := range []int32{0, 500} {
+				says(sparse(src, m), "the curved shape was not read")
+				sweep(fmt.Sprint("a curved shape swept by ", m), edge, m, 170)
+			}
+			says(port.CellsAt(geo, 0) > 0 && port.CellsAt(geo, 0) <= 4,
+				fmt.Sprint("a curved shape's slack is not a few units: ", port.CellsAt(geo, 0)))
+			// AND A COMMAND IT REFUSES leaves no record: the float wraps its
+			// margin box, as for a value it does not read.
+			for _, bad := range []string{
+				"shape(from 0 0 line to 1px 1px)", "shape(from 0 0, line 1px 1px)",
+				"shape(from 0 0, curve to 1px 1px)", "shape(from 0 0, smooth by 1px 1px with 0 0 / 1px 1px)",
+				"shape(from 0 0, arc to 1px 1px cw)", "shape(from 0 0, arc to 1px 1px of 1px cw ccw)",
+				"shape(from 0 0, hline to top)", "shape(from 0 0, close 1px)", "shape(from 0 0,)",
+				"shape(0 0, line to 1px 1px)", "shape(from 0 0, curve by 1px 1px with left top)",
+			} {
+				says(!sparse(bad, 0), "a shape the grammar refuses was read: "+bad)
+			}
+			port.CellsDrop(geo, 0)
+		}
+		// polygon(round r, ...) (D1413): each vertex's corner the circle
+		// css-shapes-1 §3.1 describes -- centred on the bisector, tangent to
+		// both sides, its tangent distance `r / tan(angle/2)` clamped to half
+		// the shorter side -- computed here in floating point from those
+		// sentences, and the band held to it as a path's is.
+		{
+			rpoly := func(poly [][2]float64, r float64) (edge [][2]float64) {
+				n := len(poly)
+				type corner struct{ a, b, c [2]float64; rad, a0, a1 float64 }
+				var cs []corner
+				for i := range poly {
+					p, v, q := poly[(i+n-1)%n], poly[i], poly[(i+1)%n]
+					ux, uy := p[0]-v[0], p[1]-v[1]
+					wx, wy := q[0]-v[0], q[1]-v[1]
+					lu, lw := math.Hypot(ux, uy), math.Hypot(wx, wy)
+					ang := math.Acos((ux*wx + uy*wy) / (lu * lw))
+					t := math.Min(r/math.Tan(ang/2), math.Min(lu, lw)/2)
+					rad := t * math.Tan(ang/2)
+					a := [2]float64{v[0] + ux/lu*t, v[1] + uy/lu*t}
+					b := [2]float64{v[0] + wx/lw*t, v[1] + wy/lw*t}
+					bx, by := ux/lu+wx/lw, uy/lu+wy/lw
+					bl := math.Hypot(bx, by)
+					d := rad / math.Sin(ang/2)
+					c := [2]float64{v[0] + bx/bl*d, v[1] + by/bl*d}
+					cs = append(cs, corner{a, b, c, rad, math.Atan2(a[1]-c[1], a[0]-c[0]), math.Atan2(b[1]-c[1], b[0]-c[0])})
+				}
+				for i, k := range cs {
+					// the short way round from a to b
+					da := k.a1 - k.a0
+					for da > math.Pi {
+						da -= 2 * math.Pi
+					}
+					for da < -math.Pi {
+						da += 2 * math.Pi
+					}
+					for j := 0; j <= 4000; j++ {
+						t := k.a0 + da*float64(j)/4000
+						edge = append(edge, [2]float64{k.c[0] + k.rad*math.Cos(t), k.c[1] + k.rad*math.Sin(t)})
+					}
+					nx := cs[(i+1)%n].a
+					for j := 0; j <= 4000; j++ {
+						f := float64(j) / 4000
+						edge = append(edge, [2]float64{k.b[0] + (nx[0]-k.b[0])*f, k.b[1] + (nx[1]-k.b[1])*f})
+					}
+				}
+				return
+			}
+			for _, c := range []struct {
+				what string
+				poly [][2]float64
+				r    int32
+			}{
+				{"a rounded triangle", [][2]float64{{0, 0}, {6400, 0}, {0, 6400}}, 1280},
+				{"a rounded concave polygon", [][2]float64{{640, 640}, {5760, 3200}, {2560, 3200}, {5760, 5760}, {640, 5760}}, 640},
+				{"a polygon rounded past its sides", [][2]float64{{1000, 500}, {5000, 1500}, {3000, 6000}}, 64000},
+			} {
+				var vals []int32
+				vals = append(vals, c.r)
+				for _, v := range c.poly {
+					vals = append(vals, 0, int32(v[0]), 0, int32(v[1]))
+				}
+				for _, m := range []int32{0, 300} {
+					head(exclusion.ExFnRoundPolygon(), exclusion.ExRefMargin(), m, vals...)
+					// its arcs flattened as a path's are: SPEC §2.2.1's
+					// sqrt(2 r s) near a horizontal tangent, held at 120
+					sweep(fmt.Sprint(c.what, " swept by ", m), rpoly(c.poly, float64(c.r)), m, 120)
+				}
+			}
+		}
+		// AN IMAGE (§4, D1413): rows of first and one-past-last pixels past
+		// the threshold, stretched over the reference box. The oracle is the
+		// union of the pixel AREAS, so a band reaches a row only through its
+		// open interior: a 10 by 10 picture over 6400, each pixel 640.
+		{
+			rows := [][2]int32{{-1, -1}, {2, 5}, {2, 5}, {0, 10}, {7, 8}, {-1, -1}, {3, 4}, {3, 9}, {1, 2}, {-1, -1}}
+			var vals []int32
+			vals = append(vals, 10, 10)
+			var edge [][2]float64
+			for y, r := range rows {
+				vals = append(vals, r[0], r[1])
+				if r[0] < 0 {
+					continue
+				}
+				x0, x1, y0, y1 := float64(r[0])*640, float64(r[1])*640, float64(y)*640, float64(y+1)*640
+				for _, e := range [][4]float64{{x0, y0, x1, y0}, {x1, y0, x1, y1}, {x1, y1, x0, y1}, {x0, y1, x0, y0}} {
+					for k := 0; k <= 800; k++ {
+						f := float64(k) / 800
+						edge = append(edge, [2]float64{e[0] + (e[2]-e[0])*f, e[1] + (e[3]-e[1])*f})
+					}
+				}
+			}
+			head(exclusion.ExFnImage(), exclusion.ExRefMargin(), 0, vals...)
+			prep()
+			// the bands a walk of 53 misses: each ENDING where a row begins,
+			// which the open interior keeps out, and each starting there
+			var bands [][2]int32
+			for from := int32(-700); from <= 7100; from += 53 {
+				for _, h := range []int32{0, 1, 64, 640, 1280} {
+					bands = append(bands, [2]int32{from, from + h})
+				}
+			}
+			for y := int32(0); y <= 10; y++ {
+				bands = append(bands, [2]int32{y*640 - 640, y * 640}, [2]int32{y*640 - 1, y * 640},
+					[2]int32{y * 640, y*640 + 640}, [2]int32{y * 640, y * 640})
+			}
+			for _, band := range bands {
+				{
+					from, to := band[0], band[1]
+					lo, hi, ok := span(from, to)
+					var wlo, whi int32
+					wok := false
+					for y, r := range rows {
+						y0, y1 := int32(y)*640, int32(y+1)*640
+						if r[0] < 0 || !(from < y1 && (to > y0 || (to == from && to == y0))) {
+							continue
+						}
+						if !wok || r[0]*640 < wlo {
+							wlo = r[0] * 640
+						}
+						if !wok || r[1]*640 > whi {
+							whi = r[1] * 640
+						}
+						wok = true
+					}
+					says(ok == wok && (!ok || (lo == wlo && hi == whi)),
+						fmt.Sprintf("an image over [%d, %d] is %v %d..%d, its pixels %v %d..%d", from, to, ok, lo, hi, wok, wlo, whi))
+				}
+			}
+			for _, m := range []int32{1, 333, 640} {
+				head(exclusion.ExFnImage(), exclusion.ExRefMargin(), m, vals...)
+				sweep(fmt.Sprint("an image swept by ", m), edge, m, 2)
+			}
+			// AND STRETCHED: the same picture over a 3200 by 1280 box at (64,
+			// 128) -- pixel x 3 of 10 begins at 64 + 960, row 1 at 128 + 128.
+			head(exclusion.ExFnImage(), exclusion.ExRefMargin(), 0, vals...)
+			exclusion.ExRecPrepare(rec, 0, 64, 128, 3200, 1280, 3200, 1280, frame, geo)
+			says(exclusion.ExRecSpan(rec, 0, geo, 64, 128, 3200, 1280, 128+128, 128+256, 1) == 64+640 &&
+				exclusion.ExRecSpan(rec, 0, geo, 64, 128, 3200, 1280, 128+128, 128+256, 2) == 64+1600,
+				fmt.Sprint("a stretched image's second row is not 704..1664: ",
+					exclusion.ExRecSpan(rec, 0, geo, 64, 128, 3200, 1280, 128+128, 128+256, 1), "..",
+					exclusion.ExRecSpan(rec, 0, geo, 64, 128, 3200, 1280, 128+128, 128+256, 2)))
 			port.CellsDrop(geo, 0)
 		}
 		// A BOX VALUE'S RADII UNDER EACH REFERENCE BOX (§5, D1410): a border
@@ -1303,6 +1544,7 @@ func main() {
 		C, E, I, P, B := exclusion.ExFnCircle(), exclusion.ExFnEllipse(),
 			exclusion.ExFnInset(), exclusion.ExFnPolygon(), exclusion.ExFnBox()
 		PT := exclusion.ExFnPath()
+		RP, SH := exclusion.ExFnRoundPolygon(), exclusion.ExFnShape()
 		M, BO, PA, CO := exclusion.ExRefMargin(), exclusion.ExRefBorder(),
 			exclusion.ExRefPadding(), exclusion.ExRefContent()
 		L, CL, FA := exclusion.ExRadiusLength(), exclusion.ExRadiusClosest(),
@@ -1364,6 +1606,25 @@ func main() {
 			{"rect(1px 2px 3px)", 0, nil},
 			{"xywh(auto 2px 3px 4px)", 0, nil},
 			{"circle(red)", 0, nil},
+			// D1413: a FOUR-value <position> (css-values-4: two edges, each
+			// with its offset; three values are background-position's alone)
+			{"circle(at right 10% bottom 1px)", 0, []int32{7, C, M, 0, 7, CL, 0, 0, 5760, 0, 6400, -64}},
+			{"circle(at top 1px left 2px)", 0, []int32{7, C, M, 0, 7, CL, 0, 0, 0, 128, 0, 64}},
+			{"circle(at left 1px center)", 0, nil},
+			{"circle(at center 1px top 2px)", 0, nil},
+			{"circle(at left 1px right 2px)", 0, nil},
+			{"circle(at left 1px top 2px 3px)", 0, nil},
+			// polygon()'s `round <length>` (D1413): the radius first, then the
+			// vertices; `round 0` is the polygon; a percentage is no <length>.
+			{"polygon(round 2px, 0 0, 1px 1px)", 0, []int32{7, RP, M, 0, 9, 128, 0, 0, 0, 0, 0, 64, 0, 64}},
+			{"polygon(evenodd round 2px, 0 0, 1px 1px)", 0, []int32{7, RP, M, 0, 9, 128, 0, 0, 0, 0, 0, 64, 0, 64}},
+			{"polygon(round 0px, 0 0, 1px 1px)", 0, []int32{7, P, M, 0, 8, 0, 0, 0, 0, 0, 64, 0, 64}},
+			{"polygon(round 10%, 0 0, 1px 1px)", 0, nil},
+			{"polygon(round 2px 0 0, 1px 1px)", 0, nil},
+			{"polygon(round -2px, 0 0, 1px 1px)", 0, nil},
+			{"polygon(round evenodd, 0 0, 1px 1px)", 0, nil},
+			// and shape(): its tape, the rule then a command a stride
+			{"shape(from 1px 2px, close)", 0, append(append([]int32{7, SH, M, 0, 1 + 2*17, 0, 0, 0, 0, 64, 0, 128}, make([]int32, 11)...), append([]int32{2}, make([]int32, 16)...)...)},
 		} {
 			got := parse(c.src, c.margin)
 			says(fmt.Sprint(got) == fmt.Sprint(c.want),

@@ -62,3 +62,10 @@ fn test_html_clip_polygon_keeps_comma_with_any_present_optional_prefix() {
     crate::port::assert_eq(clip_valid(&crate::port::text_blob("polygon(0 0,100% 0,0 100%)")[..]), vr_valid(), "whole prefix omitted");
     crate::port::assert_eq(clip_valid(&crate::port::text_blob("polygon(evenodd 0 0,100% 0,0 100%)")[..]), vr_invalid(), "supplied prefix requires separator");
 }
+#[test]
+fn test_html_clip_round_percentages_are_of_the_reference_box() {
+    let p: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::assert_eq(shape(&crate::port::text_blob("inset(0 30px 0 0 round 10%)")[..], p), 0, "nonzero");
+    crate::port::assert_eq(crate::port::cells_at(p, 2), 28672, "28px: 10% of the 80px reference box");
+    crate::port::assert_eq(crate::port::cells_at(p, 3), 20480, "the top edge");
+}

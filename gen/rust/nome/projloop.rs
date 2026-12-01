@@ -8,6 +8,7 @@ use crate::nome::cascadeloop::*;
 use crate::nome::csstokens::*;
 use crate::nome::cssvalues::*;
 use crate::nome::exclusion::*;
+use crate::nome::filterraster::*;
 use crate::nome::flowpage::*;
 use crate::nome::footarea::*;
 use crate::nome::footflow::*;
@@ -16,6 +17,7 @@ use crate::nome::footpara::*;
 use crate::nome::footpayload::*;
 use crate::nome::formlayout::*;
 use crate::nome::fragment::*;
+use crate::nome::imagecodec::*;
 use crate::nome::inlinerect::*;
 use crate::nome::intrinsic::*;
 use crate::nome::layoutbreak::*;
@@ -26,6 +28,8 @@ use crate::nome::modelmeta::*;
 use crate::nome::pagectx::*;
 use crate::nome::pageref::*;
 use crate::nome::pagesize::*;
+use crate::nome::pdfdl::*;
+use crate::nome::pngread::*;
 use crate::nome::props::*;
 use crate::nome::round::*;
 use crate::nome::settle::*;
@@ -552,7 +556,118 @@ pub(crate) fn pj_shape_radii(t: &[u8], rows: &mut crate::port::Cells, sizes: &mu
     crate::port::cells_set(out, start + ex_rec_count(), crate::port::cells_at(out, start + ex_rec_count()) + 16);
     return 0;
 }
-pub fn pj_float_shapes(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, model: &mut crate::port::Cells, style: &mut crate::port::Cells, sindex: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, mut out: &mut crate::port::Cells) -> i32 {
+pub fn pj_shape_prop() -> i32 {
+    // The property whose fetched picture a host binds into `spics`
+    // (D1413): `shape-outside`, key `n` 0 of the element itself.
+    return prop_shape_outside();
+}
+pub(crate) fn pj_threshold(v: &mut Vec<u8>) -> i32 {
+    // A computed `shape-image-threshold` (§6.2, an `<opacity-value>`
+    // clamped to [0, 1]) at a million: a number, or a percentage of
+    // one. Its initial value, 0.0, for anything else.
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut k: i32 = 0;
+    let mut got: i32 = 0;
+    css_tokenize(toks, &(v)[..]);
+    while k < crate::port::cells_len(toks) {
+        let kind: i32 = crate::port::cells_at(toks, k);
+        if kind == ct_number() {
+            got = number_value(&(v)[..], crate::port::cells_at(toks, k + 1), crate::port::cells_at(toks, k + 2));
+        }
+        if kind == ct_percentage() {
+            got = number_value(&(v)[..], crate::port::cells_at(toks, k + 1), crate::port::cells_at(toks, k + 2) - 1) / 100;
+        }
+        k += 3;
+    }
+    if got < 0 {
+        return 0;
+    }
+    if got > 1000000 {
+        return 1000000;
+    }
+    return got;
+}
+pub(crate) fn pj_shape_image(kind: &[u8], b: &[u8], vector: &[u8], threshold: i32, mut dims: &mut crate::port::Cells, mut rows: &mut crate::port::Cells) -> i32 {
+    // §4's picture for a shape (D1413), decoded by the codecs paint
+    // uses (`ic-image-row`, EXIF orientation applied, a GIF's first
+    // frame) and thresholded: `dims` its width and height and `rows`
+    // each row's first pixel whose alpha is GREATER than the
+    // threshold and one past its last, -1 -1 for none -- what
+    // `ex-push-image` records. Answers 1, or nought for a picture this
+    // does not read -- SVG, a JPEG 2000 with an opacity channel, or
+    // one past `fr-decode`'s size -- which wraps the margin box, as a
+    // value not read does. A JPEG has no alpha: every pixel is opaque.
+    let data: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let row: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let raw: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let alpha: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let info: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    ic_image_row(kind, b, vector, data, row);
+    if crate::port::cells_len(row) < 13 {
+        return 0;
+    }
+    let k: i32 = crate::port::cells_at(row, 6);
+    let mut w: i32 = crate::port::cells_at(row, 2);
+    let mut h: i32 = crate::port::cells_at(row, 3);
+    let mut opaque: i32 = 0;
+    let mut y: i32 = 0;
+    if (w <= 0) || (h <= 0) {
+        return 0;
+    }
+    if k == pd_kind_jpeg() {
+        opaque = 1;
+        if crate::port::cells_at(row, 12) >= 5 {
+            w = crate::port::cells_at(row, 3);
+            h = crate::port::cells_at(row, 2);
+        }
+    }
+    if k == pd_kind_jpx() {
+        if crate::port::cells_at(row, 12) == 1 {
+            return 0;
+        }
+        opaque = 1;
+    }
+    if opaque == 0 {
+        if (k != pd_kind_samples()) && (k != pd_kind_decoded()) {
+            return 0;
+        }
+        if fr_decode(0, data, row, raw, alpha, info) < 0 {
+            return 0;
+        }
+        if crate::port::cells_len(alpha) == 0 {
+            opaque = 1;
+        }
+    }
+    crate::port::cells_push(dims, w);
+    crate::port::cells_push(dims, h);
+    while y < h {
+        let mut lo: i32 = -1;
+        let mut hi: i32 = -1;
+        let mut x: i32 = 0;
+        if opaque == 1 {
+            if threshold < 1000000 {
+                lo = 0;
+                hi = w;
+            }
+        } else {
+            while x < w {
+                let a: i32 = pr_scale(pr_sample_at(alpha, 0, crate::port::cells_at(info, 2), crate::port::cells_at(row, 12), 1, x, y, 0), crate::port::cells_at(row, 12));
+                if ((a as i64) * (1000000 as i64)) > ((threshold as i64) * (255 as i64)) {
+                    if lo < 0 {
+                        lo = x;
+                    }
+                    hi = x + 1;
+                }
+                x += 1;
+            }
+        }
+        crate::port::cells_push(rows, lo);
+        crate::port::cells_push(rows, hi);
+        y += 1;
+    }
+    return 1;
+}
+pub fn pj_float_shapes(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, model: &mut crate::port::Cells, style: &mut crate::port::Cells, sindex: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, skeys: &mut crate::port::Cells, spics: &[&[u8]], mut out: &mut crate::port::Cells) -> i32 {
     // `nome.exclusion`'s `shapes` arena (D1031, from the hosts in
     // D1226): one record per floated box whose `shape-outside` is not
     // `none`, read by `ex-parse-outside` from the computed value's
@@ -561,6 +676,12 @@ pub fn pj_float_shapes(boxes: &mut crate::port::Cells, nodes: &mut crate::port::
     // only its length part (parked: it is of the containing block's
     // inline size). A value the parser does not read writes nothing,
     // and the float wraps its margin box as one with `none` does.
+    // 
+    // AN `<image>` (D1413) is the picture the resolve phase fetched for
+    // the value: `skeys` the elements the host has one for and `spics`
+    // its kind, bytes and vector source, three blobs each, as
+    // emission's pictures are bound (SPEC §5.6). Decoded and
+    // thresholded here (`pj-shape-image`), recorded as its rows.
     let mut b: i32 = 0;
     while b < bx_count(boxes) {
         let el: i32 = bx_at(boxes, b, bf_el());
@@ -608,6 +729,24 @@ pub fn pj_float_shapes(boxes: &mut crate::port::Cells, nodes: &mut crate::port::
                 if ex_parse_outside(out, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), ctx, &(src)[..], toks, b, margin) == 1 {
                     if crate::port::cells_at(out, start + ex_rec_fn()) == ex_fn_box() {
                         pj_shape_radii(t, rows, sizes, root, vw, vh, el, start, out);
+                    }
+                } else {
+                    let mut q: i32 = 0;
+                    let mut found: i32 = -1;
+                    while q < crate::port::cells_len(skeys) {
+                        if crate::port::cells_at(skeys, q) == el {
+                            found = q;
+                        }
+                        q += 1;
+                    }
+                    if (found >= 0) && (((found * 3) + 2) < ((spics).len() as i32)) {
+                        let tv: &mut Vec<u8> = &mut Vec::<u8>::new();
+                        let dims: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                        let irows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                        su_text(style, sindex, nodes, cnames, ctext, cdt, cdx, cdb, el, prop_shape_image_threshold(), tv);
+                        if pj_shape_image((spics)[(found * 3) as usize], (spics)[((found * 3) + 1) as usize], (spics)[((found * 3) + 2) as usize], pj_threshold(tv), dims, irows) == 1 {
+                            ex_push_image(out, b, margin, crate::port::cells_at(dims, 0), crate::port::cells_at(dims, 1), irows);
+                        }
                     }
                 }
             }
@@ -1345,7 +1484,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     crate::port::cells_push(info, copied);
     return crate::port::cells_len(pagefrags);
 }
-pub fn pj_project(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, imgs: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut brk: &mut crate::port::Cells, mut gnames: &mut crate::port::Cells, mut gtext: &mut crate::port::Cells, mut auto: &mut crate::port::Cells, mut tlinks: &mut crate::port::Cells, mut frags: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut windows: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut info: &mut crate::port::Cells, cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, pgen: &mut crate::port::Cells, pimg: &mut crate::port::Cells, gcx: &mut crate::port::Cells, style: &mut crate::port::Cells, sindex: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, mut geo: &mut crate::port::Cells, broot: i32, inline: i32, first_room: i32, next_room: i32, mode: i32, dir: i32, root: i32, share: &mut crate::port::Cells, vw: i32, vh: i32, mut vp: &mut crate::port::Cells, cimg: &mut crate::port::Cells) -> i32 {
+pub fn pj_project(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, imgs: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut brk: &mut crate::port::Cells, mut gnames: &mut crate::port::Cells, mut gtext: &mut crate::port::Cells, mut auto: &mut crate::port::Cells, mut tlinks: &mut crate::port::Cells, mut frags: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut windows: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut info: &mut crate::port::Cells, cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, pgen: &mut crate::port::Cells, pimg: &mut crate::port::Cells, gcx: &mut crate::port::Cells, style: &mut crate::port::Cells, sindex: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, mut geo: &mut crate::port::Cells, broot: i32, inline: i32, first_room: i32, next_room: i32, mode: i32, dir: i32, root: i32, share: &mut crate::port::Cells, vw: i32, vh: i32, mut vp: &mut crate::port::Cells, cimg: &mut crate::port::Cells, skeys: &mut crate::port::Cells, spics: &[&[u8]]) -> i32 {
     // SPEC 2.2's loop, every host's one call (D1226). The host filled
     // `sizes`, `lens`, `facts` and `model` against `vp`'s viewport, the
     // `pj-viewport-guess` it made before the box tree (`vw` by `vh`,
@@ -1363,6 +1502,6 @@ pub fn pj_project(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
     let w: i32 = vp_width(vp, vw);
     let h: i32 = vp_height(vp, vh);
     let shapes: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    pj_float_shapes(boxes, nodes, t, rows, sizes, lens, model, style, sindex, cnames, ctext, cdt, cdx, cdb, root, w, h, shapes);
+    pj_float_shapes(boxes, nodes, t, rows, sizes, lens, model, style, sindex, cnames, ctext, cdt, cdx, cdb, root, w, h, skeys, spics, shapes);
     return pj_run(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, brk, shapes, gnames, gtext, auto, tlinks, frags, placed, windows, texts, runs, uni, out, info, cpg, cdt, cdx, cdb, pgen, pimg, gcx, style, sindex, cnames, ctext, geo, broot, inline, first_room, next_room, mode, dir, root, w, h, cimg);
 }

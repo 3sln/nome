@@ -832,7 +832,14 @@ public final class Exclusion {
         // 
         // EVERY TERM IS CEILED, so the answer is the capsule's or one unit
         // past it; and the test for `u*` is one row lenient either way,
-        // because the closed form is never below the capsule.
+        // because the closed form is never below the capsule. AND THE FOOT
+        // IS TESTED ACROSS on a segment wider than it is tall (D1413): a
+        // row of leniency on one that climbs two units over forty is twenty
+        // units of x, so a nearly horizontal chord passed the row test with
+        // its foot -- the point `m dy / len` left of the answer -- far off
+        // its own end, and the long side answered for a capsule that is not
+        // there (a flattened arc's top: 1606 where the end disc reaches
+        // 1393). Two units either way, the rounding of the two terms.
         int x0 = ax;
         int y0 = ay;
         int x1 = bx;
@@ -867,18 +874,37 @@ public final class Exclusion {
             best = Lu.luMax(best, Lu.luAdd(x1, exEllipseHalf(m, m, d1)));
         }
         if (dy > 0) {
-            int seglen = exCeilRoot((((long) dx) * ((long) dx)) + (((long) dy) * ((long) dy)));
+            long l2 = (((long) dx) * ((long) dx)) + (((long) dy) * ((long) dy));
+            int seglen = exCeilRoot(l2);
+            long mm = ((long) m) * ((long) m);
             long ml = ((long) m) * ((long) seglen);
+            // `m len` CEILED ONCE AND NOT `m` TIMES A CEILED LENGTH
+            // (D1413), where the product fits: it is divided by `dy`, and
+            // on a nearly horizontal chord a unit of `len` is `m / dy` of
+            // x -- sixty units for a margin of 500 over a rise of eight.
+            if (mm > ((long) 0)) {
+                if (l2 < (((long) 4000000000000000000L) / mm)) {
+                    ml = (long) exCeilRoot(mm * l2);
+                }
+            }
             if (dx > 0) {
                 int ub = Lu.luAdd(to, (int) ((((long) dx) * ((long) m)) / ((long) seglen)));
-                if ((ub >= (y0 - 1)) && (ub <= (y1 + 1))) {
-                    best = Lu.luMax(best, Lu.luAdd(x0, exCeilQ((((long) dx) * ((long) Lu.luSub(to, y0))) + ml, dy)));
+                if ((dx > dy) || ((ub >= (y0 - 1)) && (ub <= (y1 + 1)))) {
+                    int side = Lu.luAdd(x0, exCeilQ((((long) dx) * ((long) Lu.luSub(to, y0))) + ml, dy));
+                    int foot = Lu.luSub(side, (int) ((((long) m) * ((long) dy)) / ((long) seglen)));
+                    if ((dx <= dy) || ((foot >= (Lu.luMin(x0, x1) - 2)) && (foot <= (Lu.luMax(x0, x1) + 2)))) {
+                        best = Lu.luMax(best, side);
+                    }
                 }
             }
             if (dx < 0) {
                 int ua = Lu.luSub(from, (int) ((((long) (0 - dx)) * ((long) m)) / ((long) seglen)));
-                if ((ua >= (y0 - 1)) && (ua <= (y1 + 1))) {
-                    best = Lu.luMax(best, Lu.luAdd(x0, exCeilQ((((long) dx) * ((long) Lu.luSub(from, y0))) + ml, dy)));
+                if (((0 - dx) > dy) || ((ua >= (y0 - 1)) && (ua <= (y1 + 1)))) {
+                    int upper = Lu.luAdd(x0, exCeilQ((((long) dx) * ((long) Lu.luSub(from, y0))) + ml, dy));
+                    int ufoot = Lu.luSub(upper, (int) ((((long) m) * ((long) dy)) / ((long) seglen)));
+                    if (((0 - dx) <= dy) || ((ufoot >= (Lu.luMin(x0, x1) - 2)) && (ufoot <= (Lu.luMax(x0, x1) + 2)))) {
+                        best = Lu.luMax(best, upper);
+                    }
                 }
             }
         }
@@ -921,6 +947,15 @@ public final class Exclusion {
     }
     public static int exFnPath() {
         return 5;
+    }
+    public static int exFnShape() {
+        return 6;
+    }
+    public static int exFnImage() {
+        return 7;
+    }
+    public static int exFnRoundPolygon() {
+        return 8;
     }
     public static int exRefContent() {
         return 0;
@@ -1165,11 +1200,94 @@ public final class Exclusion {
         nome.Port.cellsSet(out, at + 3, a1);
         return 0;
     }
+    public static int exPositionEdges(byte[] b, nome.Port.Cells toks, int i, int end, nome.Port.Cells ctx, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells out) {
+        // A `<position>` of four values (D1413), css-values-4's `[ [ left |
+        // right ] <length-percentage> ] && [ [ top | bottom ]
+        // <length-percentage> ]` -- two edges on two axes, each with its
+        // offset; the three-value form is `background-position`'s alone --
+        // pushed as two pairs, x then y. An offset from the far side is
+        // `100% - it`, a pair too. Answers 1, or nought.
+        nome.Port.Cells pairs = nome.Port.newCells();
+        nome.Port.Cells axes = nome.Port.newCells();
+        nome.Port.Cells offs = nome.Port.newCells();
+        int p = exNext(toks, i, end);
+        while (p < end) {
+            if (exTk(toks, p) == Csstokens.ctIdent()) {
+                int axis = exPosWord(b, toks, p, pairs);
+                if (axis == 0) {
+                    return 0;
+                }
+                if (nome.Port.cellsLen(axes) >= 2) {
+                    return 0;
+                }
+                nome.Port.cellsPush(axes, axis);
+                nome.Port.cellsPush(offs, 0);
+                p = exNext(toks, p + 1, end);
+            } else {
+                int n = nome.Port.cellsLen(axes);
+                nome.Port.Cells v = nome.Port.newCells();
+                if (n == 0) {
+                    return 0;
+                }
+                if (nome.Port.cellsAt(offs, n - 1) == 1) {
+                    return 0;
+                }
+                if (nome.Port.cellsAt(axes, n - 1) == 3) {
+                    return 0;
+                }
+                p = exLp(b, toks, p, end, ctx, prog, ops, stack, v);
+                if (p < 0) {
+                    return 0;
+                }
+                nome.Port.cellsSet(offs, n - 1, 1);
+                int at = (n - 1) * 2;
+                if (nome.Port.cellsAt(pairs, at) == 0) {
+                    nome.Port.cellsSet(pairs, at, nome.Port.cellsAt(v, 0));
+                    nome.Port.cellsSet(pairs, at + 1, nome.Port.cellsAt(v, 1));
+                } else {
+                    nome.Port.cellsSet(pairs, at, nome.Port.cellsAt(pairs, at) - nome.Port.cellsAt(v, 0));
+                    nome.Port.cellsSet(pairs, at + 1, 0 - nome.Port.cellsAt(v, 1));
+                }
+                p = exNext(toks, p, end);
+            }
+        }
+        if (nome.Port.cellsLen(axes) != 2) {
+            return 0;
+        }
+        if ((nome.Port.cellsAt(offs, 0) + nome.Port.cellsAt(offs, 1)) < 2) {
+            return 0;
+        }
+        int a0 = nome.Port.cellsAt(axes, 0);
+        int a1 = nome.Port.cellsAt(axes, 1);
+        int swap = 0;
+        if ((a0 == a1) && (a0 != 3)) {
+            return 0;
+        }
+        if ((a0 == 3) && (a1 == 3)) {
+            return 0;
+        }
+        if ((a0 == exAxisY()) || (a1 == exAxisX())) {
+            swap = 1;
+        }
+        if (swap == 1) {
+            nome.Port.cellsPush(out, nome.Port.cellsAt(pairs, 2));
+            nome.Port.cellsPush(out, nome.Port.cellsAt(pairs, 3));
+            nome.Port.cellsPush(out, nome.Port.cellsAt(pairs, 0));
+            nome.Port.cellsPush(out, nome.Port.cellsAt(pairs, 1));
+        } else {
+            nome.Port.cellsPush(out, nome.Port.cellsAt(pairs, 0));
+            nome.Port.cellsPush(out, nome.Port.cellsAt(pairs, 1));
+            nome.Port.cellsPush(out, nome.Port.cellsAt(pairs, 2));
+            nome.Port.cellsPush(out, nome.Port.cellsAt(pairs, 3));
+        }
+        return 1;
+    }
     public static int exPosition(byte[] b, nome.Port.Cells toks, int i, int end, nome.Port.Cells ctx, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells out) {
-        // A `<position>` of one or two values, pushed as two pairs, x
-        // then y; answers 1, or nought for one this does not read. One
-        // value is the other axis's `center`; two are `x y` unless a
-        // keyword says they are the other way round (`top left`).
+        // A `<position>`, pushed as two pairs, x then y; answers 1, or
+        // nought for one this does not read. One value is the other axis's
+        // `center`; two are `x y` unless a keyword says they are the other
+        // way round (`top left`); four are edges and offsets
+        // (`ex-position-edges`, D1413).
         int base = nome.Port.cellsLen(out);
         int got = 0;
         int a0 = 0;
@@ -1177,7 +1295,8 @@ public final class Exclusion {
         int p = exNext(toks, i, end);
         while (p < end) {
             if (got >= 2) {
-                return 0;
+                nome.Port.cellsDrop(out, base);
+                return exPositionEdges(b, toks, i, end, ctx, prog, ops, stack, out);
             }
             int axis = 3;
             int after = -1;
@@ -1521,27 +1640,56 @@ public final class Exclusion {
         return 1;
     }
     public static int exPolygonArgs(byte[] b, nome.Port.Cells toks, int i, int end, nome.Port.Cells ctx, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells out) {
-        // `polygon()`: an optional fill rule and a comma, which a band
-        // does not need -- the extent of a polygon over a slab is the same
-        // under either rule -- then `x y` pairs separated by commas.
+        // `polygon()`: an optional fill rule, which a band does not need
+        // -- the extent of a polygon over a slab is the same under either
+        // rule -- an optional `round <length>` (D1413), a comma after
+        // either, then `x y` pairs separated by commas. A ROUNDED polygon
+        // pushes its radius first, in LayoutUnits, and the caller records
+        // it as `ex-fn-round-polygon`; `round 0` is the polygon. Answers 1
+        // for a polygon, 2 for a rounded one, or nought.
         int p = exNext(toks, i, end);
         int got = 0;
-        if (p < end) {
-            if (exTk(toks, p) == Csstokens.ctIdent()) {
-                if (exKw(b, exTat(toks, p), exTspan(toks, p), 7, 110, 111, 110, 122) == 0) {
-                    if (exKw(b, exTat(toks, p), exTspan(toks, p), 7, 101, 118, 101, 110) == 0) {
-                        return 0;
-                    }
-                }
-                p = exNext(toks, p + 1, end);
-                if (p >= end) {
-                    return 0;
-                }
-                if (exTk(toks, p) != Csstokens.ctComma()) {
-                    return 0;
-                }
+        int prefix = 0;
+        int rounded = 0;
+        if ((p < end) && (exTk(toks, p) == Csstokens.ctIdent())) {
+            if ((exKw(b, exTat(toks, p), exTspan(toks, p), 7, 110, 111, 110, 122) == 1) || (exKw(b, exTat(toks, p), exTspan(toks, p), 7, 101, 118, 101, 110) == 1)) {
+                prefix = 1;
                 p = exNext(toks, p + 1, end);
             }
+        }
+        if ((p < end) && (exTk(toks, p) == Csstokens.ctIdent())) {
+            if (exKw(b, exTat(toks, p), exTspan(toks, p), 5, 114, 111, 117, 110) == 1) {
+                nome.Port.Cells r = nome.Port.newCells();
+                int q = exNext(toks, p + 1, end);
+                if (q >= end) {
+                    return 0;
+                }
+                if (exTk(toks, q) == Csstokens.ctPercentage()) {
+                    return 0;
+                }
+                p = exLp(b, toks, q, end, ctx, prog, ops, stack, r);
+                if (p < 0) {
+                    return 0;
+                }
+                if ((nome.Port.cellsAt(r, 0) != 0) || (nome.Port.cellsAt(r, 1) < 0)) {
+                    return 0;
+                }
+                if (nome.Port.cellsAt(r, 1) > 0) {
+                    nome.Port.cellsPush(out, nome.Port.cellsAt(r, 1));
+                    rounded = 1;
+                }
+                prefix = 1;
+                p = exNext(toks, p, end);
+            }
+        }
+        if (prefix == 1) {
+            if (p >= end) {
+                return 0;
+            }
+            if (exTk(toks, p) != Csstokens.ctComma()) {
+                return 0;
+            }
+            p = exNext(toks, p + 1, end);
         }
         while (p < end) {
             p = exLp(b, toks, p, end, ctx, prog, ops, stack, out);
@@ -1568,7 +1716,7 @@ public final class Exclusion {
         if (got == 0) {
             return 0;
         }
-        return 1;
+        return 1 + rounded;
     }
     public static int exPathArgs(byte[] b, nome.Port.Cells toks, int i, int end, nome.Port.Cells out) {
         // `path()` (D1410): an optional fill rule and a comma, then one
@@ -1634,6 +1782,510 @@ public final class Exclusion {
         }
         return 1;
     }
+    public static int exShStride() {
+        return 17;
+    }
+    public static int exWord(byte[] b, nome.Port.Cells toks, int p, int size, int c0, int c1, int c2, int c3) {
+        // Whether token `p` is the identifier `ex-kw` names.
+        if (exTk(toks, p) != Csstokens.ctIdent()) {
+            return 0;
+        }
+        return exKw(b, exTat(toks, p), exTspan(toks, p), size, c0, c1, c2, c3);
+    }
+    public static int exCommaAt(nome.Port.Cells toks, int i, int end) {
+        // The first comma at or after `i` outside any parentheses, or
+        // `end`.
+        int depth = 0;
+        int k = i;
+        while (k < end) {
+            int kind = exTk(toks, k);
+            if ((kind == Csstokens.ctFunction()) || (kind == Csstokens.ctLparen())) {
+                depth += 1;
+            }
+            if (kind == Csstokens.ctRparen()) {
+                depth -= 1;
+            }
+            if ((depth == 0) && (kind == Csstokens.ctComma())) {
+                return k;
+            }
+            k += 1;
+        }
+        return end;
+    }
+    public static int exShStopWord(byte[] b, nome.Port.Cells toks, int p) {
+        // A word that ends a command's end point: `with`, `of`, `cw`,
+        // `ccw`, `large`, `small`, `rotate` -- or a `/`.
+        if (exTk(toks, p) == Csstokens.ctDelim()) {
+            if (nome.Port.blobU8(b, exTat(toks, p)) == 47) {
+                return 1;
+            }
+            return 0;
+        }
+        if (exWord(b, toks, p, 4, 119, 105, 116, 104) == 1) {
+            return 1;
+        }
+        if (exWord(b, toks, p, 2, 111, 102, 0, 0) == 1) {
+            return 1;
+        }
+        if (exWord(b, toks, p, 2, 99, 119, 0, 0) == 1) {
+            return 1;
+        }
+        if (exWord(b, toks, p, 3, 99, 99, 119, 0) == 1) {
+            return 1;
+        }
+        if (exWord(b, toks, p, 5, 108, 97, 114, 103) == 1) {
+            return 1;
+        }
+        if (exWord(b, toks, p, 5, 115, 109, 97, 108) == 1) {
+            return 1;
+        }
+        if (exWord(b, toks, p, 6, 114, 111, 116, 97) == 1) {
+            return 1;
+        }
+        if (exWord(b, toks, p, 4, 102, 114, 111, 109) == 1) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int exShStop(byte[] b, nome.Port.Cells toks, int i, int end) {
+        // Where the run of values from `i` stops: the first stop word
+        // outside parentheses, or `end`.
+        int depth = 0;
+        int k = i;
+        while (k < end) {
+            int kind = exTk(toks, k);
+            if ((depth == 0) && (exShStopWord(b, toks, k) == 1)) {
+                return k;
+            }
+            if ((kind == Csstokens.ctFunction()) || (kind == Csstokens.ctLparen())) {
+                depth += 1;
+            }
+            if (kind == Csstokens.ctRparen()) {
+                depth -= 1;
+            }
+            k += 1;
+        }
+        return end;
+    }
+    public static int exShPair(byte[] b, nome.Port.Cells toks, int i, int end, nome.Port.Cells ctx, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells out) {
+        // A `<coordinate-pair>` filling `[i, end)` exactly: two pairs
+        // pushed, answering 1, or nought.
+        int first = exNext(toks, i, end);
+        int p = exLp(b, toks, first, end, ctx, prog, ops, stack, out);
+        if (p < 0) {
+            return 0;
+        }
+        int second = exNext(toks, p, end);
+        p = exLp(b, toks, second, end, ctx, prog, ops, stack, out);
+        if (p < 0) {
+            return 0;
+        }
+        if (exNext(toks, p, end) < end) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int exShPoint(byte[] b, nome.Port.Cells toks, int i, int end, int mode, nome.Port.Cells ctx, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells out) {
+        // A `<command-end-point>`'s value: a `<position>` after `to`, a
+        // `<coordinate-pair>` after `by`.
+        if (mode == Clip.scTo()) {
+            return exPosition(b, toks, i, end, ctx, prog, ops, stack, out);
+        }
+        return exShPair(b, toks, i, end, ctx, prog, ops, stack, out);
+    }
+    public static int exShControl(byte[] b, nome.Port.Cells toks, int i, int end, int mode, nome.Port.Cells ctx, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells out) {
+        // One control point in `[i, end)`, pushed as its frame and two
+        // pairs. `<relative-control-point> = <coordinate-pair> [ from
+        // [ start | end | origin ] ]?`, its frame `start` when no `from`
+        // says; a `to` command may instead write a `<position>`, which
+        // is absolute (frame -1).
+        int at = exShStop(b, toks, i, end);
+        int frame = Clip.scFromStart();
+        if (at < end) {
+            int w = exNext(toks, at + 1, end);
+            if (exWord(b, toks, at, 4, 102, 114, 111, 109) == 0) {
+                return 0;
+            }
+            if (w >= end) {
+                return 0;
+            }
+            if (exNext(toks, w + 1, end) < end) {
+                return 0;
+            }
+            frame = -1;
+            if (exWord(b, toks, w, 5, 115, 116, 97, 114) == 1) {
+                frame = Clip.scFromStart();
+            }
+            if (exWord(b, toks, w, 3, 101, 110, 100, 0) == 1) {
+                frame = Clip.scFromEnd();
+            }
+            if (exWord(b, toks, w, 6, 111, 114, 105, 103) == 1) {
+                frame = Clip.scFromOrigin();
+            }
+            if (frame < 0) {
+                return 0;
+            }
+            nome.Port.cellsPush(out, frame);
+            return exShPair(b, toks, i, at, ctx, prog, ops, stack, out);
+        }
+        if (mode == Clip.scBy()) {
+            nome.Port.cellsPush(out, frame);
+            return exShPair(b, toks, i, end, ctx, prog, ops, stack, out);
+        }
+        nome.Port.cellsPush(out, -1);
+        return exPosition(b, toks, i, end, ctx, prog, ops, stack, out);
+    }
+    public static int exShAxisWord(byte[] b, nome.Port.Cells toks, int p, int axis) {
+        // `hline`'s (`axis` 1) or `vline`'s (2) keyword as a percentage in
+        // 64ths -- `left`/`top` and the `-start`s nought, `center` half,
+        // `right`/`bottom` and the `-end`s all of it -- or -1.
+        nome.Port.Cells scratch = nome.Port.newCells();
+        int got = exPosWord(b, toks, p, scratch);
+        if (got > 0) {
+            if ((got == 3) || (got == axis)) {
+                return nome.Port.cellsAt(scratch, 0);
+            }
+            return -1;
+        }
+        if (axis == exAxisX()) {
+            if (exWord(b, toks, p, 7, 120, 45, 115, 116) == 1) {
+                return 0;
+            }
+            if (exWord(b, toks, p, 5, 120, 45, 101, 110) == 1) {
+                return 6400;
+            }
+            return -1;
+        }
+        if (exWord(b, toks, p, 7, 121, 45, 115, 116) == 1) {
+            return 0;
+        }
+        if (exWord(b, toks, p, 5, 121, 45, 101, 110) == 1) {
+            return 6400;
+        }
+        return -1;
+    }
+    public static int exShAngle(byte[] b, nome.Port.Cells toks, int p) {
+        // `rotate`'s `<angle>` in degrees at 65536, wrapped into a turn
+        // (an ellipse's axes repeat every half), or -1.
+        int d = Cssvalues.angleDegrees(b, toks, p * 3);
+        if (d < 0) {
+            return -1;
+        }
+        return (int) ((((long) d) * ((long) 65536)) / ((long) 1000000));
+    }
+    public static int exShArc(byte[] b, nome.Port.Cells toks, int i, int end, int base, nome.Port.Cells ctx, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells out) {
+        // An arc's tail, `[ of <length-percentage>{1,2} ] && <arc-sweep>?
+        // && <arc-size>? && [ rotate <angle> ]?` in any order, each at
+        // most once and `of` required. `ccw` and `small` are the
+        // defaults; one radius is both.
+        int p = exNext(toks, i, end);
+        int seen = 0;
+        nome.Port.Cells radii = nome.Port.newCells();
+        while (p < end) {
+            if (exWord(b, toks, p, 2, 111, 102, 0, 0) == 1) {
+                int stop = exShStop(b, toks, p + 1, end);
+                int q = exNext(toks, p + 1, stop);
+                if ((seen % 2) != 0) {
+                    return 0;
+                }
+                seen += 1;
+                while (q < stop) {
+                    if (nome.Port.cellsLen(radii) >= 4) {
+                        return 0;
+                    }
+                    q = exLp(b, toks, q, stop, ctx, prog, ops, stack, radii);
+                    if (q < 0) {
+                        return 0;
+                    }
+                    q = exNext(toks, q, stop);
+                }
+                if (nome.Port.cellsLen(radii) == 0) {
+                    return 0;
+                }
+                p = stop;
+            } else {
+                int bit = 0;
+                int slot = -1;
+                int v = 0;
+                if (exWord(b, toks, p, 2, 99, 119, 0, 0) == 1) {
+                    bit = 2;
+                    slot = 7;
+                    v = 1;
+                }
+                if (exWord(b, toks, p, 3, 99, 99, 119, 0) == 1) {
+                    bit = 2;
+                    slot = 7;
+                    v = 0;
+                }
+                if (exWord(b, toks, p, 5, 108, 97, 114, 103) == 1) {
+                    bit = 4;
+                    slot = 12;
+                    v = 1;
+                }
+                if (exWord(b, toks, p, 5, 115, 109, 97, 108) == 1) {
+                    bit = 4;
+                    slot = 12;
+                    v = 0;
+                }
+                if (exWord(b, toks, p, 6, 114, 111, 116, 97) == 1) {
+                    int a = exNext(toks, p + 1, end);
+                    if (a >= end) {
+                        return 0;
+                    }
+                    v = exShAngle(b, toks, a);
+                    if (v < 0) {
+                        return 0;
+                    }
+                    bit = 8;
+                    slot = 13;
+                    p = a;
+                }
+                if (slot < 0) {
+                    return 0;
+                }
+                if (((seen / bit) % 2) != 0) {
+                    return 0;
+                }
+                seen += bit;
+                nome.Port.cellsSet(out, base + slot, v);
+                p = exNext(toks, p + 1, end);
+            }
+        }
+        if ((seen % 2) == 0) {
+            return 0;
+        }
+        int nr = nome.Port.cellsLen(radii) / 2;
+        int k = 0;
+        nome.Port.cellsSet(out, base + 6, nr);
+        while (k < 4) {
+            nome.Port.cellsSet(out, base + (8 + k), nome.Port.cellsAt(radii, k % (nr * 2)));
+            k += 1;
+        }
+        return 1;
+    }
+    public static int exShCommand(byte[] b, nome.Port.Cells toks, int i, int end, nome.Port.Cells ctx, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells out) {
+        // One `<shape-command>` filling `[i, end)`, pushed as
+        // `ex-sh-stride` cells. Answers 1, or nought.
+        int base = nome.Port.cellsLen(out);
+        int p = exNext(toks, i, end);
+        int kind = -1;
+        int k = 0;
+        if (p >= end) {
+            return 0;
+        }
+        if (exWord(b, toks, p, 4, 109, 111, 118, 101) == 1) {
+            kind = Clip.scMove();
+        }
+        if (exWord(b, toks, p, 4, 108, 105, 110, 101) == 1) {
+            kind = Clip.scLine();
+        }
+        if (exWord(b, toks, p, 5, 99, 108, 111, 115) == 1) {
+            kind = Clip.scClose();
+        }
+        if (exWord(b, toks, p, 5, 104, 108, 105, 110) == 1) {
+            kind = Clip.scHline();
+        }
+        if (exWord(b, toks, p, 5, 118, 108, 105, 110) == 1) {
+            kind = Clip.scVline();
+        }
+        if (exWord(b, toks, p, 5, 99, 117, 114, 118) == 1) {
+            kind = Clip.scCurve();
+        }
+        if (exWord(b, toks, p, 6, 115, 109, 111, 111) == 1) {
+            kind = Clip.scSmooth();
+        }
+        if (exWord(b, toks, p, 3, 97, 114, 99, 0) == 1) {
+            kind = Clip.scArc();
+        }
+        if (kind < 0) {
+            return 0;
+        }
+        nome.Port.cellsPush(out, kind);
+        while (k < 16) {
+            nome.Port.cellsPush(out, 0);
+            k += 1;
+        }
+        if (kind == Clip.scClose()) {
+            if (exNext(toks, p + 1, end) < end) {
+                return 0;
+            }
+            return 1;
+        }
+        int q = exNext(toks, p + 1, end);
+        int mode = -1;
+        if (q >= end) {
+            return 0;
+        }
+        if (exWord(b, toks, q, 2, 116, 111, 0, 0) == 1) {
+            mode = Clip.scTo();
+        }
+        if (exWord(b, toks, q, 2, 98, 121, 0, 0) == 1) {
+            mode = Clip.scBy();
+        }
+        if (mode < 0) {
+            return 0;
+        }
+        nome.Port.cellsSet(out, base + 1, mode);
+        if ((kind == Clip.scHline()) || (kind == Clip.scVline())) {
+            nome.Port.Cells v = nome.Port.newCells();
+            int r = exNext(toks, q + 1, end);
+            int slot = 2;
+            if (kind == Clip.scVline()) {
+                slot = 4;
+            }
+            if (r >= end) {
+                return 0;
+            }
+            if ((mode == Clip.scTo()) && (exTk(toks, r) == Csstokens.ctIdent())) {
+                int axis = exAxisX();
+                int pct = 0;
+                if (kind == Clip.scVline()) {
+                    axis = exAxisY();
+                }
+                pct = exShAxisWord(b, toks, r, axis);
+                if (pct < 0) {
+                    return 0;
+                }
+                if (exNext(toks, r + 1, end) < end) {
+                    return 0;
+                }
+                nome.Port.cellsSet(out, base + slot, pct);
+                return 1;
+            }
+            int after = exLp(b, toks, r, end, ctx, prog, ops, stack, v);
+            if (after < 0) {
+                return 0;
+            }
+            if (exNext(toks, after, end) < end) {
+                return 0;
+            }
+            nome.Port.cellsSet(out, base + slot, nome.Port.cellsAt(v, 0));
+            nome.Port.cellsSet(out, base + (slot + 1), nome.Port.cellsAt(v, 1));
+            return 1;
+        }
+        int stop = exShStop(b, toks, q + 1, end);
+        nome.Port.Cells pt = nome.Port.newCells();
+        if (exShPoint(b, toks, q + 1, stop, mode, ctx, prog, ops, stack, pt) == 0) {
+            return 0;
+        }
+        k = 0;
+        while (k < 4) {
+            nome.Port.cellsSet(out, base + (2 + k), nome.Port.cellsAt(pt, k));
+            k += 1;
+        }
+        if ((kind == Clip.scMove()) || (kind == Clip.scLine())) {
+            if (stop < end) {
+                return 0;
+            }
+            return 1;
+        }
+        if (kind == Clip.scArc()) {
+            return exShArc(b, toks, stop, end, base, ctx, prog, ops, stack, out);
+        }
+        // A CURVE NEEDS `with` AND A SMOOTH MAY HAVE IT: one control
+        // point, or a curve's two separated by `/`.
+        if (stop >= end) {
+            if (kind == Clip.scSmooth()) {
+                return 1;
+            }
+            return 0;
+        }
+        if (exWord(b, toks, stop, 4, 119, 105, 116, 104) == 0) {
+            return 0;
+        }
+        int c1 = stop + 1;
+        int slash = end;
+        int depth = 0;
+        int j = c1;
+        nome.Port.Cells cp = nome.Port.newCells();
+        while (j < end) {
+            int tk = exTk(toks, j);
+            if ((tk == Csstokens.ctFunction()) || (tk == Csstokens.ctLparen())) {
+                depth += 1;
+            }
+            if (tk == Csstokens.ctRparen()) {
+                depth -= 1;
+            }
+            if (((depth == 0) && (tk == Csstokens.ctDelim())) && ((nome.Port.blobU8(b, exTat(toks, j)) == 47) && (slash == end))) {
+                slash = j;
+            }
+            j += 1;
+        }
+        if ((slash < end) && (kind == Clip.scSmooth())) {
+            return 0;
+        }
+        if (exShControl(b, toks, c1, slash, mode, ctx, prog, ops, stack, cp) == 0) {
+            return 0;
+        }
+        if (slash < end) {
+            if (exShControl(b, toks, slash + 1, end, mode, ctx, prog, ops, stack, cp) == 0) {
+                return 0;
+            }
+        }
+        nome.Port.cellsSet(out, base + 6, nome.Port.cellsLen(cp) / 5);
+        k = 0;
+        while (k < nome.Port.cellsLen(cp)) {
+            nome.Port.cellsSet(out, base + (7 + k), nome.Port.cellsAt(cp, k));
+            k += 1;
+        }
+        return 1;
+    }
+    public static int exShapeArgs(byte[] b, nome.Port.Cells toks, int i, int end, nome.Port.Cells ctx, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells out) {
+        // `shape()`'s arguments in `[i, end)` appended to `out` as its
+        // tape -- the rule (1 for `evenodd`), then `from` as a `move to`,
+        // then each command. Answers 1, or nought with `out` as it was.
+        // A COMMA FOLLOWS `from <position>`, as every example in the
+        // specification writes it (SPEC §2.2.1).
+        int start = nome.Port.cellsLen(out);
+        int p = exNext(toks, i, end);
+        int rule = 0;
+        int k = 0;
+        if (p >= end) {
+            return 0;
+        }
+        if (exWord(b, toks, p, 7, 101, 118, 101, 110) == 1) {
+            rule = 1;
+            p = exNext(toks, p + 1, end);
+        } else if (exWord(b, toks, p, 7, 110, 111, 110, 122) == 1) {
+            p = exNext(toks, p + 1, end);
+        }
+        if (p >= end) {
+            return 0;
+        }
+        if (exWord(b, toks, p, 4, 102, 114, 111, 109) == 0) {
+            return 0;
+        }
+        int c = exCommaAt(toks, p + 1, end);
+        nome.Port.Cells pt = nome.Port.newCells();
+        if (c >= end) {
+            return 0;
+        }
+        if (exPosition(b, toks, p + 1, c, ctx, prog, ops, stack, pt) == 0) {
+            return 0;
+        }
+        nome.Port.cellsPush(out, rule);
+        nome.Port.cellsPush(out, Clip.scMove());
+        nome.Port.cellsPush(out, Clip.scTo());
+        while (k < 4) {
+            nome.Port.cellsPush(out, nome.Port.cellsAt(pt, k));
+            k += 1;
+        }
+        k = 0;
+        while (k < 11) {
+            nome.Port.cellsPush(out, 0);
+            k += 1;
+        }
+        p = c + 1;
+        while (p <= end) {
+            int cm = exCommaAt(toks, p, end);
+            if (exShCommand(b, toks, p, cm, ctx, prog, ops, stack, out) == 0) {
+                nome.Port.cellsDrop(out, start);
+                return 0;
+            }
+            p = cm + 1;
+        }
+        return 1;
+    }
     public static int exRefWord(byte[] b, int at, int span) {
         // Which `<shape-box>` a word is, or -1.
         if (exKw(b, at, span, 10, 109, 97, 114, 103) == 1) {
@@ -1668,11 +2320,14 @@ public final class Exclusion {
         if (exKw(b, at, span, 5, 112, 97, 116, 104) == 1) {
             return exFnPath();
         }
+        if (exKw(b, at, span, 6, 115, 104, 97, 112) == 1) {
+            return exFnShape();
+        }
         if (exKw(b, at, span, 5, 114, 101, 99, 116) == 1) {
-            return 6;
+            return 7;
         }
         if (exKw(b, at, span, 5, 120, 121, 119, 104) == 1) {
-            return 7;
+            return 8;
         }
         return -1;
     }
@@ -1714,6 +2369,7 @@ public final class Exclusion {
                 if (shapefn < 0) {
                     int shut = exClose(toks, i, n);
                     int which = exFnWord(b, at, span);
+                    int rounded = 0;
                     int ok = 0;
                     if (shut >= 0) {
                         if (which == exFnInset()) {
@@ -1727,20 +2383,30 @@ public final class Exclusion {
                         }
                         if (which == exFnPolygon()) {
                             ok = exPolygonArgs(b, toks, i + 1, shut, ctx, prog, ops, stack, out);
+                            if (ok == 2) {
+                                rounded = 1;
+                                ok = 1;
+                            }
                         }
                         if (which == exFnPath()) {
                             ok = exPathArgs(b, toks, i + 1, shut, out);
                         }
-                        if (which >= 6) {
-                            ok = exBoxArgs(b, toks, i + 1, shut, which - 6, ctx, prog, ops, stack, out);
+                        if (which == exFnShape()) {
+                            ok = exShapeArgs(b, toks, i + 1, shut, ctx, prog, ops, stack, out);
+                        }
+                        if (which >= 7) {
+                            ok = exBoxArgs(b, toks, i + 1, shut, which - 7, ctx, prog, ops, stack, out);
                         }
                     }
                     if (ok == 1) {
                         shapefn = which;
                         // `rect()` and `xywh()` are written as the
                         // `inset()` they are.
-                        if (which >= 6) {
+                        if (which >= 7) {
                             shapefn = exFnInset();
+                        }
+                        if (rounded == 1) {
+                            shapefn = exFnRoundPolygon();
                         }
                         after = shut + 1;
                     }
@@ -1783,10 +2449,164 @@ public final class Exclusion {
     public static int exRecAt(nome.Port.Cells shapes, int at, int field) {
         return nome.Port.cellsAt(shapes, at + field);
     }
+    public static int exPushImage(nome.Port.Cells out, int box, int margin, int w, int h, nome.Port.Cells rows) {
+        // An image record for box `box`: its `w` by `h` picture's `rows`,
+        // two cells each as above. Answers 1.
+        int start = nome.Port.cellsLen(out);
+        int k = 0;
+        nome.Port.cellsPush(out, box);
+        nome.Port.cellsPush(out, exFnImage());
+        nome.Port.cellsPush(out, exRefContent());
+        if (margin < 0) {
+            nome.Port.cellsPush(out, 0);
+        } else {
+            nome.Port.cellsPush(out, margin);
+        }
+        nome.Port.cellsPush(out, 0);
+        nome.Port.cellsPush(out, w);
+        nome.Port.cellsPush(out, h);
+        while (k < (h * 2)) {
+            nome.Port.cellsPush(out, nome.Port.cellsAt(rows, k));
+            k += 1;
+        }
+        nome.Port.cellsSet(out, start + exRecCount(), nome.Port.cellsLen(out) - (start + exRecHead()));
+        return 1;
+    }
     public static int exRes(int pct, int add, int basis) {
         // A pair resolved against its basis: `pct` 64ths of a percent of
         // it, and `add`.
         return Lu.luAdd(Lu.luScale(basis, pct, 6400), add);
+    }
+    public static int exShRes(nome.Port.Cells src, int at, int basis) {
+        // A tape pair at `at` against a Q10 basis, in Q10.
+        return exRes(nome.Port.cellsAt(src, at), nome.Port.cellsAt(src, at + 1) * 16, basis);
+    }
+    public static int exShapeOps(nome.Port.Cells src, int from, int to, int w, int h, int tolerance, nome.Port.Cells out) {
+        // The tape in `src` at `[from, to)` -- rule first -- as
+        // `nome.vectorpath` ops appended to `out`, against a `w` by `h`
+        // reference box in Q10 with its top-left at the origin. Arcs are
+        // SVG's (`vg-arc-fit`, `tolerance` its budget) and a quadratic is
+        // the cubic it is. Answers 1, or nought for an arc SVG's
+        // arithmetic refuses.
+        // 
+        // A `smooth` REFLECTS AS SVG's `S` AND `T` DO -- the tape is
+        // `identical to that of an SVG Path` (§3.1) -- so a smooth cubic
+        // reflects only a cubic's second control point and a smooth
+        // quadratic only a quadratic's; after anything else the control
+        // point is the starting point (`sc-smooth-control`).
+        int at = from + 1;
+        int x = 0;
+        int y = 0;
+        int sx = 0;
+        int sy = 0;
+        int last = 0;
+        int px = 0;
+        int py = 0;
+        int agnostic = Lu.luRoot(((((long) w) * ((long) w)) + (((long) h) * ((long) h))) / ((long) 2));
+        while ((at + exShStride()) <= to) {
+            int kind = nome.Port.cellsAt(src, at);
+            int mode = nome.Port.cellsAt(src, at + 1);
+            int ex = Clip.scEndAt(kind, mode, x, exShRes(src, at + 2, w), 0, sx, Clip.scMovesX(kind));
+            int ey = Clip.scEndAt(kind, mode, y, exShRes(src, at + 4, h), 0, sy, Clip.scMovesY(kind));
+            int now = 0;
+            if (kind == Clip.scMove()) {
+                Vectorpath.vpMove(out, ex, ey);
+                sx = ex;
+                sy = ey;
+            }
+            if ((kind == Clip.scLine()) || ((kind == Clip.scHline()) || (kind == Clip.scVline()))) {
+                Vectorpath.vpLine(out, ex, ey);
+            }
+            if (kind == Clip.scClose()) {
+                Vectorpath.vpClose(out);
+            }
+            if (kind == Clip.scArc()) {
+                int rx = exShRes(src, at + 8, w);
+                int ry = exShRes(src, at + 10, h);
+                if (nome.Port.cellsAt(src, at + 6) == 1) {
+                    rx = exShRes(src, at + 8, agnostic);
+                    ry = rx;
+                }
+                if ((ex != x) || (ey != y)) {
+                    if (Svggeom.vgArcFit(out, x, y, rx, ry, nome.Port.cellsAt(src, at + 13), nome.Port.cellsAt(src, at + 12), nome.Port.cellsAt(src, at + 7), ex, ey, tolerance) == 0) {
+                        return 0;
+                    }
+                }
+            }
+            if ((kind == Clip.scCurve()) || (kind == Clip.scSmooth())) {
+                int n = nome.Port.cellsAt(src, at + 6);
+                int ax = 0;
+                int ay = 0;
+                int bx = 0;
+                int by = 0;
+                int cubic = 0;
+                // THE WRITTEN CONTROL POINTS, each in its own frame: a
+                // `<position>` (-1) is absolute, as a `to` command's is.
+                int c = 0;
+                while (c < n) {
+                    int slot = at + (7 + (c * 5));
+                    int fr = nome.Port.cellsAt(src, slot);
+                    int md = Clip.scBy();
+                    int cx = 0;
+                    int cy = 0;
+                    if (fr < 0) {
+                        md = Clip.scTo();
+                        fr = Clip.scFromStart();
+                    }
+                    cx = Clip.scControlAt(md, fr, exShRes(src, slot + 1, w), x, ex, 0);
+                    cy = Clip.scControlAt(md, fr, exShRes(src, slot + 3, h), y, ey, 0);
+                    if (c == 0) {
+                        ax = cx;
+                        ay = cy;
+                    } else {
+                        bx = cx;
+                        by = cy;
+                    }
+                    c += 1;
+                }
+                if (kind == Clip.scCurve()) {
+                    if (n == 2) {
+                        cubic = 1;
+                    }
+                }
+                if (kind == Clip.scSmooth()) {
+                    // A smooth's written point is its LAST control
+                    // point; the first is the reflection.
+                    if (n == 1) {
+                        cubic = 1;
+                        bx = ax;
+                        by = ay;
+                    }
+                    int was = 0;
+                    if ((cubic == 1) && (last == 2)) {
+                        was = 1;
+                    }
+                    if ((cubic == 0) && (last == 1)) {
+                        was = 1;
+                    }
+                    ax = Clip.scSmoothControl(was, x, px);
+                    ay = Clip.scSmoothControl(was, y, py);
+                }
+                if (cubic == 1) {
+                    Vectorpath.vpCubic(out, ax, ay, bx, by, ex, ey);
+                    px = bx;
+                    py = by;
+                    now = 2;
+                } else {
+                    if (Vectorpath.vpQuadratic(out, x, y, ax, ay, ex, ey) == 0) {
+                        return 0;
+                    }
+                    px = ax;
+                    py = ay;
+                    now = 1;
+                }
+            }
+            last = now;
+            x = ex;
+            y = ey;
+            at += exShStride();
+        }
+        return 1;
     }
     public static int exVal(nome.Port.Cells shapes, int at, int k) {
         return nome.Port.cellsAt(shapes, (at + exRecHead()) + k);
@@ -2124,15 +2944,16 @@ public final class Exclusion {
         int right = exFlatCubic(out, rx, ry, fx, fy, ex2, ey2, cx, cy, x3, y3, depth + 1);
         return Lu.luMax(left, right);
     }
-    public static int exPrepPath(nome.Port.Cells shapes, int at, int rx, int ry, nome.Port.Cells out) {
-        // A path record's ops as segments in the band's frame, every
+    public static int exPrepOps(nome.Port.Cells src, int base, int n, int rx, int ry, nome.Port.Cells out) {
+        // `n` cells of a rule and ops at `base` in `src` -- a path
+        // record's, or a `shape()` tape resolved -- as segments in the
+        // band's frame, every
         // subpath closed -- a fill closes an open one -- with the slack
         // in cell 0: the cubics' worst chord bound and two units for their
         // halving and the arcs' fit, a unit where a point was rounded to
         // LayoutUnits, and nothing for a path of whole-unit lines.
         nome.Port.cellsDrop(out, 0);
         nome.Port.cellsPush(out, 0);
-        int n = exRecAt(shapes, at, exRecCount());
         int k = 1;
         int cx = 0;
         int cy = 0;
@@ -2142,31 +2963,31 @@ public final class Exclusion {
         int curve = 0;
         int off = 0;
         while ((k + 1) < n) {
-            int op = exVal(shapes, at, k);
-            int cnt = exVal(shapes, at, k + 1);
+            int op = nome.Port.cellsAt(src, base + k);
+            int cnt = nome.Port.cellsAt(src, base + (k + 1));
             if (op == 1) {
                 if (open == 1) {
                     if ((cx != sx) || (cy != sy)) {
                         off = Lu.luMax(off, exPushSeg(out, rx, ry, cx, cy, sx, sy));
                     }
                 }
-                cx = exVal(shapes, at, k + 2);
-                cy = exVal(shapes, at, k + 3);
+                cx = nome.Port.cellsAt(src, base + (k + 2));
+                cy = nome.Port.cellsAt(src, base + (k + 3));
                 sx = cx;
                 sy = cy;
                 open = 1;
             }
             if (op == 2) {
-                int x = exVal(shapes, at, k + 2);
-                int y = exVal(shapes, at, k + 3);
+                int x = nome.Port.cellsAt(src, base + (k + 2));
+                int y = nome.Port.cellsAt(src, base + (k + 3));
                 off = Lu.luMax(off, exPushSeg(out, rx, ry, cx, cy, x, y));
                 cx = x;
                 cy = y;
             }
             if (op == 3) {
-                int x = exVal(shapes, at, k + 6);
-                int y = exVal(shapes, at, k + 7);
-                curve = Lu.luMax(curve, exFlatCubic(out, rx, ry, cx, cy, exVal(shapes, at, k + 2), exVal(shapes, at, k + 3), exVal(shapes, at, k + 4), exVal(shapes, at, k + 5), x, y, 0));
+                int x = nome.Port.cellsAt(src, base + (k + 6));
+                int y = nome.Port.cellsAt(src, base + (k + 7));
+                curve = Lu.luMax(curve, exFlatCubic(out, rx, ry, cx, cy, nome.Port.cellsAt(src, base + (k + 2)), nome.Port.cellsAt(src, base + (k + 3)), nome.Port.cellsAt(src, base + (k + 4)), nome.Port.cellsAt(src, base + (k + 5)), x, y, 0));
                 cx = x;
                 cy = y;
             }
@@ -2190,6 +3011,240 @@ public final class Exclusion {
         }
         nome.Port.cellsSet(out, 0, slack);
         return 0;
+    }
+    public static int exPrepPath(nome.Port.Cells shapes, int at, int rx, int ry, nome.Port.Cells out) {
+        // A path record's ops as segments (`ex-prep-ops`).
+        int n = exRecAt(shapes, at, exRecCount());
+        return exPrepOps(shapes, at + exRecHead(), n, rx, ry, out);
+    }
+    public static int exPrepShape(nome.Port.Cells shapes, int at, int rx, int ry, int rw, int rh, nome.Port.Cells out) {
+        // A `shape()` record's tape resolved against its `rw` by `rh`
+        // reference box (`ex-shape-ops`, an arc to a LayoutUnit) and made
+        // segments as a path's are. A tape SVG's arc arithmetic refuses
+        // takes the reference box, which is never narrower than the
+        // shape -- §1.3's `as necessary`.
+        nome.Port.Cells ops = nome.Port.newCells();
+        int from = at + exRecHead();
+        int to = from + exRecAt(shapes, at, exRecCount());
+        nome.Port.cellsPush(ops, nome.Port.cellsAt(shapes, from));
+        if (exShapeOps(shapes, from, to, rw * 16, rh * 16, 16, ops) == 0) {
+            nome.Port.cellsDrop(ops, 1);
+            Vectorpath.vpMove(ops, 0, 0);
+            Vectorpath.vpLine(ops, rw * 16, 0);
+            Vectorpath.vpLine(ops, rw * 16, rh * 16);
+            Vectorpath.vpLine(ops, 0, rh * 16);
+            Vectorpath.vpClose(ops);
+        }
+        int nops = nome.Port.cellsLen(ops);
+        return exPrepOps(ops, 0, nops, rx, ry, out);
+    }
+    public static int exSqrtRatio(long a, long b) {
+        // sqrt(a / b) at 65536, for `0 <= a` and `0 < b`, saturating.
+        long x = a;
+        long y = b;
+        while (x > ((long) 2147483647)) {
+            x = x / ((long) 2);
+            y = y / ((long) 2);
+        }
+        if (y <= ((long) 0)) {
+            return 2000000000;
+        }
+        long q = (x * ((long) 4294967296L)) / y;
+        if (q > ((long) 4000000000000000000L)) {
+            return 2000000000;
+        }
+        return Lu.luRoot(q);
+    }
+    public static int exRoundPolygonOps(nome.Port.Cells pts, int r, int tolerance, nome.Port.Cells out) {
+        // `polygon(round r, ...)` (D1413) as `nome.vectorpath` ops: `pts`
+        // its vertices, x y in Q10, `r` the radius in Q10. css-shapes-1
+        // §3.1: each vertex's rounding is `a circle whose center lies on
+        // the bisector of the smaller angle of the vertex, and that is
+        // tangential to both sides`, so it touches each side `t = r /
+        // tan(angle/2)` from the vertex -- and `to avoid rounding more than
+        // half of any line segment` the radius is clamped so that `t` is
+        // never more than half of either side. With `u` and `v` the two
+        // sides from the vertex, `tan(angle/2)` is `sqrt((|u||v| - u.v) /
+        // (|u||v| + u.v))`. The arc turns the way the polygon does there:
+        // SVG's sweep 1 where it turns clockwise. Answers 1, or nought for
+        // an arc SVG's arithmetic refuses.
+        int n = nome.Port.cellsLen(pts) / 2;
+        nome.Port.Cells ab = nome.Port.newCells();
+        int v = 0;
+        if (n < 1) {
+            return 1;
+        }
+        while (v < n) {
+            int pv = (v + (n - 1)) % n;
+            int nv = (v + 1) % n;
+            int vx = nome.Port.cellsAt(pts, v * 2);
+            int vy = nome.Port.cellsAt(pts, (v * 2) + 1);
+            long ux = ((long) nome.Port.cellsAt(pts, pv * 2)) - ((long) vx);
+            long uy = ((long) nome.Port.cellsAt(pts, (pv * 2) + 1)) - ((long) vy);
+            long wx = ((long) nome.Port.cellsAt(pts, nv * 2)) - ((long) vx);
+            long wy = ((long) nome.Port.cellsAt(pts, (nv * 2) + 1)) - ((long) vy);
+            int ulen = Lu.luRoot((ux * ux) + (uy * uy));
+            int wlen = Lu.luRoot((wx * wx) + (wy * wy));
+            int t = 0;
+            int rr = 0;
+            int sweep = 0;
+            if ((r > 0) && ((ulen > 0) && (wlen > 0))) {
+                long both = ((long) ulen) * ((long) wlen);
+                long dot = (ux * wx) + (uy * wy);
+                long plus = both + dot;
+                long minus = both - dot;
+                int half = Lu.luMin(ulen, wlen) / 2;
+                if (plus > ((long) 0)) {
+                    // t = r sqrt(plus / minus); r' = t sqrt(minus / plus)
+                    t = half;
+                    if (minus > ((long) 0)) {
+                        long want = (((long) r) * ((long) exSqrtRatio(plus, minus))) / ((long) 65536);
+                        if (want < ((long) half)) {
+                            t = (int) want;
+                        }
+                    }
+                    rr = (int) ((((long) t) * ((long) exSqrtRatio(minus, plus))) / ((long) 65536));
+                    if (rr > r) {
+                        rr = r;
+                    }
+                    if (((ux * wy) - (uy * wx)) > ((long) 0)) {
+                        sweep = 0;
+                    } else {
+                        sweep = 1;
+                    }
+                }
+            }
+            nome.Port.cellsPush(ab, vx + ((int) ((ux * ((long) t)) / ((long) ulen))));
+            nome.Port.cellsPush(ab, vy + ((int) ((uy * ((long) t)) / ((long) Lu.luMax(ulen, 1)))));
+            nome.Port.cellsPush(ab, vx + ((int) ((wx * ((long) t)) / ((long) Lu.luMax(wlen, 1)))));
+            nome.Port.cellsPush(ab, vy + ((int) ((wy * ((long) t)) / ((long) Lu.luMax(wlen, 1)))));
+            nome.Port.cellsPush(ab, rr);
+            nome.Port.cellsPush(ab, sweep);
+            v += 1;
+        }
+        v = 0;
+        while (v < n) {
+            int k = v * 6;
+            int ax = nome.Port.cellsAt(ab, k);
+            int ay = nome.Port.cellsAt(ab, k + 1);
+            int bx = nome.Port.cellsAt(ab, k + 2);
+            int by = nome.Port.cellsAt(ab, k + 3);
+            int rad = nome.Port.cellsAt(ab, k + 4);
+            if (v == 0) {
+                Vectorpath.vpMove(out, ax, ay);
+            } else {
+                Vectorpath.vpLine(out, ax, ay);
+            }
+            if ((ax != bx) || (ay != by)) {
+                if (rad > 0) {
+                    if (Svggeom.vgArcFit(out, ax, ay, rad, rad, 0, 0, nome.Port.cellsAt(ab, k + 5), bx, by, tolerance) == 0) {
+                        return 0;
+                    }
+                } else {
+                    Vectorpath.vpLine(out, bx, by);
+                }
+            }
+            v += 1;
+        }
+        Vectorpath.vpClose(out);
+        return 1;
+    }
+    public static int exPrepRoundPolygon(nome.Port.Cells shapes, int at, int rx, int ry, int rw, int rh, nome.Port.Cells out) {
+        // A rounded polygon record -- its radius, then its vertices as a
+        // polygon's -- as a path's segments (`ex-round-polygon-ops`, an arc
+        // to a LayoutUnit). One SVG refuses takes the polygon.
+        nome.Port.Cells pts = nome.Port.newCells();
+        nome.Port.Cells ops = nome.Port.newCells();
+        int n = (exRecAt(shapes, at, exRecCount()) - 1) / 4;
+        int v = 0;
+        while (v < n) {
+            nome.Port.cellsPush(pts, exRes(exVal(shapes, at, 1 + (v * 4)), exVal(shapes, at, 2 + (v * 4)), rw) * 16);
+            nome.Port.cellsPush(pts, exRes(exVal(shapes, at, 3 + (v * 4)), exVal(shapes, at, 4 + (v * 4)), rh) * 16);
+            v += 1;
+        }
+        nome.Port.cellsPush(ops, 0);
+        if (exRoundPolygonOps(pts, exVal(shapes, at, 0) * 16, 16, ops) == 0) {
+            nome.Port.cellsDrop(ops, 1);
+            exRoundPolygonOps(pts, 0, 16, ops);
+        }
+        int nops = nome.Port.cellsLen(ops);
+        return exPrepOps(ops, 0, nops, rx, ry, out);
+    }
+    public static int exScaleFloor(int v, int size, int n) {
+        return (int) ((((long) v) * ((long) size)) / ((long) n));
+    }
+    public static int exScaleCeil(int v, int size, int n) {
+        return (int) (((((long) v) * ((long) size)) + ((long) (n - 1))) / ((long) n));
+    }
+    public static int exPrepImage(nome.Port.Cells shapes, int at, int rx, int ry, int rw, int rh, nome.Port.Cells out) {
+        // An image record's rows as rectangles in the band's frame, the
+        // picture stretched over its `rw` by `rh` reference box, four cells
+        // each, x y x y -- a run of rows that take the same pixels one
+        // rectangle. Every edge rounded outward.
+        nome.Port.cellsDrop(out, 0);
+        int w = exVal(shapes, at, 0);
+        int h = exVal(shapes, at, 1);
+        int r = 0;
+        if ((w <= 0) || (h <= 0)) {
+            return 0;
+        }
+        while (r < h) {
+            int lo = exVal(shapes, at, 2 + (r * 2));
+            int hi = exVal(shapes, at, 3 + (r * 2));
+            int e = r + 1;
+            while ((e < h) && ((exVal(shapes, at, 2 + (e * 2)) == lo) && (exVal(shapes, at, 3 + (e * 2)) == hi))) {
+                e += 1;
+            }
+            if (lo >= 0) {
+                nome.Port.cellsPush(out, Lu.luAdd(rx, exScaleFloor(lo, rw, w)));
+                nome.Port.cellsPush(out, Lu.luAdd(ry, exScaleFloor(r, rh, h)));
+                nome.Port.cellsPush(out, Lu.luAdd(rx, exScaleCeil(hi, rw, w)));
+                nome.Port.cellsPush(out, Lu.luAdd(ry, exScaleCeil(e, rh, h)));
+            }
+            r = e;
+        }
+        return 0;
+    }
+    public static int exImageSpan(nome.Port.Cells geo, int m, int from, int to, int which) {
+        // Prepared image rectangles over the band, as `ex-pick` asks: a
+        // rectangle the band overlaps -- its open interior, see above --
+        // and, with a margin, every rectangle swept by it (`ex-rect-span`,
+        // corners of exactly `m`), unioned.
+        int n = nome.Port.cellsLen(geo) / 4;
+        int lo = 0;
+        int hi = 0;
+        int any = 0;
+        int g = 0;
+        while (g < n) {
+            int x0 = nome.Port.cellsAt(geo, g * 4);
+            int y0 = nome.Port.cellsAt(geo, (g * 4) + 1);
+            int x1 = nome.Port.cellsAt(geo, (g * 4) + 2);
+            int y1 = nome.Port.cellsAt(geo, (g * 4) + 3);
+            int hit = 0;
+            if (m > 0) {
+                hit = exRectSpan(x0, y0, x1, y1, m, from, to, 0);
+            } else if ((from < y1) && ((to > y0) || ((to == from) && (to == y0)))) {
+                hit = 1;
+            }
+            if (hit == 1) {
+                int a = x0;
+                int b = x1;
+                if (m > 0) {
+                    a = exRectSpan(x0, y0, x1, y1, m, from, to, 1);
+                    b = exRectSpan(x0, y0, x1, y1, m, from, to, 2);
+                }
+                if (any == 0) {
+                    lo = a;
+                    hi = b;
+                    any = 1;
+                } else {
+                    lo = Lu.luMin(lo, a);
+                    hi = Lu.luMax(hi, b);
+                }
+            }
+            g += 1;
+        }
+        return exPick(any, lo, hi, which);
     }
     public static int exGrow(int r, int m) {
         // §5's `margin-box` corner: `max(r + m, 0)` where the margin is
@@ -2252,6 +3307,15 @@ public final class Exclusion {
         nome.Port.Cells used = nome.Port.newCells();
         if (shapefn == exFnPath()) {
             return exPrepPath(shapes, at, rx, ry, out);
+        }
+        if (shapefn == exFnShape()) {
+            return exPrepShape(shapes, at, rx, ry, rw, rh, out);
+        }
+        if (shapefn == exFnImage()) {
+            return exPrepImage(shapes, at, rx, ry, rw, rh, out);
+        }
+        if (shapefn == exFnRoundPolygon()) {
+            return exPrepRoundPolygon(shapes, at, rx, ry, rw, rh, out);
         }
         if ((shapefn == exFnInset()) && (n >= 24)) {
             int iw = Lu.luMax(0, Lu.luSub(Lu.luSub(rw, exInsetEdge(shapes, at, rw, rh, 3)), exInsetEdge(shapes, at, rw, rh, 1)));
@@ -2353,8 +3417,11 @@ public final class Exclusion {
             }
             return exRectSpan(x0, y0, x1, y1, m, from, to, which);
         }
-        if (shapefn == exFnPath()) {
+        if (((shapefn == exFnPath()) || (shapefn == exFnShape())) || (shapefn == exFnRoundPolygon())) {
             return exPathSpan(geo, m, from, to, which);
+        }
+        if (shapefn == exFnImage()) {
+            return exImageSpan(geo, m, from, to, which);
         }
         if (shapefn == exFnCircle()) {
             int cx = Lu.luAdd(rx, exRes(exVal(shapes, at, 3), exVal(shapes, at, 4), rw));

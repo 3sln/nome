@@ -1,0 +1,21 @@
+{
+  "decision": "D1413",
+  "baseline": "32300010770968b1afeeaedd4fbe0d4c9e153314",
+  "before_drivers": "main 32300010 (D1407)",
+  "after_drivers": "D1413 rebased on 32300010",
+  "inputs": 1506,
+  "hosts": [
+    "go",
+    "rust",
+    "java",
+    "csharp"
+  ],
+  "renders": 12048,
+  "hosts_agree": true,
+  "byte_identical": 1506,
+  "changed": [],
+  "shaped_document": {
+    "contents": "floats with url() at two thresholds and a margin, shape(), polygon(round), a four-value position; clip-path shape(), polygon(round), inset(round %)",
+    "after_sha256_prefix_all_four_hosts": "4fbb4db26a12e515"
+  }
+}

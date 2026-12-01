@@ -24,17 +24,17 @@ use crate::nome::usedlen::*;
 use crate::nome::usedtext::*;
 use crate::nome::vectorpath::*;
 
-pub(crate) static HC_WORDS: [i32; 90] = [
+pub(crate) static HC_WORDS: [i32; 95] = [
     110, 111, 110, 101, 99, 111, 110, 116, 101, 110, 116, 45, 98, 111, 120, 112,
     97, 100, 100, 105, 110, 103, 45, 98, 111, 120, 98, 111, 114, 100, 101, 114,
     45, 98, 111, 120, 109, 97, 114, 103, 105, 110, 45, 98, 111, 120, 102, 105,
     108, 108, 45, 98, 111, 120, 115, 116, 114, 111, 107, 101, 45, 98, 111, 120,
     118, 105, 101, 119, 45, 98, 111, 120, 112, 97, 116, 104, 101, 118, 101, 110,
-    111, 100, 100, 114, 111, 117, 110, 100, 97, 116
+    111, 100, 100, 114, 111, 117, 110, 100, 97, 116, 115, 104, 97, 112, 101
 ];
-pub(crate) static HC_ROWS: [i32; 24] = [
+pub(crate) static HC_ROWS: [i32; 26] = [
     0, 4, 4, 11, 15, 11, 26, 10, 36, 10, 46, 8, 54, 10, 64, 8,
-    72, 4, 76, 7, 83, 5, 88, 2
+    72, 4, 76, 7, 83, 5, 88, 2, 90, 5
 ];
 pub fn hc_is(t: &[u8], from: i32, to: i32, word: i32) -> i32 {
     let mut i: i32 = from;
@@ -112,7 +112,7 @@ pub(crate) fn hc_zero_radii(mut radii: &mut crate::port::Cells) -> i32 {
     }
     return 0;
 }
-pub(crate) fn hc_corners(t: &[u8], toks: &mut crate::port::Cells, from: i32, end: i32, w: i32, h: i32, mut ctx: &mut crate::port::Cells, mut radii: &mut crate::port::Cells) -> i32 {
+pub(crate) fn hc_corners(t: &[u8], toks: &mut crate::port::Cells, from: i32, end: i32, rw: i32, rh: i32, w: i32, h: i32, mut ctx: &mut crate::port::Cells, mut radii: &mut crate::port::Cells) -> i32 {
     let args: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let prog: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let ops: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -167,9 +167,9 @@ pub(crate) fn hc_corners(t: &[u8], toks: &mut crate::port::Cells, from: i32, end
             iy = nx + iy;
         }
         crate::port::cells_push(raw, 0);
-        crate::port::cells_push(raw, hc_pair(args, ix * 2, w));
+        crate::port::cells_push(raw, hc_pair(args, ix * 2, rw));
         crate::port::cells_push(raw, 0);
-        crate::port::cells_push(raw, hc_pair(args, iy * 2, h));
+        crate::port::cells_push(raw, hc_pair(args, iy * 2, rh));
         c += 1;
     }
     rd_used(radii, raw, w, h);
@@ -204,6 +204,20 @@ pub(crate) fn hc_position_four(t: &[u8], from: i32, to: i32, context: &mut crate
         a += 1;
     }
     return 1;
+}
+pub(crate) fn hc_offset(mut path: &mut crate::port::Cells, bx: i32, by: i32) -> i32 {
+    let mut cursor: i32 = 0;
+    while cursor < crate::port::cells_len(path) {
+        let n: i32 = crate::port::cells_at(path, cursor + 1);
+        let mut k: i32 = 0;
+        while k < n {
+            crate::port::cells_set(path, cursor + 2 + k, bx + crate::port::cells_at(path, cursor + 2 + k));
+            crate::port::cells_set(path, cursor + 3 + k, by + crate::port::cells_at(path, cursor + 3 + k));
+            k += 2;
+        }
+        cursor = cursor + 2 + n;
+    }
+    return 0;
 }
 pub fn hc_shape(t: &[u8], from: i32, to: i32, ctx0: &mut crate::port::Cells, x: i32, y: i32, w: i32, h: i32, edges: &mut crate::port::Cells, box_radii: &mut crate::port::Cells, mut path: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(path, 0);
@@ -326,18 +340,22 @@ pub fn hc_shape(t: &[u8], from: i32, to: i32, ctx0: &mut crate::port::Cells, x: 
         if sp_prefix(&(raw)[..], path, 64) == 0 {
             return -1;
         }
-        let mut cursor: i32 = 0;
-        while cursor < crate::port::cells_len(path) {
-            let n: i32 = crate::port::cells_at(path, cursor + 1);
-            let mut k: i32 = 0;
-            while k < n {
-                crate::port::cells_set(path, cursor + 2 + k, bx + crate::port::cells_at(path, cursor + 2 + k));
-                crate::port::cells_set(path, cursor + 3 + k, by + crate::port::cells_at(path, cursor + 3 + k));
-                k += 2;
-            }
-            cursor = cursor + 2 + n;
-        }
+        hc_offset(path, bx, by);
         return rule;
+    }
+    if hc_is(t, crate::port::cells_at(toks, function_at + 1), (crate::port::cells_at(toks, function_at + 1) + crate::port::cells_at(toks, function_at + 2)) - 1, 12) == 1 {
+        let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let nt: i32 = crate::port::cells_len(fn_toks) / 3;
+        if ex_shape_args(t, fn_toks, 1, nt - 1, ctx, prog, ops, stack, tape) == 0 {
+            return -1;
+        }
+        let ntape: i32 = crate::port::cells_len(tape);
+        if ex_shape_ops(tape, 0, ntape, bw, bh, 64, path) == 0 {
+            crate::port::cells_drop(path, 0);
+            return -1;
+        }
+        hc_offset(path, bx, by);
+        return crate::port::cells_at(tape, 0);
     }
     let mut token: i32 = 0;
     let mut replaced: i32 = 0;
@@ -368,7 +386,7 @@ pub fn hc_shape(t: &[u8], from: i32, to: i32, ctx0: &mut crate::port::Cells, x: 
             let a: i32 = crate::port::cells_at(fn_toks, (j * 3) + 1);
             let n: i32 = crate::port::cells_at(fn_toks, (j * 3) + 2);
             if hc_is(t, a, a + n, 10) == 1 {
-                hc_corners(t, fn_toks, j + 1, end, crate::port::cells_at(geo, 2), crate::port::cells_at(geo, 3), ctx, radii);
+                hc_corners(t, fn_toks, j + 1, end, bw, bh, crate::port::cells_at(geo, 2), crate::port::cells_at(geo, 3), ctx, radii);
             }
             j += 1;
         }
@@ -452,6 +470,28 @@ pub fn hc_shape(t: &[u8], from: i32, to: i32, ctx0: &mut crate::port::Cells, x: 
             j += 4;
         }
         vp_close(path);
+    }
+    if which == 8 {
+        let pts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let mut j: i32 = 6;
+        let mut k: i32 = 0;
+        while k < crate::port::cells_len(fn_toks) {
+            let a: i32 = crate::port::cells_at(fn_toks, k + 1);
+            let n: i32 = crate::port::cells_at(fn_toks, k + 2);
+            if hc_is(t, a, a + n, 9) == 1 {
+                rule = 1;
+            }
+            k += 3;
+        }
+        while j < crate::port::cells_len(shape) {
+            crate::port::cells_push(pts, bx + hc_pair(shape, j, bw));
+            crate::port::cells_push(pts, by + hc_pair(shape, j + 2, bh));
+            j += 4;
+        }
+        if ex_round_polygon_ops(pts, crate::port::cells_at(shape, 5) * 16, 64, path) == 0 {
+            crate::port::cells_drop(path, 0);
+            ex_round_polygon_ops(pts, 0, 64, path);
+        }
     }
     return rule;
 }

@@ -2103,6 +2103,10 @@ func PropMaskBorderMode() int32 {
 	return 291
 }
 
+func PropShapeImageThreshold() int32 {
+	return 417
+}
+
 func PropExtensionStart() int32 {
 	return 512
 }

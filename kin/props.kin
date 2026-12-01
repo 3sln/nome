@@ -1284,6 +1284,7 @@
 (defn ^:pub ^I32 prop-mask-border-outset [] (return 292))
 (defn ^:pub ^I32 prop-mask-border-repeat [] (return 293))
 (defn ^:pub ^I32 prop-mask-border-mode [] (return 291))
+(defn ^:pub ^I32 prop-shape-image-threshold [] (return 417))
 (defn ^:pub ^I32 prop-extension-start [] (return 512))
 (defn ^:pub ^I32 prop-legacy-start [] (return 517))
 (defn ^:pub ^I32 prop-webkit-box-orient [] (return 517))

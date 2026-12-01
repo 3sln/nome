@@ -9,7 +9,7 @@
            [nome.cssvalues :refer [ctx-fill cx-font-size cx-root-font-size cx-vw cx-vh]]
            [nome.csstokens :refer [css-tokenize-range ct-ident ct-function ct-string ct-delim ct-comma ct-rparen ct-lparen name-cp name-next]]
            [nome.kwtable :refer [kw-fold]]
-           [nome.exclusion :refer [ex-parse-outside ex-next ex-lp ex-res]]
+           [nome.exclusion :refer [ex-parse-outside ex-next ex-lp ex-res ex-shape-args ex-shape-ops ex-round-polygon-ops]]
            [nome.clip :refer [cp-box cp-inset cp-circle cp-ellipse cp-agnostic]]
            [nome.radius :refer [rd-used]]
            [nome.background :refer [bg-offset]]
@@ -27,8 +27,8 @@
            [nome.fragment :refer [fr-at ff-mode ff-inline-size ff-block-size ff-padding ff-border]]
            [nome.geom :refer [gm-width gm-height]]
            [kin.lang :refer [defn defdata return let set while if do comment + - * quot rem < > <= >= == != and or]]))
-(defdata hc-words :emitter kin.lang/flat-array :data [110 111 110 101 99 111 110 116 101 110 116 45 98 111 120 112 97 100 100 105 110 103 45 98 111 120 98 111 114 100 101 114 45 98 111 120 109 97 114 103 105 110 45 98 111 120 102 105 108 108 45 98 111 120 115 116 114 111 107 101 45 98 111 120 118 105 101 119 45 98 111 120 112 97 116 104 101 118 101 110 111 100 100 114 111 117 110 100 97 116] :accessors {^I32 hc-byte [^I32 ignored ^I32 at]})
-(defdata hc-rows :emitter kin.lang/flat-array :data [0 4 4 11 15 11 26 10 36 10 46 8 54 10 64 8 72 4 76 7 83 5 88 2] :accessors {^I32 hc-row [^I32 ignored ^I32 at]})
+(defdata hc-words :emitter kin.lang/flat-array :data [110 111 110 101 99 111 110 116 101 110 116 45 98 111 120 112 97 100 100 105 110 103 45 98 111 120 98 111 114 100 101 114 45 98 111 120 109 97 114 103 105 110 45 98 111 120 102 105 108 108 45 98 111 120 115 116 114 111 107 101 45 98 111 120 118 105 101 119 45 98 111 120 112 97 116 104 101 118 101 110 111 100 100 114 111 117 110 100 97 116 115 104 97 112 101] :accessors {^I32 hc-byte [^I32 ignored ^I32 at]})
+(defdata hc-rows :emitter kin.lang/flat-array :data [0 4 4 11 15 11 26 10 36 10 46 8 54 10 64 8 72 4 76 7 83 5 88 2 90 5] :accessors {^I32 hc-row [^I32 ignored ^I32 at]})
 (defn ^:pub ^I32 hc-is [^Blob t ^I32 from ^I32 to ^I32 word]
  (let [^:mut ^I32 i from ^:mut ^I32 k 0 ^I32 n (hc-row 0 (+ (* word 2) 1))]
   (while (< i to)
@@ -56,7 +56,11 @@
  (vp-close path) (return 1))
 (defn ^I32 hc-zero-radii [^:mut ^Cells radii]
  (cells-drop radii 0) (let [^:mut ^I32 k 0] (while (< k 8) (do (cells-push radii 0) (set k (+ k 1))))) (return 0))
-(defn ^I32 hc-corners [^Blob t ^Cells toks ^I32 from ^I32 end ^I32 w ^I32 h ^:mut ^Cells ctx ^:mut ^Cells radii]
+;; `inset() round`'s radii: percentages of the REFERENCE box `rw` by `rh`
+;; (css-shapes-1 §3: `all the lengths expressed in percentages are resolved
+;; from the used dimensions of the reference box`), then §4.5-reduced against
+;; the inset rectangle `w` by `h` (D1413; `ex-rec-prepare` reads them so).
+(defn ^I32 hc-corners [^Blob t ^Cells toks ^I32 from ^I32 end ^I32 rw ^I32 rh ^I32 w ^I32 h ^:mut ^Cells ctx ^:mut ^Cells radii]
  (let [^Cells args (new-cells) ^Cells prog (new-cells) ^Cells ops (new-cells) ^Cells stack (new-cells) ^Cells raw (new-cells)
        ^:mut ^I32 p (ex-next toks from end) ^:mut ^I32 nx 0 ^:mut ^I32 ny 0 ^:mut ^I32 slash 0]
   (while (< p end)
@@ -71,8 +75,8 @@
      (if (>= ix nx) (set ix (rem ix 2))) (if (>= ix nx) (set ix 0))
      (if (== ny 0) (set iy ix)
       (do (if (>= iy ny) (set iy (rem iy 2))) (if (>= iy ny) (set iy 0)) (set iy (+ nx iy))))
-     (cells-push raw 0) (cells-push raw (hc-pair args (* ix 2) w))
-     (cells-push raw 0) (cells-push raw (hc-pair args (* iy 2) h)) (set c (+ c 1)))))
+     (cells-push raw 0) (cells-push raw (hc-pair args (* ix 2) rw))
+     (cells-push raw 0) (cells-push raw (hc-pair args (* iy 2) rh)) (set c (+ c 1)))))
   (rd-used radii raw w h)) (return 1))
 
 (defn ^I32 hc-position-four [^Blob t ^I32 from ^I32 to ^Cells context ^I32 w ^I32 h ^:mut ^Cells out]
@@ -94,6 +98,13 @@
 ;; x/y/w/h and edges use LU. Output uses the SVG Q10 vector contract.
 ;; -1 means no clipping, 0/1 are the winding rule. path() delegates its
 ;; SVG grammar to sp-prefix; the CSS string decoder preserves CSS escapes.
+(defn ^I32 hc-offset [^:mut ^Cells path ^I32 bx ^I32 by]
+ (let [^:mut ^I32 cursor 0] (while (< cursor (cells-len path))
+  (let [^I32 n (cells-at path (+ cursor 1)) ^:mut ^I32 k 0]
+   (while (< k n) (do (cells-set path (+ cursor 2 k) (+ bx (cells-at path (+ cursor 2 k))))
+                        (cells-set path (+ cursor 3 k) (+ by (cells-at path (+ cursor 3 k)))) (set k (+ k 2))))
+   (set cursor (+ cursor 2 n))))) (return 0))
+
 (defn ^:pub ^I32 hc-shape [^Blob t ^I32 from ^I32 to ^Cells ctx0 ^I32 x ^I32 y ^I32 w ^I32 h ^Cells edges ^Cells box-radii ^:mut ^Cells path]
  (cells-drop path 0)
  (let [^Cells toks (new-cells) ^Cells fn-toks (new-cells) ^Cells shape (new-cells) ^Cells ctx (new-cells)
@@ -137,11 +148,15 @@
          (while (< k end) (do (bytes-push raw (name-cp t k end)) (set k (name-next t k end))))))
        (set j (+ j 3))))
      (if (== (sp-prefix (bytes-blob raw) path 64) 0) (return -1))
-     (let [^:mut ^I32 cursor 0] (while (< cursor (cells-len path))
-      (let [^I32 n (cells-at path (+ cursor 1)) ^:mut ^I32 k 0]
-       (while (< k n) (do (cells-set path (+ cursor 2 k) (+ bx (cells-at path (+ cursor 2 k))))
-                            (cells-set path (+ cursor 3 k) (+ by (cells-at path (+ cursor 3 k)))) (set k (+ k 2))))
-       (set cursor (+ cursor 2 n))))) (return rule)))
+     (hc-offset path bx by) (return rule)))
+   ;; D1413: shape(), through the reader shape-outside shares -- its tape,
+   ;; then the ops against the reference box, then into the page.
+   (if (== (hc-is t (cells-at toks (+ function-at 1)) (- (+ (cells-at toks (+ function-at 1)) (cells-at toks (+ function-at 2))) 1) 12) 1)
+    (let [^Cells tape (new-cells) ^I32 nt (quot (cells-len fn-toks) 3)]
+     (if (== (ex-shape-args t fn-toks 1 (- nt 1) ctx prog ops stack tape) 0) (return -1))
+     (let [^I32 ntape (cells-len tape)]
+      (if (== (ex-shape-ops tape 0 ntape bw bh 64 path) 0) (do (cells-drop path 0) (return -1))))
+     (hc-offset path bx by) (return (cells-at tape 0))))
    (let [^:mut ^I32 token 0 ^:mut ^I32 replaced 0]
     (while (< token (cells-len fn-toks))
      (let [^I32 ta (cells-at fn-toks (+ token 1)) ^I32 tn (cells-at fn-toks (+ token 2))]
@@ -158,7 +173,7 @@
        (while (< j end)
         (let [^I32 a (cells-at fn-toks (+ (* j 3) 1)) ^I32 n (cells-at fn-toks (+ (* j 3) 2))]
          (if (== (hc-is t a (+ a n) 10) 1)
-          (hc-corners t fn-toks (+ j 1) end (cells-at geo 2) (cells-at geo 3) ctx radii))
+          (hc-corners t fn-toks (+ j 1) end bw bh (cells-at geo 2) (cells-at geo 3) ctx radii))
          (set j (+ j 1)))))
       (hc-round (cells-at geo 0) (cells-at geo 1) (cells-at geo 2) (cells-at geo 3) radii path)))
     (if (or (== which 2) (== which 3))
@@ -189,6 +204,17 @@
        (let [^I32 px (+ bx (hc-pair shape j bw)) ^I32 py (+ by (hc-pair shape (+ j 2) bh))]
         (if (== first 1) (vp-move path px py) (vp-line path px py)) (set first 0) (set j (+ j 4))))
       (vp-close path)))
+    ;; D1413: polygon(round r, ...), its corners the circles css-shapes-1
+    ;; §3.1 names, through the geometry shape-outside shares.
+    (if (== which 8)
+     (let [^Cells pts (new-cells) ^:mut ^I32 j 6 ^:mut ^I32 k 0]
+      (while (< k (cells-len fn-toks))
+       (let [^I32 a (cells-at fn-toks (+ k 1)) ^I32 n (cells-at fn-toks (+ k 2))]
+        (if (== (hc-is t a (+ a n) 9) 1) (set rule 1)) (set k (+ k 3))))
+      (while (< j (cells-len shape))
+       (do (cells-push pts (+ bx (hc-pair shape j bw))) (cells-push pts (+ by (hc-pair shape (+ j 2) bh))) (set j (+ j 4))))
+      (if (== (ex-round-polygon-ops pts (* (cells-at shape 5) 16) 64 path) 0)
+       (do (cells-drop path 0) (ex-round-polygon-ops pts 0 64 path)))))
     (return rule)))))
 
 (defn ^:pub ^I32 hc-matrix [^Cells images ^I32 start ^Cells placed ^Cells frags ^I32 box ^I32 p ^:mut ^Cells total]

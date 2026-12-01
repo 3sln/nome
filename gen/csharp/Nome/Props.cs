@@ -1866,6 +1866,9 @@ public static class Props {
     public static int PropMaskBorderMode() {
         return 291;
     }
+    public static int PropShapeImageThreshold() {
+        return 417;
+    }
     public static int PropExtensionStart() {
         return 512;
     }

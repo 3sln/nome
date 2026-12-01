@@ -763,12 +763,13 @@ public final class Document {
         nome.Port.Cells fspan = nome.Port.newCells();
         byte[] fdesc = faceTable(fspan);
         nome.Port.Cells imgs=imageTable();
+        nome.Port.Cells shapeKeys=nome.Port.newCells();
         nome.Projloop.pjProject(boxes, boxKids, nodes, attrs, text, utText, utRows,
             utSizes, utLens, wmTable(), imgs, faceBlobs(), fdesc, fspan, facts,
             model, brk, gridNames, gridText, autoBlock, linkRows, frags, placed,
             windows, texts, runs, uni, out, info, cw[8], cdt, cw[3], cw[4], pgen, pimg, gcx, style, styleIndex, cnames, ctext, geo, boxRoot, m.inline, m.firstRoom,
             m.nextRoom, m.mode, m.dir, cfg.rootFontSize, utShare[1], cfg.viewportWidth,
-            cfg.viewportHeight, vp, cssImageTable());
+            cfg.viewportHeight, vp, cssImageTable(), shapeKeys, shapePictures(shapeKeys));
         return nome.Emitfile.efSvgRequest(imgs,cssImageTable());
     }
 
@@ -825,6 +826,33 @@ public final class Document {
             nome.Resolveplan.rpCssNatural(im==null?nome.Port.newCells():im.info,
                 im==null?new byte[0]:im.kind.getBytes(java.nio.charset.StandardCharsets.UTF_8),
                 Integer.parseInt(k[0]),Integer.parseInt(k[1]),Integer.parseInt(k[2]),Integer.parseInt(k[3]),density==null?0:density,utText,utRows,out);
+        }
+        return out;
+    }
+
+    /** {@code pjFloatShapes}' {@code skeys} and {@code spics} (D1413): each
+     * element's fetched {@code shape-outside} picture as emission binds
+     * pictures -- its kind, bytes and vector source -- in element order.
+     * Kin decodes it. */
+    private byte[][] shapePictures(nome.Port.Cells keys) {
+        int prop=nome.Projloop.pjShapeProp();
+        java.util.TreeMap<Integer,nome.Image> found=new java.util.TreeMap<>();
+        for (java.util.Map.Entry<String,nome.Image> en:cssImages.entrySet()) {
+            String[] k=en.getKey().split(":");
+            if (en.getValue()!=null && Integer.parseInt(k[1])==prop && Integer.parseInt(k[2])==0 && Integer.parseInt(k[3])==0)
+                found.put(Integer.parseInt(k[0]),en.getValue());
+        }
+        byte[][] out=new byte[found.size()*3][];
+        int i=0;
+        for (java.util.Map.Entry<Integer,nome.Image> en:found.entrySet()) {
+            nome.Image im=en.getValue();
+            nome.Port.cellsPush(keys,en.getKey());
+            nome.Port.Bytes vector=nome.Port.newBytes();
+            nome.Resolveplan.rpVector(im.info,vector);
+            out[i*3]=im.kind.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            out[i*3+1]=im.bytes;
+            out[i*3+2]=nome.Port.bytesBlob(vector);
+            i++;
         }
         return out;
     }

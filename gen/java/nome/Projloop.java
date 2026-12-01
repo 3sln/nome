@@ -516,7 +516,118 @@ public final class Projloop {
         nome.Port.cellsSet(out, start + Exclusion.exRecCount(), nome.Port.cellsAt(out, start + Exclusion.exRecCount()) + 16);
         return 0;
     }
-    public static int pjFloatShapes(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells model, nome.Port.Cells style, nome.Port.Cells sindex, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, int root, int vw, int vh, nome.Port.Cells out) {
+    public static int pjShapeProp() {
+        // The property whose fetched picture a host binds into `spics`
+        // (D1413): `shape-outside`, key `n` 0 of the element itself.
+        return Props.propShapeOutside();
+    }
+    public static int pjThreshold(nome.Port.Bytes v) {
+        // A computed `shape-image-threshold` (§6.2, an `<opacity-value>`
+        // clamped to [0, 1]) at a million: a number, or a percentage of
+        // one. Its initial value, 0.0, for anything else.
+        nome.Port.Cells toks = nome.Port.newCells();
+        int k = 0;
+        int got = 0;
+        Csstokens.cssTokenize(toks, nome.Port.bytesBlob(v));
+        while (k < nome.Port.cellsLen(toks)) {
+            int kind = nome.Port.cellsAt(toks, k);
+            if (kind == Csstokens.ctNumber()) {
+                got = Cssvalues.numberValue(nome.Port.bytesBlob(v), nome.Port.cellsAt(toks, k + 1), nome.Port.cellsAt(toks, k + 2));
+            }
+            if (kind == Csstokens.ctPercentage()) {
+                got = Cssvalues.numberValue(nome.Port.bytesBlob(v), nome.Port.cellsAt(toks, k + 1), nome.Port.cellsAt(toks, k + 2) - 1) / 100;
+            }
+            k += 3;
+        }
+        if (got < 0) {
+            return 0;
+        }
+        if (got > 1000000) {
+            return 1000000;
+        }
+        return got;
+    }
+    public static int pjShapeImage(byte[] kind, byte[] b, byte[] vector, int threshold, nome.Port.Cells dims, nome.Port.Cells rows) {
+        // §4's picture for a shape (D1413), decoded by the codecs paint
+        // uses (`ic-image-row`, EXIF orientation applied, a GIF's first
+        // frame) and thresholded: `dims` its width and height and `rows`
+        // each row's first pixel whose alpha is GREATER than the
+        // threshold and one past its last, -1 -1 for none -- what
+        // `ex-push-image` records. Answers 1, or nought for a picture this
+        // does not read -- SVG, a JPEG 2000 with an opacity channel, or
+        // one past `fr-decode`'s size -- which wraps the margin box, as a
+        // value not read does. A JPEG has no alpha: every pixel is opaque.
+        nome.Port.Cells data = nome.Port.newCells();
+        nome.Port.Cells row = nome.Port.newCells();
+        nome.Port.Cells raw = nome.Port.newCells();
+        nome.Port.Cells alpha = nome.Port.newCells();
+        nome.Port.Cells info = nome.Port.newCells();
+        Imagecodec.icImageRow(kind, b, vector, data, row);
+        if (nome.Port.cellsLen(row) < 13) {
+            return 0;
+        }
+        int k = nome.Port.cellsAt(row, 6);
+        int w = nome.Port.cellsAt(row, 2);
+        int h = nome.Port.cellsAt(row, 3);
+        int opaque = 0;
+        int y = 0;
+        if ((w <= 0) || (h <= 0)) {
+            return 0;
+        }
+        if (k == Pdfdl.pdKindJpeg()) {
+            opaque = 1;
+            if (nome.Port.cellsAt(row, 12) >= 5) {
+                w = nome.Port.cellsAt(row, 3);
+                h = nome.Port.cellsAt(row, 2);
+            }
+        }
+        if (k == Pdfdl.pdKindJpx()) {
+            if (nome.Port.cellsAt(row, 12) == 1) {
+                return 0;
+            }
+            opaque = 1;
+        }
+        if (opaque == 0) {
+            if ((k != Pdfdl.pdKindSamples()) && (k != Pdfdl.pdKindDecoded())) {
+                return 0;
+            }
+            if (Filterraster.frDecode(0, data, row, raw, alpha, info) < 0) {
+                return 0;
+            }
+            if (nome.Port.cellsLen(alpha) == 0) {
+                opaque = 1;
+            }
+        }
+        nome.Port.cellsPush(dims, w);
+        nome.Port.cellsPush(dims, h);
+        while (y < h) {
+            int lo = -1;
+            int hi = -1;
+            int x = 0;
+            if (opaque == 1) {
+                if (threshold < 1000000) {
+                    lo = 0;
+                    hi = w;
+                }
+            } else {
+                while (x < w) {
+                    int a = Pngread.prScale(Pngread.prSampleAt(alpha, 0, nome.Port.cellsAt(info, 2), nome.Port.cellsAt(row, 12), 1, x, y, 0), nome.Port.cellsAt(row, 12));
+                    if ((((long) a) * ((long) 1000000)) > (((long) threshold) * ((long) 255))) {
+                        if (lo < 0) {
+                            lo = x;
+                        }
+                        hi = x + 1;
+                    }
+                    x += 1;
+                }
+            }
+            nome.Port.cellsPush(rows, lo);
+            nome.Port.cellsPush(rows, hi);
+            y += 1;
+        }
+        return 1;
+    }
+    public static int pjFloatShapes(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells model, nome.Port.Cells style, nome.Port.Cells sindex, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, int root, int vw, int vh, nome.Port.Cells skeys, byte[][] spics, nome.Port.Cells out) {
         // `nome.exclusion`'s `shapes` arena (D1031, from the hosts in
         // D1226): one record per floated box whose `shape-outside` is not
         // `none`, read by `ex-parse-outside` from the computed value's
@@ -525,6 +636,12 @@ public final class Projloop {
         // only its length part (parked: it is of the containing block's
         // inline size). A value the parser does not read writes nothing,
         // and the float wraps its margin box as one with `none` does.
+        // 
+        // AN `<image>` (D1413) is the picture the resolve phase fetched for
+        // the value: `skeys` the elements the host has one for and `spics`
+        // its kind, bytes and vector source, three blobs each, as
+        // emission's pictures are bound (SPEC §5.6). Decoded and
+        // thresholded here (`pj-shape-image`), recorded as its rows.
         int b = 0;
         while (b < Boxtree.bxCount(boxes)) {
             int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
@@ -572,6 +689,24 @@ public final class Projloop {
                     if (Exclusion.exParseOutside(out, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), ctx, nome.Port.bytesBlob(src), toks, b, margin) == 1) {
                         if (nome.Port.cellsAt(out, start + Exclusion.exRecFn()) == Exclusion.exFnBox()) {
                             pjShapeRadii(t, rows, sizes, root, vw, vh, el, start, out);
+                        }
+                    } else {
+                        int q = 0;
+                        int found = -1;
+                        while (q < nome.Port.cellsLen(skeys)) {
+                            if (nome.Port.cellsAt(skeys, q) == el) {
+                                found = q;
+                            }
+                            q += 1;
+                        }
+                        if ((found >= 0) && (((found * 3) + 2) < (spics).length)) {
+                            nome.Port.Bytes tv = nome.Port.newBytes();
+                            nome.Port.Cells dims = nome.Port.newCells();
+                            nome.Port.Cells irows = nome.Port.newCells();
+                            Substitute.suText(style, sindex, nodes, cnames, ctext, cdt, cdx, cdb, el, Props.propShapeImageThreshold(), tv);
+                            if (pjShapeImage((spics)[found * 3], (spics)[(found * 3) + 1], (spics)[(found * 3) + 2], pjThreshold(tv), dims, irows) == 1) {
+                                Exclusion.exPushImage(out, b, margin, nome.Port.cellsAt(dims, 0), nome.Port.cellsAt(dims, 1), irows);
+                            }
                         }
                     }
                 }
@@ -1309,7 +1444,7 @@ public final class Projloop {
         nome.Port.cellsPush(info, copied);
         return nome.Port.cellsLen(pagefrags);
     }
-    public static int pjProject(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells wmd, nome.Port.Cells imgs, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells gnames, nome.Port.Cells gtext, nome.Port.Cells auto, nome.Port.Cells tlinks, nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells out, nome.Port.Cells info, nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells pgen, nome.Port.Cells pimg, nome.Port.Cells gcx, nome.Port.Cells style, nome.Port.Cells sindex, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Cells geo, int broot, int inline, int firstRoom, int nextRoom, int mode, int dir, int root, nome.Port.Cells share, int vw, int vh, nome.Port.Cells vp, nome.Port.Cells cimg) {
+    public static int pjProject(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells wmd, nome.Port.Cells imgs, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells gnames, nome.Port.Cells gtext, nome.Port.Cells auto, nome.Port.Cells tlinks, nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells out, nome.Port.Cells info, nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells pgen, nome.Port.Cells pimg, nome.Port.Cells gcx, nome.Port.Cells style, nome.Port.Cells sindex, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Cells geo, int broot, int inline, int firstRoom, int nextRoom, int mode, int dir, int root, nome.Port.Cells share, int vw, int vh, nome.Port.Cells vp, nome.Port.Cells cimg, nome.Port.Cells skeys, byte[][] spics) {
         // SPEC 2.2's loop, every host's one call (D1226). The host filled
         // `sizes`, `lens`, `facts` and `model` against `vp`'s viewport, the
         // `pj-viewport-guess` it made before the box tree (`vw` by `vh`,
@@ -1327,7 +1462,7 @@ public final class Projloop {
         int w = Cssvalues.vpWidth(vp, vw);
         int h = Cssvalues.vpHeight(vp, vh);
         nome.Port.Cells shapes = nome.Port.newCells();
-        pjFloatShapes(boxes, nodes, t, rows, sizes, lens, model, style, sindex, cnames, ctext, cdt, cdx, cdb, root, w, h, shapes);
+        pjFloatShapes(boxes, nodes, t, rows, sizes, lens, model, style, sindex, cnames, ctext, cdt, cdx, cdb, root, w, h, skeys, spics, shapes);
         return pjRun(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, brk, shapes, gnames, gtext, auto, tlinks, frags, placed, windows, texts, runs, uni, out, info, cpg, cdt, cdx, cdb, pgen, pimg, gcx, style, sindex, cnames, ctext, geo, broot, inline, firstRoom, nextRoom, mode, dir, root, w, h, cimg);
     }
 }

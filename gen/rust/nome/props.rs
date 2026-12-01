@@ -1863,6 +1863,9 @@ pub fn prop_mask_border_repeat() -> i32 {
 pub fn prop_mask_border_mode() -> i32 {
     return 291;
 }
+pub fn prop_shape_image_threshold() -> i32 {
+    return 417;
+}
 pub fn prop_extension_start() -> i32 {
     return 512;
 }
