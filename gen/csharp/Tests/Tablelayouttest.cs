@@ -110,7 +110,7 @@ public static class Tablelayouttest {
         Tablelayout.TlPrepare(boxes, kids, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.TextBlob(""), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), 1024, 38400, 48640, facts, model);
         Flowpage.FgRaw(model, raw);
         Tablelayout.TlWidths(boxes, kids, facts, intr, 0, 19200, 0, model);
-        Flowpage.FgLayoutModel(raw, model, boxes, kids, facts, intr, nome.Port.NewCells(), 0, 1, 19200, 0, 12800, 6400, 0, actual);
+        Flowpage.FgLayoutModel(raw, model, boxes, kids, facts, intr, nome.Port.NewCells(), 0, 1, 19200, nome.Port.NewCells(), 0, 0, 12800, 6400, 0, actual);
         nome.Port.AssertEq(Blocklayout.BmAt(actual, 3, Blocklayout.BmGridW()), 6400, "the absolute 100px column keeps its width");
         nome.Port.AssertEq(Blocklayout.BmAt(actual, 4, Blocklayout.BmGridW()), 6400, "the second track gets the rest of the actual 200px page");
         nome.Port.AssertEq(Blocklayout.BmAt(model, 4, Blocklayout.BmGridW()), 12800, "the nominal 300px table is unchanged");

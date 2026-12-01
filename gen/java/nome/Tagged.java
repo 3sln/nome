@@ -604,7 +604,87 @@ public final class Tagged {
         }
         return 1;
     }
-    public static int stEnsure(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, int fallback, nome.Port.Cells tree) {
+    public static int stHasAlt(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el) {
+        int label = stAltAttribute(nodes, attrs, text, el);
+        if (label < 0) {
+            return 0;
+        }
+        if (Dom.attrAt(attrs, label, Dom.afValueSpan()) == 0) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int stRoleBound(int role) {
+        if ((role == Roles.roCaption()) || ((role == Roles.roToc()) || (role == Roles.roToci()))) {
+            return 1;
+        }
+        if ((role >= Roles.roL()) && (role <= Roles.roTfoot())) {
+            return 1;
+        }
+        if (role == Roles.roNote()) {
+            return 1;
+        }
+        if ((role >= Roles.roRuby()) && (role <= Roles.roWp())) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int stKidsBound(int role) {
+        // Whether this type's children are constrained (L, LI, Table, TR,
+        // THead, TBody, TFoot, TOC, Ruby, Warichu): an element under one
+        // keeps nome's answer.
+        if ((role == Roles.roL()) || (role == Roles.roLi())) {
+            return 1;
+        }
+        if ((role == Roles.roTable()) || (role == Roles.roTr())) {
+            return 1;
+        }
+        if ((role >= Roles.roThead()) && (role <= Roles.roTfoot())) {
+            return 1;
+        }
+        if ((role == Roles.roToc()) || ((role == Roles.roRuby()) || (role == Roles.roWarichu()))) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int stAuthorRoles(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells out) {
+        nome.Port.cellsDrop(out, 0);
+        if (Settings.skExtensionsOn() == 0) {
+            return 0;
+        }
+        int n = Dom.nodeCount(nodes);
+        int el = 0;
+        int any = 0;
+        while (el < n) {
+            int role = -1;
+            if (Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkElement()) {
+                if (Usedtext.utAt(rows, el, Usedtext.usNomePdfRole()) >= 0) {
+                    role = Extension.xnRoleNamed(t, Usedtext.utFrom(t, rows, el, Usedtext.usNomePdfRole()), Usedtext.utTo(t, rows, el, Usedtext.usNomePdfRole()));
+                    if (((role == Roles.roDocument()) || (role == Roles.roLink())) || (((role == Roles.roForm()) || (role == Roles.roAnnot())) || (role == Roles.roH()))) {
+                        role = -1;
+                    }
+                    if (stRoleBound(role) == 1) {
+                        role = -1;
+                    }
+                    if ((role == Roles.roFigure()) || (role == Roles.roFormula())) {
+                        if (stHasAlt(nodes, attrs, text, el) == 0) {
+                            role = -1;
+                        }
+                    }
+                }
+            }
+            if (role >= 0) {
+                any = 1;
+            }
+            nome.Port.cellsPush(out, role);
+            el += 1;
+        }
+        if (any == 0) {
+            nome.Port.cellsDrop(out, 0);
+        }
+        return any;
+    }
+    public static int stEnsure(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells xroles, int el, int fallback, nome.Port.Cells tree) {
         int doc = nome.Port.cellsAt(tree, 0) - 1;
         if (el < 0) {
             return fallback;
@@ -620,7 +700,7 @@ public final class Tagged {
             up = -1;
         }
         if (up >= 0) {
-            parent = stEnsure(nodes, attrs, text, up, doc, tree);
+            parent = stEnsure(nodes, attrs, text, xroles, up, doc, tree);
         }
         if (stAt(tree, parent, 14) >= 0) {
             parent = stAt(tree, parent, 14);
@@ -676,6 +756,15 @@ public final class Tagged {
         if (role < 0) {
             if (stLanguage(nodes, attrs, text, el, tree) == 1) {
                 role = Roles.roDiv();
+            }
+        }
+        if (el < nome.Port.cellsLen(xroles)) {
+            if ((nome.Port.cellsAt(xroles, el) >= 0) && (kind == Dom.nkElement())) {
+                if (((role != Roles.roDocument()) && (role != Roles.roLink())) && ((role != Roles.roForm()) && (Genalt.gaImage(nodes, text, el) == 0))) {
+                    if ((stRoleBound(role) == 0) && (stKidsBound(stAt(tree, parent, 1)) == 0)) {
+                        role = nome.Port.cellsAt(xroles, el);
+                    }
+                }
             }
         }
         if (role == Roles.roDocument()) {
@@ -911,7 +1000,7 @@ public final class Tagged {
         stString(out, tree, nameAt, nameN);
         return 1;
     }
-    public static int stSvgLinks(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells tree) {
+    public static int stSvgLinks(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells xroles, nome.Port.Cells tree) {
         int i = 0;
         int made = 0;
         while (i < Dom.nodeCount(nodes)) {
@@ -922,7 +1011,7 @@ public final class Tagged {
                     if (stAt(tree, root, 1) >= 0) {
                         if (stAt(tree, i, 1) < 0) {
                             int up = Dom.nodeAt(nodes, i, Dom.nfParent());
-                            int owner = stEnsure(nodes, attrs, text, up, root, tree);
+                            int owner = stEnsure(nodes, attrs, text, xroles, up, root, tree);
                             stChild(tree, i, owner, Roles.roLink());
                             made += 1;
                         }
@@ -933,15 +1022,17 @@ public final class Tagged {
         }
         return made;
     }
-    public static int stBuild(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells tree) {
+    public static int stBuild(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells tree) {
         nome.Port.cellsDrop(tree, 0);
         if (stEnabled() == 0) {
             return 0;
         }
+        nome.Port.Cells xroles = nome.Port.newCells();
         int nb = Boxtree.bxCount(boxes);
         int nn = ((Dom.nodeCount(nodes) * 2) + (nb * 2)) + 1;
         nome.Port.Cells stack = nome.Port.newCells();
         int i = 0;
+        stAuthorRoles(nodes, attrs, text, t, rows, xroles);
         nome.Port.cellsPush(tree, nn);
         nome.Port.cellsPush(tree, nb);
         nome.Port.cellsPush(tree, 0);
@@ -974,7 +1065,7 @@ public final class Tagged {
             }
             if (decorative == 0) {
                 if (el >= 0) {
-                    owner = stEnsure(nodes, attrs, text, el, owner, tree);
+                    owner = stEnsure(nodes, attrs, text, xroles, el, owner, tree);
                 }
             }
             if (el >= 0) {
@@ -1055,7 +1146,7 @@ public final class Tagged {
                 kid -= 1;
             }
         }
-        stSvgLinks(nodes, attrs, text, tree);
+        stSvgLinks(nodes, attrs, text, xroles, tree);
         stLogicalOrder(nodes, tree);
         i = 0;
         while (i < nn) {

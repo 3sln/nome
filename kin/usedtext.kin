@@ -32,7 +32,7 @@
             [nome.paintcolor :refer [pc-parse]]
             [nome.lang :refer [I32 I64 Blob Cells i64 i32 new-cells]]
             [nome.port :refer [cells-at cells-len cells-drop cells-push cells-set cells-fill blob-u8 blob-len]]
-            [nome.props :refer [prop-extension-start prop-container-type prop-container-name prop-line-clamp prop-webkit-line-clamp prop-webkit-box-orient prop-background-attachment prop-font-synthesis prop-font-variation-settings prop-font-optical-sizing prop-font-synthesis-weight prop-font-synthesis-style prop-column-span prop-appearance prop-accent-color prop-filter prop-backdrop-filter prop-text-orientation prop-text-combine-upright prop-text-autospace prop-text-spacing-trim prop-ruby-position prop-ruby-align prop-ruby-overhang prop-text-emphasis-style prop-text-emphasis-color prop-text-emphasis-position prop-hanging-punctuation prop-hyphenate-limit-last prop-float-defer prop-image-orientation prop-mask-border-source prop-mask-border-slice prop-mask-border-width prop-mask-border-outset prop-mask-border-repeat prop-mask-border-mode prop-image-rendering prop-mix-blend-mode prop-isolation prop-mask-image prop-mask-mode prop-mask-size prop-mask-position prop-mask-repeat prop-mask-origin prop-mask-clip prop-mask-composite prop-text-align-last prop-text-justify prop-aspect-ratio prop-outline-style prop-outline-width prop-outline-color prop-outline-offset prop-text-shadow prop-box-shadow prop-transform prop-transform-origin prop-transform-box prop-text-overflow prop-font-kerning prop-font-variant-numeric prop-font-variant-ligatures prop-font-variant-caps prop-font-variant-position prop-font-feature-settings prop-font-variant-east-asian prop-font-variant-alternates prop-word-break prop-overflow-wrap prop-line-break
+            [nome.props :refer [prop-extension-start prop-nome-inset-inside prop-nome-inset-outside prop-nome-pdf-role prop-container-type prop-container-name prop-line-clamp prop-webkit-line-clamp prop-webkit-box-orient prop-background-attachment prop-font-synthesis prop-font-variation-settings prop-font-optical-sizing prop-font-synthesis-weight prop-font-synthesis-style prop-column-span prop-appearance prop-accent-color prop-filter prop-backdrop-filter prop-text-orientation prop-text-combine-upright prop-text-autospace prop-text-spacing-trim prop-ruby-position prop-ruby-align prop-ruby-overhang prop-text-emphasis-style prop-text-emphasis-color prop-text-emphasis-position prop-hanging-punctuation prop-hyphenate-limit-last prop-float-defer prop-image-orientation prop-mask-border-source prop-mask-border-slice prop-mask-border-width prop-mask-border-outset prop-mask-border-repeat prop-mask-border-mode prop-image-rendering prop-mix-blend-mode prop-isolation prop-mask-image prop-mask-mode prop-mask-size prop-mask-position prop-mask-repeat prop-mask-origin prop-mask-clip prop-mask-composite prop-text-align-last prop-text-justify prop-aspect-ratio prop-outline-style prop-outline-width prop-outline-color prop-outline-offset prop-text-shadow prop-box-shadow prop-transform prop-transform-origin prop-transform-box prop-text-overflow prop-font-kerning prop-font-variant-numeric prop-font-variant-ligatures prop-font-variant-caps prop-font-variant-position prop-font-feature-settings prop-font-variant-east-asian prop-font-variant-alternates prop-word-break prop-overflow-wrap prop-line-break
                                 prop-border-collapse prop-border-spacing prop-table-layout prop-empty-cells
                                 prop-white-space-collapse prop-text-wrap-mode
                                 prop-text-align prop-direction prop-hyphens prop-hyphenate-limit-chars prop-initial-letter
@@ -422,8 +422,19 @@
 (defn ^:pub ^I32 us-mask-border-outset [] (return 210))
 (defn ^:pub ^I32 us-mask-border-repeat [] (return 211))
 (defn ^:pub ^I32 us-mask-border-mode [] (return 212))
-(defn ^:pub ^I32 ut-extra-count [] (return 80))
+;; D1412: SPEC 12.2's binding-relative insets (`nome.flowpage`) and the
+;; structure type an element is tagged as (`nome.tagged`), only with the
+;; extensions flag on -- with it off the properties are unknown and no row
+;; is ever made.
+(defn ^:pub ^I32 us-nome-inset-inside [] (return 213))
+(defn ^:pub ^I32 us-nome-inset-outside [] (return 214))
+(defn ^:pub ^I32 us-nome-pdf-role [] (return 215))
+(defn ^:pub ^I32 ut-extra-count [] (return 83))
 (defn ^:pub ^I32 ut-extra-prop [^I32 field]
+  (if (>= field 80)
+    (do (if (== field 80) (return (prop-nome-inset-inside)))
+        (if (== field 81) (return (prop-nome-inset-outside)))
+        (return (prop-nome-pdf-role))))
   (if (>= field 74)
     (do (if (== field 74) (return (prop-mask-border-source)))
         (if (== field 75) (return (prop-mask-border-slice)))
@@ -527,6 +538,12 @@
   (if (== prop (prop-text-orientation)) (return 59))
   (if (== prop (prop-text-combine-upright)) (return 60))
   (if (== prop (prop-extension-start)) (return 61))
+  (if (> prop (prop-extension-start))
+    (if (<= prop (prop-nome-pdf-role))
+      (do (if (== prop (prop-nome-inset-inside)) (return 80))
+          (if (== prop (prop-nome-inset-outside)) (return 81))
+          (if (== prop (prop-nome-pdf-role)) (return 82))
+          (return -1))))
   (if (== prop (prop-hyphenate-character)) (return 54))
   (if (== prop (prop-hyphenate-limit-lines)) (return 55))
   (if (== prop (prop-hyphenate-limit-zone)) (return 56))

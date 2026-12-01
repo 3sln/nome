@@ -194,7 +194,7 @@ public final class Emitloop {
             ba += Borderimage.beStride();
         }
         if (nome.Port.cellsLen(text) > 0) {
-            Tagged.stBuild(boxes, kids, nodes, attrs, text, tags);
+            Tagged.stBuild(boxes, kids, nodes, attrs, text, t, rows, tags);
         }
         epEllipsisSteps(boxes, kids, texts, steps);
         epOutlineSteps(radii, steps);

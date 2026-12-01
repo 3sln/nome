@@ -1872,6 +1872,21 @@ public static class Props {
     public static int PropExtensionStart() {
         return 512;
     }
+    public static int PropNomeCaptionPage() {
+        return 512;
+    }
+    public static int PropNomeHyphenatePatterns() {
+        return 513;
+    }
+    public static int PropNomeInsetInside() {
+        return 514;
+    }
+    public static int PropNomeInsetOutside() {
+        return 515;
+    }
+    public static int PropNomePdfRole() {
+        return 516;
+    }
     public static int PropLegacyStart() {
         return 517;
     }

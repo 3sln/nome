@@ -223,7 +223,7 @@
           (while (< side 4)
             (do (cells-set lattice (+ ba 46 side) (bs-width borders owner side)) (set side (+ side 1))))
           (set ba (+ ba (be-stride))))))
-    (if (> (cells-len text) 0) (st-build boxes kids nodes attrs text tags))
+    (if (> (cells-len text) 0) (st-build boxes kids nodes attrs text t rows tags))
     (ep-ellipsis-steps boxes kids texts steps)
     (ep-outline-steps radii steps)
     (db-index steps placed texts index)

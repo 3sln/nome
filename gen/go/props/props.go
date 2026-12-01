@@ -2111,6 +2111,26 @@ func PropExtensionStart() int32 {
 	return 512
 }
 
+func PropNomeCaptionPage() int32 {
+	return 512
+}
+
+func PropNomeHyphenatePatterns() int32 {
+	return 513
+}
+
+func PropNomeInsetInside() int32 {
+	return 514
+}
+
+func PropNomeInsetOutside() int32 {
+	return 515
+}
+
+func PropNomePdfRole() int32 {
+	return 516
+}
+
 func PropLegacyStart() int32 {
 	return 517
 }

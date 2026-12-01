@@ -1629,6 +1629,10 @@ known = "\n".join(
     f"(defn ^:pub ^I32 prop-{n} [] (return {index[n]}))" for n in WELL_KNOWN)
 
 known += "\n(defn ^:pub ^I32 prop-extension-start [] (return %d))" % index[sorted(PROPERTIES)[0]]
+# D1412: each extension row by name (`prop-nome-inset-inside`), which
+# `nome.usedtext`'s sparse slots read (SPEC 12.2).
+known += "\n" + "\n".join(
+    f"(defn ^:pub ^I32 prop{n} [] (return {index[n]}))" for n in sorted(PROPERTIES))
 # D1321: the legacy `-webkit-` rows, after the extensions; `propname` scans
 # them only for a `-webkit-` name, so the standard rows' binary search and
 # every row number before them are unchanged.

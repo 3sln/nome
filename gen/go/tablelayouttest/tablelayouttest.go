@@ -126,7 +126,7 @@ func TestTableTracksResolveAgainInThePhysicalPageModel(t *testing.T) {
 	tablelayout.TlPrepare(boxes, kids, port.NewCells(), port.NewCells(), port.NewCells(), port.TextBlob(""), port.NewCells(), port.NewCells(), port.NewCells(), 1024, 38400, 48640, facts, model)
 	flowpage.FgRaw(model, raw)
 	tablelayout.TlWidths(boxes, kids, facts, intr, 0, 19200, 0, model)
-	flowpage.FgLayoutModel(raw, model, boxes, kids, facts, intr, port.NewCells(), 0, 1, 19200, 0, 12800, 6400, 0, actual)
+	flowpage.FgLayoutModel(raw, model, boxes, kids, facts, intr, port.NewCells(), 0, 1, 19200, port.NewCells(), 0, 0, 12800, 6400, 0, actual)
 	port.AssertEq(t, blocklayout.BmAt(actual, 3, blocklayout.BmGridW()), 6400, "the absolute 100px column keeps its width")
 	port.AssertEq(t, blocklayout.BmAt(actual, 4, blocklayout.BmGridW()), 6400, "the second track gets the rest of the actual 200px page")
 	port.AssertEq(t, blocklayout.BmAt(model, 4, blocklayout.BmGridW()), 12800, "the nominal 300px table is unchanged")

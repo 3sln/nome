@@ -691,7 +691,7 @@ func flProgressCarry(boxes *port.Cells, model *port.Cells, extents *port.Cells, 
 	return 0
 }
 
-func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *port.Cells, state *port.Cells, boxes *port.Cells, kids *port.Cells, nodes *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, sizes *port.Cells, cuts *port.Cells, texts *port.Cells, runs *port.Cells, records *port.Cells, noteout *port.Cells, arects *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, t []byte, rows *port.Cells, attrs *port.Cells, text *port.Cells, wmd *port.Cells, imgs *port.Cells, pgen *port.Cells, pimg *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, footer *port.Cells, flinks *port.Cells, fanchors *port.Cells, funi *port.Cells, raw *port.Cells, pcache *port.Cells, ptext []byte, pnames *port.Cells, pused *port.Cells, pframes *port.Cells, pbudget *port.Cells, gridcols *port.Cells, trackIntr *port.Cells, tracks int32, tables int32, firstName int32, forceReflow int32, rel int32, font int32, vw int32, vh int32, prog int32, root int32, width int32, room int32, mode int32, dir int32) int32 {
+func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *port.Cells, state *port.Cells, boxes *port.Cells, kids *port.Cells, nodes *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, sizes *port.Cells, cuts *port.Cells, texts *port.Cells, runs *port.Cells, records *port.Cells, noteout *port.Cells, arects *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, t []byte, rows *port.Cells, attrs *port.Cells, text *port.Cells, wmd *port.Cells, imgs *port.Cells, pgen *port.Cells, pimg *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, footer *port.Cells, flinks *port.Cells, fanchors *port.Cells, funi *port.Cells, raw *port.Cells, pcache *port.Cells, ptext []byte, pnames *port.Cells, pused *port.Cells, pframes *port.Cells, pbudget *port.Cells, gridcols *port.Cells, trackIntr *port.Cells, tracks int32, tables int32, insets *port.Cells, firstName int32, forceReflow int32, rel int32, font int32, vw int32, vh int32, prog int32, root int32, width int32, room int32, mode int32, dir int32) int32 {
 	cutsV := cuts.V
 	port.CellsDrop(frags, 0)
 	port.CellsDrop(links, 0)
@@ -744,6 +744,8 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 	var modelWidth int32 = -1
 	var modelHeight int32 = -1
 	var capped int32 = 0
+	var modelSide int32 = -1
+	var acceptedSide int32 = -1
 	var mainFacts *port.Cells = port.NewCells()
 	var currentTokens *port.Cells = port.NewCells()
 	var progressExtents *port.Cells = port.NewCells()
@@ -803,6 +805,7 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 		var pw int32 = flowpage.FgCell(pcache, name, page, prog, pagectx.PcxGeoInlineField(mode))
 		var ph int32 = flowpage.FgCell(pcache, name, page, prog, pagectx.PcxGeoRoomField(mode))
 		var pageRoom int32 = blocklayout.BlFragmentRoom(ph)
+		var side int32 = flowpage.FgPageSide(insets, page, prog)
 		var styled int32 = footarea.FaStyle(pageCpg, cdt, cdx, cdb, t, rows, rel, page, prog, pw, ph, font, vw, vh, ainfo)
 		var overhead int32 = footarea.FaOverhead(ainfo)
 		var aw int32 = port.CellsAt(ainfo, 0)
@@ -819,20 +822,21 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 			}
 		}
 		if done == 0 {
-			if (pw != modelWidth) || (ph != modelHeight) {
-				flowpage.FgLayoutModel(raw, model, boxes, kids, facts, trackIntr, gridcols, tracks, tables, width, root, pw, ph, dir, mainModel)
+			if ((pw != modelWidth) || (ph != modelHeight)) || (side != modelSide) {
+				flowpage.FgLayoutModel(raw, model, boxes, kids, facts, trackIntr, gridcols, tracks, tables, width, insets, side, root, pw, ph, dir, mainModel)
 				modelWidth = pw
 				modelHeight = ph
+				modelSide = side
 				capped = round.RdMarginsSafeCount(mainModel, boxtree.BxCount(boxes))
 			}
-			if (tracks > 0) || ((pw != acceptedWidth) || (ph != acceptedHeight)) {
+			if (tracks > 0) || (((pw != acceptedWidth) || (ph != acceptedHeight)) || (side != acceptedSide)) {
 				transformed = 1
 				flCopy(tokens, currentTokens)
 				if tracks > 0 {
 					flCopy(facts, mainFacts)
 					flSizeContinuation(boxes, kids, mainModel, tokens, consumed, previous, regrouped, mainFacts, currentTokens)
 				}
-				if (pw != acceptedWidth) || (ph != acceptedHeight) {
+				if ((pw != acceptedWidth) || (ph != acceptedHeight)) || (side != acceptedSide) {
 					flProgressCarry(boxes, mainModel, progressExtents, currentTokens)
 				}
 			}
@@ -936,6 +940,7 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 						}
 						acceptedWidth = pw
 						acceptedHeight = ph
+						acceptedSide = side
 						prevmark = mark
 					} else {
 						blocklayout.BlTokUndo(lineNext, lineCount)

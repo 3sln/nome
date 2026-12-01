@@ -623,7 +623,7 @@ pub(crate) fn fl_progress_carry(boxes: &mut crate::port::Cells, model: &mut crat
     }
     return 0;
 }
-pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut pagefrags: &mut crate::port::Cells, mut pages: &mut crate::port::Cells, mut state: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, cuts: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mut records: &mut crate::port::Cells, mut noteout: &mut crate::port::Cells, mut arects: &mut crate::port::Cells, cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, wmd: &mut crate::port::Cells, imgs: &mut crate::port::Cells, pgen: &mut crate::port::Cells, pimg: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut footer: &mut crate::port::Cells, mut flinks: &mut crate::port::Cells, mut fanchors: &mut crate::port::Cells, mut funi: &mut crate::port::Cells, raw: &mut crate::port::Cells, pcache: &mut crate::port::Cells, ptext: &[u8], pnames: &mut crate::port::Cells, pused: &mut crate::port::Cells, mut pframes: &mut crate::port::Cells, mut pbudget: &mut crate::port::Cells, gridcols: &mut crate::port::Cells, track_intr: &mut crate::port::Cells, tracks: i32, tables: i32, first_name: i32, force_reflow: i32, rel: i32, font: i32, vw: i32, vh: i32, prog: i32, root: i32, width: i32, room: i32, mode: i32, dir: i32) -> i32 {
+pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut pagefrags: &mut crate::port::Cells, mut pages: &mut crate::port::Cells, mut state: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, cuts: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mut records: &mut crate::port::Cells, mut noteout: &mut crate::port::Cells, mut arects: &mut crate::port::Cells, cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, wmd: &mut crate::port::Cells, imgs: &mut crate::port::Cells, pgen: &mut crate::port::Cells, pimg: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut footer: &mut crate::port::Cells, mut flinks: &mut crate::port::Cells, mut fanchors: &mut crate::port::Cells, mut funi: &mut crate::port::Cells, raw: &mut crate::port::Cells, pcache: &mut crate::port::Cells, ptext: &[u8], pnames: &mut crate::port::Cells, pused: &mut crate::port::Cells, mut pframes: &mut crate::port::Cells, mut pbudget: &mut crate::port::Cells, gridcols: &mut crate::port::Cells, track_intr: &mut crate::port::Cells, tracks: i32, tables: i32, insets: &mut crate::port::Cells, first_name: i32, force_reflow: i32, rel: i32, font: i32, vw: i32, vh: i32, prog: i32, root: i32, width: i32, room: i32, mode: i32, dir: i32) -> i32 {
     crate::port::cells_drop(frags, 0);
     crate::port::cells_drop(links, 0);
     crate::port::cells_drop(pagefrags, 0);
@@ -675,6 +675,8 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
     let mut model_width: i32 = -1;
     let mut model_height: i32 = -1;
     let mut capped: i32 = 0;
+    let mut model_side: i32 = -1;
+    let mut accepted_side: i32 = -1;
     let main_facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let current_tokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let progress_extents: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -734,6 +736,7 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
         let pw: i32 = fg_cell(pcache, name, page, prog, pcx_geo_inline_field(mode));
         let ph: i32 = fg_cell(pcache, name, page, prog, pcx_geo_room_field(mode));
         let page_room: i32 = bl_fragment_room(ph);
+        let side: i32 = fg_page_side(insets, page, prog);
         let styled: i32 = fa_style(page_cpg, cdt, cdx, cdb, t, rows, rel, page, prog, pw, ph, font, vw, vh, ainfo);
         let overhead: i32 = fa_overhead(ainfo);
         let aw: i32 = crate::port::cells_at(ainfo, 0);
@@ -750,20 +753,21 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
             }
         }
         if done == 0 {
-            if (pw != model_width) || (ph != model_height) {
-                fg_layout_model(raw, model, boxes, kids, facts, track_intr, gridcols, tracks, tables, width, root, pw, ph, dir, main_model);
+            if ((pw != model_width) || (ph != model_height)) || (side != model_side) {
+                fg_layout_model(raw, model, boxes, kids, facts, track_intr, gridcols, tracks, tables, width, insets, side, root, pw, ph, dir, main_model);
                 model_width = pw;
                 model_height = ph;
+                model_side = side;
                 capped = rd_margins_safe_count(main_model, bx_count(boxes));
             }
-            if (tracks > 0) || ((pw != accepted_width) || (ph != accepted_height)) {
+            if (tracks > 0) || (((pw != accepted_width) || (ph != accepted_height)) || (side != accepted_side)) {
                 transformed = 1;
                 fl_copy(tokens, current_tokens);
                 if tracks > 0 {
                     fl_copy(facts, main_facts);
                     fl_size_continuation(boxes, kids, main_model, tokens, consumed, previous, regrouped, main_facts, current_tokens);
                 }
-                if (pw != accepted_width) || (ph != accepted_height) {
+                if ((pw != accepted_width) || (ph != accepted_height)) || (side != accepted_side) {
                     fl_progress_carry(boxes, main_model, progress_extents, current_tokens);
                 }
             }
@@ -867,6 +871,7 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
                         }
                         accepted_width = pw;
                         accepted_height = ph;
+                        accepted_side = side;
                         prevmark = mark;
                     } else {
                         bl_tok_undo(line_next, line_count);

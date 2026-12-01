@@ -130,9 +130,17 @@ func UlShapeMargin() int32 {
 	return 35
 }
 
+func UlNomeInsetInside() int32 {
+	return 36
+}
+
+func UlNomeInsetOutside() int32 {
+	return 37
+}
+
 func UlCount() int32 {
 	// How many length slots `lens` holds per node.
-	return 36
+	return 38
 }
 
 func UlPlanCount() int32 {
@@ -194,6 +202,12 @@ func UlSlot(k int32) int32 {
 	}
 	if k == UlShapeMargin() {
 		return usedtext.UsShapeMargin()
+	}
+	if k == UlNomeInsetInside() {
+		return usedtext.UsNomeInsetInside()
+	}
+	if k == UlNomeInsetOutside() {
+		return usedtext.UsNomeInsetOutside()
 	}
 	return usedtext.UsMarginTop() + (k - UlMargin())
 }

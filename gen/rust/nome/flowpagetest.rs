@@ -97,7 +97,7 @@ fn test_percentage_edges_resolve_once_for_each_physical_width() {
     crate::port::cells_push(widths, 0);
     bl_content_inline(resolved, boxes, kids, 0, 200, 0, widths);
     crate::port::assert_eq(bm_at(resolved, 0, bm_edges_block_start()), 25, "nominal width consumes its own percentage once");
-    fg_rewidth(raw, resolved, boxes, kids, &mut crate::port::Cells::new(), 0, 100, 100, 0, actual);
+    fg_rewidth(raw, resolved, boxes, kids, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, 0, 100, 100, 0, actual);
     crate::port::assert_eq(bm_at(actual, 0, bm_edges_block_start()), 15, "physical block padding uses 10 percent of 100 plus its original base");
     crate::port::assert_eq(bm_at(actual, 0, bm_edges_inline_start()), 17, "physical inline padding retains its own base");
     crate::port::assert_eq(bm_at(resolved, 0, bm_edges_block_start()), 25, "a narrower page cannot mutate the text model");
@@ -134,7 +134,7 @@ fn test_border_box_style_dimensions_remeasure_at_the_physical_width() {
     bm_resolve_blocks(nominal, facts, boxes, kids, 0, 100);
     crate::port::assert_eq(bm_used_inline(nominal, 0, 200), 160, "nominal content width excludes forty units of padding");
     crate::port::assert_eq(bm_at(nominal, 0, bm_block_size()), 20, "nominal content height excludes the same edges");
-    fg_rewidth(raw, nominal, boxes, kids, facts, 0, 100, 100, 0, actual);
+    fg_rewidth(raw, nominal, boxes, kids, facts, &mut crate::port::Cells::new(), 0, 0, 100, 100, 0, actual);
     crate::port::assert_eq(bm_used_inline(actual, 0, 100), 80, "the narrower physical border box still fills its hundred-unit containing block");
     crate::port::assert_eq(bm_at(actual, 0, bm_block_size()), 40, "a sixty-unit authored height excludes only its actual twenty-unit edges");
     crate::port::assert_eq(bm_at(nominal, 0, bm_block_size()), 20, "physical resolution leaves nominal metrics intact");
@@ -167,8 +167,50 @@ fn test_percentage_clamps_use_physical_axes_without_mutating_source_facts() {
     bl_content_inline(nominal, boxes, kids, 0, 200, 0, widths);
     bm_resolve_blocks(nominal, nfacts, boxes, kids, 0, 100);
     crate::port::assert_eq(bm_at(nominal, 0, bm_max_inline_size()), 100, "the nominal maximum is half its containing width");
-    fg_rewidth(raw, nominal, boxes, kids, facts, 0, 100, 200, 0, actual);
+    fg_rewidth(raw, nominal, boxes, kids, facts, &mut crate::port::Cells::new(), 0, 0, 100, 200, 0, actual);
     crate::port::assert_eq(bm_at(actual, 0, bm_max_inline_size()), 50, "the physical width resolves the original maximum percentage");
     crate::port::assert_eq(bm_at(actual, 0, bm_min_block()), 100, "the physical height resolves the original minimum percentage");
     crate::port::assert_eq(af_at(facts, 0, af_min_height_zero()), 1, "temporary height facts cannot mutate the projection's source facts");
+}
+#[test]
+fn test_binding_insets_swap_with_the_page_side() {
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let right: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let left: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let insets: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    bm_push(model, 0, 0, 3, 4, 0, 0, 0, 0, 0, sz_auto());
+    bm_push(model, 0, 0, 3, 4, 0, 0, 0, 0, 0, sz_auto());
+    af_push(facts, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0);
+    af_push(facts, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0);
+    af_set(facts, 1, af_dir(), 1);
+    crate::port::cells_push(insets, 0);
+    crate::port::cells_push(insets, 1);
+    crate::port::cells_push(insets, 40);
+    crate::port::cells_push(insets, sz_auto());
+    crate::port::cells_push(insets, 0);
+    crate::port::cells_push(insets, 0);
+    crate::port::cells_push(insets, sz_auto());
+    crate::port::cells_push(insets, 1);
+    crate::port::cells_push(insets, 1);
+    crate::port::cells_push(insets, 0);
+    crate::port::cells_push(insets, 640);
+    crate::port::cells_push(insets, 1);
+    crate::port::cells_push(insets, 10);
+    crate::port::cells_push(insets, sz_auto());
+    fg_raw(model, right);
+    fg_raw(model, left);
+    fg_apply_insets(insets, 0, facts, right);
+    fg_apply_insets(insets, 1, facts, left);
+    crate::port::assert_eq(bm_at(right, 0, bm_margin_inline_start()), 40, "a right page's inside is an ltr box's start");
+    crate::port::assert_eq(bm_at(right, 0, bm_margin_inline_end()), 4, "an auto outside keeps the box's margin");
+    crate::port::assert_eq(bm_at(left, 0, bm_margin_inline_start()), 3, "on a left page the auto outside is the start");
+    crate::port::assert_eq(bm_at(left, 0, bm_margin_inline_end()), 40, "and the inside the end");
+    crate::port::assert_eq(bm_at(right, 1, bm_margin_inline_end()), 0, "an rtl box's left is its end");
+    crate::port::assert_eq(bm_at(right, 1, bm_edge_pct() + 3), 640, "a percentage inset is the margin's percentage");
+    crate::port::assert_eq(bm_at(right, 1, bm_margin_inline_start()), 10, "and the outside its start");
+    crate::port::assert_eq(bm_at(left, 1, bm_margin_inline_start()), 0, "a left page swaps them");
+    crate::port::assert_eq(fg_page_side(&mut crate::port::Cells::new(), 1, 0), 0, "no insets, no side");
+    crate::port::assert_eq(fg_page_side(insets, 1, 0), 1, "a left-to-right document's second page is a left page");
+    crate::port::assert_eq(fg_page_side(insets, 0, 0), 0, "and its first a right one");
 }

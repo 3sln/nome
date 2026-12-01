@@ -355,6 +355,35 @@ func XnRoleOf(flag int32, author int32, fallback int32) int32 {
 	return author
 }
 
+func XnRoleNamed(b []byte, from int32, to int32) int32 {
+	// D1412: the structure type `-nome-pdf-role`'s value names, or
+	// `ro-none`. The value is the name ISO 32000-1 14.8.4 gives the
+	// type, spelled as it does -- `BlockQuote`, `H2`, `TOCI` -- because
+	// a PDF name is case-sensitive and this one is written as it is
+	// read; `blockquote` names nothing.
+	var name *port.Cells = port.NewCells()
+	var role int32 = 0
+	for role < roles.RoTypes() {
+		port.CellsDrop(name, 0)
+		roles.RoName(name, role)
+		if (port.CellsLen(name) - 1) == (to - from) {
+			var k int32 = 1
+			var same int32 = 1
+			for k < port.CellsLen(name) {
+				if port.CellsAt(name, k) != port.BlobU8(b, from+(k-1)) {
+					same = 0
+				}
+				k += 1
+			}
+			if same == 1 {
+				return role
+			}
+		}
+		role += 1
+	}
+	return roles.RoNone()
+}
+
 func XnDuplexSimplex() int32 {
 	return 0
 }

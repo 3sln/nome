@@ -86,9 +86,15 @@ public final class Usedlen {
     public static int ulShapeMargin() {
         return 35;
     }
+    public static int ulNomeInsetInside() {
+        return 36;
+    }
+    public static int ulNomeInsetOutside() {
+        return 37;
+    }
     public static int ulCount() {
         // How many length slots `lens` holds per node.
-        return 36;
+        return 38;
     }
     public static int ulPlanCount() {
         return ulCount() + 1;
@@ -147,6 +153,12 @@ public final class Usedlen {
         }
         if (k == ulShapeMargin()) {
             return Usedtext.usShapeMargin();
+        }
+        if (k == ulNomeInsetInside()) {
+            return Usedtext.usNomeInsetInside();
+        }
+        if (k == ulNomeInsetOutside()) {
+            return Usedtext.usNomeInsetOutside();
         }
         return Usedtext.usMarginTop() + (k - ulMargin());
     }

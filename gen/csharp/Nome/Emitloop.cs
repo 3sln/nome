@@ -194,7 +194,7 @@ public static class Emitloop {
             ba += Borderimage.BeStride();
         }
         if (nome.Port.CellsLen(text) > 0) {
-            Tagged.StBuild(boxes, kids, nodes, attrs, text, tags);
+            Tagged.StBuild(boxes, kids, nodes, attrs, text, t, rows, tags);
         }
         EpEllipsisSteps(boxes, kids, texts, steps);
         EpOutlineSteps(radii, steps);

@@ -442,7 +442,7 @@ pub fn pj_page_geometry(boxes: &mut crate::port::Cells, kids: &mut crate::port::
     let mh: i32 = crate::port::cells_at(mbox, 1);
     crate::port::cells_drop(geo, 0);
     cw_page_geometry_progression(cpg, cdt, cdx, cdb, root, mw, mh, mode, dir, inline, first_room, next_room, prog, geo);
-    if (flow == 1) || ((pj_varying_inline(geo, mode) == 1) || (pj_varying_block(geo, model, facts, mode) == 1)) {
+    if (flow == 1) || (((pj_varying_inline(geo, mode) == 1) || (pj_varying_block(geo, model, facts, mode) == 1)) || (fg_inset_flow(boxes, rows, mode) == 1)) {
         fg_cache(cpg, cdt, cdx, cdb, root, mw, mh, mode, dir, inline, first_room, next_room, prog, pcache);
         if flow == 1 {
             pfirst = fg_first(cpg, boxes, kids, &(ptext)[..], pnames, pused, broot);
@@ -882,6 +882,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     let pbudget: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let praw: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let pmask: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pinsets: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let pview: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut pfirst: i32 = 0;
     let mut pvary: i32 = 0;
@@ -949,6 +950,10 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     // every target on the first (SPEC 13, question 9).
     if flow == 1 {
         fg_raw(model, praw);
+    }
+    // D1412: the binding-relative insets each frame's model takes.
+    if flow == 1 {
+        fg_insets(boxes, kids, t, rows, lens, wmd, mode, pinsets);
     }
     if flow == 1 {
         fl_widths(notes, crate::port::cells_at(pmetrics, 2), model);
@@ -1072,7 +1077,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         // ROOM, the token it gives back, and again.
         if flow == 1 {
             let note_prog: i32 = rd_projection_progression(brk, broot, mode, dir);
-            fl_run(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, cuts, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, footer, flinks, fanchors, funi, praw, pcache, &(ptext)[..], pnames, pused, pframes, pbudget, gridcols, track_intr, tracks, tables, pfirst, pvary, relem, root, vw, vh, note_prog, broot, inline, next_room, mode, dir);
+            fl_run(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, cuts, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, footer, flinks, fanchors, funi, praw, pcache, &(ptext)[..], pnames, pused, pframes, pbudget, gridcols, track_intr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, note_prog, broot, inline, next_room, mode, dir);
         } else if section_root >= 0 {
             rd_printed_frags_reusing(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, next_room, mode, dir, section_root, section_path, section_starts, section_dirty, section_records, prior_sections, prior_frags, prior_links, prior_results, prior_roots, layout_work);
             rd_token_pages(frags, links, pagefrags, pages);
@@ -1084,7 +1089,8 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         // through each placement's window (D1015).
         rd_placements_in(frags, links, pagefrags, psizes, model, facts, inline, next_room, rplaced);
         if flow == 1 {
-            fg_bands(boxes, kids, facts, praw, model, pframes, pbudget, rplaced, frags, lines, heights, brk, shapes, track_intr, gridcols, tracks, tables, broot, inline, mode, dir, rounds + 1, rwindows, origins, bands);
+            let band_prog: i32 = rd_projection_progression(brk, broot, mode, dir);
+            fg_bands(boxes, kids, facts, praw, model, pframes, pbudget, rplaced, frags, lines, heights, brk, shapes, track_intr, gridcols, tracks, tables, pinsets, band_prog, broot, inline, mode, dir, rounds + 1, rwindows, origins, bands);
         } else {
             rd_line_windows(frags, rplaced, lines, heights, model, brk, rnext, rwindows);
             rd_para_bands(frags, rplaced, boxes, kids, facts, model, lines, rwindows, shapes, bands);
@@ -1217,7 +1223,8 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     rd_placements_in(frags, links, pagefrags, psizes, model, facts, inline, next_room, placed);
     rd_place_out(frags, links, noteout, placed);
     if flow == 1 {
-        fg_windows(boxes, kids, facts, praw, model, pframes, placed, frags, lines, heights, brk, track_intr, gridcols, tracks, tables, broot, inline, mode, dir, windows);
+        let window_prog: i32 = rd_projection_progression(brk, broot, mode, dir);
+        fg_windows(boxes, kids, facts, praw, model, pframes, placed, frags, lines, heights, brk, track_intr, gridcols, tracks, tables, pinsets, window_prog, broot, inline, mode, dir, windows);
     } else {
         rd_line_windows(frags, placed, lines, heights, model, brk, &mut crate::port::Cells::new(), windows);
     }

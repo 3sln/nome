@@ -98,9 +98,15 @@ pub fn ul_text_decoration_thickness() -> i32 {
 pub fn ul_shape_margin() -> i32 {
     return 35;
 }
+pub fn ul_nome_inset_inside() -> i32 {
+    return 36;
+}
+pub fn ul_nome_inset_outside() -> i32 {
+    return 37;
+}
 pub fn ul_count() -> i32 {
     // How many length slots `lens` holds per node.
-    return 36;
+    return 38;
 }
 pub fn ul_plan_count() -> i32 {
     return ul_count() + 1;
@@ -159,6 +165,12 @@ pub fn ul_slot(k: i32) -> i32 {
     }
     if k == ul_shape_margin() {
         return us_shape_margin();
+    }
+    if k == ul_nome_inset_inside() {
+        return us_nome_inset_inside();
+    }
+    if k == ul_nome_inset_outside() {
+        return us_nome_inset_outside();
     }
     return us_margin_top() + (k - ul_margin());
 }

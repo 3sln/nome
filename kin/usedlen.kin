@@ -48,7 +48,7 @@
                                    us-flex-basis us-row-gap us-column-gap
                                    us-column-width
                                    us-text-decoration-thickness
-                                   us-shape-margin us-background-size
+                                   us-shape-margin us-nome-inset-inside us-nome-inset-outside us-background-size
                                    us-background-position
                                    us-border-top-left-radius
                                    us-border-top-right-radius
@@ -115,10 +115,13 @@
 (defn ^:pub ^I32 ul-column-width [] (return 33))
 (defn ^:pub ^I32 ul-text-decoration-thickness [] (return 34))
 (defn ^:pub ^I32 ul-shape-margin [] (return 35))
+;; D1412: SPEC 12.2's binding-relative insets, read like a margin side.
+(defn ^:pub ^I32 ul-nome-inset-inside [] (return 36))
+(defn ^:pub ^I32 ul-nome-inset-outside [] (return 37))
 
 (defn ^:pub ^I32 ul-count []
   (comment "How many length slots `lens` holds per node.")
-  (return 36))
+  (return 38))
 
 (defn ^:pub ^I32 ul-plan-count [] (return (+ (ul-count) 1)))
 
@@ -146,6 +149,8 @@
   (if (== k (ul-text-decoration-thickness))
     (return (us-text-decoration-thickness)))
   (if (== k (ul-shape-margin)) (return (us-shape-margin)))
+  (if (== k (ul-nome-inset-inside)) (return (us-nome-inset-inside)))
+  (if (== k (ul-nome-inset-outside)) (return (us-nome-inset-outside)))
   (return (+ (us-margin-top) (- k (ul-margin)))))
 
 ;; ------------------------------------------------------------- the spans

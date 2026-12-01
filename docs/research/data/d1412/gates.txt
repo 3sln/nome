@@ -1,0 +1,28 @@
+# D1412 rebased on D1410 0dd7db07; local, one at a time; green = rc 0 and no FAIL
+api-diff rc=0 FAIL-lines=0 0s
+seams rc=0 FAIL-lines=0 0s
+release-check rc=0 FAIL-lines=0 2s
+docs --lint rc=0 FAIL-lines=0 10s
+gen kin/hello.kin rc=0 FAIL-lines=0 1s
+tables rc=0 FAIL-lines=0 18s
+extension rc=0 FAIL-lines=0 1s
+unit rc=0 FAIL-lines=0 116s
+limits rc=0 FAIL-lines=0 190s
+identity rc=0 FAIL-lines=0 148s
+check rc=0 FAIL-lines=0 48s
+driver rc=0 FAIL-lines=0 302s
+conform rc=0 FAIL-lines=0 1s
+conformsweep rc=0 FAIL-lines=0 76s
+engine rc=0 FAIL-lines=0 227s
+harnesses rc=0 FAIL-lines=0 149s
+footnote rc=0 FAIL-lines=0 1s
+pagecol rc=0 FAIL-lines=0 1s
+namedpage rc=0 FAIL-lines=0 7s
+pagesel rc=0 FAIL-lines=0 1s
+fragmentainer rc=0 FAIL-lines=0 1s
+multicol rc=0 FAIL-lines=0 1s
+docs rc=0 FAIL-lines=0 13s
+ALLDONE
+# settings: rc=1 on this tree AND on main e934cdff, the same failure: imposition-proof KeyError
+# c196b04d... (the D1199 one-up oracle's content digests predate a later content-stream change).
+# Pre-existing, not D1412's.

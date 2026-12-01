@@ -637,10 +637,28 @@ pub fn us_mask_border_repeat() -> i32 {
 pub fn us_mask_border_mode() -> i32 {
     return 212;
 }
+pub fn us_nome_inset_inside() -> i32 {
+    return 213;
+}
+pub fn us_nome_inset_outside() -> i32 {
+    return 214;
+}
+pub fn us_nome_pdf_role() -> i32 {
+    return 215;
+}
 pub fn ut_extra_count() -> i32 {
-    return 80;
+    return 83;
 }
 pub fn ut_extra_prop(field: i32) -> i32 {
+    if field >= 80 {
+        if field == 80 {
+            return prop_nome_inset_inside();
+        }
+        if field == 81 {
+            return prop_nome_inset_outside();
+        }
+        return prop_nome_pdf_role();
+    }
     if field >= 74 {
         if field == 74 {
             return prop_mask_border_source();
@@ -928,6 +946,20 @@ pub fn ut_extra_field(prop: i32) -> i32 {
     }
     if prop == prop_extension_start() {
         return 61;
+    }
+    if prop > prop_extension_start() {
+        if prop <= prop_nome_pdf_role() {
+            if prop == prop_nome_inset_inside() {
+                return 80;
+            }
+            if prop == prop_nome_inset_outside() {
+                return 81;
+            }
+            if prop == prop_nome_pdf_role() {
+                return 82;
+            }
+            return -1;
+        }
     }
     if prop == prop_hyphenate_character() {
         return 54;

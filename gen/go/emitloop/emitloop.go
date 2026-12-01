@@ -245,7 +245,7 @@ func EpTaggedPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells,
 		ba += borderimage.BeStride()
 	}
 	if port.CellsLen(text) > 0 {
-		tagged.StBuild(boxes, kids, nodes, attrs, text, tags)
+		tagged.StBuild(boxes, kids, nodes, attrs, text, t, rows, tags)
 	}
 	epEllipsisSteps(boxes, kids, texts, steps)
 	EpOutlineSteps(radii, steps)

@@ -366,6 +366,29 @@ func main() {
 				extension.XnRoleOf(on, role, roles.RoDiv()), want))
 	}
 
+	// D1412: `-nome-pdf-role`'s value is the type's own ISO 32000-1 name,
+	// exactly: every one of `nome.roles`' names reads back as its type, and
+	// a folded, longer or shorter spelling as none.
+	for role := int32(0); role < roles.RoTypes(); role++ {
+		c := port.NewCells()
+		roles.RoName(c, role)
+		name := []byte{}
+		for k := int32(1); k < port.CellsLen(c); k++ {
+			name = append(name, byte(port.CellsAt(c, k)))
+		}
+		ok(extension.XnRoleNamed(name, 0, int32(len(name))) == role,
+			fmt.Sprintf("%q does not name role %d", name, role))
+		lower := []byte(strings.ToLower(string(name)))
+		ok(extension.XnRoleNamed(lower, 0, int32(len(lower))) == roles.RoNone(),
+			fmt.Sprintf("%q names a role", lower))
+		long := append(append([]byte{}, name...), 'X')
+		ok(extension.XnRoleNamed(long, 0, int32(len(long))) == roles.RoNone(),
+			fmt.Sprintf("%q names a role", long))
+		ok(extension.XnRoleNamed(name, 0, int32(len(name))-1) != role,
+			fmt.Sprintf("a prefix of %q names it", name))
+	}
+	ok(extension.XnRoleNamed([]byte("x"), 0, 0) == roles.RoNone(), "an empty value names a role")
+
 	// ------------------------------------- what two other modules also say
 	//
 	// These are not free-standing rows: they are the same fact another module

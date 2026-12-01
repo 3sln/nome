@@ -118,14 +118,34 @@ contributes no catalog entries. This applies to style attributes, authored
 sheets, fetched/imported sheets, and the final emission lookup.
 
 `extensions: on` admits the registered property names and their grammars to the
-ordinary cascade. Admission does not implement the remaining candidate layout
-features in ROADMAP P6.8. The registered `@-nome-pdf` descriptors do affect the
+ordinary cascade. The registered `@-nome-pdf` descriptors do affect the
 PDF: `page-layout`, `page-mode`, `non-full-screen-page-mode`, `direction`,
 `display-doc-title`, `duplex`, `print-scaling`, `pick-tray-by-size`, `num-copies`,
 `hide-toolbar`, `hide-menubar`, `hide-window-ui`, `fit-window`, and `center-window`.
 It also admits the `float` value `-nome-column-footnote`, a footnote whose body
 goes to the foot of the multicol column its call is in (SPEC 12.2); with the
 flag off the declaration is dropped like any invalid value.
+
+`-nome-inset-inside` and `-nome-inset-outside` (`auto` or a length or
+percentage) are a block-level box's margins on the binding edge of each page
+and on the edge away from it: a right page is bound on its left, a left page
+on its right (css-page-3's left and right pages, so a right-to-left document
+starts on a left page). Content is laid out at each page's width. Inline boxes
+and vertical writing modes keep their margins.
+
+`-nome-pdf-role` retags an element in tagged output (PDF/UA, PDF/A level a):
+its value is a standard structure type spelled as ISO 32000-1 spells it, such
+as `BlockQuote` or `H2`, written directly, so no role map is needed. The root
+element, links, form controls and pictures keep their types, no element becomes
+`Document`, `Link`, `Form`, `Annot` or `H`, `Figure` or `Formula` needs the
+element's own `alt` or `aria-label`, and list, table, table-of-contents, note
+and ruby types are neither given nor taken (nor is an element retagged inside a
+list, table row or similar); a refused or unknown value keeps nome's type. `-nome-hyphenate-patterns` parses but has no effect yet (SPEC 12.2).
+
+```css unverified: illustrative CSS or maintainer command; outside packaged quickstarts
+section { -nome-inset-inside: 2cm; -nome-inset-outside: 1cm; }
+my-quote { display: block; -nome-pdf-role: BlockQuote; }
+```
 
 ```css unverified: illustrative CSS or maintainer command; outside packaged quickstarts
 @-nome-pdf {

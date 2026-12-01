@@ -8,7 +8,7 @@
             [nome.display :refer [ot-block it-flow it-flow-root it-flex it-grid]]
             [nome.layoutplans :refer [mp-address mp-flags]]
             [nome.modelmeta :refer [mm-set-flag-at]]
-            [nome.adjoin :refer [af-at af-flow]]
+            [nome.adjoin :refer [af-at af-flow af-dir]]
             [nome.textfaces :refer [tf-box-parents]]
             [nome.substitute :refer [su-text]]
             [nome.props :refer [prop-page]]
@@ -36,7 +36,12 @@
             [nome.para :refer [pa-context]]
             [nome.footarea :refer [fa-style]]
             [nome.footpayload :refer [fpd-frame-stride]]
-            [kin.lang :refer [defn return let set while if do + - * < > <= >= == != and or quot bit-and]]))
+            [nome.settings :refer [sk-extensions-on]]
+            [nome.wm :refer [wm-vertical wm-ltr]]
+            [nome.usedtext :refer [ut-at us-nome-inset-inside us-nome-inset-outside]]
+            [nome.usedlen :refer [ul-word ul-pct ul-box-edge
+                                  ul-nome-inset-inside ul-nome-inset-outside]]
+            [kin.lang :refer [defn return let set while if do comment + - * < > <= >= == != and or quot bit-and]]))
 
 (defn ^I32 fg-flow [^I32 inner]
   (if (or (== inner (it-flow)) (== inner (it-flow-root))) (return 1))
@@ -260,6 +265,108 @@
     (cells-set out (+ (* b (bm-stride)) field) v))
   (return 0))
 
+;; ------------------------------------------- the binding-relative insets
+;;
+;; D1412, SPEC 12.2: `-nome-inset-inside` and `-nome-inset-outside` are a
+;; block-level box's margins on the BINDING edge of the page it is laid out on
+;; and on the edge away from it. css-page-3 3.3 says which page is a left page
+;; and which a right one, from the principal writing mode's progression; a
+;; right page is bound on its left edge and a left page on its right. So the
+;; pair names two physical sides that swap every page, which is why it goes
+;; where a page's own width goes: each frame's model is resolved again
+;; (`fg-restore`), and a page whose side differs from the last one's is a
+;; frame of its own. `auto` (the initial value) leaves the box's own margin.
+;; Horizontal writing modes only; a vertical box keeps its margins.
+;;
+;; The arena: per box that has one, seven cells -- the box, then for the
+;; inside and the outside inset whether it is set (0 `auto`), its length (what
+;; a `calc()` adds, for a percentage) and its percentage (`sz-auto` if none).
+
+(defn ^:pub ^I32 fg-inset-stride [] (return 7))
+
+(defn ^I32 fg-inset-side [^Blob t ^Cells rows ^Cells lens ^I32 el ^I32 k ^:mut ^Cells out]
+  (if (or (< (ut-at rows el (+ (us-nome-inset-inside) (- k (ul-nome-inset-inside)))) 0)
+          (== (ul-word t rows el k) 0))
+    (do (cells-push out 0) (cells-push out 0) (cells-push out (sz-auto)) (return 0)))
+  (cells-push out 1)
+  (cells-push out (ul-box-edge t rows lens el k))
+  (cells-push out (ul-pct t rows lens el k))
+  (return 1))
+
+(defn ^:pub ^I32 fg-has-insets [^Cells boxes ^Cells rows]
+  (comment "Whether any box's element sets an inset: never with the")
+  (comment "extensions flag off, where the properties are unknown.")
+  (if (== (sk-extensions-on) 0) (return 0))
+  (let [^:mut ^I32 b 0]
+    (while (< b (bx-count boxes))
+      (do (let [^I32 el (bx-at boxes b (bf-el))]
+            (if (>= el 0)
+              (if (or (>= (ut-at rows el (us-nome-inset-inside)) 0)
+                      (>= (ut-at rows el (us-nome-inset-outside)) 0))
+                (return 1))))
+          (set b (+ b 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 fg-inset-flow [^Cells boxes ^Cells rows ^I32 mode]
+  (comment "Whether a projection takes the frame path for its insets.")
+  (if (== (wm-vertical mode) 1) (return 0))
+  (return (fg-has-insets boxes rows)))
+
+(defn ^:pub ^I32 fg-insets [^Cells boxes ^Cells kids ^Blob t ^Cells rows ^Cells lens
+                             ^Cells wmd ^I32 mode ^:mut ^Cells out]
+  (comment "The insets arena, empty where no box has one.")
+  (cells-drop out 0)
+  (if (== (fg-inset-flow boxes rows mode) 0) (return 0))
+  (let [^I32 n (bx-count boxes) ^:mut ^I32 b 0]
+    (comment "An element has one block-level box (a table's wrapper is")
+    (comment "anonymous and its grid box carries the margins); only inline")
+    (comment "boxes split into several, and those keep their margins.")
+    (while (< b n)
+      (do (let [^I32 el (bx-at boxes b (bf-el))]
+            (if (and (>= el 0) (== (bx-at boxes b (bf-outer)) (ot-block)))
+              (if (and (< (+ (* el 2) 1) (cells-len wmd))
+                       (== (wm-vertical (cells-at wmd (* el 2))) 0))
+                (let [^I32 at (cells-len out)]
+                  (cells-push out b)
+                  (if (== (+ (fg-inset-side t rows lens el (ul-nome-inset-inside) out)
+                             (fg-inset-side t rows lens el (ul-nome-inset-outside) out)) 0)
+                    (cells-drop out at))))))
+          (set b (+ b 1)))))
+  (return (cells-len out)))
+
+(defn ^:pub ^I32 fg-page-side [^Cells insets ^I32 page ^I32 prog]
+  (comment "Which side a page's insets take: 1 a left page, 0 a right page")
+  (comment "-- and 0 for every page of a document with no insets, so a")
+  (comment "frame is only ever new for its width and height there.")
+  (if (== (cells-len insets) 0) (return 0))
+  (return (rd-page-left page prog)))
+
+(defn ^I32 fg-inset-margin [^:mut ^Cells out ^I32 b ^I32 k ^Cells insets ^I32 at]
+  (comment "Margin `k` (2 inline-start, 3 inline-end) of box `b` from the")
+  (comment "inset at `at`, unless it is `auto`.")
+  (if (== (cells-at insets at) 0) (return 0))
+  (cells-set out (+ (* b (bm-stride)) k) (cells-at insets (+ at 1)))
+  (cells-set out (+ (* b (bm-stride)) (+ (bm-edge-pct) k)) (cells-at insets (+ at 2)))
+  (return 1))
+
+(defn ^:pub ^I32 fg-apply-insets [^Cells insets ^I32 side ^Cells facts ^:mut ^Cells out]
+  (comment "This page's margins for every box with an inset: the inside")
+  (comment "one on the left of a right page (side 0) and on the right of a")
+  (comment "left page, the outside one opposite; a margin is logical in")
+  (comment "the box's own direction (`bl-flip`), so left is inline-start")
+  (comment "for an `ltr` box and inline-end for an `rtl` one.")
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len insets))
+      (do (let [^I32 b (cells-at insets i)
+                ^:mut ^I32 left (+ i 1) ^:mut ^I32 right (+ i 4)
+                ^:mut ^I32 start 2 ^:mut ^I32 end 3]
+            (if (== side 1) (do (set left (+ i 4)) (set right (+ i 1))))
+            (if (!= (af-at facts b (af-dir)) (wm-ltr)) (do (set start 3) (set end 2)))
+            (fg-inset-margin out b start insets left)
+            (fg-inset-margin out b end insets right))
+          (set i (+ i (fg-inset-stride))))))
+  (return 0))
+
 ;; Restore consumed style inputs before resolving each physical frame. Model
 ;; metadata and intrinsic/grid/table results remain the text pass's; temporary
 ;; facts prevent this candidate from mutating the source facts.
@@ -301,9 +408,11 @@
   (return 0))
 
 (defn ^:pub ^I32 fg-rewidth [^Cells raw ^Cells source ^Cells boxes ^Cells kids ^Cells facts
+                              ^Cells insets ^I32 side
                               ^I32 root ^I32 width ^I32 height ^I32 dir ^:mut ^Cells out]
   (let [^Cells widths (new-cells) ^Cells local-facts (new-cells)]
     (fg-restore raw source boxes out)
+    (fg-apply-insets insets side facts out)
     (fg-copy facts local-facts)
     (fg-content out boxes kids root width dir widths)
     (bm-resolve-blocks out local-facts boxes kids root height))
@@ -340,11 +449,13 @@
 
 (defn ^:pub ^I32 fg-layout-model [^Cells raw ^Cells source ^Cells boxes ^Cells kids ^Cells facts
                                    ^Cells intr ^Cells gridcols ^I32 tracks ^I32 tables ^I32 nominal
+                                   ^Cells insets ^I32 side
                                    ^I32 root ^I32 width ^I32 height ^I32 dir ^:mut ^Cells out]
-  (if (or (and (== tracks 0) (== tables 0)) (== width nominal))
-    (return (fg-rewidth raw source boxes kids facts root width height dir out)))
+  (if (or (and (== tracks 0) (== tables 0)) (and (== width nominal) (== (cells-len insets) 0)))
+    (return (fg-rewidth raw source boxes kids facts insets side root width height dir out)))
   (let [^Cells local-facts (new-cells)]
     (fg-restore raw source boxes out)
+    (fg-apply-insets insets side facts out)
     (if (> tables 0) (tl-restore-widths boxes raw out))
     (fg-copy facts local-facts)
     (if (> tracks 0)
@@ -367,9 +478,10 @@
 ;; origin, while its window remains in the original logical line coordinates.
 (defn ^I32 fg-adjust [^Cells boxes ^Cells kids ^Cells facts ^Cells raw ^Cells base ^Cells frames
                         ^Cells placed ^Cells lines ^Cells brk ^Cells intr ^Cells gridcols
-                        ^I32 tracks ^I32 tables ^I32 root ^I32 nominal ^I32 mode ^I32 dir ^:mut ^Cells windows]
+                        ^I32 tracks ^I32 tables ^Cells insets ^I32 prog
+                        ^I32 root ^I32 nominal ^I32 mode ^I32 dir ^:mut ^Cells windows]
   (let [^Cells actual (new-cells) ^Cells widths (new-cells)
-        ^:mut ^I32 prev-width -1 ^:mut ^I32 prev-height -1
+        ^:mut ^I32 prev-width -1 ^:mut ^I32 prev-height -1 ^:mut ^I32 prev-side -1
         ^Cells heads (new-cells) ^Cells next (new-cells)
         ^I32 count (rd-fp-count placed)
         ^:mut ^I32 page 0 ^:mut ^I32 p (- count 1)
@@ -385,11 +497,12 @@
     (while (< page pages)
       (do (let [^I32 at (+ (* page (fpd-frame-stride)) 1)
                 ^I32 width (cells-at frames (+ at (pcx-geo-inline-field mode)))
-                ^I32 height (cells-at frames (+ at (pcx-geo-room-field mode)))]
-            (if (or (!= width prev-width) (!= height prev-height))
-              (do (fg-layout-model raw base boxes kids facts intr gridcols tracks tables nominal root width height dir actual)
+                ^I32 height (cells-at frames (+ at (pcx-geo-room-field mode)))
+                ^I32 side (fg-page-side insets page prog)]
+            (if (or (or (!= width prev-width) (!= height prev-height)) (!= side prev-side))
+              (do (fg-layout-model raw base boxes kids facts intr gridcols tracks tables nominal insets side root width height dir actual)
                   (fg-content actual boxes kids root width dir widths)
-                  (set prev-width width) (set prev-height height))))
+                  (set prev-width width) (set prev-height height) (set prev-side side))))
           (set p (cells-at heads page))
           (while (>= p 0)
             (do (let [^I32 b (rd-fp-at placed p (rd-fp-box))
@@ -412,20 +525,22 @@
 
 (defn ^:pub ^I32 fg-windows [^Cells boxes ^Cells kids ^Cells facts ^Cells raw ^Cells model ^Cells frames
                               ^Cells placed ^Cells frags ^Cells lines ^Cells heights ^Cells brk
-                              ^Cells intr ^Cells gridcols ^I32 tracks ^I32 tables ^I32 root ^I32 width ^I32 mode ^I32 dir ^:mut ^Cells windows]
+                              ^Cells intr ^Cells gridcols ^I32 tracks ^I32 tables ^Cells insets ^I32 prog
+                              ^I32 root ^I32 width ^I32 mode ^I32 dir ^:mut ^Cells windows]
   (let [^Cells base (new-cells) ^Cells widths (new-cells)]
     (fg-copy model base) (fg-content base boxes kids root width dir widths)
     (rd-line-windows frags placed lines heights base brk (new-cells) windows)
-    (fg-adjust boxes kids facts raw base frames placed lines brk intr gridcols tracks tables root width mode dir windows))
+    (fg-adjust boxes kids facts raw base frames placed lines brk intr gridcols tracks tables insets prog root width mode dir windows))
   (return 0))
 
 (defn ^:pub ^I32 fg-bands [^Cells boxes ^Cells kids ^Cells facts ^Cells raw ^Cells model ^Cells frames ^Cells budget
                             ^Cells placed ^Cells frags ^Cells lines ^Cells heights ^Cells brk ^Cells shapes
-                            ^Cells intr ^Cells gridcols ^I32 tracks ^I32 tables ^I32 root ^I32 width ^I32 mode ^I32 dir
+                            ^Cells intr ^Cells gridcols ^I32 tracks ^I32 tables ^Cells insets ^I32 prog
+                            ^I32 root ^I32 width ^I32 mode ^I32 dir
                             ^I32 ordinal ^:mut ^Cells windows ^:mut ^Cells origins ^:mut ^Cells bands]
   (let [^Cells base (new-cells) ^Cells widths (new-cells)]
     (fg-copy model base) (fg-content base boxes kids root width dir widths)
     (rd-line-windows frags placed lines heights base brk (new-cells) windows)
-    (fg-adjust boxes kids facts raw base frames placed lines brk intr gridcols tracks tables root width mode dir windows)
+    (fg-adjust boxes kids facts raw base frames placed lines brk intr gridcols tracks tables insets prog root width mode dir windows)
     (return (rd-frame-bands frags placed boxes kids facts base lines heights windows
                             shapes widths budget ordinal origins bands))))

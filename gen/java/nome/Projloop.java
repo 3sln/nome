@@ -402,7 +402,7 @@ public final class Projloop {
         int mh = nome.Port.cellsAt(mbox, 1);
         nome.Port.cellsDrop(geo, 0);
         Cascadeloop.cwPageGeometryProgression(cpg, cdt, cdx, cdb, root, mw, mh, mode, dir, inline, firstRoom, nextRoom, prog, geo);
-        if ((flow == 1) || ((pjVaryingInline(geo, mode) == 1) || (pjVaryingBlock(geo, model, facts, mode) == 1))) {
+        if ((flow == 1) || (((pjVaryingInline(geo, mode) == 1) || (pjVaryingBlock(geo, model, facts, mode) == 1)) || (Flowpage.fgInsetFlow(boxes, rows, mode) == 1))) {
             Flowpage.fgCache(cpg, cdt, cdx, cdb, root, mw, mh, mode, dir, inline, firstRoom, nextRoom, prog, pcache);
             if (flow == 1) {
                 pfirst = Flowpage.fgFirst(cpg, boxes, kids, nome.Port.bytesBlob(ptext), pnames, pused, broot);
@@ -842,6 +842,7 @@ public final class Projloop {
         nome.Port.Cells pbudget = nome.Port.newCells();
         nome.Port.Cells praw = nome.Port.newCells();
         nome.Port.Cells pmask = nome.Port.newCells();
+        nome.Port.Cells pinsets = nome.Port.newCells();
         nome.Port.Cells pview = nome.Port.newCells();
         int pfirst = 0;
         int pvary = 0;
@@ -909,6 +910,10 @@ public final class Projloop {
         // every target on the first (SPEC 13, question 9).
         if (flow == 1) {
             Flowpage.fgRaw(model, praw);
+        }
+        // D1412: the binding-relative insets each frame's model takes.
+        if (flow == 1) {
+            Flowpage.fgInsets(boxes, kids, t, rows, lens, wmd, mode, pinsets);
         }
         if (flow == 1) {
             Footflow.flWidths(notes, nome.Port.cellsAt(pmetrics, 2), model);
@@ -1032,7 +1037,7 @@ public final class Projloop {
             // ROOM, the token it gives back, and again.
             if (flow == 1) {
                 int noteProg = Round.rdProjectionProgression(brk, broot, mode, dir);
-                Footflow.flRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, cuts, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, footer, flinks, fanchors, funi, praw, pcache, nome.Port.bytesBlob(ptext), pnames, pused, pframes, pbudget, gridcols, trackIntr, tracks, tables, pfirst, pvary, relem, root, vw, vh, noteProg, broot, inline, nextRoom, mode, dir);
+                Footflow.flRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, cuts, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, footer, flinks, fanchors, funi, praw, pcache, nome.Port.bytesBlob(ptext), pnames, pused, pframes, pbudget, gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, noteProg, broot, inline, nextRoom, mode, dir);
             } else if (sectionRoot >= 0) {
                 Round.rdPrintedFragsReusing(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, nextRoom, mode, dir, sectionRoot, sectionPath, sectionStarts, sectionDirty, sectionRecords, priorSections, priorFrags, priorLinks, priorResults, priorRoots, layoutWork);
                 Round.rdTokenPages(frags, links, pagefrags, pages);
@@ -1044,7 +1049,8 @@ public final class Projloop {
             // through each placement's window (D1015).
             Round.rdPlacementsIn(frags, links, pagefrags, psizes, model, facts, inline, nextRoom, rplaced);
             if (flow == 1) {
-                Flowpage.fgBands(boxes, kids, facts, praw, model, pframes, pbudget, rplaced, frags, lines, heights, brk, shapes, trackIntr, gridcols, tracks, tables, broot, inline, mode, dir, rounds + 1, rwindows, origins, bands);
+                int bandProg = Round.rdProjectionProgression(brk, broot, mode, dir);
+                Flowpage.fgBands(boxes, kids, facts, praw, model, pframes, pbudget, rplaced, frags, lines, heights, brk, shapes, trackIntr, gridcols, tracks, tables, pinsets, bandProg, broot, inline, mode, dir, rounds + 1, rwindows, origins, bands);
             } else {
                 Round.rdLineWindows(frags, rplaced, lines, heights, model, brk, rnext, rwindows);
                 Round.rdParaBands(frags, rplaced, boxes, kids, facts, model, lines, rwindows, shapes, bands);
@@ -1177,7 +1183,8 @@ public final class Projloop {
         Round.rdPlacementsIn(frags, links, pagefrags, psizes, model, facts, inline, nextRoom, placed);
         Round.rdPlaceOut(frags, links, noteout, placed);
         if (flow == 1) {
-            Flowpage.fgWindows(boxes, kids, facts, praw, model, pframes, placed, frags, lines, heights, brk, trackIntr, gridcols, tracks, tables, broot, inline, mode, dir, windows);
+            int windowProg = Round.rdProjectionProgression(brk, broot, mode, dir);
+            Flowpage.fgWindows(boxes, kids, facts, praw, model, pframes, placed, frags, lines, heights, brk, trackIntr, gridcols, tracks, tables, pinsets, windowProg, broot, inline, mode, dir, windows);
         } else {
             Round.rdLineWindows(frags, placed, lines, heights, model, brk, nome.Port.newCells(), windows);
         }

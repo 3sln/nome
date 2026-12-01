@@ -32,13 +32,13 @@
 ;; this file that no amount of internal consistency would catch: a reader that
 ;; does not recognise `/DisplayDocTtle` ignores it in silence.
 (ns nome.extension
-  (:require [nome.lang :refer [I32 Blob Cells]]
-            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+  (:require [nome.lang :refer [I32 Blob Cells new-cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop blob-u8]]
             [nome.csstokens :refer [name-cp name-next]]
             [nome.xntable :refer [xt-arena-len xt-arena-at xt-names xt-name
                                   xt-descriptors xt-descriptor xt-values
                                   xt-value]]
-            [nome.roles :refer [ro-none ro-types]]
+            [nome.roles :refer [ro-none ro-types ro-name]]
             [kin.lang :refer [defn return let set while if comment do
                               + - * < > <= >= == != quot rem]]))
 
@@ -321,6 +321,25 @@
   (if (== (xn-role-ok author) 0)
     (return fallback))
   (return author))
+
+(defn ^:pub ^I32 xn-role-named [^Blob b ^I32 from ^I32 to]
+  (comment "D1412: the structure type `-nome-pdf-role`'s value names, or")
+  (comment "`ro-none`. The value is the name ISO 32000-1 14.8.4 gives the")
+  (comment "type, spelled as it does -- `BlockQuote`, `H2`, `TOCI` -- because")
+  (comment "a PDF name is case-sensitive and this one is written as it is")
+  (comment "read; `blockquote` names nothing.")
+  (let [^Cells name (new-cells) ^:mut ^I32 role 0]
+    (while (< role (ro-types))
+      (do (cells-drop name 0)
+          (ro-name name role)
+          (if (== (- (cells-len name) 1) (- to from))
+            (let [^:mut ^I32 k 1 ^:mut ^I32 same 1]
+              (while (< k (cells-len name))
+                (do (if (!= (cells-at name k) (blob-u8 b (+ from (- k 1)))) (set same 0))
+                    (set k (+ k 1))))
+              (if (== same 1) (return role))))
+          (set role (+ role 1))))
+    (return (ro-none))))
 
 ;; --------------------------------------------- what two other modules say
 ;;

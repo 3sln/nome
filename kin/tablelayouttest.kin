@@ -86,7 +86,7 @@
                 (new-cells) (new-cells) (new-cells) 1024 38400 48640 facts model)
     (fg-raw model raw)
     (tl-widths boxes kids facts intr 0 19200 0 model)
-    (fg-layout-model raw model boxes kids facts intr (new-cells) 0 1 19200 0 12800 6400 0 actual)
+    (fg-layout-model raw model boxes kids facts intr (new-cells) 0 1 19200 (new-cells) 0 0 12800 6400 0 actual)
     (assert-eq (bm-at actual 3 (bm-grid-w)) 6400 "the absolute 100px column keeps its width")
     (assert-eq (bm-at actual 4 (bm-grid-w)) 6400 "the second track gets the rest of the actual 200px page")
     (assert-eq (bm-at model 4 (bm-grid-w)) 12800 "the nominal 300px table is unchanged")))

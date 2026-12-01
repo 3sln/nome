@@ -5304,10 +5304,48 @@ Candidates, each a real gap rather than a nicety:
 * **Tagged-PDF role mapping** — mapping custom element names to PDF structure
   types. Prince's `-prince-pdf-role-map`. Required for accessible output from
   documents built on custom elements (§2.0), and nothing standard expresses it.
+  Built (D1412) as a property rather than a map: `-nome-pdf-role: auto |
+  <custom-ident>`, not inherited, read when the output is tagged. The value
+  is one of ISO 32000-1 14.8.4's standard structure types spelled as the
+  specification spells it (`BlockQuote`, `H2`, `TOCI`; a PDF name is
+  case-sensitive, so `blockquote` names nothing), and the element's structure
+  element is written with that type — directly, so no role map entry is
+  needed. Any element may be retagged, a custom one or a `<div>` or `<p>`,
+  within limits that keep a PDF/UA claim true: the root element stays the
+  `Document`; a link, a form control and a picture keep the `Link`, `Form`
+  and `Figure` their annotations and alternative text need (PDF/UA-1 7.18,
+  7.3); no element becomes a `Document`, `Link`, `Form`, `Annot` or an
+  unnumbered `H` (nome writes `H1`–`H6`, and PDF/UA-1 7.4.4 forbids the two
+  kinds in one file); a `Figure` or `Formula` needs the element's own
+  alternative text (`alt`, `aria-label`; PDF/UA-1 7.3, 7.7); and the types
+  whose place PDF/UA-1 7.2 constrains or that need an ID (7.9) — a list's
+  `L`, `LI`, `Lbl`, `LBody`, a table's `Table`, `TR`, `TH`, `TD`, `THead`,
+  `TBody`, `TFoot`, `Caption`, `TOC`, `TOCI`, `Note`, and ruby's and
+  warichu's — are neither given nor taken, nor is an element retagged under
+  a parent whose children are constrained (`L`, `LI`, `Table`, `TR`,
+  `THead`, `TBody`, `TFoot`, `TOC`, `Ruby`, `Warichu`): nome writes those
+  from the markup's own structure. A value that names no type, or that a
+  limit refuses, leaves nome's own type. The
+  element's content keeps its own structure; heading levels and the other
+  rules an author meets writing the HTML equivalent are the author's.
 * **Binding-relative insets** — margins relative to the *binding* edge rather
   than the writing direction. Prince's `inset-inside` / `inset-outside`. CSS
   logical properties are writing-mode relative, which is a different axis;
-  recto/verso is not expressible today.
+  recto/verso is not expressible today. Built (D1412): `-nome-inset-inside`
+  and `-nome-inset-outside: auto | <length-percentage>`, not inherited, are a
+  block-level box's margins on the binding edge of each page it is laid out
+  on and on the edge away from it. css-page-3 §3.3 decides which page is a
+  left page and which a right one (from the principal writing mode's
+  progression, so a right-to-left document's first page is a left page); a
+  right page is bound on its left edge and a left page on its right. The
+  value replaces the box's own margin on that physical side, a percentage of
+  the containing block's width as a margin's is; `auto`, the initial value,
+  keeps the box's own. A box broken across pages takes each page's sides,
+  and its content is laid out at each page's width (the frame path pages of
+  different widths take, B10); a table's insets are its table box's, whose
+  margins they are (its wrapper is anonymous). Not applied: inline-level boxes, and
+  vertical writing modes (a vertical box, or a document whose principal
+  mode is vertical, keeps its margins).
 * **Column-scoped footnotes** — footnotes at the foot of a column rather than
   the page. Prince's `prince-column-footnote`. Built (B8): `float:
   -nome-column-footnote`, kept only with the flag on and only in that plain
@@ -5346,6 +5384,17 @@ Candidates, each a real gap rather than a nicety:
   out again from its first line. Later copies take the first copy's line
   windows and are layout artifacts, like a repeated header group, so tagged
   output keeps one `Caption` element.
+* **Document-supplied hyphenation patterns** — `-nome-hyphenate-patterns:
+  none | <url>` is a registered name that parses under the flag and has NO
+  effect yet (D1412 parked it). The dictionaries themselves are B15's
+  resources, which an embedder registers (`Config.Hyphenation`, packs) and the
+  CLI fetches from a licence-reviewed catalogue. A stylesheet naming one
+  needs three things this section does not yet decide: a resource kind the
+  hosts fetch through the resolver (§5.3); its scope, since a property is per
+  element and a dictionary per language (two elements of one language naming
+  different files); and the owner's decision whether a document may bring in
+  pattern files under licences (GPL, LPPL) that the catalogue reviews before
+  it distributes them.
 * **Page-float refinement** — the parts of Prince's page-float family that
   css-page-floats-3 does not cover (placement policy, tail handling).
 * **Named flows** — routing content to arbitrary regions. Prince's `flow()`.

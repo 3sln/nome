@@ -847,11 +847,32 @@ func UsMaskBorderMode() int32 {
 	return 212
 }
 
+func UsNomeInsetInside() int32 {
+	return 213
+}
+
+func UsNomeInsetOutside() int32 {
+	return 214
+}
+
+func UsNomePdfRole() int32 {
+	return 215
+}
+
 func UtExtraCount() int32 {
-	return 80
+	return 83
 }
 
 func UtExtraProp(field int32) int32 {
+	if field >= 80 {
+		if field == 80 {
+			return props.PropNomeInsetInside()
+		}
+		if field == 81 {
+			return props.PropNomeInsetOutside()
+		}
+		return props.PropNomePdfRole()
+	}
 	if field >= 74 {
 		if field == 74 {
 			return props.PropMaskBorderSource()
@@ -1140,6 +1161,20 @@ func UtExtraField(prop int32) int32 {
 	}
 	if prop == props.PropExtensionStart() {
 		return 61
+	}
+	if prop > props.PropExtensionStart() {
+		if prop <= props.PropNomePdfRole() {
+			if prop == props.PropNomeInsetInside() {
+				return 80
+			}
+			if prop == props.PropNomeInsetOutside() {
+				return 81
+			}
+			if prop == props.PropNomePdfRole() {
+				return 82
+			}
+			return -1
+		}
 	}
 	if prop == props.PropHyphenateCharacter() {
 		return 54

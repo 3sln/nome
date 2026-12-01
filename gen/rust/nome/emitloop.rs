@@ -232,7 +232,7 @@ pub fn ep_tagged_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::
         ba += be_stride();
     }
     if crate::port::cells_len(text) > 0 {
-        st_build(boxes, kids, nodes, attrs, text, tags);
+        st_build(boxes, kids, nodes, attrs, text, t, rows, tags);
     }
     ep_ellipsis_steps(boxes, kids, texts, steps);
     ep_outline_steps(radii, steps);

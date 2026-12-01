@@ -604,7 +604,87 @@ public static class Tagged {
         }
         return 1;
     }
-    internal static int StEnsure(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, int fallback, nome.Port.Cells tree) {
+    internal static int StHasAlt(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el) {
+        int label = StAltAttribute(nodes, attrs, text, el);
+        if (label < 0) {
+            return 0;
+        }
+        if (Dom.AttrAt(attrs, label, Dom.AfValueSpan()) == 0) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int StRoleBound(int role) {
+        if ((role == Roles.RoCaption()) || ((role == Roles.RoToc()) || (role == Roles.RoToci()))) {
+            return 1;
+        }
+        if ((role >= Roles.RoL()) && (role <= Roles.RoTfoot())) {
+            return 1;
+        }
+        if (role == Roles.RoNote()) {
+            return 1;
+        }
+        if ((role >= Roles.RoRuby()) && (role <= Roles.RoWp())) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int StKidsBound(int role) {
+        // Whether this type's children are constrained (L, LI, Table, TR,
+        // THead, TBody, TFoot, TOC, Ruby, Warichu): an element under one
+        // keeps nome's answer.
+        if ((role == Roles.RoL()) || (role == Roles.RoLi())) {
+            return 1;
+        }
+        if ((role == Roles.RoTable()) || (role == Roles.RoTr())) {
+            return 1;
+        }
+        if ((role >= Roles.RoThead()) && (role <= Roles.RoTfoot())) {
+            return 1;
+        }
+        if ((role == Roles.RoToc()) || ((role == Roles.RoRuby()) || (role == Roles.RoWarichu()))) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int StAuthorRoles(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells @out) {
+        nome.Port.CellsDrop(@out, 0);
+        if (Settings.SkExtensionsOn() == 0) {
+            return 0;
+        }
+        int n = Dom.NodeCount(nodes);
+        int el = 0;
+        int any = 0;
+        while (el < n) {
+            int role = -1;
+            if (Dom.NodeAt(nodes, el, Dom.NfKind()) == Dom.NkElement()) {
+                if (Usedtext.UtAt(rows, el, Usedtext.UsNomePdfRole()) >= 0) {
+                    role = Extension.XnRoleNamed(t, Usedtext.UtFrom(t, rows, el, Usedtext.UsNomePdfRole()), Usedtext.UtTo(t, rows, el, Usedtext.UsNomePdfRole()));
+                    if (((role == Roles.RoDocument()) || (role == Roles.RoLink())) || (((role == Roles.RoForm()) || (role == Roles.RoAnnot())) || (role == Roles.RoH()))) {
+                        role = -1;
+                    }
+                    if (StRoleBound(role) == 1) {
+                        role = -1;
+                    }
+                    if ((role == Roles.RoFigure()) || (role == Roles.RoFormula())) {
+                        if (StHasAlt(nodes, attrs, text, el) == 0) {
+                            role = -1;
+                        }
+                    }
+                }
+            }
+            if (role >= 0) {
+                any = 1;
+            }
+            nome.Port.CellsPush(@out, role);
+            el += 1;
+        }
+        if (any == 0) {
+            nome.Port.CellsDrop(@out, 0);
+        }
+        return any;
+    }
+    internal static int StEnsure(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells xroles, int el, int fallback, nome.Port.Cells tree) {
         int doc = nome.Port.CellsAt(tree, 0) - 1;
         if (el < 0) {
             return fallback;
@@ -620,7 +700,7 @@ public static class Tagged {
             up = -1;
         }
         if (up >= 0) {
-            parent = StEnsure(nodes, attrs, text, up, doc, tree);
+            parent = StEnsure(nodes, attrs, text, xroles, up, doc, tree);
         }
         if (StAt(tree, parent, 14) >= 0) {
             parent = StAt(tree, parent, 14);
@@ -676,6 +756,15 @@ public static class Tagged {
         if (role < 0) {
             if (StLanguage(nodes, attrs, text, el, tree) == 1) {
                 role = Roles.RoDiv();
+            }
+        }
+        if (el < nome.Port.CellsLen(xroles)) {
+            if ((nome.Port.CellsAt(xroles, el) >= 0) && (kind == Dom.NkElement())) {
+                if (((role != Roles.RoDocument()) && (role != Roles.RoLink())) && ((role != Roles.RoForm()) && (Genalt.GaImage(nodes, text, el) == 0))) {
+                    if ((StRoleBound(role) == 0) && (StKidsBound(StAt(tree, parent, 1)) == 0)) {
+                        role = nome.Port.CellsAt(xroles, el);
+                    }
+                }
             }
         }
         if (role == Roles.RoDocument()) {
@@ -911,7 +1000,7 @@ public static class Tagged {
         StString(@out, tree, nameAt, nameN);
         return 1;
     }
-    internal static int StSvgLinks(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells tree) {
+    internal static int StSvgLinks(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells xroles, nome.Port.Cells tree) {
         int i = 0;
         int made = 0;
         while (i < Dom.NodeCount(nodes)) {
@@ -922,7 +1011,7 @@ public static class Tagged {
                     if (StAt(tree, root, 1) >= 0) {
                         if (StAt(tree, i, 1) < 0) {
                             int up = Dom.NodeAt(nodes, i, Dom.NfParent());
-                            int owner = StEnsure(nodes, attrs, text, up, root, tree);
+                            int owner = StEnsure(nodes, attrs, text, xroles, up, root, tree);
                             StChild(tree, i, owner, Roles.RoLink());
                             made += 1;
                         }
@@ -933,15 +1022,17 @@ public static class Tagged {
         }
         return made;
     }
-    public static int StBuild(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells tree) {
+    public static int StBuild(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells tree) {
         nome.Port.CellsDrop(tree, 0);
         if (StEnabled() == 0) {
             return 0;
         }
+        nome.Port.Cells xroles = nome.Port.NewCells();
         int nb = Boxtree.BxCount(boxes);
         int nn = ((Dom.NodeCount(nodes) * 2) + (nb * 2)) + 1;
         nome.Port.Cells stack = nome.Port.NewCells();
         int i = 0;
+        StAuthorRoles(nodes, attrs, text, t, rows, xroles);
         nome.Port.CellsPush(tree, nn);
         nome.Port.CellsPush(tree, nb);
         nome.Port.CellsPush(tree, 0);
@@ -974,7 +1065,7 @@ public static class Tagged {
             }
             if (decorative == 0) {
                 if (el >= 0) {
-                    owner = StEnsure(nodes, attrs, text, el, owner, tree);
+                    owner = StEnsure(nodes, attrs, text, xroles, el, owner, tree);
                 }
             }
             if (el >= 0) {
@@ -1055,7 +1146,7 @@ public static class Tagged {
                 kid -= 1;
             }
         }
-        StSvgLinks(nodes, attrs, text, tree);
+        StSvgLinks(nodes, attrs, text, xroles, tree);
         StLogicalOrder(nodes, tree);
         i = 0;
         while (i < nn) {

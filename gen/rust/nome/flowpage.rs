@@ -21,10 +21,14 @@ use crate::nome::pagesel::*;
 use crate::nome::para::*;
 use crate::nome::props::*;
 use crate::nome::round::*;
+use crate::nome::settings::*;
 use crate::nome::sizing::*;
 use crate::nome::substitute::*;
 use crate::nome::tablelayout::*;
 use crate::nome::textfaces::*;
+use crate::nome::usedlen::*;
+use crate::nome::usedtext::*;
+use crate::nome::wm::*;
 
 pub(crate) fn fg_flow(inner: i32) -> i32 {
     if (inner == it_flow()) || (inner == it_flow_root()) {
@@ -318,6 +322,118 @@ pub(crate) fn fg_style_size(raw: &mut crate::port::Cells, source: &mut crate::po
     crate::port::cells_set(out, (b * bm_stride()) + field, v);
     return 0;
 }
+pub fn fg_inset_stride() -> i32 {
+    return 7;
+}
+pub(crate) fn fg_inset_side(t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, el: i32, k: i32, mut out: &mut crate::port::Cells) -> i32 {
+    if (ut_at(rows, el, us_nome_inset_inside() + (k - ul_nome_inset_inside())) < 0) || (ul_word(t, rows, el, k) == 0) {
+        crate::port::cells_push(out, 0);
+        crate::port::cells_push(out, 0);
+        crate::port::cells_push(out, sz_auto());
+        return 0;
+    }
+    crate::port::cells_push(out, 1);
+    crate::port::cells_push(out, ul_box_edge(t, rows, lens, el, k));
+    crate::port::cells_push(out, ul_pct(t, rows, lens, el, k));
+    return 1;
+}
+pub fn fg_has_insets(boxes: &mut crate::port::Cells, rows: &mut crate::port::Cells) -> i32 {
+    // Whether any box's element sets an inset: never with the
+    // extensions flag off, where the properties are unknown.
+    if sk_extensions_on() == 0 {
+        return 0;
+    }
+    let mut b: i32 = 0;
+    while b < bx_count(boxes) {
+        let el: i32 = bx_at(boxes, b, bf_el());
+        if el >= 0 {
+            if (ut_at(rows, el, us_nome_inset_inside()) >= 0) || (ut_at(rows, el, us_nome_inset_outside()) >= 0) {
+                return 1;
+            }
+        }
+        b += 1;
+    }
+    return 0;
+}
+pub fn fg_inset_flow(boxes: &mut crate::port::Cells, rows: &mut crate::port::Cells, mode: i32) -> i32 {
+    // Whether a projection takes the frame path for its insets.
+    if wm_vertical(mode) == 1 {
+        return 0;
+    }
+    return fg_has_insets(boxes, rows);
+}
+pub fn fg_insets(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, mode: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // The insets arena, empty where no box has one.
+    crate::port::cells_drop(out, 0);
+    if fg_inset_flow(boxes, rows, mode) == 0 {
+        return 0;
+    }
+    let n: i32 = bx_count(boxes);
+    let mut b: i32 = 0;
+    // An element has one block-level box (a table's wrapper is
+    // anonymous and its grid box carries the margins); only inline
+    // boxes split into several, and those keep their margins.
+    while b < n {
+        let el: i32 = bx_at(boxes, b, bf_el());
+        if (el >= 0) && (bx_at(boxes, b, bf_outer()) == ot_block()) {
+            if (((el * 2) + 1) < crate::port::cells_len(wmd)) && (wm_vertical(crate::port::cells_at(wmd, el * 2)) == 0) {
+                let at: i32 = crate::port::cells_len(out);
+                crate::port::cells_push(out, b);
+                if (fg_inset_side(t, rows, lens, el, ul_nome_inset_inside(), out) + fg_inset_side(t, rows, lens, el, ul_nome_inset_outside(), out)) == 0 {
+                    crate::port::cells_drop(out, at);
+                }
+            }
+        }
+        b += 1;
+    }
+    return crate::port::cells_len(out);
+}
+pub fn fg_page_side(insets: &mut crate::port::Cells, page: i32, prog: i32) -> i32 {
+    // Which side a page's insets take: 1 a left page, 0 a right page
+    // -- and 0 for every page of a document with no insets, so a
+    // frame is only ever new for its width and height there.
+    if crate::port::cells_len(insets) == 0 {
+        return 0;
+    }
+    return rd_page_left(page, prog);
+}
+pub(crate) fn fg_inset_margin(mut out: &mut crate::port::Cells, b: i32, k: i32, insets: &mut crate::port::Cells, at: i32) -> i32 {
+    // Margin `k` (2 inline-start, 3 inline-end) of box `b` from the
+    // inset at `at`, unless it is `auto`.
+    if crate::port::cells_at(insets, at) == 0 {
+        return 0;
+    }
+    crate::port::cells_set(out, (b * bm_stride()) + k, crate::port::cells_at(insets, at + 1));
+    crate::port::cells_set(out, (b * bm_stride()) + (bm_edge_pct() + k), crate::port::cells_at(insets, at + 2));
+    return 1;
+}
+pub fn fg_apply_insets(insets: &mut crate::port::Cells, side: i32, facts: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // This page's margins for every box with an inset: the inside
+    // one on the left of a right page (side 0) and on the right of a
+    // left page, the outside one opposite; a margin is logical in
+    // the box's own direction (`bl-flip`), so left is inline-start
+    // for an `ltr` box and inline-end for an `rtl` one.
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(insets) {
+        let b: i32 = crate::port::cells_at(insets, i);
+        let mut left: i32 = i + 1;
+        let mut right: i32 = i + 4;
+        let mut start: i32 = 2;
+        let mut end: i32 = 3;
+        if side == 1 {
+            left = i + 4;
+            right = i + 1;
+        }
+        if af_at(facts, b, af_dir()) != wm_ltr() {
+            start = 3;
+            end = 2;
+        }
+        fg_inset_margin(out, b, start, insets, left);
+        fg_inset_margin(out, b, end, insets, right);
+        i += fg_inset_stride();
+    }
+    return 0;
+}
 pub(crate) fn fg_restore(raw: &mut crate::port::Cells, source: &mut crate::port::Cells, boxes: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     fg_copy(source, out);
     let mut b: i32 = 0;
@@ -359,10 +475,11 @@ pub(crate) fn fg_restore(raw: &mut crate::port::Cells, source: &mut crate::port:
     }
     return 0;
 }
-pub fn fg_rewidth(raw: &mut crate::port::Cells, source: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, root: i32, width: i32, height: i32, dir: i32, mut out: &mut crate::port::Cells) -> i32 {
+pub fn fg_rewidth(raw: &mut crate::port::Cells, source: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, insets: &mut crate::port::Cells, side: i32, root: i32, width: i32, height: i32, dir: i32, mut out: &mut crate::port::Cells) -> i32 {
     let widths: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let local_facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
     fg_restore(raw, source, boxes, out);
+    fg_apply_insets(insets, side, facts, out);
     fg_copy(facts, local_facts);
     fg_content(out, boxes, kids, root, width, dir, widths);
     bm_resolve_blocks(out, local_facts, boxes, kids, root, height);
@@ -397,12 +514,13 @@ pub(crate) fn fg_track_inputs(raw: &mut crate::port::Cells, boxes: &mut crate::p
     }
     return 0;
 }
-pub fn fg_layout_model(raw: &mut crate::port::Cells, source: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, intr: &mut crate::port::Cells, gridcols: &mut crate::port::Cells, tracks: i32, tables: i32, nominal: i32, root: i32, width: i32, height: i32, dir: i32, mut out: &mut crate::port::Cells) -> i32 {
-    if ((tracks == 0) && (tables == 0)) || (width == nominal) {
-        return fg_rewidth(raw, source, boxes, kids, facts, root, width, height, dir, out);
+pub fn fg_layout_model(raw: &mut crate::port::Cells, source: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, intr: &mut crate::port::Cells, gridcols: &mut crate::port::Cells, tracks: i32, tables: i32, nominal: i32, insets: &mut crate::port::Cells, side: i32, root: i32, width: i32, height: i32, dir: i32, mut out: &mut crate::port::Cells) -> i32 {
+    if ((tracks == 0) && (tables == 0)) || ((width == nominal) && (crate::port::cells_len(insets) == 0)) {
+        return fg_rewidth(raw, source, boxes, kids, facts, insets, side, root, width, height, dir, out);
     }
     let local_facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
     fg_restore(raw, source, boxes, out);
+    fg_apply_insets(insets, side, facts, out);
     if tables > 0 {
         tl_restore_widths(boxes, raw, out);
     }
@@ -419,11 +537,12 @@ pub fn fg_layout_model(raw: &mut crate::port::Cells, source: &mut crate::port::C
     bm_resolve_blocks(out, local_facts, boxes, kids, root, height);
     return 0;
 }
-pub(crate) fn fg_adjust(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, raw: &mut crate::port::Cells, base: &mut crate::port::Cells, frames: &mut crate::port::Cells, placed: &mut crate::port::Cells, lines: &mut crate::port::Cells, brk: &mut crate::port::Cells, intr: &mut crate::port::Cells, gridcols: &mut crate::port::Cells, tracks: i32, tables: i32, root: i32, nominal: i32, mode: i32, dir: i32, mut windows: &mut crate::port::Cells) -> i32 {
+pub(crate) fn fg_adjust(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, raw: &mut crate::port::Cells, base: &mut crate::port::Cells, frames: &mut crate::port::Cells, placed: &mut crate::port::Cells, lines: &mut crate::port::Cells, brk: &mut crate::port::Cells, intr: &mut crate::port::Cells, gridcols: &mut crate::port::Cells, tracks: i32, tables: i32, insets: &mut crate::port::Cells, prog: i32, root: i32, nominal: i32, mode: i32, dir: i32, mut windows: &mut crate::port::Cells) -> i32 {
     let actual: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let widths: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut prev_width: i32 = -1;
     let mut prev_height: i32 = -1;
+    let mut prev_side: i32 = -1;
     let heads: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let next: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let count: i32 = rd_fp_count(placed);
@@ -444,11 +563,13 @@ pub(crate) fn fg_adjust(boxes: &mut crate::port::Cells, kids: &mut crate::port::
         let at: i32 = (page * fpd_frame_stride()) + 1;
         let width: i32 = crate::port::cells_at(frames, at + pcx_geo_inline_field(mode));
         let height: i32 = crate::port::cells_at(frames, at + pcx_geo_room_field(mode));
-        if (width != prev_width) || (height != prev_height) {
-            fg_layout_model(raw, base, boxes, kids, facts, intr, gridcols, tracks, tables, nominal, root, width, height, dir, actual);
+        let side: i32 = fg_page_side(insets, page, prog);
+        if ((width != prev_width) || (height != prev_height)) || (side != prev_side) {
+            fg_layout_model(raw, base, boxes, kids, facts, intr, gridcols, tracks, tables, nominal, insets, side, root, width, height, dir, actual);
             fg_content(actual, boxes, kids, root, width, dir, widths);
             prev_width = width;
             prev_height = height;
+            prev_side = side;
         }
         p = crate::port::cells_at(heads, page);
         while p >= 0 {
@@ -474,21 +595,21 @@ pub(crate) fn fg_adjust(boxes: &mut crate::port::Cells, kids: &mut crate::port::
     }
     return 0;
 }
-pub fn fg_windows(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, raw: &mut crate::port::Cells, model: &mut crate::port::Cells, frames: &mut crate::port::Cells, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, brk: &mut crate::port::Cells, intr: &mut crate::port::Cells, gridcols: &mut crate::port::Cells, tracks: i32, tables: i32, root: i32, width: i32, mode: i32, dir: i32, mut windows: &mut crate::port::Cells) -> i32 {
+pub fn fg_windows(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, raw: &mut crate::port::Cells, model: &mut crate::port::Cells, frames: &mut crate::port::Cells, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, brk: &mut crate::port::Cells, intr: &mut crate::port::Cells, gridcols: &mut crate::port::Cells, tracks: i32, tables: i32, insets: &mut crate::port::Cells, prog: i32, root: i32, width: i32, mode: i32, dir: i32, mut windows: &mut crate::port::Cells) -> i32 {
     let base: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let widths: &mut crate::port::Cells = &mut crate::port::Cells::new();
     fg_copy(model, base);
     fg_content(base, boxes, kids, root, width, dir, widths);
     rd_line_windows(frags, placed, lines, heights, base, brk, &mut crate::port::Cells::new(), windows);
-    fg_adjust(boxes, kids, facts, raw, base, frames, placed, lines, brk, intr, gridcols, tracks, tables, root, width, mode, dir, windows);
+    fg_adjust(boxes, kids, facts, raw, base, frames, placed, lines, brk, intr, gridcols, tracks, tables, insets, prog, root, width, mode, dir, windows);
     return 0;
 }
-pub fn fg_bands(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, raw: &mut crate::port::Cells, model: &mut crate::port::Cells, frames: &mut crate::port::Cells, budget: &mut crate::port::Cells, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, brk: &mut crate::port::Cells, shapes: &mut crate::port::Cells, intr: &mut crate::port::Cells, gridcols: &mut crate::port::Cells, tracks: i32, tables: i32, root: i32, width: i32, mode: i32, dir: i32, ordinal: i32, mut windows: &mut crate::port::Cells, mut origins: &mut crate::port::Cells, mut bands: &mut crate::port::Cells) -> i32 {
+pub fn fg_bands(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, raw: &mut crate::port::Cells, model: &mut crate::port::Cells, frames: &mut crate::port::Cells, budget: &mut crate::port::Cells, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, brk: &mut crate::port::Cells, shapes: &mut crate::port::Cells, intr: &mut crate::port::Cells, gridcols: &mut crate::port::Cells, tracks: i32, tables: i32, insets: &mut crate::port::Cells, prog: i32, root: i32, width: i32, mode: i32, dir: i32, ordinal: i32, mut windows: &mut crate::port::Cells, mut origins: &mut crate::port::Cells, mut bands: &mut crate::port::Cells) -> i32 {
     let base: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let widths: &mut crate::port::Cells = &mut crate::port::Cells::new();
     fg_copy(model, base);
     fg_content(base, boxes, kids, root, width, dir, widths);
     rd_line_windows(frags, placed, lines, heights, base, brk, &mut crate::port::Cells::new(), windows);
-    fg_adjust(boxes, kids, facts, raw, base, frames, placed, lines, brk, intr, gridcols, tracks, tables, root, width, mode, dir, windows);
+    fg_adjust(boxes, kids, facts, raw, base, frames, placed, lines, brk, intr, gridcols, tracks, tables, insets, prog, root, width, mode, dir, windows);
     return rd_frame_bands(frags, placed, boxes, kids, facts, base, lines, heights, windows, shapes, widths, budget, ordinal, origins, bands);
 }

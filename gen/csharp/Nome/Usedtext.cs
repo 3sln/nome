@@ -620,10 +620,28 @@ public static class Usedtext {
     public static int UsMaskBorderMode() {
         return 212;
     }
+    public static int UsNomeInsetInside() {
+        return 213;
+    }
+    public static int UsNomeInsetOutside() {
+        return 214;
+    }
+    public static int UsNomePdfRole() {
+        return 215;
+    }
     public static int UtExtraCount() {
-        return 80;
+        return 83;
     }
     public static int UtExtraProp(int field) {
+        if (field >= 80) {
+            if (field == 80) {
+                return Props.PropNomeInsetInside();
+            }
+            if (field == 81) {
+                return Props.PropNomeInsetOutside();
+            }
+            return Props.PropNomePdfRole();
+        }
         if (field >= 74) {
             if (field == 74) {
                 return Props.PropMaskBorderSource();
@@ -911,6 +929,20 @@ public static class Usedtext {
         }
         if (prop == Props.PropExtensionStart()) {
             return 61;
+        }
+        if (prop > Props.PropExtensionStart()) {
+            if (prop <= Props.PropNomePdfRole()) {
+                if (prop == Props.PropNomeInsetInside()) {
+                    return 80;
+                }
+                if (prop == Props.PropNomeInsetOutside()) {
+                    return 81;
+                }
+                if (prop == Props.PropNomePdfRole()) {
+                    return 82;
+                }
+                return -1;
+            }
         }
         if (prop == Props.PropHyphenateCharacter()) {
             return 54;

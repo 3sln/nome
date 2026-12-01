@@ -5,6 +5,7 @@ use crate::nome::boxtree::*;
 use crate::nome::conform::*;
 use crate::nome::cryptwords::*;
 use crate::nome::dom::*;
+use crate::nome::extension::*;
 use crate::nome::formvalue::*;
 use crate::nome::genalt::*;
 use crate::nome::kwtable::*;
@@ -17,6 +18,7 @@ use crate::nome::settings::*;
 use crate::nome::svgdata::*;
 use crate::nome::svglink::*;
 use crate::nome::tags::*;
+use crate::nome::usedtext::*;
 
 pub fn st_stride() -> i32 {
     return 17;
@@ -617,7 +619,87 @@ pub(crate) fn st_container_whitespace(nodes: &mut crate::port::Cells, text: &mut
     }
     return 1;
 }
-pub(crate) fn st_ensure(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, fallback: i32, mut tree: &mut crate::port::Cells) -> i32 {
+pub(crate) fn st_has_alt(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32) -> i32 {
+    let label: i32 = st_alt_attribute(nodes, attrs, text, el);
+    if label < 0 {
+        return 0;
+    }
+    if attr_at(attrs, label, af_value_span()) == 0 {
+        return 0;
+    }
+    return 1;
+}
+pub fn st_role_bound(role: i32) -> i32 {
+    if (role == ro_caption()) || ((role == ro_toc()) || (role == ro_toci())) {
+        return 1;
+    }
+    if (role >= ro_l()) && (role <= ro_tfoot()) {
+        return 1;
+    }
+    if role == ro_note() {
+        return 1;
+    }
+    if (role >= ro_ruby()) && (role <= ro_wp()) {
+        return 1;
+    }
+    return 0;
+}
+pub fn st_kids_bound(role: i32) -> i32 {
+    // Whether this type's children are constrained (L, LI, Table, TR,
+    // THead, TBody, TFoot, TOC, Ruby, Warichu): an element under one
+    // keeps nome's answer.
+    if (role == ro_l()) || (role == ro_li()) {
+        return 1;
+    }
+    if (role == ro_table()) || (role == ro_tr()) {
+        return 1;
+    }
+    if (role >= ro_thead()) && (role <= ro_tfoot()) {
+        return 1;
+    }
+    if (role == ro_toc()) || ((role == ro_ruby()) || (role == ro_warichu())) {
+        return 1;
+    }
+    return 0;
+}
+pub fn st_author_roles(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_drop(out, 0);
+    if sk_extensions_on() == 0 {
+        return 0;
+    }
+    let n: i32 = node_count(nodes);
+    let mut el: i32 = 0;
+    let mut any: i32 = 0;
+    while el < n {
+        let mut role: i32 = -1;
+        if node_at(nodes, el, nf_kind()) == nk_element() {
+            if ut_at(rows, el, us_nome_pdf_role()) >= 0 {
+                role = xn_role_named(t, ut_from(t, rows, el, us_nome_pdf_role()), ut_to(t, rows, el, us_nome_pdf_role()));
+                if ((role == ro_document()) || (role == ro_link())) || (((role == ro_form()) || (role == ro_annot())) || (role == ro_h())) {
+                    role = -1;
+                }
+                if st_role_bound(role) == 1 {
+                    role = -1;
+                }
+                if (role == ro_figure()) || (role == ro_formula()) {
+                    if st_has_alt(nodes, attrs, text, el) == 0 {
+                        role = -1;
+                    }
+                }
+            }
+        }
+        if role >= 0 {
+            any = 1;
+        }
+        crate::port::cells_push(out, role);
+        el += 1;
+    }
+    if any == 0 {
+        crate::port::cells_drop(out, 0);
+    }
+    return any;
+}
+pub(crate) fn st_ensure(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, xroles: &mut crate::port::Cells, el: i32, fallback: i32, mut tree: &mut crate::port::Cells) -> i32 {
     let doc: i32 = crate::port::cells_at(tree, 0) - 1;
     if el < 0 {
         return fallback;
@@ -633,7 +715,7 @@ pub(crate) fn st_ensure(nodes: &mut crate::port::Cells, attrs: &mut crate::port:
         up = -1;
     }
     if up >= 0 {
-        parent = st_ensure(nodes, attrs, text, up, doc, tree);
+        parent = st_ensure(nodes, attrs, text, xroles, up, doc, tree);
     }
     if st_at(tree, parent, 14) >= 0 {
         parent = st_at(tree, parent, 14);
@@ -689,6 +771,15 @@ pub(crate) fn st_ensure(nodes: &mut crate::port::Cells, attrs: &mut crate::port:
     if role < 0 {
         if st_language(nodes, attrs, text, el, tree) == 1 {
             role = ro_div();
+        }
+    }
+    if el < crate::port::cells_len(xroles) {
+        if (crate::port::cells_at(xroles, el) >= 0) && (kind == nk_element()) {
+            if ((role != ro_document()) && (role != ro_link())) && ((role != ro_form()) && (ga_image(nodes, text, el) == 0)) {
+                if (st_role_bound(role) == 0) && (st_kids_bound(st_at(tree, parent, 1)) == 0) {
+                    role = crate::port::cells_at(xroles, el);
+                }
+            }
         }
     }
     if role == ro_document() {
@@ -924,7 +1015,7 @@ pub fn st_contents(mut out: &mut crate::port::Cells, tree: &mut crate::port::Cel
     st_string(out, tree, name_at, name_n);
     return 1;
 }
-pub(crate) fn st_svg_links(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, mut tree: &mut crate::port::Cells) -> i32 {
+pub(crate) fn st_svg_links(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, xroles: &mut crate::port::Cells, mut tree: &mut crate::port::Cells) -> i32 {
     let mut i: i32 = 0;
     let mut made: i32 = 0;
     while i < node_count(nodes) {
@@ -935,7 +1026,7 @@ pub(crate) fn st_svg_links(nodes: &mut crate::port::Cells, attrs: &mut crate::po
                 if st_at(tree, root, 1) >= 0 {
                     if st_at(tree, i, 1) < 0 {
                         let up: i32 = node_at(nodes, i, nf_parent());
-                        let owner: i32 = st_ensure(nodes, attrs, text, up, root, tree);
+                        let owner: i32 = st_ensure(nodes, attrs, text, xroles, up, root, tree);
                         st_child(tree, i, owner, ro_link());
                         made += 1;
                     }
@@ -946,15 +1037,17 @@ pub(crate) fn st_svg_links(nodes: &mut crate::port::Cells, attrs: &mut crate::po
     }
     return made;
 }
-pub fn st_build(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, mut tree: &mut crate::port::Cells) -> i32 {
+pub fn st_build(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, mut tree: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(tree, 0);
     if st_enabled() == 0 {
         return 0;
     }
+    let xroles: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let nb: i32 = bx_count(boxes);
     let nn: i32 = ((node_count(nodes) * 2) + (nb * 2)) + 1;
     let stack: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut i: i32 = 0;
+    st_author_roles(nodes, attrs, text, t, rows, xroles);
     crate::port::cells_push(tree, nn);
     crate::port::cells_push(tree, nb);
     crate::port::cells_push(tree, 0);
@@ -987,7 +1080,7 @@ pub fn st_build(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, n
         }
         if decorative == 0 {
             if el >= 0 {
-                owner = st_ensure(nodes, attrs, text, el, owner, tree);
+                owner = st_ensure(nodes, attrs, text, xroles, el, owner, tree);
             }
         }
         if el >= 0 {
@@ -1068,7 +1161,7 @@ pub fn st_build(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, n
             kid -= 1;
         }
     }
-    st_svg_links(nodes, attrs, text, tree);
+    st_svg_links(nodes, attrs, text, xroles, tree);
     st_logical_order(nodes, tree);
     i = 0;
     while i < nn {

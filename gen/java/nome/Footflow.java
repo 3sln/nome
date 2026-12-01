@@ -605,7 +605,7 @@ public final class Footflow {
         }
         return 0;
     }
-    public static int flRun(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells pagefrags, nome.Port.Cells pages, nome.Port.Cells state, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells sizes, nome.Port.Cells cuts, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells records, nome.Port.Cells noteout, nome.Port.Cells arects, nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, byte[] t, nome.Port.Cells rows, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells wmd, nome.Port.Cells imgs, nome.Port.Cells pgen, nome.Port.Cells pimg, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells footer, nome.Port.Cells flinks, nome.Port.Cells fanchors, nome.Port.Cells funi, nome.Port.Cells raw, nome.Port.Cells pcache, byte[] ptext, nome.Port.Cells pnames, nome.Port.Cells pused, nome.Port.Cells pframes, nome.Port.Cells pbudget, nome.Port.Cells gridcols, nome.Port.Cells trackIntr, int tracks, int tables, int firstName, int forceReflow, int rel, int font, int vw, int vh, int prog, int root, int width, int room, int mode, int dir) {
+    public static int flRun(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells pagefrags, nome.Port.Cells pages, nome.Port.Cells state, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells sizes, nome.Port.Cells cuts, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells records, nome.Port.Cells noteout, nome.Port.Cells arects, nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, byte[] t, nome.Port.Cells rows, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells wmd, nome.Port.Cells imgs, nome.Port.Cells pgen, nome.Port.Cells pimg, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells footer, nome.Port.Cells flinks, nome.Port.Cells fanchors, nome.Port.Cells funi, nome.Port.Cells raw, nome.Port.Cells pcache, byte[] ptext, nome.Port.Cells pnames, nome.Port.Cells pused, nome.Port.Cells pframes, nome.Port.Cells pbudget, nome.Port.Cells gridcols, nome.Port.Cells trackIntr, int tracks, int tables, nome.Port.Cells insets, int firstName, int forceReflow, int rel, int font, int vw, int vh, int prog, int root, int width, int room, int mode, int dir) {
         nome.Port.cellsDrop(frags, 0);
         nome.Port.cellsDrop(links, 0);
         nome.Port.cellsDrop(pagefrags, 0);
@@ -657,6 +657,8 @@ public final class Footflow {
         int modelWidth = -1;
         int modelHeight = -1;
         int capped = 0;
+        int modelSide = -1;
+        int acceptedSide = -1;
         nome.Port.Cells mainFacts = nome.Port.newCells();
         nome.Port.Cells currentTokens = nome.Port.newCells();
         nome.Port.Cells progressExtents = nome.Port.newCells();
@@ -716,6 +718,7 @@ public final class Footflow {
             int pw = Flowpage.fgCell(pcache, name, page, prog, Pagectx.pcxGeoInlineField(mode));
             int ph = Flowpage.fgCell(pcache, name, page, prog, Pagectx.pcxGeoRoomField(mode));
             int pageRoom = Blocklayout.blFragmentRoom(ph);
+            int side = Flowpage.fgPageSide(insets, page, prog);
             int styled = Footarea.faStyle(pageCpg, cdt, cdx, cdb, t, rows, rel, page, prog, pw, ph, font, vw, vh, ainfo);
             int overhead = Footarea.faOverhead(ainfo);
             int aw = nome.Port.cellsAt(ainfo, 0);
@@ -732,20 +735,21 @@ public final class Footflow {
                 }
             }
             if (done == 0) {
-                if ((pw != modelWidth) || (ph != modelHeight)) {
-                    Flowpage.fgLayoutModel(raw, model, boxes, kids, facts, trackIntr, gridcols, tracks, tables, width, root, pw, ph, dir, mainModel);
+                if (((pw != modelWidth) || (ph != modelHeight)) || (side != modelSide)) {
+                    Flowpage.fgLayoutModel(raw, model, boxes, kids, facts, trackIntr, gridcols, tracks, tables, width, insets, side, root, pw, ph, dir, mainModel);
                     modelWidth = pw;
                     modelHeight = ph;
+                    modelSide = side;
                     capped = Round.rdMarginsSafeCount(mainModel, Boxtree.bxCount(boxes));
                 }
-                if ((tracks > 0) || ((pw != acceptedWidth) || (ph != acceptedHeight))) {
+                if ((tracks > 0) || (((pw != acceptedWidth) || (ph != acceptedHeight)) || (side != acceptedSide))) {
                     transformed = 1;
                     flCopy(tokens, currentTokens);
                     if (tracks > 0) {
                         flCopy(facts, mainFacts);
                         flSizeContinuation(boxes, kids, mainModel, tokens, consumed, previous, regrouped, mainFacts, currentTokens);
                     }
-                    if ((pw != acceptedWidth) || (ph != acceptedHeight)) {
+                    if (((pw != acceptedWidth) || (ph != acceptedHeight)) || (side != acceptedSide)) {
                         flProgressCarry(boxes, mainModel, progressExtents, currentTokens);
                     }
                 }
@@ -849,6 +853,7 @@ public final class Footflow {
                             }
                             acceptedWidth = pw;
                             acceptedHeight = ph;
+                            acceptedSide = side;
                             prevmark = mark;
                         } else {
                             Blocklayout.blTokUndo(lineNext, lineCount);

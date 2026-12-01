@@ -86,9 +86,15 @@ public static class Usedlen {
     public static int UlShapeMargin() {
         return 35;
     }
+    public static int UlNomeInsetInside() {
+        return 36;
+    }
+    public static int UlNomeInsetOutside() {
+        return 37;
+    }
     public static int UlCount() {
         // How many length slots `lens` holds per node.
-        return 36;
+        return 38;
     }
     public static int UlPlanCount() {
         return UlCount() + 1;
@@ -147,6 +153,12 @@ public static class Usedlen {
         }
         if (k == UlShapeMargin()) {
             return Usedtext.UsShapeMargin();
+        }
+        if (k == UlNomeInsetInside()) {
+            return Usedtext.UsNomeInsetInside();
+        }
+        if (k == UlNomeInsetOutside()) {
+            return Usedtext.UsNomeInsetOutside();
         }
         return Usedtext.UsMarginTop() + (k - UlMargin());
     }

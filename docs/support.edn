@@ -108,8 +108,14 @@
    :status "partial" :note "@container [name] with width, height, aspect-ratio and orientation (and not/and/or) is evaluated per element against the nearest query container's content box from the previous layout, re-cascading until it settles (at most four extra rounds); inline-size containment sizes a shrink-to-fit container as empty. In paged media a container's first fragment is measured. inline-size and block-size features, the cqw/cqh/cqi/cqb/cqmin/cqmax units (nearest container, else the small viewport) and block-size containment for size containers (D1394). style() queries on custom and standard properties read the previous cascade's computed values (compared as normalised text; a query value with var() is unknown), re-cascading until they settle; scroll-state() never holds in print (D1400)."
    :refs ["D1323" "D1394" "SPEC.md"]}
   {:name "Nome extensions" :properties "-nome-.*"
-   :status "admission only" :note "Default off; admitted candidate properties do not implement pending P6.8 layout. PDF descriptors do move bytes."
-   :refs ["D1198" "ROADMAP.md#phase-6--what-print-adds" "docs/settings.md"]}
+   :status "admission only" :note "Default off; -nome-hyphenate-patterns is admitted and has no effect (parked, SPEC 12.2). PDF descriptors do move bytes."
+   :refs ["D1198" "D1412" "ROADMAP.md#phase-6--what-print-adds" "docs/settings.md"]}
+  {:name "Binding-relative insets" :properties "-nome-inset-inside|-nome-inset-outside"
+   :status "partial" :note "With extensions on, a block-level box's margin on each page's binding edge (a right page's left, a left page's right) and on the edge away from it; auto keeps the box's own margin; content is laid out at each page's width. Inline boxes and vertical writing modes keep their margins."
+   :refs ["D1412" "SPEC.md" "docs/settings.md"]}
+  {:name "Structure type retagging" :properties "-nome-pdf-role"
+   :status "partial" :note "With extensions on and tagged output, an element's structure element takes the ISO 32000-1 standard type the value names. The root, links, form controls and pictures keep theirs; Document, Link, Form, Annot, H and the list, table, TOC, note and ruby types are refused, as is retagging under a list or table part; Figure and Formula need alt or aria-label."
+   :refs ["D1412" "SPEC.md" "docs/settings.md"]}
   {:name "Table caption pages" :properties "-nome-caption-page"
    :status "partial" :note "With extensions on, auto, first, following or all decides which fragments of a broken table draw a caption; a caption whose value is auto takes its table's. Bottom captions are reserved in each fragment that draws them. Tables in vertical writing modes are not covered."
    :refs ["D1362" "SPEC.md"]}]

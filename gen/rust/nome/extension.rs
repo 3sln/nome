@@ -311,6 +311,34 @@ pub fn xn_role_of(flag: i32, author: i32, fallback: i32) -> i32 {
     }
     return author;
 }
+pub fn xn_role_named(b: &[u8], from: i32, to: i32) -> i32 {
+    // D1412: the structure type `-nome-pdf-role`'s value names, or
+    // `ro-none`. The value is the name ISO 32000-1 14.8.4 gives the
+    // type, spelled as it does -- `BlockQuote`, `H2`, `TOCI` -- because
+    // a PDF name is case-sensitive and this one is written as it is
+    // read; `blockquote` names nothing.
+    let name: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut role: i32 = 0;
+    while role < ro_types() {
+        crate::port::cells_drop(name, 0);
+        ro_name(name, role);
+        if (crate::port::cells_len(name) - 1) == (to - from) {
+            let mut k: i32 = 1;
+            let mut same: i32 = 1;
+            while k < crate::port::cells_len(name) {
+                if crate::port::cells_at(name, k) != crate::port::blob_u8(b, from + (k - 1)) {
+                    same = 0;
+                }
+                k += 1;
+            }
+            if same == 1 {
+                return role;
+            }
+        }
+        role += 1;
+    }
+    return ro_none();
+}
 pub fn xn_duplex_simplex() -> i32 {
     return 0;
 }

@@ -8,6 +8,7 @@ import (
 	"nome/conform"
 	"nome/cryptwords"
 	"nome/dom"
+	"nome/extension"
 	"nome/formvalue"
 	"nome/genalt"
 	"nome/kwtable"
@@ -21,6 +22,7 @@ import (
 	"nome/svgdata"
 	"nome/svglink"
 	"nome/tags"
+	"nome/usedtext"
 )
 
 func StStride() int32 {
@@ -664,7 +666,91 @@ func stContainerWhitespace(nodes *port.Cells, text *port.Cells, el int32, role i
 	return 1
 }
 
-func stEnsure(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, fallback int32, tree *port.Cells) int32 {
+func stHasAlt(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32) int32 {
+	var label int32 = stAltAttribute(nodes, attrs, text, el)
+	if label < 0 {
+		return 0
+	}
+	if dom.AttrAt(attrs, label, dom.AfValueSpan()) == 0 {
+		return 0
+	}
+	return 1
+}
+
+func StRoleBound(role int32) int32 {
+	if (role == roles.RoCaption()) || ((role == roles.RoToc()) || (role == roles.RoToci())) {
+		return 1
+	}
+	if (role >= roles.RoL()) && (role <= roles.RoTfoot()) {
+		return 1
+	}
+	if role == roles.RoNote() {
+		return 1
+	}
+	if (role >= roles.RoRuby()) && (role <= roles.RoWp()) {
+		return 1
+	}
+	return 0
+}
+
+func StKidsBound(role int32) int32 {
+	// Whether this type's children are constrained (L, LI, Table, TR,
+	// THead, TBody, TFoot, TOC, Ruby, Warichu): an element under one
+	// keeps nome's answer.
+	if (role == roles.RoL()) || (role == roles.RoLi()) {
+		return 1
+	}
+	if (role == roles.RoTable()) || (role == roles.RoTr()) {
+		return 1
+	}
+	if (role >= roles.RoThead()) && (role <= roles.RoTfoot()) {
+		return 1
+	}
+	if (role == roles.RoToc()) || ((role == roles.RoRuby()) || (role == roles.RoWarichu())) {
+		return 1
+	}
+	return 0
+}
+
+func StAuthorRoles(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, out *port.Cells) int32 {
+	port.CellsDrop(out, 0)
+	if settings.SkExtensionsOn() == 0 {
+		return 0
+	}
+	var n int32 = dom.NodeCount(nodes)
+	var el int32 = 0
+	var any int32 = 0
+	for el < n {
+		var role int32 = -1
+		if dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement() {
+			if usedtext.UtAt(rows, el, usedtext.UsNomePdfRole()) >= 0 {
+				role = extension.XnRoleNamed(t, usedtext.UtFrom(t, rows, el, usedtext.UsNomePdfRole()), usedtext.UtTo(t, rows, el, usedtext.UsNomePdfRole()))
+				if ((role == roles.RoDocument()) || (role == roles.RoLink())) || (((role == roles.RoForm()) || (role == roles.RoAnnot())) || (role == roles.RoH())) {
+					role = -1
+				}
+				if StRoleBound(role) == 1 {
+					role = -1
+				}
+				if (role == roles.RoFigure()) || (role == roles.RoFormula()) {
+					if stHasAlt(nodes, attrs, text, el) == 0 {
+						role = -1
+					}
+				}
+			}
+		}
+		if role >= 0 {
+			any = 1
+		}
+		port.CellsPush(out, role)
+		el += 1
+	}
+	if any == 0 {
+		port.CellsDrop(out, 0)
+	}
+	return any
+}
+
+func stEnsure(nodes *port.Cells, attrs *port.Cells, text *port.Cells, xroles *port.Cells, el int32, fallback int32, tree *port.Cells) int32 {
 	var doc int32 = port.CellsAt(tree, 0) - 1
 	if el < 0 {
 		return fallback
@@ -680,7 +766,7 @@ func stEnsure(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, 
 		up = -1
 	}
 	if up >= 0 {
-		parent = stEnsure(nodes, attrs, text, up, doc, tree)
+		parent = stEnsure(nodes, attrs, text, xroles, up, doc, tree)
 	}
 	if StAt(tree, parent, 14) >= 0 {
 		parent = StAt(tree, parent, 14)
@@ -736,6 +822,15 @@ func stEnsure(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, 
 	if role < 0 {
 		if stLanguage(nodes, attrs, text, el, tree) == 1 {
 			role = roles.RoDiv()
+		}
+	}
+	if el < port.CellsLen(xroles) {
+		if (port.CellsAt(xroles, el) >= 0) && (kind == dom.NkElement()) {
+			if ((role != roles.RoDocument()) && (role != roles.RoLink())) && ((role != roles.RoForm()) && (genalt.GaImage(nodes, text, el) == 0)) {
+				if (StRoleBound(role) == 0) && (StKidsBound(StAt(tree, parent, 1)) == 0) {
+					role = port.CellsAt(xroles, el)
+				}
+			}
 		}
 	}
 	if role == roles.RoDocument() {
@@ -984,7 +1079,7 @@ func StContents(out *port.Cells, tree *port.Cells, el int32) int32 {
 	return 1
 }
 
-func stSvgLinks(nodes *port.Cells, attrs *port.Cells, text *port.Cells, tree *port.Cells) int32 {
+func stSvgLinks(nodes *port.Cells, attrs *port.Cells, text *port.Cells, xroles *port.Cells, tree *port.Cells) int32 {
 	var i int32 = 0
 	var made int32 = 0
 	for i < dom.NodeCount(nodes) {
@@ -995,7 +1090,7 @@ func stSvgLinks(nodes *port.Cells, attrs *port.Cells, text *port.Cells, tree *po
 				if StAt(tree, root, 1) >= 0 {
 					if StAt(tree, i, 1) < 0 {
 						var up int32 = dom.NodeAt(nodes, i, dom.NfParent())
-						var owner int32 = stEnsure(nodes, attrs, text, up, root, tree)
+						var owner int32 = stEnsure(nodes, attrs, text, xroles, up, root, tree)
 						stChild(tree, i, owner, roles.RoLink())
 						made += 1
 					}
@@ -1007,15 +1102,17 @@ func stSvgLinks(nodes *port.Cells, attrs *port.Cells, text *port.Cells, tree *po
 	return made
 }
 
-func StBuild(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, tree *port.Cells) int32 {
+func StBuild(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, tree *port.Cells) int32 {
 	port.CellsDrop(tree, 0)
 	if StEnabled() == 0 {
 		return 0
 	}
+	var xroles *port.Cells = port.NewCells()
 	var nb int32 = boxtree.BxCount(boxes)
 	var nn int32 = ((dom.NodeCount(nodes) * 2) + (nb * 2)) + 1
 	var stack *port.Cells = port.NewCells()
 	var i int32 = 0
+	StAuthorRoles(nodes, attrs, text, t, rows, xroles)
 	port.CellsPush(tree, nn)
 	port.CellsPush(tree, nb)
 	port.CellsPush(tree, 0)
@@ -1048,7 +1145,7 @@ func StBuild(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port
 		}
 		if decorative == 0 {
 			if el >= 0 {
-				owner = stEnsure(nodes, attrs, text, el, owner, tree)
+				owner = stEnsure(nodes, attrs, text, xroles, el, owner, tree)
 			}
 		}
 		if el >= 0 {
@@ -1129,7 +1226,7 @@ func StBuild(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port
 			kid -= 1
 		}
 	}
-	stSvgLinks(nodes, attrs, text, tree)
+	stSvgLinks(nodes, attrs, text, xroles, tree)
 	StLogicalOrder(nodes, tree)
 	i = 0
 	for i < nn {

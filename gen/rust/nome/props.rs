@@ -1869,6 +1869,21 @@ pub fn prop_shape_image_threshold() -> i32 {
 pub fn prop_extension_start() -> i32 {
     return 512;
 }
+pub fn prop_nome_caption_page() -> i32 {
+    return 512;
+}
+pub fn prop_nome_hyphenate_patterns() -> i32 {
+    return 513;
+}
+pub fn prop_nome_inset_inside() -> i32 {
+    return 514;
+}
+pub fn prop_nome_inset_outside() -> i32 {
+    return 515;
+}
+pub fn prop_nome_pdf_role() -> i32 {
+    return 516;
+}
 pub fn prop_legacy_start() -> i32 {
     return 517;
 }

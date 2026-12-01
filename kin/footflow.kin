@@ -11,7 +11,7 @@
                                   us-column-width us-column-count us-column-span]]
             [nome.kwtable :refer [kwt-layout-word kwt-column-span]]
             [nome.textfaces :refer [tf-box-parents]]
-            [nome.flowpage :refer [fg-pending fg-cell fg-frame fg-layout-model]]
+            [nome.flowpage :refer [fg-pending fg-cell fg-frame fg-layout-model fg-page-side]]
             [nome.pagenames :refer [pn-context]]
             [nome.pagectx :refer [pcx-geo-inline-field pcx-geo-room-field]]
             [nome.footarea :refer [fa-style fa-overhead fa-limit]]
@@ -594,6 +594,7 @@
                          ^:mut ^Cells footer ^:mut ^Cells flinks ^:mut ^Cells fanchors ^:mut ^Cells funi
                          ^Cells raw ^Cells pcache ^Blob ptext ^Cells pnames ^Cells pused
                          ^:mut ^Cells pframes ^:mut ^Cells pbudget ^Cells gridcols ^Cells track-intr ^I32 tracks ^I32 tables
+                         ^Cells insets
                          ^I32 first-name ^I32 force-reflow
                          ^I32 rel ^I32 font ^I32 vw ^I32 vh
                          ^I32 prog ^I32 root ^I32 width ^I32 room
@@ -619,6 +620,7 @@
         ^Cells cache (new-cells) ^Cells bodies (new-cells) ^Cells children (new-cells)
         ^:mut ^I32 pending 0 ^:mut ^I32 policy 0
         ^Cells main-model (new-cells) ^:mut ^I32 model-width -1 ^:mut ^I32 model-height -1 ^:mut ^I32 capped 0
+        ^:mut ^I32 model-side -1 ^:mut ^I32 accepted-side -1
         ^Cells main-facts (new-cells) ^Cells current-tokens (new-cells)
         ^Cells progress-extents (new-cells) ^:mut ^I32 accepted-width -1 ^:mut ^I32 accepted-height -1
         ^Cells consumed (new-cells) ^Cells parents (new-cells)
@@ -655,6 +657,7 @@
         (let [^I32 pw (fg-cell pcache name page prog (pcx-geo-inline-field mode))
             ^I32 ph (fg-cell pcache name page prog (pcx-geo-room-field mode))
             ^I32 page-room (bl-fragment-room ph)
+            ^I32 side (fg-page-side insets page prog)
             ^I32 styled (fa-style page-cpg cdt cdx cdb t rows rel page prog pw ph
                                   font vw vh ainfo)
             ^I32 overhead (fa-overhead ainfo)
@@ -668,18 +671,18 @@
             (set mainroom (lu-min page-room (cells-at cuts page)))))
         (if (== done 0)
           (do
-            (if (or (!= pw model-width) (!= ph model-height))
-              (do (fg-layout-model raw model boxes kids facts track-intr gridcols tracks tables width root pw ph dir main-model)
-                  (set model-width pw) (set model-height ph)
+            (if (or (or (!= pw model-width) (!= ph model-height)) (!= side model-side))
+              (do (fg-layout-model raw model boxes kids facts track-intr gridcols tracks tables width insets side root pw ph dir main-model)
+                  (set model-width pw) (set model-height ph) (set model-side side)
                   (set capped (rd-margins-safe-count main-model (bx-count boxes)))))
-            (if (or (> tracks 0) (or (!= pw accepted-width) (!= ph accepted-height)))
+            (if (or (> tracks 0) (or (or (!= pw accepted-width) (!= ph accepted-height)) (!= side accepted-side)))
               (do (set transformed 1)
                   (fl-copy tokens current-tokens)
                   (if (> tracks 0)
                     (do (fl-copy facts main-facts)
                         (fl-size-continuation boxes kids main-model tokens consumed previous
                                               regrouped main-facts current-tokens)))
-                  (if (or (!= pw accepted-width) (!= ph accepted-height))
+                  (if (or (or (!= pw accepted-width) (!= ph accepted-height)) (!= side accepted-side))
                     (fl-progress-carry boxes main-model progress-extents current-tokens))))))
         (cells-push sizes pw) (cells-push sizes ph)
         (fg-frame pcache name page prog pframes)
@@ -775,7 +778,7 @@
                             (if (== transformed 0)
                               (rd-tokens frags current-tokens prevmark mark (bx-count boxes)))
                             (if (== done 0) (fl-progress-save frags boxes main-model mark progress-extents))
-                            (set accepted-width pw) (set accepted-height ph)
+                            (set accepted-width pw) (set accepted-height ph) (set accepted-side side)
                             (set prevmark mark)))
                       (do (bl-tok-undo line-next line-count)
                           (set count keep)

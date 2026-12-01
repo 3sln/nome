@@ -311,6 +311,34 @@ public static class Extension {
         }
         return author;
     }
+    public static int XnRoleNamed(byte[] b, int from, int to) {
+        // D1412: the structure type `-nome-pdf-role`'s value names, or
+        // `ro-none`. The value is the name ISO 32000-1 14.8.4 gives the
+        // type, spelled as it does -- `BlockQuote`, `H2`, `TOCI` -- because
+        // a PDF name is case-sensitive and this one is written as it is
+        // read; `blockquote` names nothing.
+        nome.Port.Cells name = nome.Port.NewCells();
+        int role = 0;
+        while (role < Roles.RoTypes()) {
+            nome.Port.CellsDrop(name, 0);
+            Roles.RoName(name, role);
+            if ((nome.Port.CellsLen(name) - 1) == (to - from)) {
+                int k = 1;
+                int same = 1;
+                while (k < nome.Port.CellsLen(name)) {
+                    if (nome.Port.CellsAt(name, k) != nome.Port.BlobU8(b, from + (k - 1))) {
+                        same = 0;
+                    }
+                    k += 1;
+                }
+                if (same == 1) {
+                    return role;
+                }
+            }
+            role += 1;
+        }
+        return Roles.RoNone();
+    }
     public static int XnDuplexSimplex() {
         return 0;
     }

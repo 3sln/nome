@@ -1,0 +1,14 @@
+M1 a left page binds like a right one: RED (engine) ['D1412 insets: a right page binds on its left and a left page on its right', 'D1412 insets: a right-to-left progression starts on a left page', "D1412 insets: auto keeps the box's own margin", 'D1412 insets: a percentage is of the containing block']
+M2 a page of the other side reuses the last model: RED (engine) []
+M3 every box of an element takes the inset: SURVIVED (engine) []
+M4 the author role is never applied: RED (engine) ['D1412 roles: a custom element is the type it names', 'D1412 roles: and any element is', 'D1412 roles: a Figure needs its own alternative text']
+M5 no type is bound: RED (engine) ['D1412 roles: list, table and note types are neither given nor taken']
+M6 no parent constrains its kids: RED (engine) ['D1412 roles: nor is an element under a list retagged']
+M7 a role name matches by prefix: RED (extension) []
+M8 an inset ignores the page side in the unit law: RED (engine) ['D1412 insets: a right-to-left progression starts on a left page', "D1412 insets: a box's own direction does not swap the sides"]
+M2b a page of the other side reuses the last model: RED (engine) ['D1412 insets: a right page binds on its left and a left page on its right', 'D1412 insets: a right-to-left progression starts on a left page', "D1412 insets: auto keeps the box's own margin", 'D1412 insets: a percentage is of the containing block']
+M9 insets never take the frame path: RED (engine) ['D1412 insets: a right page binds on its left and a left page on its right', 'D1412 insets: a right-to-left progression starts on a left page', "D1412 insets: auto keeps the box's own margin", 'D1412 insets: a percentage is of the containing block']
+# Notes: the first M2 turned RED only by failing to compile (model-side unused in Go) and is not
+# counted; M2b is the assertion-RED version. M3 survived because no element has two block-level
+# boxes (a table's wrapper is anonymous), so the guard it mutated was dead code and was removed.
+# Counted: 8 of 8 assertion-RED (M1, M2b, M4-M9); no mutant text remains.

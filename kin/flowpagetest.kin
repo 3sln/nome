@@ -2,14 +2,14 @@
   (:require [nome.lang :refer [I32 Cells]]
             [nome.test :refer [deftest assert-eq new-cells]]
             [nome.port :refer [cells-push cells-at cells-set]]
-            [nome.flowpage :refer [fg-cell fg-frame fg-raw fg-rewidth]]
+            [nome.flowpage :refer [fg-cell fg-frame fg-raw fg-rewidth fg-apply-insets fg-page-side]]
             [nome.footpayload :refer [fpd-frame-stride]]
             [nome.blocklayout :refer [bm-push bm-set-edge-pct bm-set-pct bm-set-border-box bm-set-bound-pct bm-set-block-bound-pct
-                                      bm-used-inline bm-block-size bm-max-inline-size bm-min-block bm-border-box bm-resolve-blocks bm-at bm-edges-block-start bm-edges-inline-start bl-content-inline]]
+                                      bm-used-inline bm-margin-inline-start bm-margin-inline-end bm-edge-pct bm-block-size bm-max-inline-size bm-min-block bm-border-box bm-resolve-blocks bm-at bm-edges-block-start bm-edges-inline-start bl-content-inline]]
             [nome.boxtree :refer [box-stride bf-outer bf-inner]]
             [nome.display :refer [ot-block it-flow]]
             [nome.sizing :refer [sz-auto]]
-            [nome.adjoin :refer [af-push af-at af-min-height-zero]]
+            [nome.adjoin :refer [af-push af-at af-set af-dir af-min-height-zero]]
             [nome.pagectx :refer [pcx-geo-stride]]
             [nome.floats :refer [fl-side-frame-start fl-side-frame-end fl-band-start fl-band-end fl-next-bottom]]
             [nome.round :refer [rd-para-flts rd-lw-inline rd-lw-width rd-lw-stride]]
@@ -66,7 +66,7 @@
     (fg-raw raw resolved) (cells-push widths 0)
     (bl-content-inline resolved boxes kids 0 200 0 widths)
     (assert-eq (bm-at resolved 0 (bm-edges-block-start)) 25 "nominal width consumes its own percentage once")
-    (fg-rewidth raw resolved boxes kids (new-cells) 0 100 100 0 actual)
+    (fg-rewidth raw resolved boxes kids (new-cells) (new-cells) 0 0 100 100 0 actual)
     (assert-eq (bm-at actual 0 (bm-edges-block-start)) 15 "physical block padding uses 10 percent of 100 plus its original base")
     (assert-eq (bm-at actual 0 (bm-edges-inline-start)) 17 "physical inline padding retains its own base")
     (assert-eq (bm-at resolved 0 (bm-edges-block-start)) 25 "a narrower page cannot mutate the text model")
@@ -88,7 +88,7 @@
     (bm-resolve-blocks nominal facts boxes kids 0 100)
     (assert-eq (bm-used-inline nominal 0 200) 160 "nominal content width excludes forty units of padding")
     (assert-eq (bm-at nominal 0 (bm-block-size)) 20 "nominal content height excludes the same edges")
-    (fg-rewidth raw nominal boxes kids facts 0 100 100 0 actual)
+    (fg-rewidth raw nominal boxes kids facts (new-cells) 0 0 100 100 0 actual)
     (assert-eq (bm-used-inline actual 0 100) 80 "the narrower physical border box still fills its hundred-unit containing block")
     (assert-eq (bm-at actual 0 (bm-block-size)) 40 "a sixty-unit authored height excludes only its actual twenty-unit edges")
     (assert-eq (bm-at nominal 0 (bm-block-size)) 20 "physical resolution leaves nominal metrics intact")
@@ -107,7 +107,37 @@
     (bl-content-inline nominal boxes kids 0 200 0 widths)
     (bm-resolve-blocks nominal nfacts boxes kids 0 100)
     (assert-eq (bm-at nominal 0 (bm-max-inline-size)) 100 "the nominal maximum is half its containing width")
-    (fg-rewidth raw nominal boxes kids facts 0 100 200 0 actual)
+    (fg-rewidth raw nominal boxes kids facts (new-cells) 0 0 100 200 0 actual)
     (assert-eq (bm-at actual 0 (bm-max-inline-size)) 50 "the physical width resolves the original maximum percentage")
     (assert-eq (bm-at actual 0 (bm-min-block)) 100 "the physical height resolves the original minimum percentage")
     (assert-eq (af-at facts 0 (af-min-height-zero)) 1 "temporary height facts cannot mutate the projection's source facts")))
+
+;; D1412: SPEC 12.2's insets name the left margin on a right page (side 0)
+;; and the right one on a left page; a margin is logical in the box's own
+;; direction, so left is an `rtl` box's inline-end.
+(deftest test-binding-insets-swap-with-the-page-side
+  (let [^Cells model (new-cells) ^Cells right (new-cells) ^Cells left (new-cells)
+        ^Cells facts (new-cells) ^Cells insets (new-cells)]
+    (bm-push model 0 0 3 4 0 0 0 0 0 (sz-auto))
+    (bm-push model 0 0 3 4 0 0 0 0 0 (sz-auto))
+    (af-push facts 1 1 0 0 0 1 0 1 0 0 0 0)
+    (af-push facts 1 1 0 0 0 1 0 1 0 0 0 0)
+    (af-set facts 1 (af-dir) 1)
+    (cells-push insets 0) (cells-push insets 1) (cells-push insets 40) (cells-push insets (sz-auto))
+    (cells-push insets 0) (cells-push insets 0) (cells-push insets (sz-auto))
+    (cells-push insets 1) (cells-push insets 1) (cells-push insets 0) (cells-push insets 640)
+    (cells-push insets 1) (cells-push insets 10) (cells-push insets (sz-auto))
+    (fg-raw model right) (fg-raw model left)
+    (fg-apply-insets insets 0 facts right)
+    (fg-apply-insets insets 1 facts left)
+    (assert-eq (bm-at right 0 (bm-margin-inline-start)) 40 "a right page's inside is an ltr box's start")
+    (assert-eq (bm-at right 0 (bm-margin-inline-end)) 4 "an auto outside keeps the box's margin")
+    (assert-eq (bm-at left 0 (bm-margin-inline-start)) 3 "on a left page the auto outside is the start")
+    (assert-eq (bm-at left 0 (bm-margin-inline-end)) 40 "and the inside the end")
+    (assert-eq (bm-at right 1 (bm-margin-inline-end)) 0 "an rtl box's left is its end")
+    (assert-eq (bm-at right 1 (+ (bm-edge-pct) 3)) 640 "a percentage inset is the margin's percentage")
+    (assert-eq (bm-at right 1 (bm-margin-inline-start)) 10 "and the outside its start")
+    (assert-eq (bm-at left 1 (bm-margin-inline-start)) 0 "a left page swaps them")
+    (assert-eq (fg-page-side (new-cells) 1 0) 0 "no insets, no side")
+    (assert-eq (fg-page-side insets 1 0) 1 "a left-to-right document's second page is a left page")
+    (assert-eq (fg-page-side insets 0 0) 0 "and its first a right one")))

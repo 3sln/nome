@@ -91,7 +91,7 @@ public static class Flowpagetest {
         nome.Port.CellsPush(widths, 0);
         Blocklayout.BlContentInline(resolved, boxes, kids, 0, 200, 0, widths);
         nome.Port.AssertEq(Blocklayout.BmAt(resolved, 0, Blocklayout.BmEdgesBlockStart()), 25, "nominal width consumes its own percentage once");
-        Flowpage.FgRewidth(raw, resolved, boxes, kids, nome.Port.NewCells(), 0, 100, 100, 0, actual);
+        Flowpage.FgRewidth(raw, resolved, boxes, kids, nome.Port.NewCells(), nome.Port.NewCells(), 0, 0, 100, 100, 0, actual);
         nome.Port.AssertEq(Blocklayout.BmAt(actual, 0, Blocklayout.BmEdgesBlockStart()), 15, "physical block padding uses 10 percent of 100 plus its original base");
         nome.Port.AssertEq(Blocklayout.BmAt(actual, 0, Blocklayout.BmEdgesInlineStart()), 17, "physical inline padding retains its own base");
         nome.Port.AssertEq(Blocklayout.BmAt(resolved, 0, Blocklayout.BmEdgesBlockStart()), 25, "a narrower page cannot mutate the text model");
@@ -128,7 +128,7 @@ public static class Flowpagetest {
         Blocklayout.BmResolveBlocks(nominal, facts, boxes, kids, 0, 100);
         nome.Port.AssertEq(Blocklayout.BmUsedInline(nominal, 0, 200), 160, "nominal content width excludes forty units of padding");
         nome.Port.AssertEq(Blocklayout.BmAt(nominal, 0, Blocklayout.BmBlockSize()), 20, "nominal content height excludes the same edges");
-        Flowpage.FgRewidth(raw, nominal, boxes, kids, facts, 0, 100, 100, 0, actual);
+        Flowpage.FgRewidth(raw, nominal, boxes, kids, facts, nome.Port.NewCells(), 0, 0, 100, 100, 0, actual);
         nome.Port.AssertEq(Blocklayout.BmUsedInline(actual, 0, 100), 80, "the narrower physical border box still fills its hundred-unit containing block");
         nome.Port.AssertEq(Blocklayout.BmAt(actual, 0, Blocklayout.BmBlockSize()), 40, "a sixty-unit authored height excludes only its actual twenty-unit edges");
         nome.Port.AssertEq(Blocklayout.BmAt(nominal, 0, Blocklayout.BmBlockSize()), 20, "physical resolution leaves nominal metrics intact");
@@ -161,9 +161,51 @@ public static class Flowpagetest {
         Blocklayout.BlContentInline(nominal, boxes, kids, 0, 200, 0, widths);
         Blocklayout.BmResolveBlocks(nominal, nfacts, boxes, kids, 0, 100);
         nome.Port.AssertEq(Blocklayout.BmAt(nominal, 0, Blocklayout.BmMaxInlineSize()), 100, "the nominal maximum is half its containing width");
-        Flowpage.FgRewidth(raw, nominal, boxes, kids, facts, 0, 100, 200, 0, actual);
+        Flowpage.FgRewidth(raw, nominal, boxes, kids, facts, nome.Port.NewCells(), 0, 0, 100, 200, 0, actual);
         nome.Port.AssertEq(Blocklayout.BmAt(actual, 0, Blocklayout.BmMaxInlineSize()), 50, "the physical width resolves the original maximum percentage");
         nome.Port.AssertEq(Blocklayout.BmAt(actual, 0, Blocklayout.BmMinBlock()), 100, "the physical height resolves the original minimum percentage");
         nome.Port.AssertEq(Adjoin.AfAt(facts, 0, Adjoin.AfMinHeightZero()), 1, "temporary height facts cannot mutate the projection's source facts");
+    }
+    [Xunit.Fact]
+    public static void TestBindingInsetsSwapWithThePageSide() {
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells right = nome.Port.NewCells();
+        nome.Port.Cells left = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells insets = nome.Port.NewCells();
+        Blocklayout.BmPush(model, 0, 0, 3, 4, 0, 0, 0, 0, 0, Sizing.SzAuto());
+        Blocklayout.BmPush(model, 0, 0, 3, 4, 0, 0, 0, 0, 0, Sizing.SzAuto());
+        Adjoin.AfPush(facts, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0);
+        Adjoin.AfPush(facts, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0);
+        Adjoin.AfSet(facts, 1, Adjoin.AfDir(), 1);
+        nome.Port.CellsPush(insets, 0);
+        nome.Port.CellsPush(insets, 1);
+        nome.Port.CellsPush(insets, 40);
+        nome.Port.CellsPush(insets, Sizing.SzAuto());
+        nome.Port.CellsPush(insets, 0);
+        nome.Port.CellsPush(insets, 0);
+        nome.Port.CellsPush(insets, Sizing.SzAuto());
+        nome.Port.CellsPush(insets, 1);
+        nome.Port.CellsPush(insets, 1);
+        nome.Port.CellsPush(insets, 0);
+        nome.Port.CellsPush(insets, 640);
+        nome.Port.CellsPush(insets, 1);
+        nome.Port.CellsPush(insets, 10);
+        nome.Port.CellsPush(insets, Sizing.SzAuto());
+        Flowpage.FgRaw(model, right);
+        Flowpage.FgRaw(model, left);
+        Flowpage.FgApplyInsets(insets, 0, facts, right);
+        Flowpage.FgApplyInsets(insets, 1, facts, left);
+        nome.Port.AssertEq(Blocklayout.BmAt(right, 0, Blocklayout.BmMarginInlineStart()), 40, "a right page's inside is an ltr box's start");
+        nome.Port.AssertEq(Blocklayout.BmAt(right, 0, Blocklayout.BmMarginInlineEnd()), 4, "an auto outside keeps the box's margin");
+        nome.Port.AssertEq(Blocklayout.BmAt(left, 0, Blocklayout.BmMarginInlineStart()), 3, "on a left page the auto outside is the start");
+        nome.Port.AssertEq(Blocklayout.BmAt(left, 0, Blocklayout.BmMarginInlineEnd()), 40, "and the inside the end");
+        nome.Port.AssertEq(Blocklayout.BmAt(right, 1, Blocklayout.BmMarginInlineEnd()), 0, "an rtl box's left is its end");
+        nome.Port.AssertEq(Blocklayout.BmAt(right, 1, Blocklayout.BmEdgePct() + 3), 640, "a percentage inset is the margin's percentage");
+        nome.Port.AssertEq(Blocklayout.BmAt(right, 1, Blocklayout.BmMarginInlineStart()), 10, "and the outside its start");
+        nome.Port.AssertEq(Blocklayout.BmAt(left, 1, Blocklayout.BmMarginInlineStart()), 0, "a left page swaps them");
+        nome.Port.AssertEq(Flowpage.FgPageSide(nome.Port.NewCells(), 1, 0), 0, "no insets, no side");
+        nome.Port.AssertEq(Flowpage.FgPageSide(insets, 1, 0), 1, "a left-to-right document's second page is a left page");
+        nome.Port.AssertEq(Flowpage.FgPageSide(insets, 0, 0), 0, "and its first a right one");
     }
 }

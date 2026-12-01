@@ -1,0 +1,12 @@
+    D1412 insets: a right page binds on its left and a left page on its right
+    D1412 insets: a right-to-left progression starts on a left page
+    D1412 insets: auto keeps the box's own margin
+    D1412 insets: a percentage is of the containing block
+    D1412 insets: a box forced to a left page
+    D1412 insets: a box's own direction does not swap the sides
+    D1412 insets: text is laid out at each page's width
+    D1412 insets: a table takes them once
+    D1412 roles: a custom element is the type it names
+    D1412 roles: and any element is
+    D1412 roles: a Figure needs its own alternative text
+  engine: 12 of 23 (52.2%)

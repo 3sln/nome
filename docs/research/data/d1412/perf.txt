@@ -1,0 +1,4 @@
+# Go drivers, main 0dd7db07 (D1410) vs D1412, interleaved, child CPU user+sys, 5 rounds: 60 small docs and book12
+small: before min/median 1.746/1.782 s, after 1.722/1.751 s, ratio min 0.986 median 0.982
+book12: before min/median 0.774/0.786 s, after 0.748/0.783 s, ratio min 0.966 median 0.996
+outputs byte-identical: True

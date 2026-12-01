@@ -2465,6 +2465,111 @@ func main() {
         cfg.Setting("extensions","off").Setting("pdf-ua","no");nomeapi.New(cfg)
     }
 
+    // D1412 binding-relative insets (SPEC 12.2, the `extensions` flag on):
+    // `-nome-inset-inside`/`-outside` are a block-level box's margins on the
+    // binding edge of each page it is laid out on and on the edge away from
+    // it; css-page-3 3.3's first page of a left-to-right document is a right
+    // page, bound on its left. Pages 100px = 6400 LU tall and 400px wide;
+    // `.b` (blue) insets 40px inside and 10px outside, so it is 350px wide,
+    // at 40px on a right page and 10px on a left one. Fills x,y,w,h.
+    {
+        cfg:=nomeapi.NewConfig();cfg.Setting("extensions","on");e:=nomeapi.New(cfg)
+        off:=nomeapi.New(nomeapi.NewConfig())
+        med:=nomeapi.Medium{Inline:25600,FirstRoom:6400,NextRoom:6400,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
+        sheet:=`<style>body{margin:0}p{margin:0;line-height:20px}.b{background:blue;-nome-inset-inside:40px;-nome-inset-outside:10px}.r{background:red}</style>`
+        fills:=func(eng *nomeapi.Engine, body string, page int32, colour int32) string {
+            d:=eng.Expand(sheet+body);d.Resolve(eng);pr:=eng.Project(d,med);t:=port.NewCells();pr.DisplayList(eng,d,page,t);var out []string
+            for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
+                if displaylist.DlOp(t,a)!=displaylist.DlFill() || displaylist.DlFillColour(t,a)!=colour {continue}
+                p:=displaylist.DlFillPathAt(t,a);x0,y0:=port.CellsAt(t,p+2),port.CellsAt(t,p+3);x1,y1:=x0,y0
+                for k:=int32(1);k<4;k++ {x,y:=port.CellsAt(t,p+2+k*2),port.CellsAt(t,p+3+k*2);if x<x0 {x0=x};if y<y0 {y0=y};if x>x1 {x1=x};if y>y1 {y1=y}}
+                out=append(out,fmt.Sprint(x0,",",y0,",",x1-x0,",",y1-y0))
+            };return strings.Join(out," ")
+        }
+        blue:=func(eng *nomeapi.Engine, body string) string { return fills(eng,body,0,-16776961)+" | "+fills(eng,body,1,-16776961) }
+        pages:=func(eng *nomeapi.Engine, body string) string { d:=eng.Expand(sheet+body);d.Resolve(eng);return fmt.Sprint(eng.Project(d,med).Pages()) }
+        tall:=`<div class=b style="height:150px"></div>`
+        check("D1412 insets: a right page binds on its left and a left page on its right",blue(e,tall),"2560,0,22400,6400 | 640,0,22400,3200")
+        // A right-to-left document's first page is a left page (css-page-3
+        // 3.3), bound on its right: 10px on the left, then 40px.
+        check("D1412 insets: a right-to-left progression starts on a left page",blue(e,`<html dir=rtl>`+tall),"640,0,22400,6400 | 2560,0,22400,3200")
+        // `auto` keeps the box's own margin on that side: 5px outside.
+        check("D1412 insets: auto keeps the box's own margin",blue(e,`<div class=b style="height:150px;-nome-inset-outside:auto;margin:0 5px"></div>`),"2560,0,22720,6400 | 320,0,22720,3200")
+        // A percentage is of the containing block's width: 10% of 400px.
+        check("D1412 insets: a percentage is of the containing block",blue(e,`<div class=b style="height:150px;-nome-inset-inside:10%"></div>`),"2560,0,22400,6400 | 640,0,22400,3200")
+        // `break-before: left` leaves page one blank (a right page) and puts
+        // the box on a left page, bound on its right.
+        check("D1412 insets: a box forced to a left page",blue(e,`<div style="height:10px"></div><div class=b style="height:50px;break-before:left"></div>`)," | 640,0,22400,3200")
+        // The sides are physical: a box's own `direction` does not swap them.
+        check("D1412 insets: a box's own direction does not swap the sides",blue(e,`<div class=b style="height:150px;direction:rtl"></div>`),"2560,0,22400,6400 | 640,0,22400,3200")
+        // Text is laid out at each page's width: 150px wide (inside 150px,
+        // outside 100px), the 52 words take ten 20px lines -- two pages --
+        // where the 400px flag-off page takes four lines, one page.
+        words:=strings.Repeat("aaa bbb ccc ddd eee fff ggg hhh iii jjj kkk lll mmm nnn ooo ppp qqq rrr sss ttt uuu vvv www xxx yyy zzz ",2)
+        narrow:=`<div class=b style="-nome-inset-inside:150px;-nome-inset-outside:100px"><p class=r style="orphans:1;widows:1">`+words+`</p></div>`
+        check("D1412 insets: text is laid out at each page's width",pages(e,narrow)+" "+pages(off,narrow)+" | "+fills(e,narrow,1,-65536),"2 1 | 6400,0,9600,6400")
+        // A table's margins are its table box's (the wrapper is anonymous):
+        // the inset moves it, and its cell sits inside it.
+        table:=`<table class=b style="width:100px"><tr><td class=r>x</td></tr></table>`
+        check("D1412 insets: a table takes them once",fills(e,table,0,-16776961)+" "+fills(e,table,0,-65536),"2560,0,6400,1519 2688,128,6144,1263")
+        // Inline boxes and vertical writing modes keep their own margins.
+        inline:=`<p>a<span class=b>inline</span></p>`
+        check("D1412 insets: an inline box keeps its margins",fills(e,inline,0,-16776961),fills(off,inline,0,-16776961))
+        vertical:=`<html style="writing-mode:vertical-rl"><div class=b style="height:150px;width:50px"></div>`
+        check("D1412 insets: a vertical writing mode keeps its margins",blue(e,vertical),blue(off,vertical))
+        // With the flag off the properties are unknown: the box is 400px.
+        check("D1412 insets: with extensions off they are dropped",blue(off,tall),"0,0,25600,6400 | 0,0,25600,3200")
+    }
+
+    // D1412 `-nome-pdf-role` (SPEC 12.2, the `extensions` flag on): an
+    // element's structure element is the standard type the value names, as
+    // ISO 32000-1 14.8.4 spells it; no role map is needed. Limits keep PDF/UA
+    // true: the root, links, controls and pictures keep their types; no
+    // element becomes Document, Link, Form, Annot or H; Figure and Formula
+    // need the element's own alternative text.
+    {
+        ua:=func(ext string) *nomeapi.Engine { c:=nomeapi.NewConfig();c.Setting("extensions",ext).Setting("pdf-ua","yes");return nomeapi.New(c) }
+        on,off:=ua("on"),ua("off")
+        med:=nomeapi.Medium{Inline:25600,FirstRoom:12800,NextRoom:12800,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
+        doc:=func(body string) string { return `<!doctype html><html lang=en><title>Roles</title><body>`+body+`</body></html>` }
+        tags:=func(eng *nomeapi.Engine, body string, types ...string) string {
+            s:=string(inflated(eng.Render(doc(body),med)));var out []string
+            for _,ty:=range types {out=append(out,fmt.Sprint(strings.Count(s,"/S /"+ty+" ")))};return strings.Join(out," ")
+        }
+        quote:=`<my-quote style="display:block;-nome-pdf-role:BlockQuote">quoted</my-quote>`
+        check("D1412 roles: a custom element is the type it names",tags(on,quote,"BlockQuote","P","Div"),"1 0 0")
+        check("D1412 roles: and any element is",tags(on,`<p style="-nome-pdf-role:H1">Heading</p><div style="-nome-pdf-role:Quote">q</div>`,"H1","P","Quote","Div"),"1 0 1 0")
+        check("D1412 roles: a name that is no type, or folded, keeps nome's",tags(on,`<p style="-nome-pdf-role:Foo">a</p><p style="-nome-pdf-role:blockquote">b</p>`,"P","BlockQuote"),"2 0")
+        check("D1412 roles: a link keeps its Link",tags(on,`<a href="https://example.org/" style="-nome-pdf-role:P">link</a>`,"Link","P"),"1 0")
+        check("D1412 roles: no element becomes a Document, Link, Form, Annot or H",tags(on,`<p style="-nome-pdf-role:Document">a</p><p style="-nome-pdf-role:Link">b</p><p style="-nome-pdf-role:Form">c</p><p style="-nome-pdf-role:Annot">d</p><p style="-nome-pdf-role:H">e</p>`,"P","Document","Link","Form","Annot","H"),"5 1 0 0 0 0")
+        check("D1412 roles: a Figure needs its own alternative text",tags(on,`<div style="-nome-pdf-role:Figure">a</div><div aria-label="A chart" style="-nome-pdf-role:Figure">b</div>`,"Figure","Div"),"1 1")
+        check("D1412 roles: list, table and note types are neither given nor taken",tags(on,`<ul><li style="-nome-pdf-role:P">a</li></ul><p style="-nome-pdf-role:Note">n</p><p style="-nome-pdf-role:TD">t</p><div style="-nome-pdf-role:L">l</div>`,"LI","P","Note","TD","L"),"1 2 0 0 1")
+        check("D1412 roles: nor is an element under a list retagged",tags(on,`<ul><my-x style="display:block;-nome-pdf-role:Quote">x</my-x><li>y</li></ul>`,"Quote","LI"),"0 1")
+        check("D1412 roles: the html element stays the Document",tags(on,`<style>html{-nome-pdf-role:Sect}</style><p>a</p>`,"Document","Sect"),"1 0")
+        check("D1412 roles: with extensions off the property is unknown",tags(off,quote,"BlockQuote"),"0")
+        if need("verapdf","D1412 roles: veraPDF PDF/UA-1") {
+            f,_:=os.CreateTemp("","nome-roles-*.pdf");f.Write(on.Render(doc(quote+`<p style="-nome-pdf-role:H1">Heading</p><div aria-label="A chart" style="-nome-pdf-role:Figure">b</div><p style="-nome-pdf-role:Document">c</p><ol><li style="-nome-pdf-role:Note">n</li></ol><a href="https://example.org/" style="-nome-pdf-role:P">link</a>`),med));f.Close();defer os.Remove(f.Name())
+            out,_:=exec.Command("verapdf","--flavour","ua1",f.Name()).CombinedOutput();m:=regexp.MustCompile(`isCompliant="(\w+)"`).FindSubmatch(out);got:="no report";if m!=nil {got=string(m[1])}
+            check("D1412 roles: veraPDF PDF/UA-1",got,"true")
+        }
+        // `@-nome-pdf` (D1198) under a conformance claim: every descriptor at
+        // once in one PDF/A-1b, PDF/A-2b and PDF/UA-1 file each, which veraPDF
+        // accepts -- ISO 19005 and 14289 restrict none of these entries.
+        if need("verapdf","D1412 @-nome-pdf: veraPDF PDF/A-1b, PDF/A-2b and PDF/UA-1") {
+            prefs:=`<!doctype html><html lang=en><title>Prefs</title><style>@-nome-pdf{page-layout:two-page-right;page-mode:use-outlines;non-full-screen-page-mode:use-thumbs;direction:ltr;display-doc-title:true;duplex:flip-long-edge;print-scaling:none;pick-tray-by-size:true;num-copies:2;hide-toolbar:true;hide-menubar:true;hide-window-ui:true;fit-window:true;center-window:true}</style><body><h1>Prefs</h1><p>x</p></body></html>`
+            var got []string
+            for _,c:=range [][2]string{{"PDF/A-1b","1b"},{"PDF/A-2b","2b"},{"ua","ua1"}} {
+                cc:=nomeapi.NewConfig();cc.Setting("extensions","on")
+                if c[0]=="ua" {cc.Setting("pdf-ua","yes")} else {cc.Setting("conformance",c[0])}
+                pdf:=nomeapi.New(cc).Render(prefs,med)
+                f,_:=os.CreateTemp("","nome-prefs-*.pdf");f.Write(pdf);f.Close();defer os.Remove(f.Name())
+                out,_:=exec.Command("verapdf","--flavour",c[1],f.Name()).CombinedOutput();m:=regexp.MustCompile(`isCompliant="(\w+)"`).FindSubmatch(out);v:="no report";if m!=nil {v=string(m[1])}
+                got=append(got,v+fmt.Sprint(bytes.Contains(pdf,[]byte("/CenterWindow true")) && bytes.Contains(pdf,[]byte("/PageLayout /TwoPageRight"))))
+            }
+            check("D1412 @-nome-pdf: veraPDF PDF/A-1b, PDF/A-2b and PDF/UA-1",strings.Join(got," "),"truetrue truetrue truetrue")
+        }
+    }
+
 
     // SPEC 2.2: imposition is an emission setting; five logical pages remain five.
     // 2-up: ceil(5/2)=3 sides, 2*100px by80px =150pt by60pt.
