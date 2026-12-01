@@ -2458,6 +2458,53 @@ public final class Round {
         }
         return lines;
     }
+    public static int rdFlexRestart(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells items, nome.Port.Cells target, nome.Port.Cells frozen, nome.Port.Cells viol, nome.Port.Cells fitems, nome.Port.Cells flines, nome.Port.Cells lineitems, int b, int width) {
+        // D1407: css-flexbox-1 9.4 step 10's RESTART for a row's collapsed
+        // items. The lines are resolved once with every item visible; each
+        // collapsed item's row in `items` then becomes a strut -- no base,
+        // hypothetical size, factors, clamps or edges -- for the caller's
+        // second resolve, and the width the first gave it goes in
+        // `bm-flex-strut`, where the second resolve's nought is put back
+        // (`rd-flex-strut-widths`): laid out at that width, its cross size
+        // is its own in the first layout, which holds its line open, while
+        // `bl-flex-row` gives it no room along the line.
+        rdFlexLines(model, boxes, kids, facts, items, target, frozen, viol, fitems, flines, lineitems, b, width);
+        int n = Flexline.fxCount(items);
+        int i = 0;
+        while (i < n) {
+            int kid = rdFlexKid(boxes, kids, facts, b, i);
+            if ((kid >= 0) && (Aspectratio.arCollapsed(model, kid) == 1)) {
+                int c = 0;
+                if (Blocklayout.bmOrthoMode(model, kid) < 0) {
+                    int firstWidth = Blocklayout.bmAt(model, kid, Blocklayout.bmInlineSize());
+                    Aspectratio.arSetStrutWidth(model, kid, firstWidth);
+                }
+                while (c < 7) {
+                    nome.Port.cellsSet(items, (i * 7) + c, 0);
+                    c += 1;
+                }
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    public static int rdFlexStrutWidths(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, int b) {
+        // D1407: each collapsed row item's width from the first layout
+        // (`rd-flex-restart`), over the strut's nought.
+        int count = Boxtree.bxAt(boxes, b, Boxtree.bfCount());
+        int k = 0;
+        while (k < count) {
+            int kid = Boxtree.bxKid(boxes, kids, b, k);
+            if ((Adjoin.afAt(facts, kid, Adjoin.afFlow()) == 1) && (Aspectratio.arCollapsed(model, kid) == 1)) {
+                if (Blocklayout.bmOrthoMode(model, kid) < 0) {
+                    int strutWidth = Aspectratio.arStrutWidth(model, kid);
+                    nome.Port.cellsSet(model, (kid * Blocklayout.bmStride()) + Blocklayout.bmInlineSize(), strutWidth);
+                }
+            }
+            k += 1;
+        }
+        return 0;
+    }
     public static int rdIsStretch(nome.Port.Cells model, int kid) {
         // §9.4 step 11: stretched only when NEITHER cross-axis margin is
         // `auto` (CD18) -- in a column those are the inline margins; an
@@ -2642,6 +2689,7 @@ public final class Round {
                 if (Blocklayout.bmAt(model, b, Blocklayout.bmFlexDir()) < 2) {
                     int count = Boxtree.bxAt(boxes, b, Boxtree.bfCount());
                     int got = 0;
+                    int struts = 0;
                     int k = 0;
                     int stretchCross = Sizing.szAuto();
                     if ((Adjoin.afAt(facts, b, Adjoin.afHeightAuto()) == 0) && (Blocklayout.bmAt(model, b, Blocklayout.bmFlexWrap()) == 0)) {
@@ -2738,25 +2786,16 @@ public final class Round {
                                 hyp = lo;
                             }
                             // B24: A COLLAPSED ITEM IS A STRUT (css-flexbox-1
-                            // 4.4): no main size, nothing to flex, and no
-                            // edges in the line's sums; its cross size still
-                            // holds the line open.
+                            // 4.4) -- after a first layout with it visible
+                            // (D1407, `rd-flex-restart`), so it is pushed as
+                            // any item here.
                             if (Aspectratio.arCollapsed(model, kid) == 1) {
-                                base = 0;
-                                hyp = 0;
-                                lo = 0;
-                                hi = 0;
-                                edges = 0;
+                                struts += 1;
                             }
                             nome.Port.cellsPush(items, base);
                             nome.Port.cellsPush(items, hyp);
-                            if (Aspectratio.arCollapsed(model, kid) == 1) {
-                                nome.Port.cellsPush(items, 0);
-                                nome.Port.cellsPush(items, 0);
-                            } else {
-                                nome.Port.cellsPush(items, Blocklayout.bmAt(model, kid, Blocklayout.bmFlexGrow()));
-                                nome.Port.cellsPush(items, Blocklayout.bmAt(model, kid, Blocklayout.bmFlexShrink()));
-                            }
+                            nome.Port.cellsPush(items, Blocklayout.bmAt(model, kid, Blocklayout.bmFlexGrow()));
+                            nome.Port.cellsPush(items, Blocklayout.bmAt(model, kid, Blocklayout.bmFlexShrink()));
                             nome.Port.cellsPush(items, lo);
                             nome.Port.cellsPush(items, hi);
                             nome.Port.cellsPush(items, edges);
@@ -2764,8 +2803,14 @@ public final class Round {
                         }
                         k += 1;
                     }
+                    if (struts > 0) {
+                        rdFlexRestart(model, boxes, kids, facts, items, target, frozen, viol, fitems, flines, lineitems, b, nome.Port.cellsAt(widths, b));
+                    }
                     if (got > 0) {
                         rdFlexLines(model, boxes, kids, facts, items, target, frozen, viol, fitems, flines, lineitems, b, nome.Port.cellsAt(widths, b));
+                        if (struts > 0) {
+                            rdFlexStrutWidths(model, boxes, kids, facts, b);
+                        }
                         rdRefreshUnder(model, boxes, kids, widths, b, dir);
                         wrote += 1;
                     }
@@ -3034,6 +3079,17 @@ public final class Round {
             return 0;
         }
         if (Gridtemplate.tgHas(gridcols, Gridtemplate.tgSubgridKey(kid)) > 0) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int rdRowSubgrid(nome.Port.Cells gridcols, nome.Port.Cells boxes, int kid) {
+        // D1407: is `kid` a grid whose ROWS are `subgrid`? Asked by its
+        // parent grid, as `rd-col-subgrid` is.
+        if (Boxtree.bxAt(boxes, kid, Boxtree.bfInner()) != Display.itGrid()) {
+            return 0;
+        }
+        if (Gridtemplate.tgHas(gridcols, -7000000 - kid) > 0) {
             return 1;
         }
         return 0;
@@ -3393,6 +3449,11 @@ public final class Round {
                         int edge = (Blocklayout.bmAt(model, kid, Blocklayout.bmEdgesInlineStart()) + Blocklayout.bmAt(model, kid, Blocklayout.bmEdgesInlineEnd())) + (Blocklayout.blMargin(Blocklayout.bmAt(model, kid, Blocklayout.bmMarginInlineStart())) + Blocklayout.blMargin(Blocklayout.bmAt(model, kid, Blocklayout.bmMarginInlineEnd())));
                         int lo = Blocklayout.blInAt(intr, kid, Blocklayout.blInMin());
                         int hi = Blocklayout.blInAt(intr, kid, Blocklayout.blInMax());
+                        // D1407: a row subgrid's rows are this grid's
+                        // (`bl-sub-rows`): no row table of its own.
+                        if (rdRowSubgrid(gridcols, boxes, kid) == 1) {
+                            Modelmeta.mmSetBaseAt(model, (kid * Blocklayout.bmStride()) + Blocklayout.bmGridRowtab(), -2);
+                        }
                         // A PERCENTAGE WIDTH IS CYCLIC HERE (D1234,
                         // css-sizing-3 5.2.1c): it is the area's, which
                         // these tracks are about to decide, so the item
@@ -3586,7 +3647,7 @@ public final class Round {
                     // `grid-auto-rows`, the host's under `-1000000 - b`
                     // -- four cells, `auto` with none -- so a table
                     // exists for a grid with either.
-                    if ((nr + ar) > 0) {
+                    if (((nr + ar) > 0) && (Blocklayout.bmAt(model, b, Blocklayout.bmGridRowtab()) != -2)) {
                         int hgt = 0;
                         int how = Gridtrack.gtUnderMax();
                         int rc = 0;

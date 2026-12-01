@@ -2488,6 +2488,53 @@ pub(crate) fn rd_flex_lines(mut model: &mut crate::port::Cells, boxes: &mut crat
     }
     return lines;
 }
+pub(crate) fn rd_flex_restart(mut model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut items: &mut crate::port::Cells, mut target: &mut crate::port::Cells, mut frozen: &mut crate::port::Cells, mut viol: &mut crate::port::Cells, mut fitems: &mut crate::port::Cells, mut flines: &mut crate::port::Cells, mut lineitems: &mut crate::port::Cells, b: i32, width: i32) -> i32 {
+    // D1407: css-flexbox-1 9.4 step 10's RESTART for a row's collapsed
+    // items. The lines are resolved once with every item visible; each
+    // collapsed item's row in `items` then becomes a strut -- no base,
+    // hypothetical size, factors, clamps or edges -- for the caller's
+    // second resolve, and the width the first gave it goes in
+    // `bm-flex-strut`, where the second resolve's nought is put back
+    // (`rd-flex-strut-widths`): laid out at that width, its cross size
+    // is its own in the first layout, which holds its line open, while
+    // `bl-flex-row` gives it no room along the line.
+    rd_flex_lines(model, boxes, kids, facts, items, target, frozen, viol, fitems, flines, lineitems, b, width);
+    let n: i32 = fx_count(items);
+    let mut i: i32 = 0;
+    while i < n {
+        let kid: i32 = rd_flex_kid(boxes, kids, facts, b, i);
+        if (kid >= 0) && (ar_collapsed(model, kid) == 1) {
+            let mut c: i32 = 0;
+            if bm_ortho_mode(model, kid) < 0 {
+                let first_width: i32 = bm_at(model, kid, bm_inline_size());
+                ar_set_strut_width(model, kid, first_width);
+            }
+            while c < 7 {
+                crate::port::cells_set(items, (i * 7) + c, 0);
+                c += 1;
+            }
+        }
+        i += 1;
+    }
+    return 0;
+}
+pub(crate) fn rd_flex_strut_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, b: i32) -> i32 {
+    // D1407: each collapsed row item's width from the first layout
+    // (`rd-flex-restart`), over the strut's nought.
+    let count: i32 = bx_at(boxes, b, bf_count());
+    let mut k: i32 = 0;
+    while k < count {
+        let kid: i32 = bx_kid(boxes, kids, b, k);
+        if (af_at(facts, kid, af_flow()) == 1) && (ar_collapsed(model, kid) == 1) {
+            if bm_ortho_mode(model, kid) < 0 {
+                let strut_width: i32 = ar_strut_width(model, kid);
+                crate::port::cells_set(model, (kid * bm_stride()) + bm_inline_size(), strut_width);
+            }
+        }
+        k += 1;
+    }
+    return 0;
+}
 pub(crate) fn rd_is_stretch(model: &mut crate::port::Cells, kid: i32) -> i32 {
     // §9.4 step 11: stretched only when NEITHER cross-axis margin is
     // `auto` (CD18) -- in a column those are the inline margins; an
@@ -2672,6 +2719,7 @@ pub fn rd_flex_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
             if bm_at(model, b, bm_flex_dir()) < 2 {
                 let count: i32 = bx_at(boxes, b, bf_count());
                 let mut got: i32 = 0;
+                let mut struts: i32 = 0;
                 let mut k: i32 = 0;
                 let mut stretch_cross: i32 = sz_auto();
                 if (af_at(facts, b, af_height_auto()) == 0) && (bm_at(model, b, bm_flex_wrap()) == 0) {
@@ -2768,25 +2816,16 @@ pub fn rd_flex_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                             hyp = lo;
                         }
                         // B24: A COLLAPSED ITEM IS A STRUT (css-flexbox-1
-                        // 4.4): no main size, nothing to flex, and no
-                        // edges in the line's sums; its cross size still
-                        // holds the line open.
+                        // 4.4) -- after a first layout with it visible
+                        // (D1407, `rd-flex-restart`), so it is pushed as
+                        // any item here.
                         if ar_collapsed(model, kid) == 1 {
-                            base = 0;
-                            hyp = 0;
-                            lo = 0;
-                            hi = 0;
-                            edges = 0;
+                            struts += 1;
                         }
                         crate::port::cells_push(items, base);
                         crate::port::cells_push(items, hyp);
-                        if ar_collapsed(model, kid) == 1 {
-                            crate::port::cells_push(items, 0);
-                            crate::port::cells_push(items, 0);
-                        } else {
-                            crate::port::cells_push(items, bm_at(model, kid, bm_flex_grow()));
-                            crate::port::cells_push(items, bm_at(model, kid, bm_flex_shrink()));
-                        }
+                        crate::port::cells_push(items, bm_at(model, kid, bm_flex_grow()));
+                        crate::port::cells_push(items, bm_at(model, kid, bm_flex_shrink()));
                         crate::port::cells_push(items, lo);
                         crate::port::cells_push(items, hi);
                         crate::port::cells_push(items, edges);
@@ -2794,8 +2833,14 @@ pub fn rd_flex_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                     }
                     k += 1;
                 }
+                if struts > 0 {
+                    rd_flex_restart(model, boxes, kids, facts, items, target, frozen, viol, fitems, flines, lineitems, b, crate::port::cells_at(widths, b));
+                }
                 if got > 0 {
                     rd_flex_lines(model, boxes, kids, facts, items, target, frozen, viol, fitems, flines, lineitems, b, crate::port::cells_at(widths, b));
+                    if struts > 0 {
+                        rd_flex_strut_widths(model, boxes, kids, facts, b);
+                    }
                     rd_refresh_under(model, boxes, kids, widths, b, dir);
                     wrote += 1;
                 }
@@ -3064,6 +3109,17 @@ pub(crate) fn rd_col_subgrid(gridcols: &mut crate::port::Cells, boxes: &mut crat
         return 0;
     }
     if tg_has(gridcols, tg_subgrid_key(kid)) > 0 {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn rd_row_subgrid(gridcols: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kid: i32) -> i32 {
+    // D1407: is `kid` a grid whose ROWS are `subgrid`? Asked by its
+    // parent grid, as `rd-col-subgrid` is.
+    if bx_at(boxes, kid, bf_inner()) != it_grid() {
+        return 0;
+    }
+    if tg_has(gridcols, -7000000 - kid) > 0 {
         return 1;
     }
     return 0;
@@ -3423,6 +3479,11 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                     let mut edge: i32 = (bm_at(model, kid, bm_edges_inline_start()) + bm_at(model, kid, bm_edges_inline_end())) + (bl_margin(bm_at(model, kid, bm_margin_inline_start())) + bl_margin(bm_at(model, kid, bm_margin_inline_end())));
                     let mut lo: i32 = bl_in_at(intr, kid, bl_in_min());
                     let mut hi: i32 = bl_in_at(intr, kid, bl_in_max());
+                    // D1407: a row subgrid's rows are this grid's
+                    // (`bl-sub-rows`): no row table of its own.
+                    if rd_row_subgrid(gridcols, boxes, kid) == 1 {
+                        mm_set_base_at(model, (kid * bm_stride()) + bm_grid_rowtab(), -2);
+                    }
                     // A PERCENTAGE WIDTH IS CYCLIC HERE (D1234,
                     // css-sizing-3 5.2.1c): it is the area's, which
                     // these tracks are about to decide, so the item
@@ -3616,7 +3677,7 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                 // `grid-auto-rows`, the host's under `-1000000 - b`
                 // -- four cells, `auto` with none -- so a table
                 // exists for a grid with either.
-                if (nr + ar) > 0 {
+                if ((nr + ar) > 0) && (bm_at(model, b, bm_grid_rowtab()) != -2) {
                     let mut hgt: i32 = 0;
                     let mut how: i32 = gt_under_max();
                     let mut rc: i32 = 0;

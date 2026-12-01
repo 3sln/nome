@@ -319,12 +319,15 @@ public final class Substitute {
         // (D1400): not only for a lone `var()` but for any value whose
         // every `var()` is such a property with ONE writer and whose own
         // tokens hold no unit a writer changes (`su-writer-unit`) --
-        // `calc(var(--w) * 2 + 10px)`. A value mixing the two, `calc(var(--w)
-        // + 1em)`, needs two writers in one value and keeps its own.
+        // `calc(var(--w) * 2 + 10px)`. D1407: a value mixing the two,
+        // `calc(var(--w) + 1em)`, has two writers in one value: it answers
+        // -2 less the custom property's writer, and keeps its own as the
+        // row's while `su-fill` records the other (`su-mark-suffix`).
         nome.Port.Cells toks = nome.Port.newCells();
         Csstokens.cssTokenize(toks, nome.Port.bytesBlob(raw));
         int n = nome.Port.cellsLen(toks);
         int writer = -1;
+        int own = 0;
         int k = 0;
         while (k < n) {
             int j = Custom.varAt(nome.Port.bytesBlob(raw), toks, k, n);
@@ -335,7 +338,7 @@ public final class Substitute {
             // The tokens before the next `var()`: no writer's unit.
             while (k < stop) {
                 if (suWriterUnit(raw, toks, k) == 1) {
-                    return -1;
+                    own = 1;
                 }
                 k += 3;
             }
@@ -368,6 +371,12 @@ public final class Substitute {
                 writer = nome.Port.cellsAt(vinfo, 0);
                 k = shut + 3;
             }
+        }
+        if ((own == 1) && (writer >= 0)) {
+            return -2 - writer;
+        }
+        if (own == 1) {
+            return -1;
         }
         return writer;
     }
@@ -470,6 +479,13 @@ public final class Substitute {
             int cw = suLoneLengthWriter(style, index, nodes, cnames, ctext, cdt, cdx, cdb, at, raw, depth);
             if (cw >= 0) {
                 return suAnswer(info, cw, r);
+            }
+            // D1407: two writers -- the row keeps its own, and a
+            // third cell names the custom property's.
+            if (cw <= -2) {
+                suAnswer(info, at, r);
+                nome.Port.cellsPush(info, -2 - cw);
+                return 1;
             }
         }
         return suAnswer(info, at, r);
@@ -774,6 +790,88 @@ public final class Substitute {
         suInitialText(row, v);
         return writer;
     }
+    public static int suPushInt(nome.Port.Bytes out, int v) {
+        // A non-negative integer's decimal digits onto `out`.
+        if (v >= 10) {
+            suPushInt(out, v / 10);
+        }
+        nome.Port.bytesPush(out, 48 + (v % 10));
+        return 0;
+    }
+    public static int suMarkSuffix(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, int r, int at, int wr, int row, nome.Port.Bytes v) {
+        // Append to the computed text `v` the suffix naming writer `wr`
+        // and the value with its `var()`s marked: the declaration of row
+        // `r` (on `at`) with each top-level `var()` written
+        // `calc(<magic> + (var(..)))`, substituted and, for a shorthand's
+        // longhand, cut as `su-value` cuts it. 1, or 0 and `v` as it was.
+        int up = 0;
+        int a = at;
+        while ((a >= 0) && (a != wr)) {
+            a = Dom.nodeAt(nodes, a, Dom.nfParent());
+            up += 1;
+        }
+        if (a < 0) {
+            return 0;
+        }
+        nome.Port.Bytes raw = nome.Port.newBytes();
+        nome.Port.Bytes marked = nome.Port.newBytes();
+        nome.Port.Bytes out = nome.Port.newBytes();
+        nome.Port.Cells toks = nome.Port.newCells();
+        int pos = 0;
+        int k = 0;
+        suDeclText(cdt, cdx, cdb, Computed.svAt(style, r, Computed.vfSheet()), Computed.svAt(style, r, Computed.vfDecl()), raw);
+        Csstokens.cssTokenize(toks, nome.Port.bytesBlob(raw));
+        int n = nome.Port.cellsLen(toks);
+        while (k < n) {
+            int j = Custom.varAt(nome.Port.bytesBlob(raw), toks, k, n);
+            if (j < 0) {
+                k = n;
+            } else {
+                int shut = Custom.varFallbackEnd(toks, j, n);
+                int from = nome.Port.cellsAt(toks, j + 1);
+                int to = nome.Port.cellsAt(toks, shut + 1) + nome.Port.cellsAt(toks, shut + 2);
+                int q = 0;
+                suCopy(marked, raw, pos, from);
+                nome.Port.bytesPush(marked, 99);
+                nome.Port.bytesPush(marked, 97);
+                nome.Port.bytesPush(marked, 108);
+                nome.Port.bytesPush(marked, 99);
+                nome.Port.bytesPush(marked, 40);
+                while (q < Usedtext.utMagicLen()) {
+                    nome.Port.bytesPush(marked, Usedtext.utMagicAt(q));
+                    q += 1;
+                }
+                nome.Port.bytesPush(marked, 32);
+                nome.Port.bytesPush(marked, 43);
+                nome.Port.bytesPush(marked, 32);
+                nome.Port.bytesPush(marked, 40);
+                suCopy(marked, raw, from, to);
+                nome.Port.bytesPush(marked, 41);
+                nome.Port.bytesPush(marked, 41);
+                pos = to;
+                k = shut + 3;
+            }
+        }
+        suCopy(marked, raw, pos, nome.Port.bytesLen(raw));
+        if (suSubstitute(style, index, nodes, cnames, ctext, cdt, cdx, cdb, nome.Port.newCells(), -1, at, marked, 0, out) == 0) {
+            return 0;
+        }
+        int tag = Cascadeloop.cwTextVar(cdx, cdb, Computed.svAt(style, r, Computed.vfSheet()), Computed.svAt(style, r, Computed.vfDecl()));
+        if (tag >= 2) {
+            nome.Port.Bytes cut = nome.Port.newBytes();
+            if (Pending.psLonghand(out, tag - 2, row, cut) == 0) {
+                return 0;
+            }
+            nome.Port.bytesDrop(out, 0);
+            suAppend(out, cut);
+        }
+        nome.Port.bytesPush(v, Usedtext.utMixedMark());
+        suPushInt(v, up);
+        nome.Port.bytesPush(v, 58);
+        suAppend(v, out);
+        nome.Port.bytesPush(v, Usedtext.utMixedMark());
+        return 1;
+    }
     public static int suFill(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Bytes table, nome.Port.Cells rows, nome.Port.Cells seen, nome.Port.Cells byel, nome.Port.Cells share, nome.Port.Cells classes, nome.Port.Cells buckets, nome.Port.Cells profiles) {
         // The computed-text table (D1034): every node `sy-fill` (D1091)
         // cannot copy from an earlier node of its style class gets each
@@ -796,6 +894,7 @@ public final class Substitute {
         int fresh = 0;
         int slots = Usedtext.utSlotCount();
         int resolved = 0;
+        int seenLen = 0;
         int el = -1;
         if (nome.Port.cellsLen(rows) == 0) {
             fresh = 1;
@@ -814,9 +913,24 @@ public final class Substitute {
                 } else {
                     suInitialText(row, v);
                 }
+                int mixed = -1;
+                int mrow = -1;
+                int was = w;
+                // D1407: a value with two writers carries the other,
+                // unless D1405's profiles replaced it.
+                if (nome.Port.cellsLen(info) >= 3) {
+                    if (nome.Port.cellsAt(info, 0) >= 0) {
+                        mixed = nome.Port.cellsAt(info, 2);
+                        mrow = nome.Port.cellsAt(info, 1);
+                    }
+                }
                 w = suProfiled(style, index, nodes, cnames, ctext, cdt, cdx, cdb, profiles, on, el, row, w, v, info);
+                seenLen = nome.Port.bytesLen(v);
+                if ((mixed >= 0) && (w == was)) {
+                    suMarkSuffix(style, index, nodes, cnames, ctext, cdt, cdx, cdb, mrow, was, mixed, row, v);
+                }
                 nome.Port.cellsPush(rows, suIntern(table, seen, v));
-                nome.Port.cellsPush(rows, nome.Port.bytesLen(v));
+                nome.Port.cellsPush(rows, seenLen);
                 nome.Port.cellsPush(rows, w);
                 s += 1;
             }

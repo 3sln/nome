@@ -58,7 +58,8 @@
             [nome.styleshare :refer [sy-fill]]
             [nome.grammar :refer [api-ty-length api-ty-length-percentage]]
             [nome.colorprofile :refer [cp-rewrite cp-active]]
-            [nome.usedtext :refer [ut-slot-count ut-slot-row ut-extra-count ut-extra-prop ut-extra-field ut-sparse-push-presence]]
+            [nome.usedtext :refer [ut-slot-count ut-slot-row ut-extra-count ut-extra-prop ut-extra-field ut-sparse-push-presence
+                                    ut-mixed-mark ut-magic-len ut-magic-at]]
             [kin.lang :refer [defn declarefn return let set while if do
                               comment quot rem bit-or + - * < > <= >= == != and
                               or]]))
@@ -364,12 +365,15 @@
   (comment "(D1400): not only for a lone `var()` but for any value whose")
   (comment "every `var()` is such a property with ONE writer and whose own")
   (comment "tokens hold no unit a writer changes (`su-writer-unit`) --")
-  (comment "`calc(var(--w) * 2 + 10px)`. A value mixing the two, `calc(var(--w)")
-  (comment "+ 1em)`, needs two writers in one value and keeps its own.")
+  (comment "`calc(var(--w) * 2 + 10px)`. D1407: a value mixing the two,")
+  (comment "`calc(var(--w) + 1em)`, has two writers in one value: it answers")
+  (comment "-2 less the custom property's writer, and keeps its own as the")
+  (comment "row's while `su-fill` records the other (`su-mark-suffix`).")
   (let [^Cells toks (new-cells)]
     (css-tokenize toks (bytes-blob raw))
     (let [^I32 n (cells-len toks)
           ^:mut ^I32 writer -1
+          ^:mut ^I32 own 0
           ^:mut ^I32 k 0]
       (while (< k n)
         (let [^I32 j (var-at (bytes-blob raw) toks k n)
@@ -379,7 +383,7 @@
           (comment "The tokens before the next `var()`: no writer's unit.")
           (while (< k stop)
             (do (if (== (su-writer-unit raw toks k) 1)
-                  (return -1))
+                  (set own 1))
                 (set k (+ k 3))))
           (if (>= j 0)
             (let [^I32 shut (var-fallback-end toks j n)
@@ -406,6 +410,10 @@
                       (return -1))
                     (set writer (cells-at vinfo 0)))))
               (set k (+ shut 3))))))
+      (if (and (== own 1) (>= writer 0))
+        (return (- -2 writer)))
+      (if (== own 1)
+        (return -1))
       (return writer))))
 
 (defn ^:pub ^I32 su-value [^Cells style ^Cells index ^Cells nodes
@@ -485,7 +493,13 @@
           (let [^I32 cw (su-lone-length-writer style index nodes cnames ctext
                                                cdt cdx cdb at raw depth)]
             (if (>= cw 0)
-              (return (su-answer info cw r)))))
+              (return (su-answer info cw r)))
+            (comment "D1407: two writers -- the row keeps its own, and a")
+            (comment "third cell names the custom property's.")
+            (if (<= cw -2)
+              (do (su-answer info at r)
+                  (cells-push info (- -2 cw))
+                  (return 1)))))
         (return (su-answer info at r))))))
 
 (defn ^:pub ^I32 su-text [^Cells style ^Cells index ^Cells nodes ^Cells cnames
@@ -731,6 +745,77 @@
     (su-initial-text row v)
     (return writer)))
 
+;; D1407: the suffix `nome.usedtext` describes (`ut-mixed-mark`).
+(defn ^I32 su-push-int [^:mut ^Bytes out ^I32 v]
+  (comment "A non-negative integer's decimal digits onto `out`.")
+  (if (>= v 10)
+    (su-push-int out (quot v 10)))
+  (bytes-push out (+ 48 (rem v 10)))
+  (return 0))
+
+(defn ^I32 su-mark-suffix [^Cells style ^Cells index ^Cells nodes
+                           ^Cells cnames ^Cells ctext ^Bytes cdt ^Cells cdx
+                           ^Cells cdb ^I32 r ^I32 at ^I32 wr ^I32 row
+                           ^:mut ^Bytes v]
+  (comment "Append to the computed text `v` the suffix naming writer `wr`")
+  (comment "and the value with its `var()`s marked: the declaration of row")
+  (comment "`r` (on `at`) with each top-level `var()` written")
+  (comment "`calc(<magic> + (var(..)))`, substituted and, for a shorthand's")
+  (comment "longhand, cut as `su-value` cuts it. 1, or 0 and `v` as it was.")
+  (let [^:mut ^I32 up 0
+        ^:mut ^I32 a at]
+    (while (and (>= a 0) (!= a wr))
+      (do (set a (node-at nodes a (nf-parent)))
+          (set up (+ up 1))))
+    (if (< a 0) (return 0))
+    (let [^Bytes raw (new-bytes)
+          ^Bytes marked (new-bytes)
+          ^Bytes out (new-bytes)
+          ^Cells toks (new-cells)
+          ^:mut ^I32 pos 0
+          ^:mut ^I32 k 0]
+      (su-decl-text cdt cdx cdb (sv-at style r (vf-sheet)) (sv-at style r (vf-decl)) raw)
+      (css-tokenize toks (bytes-blob raw))
+      (let [^I32 n (cells-len toks)]
+        (while (< k n)
+          (let [^I32 j (var-at (bytes-blob raw) toks k n)]
+            (if (< j 0)
+              (set k n)
+              (let [^I32 shut (var-fallback-end toks j n)
+                    ^I32 from (cells-at toks (+ j 1))
+                    ^I32 to (+ (cells-at toks (+ shut 1)) (cells-at toks (+ shut 2)))
+                    ^:mut ^I32 q 0]
+                (su-copy marked raw pos from)
+                (bytes-push marked 99) (bytes-push marked 97) (bytes-push marked 108)
+                (bytes-push marked 99) (bytes-push marked 40)
+                (while (< q (ut-magic-len))
+                  (do (bytes-push marked (ut-magic-at q))
+                      (set q (+ q 1))))
+                (bytes-push marked 32) (bytes-push marked 43) (bytes-push marked 32)
+                (bytes-push marked 40)
+                (su-copy marked raw from to)
+                (bytes-push marked 41) (bytes-push marked 41)
+                (set pos to)
+                (set k (+ shut 3)))))))
+      (su-copy marked raw pos (bytes-len raw))
+      (if (== (su-substitute style index nodes cnames ctext cdt cdx cdb (new-cells)
+                             -1 at marked 0 out)
+              0)
+        (return 0))
+      (let [^I32 tag (cw-text-var cdx cdb (sv-at style r (vf-sheet)) (sv-at style r (vf-decl)))]
+        (if (>= tag 2)
+          (let [^Bytes cut (new-bytes)]
+            (if (== (ps-longhand out (- tag 2) row cut) 0)
+              (return 0))
+            (bytes-drop out 0)
+            (su-append out cut))))
+      (bytes-push v (ut-mixed-mark))
+      (su-push-int v up)
+      (bytes-push v 58)
+      (su-append v out)
+      (bytes-push v (ut-mixed-mark))
+      (return 1))))
+
 (defn ^:pub ^I32 su-fill [^Cells style ^Cells index ^Cells nodes ^Cells cnames
                           ^Cells ctext ^Bytes cdt ^Cells cdx ^Cells cdb
                           ^:mut ^Bytes table ^:mut ^Cells rows ^:mut ^Cells seen
@@ -756,6 +841,7 @@
         ^:mut ^I32 fresh 0
         ^I32 slots (ut-slot-count)
         ^:mut ^I32 resolved 0
+        ^:mut ^I32 seen-len 0
         ^:mut ^I32 el -1]
     (if (== (cells-len rows) 0) (set fresh 1))
     (set on (cp-active profiles cdt fresh))
@@ -771,9 +857,22 @@
                   (if (>= (cells-at info 0) 0)
                     (set w (cells-at info 0)))
                   (su-initial-text row v))
-                (set w (su-profiled style index nodes cnames ctext cdt cdx cdb profiles on el row w v info))
+                (let [^:mut ^I32 mixed -1
+                      ^:mut ^I32 mrow -1
+                      ^I32 was w]
+                  (comment "D1407: a value with two writers carries the other,")
+                  (comment "unless D1405's profiles replaced it.")
+                  (if (>= (cells-len info) 3)
+                    (if (>= (cells-at info 0) 0)
+                      (do (set mixed (cells-at info 2))
+                          (set mrow (cells-at info 1)))))
+                  (set w (su-profiled style index nodes cnames ctext cdt cdx cdb profiles on el row w v info))
+                  (set seen-len (bytes-len v))
+                  (if (and (>= mixed 0) (== w was))
+                    (su-mark-suffix style index nodes cnames ctext cdt cdx cdb
+                                    mrow was mixed row v)))
                 (cells-push rows (su-intern table seen v))
-                (cells-push rows (bytes-len v))
+                (cells-push rows seen-len)
                 (cells-push rows w)
                 (set s (+ s 1)))))
           (set resolved (+ resolved 1))

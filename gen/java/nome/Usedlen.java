@@ -395,6 +395,244 @@ public final class Usedlen {
         }
         return Styleshare.syRepOf(share, el);
     }
+    public static int ulPushInt(nome.Port.Bytes out, int v) {
+        // An integer's decimal digits onto `out`.
+        if (v < 0) {
+            nome.Port.bytesPush(out, 45);
+            return ulPushInt(out, 0 - v);
+        }
+        if (v >= 10) {
+            ulPushInt(out, v / 10);
+        }
+        nome.Port.bytesPush(out, 48 + (v % 10));
+        return 0;
+    }
+    public static int ulCopy(nome.Port.Bytes out, byte[] t, int from, int to) {
+        int i = from;
+        while (i < to) {
+            nome.Port.bytesPush(out, nome.Port.blobU8(t, i));
+            i += 1;
+        }
+        return 0;
+    }
+    public static int ulMagicCall(byte[] t, nome.Port.Cells toks, int k, int n) {
+        // 1 when token `k` opens a `calc(<magic> + ..)` `su-fill` wrote.
+        if (nome.Port.cellsAt(toks, k) != Csstokens.ctFunction()) {
+            return 0;
+        }
+        int at = nome.Port.cellsAt(toks, k + 1);
+        if (nome.Port.cellsAt(toks, k + 2) != 5) {
+            return 0;
+        }
+        if ((nome.Port.blobU8(t, at) != 99) || (nome.Port.blobU8(t, at + 1) != 97)) {
+            return 0;
+        }
+        if ((nome.Port.blobU8(t, at + 2) != 108) || (nome.Port.blobU8(t, at + 3) != 99)) {
+            return 0;
+        }
+        int j = k + 3;
+        while ((j < n) && ((nome.Port.cellsAt(toks, j) == Csstokens.ctWhitespace()) || (nome.Port.cellsAt(toks, j) == Csstokens.ctComment()))) {
+            j += 3;
+        }
+        if (j >= n) {
+            return 0;
+        }
+        if (nome.Port.cellsAt(toks, j) != Csstokens.ctDimension()) {
+            return 0;
+        }
+        if (nome.Port.cellsAt(toks, j + 2) != Usedtext.utMagicLen()) {
+            return 0;
+        }
+        int d = nome.Port.cellsAt(toks, j + 1);
+        int q = 0;
+        while (q < Usedtext.utMagicLen()) {
+            if (nome.Port.blobU8(t, d + q) != Usedtext.utMagicAt(q)) {
+                return 0;
+            }
+            q += 1;
+        }
+        return 1;
+    }
+    public static int ulCallEnd(nome.Port.Cells toks, int k, int n) {
+        // The token index of the `)` closing the function at `k`, or -1.
+        int depth = 0;
+        int j = k;
+        while (j < n) {
+            int kind = nome.Port.cellsAt(toks, j);
+            if ((kind == Csstokens.ctFunction()) || (kind == Csstokens.ctLparen())) {
+                depth += 1;
+            }
+            if (kind == Csstokens.ctRparen()) {
+                depth -= 1;
+                if (depth == 0) {
+                    return j;
+                }
+            }
+            j += 3;
+        }
+        return -1;
+    }
+    public static int ulMixedText(byte[] t, int mx, int lw, nome.Port.Cells nodes, nome.Port.Cells sizes, nome.Port.Cells um, nome.Port.Cells cqv, int root, int vw, int vh, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, nome.Port.Cells split, nome.Port.Bytes out) {
+        // D1407: the suffix at `mx` (`ut-mixed-mark`) made one writer's
+        // text: each marked `calc()` evaluated where the custom property
+        // was written -- the ancestor of `lw` the suffix counts up to --
+        // and written back as `calc(<LayoutUnits>px / 64)`, with the
+        // percentage a `<length-percentage>` keeps, into `out`; the rest
+        // copied. 1, or 0 when it cannot be read.
+        int tn = nome.Port.blobLen(t);
+        int pos = mx + 1;
+        int up = 0;
+        while ((pos < tn) && ((nome.Port.blobU8(t, pos) >= 48) && (nome.Port.blobU8(t, pos) <= 57))) {
+            up = (up * 10) + (nome.Port.blobU8(t, pos) - 48);
+            pos += 1;
+        }
+        if (pos >= tn) {
+            return 0;
+        }
+        if (nome.Port.blobU8(t, pos) != 58) {
+            return 0;
+        }
+        pos += 1;
+        int mfrom = pos;
+        int mto = pos;
+        int w = lw;
+        int u = 0;
+        while ((mto < tn) && (nome.Port.blobU8(t, mto) != Usedtext.utMixedMark())) {
+            mto += 1;
+        }
+        if (mto >= tn) {
+            return 0;
+        }
+        while ((u < up) && (w >= 0)) {
+            w = Dom.nodeAt(nodes, w, Dom.nfParent());
+            u += 1;
+        }
+        if (w < 0) {
+            return 0;
+        }
+        int wem = ulFontSize(sizes, w, root);
+        int cp = mfrom;
+        int k = 0;
+        nome.Port.bytesDrop(out, 0);
+        nome.Port.cellsDrop(toks, 0);
+        Csstokens.cssTokenizeRange(toks, t, mfrom, mto);
+        int n = nome.Port.cellsLen(toks);
+        while (k < n) {
+            if (ulMagicCall(t, toks, k, n) == 1) {
+                int e = ulCallEnd(toks, k, n);
+                if (e < 0) {
+                    return 0;
+                }
+                int cs = nome.Port.cellsAt(toks, k + 1);
+                int ce = nome.Port.cellsAt(toks, e + 1) + nome.Port.cellsAt(toks, e + 2);
+                int wlen = 0;
+                int pct = 0;
+                Cssvalues.ctxFill(ctx, wem, root, 0, 0, 0, 0, vw, vh, 0);
+                ulUnitCtx(ctx, um, w, wem);
+                ulCqCtx(ctx, cqv, nodes, w);
+                if (ulHasPctAt(t, cs, ce) == 1) {
+                    nome.Port.cellsDrop(split, 0);
+                    if (Cssvalues.absLengthSplit(prog, ops, stack, ctx, t, toks, k, e + 3, split) == 0) {
+                        return 0;
+                    }
+                    pct = nome.Port.cellsAt(split, 0);
+                    wlen = nome.Port.cellsAt(split, 1);
+                } else {
+                    if (Cssvalues.absLength(prog, ops, stack, ctx, t, toks, k, e + 3) != Cssvalues.evLength()) {
+                        return 0;
+                    }
+                    wlen = Cssvalues.mathValue(stack);
+                }
+                ulCopy(out, t, cp, cs);
+                nome.Port.bytesPush(out, 99);
+                nome.Port.bytesPush(out, 97);
+                nome.Port.bytesPush(out, 108);
+                nome.Port.bytesPush(out, 99);
+                nome.Port.bytesPush(out, 40);
+                ulPushInt(out, wlen);
+                nome.Port.bytesPush(out, 112);
+                nome.Port.bytesPush(out, 120);
+                nome.Port.bytesPush(out, 32);
+                nome.Port.bytesPush(out, 47);
+                nome.Port.bytesPush(out, 32);
+                nome.Port.bytesPush(out, 54);
+                nome.Port.bytesPush(out, 52);
+                if (pct != 0) {
+                    nome.Port.bytesPush(out, 32);
+                    nome.Port.bytesPush(out, 43);
+                    nome.Port.bytesPush(out, 32);
+                    ulPushInt(out, pct);
+                    nome.Port.bytesPush(out, 37);
+                    nome.Port.bytesPush(out, 32);
+                    nome.Port.bytesPush(out, 47);
+                    nome.Port.bytesPush(out, 32);
+                    nome.Port.bytesPush(out, 54);
+                    nome.Port.bytesPush(out, 52);
+                }
+                nome.Port.bytesPush(out, 41);
+                cp = ce;
+                k = e + 3;
+            } else {
+                k += 3;
+            }
+        }
+        ulCopy(out, t, cp, mto);
+        return 1;
+    }
+    public static int ulEvalText(byte[] b, int lfrom, int lto, int k, int el, int lw, int em, nome.Port.Cells sizes, nome.Port.Cells um, nome.Port.Cells cqv, nome.Port.Cells nodes, int root, int vw, int vh, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, nome.Port.Cells split, nome.Port.Cells lens) {
+        // Slot `k`'s text, `b` from `lfrom` to `lto`, evaluated at its
+        // writer `lw`: its five cells pushed onto `lens`. 1 when the slot
+        // needs a late plan (`ul-close-node`).
+        int sort = Cssvalues.evInvalid();
+        int v = 0;
+        int sok = 0;
+        int spct = 0;
+        int sadd = 0;
+        int late = 0;
+        nome.Port.cellsDrop(toks, 0);
+        Csstokens.cssTokenizeRange(toks, b, lfrom, lto);
+        Cssvalues.ctxFill(ctx, em, root, 0, 0, 0, 0, vw, vh, 0);
+        ulUnitCtx(ctx, um, lw, em);
+        ulCqCtx(ctx, cqv, nodes, lw);
+        // B24: A PERCENTAGE `letter-spacing` OR
+        // `word-spacing` IS OF THE ELEMENT'S OWN FONT
+        // SIZE (css-text-4 8.1/8.2): the computed value
+        // keeps the percentage, so an inherited 10% is
+        // this node's em and not its writer's, while
+        // an `em` in the same `calc()` stays the writer's.
+        if ((k == ulLetterSpacing()) || (k == ulWordSpacing())) {
+            if (ulHasPctAt(b, lfrom, lto) == 1) {
+                nome.Port.cellsSet(ctx, Cssvalues.cxBasisOk(), 1);
+                nome.Port.cellsSet(ctx, Cssvalues.cxBasis(), ulFontSize(sizes, el, root));
+            }
+        }
+        int got = Cssvalues.absLength(prog, ops, stack, ctx, b, toks, 0, nome.Port.cellsLen(toks));
+        if (got != Cssvalues.evInvalid()) {
+            sort = got;
+            v = Cssvalues.mathValue(stack);
+        }
+        if (ulHasPctAt(b, lfrom, lto) == 1) {
+            nome.Port.cellsDrop(split, 0);
+            if (Cssvalues.absLengthSplit(prog, ops, stack, ctx, b, toks, 0, nome.Port.cellsLen(toks), split) == 1) {
+                sok = 1;
+                spct = nome.Port.cellsAt(split, 0);
+                sadd = nome.Port.cellsAt(split, 1);
+            }
+            if ((k == ulRowGap()) || (k == ulColumnGap())) {
+                late = 1;
+            } else if ((k == ulLineHeight()) || ((k == ulVerticalAlign()) || (k >= ulMargin()))) {
+                if (Lengthplans.lpBranch(prog) == 1) {
+                    late = 1;
+                }
+            }
+        }
+        nome.Port.cellsPush(lens, sort);
+        nome.Port.cellsPush(lens, v);
+        nome.Port.cellsPush(lens, sok);
+        nome.Port.cellsPush(lens, spct);
+        nome.Port.cellsPush(lens, sadd);
+        return late;
+    }
     public static int ulFill(byte[] t, nome.Port.Cells rows, nome.Port.Cells nodes, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, nome.Port.Cells split, nome.Port.Cells share, nome.Port.Cells um, nome.Port.Cells cqv, int root, int vw, int vh) {
         // Extend `sizes` and `lens` to every node the table has rows for.
         // The four scratch arenas and `ctx` are the host's, handed in once;
@@ -415,6 +653,7 @@ public final class Usedlen {
         nome.Port.Cells planPool = nome.Port.newCells();
         nome.Port.Cells planKeys = nome.Port.newCells();
         int zones = Usedtext.utSparseCount(rows, Usedtext.usHyphenateLimitZone());
+        nome.Port.Bytes mixed = nome.Port.newBytes();
         int e = first;
         Lengthplans.lpDetach(lens, planPool, planKeys);
         // AN EMPTY `lens` IS RESERVED WHOLE (R4), one growth for every
@@ -461,57 +700,28 @@ public final class Usedlen {
                 int i = Usedtext.utAt(rows, el, slot);
                 int lw = Usedtext.utWriter(rows, el, slot);
                 int em = ulFontSize(sizes, lw, root);
-                int sort = Cssvalues.evInvalid();
-                int v = 0;
-                int sok = 0;
-                int spct = 0;
-                int sadd = 0;
                 if (i >= 0) {
                     int lfrom = ulFrom(t, rows, i);
                     int lto = ulTo(t, rows, i);
-                    nome.Port.cellsDrop(toks, 0);
-                    Csstokens.cssTokenizeRange(toks, t, lfrom, lto);
-                    Cssvalues.ctxFill(ctx, em, root, 0, 0, 0, 0, vw, vh, 0);
-                    ulUnitCtx(ctx, um, lw, em);
-                    ulCqCtx(ctx, cqv, nodes, lw);
-                    // B24: A PERCENTAGE `letter-spacing` OR
-                    // `word-spacing` IS OF THE ELEMENT'S OWN FONT
-                    // SIZE (css-text-4 8.1/8.2): the computed value
-                    // keeps the percentage, so an inherited 10% is
-                    // this node's em and not its writer's, while
-                    // an `em` in the same `calc()` stays the writer's.
-                    if ((k == ulLetterSpacing()) || (k == ulWordSpacing())) {
-                        if (ulHasPctAt(t, lfrom, lto) == 1) {
-                            nome.Port.cellsSet(ctx, Cssvalues.cxBasisOk(), 1);
-                            nome.Port.cellsSet(ctx, Cssvalues.cxBasis(), ulFontSize(sizes, el, root));
-                        }
+                    int mx = Usedtext.utMixedAt(t, rows, i);
+                    int got = 0;
+                    // D1407: a value with two writers is made
+                    // one writer's first (`ul-mixed-text`).
+                    if ((mx >= 0) && (ulMixedText(t, mx, lw, nodes, sizes, um, cqv, root, vw, vh, toks, prog, ops, stack, ctx, split, mixed) == 1)) {
+                        got = ulEvalText(nome.Port.bytesBlob(mixed), 0, nome.Port.bytesLen(mixed), k, el, lw, em, sizes, um, cqv, nodes, root, vw, vh, toks, prog, ops, stack, ctx, split, lens);
+                    } else {
+                        got = ulEvalText(t, lfrom, lto, k, el, lw, em, sizes, um, cqv, nodes, root, vw, vh, toks, prog, ops, stack, ctx, split, lens);
                     }
-                    int got = Cssvalues.absLength(prog, ops, stack, ctx, t, toks, 0, nome.Port.cellsLen(toks));
-                    if (got != Cssvalues.evInvalid()) {
-                        sort = got;
-                        v = Cssvalues.mathValue(stack);
+                    if (got == 1) {
+                        late = 1;
                     }
-                    if (ulHasPctAt(t, lfrom, lto) == 1) {
-                        nome.Port.cellsDrop(split, 0);
-                        if (Cssvalues.absLengthSplit(prog, ops, stack, ctx, t, toks, 0, nome.Port.cellsLen(toks), split) == 1) {
-                            sok = 1;
-                            spct = nome.Port.cellsAt(split, 0);
-                            sadd = nome.Port.cellsAt(split, 1);
-                        }
-                        if ((k == ulRowGap()) || (k == ulColumnGap())) {
-                            late = 1;
-                        } else if ((k == ulLineHeight()) || ((k == ulVerticalAlign()) || (k >= ulMargin()))) {
-                            if (Lengthplans.lpBranch(prog) == 1) {
-                                late = 1;
-                            }
-                        }
-                    }
+                } else {
+                    nome.Port.cellsPush(lens, Cssvalues.evInvalid());
+                    nome.Port.cellsPush(lens, 0);
+                    nome.Port.cellsPush(lens, 0);
+                    nome.Port.cellsPush(lens, 0);
+                    nome.Port.cellsPush(lens, 0);
                 }
-                nome.Port.cellsPush(lens, sort);
-                nome.Port.cellsPush(lens, v);
-                nome.Port.cellsPush(lens, sok);
-                nome.Port.cellsPush(lens, spct);
-                nome.Port.cellsPush(lens, sadd);
                 k += 1;
             }
             if (late == 1) {

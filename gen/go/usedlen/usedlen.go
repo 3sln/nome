@@ -467,6 +467,252 @@ func ulCqRep(share *port.Cells, cqv *port.Cells, el int32) int32 {
 	return styleshare.SyRepOf(share, el)
 }
 
+func ulPushInt(out *port.Bytes, v int32) int32 {
+	// An integer's decimal digits onto `out`.
+	if v < 0 {
+		port.BytesPush(out, 45)
+		return ulPushInt(out, 0-v)
+	}
+	if v >= 10 {
+		ulPushInt(out, v/10)
+	}
+	port.BytesPush(out, 48+(v%10))
+	return 0
+}
+
+func ulCopy(out *port.Bytes, t []byte, from int32, to int32) int32 {
+	var i int32 = from
+	for i < to {
+		port.BytesPush(out, port.BlobU8(t, i))
+		i += 1
+	}
+	return 0
+}
+
+func ulMagicCall(t []byte, toks *port.Cells, k int32, n int32) int32 {
+	toksV := toks.V
+	// 1 when token `k` opens a `calc(<magic> + ..)` `su-fill` wrote.
+	if toksV[k] != csstokens.CtFunction() {
+		return 0
+	}
+	var at int32 = toksV[k+1]
+	if toksV[k+2] != 5 {
+		return 0
+	}
+	if (port.BlobU8(t, at) != 99) || (port.BlobU8(t, at+1) != 97) {
+		return 0
+	}
+	if (port.BlobU8(t, at+2) != 108) || (port.BlobU8(t, at+3) != 99) {
+		return 0
+	}
+	var j int32 = k + 3
+	for (j < n) && ((toksV[j] == csstokens.CtWhitespace()) || (toksV[j] == csstokens.CtComment())) {
+		j += 3
+	}
+	if j >= n {
+		return 0
+	}
+	if toksV[j] != csstokens.CtDimension() {
+		return 0
+	}
+	if toksV[j+2] != usedtext.UtMagicLen() {
+		return 0
+	}
+	var d int32 = toksV[j+1]
+	var q int32 = 0
+	for q < usedtext.UtMagicLen() {
+		if port.BlobU8(t, d+q) != usedtext.UtMagicAt(q) {
+			return 0
+		}
+		q += 1
+	}
+	return 1
+}
+
+func ulCallEnd(toks *port.Cells, k int32, n int32) int32 {
+	toksV := toks.V
+	// The token index of the `)` closing the function at `k`, or -1.
+	var depth int32 = 0
+	var j int32 = k
+	for j < n {
+		var kind int32 = toksV[j]
+		if (kind == csstokens.CtFunction()) || (kind == csstokens.CtLparen()) {
+			depth += 1
+		}
+		if kind == csstokens.CtRparen() {
+			depth -= 1
+			if depth == 0 {
+				return j
+			}
+		}
+		j += 3
+	}
+	return -1
+}
+
+func ulMixedText(t []byte, mx int32, lw int32, nodes *port.Cells, sizes *port.Cells, um *port.Cells, cqv *port.Cells, root int32, vw int32, vh int32, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, split *port.Cells, out *port.Bytes) int32 {
+	// D1407: the suffix at `mx` (`ut-mixed-mark`) made one writer's
+	// text: each marked `calc()` evaluated where the custom property
+	// was written -- the ancestor of `lw` the suffix counts up to --
+	// and written back as `calc(<LayoutUnits>px / 64)`, with the
+	// percentage a `<length-percentage>` keeps, into `out`; the rest
+	// copied. 1, or 0 when it cannot be read.
+	var tn int32 = port.BlobLen(t)
+	var pos int32 = mx + 1
+	var up int32 = 0
+	for (pos < tn) && ((port.BlobU8(t, pos) >= 48) && (port.BlobU8(t, pos) <= 57)) {
+		up = (up * 10) + (port.BlobU8(t, pos) - 48)
+		pos += 1
+	}
+	if pos >= tn {
+		return 0
+	}
+	if port.BlobU8(t, pos) != 58 {
+		return 0
+	}
+	pos += 1
+	var mfrom int32 = pos
+	var mto int32 = pos
+	var w int32 = lw
+	var u int32 = 0
+	for (mto < tn) && (port.BlobU8(t, mto) != usedtext.UtMixedMark()) {
+		mto += 1
+	}
+	if mto >= tn {
+		return 0
+	}
+	for (u < up) && (w >= 0) {
+		w = dom.NodeAt(nodes, w, dom.NfParent())
+		u += 1
+	}
+	if w < 0 {
+		return 0
+	}
+	var wem int32 = UlFontSize(sizes, w, root)
+	var cp int32 = mfrom
+	var k int32 = 0
+	port.BytesDrop(out, 0)
+	port.CellsDrop(toks, 0)
+	csstokens.CssTokenizeRange(toks, t, mfrom, mto)
+	var n int32 = port.CellsLen(toks)
+	for k < n {
+		if ulMagicCall(t, toks, k, n) == 1 {
+			var e int32 = ulCallEnd(toks, k, n)
+			if e < 0 {
+				return 0
+			}
+			var cs int32 = port.CellsAt(toks, k+1)
+			var ce int32 = port.CellsAt(toks, e+1) + port.CellsAt(toks, e+2)
+			var wlen int32 = 0
+			var pct int32 = 0
+			cssvalues.CtxFill(ctx, wem, root, 0, 0, 0, 0, vw, vh, 0)
+			UlUnitCtx(ctx, um, w, wem)
+			UlCqCtx(ctx, cqv, nodes, w)
+			if ulHasPctAt(t, cs, ce) == 1 {
+				port.CellsDrop(split, 0)
+				if cssvalues.AbsLengthSplit(prog, ops, stack, ctx, t, toks, k, e+3, split) == 0 {
+					return 0
+				}
+				pct = port.CellsAt(split, 0)
+				wlen = port.CellsAt(split, 1)
+			} else {
+				if cssvalues.AbsLength(prog, ops, stack, ctx, t, toks, k, e+3) != cssvalues.EvLength() {
+					return 0
+				}
+				wlen = cssvalues.MathValue(stack)
+			}
+			ulCopy(out, t, cp, cs)
+			port.BytesPush(out, 99)
+			port.BytesPush(out, 97)
+			port.BytesPush(out, 108)
+			port.BytesPush(out, 99)
+			port.BytesPush(out, 40)
+			ulPushInt(out, wlen)
+			port.BytesPush(out, 112)
+			port.BytesPush(out, 120)
+			port.BytesPush(out, 32)
+			port.BytesPush(out, 47)
+			port.BytesPush(out, 32)
+			port.BytesPush(out, 54)
+			port.BytesPush(out, 52)
+			if pct != 0 {
+				port.BytesPush(out, 32)
+				port.BytesPush(out, 43)
+				port.BytesPush(out, 32)
+				ulPushInt(out, pct)
+				port.BytesPush(out, 37)
+				port.BytesPush(out, 32)
+				port.BytesPush(out, 47)
+				port.BytesPush(out, 32)
+				port.BytesPush(out, 54)
+				port.BytesPush(out, 52)
+			}
+			port.BytesPush(out, 41)
+			cp = ce
+			k = e + 3
+		} else {
+			k += 3
+		}
+	}
+	ulCopy(out, t, cp, mto)
+	return 1
+}
+
+func ulEvalText(b []byte, lfrom int32, lto int32, k int32, el int32, lw int32, em int32, sizes *port.Cells, um *port.Cells, cqv *port.Cells, nodes *port.Cells, root int32, vw int32, vh int32, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, split *port.Cells, lens *port.Cells) int32 {
+	// Slot `k`'s text, `b` from `lfrom` to `lto`, evaluated at its
+	// writer `lw`: its five cells pushed onto `lens`. 1 when the slot
+	// needs a late plan (`ul-close-node`).
+	var sort int32 = cssvalues.EvInvalid()
+	var v int32 = 0
+	var sok int32 = 0
+	var spct int32 = 0
+	var sadd int32 = 0
+	var late int32 = 0
+	port.CellsDrop(toks, 0)
+	csstokens.CssTokenizeRange(toks, b, lfrom, lto)
+	cssvalues.CtxFill(ctx, em, root, 0, 0, 0, 0, vw, vh, 0)
+	UlUnitCtx(ctx, um, lw, em)
+	UlCqCtx(ctx, cqv, nodes, lw)
+	// B24: A PERCENTAGE `letter-spacing` OR
+	// `word-spacing` IS OF THE ELEMENT'S OWN FONT
+	// SIZE (css-text-4 8.1/8.2): the computed value
+	// keeps the percentage, so an inherited 10% is
+	// this node's em and not its writer's, while
+	// an `em` in the same `calc()` stays the writer's.
+	if (k == UlLetterSpacing()) || (k == UlWordSpacing()) {
+		if ulHasPctAt(b, lfrom, lto) == 1 {
+			port.CellsSet(ctx, cssvalues.CxBasisOk(), 1)
+			port.CellsSet(ctx, cssvalues.CxBasis(), UlFontSize(sizes, el, root))
+		}
+	}
+	var got int32 = cssvalues.AbsLength(prog, ops, stack, ctx, b, toks, 0, port.CellsLen(toks))
+	if got != cssvalues.EvInvalid() {
+		sort = got
+		v = cssvalues.MathValue(stack)
+	}
+	if ulHasPctAt(b, lfrom, lto) == 1 {
+		port.CellsDrop(split, 0)
+		if cssvalues.AbsLengthSplit(prog, ops, stack, ctx, b, toks, 0, port.CellsLen(toks), split) == 1 {
+			sok = 1
+			spct = port.CellsAt(split, 0)
+			sadd = port.CellsAt(split, 1)
+		}
+		if (k == UlRowGap()) || (k == UlColumnGap()) {
+			late = 1
+		} else if (k == UlLineHeight()) || ((k == UlVerticalAlign()) || (k >= UlMargin())) {
+			if lengthplans.LpBranch(prog) == 1 {
+				late = 1
+			}
+		}
+	}
+	port.CellsPush(lens, sort)
+	port.CellsPush(lens, v)
+	port.CellsPush(lens, sok)
+	port.CellsPush(lens, spct)
+	port.CellsPush(lens, sadd)
+	return late
+}
+
 func UlFill(t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells, lens *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, split *port.Cells, share *port.Cells, um *port.Cells, cqv *port.Cells, root int32, vw int32, vh int32) int32 {
 	// Extend `sizes` and `lens` to every node the table has rows for.
 	// The four scratch arenas and `ctx` are the host's, handed in once;
@@ -487,6 +733,7 @@ func UlFill(t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells, le
 	var planPool *port.Cells = port.NewCells()
 	var planKeys *port.Cells = port.NewCells()
 	var zones int32 = usedtext.UtSparseCount(rows, usedtext.UsHyphenateLimitZone())
+	var mixed *port.Bytes = port.NewBytes()
 	var e int32 = first
 	lengthplans.LpDetach(lens, planPool, planKeys)
 	// AN EMPTY `lens` IS RESERVED WHOLE (R4), one growth for every
@@ -533,57 +780,28 @@ func UlFill(t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells, le
 			var i int32 = usedtext.UtAt(rows, el, slot)
 			var lw int32 = usedtext.UtWriter(rows, el, slot)
 			var em int32 = UlFontSize(sizes, lw, root)
-			var sort int32 = cssvalues.EvInvalid()
-			var v int32 = 0
-			var sok int32 = 0
-			var spct int32 = 0
-			var sadd int32 = 0
 			if i >= 0 {
 				var lfrom int32 = ulFrom(t, rows, i)
 				var lto int32 = ulTo(t, rows, i)
-				port.CellsDrop(toks, 0)
-				csstokens.CssTokenizeRange(toks, t, lfrom, lto)
-				cssvalues.CtxFill(ctx, em, root, 0, 0, 0, 0, vw, vh, 0)
-				UlUnitCtx(ctx, um, lw, em)
-				UlCqCtx(ctx, cqv, nodes, lw)
-				// B24: A PERCENTAGE `letter-spacing` OR
-				// `word-spacing` IS OF THE ELEMENT'S OWN FONT
-				// SIZE (css-text-4 8.1/8.2): the computed value
-				// keeps the percentage, so an inherited 10% is
-				// this node's em and not its writer's, while
-				// an `em` in the same `calc()` stays the writer's.
-				if (k == UlLetterSpacing()) || (k == UlWordSpacing()) {
-					if ulHasPctAt(t, lfrom, lto) == 1 {
-						port.CellsSet(ctx, cssvalues.CxBasisOk(), 1)
-						port.CellsSet(ctx, cssvalues.CxBasis(), UlFontSize(sizes, el, root))
-					}
+				var mx int32 = usedtext.UtMixedAt(t, rows, i)
+				var got int32 = 0
+				// D1407: a value with two writers is made
+				// one writer's first (`ul-mixed-text`).
+				if (mx >= 0) && (ulMixedText(t, mx, lw, nodes, sizes, um, cqv, root, vw, vh, toks, prog, ops, stack, ctx, split, mixed) == 1) {
+					got = ulEvalText(port.BytesBlob(mixed), 0, port.BytesLen(mixed), k, el, lw, em, sizes, um, cqv, nodes, root, vw, vh, toks, prog, ops, stack, ctx, split, lens)
+				} else {
+					got = ulEvalText(t, lfrom, lto, k, el, lw, em, sizes, um, cqv, nodes, root, vw, vh, toks, prog, ops, stack, ctx, split, lens)
 				}
-				var got int32 = cssvalues.AbsLength(prog, ops, stack, ctx, t, toks, 0, port.CellsLen(toks))
-				if got != cssvalues.EvInvalid() {
-					sort = got
-					v = cssvalues.MathValue(stack)
+				if got == 1 {
+					late = 1
 				}
-				if ulHasPctAt(t, lfrom, lto) == 1 {
-					port.CellsDrop(split, 0)
-					if cssvalues.AbsLengthSplit(prog, ops, stack, ctx, t, toks, 0, port.CellsLen(toks), split) == 1 {
-						sok = 1
-						spct = port.CellsAt(split, 0)
-						sadd = port.CellsAt(split, 1)
-					}
-					if (k == UlRowGap()) || (k == UlColumnGap()) {
-						late = 1
-					} else if (k == UlLineHeight()) || ((k == UlVerticalAlign()) || (k >= UlMargin())) {
-						if lengthplans.LpBranch(prog) == 1 {
-							late = 1
-						}
-					}
-				}
+			} else {
+				port.CellsPush(lens, cssvalues.EvInvalid())
+				port.CellsPush(lens, 0)
+				port.CellsPush(lens, 0)
+				port.CellsPush(lens, 0)
+				port.CellsPush(lens, 0)
 			}
-			port.CellsPush(lens, sort)
-			port.CellsPush(lens, v)
-			port.CellsPush(lens, sok)
-			port.CellsPush(lens, spct)
-			port.CellsPush(lens, sadd)
 			k += 1
 		}
 		if late == 1 {

@@ -1,0 +1,12 @@
+{
+  "tool": "kin/scripts/overflow-inventory, four cohorts, four hosts each arm (the tool asserts they agree)",
+  "before": "four-host drivers built at main 0dd7db07 (D1410)",
+  "after": "four-host drivers of the D1407 tree rebased on 0dd7db07",
+  "listing_baseline": "0dd7db07",
+  "inputs": 1506,
+  "byte_identical": 1506,
+  "changed": [],
+  "hosts_agree": true,
+  "earlier_runs": "1,506 of 1,506 byte-identical against main 078fe358 and 18527edf drivers before the later rebases",
+  "cohorts": "tracked test/ HTML, 200 small docs, books 3..192, 100 SVG invoices"
+}

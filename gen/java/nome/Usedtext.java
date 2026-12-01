@@ -3779,4 +3779,40 @@ public final class Usedtext {
         }
         return 1;
     }
+    public static int utMixedMark() {
+        return 255;
+    }
+    public static int utMagicLen() {
+        return 11;
+    }
+    public static int utMagicAt(int i) {
+        // Byte `i` of `0.0001234px`.
+        if (i == 0) {
+            return 48;
+        }
+        if (i == 1) {
+            return 46;
+        }
+        if (i < 5) {
+            return 48;
+        }
+        if (i < 9) {
+            return 44 + i;
+        }
+        if (i == 9) {
+            return 112;
+        }
+        return 120;
+    }
+    public static int utMixedAt(byte[] t, nome.Port.Cells rows, int i) {
+        // Where row `i`'s suffix starts, or -1 for a row with none.
+        int end = nome.Port.cellsAt(rows, i) + nome.Port.cellsAt(rows, i + 1);
+        if (end >= nome.Port.blobLen(t)) {
+            return -1;
+        }
+        if (nome.Port.blobU8(t, end) != utMixedMark()) {
+            return -1;
+        }
+        return end;
+    }
 }

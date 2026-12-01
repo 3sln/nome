@@ -2357,3 +2357,34 @@
     (if (!= (cells-at rows (- n 1)) -1156001) (return 0))
     (if (== (ut-sparse-count rows (us-image-orientation)) 0) (return 0)))
   (return 1))
+
+;; D1407: A VALUE WITH TWO WRITERS. `calc(var(--w) + 1em)`, where `--w` is a
+;; registered `<length>` (css-properties-values-api-1 2.4), is one value with
+;; two length contexts: the substituted `2em` is the custom property's
+;; writer's, the `1em` this declaration's. The row keeps the declaration's
+;; writer, and `su-fill` interns after the row's text -- past its length, so
+;; no reader of the text sees it -- a SUFFIX: byte 255 (never UTF-8), how
+;; many parents up from the row's writer the other writer is, in decimal, a
+;; colon, the same value substituted with each such `var()` written
+;; `calc(<magic> + (<value>))`, and byte 255. The magic is a length too small
+;; to be a LayoutUnit (0.0001234px), so the marked text is still the
+;; property's grammar (a shorthand's longhands are cut from it) and the
+;; marked `calc()` evaluates, at the other writer, to the value alone.
+;; `ul-fill` evaluates each marked `calc()` there and the rest here.
+(defn ^:pub ^I32 ut-mixed-mark [] (return 255))
+(defn ^:pub ^I32 ut-magic-len [] (return 11))
+(defn ^:pub ^I32 ut-magic-at [^I32 i]
+  (comment "Byte `i` of `0.0001234px`.")
+  (if (== i 0) (return 48))
+  (if (== i 1) (return 46))
+  (if (< i 5) (return 48))
+  (if (< i 9) (return (+ 44 i)))
+  (if (== i 9) (return 112))
+  (return 120))
+
+(defn ^:pub ^I32 ut-mixed-at [^Blob t ^Cells rows ^I32 i]
+  (comment "Where row `i`'s suffix starts, or -1 for a row with none.")
+  (let [^I32 end (+ (cells-at rows i) (cells-at rows (+ i 1)))]
+    (if (>= end (blob-len t)) (return -1))
+    (if (!= (blob-u8 t end) (ut-mixed-mark)) (return -1))
+    (return end)))

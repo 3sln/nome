@@ -53,6 +53,23 @@
   (return 1)))
 (defn ^:pub ^I32 ar-collapsed [^Cells model ^I32 box]
  (if (== (bit-and (ar-raw-flags model box) 256) 256) (return 1)) (return 0))
+;; D1407: AND FROM BIT 512 UP, a collapsed row item's width in a first
+;; layout with it visible (css-flexbox-1 9.4 step 10's restart), plus one --
+;; nought is none. A width past `ar-strut-limit` LayoutUnits is clamped.
+(defn ^I32 ar-strut-limit [] (return 4000000))
+(defn ^:pub ^I32 ar-set-strut-width [^:mut ^Cells model ^I32 box ^I32 w]
+ (let [^I32 at (+ (* box (td-model-stride)) 66)
+       ^:mut ^I32 v w]
+  (if (or (< box 0) (>= at (cells-len model))) (return 0))
+  (if (< v 0) (set v 0))
+  (if (> v (ar-strut-limit)) (set v (ar-strut-limit)))
+  (cells-set model at (+ (bit-and (cells-at model at) 511) (* (+ v 1) 512)))
+  (return 1)))
+(defn ^:pub ^I32 ar-strut-width [^Cells model ^I32 box]
+ (comment "The first layout's width, or nought where there was none.")
+ (let [^I32 raw (ar-raw-flags model box)]
+  (if (< raw 512) (return 0))
+  (return (- (quot raw 512) 1))))
 (defn ^:pub ^I32 ar-content-min [^Cells model ^I32 box]
  (if (== (bit-and (ar-flags model box) 5) 5) (return 1)) (return 0))
 (defn ^I32 ar-size-field [^I32 block] (if (== block 1) (return 8)) (return 9))

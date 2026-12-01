@@ -35,7 +35,7 @@
 (ns nome.round
   (:require [nome.layoutplans :refer [mp-address mp-flags mp-eval mp-base mp-owned mp-has mp-stretch mp-inline mp-block]]
             [nome.modelmeta :refer [mm-head-at mm-set-base-at]]
-            [nome.aspectratio :refer [ar-collapsed ar-flags ar-width ar-flex-minimum ar-inline-minimum ar-row-height ar-content-value ar-clamp-content]]
+            [nome.aspectratio :refer [ar-collapsed ar-set-strut-width ar-strut-width ar-flags ar-width ar-flex-minimum ar-inline-minimum ar-row-height ar-content-value ar-clamp-content]]
             [nome.lang :refer [I32 Blob Cells new-cells cells-reserve]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set cells-fill cells-append limit-of limit-breach]]
@@ -2715,6 +2715,53 @@
             (set ln (+ ln 1))))
       (return lines))))
 
+(defn ^I32 rd-flex-restart [^:mut ^Cells model ^Cells boxes ^Cells kids
+                            ^Cells facts ^:mut ^Cells items ^:mut ^Cells target
+                            ^:mut ^Cells frozen ^:mut ^Cells viol
+                            ^:mut ^Cells fitems ^:mut ^Cells flines
+                            ^:mut ^Cells lineitems ^I32 b ^I32 width]
+  (comment "D1407: css-flexbox-1 9.4 step 10's RESTART for a row's collapsed")
+  (comment "items. The lines are resolved once with every item visible; each")
+  (comment "collapsed item's row in `items` then becomes a strut -- no base,")
+  (comment "hypothetical size, factors, clamps or edges -- for the caller's")
+  (comment "second resolve, and the width the first gave it goes in")
+  (comment "`bm-flex-strut`, where the second resolve's nought is put back")
+  (comment "(`rd-flex-strut-widths`): laid out at that width, its cross size")
+  (comment "is its own in the first layout, which holds its line open, while")
+  (comment "`bl-flex-row` gives it no room along the line.")
+  (rd-flex-lines model boxes kids facts items target frozen viol fitems flines
+                 lineitems b width)
+  (let [^I32 n (fx-count items)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (let [^I32 kid (rd-flex-kid boxes kids facts b i)]
+            (if (and (>= kid 0) (== (ar-collapsed model kid) 1))
+              (let [^:mut ^I32 c 0]
+                (if (< (bm-ortho-mode model kid) 0)
+                  (let [^I32 first-width (bm-at model kid (bm-inline-size))]
+                    (ar-set-strut-width model kid first-width)))
+                (while (< c 7)
+                  (do (cells-set items (+ (* i 7) c) 0)
+                      (set c (+ c 1)))))))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 rd-flex-strut-widths [^:mut ^Cells model ^Cells boxes ^Cells kids
+                                 ^Cells facts ^I32 b]
+  (comment "D1407: each collapsed row item's width from the first layout")
+  (comment "(`rd-flex-restart`), over the strut's nought.")
+  (let [^I32 count (bx-at boxes b (bf-count))
+        ^:mut ^I32 k 0]
+    (while (< k count)
+      (do (let [^I32 kid (bx-kid boxes kids b k)]
+            (if (and (== (af-at facts kid (af-flow)) 1) (== (ar-collapsed model kid) 1))
+              (if (< (bm-ortho-mode model kid) 0)
+                (let [^I32 strut-width (ar-strut-width model kid)]
+                  (cells-set model (+ (* kid (bm-stride)) (bm-inline-size))
+                             strut-width)))))
+          (set k (+ k 1)))))
+  (return 0))
+
 (defn ^I32 rd-is-stretch [^Cells model ^I32 kid]
   (comment "§9.4 step 11: stretched only when NEITHER cross-axis margin is")
   (comment "`auto` (CD18) -- in a column those are the inline margins; an")
@@ -2891,6 +2938,7 @@
             (if (< (bm-at model b (bm-flex-dir)) 2)
               (let [^I32 count (bx-at boxes b (bf-count))
                     ^:mut ^I32 got 0
+                    ^:mut ^I32 struts 0
                     ^:mut ^I32 k 0 ^:mut ^I32 stretch-cross (sz-auto)]
                 (if (and (== (af-at facts b (af-height-auto)) 0) (== (bm-at model b (bm-flex-wrap)) 0))
                   (let [^I32 preferred-cross (bm-at model b (bm-block-size))]
@@ -2974,26 +3022,30 @@
                             (if (< hyp lo)
                               (set hyp lo))
                             (comment "B24: A COLLAPSED ITEM IS A STRUT (css-flexbox-1")
-                            (comment "4.4): no main size, nothing to flex, and no")
-                            (comment "edges in the line's sums; its cross size still")
-                            (comment "holds the line open.")
+                            (comment "4.4) -- after a first layout with it visible")
+                            (comment "(D1407, `rd-flex-restart`), so it is pushed as")
+                            (comment "any item here.")
                             (if (== (ar-collapsed model kid) 1)
-                              (do (set base 0) (set hyp 0) (set lo 0) (set hi 0) (set edges 0)))
+                              (set struts (+ struts 1)))
                             (cells-push items base)
                             (cells-push items hyp)
-                            (if (== (ar-collapsed model kid) 1)
-                              (do (cells-push items 0) (cells-push items 0))
-                              (do (cells-push items (bm-at model kid (bm-flex-grow)))
-                                  (cells-push items (bm-at model kid (bm-flex-shrink)))))
+                            (cells-push items (bm-at model kid (bm-flex-grow)))
+                            (cells-push items (bm-at model kid (bm-flex-shrink)))
                             (cells-push items lo)
                             (cells-push items hi)
                             (cells-push items edges)
                             (set got (+ got 1))))))
                       (set k (+ k 1))))
+                (if (> struts 0)
+                  (rd-flex-restart model boxes kids facts items target frozen
+                                   viol fitems flines lineitems b
+                                   (cells-at widths b)))
                 (if (> got 0)
                   (do (rd-flex-lines model boxes kids facts items target frozen
                                      viol fitems flines lineitems b
                                      (cells-at widths b))
+                      (if (> struts 0)
+                        (rd-flex-strut-widths model boxes kids facts b))
                       (rd-refresh-under model boxes kids widths b dir)
                       (set wrote (+ wrote 1)))))))
           (if (and (== (bx-at boxes b (bf-inner)) (it-flex)) (== (cells-at gridded b) phase))
@@ -3227,7 +3279,7 @@
 ;; (`nome.subgrid`'s translation, its edges and gutter difference a margin on
 ;; the items at them), while the subgrid itself contributes nothing (§9.4's
 ;; `as if it was completely empty`); then its columns are the parent's sized
-;; ones over its span. Rows are not subgridded here.
+;; ones over its span. Rows are subgridded in block layout (D1407, `bl-sub-rows`).
 
 (defn ^I32 rd-col-subgrid [^Cells gridcols ^Cells boxes ^I32 kid]
   (comment "Is `kid` a grid whose columns are `subgrid`? Only a grid item")
@@ -3235,6 +3287,15 @@
   (if (!= (bx-at boxes kid (bf-inner)) (it-grid))
     (return 0))
   (if (> (tg-has gridcols (tg-subgrid-key kid)) 0)
+    (return 1))
+  (return 0))
+
+(defn ^I32 rd-row-subgrid [^Cells gridcols ^Cells boxes ^I32 kid]
+  (comment "D1407: is `kid` a grid whose ROWS are `subgrid`? Asked by its")
+  (comment "parent grid, as `rd-col-subgrid` is.")
+  (if (!= (bx-at boxes kid (bf-inner)) (it-grid))
+    (return 0))
+  (if (> (tg-has gridcols (- -7000000 kid)) 0)
     (return 1))
   (return 0))
 
@@ -3580,6 +3641,10 @@
                                               (bl-margin (bm-at model kid (bm-margin-inline-end)))))
                               ^:mut ^I32 lo (bl-in-at intr kid (bl-in-min))
                               ^:mut ^I32 hi (bl-in-at intr kid (bl-in-max))]
+                          (comment "D1407: a row subgrid's rows are this grid's")
+                          (comment "(`bl-sub-rows`): no row table of its own.")
+                          (if (== (rd-row-subgrid gridcols boxes kid) 1)
+                            (mm-set-base-at model (+ (* kid (bm-stride)) (bm-grid-rowtab)) -2))
                           (comment "A PERCENTAGE WIDTH IS CYCLIC HERE (D1234,")
                           (comment "css-sizing-3 5.2.1c): it is the area's, which")
                           (comment "these tracks are about to decide, so the item")
@@ -3753,7 +3818,7 @@
                     (comment "`grid-auto-rows`, the host's under `-1000000 - b`")
                     (comment "-- four cells, `auto` with none -- so a table")
                     (comment "exists for a grid with either.")
-                    (if (> (+ nr ar) 0)
+                    (if (and (> (+ nr ar) 0) (!= (bm-at model b (bm-grid-rowtab)) -2))
                       (let [^:mut ^I32 hgt 0
                             ^:mut ^I32 how (gt-under-max)
                             ^:mut ^I32 rc 0]

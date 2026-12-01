@@ -358,12 +358,15 @@ func suLoneLengthWriter(style *port.Cells, index *port.Cells, nodes *port.Cells,
 	// (D1400): not only for a lone `var()` but for any value whose
 	// every `var()` is such a property with ONE writer and whose own
 	// tokens hold no unit a writer changes (`su-writer-unit`) --
-	// `calc(var(--w) * 2 + 10px)`. A value mixing the two, `calc(var(--w)
-	// + 1em)`, needs two writers in one value and keeps its own.
+	// `calc(var(--w) * 2 + 10px)`. D1407: a value mixing the two,
+	// `calc(var(--w) + 1em)`, has two writers in one value: it answers
+	// -2 less the custom property's writer, and keeps its own as the
+	// row's while `su-fill` records the other (`su-mark-suffix`).
 	var toks *port.Cells = port.NewCells()
 	csstokens.CssTokenize(toks, port.BytesBlob(raw))
 	var n int32 = port.CellsLen(toks)
 	var writer int32 = -1
+	var own int32 = 0
 	var k int32 = 0
 	for k < n {
 		var j int32 = custom.VarAt(port.BytesBlob(raw), toks, k, n)
@@ -374,7 +377,7 @@ func suLoneLengthWriter(style *port.Cells, index *port.Cells, nodes *port.Cells,
 		// The tokens before the next `var()`: no writer's unit.
 		for k < stop {
 			if suWriterUnit(raw, toks, k) == 1 {
-				return -1
+				own = 1
 			}
 			k += 3
 		}
@@ -407,6 +410,12 @@ func suLoneLengthWriter(style *port.Cells, index *port.Cells, nodes *port.Cells,
 			writer = port.CellsAt(vinfo, 0)
 			k = shut + 3
 		}
+	}
+	if (own == 1) && (writer >= 0) {
+		return -2 - writer
+	}
+	if own == 1 {
+		return -1
 	}
 	return writer
 }
@@ -510,6 +519,13 @@ func SuValue(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *po
 		var cw int32 = suLoneLengthWriter(style, index, nodes, cnames, ctext, cdt, cdx, cdb, at, raw, depth)
 		if cw >= 0 {
 			return suAnswer(info, cw, r)
+		}
+		// D1407: two writers -- the row keeps its own, and a
+		// third cell names the custom property's.
+		if cw <= -2 {
+			suAnswer(info, at, r)
+			port.CellsPush(info, -2-cw)
+			return 1
 		}
 	}
 	return suAnswer(info, at, r)
@@ -826,6 +842,90 @@ func suProfiled(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames 
 	return writer
 }
 
+func suPushInt(out *port.Bytes, v int32) int32 {
+	// A non-negative integer's decimal digits onto `out`.
+	if v >= 10 {
+		suPushInt(out, v/10)
+	}
+	port.BytesPush(out, 48+(v%10))
+	return 0
+}
+
+func suMarkSuffix(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, r int32, at int32, wr int32, row int32, v *port.Bytes) int32 {
+	// Append to the computed text `v` the suffix naming writer `wr`
+	// and the value with its `var()`s marked: the declaration of row
+	// `r` (on `at`) with each top-level `var()` written
+	// `calc(<magic> + (var(..)))`, substituted and, for a shorthand's
+	// longhand, cut as `su-value` cuts it. 1, or 0 and `v` as it was.
+	var up int32 = 0
+	var a int32 = at
+	for (a >= 0) && (a != wr) {
+		a = dom.NodeAt(nodes, a, dom.NfParent())
+		up += 1
+	}
+	if a < 0 {
+		return 0
+	}
+	var raw *port.Bytes = port.NewBytes()
+	var marked *port.Bytes = port.NewBytes()
+	var out *port.Bytes = port.NewBytes()
+	var toks *port.Cells = port.NewCells()
+	var pos int32 = 0
+	var k int32 = 0
+	SuDeclText(cdt, cdx, cdb, computed.SvAt(style, r, computed.VfSheet()), computed.SvAt(style, r, computed.VfDecl()), raw)
+	csstokens.CssTokenize(toks, port.BytesBlob(raw))
+	var n int32 = port.CellsLen(toks)
+	for k < n {
+		var j int32 = custom.VarAt(port.BytesBlob(raw), toks, k, n)
+		if j < 0 {
+			k = n
+		} else {
+			var shut int32 = custom.VarFallbackEnd(toks, j, n)
+			var from int32 = port.CellsAt(toks, j+1)
+			var to int32 = port.CellsAt(toks, shut+1) + port.CellsAt(toks, shut+2)
+			var q int32 = 0
+			SuCopy(marked, raw, pos, from)
+			port.BytesPush(marked, 99)
+			port.BytesPush(marked, 97)
+			port.BytesPush(marked, 108)
+			port.BytesPush(marked, 99)
+			port.BytesPush(marked, 40)
+			for q < usedtext.UtMagicLen() {
+				port.BytesPush(marked, usedtext.UtMagicAt(q))
+				q += 1
+			}
+			port.BytesPush(marked, 32)
+			port.BytesPush(marked, 43)
+			port.BytesPush(marked, 32)
+			port.BytesPush(marked, 40)
+			SuCopy(marked, raw, from, to)
+			port.BytesPush(marked, 41)
+			port.BytesPush(marked, 41)
+			pos = to
+			k = shut + 3
+		}
+	}
+	SuCopy(marked, raw, pos, port.BytesLen(raw))
+	if SuSubstitute(style, index, nodes, cnames, ctext, cdt, cdx, cdb, port.NewCells(), -1, at, marked, 0, out) == 0 {
+		return 0
+	}
+	var tag int32 = cascadeloop.CwTextVar(cdx, cdb, computed.SvAt(style, r, computed.VfSheet()), computed.SvAt(style, r, computed.VfDecl()))
+	if tag >= 2 {
+		var cut *port.Bytes = port.NewBytes()
+		if pending.PsLonghand(out, tag-2, row, cut) == 0 {
+			return 0
+		}
+		port.BytesDrop(out, 0)
+		SuAppend(out, cut)
+	}
+	port.BytesPush(v, usedtext.UtMixedMark())
+	suPushInt(v, up)
+	port.BytesPush(v, 58)
+	SuAppend(v, out)
+	port.BytesPush(v, usedtext.UtMixedMark())
+	return 1
+}
+
 func SuFill(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, table *port.Bytes, rows *port.Cells, seen *port.Cells, byel *port.Cells, share *port.Cells, classes *port.Cells, buckets *port.Cells, profiles *port.Cells) int32 {
 	// The computed-text table (D1034): every node `sy-fill` (D1091)
 	// cannot copy from an earlier node of its style class gets each
@@ -848,6 +948,7 @@ func SuFill(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *por
 	var fresh int32 = 0
 	var slots int32 = usedtext.UtSlotCount()
 	var resolved int32 = 0
+	var seenLen int32 = 0
 	var el int32 = -1
 	if port.CellsLen(rows) == 0 {
 		fresh = 1
@@ -866,9 +967,24 @@ func SuFill(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *por
 			} else {
 				SuInitialText(row, v)
 			}
+			var mixed int32 = -1
+			var mrow int32 = -1
+			var was int32 = w
+			// D1407: a value with two writers carries the other,
+			// unless D1405's profiles replaced it.
+			if port.CellsLen(info) >= 3 {
+				if port.CellsAt(info, 0) >= 0 {
+					mixed = port.CellsAt(info, 2)
+					mrow = port.CellsAt(info, 1)
+				}
+			}
 			w = suProfiled(style, index, nodes, cnames, ctext, cdt, cdx, cdb, profiles, on, el, row, w, v, info)
+			seenLen = port.BytesLen(v)
+			if (mixed >= 0) && (w == was) {
+				suMarkSuffix(style, index, nodes, cnames, ctext, cdt, cdx, cdb, mrow, was, mixed, row, v)
+			}
 			port.CellsPush(rows, SuIntern(table, seen, v))
-			port.CellsPush(rows, port.BytesLen(v))
+			port.CellsPush(rows, seenLen)
 			port.CellsPush(rows, w)
 			s += 1
 		}

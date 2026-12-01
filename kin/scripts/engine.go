@@ -1673,6 +1673,19 @@ func main() {
         // `subgrid <line-name-list>`) name its lines from line 1; without
         // them `a` and `b` are no lines and the items go past the grid.
         check("B24 subgrid: its own line names place its items",blue(`<div style="display:grid;grid-template-columns:100px 1fr"><div class=g style="grid-column:1 / span 2;display:grid;grid-template-columns:subgrid [a] [b]"><div style="grid-column:b">x</div><div style="grid-column:a;grid-row:1">y</div></div></div>`),"[6400,0,19200,1135 0,0,6400,1135]")
+        // D1407: SUBGRID ROWS (css-grid-2 9). The subgrid spans the
+        // parent's two auto rows; its 20px and 30px items sit in them beside
+        // the parent's 50px and 10px ones, so the rows are 50px and 30px and
+        // the second item starts 50px down (its own rows put it at 20px). Its
+        // 40px padding is a margin on the first row's item (9.3), and a
+        // stretched item is as tall as its row.
+        sgr:=func(sub, kids string) string {return `<div style="display:grid;grid-template-columns:100px 100px"><div class=g style="grid-row:span 2;display:grid;grid-template-columns:100px;`+sub+`">`+kids+`</div><div style="height:50px"></div><div style="height:10px"></div></div>`}
+        two:=`<div style="height:20px"></div><div style="height:30px"></div>`
+        check("D1407 subgrid rows: its items sit in the parent's rows",blue(sgr("grid-template-rows:subgrid",two)),"[0,0,6400,1280 0,3200,6400,1920]")
+        check("D1407 subgrid rows: (control) its own rows without subgrid",blue(sgr("",two)),"[0,0,6400,1280 0,1280,6400,1920]")
+        check("D1407 subgrid rows: its padding is a margin on the first row's item",blue(sgr("grid-template-rows:subgrid;padding-top:40px",two)),"[0,2560,6400,1280 0,3840,6400,1920]")
+        check("D1407 subgrid rows: a stretched item is its row's height",blue(sgr("grid-template-rows:subgrid",`<div></div><div style="height:30px"></div>`)),"[0,0,6400,3200 0,3200,6400,1920]")
+        check("D1407 subgrid rows: its items size the parent's rows",blue(`<div class=g style="display:grid;grid-template-columns:100px 100px"><div style="grid-row:span 2;display:grid;grid-template-rows:subgrid"><div style="height:20px"></div><div style="height:30px"></div></div><div style="height:50px"></div><div style="height:10px"></div></div>`),"[0,0,6400,5120 6400,0,6400,3200 6400,3200,6400,640]")
         check("subgrid: on a box that is not a grid item it is none",blue(`<div class=g style="display:grid;grid-template-columns:subgrid"><div>a</div><div>b</div></div>`),"[0,0,25600,1135 0,1135,25600,1135]")
         // B24: the Compatibility Standard's legacy horizontal flexbox. A
         // `-webkit-box` whose `-webkit-box-orient` is horizontal (initial) lays
@@ -1691,6 +1704,22 @@ func main() {
         check("B24 collapse: a collapsed column item takes no height",blue(`<div class=g style="display:flex;flex-direction:column"><div>a</div><div style="visibility:collapse;margin:10px 0">b</div><div>c</div></div>`),"[0,0,25600,1135 0,1135,25600,1135]")
         check("B24 collapse: (control) a hidden one keeps its height and margins",blue(`<div class=g style="display:flex;flex-direction:column"><div>a</div><div style="visibility:hidden;margin:10px 0">b</div><div>c</div></div>`),"[0,0,25600,1135 0,3550,25600,1135]")
         check("B24 collapse: and no share of a column's free space",blue(`<div class=g style="display:flex;flex-direction:column;height:300px"><div style="flex:1">a</div><div style="flex:1;visibility:collapse">b</div><div style="flex:1">c</div></div>`),"[0,0,25600,9600 0,9600,25600,9600]")
+        // D1407: the §9.4 restart (step 10). A collapsed item's strut is the
+        // cross size of its line in a first layout where it was visible: a
+        // row item that wraps three 50px boxes is one 20px line at its own
+        // 150px, so `c` stretches to 20px (it laid the boxes out at no
+        // width before, 60px). In a wrapping column the collapsed item was
+        // first in the second line beside the 100px `d`, so its strut is
+        // 100px wide and the first line is too: `d`, pushed to the second
+        // line once the strut gives up its height, sits 100px across.
+        three:=`<div style="width:50px;height:20px"></div><div style="width:50px;height:20px"></div><div style="width:50px;height:20px"></div>`
+        check("D1407 collapse: a row strut is its line's cross size at its own width",blue(`<div class=g style="display:flex"><div style="width:100px;height:10px"></div><div style="visibility:collapse;display:flex;flex-wrap:wrap">`+three+`</div><div style="width:50px"></div></div>`),"[0,0,6400,640 6400,0,3200,1280]")
+        // And a paragraph, which the text pass breaks at the strut's own
+        // width: one 1135-unit line, not three words a line apiece at none.
+        check("D1407 collapse: a row strut's paragraph is broken at its first width",blue(`<div class=g style="display:flex"><div style="width:100px;height:10px"></div><div style="visibility:collapse">xxxx xxxx xxxx</div><div style="width:50px"></div></div>`),"[0,0,6400,640 6400,0,3200,1135]")
+        check("D1407 collapse: (control) hidden keeps its width",blue(`<div class=g style="display:flex"><div style="width:100px;height:10px"></div><div style="visibility:hidden;display:flex;flex-wrap:wrap">`+three+`</div><div style="width:50px"></div></div>`),"[0,0,6400,640 16000,0,3200,1280]")
+        check("D1407 collapse: a column strut is its first line's cross size",blue(`<div class=g style="display:flex;flex-direction:column;flex-wrap:wrap;align-content:flex-start;align-items:flex-start;height:100px"><div style="width:10px;height:70px"></div><div style="visibility:collapse;width:10px;height:60px"></div><div style="width:100px;height:40px"></div></div>`),"[0,0,640,4480 6400,0,6400,2560]")
+        check("D1407 collapse: (control) a visible one wraps the column",blue(`<div class=g style="display:flex;flex-direction:column;flex-wrap:wrap;align-content:flex-start;align-items:flex-start;height:100px"><div style="width:10px;height:70px"></div><div style="width:10px;height:60px"></div><div style="width:100px;height:40px"></div></div>`),"[0,0,640,4480 640,0,640,3840 640,3840,6400,2560]")
         check("B24 legacy -webkit-box: horizontal is a row",blue(`<div class=g style="display:-webkit-box"><div style="width:100px">a</div><div style="width:50px">b</div></div>`),"[0,0,6400,1135 6400,0,3200,1135]")
         check("B24 legacy -webkit-box: its items do not shrink",blue(`<div class=g style="display:-webkit-box"><div style="width:200px">a</div><div style="width:200px">b</div><div style="width:200px">c</div></div>`),"[0,0,12800,1135 12800,0,12800,1135 25600,0,12800,1135]")
         check("B24 legacy -webkit-box: (control) a flex row's do",blue(`<div class=g style="display:flex"><div style="width:200px">a</div><div style="width:200px">b</div><div style="width:200px">c</div></div>`),"[0,0,8534,1135 8534,0,8534,1135 17068,0,8534,1135]")
@@ -1776,6 +1805,19 @@ func main() {
         check("B24 @property: (control) unregistered it is text",cqFills(ccss("calc(var(--w) * 2)"),`<div id=a><div id=c></div></div>`),"[0,0,5120,320]")
         check("B24 @property: beside an absolute length",cqFills(preg+ccss("calc(var(--w) + 10px)"),`<div id=a><div id=c></div></div>`),"[0,0,1920,320]")
         check("B24 @property: (control) unregistered beside one",cqFills(ccss("calc(var(--w) + 10px)"),`<div id=a><div id=c></div></div>`),"[0,0,3200,320]")
+        // D1407: and beside the reader's own font units -- one value, two
+        // length contexts: the 2em is the 10px writer's (20px), the 1em the
+        // 20px reader's (20px), 40px; unregistered both are the reader's,
+        // 60px. A shorthand's longhands carry it (padding 40px a side on a
+        // 5px box is 85px tall), a percentage of a registered
+        // <length-percentage> stays the reader's basis, and `ex` is the
+        // reader's too.
+        check("D1407 @property: a registered length beside the reader's em",cqFills(preg+ccss("calc(var(--w) + 1em)"),`<div id=a><div id=c></div></div>`),"[0,0,2560,320]")
+        check("D1407 @property: (control) unregistered beside the reader's em",cqFills(ccss("calc(var(--w) + 1em)"),`<div id=a><div id=c></div></div>`),"[0,0,3840,320]")
+        check("D1407 @property: the reader's em first, the writer's twice",cqFills(preg+ccss("calc(2em - var(--w) * 2 + var(--w))"),`<div id=a><div id=c></div></div>`),"[0,0,1280,320]")
+        check("D1407 @property: through a shorthand's longhands",cqFills(preg+`#a{font-size:10px;--w:2em} #c{font-size:20px;width:10px;height:5px;padding:calc(var(--w) + 1em) 0;background:blue}`,`<div id=a><div id=c></div></div>`),"[0,0,640,5440]")
+        check("D1407 @property: a lone var() in a shorthand beside an em",cqFills(preg+`#a{font-size:10px;--w:2em} #c{font-size:20px;width:10px;height:5px;padding:var(--w) 0 1em;background:blue}`,`<div id=a><div id=c></div></div>`),"[0,0,640,2880]")
+        check("D1407 @property: a registered percentage stays the reader's",cqFills(`@property --w{syntax:"<length-percentage>";inherits:true;initial-value:0px}`+`#a{font-size:10px;--w:calc(50% + 2em)} #c{font-size:20px;width:calc(var(--w) + 1em);height:5px;background:blue}`,`<div style="width:200px"><div id=a><div id=c></div></div></div>`),"[0,0,8960,320]")
         // B24 (D1400): `style()` queries, css-conditional-5 9.3. A style
         // feature asks the query container's COMPUTED value -- any ancestor
         // is one, the parent unless a name picks another -- as the last

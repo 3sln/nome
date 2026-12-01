@@ -80,6 +80,32 @@ pub fn ar_collapsed(model: &mut crate::port::Cells, r#box: i32) -> i32 {
     }
     return 0;
 }
+pub(crate) fn ar_strut_limit() -> i32 {
+    return 4000000;
+}
+pub fn ar_set_strut_width(mut model: &mut crate::port::Cells, r#box: i32, w: i32) -> i32 {
+    let at: i32 = (r#box * td_model_stride()) + 66;
+    let mut v: i32 = w;
+    if (r#box < 0) || (at >= crate::port::cells_len(model)) {
+        return 0;
+    }
+    if v < 0 {
+        v = 0;
+    }
+    if v > ar_strut_limit() {
+        v = ar_strut_limit();
+    }
+    crate::port::cells_set(model, at, (crate::port::cells_at(model, at) & 511) + ((v + 1) * 512));
+    return 1;
+}
+pub fn ar_strut_width(model: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // The first layout's width, or nought where there was none.
+    let raw: i32 = ar_raw_flags(model, r#box);
+    if raw < 512 {
+        return 0;
+    }
+    return (raw / 512) - 1;
+}
 pub fn ar_content_min(model: &mut crate::port::Cells, r#box: i32) -> i32 {
     if (ar_flags(model, r#box) & 5) == 5 {
         return 1;

@@ -3796,3 +3796,39 @@ pub fn ut_any_image_plain(t: &[u8], rows: &mut crate::port::Cells) -> i32 {
     }
     return 1;
 }
+pub fn ut_mixed_mark() -> i32 {
+    return 255;
+}
+pub fn ut_magic_len() -> i32 {
+    return 11;
+}
+pub fn ut_magic_at(i: i32) -> i32 {
+    // Byte `i` of `0.0001234px`.
+    if i == 0 {
+        return 48;
+    }
+    if i == 1 {
+        return 46;
+    }
+    if i < 5 {
+        return 48;
+    }
+    if i < 9 {
+        return 44 + i;
+    }
+    if i == 9 {
+        return 112;
+    }
+    return 120;
+}
+pub fn ut_mixed_at(t: &[u8], rows: &mut crate::port::Cells, i: i32) -> i32 {
+    // Where row `i`'s suffix starts, or -1 for a row with none.
+    let end: i32 = crate::port::cells_at(rows, i) + crate::port::cells_at(rows, i + 1);
+    if end >= crate::port::blob_len(t) {
+        return -1;
+    }
+    if crate::port::blob_u8(t, end) != ut_mixed_mark() {
+        return -1;
+    }
+    return end;
+}

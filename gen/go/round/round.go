@@ -2657,6 +2657,57 @@ func rdFlexLines(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts *
 	return lines
 }
 
+func rdFlexRestart(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, items *port.Cells, target *port.Cells, frozen *port.Cells, viol *port.Cells, fitems *port.Cells, flines *port.Cells, lineitems *port.Cells, b int32, width int32) int32 {
+	itemsV := items.V
+	// D1407: css-flexbox-1 9.4 step 10's RESTART for a row's collapsed
+	// items. The lines are resolved once with every item visible; each
+	// collapsed item's row in `items` then becomes a strut -- no base,
+	// hypothetical size, factors, clamps or edges -- for the caller's
+	// second resolve, and the width the first gave it goes in
+	// `bm-flex-strut`, where the second resolve's nought is put back
+	// (`rd-flex-strut-widths`): laid out at that width, its cross size
+	// is its own in the first layout, which holds its line open, while
+	// `bl-flex-row` gives it no room along the line.
+	rdFlexLines(model, boxes, kids, facts, items, target, frozen, viol, fitems, flines, lineitems, b, width)
+	var n int32 = flexline.FxCount(items)
+	var i int32 = 0
+	for i < n {
+		var kid int32 = rdFlexKid(boxes, kids, facts, b, i)
+		if (kid >= 0) && (aspectratio.ArCollapsed(model, kid) == 1) {
+			var c int32 = 0
+			if blocklayout.BmOrthoMode(model, kid) < 0 {
+				var firstWidth int32 = blocklayout.BmAt(model, kid, blocklayout.BmInlineSize())
+				aspectratio.ArSetStrutWidth(model, kid, firstWidth)
+			}
+			for c < 7 {
+				itemsV[(i*7)+c] = 0
+				c += 1
+			}
+		}
+		i += 1
+	}
+	return 0
+}
+
+func rdFlexStrutWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, b int32) int32 {
+	modelV := model.V
+	// D1407: each collapsed row item's width from the first layout
+	// (`rd-flex-restart`), over the strut's nought.
+	var count int32 = boxtree.BxAt(boxes, b, boxtree.BfCount())
+	var k int32 = 0
+	for k < count {
+		var kid int32 = boxtree.BxKid(boxes, kids, b, k)
+		if (adjoin.AfAt(facts, kid, adjoin.AfFlow()) == 1) && (aspectratio.ArCollapsed(model, kid) == 1) {
+			if blocklayout.BmOrthoMode(model, kid) < 0 {
+				var strutWidth int32 = aspectratio.ArStrutWidth(model, kid)
+				modelV[(kid*blocklayout.BmStride())+blocklayout.BmInlineSize()] = strutWidth
+			}
+		}
+		k += 1
+	}
+	return 0
+}
+
 func rdIsStretch(model *port.Cells, kid int32) int32 {
 	// §9.4 step 11: stretched only when NEITHER cross-axis margin is
 	// `auto` (CD18) -- in a column those are the inline margins; an
@@ -2848,6 +2899,7 @@ func RdFlexWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 			if blocklayout.BmAt(model, b, blocklayout.BmFlexDir()) < 2 {
 				var count int32 = boxtree.BxAt(boxes, b, boxtree.BfCount())
 				var got int32 = 0
+				var struts int32 = 0
 				var k int32 = 0
 				var stretchCross int32 = sizing.SzAuto()
 				if (adjoin.AfAt(facts, b, adjoin.AfHeightAuto()) == 0) && (blocklayout.BmAt(model, b, blocklayout.BmFlexWrap()) == 0) {
@@ -2944,25 +2996,16 @@ func RdFlexWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 							hyp = lo
 						}
 						// B24: A COLLAPSED ITEM IS A STRUT (css-flexbox-1
-						// 4.4): no main size, nothing to flex, and no
-						// edges in the line's sums; its cross size still
-						// holds the line open.
+						// 4.4) -- after a first layout with it visible
+						// (D1407, `rd-flex-restart`), so it is pushed as
+						// any item here.
 						if aspectratio.ArCollapsed(model, kid) == 1 {
-							base = 0
-							hyp = 0
-							lo = 0
-							hi = 0
-							edges = 0
+							struts += 1
 						}
 						port.CellsPush(items, base)
 						port.CellsPush(items, hyp)
-						if aspectratio.ArCollapsed(model, kid) == 1 {
-							port.CellsPush(items, 0)
-							port.CellsPush(items, 0)
-						} else {
-							port.CellsPush(items, blocklayout.BmAt(model, kid, blocklayout.BmFlexGrow()))
-							port.CellsPush(items, blocklayout.BmAt(model, kid, blocklayout.BmFlexShrink()))
-						}
+						port.CellsPush(items, blocklayout.BmAt(model, kid, blocklayout.BmFlexGrow()))
+						port.CellsPush(items, blocklayout.BmAt(model, kid, blocklayout.BmFlexShrink()))
 						port.CellsPush(items, lo)
 						port.CellsPush(items, hi)
 						port.CellsPush(items, edges)
@@ -2970,8 +3013,14 @@ func RdFlexWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 					}
 					k += 1
 				}
+				if struts > 0 {
+					rdFlexRestart(model, boxes, kids, facts, items, target, frozen, viol, fitems, flines, lineitems, b, port.CellsAt(widths, b))
+				}
 				if got > 0 {
 					rdFlexLines(model, boxes, kids, facts, items, target, frozen, viol, fitems, flines, lineitems, b, port.CellsAt(widths, b))
+					if struts > 0 {
+						rdFlexStrutWidths(model, boxes, kids, facts, b)
+					}
 					rdRefreshUnder(model, boxes, kids, widths, b, dir)
 					wrote += 1
 				}
@@ -3256,6 +3305,18 @@ func rdColSubgrid(gridcols *port.Cells, boxes *port.Cells, kid int32) int32 {
 		return 0
 	}
 	if gridtemplate.TgHas(gridcols, gridtemplate.TgSubgridKey(kid)) > 0 {
+		return 1
+	}
+	return 0
+}
+
+func rdRowSubgrid(gridcols *port.Cells, boxes *port.Cells, kid int32) int32 {
+	// D1407: is `kid` a grid whose ROWS are `subgrid`? Asked by its
+	// parent grid, as `rd-col-subgrid` is.
+	if boxtree.BxAt(boxes, kid, boxtree.BfInner()) != display.ItGrid() {
+		return 0
+	}
+	if gridtemplate.TgHas(gridcols, -7000000-kid) > 0 {
 		return 1
 	}
 	return 0
@@ -3624,6 +3685,11 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 					var edge int32 = (blocklayout.BmAt(model, kid, blocklayout.BmEdgesInlineStart()) + blocklayout.BmAt(model, kid, blocklayout.BmEdgesInlineEnd())) + (blocklayout.BlMargin(blocklayout.BmAt(model, kid, blocklayout.BmMarginInlineStart())) + blocklayout.BlMargin(blocklayout.BmAt(model, kid, blocklayout.BmMarginInlineEnd())))
 					var lo int32 = blocklayout.BlInAt(intr, kid, blocklayout.BlInMin())
 					var hi int32 = blocklayout.BlInAt(intr, kid, blocklayout.BlInMax())
+					// D1407: a row subgrid's rows are this grid's
+					// (`bl-sub-rows`): no row table of its own.
+					if rdRowSubgrid(gridcols, boxes, kid) == 1 {
+						modelmeta.MmSetBaseAt(model, (kid*blocklayout.BmStride())+blocklayout.BmGridRowtab(), -2)
+					}
 					// A PERCENTAGE WIDTH IS CYCLIC HERE (D1234,
 					// css-sizing-3 5.2.1c): it is the area's, which
 					// these tracks are about to decide, so the item
@@ -3817,7 +3883,7 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 				// `grid-auto-rows`, the host's under `-1000000 - b`
 				// -- four cells, `auto` with none -- so a table
 				// exists for a grid with either.
-				if (nr + ar) > 0 {
+				if ((nr + ar) > 0) && (blocklayout.BmAt(model, b, blocklayout.BmGridRowtab()) != -2) {
 					var hgt int32 = 0
 					var how int32 = gridtrack.GtUnderMax()
 					var rc int32 = 0

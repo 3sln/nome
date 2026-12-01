@@ -1,0 +1,16 @@
+M1 a value with two writers is never reported: RED -- rc=1; D1407 @property: a registered length beside the reader's em | D1407 @property: the reader's em first, the writer's twice | D1407 @property: through a shorthand's longhands
+M2 the used lengths ignore the suffix: RED -- rc=1; D1407 @property: a registered length beside the reader's em | D1407 @property: the reader's em first, the writer's twice | D1407 @property: through a shorthand's longhands
+M3 the marked var() is evaluated at the reader: RED -- rc=1; D1407 @property: a registered length beside the reader's em | D1407 @property: the reader's em first, the writer's twice | D1407 @property: through a shorthand's longhands
+M4 a registered percentage is dropped: RED -- rc=1; D1407 @property: a registered percentage stays the reader's
+M5 a shorthand's marked text is not cut to the longhand: RED -- rc=1; D1407 @property: through a shorthand's longhands | D1407 @property: a lone var() in a shorthand beside an em
+M6 no first layout with the collapsed row item visible: RED -- rc=1; D1407 collapse: a row strut is its line's cross size at its own width
+M8 the row strut takes its width along the line: RED -- rc=1; D1407 collapse: a row strut is its line's cross size at its own width | D1407 collapse: a row strut's paragraph is broken at its first width
+M9 no first layout in a wrapping column: RED -- rc=1; D1407 collapse: a column strut is its first line's cross size
+M10 the column strut is its own width, not its line's: RED -- rc=1; D1407 collapse: a column strut is its first line's cross size
+M11 a row subgrid is never marked: RED -- rc=1; D1407 subgrid rows: its items sit in the parent's rows | D1407 subgrid rows: a stretched item is its row's height | D1407 subgrid rows: its items size the parent's rows
+M12 a row subgrid's items do not size the parent's rows: RED -- rc=1; D1407 subgrid rows: its padding is a margin on the first row's item | D1407 subgrid rows: its items size the parent's rows
+M13 a row subgrid's items stay where its own rows put them: RED -- rc=1; D1407 subgrid rows: its items sit in the parent's rows | D1407 subgrid rows: a stretched item is its row's height
+M14 a row subgrid's edges are no margin on its first row: RED -- rc=1; D1407 subgrid rows: its padding is a margin on the first row's item
+M15 a row subgrid's stretched item keeps its own height: RED -- rc=1; D1407 subgrid rows: a stretched item is its row's height
+M7 first run SURVIVED (the flex-wrap strut sizes its own lines at its pre-flex width, so the restored width was unseen); the paragraph row was added, and then:
+M7 the row strut keeps the nought width: RED -- rc=1; D1407 collapse: a row strut's paragraph is broken at its first width

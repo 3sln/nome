@@ -4075,10 +4075,14 @@ func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 			var kb int32 = fragment.FrAt(frags, f, fragment.FfBox())
 			var ms int32 = BmAt(model, kb, BmMarginInlineStart())
 			var me int32 = BmAt(model, kb, BmMarginInlineEnd())
+			// D1407: a strut, laid out at its first
+			// layout's width for its cross size, takes no
+			// room along the line.
 			if BmAt(model, kb, BmFlexLine()) == ln {
-				port.CellsPush(cands, fragment.FrAt(frags, f, fragment.FfInlineSize())+(BlMargin(ms)+BlMargin(me)))
-				port.CellsPush(cands, sizing.SzIsAuto(ms))
-				port.CellsPush(cands, sizing.SzIsAuto(me))
+				var shown int32 = 1 - aspectratio.ArCollapsed(model, kb)
+				port.CellsPush(cands, shown*(fragment.FrAt(frags, f, fragment.FfInlineSize())+(BlMargin(ms)+BlMargin(me))))
+				port.CellsPush(cands, shown*sizing.SzIsAuto(ms))
+				port.CellsPush(cands, shown*sizing.SzIsAuto(me))
 				on += 1
 			}
 			a += 1
@@ -4093,7 +4097,7 @@ func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 			var fm int32 = port.CellsAt(kidbuf, kmark+(j*3))
 			var km int32 = fragment.FrAt(frags, fm, fragment.FfBox())
 			if BmAt(model, km, BmFlexLine()) == ln {
-				var lead int32 = BlMargin(BmAt(model, km, BmMarginInlineStart()))
+				var lead int32 = BlMargin(BmAt(model, km, BmMarginInlineStart())) * (1 - aspectratio.ArCollapsed(model, km))
 				var rel int32 = flexmain.MnBox(cands, line, justify, idx) + (lead + (gap * idx))
 				var at int32 = eis + rel
 				// `row-reverse` (D948) MIRRORS THE LINE:
@@ -4541,7 +4545,7 @@ func blColItem(cands *port.Cells, frags *port.Cells, model *port.Cells, facts *p
 	// along the block axis too: no main size, nothing to flex, no
 	// edges or margins in the line's sums; its width still counts
 	// across.
-	if aspectratio.ArCollapsed(model, kb) == 1 {
+	if (aspectratio.ArCollapsed(model, kb) == 1) && (push != 2) {
 		if push == 1 {
 			var z int32 = 0
 			for z < 7 {
@@ -4572,7 +4576,7 @@ func blColOuter(frags *port.Cells, model *port.Cells, f int32) int32 {
 	return fragment.FrAt(frags, f, fragment.FfBlockSize()) + (BlMargin(BmAt(model, kb, BmMarginBlockStart())) + BlMargin(BmAt(model, kb, BmMarginBlockEnd())))
 }
 
-func blColLineEnd(cands *port.Cells, frags *port.Cells, model *port.Cells, facts *port.Cells, box int32, kidbuf *port.Cells, kmark int32, count int32, ls int32, gap int32, wrap int32, definite int32, content int32) int32 {
+func blColLineEnd(cands *port.Cells, frags *port.Cells, model *port.Cells, facts *port.Cells, box int32, kidbuf *port.Cells, kmark int32, count int32, ls int32, gap int32, wrap int32, definite int32, content int32, shown int32) int32 {
 	kidbufV := kidbuf.V
 	// Where the line starting at item `ls` ends (D972): every item when
 	// the column does not wrap or has no height to wrap in, and
@@ -4581,7 +4585,7 @@ func blColLineEnd(cands *port.Cells, frags *port.Cells, model *port.Cells, facts
 	var at int32 = ls
 	var acc int32 = 0
 	for at < count {
-		var o int32 = blColItem(cands, frags, model, facts, box, kidbufV[kmark+(at*3)], 0)
+		var o int32 = blColItem(cands, frags, model, facts, box, kidbufV[kmark+(at*3)], shown)
 		var add int32 = o
 		if at > ls {
 			add = o + gap
@@ -4633,6 +4637,64 @@ func blColLineHeight(frags *port.Cells, model *port.Cells, kidbuf *port.Cells, k
 		at += 1
 	}
 	return sum
+}
+
+func blColStruts(cands *port.Cells, frags *port.Cells, model *port.Cells, facts *port.Cells, box int32, kidbuf *port.Cells, kmark int32, count int32, gap int32, wrap int32, definite int32, content int32) int32 {
+	fragsV := frags.V
+	kidbufV := kidbuf.V
+	// D1407: css-flexbox-1 9.4 step 10's RESTART in a wrapping column.
+	// The lines are collected once with every collapsed item visible
+	// (`bl-col-item`'s `push` 2), and each one's strut is the cross size
+	// of the line it was on -- its widest outer width -- which becomes
+	// its fragment's width before the lines are laid out again, so it
+	// holds the line the strut is on that wide. A column that does not
+	// wrap is one line as wide as the container either way.
+	if (wrap == 0) || (definite == 0) {
+		return 0
+	}
+	var any int32 = 0
+	var i int32 = 0
+	for i < count {
+		if aspectratio.ArCollapsed(model, fragment.FrAt(frags, kidbufV[kmark+(i*3)], fragment.FfBox())) == 1 {
+			any = 1
+		}
+		i += 1
+	}
+	if any == 0 {
+		return 0
+	}
+	var widest *port.Cells = port.NewCells()
+	var ls int32 = 0
+	for ls < count {
+		var le int32 = blColLineEnd(cands, frags, model, facts, box, kidbuf, kmark, count, ls, gap, wrap, definite, content, 2)
+		var w int32 = 0
+		var c int32 = ls
+		for c < le {
+			var fc int32 = kidbufV[kmark+(c*3)]
+			var kc int32 = fragment.FrAt(frags, fc, fragment.FfBox())
+			var o int32 = fragment.FrAt(frags, fc, fragment.FfInlineSize()) + (BlMargin(BmAt(model, kc, BmMarginInlineStart())) + BlMargin(BmAt(model, kc, BmMarginInlineEnd())))
+			if o > w {
+				w = o
+			}
+			c += 1
+		}
+		c = ls
+		for c < le {
+			port.CellsPush(widest, w)
+			c += 1
+		}
+		ls = le
+	}
+	i = 0
+	for i < count {
+		var fc int32 = kidbufV[kmark+(i*3)]
+		var kc int32 = fragment.FrAt(frags, fc, fragment.FfBox())
+		if aspectratio.ArCollapsed(model, kc) == 1 {
+			fragsV[(fc*fragment.FrStride())+fragment.FfInlineSize()] = (port.CellsAt(widest, i) - (BlMargin(BmAt(model, kc, BmMarginInlineStart())) + BlMargin(BmAt(model, kc, BmMarginInlineEnd()))))
+		}
+		i += 1
+	}
+	return 1
 }
 
 func blColLine(frags *port.Cells, kidbuf *port.Cells, model *port.Cells, facts *port.Cells, cands *port.Cells, box int32, kmark int32, ls int32, le int32, gap int32, justify int32, definite int32, content int32, inner int32, eis int32, ebs int32, reverse int32, wrap int32, xoff int32) int32 {
@@ -5181,6 +5243,7 @@ func blFlexCol(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 	// against that DEFINITE size, so `flex-grow` and
 	// `justify-content` have its free space (9.7, 9.5). A wrapping
 	// column is left to its content, as before.
+	blColStruts(cands, frags, model, facts, box, kidbuf, kmark, count, gap, wrap, definite, content)
 	for cpass < 2 {
 		ls = 0
 		xoff = 0
@@ -5188,7 +5251,7 @@ func blFlexCol(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 		nl = 0
 		wfirst = -1
 		for ls < count {
-			var le int32 = blColLineEnd(cands, frags, model, facts, box, kidbuf, kmark, count, ls, gap, wrap, definite, content)
+			var le int32 = blColLineEnd(cands, frags, model, facts, box, kidbuf, kmark, count, ls, gap, wrap, definite, content, 0)
 			var ldef int32 = blColLineDefinite(cands, frags, model, facts, box, kidbuf, kmark, ls, le, wroom, definite, content)
 			var lw int32 = blColLine(frags, kidbuf, model, facts, cands, box, kmark, ls, le, gap, justify, ldef, content, inner, eis, ebs, reverse, wrap, xoff)
 			var lh int32 = blColLineHeight(frags, model, kidbuf, kmark, ls, le, gap)
@@ -5864,6 +5927,153 @@ func blGridOrthoStretch(frags *port.Cells, model *port.Cells, kid int32, f int32
 	return 1
 }
 
+func BlSubRows(model *port.Cells, kb int32) int32 {
+	if BmAt(model, kb, BmGridRowtab()) == -2 {
+		return 1
+	}
+	return 0
+}
+
+func blSubSpan(model *port.Cells, kb int32, kc int32, rows int32, want int32) int32 {
+	// Item `kc`'s row in subgrid `kb` (`want` 0) or its span (1),
+	// clamped into the subgrid's `rows` (9.2).
+	var lr int32 = BlGridCell(model, kb, kc, BmGridRow())
+	var ls int32 = BlGridCell(model, kb, kc, BmGridRows())
+	if lr >= rows {
+		lr = rows - 1
+	}
+	if lr < 0 {
+		lr = 0
+	}
+	if ls < 1 {
+		ls = 1
+	}
+	if (lr + ls) > rows {
+		ls = rows - lr
+	}
+	if want == 0 {
+		return lr
+	}
+	return ls
+}
+
+func blSubContribute(cands *port.Cells, frags *port.Cells, links *port.Cells, model *port.Cells, facts *port.Cells, kb int32, f int32, row int32, rows int32, rgap int32, pass int32) int32 {
+	candsV := cands.V
+	linksV := links.V
+	// Subgrid `kb`'s items (fragment `f`) as the parent's: pass 0 a
+	// one-row item's outer size in its row, pass 1 what a spanning one
+	// still needs on its last.
+	var first int32 = fragment.FrAt(frags, f, fragment.FfFirst())
+	var cnt int32 = fragment.FrAt(frags, f, fragment.FfCount())
+	var j int32 = 0
+	for j < cnt {
+		var cf int32 = linksV[(first+j)*fragment.FlStride()]
+		var kc int32 = fragment.FrAt(frags, cf, fragment.FfBox())
+		if kc >= 0 {
+			if adjoin.AfAt(facts, kc, adjoin.AfFlow()) == 1 {
+				var lr int32 = blSubSpan(model, kb, kc, rows, 0)
+				var ls int32 = blSubSpan(model, kb, kc, rows, 1)
+				var outer int32 = fragment.FrAt(frags, cf, fragment.FfBlockSize()) + (BlMargin(BmAt(model, kc, BmMarginBlockStart())) + BlMargin(BmAt(model, kc, BmMarginBlockEnd())))
+				if lr == 0 {
+					outer += BmAt(model, kb, BmEdgesBlockStart()) + BlMargin(BmAt(model, kb, BmMarginBlockStart()))
+				}
+				if (lr + ls) == rows {
+					outer += BmAt(model, kb, BmEdgesBlockEnd()) + BlMargin(BmAt(model, kb, BmMarginBlockEnd()))
+				}
+				if (pass == 0) && (ls == 1) {
+					if outer > candsV[row+lr] {
+						candsV[row+lr] = outer
+					}
+				}
+				if (pass == 1) && (ls > 1) {
+					var have int32 = rgap * (ls - 1)
+					var q int32 = 0
+					for q < ls {
+						have += candsV[(row+lr)+q]
+						q += 1
+					}
+					if outer > have {
+						var lastrow int32 = ((row + lr) + ls) - 1
+						candsV[lastrow] = (candsV[lastrow] + (outer - have))
+					}
+				}
+			}
+		}
+		j += 1
+	}
+	return 0
+}
+
+func blSubY(model *port.Cells, cands *port.Cells, nrows int32, gtab int32, gexp int32, rgap int32, r int32) int32 {
+	candsV := cands.V
+	// Where the parent's row `r` starts, its content offset included.
+	var y int32 = 0
+	var j int32 = 0
+	for j < r {
+		if blGridRowCollapsed(model, gtab, gexp, j) == 0 {
+			y += rgap
+		}
+		y += candsV[j]
+		j += 1
+	}
+	if r < nrows {
+		y += candsV[nrows+r]
+	}
+	return y
+}
+
+func blSubPlace(frags *port.Cells, links *port.Cells, model *port.Cells, facts *port.Cells, cands *port.Cells, nrows int32, gtab int32, gexp int32, rgap int32, kb int32, f int32, row int32, rows int32) int32 {
+	fragsV := frags.V
+	linksV := links.V
+	candsV := cands.V
+	// Subgrid `kb`'s items (fragment `f`, in rows `row`..) moved onto
+	// the parent's sized rows: each to its area's top, its `align-self`
+	// applied there, a stretched one made as tall as the area.
+	var first int32 = fragment.FrAt(frags, f, fragment.FfFirst())
+	var cnt int32 = fragment.FrAt(frags, f, fragment.FfCount())
+	var base int32 = blSubY(model, cands, nrows, gtab, gexp, rgap, row) + BlMargin(BmAt(model, kb, BmMarginBlockStart()))
+	var j int32 = 0
+	for j < cnt {
+		var cf int32 = linksV[(first+j)*fragment.FlStride()]
+		var kc int32 = fragment.FrAt(frags, cf, fragment.FfBox())
+		if kc >= 0 {
+			if adjoin.AfAt(facts, kc, adjoin.AfFlow()) == 1 {
+				var lr int32 = blSubSpan(model, kb, kc, rows, 0)
+				var ls int32 = blSubSpan(model, kb, kc, rows, 1)
+				var last int32 = ((row + lr) + ls) - 1
+				var rtop int32 = blSubY(model, cands, nrows, gtab, gexp, rgap, row+lr) - base
+				var rbot int32 = (blSubY(model, cands, nrows, gtab, gexp, rgap, last) + candsV[last]) - base
+				var top int32 = BlMargin(BmAt(model, kc, BmMarginBlockStart()))
+				var bot int32 = BlMargin(BmAt(model, kc, BmMarginBlockEnd()))
+				if lr == 0 {
+					rtop = BmAt(model, kb, BmEdgesBlockStart())
+				}
+				if (lr + ls) == rows {
+					rbot -= BmAt(model, kb, BmEdgesBlockEnd()) + BlMargin(BmAt(model, kb, BmMarginBlockEnd()))
+				}
+				var area int32 = rbot - rtop
+				var al int32 = BmAt(model, kc, BmAlignSelf())
+				var y int32 = rtop + top
+				if al == flexcross.CaStretch() {
+					if adjoin.AfAt(facts, kc, adjoin.AfHeightAuto()) == 1 {
+						fragsV[(cf*fragment.FrStride())+fragment.FfBlockSize()] = (area - (top + bot))
+					}
+				}
+				var spare int32 = area - (fragment.FrAt(frags, cf, fragment.FfBlockSize()) + (top + bot))
+				if al == flexcross.CaFlexEnd() {
+					y += spare
+				}
+				if al == flexcross.CaCenter() {
+					y += spare / 2
+				}
+				linksV[((first+j)*fragment.FlStride())+2] = y
+			}
+		}
+		j += 1
+	}
+	return 0
+}
+
 func BlGrid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, room int32, mode int32, dir int32) int32 {
 	var isize int32 = BlInlineSize(model, box, avail, dir)
 	var inner int32 = BlContentAvail(model, box, isize)
@@ -5970,14 +6180,19 @@ func BlGrid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *p
 			var row int32 = blGridStartIn(model, box, kb, r0, gcarry)
 			var rows int32 = (BlGridCell(model, box, kb, BmGridRow()) + BlGridCell(model, box, kb, BmGridRows())) - row
 			var outer int32 = fragment.FrAt(frags, f, fragment.FfBlockSize()) + (BlMargin(BmAt(model, kb, BmMarginBlockStart())) + BlMargin(BmAt(model, kb, BmMarginBlockEnd())))
-			if pass == 0 {
+			var sub int32 = BlSubRows(model, kb)
+			// D1407: a row subgrid's items in its place.
+			if sub == 1 {
+				blSubContribute(cands, frags, links, model, facts, kb, f, row, rows, rgap, pass)
+			}
+			if (pass == 0) && (sub == 0) {
 				if rows == 1 {
 					if outer > port.CellsAt(cands, row) {
 						port.CellsSet(cands, row, outer)
 					}
 				}
 			}
-			if pass == 1 {
+			if (pass == 1) && (sub == 0) {
 				if rows > 1 {
 					var have int32 = rgap * (rows - 1)
 					var j int32 = 0
@@ -6431,6 +6646,21 @@ func BlGrid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *p
 	}
 	if (gsplit < 0) && (gcarry == 0) {
 		blGridRelay(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, ibase, linked, emarkF, emarkL, emarkR, inner, mode, dir)
+	}
+	// D1407: a row subgrid's items onto the rows, in a grid laid out
+	// whole (a fragmented one keeps the subgrid's own placement).
+	if ((r0 == 0) && (stop >= nrows)) && ((gsplit < 0) && (gcarry == 0)) {
+		var sq int32 = 0
+		for sq < linked {
+			var sf int32 = port.CellsAt(kidbuf, ibase+(sq*3))
+			var sk int32 = fragment.FrAt(frags, sf, fragment.FfBox())
+			if BlSubRows(model, sk) == 1 {
+				var srow int32 = BlGridCell(model, box, sk, BmGridRow())
+				var srows int32 = BlGridCell(model, box, sk, BmGridRows())
+				blSubPlace(frags, links, model, facts, cands, nrows, gtab, gexp, rgap, sk, sf, srow, srows)
+			}
+			sq += 1
+		}
 	}
 	port.CellsDrop(kidbuf, ibase+(linked*3))
 	// THE CONTENT IS THE WINDOW'S ROWS and the gaps between them;

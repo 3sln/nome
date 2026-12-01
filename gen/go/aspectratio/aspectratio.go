@@ -99,6 +99,36 @@ func ArCollapsed(model *port.Cells, box int32) int32 {
 	return 0
 }
 
+func arStrutLimit() int32 {
+	return 4000000
+}
+
+func ArSetStrutWidth(model *port.Cells, box int32, w int32) int32 {
+	modelV := model.V
+	var at int32 = (box * tabledata.TdModelStride()) + 66
+	var v int32 = w
+	if (box < 0) || (at >= int32(len(modelV))) {
+		return 0
+	}
+	if v < 0 {
+		v = 0
+	}
+	if v > arStrutLimit() {
+		v = arStrutLimit()
+	}
+	modelV[at] = ((modelV[at] & 511) + ((v + 1) * 512))
+	return 1
+}
+
+func ArStrutWidth(model *port.Cells, box int32) int32 {
+	// The first layout's width, or nought where there was none.
+	var raw int32 = arRawFlags(model, box)
+	if raw < 512 {
+		return 0
+	}
+	return (raw / 512) - 1
+}
+
 func ArContentMin(model *port.Cells, box int32) int32 {
 	if (ArFlags(model, box) & 5) == 5 {
 		return 1

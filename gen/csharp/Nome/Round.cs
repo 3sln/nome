@@ -2458,6 +2458,53 @@ public static class Round {
         }
         return lines;
     }
+    internal static int RdFlexRestart(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells items, nome.Port.Cells target, nome.Port.Cells frozen, nome.Port.Cells viol, nome.Port.Cells fitems, nome.Port.Cells flines, nome.Port.Cells lineitems, int b, int width) {
+        // D1407: css-flexbox-1 9.4 step 10's RESTART for a row's collapsed
+        // items. The lines are resolved once with every item visible; each
+        // collapsed item's row in `items` then becomes a strut -- no base,
+        // hypothetical size, factors, clamps or edges -- for the caller's
+        // second resolve, and the width the first gave it goes in
+        // `bm-flex-strut`, where the second resolve's nought is put back
+        // (`rd-flex-strut-widths`): laid out at that width, its cross size
+        // is its own in the first layout, which holds its line open, while
+        // `bl-flex-row` gives it no room along the line.
+        RdFlexLines(model, boxes, kids, facts, items, target, frozen, viol, fitems, flines, lineitems, b, width);
+        int n = Flexline.FxCount(items);
+        int i = 0;
+        while (i < n) {
+            int kid = RdFlexKid(boxes, kids, facts, b, i);
+            if ((kid >= 0) && (Aspectratio.ArCollapsed(model, kid) == 1)) {
+                int c = 0;
+                if (Blocklayout.BmOrthoMode(model, kid) < 0) {
+                    int firstWidth = Blocklayout.BmAt(model, kid, Blocklayout.BmInlineSize());
+                    Aspectratio.ArSetStrutWidth(model, kid, firstWidth);
+                }
+                while (c < 7) {
+                    nome.Port.CellsSet(items, (i * 7) + c, 0);
+                    c += 1;
+                }
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    internal static int RdFlexStrutWidths(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, int b) {
+        // D1407: each collapsed row item's width from the first layout
+        // (`rd-flex-restart`), over the strut's nought.
+        int count = Boxtree.BxAt(boxes, b, Boxtree.BfCount());
+        int k = 0;
+        while (k < count) {
+            int kid = Boxtree.BxKid(boxes, kids, b, k);
+            if ((Adjoin.AfAt(facts, kid, Adjoin.AfFlow()) == 1) && (Aspectratio.ArCollapsed(model, kid) == 1)) {
+                if (Blocklayout.BmOrthoMode(model, kid) < 0) {
+                    int strutWidth = Aspectratio.ArStrutWidth(model, kid);
+                    nome.Port.CellsSet(model, (kid * Blocklayout.BmStride()) + Blocklayout.BmInlineSize(), strutWidth);
+                }
+            }
+            k += 1;
+        }
+        return 0;
+    }
     internal static int RdIsStretch(nome.Port.Cells model, int kid) {
         // §9.4 step 11: stretched only when NEITHER cross-axis margin is
         // `auto` (CD18) -- in a column those are the inline margins; an
@@ -2642,6 +2689,7 @@ public static class Round {
                 if (Blocklayout.BmAt(model, b, Blocklayout.BmFlexDir()) < 2) {
                     int count = Boxtree.BxAt(boxes, b, Boxtree.BfCount());
                     int got = 0;
+                    int struts = 0;
                     int k = 0;
                     int stretchCross = Sizing.SzAuto();
                     if ((Adjoin.AfAt(facts, b, Adjoin.AfHeightAuto()) == 0) && (Blocklayout.BmAt(model, b, Blocklayout.BmFlexWrap()) == 0)) {
@@ -2738,25 +2786,16 @@ public static class Round {
                                 hyp = lo;
                             }
                             // B24: A COLLAPSED ITEM IS A STRUT (css-flexbox-1
-                            // 4.4): no main size, nothing to flex, and no
-                            // edges in the line's sums; its cross size still
-                            // holds the line open.
+                            // 4.4) -- after a first layout with it visible
+                            // (D1407, `rd-flex-restart`), so it is pushed as
+                            // any item here.
                             if (Aspectratio.ArCollapsed(model, kid) == 1) {
-                                @base = 0;
-                                hyp = 0;
-                                lo = 0;
-                                hi = 0;
-                                edges = 0;
+                                struts += 1;
                             }
                             nome.Port.CellsPush(items, @base);
                             nome.Port.CellsPush(items, hyp);
-                            if (Aspectratio.ArCollapsed(model, kid) == 1) {
-                                nome.Port.CellsPush(items, 0);
-                                nome.Port.CellsPush(items, 0);
-                            } else {
-                                nome.Port.CellsPush(items, Blocklayout.BmAt(model, kid, Blocklayout.BmFlexGrow()));
-                                nome.Port.CellsPush(items, Blocklayout.BmAt(model, kid, Blocklayout.BmFlexShrink()));
-                            }
+                            nome.Port.CellsPush(items, Blocklayout.BmAt(model, kid, Blocklayout.BmFlexGrow()));
+                            nome.Port.CellsPush(items, Blocklayout.BmAt(model, kid, Blocklayout.BmFlexShrink()));
                             nome.Port.CellsPush(items, lo);
                             nome.Port.CellsPush(items, hi);
                             nome.Port.CellsPush(items, edges);
@@ -2764,8 +2803,14 @@ public static class Round {
                         }
                         k += 1;
                     }
+                    if (struts > 0) {
+                        RdFlexRestart(model, boxes, kids, facts, items, target, frozen, viol, fitems, flines, lineitems, b, nome.Port.CellsAt(widths, b));
+                    }
                     if (got > 0) {
                         RdFlexLines(model, boxes, kids, facts, items, target, frozen, viol, fitems, flines, lineitems, b, nome.Port.CellsAt(widths, b));
+                        if (struts > 0) {
+                            RdFlexStrutWidths(model, boxes, kids, facts, b);
+                        }
                         RdRefreshUnder(model, boxes, kids, widths, b, dir);
                         wrote += 1;
                     }
@@ -3034,6 +3079,17 @@ public static class Round {
             return 0;
         }
         if (Gridtemplate.TgHas(gridcols, Gridtemplate.TgSubgridKey(kid)) > 0) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int RdRowSubgrid(nome.Port.Cells gridcols, nome.Port.Cells boxes, int kid) {
+        // D1407: is `kid` a grid whose ROWS are `subgrid`? Asked by its
+        // parent grid, as `rd-col-subgrid` is.
+        if (Boxtree.BxAt(boxes, kid, Boxtree.BfInner()) != Display.ItGrid()) {
+            return 0;
+        }
+        if (Gridtemplate.TgHas(gridcols, -7000000 - kid) > 0) {
             return 1;
         }
         return 0;
@@ -3393,6 +3449,11 @@ public static class Round {
                         int edge = (Blocklayout.BmAt(model, kid, Blocklayout.BmEdgesInlineStart()) + Blocklayout.BmAt(model, kid, Blocklayout.BmEdgesInlineEnd())) + (Blocklayout.BlMargin(Blocklayout.BmAt(model, kid, Blocklayout.BmMarginInlineStart())) + Blocklayout.BlMargin(Blocklayout.BmAt(model, kid, Blocklayout.BmMarginInlineEnd())));
                         int lo = Blocklayout.BlInAt(intr, kid, Blocklayout.BlInMin());
                         int hi = Blocklayout.BlInAt(intr, kid, Blocklayout.BlInMax());
+                        // D1407: a row subgrid's rows are this grid's
+                        // (`bl-sub-rows`): no row table of its own.
+                        if (RdRowSubgrid(gridcols, boxes, kid) == 1) {
+                            Modelmeta.MmSetBaseAt(model, (kid * Blocklayout.BmStride()) + Blocklayout.BmGridRowtab(), -2);
+                        }
                         // A PERCENTAGE WIDTH IS CYCLIC HERE (D1234,
                         // css-sizing-3 5.2.1c): it is the area's, which
                         // these tracks are about to decide, so the item
@@ -3586,7 +3647,7 @@ public static class Round {
                     // `grid-auto-rows`, the host's under `-1000000 - b`
                     // -- four cells, `auto` with none -- so a table
                     // exists for a grid with either.
-                    if ((nr + ar) > 0) {
+                    if (((nr + ar) > 0) && (Blocklayout.BmAt(model, b, Blocklayout.BmGridRowtab()) != -2)) {
                         int hgt = 0;
                         int how = Gridtrack.GtUnderMax();
                         int rc = 0;

@@ -4164,3 +4164,44 @@ func UtAnyImagePlain(t []byte, rows *port.Cells) int32 {
 	}
 	return 1
 }
+
+func UtMixedMark() int32 {
+	return 255
+}
+
+func UtMagicLen() int32 {
+	return 11
+}
+
+func UtMagicAt(i int32) int32 {
+	// Byte `i` of `0.0001234px`.
+	if i == 0 {
+		return 48
+	}
+	if i == 1 {
+		return 46
+	}
+	if i < 5 {
+		return 48
+	}
+	if i < 9 {
+		return 44 + i
+	}
+	if i == 9 {
+		return 112
+	}
+	return 120
+}
+
+func UtMixedAt(t []byte, rows *port.Cells, i int32) int32 {
+	rowsV := rows.V
+	// Where row `i`'s suffix starts, or -1 for a row with none.
+	var end int32 = rowsV[i] + rowsV[i+1]
+	if end >= port.BlobLen(t) {
+		return -1
+	}
+	if port.BlobU8(t, end) != UtMixedMark() {
+		return -1
+	}
+	return end
+}

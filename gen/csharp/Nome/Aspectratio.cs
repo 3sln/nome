@@ -79,6 +79,32 @@ public static class Aspectratio {
         }
         return 0;
     }
+    internal static int ArStrutLimit() {
+        return 4000000;
+    }
+    public static int ArSetStrutWidth(nome.Port.Cells model, int box, int w) {
+        int at = (box * Tabledata.TdModelStride()) + 66;
+        int v = w;
+        if ((box < 0) || (at >= nome.Port.CellsLen(model))) {
+            return 0;
+        }
+        if (v < 0) {
+            v = 0;
+        }
+        if (v > ArStrutLimit()) {
+            v = ArStrutLimit();
+        }
+        nome.Port.CellsSet(model, at, (nome.Port.CellsAt(model, at) & 511) + ((v + 1) * 512));
+        return 1;
+    }
+    public static int ArStrutWidth(nome.Port.Cells model, int box) {
+        // The first layout's width, or nought where there was none.
+        int raw = ArRawFlags(model, box);
+        if (raw < 512) {
+            return 0;
+        }
+        return (raw / 512) - 1;
+    }
     public static int ArContentMin(nome.Port.Cells model, int box) {
         if ((ArFlags(model, box) & 5) == 5) {
             return 1;

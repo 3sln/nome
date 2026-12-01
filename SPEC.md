@@ -953,18 +953,30 @@ This stage owns:
   items at them), the subgrid itself contributing nothing; its columns are then
   the parent's sized tracks over its span. Names declared on the subgrid's
   own lines (`subgrid [a] [b]`, §9.1's `<line-name-list>`, B24 D1400) name
-  its lines from line 1 for its own items' placement; a `repeat()` of names,
-  `subgrid` rows and the parent's names carried into the subgrid (§9.4) are
-  not implemented.
+  its lines from line 1 for its own items' placement; a `repeat()` of names
+  and the parent's names carried into the subgrid (§9.4) are not
+  implemented. **A row subgrid (D1407)** -- `grid-template-rows: subgrid` --
+  is laid out with its items in its own rows, and then its parent takes each
+  of those items as one of its own in the subgrid's row plus the item's (the
+  subgrid's block-axis margin, border and padding an extra margin on the
+  items at either end) when it sizes its rows, the subgrid contributing
+  nothing itself, and moves each item onto the sized rows, aligned and
+  stretched in its area there (an item's content does not depend on its
+  row's height, so it is not laid out again). Its gaps are the parent's. A
+  grid fragmented across pages keeps the subgrid's own placement inside it.
 
   **`visibility: collapse` on a flex item (css-flexbox-1 4.4, B24 D1394 and
   D1400)** makes it a strut: in a row it has no main size, edges or flex
   factors and its own cross size still holds its line; in a column it has no
   height, block margins or share of the free space and its width still
-  counts across. The strut is the item's own cross size, not its line's from
-  a first layout (§9.4 step 10's restart is not run), which differs from the
-  specification only where the other items' cross sizes change once the
-  collapsed one leaves its room.
+  counts across. §9.4 step 10's RESTART (D1407): the lines are collected once
+  with every collapsed item visible, then again with the struts. In a row
+  the strut is laid out at the width the first layout gave it, so its cross
+  size is its own there; the other items' cross sizes are the second
+  layout's, which differs from the specification only where one of them in
+  the strut's first line was taller than it in the first layout and shorter
+  in the second. In a wrapping column the strut is as wide as the line it
+  was on in the first layout (its widest outer width).
 
   An anonymous item is
   `flex: 0 1 auto` and resolves `align-self`/`justify-self: auto` against its
@@ -5215,8 +5227,13 @@ declaration at that WRITER (D1038). That holds for a lone `var()` and for a
 value whose every `var()` is such a property with one writer and whose own
 tokens hold no unit a writer changes (`em`, `ex`, `ch`, `cap`, `ic`, `lh`,
 the `cq*` units) -- `calc(var(--w) * 2 + 10px)`. A value that mixes the two,
-`calc(var(--w) + 1em)`, or two writers, keeps its own writer: one value has
-one length context here, so its `var(--w)` is resolved in the reader's font.
+`calc(var(--w) + 1em)`, has two length contexts (D1407): each substituted
+`var()` is evaluated at the custom property's writer -- its percentage, for a
+`<length-percentage>`, left to the reader's basis -- and the rest at the
+declaration's own writer, for the used lengths (`nome.usedlen`'s slots: the
+box sizes, margins, padding, insets, gaps, spacing, line height and the
+like); another reader of that value takes it at the declaration's writer.
+A value whose `var()`s have two different writers keeps its own writer.
 
 ### 12.2 No specification, but needed — prefixed AND flagged
 

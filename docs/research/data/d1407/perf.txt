@@ -1,0 +1,5 @@
+40 small docs: before min/median 1.101/1.144 -> after 1.112/1.181 (CPU s; load 22.2)
+book 12: before min/median 0.733/0.757 -> after 0.724/0.763 (CPU s; load 22.2)
+40 small docs: before min/median 1.117/1.142 -> after 1.133/1.144 (CPU s; load 22.7)
+book 12: before min/median 0.720/0.778 -> after 0.727/0.759 (CPU s; load 22.7)
+# Go drivers main 078fe358 vs the D1407 tree, five alternating rounds each run, child CPU seconds, two runs at load ~22; noise.

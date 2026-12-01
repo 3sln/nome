@@ -4076,12 +4076,16 @@
                           ^I32 kb (fr-at frags f (ff-box))
                           ^I32 ms (bm-at model kb (bm-margin-inline-start))
                           ^I32 me (bm-at model kb (bm-margin-inline-end))]
+                      (comment "D1407: a strut, laid out at its first")
+                      (comment "layout's width for its cross size, takes no")
+                      (comment "room along the line.")
                       (if (== (bm-at model kb (bm-flex-line)) ln)
-                        (do (cells-push cands (+ (fr-at frags f (ff-inline-size))
-                                                 (+ (bl-margin ms) (bl-margin me))))
-                            (cells-push cands (sz-is-auto ms))
-                            (cells-push cands (sz-is-auto me))
-                            (set on (+ on 1)))))
+                        (let [^I32 shown (- 1 (ar-collapsed model kb))]
+                          (cells-push cands (* shown (+ (fr-at frags f (ff-inline-size))
+                                                        (+ (bl-margin ms) (bl-margin me)))))
+                          (cells-push cands (* shown (sz-is-auto ms)))
+                          (cells-push cands (* shown (sz-is-auto me)))
+                          (set on (+ on 1)))))
                     (set a (+ a 1))))
               (let [^:mut ^I32 line inner
                     ^:mut ^I32 idx 0
@@ -4092,8 +4096,9 @@
                   (do (let [^I32 fm (cells-at kidbuf (+ kmark (* j 3)))
                             ^I32 km (fr-at frags fm (ff-box))]
                         (if (== (bm-at model km (bm-flex-line)) ln)
-                          (let [^I32 lead (bl-margin (bm-at model km
-                                                            (bm-margin-inline-start)))
+                          (let [^I32 lead (* (bl-margin (bm-at model km
+                                                               (bm-margin-inline-start)))
+                                             (- 1 (ar-collapsed model km)))
                                 ^I32 rel (+ (mn-box cands line justify idx)
                                             (+ lead (* gap idx)))
                                 ^:mut ^I32 at (+ eis rel)]
@@ -4537,7 +4542,7 @@
     (comment "along the block axis too: no main size, nothing to flex, no")
     (comment "edges or margins in the line's sums; its width still counts")
     (comment "across.")
-    (if (== (ar-collapsed model kb) 1)
+    (if (and (== (ar-collapsed model kb) 1) (!= push 2))
       (do (if (== push 1)
             (let [^:mut ^I32 z 0]
               (while (< z 7)
@@ -4566,7 +4571,7 @@
 (defn ^I32 bl-col-line-end [^:mut ^Cells cands ^Cells frags ^Cells model
                             ^Cells facts ^I32 box ^Cells kidbuf ^I32 kmark
                             ^I32 count ^I32 ls ^I32 gap ^I32 wrap
-                            ^I32 definite ^I32 content]
+                            ^I32 definite ^I32 content ^I32 shown]
   (comment "Where the line starting at item `ls` ends (D972): every item when")
   (comment "the column does not wrap or has no height to wrap in, and")
   (comment "otherwise the first item whose hypothetical outer height, with")
@@ -4575,7 +4580,7 @@
         ^:mut ^I32 acc 0]
     (while (< at count)
       (let [^I32 o (bl-col-item cands frags model facts box
-                                (cells-at kidbuf (+ kmark (* at 3))) 0)
+                                (cells-at kidbuf (+ kmark (* at 3))) shown)
             ^:mut ^I32 add o]
         (if (> at ls)
           (set add (+ o gap)))
@@ -4618,6 +4623,57 @@
             (set sum (+ sum gap)))
           (set at (+ at 1))))
     (return sum)))
+
+(defn ^I32 bl-col-struts [^:mut ^Cells cands ^:mut ^Cells frags ^Cells model
+                          ^Cells facts ^I32 box ^Cells kidbuf ^I32 kmark
+                          ^I32 count ^I32 gap ^I32 wrap ^I32 definite
+                          ^I32 content]
+  (comment "D1407: css-flexbox-1 9.4 step 10's RESTART in a wrapping column.")
+  (comment "The lines are collected once with every collapsed item visible")
+  (comment "(`bl-col-item`'s `push` 2), and each one's strut is the cross size")
+  (comment "of the line it was on -- its widest outer width -- which becomes")
+  (comment "its fragment's width before the lines are laid out again, so it")
+  (comment "holds the line the strut is on that wide. A column that does not")
+  (comment "wrap is one line as wide as the container either way.")
+  (if (or (== wrap 0) (== definite 0)) (return 0))
+  (let [^:mut ^I32 any 0
+        ^:mut ^I32 i 0]
+    (while (< i count)
+      (do (if (== (ar-collapsed model (fr-at frags (cells-at kidbuf (+ kmark (* i 3))) (ff-box))) 1)
+            (set any 1))
+          (set i (+ i 1))))
+    (if (== any 0) (return 0))
+    (let [^Cells widest (new-cells)
+          ^:mut ^I32 ls 0]
+      (while (< ls count)
+        (let [^I32 le (bl-col-line-end cands frags model facts box kidbuf kmark
+                                       count ls gap wrap definite content 2)
+              ^:mut ^I32 w 0
+              ^:mut ^I32 c ls]
+          (while (< c le)
+            (do (let [^I32 fc (cells-at kidbuf (+ kmark (* c 3)))
+                      ^I32 kc (fr-at frags fc (ff-box))
+                      ^I32 o (+ (fr-at frags fc (ff-inline-size))
+                                (+ (bl-margin (bm-at model kc (bm-margin-inline-start)))
+                                   (bl-margin (bm-at model kc (bm-margin-inline-end)))))]
+                  (if (> o w) (set w o)))
+                (set c (+ c 1))))
+          (set c ls)
+          (while (< c le)
+            (do (cells-push widest w)
+                (set c (+ c 1))))
+          (set ls le)))
+      (set i 0)
+      (while (< i count)
+        (do (let [^I32 fc (cells-at kidbuf (+ kmark (* i 3)))
+                  ^I32 kc (fr-at frags fc (ff-box))]
+              (if (== (ar-collapsed model kc) 1)
+                (cells-set frags (+ (* fc (fr-stride)) (ff-inline-size))
+                           (- (cells-at widest i)
+                              (+ (bl-margin (bm-at model kc (bm-margin-inline-start)))
+                                 (bl-margin (bm-at model kc (bm-margin-inline-end))))))))
+            (set i (+ i 1)))))
+    (return 1)))
 
 (defn ^I32 bl-col-line [^:mut ^Cells frags ^:mut ^Cells kidbuf ^Cells model
                         ^Cells facts ^:mut ^Cells cands ^I32 box ^I32 kmark
@@ -5159,11 +5215,13 @@
       (comment "against that DEFINITE size, so `flex-grow` and")
       (comment "`justify-content` have its free space (9.7, 9.5). A wrapping")
       (comment "column is left to its content, as before.")
+      (bl-col-struts cands frags model facts box kidbuf kmark count gap wrap
+                     definite content)
       (while (< cpass 2)
         (do (set ls 0) (set xoff 0) (set tallest 0) (set nl 0) (set wfirst -1)
             (while (< ls count)
               (let [^I32 le (bl-col-line-end cands frags model facts box kidbuf kmark
-                                             count ls gap wrap definite content)
+                                             count ls gap wrap definite content 0)
                     ^I32 ldef (bl-col-line-definite cands frags model facts box
                                                     kidbuf kmark ls le wroom
                                                     definite content)
@@ -5827,6 +5885,135 @@
         (cells-set frags (+ (* f (fr-stride)) (ff-inline-size)) fill))))
   (return 1))
 
+;; D1407: SUBGRID ROWS (css-grid-2 9). A grid item whose
+;; `grid-template-rows` is `subgrid` (`rd-grid-widths` marks its row table
+;; -2, `bl-sub-rows`) has no rows of its own: they are the parent's over its
+;; span. It is laid out as any item -- its own rows sized from its own items
+;; -- and then the parent takes each of its items as one of its own, in the
+;; subgrid's row plus that item's, with the subgrid's margin, border and
+;; padding an extra margin at either end (9.3, `bl-sub-contribute`), sizes
+;; its rows, and moves each of those items onto them (`bl-sub-place`). An
+;; item's content does not depend on its row's height -- the same reason a
+;; stretched grid item is not laid out again -- so a moved item keeps its
+;; fragment. The gaps are the parent's; a subgrid's own `row-gap` is not
+;; read.
+(defn ^:pub ^I32 bl-sub-rows [^Cells model ^I32 kb]
+  (if (== (bm-at model kb (bm-grid-rowtab)) -2) (return 1))
+  (return 0))
+
+(defn ^I32 bl-sub-span [^Cells model ^I32 kb ^I32 kc ^I32 rows ^I32 want]
+  (comment "Item `kc`'s row in subgrid `kb` (`want` 0) or its span (1),")
+  (comment "clamped into the subgrid's `rows` (9.2).")
+  (let [^:mut ^I32 lr (bl-grid-cell model kb kc (bm-grid-row))
+        ^:mut ^I32 ls (bl-grid-cell model kb kc (bm-grid-rows))]
+    (if (>= lr rows) (set lr (- rows 1)))
+    (if (< lr 0) (set lr 0))
+    (if (< ls 1) (set ls 1))
+    (if (> (+ lr ls) rows) (set ls (- rows lr)))
+    (if (== want 0) (return lr))
+    (return ls)))
+
+(defn ^I32 bl-sub-contribute [^:mut ^Cells cands ^Cells frags ^Cells links
+                              ^Cells model ^Cells facts ^I32 kb ^I32 f ^I32 row
+                              ^I32 rows ^I32 rgap ^I32 pass]
+  (comment "Subgrid `kb`'s items (fragment `f`) as the parent's: pass 0 a")
+  (comment "one-row item's outer size in its row, pass 1 what a spanning one")
+  (comment "still needs on its last.")
+  (let [^I32 first (fr-at frags f (ff-first))
+        ^I32 cnt (fr-at frags f (ff-count))
+        ^:mut ^I32 j 0]
+    (while (< j cnt)
+      (do (let [^I32 cf (cells-at links (* (+ first j) (fl-stride)))
+                ^I32 kc (fr-at frags cf (ff-box))]
+            (if (>= kc 0)
+              (if (== (af-at facts kc (af-flow)) 1)
+                (let [^I32 lr (bl-sub-span model kb kc rows 0)
+                      ^I32 ls (bl-sub-span model kb kc rows 1)
+                      ^:mut ^I32 outer (+ (fr-at frags cf (ff-block-size))
+                                          (+ (bl-margin (bm-at model kc (bm-margin-block-start)))
+                                             (bl-margin (bm-at model kc (bm-margin-block-end)))))]
+                  (if (== lr 0)
+                    (set outer (+ outer (+ (bm-at model kb (bm-edges-block-start))
+                                           (bl-margin (bm-at model kb (bm-margin-block-start)))))))
+                  (if (== (+ lr ls) rows)
+                    (set outer (+ outer (+ (bm-at model kb (bm-edges-block-end))
+                                           (bl-margin (bm-at model kb (bm-margin-block-end)))))))
+                  (if (and (== pass 0) (== ls 1))
+                    (if (> outer (cells-at cands (+ row lr)))
+                      (cells-set cands (+ row lr) outer)))
+                  (if (and (== pass 1) (> ls 1))
+                    (let [^:mut ^I32 have (* rgap (- ls 1))
+                          ^:mut ^I32 q 0]
+                      (while (< q ls)
+                        (do (set have (+ have (cells-at cands (+ (+ row lr) q))))
+                            (set q (+ q 1))))
+                      (if (> outer have)
+                        (let [^I32 lastrow (- (+ (+ row lr) ls) 1)]
+                          (cells-set cands lastrow
+                                     (+ (cells-at cands lastrow) (- outer have)))))))))))
+          (set j (+ j 1))))
+    (return 0)))
+
+(defn ^I32 bl-sub-y [^Cells model ^Cells cands ^I32 nrows ^I32 gtab ^I32 gexp
+                     ^I32 rgap ^I32 r]
+  (comment "Where the parent's row `r` starts, its content offset included.")
+  (let [^:mut ^I32 y 0
+        ^:mut ^I32 j 0]
+    (while (< j r)
+      (do (if (== (bl-grid-row-collapsed model gtab gexp j) 0)
+            (set y (+ y rgap)))
+          (set y (+ y (cells-at cands j)))
+          (set j (+ j 1))))
+    (if (< r nrows)
+      (set y (+ y (cells-at cands (+ nrows r)))))
+    (return y)))
+
+(defn ^I32 bl-sub-place [^:mut ^Cells frags ^:mut ^Cells links ^Cells model
+                         ^Cells facts ^Cells cands ^I32 nrows ^I32 gtab
+                         ^I32 gexp ^I32 rgap ^I32 kb ^I32 f ^I32 row ^I32 rows]
+  (comment "Subgrid `kb`'s items (fragment `f`, in rows `row`..) moved onto")
+  (comment "the parent's sized rows: each to its area's top, its `align-self`")
+  (comment "applied there, a stretched one made as tall as the area.")
+  (let [^I32 first (fr-at frags f (ff-first))
+        ^I32 cnt (fr-at frags f (ff-count))
+        ^I32 base (+ (bl-sub-y model cands nrows gtab gexp rgap row)
+                     (bl-margin (bm-at model kb (bm-margin-block-start))))
+        ^:mut ^I32 j 0]
+    (while (< j cnt)
+      (do (let [^I32 cf (cells-at links (* (+ first j) (fl-stride)))
+                ^I32 kc (fr-at frags cf (ff-box))]
+            (if (>= kc 0)
+              (if (== (af-at facts kc (af-flow)) 1)
+                (let [^I32 lr (bl-sub-span model kb kc rows 0)
+                      ^I32 ls (bl-sub-span model kb kc rows 1)
+                      ^I32 last (- (+ (+ row lr) ls) 1)
+                      ^:mut ^I32 rtop (- (bl-sub-y model cands nrows gtab gexp rgap (+ row lr)) base)
+                      ^:mut ^I32 rbot (- (+ (bl-sub-y model cands nrows gtab gexp rgap last)
+                                            (cells-at cands last))
+                                         base)
+                      ^I32 top (bl-margin (bm-at model kc (bm-margin-block-start)))
+                      ^I32 bot (bl-margin (bm-at model kc (bm-margin-block-end)))]
+                  (if (== lr 0)
+                    (set rtop (bm-at model kb (bm-edges-block-start))))
+                  (if (== (+ lr ls) rows)
+                    (set rbot (- rbot (+ (bm-at model kb (bm-edges-block-end))
+                                         (bl-margin (bm-at model kb (bm-margin-block-end)))))))
+                  (let [^I32 area (- rbot rtop)
+                        ^I32 al (bm-at model kc (bm-align-self))
+                        ^:mut ^I32 y (+ rtop top)]
+                    (if (== al (ca-stretch))
+                      (if (== (af-at facts kc (af-height-auto)) 1)
+                        (cells-set frags (+ (* cf (fr-stride)) (ff-block-size))
+                                   (- area (+ top bot)))))
+                    (let [^I32 spare (- area (+ (fr-at frags cf (ff-block-size)) (+ top bot)))]
+                      (if (== al (ca-flex-end))
+                        (set y (+ y spare)))
+                      (if (== al (ca-center))
+                        (set y (+ y (quot spare 2)))))
+                    (cells-set links (+ (* (+ first j) (fl-stride)) 2) y))))))
+          (set j (+ j 1))))
+    (return 0)))
+
 (defn ^:pub ^I32 bl-grid [^:mut ^Cells frags ^:mut ^Cells links
                     ^:mut ^Cells results ^:mut ^Cells struts
                     ^:mut ^Cells kidbuf
@@ -5940,12 +6127,17 @@
                                        row)
                           ^I32 outer (+ (fr-at frags f (ff-block-size))
                                         (+ (bl-margin (bm-at model kb (bm-margin-block-start)))
-                                           (bl-margin (bm-at model kb (bm-margin-block-end)))))]
-                      (if (== pass 0)
+                                           (bl-margin (bm-at model kb (bm-margin-block-end)))))
+                          ^I32 sub (bl-sub-rows model kb)]
+                      (comment "D1407: a row subgrid's items in its place.")
+                      (if (== sub 1)
+                        (bl-sub-contribute cands frags links model facts kb f row rows
+                                           rgap pass))
+                      (if (and (== pass 0) (== sub 0))
                         (if (== rows 1)
                           (if (> outer (cells-at cands row))
                             (cells-set cands row outer))))
-                      (if (== pass 1)
+                      (if (and (== pass 1) (== sub 0))
                         (if (> rows 1)
                           (let [^:mut ^I32 have (* rgap (- rows 1))
                                 ^:mut ^I32 j 0]
@@ -6341,6 +6533,19 @@
       (bl-grid-relay frags links results struts kidbuf boxes kids facts cands model
                      flts brk lines tokens intr heights ibase linked emark-f emark-l
                      emark-r inner mode dir))
+    (comment "D1407: a row subgrid's items onto the rows, in a grid laid out")
+    (comment "whole (a fragmented one keeps the subgrid's own placement).")
+    (if (and (and (== r0 0) (>= stop nrows)) (and (< gsplit 0) (== gcarry 0)))
+      (let [^:mut ^I32 sq 0]
+        (while (< sq linked)
+          (do (let [^I32 sf (cells-at kidbuf (+ ibase (* sq 3)))
+                    ^I32 sk (fr-at frags sf (ff-box))]
+                (if (== (bl-sub-rows model sk) 1)
+                  (let [^I32 srow (bl-grid-cell model box sk (bm-grid-row))
+                        ^I32 srows (bl-grid-cell model box sk (bm-grid-rows))]
+                    (bl-sub-place frags links model facts cands nrows gtab gexp rgap
+                                  sk sf srow srows))))
+              (set sq (+ sq 1))))))
     (cells-drop kidbuf (+ ibase (* linked 3)))
     (comment "THE CONTENT IS THE WINDOW'S ROWS and the gaps between them;")
     (comment "a definite height is the whole grid's, so only an unbroken")

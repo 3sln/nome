@@ -3729,10 +3729,14 @@ public final class Blocklayout {
                 int kb = Fragment.frAt(frags, f, Fragment.ffBox());
                 int ms = bmAt(model, kb, bmMarginInlineStart());
                 int me = bmAt(model, kb, bmMarginInlineEnd());
+                // D1407: a strut, laid out at its first
+                // layout's width for its cross size, takes no
+                // room along the line.
                 if (bmAt(model, kb, bmFlexLine()) == ln) {
-                    nome.Port.cellsPush(cands, Fragment.frAt(frags, f, Fragment.ffInlineSize()) + (blMargin(ms) + blMargin(me)));
-                    nome.Port.cellsPush(cands, Sizing.szIsAuto(ms));
-                    nome.Port.cellsPush(cands, Sizing.szIsAuto(me));
+                    int shown = 1 - Aspectratio.arCollapsed(model, kb);
+                    nome.Port.cellsPush(cands, shown * (Fragment.frAt(frags, f, Fragment.ffInlineSize()) + (blMargin(ms) + blMargin(me))));
+                    nome.Port.cellsPush(cands, shown * Sizing.szIsAuto(ms));
+                    nome.Port.cellsPush(cands, shown * Sizing.szIsAuto(me));
                     on += 1;
                 }
                 a += 1;
@@ -3747,7 +3751,7 @@ public final class Blocklayout {
                 int fm = nome.Port.cellsAt(kidbuf, kmark + (j * 3));
                 int km = Fragment.frAt(frags, fm, Fragment.ffBox());
                 if (bmAt(model, km, bmFlexLine()) == ln) {
-                    int lead = blMargin(bmAt(model, km, bmMarginInlineStart()));
+                    int lead = blMargin(bmAt(model, km, bmMarginInlineStart())) * (1 - Aspectratio.arCollapsed(model, km));
                     int rel = Flexmain.mnBox(cands, line, justify, idx) + (lead + (gap * idx));
                     int at = eis + rel;
                     // `row-reverse` (D948) MIRRORS THE LINE:
@@ -4194,7 +4198,7 @@ public final class Blocklayout {
         // along the block axis too: no main size, nothing to flex, no
         // edges or margins in the line's sums; its width still counts
         // across.
-        if (Aspectratio.arCollapsed(model, kb) == 1) {
+        if ((Aspectratio.arCollapsed(model, kb) == 1) && (push != 2)) {
             if (push == 1) {
                 int z = 0;
                 while (z < 7) {
@@ -4223,7 +4227,7 @@ public final class Blocklayout {
         }
         return Fragment.frAt(frags, f, Fragment.ffBlockSize()) + (blMargin(bmAt(model, kb, bmMarginBlockStart())) + blMargin(bmAt(model, kb, bmMarginBlockEnd())));
     }
-    public static int blColLineEnd(nome.Port.Cells cands, nome.Port.Cells frags, nome.Port.Cells model, nome.Port.Cells facts, int box, nome.Port.Cells kidbuf, int kmark, int count, int ls, int gap, int wrap, int definite, int content) {
+    public static int blColLineEnd(nome.Port.Cells cands, nome.Port.Cells frags, nome.Port.Cells model, nome.Port.Cells facts, int box, nome.Port.Cells kidbuf, int kmark, int count, int ls, int gap, int wrap, int definite, int content, int shown) {
         // Where the line starting at item `ls` ends (D972): every item when
         // the column does not wrap or has no height to wrap in, and
         // otherwise the first item whose hypothetical outer height, with
@@ -4231,7 +4235,7 @@ public final class Blocklayout {
         int at = ls;
         int acc = 0;
         while (at < count) {
-            int o = blColItem(cands, frags, model, facts, box, nome.Port.cellsAt(kidbuf, kmark + (at * 3)), 0);
+            int o = blColItem(cands, frags, model, facts, box, nome.Port.cellsAt(kidbuf, kmark + (at * 3)), shown);
             int add = o;
             if (at > ls) {
                 add = o + gap;
@@ -4279,6 +4283,61 @@ public final class Blocklayout {
             at += 1;
         }
         return sum;
+    }
+    public static int blColStruts(nome.Port.Cells cands, nome.Port.Cells frags, nome.Port.Cells model, nome.Port.Cells facts, int box, nome.Port.Cells kidbuf, int kmark, int count, int gap, int wrap, int definite, int content) {
+        // D1407: css-flexbox-1 9.4 step 10's RESTART in a wrapping column.
+        // The lines are collected once with every collapsed item visible
+        // (`bl-col-item`'s `push` 2), and each one's strut is the cross size
+        // of the line it was on -- its widest outer width -- which becomes
+        // its fragment's width before the lines are laid out again, so it
+        // holds the line the strut is on that wide. A column that does not
+        // wrap is one line as wide as the container either way.
+        if ((wrap == 0) || (definite == 0)) {
+            return 0;
+        }
+        int any = 0;
+        int i = 0;
+        while (i < count) {
+            if (Aspectratio.arCollapsed(model, Fragment.frAt(frags, nome.Port.cellsAt(kidbuf, kmark + (i * 3)), Fragment.ffBox())) == 1) {
+                any = 1;
+            }
+            i += 1;
+        }
+        if (any == 0) {
+            return 0;
+        }
+        nome.Port.Cells widest = nome.Port.newCells();
+        int ls = 0;
+        while (ls < count) {
+            int le = blColLineEnd(cands, frags, model, facts, box, kidbuf, kmark, count, ls, gap, wrap, definite, content, 2);
+            int w = 0;
+            int c = ls;
+            while (c < le) {
+                int fc = nome.Port.cellsAt(kidbuf, kmark + (c * 3));
+                int kc = Fragment.frAt(frags, fc, Fragment.ffBox());
+                int o = Fragment.frAt(frags, fc, Fragment.ffInlineSize()) + (blMargin(bmAt(model, kc, bmMarginInlineStart())) + blMargin(bmAt(model, kc, bmMarginInlineEnd())));
+                if (o > w) {
+                    w = o;
+                }
+                c += 1;
+            }
+            c = ls;
+            while (c < le) {
+                nome.Port.cellsPush(widest, w);
+                c += 1;
+            }
+            ls = le;
+        }
+        i = 0;
+        while (i < count) {
+            int fc = nome.Port.cellsAt(kidbuf, kmark + (i * 3));
+            int kc = Fragment.frAt(frags, fc, Fragment.ffBox());
+            if (Aspectratio.arCollapsed(model, kc) == 1) {
+                nome.Port.cellsSet(frags, (fc * Fragment.frStride()) + Fragment.ffInlineSize(), nome.Port.cellsAt(widest, i) - (blMargin(bmAt(model, kc, bmMarginInlineStart())) + blMargin(bmAt(model, kc, bmMarginInlineEnd()))));
+            }
+            i += 1;
+        }
+        return 1;
     }
     public static int blColLine(nome.Port.Cells frags, nome.Port.Cells kidbuf, nome.Port.Cells model, nome.Port.Cells facts, nome.Port.Cells cands, int box, int kmark, int ls, int le, int gap, int justify, int definite, int content, int inner, int eis, int ebs, int reverse, int wrap, int xoff) {
         // One line of a column, items `ls` to `le`: §9.7 along the block
@@ -4813,6 +4872,7 @@ public final class Blocklayout {
         // against that DEFINITE size, so `flex-grow` and
         // `justify-content` have its free space (9.7, 9.5). A wrapping
         // column is left to its content, as before.
+        blColStruts(cands, frags, model, facts, box, kidbuf, kmark, count, gap, wrap, definite, content);
         while (cpass < 2) {
             ls = 0;
             xoff = 0;
@@ -4820,7 +4880,7 @@ public final class Blocklayout {
             nl = 0;
             wfirst = -1;
             while (ls < count) {
-                int le = blColLineEnd(cands, frags, model, facts, box, kidbuf, kmark, count, ls, gap, wrap, definite, content);
+                int le = blColLineEnd(cands, frags, model, facts, box, kidbuf, kmark, count, ls, gap, wrap, definite, content, 0);
                 int ldef = blColLineDefinite(cands, frags, model, facts, box, kidbuf, kmark, ls, le, wroom, definite, content);
                 int lw = blColLine(frags, kidbuf, model, facts, cands, box, kmark, ls, le, gap, justify, ldef, content, inner, eis, ebs, reverse, wrap, xoff);
                 int lh = blColLineHeight(frags, model, kidbuf, kmark, ls, le, gap);
@@ -5458,6 +5518,142 @@ public final class Blocklayout {
         }
         return 1;
     }
+    public static int blSubRows(nome.Port.Cells model, int kb) {
+        if (bmAt(model, kb, bmGridRowtab()) == -2) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int blSubSpan(nome.Port.Cells model, int kb, int kc, int rows, int want) {
+        // Item `kc`'s row in subgrid `kb` (`want` 0) or its span (1),
+        // clamped into the subgrid's `rows` (9.2).
+        int lr = blGridCell(model, kb, kc, bmGridRow());
+        int ls = blGridCell(model, kb, kc, bmGridRows());
+        if (lr >= rows) {
+            lr = rows - 1;
+        }
+        if (lr < 0) {
+            lr = 0;
+        }
+        if (ls < 1) {
+            ls = 1;
+        }
+        if ((lr + ls) > rows) {
+            ls = rows - lr;
+        }
+        if (want == 0) {
+            return lr;
+        }
+        return ls;
+    }
+    public static int blSubContribute(nome.Port.Cells cands, nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells model, nome.Port.Cells facts, int kb, int f, int row, int rows, int rgap, int pass) {
+        // Subgrid `kb`'s items (fragment `f`) as the parent's: pass 0 a
+        // one-row item's outer size in its row, pass 1 what a spanning one
+        // still needs on its last.
+        int first = Fragment.frAt(frags, f, Fragment.ffFirst());
+        int cnt = Fragment.frAt(frags, f, Fragment.ffCount());
+        int j = 0;
+        while (j < cnt) {
+            int cf = nome.Port.cellsAt(links, (first + j) * Fragment.flStride());
+            int kc = Fragment.frAt(frags, cf, Fragment.ffBox());
+            if (kc >= 0) {
+                if (Adjoin.afAt(facts, kc, Adjoin.afFlow()) == 1) {
+                    int lr = blSubSpan(model, kb, kc, rows, 0);
+                    int ls = blSubSpan(model, kb, kc, rows, 1);
+                    int outer = Fragment.frAt(frags, cf, Fragment.ffBlockSize()) + (blMargin(bmAt(model, kc, bmMarginBlockStart())) + blMargin(bmAt(model, kc, bmMarginBlockEnd())));
+                    if (lr == 0) {
+                        outer += bmAt(model, kb, bmEdgesBlockStart()) + blMargin(bmAt(model, kb, bmMarginBlockStart()));
+                    }
+                    if ((lr + ls) == rows) {
+                        outer += bmAt(model, kb, bmEdgesBlockEnd()) + blMargin(bmAt(model, kb, bmMarginBlockEnd()));
+                    }
+                    if ((pass == 0) && (ls == 1)) {
+                        if (outer > nome.Port.cellsAt(cands, row + lr)) {
+                            nome.Port.cellsSet(cands, row + lr, outer);
+                        }
+                    }
+                    if ((pass == 1) && (ls > 1)) {
+                        int have = rgap * (ls - 1);
+                        int q = 0;
+                        while (q < ls) {
+                            have += nome.Port.cellsAt(cands, (row + lr) + q);
+                            q += 1;
+                        }
+                        if (outer > have) {
+                            int lastrow = ((row + lr) + ls) - 1;
+                            nome.Port.cellsSet(cands, lastrow, nome.Port.cellsAt(cands, lastrow) + (outer - have));
+                        }
+                    }
+                }
+            }
+            j += 1;
+        }
+        return 0;
+    }
+    public static int blSubY(nome.Port.Cells model, nome.Port.Cells cands, int nrows, int gtab, int gexp, int rgap, int r) {
+        // Where the parent's row `r` starts, its content offset included.
+        int y = 0;
+        int j = 0;
+        while (j < r) {
+            if (blGridRowCollapsed(model, gtab, gexp, j) == 0) {
+                y += rgap;
+            }
+            y += nome.Port.cellsAt(cands, j);
+            j += 1;
+        }
+        if (r < nrows) {
+            y += nome.Port.cellsAt(cands, nrows + r);
+        }
+        return y;
+    }
+    public static int blSubPlace(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells model, nome.Port.Cells facts, nome.Port.Cells cands, int nrows, int gtab, int gexp, int rgap, int kb, int f, int row, int rows) {
+        // Subgrid `kb`'s items (fragment `f`, in rows `row`..) moved onto
+        // the parent's sized rows: each to its area's top, its `align-self`
+        // applied there, a stretched one made as tall as the area.
+        int first = Fragment.frAt(frags, f, Fragment.ffFirst());
+        int cnt = Fragment.frAt(frags, f, Fragment.ffCount());
+        int base = blSubY(model, cands, nrows, gtab, gexp, rgap, row) + blMargin(bmAt(model, kb, bmMarginBlockStart()));
+        int j = 0;
+        while (j < cnt) {
+            int cf = nome.Port.cellsAt(links, (first + j) * Fragment.flStride());
+            int kc = Fragment.frAt(frags, cf, Fragment.ffBox());
+            if (kc >= 0) {
+                if (Adjoin.afAt(facts, kc, Adjoin.afFlow()) == 1) {
+                    int lr = blSubSpan(model, kb, kc, rows, 0);
+                    int ls = blSubSpan(model, kb, kc, rows, 1);
+                    int last = ((row + lr) + ls) - 1;
+                    int rtop = blSubY(model, cands, nrows, gtab, gexp, rgap, row + lr) - base;
+                    int rbot = (blSubY(model, cands, nrows, gtab, gexp, rgap, last) + nome.Port.cellsAt(cands, last)) - base;
+                    int top = blMargin(bmAt(model, kc, bmMarginBlockStart()));
+                    int bot = blMargin(bmAt(model, kc, bmMarginBlockEnd()));
+                    if (lr == 0) {
+                        rtop = bmAt(model, kb, bmEdgesBlockStart());
+                    }
+                    if ((lr + ls) == rows) {
+                        rbot -= bmAt(model, kb, bmEdgesBlockEnd()) + blMargin(bmAt(model, kb, bmMarginBlockEnd()));
+                    }
+                    int area = rbot - rtop;
+                    int al = bmAt(model, kc, bmAlignSelf());
+                    int y = rtop + top;
+                    if (al == Flexcross.caStretch()) {
+                        if (Adjoin.afAt(facts, kc, Adjoin.afHeightAuto()) == 1) {
+                            nome.Port.cellsSet(frags, (cf * Fragment.frStride()) + Fragment.ffBlockSize(), area - (top + bot));
+                        }
+                    }
+                    int spare = area - (Fragment.frAt(frags, cf, Fragment.ffBlockSize()) + (top + bot));
+                    if (al == Flexcross.caFlexEnd()) {
+                        y += spare;
+                    }
+                    if (al == Flexcross.caCenter()) {
+                        y += spare / 2;
+                    }
+                    nome.Port.cellsSet(links, ((first + j) * Fragment.flStride()) + 2, y);
+                }
+            }
+            j += 1;
+        }
+        return 0;
+    }
     public static int blGrid(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int avail, int room, int mode, int dir) {
         int isize = blInlineSize(model, box, avail, dir);
         int inner = blContentAvail(model, box, isize);
@@ -5564,14 +5760,19 @@ public final class Blocklayout {
                 int row = blGridStartIn(model, box, kb, r0, gcarry);
                 int rows = (blGridCell(model, box, kb, bmGridRow()) + blGridCell(model, box, kb, bmGridRows())) - row;
                 int outer = Fragment.frAt(frags, f, Fragment.ffBlockSize()) + (blMargin(bmAt(model, kb, bmMarginBlockStart())) + blMargin(bmAt(model, kb, bmMarginBlockEnd())));
-                if (pass == 0) {
+                int sub = blSubRows(model, kb);
+                // D1407: a row subgrid's items in its place.
+                if (sub == 1) {
+                    blSubContribute(cands, frags, links, model, facts, kb, f, row, rows, rgap, pass);
+                }
+                if ((pass == 0) && (sub == 0)) {
                     if (rows == 1) {
                         if (outer > nome.Port.cellsAt(cands, row)) {
                             nome.Port.cellsSet(cands, row, outer);
                         }
                     }
                 }
-                if (pass == 1) {
+                if ((pass == 1) && (sub == 0)) {
                     if (rows > 1) {
                         int have = rgap * (rows - 1);
                         int j = 0;
@@ -6025,6 +6226,21 @@ public final class Blocklayout {
         }
         if ((gsplit < 0) && (gcarry == 0)) {
             blGridRelay(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, ibase, linked, emarkF, emarkL, emarkR, inner, mode, dir);
+        }
+        // D1407: a row subgrid's items onto the rows, in a grid laid out
+        // whole (a fragmented one keeps the subgrid's own placement).
+        if (((r0 == 0) && (stop >= nrows)) && ((gsplit < 0) && (gcarry == 0))) {
+            int sq = 0;
+            while (sq < linked) {
+                int sf = nome.Port.cellsAt(kidbuf, ibase + (sq * 3));
+                int sk = Fragment.frAt(frags, sf, Fragment.ffBox());
+                if (blSubRows(model, sk) == 1) {
+                    int srow = blGridCell(model, box, sk, bmGridRow());
+                    int srows = blGridCell(model, box, sk, bmGridRows());
+                    blSubPlace(frags, links, model, facts, cands, nrows, gtab, gexp, rgap, sk, sf, srow, srows);
+                }
+                sq += 1;
+            }
         }
         nome.Port.cellsDrop(kidbuf, ibase + (linked * 3));
         // THE CONTENT IS THE WINDOW'S ROWS and the gaps between them;

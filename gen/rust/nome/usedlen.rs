@@ -407,6 +407,244 @@ pub(crate) fn ul_cq_rep(share: &mut crate::port::Cells, cqv: &mut crate::port::C
     }
     return sy_rep_of(share, el);
 }
+pub(crate) fn ul_push_int(mut out: &mut Vec<u8>, v: i32) -> i32 {
+    // An integer's decimal digits onto `out`.
+    if v < 0 {
+        crate::port::bytes_push(out, 45);
+        return ul_push_int(out, 0 - v);
+    }
+    if v >= 10 {
+        ul_push_int(out, v / 10);
+    }
+    crate::port::bytes_push(out, 48 + (v % 10));
+    return 0;
+}
+pub(crate) fn ul_copy(mut out: &mut Vec<u8>, t: &[u8], from: i32, to: i32) -> i32 {
+    let mut i: i32 = from;
+    while i < to {
+        crate::port::bytes_push(out, crate::port::blob_u8(t, i));
+        i += 1;
+    }
+    return 0;
+}
+pub(crate) fn ul_magic_call(t: &[u8], toks: &mut crate::port::Cells, k: i32, n: i32) -> i32 {
+    // 1 when token `k` opens a `calc(<magic> + ..)` `su-fill` wrote.
+    if crate::port::cells_at(toks, k) != ct_function() {
+        return 0;
+    }
+    let at: i32 = crate::port::cells_at(toks, k + 1);
+    if crate::port::cells_at(toks, k + 2) != 5 {
+        return 0;
+    }
+    if (crate::port::blob_u8(t, at) != 99) || (crate::port::blob_u8(t, at + 1) != 97) {
+        return 0;
+    }
+    if (crate::port::blob_u8(t, at + 2) != 108) || (crate::port::blob_u8(t, at + 3) != 99) {
+        return 0;
+    }
+    let mut j: i32 = k + 3;
+    while (j < n) && ((crate::port::cells_at(toks, j) == ct_whitespace()) || (crate::port::cells_at(toks, j) == ct_comment())) {
+        j += 3;
+    }
+    if j >= n {
+        return 0;
+    }
+    if crate::port::cells_at(toks, j) != ct_dimension() {
+        return 0;
+    }
+    if crate::port::cells_at(toks, j + 2) != ut_magic_len() {
+        return 0;
+    }
+    let d: i32 = crate::port::cells_at(toks, j + 1);
+    let mut q: i32 = 0;
+    while q < ut_magic_len() {
+        if crate::port::blob_u8(t, d + q) != ut_magic_at(q) {
+            return 0;
+        }
+        q += 1;
+    }
+    return 1;
+}
+pub(crate) fn ul_call_end(toks: &mut crate::port::Cells, k: i32, n: i32) -> i32 {
+    // The token index of the `)` closing the function at `k`, or -1.
+    let mut depth: i32 = 0;
+    let mut j: i32 = k;
+    while j < n {
+        let kind: i32 = crate::port::cells_at(toks, j);
+        if (kind == ct_function()) || (kind == ct_lparen()) {
+            depth += 1;
+        }
+        if kind == ct_rparen() {
+            depth -= 1;
+            if depth == 0 {
+                return j;
+            }
+        }
+        j += 3;
+    }
+    return -1;
+}
+pub(crate) fn ul_mixed_text(t: &[u8], mx: i32, lw: i32, nodes: &mut crate::port::Cells, sizes: &mut crate::port::Cells, um: &mut crate::port::Cells, cqv: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, mut toks: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, mut split: &mut crate::port::Cells, mut out: &mut Vec<u8>) -> i32 {
+    // D1407: the suffix at `mx` (`ut-mixed-mark`) made one writer's
+    // text: each marked `calc()` evaluated where the custom property
+    // was written -- the ancestor of `lw` the suffix counts up to --
+    // and written back as `calc(<LayoutUnits>px / 64)`, with the
+    // percentage a `<length-percentage>` keeps, into `out`; the rest
+    // copied. 1, or 0 when it cannot be read.
+    let tn: i32 = crate::port::blob_len(t);
+    let mut pos: i32 = mx + 1;
+    let mut up: i32 = 0;
+    while (pos < tn) && ((crate::port::blob_u8(t, pos) >= 48) && (crate::port::blob_u8(t, pos) <= 57)) {
+        up = (up * 10) + (crate::port::blob_u8(t, pos) - 48);
+        pos += 1;
+    }
+    if pos >= tn {
+        return 0;
+    }
+    if crate::port::blob_u8(t, pos) != 58 {
+        return 0;
+    }
+    pos += 1;
+    let mfrom: i32 = pos;
+    let mut mto: i32 = pos;
+    let mut w: i32 = lw;
+    let mut u: i32 = 0;
+    while (mto < tn) && (crate::port::blob_u8(t, mto) != ut_mixed_mark()) {
+        mto += 1;
+    }
+    if mto >= tn {
+        return 0;
+    }
+    while (u < up) && (w >= 0) {
+        w = node_at(nodes, w, nf_parent());
+        u += 1;
+    }
+    if w < 0 {
+        return 0;
+    }
+    let wem: i32 = ul_font_size(sizes, w, root);
+    let mut cp: i32 = mfrom;
+    let mut k: i32 = 0;
+    crate::port::bytes_drop(out, 0);
+    crate::port::cells_drop(toks, 0);
+    css_tokenize_range(toks, t, mfrom, mto);
+    let n: i32 = crate::port::cells_len(toks);
+    while k < n {
+        if ul_magic_call(t, toks, k, n) == 1 {
+            let e: i32 = ul_call_end(toks, k, n);
+            if e < 0 {
+                return 0;
+            }
+            let cs: i32 = crate::port::cells_at(toks, k + 1);
+            let ce: i32 = crate::port::cells_at(toks, e + 1) + crate::port::cells_at(toks, e + 2);
+            let mut wlen: i32 = 0;
+            let mut pct: i32 = 0;
+            ctx_fill(ctx, wem, root, 0, 0, 0, 0, vw, vh, 0);
+            ul_unit_ctx(ctx, um, w, wem);
+            ul_cq_ctx(ctx, cqv, nodes, w);
+            if ul_has_pct_at(t, cs, ce) == 1 {
+                crate::port::cells_drop(split, 0);
+                if abs_length_split(prog, ops, stack, ctx, t, toks, k, e + 3, split) == 0 {
+                    return 0;
+                }
+                pct = crate::port::cells_at(split, 0);
+                wlen = crate::port::cells_at(split, 1);
+            } else {
+                if abs_length(prog, ops, stack, ctx, t, toks, k, e + 3) != ev_length() {
+                    return 0;
+                }
+                wlen = math_value(stack);
+            }
+            ul_copy(out, t, cp, cs);
+            crate::port::bytes_push(out, 99);
+            crate::port::bytes_push(out, 97);
+            crate::port::bytes_push(out, 108);
+            crate::port::bytes_push(out, 99);
+            crate::port::bytes_push(out, 40);
+            ul_push_int(out, wlen);
+            crate::port::bytes_push(out, 112);
+            crate::port::bytes_push(out, 120);
+            crate::port::bytes_push(out, 32);
+            crate::port::bytes_push(out, 47);
+            crate::port::bytes_push(out, 32);
+            crate::port::bytes_push(out, 54);
+            crate::port::bytes_push(out, 52);
+            if pct != 0 {
+                crate::port::bytes_push(out, 32);
+                crate::port::bytes_push(out, 43);
+                crate::port::bytes_push(out, 32);
+                ul_push_int(out, pct);
+                crate::port::bytes_push(out, 37);
+                crate::port::bytes_push(out, 32);
+                crate::port::bytes_push(out, 47);
+                crate::port::bytes_push(out, 32);
+                crate::port::bytes_push(out, 54);
+                crate::port::bytes_push(out, 52);
+            }
+            crate::port::bytes_push(out, 41);
+            cp = ce;
+            k = e + 3;
+        } else {
+            k += 3;
+        }
+    }
+    ul_copy(out, t, cp, mto);
+    return 1;
+}
+pub(crate) fn ul_eval_text(b: &[u8], lfrom: i32, lto: i32, k: i32, el: i32, lw: i32, em: i32, sizes: &mut crate::port::Cells, um: &mut crate::port::Cells, cqv: &mut crate::port::Cells, nodes: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, mut toks: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, mut split: &mut crate::port::Cells, mut lens: &mut crate::port::Cells) -> i32 {
+    // Slot `k`'s text, `b` from `lfrom` to `lto`, evaluated at its
+    // writer `lw`: its five cells pushed onto `lens`. 1 when the slot
+    // needs a late plan (`ul-close-node`).
+    let mut sort: i32 = ev_invalid();
+    let mut v: i32 = 0;
+    let mut sok: i32 = 0;
+    let mut spct: i32 = 0;
+    let mut sadd: i32 = 0;
+    let mut late: i32 = 0;
+    crate::port::cells_drop(toks, 0);
+    css_tokenize_range(toks, b, lfrom, lto);
+    ctx_fill(ctx, em, root, 0, 0, 0, 0, vw, vh, 0);
+    ul_unit_ctx(ctx, um, lw, em);
+    ul_cq_ctx(ctx, cqv, nodes, lw);
+    // B24: A PERCENTAGE `letter-spacing` OR
+    // `word-spacing` IS OF THE ELEMENT'S OWN FONT
+    // SIZE (css-text-4 8.1/8.2): the computed value
+    // keeps the percentage, so an inherited 10% is
+    // this node's em and not its writer's, while
+    // an `em` in the same `calc()` stays the writer's.
+    if (k == ul_letter_spacing()) || (k == ul_word_spacing()) {
+        if ul_has_pct_at(b, lfrom, lto) == 1 {
+            crate::port::cells_set(ctx, cx_basis_ok(), 1);
+            crate::port::cells_set(ctx, cx_basis(), ul_font_size(sizes, el, root));
+        }
+    }
+    let got: i32 = abs_length(prog, ops, stack, ctx, b, toks, 0, crate::port::cells_len(toks));
+    if got != ev_invalid() {
+        sort = got;
+        v = math_value(stack);
+    }
+    if ul_has_pct_at(b, lfrom, lto) == 1 {
+        crate::port::cells_drop(split, 0);
+        if abs_length_split(prog, ops, stack, ctx, b, toks, 0, crate::port::cells_len(toks), split) == 1 {
+            sok = 1;
+            spct = crate::port::cells_at(split, 0);
+            sadd = crate::port::cells_at(split, 1);
+        }
+        if (k == ul_row_gap()) || (k == ul_column_gap()) {
+            late = 1;
+        } else if (k == ul_line_height()) || ((k == ul_vertical_align()) || (k >= ul_margin())) {
+            if lp_branch(prog) == 1 {
+                late = 1;
+            }
+        }
+    }
+    crate::port::cells_push(lens, sort);
+    crate::port::cells_push(lens, v);
+    crate::port::cells_push(lens, sok);
+    crate::port::cells_push(lens, spct);
+    crate::port::cells_push(lens, sadd);
+    return late;
+}
 pub fn ul_fill(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut lens: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, mut split: &mut crate::port::Cells, share: &mut crate::port::Cells, um: &mut crate::port::Cells, cqv: &mut crate::port::Cells, root: i32, vw: i32, vh: i32) -> i32 {
     // Extend `sizes` and `lens` to every node the table has rows for.
     // The four scratch arenas and `ctx` are the host's, handed in once;
@@ -427,6 +665,7 @@ pub fn ul_fill(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port:
     let plan_pool: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let plan_keys: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let zones: i32 = ut_sparse_count(rows, us_hyphenate_limit_zone());
+    let mixed: &mut Vec<u8> = &mut Vec::<u8>::new();
     let mut e: i32 = first;
     lp_detach(lens, plan_pool, plan_keys);
     // AN EMPTY `lens` IS RESERVED WHOLE (R4), one growth for every
@@ -473,57 +712,28 @@ pub fn ul_fill(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port:
             let i: i32 = ut_at(rows, el, slot);
             let lw: i32 = ut_writer(rows, el, slot);
             let em: i32 = ul_font_size(sizes, lw, root);
-            let mut sort: i32 = ev_invalid();
-            let mut v: i32 = 0;
-            let mut sok: i32 = 0;
-            let mut spct: i32 = 0;
-            let mut sadd: i32 = 0;
             if i >= 0 {
                 let lfrom: i32 = ul_from(t, rows, i);
                 let lto: i32 = ul_to(t, rows, i);
-                crate::port::cells_drop(toks, 0);
-                css_tokenize_range(toks, t, lfrom, lto);
-                ctx_fill(ctx, em, root, 0, 0, 0, 0, vw, vh, 0);
-                ul_unit_ctx(ctx, um, lw, em);
-                ul_cq_ctx(ctx, cqv, nodes, lw);
-                // B24: A PERCENTAGE `letter-spacing` OR
-                // `word-spacing` IS OF THE ELEMENT'S OWN FONT
-                // SIZE (css-text-4 8.1/8.2): the computed value
-                // keeps the percentage, so an inherited 10% is
-                // this node's em and not its writer's, while
-                // an `em` in the same `calc()` stays the writer's.
-                if (k == ul_letter_spacing()) || (k == ul_word_spacing()) {
-                    if ul_has_pct_at(t, lfrom, lto) == 1 {
-                        crate::port::cells_set(ctx, cx_basis_ok(), 1);
-                        crate::port::cells_set(ctx, cx_basis(), ul_font_size(sizes, el, root));
-                    }
+                let mx: i32 = ut_mixed_at(t, rows, i);
+                let mut got: i32 = 0;
+                // D1407: a value with two writers is made
+                // one writer's first (`ul-mixed-text`).
+                if (mx >= 0) && (ul_mixed_text(t, mx, lw, nodes, sizes, um, cqv, root, vw, vh, toks, prog, ops, stack, ctx, split, mixed) == 1) {
+                    got = ul_eval_text(&(mixed)[..], 0, (mixed).len() as i32, k, el, lw, em, sizes, um, cqv, nodes, root, vw, vh, toks, prog, ops, stack, ctx, split, lens);
+                } else {
+                    got = ul_eval_text(t, lfrom, lto, k, el, lw, em, sizes, um, cqv, nodes, root, vw, vh, toks, prog, ops, stack, ctx, split, lens);
                 }
-                let got: i32 = abs_length(prog, ops, stack, ctx, t, toks, 0, crate::port::cells_len(toks));
-                if got != ev_invalid() {
-                    sort = got;
-                    v = math_value(stack);
+                if got == 1 {
+                    late = 1;
                 }
-                if ul_has_pct_at(t, lfrom, lto) == 1 {
-                    crate::port::cells_drop(split, 0);
-                    if abs_length_split(prog, ops, stack, ctx, t, toks, 0, crate::port::cells_len(toks), split) == 1 {
-                        sok = 1;
-                        spct = crate::port::cells_at(split, 0);
-                        sadd = crate::port::cells_at(split, 1);
-                    }
-                    if (k == ul_row_gap()) || (k == ul_column_gap()) {
-                        late = 1;
-                    } else if (k == ul_line_height()) || ((k == ul_vertical_align()) || (k >= ul_margin())) {
-                        if lp_branch(prog) == 1 {
-                            late = 1;
-                        }
-                    }
-                }
+            } else {
+                crate::port::cells_push(lens, ev_invalid());
+                crate::port::cells_push(lens, 0);
+                crate::port::cells_push(lens, 0);
+                crate::port::cells_push(lens, 0);
+                crate::port::cells_push(lens, 0);
             }
-            crate::port::cells_push(lens, sort);
-            crate::port::cells_push(lens, v);
-            crate::port::cells_push(lens, sok);
-            crate::port::cells_push(lens, spct);
-            crate::port::cells_push(lens, sadd);
             k += 1;
         }
         if late == 1 {
