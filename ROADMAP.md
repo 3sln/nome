@@ -609,6 +609,28 @@ with each item's spec section, evidence, size and dependencies (D1295). In order
   `shape-outside`'s parked leftovers (D1410: `shape()`, images,
   `shape-inside`), vertical table painting, Dutch `ij` in
   first-letter, and whatever B12 leaves.
+- [ ] **B26 — Prince compatibility** (owner-approved 2026-12-01). An opt-in
+  bridge for stylesheets written for Prince, kept apart from SPEC §12.2's own
+  extension surface. Leaves:
+  - [ ] **The mapping table first.** Every Prince property, at-rule,
+    descriptor, function and keyword from Prince's own documentation, each
+    classified: mapped exactly (to a `-nome-` or standard name), mapped but
+    differs (say how), refused (§12.3, e.g. `-prince-pdf-script`), or not
+    supported. Committed as data (docs/research) and published as one docs
+    table.
+  - [ ] **A `prince-compat` setting**, off by default in every binding,
+    which implies `extensions`. Exact mappings only, applied at sheet
+    preparation, e.g. `@prince-pdf` → `@-nome-pdf`,
+    `float: prince-column-footnote` → `-nome-column-footnote`,
+    `prince-caption-page` → `-nome-caption-page`, Prince spellings of
+    features since standardised → the standard names.
+    `-prince-pdf-role-map` (one root-level element→role map) expands to
+    per-element `-nome-pdf-role`; that is an expansion, not a rename.
+  - [ ] **A diagnostic for every unmapped Prince name** (unsupported,
+    refused or approximate) instead of a silent drop, with the setting on.
+  - [ ] **`nome migrate --from prince`** in the CLI: rewrites a sheet to
+    `-nome-` and standard names and reports what it could not map, so the
+    aliases stay a bridge, not a second spelling.
 
 ---
 
