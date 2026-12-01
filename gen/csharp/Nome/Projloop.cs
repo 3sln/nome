@@ -1272,10 +1272,10 @@ public static class Projloop {
             nome.Port.Cells pob = nome.Port.NewCells();
             int used = nome.Port.CellsLen(pagefrags);
             int oofStart = Round.RdFpCount(placed);
-            Round.RdStatics(frags, links, boxes, kids, model, posn, lines, heights, facts, nome.Port.NewCells(), @fixed, 0);
+            Round.RdStatics(frags, links, boxes, kids, model, posn, lines, heights, facts, nome.Port.NewCells(), @fixed, 0, mode);
             Round.RdFixed(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, @fixed, psizes, used, inline, nextRoom, mode, dir);
             Round.RdPlaceOut(frags, links, oof, placed);
-            Round.RdStatics(frags, links, boxes, kids, model, posn, lines, heights, facts, nome.Port.NewCells(), abs, 1);
+            Round.RdStatics(frags, links, boxes, kids, model, posn, lines, heights, facts, nome.Port.NewCells(), abs, 1, mode);
             Round.RdAbsolute(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, nome.Port.NewCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, @out, placed, inline, firstRoom, mode, dir);
             // B2 (D1298): AND THE PAGES AN ABSOLUTE BOX OF THE INITIAL
             // CONTAINING BLOCK REACHES, made blank after the flow's, with the

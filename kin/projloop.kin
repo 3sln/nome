@@ -1241,13 +1241,13 @@
               ^Cells pob (new-cells)
               ^I32 used (cells-len pagefrags) ^I32 oof-start (rd-fp-count placed)]
           (rd-statics frags links boxes kids model posn lines heights facts
-                      (new-cells) fixed 0)
+                      (new-cells) fixed 0 mode)
           (rd-fixed frags links results struts kidbuf oof oftok cands poi pob
                     boxes kids facts model flts brk lines intr heights fixed
                     psizes used inline next-room mode dir)
           (rd-place-out frags links oof placed)
           (rd-statics frags links boxes kids model posn lines heights facts
-                      (new-cells) abs 1)
+                      (new-cells) abs 1 mode)
           (rd-absolute frags links results struts kidbuf oof oftok cands poi
                        pob (new-cells) boxes kids facts model flts brk lines
                        intr heights abs posn out placed inline first-room mode dir)

@@ -96,7 +96,7 @@
             [nome.flexmain :refer [mn-spread mn-justify-normal]]
             [nome.positioned :refer [po-inline po-block po-start po-size
                                      po-parents po-container po-cb-inline
-                                     po-cb-block po-auto]]
+                                     po-cb-block po-auto po-margin-start]]
             [nome.wm :refer [wm-ltr wm-rtl wm-vertical wm-vertical-lr
                              wm-sideways-lr wm-horizontal-tb wm-physical
                              lg-block-start lg-block-end lg-inline-start lg-inline-end
@@ -5659,11 +5659,51 @@
                    (+ (fr-at frags prev (ff-block-size))
                       (rd-collapse mb mt))))))))
 
+(defn ^I32 rd-ortho-root [^Cells model ^Cells parents ^I32 b]
+  (comment "D1424: the orthogonal flow root `b` is laid out in -- itself or")
+  (comment "the nearest one above it (`bm-ortho-mode`) -- or -1 for the")
+  (comment "root's flow.")
+  (let [^:mut ^I32 x b ^:mut ^I32 steps 0]
+    (while (and (and (>= x 0) (< x (cells-len parents))) (< steps (cells-len parents)))
+      (do (if (>= (bm-ortho-mode model x) 0)
+            (return x))
+          (set x (cells-at parents x))
+          (set steps (+ steps 1)))))
+  (return -1))
+
+(defn ^I32 rd-static-edge [^Cells frags ^Cells links ^Cells model
+                           ^Cells lines ^Cells heights ^I32 fp ^I32 box]
+  (comment "D1424: `rd-static-in`'s block offset as the MARGIN edge, the")
+  (comment "box's own margin not added: past the previous in-flow sibling's")
+  (comment "margin box, or the content edge. The inline ladder that takes it")
+  (comment "(`rd-statics` turning a vertical frame's block axis to a")
+  (comment "horizontal page's inline one) adds the box's margin itself.")
+  (let [^I32 pbox (fr-at frags fp (ff-box))]
+    (if (>= (bm-at model box (bm-anchor-line)) 0)
+      (return (rd-static-in frags links model lines heights fp box 1)))
+    (let [^I32 count (fr-at frags fp (ff-count))
+          ^:mut ^I32 best -1
+          ^:mut ^I32 bestbox -1
+          ^:mut ^I32 k 0]
+      (while (< k count)
+        (do (let [^I32 kf (fr-child frags links fp k)
+                  ^I32 kbox (fr-at frags kf (ff-box))]
+              (if (and (< kbox box) (> kbox bestbox))
+                (do (set best k)
+                    (set bestbox kbox))))
+            (set k (+ k 1))))
+      (if (< best 0)
+        (return (bm-at model pbox (bm-edges-block-start))))
+      (let [^I32 prev (fr-child frags links fp best)]
+        (return (+ (fr-child-block frags links fp best)
+                   (+ (fr-at frags prev (ff-block-size))
+                      (bl-margin (bm-at model bestbox (bm-margin-block-end))))))))))
+
 (defn ^:pub ^I32 rd-statics [^Cells frags ^Cells links ^Cells boxes
                              ^Cells kids ^Cells model ^Cells posn
                              ^Cells lines ^Cells heights ^Cells facts
                              ^:mut ^Cells parents ^:mut ^Cells rows
-                             ^I32 contained]
+                             ^I32 contained ^I32 mode]
   (comment "Fill `rd-fx-inline-hypo` and `rd-fx-block-hypo` in every row of")
   (comment "`rows`: against the nearest positioned ancestor's padding box when")
   (comment "`contained` (an absolute box's rows), against the root of the")
@@ -5723,11 +5763,41 @@
                             (set si (- si (bm-at model cb (bm-border-inline-start))))
                             (set si (- si (bm-at model cb (bm-border-inline-end)))))
                           (set sb (- sb (bm-at model cb (bm-border-block-start))))))
-                    (let [^I32 at (* i (rd-fx-stride))]
-                      (cells-set rows (+ at (rd-fx-inline-hypo)) si)
-                      (cells-set rows (+ at (rd-fx-block-hypo)) sb)
-                      (cells-set rows (+ at (rd-fx-dir))
-                                 (af-at facts parent (af-dir))))
+                    (let [^I32 at (* i (rd-fx-stride))
+                          ^:mut ^I32 hi si
+                          ^:mut ^I32 hb (- sb (bl-margin (bm-at model box (bm-margin-block-start))))
+                          ^:mut ^I32 hd (af-at facts parent (af-dir))
+                          ^I32 fr (rd-ortho-root model parents parent)]
+                      (comment "D1424: A VERTICAL FRAME UNDER A HORIZONTAL PAGE. The")
+                      (comment "parent and the containing block are laid out in one")
+                      (comment "orthogonal flow root's vertical mode, so `si`/`sb` are")
+                      (comment "that frame's offsets; `rd-fx-one` solves on the page's")
+                      (comment "axes. Turned: the frame's block offset is the page's")
+                      (comment "inline one, measured from its block-start side -- the")
+                      (comment "right for `vertical-rl`/`sideways-rl`, so the ladder")
+                      (comment "reads it `rtl` (css-position-3: the static position and")
+                      (comment "an over-constrained box follow the static-position")
+                      (comment "containing block's writing mode) -- and its inline")
+                      (comment "offset, from the top, the page's block one. A frame")
+                      (comment "whose inline axis starts at the bottom (`sideways-lr`,")
+                      (comment "`direction: rtl`) is left as it was.")
+                      (if (and (and (>= top 0) (>= fr 0))
+                               (and (== fr (rd-ortho-root model parents cb))
+                                    (== (wm-vertical mode) 0)))
+                        (let [^I32 fm (bm-ortho-mode model fr)]
+                          (if (and (!= (wm-vertical fm) 0)
+                                   (and (== (af-at facts parent (af-dir)) (wm-ltr))
+                                        (== (wm-physical (lg-inline-start) fm (wm-ltr)) (px-top))))
+                            (do (set hi (- (+ (rd-static-edge frags links model lines heights fp box)
+                                              (rd-carry frags links fp top 1))
+                                           (bm-at model cb (bm-border-block-start))))
+                                (set hb si)
+                                (set hd (wm-ltr))
+                                (if (== (wm-physical (lg-block-start) fm (wm-ltr)) (px-right))
+                                  (set hd (wm-rtl)))))))
+                      (cells-set rows (+ at (rd-fx-inline-hypo)) hi)
+                      (cells-set rows (+ at (rd-fx-block-hypo)) hb)
+                      (cells-set rows (+ at (rd-fx-dir)) hd))
                     (set filled (+ filled 1)))))))
           (set i (+ i 1))))
     (return filled)))
@@ -5776,7 +5846,7 @@
                         ^:mut ^Cells flts ^Cells brk ^Cells lines ^Cells intr
                         ^Cells heights ^Cells fixed
                         ^I32 page ^I32 i ^I32 avail ^I32 room ^I32 mode
-                        ^I32 dir ^I32 oi ^I32 ob ^I32 rtl]
+                        ^I32 dir ^I32 oi ^I32 ob ^I32 pga ^I32 pgr ^I32 rtl]
   (let [^I32 box (rd-fx-at fixed i (rd-fx-box))]
     (cells-drop fxtokens 0)
     (cells-drop flts 0)
@@ -5799,12 +5869,12 @@
                 (bm-at model box (bm-margin-block-start))
                 (bm-at model box (bm-margin-block-end))
                 (rd-fx-at fixed i (rd-fx-block-hypo)) h pob)
-      (let [^I32 pw (gm-width avail room mode)
-            ^I32 ph (gm-height avail room mode)
+      (let [^I32 pw (gm-width pga pgr mode)
+            ^I32 ph (gm-height pga pgr mode)
             ^I32 cw (gm-width w h mode)
             ^I32 ch (gm-height w h mode)
-            ^I32 li (+ oi (po-start poi))
-            ^I32 lb (+ ob (po-start pob))]
+            ^I32 li (+ oi (+ (po-start poi) (po-margin-start poi)))
+            ^I32 lb (+ ob (+ (po-start pob) (po-margin-start pob)))]
         (cells-push placed page)
         (cells-push placed box)
         (cells-push placed frag)
@@ -5821,11 +5891,15 @@
                       ^:mut ^Cells flts ^Cells brk ^Cells lines ^Cells intr
                       ^Cells heights ^Cells fixed
                       ^I32 page ^I32 i ^I32 avail ^I32 room ^I32 mode
-                      ^I32 dir ^I32 oi ^I32 ob]
+                      ^I32 dir ^I32 oi ^I32 ob ^I32 pga ^I32 pgr]
   (comment "One fixed box on one page, appended to the placements.")
   (comment "`oi` and `ob` are where the containing block's padding box starts")
   (comment "in the page area, logically: nought for the page area itself, and")
   (comment "the containing block's own place for an absolute box (D942).")
+  (comment "`pga` and `pgr` are the PAGE AREA's inline and block sizes (D1424):")
+  (comment "the point is turned to physical within the page area, so a")
+  (comment "`vertical-rl` page measures it from the page area's right edge,")
+  (comment "not the containing block's size taken as the page's.")
   (let [^I32 box (rd-fx-at fixed i (rd-fx-box))
         ^:mut ^I32 rtl 0]
     (if (>= (mm-head-at model (mp-address box)) 0)
@@ -5841,7 +5915,7 @@
         (return (rd-fx-ortho frags links results struts kidbuf placed fxtokens
                              cands poi pob boxes kids facts model flts brk lines
                              intr heights fixed page i avail room mode dir oi ob
-                             rtl))))
+                             pga pgr rtl))))
     (comment "§10.3.7 against the PAGE AREA, which is what `avail` is here:")
     (comment "the same number `rd-page-frags` lays the root out in, because")
     (comment "§9.6.1 says the page area is the containing block.")
@@ -5939,14 +6013,14 @@
       (comment "AND THE POINT IS PHYSICAL (D931), as every other placement is:")
       (comment "the page area's corner in its mode, measured from whichever")
       (comment "edges the mode says, with the box's own size taken off a far one.")
-      (let [^I32 pw (gm-width avail room mode)
-            ^I32 ph (gm-height avail room mode)
+      (let [^I32 pw (gm-width pga pgr mode)
+            ^I32 ph (gm-height pga pgr mode)
             ^I32 cw (gm-width (fr-at frags frag (ff-inline-size))
                               (fr-at frags frag (ff-block-size)) mode)
             ^I32 ch (gm-height (fr-at frags frag (ff-inline-size))
                                (fr-at frags frag (ff-block-size)) mode)
-            ^I32 li (+ oi (po-start poi))
-            ^I32 lb (+ ob (po-start pob))]
+            ^I32 li (+ oi (+ (po-start poi) (po-margin-start poi)))
+            ^I32 lb (+ ob (+ (po-start pob) (po-margin-start pob)))]
         (cells-push placed page)
         (cells-push placed box)
         (cells-push placed frag)
@@ -5977,7 +6051,7 @@
               (do (rd-fx-one frags links results struts kidbuf placed fxtokens
                              cands poi pob boxes kids facts model flts brk
                              lines intr heights fixed p i pavail proom mode dir
-                             0 0)
+                             0 0 pavail proom)
                   (set i (+ i 1)))))
           (set p (+ p 1))))
     (return (rd-fp-count placed))))
@@ -6244,7 +6318,8 @@
                   ^I32 ob (rd-cb-origin frags links model facts placed cb 1)]
               (rd-fx-one frags links results struts kidbuf placed abstokens
                          cands poi pob boxes kids facts model flts brk lines
-                         intr heights abs page i wide tall mode dir oi ob)
+                         intr heights abs page i wide tall mode dir oi ob avail
+                         room)
               (let [^I32 last (- (rd-fp-count placed) 1)]
                 (rd-abs-move frags links model flow placed last cb ob mode))))
           (set i (+ i 1))))
@@ -6326,7 +6401,7 @@
                                                     placed abstokens cands poi pob
                                                     boxes kids facts model flts brk
                                                     lines intr heights abs q i avail
-                                                    room mode dir 0 0)
+                                                    room mode dir 0 0 avail room)
                                   ^I32 last (- (rd-fp-count placed) 1)]
                               (cells-set placed (+ (* last (rd-fp-stride)) (rd-fp-block))
                                          (- y qtop))

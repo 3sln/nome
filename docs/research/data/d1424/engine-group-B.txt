@@ -1,0 +1,17 @@
+    D1424 positioned: an auto inset in a vertical-rl containing block is its static position from the right
+      want "250..270,0..10 250..270,3..13 3..23,0..10"
+      got  "30..50,0..10 30..50,3..13 3..23,0..10"
+    D1424 positioned: a sideways-rl containing block's static position is vertical-rl's
+      want "250..270,0..10 250..270,3..13"
+      got  "30..50,0..10 30..50,3..13"
+    D1424 positioned: an over-constrained box in a vertical containing block drops its block-end inset
+      want "277..297,0..10 3..23,0..10"
+      got  "3..23,0..10 3..23,0..10"
+    D1424 positioned: a vertical box's margins move it from its insets in a vertical block
+      want "9..29,5..15 271..291,185..195"
+      got  "0..20,0..10 271..291,185..195"
+    D1424 positioned: and from its static position
+      want "8..28,32..42 246..266,2..12 38..58,2..12"
+      got  "8..28,32..42 30..50,0..10 38..58,2..12"
+  engine: 14 of 19 (73.7%)
+exit status 1

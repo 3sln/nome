@@ -1,0 +1,7 @@
+group A M1 an out-of-flow box is orthogonal to its parent, not the root (main): RED -- rc=1; D1424 positioned: a vertical-rl box in a vertical-rl containing block under a horizontal root takes its insets physically | D1424 positioned: a vertical-lr box in a vertical-lr containing block under a horizontal root takes its insets physically
+group A M2 the static position is not turned: RED -- rc=1; D1424 positioned: an auto inset in a vertical-rl containing block is its static position from the right | D1424 positioned: an auto inset in a vertical-lr containing block is its static position from the left
+group A M3 the placement drops the margin (main), rd-fx-one: RED -- rc=1; D1424 positioned: an absolute box's margins move it from its insets
+group B M4 a vertical-rl frame is not read rtl: RED -- rc=1; D1424 positioned: an auto inset in a vertical-rl containing block is its static position from the right | D1424 positioned: a sideways-rl containing block's static position is vertical-rl's
+group B M5 the placement drops the margin, rd-fx-ortho: RED -- rc=1; D1424 positioned: a vertical box's margins move it from its insets in a vertical block
+group C M6 the static block offset keeps the margin rd-static-in added: RED -- rc=1; D1424 positioned: and from its static position
+group C M7 the point is turned within the containing block's width, not the page area's (main): RED -- rc=1; D1424 positioned: a vertical-rl box in a vertical-rl containing block under a vertical-rl root is placed in the page area

@@ -1,0 +1,17 @@
+{
+ "baseline": "main 6fbcc485 (D1425) four-host drivers (also run against 71676d4f/D1422 with the same seven changes)",
+ "after": "D1424 tree rebased on 6fbcc485, four-host drivers",
+ "inputs": 1507,
+ "byte_identical": 1500,
+ "hosts_agree_every_pdf": true,
+ "attribution": "each changed PDF moves when that one fix alone is reverted (Go driver per fix, inventory-attribution.txt; F2 static turn and F4 page area change no inventory PDF, only their engine rows)",
+ "changed": {
+  "test/acceptance/gradientinput/contexts.html": "F3 margins: the absolute <p>'s 1em top margin now moves it down 16px from top:240px (CSS 2.1 10.6.4)",
+  "test/acceptance/transforminput/objects.html": "F3 margins: likewise the absolute <p> at top:200px",
+  "test/wpt/css/css-multicol/column-rule-002-ref.html": "F3 margins: the four absolute squares take margin-left 40px/110px (they were at the left edge); the test stays a known difference (collapsed static margin-top, MANIFEST reason)",
+  "test/wpt/css/css-page/body-background-vrl-print-ref.html": "F3 margins: the absolute <p>'s 1em top margin moves it 16px down",
+  "test/wpt/css/css-page/body-background-vrl-print.html": "F3 margins: the same <p>, an orthogonal (horizontal) root under the vertical-rl root, moved by its margin; still a known difference (canvas background)",
+  "test/wpt/css/css-writing-modes/available-size-006.html": "F1 root mode: #red (vertical-rl in a vertical-rl div under a horizontal root) at top:0;left:0 of the div, where it was drawn at its bottom left; still a known difference (page two is conformant; inline-block in an orthogonal flow parked)",
+  "test/wspace/css-text-3.html": "F3 margins: the letter-spacing diagram's ::after brackets (left:0;right:0 with margin-left/right calc(1em + 0.5px)) are inset by their margins"
+ }
+}

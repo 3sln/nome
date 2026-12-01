@@ -1,0 +1,50 @@
+    D1424 positioned: a vertical-rl box in a vertical-rl containing block under a horizontal root takes its insets physically
+      want "0..20,0..10 280..300,0..10 0..20,190..200 280..300,190..200"
+      got  "0..10,180..200 0..10,0..20 290..300,180..200 290..300,0..20"
+    D1424 positioned: a vertical-lr box in a vertical-lr containing block under a horizontal root takes its insets physically
+      want "0..20,0..10 280..300,0..10 0..20,190..200 280..300,190..200"
+      got  "0..10,0..20 0..10,180..200 290..300,0..20 290..300,180..200"
+    D1424 positioned: a sideways-rl box in a sideways-rl containing block under a horizontal root takes its insets physically
+      want "0..20,0..10 280..300,0..10 0..20,190..200 280..300,190..200"
+      got  "0..10,180..200 0..10,0..20 290..300,180..200 290..300,0..20"
+    D1424 positioned: a sideways-lr box in a sideways-lr containing block under a horizontal root takes its insets physically
+      want "0..20,0..10 280..300,0..10 0..20,190..200 280..300,190..200"
+      got  "290..300,0..20 290..300,180..200 0..10,0..20 0..10,180..200"
+    D1424 positioned: a vertical-rl box in a vertical-lr containing block
+      want "0..20,0..10 280..300,0..10 0..20,190..200 280..300,190..200"
+      got  "0..10,180..200 0..10,0..20 290..300,180..200 290..300,0..20"
+    D1424 positioned: a sideways-lr box in a vertical-rl containing block
+      want "0..20,0..10 280..300,0..10 0..20,190..200 280..300,190..200"
+      got  "290..300,0..20 290..300,180..200 0..10,0..20 0..10,180..200"
+    D1424 positioned: a horizontal box in a horizontal containing block under a vertical-rl root
+      want "300..320,0..10 580..600,0..10 300..320,190..200 580..600,190..200"
+      got  "590..600,0..20 590..600,180..200 300..310,0..20 300..310,180..200"
+    D1424 positioned: a percentage inset in a vertical containing block is of its physical axis
+      want "30..50,20..30 273..293,185..195"
+      got  "30..40,160..180 285..295,7..27"
+    D1424 positioned: a vertical fixed box in a vertical block takes the page's corners
+      want "0..20,0..10 580..600,790..800"
+      got  "0..10,780..800 590..600,0..20"
+    D1424 positioned: an auto inset in a vertical-rl containing block is its static position from the right
+      want "250..270,0..10 250..270,3..13 3..23,0..10"
+      got  "0..10,30..50 3..13,30..50 0..10,177..197"
+    D1424 positioned: an auto inset in a vertical-lr containing block is its static position from the left
+      want "30..50,0..10 30..50,3..13 3..23,0..10"
+      got  "0..10,30..50 3..13,30..50 0..10,3..23"
+    D1424 positioned: a sideways-rl containing block's static position is vertical-rl's
+      want "250..270,0..10 250..270,3..13"
+      got  "0..20,30..40 0..20,3..13"
+    D1424 positioned: an over-constrained box in a vertical containing block drops its block-end inset
+      want "277..297,0..10 3..23,0..10"
+      got  "0..10,3..23 0..10,3..23"
+    D1424 positioned: an absolute box's margins move it from its insets
+      want "9..29,5..15 271..291,185..195 140..160,3..13"
+      got  "0..20,0..10 271..291,185..195 0..20,3..13"
+    D1424 positioned: a vertical box's margins move it from its insets in a vertical block
+      want "9..29,5..15 271..291,185..195"
+      got  "0..10,171..191 285..295,0..20"
+    D1424 positioned: and from its static position
+      want "8..28,32..42 246..266,2..12 38..58,2..12"
+      got  "0..20,30..40 0..10,30..50 0..20,30..40"
+  engine: 3 of 19 (15.8%)
+exit status 1

@@ -1380,10 +1380,10 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		var pob *port.Cells = port.NewCells()
 		var used int32 = port.CellsLen(pagefrags)
 		var oofStart int32 = round.RdFpCount(placed)
-		round.RdStatics(frags, links, boxes, kids, model, posn, lines, heights, facts, port.NewCells(), fixed, 0)
+		round.RdStatics(frags, links, boxes, kids, model, posn, lines, heights, facts, port.NewCells(), fixed, 0, mode)
 		round.RdFixed(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, psizes, used, inline, nextRoom, mode, dir)
 		round.RdPlaceOut(frags, links, oof, placed)
-		round.RdStatics(frags, links, boxes, kids, model, posn, lines, heights, facts, port.NewCells(), abs, 1)
+		round.RdStatics(frags, links, boxes, kids, model, posn, lines, heights, facts, port.NewCells(), abs, 1, mode)
 		round.RdAbsolute(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, port.NewCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, out, placed, inline, firstRoom, mode, dir)
 		// B2 (D1298): AND THE PAGES AN ABSOLUTE BOX OF THE INITIAL
 		// CONTAINING BLOCK REACHES, made blank after the flow's, with the

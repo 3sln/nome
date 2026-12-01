@@ -1112,10 +1112,25 @@ This stage owns:
   broken again at the row height (they could change only in a row taller than
   the fallback), so `text-align` does not see the stretched length. It spans
   rows as any cell does and a row split across pages keeps it whole on the
-  first. AN ABSOLUTELY POSITIONED OR FIXED ROOT (D1379, whatever its parent)
-  is laid out first, turned, and CSS 2.1 10.3.7/10.6.4 are then solved on its
-  turned border box, its offsets read in the containing block's mode
-  (`rd-fx-ortho`). A FLEX OR GRID ITEM ROOT: its main-size (row) or column
+  first. AN ABSOLUTELY POSITIONED OR FIXED ROOT (D1379, whatever its parent;
+  D1424: perpendicular to the ROOT's mode, the page axes `rd-absolute` and
+  `rd-fixed` solve every out-of-flow box on, not to its parent's -- a
+  vertical box in a vertical containing block under a horizontal root is one,
+  and a horizontal box there is not) is laid out first, turned, and CSS 2.1
+  10.3.7/10.6.4 are then solved on its turned border box, its offsets read
+  in the containing block's mode (`rd-fx-ortho`). Insets are physical
+  (css-position-3 3.1) and so are their percentages (`top` of the containing
+  block's height); the solved margin-start is added to the solved offset in
+  both axes (D1424; the placement had dropped it, so `left: 0; margin-left:
+  9px` drew at 0 and `auto` margins did not centre). THE STATIC POSITION in a
+  vertical static-position containing block under a horizontal root (both in
+  one orthogonal root's flow, D1424) is turned: its block offset is the
+  page's inline one, measured from the right for `vertical-rl` and
+  `sideways-rl` (the ladder then reads that axis `rtl`, which also drops the
+  `left` inset of an over-constrained box, the block-end one), and its inline
+  offset, from the top, the page's block one. NOT YET: such a block whose
+  inline axis starts at the bottom (`sideways-lr`, `direction: rtl`), and a
+  horizontal static-position block under a vertical root. A FLEX OR GRID ITEM ROOT: its main-size (row) or column
   contribution is its turned block size (or its definite block size and block
   edges), its clamps its block ones; the used main size of a row item, and
   the `stretch` size of a grid item or a column item across the line, is set

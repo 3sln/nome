@@ -1314,10 +1314,10 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         let pob: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let used: i32 = crate::port::cells_len(pagefrags);
         let oof_start: i32 = rd_fp_count(placed);
-        rd_statics(frags, links, boxes, kids, model, posn, lines, heights, facts, &mut crate::port::Cells::new(), fixed, 0);
+        rd_statics(frags, links, boxes, kids, model, posn, lines, heights, facts, &mut crate::port::Cells::new(), fixed, 0, mode);
         rd_fixed(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, psizes, used, inline, next_room, mode, dir);
         rd_place_out(frags, links, oof, placed);
-        rd_statics(frags, links, boxes, kids, model, posn, lines, heights, facts, &mut crate::port::Cells::new(), abs, 1);
+        rd_statics(frags, links, boxes, kids, model, posn, lines, heights, facts, &mut crate::port::Cells::new(), abs, 1, mode);
         rd_absolute(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, &mut crate::port::Cells::new(), boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, out, placed, inline, first_room, mode, dir);
         // B2 (D1298): AND THE PAGES AN ABSOLUTE BOX OF THE INITIAL
         // CONTAINING BLOCK REACHES, made blank after the flow's, with the

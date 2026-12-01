@@ -1543,7 +1543,7 @@
                                         sizes rootbox 12800 6400 (wm-horizontal-tb)
                                         (wm-ltr))]
           (assert-eq (rd-statics frags links boxes kids model (new-cells)
-                                 lines heights facts parents fixed 0) 1
+                                 lines heights facts parents fixed 0 (wm-horizontal-tb)) 1
                      "one row filled")
           (assert-eq (cells-at fixed (rd-fx-block-hypo)) 3200
                      "past the 50px block before it")

@@ -1439,7 +1439,7 @@ fn test_an_auto_fixed_box_is_at_its_static_position() {
     let root: i32 = build_doc_fixed(nodes, disp, facts, model, brk, fixed, 1, 3200, 2560, po_auto(), po_auto(), po_auto(), po_auto());
     let rootbox: i32 = rd_boxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, &mut crate::port::Cells::new(), root);
     let pages: i32 = rd_page_frags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, wm_horizontal_tb(), wm_ltr());
-    crate::port::assert_eq(rd_statics(frags, links, boxes, kids, model, &mut crate::port::Cells::new(), lines, heights, facts, parents, fixed, 0), 1, "one row filled");
+    crate::port::assert_eq(rd_statics(frags, links, boxes, kids, model, &mut crate::port::Cells::new(), lines, heights, facts, parents, fixed, 0, wm_horizontal_tb()), 1, "one row filled");
     crate::port::assert_eq(crate::port::cells_at(fixed, rd_fx_block_hypo()), 3200, "past the 50px block before it");
     crate::port::assert_eq(crate::port::cells_at(fixed, rd_fx_inline_hypo()), 0, "at the root's content edge");
     rd_fixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, &mut crate::port::Cells::new(), pages, 12800, 6400, wm_horizontal_tb(), wm_ltr());

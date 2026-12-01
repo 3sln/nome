@@ -1114,6 +1114,14 @@ public static class Layoutfill {
             }
             // THE PARENT'S MODE is its element's, or for an anonymous
             // block the nearest element's above it.
+            // D1424: AN OUT-OF-FLOW BOX'S is the ROOT's, the mode `rd-fx-one`
+            // lays it out and solves its offsets in (`rd-absolute`, `rd-fixed`):
+            // a vertical box in a vertical containing block under a horizontal
+            // root was laid out horizontally and its insets, written in its own
+            // order, read in the page's -- `top:0; left:0` landed bottom left.
+            if (cell == 2) {
+                up = rootBox;
+            }
             while ((ok == 1) && ((up >= 0) && (pel < 0))) {
                 pel = Boxtree.BxAt(boxes, up, Boxtree.BfEl());
                 up = nome.Port.CellsAt(parents, up);

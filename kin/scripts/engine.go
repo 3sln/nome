@@ -19287,6 +19287,113 @@ func main() {
       }
     }
 
+    // D1424 (B25): INSETS ARE PHYSICAL (css-position-3 3.1) and an absolute
+    // box's `auto` ones and its margins follow CSS 2.1 10.3.7/10.6.4 on its
+    // containing block's axes. Under a horizontal root (a 600px by 800px page)
+    // a 300px by 200px containing block in each vertical mode holds a 20px by
+    // 10px box (physical `width`/`height`); each placement is its blue fill in
+    // px. At main a vertical box in a vertical block was laid out in the
+    // page's mode and its insets, written in its own logical order, were read
+    // in the page's: `top:0;left:0` in `vertical-rl` drew a 10x20 box at the
+    // bottom left.
+    if filter == "" || strings.Contains("D1424 positioned", filter) {
+      eng := nomeapi.New(nomeapi.NewConfig())
+      med := nomeapi.Medium{Inline: 600 * 64, FirstRoom: 800 * 64, NextRoom: 800 * 64}
+      at := func(html string) string {
+        d := eng.Expand(`<style>body{margin:0}.cb{position:relative;width:300px;height:200px}.s{width:30px;height:30px}.a{position:absolute;width:20px;height:10px;background:blue}</style>` + html)
+        d.Resolve(eng)
+        pr := eng.Project(d, med)
+        t := port.NewCells()
+        pr.DisplayList(eng, d, 0, t)
+        var out []string
+        for a := int32(0); a < port.CellsLen(t); a = displaylist.DlNext(t, a) {
+          if displaylist.DlOp(t, a) != displaylist.DlFill() || displaylist.DlFillColour(t, a) != -16776961 { continue }
+          p := displaylist.DlFillPathAt(t, a)
+          out = append(out, fmt.Sprintf("%d..%d,%d..%d", port.CellsAt(t, p+2)/64, port.CellsAt(t, p+6)/64, port.CellsAt(t, p+3)/64, port.CellsAt(t, p+7)/64))
+        }
+        return strings.Join(out, " ")
+      }
+      // One document per inset set: the containing block in `cm`, the box in `bm`.
+      boxes := func(cm, bm, pre string, insets ...string) string {
+        var parts []string
+        for _, in := range insets {
+          parts = append(parts, at(`<div class=cb style="writing-mode:`+cm+`">`+pre+`<div class=a style="writing-mode:`+bm+`;`+in+`"></div></div>`))
+        }
+        return strings.Join(parts, " ")
+      }
+      corners := []string{"top:0;left:0", "top:0;right:0", "bottom:0;left:0", "bottom:0;right:0"}
+      four := "0..20,0..10 280..300,0..10 0..20,190..200 280..300,190..200"
+      for _, m := range []string{"vertical-rl", "vertical-lr", "sideways-rl", "sideways-lr"} {
+        check("D1424 positioned: a "+m+" box in a "+m+" containing block under a horizontal root takes its insets physically", boxes(m, m, "", corners...), four)
+      }
+      // (control) a horizontal box there was right at main: its mode is the page's.
+      check("D1424 positioned: (control) a horizontal box in a vertical-rl containing block", boxes("vertical-rl", "horizontal-tb", "", corners...), four)
+      check("D1424 positioned: a vertical-rl box in a vertical-lr containing block", boxes("vertical-lr", "vertical-rl", "", corners...), four)
+      check("D1424 positioned: a sideways-lr box in a vertical-rl containing block", boxes("vertical-rl", "sideways-lr", "", corners...), four)
+      // AND UNDER A VERTICAL ROOT the other way: a horizontal box in a
+      // horizontal block, the block at the 600px page's right (300..600).
+      // At main it was laid out in the page's vertical mode, as 10x20.
+      var vr []string
+      for _, in := range corners {
+        vr = append(vr, at(`<style>html{writing-mode:vertical-rl}</style><div class=cb style="writing-mode:horizontal-tb"><div class=a style="`+in+`"></div></div>`))
+      }
+      check("D1424 positioned: a horizontal box in a horizontal containing block under a vertical-rl root",
+        strings.Join(vr, " "), "300..320,0..10 580..600,0..10 300..320,190..200 580..600,190..200")
+      // And in a vertical-rl block there, all one mode: the point is turned
+      // within the PAGE AREA (its right edge at 600px), where it was turned
+      // within the containing block's size as if that were the page, so
+      // every box landed 300px left of its block.
+      var vv []string
+      for _, in := range corners {
+        vv = append(vv, at(`<style>html{writing-mode:vertical-rl}</style><div class=cb><div class=a style="`+in+`"></div></div>`))
+      }
+      check("D1424 positioned: a vertical-rl box in a vertical-rl containing block under a vertical-rl root is placed in the page area",
+        strings.Join(vv, " "), "300..320,0..10 580..600,0..10 300..320,190..200 580..600,190..200")
+      // PERCENTAGES are of the containing block's size in their own physical
+      // axis: `top:10%` of 200px is 20px, `left:10%` of 300px 30px.
+      check("D1424 positioned: a percentage inset in a vertical containing block is of its physical axis",
+        boxes("vertical-rl", "vertical-rl", "", "top:10%;left:10%", "bottom:5px;right:7px"), "30..50,20..30 273..293,185..195")
+      // A FIXED box's containing block is the page whatever its parent's mode.
+      check("D1424 positioned: a vertical fixed box in a vertical block takes the page's corners",
+        at(`<div style="writing-mode:vertical-rl"><div class=a style="position:fixed;writing-mode:vertical-rl;top:0;left:0"></div><div class=a style="position:fixed;writing-mode:vertical-rl;bottom:0;right:0"></div></div>`),
+        "0..20,0..10 580..600,790..800")
+      // THE STATIC POSITION (css-position-3 4.1, CSS 2.1 10.3.7/10.6.4) is in
+      // the static-position containing block's axes: after a 30px block in a
+      // `vertical-rl` one its block-start is the right edge, 270px less the
+      // box's 20px; in a `vertical-lr` one 30px from the left; the inline
+      // start is the top either way. At main every one sat at the left.
+      sib := `<div class=s></div>`
+      check("D1424 positioned: an auto inset in a vertical-rl containing block is its static position from the right",
+        boxes("vertical-rl", "vertical-rl", sib, "", "top:3px", "left:3px"), "250..270,0..10 250..270,3..13 3..23,0..10")
+      check("D1424 positioned: an auto inset in a vertical-lr containing block is its static position from the left",
+        boxes("vertical-lr", "vertical-lr", sib, "", "top:3px", "left:3px"), "30..50,0..10 30..50,3..13 3..23,0..10")
+      check("D1424 positioned: a sideways-rl containing block's static position is vertical-rl's",
+        boxes("sideways-rl", "horizontal-tb", sib, "", "top:3px"), "250..270,0..10 250..270,3..13")
+      // AN OVER-CONSTRAINED box ignores the inset on its containing block's
+      // block-end side: `left` in `vertical-rl` (300 - 3 - 20), `right` in
+      // `vertical-lr`.
+      check("D1424 positioned: an over-constrained box in a vertical containing block drops its block-end inset",
+        boxes("vertical-rl", "vertical-rl", sib, "left:3px;right:3px")+" "+boxes("vertical-lr", "vertical-lr", sib, "left:3px;right:3px"), "277..297,0..10 3..23,0..10")
+      // MARGINS (CSS 2.1 10.3.7/10.6.4: `margin-left` lies between `left` and
+      // the border) move the box: at main the ladder solved them and the
+      // placement dropped them, so `left:0;margin-left:9px` drew at 0 and two
+      // `auto` margins between `left:0;right:0` did not centre it. A static
+      // box keeps its margins too: 2px 4px 6px 8px puts it 8px in after a
+      // 30px block, at 266px less 20px from the left in `vertical-rl` (its
+      // 4px right margin), 38px in `vertical-lr`, 2px down in both.
+      check("D1424 positioned: an absolute box's margins move it from its insets",
+        boxes("horizontal-tb", "horizontal-tb", "", "top:0;left:0;margin:5px 0 0 9px", "bottom:0;right:0;margin:0 9px 5px 0", "top:3px;left:0;right:0;margin:0 auto"),
+        "9..29,5..15 271..291,185..195 140..160,3..13")
+      check("D1424 positioned: a vertical box's margins move it from its insets in a vertical block",
+        boxes("vertical-rl", "vertical-rl", "", "top:0;left:0;margin:5px 0 0 9px", "bottom:0;right:0;margin:0 9px 5px 0"),
+        "9..29,5..15 271..291,185..195")
+      check("D1424 positioned: and from its static position",
+        boxes("horizontal-tb", "horizontal-tb", sib, "margin:2px 4px 6px 8px")+" "+boxes("vertical-rl", "vertical-rl", sib, "margin:2px 4px 6px 8px")+" "+boxes("vertical-lr", "horizontal-tb", sib, "margin:2px 4px 6px 8px"),
+        "8..28,32..42 246..266,2..12 38..58,2..12")
+      check("D1424 positioned: a fixed box's margins move it from the page's edges",
+        at(`<div class=a style="position:fixed;bottom:0;right:0;margin:0 9px 5px 0"></div>`), "571..591,785..795")
+    }
+
     // B9 vertical text (css-writing-modes-4 5.1, UAX #50; OpenType `vert`,
     // `vmtx`, `VORG`). The medium is vertical-rl, 300px wide and 4000px
     // tall, so a line's frame turns about the page's right edge, x = 19200

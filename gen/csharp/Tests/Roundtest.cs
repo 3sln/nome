@@ -1424,7 +1424,7 @@ public static class Roundtest {
         int root = BuildDocFixed(nodes, disp, facts, model, brk, @fixed, 1, 3200, 2560, Positioned.PoAuto(), Positioned.PoAuto(), Positioned.PoAuto(), Positioned.PoAuto());
         int rootbox = Round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, nome.Port.NewCells(), root);
         int pages = Round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, Wm.WmHorizontalTb(), Wm.WmLtr());
-        nome.Port.AssertEq(Round.RdStatics(frags, links, boxes, kids, model, nome.Port.NewCells(), lines, heights, facts, parents, @fixed, 0), 1, "one row filled");
+        nome.Port.AssertEq(Round.RdStatics(frags, links, boxes, kids, model, nome.Port.NewCells(), lines, heights, facts, parents, @fixed, 0, Wm.WmHorizontalTb()), 1, "one row filled");
         nome.Port.AssertEq(nome.Port.CellsAt(@fixed, Round.RdFxBlockHypo()), 3200, "past the 50px block before it");
         nome.Port.AssertEq(nome.Port.CellsAt(@fixed, Round.RdFxInlineHypo()), 0, "at the root's content edge");
         Round.RdFixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, @fixed, nome.Port.NewCells(), pages, 12800, 6400, Wm.WmHorizontalTb(), Wm.WmLtr());

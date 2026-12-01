@@ -1,0 +1,8 @@
+# On the D1424 tree rebased on 6fbcc485: a Go driver per fix with that fix alone reverted; each input lists the fixes whose revert changes its PDF.
+test/acceptance/gradientinput/contexts.html -> ['F3 margins']
+test/acceptance/transforminput/objects.html -> ['F3 margins']
+test/wpt/css/css-multicol/column-rule-002-ref.html -> ['F3 margins']
+test/wpt/css/css-page/body-background-vrl-print-ref.html -> ['F3 margins']
+test/wpt/css/css-page/body-background-vrl-print.html -> ['F3 margins']
+test/wpt/css/css-writing-modes/available-size-006.html -> ['F1 root mode']
+test/wspace/css-text-3.html -> ['F3 margins']

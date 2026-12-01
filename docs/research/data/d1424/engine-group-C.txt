@@ -1,0 +1,8 @@
+    D1424 positioned: a vertical-rl box in a vertical-rl containing block under a vertical-rl root is placed in the page area
+      want "300..320,0..10 580..600,0..10 300..320,190..200 580..600,190..200"
+      got  "0..20,0..10 280..300,0..10 0..20,190..200 280..300,190..200"
+    D1424 positioned: and from its static position
+      want "8..28,32..42 246..266,2..12 38..58,2..12"
+      got  "8..28,34..44 246..266,2..12 38..58,2..12"
+  engine: 17 of 19 (89.5%)
+exit status 1
