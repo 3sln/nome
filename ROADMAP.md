@@ -27,7 +27,8 @@ D1117–D1122 added tagged PDF, artifacts, alternatives, logical text, structure
 links, compact structure storage, and deterministic PDF/A-2/3 and PDF/UA-1
 metadata with enforcement of the implemented writer rules; D1300 added PDF/A-1
 (CIDSet, a classic table), attachments, Factur-X and AES-256 encryption. Full
-certification and the remaining profile rules remain open (P6.7).
+certification and human accessibility review remain open (parking lot,
+"What P6.7 leaves").
 SPEC §1.3 and `docs/research/path-to-10x.md` carry the workload and throughput
 goals; this is a working engine with named limits, not a completed platform.
 
@@ -8082,7 +8083,7 @@ is worth looking at.
   §4.1.3's segment break transformation is `UA-defined in this level` and is
   nome's written decision: EAST ASIAN WIDTH ON BOTH SIDES, EXCEPT HANGUL.
   D668.
-- [~] **P3.11 — Line layout**: baselines, `vertical-align`, atomic inlines,
+- [x] **P3.11 — Line layout**: baselines, `vertical-align`, atomic inlines,
   `text-align` including justification.
 
   DONE TO THE EDGE OF WHAT EXISTS, like P3.5 before it. Three modules, two
@@ -8091,7 +8092,8 @@ is worth looking at.
   box tree the parent column wants a filler from (D708). The tailoring
   properties and the aligned subtree were both parked on things that turned out
   to exist -- a table that already held the unresolved class, and a row that
-  could carry one more cell. Nothing here waits on itself.
+  could carry one more cell. Nothing here waits on itself. (D1411: every
+  leaf below is `[x]`; the host reader is D927/D944/D968, the filler D708/D935.)
   - [x] **P3.11a — choosing among the break opportunities.** `kin/lines.kin`,
     `bb lines` — **73 of 73** over 17 paragraphs, nine mutations, none
     surviving. UAX #14 says where a line
@@ -9009,7 +9011,7 @@ is worth looking at.
       lands whole. A NEGATIVE BLEED IS LEGAL and is not floored, because
       §7.3 declines to set a limit. And the rotation is AFTER the bleed,
       which a row pins. D651.
-- [~] **P3.16 — `position: fixed`** as per-page content. The fixed half is done
+- [x] **P3.16 — `position: fixed`** as per-page content. The fixed half is done
   (D381, D716); `position: absolute` is the leaf below it. CSS 2.1 §9.6.1:
   `in the case of ... print ... the box is rendered on EVERY PAGE, and is
   fixed with respect to the page box`. Two things, and only the second is
@@ -9044,7 +9046,7 @@ is worth looking at.
     - **NOT FRAGMENTED IS `lu-none` FOR THE ROOM**, the value `rd-run` gives a
       whole document laid out at once — so a fixed box taller than the page area
       overflows it rather than breaking, which is §9.6.1's own note.
-  - [~] **`position: absolute` in paged media**, which is the same loop with a
+  - [x] **`position: absolute` in paged media** (D1411: placement D741, nesting by tree order D741, ICB rule, clamp D742, page path D939/D942/D989; `rd-abs-pages` in kin/round.kin, wpt manifest; the one remainder is parked), which is the same loop with a
     different containing block and NO repetition. **THE BOX MODEL'S HALF OF THE
     BLOCKER IS GONE** (D739): the row carries the BORDER per edge beside the
     merged `bm-edges-*`, and the PADDING BOX is derived — edges less border,
@@ -9065,7 +9067,7 @@ is worth looking at.
     first. AND §5.1's PLACEMENT CONSTRAINT IS IN (D742): no fragment is
     positioned above its fragmentainer's block-start edge, which a negative
     margin preserved at a forced break was doing.
-    - [ ] **§5.1's percentage-based progress**, and it has a sharp blocker of its
+    - Parked (D1411, parking lot "What P3.16 leaves"): **§5.1's percentage-based progress**, and it has a sharp blocker of its
       own: `progress is measured in percentages (not absolute lengths) of
       used/remaining fragmentainer extent`, which only bites for a box whose own
       block size is a PERCENTAGE of a fragmentainer and which fragments across
@@ -10615,8 +10617,8 @@ is worth looking at.
     forward when it needs a fresh fragmentainer. A remaining page float can
     extend pagination after the last in-flow box. Snap distances use the
     natural border box.
-  - [ ] **Author controls and other axes.** Authored `float-defer` policies,
-    inline-axis placement, `wrap-flow` (§6) and `float-offset` (§7) remain
+  - [x] **Authored `float-defer`** (done: D1381, `lb-page-floats`/`bl-pf-plan`, five `B12 float-defer` rows in kin/scripts/engine.go).
+  - [ ] **Other axes.** Inline-axis placement, `wrap-flow` (§6) and `float-offset` (§7) remain
     open. See the parking lot.
 - [~] **P4.11 — Flex and grid fragmentation** (D1296, D1298, D1349–D1351: rows,
   columns, wrap-reverse, wrapping columns and spanned bands fragment; a
@@ -11794,7 +11796,7 @@ is worth looking at.
       on the shape-defining element and not the referencing one. So for nome,
       which has no SVG, the answer is the argument. `bb clip` **42 → 87 of
       87**, eleven sentences read back out of the two vendored specifications.
-    - [~] **`path()`'s and `shape()`'s geometry** — an SVG path data string and
+    - [~] **`path()`'s and `shape()`'s geometry** (D1411: `path()` is drawn since D1181, a clip of native Q10 paths; `shape()`'s `<shape-command>` grammar has no caller yet -- `cp-shape-fn` in kin/clip.kin is only a name) — an SVG path data string and
       a list of `<shape-command>`s. THE COMMAND SPINE IS DONE (D763): the eight
       commands, `sc-end-at` (where a command ends, which is where the next one
       starts), `sc-control-at` (a control point's three frames) and
@@ -11832,8 +11834,8 @@ is worth looking at.
       `mask positioning area` to `background positioning area`. They are not
       written twice; what is missing is the caller that passes a mask layer's
       values to the same functions.
-    - [ ] **The mask border** (§8), which is `border-image`'s nine pieces and
-      waits on that.
+    - [x] **The mask border** (§8), which is `border-image`'s nine pieces and
+      waited on that. (done: D1406, `bb clip`/engine rows, SPEC "Mask borders")
     - [x] **The masking itself** (D1182), which is the display list's and the
       writer's: a mask value per pixel over an element's own surface, emitted
       as an `/SMask` because D397's note says it cannot be a
@@ -11852,7 +11854,9 @@ is worth looking at.
     See D417.
   - [~] **The SVG filter primitives** proper -- `feTurbulence`,
     `feDisplacementMap`, `feImage` and the rest of §7. D1390: all but feImage,
-    feConvolveMatrix and the lighting primitives (B19). The CSS shorthands
+    feConvolveMatrix and the lighting primitives (B19). D1396 did
+    convolve and lighting, D1401 feImage; what B19 still leaves (BackgroundImage, B19, D1409
+    in progress) is the one input left; see the parking lot's "What B19 leaves". The CSS shorthands
     are the subset a print engine meets; these are the rest.
   - [x] **`backdrop-filter`**. D1343 captures earlier display-list paint
     inside its backdrop root and clips the result to the element border box.
@@ -11898,7 +11902,7 @@ is worth looking at.
       the fragment (or its nearest placed ancestor), which needs no `/Dests`
       tree: the page's object number is known when the annotations are
       written. A name nothing carries writes no annotation.
-- [~] **P5.12 — Outlines** from `bookmark-*`. css-content-3 and
+- [x] **P5.12 — Outlines** from `bookmark-*`. css-content-3 and
   css-gcpm-3 vendored at `test/bookmark/`; ISO 32000-1 §12.3.2 and §12.3.3
   added to `test/pdf/iso32000-extract.txt`.
   - [x] **The tree and the counts.** `kin/bookmark.kin`, `bb bookmark` —
@@ -11913,13 +11917,14 @@ is worth looking at.
     a closed child counts as ONE and its descendants do not. AND SIBLINGS
     SHARE A PARENT, NOT A LEVEL, which is invisible until a level skips.
     See D420.
-  - [~] **`bookmark-label`** (D965, D1325, D1334, D1362). The outline writer reads
+  - [x] **`bookmark-label`** (D965, D1325, D1334, D1362). The outline writer reads
     literal strings, `contents`, `content(text|before|after|first-letter|marker)`,
     `counter()`, `counters()`, `attr()`, and `string()` on the bookmark's
     destination page. Titles also include nested quotes, one pattern per
     leader, same-document `target-text()` and image alternatives. D1362
     adds in-document `target-counter()` and `target-counters()`; a target's
-    `page` and `pages` counters remain open.
+    `page` and `pages` counters were open; (done: D1381, `ef-label` over
+    `xp-page-index`, three bookmark engine rows).
   - [x] **Where a bookmark points** (D958), the page a target landed on.
     - [x] **The destination itself** (D760) — `kin/dest.kin`, `bb dest`
       **50 of 50**. §12.3.2's Table 151 is EIGHT ARRAY SHAPES that differ in
@@ -12651,7 +12656,7 @@ have it.
     target-counters(…)` puts a second call's commas at the first call's depth.
     `bb xref` — **26 → 55 of 55**, fourteen mutations, thirteen red and one
     line deleted.
-- [~] **P6.5 — Leaders**: `leader()`, which css-content-3 §2.5 defines (the
+- [x] **P6.5 — Leaders**: `leader()`, which css-content-3 §2.5 defines (the
   section css-gcpm-3 §4 says was `moved`).
   - [x] **How many copies are visible, and where the row starts.**
     `kin/leader.kin`, `bb leader` — 41 line widths over three string widths
@@ -12691,7 +12696,7 @@ have it.
     §2.5.2's fourth rule still runs after it: an escaped line break reaches
     `ld-clean` as a line break. `bb leader` — **14,864 → 14,878 of 14,878**,
     ten mutations, none surviving.
-  - [ ] **What the section itself leaves open**: `<string>` is marked
+  - [x] **What the section itself leaves open** (D1411: nome's answers are written below and are its decisions; the questions stay open upstream, so there is nothing left to build): `<string>` is marked
     `Issue: Define this`, and it asks `do leaders depend on the assumption
     that the content after the leader is right-aligned` and `what to do if
     after content is wider than the line box?`. The first is answered here
@@ -12771,7 +12776,7 @@ have it.
     page box a quarter turn at the output medium and this module works
     pre-turn; a sheet whose slots have different `page-orientation` values has
     cells of different shapes, and the composition is the projection's to make.
-- [~] **P6.7 — Conformance profiles**: PDF/A-1,2,3 and PDF/UA. `kin/conform.kin`,
+- [x] **P6.7 — Conformance profiles**: PDF/A-1,2,3 and PDF/UA. `kin/conform.kin`,
   `bb conform` — ISO 19005-1/-2/-3 and ISO 14289-1, cited by clause and not
   quoted, because all four are sold and there is no free normative source for
   them. D675.
@@ -12789,13 +12794,13 @@ have it.
     as the identity and the vacuity case that fell out of the algebra: Part 2
     requires an embedded file to be PDF/A and Part 1 forbids embedded files,
     so a claim of both owes nothing on that row.
-  - [ ] **The rest of the rule set.** Ten features and ten obligations are
+  - [x] **The rest of the rule set** (D1411: policy leaf, closed -- the remainder is the parking lot's "What P6.7 leaves"). Ten features and ten obligations are
     encoded, and the scope is deliberate: **a rule is encoded where there is
     code that could break it.** A rule about XFA forms or about a Movie
     annotation is a rule about a feature nome has no writer for, so encoding
     it would be encoding a claim nothing can test. The rows arrive as the
     writer does.
-  - [ ] **veraPDF as an oracle.** It is the reference validator and its
+  - [x] **veraPDF as an oracle** (done: D1300 PDF/A-1, D1382 `bb conformsweep` veraPDF over every PDF/A and PDF/UA claim; ~/.local/bin install user-approved, never vendored). Formerly: It is the reference validator and its
     validation profiles are machine-readable, but the repository declares no
     licence, so nothing of it is vendored or fetched here — and the tool
     itself is now available as a Homebrew CLI (`brew info verapdf`, 1.30.3,
@@ -16755,6 +16760,15 @@ issues if nome ever needs them.
 
 ## Parking lot
 
+- **What P3.16 leaves (D1411).** CSS Break 4 §5.1's percentage-based progress for an
+  absolutely positioned box whose block size is a percentage of a fragmentainer and which
+  fragments across pages of different sizes: `model` has one row per BOX, so a `height: 50%`
+  box has nowhere to keep one answer per page. `rd-page-frags` already lays each page out in
+  its own size (D719); it needs a model row per page (a wider arena, or a caller that rebuilds
+  one per page). Moved here from P3.16's last leaf.
+- **What P6.7 leaves (D1411).** Full PDF/UA certification and human accessibility review; PDF/A
+  and PDF/UA rules are encoded where a writer could break them (the table's rows arrive as the
+  writer does: XFA, Movie and similar need a writer first).
 - **What B21 slice 5 (D1403) leaves.**
   - (a) Layout's keyword matches: `lo-facts-row` (527,000 of book48's
     `kw-index` calls), `ul-box-edge` (491,000), `ut-border-style` from
@@ -18638,3 +18652,4 @@ Ideas raised and deliberately not scheduled. Kept so they are not re-derived.
 | [x] | D1405 | A COLOUR IN A PROFILE'S OWN SPACE: `@color-profile` IS FETCHED LIKE A FONT, `color(--name ...)` IS MADE CONTEXT-FREE IN THE COMPUTED VALUE, AN INPUT ICC TRANSFORM AGREES WITH LITTLE CMS, AND THE PDF WRITES `/ICCBased` OR THE OUTPUT INTENT'S CMYK | P5.7 leaf (D1397's design, docs/research/color-profile.md, "As built"; B23 parking lot (a) done; SPEC "CMYK and PDF/X" amended, docs/settings.md). (1) SHEET AND RESOLVE: NEW `nome.cpplan` reads each sheet's `@color-profile <dashed-ident> { src; rendering-intent }` (a later rule of a name forgets the earlier; `components` read for nothing) and the resolve loop gains phases 12-13 after the faces (`rs-plan-profiles`, `rs-fetch-profile`, `rs-store-profile`): a profile is fetched through the embedder's resolver (data: included) only when some declaration's text names it, and stored by NEW `nome.colorprofile`'s `cp-add` as a row of the document's table (name, channels, intent -- the rule's, else the header's -- bytes, input transform). (2) THE COMPUTED VALUE: `su-fill` rewrites each `color(--name c1 ... cn [/ a])` (`cp-rewrite`) to `-nome-icc(k r g b a)` -- `k` the table's colour row, `r g b` the sRGB through the profile -- which `parse-color` reads with no context (`pp-mark`), so every reader of a computed colour (text, backgrounds, borders, decorations, shadows, gradient stops, PNG/SVG pages) has the sRGB and `pf-colour` carries `k` as display-list space `2^27 + k` (`nome.cmyk`'s ids start at 2^28). An unknown name, a failed or unreadable profile, a wrong channel count or a `calc()` channel is INVALID AT COMPUTED-VALUE TIME: `unset` (`su-profiled`), including with no `@color-profile` at all (it painted nothing before). (3) NEW INPUT SIDE OF `nome.cms`: `cm-build-input` (A2B0/1/2 per intent else A2B0, else matrix/TRC or kTRC), sixteen-bit sampled curves as lcms2 evaluates them (`LinLerp1D`), the sRGB2014 colorants inverted exactly (adjugate over determinant, long division) and its curves REVERSED as `cmsReverseToneCurveEx(4096)` does, absolute colorimetry by the media whites, and `cm-input-cmyk` through an output intent with lcms2 2.19's forced v4 BPC -- whose source black is the darkest colorant as it is with L clipped (not neutral; found by feeding transicc the PCS), nought for an intent the profile has no table of. `bb cms` 33,196 of 33,196: 17,596 NEW rows against `transicc -t0..3` over nine input profiles (gray, rgb, NEW rgb-curv (sampled curv, scnr, non-D50 white), NEW rgb-para (v4 para), NEW cmyk-input (A2B-only press), and the four outputs read as inputs) to sRGB2014 and to cmyk-lut16/-mab/-intents, worst sRGB 0.117 of 255 (the XYZ-PCS table; tolerance 0.05 per cent of full scale) and worst CMYK 0.026 per cent; `kin/scripts/cmykprofiles.py` builds the three profiles, `cmscorpus.py` commits the oracle. (4) THE PDF: not converting, `/ICCn cs c1 ... cn scn` (`CS`/`SCN`), every page and form's `/Resources` naming `/ColorSpace << /ICCn [/ICCBased k 0 R] >>` (merged with the marks' `/All`), each used profile once as a stream with `/N` and `/Alternate`; converting (`color-conversion: cmyk`, any PDF/X claim) the intent's CMYK through the profile, a CMYK colour whose profile IS the intent's bytes passing through; the writer checks the command's word is the row's sRGB, so a repaint in another colour stays sRGB; PDF/A-1 refuses a v4 profile's colour by name (`pdfa-1-icc-v4`). The table reaches the writer in the document's own copy of the job (`jb-with-profiles`, kind 4), the region in `xform` (`pd-profile-region`, `cm-converting` replacing seven `cells-len xform` tests) and the ICC objects in `alphas`' tail (`pd-colour-spaces`). HOST (thin plumbing, four hosts; wasm/C through Rust): a `profiles` arena reset per resolve, the three commands, `SuFill`'s new argument, the job copy at emit. RED at main 7b66891a: 22 of the 30 new engine rows (8 controls). TESTS: 31 engine rows `D1405` (veraPDF PDF/A-2b with ICCBased RGB and CMYK and PDF/A-1b with a v2 profile pass; PDF/X-1a converted, checklist ok); `bb check` appends four `cms.ProbeInput` folds (-1006655530 -812963386 -1041373238 -1732083567, four languages agreed at the first run); `bb driver` renders NEW test/driver/render/colorprofile.html default (four ICCBased spaces), `color-conversion: cmyk` and PDF/X-4 (checklist ok) byte-identical in four hosts; conformsweep: PDF/A-2b/-3u/UA compliant, PDF/A-1b refused (translucency) and listed. MUTANTS (data/d1405/mutations.txt): 7 RED (reversed curve, unsupported-intent black, LinLerp1D rounding (survived `bb cms`'s tolerance, RED in `bb check`'s pin), no inheritance, word check (first SURVIVED: no row repainted a profile colour in another colour; an underline in its own #0000ff kills it -- not #ff0000, which P3 red's clipped sRGB equals), fetch of unnamed rules, Java-only fixed-domain step); 1 equivalent (`cp-find` first vs last: `cp-plan` already forgets the earlier rule). INVENTORY (`overflow-inventory`, main 606dac14 drivers vs these, four hosts each, 1,504 inputs: every tracked test/ HTML plus D1395's small docs, books 3-192 and SVG invoices): 1,503 byte-identical, the one change the new colorprofile.html; four hosts agree on all (data/d1405/inventory-summary.json). PERF (retired instructions, Go harness, five interleaved rounds, data/d1405/perf.txt): 60 small docs min 7.609 -> 7.607 G, median +0.2%; book12 min 11.330 -> 11.334 G, median +0.24% (noise band). Rust needed four borrow splits and C# seven nested-scope renames on the first build. GATES (local, one at a time, NOME_REQUIRE_TOOLS=1, load 13-20; green = exit 0 and no FAIL): api-diff (surface recorded: the hosts' private `profiles` fields), seams, release-check, docs --lint, gen kin/hello.kin, tables, cms, engine (`bb engine` 5,086 of 5,086 on the final tree; it first found the new decoration row's own #ff0000 equal to P3 red's clipped sRGB -- fixture changed to #0000ff), unit, limits, identity, check, driver (first run: the ICCBased count read lines, not occurrences -- fixed), harnesses, values, props, cascade, color, svgout, conformsweep (PDF/A-1b's refusal of colorprofile.html listed in known.json), textcomplete, wpt, reftest; rebased on main 606dac14 (D1402, D1403; a ROADMAP conflict only) before the inventory and driver builds, then on 6634226f (D1406, ROADMAP only): emit clean, and unit, engine, check, cms, driver and the cheap sweep green again on the commit. LEFT (parking lot, B23 (a)): `@color-profile device-cmyk`, `components`/relative colour over a profile, `calc()` channels, SVG content's `fill`/`stroke`/`stop-color` (the SVG style record reads outside the computed table), gradient stops in the profile's space (sRGB by css-images-4). |
 | [x] | D1406 | THE MASK BORDER: SIX LONGHANDS AND `mask-border` THROUGH THE NINE-SLICE READER, `mask` RESETS THEM, AND AN ALPHA OR LUMINANCE NINE-SLICE MASK MULTIPLIED INTO THE MASK-IMAGE LAYERS, SLICED OR CLONED ACROSS FRAGMENTS, IN PDF, PNG AND SVG | B19 (b), css-masking-1 §8 (TR, read 2026-11-30); SPEC "Mask borders (D1406)"; docs/research/css-html-masks.md "The mask border". (1) PROPERTIES: the six longhands and `mask` named in `kin/scripts/properties.py` (props.kin regenerated, `bb tables` green); sparse slots `us-mask-border-*` 207-212 (extra fields 74-79); the shorthand already expanded through the generic `||`/slash-run machinery (computed values were right at main), but `mask` did not reset mask-border (§7.9: `The mask shorthand also resets mask-border`) -- `nome.shorthand` now inserts the six reset-only longhands as `border` does its five image ones. (2) VALUES: `be-read` became `be-read-from` over four slots; the mask border reads its own slots with ITS initial values (an absent slice row is 0, not 100%; an absent width row is auto, not 1) and, without `fill`, fill cell 2: `be-paint-sized` paints the middle REGION opaque white (§8.3 `discarded and treated as fully opaque white`). (3) PICTURES: a mask-border-source picture is one more row of the element's mask layer table (item -1, picture key `pf-mask-border-picture`, emission key `mask-border-source` image 0), so the alias lattice carries a border record whose picture is numbered after the background and mask-image pictures (`pf-lattices` now offsets the alias rows and the record's picture separately); an image that cannot be displayed has no row and does not mask (§8.1), unlike an unavailable mask-image layer. (4) PAINT (`nome.htmlmask`): the record is drawn with `db-image-border` (now public) -- border-image's geometry including box-decoration-break slice and clone -- into its own gray alpha/luminance mask (`mask-border-mode`; `mask-mode` does not apply, §8.2) and multiplied into the layers' result (§8.1 `masked by both`); a mask border alone skips the layer chain; outside the area the mask is transparent black. A mask Form does not take the page's cropped patterns, so `hm-uncrop` writes each piece's tiles as plain tiles of the whole picture at natural size under a per-axis scale (a first version scaled the tile instead, and an SVG source kept its aspect ratio -- caught by eye on the svgout fixture, now the `stretch scales each axis` row). `ut-mask-active` covers either mask (stacking context, group); the per-box checks in `pf-paint-boxes` and the paint-inputs loop ask it only when `ut-any-mask` says the document has a mask. Kin only; no host change. TESTS: 30 `b19 mask-border` engine rows (Poppler pixels for alpha, longhands, initial slice, picture numbering, stretch, fill, luminance, mask-mode, repeat, outset, width, unavailable, none, mask-image product, the `mask` reset, slice and clone across pages; PNG output pixels; SVG output masks; 11 computed values) -- 16 RED at main 606dac14, the rest guards; new svgout fixture `maskborder` (four hosts agree; Chrome on the SVG against Poppler on the PDF, mae 0.0028) and test/maskborder/mask-border.html (data: sources, slice/clone pages, an inline box). WPT: css/css-masking has no mask-border reftest at the D1205 pin or master (eight testharness animation files only). MUTANTS 10 of 10 RED (docs/research/data/d1406/mutations.txt, kin/scripts/d1406-mutations.py). INVENTORY (kin/scripts/overflow-inventory, four cohorts, four hosts an arm, main 606dac14 drivers against this runtime's): 1,505 inputs (D1395's 1,503, test/svgout/maskborder.html, test/maskborder/mask-border.html), 18,056 renders over two passes (the second reusing the first's main arm), hosts agree on every PDF, 1,504 byte-identical; the one change is test/maskborder/mask-border.html, the only input whose mask border source resolves under the inventory's resolver root (svgout/maskborder.html's relative sources do not resolve there, so per §8.1 it does not mask and is identical) (docs/research/data/d1406/inventory-summary.json). PERF (docs/research/data/d1406/perf.txt, compare.py, five alternating rounds, retired instructions): mixed Go +0.66%/Rust -0.02%, invoices +0.14%/+0.08%, book12 -0.50%/+0.14% -- within Go's GC spread, Rust within 0.15%. GATES (local, foreground, the committed tree): engine 5,055 of 5,055 (NOME_REQUIRE_TOOLS=1), unit, limits, ua, props, values, computed, cascade, identity, driver, check, svgout (79 documents), wpt, reftest, tables, api-diff, seams, release-check, docs --lint, gen kin/hello.kin green. LEFT (parking lot, B19 (b)): no WPT case, SVG elements' mask border, margin boxes. |
 | [x] | D1408 | A COLOUR BYTE IS WRITTEN OVER 255: WHITE IS `1 1 1 rg`, A FULL CHANNEL OR ALPHA IS `1`, AND A SOLID FILL RASTERISES TO THE SAME PIXEL AS A PICTURE OF ITS COLOUR | Colour precision (B25 slice 2's parking-lot item, now removed). `pd-channel` wrote a byte as b/256 (`pw-real` at shift 8), so 255 was `0.99609375`: white was off-white, every full channel one level short, and Poppler drew a solid fill one level under a PNG of the same bytes (the last colour difference in WPT wm-propagation-body-041). NEW `pw-channel` (kin/pdfwrite.kin): b/255, `0` and `1` exact, rounded half up to FOUR places by integer arithmetic (`(b*20000+255) quot 510` ten-thousandths, trailing zeroes dropped), identical in four languages; at most 0.00005 from b/255 = 0.01275 of a level, so every byte comes back under round(v*255) (and under Poppler's 16-bit colour); three places would round-trip too with less room, five would only be longer. SITES (all PDF): `pd-channel` (rg/RG for every fill, stroke, glyph run, and the page `/ExtGState` `/ca`), `af-channel` (a form field's `/DA` colour), `nome.pdfsvgstate`'s SVG paint `/ca` `/CA` (was over 256 with 255 special-cased to `1`), and `pg-components`' shading-function `/C0` `/C1` stop colours (were b/255 as a 16.16 value written exactly, `0.501953125`; now the same digits as a fill, `0.502`). UNCHANGED, checked: CMYK inks and ICC components (D1376/D1405) are thousandths and already write `1`; mesh-shading vertex colours are bytes under `/Decode [0 1]`; a gray mask stop's alpha is a genuine 16.16 value (65536 is `1`); `/BC [0 0 0]` is literal; there are no annotation `/C` or `/MK` colours. SVG output writes `#rrggbb` and alpha to three places of a/255 (already exact at both ends); PNG writes bytes, and its coverage and compositing already scale by 255 -- neither had the defect, neither changed. SPEC "PDF writer" states the rule; the D842 design note and the comments that defended 256 are updated. TESTS: 10 `D1408` engine rows -- white `1 1 1 rg`, red `1 0 0 rg`, `#804020`/`#010203` to four places, CSS alpha 0.5 (nome's byte 127) `/ca 0.498`, an SVG paint's `/ca 0.502`, an opaque colour writes no `/ca`, `device-cmyk(0 1 0 0)` is `0 1 0 0 k`, a field's `/DA (... 1 0.502 0.0039 rg)`, and Poppler (pdftoppm 96 dpi) draws five fills (white, red, 128/64/32, 1/2/254, 200/150/100) as exactly the pixel of a PNG of the same bytes (at main four of the five were one level under); six of the first eight RED at main 078fe358 (the opaque-alpha and ink rows were already true and stay as guards), the `/DA` row added after them RED under mutant M6; a unit law over all 256 bytes (`pw-channel` within half a ten-thousandth of b/255, spelling `0`/`1`/`0.` + one to four digits, no trailing zero); 86 existing engine expectation lines and three pdfdltest/vectorpathtest laws moved from /256 to /255 values (each derived as round(b*10000/255)). MUTANTS 6 of 6 RED (docs/research/data/d1408/mutations.txt): truncation, three places, pd-channel/svg state/acroform over 256, gradient 16.16. PINS: `bb check` -- `pdfdl.Probe` -1200463589 -> 872075847, four targets agree; examples/invoice and examples/report output.pdf regenerated by `bb docs`; identity/driver/svgout hold no colour pins. INVENTORY (kin/scripts/overflow-inventory, four cohorts, four hosts an arm, main 078fe358 drivers vs D1408's): 1,506 inputs, hosts agree on every PDF, 597 byte-identical (no colour but black or a colour already 0/1), 909 changed; docs/research/data/d1408/colourdiff.py decompresses both PDFs and compares every object token by token, reading each colour operand, /ca /CA, /C0 /C1 and /DA colour back as its byte (before over 256, after over 255): over 263 inputs (every fifth tracked HTML, 20 small docs, books 3 and 12, an SVG invoice) 96 identical, 167 colour-only, ZERO other differences (colourdiff-sample.json). WPT/REFTEST: no pass/fail change; wm-propagation-body-041 stays a known difference but drops from 10,201 differing pixels to 201 -- the row and column Poppler's image edge draws past the fill (MANIFEST reason updated). PERF (docs/research/data/d1408/perf.sh, driver-go per process, retired instructions, five alternating rounds): 60 small docs min +0.01%, median +0.05%; book12 min -0.27%, median -0.15%. Kin only; no host change. GATES (local, foreground): engine 5,095 of 5,095 (NOME_REQUIRE_TOOLS=1), unit 1,633 laws in three targets, check, identity, driver, harnesses, limits, cms, color, svgout (79 documents), conformsweep (veraPDF on every PDF/A and PDF/UA claim, 0 improved), textcomplete, wpt, reftest, docs, docs --check (NOME_MAVEN pointed at the main checkout's .cache/release-tools maven, which this worktree lacks), api-diff, seams, release-check, docs --lint, gen kin/hello.kin, tables green. |
+| [x] | D1411 | ROADMAP HYGIENE: P3.11, P3.16, P5.12, P6.5 AND P6.7 TICKED WITH EVIDENCE, P5.10's MASK BORDER AND P4.10's AUTHORED `float-defer` LEAVES TICKED, TWO REMAINDERS PARKED | Doc-only (ROADMAP.md), no engine, kin, gen or host change. A triage found `[~]` items that were done and never ticked; each was read against its leaves, the decisions log and the code. TICKED: P3.11 (every leaf was `[x]`; the banner's "done to the edge" was the stale part); P3.16 and its `position: absolute` leaf (D739-D742 containing block and placement, D939/D942/D989 page path; `rd-abs-pages` in kin/round.kin and the wpt manifest), the one open leaf, CSS Break 4 5.1's percentage-based progress across differently sized pages, MOVED to the parking lot ("What P3.16 leaves": `model` has one row per box, not per box and page); P5.12 (the `bookmark-label` leaf's `page`/`pages` remainder is D1381); P6.5 (the last leaf records two spec Issues answered by nome's own decisions, `ld-gap` and the end-edge anchor; upstream leaves them open, so there is nothing to build); P6.7 (veraPDF leaf: D1300 and D1382's `bb conformsweep` over every PDF/A and PDF/UA claim; the "rest of the rule set" leaf is a policy (encode where a writer could break it) and certification/human review moved to the parking lot, "What P6.7 leaves"); P5.10's mask border leaf (D1406); P4.10's authored `float-defer` leaf (D1381; five `B12 float-defer` engine rows). LEFT OPEN, and why: P5.10 stays `[~]` (`shape()`'s grammar has no caller: `cp-shape-fn` is a name only, `path()` is drawn since D1181; the SVG filter primitives leaf waits only on BackgroundImage, B19/D1409); P4.10 stays `[~]` (inline-axis placement, `wrap-flow`, `float-offset`). VERIFY ONLY, NOT TICKED: P2.20, P2.21, P2.23, P3.18 and P2.11 have no `[ ]` descendant; every open line is a `[~]` parent of all-`[x]` leaves or a `[!]` blocked note (P2.11: a percentage mixed with a length and a nested `image-set()`; P2.23: clock and entropy are still the `NOME_FIXED_TIME`/`NOME_FIXED_ENTROPY` environment variables, whose "phase 6 unbuilt" blocker is stale; P3.18: only the projection-itself parent). Gates: cheap sweep (api-diff, seams, release-check, docs --lint, gen kin/hello.kin, tables) green (docs --lint and gen once hit the cap while a second job ran, then passed). `bb scores` NOT completed: it runs every gate serially and was stopped; no score in the ROADMAP was edited, so no number needed reconciling. |
