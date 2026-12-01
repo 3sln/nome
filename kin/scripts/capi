@@ -15,7 +15,17 @@
 nome_cap="$(cd "$(dirname "$0")" && pwd)/cap"
 set -e
 repo=$(pwd)
-work="${TMPDIR:-/tmp}/nome-capi"
+# Each run owns its directory (D1422): concurrent runs from several worktrees used to
+# delete each other's objects in one shared path. NOME_CAPI_DIR names a directory the
+# caller keeps and reads artifacts from (fonts-proof, resolver-policy); unset, a
+# private temp directory is removed on exit.
+if [ -n "${NOME_CAPI_DIR:-}" ]; then
+  work="$NOME_CAPI_DIR"
+  mkdir -p "$work"
+else
+  work=$(mktemp -d "${TMPDIR:-/tmp}/nome-capi.XXXXXX")
+  trap 'rm -rf "$work"' EXIT
+fi
 bad=
 
 CC=${CC:-cc}

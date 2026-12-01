@@ -37,8 +37,9 @@ with tempfile.TemporaryDirectory(prefix='nome-policy-') as tmp:
   assert len(lines)==4,lines
   for actual in lines:assert actual==want,('stock outcomes',want,actual)
   print(f'  ok   {len(lines[0].split())} native scenarios: expected outcomes and cache call counts',flush=True)
-  subprocess.run([repo/'kin/scripts/wasm','--build-only'],env=env,cwd=repo,check=True,timeout=300)
-  env['NOME_STOCK_WASM']=str(Path(env['TMPDIR'])/'nome-wasm/wasm/nome.wasm')
+  wasm_dir=work/'wasm-build'
+  subprocess.run([repo/'kin/scripts/wasm','--build-only'],env=dict(env,NOME_WASM_DIR=str(wasm_dir)),cwd=repo,check=True,timeout=300)
+  env['NOME_STOCK_WASM']=str(wasm_dir/'wasm/nome.wasm')
   subprocess.run(['node',repo/'kin/scripts/resolver-policy.mjs'],env=env,cwd=repo,check=True,timeout=180)
  finally:
   for item in [server,v6]:item.shutdown();item.server_close()

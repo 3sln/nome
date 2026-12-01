@@ -95,15 +95,17 @@ print('  ok   script-driven fallback: registered packs draw their scripts unname
 loader=importlib.machinery.SourceFileLoader('font_receipt',str(repo/'kin/scripts/font-receipt'))
 spec=importlib.util.spec_from_loader(loader.name,loader);module=importlib.util.module_from_spec(spec);loader.exec_module(module)
 stamp=module.stamp()
-tmp=Path(os.environ.get('TMPDIR','/tmp'))
-binding_artifacts={'capi':tmp/'nome-capi/c/libnome.a','wasm':tmp/'nome-wasm/wasm/nome.wasm','pod':tmp/'nome-pod/pod/nome-pod'}
+# Binding artifacts live in this worktree's cache, not a shared temp path (D1422); the
+# gates build into them when handed NOME_<MODE>_DIR.
+build_root=repo/'.cache/fonts-bindings/build'
+binding_artifacts={'capi':build_root/'capi/c/libnome.a','wasm':build_root/'wasm/wasm/nome.wasm','pod':build_root/'pod/pod/nome-pod'}
 for mode in ['capi','wasm','pod','embedders']:
     path=repo/'.cache/fonts-bindings'/(mode+'.json')
     receipt=json.loads(path.read_text()) if path.exists() else {}
     if receipt.get('stamp')!=stamp or (mode in binding_artifacts and not binding_artifacts[mode].is_file()):
         log=work/(mode+'.log')
         with log.open('wb') as output:
-            result=subprocess.run([str(repo/'kin/scripts/cap'),'900','bb',mode],stdout=output,stderr=subprocess.STDOUT)
+            result=subprocess.run([str(repo/'kin/scripts/cap'),'900','bb',mode],stdout=output,stderr=subprocess.STDOUT,env=dict(os.environ,**{'NOME_'+mode.upper()+'_DIR':str(build_root/mode)}))
         assert result.returncode==0 and 'FAIL' not in log.read_text(),f'{mode}: {log.read_text()[-5000:]}'
         receipt=json.loads(path.read_text())
     assert receipt['stamp']==stamp,mode+' stale binding receipt'
@@ -125,8 +127,8 @@ assert jar_cells[0]==len(jar_cells)-1 and bytes(jar_cells[1:])==reference,'jar c
 print('  ok   packaged Java jar renders the identical bundled-font PDF')
 artifacts={'go executable':drivers/'driver-go','rust executable':drivers/'driver-rust',
            'java jar':jar,'csharp assembly':drivers/'build/csbin/cs.dll',
-           'C static library':tmp/'nome-capi/c/libnome.a','pod executable':tmp/'nome-pod/pod/nome-pod',
-           'wasm core':tmp/'nome-wasm/wasm/nome.wasm'}
+           'C static library':binding_artifacts['capi'],'pod executable':binding_artifacts['pod'],
+           'wasm core':binding_artifacts['wasm']}
 sizes={}
 for name,path in artifacts.items():
     data=path.read_bytes();sizes[name]=len(data)
