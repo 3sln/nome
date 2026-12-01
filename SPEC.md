@@ -5329,7 +5329,8 @@ Candidates, each a real gap rather than a nicety:
   element's content keeps its own structure; heading levels and the other
   rules an author meets writing the HTML equivalent are the author's.
 * **Binding-relative insets** — margins relative to the *binding* edge rather
-  than the writing direction. Prince's `inset-inside` / `inset-outside`. CSS
+  than the writing direction. Prince's `margin-inside` / `margin-outside` (its
+  `inset-inside` / `-outside` are positioned-element offsets, D1417). CSS
   logical properties are writing-mode relative, which is a different axis;
   recto/verso is not expressible today. Built (D1412): `-nome-inset-inside`
   and `-nome-inset-outside: auto | <length-percentage>`, not inherited, are a

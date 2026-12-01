@@ -629,11 +629,22 @@ with each item's spec section, evidence, size and dependencies (D1295). In order
     features since standardised → the standard names.
     `-prince-pdf-role-map` (one root-level element→role map) expands to
     per-element `-nome-pdf-role`; that is an expansion, not a rename.
+    D1417's findings: Prince 17 spells most extensions both `-prince-X` and
+    `X` (handle both); the binding margins are Prince's `margin-inside` /
+    `-outside` (its `inset-*` are positioned offsets — do not map those);
+    the role-map expansion is lossy (custom types, `none`) so it is a
+    `differs` with a diagnostic; Prince 17's column footnote is
+    `float-reference: column` + `float-placement: footnote`, a
+    two-declaration pattern.
   - [ ] **A diagnostic for every unmapped Prince name** (unsupported,
     refused or approximate) instead of a silent drop, with the setting on.
   - [ ] **`nome migrate --from prince`** in the CLI: rewrites a sheet to
     `-nome-` and standard names and reports what it could not map, so the
     aliases stay a bridge, not a second spelling.
+    It also prints the job settings a sheet cannot carry (`-prince-pdf-profile`,
+    `-tagged`, `-output-intent`, `-color-conversion`, `-form` → nome's
+    `conformance`/`pdf-x`, `pdf-ua`, `output-intent`, `color-conversion`,
+    `forms`).
 
 ---
 
