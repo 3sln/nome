@@ -26,7 +26,10 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/nome-tableends.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 ./kin/scripts/emit > /dev/null
-mods=$(grep -l "Selfcheck()" gen/go/*/*.go | sed 's|gen/go/||; s|/.*||' | LC_ALL=C sort -u)
+# A module that DEFINES a self-check, not one that calls another's (D1353's
+# verticaltest calls votable's, and the gate generated a call to a function
+# verticaltest does not have).
+mods=$(grep -lE "^func [A-Z][A-Za-z0-9]*Selfcheck\(\)" gen/go/*/*.go | sed 's|gen/go/||; s|/.*||' | LC_ALL=C sort -u)
 for m in $(ls gen/go); do
   mkdir -p "$work/$m"
   cp "gen/go/$m/$m.go" "$work/$m/"
@@ -56,7 +59,7 @@ printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
     # not one table was checked, including the five whose names the guess got
     # right. A prefix is a fact about the kin source, so it is taken from the
     # generated code that already holds it.
-    fn=$(grep -oE '[A-Z][A-Za-z0-9]*Selfcheck\(\)' "gen/go/$m/$m.go" | head -1)
+    fn=$(grep -oE '^func [A-Z][A-Za-z0-9]*Selfcheck\(\)' "gen/go/$m/$m.go" | head -1 | sed 's/^func //')
     if [ -z "$fn" ]; then
       echo "  FAIL $m matched Selfcheck() and then had no such function" >&2
       exit 1
