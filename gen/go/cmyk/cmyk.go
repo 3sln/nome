@@ -48,6 +48,10 @@ func CyOfCells(out *port.Cells, at int32) int32 {
 	if int32(len(outV)) < (at + 9) {
 		return 0
 	}
+	// D1405: a profile colour's answer holds its space whole.
+	if outV[at+4] == cssvalues.PpMark() {
+		return outV[at+5]
+	}
 	if outV[at+4] != cssvalues.DcMark() {
 		return 0
 	}

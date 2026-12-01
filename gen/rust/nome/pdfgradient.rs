@@ -106,7 +106,7 @@ pub fn pg_name(mut out: &mut crate::port::Cells, at: i32) -> i32 {
 pub(crate) fn pg_components(mut out: &mut crate::port::Cells, color: i32, alpha: i32, gray: i32, mut xform: &mut crate::port::Cells) -> i32 {
     // B13: with a transform (`nome.cms`), a stop's sRGB as the output
     // intent's CMYK, four thousandths; gray 1 is a mask's alpha.
-    if (gray == 0) && (crate::port::cells_len(xform) > 0) {
+    if (gray == 0) && (cm_converting(xform) == 1) {
         let k: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let mut ki: i32 = 0;
         cm_word(xform, color, k);
@@ -234,7 +234,7 @@ pub(crate) fn pg_shading(tape: &mut crate::port::Cells, record: i32, gray: i32, 
     pw_int(out, kind);
     if gray == 1 {
         pg_word(out, 47);
-    } else if crate::port::cells_len(xform) > 0 {
+    } else if cm_converting(xform) == 1 {
         pg_cmyk_space(out);
     } else {
         pg_word(out, 48);
@@ -423,7 +423,7 @@ pub(crate) fn pg_mesh_object(tape: &mut crate::port::Cells, record: i32, gray: i
         pg_mesh_coordinate(body, crate::port::cells_at(tape, at + 1), crate::port::cells_at(tape, meta + 1), crate::port::cells_at(tape, meta + 3));
         if gray == 1 {
             crate::port::cells_push(body, vp_div((crate::port::cells_at(tape, at + 3) as i64) * (255 as i64), 65536 as i64));
-        } else if crate::port::cells_len(xform) > 0 {
+        } else if cm_converting(xform) == 1 {
             let k: &mut crate::port::Cells = &mut crate::port::Cells::new();
             let mut ki: i32 = 0;
             // B13: a vertex's sRGB as the output intent's CMYK, a byte an ink.
@@ -442,7 +442,7 @@ pub(crate) fn pg_mesh_object(tape: &mut crate::port::Cells, record: i32, gray: i
         i += 1;
     }
     let obj: i32 = pw_open(out, xref);
-    if (gray == 0) && (crate::port::cells_len(xform) > 0) {
+    if (gray == 0) && (cm_converting(xform) == 1) {
         let h: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let mut hi: i32 = 0;
         // Word 0 with `/DeviceCMYK` for `/DeviceRGB`.
@@ -472,7 +472,7 @@ pub(crate) fn pg_mesh_object(tape: &mut crate::port::Cells, record: i32, gray: i
     if gray == 1 {
         pg_mesh_word(out, 3);
     } else {
-        if crate::port::cells_len(xform) > 0 {
+        if cm_converting(xform) == 1 {
             crate::port::cells_push(out, 32);
             crate::port::cells_push(out, 48);
             crate::port::cells_push(out, 32);

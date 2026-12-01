@@ -1,6 +1,6 @@
 # `@color-profile` and `color(--name ...)`: a design (B23, D1397)
 
-Status: DESIGN, not built. D1397 landed B23's other leftovers (`image-orientation`,
+Status: BUILT in D1405 (see "As built" at the end). D1397 landed B23's other leftovers (`image-orientation`,
 PNG/WebP EXIF, margin-box background images, page images positioned in the padding
 box and in the `DisplayList` API, zero-period gradients averaged in their space) and
 records this one here because it does not land cleanly as one slice: it crosses five
@@ -121,3 +121,38 @@ Recommended order for the slice that builds it: (a) step 4 alone with its `bb cm
 rows (pure kin, testable in isolation); (b) steps 1-3 with engine rows that the
 sRGB fallback colour is right; (c) step 6's ICCBased mode with a veraPDF PDF/A-2b
 row and the PDF/X-1a conversion row.
+
+## As built (D1405)
+
+The order recommended above held, with four departures, each because the
+code said so:
+
+* **The document context is the computed value, not `pc-parse`.** Colour
+  text is parsed in a dozen places (paint, shadows, gradients, SVG styles),
+  every one context-free; threading a profile table into each would have
+  been the invasive change. Instead the computed-text table (`su-fill`,
+  where the document IS known) rewrites `color(--name ...)` to
+  `-nome-icc(k r g b a)` -- `k` the document's colour row, `r g b` the sRGB
+  through the profile -- which `parse-color` reads with no context, so every
+  reader gets the right sRGB and the paint paths get the row. Invalid at
+  computed-value time is `unset` right there (`su-profiled`). A `calc()`
+  channel is invalid.
+* **The space range.** `nome.cmyk`'s ids run from 2^28 to about 1.9e9, so
+  `2^29 + ...` collided; profile colours are `2^27 + k`, the channels in the
+  table, and the PDF writer checks the command's word is the row's sRGB
+  before using them (so a repaint in another colour stays sRGB and a
+  hand-written `-nome-icc()` can only name a colour the document has).
+* **The PDF writer's table rides in `xform`** (`pd-profile-region`), which
+  every colour write already takes, and the ICC streams' object numbers in
+  `alphas`' tail, which every `/Resources` writer already takes; the
+  document's table reaches the writer in the job (`jb-with-profiles`).
+* **Little CMS 2.19's black point** for a source is the darkest colorant's
+  XYZ as it is, its L clipped (above 95 or below 0 nought, above 50 fifty),
+  not made neutral -- found by feeding transicc the PCS values: the neutral
+  black was off by 1.8 per cent K under a v4 intent's forced BPC.
+
+`bb cms` checks 17,596 input rows (nine profiles, four intents to sRGB2014,
+three output intents) within 0.05 per cent of full scale; the worst sRGB row
+(0.117 of 255) is the XYZ-PCS table, where lcms reads a 16-bit CLUT in 16-bit
+arithmetic even in a float transform and the sRGB toe multiplies the last
+place by 12.92.

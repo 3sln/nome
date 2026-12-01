@@ -39,6 +39,10 @@ public static class Cmyk {
         if (nome.Port.CellsLen(@out) < (at + 9)) {
             return 0;
         }
+        // D1405: a profile colour's answer holds its space whole.
+        if (nome.Port.CellsAt(@out, at + 4) == Cssvalues.PpMark()) {
+            return nome.Port.CellsAt(@out, at + 5);
+        }
         if (nome.Port.CellsAt(@out, at + 4) != Cssvalues.DcMark()) {
             return 0;
         }

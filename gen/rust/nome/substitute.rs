@@ -3,6 +3,7 @@
 
 use crate::nome::cascade::*;
 use crate::nome::cascadeloop::*;
+use crate::nome::colorprofile::*;
 use crate::nome::computed::*;
 use crate::nome::csstokens::*;
 use crate::nome::cssvalues::*;
@@ -742,7 +743,52 @@ pub(crate) fn su_extra_default(v: &mut Vec<u8>, field: i32) -> i32 {
     }
     return 1;
 }
-pub fn su_fill(style: &mut crate::port::Cells, index: &mut crate::port::Cells, nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, mut table: &mut Vec<u8>, mut rows: &mut crate::port::Cells, mut seen: &mut crate::port::Cells, mut byel: &mut crate::port::Cells, mut share: &mut crate::port::Cells, mut classes: &mut crate::port::Cells, mut buckets: &mut crate::port::Cells) -> i32 {
+pub(crate) fn su_profiled(style: &mut crate::port::Cells, index: &mut crate::port::Cells, nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, mut profiles: &mut crate::port::Cells, on: i32, el: i32, row: i32, w: i32, mut v: &mut Vec<u8>, mut info: &mut crate::port::Cells) -> i32 {
+    // D1405: computed text `v` of `row` on `el` (writer `w`) with every
+    // `color(--name ...)` made context-free against the document's
+    // profiles (`cp-rewrite`). A colour the profiles cannot give is
+    // INVALID AT COMPUTED-VALUE TIME (css-color-5 6), so the value is
+    // `unset`: the parent's, rewritten in its turn, where the property
+    // inherits, else the initial value. Answers the writer. `on` is 0
+    // for a document no `color(--` appears in, which pays nothing more.
+    if on == 0 {
+        return w;
+    }
+    let out: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let mut at: i32 = el;
+    let mut writer: i32 = w;
+    let mut depth: i32 = 0;
+    while depth < 64 {
+        let st: i32 = cp_rewrite(profiles, v, out);
+        if st == 2 {
+            return writer;
+        }
+        if st == 1 {
+            crate::port::bytes_drop(v, 0);
+            su_append(v, out);
+            return writer;
+        }
+        let up: i32 = node_at(nodes, at, nf_parent());
+        if (inherits(row) == 1) && (up >= 0) {
+            at = up;
+            writer = up;
+            if su_value(style, index, nodes, cnames, ctext, cdt, cdx, cdb, up, row, 0, v, info) == 1 {
+                if crate::port::cells_at(info, 0) >= 0 {
+                    writer = crate::port::cells_at(info, 0);
+                }
+            } else {
+                su_initial_text(row, v);
+            }
+        } else {
+            su_initial_text(row, v);
+            return writer;
+        }
+        depth += 1;
+    }
+    su_initial_text(row, v);
+    return writer;
+}
+pub fn su_fill(style: &mut crate::port::Cells, index: &mut crate::port::Cells, nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, mut table: &mut Vec<u8>, mut rows: &mut crate::port::Cells, mut seen: &mut crate::port::Cells, mut byel: &mut crate::port::Cells, mut share: &mut crate::port::Cells, mut classes: &mut crate::port::Cells, mut buckets: &mut crate::port::Cells, mut profiles: &mut crate::port::Cells) -> i32 {
     // The computed-text table (D1034): every node `sy-fill` (D1091)
     // cannot copy from an earlier node of its style class gets each
     // slot's computed text -- the initial value when nothing declared
@@ -760,9 +806,16 @@ pub fn su_fill(style: &mut crate::port::Cells, index: &mut crate::port::Cells, n
     }
     let v: &mut Vec<u8> = &mut Vec::<u8>::new();
     let info: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut on: i32 = 0;
+    let mut fresh: i32 = 0;
     let slots: i32 = ut_slot_count();
     let mut resolved: i32 = 0;
-    let mut el: i32 = sy_fill(style, nodes, rows, byel, share, classes, buckets);
+    let mut el: i32 = -1;
+    if crate::port::cells_len(rows) == 0 {
+        fresh = 1;
+    }
+    on = cp_active(profiles, cdt, fresh);
+    el = sy_fill(style, nodes, rows, byel, share, classes, buckets);
     while el >= 0 {
         let mut s: i32 = 0;
         while s < slots {
@@ -775,6 +828,7 @@ pub fn su_fill(style: &mut crate::port::Cells, index: &mut crate::port::Cells, n
             } else {
                 su_initial_text(row, v);
             }
+            w = su_profiled(style, index, nodes, cnames, ctext, cdt, cdx, cdb, profiles, on, el, row, w, v, info);
             crate::port::cells_push(rows, su_intern(table, seen, v));
             crate::port::cells_push(rows, (v).len() as i32);
             crate::port::cells_push(rows, w);
@@ -847,6 +901,7 @@ pub fn su_fill(style: &mut crate::port::Cells, index: &mut crate::port::Cells, n
                     } else {
                         su_initial_text(prop, v);
                     }
+                    writer = su_profiled(style, index, nodes, cnames, ctext, cdt, cdx, cdb, profiles, on, node, prop, writer, v, info);
                     crate::port::cells_push(rows, node);
                     crate::port::cells_push(rows, 125 + field);
                     crate::port::cells_push(rows, su_intern(table, seen, v));
@@ -878,6 +933,7 @@ pub fn su_fill(style: &mut crate::port::Cells, index: &mut crate::port::Cells, n
                     } else {
                         su_initial_text(bp, v);
                     }
+                    bw = su_profiled(style, index, nodes, cnames, ctext, cdt, cdx, cdb, profiles, on, node, bp, bw, v, info);
                     crate::port::cells_push(rows, node);
                     crate::port::cells_push(rows, 128 + bs);
                     crate::port::cells_push(rows, su_intern(table, seen, v));
@@ -897,6 +953,7 @@ pub fn su_fill(style: &mut crate::port::Cells, index: &mut crate::port::Cells, n
                 } else {
                     su_initial_text(xp, v);
                 }
+                xw = su_profiled(style, index, nodes, cnames, ctext, cdt, cdx, cdb, profiles, on, node, xp, xw, v, info);
                 if su_extra_default(v, slot) == 0 {
                     crate::port::cells_push(rows, node);
                     crate::port::cells_push(rows, 133 + slot);

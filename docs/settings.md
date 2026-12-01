@@ -380,6 +380,15 @@ supplies neither gets `entropy-unavailable`.
 `color: device-cmyk(0 0 0 1)` is K-only black, and a whole per cent is exact.
 PNG and SVG pages draw css-color-5's naive sRGB for it.
 
+A colour in a profile's own space -- `@color-profile --press { src:
+url(press.icc) }` and `color(--press 0% 70% 20% 0%)` (css-color-5) -- is
+written in that profile's `/ICCBased` space, the profile embedded once; PNG
+and SVG pages draw its sRGB through the profile. The profile is fetched through
+the resolver like any resource. Under `color-conversion: cmyk` or a PDF/X
+claim it is converted through the profile to the intent's CMYK instead, and a
+CMYK colour whose profile is the intent's own bytes passes through untouched.
+PDF/A-1 refuses a version 4 profile's colour (`pdfa-1-icc-v4`).
+
 An output intent is a CMYK output ICC profile the embedder supplies -- nome
 ships none, because press profiles are their owners' to license:
 

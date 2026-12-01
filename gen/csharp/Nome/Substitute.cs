@@ -729,7 +729,52 @@ public static class Substitute {
         }
         return 1;
     }
-    public static int SuFill(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Bytes table, nome.Port.Cells rows, nome.Port.Cells seen, nome.Port.Cells byel, nome.Port.Cells share, nome.Port.Cells classes, nome.Port.Cells buckets) {
+    internal static int SuProfiled(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells profiles, int on, int el, int row, int w, nome.Port.Bytes v, nome.Port.Cells info) {
+        // D1405: computed text `v` of `row` on `el` (writer `w`) with every
+        // `color(--name ...)` made context-free against the document's
+        // profiles (`cp-rewrite`). A colour the profiles cannot give is
+        // INVALID AT COMPUTED-VALUE TIME (css-color-5 6), so the value is
+        // `unset`: the parent's, rewritten in its turn, where the property
+        // inherits, else the initial value. Answers the writer. `on` is 0
+        // for a document no `color(--` appears in, which pays nothing more.
+        if (on == 0) {
+            return w;
+        }
+        nome.Port.Bytes @out = nome.Port.NewBytes();
+        int at = el;
+        int writer = w;
+        int depth = 0;
+        while (depth < 64) {
+            int st = Colorprofile.CpRewrite(profiles, v, @out);
+            if (st == 2) {
+                return writer;
+            }
+            if (st == 1) {
+                nome.Port.BytesDrop(v, 0);
+                SuAppend(v, @out);
+                return writer;
+            }
+            int up = Dom.NodeAt(nodes, at, Dom.NfParent());
+            if ((Propname.Inherits(row) == 1) && (up >= 0)) {
+                at = up;
+                writer = up;
+                if (SuValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, up, row, 0, v, info) == 1) {
+                    if (nome.Port.CellsAt(info, 0) >= 0) {
+                        writer = nome.Port.CellsAt(info, 0);
+                    }
+                } else {
+                    SuInitialText(row, v);
+                }
+            } else {
+                SuInitialText(row, v);
+                return writer;
+            }
+            depth += 1;
+        }
+        SuInitialText(row, v);
+        return writer;
+    }
+    public static int SuFill(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Bytes table, nome.Port.Cells rows, nome.Port.Cells seen, nome.Port.Cells byel, nome.Port.Cells share, nome.Port.Cells classes, nome.Port.Cells buckets, nome.Port.Cells profiles) {
         // The computed-text table (D1034): every node `sy-fill` (D1091)
         // cannot copy from an earlier node of its style class gets each
         // slot's computed text -- the initial value when nothing declared
@@ -747,9 +792,16 @@ public static class Substitute {
         }
         nome.Port.Bytes v = nome.Port.NewBytes();
         nome.Port.Cells info = nome.Port.NewCells();
+        int on = 0;
+        int fresh = 0;
         int slots = Usedtext.UtSlotCount();
         int resolved = 0;
-        int el = Styleshare.SyFill(style, nodes, rows, byel, share, classes, buckets);
+        int el = -1;
+        if (nome.Port.CellsLen(rows) == 0) {
+            fresh = 1;
+        }
+        on = Colorprofile.CpActive(profiles, cdt, fresh);
+        el = Styleshare.SyFill(style, nodes, rows, byel, share, classes, buckets);
         while (el >= 0) {
             int s = 0;
             while (s < slots) {
@@ -762,6 +814,7 @@ public static class Substitute {
                 } else {
                     SuInitialText(row, v);
                 }
+                w = SuProfiled(style, index, nodes, cnames, ctext, cdt, cdx, cdb, profiles, on, el, row, w, v, info);
                 nome.Port.CellsPush(rows, SuIntern(table, seen, v));
                 nome.Port.CellsPush(rows, nome.Port.BytesLen(v));
                 nome.Port.CellsPush(rows, w);
@@ -834,6 +887,7 @@ public static class Substitute {
                         } else {
                             SuInitialText(prop, v);
                         }
+                        writer = SuProfiled(style, index, nodes, cnames, ctext, cdt, cdx, cdb, profiles, on, node, prop, writer, v, info);
                         nome.Port.CellsPush(rows, node);
                         nome.Port.CellsPush(rows, 125 + field);
                         nome.Port.CellsPush(rows, SuIntern(table, seen, v));
@@ -865,6 +919,7 @@ public static class Substitute {
                         } else {
                             SuInitialText(bp, v);
                         }
+                        bw = SuProfiled(style, index, nodes, cnames, ctext, cdt, cdx, cdb, profiles, on, node, bp, bw, v, info);
                         nome.Port.CellsPush(rows, node);
                         nome.Port.CellsPush(rows, 128 + bs);
                         nome.Port.CellsPush(rows, SuIntern(table, seen, v));
@@ -884,6 +939,7 @@ public static class Substitute {
                     } else {
                         SuInitialText(xp, v);
                     }
+                    xw = SuProfiled(style, index, nodes, cnames, ctext, cdt, cdx, cdb, profiles, on, node, xp, xw, v, info);
                     if (SuExtraDefault(v, slot) == 0) {
                         nome.Port.CellsPush(rows, node);
                         nome.Port.CellsPush(rows, 133 + slot);

@@ -68,6 +68,10 @@
    "refused": true,
    "reason": "refused at preflight, correctly: the document paints transparency (opacity, soft masks), which ISO 19005-1 6.4 forbids; not a finding"
   },
+  "test/driver/render/colorprofile.html": {
+   "refused": true,
+   "reason": "refused at preflight, correctly: the document paints a translucent profile colour, which ISO 19005-1 6.4 forbids (and its --p3 profile is version 4, which PDF/A-1 refuses by name as pdfa-1-icc-v4); not a finding"
+  },
   "test/driver/render/doc.html": {
    "refused": true,
    "reason": "refused at preflight, correctly: the document paints transparency (opacity, soft masks), which ISO 19005-1 6.4 forbids; not a finding"

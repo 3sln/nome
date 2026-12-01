@@ -1,6 +1,8 @@
 package nome
 
 import (
+	"nome/colorprofile"
+	"nome/pdfjob"
 	"nome/limits"
 	"sort"
 	"strconv"
@@ -242,6 +244,9 @@ type Document struct {
 	// and evaluated lengths over it (D1038), extended with it.
 	utb             *port.Bytes // the table's interned texts (`su-fill`)
 	utRows          *port.Cells
+	// D1405: the `@color-profile` table (`nome.colorprofile`), filled by
+	// Resolve and read by the computed-text table and the PDF writer.
+	profiles *port.Cells
 	utSeen          *port.Cells    // `su-intern`'s chains
 	utShare         [4]*port.Cells // `nome.styleshare`'s arenas over it (D1091)
 	utSizes, utLens *port.Cells
@@ -852,6 +857,7 @@ func (d *Document) resolveStage(e *Engine) int {
 	var face *Face
 	var fetched resources.Outcome
 	resolveloop.RsBegin(st)
+	d.profiles = port.NewCells()
 	d.deferred = 0
 	text := func(at, n int32) string { return string(names.V[at : at+n]) }
 	for {
@@ -867,7 +873,7 @@ func (d *Document) resolveStage(e *Engine) int {
 			resolveloop.RsPseudos(st, sh.Rules, sh.Sels)
 			resolveloop.RsSheetInput(st, cache, cached, base, []byte(sh.Href), []byte(sh.Base), rsFlag(sh.Loaded), rsFlag(sh.Scanned), sh.Layer, url)
 			continue
-		case resolveloop.RsFetchSheet(), resolveloop.RsFetchImage(), resolveloop.RsFetchObject(), resolveloop.RsFetchFace():
+		case resolveloop.RsFetchSheet(), resolveloop.RsFetchImage(), resolveloop.RsFetchObject(), resolveloop.RsFetchFace(), resolveloop.RsFetchProfile():
 			fetched = res.Get(string(url.V))
 			result = int32(fetched.Kind)
 			resolveloop.RsResourceBudget(cmd, result, fetched.Bytes, d.limitBudget())
@@ -1036,6 +1042,12 @@ func (d *Document) resolveStage(e *Engine) int {
 			f.Family = text(port.CellsAt(rows, b+1), port.CellsAt(rows, b+2))
 			f.Descr = text(port.CellsAt(rows, b+3), port.CellsAt(rows, b+4))
 			d.faces = append(d.faces, &f)
+		case resolveloop.RsPlanProfiles():
+			sh := d.sheets[i]
+			resolveloop.RsProfilePlan(st, sh.Src, sh.Toks, sh.Rules, sh.Decls, []byte(sh.URL), base, d.cdt, rows, names)
+		case resolveloop.RsStoreProfile():
+			colorprofile.CpAdd(d.profiles, rows, names, i, fetched.Bytes, 0)
+			d.utRows = nil
 		case resolveloop.RsPendingFace():
 			b := i * resolveloop.RsFaceStride()
 			d.faces = append(d.faces, &Face{
@@ -1976,8 +1988,11 @@ func (d *Document) used() ([]byte, *port.Cells) {
 			port.NewCells(), port.NewCells()}
 	}
 	sy := d.utShare
+	if d.profiles == nil {
+		d.profiles = port.NewCells()
+	}
 	substitute.SuFill(d.style, d.styleIndex, d.Nodes, d.cnames, d.ctext, d.cdt,
-		d.cw[3], d.cw[4], d.utb, d.utRows, d.utSeen, sy[0], sy[1], sy[2], sy[3])
+		d.cw[3], d.cw[4], d.utb, d.utRows, d.utSeen, sy[0], sy[1], sy[2], sy[3], d.profiles)
 	if unitfaces.UfStale(d.utSizes, d.Nodes, d.vp) == 1 {
 		d.withFaces(func() {
 			faces, fdesc, fspan := d.faceTable()
@@ -2868,6 +2883,12 @@ func (e *Engine) emitStage(p *Projection, d *Document) []byte {
 	job := e.cfg.job
 	if job == nil {
 		job = port.NewCells()
+	}
+	if d.profiles != nil && port.CellsLen(d.profiles) > 0 {
+		// D1405: the document's profiles ride in its own copy of the job.
+		own := port.NewCells()
+		pdfjob.JbWithProfiles(job, d.profiles, own)
+		job = own
 	}
 	emitfile.EfEmitJob(paint.steps, paint.colours, paint.borders, paint.radii,
 		paint.images, paint.lattice, paint.index, p.placed, p.windows, p.frags,

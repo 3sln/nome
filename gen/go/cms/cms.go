@@ -1056,6 +1056,20 @@ func CmBuildIntent(p *port.Cells, intent int32, x *port.Cells) int32 {
 	return CmOk()
 }
 
+func CmConverting(x *port.Cells) int32 {
+	xV := x.V
+	// 1 when `x` holds an sRGB-to-CMYK transform: not empty, and not
+	// the PDF writer's profile-colour table alone, whose first cell is
+	// -1 (D1405) where a transform's is its PCS encoding.
+	if int32(len(xV)) == 0 {
+		return 0
+	}
+	if xV[0] < 0 {
+		return 0
+	}
+	return 1
+}
+
 func CmBuild(p *port.Cells, x *port.Cells) int32 {
 	// `cm-build-intent` relative colorimetric, PDF's default intent.
 	return CmBuildIntent(p, CmRelative(), x)
@@ -1180,6 +1194,682 @@ func CmWord(x *port.Cells, word int32, out *port.Cells) int32 {
 	return 0
 }
 
+func CmAbsolute() int32 {
+	return 3
+}
+
+func CmInputHead() int32 {
+	return 16
+}
+
+func cmWord16(v int32) int32 {
+	// lcms2's `_cmsQuickSaturateWord(v * 65535)` of `v` at 2^24:
+	// half up, clamped to a word.
+	var t int64 = (int64(v) * int64(65535)) + int64(8388608)
+	if t <= int64(0) {
+		return 0
+	}
+	var w int64 = t / int64(16777216)
+	if w >= int64(65535) {
+		return 65535
+	}
+	return int32(w)
+}
+
+func cmFloor(a int64, b int64) int32 {
+	// `a / b` rounded down, `b` positive.
+	var q int64 = a / b
+	if (a < int64(0)) && ((q * b) != a) {
+		return int32(q - int64(1))
+	}
+	return int32(q)
+}
+
+func cmLerp16(x *port.Cells, tab int32, n int32, w int32) int32 {
+	xV := x.V
+	// lcms2's `LinLerp1D`: word `w` through the `n` words at `tab`.
+	// `(h - l) * a + 0x8000 >> 16` in its unsigned arithmetic is the
+	// floor of the signed one, so a falling table interpolates alike.
+	if (w == 65535) || (n <= 1) {
+		return xV[tab+(n-1)]
+	}
+	var v3 int64 = int64(n-1) * int64(w)
+	var fx int64 = v3 + ((v3 + int64(32767)) / int64(65535))
+	var cell int32 = int32(fx / int64(65536))
+	var rest int32 = int32(fx % int64(65536))
+	var y0 int32 = xV[tab+cell]
+	var y1 int32 = xV[(tab+cell)+1]
+	return y0 + cmFloor((int64(y1-y0)*int64(rest))+int64(32768), int64(65536))
+}
+
+func cmPutCurv16(p *port.Cells, at int32, x *port.Cells) int32 {
+	// `cm-put-curv`, but a table kept in words (kind 4), for
+	// `cm-curve16`. Answers the bytes the tag used, or -1.
+	var from int32 = port.CellsLen(x)
+	var used int32 = cmPutCurv(p, at, x)
+	if used < 0 {
+		return -1
+	}
+	if port.CellsAt(x, from) == 2 {
+		var n int32 = port.CellsAt(x, from+1)
+		var i int32 = 0
+		port.CellsSet(x, from, 4)
+		for i < n {
+			port.CellsSet(x, (from+2)+i, cmU16(p, (at+12)+(i*2)))
+			i += 1
+		}
+	}
+	return used
+}
+
+func cmCurve16Len(x *port.Cells, at int32) int32 {
+	xV := x.V
+	if xV[at] == 4 {
+		return 2 + xV[at+1]
+	}
+	return cmCurveLen(x, at)
+}
+
+func cmCurve16(x *port.Cells, at int32, v int32) int32 {
+	xV := x.V
+	// The curve at `at` of `v` (2^24): a word table as lcms2 reads
+	// one, anything else `cm-curve`.
+	if xV[at] == 4 {
+		var w int32 = cmLerp16(x, at+2, xV[at+1], cmWord16(v))
+		return cmRat(int64(w)*int64(16777216), int64(65535))
+	}
+	return CmCurve(x, at, v)
+}
+
+func cmSat16(num int64, den int64) int32 {
+	// `_cmsQuickSaturateWord(num / den)`, `den` positive.
+	var w int32 = cmFloor((num*int64(2))+den, den*int64(2))
+	if w < 0 {
+		return 0
+	}
+	if w > 65535 {
+		return 65535
+	}
+	return w
+}
+
+func cmInSpan(lo int32, hi int32, i int32) int32 {
+	// Is `i * 65535 / 4095` within the words `lo` to `hi` (either
+	// order)? Compared exactly, over 4095.
+	var y int64 = int64(i) * int64(65535)
+	var a int64 = int64(lo) * int64(4095)
+	var b int64 = int64(hi) * int64(4095)
+	if lo <= hi {
+		if (y >= a) && (y <= b) {
+			return 1
+		}
+	} else if (y >= b) && (y <= a) {
+		return 1
+	}
+	return 0
+}
+
+func cmInterval(t *port.Cells, tab int32, n int32, i int32) int32 {
+	tV := t.V
+	// lcms2's `GetInterval` of output sample `i` in the `n` words at
+	// `tab`: an overall rising table is searched from the top, a
+	// falling one from the bottom. -1 when no segment holds it.
+	if tV[tab] < tV[tab+(n-1)] {
+		var j int32 = n - 2
+		for j >= 0 {
+			if cmInSpan(tV[tab+j], tV[(tab+j)+1], i) == 1 {
+				return j
+			}
+			j -= 1
+		}
+		return -1
+	}
+	var k int32 = 0
+	for k < (n - 1) {
+		if cmInSpan(tV[tab+k], tV[(tab+k)+1], i) == 1 {
+			return k
+		}
+		k += 1
+	}
+	return -1
+}
+
+func cmReverse16(t *port.Cells, tab int32, n int32, x *port.Cells) int32 {
+	tV := t.V
+	// lcms2's `cmsReverseToneCurveEx(4096, curve)` of the word table
+	// at `tab`, pushed to `x`: each output sample y = i 65535/4095
+	// found in a segment (x1, x2) of the table and interpolated
+	// back to the segment's inputs (y1, y2), `y2 + (y - x2)(y2 -
+	// y1)/(x2 - x1)`, as an exact fraction over 4095 (n - 1)(x2 -
+	// x1), saturated to a word. A sample no segment holds reuses the
+	// last line, and nought before there is one, as lcms2 does.
+	var asc int32 = 1
+	var i int32 = 0
+	var last int32 = -1
+	if tV[tab] > tV[tab+(n-1)] {
+		asc = 0
+	}
+	for i < 4096 {
+		var found int32 = cmInterval(t, tab, n, i)
+		var j int32 = found
+		if j < 0 {
+			j = last
+		}
+		if j < 0 {
+			port.CellsPush(x, 0)
+		} else {
+			var x1 int32 = tV[tab+j]
+			var x2 int32 = tV[(tab+j)+1]
+			if found >= 0 {
+				last = found
+			}
+			if x1 == x2 {
+				var k int32 = j
+				if asc == 1 {
+					k = j + 1
+				}
+				port.CellsPush(x, cmSat16(int64(k)*int64(65535), int64(n-1)))
+			} else {
+				var num int64 = (((int64(j+1) * int64(65535)) * int64(4095)) * int64(x2-x1)) + (((int64(i) * int64(65535)) - (int64(x2) * int64(4095))) * int64(65535))
+				var den int64 = (int64(4095) * int64(n-1)) * int64(x2-x1)
+				if den < int64(0) {
+					port.CellsPush(x, cmSat16(int64(0)-num, int64(0)-den))
+				} else {
+					port.CellsPush(x, cmSat16(num, den))
+				}
+			}
+		}
+		i += 1
+	}
+	return 0
+}
+
+func cmShiftDiv(a0 int64, d0 int64) int32 {
+	// `a 2^40 / d`, rounded half away from zero, by long division in
+	// bytes -- `a` up to 2^35 and `d` up to 2^50 never leave an i64.
+	var a int64 = a0
+	var d int64 = d0
+	var neg int32 = 0
+	if a < int64(0) {
+		a = int64(0) - a
+		neg = 1 - neg
+	}
+	if d < int64(0) {
+		d = int64(0) - d
+		neg = 1 - neg
+	}
+	var q int64 = a / d
+	var r int64 = a % d
+	var s int32 = 0
+	for s < 5 {
+		q = (q * int64(256)) + ((r * int64(256)) / d)
+		r = (r * int64(256)) % d
+		s += 1
+	}
+	if (r * int64(2)) >= d {
+		q += int64(1)
+	}
+	if neg == 1 {
+		return int32(int64(0) - q)
+	}
+	return int32(q)
+}
+
+func cmMinor(m *port.Cells, at int32, r0 int32, r1 int32, c0 int32, c1 int32) int64 {
+	mV := m.V
+	return (int64(mV[at+((r0*3)+c0)]) * int64(mV[at+((r1*3)+c1)])) - (int64(mV[at+((r0*3)+c1)]) * int64(mV[at+((r1*3)+c0)]))
+}
+
+func cmPutInverse(m *port.Cells, at int32, x *port.Cells) int32 {
+	mV := m.V
+	// The inverse of the s15Fixed16 3x3 matrix at `at` (row major),
+	// nine cells at 2^24 pushed to `x`: the adjugate over the
+	// determinant, both exact in integers, divided once. -1 for a
+	// singular one.
+	var c00 int64 = cmMinor(m, at, 1, 2, 1, 2)
+	var c01 int64 = int64(0) - cmMinor(m, at, 1, 2, 0, 2)
+	var c02 int64 = cmMinor(m, at, 1, 2, 0, 1)
+	var det int64 = ((int64(mV[at]) * c00) + (int64(mV[at+1]) * c01)) + (int64(mV[at+2]) * c02)
+	if det == int64(0) {
+		return -1
+	}
+	var r int32 = 0
+	for r < 3 {
+		var c int32 = 0
+		for c < 3 {
+			// inverse[r][c] is the cofactor of [c][r] over det.
+			var ra int32 = 1
+			var rb int32 = 2
+			var ca int32 = 1
+			var cb int32 = 2
+			if c == 1 {
+				ra = 0
+			}
+			if c == 2 {
+				ra = 0
+				rb = 1
+			}
+			if r == 1 {
+				ca = 0
+			}
+			if r == 2 {
+				ca = 0
+				cb = 1
+			}
+			var cof int64 = cmMinor(m, at, ra, rb, ca, cb)
+			if ((r + c) % 2) == 1 {
+				cof = int64(0) - cof
+			}
+			port.CellsPush(x, cmShiftDiv(cof, det))
+			c += 1
+		}
+		r += 1
+	}
+	return 0
+}
+
+func cmWhiteOf(p *port.Cells, x *port.Cells) int32 {
+	// lcms2's media white point: the `wtpt` tag at 2^24, but D50 for
+	// a profile without one and for a v2 display profile.
+	var w int32 = CmTag(p, cmSig(119, 116, 112, 116))
+	var v2Display int32 = 0
+	if (cmU8(p, 8) < 4) && (cmU32(p, 12) == int64(cmSig(109, 110, 116, 114))) {
+		v2Display = 1
+	}
+	if (w < 0) || (v2Display == 1) {
+		port.CellsPush(x, cmWx())
+		port.CellsPush(x, 16777216)
+		port.CellsPush(x, cmWz())
+		return 0
+	}
+	port.CellsPush(x, cmS15(p, w+8)*256)
+	port.CellsPush(x, cmS15(p, w+12)*256)
+	port.CellsPush(x, cmS15(p, w+16)*256)
+	return 0
+}
+
+func cmChannelsOf(p *port.Cells) int32 {
+	// The data colour space's channels: GRAY 1, RGB 3, CMYK 4, else 0.
+	var s int64 = cmU32(p, 16)
+	if s == int64(cmSig(71, 82, 65, 89)) {
+		return 1
+	}
+	if s == int64(cmSig(82, 71, 66, 32)) {
+		return 3
+	}
+	if s == int64(cmSig(67, 77, 89, 75)) {
+		return 4
+	}
+	return 0
+}
+
+func CmProfileOk(p *port.Cells) int32 {
+	pV := p.V
+	// `cm-ok`, or why `p` is not a profile `cm-build-input` reads.
+	if int32(len(pV)) < 132 {
+		return CmNotIcc()
+	}
+	if cmU32(p, 36) != int64(cmSig(97, 99, 115, 112)) {
+		return CmNotIcc()
+	}
+	if cmU32(p, 0) > int64(int32(len(pV))) {
+		return CmNotIcc()
+	}
+	if cmChannelsOf(p) == 0 {
+		return CmUnsupported()
+	}
+	var pcsSig int64 = cmU32(p, 20)
+	if (pcsSig != int64(cmSig(76, 97, 98, 32))) && (pcsSig != int64(cmSig(88, 89, 90, 32))) {
+		return CmUnsupported()
+	}
+	return CmOk()
+}
+
+func CmBuildInput(p *port.Cells, intent int32, xi *port.Cells) int32 {
+	// The transform from the data space of profile `p` (its bytes)
+	// under `intent` (0-3) to the PCS and on to sRGB, into `xi`.
+	// Answers a `cm-` status; `xi` is usable only on `cm-ok`.
+	port.CellsDrop(xi, 0)
+	var st int32 = CmProfileOk(p)
+	if st != CmOk() {
+		return st
+	}
+	var n int32 = cmChannelsOf(p)
+	var a2b int32 = cmTableOf(p, cmSig(65, 50, 66, 49), cmSig(65, 50, 66, 48))
+	var srgb *port.Cells = port.NewCells()
+	var words *port.Cells = port.NewCells()
+	if intent == CmPerceptual() {
+		a2b = CmTag(p, cmSig(65, 50, 66, 48))
+	}
+	if intent == CmSaturation() {
+		a2b = cmTableOf(p, cmSig(65, 50, 66, 50), cmSig(65, 50, 66, 48))
+	}
+	var k int32 = 0
+	for k < CmInputHead() {
+		port.CellsPush(xi, -1)
+		k += 1
+	}
+	port.CellsSet(xi, 1, n)
+	port.CellsSet(xi, 9, intent)
+	port.CellsSet(xi, 13, cmU8(p, 8))
+	port.CellsSet(xi, 14, 0)
+	port.CellsSet(xi, 15, 0)
+	var own int32 = cmSig(65, 50, 66, 49)
+	if intent == CmPerceptual() {
+		own = cmSig(65, 50, 66, 48)
+	}
+	if intent == CmSaturation() {
+		own = cmSig(65, 50, 66, 50)
+	}
+	if CmTag(p, own) >= 0 {
+		port.CellsSet(xi, 15, 1)
+	}
+	if (cmU8(p, 8) < 4) && (cmU32(p, 12) == int64(cmSig(109, 110, 116, 114))) {
+		port.CellsSet(xi, 14, 1)
+	}
+	port.CellsSet(xi, 10, port.CellsLen(xi))
+	cmWhiteOf(p, xi)
+	var wat int32 = port.CellsAt(xi, 10)
+	port.CellsSet(xi, 10, port.CellsAt(xi, wat))
+	port.CellsSet(xi, 11, port.CellsAt(xi, wat+1))
+	port.CellsSet(xi, 12, port.CellsAt(xi, wat+2))
+	if a2b >= 0 {
+		port.CellsSet(xi, 0, 3)
+		port.CellsSet(xi, 2, cmPcsOf(p, a2b))
+		port.CellsSet(xi, 3, port.CellsLen(xi))
+		if cmPutTable(p, a2b, 1, xi) < 0 {
+			return CmUnsupported()
+		}
+		port.CellsSet(xi, 4, port.CellsLen(xi))
+		// The table's channel count is the data space's.
+		if cmU8(p, a2b+8) != n {
+			return CmUnsupported()
+		}
+	} else if n == 1 {
+		var kt int32 = CmTag(p, cmSig(107, 84, 82, 67))
+		if kt < 0 {
+			return CmNoTable()
+		}
+		port.CellsSet(xi, 0, 1)
+		port.CellsSet(xi, 5, port.CellsLen(xi))
+		if cmPutCurv16(p, kt, xi) < 0 {
+			return CmUnsupported()
+		}
+	} else if n == 3 {
+		var r int32 = CmTag(p, cmSig(114, 84, 82, 67))
+		var g int32 = CmTag(p, cmSig(103, 84, 82, 67))
+		var b int32 = CmTag(p, cmSig(98, 84, 82, 67))
+		var rx int32 = CmTag(p, cmSig(114, 88, 89, 90))
+		var gx int32 = CmTag(p, cmSig(103, 88, 89, 90))
+		var bx int32 = CmTag(p, cmSig(98, 88, 89, 90))
+		if (r < 0) || ((g < 0) || ((b < 0) || ((rx < 0) || ((gx < 0) || (bx < 0))))) {
+			return CmNoTable()
+		}
+		port.CellsSet(xi, 0, 2)
+		port.CellsSet(xi, 5, port.CellsLen(xi))
+		if cmPutCurv16(p, r, xi) < 0 {
+			return CmUnsupported()
+		}
+		if cmPutCurv16(p, g, xi) < 0 {
+			return CmUnsupported()
+		}
+		if cmPutCurv16(p, b, xi) < 0 {
+			return CmUnsupported()
+		}
+		port.CellsSet(xi, 6, port.CellsLen(xi))
+		var row int32 = 0
+		for row < 3 {
+			port.CellsPush(xi, cmS15(p, (rx+8)+(row*4)))
+			port.CellsPush(xi, cmS15(p, (gx+8)+(row*4)))
+			port.CellsPush(xi, cmS15(p, (bx+8)+(row*4)))
+			row += 1
+		}
+	} else {
+		return CmNoTable()
+	}
+	// The destination: sRGB2014's colorants inverted and its curves
+	// reversed.
+	cmSrgb(srgb)
+	var sm int32 = port.CellsLen(words)
+	var srx int32 = CmTag(srgb, cmSig(114, 88, 89, 90))
+	var sgx int32 = CmTag(srgb, cmSig(103, 88, 89, 90))
+	var sbx int32 = CmTag(srgb, cmSig(98, 88, 89, 90))
+	var srow int32 = 0
+	for srow < 3 {
+		port.CellsPush(words, cmS15(srgb, (srx+8)+(srow*4)))
+		port.CellsPush(words, cmS15(srgb, (sgx+8)+(srow*4)))
+		port.CellsPush(words, cmS15(srgb, (sbx+8)+(srow*4)))
+		srow += 1
+	}
+	port.CellsSet(xi, 7, port.CellsLen(xi))
+	if cmPutInverse(words, sm, xi) < 0 {
+		return CmUnsupported()
+	}
+	port.CellsSet(xi, 8, port.CellsLen(xi))
+	var ch int32 = 0
+	for ch < 3 {
+		var tag int32 = cmSig(98, 84, 82, 67)
+		var from int32 = port.CellsLen(words)
+		if ch == 0 {
+			tag = cmSig(114, 84, 82, 67)
+		}
+		if ch == 1 {
+			tag = cmSig(103, 84, 82, 67)
+		}
+		var tat int32 = CmTag(srgb, tag)
+		if cmPutCurv16(srgb, tat, words) < 0 {
+			return CmUnsupported()
+		}
+		if port.CellsAt(words, from) != 4 {
+			return CmUnsupported()
+		}
+		cmReverse16(words, from+2, port.CellsAt(words, from+1), xi)
+		ch += 1
+	}
+	return CmOk()
+}
+
+func CmInputChannels(xi *port.Cells) int32 {
+	xiV := xi.V
+	return xiV[1]
+}
+
+func cmLabXyz(l int32, a int32, b int32, v *port.Cells) int32 {
+	// Lab, each at 65536 a unit (`cm-decode`), to XYZ (D50) at 2^24.
+	var fy int64 = (((int64(l) + int64(1048576)) * int64(512)) + int64(116)) / int64(232)
+	var fx int64 = fy + int64(cmRat(int64(a)*int64(256), int64(500)))
+	var fz int64 = fy - int64(cmRat(int64(b)*int64(256), int64(200)))
+	port.CellsDrop(v, 0)
+	port.CellsPush(v, cmRat(int64(convert.CvLabFinv(int32(fx)))*int64(cmWx()), int64(16777216)))
+	port.CellsPush(v, convert.CvLabFinv(int32(fy)))
+	port.CellsPush(v, cmRat(int64(convert.CvLabFinv(int32(fz)))*int64(cmWz()), int64(16777216)))
+	return 0
+}
+
+func CmInputXyz(xi *port.Cells, c *port.Cells, v *port.Cells) int32 {
+	xiV := xi.V
+	cV := c.V
+	// The data colour `c` (its channels at 2^24) to PCS XYZ (D50) at
+	// 2^24 in `v`, relative to the media white.
+	port.CellsDrop(v, 0)
+	var kind int32 = xiV[0]
+	if kind == 3 {
+		var i int32 = 0
+		for i < xiV[1] {
+			port.CellsPush(v, cV[i])
+			i += 1
+		}
+		CmRun(xi, xiV[3], xiV[4], v)
+		var pcs int32 = xiV[2]
+		CmDecode(pcs, v)
+		if pcs != CmPcsXyz() {
+			cmLabXyz(port.CellsAt(v, 0), port.CellsAt(v, 1), port.CellsAt(v, 2), v)
+		}
+		return 0
+	}
+	if kind == 1 {
+		var y int32 = cmCurve16(xi, xiV[5], cV[0])
+		port.CellsPush(v, cmMul(y, cmWx()))
+		port.CellsPush(v, y)
+		port.CellsPush(v, cmMul(y, cmWz()))
+		return 0
+	}
+	var c0 int32 = xiV[5]
+	var c1 int32 = c0 + cmCurve16Len(xi, c0)
+	var c2 int32 = c1 + cmCurve16Len(xi, c1)
+	var lr int32 = cmCurve16(xi, c0, cV[0])
+	var lg int32 = cmCurve16(xi, c1, cV[1])
+	var lb int32 = cmCurve16(xi, c2, cV[2])
+	var m int32 = xiV[6]
+	var row int32 = 0
+	for row < 3 {
+		port.CellsPush(v, cmRat(((int64(xiV[m+(row*3)])*int64(lr))+(int64(xiV[(m+(row*3))+1])*int64(lg)))+(int64(xiV[(m+(row*3))+2])*int64(lb)), int64(65536)))
+		row += 1
+	}
+	return 0
+}
+
+func cmAbsoluteScale(xi *port.Cells, wx int32, wy int32, wz int32, v *port.Cells) int32 {
+	xiV := xi.V
+	vV := v.V
+	// Absolute colorimetry: each PCS component times the source's
+	// media white over the destination's (lcms2's
+	// `ComputeAbsoluteIntent`, adaptation state one).
+	if xiV[9] != CmAbsolute() {
+		return 0
+	}
+	vV[0] = cmRat(int64(vV[0])*int64(xiV[10]), int64(wx))
+	vV[1] = cmRat(int64(vV[1])*int64(xiV[11]), int64(wy))
+	vV[2] = cmRat(int64(vV[2])*int64(xiV[12]), int64(wz))
+	return 0
+}
+
+func CmInputSrgb(xi *port.Cells, c *port.Cells, out *port.Cells) int32 {
+	xiV := xi.V
+	// The data colour `c` as sRGB words (0..65535) in `out`.
+	var v *port.Cells = port.NewCells()
+	CmInputXyz(xi, c, v)
+	cmAbsoluteScale(xi, cmWx(), 16777216, cmWz(), v)
+	port.CellsDrop(out, 0)
+	var inv int32 = xiV[7]
+	var ch int32 = 0
+	for ch < 3 {
+		var lin int32 = cmRat(((int64(xiV[inv+(ch*3)])*int64(port.CellsAt(v, 0)))+(int64(xiV[(inv+(ch*3))+1])*int64(port.CellsAt(v, 1))))+(int64(xiV[(inv+(ch*3))+2])*int64(port.CellsAt(v, 2))), int64(16777216))
+		port.CellsPush(out, cmLerp16(xi, xiV[8]+(ch*4096), 4096, cmWord16(lin)))
+		ch += 1
+	}
+	return 0
+}
+
+func cmInputBlack(xi *port.Cells, b *port.Cells) int32 {
+	xiV := xi.V
+	// lcms2's `cmsDetectBlackPoint` of the source, at 2^24: a v4
+	// table's perceptual or saturation black is the ICC's fixed one;
+	// otherwise the darkest colorant (grey and RGB nought, CMYK every
+	// ink full) through the source, as it is -- lcms2 2.19 no longer
+	// makes it neutral -- its L clipped: above 95 or below 0 nought,
+	// above 50 fifty (`BlackPointAsDarkerColorant`). A table that is
+	// not the intent's own (A2B2 missing for saturation) is an intent
+	// lcms2 says the profile does not support, and its black nought.
+	port.CellsDrop(b, 0)
+	if (xiV[0] == 3) && ((xiV[13] >= 4) && ((xiV[9] == CmPerceptual()) || (xiV[9] == CmSaturation()))) {
+		port.CellsPush(b, 56371)
+		port.CellsPush(b, 58269)
+		port.CellsPush(b, 48151)
+		return 0
+	}
+	if (xiV[0] == 3) && (xiV[15] == 0) {
+		port.CellsPush(b, 0)
+		port.CellsPush(b, 0)
+		port.CellsPush(b, 0)
+		return 0
+	}
+	var c *port.Cells = port.NewCells()
+	var v *port.Cells = port.NewCells()
+	var i int32 = 0
+	var ink int32 = 0
+	if xiV[1] == 4 {
+		ink = CmOne()
+	}
+	for i < 4 {
+		port.CellsPush(c, ink)
+		i += 1
+	}
+	CmInputXyz(xi, c, v)
+	var lab *port.Cells = port.NewCells()
+	cmXyzToLab(port.CellsAt(v, 0), port.CellsAt(v, 1), port.CellsAt(v, 2), lab)
+	var l int64 = int64(port.CellsAt(lab, 0))
+	var unit int64 = int64(16777216)
+	var clip int32 = -1
+	if l > (int64(95) * unit) {
+		clip = 0
+	}
+	if l < int64(0) {
+		clip = 0
+	}
+	if (l > (int64(50) * unit)) && (l <= (int64(95) * unit)) {
+		clip = 50
+	}
+	if clip < 0 {
+		port.CellsPush(b, port.CellsAt(v, 0))
+		port.CellsPush(b, port.CellsAt(v, 1))
+		port.CellsPush(b, port.CellsAt(v, 2))
+	} else {
+		cmLabXyz(clip*65536, cmRat(int64(port.CellsAt(lab, 1)), int64(256)), cmRat(int64(port.CellsAt(lab, 2)), int64(256)), b)
+	}
+	return 0
+}
+
+func CmInputCmyk(xi *port.Cells, xo *port.Cells, owhite *port.Cells, c *port.Cells, v *port.Cells) int32 {
+	xiV := xi.V
+	xoV := xo.V
+	owhiteV := owhite.V
+	// The data colour `c` through output transform `xo`
+	// (`cm-build-intent` under the same intent) to its CMYK at 2^24
+	// in `v`; `owhite` is the output profile's media white.
+	CmInputXyz(xi, c, v)
+	cmAbsoluteScale(xi, owhiteV[0], owhiteV[1], owhiteV[2], v)
+	var bpc int32 = xoV[7]
+	if (bpc >= 0) && (xiV[9] != CmAbsolute()) {
+		var bin *port.Cells = port.NewCells()
+		var axis int32 = 0
+		cmInputBlack(xi, bin)
+		for axis < 3 {
+			var white int32 = 16777216
+			var x int32 = port.CellsAt(v, axis)
+			var bi int32 = port.CellsAt(bin, axis)
+			var bo int32 = xoV[bpc+axis]
+			if axis == 0 {
+				white = cmWx()
+			}
+			if axis == 2 {
+				white = cmWz()
+			}
+			// X' = Bout + (X - Bin)(D50 - Bout)/(D50 - Bin).
+			port.CellsSet(v, axis, bo+cmRat((int64(x)-int64(bi))*(int64(white)-int64(bo)), int64(white)-int64(bi)))
+			axis += 1
+		}
+	}
+	var pcs int32 = xoV[0]
+	if pcs != CmPcsXyz() {
+		cmXyzToLab(port.CellsAt(v, 0), port.CellsAt(v, 1), port.CellsAt(v, 2), v)
+	}
+	cmEncode(pcs, v)
+	CmRun(xo, xoV[1], xoV[2], v)
+	var i int32 = 0
+	for i < port.CellsLen(v) {
+		port.CellsSet(v, i, cmClamp(port.CellsAt(v, i)))
+		i += 1
+	}
+	return 0
+}
+
+func CmWhite(p *port.Cells, out *port.Cells) int32 {
+	// Profile `p`'s media white point at 2^24, three cells.
+	port.CellsDrop(out, 0)
+	return cmWhiteOf(p, out)
+}
+
 func cmFoldQ24(acc int32, v *port.Cells) int32 {
 	vV := v.V
 	// `acc` with every value of `v` folded in, in the engine's
@@ -1191,6 +1881,62 @@ func cmFoldQ24(acc int32, v *port.Cells) int32 {
 		fi += 1
 	}
 	return a
+}
+
+func ProbeInput(b []byte) int32 {
+	// D1405, through the identity gate: profile `b` read as an INPUT
+	// profile under each of the four intents, 64 pseudo-random colours
+	// of its channels to sRGB words; and, for a profile with a B2A
+	// table, the same colours through it as an output intent (with
+	// lcms2's black point compensation where it is forced) -- so four
+	// languages agree on the curves, their reversal, the inverse
+	// matrix and the black points.
+	var p *port.Cells = port.NewCells()
+	var acc int32 = 7027
+	var pi int32 = 0
+	for pi < port.BlobLen(b) {
+		port.CellsPush(p, port.BlobU8(b, pi))
+		pi += 1
+	}
+	var intent int32 = 0
+	for intent < 4 {
+		var xi *port.Cells = port.NewCells()
+		var xo *port.Cells = port.NewCells()
+		var white *port.Cells = port.NewCells()
+		var c *port.Cells = port.NewCells()
+		var v *port.Cells = port.NewCells()
+		var st int32 = CmBuildInput(p, intent, xi)
+		var ost int32 = -1
+		var s int32 = 4321 + intent
+		var n int32 = 0
+		acc = (acc * 31) + (st + 1)
+		if st == CmOk() {
+			var oi int32 = intent
+			if oi == CmAbsolute() {
+				oi = CmRelative()
+			}
+			ost = CmBuildIntent(p, oi, xo)
+			CmWhite(p, white)
+			for n < 64 {
+				port.CellsDrop(c, 0)
+				var ch int32 = 0
+				for ch < 4 {
+					s = ((s * 1237) + 4321) % 65521
+					port.CellsPush(c, (s%257)*65281)
+					ch += 1
+				}
+				CmInputSrgb(xi, c, v)
+				acc = cmFoldQ24(acc, v)
+				if ost == CmOk() {
+					CmInputCmyk(xi, xo, white, c, v)
+					acc = cmFoldQ24(acc, v)
+				}
+				n += 1
+			}
+		}
+		intent += 1
+	}
+	return acc
 }
 
 func Probe(b []byte) int32 {

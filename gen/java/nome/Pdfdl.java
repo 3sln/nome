@@ -103,17 +103,205 @@ public final class Pdfdl {
     public static int pdRgb(nome.Port.Cells out, int word) {
         return pdColour(out, word, 0);
     }
+    public static int pdIccStride() {
+        return 12;
+    }
+    public static int pdRegion(nome.Port.Cells xform) {
+        int n = nome.Port.cellsLen(xform);
+        if (n < 2) {
+            return -1;
+        }
+        if (nome.Port.cellsAt(xform, n - 1) != -7405) {
+            return -1;
+        }
+        return nome.Port.cellsAt(xform, n - 2);
+    }
+    public static int pdRgb24(int word) {
+        int r = word % 16777216;
+        if (r < 0) {
+            return r + 16777216;
+        }
+        return r;
+    }
+    public static int pdIccName(nome.Port.Cells out, int slot) {
+        // `/ICC3`: profile slot 3's colour space resource.
+        nome.Port.cellsPush(out, 47);
+        nome.Port.cellsPush(out, 73);
+        nome.Port.cellsPush(out, 67);
+        nome.Port.cellsPush(out, 67);
+        Pdfwrite.pwInt(out, slot);
+        return 0;
+    }
+    public static int pdMille24(int v) {
+        return ((v * 125) + 1048576) / 2097152;
+    }
+    public static int pdProfileInk(nome.Port.Cells out, int space, int word, int stroke, nome.Port.Cells xform) {
+        // Colour `space` as its profile's, or -1 when it is not one here.
+        int reg = pdRegion(xform);
+        int k = space - Colorprofile.cpSpaceBase();
+        if (reg < 0) {
+            return -1;
+        }
+        if (k >= nome.Port.cellsAt(xform, reg)) {
+            return -1;
+        }
+        int e = (reg + 1) + (k * pdIccStride());
+        if (nome.Port.cellsAt(xform, e + 2) != pdRgb24(word)) {
+            return -1;
+        }
+        if (Cms.cmConverting(xform) == 1) {
+            return Cmyk.cyWrite(out, nome.Port.cellsAt(xform, e + 7), nome.Port.cellsAt(xform, e + 8), nome.Port.cellsAt(xform, e + 9), nome.Port.cellsAt(xform, e + 10), stroke);
+        }
+        pdIccName(out, nome.Port.cellsAt(xform, e));
+        nome.Port.cellsPush(out, 32);
+        if (stroke == 1) {
+            nome.Port.cellsPush(out, 67);
+            nome.Port.cellsPush(out, 83);
+        } else {
+            nome.Port.cellsPush(out, 99);
+            nome.Port.cellsPush(out, 115);
+        }
+        nome.Port.cellsPush(out, 32);
+        int i = 0;
+        while (i < nome.Port.cellsAt(xform, e + 1)) {
+            Cmyk.cyWriteMille(out, pdMille24(nome.Port.cellsAt(xform, (e + 3) + i)));
+            nome.Port.cellsPush(out, 32);
+            i += 1;
+        }
+        if (stroke == 1) {
+            nome.Port.cellsPush(out, 83);
+            nome.Port.cellsPush(out, 67);
+            nome.Port.cellsPush(out, 78);
+        } else {
+            nome.Port.cellsPush(out, 115);
+            nome.Port.cellsPush(out, 99);
+            nome.Port.cellsPush(out, 110);
+        }
+        nome.Port.cellsPush(out, 10);
+        return 0;
+    }
+    public static int pdSameBytes(nome.Port.Cells t, int at, nome.Port.Cells b) {
+        // Are the profile bytes whose length cell is `t[at]` the bytes `b`?
+        if (nome.Port.cellsAt(t, at) != nome.Port.cellsLen(b)) {
+            return 0;
+        }
+        int i = 0;
+        while (i < nome.Port.cellsLen(b)) {
+            if (nome.Port.cellsAt(t, (at + 1) + i) != nome.Port.cellsAt(b, i)) {
+                return 0;
+            }
+            i += 1;
+        }
+        return 1;
+    }
+    public static int pdProfileRegion(nome.Port.Cells job, nome.Port.Cells profs, nome.Port.Cells xform) {
+        // The profile colours' region at the end of `xform` (see above).
+        int converting = Cms.cmConverting(xform);
+        int count = 0;
+        if (converting == 0) {
+            nome.Port.cellsPush(xform, -1);
+        }
+        while (Colorprofile.cpColourAt(profs, count) >= 0) {
+            count += 1;
+        }
+        int start = nome.Port.cellsLen(xform);
+        int k = 0;
+        nome.Port.cellsPush(xform, count);
+        while (k < count) {
+            int rec = Colorprofile.cpColourAt(profs, k);
+            int f = 0;
+            nome.Port.cellsPush(xform, nome.Port.cellsAt(profs, rec + 2));
+            nome.Port.cellsPush(xform, nome.Port.cellsAt(profs, rec + 3));
+            nome.Port.cellsPush(xform, nome.Port.cellsAt(profs, rec + 8));
+            while (f < 4) {
+                nome.Port.cellsPush(xform, nome.Port.cellsAt(profs, (rec + 4) + f));
+                f += 1;
+            }
+            f = 0;
+            while (f < 5) {
+                nome.Port.cellsPush(xform, 0);
+                f += 1;
+            }
+            k += 1;
+        }
+        if (converting == 1) {
+            nome.Port.Cells intent = nome.Port.newCells();
+            nome.Port.Cells white = nome.Port.newCells();
+            int slot = 0;
+            Pdfjob.jbText(job, Pdfjob.jbOutputIntent(), intent);
+            Cms.cmWhite(intent, white);
+            while (slot < Colorprofile.cpProfiles(profs)) {
+                int prec = Colorprofile.cpProfileAt(profs, slot);
+                if (Colorprofile.cpStatus(profs, prec) == Colorprofile.cpOk()) {
+                    nome.Port.Cells xi = nome.Port.newCells();
+                    nome.Port.Cells xo = nome.Port.newCells();
+                    int xa = Colorprofile.cpXiAt(profs, prec);
+                    int sat = Colorprofile.cpSrcAt(profs, prec);
+                    int same = pdSameBytes(profs, sat, intent);
+                    int oi = Colorprofile.cpIntent(profs, prec);
+                    int i = 0;
+                    while (i < nome.Port.cellsAt(profs, xa)) {
+                        nome.Port.cellsPush(xi, nome.Port.cellsAt(profs, (xa + 1) + i));
+                        i += 1;
+                    }
+                    if (oi == Cms.cmAbsolute()) {
+                        oi = Cms.cmRelative();
+                    }
+                    Cms.cmBuildIntent(intent, oi, xo);
+                    k = 0;
+                    while (k < count) {
+                        int e = (start + 1) + (k * pdIccStride());
+                        if (nome.Port.cellsAt(xform, e) == slot) {
+                            nome.Port.Cells c = nome.Port.newCells();
+                            nome.Port.Cells v = nome.Port.newCells();
+                            int j = 0;
+                            while (j < 4) {
+                                nome.Port.cellsPush(c, nome.Port.cellsAt(xform, (e + 3) + j));
+                                j += 1;
+                            }
+                            if ((same == 1) && (nome.Port.cellsAt(xform, e + 1) == 4)) {
+                                j = 0;
+                            } else {
+                                Cms.cmInputCmyk(xi, xo, white, c, v);
+                                nome.Port.cellsDrop(c, 0);
+                                j = 0;
+                                while (j < 4) {
+                                    nome.Port.cellsPush(c, nome.Port.cellsAt(v, j));
+                                    j += 1;
+                                }
+                            }
+                            j = 0;
+                            while (j < 4) {
+                                nome.Port.cellsSet(xform, (e + 7) + j, pdMille24(nome.Port.cellsAt(c, j)));
+                                j += 1;
+                            }
+                        }
+                        k += 1;
+                    }
+                }
+                slot += 1;
+            }
+        }
+        nome.Port.cellsPush(xform, start);
+        nome.Port.cellsPush(xform, -7405);
+        return 0;
+    }
     public static int pdInk(nome.Port.Cells out, int space, int word, int stroke, nome.Port.Cells xform) {
         // B13: a command's colour in the space it names. A device-cmyk()
         // ink (`nome.cmyk`) is `c m y k k` whatever the job; an sRGB word
         // is converted to the output intent's CMYK when the job converts
         // (`xform` holds `nome.cms`'s transform) and is `rg` otherwise -- the
         // bytes every earlier release wrote. The alpha is the word's either
-        // way (`pd-translucent-open`).
+        // way (`pd-translucent-open`). D1405: a profile colour first.
+        if ((space >= Colorprofile.cpSpaceBase()) && (space < Cmyk.cyBase())) {
+            if (pdProfileInk(out, space, word, stroke, xform) >= 0) {
+                return 0;
+            }
+        }
         if (Cmyk.cyIs(space) == 1) {
             return Cmyk.cyWriteSpace(out, space, stroke);
         }
-        if (nome.Port.cellsLen(xform) > 0) {
+        if (Cms.cmConverting(xform) == 1) {
             nome.Port.Cells k = nome.Port.newCells();
             Cms.cmWord(xform, word, k);
             return Cmyk.cyWrite(out, nome.Port.cellsAt(k, 0), nome.Port.cellsAt(k, 1), nome.Port.cellsAt(k, 2), nome.Port.cellsAt(k, 3), stroke);
@@ -2041,6 +2229,97 @@ public final class Pdfdl {
         }
         return 0;
     }
+    public static int pdIccCount(nome.Port.Cells alphas) {
+        int n = nome.Port.cellsLen(alphas);
+        if (n < 2) {
+            return 0;
+        }
+        if (nome.Port.cellsAt(alphas, n - 1) != -7406) {
+            return 0;
+        }
+        return nome.Port.cellsAt(alphas, n - 2);
+    }
+    public static int pdStateCount(nome.Port.Cells alphas) {
+        int n = nome.Port.cellsLen(alphas);
+        if (n < 2) {
+            return n;
+        }
+        if (nome.Port.cellsAt(alphas, n - 1) != -7406) {
+            return n;
+        }
+        return (n - nome.Port.cellsAt(alphas, n - 2)) - 2;
+    }
+    public static int pdColourSpaces(nome.Port.Cells out, nome.Port.Cells alphas, int reg) {
+        // `/ColorSpace << /ICC0 [/ICCBased 12 0 R] ... >>`, with the marks'
+        // registration colour (`ip-write-registration`'s entry) in the same
+        // dictionary when `reg` is 1 -- a key may appear once.
+        int p = pdIccCount(alphas);
+        int base = pdStateCount(alphas);
+        int any = 0;
+        int s = 0;
+        while (s < p) {
+            if (nome.Port.cellsAt(alphas, base + s) >= 0) {
+                any = 1;
+            }
+            s += 1;
+        }
+        if (any == 0) {
+            if (reg == 1) {
+                Sheetplan.ipWriteRegistration(out);
+            }
+            return 0;
+        }
+        nome.Port.cellsPush(out, 47);
+        nome.Port.cellsPush(out, 67);
+        nome.Port.cellsPush(out, 111);
+        nome.Port.cellsPush(out, 108);
+        nome.Port.cellsPush(out, 111);
+        nome.Port.cellsPush(out, 114);
+        nome.Port.cellsPush(out, 83);
+        nome.Port.cellsPush(out, 112);
+        nome.Port.cellsPush(out, 97);
+        nome.Port.cellsPush(out, 99);
+        nome.Port.cellsPush(out, 101);
+        Pdfwrite.pwSpace(out);
+        Pdfwrite.pwDictOpen(out);
+        Pdfwrite.pwSpace(out);
+        s = 0;
+        while (s < p) {
+            if (nome.Port.cellsAt(alphas, base + s) >= 0) {
+                pdIccName(out, s);
+                Pdfwrite.pwSpace(out);
+                Pdfwrite.pwArrayOpen(out);
+                nome.Port.cellsPush(out, 47);
+                nome.Port.cellsPush(out, 73);
+                nome.Port.cellsPush(out, 67);
+                nome.Port.cellsPush(out, 67);
+                nome.Port.cellsPush(out, 66);
+                nome.Port.cellsPush(out, 97);
+                nome.Port.cellsPush(out, 115);
+                nome.Port.cellsPush(out, 101);
+                nome.Port.cellsPush(out, 100);
+                Pdfwrite.pwSpace(out);
+                Pdfwrite.pwRef(out, nome.Port.cellsAt(alphas, base + s));
+                Pdfwrite.pwArrayClose(out);
+                Pdfwrite.pwSpace(out);
+            }
+            s += 1;
+        }
+        if (reg == 1) {
+            nome.Port.Cells r = nome.Port.newCells();
+            int i = 15;
+            Sheetplan.ipWriteRegistration(r);
+            // Its `/All [...]` entry, without the `/ColorSpace << ` and
+            // ` >> ` around it.
+            while (i < (nome.Port.cellsLen(r) - 3)) {
+                nome.Port.cellsPush(out, nome.Port.cellsAt(r, i));
+                i += 1;
+            }
+        }
+        Pdfwrite.pwDictClose(out);
+        Pdfwrite.pwSpace(out);
+        return 1;
+    }
     public static int pdResourcesReg(nome.Port.Cells out, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells xobjects, nome.Port.Cells patterns, nome.Port.Cells pobjs, int page, nome.Port.Cells forms, int ffirst, int reg) {
         // A page's `/Resources`, §7.8.3's `a dictionary containing any
         // resources required by the page`. AN INLINE DICTIONARY AND NOT AN
@@ -2059,7 +2338,7 @@ public final class Pdfdl {
         // it does not use costs a few bytes, and one that fails to declare a
         // state it does use is a page a reader refuses. The per-page set is an
         // optimisation with a walk behind it and is not taken.
-        int states = nome.Port.cellsLen(alphas);
+        int states = pdStateCount(alphas);
         int faces = nome.Port.cellsLen(fonts);
         int pictures = nome.Port.cellsLen(xobjects) / 2;
         int tiles = pdPagePatterns(patterns, page);
@@ -2176,10 +2455,9 @@ public final class Pdfdl {
             Pdfwrite.pwDictClose(out);
             Pdfwrite.pwSpace(out);
         }
-        // B13: a side with printer's marks names their registration colour.
-        if (reg == 1) {
-            Sheetplan.ipWriteRegistration(out);
-        }
+        // B13: a side with printer's marks names their registration colour;
+        // D1405: a document's profile colours name their profiles.
+        pdColourSpaces(out, alphas, reg);
         Pdfwrite.pwDictClose(out);
         Pdfwrite.pwSpace(out);
         return 1;
@@ -2264,7 +2542,7 @@ public final class Pdfdl {
     public static int pdGroupCs(nome.Port.Cells out, nome.Port.Cells xform) {
         // `ps-group`'s isolated group, its blending space `/DeviceRGB` --
         // or, converting (B13), `/DeviceCMYK`: the space its content now is.
-        if (nome.Port.cellsLen(xform) == 0) {
+        if (Cms.cmConverting(xform) == 0) {
             return Pdfsvgstate.psGroup(out);
         }
         nome.Port.Cells g = nome.Port.newCells();
@@ -2754,32 +3032,39 @@ public final class Pdfdl {
         // not. A job that converts without a profile, or with one nome
         // cannot convert to, is refused by name -- printing RGB as if it
         // were the press's CMYK would be the silent repair SPEC 2.3 forbids.
+        // D1405: and a document's profile colours after it
+        // (`pd-profile-region`), when it has any.
         nome.Port.cellsDrop(xform, 0);
-        if (Pdfjob.jbConverting(job) == 0) {
-            return 0;
-        }
-        if (Pdfjob.jbHasIntent(job) == 0) {
-            if (Pdfjob.jbPdfx(job) > 0) {
-                throw new IllegalArgumentException("pdfx-needs-output-intent: PDF/X needs Config.OutputIntent, the press's ICC profile");
+        if (Pdfjob.jbConverting(job) == 1) {
+            if (Pdfjob.jbHasIntent(job) == 0) {
+                if (Pdfjob.jbPdfx(job) > 0) {
+                    throw new IllegalArgumentException("pdfx-needs-output-intent: PDF/X needs Config.OutputIntent, the press's ICC profile");
+                }
+                throw new IllegalArgumentException("color-conversion-needs-output-intent: cmyk conversion needs Config.OutputIntent, the press's ICC profile");
             }
-            throw new IllegalArgumentException("color-conversion-needs-output-intent: cmyk conversion needs Config.OutputIntent, the press's ICC profile");
+            nome.Port.Cells profile = nome.Port.newCells();
+            Pdfjob.jbText(job, Pdfjob.jbOutputIntent(), profile);
+            int st = Cms.cmBuildIntent(profile, Pdfjob.jbIntentOf(job), xform);
+            if (st == Cms.cmNotIcc()) {
+                throw new IllegalArgumentException("output-intent-not-icc: the output intent is not an ICC profile");
+            }
+            if (st == Cms.cmNotCmyk()) {
+                throw new IllegalArgumentException("output-intent-not-cmyk: the output intent's data colour space is not CMYK");
+            }
+            if (st == Cms.cmNoTable()) {
+                throw new IllegalArgumentException("output-intent-no-b2a: the output intent has no B2A0 or B2A1 table");
+            }
+            if (st != Cms.cmOk()) {
+                throw new IllegalArgumentException("output-intent-unsupported: the output intent's B2A table is not mft1, mft2 or mBA");
+            }
         }
-        nome.Port.Cells profile = nome.Port.newCells();
-        Pdfjob.jbText(job, Pdfjob.jbOutputIntent(), profile);
-        int st = Cms.cmBuildIntent(profile, Pdfjob.jbIntentOf(job), xform);
-        if (st == Cms.cmNotIcc()) {
-            throw new IllegalArgumentException("output-intent-not-icc: the output intent is not an ICC profile");
+        nome.Port.Cells profs = nome.Port.newCells();
+        if (Pdfjob.jbProfileTable(job, profs) == 1) {
+            if (Colorprofile.cpColourAt(profs, 0) >= 0) {
+                pdProfileRegion(job, profs, xform);
+            }
         }
-        if (st == Cms.cmNotCmyk()) {
-            throw new IllegalArgumentException("output-intent-not-cmyk: the output intent's data colour space is not CMYK");
-        }
-        if (st == Cms.cmNoTable()) {
-            throw new IllegalArgumentException("output-intent-no-b2a: the output intent has no B2A0 or B2A1 table");
-        }
-        if (st != Cms.cmOk()) {
-            throw new IllegalArgumentException("output-intent-unsupported: the output intent's B2A table is not mft1, mft2 or mBA");
-        }
-        return 1;
+        return Cms.cmConverting(xform);
     }
     public static int pdXClassic(nome.Port.Cells job) {
         // 1 under PDF/X-1a:2003 or PDF/X-3:2003, which are PDF 1.4 files
@@ -4102,6 +4387,122 @@ public final class Pdfdl {
         }
         return pdPagesOf(physical, pi, sheets, nome.Port.newCells(), nome.Port.newCells(), pageobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), -1, annots, abytes, marks, mbytes, nome.Port.newCells(), metadata, meta, preferences, mapping, nome.Port.newCells(), job, pboxes, 1);
     }
+    public static int pdProfileObjects(nome.Port.Cells job, nome.Port.Cells xform, nome.Port.Cells alphas, nome.Port.Cells states, nome.Port.Cells out, nome.Port.Cells xref, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks) {
+        // `alphas` into `states`, and -- when the document has profile
+        // colours and the job does not convert them -- each used
+        // profile's `/ICCBased` stream (ISO 32000-1 8.6.5.5: `/N` the
+        // profile's channels, `/Alternate` the device space of as many) and
+        // the trailer `pd-colour-spaces` reads. PDF/A-1 is PDF 1.4, whose
+        // ICCBased spaces are ICC.1:1998-09 profiles: a v4 one is refused
+        // by name rather than written (SPEC 2.3).
+        int i = 0;
+        nome.Port.Cells profs = nome.Port.newCells();
+        while (i < nome.Port.cellsLen(alphas)) {
+            nome.Port.cellsPush(states, nome.Port.cellsAt(alphas, i));
+            i += 1;
+        }
+        if (Cms.cmConverting(xform) == 1) {
+            return 0;
+        }
+        if (Pdfjob.jbProfileTable(job, profs) == 0) {
+            return 0;
+        }
+        if (Colorprofile.cpColourAt(profs, 0) < 0) {
+            return 0;
+        }
+        int p = Colorprofile.cpProfiles(profs);
+        int slot = 0;
+        while (slot < p) {
+            int prec = Colorprofile.cpProfileAt(profs, slot);
+            int used = 0;
+            int k = 0;
+            while (Colorprofile.cpColourAt(profs, k) >= 0) {
+                int crec = Colorprofile.cpColourAt(profs, k);
+                if (nome.Port.cellsAt(profs, crec + 2) == slot) {
+                    used = 1;
+                }
+                k += 1;
+            }
+            if ((used == 1) && (Colorprofile.cpStatus(profs, prec) == Colorprofile.cpOk())) {
+                nome.Port.Cells icc = nome.Port.newCells();
+                int sa = Colorprofile.cpSrcAt(profs, prec);
+                int n = Colorprofile.cpChannels(profs, prec);
+                int j = 0;
+                if ((pdPdfa1() == 1) && (Colorprofile.cpVersion(profs, prec) >= 4)) {
+                    throw new IllegalArgumentException("pdfa-1-icc-v4: PDF/A-1 carries ICC.1:1998-09 profiles, and a @color-profile is version 4");
+                }
+                while (j < nome.Port.cellsAt(profs, sa)) {
+                    nome.Port.cellsPush(icc, nome.Port.cellsAt(profs, (sa + 1) + j));
+                    j += 1;
+                }
+                Deflate.dzZlib(icc, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+                int obj = Pdfwrite.pwOpen(out, xref);
+                // `<< /N 3 /Alternate /DeviceRGB /Length `
+                Pdfwrite.pwDictOpen(out);
+                Pdfwrite.pwSpace(out);
+                nome.Port.cellsPush(out, 47);
+                nome.Port.cellsPush(out, 78);
+                Pdfwrite.pwSpace(out);
+                Pdfwrite.pwInt(out, n);
+                Pdfwrite.pwSpace(out);
+                nome.Port.cellsPush(out, 47);
+                nome.Port.cellsPush(out, 65);
+                nome.Port.cellsPush(out, 108);
+                nome.Port.cellsPush(out, 116);
+                nome.Port.cellsPush(out, 101);
+                nome.Port.cellsPush(out, 114);
+                nome.Port.cellsPush(out, 110);
+                nome.Port.cellsPush(out, 97);
+                nome.Port.cellsPush(out, 116);
+                nome.Port.cellsPush(out, 101);
+                Pdfwrite.pwSpace(out);
+                nome.Port.cellsPush(out, 47);
+                nome.Port.cellsPush(out, 68);
+                nome.Port.cellsPush(out, 101);
+                nome.Port.cellsPush(out, 118);
+                nome.Port.cellsPush(out, 105);
+                nome.Port.cellsPush(out, 99);
+                nome.Port.cellsPush(out, 101);
+                if (n == 1) {
+                    nome.Port.cellsPush(out, 71);
+                    nome.Port.cellsPush(out, 114);
+                    nome.Port.cellsPush(out, 97);
+                    nome.Port.cellsPush(out, 121);
+                }
+                if (n == 3) {
+                    nome.Port.cellsPush(out, 82);
+                    nome.Port.cellsPush(out, 71);
+                    nome.Port.cellsPush(out, 66);
+                }
+                if (n == 4) {
+                    nome.Port.cellsPush(out, 67);
+                    nome.Port.cellsPush(out, 77);
+                    nome.Port.cellsPush(out, 89);
+                    nome.Port.cellsPush(out, 75);
+                }
+                Pdfwrite.pwSpace(out);
+                nome.Port.cellsPush(out, 47);
+                nome.Port.cellsPush(out, 76);
+                nome.Port.cellsPush(out, 101);
+                nome.Port.cellsPush(out, 110);
+                nome.Port.cellsPush(out, 103);
+                nome.Port.cellsPush(out, 116);
+                nome.Port.cellsPush(out, 104);
+                Pdfwrite.pwSpace(out);
+                Pdfwrite.pwInt(out, nome.Port.cellsLen(zout));
+                Profilewords.pxWrite(out, Profilewords.pxFilter());
+                Pdfwrite.pwStream(out, zout);
+                Pdfwrite.pwClose(out);
+                nome.Port.cellsPush(states, obj);
+            } else {
+                nome.Port.cellsPush(states, -1);
+            }
+            slot += 1;
+        }
+        nome.Port.cellsPush(states, p);
+        nome.Port.cellsPush(states, -7406);
+        return 0;
+    }
     public static int pdProfileBody(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells pbuf, nome.Port.Cells out, nome.Port.Cells xref, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells patterns, nome.Port.Cells pobjs, nome.Port.Cells forms, nome.Port.Cells gbytes, nome.Port.Cells annots, nome.Port.Cells abytes, nome.Port.Cells marks, nome.Port.Cells mbytes, nome.Port.Cells tags, int metadata, nome.Port.Cells meta, nome.Port.Cells preferences, nome.Port.Cells fields, nome.Port.Cells job, nome.Port.Cells psheet) {
         // Everything after the fonts: images, patterns, content streams,
         // the page tree and the catalog. Answers the catalog's number, or
@@ -4113,6 +4514,7 @@ public final class Pdfdl {
         int n = pdPages(index);
         nome.Port.Cells xform = nome.Port.newCells();
         int xrgb = -1;
+        nome.Port.Cells states = nome.Port.newCells();
         if (n <= 0) {
             return -1;
         }
@@ -4124,6 +4526,7 @@ public final class Pdfdl {
         // B13: the vector pictures' colour is converted as the pages' was,
         // and under PDF/X-3 and -4 an RGB picture is the pinned sRGB profile's.
         pdTransform(job, xform);
+        pdProfileObjects(job, xform, alphas, states, out, xref, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
         if ((Pdfjob.jbPdfx(job) >= 3) && (nome.Port.cellsLen(images) > 0)) {
             nome.Port.Cells icc = nome.Port.newCells();
             int ii = 0;
@@ -4202,7 +4605,7 @@ public final class Pdfdl {
         int ffirst = -1;
         int gk = 0;
         while (gk < groups) {
-            int fobj = pdFormObject(forms, gk, gbytes, sizes, fonts, alphas, xobjects, patterns, pobjs, ffirst, flate, buf, out, xref, zout, ztmp, zst, zhead, zprev, zbest, ztoks, tags, xform);
+            int fobj = pdFormObject(forms, gk, gbytes, sizes, fonts, states, xobjects, patterns, pobjs, ffirst, flate, buf, out, xref, zout, ztmp, zst, zhead, zprev, zbest, ztoks, tags, xform);
             if (ffirst < 0) {
                 ffirst = fobj;
             }
@@ -4214,7 +4617,7 @@ public final class Pdfdl {
             throw new IllegalArgumentException("imposition-tagged-pdf");
         }
         if ((Settings.skOf(Settings.skUp()) > 1) || (Pdfjob.jbSheetOf(job, 0) > 0)) {
-            return pdImposedPages(streams, index, sizes, fonts, alphas, xobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes, metadata, meta, preferences, job, psheet);
+            return pdImposedPages(streams, index, sizes, fonts, states, xobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes, metadata, meta, preferences, job, psheet);
         }
         // P6.6: ONE-UP, A SHEETED PAGE'S CONTENT SITS IN PAST ITS BLEED AND
         // BAND (`ip-sheet-open`), so its links and destinations move with
@@ -4255,7 +4658,7 @@ public final class Pdfdl {
             nome.Port.cellsDrop(mapping, 0);
             nome.Port.cellsDrop(pboxes, 0);
         }
-        return pdPagesOf(streams, index, sizes, fonts, alphas, xobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes, tags, metadata, meta, preferences, mapping, fields, job, pboxes, 0);
+        return pdPagesOf(streams, index, sizes, fonts, states, xobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes, tags, metadata, meta, preferences, mapping, fields, job, pboxes, 0);
     }
     public static int pdTaggedBody(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells pbuf, nome.Port.Cells out, nome.Port.Cells xref, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells patterns, nome.Port.Cells pobjs, nome.Port.Cells forms, nome.Port.Cells gbytes, nome.Port.Cells annots, nome.Port.Cells abytes, nome.Port.Cells marks, nome.Port.Cells mbytes, nome.Port.Cells tags) {
         return pdProfileBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes, tags, -1, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells());

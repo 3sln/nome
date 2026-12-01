@@ -151,6 +151,98 @@ func main() {
 		f.Close()
 		fmt.Printf("  %s: %d rows, worst CMYK %.4f%%, worst PCS %.4f\n", name, rows, worstC, worstP)
 	}
+	// D1405: INPUT profiles (css-color-5's `@color-profile`): data -> PCS ->
+	// sRGB2014 under four intents, and -> three output intents. Every
+	// component within 0.05 per cent of full scale of lcms's, as above: an
+	// sRGB one within 0.1275 on 0..255, a CMYK one within 0.05. (lcms reads
+	// a sixteen-bit CLUT through sixteen-bit arithmetic even in a float
+	// transform, and the sRGB curve's toe multiplies a dark XYZ's last
+	// places by 12.92 -- the XYZ-PCS table's worst row.)
+	for _, name := range []string{"gray", "rgb", "rgb-curv", "rgb-para", "cmyk-input", "cmyk-lut16", "cmyk-mab", "cmyk-xyz16", "cmyk-lut8"} {
+		prof := cellsOf(read(name + ".icc"))
+		xi := map[int]*port.Cells{}
+		for t := 0; t < 4; t++ {
+			xi[t] = port.NewCells()
+			st := cms.CmBuildInput(prof, int32(t), xi[t])
+			check(st == cms.CmOk(), fmt.Sprintf("input %s: builds intent %d (status %d)", name, t, st))
+		}
+		xo := map[string]*port.Cells{}
+		white := map[string]*port.Cells{}
+		f, err := os.Open(filepath.Join(repo, "test", "cms", "input-"+name+".txt"))
+		if err != nil {
+			fmt.Println("  FAIL no oracle for input", name, err)
+			os.Exit(1)
+		}
+		worstS, worstC, rows := 0.0, 0.0, 0
+		sc := bufio.NewScanner(f)
+		for sc.Scan() {
+			line := sc.Text()
+			if strings.HasPrefix(line, "#") || line == "" {
+				continue
+			}
+			parts := strings.SplitN(line, " -> ", 2)
+			ins := strings.Fields(parts[0])
+			want := strings.Fields(parts[1])
+			num := func(s string) float64 { v, _ := strconv.ParseFloat(s, 64); return v }
+			t := int(ins[0][len(ins[0])-1] - '0')
+			if cms.CmInputChannels(xi[t]) < 1 {
+				check(false, fmt.Sprintf("input %s: no transform for intent %d", name, t))
+				continue
+			}
+			chans := ins[1:]
+			out := ""
+			if strings.HasPrefix(ins[0], "to") {
+				out = ins[1]
+				chans = ins[2:]
+			}
+			c := port.NewCells()
+			for _, s := range chans {
+				scale := 100.0
+				if len(chans) != 4 {
+					scale = 255
+				}
+				port.CellsPush(c, int32(math.Round(num(s)/scale*16777216)))
+			}
+			rows++
+			v := port.NewCells()
+			bad := ""
+			if out == "" {
+				cms.CmInputSrgb(xi[t], c, v)
+				for i := 0; i < 3; i++ {
+					got := at(v, i) / 65535 * 255
+					d := math.Abs(got - num(want[i]))
+					worstS = math.Max(worstS, d)
+					if d > 0.1275 {
+						bad = fmt.Sprintf("input %s %s: channel %d %.4f, lcms %s", name, parts[0], i, got, want[i])
+					}
+				}
+			} else {
+				key := fmt.Sprint(out, t)
+				if xo[key] == nil {
+					xo[key] = port.NewCells()
+					ip := t
+					if ip == 3 {
+						ip = 1
+					}
+					cms.CmBuildIntent(cellsOf(read(out+".icc")), int32(ip), xo[key])
+					white[out] = port.NewCells()
+					cms.CmWhite(cellsOf(read(out+".icc")), white[out])
+				}
+				cms.CmInputCmyk(xi[t], xo[key], white[out], c, v)
+				for i := 0; i < 4; i++ {
+					got := at(v, i) / 16777216 * 100
+					d := math.Abs(got - num(want[i]))
+					worstC = math.Max(worstC, d)
+					if d > 0.05 {
+						bad = fmt.Sprintf("input %s %s: ink %d %.4f, lcms %s", name, parts[0], i, got, want[i])
+					}
+				}
+			}
+			check(bad == "", bad)
+		}
+		f.Close()
+		fmt.Printf("  input %s: %d rows, worst sRGB %.4f (of 255), worst CMYK %.4f%%\n", name, rows, worstS, worstC)
+	}
 	// Status: what is not an output CMYK profile is refused by name.
 	st := func(name string) int32 { return cms.CmBuild(cellsOf(read(name)), port.NewCells()) }
 	check(st("rgb.icc") == cms.CmNotCmyk(), "an RGB profile is not a CMYK output intent")

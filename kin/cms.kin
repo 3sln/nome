@@ -719,6 +719,14 @@
       (while (< m (* (cm-memo-size) 5)) (do (cells-push x 0) (set m (+ m 1))))))
   (return (cm-ok)))
 
+(defn ^:pub ^I32 cm-converting [^Cells x]
+  (comment "1 when `x` holds an sRGB-to-CMYK transform: not empty, and not")
+  (comment "the PDF writer's profile-colour table alone, whose first cell is")
+  (comment "-1 (D1405) where a transform's is its PCS encoding.")
+  (if (== (cells-len x) 0) (return 0))
+  (if (< (cells-at x 0) 0) (return 0))
+  (return 1))
+
 (defn ^:pub ^I32 cm-build [^Cells p ^:mut ^Cells x]
   (comment "`cm-build-intent` relative colorimetric, PDF's default intent.")
   (return (cm-build-intent p (cm-relative) x)))
@@ -807,6 +815,457 @@
         (while (< j 4) (do (cells-push out (cm-mille (cells-at w j))) (set j (+ j 1)))))))
   (return 0))
 
+;; ------------------------------------------- the input side (D1405, P5.7)
+;;
+;; css-color-5's `@color-profile` names an INPUT profile: `color(--name c1
+;; ... cn)` is a colour in that profile's data space, so the profile is read
+;; in the other direction, data -> PCS -> a destination: the pinned sRGB2014
+;; profile (the display list's word, and so PNG and SVG pages) or, when the
+;; job converts, the output intent. Little CMS's `transicc -i <profile> -o
+;; <destination>` is the oracle (`bb cms`), so where ICC.1 leaves room this
+;; does what lcms2 does:
+;;
+;;   * a profile with an A2B table for the intent is read through it (A2B1
+;;     for relative and absolute colorimetric, A2B0 perceptual, A2B2
+;;     saturation, each else A2B0, lcms2's `_cmsReadInputLUT`), and only
+;;     a profile without one through its matrix/TRC (RGB) or kTRC (grey);
+;;   * a TABULATED curve is evaluated in sixteen bits, lcms2's
+;;     `cmsEvalToneCurveFloat` for a curve of no segments: the input rounded
+;;     to a word, `LinLerp1D`'s fixed-point interpolation, the answer over
+;;     65535 -- and so is the destination's REVERSED curve, which is lcms2's
+;;     `cmsReverseToneCurveEx(4096, ...)` table, built here the same way;
+;;   * absolute colorimetry scales the PCS by the two media white points
+;;     (`_cmsReadMediaWhitePoint`: D50 for a v2 display profile, the `wtpt`
+;;     tag otherwise), the observer fully adapted;
+;;   * black point compensation where lcms2 forces it (a v4 destination's
+;;     perceptual and saturation intents), from the source's black --
+;;     the fixed perceptual black of a v4 table, else its darkest colorant
+;;     made neutral (`BlackPointAsDarkerColorant`).
+;;
+;; `xi`: [0] kind (1 grey TRC, 2 RGB matrix/TRC, 3 an A2B table), [1] the
+;; data space's channels, [2] the table's PCS encoding, [3] and [4] its
+;; stages, [5] where the input curves start, [6] the colorant matrix, [7] the
+;; sRGB inverse matrix (nine cells at 2^24), [8] the reversed sRGB curves
+;; (three of 4096 words), [9] the intent, [10]-[12] the media white at 2^24,
+;; [13] the version's major byte, [14] 1 for a v2 display profile, [15]
+;; 1 when the table is the intent's own (A2B0, A2B1, A2B2, A2B1 for 0-3),
+;; not a fallback to A2B0; then the data.
+
+(defn ^:pub ^I32 cm-absolute [] (return 3))
+(defn ^:pub ^I32 cm-input-head [] (return 16))
+
+(defn ^I32 cm-word16 [^I32 v]
+  (comment "lcms2's `_cmsQuickSaturateWord(v * 65535)` of `v` at 2^24:")
+  (comment "half up, clamped to a word.")
+  (let [^I64 t (+ (* (i64 v) (i64 65535)) (i64 8388608))]
+    (if (<= t (i64 0)) (return 0))
+    (let [^I64 w (quot t (i64 16777216))]
+      (if (>= w (i64 65535)) (return 65535))
+      (return (i32 w)))))
+
+(defn ^I32 cm-floor [^I64 a ^I64 b]
+  (comment "`a / b` rounded down, `b` positive.")
+  (let [^I64 q (quot a b)]
+    (if (and (< a (i64 0)) (!= (* q b) a)) (return (i32 (- q (i64 1)))))
+    (return (i32 q))))
+
+(defn ^I32 cm-lerp16 [^Cells x ^I32 tab ^I32 n ^I32 w]
+  (comment "lcms2's `LinLerp1D`: word `w` through the `n` words at `tab`.")
+  (comment "`(h - l) * a + 0x8000 >> 16` in its unsigned arithmetic is the")
+  (comment "floor of the signed one, so a falling table interpolates alike.")
+  (if (or (== w 65535) (<= n 1)) (return (cells-at x (+ tab (- n 1)))))
+  (let [^I64 v3 (* (i64 (- n 1)) (i64 w))
+        ^I64 fx (+ v3 (quot (+ v3 (i64 32767)) (i64 65535)))
+        ^I32 cell (i32 (quot fx (i64 65536)))
+        ^I32 rest (i32 (rem fx (i64 65536)))
+        ^I32 y0 (cells-at x (+ tab cell))
+        ^I32 y1 (cells-at x (+ (+ tab cell) 1))]
+    (return (+ y0 (cm-floor (+ (* (i64 (- y1 y0)) (i64 rest)) (i64 32768)) (i64 65536))))))
+
+(defn ^I32 cm-put-curv16 [^Cells p ^I32 at ^:mut ^Cells x]
+  (comment "`cm-put-curv`, but a table kept in words (kind 4), for")
+  (comment "`cm-curve16`. Answers the bytes the tag used, or -1.")
+  (let [^I32 from (cells-len x) ^I32 used (cm-put-curv p at x)]
+    (if (< used 0) (return -1))
+    (if (== (cells-at x from) 2)
+      (let [^I32 n (cells-at x (+ from 1)) ^:mut ^I32 i 0]
+        (cells-set x from 4)
+        (while (< i n)
+          (do (cells-set x (+ (+ from 2) i) (cm-u16 p (+ (+ at 12) (* i 2))))
+              (set i (+ i 1))))))
+    (return used)))
+
+(defn ^I32 cm-curve16-len [^Cells x ^I32 at]
+  (if (== (cells-at x at) 4) (return (+ 2 (cells-at x (+ at 1)))))
+  (return (cm-curve-len x at)))
+
+(defn ^I32 cm-curve16 [^Cells x ^I32 at ^I32 v]
+  (comment "The curve at `at` of `v` (2^24): a word table as lcms2 reads")
+  (comment "one, anything else `cm-curve`.")
+  (if (== (cells-at x at) 4)
+    (let [^I32 w (cm-lerp16 x (+ at 2) (cells-at x (+ at 1)) (cm-word16 v))]
+      (return (cm-rat (* (i64 w) (i64 16777216)) (i64 65535)))))
+  (return (cm-curve x at v)))
+
+(defn ^I32 cm-sat16 [^I64 num ^I64 den]
+  (comment "`_cmsQuickSaturateWord(num / den)`, `den` positive.")
+  (let [^I32 w (cm-floor (+ (* num (i64 2)) den) (* den (i64 2)))]
+    (if (< w 0) (return 0))
+    (if (> w 65535) (return 65535))
+    (return w)))
+
+(defn ^I32 cm-in-span [^I32 lo ^I32 hi ^I32 i]
+  (comment "Is `i * 65535 / 4095` within the words `lo` to `hi` (either")
+  (comment "order)? Compared exactly, over 4095.")
+  (let [^I64 y (* (i64 i) (i64 65535)) ^I64 a (* (i64 lo) (i64 4095)) ^I64 b (* (i64 hi) (i64 4095))]
+    (if (<= lo hi) (if (and (>= y a) (<= y b)) (return 1)) (if (and (>= y b) (<= y a)) (return 1)))
+    (return 0)))
+
+(defn ^I32 cm-interval [^Cells t ^I32 tab ^I32 n ^I32 i]
+  (comment "lcms2's `GetInterval` of output sample `i` in the `n` words at")
+  (comment "`tab`: an overall rising table is searched from the top, a")
+  (comment "falling one from the bottom. -1 when no segment holds it.")
+  (if (< (cells-at t tab) (cells-at t (+ tab (- n 1))))
+    (let [^:mut ^I32 j (- n 2)]
+      (while (>= j 0)
+        (do (if (== (cm-in-span (cells-at t (+ tab j)) (cells-at t (+ (+ tab j) 1)) i) 1) (return j))
+            (set j (- j 1))))
+      (return -1)))
+  (let [^:mut ^I32 k 0]
+    (while (< k (- n 1))
+      (do (if (== (cm-in-span (cells-at t (+ tab k)) (cells-at t (+ (+ tab k) 1)) i) 1) (return k))
+          (set k (+ k 1)))))
+  (return -1))
+
+(defn ^I32 cm-reverse16 [^Cells t ^I32 tab ^I32 n ^:mut ^Cells x]
+  (comment "lcms2's `cmsReverseToneCurveEx(4096, curve)` of the word table")
+  (comment "at `tab`, pushed to `x`: each output sample y = i 65535/4095")
+  (comment "found in a segment (x1, x2) of the table and interpolated")
+  (comment "back to the segment's inputs (y1, y2), `y2 + (y - x2)(y2 -")
+  (comment "y1)/(x2 - x1)`, as an exact fraction over 4095 (n - 1)(x2 -")
+  (comment "x1), saturated to a word. A sample no segment holds reuses the")
+  (comment "last line, and nought before there is one, as lcms2 does.")
+  (let [^:mut ^I32 asc 1 ^:mut ^I32 i 0 ^:mut ^I32 last -1]
+    (if (> (cells-at t tab) (cells-at t (+ tab (- n 1)))) (set asc 0))
+    (while (< i 4096)
+      (do (let [^I32 found (cm-interval t tab n i) ^:mut ^I32 j found]
+            (if (< j 0) (set j last))
+            (if (< j 0)
+              (cells-push x 0)
+              (let [^I32 x1 (cells-at t (+ tab j)) ^I32 x2 (cells-at t (+ (+ tab j) 1))]
+                (if (>= found 0) (set last found))
+                (if (== x1 x2)
+                  (let [^:mut ^I32 k j]
+                    (if (== asc 1) (set k (+ j 1)))
+                    (cells-push x (cm-sat16 (* (i64 k) (i64 65535)) (i64 (- n 1)))))
+                  (let [^I64 num (+ (* (* (* (i64 (+ j 1)) (i64 65535)) (i64 4095)) (i64 (- x2 x1)))
+                                    (* (- (* (i64 i) (i64 65535)) (* (i64 x2) (i64 4095))) (i64 65535)))
+                        ^I64 den (* (* (i64 4095) (i64 (- n 1))) (i64 (- x2 x1)))]
+                    (if (< den (i64 0))
+                      (cells-push x (cm-sat16 (- (i64 0) num) (- (i64 0) den)))
+                      (cells-push x (cm-sat16 num den))))))))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 cm-shift-div [^I64 a0 ^I64 d0]
+  (comment "`a 2^40 / d`, rounded half away from zero, by long division in")
+  (comment "bytes -- `a` up to 2^35 and `d` up to 2^50 never leave an i64.")
+  (let [^:mut ^I64 a a0 ^:mut ^I64 d d0 ^:mut ^I32 neg 0]
+    (if (< a (i64 0)) (do (set a (- (i64 0) a)) (set neg (- 1 neg))))
+    (if (< d (i64 0)) (do (set d (- (i64 0) d)) (set neg (- 1 neg))))
+    (let [^:mut ^I64 q (quot a d) ^:mut ^I64 r (rem a d) ^:mut ^I32 s 0]
+      (while (< s 5)
+        (do (set q (+ (* q (i64 256)) (quot (* r (i64 256)) d)))
+            (set r (rem (* r (i64 256)) d))
+            (set s (+ s 1))))
+      (if (>= (* r (i64 2)) d) (set q (+ q (i64 1))))
+      (if (== neg 1) (return (i32 (- (i64 0) q))))
+      (return (i32 q)))))
+
+(defn ^I64 cm-minor [^Cells m ^I32 at ^I32 r0 ^I32 r1 ^I32 c0 ^I32 c1]
+  (return (- (* (i64 (cells-at m (+ at (+ (* r0 3) c0)))) (i64 (cells-at m (+ at (+ (* r1 3) c1)))))
+             (* (i64 (cells-at m (+ at (+ (* r0 3) c1)))) (i64 (cells-at m (+ at (+ (* r1 3) c0))))))))
+
+(defn ^I32 cm-put-inverse [^Cells m ^I32 at ^:mut ^Cells x]
+  (comment "The inverse of the s15Fixed16 3x3 matrix at `at` (row major),")
+  (comment "nine cells at 2^24 pushed to `x`: the adjugate over the")
+  (comment "determinant, both exact in integers, divided once. -1 for a")
+  (comment "singular one.")
+  (let [^I64 c00 (cm-minor m at 1 2 1 2) ^I64 c01 (- (i64 0) (cm-minor m at 1 2 0 2))
+        ^I64 c02 (cm-minor m at 1 2 0 1)
+        ^I64 det (+ (+ (* (i64 (cells-at m at)) c00) (* (i64 (cells-at m (+ at 1))) c01))
+                    (* (i64 (cells-at m (+ at 2))) c02))]
+    (if (== det (i64 0)) (return -1))
+    (let [^:mut ^I32 r 0]
+      (while (< r 3)
+        (do (let [^:mut ^I32 c 0]
+              (while (< c 3)
+                (do (comment "inverse[r][c] is the cofactor of [c][r] over det.")
+                    (let [^:mut ^I32 ra 1 ^:mut ^I32 rb 2 ^:mut ^I32 ca 1 ^:mut ^I32 cb 2]
+                      (if (== c 1) (set ra 0))
+                      (if (== c 2) (do (set ra 0) (set rb 1)))
+                      (if (== r 1) (set ca 0))
+                      (if (== r 2) (do (set ca 0) (set cb 1)))
+                      (let [^:mut ^I64 cof (cm-minor m at ra rb ca cb)]
+                        (if (== (rem (+ r c) 2) 1) (set cof (- (i64 0) cof)))
+                        (cells-push x (cm-shift-div cof det))))
+                    (set c (+ c 1)))))
+            (set r (+ r 1))))))
+  (return 0))
+
+(defn ^I32 cm-white-of [^Cells p ^:mut ^Cells x]
+  (comment "lcms2's media white point: the `wtpt` tag at 2^24, but D50 for")
+  (comment "a profile without one and for a v2 display profile.")
+  (let [^I32 w (cm-tag p (cm-sig 119 116 112 116)) ^:mut ^I32 v2-display 0]
+    (if (and (< (cm-u8 p 8) 4) (== (cm-u32 p 12) (i64 (cm-sig 109 110 116 114)))) (set v2-display 1))
+    (if (or (< w 0) (== v2-display 1))
+      (do (cells-push x (cm-wx)) (cells-push x 16777216) (cells-push x (cm-wz)) (return 0)))
+    (cells-push x (* (cm-s15 p (+ w 8)) 256))
+    (cells-push x (* (cm-s15 p (+ w 12)) 256))
+    (cells-push x (* (cm-s15 p (+ w 16)) 256)))
+  (return 0))
+
+(defn ^I32 cm-channels-of [^Cells p]
+  (comment "The data colour space's channels: GRAY 1, RGB 3, CMYK 4, else 0.")
+  (let [^I64 s (cm-u32 p 16)]
+    (if (== s (i64 (cm-sig 71 82 65 89))) (return 1))
+    (if (== s (i64 (cm-sig 82 71 66 32))) (return 3))
+    (if (== s (i64 (cm-sig 67 77 89 75))) (return 4)))
+  (return 0))
+
+(defn ^:pub ^I32 cm-profile-ok [^Cells p]
+  (comment "`cm-ok`, or why `p` is not a profile `cm-build-input` reads.")
+  (if (< (cells-len p) 132) (return (cm-not-icc)))
+  (if (!= (cm-u32 p 36) (i64 (cm-sig 97 99 115 112))) (return (cm-not-icc)))
+  (if (> (cm-u32 p 0) (i64 (cells-len p))) (return (cm-not-icc)))
+  (if (== (cm-channels-of p) 0) (return (cm-unsupported)))
+  (let [^I64 pcs-sig (cm-u32 p 20)]
+    (if (and (!= pcs-sig (i64 (cm-sig 76 97 98 32))) (!= pcs-sig (i64 (cm-sig 88 89 90 32))))
+      (return (cm-unsupported))))
+  (return (cm-ok)))
+
+(defn ^:pub ^I32 cm-build-input [^Cells p ^I32 intent ^:mut ^Cells xi]
+  (comment "The transform from the data space of profile `p` (its bytes)")
+  (comment "under `intent` (0-3) to the PCS and on to sRGB, into `xi`.")
+  (comment "Answers a `cm-` status; `xi` is usable only on `cm-ok`.")
+  (cells-drop xi 0)
+  (let [^I32 st (cm-profile-ok p)]
+    (if (!= st (cm-ok)) (return st)))
+  (let [^I32 n (cm-channels-of p)
+        ^:mut ^I32 a2b (cm-table-of p (cm-sig 65 50 66 49) (cm-sig 65 50 66 48))
+        ^Cells srgb (new-cells) ^Cells words (new-cells)]
+    (if (== intent (cm-perceptual)) (set a2b (cm-tag p (cm-sig 65 50 66 48))))
+    (if (== intent (cm-saturation)) (set a2b (cm-table-of p (cm-sig 65 50 66 50) (cm-sig 65 50 66 48))))
+    (let [^:mut ^I32 k 0] (while (< k (cm-input-head)) (do (cells-push xi -1) (set k (+ k 1)))))
+    (cells-set xi 1 n)
+    (cells-set xi 9 intent)
+    (cells-set xi 13 (cm-u8 p 8))
+    (cells-set xi 14 0)
+    (cells-set xi 15 0)
+    (let [^:mut ^I32 own (cm-sig 65 50 66 49)]
+      (if (== intent (cm-perceptual)) (set own (cm-sig 65 50 66 48)))
+      (if (== intent (cm-saturation)) (set own (cm-sig 65 50 66 50)))
+      (if (>= (cm-tag p own) 0) (cells-set xi 15 1)))
+    (if (and (< (cm-u8 p 8) 4) (== (cm-u32 p 12) (i64 (cm-sig 109 110 116 114)))) (cells-set xi 14 1))
+    (cells-set xi 10 (cells-len xi))
+    (cm-white-of p xi)
+    (let [^I32 wat (cells-at xi 10)]
+      (cells-set xi 10 (cells-at xi wat)) (cells-set xi 11 (cells-at xi (+ wat 1))) (cells-set xi 12 (cells-at xi (+ wat 2))))
+    (if (>= a2b 0)
+      (do (cells-set xi 0 3)
+          (cells-set xi 2 (cm-pcs-of p a2b))
+          (cells-set xi 3 (cells-len xi))
+          (if (< (cm-put-table p a2b 1 xi) 0) (return (cm-unsupported)))
+          (cells-set xi 4 (cells-len xi))
+          (comment "The table's channel count is the data space's.")
+          (if (!= (cm-u8 p (+ a2b 8)) n) (return (cm-unsupported))))
+      (if (== n 1)
+        (let [^I32 kt (cm-tag p (cm-sig 107 84 82 67))]
+          (if (< kt 0) (return (cm-no-table)))
+          (cells-set xi 0 1)
+          (cells-set xi 5 (cells-len xi))
+          (if (< (cm-put-curv16 p kt xi) 0) (return (cm-unsupported))))
+        (if (== n 3)
+          (let [^I32 r (cm-tag p (cm-sig 114 84 82 67)) ^I32 g (cm-tag p (cm-sig 103 84 82 67))
+                ^I32 b (cm-tag p (cm-sig 98 84 82 67)) ^I32 rx (cm-tag p (cm-sig 114 88 89 90))
+                ^I32 gx (cm-tag p (cm-sig 103 88 89 90)) ^I32 bx (cm-tag p (cm-sig 98 88 89 90))]
+            (if (or (< r 0) (or (< g 0) (or (< b 0) (or (< rx 0) (or (< gx 0) (< bx 0)))))) (return (cm-no-table)))
+            (cells-set xi 0 2)
+            (cells-set xi 5 (cells-len xi))
+            (if (< (cm-put-curv16 p r xi) 0) (return (cm-unsupported)))
+            (if (< (cm-put-curv16 p g xi) 0) (return (cm-unsupported)))
+            (if (< (cm-put-curv16 p b xi) 0) (return (cm-unsupported)))
+            (cells-set xi 6 (cells-len xi))
+            (let [^:mut ^I32 row 0]
+              (while (< row 3)
+                (do (cells-push xi (cm-s15 p (+ (+ rx 8) (* row 4))))
+                    (cells-push xi (cm-s15 p (+ (+ gx 8) (* row 4))))
+                    (cells-push xi (cm-s15 p (+ (+ bx 8) (* row 4))))
+                    (set row (+ row 1))))))
+          (return (cm-no-table)))))
+    (comment "The destination: sRGB2014's colorants inverted and its curves")
+    (comment "reversed.")
+    (cm-srgb srgb)
+    (let [^I32 sm (cells-len words)]
+      (let [^I32 srx (cm-tag srgb (cm-sig 114 88 89 90)) ^I32 sgx (cm-tag srgb (cm-sig 103 88 89 90))
+            ^I32 sbx (cm-tag srgb (cm-sig 98 88 89 90)) ^:mut ^I32 srow 0]
+        (while (< srow 3)
+          (do (cells-push words (cm-s15 srgb (+ (+ srx 8) (* srow 4))))
+              (cells-push words (cm-s15 srgb (+ (+ sgx 8) (* srow 4))))
+              (cells-push words (cm-s15 srgb (+ (+ sbx 8) (* srow 4))))
+              (set srow (+ srow 1)))))
+      (cells-set xi 7 (cells-len xi))
+      (if (< (cm-put-inverse words sm xi) 0) (return (cm-unsupported))))
+    (cells-set xi 8 (cells-len xi))
+    (let [^:mut ^I32 ch 0]
+      (while (< ch 3)
+        (do (let [^:mut ^I32 tag (cm-sig 98 84 82 67) ^I32 from (cells-len words)]
+              (if (== ch 0) (set tag (cm-sig 114 84 82 67)))
+              (if (== ch 1) (set tag (cm-sig 103 84 82 67)))
+              (let [^I32 tat (cm-tag srgb tag)]
+                (if (< (cm-put-curv16 srgb tat words) 0) (return (cm-unsupported))))
+              (if (!= (cells-at words from) 4) (return (cm-unsupported)))
+              (cm-reverse16 words (+ from 2) (cells-at words (+ from 1)) xi))
+            (set ch (+ ch 1))))))
+  (return (cm-ok)))
+
+(defn ^:pub ^I32 cm-input-channels [^Cells xi] (return (cells-at xi 1)))
+
+(defn ^I32 cm-lab-xyz [^I32 l ^I32 a ^I32 b ^:mut ^Cells v]
+  (comment "Lab, each at 65536 a unit (`cm-decode`), to XYZ (D50) at 2^24.")
+  (let [^I64 fy (quot (+ (* (+ (i64 l) (i64 1048576)) (i64 512)) (i64 116)) (i64 232))
+        ^I64 fx (+ fy (i64 (cm-rat (* (i64 a) (i64 256)) (i64 500))))
+        ^I64 fz (- fy (i64 (cm-rat (* (i64 b) (i64 256)) (i64 200))))]
+    (cells-drop v 0)
+    (cells-push v (cm-rat (* (i64 (cv-lab-finv (i32 fx))) (i64 (cm-wx))) (i64 16777216)))
+    (cells-push v (cv-lab-finv (i32 fy)))
+    (cells-push v (cm-rat (* (i64 (cv-lab-finv (i32 fz))) (i64 (cm-wz))) (i64 16777216))))
+  (return 0))
+
+(defn ^:pub ^I32 cm-input-xyz [^Cells xi ^Cells c ^:mut ^Cells v]
+  (comment "The data colour `c` (its channels at 2^24) to PCS XYZ (D50) at")
+  (comment "2^24 in `v`, relative to the media white.")
+  (cells-drop v 0)
+  (let [^I32 kind (cells-at xi 0)]
+    (if (== kind 3)
+      (do (let [^:mut ^I32 i 0]
+            (while (< i (cells-at xi 1)) (do (cells-push v (cells-at c i)) (set i (+ i 1)))))
+          (cm-run xi (cells-at xi 3) (cells-at xi 4) v)
+          (let [^I32 pcs (cells-at xi 2)]
+            (cm-decode pcs v)
+            (if (!= pcs (cm-pcs-xyz))
+              (cm-lab-xyz (cells-at v 0) (cells-at v 1) (cells-at v 2) v)))
+          (return 0)))
+    (if (== kind 1)
+      (let [^I32 y (cm-curve16 xi (cells-at xi 5) (cells-at c 0))]
+        (cells-push v (cm-mul y (cm-wx))) (cells-push v y) (cells-push v (cm-mul y (cm-wz)))
+        (return 0)))
+    (let [^I32 c0 (cells-at xi 5)
+          ^I32 c1 (+ c0 (cm-curve16-len xi c0))
+          ^I32 c2 (+ c1 (cm-curve16-len xi c1))
+          ^I32 lr (cm-curve16 xi c0 (cells-at c 0))
+          ^I32 lg (cm-curve16 xi c1 (cells-at c 1))
+          ^I32 lb (cm-curve16 xi c2 (cells-at c 2))
+          ^I32 m (cells-at xi 6) ^:mut ^I32 row 0]
+      (while (< row 3)
+        (do (cells-push v (cm-rat (+ (+ (* (i64 (cells-at xi (+ m (* row 3)))) (i64 lr))
+                                        (* (i64 (cells-at xi (+ (+ m (* row 3)) 1))) (i64 lg)))
+                                     (* (i64 (cells-at xi (+ (+ m (* row 3)) 2))) (i64 lb)))
+                                  (i64 65536)))
+            (set row (+ row 1))))))
+  (return 0))
+
+(defn ^I32 cm-absolute-scale [^Cells xi ^I32 wx ^I32 wy ^I32 wz ^:mut ^Cells v]
+  (comment "Absolute colorimetry: each PCS component times the source's")
+  (comment "media white over the destination's (lcms2's")
+  (comment "`ComputeAbsoluteIntent`, adaptation state one).")
+  (if (!= (cells-at xi 9) (cm-absolute)) (return 0))
+  (cells-set v 0 (cm-rat (* (i64 (cells-at v 0)) (i64 (cells-at xi 10))) (i64 wx)))
+  (cells-set v 1 (cm-rat (* (i64 (cells-at v 1)) (i64 (cells-at xi 11))) (i64 wy)))
+  (cells-set v 2 (cm-rat (* (i64 (cells-at v 2)) (i64 (cells-at xi 12))) (i64 wz)))
+  (return 0))
+
+(defn ^:pub ^I32 cm-input-srgb [^Cells xi ^Cells c ^:mut ^Cells out]
+  (comment "The data colour `c` as sRGB words (0..65535) in `out`.")
+  (let [^Cells v (new-cells)]
+    (cm-input-xyz xi c v)
+    (cm-absolute-scale xi (cm-wx) 16777216 (cm-wz) v)
+    (cells-drop out 0)
+    (let [^I32 inv (cells-at xi 7) ^:mut ^I32 ch 0]
+      (while (< ch 3)
+        (do (let [^I32 lin (cm-rat (+ (+ (* (i64 (cells-at xi (+ inv (* ch 3)))) (i64 (cells-at v 0)))
+                                         (* (i64 (cells-at xi (+ (+ inv (* ch 3)) 1))) (i64 (cells-at v 1))))
+                                      (* (i64 (cells-at xi (+ (+ inv (* ch 3)) 2))) (i64 (cells-at v 2))))
+                                   (i64 16777216))]
+              (cells-push out (cm-lerp16 xi (+ (cells-at xi 8) (* ch 4096)) 4096 (cm-word16 lin))))
+            (set ch (+ ch 1))))))
+  (return 0))
+
+(defn ^I32 cm-input-black [^Cells xi ^:mut ^Cells b]
+  (comment "lcms2's `cmsDetectBlackPoint` of the source, at 2^24: a v4")
+  (comment "table's perceptual or saturation black is the ICC's fixed one;")
+  (comment "otherwise the darkest colorant (grey and RGB nought, CMYK every")
+  (comment "ink full) through the source, as it is -- lcms2 2.19 no longer")
+  (comment "makes it neutral -- its L clipped: above 95 or below 0 nought,")
+  (comment "above 50 fifty (`BlackPointAsDarkerColorant`). A table that is")
+  (comment "not the intent's own (A2B2 missing for saturation) is an intent")
+  (comment "lcms2 says the profile does not support, and its black nought.")
+  (cells-drop b 0)
+  (if (and (== (cells-at xi 0) 3)
+           (and (>= (cells-at xi 13) 4)
+                (or (== (cells-at xi 9) (cm-perceptual)) (== (cells-at xi 9) (cm-saturation)))))
+    (do (cells-push b 56371) (cells-push b 58269) (cells-push b 48151) (return 0)))
+  (if (and (== (cells-at xi 0) 3) (== (cells-at xi 15) 0))
+    (do (cells-push b 0) (cells-push b 0) (cells-push b 0) (return 0)))
+  (let [^Cells c (new-cells) ^Cells v (new-cells) ^:mut ^I32 i 0 ^:mut ^I32 ink 0]
+    (if (== (cells-at xi 1) 4) (set ink (cm-one)))
+    (while (< i 4) (do (cells-push c ink) (set i (+ i 1))))
+    (cm-input-xyz xi c v)
+    (let [^Cells lab (new-cells)]
+      (cm-xyz-to-lab (cells-at v 0) (cells-at v 1) (cells-at v 2) lab)
+      (let [^I64 l (i64 (cells-at lab 0)) ^I64 unit (i64 16777216) ^:mut ^I32 clip -1]
+        (if (> l (* (i64 95) unit)) (set clip 0))
+        (if (< l (i64 0)) (set clip 0))
+        (if (and (> l (* (i64 50) unit)) (<= l (* (i64 95) unit))) (set clip 50))
+        (if (< clip 0)
+          (do (cells-push b (cells-at v 0)) (cells-push b (cells-at v 1)) (cells-push b (cells-at v 2)))
+          (do (cm-lab-xyz (* clip 65536) (cm-rat (i64 (cells-at lab 1)) (i64 256))
+                          (cm-rat (i64 (cells-at lab 2)) (i64 256)) b))))))
+  (return 0))
+
+(defn ^:pub ^I32 cm-input-cmyk [^Cells xi ^Cells xo ^Cells owhite ^Cells c ^:mut ^Cells v]
+  (comment "The data colour `c` through output transform `xo`")
+  (comment "(`cm-build-intent` under the same intent) to its CMYK at 2^24")
+  (comment "in `v`; `owhite` is the output profile's media white.")
+  (cm-input-xyz xi c v)
+  (cm-absolute-scale xi (cells-at owhite 0) (cells-at owhite 1) (cells-at owhite 2) v)
+  (let [^I32 bpc (cells-at xo 7)]
+    (if (and (>= bpc 0) (!= (cells-at xi 9) (cm-absolute)))
+      (let [^Cells bin (new-cells) ^:mut ^I32 axis 0]
+        (cm-input-black xi bin)
+        (while (< axis 3)
+          (do (let [^:mut ^I32 white 16777216 ^I32 x (cells-at v axis)
+                    ^I32 bi (cells-at bin axis) ^I32 bo (cells-at xo (+ bpc axis))]
+                (if (== axis 0) (set white (cm-wx)))
+                (if (== axis 2) (set white (cm-wz)))
+                (comment "X' = Bout + (X - Bin)(D50 - Bout)/(D50 - Bin).")
+                (cells-set v axis (+ bo (cm-rat (* (- (i64 x) (i64 bi)) (- (i64 white) (i64 bo)))
+                                                (- (i64 white) (i64 bi))))))
+              (set axis (+ axis 1)))))))
+  (let [^I32 pcs (cells-at xo 0)]
+    (if (!= pcs (cm-pcs-xyz))
+      (cm-xyz-to-lab (cells-at v 0) (cells-at v 1) (cells-at v 2) v))
+    (cm-encode pcs v))
+  (cm-run xo (cells-at xo 1) (cells-at xo 2) v)
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len v)) (do (cells-set v i (cm-clamp (cells-at v i))) (set i (+ i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 cm-white [^Cells p ^:mut ^Cells out]
+  (comment "Profile `p`'s media white point at 2^24, three cells.")
+  (cells-drop out 0)
+  (return (cm-white-of p out)))
+
 ;; ------------------------------------------------------------- the probe
 
 (defn ^I32 cm-fold-q24 [^I32 acc ^Cells v]
@@ -816,6 +1275,43 @@
     (while (< fi (cells-len v))
       (do (set a (+ (* a 31) (cells-at v fi))) (set fi (+ fi 1))))
     (return a)))
+
+(defn ^:pub ^I32 probe-input [^Blob b]
+  (comment "D1405, through the identity gate: profile `b` read as an INPUT")
+  (comment "profile under each of the four intents, 64 pseudo-random colours")
+  (comment "of its channels to sRGB words; and, for a profile with a B2A")
+  (comment "table, the same colours through it as an output intent (with")
+  (comment "lcms2's black point compensation where it is forced) -- so four")
+  (comment "languages agree on the curves, their reversal, the inverse")
+  (comment "matrix and the black points.")
+  (let [^Cells p (new-cells) ^:mut ^I32 acc 7027 ^:mut ^I32 pi 0]
+    (while (< pi (blob-len b)) (do (cells-push p (blob-u8 b pi)) (set pi (+ pi 1))))
+    (let [^:mut ^I32 intent 0]
+      (while (< intent 4)
+        (let [^Cells xi (new-cells) ^Cells xo (new-cells) ^Cells white (new-cells) ^Cells c (new-cells)
+              ^Cells v (new-cells) ^I32 st (cm-build-input p intent xi) ^:mut ^I32 ost -1
+              ^:mut ^I32 s (+ 4321 intent) ^:mut ^I32 n 0]
+          (set acc (+ (* acc 31) (+ st 1)))
+          (if (== st (cm-ok))
+            (do (let [^:mut ^I32 oi intent]
+                  (if (== oi (cm-absolute)) (set oi (cm-relative)))
+                  (set ost (cm-build-intent p oi xo)))
+                (cm-white p white)
+                (while (< n 64)
+                  (do (cells-drop c 0)
+                      (let [^:mut ^I32 ch 0]
+                        (while (< ch 4)
+                          (do (set s (rem (+ (* s 1237) 4321) 65521))
+                              (cells-push c (* (rem s 257) 65281))
+                              (set ch (+ ch 1)))))
+                      (cm-input-srgb xi c v)
+                      (set acc (cm-fold-q24 acc v))
+                      (if (== ost (cm-ok))
+                        (do (cm-input-cmyk xi xo white c v)
+                            (set acc (cm-fold-q24 acc v))))
+                      (set n (+ n 1))))))
+          (set intent (+ intent 1)))))
+    (return acc)))
 
 (defn ^:pub ^I32 probe [^Blob b]
   (comment "Through the identity gate: a transform built from the profile")

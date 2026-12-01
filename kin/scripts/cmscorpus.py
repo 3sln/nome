@@ -56,6 +56,54 @@ def main():
         text += ['saturation %s -> %s' % (i, ' '.join(o)) for i, o in zip(rgbs, p2)]
         (out / (name + '.txt')).write_text('\n'.join(text) + '\n')
         print('wrote test/cms/%s.txt (%d rows)' % (name, len(a) + len(b) + len(p0) + len(p2)))
+    inputs(srgb, out)
+
+
+# D1405: INPUT profiles, css-color-5's `@color-profile`. Each is read data ->
+# PCS -> the pinned sRGB2014 profile under all four intents (`srgb0`..`srgb3`,
+# what the display list's word is) and -> each of three output intents
+# (`to<t> <profile>`, what a converting job writes), v2 and v4 among them so
+# the black point compensation lcms2 forces for a v4 destination is in the
+# answer. Channels are transicc's: grey and RGB 0..255, CMYK 0..100.
+INPUTS = ['gray', 'rgb', 'rgb-curv', 'rgb-para', 'cmyk-input', 'cmyk-lut16',
+          'cmyk-mab', 'cmyk-xyz16', 'cmyk-lut8']
+OUTPUTS = ['cmyk-lut16', 'cmyk-mab', 'cmyk-intents']
+
+
+def samples(channels, few):
+    if channels == 1:
+        return ['%g' % v for v in range(0, 256, 15 if few else 3)]
+    if channels == 3:
+        lv = [0, 51, 128, 204, 255] if few else [0, 17, 64, 102, 128, 153, 200, 238, 255]
+        rows = ['%d %d %d' % (r, g, b) for r in lv for g in lv for b in lv]
+        if few:
+            return rows[::3]
+        return rows + ['12.5 200.25 99.75', '1 2 3', '254 253 252']
+    rows = ['%d %d %d %d' % (c, m, y, k) for c in (0, 30, 70, 100) for m in (0, 45, 100)
+            for y in (0, 20, 85, 100) for k in (0, 50, 90, 100)]
+    if few:
+        return rows[::4]
+    return rows + ['12.5 33.3 7.25 0.5']
+
+
+def inputs(srgb, out):
+    for name in INPUTS:
+        prof = str(ROOT / 'test' / 'icc' / (name + '.icc'))
+        n = {'gray': 1, 'rgb': 3, 'rgb-curv': 3, 'rgb-para': 3}.get(name, 4)
+        text = ['# transicc -i <profile> -o sRGB2014 / output intent, -t<intent> -c0 -n (LittleCMS);'
+                ' kin/scripts/cmscorpus.py -- do not edit']
+        for t in range(4):
+            rows = samples(n, False)
+            got = run(['-i', prof, '-o', srgb, '-t%d' % t, '-c0', '-n'], rows)
+            text += ['srgb%d %s -> %s' % (t, i, ' '.join(o)) for i, o in zip(rows, got)]
+        for o in OUTPUTS:
+            dest = str(ROOT / 'test' / 'icc' / (o + '.icc'))
+            for t in range(4):
+                rows = samples(n, True)
+                got = run(['-i', prof, '-o', dest, '-t%d' % t, '-c0', '-n'], rows)
+                text += ['to%d %s %s -> %s' % (t, o, i, ' '.join(g)) for i, g in zip(rows, got)]
+        (out / ('input-' + name + '.txt')).write_text('\n'.join(text) + '\n')
+        print('wrote test/cms/input-%s.txt (%d rows)' % (name, len(text) - 1))
 
 
 if __name__ == '__main__':

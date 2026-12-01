@@ -705,6 +705,9 @@ func jbNext(job *port.Cells, at int32) int32 {
 	if jobV[at] == 3 {
 		return at + 3
 	}
+	if jobV[at] == 4 {
+		return (at + 2) + jobV[at+1]
+	}
 	var p int32 = at + 2
 	var f int32 = 0
 	for f < 5 {
@@ -799,6 +802,53 @@ func JbIntent(job *port.Cells, profile []byte) int32 {
 	port.CellsPush(job, 1)
 	port.CellsPush(job, JbOutputIntent())
 	jbPushBlob(job, profile)
+	return 0
+}
+
+func JbWithProfiles(job *port.Cells, profiles *port.Cells, out *port.Cells) int32 {
+	jobV := job.V
+	profilesV := profiles.V
+	// D1405: `job` and then the document's `@color-profile` table
+	// (`nome.colorprofile`) as a record of its own (kind 4: its length,
+	// the table), into `out` -- the job a document's emit reads, so
+	// the writer finds the profiles where it finds the output intent.
+	// The embedder's job is not changed.
+	port.CellsDrop(out, 0)
+	var i int32 = 0
+	for i < int32(len(jobV)) {
+		port.CellsPush(out, jobV[i])
+		i += 1
+	}
+	if int32(len(profilesV)) > 0 {
+		port.CellsPush(out, 4)
+		port.CellsPush(out, int32(len(profilesV)))
+		i = 0
+		for i < int32(len(profilesV)) {
+			port.CellsPush(out, profilesV[i])
+			i += 1
+		}
+	}
+	return 0
+}
+
+func JbProfileTable(job *port.Cells, out *port.Cells) int32 {
+	jobV := job.V
+	// The `@color-profile` table a document's job carries, into
+	// `out`; 1 when there is one.
+	port.CellsDrop(out, 0)
+	var at int32 = 0
+	for at < int32(len(jobV)) {
+		if jobV[at] == 4 {
+			var n int32 = jobV[at+1]
+			var i int32 = 0
+			for i < n {
+				port.CellsPush(out, jobV[(at+2)+i])
+				i += 1
+			}
+			return 1
+		}
+		at = jbNext(job, at)
+	}
 	return 0
 }
 

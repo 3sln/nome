@@ -4051,6 +4051,74 @@
       (cells-push out s0) (cells-push out s1) (cells-push out s2) (cells-push out s3)
       (return (ck-rgba)))))
 
+;; ------------------------------------------------- a profile colour (D1405)
+;;
+;; css-color-5's `color(--name c1 ... cn)` needs its document's
+;; `@color-profile`, which a context-free parse cannot see -- so the computed
+;; value carries it made context-free (`nome.colorprofile`, `cp-rewrite`):
+;; `-nome-icc(k r g b a)`, `k` the document's colour row and `r g b` its
+;; sRGB through the profile, `a` at `alpha-one`. Answered as `ck-rgba` and,
+;; like device-cmyk(), five more cells after a marker: the display list's
+;; colour space for row `k` (`pp-space`) and four noughts.
+
+(defn ^:pub ^I32 pp-mark [] (return -7178))
+(defn ^:pub ^I32 pp-base []
+  (comment "Profile colour spaces are `pp-base + k`: below `nome.cmyk`'s")
+  (comment "2^28, above every small id.")
+  (return 134217728))
+
+(defn ^I32 pp-name-is [^Blob b ^Cells toks ^I32 i]
+  (comment "`-nome-icc`, exactly: nine code points.")
+  (let [^I32 at (cells-at toks (+ i 1)) ^I32 end (- (+ at (cells-at toks (+ i 2))) 1)]
+    (if (!= (- end at) 9) (return 0))
+    (if (!= (blob-u8 b at) 45) (return 0))
+    (if (!= (blob-u8 b (+ at 1)) 110) (return 0))
+    (if (!= (blob-u8 b (+ at 2)) 111) (return 0))
+    (if (!= (blob-u8 b (+ at 3)) 109) (return 0))
+    (if (!= (blob-u8 b (+ at 4)) 101) (return 0))
+    (if (!= (blob-u8 b (+ at 5)) 45) (return 0))
+    (if (!= (blob-u8 b (+ at 6)) 105) (return 0))
+    (if (!= (blob-u8 b (+ at 7)) 99) (return 0))
+    (if (!= (blob-u8 b (+ at 8)) 99) (return 0))
+    (return 1)))
+
+(defn ^I32 pp-integer [^Blob b ^I32 at ^I32 span]
+  (comment "A token of nine or fewer ASCII digits as its value, else -1:")
+  (comment "`number-value` stops at 2000, and a colour row or an alpha at")
+  (comment "`alpha-one` passes it.")
+  (if (or (< span 1) (> span 9)) (return -1))
+  (let [^:mut ^I32 v 0 ^:mut ^I32 i 0]
+    (while (< i span)
+      (let [^I32 c (blob-u8 b (+ at i))]
+        (if (or (< c 48) (> c 57)) (return -1))
+        (set v (+ (* v 10) (- c 48)))
+        (set i (+ i 1))))
+    (return v)))
+
+(defn ^I32 profile-colour-function [^:mut ^Cells out ^Blob b ^Cells toks ^I32 i ^I32 n]
+  (comment "`-nome-icc(` five non-negative integers `)`: the row, r g b")
+  (comment "bytes, the alpha at `alpha-one`.")
+  (let [^:mut ^I32 at (no-space toks i n) ^:mut ^I32 count 0
+        ^:mut ^I32 k 0 ^:mut ^I32 r 0 ^:mut ^I32 g 0 ^:mut ^I32 bl 0 ^:mut ^I32 a 0]
+    (while (< at n)
+      (do (if (!= (cells-at toks at) (ct-number)) (return (ck-none)))
+          (let [^I32 x (pp-integer b (cells-at toks (+ at 1)) (cells-at toks (+ at 2)))]
+            (if (< x 0) (return (ck-none)))
+            (if (== count 0) (set k x))
+            (if (== count 1) (set r x))
+            (if (== count 2) (set g x))
+            (if (== count 3) (set bl x))
+            (if (== count 4) (set a x)))
+          (set count (+ count 1))
+          (set at (no-space toks (+ at 3) n))))
+    (if (!= count 5) (return (ck-none)))
+    (if (or (> r 255) (or (> g 255) (or (> bl 255) (> a (alpha-one))))) (return (ck-none)))
+    (push-rgba out r g bl a)
+    (cells-push out (pp-mark))
+    (cells-push out (+ (pp-base) k))
+    (cells-push out 0) (cells-push out 0) (cells-push out 0)
+    (return (ck-rgba))))
+
 (defn ^:pub ^I32 parse-color [^:mut ^Cells out ^:mut ^Cells mprog
                               ^:mut ^Cells mops ^:mut ^Cells mstack
                               ^:mut ^Cells mctx ^Blob b ^Cells toks]
@@ -4196,6 +4264,8 @@
                 (return (color-function out mprog mops mstack mctx b toks (+ i 3) shut)))
               (if (== (dc-name-is b toks i) 1)
                 (return (device-cmyk-function out mprog mops mstack mctx b toks (+ i 3) shut)))
+              (if (== (pp-name-is b toks i) 1)
+                (return (profile-colour-function out b toks (+ i 3) shut)))
               (comment "A FUNCTION TOKEN'S SPAN INCLUDES ITS `(`, which")
               (comment "is why the end is one short: `fn-name-is` says so")
               (comment "for the four-byte names and this is the same rule")

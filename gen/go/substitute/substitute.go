@@ -6,6 +6,7 @@ package substitute
 import (
 	"nome/cascade"
 	"nome/cascadeloop"
+	"nome/colorprofile"
 	"nome/computed"
 	"nome/csstokens"
 	"nome/cssvalues"
@@ -779,7 +780,53 @@ func suExtraDefault(v *port.Bytes, field int32) int32 {
 	return 1
 }
 
-func SuFill(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, table *port.Bytes, rows *port.Cells, seen *port.Cells, byel *port.Cells, share *port.Cells, classes *port.Cells, buckets *port.Cells) int32 {
+func suProfiled(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, profiles *port.Cells, on int32, el int32, row int32, w int32, v *port.Bytes, info *port.Cells) int32 {
+	// D1405: computed text `v` of `row` on `el` (writer `w`) with every
+	// `color(--name ...)` made context-free against the document's
+	// profiles (`cp-rewrite`). A colour the profiles cannot give is
+	// INVALID AT COMPUTED-VALUE TIME (css-color-5 6), so the value is
+	// `unset`: the parent's, rewritten in its turn, where the property
+	// inherits, else the initial value. Answers the writer. `on` is 0
+	// for a document no `color(--` appears in, which pays nothing more.
+	if on == 0 {
+		return w
+	}
+	var out *port.Bytes = port.NewBytes()
+	var at int32 = el
+	var writer int32 = w
+	var depth int32 = 0
+	for depth < 64 {
+		var st int32 = colorprofile.CpRewrite(profiles, v, out)
+		if st == 2 {
+			return writer
+		}
+		if st == 1 {
+			port.BytesDrop(v, 0)
+			SuAppend(v, out)
+			return writer
+		}
+		var up int32 = dom.NodeAt(nodes, at, dom.NfParent())
+		if (propname.Inherits(row) == 1) && (up >= 0) {
+			at = up
+			writer = up
+			if SuValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, up, row, 0, v, info) == 1 {
+				if port.CellsAt(info, 0) >= 0 {
+					writer = port.CellsAt(info, 0)
+				}
+			} else {
+				SuInitialText(row, v)
+			}
+		} else {
+			SuInitialText(row, v)
+			return writer
+		}
+		depth += 1
+	}
+	SuInitialText(row, v)
+	return writer
+}
+
+func SuFill(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, table *port.Bytes, rows *port.Cells, seen *port.Cells, byel *port.Cells, share *port.Cells, classes *port.Cells, buckets *port.Cells, profiles *port.Cells) int32 {
 	// The computed-text table (D1034): every node `sy-fill` (D1091)
 	// cannot copy from an earlier node of its style class gets each
 	// slot's computed text -- the initial value when nothing declared
@@ -797,9 +844,16 @@ func SuFill(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *por
 	}
 	var v *port.Bytes = port.NewBytes()
 	var info *port.Cells = port.NewCells()
+	var on int32 = 0
+	var fresh int32 = 0
 	var slots int32 = usedtext.UtSlotCount()
 	var resolved int32 = 0
-	var el int32 = styleshare.SyFill(style, nodes, rows, byel, share, classes, buckets)
+	var el int32 = -1
+	if port.CellsLen(rows) == 0 {
+		fresh = 1
+	}
+	on = colorprofile.CpActive(profiles, cdt, fresh)
+	el = styleshare.SyFill(style, nodes, rows, byel, share, classes, buckets)
 	for el >= 0 {
 		var s int32 = 0
 		for s < slots {
@@ -812,6 +866,7 @@ func SuFill(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *por
 			} else {
 				SuInitialText(row, v)
 			}
+			w = suProfiled(style, index, nodes, cnames, ctext, cdt, cdx, cdb, profiles, on, el, row, w, v, info)
 			port.CellsPush(rows, SuIntern(table, seen, v))
 			port.CellsPush(rows, port.BytesLen(v))
 			port.CellsPush(rows, w)
@@ -884,6 +939,7 @@ func SuFill(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *por
 					} else {
 						SuInitialText(prop, v)
 					}
+					writer = suProfiled(style, index, nodes, cnames, ctext, cdt, cdx, cdb, profiles, on, node, prop, writer, v, info)
 					port.CellsPush(rows, node)
 					port.CellsPush(rows, 125+field)
 					port.CellsPush(rows, SuIntern(table, seen, v))
@@ -915,6 +971,7 @@ func SuFill(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *por
 					} else {
 						SuInitialText(bp, v)
 					}
+					bw = suProfiled(style, index, nodes, cnames, ctext, cdt, cdx, cdb, profiles, on, node, bp, bw, v, info)
 					port.CellsPush(rows, node)
 					port.CellsPush(rows, 128+bs)
 					port.CellsPush(rows, SuIntern(table, seen, v))
@@ -934,6 +991,7 @@ func SuFill(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *por
 				} else {
 					SuInitialText(xp, v)
 				}
+				xw = suProfiled(style, index, nodes, cnames, ctext, cdt, cdx, cdb, profiles, on, node, xp, xw, v, info)
 				if suExtraDefault(v, slot) == 0 {
 					port.CellsPush(rows, node)
 					port.CellsPush(rows, 133+slot)

@@ -6,7 +6,9 @@ package resolveloop
 import (
 	"nome/cascade"
 	"nome/cascadeloop"
+	"nome/colorprofile"
 	"nome/computed"
+	"nome/cpplan"
 	"nome/csstokens"
 	"nome/cssvalues"
 	"nome/dom"
@@ -152,6 +154,18 @@ func RsLookupCss() int32 {
 
 func RsPendingFace() int32 {
 	return 30
+}
+
+func RsPlanProfiles() int32 {
+	return 31
+}
+
+func RsFetchProfile() int32 {
+	return 32
+}
+
+func RsStoreProfile() int32 {
+	return 33
 }
 
 func RsStaticMode() int32 {
@@ -819,6 +833,23 @@ func RsNext(st *port.Cells, sheets int32, rows *port.Cells, names *port.Bytes, p
 			}
 			return rsCommand(st, RsLookupFace())
 		}
+		rsPhase(st, 12)
+	}
+	if stV[0] == 12 {
+		if RsAt(st) < sheets {
+			return rsCommand(st, RsPlanProfiles())
+		}
+		rsPhase(st, 13)
+	}
+	if stV[0] == 13 {
+		for (RsAt(st) < (port.CellsLen(rows) / colorprofile.CpRowStride())) && (cpplan.CpWanted(rows, RsAt(st)) == 0) {
+			rsAdvance(st)
+		}
+		if RsAt(st) < (port.CellsLen(rows) / colorprofile.CpRowStride()) {
+			cpplan.CpUrlOf(rows, names, RsAt(st), url)
+			return rsCommand(st, RsFetchProfile())
+		}
+		rsPhase(st, 14)
 	}
 	return 0
 }
@@ -991,6 +1022,20 @@ func RsApply(st *port.Cells, rows *port.Cells, names *port.Bytes, pending *port.
 	if cmd == RsPlanFonts() {
 		rsAdvance(st)
 	}
+	if cmd == RsPlanProfiles() {
+		rsAdvance(st)
+	}
+	if cmd == RsFetchProfile() {
+		rsDefer(st, result)
+		if result == 0 {
+			rsCommand(st, RsStoreProfile())
+		} else {
+			rsAdvance(st)
+		}
+	}
+	if cmd == RsStoreProfile() {
+		rsAdvance(st)
+	}
 	if cmd == RsLookupFace() {
 		if result < 0 {
 			rsCommand(st, RsFetchFace())
@@ -1029,6 +1074,22 @@ func RsApply(st *port.Cells, rows *port.Cells, names *port.Bytes, pending *port.
 		for (RsAt(st) < (int32(len(rowsV)) / 9)) && (rowsV[RsAt(st)*9] == group) {
 			rsAdvance(st)
 		}
+	}
+	return 0
+}
+
+func RsProfilePlan(st *port.Cells, src []byte, toks *port.Cells, rules *port.Cells, decls *port.Cells, sheetbase []byte, base []byte, cdt *port.Bytes, rows *port.Cells, names *port.Bytes) int32 {
+	// D1405: sheet `rs-at`'s `@color-profile` rules, the rows cleared
+	// before the first sheet; `cdt` is every declaration's text, which
+	// says which profiles are named.
+	if RsAt(st) == 0 {
+		port.CellsDrop(rows, 0)
+		port.BytesDrop(names, 0)
+	}
+	if port.BlobLen(sheetbase) > 0 {
+		cpplan.CpPlan(src, toks, rules, decls, sheetbase, cdt, rows, names)
+	} else {
+		cpplan.CpPlan(src, toks, rules, decls, base, cdt, rows, names)
 	}
 	return 0
 }

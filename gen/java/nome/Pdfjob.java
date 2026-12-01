@@ -653,6 +653,9 @@ public final class Pdfjob {
         if (nome.Port.cellsAt(job, at) == 3) {
             return at + 3;
         }
+        if (nome.Port.cellsAt(job, at) == 4) {
+            return (at + 2) + nome.Port.cellsAt(job, at + 1);
+        }
         int p = at + 2;
         int f = 0;
         while (f < 5) {
@@ -734,6 +737,48 @@ public final class Pdfjob {
         nome.Port.cellsPush(job, 1);
         nome.Port.cellsPush(job, jbOutputIntent());
         jbPushBlob(job, profile);
+        return 0;
+    }
+    public static int jbWithProfiles(nome.Port.Cells job, nome.Port.Cells profiles, nome.Port.Cells out) {
+        // D1405: `job` and then the document's `@color-profile` table
+        // (`nome.colorprofile`) as a record of its own (kind 4: its length,
+        // the table), into `out` -- the job a document's emit reads, so
+        // the writer finds the profiles where it finds the output intent.
+        // The embedder's job is not changed.
+        nome.Port.cellsDrop(out, 0);
+        int i = 0;
+        while (i < nome.Port.cellsLen(job)) {
+            nome.Port.cellsPush(out, nome.Port.cellsAt(job, i));
+            i += 1;
+        }
+        if (nome.Port.cellsLen(profiles) > 0) {
+            nome.Port.cellsPush(out, 4);
+            nome.Port.cellsPush(out, nome.Port.cellsLen(profiles));
+            i = 0;
+            while (i < nome.Port.cellsLen(profiles)) {
+                nome.Port.cellsPush(out, nome.Port.cellsAt(profiles, i));
+                i += 1;
+            }
+        }
+        return 0;
+    }
+    public static int jbProfileTable(nome.Port.Cells job, nome.Port.Cells out) {
+        // The `@color-profile` table a document's job carries, into
+        // `out`; 1 when there is one.
+        nome.Port.cellsDrop(out, 0);
+        int at = 0;
+        while (at < nome.Port.cellsLen(job)) {
+            if (nome.Port.cellsAt(job, at) == 4) {
+                int n = nome.Port.cellsAt(job, at + 1);
+                int i = 0;
+                while (i < n) {
+                    nome.Port.cellsPush(out, nome.Port.cellsAt(job, (at + 2) + i));
+                    i += 1;
+                }
+                return 1;
+            }
+            at = jbNext(job, at);
+        }
         return 0;
     }
     public static int jbPdfx(nome.Port.Cells job) {

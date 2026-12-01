@@ -1,0 +1,133 @@
+;; D1405: one sheet's `@color-profile` rules, planned for the resolver
+;; (`nome.colorprofile` says what they are; this is the half that reads a
+;; sheet and resolves a URL, kept apart so the profile table needs no
+;; resolver).
+(ns nome.cpplan
+  (:require [nome.lang :refer [I32 I64 Blob Bytes Cells new-cells new-bytes bytes-len bytes-at bytes-push
+                              bytes-blob bytes-drop i64 i32]]
+            [nome.port :refer [blob-len blob-u8 cells-len cells-at cells-push cells-set cells-drop]]
+            [nome.csstokens :refer [ct-ident]]
+            [nome.sheet :refer [rule-count rule-at rf-kind rk-at rf-name rf-first-decl rf-prelude
+                                rf-prelude-end decl-at df-name df-next df-value df-value-end url-ref]]
+            [nome.fontface :refer [text-at text-span]]
+            [nome.resolveplan :refer [rp-ref rp-url]]
+            [nome.colorprofile :refer [cp-name-is cp-skip cp-dashed cp-row-stride cp-same-span]]
+            [nome.cms :refer [cm-perceptual cm-relative cm-saturation cm-absolute]]
+            [kin.lang :refer [defn return let set while if do comment
+                              + - * < > <= >= == != and or quot rem]]))
+
+(defn ^I32 cp-not-name [^I32 c]
+  (if (< c 0) (return 1))
+  (if (or (== c 45) (== c 95)) (return 0))
+  (if (and (>= c 48) (<= c 57)) (return 0))
+  (if (and (>= c 65) (<= c 90)) (return 0))
+  (if (and (>= c 97) (<= c 122)) (return 0))
+  (if (>= c 128) (return 0))
+  (return 1))
+
+(defn ^I32 cp-same-here [^Bytes b ^I32 aat ^I32 alen ^I32 bat ^I32 blen]
+  (comment "Two spans of one buffer, byte for byte.")
+  (if (!= alen blen) (return 0))
+  (let [^:mut ^I32 i 0]
+    (while (< i alen)
+      (do (if (!= (bytes-at b (+ aat i)) (bytes-at b (+ bat i))) (return 0))
+          (set i (+ i 1)))))
+  (return 1))
+
+(defn ^I32 cp-mentioned [^Bytes cdt ^Bytes name ^I32 at ^I32 span]
+  (comment "Does any declaration's text name the profile -- the name not")
+  (comment "followed by another name character? A rule nothing names is")
+  (comment "not fetched (css-color-5 leaves when to load to the UA).")
+  (let [^I32 n (bytes-len cdt) ^:mut ^I32 i 0]
+    (while (<= (+ i span) n)
+      (do (if (== (bytes-at cdt i) 45)
+            (if (== (cp-same-span cdt i span name at span) 1)
+              (let [^:mut ^I32 next -1]
+                (if (< (+ i span) n) (set next (bytes-at cdt (+ i span))))
+                (if (== (cp-not-name next) 1) (return 1)))))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 cp-intent-of [^Blob src ^Cells toks ^I32 from ^I32 to]
+  (comment "`rendering-intent`'s keyword as a `nome.cms` intent, -1 for")
+  (comment "anything else (the descriptor is then invalid and ignored).")
+  (let [^I32 t (cp-skip toks from to)]
+    (if (>= t to) (return -1))
+    (if (!= (cells-at toks t) (ct-ident)) (return -1))
+    (if (< (cp-skip toks (+ t 3) to) to) (return -1))
+    (let [^I32 at (cells-at toks (+ t 1)) ^I32 end (+ at (cells-at toks (+ t 2)))]
+      (if (== (cp-name-is src at end 5) 1) (return (cm-relative)))
+      (if (== (cp-name-is src at end 6) 1) (return (cm-absolute)))
+      (if (== (cp-name-is src at end 7) 1) (return (cm-perceptual)))
+      (if (== (cp-name-is src at end 8) 1) (return (cm-saturation)))))
+  (return -1))
+
+(defn ^:pub ^I32 cp-plan [^Blob src ^Cells toks ^Cells rules ^Cells decls ^Blob base ^Bytes cdt
+                          ^:mut ^Cells rows ^:mut ^Bytes names]
+  (comment "One sheet's `@color-profile` rules into `rows` (`cp-row-stride`:")
+  (comment "name at and length, URL at and length in `names`, the intent or")
+  (comment "-1, and 1 when the profile is to be fetched). A rule replaces an")
+  (comment "earlier one of its name, in this sheet or before it.")
+  (let [^:mut ^I32 r 0]
+    (while (< r (rule-count rules))
+      (do (if (and (== (rule-at rules r (rf-kind)) (rk-at)) (>= (rule-at rules r (rf-name)) 0))
+            (let [^I32 nt (rule-at rules r (rf-name))
+                  ^I32 nat (+ (cells-at toks (+ nt 1)) 1)
+                  ^I32 nend (+ (cells-at toks (+ nt 1)) (cells-at toks (+ nt 2)))]
+              (if (== (cp-name-is src nat nend 0) 1)
+                (let [^I32 p (cp-skip toks (rule-at rules r (rf-prelude)) (rule-at rules r (rf-prelude-end)))]
+                  (if (and (< p (rule-at rules r (rf-prelude-end))) (== (cp-dashed src toks p) 1))
+                    (if (>= (cp-skip toks (+ p 3) (rule-at rules r (rf-prelude-end))) (rule-at rules r (rf-prelude-end)))
+                      (let [^Bytes url (new-bytes) ^:mut ^I32 intent -1 ^:mut ^I32 has-src 0
+                            ^:mut ^I32 d (rule-at rules r (rf-first-decl))]
+                        (while (>= d 0)
+                          (do (let [^I32 dn (decl-at decls d (df-name))]
+                                (if (>= dn 0)
+                                  (let [^I32 dat (cells-at toks (+ dn 1)) ^I32 dend (+ dat (cells-at toks (+ dn 2)))
+                                        ^I32 from (decl-at decls d (df-value)) ^I32 to (decl-at decls d (df-value-end))]
+                                    (if (== (cp-name-is src dat dend 1) 1)
+                                      (let [^I32 u (url-ref src toks from to)]
+                                        (if (>= u 0)
+                                          (let [^Bytes ref (new-bytes)]
+                                            (rp-ref src (text-at toks u) (text-span toks u) ref)
+                                            (bytes-drop url 0)
+                                            (set has-src (rp-url base (bytes-blob ref) url))))))
+                                    (if (== (cp-name-is src dat dend 2) 1)
+                                      (let [^I32 it (cp-intent-of src toks from to)]
+                                        (if (>= it 0) (set intent it)))))))
+                              (set d (decl-at decls d (df-next)))))
+                        (comment "THE NAME, AS WRITTEN (a dashed ident is case-sensitive).")
+                        (let [^I32 nameat (bytes-len names) ^I32 span (cells-at toks (+ p 2))
+                              ^I32 nfrom (cells-at toks (+ p 1)) ^:mut ^I32 k 0]
+                          (while (< k span) (do (bytes-push names (blob-u8 src (+ nfrom k))) (set k (+ k 1))))
+                          (comment "An earlier rule of this name is forgotten.")
+                          (let [^:mut ^I32 row 0]
+                            (while (< row (quot (cells-len rows) (cp-row-stride)))
+                              (do (let [^I32 b0 (* row (cp-row-stride))]
+                                    (if (== (cp-same-here names (cells-at rows b0) (cells-at rows (+ b0 1)) nameat span) 1)
+                                      (cells-set rows (+ b0 5) -1)))
+                                  (set row (+ row 1)))))
+                          (let [^I32 urlat (bytes-len names) ^:mut ^I32 j 0]
+                            (while (< j (bytes-len url)) (do (bytes-push names (bytes-at url j)) (set j (+ j 1))))
+                            (cells-push rows nameat) (cells-push rows span)
+                            (cells-push rows urlat) (cells-push rows (bytes-len url))
+                            (cells-push rows intent)
+                            (if (and (== has-src 1) (== (cp-mentioned cdt names nameat span) 1))
+                              (cells-push rows 1)
+                              (cells-push rows 0)))))))))))
+          (set r (+ r 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 cp-wanted [^Cells rows ^I32 i]
+  (comment "1 when row `i` is fetched: it has a URL, nothing replaced it,")
+  (comment "and some declaration names it.")
+  (if (== (cells-at rows (+ (* i (cp-row-stride)) 5)) 1) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 cp-url-of [^Cells rows ^Bytes names ^I32 i ^:mut ^Bytes url]
+  (let [^I32 at (cells-at rows (+ (* i (cp-row-stride)) 2)) ^I32 span (cells-at rows (+ (* i (cp-row-stride)) 3))
+        ^:mut ^I32 k 0]
+    (bytes-drop url 0)
+    (while (< k span) (do (bytes-push url (bytes-at names (+ at k))) (set k (+ k 1)))))
+  (return 0))
+

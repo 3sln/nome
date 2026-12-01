@@ -16,6 +16,8 @@
             [nome.svgresolve :refer [sr-discover sr-step sr-inline sr-finish]]
             [nome.svginline :refer [sl-root sl-styled]]
             [nome.resolvefont :refer [rf-fonts]]
+            [nome.cpplan :refer [cp-plan cp-wanted cp-url-of]]
+            [nome.colorprofile :refer [cp-row-stride]]
             [nome.dom :refer [node-at nf-kind nf-tag nf-parent nk-element]]
             [nome.media :refer [md-fill]]
             [nome.cssvalues :refer [ctx-fill]]
@@ -66,6 +68,12 @@
 ;; R1: a bundled face no used `font-family` list reaches is appended with no
 ;; bytes, holding its index; the host fills it if layout asks for it.
 (defn ^:pub ^I32 rs-pending-face [] (return 30))
+;; D1405: css-color-5's `@color-profile`, after the faces: each sheet's rules
+;; planned (`cp-plan`), then each named profile fetched and handed to the
+;; document's profile table (`cp-add`, the host's one line).
+(defn ^:pub ^I32 rs-plan-profiles [] (return 31))
+(defn ^:pub ^I32 rs-fetch-profile [] (return 32))
+(defn ^:pub ^I32 rs-store-profile [] (return 33))
 (defn ^:pub ^I32 rs-static-mode [] (return 0))
 (defn ^:pub ^I32 rs-decode-mode [^Cells rows ^I32 i]
   (if (== (cells-at rows (+ (* i 7) 1)) -2) (return 1)) (return 0))
@@ -364,7 +372,18 @@
       (let [^I32 face-row (rs-at st)]
         (rs-url-of rows names face-row 9 url)
         (if (== (rs-face-wanted st rows names face-row) 0) (return (rs-command st (rs-pending-face))))
-        (return (rs-command st (rs-lookup-face)))))))
+        (return (rs-command st (rs-lookup-face)))))
+    (rs-phase st 12)))
+  (if (== (cells-at st 0) 12)
+    (do (if (< (rs-at st) sheets) (return (rs-command st (rs-plan-profiles))))
+        (rs-phase st 13)))
+  (if (== (cells-at st 0) 13)
+    (do (while (and (< (rs-at st) (quot (cells-len rows) (cp-row-stride))) (== (cp-wanted rows (rs-at st)) 0))
+          (rs-advance st))
+        (if (< (rs-at st) (quot (cells-len rows) (cp-row-stride)))
+          (do (cp-url-of rows names (rs-at st) url)
+              (return (rs-command st (rs-fetch-profile)))))
+        (rs-phase st 14)))
   (return 0))
 
 (defn ^:pub ^I32 rs-apply [^:mut ^Cells st ^Cells rows ^Bytes names ^:mut ^Cells pending ^I32 result ^I32 handle]
@@ -428,6 +447,11 @@
               (if (< (cells-at st 8) 0) (do (cells-set st 9 0) (rs-command st (rs-store-object))) (rs-advance st))))))
     (if (== cmd (rs-store-object)) (rs-advance st))
     (if (== cmd (rs-plan-fonts)) (rs-advance st))
+    (if (== cmd (rs-plan-profiles)) (rs-advance st))
+    (if (== cmd (rs-fetch-profile))
+      (do (rs-defer st result)
+          (if (== result 0) (rs-command st (rs-store-profile)) (rs-advance st))))
+    (if (== cmd (rs-store-profile)) (rs-advance st))
     (if (== cmd (rs-lookup-face))
       (if (< result 0) (rs-command st (rs-fetch-face))
         (if (== result 0) (rs-advance st) (rs-command st (rs-append-face)))))
@@ -443,6 +467,14 @@
         (cells-set st 11 (+ (cells-at st 11) 1))
         (if (and (== cmd (rs-append-face)) (<= (cells-at rows (+ (* i 9) 7)) 0)) (rs-count st))
         (while (and (< (rs-at st) (quot (cells-len rows) 9)) (== (cells-at rows (* (rs-at st) 9)) group)) (rs-advance st)))))
+  (return 0))
+
+(defn ^:pub ^I32 rs-profile-plan [^Cells st ^Blob src ^Cells toks ^Cells rules ^Cells decls ^Blob sheetbase ^Blob base ^Bytes cdt ^:mut ^Cells rows ^:mut ^Bytes names]
+  (comment "D1405: sheet `rs-at`'s `@color-profile` rules, the rows cleared")
+  (comment "before the first sheet; `cdt` is every declaration's text, which")
+  (comment "says which profiles are named.")
+  (if (== (rs-at st) 0) (do (cells-drop rows 0) (bytes-drop names 0)))
+  (if (> (blob-len sheetbase) 0) (cp-plan src toks rules decls sheetbase cdt rows names) (cp-plan src toks rules decls base cdt rows names))
   (return 0))
 
 (defn ^:pub ^I32 rs-font-plan [^Cells st ^I32 loaded ^Blob src ^Cells toks ^Cells rules ^Cells decls ^Blob sheetbase ^Blob base ^:mut ^Cells rows ^:mut ^Bytes names]

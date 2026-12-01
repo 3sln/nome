@@ -10,6 +10,7 @@ use crate::nome::cffsubset::*;
 use crate::nome::cmap::*;
 use crate::nome::cms::*;
 use crate::nome::cmyk::*;
+use crate::nome::colorprofile::*;
 use crate::nome::colourwords::*;
 use crate::nome::conform::*;
 use crate::nome::cryptwords::*;
@@ -140,17 +141,205 @@ pub(crate) fn pd_colour(mut out: &mut crate::port::Cells, word: i32, stroke: i32
 pub(crate) fn pd_rgb(mut out: &mut crate::port::Cells, word: i32) -> i32 {
     return pd_colour(out, word, 0);
 }
+pub fn pd_icc_stride() -> i32 {
+    return 12;
+}
+pub(crate) fn pd_region(xform: &mut crate::port::Cells) -> i32 {
+    let n: i32 = crate::port::cells_len(xform);
+    if n < 2 {
+        return -1;
+    }
+    if crate::port::cells_at(xform, n - 1) != -7405 {
+        return -1;
+    }
+    return crate::port::cells_at(xform, n - 2);
+}
+pub(crate) fn pd_rgb24(word: i32) -> i32 {
+    let r: i32 = word % 16777216;
+    if r < 0 {
+        return r + 16777216;
+    }
+    return r;
+}
+pub(crate) fn pd_icc_name(mut out: &mut crate::port::Cells, slot: i32) -> i32 {
+    // `/ICC3`: profile slot 3's colour space resource.
+    crate::port::cells_push(out, 47);
+    crate::port::cells_push(out, 73);
+    crate::port::cells_push(out, 67);
+    crate::port::cells_push(out, 67);
+    pw_int(out, slot);
+    return 0;
+}
+pub(crate) fn pd_mille24(v: i32) -> i32 {
+    return ((v * 125) + 1048576) / 2097152;
+}
+pub(crate) fn pd_profile_ink(mut out: &mut crate::port::Cells, space: i32, word: i32, stroke: i32, xform: &mut crate::port::Cells) -> i32 {
+    // Colour `space` as its profile's, or -1 when it is not one here.
+    let reg: i32 = pd_region(xform);
+    let k: i32 = space - cp_space_base();
+    if reg < 0 {
+        return -1;
+    }
+    if k >= crate::port::cells_at(xform, reg) {
+        return -1;
+    }
+    let e: i32 = (reg + 1) + (k * pd_icc_stride());
+    if crate::port::cells_at(xform, e + 2) != pd_rgb24(word) {
+        return -1;
+    }
+    if cm_converting(xform) == 1 {
+        return cy_write(out, crate::port::cells_at(xform, e + 7), crate::port::cells_at(xform, e + 8), crate::port::cells_at(xform, e + 9), crate::port::cells_at(xform, e + 10), stroke);
+    }
+    pd_icc_name(out, crate::port::cells_at(xform, e));
+    crate::port::cells_push(out, 32);
+    if stroke == 1 {
+        crate::port::cells_push(out, 67);
+        crate::port::cells_push(out, 83);
+    } else {
+        crate::port::cells_push(out, 99);
+        crate::port::cells_push(out, 115);
+    }
+    crate::port::cells_push(out, 32);
+    let mut i: i32 = 0;
+    while i < crate::port::cells_at(xform, e + 1) {
+        cy_write_mille(out, pd_mille24(crate::port::cells_at(xform, (e + 3) + i)));
+        crate::port::cells_push(out, 32);
+        i += 1;
+    }
+    if stroke == 1 {
+        crate::port::cells_push(out, 83);
+        crate::port::cells_push(out, 67);
+        crate::port::cells_push(out, 78);
+    } else {
+        crate::port::cells_push(out, 115);
+        crate::port::cells_push(out, 99);
+        crate::port::cells_push(out, 110);
+    }
+    crate::port::cells_push(out, 10);
+    return 0;
+}
+pub(crate) fn pd_same_bytes(t: &mut crate::port::Cells, at: i32, b: &mut crate::port::Cells) -> i32 {
+    // Are the profile bytes whose length cell is `t[at]` the bytes `b`?
+    if crate::port::cells_at(t, at) != crate::port::cells_len(b) {
+        return 0;
+    }
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(b) {
+        if crate::port::cells_at(t, (at + 1) + i) != crate::port::cells_at(b, i) {
+            return 0;
+        }
+        i += 1;
+    }
+    return 1;
+}
+pub(crate) fn pd_profile_region(job: &mut crate::port::Cells, profs: &mut crate::port::Cells, mut xform: &mut crate::port::Cells) -> i32 {
+    // The profile colours' region at the end of `xform` (see above).
+    let converting: i32 = cm_converting(xform);
+    let mut count: i32 = 0;
+    if converting == 0 {
+        crate::port::cells_push(xform, -1);
+    }
+    while cp_colour_at(profs, count) >= 0 {
+        count += 1;
+    }
+    let start: i32 = crate::port::cells_len(xform);
+    let mut k: i32 = 0;
+    crate::port::cells_push(xform, count);
+    while k < count {
+        let rec: i32 = cp_colour_at(profs, k);
+        let mut f: i32 = 0;
+        crate::port::cells_push(xform, crate::port::cells_at(profs, rec + 2));
+        crate::port::cells_push(xform, crate::port::cells_at(profs, rec + 3));
+        crate::port::cells_push(xform, crate::port::cells_at(profs, rec + 8));
+        while f < 4 {
+            crate::port::cells_push(xform, crate::port::cells_at(profs, (rec + 4) + f));
+            f += 1;
+        }
+        f = 0;
+        while f < 5 {
+            crate::port::cells_push(xform, 0);
+            f += 1;
+        }
+        k += 1;
+    }
+    if converting == 1 {
+        let intent: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let white: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let mut slot: i32 = 0;
+        jb_text(job, jb_output_intent(), intent);
+        cm_white(intent, white);
+        while slot < cp_profiles(profs) {
+            let prec: i32 = cp_profile_at(profs, slot);
+            if cp_status(profs, prec) == cp_ok() {
+                let xi: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                let xo: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                let xa: i32 = cp_xi_at(profs, prec);
+                let sat: i32 = cp_src_at(profs, prec);
+                let same: i32 = pd_same_bytes(profs, sat, intent);
+                let mut oi: i32 = cp_intent(profs, prec);
+                let mut i: i32 = 0;
+                while i < crate::port::cells_at(profs, xa) {
+                    crate::port::cells_push(xi, crate::port::cells_at(profs, (xa + 1) + i));
+                    i += 1;
+                }
+                if oi == cm_absolute() {
+                    oi = cm_relative();
+                }
+                cm_build_intent(intent, oi, xo);
+                k = 0;
+                while k < count {
+                    let e: i32 = (start + 1) + (k * pd_icc_stride());
+                    if crate::port::cells_at(xform, e) == slot {
+                        let c: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                        let v: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                        let mut j: i32 = 0;
+                        while j < 4 {
+                            crate::port::cells_push(c, crate::port::cells_at(xform, (e + 3) + j));
+                            j += 1;
+                        }
+                        if (same == 1) && (crate::port::cells_at(xform, e + 1) == 4) {
+                            j = 0;
+                        } else {
+                            cm_input_cmyk(xi, xo, white, c, v);
+                            crate::port::cells_drop(c, 0);
+                            j = 0;
+                            while j < 4 {
+                                crate::port::cells_push(c, crate::port::cells_at(v, j));
+                                j += 1;
+                            }
+                        }
+                        j = 0;
+                        while j < 4 {
+                            crate::port::cells_set(xform, (e + 7) + j, pd_mille24(crate::port::cells_at(c, j)));
+                            j += 1;
+                        }
+                    }
+                    k += 1;
+                }
+            }
+            slot += 1;
+        }
+    }
+    crate::port::cells_push(xform, start);
+    crate::port::cells_push(xform, -7405);
+    return 0;
+}
 pub(crate) fn pd_ink(mut out: &mut crate::port::Cells, space: i32, word: i32, stroke: i32, mut xform: &mut crate::port::Cells) -> i32 {
     // B13: a command's colour in the space it names. A device-cmyk()
     // ink (`nome.cmyk`) is `c m y k k` whatever the job; an sRGB word
     // is converted to the output intent's CMYK when the job converts
     // (`xform` holds `nome.cms`'s transform) and is `rg` otherwise -- the
     // bytes every earlier release wrote. The alpha is the word's either
-    // way (`pd-translucent-open`).
+    // way (`pd-translucent-open`). D1405: a profile colour first.
+    if (space >= cp_space_base()) && (space < cy_base()) {
+        if pd_profile_ink(out, space, word, stroke, xform) >= 0 {
+            return 0;
+        }
+    }
     if cy_is(space) == 1 {
         return cy_write_space(out, space, stroke);
     }
-    if crate::port::cells_len(xform) > 0 {
+    if cm_converting(xform) == 1 {
         let k: &mut crate::port::Cells = &mut crate::port::Cells::new();
         cm_word(xform, word, k);
         return cy_write(out, crate::port::cells_at(k, 0), crate::port::cells_at(k, 1), crate::port::cells_at(k, 2), crate::port::cells_at(k, 3), stroke);
@@ -2078,6 +2267,97 @@ pub(crate) fn pd_blend_resources(mut out: &mut crate::port::Cells, forms: &mut c
     }
     return 0;
 }
+pub(crate) fn pd_icc_count(alphas: &mut crate::port::Cells) -> i32 {
+    let n: i32 = crate::port::cells_len(alphas);
+    if n < 2 {
+        return 0;
+    }
+    if crate::port::cells_at(alphas, n - 1) != -7406 {
+        return 0;
+    }
+    return crate::port::cells_at(alphas, n - 2);
+}
+pub(crate) fn pd_state_count(alphas: &mut crate::port::Cells) -> i32 {
+    let n: i32 = crate::port::cells_len(alphas);
+    if n < 2 {
+        return n;
+    }
+    if crate::port::cells_at(alphas, n - 1) != -7406 {
+        return n;
+    }
+    return (n - crate::port::cells_at(alphas, n - 2)) - 2;
+}
+pub(crate) fn pd_colour_spaces(mut out: &mut crate::port::Cells, alphas: &mut crate::port::Cells, reg: i32) -> i32 {
+    // `/ColorSpace << /ICC0 [/ICCBased 12 0 R] ... >>`, with the marks'
+    // registration colour (`ip-write-registration`'s entry) in the same
+    // dictionary when `reg` is 1 -- a key may appear once.
+    let p: i32 = pd_icc_count(alphas);
+    let base: i32 = pd_state_count(alphas);
+    let mut any: i32 = 0;
+    let mut s: i32 = 0;
+    while s < p {
+        if crate::port::cells_at(alphas, base + s) >= 0 {
+            any = 1;
+        }
+        s += 1;
+    }
+    if any == 0 {
+        if reg == 1 {
+            ip_write_registration(out);
+        }
+        return 0;
+    }
+    crate::port::cells_push(out, 47);
+    crate::port::cells_push(out, 67);
+    crate::port::cells_push(out, 111);
+    crate::port::cells_push(out, 108);
+    crate::port::cells_push(out, 111);
+    crate::port::cells_push(out, 114);
+    crate::port::cells_push(out, 83);
+    crate::port::cells_push(out, 112);
+    crate::port::cells_push(out, 97);
+    crate::port::cells_push(out, 99);
+    crate::port::cells_push(out, 101);
+    pw_space(out);
+    pw_dict_open(out);
+    pw_space(out);
+    s = 0;
+    while s < p {
+        if crate::port::cells_at(alphas, base + s) >= 0 {
+            pd_icc_name(out, s);
+            pw_space(out);
+            pw_array_open(out);
+            crate::port::cells_push(out, 47);
+            crate::port::cells_push(out, 73);
+            crate::port::cells_push(out, 67);
+            crate::port::cells_push(out, 67);
+            crate::port::cells_push(out, 66);
+            crate::port::cells_push(out, 97);
+            crate::port::cells_push(out, 115);
+            crate::port::cells_push(out, 101);
+            crate::port::cells_push(out, 100);
+            pw_space(out);
+            pw_ref(out, crate::port::cells_at(alphas, base + s));
+            pw_array_close(out);
+            pw_space(out);
+        }
+        s += 1;
+    }
+    if reg == 1 {
+        let r: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let mut i: i32 = 15;
+        ip_write_registration(r);
+        // Its `/All [...]` entry, without the `/ColorSpace << ` and
+        // ` >> ` around it.
+        while i < (crate::port::cells_len(r) - 3) {
+            crate::port::cells_push(out, crate::port::cells_at(r, i));
+            i += 1;
+        }
+    }
+    pw_dict_close(out);
+    pw_space(out);
+    return 1;
+}
 pub(crate) fn pd_resources_reg(mut out: &mut crate::port::Cells, fonts: &mut crate::port::Cells, alphas: &mut crate::port::Cells, xobjects: &mut crate::port::Cells, patterns: &mut crate::port::Cells, pobjs: &mut crate::port::Cells, page: i32, forms: &mut crate::port::Cells, ffirst: i32, reg: i32) -> i32 {
     // A page's `/Resources`, §7.8.3's `a dictionary containing any
     // resources required by the page`. AN INLINE DICTIONARY AND NOT AN
@@ -2096,7 +2376,7 @@ pub(crate) fn pd_resources_reg(mut out: &mut crate::port::Cells, fonts: &mut cra
     // it does not use costs a few bytes, and one that fails to declare a
     // state it does use is a page a reader refuses. The per-page set is an
     // optimisation with a walk behind it and is not taken.
-    let states: i32 = crate::port::cells_len(alphas);
+    let states: i32 = pd_state_count(alphas);
     let faces: i32 = crate::port::cells_len(fonts);
     let pictures: i32 = crate::port::cells_len(xobjects) / 2;
     let tiles: i32 = pd_page_patterns(patterns, page);
@@ -2213,10 +2493,9 @@ pub(crate) fn pd_resources_reg(mut out: &mut crate::port::Cells, fonts: &mut cra
         pw_dict_close(out);
         pw_space(out);
     }
-    // B13: a side with printer's marks names their registration colour.
-    if reg == 1 {
-        ip_write_registration(out);
-    }
+    // B13: a side with printer's marks names their registration colour;
+    // D1405: a document's profile colours name their profiles.
+    pd_colour_spaces(out, alphas, reg);
     pw_dict_close(out);
     pw_space(out);
     return 1;
@@ -2301,7 +2580,7 @@ pub(crate) fn pd_n_group(mut out: &mut crate::port::Cells) -> i32 {
 pub(crate) fn pd_group_cs(mut out: &mut crate::port::Cells, mut xform: &mut crate::port::Cells) -> i32 {
     // `ps-group`'s isolated group, its blending space `/DeviceRGB` --
     // or, converting (B13), `/DeviceCMYK`: the space its content now is.
-    if crate::port::cells_len(xform) == 0 {
+    if cm_converting(xform) == 0 {
         return ps_group(out);
     }
     let g: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -2791,32 +3070,39 @@ pub fn pd_transform(job: &mut crate::port::Cells, mut xform: &mut crate::port::C
     // not. A job that converts without a profile, or with one nome
     // cannot convert to, is refused by name -- printing RGB as if it
     // were the press's CMYK would be the silent repair SPEC 2.3 forbids.
+    // D1405: and a document's profile colours after it
+    // (`pd-profile-region`), when it has any.
     crate::port::cells_drop(xform, 0);
-    if jb_converting(job) == 0 {
-        return 0;
-    }
-    if jb_has_intent(job) == 0 {
-        if jb_pdfx(job) > 0 {
-            panic!("{}", "pdfx-needs-output-intent: PDF/X needs Config.OutputIntent, the press's ICC profile");
+    if jb_converting(job) == 1 {
+        if jb_has_intent(job) == 0 {
+            if jb_pdfx(job) > 0 {
+                panic!("{}", "pdfx-needs-output-intent: PDF/X needs Config.OutputIntent, the press's ICC profile");
+            }
+            panic!("{}", "color-conversion-needs-output-intent: cmyk conversion needs Config.OutputIntent, the press's ICC profile");
         }
-        panic!("{}", "color-conversion-needs-output-intent: cmyk conversion needs Config.OutputIntent, the press's ICC profile");
+        let profile: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        jb_text(job, jb_output_intent(), profile);
+        let st: i32 = cm_build_intent(profile, jb_intent_of(job), xform);
+        if st == cm_not_icc() {
+            panic!("{}", "output-intent-not-icc: the output intent is not an ICC profile");
+        }
+        if st == cm_not_cmyk() {
+            panic!("{}", "output-intent-not-cmyk: the output intent's data colour space is not CMYK");
+        }
+        if st == cm_no_table() {
+            panic!("{}", "output-intent-no-b2a: the output intent has no B2A0 or B2A1 table");
+        }
+        if st != cm_ok() {
+            panic!("{}", "output-intent-unsupported: the output intent's B2A table is not mft1, mft2 or mBA");
+        }
     }
-    let profile: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    jb_text(job, jb_output_intent(), profile);
-    let st: i32 = cm_build_intent(profile, jb_intent_of(job), xform);
-    if st == cm_not_icc() {
-        panic!("{}", "output-intent-not-icc: the output intent is not an ICC profile");
+    let profs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    if jb_profile_table(job, profs) == 1 {
+        if cp_colour_at(profs, 0) >= 0 {
+            pd_profile_region(job, profs, xform);
+        }
     }
-    if st == cm_not_cmyk() {
-        panic!("{}", "output-intent-not-cmyk: the output intent's data colour space is not CMYK");
-    }
-    if st == cm_no_table() {
-        panic!("{}", "output-intent-no-b2a: the output intent has no B2A0 or B2A1 table");
-    }
-    if st != cm_ok() {
-        panic!("{}", "output-intent-unsupported: the output intent's B2A table is not mft1, mft2 or mBA");
-    }
-    return 1;
+    return cm_converting(xform);
 }
 pub(crate) fn pd_x_classic(job: &mut crate::port::Cells) -> i32 {
     // 1 under PDF/X-1a:2003 or PDF/X-3:2003, which are PDF 1.4 files
@@ -4139,6 +4425,122 @@ pub(crate) fn pd_imposed_pages(streams: &mut crate::port::Cells, index: &mut cra
     }
     return pd_pages_of(physical, pi, sheets, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), pageobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), -1, annots, abytes, marks, mbytes, &mut crate::port::Cells::new(), metadata, meta, preferences, mapping, &mut crate::port::Cells::new(), job, pboxes, 1);
 }
+pub(crate) fn pd_profile_objects(job: &mut crate::port::Cells, xform: &mut crate::port::Cells, alphas: &mut crate::port::Cells, mut states: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells) -> i32 {
+    // `alphas` into `states`, and -- when the document has profile
+    // colours and the job does not convert them -- each used
+    // profile's `/ICCBased` stream (ISO 32000-1 8.6.5.5: `/N` the
+    // profile's channels, `/Alternate` the device space of as many) and
+    // the trailer `pd-colour-spaces` reads. PDF/A-1 is PDF 1.4, whose
+    // ICCBased spaces are ICC.1:1998-09 profiles: a v4 one is refused
+    // by name rather than written (SPEC 2.3).
+    let mut i: i32 = 0;
+    let profs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    while i < crate::port::cells_len(alphas) {
+        crate::port::cells_push(states, crate::port::cells_at(alphas, i));
+        i += 1;
+    }
+    if cm_converting(xform) == 1 {
+        return 0;
+    }
+    if jb_profile_table(job, profs) == 0 {
+        return 0;
+    }
+    if cp_colour_at(profs, 0) < 0 {
+        return 0;
+    }
+    let p: i32 = cp_profiles(profs);
+    let mut slot: i32 = 0;
+    while slot < p {
+        let prec: i32 = cp_profile_at(profs, slot);
+        let mut used: i32 = 0;
+        let mut k: i32 = 0;
+        while cp_colour_at(profs, k) >= 0 {
+            let crec: i32 = cp_colour_at(profs, k);
+            if crate::port::cells_at(profs, crec + 2) == slot {
+                used = 1;
+            }
+            k += 1;
+        }
+        if (used == 1) && (cp_status(profs, prec) == cp_ok()) {
+            let icc: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let sa: i32 = cp_src_at(profs, prec);
+            let n: i32 = cp_channels(profs, prec);
+            let mut j: i32 = 0;
+            if (pd_pdfa_1() == 1) && (cp_version(profs, prec) >= 4) {
+                panic!("{}", "pdfa-1-icc-v4: PDF/A-1 carries ICC.1:1998-09 profiles, and a @color-profile is version 4");
+            }
+            while j < crate::port::cells_at(profs, sa) {
+                crate::port::cells_push(icc, crate::port::cells_at(profs, (sa + 1) + j));
+                j += 1;
+            }
+            dz_zlib(icc, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+            let obj: i32 = pw_open(out, xref);
+            // `<< /N 3 /Alternate /DeviceRGB /Length `
+            pw_dict_open(out);
+            pw_space(out);
+            crate::port::cells_push(out, 47);
+            crate::port::cells_push(out, 78);
+            pw_space(out);
+            pw_int(out, n);
+            pw_space(out);
+            crate::port::cells_push(out, 47);
+            crate::port::cells_push(out, 65);
+            crate::port::cells_push(out, 108);
+            crate::port::cells_push(out, 116);
+            crate::port::cells_push(out, 101);
+            crate::port::cells_push(out, 114);
+            crate::port::cells_push(out, 110);
+            crate::port::cells_push(out, 97);
+            crate::port::cells_push(out, 116);
+            crate::port::cells_push(out, 101);
+            pw_space(out);
+            crate::port::cells_push(out, 47);
+            crate::port::cells_push(out, 68);
+            crate::port::cells_push(out, 101);
+            crate::port::cells_push(out, 118);
+            crate::port::cells_push(out, 105);
+            crate::port::cells_push(out, 99);
+            crate::port::cells_push(out, 101);
+            if n == 1 {
+                crate::port::cells_push(out, 71);
+                crate::port::cells_push(out, 114);
+                crate::port::cells_push(out, 97);
+                crate::port::cells_push(out, 121);
+            }
+            if n == 3 {
+                crate::port::cells_push(out, 82);
+                crate::port::cells_push(out, 71);
+                crate::port::cells_push(out, 66);
+            }
+            if n == 4 {
+                crate::port::cells_push(out, 67);
+                crate::port::cells_push(out, 77);
+                crate::port::cells_push(out, 89);
+                crate::port::cells_push(out, 75);
+            }
+            pw_space(out);
+            crate::port::cells_push(out, 47);
+            crate::port::cells_push(out, 76);
+            crate::port::cells_push(out, 101);
+            crate::port::cells_push(out, 110);
+            crate::port::cells_push(out, 103);
+            crate::port::cells_push(out, 116);
+            crate::port::cells_push(out, 104);
+            pw_space(out);
+            pw_int(out, crate::port::cells_len(zout));
+            px_write(out, px_filter());
+            pw_stream(out, zout);
+            pw_close(out);
+            crate::port::cells_push(states, obj);
+        } else {
+            crate::port::cells_push(states, -1);
+        }
+        slot += 1;
+    }
+    crate::port::cells_push(states, p);
+    crate::port::cells_push(states, -7406);
+    return 0;
+}
 pub(crate) fn pd_profile_body(streams: &mut crate::port::Cells, index: &mut crate::port::Cells, sizes: &mut crate::port::Cells, fonts: &mut crate::port::Cells, alphas: &mut crate::port::Cells, imgbytes: &mut crate::port::Cells, images: &mut crate::port::Cells, mut xobjects: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut pbuf: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, flate: i32, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells, patterns: &mut crate::port::Cells, mut pobjs: &mut crate::port::Cells, forms: &mut crate::port::Cells, gbytes: &mut crate::port::Cells, annots: &mut crate::port::Cells, abytes: &mut crate::port::Cells, marks: &mut crate::port::Cells, mbytes: &mut crate::port::Cells, tags: &mut crate::port::Cells, metadata: i32, meta: &mut crate::port::Cells, preferences: &mut crate::port::Cells, fields: &mut crate::port::Cells, job: &mut crate::port::Cells, psheet: &mut crate::port::Cells) -> i32 {
     // Everything after the fonts: images, patterns, content streams,
     // the page tree and the catalog. Answers the catalog's number, or
@@ -4150,6 +4552,7 @@ pub(crate) fn pd_profile_body(streams: &mut crate::port::Cells, index: &mut crat
     let n: i32 = pd_pages(index);
     let xform: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut xrgb: i32 = -1;
+    let states: &mut crate::port::Cells = &mut crate::port::Cells::new();
     if n <= 0 {
         return -1;
     }
@@ -4161,6 +4564,7 @@ pub(crate) fn pd_profile_body(streams: &mut crate::port::Cells, index: &mut crat
     // B13: the vector pictures' colour is converted as the pages' was,
     // and under PDF/X-3 and -4 an RGB picture is the pinned sRGB profile's.
     pd_transform(job, xform);
+    pd_profile_objects(job, xform, alphas, states, out, xref, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
     if (jb_pdfx(job) >= 3) && (crate::port::cells_len(images) > 0) {
         let icc: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let mut ii: i32 = 0;
@@ -4239,7 +4643,7 @@ pub(crate) fn pd_profile_body(streams: &mut crate::port::Cells, index: &mut crat
     let mut ffirst: i32 = -1;
     let mut gk: i32 = 0;
     while gk < groups {
-        let fobj: i32 = pd_form_object(forms, gk, gbytes, sizes, fonts, alphas, xobjects, patterns, pobjs, ffirst, flate, buf, out, xref, zout, ztmp, zst, zhead, zprev, zbest, ztoks, tags, xform);
+        let fobj: i32 = pd_form_object(forms, gk, gbytes, sizes, fonts, states, xobjects, patterns, pobjs, ffirst, flate, buf, out, xref, zout, ztmp, zst, zhead, zprev, zbest, ztoks, tags, xform);
         if ffirst < 0 {
             ffirst = fobj;
         }
@@ -4251,7 +4655,7 @@ pub(crate) fn pd_profile_body(streams: &mut crate::port::Cells, index: &mut crat
         panic!("{}", "imposition-tagged-pdf");
     }
     if (sk_of(sk_up()) > 1) || (jb_sheet_of(job, 0) > 0) {
-        return pd_imposed_pages(streams, index, sizes, fonts, alphas, xobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes, metadata, meta, preferences, job, psheet);
+        return pd_imposed_pages(streams, index, sizes, fonts, states, xobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes, metadata, meta, preferences, job, psheet);
     }
     // P6.6: ONE-UP, A SHEETED PAGE'S CONTENT SITS IN PAST ITS BLEED AND
     // BAND (`ip-sheet-open`), so its links and destinations move with
@@ -4292,7 +4696,7 @@ pub(crate) fn pd_profile_body(streams: &mut crate::port::Cells, index: &mut crat
         crate::port::cells_drop(mapping, 0);
         crate::port::cells_drop(pboxes, 0);
     }
-    return pd_pages_of(streams, index, sizes, fonts, alphas, xobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes, tags, metadata, meta, preferences, mapping, fields, job, pboxes, 0);
+    return pd_pages_of(streams, index, sizes, fonts, states, xobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes, tags, metadata, meta, preferences, mapping, fields, job, pboxes, 0);
 }
 pub fn pd_tagged_body(streams: &mut crate::port::Cells, index: &mut crate::port::Cells, sizes: &mut crate::port::Cells, fonts: &mut crate::port::Cells, alphas: &mut crate::port::Cells, imgbytes: &mut crate::port::Cells, images: &mut crate::port::Cells, mut xobjects: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut pbuf: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, flate: i32, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells, patterns: &mut crate::port::Cells, mut pobjs: &mut crate::port::Cells, forms: &mut crate::port::Cells, gbytes: &mut crate::port::Cells, annots: &mut crate::port::Cells, abytes: &mut crate::port::Cells, marks: &mut crate::port::Cells, mbytes: &mut crate::port::Cells, tags: &mut crate::port::Cells) -> i32 {
     return pd_profile_body(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes, tags, -1, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());

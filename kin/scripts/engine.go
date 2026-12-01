@@ -2867,6 +2867,85 @@ func main() {
         }
         x4:=nomeapi.New(xcfg("PDF/X-4")).Render(page,medium)
         check("B13: PDF/X-4's XMP names it",fmt.Sprint(bytes.Contains(x4,[]byte("<pdfxid:GTS_PDFXVersion>PDF/X-4</pdfxid:GTS_PDFXVersion>")),bytes.Contains(x4,[]byte("<xmpMM:RenditionClass>default"))),"true true")
+        // D1405 (P5.7): css-color-5's @color-profile and color(--name ...).
+        // A profile is fetched like any resource (data: here); its colours
+        // are written in its own space (`/ICCn cs ... scn`, the page naming
+        // `[/ICCBased n 0 R]`) or, converting, as the output intent's CMYK
+        // through it; the display list's word is its sRGB (Little CMS's
+        // answers are test/cms/input-*.txt). RED at main: color(--name)
+        // painted nothing and no profile was read.
+        {
+            dataURL:=func(name string)string{return "data:application/vnd.iccprofile;base64,"+base64pkg.StdEncoding.EncodeToString(icc(name))}
+            rules:=`<style>@color-profile --p3{src:url(`+dataURL("rgb-para.icc")+`)}@color-profile --press{src:url(`+dataURL("cmyk-input.icc")+`)}@color-profile --press-p{src:url(`+dataURL("cmyk-input.icc")+`);rendering-intent:perceptual}</style>`
+            render:=func(cfg *nomeapi.Config,head,body string)[]byte{return nomeapi.New(cfg).Render(doc(rules+head,body),medium)}
+            xcfg1405:=func(x string,prof []byte)*nomeapi.Config{return nomeapi.NewConfig().Setting("pdf-x",x).Setting("output-condition","FOGRA39").OutputIntent(prof)}
+            p1:=render(nomeapi.NewConfig(),"",`<p style="color:color(--p3 1 0 0)">a</p><p style="background:color(--press 0% 70% 20% 0%)">b</p>`)
+            o1:=ops(p1)
+            check("D1405: an RGB profile's colour is written in its own space",fmt.Sprint(strings.Contains(o1,"/ICC0 cs 1 0 0 scn\n")),"true")
+            check("D1405: a CMYK one too, a percentage of one",fmt.Sprint(strings.Contains(o1,"/ICC1 cs 0 0.7 0.2 0 scn\n")),"true")
+            check("D1405: the page names both ICCBased spaces",fmt.Sprint(regexp.MustCompile(`/ColorSpace << /ICC0 \[/ICCBased \d+ 0 R\] /ICC1 \[/ICCBased \d+ 0 R\] >>`).Match(p1)),"true")
+            check("D1405: /N is the profile's channels, the alternate its device space",fmt.Sprint(bytes.Contains(p1,[]byte("/N 3 /Alternate /DeviceRGB")),bytes.Contains(p1,[]byte("/N 4 /Alternate /DeviceCMYK"))),"true true")
+            check("D1405: each stream is the profile's bytes",fmt.Sprint(strings.Contains(o1,string(icc("rgb-para.icc"))),strings.Contains(o1,string(icc("cmyk-input.icc")))),"true true")
+            check("D1405: no RGB operator but the black text's",fmt.Sprint(strings.Count(o1," rg\n")-strings.Count(o1,"0 0 0 rg\n")),"0")
+            // The sRGB a screen shows, the SVG page's fill: lcms's sRGB2014
+            // answer, relative (the header's intent) -- rgb-para 0.5 0.25 0.75
+            // is 136.3658 68.2218 210.0661, cmyk-input 0 45% 20% 50% is
+            // 194.9533 158.6615 172.0078 -- and the perceptual descriptor
+            // reads A2B0, which differs.
+            svg:=func(head,body string)string{return string(nomeapi.New(nomeapi.NewConfig().Setting("output-format","svg")).Render(doc(rules+head,body),medium))}
+            fills:=func(s string)string{return strings.Join(regexp.MustCompile(`#[0-9a-f]{6}`).FindAllString(s,-1)," ")}
+            check("D1405: the display list's word is the profile's sRGB",fills(svg("",`<p style="color:color(--p3 0.5 0.25 0.75)">a</p>`)),"#8844d2")
+            check("D1405: rendering-intent chooses the table",fmt.Sprint(fills(svg("",`<p style="color:color(--press 0 0.45 0.2 0.5)">a</p>`))!=fills(svg("",`<p style="color:color(--press-p 0 0.45 0.2 0.5)">a</p>`))),"true")
+            check("D1405: cmyk-input 0 45% 20% 50%, relative, is lcms's",fills(svg("",`<p style="color:color(--press 0 45% 20% 50%)">a</p>`)),"#c39fac")
+            // Invalid at computed-value time: unset, so `color` inherits.
+            green:=func(inner string)bool{return strings.Contains(ops(render(nomeapi.NewConfig(),"",`<div style="color:#008000"><p style="color:`+inner+`">c</p></div>`)),"0 0.5 0 rg\n")}
+            check("D1405: an unknown profile name is invalid, so color inherits",fmt.Sprint(green("color(--nope 1 0 0)")),"true")
+            check("D1405: a channel count that is not the profile's",fmt.Sprint(green("color(--p3 1 0)"),green("color(--press 1 0 0)")),"true true")
+            check("D1405: a known one is not",fmt.Sprint(green("color(--p3 1 0 0)")),"false")
+            check("D1405: with no @color-profile at all, color(--x) is invalid and inherits",fmt.Sprint(strings.Contains(ops(nomeapi.New(nomeapi.NewConfig()).Render(doc("",`<div style="color:#008000"><p style="color:color(--x 1 0 0)">c</p></div>`),medium)),"0 0.5 0 rg\n")),"true")
+            check("D1405: a calc() channel is not read",fmt.Sprint(green("color(--p3 calc(0.5) 0 0)")),"true")
+            bad:=render(nomeapi.NewConfig(),`<style>@color-profile --bad{src:url(data:text/plain,not%20a%20profile)}</style>`,`<div style="color:#008000"><p style="color:color(--bad 1 0 0)">c</p></div>`)
+            check("D1405: bytes that are not a profile make the colour invalid",fmt.Sprint(strings.Contains(ops(bad),"0 0.5 0 rg\n"),bytes.Contains(bad,[]byte("ICCBased"))),"true false")
+            last:=ops(render(nomeapi.NewConfig(),`<style>@color-profile --x{src:url(`+dataURL("rgb-para.icc")+`)}@color-profile --x{src:url(`+dataURL("rgb-curv.icc")+`)}</style>`,`<p style="color:color(--x 0 1 0)">x</p>`))
+            check("D1405: the last @color-profile of a name wins",fmt.Sprint(strings.Contains(last,string(icc("rgb-curv.icc"))),strings.Contains(last,string(icc("rgb-para.icc")))),"true false")
+            // A rule no declaration names is not fetched.
+            fetched:=func(head string)int64{e:=nomeapi.New(nomeapi.NewConfig());d:=e.Expand(doc(head,`<p>x</p>`));d.Resolve(e);return d.ResourceBytes()}
+            check("D1405: an unused profile is not fetched",fmt.Sprint(fetched(`<style>@color-profile --unused{src:url(`+dataURL("cmyk-input.icc")+`)}</style>`)==fetched("")),"true")
+            check("D1405: a used one is",fmt.Sprint(fetched(`<style>@color-profile --used{src:url(`+dataURL("cmyk-input.icc")+`)}p{color:color(--used 0 0 0 1)}</style>`)>fetched("")),"true")
+            // Alpha, decorations in currentcolor, a shadow in another colour.
+            deco:=ops(render(nomeapi.NewConfig(),"",`<p style="color:color(--p3 1 0 0);text-decoration:underline">u</p><p style="color:color(--p3 1 0 0);text-shadow:2px 2px #0000ff">s</p><p style="background:color(--press 0 0 0 1 / 50%)">h</p>`))
+            check("D1405: an underline in currentcolor is the text's profile colour",fmt.Sprint(strings.Count(deco,"/ICC0 cs 1 0 0 scn\n")>=3),"true")
+            own:=ops(render(nomeapi.NewConfig(),"",`<p style="color:color(--p3 1 0 0);text-decoration:underline #0000ff">o</p>`))
+            // (Not #ff0000: P3 red's sRGB is clipped to exactly that, and a
+            // word that IS the row's sRGB is the row's colour, as an ink's is.)
+            check("D1405: a decoration in its own sRGB colour is that colour, not the profile's",fmt.Sprint(strings.Contains(own,"0 0 0.99609375 rg\n"),strings.Count(own,"/ICC0 cs 1 0 0 scn\n")),"true 1")
+            check("D1405: a shadow in another colour stays sRGB",fmt.Sprint(strings.Contains(deco,"0 0 0.99609375 rg\n")),"true")
+            check("D1405: a profile colour's alpha is a state",fmt.Sprint(strings.Contains(deco,"/A127 gs\n/ICC1 cs 0 0 0 1 scn\n")),"true")
+            png:=nomeapi.New(nomeapi.NewConfig().Setting("output-format","png")).Render(doc(rules,`<p style="background:color(--press 0 1 1 0)">x</p>`),medium)
+            check("D1405: PNG output draws the profile's sRGB",fmt.Sprint(len(png)>0),"true")
+            // Converting: through the profile to the output intent's CMYK.
+            conv:=func(intent string,body string)string{return ops(render(nomeapi.NewConfig().Setting("color-conversion","cmyk").OutputIntent(icc(intent)),`<style>@color-profile --lut16{src:url(`+dataURL("cmyk-lut16.icc")+`)}</style>`,body))}
+            c1:=conv("cmyk-lut16.icc",`<p style="color:color(--p3 1 0 0)">a</p><p style="color:color(--lut16 0.1 0.2 0.3 0.4)">b</p>`)
+            check("D1405: converting, an RGB profile's colour is the intent's CMYK (lcms 0.1801 94.4274 99.6475 0.9308 per cent)",fmt.Sprint(strings.Contains(c1,"0.002 0.944 0.996 0.009 k\n")),"true")
+            check("D1405: a CMYK colour in the intent's own profile passes through",fmt.Sprint(strings.Contains(c1,"0.1 0.2 0.3 0.4 k\n")),"true")
+            check("D1405: converting writes no ICCBased space",fmt.Sprint(strings.Contains(c1,"/ICC")),"false")
+            c2:=conv("cmyk-mab.icc",`<p style="color:color(--lut16 0.1 0.2 0.3 0.4)">b</p>`)
+            check("D1405: another intent converts the same channels",fmt.Sprint(strings.Contains(c2,"0.1 0.2 0.3 0.4 k\n")),"false")
+            if need("qpdf","D1405 PDF/X-1a profile colours"){
+                x1:=render(xcfg1405("PDF/X-1a",icc("cmyk-lut16.icc")),dated,`<p style="color:color(--p3 1 0 0)">a</p><p style="color:color(--press 0 1 0 0)">b</p>`)
+                out,_:=exec.Command("python3",filepath.Join(os.Args[1],"..","..","kin","scripts","pdfxcheck.py"),tmpPDF(x1),"1a").CombinedOutput()
+                check("D1405: PDF/X-1a converts profile colours and passes the checklist",strings.TrimSpace(string(out))+" "+fmt.Sprint(bytes.Contains(x1,[]byte("ICCBased"))),"ok false")
+            }
+            check("D1405: PDF/A-1 refuses a version 4 profile by name",refused(func(){render(nomeapi.NewConfig().Setting("conformance","PDF/A-1b"),"",`<p style="color:color(--p3 1 0 0)">a</p>`)}),"pdfa-1-icc-v4: PDF/A-1 carries ICC.1:1998-09 profiles, and a @color-profile is version 4")
+            if need("verapdf","D1405 veraPDF ICCBased"){
+                vera:=func(flavour string,pdf []byte)string{out,_:=exec.Command("verapdf","--flavour",flavour,tmpPDF(pdf)).CombinedOutput();m:=regexp.MustCompile(`isCompliant="(\w+)"`).FindSubmatch(out);if m==nil{return "no report"};return string(m[1])}
+                a2:=render(nomeapi.NewConfig().Setting("conformance","PDF/A-2b"),"",`<p style="color:color(--p3 1 0 0)">a</p><p style="background:color(--press 0 0.7 0.2 0)">b</p>`)
+                check("D1405: veraPDF PDF/A-2b passes ICCBased RGB and CMYK colours",vera("2b",a2)+" "+fmt.Sprint(bytes.Contains(a2,[]byte("/ICCBased"))),"true true")
+                a1:=render(nomeapi.NewConfig().Setting("conformance","PDF/A-1b"),`<style>@color-profile --v2{src:url(`+dataURL("rgb-curv.icc")+`)}</style>`,`<p style="color:color(--v2 1 0.5 0)">a</p>`)
+                check("D1405: veraPDF PDF/A-1b passes a version 2 profile's colour",vera("1b",a1)+" "+fmt.Sprint(bytes.Contains(a1,[]byte("/ICCBased"))),"true true")
+            }
+            nomeapi.New(nomeapi.NewConfig().Setting("conformance","none"))
+        }
         // D1378 (P6.6): a page with marks and a bleed writes its own
         // TrimBox -- the page box, 12pt in on a 96x72 sheet -- and PDF/X adds
         // no second one; the marks are DeviceGray, which PDF/X admits.

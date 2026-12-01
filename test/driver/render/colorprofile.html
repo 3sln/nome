@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Colour profiles</title>
+<meta name="dcterms.created" content="2026-11-30T10:00:00Z">
+<meta name="dcterms.modified" content="2026-11-30T10:00:00Z">
+<style>
+/* D1405: css-color-5's @color-profile. Four built profiles (test/icc,
+   kin/scripts/cmykprofiles.py): parametric and sampled RGB curves, a CMYK
+   input press, and the cmyk-lut16 output press itself. */
+@color-profile --p3 { src: url(icc/rgb-para.icc); }
+@color-profile --wide { src: url(icc/rgb-curv.icc); rendering-intent: absolute-colorimetric; }
+@color-profile --press { src: url(icc/cmyk-input.icc); rendering-intent: perceptual; }
+@color-profile --lut16 { src: url(icc/cmyk-lut16.icc); }
+@page { size: A5; margin: 15mm; }
+body { font: 11pt/1.4 sans-serif; color: color(--press 0 0 0 0.9); }
+h1 { color: color(--p3 0.8 0.1 0.2); border-bottom: 2pt solid color(--wide 0.1 0.4 0.9); }
+.ink { background: color(--lut16 0.1 0.2 0.3 0.4); padding: 4pt; }
+.soft { background: color(--press 0.3 0 0.6 0 / 40%); }
+.under { color: color(--wide 0.9 0.5 0.1); text-decoration: underline; }
+.shadow { color: color(--p3 0 0.5 1); text-shadow: 1pt 1pt #808080; }
+.bad { color: color(--missing 1 0 0); }
+</style>
+</head>
+<body>
+<h1>Colour profiles</h1>
+<p>Body text in the press's near-black, a <span class="under">wide-gamut underline</span>
+and a <span class="shadow">P3 blue with a grey shadow</span>.</p>
+<p class="ink">A tint in the output intent's own CMYK.</p>
+<p class="soft">A translucent press colour.</p>
+<p class="bad">An unknown profile: this inherits the body's colour.</p>
+</body>
+</html>

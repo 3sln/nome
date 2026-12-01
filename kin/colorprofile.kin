@@ -1,0 +1,416 @@
+;; D1405, P5.7: css-color-5's `@color-profile` and `color(--name ...)`.
+;;
+;; A COLOUR WRITTEN IN A PROFILE'S OWN SPACE needs the profile to mean
+;; anything, and the profile is a resource: so this module is the three
+;; places the document's profiles are known (docs/research/color-profile.md).
+;;
+;; 1. THE SHEET (`nome.cpplan`'s `cp-plan`). `@color-profile --name { src: url(...);
+;;    rendering-intent: ...; components: ... }`: the prelude a
+;;    `<dashed-ident>`, `src` required. A later rule of the same name
+;;    replaces an earlier one (css-color-5 6: the last wins), and a rule whose
+;;    name no declaration mentions is not fetched. `components` names
+;;    channels for relative colour syntax, which nome does not implement for
+;;    profiles, and is read for nothing. `@color-profile device-cmyk` (which
+;;    would redefine `device-cmyk()`'s conversion) is not one of these.
+;;
+;; 2. THE RESOLVER (`cp-add`). The resolve loop fetches each planned `src`
+;;    as it fetches a font, through the embedder's resolver (SPEC 5's rules,
+;;    `data:` among them), and the bytes become a profile row: its name, its
+;;    data space's channels, the rendering intent (the descriptor's, else the
+;;    profile header's), the bytes themselves (an `/ICCBased` stream carries
+;;    them) and `nome.cms`'s input transform. A fetch that failed, or bytes
+;;    `nome.cms` cannot read as a grey, RGB or CMYK profile, is a row whose
+;;    colours are invalid.
+;;
+;; 3. THE COMPUTED VALUE (`cp-rewrite`). Colour parsing has no document
+;;    (`parse-color` is context-free), so the colour is made context-free
+;;    where the document IS known: the computed-text table (`su-fill`)
+;;    rewrites each `color(--name c1 ... cn [/ a])` to `-nome-icc(k r g b
+;;    a)`, `k` a row of this table's colours (the profile and its channels,
+;;    kept once) and `r g b` its sRGB through `nome.cms`. Every reader of a
+;;    computed colour -- text, backgrounds, borders, decorations, shadows,
+;;    gradients, PNG and SVG pages -- reads that sRGB, and `nome.paintfill`
+;;    carries `k` into the display list's colour space (`pp-space`), where
+;;    the PDF writer finds the channels again. An unknown name, a profile
+;;    that did not load and a channel count that is not the profile's make
+;;    the colour INVALID AT COMPUTED-VALUE TIME (css-color-5 6), and the
+;;    declaration is `unset`. A `calc()` channel is not read (invalid).
+;;
+;; THE TABLE is records, `kind size payload...`: kind 1 a profile
+;; (`status n intent version namelen name... srclen src... xilen xi...`),
+;; kind 2 a colour (`slot n c0 c1 c2 c3 rgb`, channels at 2^24), kind 3
+;; whether the declarations hold `color(--` at all (`cp-active`). A profile's
+;; slot is its ordinal among profile records, a colour's index its ordinal
+;; among colours.
+(ns nome.colorprofile
+  (:require [nome.lang :refer [I32 I64 Blob Bytes Cells new-cells new-bytes bytes-len bytes-at bytes-push
+                              bytes-blob bytes-drop i64 i32]]
+            [nome.port :refer [blob-len blob-u8 cells-len cells-at cells-push cells-set cells-drop]]
+            [nome.csstokens :refer [css-tokenize ct-ident ct-function ct-number ct-percentage ct-delim
+                                    ct-whitespace ct-comment ct-integer ct-unit ct-hash-id ct-rparen
+                                    ct-lparen ct-at-keyword name-cp name-next]]
+            [nome.cssvalues :refer [number-value one alpha-one pp-base]]
+            [nome.cms :refer [cm-build-input cm-input-srgb cm-ok cm-perceptual cm-relative cm-saturation
+                              cm-absolute]]
+            [kin.lang :refer [defn declarefn return let set while if do comment
+                              + - * < > <= >= == != and or quot rem]]))
+
+(defn ^:pub ^I32 cp-space-base []
+  (comment "The display list's first profile-colour space (`pp-base`), here")
+  (comment "for the PDF writer, which does not read colour values itself.")
+  (return (pp-base)))
+
+;; ---------------------------------------------------------------- words
+
+(defn ^I32 cp-lower [^I32 c]
+  (if (and (>= c 65) (<= c 90)) (return (+ c 32)))
+  (return c))
+
+(defn ^I32 cp-word-at [^I32 which ^I32 k]
+  (comment "The words this module spells: 0 `color-profile`, 1 `src`, 2")
+  (comment "`rendering-intent`, 3 `color`, 4 `none`, 5")
+  (comment "`relative-colorimetric`, 6 `absolute-colorimetric`, 7")
+  (comment "`perceptual`, 8 `saturation`.")
+  (let [^Cells w (new-cells)]
+    (if (== which 0) (do (cells-push w 99) (cells-push w 111) (cells-push w 108) (cells-push w 111) (cells-push w 114)
+                         (cells-push w 45) (cells-push w 112) (cells-push w 114) (cells-push w 111) (cells-push w 102)
+                         (cells-push w 105) (cells-push w 108) (cells-push w 101)))
+    (if (== which 1) (do (cells-push w 115) (cells-push w 114) (cells-push w 99)))
+    (if (== which 2) (do (cells-push w 114) (cells-push w 101) (cells-push w 110) (cells-push w 100) (cells-push w 101)
+                         (cells-push w 114) (cells-push w 105) (cells-push w 110) (cells-push w 103) (cells-push w 45)
+                         (cells-push w 105) (cells-push w 110) (cells-push w 116) (cells-push w 101) (cells-push w 110)
+                         (cells-push w 116)))
+    (if (== which 3) (do (cells-push w 99) (cells-push w 111) (cells-push w 108) (cells-push w 111) (cells-push w 114)))
+    (if (== which 4) (do (cells-push w 110) (cells-push w 111) (cells-push w 110) (cells-push w 101)))
+    (if (or (== which 5) (== which 6))
+      (do (if (== which 5)
+            (do (cells-push w 114) (cells-push w 101) (cells-push w 108) (cells-push w 97) (cells-push w 116)
+                (cells-push w 105) (cells-push w 118) (cells-push w 101)))
+          (if (== which 6)
+            (do (cells-push w 97) (cells-push w 98) (cells-push w 115) (cells-push w 111) (cells-push w 108)
+                (cells-push w 117) (cells-push w 116) (cells-push w 101)))
+          (cells-push w 45) (cells-push w 99) (cells-push w 111) (cells-push w 108) (cells-push w 111)
+          (cells-push w 114) (cells-push w 105) (cells-push w 109) (cells-push w 101) (cells-push w 116)
+          (cells-push w 114) (cells-push w 105) (cells-push w 99)))
+    (if (== which 7) (do (cells-push w 112) (cells-push w 101) (cells-push w 114) (cells-push w 99) (cells-push w 101)
+                         (cells-push w 112) (cells-push w 116) (cells-push w 117) (cells-push w 97) (cells-push w 108)))
+    (if (== which 8) (do (cells-push w 115) (cells-push w 97) (cells-push w 116) (cells-push w 117) (cells-push w 114)
+                         (cells-push w 97) (cells-push w 116) (cells-push w 105) (cells-push w 111) (cells-push w 110)))
+    (if (< k (cells-len w)) (return (cells-at w k)))
+    (if (== k (cells-len w)) (return -1))
+    (return -2)))
+
+(defn ^:pub ^I32 cp-name-is [^Blob b ^I32 at ^I32 end ^I32 which]
+  (comment "Is the decoded name in `b` from `at` to `end` word `which`,")
+  (comment "ASCII case-insensitively (`@\\63 olor-profile` is the rule too)?")
+  (let [^:mut ^I32 j at ^:mut ^I32 k 0]
+    (while (< j end)
+      (do (let [^I32 want (cp-word-at which k)]
+            (if (< want 0) (return 0))
+            (if (!= (cp-lower (name-cp b j end)) want) (return 0)))
+          (set j (name-next b j end))
+          (set k (+ k 1))))
+    (if (== (cp-word-at which k) -1) (return 1))
+    (return 0)))
+
+(defn ^:pub ^I32 cp-skip [^Cells toks ^I32 i ^I32 n]
+  (comment "The next token from `i` that is not white space, a comment or")
+  (comment "a flag riding after a number, a dimension or a hash.")
+  (let [^:mut ^I32 j i]
+    (while (< j n)
+      (let [^I32 k (cells-at toks j)]
+        (if (or (== k (ct-whitespace)) (or (== k (ct-comment)) (or (== k (ct-integer)) (or (== k (ct-unit)) (== k (ct-hash-id))))))
+          (set j (+ j 3))
+          (return j))))
+    (return n)))
+
+(defn ^:pub ^I32 cp-dashed [^Blob b ^Cells toks ^I32 t]
+  (comment "1 when token `t` is an ident spelled `--` something.")
+  (if (!= (cells-at toks t) (ct-ident)) (return 0))
+  (let [^I32 at (cells-at toks (+ t 1)) ^I32 span (cells-at toks (+ t 2))]
+    (if (< span 3) (return 0))
+    (if (and (== (blob-u8 b at) 45) (== (blob-u8 b (+ at 1)) 45)) (return 1)))
+  (return 0))
+
+;; ------------------------------------------------------------ the rows
+
+(defn ^:pub ^I32 cp-row-stride [] (return 6))
+
+(defn ^:pub ^I32 cp-same-span [^Bytes a ^I32 aat ^I32 alen ^Bytes b ^I32 bat ^I32 blen]
+  (if (!= alen blen) (return 0))
+  (let [^:mut ^I32 i 0]
+    (while (< i alen)
+      (do (if (!= (bytes-at a (+ aat i)) (bytes-at b (+ bat i))) (return 0))
+          (set i (+ i 1)))))
+  (return 1))
+
+;; ------------------------------------------------------------- the table
+
+(defn ^:pub ^I32 cp-ok [] (return 0))
+(defn ^:pub ^I32 cp-failed [] (return 1))
+
+(defn ^I32 cp-next [^Cells t ^I32 at] (return (+ (+ at 2) (cells-at t (+ at 1)))))
+
+(defn ^:pub ^I32 cp-profiles [^Cells t]
+  (comment "How many profile rows the table has.")
+  (let [^:mut ^I32 at 0 ^:mut ^I32 n 0]
+    (while (< at (cells-len t))
+      (do (if (== (cells-at t at) 1) (set n (+ n 1)))
+          (set at (cp-next t at))))
+    (return n)))
+
+(defn ^:pub ^I32 cp-profile-at [^Cells t ^I32 slot]
+  (comment "Where profile `slot`'s record starts, or -1.")
+  (let [^:mut ^I32 at 0 ^:mut ^I32 n 0]
+    (while (< at (cells-len t))
+      (do (if (== (cells-at t at) 1)
+            (do (if (== n slot) (return at))
+                (set n (+ n 1))))
+          (set at (cp-next t at))))
+    (return -1)))
+
+(defn ^:pub ^I32 cp-colour-at [^Cells t ^I32 k]
+  (comment "Where colour `k`'s record starts, or -1.")
+  (let [^:mut ^I32 at 0 ^:mut ^I32 n 0]
+    (while (< at (cells-len t))
+      (do (if (== (cells-at t at) 2)
+            (do (if (== n k) (return at))
+                (set n (+ n 1))))
+          (set at (cp-next t at))))
+    (return -1)))
+
+(defn ^:pub ^I32 cp-status [^Cells t ^I32 rec] (return (cells-at t (+ rec 2))))
+(defn ^:pub ^I32 cp-channels [^Cells t ^I32 rec] (return (cells-at t (+ rec 3))))
+(defn ^:pub ^I32 cp-intent [^Cells t ^I32 rec] (return (cells-at t (+ rec 4))))
+(defn ^:pub ^I32 cp-version [^Cells t ^I32 rec] (return (cells-at t (+ rec 5))))
+(defn ^I32 cp-name-len [^Cells t ^I32 rec] (return (cells-at t (+ rec 6))))
+(defn ^:pub ^I32 cp-src-at [^Cells t ^I32 rec]
+  (comment "Where the profile's bytes' length cell is; the bytes follow.")
+  (return (+ (+ rec 7) (cp-name-len t rec))))
+(defn ^:pub ^I32 cp-xi-at [^Cells t ^I32 rec]
+  (comment "Where the input transform's length cell is; it follows.")
+  (let [^I32 s (cp-src-at t rec)]
+    (return (+ (+ s 1) (cells-at t s)))))
+
+(defn ^I32 cp-header-intent [^Cells p]
+  (comment "The profile header's rendering intent (ICC.1:2010 7.2.15), or")
+  (comment "relative colorimetric when it is not one of the four.")
+  (if (< (cells-len p) 128) (return (cm-relative)))
+  (if (or (!= (cells-at p 64) 0) (or (!= (cells-at p 65) 0) (!= (cells-at p 66) 0))) (return (cm-relative)))
+  (if (> (cells-at p 67) 3) (return (cm-relative)))
+  (return (cells-at p 67)))
+
+(defn ^:pub ^I32 cp-add [^:mut ^Cells t ^Cells rows ^Bytes names ^I32 i ^Blob bytes ^I32 result]
+  (comment "Row `i`'s profile, fetched (`result` 0) as `bytes` or not, as a")
+  (comment "profile record. The intent is the rule's, else the header's.")
+  (comment "Answers its status.")
+  (let [^I32 b0 (* i (cp-row-stride)) ^I32 nat (cells-at rows b0) ^I32 nlen (cells-at rows (+ b0 1))
+        ^Cells p (new-cells) ^Cells xi (new-cells)
+        ^:mut ^I32 status (cp-failed) ^:mut ^I32 intent (cells-at rows (+ b0 4)) ^:mut ^I32 n 0 ^:mut ^I32 major 0]
+    (if (== result 0)
+      (let [^:mut ^I32 k0 0]
+        (while (< k0 (blob-len bytes)) (do (cells-push p (blob-u8 bytes k0)) (set k0 (+ k0 1))))
+        (if (< intent 0) (set intent (cp-header-intent p)))
+        (if (== (cm-build-input p intent xi) (cm-ok))
+          (do (set status (cp-ok)) (set n (cells-at xi 1)) (set major (cells-at xi 13))))))
+    (if (< intent 0) (set intent (cm-relative)))
+    (let [^I32 rec (cells-len t)]
+      (cells-push t 1) (cells-push t 0)
+      (cells-push t status) (cells-push t n) (cells-push t intent) (cells-push t major)
+      (cells-push t nlen)
+      (let [^:mut ^I32 k 0] (while (< k nlen) (do (cells-push t (bytes-at names (+ nat k))) (set k (+ k 1)))))
+      (if (== status (cp-ok))
+        (do (cells-push t (cells-len p))
+            (let [^:mut ^I32 k2 0] (while (< k2 (cells-len p)) (do (cells-push t (cells-at p k2)) (set k2 (+ k2 1)))))
+            (cells-push t (cells-len xi))
+            (let [^:mut ^I32 k3 0] (while (< k3 (cells-len xi)) (do (cells-push t (cells-at xi k3)) (set k3 (+ k3 1))))))
+        (do (cells-push t 0) (cells-push t 0)))
+      (cells-set t (+ rec 1) (- (- (cells-len t) rec) 2)))
+    (return status)))
+
+(defn ^I32 cp-find [^Cells t ^Blob b ^I32 at ^I32 span]
+  (comment "The slot of the LAST profile named by `len` bytes of `b` from")
+  (comment "`at`, or -1.")
+  (let [^:mut ^I32 r 0 ^:mut ^I32 slot 0 ^:mut ^I32 found -1]
+    (while (< r (cells-len t))
+      (do (if (== (cells-at t r) 1)
+            (do (if (== (cp-name-len t r) span)
+                  (let [^:mut ^I32 k 0 ^:mut ^I32 same 1]
+                    (while (and (< k span) (== same 1))
+                      (do (if (!= (cells-at t (+ (+ r 7) k)) (blob-u8 b (+ at k))) (set same 0))
+                          (set k (+ k 1))))
+                    (if (== same 1) (set found slot))))
+                (set slot (+ slot 1))))
+          (set r (cp-next t r))))
+    (return found)))
+
+(defn ^I32 cp-colour [^:mut ^Cells t ^I32 slot ^I32 n ^Cells c ^I32 rgb]
+  (comment "The colour row for `slot` and channels `c`, kept once.")
+  (let [^:mut ^I32 r 0 ^:mut ^I32 k 0]
+    (while (< r (cells-len t))
+      (do (if (== (cells-at t r) 2)
+            (do (if (and (== (cells-at t (+ r 2)) slot)
+                         (and (== (cells-at t (+ r 4)) (cells-at c 0))
+                              (and (== (cells-at t (+ r 5)) (cells-at c 1))
+                                   (and (== (cells-at t (+ r 6)) (cells-at c 2))
+                                        (== (cells-at t (+ r 7)) (cells-at c 3))))))
+                  (return k))
+                (set k (+ k 1))))
+          (set r (cp-next t r))))
+    (cells-push t 2) (cells-push t 7)
+    (cells-push t slot) (cells-push t n)
+    (cells-push t (cells-at c 0)) (cells-push t (cells-at c 1)) (cells-push t (cells-at c 2)) (cells-push t (cells-at c 3))
+    (cells-push t rgb)
+    (return k)))
+
+;; ----------------------------------------------------- the computed value
+
+(defn ^I32 cp-digits [^:mut ^Bytes out ^I32 v]
+  (if (>= v 10) (cp-digits out (quot v 10)))
+  (bytes-push out (+ 48 (rem v 10)))
+  (return 0))
+
+(defn ^I32 cp-channel [^Blob b ^Cells toks ^I32 t]
+  (comment "A channel at 2^24, clamped to [0, 1]: a number as it is, a")
+  (comment "percentage of one, `none` nought; -1 for anything else.")
+  (let [^I32 k (cells-at toks t) ^I32 at (cells-at toks (+ t 1)) ^I32 span (cells-at toks (+ t 2))
+        ^:mut ^I64 v (i64 -1)]
+    (if (== k (ct-number)) (set v (quot (+ (* (i64 (number-value b at span)) (i64 16777216)) (i64 500000)) (i64 1000000))))
+    (if (== k (ct-percentage))
+      (set v (quot (+ (* (i64 (number-value b at span)) (i64 16777216)) (i64 50000000)) (i64 100000000))))
+    (if (and (== k (ct-ident)) (== (cp-name-is b at (+ at span) 4) 1)) (return 0))
+    (if (and (== k (ct-number)) (< (number-value b at span) 0)) (return 0))
+    (if (and (== k (ct-percentage)) (< (number-value b at span) 0)) (return 0))
+    (if (< v (i64 0)) (return -1))
+    (if (> v (i64 16777216)) (return 16777216))
+    (return (i32 v))))
+
+(defn ^I32 cp-alpha [^Blob b ^Cells toks ^I32 t]
+  (comment "The alpha at `alpha-one`, clamped; -1 when it is not one.")
+  (let [^I32 k (cells-at toks t) ^I32 at (cells-at toks (+ t 1)) ^I32 span (cells-at toks (+ t 2))
+        ^:mut ^I32 a -1]
+    (if (== k (ct-number)) (set a (quot (+ (number-value b at span) 5) 10)))
+    (if (== k (ct-percentage)) (set a (quot (+ (number-value b at span) 500) 1000)))
+    (if (and (== k (ct-ident)) (== (cp-name-is b at (+ at span) 4) 1)) (set a 0))
+    (if (== a -1) (return -1))
+    (if (< a 0) (return 0))
+    (if (> a (alpha-one)) (return (alpha-one)))
+    (return a)))
+
+(defn ^I32 cp-one [^:mut ^Cells t ^Blob b ^Cells toks ^I32 open ^I32 shut ^:mut ^Bytes out]
+  (comment "The `color(--name ...)` whose function token is `open` and")
+  (comment "whose `)` is `shut`, as `-nome-icc(k r g b a)` onto `out`. 0")
+  (comment "when the colour is invalid.")
+  (let [^I32 nt (cp-skip toks (+ open 3) shut)
+        ^I32 slot (cp-find t b (cells-at toks (+ nt 1)) (cells-at toks (+ nt 2)))]
+    (if (< slot 0) (return 0))
+    (let [^I32 rec (cp-profile-at t slot)]
+      (if (!= (cp-status t rec) (cp-ok)) (return 0))
+      (let [^I32 n (cp-channels t rec) ^Cells c (new-cells) ^:mut ^I32 i (cp-skip toks (+ nt 3) shut)
+            ^:mut ^I32 alpha (alpha-one)]
+        (while (and (< i shut) (!= (cells-at toks i) (ct-delim)))
+          (let [^I32 v (cp-channel b toks i)]
+            (if (< v 0) (return 0))
+            (cells-push c v)
+            (set i (cp-skip toks (+ i 3) shut))))
+        (if (< i shut)
+          (do (if (!= (blob-u8 b (cells-at toks (+ i 1))) 47) (return 0))
+              (set i (cp-skip toks (+ i 3) shut))
+              (if (>= i shut) (return 0))
+              (set alpha (cp-alpha b toks i))
+              (if (< alpha 0) (return 0))
+              (if (< (cp-skip toks (+ i 3) shut) shut) (return 0))))
+        (if (!= (cells-len c) n) (return 0))
+        (while (< (cells-len c) 4) (cells-push c 0))
+        (let [^Cells xi (new-cells) ^Cells w (new-cells) ^I32 xa (cp-xi-at t rec) ^:mut ^I32 k 0]
+          (while (< k (cells-at t xa)) (do (cells-push xi (cells-at t (+ (+ xa 1) k))) (set k (+ k 1))))
+          (cm-input-srgb xi c w)
+          (let [^I32 r (quot (+ (* (cells-at w 0) 255) 32767) 65535)
+                ^I32 g (quot (+ (* (cells-at w 1) 255) 32767) 65535)
+                ^I32 bl (quot (+ (* (cells-at w 2) 255) 32767) 65535)
+                ^I32 row (cp-colour t slot n c (+ (+ (* r 65536) (* g 256)) bl))]
+            (comment "`-nome-icc(`: a dashed name no stylesheet's grammar")
+            (comment "admits, so it reaches `parse-color` only from here.")
+            (bytes-push out 45) (bytes-push out 110) (bytes-push out 111) (bytes-push out 109) (bytes-push out 101)
+            (bytes-push out 45) (bytes-push out 105) (bytes-push out 99) (bytes-push out 99) (bytes-push out 40)
+            (cp-digits out row) (bytes-push out 32)
+            (cp-digits out r) (bytes-push out 32) (cp-digits out g) (bytes-push out 32) (cp-digits out bl)
+            (bytes-push out 32) (cp-digits out alpha) (bytes-push out 41)
+            (return 1)))))))
+
+(defn ^I32 cp-maybe [^Bytes v]
+  (comment "A cheap first look: does the text hold `--` at all?")
+  (let [^:mut ^I32 i 1]
+    (while (< i (bytes-len v))
+      (do (if (and (== (bytes-at v i) 45) (== (bytes-at v (- i 1)) 45)) (return 1))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 cp-written [^Bytes cdt]
+  (comment "Does any declaration's text hold `color(` and then a `--`")
+  (comment "(white space and case aside)? Then the computed values are")
+  (comment "rewritten even with no profile loaded, so an unknown name is")
+  (comment "invalid at computed-value time and not a colour nothing paints.")
+  (let [^I32 n (bytes-len cdt) ^:mut ^I32 i 5]
+    (while (< i n)
+      (do (if (== (bytes-at cdt i) 40)
+            (if (and (== (cp-lower (bytes-at cdt (- i 1))) 114) (and (== (cp-lower (bytes-at cdt (- i 2))) 111)
+                     (and (== (cp-lower (bytes-at cdt (- i 3))) 108) (and (== (cp-lower (bytes-at cdt (- i 4))) 111)
+                          (== (cp-lower (bytes-at cdt (- i 5))) 99)))))
+              (let [^:mut ^I32 j (+ i 1)]
+                (while (and (< j n) (or (== (bytes-at cdt j) 32) (or (== (bytes-at cdt j) 9) (== (bytes-at cdt j) 10))))
+                  (set j (+ j 1)))
+                (if (< (+ j 1) n)
+                  (if (and (== (bytes-at cdt j) 45) (== (bytes-at cdt (+ j 1)) 45)) (return 1))))))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 cp-active [^:mut ^Cells t ^Bytes cdt ^I32 fresh]
+  (comment "1 when computed values must be rewritten: the document has a")
+  (comment "profile row, or its declarations hold `color(--` (`cp-written`).")
+  (comment "The scan's answer is kept in the table (a record of kind 3) and")
+  (comment "asked again only for a table being filled `fresh`, after a")
+  (comment "cascade -- `su-fill` runs on every use of the table.")
+  (let [^:mut ^I32 at 0 ^:mut ^I32 mark -1]
+    (while (< at (cells-len t))
+      (do (if (== (cells-at t at) 3) (set mark at))
+          (set at (cp-next t at))))
+    (if (< mark 0)
+      (do (cells-push t 3) (cells-push t 1) (cells-push t (cp-written cdt)))
+      (if (== fresh 1) (cells-set t (+ mark 2) (cp-written cdt))))
+    (if (> (cp-profiles t) 0) (return 1))
+    (if (< mark 0) (return (cells-at t (- (cells-len t) 1))))
+    (return (cells-at t (+ mark 2)))))
+
+(defn ^:pub ^I32 cp-rewrite [^:mut ^Cells t ^Bytes v ^:mut ^Bytes out]
+  (comment "Computed text `v` with every `color(--name ...)` made")
+  (comment "context-free (`cp-one`), into `out`: 1 rewritten, 2 nothing to")
+  (comment "rewrite (`out` untouched), 0 invalid at computed-value time.")
+  (if (== (cp-maybe v) 0) (return 2))
+  (let [^Cells toks (new-cells) ^Blob b (bytes-blob v) ^:mut ^I32 i 0 ^:mut ^I32 copied 0 ^:mut ^I32 any 0]
+    (css-tokenize toks b)
+    (bytes-drop out 0)
+    (while (< i (cells-len toks))
+      (do (if (== (cells-at toks i) (ct-function))
+            (let [^I32 at (cells-at toks (+ i 1)) ^I32 span (cells-at toks (+ i 2))]
+              (if (== (cp-name-is b at (- (+ at span) 1) 3) 1)
+                (let [^I32 nt (cp-skip toks (+ i 3) (cells-len toks))]
+                  (if (and (< nt (cells-len toks)) (== (cp-dashed b toks nt) 1))
+                    (let [^:mut ^I32 j (+ i 3) ^:mut ^I32 depth 1]
+                      (while (and (< j (cells-len toks)) (> depth 0))
+                        (do (let [^I32 kk (cells-at toks j)]
+                              (if (or (== kk (ct-function)) (== kk (ct-lparen))) (set depth (+ depth 1)))
+                              (if (== kk (ct-rparen)) (set depth (- depth 1))))
+                            (if (> depth 0) (set j (+ j 3)))))
+                      (if (>= j (cells-len toks)) (return 0))
+                      (let [^:mut ^I32 c copied]
+                        (while (< c at) (do (bytes-push out (bytes-at v c)) (set c (+ c 1)))))
+                      (if (== (cp-one t b toks i j out) 0) (return 0))
+                      (set any 1)
+                      (set copied (+ (cells-at toks (+ j 1)) (cells-at toks (+ j 2))))
+                      (set i j)))))))
+          (set i (+ i 3))))
+    (if (== any 0) (return 2))
+    (let [^:mut ^I32 tail copied]
+      (while (< tail (bytes-len v)) (do (bytes-push out (bytes-at v tail)) (set tail (+ tail 1))))))
+  (return 1))

@@ -114,10 +114,9 @@ func PgName(out *port.Cells, at int32) int32 {
 }
 
 func pgComponents(out *port.Cells, color int32, alpha int32, gray int32, xform *port.Cells) int32 {
-	xformV := xform.V
 	// B13: with a transform (`nome.cms`), a stop's sRGB as the output
 	// intent's CMYK, four thousandths; gray 1 is a mask's alpha.
-	if (gray == 0) && (int32(len(xformV)) > 0) {
+	if (gray == 0) && (cms.CmConverting(xform) == 1) {
 		var k *port.Cells = port.NewCells()
 		var ki int32 = 0
 		cms.CmWord(xform, color, k)
@@ -249,7 +248,6 @@ func pgCmykSpace(out *port.Cells) int32 {
 
 func pgShading(tape *port.Cells, record int32, gray int32, out *port.Cells, xform *port.Cells) int32 {
 	tapeV := tape.V
-	xformV := xform.V
 	var low int32 = pgDomain(tape, record, 0)
 	var high int32 = pgDomain(tape, record, 1)
 	var kind int32 = tapeV[record]
@@ -257,7 +255,7 @@ func pgShading(tape *port.Cells, record int32, gray int32, out *port.Cells, xfor
 	pdfwrite.PwInt(out, kind)
 	if gray == 1 {
 		pgWord(out, 47)
-	} else if int32(len(xformV)) > 0 {
+	} else if cms.CmConverting(xform) == 1 {
 		pgCmykSpace(out)
 	} else {
 		pgWord(out, 48)
@@ -449,7 +447,6 @@ func pgMeshCoordinate(out *port.Cells, value int32, low int32, high int32) int32
 
 func pgMeshObject(tape *port.Cells, record int32, gray int32, out *port.Cells, xref *port.Cells, xform *port.Cells) int32 {
 	tapeV := tape.V
-	xformV := xform.V
 	var meta int32 = record + 17 + (tapeV[record+14] * 3)
 	var body *port.Cells = port.NewCells()
 	var i int32 = 0
@@ -463,7 +460,7 @@ func pgMeshObject(tape *port.Cells, record int32, gray int32, out *port.Cells, x
 		pgMeshCoordinate(body, tapeV[at+1], tapeV[meta+1], tapeV[meta+3])
 		if gray == 1 {
 			port.CellsPush(body, vectorpath.VpDiv(int64(tapeV[at+3])*int64(255), int64(65536)))
-		} else if int32(len(xformV)) > 0 {
+		} else if cms.CmConverting(xform) == 1 {
 			var k *port.Cells = port.NewCells()
 			var ki int32 = 0
 			// B13: a vertex's sRGB as the output intent's CMYK, a byte an ink.
@@ -482,7 +479,7 @@ func pgMeshObject(tape *port.Cells, record int32, gray int32, out *port.Cells, x
 		i += 1
 	}
 	var obj int32 = pdfwrite.PwOpen(out, xref)
-	if (gray == 0) && (int32(len(xformV)) > 0) {
+	if (gray == 0) && (cms.CmConverting(xform) == 1) {
 		var h *port.Cells = port.NewCells()
 		var hi int32 = 0
 		// Word 0 with `/DeviceCMYK` for `/DeviceRGB`.
@@ -512,7 +509,7 @@ func pgMeshObject(tape *port.Cells, record int32, gray int32, out *port.Cells, x
 	if gray == 1 {
 		pgMeshWord(out, 3)
 	} else {
-		if int32(len(xformV)) > 0 {
+		if cms.CmConverting(xform) == 1 {
 			port.CellsPush(out, 32)
 			port.CellsPush(out, 48)
 			port.CellsPush(out, 32)

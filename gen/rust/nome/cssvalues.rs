@@ -4903,6 +4903,119 @@ pub(crate) fn device_cmyk_function(mut out: &mut crate::port::Cells, mut mprog: 
     crate::port::cells_push(out, s3);
     return ck_rgba();
 }
+pub fn pp_mark() -> i32 {
+    return -7178;
+}
+pub fn pp_base() -> i32 {
+    // Profile colour spaces are `pp-base + k`: below `nome.cmyk`'s
+    // 2^28, above every small id.
+    return 134217728;
+}
+pub(crate) fn pp_name_is(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32 {
+    // `-nome-icc`, exactly: nine code points.
+    let at: i32 = crate::port::cells_at(toks, i + 1);
+    let end: i32 = (at + crate::port::cells_at(toks, i + 2)) - 1;
+    if (end - at) != 9 {
+        return 0;
+    }
+    if crate::port::blob_u8(b, at) != 45 {
+        return 0;
+    }
+    if crate::port::blob_u8(b, at + 1) != 110 {
+        return 0;
+    }
+    if crate::port::blob_u8(b, at + 2) != 111 {
+        return 0;
+    }
+    if crate::port::blob_u8(b, at + 3) != 109 {
+        return 0;
+    }
+    if crate::port::blob_u8(b, at + 4) != 101 {
+        return 0;
+    }
+    if crate::port::blob_u8(b, at + 5) != 45 {
+        return 0;
+    }
+    if crate::port::blob_u8(b, at + 6) != 105 {
+        return 0;
+    }
+    if crate::port::blob_u8(b, at + 7) != 99 {
+        return 0;
+    }
+    if crate::port::blob_u8(b, at + 8) != 99 {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn pp_integer(b: &[u8], at: i32, span: i32) -> i32 {
+    // A token of nine or fewer ASCII digits as its value, else -1:
+    // `number-value` stops at 2000, and a colour row or an alpha at
+    // `alpha-one` passes it.
+    if (span < 1) || (span > 9) {
+        return -1;
+    }
+    let mut v: i32 = 0;
+    let mut i: i32 = 0;
+    while i < span {
+        let c: i32 = crate::port::blob_u8(b, at + i);
+        if (c < 48) || (c > 57) {
+            return -1;
+        }
+        v = (v * 10) + (c - 48);
+        i += 1;
+    }
+    return v;
+}
+pub(crate) fn profile_colour_function(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, i: i32, n: i32) -> i32 {
+    // `-nome-icc(` five non-negative integers `)`: the row, r g b
+    // bytes, the alpha at `alpha-one`.
+    let mut at: i32 = no_space(toks, i, n);
+    let mut count: i32 = 0;
+    let mut k: i32 = 0;
+    let mut r: i32 = 0;
+    let mut g: i32 = 0;
+    let mut bl: i32 = 0;
+    let mut a: i32 = 0;
+    while at < n {
+        if crate::port::cells_at(toks, at) != ct_number() {
+            return ck_none();
+        }
+        let x: i32 = pp_integer(b, crate::port::cells_at(toks, at + 1), crate::port::cells_at(toks, at + 2));
+        if x < 0 {
+            return ck_none();
+        }
+        if count == 0 {
+            k = x;
+        }
+        if count == 1 {
+            r = x;
+        }
+        if count == 2 {
+            g = x;
+        }
+        if count == 3 {
+            bl = x;
+        }
+        if count == 4 {
+            a = x;
+        }
+        count += 1;
+        at = no_space(toks, at + 3, n);
+    }
+    if count != 5 {
+        return ck_none();
+    }
+    if (r > 255) || ((g > 255) || ((bl > 255) || (a > alpha_one()))) {
+        return ck_none();
+    }
+    push_rgba(out, r, g, bl, a);
+    crate::port::cells_push(out, pp_mark());
+    crate::port::cells_push(out, pp_base() + k);
+    crate::port::cells_push(out, 0);
+    crate::port::cells_push(out, 0);
+    crate::port::cells_push(out, 0);
+    return ck_rgba();
+}
 pub fn parse_color(mut out: &mut crate::port::Cells, mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mut mctx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells) -> i32 {
     // A whole token list as one colour, WITH NO CONTEXT.
     // 
@@ -5044,6 +5157,9 @@ pub fn parse_color_range(mut out: &mut crate::port::Cells, mut mprog: &mut crate
         }
         if dc_name_is(b, toks, i) == 1 {
             return device_cmyk_function(out, mprog, mops, mstack, mctx, b, toks, i + 3, shut);
+        }
+        if pp_name_is(b, toks, i) == 1 {
+            return profile_colour_function(out, b, toks, i + 3, shut);
         }
         // A FUNCTION TOKEN'S SPAN INCLUDES ITS `(`, which
         // is why the end is one short: `fn-name-is` says so

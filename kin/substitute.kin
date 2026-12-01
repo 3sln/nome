@@ -57,6 +57,7 @@
                                       cw-text-url cw-css-space]]
             [nome.styleshare :refer [sy-fill]]
             [nome.grammar :refer [api-ty-length api-ty-length-percentage]]
+            [nome.colorprofile :refer [cp-rewrite cp-active]]
             [nome.usedtext :refer [ut-slot-count ut-slot-row ut-extra-count ut-extra-prop ut-extra-field ut-sparse-push-presence]]
             [kin.lang :refer [defn declarefn return let set while if do
                               comment quot rem bit-or + - * < > <= >= == != and
@@ -701,11 +702,41 @@
           (if (!= (bit-or (bytes-at v 5) 32) 108) (return 0))))
     (return 1)))
 
+(defn ^I32 su-profiled [^Cells style ^Cells index ^Cells nodes ^Cells cnames
+                        ^Cells ctext ^Bytes cdt ^Cells cdx ^Cells cdb
+                        ^:mut ^Cells profiles ^I32 on ^I32 el ^I32 row ^I32 w
+                        ^:mut ^Bytes v ^:mut ^Cells info]
+  (comment "D1405: computed text `v` of `row` on `el` (writer `w`) with every")
+  (comment "`color(--name ...)` made context-free against the document's")
+  (comment "profiles (`cp-rewrite`). A colour the profiles cannot give is")
+  (comment "INVALID AT COMPUTED-VALUE TIME (css-color-5 6), so the value is")
+  (comment "`unset`: the parent's, rewritten in its turn, where the property")
+  (comment "inherits, else the initial value. Answers the writer. `on` is 0")
+  (comment "for a document no `color(--` appears in, which pays nothing more.")
+  (if (== on 0) (return w))
+  (let [^Bytes out (new-bytes) ^:mut ^I32 at el ^:mut ^I32 writer w ^:mut ^I32 depth 0]
+    (while (< depth 64)
+      (let [^I32 st (cp-rewrite profiles v out)]
+        (if (== st 2) (return writer))
+        (if (== st 1)
+          (do (bytes-drop v 0) (su-append v out) (return writer)))
+        (let [^I32 up (node-at nodes at (nf-parent))]
+          (if (and (== (inherits row) 1) (>= up 0))
+            (do (set at up) (set writer up)
+                (if (== (su-value style index nodes cnames ctext cdt cdx cdb up row 0 v info) 1)
+                  (if (>= (cells-at info 0) 0) (set writer (cells-at info 0)))
+                  (su-initial-text row v)))
+            (do (su-initial-text row v) (return writer))))
+        (set depth (+ depth 1))))
+    (su-initial-text row v)
+    (return writer)))
+
 (defn ^:pub ^I32 su-fill [^Cells style ^Cells index ^Cells nodes ^Cells cnames
                           ^Cells ctext ^Bytes cdt ^Cells cdx ^Cells cdb
                           ^:mut ^Bytes table ^:mut ^Cells rows ^:mut ^Cells seen
                           ^:mut ^Cells byel ^:mut ^Cells share
-                          ^:mut ^Cells classes ^:mut ^Cells buckets]
+                          ^:mut ^Cells classes ^:mut ^Cells buckets
+                          ^:mut ^Cells profiles]
   (comment "The computed-text table (D1034): every node `sy-fill` (D1091)")
   (comment "cannot copy from an earlier node of its style class gets each")
   (comment "slot's computed text -- the initial value when nothing declared")
@@ -721,9 +752,14 @@
           (cells-drop rows dense)))))
   (let [^Bytes v (new-bytes)
         ^Cells info (new-cells)
+        ^:mut ^I32 on 0
+        ^:mut ^I32 fresh 0
         ^I32 slots (ut-slot-count)
         ^:mut ^I32 resolved 0
-        ^:mut ^I32 el (sy-fill style nodes rows byel share classes buckets)]
+        ^:mut ^I32 el -1]
+    (if (== (cells-len rows) 0) (set fresh 1))
+    (set on (cp-active profiles cdt fresh))
+    (set el (sy-fill style nodes rows byel share classes buckets))
     (while (>= el 0)
       (do (let [^:mut ^I32 s 0]
             (while (< s slots)
@@ -735,6 +771,7 @@
                   (if (>= (cells-at info 0) 0)
                     (set w (cells-at info 0)))
                   (su-initial-text row v))
+                (set w (su-profiled style index nodes cnames ctext cdt cdx cdb profiles on el row w v info))
                 (cells-push rows (su-intern table seen v))
                 (cells-push rows (bytes-len v))
                 (cells-push rows w)
@@ -780,6 +817,7 @@
                       (if (== field 2) (set prop (prop-text-transform)))
                       (if (== (su-value style index nodes cnames ctext cdt cdx cdb node prop 0 v info) 1)
                         (set writer (cells-at info 0)) (su-initial-text prop v))
+                      (set writer (su-profiled style index nodes cnames ctext cdt cdx cdb profiles on node prop writer v info))
                       (cells-push rows node) (cells-push rows (+ 125 field))
                       (cells-push rows (su-intern table seen v)) (cells-push rows (bytes-len v))
                       (cells-push rows writer) (set count (+ count 1)) (set field (+ field 1))))))
@@ -793,6 +831,7 @@
                       (if (== bs 4) (set bp (prop-border-image-repeat)))
                       (if (== (su-value style index nodes cnames ctext cdt cdx cdb node bp 0 v info) 1)
                         (set bw (cells-at info 0)) (su-initial-text bp v))
+                      (set bw (su-profiled style index nodes cnames ctext cdt cdx cdb profiles on node bp bw v info))
                       (cells-push rows node) (cells-push rows (+ 128 bs))
                       (cells-push rows (su-intern table seen v)) (cells-push rows (bytes-len v))
                       (cells-push rows bw) (set count (+ count 1)) (set bs (+ bs 1))))))
@@ -802,6 +841,7 @@
                         (let [^I32 xp (ut-extra-prop slot) ^:mut ^I32 xw node]
                           (if (== (su-value style index nodes cnames ctext cdt cdx cdb node xp 0 v info) 1)
                             (set xw (cells-at info 0)) (su-initial-text xp v))
+                          (set xw (su-profiled style index nodes cnames ctext cdt cdx cdb profiles on node xp xw v info))
                           (if (== (su-extra-default v slot) 0)
                             (do (cells-push rows node) (cells-push rows (+ 133 slot))
                                 (cells-push rows (su-intern table seen v)) (cells-push rows (bytes-len v))

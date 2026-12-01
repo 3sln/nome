@@ -4900,6 +4900,119 @@ public static class Cssvalues {
         nome.Port.CellsPush(@out, s3);
         return CkRgba();
     }
+    public static int PpMark() {
+        return -7178;
+    }
+    public static int PpBase() {
+        // Profile colour spaces are `pp-base + k`: below `nome.cmyk`'s
+        // 2^28, above every small id.
+        return 134217728;
+    }
+    internal static int PpNameIs(byte[] b, nome.Port.Cells toks, int i) {
+        // `-nome-icc`, exactly: nine code points.
+        int at = nome.Port.CellsAt(toks, i + 1);
+        int end = (at + nome.Port.CellsAt(toks, i + 2)) - 1;
+        if ((end - at) != 9) {
+            return 0;
+        }
+        if (nome.Port.BlobU8(b, at) != 45) {
+            return 0;
+        }
+        if (nome.Port.BlobU8(b, at + 1) != 110) {
+            return 0;
+        }
+        if (nome.Port.BlobU8(b, at + 2) != 111) {
+            return 0;
+        }
+        if (nome.Port.BlobU8(b, at + 3) != 109) {
+            return 0;
+        }
+        if (nome.Port.BlobU8(b, at + 4) != 101) {
+            return 0;
+        }
+        if (nome.Port.BlobU8(b, at + 5) != 45) {
+            return 0;
+        }
+        if (nome.Port.BlobU8(b, at + 6) != 105) {
+            return 0;
+        }
+        if (nome.Port.BlobU8(b, at + 7) != 99) {
+            return 0;
+        }
+        if (nome.Port.BlobU8(b, at + 8) != 99) {
+            return 0;
+        }
+        return 1;
+    }
+    internal static int PpInteger(byte[] b, int at, int span) {
+        // A token of nine or fewer ASCII digits as its value, else -1:
+        // `number-value` stops at 2000, and a colour row or an alpha at
+        // `alpha-one` passes it.
+        if ((span < 1) || (span > 9)) {
+            return -1;
+        }
+        int v = 0;
+        int i = 0;
+        while (i < span) {
+            int c = nome.Port.BlobU8(b, at + i);
+            if ((c < 48) || (c > 57)) {
+                return -1;
+            }
+            v = (v * 10) + (c - 48);
+            i += 1;
+        }
+        return v;
+    }
+    internal static int ProfileColourFunction(nome.Port.Cells @out, byte[] b, nome.Port.Cells toks, int i, int n) {
+        // `-nome-icc(` five non-negative integers `)`: the row, r g b
+        // bytes, the alpha at `alpha-one`.
+        int at = NoSpace(toks, i, n);
+        int count = 0;
+        int k = 0;
+        int r = 0;
+        int g = 0;
+        int bl = 0;
+        int a = 0;
+        while (at < n) {
+            if (nome.Port.CellsAt(toks, at) != Csstokens.CtNumber()) {
+                return CkNone();
+            }
+            int x = PpInteger(b, nome.Port.CellsAt(toks, at + 1), nome.Port.CellsAt(toks, at + 2));
+            if (x < 0) {
+                return CkNone();
+            }
+            if (count == 0) {
+                k = x;
+            }
+            if (count == 1) {
+                r = x;
+            }
+            if (count == 2) {
+                g = x;
+            }
+            if (count == 3) {
+                bl = x;
+            }
+            if (count == 4) {
+                a = x;
+            }
+            count += 1;
+            at = NoSpace(toks, at + 3, n);
+        }
+        if (count != 5) {
+            return CkNone();
+        }
+        if ((r > 255) || ((g > 255) || ((bl > 255) || (a > AlphaOne())))) {
+            return CkNone();
+        }
+        PushRgba(@out, r, g, bl, a);
+        nome.Port.CellsPush(@out, PpMark());
+        nome.Port.CellsPush(@out, PpBase() + k);
+        nome.Port.CellsPush(@out, 0);
+        nome.Port.CellsPush(@out, 0);
+        nome.Port.CellsPush(@out, 0);
+        return CkRgba();
+    }
     public static int ParseColor(nome.Port.Cells @out, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, byte[] b, nome.Port.Cells toks) {
         // A whole token list as one colour, WITH NO CONTEXT.
         // 
@@ -5041,6 +5154,9 @@ public static class Cssvalues {
             }
             if (DcNameIs(b, toks, i) == 1) {
                 return DeviceCmykFunction(@out, mprog, mops, mstack, mctx, b, toks, i + 3, shut);
+            }
+            if (PpNameIs(b, toks, i) == 1) {
+                return ProfileColourFunction(@out, b, toks, i + 3, shut);
             }
             // A FUNCTION TOKEN'S SPAN INCLUDES ITS `(`, which
             // is why the end is one short: `fn-name-is` says so

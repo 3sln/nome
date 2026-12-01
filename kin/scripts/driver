@@ -584,6 +584,51 @@ PY
     done
   done
 done
+# D1405: css-color-5's @color-profile, byte for byte in four hosts (the
+# D1377 pattern). test/driver/render/colorprofile.html fetches four built
+# profiles relative to the document; its colours are written in their own
+# `/ICCBased` spaces by default, and converted through each profile to
+# cmyk-lut16 (one of them IS cmyk-lut16, whose channels pass through) under
+# `color-conversion: cmyk` and PDF/X-4 (read back by the checklist; its
+# translucent colour keeps it out of X-1a and X-3, which refuse that).
+for spec in "|icc" "color-conversion=cmyk|cmyk" "color-conversion=cmyk;pdf-x=PDF/X-4;output-condition=FOGRA39|4"; do
+  expect=${spec#*|}
+  doc="$repo/test/driver/render/colorprofile.html"
+  root="$repo/test"
+  if [ -n "${spec%%|*}" ]; then
+    export NOME_JOB_SETTINGS="${spec%%|*}"
+    export NOME_OUTPUT_INTENT="$repo/test/icc/cmyk-lut16.icc"
+  else
+    unset NOME_JOB_SETTINGS NOME_OUTPUT_INTENT
+  fi
+  label="--stage=render colorprofile.html ${spec%%|*}"
+  run --stage=render
+  compare "$label" assert
+  others "$label" --stage=render
+  python3 - "$out/go.txt" "$out/pdfx.pdf" <<'PY'
+import sys
+v = [int(x) for x in open(sys.argv[1]).read().split()]
+open(sys.argv[2], "wb").write(bytes(v[1:1 + v[0]]))
+PY
+  icc=$(grep -ao '/ICCBased' "$out/pdfx.pdf" | wc -l | tr -d ' ')
+  case "$expect" in
+    icc) if [ "$icc" -ge 4 ]; then echo "  ok   $label: four ICCBased colour spaces"
+         else echo "  FAIL $label: $icc ICCBased colour spaces, not four"; fails=$((fails+1)); fi
+         continue ;;
+    cmyk) if [ "$icc" -eq 0 ]; then echo "  ok   $label: converted, no ICCBased colour space"
+          else echo "  FAIL $label: an ICCBased colour space under conversion"; fails=$((fails+1)); fi
+          continue ;;
+  esac
+  if ! command -v qpdf > /dev/null; then
+    echo "  SKIP $label: qpdf not on PATH"
+    [ -z "$NOME_REQUIRE_TOOLS" ] || fails=$((fails+1))
+    continue
+  fi
+  pdfx=$(python3 kin/scripts/pdfxcheck.py "$out/pdfx.pdf" "$expect" 2>&1 || true)
+  if [ "$pdfx" = ok ]; then echo "  ok   $label: the PDF/X checklist"
+  else echo "  FAIL $label: the PDF/X checklist: $pdfx"; fails=$((fails+1)); fi
+done
+unset NOME_JOB_SETTINGS NOME_OUTPUT_INTENT
 # B13: IMPOSED JOBS, byte for byte in four hosts (the D1377 pattern): a
 # PDF/X-4 quarto of report.html on a named A3 landscape sheet with creep,
 # converted perceptually through the v4 `mBA ` profile (lcms2's forced BPC), a

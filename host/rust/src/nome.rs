@@ -1322,6 +1322,9 @@ pub struct Document {
     ut_text: Vec<u8>,
     ut_rows: port::Cells,
     ut_seen: port::Cells,
+    /// D1405: the `@color-profile` table (`nome.colorprofile`), filled by
+    /// `resolve` and read by the computed-text table and the PDF writer.
+    profiles: port::Cells,
     ut_sizes: port::Cells,
     ut_lens: port::Cells,
     /// Kin's viewport arena (`nome.cssvalues`' `vp-set`, D1226).
@@ -1531,6 +1534,7 @@ impl Document {
             ut_text: Vec::new(),
             ut_rows: port::Cells::new(),
             ut_seen: port::Cells::new(),
+            profiles: port::Cells::new(),
             ut_sizes: port::Cells::new(),
             ut_lens: port::Cells::new(),
             vp: port::Cells::new(),
@@ -1893,13 +1897,16 @@ impl Engine {
         let mut out = port::Cells::new();
         let pages = p.pages();
         let mut raster_budget=port::Cells::new();crate::nome::limits::lk_budget_copy(&mut d.limit_counters.borrow_mut(),&mut raster_budget);
+        // D1405: the document's profiles ride in its own copy of the job.
+        let mut job=self.cfg.job.clone();
+        if port::cells_len(&d.profiles) > 0 { let mut own=port::Cells::new(); crate::nome::pdfjob::jb_with_profiles(&mut job,&mut d.profiles,&mut own); job=own; }
         emitfile::ef_emit_job(&mut paint.steps, &mut paint.colours, &mut paint.borders,
             &mut paint.radii, &mut paint.images, &mut paint.lattice, &mut paint.index,
             &mut p.placed, &mut p.windows, &mut p.frags, &mut p.texts, &mut p.runs,
             p.mode, &mut p.geo, p.prog, pages, &pb, &mut p.svg, bg_base, &fb, &mut p.uni,
             &mut boxes, &mut d.nodes, &mut d.attrs, &mut d.text, &d.ut_text, &mut d.ut_rows,
             baseurl.as_bytes(), &mut d.link_rows, &mut paint.tags, &mut out, &mut raster_budget, &mut d.cw[8],
-            &mut self.cfg.job.clone(), &mut kids, d.pgen.as_mut().unwrap(), &mut d.gcx, &mut p.state);
+            &mut job, &mut kids, d.pgen.as_mut().unwrap(), &mut d.gcx, &mut p.state);
         d.boxes = Some((boxes, kids, root));
         let mut file = Vec::new();
         for i in 0..port::cells_len(&out) { file.push(port::cells_at(&out, i) as u8); }
@@ -2749,7 +2756,7 @@ impl Document {
         let mut cached=Vec::new(); let mut names=Vec::new(); let mut url=Vec::new();
         let mut raw:Vec<Vec<u8>>=Vec::new(); let mut fetched=Vec::new(); let mut image=0usize;
         let mut fetched_face:Option<&'static [u8]>=None;
-        resolveloop::rs_begin(&mut st); self.deferred=0;
+        resolveloop::rs_begin(&mut st); self.deferred=0; self.profiles=port::Cells::new();
         loop {
             let cmd=resolveloop::rs_next(&mut st,self.sheets.len() as i32,&mut rows,&mut names,&mut pending,&mut url);
             if cmd==resolveloop::rs_done() { break; }
@@ -2764,7 +2771,7 @@ impl Document {
             } else if cmd==resolveloop::rs_fetch_face() && res.bundled(&u).map(|b| fetched_face=Some(b)).is_some() {
                 // R1: the embedded bytes, checked once a process and shared.
                 result=0; handle=raw.len() as i32; raw.push(Vec::new());
-            } else if cmd==resolveloop::rs_fetch_sheet() || cmd==resolveloop::rs_fetch_image() || cmd==resolveloop::rs_fetch_object() || cmd==resolveloop::rs_fetch_face() {
+            } else if cmd==resolveloop::rs_fetch_sheet() || cmd==resolveloop::rs_fetch_image() || cmd==resolveloop::rs_fetch_object() || cmd==resolveloop::rs_fetch_face() || cmd==resolveloop::rs_fetch_profile() {
                 fetched_face=None;
                 let outcome=res.get(&u);
                 let (kind,bytes)=match outcome { resources::Outcome::Found(b)=>(0,b),resources::Outcome::Deferred=>(6,Vec::new()),_=>(1,Vec::new()) };
@@ -2851,6 +2858,12 @@ impl Document {
             } else if cmd==resolveloop::rs_append_face() {
                 let b=i as i32*resolveloop::rs_face_stride(); let face=self.face_by_url.get(&u).unwrap();
                 self.faces.push(Face{family:rs_field(&names,&rows,b+1),descr:rs_field(&names,&rows,b+3),sfnt:face.sfnt.clone(),kind:face.kind.clone(),units_per_em:face.units_per_em,url:String::new(),pending:false});
+            } else if cmd==resolveloop::rs_plan_profiles() {
+                let sh=&mut self.sheets[i]; resolveloop::rs_profile_plan(&mut st,&sh.src,&mut sh.toks,&mut sh.rules,&mut sh.decls,sh.url.as_bytes(),&base,&mut self.cdt,&mut rows,&mut names);
+            } else if cmd==resolveloop::rs_store_profile() {
+                crate::nome::colorprofile::cp_add(&mut self.profiles,&mut rows,&mut names,i as i32,&fetched,0);
+                self.ut_text.clear(); port::cells_drop(&mut self.ut_rows,0); port::cells_drop(&mut self.ut_seen,0);
+                port::cells_drop(&mut self.ut_sizes,0); port::cells_drop(&mut self.ut_lens,0);
             } else if cmd==resolveloop::rs_pending_face() {
                 let b=i as i32*resolveloop::rs_face_stride();
                 self.faces.push(Face{family:rs_field(&names,&rows,b+1),descr:rs_field(&names,&rows,b+3),sfnt:std::borrow::Cow::Borrowed(&[]),kind:String::new(),units_per_em:0,url:u,pending:true});
@@ -3741,7 +3754,8 @@ impl Document {
                             &mut self.nodes, &mut self.cnames, &mut self.ctext,
                             &mut self.cdt, cw_dx, cw_db,
                             &mut self.ut_text, &mut self.ut_rows,
-                            &mut self.ut_seen, byel, share, classes, buckets);
+                            &mut self.ut_seen, byel, share, classes, buckets,
+                            &mut self.profiles);
         if unitfaces::uf_stale(&mut self.ut_sizes, &mut self.nodes, &mut self.vp) == 1 {
             // R1: lengths measured against a pending face are measured again.
             loop {

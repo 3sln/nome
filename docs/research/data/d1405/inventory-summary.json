@@ -1,0 +1,32 @@
+{
+ "baseline": "606dac14a61770d5dcee4b8ec714725170f58004",
+ "cohorts": [
+  {
+   "cohort": 0,
+   "inputs": 376,
+   "identical": 376,
+   "changed": []
+  },
+  {
+   "cohort": 1,
+   "inputs": 376,
+   "identical": 375,
+   "changed": [
+    "test/driver/render/colorprofile.html"
+   ]
+  },
+  {
+   "cohort": 2,
+   "inputs": 376,
+   "identical": 376,
+   "changed": []
+  },
+  {
+   "cohort": 3,
+   "inputs": 376,
+   "identical": 376,
+   "changed": []
+  }
+ ],
+ "note": "kin/scripts/overflow-inventory, main 606dac14 drivers vs D1405 drivers, four hosts each arm (the script asserts the four agree on every input), listing = this branch (all tracked test/ HTML incl. the new colorprofile.html) + 200 small docs + books 3-192 + 100 SVG invoices"
+}

@@ -39,6 +39,10 @@ public final class Cmyk {
         if (nome.Port.cellsLen(out) < (at + 9)) {
             return 0;
         }
+        // D1405: a profile colour's answer holds its space whole.
+        if (nome.Port.cellsAt(out, at + 4) == Cssvalues.ppMark()) {
+            return nome.Port.cellsAt(out, at + 5);
+        }
         if (nome.Port.cellsAt(out, at + 4) != Cssvalues.dcMark()) {
             return 0;
         }

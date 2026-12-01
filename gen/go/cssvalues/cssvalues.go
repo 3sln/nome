@@ -5259,6 +5259,126 @@ func deviceCmykFunction(out *port.Cells, mprog *port.Cells, mops *port.Cells, ms
 	return CkRgba()
 }
 
+func PpMark() int32 {
+	return -7178
+}
+
+func PpBase() int32 {
+	// Profile colour spaces are `pp-base + k`: below `nome.cmyk`'s
+	// 2^28, above every small id.
+	return 134217728
+}
+
+func ppNameIs(b []byte, toks *port.Cells, i int32) int32 {
+	toksV := toks.V
+	// `-nome-icc`, exactly: nine code points.
+	var at int32 = toksV[i+1]
+	var end int32 = (at + toksV[i+2]) - 1
+	if (end - at) != 9 {
+		return 0
+	}
+	if port.BlobU8(b, at) != 45 {
+		return 0
+	}
+	if port.BlobU8(b, at+1) != 110 {
+		return 0
+	}
+	if port.BlobU8(b, at+2) != 111 {
+		return 0
+	}
+	if port.BlobU8(b, at+3) != 109 {
+		return 0
+	}
+	if port.BlobU8(b, at+4) != 101 {
+		return 0
+	}
+	if port.BlobU8(b, at+5) != 45 {
+		return 0
+	}
+	if port.BlobU8(b, at+6) != 105 {
+		return 0
+	}
+	if port.BlobU8(b, at+7) != 99 {
+		return 0
+	}
+	if port.BlobU8(b, at+8) != 99 {
+		return 0
+	}
+	return 1
+}
+
+func ppInteger(b []byte, at int32, span int32) int32 {
+	// A token of nine or fewer ASCII digits as its value, else -1:
+	// `number-value` stops at 2000, and a colour row or an alpha at
+	// `alpha-one` passes it.
+	if (span < 1) || (span > 9) {
+		return -1
+	}
+	var v int32 = 0
+	var i int32 = 0
+	for i < span {
+		var c int32 = port.BlobU8(b, at+i)
+		if (c < 48) || (c > 57) {
+			return -1
+		}
+		v = (v * 10) + (c - 48)
+		i += 1
+	}
+	return v
+}
+
+func profileColourFunction(out *port.Cells, b []byte, toks *port.Cells, i int32, n int32) int32 {
+	toksV := toks.V
+	// `-nome-icc(` five non-negative integers `)`: the row, r g b
+	// bytes, the alpha at `alpha-one`.
+	var at int32 = noSpace(toks, i, n)
+	var count int32 = 0
+	var k int32 = 0
+	var r int32 = 0
+	var g int32 = 0
+	var bl int32 = 0
+	var a int32 = 0
+	for at < n {
+		if toksV[at] != csstokens.CtNumber() {
+			return CkNone()
+		}
+		var x int32 = ppInteger(b, toksV[at+1], toksV[at+2])
+		if x < 0 {
+			return CkNone()
+		}
+		if count == 0 {
+			k = x
+		}
+		if count == 1 {
+			r = x
+		}
+		if count == 2 {
+			g = x
+		}
+		if count == 3 {
+			bl = x
+		}
+		if count == 4 {
+			a = x
+		}
+		count += 1
+		at = noSpace(toks, at+3, n)
+	}
+	if count != 5 {
+		return CkNone()
+	}
+	if (r > 255) || ((g > 255) || ((bl > 255) || (a > AlphaOne()))) {
+		return CkNone()
+	}
+	pushRgba(out, r, g, bl, a)
+	port.CellsPush(out, PpMark())
+	port.CellsPush(out, PpBase()+k)
+	port.CellsPush(out, 0)
+	port.CellsPush(out, 0)
+	port.CellsPush(out, 0)
+	return CkRgba()
+}
+
 func ParseColor(out *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, b []byte, toks *port.Cells) int32 {
 	// A whole token list as one colour, WITH NO CONTEXT.
 	//
@@ -5401,6 +5521,9 @@ func ParseColorRange(out *port.Cells, mprog *port.Cells, mops *port.Cells, mstac
 		}
 		if dcNameIs(b, toks, i) == 1 {
 			return deviceCmykFunction(out, mprog, mops, mstack, mctx, b, toks, i+3, shut)
+		}
+		if ppNameIs(b, toks, i) == 1 {
+			return profileColourFunction(out, b, toks, i+3, shut)
 		}
 		// A FUNCTION TOKEN'S SPAN INCLUDES ITS `(`, which
 		// is why the end is one short: `fn-name-is` says so

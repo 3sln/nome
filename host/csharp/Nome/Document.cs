@@ -433,7 +433,7 @@ public sealed class Document {
         byte[] baseData=Utf8(BaseURL());
         System.Collections.Generic.List<byte[]> raw=new System.Collections.Generic.List<byte[]>();
         nome.Image im=null; nome.Face face=null; nome.Resources.Outcome fetched=null;
-        nome.Resolveloop.RsBegin(st); deferredCount=0;
+        nome.Resolveloop.RsBegin(st); deferredCount=0; nome.Port.CellsDrop(profiles,0);
         try {
         while (true) {
             int cmd=nome.Resolveloop.RsNext(st,Sheets.Count,rows,names,pending,url);
@@ -445,7 +445,7 @@ public sealed class Document {
                 nome.Resolveloop.RsPseudos(st,sh.Rules,sh.Sels);
                 nome.Resolveloop.RsSheetInput(st,cache,cached,baseData,Utf8(sh.Href),Utf8(sh.Base),sh.Loaded?1:0,sh.Scanned?1:0,sh.Layer,url);
                 continue;
-            } else if (cmd==nome.Resolveloop.RsFetchSheet() || cmd==nome.Resolveloop.RsFetchImage() || cmd==nome.Resolveloop.RsFetchObject() || cmd==nome.Resolveloop.RsFetchFace()) {
+            } else if (cmd==nome.Resolveloop.RsFetchSheet() || cmd==nome.Resolveloop.RsFetchImage() || cmd==nome.Resolveloop.RsFetchObject() || cmd==nome.Resolveloop.RsFetchFace() || cmd==nome.Resolveloop.RsFetchProfile()) {
                 fetched=res.Get(u); result=fetched.Kind; nome.Resolveloop.RsResourceBudget(cmd,result,fetched.Bytes,LimitCounters); handle=raw.Count; raw.Add(fetched.Bytes);
             } else if (cmd==nome.Resolveloop.RsBuildSheet()) {
                 nome.StyleSheet sh=Sheets[i]; sh.Src=fetched.Bytes; sh.Url=u;
@@ -517,6 +517,12 @@ public sealed class Document {
             } else if (cmd==nome.Resolveloop.RsAppendFace()) {
                 int b=i*nome.Resolveloop.RsFaceStride(); nome.Face f=new nome.Face(); f.Sfnt=face.Sfnt; f.Kind=face.Kind; f.UnitsPerEm=face.UnitsPerEm;
                 f.Family=RsField(names,rows,b+1); f.Descr=RsField(names,rows,b+3); faces.Add(f);
+            } else if (cmd==nome.Resolveloop.RsPlanProfiles()) {
+                nome.StyleSheet sh=Sheets[i]; nome.Resolveloop.RsProfilePlan(st,sh.Src==null?new byte[0]:sh.Src,sh.Toks,sh.Rules,sh.Decls,Utf8(sh.Url),baseData,cdt,rows,names);
+            } else if (cmd==nome.Resolveloop.RsStoreProfile()) {
+                nome.Colorprofile.CpAdd(profiles,rows,names,i,fetched.Bytes,0);
+                nome.Port.BytesDrop(utb, 0); utText = new byte[0]; nome.Port.CellsDrop(utRows, 0);
+                nome.Port.CellsDrop(utSeen, 0); nome.Port.CellsDrop(utSizes, 0); nome.Port.CellsDrop(utLens, 0);
             } else if (cmd==nome.Resolveloop.RsPendingFace()) {
                 int b=i*nome.Resolveloop.RsFaceStride(); nome.Face f=new nome.Face();
                 f.Family=RsField(names,rows,b+1); f.Descr=RsField(names,rows,b+3); f.Url=u; f.Pending=true; faces.Add(f);
@@ -655,6 +661,9 @@ public sealed class Document {
     private byte[] utText = new byte[0];
     private readonly nome.Port.Cells utRows = nome.Port.NewCells();
     private readonly nome.Port.Cells utSeen = nome.Port.NewCells();
+    /// D1405: the `@color-profile` table (`nome.colorprofile`), filled by
+    /// `Resolve` and read by the computed-text table and the PDF writer.
+    private readonly nome.Port.Cells profiles = nome.Port.NewCells();
     // Every declaration's text, kept as each sheet is handed in
     // (`cw-sheet-texts`, D1106) -- what `nome.substitute` reads.
     private readonly nome.Port.Bytes cdt = nome.Port.NewBytes();
@@ -922,6 +931,12 @@ public sealed class Document {
     }
 
     internal void EmitFile(nome.Projection p, nome.Projection.PaintInputs paint, byte[][] pictures, int bgBase, nome.Port.Cells output, nome.Port.Cells job) {
+        if (nome.Port.CellsLen(profiles) > 0) {
+            // D1405: the document's profiles ride in its own copy of the job.
+            nome.Port.Cells own = nome.Port.NewCells();
+            nome.Pdfjob.JbWithProfiles(job, profiles, own);
+            job = own;
+        }
         p.EmitFile(paint, pictures, bgBase, FaceBlobs(), boxes, Nodes, Attrs, Text, utText, utRows,
             System.Text.Encoding.UTF8.GetBytes(BaseURL()), LinkRows, output, LimitCounters, cw[8], job,
             boxKids, pgen, gcx);
@@ -1428,7 +1443,7 @@ public sealed class Document {
                 < nome.Dom.NodeCount(Nodes)) {
             nome.Substitute.SuFill(Style, StyleIndex, Nodes, Cnames, Ctext, cdt,
                 cw[3], cw[4], utb, utRows, utSeen, utShare[0], utShare[1],
-                utShare[2], utShare[3]);
+                utShare[2], utShare[3], profiles);
             utText = nome.Port.BytesBlob(utb);
         }
         if (nome.Unitfaces.UfStale(utSizes, Nodes, vp) != 1) {

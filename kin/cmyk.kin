@@ -20,7 +20,7 @@
 (ns nome.cmyk
   (:require [nome.lang :refer [I32 Cells new-cells]]
             [nome.port :refer [cells-len cells-at cells-push]]
-            [nome.cssvalues :refer [dc-mark]]
+            [nome.cssvalues :refer [dc-mark pp-mark]]
             [kin.lang :refer [defn return let set while if do comment
                               + - * < > <= >= == != and or quot rem]]))
 
@@ -48,6 +48,8 @@
   (comment "sRGB (nought) for an answer without them -- `push-missing`'s")
   (comment "nine cells have a mask, never negative, where the mark goes.")
   (if (< (cells-len out) (+ at 9)) (return 0))
+  (comment "D1405: a profile colour's answer holds its space whole.")
+  (if (== (cells-at out (+ at 4)) (pp-mark)) (return (cells-at out (+ at 5))))
   (if (!= (cells-at out (+ at 4)) (dc-mark)) (return 0))
   (return (cy-space (cells-at out (+ at 5)) (cells-at out (+ at 6))
                     (cells-at out (+ at 7)) (cells-at out (+ at 8)))))

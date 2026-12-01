@@ -1,0 +1,19 @@
+# D1405 mutants, one at a time, against the gate that should turn RED
+# (.cache/colorprof/mutants.sh; the generated file mutated, the gate run,
+# the file restored from HEAD under .mutation-lock).
+M1  cms     cm-reverse16 interpolates to y1, not y2      bb cms    RED  20228 of 33196
+M2  cms     an intent's missing A2B table keeps a black  bb cms    RED  33009 of 33196 (v2 inputs to a v4 intent, saturation)
+M3  cms     LinLerp1D without its 0x8000 rounding        bb cms    SURVIVED (half a 16-bit step, under 0.05 per cent)
+M3  cms     the same                                     bb check  RED  (Go's ProbeInput folds differ from the pin and the other three)
+M4  colorprofile cp-find answers the FIRST of a name     bb engine SURVIVED: EQUIVALENT -- cp-plan already forgets an earlier
+                                                                   rule of the name, so cp-find never sees two
+M5  substitute   an invalid profile colour does not inherit  bb engine RED 25 of 30
+M6  pdfdl   the command's word is not checked against the row's sRGB
+                                                         bb engine SURVIVED: no row repainted a profile-coloured
+                                                                   shape in another colour (a text-shadow is its own command
+                                                                   in sRGB) -- strengthened: an underline in its own #ff0000
+                                                                   on profile text
+M6b pdfdl   the same, against the strengthened fixture   bb engine RED  30 of 31 ("true 1" / "false 2")
+M7  cpplan  every rule counts as named (fetched)         bb engine RED  29 of 31
+M8  Java only: Cms.cmLerp16's fixed-domain step loses its 0x7FFF
+                                                         bb check  RED  (Java's ProbeInput folds differ)

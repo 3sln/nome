@@ -654,6 +654,9 @@ pub(crate) fn jb_next(job: &mut crate::port::Cells, at: i32) -> i32 {
     if crate::port::cells_at(job, at) == 3 {
         return at + 3;
     }
+    if crate::port::cells_at(job, at) == 4 {
+        return (at + 2) + crate::port::cells_at(job, at + 1);
+    }
     let mut p: i32 = at + 2;
     let mut f: i32 = 0;
     while f < 5 {
@@ -735,6 +738,48 @@ pub fn jb_intent(mut job: &mut crate::port::Cells, profile: &[u8]) -> i32 {
     crate::port::cells_push(job, 1);
     crate::port::cells_push(job, jb_output_intent());
     jb_push_blob(job, profile);
+    return 0;
+}
+pub fn jb_with_profiles(job: &mut crate::port::Cells, profiles: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // D1405: `job` and then the document's `@color-profile` table
+    // (`nome.colorprofile`) as a record of its own (kind 4: its length,
+    // the table), into `out` -- the job a document's emit reads, so
+    // the writer finds the profiles where it finds the output intent.
+    // The embedder's job is not changed.
+    crate::port::cells_drop(out, 0);
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(job) {
+        crate::port::cells_push(out, crate::port::cells_at(job, i));
+        i += 1;
+    }
+    if crate::port::cells_len(profiles) > 0 {
+        crate::port::cells_push(out, 4);
+        crate::port::cells_push(out, crate::port::cells_len(profiles));
+        i = 0;
+        while i < crate::port::cells_len(profiles) {
+            crate::port::cells_push(out, crate::port::cells_at(profiles, i));
+            i += 1;
+        }
+    }
+    return 0;
+}
+pub fn jb_profile_table(job: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // The `@color-profile` table a document's job carries, into
+    // `out`; 1 when there is one.
+    crate::port::cells_drop(out, 0);
+    let mut at: i32 = 0;
+    while at < crate::port::cells_len(job) {
+        if crate::port::cells_at(job, at) == 4 {
+            let n: i32 = crate::port::cells_at(job, at + 1);
+            let mut i: i32 = 0;
+            while i < n {
+                crate::port::cells_push(out, crate::port::cells_at(job, (at + 2) + i));
+                i += 1;
+            }
+            return 1;
+        }
+        at = jb_next(job, at);
+    }
     return 0;
 }
 pub fn jb_pdfx(job: &mut crate::port::Cells) -> i32 {

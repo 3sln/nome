@@ -98,6 +98,15 @@ public static class Resolveloop {
     public static int RsPendingFace() {
         return 30;
     }
+    public static int RsPlanProfiles() {
+        return 31;
+    }
+    public static int RsFetchProfile() {
+        return 32;
+    }
+    public static int RsStoreProfile() {
+        return 33;
+    }
     public static int RsStaticMode() {
         return 0;
     }
@@ -700,6 +709,23 @@ public static class Resolveloop {
                 }
                 return RsCommand(st, RsLookupFace());
             }
+            RsPhase(st, 12);
+        }
+        if (nome.Port.CellsAt(st, 0) == 12) {
+            if (RsAt(st) < sheets) {
+                return RsCommand(st, RsPlanProfiles());
+            }
+            RsPhase(st, 13);
+        }
+        if (nome.Port.CellsAt(st, 0) == 13) {
+            while ((RsAt(st) < (nome.Port.CellsLen(rows) / Colorprofile.CpRowStride())) && (Cpplan.CpWanted(rows, RsAt(st)) == 0)) {
+                RsAdvance(st);
+            }
+            if (RsAt(st) < (nome.Port.CellsLen(rows) / Colorprofile.CpRowStride())) {
+                Cpplan.CpUrlOf(rows, names, RsAt(st), url);
+                return RsCommand(st, RsFetchProfile());
+            }
+            RsPhase(st, 14);
         }
         return 0;
     }
@@ -869,6 +895,20 @@ public static class Resolveloop {
         if (cmd == RsPlanFonts()) {
             RsAdvance(st);
         }
+        if (cmd == RsPlanProfiles()) {
+            RsAdvance(st);
+        }
+        if (cmd == RsFetchProfile()) {
+            RsDefer(st, result);
+            if (result == 0) {
+                RsCommand(st, RsStoreProfile());
+            } else {
+                RsAdvance(st);
+            }
+        }
+        if (cmd == RsStoreProfile()) {
+            RsAdvance(st);
+        }
         if (cmd == RsLookupFace()) {
             if (result < 0) {
                 RsCommand(st, RsFetchFace());
@@ -907,6 +947,21 @@ public static class Resolveloop {
             while ((RsAt(st) < (nome.Port.CellsLen(rows) / 9)) && (nome.Port.CellsAt(rows, RsAt(st) * 9) == group)) {
                 RsAdvance(st);
             }
+        }
+        return 0;
+    }
+    public static int RsProfilePlan(nome.Port.Cells st, byte[] src, nome.Port.Cells toks, nome.Port.Cells rules, nome.Port.Cells decls, byte[] sheetbase, byte[] @base, nome.Port.Bytes cdt, nome.Port.Cells rows, nome.Port.Bytes names) {
+        // D1405: sheet `rs-at`'s `@color-profile` rules, the rows cleared
+        // before the first sheet; `cdt` is every declaration's text, which
+        // says which profiles are named.
+        if (RsAt(st) == 0) {
+            nome.Port.CellsDrop(rows, 0);
+            nome.Port.BytesDrop(names, 0);
+        }
+        if (nome.Port.BlobLen(sheetbase) > 0) {
+            Cpplan.CpPlan(src, toks, rules, decls, sheetbase, cdt, rows, names);
+        } else {
+            Cpplan.CpPlan(src, toks, rules, decls, @base, cdt, rows, names);
         }
         return 0;
     }

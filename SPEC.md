@@ -2604,13 +2604,57 @@ are additions rather than rewrites.
   paints it `c m y k k`/`K` whatever the job. Text, backgrounds, borders and
   their `currentcolor` decorations carry it; a decoration, shadow or other
   repaint in ANOTHER colour does not take the ink (`cy-keep`), and a pass that
-  rewrites a command without knowing the space keeps the naive sRGB. SVG
-  `fill`/`stroke` and `@color-profile` with `color()` are not carried yet
-  (they paint the naive sRGB); a decoration given its own `device-cmyk()` is
+  rewrites a command without knowing the space keeps the naive sRGB. A
+  decoration given its own `device-cmyk()` is
   that ink (B13). A gradient stop is the naive sRGB by css-images-4: stops
   are interpolated in the gradient's interpolation colour space, which
   `device-cmyk()` is not, so the shading is sRGB (converted under an output
   intent like any other).
+
+  **A colour in a profile's own space** (css-color-5 `@color-profile` and
+  `color(--name c1 ... cn [/ alpha])`, D1405). An `@color-profile` rule
+  names a profile (a `<dashed-ident>`), says where its bytes are (`src`,
+  required) and may choose its `rendering-intent`; a later rule of a name
+  replaces an earlier one, and `components` is read for nothing (relative
+  colour syntax over a profile is not implemented). The profile is a
+  resource: it is fetched through the embedder's resolver like a font,
+  under the same rules (`data:` included), and only when some declaration
+  names it. Colour parsing has no document, so the profile's colour is
+  made context-free in the COMPUTED VALUE: each `color(--name ...)` there
+  becomes the document's colour row and the colour's sRGB through the
+  profile -- the display list's word, so PNG and SVG pages, shadows,
+  filters, gradient stops and alpha read the sRGB a screen shows -- and
+  text, backgrounds, borders, outlines and `currentcolor` decorations carry
+  the row in the command's colour space, as `device-cmyk()` carries its
+  ink. A name no rule defines, a profile that failed to load or is not a
+  grey, RGB or CMYK profile `nome.cms` reads, a channel count that is not
+  the profile's, and a `calc()` channel make the colour INVALID AT
+  COMPUTED-VALUE TIME: the declaration is `unset`. The sRGB is ICC.1's
+  input direction, the profile's A2B table for the intent (A2B1 for
+  relative and absolute colorimetric, A2B0 perceptual, A2B2 saturation,
+  each else A2B0) or its matrix/TRC (`kTRC` for grey), then the pinned
+  sRGB2014 profile's inverted colorants and REVERSED curves, evaluated as
+  Little CMS does (a sampled curve in sixteen bits, its reversal
+  `cmsReverseToneCurveEx`'s 4096-sample table, absolute colorimetry the two
+  media white points' ratio) and checked against `transicc` in `bb cms`;
+  the intent is the rule's, else the profile header's. In the PDF the
+  colour is written in its own space: `/ICCn cs c1 ... cn scn` (`CS`/`SCN`
+  stroking), every page and form naming `/ICCn [/ICCBased k 0 R]`, the
+  profile's bytes once a file with `/N` its channels and `/Alternate` the
+  device space of as many -- unless the job converts (`color-conversion:
+  cmyk`, or any PDF/X claim, so PDF/X-1a, which admits no `/ICCBased`,
+  never sees one), when it is the output intent's CMYK through the
+  profile, with the black point compensation Little CMS forces for a v4
+  intent's perceptual and saturation tables, and a CMYK colour whose
+  profile IS the intent (the same bytes) passes through untouched. PDF/A-1
+  is PDF 1.4, whose ICC-based spaces are ICC.1:1998-09 profiles: a version
+  4 profile's colour there is refused by name (`pdfa-1-icc-v4`). A command
+  that repaints a shape in another colour (a shadow, a decoration in its
+  own colour) is that colour's sRGB, as with an ink. Not implemented:
+  `@color-profile device-cmyk`, which would redefine `device-cmyk()`'s
+  conversion, and a profile colour in SVG content's `fill`, `stroke` or
+  `stop-color`, which the SVG style record reads outside the computed
+  table (there it is not a colour).
 
   **An output intent is the embedder's, by bytes**: `Config.OutputIntent`
   (`output_intent`, `outputIntent`, `nome_config_output_intent`, CLI

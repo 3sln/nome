@@ -976,6 +976,18 @@ pub fn cm_build_intent(p: &mut crate::port::Cells, intent: i32, mut x: &mut crat
     }
     return cm_ok();
 }
+pub fn cm_converting(x: &mut crate::port::Cells) -> i32 {
+    // 1 when `x` holds an sRGB-to-CMYK transform: not empty, and not
+    // the PDF writer's profile-colour table alone, whose first cell is
+    // -1 (D1405) where a transform's is its PCS encoding.
+    if crate::port::cells_len(x) == 0 {
+        return 0;
+    }
+    if crate::port::cells_at(x, 0) < 0 {
+        return 0;
+    }
+    return 1;
+}
 pub fn cm_build(p: &mut crate::port::Cells, mut x: &mut crate::port::Cells) -> i32 {
     // `cm-build-intent` relative colorimetric, PDF's default intent.
     return cm_build_intent(p, cm_relative(), x);
@@ -1091,6 +1103,637 @@ pub fn cm_word(mut x: &mut crate::port::Cells, word: i32, mut out: &mut crate::p
     }
     return 0;
 }
+pub fn cm_absolute() -> i32 {
+    return 3;
+}
+pub fn cm_input_head() -> i32 {
+    return 16;
+}
+pub(crate) fn cm_word16(v: i32) -> i32 {
+    // lcms2's `_cmsQuickSaturateWord(v * 65535)` of `v` at 2^24:
+    // half up, clamped to a word.
+    let t: i64 = ((v as i64) * (65535 as i64)) + (8388608 as i64);
+    if t <= (0 as i64) {
+        return 0;
+    }
+    let w: i64 = t / (16777216 as i64);
+    if w >= (65535 as i64) {
+        return 65535;
+    }
+    return w as i32;
+}
+pub(crate) fn cm_floor(a: i64, b: i64) -> i32 {
+    // `a / b` rounded down, `b` positive.
+    let q: i64 = a / b;
+    if (a < (0 as i64)) && ((q * b) != a) {
+        return (q - (1 as i64)) as i32;
+    }
+    return q as i32;
+}
+pub(crate) fn cm_lerp16(x: &mut crate::port::Cells, tab: i32, n: i32, w: i32) -> i32 {
+    // lcms2's `LinLerp1D`: word `w` through the `n` words at `tab`.
+    // `(h - l) * a + 0x8000 >> 16` in its unsigned arithmetic is the
+    // floor of the signed one, so a falling table interpolates alike.
+    if (w == 65535) || (n <= 1) {
+        return crate::port::cells_at(x, tab + (n - 1));
+    }
+    let v3: i64 = ((n - 1) as i64) * (w as i64);
+    let fx: i64 = v3 + ((v3 + (32767 as i64)) / (65535 as i64));
+    let cell: i32 = (fx / (65536 as i64)) as i32;
+    let rest: i32 = (fx % (65536 as i64)) as i32;
+    let y0: i32 = crate::port::cells_at(x, tab + cell);
+    let y1: i32 = crate::port::cells_at(x, (tab + cell) + 1);
+    return y0 + cm_floor((((y1 - y0) as i64) * (rest as i64)) + (32768 as i64), 65536 as i64);
+}
+pub(crate) fn cm_put_curv16(p: &mut crate::port::Cells, at: i32, mut x: &mut crate::port::Cells) -> i32 {
+    // `cm-put-curv`, but a table kept in words (kind 4), for
+    // `cm-curve16`. Answers the bytes the tag used, or -1.
+    let from: i32 = crate::port::cells_len(x);
+    let used: i32 = cm_put_curv(p, at, x);
+    if used < 0 {
+        return -1;
+    }
+    if crate::port::cells_at(x, from) == 2 {
+        let n: i32 = crate::port::cells_at(x, from + 1);
+        let mut i: i32 = 0;
+        crate::port::cells_set(x, from, 4);
+        while i < n {
+            crate::port::cells_set(x, (from + 2) + i, cm_u16(p, (at + 12) + (i * 2)));
+            i += 1;
+        }
+    }
+    return used;
+}
+pub(crate) fn cm_curve16_len(x: &mut crate::port::Cells, at: i32) -> i32 {
+    if crate::port::cells_at(x, at) == 4 {
+        return 2 + crate::port::cells_at(x, at + 1);
+    }
+    return cm_curve_len(x, at);
+}
+pub(crate) fn cm_curve16(x: &mut crate::port::Cells, at: i32, v: i32) -> i32 {
+    // The curve at `at` of `v` (2^24): a word table as lcms2 reads
+    // one, anything else `cm-curve`.
+    if crate::port::cells_at(x, at) == 4 {
+        let w: i32 = cm_lerp16(x, at + 2, crate::port::cells_at(x, at + 1), cm_word16(v));
+        return cm_rat((w as i64) * (16777216 as i64), 65535 as i64);
+    }
+    return cm_curve(x, at, v);
+}
+pub(crate) fn cm_sat16(num: i64, den: i64) -> i32 {
+    // `_cmsQuickSaturateWord(num / den)`, `den` positive.
+    let w: i32 = cm_floor((num * (2 as i64)) + den, den * (2 as i64));
+    if w < 0 {
+        return 0;
+    }
+    if w > 65535 {
+        return 65535;
+    }
+    return w;
+}
+pub(crate) fn cm_in_span(lo: i32, hi: i32, i: i32) -> i32 {
+    // Is `i * 65535 / 4095` within the words `lo` to `hi` (either
+    // order)? Compared exactly, over 4095.
+    let y: i64 = (i as i64) * (65535 as i64);
+    let a: i64 = (lo as i64) * (4095 as i64);
+    let b: i64 = (hi as i64) * (4095 as i64);
+    if lo <= hi {
+        if (y >= a) && (y <= b) {
+            return 1;
+        }
+    } else if (y >= b) && (y <= a) {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn cm_interval(t: &mut crate::port::Cells, tab: i32, n: i32, i: i32) -> i32 {
+    // lcms2's `GetInterval` of output sample `i` in the `n` words at
+    // `tab`: an overall rising table is searched from the top, a
+    // falling one from the bottom. -1 when no segment holds it.
+    if crate::port::cells_at(t, tab) < crate::port::cells_at(t, tab + (n - 1)) {
+        let mut j: i32 = n - 2;
+        while j >= 0 {
+            if cm_in_span(crate::port::cells_at(t, tab + j), crate::port::cells_at(t, (tab + j) + 1), i) == 1 {
+                return j;
+            }
+            j -= 1;
+        }
+        return -1;
+    }
+    let mut k: i32 = 0;
+    while k < (n - 1) {
+        if cm_in_span(crate::port::cells_at(t, tab + k), crate::port::cells_at(t, (tab + k) + 1), i) == 1 {
+            return k;
+        }
+        k += 1;
+    }
+    return -1;
+}
+pub(crate) fn cm_reverse16(t: &mut crate::port::Cells, tab: i32, n: i32, mut x: &mut crate::port::Cells) -> i32 {
+    // lcms2's `cmsReverseToneCurveEx(4096, curve)` of the word table
+    // at `tab`, pushed to `x`: each output sample y = i 65535/4095
+    // found in a segment (x1, x2) of the table and interpolated
+    // back to the segment's inputs (y1, y2), `y2 + (y - x2)(y2 -
+    // y1)/(x2 - x1)`, as an exact fraction over 4095 (n - 1)(x2 -
+    // x1), saturated to a word. A sample no segment holds reuses the
+    // last line, and nought before there is one, as lcms2 does.
+    let mut asc: i32 = 1;
+    let mut i: i32 = 0;
+    let mut last: i32 = -1;
+    if crate::port::cells_at(t, tab) > crate::port::cells_at(t, tab + (n - 1)) {
+        asc = 0;
+    }
+    while i < 4096 {
+        let found: i32 = cm_interval(t, tab, n, i);
+        let mut j: i32 = found;
+        if j < 0 {
+            j = last;
+        }
+        if j < 0 {
+            crate::port::cells_push(x, 0);
+        } else {
+            let x1: i32 = crate::port::cells_at(t, tab + j);
+            let x2: i32 = crate::port::cells_at(t, (tab + j) + 1);
+            if found >= 0 {
+                last = found;
+            }
+            if x1 == x2 {
+                let mut k: i32 = j;
+                if asc == 1 {
+                    k = j + 1;
+                }
+                crate::port::cells_push(x, cm_sat16((k as i64) * (65535 as i64), (n - 1) as i64));
+            } else {
+                let num: i64 = (((((j + 1) as i64) * (65535 as i64)) * (4095 as i64)) * ((x2 - x1) as i64)) + ((((i as i64) * (65535 as i64)) - ((x2 as i64) * (4095 as i64))) * (65535 as i64));
+                let den: i64 = ((4095 as i64) * ((n - 1) as i64)) * ((x2 - x1) as i64);
+                if den < (0 as i64) {
+                    crate::port::cells_push(x, cm_sat16((0 as i64) - num, (0 as i64) - den));
+                } else {
+                    crate::port::cells_push(x, cm_sat16(num, den));
+                }
+            }
+        }
+        i += 1;
+    }
+    return 0;
+}
+pub(crate) fn cm_shift_div(a0: i64, d0: i64) -> i32 {
+    // `a 2^40 / d`, rounded half away from zero, by long division in
+    // bytes -- `a` up to 2^35 and `d` up to 2^50 never leave an i64.
+    let mut a: i64 = a0;
+    let mut d: i64 = d0;
+    let mut neg: i32 = 0;
+    if a < (0 as i64) {
+        a = (0 as i64) - a;
+        neg = 1 - neg;
+    }
+    if d < (0 as i64) {
+        d = (0 as i64) - d;
+        neg = 1 - neg;
+    }
+    let mut q: i64 = a / d;
+    let mut r: i64 = a % d;
+    let mut s: i32 = 0;
+    while s < 5 {
+        q = (q * (256 as i64)) + ((r * (256 as i64)) / d);
+        r = (r * (256 as i64)) % d;
+        s += 1;
+    }
+    if (r * (2 as i64)) >= d {
+        q += 1 as i64;
+    }
+    if neg == 1 {
+        return ((0 as i64) - q) as i32;
+    }
+    return q as i32;
+}
+pub(crate) fn cm_minor(m: &mut crate::port::Cells, at: i32, r0: i32, r1: i32, c0: i32, c1: i32) -> i64 {
+    return ((crate::port::cells_at(m, at + ((r0 * 3) + c0)) as i64) * (crate::port::cells_at(m, at + ((r1 * 3) + c1)) as i64)) - ((crate::port::cells_at(m, at + ((r0 * 3) + c1)) as i64) * (crate::port::cells_at(m, at + ((r1 * 3) + c0)) as i64));
+}
+pub(crate) fn cm_put_inverse(m: &mut crate::port::Cells, at: i32, mut x: &mut crate::port::Cells) -> i32 {
+    // The inverse of the s15Fixed16 3x3 matrix at `at` (row major),
+    // nine cells at 2^24 pushed to `x`: the adjugate over the
+    // determinant, both exact in integers, divided once. -1 for a
+    // singular one.
+    let c00: i64 = cm_minor(m, at, 1, 2, 1, 2);
+    let c01: i64 = (0 as i64) - cm_minor(m, at, 1, 2, 0, 2);
+    let c02: i64 = cm_minor(m, at, 1, 2, 0, 1);
+    let det: i64 = (((crate::port::cells_at(m, at) as i64) * c00) + ((crate::port::cells_at(m, at + 1) as i64) * c01)) + ((crate::port::cells_at(m, at + 2) as i64) * c02);
+    if det == (0 as i64) {
+        return -1;
+    }
+    let mut r: i32 = 0;
+    while r < 3 {
+        let mut c: i32 = 0;
+        while c < 3 {
+            // inverse[r][c] is the cofactor of [c][r] over det.
+            let mut ra: i32 = 1;
+            let mut rb: i32 = 2;
+            let mut ca: i32 = 1;
+            let mut cb: i32 = 2;
+            if c == 1 {
+                ra = 0;
+            }
+            if c == 2 {
+                ra = 0;
+                rb = 1;
+            }
+            if r == 1 {
+                ca = 0;
+            }
+            if r == 2 {
+                ca = 0;
+                cb = 1;
+            }
+            let mut cof: i64 = cm_minor(m, at, ra, rb, ca, cb);
+            if ((r + c) % 2) == 1 {
+                cof = (0 as i64) - cof;
+            }
+            crate::port::cells_push(x, cm_shift_div(cof, det));
+            c += 1;
+        }
+        r += 1;
+    }
+    return 0;
+}
+pub(crate) fn cm_white_of(p: &mut crate::port::Cells, mut x: &mut crate::port::Cells) -> i32 {
+    // lcms2's media white point: the `wtpt` tag at 2^24, but D50 for
+    // a profile without one and for a v2 display profile.
+    let w: i32 = cm_tag(p, cm_sig(119, 116, 112, 116));
+    let mut v2_display: i32 = 0;
+    if (cm_u8(p, 8) < 4) && (cm_u32(p, 12) == (cm_sig(109, 110, 116, 114) as i64)) {
+        v2_display = 1;
+    }
+    if (w < 0) || (v2_display == 1) {
+        crate::port::cells_push(x, cm_wx());
+        crate::port::cells_push(x, 16777216);
+        crate::port::cells_push(x, cm_wz());
+        return 0;
+    }
+    crate::port::cells_push(x, cm_s15(p, w + 8) * 256);
+    crate::port::cells_push(x, cm_s15(p, w + 12) * 256);
+    crate::port::cells_push(x, cm_s15(p, w + 16) * 256);
+    return 0;
+}
+pub(crate) fn cm_channels_of(p: &mut crate::port::Cells) -> i32 {
+    // The data colour space's channels: GRAY 1, RGB 3, CMYK 4, else 0.
+    let s: i64 = cm_u32(p, 16);
+    if s == (cm_sig(71, 82, 65, 89) as i64) {
+        return 1;
+    }
+    if s == (cm_sig(82, 71, 66, 32) as i64) {
+        return 3;
+    }
+    if s == (cm_sig(67, 77, 89, 75) as i64) {
+        return 4;
+    }
+    return 0;
+}
+pub fn cm_profile_ok(p: &mut crate::port::Cells) -> i32 {
+    // `cm-ok`, or why `p` is not a profile `cm-build-input` reads.
+    if crate::port::cells_len(p) < 132 {
+        return cm_not_icc();
+    }
+    if cm_u32(p, 36) != (cm_sig(97, 99, 115, 112) as i64) {
+        return cm_not_icc();
+    }
+    if cm_u32(p, 0) > (crate::port::cells_len(p) as i64) {
+        return cm_not_icc();
+    }
+    if cm_channels_of(p) == 0 {
+        return cm_unsupported();
+    }
+    let pcs_sig: i64 = cm_u32(p, 20);
+    if (pcs_sig != (cm_sig(76, 97, 98, 32) as i64)) && (pcs_sig != (cm_sig(88, 89, 90, 32) as i64)) {
+        return cm_unsupported();
+    }
+    return cm_ok();
+}
+pub fn cm_build_input(p: &mut crate::port::Cells, intent: i32, mut xi: &mut crate::port::Cells) -> i32 {
+    // The transform from the data space of profile `p` (its bytes)
+    // under `intent` (0-3) to the PCS and on to sRGB, into `xi`.
+    // Answers a `cm-` status; `xi` is usable only on `cm-ok`.
+    crate::port::cells_drop(xi, 0);
+    let st: i32 = cm_profile_ok(p);
+    if st != cm_ok() {
+        return st;
+    }
+    let n: i32 = cm_channels_of(p);
+    let mut a2b: i32 = cm_table_of(p, cm_sig(65, 50, 66, 49), cm_sig(65, 50, 66, 48));
+    let srgb: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let words: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    if intent == cm_perceptual() {
+        a2b = cm_tag(p, cm_sig(65, 50, 66, 48));
+    }
+    if intent == cm_saturation() {
+        a2b = cm_table_of(p, cm_sig(65, 50, 66, 50), cm_sig(65, 50, 66, 48));
+    }
+    let mut k: i32 = 0;
+    while k < cm_input_head() {
+        crate::port::cells_push(xi, -1);
+        k += 1;
+    }
+    crate::port::cells_set(xi, 1, n);
+    crate::port::cells_set(xi, 9, intent);
+    crate::port::cells_set(xi, 13, cm_u8(p, 8));
+    crate::port::cells_set(xi, 14, 0);
+    crate::port::cells_set(xi, 15, 0);
+    let mut own: i32 = cm_sig(65, 50, 66, 49);
+    if intent == cm_perceptual() {
+        own = cm_sig(65, 50, 66, 48);
+    }
+    if intent == cm_saturation() {
+        own = cm_sig(65, 50, 66, 50);
+    }
+    if cm_tag(p, own) >= 0 {
+        crate::port::cells_set(xi, 15, 1);
+    }
+    if (cm_u8(p, 8) < 4) && (cm_u32(p, 12) == (cm_sig(109, 110, 116, 114) as i64)) {
+        crate::port::cells_set(xi, 14, 1);
+    }
+    crate::port::cells_set(xi, 10, crate::port::cells_len(xi));
+    cm_white_of(p, xi);
+    let wat: i32 = crate::port::cells_at(xi, 10);
+    crate::port::cells_set(xi, 10, crate::port::cells_at(xi, wat));
+    crate::port::cells_set(xi, 11, crate::port::cells_at(xi, wat + 1));
+    crate::port::cells_set(xi, 12, crate::port::cells_at(xi, wat + 2));
+    if a2b >= 0 {
+        crate::port::cells_set(xi, 0, 3);
+        crate::port::cells_set(xi, 2, cm_pcs_of(p, a2b));
+        crate::port::cells_set(xi, 3, crate::port::cells_len(xi));
+        if cm_put_table(p, a2b, 1, xi) < 0 {
+            return cm_unsupported();
+        }
+        crate::port::cells_set(xi, 4, crate::port::cells_len(xi));
+        // The table's channel count is the data space's.
+        if cm_u8(p, a2b + 8) != n {
+            return cm_unsupported();
+        }
+    } else if n == 1 {
+        let kt: i32 = cm_tag(p, cm_sig(107, 84, 82, 67));
+        if kt < 0 {
+            return cm_no_table();
+        }
+        crate::port::cells_set(xi, 0, 1);
+        crate::port::cells_set(xi, 5, crate::port::cells_len(xi));
+        if cm_put_curv16(p, kt, xi) < 0 {
+            return cm_unsupported();
+        }
+    } else if n == 3 {
+        let r: i32 = cm_tag(p, cm_sig(114, 84, 82, 67));
+        let g: i32 = cm_tag(p, cm_sig(103, 84, 82, 67));
+        let b: i32 = cm_tag(p, cm_sig(98, 84, 82, 67));
+        let rx: i32 = cm_tag(p, cm_sig(114, 88, 89, 90));
+        let gx: i32 = cm_tag(p, cm_sig(103, 88, 89, 90));
+        let bx: i32 = cm_tag(p, cm_sig(98, 88, 89, 90));
+        if (r < 0) || ((g < 0) || ((b < 0) || ((rx < 0) || ((gx < 0) || (bx < 0))))) {
+            return cm_no_table();
+        }
+        crate::port::cells_set(xi, 0, 2);
+        crate::port::cells_set(xi, 5, crate::port::cells_len(xi));
+        if cm_put_curv16(p, r, xi) < 0 {
+            return cm_unsupported();
+        }
+        if cm_put_curv16(p, g, xi) < 0 {
+            return cm_unsupported();
+        }
+        if cm_put_curv16(p, b, xi) < 0 {
+            return cm_unsupported();
+        }
+        crate::port::cells_set(xi, 6, crate::port::cells_len(xi));
+        let mut row: i32 = 0;
+        while row < 3 {
+            crate::port::cells_push(xi, cm_s15(p, (rx + 8) + (row * 4)));
+            crate::port::cells_push(xi, cm_s15(p, (gx + 8) + (row * 4)));
+            crate::port::cells_push(xi, cm_s15(p, (bx + 8) + (row * 4)));
+            row += 1;
+        }
+    } else {
+        return cm_no_table();
+    }
+    // The destination: sRGB2014's colorants inverted and its curves
+    // reversed.
+    cm_srgb(srgb);
+    let sm: i32 = crate::port::cells_len(words);
+    let srx: i32 = cm_tag(srgb, cm_sig(114, 88, 89, 90));
+    let sgx: i32 = cm_tag(srgb, cm_sig(103, 88, 89, 90));
+    let sbx: i32 = cm_tag(srgb, cm_sig(98, 88, 89, 90));
+    let mut srow: i32 = 0;
+    while srow < 3 {
+        crate::port::cells_push(words, cm_s15(srgb, (srx + 8) + (srow * 4)));
+        crate::port::cells_push(words, cm_s15(srgb, (sgx + 8) + (srow * 4)));
+        crate::port::cells_push(words, cm_s15(srgb, (sbx + 8) + (srow * 4)));
+        srow += 1;
+    }
+    crate::port::cells_set(xi, 7, crate::port::cells_len(xi));
+    if cm_put_inverse(words, sm, xi) < 0 {
+        return cm_unsupported();
+    }
+    crate::port::cells_set(xi, 8, crate::port::cells_len(xi));
+    let mut ch: i32 = 0;
+    while ch < 3 {
+        let mut tag: i32 = cm_sig(98, 84, 82, 67);
+        let from: i32 = crate::port::cells_len(words);
+        if ch == 0 {
+            tag = cm_sig(114, 84, 82, 67);
+        }
+        if ch == 1 {
+            tag = cm_sig(103, 84, 82, 67);
+        }
+        let tat: i32 = cm_tag(srgb, tag);
+        if cm_put_curv16(srgb, tat, words) < 0 {
+            return cm_unsupported();
+        }
+        if crate::port::cells_at(words, from) != 4 {
+            return cm_unsupported();
+        }
+        cm_reverse16(words, from + 2, crate::port::cells_at(words, from + 1), xi);
+        ch += 1;
+    }
+    return cm_ok();
+}
+pub fn cm_input_channels(xi: &mut crate::port::Cells) -> i32 {
+    return crate::port::cells_at(xi, 1);
+}
+pub(crate) fn cm_lab_xyz(l: i32, a: i32, b: i32, mut v: &mut crate::port::Cells) -> i32 {
+    // Lab, each at 65536 a unit (`cm-decode`), to XYZ (D50) at 2^24.
+    let fy: i64 = ((((l as i64) + (1048576 as i64)) * (512 as i64)) + (116 as i64)) / (232 as i64);
+    let fx: i64 = fy + (cm_rat((a as i64) * (256 as i64), 500 as i64) as i64);
+    let fz: i64 = fy - (cm_rat((b as i64) * (256 as i64), 200 as i64) as i64);
+    crate::port::cells_drop(v, 0);
+    crate::port::cells_push(v, cm_rat((cv_lab_finv(fx as i32) as i64) * (cm_wx() as i64), 16777216 as i64));
+    crate::port::cells_push(v, cv_lab_finv(fy as i32));
+    crate::port::cells_push(v, cm_rat((cv_lab_finv(fz as i32) as i64) * (cm_wz() as i64), 16777216 as i64));
+    return 0;
+}
+pub fn cm_input_xyz(xi: &mut crate::port::Cells, c: &mut crate::port::Cells, mut v: &mut crate::port::Cells) -> i32 {
+    // The data colour `c` (its channels at 2^24) to PCS XYZ (D50) at
+    // 2^24 in `v`, relative to the media white.
+    crate::port::cells_drop(v, 0);
+    let kind: i32 = crate::port::cells_at(xi, 0);
+    if kind == 3 {
+        let mut i: i32 = 0;
+        while i < crate::port::cells_at(xi, 1) {
+            crate::port::cells_push(v, crate::port::cells_at(c, i));
+            i += 1;
+        }
+        cm_run(xi, crate::port::cells_at(xi, 3), crate::port::cells_at(xi, 4), v);
+        let pcs: i32 = crate::port::cells_at(xi, 2);
+        cm_decode(pcs, v);
+        if pcs != cm_pcs_xyz() {
+            cm_lab_xyz(crate::port::cells_at(v, 0), crate::port::cells_at(v, 1), crate::port::cells_at(v, 2), v);
+        }
+        return 0;
+    }
+    if kind == 1 {
+        let y: i32 = cm_curve16(xi, crate::port::cells_at(xi, 5), crate::port::cells_at(c, 0));
+        crate::port::cells_push(v, cm_mul(y, cm_wx()));
+        crate::port::cells_push(v, y);
+        crate::port::cells_push(v, cm_mul(y, cm_wz()));
+        return 0;
+    }
+    let c0: i32 = crate::port::cells_at(xi, 5);
+    let c1: i32 = c0 + cm_curve16_len(xi, c0);
+    let c2: i32 = c1 + cm_curve16_len(xi, c1);
+    let lr: i32 = cm_curve16(xi, c0, crate::port::cells_at(c, 0));
+    let lg: i32 = cm_curve16(xi, c1, crate::port::cells_at(c, 1));
+    let lb: i32 = cm_curve16(xi, c2, crate::port::cells_at(c, 2));
+    let m: i32 = crate::port::cells_at(xi, 6);
+    let mut row: i32 = 0;
+    while row < 3 {
+        crate::port::cells_push(v, cm_rat((((crate::port::cells_at(xi, m + (row * 3)) as i64) * (lr as i64)) + ((crate::port::cells_at(xi, (m + (row * 3)) + 1) as i64) * (lg as i64))) + ((crate::port::cells_at(xi, (m + (row * 3)) + 2) as i64) * (lb as i64)), 65536 as i64));
+        row += 1;
+    }
+    return 0;
+}
+pub(crate) fn cm_absolute_scale(xi: &mut crate::port::Cells, wx: i32, wy: i32, wz: i32, mut v: &mut crate::port::Cells) -> i32 {
+    // Absolute colorimetry: each PCS component times the source's
+    // media white over the destination's (lcms2's
+    // `ComputeAbsoluteIntent`, adaptation state one).
+    if crate::port::cells_at(xi, 9) != cm_absolute() {
+        return 0;
+    }
+    crate::port::cells_set(v, 0, cm_rat((crate::port::cells_at(v, 0) as i64) * (crate::port::cells_at(xi, 10) as i64), wx as i64));
+    crate::port::cells_set(v, 1, cm_rat((crate::port::cells_at(v, 1) as i64) * (crate::port::cells_at(xi, 11) as i64), wy as i64));
+    crate::port::cells_set(v, 2, cm_rat((crate::port::cells_at(v, 2) as i64) * (crate::port::cells_at(xi, 12) as i64), wz as i64));
+    return 0;
+}
+pub fn cm_input_srgb(xi: &mut crate::port::Cells, c: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // The data colour `c` as sRGB words (0..65535) in `out`.
+    let v: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    cm_input_xyz(xi, c, v);
+    cm_absolute_scale(xi, cm_wx(), 16777216, cm_wz(), v);
+    crate::port::cells_drop(out, 0);
+    let inv: i32 = crate::port::cells_at(xi, 7);
+    let mut ch: i32 = 0;
+    while ch < 3 {
+        let lin: i32 = cm_rat((((crate::port::cells_at(xi, inv + (ch * 3)) as i64) * (crate::port::cells_at(v, 0) as i64)) + ((crate::port::cells_at(xi, (inv + (ch * 3)) + 1) as i64) * (crate::port::cells_at(v, 1) as i64))) + ((crate::port::cells_at(xi, (inv + (ch * 3)) + 2) as i64) * (crate::port::cells_at(v, 2) as i64)), 16777216 as i64);
+        crate::port::cells_push(out, cm_lerp16(xi, crate::port::cells_at(xi, 8) + (ch * 4096), 4096, cm_word16(lin)));
+        ch += 1;
+    }
+    return 0;
+}
+pub(crate) fn cm_input_black(xi: &mut crate::port::Cells, mut b: &mut crate::port::Cells) -> i32 {
+    // lcms2's `cmsDetectBlackPoint` of the source, at 2^24: a v4
+    // table's perceptual or saturation black is the ICC's fixed one;
+    // otherwise the darkest colorant (grey and RGB nought, CMYK every
+    // ink full) through the source, as it is -- lcms2 2.19 no longer
+    // makes it neutral -- its L clipped: above 95 or below 0 nought,
+    // above 50 fifty (`BlackPointAsDarkerColorant`). A table that is
+    // not the intent's own (A2B2 missing for saturation) is an intent
+    // lcms2 says the profile does not support, and its black nought.
+    crate::port::cells_drop(b, 0);
+    if (crate::port::cells_at(xi, 0) == 3) && ((crate::port::cells_at(xi, 13) >= 4) && ((crate::port::cells_at(xi, 9) == cm_perceptual()) || (crate::port::cells_at(xi, 9) == cm_saturation()))) {
+        crate::port::cells_push(b, 56371);
+        crate::port::cells_push(b, 58269);
+        crate::port::cells_push(b, 48151);
+        return 0;
+    }
+    if (crate::port::cells_at(xi, 0) == 3) && (crate::port::cells_at(xi, 15) == 0) {
+        crate::port::cells_push(b, 0);
+        crate::port::cells_push(b, 0);
+        crate::port::cells_push(b, 0);
+        return 0;
+    }
+    let c: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let v: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    let mut ink: i32 = 0;
+    if crate::port::cells_at(xi, 1) == 4 {
+        ink = cm_one();
+    }
+    while i < 4 {
+        crate::port::cells_push(c, ink);
+        i += 1;
+    }
+    cm_input_xyz(xi, c, v);
+    let lab: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    cm_xyz_to_lab(crate::port::cells_at(v, 0), crate::port::cells_at(v, 1), crate::port::cells_at(v, 2), lab);
+    let l: i64 = crate::port::cells_at(lab, 0) as i64;
+    let unit: i64 = 16777216 as i64;
+    let mut clip: i32 = -1;
+    if l > ((95 as i64) * unit) {
+        clip = 0;
+    }
+    if l < (0 as i64) {
+        clip = 0;
+    }
+    if (l > ((50 as i64) * unit)) && (l <= ((95 as i64) * unit)) {
+        clip = 50;
+    }
+    if clip < 0 {
+        crate::port::cells_push(b, crate::port::cells_at(v, 0));
+        crate::port::cells_push(b, crate::port::cells_at(v, 1));
+        crate::port::cells_push(b, crate::port::cells_at(v, 2));
+    } else {
+        cm_lab_xyz(clip * 65536, cm_rat(crate::port::cells_at(lab, 1) as i64, 256 as i64), cm_rat(crate::port::cells_at(lab, 2) as i64, 256 as i64), b);
+    }
+    return 0;
+}
+pub fn cm_input_cmyk(xi: &mut crate::port::Cells, xo: &mut crate::port::Cells, owhite: &mut crate::port::Cells, c: &mut crate::port::Cells, mut v: &mut crate::port::Cells) -> i32 {
+    // The data colour `c` through output transform `xo`
+    // (`cm-build-intent` under the same intent) to its CMYK at 2^24
+    // in `v`; `owhite` is the output profile's media white.
+    cm_input_xyz(xi, c, v);
+    cm_absolute_scale(xi, crate::port::cells_at(owhite, 0), crate::port::cells_at(owhite, 1), crate::port::cells_at(owhite, 2), v);
+    let bpc: i32 = crate::port::cells_at(xo, 7);
+    if (bpc >= 0) && (crate::port::cells_at(xi, 9) != cm_absolute()) {
+        let bin: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let mut axis: i32 = 0;
+        cm_input_black(xi, bin);
+        while axis < 3 {
+            let mut white: i32 = 16777216;
+            let x: i32 = crate::port::cells_at(v, axis);
+            let bi: i32 = crate::port::cells_at(bin, axis);
+            let bo: i32 = crate::port::cells_at(xo, bpc + axis);
+            if axis == 0 {
+                white = cm_wx();
+            }
+            if axis == 2 {
+                white = cm_wz();
+            }
+            // X' = Bout + (X - Bin)(D50 - Bout)/(D50 - Bin).
+            crate::port::cells_set(v, axis, bo + cm_rat(((x as i64) - (bi as i64)) * ((white as i64) - (bo as i64)), (white as i64) - (bi as i64)));
+            axis += 1;
+        }
+    }
+    let pcs: i32 = crate::port::cells_at(xo, 0);
+    if pcs != cm_pcs_xyz() {
+        cm_xyz_to_lab(crate::port::cells_at(v, 0), crate::port::cells_at(v, 1), crate::port::cells_at(v, 2), v);
+    }
+    cm_encode(pcs, v);
+    cm_run(xo, crate::port::cells_at(xo, 1), crate::port::cells_at(xo, 2), v);
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(v) {
+        crate::port::cells_set(v, i, cm_clamp(crate::port::cells_at(v, i)));
+        i += 1;
+    }
+    return 0;
+}
+pub fn cm_white(p: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // Profile `p`'s media white point at 2^24, three cells.
+    crate::port::cells_drop(out, 0);
+    return cm_white_of(p, out);
+}
 pub(crate) fn cm_fold_q24(acc: i32, v: &mut crate::port::Cells) -> i32 {
     // `acc` with every value of `v` folded in, in the engine's
     // usual `* 31 +` hash.
@@ -1101,6 +1744,61 @@ pub(crate) fn cm_fold_q24(acc: i32, v: &mut crate::port::Cells) -> i32 {
         fi += 1;
     }
     return a;
+}
+pub fn probe_input(b: &[u8]) -> i32 {
+    // D1405, through the identity gate: profile `b` read as an INPUT
+    // profile under each of the four intents, 64 pseudo-random colours
+    // of its channels to sRGB words; and, for a profile with a B2A
+    // table, the same colours through it as an output intent (with
+    // lcms2's black point compensation where it is forced) -- so four
+    // languages agree on the curves, their reversal, the inverse
+    // matrix and the black points.
+    let p: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut acc: i32 = 7027;
+    let mut pi: i32 = 0;
+    while pi < crate::port::blob_len(b) {
+        crate::port::cells_push(p, crate::port::blob_u8(b, pi));
+        pi += 1;
+    }
+    let mut intent: i32 = 0;
+    while intent < 4 {
+        let xi: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let xo: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let white: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let c: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let v: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let st: i32 = cm_build_input(p, intent, xi);
+        let mut ost: i32 = -1;
+        let mut s: i32 = 4321 + intent;
+        let mut n: i32 = 0;
+        acc = (acc * 31) + (st + 1);
+        if st == cm_ok() {
+            let mut oi: i32 = intent;
+            if oi == cm_absolute() {
+                oi = cm_relative();
+            }
+            ost = cm_build_intent(p, oi, xo);
+            cm_white(p, white);
+            while n < 64 {
+                crate::port::cells_drop(c, 0);
+                let mut ch: i32 = 0;
+                while ch < 4 {
+                    s = ((s * 1237) + 4321) % 65521;
+                    crate::port::cells_push(c, (s % 257) * 65281);
+                    ch += 1;
+                }
+                cm_input_srgb(xi, c, v);
+                acc = cm_fold_q24(acc, v);
+                if ost == cm_ok() {
+                    cm_input_cmyk(xi, xo, white, c, v);
+                    acc = cm_fold_q24(acc, v);
+                }
+                n += 1;
+            }
+        }
+        intent += 1;
+    }
+    return acc;
 }
 pub fn probe(b: &[u8]) -> i32 {
     // Through the identity gate: a transform built from the profile

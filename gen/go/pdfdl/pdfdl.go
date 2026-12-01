@@ -13,6 +13,7 @@ import (
 	"nome/cmap"
 	"nome/cms"
 	"nome/cmyk"
+	"nome/colorprofile"
 	"nome/colourwords"
 	"nome/conform"
 	"nome/cryptwords"
@@ -155,18 +156,218 @@ func pdRgb(out *port.Cells, word int32) int32 {
 	return pdColour(out, word, 0)
 }
 
-func pdInk(out *port.Cells, space int32, word int32, stroke int32, xform *port.Cells) int32 {
+func PdIccStride() int32 {
+	return 12
+}
+
+func pdRegion(xform *port.Cells) int32 {
 	xformV := xform.V
+	var n int32 = int32(len(xformV))
+	if n < 2 {
+		return -1
+	}
+	if xformV[n-1] != -7405 {
+		return -1
+	}
+	return xformV[n-2]
+}
+
+func pdRgb24(word int32) int32 {
+	var r int32 = word % 16777216
+	if r < 0 {
+		return r + 16777216
+	}
+	return r
+}
+
+func pdIccName(out *port.Cells, slot int32) int32 {
+	// `/ICC3`: profile slot 3's colour space resource.
+	port.CellsPush(out, 47)
+	port.CellsPush(out, 73)
+	port.CellsPush(out, 67)
+	port.CellsPush(out, 67)
+	pdfwrite.PwInt(out, slot)
+	return 0
+}
+
+func pdMille24(v int32) int32 {
+	return ((v * 125) + 1048576) / 2097152
+}
+
+func pdProfileInk(out *port.Cells, space int32, word int32, stroke int32, xform *port.Cells) int32 {
+	xformV := xform.V
+	// Colour `space` as its profile's, or -1 when it is not one here.
+	var reg int32 = pdRegion(xform)
+	var k int32 = space - colorprofile.CpSpaceBase()
+	if reg < 0 {
+		return -1
+	}
+	if k >= xformV[reg] {
+		return -1
+	}
+	var e int32 = (reg + 1) + (k * PdIccStride())
+	if xformV[e+2] != pdRgb24(word) {
+		return -1
+	}
+	if cms.CmConverting(xform) == 1 {
+		return cmyk.CyWrite(out, xformV[e+7], xformV[e+8], xformV[e+9], xformV[e+10], stroke)
+	}
+	pdIccName(out, xformV[e])
+	port.CellsPush(out, 32)
+	if stroke == 1 {
+		port.CellsPush(out, 67)
+		port.CellsPush(out, 83)
+	} else {
+		port.CellsPush(out, 99)
+		port.CellsPush(out, 115)
+	}
+	port.CellsPush(out, 32)
+	var i int32 = 0
+	for i < xformV[e+1] {
+		cmyk.CyWriteMille(out, pdMille24(xformV[(e+3)+i]))
+		port.CellsPush(out, 32)
+		i += 1
+	}
+	if stroke == 1 {
+		port.CellsPush(out, 83)
+		port.CellsPush(out, 67)
+		port.CellsPush(out, 78)
+	} else {
+		port.CellsPush(out, 115)
+		port.CellsPush(out, 99)
+		port.CellsPush(out, 110)
+	}
+	port.CellsPush(out, 10)
+	return 0
+}
+
+func pdSameBytes(t *port.Cells, at int32, b *port.Cells) int32 {
+	tV := t.V
+	bV := b.V
+	// Are the profile bytes whose length cell is `t[at]` the bytes `b`?
+	if tV[at] != int32(len(bV)) {
+		return 0
+	}
+	var i int32 = 0
+	for i < int32(len(bV)) {
+		if tV[(at+1)+i] != bV[i] {
+			return 0
+		}
+		i += 1
+	}
+	return 1
+}
+
+func pdProfileRegion(job *port.Cells, profs *port.Cells, xform *port.Cells) int32 {
+	profsV := profs.V
+	// The profile colours' region at the end of `xform` (see above).
+	var converting int32 = cms.CmConverting(xform)
+	var count int32 = 0
+	if converting == 0 {
+		port.CellsPush(xform, -1)
+	}
+	for colorprofile.CpColourAt(profs, count) >= 0 {
+		count += 1
+	}
+	var start int32 = port.CellsLen(xform)
+	var k int32 = 0
+	port.CellsPush(xform, count)
+	for k < count {
+		var rec int32 = colorprofile.CpColourAt(profs, k)
+		var f int32 = 0
+		port.CellsPush(xform, profsV[rec+2])
+		port.CellsPush(xform, profsV[rec+3])
+		port.CellsPush(xform, profsV[rec+8])
+		for f < 4 {
+			port.CellsPush(xform, profsV[(rec+4)+f])
+			f += 1
+		}
+		f = 0
+		for f < 5 {
+			port.CellsPush(xform, 0)
+			f += 1
+		}
+		k += 1
+	}
+	if converting == 1 {
+		var intent *port.Cells = port.NewCells()
+		var white *port.Cells = port.NewCells()
+		var slot int32 = 0
+		pdfjob.JbText(job, pdfjob.JbOutputIntent(), intent)
+		cms.CmWhite(intent, white)
+		for slot < colorprofile.CpProfiles(profs) {
+			var prec int32 = colorprofile.CpProfileAt(profs, slot)
+			if colorprofile.CpStatus(profs, prec) == colorprofile.CpOk() {
+				var xi *port.Cells = port.NewCells()
+				var xo *port.Cells = port.NewCells()
+				var xa int32 = colorprofile.CpXiAt(profs, prec)
+				var sat int32 = colorprofile.CpSrcAt(profs, prec)
+				var same int32 = pdSameBytes(profs, sat, intent)
+				var oi int32 = colorprofile.CpIntent(profs, prec)
+				var i int32 = 0
+				for i < profsV[xa] {
+					port.CellsPush(xi, profsV[(xa+1)+i])
+					i += 1
+				}
+				if oi == cms.CmAbsolute() {
+					oi = cms.CmRelative()
+				}
+				cms.CmBuildIntent(intent, oi, xo)
+				k = 0
+				for k < count {
+					var e int32 = (start + 1) + (k * PdIccStride())
+					if port.CellsAt(xform, e) == slot {
+						var c *port.Cells = port.NewCells()
+						var v *port.Cells = port.NewCells()
+						var j int32 = 0
+						for j < 4 {
+							port.CellsPush(c, port.CellsAt(xform, (e+3)+j))
+							j += 1
+						}
+						if (same == 1) && (port.CellsAt(xform, e+1) == 4) {
+							j = 0
+						} else {
+							cms.CmInputCmyk(xi, xo, white, c, v)
+							port.CellsDrop(c, 0)
+							j = 0
+							for j < 4 {
+								port.CellsPush(c, port.CellsAt(v, j))
+								j += 1
+							}
+						}
+						j = 0
+						for j < 4 {
+							port.CellsSet(xform, (e+7)+j, pdMille24(port.CellsAt(c, j)))
+							j += 1
+						}
+					}
+					k += 1
+				}
+			}
+			slot += 1
+		}
+	}
+	port.CellsPush(xform, start)
+	port.CellsPush(xform, -7405)
+	return 0
+}
+
+func pdInk(out *port.Cells, space int32, word int32, stroke int32, xform *port.Cells) int32 {
 	// B13: a command's colour in the space it names. A device-cmyk()
 	// ink (`nome.cmyk`) is `c m y k k` whatever the job; an sRGB word
 	// is converted to the output intent's CMYK when the job converts
 	// (`xform` holds `nome.cms`'s transform) and is `rg` otherwise -- the
 	// bytes every earlier release wrote. The alpha is the word's either
-	// way (`pd-translucent-open`).
+	// way (`pd-translucent-open`). D1405: a profile colour first.
+	if (space >= colorprofile.CpSpaceBase()) && (space < cmyk.CyBase()) {
+		if pdProfileInk(out, space, word, stroke, xform) >= 0 {
+			return 0
+		}
+	}
 	if cmyk.CyIs(space) == 1 {
 		return cmyk.CyWriteSpace(out, space, stroke)
 	}
-	if int32(len(xformV)) > 0 {
+	if cms.CmConverting(xform) == 1 {
 		var k *port.Cells = port.NewCells()
 		cms.CmWord(xform, word, k)
 		return cmyk.CyWrite(out, port.CellsAt(k, 0), port.CellsAt(k, 1), port.CellsAt(k, 2), port.CellsAt(k, 3), stroke)
@@ -2215,6 +2416,103 @@ func pdBlendResources(out *port.Cells, forms *port.Cells) int32 {
 	return 0
 }
 
+func pdIccCount(alphas *port.Cells) int32 {
+	alphasV := alphas.V
+	var n int32 = int32(len(alphasV))
+	if n < 2 {
+		return 0
+	}
+	if alphasV[n-1] != -7406 {
+		return 0
+	}
+	return alphasV[n-2]
+}
+
+func pdStateCount(alphas *port.Cells) int32 {
+	alphasV := alphas.V
+	var n int32 = int32(len(alphasV))
+	if n < 2 {
+		return n
+	}
+	if alphasV[n-1] != -7406 {
+		return n
+	}
+	return (n - alphasV[n-2]) - 2
+}
+
+func pdColourSpaces(out *port.Cells, alphas *port.Cells, reg int32) int32 {
+	alphasV := alphas.V
+	// `/ColorSpace << /ICC0 [/ICCBased 12 0 R] ... >>`, with the marks'
+	// registration colour (`ip-write-registration`'s entry) in the same
+	// dictionary when `reg` is 1 -- a key may appear once.
+	var p int32 = pdIccCount(alphas)
+	var base int32 = pdStateCount(alphas)
+	var any int32 = 0
+	var s int32 = 0
+	for s < p {
+		if alphasV[base+s] >= 0 {
+			any = 1
+		}
+		s += 1
+	}
+	if any == 0 {
+		if reg == 1 {
+			sheetplan.IpWriteRegistration(out)
+		}
+		return 0
+	}
+	port.CellsPush(out, 47)
+	port.CellsPush(out, 67)
+	port.CellsPush(out, 111)
+	port.CellsPush(out, 108)
+	port.CellsPush(out, 111)
+	port.CellsPush(out, 114)
+	port.CellsPush(out, 83)
+	port.CellsPush(out, 112)
+	port.CellsPush(out, 97)
+	port.CellsPush(out, 99)
+	port.CellsPush(out, 101)
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwDictOpen(out)
+	pdfwrite.PwSpace(out)
+	s = 0
+	for s < p {
+		if alphasV[base+s] >= 0 {
+			pdIccName(out, s)
+			pdfwrite.PwSpace(out)
+			pdfwrite.PwArrayOpen(out)
+			port.CellsPush(out, 47)
+			port.CellsPush(out, 73)
+			port.CellsPush(out, 67)
+			port.CellsPush(out, 67)
+			port.CellsPush(out, 66)
+			port.CellsPush(out, 97)
+			port.CellsPush(out, 115)
+			port.CellsPush(out, 101)
+			port.CellsPush(out, 100)
+			pdfwrite.PwSpace(out)
+			pdfwrite.PwRef(out, alphasV[base+s])
+			pdfwrite.PwArrayClose(out)
+			pdfwrite.PwSpace(out)
+		}
+		s += 1
+	}
+	if reg == 1 {
+		var r *port.Cells = port.NewCells()
+		var i int32 = 15
+		sheetplan.IpWriteRegistration(r)
+		// Its `/All [...]` entry, without the `/ColorSpace << ` and
+		// ` >> ` around it.
+		for i < (port.CellsLen(r) - 3) {
+			port.CellsPush(out, port.CellsAt(r, i))
+			i += 1
+		}
+	}
+	pdfwrite.PwDictClose(out)
+	pdfwrite.PwSpace(out)
+	return 1
+}
+
 func pdResourcesReg(out *port.Cells, fonts *port.Cells, alphas *port.Cells, xobjects *port.Cells, patterns *port.Cells, pobjs *port.Cells, page int32, forms *port.Cells, ffirst int32, reg int32) int32 {
 	fontsV := fonts.V
 	alphasV := alphas.V
@@ -2238,7 +2536,7 @@ func pdResourcesReg(out *port.Cells, fonts *port.Cells, alphas *port.Cells, xobj
 	// it does not use costs a few bytes, and one that fails to declare a
 	// state it does use is a page a reader refuses. The per-page set is an
 	// optimisation with a walk behind it and is not taken.
-	var states int32 = int32(len(alphasV))
+	var states int32 = pdStateCount(alphas)
 	var faces int32 = int32(len(fontsV))
 	var pictures int32 = port.CellsLen(xobjects) / 2
 	var tiles int32 = pdPagePatterns(patterns, page)
@@ -2355,10 +2653,9 @@ func pdResourcesReg(out *port.Cells, fonts *port.Cells, alphas *port.Cells, xobj
 		pdfwrite.PwDictClose(out)
 		pdfwrite.PwSpace(out)
 	}
-	// B13: a side with printer's marks names their registration colour.
-	if reg == 1 {
-		sheetplan.IpWriteRegistration(out)
-	}
+	// B13: a side with printer's marks names their registration colour;
+	// D1405: a document's profile colours name their profiles.
+	pdColourSpaces(out, alphas, reg)
 	pdfwrite.PwDictClose(out)
 	pdfwrite.PwSpace(out)
 	return 1
@@ -2445,10 +2742,9 @@ func pdNGroup(out *port.Cells) int32 {
 }
 
 func pdGroupCs(out *port.Cells, xform *port.Cells) int32 {
-	xformV := xform.V
 	// `ps-group`'s isolated group, its blending space `/DeviceRGB` --
 	// or, converting (B13), `/DeviceCMYK`: the space its content now is.
-	if int32(len(xformV)) == 0 {
+	if cms.CmConverting(xform) == 0 {
 		return pdfsvgstate.PsGroup(out)
 	}
 	var g *port.Cells = port.NewCells()
@@ -2954,32 +3250,39 @@ func PdTransform(job *port.Cells, xform *port.Cells) int32 {
 	// not. A job that converts without a profile, or with one nome
 	// cannot convert to, is refused by name -- printing RGB as if it
 	// were the press's CMYK would be the silent repair SPEC 2.3 forbids.
+	// D1405: and a document's profile colours after it
+	// (`pd-profile-region`), when it has any.
 	port.CellsDrop(xform, 0)
-	if pdfjob.JbConverting(job) == 0 {
-		return 0
-	}
-	if pdfjob.JbHasIntent(job) == 0 {
-		if pdfjob.JbPdfx(job) > 0 {
-			panic("pdfx-needs-output-intent: PDF/X needs Config.OutputIntent, the press's ICC profile")
+	if pdfjob.JbConverting(job) == 1 {
+		if pdfjob.JbHasIntent(job) == 0 {
+			if pdfjob.JbPdfx(job) > 0 {
+				panic("pdfx-needs-output-intent: PDF/X needs Config.OutputIntent, the press's ICC profile")
+			}
+			panic("color-conversion-needs-output-intent: cmyk conversion needs Config.OutputIntent, the press's ICC profile")
 		}
-		panic("color-conversion-needs-output-intent: cmyk conversion needs Config.OutputIntent, the press's ICC profile")
+		var profile *port.Cells = port.NewCells()
+		pdfjob.JbText(job, pdfjob.JbOutputIntent(), profile)
+		var st int32 = cms.CmBuildIntent(profile, pdfjob.JbIntentOf(job), xform)
+		if st == cms.CmNotIcc() {
+			panic("output-intent-not-icc: the output intent is not an ICC profile")
+		}
+		if st == cms.CmNotCmyk() {
+			panic("output-intent-not-cmyk: the output intent's data colour space is not CMYK")
+		}
+		if st == cms.CmNoTable() {
+			panic("output-intent-no-b2a: the output intent has no B2A0 or B2A1 table")
+		}
+		if st != cms.CmOk() {
+			panic("output-intent-unsupported: the output intent's B2A table is not mft1, mft2 or mBA")
+		}
 	}
-	var profile *port.Cells = port.NewCells()
-	pdfjob.JbText(job, pdfjob.JbOutputIntent(), profile)
-	var st int32 = cms.CmBuildIntent(profile, pdfjob.JbIntentOf(job), xform)
-	if st == cms.CmNotIcc() {
-		panic("output-intent-not-icc: the output intent is not an ICC profile")
+	var profs *port.Cells = port.NewCells()
+	if pdfjob.JbProfileTable(job, profs) == 1 {
+		if colorprofile.CpColourAt(profs, 0) >= 0 {
+			pdProfileRegion(job, profs, xform)
+		}
 	}
-	if st == cms.CmNotCmyk() {
-		panic("output-intent-not-cmyk: the output intent's data colour space is not CMYK")
-	}
-	if st == cms.CmNoTable() {
-		panic("output-intent-no-b2a: the output intent has no B2A0 or B2A1 table")
-	}
-	if st != cms.CmOk() {
-		panic("output-intent-unsupported: the output intent's B2A table is not mft1, mft2 or mBA")
-	}
-	return 1
+	return cms.CmConverting(xform)
 }
 
 func pdXClassic(job *port.Cells) int32 {
@@ -4350,6 +4653,124 @@ func pdImposedPages(streams *port.Cells, index *port.Cells, sizes *port.Cells, f
 	return pdPagesOf(physical, pi, sheets, port.NewCells(), port.NewCells(), pageobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, port.NewCells(), port.NewCells(), port.NewCells(), -1, annots, abytes, marks, mbytes, port.NewCells(), metadata, meta, preferences, mapping, port.NewCells(), job, pboxes, 1)
 }
 
+func pdProfileObjects(job *port.Cells, xform *port.Cells, alphas *port.Cells, states *port.Cells, out *port.Cells, xref *port.Cells, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells) int32 {
+	alphasV := alphas.V
+	// `alphas` into `states`, and -- when the document has profile
+	// colours and the job does not convert them -- each used
+	// profile's `/ICCBased` stream (ISO 32000-1 8.6.5.5: `/N` the
+	// profile's channels, `/Alternate` the device space of as many) and
+	// the trailer `pd-colour-spaces` reads. PDF/A-1 is PDF 1.4, whose
+	// ICCBased spaces are ICC.1:1998-09 profiles: a v4 one is refused
+	// by name rather than written (SPEC 2.3).
+	var i int32 = 0
+	var profs *port.Cells = port.NewCells()
+	for i < int32(len(alphasV)) {
+		port.CellsPush(states, alphasV[i])
+		i += 1
+	}
+	if cms.CmConverting(xform) == 1 {
+		return 0
+	}
+	if pdfjob.JbProfileTable(job, profs) == 0 {
+		return 0
+	}
+	if colorprofile.CpColourAt(profs, 0) < 0 {
+		return 0
+	}
+	var p int32 = colorprofile.CpProfiles(profs)
+	var slot int32 = 0
+	for slot < p {
+		var prec int32 = colorprofile.CpProfileAt(profs, slot)
+		var used int32 = 0
+		var k int32 = 0
+		for colorprofile.CpColourAt(profs, k) >= 0 {
+			var crec int32 = colorprofile.CpColourAt(profs, k)
+			if port.CellsAt(profs, crec+2) == slot {
+				used = 1
+			}
+			k += 1
+		}
+		if (used == 1) && (colorprofile.CpStatus(profs, prec) == colorprofile.CpOk()) {
+			var icc *port.Cells = port.NewCells()
+			var sa int32 = colorprofile.CpSrcAt(profs, prec)
+			var n int32 = colorprofile.CpChannels(profs, prec)
+			var j int32 = 0
+			if (pdPdfa1() == 1) && (colorprofile.CpVersion(profs, prec) >= 4) {
+				panic("pdfa-1-icc-v4: PDF/A-1 carries ICC.1:1998-09 profiles, and a @color-profile is version 4")
+			}
+			for j < port.CellsAt(profs, sa) {
+				port.CellsPush(icc, port.CellsAt(profs, (sa+1)+j))
+				j += 1
+			}
+			deflate.DzZlib(icc, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
+			var obj int32 = pdfwrite.PwOpen(out, xref)
+			// `<< /N 3 /Alternate /DeviceRGB /Length `
+			pdfwrite.PwDictOpen(out)
+			pdfwrite.PwSpace(out)
+			port.CellsPush(out, 47)
+			port.CellsPush(out, 78)
+			pdfwrite.PwSpace(out)
+			pdfwrite.PwInt(out, n)
+			pdfwrite.PwSpace(out)
+			port.CellsPush(out, 47)
+			port.CellsPush(out, 65)
+			port.CellsPush(out, 108)
+			port.CellsPush(out, 116)
+			port.CellsPush(out, 101)
+			port.CellsPush(out, 114)
+			port.CellsPush(out, 110)
+			port.CellsPush(out, 97)
+			port.CellsPush(out, 116)
+			port.CellsPush(out, 101)
+			pdfwrite.PwSpace(out)
+			port.CellsPush(out, 47)
+			port.CellsPush(out, 68)
+			port.CellsPush(out, 101)
+			port.CellsPush(out, 118)
+			port.CellsPush(out, 105)
+			port.CellsPush(out, 99)
+			port.CellsPush(out, 101)
+			if n == 1 {
+				port.CellsPush(out, 71)
+				port.CellsPush(out, 114)
+				port.CellsPush(out, 97)
+				port.CellsPush(out, 121)
+			}
+			if n == 3 {
+				port.CellsPush(out, 82)
+				port.CellsPush(out, 71)
+				port.CellsPush(out, 66)
+			}
+			if n == 4 {
+				port.CellsPush(out, 67)
+				port.CellsPush(out, 77)
+				port.CellsPush(out, 89)
+				port.CellsPush(out, 75)
+			}
+			pdfwrite.PwSpace(out)
+			port.CellsPush(out, 47)
+			port.CellsPush(out, 76)
+			port.CellsPush(out, 101)
+			port.CellsPush(out, 110)
+			port.CellsPush(out, 103)
+			port.CellsPush(out, 116)
+			port.CellsPush(out, 104)
+			pdfwrite.PwSpace(out)
+			pdfwrite.PwInt(out, port.CellsLen(zout))
+			profilewords.PxWrite(out, profilewords.PxFilter())
+			pdfwrite.PwStream(out, zout)
+			pdfwrite.PwClose(out)
+			port.CellsPush(states, obj)
+		} else {
+			port.CellsPush(states, -1)
+		}
+		slot += 1
+	}
+	port.CellsPush(states, p)
+	port.CellsPush(states, -7406)
+	return 0
+}
+
 func pdProfileBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, xobjects *port.Cells, buf *port.Cells, pbuf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, gbytes *port.Cells, annots *port.Cells, abytes *port.Cells, marks *port.Cells, mbytes *port.Cells, tags *port.Cells, metadata int32, meta *port.Cells, preferences *port.Cells, fields *port.Cells, job *port.Cells, psheet *port.Cells) int32 {
 	imagesV := images.V
 	patternsV := patterns.V
@@ -4366,6 +4787,7 @@ func pdProfileBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fo
 	var n int32 = PdPages(index)
 	var xform *port.Cells = port.NewCells()
 	var xrgb int32 = -1
+	var states *port.Cells = port.NewCells()
 	if n <= 0 {
 		return -1
 	}
@@ -4377,6 +4799,7 @@ func pdProfileBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fo
 	// B13: the vector pictures' colour is converted as the pages' was,
 	// and under PDF/X-3 and -4 an RGB picture is the pinned sRGB profile's.
 	PdTransform(job, xform)
+	pdProfileObjects(job, xform, alphas, states, out, xref, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
 	if (pdfjob.JbPdfx(job) >= 3) && (int32(len(imagesV)) > 0) {
 		var icc *port.Cells = port.NewCells()
 		var ii int32 = 0
@@ -4455,7 +4878,7 @@ func pdProfileBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fo
 	var ffirst int32 = -1
 	var gk int32 = 0
 	for gk < groups {
-		var fobj int32 = pdFormObject(forms, gk, gbytes, sizes, fonts, alphas, xobjects, patterns, pobjs, ffirst, flate, buf, out, xref, zout, ztmp, zst, zhead, zprev, zbest, ztoks, tags, xform)
+		var fobj int32 = pdFormObject(forms, gk, gbytes, sizes, fonts, states, xobjects, patterns, pobjs, ffirst, flate, buf, out, xref, zout, ztmp, zst, zhead, zprev, zbest, ztoks, tags, xform)
 		if ffirst < 0 {
 			ffirst = fobj
 		}
@@ -4467,7 +4890,7 @@ func pdProfileBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fo
 		panic("imposition-tagged-pdf")
 	}
 	if (settings.SkOf(settings.SkUp()) > 1) || (pdfjob.JbSheetOf(job, 0) > 0) {
-		return pdImposedPages(streams, index, sizes, fonts, alphas, xobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes, metadata, meta, preferences, job, psheet)
+		return pdImposedPages(streams, index, sizes, fonts, states, xobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes, metadata, meta, preferences, job, psheet)
 	}
 	// P6.6: ONE-UP, A SHEETED PAGE'S CONTENT SITS IN PAST ITS BLEED AND
 	// BAND (`ip-sheet-open`), so its links and destinations move with
@@ -4508,7 +4931,7 @@ func pdProfileBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fo
 		port.CellsDrop(mapping, 0)
 		port.CellsDrop(pboxes, 0)
 	}
-	return pdPagesOf(streams, index, sizes, fonts, alphas, xobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes, tags, metadata, meta, preferences, mapping, fields, job, pboxes, 0)
+	return pdPagesOf(streams, index, sizes, fonts, states, xobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes, tags, metadata, meta, preferences, mapping, fields, job, pboxes, 0)
 }
 
 func PdTaggedBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, xobjects *port.Cells, buf *port.Cells, pbuf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, gbytes *port.Cells, annots *port.Cells, abytes *port.Cells, marks *port.Cells, mbytes *port.Cells, tags *port.Cells) int32 {

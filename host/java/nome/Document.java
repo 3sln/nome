@@ -112,6 +112,9 @@ public final class Document {
     private byte[] utText = new byte[0];
     private final nome.Port.Cells utRows = nome.Port.newCells();
     private final nome.Port.Cells utSeen = nome.Port.newCells();
+    /// D1405: the `@color-profile` table (`nome.colorprofile`), filled by
+    /// `resolve` and read by the computed-text table and the PDF writer.
+    private final nome.Port.Cells profiles = nome.Port.newCells();
     /// Every declaration's text, kept as each sheet is handed in
     /// (`cw-sheet-texts`, D1106) -- what `nome.substitute` reads.
     private final nome.Port.Bytes cdt = nome.Port.newBytes();
@@ -422,7 +425,7 @@ public final class Document {
         byte[] base=utf8(baseURL());
         java.util.List<byte[]> raw=new java.util.ArrayList<>();
         nome.Image im=null; nome.Face face=null; nome.Resources.Outcome fetched=null;
-        nome.Resolveloop.rsBegin(st); deferredCount=0;
+        nome.Resolveloop.rsBegin(st); deferredCount=0; nome.Port.cellsDrop(profiles,0);
         try {
         while (true) {
             int cmd=nome.Resolveloop.rsNext(st,sheets.size(),rows,names,pending,url);
@@ -434,7 +437,7 @@ public final class Document {
                 nome.Resolveloop.rsPseudos(st,sh.rules,sh.sels);
                 nome.Resolveloop.rsSheetInput(st,cache,cached,base,utf8(sh.href),utf8(sh.base),sh.loaded?1:0,sh.scanned?1:0,sh.layer,url);
                 continue;
-            } else if (cmd==nome.Resolveloop.rsFetchSheet() || cmd==nome.Resolveloop.rsFetchImage() || cmd==nome.Resolveloop.rsFetchObject() || cmd==nome.Resolveloop.rsFetchFace()) {
+            } else if (cmd==nome.Resolveloop.rsFetchSheet() || cmd==nome.Resolveloop.rsFetchImage() || cmd==nome.Resolveloop.rsFetchObject() || cmd==nome.Resolveloop.rsFetchFace() || cmd==nome.Resolveloop.rsFetchProfile()) {
                 fetched=res.get(u); result=fetched.kind; nome.Resolveloop.rsResourceBudget(cmd,result,fetched.bytes,limitCounters); handle=raw.size(); raw.add(fetched.bytes);
             } else if (cmd==nome.Resolveloop.rsBuildSheet()) {
                 nome.StyleSheet sh=sheets.get(i); sh.src=fetched.bytes; sh.url=u;
@@ -505,6 +508,12 @@ public final class Document {
             } else if (cmd==nome.Resolveloop.rsAppendFace()) {
                 int b=i*nome.Resolveloop.rsFaceStride(); nome.Face f=new nome.Face(); f.sfnt=face.sfnt; f.kind=face.kind; f.unitsPerEm=face.unitsPerEm;
                 f.family=rsField(names,rows,b+1); f.descr=rsField(names,rows,b+3); faces.add(f);
+            } else if (cmd==nome.Resolveloop.rsPlanProfiles()) {
+                nome.StyleSheet sh=sheets.get(i); nome.Resolveloop.rsProfilePlan(st,sh.src==null?new byte[0]:sh.src,sh.toks,sh.rules,sh.decls,utf8(sh.url),base,cdt,rows,names);
+            } else if (cmd==nome.Resolveloop.rsStoreProfile()) {
+                nome.Colorprofile.cpAdd(profiles,rows,names,i,fetched.bytes,0);
+                nome.Port.bytesDrop(utb, 0); utText = new byte[0]; nome.Port.cellsDrop(utRows, 0);
+                nome.Port.cellsDrop(utSeen, 0); nome.Port.cellsDrop(utSizes, 0); nome.Port.cellsDrop(utLens, 0);
             } else if (cmd==nome.Resolveloop.rsPendingFace()) {
                 int b=i*nome.Resolveloop.rsFaceStride(); nome.Face f=new nome.Face();
                 f.family=rsField(names,rows,b+1); f.descr=rsField(names,rows,b+3); f.url=u; f.pending=true; faces.add(f);
@@ -839,6 +848,12 @@ public final class Document {
     }
 
     void emitFile(nome.Projection p, nome.Projection.PaintInputs paint, byte[][] pictures, int bgBase, nome.Port.Cells out, nome.Port.Cells job) {
+        if (nome.Port.cellsLen(profiles) > 0) {
+            // D1405: the document's profiles ride in its own copy of the job.
+            nome.Port.Cells own = nome.Port.newCells();
+            nome.Pdfjob.jbWithProfiles(job, profiles, own);
+            job = own;
+        }
         p.emitFile(paint, pictures, bgBase, faceBlobs(), boxes, nodes, attrs, text, utText, utRows,
             baseURL().getBytes(java.nio.charset.StandardCharsets.UTF_8), linkRows, out, limitCounters, cw[8], job,
             boxKids, pgen, gcx);
@@ -1779,7 +1794,7 @@ public final class Document {
                 < nome.Dom.nodeCount(nodes)) {
             nome.Substitute.suFill(style, styleIndex, nodes, cnames, ctext, cdt,
                 cw[3], cw[4], utb, utRows, utSeen, utShare[0], utShare[1],
-                utShare[2], utShare[3]);
+                utShare[2], utShare[3], profiles);
             utText = nome.Port.bytesBlob(utb);
         }
         if (nome.Unitfaces.ufStale(utSizes, nodes, vp) != 1) {

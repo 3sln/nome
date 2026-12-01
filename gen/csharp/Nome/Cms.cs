@@ -977,6 +977,18 @@ public static class Cms {
         }
         return CmOk();
     }
+    public static int CmConverting(nome.Port.Cells x) {
+        // 1 when `x` holds an sRGB-to-CMYK transform: not empty, and not
+        // the PDF writer's profile-colour table alone, whose first cell is
+        // -1 (D1405) where a transform's is its PCS encoding.
+        if (nome.Port.CellsLen(x) == 0) {
+            return 0;
+        }
+        if (nome.Port.CellsAt(x, 0) < 0) {
+            return 0;
+        }
+        return 1;
+    }
     public static int CmBuild(nome.Port.Cells p, nome.Port.Cells x) {
         // `cm-build-intent` relative colorimetric, PDF's default intent.
         return CmBuildIntent(p, CmRelative(), x);
@@ -1092,6 +1104,637 @@ public static class Cms {
         }
         return 0;
     }
+    public static int CmAbsolute() {
+        return 3;
+    }
+    public static int CmInputHead() {
+        return 16;
+    }
+    internal static int CmWord16(int v) {
+        // lcms2's `_cmsQuickSaturateWord(v * 65535)` of `v` at 2^24:
+        // half up, clamped to a word.
+        long t = (((long) v) * ((long) 65535)) + ((long) 8388608);
+        if (t <= ((long) 0)) {
+            return 0;
+        }
+        long w = t / ((long) 16777216);
+        if (w >= ((long) 65535)) {
+            return 65535;
+        }
+        return (int) w;
+    }
+    internal static int CmFloor(long a, long b) {
+        // `a / b` rounded down, `b` positive.
+        long q = a / b;
+        if ((a < ((long) 0)) && ((q * b) != a)) {
+            return (int) (q - ((long) 1));
+        }
+        return (int) q;
+    }
+    internal static int CmLerp16(nome.Port.Cells x, int tab, int n, int w) {
+        // lcms2's `LinLerp1D`: word `w` through the `n` words at `tab`.
+        // `(h - l) * a + 0x8000 >> 16` in its unsigned arithmetic is the
+        // floor of the signed one, so a falling table interpolates alike.
+        if ((w == 65535) || (n <= 1)) {
+            return nome.Port.CellsAt(x, tab + (n - 1));
+        }
+        long v3 = ((long) (n - 1)) * ((long) w);
+        long fx = v3 + ((v3 + ((long) 32767)) / ((long) 65535));
+        int cell = (int) (fx / ((long) 65536));
+        int rest = (int) (fx % ((long) 65536));
+        int y0 = nome.Port.CellsAt(x, tab + cell);
+        int y1 = nome.Port.CellsAt(x, (tab + cell) + 1);
+        return y0 + CmFloor((((long) (y1 - y0)) * ((long) rest)) + ((long) 32768), (long) 65536);
+    }
+    internal static int CmPutCurv16(nome.Port.Cells p, int at, nome.Port.Cells x) {
+        // `cm-put-curv`, but a table kept in words (kind 4), for
+        // `cm-curve16`. Answers the bytes the tag used, or -1.
+        int from = nome.Port.CellsLen(x);
+        int used = CmPutCurv(p, at, x);
+        if (used < 0) {
+            return -1;
+        }
+        if (nome.Port.CellsAt(x, from) == 2) {
+            int n = nome.Port.CellsAt(x, from + 1);
+            int i = 0;
+            nome.Port.CellsSet(x, from, 4);
+            while (i < n) {
+                nome.Port.CellsSet(x, (from + 2) + i, CmU16(p, (at + 12) + (i * 2)));
+                i += 1;
+            }
+        }
+        return used;
+    }
+    internal static int CmCurve16Len(nome.Port.Cells x, int at) {
+        if (nome.Port.CellsAt(x, at) == 4) {
+            return 2 + nome.Port.CellsAt(x, at + 1);
+        }
+        return CmCurveLen(x, at);
+    }
+    internal static int CmCurve16(nome.Port.Cells x, int at, int v) {
+        // The curve at `at` of `v` (2^24): a word table as lcms2 reads
+        // one, anything else `cm-curve`.
+        if (nome.Port.CellsAt(x, at) == 4) {
+            int w = CmLerp16(x, at + 2, nome.Port.CellsAt(x, at + 1), CmWord16(v));
+            return CmRat(((long) w) * ((long) 16777216), (long) 65535);
+        }
+        return CmCurve(x, at, v);
+    }
+    internal static int CmSat16(long num, long den) {
+        // `_cmsQuickSaturateWord(num / den)`, `den` positive.
+        int w = CmFloor((num * ((long) 2)) + den, den * ((long) 2));
+        if (w < 0) {
+            return 0;
+        }
+        if (w > 65535) {
+            return 65535;
+        }
+        return w;
+    }
+    internal static int CmInSpan(int lo, int hi, int i) {
+        // Is `i * 65535 / 4095` within the words `lo` to `hi` (either
+        // order)? Compared exactly, over 4095.
+        long y = ((long) i) * ((long) 65535);
+        long a = ((long) lo) * ((long) 4095);
+        long b = ((long) hi) * ((long) 4095);
+        if (lo <= hi) {
+            if ((y >= a) && (y <= b)) {
+                return 1;
+            }
+        } else if ((y >= b) && (y <= a)) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int CmInterval(nome.Port.Cells t, int tab, int n, int i) {
+        // lcms2's `GetInterval` of output sample `i` in the `n` words at
+        // `tab`: an overall rising table is searched from the top, a
+        // falling one from the bottom. -1 when no segment holds it.
+        if (nome.Port.CellsAt(t, tab) < nome.Port.CellsAt(t, tab + (n - 1))) {
+            int j = n - 2;
+            while (j >= 0) {
+                if (CmInSpan(nome.Port.CellsAt(t, tab + j), nome.Port.CellsAt(t, (tab + j) + 1), i) == 1) {
+                    return j;
+                }
+                j -= 1;
+            }
+            return -1;
+        }
+        int k = 0;
+        while (k < (n - 1)) {
+            if (CmInSpan(nome.Port.CellsAt(t, tab + k), nome.Port.CellsAt(t, (tab + k) + 1), i) == 1) {
+                return k;
+            }
+            k += 1;
+        }
+        return -1;
+    }
+    internal static int CmReverse16(nome.Port.Cells t, int tab, int n, nome.Port.Cells x) {
+        // lcms2's `cmsReverseToneCurveEx(4096, curve)` of the word table
+        // at `tab`, pushed to `x`: each output sample y = i 65535/4095
+        // found in a segment (x1, x2) of the table and interpolated
+        // back to the segment's inputs (y1, y2), `y2 + (y - x2)(y2 -
+        // y1)/(x2 - x1)`, as an exact fraction over 4095 (n - 1)(x2 -
+        // x1), saturated to a word. A sample no segment holds reuses the
+        // last line, and nought before there is one, as lcms2 does.
+        int asc = 1;
+        int i = 0;
+        int last = -1;
+        if (nome.Port.CellsAt(t, tab) > nome.Port.CellsAt(t, tab + (n - 1))) {
+            asc = 0;
+        }
+        while (i < 4096) {
+            int found = CmInterval(t, tab, n, i);
+            int j = found;
+            if (j < 0) {
+                j = last;
+            }
+            if (j < 0) {
+                nome.Port.CellsPush(x, 0);
+            } else {
+                int x1 = nome.Port.CellsAt(t, tab + j);
+                int x2 = nome.Port.CellsAt(t, (tab + j) + 1);
+                if (found >= 0) {
+                    last = found;
+                }
+                if (x1 == x2) {
+                    int k = j;
+                    if (asc == 1) {
+                        k = j + 1;
+                    }
+                    nome.Port.CellsPush(x, CmSat16(((long) k) * ((long) 65535), (long) (n - 1)));
+                } else {
+                    long num = (((((long) (j + 1)) * ((long) 65535)) * ((long) 4095)) * ((long) (x2 - x1))) + (((((long) i) * ((long) 65535)) - (((long) x2) * ((long) 4095))) * ((long) 65535));
+                    long den = (((long) 4095) * ((long) (n - 1))) * ((long) (x2 - x1));
+                    if (den < ((long) 0)) {
+                        nome.Port.CellsPush(x, CmSat16(((long) 0) - num, ((long) 0) - den));
+                    } else {
+                        nome.Port.CellsPush(x, CmSat16(num, den));
+                    }
+                }
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    internal static int CmShiftDiv(long a0, long d0) {
+        // `a 2^40 / d`, rounded half away from zero, by long division in
+        // bytes -- `a` up to 2^35 and `d` up to 2^50 never leave an i64.
+        long a = a0;
+        long d = d0;
+        int neg = 0;
+        if (a < ((long) 0)) {
+            a = ((long) 0) - a;
+            neg = 1 - neg;
+        }
+        if (d < ((long) 0)) {
+            d = ((long) 0) - d;
+            neg = 1 - neg;
+        }
+        long q = a / d;
+        long r = a % d;
+        int s = 0;
+        while (s < 5) {
+            q = (q * ((long) 256)) + ((r * ((long) 256)) / d);
+            r = (r * ((long) 256)) % d;
+            s += 1;
+        }
+        if ((r * ((long) 2)) >= d) {
+            q += (long) 1;
+        }
+        if (neg == 1) {
+            return (int) (((long) 0) - q);
+        }
+        return (int) q;
+    }
+    internal static long CmMinor(nome.Port.Cells m, int at, int r0, int r1, int c0, int c1) {
+        return (((long) nome.Port.CellsAt(m, at + ((r0 * 3) + c0))) * ((long) nome.Port.CellsAt(m, at + ((r1 * 3) + c1)))) - (((long) nome.Port.CellsAt(m, at + ((r0 * 3) + c1))) * ((long) nome.Port.CellsAt(m, at + ((r1 * 3) + c0))));
+    }
+    internal static int CmPutInverse(nome.Port.Cells m, int at, nome.Port.Cells x) {
+        // The inverse of the s15Fixed16 3x3 matrix at `at` (row major),
+        // nine cells at 2^24 pushed to `x`: the adjugate over the
+        // determinant, both exact in integers, divided once. -1 for a
+        // singular one.
+        long c00 = CmMinor(m, at, 1, 2, 1, 2);
+        long c01 = ((long) 0) - CmMinor(m, at, 1, 2, 0, 2);
+        long c02 = CmMinor(m, at, 1, 2, 0, 1);
+        long det = ((((long) nome.Port.CellsAt(m, at)) * c00) + (((long) nome.Port.CellsAt(m, at + 1)) * c01)) + (((long) nome.Port.CellsAt(m, at + 2)) * c02);
+        if (det == ((long) 0)) {
+            return -1;
+        }
+        int r = 0;
+        while (r < 3) {
+            int c = 0;
+            while (c < 3) {
+                // inverse[r][c] is the cofactor of [c][r] over det.
+                int ra = 1;
+                int rb = 2;
+                int ca = 1;
+                int cb = 2;
+                if (c == 1) {
+                    ra = 0;
+                }
+                if (c == 2) {
+                    ra = 0;
+                    rb = 1;
+                }
+                if (r == 1) {
+                    ca = 0;
+                }
+                if (r == 2) {
+                    ca = 0;
+                    cb = 1;
+                }
+                long cof = CmMinor(m, at, ra, rb, ca, cb);
+                if (((r + c) % 2) == 1) {
+                    cof = ((long) 0) - cof;
+                }
+                nome.Port.CellsPush(x, CmShiftDiv(cof, det));
+                c += 1;
+            }
+            r += 1;
+        }
+        return 0;
+    }
+    internal static int CmWhiteOf(nome.Port.Cells p, nome.Port.Cells x) {
+        // lcms2's media white point: the `wtpt` tag at 2^24, but D50 for
+        // a profile without one and for a v2 display profile.
+        int w = CmTag(p, CmSig(119, 116, 112, 116));
+        int v2Display = 0;
+        if ((CmU8(p, 8) < 4) && (CmU32(p, 12) == ((long) CmSig(109, 110, 116, 114)))) {
+            v2Display = 1;
+        }
+        if ((w < 0) || (v2Display == 1)) {
+            nome.Port.CellsPush(x, CmWx());
+            nome.Port.CellsPush(x, 16777216);
+            nome.Port.CellsPush(x, CmWz());
+            return 0;
+        }
+        nome.Port.CellsPush(x, CmS15(p, w + 8) * 256);
+        nome.Port.CellsPush(x, CmS15(p, w + 12) * 256);
+        nome.Port.CellsPush(x, CmS15(p, w + 16) * 256);
+        return 0;
+    }
+    internal static int CmChannelsOf(nome.Port.Cells p) {
+        // The data colour space's channels: GRAY 1, RGB 3, CMYK 4, else 0.
+        long s = CmU32(p, 16);
+        if (s == ((long) CmSig(71, 82, 65, 89))) {
+            return 1;
+        }
+        if (s == ((long) CmSig(82, 71, 66, 32))) {
+            return 3;
+        }
+        if (s == ((long) CmSig(67, 77, 89, 75))) {
+            return 4;
+        }
+        return 0;
+    }
+    public static int CmProfileOk(nome.Port.Cells p) {
+        // `cm-ok`, or why `p` is not a profile `cm-build-input` reads.
+        if (nome.Port.CellsLen(p) < 132) {
+            return CmNotIcc();
+        }
+        if (CmU32(p, 36) != ((long) CmSig(97, 99, 115, 112))) {
+            return CmNotIcc();
+        }
+        if (CmU32(p, 0) > ((long) nome.Port.CellsLen(p))) {
+            return CmNotIcc();
+        }
+        if (CmChannelsOf(p) == 0) {
+            return CmUnsupported();
+        }
+        long pcsSig = CmU32(p, 20);
+        if ((pcsSig != ((long) CmSig(76, 97, 98, 32))) && (pcsSig != ((long) CmSig(88, 89, 90, 32)))) {
+            return CmUnsupported();
+        }
+        return CmOk();
+    }
+    public static int CmBuildInput(nome.Port.Cells p, int intent, nome.Port.Cells xi) {
+        // The transform from the data space of profile `p` (its bytes)
+        // under `intent` (0-3) to the PCS and on to sRGB, into `xi`.
+        // Answers a `cm-` status; `xi` is usable only on `cm-ok`.
+        nome.Port.CellsDrop(xi, 0);
+        int st = CmProfileOk(p);
+        if (st != CmOk()) {
+            return st;
+        }
+        int n = CmChannelsOf(p);
+        int a2b = CmTableOf(p, CmSig(65, 50, 66, 49), CmSig(65, 50, 66, 48));
+        nome.Port.Cells srgb = nome.Port.NewCells();
+        nome.Port.Cells words = nome.Port.NewCells();
+        if (intent == CmPerceptual()) {
+            a2b = CmTag(p, CmSig(65, 50, 66, 48));
+        }
+        if (intent == CmSaturation()) {
+            a2b = CmTableOf(p, CmSig(65, 50, 66, 50), CmSig(65, 50, 66, 48));
+        }
+        int k = 0;
+        while (k < CmInputHead()) {
+            nome.Port.CellsPush(xi, -1);
+            k += 1;
+        }
+        nome.Port.CellsSet(xi, 1, n);
+        nome.Port.CellsSet(xi, 9, intent);
+        nome.Port.CellsSet(xi, 13, CmU8(p, 8));
+        nome.Port.CellsSet(xi, 14, 0);
+        nome.Port.CellsSet(xi, 15, 0);
+        int own = CmSig(65, 50, 66, 49);
+        if (intent == CmPerceptual()) {
+            own = CmSig(65, 50, 66, 48);
+        }
+        if (intent == CmSaturation()) {
+            own = CmSig(65, 50, 66, 50);
+        }
+        if (CmTag(p, own) >= 0) {
+            nome.Port.CellsSet(xi, 15, 1);
+        }
+        if ((CmU8(p, 8) < 4) && (CmU32(p, 12) == ((long) CmSig(109, 110, 116, 114)))) {
+            nome.Port.CellsSet(xi, 14, 1);
+        }
+        nome.Port.CellsSet(xi, 10, nome.Port.CellsLen(xi));
+        CmWhiteOf(p, xi);
+        int wat = nome.Port.CellsAt(xi, 10);
+        nome.Port.CellsSet(xi, 10, nome.Port.CellsAt(xi, wat));
+        nome.Port.CellsSet(xi, 11, nome.Port.CellsAt(xi, wat + 1));
+        nome.Port.CellsSet(xi, 12, nome.Port.CellsAt(xi, wat + 2));
+        if (a2b >= 0) {
+            nome.Port.CellsSet(xi, 0, 3);
+            nome.Port.CellsSet(xi, 2, CmPcsOf(p, a2b));
+            nome.Port.CellsSet(xi, 3, nome.Port.CellsLen(xi));
+            if (CmPutTable(p, a2b, 1, xi) < 0) {
+                return CmUnsupported();
+            }
+            nome.Port.CellsSet(xi, 4, nome.Port.CellsLen(xi));
+            // The table's channel count is the data space's.
+            if (CmU8(p, a2b + 8) != n) {
+                return CmUnsupported();
+            }
+        } else if (n == 1) {
+            int kt = CmTag(p, CmSig(107, 84, 82, 67));
+            if (kt < 0) {
+                return CmNoTable();
+            }
+            nome.Port.CellsSet(xi, 0, 1);
+            nome.Port.CellsSet(xi, 5, nome.Port.CellsLen(xi));
+            if (CmPutCurv16(p, kt, xi) < 0) {
+                return CmUnsupported();
+            }
+        } else if (n == 3) {
+            int r = CmTag(p, CmSig(114, 84, 82, 67));
+            int g = CmTag(p, CmSig(103, 84, 82, 67));
+            int b = CmTag(p, CmSig(98, 84, 82, 67));
+            int rx = CmTag(p, CmSig(114, 88, 89, 90));
+            int gx = CmTag(p, CmSig(103, 88, 89, 90));
+            int bx = CmTag(p, CmSig(98, 88, 89, 90));
+            if ((r < 0) || ((g < 0) || ((b < 0) || ((rx < 0) || ((gx < 0) || (bx < 0)))))) {
+                return CmNoTable();
+            }
+            nome.Port.CellsSet(xi, 0, 2);
+            nome.Port.CellsSet(xi, 5, nome.Port.CellsLen(xi));
+            if (CmPutCurv16(p, r, xi) < 0) {
+                return CmUnsupported();
+            }
+            if (CmPutCurv16(p, g, xi) < 0) {
+                return CmUnsupported();
+            }
+            if (CmPutCurv16(p, b, xi) < 0) {
+                return CmUnsupported();
+            }
+            nome.Port.CellsSet(xi, 6, nome.Port.CellsLen(xi));
+            int row = 0;
+            while (row < 3) {
+                nome.Port.CellsPush(xi, CmS15(p, (rx + 8) + (row * 4)));
+                nome.Port.CellsPush(xi, CmS15(p, (gx + 8) + (row * 4)));
+                nome.Port.CellsPush(xi, CmS15(p, (bx + 8) + (row * 4)));
+                row += 1;
+            }
+        } else {
+            return CmNoTable();
+        }
+        // The destination: sRGB2014's colorants inverted and its curves
+        // reversed.
+        CmSrgb(srgb);
+        int sm = nome.Port.CellsLen(words);
+        int srx = CmTag(srgb, CmSig(114, 88, 89, 90));
+        int sgx = CmTag(srgb, CmSig(103, 88, 89, 90));
+        int sbx = CmTag(srgb, CmSig(98, 88, 89, 90));
+        int srow = 0;
+        while (srow < 3) {
+            nome.Port.CellsPush(words, CmS15(srgb, (srx + 8) + (srow * 4)));
+            nome.Port.CellsPush(words, CmS15(srgb, (sgx + 8) + (srow * 4)));
+            nome.Port.CellsPush(words, CmS15(srgb, (sbx + 8) + (srow * 4)));
+            srow += 1;
+        }
+        nome.Port.CellsSet(xi, 7, nome.Port.CellsLen(xi));
+        if (CmPutInverse(words, sm, xi) < 0) {
+            return CmUnsupported();
+        }
+        nome.Port.CellsSet(xi, 8, nome.Port.CellsLen(xi));
+        int ch = 0;
+        while (ch < 3) {
+            int tag = CmSig(98, 84, 82, 67);
+            int from = nome.Port.CellsLen(words);
+            if (ch == 0) {
+                tag = CmSig(114, 84, 82, 67);
+            }
+            if (ch == 1) {
+                tag = CmSig(103, 84, 82, 67);
+            }
+            int tat = CmTag(srgb, tag);
+            if (CmPutCurv16(srgb, tat, words) < 0) {
+                return CmUnsupported();
+            }
+            if (nome.Port.CellsAt(words, from) != 4) {
+                return CmUnsupported();
+            }
+            CmReverse16(words, from + 2, nome.Port.CellsAt(words, from + 1), xi);
+            ch += 1;
+        }
+        return CmOk();
+    }
+    public static int CmInputChannels(nome.Port.Cells xi) {
+        return nome.Port.CellsAt(xi, 1);
+    }
+    internal static int CmLabXyz(int l, int a, int b, nome.Port.Cells v) {
+        // Lab, each at 65536 a unit (`cm-decode`), to XYZ (D50) at 2^24.
+        long fy = (((((long) l) + ((long) 1048576)) * ((long) 512)) + ((long) 116)) / ((long) 232);
+        long fx = fy + ((long) CmRat(((long) a) * ((long) 256), (long) 500));
+        long fz = fy - ((long) CmRat(((long) b) * ((long) 256), (long) 200));
+        nome.Port.CellsDrop(v, 0);
+        nome.Port.CellsPush(v, CmRat(((long) Convert.CvLabFinv((int) fx)) * ((long) CmWx()), (long) 16777216));
+        nome.Port.CellsPush(v, Convert.CvLabFinv((int) fy));
+        nome.Port.CellsPush(v, CmRat(((long) Convert.CvLabFinv((int) fz)) * ((long) CmWz()), (long) 16777216));
+        return 0;
+    }
+    public static int CmInputXyz(nome.Port.Cells xi, nome.Port.Cells c, nome.Port.Cells v) {
+        // The data colour `c` (its channels at 2^24) to PCS XYZ (D50) at
+        // 2^24 in `v`, relative to the media white.
+        nome.Port.CellsDrop(v, 0);
+        int kind = nome.Port.CellsAt(xi, 0);
+        if (kind == 3) {
+            int i = 0;
+            while (i < nome.Port.CellsAt(xi, 1)) {
+                nome.Port.CellsPush(v, nome.Port.CellsAt(c, i));
+                i += 1;
+            }
+            CmRun(xi, nome.Port.CellsAt(xi, 3), nome.Port.CellsAt(xi, 4), v);
+            int pcs = nome.Port.CellsAt(xi, 2);
+            CmDecode(pcs, v);
+            if (pcs != CmPcsXyz()) {
+                CmLabXyz(nome.Port.CellsAt(v, 0), nome.Port.CellsAt(v, 1), nome.Port.CellsAt(v, 2), v);
+            }
+            return 0;
+        }
+        if (kind == 1) {
+            int y = CmCurve16(xi, nome.Port.CellsAt(xi, 5), nome.Port.CellsAt(c, 0));
+            nome.Port.CellsPush(v, CmMul(y, CmWx()));
+            nome.Port.CellsPush(v, y);
+            nome.Port.CellsPush(v, CmMul(y, CmWz()));
+            return 0;
+        }
+        int c0 = nome.Port.CellsAt(xi, 5);
+        int c1 = c0 + CmCurve16Len(xi, c0);
+        int c2 = c1 + CmCurve16Len(xi, c1);
+        int lr = CmCurve16(xi, c0, nome.Port.CellsAt(c, 0));
+        int lg = CmCurve16(xi, c1, nome.Port.CellsAt(c, 1));
+        int lb = CmCurve16(xi, c2, nome.Port.CellsAt(c, 2));
+        int m = nome.Port.CellsAt(xi, 6);
+        int row = 0;
+        while (row < 3) {
+            nome.Port.CellsPush(v, CmRat(((((long) nome.Port.CellsAt(xi, m + (row * 3))) * ((long) lr)) + (((long) nome.Port.CellsAt(xi, (m + (row * 3)) + 1)) * ((long) lg))) + (((long) nome.Port.CellsAt(xi, (m + (row * 3)) + 2)) * ((long) lb)), (long) 65536));
+            row += 1;
+        }
+        return 0;
+    }
+    internal static int CmAbsoluteScale(nome.Port.Cells xi, int wx, int wy, int wz, nome.Port.Cells v) {
+        // Absolute colorimetry: each PCS component times the source's
+        // media white over the destination's (lcms2's
+        // `ComputeAbsoluteIntent`, adaptation state one).
+        if (nome.Port.CellsAt(xi, 9) != CmAbsolute()) {
+            return 0;
+        }
+        nome.Port.CellsSet(v, 0, CmRat(((long) nome.Port.CellsAt(v, 0)) * ((long) nome.Port.CellsAt(xi, 10)), (long) wx));
+        nome.Port.CellsSet(v, 1, CmRat(((long) nome.Port.CellsAt(v, 1)) * ((long) nome.Port.CellsAt(xi, 11)), (long) wy));
+        nome.Port.CellsSet(v, 2, CmRat(((long) nome.Port.CellsAt(v, 2)) * ((long) nome.Port.CellsAt(xi, 12)), (long) wz));
+        return 0;
+    }
+    public static int CmInputSrgb(nome.Port.Cells xi, nome.Port.Cells c, nome.Port.Cells @out) {
+        // The data colour `c` as sRGB words (0..65535) in `out`.
+        nome.Port.Cells v = nome.Port.NewCells();
+        CmInputXyz(xi, c, v);
+        CmAbsoluteScale(xi, CmWx(), 16777216, CmWz(), v);
+        nome.Port.CellsDrop(@out, 0);
+        int inv = nome.Port.CellsAt(xi, 7);
+        int ch = 0;
+        while (ch < 3) {
+            int lin = CmRat(((((long) nome.Port.CellsAt(xi, inv + (ch * 3))) * ((long) nome.Port.CellsAt(v, 0))) + (((long) nome.Port.CellsAt(xi, (inv + (ch * 3)) + 1)) * ((long) nome.Port.CellsAt(v, 1)))) + (((long) nome.Port.CellsAt(xi, (inv + (ch * 3)) + 2)) * ((long) nome.Port.CellsAt(v, 2))), (long) 16777216);
+            nome.Port.CellsPush(@out, CmLerp16(xi, nome.Port.CellsAt(xi, 8) + (ch * 4096), 4096, CmWord16(lin)));
+            ch += 1;
+        }
+        return 0;
+    }
+    internal static int CmInputBlack(nome.Port.Cells xi, nome.Port.Cells b) {
+        // lcms2's `cmsDetectBlackPoint` of the source, at 2^24: a v4
+        // table's perceptual or saturation black is the ICC's fixed one;
+        // otherwise the darkest colorant (grey and RGB nought, CMYK every
+        // ink full) through the source, as it is -- lcms2 2.19 no longer
+        // makes it neutral -- its L clipped: above 95 or below 0 nought,
+        // above 50 fifty (`BlackPointAsDarkerColorant`). A table that is
+        // not the intent's own (A2B2 missing for saturation) is an intent
+        // lcms2 says the profile does not support, and its black nought.
+        nome.Port.CellsDrop(b, 0);
+        if ((nome.Port.CellsAt(xi, 0) == 3) && ((nome.Port.CellsAt(xi, 13) >= 4) && ((nome.Port.CellsAt(xi, 9) == CmPerceptual()) || (nome.Port.CellsAt(xi, 9) == CmSaturation())))) {
+            nome.Port.CellsPush(b, 56371);
+            nome.Port.CellsPush(b, 58269);
+            nome.Port.CellsPush(b, 48151);
+            return 0;
+        }
+        if ((nome.Port.CellsAt(xi, 0) == 3) && (nome.Port.CellsAt(xi, 15) == 0)) {
+            nome.Port.CellsPush(b, 0);
+            nome.Port.CellsPush(b, 0);
+            nome.Port.CellsPush(b, 0);
+            return 0;
+        }
+        nome.Port.Cells c = nome.Port.NewCells();
+        nome.Port.Cells v = nome.Port.NewCells();
+        int i = 0;
+        int ink = 0;
+        if (nome.Port.CellsAt(xi, 1) == 4) {
+            ink = CmOne();
+        }
+        while (i < 4) {
+            nome.Port.CellsPush(c, ink);
+            i += 1;
+        }
+        CmInputXyz(xi, c, v);
+        nome.Port.Cells lab = nome.Port.NewCells();
+        CmXyzToLab(nome.Port.CellsAt(v, 0), nome.Port.CellsAt(v, 1), nome.Port.CellsAt(v, 2), lab);
+        long l = (long) nome.Port.CellsAt(lab, 0);
+        long unit = (long) 16777216;
+        int clip = -1;
+        if (l > (((long) 95) * unit)) {
+            clip = 0;
+        }
+        if (l < ((long) 0)) {
+            clip = 0;
+        }
+        if ((l > (((long) 50) * unit)) && (l <= (((long) 95) * unit))) {
+            clip = 50;
+        }
+        if (clip < 0) {
+            nome.Port.CellsPush(b, nome.Port.CellsAt(v, 0));
+            nome.Port.CellsPush(b, nome.Port.CellsAt(v, 1));
+            nome.Port.CellsPush(b, nome.Port.CellsAt(v, 2));
+        } else {
+            CmLabXyz(clip * 65536, CmRat((long) nome.Port.CellsAt(lab, 1), (long) 256), CmRat((long) nome.Port.CellsAt(lab, 2), (long) 256), b);
+        }
+        return 0;
+    }
+    public static int CmInputCmyk(nome.Port.Cells xi, nome.Port.Cells xo, nome.Port.Cells owhite, nome.Port.Cells c, nome.Port.Cells v) {
+        // The data colour `c` through output transform `xo`
+        // (`cm-build-intent` under the same intent) to its CMYK at 2^24
+        // in `v`; `owhite` is the output profile's media white.
+        CmInputXyz(xi, c, v);
+        CmAbsoluteScale(xi, nome.Port.CellsAt(owhite, 0), nome.Port.CellsAt(owhite, 1), nome.Port.CellsAt(owhite, 2), v);
+        int bpc = nome.Port.CellsAt(xo, 7);
+        if ((bpc >= 0) && (nome.Port.CellsAt(xi, 9) != CmAbsolute())) {
+            nome.Port.Cells bin = nome.Port.NewCells();
+            int axis = 0;
+            CmInputBlack(xi, bin);
+            while (axis < 3) {
+                int white = 16777216;
+                int x = nome.Port.CellsAt(v, axis);
+                int bi = nome.Port.CellsAt(bin, axis);
+                int bo = nome.Port.CellsAt(xo, bpc + axis);
+                if (axis == 0) {
+                    white = CmWx();
+                }
+                if (axis == 2) {
+                    white = CmWz();
+                }
+                // X' = Bout + (X - Bin)(D50 - Bout)/(D50 - Bin).
+                nome.Port.CellsSet(v, axis, bo + CmRat((((long) x) - ((long) bi)) * (((long) white) - ((long) bo)), ((long) white) - ((long) bi)));
+                axis += 1;
+            }
+        }
+        int pcs = nome.Port.CellsAt(xo, 0);
+        if (pcs != CmPcsXyz()) {
+            CmXyzToLab(nome.Port.CellsAt(v, 0), nome.Port.CellsAt(v, 1), nome.Port.CellsAt(v, 2), v);
+        }
+        CmEncode(pcs, v);
+        CmRun(xo, nome.Port.CellsAt(xo, 1), nome.Port.CellsAt(xo, 2), v);
+        int i = 0;
+        while (i < nome.Port.CellsLen(v)) {
+            nome.Port.CellsSet(v, i, CmClamp(nome.Port.CellsAt(v, i)));
+            i += 1;
+        }
+        return 0;
+    }
+    public static int CmWhite(nome.Port.Cells p, nome.Port.Cells @out) {
+        // Profile `p`'s media white point at 2^24, three cells.
+        nome.Port.CellsDrop(@out, 0);
+        return CmWhiteOf(p, @out);
+    }
     internal static int CmFoldQ24(int acc, nome.Port.Cells v) {
         // `acc` with every value of `v` folded in, in the engine's
         // usual `* 31 +` hash.
@@ -1102,6 +1745,61 @@ public static class Cms {
             fi += 1;
         }
         return a;
+    }
+    public static int ProbeInput(byte[] b) {
+        // D1405, through the identity gate: profile `b` read as an INPUT
+        // profile under each of the four intents, 64 pseudo-random colours
+        // of its channels to sRGB words; and, for a profile with a B2A
+        // table, the same colours through it as an output intent (with
+        // lcms2's black point compensation where it is forced) -- so four
+        // languages agree on the curves, their reversal, the inverse
+        // matrix and the black points.
+        nome.Port.Cells p = nome.Port.NewCells();
+        int acc = 7027;
+        int pi = 0;
+        while (pi < nome.Port.BlobLen(b)) {
+            nome.Port.CellsPush(p, nome.Port.BlobU8(b, pi));
+            pi += 1;
+        }
+        int intent = 0;
+        while (intent < 4) {
+            nome.Port.Cells xi = nome.Port.NewCells();
+            nome.Port.Cells xo = nome.Port.NewCells();
+            nome.Port.Cells white = nome.Port.NewCells();
+            nome.Port.Cells c = nome.Port.NewCells();
+            nome.Port.Cells v = nome.Port.NewCells();
+            int st = CmBuildInput(p, intent, xi);
+            int ost = -1;
+            int s = 4321 + intent;
+            int n = 0;
+            acc = (acc * 31) + (st + 1);
+            if (st == CmOk()) {
+                int oi = intent;
+                if (oi == CmAbsolute()) {
+                    oi = CmRelative();
+                }
+                ost = CmBuildIntent(p, oi, xo);
+                CmWhite(p, white);
+                while (n < 64) {
+                    nome.Port.CellsDrop(c, 0);
+                    int ch = 0;
+                    while (ch < 4) {
+                        s = ((s * 1237) + 4321) % 65521;
+                        nome.Port.CellsPush(c, (s % 257) * 65281);
+                        ch += 1;
+                    }
+                    CmInputSrgb(xi, c, v);
+                    acc = CmFoldQ24(acc, v);
+                    if (ost == CmOk()) {
+                        CmInputCmyk(xi, xo, white, c, v);
+                        acc = CmFoldQ24(acc, v);
+                    }
+                    n += 1;
+                }
+            }
+            intent += 1;
+        }
+        return acc;
     }
     public static int Probe(byte[] b) {
         // Through the identity gate: a transform built from the profile

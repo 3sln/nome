@@ -243,7 +243,7 @@ def matrix_element(m, offset):
     return b''.join(s15(v) for v in m) + b''.join(s15(v) for v in offset)
 
 
-def profile(version, pcs, tags):
+def profile(version, pcs, tags, cls=b'prtr', space=b'CMYK'):
     """A header (ICC.1:2010 7.2) and a tag table, the tags in the order given,
     each aligned on four bytes. No profile ID: zero is `not calculated`."""
     table = b''
@@ -255,7 +255,7 @@ def profile(version, pcs, tags):
         data += body
     size = base + len(data)
     hdr = struct.pack('>I', size) + b'nome' + bytes([version >> 8, version & 255, 0, 0])
-    hdr += b'prtr' + b'CMYK' + pcs
+    hdr += cls + space + pcs
     hdr += struct.pack('>HHHHHH', 2026, 11, 27, 0, 0, 0)
     hdr += b'acsp' + b'APPL' + struct.pack('>I', 0) + b'\0\0\0\0' + b'\0\0\0\0'
     hdr += b'\0' * 8 + struct.pack('>I', 1)  # attributes, rendering intent: relative colorimetric
@@ -402,9 +402,91 @@ def build_intents():
         (b'B2A2', mft2(3, 4, 9, b2a_of(lambda L: L, 1.33), in_gamma, out_s))])
 
 
+# ------------------------------------------------- input profiles (D1405)
+#
+# css-color-5's `@color-profile` reads a profile the other way, data -> PCS,
+# so `bb cms` needs INPUT profiles too: two RGB matrix/TRC ones, one per curve
+# kind nome evaluates (a sampled `curv` and ICC.1:2010 10.18's `para`), and a
+# CMYK one with A2B tables only, a different press from the output intents so
+# a conversion from one to another moves every ink.
+
+def trc_table(gamma, n=256, toe=0.0):
+    out = []
+    for i in range(n):
+        t = i / (n - 1)
+        out.append(clamp(t ** gamma * (1 - toe) + toe * t))
+    return out
+
+
+def build_rgb_curv():
+    # Adobe RGB (1998)-like primaries, D50-adapted; three different sampled
+    # curves; an input-class v2 profile with a white that is not D50, which
+    # absolute colorimetry reads.
+    return profile(0x0210, b'XYZ ', [
+        (b'desc', desc_tag('nome RGB input, sampled curves')),
+        (b'cprt', text_tag('No copyright: nome test fixture')),
+        (b'wtpt', xyz_tag(0.9505, 1.0, 1.0890)),
+        (b'rXYZ', xyz_tag(0.6097, 0.3111, 0.0195)),
+        (b'gXYZ', xyz_tag(0.2053, 0.6257, 0.0609)),
+        (b'bXYZ', xyz_tag(0.1492, 0.0632, 0.7446)),
+        (b'rTRC', curv(table=trc_table(2.2, 256, 0.02))),
+        (b'gTRC', curv(table=trc_table(2.0, 1024))),
+        (b'bTRC', curv(table=trc_table(2.4, 37, 0.05)))], cls=b'scnr', space=b'RGB ')
+
+
+def build_rgb_para():
+    # Display P3-like primaries, D50-adapted; three parametric curves (the
+    # sRGB function, type 4 with an offset, a plain power).
+    return profile(0x0430, b'XYZ ', [
+        (b'desc', mluc_tag('nome RGB input, parametric curves')),
+        (b'cprt', mluc_tag('No copyright: nome test fixture')),
+        (b'wtpt', xyz_tag(*D50)),
+        (b'rXYZ', xyz_tag(0.5151, 0.2412, -0.0011)),
+        (b'gXYZ', xyz_tag(0.2920, 0.6922, 0.0419)),
+        (b'bXYZ', xyz_tag(0.1571, 0.0666, 0.7841)),
+        (b'rTRC', para(3, 2.4, 1 / 1.055, 0.055 / 1.055, 1 / 12.92, 0.04045)),
+        (b'gTRC', para(4, 2.2, 0.95, 0.05, 0.08, 0.06, 0.0, 0.01)),
+        (b'bTRC', para(0, 1.8))], cls=b'mntr', space=b'RGB ')
+
+
+def cmyk_to_xyz_other(c, m, y, k):
+    """A second invented press: more dot gain, a cooler cyan, a paper
+    whiter than the first's."""
+    def gain(t):
+        return t + 0.2 * t * (1 - t)
+    c, m, y, k = gain(c), gain(m), gain(y), gain(k)
+    r = (1 - 0.85 * c) * (1 - 0.1 * m) * (1 - 0.03 * y)
+    g = (1 - 0.3 * c) * (1 - 0.88 * m) * (1 - 0.1 * y)
+    b = (1 - 0.05 * c) * (1 - 0.3 * m) * (1 - 0.9 * y)
+    shade = 1 - 0.92 * k
+    r, g, b = r * shade, g * shade, b * shade
+    x = 0.4360 * r + 0.3851 * g + 0.1431 * b
+    yy = 0.2225 * r + 0.7169 * g + 0.0606 * b
+    z = 0.0139 * r + 0.0971 * g + 0.7141 * b
+    return (x * 0.99 + 0.003, yy + 0.003, z * 0.97 + 0.003)
+
+
+def build_cmyk_input():
+    # A2B0 and A2B1 differ (perceptual lifts the shadows); no B2A, so it is
+    # an input profile only. Its media white is the paper's.
+    def a2b_of(lift):
+        def a2b(p):
+            L, a, b = xyz_to_lab(*cmyk_to_xyz_other(*p))
+            return tuple(v / 0xFFFF for v in lab16_legacy(lift + (1 - lift / 100) * L, a, b))
+        return a2b
+    return profile(0x0210, b'Lab ', [
+        (b'desc', desc_tag('nome CMYK input, a second press')),
+        (b'cprt', text_tag('No copyright: nome test fixture')),
+        (b'wtpt', xyz_tag(0.9380, 0.9710, 0.7930)),
+        (b'A2B0', mft2(4, 3, 7, a2b_of(4.0), in_gamma, ident)),
+        (b'A2B1', mft2(4, 3, 7, a2b_of(0.0), in_gamma, ident))])
+
+
 BUILDS = {'cmyk-lut16.icc': build_lut16, 'cmyk-lut8.icc': build_lut8,
           'cmyk-mab.icc': build_mab, 'cmyk-xyz16.icc': build_xyz16,
-          'cmyk-intents.icc': build_intents}
+          'cmyk-intents.icc': build_intents,
+          'rgb-curv.icc': build_rgb_curv, 'rgb-para.icc': build_rgb_para,
+          'cmyk-input.icc': build_cmyk_input}
 
 
 def main():

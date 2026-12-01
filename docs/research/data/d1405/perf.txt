@@ -1,0 +1,25 @@
+# D1405 perf: retired instructions and user/sys CPU (/usr/bin/time -l), Go harness over the
+# public API, main 606dac14 vs D1405, five interleaved rounds: 60 small docs (smalldoc.py 0..59)
+# and book12 (benchbook.py 12), each set in one process.
+# small: min 7.609 vs 7.607 G (-0.03%), median 7.636 vs 7.651 G (+0.2%)
+# book12: min 11.330 vs 11.334 G (+0.04%), median 11.369 vs 11.396 G (+0.24%)
+round 1 base small instructions 7669553189 cpu(user sys) 0.69 0.06
+round 1 base book instructions 11422246287 cpu(user sys) 0.96 0.10
+round 1 head small instructions 7657089314 cpu(user sys) 0.64 0.04
+round 1 head book instructions 11367613922 cpu(user sys) 0.88 0.06
+round 2 base small instructions 7609232574 cpu(user sys) 0.67 0.04
+round 2 base book instructions 11345531284 cpu(user sys) 0.88 0.05
+round 2 head small instructions 7651829074 cpu(user sys) 0.68 0.04
+round 2 head book instructions 11395656165 cpu(user sys) 0.86 0.09
+round 3 base small instructions 7654136483 cpu(user sys) 0.64 0.07
+round 3 base book instructions 11393577610 cpu(user sys) 0.92 0.08
+round 3 head small instructions 7650803424 cpu(user sys) 0.72 0.06
+round 3 head book instructions 11403424269 cpu(user sys) 0.95 0.09
+round 4 base small instructions 7635931316 cpu(user sys) 0.69 0.05
+round 4 base book instructions 11369129635 cpu(user sys) 0.91 0.06
+round 4 head small instructions 7607192395 cpu(user sys) 0.68 0.03
+round 4 head book instructions 11333741187 cpu(user sys) 0.87 0.05
+round 5 base small instructions 7612296743 cpu(user sys) 0.65 0.04
+round 5 base book instructions 11329655786 cpu(user sys) 0.82 0.05
+round 5 head small instructions 7629843187 cpu(user sys) 0.66 0.04
+round 5 head book instructions 11623005937 cpu(user sys) 0.91 0.11

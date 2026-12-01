@@ -4,7 +4,7 @@
            [nome.port :refer [cells-at cells-len cells-push cells-set]]
            [nome.pdfwrite :refer [pw-int pw-real pw-open pw-close pw-stream pw-ref]]
            [nome.vectorpath :refer [vp-div]]
-           [nome.cms :refer [cm-word]]
+           [nome.cms :refer [cm-word cm-converting]]
            [nome.cmyk :refer [cy-write-mille]]
            [kin.lang :refer [defn declarefn defdata comment return let set while if do + - * quot rem < > <= >= == != and or]]))
 (defdata pg-bytes :emitter kin.lang/flat-array :data [47 71 32 60 60 32 47 70 117 110 99 116 105 111 110 84 121 112 101 32 51 32 47 68 111 109 97 105 110 32 91 48 32 49 93 32 47 70 117 110 99 116 105 111 110 115 32 91 60 60 32 47 70 117 110 99 116 105 111 110 84 121 112 101 32 50 32 47 68 111 109 97 105 110 32 91 48 32 49 93 32 47 67 48 32 91 93 32 47 67 49 32 91 93 32 47 78 32 49 32 62 62 32 93 32 47 66 111 117 110 100 115 32 91 93 32 47 69 110 99 111 100 101 32 91 48 32 49 32 93 32 62 62 60 60 32 47 83 104 97 100 105 110 103 84 121 112 101 32 32 47 67 111 108 111 114 83 112 97 99 101 32 47 68 101 118 105 99 101 71 114 97 121 32 47 67 111 108 111 114 83 112 97 99 101 32 47 68 101 118 105 99 101 82 71 66 32 47 67 111 111 114 100 115 32 91 93 32 47 68 111 109 97 105 110 32 91 48 32 49 93 32 47 69 120 116 101 110 100 32 91 116 114 117 101 32 116 114 117 101 93 32 47 70 117 110 99 116 105 111 110 32 32 62 62 99 109 10 109 10 108 10 99 10 104 10 113 10 49 32 48 32 48 32 45 49 32 48 32 32 99 109 10 87 42 32 110 10 87 32 110 10 47 77 32 103 115 10 32 115 104 10 81 10 60 60 32 47 84 121 112 101 32 47 88 79 98 106 101 99 116 32 47 83 117 98 116 121 112 101 32 47 70 111 114 109 32 47 66 66 111 120 32 91 45 49 48 48 48 48 48 48 32 45 49 48 48 48 48 48 48 32 49 48 48 48 48 48 48 32 49 48 48 48 48 48 48 93 32 47 71 114 111 117 112 32 60 60 32 47 83 32 47 84 114 97 110 115 112 97 114 101 110 99 121 32 47 67 83 32 47 68 101 118 105 99 101 71 114 97 121 32 47 73 32 116 114 117 101 32 62 62 32 47 82 101 115 111 117 114 99 101 115 32 60 60 32 47 83 104 97 100 105 110 103 32 60 60 32 32 62 62 32 62 62 32 47 76 101 110 103 116 104 32 32 62 62 10 32 47 83 104 97 100 105 110 103 32 60 60 32 32 62 62 32 32 47 69 120 116 71 83 116 97 116 101 32 60 60 32 32 60 60 32 47 83 77 97 115 107 32 60 60 32 47 83 32 47 76 117 109 105 110 111 115 105 116 121 32 47 71 32 32 62 62 32 62 62 32 60 60 32 47 70 117 110 99 116 105 111 110 84 121 112 101 32 51 32 47 68 111 109 97 105 110 32 91 32 93 32 47 70 117 110 99 116 105 111 110 115 32 91 32 93 32 47 66 111 117 110 100 115 32 91 32 93 32 47 69 110 99 111 100 101 32 91 49 32 48 32 48 32 49 32 93 32 62 62 60 60 32 47 83 104 97 100 105 110 103 84 121 112 101 32 32 47 67 111 108 111 114 83 112 97 99 101 32 47 68 101 118 105 99 101 71 114 97 121 32 47 67 111 108 111 114 83 112 97 99 101 32 47 68 101 118 105 99 101 82 71 66 32 47 67 111 111 114 100 115 32 91 32 93 32 47 68 111 109 97 105 110 32 91 32 93 32 47 69 120 116 101 110 100 32 91 116 114 117 101 32 116 114 117 101 93 32 47 70 117 110 99 116 105 111 110 32 32 62 62 49 32 71 10 32 119 10 32 74 10 32 106 10 32 77 10 91 32 93 32 32 100 10 83 10 47 73 110 110 101 114 32 103 115 10 60 60 32 47 84 121 112 101 32 47 88 79 98 106 101 99 116 32 47 83 117 98 116 121 112 101 32 47 70 111 114 109 32 47 66 66 111 120 32 91 45 49 48 48 48 48 48 48 32 45 49 48 48 48 48 48 48 32 49 48 48 48 48 48 48 32 49 48 48 48 48 48 48 93 32 47 71 114 111 117 112 32 60 60 32 47 83 32 47 84 114 97 110 115 112 97 114 101 110 99 121 32 47 67 83 32 47 68 101 118 105 99 101 71 114 97 121 32 47 73 32 116 114 117 101 32 62 62 32 47 82 101 115 111 117 114 99 101 115 32 60 60 32 47 83 104 97 100 105 110 103 32 60 60 32 32 32 62 62 32 47 69 120 116 71 83 116 97 116 101 32 60 60 32 47 73 110 110 101 114 32 60 60 32 47 83 77 97 115 107 32 60 60 32 47 83 32 47 76 117 109 105 110 111 115 105 116 121 32 47 71 32 32 62 62 32 62 62 32 62 62 32 32 62 62 32 47 76 101 110 103 116 104 32 32 62 62 10] :accessors {^I32 pg-byte [^I32 ignored ^I32 at]})
@@ -17,7 +17,7 @@
 (defn ^I32 pg-components [^:mut ^Cells out ^I32 color ^I32 alpha ^I32 gray ^:mut ^Cells xform]
  (comment "B13: with a transform (`nome.cms`), a stop's sRGB as the output")
  (comment "intent's CMYK, four thousandths; gray 1 is a mask's alpha.")
- (if (and (== gray 0) (> (cells-len xform) 0))
+ (if (and (== gray 0) (== (cm-converting xform) 1))
   (let [^Cells k (new-cells) ^:mut ^I32 ki 0]
    (cm-word xform color k)
    (while (< ki 4) (do (cy-write-mille out (cells-at k ki)) (pg-word out 1) (set ki (+ ki 1))))
@@ -72,7 +72,7 @@
  (let [^I32 low (pg-domain tape record 0) ^I32 high (pg-domain tape record 1) ^I32 kind (cells-at tape record)]
  (pg-word out 46) (pw-int out kind)
  (if (== gray 1) (pg-word out 47)
-  (if (> (cells-len xform) 0) (pg-cmyk-space out) (pg-word out 48)))
+  (if (== (cm-converting xform) 1) (pg-cmyk-space out) (pg-word out 48)))
  (pg-word out 49)
  (let [^:mut ^I32 i 0 ^:mut ^I32 count 4]
   (if (== kind 3) (set count 6))
@@ -137,7 +137,7 @@
     (pg-mesh-coordinate body (cells-at tape at) (cells-at tape meta) (cells-at tape (+ meta 2)))
     (pg-mesh-coordinate body (cells-at tape (+ at 1)) (cells-at tape (+ meta 1)) (cells-at tape (+ meta 3)))
     (if (== gray 1) (cells-push body (vp-div (* (i64 (cells-at tape (+ at 3))) (i64 255)) (i64 65536)))
-     (if (> (cells-len xform) 0)
+     (if (== (cm-converting xform) 1)
       (let [^Cells k (new-cells) ^:mut ^I32 ki 0]
        (comment "B13: a vertex's sRGB as the output intent's CMYK, a byte an ink.")
        (cm-word xform (cells-at tape (+ at 2)) k)
@@ -147,7 +147,7 @@
         (set divisor (quot divisor 256)) (set ch (+ ch 1))))))
     (set i (+ i 1))))
   (let [^I32 obj (pw-open out xref)]
-   (if (and (== gray 0) (> (cells-len xform) 0))
+   (if (and (== gray 0) (== (cm-converting xform) 1))
     (let [^Cells h (new-cells) ^:mut ^I32 hi 0]
      (comment "Word 0 with `/DeviceCMYK` for `/DeviceRGB`.")
      (pg-mesh-word h 0)
@@ -161,7 +161,7 @@
     (let [^I32 index (+ meta (quot i 2) (* (rem i 2) 2))]
      (pg-number out (cells-at tape index)) (cells-push out 32) (set i (+ i 1))))
    (if (== gray 1) (pg-mesh-word out 3)
-    (do (if (> (cells-len xform) 0) (do (cells-push out 32) (cells-push out 48) (cells-push out 32) (cells-push out 49)))
+    (do (if (== (cm-converting xform) 1) (do (cells-push out 32) (cells-push out 48) (cells-push out 32) (cells-push out 49)))
         (pg-mesh-word out 2)))
    (pw-int out (cells-len body)) (pg-mesh-word out 4) (pw-stream out body) (pw-close out) (return obj))))
 (defn ^I32 pg-mask-object [^Cells tape ^I32 at ^I32 stroke ^I32 inner ^I32 mesh ^:mut ^Cells out ^:mut ^Cells xref]

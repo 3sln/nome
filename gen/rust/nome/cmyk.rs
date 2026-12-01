@@ -37,6 +37,10 @@ pub fn cy_of_cells(out: &mut crate::port::Cells, at: i32) -> i32 {
     if crate::port::cells_len(out) < (at + 9) {
         return 0;
     }
+    // D1405: a profile colour's answer holds its space whole.
+    if crate::port::cells_at(out, at + 4) == pp_mark() {
+        return crate::port::cells_at(out, at + 5);
+    }
     if crate::port::cells_at(out, at + 4) != dc_mark() {
         return 0;
     }

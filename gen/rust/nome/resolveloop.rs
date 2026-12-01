@@ -3,7 +3,9 @@
 
 use crate::nome::cascade::*;
 use crate::nome::cascadeloop::*;
+use crate::nome::colorprofile::*;
 use crate::nome::computed::*;
+use crate::nome::cpplan::*;
 use crate::nome::csstokens::*;
 use crate::nome::cssvalues::*;
 use crate::nome::dom::*;
@@ -117,6 +119,15 @@ pub fn rs_lookup_css() -> i32 {
 }
 pub fn rs_pending_face() -> i32 {
     return 30;
+}
+pub fn rs_plan_profiles() -> i32 {
+    return 31;
+}
+pub fn rs_fetch_profile() -> i32 {
+    return 32;
+}
+pub fn rs_store_profile() -> i32 {
+    return 33;
 }
 pub fn rs_static_mode() -> i32 {
     return 0;
@@ -720,6 +731,23 @@ pub fn rs_next(mut st: &mut crate::port::Cells, sheets: i32, mut rows: &mut crat
             }
             return rs_command(st, rs_lookup_face());
         }
+        rs_phase(st, 12);
+    }
+    if crate::port::cells_at(st, 0) == 12 {
+        if rs_at(st) < sheets {
+            return rs_command(st, rs_plan_profiles());
+        }
+        rs_phase(st, 13);
+    }
+    if crate::port::cells_at(st, 0) == 13 {
+        while (rs_at(st) < (crate::port::cells_len(rows) / cp_row_stride())) && (cp_wanted(rows, rs_at(st)) == 0) {
+            rs_advance(st);
+        }
+        if rs_at(st) < (crate::port::cells_len(rows) / cp_row_stride()) {
+            cp_url_of(rows, names, rs_at(st), url);
+            return rs_command(st, rs_fetch_profile());
+        }
+        rs_phase(st, 14);
     }
     return 0;
 }
@@ -889,6 +917,20 @@ pub fn rs_apply(mut st: &mut crate::port::Cells, rows: &mut crate::port::Cells, 
     if cmd == rs_plan_fonts() {
         rs_advance(st);
     }
+    if cmd == rs_plan_profiles() {
+        rs_advance(st);
+    }
+    if cmd == rs_fetch_profile() {
+        rs_defer(st, result);
+        if result == 0 {
+            rs_command(st, rs_store_profile());
+        } else {
+            rs_advance(st);
+        }
+    }
+    if cmd == rs_store_profile() {
+        rs_advance(st);
+    }
     if cmd == rs_lookup_face() {
         if result < 0 {
             rs_command(st, rs_fetch_face());
@@ -927,6 +969,21 @@ pub fn rs_apply(mut st: &mut crate::port::Cells, rows: &mut crate::port::Cells, 
         while (rs_at(st) < (crate::port::cells_len(rows) / 9)) && (crate::port::cells_at(rows, rs_at(st) * 9) == group) {
             rs_advance(st);
         }
+    }
+    return 0;
+}
+pub fn rs_profile_plan(st: &mut crate::port::Cells, src: &[u8], toks: &mut crate::port::Cells, rules: &mut crate::port::Cells, decls: &mut crate::port::Cells, sheetbase: &[u8], base: &[u8], cdt: &mut Vec<u8>, mut rows: &mut crate::port::Cells, mut names: &mut Vec<u8>) -> i32 {
+    // D1405: sheet `rs-at`'s `@color-profile` rules, the rows cleared
+    // before the first sheet; `cdt` is every declaration's text, which
+    // says which profiles are named.
+    if rs_at(st) == 0 {
+        crate::port::cells_drop(rows, 0);
+        crate::port::bytes_drop(names, 0);
+    }
+    if crate::port::blob_len(sheetbase) > 0 {
+        cp_plan(src, toks, rules, decls, sheetbase, cdt, rows, names);
+    } else {
+        cp_plan(src, toks, rules, decls, base, cdt, rows, names);
     }
     return 0;
 }

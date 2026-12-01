@@ -105,7 +105,7 @@ public final class Pdfgradient {
     public static int pgComponents(nome.Port.Cells out, int color, int alpha, int gray, nome.Port.Cells xform) {
         // B13: with a transform (`nome.cms`), a stop's sRGB as the output
         // intent's CMYK, four thousandths; gray 1 is a mask's alpha.
-        if ((gray == 0) && (nome.Port.cellsLen(xform) > 0)) {
+        if ((gray == 0) && (Cms.cmConverting(xform) == 1)) {
             nome.Port.Cells k = nome.Port.newCells();
             int ki = 0;
             Cms.cmWord(xform, color, k);
@@ -233,7 +233,7 @@ public final class Pdfgradient {
         Pdfwrite.pwInt(out, kind);
         if (gray == 1) {
             pgWord(out, 47);
-        } else if (nome.Port.cellsLen(xform) > 0) {
+        } else if (Cms.cmConverting(xform) == 1) {
             pgCmykSpace(out);
         } else {
             pgWord(out, 48);
@@ -422,7 +422,7 @@ public final class Pdfgradient {
             pgMeshCoordinate(body, nome.Port.cellsAt(tape, at + 1), nome.Port.cellsAt(tape, meta + 1), nome.Port.cellsAt(tape, meta + 3));
             if (gray == 1) {
                 nome.Port.cellsPush(body, Vectorpath.vpDiv(((long) nome.Port.cellsAt(tape, at + 3)) * ((long) 255), (long) 65536));
-            } else if (nome.Port.cellsLen(xform) > 0) {
+            } else if (Cms.cmConverting(xform) == 1) {
                 nome.Port.Cells k = nome.Port.newCells();
                 int ki = 0;
                 // B13: a vertex's sRGB as the output intent's CMYK, a byte an ink.
@@ -441,7 +441,7 @@ public final class Pdfgradient {
             i += 1;
         }
         int obj = Pdfwrite.pwOpen(out, xref);
-        if ((gray == 0) && (nome.Port.cellsLen(xform) > 0)) {
+        if ((gray == 0) && (Cms.cmConverting(xform) == 1)) {
             nome.Port.Cells h = nome.Port.newCells();
             int hi = 0;
             // Word 0 with `/DeviceCMYK` for `/DeviceRGB`.
@@ -471,7 +471,7 @@ public final class Pdfgradient {
         if (gray == 1) {
             pgMeshWord(out, 3);
         } else {
-            if (nome.Port.cellsLen(xform) > 0) {
+            if (Cms.cmConverting(xform) == 1) {
                 nome.Port.cellsPush(out, 32);
                 nome.Port.cellsPush(out, 48);
                 nome.Port.cellsPush(out, 32);

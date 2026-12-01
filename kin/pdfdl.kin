@@ -34,10 +34,13 @@
             [nome.pdfpattern :refer [pp-paint pp-objects pp-resources]]
             [nome.pdfsvgstate :refer [ps-resources ps-open ps-close ps-group]]
             [nome.pdfgradient :refer [pg-paint pg-masks pg-colour-masks pg-resources pg-colour-resources pg-transparent]]
-            [nome.cmyk :refer [cy-is cy-write cy-write-space]]
+            [nome.cmyk :refer [cy-is cy-write cy-write-space cy-base cy-write-mille]]
+            [nome.colorprofile :refer [cp-colour-at cp-profile-at cp-status cp-channels cp-intent cp-version
+                                       cp-src-at cp-xi-at cp-ok cp-profiles cp-space-base]]
             [nome.colourwords :refer [xw-write xw-trim-key]]
             [nome.pdfxcheck :refer [xc-check xc-clean xc-rgb-name xc-rgb-operator xc-icc-1a]]
-            [nome.cms :refer [cm-word cm-build-intent cm-ok cm-not-icc cm-not-cmyk cm-no-table]]
+            [nome.cms :refer [cm-word cm-build-intent cm-ok cm-not-icc cm-not-cmyk cm-no-table cm-converting cm-input-cmyk cm-white
+                              cm-relative cm-absolute]]
             [nome.lang :refer [I32 I64 Cells Blob i64 i32 new-cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set cells-append blob-u8 blob-len]]
@@ -59,7 +62,7 @@
                                       dl-put-ungroup dl-owner dl-arg]]
             [nome.vectorpath :refer [vp-valid vp-compose vp-transform vp-error vp-limit vp-abs]]
             [nome.pdfprofile :refer [pm-collect pm-write pm-catalog pm-catalog-job pm-id pm-trailer-keys pm-issue pm-refuse pm-unicode pm-notdef pm-at pm-len pm-date]]
-            [nome.pdfjob :refer [jb-intent-of jb-signature-of jb-creep-of jb-sheet-of jb-converting jb-has-intent jb-pdfx jb-text jb-output-intent jb-encrypting jb-perms jb-attachments jb-fx-level jb-packed jb-text-at
+            [nome.pdfjob :refer [jb-profile-table jb-intent-of jb-signature-of jb-creep-of jb-sheet-of jb-converting jb-has-intent jb-pdfx jb-text jb-output-intent jb-encrypting jb-perms jb-attachments jb-fx-level jb-packed jb-text-at
                                  jb-user-password jb-owner-password jb-permissions]]
             [nome.pdfattach :refer [pa-write pa-catalog pa-invoice]]
             [nome.pdfcrypt :refer [pc-setup pc-pass pc-dict pc-white]]
@@ -240,15 +243,141 @@
 (defn ^I32 pd-rgb [^:mut ^Cells out ^I32 word]
   (return (pd-colour out word 0)))
 
+;; --------------------------------------------- profile colours (D1405)
+;;
+;; A `color(--name ...)` colour reaches the display list as a SPACE, `pp-base
+;; + k` (`nome.colorprofile`), its word the profile's sRGB. The writer finds
+;; colour `k` in a region `pd-transform` appends to `xform` -- `count`, then
+;; `pd-icc-stride` cells a colour: the profile's slot, its channels' count,
+;; the sRGB (`0xRRGGBB`), four channels at 2^24 and four CMYK thousandths --
+;; and after it the region's start and -7405. Not converting, the colour is
+;; written in the profile's own space, `/ICCn cs c1 ... cn scn` (ISO 32000-1
+;; 8.6.5.5, the page's `/ColorSpace` naming `[/ICCBased n 0 R]`);
+;; converting, it is the output intent's CMYK through the profile
+;; (`cm-input-cmyk`), and the profile's own channels when the profile IS the
+;; intent. A command whose word is not the colour's sRGB -- a shadow or a
+;; decoration repainting the shape in another colour -- is not the profile's
+;; colour, and is written as any sRGB word is.
+
+(defn ^:pub ^I32 pd-icc-stride [] (return 12))
+
+(defn ^I32 pd-region [^Cells xform]
+  (let [^I32 n (cells-len xform)]
+    (if (< n 2) (return -1))
+    (if (!= (cells-at xform (- n 1)) -7405) (return -1))
+    (return (cells-at xform (- n 2)))))
+
+(defn ^I32 pd-rgb24 [^I32 word]
+  (let [^I32 r (rem word 16777216)]
+    (if (< r 0) (return (+ r 16777216)))
+    (return r)))
+
+(defn ^I32 pd-icc-name [^:mut ^Cells out ^I32 slot]
+  (comment "`/ICC3`: profile slot 3's colour space resource.")
+  (cells-push out 47) (cells-push out 73) (cells-push out 67) (cells-push out 67)
+  (pw-int out slot)
+  (return 0))
+
+(defn ^I32 pd-mille24 [^I32 v]
+  (return (quot (+ (* v 125) 1048576) 2097152)))
+
+(defn ^I32 pd-profile-ink [^:mut ^Cells out ^I32 space ^I32 word ^I32 stroke ^Cells xform]
+  (comment "Colour `space` as its profile's, or -1 when it is not one here.")
+  (let [^I32 reg (pd-region xform) ^I32 k (- space (cp-space-base))]
+    (if (< reg 0) (return -1))
+    (if (>= k (cells-at xform reg)) (return -1))
+    (let [^I32 e (+ (+ reg 1) (* k (pd-icc-stride)))]
+      (if (!= (cells-at xform (+ e 2)) (pd-rgb24 word)) (return -1))
+      (if (== (cm-converting xform) 1)
+        (return (cy-write out (cells-at xform (+ e 7)) (cells-at xform (+ e 8))
+                          (cells-at xform (+ e 9)) (cells-at xform (+ e 10)) stroke)))
+      (pd-icc-name out (cells-at xform e))
+      (cells-push out 32)
+      (if (== stroke 1) (do (cells-push out 67) (cells-push out 83)) (do (cells-push out 99) (cells-push out 115)))
+      (cells-push out 32)
+      (let [^:mut ^I32 i 0]
+        (while (< i (cells-at xform (+ e 1)))
+          (do (cy-write-mille out (pd-mille24 (cells-at xform (+ (+ e 3) i))))
+              (cells-push out 32)
+              (set i (+ i 1)))))
+      (if (== stroke 1)
+        (do (cells-push out 83) (cells-push out 67) (cells-push out 78))
+        (do (cells-push out 115) (cells-push out 99) (cells-push out 110)))
+      (cells-push out 10)
+      (return 0))))
+
+(defn ^I32 pd-same-bytes [^Cells t ^I32 at ^Cells b]
+  (comment "Are the profile bytes whose length cell is `t[at]` the bytes `b`?")
+  (if (!= (cells-at t at) (cells-len b)) (return 0))
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len b))
+      (do (if (!= (cells-at t (+ (+ at 1) i)) (cells-at b i)) (return 0))
+          (set i (+ i 1)))))
+  (return 1))
+
+(defn ^I32 pd-profile-region [^Cells job ^Cells profs ^:mut ^Cells xform]
+  (comment "The profile colours' region at the end of `xform` (see above).")
+  (let [^I32 converting (cm-converting xform) ^:mut ^I32 count 0]
+    (if (== converting 0) (cells-push xform -1))
+    (while (>= (cp-colour-at profs count) 0) (set count (+ count 1)))
+    (let [^I32 start (cells-len xform) ^:mut ^I32 k 0]
+      (cells-push xform count)
+      (while (< k count)
+        (let [^I32 rec (cp-colour-at profs k) ^:mut ^I32 f 0]
+          (cells-push xform (cells-at profs (+ rec 2)))
+          (cells-push xform (cells-at profs (+ rec 3)))
+          (cells-push xform (cells-at profs (+ rec 8)))
+          (while (< f 4) (do (cells-push xform (cells-at profs (+ (+ rec 4) f))) (set f (+ f 1))))
+          (set f 0)
+          (while (< f 5) (do (cells-push xform 0) (set f (+ f 1))))
+          (set k (+ k 1))))
+      (if (== converting 1)
+        (let [^Cells intent (new-cells) ^Cells white (new-cells) ^:mut ^I32 slot 0]
+          (jb-text job (jb-output-intent) intent)
+          (cm-white intent white)
+          (while (< slot (cp-profiles profs))
+            (let [^I32 prec (cp-profile-at profs slot)]
+              (if (== (cp-status profs prec) (cp-ok))
+                (let [^Cells xi (new-cells) ^Cells xo (new-cells) ^I32 xa (cp-xi-at profs prec)
+                      ^I32 sat (cp-src-at profs prec)
+                      ^I32 same (pd-same-bytes profs sat intent)
+                      ^:mut ^I32 oi (cp-intent profs prec) ^:mut ^I32 i 0]
+                  (while (< i (cells-at profs xa)) (do (cells-push xi (cells-at profs (+ (+ xa 1) i))) (set i (+ i 1))))
+                  (if (== oi (cm-absolute)) (set oi (cm-relative)))
+                  (cm-build-intent intent oi xo)
+                  (set k 0)
+                  (while (< k count)
+                    (do (let [^I32 e (+ (+ start 1) (* k (pd-icc-stride)))]
+                          (if (== (cells-at xform e) slot)
+                            (let [^Cells c (new-cells) ^Cells v (new-cells) ^:mut ^I32 j 0]
+                              (while (< j 4) (do (cells-push c (cells-at xform (+ (+ e 3) j))) (set j (+ j 1))))
+                              (if (and (== same 1) (== (cells-at xform (+ e 1)) 4))
+                                (set j 0)
+                                (do (cm-input-cmyk xi xo white c v)
+                                    (cells-drop c 0)
+                                    (set j 0)
+                                    (while (< j 4) (do (cells-push c (cells-at v j)) (set j (+ j 1))))))
+                              (set j 0)
+                              (while (< j 4)
+                                (do (cells-set xform (+ (+ e 7) j) (pd-mille24 (cells-at c j)))
+                                    (set j (+ j 1)))))))
+                        (set k (+ k 1))))))
+              (set slot (+ slot 1))))))
+      (cells-push xform start)
+      (cells-push xform -7405)))
+  (return 0))
+
 (defn ^I32 pd-ink [^:mut ^Cells out ^I32 space ^I32 word ^I32 stroke ^:mut ^Cells xform]
   (comment "B13: a command's colour in the space it names. A device-cmyk()")
   (comment "ink (`nome.cmyk`) is `c m y k k` whatever the job; an sRGB word")
   (comment "is converted to the output intent's CMYK when the job converts")
   (comment "(`xform` holds `nome.cms`'s transform) and is `rg` otherwise -- the")
   (comment "bytes every earlier release wrote. The alpha is the word's either")
-  (comment "way (`pd-translucent-open`).")
+  (comment "way (`pd-translucent-open`). D1405: a profile colour first.")
+  (if (and (>= space (cp-space-base)) (< space (cy-base)))
+    (if (>= (pd-profile-ink out space word stroke xform) 0) (return 0)))
   (if (== (cy-is space) 1) (return (cy-write-space out space stroke)))
-  (if (> (cells-len xform) 0)
+  (if (== (cm-converting xform) 1)
     (let [^Cells k (new-cells)]
       (cm-word xform word k)
       (return (cy-write out (cells-at k 0) (cells-at k 1) (cells-at k 2) (cells-at k 3) stroke))))
@@ -1841,6 +1970,53 @@
        (do (pb-resource out mode) (cells-set seen mode 1)))))
     (set k (+ k 1))))) (return 0))
 
+;; D1405: `alphas` may end in the document's profile colour spaces: one
+;; object number a profile slot (-1 for a slot no colour uses), their count
+;; and -7406 (`pd-profile-objects`). Every page and form names them all, as
+;; it names every alpha.
+
+(defn ^I32 pd-icc-count [^Cells alphas]
+  (let [^I32 n (cells-len alphas)]
+    (if (< n 2) (return 0))
+    (if (!= (cells-at alphas (- n 1)) -7406) (return 0))
+    (return (cells-at alphas (- n 2)))))
+
+(defn ^I32 pd-state-count [^Cells alphas]
+  (let [^I32 n (cells-len alphas)]
+    (if (< n 2) (return n))
+    (if (!= (cells-at alphas (- n 1)) -7406) (return n))
+    (return (- (- n (cells-at alphas (- n 2))) 2))))
+
+(defn ^I32 pd-colour-spaces [^:mut ^Cells out ^Cells alphas ^I32 reg]
+  (comment "`/ColorSpace << /ICC0 [/ICCBased 12 0 R] ... >>`, with the marks'")
+  (comment "registration colour (`ip-write-registration`'s entry) in the same")
+  (comment "dictionary when `reg` is 1 -- a key may appear once.")
+  (let [^I32 p (pd-icc-count alphas) ^I32 base (pd-state-count alphas) ^:mut ^I32 any 0 ^:mut ^I32 s 0]
+    (while (< s p) (do (if (>= (cells-at alphas (+ base s)) 0) (set any 1)) (set s (+ s 1))))
+    (if (== any 0)
+      (do (if (== reg 1) (ip-write-registration out)) (return 0)))
+    (cells-push out 47) (cells-push out 67) (cells-push out 111) (cells-push out 108) (cells-push out 111)
+    (cells-push out 114) (cells-push out 83) (cells-push out 112) (cells-push out 97) (cells-push out 99)
+    (cells-push out 101) (pw-space out) (pw-dict-open out) (pw-space out)
+    (set s 0)
+    (while (< s p)
+      (do (if (>= (cells-at alphas (+ base s)) 0)
+            (do (pd-icc-name out s) (pw-space out) (pw-array-open out)
+                (cells-push out 47) (cells-push out 73) (cells-push out 67) (cells-push out 67)
+                (cells-push out 66) (cells-push out 97) (cells-push out 115) (cells-push out 101)
+                (cells-push out 100) (pw-space out)
+                (pw-ref out (cells-at alphas (+ base s)))
+                (pw-array-close out) (pw-space out)))
+          (set s (+ s 1))))
+    (if (== reg 1)
+      (let [^Cells r (new-cells) ^:mut ^I32 i 15]
+        (ip-write-registration r)
+        (comment "Its `/All [...]` entry, without the `/ColorSpace << ` and")
+        (comment "` >> ` around it.")
+        (while (< i (- (cells-len r) 3)) (do (cells-push out (cells-at r i)) (set i (+ i 1))))))
+    (pw-dict-close out) (pw-space out))
+  (return 1))
+
 (defn ^I32 pd-resources-reg [^:mut ^Cells out ^Cells fonts ^Cells alphas
                          ^Cells xobjects ^Cells patterns ^Cells pobjs
                          ^I32 page ^Cells forms ^I32 ffirst ^I32 reg]
@@ -1861,7 +2037,7 @@
   (comment "it does not use costs a few bytes, and one that fails to declare a")
   (comment "state it does use is a page a reader refuses. The per-page set is an")
   (comment "optimisation with a walk behind it and is not taken.")
-  (let [^I32 states (cells-len alphas)
+  (let [^I32 states (pd-state-count alphas)
         ^I32 faces (cells-len fonts)
         ^I32 pictures (quot (cells-len xobjects) 2)
         ^I32 tiles (pd-page-patterns patterns page)
@@ -1963,8 +2139,9 @@
                   (set k (+ k 1)))))
           (pw-dict-close out)
           (pw-space out)))
-    (comment "B13: a side with printer's marks names their registration colour.")
-    (if (== reg 1) (ip-write-registration out))
+    (comment "B13: a side with printer's marks names their registration colour;")
+    (comment "D1405: a document's profile colours name their profiles.")
+    (pd-colour-spaces out alphas reg)
     (pw-dict-close out)
     (pw-space out)
     (return 1)))
@@ -2009,7 +2186,7 @@
 (defn ^I32 pd-group-cs [^:mut ^Cells out ^:mut ^Cells xform]
   (comment "`ps-group`'s isolated group, its blending space `/DeviceRGB` --")
   (comment "or, converting (B13), `/DeviceCMYK`: the space its content now is.")
-  (if (== (cells-len xform) 0) (return (ps-group out)))
+  (if (== (cm-converting xform) 0) (return (ps-group out)))
   (let [^Cells g (new-cells) ^:mut ^I32 i 0]
     (ps-group g)
     (while (< i (cells-len g))
@@ -2348,19 +2525,25 @@
   (comment "not. A job that converts without a profile, or with one nome")
   (comment "cannot convert to, is refused by name -- printing RGB as if it")
   (comment "were the press's CMYK would be the silent repair SPEC 2.3 forbids.")
+  (comment "D1405: and a document's profile colours after it")
+  (comment "(`pd-profile-region`), when it has any.")
   (cells-drop xform 0)
-  (if (== (jb-converting job) 0) (return 0))
-  (if (== (jb-has-intent job) 0)
-    (do (if (> (jb-pdfx job) 0) (panic "pdfx-needs-output-intent: PDF/X needs Config.OutputIntent, the press's ICC profile"))
-        (panic "color-conversion-needs-output-intent: cmyk conversion needs Config.OutputIntent, the press's ICC profile")))
-  (let [^Cells profile (new-cells)]
-    (jb-text job (jb-output-intent) profile)
-    (let [^I32 st (cm-build-intent profile (jb-intent-of job) xform)]
-      (if (== st (cm-not-icc)) (panic "output-intent-not-icc: the output intent is not an ICC profile"))
-      (if (== st (cm-not-cmyk)) (panic "output-intent-not-cmyk: the output intent's data colour space is not CMYK"))
-      (if (== st (cm-no-table)) (panic "output-intent-no-b2a: the output intent has no B2A0 or B2A1 table"))
-      (if (!= st (cm-ok)) (panic "output-intent-unsupported: the output intent's B2A table is not mft1, mft2 or mBA"))))
-  (return 1))
+  (if (== (jb-converting job) 1)
+    (do (if (== (jb-has-intent job) 0)
+          (do (if (> (jb-pdfx job) 0) (panic "pdfx-needs-output-intent: PDF/X needs Config.OutputIntent, the press's ICC profile"))
+              (panic "color-conversion-needs-output-intent: cmyk conversion needs Config.OutputIntent, the press's ICC profile")))
+        (let [^Cells profile (new-cells)]
+          (jb-text job (jb-output-intent) profile)
+          (let [^I32 st (cm-build-intent profile (jb-intent-of job) xform)]
+            (if (== st (cm-not-icc)) (panic "output-intent-not-icc: the output intent is not an ICC profile"))
+            (if (== st (cm-not-cmyk)) (panic "output-intent-not-cmyk: the output intent's data colour space is not CMYK"))
+            (if (== st (cm-no-table)) (panic "output-intent-no-b2a: the output intent has no B2A0 or B2A1 table"))
+            (if (!= st (cm-ok)) (panic "output-intent-unsupported: the output intent's B2A table is not mft1, mft2 or mBA"))))))
+  (let [^Cells profs (new-cells)]
+    (if (== (jb-profile-table job profs) 1)
+      (if (>= (cp-colour-at profs 0) 0)
+        (pd-profile-region job profs xform))))
+  (return (cm-converting xform)))
 
 (defn ^I32 pd-x-classic [^Cells job]
   (comment "1 under PDF/X-1a:2003 or PDF/X-3:2003, which are PDF 1.4 files")
@@ -3479,6 +3662,62 @@
                flate zout ztmp zst zhead zprev zbest ztoks (new-cells) (new-cells)
                (new-cells) -1 annots abytes marks mbytes (new-cells) metadata meta preferences mapping (new-cells) job pboxes 1))))
 
+;; D1405: each profile a colour uses, once, as an ICC stream.
+(defn ^I32 pd-profile-objects [^Cells job ^Cells xform ^Cells alphas ^:mut ^Cells states
+                               ^:mut ^Cells out ^:mut ^Cells xref ^:mut ^Cells zout ^:mut ^Cells ztmp
+                               ^:mut ^Cells zst ^:mut ^Cells zhead ^:mut ^Cells zprev ^:mut ^Cells zbest
+                               ^:mut ^Cells ztoks]
+  (comment "`alphas` into `states`, and -- when the document has profile")
+  (comment "colours and the job does not convert them -- each used")
+  (comment "profile's `/ICCBased` stream (ISO 32000-1 8.6.5.5: `/N` the")
+  (comment "profile's channels, `/Alternate` the device space of as many) and")
+  (comment "the trailer `pd-colour-spaces` reads. PDF/A-1 is PDF 1.4, whose")
+  (comment "ICCBased spaces are ICC.1:1998-09 profiles: a v4 one is refused")
+  (comment "by name rather than written (SPEC 2.3).")
+  (let [^:mut ^I32 i 0 ^Cells profs (new-cells)]
+    (while (< i (cells-len alphas)) (do (cells-push states (cells-at alphas i)) (set i (+ i 1))))
+    (if (== (cm-converting xform) 1) (return 0))
+    (if (== (jb-profile-table job profs) 0) (return 0))
+    (if (< (cp-colour-at profs 0) 0) (return 0))
+    (let [^I32 p (cp-profiles profs) ^:mut ^I32 slot 0]
+      (while (< slot p)
+        (let [^I32 prec (cp-profile-at profs slot) ^:mut ^I32 used 0 ^:mut ^I32 k 0]
+          (while (>= (cp-colour-at profs k) 0)
+            (do (let [^I32 crec (cp-colour-at profs k)]
+                  (if (== (cells-at profs (+ crec 2)) slot) (set used 1)))
+                (set k (+ k 1))))
+          (if (and (== used 1) (== (cp-status profs prec) (cp-ok)))
+            (let [^Cells icc (new-cells) ^I32 sa (cp-src-at profs prec) ^I32 n (cp-channels profs prec)
+                  ^:mut ^I32 j 0]
+              (if (and (== (pd-pdfa-1) 1) (>= (cp-version profs prec) 4))
+                (panic "pdfa-1-icc-v4: PDF/A-1 carries ICC.1:1998-09 profiles, and a @color-profile is version 4"))
+              (while (< j (cells-at profs sa)) (do (cells-push icc (cells-at profs (+ (+ sa 1) j))) (set j (+ j 1))))
+              (dz-zlib icc zout ztmp zst zhead zprev zbest ztoks)
+              (let [^I32 obj (pw-open out xref)]
+                (comment "`<< /N 3 /Alternate /DeviceRGB /Length `")
+                (pw-dict-open out) (pw-space out)
+                (cells-push out 47) (cells-push out 78) (pw-space out) (pw-int out n) (pw-space out)
+                (cells-push out 47) (cells-push out 65) (cells-push out 108) (cells-push out 116)
+                (cells-push out 101) (cells-push out 114) (cells-push out 110) (cells-push out 97)
+                (cells-push out 116) (cells-push out 101) (pw-space out)
+                (cells-push out 47) (cells-push out 68) (cells-push out 101) (cells-push out 118)
+                (cells-push out 105) (cells-push out 99) (cells-push out 101)
+                (if (== n 1) (do (cells-push out 71) (cells-push out 114) (cells-push out 97) (cells-push out 121)))
+                (if (== n 3) (do (cells-push out 82) (cells-push out 71) (cells-push out 66)))
+                (if (== n 4) (do (cells-push out 67) (cells-push out 77) (cells-push out 89) (cells-push out 75)))
+                (pw-space out)
+                (cells-push out 47) (cells-push out 76) (cells-push out 101) (cells-push out 110)
+                (cells-push out 103) (cells-push out 116) (cells-push out 104) (pw-space out)
+                (pw-int out (cells-len zout))
+                (px-write out (px-filter))
+                (pw-stream out zout) (pw-close out)
+                (cells-push states obj)))
+            (cells-push states -1)))
+        (set slot (+ slot 1)))
+      (cells-push states p)
+      (cells-push states -7406)))
+  (return 0))
+
 (defn ^I32 pd-profile-body [^Cells streams ^Cells index ^Cells sizes
                           ^Cells fonts ^Cells alphas ^Cells imgbytes
                           ^Cells images ^:mut ^Cells xobjects
@@ -3498,7 +3737,7 @@
   (comment "")
   (comment "A CALLER THAT WRITES FONTS FIRST MUST HAVE ASKED `pd-pages`, since")
   (comment "a document of no pages refused here has already written them.")
-  (let [^I32 n (pd-pages index) ^Cells xform (new-cells) ^:mut ^I32 xrgb -1]
+  (let [^I32 n (pd-pages index) ^Cells xform (new-cells) ^:mut ^I32 xrgb -1 ^Cells states (new-cells)]
     (if (<= n 0) (return -1))
     (let [^:mut ^I32 tagged-output (st-enabled)]
       (if (> (cells-len tags) 0) (set tagged-output 1))
@@ -3506,6 +3745,7 @@
     (comment "B13: the vector pictures' colour is converted as the pages' was,")
     (comment "and under PDF/X-3 and -4 an RGB picture is the pinned sRGB profile's.")
     (pd-transform job xform)
+    (pd-profile-objects job xform alphas states out xref zout ztmp zst zhead zprev zbest ztoks)
     (if (and (>= (jb-pdfx job) 3) (> (cells-len images) 0))
       (let [^Cells icc (new-cells) ^:mut ^I32 ii 0]
         (while (< ii (px-icc-len 0)) (do (cells-push icc (px-icc-byte 0 ii)) (set ii (+ ii 1))))
@@ -3568,7 +3808,7 @@
           ^:mut ^I32 ffirst -1
           ^:mut ^I32 gk 0]
       (while (< gk groups)
-        (do (let [^I32 fobj (pd-form-object forms gk gbytes sizes fonts alphas
+        (do (let [^I32 fobj (pd-form-object forms gk gbytes sizes fonts states
                                             xobjects patterns pobjs ffirst
                                             flate buf out xref zout ztmp zst
                                             zhead zprev zbest ztoks tags xform)]
@@ -3579,7 +3819,7 @@
       (comment "Forms, so tagged output refuses as n-up does.")
       (if (and (> (jb-sheet-of job 0) 0) (> (cells-len tags) 0)) (panic "imposition-tagged-pdf"))
       (if (or (> (sk-of (sk-up)) 1) (> (jb-sheet-of job 0) 0))
-        (return (pd-imposed-pages streams index sizes fonts alphas xobjects buf out xref flate
+        (return (pd-imposed-pages streams index sizes fonts states xobjects buf out xref flate
                     zout ztmp zst zhead zprev zbest ztoks patterns pobjs forms ffirst annots abytes
                     marks mbytes metadata meta preferences job psheet)))
       (comment "P6.6: ONE-UP, A SHEETED PAGE'S CONTENT SITS IN PAST ITS BLEED AND")
@@ -3602,7 +3842,7 @@
                     (let [^:mut ^I32 z 0] (while (< z (ip-box-stride)) (do (cells-push pboxes 0) (set z (+ z 1)))))))
               (set lp (+ lp 1))))
         (if (== any 0) (do (cells-drop mapping 0) (cells-drop pboxes 0)))
-        (return (pd-pages-of streams index sizes fonts alphas xobjects buf out
+        (return (pd-pages-of streams index sizes fonts states xobjects buf out
                              xref flate zout ztmp zst zhead zprev zbest ztoks
                              patterns pobjs forms ffirst annots abytes marks
                              mbytes tags metadata meta preferences mapping fields job pboxes 0))))))
