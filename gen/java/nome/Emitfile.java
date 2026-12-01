@@ -22,7 +22,10 @@ public final class Emitfile {
         i = 0;
         while (i < nb) {
             nome.Port.cellsPush(keys, nome.Port.cellsAt(bg, i * 2));
-            if (nome.Port.cellsAt(bg, (i * 2) + 1) < -1) {
+            if (nome.Port.cellsAt(bg, (i * 2) + 1) == Paintfill.pfMaskBorderPicture()) {
+                nome.Port.cellsPush(keys, Props.propMaskBorderSource());
+                nome.Port.cellsPush(keys, 0);
+            } else if (nome.Port.cellsAt(bg, (i * 2) + 1) < -1) {
                 nome.Port.cellsPush(keys, Props.propMaskImage());
                 nome.Port.cellsPush(keys, -2 - nome.Port.cellsAt(bg, (i * 2) + 1));
             } else if (nome.Port.cellsAt(bg, (i * 2) + 1) < 0) {
@@ -832,6 +835,9 @@ public final class Emitfile {
         int i = 0;
         while ((i + 5) < nome.Port.cellsLen(cimg)) {
             if (nome.Port.cellsAt(cimg, i + 1) == Props.propMaskImage()) {
+                return 1;
+            }
+            if (nome.Port.cellsAt(cimg, i + 1) == Props.propMaskBorderSource()) {
                 return 1;
             }
             i += 6;

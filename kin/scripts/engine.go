@@ -5568,6 +5568,79 @@ func main() {
         raw,err:=os.ReadFile(f.Name()+".ppm");os.Remove(f.Name()+".ppm");if err!=nil {return "no raster"}
         return b6PixelsOfPPM(raw,pts...)
     }
+    // B19 (D1406): css-masking-1 §8, the mask border. mb.svg is 30x30, its
+    // four 10x10 corners opaque black, a 6x10 opaque bar in the top edge's
+    // slice (x 12..18) and the rest transparent. Sliced at 10 it has four
+    // opaque corners, a top edge whose bar stretches over x 26..74 of an
+    // 80px edge (repeat: 10px tiles centred, bars at 17..23, 27..33 ...),
+    // three transparent edges and a transparent middle slice. On the lime
+    // page a red 100x60 box shows where the mask lets it through.
+    {
+        b6Pics["mb.svg"]=[]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="30" height="30" viewBox="0 0 30 30"><rect width="10" height="10"/><rect x="20" width="10" height="10"/><rect y="20" width="10" height="10"/><rect x="20" y="20" width="10" height="10"/><rect x="12" width="6" height="10"/></svg>`)
+        mbBox:=func(css string) string {return `<div style="width:100px;height:60px;background:red;`+css+`"></div>`}
+        mbPts:=[][2]int{{5,5},{20,5},{35,5},{50,30},{75,30},{95,55},{150,50}}
+        mb:=func(css string) string {return b6Pixels(b6Render("",mbBox(css),nil),mbPts...)}
+        // Corner opaque, top edge transparent at 20 and barred at 35, the
+        // middle `discarded and treated as fully opaque white` (§8.3),
+        // outside the box nothing.
+        check("b19 mask-border: alpha nine-slice, middle opaque white",mb("mask-border:url(mb.svg) 10"),"red lime red red red red lime")
+        // Stretched, the bar spans 26..74 of the top edge: the slice is
+        // scaled to the piece in each axis, not by one factor.
+        check("b19 mask-border: stretch scales each axis",b6Pixels(b6Render("",mbBox("mask-border:url(mb.svg) 10"),nil),[2]int{28,5},[2]int{72,5},[2]int{80,5},[2]int{5,30},[2]int{95,30}),"red red lime lime lime")
+        check("b19 mask-border: longhands as the shorthand",mb("mask-border-source:url(mb.svg);mask-border-slice:10"),"red lime red red red red lime")
+        // Initial mask-border-slice is 0 (not border-image's 100%) and the
+        // width auto: no pieces, the whole area is the white middle.
+        check("b19 mask-border: the initial slice leaves only the middle",mb("mask-border-source:url(mb.svg)"),"red red red red red red lime")
+        // A background picture numbered before the mask border's: the
+        // border still masks with its own picture.
+        check("b19 mask-border: picture ids after the background pictures",mb("mask-border:url(mb.svg) 10;background:url(a.gif) no-repeat 0 500px red"),"red lime red red red red lime")
+        check("b19 mask-border: fill keeps the transparent middle slice",mb("mask-border:url(mb.svg) 10 fill"),"red lime red lime lime red lime")
+        // Luminance: black corners and bar are 0, the white middle 1 (§8.2).
+        check("b19 mask-border: luminance mode",mb("mask-border:url(mb.svg) 10 luminance"),"lime lime lime red red lime lime")
+        check("b19 mask-border: mask-mode does not reach the mask border",mb("mask-border:url(mb.svg) 10;mask-mode:luminance"),"red lime red red red red lime")
+        // repeat: 10px tiles centred in the 80px edge from x 45, bars at
+        // 17..23 and 27..33 -- x 20 is barred, x 35 is a gap.
+        check("b19 mask-border: repeat tiles the edge",mb("mask-border:url(mb.svg) 10 repeat"),"red red lime red red red lime")
+        // An outset of 10px moves the area out: x 20 y 5 is then middle.
+        check("b19 mask-border: outset enlarges the area",mb("mask-border:url(mb.svg) 10 / / 10px"),"red red red red red red lime")
+        // A 30px width: the corner reaches x 30, so 20,5 is corner; the
+        // bar stretches over 38..62 of the 40px top edge, so 35,5 is not;
+        // the middle has no height and 50,30 is the bottom edge.
+        check("b19 mask-border: width scales the pieces",mb("mask-border:url(mb.svg) 10 / 30px"),"red red lime lime red red lime")
+        // §8.1: an image that cannot be displayed `does not mask`.
+        check("b19 mask-border: unavailable source does not mask",mb("mask-border:url(absent.svg) 10"),"red red red red red red lime")
+        check("b19 mask-border: none does not mask",mb("mask-border:none 10"),"red red red red red red lime")
+        // `masked by both masking operations one after the other` (§8.1):
+        // the left 40% of the image layer, times the border.
+        check("b19 mask-border: intersected with mask-image",mb("mask-border:url(mb.svg) 10;mask-image:linear-gradient(to right,black 40%,transparent 40%)"),"red lime red lime lime lime lime")
+        // §7.9: `mask` resets mask-border.
+        check("b19 mask-border: the mask shorthand resets it",mb("mask-border:url(mb.svg) 10;mask:none"),"red red red red red red lime")
+        // Fragmentation: 150px tall over 100px pages. Sliced, page one ends
+        // in the left edge at y 95 (lime) and the middle (red); cloned, each
+        // fragment has its own bottom corners and transparent bottom edge.
+        frag:=func(css string) string {return b6Pixels(b6Render("",`<div style="width:100px;height:150px;background:red;mask-border:url(mb.svg) 10;`+css+`"></div>`,nil),[2]int{5,95},[2]int{50,95},[2]int{95,95})}
+        check("b19 mask-border: box-decoration-break slice",frag(""),"lime red lime")
+        check("b19 mask-border: box-decoration-break clone",frag("box-decoration-break:clone"),"red lime red")
+        // The PNG output draws the same mask.
+        pngOut:=b6Render("",mbBox("mask-border:url(mb.svg) 10"),nomeapi.NewConfig().Setting("output-format","png"))
+        pngPix:="no png"
+        if im,err:=png.Decode(bytes.NewReader(pngOut));err==nil {
+            sc:=im.Bounds().Dx()/200;out:=[]string{}
+            for _,p:=range mbPts {r,g,b,_:=im.At(p[0]*sc+sc/2,p[1]*sc+sc/2).RGBA();n:=fmt.Sprintf("%d,%d,%d",r>>8,g>>8,b>>8);if r>>8>200&&g>>8<60&&b>>8<60 {n="red"};if r>>8<60&&g>>8>200&&b>>8<60 {n="lime"};out=append(out,n)}
+            pngPix=strings.Join(out," ")
+        }
+        check("b19 mask-border: PNG output",pngPix,"red lime red red red red lime")
+        svgOut:=string(b6Render("",mbBox("mask-border:url(mb.svg) 10"),nomeapi.NewConfig().Setting("output-format","svg")))
+        check("b19 mask-border: SVG output masks with the nine pieces",fmt.Sprint(strings.Count(svgOut,"<mask id="),strings.Contains(svgOut,`style="mask-type:alpha"`)),"2 true")
+        // The computed values (§8.1-§8.7) and the reset.
+        md:=nomeapi.New(nil).Expand(`<style>#a{mask-border:url(m.svg) 30% fill / 10px / 2px round space luminance}#b{mask-border-slice:10 20;mask-border-mode:luminance;mask:none}#c{mask:none;mask-border-width:3}</style><div id=a></div><div id=b></div><div id=c></div>`)
+        for _,tc:=range []struct{id,prop,want string}{
+            {"a","mask-border-source","url(m.svg)"},{"a","mask-border-slice","30% fill"},{"a","mask-border-width","10px"},
+            {"a","mask-border-outset","2px"},{"a","mask-border-repeat","round space"},{"a","mask-border-mode","luminance"},
+            {"b","mask-border-slice","0"},{"b","mask-border-mode","alpha"},{"b","mask-border-source","none"},
+            {"c","mask-border-width","3"},{"c","mask-border-repeat","stretch"},
+        }{check("b19 mask-border: computed "+tc.id+" "+tc.prop,md.Value(byID(md,tc.id),tc.prop),tc.want)}
+    }
     // B6: EXIF orientation (css-images-3 `image-orientation: from-image`,
     // the initial value; TIFF 6.0 Orientation in an EXIF APP1). The stored
     // JPEG is 20x10, left half red, right half blue. 6 turns it a quarter

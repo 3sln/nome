@@ -2424,7 +2424,7 @@
 
 (defn ^:pub ^I32 db-owned-marker [] (return -1144))
 
-(defn ^I32 db-image-border [^Cells lattice ^I32 record ^Cells placed ^Cells frags ^I32 p ^I32 box ^I32 x ^I32 y ^I32 w ^I32 h ^:mut ^Cells path ^:mut ^Cells tape]
+(defn ^:pub ^I32 db-image-border [^Cells lattice ^I32 record ^Cells placed ^Cells frags ^I32 p ^I32 box ^I32 x ^I32 y ^I32 w ^I32 h ^:mut ^Cells path ^:mut ^Cells tape]
   (if (< (cells-at lattice (+ record 1)) 0) (return 0))
   (let [^I32 flags (cells-at lattice (+ record 6))]
     (if (== (rem flags 2) 1) (return (be-paint lattice record x y w h tape)))

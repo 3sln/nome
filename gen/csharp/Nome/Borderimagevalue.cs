@@ -130,19 +130,49 @@ public static class Borderimagevalue {
         }
         return fill;
     }
-    public static int BeRead(byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, int el, int box, int id, int nw, int nh, int rw, int rh, int root, int vw, int vh, nome.Port.Cells @out) {
+    internal static int BeReadFrom(byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, int el, int box, int id, int nw, int nh, int rw, int rh, int root, int vw, int vh, int mask, int sliceSlot, int widthSlot, int outsetSlot, int repeatSlot, nome.Port.Cells @out) {
         nome.Port.Cells slices = nome.Port.NewCells();
         nome.Port.Cells widths = nome.Port.NewCells();
         nome.Port.Cells outsets = nome.Port.NewCells();
-        int fill = BeValues(t, Usedtext.UtFrom(t, rows, el, Usedtext.UsBorderImageSlice()), Usedtext.UtTo(t, rows, el, Usedtext.UsBorderImageSlice()), 0, root, root, vw, vh, slices);
-        int emw = Usedlen.UlFontSize(sizes, Usedtext.UtWriter(rows, el, Usedtext.UsBorderImageWidth()), root);
-        int emo = Usedlen.UlFontSize(sizes, Usedtext.UtWriter(rows, el, Usedtext.UsBorderImageOutset()), root);
-        int rf = Usedtext.UtFrom(t, rows, el, Usedtext.UsBorderImageRepeat());
-        int rt = Usedtext.UtTo(t, rows, el, Usedtext.UsBorderImageRepeat());
+        int sf = Usedtext.UtFrom(t, rows, el, sliceSlot);
+        int st = Usedtext.UtTo(t, rows, el, sliceSlot);
+        int wf = Usedtext.UtFrom(t, rows, el, widthSlot);
+        int wt = Usedtext.UtTo(t, rows, el, widthSlot);
+        int emw = Usedlen.UlFontSize(sizes, Usedtext.UtWriter(rows, el, widthSlot), root);
+        int emo = Usedlen.UlFontSize(sizes, Usedtext.UtWriter(rows, el, outsetSlot), root);
+        int rf = Usedtext.UtFrom(t, rows, el, repeatSlot);
+        int rt = Usedtext.UtTo(t, rows, el, repeatSlot);
+        int fill = 0;
         int rx = 0;
         int ry = 0;
-        BeValues(t, Usedtext.UtFrom(t, rows, el, Usedtext.UsBorderImageWidth()), Usedtext.UtTo(t, rows, el, Usedtext.UsBorderImageWidth()), 1, emw, root, vw, vh, widths);
-        BeValues(t, Usedtext.UtFrom(t, rows, el, Usedtext.UsBorderImageOutset()), Usedtext.UtTo(t, rows, el, Usedtext.UsBorderImageOutset()), 2, emo, root, vw, vh, outsets);
+        if ((mask == 1) && (sf >= st)) {
+            int si = 0;
+            while (si < 12) {
+                nome.Port.CellsPush(slices, 0);
+                si += 1;
+            }
+        } else {
+            fill = BeValues(t, sf, st, 0, root, root, vw, vh, slices);
+        }
+        if (mask == 1) {
+            if (fill == 0) {
+                fill = 2;
+            } else {
+                fill = 1;
+            }
+        }
+        if ((mask == 1) && (wf >= wt)) {
+            int wi = 0;
+            while (wi < 4) {
+                nome.Port.CellsPush(widths, 3);
+                nome.Port.CellsPush(widths, 0);
+                nome.Port.CellsPush(widths, 0);
+                wi += 1;
+            }
+        } else {
+            BeValues(t, wf, wt, 1, emw, root, vw, vh, widths);
+        }
+        BeValues(t, Usedtext.UtFrom(t, rows, el, outsetSlot), Usedtext.UtTo(t, rows, el, outsetSlot), 2, emo, root, vw, vh, outsets);
         if (rf >= 0) {
             int e = BeEnd(t, rf, rt);
             int second = Kwtable.KwTrimLeft(t, e, rt);
@@ -178,5 +208,11 @@ public static class Borderimagevalue {
             k += 1;
         }
         return 0;
+    }
+    public static int BeRead(byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, int el, int box, int id, int nw, int nh, int rw, int rh, int root, int vw, int vh, nome.Port.Cells @out) {
+        return BeReadFrom(t, rows, sizes, el, box, id, nw, nh, rw, rh, root, vw, vh, 0, Usedtext.UsBorderImageSlice(), Usedtext.UsBorderImageWidth(), Usedtext.UsBorderImageOutset(), Usedtext.UsBorderImageRepeat(), @out);
+    }
+    public static int BeReadMask(byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, int el, int box, int id, int nw, int nh, int rw, int rh, int root, int vw, int vh, nome.Port.Cells @out) {
+        return BeReadFrom(t, rows, sizes, el, box, id, nw, nh, rw, rh, root, vw, vh, 1, Usedtext.UsMaskBorderSlice(), Usedtext.UsMaskBorderWidth(), Usedtext.UsMaskBorderOutset(), Usedtext.UsMaskBorderRepeat(), @out);
     }
 }

@@ -823,11 +823,53 @@ func UsImageOrientation() int32 {
 	return 206
 }
 
+func UsMaskBorderSource() int32 {
+	return 207
+}
+
+func UsMaskBorderSlice() int32 {
+	return 208
+}
+
+func UsMaskBorderWidth() int32 {
+	return 209
+}
+
+func UsMaskBorderOutset() int32 {
+	return 210
+}
+
+func UsMaskBorderRepeat() int32 {
+	return 211
+}
+
+func UsMaskBorderMode() int32 {
+	return 212
+}
+
 func UtExtraCount() int32 {
-	return 74
+	return 80
 }
 
 func UtExtraProp(field int32) int32 {
+	if field >= 74 {
+		if field == 74 {
+			return props.PropMaskBorderSource()
+		}
+		if field == 75 {
+			return props.PropMaskBorderSlice()
+		}
+		if field == 76 {
+			return props.PropMaskBorderWidth()
+		}
+		if field == 77 {
+			return props.PropMaskBorderOutset()
+		}
+		if field == 78 {
+			return props.PropMaskBorderRepeat()
+		}
+		return props.PropMaskBorderMode()
+	}
 	if field == 73 {
 		return props.PropImageOrientation()
 	}
@@ -1170,6 +1212,27 @@ func UtExtraField(prop int32) int32 {
 	}
 	if prop == props.PropIsolation() {
 		return 34
+	}
+	if (prop >= props.PropMaskBorderMode()) && (prop <= props.PropMaskBorderWidth()) {
+		if prop == props.PropMaskBorderSource() {
+			return 74
+		}
+		if prop == props.PropMaskBorderSlice() {
+			return 75
+		}
+		if prop == props.PropMaskBorderWidth() {
+			return 76
+		}
+		if prop == props.PropMaskBorderOutset() {
+			return 77
+		}
+		if prop == props.PropMaskBorderRepeat() {
+			return 78
+		}
+		if prop == props.PropMaskBorderMode() {
+			return 79
+		}
+		return -1
 	}
 	if (prop >= props.PropMaskClip()) && (prop <= props.PropMaskSize()) {
 		if prop == props.PropMaskImage() {
@@ -3947,7 +4010,7 @@ func UtAnyClip(t []byte, rows *port.Cells) int32 {
 	return 0
 }
 
-func UtMaskActive(t []byte, rows *port.Cells, el int32) int32 {
+func UtMaskImageActive(t []byte, rows *port.Cells, el int32) int32 {
 	var from int32 = UtFrom(t, rows, el, UsMaskImage())
 	var to int32 = UtTo(t, rows, el, UsMaskImage())
 	var item *port.Cells = port.NewCells()
@@ -3971,6 +4034,17 @@ func UtMaskActive(t []byte, rows *port.Cells, el int32) int32 {
 	return 0
 }
 
+func UtMaskBorderActive(t []byte, rows *port.Cells, el int32) int32 {
+	return UtHasByte(t, rows, el, UsMaskBorderSource(), 40)
+}
+
+func UtMaskActive(t []byte, rows *port.Cells, el int32) int32 {
+	if UtMaskImageActive(t, rows, el) == 1 {
+		return 1
+	}
+	return UtMaskBorderActive(t, rows, el)
+}
+
 func UtAnyMask(t []byte, rows *port.Cells) int32 {
 	rowsV := rows.V
 	var n int32 = int32(len(rowsV))
@@ -3981,12 +4055,19 @@ func UtAnyMask(t []byte, rows *port.Cells) int32 {
 		return 0
 	}
 	if UtSparseCount(rows, UsMaskImage()) == 0 {
-		return 0
+		if UtSparseAny(rows, UsMaskBorderSource()) == 0 {
+			return 0
+		}
 	}
 	var at int32 = rowsV[n-3]
 	for at < UtSparseEnd(rows) {
 		if rowsV[at+1] == UsMaskImage() {
-			if UtMaskActive(t, rows, rowsV[at]) == 1 {
+			if UtMaskImageActive(t, rows, rowsV[at]) == 1 {
+				return 1
+			}
+		}
+		if rowsV[at+1] == UsMaskBorderSource() {
+			if UtMaskBorderActive(t, rows, rowsV[at]) == 1 {
 				return 1
 			}
 		}

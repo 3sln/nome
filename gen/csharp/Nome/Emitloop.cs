@@ -132,6 +132,7 @@ public static class Emitloop {
         int nb = Paint.PaCount(order);
         int blendActive = Usedtext.UtAnyBlend(t, rows);
         int filterActive = Filtervalue.FvEnabled(rows);
+        int maskAny = Usedtext.UtAnyMask(t, rows);
         int g = 0;
         while (g < nb) {
             if ((blendActive == 1) && (Paint.PaParent(order, g) >= 0)) {
@@ -144,7 +145,7 @@ public static class Emitloop {
                 }
                 nome.Port.CellsSet(colours, (g * 8) + 2, Blendvalue.BvPack(alpha, mode, isolated));
             }
-            if (((filterActive == 1) && (Filtervalue.FvActive(t, rows, Boxtree.BxAt(boxes, g, Boxtree.BfEl())) == 1)) || ((Dlbuild.BgGroupParam(colours, g) != 255) || ((Usedtext.UtClipActive(t, rows, Boxtree.BxAt(boxes, g, Boxtree.BfEl())) == 1) || (Usedtext.UtMaskActive(t, rows, Boxtree.BxAt(boxes, g, Boxtree.BfEl())) == 1)))) {
+            if (((filterActive == 1) && (Filtervalue.FvActive(t, rows, Boxtree.BxAt(boxes, g, Boxtree.BfEl())) == 1)) || ((Dlbuild.BgGroupParam(colours, g) != 255) || ((Usedtext.UtClipActive(t, rows, Boxtree.BxAt(boxes, g, Boxtree.BfEl())) == 1) || ((maskAny == 1) && (Usedtext.UtMaskActive(t, rows, Boxtree.BxAt(boxes, g, Boxtree.BfEl())) == 1))))) {
                 nome.Port.Cells marked = nome.Port.NewCells();
                 Paint.PaGroupMarks(order, steps, g, marked);
                 nome.Port.CellsDrop(steps, 0);

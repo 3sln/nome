@@ -602,10 +602,46 @@ public final class Usedtext {
     public static int usImageOrientation() {
         return 206;
     }
+    public static int usMaskBorderSource() {
+        return 207;
+    }
+    public static int usMaskBorderSlice() {
+        return 208;
+    }
+    public static int usMaskBorderWidth() {
+        return 209;
+    }
+    public static int usMaskBorderOutset() {
+        return 210;
+    }
+    public static int usMaskBorderRepeat() {
+        return 211;
+    }
+    public static int usMaskBorderMode() {
+        return 212;
+    }
     public static int utExtraCount() {
-        return 74;
+        return 80;
     }
     public static int utExtraProp(int field) {
+        if (field >= 74) {
+            if (field == 74) {
+                return Props.propMaskBorderSource();
+            }
+            if (field == 75) {
+                return Props.propMaskBorderSlice();
+            }
+            if (field == 76) {
+                return Props.propMaskBorderWidth();
+            }
+            if (field == 77) {
+                return Props.propMaskBorderOutset();
+            }
+            if (field == 78) {
+                return Props.propMaskBorderRepeat();
+            }
+            return Props.propMaskBorderMode();
+        }
         if (field == 73) {
             return Props.propImageOrientation();
         }
@@ -947,6 +983,27 @@ public final class Usedtext {
         }
         if (prop == Props.propIsolation()) {
             return 34;
+        }
+        if ((prop >= Props.propMaskBorderMode()) && (prop <= Props.propMaskBorderWidth())) {
+            if (prop == Props.propMaskBorderSource()) {
+                return 74;
+            }
+            if (prop == Props.propMaskBorderSlice()) {
+                return 75;
+            }
+            if (prop == Props.propMaskBorderWidth()) {
+                return 76;
+            }
+            if (prop == Props.propMaskBorderOutset()) {
+                return 77;
+            }
+            if (prop == Props.propMaskBorderRepeat()) {
+                return 78;
+            }
+            if (prop == Props.propMaskBorderMode()) {
+                return 79;
+            }
+            return -1;
         }
         if ((prop >= Props.propMaskClip()) && (prop <= Props.propMaskSize())) {
             if (prop == Props.propMaskImage()) {
@@ -3581,7 +3638,7 @@ public final class Usedtext {
         }
         return 0;
     }
-    public static int utMaskActive(byte[] t, nome.Port.Cells rows, int el) {
+    public static int utMaskImageActive(byte[] t, nome.Port.Cells rows, int el) {
         int from = utFrom(t, rows, el, usMaskImage());
         int to = utTo(t, rows, el, usMaskImage());
         nome.Port.Cells item = nome.Port.newCells();
@@ -3604,6 +3661,15 @@ public final class Usedtext {
         }
         return 0;
     }
+    public static int utMaskBorderActive(byte[] t, nome.Port.Cells rows, int el) {
+        return utHasByte(t, rows, el, usMaskBorderSource(), 40);
+    }
+    public static int utMaskActive(byte[] t, nome.Port.Cells rows, int el) {
+        if (utMaskImageActive(t, rows, el) == 1) {
+            return 1;
+        }
+        return utMaskBorderActive(t, rows, el);
+    }
     public static int utAnyMask(byte[] t, nome.Port.Cells rows) {
         int n = nome.Port.cellsLen(rows);
         if (n < 3) {
@@ -3613,12 +3679,19 @@ public final class Usedtext {
             return 0;
         }
         if (utSparseCount(rows, usMaskImage()) == 0) {
-            return 0;
+            if (utSparseAny(rows, usMaskBorderSource()) == 0) {
+                return 0;
+            }
         }
         int at = nome.Port.cellsAt(rows, n - 3);
         while (at < utSparseEnd(rows)) {
             if (nome.Port.cellsAt(rows, at + 1) == usMaskImage()) {
-                if (utMaskActive(t, rows, nome.Port.cellsAt(rows, at)) == 1) {
+                if (utMaskImageActive(t, rows, nome.Port.cellsAt(rows, at)) == 1) {
+                    return 1;
+                }
+            }
+            if (nome.Port.cellsAt(rows, at + 1) == usMaskBorderSource()) {
+                if (utMaskBorderActive(t, rows, nome.Port.cellsAt(rows, at)) == 1) {
                     return 1;
                 }
             }

@@ -1,0 +1,5 @@
+mixed | go 21.052->21.192 (+0.66%) cpu-med 2.122->2.225 pages 208/208 | rust 12.329->12.327 (-0.02%) cpu-med 1.407->1.438 pages 208/208
+invoices | go 14.017->14.036 (+0.14%) cpu-med 1.390->1.414 pages 108/108 | rust 8.048->8.055 (+0.08%) cpu-med 0.854->0.885 pages 108/108
+book12 | go 8.210->8.169 (-0.50%) cpu-med 0.798->0.819 pages 96/96 | rust 4.802->4.809 (+0.14%) cpu-med 0.464->0.497 pages 96/96
+# Above: main 606dac14 (D1402) -> D1406, bench/path10x/compare.py native arms (native.sh on four-host driver builds), a warm-up and five alternating rounds, median retired instructions in G (load 15-25, inventory renders running alongside both arms).
+# Go samples spread +-1-2% from GC (mixed go-main 20.85-21.62G, go-new 20.94-21.73G); Rust within +-0.15% on all three. No regression.

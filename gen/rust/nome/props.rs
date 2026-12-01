@@ -1842,6 +1842,27 @@ pub fn prop_float_defer() -> i32 {
 pub fn prop_image_orientation() -> i32 {
     return 245;
 }
+pub fn prop_mask() -> i32 {
+    return 289;
+}
+pub fn prop_mask_border_source() -> i32 {
+    return 295;
+}
+pub fn prop_mask_border_slice() -> i32 {
+    return 294;
+}
+pub fn prop_mask_border_width() -> i32 {
+    return 296;
+}
+pub fn prop_mask_border_outset() -> i32 {
+    return 292;
+}
+pub fn prop_mask_border_repeat() -> i32 {
+    return 293;
+}
+pub fn prop_mask_border_mode() -> i32 {
+    return 291;
+}
 pub fn prop_extension_start() -> i32 {
     return 512;
 }

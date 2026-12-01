@@ -2450,7 +2450,38 @@ func ShExpand(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *port
 						imageSide += 1
 					}
 				}
-				if resetBorder == props.PropFont() {
+				if resetBorder == props.PropMask() {
+					var maskSide int32 = 0
+					var maskEnd int32 = resetEmpty
+					if resetEmpty < resetLimit {
+						if values.DeclWide(b, toks, resetEmpty, resetLimit, resetBorder) >= 0 {
+							maskEnd = resetLimit
+						}
+						if custom.VarAt(b, toks, resetEmpty, resetLimit) >= 0 {
+							maskEnd = resetLimit
+						}
+					}
+					for maskSide < 6 {
+						var maskProp int32 = props.PropMaskBorderSource()
+						if maskSide == 1 {
+							maskProp = props.PropMaskBorderSlice()
+						}
+						if maskSide == 2 {
+							maskProp = props.PropMaskBorderWidth()
+						}
+						if maskSide == 3 {
+							maskProp = props.PropMaskBorderOutset()
+						}
+						if maskSide == 4 {
+							maskProp = props.PropMaskBorderRepeat()
+						}
+						if maskSide == 5 {
+							maskProp = props.PropMaskBorderMode()
+						}
+						sheet.InsertDecl(rules, decls, hit, resetName, resetEmpty, maskEnd, resetImportance, maskProp)
+						maskSide += 1
+					}
+				} else if resetBorder == props.PropFont() {
 					var fontReset int32 = 0
 					var fontEnd int32 = resetEmpty
 					if resetEmpty < resetLimit {

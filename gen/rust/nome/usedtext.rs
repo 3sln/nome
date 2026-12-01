@@ -619,10 +619,46 @@ pub fn us_float_defer() -> i32 {
 pub fn us_image_orientation() -> i32 {
     return 206;
 }
+pub fn us_mask_border_source() -> i32 {
+    return 207;
+}
+pub fn us_mask_border_slice() -> i32 {
+    return 208;
+}
+pub fn us_mask_border_width() -> i32 {
+    return 209;
+}
+pub fn us_mask_border_outset() -> i32 {
+    return 210;
+}
+pub fn us_mask_border_repeat() -> i32 {
+    return 211;
+}
+pub fn us_mask_border_mode() -> i32 {
+    return 212;
+}
 pub fn ut_extra_count() -> i32 {
-    return 74;
+    return 80;
 }
 pub fn ut_extra_prop(field: i32) -> i32 {
+    if field >= 74 {
+        if field == 74 {
+            return prop_mask_border_source();
+        }
+        if field == 75 {
+            return prop_mask_border_slice();
+        }
+        if field == 76 {
+            return prop_mask_border_width();
+        }
+        if field == 77 {
+            return prop_mask_border_outset();
+        }
+        if field == 78 {
+            return prop_mask_border_repeat();
+        }
+        return prop_mask_border_mode();
+    }
     if field == 73 {
         return prop_image_orientation();
     }
@@ -964,6 +1000,27 @@ pub fn ut_extra_field(prop: i32) -> i32 {
     }
     if prop == prop_isolation() {
         return 34;
+    }
+    if (prop >= prop_mask_border_mode()) && (prop <= prop_mask_border_width()) {
+        if prop == prop_mask_border_source() {
+            return 74;
+        }
+        if prop == prop_mask_border_slice() {
+            return 75;
+        }
+        if prop == prop_mask_border_width() {
+            return 76;
+        }
+        if prop == prop_mask_border_outset() {
+            return 77;
+        }
+        if prop == prop_mask_border_repeat() {
+            return 78;
+        }
+        if prop == prop_mask_border_mode() {
+            return 79;
+        }
+        return -1;
     }
     if (prop >= prop_mask_clip()) && (prop <= prop_mask_size()) {
         if prop == prop_mask_image() {
@@ -3598,7 +3655,7 @@ pub fn ut_any_clip(t: &[u8], rows: &mut crate::port::Cells) -> i32 {
     }
     return 0;
 }
-pub fn ut_mask_active(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
+pub fn ut_mask_image_active(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
     let from: i32 = ut_from(t, rows, el, us_mask_image());
     let to: i32 = ut_to(t, rows, el, us_mask_image());
     let item: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -3621,6 +3678,15 @@ pub fn ut_mask_active(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
     }
     return 0;
 }
+pub fn ut_mask_border_active(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
+    return ut_has_byte(t, rows, el, us_mask_border_source(), 40);
+}
+pub fn ut_mask_active(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
+    if ut_mask_image_active(t, rows, el) == 1 {
+        return 1;
+    }
+    return ut_mask_border_active(t, rows, el);
+}
 pub fn ut_any_mask(t: &[u8], rows: &mut crate::port::Cells) -> i32 {
     let n: i32 = crate::port::cells_len(rows);
     if n < 3 {
@@ -3630,12 +3696,19 @@ pub fn ut_any_mask(t: &[u8], rows: &mut crate::port::Cells) -> i32 {
         return 0;
     }
     if ut_sparse_count(rows, us_mask_image()) == 0 {
-        return 0;
+        if ut_sparse_any(rows, us_mask_border_source()) == 0 {
+            return 0;
+        }
     }
     let mut at: i32 = crate::port::cells_at(rows, n - 3);
     while at < ut_sparse_end(rows) {
         if crate::port::cells_at(rows, at + 1) == us_mask_image() {
-            if ut_mask_active(t, rows, crate::port::cells_at(rows, at)) == 1 {
+            if ut_mask_image_active(t, rows, crate::port::cells_at(rows, at)) == 1 {
+                return 1;
+            }
+        }
+        if crate::port::cells_at(rows, at + 1) == us_mask_border_source() {
+            if ut_mask_border_active(t, rows, crate::port::cells_at(rows, at)) == 1 {
                 return 1;
             }
         }

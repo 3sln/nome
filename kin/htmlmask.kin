@@ -3,7 +3,7 @@
  (:require [nome.pageeffect :refer [pe-put-fill]]
            [nome.lang :refer [I32 Blob Bytes Cells new-cells new-bytes bytes-push bytes-blob]]
            [nome.port :refer [cells-at cells-set cells-len cells-push cells-drop blob-u8]]
-           [nome.usedtext :refer [ut-mask-active ut-at ut-from ut-to us-mask-image us-mask-mode us-mask-origin us-mask-clip us-mask-composite]]
+           [nome.usedtext :refer [ut-mask-active ut-mask-image-active ut-at ut-from ut-to us-mask-image us-mask-mode us-mask-origin us-mask-clip us-mask-composite us-mask-border-mode us-border-top-style]]
            [nome.maskvalue :refer [mv-key mv-box mv-lattice]]
            [nome.valuelist :refer [vl-item]]
            [nome.svgpaint :refer [sg-css-mask]]
@@ -12,16 +12,17 @@
            [nome.svgasset :refer [sa-copy]]
            [nome.htmlclip :refer [hc-matrix hc-round]]
            [nome.overflowpaint :refer [ov-start]]
-           [nome.usedlen :refer [ul-box-edge ul-margin]]
+           [nome.usedlen :refer [ul-box-edge ul-margin ul-line-width ul-border-width]]
            [nome.clip :refer [cp-box]]
            [nome.background :refer [bg-layer]]
            [nome.radius :refer [rd-used]]
            [nome.boxtree :refer [bx-at bf-el]]
-           [nome.dlbuild :refer [bi-at bi-id bi-stride]]
+           [nome.dlbuild :refer [bi-at bi-id bi-stride db-image-border]]
+           [nome.borderimage :refer [be-find be-scale]]
            [nome.round :refer [rd-fp-count rd-fp-at rd-fp-box rd-fp-frag rd-fp-inline rd-fp-block]]
            [nome.fragment :refer [fr-at ff-mode ff-inline-size ff-block-size ff-border ff-padding]]
            [nome.geom :refer [gm-width gm-height]]
-           [nome.displaylist :refer [dl-put-curve dl-put-curve-clip dl-put-unclip dl-put-tile dl-put-group dl-put-ungroup dl-put-transform dl-put-untransform]]
+           [nome.displaylist :refer [dl-op dl-arg dl-next dl-crop-tile dl-put-curve dl-put-curve-clip dl-put-unclip dl-put-tile dl-put-group dl-put-ungroup dl-put-transform dl-put-untransform]]
            [kin.lang :refer [defn return let set while if do + - * quot rem < > <= >= == != and or]]))
 (defn ^I32 hm-packet [^I32 mode ^Cells mask ^Cells content ^:mut ^Cells out]
  (cells-push out 33) (cells-push out (+ 4 (cells-len mask) (cells-len content)))
@@ -73,6 +74,51 @@
   (if (== clip-kind 7)
    (do (cells-set tape (+ tile-at 1) 12) (cells-push tape 1))
    (dl-put-unclip tape)))) (return 1))
+;; B19 (D1406): a mask border's pieces are `nome.borderimage`'s crop tiles,
+;; which the page writes as cropped patterns and a mask's Form does not take.
+;; Each tile that reaches its area becomes one plain tile of the WHOLE
+;; picture at its natural size, under a transform that scales the slice onto
+;; the tile (a vector picture is prepared at the size a tile names, so the
+;; scale must not be the tile's: an SVG would keep its aspect ratio), painted
+;; only where tile and area overlap -- the same pixels, in the command every
+;; mask layer already draws. At most 4096 tiles a piece.
+(defn ^I32 hm-first [^I32 edge ^I32 origin ^I32 step]
+ (if (<= step 0) (return origin))
+ (let [^I32 delta (- edge origin) ^:mut ^I32 k (quot delta step)]
+  (if (and (< delta 0) (!= (rem delta step) 0)) (set k (- k 1)))
+  (return (+ origin (* k step)))))
+(defn ^I32 hm-uncrop [^Cells tape ^:mut ^Cells out]
+ (let [^:mut ^I32 at 0]
+  (while (< at (cells-len tape))
+   (let [^I32 next (dl-next tape at)]
+    (if (!= (dl-op tape at) (dl-crop-tile)) (sa-copy tape at (- next at) out)
+     (let [^I32 id (dl-arg tape at 0) ^I32 x (dl-arg tape at 1) ^I32 y (dl-arg tape at 2)
+           ^I32 w (dl-arg tape at 3) ^I32 h (dl-arg tape at 4) ^I32 tw (dl-arg tape at 5) ^I32 th (dl-arg tape at 6)
+           ^I32 sx (dl-arg tape at 7) ^I32 sy (dl-arg tape at 8) ^I32 ox (dl-arg tape at 9) ^I32 oy (dl-arg tape at 10)
+           ^I32 iw (dl-arg tape at 11) ^I32 ih (dl-arg tape at 12) ^I32 cx (dl-arg tape at 13) ^I32 cy (dl-arg tape at 14)
+           ^I32 cw (dl-arg tape at 15) ^I32 ch (dl-arg tape at 16)]
+      (if (and (and (> cw 0) (> ch 0)) (and (> tw 0) (> th 0)))
+       (let [^I32 dx (be-scale cx tw cw) ^I32 dy (be-scale cy th ch)
+             ^I32 scale-x (be-scale 65536 tw cw) ^I32 scale-y (be-scale 65536 th ch)
+             ^:mut ^I32 ty (hm-first y oy sy) ^:mut ^I32 made 0]
+        (while (and (< ty (+ y h)) (< made 4096))
+         (let [^:mut ^I32 tx (hm-first x ox sx)]
+          (while (and (< tx (+ x w)) (< made 4096))
+           (let [^:mut ^I32 left tx ^:mut ^I32 top ty ^:mut ^I32 right (+ tx tw) ^:mut ^I32 bottom (+ ty th)]
+            (if (< left x) (set left x)) (if (< top y) (set top y))
+            (if (> right (+ x w)) (set right (+ x w))) (if (> bottom (+ y h)) (set bottom (+ y h)))
+            (if (and (< left right) (< top bottom))
+             (let [^Cells scaled (new-cells) ^I32 px (- tx dx) ^I32 py (- ty dy)]
+              (cells-push scaled scale-x) (cells-push scaled 0) (cells-push scaled 0) (cells-push scaled scale-y)
+              (cells-push scaled (* px 16)) (cells-push scaled (* py 16))
+              (dl-put-transform out scaled)
+              (dl-put-tile out id (be-scale (- left px) cw tw) (be-scale (- top py) ch th)
+               (be-scale (- right left) cw tw) (be-scale (- bottom top) ch th) iw ih 0 0 0 0)
+              (dl-put-untransform out)))
+            (set made (+ made 1))
+            (if (<= sx 0) (set tx (+ x w)) (set tx (+ tx sx)))))
+          (if (<= sy 0) (set ty (+ y h)) (set ty (+ ty sy)))))))))
+    (set at next)))) (return 0))
 (defn ^:pub ^I32 hm-build [^Cells boxes ^Cells nodes ^Cells attrs ^Cells text ^Blob t ^Cells rows ^Cells lens
  ^Cells placed ^Cells frags ^Cells box-radii ^Cells lattice ^I32 vw ^I32 vh ^:mut ^Cells images]
  (let [^I32 ls (mv-lattice lattice)]
@@ -99,8 +145,11 @@
        (rd-used radii radius-in w h) (set k 0)
        (while (< k 8) (do (cells-set radii k (* (cells-at radii k) 16)) (set k (+ k 1))))
        (hc-matrix images os placed frags box p matrix)
-       (while (and (>= row 0) (< (cells-len chain) 64))
-        (do (cells-push chain row) (set row (- (bi-at ml row 19) 1))))
+       ;; Only an active mask-image list has layers: a mask border alone
+       ;; (B19, D1406) leaves the box's row an empty -1 layer.
+       (if (== (ut-mask-image-active t rows el) 1)
+        (while (and (>= row 0) (< (cells-len chain) 64))
+         (do (cells-push chain row) (set row (- (bi-at ml row 19) 1)))))
        (set k (- (cells-len chain) 1))
        (while (>= k 0)
         (let [^Cells source (new-cells) ^Cells gray (new-cells) ^Cells white (new-cells) ^Cells next (new-cells)
@@ -131,7 +180,30 @@
               (if (== operation 6) (hm-group 11 gray next) (hm-group 2 gray next)))))
            (cells-drop result 0) (sa-copy next 0 (cells-len next) result)))
          (set k (- k 1))))
-       (cells-set offsets p (cells-len records)) (cells-push records (cells-len result)) (sa-copy result 0 (cells-len result) records)))
+       ;; B19 (D1406): css-masking-1 §8's mask border, `masked by both
+       ;; masking operations one after the other` (§8.1): its own gray
+       ;; mask, multiplied into the layers'. The nine pieces are
+       ;; `border-image`'s (§8.8 cites Backgrounds 3's drawing steps) and
+       ;; so is the fragment's share of them under box-decoration-break.
+       ;; Nothing covers the area outside the mask border image area, which
+       ;; is transparent black (§7.10.1). No record: no mask border image
+       ;; was displayed, and §8.1's ignored image `does not mask`.
+       (let [^I32 record (be-find ml box)]
+        (if (>= record 0)
+         (let [^Cells bsource (new-cells) ^Cells bgray (new-cells) ^Cells bwhite (new-cells) ^Cells bpath (new-cells)
+               ^Cells bnext (new-cells) ^Cells pieces (new-cells) ^:mut ^I32 bmode 1 ^:mut ^I32 side 0]
+          (while (< side 4)
+           (do (cells-set ml (+ record 46 side) (ul-line-width t rows lens el (+ (ul-border-width) side) (+ (us-border-top-style) side)))
+               (set side (+ side 1))))
+          (if (== (mv-key t rows el (us-mask-border-mode) 0) 1) (set bmode 0))
+          (db-image-border ml record placed frags p box x y w h bpath pieces)
+          (dl-put-transform bsource matrix) (hm-uncrop pieces bsource) (dl-put-untransform bsource)
+          (pe-put-fill bgray -16777216) (pe-put-fill bwhite -1) (hm-packet bmode bsource bwhite bgray)
+          (if (== (cells-len result) 0) (sa-copy bgray 0 (cells-len bgray) result)
+           (do (sa-copy result 0 (cells-len result) bnext) (hm-group 1 bgray bnext)
+               (cells-drop result 0) (sa-copy bnext 0 (cells-len bnext) result))))))
+       (if (> (cells-len result) 0)
+        (do (cells-set offsets p (cells-len records)) (cells-push records (cells-len result)) (sa-copy result 0 (cells-len result) records)))))
      (set p (+ p 1))))
    (let [^:mut ^I32 end (- (cells-len images) 3) ^Cells tail (new-cells)]
       (sa-copy images end (- (cells-len images) end) tail) (cells-drop images end)

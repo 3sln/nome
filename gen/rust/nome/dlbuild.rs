@@ -2839,7 +2839,7 @@ pub fn db_index(order: &mut crate::port::Cells, placed: &mut crate::port::Cells,
 pub fn db_owned_marker() -> i32 {
     return -1144;
 }
-pub(crate) fn db_image_border(lattice: &mut crate::port::Cells, record: i32, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, p: i32, r#box: i32, x: i32, y: i32, w: i32, h: i32, mut path: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+pub fn db_image_border(lattice: &mut crate::port::Cells, record: i32, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, p: i32, r#box: i32, x: i32, y: i32, w: i32, h: i32, mut path: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
     if crate::port::cells_at(lattice, record + 1) < 0 {
         return 0;
     }

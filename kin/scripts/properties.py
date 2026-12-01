@@ -1617,6 +1617,10 @@ WELL_KNOWN += ["hanging-punctuation"]
 WELL_KNOWN += ["hyphenate-limit-last", "float-defer"]
 # B23: css-images-3 `image-orientation`, read by `nome.usedtext`.
 WELL_KNOWN += ["image-orientation"]
+# B19 (D1406): css-masking-1 §8's mask border, read by `nome.usedtext` and
+# `nome.htmlmask`; `mask`, which §7.9 says resets all six (`nome.shorthand`).
+WELL_KNOWN += ["mask", "mask-border-source", "mask-border-slice", "mask-border-width",
+               "mask-border-outset", "mask-border-repeat", "mask-border-mode"]
 for n in WELL_KNOWN:
     assert n in index, n
 known = "\n".join(

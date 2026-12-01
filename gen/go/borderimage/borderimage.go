@@ -8,6 +8,7 @@ import (
 	"nome/displaylist"
 	"nome/lu"
 	"nome/port"
+	"nome/raster"
 )
 
 func BeWide(a int64, num int64, den int64) int32 {
@@ -346,6 +347,23 @@ func BePaintSized(data *port.Cells, at int32, bx int32, by int32, bw int32, bh i
 			col += 1
 		}
 		row += 1
+	}
+	if (dataV[at+7] == 2) && ((dw > 0) && (dh > 0)) {
+		var middle *port.Cells = port.NewCells()
+		var mx int32 = lu.LuAdd(x, left)
+		var my int32 = lu.LuAdd(y, top)
+		port.CellsPush(middle, 1)
+		port.CellsPush(middle, 4)
+		port.CellsPush(middle, mx)
+		port.CellsPush(middle, my)
+		port.CellsPush(middle, lu.LuAdd(mx, dw))
+		port.CellsPush(middle, my)
+		port.CellsPush(middle, lu.LuAdd(mx, dw))
+		port.CellsPush(middle, lu.LuAdd(my, dh))
+		port.CellsPush(middle, mx)
+		port.CellsPush(middle, lu.LuAdd(my, dh))
+		displaylist.DlPutFill(tape, raster.RaNonzero(), displaylist.DlSrgb(), -1, middle)
+		count += 1
 	}
 	return count
 }

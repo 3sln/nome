@@ -148,3 +148,36 @@ blend laws, acceptance-check and acceptance verify 67/67. All 66 earlier
 contracts, Chrome records, measured rows and the manual reference are exact.
 Both standard benchmark entrypoints complete. Seven final-source compiling
 assertion-RED mutants restore exactly before final unit and engine checks.
+
+## The mask border (D1406)
+
+css-masking-1 §8 (TR, read 2026-11-30). The six longhands are sparse
+computed slots (`us-mask-border-*`, extra fields 74-79); `mask` resets them
+(§7.9, `nome.shorthand`'s reset-only list beside `border`'s). Values go
+through `border-image`'s reader (`be-read-from`) with the mask border's own
+initial values: an absent slice row is 0 and an absent width row is `auto`
+(`border-image` has 100% and 1). Without `fill` the record's fill cell is 2
+and `be-paint-sized` paints the middle REGION opaque white (§8.3: `discarded
+and treated as fully opaque white`).
+
+The picture is one more row of the element's mask layer table (item -1, as a
+`border-image` row is in the background tables; picture key
+`pf-mask-border-picture`), so the alias lattice's border tail carries the
+record and its picture is numbered after the background and mask-image
+pictures. An image that cannot be displayed has no row: §8.1 says it `does
+not mask the element`, unlike an unavailable mask-image layer (transparent
+black, §7.1).
+
+`hm-build` draws the record with `db-image-border` -- the same geometry as a
+border image, including `box-decoration-break` -- into its own gray mask
+(`mask-border-mode`; §8.2 says `mask-mode` does not apply), and multiplies it
+into the layers' result (§8.1: `masked by both masking operations one after
+the other`). A mask Form does not take the page's cropped patterns, so
+`hm-uncrop` writes each piece's tiles as plain tiles of the whole picture,
+scaled so the slice lands on the tile and clipped to tile and area. Outside
+the mask border image area the mask is transparent black (§7.10.1).
+
+Evidence: 30 `b19 mask-border` engine rows (pixels on Poppler, PNG output,
+SVG structure, computed values), the `maskborder` svgout fixture (Chrome draws
+the SVG output against Poppler's raster of the PDF), mutants in
+docs/research/data/d1406/mutations.txt.

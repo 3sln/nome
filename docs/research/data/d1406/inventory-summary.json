@@ -1,0 +1,55 @@
+{
+ "before": "606dac14 (main D1402), four-host drivers",
+ "after": "D1406 22458ec1 (the runtime as committed), four-host drivers",
+ "cohorts": {
+  "0": {
+   "inputs": 377,
+   "identical": 376,
+   "hosts_agree": true,
+   "baseline": "97cc13ebc405e3824dab88040cdb0622a4fd517c",
+   "before_reused": 376
+  },
+  "1": {
+   "inputs": 376,
+   "identical": 376,
+   "hosts_agree": true,
+   "baseline": "97cc13ebc405e3824dab88040cdb0622a4fd517c",
+   "before_reused": 376
+  },
+  "2": {
+   "inputs": 376,
+   "identical": 376,
+   "hosts_agree": true,
+   "baseline": "97cc13ebc405e3824dab88040cdb0622a4fd517c",
+   "before_reused": 376
+  },
+  "3": {
+   "inputs": 376,
+   "identical": 376,
+   "hosts_agree": true,
+   "baseline": "97cc13ebc405e3824dab88040cdb0622a4fd517c",
+   "before_reused": 376
+  }
+ },
+ "inputs": 1505,
+ "identical": 1504,
+ "renders": 6024,
+ "hosts": [
+  "go",
+  "rust",
+  "java",
+  "csharp"
+ ],
+ "changed": [
+  "test/maskborder/mask-border.html"
+ ],
+ "passes": {
+  "first": "main 606dac14 drivers against a 97cc13eb candidate build (before the per-box ut-any-mask gate), cohorts 0-3, 1,504 inputs, 12,032 renders, every PDF identical and hosts agreeing",
+  "second": "this file: the main arm reused from the first pass (baseline listing 97cc13eb; --listing 22458ec1 adds test/maskborder/mask-border.html), the after arm rendered fresh with drivers built from 22458ec1 (the committed runtime)"
+ },
+ "explained": {
+  "test/maskborder/mask-border.html": "new input; its data: mask border sources mask the boxes (the point of D1406)",
+  "test/svgout/maskborder.html": "identical: its relative sources resolve against the svgout gate root, not the inventory root test/, so the image is unavailable and per css-masking-1 8.1 does not mask"
+ },
+ "renders_total_both_passes": 18056
+}

@@ -1845,6 +1845,27 @@ public static class Props {
     public static int PropImageOrientation() {
         return 245;
     }
+    public static int PropMask() {
+        return 289;
+    }
+    public static int PropMaskBorderSource() {
+        return 295;
+    }
+    public static int PropMaskBorderSlice() {
+        return 294;
+    }
+    public static int PropMaskBorderWidth() {
+        return 296;
+    }
+    public static int PropMaskBorderOutset() {
+        return 292;
+    }
+    public static int PropMaskBorderRepeat() {
+        return 293;
+    }
+    public static int PropMaskBorderMode() {
+        return 291;
+    }
     public static int PropExtensionStart() {
         return 512;
     }

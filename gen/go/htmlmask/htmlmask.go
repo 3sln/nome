@@ -5,6 +5,7 @@ package htmlmask
 
 import (
 	"nome/background"
+	"nome/borderimage"
 	"nome/boxtree"
 	"nome/clip"
 	"nome/displaylist"
@@ -135,6 +136,103 @@ func hmLayer(t []byte, rows *port.Cells, el int32, lattice *port.Cells, row int3
 	return 1
 }
 
+func hmFirst(edge int32, origin int32, step int32) int32 {
+	if step <= 0 {
+		return origin
+	}
+	var delta int32 = edge - origin
+	var k int32 = delta / step
+	if (delta < 0) && ((delta % step) != 0) {
+		k -= 1
+	}
+	return origin + (k * step)
+}
+
+func hmUncrop(tape *port.Cells, out *port.Cells) int32 {
+	tapeV := tape.V
+	var at int32 = 0
+	for at < int32(len(tapeV)) {
+		var next int32 = displaylist.DlNext(tape, at)
+		if displaylist.DlOp(tape, at) != displaylist.DlCropTile() {
+			svgasset.SaCopy(tape, at, next-at, out)
+		} else {
+			var id int32 = displaylist.DlArg(tape, at, 0)
+			var x int32 = displaylist.DlArg(tape, at, 1)
+			var y int32 = displaylist.DlArg(tape, at, 2)
+			var w int32 = displaylist.DlArg(tape, at, 3)
+			var h int32 = displaylist.DlArg(tape, at, 4)
+			var tw int32 = displaylist.DlArg(tape, at, 5)
+			var th int32 = displaylist.DlArg(tape, at, 6)
+			var sx int32 = displaylist.DlArg(tape, at, 7)
+			var sy int32 = displaylist.DlArg(tape, at, 8)
+			var ox int32 = displaylist.DlArg(tape, at, 9)
+			var oy int32 = displaylist.DlArg(tape, at, 10)
+			var iw int32 = displaylist.DlArg(tape, at, 11)
+			var ih int32 = displaylist.DlArg(tape, at, 12)
+			var cx int32 = displaylist.DlArg(tape, at, 13)
+			var cy int32 = displaylist.DlArg(tape, at, 14)
+			var cw int32 = displaylist.DlArg(tape, at, 15)
+			var ch int32 = displaylist.DlArg(tape, at, 16)
+			if ((cw > 0) && (ch > 0)) && ((tw > 0) && (th > 0)) {
+				var dx int32 = borderimage.BeScale(cx, tw, cw)
+				var dy int32 = borderimage.BeScale(cy, th, ch)
+				var scaleX int32 = borderimage.BeScale(65536, tw, cw)
+				var scaleY int32 = borderimage.BeScale(65536, th, ch)
+				var ty int32 = hmFirst(y, oy, sy)
+				var made int32 = 0
+				for (ty < (y + h)) && (made < 4096) {
+					var tx int32 = hmFirst(x, ox, sx)
+					for (tx < (x + w)) && (made < 4096) {
+						var left int32 = tx
+						var top int32 = ty
+						var right int32 = tx + tw
+						var bottom int32 = ty + th
+						if left < x {
+							left = x
+						}
+						if top < y {
+							top = y
+						}
+						if right > (x + w) {
+							right = x + w
+						}
+						if bottom > (y + h) {
+							bottom = y + h
+						}
+						if (left < right) && (top < bottom) {
+							var scaled *port.Cells = port.NewCells()
+							var px int32 = tx - dx
+							var py int32 = ty - dy
+							port.CellsPush(scaled, scaleX)
+							port.CellsPush(scaled, 0)
+							port.CellsPush(scaled, 0)
+							port.CellsPush(scaled, scaleY)
+							port.CellsPush(scaled, px*16)
+							port.CellsPush(scaled, py*16)
+							displaylist.DlPutTransform(out, scaled)
+							displaylist.DlPutTile(out, id, borderimage.BeScale(left-px, cw, tw), borderimage.BeScale(top-py, ch, th), borderimage.BeScale(right-left, cw, tw), borderimage.BeScale(bottom-top, ch, th), iw, ih, 0, 0, 0, 0)
+							displaylist.DlPutUntransform(out)
+						}
+						made += 1
+						if sx <= 0 {
+							tx = x + w
+						} else {
+							tx += sx
+						}
+					}
+					if sy <= 0 {
+						ty = y + h
+					} else {
+						ty += sy
+					}
+				}
+			}
+		}
+		at = next
+	}
+	return 0
+}
+
 func HmBuild(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, placed *port.Cells, frags *port.Cells, boxRadii *port.Cells, lattice *port.Cells, vw int32, vh int32, images *port.Cells) int32 {
 	boxRadiiV := boxRadii.V
 	latticeV := lattice.V
@@ -197,9 +295,11 @@ func HmBuild(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port
 				k += 1
 			}
 			htmlclip.HcMatrix(images, os, placed, frags, box, p, matrix)
-			for (row >= 0) && (port.CellsLen(chain) < 64) {
-				port.CellsPush(chain, row)
-				row = dlbuild.BiAt(ml, row, 19) - 1
+			if usedtext.UtMaskImageActive(t, rows, el) == 1 {
+				for (row >= 0) && (port.CellsLen(chain) < 64) {
+					port.CellsPush(chain, row)
+					row = dlbuild.BiAt(ml, row, 19) - 1
+				}
 			}
 			k = port.CellsLen(chain) - 1
 			for k >= 0 {
@@ -268,9 +368,44 @@ func HmBuild(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port
 				}
 				k -= 1
 			}
-			port.CellsSet(offsets, p, port.CellsLen(records))
-			port.CellsPush(records, port.CellsLen(result))
-			svgasset.SaCopy(result, 0, port.CellsLen(result), records)
+			var record int32 = borderimage.BeFind(ml, box)
+			if record >= 0 {
+				var bsource *port.Cells = port.NewCells()
+				var bgray *port.Cells = port.NewCells()
+				var bwhite *port.Cells = port.NewCells()
+				var bpath *port.Cells = port.NewCells()
+				var bnext *port.Cells = port.NewCells()
+				var pieces *port.Cells = port.NewCells()
+				var bmode int32 = 1
+				var side int32 = 0
+				for side < 4 {
+					port.CellsSet(ml, record+46+side, usedlen.UlLineWidth(t, rows, lens, el, usedlen.UlBorderWidth()+side, usedtext.UsBorderTopStyle()+side))
+					side += 1
+				}
+				if maskvalue.MvKey(t, rows, el, usedtext.UsMaskBorderMode(), 0) == 1 {
+					bmode = 0
+				}
+				dlbuild.DbImageBorder(ml, record, placed, frags, p, box, x, y, w, h, bpath, pieces)
+				displaylist.DlPutTransform(bsource, matrix)
+				hmUncrop(pieces, bsource)
+				displaylist.DlPutUntransform(bsource)
+				pageeffect.PePutFill(bgray, -16777216)
+				pageeffect.PePutFill(bwhite, -1)
+				hmPacket(bmode, bsource, bwhite, bgray)
+				if port.CellsLen(result) == 0 {
+					svgasset.SaCopy(bgray, 0, port.CellsLen(bgray), result)
+				} else {
+					svgasset.SaCopy(result, 0, port.CellsLen(result), bnext)
+					hmGroup(1, bgray, bnext)
+					port.CellsDrop(result, 0)
+					svgasset.SaCopy(bnext, 0, port.CellsLen(bnext), result)
+				}
+			}
+			if port.CellsLen(result) > 0 {
+				port.CellsSet(offsets, p, port.CellsLen(records))
+				port.CellsPush(records, port.CellsLen(result))
+				svgasset.SaCopy(result, 0, port.CellsLen(result), records)
+			}
 		}
 		p += 1
 	}

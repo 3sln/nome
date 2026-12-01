@@ -879,6 +879,9 @@ pub(crate) fn pf_layer_tables_base(nodes: &mut crate::port::Cells, t: &[u8], row
     }
     return crate::port::cells_len(bgn);
 }
+pub fn pf_mask_border_picture() -> i32 {
+    return -1000000;
+}
 pub fn pf_layer_tables(nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, cimg: &mut crate::port::Cells, mut bgx: &mut crate::port::Cells, mut bgl: &mut crate::port::Cells, mut bgn: &mut crate::port::Cells) -> i32 {
     pf_layer_tables_base(nodes, t, rows, cimg, bgx, bgl, bgn);
     if ut_any_mask(t, rows) == 0 {
@@ -898,7 +901,7 @@ pub fn pf_layer_tables(nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crat
         let from: i32 = ut_from(t, rows, el, us_mask_image());
         let to: i32 = ut_to(t, rows, el, us_mask_image());
         crate::port::cells_push(bgx, crate::port::cells_len(bgl) / 3);
-        if ut_mask_active(t, rows, el) == 1 {
+        if ut_mask_image_active(t, rows, el) == 1 {
             count = vl_count(t, from, to);
             while k < count {
                 let mut r: i32 = 0;
@@ -935,6 +938,41 @@ pub fn pf_layer_tables(nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crat
                     im_copy(cimg, intrinsic, 4, meta);
                 }
                 k += 1;
+            }
+        }
+        if ut_mask_border_active(t, rows, el) == 1 {
+            let mut r: i32 = 0;
+            let mut found: i32 = -1;
+            while r < pf_cimg_count(cimg) {
+                let at: i32 = r * 6;
+                if ((crate::port::cells_at(cimg, at) == el) && (crate::port::cells_at(cimg, at + 1) == prop_mask_border_source())) && ((crate::port::cells_at(cimg, at + 2) == 0) && (crate::port::cells_at(cimg, at + 3) == 0)) {
+                    found = r;
+                }
+                r += 1;
+            }
+            if found >= 0 {
+                let intrinsic: i32 = im_find(cimg, im_css_magic(), found);
+                let mut drawable: i32 = 1;
+                if crate::port::cells_at(cimg, (found * 6) + 4) < 0 {
+                    drawable = 0;
+                }
+                if intrinsic >= 0 {
+                    if (crate::port::cells_at(cimg, intrinsic) == 0) || (crate::port::cells_at(cimg, intrinsic + 1) == 0) {
+                        drawable = 0;
+                    }
+                }
+                if drawable == 1 {
+                    let layer: i32 = crate::port::cells_len(bgl) / 3;
+                    crate::port::cells_push(bgl, -1);
+                    crate::port::cells_push(bgl, crate::port::cells_at(cimg, (found * 6) + 4));
+                    crate::port::cells_push(bgl, crate::port::cells_at(cimg, (found * 6) + 5));
+                    crate::port::cells_push(bgn, pf_mask_border_picture());
+                    if intrinsic >= 0 {
+                        crate::port::cells_push(meta, layer);
+                        im_copy(cimg, intrinsic, 4, meta);
+                    }
+                    count += 1;
+                }
             }
         }
         crate::port::cells_push(bgx, count);
@@ -983,6 +1021,10 @@ pub fn pf_bg_pictures(boxes: &mut crate::port::Cells, bgx: &mut crate::port::Cel
                         crate::port::cells_push(out, el);
                         crate::port::cells_push(out, -2 - picture);
                     }
+                    if picture == pf_mask_border_picture() {
+                        crate::port::cells_push(out, el);
+                        crate::port::cells_push(out, picture);
+                    }
                     j += 1;
                 }
             }
@@ -1014,6 +1056,7 @@ pub fn pf_paint_boxes(boxes: &mut crate::port::Cells, kids: &mut crate::port::Ce
     let n: i32 = bx_count(boxes);
     let transforms: i32 = ht_any(t, rows);
     let filters: i32 = fv_enabled(rows);
+    let masks: i32 = ut_any_mask(t, rows);
     let auto: i64 = (65536 as i64) * (65536 as i64);
     let words: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut b: i32 = 0;
@@ -1060,7 +1103,7 @@ pub fn pf_paint_boxes(boxes: &mut crate::port::Cells, kids: &mut crate::port::Ce
                 zauto = pa_as_z_auto(zauto, bits);
             }
         }
-        if ((filters == 1) && (fv_active(t, rows, el) == 1)) || ((position == 3) || (((transforms == 1) && (ht_active(boxes, nodes, t, rows, b) == 1)) || (((ut_blend_mode(t, rows, el) > 0) || (ut_isolation(t, rows, el) == 1)) || ((ut_clip_active(t, rows, el) == 1) || (ut_mask_active(t, rows, el) == 1))))) {
+        if ((filters == 1) && (fv_active(t, rows, el) == 1)) || ((position == 3) || (((transforms == 1) && (ht_active(boxes, nodes, t, rows, b) == 1)) || (((ut_blend_mode(t, rows, el) > 0) || (ut_isolation(t, rows, el) == 1)) || ((ut_clip_active(t, rows, el) == 1) || ((masks == 1) && (ut_mask_active(t, rows, el) == 1)))))) {
             if position < 0 {
                 z = 0;
                 zauto = 1;
@@ -1167,7 +1210,7 @@ pub fn pf_images(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells,
     }
     return n;
 }
-pub(crate) fn pf_lattices_base(boxes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, bgx: &mut crate::port::Cells, bgl: &mut crate::port::Cells, mut item: &mut crate::port::Cells, mut words: &mut crate::port::Cells, mut group: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, mut szout: &mut crate::port::Cells, mut pos: &mut crate::port::Cells, mut under: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, mut out: &mut crate::port::Cells) -> i32 {
+pub(crate) fn pf_lattices_base(boxes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, bgx: &mut crate::port::Cells, bgl: &mut crate::port::Cells, mut item: &mut crate::port::Cells, mut words: &mut crate::port::Cells, mut group: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, mut szout: &mut crate::port::Cells, mut pos: &mut crate::port::Cells, mut under: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, mask: i32, mut out: &mut crate::port::Cells) -> i32 {
     // `nome.dlbuild`'s background-image arena, `bi-stride` cells a
     // row: the SPECIFIED values each layer's item says (D925) -- the
     // natural size, two sizing kinds and values, two repetitions, two
@@ -1271,7 +1314,11 @@ pub(crate) fn pf_lattices_base(boxes: &mut crate::port::Cells, t: &[u8], rows: &
             }
         }
         if border_row >= 0 {
-            be_read(t, rows, sizes, el, b, next, pf_bg_natural(bgl, border_row, 0), pf_bg_natural(bgl, border_row, 1), pf_bg_natural(bgl, border_row, 2), pf_bg_natural(bgl, border_row, 3), root, vw, vh, border_meta);
+            if mask == 1 {
+                be_read_mask(t, rows, sizes, el, b, next, pf_bg_natural(bgl, border_row, 0), pf_bg_natural(bgl, border_row, 1), pf_bg_natural(bgl, border_row, 2), pf_bg_natural(bgl, border_row, 3), root, vw, vh, border_meta);
+            } else {
+                be_read(t, rows, sizes, el, b, next, pf_bg_natural(bgl, border_row, 0), pf_bg_natural(bgl, border_row, 1), pf_bg_natural(bgl, border_row, 2), pf_bg_natural(bgl, border_row, 3), root, vw, vh, border_meta);
+            }
             if bx_at(boxes, b, bf_outer()) == ot_inline() {
                 let flag: i32 = crate::port::cells_len(border_meta) - 40;
                 crate::port::cells_set(border_meta, flag, 2 + crate::port::cells_at(border_meta, flag));
@@ -1307,7 +1354,7 @@ pub(crate) fn pf_lattices_base(boxes: &mut crate::port::Cells, t: &[u8], rows: &
     return n;
 }
 pub fn pf_lattices(boxes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, bgx: &mut crate::port::Cells, bgl: &mut crate::port::Cells, mut item: &mut crate::port::Cells, mut words: &mut crate::port::Cells, mut group: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, mut szout: &mut crate::port::Cells, mut pos: &mut crate::port::Cells, mut under: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, mut out: &mut crate::port::Cells) -> i32 {
-    pf_lattices_base(boxes, t, rows, sizes, bgx, bgl, item, words, group, toks, prog, ops, stack, ctx, szout, pos, under, root, vw, vh, out);
+    pf_lattices_base(boxes, t, rows, sizes, bgx, bgl, item, words, group, toks, prog, ops, stack, ctx, szout, pos, under, root, vw, vh, 0, out);
     let source: i32 = mv_start(bgx);
     if source < 0 {
         return bx_count(boxes);
@@ -1332,13 +1379,21 @@ pub fn pf_lattices(boxes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::p
         b += 1;
     }
     mv_alias(t, rows, mt, mr);
-    pf_lattices_base(boxes, &(mt)[..], mr, sizes, mx, bgl, item, words, group, toks, prog, ops, stack, ctx, szout, pos, under, root, vw, vh, ml);
+    pf_lattices_base(boxes, &(mt)[..], mr, sizes, mx, bgl, item, words, group, toks, prog, ops, stack, ctx, szout, pos, under, root, vw, vh, 1, ml);
+    let rows_end: i32 = be_prefix(ml);
+    let mut mb: i32 = rows_end;
     b = 0;
-    while b < crate::port::cells_len(ml) {
+    while b < rows_end {
         if crate::port::cells_at(ml, b) >= 0 {
             crate::port::cells_set(ml, b, normal + crate::port::cells_at(ml, b));
         }
         b += bi_stride();
+    }
+    while (mb + be_stride()) < crate::port::cells_len(ml) {
+        if crate::port::cells_at(ml, mb + 1) >= 0 {
+            crate::port::cells_set(ml, mb + 1, normal + crate::port::cells_at(ml, mb + 1));
+        }
+        mb += be_stride();
     }
     im_copy(out, border, old_length - border, tail);
     crate::port::cells_drop(out, border);

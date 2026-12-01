@@ -2366,7 +2366,38 @@ public final class Shorthand {
                             imageSide += 1;
                         }
                     }
-                    if (resetBorder == Props.propFont()) {
+                    if (resetBorder == Props.propMask()) {
+                        int maskSide = 0;
+                        int maskEnd = resetEmpty;
+                        if (resetEmpty < resetLimit) {
+                            if (Values.declWide(b, toks, resetEmpty, resetLimit, resetBorder) >= 0) {
+                                maskEnd = resetLimit;
+                            }
+                            if (Custom.varAt(b, toks, resetEmpty, resetLimit) >= 0) {
+                                maskEnd = resetLimit;
+                            }
+                        }
+                        while (maskSide < 6) {
+                            int maskProp = Props.propMaskBorderSource();
+                            if (maskSide == 1) {
+                                maskProp = Props.propMaskBorderSlice();
+                            }
+                            if (maskSide == 2) {
+                                maskProp = Props.propMaskBorderWidth();
+                            }
+                            if (maskSide == 3) {
+                                maskProp = Props.propMaskBorderOutset();
+                            }
+                            if (maskSide == 4) {
+                                maskProp = Props.propMaskBorderRepeat();
+                            }
+                            if (maskSide == 5) {
+                                maskProp = Props.propMaskBorderMode();
+                            }
+                            Sheet.insertDecl(rules, decls, hit, resetName, resetEmpty, maskEnd, resetImportance, maskProp);
+                            maskSide += 1;
+                        }
+                    } else if (resetBorder == Props.propFont()) {
                         int fontReset = 0;
                         int fontEnd = resetEmpty;
                         if (resetEmpty < resetLimit) {

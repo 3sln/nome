@@ -74,6 +74,9 @@
   {:name "HTML clips and masks" :properties "clip-path|mask|mask-image|mask-mode|mask-composite|mask-position|mask-origin|mask-clip|mask-repeat|mask-size|mask-type"
    :status "partial" :note "Native clip paths and layered masks; bounded source admission and JPEG luminance limitations."
    :refs ["D1166" "D1181" "D1182" "docs/research/css-html-masks.md"]}
+  {:name "Mask borders" :properties "mask-border(-.*)?"
+   :status "partial" :note "css-masking-1 §8: alpha or luminance nine-slice masks with border-image's geometry, multiplied into the mask-image layers, sliced or cloned across fragments; PDF, PNG and SVG output."
+   :refs ["D1406" "docs/research/css-html-masks.md"]}
   {:name "Blending and image sampling" :properties "mix-blend-mode|isolation|image-rendering"
    :status "partial" :note "Sixteen native PDF blend modes and sampling metadata; PDF viewers choose reconstruction kernels."
    :refs ["D1183" "D1184" "docs/research/css-blending.md"]}

@@ -2371,7 +2371,38 @@ pub fn sh_expand(mut rules: &mut crate::port::Cells, mut decls: &mut crate::port
                         image_side += 1;
                     }
                 }
-                if reset_border == prop_font() {
+                if reset_border == prop_mask() {
+                    let mut mask_side: i32 = 0;
+                    let mut mask_end: i32 = reset_empty;
+                    if reset_empty < reset_limit {
+                        if decl_wide(b, toks, reset_empty, reset_limit, reset_border) >= 0 {
+                            mask_end = reset_limit;
+                        }
+                        if var_at(b, toks, reset_empty, reset_limit) >= 0 {
+                            mask_end = reset_limit;
+                        }
+                    }
+                    while mask_side < 6 {
+                        let mut mask_prop: i32 = prop_mask_border_source();
+                        if mask_side == 1 {
+                            mask_prop = prop_mask_border_slice();
+                        }
+                        if mask_side == 2 {
+                            mask_prop = prop_mask_border_width();
+                        }
+                        if mask_side == 3 {
+                            mask_prop = prop_mask_border_outset();
+                        }
+                        if mask_side == 4 {
+                            mask_prop = prop_mask_border_repeat();
+                        }
+                        if mask_side == 5 {
+                            mask_prop = prop_mask_border_mode();
+                        }
+                        insert_decl(rules, decls, hit, reset_name, reset_empty, mask_end, reset_importance, mask_prop);
+                        mask_side += 1;
+                    }
+                } else if reset_border == prop_font() {
                     let mut font_reset: i32 = 0;
                     let mut font_end: i32 = reset_empty;
                     if reset_empty < reset_limit {

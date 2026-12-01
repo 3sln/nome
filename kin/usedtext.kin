@@ -32,7 +32,7 @@
             [nome.paintcolor :refer [pc-parse]]
             [nome.lang :refer [I32 I64 Blob Cells i64 i32 new-cells]]
             [nome.port :refer [cells-at cells-len cells-drop cells-push cells-set cells-fill blob-u8 blob-len]]
-            [nome.props :refer [prop-extension-start prop-container-type prop-container-name prop-line-clamp prop-webkit-line-clamp prop-webkit-box-orient prop-background-attachment prop-font-synthesis prop-font-variation-settings prop-font-optical-sizing prop-font-synthesis-weight prop-font-synthesis-style prop-column-span prop-appearance prop-accent-color prop-filter prop-backdrop-filter prop-text-orientation prop-text-combine-upright prop-text-autospace prop-text-spacing-trim prop-ruby-position prop-ruby-align prop-ruby-overhang prop-text-emphasis-style prop-text-emphasis-color prop-text-emphasis-position prop-hanging-punctuation prop-hyphenate-limit-last prop-float-defer prop-image-orientation prop-image-rendering prop-mix-blend-mode prop-isolation prop-mask-image prop-mask-mode prop-mask-size prop-mask-position prop-mask-repeat prop-mask-origin prop-mask-clip prop-mask-composite prop-text-align-last prop-text-justify prop-aspect-ratio prop-outline-style prop-outline-width prop-outline-color prop-outline-offset prop-text-shadow prop-box-shadow prop-transform prop-transform-origin prop-transform-box prop-text-overflow prop-font-kerning prop-font-variant-numeric prop-font-variant-ligatures prop-font-variant-caps prop-font-variant-position prop-font-feature-settings prop-font-variant-east-asian prop-font-variant-alternates prop-word-break prop-overflow-wrap prop-line-break
+            [nome.props :refer [prop-extension-start prop-container-type prop-container-name prop-line-clamp prop-webkit-line-clamp prop-webkit-box-orient prop-background-attachment prop-font-synthesis prop-font-variation-settings prop-font-optical-sizing prop-font-synthesis-weight prop-font-synthesis-style prop-column-span prop-appearance prop-accent-color prop-filter prop-backdrop-filter prop-text-orientation prop-text-combine-upright prop-text-autospace prop-text-spacing-trim prop-ruby-position prop-ruby-align prop-ruby-overhang prop-text-emphasis-style prop-text-emphasis-color prop-text-emphasis-position prop-hanging-punctuation prop-hyphenate-limit-last prop-float-defer prop-image-orientation prop-mask-border-source prop-mask-border-slice prop-mask-border-width prop-mask-border-outset prop-mask-border-repeat prop-mask-border-mode prop-image-rendering prop-mix-blend-mode prop-isolation prop-mask-image prop-mask-mode prop-mask-size prop-mask-position prop-mask-repeat prop-mask-origin prop-mask-clip prop-mask-composite prop-text-align-last prop-text-justify prop-aspect-ratio prop-outline-style prop-outline-width prop-outline-color prop-outline-offset prop-text-shadow prop-box-shadow prop-transform prop-transform-origin prop-transform-box prop-text-overflow prop-font-kerning prop-font-variant-numeric prop-font-variant-ligatures prop-font-variant-caps prop-font-variant-position prop-font-feature-settings prop-font-variant-east-asian prop-font-variant-alternates prop-word-break prop-overflow-wrap prop-line-break
                                 prop-border-collapse prop-border-spacing prop-table-layout prop-empty-cells
                                 prop-white-space-collapse prop-text-wrap-mode
                                 prop-text-align prop-direction prop-hyphens prop-hyphenate-limit-chars prop-initial-letter
@@ -415,8 +415,22 @@
 (defn ^:pub ^I32 us-float-defer [] (return 205))
 ;; B23: css-images-3 `image-orientation` (`ut-image-plain`).
 (defn ^:pub ^I32 us-image-orientation [] (return 206))
-(defn ^:pub ^I32 ut-extra-count [] (return 74))
+;; B19 (D1406): css-masking-1 §8's mask border (`nome.htmlmask`).
+(defn ^:pub ^I32 us-mask-border-source [] (return 207))
+(defn ^:pub ^I32 us-mask-border-slice [] (return 208))
+(defn ^:pub ^I32 us-mask-border-width [] (return 209))
+(defn ^:pub ^I32 us-mask-border-outset [] (return 210))
+(defn ^:pub ^I32 us-mask-border-repeat [] (return 211))
+(defn ^:pub ^I32 us-mask-border-mode [] (return 212))
+(defn ^:pub ^I32 ut-extra-count [] (return 80))
 (defn ^:pub ^I32 ut-extra-prop [^I32 field]
+  (if (>= field 74)
+    (do (if (== field 74) (return (prop-mask-border-source)))
+        (if (== field 75) (return (prop-mask-border-slice)))
+        (if (== field 76) (return (prop-mask-border-width)))
+        (if (== field 77) (return (prop-mask-border-outset)))
+        (if (== field 78) (return (prop-mask-border-repeat)))
+        (return (prop-mask-border-mode))))
   (if (== field 73) (return (prop-image-orientation)))
   (if (== field 64) (return (prop-ruby-position)))
   (if (== field 65) (return (prop-ruby-align)))
@@ -537,6 +551,14 @@
   (if (== prop (prop-image-rendering)) (return 35))
   (if (== prop (prop-mix-blend-mode)) (return 33))
   (if (== prop (prop-isolation)) (return 34))
+  (if (and (>= prop (prop-mask-border-mode)) (<= prop (prop-mask-border-width)))
+    (do (if (== prop (prop-mask-border-source)) (return 74))
+        (if (== prop (prop-mask-border-slice)) (return 75))
+        (if (== prop (prop-mask-border-width)) (return 76))
+        (if (== prop (prop-mask-border-outset)) (return 77))
+        (if (== prop (prop-mask-border-repeat)) (return 78))
+        (if (== prop (prop-mask-border-mode)) (return 79))
+        (return -1)))
   (if (and (>= prop (prop-mask-clip)) (<= prop (prop-mask-size)))
     (do
   (if (== prop (prop-mask-image)) (return 25))
@@ -2260,7 +2282,7 @@
 
 ;; All-none mask lists have no effect; an unavailable non-none layer remains
 ;; a real transparent-black mask. Do not confuse those two CSS states.
-(defn ^:pub ^I32 ut-mask-active [^Blob t ^Cells rows ^I32 el]
+(defn ^:pub ^I32 ut-mask-image-active [^Blob t ^Cells rows ^I32 el]
  (let [^I32 from (ut-from t rows el (us-mask-image)) ^I32 to (ut-to t rows el (us-mask-image))
        ^Cells item (new-cells) ^:mut ^I32 k 0]
   (if (>= from to) (return 0))
@@ -2272,14 +2294,27 @@
       (if (or (or (!= (kw-fold (blob-u8 t a)) 110) (!= (kw-fold (blob-u8 t (+ a 1))) 111))
               (or (!= (kw-fold (blob-u8 t (+ a 2))) 110) (!= (kw-fold (blob-u8 t (+ a 3))) 101))) (return 1)))
      (set k (+ k 1)))))) (return 0))
+;; B19 (D1406): css-masking-1 §8.1 -- a `mask-border-source` other than
+;; `none` is a mask border image. Every non-none value names an image
+;; function, so an open parenthesis is the test (`none` has none).
+(defn ^:pub ^I32 ut-mask-border-active [^Blob t ^Cells rows ^I32 el]
+ (return (ut-has-byte t rows el (us-mask-border-source) 40)))
+;; Either mask establishes the stacking context and the masked group
+;; (§7.10 and §8.8 say the same sentence of each).
+(defn ^:pub ^I32 ut-mask-active [^Blob t ^Cells rows ^I32 el]
+ (if (== (ut-mask-image-active t rows el) 1) (return 1))
+ (return (ut-mask-border-active t rows el)))
 (defn ^:pub ^I32 ut-any-mask [^Blob t ^Cells rows]
  (let [^I32 n (cells-len rows)]
   (if (< n 3) (return 0)) (if (!= (cells-at rows (- n 1)) -1156001) (return 0))
-  (if (== (ut-sparse-count rows (us-mask-image)) 0) (return 0))
+  (if (== (ut-sparse-count rows (us-mask-image)) 0)
+    (if (== (ut-sparse-any rows (us-mask-border-source)) 0) (return 0)))
   (let [^:mut ^I32 at (cells-at rows (- n 3))]
    (while (< at (ut-sparse-end rows))
     (do (if (== (cells-at rows (+ at 1)) (us-mask-image))
-          (if (== (ut-mask-active t rows (cells-at rows at)) 1) (return 1)))
+          (if (== (ut-mask-image-active t rows (cells-at rows at)) 1) (return 1)))
+        (if (== (cells-at rows (+ at 1)) (us-mask-border-source))
+          (if (== (ut-mask-border-active t rows (cells-at rows at)) 1) (return 1)))
         (set at (+ at 5)))))) (return 0))
 
 (defn ^:pub ^I32 ut-blend-mode [^Blob t ^Cells rows ^I32 el]

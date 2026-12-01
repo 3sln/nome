@@ -133,19 +133,49 @@ pub fn be_values(t: &[u8], from: i32, to: i32, mode: i32, em: i32, root: i32, vw
     }
     return fill;
 }
-pub fn be_read(t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, el: i32, r#box: i32, id: i32, nw: i32, nh: i32, rw: i32, rh: i32, root: i32, vw: i32, vh: i32, mut out: &mut crate::port::Cells) -> i32 {
+pub(crate) fn be_read_from(t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, el: i32, r#box: i32, id: i32, nw: i32, nh: i32, rw: i32, rh: i32, root: i32, vw: i32, vh: i32, mask: i32, slice_slot: i32, width_slot: i32, outset_slot: i32, repeat_slot: i32, mut out: &mut crate::port::Cells) -> i32 {
     let slices: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let widths: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let outsets: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let fill: i32 = be_values(t, ut_from(t, rows, el, us_border_image_slice()), ut_to(t, rows, el, us_border_image_slice()), 0, root, root, vw, vh, slices);
-    let emw: i32 = ul_font_size(sizes, ut_writer(rows, el, us_border_image_width()), root);
-    let emo: i32 = ul_font_size(sizes, ut_writer(rows, el, us_border_image_outset()), root);
-    let rf: i32 = ut_from(t, rows, el, us_border_image_repeat());
-    let rt: i32 = ut_to(t, rows, el, us_border_image_repeat());
+    let sf: i32 = ut_from(t, rows, el, slice_slot);
+    let st: i32 = ut_to(t, rows, el, slice_slot);
+    let wf: i32 = ut_from(t, rows, el, width_slot);
+    let wt: i32 = ut_to(t, rows, el, width_slot);
+    let emw: i32 = ul_font_size(sizes, ut_writer(rows, el, width_slot), root);
+    let emo: i32 = ul_font_size(sizes, ut_writer(rows, el, outset_slot), root);
+    let rf: i32 = ut_from(t, rows, el, repeat_slot);
+    let rt: i32 = ut_to(t, rows, el, repeat_slot);
+    let mut fill: i32 = 0;
     let mut rx: i32 = 0;
     let mut ry: i32 = 0;
-    be_values(t, ut_from(t, rows, el, us_border_image_width()), ut_to(t, rows, el, us_border_image_width()), 1, emw, root, vw, vh, widths);
-    be_values(t, ut_from(t, rows, el, us_border_image_outset()), ut_to(t, rows, el, us_border_image_outset()), 2, emo, root, vw, vh, outsets);
+    if (mask == 1) && (sf >= st) {
+        let mut si: i32 = 0;
+        while si < 12 {
+            crate::port::cells_push(slices, 0);
+            si += 1;
+        }
+    } else {
+        fill = be_values(t, sf, st, 0, root, root, vw, vh, slices);
+    }
+    if mask == 1 {
+        if fill == 0 {
+            fill = 2;
+        } else {
+            fill = 1;
+        }
+    }
+    if (mask == 1) && (wf >= wt) {
+        let mut wi: i32 = 0;
+        while wi < 4 {
+            crate::port::cells_push(widths, 3);
+            crate::port::cells_push(widths, 0);
+            crate::port::cells_push(widths, 0);
+            wi += 1;
+        }
+    } else {
+        be_values(t, wf, wt, 1, emw, root, vw, vh, widths);
+    }
+    be_values(t, ut_from(t, rows, el, outset_slot), ut_to(t, rows, el, outset_slot), 2, emo, root, vw, vh, outsets);
     if rf >= 0 {
         let e: i32 = be_end(t, rf, rt);
         let second: i32 = kw_trim_left(t, e, rt);
@@ -181,4 +211,10 @@ pub fn be_read(t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port:
         k += 1;
     }
     return 0;
+}
+pub fn be_read(t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, el: i32, r#box: i32, id: i32, nw: i32, nh: i32, rw: i32, rh: i32, root: i32, vw: i32, vh: i32, mut out: &mut crate::port::Cells) -> i32 {
+    return be_read_from(t, rows, sizes, el, r#box, id, nw, nh, rw, rh, root, vw, vh, 0, us_border_image_slice(), us_border_image_width(), us_border_image_outset(), us_border_image_repeat(), out);
+}
+pub fn be_read_mask(t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, el: i32, r#box: i32, id: i32, nw: i32, nh: i32, rw: i32, rh: i32, root: i32, vw: i32, vh: i32, mut out: &mut crate::port::Cells) -> i32 {
+    return be_read_from(t, rows, sizes, el, r#box, id, nw, nh, rw, rh, root, vw, vh, 1, us_mask_border_slice(), us_mask_border_width(), us_mask_border_outset(), us_mask_border_repeat(), out);
 }

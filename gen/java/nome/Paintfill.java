@@ -855,6 +855,9 @@ public final class Paintfill {
         }
         return nome.Port.cellsLen(bgn);
     }
+    public static int pfMaskBorderPicture() {
+        return -1000000;
+    }
     public static int pfLayerTables(nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells cimg, nome.Port.Cells bgx, nome.Port.Cells bgl, nome.Port.Cells bgn) {
         pfLayerTablesBase(nodes, t, rows, cimg, bgx, bgl, bgn);
         if (Usedtext.utAnyMask(t, rows) == 0) {
@@ -874,7 +877,7 @@ public final class Paintfill {
             int from = Usedtext.utFrom(t, rows, el, Usedtext.usMaskImage());
             int to = Usedtext.utTo(t, rows, el, Usedtext.usMaskImage());
             nome.Port.cellsPush(bgx, nome.Port.cellsLen(bgl) / 3);
-            if (Usedtext.utMaskActive(t, rows, el) == 1) {
+            if (Usedtext.utMaskImageActive(t, rows, el) == 1) {
                 count = Valuelist.vlCount(t, from, to);
                 while (k < count) {
                     int r = 0;
@@ -911,6 +914,41 @@ public final class Paintfill {
                         Imagemeta.imCopy(cimg, intrinsic, 4, meta);
                     }
                     k += 1;
+                }
+            }
+            if (Usedtext.utMaskBorderActive(t, rows, el) == 1) {
+                int r = 0;
+                int found = -1;
+                while (r < pfCimgCount(cimg)) {
+                    int at = r * 6;
+                    if (((nome.Port.cellsAt(cimg, at) == el) && (nome.Port.cellsAt(cimg, at + 1) == Props.propMaskBorderSource())) && ((nome.Port.cellsAt(cimg, at + 2) == 0) && (nome.Port.cellsAt(cimg, at + 3) == 0))) {
+                        found = r;
+                    }
+                    r += 1;
+                }
+                if (found >= 0) {
+                    int intrinsic = Imagemeta.imFind(cimg, Imagemeta.imCssMagic(), found);
+                    int drawable = 1;
+                    if (nome.Port.cellsAt(cimg, (found * 6) + 4) < 0) {
+                        drawable = 0;
+                    }
+                    if (intrinsic >= 0) {
+                        if ((nome.Port.cellsAt(cimg, intrinsic) == 0) || (nome.Port.cellsAt(cimg, intrinsic + 1) == 0)) {
+                            drawable = 0;
+                        }
+                    }
+                    if (drawable == 1) {
+                        int layer = nome.Port.cellsLen(bgl) / 3;
+                        nome.Port.cellsPush(bgl, -1);
+                        nome.Port.cellsPush(bgl, nome.Port.cellsAt(cimg, (found * 6) + 4));
+                        nome.Port.cellsPush(bgl, nome.Port.cellsAt(cimg, (found * 6) + 5));
+                        nome.Port.cellsPush(bgn, pfMaskBorderPicture());
+                        if (intrinsic >= 0) {
+                            nome.Port.cellsPush(meta, layer);
+                            Imagemeta.imCopy(cimg, intrinsic, 4, meta);
+                        }
+                        count += 1;
+                    }
                 }
             }
             nome.Port.cellsPush(bgx, count);
@@ -959,6 +997,10 @@ public final class Paintfill {
                             nome.Port.cellsPush(out, el);
                             nome.Port.cellsPush(out, -2 - picture);
                         }
+                        if (picture == pfMaskBorderPicture()) {
+                            nome.Port.cellsPush(out, el);
+                            nome.Port.cellsPush(out, picture);
+                        }
                         j += 1;
                     }
                 }
@@ -990,6 +1032,7 @@ public final class Paintfill {
         int n = Boxtree.bxCount(boxes);
         int transforms = Htmltransform.htAny(t, rows);
         int filters = Filtervalue.fvEnabled(rows);
+        int masks = Usedtext.utAnyMask(t, rows);
         long auto = ((long) 65536) * ((long) 65536);
         nome.Port.Cells words = nome.Port.newCells();
         int b = 0;
@@ -1036,7 +1079,7 @@ public final class Paintfill {
                     zauto = Paint.paAsZAuto(zauto, bits);
                 }
             }
-            if (((filters == 1) && (Filtervalue.fvActive(t, rows, el) == 1)) || ((position == 3) || (((transforms == 1) && (Htmltransform.htActive(boxes, nodes, t, rows, b) == 1)) || (((Usedtext.utBlendMode(t, rows, el) > 0) || (Usedtext.utIsolation(t, rows, el) == 1)) || ((Usedtext.utClipActive(t, rows, el) == 1) || (Usedtext.utMaskActive(t, rows, el) == 1)))))) {
+            if (((filters == 1) && (Filtervalue.fvActive(t, rows, el) == 1)) || ((position == 3) || (((transforms == 1) && (Htmltransform.htActive(boxes, nodes, t, rows, b) == 1)) || (((Usedtext.utBlendMode(t, rows, el) > 0) || (Usedtext.utIsolation(t, rows, el) == 1)) || ((Usedtext.utClipActive(t, rows, el) == 1) || ((masks == 1) && (Usedtext.utMaskActive(t, rows, el) == 1))))))) {
                 if (position < 0) {
                     z = 0;
                     zauto = 1;
@@ -1143,7 +1186,7 @@ public final class Paintfill {
         }
         return n;
     }
-    public static int pfLatticesBase(nome.Port.Cells boxes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells bgx, nome.Port.Cells bgl, nome.Port.Cells item, nome.Port.Cells words, nome.Port.Cells group, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, nome.Port.Cells szout, nome.Port.Cells pos, nome.Port.Cells under, int root, int vw, int vh, nome.Port.Cells out) {
+    public static int pfLatticesBase(nome.Port.Cells boxes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells bgx, nome.Port.Cells bgl, nome.Port.Cells item, nome.Port.Cells words, nome.Port.Cells group, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, nome.Port.Cells szout, nome.Port.Cells pos, nome.Port.Cells under, int root, int vw, int vh, int mask, nome.Port.Cells out) {
         // `nome.dlbuild`'s background-image arena, `bi-stride` cells a
         // row: the SPECIFIED values each layer's item says (D925) -- the
         // natural size, two sizing kinds and values, two repetitions, two
@@ -1247,7 +1290,11 @@ public final class Paintfill {
                 }
             }
             if (borderRow >= 0) {
-                Borderimagevalue.beRead(t, rows, sizes, el, b, next, pfBgNatural(bgl, borderRow, 0), pfBgNatural(bgl, borderRow, 1), pfBgNatural(bgl, borderRow, 2), pfBgNatural(bgl, borderRow, 3), root, vw, vh, borderMeta);
+                if (mask == 1) {
+                    Borderimagevalue.beReadMask(t, rows, sizes, el, b, next, pfBgNatural(bgl, borderRow, 0), pfBgNatural(bgl, borderRow, 1), pfBgNatural(bgl, borderRow, 2), pfBgNatural(bgl, borderRow, 3), root, vw, vh, borderMeta);
+                } else {
+                    Borderimagevalue.beRead(t, rows, sizes, el, b, next, pfBgNatural(bgl, borderRow, 0), pfBgNatural(bgl, borderRow, 1), pfBgNatural(bgl, borderRow, 2), pfBgNatural(bgl, borderRow, 3), root, vw, vh, borderMeta);
+                }
                 if (Boxtree.bxAt(boxes, b, Boxtree.bfOuter()) == Display.otInline()) {
                     int flag = nome.Port.cellsLen(borderMeta) - 40;
                     nome.Port.cellsSet(borderMeta, flag, 2 + nome.Port.cellsAt(borderMeta, flag));
@@ -1283,7 +1330,7 @@ public final class Paintfill {
         return n;
     }
     public static int pfLattices(nome.Port.Cells boxes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells bgx, nome.Port.Cells bgl, nome.Port.Cells item, nome.Port.Cells words, nome.Port.Cells group, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, nome.Port.Cells szout, nome.Port.Cells pos, nome.Port.Cells under, int root, int vw, int vh, nome.Port.Cells out) {
-        pfLatticesBase(boxes, t, rows, sizes, bgx, bgl, item, words, group, toks, prog, ops, stack, ctx, szout, pos, under, root, vw, vh, out);
+        pfLatticesBase(boxes, t, rows, sizes, bgx, bgl, item, words, group, toks, prog, ops, stack, ctx, szout, pos, under, root, vw, vh, 0, out);
         int source = Maskvalue.mvStart(bgx);
         if (source < 0) {
             return Boxtree.bxCount(boxes);
@@ -1308,13 +1355,21 @@ public final class Paintfill {
             b += 1;
         }
         Maskvalue.mvAlias(t, rows, mt, mr);
-        pfLatticesBase(boxes, nome.Port.bytesBlob(mt), mr, sizes, mx, bgl, item, words, group, toks, prog, ops, stack, ctx, szout, pos, under, root, vw, vh, ml);
+        pfLatticesBase(boxes, nome.Port.bytesBlob(mt), mr, sizes, mx, bgl, item, words, group, toks, prog, ops, stack, ctx, szout, pos, under, root, vw, vh, 1, ml);
+        int rowsEnd = Borderimage.bePrefix(ml);
+        int mb = rowsEnd;
         b = 0;
-        while (b < nome.Port.cellsLen(ml)) {
+        while (b < rowsEnd) {
             if (nome.Port.cellsAt(ml, b) >= 0) {
                 nome.Port.cellsSet(ml, b, normal + nome.Port.cellsAt(ml, b));
             }
             b += Dlbuild.biStride();
+        }
+        while ((mb + Borderimage.beStride()) < nome.Port.cellsLen(ml)) {
+            if (nome.Port.cellsAt(ml, mb + 1) >= 0) {
+                nome.Port.cellsSet(ml, mb + 1, normal + nome.Port.cellsAt(ml, mb + 1));
+            }
+            mb += Borderimage.beStride();
         }
         Imagemeta.imCopy(out, border, oldLength - border, tail);
         nome.Port.cellsDrop(out, border);

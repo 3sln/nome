@@ -4,6 +4,7 @@
 use crate::nome::background::*;
 use crate::nome::displaylist::*;
 use crate::nome::lu::*;
+use crate::nome::raster::*;
 
 pub fn be_wide(a: i64, num: i64, den: i64) -> i32 {
     if den <= (0 as i64) {
@@ -326,6 +327,23 @@ pub fn be_paint_sized(data: &mut crate::port::Cells, at: i32, bx: i32, by: i32, 
             col += 1;
         }
         row += 1;
+    }
+    if (crate::port::cells_at(data, at + 7) == 2) && ((dw > 0) && (dh > 0)) {
+        let middle: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let mx: i32 = lu_add(x, left);
+        let my: i32 = lu_add(y, top);
+        crate::port::cells_push(middle, 1);
+        crate::port::cells_push(middle, 4);
+        crate::port::cells_push(middle, mx);
+        crate::port::cells_push(middle, my);
+        crate::port::cells_push(middle, lu_add(mx, dw));
+        crate::port::cells_push(middle, my);
+        crate::port::cells_push(middle, lu_add(mx, dw));
+        crate::port::cells_push(middle, lu_add(my, dh));
+        crate::port::cells_push(middle, mx);
+        crate::port::cells_push(middle, lu_add(my, dh));
+        dl_put_fill(tape, ra_nonzero(), dl_srgb(), -1, middle);
+        count += 1;
     }
     return count;
 }

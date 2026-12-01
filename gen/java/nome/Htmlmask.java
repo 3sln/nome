@@ -105,6 +105,100 @@ public final class Htmlmask {
         }
         return 1;
     }
+    public static int hmFirst(int edge, int origin, int step) {
+        if (step <= 0) {
+            return origin;
+        }
+        int delta = edge - origin;
+        int k = delta / step;
+        if ((delta < 0) && ((delta % step) != 0)) {
+            k -= 1;
+        }
+        return origin + (k * step);
+    }
+    public static int hmUncrop(nome.Port.Cells tape, nome.Port.Cells out) {
+        int at = 0;
+        while (at < nome.Port.cellsLen(tape)) {
+            int next = Displaylist.dlNext(tape, at);
+            if (Displaylist.dlOp(tape, at) != Displaylist.dlCropTile()) {
+                Svgasset.saCopy(tape, at, next - at, out);
+            } else {
+                int id = Displaylist.dlArg(tape, at, 0);
+                int x = Displaylist.dlArg(tape, at, 1);
+                int y = Displaylist.dlArg(tape, at, 2);
+                int w = Displaylist.dlArg(tape, at, 3);
+                int h = Displaylist.dlArg(tape, at, 4);
+                int tw = Displaylist.dlArg(tape, at, 5);
+                int th = Displaylist.dlArg(tape, at, 6);
+                int sx = Displaylist.dlArg(tape, at, 7);
+                int sy = Displaylist.dlArg(tape, at, 8);
+                int ox = Displaylist.dlArg(tape, at, 9);
+                int oy = Displaylist.dlArg(tape, at, 10);
+                int iw = Displaylist.dlArg(tape, at, 11);
+                int ih = Displaylist.dlArg(tape, at, 12);
+                int cx = Displaylist.dlArg(tape, at, 13);
+                int cy = Displaylist.dlArg(tape, at, 14);
+                int cw = Displaylist.dlArg(tape, at, 15);
+                int ch = Displaylist.dlArg(tape, at, 16);
+                if (((cw > 0) && (ch > 0)) && ((tw > 0) && (th > 0))) {
+                    int dx = Borderimage.beScale(cx, tw, cw);
+                    int dy = Borderimage.beScale(cy, th, ch);
+                    int scaleX = Borderimage.beScale(65536, tw, cw);
+                    int scaleY = Borderimage.beScale(65536, th, ch);
+                    int ty = hmFirst(y, oy, sy);
+                    int made = 0;
+                    while ((ty < (y + h)) && (made < 4096)) {
+                        int tx = hmFirst(x, ox, sx);
+                        while ((tx < (x + w)) && (made < 4096)) {
+                            int left = tx;
+                            int top = ty;
+                            int right = tx + tw;
+                            int bottom = ty + th;
+                            if (left < x) {
+                                left = x;
+                            }
+                            if (top < y) {
+                                top = y;
+                            }
+                            if (right > (x + w)) {
+                                right = x + w;
+                            }
+                            if (bottom > (y + h)) {
+                                bottom = y + h;
+                            }
+                            if ((left < right) && (top < bottom)) {
+                                nome.Port.Cells scaled = nome.Port.newCells();
+                                int px = tx - dx;
+                                int py = ty - dy;
+                                nome.Port.cellsPush(scaled, scaleX);
+                                nome.Port.cellsPush(scaled, 0);
+                                nome.Port.cellsPush(scaled, 0);
+                                nome.Port.cellsPush(scaled, scaleY);
+                                nome.Port.cellsPush(scaled, px * 16);
+                                nome.Port.cellsPush(scaled, py * 16);
+                                Displaylist.dlPutTransform(out, scaled);
+                                Displaylist.dlPutTile(out, id, Borderimage.beScale(left - px, cw, tw), Borderimage.beScale(top - py, ch, th), Borderimage.beScale(right - left, cw, tw), Borderimage.beScale(bottom - top, ch, th), iw, ih, 0, 0, 0, 0);
+                                Displaylist.dlPutUntransform(out);
+                            }
+                            made += 1;
+                            if (sx <= 0) {
+                                tx = x + w;
+                            } else {
+                                tx += sx;
+                            }
+                        }
+                        if (sy <= 0) {
+                            ty = y + h;
+                        } else {
+                            ty += sy;
+                        }
+                    }
+                }
+            }
+            at = next;
+        }
+        return 0;
+    }
     public static int hmBuild(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells boxRadii, nome.Port.Cells lattice, int vw, int vh, nome.Port.Cells images) {
         int ls = Maskvalue.mvLattice(lattice);
         if (ls < 0) {
@@ -165,9 +259,11 @@ public final class Htmlmask {
                     k += 1;
                 }
                 Htmlclip.hcMatrix(images, os, placed, frags, box, p, matrix);
-                while ((row >= 0) && (nome.Port.cellsLen(chain) < 64)) {
-                    nome.Port.cellsPush(chain, row);
-                    row = Dlbuild.biAt(ml, row, 19) - 1;
+                if (Usedtext.utMaskImageActive(t, rows, el) == 1) {
+                    while ((row >= 0) && (nome.Port.cellsLen(chain) < 64)) {
+                        nome.Port.cellsPush(chain, row);
+                        row = Dlbuild.biAt(ml, row, 19) - 1;
+                    }
                 }
                 k = nome.Port.cellsLen(chain) - 1;
                 while (k >= 0) {
@@ -236,9 +332,44 @@ public final class Htmlmask {
                     }
                     k -= 1;
                 }
-                nome.Port.cellsSet(offsets, p, nome.Port.cellsLen(records));
-                nome.Port.cellsPush(records, nome.Port.cellsLen(result));
-                Svgasset.saCopy(result, 0, nome.Port.cellsLen(result), records);
+                int record = Borderimage.beFind(ml, box);
+                if (record >= 0) {
+                    nome.Port.Cells bsource = nome.Port.newCells();
+                    nome.Port.Cells bgray = nome.Port.newCells();
+                    nome.Port.Cells bwhite = nome.Port.newCells();
+                    nome.Port.Cells bpath = nome.Port.newCells();
+                    nome.Port.Cells bnext = nome.Port.newCells();
+                    nome.Port.Cells pieces = nome.Port.newCells();
+                    int bmode = 1;
+                    int side = 0;
+                    while (side < 4) {
+                        nome.Port.cellsSet(ml, record + 46 + side, Usedlen.ulLineWidth(t, rows, lens, el, Usedlen.ulBorderWidth() + side, Usedtext.usBorderTopStyle() + side));
+                        side += 1;
+                    }
+                    if (Maskvalue.mvKey(t, rows, el, Usedtext.usMaskBorderMode(), 0) == 1) {
+                        bmode = 0;
+                    }
+                    Dlbuild.dbImageBorder(ml, record, placed, frags, p, box, x, y, w, h, bpath, pieces);
+                    Displaylist.dlPutTransform(bsource, matrix);
+                    hmUncrop(pieces, bsource);
+                    Displaylist.dlPutUntransform(bsource);
+                    Pageeffect.pePutFill(bgray, -16777216);
+                    Pageeffect.pePutFill(bwhite, -1);
+                    hmPacket(bmode, bsource, bwhite, bgray);
+                    if (nome.Port.cellsLen(result) == 0) {
+                        Svgasset.saCopy(bgray, 0, nome.Port.cellsLen(bgray), result);
+                    } else {
+                        Svgasset.saCopy(result, 0, nome.Port.cellsLen(result), bnext);
+                        hmGroup(1, bgray, bnext);
+                        nome.Port.cellsDrop(result, 0);
+                        Svgasset.saCopy(bnext, 0, nome.Port.cellsLen(bnext), result);
+                    }
+                }
+                if (nome.Port.cellsLen(result) > 0) {
+                    nome.Port.cellsSet(offsets, p, nome.Port.cellsLen(records));
+                    nome.Port.cellsPush(records, nome.Port.cellsLen(result));
+                    Svgasset.saCopy(result, 0, nome.Port.cellsLen(result), records);
+                }
             }
             p += 1;
         }

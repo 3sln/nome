@@ -130,19 +130,49 @@ public final class Borderimagevalue {
         }
         return fill;
     }
-    public static int beRead(byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, int el, int box, int id, int nw, int nh, int rw, int rh, int root, int vw, int vh, nome.Port.Cells out) {
+    public static int beReadFrom(byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, int el, int box, int id, int nw, int nh, int rw, int rh, int root, int vw, int vh, int mask, int sliceSlot, int widthSlot, int outsetSlot, int repeatSlot, nome.Port.Cells out) {
         nome.Port.Cells slices = nome.Port.newCells();
         nome.Port.Cells widths = nome.Port.newCells();
         nome.Port.Cells outsets = nome.Port.newCells();
-        int fill = beValues(t, Usedtext.utFrom(t, rows, el, Usedtext.usBorderImageSlice()), Usedtext.utTo(t, rows, el, Usedtext.usBorderImageSlice()), 0, root, root, vw, vh, slices);
-        int emw = Usedlen.ulFontSize(sizes, Usedtext.utWriter(rows, el, Usedtext.usBorderImageWidth()), root);
-        int emo = Usedlen.ulFontSize(sizes, Usedtext.utWriter(rows, el, Usedtext.usBorderImageOutset()), root);
-        int rf = Usedtext.utFrom(t, rows, el, Usedtext.usBorderImageRepeat());
-        int rt = Usedtext.utTo(t, rows, el, Usedtext.usBorderImageRepeat());
+        int sf = Usedtext.utFrom(t, rows, el, sliceSlot);
+        int st = Usedtext.utTo(t, rows, el, sliceSlot);
+        int wf = Usedtext.utFrom(t, rows, el, widthSlot);
+        int wt = Usedtext.utTo(t, rows, el, widthSlot);
+        int emw = Usedlen.ulFontSize(sizes, Usedtext.utWriter(rows, el, widthSlot), root);
+        int emo = Usedlen.ulFontSize(sizes, Usedtext.utWriter(rows, el, outsetSlot), root);
+        int rf = Usedtext.utFrom(t, rows, el, repeatSlot);
+        int rt = Usedtext.utTo(t, rows, el, repeatSlot);
+        int fill = 0;
         int rx = 0;
         int ry = 0;
-        beValues(t, Usedtext.utFrom(t, rows, el, Usedtext.usBorderImageWidth()), Usedtext.utTo(t, rows, el, Usedtext.usBorderImageWidth()), 1, emw, root, vw, vh, widths);
-        beValues(t, Usedtext.utFrom(t, rows, el, Usedtext.usBorderImageOutset()), Usedtext.utTo(t, rows, el, Usedtext.usBorderImageOutset()), 2, emo, root, vw, vh, outsets);
+        if ((mask == 1) && (sf >= st)) {
+            int si = 0;
+            while (si < 12) {
+                nome.Port.cellsPush(slices, 0);
+                si += 1;
+            }
+        } else {
+            fill = beValues(t, sf, st, 0, root, root, vw, vh, slices);
+        }
+        if (mask == 1) {
+            if (fill == 0) {
+                fill = 2;
+            } else {
+                fill = 1;
+            }
+        }
+        if ((mask == 1) && (wf >= wt)) {
+            int wi = 0;
+            while (wi < 4) {
+                nome.Port.cellsPush(widths, 3);
+                nome.Port.cellsPush(widths, 0);
+                nome.Port.cellsPush(widths, 0);
+                wi += 1;
+            }
+        } else {
+            beValues(t, wf, wt, 1, emw, root, vw, vh, widths);
+        }
+        beValues(t, Usedtext.utFrom(t, rows, el, outsetSlot), Usedtext.utTo(t, rows, el, outsetSlot), 2, emo, root, vw, vh, outsets);
         if (rf >= 0) {
             int e = beEnd(t, rf, rt);
             int second = Kwtable.kwTrimLeft(t, e, rt);
@@ -178,5 +208,11 @@ public final class Borderimagevalue {
             k += 1;
         }
         return 0;
+    }
+    public static int beRead(byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, int el, int box, int id, int nw, int nh, int rw, int rh, int root, int vw, int vh, nome.Port.Cells out) {
+        return beReadFrom(t, rows, sizes, el, box, id, nw, nh, rw, rh, root, vw, vh, 0, Usedtext.usBorderImageSlice(), Usedtext.usBorderImageWidth(), Usedtext.usBorderImageOutset(), Usedtext.usBorderImageRepeat(), out);
+    }
+    public static int beReadMask(byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, int el, int box, int id, int nw, int nh, int rw, int rh, int root, int vw, int vh, nome.Port.Cells out) {
+        return beReadFrom(t, rows, sizes, el, box, id, nw, nh, rw, rh, root, vw, vh, 1, Usedtext.usMaskBorderSlice(), Usedtext.usMaskBorderWidth(), Usedtext.usMaskBorderOutset(), Usedtext.usMaskBorderRepeat(), out);
     }
 }

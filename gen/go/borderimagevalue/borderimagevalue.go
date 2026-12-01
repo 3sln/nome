@@ -141,19 +141,49 @@ func BeValues(t []byte, from int32, to int32, mode int32, em int32, root int32, 
 	return fill
 }
 
-func BeRead(t []byte, rows *port.Cells, sizes *port.Cells, el int32, box int32, id int32, nw int32, nh int32, rw int32, rh int32, root int32, vw int32, vh int32, out *port.Cells) int32 {
+func beReadFrom(t []byte, rows *port.Cells, sizes *port.Cells, el int32, box int32, id int32, nw int32, nh int32, rw int32, rh int32, root int32, vw int32, vh int32, mask int32, sliceSlot int32, widthSlot int32, outsetSlot int32, repeatSlot int32, out *port.Cells) int32 {
 	var slices *port.Cells = port.NewCells()
 	var widths *port.Cells = port.NewCells()
 	var outsets *port.Cells = port.NewCells()
-	var fill int32 = BeValues(t, usedtext.UtFrom(t, rows, el, usedtext.UsBorderImageSlice()), usedtext.UtTo(t, rows, el, usedtext.UsBorderImageSlice()), 0, root, root, vw, vh, slices)
-	var emw int32 = usedlen.UlFontSize(sizes, usedtext.UtWriter(rows, el, usedtext.UsBorderImageWidth()), root)
-	var emo int32 = usedlen.UlFontSize(sizes, usedtext.UtWriter(rows, el, usedtext.UsBorderImageOutset()), root)
-	var rf int32 = usedtext.UtFrom(t, rows, el, usedtext.UsBorderImageRepeat())
-	var rt int32 = usedtext.UtTo(t, rows, el, usedtext.UsBorderImageRepeat())
+	var sf int32 = usedtext.UtFrom(t, rows, el, sliceSlot)
+	var st int32 = usedtext.UtTo(t, rows, el, sliceSlot)
+	var wf int32 = usedtext.UtFrom(t, rows, el, widthSlot)
+	var wt int32 = usedtext.UtTo(t, rows, el, widthSlot)
+	var emw int32 = usedlen.UlFontSize(sizes, usedtext.UtWriter(rows, el, widthSlot), root)
+	var emo int32 = usedlen.UlFontSize(sizes, usedtext.UtWriter(rows, el, outsetSlot), root)
+	var rf int32 = usedtext.UtFrom(t, rows, el, repeatSlot)
+	var rt int32 = usedtext.UtTo(t, rows, el, repeatSlot)
+	var fill int32 = 0
 	var rx int32 = 0
 	var ry int32 = 0
-	BeValues(t, usedtext.UtFrom(t, rows, el, usedtext.UsBorderImageWidth()), usedtext.UtTo(t, rows, el, usedtext.UsBorderImageWidth()), 1, emw, root, vw, vh, widths)
-	BeValues(t, usedtext.UtFrom(t, rows, el, usedtext.UsBorderImageOutset()), usedtext.UtTo(t, rows, el, usedtext.UsBorderImageOutset()), 2, emo, root, vw, vh, outsets)
+	if (mask == 1) && (sf >= st) {
+		var si int32 = 0
+		for si < 12 {
+			port.CellsPush(slices, 0)
+			si += 1
+		}
+	} else {
+		fill = BeValues(t, sf, st, 0, root, root, vw, vh, slices)
+	}
+	if mask == 1 {
+		if fill == 0 {
+			fill = 2
+		} else {
+			fill = 1
+		}
+	}
+	if (mask == 1) && (wf >= wt) {
+		var wi int32 = 0
+		for wi < 4 {
+			port.CellsPush(widths, 3)
+			port.CellsPush(widths, 0)
+			port.CellsPush(widths, 0)
+			wi += 1
+		}
+	} else {
+		BeValues(t, wf, wt, 1, emw, root, vw, vh, widths)
+	}
+	BeValues(t, usedtext.UtFrom(t, rows, el, outsetSlot), usedtext.UtTo(t, rows, el, outsetSlot), 2, emo, root, vw, vh, outsets)
 	if rf >= 0 {
 		var e int32 = beEnd(t, rf, rt)
 		var second int32 = kwtable.KwTrimLeft(t, e, rt)
@@ -189,4 +219,12 @@ func BeRead(t []byte, rows *port.Cells, sizes *port.Cells, el int32, box int32, 
 		k += 1
 	}
 	return 0
+}
+
+func BeRead(t []byte, rows *port.Cells, sizes *port.Cells, el int32, box int32, id int32, nw int32, nh int32, rw int32, rh int32, root int32, vw int32, vh int32, out *port.Cells) int32 {
+	return beReadFrom(t, rows, sizes, el, box, id, nw, nh, rw, rh, root, vw, vh, 0, usedtext.UsBorderImageSlice(), usedtext.UsBorderImageWidth(), usedtext.UsBorderImageOutset(), usedtext.UsBorderImageRepeat(), out)
+}
+
+func BeReadMask(t []byte, rows *port.Cells, sizes *port.Cells, el int32, box int32, id int32, nw int32, nh int32, rw int32, rh int32, root int32, vw int32, vh int32, out *port.Cells) int32 {
+	return beReadFrom(t, rows, sizes, el, box, id, nw, nh, rw, rh, root, vw, vh, 1, usedtext.UsMaskBorderSlice(), usedtext.UsMaskBorderWidth(), usedtext.UsMaskBorderOutset(), usedtext.UsMaskBorderRepeat(), out)
 }

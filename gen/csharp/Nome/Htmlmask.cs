@@ -105,6 +105,100 @@ public static class Htmlmask {
         }
         return 1;
     }
+    internal static int HmFirst(int edge, int origin, int step) {
+        if (step <= 0) {
+            return origin;
+        }
+        int delta = edge - origin;
+        int k = delta / step;
+        if ((delta < 0) && ((delta % step) != 0)) {
+            k -= 1;
+        }
+        return origin + (k * step);
+    }
+    internal static int HmUncrop(nome.Port.Cells tape, nome.Port.Cells @out) {
+        int at = 0;
+        while (at < nome.Port.CellsLen(tape)) {
+            int next = Displaylist.DlNext(tape, at);
+            if (Displaylist.DlOp(tape, at) != Displaylist.DlCropTile()) {
+                Svgasset.SaCopy(tape, at, next - at, @out);
+            } else {
+                int id = Displaylist.DlArg(tape, at, 0);
+                int x = Displaylist.DlArg(tape, at, 1);
+                int y = Displaylist.DlArg(tape, at, 2);
+                int w = Displaylist.DlArg(tape, at, 3);
+                int h = Displaylist.DlArg(tape, at, 4);
+                int tw = Displaylist.DlArg(tape, at, 5);
+                int th = Displaylist.DlArg(tape, at, 6);
+                int sx = Displaylist.DlArg(tape, at, 7);
+                int sy = Displaylist.DlArg(tape, at, 8);
+                int ox = Displaylist.DlArg(tape, at, 9);
+                int oy = Displaylist.DlArg(tape, at, 10);
+                int iw = Displaylist.DlArg(tape, at, 11);
+                int ih = Displaylist.DlArg(tape, at, 12);
+                int cx = Displaylist.DlArg(tape, at, 13);
+                int cy = Displaylist.DlArg(tape, at, 14);
+                int cw = Displaylist.DlArg(tape, at, 15);
+                int ch = Displaylist.DlArg(tape, at, 16);
+                if (((cw > 0) && (ch > 0)) && ((tw > 0) && (th > 0))) {
+                    int dx = Borderimage.BeScale(cx, tw, cw);
+                    int dy = Borderimage.BeScale(cy, th, ch);
+                    int scaleX = Borderimage.BeScale(65536, tw, cw);
+                    int scaleY = Borderimage.BeScale(65536, th, ch);
+                    int ty = HmFirst(y, oy, sy);
+                    int made = 0;
+                    while ((ty < (y + h)) && (made < 4096)) {
+                        int tx = HmFirst(x, ox, sx);
+                        while ((tx < (x + w)) && (made < 4096)) {
+                            int left = tx;
+                            int top = ty;
+                            int right = tx + tw;
+                            int bottom = ty + th;
+                            if (left < x) {
+                                left = x;
+                            }
+                            if (top < y) {
+                                top = y;
+                            }
+                            if (right > (x + w)) {
+                                right = x + w;
+                            }
+                            if (bottom > (y + h)) {
+                                bottom = y + h;
+                            }
+                            if ((left < right) && (top < bottom)) {
+                                nome.Port.Cells scaled = nome.Port.NewCells();
+                                int px = tx - dx;
+                                int py = ty - dy;
+                                nome.Port.CellsPush(scaled, scaleX);
+                                nome.Port.CellsPush(scaled, 0);
+                                nome.Port.CellsPush(scaled, 0);
+                                nome.Port.CellsPush(scaled, scaleY);
+                                nome.Port.CellsPush(scaled, px * 16);
+                                nome.Port.CellsPush(scaled, py * 16);
+                                Displaylist.DlPutTransform(@out, scaled);
+                                Displaylist.DlPutTile(@out, id, Borderimage.BeScale(left - px, cw, tw), Borderimage.BeScale(top - py, ch, th), Borderimage.BeScale(right - left, cw, tw), Borderimage.BeScale(bottom - top, ch, th), iw, ih, 0, 0, 0, 0);
+                                Displaylist.DlPutUntransform(@out);
+                            }
+                            made += 1;
+                            if (sx <= 0) {
+                                tx = x + w;
+                            } else {
+                                tx += sx;
+                            }
+                        }
+                        if (sy <= 0) {
+                            ty = y + h;
+                        } else {
+                            ty += sy;
+                        }
+                    }
+                }
+            }
+            at = next;
+        }
+        return 0;
+    }
     public static int HmBuild(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells boxRadii, nome.Port.Cells lattice, int vw, int vh, nome.Port.Cells images) {
         int ls = Maskvalue.MvLattice(lattice);
         if (ls < 0) {
@@ -165,9 +259,11 @@ public static class Htmlmask {
                     k += 1;
                 }
                 Htmlclip.HcMatrix(images, os, placed, frags, box, p, matrix);
-                while ((row >= 0) && (nome.Port.CellsLen(chain) < 64)) {
-                    nome.Port.CellsPush(chain, row);
-                    row = Dlbuild.BiAt(ml, row, 19) - 1;
+                if (Usedtext.UtMaskImageActive(t, rows, el) == 1) {
+                    while ((row >= 0) && (nome.Port.CellsLen(chain) < 64)) {
+                        nome.Port.CellsPush(chain, row);
+                        row = Dlbuild.BiAt(ml, row, 19) - 1;
+                    }
                 }
                 k = nome.Port.CellsLen(chain) - 1;
                 while (k >= 0) {
@@ -236,9 +332,44 @@ public static class Htmlmask {
                     }
                     k -= 1;
                 }
-                nome.Port.CellsSet(offsets, p, nome.Port.CellsLen(records));
-                nome.Port.CellsPush(records, nome.Port.CellsLen(result));
-                Svgasset.SaCopy(result, 0, nome.Port.CellsLen(result), records);
+                int record = Borderimage.BeFind(ml, box);
+                if (record >= 0) {
+                    nome.Port.Cells bsource = nome.Port.NewCells();
+                    nome.Port.Cells bgray = nome.Port.NewCells();
+                    nome.Port.Cells bwhite = nome.Port.NewCells();
+                    nome.Port.Cells bpath = nome.Port.NewCells();
+                    nome.Port.Cells bnext = nome.Port.NewCells();
+                    nome.Port.Cells pieces = nome.Port.NewCells();
+                    int bmode = 1;
+                    int side = 0;
+                    while (side < 4) {
+                        nome.Port.CellsSet(ml, record + 46 + side, Usedlen.UlLineWidth(t, rows, lens, el, Usedlen.UlBorderWidth() + side, Usedtext.UsBorderTopStyle() + side));
+                        side += 1;
+                    }
+                    if (Maskvalue.MvKey(t, rows, el, Usedtext.UsMaskBorderMode(), 0) == 1) {
+                        bmode = 0;
+                    }
+                    Dlbuild.DbImageBorder(ml, record, placed, frags, p, box, x, y, w, h, bpath, pieces);
+                    Displaylist.DlPutTransform(bsource, matrix);
+                    HmUncrop(pieces, bsource);
+                    Displaylist.DlPutUntransform(bsource);
+                    Pageeffect.PePutFill(bgray, -16777216);
+                    Pageeffect.PePutFill(bwhite, -1);
+                    HmPacket(bmode, bsource, bwhite, bgray);
+                    if (nome.Port.CellsLen(result) == 0) {
+                        Svgasset.SaCopy(bgray, 0, nome.Port.CellsLen(bgray), result);
+                    } else {
+                        Svgasset.SaCopy(result, 0, nome.Port.CellsLen(result), bnext);
+                        HmGroup(1, bgray, bnext);
+                        nome.Port.CellsDrop(result, 0);
+                        Svgasset.SaCopy(bnext, 0, nome.Port.CellsLen(bnext), result);
+                    }
+                }
+                if (nome.Port.CellsLen(result) > 0) {
+                    nome.Port.CellsSet(offsets, p, nome.Port.CellsLen(records));
+                    nome.Port.CellsPush(records, nome.Port.CellsLen(result));
+                    Svgasset.SaCopy(result, 0, nome.Port.CellsLen(result), records);
+                }
             }
             p += 1;
         }

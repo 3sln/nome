@@ -3012,7 +3012,7 @@ func DbOwnedMarker() int32 {
 	return -1144
 }
 
-func dbImageBorder(lattice *port.Cells, record int32, placed *port.Cells, frags *port.Cells, p int32, box int32, x int32, y int32, w int32, h int32, path *port.Cells, tape *port.Cells) int32 {
+func DbImageBorder(lattice *port.Cells, record int32, placed *port.Cells, frags *port.Cells, p int32, box int32, x int32, y int32, w int32, h int32, path *port.Cells, tape *port.Cells) int32 {
 	latticeV := lattice.V
 	if latticeV[record+1] < 0 {
 		return 0
@@ -3578,7 +3578,7 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 						h = port.CellsAt(quad, 1)
 					}
 					if record >= 0 {
-						n = dbImageBorder(lattice, record, placed, frags, p, box, x, y, w, h, path, tape)
+						n = DbImageBorder(lattice, record, placed, frags, p, box, x, y, w, h, path, tape)
 					} else {
 						n = dbBands(borders, radii, box, x, y, w, h, path, quad, tape)
 					}

@@ -169,6 +169,7 @@ pub fn ep_tagged_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::
     let nb: i32 = pa_count(order);
     let blend_active: i32 = ut_any_blend(t, rows);
     let filter_active: i32 = fv_enabled(rows);
+    let mask_any: i32 = ut_any_mask(t, rows);
     let mut g: i32 = 0;
     while g < nb {
         if (blend_active == 1) && (pa_parent(order, g) >= 0) {
@@ -181,7 +182,7 @@ pub fn ep_tagged_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::
             }
             crate::port::cells_set(colours, (g * 8) + 2, bv_pack(alpha, mode, isolated));
         }
-        if ((filter_active == 1) && (fv_active(t, rows, bx_at(boxes, g, bf_el())) == 1)) || ((bg_group_param(colours, g) != 255) || ((ut_clip_active(t, rows, bx_at(boxes, g, bf_el())) == 1) || (ut_mask_active(t, rows, bx_at(boxes, g, bf_el())) == 1))) {
+        if ((filter_active == 1) && (fv_active(t, rows, bx_at(boxes, g, bf_el())) == 1)) || ((bg_group_param(colours, g) != 255) || ((ut_clip_active(t, rows, bx_at(boxes, g, bf_el())) == 1) || ((mask_any == 1) && (ut_mask_active(t, rows, bx_at(boxes, g, bf_el())) == 1)))) {
             let marked: &mut crate::port::Cells = &mut crate::port::Cells::new();
             pa_group_marks(order, steps, g, marked);
             crate::port::cells_drop(steps, 0);

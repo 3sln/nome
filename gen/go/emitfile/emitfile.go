@@ -77,7 +77,10 @@ func EfPictureKeys(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Ce
 	i = 0
 	for i < nb {
 		port.CellsPush(keys, port.CellsAt(bg, i*2))
-		if port.CellsAt(bg, (i*2)+1) < -1 {
+		if port.CellsAt(bg, (i*2)+1) == paintfill.PfMaskBorderPicture() {
+			port.CellsPush(keys, props.PropMaskBorderSource())
+			port.CellsPush(keys, 0)
+		} else if port.CellsAt(bg, (i*2)+1) < -1 {
 			port.CellsPush(keys, props.PropMaskImage())
 			port.CellsPush(keys, -2-port.CellsAt(bg, (i*2)+1))
 		} else if port.CellsAt(bg, (i*2)+1) < 0 {
@@ -925,6 +928,9 @@ func EfSvgRequest(imgs *port.Cells, cimg *port.Cells) int32 {
 	var i int32 = 0
 	for (i + 5) < int32(len(cimgV)) {
 		if cimgV[i+1] == props.PropMaskImage() {
+			return 1
+		}
+		if cimgV[i+1] == props.PropMaskBorderSource() {
 			return 1
 		}
 		i += 6

@@ -31,7 +31,7 @@
 (ns nome.shorthand
   (:require [nome.featuretags :refer [ft-keyword]]
             [nome.custom :refer [var-at]]
-            [nome.props :refer [prop-outline prop-outline-style prop-outline-color prop-font prop-font-variant prop-font-kerning prop-font-feature-settings prop-font-size-adjust prop-font-language-override prop-border prop-border-image-source prop-border-image-slice prop-border-image-width prop-border-image-outset prop-border-image-repeat]]
+            [nome.props :refer [prop-outline prop-outline-style prop-outline-color prop-font prop-font-variant prop-font-kerning prop-font-feature-settings prop-font-size-adjust prop-font-language-override prop-border prop-border-image-source prop-border-image-slice prop-border-image-width prop-border-image-outset prop-border-image-repeat prop-mask prop-mask-border-source prop-mask-border-slice prop-mask-border-width prop-mask-border-outset prop-mask-border-repeat prop-mask-border-mode]]
             [nome.lang :refer [I32 Blob Cells]]
             [nome.port :refer [cells-len cells-at cells-drop cells-push
                                cells-set blob-u8 blob-len]]
@@ -2575,6 +2575,23 @@
                                   (if (== image-side 4) (set image-prop (prop-border-image-repeat)))
                                   (insert-decl rules decls hit reset-name reset-empty reset-end reset-importance image-prop)
                                   (set image-side (+ image-side 1))))))
+                          ;; css-masking-1 §7.9: `The mask shorthand also
+                          ;; resets mask-border to its initial value` -- six
+                          ;; reset-only longhands, as `border`'s five are.
+                          (if (== reset-border (prop-mask))
+                            (let [^:mut ^I32 mask-side 0 ^:mut ^I32 mask-end reset-empty]
+                              (if (< reset-empty reset-limit)
+                                (do (if (>= (decl-wide b toks reset-empty reset-limit reset-border) 0) (set mask-end reset-limit))
+                                    (if (>= (var-at b toks reset-empty reset-limit) 0) (set mask-end reset-limit))))
+                              (while (< mask-side 6)
+                                (let [^:mut ^I32 mask-prop (prop-mask-border-source)]
+                                  (if (== mask-side 1) (set mask-prop (prop-mask-border-slice)))
+                                  (if (== mask-side 2) (set mask-prop (prop-mask-border-width)))
+                                  (if (== mask-side 3) (set mask-prop (prop-mask-border-outset)))
+                                  (if (== mask-side 4) (set mask-prop (prop-mask-border-repeat)))
+                                  (if (== mask-side 5) (set mask-prop (prop-mask-border-mode)))
+                                  (insert-decl rules decls hit reset-name reset-empty mask-end reset-importance mask-prop)
+                                  (set mask-side (+ mask-side 1)))))
                           (if (== reset-border (prop-font))
                             (let [^:mut ^I32 font-reset 0 ^:mut ^I32 font-end reset-empty]
                               (if (< reset-empty reset-limit)
@@ -2586,7 +2603,7 @@
                                   (if (== font-reset 2) (set font-prop (prop-font-size-adjust)))
                                   (if (== font-reset 3) (set font-prop (prop-font-language-override)))
                                   (insert-decl rules decls hit reset-name reset-empty font-end reset-importance font-prop)
-                                  (set font-reset (+ font-reset 1))))))
+                                  (set font-reset (+ font-reset 1)))))))
                           (set done (+ done 1))
                           (set d hit)))))))
           (set r (+ r 1))))

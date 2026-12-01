@@ -1,0 +1,11 @@
+D1406 mutants (kin/scripts/d1406-mutations.py): bb engine "b19 mask-border" -v, NOME_REQUIRE_TOOLS=1
+middle not white without fill: RED rc=1 (10 rows: b19 mask-border: alpha nine-slice, middle opaque white; b19 mask-border: longhands as the shorthand; b19 mask-border: the initial slice leaves only the middle; b19 mask-border: picture ids after the background pictures)
+luminance read as alpha: RED rc=1 (1 rows: b19 mask-border: luminance mode)
+border added to the layers, not multiplied: RED rc=1 (1 rows: b19 mask-border: intersected with mask-image)
+slice offset added, not subtracted: RED rc=1 (11 rows: b19 mask-border: alpha nine-slice, middle opaque white; b19 mask-border: stretch scales each axis; b19 mask-border: longhands as the shorthand; b19 mask-border: picture ids after the background pictures)
+one scale for both axes: RED rc=1 (2 rows: b19 mask-border: fill keeps the transparent middle slice; b19 mask-border: width scales the pieces)
+mask does not reset mask-border: RED rc=1 (3 rows: b19 mask-border: the mask shorthand resets it; b19 mask-border: computed b mask-border-slice; b19 mask-border: computed b mask-border-mode)
+mask slice initial is border-image's: RED rc=1 (1 rows: b19 mask-border: the initial slice leaves only the middle)
+mask border picture ids not after the background pictures: RED rc=1 (1 rows: b19 mask-border: picture ids after the background pictures)
+clone read as slice: RED rc=1 (1 rows: b19 mask-border: box-decoration-break clone)
+mask-image layers drawn for a mask border alone: RED rc=1 (16 rows: b19 mask-border: alpha nine-slice, middle opaque white; b19 mask-border: stretch scales each axis; b19 mask-border: longhands as the shorthand; b19 mask-border: the initial slice leaves only the middle)

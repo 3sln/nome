@@ -22,7 +22,10 @@ public static class Emitfile {
         i = 0;
         while (i < nb) {
             nome.Port.CellsPush(keys, nome.Port.CellsAt(bg, i * 2));
-            if (nome.Port.CellsAt(bg, (i * 2) + 1) < -1) {
+            if (nome.Port.CellsAt(bg, (i * 2) + 1) == Paintfill.PfMaskBorderPicture()) {
+                nome.Port.CellsPush(keys, Props.PropMaskBorderSource());
+                nome.Port.CellsPush(keys, 0);
+            } else if (nome.Port.CellsAt(bg, (i * 2) + 1) < -1) {
                 nome.Port.CellsPush(keys, Props.PropMaskImage());
                 nome.Port.CellsPush(keys, -2 - nome.Port.CellsAt(bg, (i * 2) + 1));
             } else if (nome.Port.CellsAt(bg, (i * 2) + 1) < 0) {
@@ -832,6 +835,9 @@ public static class Emitfile {
         int i = 0;
         while ((i + 5) < nome.Port.CellsLen(cimg)) {
             if (nome.Port.CellsAt(cimg, i + 1) == Props.PropMaskImage()) {
+                return 1;
+            }
+            if (nome.Port.CellsAt(cimg, i + 1) == Props.PropMaskBorderSource()) {
                 return 1;
             }
             i += 6;

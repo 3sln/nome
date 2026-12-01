@@ -935,6 +935,10 @@ func pfLayerTablesBase(nodes *port.Cells, t []byte, rows *port.Cells, cimg *port
 	return port.CellsLen(bgn)
 }
 
+func PfMaskBorderPicture() int32 {
+	return -1000000
+}
+
 func PfLayerTables(nodes *port.Cells, t []byte, rows *port.Cells, cimg *port.Cells, bgx *port.Cells, bgl *port.Cells, bgn *port.Cells) int32 {
 	cimgV := cimg.V
 	pfLayerTablesBase(nodes, t, rows, cimg, bgx, bgl, bgn)
@@ -955,7 +959,7 @@ func PfLayerTables(nodes *port.Cells, t []byte, rows *port.Cells, cimg *port.Cel
 		var from int32 = usedtext.UtFrom(t, rows, el, usedtext.UsMaskImage())
 		var to int32 = usedtext.UtTo(t, rows, el, usedtext.UsMaskImage())
 		port.CellsPush(bgx, port.CellsLen(bgl)/3)
-		if usedtext.UtMaskActive(t, rows, el) == 1 {
+		if usedtext.UtMaskImageActive(t, rows, el) == 1 {
 			count = valuelist.VlCount(t, from, to)
 			for k < count {
 				var r int32 = 0
@@ -992,6 +996,41 @@ func PfLayerTables(nodes *port.Cells, t []byte, rows *port.Cells, cimg *port.Cel
 					imagemeta.ImCopy(cimg, intrinsic, 4, meta)
 				}
 				k += 1
+			}
+		}
+		if usedtext.UtMaskBorderActive(t, rows, el) == 1 {
+			var r int32 = 0
+			var found int32 = -1
+			for r < PfCimgCount(cimg) {
+				var at int32 = r * 6
+				if ((cimgV[at] == el) && (cimgV[at+1] == props.PropMaskBorderSource())) && ((cimgV[at+2] == 0) && (cimgV[at+3] == 0)) {
+					found = r
+				}
+				r += 1
+			}
+			if found >= 0 {
+				var intrinsic int32 = imagemeta.ImFind(cimg, imagemeta.ImCssMagic(), found)
+				var drawable int32 = 1
+				if cimgV[(found*6)+4] < 0 {
+					drawable = 0
+				}
+				if intrinsic >= 0 {
+					if (cimgV[intrinsic] == 0) || (cimgV[intrinsic+1] == 0) {
+						drawable = 0
+					}
+				}
+				if drawable == 1 {
+					var layer int32 = port.CellsLen(bgl) / 3
+					port.CellsPush(bgl, -1)
+					port.CellsPush(bgl, cimgV[(found*6)+4])
+					port.CellsPush(bgl, cimgV[(found*6)+5])
+					port.CellsPush(bgn, PfMaskBorderPicture())
+					if intrinsic >= 0 {
+						port.CellsPush(meta, layer)
+						imagemeta.ImCopy(cimg, intrinsic, 4, meta)
+					}
+					count += 1
+				}
 			}
 		}
 		port.CellsPush(bgx, count)
@@ -1043,6 +1082,10 @@ func PfBgPictures(boxes *port.Cells, bgx *port.Cells, bgn *port.Cells, out *port
 						port.CellsPush(out, el)
 						port.CellsPush(out, -2-picture)
 					}
+					if picture == PfMaskBorderPicture() {
+						port.CellsPush(out, el)
+						port.CellsPush(out, picture)
+					}
 					j += 1
 				}
 			}
@@ -1076,6 +1119,7 @@ func PfPaintBoxes(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []by
 	var n int32 = boxtree.BxCount(boxes)
 	var transforms int32 = htmltransform.HtAny(t, rows)
 	var filters int32 = filtervalue.FvEnabled(rows)
+	var masks int32 = usedtext.UtAnyMask(t, rows)
 	var auto int64 = int64(65536) * int64(65536)
 	var words *port.Cells = port.NewCells()
 	var b int32 = 0
@@ -1122,7 +1166,7 @@ func PfPaintBoxes(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []by
 				zauto = paint.PaAsZAuto(zauto, bits)
 			}
 		}
-		if ((filters == 1) && (filtervalue.FvActive(t, rows, el) == 1)) || ((position == 3) || (((transforms == 1) && (htmltransform.HtActive(boxes, nodes, t, rows, b) == 1)) || (((usedtext.UtBlendMode(t, rows, el) > 0) || (usedtext.UtIsolation(t, rows, el) == 1)) || ((usedtext.UtClipActive(t, rows, el) == 1) || (usedtext.UtMaskActive(t, rows, el) == 1))))) {
+		if ((filters == 1) && (filtervalue.FvActive(t, rows, el) == 1)) || ((position == 3) || (((transforms == 1) && (htmltransform.HtActive(boxes, nodes, t, rows, b) == 1)) || (((usedtext.UtBlendMode(t, rows, el) > 0) || (usedtext.UtIsolation(t, rows, el) == 1)) || ((usedtext.UtClipActive(t, rows, el) == 1) || ((masks == 1) && (usedtext.UtMaskActive(t, rows, el) == 1)))))) {
 			if position < 0 {
 				z = 0
 				zauto = 1
@@ -1232,7 +1276,7 @@ func PfImages(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, 
 	return n
 }
 
-func pfLatticesBase(boxes *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, bgx *port.Cells, bgl *port.Cells, item *port.Cells, words *port.Cells, group *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, szout *port.Cells, pos *port.Cells, under *port.Cells, root int32, vw int32, vh int32, out *port.Cells) int32 {
+func pfLatticesBase(boxes *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, bgx *port.Cells, bgl *port.Cells, item *port.Cells, words *port.Cells, group *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, szout *port.Cells, pos *port.Cells, under *port.Cells, root int32, vw int32, vh int32, mask int32, out *port.Cells) int32 {
 	bgxV := bgx.V
 	bglV := bgl.V
 	// `nome.dlbuild`'s background-image arena, `bi-stride` cells a
@@ -1338,7 +1382,11 @@ func pfLatticesBase(boxes *port.Cells, t []byte, rows *port.Cells, sizes *port.C
 			}
 		}
 		if borderRow >= 0 {
-			borderimagevalue.BeRead(t, rows, sizes, el, b, next, pfBgNatural(bgl, borderRow, 0), pfBgNatural(bgl, borderRow, 1), pfBgNatural(bgl, borderRow, 2), pfBgNatural(bgl, borderRow, 3), root, vw, vh, borderMeta)
+			if mask == 1 {
+				borderimagevalue.BeReadMask(t, rows, sizes, el, b, next, pfBgNatural(bgl, borderRow, 0), pfBgNatural(bgl, borderRow, 1), pfBgNatural(bgl, borderRow, 2), pfBgNatural(bgl, borderRow, 3), root, vw, vh, borderMeta)
+			} else {
+				borderimagevalue.BeRead(t, rows, sizes, el, b, next, pfBgNatural(bgl, borderRow, 0), pfBgNatural(bgl, borderRow, 1), pfBgNatural(bgl, borderRow, 2), pfBgNatural(bgl, borderRow, 3), root, vw, vh, borderMeta)
+			}
 			if boxtree.BxAt(boxes, b, boxtree.BfOuter()) == display.OtInline() {
 				var flag int32 = port.CellsLen(borderMeta) - 40
 				port.CellsSet(borderMeta, flag, 2+port.CellsAt(borderMeta, flag))
@@ -1376,7 +1424,7 @@ func pfLatticesBase(boxes *port.Cells, t []byte, rows *port.Cells, sizes *port.C
 
 func PfLattices(boxes *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, bgx *port.Cells, bgl *port.Cells, item *port.Cells, words *port.Cells, group *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, szout *port.Cells, pos *port.Cells, under *port.Cells, root int32, vw int32, vh int32, out *port.Cells) int32 {
 	bgxV := bgx.V
-	pfLatticesBase(boxes, t, rows, sizes, bgx, bgl, item, words, group, toks, prog, ops, stack, ctx, szout, pos, under, root, vw, vh, out)
+	pfLatticesBase(boxes, t, rows, sizes, bgx, bgl, item, words, group, toks, prog, ops, stack, ctx, szout, pos, under, root, vw, vh, 0, out)
 	var source int32 = maskvalue.MvStart(bgx)
 	if source < 0 {
 		return boxtree.BxCount(boxes)
@@ -1401,13 +1449,21 @@ func PfLattices(boxes *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells
 		b += 1
 	}
 	maskvalue.MvAlias(t, rows, mt, mr)
-	pfLatticesBase(boxes, port.BytesBlob(mt), mr, sizes, mx, bgl, item, words, group, toks, prog, ops, stack, ctx, szout, pos, under, root, vw, vh, ml)
+	pfLatticesBase(boxes, port.BytesBlob(mt), mr, sizes, mx, bgl, item, words, group, toks, prog, ops, stack, ctx, szout, pos, under, root, vw, vh, 1, ml)
+	var rowsEnd int32 = borderimage.BePrefix(ml)
+	var mb int32 = rowsEnd
 	b = 0
-	for b < port.CellsLen(ml) {
+	for b < rowsEnd {
 		if port.CellsAt(ml, b) >= 0 {
 			port.CellsSet(ml, b, normal+port.CellsAt(ml, b))
 		}
 		b += dlbuild.BiStride()
+	}
+	for (mb + borderimage.BeStride()) < port.CellsLen(ml) {
+		if port.CellsAt(ml, mb+1) >= 0 {
+			port.CellsSet(ml, mb+1, normal+port.CellsAt(ml, mb+1))
+		}
+		mb += borderimage.BeStride()
 	}
 	imagemeta.ImCopy(out, border, oldLength-border, tail)
 	port.CellsDrop(out, border)

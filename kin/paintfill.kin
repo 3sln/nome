@@ -23,7 +23,7 @@
             [nome.htmltransform :refer [ht-active ht-any]]
             [nome.csstokens :refer [css-tokenize-range]]
             [nome.gradientname :refer [cg-kind]]
-            [nome.borderimagevalue :refer [be-read]]
+            [nome.borderimagevalue :refer [be-read be-read-mask]]
             [nome.borderimage :refer [be-magic be-stride be-prefix]]
             [nome.lang :refer [I32 I64 Blob Bytes Cells i64 i32 new-cells new-bytes bytes-blob]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop
@@ -35,8 +35,8 @@
             [nome.tags :refer [tag-html tag-body]]
             [nome.mathdata :refer [md-math]]
             [nome.imagemeta :refer [im-css-magic im-bg-magic im-prefix im-open im-close im-find im-copy]]
-            [nome.props :refer [prop-mask-image prop-background-image prop-border-image-source]]
-            [nome.usedtext :refer [ut-blend-mode ut-isolation ut-mask-active ut-any-mask us-mask-image ut-from ut-to ut-clip-active ut-word ut-colour-word ut-border-style
+            [nome.props :refer [prop-mask-image prop-mask-border-source prop-background-image prop-border-image-source]]
+            [nome.usedtext :refer [ut-blend-mode ut-isolation ut-mask-active ut-mask-image-active ut-mask-border-active ut-any-mask us-mask-image ut-from ut-to ut-clip-active ut-word ut-colour-word ut-border-style
                                    ut-word-memo ut-border-style-memo ut-float-eligible
                                    ut-box-code-last ut-box-code ut-at
                                    ut-rtl ut-floats ut-bg-repeat-half ut-bg-fixed ut-integer
@@ -791,6 +791,10 @@
             (set el (+ el 1)))))
     (return (cells-len bgn))))
 
+;; B19 (D1406): a mask layer table's `bgn` for the mask border's picture,
+;; and the key `pf-bg-pictures` hands emission for it (the element's
+;; `mask-border-source`, image 0). Mask layer pictures are `-2 - m`.
+(defn ^:pub ^I32 pf-mask-border-picture [] (return -1000000))
 ;; Background rows stay byte-exact. Optional mask ranges contain EVERY authored
 ;; layer, including none/unavailable images, so list cycling and composition
 ;; never collapse an empty layer out of the cascade.
@@ -806,7 +810,7 @@
    (let [^:mut ^I32 k 0 ^:mut ^I32 m 0 ^:mut ^I32 count 0 ^Cells item (new-cells)
          ^I32 from (ut-from t rows el (us-mask-image)) ^I32 to (ut-to t rows el (us-mask-image))]
     (cells-push bgx (quot (cells-len bgl) 3))
-    (if (== (ut-mask-active t rows el) 1)
+    (if (== (ut-mask-image-active t rows el) 1)
      (do (set count (vl-count t from to))
       (while (< k count)
        (let [^:mut ^I32 r 0 ^:mut ^I32 found -1 ^:mut ^I32 nw -1 ^:mut ^I32 nh -1 ^:mut ^I32 picture -1]
@@ -826,6 +830,28 @@
          (if (and (>= found 0) (>= intrinsic 0))
           (do (cells-push meta layer) (im-copy cimg intrinsic 4 meta))))
         (set k (+ k 1))))))
+    ;; B19 (D1406): the mask border image, when it was fetched and reads, is
+    ;; one more row after the layers: item -1, as a `border-image` row is in
+    ;; the background tables, and picture `pf-mask-border-picture`. One that
+    ;; cannot be displayed has no row: §8.1 `does not mask the element`.
+    (if (== (ut-mask-border-active t rows el) 1)
+     (let [^:mut ^I32 r 0 ^:mut ^I32 found -1]
+      (while (< r (pf-cimg-count cimg))
+       (let [^I32 at (* r 6)]
+        (if (and (and (== (cells-at cimg at) el) (== (cells-at cimg (+ at 1)) (prop-mask-border-source)))
+                 (and (== (cells-at cimg (+ at 2)) 0) (== (cells-at cimg (+ at 3)) 0)))
+         (set found r)) (set r (+ r 1))))
+      (if (>= found 0)
+       (let [^I32 intrinsic (im-find cimg (im-css-magic) found) ^:mut ^I32 drawable 1]
+        (if (< (cells-at cimg (+ (* found 6) 4)) 0) (set drawable 0))
+        (if (>= intrinsic 0)
+         (if (or (== (cells-at cimg intrinsic) 0) (== (cells-at cimg (+ intrinsic 1)) 0)) (set drawable 0)))
+        (if (== drawable 1)
+         (let [^I32 layer (quot (cells-len bgl) 3)]
+          (cells-push bgl -1) (cells-push bgl (cells-at cimg (+ (* found 6) 4))) (cells-push bgl (cells-at cimg (+ (* found 6) 5)))
+          (cells-push bgn (pf-mask-border-picture))
+          (if (>= intrinsic 0) (do (cells-push meta layer) (im-copy cimg intrinsic 4 meta)))
+          (set count (+ count 1))))))))
     (cells-push bgx count) (set el (+ el 1))))
   (im-close bgl (im-bg-magic) meta)
   (cells-push bgx -1182001) (cells-push bgx start) (cells-push bgx -1182001))
@@ -860,6 +886,7 @@
        (while (< j (cells-at bgx (+ at 1)))
         (let [^I32 picture (cells-at bgn (+ (cells-at bgx at) j))]
          (if (>= picture 0) (do (cells-push out el) (cells-push out (- -2 picture))))
+         (if (== picture (pf-mask-border-picture)) (do (cells-push out el) (cells-push out picture)))
          (set j (+ j 1)))))
       (set box (+ box 1))))))
   (return (quot (cells-len out) 2)))
@@ -888,7 +915,7 @@
   (cells-drop out 0)
   (comment "B21 (D1403): `position` and `float` are read once a box, through")
   (comment "`ut-word-memo`; `ut-floats` is the float word then eligibility.")
-  (let [^I32 n (bx-count boxes) ^I32 transforms (ht-any t rows) ^I32 filters (fv-enabled rows)
+  (let [^I32 n (bx-count boxes) ^I32 transforms (ht-any t rows) ^I32 filters (fv-enabled rows) ^I32 masks (ut-any-mask t rows)
         ^I64 auto (* (i64 65536) (i64 65536))
         ^Cells words (new-cells)
         ^:mut ^I32 b 0]
@@ -928,7 +955,7 @@
                     (or (== position 3)
                     (or (and (== transforms 1) (== (ht-active boxes nodes t rows b) 1))
                     (or (or (> (ut-blend-mode t rows el) 0) (== (ut-isolation t rows el) 1))
-                        (or (== (ut-clip-active t rows el) 1) (== (ut-mask-active t rows el) 1))))))
+                        (or (== (ut-clip-active t rows el) 1) (and (== masks 1) (== (ut-mask-active t rows el) 1)))))))
               (do (if (< position 0) (do (set z 0) (set zauto 1)))
                   (set posed 1) (set z (pa-as-z z zauto (pa-tr-opacity))) (set zauto 0)))
             (cells-push out -1)
@@ -1025,7 +1052,7 @@
                               ^:mut ^Cells ops ^:mut ^Cells stack
                               ^:mut ^Cells ctx ^:mut ^Cells szout
                               ^:mut ^Cells pos ^:mut ^Cells under ^I32 root
-                              ^I32 vw ^I32 vh ^:mut ^Cells out]
+                              ^I32 vw ^I32 vh ^I32 mask ^:mut ^Cells out]
   (comment "`nome.dlbuild`'s background-image arena, `bi-stride` cells a")
   (comment "row: the SPECIFIED values each layer's item says (D925) -- the")
   (comment "natural size, two sizing kinds and values, two repetitions, two")
@@ -1120,8 +1147,11 @@
                             (cells-drop under from))))
                       (set j (+ j 1)))))))
             (if (>= border-row 0)
-              (do (be-read t rows sizes el b next (pf-bg-natural bgl border-row 0) (pf-bg-natural bgl border-row 1)
-                           (pf-bg-natural bgl border-row 2) (pf-bg-natural bgl border-row 3) root vw vh border-meta)
+              (do (if (== mask 1)
+                    (be-read-mask t rows sizes el b next (pf-bg-natural bgl border-row 0) (pf-bg-natural bgl border-row 1)
+                                  (pf-bg-natural bgl border-row 2) (pf-bg-natural bgl border-row 3) root vw vh border-meta)
+                    (be-read t rows sizes el b next (pf-bg-natural bgl border-row 0) (pf-bg-natural bgl border-row 1)
+                             (pf-bg-natural bgl border-row 2) (pf-bg-natural bgl border-row 3) root vw vh border-meta))
                   (if (== (bx-at boxes b (bf-outer)) (ot-inline))
                     (let [^I32 flag (- (cells-len border-meta) 40)]
                       (cells-set border-meta flag (+ 2 (cells-at border-meta flag)))
@@ -1145,7 +1175,7 @@
  ^:mut ^Cells toks ^:mut ^Cells prog ^:mut ^Cells ops ^:mut ^Cells stack
  ^:mut ^Cells ctx ^:mut ^Cells szout ^:mut ^Cells pos ^:mut ^Cells under
  ^I32 root ^I32 vw ^I32 vh ^:mut ^Cells out]
- (pf-lattices-base boxes t rows sizes bgx bgl item words group toks prog ops stack ctx szout pos under root vw vh out)
+ (pf-lattices-base boxes t rows sizes bgx bgl item words group toks prog ops stack ctx szout pos under root vw vh 0 out)
  (let [^I32 source (mv-start bgx)]
   (if (< source 0) (return (bx-count boxes)))
   (let [^Cells mx (new-cells) ^Cells mr (new-cells) ^Cells ml (new-cells) ^Bytes mt (new-bytes)
@@ -1157,9 +1187,14 @@
    (while (< b (bx-count boxes))
     (do (set normal (+ normal (pf-layer-count bgx (bx-at boxes b (bf-el))))) (set b (+ b 1))))
    (mv-alias t rows mt mr)
-   (pf-lattices-base boxes (bytes-blob mt) mr sizes mx bgl item words group toks prog ops stack ctx szout pos under root vw vh ml)
-   (set b 0) (while (< b (cells-len ml))
-    (do (if (>= (cells-at ml b) 0) (cells-set ml b (+ normal (cells-at ml b)))) (set b (+ b (bi-stride)))))
+   (pf-lattices-base boxes (bytes-blob mt) mr sizes mx bgl item words group toks prog ops stack ctx szout pos under root vw vh 1 ml)
+   (let [^I32 rows-end (be-prefix ml) ^:mut ^I32 mb rows-end]
+    (set b 0) (while (< b rows-end)
+     (do (if (>= (cells-at ml b) 0) (cells-set ml b (+ normal (cells-at ml b)))) (set b (+ b (bi-stride)))))
+    ;; B19 (D1406): and the mask borders' records, whose picture is cell 1.
+    (while (< (+ mb (be-stride)) (cells-len ml))
+     (do (if (>= (cells-at ml (+ mb 1)) 0) (cells-set ml (+ mb 1) (+ normal (cells-at ml (+ mb 1)))))
+         (set mb (+ mb (be-stride))))))
    (im-copy out border (- old-length border) tail) (cells-drop out border)
    (cells-push out (cells-len ml)) (im-copy ml 0 (cells-len ml) out)
    (cells-push out -1182002) (cells-push out border) (cells-push out -1182002)

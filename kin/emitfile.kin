@@ -37,8 +37,8 @@
                                       ci-string ci-contents ci-content-fn ci-attr ci-counter ci-string-fn ci-quote ci-leader ci-target]]
             [nome.sheet :refer [ref-decode]]
             [nome.margin :refer [mg-string-table mg-string-of]]
-            [nome.paintfill :refer [pf-bg-pictures pf-has-vector pf-cimg-vector]]
-            [nome.props :refer [prop-mask-image prop-background-image prop-border-image-source]]
+            [nome.paintfill :refer [pf-bg-pictures pf-has-vector pf-cimg-vector pf-mask-border-picture]]
+            [nome.props :refer [prop-mask-image prop-mask-border-source prop-background-image prop-border-image-source]]
             [nome.usedtext :refer [ut-at ut-integer ut-from ut-to ut-word ut-floats ut-out-of-flow
                                    us-display us-bookmark-level us-bookmark-state us-bookmark-label us-quotes
                                    ut-image-plain ut-any-image-plain]]
@@ -90,11 +90,13 @@
     (set i 0)
     (while (< i nb)
       (do (cells-push keys (cells-at bg (* i 2)))
+          (if (== (cells-at bg (+ (* i 2) 1)) (pf-mask-border-picture))
+            (do (cells-push keys (prop-mask-border-source)) (cells-push keys 0))
           (if (< (cells-at bg (+ (* i 2) 1)) -1)
             (do (cells-push keys (prop-mask-image)) (cells-push keys (- -2 (cells-at bg (+ (* i 2) 1)))))
           (if (< (cells-at bg (+ (* i 2) 1)) 0)
             (do (cells-push keys (prop-border-image-source)) (cells-push keys 0))
-            (do (cells-push keys (prop-background-image)) (cells-push keys (cells-at bg (+ (* i 2) 1))))))
+            (do (cells-push keys (prop-background-image)) (cells-push keys (cells-at bg (+ (* i 2) 1)))))))
           (set i (+ i 1))))
     (comment "AND THE PAGE BACKGROUND IMAGES' (CD29), the root's at their")
     (comment "`pcx-page-item` keys, last: `ep-page-bg-images` numbers them so.")
@@ -708,7 +710,7 @@
 (defn ^:pub ^I32 ef-svg-request [^Cells imgs ^Cells cimg]
   (if (== (pf-has-vector imgs) 1) (return 1)) (if (== (pf-cimg-vector cimg) 1) (return 1))
   (let [^:mut ^I32 i 0] (while (< (+ i 5) (cells-len cimg))
-    (do (if (== (cells-at cimg (+ i 1)) (prop-mask-image)) (return 1)) (set i (+ i 6))))) (return 0))
+    (do (if (== (cells-at cimg (+ i 1)) (prop-mask-image)) (return 1)) (if (== (cells-at cimg (+ i 1)) (prop-mask-border-source)) (return 1)) (set i (+ i 6))))) (return 0))
 (defn ^:pub ^I32 ef-svg-project [^Cells steps ^Cells colours ^Cells borders ^Cells radii
                                  ^Cells paintimages ^Cells lattice ^Cells paintindex ^Cells placed ^Cells windows ^Cells frags
                                  ^Cells texts ^Cells runs ^I32 mode ^Cells geo ^I32 pages ^Blobs pictures ^I32 bgbase ^Cells tags ^Blobs faces ^Blob fdesc ^Cells fspan ^:mut ^Cells uni ^:mut ^Cells prepared]

@@ -173,7 +173,7 @@
     (pf-backgrounds boxes nodes t rows lens (new-cells) (new-cells)
                     (new-cells) (new-cells) (new-cells) (new-cells)
                     (new-cells) colours)
-    (let [^I32 nb (pa-count order) ^I32 blend-active (ut-any-blend t rows) ^I32 filter-active (fv-enabled rows)
+    (let [^I32 nb (pa-count order) ^I32 blend-active (ut-any-blend t rows) ^I32 filter-active (fv-enabled rows) ^I32 mask-any (ut-any-mask t rows)
           ^:mut ^I32 g 0]
       (while (< g nb)
         (do (if (and (== blend-active 1) (>= (pa-parent order g) 0))
@@ -183,7 +183,7 @@
                 (cells-set colours (+ (* g 8) 2) (bv-pack alpha mode isolated))))
             (if (or (and (== filter-active 1) (== (fv-active t rows (bx-at boxes g (bf-el))) 1))
                      (or (!= (bg-group-param colours g) 255)
-                     (or (== (ut-clip-active t rows (bx-at boxes g (bf-el))) 1) (== (ut-mask-active t rows (bx-at boxes g (bf-el))) 1))))
+                     (or (== (ut-clip-active t rows (bx-at boxes g (bf-el))) 1) (and (== mask-any 1) (== (ut-mask-active t rows (bx-at boxes g (bf-el))) 1)))))
               (let [^Cells marked (new-cells)]
                 (pa-group-marks order steps g marked)
                 (cells-drop steps 0)

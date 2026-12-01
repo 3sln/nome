@@ -17,6 +17,8 @@
              "<feMorphology", "<feComponentTransfer", "<feDropShadow", "<feMergeNode in=\"SourceGraphic\"/>",
              "<feTurbulence", "<g filter=\"url(#f", "xlink:href=\"data:image/png;base64,"],
   "absent": ["<feDiffuseLighting"]},
+ {"id": "maskborder",
+  "expect": ["<mask id=\"m", "style=\"mask-type:alpha\"", "data:image/png;base64,"]},
  {"id": "effects",
   "expect": ["mix-blend-mode:multiply", "mix-blend-mode:screen", "<g style=\"isolation:isolate\" opacity=\"0.6\">",
              "<clipPath id=\"c", "<mask id=\"m"]}

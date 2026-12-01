@@ -2812,7 +2812,7 @@ public static class Dlbuild {
     public static int DbOwnedMarker() {
         return -1144;
     }
-    internal static int DbImageBorder(nome.Port.Cells lattice, int record, nome.Port.Cells placed, nome.Port.Cells frags, int p, int box, int x, int y, int w, int h, nome.Port.Cells path, nome.Port.Cells tape) {
+    public static int DbImageBorder(nome.Port.Cells lattice, int record, nome.Port.Cells placed, nome.Port.Cells frags, int p, int box, int x, int y, int w, int h, nome.Port.Cells path, nome.Port.Cells tape) {
         if (nome.Port.CellsAt(lattice, record + 1) < 0) {
             return 0;
         }

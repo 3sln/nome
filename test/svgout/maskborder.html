@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>SVG mask borders</title>
+<style>
+@page { size: 400px 280px; margin: 10px }
+body { margin: 0; font: 14px sans-serif }
+.box { position: absolute; width: 110px; height: 80px; background: #2060b0 }
+.alpha { left: 0; top: 0; mask-border: url(maskborder.svg) 10 / 20px }
+.fill { left: 130px; top: 0; mask-border: url(maskborder.svg) 10 fill / 20px }
+.luminance { left: 260px; top: 0; mask-border: url(maskborder.svg) 10 fill / 20px luminance }
+.repeat { left: 0; top: 130px; mask-border: url(maskborder.svg) 10 / 10px / 5px round space }
+.both { left: 130px; top: 130px; mask-border: url(maskborder.svg) 10 / 20px;
+  mask-image: linear-gradient(90deg, transparent, black 70%) }
+.raster { left: 260px; top: 130px; mask-border: url(checker.png) 25% / 16px repeat luminance }
+</style></head><body>
+<div class="box alpha"></div>
+<div class="box fill"></div>
+<div class="box luminance"></div>
+<div class="box repeat"></div>
+<div class="box both"></div>
+<div class="box raster"></div>
+</body></html>

@@ -182,6 +182,7 @@ func EpTaggedPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells,
 	var nb int32 = paint.PaCount(order)
 	var blendActive int32 = usedtext.UtAnyBlend(t, rows)
 	var filterActive int32 = filtervalue.FvEnabled(rows)
+	var maskAny int32 = usedtext.UtAnyMask(t, rows)
 	var g int32 = 0
 	for g < nb {
 		if (blendActive == 1) && (paint.PaParent(order, g) >= 0) {
@@ -194,7 +195,7 @@ func EpTaggedPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells,
 			}
 			port.CellsSet(colours, (g*8)+2, blendvalue.BvPack(alpha, mode, isolated))
 		}
-		if ((filterActive == 1) && (filtervalue.FvActive(t, rows, boxtree.BxAt(boxes, g, boxtree.BfEl())) == 1)) || ((dlbuild.BgGroupParam(colours, g) != 255) || ((usedtext.UtClipActive(t, rows, boxtree.BxAt(boxes, g, boxtree.BfEl())) == 1) || (usedtext.UtMaskActive(t, rows, boxtree.BxAt(boxes, g, boxtree.BfEl())) == 1))) {
+		if ((filterActive == 1) && (filtervalue.FvActive(t, rows, boxtree.BxAt(boxes, g, boxtree.BfEl())) == 1)) || ((dlbuild.BgGroupParam(colours, g) != 255) || ((usedtext.UtClipActive(t, rows, boxtree.BxAt(boxes, g, boxtree.BfEl())) == 1) || ((maskAny == 1) && (usedtext.UtMaskActive(t, rows, boxtree.BxAt(boxes, g, boxtree.BfEl())) == 1)))) {
 			var marked *port.Cells = port.NewCells()
 			paint.PaGroupMarks(order, steps, g, marked)
 			port.CellsDrop(steps, 0)

@@ -72,7 +72,10 @@ pub fn ef_picture_keys(boxes: &mut crate::port::Cells, nodes: &mut crate::port::
     i = 0;
     while i < nb {
         crate::port::cells_push(keys, crate::port::cells_at(bg, i * 2));
-        if crate::port::cells_at(bg, (i * 2) + 1) < -1 {
+        if crate::port::cells_at(bg, (i * 2) + 1) == pf_mask_border_picture() {
+            crate::port::cells_push(keys, prop_mask_border_source());
+            crate::port::cells_push(keys, 0);
+        } else if crate::port::cells_at(bg, (i * 2) + 1) < -1 {
             crate::port::cells_push(keys, prop_mask_image());
             crate::port::cells_push(keys, -2 - crate::port::cells_at(bg, (i * 2) + 1));
         } else if crate::port::cells_at(bg, (i * 2) + 1) < 0 {
@@ -882,6 +885,9 @@ pub fn ef_svg_request(imgs: &mut crate::port::Cells, cimg: &mut crate::port::Cel
     let mut i: i32 = 0;
     while (i + 5) < crate::port::cells_len(cimg) {
         if crate::port::cells_at(cimg, i + 1) == prop_mask_image() {
+            return 1;
+        }
+        if crate::port::cells_at(cimg, i + 1) == prop_mask_border_source() {
             return 1;
         }
         i += 6;

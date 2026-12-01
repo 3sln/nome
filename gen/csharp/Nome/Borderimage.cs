@@ -327,6 +327,23 @@ public static class Borderimage {
             }
             row += 1;
         }
+        if ((nome.Port.CellsAt(data, at + 7) == 2) && ((dw > 0) && (dh > 0))) {
+            nome.Port.Cells middle = nome.Port.NewCells();
+            int mx = Lu.LuAdd(x, left);
+            int my = Lu.LuAdd(y, top);
+            nome.Port.CellsPush(middle, 1);
+            nome.Port.CellsPush(middle, 4);
+            nome.Port.CellsPush(middle, mx);
+            nome.Port.CellsPush(middle, my);
+            nome.Port.CellsPush(middle, Lu.LuAdd(mx, dw));
+            nome.Port.CellsPush(middle, my);
+            nome.Port.CellsPush(middle, Lu.LuAdd(mx, dw));
+            nome.Port.CellsPush(middle, Lu.LuAdd(my, dh));
+            nome.Port.CellsPush(middle, mx);
+            nome.Port.CellsPush(middle, Lu.LuAdd(my, dh));
+            Displaylist.DlPutFill(tape, Raster.RaNonzero(), Displaylist.DlSrgb(), -1, middle);
+            count += 1;
+        }
         return count;
     }
     public static int BePaint(nome.Port.Cells data, int at, int x, int y, int w, int h, nome.Port.Cells tape) {

@@ -2,6 +2,7 @@
 // source: nome.htmlmask
 
 use crate::nome::background::*;
+use crate::nome::borderimage::*;
 use crate::nome::boxtree::*;
 use crate::nome::clip::*;
 use crate::nome::displaylist::*;
@@ -122,6 +123,100 @@ pub(crate) fn hm_layer(t: &[u8], rows: &mut crate::port::Cells, el: i32, lattice
     }
     return 1;
 }
+pub(crate) fn hm_first(edge: i32, origin: i32, step: i32) -> i32 {
+    if step <= 0 {
+        return origin;
+    }
+    let delta: i32 = edge - origin;
+    let mut k: i32 = delta / step;
+    if (delta < 0) && ((delta % step) != 0) {
+        k -= 1;
+    }
+    return origin + (k * step);
+}
+pub(crate) fn hm_uncrop(tape: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    let mut at: i32 = 0;
+    while at < crate::port::cells_len(tape) {
+        let next: i32 = dl_next(tape, at);
+        if dl_op(tape, at) != dl_crop_tile() {
+            sa_copy(tape, at, next - at, out);
+        } else {
+            let id: i32 = dl_arg(tape, at, 0);
+            let x: i32 = dl_arg(tape, at, 1);
+            let y: i32 = dl_arg(tape, at, 2);
+            let w: i32 = dl_arg(tape, at, 3);
+            let h: i32 = dl_arg(tape, at, 4);
+            let tw: i32 = dl_arg(tape, at, 5);
+            let th: i32 = dl_arg(tape, at, 6);
+            let sx: i32 = dl_arg(tape, at, 7);
+            let sy: i32 = dl_arg(tape, at, 8);
+            let ox: i32 = dl_arg(tape, at, 9);
+            let oy: i32 = dl_arg(tape, at, 10);
+            let iw: i32 = dl_arg(tape, at, 11);
+            let ih: i32 = dl_arg(tape, at, 12);
+            let cx: i32 = dl_arg(tape, at, 13);
+            let cy: i32 = dl_arg(tape, at, 14);
+            let cw: i32 = dl_arg(tape, at, 15);
+            let ch: i32 = dl_arg(tape, at, 16);
+            if ((cw > 0) && (ch > 0)) && ((tw > 0) && (th > 0)) {
+                let dx: i32 = be_scale(cx, tw, cw);
+                let dy: i32 = be_scale(cy, th, ch);
+                let scale_x: i32 = be_scale(65536, tw, cw);
+                let scale_y: i32 = be_scale(65536, th, ch);
+                let mut ty: i32 = hm_first(y, oy, sy);
+                let mut made: i32 = 0;
+                while (ty < (y + h)) && (made < 4096) {
+                    let mut tx: i32 = hm_first(x, ox, sx);
+                    while (tx < (x + w)) && (made < 4096) {
+                        let mut left: i32 = tx;
+                        let mut top: i32 = ty;
+                        let mut right: i32 = tx + tw;
+                        let mut bottom: i32 = ty + th;
+                        if left < x {
+                            left = x;
+                        }
+                        if top < y {
+                            top = y;
+                        }
+                        if right > (x + w) {
+                            right = x + w;
+                        }
+                        if bottom > (y + h) {
+                            bottom = y + h;
+                        }
+                        if (left < right) && (top < bottom) {
+                            let scaled: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                            let px: i32 = tx - dx;
+                            let py: i32 = ty - dy;
+                            crate::port::cells_push(scaled, scale_x);
+                            crate::port::cells_push(scaled, 0);
+                            crate::port::cells_push(scaled, 0);
+                            crate::port::cells_push(scaled, scale_y);
+                            crate::port::cells_push(scaled, px * 16);
+                            crate::port::cells_push(scaled, py * 16);
+                            dl_put_transform(out, scaled);
+                            dl_put_tile(out, id, be_scale(left - px, cw, tw), be_scale(top - py, ch, th), be_scale(right - left, cw, tw), be_scale(bottom - top, ch, th), iw, ih, 0, 0, 0, 0);
+                            dl_put_untransform(out);
+                        }
+                        made += 1;
+                        if sx <= 0 {
+                            tx = x + w;
+                        } else {
+                            tx += sx;
+                        }
+                    }
+                    if sy <= 0 {
+                        ty = y + h;
+                    } else {
+                        ty += sy;
+                    }
+                }
+            }
+        }
+        at = next;
+    }
+    return 0;
+}
 pub fn hm_build(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, box_radii: &mut crate::port::Cells, lattice: &mut crate::port::Cells, vw: i32, vh: i32, mut images: &mut crate::port::Cells) -> i32 {
     let ls: i32 = mv_lattice(lattice);
     if ls < 0 {
@@ -182,9 +277,11 @@ pub fn hm_build(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, 
                 k += 1;
             }
             hc_matrix(images, os, placed, frags, r#box, p, matrix);
-            while (row >= 0) && (crate::port::cells_len(chain) < 64) {
-                crate::port::cells_push(chain, row);
-                row = bi_at(ml, row, 19) - 1;
+            if ut_mask_image_active(t, rows, el) == 1 {
+                while (row >= 0) && (crate::port::cells_len(chain) < 64) {
+                    crate::port::cells_push(chain, row);
+                    row = bi_at(ml, row, 19) - 1;
+                }
             }
             k = crate::port::cells_len(chain) - 1;
             while k >= 0 {
@@ -253,9 +350,44 @@ pub fn hm_build(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, 
                 }
                 k -= 1;
             }
-            crate::port::cells_set(offsets, p, crate::port::cells_len(records));
-            crate::port::cells_push(records, crate::port::cells_len(result));
-            sa_copy(result, 0, crate::port::cells_len(result), records);
+            let record: i32 = be_find(ml, r#box);
+            if record >= 0 {
+                let bsource: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                let bgray: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                let bwhite: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                let bpath: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                let bnext: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                let pieces: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                let mut bmode: i32 = 1;
+                let mut side: i32 = 0;
+                while side < 4 {
+                    crate::port::cells_set(ml, record + 46 + side, ul_line_width(t, rows, lens, el, ul_border_width() + side, us_border_top_style() + side));
+                    side += 1;
+                }
+                if mv_key(t, rows, el, us_mask_border_mode(), 0) == 1 {
+                    bmode = 0;
+                }
+                db_image_border(ml, record, placed, frags, p, r#box, x, y, w, h, bpath, pieces);
+                dl_put_transform(bsource, matrix);
+                hm_uncrop(pieces, bsource);
+                dl_put_untransform(bsource);
+                pe_put_fill(bgray, -16777216);
+                pe_put_fill(bwhite, -1);
+                hm_packet(bmode, bsource, bwhite, bgray);
+                if crate::port::cells_len(result) == 0 {
+                    sa_copy(bgray, 0, crate::port::cells_len(bgray), result);
+                } else {
+                    sa_copy(result, 0, crate::port::cells_len(result), bnext);
+                    hm_group(1, bgray, bnext);
+                    crate::port::cells_drop(result, 0);
+                    sa_copy(bnext, 0, crate::port::cells_len(bnext), result);
+                }
+            }
+            if crate::port::cells_len(result) > 0 {
+                crate::port::cells_set(offsets, p, crate::port::cells_len(records));
+                crate::port::cells_push(records, crate::port::cells_len(result));
+                sa_copy(result, 0, crate::port::cells_len(result), records);
+            }
         }
         p += 1;
     }

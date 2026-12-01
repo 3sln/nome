@@ -3,7 +3,8 @@
  (:require [nome.lang :refer [I32 I64 Cells i64 i32 new-cells]]
            [nome.port :refer [cells-at cells-len cells-push]]
            [nome.background :refer [bg-size bg-auto bg-rounded]]
-           [nome.displaylist :refer [dl-put-crop-tile]]
+           [nome.displaylist :refer [dl-put-crop-tile dl-put-fill dl-srgb]]
+           [nome.raster :refer [ra-nonzero]]
            [nome.lu :refer [lu-add lu-sub lu-limit]]
            [kin.lang :refer [defn return let set while if do + - * quot rem < > <= >= == != and or]]))
 (defn ^:pub ^I32 be-wide [^I64 a ^I64 num ^I64 den]
@@ -125,6 +126,15 @@
             (if (== row 1) (if (== col 1) (set th (be-scale ch ty sy)) (if (> cw 0) (set th (be-scale ch pw cw)))))
             (set count (+ count (be-piece id iw ih cx cy cw ch dx dy pw ph tw th rx ry tape)))))
            (set col (+ col 1))))) (set row (+ row 1))))
+      ;; A mask border's middle without `fill` (fill cell 2) is `discarded
+      ;; and treated as fully opaque white` (css-masking-1 §8.3): the middle
+      ;; region, not the middle slice, is white.
+      (if (and (== (cells-at data (+ at 7)) 2) (and (> dw 0) (> dh 0)))
+       (let [^Cells middle (new-cells) ^I32 mx (lu-add x left) ^I32 my (lu-add y top)]
+        (cells-push middle 1) (cells-push middle 4)
+        (cells-push middle mx) (cells-push middle my) (cells-push middle (lu-add mx dw)) (cells-push middle my)
+        (cells-push middle (lu-add mx dw)) (cells-push middle (lu-add my dh)) (cells-push middle mx) (cells-push middle (lu-add my dh))
+        (dl-put-fill tape (ra-nonzero) (dl-srgb) -1 middle) (set count (+ count 1))))
       (return count))))))
 
 (defn ^:pub ^I32 be-paint [^Cells data ^I32 at ^I32 x ^I32 y ^I32 w ^I32 h ^:mut ^Cells tape]

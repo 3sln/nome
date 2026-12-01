@@ -2075,6 +2075,34 @@ func PropImageOrientation() int32 {
 	return 245
 }
 
+func PropMask() int32 {
+	return 289
+}
+
+func PropMaskBorderSource() int32 {
+	return 295
+}
+
+func PropMaskBorderSlice() int32 {
+	return 294
+}
+
+func PropMaskBorderWidth() int32 {
+	return 296
+}
+
+func PropMaskBorderOutset() int32 {
+	return 292
+}
+
+func PropMaskBorderRepeat() int32 {
+	return 293
+}
+
+func PropMaskBorderMode() int32 {
+	return 291
+}
+
 func PropExtensionStart() int32 {
 	return 512
 }

@@ -2974,6 +2974,22 @@ refusal remains. No policy moves into hosts. Algorithms and independent Chrome,
 native PDF and inventory evidence are in
 [HTML mask research](docs/research/css-html-masks.md).
 
+**Mask borders (D1406).** css-masking-1 §8's six `mask-border-*` longhands
+and the `mask-border` shorthand are sparse computed slots; `mask` resets all
+six (§7.9). Their values go through `border-image`'s nine-slice reader with
+the mask border's own initial values (slice 0, width auto) and its own middle:
+without `fill` the middle region is opaque white, not empty (§8.3). The
+pieces are `border-image`'s geometry, including the fragment's share under
+`box-decoration-break: slice` and a whole nine-slice per fragment under
+`clone`; each piece's tiles reach the mask as plain tiles of the whole
+picture clipped to the tile. The result is its own gray alpha or luminance
+mask (`mask-border-mode`; `mask-mode` does not apply) multiplied into the
+mask-image layers' (§8.1, "masked by both"); outside the mask border image
+area it is transparent black. A source that cannot be displayed (absent,
+unreadable or zero-sized) does not mask, as §8.1 says, where an unavailable
+mask-image layer is transparent black. PDF, PNG and SVG outputs share the
+display list.
+
 **Blending and isolation (D1183).** Sparse mix-blend-mode and isolation values
 create atomic HTML stacking contexts. All sixteen modes retain the existing
 order and map directly to native PDF BM names, including the four non-separable
