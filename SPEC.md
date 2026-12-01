@@ -1725,9 +1725,46 @@ This milestone integrates block display and auto policy at a definite area
 width, including a different first-page height. D1141 adds the policies below;
 D1143 adds inline/compact display below.
 D1142 adds the area styles and explicit limits below. D1144 adds named-page
-and physical first/later width variation below. Nested notes and notes inside atomic inline, positioned or running
-subtrees retain visible fallback content; collection is inactive there until
-those contexts can supply a page-owned call anchor.
+and physical first/later width variation below.
+
+**Where a call can be (D1419).** GCPM 3 §2.2 says only that the footnote
+element `is removed from the flow`; it names no context, so this is nome's
+policy. A call inside an atomic inline (inline-block, inline-table,
+inline-flex, inline-grid, however deeply nested) is a note: its page is the
+page of the main-flow line the outermost atomic sits on, and that line is
+what the fitter, `line` and `block` see. Calls in table cells and flex or
+grid items were already notes (their lines are main-flow lines). Three
+contexts stay in place, visible where they stand: an element inside another
+note (the inner one is part of the outer body), one inside an absolutely or
+fixed positioned box (that box is not in the paginated flow, so no page owns
+the call; the element keeps the independent inline context every
+`float: footnote` element gets), and one inside a running element
+(css-gcpm-3 §1.2: the element is copied into every page's margin box, and a
+note per copy would repeat; the copy's `float` is its initial value, so it
+is ordinary inline content there). An element left in place is not a
+footnote: it generates no call or marker and does not increment the
+`footnote` counter.
+
+**Page-scoped footnote numbers (D1419).** When a page context's
+`counter-reset` names `footnote` (§2.5.2, `the footnote counter may be reset
+on each page`), the number a note's `::footnote-call` and
+`::footnote-marker` show for `counter(footnote)` or `counters(footnote, …)`
+is written by the projection, as a page reference is (SPEC 2.2.1): the
+generated-content pass leaves a placeholder for those items, and each round
+writes them from the previous round's pages. §2.5.2 also says the value
+`should depend on the position of the footnote element in the document
+tree, not where it is eventually placed`, so the page that decides a number
+is the page its CALL was accepted on; a body deferred to a later page keeps
+its call's number. Walking the notes in document order, a call on a later
+page whose pages since the previous call include a reset starts again at the
+last such reset's value; otherwise the count continues (an element's own
+reset or set of `footnote` between two notes still takes effect); then the
+note's own increment (`counter-increment: footnote N`, else 1) is added.
+Round 0 has no pages and numbers through the document, which is what a
+document whose notes are all on its first page reads from the start. Other
+uses of `counter(footnote)` keep the document's value. nome's UA sheet does
+not carry Appendix B's `@page { counter-reset: footnote }`: numbering
+through the document is the default, and an author asks for pages.
 
 **Footnote policy (D1141).** A fitting body forces no break. If an unaccepted
 body's call is on the candidate page, `line` retreats to the start of its call
@@ -1873,7 +1910,7 @@ host `DisplayList` API draws a page's own background images too, numbered as
 emission numbers them (the hosts pass the document's background picture
 count, `pf-bg-pictures`). Not painted: a margin box's border or mask images
 (no resolve keys yet). Page-scoped
-footnote counter resets and the excluded call contexts remain open.
+footnote counter resets and the call contexts are described above (D1419).
 THE PAGE BOX HAS A BORDER AND PADDING (B23, css-page-3 3): the page area is
 inset from the margin edge by the page context's border widths (`thin`,
 `medium` -- also what a shorthand that leaves the width out gives -- and
@@ -2110,7 +2147,18 @@ frame is laid out again with those floats its own (if they then push the
 flow on, the frame is no longer the last, and that is accepted). Other
 negative integers count back from a last container that layout does not
 know while it runs and are read as nought, the anchor's container.
-Inline-axis placement, `wrap-flow`, and `float-offset` remain open.
+`float-offset` (7, D1419) keeps the distance §8.2 names between a float's
+margin edge and its reference's edge, and between it and the last float on
+the same edge: a length, or a percentage of `(containing-block-height -
+float-height)` -- the reference's room less the float's outer size -- with
+`calc()` adding the two. §9 keeps page floats from `moving beyond the edges
+of the float reference`, so an offset is clamped to the room the float
+leaves (nought for a float that does not fit), which also keeps a fresh
+fragmentainer able to host it. Inline-axis placement (`inline-start`,
+`inline-end`, `left` and `right` with a page or column reference) and
+`wrap-flow` (6) remain open: both need line boxes in every formatting
+context of a page to avoid a page-level exclusion, which the per-paragraph
+float bands do not express.
 
 **Nor does the block-size a box has consumed** (css-break-3 §5.3, D1214,
 D1215). A box with a definite block-size or a `min-height` is not given its
@@ -4624,8 +4672,10 @@ were measured at 121 slots and are not a new 125-slot measurement.
 
 **And the generated content (HK.5, D1114)** is `gn-generate`'s: the element
 list, the three pseudo-element arenas (`::before`, `::after`, `::marker`), the
-computed-text table and the `cimg` image table in; `pgen`, the new nodes and
-text, and the image nodes (`pimg`, which `lo-display` makes replaced) out.
+computed-text table, the `cimg` image table and the page-context candidates
+(`cpg`, D1419: whether a page context resets `footnote`) in; `pgen`, the new
+nodes and text, and the image nodes (`pimg`, which `lo-display` makes
+replaced) out.
 Each `::before`/`::after` that generates a box gets a detached `span` node
 (D1235) holding its content as children and its pseudo-element's
 declarations as its own; it is the box's element, so the box takes the

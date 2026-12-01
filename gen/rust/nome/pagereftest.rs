@@ -3,6 +3,7 @@
 
 use crate::nome::boxtree::*;
 use crate::nome::dom::*;
+use crate::nome::footnote::*;
 use crate::nome::pageref::*;
 use crate::nome::xref::*;
 
@@ -111,4 +112,64 @@ fn test_xref_page_index_box_order_and_footnotes() {
     crate::port::assert_eq(crate::port::cells_at(index, 5), 4, "first detached footnote placement overrides layout");
     crate::port::assert_eq(crate::port::cells_at(index, 6), 3, "unplaced box does not count");
     crate::port::assert_eq(crate::port::cells_at(index, 9), 4, "no following box uses the final page");
+}
+#[test]
+fn test_page_scoped_footnote_numbers_follow_the_calls_pages() {
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let records: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let called: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let resets: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    new_node(nodes, nk_element(), 0, 0);
+    while i < 4 {
+        new_node(nodes, nk_element(), 0, 0);
+        i += 1;
+    }
+    i = 0;
+    while i < 4 {
+        let anchor: i32 = new_node(nodes, nk_element(), crate::port::cells_len(text), 4);
+        crate::port::cells_push(text, 0);
+        crate::port::cells_push(text, 0);
+        crate::port::cells_push(text, 0);
+        crate::port::cells_push(text, 0);
+        crate::port::cells_push(text, i + 1);
+        crate::port::cells_push(text, 0);
+        crate::port::cells_push(text, 0);
+        if i == 3 {
+            crate::port::cells_push(text, 3);
+        } else {
+            crate::port::cells_push(text, 1);
+        }
+        fn_record(records, i + 1, anchor, 0, 0, 0);
+        i += 1;
+    }
+    // The document's numbers: 1, 2, 3 and 6 (the fourth adds 3).
+    crate::port::cells_set(records, (3 * fn_record_stride()) + 6, 6);
+    crate::port::cells_push(called, 0);
+    crate::port::cells_push(called, 0);
+    crate::port::cells_push(called, 1);
+    crate::port::cells_push(called, 2);
+    crate::port::cells_push(resets, 0);
+    crate::port::cells_push(resets, 0);
+    crate::port::cells_push(resets, 1);
+    crate::port::cells_push(resets, 0);
+    crate::port::cells_push(resets, 1);
+    crate::port::cells_push(resets, 10);
+    xp_footnote_values(nodes, text, records, called, resets, out);
+    crate::port::assert_eq(crate::port::cells_at(out, 1), 1, "page 0 has no reset: the document's 1");
+    crate::port::assert_eq(crate::port::cells_at(out, 2), 2, "and 2");
+    crate::port::assert_eq(crate::port::cells_at(out, 3), 1, "page 1 resets to 0: its first call is 1");
+    crate::port::assert_eq(crate::port::cells_at(out, 4), 13, "page 2 resets to 10, and the note adds its own 3");
+    // Round 0 has no pages: the document's numbers throughout.
+    xp_footnote_values(nodes, text, records, &mut crate::port::Cells::new(), resets, out);
+    crate::port::assert_eq(crate::port::cells_at(out, 3), 3, "no pages, no reset");
+    crate::port::assert_eq(crate::port::cells_at(out, 4), 6, "the document's 6");
+    // A deferred call on an earlier page is not renumbered by a
+    // later page's reset: the page is the call's, so with the third
+    // call still on page 0 it continues from 2.
+    crate::port::cells_set(called, 2, 0);
+    xp_footnote_values(nodes, text, records, called, resets, out);
+    crate::port::assert_eq(crate::port::cells_at(out, 3), 3, "continues on the call's page");
 }

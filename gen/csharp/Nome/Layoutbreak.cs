@@ -133,6 +133,30 @@ public static class Layoutbreak {
         }
         return 1;
     }
+    public static int LbFloatOffset(byte[] t, int from, int to, int em, int root, int vw, int vh, nome.Port.Cells brk, int @base, int box) {
+        // P4.10 (D1419): a computed `float-offset` (css-page-floats 7, a
+        // `<length-percentage>`) into a page float's style cells 5 and 6:
+        // its length in LU and its percentage in 64ths of one
+        // (`abs-length-split`), which `bl-pf-plan` takes of
+        // `(containing-block-height - float-height)` once the float is
+        // measured. `base` is where `lb-page-floats` began its table.
+        // Answers whether it read one.
+        int at = @base + (box * Pagefloat.PfStyleStride());
+        nome.Port.Cells toks = nome.Port.NewCells();
+        nome.Port.Cells prog = nome.Port.NewCells();
+        nome.Port.Cells ops = nome.Port.NewCells();
+        nome.Port.Cells stack = nome.Port.NewCells();
+        nome.Port.Cells ctx = nome.Port.NewCells();
+        nome.Port.Cells split = nome.Port.NewCells();
+        Csstokens.CssTokenizeRange(toks, t, from, to);
+        Cssvalues.CtxFill(ctx, em, root, 0, 0, 0, 0, vw, vh, 0);
+        if (Cssvalues.AbsLengthSplit(prog, ops, stack, ctx, t, toks, 0, nome.Port.CellsLen(toks), split) == 0) {
+            return 0;
+        }
+        nome.Port.CellsSet(brk, at + 6, nome.Port.CellsAt(split, 0));
+        nome.Port.CellsSet(brk, at + 5, nome.Port.CellsAt(split, 1));
+        return 1;
+    }
     public static int LbPageFloats(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, int root, int vw, int vh, nome.Port.Cells brk) {
         if (Usedtext.UtSparseCount(rows, Usedtext.UsFloatReference()) == 0) {
             return 0;

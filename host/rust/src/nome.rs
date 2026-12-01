@@ -3772,12 +3772,12 @@ impl Document {
         let mut pgen = port::Cells::new();
         let mut pimg = port::Cells::new();
         {
-            let [cel, cmt, cdr, cdx, cdb, cpp, cwm, cor, _, _, _] = &mut self.cw;
+            let [cel, cmt, cdr, cdx, cdb, cpp, cwm, cor, cpg, _, _] = &mut self.cw;
             generated::gn_generate(&mut self.style, &mut self.style_index,
                 &mut self.nodes, &mut self.cnames, &mut self.ctext, &mut self.cdt,
                 cdx, cdb, cel, cmt, cdr, cpp, cor, cwm, &self.ut_text, &mut self.ut_rows,
                 &mut self.attrs, &mut cimg, &mut self.text, &mut pgen, &mut pimg,
-                &mut self.gcx);
+                &mut self.gcx, cpg);
         }
         let mut keys = port::Cells::new();
         for i in 0..generated::gn_image_keys(&mut self.nodes, &mut self.text, &mut pimg, &mut keys) {

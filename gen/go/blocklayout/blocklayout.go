@@ -9113,6 +9113,31 @@ func blPfBlockOffset(model *port.Cells, box int32, frame int32, offset int32, si
 	return lu.LuAdd(lu.LuSub(frame, lu.LuAdd(offset, size)), margin)
 }
 
+func blPfOffset(brk *port.Cells, base int32, box int32, room int32, size int32) int32 {
+	// css-page-floats 9: page floats are kept from `moving beyond the
+	// edges of the float reference`, so an offset never pushes a float
+	// that fits out of its reference: it is clamped to the room the
+	// float leaves (nought for one that does not fit, or an unbounded
+	// room), else a fresh fragmentainer could never host it either.
+	var fixed int32 = blPfStyleAt(brk, base, box, 5)
+	var pct int32 = blPfStyleAt(brk, base, box, 6)
+	var spare int32 = room - size
+	var offset int32 = fixed
+	if (room == lu.LuNone()) || (spare <= 0) {
+		return 0
+	}
+	if pct != 0 {
+		offset = lu.LuAdd(fixed, lu.LuScale(spare, pct, 6400))
+	}
+	if offset < 0 {
+		return 0
+	}
+	if offset > spare {
+		return spare
+	}
+	return offset
+}
+
 func blPfPlan(anchors *port.Cells, brk *port.Cells, tokens *port.Cells, base int32, kind int32, avail int32, room int32, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, mode int32, dir int32, owners *port.Cells, floats *port.Cells, reservations *port.Cells, positions *port.Cells, waits *port.Cells, force int32) int32 {
 	anchorsV := anchors.V
 	// B12: `waits` gets a box and its marker for each float an authored
@@ -9185,7 +9210,10 @@ func blPfPlan(anchors *port.Cells, brk *port.Cells, tokens *port.Cells, base int
 				port.CellsPush(floats, pagefloat.PfDeferNone())
 				port.CellsPush(floats, 0)
 				port.CellsPush(floats, size)
-				port.CellsPush(floats, 0)
+				// D1419: `float-offset` (css-page-floats 7), a length or a
+				// percentage of `(containing-block-height - float-height)`,
+				// the reference's room less the float's outer size.
+				port.CellsPush(floats, blPfOffset(brk, base, box, room, size))
 				port.CellsDrop(f, 0)
 				port.CellsDrop(l, 0)
 				port.CellsDrop(res, 0)

@@ -80,7 +80,7 @@ public final class Margin {
         // `center`, 7 `middle`, 8 `top`, 9 `bottom`, 10 `block`, 11
         // `page`, 12 `pages`, 13 `none`, 14 `element`, 15 `first`, 16
         // `start`, 17 `last`, 18 `first-except`, 19 `content`, 20
-        // `string`. kin has no string
+        // `string`, 21 `footnote`. kin has no string
         // literal, so the words are their bytes.
         if (i < 0) {
             return -1;
@@ -505,6 +505,33 @@ public final class Margin {
             }
             return -1;
         }
+        if (w == 21) {
+            if (i == 0) {
+                return 102;
+            }
+            if (i == 1) {
+                return 111;
+            }
+            if (i == 2) {
+                return 111;
+            }
+            if (i == 3) {
+                return 116;
+            }
+            if (i == 4) {
+                return 110;
+            }
+            if (i == 5) {
+                return 111;
+            }
+            if (i == 6) {
+                return 116;
+            }
+            if (i == 7) {
+                return 101;
+            }
+            return -1;
+        }
         return -1;
     }
     public static int mgPushWord(nome.Port.Bytes out, int w) {
@@ -642,7 +669,7 @@ public final class Margin {
         }
         return v;
     }
-    public static int mgPageAmount(byte[] b, nome.Port.Cells toks, int dflt, nome.Port.Cells out) {
+    public static int mgCounterAmount(byte[] b, nome.Port.Cells toks, int word, int dflt, nome.Port.Cells out) {
         // A `counter-reset` or `counter-increment` value's word about the
         // `page` counter: `out` gets whether it names `page` and the
         // integer after it, `dflt` when none follows. The last mention
@@ -654,7 +681,7 @@ public final class Margin {
         int j = mgSkip(toks, 0, n);
         while (j < n) {
             if (nome.Port.cellsAt(toks, j) == Csstokens.ctIdent()) {
-                if (mgTokenIs(b, toks, j, 11, 0) == 1) {
+                if (mgTokenIs(b, toks, j, word, 0) == 1) {
                     int nx = mgSkip(toks, j + 3, n);
                     nome.Port.cellsSet(out, 0, 1);
                     nome.Port.cellsSet(out, 1, dflt);
@@ -668,6 +695,9 @@ public final class Margin {
             j = mgSkip(toks, j + 3, n);
         }
         return nome.Port.cellsAt(out, 0);
+    }
+    public static int mgPageAmount(byte[] b, nome.Port.Cells toks, int dflt, nome.Port.Cells out) {
+        return mgCounterAmount(b, toks, 11, dflt, out);
     }
     public static int mgPageCountersCore(nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, int pages, int prog, nome.Port.Cells out, nome.Port.Cells geo) {
         // `nome.counters`' page arena (`ct-pg-stride` cells a page): each
@@ -710,6 +740,31 @@ public final class Margin {
     }
     public static int mgPageCountersFrames(nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells geo, int pages, int prog, nome.Port.Cells out) {
         return mgPageCountersCore(cpg, cdt, cdx, cdb, pages, prog, out, geo);
+    }
+    public static int mgFootnoteResets(nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells geo, int pages, int prog, nome.Port.Cells out) {
+        // Two cells a page: whether its page context's winning
+        // `counter-reset` names `footnote`, and the value it resets to.
+        nome.Port.cellsDrop(out, 0);
+        nome.Port.Cells cand = nome.Port.newCells();
+        nome.Port.Bytes v = nome.Port.newBytes();
+        nome.Port.Cells toks = nome.Port.newCells();
+        nome.Port.Cells got = nome.Port.newCells();
+        int p = 0;
+        while (p < pages) {
+            mgFrameCands(cpg, geo, p, mgContext(p, prog), cand);
+            if (mgText(cand, Props.propCounterReset(), cdt, cdx, cdb, v) == 1) {
+                nome.Port.cellsDrop(toks, 0);
+                Csstokens.cssTokenize(toks, nome.Port.bytesBlob(v));
+                mgCounterAmount(nome.Port.bytesBlob(v), toks, 21, 0, got);
+                nome.Port.cellsPush(out, nome.Port.cellsAt(got, 0));
+                nome.Port.cellsPush(out, nome.Port.cellsAt(got, 1));
+            } else {
+                nome.Port.cellsPush(out, 0);
+                nome.Port.cellsPush(out, 0);
+            }
+            p += 1;
+        }
+        return pages;
     }
     public static int mgRunStride() {
         return 5;
@@ -1588,7 +1643,10 @@ public final class Margin {
         int s = 0;
         while (s < Usedtext.utSlotCount()) {
             int i = Usedtext.utAt(rows, orig, s);
-            if ((i < 0) || (s == Usedtext.usPosition())) {
+            // D1419: and a `float: footnote` copy's `float`: a note in a
+            // running element stays in place (SPEC 2.2), an ordinary
+            // inline in every margin box that copies it.
+            if (((i < 0) || (s == Usedtext.usPosition())) || ((s == Usedtext.usFloat()) && (Usedtext.utFootnote(t, rows, orig) == 1))) {
                 mgRowInitial(mrows, mt, icache, s, c);
             } else {
                 int at = nome.Port.bytesLen(mt);

@@ -189,7 +189,7 @@ public static class Pageref {
         nome.Port.CellsPush(plan, arg);
         return 0;
     }
-    internal static int XpPlanItem(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Bytes v, int item, int el, nome.Port.Cells ids, nome.Port.Cells gcx, nome.Port.Cells first, nome.Port.Cells pseudos, nome.Port.Cells plan, nome.Port.Cells work) {
+    internal static int XpPlanItem(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Bytes v, int item, int el, int note, nome.Port.Cells ids, nome.Port.Cells gcx, nome.Port.Cells first, nome.Port.Cells pseudos, nome.Port.Cells plan, nome.Port.Cells work) {
         byte[] b = nome.Port.BytesBlob(v);
         nome.Port.Cells toks = nome.Port.NewCells();
         nome.Port.Cells items = nome.Port.NewCells();
@@ -209,6 +209,17 @@ public static class Pageref {
         int t = Contentlist.ClToken(items, item);
         int fnk = Xref.XrFnAt(b, toks, t);
         int u = Xref.XrArgAt(toks, t, n, 0);
+        // D1419: a note's `counter(footnote)` under a page-context
+        // reset (`gn-names-footnote`): kind 4, the note and its style.
+        if ((fnk < 0) && (Generated.GnNamesFootnote(b, toks, t) == 1)) {
+            nome.Port.CellsDrop(text, back);
+            if (note < 0) {
+                return XpPlanRow(plan, -1, -1, -1);
+            }
+            int nscope = Counterdata.CrScope(gcx, note);
+            int nstyle = Generated.GnCounterStyle(gcx, b, toks, t, nscope);
+            return XpPlanRow(plan, 4, note, nstyle);
+        }
         if (u < 0) {
             return XpPlanRow(plan, -1, -1, -1);
         }
@@ -316,6 +327,15 @@ public static class Pageref {
         }
         return XpPlanRow(plan, -1, -1, -1);
     }
+    internal static int XpNoteOf(nome.Port.Cells nodes, int node) {
+        // The note a footnote pseudo's placeholder numbers: the detached
+        // pseudo node's parent (`gn-footnote-pseudo`), -1 for none.
+        int pseudo = Dom.NodeAt(nodes, node, Dom.NfParent());
+        if (pseudo < 0) {
+            return -1;
+        }
+        return Dom.NodeAt(nodes, pseudo, Dom.NfParent());
+    }
     public static int XpPrepare(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells xsave, int root, nome.Port.Cells gcx, nome.Port.Cells first, nome.Port.Cells up, nome.Port.Cells plan, nome.Port.Cells work) {
         nome.Port.CellsDrop(plan, 0);
         int np = XpCount(xsave);
@@ -343,7 +363,7 @@ public static class Pageref {
                     }
                 }
             }
-            if (el >= 0) {
+            if ((el >= 0) || (XpNoteOf(nodes, XpAt(xsave, i, 0)) >= 0)) {
                 int k = pat + 2;
                 nome.Port.BytesDrop(v, 0);
                 while (k < (pat + psp)) {
@@ -351,7 +371,8 @@ public static class Pageref {
                     k += 1;
                 }
                 int item = nome.Port.CellsAt(text, pat + 1);
-                XpPlanItem(boxes, kids, nodes, attrs, text, v, item, el, ids, gcx, first, pseudos, plan, work);
+                int note = XpNoteOf(nodes, XpAt(xsave, i, 0));
+                XpPlanItem(boxes, kids, nodes, attrs, text, v, item, el, note, ids, gcx, first, pseudos, plan, work);
             } else {
                 XpPlanRow(plan, -1, -1, -1);
             }
@@ -404,7 +425,70 @@ public static class Pageref {
         }
         return visited;
     }
-    internal static int XpWrite(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells plan, int at, nome.Port.Cells pgc, int pages, nome.Port.Cells index, nome.Port.Cells gcx, nome.Port.Cells cps, nome.Port.Cells raw, nome.Port.Cells wmap) {
+    public static int XpFootnoteValues(nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells records, nome.Port.Cells called, nome.Port.Cells resets, nome.Port.Cells @out) {
+        // `out`, a cell per node: each note's number. `called` is the page
+        // each record's call was accepted on (-1 for none yet), `resets`
+        // `mg-footnote-resets`' two cells a page. Walking the notes in
+        // document order with a running value: at a call on a later page
+        // whose pages since the previous call include a reset, the value
+        // restarts at the last such reset; otherwise it continues, and an
+        // element's own reset or set of `footnote` between two notes (the
+        // document value not the previous one plus the note's increment)
+        // takes the document's value. Then the note's own increment.
+        nome.Port.CellsDrop(@out, 0);
+        nome.Port.CellsFill(@out, Dom.NodeCount(nodes), 0);
+        int n = Footnote.FnRecordCount(records);
+        int i = 0;
+        int run = 0;
+        int prev = 0;
+        int page = -1;
+        while (i < n) {
+            int el = Footnote.FnRecordAt(records, i, 1);
+            int v = Footnote.FnRecordAt(records, i, 6);
+            int anchor = Footnote.FnRecordAt(records, i, 2);
+            int inc = 1;
+            int p = -1;
+            int reset = 0;
+            int to = 0;
+            if (anchor >= 0) {
+                inc = nome.Port.CellsAt(text, Dom.NodeAt(nodes, anchor, Dom.NfStart()) + 7);
+            }
+            if (i < nome.Port.CellsLen(called)) {
+                p = nome.Port.CellsAt(called, i);
+            }
+            if (i == 0) {
+                run = v - inc;
+                prev = v - inc;
+            }
+            if (p > page) {
+                int q = page + 1;
+                while (q <= p) {
+                    if (((q * 2) + 1) < nome.Port.CellsLen(resets)) {
+                        if (nome.Port.CellsAt(resets, q * 2) == 1) {
+                            reset = 1;
+                            to = nome.Port.CellsAt(resets, (q * 2) + 1);
+                        }
+                    }
+                    q += 1;
+                }
+                page = p;
+            }
+            if (reset == 1) {
+                run = to + inc;
+            } else if (v != (prev + inc)) {
+                run = v;
+            } else {
+                run += inc;
+            }
+            prev = v;
+            if ((el >= 0) && (el < nome.Port.CellsLen(@out))) {
+                nome.Port.CellsSet(@out, el, run);
+            }
+            i += 1;
+        }
+        return n;
+    }
+    internal static int XpWrite(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells plan, int at, nome.Port.Cells pgc, int pages, nome.Port.Cells index, nome.Port.Cells gcx, nome.Port.Cells fvals, nome.Port.Cells cps, nome.Port.Cells raw, nome.Port.Cells wmap) {
         nome.Port.CellsDrop(cps, 0);
         int kind = nome.Port.CellsAt(plan, at);
         int target = nome.Port.CellsAt(plan, at + 1);
@@ -427,9 +511,14 @@ public static class Pageref {
             Margin.MgBoxText(boxes, kids, nodes, text, target, raw);
             Wspace.WsString(raw, cps, wmap);
         }
+        if (kind == 4) {
+            if ((arg != -2) && (target < nome.Port.CellsLen(fvals))) {
+                Counterformat.CfText(gcx, arg, nome.Port.CellsAt(fvals, target), cps);
+            }
+        }
         return nome.Port.CellsLen(cps);
     }
-    public static int XpApplyPlan(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells xsave, nome.Port.Cells plan, nome.Port.Cells up, nome.Port.Cells state, nome.Port.Cells pgc, int pages, nome.Port.Cells tdirty, nome.Port.Cells anchors, nome.Port.Cells gcx) {
+    public static int XpApplyPlan(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells xsave, nome.Port.Cells plan, nome.Port.Cells up, nome.Port.Cells state, nome.Port.Cells pgc, int pages, nome.Port.Cells tdirty, nome.Port.Cells anchors, nome.Port.Cells gcx, nome.Port.Cells fvals) {
         int np = XpCount(xsave);
         nome.Port.Cells index = nome.Port.NewCells();
         nome.Port.Cells cps = nome.Port.NewCells();
@@ -448,7 +537,7 @@ public static class Pageref {
             int node = XpAt(xsave, i, 0);
             int pat = XpAt(xsave, i, 1);
             int box = XpAt(xsave, i, 3);
-            XpWrite(boxes, kids, nodes, text, plan, i * 3, pgc, pages, index, gcx, cps, raw, wmap);
+            XpWrite(boxes, kids, nodes, text, plan, i * 3, pgc, pages, index, gcx, fvals, cps, raw, wmap);
             // UNCHANGED IS THE SAME CHARACTERS, the placeholder's own
             // never being a page reference's text.
             int cat = Dom.NodeAt(nodes, node, Dom.NfStart());

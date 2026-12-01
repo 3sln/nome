@@ -9,6 +9,8 @@ use crate::nome::counters::*;
 use crate::nome::counterstyle::*;
 use crate::nome::csstokens::*;
 use crate::nome::dom::*;
+use crate::nome::footnote::*;
+use crate::nome::generated::*;
 use crate::nome::margin::*;
 use crate::nome::stringset::*;
 use crate::nome::textfaces::*;
@@ -200,7 +202,7 @@ pub(crate) fn xp_plan_row(mut plan: &mut crate::port::Cells, kind: i32, target: 
     crate::port::cells_push(plan, arg);
     return 0;
 }
-pub(crate) fn xp_plan_item(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, v: &mut Vec<u8>, item: i32, el: i32, ids: &mut crate::port::Cells, gcx: &mut crate::port::Cells, first: &mut crate::port::Cells, mut pseudos: &mut crate::port::Cells, mut plan: &mut crate::port::Cells, mut work: &mut crate::port::Cells) -> i32 {
+pub(crate) fn xp_plan_item(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, v: &mut Vec<u8>, item: i32, el: i32, note: i32, ids: &mut crate::port::Cells, gcx: &mut crate::port::Cells, first: &mut crate::port::Cells, mut pseudos: &mut crate::port::Cells, mut plan: &mut crate::port::Cells, mut work: &mut crate::port::Cells) -> i32 {
     let b: &[u8] = &(v)[..];
     let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let items: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -220,6 +222,17 @@ pub(crate) fn xp_plan_item(boxes: &mut crate::port::Cells, kids: &mut crate::por
     let t: i32 = cl_token(items, item);
     let fnk: i32 = xr_fn_at(b, toks, t);
     let u: i32 = xr_arg_at(toks, t, n, 0);
+    // D1419: a note's `counter(footnote)` under a page-context
+    // reset (`gn-names-footnote`): kind 4, the note and its style.
+    if (fnk < 0) && (gn_names_footnote(b, toks, t) == 1) {
+        crate::port::cells_drop(text, back);
+        if note < 0 {
+            return xp_plan_row(plan, -1, -1, -1);
+        }
+        let nscope: i32 = cr_scope(gcx, note);
+        let nstyle: i32 = gn_counter_style(gcx, b, toks, t, nscope);
+        return xp_plan_row(plan, 4, note, nstyle);
+    }
     if u < 0 {
         return xp_plan_row(plan, -1, -1, -1);
     }
@@ -327,6 +340,15 @@ pub(crate) fn xp_plan_item(boxes: &mut crate::port::Cells, kids: &mut crate::por
     }
     return xp_plan_row(plan, -1, -1, -1);
 }
+pub(crate) fn xp_note_of(nodes: &mut crate::port::Cells, node: i32) -> i32 {
+    // The note a footnote pseudo's placeholder numbers: the detached
+    // pseudo node's parent (`gn-footnote-pseudo`), -1 for none.
+    let pseudo: i32 = node_at(nodes, node, nf_parent());
+    if pseudo < 0 {
+        return -1;
+    }
+    return node_at(nodes, pseudo, nf_parent());
+}
 pub fn xp_prepare(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, xsave: &mut crate::port::Cells, root: i32, gcx: &mut crate::port::Cells, first: &mut crate::port::Cells, mut up: &mut crate::port::Cells, mut plan: &mut crate::port::Cells, mut work: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(plan, 0);
     let np: i32 = xp_count(xsave);
@@ -354,7 +376,7 @@ pub fn xp_prepare(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
                 }
             }
         }
-        if el >= 0 {
+        if (el >= 0) || (xp_note_of(nodes, xp_at(xsave, i, 0)) >= 0) {
             let mut k: i32 = pat + 2;
             crate::port::bytes_drop(v, 0);
             while k < (pat + psp) {
@@ -362,7 +384,8 @@ pub fn xp_prepare(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
                 k += 1;
             }
             let item: i32 = crate::port::cells_at(text, pat + 1);
-            xp_plan_item(boxes, kids, nodes, attrs, text, v, item, el, ids, gcx, first, pseudos, plan, work);
+            let note: i32 = xp_note_of(nodes, xp_at(xsave, i, 0));
+            xp_plan_item(boxes, kids, nodes, attrs, text, v, item, el, note, ids, gcx, first, pseudos, plan, work);
         } else {
             xp_plan_row(plan, -1, -1, -1);
         }
@@ -415,7 +438,70 @@ pub fn xp_page_index(boxes: &mut crate::port::Cells, state: &mut crate::port::Ce
     }
     return visited;
 }
-pub(crate) fn xp_write(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, plan: &mut crate::port::Cells, at: i32, pgc: &mut crate::port::Cells, pages: i32, index: &mut crate::port::Cells, gcx: &mut crate::port::Cells, mut cps: &mut crate::port::Cells, mut raw: &mut crate::port::Cells, mut wmap: &mut crate::port::Cells) -> i32 {
+pub fn xp_footnote_values(nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, records: &mut crate::port::Cells, called: &mut crate::port::Cells, resets: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // `out`, a cell per node: each note's number. `called` is the page
+    // each record's call was accepted on (-1 for none yet), `resets`
+    // `mg-footnote-resets`' two cells a page. Walking the notes in
+    // document order with a running value: at a call on a later page
+    // whose pages since the previous call include a reset, the value
+    // restarts at the last such reset; otherwise it continues, and an
+    // element's own reset or set of `footnote` between two notes (the
+    // document value not the previous one plus the note's increment)
+    // takes the document's value. Then the note's own increment.
+    crate::port::cells_drop(out, 0);
+    crate::port::cells_fill(out, node_count(nodes), 0);
+    let n: i32 = fn_record_count(records);
+    let mut i: i32 = 0;
+    let mut run: i32 = 0;
+    let mut prev: i32 = 0;
+    let mut page: i32 = -1;
+    while i < n {
+        let el: i32 = fn_record_at(records, i, 1);
+        let v: i32 = fn_record_at(records, i, 6);
+        let anchor: i32 = fn_record_at(records, i, 2);
+        let mut inc: i32 = 1;
+        let mut p: i32 = -1;
+        let mut reset: i32 = 0;
+        let mut to: i32 = 0;
+        if anchor >= 0 {
+            inc = crate::port::cells_at(text, node_at(nodes, anchor, nf_start()) + 7);
+        }
+        if i < crate::port::cells_len(called) {
+            p = crate::port::cells_at(called, i);
+        }
+        if i == 0 {
+            run = v - inc;
+            prev = v - inc;
+        }
+        if p > page {
+            let mut q: i32 = page + 1;
+            while q <= p {
+                if ((q * 2) + 1) < crate::port::cells_len(resets) {
+                    if crate::port::cells_at(resets, q * 2) == 1 {
+                        reset = 1;
+                        to = crate::port::cells_at(resets, (q * 2) + 1);
+                    }
+                }
+                q += 1;
+            }
+            page = p;
+        }
+        if reset == 1 {
+            run = to + inc;
+        } else if v != (prev + inc) {
+            run = v;
+        } else {
+            run += inc;
+        }
+        prev = v;
+        if (el >= 0) && (el < crate::port::cells_len(out)) {
+            crate::port::cells_set(out, el, run);
+        }
+        i += 1;
+    }
+    return n;
+}
+pub(crate) fn xp_write(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, plan: &mut crate::port::Cells, at: i32, pgc: &mut crate::port::Cells, pages: i32, index: &mut crate::port::Cells, gcx: &mut crate::port::Cells, fvals: &mut crate::port::Cells, mut cps: &mut crate::port::Cells, mut raw: &mut crate::port::Cells, mut wmap: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(cps, 0);
     let kind: i32 = crate::port::cells_at(plan, at);
     let target: i32 = crate::port::cells_at(plan, at + 1);
@@ -438,9 +524,14 @@ pub(crate) fn xp_write(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
         mg_box_text(boxes, kids, nodes, text, target, raw);
         ws_string(raw, cps, wmap);
     }
+    if kind == 4 {
+        if (arg != -2) && (target < crate::port::cells_len(fvals)) {
+            cf_text(gcx, arg, crate::port::cells_at(fvals, target), cps);
+        }
+    }
     return crate::port::cells_len(cps);
 }
-pub fn xp_apply_plan(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, mut text: &mut crate::port::Cells, xsave: &mut crate::port::Cells, plan: &mut crate::port::Cells, up: &mut crate::port::Cells, state: &mut crate::port::Cells, pgc: &mut crate::port::Cells, pages: i32, mut tdirty: &mut crate::port::Cells, anchors: &mut crate::port::Cells, gcx: &mut crate::port::Cells) -> i32 {
+pub fn xp_apply_plan(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, mut text: &mut crate::port::Cells, xsave: &mut crate::port::Cells, plan: &mut crate::port::Cells, up: &mut crate::port::Cells, state: &mut crate::port::Cells, pgc: &mut crate::port::Cells, pages: i32, mut tdirty: &mut crate::port::Cells, anchors: &mut crate::port::Cells, gcx: &mut crate::port::Cells, fvals: &mut crate::port::Cells) -> i32 {
     let np: i32 = xp_count(xsave);
     let index: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let cps: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -459,7 +550,7 @@ pub fn xp_apply_plan(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         let node: i32 = xp_at(xsave, i, 0);
         let pat: i32 = xp_at(xsave, i, 1);
         let r#box: i32 = xp_at(xsave, i, 3);
-        xp_write(boxes, kids, nodes, text, plan, i * 3, pgc, pages, index, gcx, cps, raw, wmap);
+        xp_write(boxes, kids, nodes, text, plan, i * 3, pgc, pages, index, gcx, fvals, cps, raw, wmap);
         // UNCHANGED IS THE SAME CHARACTERS, the placeholder's own
         // never being a page reference's text.
         let cat: i32 = node_at(nodes, node, nf_start());

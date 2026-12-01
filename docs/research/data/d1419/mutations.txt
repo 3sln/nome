@@ -1,0 +1,11 @@
+page reset ignored (pageref xp-footnote-values, bb engine D1419): RED -- page-scoped footnotes: a page context's reset restarts the numbers; each page's own reset and value; a note's own increment counts from the page's reset
+percentage of the reference's room, not the room the float leaves (blocklayout bl-pf-offset, bb engine D1419): RED -- float-offset: a percentage of the room the float leaves, from the bottom edge; a column float's percentage is of its column, and calc() adds its length
+  (these two and the atomic rebinding below ran as one group; disjoint rows)
+atomic rebinding off (footflow fl-bind, `any` never set; bb engine D1419): SURVIVED the first rows (one call alone in an inline-block); the rows gained a second, ordinary note after it and a nested inline-flex/inline-block case, then RED -- a call inside an inline-block makes a note; nested atomics take the outermost one's line
+page not advanced between calls (pageref xp-footnote-values, bb engine D1419): RED -- page-scoped footnotes: a deferred body keeps its call's page's number
+inactive note counted (generated gn-row-props quiet test inverted, bb engine D1419): RED -- footnote contexts: an inactive footnote element does not count
+running copy keeps `float: footnote` (margin mg-clone-rows, bb engine D1419): RED -- footnote contexts: a note in a running element stays visible in its copy
+  (these three ran as one group; disjoint rows: engine 11 of 14)
+note's own increment ignored (pageref xp-footnote-values, bb engine D1419): RED -- engine 12 of 13; a note's own increment counts from the page's reset
+offset not clamped to the room the float leaves (blocklayout bl-pf-offset, bb engine D1419): RED -- the engine stops in the page-float rows (round.go, the pages limit: a float that can never fit asks for a new page forever)
+Every mutant restored from the saved source and checked absent before the next; the final tree re-emitted and engine and unit rerun on it.

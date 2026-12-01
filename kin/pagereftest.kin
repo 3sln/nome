@@ -16,7 +16,8 @@
                               nf-start nf-span new-element append-child add-attr]]
             [nome.xref :refer [xr-placeholder xr-sentinel xr-index xr-index-resolve]]
             [nome.boxtree :refer [box-stride bf-el]]
-            [nome.pageref :refer [xp-begin xp-count xp-end xp-page-index]]
+            [nome.pageref :refer [xp-begin xp-count xp-end xp-page-index xp-footnote-values]]
+            [nome.footnote :refer [fn-record fn-record-stride]]
             [kin.lang :refer [defn return let set while if do comment
                               + - * < > <= >= == !=]]))
 
@@ -99,3 +100,44 @@
     (assert-eq (cells-at index 5) 4 "first detached footnote placement overrides layout")
     (assert-eq (cells-at index 6) 3 "unplaced box does not count")
     (assert-eq (cells-at index 9) 4 "no following box uses the final page")))
+
+;; D1419: css-gcpm-3 2.5.2's page-scoped numbers. Four notes on elements 1-4,
+;; their calls on pages 0, 0, 1 and 2 (`called`), page 1 resetting to 0 and
+;; page 2 to 10. Each note's anchor is an element whose metadata cell (start
+;; + 7) is its own increment: 1, 1, 1 and 3.
+(deftest test-page-scoped-footnote-numbers-follow-the-calls-pages
+  (let [^Cells nodes (new-cells) ^Cells text (new-cells) ^Cells records (new-cells)
+        ^Cells called (new-cells) ^Cells resets (new-cells) ^Cells out (new-cells)
+        ^:mut ^I32 i 0]
+    (new-node nodes (nk-element) 0 0)
+    (while (< i 4)
+      (do (new-node nodes (nk-element) 0 0) (set i (+ i 1))))
+    (set i 0)
+    (while (< i 4)
+      (let [^I32 anchor (new-node nodes (nk-element) (cells-len text) 4)]
+        (cells-push text 0) (cells-push text 0) (cells-push text 0) (cells-push text 0)
+        (cells-push text (+ i 1)) (cells-push text 0) (cells-push text 0)
+        (if (== i 3) (cells-push text 3) (cells-push text 1))
+        (fn-record records (+ i 1) anchor 0 0 0)
+        (set i (+ i 1))))
+    (comment "The document's numbers: 1, 2, 3 and 6 (the fourth adds 3).")
+    (cells-set records (+ (* 3 (fn-record-stride)) 6) 6)
+    (cells-push called 0) (cells-push called 0) (cells-push called 1) (cells-push called 2)
+    (cells-push resets 0) (cells-push resets 0)
+    (cells-push resets 1) (cells-push resets 0)
+    (cells-push resets 1) (cells-push resets 10)
+    (xp-footnote-values nodes text records called resets out)
+    (assert-eq (cells-at out 1) 1 "page 0 has no reset: the document's 1")
+    (assert-eq (cells-at out 2) 2 "and 2")
+    (assert-eq (cells-at out 3) 1 "page 1 resets to 0: its first call is 1")
+    (assert-eq (cells-at out 4) 13 "page 2 resets to 10, and the note adds its own 3")
+    (comment "Round 0 has no pages: the document's numbers throughout.")
+    (xp-footnote-values nodes text records (new-cells) resets out)
+    (assert-eq (cells-at out 3) 3 "no pages, no reset")
+    (assert-eq (cells-at out 4) 6 "the document's 6")
+    (comment "A deferred call on an earlier page is not renumbered by a")
+    (comment "later page's reset: the page is the call's, so with the third")
+    (comment "call still on page 0 it continues from 2.")
+    (cells-set called 2 0)
+    (xp-footnote-values nodes text records called resets out)
+    (assert-eq (cells-at out 3) 3 "continues on the call's page")))

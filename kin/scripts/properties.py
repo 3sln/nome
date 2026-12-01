@@ -1623,6 +1623,8 @@ WELL_KNOWN += ["mask", "mask-border-source", "mask-border-slice", "mask-border-w
                "mask-border-outset", "mask-border-repeat", "mask-border-mode"]
 # D1413: css-shapes-1 §6.2, read by `nome.projloop` for an image shape.
 WELL_KNOWN += ["shape-image-threshold"]
+# D1419: css-page-floats 7, read by `nome.projloop` for a page float.
+WELL_KNOWN += ["float-offset"]
 for n in WELL_KNOWN:
     assert n in index, n
 known = "\n".join(

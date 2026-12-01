@@ -1,0 +1,15 @@
+{
+ "decision": "D1419",
+ "baseline": "062ef6d2227e72fb7427dd34e59493cf9b8cba36",
+ "implementation_sha256": "6e955c0494f002fae3a3bc5ae5b62bfcfaa4a750145aad5a462fd9e6988ab39d",
+ "inputs": 1506,
+ "byte_identical": 1506,
+ "changed": [],
+ "hosts": [
+  "go",
+  "rust",
+  "java",
+  "csharp"
+ ],
+ "note": "kin/scripts/overflow-inventory, four cohorts: every tracked test/ HTML, 200 small documents, books 3-192 chapters, 100 SVG invoices; before = drivers built at the baseline, after = this tree rebased on it; the four hosts agree on every PDF in both arms"
+}

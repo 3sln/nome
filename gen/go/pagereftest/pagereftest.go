@@ -6,6 +6,7 @@ package pagereftest
 import (
 	"nome/boxtree"
 	"nome/dom"
+	"nome/footnote"
 	"nome/pageref"
 	"nome/port"
 	"nome/xref"
@@ -116,4 +117,64 @@ func TestXrefPageIndexBoxOrderAndFootnotes(t *testing.T) {
 	port.AssertEq(t, port.CellsAt(index, 5), 4, "first detached footnote placement overrides layout")
 	port.AssertEq(t, port.CellsAt(index, 6), 3, "unplaced box does not count")
 	port.AssertEq(t, port.CellsAt(index, 9), 4, "no following box uses the final page")
+}
+
+func TestPageScopedFootnoteNumbersFollowTheCallsPages(t *testing.T) {
+	var nodes *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var records *port.Cells = port.NewCells()
+	var called *port.Cells = port.NewCells()
+	var resets *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var i int32 = 0
+	dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	for i < 4 {
+		dom.NewNode(nodes, dom.NkElement(), 0, 0)
+		i += 1
+	}
+	i = 0
+	for i < 4 {
+		var anchor int32 = dom.NewNode(nodes, dom.NkElement(), port.CellsLen(text), 4)
+		port.CellsPush(text, 0)
+		port.CellsPush(text, 0)
+		port.CellsPush(text, 0)
+		port.CellsPush(text, 0)
+		port.CellsPush(text, i+1)
+		port.CellsPush(text, 0)
+		port.CellsPush(text, 0)
+		if i == 3 {
+			port.CellsPush(text, 3)
+		} else {
+			port.CellsPush(text, 1)
+		}
+		footnote.FnRecord(records, i+1, anchor, 0, 0, 0)
+		i += 1
+	}
+	// The document's numbers: 1, 2, 3 and 6 (the fourth adds 3).
+	port.CellsSet(records, (3*footnote.FnRecordStride())+6, 6)
+	port.CellsPush(called, 0)
+	port.CellsPush(called, 0)
+	port.CellsPush(called, 1)
+	port.CellsPush(called, 2)
+	port.CellsPush(resets, 0)
+	port.CellsPush(resets, 0)
+	port.CellsPush(resets, 1)
+	port.CellsPush(resets, 0)
+	port.CellsPush(resets, 1)
+	port.CellsPush(resets, 10)
+	pageref.XpFootnoteValues(nodes, text, records, called, resets, out)
+	port.AssertEq(t, port.CellsAt(out, 1), 1, "page 0 has no reset: the document's 1")
+	port.AssertEq(t, port.CellsAt(out, 2), 2, "and 2")
+	port.AssertEq(t, port.CellsAt(out, 3), 1, "page 1 resets to 0: its first call is 1")
+	port.AssertEq(t, port.CellsAt(out, 4), 13, "page 2 resets to 10, and the note adds its own 3")
+	// Round 0 has no pages: the document's numbers throughout.
+	pageref.XpFootnoteValues(nodes, text, records, port.NewCells(), resets, out)
+	port.AssertEq(t, port.CellsAt(out, 3), 3, "no pages, no reset")
+	port.AssertEq(t, port.CellsAt(out, 4), 6, "the document's 6")
+	// A deferred call on an earlier page is not renumbered by a
+	// later page's reset: the page is the call's, so with the third
+	// call still on page 0 it continues from 2.
+	port.CellsSet(called, 2, 0)
+	pageref.XpFootnoteValues(nodes, text, records, called, resets, out)
+	port.AssertEq(t, port.CellsAt(out, 3), 3, "continues on the call's page")
 }

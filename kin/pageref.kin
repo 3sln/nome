@@ -41,7 +41,7 @@
                               bytes-push bytes-drop bytes-blob bytes-len]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop
                                cells-set cells-fill]]
-            [nome.dom :refer [node-at node-put node-count nf-kind nf-start
+            [nome.dom :refer [node-at node-put node-count nf-kind nf-parent nf-start
                               nf-span nf-attrs nk-text attr-at af-name
                               af-name-span af-value af-value-span af-next]]
             [nome.boxtree :refer [bx-count bx-at bf-el]]
@@ -54,6 +54,8 @@
             [nome.counters :refer [ct-page-value ct-pages-value]]
             [nome.counterstyle :refer [cs-predefined cs-text cs-name-none]]
             [nome.counterdata :refer [cr-lookup cr-scope]]
+            [nome.generated :refer [gn-names-footnote gn-counter-style]]
+            [nome.footnote :refer [fn-record-count fn-record-at]]
             [nome.counterformat :refer [cf-text]]
             [nome.stringset :refer [ss-value ss-text ss-before ss-after]]
             [nome.wspace :refer [ws-string]]
@@ -207,7 +209,7 @@
   (return 0))
 
 (defn ^I32 xp-plan-item [^Cells boxes ^Cells kids ^Cells nodes ^Cells attrs
-                         ^:mut ^Cells text ^Bytes v ^I32 item ^I32 el
+                         ^:mut ^Cells text ^Bytes v ^I32 item ^I32 el ^I32 note
                          ^Cells ids ^Cells gcx ^Cells first ^:mut ^Cells pseudos
                          ^:mut ^Cells plan ^:mut ^Cells work]
   (let [^Blob b (bytes-blob v) ^Cells toks (new-cells)
@@ -224,6 +226,14 @@
     (let [^I32 t (cl-token items item)
           ^I32 fnk (xr-fn-at b toks t)
           ^I32 u (xr-arg-at toks t n 0)]
+      (comment "D1419: a note's `counter(footnote)` under a page-context")
+      (comment "reset (`gn-names-footnote`): kind 4, the note and its style.")
+      (if (and (< fnk 0) (== (gn-names-footnote b toks t) 1))
+        (do (cells-drop text back)
+            (if (< note 0) (return (xp-plan-row plan -1 -1 -1)))
+            (let [^I32 nscope (cr-scope gcx note)
+                  ^I32 nstyle (gn-counter-style gcx b toks t nscope)]
+              (return (xp-plan-row plan 4 note nstyle)))))
       (if (< u 0)
         (return (xp-plan-row plan -1 -1 -1)))
       (comment "THE URL, as a run of the text arena: a string's or a")
@@ -298,6 +308,13 @@
               (if (>= pb 0) (return (xp-plan-row plan 3 pb 0)))))))
       (return (xp-plan-row plan -1 -1 -1)))))
 
+(defn ^I32 xp-note-of [^Cells nodes ^I32 node]
+  (comment "The note a footnote pseudo's placeholder numbers: the detached")
+  (comment "pseudo node's parent (`gn-footnote-pseudo`), -1 for none.")
+  (let [^I32 pseudo (node-at nodes node (nf-parent))]
+    (if (< pseudo 0) (return -1))
+    (return (node-at nodes pseudo (nf-parent)))))
+
 (defn ^:pub ^I32 xp-prepare [^Cells boxes ^Cells kids ^Cells nodes ^Cells attrs
                              ^:mut ^Cells text ^Cells xsave ^I32 root ^Cells gcx
                              ^Cells first ^:mut ^Cells up ^:mut ^Cells plan
@@ -319,14 +336,15 @@
             (if (>= pb 0)
               (let [^I32 eb (cells-at up pb)]
                 (if (>= eb 0) (set el (bx-at boxes eb (bf-el))))))))
-        (if (>= el 0)
+        (if (or (>= el 0) (>= (xp-note-of nodes (xp-at xsave i 0)) 0))
           (let [^:mut ^I32 k (+ pat 2)]
             (bytes-drop v 0)
             (while (< k (+ pat psp))
               (do (bytes-push v (cells-at text k))
                   (set k (+ k 1))))
-            (let [^I32 item (cells-at text (+ pat 1))]
-              (xp-plan-item boxes kids nodes attrs text v item el ids gcx first
+            (let [^I32 item (cells-at text (+ pat 1))
+                  ^I32 note (xp-note-of nodes (xp-at xsave i 0))]
+              (xp-plan-item boxes kids nodes attrs text v item el note ids gcx first
                             pseudos plan work)))
           (xp-plan-row plan -1 -1 -1))
         (set i (+ i 1))))
@@ -366,9 +384,65 @@
           (set a (- a 4))))
     (return visited)))
 
+;; ------------------------------------------- page-scoped footnote numbers
+;;
+;; css-gcpm-3 2.5.2 (D1419): `the footnote counter may be reset on each page`
+;; by a page context's `counter-reset: footnote`, and `the value of the
+;; footnote counter should depend on the position of the footnote element in
+;; the document tree, not where it is eventually placed` -- so the page that
+;; decides a note's number is its CALL's, never its body's, and a deferred
+;; body keeps the number its call showed. The page of a call is the previous
+;; round's (SPEC 2.2.1), as a page reference's target is; round 0 has none and
+;; numbers through the document.
+
+(defn ^:pub ^I32 xp-footnote-values [^Cells nodes ^Cells text ^Cells records
+                                     ^Cells called ^Cells resets
+                                     ^:mut ^Cells out]
+  (comment "`out`, a cell per node: each note's number. `called` is the page")
+  (comment "each record's call was accepted on (-1 for none yet), `resets`")
+  (comment "`mg-footnote-resets`' two cells a page. Walking the notes in")
+  (comment "document order with a running value: at a call on a later page")
+  (comment "whose pages since the previous call include a reset, the value")
+  (comment "restarts at the last such reset; otherwise it continues, and an")
+  (comment "element's own reset or set of `footnote` between two notes (the")
+  (comment "document value not the previous one plus the note's increment)")
+  (comment "takes the document's value. Then the note's own increment.")
+  (cells-drop out 0)
+  (cells-fill out (node-count nodes) 0)
+  (let [^I32 n (fn-record-count records)
+        ^:mut ^I32 i 0 ^:mut ^I32 run 0 ^:mut ^I32 prev 0 ^:mut ^I32 page -1]
+    (while (< i n)
+      (let [^I32 el (fn-record-at records i 1)
+            ^I32 v (fn-record-at records i 6)
+            ^I32 anchor (fn-record-at records i 2)
+            ^:mut ^I32 inc 1
+            ^:mut ^I32 p -1 ^:mut ^I32 reset 0 ^:mut ^I32 to 0]
+        (if (>= anchor 0)
+          (set inc (cells-at text (+ (node-at nodes anchor (nf-start)) 7))))
+        (if (< i (cells-len called)) (set p (cells-at called i)))
+        (if (== i 0)
+          (do (set run (- v inc)) (set prev (- v inc))))
+        (if (> p page)
+          (let [^:mut ^I32 q (+ page 1)]
+            (while (<= q p)
+              (do (if (< (+ (* q 2) 1) (cells-len resets))
+                    (if (== (cells-at resets (* q 2)) 1)
+                      (do (set reset 1) (set to (cells-at resets (+ (* q 2) 1))))))
+                  (set q (+ q 1))))
+            (set page p)))
+        (if (== reset 1)
+          (set run (+ to inc))
+          (if (!= v (+ prev inc))
+            (set run v)
+            (set run (+ run inc))))
+        (set prev v)
+        (if (and (>= el 0) (< el (cells-len out))) (cells-set out el run))
+        (set i (+ i 1))))
+    (return n)))
+
 (defn ^I32 xp-write [^Cells boxes ^Cells kids ^Cells nodes ^Cells text
                       ^Cells plan ^I32 at ^Cells pgc ^I32 pages ^Cells index
-                      ^Cells gcx ^:mut ^Cells cps ^:mut ^Cells raw ^:mut ^Cells wmap]
+                      ^Cells gcx ^Cells fvals ^:mut ^Cells cps ^:mut ^Cells raw ^:mut ^Cells wmap]
   (cells-drop cps 0)
   (let [^I32 kind (cells-at plan at)
         ^I32 target (cells-at plan (+ at 1)) ^I32 arg (cells-at plan (+ at 2))]
@@ -383,13 +457,17 @@
     (if (== kind 3)
       (do (cells-drop raw 0)
           (mg-box-text boxes kids nodes text target raw)
-          (ws-string raw cps wmap))))
+          (ws-string raw cps wmap)))
+    (if (== kind 4)
+      (if (and (!= arg -2) (< target (cells-len fvals)))
+        (cf-text gcx arg (cells-at fvals target) cps))))
   (return (cells-len cps)))
 
 (defn ^:pub ^I32 xp-apply-plan [^Cells boxes ^Cells kids ^:mut ^Cells nodes
                                 ^:mut ^Cells text ^Cells xsave ^Cells plan
                                 ^Cells up ^Cells state ^Cells pgc ^I32 pages
-                                ^:mut ^Cells tdirty ^Cells anchors ^Cells gcx]
+                                ^:mut ^Cells tdirty ^Cells anchors ^Cells gcx
+                                ^Cells fvals]
   (let [^I32 np (xp-count xsave) ^Cells index (new-cells)
         ^Cells cps (new-cells) ^Cells raw (new-cells) ^Cells wmap (new-cells)
         ^:mut ^I32 changed 0 ^:mut ^I32 i 0]
@@ -400,7 +478,7 @@
     (while (< i np)
       (let [^I32 node (xp-at xsave i 0) ^I32 pat (xp-at xsave i 1)
             ^I32 box (xp-at xsave i 3)]
-        (xp-write boxes kids nodes text plan (* i 3) pgc pages index gcx cps raw wmap)
+        (xp-write boxes kids nodes text plan (* i 3) pgc pages index gcx fvals cps raw wmap)
         (comment "UNCHANGED IS THE SAME CHARACTERS, the placeholder's own")
         (comment "never being a page reference's text.")
         (let [^I32 cat (node-at nodes node (nf-start))

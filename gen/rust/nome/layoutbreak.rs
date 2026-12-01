@@ -146,6 +146,30 @@ pub(crate) fn lb_snap_function(t: &[u8], from: i32, to: i32, em: i32, root: i32,
     }
     return 1;
 }
+pub fn lb_float_offset(t: &[u8], from: i32, to: i32, em: i32, root: i32, vw: i32, vh: i32, mut brk: &mut crate::port::Cells, base: i32, r#box: i32) -> i32 {
+    // P4.10 (D1419): a computed `float-offset` (css-page-floats 7, a
+    // `<length-percentage>`) into a page float's style cells 5 and 6:
+    // its length in LU and its percentage in 64ths of one
+    // (`abs-length-split`), which `bl-pf-plan` takes of
+    // `(containing-block-height - float-height)` once the float is
+    // measured. `base` is where `lb-page-floats` began its table.
+    // Answers whether it read one.
+    let at: i32 = base + (r#box * pf_style_stride());
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let prog: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ops: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let stack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ctx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let split: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    css_tokenize_range(toks, t, from, to);
+    ctx_fill(ctx, em, root, 0, 0, 0, 0, vw, vh, 0);
+    if abs_length_split(prog, ops, stack, ctx, t, toks, 0, crate::port::cells_len(toks), split) == 0 {
+        return 0;
+    }
+    crate::port::cells_set(brk, at + 6, crate::port::cells_at(split, 0));
+    crate::port::cells_set(brk, at + 5, crate::port::cells_at(split, 1));
+    return 1;
+}
 pub fn lb_page_floats(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, mut brk: &mut crate::port::Cells) -> i32 {
     if ut_sparse_count(rows, us_float_reference()) == 0 {
         return 0;

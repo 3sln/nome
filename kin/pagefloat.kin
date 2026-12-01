@@ -275,7 +275,9 @@
 ;; `float-defer` (B12): 0 for `none` or 0, N > 0 to wait N fragmentainers
 ;; past the anchor's, -1 for `last` (or -1, the same container).
 (defn ^:pub ^I32 pf-style-tag [] (return -1328001))
-(defn ^:pub ^I32 pf-style-stride [] (return 5))
+;; D1419: and `float-offset` (7), its length in LU (cell 5) and its
+;; percentage in 64ths of one (cell 6), of the room the float leaves.
+(defn ^:pub ^I32 pf-style-stride [] (return 7))
 (defn ^:pub ^I32 pf-style-defer-last [] (return -1))
 
 (defn ^I32 pf-near-edge [^I32 gap ^I32 reach]

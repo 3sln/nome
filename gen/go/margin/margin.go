@@ -137,7 +137,7 @@ func mgWordByte(w int32, i int32) int32 {
 	// `center`, 7 `middle`, 8 `top`, 9 `bottom`, 10 `block`, 11
 	// `page`, 12 `pages`, 13 `none`, 14 `element`, 15 `first`, 16
 	// `start`, 17 `last`, 18 `first-except`, 19 `content`, 20
-	// `string`. kin has no string
+	// `string`, 21 `footnote`. kin has no string
 	// literal, so the words are their bytes.
 	if i < 0 {
 		return -1
@@ -562,6 +562,33 @@ func mgWordByte(w int32, i int32) int32 {
 		}
 		return -1
 	}
+	if w == 21 {
+		if i == 0 {
+			return 102
+		}
+		if i == 1 {
+			return 111
+		}
+		if i == 2 {
+			return 111
+		}
+		if i == 3 {
+			return 116
+		}
+		if i == 4 {
+			return 110
+		}
+		if i == 5 {
+			return 111
+		}
+		if i == 6 {
+			return 116
+		}
+		if i == 7 {
+			return 101
+		}
+		return -1
+	}
 	return -1
 }
 
@@ -710,7 +737,7 @@ func mgIntAt(b []byte, toks *port.Cells, t int32) int32 {
 	return v
 }
 
-func MgPageAmount(b []byte, toks *port.Cells, dflt int32, out *port.Cells) int32 {
+func MgCounterAmount(b []byte, toks *port.Cells, word int32, dflt int32, out *port.Cells) int32 {
 	toksV := toks.V
 	// A `counter-reset` or `counter-increment` value's word about the
 	// `page` counter: `out` gets whether it names `page` and the
@@ -723,7 +750,7 @@ func MgPageAmount(b []byte, toks *port.Cells, dflt int32, out *port.Cells) int32
 	var j int32 = mgSkip(toks, 0, n)
 	for j < n {
 		if toksV[j] == csstokens.CtIdent() {
-			if mgTokenIs(b, toks, j, 11, 0) == 1 {
+			if mgTokenIs(b, toks, j, word, 0) == 1 {
 				var nx int32 = mgSkip(toks, j+3, n)
 				port.CellsSet(out, 0, 1)
 				port.CellsSet(out, 1, dflt)
@@ -737,6 +764,10 @@ func MgPageAmount(b []byte, toks *port.Cells, dflt int32, out *port.Cells) int32
 		j = mgSkip(toks, j+3, n)
 	}
 	return port.CellsAt(out, 0)
+}
+
+func MgPageAmount(b []byte, toks *port.Cells, dflt int32, out *port.Cells) int32 {
+	return MgCounterAmount(b, toks, 11, dflt, out)
 }
 
 func mgPageCountersCore(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, pages int32, prog int32, out *port.Cells, geo *port.Cells) int32 {
@@ -782,6 +813,32 @@ func MgPageCounters(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port
 
 func MgPageCountersFrames(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, geo *port.Cells, pages int32, prog int32, out *port.Cells) int32 {
 	return mgPageCountersCore(cpg, cdt, cdx, cdb, pages, prog, out, geo)
+}
+
+func MgFootnoteResets(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, geo *port.Cells, pages int32, prog int32, out *port.Cells) int32 {
+	// Two cells a page: whether its page context's winning
+	// `counter-reset` names `footnote`, and the value it resets to.
+	port.CellsDrop(out, 0)
+	var cand *port.Cells = port.NewCells()
+	var v *port.Bytes = port.NewBytes()
+	var toks *port.Cells = port.NewCells()
+	var got *port.Cells = port.NewCells()
+	var p int32 = 0
+	for p < pages {
+		mgFrameCands(cpg, geo, p, MgContext(p, prog), cand)
+		if MgText(cand, props.PropCounterReset(), cdt, cdx, cdb, v) == 1 {
+			port.CellsDrop(toks, 0)
+			csstokens.CssTokenize(toks, port.BytesBlob(v))
+			MgCounterAmount(port.BytesBlob(v), toks, 21, 0, got)
+			port.CellsPush(out, port.CellsAt(got, 0))
+			port.CellsPush(out, port.CellsAt(got, 1))
+		} else {
+			port.CellsPush(out, 0)
+			port.CellsPush(out, 0)
+		}
+		p += 1
+	}
+	return pages
 }
 
 func MgRunStride() int32 {
@@ -1705,7 +1762,10 @@ func mgCloneRows(t []byte, rows *port.Cells, mrows *port.Cells, mt *port.Bytes, 
 	var s int32 = 0
 	for s < usedtext.UtSlotCount() {
 		var i int32 = usedtext.UtAt(rows, orig, s)
-		if (i < 0) || (s == usedtext.UsPosition()) {
+		// D1419: and a `float: footnote` copy's `float`: a note in a
+		// running element stays in place (SPEC 2.2), an ordinary
+		// inline in every margin box that copies it.
+		if ((i < 0) || (s == usedtext.UsPosition())) || ((s == usedtext.UsFloat()) && (usedtext.UtFootnote(t, rows, orig) == 1)) {
 			mgRowInitial(mrows, mt, icache, s, c)
 		} else {
 			var at int32 = port.BytesLen(mt)

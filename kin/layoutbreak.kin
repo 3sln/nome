@@ -6,7 +6,7 @@
             [nome.usedlen :refer [ul-font-size]]
             [nome.pagefloat :refer [pf-style-tag pf-style-stride pf-style-defer-last]]
             [nome.tablepage :refer [tp-caption-tag tp-caption-host]]
-            [nome.cssvalues :refer [ctx-fill abs-length ev-invalid math-value]]
+            [nome.cssvalues :refer [ctx-fill abs-length abs-length-split ev-invalid math-value]]
             [nome.csstokens :refer [css-tokenize-range]]
             [nome.valuelist :refer [vl-item vl-count]]
             [nome.lang :refer [I32 I64 Blob Cells new-cells i32 i64]]
@@ -119,6 +119,26 @@
             (let [^I32 side-start (cells-at args 0) ^I32 side-end (cells-at args 1)
                   ^I32 side (kw-index t side-start side-end (kwt-text-align))]
               (if (and (>= side 0) (<= side 1)) (cells-set out (+ at 3) side))))))
+    (return 1)))
+
+(defn ^:pub ^I32 lb-float-offset [^Blob t ^I32 from ^I32 to ^I32 em ^I32 root
+                                  ^I32 vw ^I32 vh ^:mut ^Cells brk ^I32 base ^I32 box]
+  (comment "P4.10 (D1419): a computed `float-offset` (css-page-floats 7, a")
+  (comment "`<length-percentage>`) into a page float's style cells 5 and 6:")
+  (comment "its length in LU and its percentage in 64ths of one")
+  (comment "(`abs-length-split`), which `bl-pf-plan` takes of")
+  (comment "`(containing-block-height - float-height)` once the float is")
+  (comment "measured. `base` is where `lb-page-floats` began its table.")
+  (comment "Answers whether it read one.")
+  (let [^I32 at (+ base (* box (pf-style-stride)))
+        ^Cells toks (new-cells) ^Cells prog (new-cells) ^Cells ops (new-cells)
+        ^Cells stack (new-cells) ^Cells ctx (new-cells) ^Cells split (new-cells)]
+    (css-tokenize-range toks t from to)
+    (ctx-fill ctx em root 0 0 0 0 vw vh 0)
+    (if (== (abs-length-split prog ops stack ctx t toks 0 (cells-len toks) split) 0)
+      (return 0))
+    (cells-set brk (+ at 6) (cells-at split 0))
+    (cells-set brk (+ at 5) (cells-at split 1))
     (return 1)))
 
 (defn ^:pub ^I32 lb-page-floats [^Cells boxes ^Cells nodes ^Blob t ^Cells rows

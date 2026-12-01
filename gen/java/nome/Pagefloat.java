@@ -252,7 +252,7 @@ public final class Pagefloat {
         return -1328001;
     }
     public static int pfStyleStride() {
-        return 5;
+        return 7;
     }
     public static int pfStyleDeferLast() {
         return -1;

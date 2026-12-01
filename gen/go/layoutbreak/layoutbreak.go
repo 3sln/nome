@@ -159,6 +159,32 @@ func lbSnapFunction(t []byte, from int32, to int32, em int32, root int32, vw int
 	return 1
 }
 
+func LbFloatOffset(t []byte, from int32, to int32, em int32, root int32, vw int32, vh int32, brk *port.Cells, base int32, box int32) int32 {
+	brkV := brk.V
+	// P4.10 (D1419): a computed `float-offset` (css-page-floats 7, a
+	// `<length-percentage>`) into a page float's style cells 5 and 6:
+	// its length in LU and its percentage in 64ths of one
+	// (`abs-length-split`), which `bl-pf-plan` takes of
+	// `(containing-block-height - float-height)` once the float is
+	// measured. `base` is where `lb-page-floats` began its table.
+	// Answers whether it read one.
+	var at int32 = base + (box * pagefloat.PfStyleStride())
+	var toks *port.Cells = port.NewCells()
+	var prog *port.Cells = port.NewCells()
+	var ops *port.Cells = port.NewCells()
+	var stack *port.Cells = port.NewCells()
+	var ctx *port.Cells = port.NewCells()
+	var split *port.Cells = port.NewCells()
+	csstokens.CssTokenizeRange(toks, t, from, to)
+	cssvalues.CtxFill(ctx, em, root, 0, 0, 0, 0, vw, vh, 0)
+	if cssvalues.AbsLengthSplit(prog, ops, stack, ctx, t, toks, 0, port.CellsLen(toks), split) == 0 {
+		return 0
+	}
+	brkV[at+6] = port.CellsAt(split, 0)
+	brkV[at+5] = port.CellsAt(split, 1)
+	return 1
+}
+
 func LbPageFloats(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, root int32, vw int32, vh int32, brk *port.Cells) int32 {
 	if usedtext.UtSparseCount(rows, usedtext.UsFloatReference()) == 0 {
 		return 0

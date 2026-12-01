@@ -1866,6 +1866,9 @@ pub fn prop_mask_border_mode() -> i32 {
 pub fn prop_shape_image_threshold() -> i32 {
     return 417;
 }
+pub fn prop_float_offset() -> i32 {
+    return 186;
+}
 pub fn prop_extension_start() -> i32 {
     return 512;
 }

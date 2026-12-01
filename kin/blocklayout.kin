@@ -8697,6 +8697,22 @@
     (if (== side (pf-block-start)) (return (lu-add offset margin)))
     (return (lu-add (lu-sub frame (lu-add offset size)) margin))))
 
+(defn ^I32 bl-pf-offset [^Cells brk ^I32 base ^I32 box ^I32 room ^I32 size]
+  (comment "css-page-floats 9: page floats are kept from `moving beyond the")
+  (comment "edges of the float reference`, so an offset never pushes a float")
+  (comment "that fits out of its reference: it is clamped to the room the")
+  (comment "float leaves (nought for one that does not fit, or an unbounded")
+  (comment "room), else a fresh fragmentainer could never host it either.")
+  (let [^I32 fixed (bl-pf-style-at brk base box 5)
+        ^I32 pct (bl-pf-style-at brk base box 6)
+        ^I32 spare (- room size)
+        ^:mut ^I32 offset fixed]
+    (if (or (== room (lu-none)) (<= spare 0)) (return 0))
+    (if (!= pct 0) (set offset (lu-add fixed (lu-scale spare pct 6400))))
+    (if (< offset 0) (return 0))
+    (if (> offset spare) (return spare))
+    (return offset)))
+
 ;; The solver sees one frame. A deferred token re-enters the same fold on
 ;; the next frame, before any newly encountered anchors.
 (defn ^I32 bl-pf-plan [^Cells anchors ^Cells brk ^Cells tokens ^I32 base
@@ -8753,7 +8769,11 @@
                   (cells-push owners box)
                   (cells-push floats kind) (cells-push floats 0) (cells-push floats side)
                   (cells-push floats (pf-defer-none)) (cells-push floats 0)
-                  (cells-push floats size) (cells-push floats 0)
+                  (cells-push floats size)
+                  (comment "D1419: `float-offset` (css-page-floats 7), a length or a")
+                  (comment "percentage of `(containing-block-height - float-height)`,")
+                  (comment "the reference's room less the float's outer size.")
+                  (cells-push floats (bl-pf-offset brk base box room size))
                   (cells-drop f 0) (cells-drop l 0) (cells-drop res 0)))))
           (set box (+ box 1)))))
   (if (> (+ (cells-len owners) (cells-len waits)) 0)

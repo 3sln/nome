@@ -1902,10 +1902,13 @@ func (d *Document) Generated(e *Engine) *port.Cells {
 		return d.pgen
 	}
 	t, r := d.used()
-	pgen, pimg, gcx := port.NewCells(), port.NewCells(), port.NewCells()
+	pgen, pimg, gcx, cpg := port.NewCells(), port.NewCells(), port.NewCells(), d.cw[8]
+	if cpg == nil {
+		cpg = port.NewCells()
+	}
 	generated.GnGenerate(d.style, d.styleIndex, d.Nodes, d.cnames, d.ctext,
 		d.cdt, d.cw[3], d.cw[4], d.cw[0], d.cw[1], d.cw[2], d.cw[5], d.cw[7], d.cw[6], t, r,
-		d.Attrs, d.cssImageTable(), d.Text, pgen, pimg, gcx)
+		d.Attrs, d.cssImageTable(), d.Text, pgen, pimg, gcx, cpg)
 	keys := port.NewCells()
 	for i, n := int32(0), generated.GnImageKeys(d.Nodes, d.Text, pimg, keys); i < n; i++ {
 		a := i * generated.GnImageKeyStride()

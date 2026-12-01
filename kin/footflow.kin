@@ -27,7 +27,7 @@
                                       bl-grid-cell bl-split-base bl-token-at bl-frame-unstarted
                                       bl-consumed-at bl-consumed-cell bl-fragment-room bl-tok-undo bl-lines-stride
                                       bl-inline-offset bl-layout-frame bl-line-count
-                                      bl-line-first bl-lines-span bl-break-at
+                                      bl-line-first bl-line-height-at bl-lines-span bl-break-at
                                       bl-orphans bl-widows bl-root-room]]
             [nome.footnote :refer [fn-record fn-record-count fn-record-at fn-bind-line
                                    fn-policy-auto fn-display-block fn-record-stride fn-take fn-units
@@ -163,15 +163,50 @@
           (set at (node-at nodes at (nf-parent))))))
   (return 0))
 
+(defn ^I32 fl-atomic-of [^Cells boxes ^Cells up ^Cells arow ^I32 b]
+  (comment "D1419: the OUTERMOST atomic inline (a box `atomics` placed on a")
+  (comment "line) that holds box `b`, or -1. A call inside an inline-block,")
+  (comment "an inline-table or an inline flex or grid container is on the")
+  (comment "line that atomic sits on in the main flow, the line the fitter")
+  (comment "and the policies see -- not on a line of its own paragraph.")
+  (let [^:mut ^I32 at b ^:mut ^I32 found -1]
+    (while (>= at 0)
+      (do (if (< at (cells-len arow))
+            (if (>= (cells-at arow at) 0) (set found at)))
+          (set at (cells-at up at))))
+    (return found)))
+
+(defn ^I32 fl-atomic-line [^Cells lines ^Cells heights ^I32 para ^I32 y]
+  (comment "The line of paragraph `para` a block offset `y` falls on.")
+  (let [^I32 count (bl-line-count lines para) ^I32 first (bl-line-first lines para)
+        ^:mut ^I32 line 0 ^:mut ^I32 top 0]
+    (while (< line count)
+      (do (set top (+ top (bl-line-height-at heights first line)))
+          (if (> top y) (return line))
+          (set line (+ line 1))))
+    (if (> count 0) (return (- count 1)))
+    (return 0)))
+
 (defn ^:pub ^I32 fl-bind [^Cells boxes ^Cells kids ^Cells nodes ^Cells texts
-                          ^Cells runs ^Cells lines ^:mut ^Cells records]
+                          ^Cells runs ^Cells lines ^Cells heights ^Cells atomics
+                          ^:mut ^Cells records]
   (let [^I32 n (fn-record-count records) ^I32 nb (bx-count boxes)
         ^Cells up (new-cells) ^Cells heads (new-cells) ^Cells next (new-cells)
-        ^Cells bound (new-cells) ^:mut ^I32 b 0 ^:mut ^I32 i 0]
+        ^Cells bound (new-cells) ^Cells arow (new-cells)
+        ^:mut ^I32 b 0 ^:mut ^I32 i 0 ^:mut ^I32 any 0]
     (if (== n 0) (return 0))
     (tf-box-parents boxes kids up)
     (fl-index records 2 (node-count nodes) heads next)
     (cells-fill bound n 0)
+    (comment "`atomics`: six cells an atomic -- its box, its paragraph, x, y,")
+    (comment "width, height (`pa-place-atomics`).")
+    (let [^:mut ^I32 ar 0]
+      (while (< (+ ar 5) (cells-len atomics))
+        (do (let [^I32 ab (cells-at atomics ar)]
+              (if (and (>= ab 0) (< ab nb))
+                (do (if (== any 0) (do (cells-fill arow nb -1) (set any 1)))
+                    (cells-set arow ab ar))))
+            (set ar (+ ar 6)))))
     (while (< b nb)
       (do (let [^I32 el (bx-at boxes b (bf-el))
                 ^:mut ^I32 at (tx-runs-at texts b)
@@ -179,8 +214,15 @@
             (if (and (>= el 0) (>= at 0))
               (while (< line count)
                 (if (> (cells-at runs at) 0)
-                  (do (fl-bind-owner records bound heads next nodes el (tx-owner texts b) line)
-                      (set line count))
+                  (let [^:mut ^I32 para (tx-owner texts b) ^:mut ^I32 on line]
+                    (if (== any 1)
+                      (let [^I32 atom (fl-atomic-of boxes up arow b)]
+                        (if (>= atom 0)
+                          (let [^I32 r (cells-at arow atom)]
+                            (set para (cells-at atomics (+ r 1)))
+                            (set on (fl-atomic-line lines heights para (cells-at atomics (+ r 3))))))))
+                    (fl-bind-owner records bound heads next nodes el para on)
+                    (set line count))
                   (do (set at (+ at 1)) (set line (+ line 1)))))))
           (set b (+ b 1))))
     ;; Suppressed or empty calls belong at the containing paragraph's end.
@@ -598,12 +640,13 @@
                          ^I32 first-name ^I32 force-reflow
                          ^I32 rel ^I32 font ^I32 vw ^I32 vh
                          ^I32 prog ^I32 root ^I32 width ^I32 room
-                         ^I32 mode ^I32 dir]
+                         ^I32 mode ^I32 dir ^Cells atomics ^:mut ^Cells fcalled]
   (cells-drop frags 0) (cells-drop links 0) (cells-drop pagefrags 0)
+  (cells-drop fcalled 0)
   (cells-drop noteout 0) (cells-drop arects 0)
   (cells-drop sizes 0) (cells-drop pframes 0) (cells-drop pbudget 0)
   (cells-drop footer 0) (cells-drop flinks 0) (cells-drop fanchors 0) (cells-drop funi 0)
-  (fl-bind boxes kids nodes texts runs lines records)
+  (fl-bind boxes kids nodes texts runs lines heights atomics records)
   (let [^Cells called (new-cells) ^Cells tokens (new-cells)
         ^Cells ntokens (new-cells) ^Cells costs (new-cells)
         ^Cells complete (new-cells) ^Cells ainfo (new-cells)
@@ -864,6 +907,10 @@
                     ^I32 bh (fg-cell pcache next-name blank prog (pcx-geo-room-field mode))]
                 (cells-push pagefrags -1) (cells-push pbudget 0) (cells-push sizes bw) (cells-push sizes bh)
                 (fg-frame pcache next-name blank prog pframes))))))))
+    (comment "D1419: the page each record's call was accepted on.")
+    (let [^:mut ^I32 ci 0]
+      (while (< ci n)
+        (do (cells-push fcalled (cells-at called ci)) (set ci (+ ci 1)))))
     (rd-token-pages frags links pagefrags pages)
     (rd-out-pages frags links noteout pages)
     (let [^I32 state-count (fr-box-state frags pages (bx-count boxes) state)

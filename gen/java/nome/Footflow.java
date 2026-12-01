@@ -127,21 +127,73 @@ public final class Footflow {
         }
         return 0;
     }
-    public static int flBind(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells lines, nome.Port.Cells records) {
+    public static int flAtomicOf(nome.Port.Cells boxes, nome.Port.Cells up, nome.Port.Cells arow, int b) {
+        // D1419: the OUTERMOST atomic inline (a box `atomics` placed on a
+        // line) that holds box `b`, or -1. A call inside an inline-block,
+        // an inline-table or an inline flex or grid container is on the
+        // line that atomic sits on in the main flow, the line the fitter
+        // and the policies see -- not on a line of its own paragraph.
+        int at = b;
+        int found = -1;
+        while (at >= 0) {
+            if (at < nome.Port.cellsLen(arow)) {
+                if (nome.Port.cellsAt(arow, at) >= 0) {
+                    found = at;
+                }
+            }
+            at = nome.Port.cellsAt(up, at);
+        }
+        return found;
+    }
+    public static int flAtomicLine(nome.Port.Cells lines, nome.Port.Cells heights, int para, int y) {
+        // The line of paragraph `para` a block offset `y` falls on.
+        int count = Blocklayout.blLineCount(lines, para);
+        int first = Blocklayout.blLineFirst(lines, para);
+        int line = 0;
+        int top = 0;
+        while (line < count) {
+            top += Blocklayout.blLineHeightAt(heights, first, line);
+            if (top > y) {
+                return line;
+            }
+            line += 1;
+        }
+        if (count > 0) {
+            return count - 1;
+        }
+        return 0;
+    }
+    public static int flBind(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells lines, nome.Port.Cells heights, nome.Port.Cells atomics, nome.Port.Cells records) {
         int n = Footnote.fnRecordCount(records);
         int nb = Boxtree.bxCount(boxes);
         nome.Port.Cells up = nome.Port.newCells();
         nome.Port.Cells heads = nome.Port.newCells();
         nome.Port.Cells next = nome.Port.newCells();
         nome.Port.Cells bound = nome.Port.newCells();
+        nome.Port.Cells arow = nome.Port.newCells();
         int b = 0;
         int i = 0;
+        int any = 0;
         if (n == 0) {
             return 0;
         }
         Textfaces.tfBoxParents(boxes, kids, up);
         flIndex(records, 2, Dom.nodeCount(nodes), heads, next);
         nome.Port.cellsFill(bound, n, 0);
+        // `atomics`: six cells an atomic -- its box, its paragraph, x, y,
+        // width, height (`pa-place-atomics`).
+        int ar = 0;
+        while ((ar + 5) < nome.Port.cellsLen(atomics)) {
+            int ab = nome.Port.cellsAt(atomics, ar);
+            if ((ab >= 0) && (ab < nb)) {
+                if (any == 0) {
+                    nome.Port.cellsFill(arow, nb, -1);
+                    any = 1;
+                }
+                nome.Port.cellsSet(arow, ab, ar);
+            }
+            ar += 6;
+        }
         while (b < nb) {
             int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
             int at = Dlbuild.txRunsAt(texts, b);
@@ -150,7 +202,17 @@ public final class Footflow {
             if ((el >= 0) && (at >= 0)) {
                 while (line < count) {
                     if (nome.Port.cellsAt(runs, at) > 0) {
-                        flBindOwner(records, bound, heads, next, nodes, el, Dlbuild.txOwner(texts, b), line);
+                        int para = Dlbuild.txOwner(texts, b);
+                        int on = line;
+                        if (any == 1) {
+                            int atom = flAtomicOf(boxes, up, arow, b);
+                            if (atom >= 0) {
+                                int r = nome.Port.cellsAt(arow, atom);
+                                para = nome.Port.cellsAt(atomics, r + 1);
+                                on = flAtomicLine(lines, heights, para, nome.Port.cellsAt(atomics, r + 3));
+                            }
+                        }
+                        flBindOwner(records, bound, heads, next, nodes, el, para, on);
                         line = count;
                     } else {
                         at += 1;
@@ -605,10 +667,11 @@ public final class Footflow {
         }
         return 0;
     }
-    public static int flRun(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells pagefrags, nome.Port.Cells pages, nome.Port.Cells state, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells sizes, nome.Port.Cells cuts, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells records, nome.Port.Cells noteout, nome.Port.Cells arects, nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, byte[] t, nome.Port.Cells rows, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells wmd, nome.Port.Cells imgs, nome.Port.Cells pgen, nome.Port.Cells pimg, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells footer, nome.Port.Cells flinks, nome.Port.Cells fanchors, nome.Port.Cells funi, nome.Port.Cells raw, nome.Port.Cells pcache, byte[] ptext, nome.Port.Cells pnames, nome.Port.Cells pused, nome.Port.Cells pframes, nome.Port.Cells pbudget, nome.Port.Cells gridcols, nome.Port.Cells trackIntr, int tracks, int tables, nome.Port.Cells insets, int firstName, int forceReflow, int rel, int font, int vw, int vh, int prog, int root, int width, int room, int mode, int dir) {
+    public static int flRun(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells pagefrags, nome.Port.Cells pages, nome.Port.Cells state, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells sizes, nome.Port.Cells cuts, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells records, nome.Port.Cells noteout, nome.Port.Cells arects, nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, byte[] t, nome.Port.Cells rows, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells wmd, nome.Port.Cells imgs, nome.Port.Cells pgen, nome.Port.Cells pimg, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells footer, nome.Port.Cells flinks, nome.Port.Cells fanchors, nome.Port.Cells funi, nome.Port.Cells raw, nome.Port.Cells pcache, byte[] ptext, nome.Port.Cells pnames, nome.Port.Cells pused, nome.Port.Cells pframes, nome.Port.Cells pbudget, nome.Port.Cells gridcols, nome.Port.Cells trackIntr, int tracks, int tables, nome.Port.Cells insets, int firstName, int forceReflow, int rel, int font, int vw, int vh, int prog, int root, int width, int room, int mode, int dir, nome.Port.Cells atomics, nome.Port.Cells fcalled) {
         nome.Port.cellsDrop(frags, 0);
         nome.Port.cellsDrop(links, 0);
         nome.Port.cellsDrop(pagefrags, 0);
+        nome.Port.cellsDrop(fcalled, 0);
         nome.Port.cellsDrop(noteout, 0);
         nome.Port.cellsDrop(arects, 0);
         nome.Port.cellsDrop(sizes, 0);
@@ -618,7 +681,7 @@ public final class Footflow {
         nome.Port.cellsDrop(flinks, 0);
         nome.Port.cellsDrop(fanchors, 0);
         nome.Port.cellsDrop(funi, 0);
-        flBind(boxes, kids, nodes, texts, runs, lines, records);
+        flBind(boxes, kids, nodes, texts, runs, lines, heights, atomics, records);
         nome.Port.Cells called = nome.Port.newCells();
         nome.Port.Cells tokens = nome.Port.newCells();
         nome.Port.Cells ntokens = nome.Port.newCells();
@@ -966,6 +1029,12 @@ public final class Footflow {
                     Flowpage.fgFrame(pcache, nextName, blank, prog, pframes);
                 }
             }
+        }
+        // D1419: the page each record's call was accepted on.
+        int ci = 0;
+        while (ci < n) {
+            nome.Port.cellsPush(fcalled, nome.Port.cellsAt(called, ci));
+            ci += 1;
         }
         Round.rdTokenPages(frags, links, pagefrags, pages);
         Round.rdOutPages(frags, links, noteout, pages);

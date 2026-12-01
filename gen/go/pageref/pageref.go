@@ -12,6 +12,8 @@ import (
 	"nome/counterstyle"
 	"nome/csstokens"
 	"nome/dom"
+	"nome/footnote"
+	"nome/generated"
 	"nome/margin"
 	"nome/port"
 	"nome/stringset"
@@ -221,7 +223,7 @@ func xpPlanRow(plan *port.Cells, kind int32, target int32, arg int32) int32 {
 	return 0
 }
 
-func xpPlanItem(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, v *port.Bytes, item int32, el int32, ids *port.Cells, gcx *port.Cells, first *port.Cells, pseudos *port.Cells, plan *port.Cells, work *port.Cells) int32 {
+func xpPlanItem(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, v *port.Bytes, item int32, el int32, note int32, ids *port.Cells, gcx *port.Cells, first *port.Cells, pseudos *port.Cells, plan *port.Cells, work *port.Cells) int32 {
 	firstV := first.V
 	pseudosV := pseudos.V
 	var b []byte = port.BytesBlob(v)
@@ -243,6 +245,17 @@ func xpPlanItem(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *p
 	var t int32 = contentlist.ClToken(items, item)
 	var fnk int32 = xref.XrFnAt(b, toks, t)
 	var u int32 = xref.XrArgAt(toks, t, n, 0)
+	// D1419: a note's `counter(footnote)` under a page-context
+	// reset (`gn-names-footnote`): kind 4, the note and its style.
+	if (fnk < 0) && (generated.GnNamesFootnote(b, toks, t) == 1) {
+		port.CellsDrop(text, back)
+		if note < 0 {
+			return xpPlanRow(plan, -1, -1, -1)
+		}
+		var nscope int32 = counterdata.CrScope(gcx, note)
+		var nstyle int32 = generated.GnCounterStyle(gcx, b, toks, t, nscope)
+		return xpPlanRow(plan, 4, note, nstyle)
+	}
 	if u < 0 {
 		return xpPlanRow(plan, -1, -1, -1)
 	}
@@ -351,6 +364,16 @@ func xpPlanItem(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *p
 	return xpPlanRow(plan, -1, -1, -1)
 }
 
+func xpNoteOf(nodes *port.Cells, node int32) int32 {
+	// The note a footnote pseudo's placeholder numbers: the detached
+	// pseudo node's parent (`gn-footnote-pseudo`), -1 for none.
+	var pseudo int32 = dom.NodeAt(nodes, node, dom.NfParent())
+	if pseudo < 0 {
+		return -1
+	}
+	return dom.NodeAt(nodes, pseudo, dom.NfParent())
+}
+
 func XpPrepare(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, xsave *port.Cells, root int32, gcx *port.Cells, first *port.Cells, up *port.Cells, plan *port.Cells, work *port.Cells) int32 {
 	port.CellsDrop(plan, 0)
 	var np int32 = XpCount(xsave)
@@ -378,7 +401,7 @@ func XpPrepare(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 				}
 			}
 		}
-		if el >= 0 {
+		if (el >= 0) || (xpNoteOf(nodes, xpAt(xsave, i, 0)) >= 0) {
 			var k int32 = pat + 2
 			port.BytesDrop(v, 0)
 			for k < (pat + psp) {
@@ -386,7 +409,8 @@ func XpPrepare(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 				k += 1
 			}
 			var item int32 = port.CellsAt(text, pat+1)
-			xpPlanItem(boxes, kids, nodes, attrs, text, v, item, el, ids, gcx, first, pseudos, plan, work)
+			var note int32 = xpNoteOf(nodes, xpAt(xsave, i, 0))
+			xpPlanItem(boxes, kids, nodes, attrs, text, v, item, el, note, ids, gcx, first, pseudos, plan, work)
 		} else {
 			xpPlanRow(plan, -1, -1, -1)
 		}
@@ -443,9 +467,77 @@ func XpPageIndex(boxes *port.Cells, state *port.Cells, anchors *port.Cells, n in
 	return visited
 }
 
-func xpWrite(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.Cells, plan *port.Cells, at int32, pgc *port.Cells, pages int32, index *port.Cells, gcx *port.Cells, cps *port.Cells, raw *port.Cells, wmap *port.Cells) int32 {
+func XpFootnoteValues(nodes *port.Cells, text *port.Cells, records *port.Cells, called *port.Cells, resets *port.Cells, out *port.Cells) int32 {
+	textV := text.V
+	calledV := called.V
+	resetsV := resets.V
+	// `out`, a cell per node: each note's number. `called` is the page
+	// each record's call was accepted on (-1 for none yet), `resets`
+	// `mg-footnote-resets`' two cells a page. Walking the notes in
+	// document order with a running value: at a call on a later page
+	// whose pages since the previous call include a reset, the value
+	// restarts at the last such reset; otherwise it continues, and an
+	// element's own reset or set of `footnote` between two notes (the
+	// document value not the previous one plus the note's increment)
+	// takes the document's value. Then the note's own increment.
+	port.CellsDrop(out, 0)
+	port.CellsFill(out, dom.NodeCount(nodes), 0)
+	var n int32 = footnote.FnRecordCount(records)
+	var i int32 = 0
+	var run int32 = 0
+	var prev int32 = 0
+	var page int32 = -1
+	for i < n {
+		var el int32 = footnote.FnRecordAt(records, i, 1)
+		var v int32 = footnote.FnRecordAt(records, i, 6)
+		var anchor int32 = footnote.FnRecordAt(records, i, 2)
+		var inc int32 = 1
+		var p int32 = -1
+		var reset int32 = 0
+		var to int32 = 0
+		if anchor >= 0 {
+			inc = textV[dom.NodeAt(nodes, anchor, dom.NfStart())+7]
+		}
+		if i < int32(len(calledV)) {
+			p = calledV[i]
+		}
+		if i == 0 {
+			run = v - inc
+			prev = v - inc
+		}
+		if p > page {
+			var q int32 = page + 1
+			for q <= p {
+				if ((q * 2) + 1) < int32(len(resetsV)) {
+					if resetsV[q*2] == 1 {
+						reset = 1
+						to = resetsV[(q*2)+1]
+					}
+				}
+				q += 1
+			}
+			page = p
+		}
+		if reset == 1 {
+			run = to + inc
+		} else if v != (prev + inc) {
+			run = v
+		} else {
+			run += inc
+		}
+		prev = v
+		if (el >= 0) && (el < port.CellsLen(out)) {
+			port.CellsSet(out, el, run)
+		}
+		i += 1
+	}
+	return n
+}
+
+func xpWrite(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.Cells, plan *port.Cells, at int32, pgc *port.Cells, pages int32, index *port.Cells, gcx *port.Cells, fvals *port.Cells, cps *port.Cells, raw *port.Cells, wmap *port.Cells) int32 {
 	planV := plan.V
 	indexV := index.V
+	fvalsV := fvals.V
 	port.CellsDrop(cps, 0)
 	var kind int32 = planV[at]
 	var target int32 = planV[at+1]
@@ -468,10 +560,15 @@ func xpWrite(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.
 		margin.MgBoxText(boxes, kids, nodes, text, target, raw)
 		wspace.WsString(raw, cps, wmap)
 	}
+	if kind == 4 {
+		if (arg != -2) && (target < int32(len(fvalsV))) {
+			counterformat.CfText(gcx, arg, fvalsV[target], cps)
+		}
+	}
 	return port.CellsLen(cps)
 }
 
-func XpApplyPlan(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.Cells, xsave *port.Cells, plan *port.Cells, up *port.Cells, state *port.Cells, pgc *port.Cells, pages int32, tdirty *port.Cells, anchors *port.Cells, gcx *port.Cells) int32 {
+func XpApplyPlan(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.Cells, xsave *port.Cells, plan *port.Cells, up *port.Cells, state *port.Cells, pgc *port.Cells, pages int32, tdirty *port.Cells, anchors *port.Cells, gcx *port.Cells, fvals *port.Cells) int32 {
 	var np int32 = XpCount(xsave)
 	var index *port.Cells = port.NewCells()
 	var cps *port.Cells = port.NewCells()
@@ -490,7 +587,7 @@ func XpApplyPlan(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *p
 		var node int32 = xpAt(xsave, i, 0)
 		var pat int32 = xpAt(xsave, i, 1)
 		var box int32 = xpAt(xsave, i, 3)
-		xpWrite(boxes, kids, nodes, text, plan, i*3, pgc, pages, index, gcx, cps, raw, wmap)
+		xpWrite(boxes, kids, nodes, text, plan, i*3, pgc, pages, index, gcx, fvals, cps, raw, wmap)
 		// UNCHANGED IS THE SAME CHARACTERS, the placeholder's own
 		// never being a page reference's text.
 		var cat int32 = dom.NodeAt(nodes, node, dom.NfStart())

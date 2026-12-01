@@ -1,0 +1,12 @@
+D1419 perf: Go drivers (kin/scripts/driver build), --stage=render, child CPU seconds (user+sys), interleaved rounds alternating the arm order; 30 small documents (bench/path10x/smalldoc.py 0-29, summed) and benchbook.py 12. Every round's PDFs identical between the arms. Machine loaded (gates and the four-cohort inventory running during the first two runs).
+against 5c0ad139 (D1418), before the rebase:
+run 1 (5 rounds):
+small30 base min/median 0.841/0.878 new 0.855/0.886
+book12 base min/median 0.748/0.770 new 0.665/0.760
+run 2 (8 rounds):
+small30 base min/median 0.843/0.880 new 0.845/0.892
+book12 base min/median 0.767/0.794 new 0.760/0.789
+against 062ef6d2 (D1416), the final base:
+run 3 (8 rounds):
+small30 base min/median 0.798/0.828 new 0.733/0.806
+book12 base min/median 0.642/0.693 new 0.640/0.675

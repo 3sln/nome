@@ -125,7 +125,7 @@ pub(crate) fn mg_word_byte(w: i32, i: i32) -> i32 {
     // `center`, 7 `middle`, 8 `top`, 9 `bottom`, 10 `block`, 11
     // `page`, 12 `pages`, 13 `none`, 14 `element`, 15 `first`, 16
     // `start`, 17 `last`, 18 `first-except`, 19 `content`, 20
-    // `string`. kin has no string
+    // `string`, 21 `footnote`. kin has no string
     // literal, so the words are their bytes.
     if i < 0 {
         return -1;
@@ -550,6 +550,33 @@ pub(crate) fn mg_word_byte(w: i32, i: i32) -> i32 {
         }
         return -1;
     }
+    if w == 21 {
+        if i == 0 {
+            return 102;
+        }
+        if i == 1 {
+            return 111;
+        }
+        if i == 2 {
+            return 111;
+        }
+        if i == 3 {
+            return 116;
+        }
+        if i == 4 {
+            return 110;
+        }
+        if i == 5 {
+            return 111;
+        }
+        if i == 6 {
+            return 116;
+        }
+        if i == 7 {
+            return 101;
+        }
+        return -1;
+    }
     return -1;
 }
 pub(crate) fn mg_push_word(mut out: &mut Vec<u8>, w: i32) -> i32 {
@@ -687,7 +714,7 @@ pub(crate) fn mg_int_at(b: &[u8], toks: &mut crate::port::Cells, t: i32) -> i32 
     }
     return v;
 }
-pub fn mg_page_amount(b: &[u8], toks: &mut crate::port::Cells, dflt: i32, mut out: &mut crate::port::Cells) -> i32 {
+pub fn mg_counter_amount(b: &[u8], toks: &mut crate::port::Cells, word: i32, dflt: i32, mut out: &mut crate::port::Cells) -> i32 {
     // A `counter-reset` or `counter-increment` value's word about the
     // `page` counter: `out` gets whether it names `page` and the
     // integer after it, `dflt` when none follows. The last mention
@@ -699,7 +726,7 @@ pub fn mg_page_amount(b: &[u8], toks: &mut crate::port::Cells, dflt: i32, mut ou
     let mut j: i32 = mg_skip(toks, 0, n);
     while j < n {
         if crate::port::cells_at(toks, j) == ct_ident() {
-            if mg_token_is(b, toks, j, 11, 0) == 1 {
+            if mg_token_is(b, toks, j, word, 0) == 1 {
                 let nx: i32 = mg_skip(toks, j + 3, n);
                 crate::port::cells_set(out, 0, 1);
                 crate::port::cells_set(out, 1, dflt);
@@ -713,6 +740,9 @@ pub fn mg_page_amount(b: &[u8], toks: &mut crate::port::Cells, dflt: i32, mut ou
         j = mg_skip(toks, j + 3, n);
     }
     return crate::port::cells_at(out, 0);
+}
+pub fn mg_page_amount(b: &[u8], toks: &mut crate::port::Cells, dflt: i32, mut out: &mut crate::port::Cells) -> i32 {
+    return mg_counter_amount(b, toks, 11, dflt, out);
 }
 pub(crate) fn mg_page_counters_core(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, pages: i32, prog: i32, mut out: &mut crate::port::Cells, geo: &mut crate::port::Cells) -> i32 {
     // `nome.counters`' page arena (`ct-pg-stride` cells a page): each
@@ -755,6 +785,31 @@ pub fn mg_page_counters(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &m
 }
 pub fn mg_page_counters_frames(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, geo: &mut crate::port::Cells, pages: i32, prog: i32, mut out: &mut crate::port::Cells) -> i32 {
     return mg_page_counters_core(cpg, cdt, cdx, cdb, pages, prog, out, geo);
+}
+pub fn mg_footnote_resets(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, geo: &mut crate::port::Cells, pages: i32, prog: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // Two cells a page: whether its page context's winning
+    // `counter-reset` names `footnote`, and the value it resets to.
+    crate::port::cells_drop(out, 0);
+    let cand: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let v: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let got: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut p: i32 = 0;
+    while p < pages {
+        mg_frame_cands(cpg, geo, p, mg_context(p, prog), cand);
+        if mg_text(cand, prop_counter_reset(), cdt, cdx, cdb, v) == 1 {
+            crate::port::cells_drop(toks, 0);
+            css_tokenize(toks, &(v)[..]);
+            mg_counter_amount(&(v)[..], toks, 21, 0, got);
+            crate::port::cells_push(out, crate::port::cells_at(got, 0));
+            crate::port::cells_push(out, crate::port::cells_at(got, 1));
+        } else {
+            crate::port::cells_push(out, 0);
+            crate::port::cells_push(out, 0);
+        }
+        p += 1;
+    }
+    return pages;
 }
 pub fn mg_run_stride() -> i32 {
     return 5;
@@ -1633,7 +1688,10 @@ pub(crate) fn mg_clone_rows(t: &[u8], rows: &mut crate::port::Cells, mut mrows: 
     let mut s: i32 = 0;
     while s < ut_slot_count() {
         let i: i32 = ut_at(rows, orig, s);
-        if (i < 0) || (s == us_position()) {
+        // D1419: and a `float: footnote` copy's `float`: a note in a
+        // running element stays in place (SPEC 2.2), an ordinary
+        // inline in every margin box that copies it.
+        if ((i < 0) || (s == us_position())) || ((s == us_float()) && (ut_footnote(t, rows, orig) == 1)) {
             mg_row_initial(mrows, mt, icache, s, c);
         } else {
             let at: i32 = (mt).len() as i32;

@@ -332,6 +332,29 @@ public final class Projloop {
         pjFirstArea(geo, mode, area);
         return Cssvalues.vpSet(vp, 0, nome.Port.cellsAt(area, 0), nome.Port.cellsAt(area, 1));
     }
+    public static int pjFloatOffsets(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells style, nome.Port.Cells sindex, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells sizes, int root, int vw, int vh, nome.Port.Cells brk, int base, int found) {
+        // P4.10 (D1419): each page float's computed `float-offset`
+        // (css-page-floats 7) into its style row (`lb-float-offset`).
+        if (found == 0) {
+            return 0;
+        }
+        nome.Port.Bytes v = nome.Port.newBytes();
+        int box = 0;
+        int read = 0;
+        while (box < Boxtree.bxCount(boxes)) {
+            if (nome.Port.cellsAt(brk, base + (box * Pagefloat.pfStyleStride())) != 0) {
+                int el = Boxtree.bxAt(boxes, box, Boxtree.bfEl());
+                if (el >= 0) {
+                    Substitute.suText(style, sindex, nodes, cnames, ctext, cdt, cdx, cdb, el, Props.propFloatOffset(), v);
+                    if (nome.Port.bytesLen(v) > 0) {
+                        read += Layoutbreak.lbFloatOffset(nome.Port.bytesBlob(v), 0, nome.Port.bytesLen(v), Usedlen.ulFontSize(sizes, el, root), root, vw, vh, brk, base, box);
+                    }
+                }
+            }
+            box += 1;
+        }
+        return read;
+    }
     public static int pjFlow(nome.Port.Cells notes, nome.Port.Cells style) {
         // Whether a projection takes the footnote/named-page path: a
         // footnote, or a declared `page` (CD13, css-page-3 8.1). Every
@@ -870,6 +893,9 @@ public final class Projloop {
         nome.Port.Cells intrParents = nome.Port.newCells();
         nome.Port.Cells intrDirty = nome.Port.newCells();
         int xchanged = 0;
+        nome.Port.Cells fcalled = nome.Port.newCells();
+        nome.Port.Cells fvals = nome.Port.newCells();
+        nome.Port.Cells fresets = nome.Port.newCells();
         int relem = -1;
         int width = 0;
         int rounds = 0;
@@ -922,7 +948,8 @@ public final class Projloop {
         if (Pageref.xpBeginIndexed(nodes, text, boxes, xsave, xfirst) > 0) {
             Pageref.xpPrepare(boxes, kids, nodes, attrs, text, xsave, relem, gcx, xfirst, xup, xplan, nome.Port.newCells());
             Margin.mgPageCounters(cpg, cdt, cdx, cdb, 1, Round.rdProjectionProgression(brk, broot, mode, dir), xpgc);
-            Pageref.xpApplyPlan(boxes, kids, nodes, text, xsave, xplan, xup, nome.Port.newCells(), xpgc, 1, tdirty, nome.Port.newCells(), gcx);
+            Pageref.xpFootnoteValues(nodes, text, notes, fcalled, fresets, fvals);
+            Pageref.xpApplyPlan(boxes, kids, nodes, text, xsave, xplan, xup, nome.Port.newCells(), xpgc, 1, tdirty, nome.Port.newCells(), gcx, fvals);
         }
         // AND AN INLINE-BLOCK'S PERCENTAGE HEIGHT (D1220), which the
         // text pass reads to measure its line.
@@ -1023,8 +1050,10 @@ public final class Projloop {
         // AND EVERY PERCENTAGE HEIGHT against a definite containing
         // block's (D883), after the text pass's percentage paddings.
         Blocklayout.bmResolveBlocks(model, facts, boxes, kids, broot, firstRoom);
+        int pfBase = nome.Port.cellsLen(brk) + 2;
         int pageFloats = Layoutbreak.lbPageFloats(boxes, nodes, t, rows, sizes, root, vw, vh, brk);
         int captionPages = Layoutbreak.lbCaptionPages(boxes, kids, t, rows, brk);
+        pjFloatOffsets(boxes, nodes, style, sindex, cnames, ctext, cdt, cdx, cdb, sizes, root, vw, vh, brk, pfBase, pageFloats);
         if ((flow == 0) && ((pageFloats == 0) && (captionPages == 0))) {
             sectionRoot = Round.rdSegmentPlan(boxes, kids, facts, model, brk, lines, broot, sectionPath, sectionStarts, sectionOwner);
         }
@@ -1037,7 +1066,7 @@ public final class Projloop {
             // ROOM, the token it gives back, and again.
             if (flow == 1) {
                 int noteProg = Round.rdProjectionProgression(brk, broot, mode, dir);
-                Footflow.flRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, cuts, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, footer, flinks, fanchors, funi, praw, pcache, nome.Port.bytesBlob(ptext), pnames, pused, pframes, pbudget, gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, noteProg, broot, inline, nextRoom, mode, dir);
+                Footflow.flRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, cuts, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, footer, flinks, fanchors, funi, praw, pcache, nome.Port.bytesBlob(ptext), pnames, pused, pframes, pbudget, gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, noteProg, broot, inline, nextRoom, mode, dir, atomics, fcalled);
             } else if (sectionRoot >= 0) {
                 Round.rdPrintedFragsReusing(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, nextRoom, mode, dir, sectionRoot, sectionPath, sectionStarts, sectionDirty, sectionRecords, priorSections, priorFrags, priorLinks, priorResults, priorRoots, layoutWork);
                 Round.rdTokenPages(frags, links, pagefrags, pages);
@@ -1066,7 +1095,11 @@ public final class Projloop {
             if (Pageref.xpCount(xsave) > 0) {
                 Footpayload.fpdFrameView(geo, pframes, pview);
                 Margin.mgPageCountersFrames(cpg, cdt, cdx, cdb, pview, nome.Port.cellsLen(pagefrags), Round.rdProjectionProgression(brk, broot, mode, dir), xpgc);
-                xchanged = Pageref.xpApplyPlan(boxes, kids, nodes, text, xsave, xplan, xup, state, xpgc, nome.Port.cellsLen(pagefrags), tdirty, fanchors, gcx);
+                if (Footnote.fnRecordCount(notes) > 0) {
+                    Margin.mgFootnoteResets(cpg, cdt, cdx, cdb, pview, nome.Port.cellsLen(pagefrags), Round.rdProjectionProgression(brk, broot, mode, dir), fresets);
+                    Pageref.xpFootnoteValues(nodes, text, notes, fcalled, fresets, fvals);
+                }
+                xchanged = Pageref.xpApplyPlan(boxes, kids, nodes, text, xsave, xplan, xup, state, xpgc, nome.Port.cellsLen(pagefrags), tdirty, fanchors, gcx, fvals);
             }
             if (width == 0) {
                 width = nome.Port.cellsLen(state);

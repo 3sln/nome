@@ -5426,6 +5426,28 @@ func main() {
 			figure("height:20px;float-reference:column;float:top;float-defer:1") + block("150px") + `</div>`
 		check("B12 float-defer: a column float waits a column",
 			bands(colDefer, 0, blue), "12800,0,12800,1280")
+		// D1419: `float-offset` (css-page-floats 7, 8.2): the distance N
+		// between a float's margin edge and the reference's padding edge, and
+		// between it and the last float on the same edge. 10px is 640; a
+		// percentage is of (containing-block-height - float-height): 25% of
+		// (100px - 20px) is 20px, so a bottom float's top is at 60px = 3840.
+		offTop := figure("height:20px;float-reference:page;float:top;float-offset:10px") + block("30px")
+		check("D1419 float-offset: a top float sits its offset below the page edge, and the flow below it",
+			bands(offTop, 0, blue)+" / "+bands(offTop, 0, red), "0,640,25600,1280 / 0,1920,25600,1920")
+		offPct := block("30px") + figure("height:20px;float-reference:page;float:bottom;float-offset:25%")
+		check("D1419 float-offset: a percentage of the room the float leaves, from the bottom edge",
+			bands(offPct, 0, blue), "0,3840,25600,1280")
+		offTwo := figure("height:20px;float-reference:page;float:top;float-offset:10px") +
+			figure("height:20px;float-reference:page;float:top;float-offset:10px") + block("10px")
+		check("D1419 float-offset: the second float on an edge keeps it from the first",
+			bands(offTwo, 0, blue)+" / "+bands(offTwo, 0, red), "0,640,25600,1280 0,2560,25600,1280 / 0,3840,25600,640")
+		offFar := figure("height:20px;float-reference:page;float:bottom;float-offset:500px")
+		check("D1419 float-offset: an offset never pushes a float out of its page (9)",
+			bands(offFar, 0, blue), "0,0,25600,1280")
+		offCol := `<div style="columns:2;column-gap:0;column-fill:auto;height:100px">` +
+			figure("height:20px;float-reference:column;float:top;float-offset:calc(50% - 30px)") + block("150px") + `</div>`
+		check("D1419 float-offset: a column float's percentage is of its column, and calc() adds its length",
+			bands(offCol, 0, blue), "0,640,12800,1280")
 	}
 
 	// GCPM 3 2.2,2.4.1: a 20px note's bottom is at the 100px page
@@ -5531,6 +5553,33 @@ func main() {
 	check("production footnotes: continuation does not repeat the marker",footLong["ones"],"2")
 	footReset := footGeometry(`html{counter-reset:footnote 3}.note{counter-increment:footnote 2}`, `<p>A<span class=note>N</span></p><p>B<span class=note>M</span></p>`,6400,6400)
 	check("production footnotes: authored counter reset and increment",footReset["fives"]+" "+footReset["sevens"],"2 2")
+	// D1419, css-gcpm-3 2.5.2: `@page { counter-reset: footnote }` restarts
+	// the numbers on each page -- at the page of the CALL, so a body deferred
+	// to the next page keeps its call's number ('1' is glyph 20, '2' 21,
+	// '4' 23, '5' 24).
+	pageReset := footGeometry(`@page{counter-reset:footnote}.later{break-before:page}`, `<p>A<span class=note>N</span></p><p class=later>B<span class=note>M</span></p>`,6400,6400)
+	check("D1419 page-scoped footnotes: a page context's reset restarts the numbers",pageReset["ones"]+" "+pageReset["twos"]+" "+pageReset["notes"],"4 0 0:0,5120,12800,1280 1:0,5120,12800,1280")
+	pageResetDeferred := footGeometry(`@page{counter-reset:footnote}.note{height:30px}`, `<p>A<span class=note>N</span></p><p>B<span class=note>M</span></p>`,6400,6400)
+	check("D1419 page-scoped footnotes: a deferred body keeps its call's page's number",pageResetDeferred["notes"]+" "+pageResetDeferred["ones"]+" "+pageResetDeferred["twos"],"0:0,4480,12800,1920 1:0,4480,12800,1920 2 2")
+	pageResetValue := footGeometry(`@page{counter-reset:footnote 4}@page:first{counter-reset:none}.later{break-before:page}`, `<p>A<span class=note>N</span></p><p class=later>B<span class=note>M</span></p>`,6400,6400)
+	check("D1419 page-scoped footnotes: each page's own reset and value",pageResetValue["ones"]+" "+pageResetValue["fives"],"2 2")
+	pageResetBy := footGeometry(`@page{counter-reset:footnote}.note{counter-increment:footnote 2}.later{break-before:page}`, `<p>A<span class=note>N</span></p><p class=later>B<span class=note>M</span></p>`,6400,6400)
+	check("D1419 page-scoped footnotes: a note's own increment counts from the page's reset",pageResetBy["twos"]+" "+pageResetBy["ones"],"4 0")
+	// A `float: footnote` element that stays in place (inside an absolutely
+	// positioned box, SPEC 2.2's policy) is not a note and is not counted.
+	quietNote := footGeometry(``, `<div style="position:absolute;top:60px"><span class=note>X</span></div><p>A<span class=note>N</span></p>`,6400,6400)
+	check("D1419 footnote contexts: an inactive footnote element does not count",quietNote["ones"]+" "+quietNote["twos"],"2 0")
+	// One inside a running element is ordinary inline content in each copy
+	// ('N' is glyph 49): drawn in the header, uncounted, and no call.
+	runningNote := footGeometry(`@page{margin-top:20px;@top-left{content:element(h)}}.h{position:running(h)}`, `<div class=h>H<span class=note>N</span></div><p>A<span class=note>M</span></p>`,6400,6400)
+	check("D1419 footnote contexts: a note in a running element stays visible in its copy",runningNote["n-count"]+" "+runningNote["ones"]+" "+runningNote["twos"],"1 2 0")
+	// A call inside an atomic inline is on the line the atomic sits on.
+	atomicNote := footGeometry(``, `<p>A<span style="display:inline-block">B<span class=note>N</span></span>C<span class=note>M</span></p><div class=tail></div>`,6400,6400)
+	check("D1419 footnote contexts: a call inside an inline-block makes a note",atomicNote["notes"]+" "+atomicNote["tail"]+" "+atomicNote["ones"]+" "+atomicNote["twos"],"0:0,3840,12800,1280 0:0,5120,12800,1280 0:0,1280,12800,1280 2 2")
+	atomicNested := footGeometry(``, `<p>A<span style="display:inline-flex"><span style="display:inline-block">B<span class=note>N</span></span></span>C<span class=note>M</span></p>`,6400,6400)
+	check("D1419 footnote contexts: nested atomics take the outermost one's line",atomicNested["pages"]+" "+atomicNested["notes"],"1 0:0,3840,12800,1280 0:0,5120,12800,1280")
+	atomicLine := footGeometry(`.note{footnote-policy:line}`, `<div style="height:70px"></div><p>A<span style="display:inline-block">B<span class=note>N</span></span></p>`,6400,6400)
+	check("D1419 footnote contexts: line policy moves the atomic's outer line with the body",atomicLine["one-pages"]+";"+atomicLine["notes"],"1 1;1:0,5120,12800,1280")
 	footAbsent := footGeometry(`.c::before{counter-increment:footnote;content:counter(footnote)}`, `<p><span class=c>A</span></p><p><span class=c>B</span></p>`,6400,6400)
 	check("production footnotes: ordinary counter scopes unchanged without footnotes",footAbsent["ones"]+" "+footAbsent["twos"],"2 0")
 	// GCPM 3 2.8 / Break 3: 30px lead + three 20px lines + 40px

@@ -145,21 +145,73 @@ pub(crate) fn fl_bind_owner(mut records: &mut crate::port::Cells, mut bound: &mu
     }
     return 0;
 }
-pub fn fl_bind(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut records: &mut crate::port::Cells) -> i32 {
+pub(crate) fn fl_atomic_of(boxes: &mut crate::port::Cells, up: &mut crate::port::Cells, arow: &mut crate::port::Cells, b: i32) -> i32 {
+    // D1419: the OUTERMOST atomic inline (a box `atomics` placed on a
+    // line) that holds box `b`, or -1. A call inside an inline-block,
+    // an inline-table or an inline flex or grid container is on the
+    // line that atomic sits on in the main flow, the line the fitter
+    // and the policies see -- not on a line of its own paragraph.
+    let mut at: i32 = b;
+    let mut found: i32 = -1;
+    while at >= 0 {
+        if at < crate::port::cells_len(arow) {
+            if crate::port::cells_at(arow, at) >= 0 {
+                found = at;
+            }
+        }
+        at = crate::port::cells_at(up, at);
+    }
+    return found;
+}
+pub(crate) fn fl_atomic_line(lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, para: i32, y: i32) -> i32 {
+    // The line of paragraph `para` a block offset `y` falls on.
+    let count: i32 = bl_line_count(lines, para);
+    let first: i32 = bl_line_first(lines, para);
+    let mut line: i32 = 0;
+    let mut top: i32 = 0;
+    while line < count {
+        top += bl_line_height_at(heights, first, line);
+        if top > y {
+            return line;
+        }
+        line += 1;
+    }
+    if count > 0 {
+        return count - 1;
+    }
+    return 0;
+}
+pub fn fl_bind(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, atomics: &mut crate::port::Cells, mut records: &mut crate::port::Cells) -> i32 {
     let n: i32 = fn_record_count(records);
     let nb: i32 = bx_count(boxes);
     let up: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let heads: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let next: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let bound: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let arow: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut b: i32 = 0;
     let mut i: i32 = 0;
+    let mut any: i32 = 0;
     if n == 0 {
         return 0;
     }
     tf_box_parents(boxes, kids, up);
     fl_index(records, 2, node_count(nodes), heads, next);
     crate::port::cells_fill(bound, n, 0);
+    // `atomics`: six cells an atomic -- its box, its paragraph, x, y,
+    // width, height (`pa-place-atomics`).
+    let mut ar: i32 = 0;
+    while (ar + 5) < crate::port::cells_len(atomics) {
+        let ab: i32 = crate::port::cells_at(atomics, ar);
+        if (ab >= 0) && (ab < nb) {
+            if any == 0 {
+                crate::port::cells_fill(arow, nb, -1);
+                any = 1;
+            }
+            crate::port::cells_set(arow, ab, ar);
+        }
+        ar += 6;
+    }
     while b < nb {
         let el: i32 = bx_at(boxes, b, bf_el());
         let mut at: i32 = tx_runs_at(texts, b);
@@ -168,7 +220,17 @@ pub fn fl_bind(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, no
         if (el >= 0) && (at >= 0) {
             while line < count {
                 if crate::port::cells_at(runs, at) > 0 {
-                    fl_bind_owner(records, bound, heads, next, nodes, el, tx_owner(texts, b), line);
+                    let mut para: i32 = tx_owner(texts, b);
+                    let mut on: i32 = line;
+                    if any == 1 {
+                        let atom: i32 = fl_atomic_of(boxes, up, arow, b);
+                        if atom >= 0 {
+                            let r: i32 = crate::port::cells_at(arow, atom);
+                            para = crate::port::cells_at(atomics, r + 1);
+                            on = fl_atomic_line(lines, heights, para, crate::port::cells_at(atomics, r + 3));
+                        }
+                    }
+                    fl_bind_owner(records, bound, heads, next, nodes, el, para, on);
                     line = count;
                 } else {
                     at += 1;
@@ -623,10 +685,11 @@ pub(crate) fn fl_progress_carry(boxes: &mut crate::port::Cells, model: &mut crat
     }
     return 0;
 }
-pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut pagefrags: &mut crate::port::Cells, mut pages: &mut crate::port::Cells, mut state: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, cuts: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mut records: &mut crate::port::Cells, mut noteout: &mut crate::port::Cells, mut arects: &mut crate::port::Cells, cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, wmd: &mut crate::port::Cells, imgs: &mut crate::port::Cells, pgen: &mut crate::port::Cells, pimg: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut footer: &mut crate::port::Cells, mut flinks: &mut crate::port::Cells, mut fanchors: &mut crate::port::Cells, mut funi: &mut crate::port::Cells, raw: &mut crate::port::Cells, pcache: &mut crate::port::Cells, ptext: &[u8], pnames: &mut crate::port::Cells, pused: &mut crate::port::Cells, mut pframes: &mut crate::port::Cells, mut pbudget: &mut crate::port::Cells, gridcols: &mut crate::port::Cells, track_intr: &mut crate::port::Cells, tracks: i32, tables: i32, insets: &mut crate::port::Cells, first_name: i32, force_reflow: i32, rel: i32, font: i32, vw: i32, vh: i32, prog: i32, root: i32, width: i32, room: i32, mode: i32, dir: i32) -> i32 {
+pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut pagefrags: &mut crate::port::Cells, mut pages: &mut crate::port::Cells, mut state: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, cuts: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mut records: &mut crate::port::Cells, mut noteout: &mut crate::port::Cells, mut arects: &mut crate::port::Cells, cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, wmd: &mut crate::port::Cells, imgs: &mut crate::port::Cells, pgen: &mut crate::port::Cells, pimg: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut footer: &mut crate::port::Cells, mut flinks: &mut crate::port::Cells, mut fanchors: &mut crate::port::Cells, mut funi: &mut crate::port::Cells, raw: &mut crate::port::Cells, pcache: &mut crate::port::Cells, ptext: &[u8], pnames: &mut crate::port::Cells, pused: &mut crate::port::Cells, mut pframes: &mut crate::port::Cells, mut pbudget: &mut crate::port::Cells, gridcols: &mut crate::port::Cells, track_intr: &mut crate::port::Cells, tracks: i32, tables: i32, insets: &mut crate::port::Cells, first_name: i32, force_reflow: i32, rel: i32, font: i32, vw: i32, vh: i32, prog: i32, root: i32, width: i32, room: i32, mode: i32, dir: i32, atomics: &mut crate::port::Cells, mut fcalled: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(frags, 0);
     crate::port::cells_drop(links, 0);
     crate::port::cells_drop(pagefrags, 0);
+    crate::port::cells_drop(fcalled, 0);
     crate::port::cells_drop(noteout, 0);
     crate::port::cells_drop(arects, 0);
     crate::port::cells_drop(sizes, 0);
@@ -636,7 +699,7 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
     crate::port::cells_drop(flinks, 0);
     crate::port::cells_drop(fanchors, 0);
     crate::port::cells_drop(funi, 0);
-    fl_bind(boxes, kids, nodes, texts, runs, lines, records);
+    fl_bind(boxes, kids, nodes, texts, runs, lines, heights, atomics, records);
     let called: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let tokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let ntokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -984,6 +1047,12 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
                 fg_frame(pcache, next_name, blank, prog, pframes);
             }
         }
+    }
+    // D1419: the page each record's call was accepted on.
+    let mut ci: i32 = 0;
+    while ci < n {
+        crate::port::cells_push(fcalled, crate::port::cells_at(called, ci));
+        ci += 1;
     }
     rd_token_pages(frags, links, pagefrags, pages);
     rd_out_pages(frags, links, noteout, pages);

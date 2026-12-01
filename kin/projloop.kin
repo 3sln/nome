@@ -36,7 +36,7 @@
             [nome.cssvalues :refer [ctx-fill vp-width vp-height vp-set]]
             [nome.csstokens :refer [css-tokenize]]
             [nome.substitute :refer [su-text]]
-            [nome.props :refer [prop-shape-outside prop-shape-margin
+            [nome.props :refer [prop-float-offset prop-shape-outside prop-shape-margin
                                 prop-shape-image-threshold]]
             [nome.imagecodec :refer [ic-image-row]]
             [nome.filterraster :refer [fr-decode]]
@@ -58,7 +58,8 @@
             [nome.adjoin :refer [af-at af-flow]]
             [nome.sizing :refer [sz-auto]]
             [nome.boxtree :refer [bx-count bx-at bf-el]]
-            [nome.layoutbreak :refer [lb-fill lb-blank-blocks lb-page-floats lb-caption-pages]]
+            [nome.pagefloat :refer [pf-style-stride]]
+            [nome.layoutbreak :refer [lb-fill lb-blank-blocks lb-page-floats lb-caption-pages lb-float-offset]]
             [nome.flowpage :refer [fg-declared fg-init fg-breaks fg-first fg-cache fg-root-geo fg-metrics fg-bands fg-windows fg-raw fg-inset-flow fg-insets]]
             [nome.intrinsic :refer [in-fill-c in-fill-changed in-replace-changed]]
             [nome.footflow :refer [fl-init fl-widths fl-body-mask fl-run]]
@@ -82,9 +83,10 @@
                                 rd-inline-blocks rd-inline-blocks-from rd-statics rd-fixed rd-place-out
                                 rd-place-out rd-absolute rd-rel-percent
                                 rd-place-shift rd-progression rd-projection-progression]]
-            [nome.margin :refer [mg-page-sheeting mg-page-bg-images mg-page-backgrounds mg-page-borders mg-pass mg-page-counters mg-page-counters-frames
+            [nome.margin :refer [mg-page-sheeting mg-page-bg-images mg-page-backgrounds mg-page-borders mg-pass mg-page-counters mg-page-counters-frames mg-footnote-resets
                                  mg-page-counter-values]]
-            [nome.pageref :refer [xp-begin-indexed xp-count xp-prepare xp-apply-plan xp-end]]
+            [nome.pageref :refer [xp-begin-indexed xp-count xp-prepare xp-apply-plan xp-end
+                                  xp-footnote-values]]
             [nome.pagectx :refer [pcx-geo-stride pcx-geo-area-width pcx-geo-area-height
                                   pcx-geo-inline-field pcx-geo-room-field
                                   pcx-footnote-tape-marker pcx-page-bg-marker pcx-page-bgi-marker pcx-page-bgi-stride pcx-page-border-marker pcx-page-border-stride
@@ -336,6 +338,27 @@
   (let [^Cells area (new-cells)]
     (pj-first-area geo mode area)
     (return (vp-set vp 0 (cells-at area 0) (cells-at area 1)))))
+
+(defn ^I32 pj-float-offsets [^Cells boxes ^Cells nodes ^Cells style ^Cells sindex
+                            ^Cells cnames ^Cells ctext ^Bytes cdt ^Cells cdx ^Cells cdb
+                            ^Cells sizes ^I32 root ^I32 vw ^I32 vh ^:mut ^Cells brk
+                            ^I32 base ^I32 found]
+  (comment "P4.10 (D1419): each page float's computed `float-offset`")
+  (comment "(css-page-floats 7) into its style row (`lb-float-offset`).")
+  (if (== found 0) (return 0))
+  (let [^Bytes v (new-bytes) ^:mut ^I32 box 0 ^:mut ^I32 read 0]
+    (while (< box (bx-count boxes))
+      (do (if (!= (cells-at brk (+ base (* box (pf-style-stride)))) 0)
+            (let [^I32 el (bx-at boxes box (bf-el))]
+              (if (>= el 0)
+                (do (su-text style sindex nodes cnames ctext cdt cdx cdb el
+                             (prop-float-offset) v)
+                    (if (> (bytes-len v) 0)
+                      (set read (+ read (lb-float-offset (bytes-blob v) 0 (bytes-len v)
+                                                         (ul-font-size sizes el root)
+                                                         root vw vh brk base box))))))))
+          (set box (+ box 1))))
+    (return read)))
 
 (defn ^:pub ^I32 pj-flow [^Cells notes ^Cells style]
   (comment "Whether a projection takes the footnote/named-page path: a")
@@ -841,6 +864,7 @@
         ^Cells intr-parents (new-cells)
         ^Cells intr-dirty (new-cells)
         ^:mut ^I32 xchanged 0
+        ^Cells fcalled (new-cells) ^Cells fvals (new-cells) ^Cells fresets (new-cells)
         ^:mut ^I32 relem -1
         ^:mut ^I32 width 0
         ^:mut ^I32 rounds 0
@@ -884,8 +908,9 @@
       (if (> (xp-begin-indexed nodes text boxes xsave xfirst) 0)
         (do (xp-prepare boxes kids nodes attrs text xsave relem gcx xfirst xup xplan (new-cells))
             (mg-page-counters cpg cdt cdx cdb 1 (rd-projection-progression brk broot mode dir) xpgc)
+            (xp-footnote-values nodes text notes fcalled fresets fvals)
             (xp-apply-plan boxes kids nodes text xsave xplan xup (new-cells) xpgc 1
-                           tdirty (new-cells) gcx))))
+                           tdirty (new-cells) gcx fvals))))
     (comment "AND AN INLINE-BLOCK'S PERCENTAGE HEIGHT (D1220), which the")
     (comment "text pass reads to measure its line.")
     (if (or (> (mm-row-count model 57) 0) (== (bm-atomic-pct-blocks model boxes) 1))
@@ -1003,8 +1028,11 @@
     (comment "AND EVERY PERCENTAGE HEIGHT against a definite containing")
     (comment "block's (D883), after the text pass's percentage paddings.")
     (bm-resolve-blocks model facts boxes kids broot first-room)
-    (let [^I32 page-floats (lb-page-floats boxes nodes t rows sizes root vw vh brk)
+    (let [^I32 pf-base (+ (cells-len brk) 2)
+          ^I32 page-floats (lb-page-floats boxes nodes t rows sizes root vw vh brk)
           ^I32 caption-pages (lb-caption-pages boxes kids t rows brk)]
+      (pj-float-offsets boxes nodes style sindex cnames ctext cdt cdx cdb
+                        sizes root vw vh brk pf-base page-floats)
       (if (and (== flow 0) (and (== page-floats 0) (== caption-pages 0)))
         (set section-root (rd-segment-plan boxes kids facts model brk lines broot
                                           section-path section-starts section-owner))))
@@ -1021,7 +1049,7 @@
                       cpg cdt cdx cdb t rows attrs text wmd imgs pgen pimg faces fdesc fspan
                       footer flinks fanchors funi praw pcache (bytes-blob ptext) pnames pused
                       pframes pbudget gridcols track-intr tracks tables pinsets pfirst pvary relem root vw vh
-                      note-prog broot inline next-room mode dir))
+                      note-prog broot inline next-room mode dir atomics fcalled))
           (if (>= section-root 0)
             (do (rd-printed-frags-reusing frags links results struts kidbuf pagefrags
                                           cands tokens intr heights boxes kids facts model flts brk lines
@@ -1055,8 +1083,12 @@
             (do (fpd-frame-view geo pframes pview)
                 (mg-page-counters-frames cpg cdt cdx cdb pview (cells-len pagefrags)
                                          (rd-projection-progression brk broot mode dir) xpgc)
+                (if (> (fn-record-count notes) 0)
+                  (do (mg-footnote-resets cpg cdt cdx cdb pview (cells-len pagefrags)
+                                          (rd-projection-progression brk broot mode dir) fresets)
+                      (xp-footnote-values nodes text notes fcalled fresets fvals)))
                 (set xchanged (xp-apply-plan boxes kids nodes text xsave xplan xup state
-                                    xpgc (cells-len pagefrags) tdirty fanchors gcx))))
+                                    xpgc (cells-len pagefrags) tdirty fanchors gcx fvals))))
           (if (== width 0)
             (set width (cells-len state)))
           (set rounds (+ rounds 1))

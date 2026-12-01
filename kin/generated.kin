@@ -34,7 +34,7 @@
                               bytes-len bytes-at bytes-drop bytes-blob bytes-push]]
             [nome.genalt :refer [ga-image-marker ga-set-alt ga-size-set]]
             [nome.port :refer [cells-len cells-at cells-push cells-set
-                               cells-drop blob-u8]]
+                               cells-drop cells-fill blob-u8]]
             [nome.dom :refer [node-at node-put new-node new-element
                               node-count nf-kind nf-start nf-tag nf-parent nf-first nf-last nf-prev nf-next nf-attrs
                               nk-text nk-document attr-at af-name af-name-span af-value
@@ -52,7 +52,9 @@
             [nome.substitute :refer [su-value su-text su-decl-text su-trimmed
                                      su-blank su-append su-pseudo-value]]
             [nome.cascadeloop :refer [cw-el-count cw-el-at cw-pos-of
-                                      cw-doc-el cw-pseudo cw-pseudo-at]]
+                                      cw-doc-el cw-pseudo cw-pseudo-at
+                                      cw-text-at cw-text-len]]
+            [nome.pagenames :refer [pn-span]]
             [nome.contentlist :refer [cl-value cl-none cl-list cl-normal
                                       cl-holds-contents cl-alt-at cl-read
                                       cl-count cl-kind cl-token cl-detail
@@ -386,6 +388,96 @@
     (if (!= (cells-at toks a) (ct-ident))
       (return -1))
     (return a)))
+
+;; P6.3 (D1419): css-gcpm-3 2.5.2's page-scoped footnote counter.
+(defn ^I32 gn-int-token [^Blob b ^Cells toks ^I32 t]
+  (comment "An integer token's value; a sign is part of the token.")
+  (let [^I32 at (cells-at toks (+ t 1))
+        ^I32 end (+ at (cells-at toks (+ t 2)))
+        ^:mut ^I32 j at ^:mut ^I32 neg 0 ^:mut ^I32 v 0]
+    (if (< j end)
+      (do (if (== (blob-u8 b j) 45)
+            (do (set neg 1) (set j (+ j 1)))
+            (if (== (blob-u8 b j) 43) (set j (+ j 1))))))
+    (while (and (< j end) (and (>= (blob-u8 b j) 48) (<= (blob-u8 b j) 57)))
+      (do (set v (+ (* v 10) (- (blob-u8 b j) 48)))
+          (set j (+ j 1))))
+    (if (== neg 1) (return (- 0 v)))
+    (return v)))
+
+(defn ^:pub ^I32 gn-names-footnote [^Blob b ^Cells toks ^I32 t]
+  (comment "Whether the `counter()`/`counters()` at token `t` names the")
+  (comment "`footnote` counter -- exactly, a counter name being a")
+  (comment "case-sensitive custom-ident.")
+  (let [^I32 a (gn-fn-name toks t)]
+    (if (< a 0) (return 0))
+    (let [^Cells name (new-cells) ^:mut ^I32 i 0]
+      (ck-decode b toks a name)
+      (if (!= (cells-len name) 8) (return 0))
+      (while (< i 8)
+        (do (if (!= (cells-at name i) (gn-footnote-byte 0 (+ i 8))) (return 0))
+            (set i (+ i 1))))
+      (return 1))))
+
+(defn ^:pub ^I32 gn-footnote-amount [^Blob b ^Cells toks]
+  (comment "What a note's own `counter-increment` adds to `footnote`: the")
+  (comment "integer after the name, 1 for a bare name, and the implicit 1 of")
+  (comment "2.2 (`the footnote counter is incremented`) when it names none.")
+  (comment "The last mention wins (css-lists-3 4.1).")
+  (let [^I32 n (cells-len toks) ^:mut ^I32 j 0 ^:mut ^I32 amount 1]
+    (while (< j n)
+      (do (if (== (cells-at toks j) (ct-ident))
+            (let [^Cells name (new-cells) ^:mut ^I32 same 1 ^:mut ^I32 i 0]
+              (ck-decode b toks j name)
+              (if (!= (cells-len name) 8) (set same 0))
+              (while (and (== same 1) (< i 8))
+                (do (if (!= (cells-at name i) (gn-footnote-byte 0 (+ i 8))) (set same 0))
+                    (set i (+ i 1))))
+              (if (== same 1)
+                (let [^I32 nx (gn-skip toks (+ j 3) n)]
+                  (set amount 1)
+                  (if (< nx n)
+                    (if (== (cells-at toks nx) (ct-number))
+                      (set amount (gn-int-token b toks nx))))))))
+          (set j (+ j 3))))
+    (return amount)))
+
+(defn ^:pub ^I32 gn-footnote-paged [^Cells cpg ^Cells cdx ^Cells cdb ^Bytes cdt]
+  (comment "Whether any page context -- a `cpg` row whose context cell is")
+  (comment "the page's own (below four: not a margin box, not `@footnote`)")
+  (comment "-- declares a `counter-reset` naming `footnote`. Only then are")
+  (comment "the notes' `counter(footnote)` items written per page by the")
+  (comment "projection (`nome.pageref`); every other document keeps its")
+  (comment "numbers as the document gives them.")
+  (let [^I32 rows (quot (cells-len cpg) 7) ^Bytes v (new-bytes)
+        ^Cells toks (new-cells) ^:mut ^I32 r 0]
+    (while (< r rows)
+      (do (let [^I32 raw (cells-at cpg (* r 7))]
+            (if (and (>= raw 0) (< (rem raw (pn-span)) 4))
+              (if (== (cells-at cpg (+ (* r 7) 1)) (prop-counter-reset))
+                (let [^I32 which (cells-at cpg (+ (* r 7) 2))
+                      ^I32 decl (cells-at cpg (+ (* r 7) 3))
+                      ^I32 at (cw-text-at cdx cdb which decl)
+                      ^I32 tlen (cw-text-len cdx cdb which decl)
+                      ^:mut ^I32 k at]
+                  (bytes-drop v 0)
+                  (while (< k (+ at tlen))
+                    (do (bytes-push v (bytes-at cdt k)) (set k (+ k 1))))
+                  (cells-drop toks 0)
+                  (css-tokenize toks (bytes-blob v))
+                  (let [^:mut ^I32 j 0]
+                    (while (< j (cells-len toks))
+                      (do (if (== (cells-at toks j) (ct-ident))
+                            (let [^Cells name (new-cells) ^:mut ^I32 same 1 ^:mut ^I32 i 0]
+                              (ck-decode (bytes-blob v) toks j name)
+                              (if (!= (cells-len name) 8) (set same 0))
+                              (while (and (== same 1) (< i 8))
+                                (do (if (!= (cells-at name i) (gn-footnote-byte 0 (+ i 8))) (set same 0))
+                                    (set i (+ i 1))))
+                              (if (== same 1) (return 1))))
+                          (set j (+ j 3)))))))))
+          (set r (+ r 1))))
+    (return 0)))
 
 (defn ^I32 gn-note-names [^Blob b ^Cells toks ^I32 n ^:mut ^Cells cnm
                           ^:mut ^Cells cno]
@@ -945,13 +1037,19 @@
         (do (let [^I32 t (cl-token items i)
                   ^I32 kind (cl-kind items i)
                   ^:mut ^I32 add -1
-                  ^:mut ^I32 run 0]
+                  ^:mut ^I32 run 0
+                  ^:mut ^I32 paged 0]
               (if (== kind (ci-string))
                 (set run 1))
               (if (== kind (ci-attr))
                 (set run 1))
+              (comment "D1419: a note's `counter(footnote)` under a page-context")
+              (comment "reset is the projection's to write (`nome.pageref`).")
+              (if (and (>= (cells-len cx) 4) (== kind (ci-counter)))
+                (if (== (cells-at cx 3) 1)
+                  (if (== (gn-names-footnote b toks t) 1) (set paged 1))))
               (if (>= (cells-len cx) 3)
-                (do (if (== kind (ci-counter))
+                (do (if (and (== kind (ci-counter)) (== paged 0))
                       (set run 1))
                     (if (== kind (ci-quote))
                       (set run 1))
@@ -1008,7 +1106,7 @@
                   (do (set add (gn-image-node nodes text cimg pimg el prop
                                               pseudo nth))
                       (set nth (+ nth 1)))))
-              (if (and (== kind (ci-target)) (== run 0))
+              (if (and (or (== kind (ci-target)) (== paged 1)) (== run 0))
                 (do
                   (comment "A page reference, written by the projection")
                   (comment "(D1113): the run closes before its placeholder.")
@@ -1480,7 +1578,8 @@
 (defn ^I32 gn-row-props [^Cells style ^Cells index ^Cells nodes
                          ^Cells cnames ^Cells ctext ^Bytes cdt ^Cells cdx
                          ^Cells cdb ^Cells pstyle ^I32 code ^I32 el
-                         ^:mut ^Bytes ptx ^:mut ^Cells pto ^I32 notes]
+                         ^:mut ^Bytes ptx ^:mut ^Cells pto ^I32 notes
+                         ^Cells quiet]
   (comment "A row's three counter properties, computed, appended to `ptx`")
   (comment "with a start and a length each in `pto`: the element's own")
   (comment "(`code` 0) or a pseudo-element's (its arena and code).")
@@ -1511,8 +1610,13 @@
           (let [^Bytes fv (new-bytes)]
             (su-text style index nodes cnames ctext cdt cdx cdb el (prop-float) fv)
             (let [^I32 fw (kw-index (bytes-blob fv) 0 (bytes-len fv) (kwt-float-side))]
+              (comment "D1419: a `float: footnote` element that is not a note")
+              (comment "(`gn-active-footnote`: inside an atomic inline, an")
+              (comment "out-of-flow or running box, or another note) stays in")
+              (comment "place as itself and does not count as a footnote.")
               (if (or (== fw 2) (== fw 3))
-                (gn-footnote-increment v)))))
+                (if (or (>= el (cells-len quiet)) (== (cells-at quiet el) 0))
+                  (gn-footnote-increment v))))))
         (cells-push pto (bytes-len ptx))
         (cells-push pto (bytes-len v))
         (su-append ptx v)
@@ -1546,7 +1650,7 @@
     (let [^I32 r (gn-push-row rk e 2 (cells-at erow e) prev 1 0)]
       (cells-set arow e r)
       (gn-row-props style index nodes cnames ctext cdt cdx cdb pa (ps-after)
-                    e ptx pto notes)
+                    e ptx pto notes (new-cells))
       (return r))))
 
 (defn ^:pub ^I32 gn-rows [^Cells style ^Cells index ^Cells nodes
@@ -1554,7 +1658,8 @@
                           ^Cells cdb ^Cells cel ^Cells pb ^Cells pa
                           ^Cells pgen ^:mut ^Cells rk ^:mut ^Cells erow
                           ^:mut ^Cells brow ^:mut ^Cells arow
-                          ^:mut ^Bytes ptx ^:mut ^Cells pto ^I32 notes]
+                          ^:mut ^Bytes ptx ^:mut ^Cells pto ^I32 notes
+                          ^Cells quiet]
   (comment "The rows, in tree order, and each element's three row numbers")
   (comment "(`erow`, `brow`, `arow`; -1 for none). An element's parent and")
   (comment "preceding sibling are the nearest ELEMENT along each chain, as")
@@ -1621,14 +1726,14 @@
             (if (>= q 0)
               (cells-set lastkid q r))
             (gn-row-props style index nodes cnames ctext cdt cdx cdb pb 0 el
-                          ptx pto notes)
+                          ptx pto notes quiet)
             (if (!= (cells-at pgen (+ (* el (pg-stride))
                                       (* (pg-before) (pg-size))))
                     (ot-none))
               (let [^I32 rb (gn-push-row rk el 1 r -1 1 0)]
                 (cells-set brow el rb)
                 (gn-row-props style index nodes cnames ctext cdt cdx cdb pb
-                              (ps-before) el ptx pto notes)))))
+                              (ps-before) el ptx pto notes quiet)))))
         (cells-push stack el)
         (set p (+ p 1))))
     (while (> (cells-len stack) 0)
@@ -1919,7 +2024,8 @@
                               ^Cells im ^Cells attrs ^Cells cimg
                               ^:mut ^Cells text ^:mut ^Cells pgen
                               ^:mut ^Cells pimg ^Cells dfr ^Cells cnm
-                              ^Cells cno ^:mut ^Cells gcx ^I32 notes]
+                              ^Cells cno ^:mut ^Cells gcx ^I32 notes
+                              ^Cells quiet]
   (comment "The counters resolved over the rows into `gcx`, then every")
   (comment "deferred slot's nodes in TREE ORDER: per element its `::marker`,")
   (comment "`::before` and own content where its row opens, its `::after`")
@@ -1957,7 +2063,7 @@
         (cells-set flags de (+ (cells-at flags de) bit))
         (set i (+ i 2))))
     (let [^I32 rows (gn-rows style index nodes cnames ctext cdt cdx cdb cel pb
-                             pa pgen rk erow brow arow ptx pto notes)]
+                             pa pgen rk erow brow arow ptx pto notes quiet)]
       (gn-resolve-names rk ptx pto cnm cno cidx csets)
       (gx-build rows erow cidx csets cnm cno gcx)
       (cr-attach gcx registry)
@@ -2025,9 +2131,11 @@
       (do (if (== (ut-word t rows n (us-display) (kwt-layout-word)) 2) (return 0))
           (if (== (ut-out-of-flow t rows nodes n) 1) (return 0))
           (if (== (lo-running t rows n) 1) (return 0))
+          (comment "D1419: a call inside an atomic inline is a note: it is on")
+          (comment "the line the atomic sits on (`fl-bind`). One inside another")
+          (comment "note, an out-of-flow box or a running element is not.")
           (if (!= n el)
-            (do (if (== (ut-footnote t rows n) 1) (return 0))
-                (if (>= (ut-word t rows n (us-display) (kwt-footnote-atomic)) 0) (return 0))))
+            (if (== (ut-footnote t rows n) 1) (return 0)))
           (set n (node-at nodes n (nf-parent)))))
     (return 1)))
 
@@ -2113,8 +2221,18 @@
               (gn-name-intern (bytes-blob nv) nt 3 cnm cno)
               (set p n)))
           (set p (+ p 1))))
-    (gn-deferred style index nodes cnames ctext cdt cdx cdb cel pb ib pa ia pm
-                 im attrs cimg text pgen pimg dfr cnm cno gcx notes)
+    (let [^Cells quiet (new-cells)]
+      (comment "D1419: the `float: footnote` elements that are not notes.")
+      (set p 0)
+      (while (< p n)
+        (do (let [^I32 qe (cw-el-at cel p)]
+              (if (== (ut-footnote t rows qe) 1)
+                (if (== (gn-active-footnote nodes t rows qe) 0)
+                  (do (if (== (cells-len quiet) 0) (cells-fill quiet (node-count nodes) 0))
+                      (cells-set quiet qe 1)))))
+            (set p (+ p 1))))
+      (gn-deferred style index nodes cnames ctext cdt cdx cdb cel pb ib pa ia pm
+                   im attrs cimg text pgen pimg dfr cnm cno gcx notes quiet))
     (set p 0)
     (while (< p n)
       (do (fc-generate nodes attrs text pgen (cw-el-at cel p))
@@ -2126,7 +2244,7 @@
                                 ^Bytes cdt ^Cells cdx ^Cells cdb ^Cells ps
                                 ^Cells attrs ^Cells cimg ^:mut ^Cells text
                                 ^:mut ^Cells pgen ^:mut ^Cells pimg ^Cells gcx
-                                ^I32 el ^I32 slot ^I32 code ^I32 root]
+                                ^I32 el ^I32 slot ^I32 code ^I32 root ^I32 paged]
   (let [^Bytes value (new-bytes)
         ^Cells toks (new-cells)
         ^Cells cx (new-cells)
@@ -2158,6 +2276,12 @@
         (if (== pol 1) (set policy 1)) (if (== pol 2) (set policy 2))
         (if (== dis 3) (set note-display 1)) (if (== dis 4) (set note-display 2)))
       (cells-push text policy) (cells-push text note-display))
+    (comment "D1419: and the note's own increment of `footnote`, which a")
+    (comment "page-scoped number adds to its page's reset (`nome.pageref`).")
+    (let [^Bytes iv (new-bytes) ^Cells it (new-cells)]
+      (su-text style index nodes cnames ctext cdt cdx cdb el (prop-counter-increment) iv)
+      (css-tokenize it (bytes-blob iv))
+      (cells-push text (gn-footnote-amount (bytes-blob iv) it)))
     (node-put nodes pseudo (nf-parent) el)
     (su-pseudo-value style index nodes cnames ctext cdt cdx cdb ps code el
                      (prop-content) value)
@@ -2169,6 +2293,7 @@
     (cells-push cx (gx-erow gcx el))
     (cells-push cx 0)
     (cells-push cx root)
+    (cells-push cx paged)
     (let [^I32 first (gn-content-node nodes text attrs cimg pimg
                                       (bytes-blob value) (bytes-len value)
                                       toks (cells-len toks) el (prop-content)
@@ -2767,9 +2892,9 @@
                               ^Cells cmt ^Cells cdr ^Cells cpp ^Cells cor
                               ^Cells cwm ^Blob t ^:mut ^Cells rows ^Cells attrs
                               ^Cells cimg ^:mut ^Cells text ^:mut ^Cells pgen
-                              ^:mut ^Cells pimg ^:mut ^Cells gcx]
+                              ^:mut ^Cells pimg ^:mut ^Cells gcx ^Cells cpg]
   (let [^Cells pb (new-cells) ^Cells pa (new-cells) ^Cells pm (new-cells)
-        ^:mut ^I32 i 0 ^:mut ^I32 notes 0]
+        ^:mut ^I32 i 0 ^:mut ^I32 notes 0 ^:mut ^I32 paged 0]
     (cw-pseudo cel cmt cdr cdx cdb cpp cor cwm pb (ps-before))
     (cw-pseudo cel cmt cdr cdx cdb cpp cor cwm pa (ps-after))
     (cw-pseudo cel cmt cdr cdx cdb cpp cor cwm pm (ps-marker))
@@ -2790,6 +2915,7 @@
         (gn-first-lines style index nodes text t rows pfn pgen))
       (if (== any-notes 0)
         (return (cw-el-count cel))))
+    (set paged (gn-footnote-paged cpg cdx cdb cdt))
     (let [^Cells call (new-cells) ^Cells marker (new-cells)]
       (while (< i (cw-el-count cel))
         (do (let [^I32 el (cw-el-at cel i)]
@@ -2802,10 +2928,10 @@
                     (cw-pseudo-at cel cmt cdr cdx cdb cpp cor cwm marker (ps-footnote-marker) i)
                     (gn-footnote-pseudo style index nodes cnames ctext cdt cdx cdb
                                         call attrs cimg text pgen pimg gcx el
-                                        (pg-footnote-call) (ps-footnote-call) (cw-doc-el cel))
+                                        (pg-footnote-call) (ps-footnote-call) (cw-doc-el cel) paged)
                     (gn-footnote-pseudo style index nodes cnames ctext cdt cdx cdb
                                         marker attrs cimg text pgen pimg gcx el
-                                        (pg-footnote-marker) (ps-footnote-marker) (cw-doc-el cel))
+                                        (pg-footnote-marker) (ps-footnote-marker) (cw-doc-el cel) paged)
                     (set notes (+ notes 1)))))
             (set i (+ i 1))))
       (if (> notes 0)

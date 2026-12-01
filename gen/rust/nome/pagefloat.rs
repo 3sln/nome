@@ -249,7 +249,7 @@ pub fn pf_style_tag() -> i32 {
     return -1328001;
 }
 pub fn pf_style_stride() -> i32 {
-    return 5;
+    return 7;
 }
 pub fn pf_style_defer_last() -> i32 {
     return -1;

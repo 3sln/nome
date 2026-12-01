@@ -111,4 +111,64 @@ public static class Pagereftest {
         nome.Port.AssertEq(nome.Port.CellsAt(index, 6), 3, "unplaced box does not count");
         nome.Port.AssertEq(nome.Port.CellsAt(index, 9), 4, "no following box uses the final page");
     }
+    [Xunit.Fact]
+    public static void TestPageScopedFootnoteNumbersFollowTheCallsPages() {
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells records = nome.Port.NewCells();
+        nome.Port.Cells called = nome.Port.NewCells();
+        nome.Port.Cells resets = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        int i = 0;
+        Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        while (i < 4) {
+            Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+            i += 1;
+        }
+        i = 0;
+        while (i < 4) {
+            int anchor = Dom.NewNode(nodes, Dom.NkElement(), nome.Port.CellsLen(text), 4);
+            nome.Port.CellsPush(text, 0);
+            nome.Port.CellsPush(text, 0);
+            nome.Port.CellsPush(text, 0);
+            nome.Port.CellsPush(text, 0);
+            nome.Port.CellsPush(text, i + 1);
+            nome.Port.CellsPush(text, 0);
+            nome.Port.CellsPush(text, 0);
+            if (i == 3) {
+                nome.Port.CellsPush(text, 3);
+            } else {
+                nome.Port.CellsPush(text, 1);
+            }
+            Footnote.FnRecord(records, i + 1, anchor, 0, 0, 0);
+            i += 1;
+        }
+        // The document's numbers: 1, 2, 3 and 6 (the fourth adds 3).
+        nome.Port.CellsSet(records, (3 * Footnote.FnRecordStride()) + 6, 6);
+        nome.Port.CellsPush(called, 0);
+        nome.Port.CellsPush(called, 0);
+        nome.Port.CellsPush(called, 1);
+        nome.Port.CellsPush(called, 2);
+        nome.Port.CellsPush(resets, 0);
+        nome.Port.CellsPush(resets, 0);
+        nome.Port.CellsPush(resets, 1);
+        nome.Port.CellsPush(resets, 0);
+        nome.Port.CellsPush(resets, 1);
+        nome.Port.CellsPush(resets, 10);
+        Pageref.XpFootnoteValues(nodes, text, records, called, resets, @out);
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 1), 1, "page 0 has no reset: the document's 1");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 2), 2, "and 2");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 3), 1, "page 1 resets to 0: its first call is 1");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 4), 13, "page 2 resets to 10, and the note adds its own 3");
+        // Round 0 has no pages: the document's numbers throughout.
+        Pageref.XpFootnoteValues(nodes, text, records, nome.Port.NewCells(), resets, @out);
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 3), 3, "no pages, no reset");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 4), 6, "the document's 6");
+        // A deferred call on an earlier page is not renumbered by a
+        // later page's reset: the page is the call's, so with the third
+        // call still on page 0 it continues from 2.
+        nome.Port.CellsSet(called, 2, 0);
+        Pageref.XpFootnoteValues(nodes, text, records, called, resets, @out);
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 3), 3, "continues on the call's page");
+    }
 }

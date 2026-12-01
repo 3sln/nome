@@ -2653,6 +2653,9 @@ public final class Props {
     public static int propShapeImageThreshold() {
         return 417;
     }
+    public static int propFloatOffset() {
+        return 186;
+    }
     public static int propExtensionStart() {
         return 512;
     }

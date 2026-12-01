@@ -1254,7 +1254,7 @@ public final class Document {
         nome.Port.Cells out = nome.Port.newCells();
         nome.Generated.gnGenerate(style, styleIndex, nodes, cnames, ctext, cdt,
             cw[3], cw[4], cw[0], cw[1], cw[2], cw[5], cw[7], cw[6], utText, utRows,
-            attrs, cssImageTable(), text, out, pimg, gcx);
+            attrs, cssImageTable(), text, out, pimg, gcx, cw[8]==null?nome.Port.newCells():cw[8]);
         nome.Port.Cells keys = nome.Port.newCells();
         for (int i=0,n=nome.Generated.gnImageKeys(nodes,text,pimg,keys); i<n; i++) {
             int a=i*nome.Generated.gnImageKeyStride(), node=nome.Port.cellsAt(keys,a);

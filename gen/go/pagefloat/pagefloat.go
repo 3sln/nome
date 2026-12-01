@@ -302,7 +302,7 @@ func PfStyleTag() int32 {
 }
 
 func PfStyleStride() int32 {
-	return 5
+	return 7
 }
 
 func PfStyleDeferLast() int32 {

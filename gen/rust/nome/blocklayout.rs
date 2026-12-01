@@ -8595,6 +8595,30 @@ pub(crate) fn bl_pf_block_offset(model: &mut crate::port::Cells, r#box: i32, fra
     }
     return lu_add(lu_sub(frame, lu_add(offset, size)), margin);
 }
+pub(crate) fn bl_pf_offset(brk: &mut crate::port::Cells, base: i32, r#box: i32, room: i32, size: i32) -> i32 {
+    // css-page-floats 9: page floats are kept from `moving beyond the
+    // edges of the float reference`, so an offset never pushes a float
+    // that fits out of its reference: it is clamped to the room the
+    // float leaves (nought for one that does not fit, or an unbounded
+    // room), else a fresh fragmentainer could never host it either.
+    let fixed: i32 = bl_pf_style_at(brk, base, r#box, 5);
+    let pct: i32 = bl_pf_style_at(brk, base, r#box, 6);
+    let spare: i32 = room - size;
+    let mut offset: i32 = fixed;
+    if (room == lu_none()) || (spare <= 0) {
+        return 0;
+    }
+    if pct != 0 {
+        offset = lu_add(fixed, lu_scale(spare, pct, 6400));
+    }
+    if offset < 0 {
+        return 0;
+    }
+    if offset > spare {
+        return spare;
+    }
+    return offset;
+}
 pub(crate) fn bl_pf_plan(anchors: &mut crate::port::Cells, brk: &mut crate::port::Cells, tokens: &mut crate::port::Cells, base: i32, kind: i32, avail: i32, room: i32, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, mode: i32, dir: i32, mut owners: &mut crate::port::Cells, mut floats: &mut crate::port::Cells, mut reservations: &mut crate::port::Cells, mut positions: &mut crate::port::Cells, mut waits: &mut crate::port::Cells, force: i32) -> i32 {
     // B12: `waits` gets a box and its marker for each float an authored
     // `float-defer` keeps out of this frame (css-page-floats 5.1: its
@@ -8666,7 +8690,10 @@ pub(crate) fn bl_pf_plan(anchors: &mut crate::port::Cells, brk: &mut crate::port
                 crate::port::cells_push(floats, pf_defer_none());
                 crate::port::cells_push(floats, 0);
                 crate::port::cells_push(floats, size);
-                crate::port::cells_push(floats, 0);
+                // D1419: `float-offset` (css-page-floats 7), a length or a
+                // percentage of `(containing-block-height - float-height)`,
+                // the reference's room less the float's outer size.
+                crate::port::cells_push(floats, bl_pf_offset(brk, base, r#box, room, size));
                 crate::port::cells_drop(f, 0);
                 crate::port::cells_drop(l, 0);
                 crate::port::cells_drop(res, 0);

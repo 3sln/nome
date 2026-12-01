@@ -161,22 +161,79 @@ func flBindOwner(records *port.Cells, bound *port.Cells, heads *port.Cells, next
 	return 0
 }
 
-func FlBind(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, texts *port.Cells, runs *port.Cells, lines *port.Cells, records *port.Cells) int32 {
+func flAtomicOf(boxes *port.Cells, up *port.Cells, arow *port.Cells, b int32) int32 {
+	upV := up.V
+	arowV := arow.V
+	// D1419: the OUTERMOST atomic inline (a box `atomics` placed on a
+	// line) that holds box `b`, or -1. A call inside an inline-block,
+	// an inline-table or an inline flex or grid container is on the
+	// line that atomic sits on in the main flow, the line the fitter
+	// and the policies see -- not on a line of its own paragraph.
+	var at int32 = b
+	var found int32 = -1
+	for at >= 0 {
+		if at < int32(len(arowV)) {
+			if arowV[at] >= 0 {
+				found = at
+			}
+		}
+		at = upV[at]
+	}
+	return found
+}
+
+func flAtomicLine(lines *port.Cells, heights *port.Cells, para int32, y int32) int32 {
+	// The line of paragraph `para` a block offset `y` falls on.
+	var count int32 = blocklayout.BlLineCount(lines, para)
+	var first int32 = blocklayout.BlLineFirst(lines, para)
+	var line int32 = 0
+	var top int32 = 0
+	for line < count {
+		top += blocklayout.BlLineHeightAt(heights, first, line)
+		if top > y {
+			return line
+		}
+		line += 1
+	}
+	if count > 0 {
+		return count - 1
+	}
+	return 0
+}
+
+func FlBind(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, texts *port.Cells, runs *port.Cells, lines *port.Cells, heights *port.Cells, atomics *port.Cells, records *port.Cells) int32 {
 	runsV := runs.V
+	atomicsV := atomics.V
 	var n int32 = footnote.FnRecordCount(records)
 	var nb int32 = boxtree.BxCount(boxes)
 	var up *port.Cells = port.NewCells()
 	var heads *port.Cells = port.NewCells()
 	var next *port.Cells = port.NewCells()
 	var bound *port.Cells = port.NewCells()
+	var arow *port.Cells = port.NewCells()
 	var b int32 = 0
 	var i int32 = 0
+	var any int32 = 0
 	if n == 0 {
 		return 0
 	}
 	textfaces.TfBoxParents(boxes, kids, up)
 	flIndex(records, 2, dom.NodeCount(nodes), heads, next)
 	port.CellsFill(bound, n, 0)
+	// `atomics`: six cells an atomic -- its box, its paragraph, x, y,
+	// width, height (`pa-place-atomics`).
+	var ar int32 = 0
+	for (ar + 5) < int32(len(atomicsV)) {
+		var ab int32 = atomicsV[ar]
+		if (ab >= 0) && (ab < nb) {
+			if any == 0 {
+				port.CellsFill(arow, nb, -1)
+				any = 1
+			}
+			port.CellsSet(arow, ab, ar)
+		}
+		ar += 6
+	}
 	for b < nb {
 		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
 		var at int32 = dlbuild.TxRunsAt(texts, b)
@@ -185,7 +242,17 @@ func FlBind(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, texts *port.
 		if (el >= 0) && (at >= 0) {
 			for line < count {
 				if runsV[at] > 0 {
-					flBindOwner(records, bound, heads, next, nodes, el, dlbuild.TxOwner(texts, b), line)
+					var para int32 = dlbuild.TxOwner(texts, b)
+					var on int32 = line
+					if any == 1 {
+						var atom int32 = flAtomicOf(boxes, up, arow, b)
+						if atom >= 0 {
+							var r int32 = port.CellsAt(arow, atom)
+							para = atomicsV[r+1]
+							on = flAtomicLine(lines, heights, para, atomicsV[r+3])
+						}
+					}
+					flBindOwner(records, bound, heads, next, nodes, el, para, on)
 					line = count
 				} else {
 					at += 1
@@ -691,11 +758,12 @@ func flProgressCarry(boxes *port.Cells, model *port.Cells, extents *port.Cells, 
 	return 0
 }
 
-func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *port.Cells, state *port.Cells, boxes *port.Cells, kids *port.Cells, nodes *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, sizes *port.Cells, cuts *port.Cells, texts *port.Cells, runs *port.Cells, records *port.Cells, noteout *port.Cells, arects *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, t []byte, rows *port.Cells, attrs *port.Cells, text *port.Cells, wmd *port.Cells, imgs *port.Cells, pgen *port.Cells, pimg *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, footer *port.Cells, flinks *port.Cells, fanchors *port.Cells, funi *port.Cells, raw *port.Cells, pcache *port.Cells, ptext []byte, pnames *port.Cells, pused *port.Cells, pframes *port.Cells, pbudget *port.Cells, gridcols *port.Cells, trackIntr *port.Cells, tracks int32, tables int32, insets *port.Cells, firstName int32, forceReflow int32, rel int32, font int32, vw int32, vh int32, prog int32, root int32, width int32, room int32, mode int32, dir int32) int32 {
+func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *port.Cells, state *port.Cells, boxes *port.Cells, kids *port.Cells, nodes *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, sizes *port.Cells, cuts *port.Cells, texts *port.Cells, runs *port.Cells, records *port.Cells, noteout *port.Cells, arects *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, t []byte, rows *port.Cells, attrs *port.Cells, text *port.Cells, wmd *port.Cells, imgs *port.Cells, pgen *port.Cells, pimg *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, footer *port.Cells, flinks *port.Cells, fanchors *port.Cells, funi *port.Cells, raw *port.Cells, pcache *port.Cells, ptext []byte, pnames *port.Cells, pused *port.Cells, pframes *port.Cells, pbudget *port.Cells, gridcols *port.Cells, trackIntr *port.Cells, tracks int32, tables int32, insets *port.Cells, firstName int32, forceReflow int32, rel int32, font int32, vw int32, vh int32, prog int32, root int32, width int32, room int32, mode int32, dir int32, atomics *port.Cells, fcalled *port.Cells) int32 {
 	cutsV := cuts.V
 	port.CellsDrop(frags, 0)
 	port.CellsDrop(links, 0)
 	port.CellsDrop(pagefrags, 0)
+	port.CellsDrop(fcalled, 0)
 	port.CellsDrop(noteout, 0)
 	port.CellsDrop(arects, 0)
 	port.CellsDrop(sizes, 0)
@@ -705,7 +773,7 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 	port.CellsDrop(flinks, 0)
 	port.CellsDrop(fanchors, 0)
 	port.CellsDrop(funi, 0)
-	FlBind(boxes, kids, nodes, texts, runs, lines, records)
+	FlBind(boxes, kids, nodes, texts, runs, lines, heights, atomics, records)
 	var called *port.Cells = port.NewCells()
 	var tokens *port.Cells = port.NewCells()
 	var ntokens *port.Cells = port.NewCells()
@@ -1053,6 +1121,12 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 				flowpage.FgFrame(pcache, nextName, blank, prog, pframes)
 			}
 		}
+	}
+	// D1419: the page each record's call was accepted on.
+	var ci int32 = 0
+	for ci < n {
+		port.CellsPush(fcalled, port.CellsAt(called, ci))
+		ci += 1
 	}
 	round.RdTokenPages(frags, links, pagefrags, pages)
 	round.RdOutPages(frags, links, noteout, pages)

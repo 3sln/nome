@@ -8574,6 +8574,30 @@ public static class Blocklayout {
         }
         return Lu.LuAdd(Lu.LuSub(frame, Lu.LuAdd(offset, size)), margin);
     }
+    internal static int BlPfOffset(nome.Port.Cells brk, int @base, int box, int room, int size) {
+        // css-page-floats 9: page floats are kept from `moving beyond the
+        // edges of the float reference`, so an offset never pushes a float
+        // that fits out of its reference: it is clamped to the room the
+        // float leaves (nought for one that does not fit, or an unbounded
+        // room), else a fresh fragmentainer could never host it either.
+        int @fixed = BlPfStyleAt(brk, @base, box, 5);
+        int pct = BlPfStyleAt(brk, @base, box, 6);
+        int spare = room - size;
+        int offset = @fixed;
+        if ((room == Lu.LuNone()) || (spare <= 0)) {
+            return 0;
+        }
+        if (pct != 0) {
+            offset = Lu.LuAdd(@fixed, Lu.LuScale(spare, pct, 6400));
+        }
+        if (offset < 0) {
+            return 0;
+        }
+        if (offset > spare) {
+            return spare;
+        }
+        return offset;
+    }
     internal static int BlPfPlan(nome.Port.Cells anchors, nome.Port.Cells brk, nome.Port.Cells tokens, int @base, int kind, int avail, int room, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, int mode, int dir, nome.Port.Cells owners, nome.Port.Cells floats, nome.Port.Cells reservations, nome.Port.Cells positions, nome.Port.Cells waits, int force) {
         // B12: `waits` gets a box and its marker for each float an authored
         // `float-defer` keeps out of this frame (css-page-floats 5.1: its
@@ -8645,7 +8669,10 @@ public static class Blocklayout {
                     nome.Port.CellsPush(floats, Pagefloat.PfDeferNone());
                     nome.Port.CellsPush(floats, 0);
                     nome.Port.CellsPush(floats, size);
-                    nome.Port.CellsPush(floats, 0);
+                    // D1419: `float-offset` (css-page-floats 7), a length or a
+                    // percentage of `(containing-block-height - float-height)`,
+                    // the reference's room less the float's outer size.
+                    nome.Port.CellsPush(floats, BlPfOffset(brk, @base, box, room, size));
                     nome.Port.CellsDrop(f, 0);
                     nome.Port.CellsDrop(l, 0);
                     nome.Port.CellsDrop(res, 0);

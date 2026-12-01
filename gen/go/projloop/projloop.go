@@ -29,6 +29,7 @@ import (
 	"nome/margin"
 	"nome/modelmeta"
 	"nome/pagectx"
+	"nome/pagefloat"
 	"nome/pageref"
 	"nome/pagesize"
 	"nome/pdfdl"
@@ -407,6 +408,31 @@ func PjUseViewport(vp *port.Cells, geo *port.Cells, mode int32) int32 {
 	var area *port.Cells = port.NewCells()
 	PjFirstArea(geo, mode, area)
 	return cssvalues.VpSet(vp, 0, port.CellsAt(area, 0), port.CellsAt(area, 1))
+}
+
+func pjFloatOffsets(boxes *port.Cells, nodes *port.Cells, style *port.Cells, sindex *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, sizes *port.Cells, root int32, vw int32, vh int32, brk *port.Cells, base int32, found int32) int32 {
+	brkV := brk.V
+	// P4.10 (D1419): each page float's computed `float-offset`
+	// (css-page-floats 7) into its style row (`lb-float-offset`).
+	if found == 0 {
+		return 0
+	}
+	var v *port.Bytes = port.NewBytes()
+	var box int32 = 0
+	var read int32 = 0
+	for box < boxtree.BxCount(boxes) {
+		if brkV[base+(box*pagefloat.PfStyleStride())] != 0 {
+			var el int32 = boxtree.BxAt(boxes, box, boxtree.BfEl())
+			if el >= 0 {
+				substitute.SuText(style, sindex, nodes, cnames, ctext, cdt, cdx, cdb, el, props.PropFloatOffset(), v)
+				if port.BytesLen(v) > 0 {
+					read += layoutbreak.LbFloatOffset(port.BytesBlob(v), 0, port.BytesLen(v), usedlen.UlFontSize(sizes, el, root), root, vw, vh, brk, base, box)
+				}
+			}
+		}
+		box += 1
+	}
+	return read
 }
 
 func PjFlow(notes *port.Cells, style *port.Cells) int32 {
@@ -974,6 +1000,9 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	var intrParents *port.Cells = port.NewCells()
 	var intrDirty *port.Cells = port.NewCells()
 	var xchanged int32 = 0
+	var fcalled *port.Cells = port.NewCells()
+	var fvals *port.Cells = port.NewCells()
+	var fresets *port.Cells = port.NewCells()
 	var relem int32 = -1
 	var width int32 = 0
 	var rounds int32 = 0
@@ -1026,7 +1055,8 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	if pageref.XpBeginIndexed(nodes, text, boxes, xsave, xfirst) > 0 {
 		pageref.XpPrepare(boxes, kids, nodes, attrs, text, xsave, relem, gcx, xfirst, xup, xplan, port.NewCells())
 		margin.MgPageCounters(cpg, cdt, cdx, cdb, 1, round.RdProjectionProgression(brk, broot, mode, dir), xpgc)
-		pageref.XpApplyPlan(boxes, kids, nodes, text, xsave, xplan, xup, port.NewCells(), xpgc, 1, tdirty, port.NewCells(), gcx)
+		pageref.XpFootnoteValues(nodes, text, notes, fcalled, fresets, fvals)
+		pageref.XpApplyPlan(boxes, kids, nodes, text, xsave, xplan, xup, port.NewCells(), xpgc, 1, tdirty, port.NewCells(), gcx, fvals)
 	}
 	// AND AN INLINE-BLOCK'S PERCENTAGE HEIGHT (D1220), which the
 	// text pass reads to measure its line.
@@ -1127,8 +1157,10 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	// AND EVERY PERCENTAGE HEIGHT against a definite containing
 	// block's (D883), after the text pass's percentage paddings.
 	blocklayout.BmResolveBlocks(model, facts, boxes, kids, broot, firstRoom)
+	var pfBase int32 = port.CellsLen(brk) + 2
 	var pageFloats int32 = layoutbreak.LbPageFloats(boxes, nodes, t, rows, sizes, root, vw, vh, brk)
 	var captionPages int32 = layoutbreak.LbCaptionPages(boxes, kids, t, rows, brk)
+	pjFloatOffsets(boxes, nodes, style, sindex, cnames, ctext, cdt, cdx, cdb, sizes, root, vw, vh, brk, pfBase, pageFloats)
 	if (flow == 0) && ((pageFloats == 0) && (captionPages == 0)) {
 		sectionRoot = round.RdSegmentPlan(boxes, kids, facts, model, brk, lines, broot, sectionPath, sectionStarts, sectionOwner)
 	}
@@ -1141,7 +1173,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		// ROOM, the token it gives back, and again.
 		if flow == 1 {
 			var noteProg int32 = round.RdProjectionProgression(brk, broot, mode, dir)
-			footflow.FlRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, cuts, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, footer, flinks, fanchors, funi, praw, pcache, port.BytesBlob(ptext), pnames, pused, pframes, pbudget, gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, noteProg, broot, inline, nextRoom, mode, dir)
+			footflow.FlRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, cuts, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, footer, flinks, fanchors, funi, praw, pcache, port.BytesBlob(ptext), pnames, pused, pframes, pbudget, gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, noteProg, broot, inline, nextRoom, mode, dir, atomics, fcalled)
 		} else if sectionRoot >= 0 {
 			round.RdPrintedFragsReusing(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, nextRoom, mode, dir, sectionRoot, sectionPath, sectionStarts, sectionDirty, sectionRecords, priorSections, priorFrags, priorLinks, priorResults, priorRoots, layoutWork)
 			round.RdTokenPages(frags, links, pagefrags, pages)
@@ -1170,7 +1202,11 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		if pageref.XpCount(xsave) > 0 {
 			footpayload.FpdFrameView(geo, pframes, pview)
 			margin.MgPageCountersFrames(cpg, cdt, cdx, cdb, pview, port.CellsLen(pagefrags), round.RdProjectionProgression(brk, broot, mode, dir), xpgc)
-			xchanged = pageref.XpApplyPlan(boxes, kids, nodes, text, xsave, xplan, xup, state, xpgc, port.CellsLen(pagefrags), tdirty, fanchors, gcx)
+			if footnote.FnRecordCount(notes) > 0 {
+				margin.MgFootnoteResets(cpg, cdt, cdx, cdb, pview, port.CellsLen(pagefrags), round.RdProjectionProgression(brk, broot, mode, dir), fresets)
+				pageref.XpFootnoteValues(nodes, text, notes, fcalled, fresets, fvals)
+			}
+			xchanged = pageref.XpApplyPlan(boxes, kids, nodes, text, xsave, xplan, xup, state, xpgc, port.CellsLen(pagefrags), tdirty, fanchors, gcx, fvals)
 		}
 		if width == 0 {
 			width = port.CellsLen(state)

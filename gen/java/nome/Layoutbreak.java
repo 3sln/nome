@@ -133,6 +133,30 @@ public final class Layoutbreak {
         }
         return 1;
     }
+    public static int lbFloatOffset(byte[] t, int from, int to, int em, int root, int vw, int vh, nome.Port.Cells brk, int base, int box) {
+        // P4.10 (D1419): a computed `float-offset` (css-page-floats 7, a
+        // `<length-percentage>`) into a page float's style cells 5 and 6:
+        // its length in LU and its percentage in 64ths of one
+        // (`abs-length-split`), which `bl-pf-plan` takes of
+        // `(containing-block-height - float-height)` once the float is
+        // measured. `base` is where `lb-page-floats` began its table.
+        // Answers whether it read one.
+        int at = base + (box * Pagefloat.pfStyleStride());
+        nome.Port.Cells toks = nome.Port.newCells();
+        nome.Port.Cells prog = nome.Port.newCells();
+        nome.Port.Cells ops = nome.Port.newCells();
+        nome.Port.Cells stack = nome.Port.newCells();
+        nome.Port.Cells ctx = nome.Port.newCells();
+        nome.Port.Cells split = nome.Port.newCells();
+        Csstokens.cssTokenizeRange(toks, t, from, to);
+        Cssvalues.ctxFill(ctx, em, root, 0, 0, 0, 0, vw, vh, 0);
+        if (Cssvalues.absLengthSplit(prog, ops, stack, ctx, t, toks, 0, nome.Port.cellsLen(toks), split) == 0) {
+            return 0;
+        }
+        nome.Port.cellsSet(brk, at + 6, nome.Port.cellsAt(split, 0));
+        nome.Port.cellsSet(brk, at + 5, nome.Port.cellsAt(split, 1));
+        return 1;
+    }
     public static int lbPageFloats(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, int root, int vw, int vh, nome.Port.Cells brk) {
         if (Usedtext.utSparseCount(rows, Usedtext.usFloatReference()) == 0) {
             return 0;

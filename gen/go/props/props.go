@@ -2107,6 +2107,10 @@ func PropShapeImageThreshold() int32 {
 	return 417
 }
 
+func PropFloatOffset() int32 {
+	return 186
+}
+
 func PropExtensionStart() int32 {
 	return 512
 }

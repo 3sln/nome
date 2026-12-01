@@ -76,7 +76,7 @@
                                    us-display us-text-align us-vertical-align
                                    us-position us-float us-string-set
                                    us-background-color us-background-position us-border-top-color]]
-            [nome.usedtext :refer [ut-bg-repeat-half]]
+            [nome.usedtext :refer [ut-bg-repeat-half ut-footnote]]
             [nome.valuelist :refer [vl-item]]
             [nome.kwtable :refer [kw-index kwt-bg-attachment]]
             [nome.substitute :refer [su-initial-text]]
@@ -200,7 +200,7 @@
   (comment "`center`, 7 `middle`, 8 `top`, 9 `bottom`, 10 `block`, 11")
   (comment "`page`, 12 `pages`, 13 `none`, 14 `element`, 15 `first`, 16")
   (comment "`start`, 17 `last`, 18 `first-except`, 19 `content`, 20")
-  (comment "`string`. kin has no string")
+  (comment "`string`, 21 `footnote`. kin has no string")
   (comment "literal, so the words are their bytes.")
   (if (< i 0)
     (return -1))
@@ -386,6 +386,17 @@
       (if (== i 4) (return 110))
       (if (== i 5) (return 103))
       (return -1)))
+  (if (== w 21)
+    (do
+      (if (== i 0) (return 102))
+      (if (== i 1) (return 111))
+      (if (== i 2) (return 111))
+      (if (== i 3) (return 116))
+      (if (== i 4) (return 110))
+      (if (== i 5) (return 111))
+      (if (== i 6) (return 116))
+      (if (== i 7) (return 101))
+      (return -1)))
   (return -1))
 
 (defn ^I32 mg-push-word [^:mut ^Bytes out ^I32 w]
@@ -492,8 +503,8 @@
       (return (- 0 v)))
     (return v)))
 
-(defn ^:pub ^I32 mg-page-amount [^Blob b ^Cells toks ^I32 dflt
-                                 ^:mut ^Cells out]
+(defn ^:pub ^I32 mg-counter-amount [^Blob b ^Cells toks ^I32 word ^I32 dflt
+                                    ^:mut ^Cells out]
   (comment "A `counter-reset` or `counter-increment` value's word about the")
   (comment "`page` counter: `out` gets whether it names `page` and the")
   (comment "integer after it, `dflt` when none follows. The last mention")
@@ -505,7 +516,7 @@
         ^:mut ^I32 j (mg-skip toks 0 n)]
     (while (< j n)
       (do (if (== (cells-at toks j) (ct-ident))
-            (if (== (mg-token-is b toks j 11 0) 1)
+            (if (== (mg-token-is b toks j word 0) 1)
               (let [^I32 nx (mg-skip toks (+ j 3) n)]
                 (cells-set out 0 1)
                 (cells-set out 1 dflt)
@@ -514,6 +525,10 @@
                     (cells-set out 1 (mg-int-at b toks nx)))))))
           (set j (mg-skip toks (+ j 3) n))))
     (return (cells-at out 0))))
+
+(defn ^:pub ^I32 mg-page-amount [^Blob b ^Cells toks ^I32 dflt
+                                 ^:mut ^Cells out]
+  (return (mg-counter-amount b toks 11 dflt out)))
 
 (defn ^I32 mg-page-counters-core [^Cells cpg ^Bytes cdt ^Cells cdx
                                    ^Cells cdb ^I32 pages ^I32 prog
@@ -556,6 +571,26 @@
 (defn ^:pub ^I32 mg-page-counters-frames [^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb
                                           ^Cells geo ^I32 pages ^I32 prog ^:mut ^Cells out]
   (return (mg-page-counters-core cpg cdt cdx cdb pages prog out geo)))
+
+;; P6.3 (D1419): css-gcpm-3 2.5.2's `@page { counter-reset: footnote }`.
+(defn ^:pub ^I32 mg-footnote-resets [^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb
+                                     ^Cells geo ^I32 pages ^I32 prog ^:mut ^Cells out]
+  (comment "Two cells a page: whether its page context's winning")
+  (comment "`counter-reset` names `footnote`, and the value it resets to.")
+  (cells-drop out 0)
+  (let [^Cells cand (new-cells) ^Bytes v (new-bytes) ^Cells toks (new-cells)
+        ^Cells got (new-cells) ^:mut ^I32 p 0]
+    (while (< p pages)
+      (do (mg-frame-cands cpg geo p (mg-context p prog) cand)
+          (if (== (mg-text cand (prop-counter-reset) cdt cdx cdb v) 1)
+            (do (cells-drop toks 0)
+                (css-tokenize toks (bytes-blob v))
+                (mg-counter-amount (bytes-blob v) toks 21 0 got)
+                (cells-push out (cells-at got 0))
+                (cells-push out (cells-at got 1)))
+            (do (cells-push out 0) (cells-push out 0)))
+          (set p (+ p 1))))
+    (return pages)))
 
 
 ;; ---------------------------------------------------- the running elements
@@ -1333,7 +1368,11 @@
   (let [^:mut ^I32 s 0]
     (while (< s (ut-slot-count))
       (let [^I32 i (ut-at rows orig s)]
-        (if (or (< i 0) (== s (us-position)))
+        (comment "D1419: and a `float: footnote` copy's `float`: a note in a")
+        (comment "running element stays in place (SPEC 2.2), an ordinary")
+        (comment "inline in every margin box that copies it.")
+        (if (or (or (< i 0) (== s (us-position)))
+                (and (== s (us-float)) (== (ut-footnote t rows orig) 1)))
           (mg-row-initial mrows mt icache s c)
           (let [^I32 at (bytes-len mt)
                 ^I32 from (cells-at rows i)
