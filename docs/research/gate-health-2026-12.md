@@ -1,0 +1,244 @@
+# Gate health sweep, 2026-12 (D1423)
+
+Why: three gates sat silently red on main in one week (`bb settings` since D1408, `bb research-index`, `bb tableends` since D1353) because no worker's targeted gate list reached them. This is the whole-registry run on tree 1e684055.
+
+Method. All 212 `:task`s in bb.edn were classified. Skipped as meta or generators or reports (not checks): `gates`, `scores` (meta, runs every gate), `emit`, `version`, `package`, `publish`, `release-notes`, `release-ops`, `release-verify`, `release-policy`, `ci` (writers or release actions), `bench`, `throwcost`, `bench-tasks`, `bench-doc`, `fuzz-native`, `chromediff` (measure, exit 0 whatever the number), `acceptance` (live Chrome differential, not in gates), and seven research recorders that need frozen `--drivers`/`--output` (listed in the table, exit 2 without them). Everything else (176 local invocations, `driverdocs` twice, 12 remote) ran once with `NOME_REQUIRE_TOOLS=1`: local at 2-way parallelism under `kin/scripts/cap 1200`, the twelve heavy gates (`engine unit limits driver check harnesses wpt identity repeat reftest fuzz-replay acceptance-check`) on GitHub Linux via `kin/scripts/remote-gates` (run 46732419296). Green = exit 0 and no `FAIL` line; every rc-0 output was also grepped for `FAIL`.
+
+## Result
+
+Gates run: 188 (176 local + 12 remote; `engine` and `fuzz-replay` also local). First-pass red: 7. After this commit all are green.
+
+| cause | gates |
+|---|---|
+| stale oracle/pin, fixed | `fuzz-replay` (D1358 and D1383 changed probe answers), `svgprofile` (D1300 wrote PDF/A-1) |
+| gate-infrastructure break, fixed | `go-context` (test used `sync.Map.Range` on a map D1393 made an atomic pointer) |
+| environment gap on a fresh worktree | `package-check`, `docs --check` (need the gitignored `.cache/release-tools` Maven; green once linked) |
+| harness race from 2-way parallelism, green alone (`settings`'s wasm leg since fixed by D1422) | `mathml`, `settings` |
+| real engine bug | none found |
+
+`bb settings`, `bb research-index` and `bb tableends` were already green on 1e684055.
+
+## What was wrong and what changed
+
+1. `go-context` (broken for the whole life of D1393): `test/contexts/context_test.go` called `executionFrames.Range`, but D1393 (B21) replaced the `sync.Map` with `atomic.Pointer[map[uint64]*executionFrame]` for speed (comment at host/go/port/port.go:375). The package failed to compile. Fix: the test now ranges over the loaded map. Same assertion (no retained thread frame).
+2. `svgprofile`: the `opaque` row expected PDF/A-1 to be refused with `CIDSet inventory`. D1300 ("PDF/A-1 IS WRITTEN") made that render succeed. Evidence: `git log -S"CIDSet inventory"` lands on bb9b6819 (D1300). The row now asserts what is true: four hosts render identical bytes under part 1 with rc 0. The transparency and pattern refusals are unchanged.
+3. `fuzz-replay`: oracle in test/fuzz/corpus.json re-recorded with the gate's own `--record` (host agreement across Go, Rust, Java and C# asserted by the recorder). Ten answers moved. Provenance by Go-only probe bisect: CFF empty and valid seeds, D1383 (94fc8ea2: `cz-open` grew three Font DICT slots, and the probe digests the state cells); GPOS arabic seed, first changed by D1358 (1afdbccd, Indic shaper and flag-matching lookups). GSUB/GPOS nested-seq crashers, the SVG seed and the three Render crashers moved in the same window (shaping and render output changed by those intentional D rows) and were re-recorded on host agreement, not individually bisected. Honest limit: this is the weakest of the three fixes, because a changed digest can hide a regression; the next worker who touches shaping should treat these ten hashes as fresh baselines.
+
+Why nothing saw it: none of these three gates is reached by a kin change in the usual set (engine, unit, limits, identity, driver, check, harnesses); `fuzz-replay` and `go-context` are only reached by a fonts/shaping/port change, and the D1358, D1383 and D1393 workers did not run them.
+
+## Environment notes
+
+- A worktree has no `.cache/release-tools` (Maven for `bb package`); link or copy the main checkout's. `package-check` and `docs --check` fail with a FileNotFoundError until then.
+- Under `NOME_REQUIRE_TOOLS=1` the following still print SKIP and pass: `cli` (catalogue regeneration needs `.cache/resources-catalogue`; `tools/resources_catalogue.py` fills it) and `hyphen` (the regional packs are not built; `tools/resource_packs.py build` fetches them). Not failures, but they are unexercised legs on a clean tree.
+- Remote engine prints 11 SKIP (no veraPDF/Mustang on the runner); local engine has 0.
+- `bb settings` (wasm leg) lost `$TMPDIR/nome-wasm` to a concurrent `bb wasm`; D1422 (landed on main while this sweep ran) gives each capi/wasm/pod run its own build directory, so that one is fixed. `bb mathml`'s `kin/scripts/driver build` failure under 2-way parallelism (shared `.cache/driver`) is not fixed; run driver-building gates one at a time.
+- Timing: local sweeps are slow on the always-loaded machine; slowest local: docs --check 733 s, settings 436 s, hyphen 414 s, mathml 381 s, embedders 366 s, fuzz 339 s, fuzz-replay 779 s, package-check 618 s.
+
+## Which gate covers what (for briefs)
+
+- Fonts and shaping (kin/cff, cffsubset, gpos, gsub, shaping, bidi): add `fuzz-replay`, `cff`, `cffsubset`, `shape`, `shaping`, `fonts`, `fontsubset`, `pdffont`.
+- Execution context or limits in `host/go/port`: `go-context`.
+- PDF profile (PDF/A, UA, transparency, tagging): `svgprofile`, `svgmask`, `conform`, `conformsweep`, `softmask`.
+- Settings or CLI/binding surface: `settings` (slow, builds wasm), `cli`, `wasm`, `capi`, `pod`, `embedders`.
+- Packaging and docs: `package-check`, `docs --check` (need the Maven cache), `release-check`, `api-diff`.
+- Heavy and remote-safe: engine unit limits driver check harnesses wpt identity repeat reftest fuzz-replay acceptance-check.
+
+## Every gate
+
+| gate | class | result | wall | note |
+|---|---|---|---|---|
+| `bb absolute` | gate | green | 25 s |  |
+| `bb acceptance-check` | gate | green | 404 s (GitHub Linux) | remote run 46732419296 |
+| `bb annot` | gate | green | 4 s |  |
+| `bb api-diff` | gate | green | 0 s |  |
+| `bb arena-check` | gate | green | 194 s |  |
+| `bb automin` | gate | green | 1 s |  |
+| `bb background` | gate | green | 1 s |  |
+| `bb bidi` | gate | green | 8 s |  |
+| `bb blend` | gate | green | 3 s |  |
+| `bb blur` | gate | green | 1 s |  |
+| `bb border` | gate | green | 2 s |  |
+| `bb borderimage` | gate | green | 18 s |  |
+| `bb boxtree` | gate | green | 24 s |  |
+| `bb breakprop` | gate | green | 2 s |  |
+| `bb brotli` | gate | green | 2 s |  |
+| `bb capi` | gate | green | 132 s |  |
+| `bb cascade` | gate | green | 19 s |  |
+| `bb cff` | gate | green | 2 s |  |
+| `bb cffsubset` | gate | green | 2 s |  |
+| `bb check` | gate | green | 377 s (GitHub Linux) | remote run 46732419296 |
+| `bb cjknum` | gate | green | 2 s |  |
+| `bb cli` | gate | green | 111 s |  |
+| `bb clip` | gate | green | 2 s |  |
+| `bb cms` | gate | green | 2 s |  |
+| `bb color` | gate | green | 2 s |  |
+| `bb computed` | gate | green | 13 s |  |
+| `bb conform` | gate | green | 1 s |  |
+| `bb conformsweep` | gate | green | 93 s |  |
+| `bb contentlist` | gate | green | 1 s |  |
+| `bb convert` | gate | green | 3 s |  |
+| `bb counters` | gate | green | 3 s |  |
+| `bb counterstyle` | gate | green | 3 s |  |
+| `bb csdefs` | gate | green | 1 s |  |
+| `bb cssbreak-proof` | recorder | not run | - | exits 2: requires `--drivers`/`--output` (frozen drivers); excluded from `bb gates` and `ci/gate-map.edn` manual-research |
+| `bb cssgradient` | gate | green | 16 s |  |
+| `bb cssparse` | gate | green | 2 s |  |
+| `bb csstokens` | gate | green | 2 s |  |
+| `bb cxtable` | gate | green | 1 s |  |
+| `bb dataurl` | gate | green | 1 s |  |
+| `bb deflate` | gate | green | 3 s |  |
+| `bb dest` | gate | green | 2 s |  |
+| `bb docs --check` | gate | red then green | 733 s | first run: its `bb package` leg hit the same missing Maven cache; green 733 s with it |
+| `bb drift` | gate | green | 148 s |  |
+| `bb driver` | gate | green | 493 s (GitHub Linux) | remote run 46732419296 |
+| `bb driverboxtree` | gate | green | 102 s |  |
+| `bb driverdocs cascade` | gate | green | 21 s |  |
+| `bb driverdocs computed` | gate | green | 11 s |  |
+| `bb driverrows` | gate | green | 180 s |  |
+| `bb driverua` | gate | green | 4 s |  |
+| `bb earlybreak` | gate | green | 2 s |  |
+| `bb embedders` | gate | green | 366 s |  |
+| `bb engine` | gate | green | 388 s (GitHub Linux) | remote run 46732419296; engine also green locally with NOME_REQUIRE_TOOLS=1 (269 s, 0 SKIP) |
+| `bb ethiopic` | gate | green | 2 s |  |
+| `bb exclusion` | gate | green | 40 s |  |
+| `bb extension` | gate | green | 1 s |  |
+| `bb filter` | gate | green | 2 s |  |
+| `bb firstletter` | gate | green | 2 s |  |
+| `bb flexcross` | gate | green | 2 s |  |
+| `bb flexline` | gate | green | 2 s |  |
+| `bb flexmain` | gate | green | 2 s |  |
+| `bb floats` | gate | green | 2 s |  |
+| `bb fontface` | gate | green | 5 s |  |
+| `bb fontfeatures-proof` | recorder | not run | - | exits 2: requires `--drivers`/`--output` (frozen drivers); excluded from `bb gates` and `ci/gate-map.edn` manual-research |
+| `bb fontmatch` | gate | green | 10 s |  |
+| `bb fontpick` | gate | green | 9 s |  |
+| `bb fontrun` | gate | green | 8 s |  |
+| `bb fonts` | gate | green | 28 s |  |
+| `bb fontsubset` | gate | green | 1 s |  |
+| `bb footnote` | gate | green | 2 s |  |
+| `bb formprint-baseline` | recorder | not run | - | exits 2: requires `--drivers`/`--output` (frozen drivers); excluded from `bb gates` and `ci/gate-map.edn` manual-research |
+| `bb formprint-proof` | recorder | not run | - | exits 2: requires `--drivers`/`--output` (frozen drivers); excluded from `bb gates` and `ci/gate-map.edn` manual-research |
+| `bb fragassert` | gate | green | 40 s |  |
+| `bb fragmentainer` | gate | green | 1 s |  |
+| `bb fuzz` | gate | green | 339 s |  |
+| `bb fuzz-replay` | gate | red then green after fix | 558 s remote (red), 198 s local (red) | STALE ORACLE, re-recorded (see below) |
+| `bb gamut` | gate | green | 10 s |  |
+| `bb gen kin/hello.kin` | gate | green | 1 s |  |
+| `bb gif` | gate | green | 2 s |  |
+| `bb glyphpath` | gate | green | 2 s |  |
+| `bb go-context` | gate | red then green | 95 s | GATE INFRA, fixed (see below) |
+| `bb gradient` | gate | green | 1 s |  |
+| `bb gridgap` | gate | green | 1 s |  |
+| `bb gridline` | gate | green | 3 s |  |
+| `bb gridplace` | gate | green | 2 s |  |
+| `bb gridtrack` | gate | green | 2 s |  |
+| `bb harnesses` | gate | green | 477 s (GitHub Linux) | remote run 46732419296 |
+| `bb hosts` | gate | green | 4 s |  |
+| `bb hyphen` | gate | green | 414 s |  |
+| `bb icc` | gate | green | 2 s |  |
+| `bb identity` | gate | green | 473 s (GitHub Linux) | remote run 46732419296 |
+| `bb idna` | gate | green | 1 s |  |
+| `bb imagerender-proof` | recorder | not run | - | exits 2: requires `--drivers`/`--output` (frozen drivers); excluded from `bb gates` and `ci/gate-map.edn` manual-research |
+| `bb imageset` | gate | green | 9 s |  |
+| `bb impose` | gate | green | 4 s |  |
+| `bb inflate` | gate | green | 1 s |  |
+| `bb inlinebox` | gate | green | 9 s |  |
+| `bb jp2` | gate | green | 3 s |  |
+| `bb jpeg` | gate | green | 1 s |  |
+| `bb leader` | gate | green | 2 s |  |
+| `bb lengths` | gate | green | 3 s |  |
+| `bb limits` | gate | green | 581 s (GitHub Linux) | remote run 46732419296 |
+| `bb limits-table --check` | gate | green | 0 s |  |
+| `bb linebox` | gate | green | 3 s |  |
+| `bb linebreak` | gate | green | 3 s |  |
+| `bb linefrag` | gate | green | 1 s |  |
+| `bb lines` | gate | green | 24 s |  |
+| `bb link` | gate | green | 2 s |  |
+| `bb logical` | gate | green | 20 s |  |
+| `bb marker` | gate | green | 1 s |  |
+| `bb mask` | gate | green | 2 s |  |
+| `bb mathfn` | gate | green | 1 s |  |
+| `bb mathml` | gate | red then green | 17 s | first run: `kin/scripts/driver build` failed while another gate was building (two gates at 2-way parallelism share one temp tree); green alone, 17 s |
+| `bb media` | gate | green | 3 s |  |
+| `bb metrics` | gate | green | 4 s |  |
+| `bb mix` | gate | green | 2 s |  |
+| `bb multicol` | gate | green | 1 s |  |
+| `bb namedpage` | gate | green | 8 s |  |
+| `bb normalize` | gate | green | 4 s |  |
+| `bb objectfit` | gate | green | 1 s |  |
+| `bb outline` | gate | green | 4 s |  |
+| `bb overflow-proof` | recorder | not run | - | exits 2: requires `--drivers`/`--output` (frozen drivers); excluded from `bb gates` and `ci/gate-map.edn` manual-research |
+| `bb package-check` | gate | red then green | 618 s | first run: worktree lacked .cache/release-tools (gitignored Maven); green 618 s once the main checkout's cache was linked in |
+| `bb pagebox` | gate | green | 1 s |  |
+| `bb pagecol` | gate | green | 2 s |  |
+| `bb pagefloat` | gate | green | 2 s |  |
+| `bb pagesel` | gate | green | 1 s |  |
+| `bb pagesize` | gate | green | 0 s |  |
+| `bb paint` | gate | green | 4 s |  |
+| `bb pdffont` | gate | green | 2 s |  |
+| `bb pdfimage` | gate | green | 10 s |  |
+| `bb pdfpage` | gate | green | 2 s |  |
+| `bb pdfwrite` | gate | green | 1 s |  |
+| `bb png` | gate | green | 4 s |  |
+| `bb pngread` | gate | green | 2 s |  |
+| `bb pod` | gate | green | 121 s |  |
+| `bb positioned` | gate | green | 2 s |  |
+| `bb pow` | gate | green | 2 s |  |
+| `bb props` | gate | green | 2 s |  |
+| `bb punycode` | gate | green | 2 s |  |
+| `bb quotes` | gate | green | 2 s |  |
+| `bb radius` | gate | green | 1 s |  |
+| `bb raster` | gate | green | 2 s |  |
+| `bb reftest` | gate | green | 520 s (GitHub Linux) | remote run 46732419296 |
+| `bb release-audit` | gate | green | 0 s |  |
+| `bb release-check` | gate | green | 4 s |  |
+| `bb repeat` | gate | green | 1044 s (GitHub Linux) | remote run 46732419296 |
+| `bb research-index` | gate | green | 0 s |  |
+| `bb resolver-policy` | gate | green | 232 s |  |
+| `bb resources` | gate | green | 106 s |  |
+| `bb resvg` | gate | green | 305 s |  |
+| `bb roles` | gate | green | 2 s |  |
+| `bb running` | gate | green | 1 s |  |
+| `bb script` | gate | green | 2 s |  |
+| `bb seams` | gate | green | 1 s |  |
+| `bb selectors` | gate | green | 3 s |  |
+| `bb settings` | gate | red then green | 436 s | first run: its wasm leg lost /var/folders/.../nome-wasm to a concurrently running `bb wasm`; green alone, 436 s |
+| `bb shadow` | gate | green | 1 s |  |
+| `bb shape` | gate | green | 32 s |  |
+| `bb shaping` | gate | green | 12 s |  |
+| `bb sheetcache` | gate | green | 5 s |  |
+| `bb softmask` | gate | green | 1 s |  |
+| `bb srcset` | gate | green | 1 s |  |
+| `bb stringset` | gate | green | 2 s |  |
+| `bb subgrid` | gate | green | 2 s |  |
+| `bb subline` | gate | green | 2 s |  |
+| `bb supports` | gate | green | 3 s |  |
+| `bb surface` | gate | green | 5 s |  |
+| `bb svginput` | gate | green | 160 s |  |
+| `bb svgmask` | gate | green | 33 s |  |
+| `bb svgout` | gate | green | 257 s |  |
+| `bb svgprofile` | gate | red then green | 25 s | STALE PIN, fixed (see below) |
+| `bb system-fonts` | gate | green | 42 s |  |
+| `bb tableauto` | gate | green | 2 s |  |
+| `bb tableborder` | gate | green | 2 s |  |
+| `bb tableends` | gate | green | 10 s |  |
+| `bb tablefix` | gate | green | 2 s |  |
+| `bb tablepage` | gate | green | 1 s |  |
+| `bb tables` | gate | green | 22 s |  |
+| `bb taskport` | gate | green | 80 s |  |
+| `bb textcomplete` | gate | green | 140 s |  |
+| `bb transform` | gate | green | 2 s |  |
+| `bb transforms-proof` | recorder | not run | - | exits 2: requires `--drivers`/`--output` (frozen drivers); excluded from `bb gates` and `ci/gate-map.edn` manual-research |
+| `bb ua` | gate | green | 29 s |  |
+| `bb unit` | gate | green | 457 s (GitHub Linux) | remote run 46732419296 |
+| `bb urange` | gate | green | 2 s |  |
+| `bb values` | gate | green | 5 s |  |
+| `bb vectorpath` | gate | green | 5 s |  |
+| `bb wasm` | gate | green | 240 s |  |
+| `bb webp` | gate | green | 7 s |  |
+| `bb webp-proof` | gate | green | 9 s |  |
+| `bb woff` | gate | green | 6 s |  |
+| `bb woff2` | gate | green | 24 s |  |
+| `bb wpt` | gate | green | 589 s (GitHub Linux) | remote run 46732419296 |
+| `bb wspace` | gate | green | 1 s |  |
+| `bb xref` | gate | green | 3 s |  |

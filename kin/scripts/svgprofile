@@ -66,9 +66,17 @@ decorative='data:image/svg+xml,'+urllib.parse.quote('<svg xmlns="http://www.w3.o
 external=work/'external.html';external.write_text(frame+'<img alt="Embedding" src="'+normal+'"><img src="'+normal+'"><img src="'+decorative+'"><p>Ownership probes</p></body></html>')
 pdf=render(external,'external',profile(2,2,1));raw=qdf(pdf);assert len(re.findall(rb'/S /Figure\b',raw))==2
 opaque=work/'opaque.html';opaque.write_text(frame+'<svg width="80" height="40" aria-label="Opaque">'+shape+'</svg><p>Ownership probes</p></body></html>')
-for label,source,want in [('transparency',main,'PDF/A-1 forbids transparency'),('patterns',pattern_source,'PDF/A-1 forbids transparency'),('opaque',opaque,'CIDSet inventory')]:
+for label,source,want in [('transparency',main,'PDF/A-1 forbids transparency'),('patterns',pattern_source,'PDF/A-1 forbids transparency')]:
  for host in hosts:
   binary=a.drivers/('render-java' if host=='java' else 'driver-'+host);r=run([binary,'--stage=render','--base=https://svg-profile.test/','--root='+str(corpus),source],profile(1,0,0),ok=False)
   assert r.returncode!=0 and want in (r.stdout+r.stderr).decode(errors='replace'),(label,host,r.returncode,r.stderr[-1000:])
  print('PASS four named refusals',label,flush=True)
+# D1300 wrote PDF/A-1, so an opaque SVG under part 1 is no longer refused for a
+# missing CIDSet inventory (this row once pinned that refusal): four hosts now
+# render the same bytes, and qpdf accepts them.
+outs=set()
+for host in hosts:
+ binary=a.drivers/('render-java' if host=='java' else 'driver-'+host);r=run([binary,'--stage=render','--base=https://svg-profile.test/','--root='+str(corpus),opaque],profile(1,0,0));outs.add(r.stdout)
+assert len(outs)==1,'opaque PDF/A-1: hosts disagree'
+print('PASS opaque SVG renders under PDF/A-1',flush=True)
 print('PASS SVG profile/ownership proof',flush=True)

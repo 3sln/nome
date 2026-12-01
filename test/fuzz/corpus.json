@@ -48,7 +48,7 @@
       "file": "seeds/CFF/empty.bin",
       "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "origin": "seed",
-      "answer_sha256": "dbb329dd9fbed924ec6f3131f7a4ea4b83f6c716a1ba3d9c26879ac177134ccc"
+      "answer_sha256": "3a42aacf52fdd6d0edacf705e35ef6221c497404d04656be3a8698825f0da12a"
     },
     {
       "kind": 6,
@@ -216,7 +216,7 @@
       "file": "seeds/CFF/valid.bin",
       "sha256": "8c8379da33296c41e2cc46b009cd5fe1ff88d334ae7fc08baf6a56b311851836",
       "origin": "seed",
-      "answer_sha256": "71c1a49880f836e0626947c01e00c34f80f880df10ebb3b2088ea68d20d3e725"
+      "answer_sha256": "138e024fb8ec5b47a7f18c16c85daca17f7ac21b364b663d193e2d0637c265b9"
     },
     {
       "kind": 8,
@@ -336,7 +336,7 @@
       "file": "seeds/GPOS/arabic.bin",
       "sha256": "437f8f48b9d7f8732612b0424c08fc8875d1c0b1da107cdde04a2e6ddbe2bd66",
       "origin": "seed",
-      "answer_sha256": "2ef36d66a2fd023e6e3090d8fd7ea8ef77883738e8b1d99ffb79be2648702dcf"
+      "answer_sha256": "ce8836366317fe72b373869e42175169f8ac8ef6a480bd85e8a158b8444f9c40"
     },
     {
       "kind": 7,
@@ -344,7 +344,7 @@
       "file": "seeds/GPOS/joining.bin",
       "sha256": "0f4c56aaf54456cb59437205c038228dfd5115b92e9484e0c041fe0ac78a86b7",
       "origin": "seed",
-      "answer_sha256": "1d7fbc2beecfba7b8d4f8f8cbd81274640abc0dc79d68c2da1e8e144150d35bf"
+      "answer_sha256": "c35a8f7cf4dba667a7ebeb5d982bf654d09e3b7bba307dc613f7e880926be033"
     },
     {
       "kind": 20,
@@ -392,7 +392,7 @@
       "file": "seeds/SVG/svg.bin",
       "sha256": "15465ff661dbeb9aca9ab28f548671903b25fb7431ef5da760b6632def570218",
       "origin": "seed",
-      "answer_sha256": "4b4bc25c8a8b7dd90a83306b7287ed6f3fd2f2c84e8597fb2d42ea27abc47a47"
+      "answer_sha256": "9a29ca9422053b6b3a0b12c9f72fc965daf1b2d25d1e88458387fc7a63267c0d"
     },
     {
       "kind": 17,
@@ -666,7 +666,7 @@
       "sha256": "824f419f8f975e55c5203b621310e0be6b154893713e37ddfe1c9fbdda35b39e",
       "origin": "review-crasher",
       "note": "eight hundred rects sharing presentation attributes: one identical hint rule per element, each matching every element (cubic cascade)",
-      "answer_sha256": "79a222630bff255ea5c87c80f685f98a82acee208ca4ed2bcf13859ee26a99d7"
+      "answer_sha256": "3dffd0143d1213f35203b6fc288d9aa4d1f421c0de951a735a8d10ade586f7ea"
     },
     {
       "kind": 19,
@@ -675,7 +675,7 @@
       "sha256": "c90a7651069a194771676385a42bb7523c1665ffc6731d316832658165b5584b",
       "origin": "review-crasher",
       "note": "<use> fan-out over a large SVG: every instance copied the packed asset and its computed styles",
-      "answer_sha256": "3e56148559f0a20f344c7c8efbdbbcd884da0400b43261c1da4f867f69f95e4d"
+      "answer_sha256": "92ef866e6cbfda2b724de8a7a3140a3cb1653641e6b03a451616d5f77abf28e3"
     },
     {
       "kind": 6,
@@ -693,7 +693,7 @@
       "sha256": "c7d615691bb3c1291948b873a0ebd8636a3fe793bcc79541fb6f912f09bd6758",
       "origin": "native-fuzz-crasher",
       "note": "native: a nested lookup record whose sequence index points past the buffer -- single substitution read a glyph that was not there",
-      "answer_sha256": "493c3f73b3ff9fbbe47226d85f734cd2bb8dadbf08faa7850f410c46504d63bb"
+      "answer_sha256": "81b91b0823d87e4453a2071491655537def805c42d595809c0033deab0834c04"
     },
     {
       "kind": 7,
@@ -702,7 +702,7 @@
       "sha256": "613e4e8c88709a6456548eaad211c7020d6b7d799a2721fc133c13386be4ceb2",
       "origin": "native-fuzz-crasher",
       "note": "native: the same past-the-buffer sequence index in a GPOS chain, read by single positioning",
-      "answer_sha256": "fb0f1a34c42c363dbdc4451e6752670901e80c0249330ba4e209174f619f1bb7"
+      "answer_sha256": "8cd94562844e59c75725803c982a6e4ae0f41aa70d21fa5e58a09c60086e4411"
     },
     {
       "kind": 6,
@@ -720,7 +720,7 @@
       "sha256": "6934a04fff28fb42011fde33c19214548f008af9797d5d1e0d52e185eabafd80",
       "origin": "chromediff-crasher",
       "note": "P8.9 CD30: a universal ::first-letter beside text-overflow cells: the first letter's span had no used-value row and its dense index fell in the sparse tail (index out of range in UtWord)",
-      "answer_sha256": "117ab758cb6e732532ea58a66f10e53dc40a600a32c72bc54893d2daf071fa77"
+      "answer_sha256": "5ac2ca17e6b1c50574dc82c181846acfcd9d650d01dbd82124a129b07bc7cb14"
     }
   ]
 }

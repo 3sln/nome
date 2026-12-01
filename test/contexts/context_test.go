@@ -26,5 +26,9 @@ func TestExecutionFramesLeaveNoThreadState(t *testing.T) {
 	if got := executionFrameCount.Load(); got != 0 {
 		t.Fatalf("retained %d active thread frames", got)
 	}
-	executionFrames.Range(func(key, value any) bool { t.Errorf("retained thread frame: %v", key); return true })
+	if m := executionFrames.Load(); m != nil {
+		for key := range *m {
+			t.Errorf("retained thread frame: %v", key)
+		}
+	}
 }
