@@ -145,10 +145,10 @@ class FixtureServer:
 def build_drivers(all_hosts):
     # A cold cache (any fresh CI runner, not just the first ever run) compiles
     # all four language arms from scratch; 180s is tuned for the warm local
-    # `.cache/driver`, so this one call gets a longer ceiling rather than
+    # `.cache/driver`, so this one call gets a longer ceiling (1800 s: since D1425 it may also wait for another gate's build of the same stamp) rather than
     # raising the default for every other `run()` site, most of which really
     # are bounding a hang.
-    output = run(['kin/scripts/driver', 'build' if all_hosts else 'build-go'], timeout=600).decode()
+    output = run(['kin/scripts/driver', 'build' if all_hosts else 'build-go'], timeout=1800).decode()
     print(output.strip(), flush=True)
     match = re.search(r'(?:into|in) (\S+)\s*$', output)
     if not match:

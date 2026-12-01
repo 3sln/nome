@@ -136,6 +136,40 @@ if [ -z "$out" ]; then out="$cached"; given=0; else given=1; fi
 mkdir -p "$out"
 work="$out/build"
 
+# ONE BUILDER PER CACHE STAMP (D1425). Two gates started from one worktree
+# (`bb mathml` beside `bb driver`) both asked for the same stamp, both found a
+# binary missing, and both ran `rm -rf "$work/go"` and the compiles inside the
+# same `$out/build` -- one deleted the tree the other was compiling, and
+# `driver build` died with a compiler error about a file that had just been
+# there. A directory lock (`mkdir` is atomic everywhere, `flock` is not on
+# macOS) per stamp, taken BEFORE asking whether a binary is there: a waiter
+# that finds the builder's finished binaries pays nothing but the wait, which
+# is the cache's speed; the hit test below runs after the lock, so a
+# half-written binary is never mistaken for a hit. A named directory is the
+# caller's own and is not locked. A lock whose owner is dead (kill -0 fails)
+# is taken over, and a live one is waited on for NOME_DRIVER_LOCK_SECS
+# (default 1800) before the build is refused rather than hung on.
+if [ "$given" = 0 ]; then
+  lock="$cached.lock"
+  waited=0
+  until mkdir "$lock" 2>/dev/null; do
+    owner=$(cat "$lock/pid" 2>/dev/null || true)
+    if [ -n "$owner" ] && ! kill -0 "$owner" 2>/dev/null; then
+      # stale: take it over by removing then racing mkdir again with everyone else
+      rm -rf "$lock" 2>/dev/null || true
+      continue
+    fi
+    if [ "$waited" -ge "${NOME_DRIVER_LOCK_SECS:-1800}" ]; then
+      echo "  FAIL driver cache $cached is locked by pid ${owner:-?} after ${waited}s"; exit 1
+    fi
+    [ "$waited" = 0 ] && echo "  ..   waiting for the driver build of $stamp (pid ${owner:-?})"
+    sleep 1; waited=$((waited+1))
+  done
+  echo $$ > "$lock/pid"
+  trap 'rm -rf "$lock"' EXIT
+  trap 'exit 130' INT TERM HUP
+fi
+
 # A HIT IS THE BINARY BEING THERE, and nothing else: the stamp already says
 # it is current, so asking again would be asking twice. PER ARM, so
 # `driver go` followed by `driver` pays for the Rust compile only.
