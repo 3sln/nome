@@ -1,0 +1,22 @@
+# Rust smalldocs per commit (committed gen/rust + host/rust, `kin/scripts/driver rustflags`), retired instructions.
+# Two sittings; the same binary moves up to ~0.7% between them (e934cdff invoices 8.035 then 8.091 G).
+invoices 123f7de7 8014070549
+invoices 606dac14 8007420965
+invoices 6fbcc485 8132454406
+mixed 123f7de7 12320885615
+mixed 606dac14 12252720046
+mixed 6fbcc485 12429057176
+invoices e934cdff 8091236556
+invoices 0dd7db07 8087197260
+invoices 32300010 8074488967
+invoices 3dd5f1f9 8093286558
+invoices c89ca6c1 8124443921
+invoices 7aa09cdc 8121401054
+invoices 9a4c08b0 8140365181
+mixed e934cdff 12372468771
+mixed 0dd7db07 12324446821
+mixed 32300010 12345313236
+mixed 3dd5f1f9 12391841346
+mixed c89ca6c1 12448414534
+mixed 7aa09cdc 12433195270
+mixed 9a4c08b0 12429782668
