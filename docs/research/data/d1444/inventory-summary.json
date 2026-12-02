@@ -1,0 +1,39 @@
+{
+ "cohorts": [
+  {
+   "cohort": 0,
+   "baseline": "d5fdcaf3571db1d176f5fd60ca68aae0f203f37b",
+   "implementation_sha256": "4d4ba0c5c784f6136b4cbcec07d921a0092f9b6dff4ef7827fbc37e27a4da714",
+   "inputs": 448,
+   "byte_identical": 448,
+   "four_hosts_agree": 448
+  },
+  {
+   "cohort": 1,
+   "baseline": "d5fdcaf3571db1d176f5fd60ca68aae0f203f37b",
+   "implementation_sha256": "4d4ba0c5c784f6136b4cbcec07d921a0092f9b6dff4ef7827fbc37e27a4da714",
+   "inputs": 448,
+   "byte_identical": 448,
+   "four_hosts_agree": 448
+  },
+  {
+   "cohort": 2,
+   "baseline": "d5fdcaf3571db1d176f5fd60ca68aae0f203f37b",
+   "implementation_sha256": "4d4ba0c5c784f6136b4cbcec07d921a0092f9b6dff4ef7827fbc37e27a4da714",
+   "inputs": 448,
+   "byte_identical": 448,
+   "four_hosts_agree": 448
+  },
+  {
+   "cohort": 3,
+   "baseline": "d5fdcaf3571db1d176f5fd60ca68aae0f203f37b",
+   "implementation_sha256": "4d4ba0c5c784f6136b4cbcec07d921a0092f9b6dff4ef7827fbc37e27a4da714",
+   "inputs": 448,
+   "byte_identical": 448,
+   "four_hosts_agree": 448
+  }
+ ],
+ "inputs": 1792,
+ "byte_identical": 1792,
+ "four_hosts_agree": 1792
+}

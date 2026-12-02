@@ -1,0 +1,109 @@
+D1444: the Darwin assembly fast path, built, measured and NOT landed (against main d5fdcaf3).
+executionThreadID read pthread_self from the thread register instead of a thread_selfid system call.
+Landing it also needed every gate script that copies host/go/port/*.go to copy *.s too (135 scripts;
+kin/scripts/paint below is one of them, made with
+  sed -i '' 's|cp host/go/port/\*\.go |cp host/go/port/*.go host/go/port/*.s |'),
+tools/package.py to ship the .s files, and SPEC 8.2's thread-identity sentence.
+
+diff --git a/SPEC.md b/SPEC.md
+index fa6d5a84..2ce7161b 100644
+--- a/SPEC.md
++++ b/SPEC.md
+@@ -4784,7 +4784,8 @@ Nested calls on the same engine retain the frame; a different engine gets an
+ independent frame. Staged calls may enter on different goroutines. Task workers
+ inherit a snapshot and restore it after each task, under serial and parallel
+ runners alike. No global render lock serializes independent engines. Native
+-thread IDs use OS I/O on Darwin, Linux and Windows; other Go platforms refuse
++thread identities come from the OS on Darwin (the thread's `pthread_self`,
++read from its register; D1444), Linux and Windows; other Go platforms refuse
+ `execution-context-unsupported-platform`. Unscoped low-level port probes retain
+ synchronized process defaults for diagnostics; they do not configure SDK renders.
+ Settings/limit policy and diagnostics remain kin's. Mutable Documents still
+diff --git a/host/go/port/context_darwin.go b/host/go/port/context_darwin.go
+index aeee5b14..1bfcab95 100644
+--- a/host/go/port/context_darwin.go
++++ b/host/go/port/context_darwin.go
+@@ -1,11 +1,13 @@
+ package port
+ 
+-import "syscall"
+-
+-func executionThreadID() uint64 {
+-	id, _, err := syscall.RawSyscall(syscall.SYS_THREAD_SELFID, 0, 0, 0)
+-	if err != 0 {
+-		panic(err)
+-	}
+-	return uint64(id)
+-}
++// executionThreadID is the calling OS thread's pthread_self: the address of
++// its pthread, which Darwin keeps in the thread's own register (TPIDRRO_EL0
++// on arm64, the GS segment's self slot on amd64). B21 (D1444): it replaced a
++// thread_selfid system call, which every setting and limit read paid (about
++// 155,000 a 48-chapter book) and which was most of a read's cost. The value
++// is unique among live threads and fixed for a thread's life, which is all a
++// frame key needs: a frame is keyed only while its thread is pinned by
++// Enter, and removed before Enter's restoration unpins it.
++//
++// Implemented in context_darwin_arm64.s and context_darwin_amd64.s.
++func executionThreadID() uint64
+diff --git a/host/go/port/context_darwin_amd64.s b/host/go/port/context_darwin_amd64.s
+new file mode 100644
+index 00000000..1bb1db7c
+--- /dev/null
++++ b/host/go/port/context_darwin_amd64.s
+@@ -0,0 +1,11 @@
++#include "textflag.h"
++
++// func executionThreadID() uint64
++//
++// pthread_self: Darwin points GS at the thread's TSD, whose slot 0 is the
++// thread's own pthread.
++TEXT ·executionThreadID(SB),NOSPLIT,$0-8
++	// MOVQ GS:0, AX
++	BYTE $0x65; BYTE $0x48; BYTE $0x8B; BYTE $0x04; BYTE $0x25; LONG $0
++	MOVQ AX, ret+0(FP)
++	RET
+diff --git a/host/go/port/context_darwin_arm64.s b/host/go/port/context_darwin_arm64.s
+new file mode 100644
+index 00000000..69ee7ad6
+--- /dev/null
++++ b/host/go/port/context_darwin_arm64.s
+@@ -0,0 +1,12 @@
++#include "textflag.h"
++
++// func executionThreadID() uint64
++//
++// pthread_self: Darwin keeps the thread's TSD base in TPIDRRO_EL0, readable
++// from user space; the low three bits are cleared as the Go runtime and
++// libpthread clear them.
++TEXT ·executionThreadID(SB),NOSPLIT,$0-8
++	WORD $0xd53bd060 // MRS TPIDRRO_EL0, R0
++	AND  $~7, R0
++	MOVD R0, ret+0(FP)
++	RET
+diff --git a/kin/scripts/paint b/kin/scripts/paint
+index dbd807ba..7d0138e6 100755
+--- a/kin/scripts/paint
++++ b/kin/scripts/paint
+@@ -24,7 +24,7 @@ for m in paint cells limits; do
+   cp "gen/go/$m/$m.go" "$work/$m/"
+ done
+ mkdir -p "$work/port"
+-cp host/go/port/*.go "$work/port/"
++cp host/go/port/*.go host/go/port/*.s "$work/port/"
+ printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
+ cp kin/scripts/paint.go "$work/main.go"
+ cd "$work" && "$nome_cap" 3600 go run . "$repo" "$1" "$2"
+diff --git a/tools/package.py b/tools/package.py
+index 90c158a8..c63bd26b 100644
+--- a/tools/package.py
++++ b/tools/package.py
+@@ -121,6 +121,8 @@ def build(host, dist, target=None):
+             if p.name.endswith('_test.go') or p.name=='testport.go': continue
+             rel=p.relative_to(ROOT/'host/go');rel=Path(*rel.parts[1:]) if rel.parts[0]=='nome' else rel
+             text(tree/rel,rewrite(p.read_text()))
++        # D1444: the port's Darwin thread identity is assembly (no imports to rewrite).
++        for p in sorted((ROOT/'host/go').glob('*/*.s')):put(p,tree/p.relative_to(ROOT/'host/go'))
+         fonts(tree/'resources/fonts');run('go','build','./...',cwd=tree);run('go','vet','.', './resources',cwd=tree)
+         # B15: the slim variant is the same module built with `-tags nome_slim`.
+         run('go','build','-tags','nome_slim','./...',cwd=tree)

@@ -1,0 +1,82 @@
+# D1444: the Go port's setting reads. The assembly build was measured and NOT landed (darwin-thread-pointer.diff). base = main's port (thread_selfid system call); new = pthread_self from the
+# thread register (context_darwin_{arm64,amd64}.s). Same driver build tree otherwise; Go batch harness (smalldocsgo.go).
+# Darwin arm64, 10 cores, 1-minute load 23-39 throughout. Pages and bytes identical in every pair.
+
+## 1. Thread identity alone (LockOSThread + identity + UnlockOSThread), 2,000,000 iterations
+arm64: thread_selfid 222.0 ns/op; TPIDRRO_EL0 5.4 ns/op; LockOSThread/Unlock only 5.7 ns/op
+amd64 under Rosetta (1,000,000): thread_selfid 494.4 ns/op; GS:0 9.1 ns/op; lock only 6.7 ns/op
+64 locked goroutines: 64 distinct pointers, each stable across 1,000 yields and one to one with its thread_selfid
+
+## 2. port.SettingOf / LimitOf, 1,000,000 reads, 3 interleaved rounds (portbench = base, portbench2 = new)
+== portbench
+BenchmarkSettingUnconfiguredInFrame-10    	 1000000	       359.5 ns/op	      32 B/op	       1 allocs/op
+BenchmarkSettingConfiguredInFrame-10      	 1000000	       311.1 ns/op	       0 B/op	       0 allocs/op
+BenchmarkLimitUnconfiguredInFrame-10      	 1000000	       338.4 ns/op	      16 B/op	       1 allocs/op
+BenchmarkSettingNoFrame-10                	 1000000	       114.2 ns/op	      32 B/op	       1 allocs/op
+== portbench2
+BenchmarkSettingUnconfiguredInFrame-10    	 1000000	        76.26 ns/op	      32 B/op	       1 allocs/op
+BenchmarkSettingConfiguredInFrame-10      	 1000000	        32.61 ns/op	       0 B/op	       0 allocs/op
+BenchmarkLimitUnconfiguredInFrame-10      	 1000000	       178.3 ns/op	      16 B/op	       1 allocs/op
+BenchmarkSettingNoFrame-10                	 1000000	       127.9 ns/op	      32 B/op	       1 allocs/op
+== portbench
+BenchmarkSettingUnconfiguredInFrame-10    	 1000000	       398.8 ns/op	      32 B/op	       1 allocs/op
+BenchmarkSettingConfiguredInFrame-10      	 1000000	       294.8 ns/op	       0 B/op	       0 allocs/op
+BenchmarkLimitUnconfiguredInFrame-10      	 1000000	       352.6 ns/op	      16 B/op	       1 allocs/op
+BenchmarkSettingNoFrame-10                	 1000000	        72.24 ns/op	      32 B/op	       1 allocs/op
+== portbench2
+BenchmarkSettingUnconfiguredInFrame-10    	 1000000	        88.11 ns/op	      32 B/op	       1 allocs/op
+BenchmarkSettingConfiguredInFrame-10      	 1000000	        26.44 ns/op	       0 B/op	       0 allocs/op
+BenchmarkLimitUnconfiguredInFrame-10      	 1000000	        91.08 ns/op	      16 B/op	       1 allocs/op
+BenchmarkSettingNoFrame-10                	 1000000	        90.76 ns/op	      32 B/op	       1 allocs/op
+== portbench
+BenchmarkSettingUnconfiguredInFrame-10    	 1000000	       335.6 ns/op	      32 B/op	       1 allocs/op
+BenchmarkSettingConfiguredInFrame-10      	 1000000	       219.6 ns/op	       0 B/op	       0 allocs/op
+BenchmarkLimitUnconfiguredInFrame-10      	 1000000	       373.3 ns/op	      16 B/op	       1 allocs/op
+BenchmarkSettingNoFrame-10                	 1000000	       138.5 ns/op	      32 B/op	       1 allocs/op
+== portbench2
+BenchmarkSettingUnconfiguredInFrame-10    	 1000000	        95.68 ns/op	      32 B/op	       1 allocs/op
+BenchmarkSettingConfiguredInFrame-10      	 1000000	        19.85 ns/op	       0 B/op	       0 allocs/op
+BenchmarkLimitUnconfiguredInFrame-10      	 1000000	        80.70 ns/op	      16 B/op	       1 allocs/op
+BenchmarkSettingNoFrame-10                	 1000000	        88.16 ns/op	      32 B/op	       1 allocs/op
+
+## 3. Go pprof, book48, 3 renders in one process
+base: syscall.RawSyscall 1030 ms of 9190 ms (11.2%); currentFrame/executionThreadID 1.03 s cum; SettingOf 0.83 s, LimitOf 0.20 s
+new:  LimitOf 0.04 s (0.46%), SettingOf 0.03 s (0.34%) of 8700 ms
+
+## 4. Alternating runs (pairs.py): child user+sys CPU, wall, /usr/bin/time -l cycles and instructions; warm-up dropped
+SUMMARY book48 base n=10 cpu_min=2.881 cpu_med=3.251 user_med=2.806 sys_med=0.454 wall_min=3.768 wall_med=6.453 cycles_med=9.164G instr_med=32.322G pages=384 bytes=3355911
+SUMMARY book48 asm n=10 cpu_min=2.919 cpu_med=3.220 user_med=2.787 sys_med=0.450 wall_min=4.143 wall_med=6.613 cycles_med=9.046G instr_med=32.194G pages=384 bytes=3355911
+SUMMARY realistic48 base n=10 cpu_min=6.111 cpu_med=6.567 user_med=5.401 sys_med=1.238 wall_min=9.950 wall_med=14.477 cycles_med=18.724G instr_med=64.146G pages=394 bytes=4240281
+SUMMARY realistic48 asm n=10 cpu_min=5.674 cpu_med=6.766 user_med=5.382 sys_med=1.368 wall_min=10.148 wall_med=15.755 cycles_med=19.169G instr_med=64.091G pages=394 bytes=4240281
+SUMMARY book12 base n=10 cpu_min=0.666 cpu_med=0.733 user_med=0.670 sys_med=0.060 wall_min=0.750 wall_med=0.868 cycles_med=2.086G instr_med=8.184G pages=96 bytes=812137
+SUMMARY book12 asm n=10 cpu_min=0.714 cpu_med=0.747 user_med=0.680 sys_med=0.066 wall_min=0.851 wall_med=0.996 cycles_med=2.122G instr_med=8.161G pages=96 bytes=812137
+SUMMARY mixed base n=6 cpu_min=1.926 cpu_med=2.020 user_med=1.854 sys_med=0.157 wall_min=2.648 wall_med=2.975 cycles_med=5.765G instr_med=20.911G pages=208 bytes=4409148
+SUMMARY mixed asm n=6 cpu_min=1.933 cpu_med=2.051 user_med=1.897 sys_med=0.143 wall_min=2.585 wall_med=2.988 cycles_med=5.765G instr_med=20.842G pages=208 bytes=4409148
+SUMMARY book192 base n=4 cpu_min=10.741 cpu_med=13.075 user_med=10.110 sys_med=2.965 wall_min=11.566 wall_med=18.616 cycles_med=38.446G instr_med=134.376G pages=1536 bytes=13204158
+SUMMARY book192 asm n=4 cpu_min=10.963 cpu_med=15.063 user_med=10.404 sys_med=4.659 wall_min=13.214 wall_med=26.633 cycles_med=44.309G instr_med=136.900G pages=1536 bytes=13204158
+SUMMARY book192 base n=6 cpu_min=14.331 cpu_med=15.844 user_med=11.423 sys_med=4.410 wall_min=25.726 wall_med=32.678 cycles_med=44.858G instr_med=136.678G pages=1536 bytes=13204158
+SUMMARY book192 asm n=6 cpu_min=14.353 cpu_med=14.611 user_med=11.099 sys_med=3.898 wall_min=23.616 wall_med=25.901 cycles_med=42.036G instr_med=135.474G pages=1536 bytes=13204158
+
+## 5. compare.py, warm-up + 5 alternating rounds (median CPU s [min], median wall s, median instructions G)
+book48 base cpu 3.208 [2.968] wall 7.808 instr 32.396 pages 384
+book48 new cpu 3.406 [2.885] wall 7.518 instr 32.561 pages 384
+realistic48 base cpu 6.210 [5.512] wall 14.320 instr 63.825 pages 394
+realistic48 new cpu 6.224 [5.927] wall 17.179 instr 63.492 pages 394
+book12 base cpu 0.768 [0.751] wall 1.140 instr 8.213 pages 96
+book12 new cpu 0.774 [0.747] wall 1.313 instr 8.152 pages 96
+invoices base cpu 1.419 [1.361] wall 5.617 instr 14.223 pages 108
+invoices new cpu 1.379 [1.370] wall 4.214 instr 14.160 pages 108
+
+## 6. Rust, Java, C# (unchanged)
+Rust book192, /usr/bin/sample over 12 s of the run: limit_of/setting_of (thread-local map, then getenv) about 55 of 4,568 samples (1.2%).
+Java and C#: a ThreadLocal map lookup, then System.getenv / Environment.GetEnvironmentVariable, per read; no thread-id call.
+
+## 7. Isolation mutants (bb go-context), each restored byte for byte
+M1 every thread one identity: RED rc=1 isolation_test.go:134: engine0 n-up=4
+M2 identity loses its low half (threads share a key): RED rc=1 isolation_test.go:134: engine0 n-up=4
+M3 a frame read ignores whose thread asks: RED rc=1 isolation_test.go:96: zero-node control must refuse
+
+## 8. The same mutants against the landed thread_selfid identity (context_darwin.go)
+M1 every thread one identity: RED rc=1 isolation_test.go:134: engine0 n-up=4
+M2 identity loses its low half (threads share a key): RED rc=1 isolation_test.go:134: engine0 n-up=4
+M3 a frame read ignores whose thread asks: RED rc=1 isolation_test.go:96: zero-node control must refuse

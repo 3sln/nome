@@ -884,3 +884,106 @@ It costs few user instructions, so the checkpoints' instruction tables did
 not show it. It is the largest single CPU item in the Go book profile. It is
 left for its own item, either by reading each setting once a job in kin or
 by a cheaper frame lookup in the Go port.
+
+## 11. D1444: the Go port's setting reads, measured
+
+§10.4 found `port.executionThreadID` at 12% of book48's Go CPU samples. Every
+`SettingOf` and `LimitOf` call looks up D1200's execution frame by the
+calling OS thread, and on Darwin that thread id is a `thread_selfid` system
+call. Raw numbers are in [data/d1444/perf.txt](data/d1444/perf.txt).
+
+**Result.** The real cost is about 1.3% of book48, not 12%. Darwin's
+profiler over-weights system calls, as D1393 found, so the 12% was an
+artifact. A fast path was built and measured, but not landed: it gave no
+whole-document CPU or wall gain that could be told from noise, and it would
+add permanent platform-specific code. What landed is an isolation stress
+test (§11.2).
+
+### 11.1 The fast path, built and not landed
+
+The build read the thread identity as `pthread_self`, from the thread's own
+register: `TPIDRRO_EL0` on arm64 and the GS segment's self slot on amd64.
+That is two assembly instructions and no system call. The value is unique
+among live threads and does not change for a thread's life. That is all a
+frame key needs, because a frame is keyed only while `Enter` pins its
+thread, and it is removed before `Enter`'s restoration unpins it.
+
+Landing it would have meant three things:
+
+- hand-written Darwin-ABI assembly;
+- `*.s` copying in the 135 gate scripts that copy `host/go/port/*.go`;
+- `.s` files shipped in the Go package.
+
+That is too much for a gain no end-to-end measurement can see. The diff is
+kept as
+[data/d1444/darwin-thread-pointer.diff](data/d1444/darwin-thread-pointer.diff).
+
+Two other designs were not built:
+
+- **Reading each setting once a job in kin.** About three quarters of
+  book48's 155,000 reads are `dom`'s node and tree-depth bounds, read once a
+  node and once a link. Hoisting those would mean threading the bounds
+  through every node constructor, so it is not natural there.
+- **Passing the frame down from the SDK entry.** A kin port form takes only
+  the setting's kind, and Go has no goroutine-local storage.
+
+### 11.2 Isolation
+
+This is what landed. `test/contexts/context_test.go` gains
+`TestConcurrentFramesNeverShareAThread`.
+It runs 24 concurrent executions, each with its own setting and limit, for
+4,000 reads each across yields, nested entries and task workers. Four
+unscoped goroutines read the process defaults at the same time. Three
+mutants each turn `bb go-context` red:
+
+- every thread gets one identity;
+- the identity's low 32 bits are dropped, so threads share keys;
+- `currentFrame` returns any live frame.
+
+Each mutant was run against both the landed `thread_selfid` identity and
+the assembly build. Each failed both the new test and D1200's
+`TestConcurrentEngineExecutionContexts`. The assembly build's tests also
+passed as darwin/amd64 under Rosetta.
+
+### 11.3 Measurements (main against the assembly build)
+
+- **Per read** (a port benchmark, interleaved, 3 rounds): a read in a frame
+  went from 220–310 ns to 20–33 ns. With the environment fallback (an
+  unconfigured setting, which is what the bench harnesses read) it went from
+  336–399 ns to 76–96 ns. The thread-identity step alone went from 222 ns to
+  about 0 ns beyond `LockOSThread`'s 5 ns.
+- **Profile.** In the Go pprof of book48 (3 renders a process), settings and
+  limits went from 11.2% of samples to 0.8% (`LimitOf` 0.46%, `SettingOf`
+  0.34%).
+- **Whole books.** 155,000 reads at about 0.28 µs is about 43 ms of book48's
+  roughly 3.2 s, or about 1.3%. Measured CPU and wall time moved by less than
+  this machine's run-to-run spread (load 24–39). Darwin's profiler
+  over-weights system calls, as D1393 found, so the 12% sample share was
+  never the real cost. Instructions do not see the system call either.
+
+The rows below are alternating rounds of the Go batch harness: median CPU
+seconds (user plus system), the minimum in brackets, median wall seconds,
+and median cycles. Every page count and byte count is the same.
+
+| Workload (rounds) | CPU s, main | CPU s, assembly | Wall s | Cycles (G) |
+|---|---:|---:|---:|---:|
+| book12 (10) | 0.733 [0.666] | 0.747 [0.714] | 0.87 → 1.00 | 2.09 → 2.12 |
+| book48 (10) | 3.251 [2.881] | 3.220 [2.919] | 6.45 → 6.61 | 9.16 → 9.05 |
+| book192 (4) | 13.08 [10.74] | 15.06 [10.96] | 18.6 → 26.6 | 38.4 → 44.3 |
+| book192 (6, later) | 15.84 [14.33] | 14.61 [14.35] | 32.7 → 25.9 | 44.9 → 42.0 |
+| realistic48 (10) | 6.567 [6.111] | 6.766 [5.674] | 14.5 → 15.8 | 18.7 → 19.2 |
+| mixed, 200 docs (6) | 2.020 [1.926] | 2.051 [1.933] | 2.98 → 2.99 | 5.77 → 5.77 |
+
+The two book192 series point opposite ways by 8–15%. Most of that is
+system time from page faults, from builds and an inventory running beside
+them. It cannot be the change, because about 600,000 reads at 0.28 µs
+come to about 0.2 s. Retired instructions moved by
+−0.9% to +1.9%, Go's collector-timing spread. `compare.py` (5 rounds)
+gave invoices CPU 1.419 → 1.379 s and instructions 14.22 → 14.16 G.
+Rust, Java and C# are not changed.
+
+Rust, Java and C# have no thread lookup. Each reads a thread-local map, and
+an unconfigured setting falls back to an environment lookup. A `sample`
+profile of Rust's book192 puts `limit_of` and `setting_of` with their
+`getenv` at about 1.2% of samples, below the 2% bar, so they are unchanged.
+Java's and C#'s reads are a thread-local and a map lookup of the same shape.
