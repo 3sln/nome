@@ -243,3 +243,68 @@ at resolve time like `sg-image-at`); another URL has no resolve want and stays
 transparent. Before the page is lowered `si-page-filter-tapes-budget` expands
 the tapes as `si-filter-scope` does for SVG (groups, masks, patterns, embedded
 rasters).
+
+## D1432: the element's own group, fetched and lettered feImages on HTML graphs, profile colours in SVG
+
+**The element's own group.** `nome.svgimage` makes an SVG element's opacity
+or blend group, and the content of its mask, a picture of its own (op 3 under
+18/43, or op 21's child), so a filter inside it started a tape of its own
+and BackgroundImage was empty there. That group composites the filter's
+result -- Filter Effects 1 orders filter, clipping, masking, opacity -- so the
+isolation group the filter reads is the parent's. `fc-own-backdrop`
+(nome.filterpaint) recognises such a picture structurally: before its first
+paint (past the group marker 22, clips 4/12, alpha 18, blend 43 and sampling
+45) it opens a scope that reads the backdrop, or places another such picture
+(opacity around a mask). An element's transform is written before its group
+(`sg-walk`), so a parent `<g>`'s picture starts with the child's op 13 and
+never qualifies: a `<g opacity>` still isolates. `fc-references-budget` then
+lowers that picture (`fc-picture-outer`, `fc-tape-outer`) with an outer
+prefix: the parent's lowered paint before the placing command and the
+placement as a transform (`fc-own-outer`), so `bt-group-capture` sees the
+parent's groups (18 and 43 are not isolating; the parent's own isolation
+group starts the backdrop as before). Only these pictures are lowered
+differently; no other byte moves. The Form structure is unchanged (the island
+image is the variant's paint, as before), so PDF, PNG and SVG agree (checked
+against Poppler by hand: opacity and mask together, 127 255 127 over white).
+
+Considered, not done: keeping the own group inline in the parent's tape as
+D1409 keeps the alpha-255 wrapper. An inline mask would be op 41 with a
+page-space mask Form, and `bt-group-start` would have to tell the element's
+own groups from an HTML parent's stacking-context group opened just before
+it (no paint between), which the tape does not say.
+
+**Fetched feImage on an HTML graph.** The `<filter>` an HTML element names
+lives in an inline SVG, whose discovery (`sr-discover`, mode 1) already
+wants every feImage href as it wants an `<image>`'s, through the
+embedder's resolver and its policy; the linked asset's catalog keeps the
+raster by URL. What was missing was the way from `hl-build` (paint inputs)
+to it: the hosts now pass the inline SVGs' assets (`filterAssets`, only when
+`hl-wants-assets` finds a feImage naming neither an element nor `data:`),
+and `hl-fetched` resolves the href against an inline asset's base without its
+fragment (`hl-url`, `ef-resolve-url`'s parse) and draws the catalog's raster
+as `hl-image` draws a `data:` one. An SVG href stays transparent. A
+`display:none` defining SVG is still an inline root and still fetched.
+
+**Text in an HTML graph's feImage.** The hosts pass the face table too;
+`hl-build` packs it as `ef-svg-project` does (`tf-face-set`, `st-font-pack`)
+and `sg-html-fe-image` draws with it. `uni`, `wc` and `pd` are scratch: the
+feImage is rasterised on the island, so no glyph reaches a PDF font subset.
+HTML local masks (`sg-css-mask`) are still drawn without fonts.
+
+**color(--name) in SVG content.** D1405 rewrote a profile colour in the
+computed table; the SVG style record parses its own text. `ss-candidate`
+used to drop `color(--p3 ...)` as unparseable; it now keeps a fill, stroke,
+stop-color or ink text holding `color(` and `--` as written
+(`ss-profile-colour`), `sl-styled` keeps it where the computed value has
+none yet (the profiles load after the inline copy is made), and
+`si-profile-colours` -- given the document's profile table by
+`ef-svg-project` -- rewrites each such text through `cp-rewrite` before the
+inline SVG is painted: `-nome-icc(k r g b a)`, which the colour parse reads
+with no context (the sRGB, and the ink slot's space 2^27 + k), or `unset`
+when invalid. `cp-plan` also fetches a profile an SVG attribute names
+(`cp-svg-mentioned`). Left: a document sheet's `stop-color` on an inline
+SVG's stop (the computed value is read when the inline copy is made).
+
+**enable-background.** Not read, as SPEC already said: SVG 2 removed it and
+Filter Effects 1 defines BackgroundImage by isolation groups. resvg's 21
+enable-background cases remain recorded differences or non-subset cases.

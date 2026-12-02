@@ -82,7 +82,7 @@ func fcIdentity(matrix *port.Cells) int32 {
 	return 0
 }
 
-func fcPictureBudget(id int32, program *port.Cells, depth int32, bgbase int32, faces [][]byte, data *port.Cells, rows *port.Cells, limitBudget *port.Cells, ctm *port.Cells) int32 {
+func fcPictureOuter(id int32, program *port.Cells, depth int32, bgbase int32, faces [][]byte, data *port.Cells, rows *port.Cells, limitBudget *port.Cells, ctm *port.Cells, outer *port.Cells) int32 {
 	if (id < 0) || (((id * 13) + 12) >= port.CellsLen(rows)) {
 		return id
 	}
@@ -101,7 +101,7 @@ func fcPictureBudget(id int32, program *port.Cells, depth int32, bgbase int32, f
 		var changed int32 = 0
 		fcCopy(data, port.CellsAt(rows, base), port.CellsAt(rows, base)+port.CellsAt(rows, base+1), child)
 		if port.CellsLen(program) == 0 {
-			changed = fcTapeBudget(child, faces, w, h, depth, bgbase, ctm, data, rows, output, limitBudget)
+			changed = fcTapeOuter(child, faces, w, h, depth, bgbase, ctm, outer, data, rows, output, limitBudget)
 		} else {
 			changed = fcMapBudget(child, program, depth, bgbase, faces, data, rows, output, limitBudget)
 		}
@@ -123,6 +123,101 @@ func fcPictureBudget(id int32, program *port.Cells, depth int32, bgbase int32, f
 		return filterresource.FiRun(id, program, data, rows)
 	}
 	return id
+}
+
+func fcPictureBudget(id int32, program *port.Cells, depth int32, bgbase int32, faces [][]byte, data *port.Cells, rows *port.Cells, limitBudget *port.Cells, ctm *port.Cells) int32 {
+	return fcPictureOuter(id, program, depth, bgbase, faces, data, rows, limitBudget, ctm, port.NewCells())
+}
+
+func fcScopeReads(source *port.Cells, p int32) int32 {
+	sourceV := source.V
+	// 1 when the filter scope at `p` has a url() graph reading the backdrop.
+	var count int32 = displaylist.DlArg(source, p, 0)
+	var next int32 = displaylist.DlNext(source, p)
+	var g int32 = p + 3 + (count * 5)
+	var f int32 = 0
+	if (count < 0) || (g > next) {
+		return 0
+	}
+	for f < count {
+		if sourceV[p+3+(f*5)] == 10 {
+			var size int32 = sourceV[p+4+(f*5)]
+			if (size < 0) || ((g + size) > next) {
+				return 0
+			}
+			if (size > 0) && (svgfilter.SfReadsBackdrop(source, g) == 1) {
+				return 1
+			}
+			g += size
+		}
+		f += 1
+	}
+	return 0
+}
+
+func fcOwnBackdrop(data *port.Cells, rows *port.Cells, id int32, depth int32) int32 {
+	// 1 when picture `id` is such a group: before its first paint (past
+	// its group marker, clips, alpha, blend and sampling scopes) it opens a
+	// scope reading the backdrop, or places another such group. An element's
+	// transform precedes its group, so a parent `<g>` never qualifies.
+	if (depth > 8) || ((id < 0) || (((id * 13) + 12) >= port.CellsLen(rows))) {
+		return 0
+	}
+	var base int32 = id * 13
+	var kind int32 = port.CellsAt(rows, base+6)
+	if (kind != 4) && (kind != 5) {
+		return 0
+	}
+	var end int32 = port.CellsAt(rows, base) + port.CellsAt(rows, base+1)
+	var p int32 = port.CellsAt(rows, base)
+	for p < end {
+		var op int32 = displaylist.DlOp(data, p)
+		if op == 47 {
+			return fcScopeReads(data, p)
+		}
+		if (op == 3) || (op == 21) {
+			var placed int32 = displaylist.DlArg(data, p, 0)
+			return fcOwnBackdrop(data, rows, placed, depth+1)
+		}
+		if (op != 22) && ((op != 4) && ((op != 12) && ((op != 18) && ((op != 43) && (op != 45))))) {
+			return 0
+		}
+		p = displaylist.DlNext(data, p)
+	}
+	return 0
+}
+
+func fcOwnOuter(source *port.Cells, p int32, id int32, rows *port.Cells, outer *port.Cells, out *port.Cells, at int32, result *port.Cells) int32 {
+	rowsV := rows.V
+	outerV := outer.V
+	// The backdrop prefix for group `id` placed by the command at `p`: the
+	// outer prefix, this tape's paint before the command, and the placement.
+	var rw int32 = rowsV[(id*13)+2]
+	var rh int32 = rowsV[(id*13)+3]
+	var matrix *port.Cells = port.NewCells()
+	var x int32 = 0
+	var y int32 = 0
+	var w int32 = displaylist.DlArg(source, p, 2)
+	var h int32 = displaylist.DlArg(source, p, 3)
+	if (rw <= 0) || (rh <= 0) {
+		return 0
+	}
+	if displaylist.DlOp(source, p) == 3 {
+		x = displaylist.DlArg(source, p, 1)
+		y = displaylist.DlArg(source, p, 2)
+		w = displaylist.DlArg(source, p, 3)
+		h = displaylist.DlArg(source, p, 4)
+	}
+	fcCopy(outer, 0, int32(len(outerV)), result)
+	fcCopy(out, 0, at, result)
+	port.CellsPush(matrix, vectorpath.VpDiv(int64(w)*int64(65536), int64(rw)))
+	port.CellsPush(matrix, 0)
+	port.CellsPush(matrix, 0)
+	port.CellsPush(matrix, vectorpath.VpDiv(int64(h)*int64(65536), int64(rh)))
+	port.CellsPush(matrix, x*16)
+	port.CellsPush(matrix, y*16)
+	displaylist.DlPutTransform(result, matrix)
+	return 1
 }
 
 func fcPicture(id int32, program *port.Cells, depth int32, bgbase int32, faces [][]byte, data *port.Cells, rows *port.Cells) int32 {
@@ -217,7 +312,7 @@ func fcPlaced(source *port.Cells, p int32, id int32, rows *port.Cells, ctm *port
 	return 0
 }
 
-func fcReferencesBudget(source *port.Cells, p int32, at int32, depth int32, bgbase int32, faces [][]byte, data *port.Cells, rows *port.Cells, out *port.Cells, limitBudget *port.Cells, ctm *port.Cells) int32 {
+func fcReferencesBudget(source *port.Cells, p int32, at int32, depth int32, bgbase int32, faces [][]byte, data *port.Cells, rows *port.Cells, out *port.Cells, limitBudget *port.Cells, ctm *port.Cells, outer *port.Cells) int32 {
 	sourceV := source.V
 	outV := out.V
 	var op int32 = displaylist.DlOp(source, p)
@@ -229,9 +324,13 @@ func fcReferencesBudget(source *port.Cells, p int32, at int32, depth int32, bgba
 			local = 1
 		}
 		var placed *port.Cells = port.NewCells()
+		var own *port.Cells = port.NewCells()
 		var variant int32 = 0
 		fcPlaced(source, p, id, rows, ctm, placed)
-		variant = fcPictureBudget(id, port.NewCells(), depth+1, bgbase, faces, data, rows, limitBudget, placed)
+		if ((op == 3) || (op == 21)) && (fcOwnBackdrop(data, rows, id, 0) == 1) {
+			fcOwnOuter(source, p, id, rows, outer, out, at, own)
+		}
+		variant = fcPictureOuter(id, port.NewCells(), depth+1, bgbase, faces, data, rows, limitBudget, placed, own)
 		if (variant < 0) && (id >= 0) {
 			return -1
 		}
@@ -273,7 +372,7 @@ func fcReferencesBudget(source *port.Cells, p int32, at int32, depth int32, bgba
 }
 
 func fcReferences(source *port.Cells, p int32, at int32, depth int32, bgbase int32, faces [][]byte, data *port.Cells, rows *port.Cells, out *port.Cells) int32 {
-	return fcReferencesBudget(source, p, at, depth, bgbase, faces, data, rows, out, port.NewCells(), port.NewCells())
+	return fcReferencesBudget(source, p, at, depth, bgbase, faces, data, rows, out, port.NewCells(), port.NewCells(), port.NewCells())
 }
 
 func fcRgbaImage(pixels *port.Cells, data *port.Cells, rows *port.Cells) int32 {
@@ -1018,8 +1117,15 @@ func fcGraphRebuild(tail *port.Cells, program *port.Cells, count int32, lowered 
 }
 
 func fcTapeBudget(source *port.Cells, faces [][]byte, w int32, h int32, depth int32, bgbase int32, base *port.Cells, data *port.Cells, rows *port.Cells, out *port.Cells, limitBudget *port.Cells) int32 {
+	return fcTapeOuter(source, faces, w, h, depth, bgbase, base, port.NewCells(), data, rows, out, limitBudget)
+}
+
+func fcTapeOuter(source *port.Cells, faces [][]byte, w int32, h int32, depth int32, bgbase int32, base *port.Cells, outer *port.Cells, data *port.Cells, rows *port.Cells, out *port.Cells, limitBudget *port.Cells) int32 {
 	sourceV := source.V
 	baseV := base.V
+	outerV := outer.V
+	// D1432: `outer` is the paint before this tape when it is an element's
+	// own group (`fc-own-backdrop`), else empty.
 	if depth > 64 {
 		return -1
 	}
@@ -1111,8 +1217,17 @@ func fcTapeBudget(source *port.Cells, faces [][]byte, w int32, h int32, depth in
 					if (size < 0) || ((graph + size) > port.CellsLen(tail)) {
 						return -1
 					}
-					if fcGraphBudget(current, tail, graph, size, faces, bgbase, owner, here, w, h, 1, out, data, rows, result, limitBudget) < 0 {
-						return -1
+					if int32(len(outerV)) == 0 {
+						if fcGraphBudget(current, tail, graph, size, faces, bgbase, owner, here, w, h, 1, out, data, rows, result, limitBudget) < 0 {
+							return -1
+						}
+					} else {
+						var before *port.Cells = port.NewCells()
+						fcCopy(outer, 0, int32(len(outerV)), before)
+						fcCopy(out, 0, port.CellsLen(out), before)
+						if fcGraphBudget(current, tail, graph, size, faces, bgbase, owner, here, w, h, 1, before, data, rows, result, limitBudget) < 0 {
+							return -1
+						}
 					}
 					graph += size
 					filter += 1
@@ -1150,7 +1265,7 @@ func fcTapeBudget(source *port.Cells, faces [][]byte, w int32, h int32, depth in
 			var top *port.Cells = port.NewCells()
 			fcCopy(source, p, next, out)
 			fcCopy(mats, port.CellsLen(mats)-6, port.CellsLen(mats), top)
-			if fcReferencesBudget(source, p, at, depth, bgbase, faces, data, rows, out, limitBudget, top) < 0 {
+			if fcReferencesBudget(source, p, at, depth, bgbase, faces, data, rows, out, limitBudget, top, outer) < 0 {
 				return -1
 			}
 		}

@@ -713,7 +713,7 @@
     (do (if (== (cells-at cimg (+ i 1)) (prop-mask-image)) (return 1)) (if (== (cells-at cimg (+ i 1)) (prop-mask-border-source)) (return 1)) (set i (+ i 6))))) (return 0))
 (defn ^:pub ^I32 ef-svg-project [^Cells steps ^Cells colours ^Cells borders ^Cells radii
                                  ^Cells paintimages ^Cells lattice ^Cells paintindex ^Cells placed ^Cells windows ^Cells frags
-                                 ^Cells texts ^Cells runs ^I32 mode ^Cells geo ^I32 pages ^Blobs pictures ^I32 bgbase ^Cells tags ^Blobs faces ^Blob fdesc ^Cells fspan ^:mut ^Cells uni ^:mut ^Cells prepared]
+                                 ^Cells texts ^Cells runs ^I32 mode ^Cells geo ^I32 pages ^Blobs pictures ^I32 bgbase ^Cells tags ^Blobs faces ^Blob fdesc ^Cells fspan ^:mut ^Cells uni ^:mut ^Cells profiles ^:mut ^Cells prepared]
   (cells-drop prepared 0)
   (let [^:mut ^I32 page 0 ^Cells ff (new-cells) ^Cells fnm (new-cells) ^Cells ftx (new-cells)
         ^Cells cover (new-cells) ^Cells ranges (new-cells) ^Cells memo (new-cells) ^Cells fontdata (new-cells)
@@ -729,7 +729,7 @@
         (let [^Cells pkeys (new-cells) ^I32 pcount (ep-page-bg-keys geo pkeys)]
           (ep-page-bg-images geo page tape (- (- (quot (blobs-len pictures) 3) bgbase) pcount)))
         (let [^I32 before (cells-len prepared)]
-          (si-project faces fontdata uni wc pd tape pictures bgbase prepared)
+          (si-project faces fontdata uni wc pd tape pictures bgbase profiles prepared)
           (if (== haslinks 0) (set haslinks (sk-has prepared before (cells-len prepared))))
           (if (== haslinks 1) (sk-collect tape prepared (cells-len prepared) page svglinks)))
         (set page (+ page 1)))))

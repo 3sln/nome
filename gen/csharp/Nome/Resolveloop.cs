@@ -950,18 +950,22 @@ public static class Resolveloop {
         }
         return 0;
     }
-    public static int RsProfilePlan(nome.Port.Cells st, byte[] src, nome.Port.Cells toks, nome.Port.Cells rules, nome.Port.Cells decls, byte[] sheetbase, byte[] @base, nome.Port.Bytes cdt, nome.Port.Cells rows, nome.Port.Bytes names) {
+    public static int RsProfilePlan(nome.Port.Cells st, byte[] src, nome.Port.Cells toks, nome.Port.Cells rules, nome.Port.Cells decls, byte[] sheetbase, byte[] @base, nome.Port.Bytes cdt, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells rows, nome.Port.Bytes names) {
         // D1405: sheet `rs-at`'s `@color-profile` rules, the rows cleared
         // before the first sheet; `cdt` is every declaration's text, which
-        // says which profiles are named.
+        // says which profiles are named, with the SVG elements' attributes (D1432).
         if (RsAt(st) == 0) {
             nome.Port.CellsDrop(rows, 0);
             nome.Port.BytesDrop(names, 0);
         }
+        nome.Port.Bytes svgtext = nome.Port.NewBytes();
+        if (Cpplan.CpAny(src, toks, rules) == 1) {
+            Svginline.SlAttributeText(nodes, attrs, text, svgtext);
+        }
         if (nome.Port.BlobLen(sheetbase) > 0) {
-            Cpplan.CpPlan(src, toks, rules, decls, sheetbase, cdt, rows, names);
+            Cpplan.CpPlan(src, toks, rules, decls, sheetbase, cdt, svgtext, rows, names);
         } else {
-            Cpplan.CpPlan(src, toks, rules, decls, @base, cdt, rows, names);
+            Cpplan.CpPlan(src, toks, rules, decls, @base, cdt, svgtext, rows, names);
         }
         return 0;
     }

@@ -25,6 +25,7 @@ import (
 	"nome/dom"
 	"nome/emitfile"
 	"nome/emitloop"
+	"nome/htmlfilter"
 	"nome/expand"
 	"nome/faceinstance"
 	"nome/generated"
@@ -1048,7 +1049,7 @@ func (d *Document) resolveStage(e *Engine) int {
 			d.faces = append(d.faces, &f)
 		case resolveloop.RsPlanProfiles():
 			sh := d.sheets[i]
-			resolveloop.RsProfilePlan(st, sh.Src, sh.Toks, sh.Rules, sh.Decls, []byte(sh.URL), base, d.cdt, rows, names)
+			resolveloop.RsProfilePlan(st, sh.Src, sh.Toks, sh.Rules, sh.Decls, []byte(sh.URL), base, d.cdt, d.Nodes, d.Attrs, d.Text, rows, names)
 		case resolveloop.RsStoreProfile():
 			colorprofile.CpAdd(d.profiles, rows, names, i, fetched.Bytes, 0)
 			d.utRows = nil
@@ -2828,6 +2829,7 @@ func (p *Projection) paintInputs(e *Engine, d *Document) *paintInputs {
 	d.BoxTree(e)
 	t, r, sz, l := d.lens()
 	bgx, bgl, bgn := d.layerTables()
+	faces, fdesc, fspan := d.faceTable()
 	in := &paintInputs{port.NewCells(), port.NewCells(), port.NewCells(),
 		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
 		paintfill.PfBgPictures(d.boxes, bgx, bgn, port.NewCells())}
@@ -2835,8 +2837,41 @@ func (p *Projection) paintInputs(e *Engine, d *Document) *paintInputs {
 		d.imageTable(), bgx, bgl, p.placed, p.texts, in.steps, in.colours,
 		in.borders, in.radii, in.images, in.lattice, in.index,
 		d.cfg.RootFontSize, d.cfg.ViewportWidth, d.cfg.ViewportHeight, d.vp,
-		d.Attrs, d.Text, in.tags, p.frags)
+		d.Attrs, d.Text, in.tags, p.frags, faces, fdesc, fspan, d.filterAssets())
 	return in
+}
+
+// profileTable is the document's `@color-profile` table (D1405), never nil.
+func (d *Document) profileTable() *port.Cells {
+	if d.profiles == nil {
+		return port.NewCells()
+	}
+	return d.profiles
+}
+
+// filterAssets is the inline SVGs' assets an HTML element's url() filter may
+// draw a fetched feImage raster from (D1432), only when some feImage names
+// one; in element order.
+func (d *Document) filterAssets() [][]byte {
+	if htmlfilter.HlWantsAssets(d.Nodes, d.Attrs, d.Text) == 0 {
+		return nil
+	}
+	var els []int32
+	for el, im := range d.images {
+		if im != nil && im.Kind == "svg" {
+			els = append(els, el)
+		}
+	}
+	sort.Slice(els, func(i, j int) bool { return els[i] < els[j] })
+	var assets [][]byte
+	for _, el := range els {
+		v := port.NewBytes()
+		resolveplan.RpVector(d.images[el].Info, v)
+		if len(v.V) > 0 {
+			assets = append(assets, v.V)
+		}
+	}
+	return assets
 }
 
 // displayListWith is one page's display list over inputs built once.
@@ -3127,5 +3162,5 @@ func (p *Projection) prepareSVG(e *Engine, d *Document, faces [][]byte, fdesc []
 	pictures, bgbase := d.emissionPictures(e, p.geo)
 	emitfile.EfSvgProject(paint.steps, paint.colours, paint.borders, paint.radii,
 		paint.images, paint.lattice, paint.index, p.placed, p.windows, p.frags,
-		p.texts, p.runs, p.mode, p.geo, p.Pages(), pictures, bgbase, paint.tags, faces, fdesc, fspan, p.uni, p.svg)
+		p.texts, p.runs, p.mode, p.geo, p.Pages(), pictures, bgbase, paint.tags, faces, fdesc, fspan, p.uni, d.profileTable(), p.svg)
 }

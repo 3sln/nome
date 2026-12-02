@@ -1,0 +1,42 @@
+D1432 rows at main d7ff0e01 (bb engine "svg b19" -v with this commit's kin/scripts/engine.go, NOME_REQUIRE_TOOLS=1):
+12 of the 17 new rows RED. The 5 others are guards: a parent <g>'s isolation, the resolver asked once a render
+without the fragment (the inline SVG already fetched it at main; it was never drawn), no resolver, an unknown
+profile, a document rule over the attribute -- and D1409's rows stay green.
+
+    svg b19: an element's own opacity group does not hide its backdrop: the shifted green at half opacity
+      want "0 128 0 a128|0 255 0 a255"
+      got  "0 0 0 a0|0 255 0 a255"
+    svg b19: nor does its own blend group (multiply over nothing: the green)
+      want "0 255 0 a255"
+      got  "0 0 0 a0"
+    svg b19: nor its own mask
+      want "0 255 0 a255"
+      got  "0 0 0 a0"
+    svg b19: nor its opacity and mask together
+      want "0 128 0 a128"
+      got  "0 0 0 a0"
+    svg b19: through its own group, the backdrop is in the element's user space
+      want "0 128 0 a128|0 0 0 a0"
+      got  "0 0 0 a0|0 0 0 a0"
+    svg b19: an HTML element's feImage of a fetched URL fills its subregion (preserveAspectRatio none)
+      want "0 255 0 a255|0 0 0 a0|0 0 0 a0"
+      got  "0 0 0 a0|0 0 0 a0|0 0 0 a0"
+    svg b19: and meets it by default
+      want "0 255 0 a255|0 0 0 a0|0 0 0 a0"
+      got  "0 0 0 a0|0 0 0 a0|0 0 0 a0"
+    svg b19: an element an HTML graph's feImage draws has its text: the <use>'s glyph pixels, moved to the box
+      want "true 20 20"
+      got  "false -13 -22"
+    svg b19: color(--name) in an SVG fill attribute is the profile's colour (its sRGB in SVG output)
+      want "#8844d2"
+      got  "#000000"
+    svg b19: in a style attribute, inherited from a group, and as a stroke
+      want "#8844d2 #8844d2 #8844d2"
+      got  "#000000 #000000 "
+    svg b19: a gradient's stop-color takes it too (in sRGB, as css-images-4 interpolates)
+      want "#8844d2 #8844d2 #000000 #000000"
+      got  "#000000 #000000 #000000 #000000"
+    svg b19: the PDF paints the SVG fill in the profile's own space, fetched for the attribute alone
+      want "true 1"
+      got  "false 0"
+  engine: 53 of 65 (81.5%)

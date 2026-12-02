@@ -18,6 +18,7 @@ use std::rc::Rc;
 use std::cell::RefCell;
 
 use crate::nome::annot;
+use crate::nome::htmlfilter;
 use crate::nome::bundledfonts;
 use crate::nome::hyphenreg;
 use crate::nome::respack;
@@ -1261,7 +1262,7 @@ impl Projection {
         let pages=self.pages; let (fdesc,mut fspan)=d.face_table(); let fb:Vec<&[u8]>=d.faces.iter().chain(d.derived.iter()).map(|f|&f.sfnt[..]).collect();
         emitfile::ef_svg_project(&mut paint.steps,&mut paint.colours,&mut paint.borders,&mut paint.radii,
             &mut paint.images,&mut paint.lattice,&mut paint.index,&mut self.placed,&mut self.windows,&mut self.frags,
-            &mut self.texts,&mut self.runs,self.mode,&mut self.geo,pages,&pb,bgbase,&mut paint.tags,&fb,&fdesc,&mut fspan,&mut self.uni,&mut self.svg);
+            &mut self.texts,&mut self.runs,self.mode,&mut self.geo,pages,&pb,bgbase,&mut paint.tags,&fb,&fdesc,&mut fspan,&mut self.uni,&mut d.profiles,&mut self.svg);
     }
 
     /// One cell of a page's geometry row: the first page's, else a left or a
@@ -1375,13 +1376,18 @@ impl Projection {
             images: port::Cells::new(), lattice: port::Cells::new(),
             index: port::Cells::new(), tags: port::Cells::new(), bg_count,
         };
+        let (fdesc, mut fspan) = d.face_table();
+        let assets = d.filter_assets();
+        let ab: Vec<&[u8]> = assets.iter().map(|v| v.as_slice()).collect();
+        let fb: Vec<&[u8]> = d.faces.iter().chain(d.derived.iter()).map(|f| &f.sfnt[..]).collect();
         emitloop::ep_table_paint_inputs(&mut boxes, &mut kids, &mut d.nodes, &d.ut_text,
             &mut d.ut_rows, &mut d.ut_sizes, &mut d.ut_lens, &mut imgs, &mut bgx,
             &mut bgl, &mut self.placed, &mut self.texts, &mut paint.steps,
             &mut paint.colours, &mut paint.borders, &mut paint.radii,
             &mut paint.images, &mut paint.lattice, &mut paint.index,
             d.cfg.root_font_size, d.cfg.viewport_width, d.cfg.viewport_height,
-            &mut d.vp, &mut d.attrs, &mut d.text, &mut paint.tags, &mut self.frags);
+            &mut d.vp, &mut d.attrs, &mut d.text, &mut paint.tags, &mut self.frags,
+            &fb, &fdesc, &mut fspan, &ab);
         d.boxes = Some((boxes, kids, root));
         paint
     }
@@ -3000,7 +3006,7 @@ impl Document {
                 let b=i as i32*resolveloop::rs_face_stride(); let face=self.face_by_url.get(&u).unwrap();
                 self.faces.push(Face{family:rs_field(&names,&rows,b+1),descr:rs_field(&names,&rows,b+3),sfnt:face.sfnt.clone(),kind:face.kind.clone(),units_per_em:face.units_per_em,url:String::new(),pending:false});
             } else if cmd==resolveloop::rs_plan_profiles() {
-                let sh=&mut self.sheets[i]; resolveloop::rs_profile_plan(&mut st,&sh.src,&mut sh.toks,&mut sh.rules,&mut sh.decls,sh.url.as_bytes(),&base,&mut self.cdt,&mut rows,&mut names);
+                let sh=&mut self.sheets[i]; resolveloop::rs_profile_plan(&mut st,&sh.src,&mut sh.toks,&mut sh.rules,&mut sh.decls,sh.url.as_bytes(),&base,&mut self.cdt,&mut self.nodes,&mut self.attrs,&mut self.text,&mut rows,&mut names);
             } else if cmd==resolveloop::rs_store_profile() {
                 crate::nome::colorprofile::cp_add(&mut self.profiles,&mut rows,&mut names,i as i32,&fetched,0);
                 self.ut_text.clear(); port::cells_drop(&mut self.ut_rows,0); port::cells_drop(&mut self.ut_seen,0);
@@ -3831,6 +3837,25 @@ impl Document {
     /// SPEC §5.6's face table (D1054): every face's descriptor text
     /// concatenated, and a start and a length a face into it; the sfnts
     /// are `self.faces`' own, borrowed where a call wants them.
+    /// The inline SVGs' assets an HTML element's url() filter may draw a
+    /// fetched feImage raster from (D1432), only when some feImage names one;
+    /// in element order.
+    fn filter_assets(&mut self) -> Vec<Vec<u8>> {
+        let mut assets = Vec::new();
+        if htmlfilter::hl_wants_assets(&mut self.nodes, &mut self.attrs, &mut self.text) == 0 {
+            return assets;
+        }
+        let mut els: Vec<(i32, usize)> = self.images.iter().map(|(&el, &j)| (el, j)).collect();
+        els.sort();
+        for (_, j) in els {
+            if self.imgs[j].kind != "svg" { continue; }
+            let mut v = Vec::new();
+            resolveplan::rp_vector(&mut self.imgs[j].info, &mut v);
+            if !v.is_empty() { assets.push(v); }
+        }
+        assets
+    }
+
     fn face_table(&mut self) -> (Vec<u8>, port::Cells) {
         let mut fdesc = Vec::new();
         let mut fspan = port::Cells::new();

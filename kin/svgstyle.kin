@@ -292,9 +292,21 @@
   (return (vp-error)))
 ;; Candidate rows are dense only over the SVG asset's nodes: six cells per
 ;; supported property: raw text start/length, rank, specificity, order, present.
+(defn ^:pub ^I32 ss-profile-colour [^Blob b ^I32 p]
+  (comment "D1432: a fill, stroke or stop-color (or ink) whose text holds `--`,")
+  (comment "a `color(--name ...)` only the document's profile table can read:")
+  (comment "kept as written, for `si-profile-colours` to rewrite before paint.")
+  (if (and (and (!= p 1) (!= p 2)) (and (!= p 22) (and (!= p 65) (!= p 66)))) (return 0))
+  (let [^:mut ^I32 i 5 ^:mut ^I32 named 0]
+    (while (< i (blob-len b))
+      (do (if (and (== (blob-u8 b i) 40) (and (== (blob-u8 b (- i 1)) 114) (and (== (blob-u8 b (- i 2)) 111)
+               (and (== (blob-u8 b (- i 3)) 108) (== (blob-u8 b (- i 4)) 111))))) (set named 1))
+          (if (and (== named 1) (and (== (blob-u8 b i) 45) (== (blob-u8 b (- i 1)) 45))) (return 1))
+          (set i (+ i 1)))))
+  (return 0))
 (defn ^:pub ^I32 ss-candidate [^:mut ^Cells styles ^:mut ^Cells values ^I32 el ^I32 p ^Blob b ^I32 rank ^I32 spec ^I32 order]
   (if (or (> (blob-len b) 4096) (> (+ (cells-len values) (blob-len b)) 1048576)) (return 0))
-  (if (== (ss-decode b p (ss-default p) (new-cells)) (vp-error)) (return 0))
+  (if (and (== (ss-decode b p (ss-default p) (new-cells)) (vp-error)) (== (ss-profile-colour b p) 0)) (return 0))
   (let [^I32 at (* (+ (* el (ss-stride)) p) 6)]
     (if (== (cells-at styles (+ at 5)) 1)
       (do (if (< rank (cells-at styles (+ at 2))) (return 0))

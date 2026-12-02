@@ -7,11 +7,12 @@
 ;; `nome.svgfilter`'s layout), and rewrites the box's instruction sizes and
 ;; graph records to match. `fv-push-box` moves each tape to its subregion.
 (ns nome.htmlfilter
-  (:require [nome.lang :refer [I32 Blob Bytes Cells new-cells new-bytes bytes-blob bytes-len bytes-push]]
+  (:require [nome.lang :refer [I32 Blob Blobs Bytes Cells new-cells new-bytes bytes-blob bytes-len bytes-push blobs-at blobs-len]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set cells-append blob-u8 blob-len]]
-            [nome.svgdata :refer [sd-attr sn-href sn-preserve-aspect-ratio]]
+            [nome.svgdata :refer [sd-attr sd-is sn-href sn-fe-image sn-preserve-aspect-ratio]]
+            [nome.dom :refer [node-count node-at nf-kind nk-element nf-ns nf-start nf-span]]
             [nome.svgparse :refer [sv-aspect]]
-            [nome.url :refer [clean parse]]
+            [nome.url :refer [clean parse field serialize uf-valid]]
             [nome.dataurl :refer [process]]
             [nome.pngread :refer [pr-signature pr-width pr-height]]
             [nome.jpeg :refer [jg-start jg-width jg-height]]
@@ -19,6 +20,12 @@
             [nome.svgfilter :refer [sf-magic sf-head sf-fixed sf-prim-size]]
             [nome.svgstyle :refer [ss-build]]
             [nome.svgpaint :refer [sg-html-fe-image sg-loops]]
+            [nome.svgasset :refer [sa-decode]]
+            [nome.svgref :refer [sf-context sf-catalog-find]]
+            [nome.displaylist :refer [dl-put-embedded-image]]
+            [nome.svgtext :refer [st-font-pack]]
+            [nome.textfaces :refer [tf-face-set]]
+            [nome.shape :refer [sh-pos-digest-start]]
             [nome.shadowvalue :refer [sv-start sv-magic]]
             [nome.filtervalue :refer [fv-graph-record fv-backdrop-graph-record fv-backdrop-record]]
             [kin.lang :refer [defn comment return let set while if do + - * quot rem < > <= >= == != and or]]))
@@ -33,6 +40,12 @@
           (set q (+ q (sf-prim-size u q))) (set i (+ i 1)))))
   (return 0))
 
+(defn ^I32 hl-data-url [^Blob href]
+  (if (< (blob-len href) 5) (return 0))
+  (if (and (and (== (blob-u8 href 0) 100) (== (blob-u8 href 1) 97))
+           (and (== (blob-u8 href 2) 116) (and (== (blob-u8 href 3) 97) (== (blob-u8 href 4) 58)))) (return 1))
+  (return 0))
+
 (defn ^I32 hl-data [^Blob source ^:mut ^Bytes bytes]
   (comment "A `data:` URL's bytes (`nome.dataurl`); 0 when it is not one.")
   (let [^Cells out (new-cells) ^Cells recs (new-cells) ^Cells tmp (new-cells) ^Cells in (new-cells)
@@ -44,17 +57,60 @@
     (while (< i (cells-len body)) (do (bytes-push bytes (cells-at body i)) (set i (+ i 1)))))
   (return 1))
 
-(defn ^I32 hl-image [^Cells nodes ^Cells attrs ^Cells text ^I32 fe ^:mut ^Cells tape]
+(defn ^I32 hl-url [^Blob base ^Blob reference ^:mut ^Bytes absolute]
+  (comment "`reference` against `base` without its fragment, as `sr-fetch` keys a")
+  (comment "fetch (`ef-resolve-url`'s parse; emitfile cannot be required here).")
+  (let [^Cells out (new-cells) ^Cells recs (new-cells) ^Cells tmp (new-cells) ^Cells in (new-cells)
+        ^Cells i1 (new-cells) ^Cells i2 (new-cells) ^Cells i3 (new-cells) ^Cells i4 (new-cells) ^Cells i5 (new-cells)
+        ^Cells result (new-cells) ^:mut ^I32 br -1 ^:mut ^I32 i 0]
+    (if (> (blob-len base) 0)
+      (let [^I32 bn (clean in base 0 (blob-len base)) ^I32 b (parse out recs tmp in 0 bn -1 i1 i2 i3 i4 i5)]
+        (if (== (field recs b (uf-valid)) 1) (set br b))))
+    (let [^I32 at (cells-len in) ^I32 n (clean in reference 0 (blob-len reference))
+          ^I32 r (parse out recs tmp in at (+ at n) br i1 i2 i3 i4 i5)]
+      (if (== (field recs r (uf-valid)) 0) (return 0))
+      (serialize result out recs r))
+    (while (and (< i (cells-len result)) (!= (cells-at result i) 35))
+      (do (bytes-push absolute (cells-at result i)) (set i (+ i 1)))))
+  (return 1))
+
+(defn ^I32 hl-fetched [^Blobs assets ^Blob href ^:mut ^Cells tape]
+  (comment "D1432: a feImage href the resolve phase fetched. The inline SVG that")
+  (comment "holds the <filter> wanted it (`sr-discover`, mode 1: the resolver's")
+  (comment "policy applied) and its catalog keeps it by URL; `assets` are the")
+  (comment "document's inline SVGs. A raster at its natural size as `hl-image`")
+  (comment "draws a `data:` one; 1 when drawn. An SVG href stays transparent.")
+  (let [^:mut ^I32 i 0]
+    (while (< i (blobs-len assets))
+      (let [^Cells asset (new-cells) ^Bytes base (new-bytes) ^Cells catalog (new-cells) ^Bytes wanted (new-bytes) ^Cells found (new-cells)]
+        (if (== (sa-decode (blobs-at assets i) asset) 1)
+          (if (== (sf-context asset base catalog (new-cells) (new-cells)) 1)
+            (if (== (hl-url (bytes-blob base) href wanted) 1)
+              (if (> (sf-catalog-find catalog (bytes-blob wanted) found) 0)
+                (let [^I32 nw (cells-at found 2) ^I32 nh (cells-at found 3)]
+                  (if (or (>= (cells-at found 6) 0) (or (<= nw 0) (<= nh 0))) (return 0))
+                  (cells-push tape 23) (cells-push tape 4) (cells-push tape 0) (cells-push tape 0)
+                  (cells-push tape (* nw 16)) (cells-push tape (* nh 16))
+                  (dl-put-embedded-image tape nw nh found)
+                  (cells-push tape 24) (cells-push tape 0)
+                  (return 1))))))
+        (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 hl-image [^Cells nodes ^Cells attrs ^Cells text ^Blobs assets ^I32 fe ^:mut ^Cells tape]
   (comment "A feImage's `data:` PNG or JPEG at its natural size at the user origin:")
   (comment "[23 4 0 0 W H] (1/1024 px), the embedded raster (LU), [24]. Answers")
   (comment "-2 less its preserveAspectRatio (`sf-place-images` fits it to the")
-  (comment "subregion), or 0 when nothing is drawn. Another URL is not fetched here:")
-  (comment "the resolve plan has no want for it (parking lot).")
+  (comment "subregion), or 0 when nothing is drawn. Another URL is the raster the")
+  (comment "resolve phase fetched for it (`hl-fetched`, D1432).")
   (cells-drop tape 0)
   (let [^Bytes href (new-bytes) ^Bytes raw (new-bytes) ^Bytes aspect (new-bytes)]
     (if (== (sd-attr nodes attrs text fe (sn-href) 0 href) 0) (sd-attr nodes attrs text fe (sn-href) 1 href))
-    (if (or (< (bytes-len href) 5) (== (blob-u8 (bytes-blob href) 0) 35)) (return 0))
-    (if (== (hl-data (bytes-blob href) raw) 0) (return 0))
+    (if (or (< (bytes-len href) 1) (== (blob-u8 (bytes-blob href) 0) 35)) (return 0))
+    (if (== (hl-data (bytes-blob href) raw) 0)
+      (do (if (== (hl-fetched assets (bytes-blob href) tape) 0) (do (cells-drop tape 0) (return 0)))
+          (sd-attr nodes attrs text fe (sn-preserve-aspect-ratio) 0 aspect)
+          (return (- -2 (sv-aspect (bytes-blob aspect))))))
     (if (or (> (bytes-len raw) 4194292) (< (bytes-len raw) 4)) (return 0))
     (let [^Blob b (bytes-blob raw) ^:mut ^I32 w 0 ^:mut ^I32 h 0 ^:mut ^I32 codec -10 ^:mut ^I32 i 0]
       (if (== (pr-signature b) 1) (do (set w (pr-width b)) (set h (pr-height b)))
@@ -69,7 +125,8 @@
     (sd-attr nodes attrs text fe (sn-preserve-aspect-ratio) 0 aspect)
     (return (- -2 (sv-aspect (bytes-blob aspect))))))
 
-(defn ^I32 hl-graph [^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 vw ^I32 vh ^Cells loops
+(defn ^I32 hl-graph [^Blobs faces ^Cells fontdata ^:mut ^Cells uni ^:mut ^Cells wc ^:mut ^Cells pd ^Blobs assets
+                     ^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 vw ^I32 vh ^Cells loops
                      ^Cells u ^:mut ^Cells out]
   (comment "`u` again with each feImage's tape drawn; its new size.")
   (let [^I32 start (cells-len out) ^I32 n (cells-at u 7) ^:mut ^I32 q (sf-head) ^:mut ^I32 i 0]
@@ -80,8 +137,8 @@
         (if (and (== (cells-at u q) 0) (== (cells-at u (+ q 8)) 2))
           (let [^Cells tape (new-cells) ^I32 fe (cells-at u (+ q (sf-fixed))) ^:mut ^I32 own fe]
             (comment "An image's element cell is -2 less its aspect (no painter reads it).")
-            (if (== (sg-html-fe-image nodes attrs text styles values fe vw vh loops tape) 0)
-              (set own (hl-image nodes attrs text fe tape)))
+            (if (== (sg-html-fe-image faces fontdata uni wc pd nodes attrs text styles values fe vw vh loops tape) 0)
+              (set own (hl-image nodes attrs text assets fe tape)))
             (cells-append out u q 8) (cells-push out (+ 2 (cells-len tape)))
             (cells-push out own) (cells-push out (cells-len tape)) (cells-append out tape 0 (cells-len tape)))
           (cells-append out u q size))
@@ -89,7 +146,8 @@
     (cells-append out u q (- (cells-len u) q))
     (return (- (cells-len out) start))))
 
-(defn ^I32 hl-box [^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 vw ^I32 vh ^Cells loops
+(defn ^I32 hl-box [^Blobs faces ^Cells fontdata ^:mut ^Cells uni ^:mut ^Cells wc ^:mut ^Cells pd ^Blobs assets
+                   ^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 vw ^I32 vh ^Cells loops
                    ^Cells radii ^I32 from ^I32 to ^I32 effect ^I32 graph-effect ^:mut ^Cells out]
   (comment "One box's records [from, to) with the graphs of `effect`'s")
   (comment "instructions redrawn; the rest copied. Answers the graphs redrawn.")
@@ -105,7 +163,7 @@
               (if (or (< size 0) (> (+ s size) (cells-len stream))) (return -1))
               (cells-append u stream s size) (set s (+ s size))
               (if (and (> size 0) (== (hl-images u) 1))
-                (let [^I32 grown (hl-graph nodes attrs text styles values vw vh loops u graphs)]
+                (let [^I32 grown (hl-graph faces fontdata uni wc pd assets nodes attrs text styles values vw vh loops u graphs)]
                   (if (< grown 0) (return -1))
                   (set drawn (+ drawn 1))
                   (cells-set program (+ q 1) grown))
@@ -132,7 +190,8 @@
           (set r (+ r 7)))))
     (return drawn)))
 
-(defn ^:pub ^I32 hl-build [^Cells nodes ^Cells attrs ^Cells text ^I32 vw ^I32 vh ^:mut ^Cells radii]
+(defn ^:pub ^I32 hl-build [^Cells nodes ^Cells attrs ^Cells text ^I32 vw ^I32 vh
+                          ^Blobs faces ^Blob fdesc ^Cells fspan ^Blobs assets ^:mut ^Cells radii]
   (comment "Answers 1 when a graph got a tape, else the table is unchanged.")
   (let [^I32 start (sv-start radii) ^I32 end (- (cells-len radii) 2) ^:mut ^I32 r start ^:mut ^I32 found 0]
     (if (>= start end) (return 0))
@@ -143,7 +202,13 @@
           (set r (+ r 7))))
     (if (== found 0) (return 0))
     (let [^Cells styles (new-cells) ^Cells values (new-cells) ^Cells loops (new-cells) ^Cells merged (new-cells)
-          ^Cells boxed (new-cells) ^:mut ^I32 changed 0]
+          ^Cells boxed (new-cells) ^:mut ^I32 changed 0
+          ^Cells ff (new-cells) ^Cells fnm (new-cells) ^Cells ftx (new-cells) ^Cells cover (new-cells) ^Cells ranges (new-cells)
+          ^Cells memo (new-cells) ^Cells fontdata (new-cells) ^Cells uni (new-cells) ^Cells wc (new-cells) ^Cells pd (new-cells)]
+      (comment "D1432: the document's fonts, packed as `ef-svg-project` packs them.")
+      (if (> (blobs-len faces) 0)
+        (do (tf-face-set faces fdesc fspan 0 ff fnm ftx cover ranges memo)
+            (st-font-pack ff fnm ftx cover ranges fontdata) (sh-pos-digest-start pd (blobs-len faces))))
       (ss-build nodes attrs text 0 styles values)
       (sg-loops nodes attrs text styles values loops)
       (cells-append merged radii 0 start)
@@ -152,10 +217,10 @@
         (let [^I32 box (cells-at radii r) ^:mut ^I32 to r]
           (while (and (< to end) (== (cells-at radii to) box)) (set to (+ to 7)))
           (cells-drop boxed 0)
-          (let [^I32 first (hl-box nodes attrs text styles values vw vh loops radii r to 4 (fv-graph-record) boxed)
+          (let [^I32 first (hl-box faces fontdata uni wc pd assets nodes attrs text styles values vw vh loops radii r to 4 (fv-graph-record) boxed)
                 ^Cells second (new-cells)]
             (if (< first 0) (return 0))
-            (let [^I32 again (hl-box nodes attrs text styles values vw vh loops boxed 0 (cells-len boxed) (fv-backdrop-record) (fv-backdrop-graph-record) second)]
+            (let [^I32 again (hl-box faces fontdata uni wc pd assets nodes attrs text styles values vw vh loops boxed 0 (cells-len boxed) (fv-backdrop-record) (fv-backdrop-graph-record) second)]
               (if (< again 0) (return 0))
               (if (> (+ first again) 0) (set changed 1)))
             (cells-append merged second 0 (cells-len second)))
@@ -164,3 +229,19 @@
       (cells-push merged start) (cells-push merged (sv-magic))
       (cells-drop radii 0) (cells-append radii merged 0 (cells-len merged))))
   (return 1))
+
+(defn ^:pub ^I32 hl-wants-assets [^Cells nodes ^Cells attrs ^Cells text]
+  (comment "D1432: 1 when some feImage names neither an element nor `data:`, so a")
+  (comment "graph may draw a fetched raster (`hl-fetched`): only then does a host")
+  (comment "pass its inline SVGs' assets to the paint inputs.")
+  (let [^:mut ^I32 el 0]
+    (while (< el (node-count nodes))
+      (do (if (and (== (node-at nodes el (nf-kind)) (nk-element)) (== (node-at nodes el (nf-ns)) 2))
+            (if (== (sd-is text (node-at nodes el (nf-start)) (node-at nodes el (nf-span)) (sn-fe-image)) 1)
+              (let [^Bytes href (new-bytes)]
+                (if (== (sd-attr nodes attrs text el (sn-href) 0 href) 0) (sd-attr nodes attrs text el (sn-href) 1 href))
+                (if (> (bytes-len href) 0)
+                  (if (and (!= (blob-u8 (bytes-blob href) 0) 35) (== (hl-data-url (bytes-blob href)) 0)) (return 1))))))
+          (set el (+ el 1)))))
+  (return 0))
+

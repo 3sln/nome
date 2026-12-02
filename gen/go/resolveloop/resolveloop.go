@@ -1078,18 +1078,22 @@ func RsApply(st *port.Cells, rows *port.Cells, names *port.Bytes, pending *port.
 	return 0
 }
 
-func RsProfilePlan(st *port.Cells, src []byte, toks *port.Cells, rules *port.Cells, decls *port.Cells, sheetbase []byte, base []byte, cdt *port.Bytes, rows *port.Cells, names *port.Bytes) int32 {
+func RsProfilePlan(st *port.Cells, src []byte, toks *port.Cells, rules *port.Cells, decls *port.Cells, sheetbase []byte, base []byte, cdt *port.Bytes, nodes *port.Cells, attrs *port.Cells, text *port.Cells, rows *port.Cells, names *port.Bytes) int32 {
 	// D1405: sheet `rs-at`'s `@color-profile` rules, the rows cleared
 	// before the first sheet; `cdt` is every declaration's text, which
-	// says which profiles are named.
+	// says which profiles are named, with the SVG elements' attributes (D1432).
 	if RsAt(st) == 0 {
 		port.CellsDrop(rows, 0)
 		port.BytesDrop(names, 0)
 	}
+	var svgtext *port.Bytes = port.NewBytes()
+	if cpplan.CpAny(src, toks, rules) == 1 {
+		svginline.SlAttributeText(nodes, attrs, text, svgtext)
+	}
 	if port.BlobLen(sheetbase) > 0 {
-		cpplan.CpPlan(src, toks, rules, decls, sheetbase, cdt, rows, names)
+		cpplan.CpPlan(src, toks, rules, decls, sheetbase, cdt, svgtext, rows, names)
 	} else {
-		cpplan.CpPlan(src, toks, rules, decls, base, cdt, rows, names)
+		cpplan.CpPlan(src, toks, rules, decls, base, cdt, svgtext, rows, names)
 	}
 	return 0
 }

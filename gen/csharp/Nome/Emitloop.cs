@@ -116,7 +116,7 @@ public static class Emitloop {
         nome.Port.CellsDrop(steps, kept * 2);
         return kept;
     }
-    public static int EpTaggedPaintInputs(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells imgs, nome.Port.Cells bgx, nome.Port.Cells bgl, nome.Port.Cells placed, nome.Port.Cells texts, nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells images, nome.Port.Cells lattice, nome.Port.Cells index, int root, int vw, int vh, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells tags) {
+    public static int EpTaggedPaintInputs(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells imgs, nome.Port.Cells bgx, nome.Port.Cells bgl, nome.Port.Cells placed, nome.Port.Cells texts, nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells images, nome.Port.Cells lattice, nome.Port.Cells index, int root, int vw, int vh, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells tags, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, byte[][] assets) {
         // What every page's display list reads and no page changes (D1060):
         // the paint order with a group around every box whose `opacity` is
         // below one (D918), the background, border, radius, image and
@@ -174,7 +174,7 @@ public static class Emitloop {
         }
         Filtervalue.FvBuild(boxes, nodes, attrs, text, t, rows, sizes, root, vw, vh, radii);
         // D1409: an HTML element's graph draws its feImage elements.
-        Htmlfilter.HlBuild(nodes, attrs, text, vw * 16, vh * 16, radii);
+        Htmlfilter.HlBuild(nodes, attrs, text, vw * 16, vh * 16, faces, fdesc, fspan, assets, radii);
         Formpaint.FpBuild(boxes, kids, nodes, attrs, text, t, rows, radii);
         Formpaint.FpShells(radii, colours, borders, Dlbuild.BgStride(), Dlbuild.BsStride(), Dlbuild.BsSideStride());
         Paintfill.PfImages(boxes, nodes, t, rows, sizes, imgs, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), root, vw, vh, images);
@@ -201,11 +201,11 @@ public static class Emitloop {
         Dlbuild.DbIndex(steps, placed, texts, index);
         return nome.Port.CellsLen(steps);
     }
-    public static int EpTablePaintInputs(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells imgs, nome.Port.Cells bgx, nome.Port.Cells bgl, nome.Port.Cells placed, nome.Port.Cells texts, nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells images, nome.Port.Cells lattice, nome.Port.Cells index, int root, int cvw, int cvh, nome.Port.Cells vp, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells tags, nome.Port.Cells frags) {
+    public static int EpTablePaintInputs(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells imgs, nome.Port.Cells bgx, nome.Port.Cells bgl, nome.Port.Cells placed, nome.Port.Cells texts, nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells images, nome.Port.Cells lattice, nome.Port.Cells index, int root, int cvw, int cvh, nome.Port.Cells vp, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells tags, nome.Port.Cells frags, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, byte[][] assets) {
         // Viewport units against `vp`'s viewport, else the config's (D1226).
         int vw = Cssvalues.VpWidth(vp, cvw);
         int vh = Cssvalues.VpHeight(vp, cvh);
-        EpTaggedPaintInputs(boxes, kids, nodes, t, rows, sizes, lens, imgs, bgx, bgl, placed, texts, steps, colours, borders, radii, images, lattice, index, root, vw, vh, attrs, text, tags);
+        EpTaggedPaintInputs(boxes, kids, nodes, t, rows, sizes, lens, imgs, bgx, bgl, placed, texts, steps, colours, borders, radii, images, lattice, index, root, vw, vh, attrs, text, tags, faces, fdesc, fspan, assets);
         if (Tablepaint.TpPaintInputs(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, placed, frags, imgs, root, vw, vh, steps, colours, borders, tags, lattice) > 0) {
             EpOutlineSteps(radii, steps);
             Dlbuild.DbIndex(steps, placed, texts, index);
@@ -218,7 +218,7 @@ public static class Emitloop {
         return nome.Port.CellsLen(steps);
     }
     public static int EpPaintInputs(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells imgs, nome.Port.Cells bgx, nome.Port.Cells bgl, nome.Port.Cells placed, nome.Port.Cells texts, nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells images, nome.Port.Cells lattice, nome.Port.Cells index, int root, int vw, int vh) {
-        return EpTaggedPaintInputs(boxes, kids, nodes, t, rows, sizes, lens, imgs, bgx, bgl, placed, texts, steps, colours, borders, radii, images, lattice, index, root, vw, vh, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
+        return EpTaggedPaintInputs(boxes, kids, nodes, t, rows, sizes, lens, imgs, bgx, bgl, placed, texts, steps, colours, borders, radii, images, lattice, index, root, vw, vh, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), new byte[0][], nome.Port.BytesBlob(nome.Port.NewBytes()), nome.Port.NewCells(), new byte[0][]);
     }
     public static int EpStructureOwners(nome.Port.Cells tags, nome.Port.Cells tape) {
         // Resolve producer box owners, including counted mask content, to

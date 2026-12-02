@@ -25,6 +25,15 @@ public static class Htmlfilter {
         }
         return 0;
     }
+    internal static int HlDataUrl(byte[] href) {
+        if (nome.Port.BlobLen(href) < 5) {
+            return 0;
+        }
+        if (((nome.Port.BlobU8(href, 0) == 100) && (nome.Port.BlobU8(href, 1) == 97)) && ((nome.Port.BlobU8(href, 2) == 116) && ((nome.Port.BlobU8(href, 3) == 97) && (nome.Port.BlobU8(href, 4) == 58)))) {
+            return 1;
+        }
+        return 0;
+    }
     internal static int HlData(byte[] source, nome.Port.Bytes bytes) {
         // A `data:` URL's bytes (`nome.dataurl`); 0 when it is not one.
         nome.Port.Cells @out = nome.Port.NewCells();
@@ -47,12 +56,87 @@ public static class Htmlfilter {
         }
         return 1;
     }
-    internal static int HlImage(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int fe, nome.Port.Cells tape) {
+    internal static int HlUrl(byte[] @base, byte[] reference, nome.Port.Bytes absolute) {
+        // `reference` against `base` without its fragment, as `sr-fetch` keys a
+        // fetch (`ef-resolve-url`'s parse; emitfile cannot be required here).
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells recs = nome.Port.NewCells();
+        nome.Port.Cells tmp = nome.Port.NewCells();
+        nome.Port.Cells @in = nome.Port.NewCells();
+        nome.Port.Cells i1 = nome.Port.NewCells();
+        nome.Port.Cells i2 = nome.Port.NewCells();
+        nome.Port.Cells i3 = nome.Port.NewCells();
+        nome.Port.Cells i4 = nome.Port.NewCells();
+        nome.Port.Cells i5 = nome.Port.NewCells();
+        nome.Port.Cells result = nome.Port.NewCells();
+        int br = -1;
+        int i = 0;
+        if (nome.Port.BlobLen(@base) > 0) {
+            int bn = Url.Clean(@in, @base, 0, nome.Port.BlobLen(@base));
+            int b = Url.Parse(@out, recs, tmp, @in, 0, bn, -1, i1, i2, i3, i4, i5);
+            if (Url.Field(recs, b, Url.UfValid()) == 1) {
+                br = b;
+            }
+        }
+        int at = nome.Port.CellsLen(@in);
+        int n = Url.Clean(@in, reference, 0, nome.Port.BlobLen(reference));
+        int r = Url.Parse(@out, recs, tmp, @in, at, at + n, br, i1, i2, i3, i4, i5);
+        if (Url.Field(recs, r, Url.UfValid()) == 0) {
+            return 0;
+        }
+        Url.Serialize(result, @out, recs, r);
+        while ((i < nome.Port.CellsLen(result)) && (nome.Port.CellsAt(result, i) != 35)) {
+            nome.Port.BytesPush(absolute, nome.Port.CellsAt(result, i));
+            i += 1;
+        }
+        return 1;
+    }
+    internal static int HlFetched(byte[][] assets, byte[] href, nome.Port.Cells tape) {
+        // D1432: a feImage href the resolve phase fetched. The inline SVG that
+        // holds the <filter> wanted it (`sr-discover`, mode 1: the resolver's
+        // policy applied) and its catalog keeps it by URL; `assets` are the
+        // document's inline SVGs. A raster at its natural size as `hl-image`
+        // draws a `data:` one; 1 when drawn. An SVG href stays transparent.
+        int i = 0;
+        while (i < (assets).Length) {
+            nome.Port.Cells asset = nome.Port.NewCells();
+            nome.Port.Bytes @base = nome.Port.NewBytes();
+            nome.Port.Cells catalog = nome.Port.NewCells();
+            nome.Port.Bytes wanted = nome.Port.NewBytes();
+            nome.Port.Cells found = nome.Port.NewCells();
+            if (Svgasset.SaDecode((assets)[i], asset) == 1) {
+                if (Svgref.SfContext(asset, @base, catalog, nome.Port.NewCells(), nome.Port.NewCells()) == 1) {
+                    if (HlUrl(nome.Port.BytesBlob(@base), href, wanted) == 1) {
+                        if (Svgref.SfCatalogFind(catalog, nome.Port.BytesBlob(wanted), found) > 0) {
+                            int nw = nome.Port.CellsAt(found, 2);
+                            int nh = nome.Port.CellsAt(found, 3);
+                            if ((nome.Port.CellsAt(found, 6) >= 0) || ((nw <= 0) || (nh <= 0))) {
+                                return 0;
+                            }
+                            nome.Port.CellsPush(tape, 23);
+                            nome.Port.CellsPush(tape, 4);
+                            nome.Port.CellsPush(tape, 0);
+                            nome.Port.CellsPush(tape, 0);
+                            nome.Port.CellsPush(tape, nw * 16);
+                            nome.Port.CellsPush(tape, nh * 16);
+                            Displaylist.DlPutEmbeddedImage(tape, nw, nh, found);
+                            nome.Port.CellsPush(tape, 24);
+                            nome.Port.CellsPush(tape, 0);
+                            return 1;
+                        }
+                    }
+                }
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    internal static int HlImage(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[][] assets, int fe, nome.Port.Cells tape) {
         // A feImage's `data:` PNG or JPEG at its natural size at the user origin:
         // [23 4 0 0 W H] (1/1024 px), the embedded raster (LU), [24]. Answers
         // -2 less its preserveAspectRatio (`sf-place-images` fits it to the
-        // subregion), or 0 when nothing is drawn. Another URL is not fetched here:
-        // the resolve plan has no want for it (parking lot).
+        // subregion), or 0 when nothing is drawn. Another URL is the raster the
+        // resolve phase fetched for it (`hl-fetched`, D1432).
         nome.Port.CellsDrop(tape, 0);
         nome.Port.Bytes href = nome.Port.NewBytes();
         nome.Port.Bytes raw = nome.Port.NewBytes();
@@ -60,11 +144,16 @@ public static class Htmlfilter {
         if (Svgdata.SdAttr(nodes, attrs, text, fe, Svgdata.SnHref(), 0, href) == 0) {
             Svgdata.SdAttr(nodes, attrs, text, fe, Svgdata.SnHref(), 1, href);
         }
-        if ((nome.Port.BytesLen(href) < 5) || (nome.Port.BlobU8(nome.Port.BytesBlob(href), 0) == 35)) {
+        if ((nome.Port.BytesLen(href) < 1) || (nome.Port.BlobU8(nome.Port.BytesBlob(href), 0) == 35)) {
             return 0;
         }
         if (HlData(nome.Port.BytesBlob(href), raw) == 0) {
-            return 0;
+            if (HlFetched(assets, nome.Port.BytesBlob(href), tape) == 0) {
+                nome.Port.CellsDrop(tape, 0);
+                return 0;
+            }
+            Svgdata.SdAttr(nodes, attrs, text, fe, Svgdata.SnPreserveAspectRatio(), 0, aspect);
+            return -2 - Svgparse.SvAspect(nome.Port.BytesBlob(aspect));
         }
         if ((nome.Port.BytesLen(raw) > 4194292) || (nome.Port.BytesLen(raw) < 4)) {
             return 0;
@@ -105,7 +194,7 @@ public static class Htmlfilter {
         Svgdata.SdAttr(nodes, attrs, text, fe, Svgdata.SnPreserveAspectRatio(), 0, aspect);
         return -2 - Svgparse.SvAspect(nome.Port.BytesBlob(aspect));
     }
-    internal static int HlGraph(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells styles, nome.Port.Cells values, int vw, int vh, nome.Port.Cells loops, nome.Port.Cells u, nome.Port.Cells @out) {
+    internal static int HlGraph(byte[][] faces, nome.Port.Cells fontdata, nome.Port.Cells uni, nome.Port.Cells wc, nome.Port.Cells pd, byte[][] assets, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells styles, nome.Port.Cells values, int vw, int vh, nome.Port.Cells loops, nome.Port.Cells u, nome.Port.Cells @out) {
         // `u` again with each feImage's tape drawn; its new size.
         int start = nome.Port.CellsLen(@out);
         int n = nome.Port.CellsAt(u, 7);
@@ -122,8 +211,8 @@ public static class Htmlfilter {
                 int fe = nome.Port.CellsAt(u, q + Svgfilter.SfFixed());
                 int own = fe;
                 // An image's element cell is -2 less its aspect (no painter reads it).
-                if (Svgpaint.SgHtmlFeImage(nodes, attrs, text, styles, values, fe, vw, vh, loops, tape) == 0) {
-                    own = HlImage(nodes, attrs, text, fe, tape);
+                if (Svgpaint.SgHtmlFeImage(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, fe, vw, vh, loops, tape) == 0) {
+                    own = HlImage(nodes, attrs, text, assets, fe, tape);
                 }
                 nome.Port.CellsAppend(@out, u, q, 8);
                 nome.Port.CellsPush(@out, 2 + nome.Port.CellsLen(tape));
@@ -139,7 +228,7 @@ public static class Htmlfilter {
         nome.Port.CellsAppend(@out, u, q, nome.Port.CellsLen(u) - q);
         return nome.Port.CellsLen(@out) - start;
     }
-    internal static int HlBox(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells styles, nome.Port.Cells values, int vw, int vh, nome.Port.Cells loops, nome.Port.Cells radii, int from, int to, int effect, int graphEffect, nome.Port.Cells @out) {
+    internal static int HlBox(byte[][] faces, nome.Port.Cells fontdata, nome.Port.Cells uni, nome.Port.Cells wc, nome.Port.Cells pd, byte[][] assets, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells styles, nome.Port.Cells values, int vw, int vh, nome.Port.Cells loops, nome.Port.Cells radii, int from, int to, int effect, int graphEffect, nome.Port.Cells @out) {
         // One box's records [from, to) with the graphs of `effect`'s
         // instructions redrawn; the rest copied. Answers the graphs redrawn.
         nome.Port.Cells program = nome.Port.NewCells();
@@ -168,7 +257,7 @@ public static class Htmlfilter {
                 nome.Port.CellsAppend(u, stream, s, size);
                 s += size;
                 if ((size > 0) && (HlImages(u) == 1)) {
-                    int grown = HlGraph(nodes, attrs, text, styles, values, vw, vh, loops, u, graphs);
+                    int grown = HlGraph(faces, fontdata, uni, wc, pd, assets, nodes, attrs, text, styles, values, vw, vh, loops, u, graphs);
                     if (grown < 0) {
                         return -1;
                     }
@@ -219,7 +308,7 @@ public static class Htmlfilter {
         }
         return drawn;
     }
-    public static int HlBuild(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int vw, int vh, nome.Port.Cells radii) {
+    public static int HlBuild(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int vw, int vh, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, byte[][] assets, nome.Port.Cells radii) {
         // Answers 1 when a graph got a tape, else the table is unchanged.
         int start = Shadowvalue.SvStart(radii);
         int end = nome.Port.CellsLen(radii) - 2;
@@ -244,6 +333,22 @@ public static class Htmlfilter {
         nome.Port.Cells merged = nome.Port.NewCells();
         nome.Port.Cells boxed = nome.Port.NewCells();
         int changed = 0;
+        nome.Port.Cells ff = nome.Port.NewCells();
+        nome.Port.Cells fnm = nome.Port.NewCells();
+        nome.Port.Cells ftx = nome.Port.NewCells();
+        nome.Port.Cells cover = nome.Port.NewCells();
+        nome.Port.Cells ranges = nome.Port.NewCells();
+        nome.Port.Cells memo = nome.Port.NewCells();
+        nome.Port.Cells fontdata = nome.Port.NewCells();
+        nome.Port.Cells uni = nome.Port.NewCells();
+        nome.Port.Cells wc = nome.Port.NewCells();
+        nome.Port.Cells pd = nome.Port.NewCells();
+        // D1432: the document's fonts, packed as `ef-svg-project` packs them.
+        if ((faces).Length > 0) {
+            Textfaces.TfFaceSet(faces, fdesc, fspan, 0, ff, fnm, ftx, cover, ranges, memo);
+            Svgtext.StFontPack(ff, fnm, ftx, cover, ranges, fontdata);
+            Shape.ShPosDigestStart(pd, (faces).Length);
+        }
         Svgstyle.SsBuild(nodes, attrs, text, 0, styles, values);
         Svgpaint.SgLoops(nodes, attrs, text, styles, values, loops);
         nome.Port.CellsAppend(merged, radii, 0, start);
@@ -255,12 +360,12 @@ public static class Htmlfilter {
                 to += 7;
             }
             nome.Port.CellsDrop(boxed, 0);
-            int first = HlBox(nodes, attrs, text, styles, values, vw, vh, loops, radii, r, to, 4, Filtervalue.FvGraphRecord(), boxed);
+            int first = HlBox(faces, fontdata, uni, wc, pd, assets, nodes, attrs, text, styles, values, vw, vh, loops, radii, r, to, 4, Filtervalue.FvGraphRecord(), boxed);
             nome.Port.Cells second = nome.Port.NewCells();
             if (first < 0) {
                 return 0;
             }
-            int again = HlBox(nodes, attrs, text, styles, values, vw, vh, loops, boxed, 0, nome.Port.CellsLen(boxed), Filtervalue.FvBackdropRecord(), Filtervalue.FvBackdropGraphRecord(), second);
+            int again = HlBox(faces, fontdata, uni, wc, pd, assets, nodes, attrs, text, styles, values, vw, vh, loops, boxed, 0, nome.Port.CellsLen(boxed), Filtervalue.FvBackdropRecord(), Filtervalue.FvBackdropGraphRecord(), second);
             if (again < 0) {
                 return 0;
             }
@@ -278,5 +383,28 @@ public static class Htmlfilter {
         nome.Port.CellsDrop(radii, 0);
         nome.Port.CellsAppend(radii, merged, 0, nome.Port.CellsLen(merged));
         return 1;
+    }
+    public static int HlWantsAssets(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text) {
+        // D1432: 1 when some feImage names neither an element nor `data:`, so a
+        // graph may draw a fetched raster (`hl-fetched`): only then does a host
+        // pass its inline SVGs' assets to the paint inputs.
+        int el = 0;
+        while (el < Dom.NodeCount(nodes)) {
+            if ((Dom.NodeAt(nodes, el, Dom.NfKind()) == Dom.NkElement()) && (Dom.NodeAt(nodes, el, Dom.NfNs()) == 2)) {
+                if (Svgdata.SdIs(text, Dom.NodeAt(nodes, el, Dom.NfStart()), Dom.NodeAt(nodes, el, Dom.NfSpan()), Svgdata.SnFeImage()) == 1) {
+                    nome.Port.Bytes href = nome.Port.NewBytes();
+                    if (Svgdata.SdAttr(nodes, attrs, text, el, Svgdata.SnHref(), 0, href) == 0) {
+                        Svgdata.SdAttr(nodes, attrs, text, el, Svgdata.SnHref(), 1, href);
+                    }
+                    if (nome.Port.BytesLen(href) > 0) {
+                        if ((nome.Port.BlobU8(nome.Port.BytesBlob(href), 0) != 35) && (HlDataUrl(nome.Port.BytesBlob(href)) == 0)) {
+                            return 1;
+                        }
+                    }
+                }
+            }
+            el += 1;
+        }
+        return 0;
     }
 }

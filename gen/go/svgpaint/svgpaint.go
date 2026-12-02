@@ -2195,7 +2195,7 @@ func SgCssMask(nodes *port.Cells, attrs *port.Cells, text *port.Cells, reference
 	return sgEffects([][]byte{}, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, nodes, attrs, text, styles, values, el, computed, w*16, h*16, 64, 0, content, out)
 }
 
-func SgHtmlFeImage(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, fe int32, vw int32, vh int32, loops *port.Cells, tape *port.Cells) int32 {
+func SgHtmlFeImage(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, fe int32, vw int32, vh int32, loops *port.Cells, tape *port.Cells) int32 {
 	port.CellsDrop(tape, 0)
 	if sgFeTarget(nodes, attrs, text, fe) < 0 {
 		return 0
@@ -2203,7 +2203,7 @@ func SgHtmlFeImage(nodes *port.Cells, attrs *port.Cells, text *port.Cells, style
 	var identity *port.Cells = port.NewCells()
 	var active *port.Cells = port.NewCells()
 	svgparse.SvMatrix(identity, 65536, 0, 0, 65536, 0, 0)
-	if sgFeImage([][]byte{}, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), active, 0, nodes, attrs, text, styles, values, fe, vw, vh, 0, 0, 0, 0, identity, 0, loops, tape) == 0 {
+	if sgFeImage(faces, fontdata, uni, wc, pd, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), active, 0, nodes, attrs, text, styles, values, fe, vw, vh, 0, 0, 0, 0, identity, 0, loops, tape) == 0 {
 		port.CellsDrop(tape, 0)
 		return 0
 	}

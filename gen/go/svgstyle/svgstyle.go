@@ -776,12 +776,33 @@ func SsDecode(b []byte, p int32, parent int32, dash *port.Cells) int32 {
 	return vectorpath.VpError()
 }
 
+func SsProfileColour(b []byte, p int32) int32 {
+	// D1432: a fill, stroke or stop-color (or ink) whose text holds `--`,
+	// a `color(--name ...)` only the document's profile table can read:
+	// kept as written, for `si-profile-colours` to rewrite before paint.
+	if ((p != 1) && (p != 2)) && ((p != 22) && ((p != 65) && (p != 66))) {
+		return 0
+	}
+	var i int32 = 5
+	var named int32 = 0
+	for i < port.BlobLen(b) {
+		if (port.BlobU8(b, i) == 40) && ((port.BlobU8(b, i-1) == 114) && ((port.BlobU8(b, i-2) == 111) && ((port.BlobU8(b, i-3) == 108) && (port.BlobU8(b, i-4) == 111)))) {
+			named = 1
+		}
+		if (named == 1) && ((port.BlobU8(b, i) == 45) && (port.BlobU8(b, i-1) == 45)) {
+			return 1
+		}
+		i += 1
+	}
+	return 0
+}
+
 func SsCandidate(styles *port.Cells, values *port.Cells, el int32, p int32, b []byte, rank int32, spec int32, order int32) int32 {
 	stylesV := styles.V
 	if (port.BlobLen(b) > 4096) || ((port.CellsLen(values) + port.BlobLen(b)) > 1048576) {
 		return 0
 	}
-	if SsDecode(b, p, SsDefault(p), port.NewCells()) == vectorpath.VpError() {
+	if (SsDecode(b, p, SsDefault(p), port.NewCells()) == vectorpath.VpError()) && (SsProfileColour(b, p) == 0) {
 		return 0
 	}
 	var at int32 = ((el * SsStride()) + p) * 6

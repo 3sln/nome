@@ -167,7 +167,7 @@ func EpOutlineSteps(radii *port.Cells, steps *port.Cells) int32 {
 	return kept
 }
 
-func EpTaggedPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, imgs *port.Cells, bgx *port.Cells, bgl *port.Cells, placed *port.Cells, texts *port.Cells, steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, images *port.Cells, lattice *port.Cells, index *port.Cells, root int32, vw int32, vh int32, attrs *port.Cells, text *port.Cells, tags *port.Cells) int32 {
+func EpTaggedPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, imgs *port.Cells, bgx *port.Cells, bgl *port.Cells, placed *port.Cells, texts *port.Cells, steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, images *port.Cells, lattice *port.Cells, index *port.Cells, root int32, vw int32, vh int32, attrs *port.Cells, text *port.Cells, tags *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, assets [][]byte) int32 {
 	// What every page's display list reads and no page changes (D1060):
 	// the paint order with a group around every box whose `opacity` is
 	// below one (D918), the background, border, radius, image and
@@ -225,7 +225,7 @@ func EpTaggedPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells,
 	}
 	filtervalue.FvBuild(boxes, nodes, attrs, text, t, rows, sizes, root, vw, vh, radii)
 	// D1409: an HTML element's graph draws its feImage elements.
-	htmlfilter.HlBuild(nodes, attrs, text, vw*16, vh*16, radii)
+	htmlfilter.HlBuild(nodes, attrs, text, vw*16, vh*16, faces, fdesc, fspan, assets, radii)
 	formpaint.FpBuild(boxes, kids, nodes, attrs, text, t, rows, radii)
 	formpaint.FpShells(radii, colours, borders, dlbuild.BgStride(), dlbuild.BsStride(), dlbuild.BsSideStride())
 	paintfill.PfImages(boxes, nodes, t, rows, sizes, imgs, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), root, vw, vh, images)
@@ -253,11 +253,11 @@ func EpTaggedPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells,
 	return port.CellsLen(steps)
 }
 
-func EpTablePaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, imgs *port.Cells, bgx *port.Cells, bgl *port.Cells, placed *port.Cells, texts *port.Cells, steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, images *port.Cells, lattice *port.Cells, index *port.Cells, root int32, cvw int32, cvh int32, vp *port.Cells, attrs *port.Cells, text *port.Cells, tags *port.Cells, frags *port.Cells) int32 {
+func EpTablePaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, imgs *port.Cells, bgx *port.Cells, bgl *port.Cells, placed *port.Cells, texts *port.Cells, steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, images *port.Cells, lattice *port.Cells, index *port.Cells, root int32, cvw int32, cvh int32, vp *port.Cells, attrs *port.Cells, text *port.Cells, tags *port.Cells, frags *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, assets [][]byte) int32 {
 	// Viewport units against `vp`'s viewport, else the config's (D1226).
 	var vw int32 = cssvalues.VpWidth(vp, cvw)
 	var vh int32 = cssvalues.VpHeight(vp, cvh)
-	EpTaggedPaintInputs(boxes, kids, nodes, t, rows, sizes, lens, imgs, bgx, bgl, placed, texts, steps, colours, borders, radii, images, lattice, index, root, vw, vh, attrs, text, tags)
+	EpTaggedPaintInputs(boxes, kids, nodes, t, rows, sizes, lens, imgs, bgx, bgl, placed, texts, steps, colours, borders, radii, images, lattice, index, root, vw, vh, attrs, text, tags, faces, fdesc, fspan, assets)
 	if tablepaint.TpPaintInputs(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, placed, frags, imgs, root, vw, vh, steps, colours, borders, tags, lattice) > 0 {
 		EpOutlineSteps(radii, steps)
 		dlbuild.DbIndex(steps, placed, texts, index)
@@ -271,7 +271,7 @@ func EpTablePaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, 
 }
 
 func EpPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, imgs *port.Cells, bgx *port.Cells, bgl *port.Cells, placed *port.Cells, texts *port.Cells, steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, images *port.Cells, lattice *port.Cells, index *port.Cells, root int32, vw int32, vh int32) int32 {
-	return EpTaggedPaintInputs(boxes, kids, nodes, t, rows, sizes, lens, imgs, bgx, bgl, placed, texts, steps, colours, borders, radii, images, lattice, index, root, vw, vh, port.NewCells(), port.NewCells(), port.NewCells())
+	return EpTaggedPaintInputs(boxes, kids, nodes, t, rows, sizes, lens, imgs, bgx, bgl, placed, texts, steps, colours, borders, radii, images, lattice, index, root, vw, vh, port.NewCells(), port.NewCells(), port.NewCells(), [][]byte{}, port.BytesBlob(port.NewBytes()), port.NewCells(), [][]byte{})
 }
 
 func EpStructureOwners(tags *port.Cells, tape *port.Cells) int32 {

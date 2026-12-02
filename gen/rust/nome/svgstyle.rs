@@ -756,11 +756,31 @@ pub fn ss_decode(b: &[u8], p: i32, parent: i32, mut dash: &mut crate::port::Cell
     }
     return vp_error();
 }
+pub fn ss_profile_colour(b: &[u8], p: i32) -> i32 {
+    // D1432: a fill, stroke or stop-color (or ink) whose text holds `--`,
+    // a `color(--name ...)` only the document's profile table can read:
+    // kept as written, for `si-profile-colours` to rewrite before paint.
+    if ((p != 1) && (p != 2)) && ((p != 22) && ((p != 65) && (p != 66))) {
+        return 0;
+    }
+    let mut i: i32 = 5;
+    let mut named: i32 = 0;
+    while i < crate::port::blob_len(b) {
+        if (crate::port::blob_u8(b, i) == 40) && ((crate::port::blob_u8(b, i - 1) == 114) && ((crate::port::blob_u8(b, i - 2) == 111) && ((crate::port::blob_u8(b, i - 3) == 108) && (crate::port::blob_u8(b, i - 4) == 111)))) {
+            named = 1;
+        }
+        if (named == 1) && ((crate::port::blob_u8(b, i) == 45) && (crate::port::blob_u8(b, i - 1) == 45)) {
+            return 1;
+        }
+        i += 1;
+    }
+    return 0;
+}
 pub fn ss_candidate(mut styles: &mut crate::port::Cells, mut values: &mut crate::port::Cells, el: i32, p: i32, b: &[u8], rank: i32, spec: i32, order: i32) -> i32 {
     if (crate::port::blob_len(b) > 4096) || ((crate::port::cells_len(values) + crate::port::blob_len(b)) > 1048576) {
         return 0;
     }
-    if ss_decode(b, p, ss_default(p), &mut crate::port::Cells::new()) == vp_error() {
+    if (ss_decode(b, p, ss_default(p), &mut crate::port::Cells::new()) == vp_error()) && (ss_profile_colour(b, p) == 0) {
         return 0;
     }
     let at: i32 = ((el * ss_stride()) + p) * 6;

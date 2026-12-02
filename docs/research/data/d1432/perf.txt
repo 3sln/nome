@@ -1,0 +1,8 @@
+filters | go 22.762->22.625G (-0.60%) cpu-med 2.208->2.257 pages 40/40 | rust 13.766->13.730G (-0.26%) cpu-med 1.394->1.352 pages 40/40
+mixed | go 20.853->21.315G (+2.21%) cpu-med 2.108->2.164 pages 208/208 | rust 12.444->12.455G (+0.09%) cpu-med 1.377->1.370 pages 208/208
+invoices | go 13.951->13.996G (+0.32%) cpu-med 1.393->1.412 pages 108/108 | rust 8.134->8.157G (+0.28%) cpu-med 0.868->0.876 pages 108/108
+book12 | go 8.180->8.162G (-0.22%) cpu-med 0.784->0.779 pages 96/96 | rust 4.796->4.799G (+0.07%) cpu-med 0.453->0.479 pages 96/96
+mixed again (Go only, six rounds) | go 20.901->20.884G (-0.08%) cpu-med 2.140->2.081 | samples main 20.766-21.157G, new 20.806-21.061G
+# Above: main d7ff0e01 (D1430) -> D1432, bench/path10x/compare.py native arms (native.sh on four-host driver builds of each tree), a warm-up and three alternating rounds (four samples an arm), median retired instructions in G (load 20-35, the four-cohort inventory and the local gates running alongside every arm).
+# filters: docs/research/data/d1403/filterset.py, 40 documents (D1403's set): -0.60% Go, -0.26% Rust, within D1403's 2%. Its feImages name an element and a data: PNG, so no host gathers the inline assets (`hl-wants-assets` is 0) and no picture is an element's own group around a backdrop-reading filter.
+# mixed Go's first +2.21% (samples 20.818-21.012 vs 21.055-21.383) did not survive six more alternating rounds of the same binaries (-0.08%, samples overlapping): no mixed document has an SVG, and what runs there that did not before is a scan of the nodes for feImage elements and the face table handed to the paint inputs (`hl-build` packs it only when a graph exists).

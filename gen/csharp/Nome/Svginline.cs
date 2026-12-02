@@ -352,6 +352,46 @@ public static class Svginline {
         }
         return named;
     }
+    public static int SlAttributeText(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Bytes @out) {
+        // D1432: every SVG element's attribute values, a space between, for
+        // `cp-plan` to find a profile a presentation attribute names.
+        int el = 0;
+        while (el < Dom.NodeCount(nodes)) {
+            if ((Dom.NodeAt(nodes, el, Dom.NfKind()) == Dom.NkElement()) && (Dom.NodeAt(nodes, el, Dom.NfNs()) == 2)) {
+                int a = Dom.NodeAt(nodes, el, Dom.NfAttrs());
+                while (a >= 0) {
+                    int v = Dom.AttrAt(attrs, a, Dom.AfValue());
+                    int n = Dom.AttrAt(attrs, a, Dom.AfValueSpan());
+                    int i = 0;
+                    while (i < n) {
+                        nome.Port.BytesPush(@out, nome.Port.CellsAt(text, v + i));
+                        i += 1;
+                    }
+                    nome.Port.BytesPush(@out, 32);
+                    a = Dom.AttrAt(attrs, a, Dom.AfNext());
+                }
+            }
+            el += 1;
+        }
+        return nome.Port.BytesLen(@out);
+    }
+    internal static int SlProfiled(nome.Port.Cells ss, nome.Port.Cells sv, int target, int p) {
+        // D1432: 1 when the copy's own candidate for `p` is a `color(--name ...)`
+        // (`ss-profile-colour`), which the computed table cannot read before the
+        // profiles are fetched: where the computed value then has none, the
+        // candidate is kept for `si-profile-colours`.
+        int at = ((target * Svgstyle.SsStride()) + p) * 6;
+        if (nome.Port.CellsAt(ss, at + 5) != 1) {
+            return 0;
+        }
+        nome.Port.Bytes raw = nome.Port.NewBytes();
+        int i = 0;
+        while (i < nome.Port.CellsAt(ss, at + 1)) {
+            nome.Port.BytesPush(raw, nome.Port.CellsAt(sv, nome.Port.CellsAt(ss, at) + i));
+            i += 1;
+        }
+        return Svgstyle.SsProfileColour(nome.Port.BytesBlob(raw), p);
+    }
     public static int SlStyled(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int root, byte[] @base, nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells @out) {
         nome.Port.CellsDrop(@out, 0);
         if (SlRoot(nodes, root) == 0) {
@@ -454,7 +494,7 @@ public static class Svginline {
                     while (p < Svgstyle.SsStride()) {
                         nome.Port.Bytes value = nome.Port.NewBytes();
                         int prop = nome.Port.CellsAt(props, p);
-                        if ((prop >= 0) && (p != 60)) {
+                        if (((prop >= 0) && (p != 60)) && ((SlProfiled(ss, sv, target, p) == 0) || (Substitute.SuValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, source, prop, 0, nome.Port.NewBytes(), nome.Port.NewCells()) == 1))) {
                             if (p != 12) {
                                 nome.Port.CellsSet(ss, (((target * Svgstyle.SsStride()) + p) * 6) + 5, 0);
                             }

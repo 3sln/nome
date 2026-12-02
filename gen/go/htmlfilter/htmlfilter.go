@@ -5,17 +5,24 @@ package htmlfilter
 
 import (
 	"nome/dataurl"
+	"nome/displaylist"
+	"nome/dom"
 	"nome/filtervalue"
 	"nome/jpeg"
 	"nome/lu"
 	"nome/pngread"
 	"nome/port"
 	"nome/shadowvalue"
+	"nome/shape"
+	"nome/svgasset"
 	"nome/svgdata"
 	"nome/svgfilter"
 	"nome/svgpaint"
 	"nome/svgparse"
+	"nome/svgref"
 	"nome/svgstyle"
+	"nome/svgtext"
+	"nome/textfaces"
 	"nome/url"
 )
 
@@ -37,6 +44,16 @@ func hlImages(u *port.Cells) int32 {
 		}
 		q += svgfilter.SfPrimSize(u, q)
 		i += 1
+	}
+	return 0
+}
+
+func hlDataUrl(href []byte) int32 {
+	if port.BlobLen(href) < 5 {
+		return 0
+	}
+	if ((port.BlobU8(href, 0) == 100) && (port.BlobU8(href, 1) == 97)) && ((port.BlobU8(href, 2) == 116) && ((port.BlobU8(href, 3) == 97) && (port.BlobU8(href, 4) == 58))) {
+		return 1
 	}
 	return 0
 }
@@ -64,12 +81,89 @@ func hlData(source []byte, bytes *port.Bytes) int32 {
 	return 1
 }
 
-func hlImage(nodes *port.Cells, attrs *port.Cells, text *port.Cells, fe int32, tape *port.Cells) int32 {
+func hlUrl(base []byte, reference []byte, absolute *port.Bytes) int32 {
+	// `reference` against `base` without its fragment, as `sr-fetch` keys a
+	// fetch (`ef-resolve-url`'s parse; emitfile cannot be required here).
+	var out *port.Cells = port.NewCells()
+	var recs *port.Cells = port.NewCells()
+	var tmp *port.Cells = port.NewCells()
+	var in *port.Cells = port.NewCells()
+	var i1 *port.Cells = port.NewCells()
+	var i2 *port.Cells = port.NewCells()
+	var i3 *port.Cells = port.NewCells()
+	var i4 *port.Cells = port.NewCells()
+	var i5 *port.Cells = port.NewCells()
+	var result *port.Cells = port.NewCells()
+	var br int32 = -1
+	var i int32 = 0
+	if port.BlobLen(base) > 0 {
+		var bn int32 = url.Clean(in, base, 0, port.BlobLen(base))
+		var b int32 = url.Parse(out, recs, tmp, in, 0, bn, -1, i1, i2, i3, i4, i5)
+		if url.Field(recs, b, url.UfValid()) == 1 {
+			br = b
+		}
+	}
+	var at int32 = port.CellsLen(in)
+	var n int32 = url.Clean(in, reference, 0, port.BlobLen(reference))
+	var r int32 = url.Parse(out, recs, tmp, in, at, at+n, br, i1, i2, i3, i4, i5)
+	if url.Field(recs, r, url.UfValid()) == 0 {
+		return 0
+	}
+	url.Serialize(result, out, recs, r)
+	for (i < port.CellsLen(result)) && (port.CellsAt(result, i) != 35) {
+		port.BytesPush(absolute, port.CellsAt(result, i))
+		i += 1
+	}
+	return 1
+}
+
+func hlFetched(assets [][]byte, href []byte, tape *port.Cells) int32 {
+	// D1432: a feImage href the resolve phase fetched. The inline SVG that
+	// holds the <filter> wanted it (`sr-discover`, mode 1: the resolver's
+	// policy applied) and its catalog keeps it by URL; `assets` are the
+	// document's inline SVGs. A raster at its natural size as `hl-image`
+	// draws a `data:` one; 1 when drawn. An SVG href stays transparent.
+	var i int32 = 0
+	for i < int32(len(assets)) {
+		var asset *port.Cells = port.NewCells()
+		var base *port.Bytes = port.NewBytes()
+		var catalog *port.Cells = port.NewCells()
+		var wanted *port.Bytes = port.NewBytes()
+		var found *port.Cells = port.NewCells()
+		if svgasset.SaDecode((assets)[i], asset) == 1 {
+			if svgref.SfContext(asset, base, catalog, port.NewCells(), port.NewCells()) == 1 {
+				if hlUrl(port.BytesBlob(base), href, wanted) == 1 {
+					if svgref.SfCatalogFind(catalog, port.BytesBlob(wanted), found) > 0 {
+						var nw int32 = port.CellsAt(found, 2)
+						var nh int32 = port.CellsAt(found, 3)
+						if (port.CellsAt(found, 6) >= 0) || ((nw <= 0) || (nh <= 0)) {
+							return 0
+						}
+						port.CellsPush(tape, 23)
+						port.CellsPush(tape, 4)
+						port.CellsPush(tape, 0)
+						port.CellsPush(tape, 0)
+						port.CellsPush(tape, nw*16)
+						port.CellsPush(tape, nh*16)
+						displaylist.DlPutEmbeddedImage(tape, nw, nh, found)
+						port.CellsPush(tape, 24)
+						port.CellsPush(tape, 0)
+						return 1
+					}
+				}
+			}
+		}
+		i += 1
+	}
+	return 0
+}
+
+func hlImage(nodes *port.Cells, attrs *port.Cells, text *port.Cells, assets [][]byte, fe int32, tape *port.Cells) int32 {
 	// A feImage's `data:` PNG or JPEG at its natural size at the user origin:
 	// [23 4 0 0 W H] (1/1024 px), the embedded raster (LU), [24]. Answers
 	// -2 less its preserveAspectRatio (`sf-place-images` fits it to the
-	// subregion), or 0 when nothing is drawn. Another URL is not fetched here:
-	// the resolve plan has no want for it (parking lot).
+	// subregion), or 0 when nothing is drawn. Another URL is the raster the
+	// resolve phase fetched for it (`hl-fetched`, D1432).
 	port.CellsDrop(tape, 0)
 	var href *port.Bytes = port.NewBytes()
 	var raw *port.Bytes = port.NewBytes()
@@ -77,11 +171,16 @@ func hlImage(nodes *port.Cells, attrs *port.Cells, text *port.Cells, fe int32, t
 	if svgdata.SdAttr(nodes, attrs, text, fe, svgdata.SnHref(), 0, href) == 0 {
 		svgdata.SdAttr(nodes, attrs, text, fe, svgdata.SnHref(), 1, href)
 	}
-	if (port.BytesLen(href) < 5) || (port.BlobU8(port.BytesBlob(href), 0) == 35) {
+	if (port.BytesLen(href) < 1) || (port.BlobU8(port.BytesBlob(href), 0) == 35) {
 		return 0
 	}
 	if hlData(port.BytesBlob(href), raw) == 0 {
-		return 0
+		if hlFetched(assets, port.BytesBlob(href), tape) == 0 {
+			port.CellsDrop(tape, 0)
+			return 0
+		}
+		svgdata.SdAttr(nodes, attrs, text, fe, svgdata.SnPreserveAspectRatio(), 0, aspect)
+		return -2 - svgparse.SvAspect(port.BytesBlob(aspect))
 	}
 	if (port.BytesLen(raw) > 4194292) || (port.BytesLen(raw) < 4) {
 		return 0
@@ -123,7 +222,7 @@ func hlImage(nodes *port.Cells, attrs *port.Cells, text *port.Cells, fe int32, t
 	return -2 - svgparse.SvAspect(port.BytesBlob(aspect))
 }
 
-func hlGraph(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, vw int32, vh int32, loops *port.Cells, u *port.Cells, out *port.Cells) int32 {
+func hlGraph(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, assets [][]byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, vw int32, vh int32, loops *port.Cells, u *port.Cells, out *port.Cells) int32 {
 	// `u` again with each feImage's tape drawn; its new size.
 	var start int32 = port.CellsLen(out)
 	var n int32 = port.CellsAt(u, 7)
@@ -140,8 +239,8 @@ func hlGraph(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *por
 			var fe int32 = port.CellsAt(u, q+svgfilter.SfFixed())
 			var own int32 = fe
 			// An image's element cell is -2 less its aspect (no painter reads it).
-			if svgpaint.SgHtmlFeImage(nodes, attrs, text, styles, values, fe, vw, vh, loops, tape) == 0 {
-				own = hlImage(nodes, attrs, text, fe, tape)
+			if svgpaint.SgHtmlFeImage(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, fe, vw, vh, loops, tape) == 0 {
+				own = hlImage(nodes, attrs, text, assets, fe, tape)
 			}
 			port.CellsAppend(out, u, q, 8)
 			port.CellsPush(out, 2+port.CellsLen(tape))
@@ -158,7 +257,7 @@ func hlGraph(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *por
 	return port.CellsLen(out) - start
 }
 
-func hlBox(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, vw int32, vh int32, loops *port.Cells, radii *port.Cells, from int32, to int32, effect int32, graphEffect int32, out *port.Cells) int32 {
+func hlBox(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, assets [][]byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.Cells, values *port.Cells, vw int32, vh int32, loops *port.Cells, radii *port.Cells, from int32, to int32, effect int32, graphEffect int32, out *port.Cells) int32 {
 	// One box's records [from, to) with the graphs of `effect`'s
 	// instructions redrawn; the rest copied. Answers the graphs redrawn.
 	var program *port.Cells = port.NewCells()
@@ -187,7 +286,7 @@ func hlBox(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.
 			port.CellsAppend(u, stream, s, size)
 			s += size
 			if (size > 0) && (hlImages(u) == 1) {
-				var grown int32 = hlGraph(nodes, attrs, text, styles, values, vw, vh, loops, u, graphs)
+				var grown int32 = hlGraph(faces, fontdata, uni, wc, pd, assets, nodes, attrs, text, styles, values, vw, vh, loops, u, graphs)
 				if grown < 0 {
 					return -1
 				}
@@ -239,7 +338,7 @@ func hlBox(nodes *port.Cells, attrs *port.Cells, text *port.Cells, styles *port.
 	return drawn
 }
 
-func HlBuild(nodes *port.Cells, attrs *port.Cells, text *port.Cells, vw int32, vh int32, radii *port.Cells) int32 {
+func HlBuild(nodes *port.Cells, attrs *port.Cells, text *port.Cells, vw int32, vh int32, faces [][]byte, fdesc []byte, fspan *port.Cells, assets [][]byte, radii *port.Cells) int32 {
 	// Answers 1 when a graph got a tape, else the table is unchanged.
 	var start int32 = shadowvalue.SvStart(radii)
 	var end int32 = port.CellsLen(radii) - 2
@@ -264,6 +363,22 @@ func HlBuild(nodes *port.Cells, attrs *port.Cells, text *port.Cells, vw int32, v
 	var merged *port.Cells = port.NewCells()
 	var boxed *port.Cells = port.NewCells()
 	var changed int32 = 0
+	var ff *port.Cells = port.NewCells()
+	var fnm *port.Cells = port.NewCells()
+	var ftx *port.Cells = port.NewCells()
+	var cover *port.Cells = port.NewCells()
+	var ranges *port.Cells = port.NewCells()
+	var memo *port.Cells = port.NewCells()
+	var fontdata *port.Cells = port.NewCells()
+	var uni *port.Cells = port.NewCells()
+	var wc *port.Cells = port.NewCells()
+	var pd *port.Cells = port.NewCells()
+	// D1432: the document's fonts, packed as `ef-svg-project` packs them.
+	if int32(len(faces)) > 0 {
+		textfaces.TfFaceSet(faces, fdesc, fspan, 0, ff, fnm, ftx, cover, ranges, memo)
+		svgtext.StFontPack(ff, fnm, ftx, cover, ranges, fontdata)
+		shape.ShPosDigestStart(pd, int32(len(faces)))
+	}
 	svgstyle.SsBuild(nodes, attrs, text, 0, styles, values)
 	svgpaint.SgLoops(nodes, attrs, text, styles, values, loops)
 	port.CellsAppend(merged, radii, 0, start)
@@ -275,12 +390,12 @@ func HlBuild(nodes *port.Cells, attrs *port.Cells, text *port.Cells, vw int32, v
 			to += 7
 		}
 		port.CellsDrop(boxed, 0)
-		var first int32 = hlBox(nodes, attrs, text, styles, values, vw, vh, loops, radii, r, to, 4, filtervalue.FvGraphRecord(), boxed)
+		var first int32 = hlBox(faces, fontdata, uni, wc, pd, assets, nodes, attrs, text, styles, values, vw, vh, loops, radii, r, to, 4, filtervalue.FvGraphRecord(), boxed)
 		var second *port.Cells = port.NewCells()
 		if first < 0 {
 			return 0
 		}
-		var again int32 = hlBox(nodes, attrs, text, styles, values, vw, vh, loops, boxed, 0, port.CellsLen(boxed), filtervalue.FvBackdropRecord(), filtervalue.FvBackdropGraphRecord(), second)
+		var again int32 = hlBox(faces, fontdata, uni, wc, pd, assets, nodes, attrs, text, styles, values, vw, vh, loops, boxed, 0, port.CellsLen(boxed), filtervalue.FvBackdropRecord(), filtervalue.FvBackdropGraphRecord(), second)
 		if again < 0 {
 			return 0
 		}
@@ -298,4 +413,28 @@ func HlBuild(nodes *port.Cells, attrs *port.Cells, text *port.Cells, vw int32, v
 	port.CellsDrop(radii, 0)
 	port.CellsAppend(radii, merged, 0, port.CellsLen(merged))
 	return 1
+}
+
+func HlWantsAssets(nodes *port.Cells, attrs *port.Cells, text *port.Cells) int32 {
+	// D1432: 1 when some feImage names neither an element nor `data:`, so a
+	// graph may draw a fetched raster (`hl-fetched`): only then does a host
+	// pass its inline SVGs' assets to the paint inputs.
+	var el int32 = 0
+	for el < dom.NodeCount(nodes) {
+		if (dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement()) && (dom.NodeAt(nodes, el, dom.NfNs()) == 2) {
+			if svgdata.SdIs(text, dom.NodeAt(nodes, el, dom.NfStart()), dom.NodeAt(nodes, el, dom.NfSpan()), svgdata.SnFeImage()) == 1 {
+				var href *port.Bytes = port.NewBytes()
+				if svgdata.SdAttr(nodes, attrs, text, el, svgdata.SnHref(), 0, href) == 0 {
+					svgdata.SdAttr(nodes, attrs, text, el, svgdata.SnHref(), 1, href)
+				}
+				if port.BytesLen(href) > 0 {
+					if (port.BlobU8(port.BytesBlob(href), 0) != 35) && (hlDataUrl(port.BytesBlob(href)) == 0) {
+						return 1
+					}
+				}
+			}
+		}
+		el += 1
+	}
+	return 0
 }

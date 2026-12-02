@@ -177,7 +177,7 @@ public final class Projection {
     void prepareSVG(nome.Engine e,nome.Document d) {
         PaintInputs paint=paintInputs(e,d); nome.Port.Cells keys=nome.Port.newCells(); byte[][] pictures=d.emissionPictures(e,keys,geo); nome.Port.Cells fspan=nome.Port.newCells(); byte[] fdesc=d.faceTable(fspan);
         nome.Emitfile.efSvgProject(paint.steps,paint.colours,paint.borders,paint.radii,
-            paint.images,paint.lattice,paint.index,placed,windows,frags,texts,runs,mode,geo,pages,pictures,nome.Emitfile.efBgBase(keys),paint.tags,d.faceBlobs(),fdesc,fspan,uni,svg);
+            paint.images,paint.lattice,paint.index,placed,windows,frags,texts,runs,mode,geo,pages,pictures,nome.Emitfile.efBgBase(keys),paint.tags,d.faceBlobs(),fdesc,fspan,uni,d.profileTable(),svg);
     }
 
     /** One page's display list over inputs built once. */

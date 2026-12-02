@@ -70,7 +70,7 @@ pub(crate) fn fc_identity(mut matrix: &mut crate::port::Cells) -> i32 {
     crate::port::cells_push(matrix, 0);
     return 0;
 }
-pub(crate) fn fc_picture_budget(id: i32, program: &mut crate::port::Cells, depth: i32, bgbase: i32, faces: &[&[u8]], mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells, ctm: &mut crate::port::Cells) -> i32 {
+pub(crate) fn fc_picture_outer(id: i32, program: &mut crate::port::Cells, depth: i32, bgbase: i32, faces: &[&[u8]], mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells, ctm: &mut crate::port::Cells, outer: &mut crate::port::Cells) -> i32 {
     if (id < 0) || (((id * 13) + 12) >= crate::port::cells_len(rows)) {
         return id;
     }
@@ -89,7 +89,7 @@ pub(crate) fn fc_picture_budget(id: i32, program: &mut crate::port::Cells, depth
         let mut changed: i32 = 0;
         fc_copy(data, crate::port::cells_at(rows, base), crate::port::cells_at(rows, base) + crate::port::cells_at(rows, base + 1), child);
         if crate::port::cells_len(program) == 0 {
-            changed = fc_tape_budget(child, faces, w, h, depth, bgbase, ctm, data, rows, output, limit_budget);
+            changed = fc_tape_outer(child, faces, w, h, depth, bgbase, ctm, outer, data, rows, output, limit_budget);
         } else {
             changed = fc_map_budget(child, program, depth, bgbase, faces, data, rows, output, limit_budget);
         }
@@ -111,6 +111,94 @@ pub(crate) fn fc_picture_budget(id: i32, program: &mut crate::port::Cells, depth
         return fi_run(id, program, data, rows);
     }
     return id;
+}
+pub(crate) fn fc_picture_budget(id: i32, program: &mut crate::port::Cells, depth: i32, bgbase: i32, faces: &[&[u8]], mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells, ctm: &mut crate::port::Cells) -> i32 {
+    return fc_picture_outer(id, program, depth, bgbase, faces, data, rows, limit_budget, ctm, &mut crate::port::Cells::new());
+}
+pub(crate) fn fc_scope_reads(source: &mut crate::port::Cells, p: i32) -> i32 {
+    // 1 when the filter scope at `p` has a url() graph reading the backdrop.
+    let count: i32 = dl_arg(source, p, 0);
+    let next: i32 = dl_next(source, p);
+    let mut g: i32 = p + 3 + (count * 5);
+    let mut f: i32 = 0;
+    if (count < 0) || (g > next) {
+        return 0;
+    }
+    while f < count {
+        if crate::port::cells_at(source, p + 3 + (f * 5)) == 10 {
+            let size: i32 = crate::port::cells_at(source, p + 4 + (f * 5));
+            if (size < 0) || ((g + size) > next) {
+                return 0;
+            }
+            if (size > 0) && (sf_reads_backdrop(source, g) == 1) {
+                return 1;
+            }
+            g += size;
+        }
+        f += 1;
+    }
+    return 0;
+}
+pub(crate) fn fc_own_backdrop(data: &mut crate::port::Cells, rows: &mut crate::port::Cells, id: i32, depth: i32) -> i32 {
+    // 1 when picture `id` is such a group: before its first paint (past
+    // its group marker, clips, alpha, blend and sampling scopes) it opens a
+    // scope reading the backdrop, or places another such group. An element's
+    // transform precedes its group, so a parent `<g>` never qualifies.
+    if (depth > 8) || ((id < 0) || (((id * 13) + 12) >= crate::port::cells_len(rows))) {
+        return 0;
+    }
+    let base: i32 = id * 13;
+    let kind: i32 = crate::port::cells_at(rows, base + 6);
+    if (kind != 4) && (kind != 5) {
+        return 0;
+    }
+    let end: i32 = crate::port::cells_at(rows, base) + crate::port::cells_at(rows, base + 1);
+    let mut p: i32 = crate::port::cells_at(rows, base);
+    while p < end {
+        let op: i32 = dl_op(data, p);
+        if op == 47 {
+            return fc_scope_reads(data, p);
+        }
+        if (op == 3) || (op == 21) {
+            let placed: i32 = dl_arg(data, p, 0);
+            return fc_own_backdrop(data, rows, placed, depth + 1);
+        }
+        if (op != 22) && ((op != 4) && ((op != 12) && ((op != 18) && ((op != 43) && (op != 45))))) {
+            return 0;
+        }
+        p = dl_next(data, p);
+    }
+    return 0;
+}
+pub(crate) fn fc_own_outer(source: &mut crate::port::Cells, p: i32, id: i32, rows: &mut crate::port::Cells, outer: &mut crate::port::Cells, out: &mut crate::port::Cells, at: i32, mut result: &mut crate::port::Cells) -> i32 {
+    // The backdrop prefix for group `id` placed by the command at `p`: the
+    // outer prefix, this tape's paint before the command, and the placement.
+    let rw: i32 = crate::port::cells_at(rows, (id * 13) + 2);
+    let rh: i32 = crate::port::cells_at(rows, (id * 13) + 3);
+    let matrix: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut x: i32 = 0;
+    let mut y: i32 = 0;
+    let mut w: i32 = dl_arg(source, p, 2);
+    let mut h: i32 = dl_arg(source, p, 3);
+    if (rw <= 0) || (rh <= 0) {
+        return 0;
+    }
+    if dl_op(source, p) == 3 {
+        x = dl_arg(source, p, 1);
+        y = dl_arg(source, p, 2);
+        w = dl_arg(source, p, 3);
+        h = dl_arg(source, p, 4);
+    }
+    fc_copy(outer, 0, crate::port::cells_len(outer), result);
+    fc_copy(out, 0, at, result);
+    crate::port::cells_push(matrix, vp_div((w as i64) * (65536 as i64), rw as i64));
+    crate::port::cells_push(matrix, 0);
+    crate::port::cells_push(matrix, 0);
+    crate::port::cells_push(matrix, vp_div((h as i64) * (65536 as i64), rh as i64));
+    crate::port::cells_push(matrix, x * 16);
+    crate::port::cells_push(matrix, y * 16);
+    dl_put_transform(result, matrix);
+    return 1;
 }
 pub(crate) fn fc_picture(id: i32, program: &mut crate::port::Cells, depth: i32, bgbase: i32, faces: &[&[u8]], mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells) -> i32 {
     return fc_picture_budget(id, program, depth, bgbase, faces, data, rows, &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
@@ -197,7 +285,7 @@ pub(crate) fn fc_placed(source: &mut crate::port::Cells, p: i32, id: i32, rows: 
     }
     return 0;
 }
-pub(crate) fn fc_references_budget(source: &mut crate::port::Cells, p: i32, at: i32, depth: i32, bgbase: i32, faces: &[&[u8]], mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells, ctm: &mut crate::port::Cells) -> i32 {
+pub(crate) fn fc_references_budget(source: &mut crate::port::Cells, p: i32, at: i32, depth: i32, bgbase: i32, faces: &[&[u8]], mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells, ctm: &mut crate::port::Cells, outer: &mut crate::port::Cells) -> i32 {
     let op: i32 = dl_op(source, p);
     if (op == 3) || ((op == 6) || ((op == 21) || (op == 32))) {
         let mut id: i32 = dl_arg(source, p, 0);
@@ -207,9 +295,13 @@ pub(crate) fn fc_references_budget(source: &mut crate::port::Cells, p: i32, at: 
             local = 1;
         }
         let placed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let own: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let mut variant: i32 = 0;
         fc_placed(source, p, id, rows, ctm, placed);
-        variant = fc_picture_budget(id, &mut crate::port::Cells::new(), depth + 1, bgbase, faces, data, rows, limit_budget, placed);
+        if ((op == 3) || (op == 21)) && (fc_own_backdrop(data, rows, id, 0) == 1) {
+            fc_own_outer(source, p, id, rows, outer, out, at, own);
+        }
+        variant = fc_picture_outer(id, &mut crate::port::Cells::new(), depth + 1, bgbase, faces, data, rows, limit_budget, placed, own);
         if (variant < 0) && (id >= 0) {
             return -1;
         }
@@ -250,7 +342,7 @@ pub(crate) fn fc_references_budget(source: &mut crate::port::Cells, p: i32, at: 
     return 0;
 }
 pub(crate) fn fc_references(source: &mut crate::port::Cells, p: i32, at: i32, depth: i32, bgbase: i32, faces: &[&[u8]], mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
-    return fc_references_budget(source, p, at, depth, bgbase, faces, data, rows, out, &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
+    return fc_references_budget(source, p, at, depth, bgbase, faces, data, rows, out, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
 }
 pub(crate) fn fc_rgba_image(pixels: &mut crate::port::Cells, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells) -> i32 {
     let rgb: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -958,6 +1050,11 @@ pub(crate) fn fc_graph_rebuild(tail: &mut crate::port::Cells, mut program: &mut 
     return 1;
 }
 pub(crate) fn fc_tape_budget(source: &mut crate::port::Cells, faces: &[&[u8]], w: i32, h: i32, depth: i32, bgbase: i32, base: &mut crate::port::Cells, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells) -> i32 {
+    return fc_tape_outer(source, faces, w, h, depth, bgbase, base, &mut crate::port::Cells::new(), data, rows, out, limit_budget);
+}
+pub(crate) fn fc_tape_outer(source: &mut crate::port::Cells, faces: &[&[u8]], w: i32, h: i32, depth: i32, bgbase: i32, base: &mut crate::port::Cells, outer: &mut crate::port::Cells, mut data: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells) -> i32 {
+    // D1432: `outer` is the paint before this tape when it is an element's
+    // own group (`fc-own-backdrop`), else empty.
     if depth > 64 {
         return -1;
     }
@@ -1049,8 +1146,17 @@ pub(crate) fn fc_tape_budget(source: &mut crate::port::Cells, faces: &[&[u8]], w
                     if (size < 0) || ((graph + size) > crate::port::cells_len(tail)) {
                         return -1;
                     }
-                    if fc_graph_budget(current, tail, graph, size, faces, bgbase, owner, here, w, h, 1, out, data, rows, result, limit_budget) < 0 {
-                        return -1;
+                    if crate::port::cells_len(outer) == 0 {
+                        if fc_graph_budget(current, tail, graph, size, faces, bgbase, owner, here, w, h, 1, out, data, rows, result, limit_budget) < 0 {
+                            return -1;
+                        }
+                    } else {
+                        let before: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                        fc_copy(outer, 0, crate::port::cells_len(outer), before);
+                        fc_copy(out, 0, crate::port::cells_len(out), before);
+                        if fc_graph_budget(current, tail, graph, size, faces, bgbase, owner, here, w, h, 1, before, data, rows, result, limit_budget) < 0 {
+                            return -1;
+                        }
                     }
                     graph += size;
                     filter += 1;
@@ -1088,7 +1194,7 @@ pub(crate) fn fc_tape_budget(source: &mut crate::port::Cells, faces: &[&[u8]], w
             let top: &mut crate::port::Cells = &mut crate::port::Cells::new();
             fc_copy(source, p, next, out);
             fc_copy(mats, crate::port::cells_len(mats) - 6, crate::port::cells_len(mats), top);
-            if fc_references_budget(source, p, at, depth, bgbase, faces, data, rows, out, limit_budget, top) < 0 {
+            if fc_references_budget(source, p, at, depth, bgbase, faces, data, rows, out, limit_budget, top, outer) < 0 {
                 return -1;
             }
         }

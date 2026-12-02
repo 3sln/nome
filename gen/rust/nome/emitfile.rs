@@ -894,7 +894,7 @@ pub fn ef_svg_request(imgs: &mut crate::port::Cells, cimg: &mut crate::port::Cel
     }
     return 0;
 }
-pub fn ef_svg_project(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, paintimages: &mut crate::port::Cells, lattice: &mut crate::port::Cells, paintindex: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mode: i32, geo: &mut crate::port::Cells, pages: i32, pictures: &[&[u8]], bgbase: i32, tags: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut prepared: &mut crate::port::Cells) -> i32 {
+pub fn ef_svg_project(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, paintimages: &mut crate::port::Cells, lattice: &mut crate::port::Cells, paintindex: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mode: i32, geo: &mut crate::port::Cells, pages: i32, pictures: &[&[u8]], bgbase: i32, tags: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut profiles: &mut crate::port::Cells, mut prepared: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(prepared, 0);
     let mut page: i32 = 0;
     let ff: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -920,7 +920,7 @@ pub fn ef_svg_project(steps: &mut crate::port::Cells, colours: &mut crate::port:
         let pcount: i32 = ep_page_bg_keys(geo, pkeys);
         ep_page_bg_images(geo, page, tape, ((((pictures).len() as i32) / 3) - bgbase) - pcount);
         let before: i32 = crate::port::cells_len(prepared);
-        si_project(faces, fontdata, uni, wc, pd, tape, pictures, bgbase, prepared);
+        si_project(faces, fontdata, uni, wc, pd, tape, pictures, bgbase, profiles, prepared);
         if haslinks == 0 {
             haslinks = sk_has(prepared, before, crate::port::cells_len(prepared));
         }

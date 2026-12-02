@@ -17824,6 +17824,139 @@ func main() {
 			htmlPixels(box("l"), 10, 10, 45, 45), "0 0 255 a255|0 0 0 a0")
 	}
 
+	// B19 (D1432): an SVG element's own opacity, blend or mask group around
+	// its filter composites the filter's result (Filter Effects 1: filter,
+	// then clipping, masking, opacity), so the BackgroundImage the filter
+	// reads is still its parent's isolation group's paint; an HTML graph's
+	// feImage draws the raster the resolve phase fetched for it, and an
+	// element it draws has its text; color(--name) reaches SVG fill, stroke
+	// and stop-color. Pixels from PNG output at 96 dpi, premultiplied.
+	{
+		png1432 := func(cfg *nomeapi.Config, html string) image.Image {
+			out := nomeapi.New(cfg.Setting("output-format", "png")).Render(`<style>@page{size:300px 300px;margin:0}body{margin:0}svg{display:block}</style>`+html, nomeapi.Medium{Inline: 300 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64})
+			img, err := png.Decode(bytes.NewReader(out))
+			if err != nil {
+				return nil
+			}
+			return img
+		}
+		at := func(img image.Image, xy ...int) string {
+			if img == nil {
+				return "no png"
+			}
+			var got []string
+			for i := 0; i+1 < len(xy); i += 2 {
+				r, g, b, a := img.At(xy[i], xy[i+1]).RGBA()
+				got = append(got, fmt.Sprint(r>>8, " ", g>>8, " ", b>>8, " a", a>>8))
+			}
+			return strings.Join(got, "|")
+		}
+		// The backdrop: a green square at x 20-80 in an isolated group, then
+		// the filtered element over it; the graph offsets BackgroundImage
+		// 100px right, so the green shows at x 120-180 through the element's
+		// own group, and the element's own paint is replaced.
+		own := func(body string) image.Image {
+			return png1432(nomeapi.NewConfig(), `<svg width="200" height="200"><defs><filter id="f" filterUnits="userSpaceOnUse" x="0" y="0" width="200" height="200" color-interpolation-filters="sRGB"><feOffset in="BackgroundImage" dx="100"/></filter>`+
+				`<mask id="m" maskUnits="userSpaceOnUse" x="0" y="0" width="200" height="200"><rect width="200" height="200" fill="#ffffff"/></mask></defs>`+
+				`<g style="isolation:isolate"><rect x="20" y="70" width="60" height="60" fill="#00ff00"/>`+body+`</g></svg>`)
+		}
+		rect := `<rect x="20" y="70" width="60" height="60" fill="#ff0000" filter="url(#f)"`
+		check("svg b19: an element's own opacity group does not hide its backdrop: the shifted green at half opacity",
+			at(own(rect+` opacity="0.5"/>`), 150, 100, 50, 100), "0 128 0 a128|0 255 0 a255")
+		check("svg b19: nor does its own blend group (multiply over nothing: the green)",
+			at(own(rect+` style="mix-blend-mode:multiply"/>`), 150, 100), "0 255 0 a255")
+		check("svg b19: nor its own mask",
+			at(own(rect+` mask="url(#m)"/>`), 150, 100), "0 255 0 a255")
+		check("svg b19: nor its opacity and mask together",
+			at(own(rect+` opacity="0.5" mask="url(#m)"/>`), 150, 100), "0 128 0 a128")
+		check("svg b19: a parent <g>'s opacity is an isolation group of its own: nothing before the element in it",
+			at(own(`<g opacity="0.5">`+rect+`/></g>`), 150, 100), "0 0 0 a0")
+		// Translated 20 down, the backdrop is still captured in the element's
+		// user space: the parent's green lands at y 70-130 again.
+		check("svg b19: through its own group, the backdrop is in the element's user space",
+			at(own(`<g transform="translate(0 20)"><rect x="20" y="50" width="60" height="60" fill="#ff0000" filter="url(#f)" opacity="0.5"/></g>`), 150, 75, 150, 135),
+			"0 128 0 a128|0 0 0 a0")
+		green, _ := base64pkg.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAD0lEQVR4nGNg+M+AQMRxAJ6jD/Flt2QIAAAAAElFTkSuQmCC")
+		var asked []string
+		fetching := func() *nomeapi.Config {
+			cfg := nomeapi.NewConfig()
+			cfg.Resolver("https", func(u string) resources.Outcome {
+				asked = append(asked, u)
+				return resources.Outcome{Kind: resources.Found, Bytes: green}
+			})
+			return cfg
+		}
+		feDefs := `<svg width="0" height="0" style="position:absolute"><filter id="u" filterUnits="userSpaceOnUse" x="0" y="0" width="200" height="200"><feImage href="https://img.example/g.png#frag" x="40" y="40" width="50" height="20" preserveAspectRatio="none"/></filter>` +
+			`<filter id="m" filterUnits="userSpaceOnUse" x="0" y="0" width="200" height="200"><feImage href="https://img.example/g.png" x="40" y="40" width="50" height="20"/></filter>` +
+			`<filter id="t" filterUnits="userSpaceOnUse" x="0" y="0" width="200" height="200"><feImage href="#txt" x="0" y="0"/></filter>` +
+			`<text id="txt" x="10" y="60" font-size="60" fill="#0000ff">MMMM</text></svg>`
+		box := func(f string) string {
+			return feDefs + `<div style="margin:20px;width:150px;height:150px;background:#ff0000;filter:url(#` + f + `)"></div>`
+		}
+		// The subregion 40-90 x 40-60 in the box's user space (its top left
+		// at 20,20): the 4px raster stretched to fill it, else met in it (a
+		// 20px square centred: x 75-95 on the page).
+		check("svg b19: an HTML element's feImage of a fetched URL fills its subregion (preserveAspectRatio none)",
+			at(png1432(fetching(), box("u")), 85, 65, 85, 85, 115, 65), "0 255 0 a255|0 0 0 a0|0 0 0 a0")
+		check("svg b19: and meets it by default",
+			at(png1432(fetching(), box("m")), 85, 65, 70, 65, 100, 65), "0 255 0 a255|0 0 0 a0|0 0 0 a0")
+		check("svg b19: the resolver was asked for it once a render, without its fragment",
+			fmt.Sprint(asked), "[https://img.example/g.png https://img.example/g.png]")
+		check("svg b19: with no resolver for its scheme it is not fetched and stays transparent",
+			at(png1432(nomeapi.NewConfig(), box("u")), 85, 65), "0 0 0 a0")
+		blue := func(img image.Image) (int, int, int) {
+			n, fx, fy := 0, -1, -1
+			if img == nil {
+				return 0, -1, -1
+			}
+			for y := 0; y < 300; y++ {
+				for x := 0; x < 300; x++ {
+					_, _, b, _ := img.At(x, y).RGBA()
+					if b>>8 > 100 {
+						if n == 0 {
+							fx, fy = x, y
+						}
+						n++
+					}
+				}
+			}
+			return n, fx, fy
+		}
+		n1, x1, y1 := blue(png1432(nomeapi.NewConfig(), box("t")))
+		n2, x2, y2 := blue(png1432(nomeapi.NewConfig(), feDefs+`<svg width="200" height="200"><use href="#txt"/></svg>`))
+		check("svg b19: an element an HTML graph's feImage draws has its text: the <use>'s glyph pixels, moved to the box",
+			fmt.Sprint(n1 == n2 && n1 > 1000, " ", x1-x2, " ", y1-y2), "true 20 20")
+		iccBytes, _ := os.ReadFile(filepath.Join(os.Args[1], "..", "icc", "rgb-para.icc"))
+		profiled := `<style>@color-profile --p3{src:url(data:application/vnd.iccprofile;base64,` + base64pkg.StdEncoding.EncodeToString(iccBytes) + `)}</style>`
+		medium1432 := nomeapi.Medium{Inline: 300 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64}
+		// rgb-para 0.5 0.25 0.75 is lcms's 136.3658 68.2218 210.0661 (D1405).
+		fills := func(body string) string {
+			svg := string(nomeapi.New(nomeapi.NewConfig().Setting("output-format", "svg")).Render(profiled+`<svg width="200" height="200">`+body+`</svg>`, medium1432))
+			return strings.Join(regexp.MustCompile(`#[0-9a-f]{6}`).FindAllString(svg, -1), " ")
+		}
+		check("svg b19: color(--name) in an SVG fill attribute is the profile's colour (its sRGB in SVG output)",
+			fills(`<rect width="50" height="50" fill="color(--p3 0.5 0.25 0.75)"/>`), "#8844d2")
+		check("svg b19: in a style attribute, inherited from a group, and as a stroke",
+			fmt.Sprint(fills(`<rect width="50" height="50" style="fill:color(--p3 0.5 0.25 0.75)"/>`), " ",
+				fills(`<g fill="color(--p3 0.5 0.25 0.75)"><rect width="50" height="50"/></g>`), " ",
+				fills(`<rect width="50" height="50" fill="none" stroke-width="4" stroke="color(--p3 0.5 0.25 0.75)"/>`)),
+			"#8844d2 #8844d2 #8844d2")
+		check("svg b19: a gradient's stop-color takes it too (in sRGB, as css-images-4 interpolates)",
+			fills(`<linearGradient id="g"><stop offset="0" stop-color="color(--p3 0.5 0.25 0.75)"/><stop offset="1" stop-color="#000000"/></linearGradient><rect width="50" height="50" fill="url(#g)"/>`),
+			"#8844d2 #8844d2 #000000 #000000")
+		// The rule is the HTML document's, outside the SVG (an SVG's own
+		// <style> is its own cascade's, which a mutant keeping the attribute
+		// over the computed value did not reach).
+		check("svg b19: a document rule's stop-color still overrides the attribute's profile colour",
+			strings.Join(regexp.MustCompile(`#[0-9a-f]{6}`).FindAllString(string(nomeapi.New(nomeapi.NewConfig().Setting("output-format", "svg")).Render(profiled+`<style>stop.k{stop-color:#00ff00}</style><svg width="200" height="200"><linearGradient id="g"><stop class="k" offset="0" stop-color="color(--p3 0.5 0.25 0.75)"/><stop offset="1" stop-color="#000000"/></linearGradient><rect width="50" height="50" fill="url(#g)"/></svg>`, medium1432)), -1), " "),
+			"#00ff00 #00ff00 #000000 #000000")
+		check("svg b19: an unknown profile is invalid at computed-value time: unset, so the fill inherits black",
+			fills(`<rect width="50" height="50" fill="color(--nope 0.5 0.25 0.75)"/>`), "#000000")
+		pdf1432 := readable(nomeapi.New(nomeapi.NewConfig()).Render(profiled+`<svg width="200" height="200"><rect width="50" height="50" fill="color(--p3 0.5 0.25 0.75)"/></svg>`, medium1432))
+		check("svg b19: the PDF paints the SVG fill in the profile's own space, fetched for the attribute alone",
+			fmt.Sprint(bytes.Contains(pdf1432, []byte("/ICC0 cs 0.5 0.25 0.75 scn")), " ", bytes.Count(pdf1432, []byte("/ICCBased"))), "true 1")
+	}
+
 	// B19: SVG filter graphs (Filter Effects 1 §7-§15). A graph that only
 	// floods, offsets, stacks and clips is vector paint; anything else is the
 	// raster island, sampled at 96 dpi here (scale 1), whose samples are

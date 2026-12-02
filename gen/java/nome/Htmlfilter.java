@@ -25,6 +25,15 @@ public final class Htmlfilter {
         }
         return 0;
     }
+    public static int hlDataUrl(byte[] href) {
+        if (nome.Port.blobLen(href) < 5) {
+            return 0;
+        }
+        if (((nome.Port.blobU8(href, 0) == 100) && (nome.Port.blobU8(href, 1) == 97)) && ((nome.Port.blobU8(href, 2) == 116) && ((nome.Port.blobU8(href, 3) == 97) && (nome.Port.blobU8(href, 4) == 58)))) {
+            return 1;
+        }
+        return 0;
+    }
     public static int hlData(byte[] source, nome.Port.Bytes bytes) {
         // A `data:` URL's bytes (`nome.dataurl`); 0 when it is not one.
         nome.Port.Cells out = nome.Port.newCells();
@@ -47,12 +56,87 @@ public final class Htmlfilter {
         }
         return 1;
     }
-    public static int hlImage(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int fe, nome.Port.Cells tape) {
+    public static int hlUrl(byte[] base, byte[] reference, nome.Port.Bytes absolute) {
+        // `reference` against `base` without its fragment, as `sr-fetch` keys a
+        // fetch (`ef-resolve-url`'s parse; emitfile cannot be required here).
+        nome.Port.Cells out = nome.Port.newCells();
+        nome.Port.Cells recs = nome.Port.newCells();
+        nome.Port.Cells tmp = nome.Port.newCells();
+        nome.Port.Cells in = nome.Port.newCells();
+        nome.Port.Cells i1 = nome.Port.newCells();
+        nome.Port.Cells i2 = nome.Port.newCells();
+        nome.Port.Cells i3 = nome.Port.newCells();
+        nome.Port.Cells i4 = nome.Port.newCells();
+        nome.Port.Cells i5 = nome.Port.newCells();
+        nome.Port.Cells result = nome.Port.newCells();
+        int br = -1;
+        int i = 0;
+        if (nome.Port.blobLen(base) > 0) {
+            int bn = Url.clean(in, base, 0, nome.Port.blobLen(base));
+            int b = Url.parse(out, recs, tmp, in, 0, bn, -1, i1, i2, i3, i4, i5);
+            if (Url.field(recs, b, Url.ufValid()) == 1) {
+                br = b;
+            }
+        }
+        int at = nome.Port.cellsLen(in);
+        int n = Url.clean(in, reference, 0, nome.Port.blobLen(reference));
+        int r = Url.parse(out, recs, tmp, in, at, at + n, br, i1, i2, i3, i4, i5);
+        if (Url.field(recs, r, Url.ufValid()) == 0) {
+            return 0;
+        }
+        Url.serialize(result, out, recs, r);
+        while ((i < nome.Port.cellsLen(result)) && (nome.Port.cellsAt(result, i) != 35)) {
+            nome.Port.bytesPush(absolute, nome.Port.cellsAt(result, i));
+            i += 1;
+        }
+        return 1;
+    }
+    public static int hlFetched(byte[][] assets, byte[] href, nome.Port.Cells tape) {
+        // D1432: a feImage href the resolve phase fetched. The inline SVG that
+        // holds the <filter> wanted it (`sr-discover`, mode 1: the resolver's
+        // policy applied) and its catalog keeps it by URL; `assets` are the
+        // document's inline SVGs. A raster at its natural size as `hl-image`
+        // draws a `data:` one; 1 when drawn. An SVG href stays transparent.
+        int i = 0;
+        while (i < (assets).length) {
+            nome.Port.Cells asset = nome.Port.newCells();
+            nome.Port.Bytes base = nome.Port.newBytes();
+            nome.Port.Cells catalog = nome.Port.newCells();
+            nome.Port.Bytes wanted = nome.Port.newBytes();
+            nome.Port.Cells found = nome.Port.newCells();
+            if (Svgasset.saDecode((assets)[i], asset) == 1) {
+                if (Svgref.sfContext(asset, base, catalog, nome.Port.newCells(), nome.Port.newCells()) == 1) {
+                    if (hlUrl(nome.Port.bytesBlob(base), href, wanted) == 1) {
+                        if (Svgref.sfCatalogFind(catalog, nome.Port.bytesBlob(wanted), found) > 0) {
+                            int nw = nome.Port.cellsAt(found, 2);
+                            int nh = nome.Port.cellsAt(found, 3);
+                            if ((nome.Port.cellsAt(found, 6) >= 0) || ((nw <= 0) || (nh <= 0))) {
+                                return 0;
+                            }
+                            nome.Port.cellsPush(tape, 23);
+                            nome.Port.cellsPush(tape, 4);
+                            nome.Port.cellsPush(tape, 0);
+                            nome.Port.cellsPush(tape, 0);
+                            nome.Port.cellsPush(tape, nw * 16);
+                            nome.Port.cellsPush(tape, nh * 16);
+                            Displaylist.dlPutEmbeddedImage(tape, nw, nh, found);
+                            nome.Port.cellsPush(tape, 24);
+                            nome.Port.cellsPush(tape, 0);
+                            return 1;
+                        }
+                    }
+                }
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    public static int hlImage(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[][] assets, int fe, nome.Port.Cells tape) {
         // A feImage's `data:` PNG or JPEG at its natural size at the user origin:
         // [23 4 0 0 W H] (1/1024 px), the embedded raster (LU), [24]. Answers
         // -2 less its preserveAspectRatio (`sf-place-images` fits it to the
-        // subregion), or 0 when nothing is drawn. Another URL is not fetched here:
-        // the resolve plan has no want for it (parking lot).
+        // subregion), or 0 when nothing is drawn. Another URL is the raster the
+        // resolve phase fetched for it (`hl-fetched`, D1432).
         nome.Port.cellsDrop(tape, 0);
         nome.Port.Bytes href = nome.Port.newBytes();
         nome.Port.Bytes raw = nome.Port.newBytes();
@@ -60,11 +144,16 @@ public final class Htmlfilter {
         if (Svgdata.sdAttr(nodes, attrs, text, fe, Svgdata.snHref(), 0, href) == 0) {
             Svgdata.sdAttr(nodes, attrs, text, fe, Svgdata.snHref(), 1, href);
         }
-        if ((nome.Port.bytesLen(href) < 5) || (nome.Port.blobU8(nome.Port.bytesBlob(href), 0) == 35)) {
+        if ((nome.Port.bytesLen(href) < 1) || (nome.Port.blobU8(nome.Port.bytesBlob(href), 0) == 35)) {
             return 0;
         }
         if (hlData(nome.Port.bytesBlob(href), raw) == 0) {
-            return 0;
+            if (hlFetched(assets, nome.Port.bytesBlob(href), tape) == 0) {
+                nome.Port.cellsDrop(tape, 0);
+                return 0;
+            }
+            Svgdata.sdAttr(nodes, attrs, text, fe, Svgdata.snPreserveAspectRatio(), 0, aspect);
+            return -2 - Svgparse.svAspect(nome.Port.bytesBlob(aspect));
         }
         if ((nome.Port.bytesLen(raw) > 4194292) || (nome.Port.bytesLen(raw) < 4)) {
             return 0;
@@ -105,7 +194,7 @@ public final class Htmlfilter {
         Svgdata.sdAttr(nodes, attrs, text, fe, Svgdata.snPreserveAspectRatio(), 0, aspect);
         return -2 - Svgparse.svAspect(nome.Port.bytesBlob(aspect));
     }
-    public static int hlGraph(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells styles, nome.Port.Cells values, int vw, int vh, nome.Port.Cells loops, nome.Port.Cells u, nome.Port.Cells out) {
+    public static int hlGraph(byte[][] faces, nome.Port.Cells fontdata, nome.Port.Cells uni, nome.Port.Cells wc, nome.Port.Cells pd, byte[][] assets, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells styles, nome.Port.Cells values, int vw, int vh, nome.Port.Cells loops, nome.Port.Cells u, nome.Port.Cells out) {
         // `u` again with each feImage's tape drawn; its new size.
         int start = nome.Port.cellsLen(out);
         int n = nome.Port.cellsAt(u, 7);
@@ -122,8 +211,8 @@ public final class Htmlfilter {
                 int fe = nome.Port.cellsAt(u, q + Svgfilter.sfFixed());
                 int own = fe;
                 // An image's element cell is -2 less its aspect (no painter reads it).
-                if (Svgpaint.sgHtmlFeImage(nodes, attrs, text, styles, values, fe, vw, vh, loops, tape) == 0) {
-                    own = hlImage(nodes, attrs, text, fe, tape);
+                if (Svgpaint.sgHtmlFeImage(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, fe, vw, vh, loops, tape) == 0) {
+                    own = hlImage(nodes, attrs, text, assets, fe, tape);
                 }
                 nome.Port.cellsAppend(out, u, q, 8);
                 nome.Port.cellsPush(out, 2 + nome.Port.cellsLen(tape));
@@ -139,7 +228,7 @@ public final class Htmlfilter {
         nome.Port.cellsAppend(out, u, q, nome.Port.cellsLen(u) - q);
         return nome.Port.cellsLen(out) - start;
     }
-    public static int hlBox(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells styles, nome.Port.Cells values, int vw, int vh, nome.Port.Cells loops, nome.Port.Cells radii, int from, int to, int effect, int graphEffect, nome.Port.Cells out) {
+    public static int hlBox(byte[][] faces, nome.Port.Cells fontdata, nome.Port.Cells uni, nome.Port.Cells wc, nome.Port.Cells pd, byte[][] assets, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells styles, nome.Port.Cells values, int vw, int vh, nome.Port.Cells loops, nome.Port.Cells radii, int from, int to, int effect, int graphEffect, nome.Port.Cells out) {
         // One box's records [from, to) with the graphs of `effect`'s
         // instructions redrawn; the rest copied. Answers the graphs redrawn.
         nome.Port.Cells program = nome.Port.newCells();
@@ -168,7 +257,7 @@ public final class Htmlfilter {
                 nome.Port.cellsAppend(u, stream, s, size);
                 s += size;
                 if ((size > 0) && (hlImages(u) == 1)) {
-                    int grown = hlGraph(nodes, attrs, text, styles, values, vw, vh, loops, u, graphs);
+                    int grown = hlGraph(faces, fontdata, uni, wc, pd, assets, nodes, attrs, text, styles, values, vw, vh, loops, u, graphs);
                     if (grown < 0) {
                         return -1;
                     }
@@ -219,7 +308,7 @@ public final class Htmlfilter {
         }
         return drawn;
     }
-    public static int hlBuild(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int vw, int vh, nome.Port.Cells radii) {
+    public static int hlBuild(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int vw, int vh, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, byte[][] assets, nome.Port.Cells radii) {
         // Answers 1 when a graph got a tape, else the table is unchanged.
         int start = Shadowvalue.svStart(radii);
         int end = nome.Port.cellsLen(radii) - 2;
@@ -244,6 +333,22 @@ public final class Htmlfilter {
         nome.Port.Cells merged = nome.Port.newCells();
         nome.Port.Cells boxed = nome.Port.newCells();
         int changed = 0;
+        nome.Port.Cells ff = nome.Port.newCells();
+        nome.Port.Cells fnm = nome.Port.newCells();
+        nome.Port.Cells ftx = nome.Port.newCells();
+        nome.Port.Cells cover = nome.Port.newCells();
+        nome.Port.Cells ranges = nome.Port.newCells();
+        nome.Port.Cells memo = nome.Port.newCells();
+        nome.Port.Cells fontdata = nome.Port.newCells();
+        nome.Port.Cells uni = nome.Port.newCells();
+        nome.Port.Cells wc = nome.Port.newCells();
+        nome.Port.Cells pd = nome.Port.newCells();
+        // D1432: the document's fonts, packed as `ef-svg-project` packs them.
+        if ((faces).length > 0) {
+            Textfaces.tfFaceSet(faces, fdesc, fspan, 0, ff, fnm, ftx, cover, ranges, memo);
+            Svgtext.stFontPack(ff, fnm, ftx, cover, ranges, fontdata);
+            Shape.shPosDigestStart(pd, (faces).length);
+        }
         Svgstyle.ssBuild(nodes, attrs, text, 0, styles, values);
         Svgpaint.sgLoops(nodes, attrs, text, styles, values, loops);
         nome.Port.cellsAppend(merged, radii, 0, start);
@@ -255,12 +360,12 @@ public final class Htmlfilter {
                 to += 7;
             }
             nome.Port.cellsDrop(boxed, 0);
-            int first = hlBox(nodes, attrs, text, styles, values, vw, vh, loops, radii, r, to, 4, Filtervalue.fvGraphRecord(), boxed);
+            int first = hlBox(faces, fontdata, uni, wc, pd, assets, nodes, attrs, text, styles, values, vw, vh, loops, radii, r, to, 4, Filtervalue.fvGraphRecord(), boxed);
             nome.Port.Cells second = nome.Port.newCells();
             if (first < 0) {
                 return 0;
             }
-            int again = hlBox(nodes, attrs, text, styles, values, vw, vh, loops, boxed, 0, nome.Port.cellsLen(boxed), Filtervalue.fvBackdropRecord(), Filtervalue.fvBackdropGraphRecord(), second);
+            int again = hlBox(faces, fontdata, uni, wc, pd, assets, nodes, attrs, text, styles, values, vw, vh, loops, boxed, 0, nome.Port.cellsLen(boxed), Filtervalue.fvBackdropRecord(), Filtervalue.fvBackdropGraphRecord(), second);
             if (again < 0) {
                 return 0;
             }
@@ -278,5 +383,28 @@ public final class Htmlfilter {
         nome.Port.cellsDrop(radii, 0);
         nome.Port.cellsAppend(radii, merged, 0, nome.Port.cellsLen(merged));
         return 1;
+    }
+    public static int hlWantsAssets(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text) {
+        // D1432: 1 when some feImage names neither an element nor `data:`, so a
+        // graph may draw a fetched raster (`hl-fetched`): only then does a host
+        // pass its inline SVGs' assets to the paint inputs.
+        int el = 0;
+        while (el < Dom.nodeCount(nodes)) {
+            if ((Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkElement()) && (Dom.nodeAt(nodes, el, Dom.nfNs()) == 2)) {
+                if (Svgdata.sdIs(text, Dom.nodeAt(nodes, el, Dom.nfStart()), Dom.nodeAt(nodes, el, Dom.nfSpan()), Svgdata.snFeImage()) == 1) {
+                    nome.Port.Bytes href = nome.Port.newBytes();
+                    if (Svgdata.sdAttr(nodes, attrs, text, el, Svgdata.snHref(), 0, href) == 0) {
+                        Svgdata.sdAttr(nodes, attrs, text, el, Svgdata.snHref(), 1, href);
+                    }
+                    if (nome.Port.bytesLen(href) > 0) {
+                        if ((nome.Port.blobU8(nome.Port.bytesBlob(href), 0) != 35) && (hlDataUrl(nome.Port.bytesBlob(href)) == 0)) {
+                            return 1;
+                        }
+                    }
+                }
+            }
+            el += 1;
+        }
+        return 0;
     }
 }

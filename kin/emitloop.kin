@@ -43,7 +43,7 @@
             [nome.borderimage :refer [be-prefix be-stride]]
             [nome.overflowpaint :refer [ov-build]]
             [nome.svgimage :refer [si-page-effects si-page-effects-budget si-variants si-variants-budget si-needed si-picture-refs si-drop-unused si-page-filter-tapes-budget]]
-            [nome.lang :refer [I32 Blob Blobs Cells new-cells blobs-len
+            [nome.lang :refer [I32 Blob Blobs Cells new-cells blobs-len new-blobs new-bytes bytes-blob
                               blobs-at]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop cells-fill cells-append
                                cells-set]]
@@ -159,7 +159,8 @@
                                   ^:mut ^Cells borders ^:mut ^Cells radii
                                   ^:mut ^Cells images ^:mut ^Cells lattice
                                   ^:mut ^Cells index ^I32 root ^I32 vw
-                                  ^I32 vh ^Cells attrs ^Cells text ^:mut ^Cells tags]
+                                  ^I32 vh ^Cells attrs ^Cells text ^:mut ^Cells tags
+                                  ^Blobs faces ^Blob fdesc ^Cells fspan ^Blobs assets]
   (comment "What every page's display list reads and no page changes (D1060):")
   (comment "the paint order with a group around every box whose `opacity` is")
   (comment "below one (D918), the background, border, radius, image and")
@@ -205,7 +206,7 @@
       (sv-build boxes nodes t rows sizes root vw vh hidden radii)))
     (fv-build boxes nodes attrs text t rows sizes root vw vh radii)
     (comment "D1409: an HTML element's graph draws its feImage elements.")
-    (hl-build nodes attrs text (* vw 16) (* vh 16) radii)
+    (hl-build nodes attrs text (* vw 16) (* vh 16) faces fdesc fspan assets radii)
     (fp-build boxes kids nodes attrs text t rows radii)
     (fp-shells radii colours borders (bg-stride) (bs-stride) (bs-side-stride))
     (pf-images boxes nodes t rows sizes imgs (new-cells) (new-cells)
@@ -236,12 +237,13 @@
                                   ^:mut ^Cells radii ^:mut ^Cells images ^:mut ^Cells lattice
                                   ^:mut ^Cells index ^I32 root ^I32 cvw ^I32 cvh
                                   ^Cells vp ^Cells attrs ^Cells text ^:mut ^Cells tags
-                                  ^Cells frags]
+                                  ^Cells frags ^Blobs faces ^Blob fdesc ^Cells fspan ^Blobs assets]
   (comment "Viewport units against `vp`'s viewport, else the config's (D1226).")
   (let [^I32 vw (vp-width vp cvw)
         ^I32 vh (vp-height vp cvh)]
    (ep-tagged-paint-inputs boxes kids nodes t rows sizes lens imgs bgx bgl placed texts
-                         steps colours borders radii images lattice index root vw vh attrs text tags)
+                         steps colours borders radii images lattice index root vw vh attrs text tags
+                         faces fdesc fspan assets)
   (if (> (tp-paint-inputs boxes kids nodes attrs text t rows sizes lens placed frags imgs
                          root vw vh steps colours borders tags lattice) 0)
     (do (ep-outline-steps radii steps) (db-index steps placed texts index)))
@@ -264,7 +266,7 @@
   (return (ep-tagged-paint-inputs boxes kids nodes t rows sizes lens imgs bgx bgl
                                   placed texts steps colours borders radii images
                                   lattice index root vw vh (new-cells)
-                                  (new-cells) (new-cells))))
+                                  (new-cells) (new-cells) (new-blobs) (bytes-blob (new-bytes)) (new-cells) (new-blobs))))
 
 (defn ^:pub ^I32 ep-structure-owners [^Cells tags ^:mut ^Cells tape]
   (comment "Resolve producer box owners, including counted mask content, to")

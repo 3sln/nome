@@ -521,7 +521,7 @@ public sealed class Document {
                 int b=i*nome.Resolveloop.RsFaceStride(); nome.Face f=new nome.Face(); f.Sfnt=face.Sfnt; f.Kind=face.Kind; f.UnitsPerEm=face.UnitsPerEm;
                 f.Family=RsField(names,rows,b+1); f.Descr=RsField(names,rows,b+3); faces.Add(f);
             } else if (cmd==nome.Resolveloop.RsPlanProfiles()) {
-                nome.StyleSheet sh=Sheets[i]; nome.Resolveloop.RsProfilePlan(st,sh.Src==null?new byte[0]:sh.Src,sh.Toks,sh.Rules,sh.Decls,Utf8(sh.Url),baseData,cdt,rows,names);
+                nome.StyleSheet sh=Sheets[i]; nome.Resolveloop.RsProfilePlan(st,sh.Src==null?new byte[0]:sh.Src,sh.Toks,sh.Rules,sh.Decls,Utf8(sh.Url),baseData,cdt,Nodes,Attrs,Text,rows,names);
             } else if (cmd==nome.Resolveloop.RsStoreProfile()) {
                 nome.Colorprofile.CpAdd(profiles,rows,names,i,fetched.Bytes,0);
                 nome.Port.BytesDrop(utb, 0); utText = new byte[0]; nome.Port.CellsDrop(utRows, 0);
@@ -667,6 +667,8 @@ public sealed class Document {
     /// D1405: the `@color-profile` table (`nome.colorprofile`), filled by
     /// `Resolve` and read by the computed-text table and the PDF writer.
     private readonly nome.Port.Cells profiles = nome.Port.NewCells();
+    /// <summary>The document's `@color-profile` table (D1405), for the SVG painter (D1432).</summary>
+    internal nome.Port.Cells ProfileTable() { return profiles; }
     // Every declaration's text, kept as each sheet is handed in
     // (`cw-sheet-texts`, D1106) -- what `nome.substitute` reads.
     private readonly nome.Port.Bytes cdt = nome.Port.NewBytes();
@@ -997,11 +999,34 @@ public sealed class Document {
         BoxTree(e);
         Used();
         nome.Port.Cells[] lt = LayerTables();
+        nome.Port.Cells fspan = nome.Port.NewCells();
+        byte[] fdesc = FaceTable(fspan);
         nome.Emitloop.EpTablePaintInputs(boxes, boxKids, Nodes, utText, utRows, utSizes,
             utLens, ImageTable(), lt[0], lt[1], placed, texts, steps, colours,
             borders, radii, images, lattice, index, Cfg.RootFontSize,
-            Cfg.ViewportWidth, Cfg.ViewportHeight, vp, Attrs, Text, tags, frags);
+            Cfg.ViewportWidth, Cfg.ViewportHeight, vp, Attrs, Text, tags, frags,
+            FaceBlobs(), fdesc, fspan, FilterAssets());
         return nome.Paintfill.PfBgPictures(boxes, lt[0], lt[2], nome.Port.NewCells());
+    }
+
+    /// <summary>The inline SVGs' assets an HTML element's url() filter may draw a
+    /// fetched feImage raster from (D1432), only when some feImage names one;
+    /// in element order.</summary>
+    internal byte[][] FilterAssets() {
+        if (nome.Htmlfilter.HlWantsAssets(Nodes, Attrs, Text) == 0) return new byte[0][];
+        var els = new System.Collections.Generic.List<int>();
+        foreach (var en in this.images) {
+            if (en.Value != null && en.Value.Kind == "svg") els.Add(en.Key);
+        }
+        els.Sort();
+        var output = new System.Collections.Generic.List<byte[]>();
+        foreach (int el in els) {
+            var v = nome.Port.NewBytes();
+            nome.Resolveplan.RpVector(this.images[el].Info, v);
+            byte[] b = nome.Port.BytesBlob(v);
+            if (b.Length > 0) output.Add(b);
+        }
+        return output.ToArray();
     }
 
     /// <summary>`nome.paint`'s box arena: `PfPaintBoxes` (HK.2).</summary>

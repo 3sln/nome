@@ -2100,7 +2100,7 @@ pub fn sg_css_mask(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cell
     dl_put_curve(content, 0, 0, -1, path);
     return sg_effects(&[], &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, nodes, attrs, text, styles, values, el, computed, w * 16, h * 16, 64, 0, content, out);
 }
-pub fn sg_html_fe_image(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, styles: &mut crate::port::Cells, values: &mut crate::port::Cells, fe: i32, vw: i32, vh: i32, loops: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+pub fn sg_html_fe_image(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, styles: &mut crate::port::Cells, values: &mut crate::port::Cells, fe: i32, vw: i32, vh: i32, loops: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(tape, 0);
     if sg_fe_target(nodes, attrs, text, fe) < 0 {
         return 0;
@@ -2108,7 +2108,7 @@ pub fn sg_html_fe_image(nodes: &mut crate::port::Cells, attrs: &mut crate::port:
     let identity: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let active: &mut crate::port::Cells = &mut crate::port::Cells::new();
     sv_matrix(identity, 65536, 0, 0, 65536, 0, 0);
-    if sg_fe_image(&[], &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), active, 0, nodes, attrs, text, styles, values, fe, vw, vh, 0, 0, 0, 0, identity, 0, loops, tape) == 0 {
+    if sg_fe_image(faces, fontdata, uni, wc, pd, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), active, 0, nodes, attrs, text, styles, values, fe, vw, vh, 0, 0, 0, 0, identity, 0, loops, tape) == 0 {
         crate::port::cells_drop(tape, 0);
         return 0;
     }

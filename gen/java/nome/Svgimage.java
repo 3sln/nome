@@ -30,7 +30,83 @@ public final class Svgimage {
         }
         return -1;
     }
-    public static int siProjectScope(byte[][] faces, nome.Port.Cells fontdata, nome.Port.Cells uni, nome.Port.Cells wc, nome.Port.Cells pd, nome.Port.Cells tape, int from, int end, int gray, int depth, byte[][] pictures, int bgbase, nome.Port.Cells prepared) {
+    public static int siProfiled(int p) {
+        // fill, stroke, stop-color and the fill and stroke inks.
+        if (((p == 1) || (p == 2)) || ((p == 22) || ((p == 65) || (p == 66)))) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int siProfileColours(nome.Port.Cells profiles, nome.Port.Cells asset) {
+        if (nome.Port.cellsLen(profiles) == 0) {
+            return 0;
+        }
+        int ctx = Svgasset.saContextAt(asset);
+        if (ctx < 0) {
+            return 0;
+        }
+        if (nome.Port.cellsAt(asset, ctx + 1) != 1) {
+            return 0;
+        }
+        nome.Port.Cells nodes = nome.Port.newCells();
+        nome.Port.Cells attrs = nome.Port.newCells();
+        nome.Port.Cells text = nome.Port.newCells();
+        nome.Port.Cells styles = nome.Port.newCells();
+        nome.Port.Cells values = nome.Port.newCells();
+        int el = 0;
+        int changed = 0;
+        if (Svgasset.saUnpack(asset, nodes, attrs, text, styles, values) < 0) {
+            return 0;
+        }
+        while (el < Dom.nodeCount(nodes)) {
+            int p = 0;
+            while (p < Svgstyle.ssStride()) {
+                int at = ((el * Svgstyle.ssStride()) + p) * 6;
+                if ((siProfiled(p) == 1) && (nome.Port.cellsAt(styles, at + 5) == 1)) {
+                    nome.Port.Bytes raw = nome.Port.newBytes();
+                    nome.Port.Bytes out = nome.Port.newBytes();
+                    int start = nome.Port.cellsAt(styles, at);
+                    int i = 0;
+                    while (i < nome.Port.cellsAt(styles, at + 1)) {
+                        nome.Port.bytesPush(raw, nome.Port.cellsAt(values, start + i));
+                        i += 1;
+                    }
+                    int status = Colorprofile.cpRewrite(profiles, raw, out);
+                    if (status != 2) {
+                        if (status == 0) {
+                            nome.Port.bytesDrop(out, 0);
+                            nome.Port.bytesPush(out, 117);
+                            nome.Port.bytesPush(out, 110);
+                            nome.Port.bytesPush(out, 115);
+                            nome.Port.bytesPush(out, 101);
+                            nome.Port.bytesPush(out, 116);
+                        }
+                        nome.Port.cellsSet(styles, at, nome.Port.cellsLen(values));
+                        nome.Port.cellsSet(styles, at + 1, nome.Port.bytesLen(out));
+                        i = 0;
+                        while (i < nome.Port.bytesLen(out)) {
+                            nome.Port.cellsPush(values, nome.Port.bytesAt(out, i));
+                            i += 1;
+                        }
+                        changed = 1;
+                    }
+                }
+                p += 1;
+            }
+            el += 1;
+        }
+        if (changed == 0) {
+            return 0;
+        }
+        nome.Port.Bytes base = nome.Port.newBytes();
+        nome.Port.Cells catalog = nome.Port.newCells();
+        nome.Port.Cells edges = nome.Port.newCells();
+        nome.Port.Cells variants = nome.Port.newCells();
+        int mode = Svgref.sfContext(asset, base, catalog, edges, variants);
+        Svgasset.saRestyle(asset, nodes, attrs, text, styles, values);
+        return Svgasset.saContextSet(asset, mode, nome.Port.bytesBlob(base), catalog, edges, variants);
+    }
+    public static int siProjectScope(byte[][] faces, nome.Port.Cells fontdata, nome.Port.Cells uni, nome.Port.Cells wc, nome.Port.Cells pd, nome.Port.Cells tape, int from, int end, int gray, int depth, byte[][] pictures, int bgbase, nome.Port.Cells profiles, nome.Port.Cells prepared) {
         if (depth > 64) {
             return 0;
         }
@@ -53,8 +129,8 @@ public final class Svgimage {
                 if ((count < 0) || ((at + 2 + header + count) > next)) {
                     return 0;
                 }
-                siProjectScope(faces, fontdata, uni, wc, pd, tape, at + 2 + header, at + 2 + header + count, mg, depth + 1, pictures, bgbase, prepared);
-                siProjectScope(faces, fontdata, uni, wc, pd, tape, at + 2 + header + count, next, gray, depth + 1, pictures, bgbase, prepared);
+                siProjectScope(faces, fontdata, uni, wc, pd, tape, at + 2 + header, at + 2 + header + count, mg, depth + 1, pictures, bgbase, profiles, prepared);
+                siProjectScope(faces, fontdata, uni, wc, pd, tape, at + 2 + header + count, next, gray, depth + 1, pictures, bgbase, profiles, prepared);
             } else if ((op == Displaylist.dlImage()) || ((op == Displaylist.dlTile()) || (op == Displaylist.dlCropTile()))) {
                 int id = Displaylist.dlImageId(tape, at);
                 int w = Displaylist.dlImageW(tape, at);
@@ -85,10 +161,12 @@ public final class Svgimage {
                             if (Svgasset.saDecode(encoded, asset) == 1) {
                                 if (Cssgradient.cgAsset(asset) == 1) {
                                     painted = Cssgradient.cgPaint(asset, w, h, resolved);
-                                } else if (gray >= 2) {
-                                    painted = Svgpaint.sgPaintCssImage(faces, fontdata, uni, wc, pd, asset, w, h, resolved);
-                                } else {
-                                    painted = Svgpaint.sgPaintText(faces, fontdata, uni, wc, pd, asset, w, h, resolved);
+                                } else if (siProfileColours(profiles, asset) >= 0) {
+                                    if (gray >= 2) {
+                                        painted = Svgpaint.sgPaintCssImage(faces, fontdata, uni, wc, pd, asset, w, h, resolved);
+                                    } else {
+                                        painted = Svgpaint.sgPaintText(faces, fontdata, uni, wc, pd, asset, w, h, resolved);
+                                    }
                                 }
                             }
                         } else if (((gray % 2) == 1) && (nome.Port.blobLen(raster) > 0)) {
@@ -136,8 +214,8 @@ public final class Svgimage {
         }
         return 1;
     }
-    public static int siProject(byte[][] faces, nome.Port.Cells fontdata, nome.Port.Cells uni, nome.Port.Cells wc, nome.Port.Cells pd, nome.Port.Cells tape, byte[][] pictures, int bgbase, nome.Port.Cells prepared) {
-        return siProjectScope(faces, fontdata, uni, wc, pd, tape, 0, nome.Port.cellsLen(tape), 0, 0, pictures, bgbase, prepared);
+    public static int siProject(byte[][] faces, nome.Port.Cells fontdata, nome.Port.Cells uni, nome.Port.Cells wc, nome.Port.Cells pd, nome.Port.Cells tape, byte[][] pictures, int bgbase, nome.Port.Cells profiles, nome.Port.Cells prepared) {
+        return siProjectScope(faces, fontdata, uni, wc, pd, tape, 0, nome.Port.cellsLen(tape), 0, 0, pictures, bgbase, profiles, prepared);
     }
     public static int siVectorKind(nome.Port.Cells commands, nome.Port.Cells rows) {
         int at = 0;

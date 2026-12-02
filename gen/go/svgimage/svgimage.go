@@ -4,8 +4,10 @@
 package svgimage
 
 import (
+	"nome/colorprofile"
 	"nome/cssgradient"
 	"nome/displaylist"
+	"nome/dom"
 	"nome/imagecodec"
 	"nome/imagemeta"
 	"nome/pageeffect"
@@ -17,6 +19,8 @@ import (
 	"nome/svgmask"
 	"nome/svgpaint"
 	"nome/svgpaintbounds"
+	"nome/svgref"
+	"nome/svgstyle"
 	"nome/vectorpath"
 )
 
@@ -49,7 +53,85 @@ func siPrepared(prepared *port.Cells, id int32, w int32, h int32) int32 {
 	return -1
 }
 
-func siProjectScope(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, tape *port.Cells, from int32, end int32, gray int32, depth int32, pictures [][]byte, bgbase int32, prepared *port.Cells) int32 {
+func siProfiled(p int32) int32 {
+	// fill, stroke, stop-color and the fill and stroke inks.
+	if ((p == 1) || (p == 2)) || ((p == 22) || ((p == 65) || (p == 66))) {
+		return 1
+	}
+	return 0
+}
+
+func SiProfileColours(profiles *port.Cells, asset *port.Cells) int32 {
+	if port.CellsLen(profiles) == 0 {
+		return 0
+	}
+	var ctx int32 = svgasset.SaContextAt(asset)
+	if ctx < 0 {
+		return 0
+	}
+	if port.CellsAt(asset, ctx+1) != 1 {
+		return 0
+	}
+	var nodes *port.Cells = port.NewCells()
+	var attrs *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var styles *port.Cells = port.NewCells()
+	var values *port.Cells = port.NewCells()
+	var el int32 = 0
+	var changed int32 = 0
+	if svgasset.SaUnpack(asset, nodes, attrs, text, styles, values) < 0 {
+		return 0
+	}
+	for el < dom.NodeCount(nodes) {
+		var p int32 = 0
+		for p < svgstyle.SsStride() {
+			var at int32 = ((el * svgstyle.SsStride()) + p) * 6
+			if (siProfiled(p) == 1) && (port.CellsAt(styles, at+5) == 1) {
+				var raw *port.Bytes = port.NewBytes()
+				var out *port.Bytes = port.NewBytes()
+				var start int32 = port.CellsAt(styles, at)
+				var i int32 = 0
+				for i < port.CellsAt(styles, at+1) {
+					port.BytesPush(raw, port.CellsAt(values, start+i))
+					i += 1
+				}
+				var status int32 = colorprofile.CpRewrite(profiles, raw, out)
+				if status != 2 {
+					if status == 0 {
+						port.BytesDrop(out, 0)
+						port.BytesPush(out, 117)
+						port.BytesPush(out, 110)
+						port.BytesPush(out, 115)
+						port.BytesPush(out, 101)
+						port.BytesPush(out, 116)
+					}
+					port.CellsSet(styles, at, port.CellsLen(values))
+					port.CellsSet(styles, at+1, port.BytesLen(out))
+					i = 0
+					for i < port.BytesLen(out) {
+						port.CellsPush(values, port.BytesAt(out, i))
+						i += 1
+					}
+					changed = 1
+				}
+			}
+			p += 1
+		}
+		el += 1
+	}
+	if changed == 0 {
+		return 0
+	}
+	var base *port.Bytes = port.NewBytes()
+	var catalog *port.Cells = port.NewCells()
+	var edges *port.Cells = port.NewCells()
+	var variants *port.Cells = port.NewCells()
+	var mode int32 = svgref.SfContext(asset, base, catalog, edges, variants)
+	svgasset.SaRestyle(asset, nodes, attrs, text, styles, values)
+	return svgasset.SaContextSet(asset, mode, port.BytesBlob(base), catalog, edges, variants)
+}
+
+func siProjectScope(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, tape *port.Cells, from int32, end int32, gray int32, depth int32, pictures [][]byte, bgbase int32, profiles *port.Cells, prepared *port.Cells) int32 {
 	if depth > 64 {
 		return 0
 	}
@@ -72,8 +154,8 @@ func siProjectScope(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *p
 			if (count < 0) || ((at + 2 + header + count) > next) {
 				return 0
 			}
-			siProjectScope(faces, fontdata, uni, wc, pd, tape, at+2+header, at+2+header+count, mg, depth+1, pictures, bgbase, prepared)
-			siProjectScope(faces, fontdata, uni, wc, pd, tape, at+2+header+count, next, gray, depth+1, pictures, bgbase, prepared)
+			siProjectScope(faces, fontdata, uni, wc, pd, tape, at+2+header, at+2+header+count, mg, depth+1, pictures, bgbase, profiles, prepared)
+			siProjectScope(faces, fontdata, uni, wc, pd, tape, at+2+header+count, next, gray, depth+1, pictures, bgbase, profiles, prepared)
 		} else if (op == displaylist.DlImage()) || ((op == displaylist.DlTile()) || (op == displaylist.DlCropTile())) {
 			var id int32 = displaylist.DlImageId(tape, at)
 			var w int32 = displaylist.DlImageW(tape, at)
@@ -104,10 +186,12 @@ func siProjectScope(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *p
 						if svgasset.SaDecode(encoded, asset) == 1 {
 							if cssgradient.CgAsset(asset) == 1 {
 								painted = cssgradient.CgPaint(asset, w, h, resolved)
-							} else if gray >= 2 {
-								painted = svgpaint.SgPaintCssImage(faces, fontdata, uni, wc, pd, asset, w, h, resolved)
-							} else {
-								painted = svgpaint.SgPaintText(faces, fontdata, uni, wc, pd, asset, w, h, resolved)
+							} else if SiProfileColours(profiles, asset) >= 0 {
+								if gray >= 2 {
+									painted = svgpaint.SgPaintCssImage(faces, fontdata, uni, wc, pd, asset, w, h, resolved)
+								} else {
+									painted = svgpaint.SgPaintText(faces, fontdata, uni, wc, pd, asset, w, h, resolved)
+								}
 							}
 						}
 					} else if ((gray % 2) == 1) && (port.BlobLen(raster) > 0) {
@@ -156,8 +240,8 @@ func siProjectScope(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *p
 	return 1
 }
 
-func SiProject(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, tape *port.Cells, pictures [][]byte, bgbase int32, prepared *port.Cells) int32 {
-	return siProjectScope(faces, fontdata, uni, wc, pd, tape, 0, port.CellsLen(tape), 0, 0, pictures, bgbase, prepared)
+func SiProject(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cells, pd *port.Cells, tape *port.Cells, pictures [][]byte, bgbase int32, profiles *port.Cells, prepared *port.Cells) int32 {
+	return siProjectScope(faces, fontdata, uni, wc, pd, tape, 0, port.CellsLen(tape), 0, 0, pictures, bgbase, profiles, prepared)
 }
 
 func siVectorKind(commands *port.Cells, rows *port.Cells) int32 {

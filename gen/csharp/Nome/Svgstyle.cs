@@ -743,11 +743,31 @@ public static class Svgstyle {
         }
         return Vectorpath.VpError();
     }
+    public static int SsProfileColour(byte[] b, int p) {
+        // D1432: a fill, stroke or stop-color (or ink) whose text holds `--`,
+        // a `color(--name ...)` only the document's profile table can read:
+        // kept as written, for `si-profile-colours` to rewrite before paint.
+        if (((p != 1) && (p != 2)) && ((p != 22) && ((p != 65) && (p != 66)))) {
+            return 0;
+        }
+        int i = 5;
+        int named = 0;
+        while (i < nome.Port.BlobLen(b)) {
+            if ((nome.Port.BlobU8(b, i) == 40) && ((nome.Port.BlobU8(b, i - 1) == 114) && ((nome.Port.BlobU8(b, i - 2) == 111) && ((nome.Port.BlobU8(b, i - 3) == 108) && (nome.Port.BlobU8(b, i - 4) == 111))))) {
+                named = 1;
+            }
+            if ((named == 1) && ((nome.Port.BlobU8(b, i) == 45) && (nome.Port.BlobU8(b, i - 1) == 45))) {
+                return 1;
+            }
+            i += 1;
+        }
+        return 0;
+    }
     public static int SsCandidate(nome.Port.Cells styles, nome.Port.Cells values, int el, int p, byte[] b, int rank, int spec, int order) {
         if ((nome.Port.BlobLen(b) > 4096) || ((nome.Port.CellsLen(values) + nome.Port.BlobLen(b)) > 1048576)) {
             return 0;
         }
-        if (SsDecode(b, p, SsDefault(p), nome.Port.NewCells()) == Vectorpath.VpError()) {
+        if ((SsDecode(b, p, SsDefault(p), nome.Port.NewCells()) == Vectorpath.VpError()) && (SsProfileColour(b, p) == 0)) {
             return 0;
         }
         int at = ((el * SsStride()) + p) * 6;

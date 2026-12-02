@@ -21,7 +21,7 @@
            [nome.lu :refer [lu-add lu-limit]]
            [nome.vectorpath :refer [vp-div vp-compose vp-error]]
            [nome.filtergraph :refer [fq-run fq-native]]
-           [nome.svgfilter :refer [sf-tapes sf-retape sf-exportable]]
+           [nome.svgfilter :refer [sf-tapes sf-retape sf-exportable sf-reads-backdrop]]
            [nome.surface :refer [su-get su-set su-width su-height su-unpremul su-mul]]
            [nome.blur :refer [bu-blur]]
            [kin.lang :refer [defn declarefn comment return let set while if do + - * quot rem < > <= >= == != and or]]))
@@ -42,10 +42,11 @@
  (cells-push matrix 65536) (cells-push matrix 0) (cells-push matrix 0) (return 0))
 (declarefn fc-tape)
 (declarefn fc-tape-budget)
+(declarefn fc-tape-outer)
 (declarefn fc-map)
 (declarefn fc-map-budget)
 (declarefn fc-native-groups)
-(defn ^I32 fc-picture-budget [^I32 id ^Cells program ^I32 depth ^I32 bgbase ^Blobs faces ^:mut ^Cells data ^:mut ^Cells rows ^:mut ^Cells limit-budget ^Cells ctm]
+(defn ^I32 fc-picture-outer [^I32 id ^Cells program ^I32 depth ^I32 bgbase ^Blobs faces ^:mut ^Cells data ^:mut ^Cells rows ^:mut ^Cells limit-budget ^Cells ctm ^Cells outer]
  (if (or (< id 0) (>= (+ (* id 13) 12) (cells-len rows))) (return id))
  (if (> depth 64) (return -1))
  (let [^I32 base (* id 13) ^I32 source-kind (cells-at rows (+ base 6))]
@@ -53,13 +54,64 @@
    (let [^Cells child (new-cells) ^Cells output (new-cells) ^Cells normalized (new-cells) ^Cells bounds (new-cells)
          ^I32 w (cells-at rows (+ base 2)) ^I32 h (cells-at rows (+ base 3)) ^:mut ^I32 changed 0]
     (fc-copy data (cells-at rows base) (+ (cells-at rows base) (cells-at rows (+ base 1))) child)
-    (if (== (cells-len program) 0) (set changed (fc-tape-budget child faces w h depth bgbase ctm data rows output limit-budget))
+    (if (== (cells-len program) 0) (set changed (fc-tape-outer child faces w h depth bgbase ctm outer data rows output limit-budget))
                    (set changed (fc-map-budget child program depth bgbase faces data rows output limit-budget)))
     (if (< changed 0) (return -1)) (if (== (fc-same child output) 1) (return id))
     (if (< (fb-paint output w h faces rows bounds) 0) (return -1))
     (if (< (fc-native-groups output faces w h depth data rows normalized) 0) (return -1))
     (return (fi-vector id normalized bounds data rows))))
   (if (> (cells-len program) 0) (return (fi-run id program data rows)))) (return id))
+(defn ^I32 fc-picture-budget [^I32 id ^Cells program ^I32 depth ^I32 bgbase ^Blobs faces ^:mut ^Cells data ^:mut ^Cells rows ^:mut ^Cells limit-budget ^Cells ctm]
+  (return (fc-picture-outer id program depth bgbase faces data rows limit-budget ctm (new-cells))))
+
+;; D1432: AN SVG ELEMENT'S OWN GROUP AROUND ITS FILTER. `nome.svgimage` makes
+;; an element's opacity or blend group, and the content of its mask, a picture
+;; of its own, so a filter inside starts a tape of its own and its
+;; BackgroundImage was empty. The group composites the filter's result
+;; (Filter Effects 1: filter, then clipping, masking and opacity); the
+;; isolation group whose paint the filter reads is the parent's. Such a
+;; picture is lowered with the parent's paint before it as its backdrop.
+(defn ^I32 fc-scope-reads [^Cells source ^I32 p]
+  (comment "1 when the filter scope at `p` has a url() graph reading the backdrop.")
+  (let [^I32 count (dl-arg source p 0) ^I32 next (dl-next source p) ^:mut ^I32 g (+ p 3 (* count 5)) ^:mut ^I32 f 0]
+    (if (or (< count 0) (> g next)) (return 0))
+    (while (< f count)
+      (do (if (== (cells-at source (+ p 3 (* f 5))) 10)
+            (let [^I32 size (cells-at source (+ p 4 (* f 5)))]
+              (if (or (< size 0) (> (+ g size) next)) (return 0))
+              (if (and (> size 0) (== (sf-reads-backdrop source g) 1)) (return 1))
+              (set g (+ g size))))
+          (set f (+ f 1)))))
+  (return 0))
+(defn ^I32 fc-own-backdrop [^Cells data ^Cells rows ^I32 id ^I32 depth]
+  (comment "1 when picture `id` is such a group: before its first paint (past")
+  (comment "its group marker, clips, alpha, blend and sampling scopes) it opens a")
+  (comment "scope reading the backdrop, or places another such group. An element's")
+  (comment "transform precedes its group, so a parent `<g>` never qualifies.")
+  (if (or (> depth 8) (or (< id 0) (>= (+ (* id 13) 12) (cells-len rows)))) (return 0))
+  (let [^I32 base (* id 13) ^I32 kind (cells-at rows (+ base 6))]
+    (if (and (!= kind 4) (!= kind 5)) (return 0))
+    (let [^I32 end (+ (cells-at rows base) (cells-at rows (+ base 1))) ^:mut ^I32 p (cells-at rows base)]
+      (while (< p end)
+        (let [^I32 op (dl-op data p)]
+          (if (== op 47) (return (fc-scope-reads data p)))
+          (if (or (== op 3) (== op 21)) (let [^I32 placed (dl-arg data p 0)] (return (fc-own-backdrop data rows placed (+ depth 1)))))
+          (if (and (!= op 22) (and (!= op 4) (and (!= op 12) (and (!= op 18) (and (!= op 43) (!= op 45)))))) (return 0))
+          (set p (dl-next data p))))))
+  (return 0))
+(defn ^I32 fc-own-outer [^Cells source ^I32 p ^I32 id ^Cells rows ^Cells outer ^Cells out ^I32 at ^:mut ^Cells result]
+  (comment "The backdrop prefix for group `id` placed by the command at `p`: the")
+  (comment "outer prefix, this tape's paint before the command, and the placement.")
+  (let [^I32 rw (cells-at rows (+ (* id 13) 2)) ^I32 rh (cells-at rows (+ (* id 13) 3)) ^Cells matrix (new-cells)
+        ^:mut ^I32 x 0 ^:mut ^I32 y 0 ^:mut ^I32 w (dl-arg source p 2) ^:mut ^I32 h (dl-arg source p 3)]
+    (if (or (<= rw 0) (<= rh 0)) (return 0))
+    (if (== (dl-op source p) 3)
+      (do (set x (dl-arg source p 1)) (set y (dl-arg source p 2)) (set w (dl-arg source p 3)) (set h (dl-arg source p 4))))
+    (fc-copy outer 0 (cells-len outer) result) (fc-copy out 0 at result)
+    (cells-push matrix (vp-div (* (i64 w) (i64 65536)) (i64 rw))) (cells-push matrix 0) (cells-push matrix 0)
+    (cells-push matrix (vp-div (* (i64 h) (i64 65536)) (i64 rh))) (cells-push matrix (* x 16)) (cells-push matrix (* y 16))
+    (dl-put-transform result matrix))
+  (return 1))
 
 (defn ^I32 fc-picture [^I32 id ^Cells program ^I32 depth ^I32 bgbase ^Blobs faces ^:mut ^Cells data ^:mut ^Cells rows]
   (return (fc-picture-budget id program depth bgbase faces data rows (new-cells) (new-cells))))
@@ -98,14 +150,16 @@
   (cells-push scale (vp-div (* (i64 (dl-arg source p 3)) (i64 65536)) (i64 rw))) (cells-push scale 0) (cells-push scale 0)
   (cells-push scale (vp-div (* (i64 (dl-arg source p 4)) (i64 65536)) (i64 rh))) (cells-push scale 0) (cells-push scale 0)
   (if (== (vp-compose ctm scale out) 0) (cells-drop out 0))) (return 0))
-(defn ^I32 fc-references-budget [^Cells source ^I32 p ^I32 at ^I32 depth ^I32 bgbase ^Blobs faces ^:mut ^Cells data ^:mut ^Cells rows ^:mut ^Cells out ^:mut ^Cells limit-budget ^Cells ctm]
+(defn ^I32 fc-references-budget [^Cells source ^I32 p ^I32 at ^I32 depth ^I32 bgbase ^Blobs faces ^:mut ^Cells data ^:mut ^Cells rows ^:mut ^Cells out ^:mut ^Cells limit-budget ^Cells ctm ^Cells outer]
  (let [^I32 op (dl-op source p)]
   (if (or (== op 3) (or (== op 6) (or (== op 21) (== op 32))))
    (let [^:mut ^I32 id (dl-arg source p 0) ^:mut ^I32 local 0]
     (if (and (>= id 0) (or (== op 6) (== op 32))) (do (set id (+ id bgbase)) (set local 1)))
-    (let [^Cells placed (new-cells) ^:mut ^I32 variant 0]
+    (let [^Cells placed (new-cells) ^Cells own (new-cells) ^:mut ^I32 variant 0]
      (fc-placed source p id rows ctm placed)
-     (set variant (fc-picture-budget id (new-cells) (+ depth 1) bgbase faces data rows limit-budget placed))
+     (if (and (or (== op 3) (== op 21)) (== (fc-own-backdrop data rows id 0) 1))
+       (fc-own-outer source p id rows outer out at own))
+     (set variant (fc-picture-outer id (new-cells) (+ depth 1) bgbase faces data rows limit-budget placed own))
      (if (and (< variant 0) (>= id 0)) (return -1))
      (if (and (== local 1) (>= variant 0)) (set variant (- variant bgbase)))
      (cells-set out (+ at 2) variant))))
@@ -124,7 +178,7 @@
     (if (< variant 0) (return -1)) (cells-set out (+ at field) variant)))) (return 0))
 
 (defn ^I32 fc-references [^Cells source ^I32 p ^I32 at ^I32 depth ^I32 bgbase ^Blobs faces ^:mut ^Cells data ^:mut ^Cells rows ^:mut ^Cells out]
-  (return (fc-references-budget source p at depth bgbase faces data rows out (new-cells) (new-cells))))
+  (return (fc-references-budget source p at depth bgbase faces data rows out (new-cells) (new-cells) (new-cells))))
 (defn ^I32 fc-rgba-image [^Cells pixels ^:mut ^Cells data ^:mut ^Cells rows]
  (let [^Cells rgb (new-cells) ^Cells alpha (new-cells) ^I32 w (su-width pixels) ^I32 h (su-height pixels) ^:mut ^I32 y 0]
   (while (< y h)
@@ -507,6 +561,11 @@
 
 (defn ^I32 fc-tape-budget [^Cells source ^Blobs faces ^I32 w ^I32 h ^I32 depth ^I32 bgbase ^Cells base
                      ^:mut ^Cells data ^:mut ^Cells rows ^:mut ^Cells out ^:mut ^Cells limit-budget]
+  (return (fc-tape-outer source faces w h depth bgbase base (new-cells) data rows out limit-budget)))
+(defn ^I32 fc-tape-outer [^Cells source ^Blobs faces ^I32 w ^I32 h ^I32 depth ^I32 bgbase ^Cells base ^Cells outer
+                     ^:mut ^Cells data ^:mut ^Cells rows ^:mut ^Cells out ^:mut ^Cells limit-budget]
+ (comment "D1432: `outer` is the paint before this tape when it is an element's")
+ (comment "own group (`fc-own-backdrop`), else empty.")
  (if (> depth 64) (return -1))
  (let [^:mut ^I32 p 0 ^:mut ^I32 owner -1 ^Cells mats (new-cells)]
   (comment "B19: the transforms walked so far, for a url() filter's sampling.")
@@ -550,7 +609,11 @@
         (if (== kind 10)
          (let [^I32 size (cells-at program (+ (* filter 5) 1))]
           (if (or (< size 0) (> (+ graph size) (cells-len tail))) (return -1))
-          (if (< (fc-graph-budget current tail graph size faces bgbase owner here w h 1 out data rows result limit-budget) 0) (return -1))
+          (if (== (cells-len outer) 0)
+            (if (< (fc-graph-budget current tail graph size faces bgbase owner here w h 1 out data rows result limit-budget) 0) (return -1))
+            (let [^Cells before (new-cells)]
+              (fc-copy outer 0 (cells-len outer) before) (fc-copy out 0 (cells-len out) before)
+              (if (< (fc-graph-budget current tail graph size faces bgbase owner here w h 1 before data rows result limit-budget) 0) (return -1))))
           (set graph (+ graph size)) (set filter (+ filter 1)))
         (if (and (>= kind 0) (<= kind 6))
          (let [^:mut ^I32 run-end (+ filter 1) ^:mut ^I32 keep 1 ^Cells run (new-cells)]
@@ -568,7 +631,7 @@
      (do (let [^I32 at (cells-len out) ^Cells top (new-cells)]
        (fc-copy source p next out)
        (fc-copy mats (- (cells-len mats) 6) (cells-len mats) top)
-       (if (< (fc-references-budget source p at depth bgbase faces data rows out limit-budget top) 0) (return -1))))))
+       (if (< (fc-references-budget source p at depth bgbase faces data rows out limit-budget top outer) 0) (return -1))))))
     (set p next)))) (return 1))
 
 (defn ^I32 fc-tape [^Cells source ^Blobs faces ^I32 w ^I32 h ^I32 depth ^I32 bgbase

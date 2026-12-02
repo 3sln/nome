@@ -7,7 +7,7 @@
             [nome.dom :refer [node-count node-at node-put new-node append-child add-attr attr-at attr-put
                               nf-kind nf-start nf-span nf-parent nf-first nf-next nf-ns nf-tag nf-attrs
                               nk-document nk-element nk-text af-name af-name-span af-value af-value-span af-ns af-next]]
-            [nome.svgstyle :refer [ss-stride ss-prop ss-candidate ss-decode ss-default]]
+            [nome.svgstyle :refer [ss-stride ss-prop ss-candidate ss-decode ss-default ss-profile-colour]]
             [nome.pdfwrite :refer [pw-int pw-real]]
             [nome.vectorpath :refer [vp-error]]
             [nome.svgdata :refer [sd-row sd-byte sd-is sn-style]]
@@ -249,6 +249,30 @@
               (set at next)))))
     (return named)))
 
+(defn ^:pub ^I32 sl-attribute-text [^Cells nodes ^Cells attrs ^Cells text ^:mut ^Bytes out]
+  (comment "D1432: every SVG element's attribute values, a space between, for")
+  (comment "`cp-plan` to find a profile a presentation attribute names.")
+  (let [^:mut ^I32 el 0]
+    (while (< el (node-count nodes))
+      (do (if (and (== (node-at nodes el (nf-kind)) (nk-element)) (== (node-at nodes el (nf-ns)) 2))
+            (let [^:mut ^I32 a (node-at nodes el (nf-attrs))]
+              (while (>= a 0)
+                (let [^I32 v (attr-at attrs a (af-value)) ^I32 n (attr-at attrs a (af-value-span)) ^:mut ^I32 i 0]
+                  (while (< i n) (do (bytes-push out (cells-at text (+ v i))) (set i (+ i 1))))
+                  (bytes-push out 32)
+                  (set a (attr-at attrs a (af-next)))))))
+          (set el (+ el 1)))))
+  (return (bytes-len out)))
+(defn ^I32 sl-profiled [^Cells ss ^Cells sv ^I32 target ^I32 p]
+  (comment "D1432: 1 when the copy's own candidate for `p` is a `color(--name ...)`")
+  (comment "(`ss-profile-colour`), which the computed table cannot read before the")
+  (comment "profiles are fetched: where the computed value then has none, the")
+  (comment "candidate is kept for `si-profile-colours`.")
+  (let [^I32 at (* (+ (* target (ss-stride)) p) 6)]
+    (if (!= (cells-at ss (+ at 5)) 1) (return 0))
+    (let [^Bytes raw (new-bytes) ^:mut ^I32 i 0]
+      (while (< i (cells-at ss (+ at 1))) (do (bytes-push raw (cells-at sv (+ (cells-at ss at) i))) (set i (+ i 1))))
+      (return (ss-profile-colour (bytes-blob raw) p)))))
 (defn ^:pub ^I32 sl-styled [^Cells nodes ^Cells attrs ^Cells text ^I32 root ^Blob base
                              ^Cells style ^Cells index ^Cells cnames ^Cells ctext ^Bytes cdt ^Cells cdx ^Cells cdb ^:mut ^Cells out]
   (cells-drop out 0)
@@ -306,7 +330,9 @@
                   ;; B17: an SVG element's transform-origin initial is `0 0`, not the
                   ;; HTML box's `50% 50%`, so only the SVG cascade (attribute, style) sets it.
                   (let [^I32 prop (cells-at props p)]
-                    (if (and (>= prop 0) (!= p 60))
+                    (if (and (and (>= prop 0) (!= p 60))
+                             (or (== (sl-profiled ss sv target p) 0)
+                                 (== (su-value style index nodes cnames ctext cdt cdx cdb source prop 0 (new-bytes) (new-cells)) 1)))
                       (do (if (!= p 12) (cells-set ss (+ (* (+ (* target (ss-stride)) p) 6) 5) 0))
                           (if (or (or (== p 12) (== p 41)) (or (== p 33) (== p 34)))
                             (let [^Cells writer (new-cells)]

@@ -118,6 +118,8 @@ public final class Document {
     /// D1405: the `@color-profile` table (`nome.colorprofile`), filled by
     /// `resolve` and read by the computed-text table and the PDF writer.
     private final nome.Port.Cells profiles = nome.Port.newCells();
+    /** The document's {@code @color-profile} table (D1405), for the SVG painter (D1432). */
+    nome.Port.Cells profileTable() { return profiles; }
     /// Every declaration's text, kept as each sheet is handed in
     /// (`cw-sheet-texts`, D1106) -- what `nome.substitute` reads.
     private final nome.Port.Bytes cdt = nome.Port.newBytes();
@@ -512,7 +514,7 @@ public final class Document {
                 int b=i*nome.Resolveloop.rsFaceStride(); nome.Face f=new nome.Face(); f.sfnt=face.sfnt; f.kind=face.kind; f.unitsPerEm=face.unitsPerEm;
                 f.family=rsField(names,rows,b+1); f.descr=rsField(names,rows,b+3); faces.add(f);
             } else if (cmd==nome.Resolveloop.rsPlanProfiles()) {
-                nome.StyleSheet sh=sheets.get(i); nome.Resolveloop.rsProfilePlan(st,sh.src==null?new byte[0]:sh.src,sh.toks,sh.rules,sh.decls,utf8(sh.url),base,cdt,rows,names);
+                nome.StyleSheet sh=sheets.get(i); nome.Resolveloop.rsProfilePlan(st,sh.src==null?new byte[0]:sh.src,sh.toks,sh.rules,sh.decls,utf8(sh.url),base,cdt,nodes,attrs,text,rows,names);
             } else if (cmd==nome.Resolveloop.rsStoreProfile()) {
                 nome.Colorprofile.cpAdd(profiles,rows,names,i,fetched.bytes,0);
                 nome.Port.bytesDrop(utb, 0); utText = new byte[0]; nome.Port.cellsDrop(utRows, 0);
@@ -912,11 +914,33 @@ public final class Document {
         boxTree(e);
         used();
         nome.Port.Cells[] lt = layerTables();
+        nome.Port.Cells fspan = nome.Port.newCells();
         nome.Emitloop.epTablePaintInputs(boxes, boxKids, nodes, utText, utRows, utSizes,
             utLens, imageTable(), lt[0], lt[1], placed, texts, steps, colours,
             borders, radii, images, lattice, index, cfg.rootFontSize,
-            cfg.viewportWidth, cfg.viewportHeight, vp, attrs, text, tags, frags);
+            cfg.viewportWidth, cfg.viewportHeight, vp, attrs, text, tags, frags,
+            faceBlobs(), faceTable(fspan), fspan, filterAssets());
         return nome.Paintfill.pfBgPictures(boxes, lt[0], lt[2], nome.Port.newCells());
+    }
+
+    /** The inline SVGs' assets an HTML element's url() filter may draw a
+     * fetched feImage raster from (D1432), only when some feImage names one;
+     * in element order. */
+    byte[][] filterAssets() {
+        if (nome.Htmlfilter.hlWantsAssets(nodes, attrs, text) == 0) return new byte[0][];
+        java.util.List<Integer> els = new java.util.ArrayList<>();
+        for (java.util.Map.Entry<Integer, nome.Image> en : images.entrySet()) {
+            if (en.getValue() != null && "svg".equals(en.getValue().kind)) els.add(en.getKey());
+        }
+        java.util.Collections.sort(els);
+        java.util.List<byte[]> out = new java.util.ArrayList<>();
+        for (int el : els) {
+            nome.Port.Bytes v = nome.Port.newBytes();
+            nome.Resolveplan.rpVector(images.get(el).info, v);
+            byte[] b = nome.Port.bytesBlob(v);
+            if (b.length > 0) out.add(b);
+        }
+        return out.toArray(new byte[0][]);
     }
 
     /** {@code nome.paint}'s box arena: {@code pfPaintBoxes} (HK.2). */

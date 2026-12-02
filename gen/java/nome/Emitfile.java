@@ -844,7 +844,7 @@ public final class Emitfile {
         }
         return 0;
     }
-    public static int efSvgProject(nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells paintimages, nome.Port.Cells lattice, nome.Port.Cells paintindex, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells texts, nome.Port.Cells runs, int mode, nome.Port.Cells geo, int pages, byte[][] pictures, int bgbase, nome.Port.Cells tags, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells uni, nome.Port.Cells prepared) {
+    public static int efSvgProject(nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells paintimages, nome.Port.Cells lattice, nome.Port.Cells paintindex, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells texts, nome.Port.Cells runs, int mode, nome.Port.Cells geo, int pages, byte[][] pictures, int bgbase, nome.Port.Cells tags, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells uni, nome.Port.Cells profiles, nome.Port.Cells prepared) {
         nome.Port.cellsDrop(prepared, 0);
         int page = 0;
         nome.Port.Cells ff = nome.Port.newCells();
@@ -870,7 +870,7 @@ public final class Emitfile {
             int pcount = Emitloop.epPageBgKeys(geo, pkeys);
             Emitloop.epPageBgImages(geo, page, tape, (((pictures).length / 3) - bgbase) - pcount);
             int before = nome.Port.cellsLen(prepared);
-            Svgimage.siProject(faces, fontdata, uni, wc, pd, tape, pictures, bgbase, prepared);
+            Svgimage.siProject(faces, fontdata, uni, wc, pd, tape, pictures, bgbase, profiles, prepared);
             if (haslinks == 0) {
                 haslinks = Svglink.skHas(prepared, before, nome.Port.cellsLen(prepared));
             }

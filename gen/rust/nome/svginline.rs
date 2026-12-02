@@ -359,6 +359,46 @@ pub(crate) fn sl_scan(nodes: &mut crate::port::Cells, attrs: &mut crate::port::C
     }
     return named;
 }
+pub fn sl_attribute_text(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, mut out: &mut Vec<u8>) -> i32 {
+    // D1432: every SVG element's attribute values, a space between, for
+    // `cp-plan` to find a profile a presentation attribute names.
+    let mut el: i32 = 0;
+    while el < node_count(nodes) {
+        if (node_at(nodes, el, nf_kind()) == nk_element()) && (node_at(nodes, el, nf_ns()) == 2) {
+            let mut a: i32 = node_at(nodes, el, nf_attrs());
+            while a >= 0 {
+                let v: i32 = attr_at(attrs, a, af_value());
+                let n: i32 = attr_at(attrs, a, af_value_span());
+                let mut i: i32 = 0;
+                while i < n {
+                    crate::port::bytes_push(out, crate::port::cells_at(text, v + i));
+                    i += 1;
+                }
+                crate::port::bytes_push(out, 32);
+                a = attr_at(attrs, a, af_next());
+            }
+        }
+        el += 1;
+    }
+    return (out).len() as i32;
+}
+pub(crate) fn sl_profiled(ss: &mut crate::port::Cells, sv: &mut crate::port::Cells, target: i32, p: i32) -> i32 {
+    // D1432: 1 when the copy's own candidate for `p` is a `color(--name ...)`
+    // (`ss-profile-colour`), which the computed table cannot read before the
+    // profiles are fetched: where the computed value then has none, the
+    // candidate is kept for `si-profile-colours`.
+    let at: i32 = ((target * ss_stride()) + p) * 6;
+    if crate::port::cells_at(ss, at + 5) != 1 {
+        return 0;
+    }
+    let raw: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let mut i: i32 = 0;
+    while i < crate::port::cells_at(ss, at + 1) {
+        crate::port::bytes_push(raw, crate::port::cells_at(sv, crate::port::cells_at(ss, at) + i));
+        i += 1;
+    }
+    return ss_profile_colour(&(raw)[..], p);
+}
 pub fn sl_styled(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, root: i32, base: &[u8], style: &mut crate::port::Cells, index: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(out, 0);
     if sl_root(nodes, root) == 0 {
@@ -461,7 +501,7 @@ pub fn sl_styled(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells,
                 while p < ss_stride() {
                     let value: &mut Vec<u8> = &mut Vec::<u8>::new();
                     let prop: i32 = crate::port::cells_at(props, p);
-                    if (prop >= 0) && (p != 60) {
+                    if ((prop >= 0) && (p != 60)) && ((sl_profiled(ss, sv, target, p) == 0) || (su_value(style, index, nodes, cnames, ctext, cdt, cdx, cdb, source, prop, 0, &mut Vec::<u8>::new(), &mut crate::port::Cells::new()) == 1)) {
                         if p != 12 {
                             crate::port::cells_set(ss, (((target * ss_stride()) + p) * 6) + 5, 0);
                         }

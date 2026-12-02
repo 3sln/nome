@@ -62,6 +62,20 @@ public final class Cpplan {
         }
         return 0;
     }
+    public static int cpAny(byte[] src, nome.Port.Cells toks, nome.Port.Cells rules) {
+        // D1432: 1 when the sheet has an `@color-profile` rule at all.
+        int r = 0;
+        while (r < Sheet.ruleCount(rules)) {
+            if ((Sheet.ruleAt(rules, r, Sheet.rfKind()) == Sheet.rkAt()) && (Sheet.ruleAt(rules, r, Sheet.rfName()) >= 0)) {
+                int nt = Sheet.ruleAt(rules, r, Sheet.rfName());
+                if (Colorprofile.cpNameIs(src, nome.Port.cellsAt(toks, nt + 1) + 1, nome.Port.cellsAt(toks, nt + 1) + nome.Port.cellsAt(toks, nt + 2), 0) == 1) {
+                    return 1;
+                }
+            }
+            r += 1;
+        }
+        return 0;
+    }
     public static int cpIntentOf(byte[] src, nome.Port.Cells toks, int from, int to) {
         // `rendering-intent`'s keyword as a `nome.cms` intent, -1 for
         // anything else (the descriptor is then invalid and ignored).
@@ -91,10 +105,11 @@ public final class Cpplan {
         }
         return -1;
     }
-    public static int cpPlan(byte[] src, nome.Port.Cells toks, nome.Port.Cells rules, nome.Port.Cells decls, byte[] base, nome.Port.Bytes cdt, nome.Port.Cells rows, nome.Port.Bytes names) {
+    public static int cpPlan(byte[] src, nome.Port.Cells toks, nome.Port.Cells rules, nome.Port.Cells decls, byte[] base, nome.Port.Bytes cdt, nome.Port.Bytes svgtext, nome.Port.Cells rows, nome.Port.Bytes names) {
         // One sheet's `@color-profile` rules into `rows` (`cp-row-stride`:
         // name at and length, URL at and length in `names`, the intent or
-        // -1, and 1 when the profile is to be fetched). A rule replaces an
+        // -1, and 1 when the profile is to be fetched: a declaration, or D1432
+        // an inline SVG's attribute (`svgtext`), names it). A rule replaces an
         // earlier one of its name, in this sheet or before it.
         int r = 0;
         while (r < Sheet.ruleCount(rules)) {
@@ -164,7 +179,7 @@ public final class Cpplan {
                             nome.Port.cellsPush(rows, urlat);
                             nome.Port.cellsPush(rows, nome.Port.bytesLen(url));
                             nome.Port.cellsPush(rows, intent);
-                            if ((hasSrc == 1) && (cpMentioned(cdt, names, nameat, span) == 1)) {
+                            if ((hasSrc == 1) && ((cpMentioned(cdt, names, nameat, span) == 1) || (cpMentioned(svgtext, names, nameat, span) == 1))) {
                                 nome.Port.cellsPush(rows, 1);
                             } else {
                                 nome.Port.cellsPush(rows, 0);

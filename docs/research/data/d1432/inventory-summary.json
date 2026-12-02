@@ -1,0 +1,34 @@
+{
+ "tool": "kin/scripts/overflow-inventory --baseline main --cohort 0..3 (four in parallel)",
+ "before": "main 44e153bc (D1433) four-host drivers",
+ "after": "D1432 (rebased on 44e153bc) four-host drivers",
+ "cohorts": {
+  "inventory-0.json": {
+   "inputs": 390,
+   "byte_identical": 390,
+   "hosts_agree": true,
+   "implementation_sha256": "61cce35c64f117c43af5fe4b11a5ebe93b9c310ac915f8411c65219820d54532"
+  },
+  "inventory-1.json": {
+   "inputs": 390,
+   "byte_identical": 390,
+   "hosts_agree": true,
+   "implementation_sha256": "61cce35c64f117c43af5fe4b11a5ebe93b9c310ac915f8411c65219820d54532"
+  },
+  "inventory-2.json": {
+   "inputs": 390,
+   "byte_identical": 390,
+   "hosts_agree": true,
+   "implementation_sha256": "61cce35c64f117c43af5fe4b11a5ebe93b9c310ac915f8411c65219820d54532"
+  },
+  "inventory-3.json": {
+   "inputs": 389,
+   "byte_identical": 389,
+   "hosts_agree": true,
+   "implementation_sha256": "61cce35c64f117c43af5fe4b11a5ebe93b9c310ac915f8411c65219820d54532"
+  }
+ },
+ "inputs": 1559,
+ "byte_identical": 1559,
+ "changed": []
+}

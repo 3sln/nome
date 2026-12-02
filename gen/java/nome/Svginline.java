@@ -352,6 +352,46 @@ public final class Svginline {
         }
         return named;
     }
+    public static int slAttributeText(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Bytes out) {
+        // D1432: every SVG element's attribute values, a space between, for
+        // `cp-plan` to find a profile a presentation attribute names.
+        int el = 0;
+        while (el < Dom.nodeCount(nodes)) {
+            if ((Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkElement()) && (Dom.nodeAt(nodes, el, Dom.nfNs()) == 2)) {
+                int a = Dom.nodeAt(nodes, el, Dom.nfAttrs());
+                while (a >= 0) {
+                    int v = Dom.attrAt(attrs, a, Dom.afValue());
+                    int n = Dom.attrAt(attrs, a, Dom.afValueSpan());
+                    int i = 0;
+                    while (i < n) {
+                        nome.Port.bytesPush(out, nome.Port.cellsAt(text, v + i));
+                        i += 1;
+                    }
+                    nome.Port.bytesPush(out, 32);
+                    a = Dom.attrAt(attrs, a, Dom.afNext());
+                }
+            }
+            el += 1;
+        }
+        return nome.Port.bytesLen(out);
+    }
+    public static int slProfiled(nome.Port.Cells ss, nome.Port.Cells sv, int target, int p) {
+        // D1432: 1 when the copy's own candidate for `p` is a `color(--name ...)`
+        // (`ss-profile-colour`), which the computed table cannot read before the
+        // profiles are fetched: where the computed value then has none, the
+        // candidate is kept for `si-profile-colours`.
+        int at = ((target * Svgstyle.ssStride()) + p) * 6;
+        if (nome.Port.cellsAt(ss, at + 5) != 1) {
+            return 0;
+        }
+        nome.Port.Bytes raw = nome.Port.newBytes();
+        int i = 0;
+        while (i < nome.Port.cellsAt(ss, at + 1)) {
+            nome.Port.bytesPush(raw, nome.Port.cellsAt(sv, nome.Port.cellsAt(ss, at) + i));
+            i += 1;
+        }
+        return Svgstyle.ssProfileColour(nome.Port.bytesBlob(raw), p);
+    }
     public static int slStyled(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int root, byte[] base, nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells out) {
         nome.Port.cellsDrop(out, 0);
         if (slRoot(nodes, root) == 0) {
@@ -454,7 +494,7 @@ public final class Svginline {
                     while (p < Svgstyle.ssStride()) {
                         nome.Port.Bytes value = nome.Port.newBytes();
                         int prop = nome.Port.cellsAt(props, p);
-                        if ((prop >= 0) && (p != 60)) {
+                        if (((prop >= 0) && (p != 60)) && ((slProfiled(ss, sv, target, p) == 0) || (Substitute.suValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, source, prop, 0, nome.Port.newBytes(), nome.Port.newCells()) == 1))) {
                             if (p != 12) {
                                 nome.Port.cellsSet(ss, (((target * Svgstyle.ssStride()) + p) * 6) + 5, 0);
                             }

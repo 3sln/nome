@@ -14,9 +14,9 @@
             [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop blob-len blob-u8]]
             [nome.resolveplan :refer [rp-copy rp-url rp-source rp-want rp-value rp-imports rp-attr]]
             [nome.svgresolve :refer [sr-discover sr-step sr-inline sr-finish]]
-            [nome.svginline :refer [sl-root sl-styled]]
+            [nome.svginline :refer [sl-root sl-styled sl-attribute-text]]
             [nome.resolvefont :refer [rf-fonts]]
-            [nome.cpplan :refer [cp-plan cp-wanted cp-url-of]]
+            [nome.cpplan :refer [cp-plan cp-any cp-wanted cp-url-of]]
             [nome.colorprofile :refer [cp-row-stride]]
             [nome.dom :refer [node-at nf-kind nf-tag nf-parent nk-element]]
             [nome.media :refer [md-fill]]
@@ -469,12 +469,15 @@
         (while (and (< (rs-at st) (quot (cells-len rows) 9)) (== (cells-at rows (* (rs-at st) 9)) group)) (rs-advance st)))))
   (return 0))
 
-(defn ^:pub ^I32 rs-profile-plan [^Cells st ^Blob src ^Cells toks ^Cells rules ^Cells decls ^Blob sheetbase ^Blob base ^Bytes cdt ^:mut ^Cells rows ^:mut ^Bytes names]
+(defn ^:pub ^I32 rs-profile-plan [^Cells st ^Blob src ^Cells toks ^Cells rules ^Cells decls ^Blob sheetbase ^Blob base ^Bytes cdt
+                                  ^Cells nodes ^Cells attrs ^Cells text ^:mut ^Cells rows ^:mut ^Bytes names]
   (comment "D1405: sheet `rs-at`'s `@color-profile` rules, the rows cleared")
   (comment "before the first sheet; `cdt` is every declaration's text, which")
-  (comment "says which profiles are named.")
+  (comment "says which profiles are named, with the SVG elements' attributes (D1432).")
   (if (== (rs-at st) 0) (do (cells-drop rows 0) (bytes-drop names 0)))
-  (if (> (blob-len sheetbase) 0) (cp-plan src toks rules decls sheetbase cdt rows names) (cp-plan src toks rules decls base cdt rows names))
+  (let [^Bytes svgtext (new-bytes)]
+    (if (== (cp-any src toks rules) 1) (sl-attribute-text nodes attrs text svgtext))
+    (if (> (blob-len sheetbase) 0) (cp-plan src toks rules decls sheetbase cdt svgtext rows names) (cp-plan src toks rules decls base cdt svgtext rows names)))
   (return 0))
 
 (defn ^:pub ^I32 rs-font-plan [^Cells st ^I32 loaded ^Blob src ^Cells toks ^Cells rules ^Cells decls ^Blob sheetbase ^Blob base ^:mut ^Cells rows ^:mut ^Bytes names]

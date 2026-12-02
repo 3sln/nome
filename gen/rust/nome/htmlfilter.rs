@@ -2,16 +2,23 @@
 // source: nome.htmlfilter
 
 use crate::nome::dataurl::*;
+use crate::nome::displaylist::*;
+use crate::nome::dom::*;
 use crate::nome::filtervalue::*;
 use crate::nome::jpeg::*;
 use crate::nome::lu::*;
 use crate::nome::pngread::*;
 use crate::nome::shadowvalue::*;
+use crate::nome::shape::*;
+use crate::nome::svgasset::*;
 use crate::nome::svgdata::*;
 use crate::nome::svgfilter::*;
 use crate::nome::svgpaint::*;
 use crate::nome::svgparse::*;
+use crate::nome::svgref::*;
 use crate::nome::svgstyle::*;
+use crate::nome::svgtext::*;
+use crate::nome::textfaces::*;
 use crate::nome::url::*;
 
 pub(crate) fn hl_images(u: &mut crate::port::Cells) -> i32 {
@@ -31,6 +38,15 @@ pub(crate) fn hl_images(u: &mut crate::port::Cells) -> i32 {
         }
         q += sf_prim_size(u, q);
         i += 1;
+    }
+    return 0;
+}
+pub(crate) fn hl_data_url(href: &[u8]) -> i32 {
+    if crate::port::blob_len(href) < 5 {
+        return 0;
+    }
+    if ((crate::port::blob_u8(href, 0) == 100) && (crate::port::blob_u8(href, 1) == 97)) && ((crate::port::blob_u8(href, 2) == 116) && ((crate::port::blob_u8(href, 3) == 97) && (crate::port::blob_u8(href, 4) == 58))) {
+        return 1;
     }
     return 0;
 }
@@ -56,12 +72,87 @@ pub(crate) fn hl_data(source: &[u8], mut bytes: &mut Vec<u8>) -> i32 {
     }
     return 1;
 }
-pub(crate) fn hl_image(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, fe: i32, mut tape: &mut crate::port::Cells) -> i32 {
+pub(crate) fn hl_url(base: &[u8], reference: &[u8], mut absolute: &mut Vec<u8>) -> i32 {
+    // `reference` against `base` without its fragment, as `sr-fetch` keys a
+    // fetch (`ef-resolve-url`'s parse; emitfile cannot be required here).
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let recs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tmp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let r#in: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let i1: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let i2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let i3: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let i4: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let i5: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let result: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut br: i32 = -1;
+    let mut i: i32 = 0;
+    if crate::port::blob_len(base) > 0 {
+        let bn: i32 = clean(r#in, base, 0, crate::port::blob_len(base));
+        let b: i32 = parse(out, recs, tmp, r#in, 0, bn, -1, i1, i2, i3, i4, i5);
+        if field(recs, b, uf_valid()) == 1 {
+            br = b;
+        }
+    }
+    let at: i32 = crate::port::cells_len(r#in);
+    let n: i32 = clean(r#in, reference, 0, crate::port::blob_len(reference));
+    let r: i32 = parse(out, recs, tmp, r#in, at, at + n, br, i1, i2, i3, i4, i5);
+    if field(recs, r, uf_valid()) == 0 {
+        return 0;
+    }
+    serialize(result, out, recs, r);
+    while (i < crate::port::cells_len(result)) && (crate::port::cells_at(result, i) != 35) {
+        crate::port::bytes_push(absolute, crate::port::cells_at(result, i));
+        i += 1;
+    }
+    return 1;
+}
+pub(crate) fn hl_fetched(assets: &[&[u8]], href: &[u8], mut tape: &mut crate::port::Cells) -> i32 {
+    // D1432: a feImage href the resolve phase fetched. The inline SVG that
+    // holds the <filter> wanted it (`sr-discover`, mode 1: the resolver's
+    // policy applied) and its catalog keeps it by URL; `assets` are the
+    // document's inline SVGs. A raster at its natural size as `hl-image`
+    // draws a `data:` one; 1 when drawn. An SVG href stays transparent.
+    let mut i: i32 = 0;
+    while i < ((assets).len() as i32) {
+        let asset: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let base: &mut Vec<u8> = &mut Vec::<u8>::new();
+        let catalog: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let wanted: &mut Vec<u8> = &mut Vec::<u8>::new();
+        let found: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        if sa_decode((assets)[(i) as usize], asset) == 1 {
+            if sf_context(asset, base, catalog, &mut crate::port::Cells::new(), &mut crate::port::Cells::new()) == 1 {
+                if hl_url(&(base)[..], href, wanted) == 1 {
+                    if sf_catalog_find(catalog, &(wanted)[..], found) > 0 {
+                        let nw: i32 = crate::port::cells_at(found, 2);
+                        let nh: i32 = crate::port::cells_at(found, 3);
+                        if (crate::port::cells_at(found, 6) >= 0) || ((nw <= 0) || (nh <= 0)) {
+                            return 0;
+                        }
+                        crate::port::cells_push(tape, 23);
+                        crate::port::cells_push(tape, 4);
+                        crate::port::cells_push(tape, 0);
+                        crate::port::cells_push(tape, 0);
+                        crate::port::cells_push(tape, nw * 16);
+                        crate::port::cells_push(tape, nh * 16);
+                        dl_put_embedded_image(tape, nw, nh, found);
+                        crate::port::cells_push(tape, 24);
+                        crate::port::cells_push(tape, 0);
+                        return 1;
+                    }
+                }
+            }
+        }
+        i += 1;
+    }
+    return 0;
+}
+pub(crate) fn hl_image(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, assets: &[&[u8]], fe: i32, mut tape: &mut crate::port::Cells) -> i32 {
     // A feImage's `data:` PNG or JPEG at its natural size at the user origin:
     // [23 4 0 0 W H] (1/1024 px), the embedded raster (LU), [24]. Answers
     // -2 less its preserveAspectRatio (`sf-place-images` fits it to the
-    // subregion), or 0 when nothing is drawn. Another URL is not fetched here:
-    // the resolve plan has no want for it (parking lot).
+    // subregion), or 0 when nothing is drawn. Another URL is the raster the
+    // resolve phase fetched for it (`hl-fetched`, D1432).
     crate::port::cells_drop(tape, 0);
     let href: &mut Vec<u8> = &mut Vec::<u8>::new();
     let raw: &mut Vec<u8> = &mut Vec::<u8>::new();
@@ -69,11 +160,16 @@ pub(crate) fn hl_image(nodes: &mut crate::port::Cells, attrs: &mut crate::port::
     if sd_attr(nodes, attrs, text, fe, sn_href(), 0, href) == 0 {
         sd_attr(nodes, attrs, text, fe, sn_href(), 1, href);
     }
-    if (((href).len() as i32) < 5) || (crate::port::blob_u8(&(href)[..], 0) == 35) {
+    if (((href).len() as i32) < 1) || (crate::port::blob_u8(&(href)[..], 0) == 35) {
         return 0;
     }
     if hl_data(&(href)[..], raw) == 0 {
-        return 0;
+        if hl_fetched(assets, &(href)[..], tape) == 0 {
+            crate::port::cells_drop(tape, 0);
+            return 0;
+        }
+        sd_attr(nodes, attrs, text, fe, sn_preserve_aspect_ratio(), 0, aspect);
+        return -2 - sv_aspect(&(aspect)[..]);
     }
     if (((raw).len() as i32) > 4194292) || (((raw).len() as i32) < 4) {
         return 0;
@@ -114,7 +210,7 @@ pub(crate) fn hl_image(nodes: &mut crate::port::Cells, attrs: &mut crate::port::
     sd_attr(nodes, attrs, text, fe, sn_preserve_aspect_ratio(), 0, aspect);
     return -2 - sv_aspect(&(aspect)[..]);
 }
-pub(crate) fn hl_graph(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, styles: &mut crate::port::Cells, values: &mut crate::port::Cells, vw: i32, vh: i32, loops: &mut crate::port::Cells, u: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+pub(crate) fn hl_graph(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, assets: &[&[u8]], nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, styles: &mut crate::port::Cells, values: &mut crate::port::Cells, vw: i32, vh: i32, loops: &mut crate::port::Cells, u: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // `u` again with each feImage's tape drawn; its new size.
     let start: i32 = crate::port::cells_len(out);
     let n: i32 = crate::port::cells_at(u, 7);
@@ -131,8 +227,8 @@ pub(crate) fn hl_graph(nodes: &mut crate::port::Cells, attrs: &mut crate::port::
             let fe: i32 = crate::port::cells_at(u, q + sf_fixed());
             let mut own: i32 = fe;
             // An image's element cell is -2 less its aspect (no painter reads it).
-            if sg_html_fe_image(nodes, attrs, text, styles, values, fe, vw, vh, loops, tape) == 0 {
-                own = hl_image(nodes, attrs, text, fe, tape);
+            if sg_html_fe_image(faces, fontdata, uni, wc, pd, nodes, attrs, text, styles, values, fe, vw, vh, loops, tape) == 0 {
+                own = hl_image(nodes, attrs, text, assets, fe, tape);
             }
             crate::port::cells_append(out, u, q, 8);
             crate::port::cells_push(out, 2 + crate::port::cells_len(tape));
@@ -148,7 +244,7 @@ pub(crate) fn hl_graph(nodes: &mut crate::port::Cells, attrs: &mut crate::port::
     crate::port::cells_append(out, u, q, crate::port::cells_len(u) - q);
     return crate::port::cells_len(out) - start;
 }
-pub(crate) fn hl_box(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, styles: &mut crate::port::Cells, values: &mut crate::port::Cells, vw: i32, vh: i32, loops: &mut crate::port::Cells, radii: &mut crate::port::Cells, from: i32, to: i32, effect: i32, graph_effect: i32, mut out: &mut crate::port::Cells) -> i32 {
+pub(crate) fn hl_box(faces: &[&[u8]], fontdata: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, assets: &[&[u8]], nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, styles: &mut crate::port::Cells, values: &mut crate::port::Cells, vw: i32, vh: i32, loops: &mut crate::port::Cells, radii: &mut crate::port::Cells, from: i32, to: i32, effect: i32, graph_effect: i32, mut out: &mut crate::port::Cells) -> i32 {
     // One box's records [from, to) with the graphs of `effect`'s
     // instructions redrawn; the rest copied. Answers the graphs redrawn.
     let program: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -177,7 +273,7 @@ pub(crate) fn hl_box(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Ce
             crate::port::cells_append(u, stream, s, size);
             s += size;
             if (size > 0) && (hl_images(u) == 1) {
-                let grown: i32 = hl_graph(nodes, attrs, text, styles, values, vw, vh, loops, u, graphs);
+                let grown: i32 = hl_graph(faces, fontdata, uni, wc, pd, assets, nodes, attrs, text, styles, values, vw, vh, loops, u, graphs);
                 if grown < 0 {
                     return -1;
                 }
@@ -228,7 +324,7 @@ pub(crate) fn hl_box(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Ce
     }
     return drawn;
 }
-pub fn hl_build(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, vw: i32, vh: i32, mut radii: &mut crate::port::Cells) -> i32 {
+pub fn hl_build(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, vw: i32, vh: i32, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, assets: &[&[u8]], mut radii: &mut crate::port::Cells) -> i32 {
     // Answers 1 when a graph got a tape, else the table is unchanged.
     let start: i32 = sv_start(radii);
     let end: i32 = crate::port::cells_len(radii) - 2;
@@ -253,6 +349,22 @@ pub fn hl_build(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, 
     let merged: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let boxed: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut changed: i32 = 0;
+    let ff: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fnm: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ftx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cover: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ranges: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let memo: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fontdata: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let uni: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let wc: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pd: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    // D1432: the document's fonts, packed as `ef-svg-project` packs them.
+    if ((faces).len() as i32) > 0 {
+        tf_face_set(faces, fdesc, fspan, 0, ff, fnm, ftx, cover, ranges, memo);
+        st_font_pack(ff, fnm, ftx, cover, ranges, fontdata);
+        sh_pos_digest_start(pd, (faces).len() as i32);
+    }
     ss_build(nodes, attrs, text, 0, styles, values);
     sg_loops(nodes, attrs, text, styles, values, loops);
     crate::port::cells_append(merged, radii, 0, start);
@@ -264,12 +376,12 @@ pub fn hl_build(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, 
             to += 7;
         }
         crate::port::cells_drop(boxed, 0);
-        let first: i32 = hl_box(nodes, attrs, text, styles, values, vw, vh, loops, radii, r, to, 4, fv_graph_record(), boxed);
+        let first: i32 = hl_box(faces, fontdata, uni, wc, pd, assets, nodes, attrs, text, styles, values, vw, vh, loops, radii, r, to, 4, fv_graph_record(), boxed);
         let second: &mut crate::port::Cells = &mut crate::port::Cells::new();
         if first < 0 {
             return 0;
         }
-        let again: i32 = hl_box(nodes, attrs, text, styles, values, vw, vh, loops, boxed, 0, crate::port::cells_len(boxed), fv_backdrop_record(), fv_backdrop_graph_record(), second);
+        let again: i32 = hl_box(faces, fontdata, uni, wc, pd, assets, nodes, attrs, text, styles, values, vw, vh, loops, boxed, 0, crate::port::cells_len(boxed), fv_backdrop_record(), fv_backdrop_graph_record(), second);
         if again < 0 {
             return 0;
         }
@@ -287,4 +399,27 @@ pub fn hl_build(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, 
     crate::port::cells_drop(radii, 0);
     crate::port::cells_append(radii, merged, 0, crate::port::cells_len(merged));
     return 1;
+}
+pub fn hl_wants_assets(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells) -> i32 {
+    // D1432: 1 when some feImage names neither an element nor `data:`, so a
+    // graph may draw a fetched raster (`hl-fetched`): only then does a host
+    // pass its inline SVGs' assets to the paint inputs.
+    let mut el: i32 = 0;
+    while el < node_count(nodes) {
+        if (node_at(nodes, el, nf_kind()) == nk_element()) && (node_at(nodes, el, nf_ns()) == 2) {
+            if sd_is(text, node_at(nodes, el, nf_start()), node_at(nodes, el, nf_span()), sn_fe_image()) == 1 {
+                let href: &mut Vec<u8> = &mut Vec::<u8>::new();
+                if sd_attr(nodes, attrs, text, el, sn_href(), 0, href) == 0 {
+                    sd_attr(nodes, attrs, text, el, sn_href(), 1, href);
+                }
+                if ((href).len() as i32) > 0 {
+                    if (crate::port::blob_u8(&(href)[..], 0) != 35) && (hl_data_url(&(href)[..]) == 0) {
+                        return 1;
+                    }
+                }
+            }
+        }
+        el += 1;
+    }
+    return 0;
 }

@@ -390,6 +390,51 @@ func slScan(nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32, 
 	return named
 }
 
+func SlAttributeText(nodes *port.Cells, attrs *port.Cells, text *port.Cells, out *port.Bytes) int32 {
+	textV := text.V
+	// D1432: every SVG element's attribute values, a space between, for
+	// `cp-plan` to find a profile a presentation attribute names.
+	var el int32 = 0
+	for el < dom.NodeCount(nodes) {
+		if (dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement()) && (dom.NodeAt(nodes, el, dom.NfNs()) == 2) {
+			var a int32 = dom.NodeAt(nodes, el, dom.NfAttrs())
+			for a >= 0 {
+				var v int32 = dom.AttrAt(attrs, a, dom.AfValue())
+				var n int32 = dom.AttrAt(attrs, a, dom.AfValueSpan())
+				var i int32 = 0
+				for i < n {
+					port.BytesPush(out, textV[v+i])
+					i += 1
+				}
+				port.BytesPush(out, 32)
+				a = dom.AttrAt(attrs, a, dom.AfNext())
+			}
+		}
+		el += 1
+	}
+	return port.BytesLen(out)
+}
+
+func slProfiled(ss *port.Cells, sv *port.Cells, target int32, p int32) int32 {
+	ssV := ss.V
+	svV := sv.V
+	// D1432: 1 when the copy's own candidate for `p` is a `color(--name ...)`
+	// (`ss-profile-colour`), which the computed table cannot read before the
+	// profiles are fetched: where the computed value then has none, the
+	// candidate is kept for `si-profile-colours`.
+	var at int32 = ((target * svgstyle.SsStride()) + p) * 6
+	if ssV[at+5] != 1 {
+		return 0
+	}
+	var raw *port.Bytes = port.NewBytes()
+	var i int32 = 0
+	for i < ssV[at+1] {
+		port.BytesPush(raw, svV[ssV[at]+i])
+		i += 1
+	}
+	return svgstyle.SsProfileColour(port.BytesBlob(raw), p)
+}
+
 func SlStyled(nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32, base []byte, style *port.Cells, index *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, out *port.Cells) int32 {
 	port.CellsDrop(out, 0)
 	if SlRoot(nodes, root) == 0 {
@@ -492,7 +537,7 @@ func SlStyled(nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32
 				for p < svgstyle.SsStride() {
 					var value *port.Bytes = port.NewBytes()
 					var prop int32 = port.CellsAt(props, p)
-					if (prop >= 0) && (p != 60) {
+					if ((prop >= 0) && (p != 60)) && ((slProfiled(ss, sv, target, p) == 0) || (substitute.SuValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, source, prop, 0, port.NewBytes(), port.NewCells()) == 1)) {
 						if p != 12 {
 							port.CellsSet(ss, (((target*svgstyle.SsStride())+p)*6)+5, 0)
 						}

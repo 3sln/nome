@@ -73,6 +73,22 @@ func cpMentioned(cdt *port.Bytes, name *port.Bytes, at int32, span int32) int32 
 	return 0
 }
 
+func CpAny(src []byte, toks *port.Cells, rules *port.Cells) int32 {
+	toksV := toks.V
+	// D1432: 1 when the sheet has an `@color-profile` rule at all.
+	var r int32 = 0
+	for r < sheet.RuleCount(rules) {
+		if (sheet.RuleAt(rules, r, sheet.RfKind()) == sheet.RkAt()) && (sheet.RuleAt(rules, r, sheet.RfName()) >= 0) {
+			var nt int32 = sheet.RuleAt(rules, r, sheet.RfName())
+			if colorprofile.CpNameIs(src, toksV[nt+1]+1, toksV[nt+1]+toksV[nt+2], 0) == 1 {
+				return 1
+			}
+		}
+		r += 1
+	}
+	return 0
+}
+
 func cpIntentOf(src []byte, toks *port.Cells, from int32, to int32) int32 {
 	toksV := toks.V
 	// `rendering-intent`'s keyword as a `nome.cms` intent, -1 for
@@ -104,10 +120,11 @@ func cpIntentOf(src []byte, toks *port.Cells, from int32, to int32) int32 {
 	return -1
 }
 
-func CpPlan(src []byte, toks *port.Cells, rules *port.Cells, decls *port.Cells, base []byte, cdt *port.Bytes, rows *port.Cells, names *port.Bytes) int32 {
+func CpPlan(src []byte, toks *port.Cells, rules *port.Cells, decls *port.Cells, base []byte, cdt *port.Bytes, svgtext *port.Bytes, rows *port.Cells, names *port.Bytes) int32 {
 	// One sheet's `@color-profile` rules into `rows` (`cp-row-stride`:
 	// name at and length, URL at and length in `names`, the intent or
-	// -1, and 1 when the profile is to be fetched). A rule replaces an
+	// -1, and 1 when the profile is to be fetched: a declaration, or D1432
+	// an inline SVG's attribute (`svgtext`), names it). A rule replaces an
 	// earlier one of its name, in this sheet or before it.
 	var r int32 = 0
 	for r < sheet.RuleCount(rules) {
@@ -177,7 +194,7 @@ func CpPlan(src []byte, toks *port.Cells, rules *port.Cells, decls *port.Cells, 
 						port.CellsPush(rows, urlat)
 						port.CellsPush(rows, port.BytesLen(url))
 						port.CellsPush(rows, intent)
-						if (hasSrc == 1) && (cpMentioned(cdt, names, nameat, span) == 1) {
+						if (hasSrc == 1) && ((cpMentioned(cdt, names, nameat, span) == 1) || (cpMentioned(svgtext, names, nameat, span) == 1)) {
 							port.CellsPush(rows, 1)
 						} else {
 							port.CellsPush(rows, 0)

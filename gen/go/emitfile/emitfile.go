@@ -938,7 +938,7 @@ func EfSvgRequest(imgs *port.Cells, cimg *port.Cells) int32 {
 	return 0
 }
 
-func EfSvgProject(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, paintimages *port.Cells, lattice *port.Cells, paintindex *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, pages int32, pictures [][]byte, bgbase int32, tags *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, uni *port.Cells, prepared *port.Cells) int32 {
+func EfSvgProject(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, paintimages *port.Cells, lattice *port.Cells, paintindex *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, pages int32, pictures [][]byte, bgbase int32, tags *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, uni *port.Cells, profiles *port.Cells, prepared *port.Cells) int32 {
 	paintimagesV := paintimages.V
 	port.CellsDrop(prepared, 0)
 	var page int32 = 0
@@ -965,7 +965,7 @@ func EfSvgProject(steps *port.Cells, colours *port.Cells, borders *port.Cells, r
 		var pcount int32 = emitloop.EpPageBgKeys(geo, pkeys)
 		emitloop.EpPageBgImages(geo, page, tape, ((int32(len(pictures))/3)-bgbase)-pcount)
 		var before int32 = port.CellsLen(prepared)
-		svgimage.SiProject(faces, fontdata, uni, wc, pd, tape, pictures, bgbase, prepared)
+		svgimage.SiProject(faces, fontdata, uni, wc, pd, tape, pictures, bgbase, profiles, prepared)
 		if haslinks == 0 {
 			haslinks = svglink.SkHas(prepared, before, port.CellsLen(prepared))
 		}

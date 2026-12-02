@@ -7,10 +7,14 @@
             [nome.svgmask :refer [sm-image sm-image-budget sm-gray-range]]
             [nome.cssgradient :refer [cg-asset cg-paint]]
             [nome.imagemeta :refer [im-prefix im-svg-alt-magic]]
-            [nome.lang :refer [I32 Blob Blobs Cells Bytes new-cells new-bytes bytes-push bytes-blob blobs-at blobs-len]]
+            [nome.lang :refer [I32 Blob Blobs Cells Bytes new-cells new-bytes bytes-push bytes-blob bytes-len bytes-at bytes-drop blobs-at blobs-len]]
             [nome.port :refer [cells-at cells-set cells-push cells-len cells-drop cells-fill blob-len blob-u8]]
             [nome.imagecodec :refer [ic-image-row]]
-            [nome.svgasset :refer [sa-copy sa-decode]]
+            [nome.svgasset :refer [sa-copy sa-decode sa-unpack sa-restyle sa-context-at sa-context-set]]
+            [nome.svgref :refer [sf-context]]
+            [nome.svgstyle :refer [ss-stride]]
+            [nome.dom :refer [node-count]]
+            [nome.colorprofile :refer [cp-rewrite]]
             [nome.svgfilter :refer [sf-tapes sf-retape sf-reads-backdrop]]
             [nome.svgpaintbounds :refer [sb-paint-bounds]]
             [nome.svgpaint :refer [sg-paint-text sg-paint-css-image]]
@@ -27,8 +31,52 @@
         (if (or (< count 0) (> count (- (- end at) 8))) (return -1))
         (if (and (== (cells-at prepared at) id) (and (== (cells-at prepared (+ at 1)) w) (== (cells-at prepared (+ at 2)) h))) (return at))
         (set at (+ (+ at 8) count))))) (return -1))
+(defn ^I32 si-profiled [^I32 p]
+  (comment "fill, stroke, stop-color and the fill and stroke inks.")
+  (if (or (or (== p 1) (== p 2)) (or (== p 22) (or (== p 65) (== p 66)))) (return 1))
+  (return 0))
+;; D1432 (B23 (a)'s SVG half): `color(--name ...)` in an inline SVG's fill,
+;; stroke or stop-color. The SVG style record keeps its own text (presentation
+;; attributes and the SVG cascade), outside the computed table `su-fill`
+;; rewrites (D1405); `ss-candidate` keeps such a value as written, and here,
+;; with the document's profile table, it becomes `-nome-icc(k r g b a)`
+;; (`cp-rewrite`), which the paint parse reads with no context: the sRGB, and
+;; the ink slots the profile's space. Invalid at computed-value time (an
+;; unknown name, a wrong channel count) it is `unset`, as for CSS. Only an
+;; inline SVG (context mode 1): an image's SVG is a document of its own.
+(defn ^:pub ^I32 si-profile-colours [^:mut ^Cells profiles ^:mut ^Cells asset]
+  (if (== (cells-len profiles) 0) (return 0))
+  (let [^I32 ctx (sa-context-at asset)]
+    (if (< ctx 0) (return 0))
+    (if (!= (cells-at asset (+ ctx 1)) 1) (return 0)))
+  (let [^Cells nodes (new-cells) ^Cells attrs (new-cells) ^Cells text (new-cells) ^Cells styles (new-cells) ^Cells values (new-cells)
+        ^:mut ^I32 el 0 ^:mut ^I32 changed 0]
+    (if (< (sa-unpack asset nodes attrs text styles values) 0) (return 0))
+    (while (< el (node-count nodes))
+      (let [^:mut ^I32 p 0]
+        (while (< p (ss-stride))
+          (let [^I32 at (* (+ (* el (ss-stride)) p) 6)]
+            (if (and (== (si-profiled p) 1) (== (cells-at styles (+ at 5)) 1))
+              (let [^Bytes raw (new-bytes) ^Bytes out (new-bytes) ^I32 start (cells-at styles at) ^:mut ^I32 i 0]
+                (while (< i (cells-at styles (+ at 1))) (do (bytes-push raw (cells-at values (+ start i))) (set i (+ i 1))))
+                (let [^I32 status (cp-rewrite profiles raw out)]
+                  (if (!= status 2)
+                    (do (if (== status 0)
+                          (do (bytes-drop out 0) (bytes-push out 117) (bytes-push out 110) (bytes-push out 115)
+                              (bytes-push out 101) (bytes-push out 116)))
+                        (cells-set styles at (cells-len values)) (cells-set styles (+ at 1) (bytes-len out))
+                        (set i 0) (while (< i (bytes-len out)) (do (cells-push values (bytes-at out i)) (set i (+ i 1))))
+                        (set changed 1))))))
+            (set p (+ p 1)))))
+      (set el (+ el 1)))
+    (if (== changed 0) (return 0))
+    (let [^Bytes base (new-bytes) ^Cells catalog (new-cells) ^Cells edges (new-cells) ^Cells variants (new-cells)
+          ^I32 mode (sf-context asset base catalog edges variants)]
+      (sa-restyle asset nodes attrs text styles values)
+      (return (sa-context-set asset mode (bytes-blob base) catalog edges variants)))))
+
 (defn ^I32 si-project-scope [^Blobs faces ^Cells fontdata ^:mut ^Cells uni ^:mut ^Cells wc ^:mut ^Cells pd
- ^Cells tape ^I32 from ^I32 end ^I32 gray ^I32 depth ^Blobs pictures ^I32 bgbase ^:mut ^Cells prepared]
+ ^Cells tape ^I32 from ^I32 end ^I32 gray ^I32 depth ^Blobs pictures ^I32 bgbase ^:mut ^Cells profiles ^:mut ^Cells prepared]
  (if (> depth 64) (return 0))
  (let [^:mut ^I32 at from]
   (while (< at end)
@@ -37,8 +85,8 @@
      (let [^:mut ^I32 header 3 ^:mut ^I32 count (dl-arg tape at 2) ^:mut ^I32 mg 0]
       (if (== op 33) (do (set header 4) (set count (dl-arg tape at 3)) (set mg 2) (if (== (dl-arg tape at 2) 0) (set mg 3))))
       (if (or (< count 0) (> (+ at 2 header count) next)) (return 0))
-      (si-project-scope faces fontdata uni wc pd tape (+ at 2 header) (+ at 2 header count) mg (+ depth 1) pictures bgbase prepared)
-      (si-project-scope faces fontdata uni wc pd tape (+ at 2 header count) next gray (+ depth 1) pictures bgbase prepared))
+      (si-project-scope faces fontdata uni wc pd tape (+ at 2 header) (+ at 2 header count) mg (+ depth 1) pictures bgbase profiles prepared)
+      (si-project-scope faces fontdata uni wc pd tape (+ at 2 header count) next gray (+ depth 1) pictures bgbase profiles prepared))
      (if (or (== op (dl-image)) (or (== op (dl-tile)) (== op (dl-crop-tile))))
       (let [^:mut ^I32 id (dl-image-id tape at) ^:mut ^I32 w (dl-image-w tape at) ^:mut ^I32 h (dl-image-h tape at)]
        (if (or (== op (dl-tile)) (== op (dl-crop-tile)))
@@ -53,8 +101,8 @@
           (do (if (> (blob-len encoded) 0)
             (if (== (sa-decode encoded asset) 1)
              (if (== (cg-asset asset) 1) (set painted (cg-paint asset w h resolved))
-              (if (>= gray 2) (set painted (sg-paint-css-image faces fontdata uni wc pd asset w h resolved))
-               (set painted (sg-paint-text faces fontdata uni wc pd asset w h resolved)))))
+              (if (>= (si-profile-colours profiles asset) 0) (if (>= gray 2) (set painted (sg-paint-css-image faces fontdata uni wc pd asset w h resolved))
+               (set painted (sg-paint-text faces fontdata uni wc pd asset w h resolved))))))
             (if (and (== (rem gray 2) 1) (> (blob-len raster) 0))
              (let [^:mut ^I32 i 0]
               (cells-push resolved 16) (cells-push resolved (+ 3 (blob-len raster)))
@@ -72,8 +120,8 @@
                (cells-push prepared (cells-len resolved)) (sa-copy bounds 0 4 prepared)
                (sa-copy resolved 0 (cells-len resolved) prepared))))))))))))
     (set at next)))) (return 1))
-(defn ^:pub ^I32 si-project [^Blobs faces ^Cells fontdata ^:mut ^Cells uni ^:mut ^Cells wc ^:mut ^Cells pd ^Cells tape ^Blobs pictures ^I32 bgbase ^:mut ^Cells prepared]
- (return (si-project-scope faces fontdata uni wc pd tape 0 (cells-len tape) 0 0 pictures bgbase prepared)))
+(defn ^:pub ^I32 si-project [^Blobs faces ^Cells fontdata ^:mut ^Cells uni ^:mut ^Cells wc ^:mut ^Cells pd ^Cells tape ^Blobs pictures ^I32 bgbase ^:mut ^Cells profiles ^:mut ^Cells prepared]
+ (return (si-project-scope faces fontdata uni wc pd tape 0 (cells-len tape) 0 0 pictures bgbase profiles prepared)))
 (declarefn si-expand)
 (declarefn si-expand-budget)
 (declarefn si-mask-images)

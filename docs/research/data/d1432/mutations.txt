@@ -1,0 +1,18 @@
+D1432 mutants (kin/scripts/d1432-mutations.py), each baked into the tree and run as `bb engine` on GitHub Linux
+(kin/scripts/d1432-remote-mutants.py; the runs were collected by kin/scripts/d1432-collect.py after twelve
+concurrent `gh run watch` loops exhausted the API rate limit). The runner's engine output names no rows, so
+the count of rows each mutant failed is given (5311 rows on Linux; the tree without a mutant passes all).
+
+an own group never given its parent's backdrop: RED (run 46813387183, 5 rows failed)
+a parent <g>'s group taken for the element's own: RED (run 46813408704, 2 rows failed)
+the parent's paint before the group left out: RED (run 46813429946, 5 rows failed)
+a mask's child not threaded: RED (run 46813449632, 1 rows failed)
+a fetched feImage not drawn: RED (run 46813478493, 2 rows failed)
+the fetch key keeps its fragment: RED (run 46813501493, 1 rows failed)
+an HTML feImage drawn without fonts: RED (run 46813530020, 1 rows failed)
+a profile colour in SVG dropped as unparseable: RED (run 46813555481, 4 rows failed)
+stop-color not rewritten: RED (run 46813577513, 1 rows failed)
+the profile an SVG attribute names not fetched: RED (run 46813607585, 1 rows failed)
+the attribute's profile colour kept over a document rule: SURVIVED (run 46813633367, 0 rows failed) -- its row then put the document rule in an SVG <style>, the SVG's own cascade, which this branch never reads; moved to an HTML <style> the mutant is RED (run 46819081547, 1 row failed)
+
+11 of 11 RED after the one fixture was strengthened.

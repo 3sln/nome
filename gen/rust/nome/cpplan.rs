@@ -65,6 +65,20 @@ pub(crate) fn cp_mentioned(cdt: &mut Vec<u8>, name: &mut Vec<u8>, at: i32, span:
     }
     return 0;
 }
+pub fn cp_any(src: &[u8], toks: &mut crate::port::Cells, rules: &mut crate::port::Cells) -> i32 {
+    // D1432: 1 when the sheet has an `@color-profile` rule at all.
+    let mut r: i32 = 0;
+    while r < rule_count(rules) {
+        if (rule_at(rules, r, rf_kind()) == rk_at()) && (rule_at(rules, r, rf_name()) >= 0) {
+            let nt: i32 = rule_at(rules, r, rf_name());
+            if cp_name_is(src, crate::port::cells_at(toks, nt + 1) + 1, crate::port::cells_at(toks, nt + 1) + crate::port::cells_at(toks, nt + 2), 0) == 1 {
+                return 1;
+            }
+        }
+        r += 1;
+    }
+    return 0;
+}
 pub(crate) fn cp_intent_of(src: &[u8], toks: &mut crate::port::Cells, from: i32, to: i32) -> i32 {
     // `rendering-intent`'s keyword as a `nome.cms` intent, -1 for
     // anything else (the descriptor is then invalid and ignored).
@@ -94,10 +108,11 @@ pub(crate) fn cp_intent_of(src: &[u8], toks: &mut crate::port::Cells, from: i32,
     }
     return -1;
 }
-pub fn cp_plan(src: &[u8], toks: &mut crate::port::Cells, rules: &mut crate::port::Cells, decls: &mut crate::port::Cells, base: &[u8], cdt: &mut Vec<u8>, mut rows: &mut crate::port::Cells, mut names: &mut Vec<u8>) -> i32 {
+pub fn cp_plan(src: &[u8], toks: &mut crate::port::Cells, rules: &mut crate::port::Cells, decls: &mut crate::port::Cells, base: &[u8], cdt: &mut Vec<u8>, svgtext: &mut Vec<u8>, mut rows: &mut crate::port::Cells, mut names: &mut Vec<u8>) -> i32 {
     // One sheet's `@color-profile` rules into `rows` (`cp-row-stride`:
     // name at and length, URL at and length in `names`, the intent or
-    // -1, and 1 when the profile is to be fetched). A rule replaces an
+    // -1, and 1 when the profile is to be fetched: a declaration, or D1432
+    // an inline SVG's attribute (`svgtext`), names it). A rule replaces an
     // earlier one of its name, in this sheet or before it.
     let mut r: i32 = 0;
     while r < rule_count(rules) {
@@ -167,7 +182,7 @@ pub fn cp_plan(src: &[u8], toks: &mut crate::port::Cells, rules: &mut crate::por
                         crate::port::cells_push(rows, urlat);
                         crate::port::cells_push(rows, (url).len() as i32);
                         crate::port::cells_push(rows, intent);
-                        if (has_src == 1) && (cp_mentioned(cdt, names, nameat, span) == 1) {
+                        if (has_src == 1) && ((cp_mentioned(cdt, names, nameat, span) == 1) || (cp_mentioned(svgtext, names, nameat, span) == 1)) {
                             crate::port::cells_push(rows, 1);
                         } else {
                             crate::port::cells_push(rows, 0);

@@ -2077,7 +2077,7 @@ public final class Svgpaint {
         Displaylist.dlPutCurve(content, 0, 0, -1, path);
         return sgEffects(new byte[0][], nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), 0, nodes, attrs, text, styles, values, el, computed, w * 16, h * 16, 64, 0, content, out);
     }
-    public static int sgHtmlFeImage(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells styles, nome.Port.Cells values, int fe, int vw, int vh, nome.Port.Cells loops, nome.Port.Cells tape) {
+    public static int sgHtmlFeImage(byte[][] faces, nome.Port.Cells fontdata, nome.Port.Cells uni, nome.Port.Cells wc, nome.Port.Cells pd, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells styles, nome.Port.Cells values, int fe, int vw, int vh, nome.Port.Cells loops, nome.Port.Cells tape) {
         nome.Port.cellsDrop(tape, 0);
         if (sgFeTarget(nodes, attrs, text, fe) < 0) {
             return 0;
@@ -2085,7 +2085,7 @@ public final class Svgpaint {
         nome.Port.Cells identity = nome.Port.newCells();
         nome.Port.Cells active = nome.Port.newCells();
         Svgparse.svMatrix(identity, 65536, 0, 0, 65536, 0, 0);
-        if (sgFeImage(new byte[0][], nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), active, 0, nodes, attrs, text, styles, values, fe, vw, vh, 0, 0, 0, 0, identity, 0, loops, tape) == 0) {
+        if (sgFeImage(faces, fontdata, uni, wc, pd, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), active, 0, nodes, attrs, text, styles, values, fe, vw, vh, 0, 0, 0, 0, identity, 0, loops, tape) == 0) {
             nome.Port.cellsDrop(tape, 0);
             return 0;
         }

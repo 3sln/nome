@@ -1094,17 +1094,20 @@
 
 ;; D1409: A feImage IN AN HTML ELEMENT'S GRAPH. No SVG painter runs for an HTML
 ;; element, so its graph's feImage is drawn here, from the document's own
-;; tree and SVG cascade as an HTML local mask is (`sg-css-mask`, so without
-;; fonts): the element its href names, as a <use> would draw it, at the user
-;; origin. `nome.filtervalue` moves it to the subregion once the box is known.
-;; 0 when nothing is drawn (an image href, a missing element, a loop).
-(defn ^:pub ^I32 sg-html-fe-image [^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 fe
+;; tree and SVG cascade as an HTML local mask is (`sg-css-mask`), and D1432
+;; with the document's fonts (`faces` and their `st-font-pack`; `uni`, `wc`
+;; and `pd` scratch, the island rasterises the glyphs): the element its href
+;; names, as a <use> would draw it, at the user origin. `nome.filtervalue`
+;; moves it to the subregion once the box is known. 0 when nothing is drawn
+;; (an image href, a missing element, a loop).
+(defn ^:pub ^I32 sg-html-fe-image [^Blobs faces ^Cells fontdata ^:mut ^Cells uni ^:mut ^Cells wc ^:mut ^Cells pd
+                                   ^Cells nodes ^Cells attrs ^Cells text ^Cells styles ^Cells values ^I32 fe
                                    ^I32 vw ^I32 vh ^Cells loops ^:mut ^Cells tape]
  (cells-drop tape 0)
  (if (< (sg-fe-target nodes attrs text fe) 0) (return 0))
  (let [^Cells identity (new-cells) ^Cells active (new-cells)]
   (sv-matrix identity 65536 0 0 65536 0 0)
-  (if (== (sg-fe-image (new-blobs) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) active 0
+  (if (== (sg-fe-image faces fontdata uni wc pd (new-cells) (new-cells) (new-cells) (new-cells) active 0
                        nodes attrs text styles values fe vw vh 0 0 0 0 identity 0 loops tape) 0)
    (do (cells-drop tape 0) (return 0))))
  (return 1))
