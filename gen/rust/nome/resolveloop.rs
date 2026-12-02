@@ -26,6 +26,7 @@ use crate::nome::svginline::*;
 use crate::nome::svgresolve::*;
 use crate::nome::systemfonts::*;
 use crate::nome::tags::*;
+use crate::nome::usedlen::*;
 
 pub fn rs_done() -> i32 {
     return 0;
@@ -415,6 +416,9 @@ pub fn rs_image_plan(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Ce
     let mut i: i32 = 0;
     md_fill(medium, viewport, vh, dpr);
     ctx_fill(ctx, root, root, 0, 0, 0, 0, viewport, vh, 0);
+    // D1441: a query's or `sizes`' `lh` is the initial value's (`rb-applies`).
+    crate::port::cells_set(ctx, cx_lh(), ul_normal_guess(root));
+    crate::port::cells_set(ctx, cx_rlh(), ul_normal_guess(root));
     while i < crate::port::cells_len(els) {
         let el: i32 = crate::port::cells_at(els, i);
         if node_at(nodes, el, nf_tag()) == tag_img() {

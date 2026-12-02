@@ -6,7 +6,7 @@
            [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set blob-u8 blob-len]]
            [nome.usedtext :refer [us-clip-path ut-clip-active ut-any-clip ut-from ut-to ut-at]]
            [nome.usedlen :refer [ul-font-size ul-lh-ctx ul-box-edge ul-margin ul-bg-position-words ul-bg-position-group ul-bg-position-axis]]
-           [nome.cssvalues :refer [ctx-fill cx-font-size cx-root-font-size cx-vw cx-vh]]
+           [nome.cssvalues :refer [ctx-fill cx-font-size cx-root-font-size cx-vw cx-vh cx-lh cx-rlh]]
            [nome.csstokens :refer [css-tokenize-range ct-ident ct-function ct-string ct-delim ct-comma ct-rparen ct-lparen name-cp name-next]]
            [nome.kwtable :refer [kw-fold]]
            [nome.exclusion :refer [ex-parse-outside ex-next ex-lp ex-res ex-shape-args ex-shape-ops ex-round-polygon-ops]]
@@ -90,7 +90,7 @@
    (let [^I32 i (* a 6) ^:mut ^I32 basis w]
     (if (== a 1) (set basis h))
     (ul-bg-position-axis t toks prog ops stack ctx (cells-at context (cx-font-size)) (cells-at context (cx-root-font-size))
-                         (cells-at context (cx-vw)) (cells-at context (cx-vh)) (cells-at group (+ i 1)) (cells-at group (+ i 2))
+                         (cells-at context (cx-vw)) (cells-at context (cx-vh)) (cells-at context (cx-lh)) (cells-at context (cx-rlh)) (cells-at group (+ i 1)) (cells-at group (+ i 2))
                          (cells-at group (+ i 3)) (cells-at group (+ i 4)) (cells-at group (+ i 5)) axis)
     (cells-push out (bg-offset basis 0 (cells-at axis 0) (* (cells-at axis 1) 16) (cells-at axis 2)))
     (set a (+ a 1))))) (return 1))

@@ -151,7 +151,7 @@ fn test_html_masks_intrinsic_less_gradient_remains_a_drawable_image() {
     crate::port::cells_push(meta, 0);
     im_close(cimg, im_css_magic(), meta);
     pf_layer_tables(nodes, source, rows, cimg, bgx, bgl, bgn);
-    pf_lattices(boxes, source, rows, &mut crate::port::Cells::new(), bgx, bgl, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 1024, 12800, 7680, out);
+    pf_lattices(boxes, source, rows, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), bgx, bgl, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 1024, 12800, 7680, out);
     let at: i32 = mv_lattice(out);
     crate::port::assert_eq(crate::port::cells_at(out, at + 1), 0, "resource survives even without natural width or ratio");
     crate::port::assert_eq(crate::port::cells_at(out, at + 2), -1, "absent natural width remains absent");

@@ -2,13 +2,14 @@
 ;; Geometry-dependent percentages remain deferred until the image is sized.
 (ns nome.gradientcontext
  (:require [nome.lang :refer [I32 Blob Bytes Cells new-cells new-bytes bytes-push bytes-blob bytes-len bytes-drop]]
-           [nome.port :refer [cells-at cells-len cells-push blob-u8 blob-len]]
+           [nome.port :refer [cells-at cells-len cells-push cells-set blob-u8 blob-len]]
            [nome.gradientname :refer [cg-find cg-is]]
            [nome.csstokens :refer [css-tokenize ct-ident ct-dimension ct-unit name-cp name-next]]
-           [nome.cssvalues :refer [abs-font-size abs-length ctx-fill ev-length math-value dim-kind-of ck-rgba parse-color]]
+           [nome.cssvalues :refer [abs-font-size abs-length ctx-fill ev-length ev-number math-value dim-kind-of ck-rgba parse-color cx-lh cx-rlh cx-basis cx-basis-ok]]
+           [nome.usedlen :refer [ul-normal-guess ul-times]]
            [nome.substitute :refer [su-value su-pseudo-text]]
            [nome.computed :refer [sv-find]]
-           [nome.props :refer [prop-color prop-font-size]]
+           [nome.props :refer [prop-color prop-font-size prop-line-height]]
            [nome.dom :refer [node-at nf-parent nf-kind nk-element]]
            [nome.pdfwrite :refer [pw-real pw-int]]
            [kin.lang :refer [defn return let set while if do + - * quot rem < > <= >= == != and or]]))
@@ -38,7 +39,13 @@
                                ^Bytes cdt ^Cells cdx ^Cells cdb ^Cells arena ^I32 code ^I32 el
                                ^I32 root ^I32 vw ^I32 vh ^:mut ^Bytes out]
  (let [^Cells toks (new-cells) ^Cells path (new-cells) ^Cells ctx (new-cells) ^Bytes color (new-bytes)
-       ^:mut ^I32 font root ^:mut ^I32 remfont root ^:mut ^I32 parent el ^:mut ^I32 i 0 ^:mut ^I32 first 1]
+       ^:mut ^I32 font root ^:mut ^I32 remfont root ^:mut ^I32 parent el ^:mut ^I32 i 0 ^:mut ^I32 first 1
+       ;; D1441: the computed `line-height` down the path, for `lh` and `rlh`:
+       ;; kind 0 `normal` (`ul-normal-guess`, no font metrics at resolve
+       ;; time), 1 a number (`lhv` at `one`, times each element's own font
+       ;; size), 2 a length (`lhv`); `rootlh` the root's.
+       ^:mut ^I32 lhkind 0 ^:mut ^I32 lhv 0 ^:mut ^I32 curlh (ul-normal-guess root)
+       ^:mut ^I32 rootlh (ul-normal-guess root)]
   (css-tokenize toks source)
   (if (< (cg-find source toks (cells-len toks)) 0) (do (gc-copy source 0 (blob-len source) out) (return 0)))
   (while (>= parent 0)
@@ -55,8 +62,25 @@
          (if (>= result 0) (set font result)
           (let [^Cells stack (new-cells)]
            (ctx-fill ctx font remfont 0 0 0 0 vw vh 0)
+           (cells-set ctx (cx-lh) curlh) (cells-set ctx (cx-rlh) rootlh)
            (if (== (abs-length (new-cells) (new-cells) stack ctx raw ft 0 (cells-len ft)) (ev-length)) (set font (math-value stack))))))))
-      (if (== first 1) (do (set remfont font) (set first 0)))
+      (if (== first 1) (set remfont font))
+      (bytes-drop value 0)
+      (if (== (su-value style index nodes cnames ctext cdt cdx cdb node (prop-line-height) 0 value info) 1)
+       (if (== (cells-at info 0) node)
+        (let [^Blob lraw (bytes-blob value) ^Cells lt (new-cells) ^Cells lstack (new-cells)]
+         (css-tokenize lt lraw)
+         (ctx-fill ctx font remfont 0 0 0 0 vw vh 0)
+         (cells-set ctx (cx-lh) curlh) (cells-set ctx (cx-rlh) rootlh)
+         (cells-set ctx (cx-basis) font) (cells-set ctx (cx-basis-ok) 1)
+         (let [^I32 lsort (abs-length (new-cells) (new-cells) lstack ctx lraw lt 0 (cells-len lt))]
+          (set lhkind 0)
+          (if (== lsort (ev-number)) (do (set lhkind 1) (set lhv (math-value lstack))))
+          (if (== lsort (ev-length)) (do (set lhkind 2) (set lhv (math-value lstack))))))))
+      (set curlh (ul-normal-guess font))
+      (if (== lhkind 1) (set curlh (ul-times font lhv)))
+      (if (== lhkind 2) (set curlh lhv))
+      (if (== first 1) (do (set rootlh curlh) (set first 0)))
       (bytes-drop value 0)
       (if (== (su-value style index nodes cnames ctext cdt cdx cdb node (prop-color) 0 value info) 1)
        (let [^Cells ct (new-cells) ^Cells rgba (new-cells) ^Blob cb (bytes-blob value)]
@@ -79,6 +103,8 @@
         (let [^I32 size (abs-font-size pf pft 0 (cells-len pft) font remfont)] (if (>= size 0) (set font size)))))))))
   (if (== (bytes-len color) 0) (do (bytes-push color 98) (bytes-push color 108) (bytes-push color 97) (bytes-push color 99) (bytes-push color 107)))
   (ctx-fill ctx font remfont 0 0 0 0 vw vh 0)
+  (cells-set ctx (cx-lh) curlh)
+  (cells-set ctx (cx-rlh) rootlh)
   (set i 0)
   (let [^:mut ^I32 copied 0]
    (while (< i (cells-len toks))

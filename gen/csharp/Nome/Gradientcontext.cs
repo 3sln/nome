@@ -69,6 +69,10 @@ public static class Gradientcontext {
         int parent = el;
         int i = 0;
         int first = 1;
+        int lhkind = 0;
+        int lhv = 0;
+        int curlh = Usedlen.UlNormalGuess(root);
+        int rootlh = Usedlen.UlNormalGuess(root);
         Csstokens.CssTokenize(toks, source);
         if (Gradientname.CgFind(source, toks, nome.Port.CellsLen(toks)) < 0) {
             GcCopy(source, 0, nome.Port.BlobLen(source), @out);
@@ -96,6 +100,8 @@ public static class Gradientcontext {
                         } else {
                             nome.Port.Cells stack = nome.Port.NewCells();
                             Cssvalues.CtxFill(ctx, font, remfont, 0, 0, 0, 0, vw, vh, 0);
+                            nome.Port.CellsSet(ctx, Cssvalues.CxLh(), curlh);
+                            nome.Port.CellsSet(ctx, Cssvalues.CxRlh(), rootlh);
                             if (Cssvalues.AbsLength(nome.Port.NewCells(), nome.Port.NewCells(), stack, ctx, raw, ft, 0, nome.Port.CellsLen(ft)) == Cssvalues.EvLength()) {
                                 font = Cssvalues.MathValue(stack);
                             }
@@ -104,6 +110,40 @@ public static class Gradientcontext {
                 }
                 if (first == 1) {
                     remfont = font;
+                }
+                nome.Port.BytesDrop(value, 0);
+                if (Substitute.SuValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, node, Props.PropLineHeight(), 0, value, info) == 1) {
+                    if (nome.Port.CellsAt(info, 0) == node) {
+                        byte[] lraw = nome.Port.BytesBlob(value);
+                        nome.Port.Cells lt = nome.Port.NewCells();
+                        nome.Port.Cells lstack = nome.Port.NewCells();
+                        Csstokens.CssTokenize(lt, lraw);
+                        Cssvalues.CtxFill(ctx, font, remfont, 0, 0, 0, 0, vw, vh, 0);
+                        nome.Port.CellsSet(ctx, Cssvalues.CxLh(), curlh);
+                        nome.Port.CellsSet(ctx, Cssvalues.CxRlh(), rootlh);
+                        nome.Port.CellsSet(ctx, Cssvalues.CxBasis(), font);
+                        nome.Port.CellsSet(ctx, Cssvalues.CxBasisOk(), 1);
+                        int lsort = Cssvalues.AbsLength(nome.Port.NewCells(), nome.Port.NewCells(), lstack, ctx, lraw, lt, 0, nome.Port.CellsLen(lt));
+                        lhkind = 0;
+                        if (lsort == Cssvalues.EvNumber()) {
+                            lhkind = 1;
+                            lhv = Cssvalues.MathValue(lstack);
+                        }
+                        if (lsort == Cssvalues.EvLength()) {
+                            lhkind = 2;
+                            lhv = Cssvalues.MathValue(lstack);
+                        }
+                    }
+                }
+                curlh = Usedlen.UlNormalGuess(font);
+                if (lhkind == 1) {
+                    curlh = Usedlen.UlTimes(font, lhv);
+                }
+                if (lhkind == 2) {
+                    curlh = lhv;
+                }
+                if (first == 1) {
+                    rootlh = curlh;
                     first = 0;
                 }
                 nome.Port.BytesDrop(value, 0);
@@ -153,6 +193,8 @@ public static class Gradientcontext {
             nome.Port.BytesPush(color, 107);
         }
         Cssvalues.CtxFill(ctx, font, remfont, 0, 0, 0, 0, vw, vh, 0);
+        nome.Port.CellsSet(ctx, Cssvalues.CxLh(), curlh);
+        nome.Port.CellsSet(ctx, Cssvalues.CxRlh(), rootlh);
         i = 0;
         int copied = 0;
         while (i < nome.Port.CellsLen(toks)) {

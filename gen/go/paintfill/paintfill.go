@@ -563,7 +563,7 @@ func pfRadiusSlot(corner int32) int32 {
 	return usedtext.UsBorderBottomLeftRadius()
 }
 
-func PfRadii(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, rout *port.Cells, root int32, vw int32, vh int32, out *port.Cells) int32 {
+func PfRadii(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, rout *port.Cells, root int32, vw int32, vh int32, out *port.Cells) int32 {
 	// `nome.dlbuild`'s radii arena (D924): sixteen cells a box, the
 	// four `border-*-radius` longhands in clockwise order, each as a
 	// horizontal and a vertical radius, each as `nome.radius`'s kind
@@ -583,7 +583,7 @@ func PfRadii(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, s
 		for corner < 4 {
 			var k int32 = 0
 			for k < 2 {
-				var kind int32 = usedlen.UlRadiusHalf(t, rows, sizes, toks, prog, ops, stack, ctx, root, vw, vh, el, pfRadiusSlot(corner), k, rout)
+				var kind int32 = usedlen.UlRadiusHalfLh(t, rows, sizes, lens, toks, prog, ops, stack, ctx, root, vw, vh, el, pfRadiusSlot(corner), k, rout)
 				port.CellsPush(out, kind)
 				port.CellsPush(out, port.CellsAt(rout, 0))
 				k += 1
@@ -1284,7 +1284,7 @@ func PfObjectFit(t []byte, rows *port.Cells, el int32) int32 {
 	return objectfit.OfFill()
 }
 
-func PfImages(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, imgs *port.Cells, item *port.Cells, words *port.Cells, group *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, pos *port.Cells, root int32, vw int32, vh int32, out *port.Cells) int32 {
+func PfImages(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, imgs *port.Cells, item *port.Cells, words *port.Cells, group *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, pos *port.Cells, root int32, vw int32, vh int32, out *port.Cells) int32 {
 	// `nome.dlbuild`'s image arena, `im-stride` cells a box: a
 	// replaced element's picture -- its id, its natural size in
 	// LayoutUnits twice (the ratio IS the natural size for a raster),
@@ -1319,7 +1319,7 @@ func PfImages(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, 
 		} else {
 			var nw int32 = PfNatural(imgs, el, 0)
 			var nh int32 = PfNatural(imgs, el, 1)
-			usedlen.UlBgPositionOf(t, rows, sizes, item, words, group, toks, prog, ops, stack, ctx, root, vw, vh, el, usedtext.UsObjectPosition(), 0, pos)
+			usedlen.UlBgPositionOf(t, rows, sizes, lens, item, words, group, toks, prog, ops, stack, ctx, root, vw, vh, el, usedtext.UsObjectPosition(), 0, pos)
 			port.CellsPush(out, next)
 			next += 1
 			port.CellsPush(out, nw)
@@ -1338,7 +1338,7 @@ func PfImages(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, 
 	return n
 }
 
-func pfLatticesBase(boxes *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, bgx *port.Cells, bgl *port.Cells, item *port.Cells, words *port.Cells, group *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, szout *port.Cells, pos *port.Cells, under *port.Cells, root int32, vw int32, vh int32, mask int32, out *port.Cells) int32 {
+func pfLatticesBase(boxes *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, bgx *port.Cells, bgl *port.Cells, item *port.Cells, words *port.Cells, group *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, szout *port.Cells, pos *port.Cells, under *port.Cells, root int32, vw int32, vh int32, mask int32, out *port.Cells) int32 {
 	bgxV := bgx.V
 	bglV := bgl.V
 	// `nome.dlbuild`'s background-image arena, `bi-stride` cells a
@@ -1385,15 +1385,15 @@ func pfLatticesBase(boxes *port.Cells, t []byte, rows *port.Cells, sizes *port.C
 				var nh int32 = pfBgNatural(bgl, start+j, 1)
 				var rw int32 = pfBgNatural(bgl, start+j, 2)
 				var rh int32 = pfBgNatural(bgl, start+j, 3)
-				var kx int32 = usedlen.UlBgSizeHalf(t, rows, sizes, item, toks, prog, ops, stack, ctx, root, vw, vh, el, k, 0, szout)
+				var kx int32 = usedlen.UlBgSizeHalf(t, rows, sizes, lens, item, toks, prog, ops, stack, ctx, root, vw, vh, el, k, 0, szout)
 				var vx int32 = port.CellsAt(szout, 0)
-				var ky int32 = usedlen.UlBgSizeHalf(t, rows, sizes, item, toks, prog, ops, stack, ctx, root, vw, vh, el, k, 1, szout)
+				var ky int32 = usedlen.UlBgSizeHalf(t, rows, sizes, lens, item, toks, prog, ops, stack, ctx, root, vw, vh, el, k, 1, szout)
 				var vy int32 = port.CellsAt(szout, 0)
 				var rx int32 = usedtext.UtBgRepeatHalf(t, rows, item, el, k, 0)
 				var ry int32 = usedtext.UtBgRepeatHalf(t, rows, item, el, k, 1)
 				var u int32 = port.CellsLen(under) / dlbuild.BiStride()
 				var link int32 = 0
-				usedlen.UlBgPositionOf(t, rows, sizes, item, words, group, toks, prog, ops, stack, ctx, root, vw, vh, el, usedtext.UsBackgroundPosition(), k, pos)
+				usedlen.UlBgPositionOf(t, rows, sizes, lens, item, words, group, toks, prog, ops, stack, ctx, root, vw, vh, el, usedtext.UsBackgroundPosition(), k, pos)
 				if (j + 1) < cnt {
 					link = (n + u) + 1
 					if j > 0 {
@@ -1445,9 +1445,9 @@ func pfLatticesBase(boxes *port.Cells, t []byte, rows *port.Cells, sizes *port.C
 		}
 		if borderRow >= 0 {
 			if mask == 1 {
-				borderimagevalue.BeReadMask(t, rows, sizes, el, b, next, pfBgNatural(bgl, borderRow, 0), pfBgNatural(bgl, borderRow, 1), pfBgNatural(bgl, borderRow, 2), pfBgNatural(bgl, borderRow, 3), root, vw, vh, borderMeta)
+				borderimagevalue.BeReadMask(t, rows, sizes, lens, el, b, next, pfBgNatural(bgl, borderRow, 0), pfBgNatural(bgl, borderRow, 1), pfBgNatural(bgl, borderRow, 2), pfBgNatural(bgl, borderRow, 3), root, vw, vh, borderMeta)
 			} else {
-				borderimagevalue.BeRead(t, rows, sizes, el, b, next, pfBgNatural(bgl, borderRow, 0), pfBgNatural(bgl, borderRow, 1), pfBgNatural(bgl, borderRow, 2), pfBgNatural(bgl, borderRow, 3), root, vw, vh, borderMeta)
+				borderimagevalue.BeRead(t, rows, sizes, lens, el, b, next, pfBgNatural(bgl, borderRow, 0), pfBgNatural(bgl, borderRow, 1), pfBgNatural(bgl, borderRow, 2), pfBgNatural(bgl, borderRow, 3), root, vw, vh, borderMeta)
 			}
 			if boxtree.BxAt(boxes, b, boxtree.BfOuter()) == display.OtInline() {
 				var flag int32 = port.CellsLen(borderMeta) - 40
@@ -1484,9 +1484,9 @@ func pfLatticesBase(boxes *port.Cells, t []byte, rows *port.Cells, sizes *port.C
 	return n
 }
 
-func PfLattices(boxes *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, bgx *port.Cells, bgl *port.Cells, item *port.Cells, words *port.Cells, group *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, szout *port.Cells, pos *port.Cells, under *port.Cells, root int32, vw int32, vh int32, out *port.Cells) int32 {
+func PfLattices(boxes *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, bgx *port.Cells, bgl *port.Cells, item *port.Cells, words *port.Cells, group *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, szout *port.Cells, pos *port.Cells, under *port.Cells, root int32, vw int32, vh int32, out *port.Cells) int32 {
 	bgxV := bgx.V
-	pfLatticesBase(boxes, t, rows, sizes, bgx, bgl, item, words, group, toks, prog, ops, stack, ctx, szout, pos, under, root, vw, vh, 0, out)
+	pfLatticesBase(boxes, t, rows, sizes, lens, bgx, bgl, item, words, group, toks, prog, ops, stack, ctx, szout, pos, under, root, vw, vh, 0, out)
 	var source int32 = maskvalue.MvStart(bgx)
 	if source < 0 {
 		return boxtree.BxCount(boxes)
@@ -1511,7 +1511,7 @@ func PfLattices(boxes *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells
 		b += 1
 	}
 	maskvalue.MvAlias(t, rows, mt, mr)
-	pfLatticesBase(boxes, port.BytesBlob(mt), mr, sizes, mx, bgl, item, words, group, toks, prog, ops, stack, ctx, szout, pos, under, root, vw, vh, 1, ml)
+	pfLatticesBase(boxes, port.BytesBlob(mt), mr, sizes, lens, mx, bgl, item, words, group, toks, prog, ops, stack, ctx, szout, pos, under, root, vw, vh, 1, ml)
 	var rowsEnd int32 = borderimage.BePrefix(ml)
 	var mb int32 = rowsEnd
 	b = 0

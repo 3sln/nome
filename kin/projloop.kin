@@ -45,7 +45,7 @@
             [nome.csstokens :refer [ct-number ct-percentage]]
             [nome.cssvalues :refer [number-value]]
             [nome.usedlen :refer [ul-font-size ul-lh-ctx ul-pct-add ul-length ul-shape-margin
-                                  ul-radius-half]]
+                                  ul-radius-half-lh]]
             [nome.usedtext :refer [ut-writer us-shape-outside ut-from ut-to us-font-family
                                    us-border-top-left-radius us-border-top-right-radius
                                    us-border-bottom-right-radius
@@ -565,7 +565,7 @@
   (if (== corner 2) (return (us-border-bottom-right-radius)))
   (return (us-border-bottom-left-radius)))
 
-(defn ^I32 pj-shape-radii [^Blob t ^Cells rows ^Cells sizes ^I32 root ^I32 vw
+(defn ^I32 pj-shape-radii [^Blob t ^Cells rows ^Cells sizes ^Cells lens ^I32 root ^I32 vw
                            ^I32 vh ^I32 el ^I32 start ^:mut ^Cells out]
   (comment "A box value's BORDER RADII, appended to its record (D1410): §5")
   (comment "`these edges include border-radius curvature`. Sixteen cells,")
@@ -582,7 +582,7 @@
     (while (< corner 4)
       (do (let [^:mut ^I32 k 0]
             (while (< k 2)
-              (do (let [^I32 kind (ul-radius-half t rows sizes toks prog ops
+              (do (let [^I32 kind (ul-radius-half-lh t rows sizes lens toks prog ops
                                                   stack ctx root vw vh el
                                                   (pj-radius-slot corner) k
                                                   rout)]
@@ -744,7 +744,7 @@
                                                 toks b margin)
                               1)
                         (if (== (cells-at out (+ start (ex-rec-fn))) (ex-fn-box))
-                          (pj-shape-radii t rows sizes root vw vh el start
+                          (pj-shape-radii t rows sizes lens root vw vh el start
                                           out))
                         (let [^:mut ^I32 q 0
                               ^:mut ^I32 found -1]
@@ -1345,7 +1345,7 @@
       (comment "AND THEIR IMAGES (CD29), a section of their own after them.")
       (let [^Cells pbi (new-cells) ^Cells pbm (new-cells) ^:mut ^I32 bii 0 ^:mut ^I32 mki 0]
         (mg-page-bg-images cpg cdt cdx cdb pview t rows relem (cells-len pagefrags) mode
-                           (rd-projection-progression brk broot mode dir) cimg sizes root vw vh pbi)
+                           (rd-projection-progression brk broot mode dir) cimg sizes lens root vw vh pbi)
         (comment "B23: the margin boxes' pictures' keys FIRST, as rows of no page")
         (comment "(-1), so `ep-page-bg-keys` numbers them 0 on (`mg-margin-ids`).")
         (while (< mki (cells-len mkeys))

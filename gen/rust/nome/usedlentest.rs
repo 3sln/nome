@@ -413,19 +413,19 @@ fn test_bg_size_half() {
     let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let txt: &[u8] = &crate::port::text_blob("30px 20%,cover,10px,auto 15px")[..];
     bgsize(rows);
-    crate::port::assert_eq(ul_bg_size_half(txt, rows, sizes, item, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, 0, 0, out), bg_length(), "layer 0, axis 0: 30px");
+    crate::port::assert_eq(ul_bg_size_half(txt, rows, sizes, &mut crate::port::Cells::new(), item, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, 0, 0, out), bg_length(), "layer 0, axis 0: 30px");
     crate::port::assert_eq(crate::port::cells_at(out, 0), 1920, "is 1920 layout units");
-    crate::port::assert_eq(ul_bg_size_half(txt, rows, sizes, item, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, 0, 1, out), bg_percent(), "layer 0, axis 1: 20%");
+    crate::port::assert_eq(ul_bg_size_half(txt, rows, sizes, &mut crate::port::Cells::new(), item, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, 0, 1, out), bg_percent(), "layer 0, axis 1: 20%");
     crate::port::assert_eq(crate::port::cells_at(out, 0), 2000, "is 2000, bg-whole's hundredths, not sz-pct-of-range's 64ths");
-    crate::port::assert_eq(ul_bg_size_half(txt, rows, sizes, item, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, 1, 0, out), bg_cover(), "layer 1 is cover, axis 0");
-    crate::port::assert_eq(ul_bg_size_half(txt, rows, sizes, item, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, 1, 1, out), bg_cover(), "and axis 1 too -- one keyword sizes both");
-    crate::port::assert_eq(ul_bg_size_half(txt, rows, sizes, item, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, 2, 0, out), bg_length(), "layer 2, axis 0: 10px");
+    crate::port::assert_eq(ul_bg_size_half(txt, rows, sizes, &mut crate::port::Cells::new(), item, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, 1, 0, out), bg_cover(), "layer 1 is cover, axis 0");
+    crate::port::assert_eq(ul_bg_size_half(txt, rows, sizes, &mut crate::port::Cells::new(), item, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, 1, 1, out), bg_cover(), "and axis 1 too -- one keyword sizes both");
+    crate::port::assert_eq(ul_bg_size_half(txt, rows, sizes, &mut crate::port::Cells::new(), item, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, 2, 0, out), bg_length(), "layer 2, axis 0: 10px");
     crate::port::assert_eq(crate::port::cells_at(out, 0), 640, "is 640 layout units");
-    crate::port::assert_eq(ul_bg_size_half(txt, rows, sizes, item, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, 2, 1, out), bg_auto(), "a lone value leaves axis 1 auto, not 10px again");
-    crate::port::assert_eq(ul_bg_size_half(txt, rows, sizes, item, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, 3, 0, out), bg_auto(), "layer 3, axis 0: the word auto itself");
-    crate::port::assert_eq(ul_bg_size_half(txt, rows, sizes, item, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, 3, 1, out), bg_length(), "and axis 1: 15px");
+    crate::port::assert_eq(ul_bg_size_half(txt, rows, sizes, &mut crate::port::Cells::new(), item, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, 2, 1, out), bg_auto(), "a lone value leaves axis 1 auto, not 10px again");
+    crate::port::assert_eq(ul_bg_size_half(txt, rows, sizes, &mut crate::port::Cells::new(), item, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, 3, 0, out), bg_auto(), "layer 3, axis 0: the word auto itself");
+    crate::port::assert_eq(ul_bg_size_half(txt, rows, sizes, &mut crate::port::Cells::new(), item, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, 3, 1, out), bg_length(), "and axis 1: 15px");
     crate::port::assert_eq(crate::port::cells_at(out, 0), 960, "is 960 layout units");
-    crate::port::assert_eq(ul_bg_size_half(txt, rows, sizes, item, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, 4, 0, out), bg_length(), "layer 4 wraps modulo 4 to layer 0's 30px");
+    crate::port::assert_eq(ul_bg_size_half(txt, rows, sizes, &mut crate::port::Cells::new(), item, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, 4, 0, out), bg_length(), "layer 4 wraps modulo 4 to layer 0's 30px");
     crate::port::assert_eq(crate::port::cells_at(out, 0), 1920, "1920 again");
 }
 pub(crate) fn bgpos(mut rows: &mut crate::port::Cells) -> i32 {
@@ -450,45 +450,45 @@ fn test_bg_position_of() {
     let half: i32 = bg_whole() / 2;
     let txt: &[u8] = &crate::port::text_blob("right,bottom,10px,20px 30%,bottom right,right 10px bottom 20px,bottom center")[..];
     bgpos(rows);
-    ul_bg_position_of(txt, rows, sizes, item, words, group, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, us_background_position(), 0, out);
+    ul_bg_position_of(txt, rows, sizes, &mut crate::port::Cells::new(), item, words, group, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, us_background_position(), 0, out);
     crate::port::assert_eq(crate::port::cells_at(out, 0), 1, "layer 0, right: x is the far edge");
     crate::port::assert_eq(crate::port::cells_at(out, 1), 0, "no x length");
     crate::port::assert_eq(crate::port::cells_at(out, 2), 0, "no x percent");
     crate::port::assert_eq(crate::port::cells_at(out, 3), 0, "y is the near edge");
     crate::port::assert_eq(crate::port::cells_at(out, 4), 0, "no y length");
     crate::port::assert_eq(crate::port::cells_at(out, 5), half, "y centred, the one-value rule");
-    ul_bg_position_of(txt, rows, sizes, item, words, group, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, us_background_position(), 1, out);
+    ul_bg_position_of(txt, rows, sizes, &mut crate::port::Cells::new(), item, words, group, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, us_background_position(), 1, out);
     crate::port::assert_eq(crate::port::cells_at(out, 0), 0, "layer 1, bottom: x is the near edge");
     crate::port::assert_eq(crate::port::cells_at(out, 2), half, "x centred");
     crate::port::assert_eq(crate::port::cells_at(out, 3), 1, "y is the far edge");
     crate::port::assert_eq(crate::port::cells_at(out, 5), 0, "no y percent");
-    ul_bg_position_of(txt, rows, sizes, item, words, group, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, us_background_position(), 2, out);
+    ul_bg_position_of(txt, rows, sizes, &mut crate::port::Cells::new(), item, words, group, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, us_background_position(), 2, out);
     crate::port::assert_eq(crate::port::cells_at(out, 0), 0, "layer 2, a bare 10px: not the far edge");
     crate::port::assert_eq(crate::port::cells_at(out, 1), 640, "it sizes the horizontal axis");
     crate::port::assert_eq(crate::port::cells_at(out, 5), half, "the vertical stays centred");
-    ul_bg_position_of(txt, rows, sizes, item, words, group, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, us_background_position(), 3, out);
+    ul_bg_position_of(txt, rows, sizes, &mut crate::port::Cells::new(), item, words, group, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, us_background_position(), 3, out);
     crate::port::assert_eq(crate::port::cells_at(out, 1), 1280, "layer 3's first bare value, 20px");
     crate::port::assert_eq(crate::port::cells_at(out, 5), 3000, "and its second, 30%, in bg-whole's hundredths");
-    ul_bg_position_of(txt, rows, sizes, item, words, group, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, us_background_position(), 4, out);
+    ul_bg_position_of(txt, rows, sizes, &mut crate::port::Cells::new(), item, words, group, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, us_background_position(), 4, out);
     crate::port::assert_eq(crate::port::cells_at(out, 0), 1, "layer 4, bottom right, out of order: x is right");
     crate::port::assert_eq(crate::port::cells_at(out, 3), 1, "y is bottom");
-    ul_bg_position_of(txt, rows, sizes, item, words, group, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, us_background_position(), 5, out);
+    ul_bg_position_of(txt, rows, sizes, &mut crate::port::Cells::new(), item, words, group, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, us_background_position(), 5, out);
     crate::port::assert_eq(crate::port::cells_at(out, 0), 1, "layer 5: right");
     crate::port::assert_eq(crate::port::cells_at(out, 1), 640, "10px in from it");
     crate::port::assert_eq(crate::port::cells_at(out, 3), 1, "and bottom");
     crate::port::assert_eq(crate::port::cells_at(out, 4), 1280, "20px up from it");
-    ul_bg_position_of(txt, rows, sizes, item, words, group, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, us_background_position(), 6, out);
+    ul_bg_position_of(txt, rows, sizes, &mut crate::port::Cells::new(), item, words, group, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, us_background_position(), 6, out);
     crate::port::assert_eq(crate::port::cells_at(out, 0), 0, "layer 6, bottom center, swapped: x is center, not far");
     crate::port::assert_eq(crate::port::cells_at(out, 2), half, "x centred");
     crate::port::assert_eq(crate::port::cells_at(out, 3), 1, "y is bottom, the far edge");
     crate::port::assert_eq(crate::port::cells_at(out, 5), 0, "not centred");
-    ul_bg_position_of(txt, rows, sizes, item, words, group, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, us_background_position(), 7, out);
+    ul_bg_position_of(txt, rows, sizes, &mut crate::port::Cells::new(), item, words, group, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, us_background_position(), 7, out);
     crate::port::assert_eq(crate::port::cells_at(out, 0), 1, "layer 7 wraps modulo 7 back to layer 0");
-    ul_bg_position_of(txt, rows, sizes, item, words, group, toks, prog, ops, stack, ctx, 1024, 51200, 38400, -1, us_background_position(), 0, out);
+    ul_bg_position_of(txt, rows, sizes, &mut crate::port::Cells::new(), item, words, group, toks, prog, ops, stack, ctx, 1024, 51200, 38400, -1, us_background_position(), 0, out);
     crate::port::assert_eq(crate::port::cells_at(out, 0), 0, "no node is the initial value, 0% 0%, not centre");
     crate::port::assert_eq(crate::port::cells_at(out, 2), 0, "not a centred x");
     crate::port::assert_eq(crate::port::cells_at(out, 5), 0, "nor a centred y");
-    ul_bg_position_of(txt, rows, sizes, item, words, group, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 1, us_background_position(), 0, out);
+    ul_bg_position_of(txt, rows, sizes, &mut crate::port::Cells::new(), item, words, group, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 1, us_background_position(), 0, out);
     crate::port::assert_eq(crate::port::cells_at(out, 2), 0, "past the rows is the initial value too");
 }
 pub(crate) fn radii(mut rows: &mut crate::port::Cells) -> i32 {
@@ -568,4 +568,22 @@ fn test_ex_and_ch_are_the_primary_fonts() {
     crate::port::assert_eq(ul_normal_lh(um, 1, 2048), 2048, "at the em square, the font units");
     crate::port::assert_eq(ul_normal_lh(um, 0, 2048), 0, "no ascent nor descent is nought");
     crate::port::assert_eq(ul_normal_lh(um, 2, 2048), 0, "no row is nought");
+}
+#[test]
+fn test_lh_of_text() {
+    // D1441: a `line-height` text's length with no records: a number
+    // times the font size, a percentage of it, `lh` the parent's,
+    // `rlh` the root's; `normal` -1; and `normal` guessed at 1.2 em.
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let prog: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ops: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let stack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ctx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::assert_eq(ul_normal_guess(1024), 1229, "1.2 x 16px, rounded");
+    crate::port::assert_eq(ul_lh_of_text(&crate::port::text_blob("1.5")[..], toks, prog, ops, stack, ctx, 0, 3, 1024, 1024, 0, 0, 51200, 38400), 1536, "a number times the font size");
+    crate::port::assert_eq(ul_lh_of_text(&crate::port::text_blob("150%")[..], toks, prog, ops, stack, ctx, 0, 4, 1024, 1024, 0, 0, 51200, 38400), 1536, "a percentage of it");
+    crate::port::assert_eq(ul_lh_of_text(&crate::port::text_blob("20px")[..], toks, prog, ops, stack, ctx, 0, 4, 1024, 1024, 0, 0, 51200, 38400), 1280, "a length");
+    crate::port::assert_eq(ul_lh_of_text(&crate::port::text_blob("2lh")[..], toks, prog, ops, stack, ctx, 0, 3, 1024, 1024, 960, 0, 51200, 38400), 1920, "lh is the parent's");
+    crate::port::assert_eq(ul_lh_of_text(&crate::port::text_blob("1rlh")[..], toks, prog, ops, stack, ctx, 0, 4, 1024, 1024, 960, 640, 51200, 38400), 640, "rlh the root's");
+    crate::port::assert_eq(ul_lh_of_text(&crate::port::text_blob("normal")[..], toks, prog, ops, stack, ctx, 0, 6, 1024, 1024, 0, 0, 51200, 38400), -1, "normal is the caller's");
 }

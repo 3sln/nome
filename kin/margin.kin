@@ -49,7 +49,7 @@
                                   pg-before pg-after]]
             [nome.cascade :refer [cc-winner cand-at cand-count cf-sheet
                                   cf-decl]]
-            [nome.cascadeloop :refer [cw-text-at cw-text-len cw-margin-code cw-page-inset cw-page-border cw-page-border-style]]
+            [nome.cascadeloop :refer [cw-text-at cw-text-len cw-margin-code cw-page-inset cw-page-border cw-page-border-style cw-page-lh cw-page-lh-ctx]]
             [nome.csstokens :refer [css-tokenize ct-ident ct-whitespace
                                     ct-number ct-comment ct-rparen ct-comma
                                     ct-function ct-string name-cp name-next]]
@@ -80,7 +80,7 @@
             [nome.valuelist :refer [vl-item]]
             [nome.kwtable :refer [kw-index kwt-bg-attachment]]
             [nome.substitute :refer [su-initial-text]]
-            [nome.usedlen :refer [ul-count ul-stride ul-bg-size-half ul-bg-position-of]]
+            [nome.usedlen :refer [ul-count ul-stride ul-bg-size-half ul-bg-position-of ul-lh-known ul-normal-guess ul-sort ul-line-height ul-lh-unit]]
             [nome.background :refer [bg-layer]]
             [nome.unitfaces :refer [uf-used-fill]]
             [nome.layoutfill :refer [lo-display lo-layout-facts lo-running]]
@@ -110,7 +110,7 @@
                                   pcx-marks-prop pcx-bleed-prop pcx-marks-value pcx-orient-prop pcx-orient-value
                                   pcx-used]]
             [nome.pagesize :refer [pz-marks-none pz-bleed-auto pz-used-bleed pz-auto pz-upright]]
-            [nome.cssvalues :refer [ctx-fill]]
+            [nome.cssvalues :refer [ctx-fill ev-length ev-number ev-percent]]
             [nome.round :refer [rd-page-left rd-place-out rd-place-atomics]]
             [nome.emitloop :refer [ep-paint-inputs ep-page-geo]]
             [nome.dlbuild :refer [db-page-ix im-stride bg-none bi-stride]]
@@ -2304,7 +2304,8 @@
               (let [^I32 m (pcx-marks-value (bytes-blob v) toks 0 (cells-len toks))]
                 (if (>= m 0) (set marks m)))))
         (if (== (mg-text pcand (pcx-bleed-prop) cdt cdx cdb v) 1)
-          (do (cells-drop toks 0)
+          (do (cw-page-lh-ctx ctx pcand cdt cdx cdb font vw vh)
+              (cells-drop toks 0)
               (css-tokenize toks (bytes-blob v))
               (let [^I32 b (pcx-used (new-cells) (new-cells) (new-cells) ctx (bytes-blob v)
                                      toks 0 (cells-len toks) (pz-bleed-auto))]
@@ -2345,8 +2346,8 @@
 (defn ^:pub ^I32 mg-page-bg-images [^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb
                                     ^Cells geo ^Blob t ^Cells drows ^I32 rel
                                     ^I32 pages ^I32 mode ^I32 prog ^Cells cimg
-                                    ^Cells sizes ^I32 root ^I32 vw ^I32 vh
-                                    ^:mut ^Cells out]
+                                    ^Cells sizes ^Cells lens ^I32 root ^I32 vw
+                                    ^I32 vh ^:mut ^Cells out]
   (cells-drop out 0)
   (if (< rel 0) (return 0))
   (comment "B23: in every writing mode -- the geometry rows are physical (D1355).")
@@ -2358,7 +2359,7 @@
             (if (>= w 0)
               (let [^I32 at (cw-text-at cdx cdb (cand-at pcand w (cf-sheet)) (cand-at pcand w (cf-decl)))
                     ^Cells rows (new-cells) ^Bytes mt (new-bytes) ^Cells icache (new-cells)
-                    ^Cells bcand (new-cells) ^Cells msz (new-cells)
+                    ^Cells bcand (new-cells) ^Cells msz (new-cells) ^Cells mlens (new-cells)
                     ^Cells item (new-cells) ^Cells words (new-cells) ^Cells group (new-cells)
                     ^Cells toks (new-cells) ^Cells cprog (new-cells) ^Cells ops (new-cells)
                     ^Cells stack (new-cells) ^Cells ctx (new-cells) ^Cells szout (new-cells)
@@ -2385,6 +2386,21 @@
                 (if (< rel (cells-len sizes)) (set fs (cells-at sizes rel)))
                 (mg-text pcand (prop-background-attachment) cdt cdx cdb attach)
                 (cells-push msz fs) (cells-push msz fs)
+                (comment "D1441: the page context's `lh` (its own `line-height`,")
+                (comment "else the root's) and `rlh` (the root's), as a record of")
+                (comment "the page tree's node 1 for the readers below.")
+                (let [^I32 rlh (ul-lh-known t drows lens sizes rel root)
+                      ^I32 rsort (ul-sort lens rel (ul-line-height))
+                      ^:mut ^I32 pnormal rlh
+                      ^:mut ^I32 z 0]
+                  (if (or (== rsort (ev-length)) (or (== rsort (ev-number)) (== rsort (ev-percent))))
+                    (set pnormal (ul-normal-guess fs)))
+                  (while (< z (* 2 (* (ul-count) (ul-stride))))
+                    (do (cells-push mlens 0) (set z (+ z 1))))
+                  (let [^I32 rec (* (+ (ul-count) (ul-lh-unit)) (ul-stride))]
+                    (cells-set mlens rec (ev-length))
+                    (cells-set mlens (+ rec 1) (cw-page-lh pcand cdt cdx cdb fs rlh pnormal vw vh))
+                    (cells-set mlens (+ rec 2) rlh)))
                 (set k 63)
                 (while (>= k 0)
                   (do (let [^I32 h2 (cells-at found k)]
@@ -2398,13 +2414,13 @@
                             (comment "size it is sized by `bg-layer` from the area, as an")
                             (comment "element's gradient layer is.")
                             (if (and (>= (cells-at cimg (+ c2 4)) 0) (>= (cells-at cimg (+ c2 5)) 0))
-                              (let [^I32 kx (ul-bg-size-half (bytes-blob mt) rows msz item toks cprog ops stack ctx root vw vh 1 k 0 szout)
+                              (let [^I32 kx (ul-bg-size-half (bytes-blob mt) rows msz mlens item toks cprog ops stack ctx root vw vh 1 k 0 szout)
                                     ^I32 vx (cells-at szout 0)
-                                    ^I32 ky (ul-bg-size-half (bytes-blob mt) rows msz item toks cprog ops stack ctx root vw vh 1 k 1 szout)
+                                    ^I32 ky (ul-bg-size-half (bytes-blob mt) rows msz mlens item toks cprog ops stack ctx root vw vh 1 k 1 szout)
                                     ^I32 vy (cells-at szout 0)
                                     ^I32 rx (ut-bg-repeat-half (bytes-blob mt) rows item 1 k 0)
                                     ^I32 ry (ut-bg-repeat-half (bytes-blob mt) rows item 1 k 1)]
-                                (ul-bg-position-of (bytes-blob mt) rows msz item words group toks cprog ops stack ctx root vw vh 1
+                                (ul-bg-position-of (bytes-blob mt) rows msz mlens item words group toks cprog ops stack ctx root vw vh 1
                                                    (us-background-position) k pos)
                                 (comment "B6, css-page-3 3.1: `if background-attachment is")
                                 (comment "fixed then the image is positioned relative to the")

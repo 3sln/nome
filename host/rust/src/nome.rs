@@ -2091,7 +2091,8 @@ impl Engine {
             let changed = {
                 let (boxes, _, _) = d.boxes.as_mut().unwrap();
                 cq::cq_measure(&mut d.cq, &mut d.nodes, boxes, &mut p.frags,
-                               &d.ut_text, &mut d.ut_rows, d.cfg.root_font_size,
+                               &d.ut_text, &mut d.ut_rows, &mut d.ut_sizes,
+                               &mut d.ut_lens, d.cfg.root_font_size,
                                p.medium.inline, p.medium.first_room, &mut d.vp)
             };
             if changed == 0 {
@@ -3682,7 +3683,7 @@ impl Document {
         let mut imgs = self.image_table();
         let (mut boxes, kids, root) = self.boxes.take().unwrap();
         let n = paintfill::pf_images(&mut boxes, &mut self.nodes, &self.ut_text,
-            &mut self.ut_rows, &mut self.ut_sizes, &mut imgs, &mut port::Cells::new(),
+            &mut self.ut_rows, &mut self.ut_sizes, &mut self.ut_lens, &mut imgs, &mut port::Cells::new(),
             &mut port::Cells::new(), &mut port::Cells::new(), &mut port::Cells::new(),
             &mut port::Cells::new(), &mut port::Cells::new(), &mut port::Cells::new(),
             &mut port::Cells::new(), &mut port::Cells::new(), self.cfg.root_font_size,
@@ -3706,7 +3707,7 @@ impl Document {
         let (mut bgx, mut bgl, _) = self.layer_tables();
         let (mut boxes, kids, root) = self.boxes.take().unwrap();
         let n = paintfill::pf_lattices(&mut boxes, &self.ut_text, &mut self.ut_rows,
-            &mut self.ut_sizes, &mut bgx, &mut bgl, &mut port::Cells::new(),
+            &mut self.ut_sizes, &mut self.ut_lens, &mut bgx, &mut bgl, &mut port::Cells::new(),
             &mut port::Cells::new(), &mut port::Cells::new(), &mut port::Cells::new(),
             &mut port::Cells::new(), &mut port::Cells::new(), &mut port::Cells::new(),
             &mut port::Cells::new(), &mut port::Cells::new(), &mut port::Cells::new(),
@@ -3735,7 +3736,7 @@ impl Document {
         self.used();
         let (mut boxes, kids, root) = self.boxes.take().unwrap();
         let n = paintfill::pf_radii(&mut boxes, &mut self.nodes, &self.ut_text,
-            &mut self.ut_rows, &mut self.ut_sizes, &mut port::Cells::new(),
+            &mut self.ut_rows, &mut self.ut_sizes, &mut self.ut_lens, &mut port::Cells::new(),
             &mut port::Cells::new(), &mut port::Cells::new(), &mut port::Cells::new(),
             &mut port::Cells::new(), &mut port::Cells::new(), self.cfg.root_font_size,
             cssvalues::vp_width(&mut self.vp, self.cfg.viewport_width), cssvalues::vp_height(&mut self.vp, self.cfg.viewport_height), out);

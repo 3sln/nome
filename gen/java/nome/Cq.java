@@ -76,7 +76,7 @@ public final class Cq {
         }
         return v;
     }
-    public static int cqMeasure(nome.Port.Cells cq, nome.Port.Cells nodes, nome.Port.Cells boxes, nome.Port.Cells frags, byte[] t, nome.Port.Cells rows, int root, int vw, int vh, nome.Port.Cells vp) {
+    public static int cqMeasure(nome.Port.Cells cq, nome.Port.Cells nodes, nome.Port.Cells boxes, nome.Port.Cells frags, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, int root, int vw, int vh, nome.Port.Cells vp) {
         // Every query container's type, names and content box from a
         // projection's fragments -- each element's first -- into `cq`.
         // Answers 1 when the table changed, which is when the hosts
@@ -84,6 +84,7 @@ public final class Cq {
         // table is copied into `vp` from `ul-cq-base` on (B24), which is
         // where the used lengths read their `cq*` units' containers.
         int nn = Dom.nodeCount(nodes);
+        nome.Port.Cells rootel = nome.Port.newCells();
         nome.Port.Cells next = nome.Port.newCells();
         nome.Port.Cells names = nome.Port.newCells();
         int any = 0;
@@ -98,6 +99,10 @@ public final class Cq {
             i += 1;
         }
         // THE TYPES AND NAMES FIRST, from the cascade this layout ran on.
+        nome.Port.cellsPush(rootel, Usedlen.ulRootEl(nodes));
+        // D1441: and each container's `lh` and the root's, from the used
+        // lengths this layout ran on -- a query's `lh` and `rlh`
+        // (css-conditional-5: the container's computed values).
         i = 0;
         while (i < nn) {
             int kind = Usedtext.utContainerType(t, rows, i);
@@ -111,6 +116,8 @@ public final class Cq {
                 nome.Port.cellsSet(next, row + 2, -1);
                 nome.Port.cellsSet(next, row + 3, first);
                 nome.Port.cellsSet(next, row + 4, n);
+                nome.Port.cellsSet(next, row + 6, Usedlen.ulLhKnown(t, rows, lens, sizes, i, root));
+                nome.Port.cellsSet(next, row + 7, Usedlen.ulLhKnown(t, rows, lens, sizes, nome.Port.cellsAt(rootel, 0), root));
             }
             i += 1;
         }
@@ -798,6 +805,8 @@ public final class Cq {
                 }
                 Media.mdContainer(smed, nome.Port.cellsAt(cq, zrow + 1), zh, nome.Port.cellsAt(cq, zrow + 5));
                 Cssvalues.ctxFill(sctx, nome.Port.cellsAt(cq, 0), nome.Port.cellsAt(cq, 0), 0, 0, 0, 0, nome.Port.cellsAt(cq, 1), nome.Port.cellsAt(cq, 2), 0);
+                nome.Port.cellsSet(sctx, Cssvalues.cxLh(), nome.Port.cellsAt(cq, zrow + 6));
+                nome.Port.cellsSet(sctx, Cssvalues.cxRlh(), nome.Port.cellsAt(cq, zrow + 7));
                 sc = zc;
             } else {
                 sc = cqStyleContainer(cq, nodes, el, named, name);
@@ -825,6 +834,8 @@ public final class Cq {
         }
         Media.mdContainer(medium, nome.Port.cellsAt(cq, row + 1), h, nome.Port.cellsAt(cq, row + 5));
         Cssvalues.ctxFill(ctx, nome.Port.cellsAt(cq, 0), nome.Port.cellsAt(cq, 0), 0, 0, 0, 0, nome.Port.cellsAt(cq, 1), nome.Port.cellsAt(cq, 2), 0);
+        nome.Port.cellsSet(ctx, Cssvalues.cxLh(), nome.Port.cellsAt(cq, row + 6));
+        nome.Port.cellsSet(ctx, Cssvalues.cxRlh(), nome.Port.cellsAt(cq, row + 7));
         if (Media.parseMedia(prog, nome.Port.newCells(), nome.Port.newCells(), b, toks, from, to) == 0) {
             return 0;
         }

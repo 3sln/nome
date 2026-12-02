@@ -200,7 +200,7 @@ pub fn ep_tagged_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::
     }
     pf_borders(boxes, nodes, t, rows, lens, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), borders);
     pf_set_rules(boxes, kids, borders);
-    pf_radii(boxes, nodes, t, rows, sizes, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), root, vw, vh, radii);
+    pf_radii(boxes, nodes, t, rows, sizes, lens, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), root, vw, vh, radii);
     if sv_enabled(rows) == 1 {
         let hidden: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let mut hb: i32 = 0;
@@ -215,8 +215,8 @@ pub fn ep_tagged_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::
     hl_build(nodes, attrs, text, vw * 16, vh * 16, faces, fdesc, fspan, assets, radii);
     fp_build(boxes, kids, nodes, attrs, text, t, rows, radii);
     fp_shells(radii, colours, borders, bg_stride(), bs_stride(), bs_side_stride());
-    pf_images(boxes, nodes, t, rows, sizes, imgs, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), root, vw, vh, images);
-    pf_lattices(boxes, t, rows, sizes, bgx, bgl, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), root, vw, vh, lattice);
+    pf_images(boxes, nodes, t, rows, sizes, lens, imgs, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), root, vw, vh, images);
+    pf_lattices(boxes, t, rows, sizes, lens, bgx, bgl, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), root, vw, vh, lattice);
     pf_canvas_fixed(boxes, nodes, t, rows, colours, lattice);
     let mut ba: i32 = be_prefix(lattice);
     while (ba + be_stride()) < crate::port::cells_len(lattice) {

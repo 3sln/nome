@@ -4,7 +4,8 @@
   (:require [nome.lang :refer [I32 Blob Cells Bytes new-cells new-bytes bytes-len bytes-push bytes-blob]]
             [nome.port :refer [cells-len cells-at cells-set cells-push cells-drop blob-len blob-u8]]
             [nome.media :refer [md-fill]]
-            [nome.cssvalues :refer [ctx-fill]]
+            [nome.cssvalues :refer [ctx-fill cx-lh cx-rlh]]
+            [nome.usedlen :refer [ul-normal-guess]]
             [nome.wm :refer [wm-vertical]]
             [nome.resolveplan :refer [rp-copy rp-media]]
             [nome.csstokens :refer [css-tokenize]]
@@ -98,6 +99,11 @@
         ^Cells ctx (new-cells)]
     (md-fill medium w h dpr)
     (ctx-fill ctx root root 0 0 0 0 w h 0)
+    (comment "D1441: a query's `lh` and `rlh` are the initial `line-height`'s,")
+    (comment "`normal` at the initial font size (mediaqueries-5 1.3) -- with")
+    (comment "no font yet, `ul-normal-guess`.")
+    (cells-set ctx (cx-lh) (ul-normal-guess root))
+    (cells-set ctx (cx-rlh) (ul-normal-guess root))
     (cd-mark applies rules b toks (new-cells) (new-cells) (new-cells) (new-cells)
              medium ctx (new-cells) (new-cells) (new-cells) (new-cells) (new-cells)
              (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))

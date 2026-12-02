@@ -652,7 +652,7 @@ func pjRadiusSlot(corner int32) int32 {
 	return usedtext.UsBorderBottomLeftRadius()
 }
 
-func pjShapeRadii(t []byte, rows *port.Cells, sizes *port.Cells, root int32, vw int32, vh int32, el int32, start int32, out *port.Cells) int32 {
+func pjShapeRadii(t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, root int32, vw int32, vh int32, el int32, start int32, out *port.Cells) int32 {
 	// A box value's BORDER RADII, appended to its record (D1410): §5
 	// `these edges include border-radius curvature`. Sixteen cells,
 	// `nome.radius`'s kind and value for each of the eight, as
@@ -668,7 +668,7 @@ func pjShapeRadii(t []byte, rows *port.Cells, sizes *port.Cells, root int32, vw 
 	for corner < 4 {
 		var k int32 = 0
 		for k < 2 {
-			var kind int32 = usedlen.UlRadiusHalf(t, rows, sizes, toks, prog, ops, stack, ctx, root, vw, vh, el, pjRadiusSlot(corner), k, rout)
+			var kind int32 = usedlen.UlRadiusHalfLh(t, rows, sizes, lens, toks, prog, ops, stack, ctx, root, vw, vh, el, pjRadiusSlot(corner), k, rout)
 			port.CellsPush(out, kind)
 			port.CellsPush(out, port.CellsAt(rout, 0))
 			k += 1
@@ -856,7 +856,7 @@ func PjFloatShapes(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Ce
 				var start int32 = port.CellsLen(out)
 				if exclusion.ExParseOutside(out, port.NewCells(), port.NewCells(), port.NewCells(), ctx, port.BytesBlob(src), toks, b, margin) == 1 {
 					if port.CellsAt(out, start+exclusion.ExRecFn()) == exclusion.ExFnBox() {
-						pjShapeRadii(t, rows, sizes, root, vw, vh, el, start, out)
+						pjShapeRadii(t, rows, sizes, lens, root, vw, vh, el, start, out)
 					}
 				} else {
 					var q int32 = 0
@@ -1486,7 +1486,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	var pbm *port.Cells = port.NewCells()
 	var bii int32 = 0
 	var mki int32 = 0
-	margin.MgPageBgImages(cpg, cdt, cdx, cdb, pview, t, rows, relem, port.CellsLen(pagefrags), mode, round.RdProjectionProgression(brk, broot, mode, dir), cimg, sizes, root, vw, vh, pbi)
+	margin.MgPageBgImages(cpg, cdt, cdx, cdb, pview, t, rows, relem, port.CellsLen(pagefrags), mode, round.RdProjectionProgression(brk, broot, mode, dir), cimg, sizes, lens, root, vw, vh, pbi)
 	// B23: the margin boxes' pictures' keys FIRST, as rows of no page
 	// (-1), so `ep-page-bg-keys` numbers them 0 on (`mg-margin-ids`).
 	for mki < port.CellsLen(mkeys) {

@@ -69,6 +69,10 @@ public final class Gradientcontext {
         int parent = el;
         int i = 0;
         int first = 1;
+        int lhkind = 0;
+        int lhv = 0;
+        int curlh = Usedlen.ulNormalGuess(root);
+        int rootlh = Usedlen.ulNormalGuess(root);
         Csstokens.cssTokenize(toks, source);
         if (Gradientname.cgFind(source, toks, nome.Port.cellsLen(toks)) < 0) {
             gcCopy(source, 0, nome.Port.blobLen(source), out);
@@ -96,6 +100,8 @@ public final class Gradientcontext {
                         } else {
                             nome.Port.Cells stack = nome.Port.newCells();
                             Cssvalues.ctxFill(ctx, font, remfont, 0, 0, 0, 0, vw, vh, 0);
+                            nome.Port.cellsSet(ctx, Cssvalues.cxLh(), curlh);
+                            nome.Port.cellsSet(ctx, Cssvalues.cxRlh(), rootlh);
                             if (Cssvalues.absLength(nome.Port.newCells(), nome.Port.newCells(), stack, ctx, raw, ft, 0, nome.Port.cellsLen(ft)) == Cssvalues.evLength()) {
                                 font = Cssvalues.mathValue(stack);
                             }
@@ -104,6 +110,40 @@ public final class Gradientcontext {
                 }
                 if (first == 1) {
                     remfont = font;
+                }
+                nome.Port.bytesDrop(value, 0);
+                if (Substitute.suValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, node, Props.propLineHeight(), 0, value, info) == 1) {
+                    if (nome.Port.cellsAt(info, 0) == node) {
+                        byte[] lraw = nome.Port.bytesBlob(value);
+                        nome.Port.Cells lt = nome.Port.newCells();
+                        nome.Port.Cells lstack = nome.Port.newCells();
+                        Csstokens.cssTokenize(lt, lraw);
+                        Cssvalues.ctxFill(ctx, font, remfont, 0, 0, 0, 0, vw, vh, 0);
+                        nome.Port.cellsSet(ctx, Cssvalues.cxLh(), curlh);
+                        nome.Port.cellsSet(ctx, Cssvalues.cxRlh(), rootlh);
+                        nome.Port.cellsSet(ctx, Cssvalues.cxBasis(), font);
+                        nome.Port.cellsSet(ctx, Cssvalues.cxBasisOk(), 1);
+                        int lsort = Cssvalues.absLength(nome.Port.newCells(), nome.Port.newCells(), lstack, ctx, lraw, lt, 0, nome.Port.cellsLen(lt));
+                        lhkind = 0;
+                        if (lsort == Cssvalues.evNumber()) {
+                            lhkind = 1;
+                            lhv = Cssvalues.mathValue(lstack);
+                        }
+                        if (lsort == Cssvalues.evLength()) {
+                            lhkind = 2;
+                            lhv = Cssvalues.mathValue(lstack);
+                        }
+                    }
+                }
+                curlh = Usedlen.ulNormalGuess(font);
+                if (lhkind == 1) {
+                    curlh = Usedlen.ulTimes(font, lhv);
+                }
+                if (lhkind == 2) {
+                    curlh = lhv;
+                }
+                if (first == 1) {
+                    rootlh = curlh;
                     first = 0;
                 }
                 nome.Port.bytesDrop(value, 0);
@@ -153,6 +193,8 @@ public final class Gradientcontext {
             nome.Port.bytesPush(color, 107);
         }
         Cssvalues.ctxFill(ctx, font, remfont, 0, 0, 0, 0, vw, vh, 0);
+        nome.Port.cellsSet(ctx, Cssvalues.cxLh(), curlh);
+        nome.Port.cellsSet(ctx, Cssvalues.cxRlh(), rootlh);
         i = 0;
         int copied = 0;
         while (i < nome.Port.cellsLen(toks)) {

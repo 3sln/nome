@@ -29,6 +29,7 @@ import (
 	"nome/selectors"
 	"nome/sheet"
 	"nome/tags"
+	"nome/usedlen"
 	"nome/usedtext"
 	"nome/values"
 	"nome/wm"
@@ -767,6 +768,32 @@ func cwPageValue(cand *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.C
 	return 1
 }
 
+func CwPageLh(cand *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, font int32, plh int32, pnormal int32, vw int32, vh int32) int32 {
+	// The page context's `lh` from its candidates `cand`: its winning
+	// `line-height` evaluated with `plh` (the root's) as `lh` and
+	// `rlh`, `pnormal` where that is `normal`, `plh` where none won.
+	var v *port.Bytes = port.NewBytes()
+	var toks *port.Cells = port.NewCells()
+	if cwPageValue(cand, cdt, cdx, cdb, props.PropLineHeight(), v, toks) == 0 {
+		return plh
+	}
+	var got int32 = usedlen.UlLhOfText(port.BytesBlob(v), toks, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, port.BytesLen(v), font, font, plh, plh, vw, vh)
+	if got < 0 {
+		return pnormal
+	}
+	return got
+}
+
+func CwPageLhCtx(ctx *port.Cells, cand *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, font int32, vw int32, vh int32) int32 {
+	ctxV := ctx.V
+	// A filled context's `lh` and `rlh` for a page-context value read
+	// before the used lengths: the root's `normal` guessed.
+	var guess int32 = usedlen.UlNormalGuess(font)
+	ctxV[cssvalues.CxLh()] = CwPageLh(cand, cdt, cdx, cdb, font, guess, guess, vw, vh)
+	ctxV[cssvalues.CxRlh()] = guess
+	return 0
+}
+
 func cwPageMargin(cand *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, prop int32, basis int32, font int32, vw int32, vh int32) int32 {
 	// A page margin as `pcx-used` makes it, its percentage of its own
 	// axis (css-page-3 3), `em` the root's; 0 when nothing won.
@@ -777,6 +804,7 @@ func cwPageMargin(cand *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.
 		return 0
 	}
 	cssvalues.CtxFill(ctx, font, font, 0, 0, 0, 0, vw, vh, 0)
+	CwPageLhCtx(ctx, cand, cdt, cdx, cdb, font, vw, vh)
 	port.CellsSet(ctx, cssvalues.CxBasis(), basis)
 	port.CellsSet(ctx, cssvalues.CxBasisOk(), 1)
 	var n int32 = port.CellsLen(toks)
@@ -879,6 +907,7 @@ func CwPageBorder(cand *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.
 			}
 		} else if port.CellsLen(toks) > 0 {
 			cssvalues.CtxFill(ctx, font, font, 0, 0, 0, 0, vw, vh, 0)
+			CwPageLhCtx(ctx, cand, cdt, cdx, cdb, font, vw, vh)
 			var used int32 = pagectx.PcxUsed(port.NewCells(), port.NewCells(), port.NewCells(), ctx, port.BytesBlob(v), toks, 0, port.CellsLen(toks), -1)
 			if used >= 0 {
 				width = used
@@ -949,6 +978,7 @@ func CwPageGeometryProgression(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells
 		if cwPageValue(cand, cdt, cdx, cdb, -1, v, toks) == 1 {
 			var nt int32 = port.CellsLen(toks)
 			cssvalues.CtxFill(ctx, font, font, 0, 0, 0, 0, vw, vh, 0)
+			CwPageLhCtx(ctx, cand, cdt, cdx, cdb, font, vw, vh)
 			kind = pagectx.PcxSize(size, port.NewCells(), port.NewCells(), port.NewCells(), ctx, port.BytesBlob(v), toks, 0, nt)
 		}
 		// THE MEDIUM'S BOX AS IT SITS (B9): a vertical medium's

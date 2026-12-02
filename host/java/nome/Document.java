@@ -965,7 +965,7 @@ public final class Document {
     public int images(nome.Engine e, nome.Port.Cells out) {
         boxTree(e);
         used();
-        return nome.Paintfill.pfImages(boxes, nodes, utText, utRows, utSizes,
+        return nome.Paintfill.pfImages(boxes, nodes, utText, utRows, utSizes, utLens,
             imageTable(), nome.Port.newCells(), nome.Port.newCells(),
             nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
             nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
@@ -996,7 +996,7 @@ public final class Document {
         boxTree(e);
         used();
         nome.Port.Cells[] lt = layerTables();
-        return nome.Paintfill.pfLattices(boxes, utText, utRows, utSizes, lt[0], lt[1],
+        return nome.Paintfill.pfLattices(boxes, utText, utRows, utSizes, utLens, lt[0], lt[1],
             nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
             nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
             nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
@@ -1008,7 +1008,7 @@ public final class Document {
     public int radii(nome.Engine e, nome.Port.Cells out) {
         boxTree(e);
         used();
-        return nome.Paintfill.pfRadii(boxes, nodes, utText, utRows, utSizes,
+        return nome.Paintfill.pfRadii(boxes, nodes, utText, utRows, utSizes, utLens,
             nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
             nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
             cfg.rootFontSize, nome.Cssvalues.vpWidth(vp, cfg.viewportWidth), nome.Cssvalues.vpHeight(vp, cfg.viewportHeight), out);
@@ -1505,7 +1505,7 @@ public final class Document {
     /// `projectStage` has the loop).
     int measureContainers(nome.Engine e, nome.Port.Cells frags, nome.Medium m) {
         used();
-        if (nome.Cq.cqMeasure(cq, nodes, boxes, frags, utText, utRows, cfg.rootFontSize,
+        if (nome.Cq.cqMeasure(cq, nodes, boxes, frags, utText, utRows, utSizes, utLens, cfg.rootFontSize,
                 m.inline, m.firstRoom, vp) == 0) return 0;
         cascade(e); disp = null; pgen = null; boxBuilt = false;
         return 1;

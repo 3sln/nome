@@ -139,7 +139,7 @@ public static class Maskproductiontest {
         nome.Port.CellsPush(meta, 0);
         Imagemeta.ImClose(cimg, Imagemeta.ImCssMagic(), meta);
         Paintfill.PfLayerTables(nodes, source, rows, cimg, bgx, bgl, bgn);
-        Paintfill.PfLattices(boxes, source, rows, nome.Port.NewCells(), bgx, bgl, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), 1024, 12800, 7680, @out);
+        Paintfill.PfLattices(boxes, source, rows, nome.Port.NewCells(), nome.Port.NewCells(), bgx, bgl, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), 1024, 12800, 7680, @out);
         int at = Maskvalue.MvLattice(@out);
         nome.Port.AssertEq(nome.Port.CellsAt(@out, at + 1), 0, "resource survives even without natural width or ratio");
         nome.Port.AssertEq(nome.Port.CellsAt(@out, at + 2), -1, "absent natural width remains absent");

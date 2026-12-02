@@ -407,19 +407,19 @@ public static class Usedlentest {
         nome.Port.Cells @out = nome.Port.NewCells();
         byte[] txt = nome.Port.TextBlob("30px 20%,cover,10px,auto 15px");
         Bgsize(rows);
-        nome.Port.AssertEq(Usedlen.UlBgSizeHalf(txt, rows, sizes, item, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, 0, 0, @out), Background.BgLength(), "layer 0, axis 0: 30px");
+        nome.Port.AssertEq(Usedlen.UlBgSizeHalf(txt, rows, sizes, nome.Port.NewCells(), item, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, 0, 0, @out), Background.BgLength(), "layer 0, axis 0: 30px");
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 1920, "is 1920 layout units");
-        nome.Port.AssertEq(Usedlen.UlBgSizeHalf(txt, rows, sizes, item, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, 0, 1, @out), Background.BgPercent(), "layer 0, axis 1: 20%");
+        nome.Port.AssertEq(Usedlen.UlBgSizeHalf(txt, rows, sizes, nome.Port.NewCells(), item, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, 0, 1, @out), Background.BgPercent(), "layer 0, axis 1: 20%");
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 2000, "is 2000, bg-whole's hundredths, not sz-pct-of-range's 64ths");
-        nome.Port.AssertEq(Usedlen.UlBgSizeHalf(txt, rows, sizes, item, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, 1, 0, @out), Background.BgCover(), "layer 1 is cover, axis 0");
-        nome.Port.AssertEq(Usedlen.UlBgSizeHalf(txt, rows, sizes, item, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, 1, 1, @out), Background.BgCover(), "and axis 1 too -- one keyword sizes both");
-        nome.Port.AssertEq(Usedlen.UlBgSizeHalf(txt, rows, sizes, item, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, 2, 0, @out), Background.BgLength(), "layer 2, axis 0: 10px");
+        nome.Port.AssertEq(Usedlen.UlBgSizeHalf(txt, rows, sizes, nome.Port.NewCells(), item, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, 1, 0, @out), Background.BgCover(), "layer 1 is cover, axis 0");
+        nome.Port.AssertEq(Usedlen.UlBgSizeHalf(txt, rows, sizes, nome.Port.NewCells(), item, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, 1, 1, @out), Background.BgCover(), "and axis 1 too -- one keyword sizes both");
+        nome.Port.AssertEq(Usedlen.UlBgSizeHalf(txt, rows, sizes, nome.Port.NewCells(), item, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, 2, 0, @out), Background.BgLength(), "layer 2, axis 0: 10px");
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 640, "is 640 layout units");
-        nome.Port.AssertEq(Usedlen.UlBgSizeHalf(txt, rows, sizes, item, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, 2, 1, @out), Background.BgAuto(), "a lone value leaves axis 1 auto, not 10px again");
-        nome.Port.AssertEq(Usedlen.UlBgSizeHalf(txt, rows, sizes, item, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, 3, 0, @out), Background.BgAuto(), "layer 3, axis 0: the word auto itself");
-        nome.Port.AssertEq(Usedlen.UlBgSizeHalf(txt, rows, sizes, item, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, 3, 1, @out), Background.BgLength(), "and axis 1: 15px");
+        nome.Port.AssertEq(Usedlen.UlBgSizeHalf(txt, rows, sizes, nome.Port.NewCells(), item, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, 2, 1, @out), Background.BgAuto(), "a lone value leaves axis 1 auto, not 10px again");
+        nome.Port.AssertEq(Usedlen.UlBgSizeHalf(txt, rows, sizes, nome.Port.NewCells(), item, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, 3, 0, @out), Background.BgAuto(), "layer 3, axis 0: the word auto itself");
+        nome.Port.AssertEq(Usedlen.UlBgSizeHalf(txt, rows, sizes, nome.Port.NewCells(), item, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, 3, 1, @out), Background.BgLength(), "and axis 1: 15px");
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 960, "is 960 layout units");
-        nome.Port.AssertEq(Usedlen.UlBgSizeHalf(txt, rows, sizes, item, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, 4, 0, @out), Background.BgLength(), "layer 4 wraps modulo 4 to layer 0's 30px");
+        nome.Port.AssertEq(Usedlen.UlBgSizeHalf(txt, rows, sizes, nome.Port.NewCells(), item, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, 4, 0, @out), Background.BgLength(), "layer 4 wraps modulo 4 to layer 0's 30px");
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 1920, "1920 again");
     }
     internal static int Bgpos(nome.Port.Cells rows) {
@@ -444,45 +444,45 @@ public static class Usedlentest {
         int half = Background.BgWhole() / 2;
         byte[] txt = nome.Port.TextBlob("right,bottom,10px,20px 30%,bottom right,right 10px bottom 20px,bottom center");
         Bgpos(rows);
-        Usedlen.UlBgPositionOf(txt, rows, sizes, item, words, group, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, Usedtext.UsBackgroundPosition(), 0, @out);
+        Usedlen.UlBgPositionOf(txt, rows, sizes, nome.Port.NewCells(), item, words, group, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, Usedtext.UsBackgroundPosition(), 0, @out);
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 1, "layer 0, right: x is the far edge");
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 1), 0, "no x length");
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 2), 0, "no x percent");
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 3), 0, "y is the near edge");
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 4), 0, "no y length");
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 5), half, "y centred, the one-value rule");
-        Usedlen.UlBgPositionOf(txt, rows, sizes, item, words, group, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, Usedtext.UsBackgroundPosition(), 1, @out);
+        Usedlen.UlBgPositionOf(txt, rows, sizes, nome.Port.NewCells(), item, words, group, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, Usedtext.UsBackgroundPosition(), 1, @out);
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 0, "layer 1, bottom: x is the near edge");
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 2), half, "x centred");
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 3), 1, "y is the far edge");
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 5), 0, "no y percent");
-        Usedlen.UlBgPositionOf(txt, rows, sizes, item, words, group, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, Usedtext.UsBackgroundPosition(), 2, @out);
+        Usedlen.UlBgPositionOf(txt, rows, sizes, nome.Port.NewCells(), item, words, group, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, Usedtext.UsBackgroundPosition(), 2, @out);
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 0, "layer 2, a bare 10px: not the far edge");
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 1), 640, "it sizes the horizontal axis");
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 5), half, "the vertical stays centred");
-        Usedlen.UlBgPositionOf(txt, rows, sizes, item, words, group, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, Usedtext.UsBackgroundPosition(), 3, @out);
+        Usedlen.UlBgPositionOf(txt, rows, sizes, nome.Port.NewCells(), item, words, group, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, Usedtext.UsBackgroundPosition(), 3, @out);
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 1), 1280, "layer 3's first bare value, 20px");
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 5), 3000, "and its second, 30%, in bg-whole's hundredths");
-        Usedlen.UlBgPositionOf(txt, rows, sizes, item, words, group, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, Usedtext.UsBackgroundPosition(), 4, @out);
+        Usedlen.UlBgPositionOf(txt, rows, sizes, nome.Port.NewCells(), item, words, group, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, Usedtext.UsBackgroundPosition(), 4, @out);
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 1, "layer 4, bottom right, out of order: x is right");
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 3), 1, "y is bottom");
-        Usedlen.UlBgPositionOf(txt, rows, sizes, item, words, group, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, Usedtext.UsBackgroundPosition(), 5, @out);
+        Usedlen.UlBgPositionOf(txt, rows, sizes, nome.Port.NewCells(), item, words, group, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, Usedtext.UsBackgroundPosition(), 5, @out);
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 1, "layer 5: right");
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 1), 640, "10px in from it");
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 3), 1, "and bottom");
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 4), 1280, "20px up from it");
-        Usedlen.UlBgPositionOf(txt, rows, sizes, item, words, group, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, Usedtext.UsBackgroundPosition(), 6, @out);
+        Usedlen.UlBgPositionOf(txt, rows, sizes, nome.Port.NewCells(), item, words, group, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, Usedtext.UsBackgroundPosition(), 6, @out);
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 0, "layer 6, bottom center, swapped: x is center, not far");
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 2), half, "x centred");
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 3), 1, "y is bottom, the far edge");
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 5), 0, "not centred");
-        Usedlen.UlBgPositionOf(txt, rows, sizes, item, words, group, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, Usedtext.UsBackgroundPosition(), 7, @out);
+        Usedlen.UlBgPositionOf(txt, rows, sizes, nome.Port.NewCells(), item, words, group, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 0, Usedtext.UsBackgroundPosition(), 7, @out);
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 1, "layer 7 wraps modulo 7 back to layer 0");
-        Usedlen.UlBgPositionOf(txt, rows, sizes, item, words, group, toks, prog, ops, stack, ctx, 1024, 51200, 38400, -1, Usedtext.UsBackgroundPosition(), 0, @out);
+        Usedlen.UlBgPositionOf(txt, rows, sizes, nome.Port.NewCells(), item, words, group, toks, prog, ops, stack, ctx, 1024, 51200, 38400, -1, Usedtext.UsBackgroundPosition(), 0, @out);
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 0, "no node is the initial value, 0% 0%, not centre");
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 2), 0, "not a centred x");
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 5), 0, "nor a centred y");
-        Usedlen.UlBgPositionOf(txt, rows, sizes, item, words, group, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 1, Usedtext.UsBackgroundPosition(), 0, @out);
+        Usedlen.UlBgPositionOf(txt, rows, sizes, nome.Port.NewCells(), item, words, group, toks, prog, ops, stack, ctx, 1024, 51200, 38400, 1, Usedtext.UsBackgroundPosition(), 0, @out);
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 2), 0, "past the rows is the initial value too");
     }
     internal static int Radii(nome.Port.Cells rows) {
@@ -562,5 +562,23 @@ public static class Usedlentest {
         nome.Port.AssertEq(Usedlen.UlNormalLh(um, 1, 2048), 2048, "at the em square, the font units");
         nome.Port.AssertEq(Usedlen.UlNormalLh(um, 0, 2048), 0, "no ascent nor descent is nought");
         nome.Port.AssertEq(Usedlen.UlNormalLh(um, 2, 2048), 0, "no row is nought");
+    }
+    [Xunit.Fact]
+    public static void TestLhOfText() {
+        // D1441: a `line-height` text's length with no records: a number
+        // times the font size, a percentage of it, `lh` the parent's,
+        // `rlh` the root's; `normal` -1; and `normal` guessed at 1.2 em.
+        nome.Port.Cells toks = nome.Port.NewCells();
+        nome.Port.Cells prog = nome.Port.NewCells();
+        nome.Port.Cells ops = nome.Port.NewCells();
+        nome.Port.Cells stack = nome.Port.NewCells();
+        nome.Port.Cells ctx = nome.Port.NewCells();
+        nome.Port.AssertEq(Usedlen.UlNormalGuess(1024), 1229, "1.2 x 16px, rounded");
+        nome.Port.AssertEq(Usedlen.UlLhOfText(nome.Port.TextBlob("1.5"), toks, prog, ops, stack, ctx, 0, 3, 1024, 1024, 0, 0, 51200, 38400), 1536, "a number times the font size");
+        nome.Port.AssertEq(Usedlen.UlLhOfText(nome.Port.TextBlob("150%"), toks, prog, ops, stack, ctx, 0, 4, 1024, 1024, 0, 0, 51200, 38400), 1536, "a percentage of it");
+        nome.Port.AssertEq(Usedlen.UlLhOfText(nome.Port.TextBlob("20px"), toks, prog, ops, stack, ctx, 0, 4, 1024, 1024, 0, 0, 51200, 38400), 1280, "a length");
+        nome.Port.AssertEq(Usedlen.UlLhOfText(nome.Port.TextBlob("2lh"), toks, prog, ops, stack, ctx, 0, 3, 1024, 1024, 960, 0, 51200, 38400), 1920, "lh is the parent's");
+        nome.Port.AssertEq(Usedlen.UlLhOfText(nome.Port.TextBlob("1rlh"), toks, prog, ops, stack, ctx, 0, 4, 1024, 1024, 960, 640, 51200, 38400), 640, "rlh the root's");
+        nome.Port.AssertEq(Usedlen.UlLhOfText(nome.Port.TextBlob("normal"), toks, prog, ops, stack, ctx, 0, 6, 1024, 1024, 0, 0, 51200, 38400), -1, "normal is the caller's");
     }
 }

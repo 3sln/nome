@@ -16,9 +16,9 @@ pub(crate) fn bet_record(fill: i32, rx: i32, ry: i32, mut data: &mut crate::port
     crate::port::cells_push(data, fill);
     crate::port::cells_push(data, rx);
     crate::port::cells_push(data, ry);
-    be_values(&crate::port::text_blob("20")[..], 0, 2, 0, 1024, 1024, 0, 0, data);
-    be_values(&crate::port::text_blob("1")[..], 0, 1, 1, 1024, 1024, 0, 0, data);
-    be_values(&crate::port::text_blob("0")[..], 0, 1, 2, 1024, 1024, 0, 0, data);
+    be_values(&crate::port::text_blob("20")[..], 0, 2, 0, 1024, 1024, 0, 0, 0, 0, data);
+    be_values(&crate::port::text_blob("1")[..], 0, 1, 1, 1024, 1024, 0, 0, 0, 0, data);
+    be_values(&crate::port::text_blob("0")[..], 0, 1, 2, 1024, 1024, 0, 0, 0, 0, data);
     let mut i: i32 = 0;
     while i < 4 {
         crate::port::cells_push(data, 640);
@@ -29,7 +29,7 @@ pub(crate) fn bet_record(fill: i32, rx: i32, ry: i32, mut data: &mut crate::port
 #[test]
 fn test_border_image_four_value_expansion_and_fill() {
     let data: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    crate::port::assert_eq(be_values(&crate::port::text_blob("fill 10 20% 30")[..], 0, 14, 0, 1024, 1024, 0, 0, data), 1, "fill may precede the cuts");
+    crate::port::assert_eq(be_values(&crate::port::text_blob("fill 10 20% 30")[..], 0, 14, 0, 1024, 1024, 0, 0, 0, 0, data), 1, "fill may precede the cuts");
     crate::port::assert_eq(crate::port::cells_len(data), 12, "four triples");
     crate::port::assert_eq(crate::port::cells_at(data, 1), 640, "top number in image pixels");
     crate::port::assert_eq(crate::port::cells_at(data, 3), 2, "right percentage");
@@ -39,7 +39,7 @@ fn test_border_image_four_value_expansion_and_fill() {
 #[test]
 fn test_border_image_cuts_clamp_individually_not_as_a_pair() {
     let data: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    be_values(&crate::port::text_blob("80% 200")[..], 0, 7, 0, 1024, 1024, 0, 0, data);
+    be_values(&crate::port::text_blob("80% 200")[..], 0, 7, 0, 1024, 1024, 0, 0, 0, 0, data);
     crate::port::assert_eq(be_slice(data, 0, 6400), 5120, "eighty percent of source height");
     crate::port::assert_eq(be_slice(data, 3, 6400), 6400, "200 image pixels clamp to 100");
     crate::port::assert_eq(be_slice(data, 9, 6400), 6400, "overlapping opposite cuts do not shrink");
@@ -47,17 +47,25 @@ fn test_border_image_cuts_clamp_individually_not_as_a_pair() {
 #[test]
 fn test_border_image_length_percentage_width_retains_both_terms() {
     let data: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    be_values(&crate::port::text_blob("calc(25% + 2px)")[..], 0, 15, 1, 1024, 1024, 0, 0, data);
+    be_values(&crate::port::text_blob("calc(25% + 2px)")[..], 0, 15, 1, 1024, 1024, 0, 0, 0, 0, data);
     crate::port::assert_eq(be_used(data, 0, 6400, 640, 0), 1728, "25px + 2px from 100px area");
     crate::port::assert_eq(be_used(data, 0, 12800, 640, 0), 3328, "percentage uses border image area");
 }
 #[test]
 fn test_border_image_number_length_and_auto_have_distinct_bases() {
     let data: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    be_values(&crate::port::text_blob("2 3px auto")[..], 0, 10, 1, 1024, 1024, 0, 0, data);
+    be_values(&crate::port::text_blob("2 3px auto")[..], 0, 10, 1, 1024, 1024, 0, 0, 0, 0, data);
     crate::port::assert_eq(be_used(data, 0, 6400, 320, 1280), 640, "number multiplies computed border");
     crate::port::assert_eq(be_used(data, 3, 6400, 320, 1280), 192, "length independent of border");
     crate::port::assert_eq(be_used(data, 6, 6400, 320, 1280), 1280, "auto uses intrinsic slice");
+}
+#[test]
+fn test_border_image_lh_and_rlh_are_the_callers() {
+    let data: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    be_values(&crate::port::text_blob("1lh 2rlh")[..], 0, 8, 2, 1024, 1024, 0, 0, 1280, 640, data);
+    crate::port::assert_eq(crate::port::cells_at(data, 0), 1, "a length");
+    crate::port::assert_eq(crate::port::cells_at(data, 1), 1280, "1lh is 20px");
+    crate::port::assert_eq(crate::port::cells_at(data, 4), 1280, "2rlh is 20px");
 }
 #[test]
 fn test_border_image_repeat_centers_one_tile() {
@@ -164,13 +172,13 @@ fn test_border_image_repeat_centering_keeps_negative_half_away_rounding() {
 #[test]
 fn test_border_image_large_source_numbers_convert_before_narrowing() {
     let data: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    be_values(&crate::port::text_blob("3000")[..], 0, 4, 0, 1024, 1024, 0, 0, data);
+    be_values(&crate::port::text_blob("3000")[..], 0, 4, 0, 1024, 1024, 0, 0, 0, 0, data);
     crate::port::assert_eq(be_slice(data, 0, 320000), 192000, "3000 source pixels retain their full value in a 5000px image");
 }
 #[test]
 fn test_border_image_large_numeric_multipliers_stay_wide() {
     let data: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    be_values(&crate::port::text_blob("3000")[..], 0, 4, 1, 1024, 1024, 0, 0, data);
+    be_values(&crate::port::text_blob("3000")[..], 0, 4, 1, 1024, 1024, 0, 0, 0, 0, data);
     crate::port::assert_eq(be_used(data, 0, 6400, 1, 0), 3000, "3000 times a 1/64px border");
     crate::port::assert_eq(be_used(data, 0, 6400, 1200000000, 0), 1200000000, "large products saturate without overflow");
     crate::port::assert_eq(be_used(data, 0, 6400, 0, 0), 0, "any multiple of a none border remains zero");

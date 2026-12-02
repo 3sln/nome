@@ -2783,6 +2783,7 @@ pub fn mg_page_sheeting(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &m
             }
         }
         if mg_text(pcand, pcx_bleed_prop(), cdt, cdx, cdb, v) == 1 {
+            cw_page_lh_ctx(ctx, pcand, cdt, cdx, cdb, font, vw, vh);
             crate::port::cells_drop(toks, 0);
             css_tokenize(toks, &(v)[..]);
             let b: i32 = pcx_used(&mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), ctx, &(v)[..], toks, 0, crate::port::cells_len(toks), pz_bleed_auto());
@@ -2827,7 +2828,7 @@ pub(crate) fn mg_layer_fixed(attach: &mut Vec<u8>, layer: i32, mut item: &mut cr
     }
     return 0;
 }
-pub fn mg_page_bg_images(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, geo: &mut crate::port::Cells, t: &[u8], drows: &mut crate::port::Cells, rel: i32, pages: i32, mode: i32, prog: i32, cimg: &mut crate::port::Cells, sizes: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, mut out: &mut crate::port::Cells) -> i32 {
+pub fn mg_page_bg_images(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, geo: &mut crate::port::Cells, t: &[u8], drows: &mut crate::port::Cells, rel: i32, pages: i32, mode: i32, prog: i32, cimg: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, mut out: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(out, 0);
     if rel < 0 {
         return 0;
@@ -2848,6 +2849,7 @@ pub fn mg_page_bg_images(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &
             let icache: &mut crate::port::Cells = &mut crate::port::Cells::new();
             let bcand: &mut crate::port::Cells = &mut crate::port::Cells::new();
             let msz: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let mlens: &mut crate::port::Cells = &mut crate::port::Cells::new();
             let item: &mut crate::port::Cells = &mut crate::port::Cells::new();
             let words: &mut crate::port::Cells = &mut crate::port::Cells::new();
             let group: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -2893,6 +2895,24 @@ pub fn mg_page_bg_images(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &
             mg_text(pcand, prop_background_attachment(), cdt, cdx, cdb, attach);
             crate::port::cells_push(msz, fs);
             crate::port::cells_push(msz, fs);
+            // D1441: the page context's `lh` (its own `line-height`,
+            // else the root's) and `rlh` (the root's), as a record of
+            // the page tree's node 1 for the readers below.
+            let rlh: i32 = ul_lh_known(t, drows, lens, sizes, rel, root);
+            let rsort: i32 = ul_sort(lens, rel, ul_line_height());
+            let mut pnormal: i32 = rlh;
+            let mut z: i32 = 0;
+            if (rsort == ev_length()) || ((rsort == ev_number()) || (rsort == ev_percent())) {
+                pnormal = ul_normal_guess(fs);
+            }
+            while z < (2 * (ul_count() * ul_stride())) {
+                crate::port::cells_push(mlens, 0);
+                z += 1;
+            }
+            let rec: i32 = (ul_count() + ul_lh_unit()) * ul_stride();
+            crate::port::cells_set(mlens, rec, ev_length());
+            crate::port::cells_set(mlens, rec + 1, cw_page_lh(pcand, cdt, cdx, cdb, fs, rlh, pnormal, vw, vh));
+            crate::port::cells_set(mlens, rec + 2, rlh);
             k = 63;
             while k >= 0 {
                 let h2: i32 = crate::port::cells_at(found, k);
@@ -2906,13 +2926,13 @@ pub fn mg_page_bg_images(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &
                     // size it is sized by `bg-layer` from the area, as an
                     // element's gradient layer is.
                     if (crate::port::cells_at(cimg, c2 + 4) >= 0) && (crate::port::cells_at(cimg, c2 + 5) >= 0) {
-                        let kx: i32 = ul_bg_size_half(&(mt)[..], rows, msz, item, toks, cprog, ops, stack, ctx, root, vw, vh, 1, k, 0, szout);
+                        let kx: i32 = ul_bg_size_half(&(mt)[..], rows, msz, mlens, item, toks, cprog, ops, stack, ctx, root, vw, vh, 1, k, 0, szout);
                         let vx: i32 = crate::port::cells_at(szout, 0);
-                        let ky: i32 = ul_bg_size_half(&(mt)[..], rows, msz, item, toks, cprog, ops, stack, ctx, root, vw, vh, 1, k, 1, szout);
+                        let ky: i32 = ul_bg_size_half(&(mt)[..], rows, msz, mlens, item, toks, cprog, ops, stack, ctx, root, vw, vh, 1, k, 1, szout);
                         let vy: i32 = crate::port::cells_at(szout, 0);
                         let rx: i32 = ut_bg_repeat_half(&(mt)[..], rows, item, 1, k, 0);
                         let ry: i32 = ut_bg_repeat_half(&(mt)[..], rows, item, 1, k, 1);
-                        ul_bg_position_of(&(mt)[..], rows, msz, item, words, group, toks, cprog, ops, stack, ctx, root, vw, vh, 1, us_background_position(), k, pos);
+                        ul_bg_position_of(&(mt)[..], rows, msz, mlens, item, words, group, toks, cprog, ops, stack, ctx, root, vw, vh, 1, us_background_position(), k, pos);
                         // B6, css-page-3 3.1: `if background-attachment is
                         // fixed then the image is positioned relative to the
                         // page box including its margins (i.e. the background

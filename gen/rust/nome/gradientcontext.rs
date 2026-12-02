@@ -9,6 +9,7 @@ use crate::nome::gradientname::*;
 use crate::nome::pdfwrite::*;
 use crate::nome::props::*;
 use crate::nome::substitute::*;
+use crate::nome::usedlen::*;
 
 pub(crate) fn gc_copy(b: &[u8], from: i32, to: i32, mut out: &mut Vec<u8>) -> i32 {
     let mut i: i32 = from;
@@ -74,6 +75,10 @@ pub fn gc_normalize(source: &[u8], style: &mut crate::port::Cells, index: &mut c
     let mut parent: i32 = el;
     let mut i: i32 = 0;
     let mut first: i32 = 1;
+    let mut lhkind: i32 = 0;
+    let mut lhv: i32 = 0;
+    let mut curlh: i32 = ul_normal_guess(root);
+    let mut rootlh: i32 = ul_normal_guess(root);
     css_tokenize(toks, source);
     if cg_find(source, toks, crate::port::cells_len(toks)) < 0 {
         gc_copy(source, 0, crate::port::blob_len(source), out);
@@ -101,6 +106,8 @@ pub fn gc_normalize(source: &[u8], style: &mut crate::port::Cells, index: &mut c
                     } else {
                         let stack: &mut crate::port::Cells = &mut crate::port::Cells::new();
                         ctx_fill(ctx, font, remfont, 0, 0, 0, 0, vw, vh, 0);
+                        crate::port::cells_set(ctx, cx_lh(), curlh);
+                        crate::port::cells_set(ctx, cx_rlh(), rootlh);
                         if abs_length(&mut crate::port::Cells::new(), &mut crate::port::Cells::new(), stack, ctx, raw, ft, 0, crate::port::cells_len(ft)) == ev_length() {
                             font = math_value(stack);
                         }
@@ -109,6 +116,40 @@ pub fn gc_normalize(source: &[u8], style: &mut crate::port::Cells, index: &mut c
             }
             if first == 1 {
                 remfont = font;
+            }
+            crate::port::bytes_drop(value, 0);
+            if su_value(style, index, nodes, cnames, ctext, cdt, cdx, cdb, node, prop_line_height(), 0, value, info) == 1 {
+                if crate::port::cells_at(info, 0) == node {
+                    let lraw: &[u8] = &(value)[..];
+                    let lt: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                    let lstack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                    css_tokenize(lt, lraw);
+                    ctx_fill(ctx, font, remfont, 0, 0, 0, 0, vw, vh, 0);
+                    crate::port::cells_set(ctx, cx_lh(), curlh);
+                    crate::port::cells_set(ctx, cx_rlh(), rootlh);
+                    crate::port::cells_set(ctx, cx_basis(), font);
+                    crate::port::cells_set(ctx, cx_basis_ok(), 1);
+                    let lsort: i32 = abs_length(&mut crate::port::Cells::new(), &mut crate::port::Cells::new(), lstack, ctx, lraw, lt, 0, crate::port::cells_len(lt));
+                    lhkind = 0;
+                    if lsort == ev_number() {
+                        lhkind = 1;
+                        lhv = math_value(lstack);
+                    }
+                    if lsort == ev_length() {
+                        lhkind = 2;
+                        lhv = math_value(lstack);
+                    }
+                }
+            }
+            curlh = ul_normal_guess(font);
+            if lhkind == 1 {
+                curlh = ul_times(font, lhv);
+            }
+            if lhkind == 2 {
+                curlh = lhv;
+            }
+            if first == 1 {
+                rootlh = curlh;
                 first = 0;
             }
             crate::port::bytes_drop(value, 0);
@@ -158,6 +199,8 @@ pub fn gc_normalize(source: &[u8], style: &mut crate::port::Cells, index: &mut c
         crate::port::bytes_push(color, 107);
     }
     ctx_fill(ctx, font, remfont, 0, 0, 0, 0, vw, vh, 0);
+    crate::port::cells_set(ctx, cx_lh(), curlh);
+    crate::port::cells_set(ctx, cx_rlh(), rootlh);
     i = 0;
     let mut copied: i32 = 0;
     while i < crate::port::cells_len(toks) {

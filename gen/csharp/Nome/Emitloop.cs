@@ -162,7 +162,7 @@ public static class Emitloop {
         }
         Paintfill.PfBorders(boxes, nodes, t, rows, lens, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), borders);
         Paintfill.PfSetRules(boxes, kids, borders);
-        Paintfill.PfRadii(boxes, nodes, t, rows, sizes, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), root, vw, vh, radii);
+        Paintfill.PfRadii(boxes, nodes, t, rows, sizes, lens, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), root, vw, vh, radii);
         if (Shadowvalue.SvEnabled(rows) == 1) {
             nome.Port.Cells hidden = nome.Port.NewCells();
             int hb = 0;
@@ -177,8 +177,8 @@ public static class Emitloop {
         Htmlfilter.HlBuild(nodes, attrs, text, vw * 16, vh * 16, faces, fdesc, fspan, assets, radii);
         Formpaint.FpBuild(boxes, kids, nodes, attrs, text, t, rows, radii);
         Formpaint.FpShells(radii, colours, borders, Dlbuild.BgStride(), Dlbuild.BsStride(), Dlbuild.BsSideStride());
-        Paintfill.PfImages(boxes, nodes, t, rows, sizes, imgs, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), root, vw, vh, images);
-        Paintfill.PfLattices(boxes, t, rows, sizes, bgx, bgl, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), root, vw, vh, lattice);
+        Paintfill.PfImages(boxes, nodes, t, rows, sizes, lens, imgs, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), root, vw, vh, images);
+        Paintfill.PfLattices(boxes, t, rows, sizes, lens, bgx, bgl, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), root, vw, vh, lattice);
         Paintfill.PfCanvasFixed(boxes, nodes, t, rows, colours, lattice);
         int ba = Borderimage.BePrefix(lattice);
         while ((ba + Borderimage.BeStride()) < nome.Port.CellsLen(lattice)) {

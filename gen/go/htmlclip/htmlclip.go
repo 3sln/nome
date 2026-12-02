@@ -214,7 +214,7 @@ func hcPositionFour(t []byte, from int32, to int32, context *port.Cells, w int32
 		if a == 1 {
 			basis = h
 		}
-		usedlen.UlBgPositionAxis(t, toks, prog, ops, stack, ctx, contextV[cssvalues.CxFontSize()], contextV[cssvalues.CxRootFontSize()], contextV[cssvalues.CxVw()], contextV[cssvalues.CxVh()], port.CellsAt(group, i+1), port.CellsAt(group, i+2), port.CellsAt(group, i+3), port.CellsAt(group, i+4), port.CellsAt(group, i+5), axis)
+		usedlen.UlBgPositionAxis(t, toks, prog, ops, stack, ctx, contextV[cssvalues.CxFontSize()], contextV[cssvalues.CxRootFontSize()], contextV[cssvalues.CxVw()], contextV[cssvalues.CxVh()], contextV[cssvalues.CxLh()], contextV[cssvalues.CxRlh()], port.CellsAt(group, i+1), port.CellsAt(group, i+2), port.CellsAt(group, i+3), port.CellsAt(group, i+4), port.CellsAt(group, i+5), axis)
 		port.CellsPush(out, background.BgOffset(basis, 0, port.CellsAt(axis, 0), port.CellsAt(axis, 1)*16, port.CellsAt(axis, 2)))
 		a += 1
 	}

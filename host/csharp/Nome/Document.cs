@@ -106,7 +106,7 @@ public sealed class Document {
     // `projectStage` has the loop).
     internal int MeasureContainers(nome.Engine e, nome.Port.Cells frags, nome.Medium m) {
         Used();
-        if (nome.Cq.CqMeasure(cq, Nodes, boxes, frags, utText, utRows, Cfg.RootFontSize,
+        if (nome.Cq.CqMeasure(cq, Nodes, boxes, frags, utText, utRows, utSizes, utLens, Cfg.RootFontSize,
                 m.Inline, m.FirstRoom, vp) == 0) return 0;
         Cascade(e); disp = null; pgen = null; boxBuilt = false;
         return 1;
@@ -1052,7 +1052,7 @@ public sealed class Document {
     public int Images(nome.Engine e, nome.Port.Cells outp) {
         BoxTree(e);
         Used();
-        return nome.Paintfill.PfImages(boxes, Nodes, utText, utRows, utSizes,
+        return nome.Paintfill.PfImages(boxes, Nodes, utText, utRows, utSizes, utLens,
             ImageTable(), nome.Port.NewCells(), nome.Port.NewCells(),
             nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
             nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
@@ -1083,7 +1083,7 @@ public sealed class Document {
         BoxTree(e);
         Used();
         nome.Port.Cells[] lt = LayerTables();
-        return nome.Paintfill.PfLattices(boxes, utText, utRows, utSizes, lt[0], lt[1],
+        return nome.Paintfill.PfLattices(boxes, utText, utRows, utSizes, utLens, lt[0], lt[1],
             nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
             nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
             nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
@@ -1095,7 +1095,7 @@ public sealed class Document {
     public int Radii(nome.Engine e, nome.Port.Cells outp) {
         BoxTree(e);
         Used();
-        return nome.Paintfill.PfRadii(boxes, Nodes, utText, utRows, utSizes,
+        return nome.Paintfill.PfRadii(boxes, Nodes, utText, utRows, utSizes, utLens,
             nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
             nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
             Cfg.RootFontSize, nome.Cssvalues.VpWidth(vp, Cfg.ViewportWidth), nome.Cssvalues.VpHeight(vp, Cfg.ViewportHeight), outp);

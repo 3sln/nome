@@ -1825,8 +1825,8 @@ func (d *Document) Images(e *Engine, out *port.Cells) int32 {
 	leave := e.cfg.execution.Enter()
 	defer leave()
 	d.BoxTree(e)
-	t, r, sz, _ := d.lens()
-	return paintfill.PfImages(d.boxes, d.Nodes, t, r, sz, d.imageTable(),
+	t, r, sz, l := d.lens()
+	return paintfill.PfImages(d.boxes, d.Nodes, t, r, sz, l, d.imageTable(),
 		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
 		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
 		port.NewCells(), d.cfg.RootFontSize, cssvalues.VpWidth(d.vp, d.cfg.ViewportWidth), cssvalues.VpHeight(d.vp, d.cfg.ViewportHeight), out)
@@ -1838,9 +1838,9 @@ func (d *Document) Lattices(e *Engine, out *port.Cells) int32 {
 	leave := e.cfg.execution.Enter()
 	defer leave()
 	d.BoxTree(e)
-	t, r, sz, _ := d.lens()
+	t, r, sz, l := d.lens()
 	bgx, bgl, _ := d.layerTables()
-	return paintfill.PfLattices(d.boxes, t, r, sz, bgx, bgl, port.NewCells(),
+	return paintfill.PfLattices(d.boxes, t, r, sz, l, bgx, bgl, port.NewCells(),
 		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
 		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
 		port.NewCells(), port.NewCells(), d.cfg.RootFontSize,
@@ -1863,8 +1863,8 @@ func (d *Document) Radii(e *Engine, out *port.Cells) int32 {
 	leave := e.cfg.execution.Enter()
 	defer leave()
 	d.BoxTree(e)
-	t, r, sz, _ := d.lens()
-	return paintfill.PfRadii(d.boxes, d.Nodes, t, r, sz, port.NewCells(),
+	t, r, sz, l := d.lens()
+	return paintfill.PfRadii(d.boxes, d.Nodes, t, r, sz, l, port.NewCells(),
 		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
 		port.NewCells(), d.cfg.RootFontSize, cssvalues.VpWidth(d.vp, d.cfg.ViewportWidth), cssvalues.VpHeight(d.vp, d.cfg.ViewportHeight), out)
 }
@@ -3053,8 +3053,8 @@ func (e *Engine) projectStage(d *Document, m Medium) *Projection {
 		return p
 	}
 	for round := int32(0); round < cq.CqRounds(); round++ {
-		t, r, _, _ := d.lens()
-		if cq.CqMeasure(d.cqTable(), d.Nodes, d.boxes, p.frags, t, r,
+		t, r, sz, l := d.lens()
+		if cq.CqMeasure(d.cqTable(), d.Nodes, d.boxes, p.frags, t, r, sz, l,
 			d.cfg.RootFontSize, p.medium.Inline, p.medium.FirstRoom, d.vp) == 0 {
 			break
 		}

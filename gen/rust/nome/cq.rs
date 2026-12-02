@@ -86,7 +86,7 @@ pub(crate) fn cq_edge(frags: &mut crate::port::Cells, at: i32, k: i32) -> i32 {
     }
     return v;
 }
-pub fn cq_measure(mut cq: &mut crate::port::Cells, nodes: &mut crate::port::Cells, boxes: &mut crate::port::Cells, frags: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, mut vp: &mut crate::port::Cells) -> i32 {
+pub fn cq_measure(mut cq: &mut crate::port::Cells, nodes: &mut crate::port::Cells, boxes: &mut crate::port::Cells, frags: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, mut vp: &mut crate::port::Cells) -> i32 {
     // Every query container's type, names and content box from a
     // projection's fragments -- each element's first -- into `cq`.
     // Answers 1 when the table changed, which is when the hosts
@@ -94,6 +94,7 @@ pub fn cq_measure(mut cq: &mut crate::port::Cells, nodes: &mut crate::port::Cell
     // table is copied into `vp` from `ul-cq-base` on (B24), which is
     // where the used lengths read their `cq*` units' containers.
     let nn: i32 = node_count(nodes);
+    let rootel: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let next: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let names: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut any: i32 = 0;
@@ -108,6 +109,10 @@ pub fn cq_measure(mut cq: &mut crate::port::Cells, nodes: &mut crate::port::Cell
         i += 1;
     }
     // THE TYPES AND NAMES FIRST, from the cascade this layout ran on.
+    crate::port::cells_push(rootel, ul_root_el(nodes));
+    // D1441: and each container's `lh` and the root's, from the used
+    // lengths this layout ran on -- a query's `lh` and `rlh`
+    // (css-conditional-5: the container's computed values).
     i = 0;
     while i < nn {
         let kind: i32 = ut_container_type(t, rows, i);
@@ -121,6 +126,8 @@ pub fn cq_measure(mut cq: &mut crate::port::Cells, nodes: &mut crate::port::Cell
             crate::port::cells_set(next, row + 2, -1);
             crate::port::cells_set(next, row + 3, first);
             crate::port::cells_set(next, row + 4, n);
+            crate::port::cells_set(next, row + 6, ul_lh_known(t, rows, lens, sizes, i, root));
+            crate::port::cells_set(next, row + 7, ul_lh_known(t, rows, lens, sizes, crate::port::cells_at(rootel, 0), root));
         }
         i += 1;
     }
@@ -808,6 +815,8 @@ pub(crate) fn cq_one(cq: &mut crate::port::Cells, nodes: &mut crate::port::Cells
             }
             md_container(smed, crate::port::cells_at(cq, zrow + 1), zh, crate::port::cells_at(cq, zrow + 5));
             ctx_fill(sctx, crate::port::cells_at(cq, 0), crate::port::cells_at(cq, 0), 0, 0, 0, 0, crate::port::cells_at(cq, 1), crate::port::cells_at(cq, 2), 0);
+            crate::port::cells_set(sctx, cx_lh(), crate::port::cells_at(cq, zrow + 6));
+            crate::port::cells_set(sctx, cx_rlh(), crate::port::cells_at(cq, zrow + 7));
             sc = zc;
         } else {
             sc = cq_style_container(cq, nodes, el, named, name);
@@ -835,6 +844,8 @@ pub(crate) fn cq_one(cq: &mut crate::port::Cells, nodes: &mut crate::port::Cells
     }
     md_container(medium, crate::port::cells_at(cq, row + 1), h, crate::port::cells_at(cq, row + 5));
     ctx_fill(ctx, crate::port::cells_at(cq, 0), crate::port::cells_at(cq, 0), 0, 0, 0, 0, crate::port::cells_at(cq, 1), crate::port::cells_at(cq, 2), 0);
+    crate::port::cells_set(ctx, cx_lh(), crate::port::cells_at(cq, row + 6));
+    crate::port::cells_set(ctx, cx_rlh(), crate::port::cells_at(cq, row + 7));
     if parse_media(prog, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), b, toks, from, to) == 0 {
         return 0;
     }

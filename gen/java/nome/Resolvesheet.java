@@ -87,6 +87,11 @@ public final class Resolvesheet {
         nome.Port.Cells ctx = nome.Port.newCells();
         Media.mdFill(medium, w, h, dpr);
         Cssvalues.ctxFill(ctx, root, root, 0, 0, 0, 0, w, h, 0);
+        // D1441: a query's `lh` and `rlh` are the initial `line-height`'s,
+        // `normal` at the initial font size (mediaqueries-5 1.3) -- with
+        // no font yet, `ul-normal-guess`.
+        nome.Port.cellsSet(ctx, Cssvalues.cxLh(), Usedlen.ulNormalGuess(root));
+        nome.Port.cellsSet(ctx, Cssvalues.cxRlh(), Usedlen.ulNormalGuess(root));
         Conds.cdMark(applies, rules, b, toks, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), medium, ctx, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells());
         if ((nome.Port.blobLen(mq) > 0) && (Resolveplan.rpMedia(mq, medium, ctx) != 1)) {
             int k = 0;

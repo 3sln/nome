@@ -13,6 +13,7 @@ use crate::nome::settings::*;
 use crate::nome::sheet::*;
 use crate::nome::sheetcache::*;
 use crate::nome::shorthand::*;
+use crate::nome::usedlen::*;
 use crate::nome::values::*;
 use crate::nome::wm::*;
 
@@ -98,6 +99,11 @@ pub(crate) fn rb_applies(mut applies: &mut crate::port::Cells, rules: &mut crate
     let ctx: &mut crate::port::Cells = &mut crate::port::Cells::new();
     md_fill(medium, w, h, dpr);
     ctx_fill(ctx, root, root, 0, 0, 0, 0, w, h, 0);
+    // D1441: a query's `lh` and `rlh` are the initial `line-height`'s,
+    // `normal` at the initial font size (mediaqueries-5 1.3) -- with
+    // no font yet, `ul-normal-guess`.
+    crate::port::cells_set(ctx, cx_lh(), ul_normal_guess(root));
+    crate::port::cells_set(ctx, cx_rlh(), ul_normal_guess(root));
     cd_mark(applies, rules, b, toks, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), medium, ctx, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
     if (crate::port::blob_len(mq) > 0) && (rp_media(mq, medium, ctx) != 1) {
         let mut k: i32 = 0;

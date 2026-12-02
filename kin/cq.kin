@@ -44,7 +44,7 @@
                                 rf-prelude-end rk-at at-is-container rule-count]]
             [nome.media :refer [parse-media matches md-container eval-media
                                 tv-true tv-false]]
-            [nome.cssvalues :refer [ctx-fill]]
+            [nome.cssvalues :refer [ctx-fill cx-lh cx-rlh]]
             [nome.csstokens :refer [ct-ident ct-whitespace ct-comment ct-function
                                     ct-lparen ct-rparen ct-colon]]
             [nome.propname :refer [property-of]]
@@ -52,7 +52,7 @@
             [nome.usedtext :refer [ut-at us-container-name ut-cq-fold ut-cq-word-is
                                    ut-cq-space ut-container-type]]
             [nome.conds :refer [cd-applies]]
-            [nome.usedlen :refer [ul-cq-head ul-cq-stride ul-cq-base]]
+            [nome.usedlen :refer [ul-cq-head ul-cq-stride ul-cq-base ul-lh-known ul-root-el]]
             [kin.lang :refer [defn declarefn return let set while if comment do and or
                               + - * < > <= >= == != quot bit-xor bit-and bit-or]]))
 
@@ -117,7 +117,8 @@
     (return v)))
 
 (defn ^:pub ^I32 cq-measure [^:mut ^Cells cq ^Cells nodes ^Cells boxes
-                             ^Cells frags ^Blob t ^Cells rows ^I32 root
+                             ^Cells frags ^Blob t ^Cells rows ^Cells sizes
+                             ^Cells lens ^I32 root
                              ^I32 vw ^I32 vh ^:mut ^Cells vp]
   (comment "Every query container's type, names and content box from a")
   (comment "projection's fragments -- each element's first -- into `cq`.")
@@ -126,6 +127,7 @@
   (comment "table is copied into `vp` from `ul-cq-base` on (B24), which is")
   (comment "where the used lengths read their `cq*` units' containers.")
   (let [^I32 nn (node-count nodes)
+        ^Cells rootel (new-cells)
         ^Cells next (new-cells)
         ^Cells names (new-cells)
         ^:mut ^I32 any 0
@@ -139,6 +141,10 @@
       (do (cells-push next 0)
           (set i (+ i 1))))
     (comment "THE TYPES AND NAMES FIRST, from the cascade this layout ran on.")
+    (cells-push rootel (ul-root-el nodes))
+    (comment "D1441: and each container's `lh` and the root's, from the used")
+    (comment "lengths this layout ran on -- a query's `lh` and `rlh`")
+    (comment "(css-conditional-5: the container's computed values).")
     (set i 0)
     (while (< i nn)
       (do (let [^I32 kind (ut-container-type t rows i)]
@@ -151,7 +157,9 @@
                 (cells-set next (+ row 1) -1)
                 (cells-set next (+ row 2) -1)
                 (cells-set next (+ row 3) first)
-                (cells-set next (+ row 4) n))))
+                (cells-set next (+ row 4) n)
+                (cells-set next (+ row 6) (ul-lh-known t rows lens sizes i root))
+                (cells-set next (+ row 7) (ul-lh-known t rows lens sizes (cells-at rootel 0) root)))))
           (set i (+ i 1))))
     (comment "THEN EACH CONTAINER'S FIRST FRAGMENT, its content box.")
     (if (== any 1)
@@ -700,6 +708,8 @@
                 (md-container smed (cells-at cq (+ zrow 1)) zh (cells-at cq (+ zrow 5)))
                 (ctx-fill sctx (cells-at cq 0) (cells-at cq 0) 0 0 0 0
                           (cells-at cq 1) (cells-at cq 2) 0)
+                (cells-set sctx (cx-lh) (cells-at cq (+ zrow 6)))
+                (cells-set sctx (cx-rlh) (cells-at cq (+ zrow 7)))
                 (set sc zc)))
             (set sc (cq-style-container cq nodes el named name)))
           (if (< sc 0)
@@ -721,6 +731,8 @@
         (md-container medium (cells-at cq (+ row 1)) h (cells-at cq (+ row 5)))
         (ctx-fill ctx (cells-at cq 0) (cells-at cq 0) 0 0 0 0
                   (cells-at cq 1) (cells-at cq 2) 0)
+        (cells-set ctx (cx-lh) (cells-at cq (+ row 6)))
+        (cells-set ctx (cx-rlh) (cells-at cq (+ row 7)))
         (if (== (parse-media prog (new-cells) (new-cells) b toks from to) 0)
           (return 0))
         (return (matches stack prog medium ctx))))))

@@ -87,6 +87,11 @@ public static class Resolvesheet {
         nome.Port.Cells ctx = nome.Port.NewCells();
         Media.MdFill(medium, w, h, dpr);
         Cssvalues.CtxFill(ctx, root, root, 0, 0, 0, 0, w, h, 0);
+        // D1441: a query's `lh` and `rlh` are the initial `line-height`'s,
+        // `normal` at the initial font size (mediaqueries-5 1.3) -- with
+        // no font yet, `ul-normal-guess`.
+        nome.Port.CellsSet(ctx, Cssvalues.CxLh(), Usedlen.UlNormalGuess(root));
+        nome.Port.CellsSet(ctx, Cssvalues.CxRlh(), Usedlen.UlNormalGuess(root));
         Conds.CdMark(applies, rules, b, toks, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), medium, ctx, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
         if ((nome.Port.BlobLen(mq) > 0) && (Resolveplan.RpMedia(mq, medium, ctx) != 1)) {
             int k = 0;

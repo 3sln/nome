@@ -38,7 +38,8 @@
                                   ul-text-decoration-thickness
                                   ul-shape-margin ul-bg-size-half
                                   ul-bg-position-of ul-radius-half
-                                  ul-unit-ctx ul-normal-lh]]
+                                  ul-unit-ctx ul-normal-lh ul-normal-guess
+                                  ul-lh-of-text]]
             [nome.sizing :refer [sz-auto sz-no-max]]
             [nome.wm :refer [wm-horizontal-tb wm-ltr lg-block-start
                              lg-inline-start lg-inline-end]]
@@ -492,36 +493,36 @@
         ^Cells out (new-cells)
         ^Blob txt (text-blob "30px 20%,cover,10px,auto 15px")]
     (bgsize rows)
-    (assert-eq (ul-bg-size-half txt rows sizes item toks prog ops stack ctx
+    (assert-eq (ul-bg-size-half txt rows sizes (new-cells) item toks prog ops stack ctx
                                 1024 51200 38400 0 0 0 out)
                (bg-length) "layer 0, axis 0: 30px")
     (assert-eq (cells-at out 0) 1920 "is 1920 layout units")
-    (assert-eq (ul-bg-size-half txt rows sizes item toks prog ops stack ctx
+    (assert-eq (ul-bg-size-half txt rows sizes (new-cells) item toks prog ops stack ctx
                                 1024 51200 38400 0 0 1 out)
                (bg-percent) "layer 0, axis 1: 20%")
     (assert-eq (cells-at out 0) 2000
                "is 2000, bg-whole's hundredths, not sz-pct-of-range's 64ths")
-    (assert-eq (ul-bg-size-half txt rows sizes item toks prog ops stack ctx
+    (assert-eq (ul-bg-size-half txt rows sizes (new-cells) item toks prog ops stack ctx
                                 1024 51200 38400 0 1 0 out)
                (bg-cover) "layer 1 is cover, axis 0")
-    (assert-eq (ul-bg-size-half txt rows sizes item toks prog ops stack ctx
+    (assert-eq (ul-bg-size-half txt rows sizes (new-cells) item toks prog ops stack ctx
                                 1024 51200 38400 0 1 1 out)
                (bg-cover) "and axis 1 too -- one keyword sizes both")
-    (assert-eq (ul-bg-size-half txt rows sizes item toks prog ops stack ctx
+    (assert-eq (ul-bg-size-half txt rows sizes (new-cells) item toks prog ops stack ctx
                                 1024 51200 38400 0 2 0 out)
                (bg-length) "layer 2, axis 0: 10px")
     (assert-eq (cells-at out 0) 640 "is 640 layout units")
-    (assert-eq (ul-bg-size-half txt rows sizes item toks prog ops stack ctx
+    (assert-eq (ul-bg-size-half txt rows sizes (new-cells) item toks prog ops stack ctx
                                 1024 51200 38400 0 2 1 out)
                (bg-auto) "a lone value leaves axis 1 auto, not 10px again")
-    (assert-eq (ul-bg-size-half txt rows sizes item toks prog ops stack ctx
+    (assert-eq (ul-bg-size-half txt rows sizes (new-cells) item toks prog ops stack ctx
                                 1024 51200 38400 0 3 0 out)
                (bg-auto) "layer 3, axis 0: the word auto itself")
-    (assert-eq (ul-bg-size-half txt rows sizes item toks prog ops stack ctx
+    (assert-eq (ul-bg-size-half txt rows sizes (new-cells) item toks prog ops stack ctx
                                 1024 51200 38400 0 3 1 out)
                (bg-length) "and axis 1: 15px")
     (assert-eq (cells-at out 0) 960 "is 960 layout units")
-    (assert-eq (ul-bg-size-half txt rows sizes item toks prog ops stack ctx
+    (assert-eq (ul-bg-size-half txt rows sizes (new-cells) item toks prog ops stack ctx
                                 1024 51200 38400 0 4 0 out)
                (bg-length) "layer 4 wraps modulo 4 to layer 0's 30px")
     (assert-eq (cells-at out 0) 1920 "1920 again")))
@@ -559,7 +560,7 @@
         ^Blob txt (text-blob
                    "right,bottom,10px,20px 30%,bottom right,right 10px bottom 20px,bottom center")]
     (bgpos rows)
-    (ul-bg-position-of txt rows sizes item words group toks prog ops stack ctx
+    (ul-bg-position-of txt rows sizes (new-cells) item words group toks prog ops stack ctx
                        1024 51200 38400 0 (us-background-position) 0 out)
     (assert-eq (cells-at out 0) 1 "layer 0, right: x is the far edge")
     (assert-eq (cells-at out 1) 0 "no x length")
@@ -567,50 +568,50 @@
     (assert-eq (cells-at out 3) 0 "y is the near edge")
     (assert-eq (cells-at out 4) 0 "no y length")
     (assert-eq (cells-at out 5) half "y centred, the one-value rule")
-    (ul-bg-position-of txt rows sizes item words group toks prog ops stack ctx
+    (ul-bg-position-of txt rows sizes (new-cells) item words group toks prog ops stack ctx
                        1024 51200 38400 0 (us-background-position) 1 out)
     (assert-eq (cells-at out 0) 0 "layer 1, bottom: x is the near edge")
     (assert-eq (cells-at out 2) half "x centred")
     (assert-eq (cells-at out 3) 1 "y is the far edge")
     (assert-eq (cells-at out 5) 0 "no y percent")
-    (ul-bg-position-of txt rows sizes item words group toks prog ops stack ctx
+    (ul-bg-position-of txt rows sizes (new-cells) item words group toks prog ops stack ctx
                        1024 51200 38400 0 (us-background-position) 2 out)
     (assert-eq (cells-at out 0) 0 "layer 2, a bare 10px: not the far edge")
     (assert-eq (cells-at out 1) 640 "it sizes the horizontal axis")
     (assert-eq (cells-at out 5) half "the vertical stays centred")
-    (ul-bg-position-of txt rows sizes item words group toks prog ops stack ctx
+    (ul-bg-position-of txt rows sizes (new-cells) item words group toks prog ops stack ctx
                        1024 51200 38400 0 (us-background-position) 3 out)
     (assert-eq (cells-at out 1) 1280 "layer 3's first bare value, 20px")
     (assert-eq (cells-at out 5) 3000
                "and its second, 30%, in bg-whole's hundredths")
-    (ul-bg-position-of txt rows sizes item words group toks prog ops stack ctx
+    (ul-bg-position-of txt rows sizes (new-cells) item words group toks prog ops stack ctx
                        1024 51200 38400 0 (us-background-position) 4 out)
     (assert-eq (cells-at out 0) 1
                "layer 4, bottom right, out of order: x is right")
     (assert-eq (cells-at out 3) 1 "y is bottom")
-    (ul-bg-position-of txt rows sizes item words group toks prog ops stack ctx
+    (ul-bg-position-of txt rows sizes (new-cells) item words group toks prog ops stack ctx
                        1024 51200 38400 0 (us-background-position) 5 out)
     (assert-eq (cells-at out 0) 1 "layer 5: right")
     (assert-eq (cells-at out 1) 640 "10px in from it")
     (assert-eq (cells-at out 3) 1 "and bottom")
     (assert-eq (cells-at out 4) 1280 "20px up from it")
-    (ul-bg-position-of txt rows sizes item words group toks prog ops stack ctx
+    (ul-bg-position-of txt rows sizes (new-cells) item words group toks prog ops stack ctx
                        1024 51200 38400 0 (us-background-position) 6 out)
     (assert-eq (cells-at out 0) 0
                "layer 6, bottom center, swapped: x is center, not far")
     (assert-eq (cells-at out 2) half "x centred")
     (assert-eq (cells-at out 3) 1 "y is bottom, the far edge")
     (assert-eq (cells-at out 5) 0 "not centred")
-    (ul-bg-position-of txt rows sizes item words group toks prog ops stack ctx
+    (ul-bg-position-of txt rows sizes (new-cells) item words group toks prog ops stack ctx
                        1024 51200 38400 0 (us-background-position) 7 out)
     (assert-eq (cells-at out 0) 1 "layer 7 wraps modulo 7 back to layer 0")
-    (ul-bg-position-of txt rows sizes item words group toks prog ops stack ctx
+    (ul-bg-position-of txt rows sizes (new-cells) item words group toks prog ops stack ctx
                        1024 51200 38400 -1 (us-background-position) 0 out)
     (assert-eq (cells-at out 0) 0
                "no node is the initial value, 0% 0%, not centre")
     (assert-eq (cells-at out 2) 0 "not a centred x")
     (assert-eq (cells-at out 5) 0 "nor a centred y")
-    (ul-bg-position-of txt rows sizes item words group toks prog ops stack ctx
+    (ul-bg-position-of txt rows sizes (new-cells) item words group toks prog ops stack ctx
                        1024 51200 38400 1 (us-background-position) 0 out)
     (assert-eq (cells-at out 2) 0 "past the rows is the initial value too")))
 
@@ -711,3 +712,17 @@
     (assert-eq (ul-normal-lh um 1 2048) 2048 "at the em square, the font units")
     (assert-eq (ul-normal-lh um 0 2048) 0 "no ascent nor descent is nought")
     (assert-eq (ul-normal-lh um 2 2048) 0 "no row is nought")))
+
+(deftest test-lh-of-text
+  (comment "D1441: a `line-height` text's length with no records: a number")
+  (comment "times the font size, a percentage of it, `lh` the parent's,")
+  (comment "`rlh` the root's; `normal` -1; and `normal` guessed at 1.2 em.")
+  (let [^Cells toks (new-cells) ^Cells prog (new-cells) ^Cells ops (new-cells)
+        ^Cells stack (new-cells) ^Cells ctx (new-cells)]
+    (assert-eq (ul-normal-guess 1024) 1229 "1.2 x 16px, rounded")
+    (assert-eq (ul-lh-of-text (text-blob "1.5") toks prog ops stack ctx 0 3 1024 1024 0 0 51200 38400) 1536 "a number times the font size")
+    (assert-eq (ul-lh-of-text (text-blob "150%") toks prog ops stack ctx 0 4 1024 1024 0 0 51200 38400) 1536 "a percentage of it")
+    (assert-eq (ul-lh-of-text (text-blob "20px") toks prog ops stack ctx 0 4 1024 1024 0 0 51200 38400) 1280 "a length")
+    (assert-eq (ul-lh-of-text (text-blob "2lh") toks prog ops stack ctx 0 3 1024 1024 960 0 51200 38400) 1920 "lh is the parent's")
+    (assert-eq (ul-lh-of-text (text-blob "1rlh") toks prog ops stack ctx 0 4 1024 1024 960 640 51200 38400) 640 "rlh the root's")
+    (assert-eq (ul-lh-of-text (text-blob "normal") toks prog ops stack ctx 0 6 1024 1024 0 0 51200 38400) -1 "normal is the caller's")))

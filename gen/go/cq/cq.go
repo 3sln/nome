@@ -101,7 +101,7 @@ func cqEdge(frags *port.Cells, at int32, k int32) int32 {
 	return v
 }
 
-func CqMeasure(cq *port.Cells, nodes *port.Cells, boxes *port.Cells, frags *port.Cells, t []byte, rows *port.Cells, root int32, vw int32, vh int32, vp *port.Cells) int32 {
+func CqMeasure(cq *port.Cells, nodes *port.Cells, boxes *port.Cells, frags *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, root int32, vw int32, vh int32, vp *port.Cells) int32 {
 	fragsV := frags.V
 	// Every query container's type, names and content box from a
 	// projection's fragments -- each element's first -- into `cq`.
@@ -110,6 +110,7 @@ func CqMeasure(cq *port.Cells, nodes *port.Cells, boxes *port.Cells, frags *port
 	// table is copied into `vp` from `ul-cq-base` on (B24), which is
 	// where the used lengths read their `cq*` units' containers.
 	var nn int32 = dom.NodeCount(nodes)
+	var rootel *port.Cells = port.NewCells()
 	var next *port.Cells = port.NewCells()
 	var names *port.Cells = port.NewCells()
 	var any int32 = 0
@@ -124,6 +125,10 @@ func CqMeasure(cq *port.Cells, nodes *port.Cells, boxes *port.Cells, frags *port
 		i += 1
 	}
 	// THE TYPES AND NAMES FIRST, from the cascade this layout ran on.
+	port.CellsPush(rootel, usedlen.UlRootEl(nodes))
+	// D1441: and each container's `lh` and the root's, from the used
+	// lengths this layout ran on -- a query's `lh` and `rlh`
+	// (css-conditional-5: the container's computed values).
 	i = 0
 	for i < nn {
 		var kind int32 = usedtext.UtContainerType(t, rows, i)
@@ -137,6 +142,8 @@ func CqMeasure(cq *port.Cells, nodes *port.Cells, boxes *port.Cells, frags *port
 			port.CellsSet(next, row+2, -1)
 			port.CellsSet(next, row+3, first)
 			port.CellsSet(next, row+4, n)
+			port.CellsSet(next, row+6, usedlen.UlLhKnown(t, rows, lens, sizes, i, root))
+			port.CellsSet(next, row+7, usedlen.UlLhKnown(t, rows, lens, sizes, port.CellsAt(rootel, 0), root))
 		}
 		i += 1
 	}
@@ -858,6 +865,8 @@ func cqOne(cq *port.Cells, nodes *port.Cells, rules *port.Cells, b []byte, toks 
 			}
 			media.MdContainer(smed, port.CellsAt(cq, zrow+1), zh, port.CellsAt(cq, zrow+5))
 			cssvalues.CtxFill(sctx, port.CellsAt(cq, 0), port.CellsAt(cq, 0), 0, 0, 0, 0, port.CellsAt(cq, 1), port.CellsAt(cq, 2), 0)
+			port.CellsSet(sctx, cssvalues.CxLh(), port.CellsAt(cq, zrow+6))
+			port.CellsSet(sctx, cssvalues.CxRlh(), port.CellsAt(cq, zrow+7))
 			sc = zc
 		} else {
 			sc = cqStyleContainer(cq, nodes, el, named, name)
@@ -885,6 +894,8 @@ func cqOne(cq *port.Cells, nodes *port.Cells, rules *port.Cells, b []byte, toks 
 	}
 	media.MdContainer(medium, port.CellsAt(cq, row+1), h, port.CellsAt(cq, row+5))
 	cssvalues.CtxFill(ctx, port.CellsAt(cq, 0), port.CellsAt(cq, 0), 0, 0, 0, 0, port.CellsAt(cq, 1), port.CellsAt(cq, 2), 0)
+	port.CellsSet(ctx, cssvalues.CxLh(), port.CellsAt(cq, row+6))
+	port.CellsSet(ctx, cssvalues.CxRlh(), port.CellsAt(cq, row+7))
 	if media.ParseMedia(prog, port.NewCells(), port.NewCells(), b, toks, from, to) == 0 {
 		return 0
 	}

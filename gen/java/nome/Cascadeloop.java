@@ -677,6 +677,29 @@ public final class Cascadeloop {
         Csstokens.cssTokenize(toks, nome.Port.bytesBlob(out));
         return 1;
     }
+    public static int cwPageLh(nome.Port.Cells cand, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, int font, int plh, int pnormal, int vw, int vh) {
+        // The page context's `lh` from its candidates `cand`: its winning
+        // `line-height` evaluated with `plh` (the root's) as `lh` and
+        // `rlh`, `pnormal` where that is `normal`, `plh` where none won.
+        nome.Port.Bytes v = nome.Port.newBytes();
+        nome.Port.Cells toks = nome.Port.newCells();
+        if (cwPageValue(cand, cdt, cdx, cdb, Props.propLineHeight(), v, toks) == 0) {
+            return plh;
+        }
+        int got = Usedlen.ulLhOfText(nome.Port.bytesBlob(v), toks, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), 0, nome.Port.bytesLen(v), font, font, plh, plh, vw, vh);
+        if (got < 0) {
+            return pnormal;
+        }
+        return got;
+    }
+    public static int cwPageLhCtx(nome.Port.Cells ctx, nome.Port.Cells cand, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, int font, int vw, int vh) {
+        // A filled context's `lh` and `rlh` for a page-context value read
+        // before the used lengths: the root's `normal` guessed.
+        int guess = Usedlen.ulNormalGuess(font);
+        nome.Port.cellsSet(ctx, Cssvalues.cxLh(), cwPageLh(cand, cdt, cdx, cdb, font, guess, guess, vw, vh));
+        nome.Port.cellsSet(ctx, Cssvalues.cxRlh(), guess);
+        return 0;
+    }
     public static int cwPageMargin(nome.Port.Cells cand, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, int prop, int basis, int font, int vw, int vh) {
         // A page margin as `pcx-used` makes it, its percentage of its own
         // axis (css-page-3 3), `em` the root's; 0 when nothing won.
@@ -687,6 +710,7 @@ public final class Cascadeloop {
             return 0;
         }
         Cssvalues.ctxFill(ctx, font, font, 0, 0, 0, 0, vw, vh, 0);
+        cwPageLhCtx(ctx, cand, cdt, cdx, cdb, font, vw, vh);
         nome.Port.cellsSet(ctx, Cssvalues.cxBasis(), basis);
         nome.Port.cellsSet(ctx, Cssvalues.cxBasisOk(), 1);
         int n = nome.Port.cellsLen(toks);
@@ -784,6 +808,7 @@ public final class Cascadeloop {
                 }
             } else if (nome.Port.cellsLen(toks) > 0) {
                 Cssvalues.ctxFill(ctx, font, font, 0, 0, 0, 0, vw, vh, 0);
+                cwPageLhCtx(ctx, cand, cdt, cdx, cdb, font, vw, vh);
                 int used = Pagectx.pcxUsed(nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), ctx, nome.Port.bytesBlob(v), toks, 0, nome.Port.cellsLen(toks), -1);
                 if (used >= 0) {
                     width = used;
@@ -851,6 +876,7 @@ public final class Cascadeloop {
             if (cwPageValue(cand, cdt, cdx, cdb, -1, v, toks) == 1) {
                 int nt = nome.Port.cellsLen(toks);
                 Cssvalues.ctxFill(ctx, font, font, 0, 0, 0, 0, vw, vh, 0);
+                cwPageLhCtx(ctx, cand, cdt, cdx, cdb, font, vw, vh);
                 kind = Pagectx.pcxSize(size, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), ctx, nome.Port.bytesBlob(v), toks, 0, nt);
             }
             // THE MEDIUM'S BOX AS IT SITS (B9): a vertical medium's

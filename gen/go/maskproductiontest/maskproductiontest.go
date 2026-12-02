@@ -157,7 +157,7 @@ func TestHtmlMasksIntrinsicLessGradientRemainsADrawableImage(t *testing.T) {
 	port.CellsPush(meta, 0)
 	imagemeta.ImClose(cimg, imagemeta.ImCssMagic(), meta)
 	paintfill.PfLayerTables(nodes, source, rows, cimg, bgx, bgl, bgn)
-	paintfill.PfLattices(boxes, source, rows, port.NewCells(), bgx, bgl, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 1024, 12800, 7680, out)
+	paintfill.PfLattices(boxes, source, rows, port.NewCells(), port.NewCells(), bgx, bgl, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 1024, 12800, 7680, out)
 	var at int32 = maskvalue.MvLattice(out)
 	port.AssertEq(t, port.CellsAt(out, at+1), 0, "resource survives even without natural width or ratio")
 	port.AssertEq(t, port.CellsAt(out, at+2), -1, "absent natural width remains absent")

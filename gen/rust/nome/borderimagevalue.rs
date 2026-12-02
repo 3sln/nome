@@ -38,7 +38,7 @@ pub(crate) fn be_repeat(t: &[u8], from: i32, to: i32) -> i32 {
     }
     return 0;
 }
-pub fn be_values(t: &[u8], from: i32, to: i32, mode: i32, em: i32, root: i32, vw: i32, vh: i32, mut out: &mut crate::port::Cells) -> i32 {
+pub fn be_values(t: &[u8], from: i32, to: i32, mode: i32, em: i32, root: i32, vw: i32, vh: i32, lh: i32, rlh: i32, mut out: &mut crate::port::Cells) -> i32 {
     let words: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut at: i32 = from;
     let mut fill: i32 = 0;
@@ -62,6 +62,8 @@ pub fn be_values(t: &[u8], from: i32, to: i32, mode: i32, em: i32, root: i32, vw
             } else {
                 css_tokenize_range(toks, t, start, end);
                 ctx_fill(ctx, em, root, 0, 0, 0, 0, vw, vh, 0);
+                crate::port::cells_set(ctx, cx_lh(), lh);
+                crate::port::cells_set(ctx, cx_rlh(), rlh);
                 let sort: i32 = abs_length(prog, ops, stack, ctx, t, toks, 0, crate::port::cells_len(toks));
                 if ((sort == ev_number()) || (sort == ev_length())) || (sort == ev_percent()) {
                     value = math_value(stack);
@@ -133,7 +135,7 @@ pub fn be_values(t: &[u8], from: i32, to: i32, mode: i32, em: i32, root: i32, vw
     }
     return fill;
 }
-pub(crate) fn be_read_from(t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, el: i32, r#box: i32, id: i32, nw: i32, nh: i32, rw: i32, rh: i32, root: i32, vw: i32, vh: i32, mask: i32, slice_slot: i32, width_slot: i32, outset_slot: i32, repeat_slot: i32, mut out: &mut crate::port::Cells) -> i32 {
+pub(crate) fn be_read_from(t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, el: i32, r#box: i32, id: i32, nw: i32, nh: i32, rw: i32, rh: i32, root: i32, vw: i32, vh: i32, mask: i32, slice_slot: i32, width_slot: i32, outset_slot: i32, repeat_slot: i32, mut out: &mut crate::port::Cells) -> i32 {
     let slices: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let widths: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let outsets: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -141,8 +143,10 @@ pub(crate) fn be_read_from(t: &[u8], rows: &mut crate::port::Cells, sizes: &mut 
     let st: i32 = ut_to(t, rows, el, slice_slot);
     let wf: i32 = ut_from(t, rows, el, width_slot);
     let wt: i32 = ut_to(t, rows, el, width_slot);
-    let emw: i32 = ul_font_size(sizes, ut_writer(rows, el, width_slot), root);
-    let emo: i32 = ul_font_size(sizes, ut_writer(rows, el, outset_slot), root);
+    let ww: i32 = ut_writer(rows, el, width_slot);
+    let wo: i32 = ut_writer(rows, el, outset_slot);
+    let emw: i32 = ul_font_size(sizes, ww, root);
+    let emo: i32 = ul_font_size(sizes, wo, root);
     let rf: i32 = ut_from(t, rows, el, repeat_slot);
     let rt: i32 = ut_to(t, rows, el, repeat_slot);
     let mut fill: i32 = 0;
@@ -155,7 +159,7 @@ pub(crate) fn be_read_from(t: &[u8], rows: &mut crate::port::Cells, sizes: &mut 
             si += 1;
         }
     } else {
-        fill = be_values(t, sf, st, 0, root, root, vw, vh, slices);
+        fill = be_values(t, sf, st, 0, root, root, vw, vh, 0, 0, slices);
     }
     if mask == 1 {
         if fill == 0 {
@@ -173,9 +177,9 @@ pub(crate) fn be_read_from(t: &[u8], rows: &mut crate::port::Cells, sizes: &mut 
             wi += 1;
         }
     } else {
-        be_values(t, wf, wt, 1, emw, root, vw, vh, widths);
+        be_values(t, wf, wt, 1, emw, root, vw, vh, ul_lh_at(lens, ww), ul_rlh_at(lens, ww), widths);
     }
-    be_values(t, ut_from(t, rows, el, outset_slot), ut_to(t, rows, el, outset_slot), 2, emo, root, vw, vh, outsets);
+    be_values(t, ut_from(t, rows, el, outset_slot), ut_to(t, rows, el, outset_slot), 2, emo, root, vw, vh, ul_lh_at(lens, wo), ul_rlh_at(lens, wo), outsets);
     if rf >= 0 {
         let e: i32 = be_end(t, rf, rt);
         let second: i32 = kw_trim_left(t, e, rt);
@@ -212,9 +216,9 @@ pub(crate) fn be_read_from(t: &[u8], rows: &mut crate::port::Cells, sizes: &mut 
     }
     return 0;
 }
-pub fn be_read(t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, el: i32, r#box: i32, id: i32, nw: i32, nh: i32, rw: i32, rh: i32, root: i32, vw: i32, vh: i32, mut out: &mut crate::port::Cells) -> i32 {
-    return be_read_from(t, rows, sizes, el, r#box, id, nw, nh, rw, rh, root, vw, vh, 0, us_border_image_slice(), us_border_image_width(), us_border_image_outset(), us_border_image_repeat(), out);
+pub fn be_read(t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, el: i32, r#box: i32, id: i32, nw: i32, nh: i32, rw: i32, rh: i32, root: i32, vw: i32, vh: i32, mut out: &mut crate::port::Cells) -> i32 {
+    return be_read_from(t, rows, sizes, lens, el, r#box, id, nw, nh, rw, rh, root, vw, vh, 0, us_border_image_slice(), us_border_image_width(), us_border_image_outset(), us_border_image_repeat(), out);
 }
-pub fn be_read_mask(t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, el: i32, r#box: i32, id: i32, nw: i32, nh: i32, rw: i32, rh: i32, root: i32, vw: i32, vh: i32, mut out: &mut crate::port::Cells) -> i32 {
-    return be_read_from(t, rows, sizes, el, r#box, id, nw, nh, rw, rh, root, vw, vh, 1, us_mask_border_slice(), us_mask_border_width(), us_mask_border_outset(), us_mask_border_repeat(), out);
+pub fn be_read_mask(t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, el: i32, r#box: i32, id: i32, nw: i32, nh: i32, rw: i32, rh: i32, root: i32, vw: i32, vh: i32, mut out: &mut crate::port::Cells) -> i32 {
+    return be_read_from(t, rows, sizes, lens, el, r#box, id, nw, nh, rw, rh, root, vw, vh, 1, us_mask_border_slice(), us_mask_border_width(), us_mask_border_outset(), us_mask_border_repeat(), out);
 }

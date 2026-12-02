@@ -13,6 +13,7 @@ import (
 	"nome/port"
 	"nome/props"
 	"nome/substitute"
+	"nome/usedlen"
 )
 
 func gcCopy(b []byte, from int32, to int32, out *port.Bytes) int32 {
@@ -83,6 +84,10 @@ func GcNormalize(source []byte, style *port.Cells, index *port.Cells, nodes *por
 	var parent int32 = el
 	var i int32 = 0
 	var first int32 = 1
+	var lhkind int32 = 0
+	var lhv int32 = 0
+	var curlh int32 = usedlen.UlNormalGuess(root)
+	var rootlh int32 = usedlen.UlNormalGuess(root)
 	csstokens.CssTokenize(toks, source)
 	if gradientname.CgFind(source, toks, port.CellsLen(toks)) < 0 {
 		gcCopy(source, 0, port.BlobLen(source), out)
@@ -110,6 +115,8 @@ func GcNormalize(source []byte, style *port.Cells, index *port.Cells, nodes *por
 					} else {
 						var stack *port.Cells = port.NewCells()
 						cssvalues.CtxFill(ctx, font, remfont, 0, 0, 0, 0, vw, vh, 0)
+						port.CellsSet(ctx, cssvalues.CxLh(), curlh)
+						port.CellsSet(ctx, cssvalues.CxRlh(), rootlh)
 						if cssvalues.AbsLength(port.NewCells(), port.NewCells(), stack, ctx, raw, ft, 0, port.CellsLen(ft)) == cssvalues.EvLength() {
 							font = cssvalues.MathValue(stack)
 						}
@@ -118,6 +125,40 @@ func GcNormalize(source []byte, style *port.Cells, index *port.Cells, nodes *por
 			}
 			if first == 1 {
 				remfont = font
+			}
+			port.BytesDrop(value, 0)
+			if substitute.SuValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, node, props.PropLineHeight(), 0, value, info) == 1 {
+				if port.CellsAt(info, 0) == node {
+					var lraw []byte = port.BytesBlob(value)
+					var lt *port.Cells = port.NewCells()
+					var lstack *port.Cells = port.NewCells()
+					csstokens.CssTokenize(lt, lraw)
+					cssvalues.CtxFill(ctx, font, remfont, 0, 0, 0, 0, vw, vh, 0)
+					port.CellsSet(ctx, cssvalues.CxLh(), curlh)
+					port.CellsSet(ctx, cssvalues.CxRlh(), rootlh)
+					port.CellsSet(ctx, cssvalues.CxBasis(), font)
+					port.CellsSet(ctx, cssvalues.CxBasisOk(), 1)
+					var lsort int32 = cssvalues.AbsLength(port.NewCells(), port.NewCells(), lstack, ctx, lraw, lt, 0, port.CellsLen(lt))
+					lhkind = 0
+					if lsort == cssvalues.EvNumber() {
+						lhkind = 1
+						lhv = cssvalues.MathValue(lstack)
+					}
+					if lsort == cssvalues.EvLength() {
+						lhkind = 2
+						lhv = cssvalues.MathValue(lstack)
+					}
+				}
+			}
+			curlh = usedlen.UlNormalGuess(font)
+			if lhkind == 1 {
+				curlh = usedlen.UlTimes(font, lhv)
+			}
+			if lhkind == 2 {
+				curlh = lhv
+			}
+			if first == 1 {
+				rootlh = curlh
 				first = 0
 			}
 			port.BytesDrop(value, 0)
@@ -167,6 +208,8 @@ func GcNormalize(source []byte, style *port.Cells, index *port.Cells, nodes *por
 		port.BytesPush(color, 107)
 	}
 	cssvalues.CtxFill(ctx, font, remfont, 0, 0, 0, 0, vw, vh, 0)
+	port.CellsSet(ctx, cssvalues.CxLh(), curlh)
+	port.CellsSet(ctx, cssvalues.CxRlh(), rootlh)
 	i = 0
 	var copied int32 = 0
 	for i < port.CellsLen(toks) {

@@ -10,13 +10,13 @@
  (cells-push data 0) (cells-push data 3)
  (cells-push data 3840) (cells-push data 3840) (cells-push data 3840) (cells-push data 3840)
  (cells-push data 0) (cells-push data fill) (cells-push data rx) (cells-push data ry)
- (be-values (text-blob "20") 0 2 0 1024 1024 0 0 data)
- (be-values (text-blob "1") 0 1 1 1024 1024 0 0 data)
- (be-values (text-blob "0") 0 1 2 1024 1024 0 0 data)
+ (be-values (text-blob "20") 0 2 0 1024 1024 0 0 0 0 data)
+ (be-values (text-blob "1") 0 1 1 1024 1024 0 0 0 0 data)
+ (be-values (text-blob "0") 0 1 2 1024 1024 0 0 0 0 data)
  (let [^:mut ^I32 i 0] (while (< i 4) (do (cells-push data 640) (set i (+ i 1))))) (return 0))
 (deftest test-border-image-four-value-expansion-and-fill
  (let [^Cells data (new-cells)]
-  (assert-eq (be-values (text-blob "fill 10 20% 30") 0 14 0 1024 1024 0 0 data) 1 "fill may precede the cuts")
+  (assert-eq (be-values (text-blob "fill 10 20% 30") 0 14 0 1024 1024 0 0 0 0 data) 1 "fill may precede the cuts")
   (assert-eq (cells-len data) 12 "four triples")
   (assert-eq (cells-at data 1) 640 "top number in image pixels")
   (assert-eq (cells-at data 3) 2 "right percentage")
@@ -24,21 +24,28 @@
   (assert-eq (cells-at data 10) 1280 "missing left copies right")))
 (deftest test-border-image-cuts-clamp-individually-not-as-a-pair
  (let [^Cells data (new-cells)]
-  (be-values (text-blob "80% 200") 0 7 0 1024 1024 0 0 data)
+  (be-values (text-blob "80% 200") 0 7 0 1024 1024 0 0 0 0 data)
   (assert-eq (be-slice data 0 6400) 5120 "eighty percent of source height")
   (assert-eq (be-slice data 3 6400) 6400 "200 image pixels clamp to 100")
   (assert-eq (be-slice data 9 6400) 6400 "overlapping opposite cuts do not shrink")))
 (deftest test-border-image-length-percentage-width-retains-both-terms
  (let [^Cells data (new-cells)]
-  (be-values (text-blob "calc(25% + 2px)") 0 15 1 1024 1024 0 0 data)
+  (be-values (text-blob "calc(25% + 2px)") 0 15 1 1024 1024 0 0 0 0 data)
   (assert-eq (be-used data 0 6400 640 0) 1728 "25px + 2px from 100px area")
   (assert-eq (be-used data 0 12800 640 0) 3328 "percentage uses border image area")))
 (deftest test-border-image-number-length-and-auto-have-distinct-bases
  (let [^Cells data (new-cells)]
-  (be-values (text-blob "2 3px auto") 0 10 1 1024 1024 0 0 data)
+  (be-values (text-blob "2 3px auto") 0 10 1 1024 1024 0 0 0 0 data)
   (assert-eq (be-used data 0 6400 320 1280) 640 "number multiplies computed border")
   (assert-eq (be-used data 3 6400 320 1280) 192 "length independent of border")
   (assert-eq (be-used data 6 6400 320 1280) 1280 "auto uses intrinsic slice")))
+(deftest test-border-image-lh-and-rlh-are-the-callers
+ ;; D1441: an outset of `1lh 2rlh` against lh 20px and rlh 10px.
+ (let [^Cells data (new-cells)]
+  (be-values (text-blob "1lh 2rlh") 0 8 2 1024 1024 0 0 1280 640 data)
+  (assert-eq (cells-at data 0) 1 "a length")
+  (assert-eq (cells-at data 1) 1280 "1lh is 20px")
+  (assert-eq (cells-at data 4) 1280 "2rlh is 20px")))
 (deftest test-border-image-repeat-centers-one-tile
  (let [^Cells axis (new-cells)]
   (be-axis 6400 1920 1 axis)
@@ -108,11 +115,11 @@
 
 (deftest test-border-image-large-source-numbers-convert-before-narrowing
  (let [^Cells data (new-cells)]
-  (be-values (text-blob "3000") 0 4 0 1024 1024 0 0 data)
+  (be-values (text-blob "3000") 0 4 0 1024 1024 0 0 0 0 data)
   (assert-eq (be-slice data 0 320000) 192000 "3000 source pixels retain their full value in a 5000px image")))
 (deftest test-border-image-large-numeric-multipliers-stay-wide
  (let [^Cells data (new-cells)]
-  (be-values (text-blob "3000") 0 4 1 1024 1024 0 0 data)
+  (be-values (text-blob "3000") 0 4 1 1024 1024 0 0 0 0 data)
   (assert-eq (be-used data 0 6400 1 0) 3000 "3000 times a 1/64px border")
   (assert-eq (be-used data 0 6400 1200000000 0) 1200000000 "large products saturate without overflow")
   (assert-eq (be-used data 0 6400 0 0) 0 "any multiple of a none border remains zero")))

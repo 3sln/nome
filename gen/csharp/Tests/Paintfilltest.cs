@@ -272,7 +272,7 @@ public static class Paintfilltest {
         nome.Port.Cells rout = nome.Port.NewCells();
         nome.Port.Cells @out = nome.Port.NewCells();
         Fixture(nodes, rows, boxes);
-        nome.Port.AssertEq(Paintfill.PfRadii(boxes, nodes, txt, rows, sizes, toks, prog, ops, stack, ctx, rout, 1024, 51200, 38400, @out), 4, "four boxes");
+        nome.Port.AssertEq(Paintfill.PfRadii(boxes, nodes, txt, rows, sizes, nome.Port.NewCells(), toks, prog, ops, stack, ctx, rout, 1024, 51200, 38400, @out), 4, "four boxes");
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), Radius.RdLength(), "box 0's top-left is a length");
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 1), 640, "of 10px");
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 3), 640, "and a circle's, both halves");
@@ -367,7 +367,7 @@ public static class Paintfilltest {
         nome.Port.Cells @out = nome.Port.NewCells();
         Fixture(nodes, rows, boxes);
         Images(imgs, 1);
-        nome.Port.AssertEq(Paintfill.PfImages(boxes, nodes, txt, rows, sizes, imgs, item, words, group, toks, prog, ops, stack, ctx, pos, 1024, 51200, 38400, @out), 4, "four boxes");
+        nome.Port.AssertEq(Paintfill.PfImages(boxes, nodes, txt, rows, sizes, nome.Port.NewCells(), imgs, item, words, group, toks, prog, ops, stack, ctx, pos, 1024, 51200, 38400, @out), 4, "four boxes");
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 0, "box 0's picture is image 0");
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 1), 640, "10px wide");
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 2), 1280, "and 20px high");
@@ -423,7 +423,7 @@ public static class Paintfilltest {
         nome.Port.CellsPush(bgl, 3);
         nome.Port.CellsPush(bgl, 7);
         nome.Port.CellsPush(bgl, 7);
-        nome.Port.AssertEq(Paintfill.PfLattices(boxes, txt, rows, sizes, bgx, bgl, item, words, group, toks, prog, ops, stack, ctx, szout, pos, under, 1024, 51200, 38400, @out), 4, "four boxes");
+        nome.Port.AssertEq(Paintfill.PfLattices(boxes, txt, rows, sizes, nome.Port.NewCells(), bgx, bgl, item, words, group, toks, prog, ops, stack, ctx, szout, pos, under, 1024, 51200, 38400, @out), 4, "four boxes");
         nome.Port.AssertEq(nome.Port.CellsLen(@out), 120, "four box rows and two layers under");
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 0, "box 0's top layer is layer id 0");
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 1), 640, "10px wide");

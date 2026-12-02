@@ -55,7 +55,7 @@
                                    us-background-image]]
             [nome.usedlen :refer [ul-alpha ul-line-width ul-line-width-styled ul-box-edge
                                   ul-padding ul-border-width
-                                  ul-column-rule-width ul-radius-half
+                                  ul-column-rule-width ul-radius-half-lh
                                   ul-bg-size-half ul-bg-position-of]]
             [nome.kwtable :refer [kwt-visibility kwt-positioned kwt-float-side
                                   kwt-object-fit kw-space]]
@@ -516,7 +516,7 @@
   (return (us-border-bottom-left-radius)))
 
 (defn ^:pub ^I32 pf-radii [^Cells boxes ^Cells nodes ^Blob t ^Cells rows
-                           ^Cells sizes ^:mut ^Cells toks ^:mut ^Cells prog
+                           ^Cells sizes ^Cells lens ^:mut ^Cells toks ^:mut ^Cells prog
                            ^:mut ^Cells ops ^:mut ^Cells stack
                            ^:mut ^Cells ctx ^:mut ^Cells rout ^I32 root
                            ^I32 vw ^I32 vh ^:mut ^Cells out]
@@ -538,7 +538,7 @@
             (while (< corner 4)
               (do (let [^:mut ^I32 k 0]
                     (while (< k 2)
-                      (do (let [^I32 kind (ul-radius-half t rows sizes toks
+                      (do (let [^I32 kind (ul-radius-half-lh t rows sizes lens toks
                                                           prog ops stack ctx
                                                           root vw vh el
                                                           (pf-radius-slot
@@ -1030,7 +1030,7 @@
     (return (of-fill))))
 
 (defn ^:pub ^I32 pf-images [^Cells boxes ^Cells nodes ^Blob t ^Cells rows
-                            ^Cells sizes ^Cells imgs ^:mut ^Cells item
+                            ^Cells sizes ^Cells lens ^Cells imgs ^:mut ^Cells item
                             ^:mut ^Cells words ^:mut ^Cells group
                             ^:mut ^Cells toks ^:mut ^Cells prog
                             ^:mut ^Cells ops ^:mut ^Cells stack
@@ -1065,7 +1065,7 @@
                       (set c (+ c 1)))))
               (let [^I32 nw (pf-natural imgs el 0)
                     ^I32 nh (pf-natural imgs el 1)]
-                (ul-bg-position-of t rows sizes item words group toks prog ops
+                (ul-bg-position-of t rows sizes lens item words group toks prog ops
                                    stack ctx root vw vh el
                                    (us-object-position) 0 pos)
                 (cells-push out next)
@@ -1082,7 +1082,7 @@
           (set b (+ b 1))))
     (return n)))
 
-(defn ^I32 pf-lattices-base [^Cells boxes ^Blob t ^Cells rows ^Cells sizes
+(defn ^I32 pf-lattices-base [^Cells boxes ^Blob t ^Cells rows ^Cells sizes ^Cells lens
                               ^Cells bgx ^Cells bgl ^:mut ^Cells item
                               ^:mut ^Cells words ^:mut ^Cells group
                               ^:mut ^Cells toks ^:mut ^Cells prog
@@ -1128,11 +1128,11 @@
                             ^I32 nh (pf-bg-natural bgl (+ start j) 1)
                             ^I32 rw (pf-bg-natural bgl (+ start j) 2)
                             ^I32 rh (pf-bg-natural bgl (+ start j) 3)
-                            ^I32 kx (ul-bg-size-half t rows sizes item toks prog
+                            ^I32 kx (ul-bg-size-half t rows sizes lens item toks prog
                                                      ops stack ctx root vw vh
                                                      el k 0 szout)
                             ^I32 vx (cells-at szout 0)
-                            ^I32 ky (ul-bg-size-half t rows sizes item toks prog
+                            ^I32 ky (ul-bg-size-half t rows sizes lens item toks prog
                                                      ops stack ctx root vw vh
                                                      el k 1 szout)
                             ^I32 vy (cells-at szout 0)
@@ -1140,7 +1140,7 @@
                             ^I32 ry (ut-bg-repeat-half t rows item el k 1)
                             ^I32 u (quot (cells-len under) (bi-stride))
                             ^:mut ^I32 link 0]
-                        (ul-bg-position-of t rows sizes item words group toks
+                        (ul-bg-position-of t rows sizes lens item words group toks
                                            prog ops stack ctx root vw vh el
                                            (us-background-position) k pos)
                         (if (< (+ j 1) cnt)
@@ -1185,9 +1185,9 @@
                       (set j (+ j 1)))))))
             (if (>= border-row 0)
               (do (if (== mask 1)
-                    (be-read-mask t rows sizes el b next (pf-bg-natural bgl border-row 0) (pf-bg-natural bgl border-row 1)
+                    (be-read-mask t rows sizes lens el b next (pf-bg-natural bgl border-row 0) (pf-bg-natural bgl border-row 1)
                                   (pf-bg-natural bgl border-row 2) (pf-bg-natural bgl border-row 3) root vw vh border-meta)
-                    (be-read t rows sizes el b next (pf-bg-natural bgl border-row 0) (pf-bg-natural bgl border-row 1)
+                    (be-read t rows sizes lens el b next (pf-bg-natural bgl border-row 0) (pf-bg-natural bgl border-row 1)
                              (pf-bg-natural bgl border-row 2) (pf-bg-natural bgl border-row 3) root vw vh border-meta))
                   (if (== (bx-at boxes b (bf-outer)) (ot-inline))
                     (let [^I32 flag (- (cells-len border-meta) 40)]
@@ -1207,12 +1207,12 @@
         (cells-push out prefix) (cells-push out (quot (cells-len border-meta) (be-stride))) (cells-push out (be-magic))))
     (return n)))
 
-(defn ^:pub ^I32 pf-lattices [^Cells boxes ^Blob t ^Cells rows ^Cells sizes
+(defn ^:pub ^I32 pf-lattices [^Cells boxes ^Blob t ^Cells rows ^Cells sizes ^Cells lens
  ^Cells bgx ^Cells bgl ^:mut ^Cells item ^:mut ^Cells words ^:mut ^Cells group
  ^:mut ^Cells toks ^:mut ^Cells prog ^:mut ^Cells ops ^:mut ^Cells stack
  ^:mut ^Cells ctx ^:mut ^Cells szout ^:mut ^Cells pos ^:mut ^Cells under
  ^I32 root ^I32 vw ^I32 vh ^:mut ^Cells out]
- (pf-lattices-base boxes t rows sizes bgx bgl item words group toks prog ops stack ctx szout pos under root vw vh 0 out)
+ (pf-lattices-base boxes t rows sizes lens bgx bgl item words group toks prog ops stack ctx szout pos under root vw vh 0 out)
  (let [^I32 source (mv-start bgx)]
   (if (< source 0) (return (bx-count boxes)))
   (let [^Cells mx (new-cells) ^Cells mr (new-cells) ^Cells ml (new-cells) ^Bytes mt (new-bytes)
@@ -1224,7 +1224,7 @@
    (while (< b (bx-count boxes))
     (do (set normal (+ normal (pf-layer-count bgx (bx-at boxes b (bf-el))))) (set b (+ b 1))))
    (mv-alias t rows mt mr)
-   (pf-lattices-base boxes (bytes-blob mt) mr sizes mx bgl item words group toks prog ops stack ctx szout pos under root vw vh 1 ml)
+   (pf-lattices-base boxes (bytes-blob mt) mr sizes lens mx bgl item words group toks prog ops stack ctx szout pos under root vw vh 1 ml)
    (let [^I32 rows-end (be-prefix ml) ^:mut ^I32 mb rows-end]
     (set b 0) (while (< b rows-end)
      (do (if (>= (cells-at ml b) 0) (cells-set ml b (+ normal (cells-at ml b)))) (set b (+ b (bi-stride)))))

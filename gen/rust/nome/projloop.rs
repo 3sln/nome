@@ -599,7 +599,7 @@ pub(crate) fn pj_radius_slot(corner: i32) -> i32 {
     }
     return us_border_bottom_left_radius();
 }
-pub(crate) fn pj_shape_radii(t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, el: i32, start: i32, mut out: &mut crate::port::Cells) -> i32 {
+pub(crate) fn pj_shape_radii(t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, el: i32, start: i32, mut out: &mut crate::port::Cells) -> i32 {
     // A box value's BORDER RADII, appended to its record (D1410): §5
     // `these edges include border-radius curvature`. Sixteen cells,
     // `nome.radius`'s kind and value for each of the eight, as
@@ -615,7 +615,7 @@ pub(crate) fn pj_shape_radii(t: &[u8], rows: &mut crate::port::Cells, sizes: &mu
     while corner < 4 {
         let mut k: i32 = 0;
         while k < 2 {
-            let kind: i32 = ul_radius_half(t, rows, sizes, toks, prog, ops, stack, ctx, root, vw, vh, el, pj_radius_slot(corner), k, rout);
+            let kind: i32 = ul_radius_half_lh(t, rows, sizes, lens, toks, prog, ops, stack, ctx, root, vw, vh, el, pj_radius_slot(corner), k, rout);
             crate::port::cells_push(out, kind);
             crate::port::cells_push(out, crate::port::cells_at(rout, 0));
             k += 1;
@@ -798,7 +798,7 @@ pub fn pj_float_shapes(boxes: &mut crate::port::Cells, nodes: &mut crate::port::
                 let start: i32 = crate::port::cells_len(out);
                 if ex_parse_outside(out, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), ctx, &(src)[..], toks, b, margin) == 1 {
                     if crate::port::cells_at(out, start + ex_rec_fn()) == ex_fn_box() {
-                        pj_shape_radii(t, rows, sizes, root, vw, vh, el, start, out);
+                        pj_shape_radii(t, rows, sizes, lens, root, vw, vh, el, start, out);
                     }
                 } else {
                     let mut q: i32 = 0;
@@ -1418,7 +1418,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     let pbm: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut bii: i32 = 0;
     let mut mki: i32 = 0;
-    mg_page_bg_images(cpg, cdt, cdx, cdb, pview, t, rows, relem, crate::port::cells_len(pagefrags), mode, rd_projection_progression(brk, broot, mode, dir), cimg, sizes, root, vw, vh, pbi);
+    mg_page_bg_images(cpg, cdt, cdx, cdb, pview, t, rows, relem, crate::port::cells_len(pagefrags), mode, rd_projection_progression(brk, broot, mode, dir), cimg, sizes, lens, root, vw, vh, pbi);
     // B23: the margin boxes' pictures' keys FIRST, as rows of no page
     // (-1), so `ep-page-bg-keys` numbers them 0 on (`mg-margin-ids`).
     while mki < crate::port::cells_len(mkeys) {

@@ -5632,9 +5632,35 @@ of its lines. `rlh` is the root element's `lh`. In `line-height` and
 `font-size` both refer to the parent's values, and on the root to the
 initial ones (`normal` in the root's face at the initial font size), which
 breaks the cycle. The used lengths (`nome.usedlen`), shadows, outlines,
-filters, transforms, `clip-path` and `shape-outside` read them; background
-sizes and positions, border radii, gradients, border images, `@page`
-contexts and media and container query conditions still take `lh` as 0.
+filters, transforms, `clip-path`, `shape-outside`, background and mask sizes
+and positions, `object-position`, border radii and border images read them
+from each node's record (D1441), which also keeps the root's `lh` for `rlh`.
+Where nome has no used lengths, `lh` is still the computed `line-height`,
+but `normal` has no font to measure and is taken as 1.2 times the font size
+(CSS 2.1 10.8.1's upper suggestion) -- an approximation, which the readers
+below state where it applies (D1441):
+
+- A gradient is frozen at resolve time, before any font is fetched: its `lh`
+  is the element's computed `line-height` from the cascade (a number times
+  its font size, a percentage of it, a length), `normal` approximated; `rlh`
+  the root's, likewise.
+- In an `@page` context (css-page-3 6: the page context has a computed value
+  for every property and inherits from the root element) `lh` is the page
+  context's own `line-height` -- `lh` inside it the root's -- else the
+  root's, and `rlh` the root's. A page background reads the root's from its
+  record (its `normal` measured where it was); the page geometry (size,
+  margins, padding, borders, bleed) is cascaded before any used length
+  exists, so there the root's `line-height` is taken as `normal`,
+  approximated.
+- A media query (and an `img`'s `sizes`) takes the initial values
+  (mediaqueries-5 1.3): `normal` at the initial font size, approximated --
+  19.2px at 16px.
+- A container query takes its container's computed `line-height` and the
+  root's from the last layout's used lengths (`cq-measure`), `normal` from
+  the record where one was measured and approximated otherwise. (Its `em`
+  is still the initial font size's.)
+
+`border-spacing` still takes `lh` as 0.
 
 A `var()` of a custom property registered `<length>` or `<length-percentage>`
 (css-properties-values-api-1 2.4, B24 D1394 and D1400) is that property's

@@ -282,7 +282,7 @@ public final class Usedlen {
         return 5;
     }
     public static int ulCqStride() {
-        return 6;
+        return 8;
     }
     public static int ulCqBase() {
         return 4;
@@ -954,15 +954,23 @@ public final class Usedlen {
                 if (k == ulLhUnit()) {
                     // D1437: the node's own `lh`, for every
                     // reader after the fill.
+                    // D1441: and the root's, `rlh`, in the record's third
+                    // cell, so a reader needs no node table.
                     if (lhdoc == 1) {
                         int own = ulLhOwn(t, rows, nodes, sizes, lens, lhs, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, el);
+                        int lroot = nome.Port.cellsAt(lhs, 0);
+                        int rown = 0;
+                        if ((lroot >= 0) && (el >= lroot)) {
+                            rown = ulRlhFor(t, rows, nodes, sizes, lens, lhs, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, el, 0);
+                        }
                         nome.Port.cellsPush(lens, Cssvalues.evLength());
                         nome.Port.cellsPush(lens, own);
+                        nome.Port.cellsPush(lens, rown);
                     } else {
                         nome.Port.cellsPush(lens, Cssvalues.evLength());
                         nome.Port.cellsPush(lens, 0);
+                        nome.Port.cellsPush(lens, 0);
                     }
-                    nome.Port.cellsPush(lens, 0);
                     nome.Port.cellsPush(lens, 0);
                     nome.Port.cellsPush(lens, 0);
                 } else {
@@ -1126,12 +1134,73 @@ public final class Usedlen {
         }
         return 0;
     }
+    public static int ulRlhAt(nome.Port.Cells lens, int el) {
+        // D1441: the root element's `lh` as node `el`'s record keeps it
+        // (the record's third cell); 0 for a node past the fill.
+        if (ulSort(lens, el, ulLhUnit()) == Cssvalues.evLength()) {
+            return nome.Port.cellsAt(lens, (((el * ulCount()) + ulLhUnit()) * ulStride()) + 2);
+        }
+        return 0;
+    }
+    public static int ulLhInto(nome.Port.Cells ctx, nome.Port.Cells lens, int el) {
+        // D1441: a filled context's `lh` and `rlh` for a value written on
+        // `el`, from its record alone.
+        nome.Port.cellsSet(ctx, Cssvalues.cxLh(), ulLhAt(lens, el));
+        nome.Port.cellsSet(ctx, Cssvalues.cxRlh(), ulRlhAt(lens, el));
+        return 0;
+    }
     public static int ulLhCtx(nome.Port.Cells ctx, nome.Port.Cells lens, nome.Port.Cells nodes, int el) {
         // A filled context's `lh` for a value written on `el`, and `rlh`
         // the root element's.
         nome.Port.cellsSet(ctx, Cssvalues.cxLh(), ulLhAt(lens, el));
         nome.Port.cellsSet(ctx, Cssvalues.cxRlh(), ulLhAt(lens, ulRootEl(nodes)));
         return 0;
+    }
+    public static int ulNormalGuess(int size) {
+        // `normal` as a length with no font metrics: 1.2 em, rounded.
+        return ((size * 6) + 2) / 5;
+    }
+    public static int ulLhKnown(byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, nome.Port.Cells sizes, int el, int root) {
+        // Element `el`'s `lh` from what the used lengths know of it, where
+        // its `ul-lh-unit` record may not have been kept: a length, number
+        // or percentage `line-height` from its own record, `normal` from
+        // the record where one was measured and `ul-normal-guess`
+        // otherwise. -1 (no element) is the initial value's.
+        if (el < 0) {
+            return ulNormalGuess(root);
+        }
+        int sort = ulSort(lens, el, ulLineHeight());
+        if ((sort == Cssvalues.evLength()) || ((sort == Cssvalues.evNumber()) || (sort == Cssvalues.evPercent()))) {
+            return ulUsedLineHeight(t, rows, lens, sizes, el, root);
+        }
+        int rec = ulLhAt(lens, el);
+        if (rec > 0) {
+            return rec;
+        }
+        return ulNormalGuess(ulFontSize(sizes, el, root));
+    }
+    public static int ulLhOfText(byte[] t, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, int from, int to, int font, int root, int plh, int prlh, int vw, int vh) {
+        // A `line-height` value's computed length, `[from, to)` of `t`,
+        // on a context with font size `font` whose parent's `lh` is `plh`
+        // and root's `prlh` -- what `lh`/`rlh` mean inside it: a number
+        // times `font`, a percentage of it, a length as it is. -1 for
+        // `normal` and anything else (`inherit`, unparsable): the caller
+        // knows what that is.
+        nome.Port.cellsDrop(toks, 0);
+        Csstokens.cssTokenizeRange(toks, t, from, to);
+        Cssvalues.ctxFill(ctx, font, root, 0, 0, 0, 0, vw, vh, 0);
+        nome.Port.cellsSet(ctx, Cssvalues.cxLh(), plh);
+        nome.Port.cellsSet(ctx, Cssvalues.cxRlh(), prlh);
+        nome.Port.cellsSet(ctx, Cssvalues.cxBasis(), font);
+        nome.Port.cellsSet(ctx, Cssvalues.cxBasisOk(), 1);
+        int got = Cssvalues.absLength(prog, ops, stack, ctx, t, toks, 0, nome.Port.cellsLen(toks));
+        if (got == Cssvalues.evLength()) {
+            return Cssvalues.mathValue(stack);
+        }
+        if (got == Cssvalues.evNumber()) {
+            return ulTimes(font, Cssvalues.mathValue(stack));
+        }
+        return -1;
     }
     public static int ulAlpha(nome.Port.Cells lens, nome.Port.Cells nodes, int el) {
         // `opacity` as an alpha from 0 to 255 (D918): a number or a
@@ -1422,7 +1491,7 @@ public final class Usedlen {
         }
         return ulBoxEdge(t, rows, lens, el, k);
     }
-    public static int ulBgSizeWord(byte[] t, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, int em, int root, int vw, int vh, int from, int to, nome.Port.Cells out) {
+    public static int ulBgSizeWord(byte[] t, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, int em, int root, int vw, int vh, int lh, int rlh, int from, int to, nome.Port.Cells out) {
         // One `background-size` word: `auto`, a bare percentage
         // (`sz-pct-of-range`, converted from 64ths of a percent to
         // `bg-whole`'s hundredths -- `v * 25 / 16` -- since 10000/6400
@@ -1441,6 +1510,8 @@ public final class Usedlen {
         nome.Port.cellsDrop(toks, 0);
         Csstokens.cssTokenizeRange(toks, t, from, to);
         Cssvalues.ctxFill(ctx, em, root, 0, 0, 0, 0, vw, vh, 0);
+        nome.Port.cellsSet(ctx, Cssvalues.cxLh(), lh);
+        nome.Port.cellsSet(ctx, Cssvalues.cxRlh(), rlh);
         int v = 0;
         if (Cssvalues.absLength(prog, ops, stack, ctx, t, toks, 0, nome.Port.cellsLen(toks)) == Cssvalues.evLength()) {
             v = Cssvalues.mathValue(stack);
@@ -1448,7 +1519,7 @@ public final class Usedlen {
         nome.Port.cellsPush(out, v);
         return Background.bgLength();
     }
-    public static int ulBgSizeHalf(byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells item, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, int root, int vw, int vh, int el, int layer, int axis, nome.Port.Cells out) {
+    public static int ulBgSizeHalf(byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells item, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, int root, int vw, int vh, int el, int layer, int axis, nome.Port.Cells out) {
         // One axis of `background-size`'s `layer`-th entry
         // (css-backgrounds-3 S3.8, S3.9), `layer` reduced modulo the
         // list's own length by `vl-item` -- the layer-list read, in
@@ -1484,7 +1555,10 @@ public final class Usedlen {
             nome.Port.cellsPush(out, 0);
             return Background.bgContain();
         }
-        int em = ulFontSize(sizes, Usedtext.utWriter(rows, el, Usedtext.usBackgroundSize()), root);
+        int sw = Usedtext.utWriter(rows, el, Usedtext.usBackgroundSize());
+        int em = ulFontSize(sizes, sw, root);
+        int slh = ulLhAt(lens, sw);
+        int srlh = ulRlhAt(lens, sw);
         int w1 = Kwtable.kwTrimLeft(t, ifrom, ito);
         int w1end = Kwtable.kwWordEnd(t, w1, ito);
         if (axis == 1) {
@@ -1493,9 +1567,9 @@ public final class Usedlen {
                 nome.Port.cellsPush(out, 0);
                 return Background.bgAuto();
             }
-            return ulBgSizeWord(t, toks, prog, ops, stack, ctx, em, root, vw, vh, w2, Kwtable.kwWordEnd(t, w2, ito), out);
+            return ulBgSizeWord(t, toks, prog, ops, stack, ctx, em, root, vw, vh, slh, srlh, w2, Kwtable.kwWordEnd(t, w2, ito), out);
         }
-        return ulBgSizeWord(t, toks, prog, ops, stack, ctx, em, root, vw, vh, w1, w1end, out);
+        return ulBgSizeWord(t, toks, prog, ops, stack, ctx, em, root, vw, vh, slh, srlh, w1, w1end, out);
     }
     public static int pwFrom(nome.Port.Cells w, int k) {
         return nome.Port.cellsAt(w, k * 2);
@@ -1535,7 +1609,7 @@ public final class Usedlen {
         }
         return 0;
     }
-    public static int ulBgPositionOffset(byte[] ot, nome.Port.Cells otoks, nome.Port.Cells oprog, nome.Port.Cells oops, nome.Port.Cells ostack, nome.Port.Cells octx, int oem, int oroot, int ovw, int ovh, int ofrom, int oto, nome.Port.Cells oout) {
+    public static int ulBgPositionOffset(byte[] ot, nome.Port.Cells otoks, nome.Port.Cells oprog, nome.Port.Cells oops, nome.Port.Cells ostack, nome.Port.Cells octx, int oem, int oroot, int ovw, int ovh, int olh, int orlh, int ofrom, int oto, nome.Port.Cells oout) {
         // A `<length-percentage>` offset: a bare percentage (D1040's own
         // scale conversion, `sz-pct-of-range`'s 64ths to `bg-whole`'s
         // hundredths) or a length in the writer's own `em`. Pushes length
@@ -1551,6 +1625,8 @@ public final class Usedlen {
         nome.Port.cellsDrop(otoks, 0);
         Csstokens.cssTokenizeRange(otoks, ot, ofrom, oto);
         Cssvalues.ctxFill(octx, oem, oroot, 0, 0, 0, 0, ovw, ovh, 0);
+        nome.Port.cellsSet(octx, Cssvalues.cxLh(), olh);
+        nome.Port.cellsSet(octx, Cssvalues.cxRlh(), orlh);
         int ov = 0;
         if (Cssvalues.absLength(oprog, oops, ostack, octx, ot, otoks, 0, nome.Port.cellsLen(otoks)) == Cssvalues.evLength()) {
             ov = Cssvalues.mathValue(ostack);
@@ -1559,7 +1635,7 @@ public final class Usedlen {
         nome.Port.cellsPush(oout, 0);
         return 0;
     }
-    public static int ulBgPositionAxis(byte[] at, nome.Port.Cells atoks, nome.Port.Cells aprog, nome.Port.Cells aops, nome.Port.Cells astack, nome.Port.Cells actx, int aem, int aroot, int avw, int avh, int akf, int akt, int aho, int aof, int aot, nome.Port.Cells aout) {
+    public static int ulBgPositionAxis(byte[] at, nome.Port.Cells atoks, nome.Port.Cells aprog, nome.Port.Cells aops, nome.Port.Cells astack, nome.Port.Cells actx, int aem, int aroot, int avw, int avh, int alh, int arlh, int akf, int akt, int aho, int aof, int aot, nome.Port.Cells aout) {
         // One axis's `far`/length/percent triple (`bg-offset`'s own) from
         // a `[akf, akt)` word that may be a position keyword, plus its
         // optional `[aof, aot)` offset (`aho` 1 when there is one) -- every
@@ -1577,7 +1653,7 @@ public final class Usedlen {
         if (akw >= 0) {
             nome.Port.cellsPush(aout, ulBgPosFar(akw));
             if (aho == 1) {
-                ulBgPositionOffset(at, atoks, aprog, aops, astack, actx, aem, aroot, avw, avh, aof, aot, aout);
+                ulBgPositionOffset(at, atoks, aprog, aops, astack, actx, aem, aroot, avw, avh, alh, arlh, aof, aot, aout);
             } else {
                 nome.Port.cellsPush(aout, 0);
                 nome.Port.cellsPush(aout, 0);
@@ -1585,7 +1661,7 @@ public final class Usedlen {
             return 0;
         }
         nome.Port.cellsPush(aout, 0);
-        ulBgPositionOffset(at, atoks, aprog, aops, astack, actx, aem, aroot, avw, avh, akf, akt, aout);
+        ulBgPositionOffset(at, atoks, aprog, aops, astack, actx, aem, aroot, avw, avh, alh, arlh, akf, akt, aout);
         return 0;
     }
     public static int ulBgPositionGroup(byte[] pt, nome.Port.Cells pwords, int pn, nome.Port.Cells pg) {
@@ -1702,7 +1778,7 @@ public final class Usedlen {
         nome.Port.cellsPush(pg, yot);
         return 0;
     }
-    public static int ulBgPositionOf(byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells item, nome.Port.Cells words, nome.Port.Cells group, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, int root, int vw, int vh, int el, int slot, int layer, nome.Port.Cells out) {
+    public static int ulBgPositionOf(byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells item, nome.Port.Cells words, nome.Port.Cells group, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, int root, int vw, int vh, int el, int slot, int layer, nome.Port.Cells out) {
         // Both axes of a `<position>`'s `layer`-th entry (css-backgrounds-3
         // S2.6, S2.1), `layer` reduced modulo the list's own length by
         // `vl-item` -- every host's `positionAxesOf` over `listItems`/
@@ -1728,12 +1804,15 @@ public final class Usedlen {
             int ifrom = nome.Port.cellsAt(item, 0);
             int ito = nome.Port.cellsAt(item, 1);
             int n = ulBgPositionWords(t, ifrom, ito, words);
-            int em = ulFontSize(sizes, Usedtext.utWriter(rows, el, slot), root);
+            int pw = Usedtext.utWriter(rows, el, slot);
+            int em = ulFontSize(sizes, pw, root);
+            int plh = ulLhAt(lens, pw);
+            int prlh = ulRlhAt(lens, pw);
             if (n == 1) {
                 int w1f = pwFrom(words, 0);
                 int w1t = pwTo(words, 0);
                 int w1kw = Kwtable.kwIndex(t, w1f, w1t, Kwtable.kwtPositionKeyword());
-                ulBgPositionAxis(t, toks, prog, ops, stack, ctx, em, root, vw, vh, w1f, w1t, 0, 0, 0, item);
+                ulBgPositionAxis(t, toks, prog, ops, stack, ctx, em, root, vw, vh, plh, prlh, w1f, w1t, 0, 0, 0, item);
                 if ((w1kw == 3) || (w1kw == 4)) {
                     yfar = nome.Port.cellsAt(item, 0);
                     ylen = nome.Port.cellsAt(item, 1);
@@ -1767,11 +1846,11 @@ public final class Usedlen {
                         }
                     }
                 }
-                ulBgPositionAxis(t, toks, prog, ops, stack, ctx, em, root, vw, vh, w2xf, w2xt, 0, 0, 0, item);
+                ulBgPositionAxis(t, toks, prog, ops, stack, ctx, em, root, vw, vh, plh, prlh, w2xf, w2xt, 0, 0, 0, item);
                 xfar = nome.Port.cellsAt(item, 0);
                 xlen = nome.Port.cellsAt(item, 1);
                 xpct = nome.Port.cellsAt(item, 2);
-                ulBgPositionAxis(t, toks, prog, ops, stack, ctx, em, root, vw, vh, w2yf, w2yt, 0, 0, 0, item);
+                ulBgPositionAxis(t, toks, prog, ops, stack, ctx, em, root, vw, vh, plh, prlh, w2yf, w2yt, 0, 0, 0, item);
                 yfar = nome.Port.cellsAt(item, 0);
                 ylen = nome.Port.cellsAt(item, 1);
                 ypct = nome.Port.cellsAt(item, 2);
@@ -1791,11 +1870,11 @@ public final class Usedlen {
                 int g3yof = nome.Port.cellsAt(group, 10);
                 int g3yot = nome.Port.cellsAt(group, 11);
                 if ((g3xset == 1) && (g3yset == 1)) {
-                    ulBgPositionAxis(t, toks, prog, ops, stack, ctx, em, root, vw, vh, g3xkf, g3xkt, g3xho, g3xof, g3xot, item);
+                    ulBgPositionAxis(t, toks, prog, ops, stack, ctx, em, root, vw, vh, plh, prlh, g3xkf, g3xkt, g3xho, g3xof, g3xot, item);
                     xfar = nome.Port.cellsAt(item, 0);
                     xlen = nome.Port.cellsAt(item, 1);
                     xpct = nome.Port.cellsAt(item, 2);
-                    ulBgPositionAxis(t, toks, prog, ops, stack, ctx, em, root, vw, vh, g3ykf, g3ykt, g3yho, g3yof, g3yot, item);
+                    ulBgPositionAxis(t, toks, prog, ops, stack, ctx, em, root, vw, vh, plh, prlh, g3ykf, g3ykt, g3yho, g3yof, g3yot, item);
                     yfar = nome.Port.cellsAt(item, 0);
                     ylen = nome.Port.cellsAt(item, 1);
                     ypct = nome.Port.cellsAt(item, 2);
@@ -1810,7 +1889,7 @@ public final class Usedlen {
         nome.Port.cellsPush(out, ypct);
         return 0;
     }
-    public static int ulRadiusHalf(byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, int root, int vw, int vh, int el, int slot, int which, nome.Port.Cells out) {
+    public static int ulRadiusHalfLh(byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, int root, int vw, int vh, int el, int slot, int which, nome.Port.Cells out) {
         // One `border-*-radius` longhand's horizontal (`which` 0) or
         // vertical (1) radius -- css-backgrounds-3 S4.1's `<length-percentage
         // [0,inf]>{1,2}`, the second taken from the first when the longhand
@@ -1853,7 +1932,8 @@ public final class Usedlen {
             nome.Port.cellsPush(out, 0);
             return Radius.rdLength();
         }
-        int em = ulFontSize(sizes, Usedtext.utWriter(rows, el, slot), root);
+        int rw = Usedtext.utWriter(rows, el, slot);
+        int em = ulFontSize(sizes, rw, root);
         int pct = Sizing.szPctOfRange(t, wf, wt);
         if (pct != Sizing.szAuto()) {
             nome.Port.cellsPush(out, (pct * 25) / 16);
@@ -1862,11 +1942,18 @@ public final class Usedlen {
         nome.Port.cellsDrop(toks, 0);
         Csstokens.cssTokenizeRange(toks, t, wf, wt);
         Cssvalues.ctxFill(ctx, em, root, 0, 0, 0, 0, vw, vh, 0);
+        ulLhInto(ctx, lens, rw);
         int v = 0;
         if (Cssvalues.absLength(prog, ops, stack, ctx, t, toks, 0, nome.Port.cellsLen(toks)) == Cssvalues.evLength()) {
             v = Cssvalues.mathValue(stack);
         }
         nome.Port.cellsPush(out, v);
         return Radius.rdLength();
+    }
+    public static int ulRadiusHalf(byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, int root, int vw, int vh, int el, int slot, int which, nome.Port.Cells out) {
+        // `ul-radius-half-lh` with no `lh` records (`lh` 0): the readers
+        // that have none, `border-spacing`'s (`nome.tablegrid`).
+        nome.Port.Cells none = nome.Port.newCells();
+        return ulRadiusHalfLh(t, rows, sizes, none, toks, prog, ops, stack, ctx, root, vw, vh, el, slot, which, out);
     }
 }

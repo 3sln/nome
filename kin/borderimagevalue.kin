@@ -3,12 +3,12 @@
 (ns nome.borderimagevalue
  (:require [nome.borderimage :refer [be-scale be-wide]]
            [nome.lang :refer [I32 I64 Blob Cells i64 i32 new-cells]]
-           [nome.port :refer [cells-at cells-len cells-push cells-drop blob-u8]]
+           [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set blob-u8]]
            [nome.usedtext :refer [ut-from ut-to ut-writer ut-box-decoration-break us-border-image-slice us-border-image-width us-border-image-outset us-border-image-repeat us-mask-border-slice us-mask-border-width us-mask-border-outset us-mask-border-repeat]]
-           [nome.usedlen :refer [ul-font-size]]
+           [nome.usedlen :refer [ul-font-size ul-lh-at ul-rlh-at]]
            [nome.kwtable :refer [kw-space kw-trim-left kw-index kwt-border-image-word]]
            [nome.csstokens :refer [css-tokenize-range]]
-           [nome.cssvalues :refer [ctx-fill abs-length abs-length-split math-value math-wide-value one ev-number ev-percent ev-length]]
+           [nome.cssvalues :refer [ctx-fill cx-lh cx-rlh abs-length abs-length-split math-value math-wide-value one ev-number ev-percent ev-length]]
            [kin.lang :refer [defn return let set while if do + - * quot rem < > <= >= == != and or]]))
 (defn ^I32 be-end [^Blob t ^I32 from ^I32 to]
  (let [^:mut ^I32 at from ^:mut ^I32 depth 0]
@@ -21,7 +21,7 @@
  (if (== (kw-index t from to (kwt-border-image-word)) 1) (return 1))
  (if (== (kw-index t from to (kwt-border-image-word)) 2) (return 2))
  (if (== (kw-index t from to (kwt-border-image-word)) 3) (return 3)) (return 0))
-(defn ^:pub ^I32 be-values [^Blob t ^I32 from ^I32 to ^I32 mode ^I32 em ^I32 root ^I32 vw ^I32 vh ^:mut ^Cells out]
+(defn ^:pub ^I32 be-values [^Blob t ^I32 from ^I32 to ^I32 mode ^I32 em ^I32 root ^I32 vw ^I32 vh ^I32 lh ^I32 rlh ^:mut ^Cells out]
  ;; Triples: 0 number, 1 length, 2 percent+length, 3 auto. Slice numbers are
  ;; layout units; width/outset numbers are millionths (kind 4 is wide).
  ;; Percentages are at 64ths of one percent. Defaults are explicit.
@@ -33,7 +33,7 @@
       (let [^Cells toks (new-cells) ^Cells prog (new-cells) ^Cells ops (new-cells) ^Cells stack (new-cells) ^Cells ctx (new-cells) ^Cells split (new-cells)
             ^:mut ^I32 kind 0 ^:mut ^I32 value 0 ^:mut ^I32 add 0]
        (if (== (kw-index t start end (kwt-border-image-word)) 4) (set kind 3)
-        (do (css-tokenize-range toks t start end) (ctx-fill ctx em root 0 0 0 0 vw vh 0)
+        (do (css-tokenize-range toks t start end) (ctx-fill ctx em root 0 0 0 0 vw vh 0) (cells-set ctx (cx-lh) lh) (cells-set ctx (cx-rlh) rlh)
          (let [^I32 sort (abs-length prog ops stack ctx t toks 0 (cells-len toks))]
           (if (or (or (== sort (ev-number)) (== sort (ev-length))) (== sort (ev-percent))) (set value (math-value stack)))
           (if (== sort (ev-number))
@@ -66,23 +66,24 @@
 ;; `mask-border-width` is auto where `border-image-width` is 1 -- and whose
 ;; middle, without `fill`, is `discarded and treated as fully opaque white`
 ;; (§8.3): fill cell 2. An absent sparse row is the initial value.
-(defn ^I32 be-read-from [^Blob t ^Cells rows ^Cells sizes ^I32 el ^I32 box ^I32 id ^I32 nw ^I32 nh ^I32 rw ^I32 rh ^I32 root ^I32 vw ^I32 vh
+(defn ^I32 be-read-from [^Blob t ^Cells rows ^Cells sizes ^Cells lens ^I32 el ^I32 box ^I32 id ^I32 nw ^I32 nh ^I32 rw ^I32 rh ^I32 root ^I32 vw ^I32 vh
  ^I32 mask ^I32 slice-slot ^I32 width-slot ^I32 outset-slot ^I32 repeat-slot ^:mut ^Cells out]
  (let [^Cells slices (new-cells) ^Cells widths (new-cells) ^Cells outsets (new-cells)
        ^I32 sf (ut-from t rows el slice-slot) ^I32 st (ut-to t rows el slice-slot)
        ^I32 wf (ut-from t rows el width-slot) ^I32 wt (ut-to t rows el width-slot)
-       ^I32 emw (ul-font-size sizes (ut-writer rows el width-slot) root)
-       ^I32 emo (ul-font-size sizes (ut-writer rows el outset-slot) root)
+       ^I32 ww (ut-writer rows el width-slot) ^I32 wo (ut-writer rows el outset-slot)
+       ^I32 emw (ul-font-size sizes ww root)
+       ^I32 emo (ul-font-size sizes wo root)
        ^I32 rf (ut-from t rows el repeat-slot) ^I32 rt (ut-to t rows el repeat-slot)
        ^:mut ^I32 fill 0 ^:mut ^I32 rx 0 ^:mut ^I32 ry 0]
   (if (and (== mask 1) (>= sf st))
    (let [^:mut ^I32 si 0] (while (< si 12) (do (cells-push slices 0) (set si (+ si 1)))))
-   (set fill (be-values t sf st 0 root root vw vh slices)))
+   (set fill (be-values t sf st 0 root root vw vh 0 0 slices)))
   (if (== mask 1) (if (== fill 0) (set fill 2) (set fill 1)))
   (if (and (== mask 1) (>= wf wt))
    (let [^:mut ^I32 wi 0] (while (< wi 4) (do (cells-push widths 3) (cells-push widths 0) (cells-push widths 0) (set wi (+ wi 1)))))
-   (be-values t wf wt 1 emw root vw vh widths))
-  (be-values t (ut-from t rows el outset-slot) (ut-to t rows el outset-slot) 2 emo root vw vh outsets)
+   (be-values t wf wt 1 emw root vw vh (ul-lh-at lens ww) (ul-rlh-at lens ww) widths))
+  (be-values t (ut-from t rows el outset-slot) (ut-to t rows el outset-slot) 2 emo root vw vh (ul-lh-at lens wo) (ul-rlh-at lens wo) outsets)
   (if (>= rf 0) (let [^I32 e (be-end t rf rt) ^I32 second (kw-trim-left t e rt)]
     (set rx (be-repeat t rf e)) (set ry rx) (if (< second rt) (set ry (be-repeat t second rt)))))
   (cells-push out box) (cells-push out id) (cells-push out nw) (cells-push out nh) (cells-push out rw) (cells-push out rh)
@@ -91,7 +92,7 @@
   (let [^:mut ^I32 j 0] (while (< j 12) (do (cells-push out (cells-at widths j)) (set j (+ j 1)))))
   (let [^:mut ^I32 k 0] (while (< k 12) (do (cells-push out (cells-at outsets k)) (set k (+ k 1)))))
   ) (return 0))
-(defn ^:pub ^I32 be-read [^Blob t ^Cells rows ^Cells sizes ^I32 el ^I32 box ^I32 id ^I32 nw ^I32 nh ^I32 rw ^I32 rh ^I32 root ^I32 vw ^I32 vh ^:mut ^Cells out]
- (return (be-read-from t rows sizes el box id nw nh rw rh root vw vh 0 (us-border-image-slice) (us-border-image-width) (us-border-image-outset) (us-border-image-repeat) out)))
-(defn ^:pub ^I32 be-read-mask [^Blob t ^Cells rows ^Cells sizes ^I32 el ^I32 box ^I32 id ^I32 nw ^I32 nh ^I32 rw ^I32 rh ^I32 root ^I32 vw ^I32 vh ^:mut ^Cells out]
- (return (be-read-from t rows sizes el box id nw nh rw rh root vw vh 1 (us-mask-border-slice) (us-mask-border-width) (us-mask-border-outset) (us-mask-border-repeat) out)))
+(defn ^:pub ^I32 be-read [^Blob t ^Cells rows ^Cells sizes ^Cells lens ^I32 el ^I32 box ^I32 id ^I32 nw ^I32 nh ^I32 rw ^I32 rh ^I32 root ^I32 vw ^I32 vh ^:mut ^Cells out]
+ (return (be-read-from t rows sizes lens el box id nw nh rw rh root vw vh 0 (us-border-image-slice) (us-border-image-width) (us-border-image-outset) (us-border-image-repeat) out)))
+(defn ^:pub ^I32 be-read-mask [^Blob t ^Cells rows ^Cells sizes ^Cells lens ^I32 el ^I32 box ^I32 id ^I32 nw ^I32 nh ^I32 rw ^I32 rh ^I32 root ^I32 vw ^I32 vh ^:mut ^Cells out]
+ (return (be-read-from t rows sizes lens el box id nw nh rw rh root vw vh 1 (us-mask-border-slice) (us-mask-border-width) (us-mask-border-outset) (us-mask-border-repeat) out)))

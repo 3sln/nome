@@ -83,7 +83,7 @@
   (cells-push meta 0) (cells-push meta -1) (cells-push meta -1) (cells-push meta 0) (cells-push meta 0)
   (im-close cimg (im-css-magic) meta)
   (pf-layer-tables nodes source rows cimg bgx bgl bgn)
-  (pf-lattices boxes source rows (new-cells) bgx bgl (new-cells) (new-cells) (new-cells)
+  (pf-lattices boxes source rows (new-cells) (new-cells) bgx bgl (new-cells) (new-cells) (new-cells)
    (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-cells)
    1024 12800 7680 out)
   (let [^I32 at (mv-lattice out)]

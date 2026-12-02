@@ -119,14 +119,16 @@
                                 prop-border-top-style prop-border-right-style
                                 prop-border-bottom-style prop-border-left-style
                                 prop-border-top-width prop-border-right-width
-                                prop-border-bottom-width prop-border-left-width]]
+                                prop-border-bottom-width prop-border-left-width
+                                prop-line-height]]
             [nome.pagectx :refer [pcx-collect-cond pcx-cond-spec pcx-only-size
                                   pcx-size pcx-size-invalid pcx-used
                                   pcx-page-box pcx-page-area pcx-geo-stride
                                   pcx-boxes pcx-box pcx-footnote-box]]
             [nome.round :refer [rd-progression rd-page-right]]
             [nome.wm :refer [wm-vertical]]
-            [nome.cssvalues :refer [ctx-fill cx-basis cx-basis-ok]]
+            [nome.cssvalues :refer [ctx-fill cx-basis cx-basis-ok cx-lh cx-rlh]]
+            [nome.usedlen :refer [ul-normal-guess ul-lh-of-text]]
             [nome.custom :refer [cp-index cp-key var-at]]
             [nome.logical :refer [lg-of-row lg-physical-row]]
             [kin.lang :refer [defn return let set while if do
@@ -759,6 +761,38 @@
       (css-tokenize toks (bytes-blob out))
       (return 1))))
 
+;; D1441: `lh` IN A PAGE CONTEXT is its computed `line-height` (css-page-3
+;; 6: the page context has a computed value for every property and inherits
+;; from the root element) -- its own `line-height` declaration, `lh` inside
+;; that being the root's, else the root's inherited one -- and `rlh` the
+;; root's. The page geometry is cascaded before any element's used lengths
+;; exist, so here the root's `line-height` is taken as `normal` and
+;; `normal` as `ul-normal-guess`; `mg-page-bg-images`, which runs after
+;; them, gives the root's own (`cw-page-lh`).
+
+(defn ^:pub ^I32 cw-page-lh [^Cells cand ^Bytes cdt ^Cells cdx ^Cells cdb
+                             ^I32 font ^I32 plh ^I32 pnormal ^I32 vw ^I32 vh]
+  (comment "The page context's `lh` from its candidates `cand`: its winning")
+  (comment "`line-height` evaluated with `plh` (the root's) as `lh` and")
+  (comment "`rlh`, `pnormal` where that is `normal`, `plh` where none won.")
+  (let [^Bytes v (new-bytes) ^Cells toks (new-cells)]
+    (if (== (cw-page-value cand cdt cdx cdb (prop-line-height) v toks) 0)
+      (return plh))
+    (let [^I32 got (ul-lh-of-text (bytes-blob v) toks (new-cells) (new-cells)
+                                  (new-cells) (new-cells) 0 (bytes-len v) font
+                                  font plh plh vw vh)]
+      (if (< got 0) (return pnormal))
+      (return got))))
+
+(defn ^:pub ^I32 cw-page-lh-ctx [^:mut ^Cells ctx ^Cells cand ^Bytes cdt
+                                 ^Cells cdx ^Cells cdb ^I32 font ^I32 vw ^I32 vh]
+  (comment "A filled context's `lh` and `rlh` for a page-context value read")
+  (comment "before the used lengths: the root's `normal` guessed.")
+  (let [^I32 guess (ul-normal-guess font)]
+    (cells-set ctx (cx-lh) (cw-page-lh cand cdt cdx cdb font guess guess vw vh))
+    (cells-set ctx (cx-rlh) guess)
+    (return 0)))
+
 (defn ^I32 cw-page-margin [^Cells cand ^Bytes cdt ^Cells cdx ^Cells cdb
                            ^I32 prop ^I32 basis ^I32 font ^I32 vw ^I32 vh]
   (comment "A page margin as `pcx-used` makes it, its percentage of its own")
@@ -769,6 +803,7 @@
     (if (== (cw-page-value cand cdt cdx cdb prop v toks) 0)
       (return 0))
     (ctx-fill ctx font font 0 0 0 0 vw vh 0)
+    (cw-page-lh-ctx ctx cand cdt cdx cdb font vw vh)
     (cells-set ctx (cx-basis) basis)
     (cells-set ctx (cx-basis-ok) 1)
     (let [^I32 n (cells-len toks)]
@@ -839,6 +874,7 @@
             (if (and (== n 5) (and (== c0 116) (== c1 104))) (set width 320)))
           (if (> (cells-len toks) 0)
             (do (ctx-fill ctx font font 0 0 0 0 vw vh 0)
+                (cw-page-lh-ctx ctx cand cdt cdx cdb font vw vh)
                 (let [^I32 used (pcx-used (new-cells) (new-cells) (new-cells) ctx (bytes-blob v)
                                           toks 0 (cells-len toks) -1)]
                   (if (>= used 0) (set width used))))))))
@@ -896,6 +932,7 @@
             (if (== (cw-page-value cand cdt cdx cdb -1 v toks) 1)
               (let [^I32 nt (cells-len toks)]
                 (ctx-fill ctx font font 0 0 0 0 vw vh 0)
+                (cw-page-lh-ctx ctx cand cdt cdx cdb font vw vh)
                 (set kind (pcx-size size (new-cells) (new-cells) (new-cells)
                                     ctx (bytes-blob v) toks 0 nt))))
             (comment "THE MEDIUM'S BOX AS IT SITS (B9): a vertical medium's")

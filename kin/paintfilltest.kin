@@ -311,7 +311,7 @@
         ^Cells rout (new-cells)
         ^Cells out (new-cells)]
     (fixture nodes rows boxes)
-    (assert-eq (pf-radii boxes nodes txt rows sizes toks prog ops stack ctx
+    (assert-eq (pf-radii boxes nodes txt rows sizes (new-cells) toks prog ops stack ctx
                          rout 1024 51200 38400 out) 4 "four boxes")
     (assert-eq (cells-at out 0) (rd-length) "box 0's top-left is a length")
     (assert-eq (cells-at out 1) 640 "of 10px")
@@ -405,7 +405,7 @@
         ^Cells out (new-cells)]
     (fixture nodes rows boxes)
     (images imgs 1)
-    (assert-eq (pf-images boxes nodes txt rows sizes imgs item words group toks
+    (assert-eq (pf-images boxes nodes txt rows sizes (new-cells) imgs item words group toks
                           prog ops stack ctx pos 1024 51200 38400 out) 4
                "four boxes")
     (assert-eq (cells-at out 0) 0 "box 0's picture is image 0")
@@ -451,7 +451,7 @@
     (cells-push bgl 0) (cells-push bgl 10) (cells-push bgl 20)
     (cells-push bgl 2) (cells-push bgl 5) (cells-push bgl 5)
     (cells-push bgl 3) (cells-push bgl 7) (cells-push bgl 7)
-    (assert-eq (pf-lattices boxes txt rows sizes bgx bgl item words group toks
+    (assert-eq (pf-lattices boxes txt rows sizes (new-cells) bgx bgl item words group toks
                             prog ops stack ctx szout pos under 1024 51200 38400
                             out) 4 "four boxes")
     (assert-eq (cells-len out) 120 "four box rows and two layers under")

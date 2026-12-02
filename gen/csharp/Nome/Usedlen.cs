@@ -282,7 +282,7 @@ public static class Usedlen {
         return 5;
     }
     public static int UlCqStride() {
-        return 6;
+        return 8;
     }
     public static int UlCqBase() {
         return 4;
@@ -954,15 +954,23 @@ public static class Usedlen {
                 if (k == UlLhUnit()) {
                     // D1437: the node's own `lh`, for every
                     // reader after the fill.
+                    // D1441: and the root's, `rlh`, in the record's third
+                    // cell, so a reader needs no node table.
                     if (lhdoc == 1) {
                         int own = UlLhOwn(t, rows, nodes, sizes, lens, lhs, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, el);
+                        int lroot = nome.Port.CellsAt(lhs, 0);
+                        int rown = 0;
+                        if ((lroot >= 0) && (el >= lroot)) {
+                            rown = UlRlhFor(t, rows, nodes, sizes, lens, lhs, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, el, 0);
+                        }
                         nome.Port.CellsPush(lens, Cssvalues.EvLength());
                         nome.Port.CellsPush(lens, own);
+                        nome.Port.CellsPush(lens, rown);
                     } else {
                         nome.Port.CellsPush(lens, Cssvalues.EvLength());
                         nome.Port.CellsPush(lens, 0);
+                        nome.Port.CellsPush(lens, 0);
                     }
-                    nome.Port.CellsPush(lens, 0);
                     nome.Port.CellsPush(lens, 0);
                     nome.Port.CellsPush(lens, 0);
                 } else {
@@ -1126,12 +1134,73 @@ public static class Usedlen {
         }
         return 0;
     }
+    public static int UlRlhAt(nome.Port.Cells lens, int el) {
+        // D1441: the root element's `lh` as node `el`'s record keeps it
+        // (the record's third cell); 0 for a node past the fill.
+        if (UlSort(lens, el, UlLhUnit()) == Cssvalues.EvLength()) {
+            return nome.Port.CellsAt(lens, (((el * UlCount()) + UlLhUnit()) * UlStride()) + 2);
+        }
+        return 0;
+    }
+    public static int UlLhInto(nome.Port.Cells ctx, nome.Port.Cells lens, int el) {
+        // D1441: a filled context's `lh` and `rlh` for a value written on
+        // `el`, from its record alone.
+        nome.Port.CellsSet(ctx, Cssvalues.CxLh(), UlLhAt(lens, el));
+        nome.Port.CellsSet(ctx, Cssvalues.CxRlh(), UlRlhAt(lens, el));
+        return 0;
+    }
     public static int UlLhCtx(nome.Port.Cells ctx, nome.Port.Cells lens, nome.Port.Cells nodes, int el) {
         // A filled context's `lh` for a value written on `el`, and `rlh`
         // the root element's.
         nome.Port.CellsSet(ctx, Cssvalues.CxLh(), UlLhAt(lens, el));
         nome.Port.CellsSet(ctx, Cssvalues.CxRlh(), UlLhAt(lens, UlRootEl(nodes)));
         return 0;
+    }
+    public static int UlNormalGuess(int size) {
+        // `normal` as a length with no font metrics: 1.2 em, rounded.
+        return ((size * 6) + 2) / 5;
+    }
+    public static int UlLhKnown(byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, nome.Port.Cells sizes, int el, int root) {
+        // Element `el`'s `lh` from what the used lengths know of it, where
+        // its `ul-lh-unit` record may not have been kept: a length, number
+        // or percentage `line-height` from its own record, `normal` from
+        // the record where one was measured and `ul-normal-guess`
+        // otherwise. -1 (no element) is the initial value's.
+        if (el < 0) {
+            return UlNormalGuess(root);
+        }
+        int sort = UlSort(lens, el, UlLineHeight());
+        if ((sort == Cssvalues.EvLength()) || ((sort == Cssvalues.EvNumber()) || (sort == Cssvalues.EvPercent()))) {
+            return UlUsedLineHeight(t, rows, lens, sizes, el, root);
+        }
+        int rec = UlLhAt(lens, el);
+        if (rec > 0) {
+            return rec;
+        }
+        return UlNormalGuess(UlFontSize(sizes, el, root));
+    }
+    public static int UlLhOfText(byte[] t, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, int from, int to, int font, int root, int plh, int prlh, int vw, int vh) {
+        // A `line-height` value's computed length, `[from, to)` of `t`,
+        // on a context with font size `font` whose parent's `lh` is `plh`
+        // and root's `prlh` -- what `lh`/`rlh` mean inside it: a number
+        // times `font`, a percentage of it, a length as it is. -1 for
+        // `normal` and anything else (`inherit`, unparsable): the caller
+        // knows what that is.
+        nome.Port.CellsDrop(toks, 0);
+        Csstokens.CssTokenizeRange(toks, t, from, to);
+        Cssvalues.CtxFill(ctx, font, root, 0, 0, 0, 0, vw, vh, 0);
+        nome.Port.CellsSet(ctx, Cssvalues.CxLh(), plh);
+        nome.Port.CellsSet(ctx, Cssvalues.CxRlh(), prlh);
+        nome.Port.CellsSet(ctx, Cssvalues.CxBasis(), font);
+        nome.Port.CellsSet(ctx, Cssvalues.CxBasisOk(), 1);
+        int got = Cssvalues.AbsLength(prog, ops, stack, ctx, t, toks, 0, nome.Port.CellsLen(toks));
+        if (got == Cssvalues.EvLength()) {
+            return Cssvalues.MathValue(stack);
+        }
+        if (got == Cssvalues.EvNumber()) {
+            return UlTimes(font, Cssvalues.MathValue(stack));
+        }
+        return -1;
     }
     public static int UlAlpha(nome.Port.Cells lens, nome.Port.Cells nodes, int el) {
         // `opacity` as an alpha from 0 to 255 (D918): a number or a
@@ -1422,7 +1491,7 @@ public static class Usedlen {
         }
         return UlBoxEdge(t, rows, lens, el, k);
     }
-    internal static int UlBgSizeWord(byte[] t, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, int em, int root, int vw, int vh, int from, int to, nome.Port.Cells @out) {
+    internal static int UlBgSizeWord(byte[] t, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, int em, int root, int vw, int vh, int lh, int rlh, int from, int to, nome.Port.Cells @out) {
         // One `background-size` word: `auto`, a bare percentage
         // (`sz-pct-of-range`, converted from 64ths of a percent to
         // `bg-whole`'s hundredths -- `v * 25 / 16` -- since 10000/6400
@@ -1441,6 +1510,8 @@ public static class Usedlen {
         nome.Port.CellsDrop(toks, 0);
         Csstokens.CssTokenizeRange(toks, t, from, to);
         Cssvalues.CtxFill(ctx, em, root, 0, 0, 0, 0, vw, vh, 0);
+        nome.Port.CellsSet(ctx, Cssvalues.CxLh(), lh);
+        nome.Port.CellsSet(ctx, Cssvalues.CxRlh(), rlh);
         int v = 0;
         if (Cssvalues.AbsLength(prog, ops, stack, ctx, t, toks, 0, nome.Port.CellsLen(toks)) == Cssvalues.EvLength()) {
             v = Cssvalues.MathValue(stack);
@@ -1448,7 +1519,7 @@ public static class Usedlen {
         nome.Port.CellsPush(@out, v);
         return Background.BgLength();
     }
-    public static int UlBgSizeHalf(byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells item, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, int root, int vw, int vh, int el, int layer, int axis, nome.Port.Cells @out) {
+    public static int UlBgSizeHalf(byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells item, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, int root, int vw, int vh, int el, int layer, int axis, nome.Port.Cells @out) {
         // One axis of `background-size`'s `layer`-th entry
         // (css-backgrounds-3 S3.8, S3.9), `layer` reduced modulo the
         // list's own length by `vl-item` -- the layer-list read, in
@@ -1484,7 +1555,10 @@ public static class Usedlen {
             nome.Port.CellsPush(@out, 0);
             return Background.BgContain();
         }
-        int em = UlFontSize(sizes, Usedtext.UtWriter(rows, el, Usedtext.UsBackgroundSize()), root);
+        int sw = Usedtext.UtWriter(rows, el, Usedtext.UsBackgroundSize());
+        int em = UlFontSize(sizes, sw, root);
+        int slh = UlLhAt(lens, sw);
+        int srlh = UlRlhAt(lens, sw);
         int w1 = Kwtable.KwTrimLeft(t, ifrom, ito);
         int w1end = Kwtable.KwWordEnd(t, w1, ito);
         if (axis == 1) {
@@ -1493,9 +1567,9 @@ public static class Usedlen {
                 nome.Port.CellsPush(@out, 0);
                 return Background.BgAuto();
             }
-            return UlBgSizeWord(t, toks, prog, ops, stack, ctx, em, root, vw, vh, w2, Kwtable.KwWordEnd(t, w2, ito), @out);
+            return UlBgSizeWord(t, toks, prog, ops, stack, ctx, em, root, vw, vh, slh, srlh, w2, Kwtable.KwWordEnd(t, w2, ito), @out);
         }
-        return UlBgSizeWord(t, toks, prog, ops, stack, ctx, em, root, vw, vh, w1, w1end, @out);
+        return UlBgSizeWord(t, toks, prog, ops, stack, ctx, em, root, vw, vh, slh, srlh, w1, w1end, @out);
     }
     internal static int PwFrom(nome.Port.Cells w, int k) {
         return nome.Port.CellsAt(w, k * 2);
@@ -1535,7 +1609,7 @@ public static class Usedlen {
         }
         return 0;
     }
-    internal static int UlBgPositionOffset(byte[] ot, nome.Port.Cells otoks, nome.Port.Cells oprog, nome.Port.Cells oops, nome.Port.Cells ostack, nome.Port.Cells octx, int oem, int oroot, int ovw, int ovh, int ofrom, int oto, nome.Port.Cells oout) {
+    internal static int UlBgPositionOffset(byte[] ot, nome.Port.Cells otoks, nome.Port.Cells oprog, nome.Port.Cells oops, nome.Port.Cells ostack, nome.Port.Cells octx, int oem, int oroot, int ovw, int ovh, int olh, int orlh, int ofrom, int oto, nome.Port.Cells oout) {
         // A `<length-percentage>` offset: a bare percentage (D1040's own
         // scale conversion, `sz-pct-of-range`'s 64ths to `bg-whole`'s
         // hundredths) or a length in the writer's own `em`. Pushes length
@@ -1551,6 +1625,8 @@ public static class Usedlen {
         nome.Port.CellsDrop(otoks, 0);
         Csstokens.CssTokenizeRange(otoks, ot, ofrom, oto);
         Cssvalues.CtxFill(octx, oem, oroot, 0, 0, 0, 0, ovw, ovh, 0);
+        nome.Port.CellsSet(octx, Cssvalues.CxLh(), olh);
+        nome.Port.CellsSet(octx, Cssvalues.CxRlh(), orlh);
         int ov = 0;
         if (Cssvalues.AbsLength(oprog, oops, ostack, octx, ot, otoks, 0, nome.Port.CellsLen(otoks)) == Cssvalues.EvLength()) {
             ov = Cssvalues.MathValue(ostack);
@@ -1559,7 +1635,7 @@ public static class Usedlen {
         nome.Port.CellsPush(oout, 0);
         return 0;
     }
-    public static int UlBgPositionAxis(byte[] at, nome.Port.Cells atoks, nome.Port.Cells aprog, nome.Port.Cells aops, nome.Port.Cells astack, nome.Port.Cells actx, int aem, int aroot, int avw, int avh, int akf, int akt, int aho, int aof, int aot, nome.Port.Cells aout) {
+    public static int UlBgPositionAxis(byte[] at, nome.Port.Cells atoks, nome.Port.Cells aprog, nome.Port.Cells aops, nome.Port.Cells astack, nome.Port.Cells actx, int aem, int aroot, int avw, int avh, int alh, int arlh, int akf, int akt, int aho, int aof, int aot, nome.Port.Cells aout) {
         // One axis's `far`/length/percent triple (`bg-offset`'s own) from
         // a `[akf, akt)` word that may be a position keyword, plus its
         // optional `[aof, aot)` offset (`aho` 1 when there is one) -- every
@@ -1577,7 +1653,7 @@ public static class Usedlen {
         if (akw >= 0) {
             nome.Port.CellsPush(aout, UlBgPosFar(akw));
             if (aho == 1) {
-                UlBgPositionOffset(at, atoks, aprog, aops, astack, actx, aem, aroot, avw, avh, aof, aot, aout);
+                UlBgPositionOffset(at, atoks, aprog, aops, astack, actx, aem, aroot, avw, avh, alh, arlh, aof, aot, aout);
             } else {
                 nome.Port.CellsPush(aout, 0);
                 nome.Port.CellsPush(aout, 0);
@@ -1585,7 +1661,7 @@ public static class Usedlen {
             return 0;
         }
         nome.Port.CellsPush(aout, 0);
-        UlBgPositionOffset(at, atoks, aprog, aops, astack, actx, aem, aroot, avw, avh, akf, akt, aout);
+        UlBgPositionOffset(at, atoks, aprog, aops, astack, actx, aem, aroot, avw, avh, alh, arlh, akf, akt, aout);
         return 0;
     }
     public static int UlBgPositionGroup(byte[] pt, nome.Port.Cells pwords, int pn, nome.Port.Cells pg) {
@@ -1702,7 +1778,7 @@ public static class Usedlen {
         nome.Port.CellsPush(pg, yot);
         return 0;
     }
-    public static int UlBgPositionOf(byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells item, nome.Port.Cells words, nome.Port.Cells group, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, int root, int vw, int vh, int el, int slot, int layer, nome.Port.Cells @out) {
+    public static int UlBgPositionOf(byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells item, nome.Port.Cells words, nome.Port.Cells group, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, int root, int vw, int vh, int el, int slot, int layer, nome.Port.Cells @out) {
         // Both axes of a `<position>`'s `layer`-th entry (css-backgrounds-3
         // S2.6, S2.1), `layer` reduced modulo the list's own length by
         // `vl-item` -- every host's `positionAxesOf` over `listItems`/
@@ -1728,12 +1804,15 @@ public static class Usedlen {
             int ifrom = nome.Port.CellsAt(item, 0);
             int ito = nome.Port.CellsAt(item, 1);
             int n = UlBgPositionWords(t, ifrom, ito, words);
-            int em = UlFontSize(sizes, Usedtext.UtWriter(rows, el, slot), root);
+            int pw = Usedtext.UtWriter(rows, el, slot);
+            int em = UlFontSize(sizes, pw, root);
+            int plh = UlLhAt(lens, pw);
+            int prlh = UlRlhAt(lens, pw);
             if (n == 1) {
                 int w1f = PwFrom(words, 0);
                 int w1t = PwTo(words, 0);
                 int w1kw = Kwtable.KwIndex(t, w1f, w1t, Kwtable.KwtPositionKeyword());
-                UlBgPositionAxis(t, toks, prog, ops, stack, ctx, em, root, vw, vh, w1f, w1t, 0, 0, 0, item);
+                UlBgPositionAxis(t, toks, prog, ops, stack, ctx, em, root, vw, vh, plh, prlh, w1f, w1t, 0, 0, 0, item);
                 if ((w1kw == 3) || (w1kw == 4)) {
                     yfar = nome.Port.CellsAt(item, 0);
                     ylen = nome.Port.CellsAt(item, 1);
@@ -1767,11 +1846,11 @@ public static class Usedlen {
                         }
                     }
                 }
-                UlBgPositionAxis(t, toks, prog, ops, stack, ctx, em, root, vw, vh, w2xf, w2xt, 0, 0, 0, item);
+                UlBgPositionAxis(t, toks, prog, ops, stack, ctx, em, root, vw, vh, plh, prlh, w2xf, w2xt, 0, 0, 0, item);
                 xfar = nome.Port.CellsAt(item, 0);
                 xlen = nome.Port.CellsAt(item, 1);
                 xpct = nome.Port.CellsAt(item, 2);
-                UlBgPositionAxis(t, toks, prog, ops, stack, ctx, em, root, vw, vh, w2yf, w2yt, 0, 0, 0, item);
+                UlBgPositionAxis(t, toks, prog, ops, stack, ctx, em, root, vw, vh, plh, prlh, w2yf, w2yt, 0, 0, 0, item);
                 yfar = nome.Port.CellsAt(item, 0);
                 ylen = nome.Port.CellsAt(item, 1);
                 ypct = nome.Port.CellsAt(item, 2);
@@ -1791,11 +1870,11 @@ public static class Usedlen {
                 int g3yof = nome.Port.CellsAt(group, 10);
                 int g3yot = nome.Port.CellsAt(group, 11);
                 if ((g3xset == 1) && (g3yset == 1)) {
-                    UlBgPositionAxis(t, toks, prog, ops, stack, ctx, em, root, vw, vh, g3xkf, g3xkt, g3xho, g3xof, g3xot, item);
+                    UlBgPositionAxis(t, toks, prog, ops, stack, ctx, em, root, vw, vh, plh, prlh, g3xkf, g3xkt, g3xho, g3xof, g3xot, item);
                     xfar = nome.Port.CellsAt(item, 0);
                     xlen = nome.Port.CellsAt(item, 1);
                     xpct = nome.Port.CellsAt(item, 2);
-                    UlBgPositionAxis(t, toks, prog, ops, stack, ctx, em, root, vw, vh, g3ykf, g3ykt, g3yho, g3yof, g3yot, item);
+                    UlBgPositionAxis(t, toks, prog, ops, stack, ctx, em, root, vw, vh, plh, prlh, g3ykf, g3ykt, g3yho, g3yof, g3yot, item);
                     yfar = nome.Port.CellsAt(item, 0);
                     ylen = nome.Port.CellsAt(item, 1);
                     ypct = nome.Port.CellsAt(item, 2);
@@ -1810,7 +1889,7 @@ public static class Usedlen {
         nome.Port.CellsPush(@out, ypct);
         return 0;
     }
-    public static int UlRadiusHalf(byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, int root, int vw, int vh, int el, int slot, int which, nome.Port.Cells @out) {
+    public static int UlRadiusHalfLh(byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, int root, int vw, int vh, int el, int slot, int which, nome.Port.Cells @out) {
         // One `border-*-radius` longhand's horizontal (`which` 0) or
         // vertical (1) radius -- css-backgrounds-3 S4.1's `<length-percentage
         // [0,inf]>{1,2}`, the second taken from the first when the longhand
@@ -1853,7 +1932,8 @@ public static class Usedlen {
             nome.Port.CellsPush(@out, 0);
             return Radius.RdLength();
         }
-        int em = UlFontSize(sizes, Usedtext.UtWriter(rows, el, slot), root);
+        int rw = Usedtext.UtWriter(rows, el, slot);
+        int em = UlFontSize(sizes, rw, root);
         int pct = Sizing.SzPctOfRange(t, wf, wt);
         if (pct != Sizing.SzAuto()) {
             nome.Port.CellsPush(@out, (pct * 25) / 16);
@@ -1862,11 +1942,18 @@ public static class Usedlen {
         nome.Port.CellsDrop(toks, 0);
         Csstokens.CssTokenizeRange(toks, t, wf, wt);
         Cssvalues.CtxFill(ctx, em, root, 0, 0, 0, 0, vw, vh, 0);
+        UlLhInto(ctx, lens, rw);
         int v = 0;
         if (Cssvalues.AbsLength(prog, ops, stack, ctx, t, toks, 0, nome.Port.CellsLen(toks)) == Cssvalues.EvLength()) {
             v = Cssvalues.MathValue(stack);
         }
         nome.Port.CellsPush(@out, v);
         return Radius.RdLength();
+    }
+    public static int UlRadiusHalf(byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, int root, int vw, int vh, int el, int slot, int which, nome.Port.Cells @out) {
+        // `ul-radius-half-lh` with no `lh` records (`lh` 0): the readers
+        // that have none, `border-spacing`'s (`nome.tablegrid`).
+        nome.Port.Cells none = nome.Port.NewCells();
+        return UlRadiusHalfLh(t, rows, sizes, none, toks, prog, ops, stack, ctx, root, vw, vh, el, slot, which, @out);
     }
 }

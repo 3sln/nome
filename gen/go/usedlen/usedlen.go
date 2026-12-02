@@ -349,7 +349,7 @@ func UlCqHead() int32 {
 }
 
 func UlCqStride() int32 {
-	return 6
+	return 8
 }
 
 func UlCqBase() int32 {
@@ -1048,15 +1048,23 @@ func UlFill(t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells, le
 			if k == UlLhUnit() {
 				// D1437: the node's own `lh`, for every
 				// reader after the fill.
+				// D1441: and the root's, `rlh`, in the record's third
+				// cell, so a reader needs no node table.
 				if lhdoc == 1 {
 					var own int32 = ulLhOwn(t, rows, nodes, sizes, lens, lhs, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, el)
+					var lroot int32 = port.CellsAt(lhs, 0)
+					var rown int32 = 0
+					if (lroot >= 0) && (el >= lroot) {
+						rown = ulRlhFor(t, rows, nodes, sizes, lens, lhs, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, el, 0)
+					}
 					port.CellsPush(lens, cssvalues.EvLength())
 					port.CellsPush(lens, own)
+					port.CellsPush(lens, rown)
 				} else {
 					port.CellsPush(lens, cssvalues.EvLength())
 					port.CellsPush(lens, 0)
+					port.CellsPush(lens, 0)
 				}
-				port.CellsPush(lens, 0)
 				port.CellsPush(lens, 0)
 				port.CellsPush(lens, 0)
 			} else {
@@ -1232,6 +1240,25 @@ func UlLhAt(lens *port.Cells, el int32) int32 {
 	return 0
 }
 
+func UlRlhAt(lens *port.Cells, el int32) int32 {
+	lensV := lens.V
+	// D1441: the root element's `lh` as node `el`'s record keeps it
+	// (the record's third cell); 0 for a node past the fill.
+	if UlSort(lens, el, UlLhUnit()) == cssvalues.EvLength() {
+		return lensV[(((el*UlCount())+UlLhUnit())*UlStride())+2]
+	}
+	return 0
+}
+
+func UlLhInto(ctx *port.Cells, lens *port.Cells, el int32) int32 {
+	ctxV := ctx.V
+	// D1441: a filled context's `lh` and `rlh` for a value written on
+	// `el`, from its record alone.
+	ctxV[cssvalues.CxLh()] = UlLhAt(lens, el)
+	ctxV[cssvalues.CxRlh()] = UlRlhAt(lens, el)
+	return 0
+}
+
 func UlLhCtx(ctx *port.Cells, lens *port.Cells, nodes *port.Cells, el int32) int32 {
 	ctxV := ctx.V
 	// A filled context's `lh` for a value written on `el`, and `rlh`
@@ -1239,6 +1266,55 @@ func UlLhCtx(ctx *port.Cells, lens *port.Cells, nodes *port.Cells, el int32) int
 	ctxV[cssvalues.CxLh()] = UlLhAt(lens, el)
 	ctxV[cssvalues.CxRlh()] = UlLhAt(lens, UlRootEl(nodes))
 	return 0
+}
+
+func UlNormalGuess(size int32) int32 {
+	// `normal` as a length with no font metrics: 1.2 em, rounded.
+	return ((size * 6) + 2) / 5
+}
+
+func UlLhKnown(t []byte, rows *port.Cells, lens *port.Cells, sizes *port.Cells, el int32, root int32) int32 {
+	// Element `el`'s `lh` from what the used lengths know of it, where
+	// its `ul-lh-unit` record may not have been kept: a length, number
+	// or percentage `line-height` from its own record, `normal` from
+	// the record where one was measured and `ul-normal-guess`
+	// otherwise. -1 (no element) is the initial value's.
+	if el < 0 {
+		return UlNormalGuess(root)
+	}
+	var sort int32 = UlSort(lens, el, UlLineHeight())
+	if (sort == cssvalues.EvLength()) || ((sort == cssvalues.EvNumber()) || (sort == cssvalues.EvPercent())) {
+		return UlUsedLineHeight(t, rows, lens, sizes, el, root)
+	}
+	var rec int32 = UlLhAt(lens, el)
+	if rec > 0 {
+		return rec
+	}
+	return UlNormalGuess(UlFontSize(sizes, el, root))
+}
+
+func UlLhOfText(t []byte, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, from int32, to int32, font int32, root int32, plh int32, prlh int32, vw int32, vh int32) int32 {
+	// A `line-height` value's computed length, `[from, to)` of `t`,
+	// on a context with font size `font` whose parent's `lh` is `plh`
+	// and root's `prlh` -- what `lh`/`rlh` mean inside it: a number
+	// times `font`, a percentage of it, a length as it is. -1 for
+	// `normal` and anything else (`inherit`, unparsable): the caller
+	// knows what that is.
+	port.CellsDrop(toks, 0)
+	csstokens.CssTokenizeRange(toks, t, from, to)
+	cssvalues.CtxFill(ctx, font, root, 0, 0, 0, 0, vw, vh, 0)
+	port.CellsSet(ctx, cssvalues.CxLh(), plh)
+	port.CellsSet(ctx, cssvalues.CxRlh(), prlh)
+	port.CellsSet(ctx, cssvalues.CxBasis(), font)
+	port.CellsSet(ctx, cssvalues.CxBasisOk(), 1)
+	var got int32 = cssvalues.AbsLength(prog, ops, stack, ctx, t, toks, 0, port.CellsLen(toks))
+	if got == cssvalues.EvLength() {
+		return cssvalues.MathValue(stack)
+	}
+	if got == cssvalues.EvNumber() {
+		return UlTimes(font, cssvalues.MathValue(stack))
+	}
+	return -1
 }
 
 func UlAlpha(lens *port.Cells, nodes *port.Cells, el int32) int32 {
@@ -1547,7 +1623,7 @@ func UlEdge(t []byte, rows *port.Cells, lens *port.Cells, el int32, base int32, 
 	return UlBoxEdge(t, rows, lens, el, k)
 }
 
-func ulBgSizeWord(t []byte, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, em int32, root int32, vw int32, vh int32, from int32, to int32, out *port.Cells) int32 {
+func ulBgSizeWord(t []byte, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, em int32, root int32, vw int32, vh int32, lh int32, rlh int32, from int32, to int32, out *port.Cells) int32 {
 	// One `background-size` word: `auto`, a bare percentage
 	// (`sz-pct-of-range`, converted from 64ths of a percent to
 	// `bg-whole`'s hundredths -- `v * 25 / 16` -- since 10000/6400
@@ -1566,6 +1642,8 @@ func ulBgSizeWord(t []byte, toks *port.Cells, prog *port.Cells, ops *port.Cells,
 	port.CellsDrop(toks, 0)
 	csstokens.CssTokenizeRange(toks, t, from, to)
 	cssvalues.CtxFill(ctx, em, root, 0, 0, 0, 0, vw, vh, 0)
+	port.CellsSet(ctx, cssvalues.CxLh(), lh)
+	port.CellsSet(ctx, cssvalues.CxRlh(), rlh)
 	var v int32 = 0
 	if cssvalues.AbsLength(prog, ops, stack, ctx, t, toks, 0, port.CellsLen(toks)) == cssvalues.EvLength() {
 		v = cssvalues.MathValue(stack)
@@ -1574,7 +1652,7 @@ func ulBgSizeWord(t []byte, toks *port.Cells, prog *port.Cells, ops *port.Cells,
 	return background.BgLength()
 }
 
-func UlBgSizeHalf(t []byte, rows *port.Cells, sizes *port.Cells, item *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, root int32, vw int32, vh int32, el int32, layer int32, axis int32, out *port.Cells) int32 {
+func UlBgSizeHalf(t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, item *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, root int32, vw int32, vh int32, el int32, layer int32, axis int32, out *port.Cells) int32 {
 	rowsV := rows.V
 	// One axis of `background-size`'s `layer`-th entry
 	// (css-backgrounds-3 S3.8, S3.9), `layer` reduced modulo the
@@ -1611,7 +1689,10 @@ func UlBgSizeHalf(t []byte, rows *port.Cells, sizes *port.Cells, item *port.Cell
 		port.CellsPush(out, 0)
 		return background.BgContain()
 	}
-	var em int32 = UlFontSize(sizes, usedtext.UtWriter(rows, el, usedtext.UsBackgroundSize()), root)
+	var sw int32 = usedtext.UtWriter(rows, el, usedtext.UsBackgroundSize())
+	var em int32 = UlFontSize(sizes, sw, root)
+	var slh int32 = UlLhAt(lens, sw)
+	var srlh int32 = UlRlhAt(lens, sw)
 	var w1 int32 = kwtable.KwTrimLeft(t, ifrom, ito)
 	var w1end int32 = kwtable.KwWordEnd(t, w1, ito)
 	if axis == 1 {
@@ -1620,9 +1701,9 @@ func UlBgSizeHalf(t []byte, rows *port.Cells, sizes *port.Cells, item *port.Cell
 			port.CellsPush(out, 0)
 			return background.BgAuto()
 		}
-		return ulBgSizeWord(t, toks, prog, ops, stack, ctx, em, root, vw, vh, w2, kwtable.KwWordEnd(t, w2, ito), out)
+		return ulBgSizeWord(t, toks, prog, ops, stack, ctx, em, root, vw, vh, slh, srlh, w2, kwtable.KwWordEnd(t, w2, ito), out)
 	}
-	return ulBgSizeWord(t, toks, prog, ops, stack, ctx, em, root, vw, vh, w1, w1end, out)
+	return ulBgSizeWord(t, toks, prog, ops, stack, ctx, em, root, vw, vh, slh, srlh, w1, w1end, out)
 }
 
 func pwFrom(w *port.Cells, k int32) int32 {
@@ -1669,7 +1750,7 @@ func ulBgPosFar(k int32) int32 {
 	return 0
 }
 
-func ulBgPositionOffset(ot []byte, otoks *port.Cells, oprog *port.Cells, oops *port.Cells, ostack *port.Cells, octx *port.Cells, oem int32, oroot int32, ovw int32, ovh int32, ofrom int32, oto int32, oout *port.Cells) int32 {
+func ulBgPositionOffset(ot []byte, otoks *port.Cells, oprog *port.Cells, oops *port.Cells, ostack *port.Cells, octx *port.Cells, oem int32, oroot int32, ovw int32, ovh int32, olh int32, orlh int32, ofrom int32, oto int32, oout *port.Cells) int32 {
 	// A `<length-percentage>` offset: a bare percentage (D1040's own
 	// scale conversion, `sz-pct-of-range`'s 64ths to `bg-whole`'s
 	// hundredths) or a length in the writer's own `em`. Pushes length
@@ -1685,6 +1766,8 @@ func ulBgPositionOffset(ot []byte, otoks *port.Cells, oprog *port.Cells, oops *p
 	port.CellsDrop(otoks, 0)
 	csstokens.CssTokenizeRange(otoks, ot, ofrom, oto)
 	cssvalues.CtxFill(octx, oem, oroot, 0, 0, 0, 0, ovw, ovh, 0)
+	port.CellsSet(octx, cssvalues.CxLh(), olh)
+	port.CellsSet(octx, cssvalues.CxRlh(), orlh)
 	var ov int32 = 0
 	if cssvalues.AbsLength(oprog, oops, ostack, octx, ot, otoks, 0, port.CellsLen(otoks)) == cssvalues.EvLength() {
 		ov = cssvalues.MathValue(ostack)
@@ -1694,7 +1777,7 @@ func ulBgPositionOffset(ot []byte, otoks *port.Cells, oprog *port.Cells, oops *p
 	return 0
 }
 
-func UlBgPositionAxis(at []byte, atoks *port.Cells, aprog *port.Cells, aops *port.Cells, astack *port.Cells, actx *port.Cells, aem int32, aroot int32, avw int32, avh int32, akf int32, akt int32, aho int32, aof int32, aot int32, aout *port.Cells) int32 {
+func UlBgPositionAxis(at []byte, atoks *port.Cells, aprog *port.Cells, aops *port.Cells, astack *port.Cells, actx *port.Cells, aem int32, aroot int32, avw int32, avh int32, alh int32, arlh int32, akf int32, akt int32, aho int32, aof int32, aot int32, aout *port.Cells) int32 {
 	// One axis's `far`/length/percent triple (`bg-offset`'s own) from
 	// a `[akf, akt)` word that may be a position keyword, plus its
 	// optional `[aof, aot)` offset (`aho` 1 when there is one) -- every
@@ -1712,7 +1795,7 @@ func UlBgPositionAxis(at []byte, atoks *port.Cells, aprog *port.Cells, aops *por
 	if akw >= 0 {
 		port.CellsPush(aout, ulBgPosFar(akw))
 		if aho == 1 {
-			ulBgPositionOffset(at, atoks, aprog, aops, astack, actx, aem, aroot, avw, avh, aof, aot, aout)
+			ulBgPositionOffset(at, atoks, aprog, aops, astack, actx, aem, aroot, avw, avh, alh, arlh, aof, aot, aout)
 		} else {
 			port.CellsPush(aout, 0)
 			port.CellsPush(aout, 0)
@@ -1720,7 +1803,7 @@ func UlBgPositionAxis(at []byte, atoks *port.Cells, aprog *port.Cells, aops *por
 		return 0
 	}
 	port.CellsPush(aout, 0)
-	ulBgPositionOffset(at, atoks, aprog, aops, astack, actx, aem, aroot, avw, avh, akf, akt, aout)
+	ulBgPositionOffset(at, atoks, aprog, aops, astack, actx, aem, aroot, avw, avh, alh, arlh, akf, akt, aout)
 	return 0
 }
 
@@ -1839,7 +1922,7 @@ func UlBgPositionGroup(pt []byte, pwords *port.Cells, pn int32, pg *port.Cells) 
 	return 0
 }
 
-func UlBgPositionOf(t []byte, rows *port.Cells, sizes *port.Cells, item *port.Cells, words *port.Cells, group *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, root int32, vw int32, vh int32, el int32, slot int32, layer int32, out *port.Cells) int32 {
+func UlBgPositionOf(t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, item *port.Cells, words *port.Cells, group *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, root int32, vw int32, vh int32, el int32, slot int32, layer int32, out *port.Cells) int32 {
 	rowsV := rows.V
 	// Both axes of a `<position>`'s `layer`-th entry (css-backgrounds-3
 	// S2.6, S2.1), `layer` reduced modulo the list's own length by
@@ -1866,12 +1949,15 @@ func UlBgPositionOf(t []byte, rows *port.Cells, sizes *port.Cells, item *port.Ce
 		var ifrom int32 = port.CellsAt(item, 0)
 		var ito int32 = port.CellsAt(item, 1)
 		var n int32 = UlBgPositionWords(t, ifrom, ito, words)
-		var em int32 = UlFontSize(sizes, usedtext.UtWriter(rows, el, slot), root)
+		var pw int32 = usedtext.UtWriter(rows, el, slot)
+		var em int32 = UlFontSize(sizes, pw, root)
+		var plh int32 = UlLhAt(lens, pw)
+		var prlh int32 = UlRlhAt(lens, pw)
 		if n == 1 {
 			var w1f int32 = pwFrom(words, 0)
 			var w1t int32 = pwTo(words, 0)
 			var w1kw int32 = kwtable.KwIndex(t, w1f, w1t, kwtable.KwtPositionKeyword())
-			UlBgPositionAxis(t, toks, prog, ops, stack, ctx, em, root, vw, vh, w1f, w1t, 0, 0, 0, item)
+			UlBgPositionAxis(t, toks, prog, ops, stack, ctx, em, root, vw, vh, plh, prlh, w1f, w1t, 0, 0, 0, item)
 			if (w1kw == 3) || (w1kw == 4) {
 				yfar = port.CellsAt(item, 0)
 				ylen = port.CellsAt(item, 1)
@@ -1905,11 +1991,11 @@ func UlBgPositionOf(t []byte, rows *port.Cells, sizes *port.Cells, item *port.Ce
 					}
 				}
 			}
-			UlBgPositionAxis(t, toks, prog, ops, stack, ctx, em, root, vw, vh, w2xf, w2xt, 0, 0, 0, item)
+			UlBgPositionAxis(t, toks, prog, ops, stack, ctx, em, root, vw, vh, plh, prlh, w2xf, w2xt, 0, 0, 0, item)
 			xfar = port.CellsAt(item, 0)
 			xlen = port.CellsAt(item, 1)
 			xpct = port.CellsAt(item, 2)
-			UlBgPositionAxis(t, toks, prog, ops, stack, ctx, em, root, vw, vh, w2yf, w2yt, 0, 0, 0, item)
+			UlBgPositionAxis(t, toks, prog, ops, stack, ctx, em, root, vw, vh, plh, prlh, w2yf, w2yt, 0, 0, 0, item)
 			yfar = port.CellsAt(item, 0)
 			ylen = port.CellsAt(item, 1)
 			ypct = port.CellsAt(item, 2)
@@ -1929,11 +2015,11 @@ func UlBgPositionOf(t []byte, rows *port.Cells, sizes *port.Cells, item *port.Ce
 			var g3yof int32 = port.CellsAt(group, 10)
 			var g3yot int32 = port.CellsAt(group, 11)
 			if (g3xset == 1) && (g3yset == 1) {
-				UlBgPositionAxis(t, toks, prog, ops, stack, ctx, em, root, vw, vh, g3xkf, g3xkt, g3xho, g3xof, g3xot, item)
+				UlBgPositionAxis(t, toks, prog, ops, stack, ctx, em, root, vw, vh, plh, prlh, g3xkf, g3xkt, g3xho, g3xof, g3xot, item)
 				xfar = port.CellsAt(item, 0)
 				xlen = port.CellsAt(item, 1)
 				xpct = port.CellsAt(item, 2)
-				UlBgPositionAxis(t, toks, prog, ops, stack, ctx, em, root, vw, vh, g3ykf, g3ykt, g3yho, g3yof, g3yot, item)
+				UlBgPositionAxis(t, toks, prog, ops, stack, ctx, em, root, vw, vh, plh, prlh, g3ykf, g3ykt, g3yho, g3yof, g3yot, item)
 				yfar = port.CellsAt(item, 0)
 				ylen = port.CellsAt(item, 1)
 				ypct = port.CellsAt(item, 2)
@@ -1949,7 +2035,7 @@ func UlBgPositionOf(t []byte, rows *port.Cells, sizes *port.Cells, item *port.Ce
 	return 0
 }
 
-func UlRadiusHalf(t []byte, rows *port.Cells, sizes *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, root int32, vw int32, vh int32, el int32, slot int32, which int32, out *port.Cells) int32 {
+func UlRadiusHalfLh(t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, root int32, vw int32, vh int32, el int32, slot int32, which int32, out *port.Cells) int32 {
 	// One `border-*-radius` longhand's horizontal (`which` 0) or
 	// vertical (1) radius -- css-backgrounds-3 S4.1's `<length-percentage
 	// [0,inf]>{1,2}`, the second taken from the first when the longhand
@@ -1992,7 +2078,8 @@ func UlRadiusHalf(t []byte, rows *port.Cells, sizes *port.Cells, toks *port.Cell
 		port.CellsPush(out, 0)
 		return radius.RdLength()
 	}
-	var em int32 = UlFontSize(sizes, usedtext.UtWriter(rows, el, slot), root)
+	var rw int32 = usedtext.UtWriter(rows, el, slot)
+	var em int32 = UlFontSize(sizes, rw, root)
 	var pct int32 = sizing.SzPctOfRange(t, wf, wt)
 	if pct != sizing.SzAuto() {
 		port.CellsPush(out, (pct*25)/16)
@@ -2001,10 +2088,18 @@ func UlRadiusHalf(t []byte, rows *port.Cells, sizes *port.Cells, toks *port.Cell
 	port.CellsDrop(toks, 0)
 	csstokens.CssTokenizeRange(toks, t, wf, wt)
 	cssvalues.CtxFill(ctx, em, root, 0, 0, 0, 0, vw, vh, 0)
+	UlLhInto(ctx, lens, rw)
 	var v int32 = 0
 	if cssvalues.AbsLength(prog, ops, stack, ctx, t, toks, 0, port.CellsLen(toks)) == cssvalues.EvLength() {
 		v = cssvalues.MathValue(stack)
 	}
 	port.CellsPush(out, v)
 	return radius.RdLength()
+}
+
+func UlRadiusHalf(t []byte, rows *port.Cells, sizes *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, root int32, vw int32, vh int32, el int32, slot int32, which int32, out *port.Cells) int32 {
+	// `ul-radius-half-lh` with no `lh` records (`lh` 0): the readers
+	// that have none, `border-spacing`'s (`nome.tablegrid`).
+	var none *port.Cells = port.NewCells()
+	return UlRadiusHalfLh(t, rows, sizes, none, toks, prog, ops, stack, ctx, root, vw, vh, el, slot, which, out)
 }

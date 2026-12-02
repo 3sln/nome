@@ -199,7 +199,7 @@ pub(crate) fn hc_position_four(t: &[u8], from: i32, to: i32, context: &mut crate
         if a == 1 {
             basis = h;
         }
-        ul_bg_position_axis(t, toks, prog, ops, stack, ctx, crate::port::cells_at(context, cx_font_size()), crate::port::cells_at(context, cx_root_font_size()), crate::port::cells_at(context, cx_vw()), crate::port::cells_at(context, cx_vh()), crate::port::cells_at(group, i + 1), crate::port::cells_at(group, i + 2), crate::port::cells_at(group, i + 3), crate::port::cells_at(group, i + 4), crate::port::cells_at(group, i + 5), axis);
+        ul_bg_position_axis(t, toks, prog, ops, stack, ctx, crate::port::cells_at(context, cx_font_size()), crate::port::cells_at(context, cx_root_font_size()), crate::port::cells_at(context, cx_vw()), crate::port::cells_at(context, cx_vh()), crate::port::cells_at(context, cx_lh()), crate::port::cells_at(context, cx_rlh()), crate::port::cells_at(group, i + 1), crate::port::cells_at(group, i + 2), crate::port::cells_at(group, i + 3), crate::port::cells_at(group, i + 4), crate::port::cells_at(group, i + 5), axis);
         crate::port::cells_push(out, bg_offset(basis, 0, crate::port::cells_at(axis, 0), crate::port::cells_at(axis, 1) * 16, crate::port::cells_at(axis, 2)));
         a += 1;
     }

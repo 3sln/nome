@@ -393,6 +393,9 @@ public final class Resolveloop {
         int i = 0;
         Media.mdFill(medium, viewport, vh, dpr);
         Cssvalues.ctxFill(ctx, root, root, 0, 0, 0, 0, viewport, vh, 0);
+        // D1441: a query's or `sizes`' `lh` is the initial value's (`rb-applies`).
+        nome.Port.cellsSet(ctx, Cssvalues.cxLh(), Usedlen.ulNormalGuess(root));
+        nome.Port.cellsSet(ctx, Cssvalues.cxRlh(), Usedlen.ulNormalGuess(root));
         while (i < nome.Port.cellsLen(els)) {
             int el = nome.Port.cellsAt(els, i);
             if (Dom.nodeAt(nodes, el, Dom.nfTag()) == Tags.tagImg()) {

@@ -197,7 +197,7 @@
     (pf-borders boxes nodes t rows lens (new-cells) (new-cells) (new-cells)
                 (new-cells) (new-cells) (new-cells) borders)
     (pf-set-rules boxes kids borders)
-    (pf-radii boxes nodes t rows sizes (new-cells) (new-cells) (new-cells)
+    (pf-radii boxes nodes t rows sizes lens (new-cells) (new-cells) (new-cells)
               (new-cells) (new-cells) (new-cells) root vw vh radii)
     (if (== (sv-enabled rows) 1)
     (let [^Cells hidden (new-cells) ^:mut ^I32 hb 0]
@@ -209,10 +209,10 @@
     (hl-build nodes attrs text (* vw 16) (* vh 16) faces fdesc fspan assets radii)
     (fp-build boxes kids nodes attrs text t rows radii)
     (fp-shells radii colours borders (bg-stride) (bs-stride) (bs-side-stride))
-    (pf-images boxes nodes t rows sizes imgs (new-cells) (new-cells)
+    (pf-images boxes nodes t rows sizes lens imgs (new-cells) (new-cells)
                (new-cells) (new-cells) (new-cells) (new-cells) (new-cells)
                (new-cells) (new-cells) root vw vh images)
-    (pf-lattices boxes t rows sizes bgx bgl (new-cells) (new-cells)
+    (pf-lattices boxes t rows sizes lens bgx bgl (new-cells) (new-cells)
                  (new-cells) (new-cells) (new-cells) (new-cells) (new-cells)
                  (new-cells) (new-cells) (new-cells) (new-cells) root vw vh
                  lattice)

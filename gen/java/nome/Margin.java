@@ -2738,6 +2738,7 @@ public final class Margin {
                 }
             }
             if (mgText(pcand, Pagectx.pcxBleedProp(), cdt, cdx, cdb, v) == 1) {
+                Cascadeloop.cwPageLhCtx(ctx, pcand, cdt, cdx, cdb, font, vw, vh);
                 nome.Port.cellsDrop(toks, 0);
                 Csstokens.cssTokenize(toks, nome.Port.bytesBlob(v));
                 int b = Pagectx.pcxUsed(nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), ctx, nome.Port.bytesBlob(v), toks, 0, nome.Port.cellsLen(toks), Pagesize.pzBleedAuto());
@@ -2782,7 +2783,7 @@ public final class Margin {
         }
         return 0;
     }
-    public static int mgPageBgImages(nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells geo, byte[] t, nome.Port.Cells drows, int rel, int pages, int mode, int prog, nome.Port.Cells cimg, nome.Port.Cells sizes, int root, int vw, int vh, nome.Port.Cells out) {
+    public static int mgPageBgImages(nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells geo, byte[] t, nome.Port.Cells drows, int rel, int pages, int mode, int prog, nome.Port.Cells cimg, nome.Port.Cells sizes, nome.Port.Cells lens, int root, int vw, int vh, nome.Port.Cells out) {
         nome.Port.cellsDrop(out, 0);
         if (rel < 0) {
             return 0;
@@ -2803,6 +2804,7 @@ public final class Margin {
                 nome.Port.Cells icache = nome.Port.newCells();
                 nome.Port.Cells bcand = nome.Port.newCells();
                 nome.Port.Cells msz = nome.Port.newCells();
+                nome.Port.Cells mlens = nome.Port.newCells();
                 nome.Port.Cells item = nome.Port.newCells();
                 nome.Port.Cells words = nome.Port.newCells();
                 nome.Port.Cells group = nome.Port.newCells();
@@ -2848,6 +2850,24 @@ public final class Margin {
                 mgText(pcand, Props.propBackgroundAttachment(), cdt, cdx, cdb, attach);
                 nome.Port.cellsPush(msz, fs);
                 nome.Port.cellsPush(msz, fs);
+                // D1441: the page context's `lh` (its own `line-height`,
+                // else the root's) and `rlh` (the root's), as a record of
+                // the page tree's node 1 for the readers below.
+                int rlh = Usedlen.ulLhKnown(t, drows, lens, sizes, rel, root);
+                int rsort = Usedlen.ulSort(lens, rel, Usedlen.ulLineHeight());
+                int pnormal = rlh;
+                int z = 0;
+                if ((rsort == Cssvalues.evLength()) || ((rsort == Cssvalues.evNumber()) || (rsort == Cssvalues.evPercent()))) {
+                    pnormal = Usedlen.ulNormalGuess(fs);
+                }
+                while (z < (2 * (Usedlen.ulCount() * Usedlen.ulStride()))) {
+                    nome.Port.cellsPush(mlens, 0);
+                    z += 1;
+                }
+                int rec = (Usedlen.ulCount() + Usedlen.ulLhUnit()) * Usedlen.ulStride();
+                nome.Port.cellsSet(mlens, rec, Cssvalues.evLength());
+                nome.Port.cellsSet(mlens, rec + 1, Cascadeloop.cwPageLh(pcand, cdt, cdx, cdb, fs, rlh, pnormal, vw, vh));
+                nome.Port.cellsSet(mlens, rec + 2, rlh);
                 k = 63;
                 while (k >= 0) {
                     int h2 = nome.Port.cellsAt(found, k);
@@ -2861,13 +2881,13 @@ public final class Margin {
                         // size it is sized by `bg-layer` from the area, as an
                         // element's gradient layer is.
                         if ((nome.Port.cellsAt(cimg, c2 + 4) >= 0) && (nome.Port.cellsAt(cimg, c2 + 5) >= 0)) {
-                            int kx = Usedlen.ulBgSizeHalf(nome.Port.bytesBlob(mt), rows, msz, item, toks, cprog, ops, stack, ctx, root, vw, vh, 1, k, 0, szout);
+                            int kx = Usedlen.ulBgSizeHalf(nome.Port.bytesBlob(mt), rows, msz, mlens, item, toks, cprog, ops, stack, ctx, root, vw, vh, 1, k, 0, szout);
                             int vx = nome.Port.cellsAt(szout, 0);
-                            int ky = Usedlen.ulBgSizeHalf(nome.Port.bytesBlob(mt), rows, msz, item, toks, cprog, ops, stack, ctx, root, vw, vh, 1, k, 1, szout);
+                            int ky = Usedlen.ulBgSizeHalf(nome.Port.bytesBlob(mt), rows, msz, mlens, item, toks, cprog, ops, stack, ctx, root, vw, vh, 1, k, 1, szout);
                             int vy = nome.Port.cellsAt(szout, 0);
                             int rx = Usedtext.utBgRepeatHalf(nome.Port.bytesBlob(mt), rows, item, 1, k, 0);
                             int ry = Usedtext.utBgRepeatHalf(nome.Port.bytesBlob(mt), rows, item, 1, k, 1);
-                            Usedlen.ulBgPositionOf(nome.Port.bytesBlob(mt), rows, msz, item, words, group, toks, cprog, ops, stack, ctx, root, vw, vh, 1, Usedtext.usBackgroundPosition(), k, pos);
+                            Usedlen.ulBgPositionOf(nome.Port.bytesBlob(mt), rows, msz, mlens, item, words, group, toks, cprog, ops, stack, ctx, root, vw, vh, 1, Usedtext.usBackgroundPosition(), k, pos);
                             // B6, css-page-3 3.1: `if background-attachment is
                             // fixed then the image is positioned relative to the
                             // page box including its margins (i.e. the background

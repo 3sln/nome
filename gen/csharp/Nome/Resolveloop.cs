@@ -393,6 +393,9 @@ public static class Resolveloop {
         int i = 0;
         Media.MdFill(medium, viewport, vh, dpr);
         Cssvalues.CtxFill(ctx, root, root, 0, 0, 0, 0, viewport, vh, 0);
+        // D1441: a query's or `sizes`' `lh` is the initial value's (`rb-applies`).
+        nome.Port.CellsSet(ctx, Cssvalues.CxLh(), Usedlen.UlNormalGuess(root));
+        nome.Port.CellsSet(ctx, Cssvalues.CxRlh(), Usedlen.UlNormalGuess(root));
         while (i < nome.Port.CellsLen(els)) {
             int el = nome.Port.CellsAt(els, i);
             if (Dom.NodeAt(nodes, el, Dom.NfTag()) == Tags.TagImg()) {

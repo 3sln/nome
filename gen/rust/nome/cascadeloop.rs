@@ -25,6 +25,7 @@ use crate::nome::round::*;
 use crate::nome::selectors::*;
 use crate::nome::sheet::*;
 use crate::nome::tags::*;
+use crate::nome::usedlen::*;
 use crate::nome::usedtext::*;
 use crate::nome::values::*;
 use crate::nome::wm::*;
@@ -701,6 +702,29 @@ pub(crate) fn cw_page_value(cand: &mut crate::port::Cells, cdt: &mut Vec<u8>, cd
     css_tokenize(toks, &(out)[..]);
     return 1;
 }
+pub fn cw_page_lh(cand: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, font: i32, plh: i32, pnormal: i32, vw: i32, vh: i32) -> i32 {
+    // The page context's `lh` from its candidates `cand`: its winning
+    // `line-height` evaluated with `plh` (the root's) as `lh` and
+    // `rlh`, `pnormal` where that is `normal`, `plh` where none won.
+    let v: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    if cw_page_value(cand, cdt, cdx, cdb, prop_line_height(), v, toks) == 0 {
+        return plh;
+    }
+    let got: i32 = ul_lh_of_text(&(v)[..], toks, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, (v).len() as i32, font, font, plh, plh, vw, vh);
+    if got < 0 {
+        return pnormal;
+    }
+    return got;
+}
+pub fn cw_page_lh_ctx(mut ctx: &mut crate::port::Cells, cand: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, font: i32, vw: i32, vh: i32) -> i32 {
+    // A filled context's `lh` and `rlh` for a page-context value read
+    // before the used lengths: the root's `normal` guessed.
+    let guess: i32 = ul_normal_guess(font);
+    crate::port::cells_set(ctx, cx_lh(), cw_page_lh(cand, cdt, cdx, cdb, font, guess, guess, vw, vh));
+    crate::port::cells_set(ctx, cx_rlh(), guess);
+    return 0;
+}
 pub(crate) fn cw_page_margin(cand: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, prop: i32, basis: i32, font: i32, vw: i32, vh: i32) -> i32 {
     // A page margin as `pcx-used` makes it, its percentage of its own
     // axis (css-page-3 3), `em` the root's; 0 when nothing won.
@@ -711,6 +735,7 @@ pub(crate) fn cw_page_margin(cand: &mut crate::port::Cells, cdt: &mut Vec<u8>, c
         return 0;
     }
     ctx_fill(ctx, font, font, 0, 0, 0, 0, vw, vh, 0);
+    cw_page_lh_ctx(ctx, cand, cdt, cdx, cdb, font, vw, vh);
     crate::port::cells_set(ctx, cx_basis(), basis);
     crate::port::cells_set(ctx, cx_basis_ok(), 1);
     let n: i32 = crate::port::cells_len(toks);
@@ -808,6 +833,7 @@ pub fn cw_page_border(cand: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mu
             }
         } else if crate::port::cells_len(toks) > 0 {
             ctx_fill(ctx, font, font, 0, 0, 0, 0, vw, vh, 0);
+            cw_page_lh_ctx(ctx, cand, cdt, cdx, cdb, font, vw, vh);
             let used: i32 = pcx_used(&mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), ctx, &(v)[..], toks, 0, crate::port::cells_len(toks), -1);
             if used >= 0 {
                 width = used;
@@ -875,6 +901,7 @@ pub fn cw_page_geometry_progression(cpg: &mut crate::port::Cells, cdt: &mut Vec<
         if cw_page_value(cand, cdt, cdx, cdb, -1, v, toks) == 1 {
             let nt: i32 = crate::port::cells_len(toks);
             ctx_fill(ctx, font, font, 0, 0, 0, 0, vw, vh, 0);
+            cw_page_lh_ctx(ctx, cand, cdt, cdx, cdb, font, vw, vh);
             kind = pcx_size(size, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), ctx, &(v)[..], toks, 0, nt);
         }
         // THE MEDIUM'S BOX AS IT SITS (B9): a vertical medium's

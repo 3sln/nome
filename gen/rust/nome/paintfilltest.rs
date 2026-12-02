@@ -280,7 +280,7 @@ fn test_radii() {
     let rout: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
     fixture(nodes, rows, boxes);
-    crate::port::assert_eq(pf_radii(boxes, nodes, txt, rows, sizes, toks, prog, ops, stack, ctx, rout, 1024, 51200, 38400, out), 4, "four boxes");
+    crate::port::assert_eq(pf_radii(boxes, nodes, txt, rows, sizes, &mut crate::port::Cells::new(), toks, prog, ops, stack, ctx, rout, 1024, 51200, 38400, out), 4, "four boxes");
     crate::port::assert_eq(crate::port::cells_at(out, 0), rd_length(), "box 0's top-left is a length");
     crate::port::assert_eq(crate::port::cells_at(out, 1), 640, "of 10px");
     crate::port::assert_eq(crate::port::cells_at(out, 3), 640, "and a circle's, both halves");
@@ -375,7 +375,7 @@ fn test_images() {
     let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
     fixture(nodes, rows, boxes);
     images(imgs, 1);
-    crate::port::assert_eq(pf_images(boxes, nodes, txt, rows, sizes, imgs, item, words, group, toks, prog, ops, stack, ctx, pos, 1024, 51200, 38400, out), 4, "four boxes");
+    crate::port::assert_eq(pf_images(boxes, nodes, txt, rows, sizes, &mut crate::port::Cells::new(), imgs, item, words, group, toks, prog, ops, stack, ctx, pos, 1024, 51200, 38400, out), 4, "four boxes");
     crate::port::assert_eq(crate::port::cells_at(out, 0), 0, "box 0's picture is image 0");
     crate::port::assert_eq(crate::port::cells_at(out, 1), 640, "10px wide");
     crate::port::assert_eq(crate::port::cells_at(out, 2), 1280, "and 20px high");
@@ -431,7 +431,7 @@ fn test_lattices() {
     crate::port::cells_push(bgl, 3);
     crate::port::cells_push(bgl, 7);
     crate::port::cells_push(bgl, 7);
-    crate::port::assert_eq(pf_lattices(boxes, txt, rows, sizes, bgx, bgl, item, words, group, toks, prog, ops, stack, ctx, szout, pos, under, 1024, 51200, 38400, out), 4, "four boxes");
+    crate::port::assert_eq(pf_lattices(boxes, txt, rows, sizes, &mut crate::port::Cells::new(), bgx, bgl, item, words, group, toks, prog, ops, stack, ctx, szout, pos, under, 1024, 51200, 38400, out), 4, "four boxes");
     crate::port::assert_eq(crate::port::cells_len(out), 120, "four box rows and two layers under");
     crate::port::assert_eq(crate::port::cells_at(out, 0), 0, "box 0's top layer is layer id 0");
     crate::port::assert_eq(crate::port::cells_at(out, 1), 640, "10px wide");

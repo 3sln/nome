@@ -20,7 +20,8 @@
             [nome.colorprofile :refer [cp-row-stride]]
             [nome.dom :refer [node-at nf-kind nf-tag nf-parent nk-element]]
             [nome.media :refer [md-fill]]
-            [nome.cssvalues :refer [ctx-fill]]
+            [nome.cssvalues :refer [ctx-fill cx-lh cx-rlh]]
+            [nome.usedlen :refer [ul-normal-guess]]
             [nome.tags :refer [tag-img tag-object]]
             [nome.substitute :refer [su-url-props su-value su-text su-pseudo-text]]
             [nome.computed :refer [sv-find sv-index sv-at vf-sheet]]
@@ -207,6 +208,9 @@
   (let [^Cells medium (new-cells) ^Cells ctx (new-cells) ^:mut ^I32 i 0]
     (md-fill medium viewport vh dpr)
     (ctx-fill ctx root root 0 0 0 0 viewport vh 0)
+    (comment "D1441: a query's or `sizes`' `lh` is the initial value's (`rb-applies`).")
+    (cells-set ctx (cx-lh) (ul-normal-guess root))
+    (cells-set ctx (cx-rlh) (ul-normal-guess root))
     (while (< i (cells-len els))
       (do (let [^I32 el (cells-at els i)]
             (if (== (node-at nodes el (nf-tag)) (tag-img))

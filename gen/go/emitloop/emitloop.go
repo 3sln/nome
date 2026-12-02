@@ -213,7 +213,7 @@ func EpTaggedPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells,
 	}
 	paintfill.PfBorders(boxes, nodes, t, rows, lens, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), borders)
 	paintfill.PfSetRules(boxes, kids, borders)
-	paintfill.PfRadii(boxes, nodes, t, rows, sizes, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), root, vw, vh, radii)
+	paintfill.PfRadii(boxes, nodes, t, rows, sizes, lens, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), root, vw, vh, radii)
 	if shadowvalue.SvEnabled(rows) == 1 {
 		var hidden *port.Cells = port.NewCells()
 		var hb int32 = 0
@@ -228,8 +228,8 @@ func EpTaggedPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells,
 	htmlfilter.HlBuild(nodes, attrs, text, vw*16, vh*16, faces, fdesc, fspan, assets, radii)
 	formpaint.FpBuild(boxes, kids, nodes, attrs, text, t, rows, radii)
 	formpaint.FpShells(radii, colours, borders, dlbuild.BgStride(), dlbuild.BsStride(), dlbuild.BsSideStride())
-	paintfill.PfImages(boxes, nodes, t, rows, sizes, imgs, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), root, vw, vh, images)
-	paintfill.PfLattices(boxes, t, rows, sizes, bgx, bgl, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), root, vw, vh, lattice)
+	paintfill.PfImages(boxes, nodes, t, rows, sizes, lens, imgs, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), root, vw, vh, images)
+	paintfill.PfLattices(boxes, t, rows, sizes, lens, bgx, bgl, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), root, vw, vh, lattice)
 	paintfill.PfCanvasFixed(boxes, nodes, t, rows, colours, lattice)
 	var ba int32 = borderimage.BePrefix(lattice)
 	for (ba + borderimage.BeStride()) < port.CellsLen(lattice) {

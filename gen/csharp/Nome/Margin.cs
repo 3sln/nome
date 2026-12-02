@@ -2738,6 +2738,7 @@ public static class Margin {
                 }
             }
             if (MgText(pcand, Pagectx.PcxBleedProp(), cdt, cdx, cdb, v) == 1) {
+                Cascadeloop.CwPageLhCtx(ctx, pcand, cdt, cdx, cdb, font, vw, vh);
                 nome.Port.CellsDrop(toks, 0);
                 Csstokens.CssTokenize(toks, nome.Port.BytesBlob(v));
                 int b = Pagectx.PcxUsed(nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), ctx, nome.Port.BytesBlob(v), toks, 0, nome.Port.CellsLen(toks), Pagesize.PzBleedAuto());
@@ -2782,7 +2783,7 @@ public static class Margin {
         }
         return 0;
     }
-    public static int MgPageBgImages(nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells geo, byte[] t, nome.Port.Cells drows, int rel, int pages, int mode, int prog, nome.Port.Cells cimg, nome.Port.Cells sizes, int root, int vw, int vh, nome.Port.Cells @out) {
+    public static int MgPageBgImages(nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells geo, byte[] t, nome.Port.Cells drows, int rel, int pages, int mode, int prog, nome.Port.Cells cimg, nome.Port.Cells sizes, nome.Port.Cells lens, int root, int vw, int vh, nome.Port.Cells @out) {
         nome.Port.CellsDrop(@out, 0);
         if (rel < 0) {
             return 0;
@@ -2803,6 +2804,7 @@ public static class Margin {
                 nome.Port.Cells icache = nome.Port.NewCells();
                 nome.Port.Cells bcand = nome.Port.NewCells();
                 nome.Port.Cells msz = nome.Port.NewCells();
+                nome.Port.Cells mlens = nome.Port.NewCells();
                 nome.Port.Cells item = nome.Port.NewCells();
                 nome.Port.Cells words = nome.Port.NewCells();
                 nome.Port.Cells group = nome.Port.NewCells();
@@ -2848,6 +2850,24 @@ public static class Margin {
                 MgText(pcand, Props.PropBackgroundAttachment(), cdt, cdx, cdb, attach);
                 nome.Port.CellsPush(msz, fs);
                 nome.Port.CellsPush(msz, fs);
+                // D1441: the page context's `lh` (its own `line-height`,
+                // else the root's) and `rlh` (the root's), as a record of
+                // the page tree's node 1 for the readers below.
+                int rlh = Usedlen.UlLhKnown(t, drows, lens, sizes, rel, root);
+                int rsort = Usedlen.UlSort(lens, rel, Usedlen.UlLineHeight());
+                int pnormal = rlh;
+                int z = 0;
+                if ((rsort == Cssvalues.EvLength()) || ((rsort == Cssvalues.EvNumber()) || (rsort == Cssvalues.EvPercent()))) {
+                    pnormal = Usedlen.UlNormalGuess(fs);
+                }
+                while (z < (2 * (Usedlen.UlCount() * Usedlen.UlStride()))) {
+                    nome.Port.CellsPush(mlens, 0);
+                    z += 1;
+                }
+                int rec = (Usedlen.UlCount() + Usedlen.UlLhUnit()) * Usedlen.UlStride();
+                nome.Port.CellsSet(mlens, rec, Cssvalues.EvLength());
+                nome.Port.CellsSet(mlens, rec + 1, Cascadeloop.CwPageLh(pcand, cdt, cdx, cdb, fs, rlh, pnormal, vw, vh));
+                nome.Port.CellsSet(mlens, rec + 2, rlh);
                 k = 63;
                 while (k >= 0) {
                     int h2 = nome.Port.CellsAt(found, k);
@@ -2861,13 +2881,13 @@ public static class Margin {
                         // size it is sized by `bg-layer` from the area, as an
                         // element's gradient layer is.
                         if ((nome.Port.CellsAt(cimg, c2 + 4) >= 0) && (nome.Port.CellsAt(cimg, c2 + 5) >= 0)) {
-                            int kx = Usedlen.UlBgSizeHalf(nome.Port.BytesBlob(mt), rows, msz, item, toks, cprog, ops, stack, ctx, root, vw, vh, 1, k, 0, szout);
+                            int kx = Usedlen.UlBgSizeHalf(nome.Port.BytesBlob(mt), rows, msz, mlens, item, toks, cprog, ops, stack, ctx, root, vw, vh, 1, k, 0, szout);
                             int vx = nome.Port.CellsAt(szout, 0);
-                            int ky = Usedlen.UlBgSizeHalf(nome.Port.BytesBlob(mt), rows, msz, item, toks, cprog, ops, stack, ctx, root, vw, vh, 1, k, 1, szout);
+                            int ky = Usedlen.UlBgSizeHalf(nome.Port.BytesBlob(mt), rows, msz, mlens, item, toks, cprog, ops, stack, ctx, root, vw, vh, 1, k, 1, szout);
                             int vy = nome.Port.CellsAt(szout, 0);
                             int rx = Usedtext.UtBgRepeatHalf(nome.Port.BytesBlob(mt), rows, item, 1, k, 0);
                             int ry = Usedtext.UtBgRepeatHalf(nome.Port.BytesBlob(mt), rows, item, 1, k, 1);
-                            Usedlen.UlBgPositionOf(nome.Port.BytesBlob(mt), rows, msz, item, words, group, toks, cprog, ops, stack, ctx, root, vw, vh, 1, Usedtext.UsBackgroundPosition(), k, pos);
+                            Usedlen.UlBgPositionOf(nome.Port.BytesBlob(mt), rows, msz, mlens, item, words, group, toks, cprog, ops, stack, ctx, root, vw, vh, 1, Usedtext.UsBackgroundPosition(), k, pos);
                             // B6, css-page-3 3.1: `if background-attachment is
                             // fixed then the image is positioned relative to the
                             // page box including its margins (i.e. the background

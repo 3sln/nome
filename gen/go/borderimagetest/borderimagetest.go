@@ -22,9 +22,9 @@ func betRecord(fill int32, rx int32, ry int32, data *port.Cells) int32 {
 	port.CellsPush(data, fill)
 	port.CellsPush(data, rx)
 	port.CellsPush(data, ry)
-	borderimagevalue.BeValues(port.TextBlob("20"), 0, 2, 0, 1024, 1024, 0, 0, data)
-	borderimagevalue.BeValues(port.TextBlob("1"), 0, 1, 1, 1024, 1024, 0, 0, data)
-	borderimagevalue.BeValues(port.TextBlob("0"), 0, 1, 2, 1024, 1024, 0, 0, data)
+	borderimagevalue.BeValues(port.TextBlob("20"), 0, 2, 0, 1024, 1024, 0, 0, 0, 0, data)
+	borderimagevalue.BeValues(port.TextBlob("1"), 0, 1, 1, 1024, 1024, 0, 0, 0, 0, data)
+	borderimagevalue.BeValues(port.TextBlob("0"), 0, 1, 2, 1024, 1024, 0, 0, 0, 0, data)
 	var i int32 = 0
 	for i < 4 {
 		port.CellsPush(data, 640)
@@ -35,7 +35,7 @@ func betRecord(fill int32, rx int32, ry int32, data *port.Cells) int32 {
 
 func TestBorderImageFourValueExpansionAndFill(t *testing.T) {
 	var data *port.Cells = port.NewCells()
-	port.AssertEq(t, borderimagevalue.BeValues(port.TextBlob("fill 10 20% 30"), 0, 14, 0, 1024, 1024, 0, 0, data), 1, "fill may precede the cuts")
+	port.AssertEq(t, borderimagevalue.BeValues(port.TextBlob("fill 10 20% 30"), 0, 14, 0, 1024, 1024, 0, 0, 0, 0, data), 1, "fill may precede the cuts")
 	port.AssertEq(t, port.CellsLen(data), 12, "four triples")
 	port.AssertEq(t, port.CellsAt(data, 1), 640, "top number in image pixels")
 	port.AssertEq(t, port.CellsAt(data, 3), 2, "right percentage")
@@ -45,7 +45,7 @@ func TestBorderImageFourValueExpansionAndFill(t *testing.T) {
 
 func TestBorderImageCutsClampIndividuallyNotAsAPair(t *testing.T) {
 	var data *port.Cells = port.NewCells()
-	borderimagevalue.BeValues(port.TextBlob("80% 200"), 0, 7, 0, 1024, 1024, 0, 0, data)
+	borderimagevalue.BeValues(port.TextBlob("80% 200"), 0, 7, 0, 1024, 1024, 0, 0, 0, 0, data)
 	port.AssertEq(t, borderimage.BeSlice(data, 0, 6400), 5120, "eighty percent of source height")
 	port.AssertEq(t, borderimage.BeSlice(data, 3, 6400), 6400, "200 image pixels clamp to 100")
 	port.AssertEq(t, borderimage.BeSlice(data, 9, 6400), 6400, "overlapping opposite cuts do not shrink")
@@ -53,17 +53,25 @@ func TestBorderImageCutsClampIndividuallyNotAsAPair(t *testing.T) {
 
 func TestBorderImageLengthPercentageWidthRetainsBothTerms(t *testing.T) {
 	var data *port.Cells = port.NewCells()
-	borderimagevalue.BeValues(port.TextBlob("calc(25% + 2px)"), 0, 15, 1, 1024, 1024, 0, 0, data)
+	borderimagevalue.BeValues(port.TextBlob("calc(25% + 2px)"), 0, 15, 1, 1024, 1024, 0, 0, 0, 0, data)
 	port.AssertEq(t, borderimage.BeUsed(data, 0, 6400, 640, 0), 1728, "25px + 2px from 100px area")
 	port.AssertEq(t, borderimage.BeUsed(data, 0, 12800, 640, 0), 3328, "percentage uses border image area")
 }
 
 func TestBorderImageNumberLengthAndAutoHaveDistinctBases(t *testing.T) {
 	var data *port.Cells = port.NewCells()
-	borderimagevalue.BeValues(port.TextBlob("2 3px auto"), 0, 10, 1, 1024, 1024, 0, 0, data)
+	borderimagevalue.BeValues(port.TextBlob("2 3px auto"), 0, 10, 1, 1024, 1024, 0, 0, 0, 0, data)
 	port.AssertEq(t, borderimage.BeUsed(data, 0, 6400, 320, 1280), 640, "number multiplies computed border")
 	port.AssertEq(t, borderimage.BeUsed(data, 3, 6400, 320, 1280), 192, "length independent of border")
 	port.AssertEq(t, borderimage.BeUsed(data, 6, 6400, 320, 1280), 1280, "auto uses intrinsic slice")
+}
+
+func TestBorderImageLhAndRlhAreTheCallers(t *testing.T) {
+	var data *port.Cells = port.NewCells()
+	borderimagevalue.BeValues(port.TextBlob("1lh 2rlh"), 0, 8, 2, 1024, 1024, 0, 0, 1280, 640, data)
+	port.AssertEq(t, port.CellsAt(data, 0), 1, "a length")
+	port.AssertEq(t, port.CellsAt(data, 1), 1280, "1lh is 20px")
+	port.AssertEq(t, port.CellsAt(data, 4), 1280, "2rlh is 20px")
 }
 
 func TestBorderImageRepeatCentersOneTile(t *testing.T) {
@@ -170,13 +178,13 @@ func TestBorderImageRepeatCenteringKeepsNegativeHalfAwayRounding(t *testing.T) {
 
 func TestBorderImageLargeSourceNumbersConvertBeforeNarrowing(t *testing.T) {
 	var data *port.Cells = port.NewCells()
-	borderimagevalue.BeValues(port.TextBlob("3000"), 0, 4, 0, 1024, 1024, 0, 0, data)
+	borderimagevalue.BeValues(port.TextBlob("3000"), 0, 4, 0, 1024, 1024, 0, 0, 0, 0, data)
 	port.AssertEq(t, borderimage.BeSlice(data, 0, 320000), 192000, "3000 source pixels retain their full value in a 5000px image")
 }
 
 func TestBorderImageLargeNumericMultipliersStayWide(t *testing.T) {
 	var data *port.Cells = port.NewCells()
-	borderimagevalue.BeValues(port.TextBlob("3000"), 0, 4, 1, 1024, 1024, 0, 0, data)
+	borderimagevalue.BeValues(port.TextBlob("3000"), 0, 4, 1, 1024, 1024, 0, 0, 0, 0, data)
 	port.AssertEq(t, borderimage.BeUsed(data, 0, 6400, 1, 0), 3000, "3000 times a 1/64px border")
 	port.AssertEq(t, borderimage.BeUsed(data, 0, 6400, 1200000000, 0), 1200000000, "large products saturate without overflow")
 	port.AssertEq(t, borderimage.BeUsed(data, 0, 6400, 0, 0), 0, "any multiple of a none border remains zero")

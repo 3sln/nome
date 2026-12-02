@@ -162,7 +162,7 @@ public final class Emitloop {
         }
         Paintfill.pfBorders(boxes, nodes, t, rows, lens, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), borders);
         Paintfill.pfSetRules(boxes, kids, borders);
-        Paintfill.pfRadii(boxes, nodes, t, rows, sizes, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), root, vw, vh, radii);
+        Paintfill.pfRadii(boxes, nodes, t, rows, sizes, lens, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), root, vw, vh, radii);
         if (Shadowvalue.svEnabled(rows) == 1) {
             nome.Port.Cells hidden = nome.Port.newCells();
             int hb = 0;
@@ -177,8 +177,8 @@ public final class Emitloop {
         Htmlfilter.hlBuild(nodes, attrs, text, vw * 16, vh * 16, faces, fdesc, fspan, assets, radii);
         Formpaint.fpBuild(boxes, kids, nodes, attrs, text, t, rows, radii);
         Formpaint.fpShells(radii, colours, borders, Dlbuild.bgStride(), Dlbuild.bsStride(), Dlbuild.bsSideStride());
-        Paintfill.pfImages(boxes, nodes, t, rows, sizes, imgs, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), root, vw, vh, images);
-        Paintfill.pfLattices(boxes, t, rows, sizes, bgx, bgl, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), root, vw, vh, lattice);
+        Paintfill.pfImages(boxes, nodes, t, rows, sizes, lens, imgs, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), root, vw, vh, images);
+        Paintfill.pfLattices(boxes, t, rows, sizes, lens, bgx, bgl, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), root, vw, vh, lattice);
         Paintfill.pfCanvasFixed(boxes, nodes, t, rows, colours, lattice);
         int ba = Borderimage.bePrefix(lattice);
         while ((ba + Borderimage.beStride()) < nome.Port.cellsLen(lattice)) {

@@ -17,6 +17,7 @@ import (
 	"nome/sheet"
 	"nome/sheetcache"
 	"nome/shorthand"
+	"nome/usedlen"
 	"nome/values"
 	"nome/wm"
 )
@@ -107,6 +108,11 @@ func rbApplies(applies *port.Cells, rules *port.Cells, b []byte, toks *port.Cell
 	var ctx *port.Cells = port.NewCells()
 	media.MdFill(medium, w, h, dpr)
 	cssvalues.CtxFill(ctx, root, root, 0, 0, 0, 0, w, h, 0)
+	// D1441: a query's `lh` and `rlh` are the initial `line-height`'s,
+	// `normal` at the initial font size (mediaqueries-5 1.3) -- with
+	// no font yet, `ul-normal-guess`.
+	port.CellsSet(ctx, cssvalues.CxLh(), usedlen.UlNormalGuess(root))
+	port.CellsSet(ctx, cssvalues.CxRlh(), usedlen.UlNormalGuess(root))
 	conds.CdMark(applies, rules, b, toks, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), medium, ctx, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
 	if (port.BlobLen(mq) > 0) && (resolveplan.RpMedia(mq, medium, ctx) != 1) {
 		var k int32 = 0

@@ -2923,6 +2923,7 @@ func MgPageSheeting(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port
 			}
 		}
 		if MgText(pcand, pagectx.PcxBleedProp(), cdt, cdx, cdb, v) == 1 {
+			cascadeloop.CwPageLhCtx(ctx, pcand, cdt, cdx, cdb, font, vw, vh)
 			port.CellsDrop(toks, 0)
 			csstokens.CssTokenize(toks, port.BytesBlob(v))
 			var b int32 = pagectx.PcxUsed(port.NewCells(), port.NewCells(), port.NewCells(), ctx, port.BytesBlob(v), toks, 0, port.CellsLen(toks), pagesize.PzBleedAuto())
@@ -2969,7 +2970,7 @@ func mgLayerFixed(attach *port.Bytes, layer int32, item *port.Cells) int32 {
 	return 0
 }
 
-func MgPageBgImages(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, geo *port.Cells, t []byte, drows *port.Cells, rel int32, pages int32, mode int32, prog int32, cimg *port.Cells, sizes *port.Cells, root int32, vw int32, vh int32, out *port.Cells) int32 {
+func MgPageBgImages(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, geo *port.Cells, t []byte, drows *port.Cells, rel int32, pages int32, mode int32, prog int32, cimg *port.Cells, sizes *port.Cells, lens *port.Cells, root int32, vw int32, vh int32, out *port.Cells) int32 {
 	cimgV := cimg.V
 	sizesV := sizes.V
 	port.CellsDrop(out, 0)
@@ -2992,6 +2993,7 @@ func MgPageBgImages(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port
 			var icache *port.Cells = port.NewCells()
 			var bcand *port.Cells = port.NewCells()
 			var msz *port.Cells = port.NewCells()
+			var mlens *port.Cells = port.NewCells()
 			var item *port.Cells = port.NewCells()
 			var words *port.Cells = port.NewCells()
 			var group *port.Cells = port.NewCells()
@@ -3037,6 +3039,24 @@ func MgPageBgImages(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port
 			MgText(pcand, props.PropBackgroundAttachment(), cdt, cdx, cdb, attach)
 			port.CellsPush(msz, fs)
 			port.CellsPush(msz, fs)
+			// D1441: the page context's `lh` (its own `line-height`,
+			// else the root's) and `rlh` (the root's), as a record of
+			// the page tree's node 1 for the readers below.
+			var rlh int32 = usedlen.UlLhKnown(t, drows, lens, sizes, rel, root)
+			var rsort int32 = usedlen.UlSort(lens, rel, usedlen.UlLineHeight())
+			var pnormal int32 = rlh
+			var z int32 = 0
+			if (rsort == cssvalues.EvLength()) || ((rsort == cssvalues.EvNumber()) || (rsort == cssvalues.EvPercent())) {
+				pnormal = usedlen.UlNormalGuess(fs)
+			}
+			for z < (2 * (usedlen.UlCount() * usedlen.UlStride())) {
+				port.CellsPush(mlens, 0)
+				z += 1
+			}
+			var rec int32 = (usedlen.UlCount() + usedlen.UlLhUnit()) * usedlen.UlStride()
+			port.CellsSet(mlens, rec, cssvalues.EvLength())
+			port.CellsSet(mlens, rec+1, cascadeloop.CwPageLh(pcand, cdt, cdx, cdb, fs, rlh, pnormal, vw, vh))
+			port.CellsSet(mlens, rec+2, rlh)
 			k = 63
 			for k >= 0 {
 				var h2 int32 = port.CellsAt(found, k)
@@ -3050,13 +3070,13 @@ func MgPageBgImages(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port
 					// size it is sized by `bg-layer` from the area, as an
 					// element's gradient layer is.
 					if (cimgV[c2+4] >= 0) && (cimgV[c2+5] >= 0) {
-						var kx int32 = usedlen.UlBgSizeHalf(port.BytesBlob(mt), rows, msz, item, toks, cprog, ops, stack, ctx, root, vw, vh, 1, k, 0, szout)
+						var kx int32 = usedlen.UlBgSizeHalf(port.BytesBlob(mt), rows, msz, mlens, item, toks, cprog, ops, stack, ctx, root, vw, vh, 1, k, 0, szout)
 						var vx int32 = port.CellsAt(szout, 0)
-						var ky int32 = usedlen.UlBgSizeHalf(port.BytesBlob(mt), rows, msz, item, toks, cprog, ops, stack, ctx, root, vw, vh, 1, k, 1, szout)
+						var ky int32 = usedlen.UlBgSizeHalf(port.BytesBlob(mt), rows, msz, mlens, item, toks, cprog, ops, stack, ctx, root, vw, vh, 1, k, 1, szout)
 						var vy int32 = port.CellsAt(szout, 0)
 						var rx int32 = usedtext.UtBgRepeatHalf(port.BytesBlob(mt), rows, item, 1, k, 0)
 						var ry int32 = usedtext.UtBgRepeatHalf(port.BytesBlob(mt), rows, item, 1, k, 1)
-						usedlen.UlBgPositionOf(port.BytesBlob(mt), rows, msz, item, words, group, toks, cprog, ops, stack, ctx, root, vw, vh, 1, usedtext.UsBackgroundPosition(), k, pos)
+						usedlen.UlBgPositionOf(port.BytesBlob(mt), rows, msz, mlens, item, words, group, toks, cprog, ops, stack, ctx, root, vw, vh, 1, usedtext.UsBackgroundPosition(), k, pos)
 						// B6, css-page-3 3.1: `if background-attachment is
 						// fixed then the image is positioned relative to the
 						// page box including its margins (i.e. the background

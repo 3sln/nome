@@ -30,6 +30,7 @@ import (
 	"nome/svgresolve"
 	"nome/systemfonts"
 	"nome/tags"
+	"nome/usedlen"
 )
 
 func RsDone() int32 {
@@ -506,6 +507,9 @@ func RsImagePlan(nodes *port.Cells, attrs *port.Cells, text *port.Cells, els *po
 	var i int32 = 0
 	media.MdFill(medium, viewport, vh, dpr)
 	cssvalues.CtxFill(ctx, root, root, 0, 0, 0, 0, viewport, vh, 0)
+	// D1441: a query's or `sizes`' `lh` is the initial value's (`rb-applies`).
+	port.CellsSet(ctx, cssvalues.CxLh(), usedlen.UlNormalGuess(root))
+	port.CellsSet(ctx, cssvalues.CxRlh(), usedlen.UlNormalGuess(root))
 	for i < int32(len(elsV)) {
 		var el int32 = elsV[i]
 		if dom.NodeAt(nodes, el, dom.NfTag()) == tags.TagImg() {

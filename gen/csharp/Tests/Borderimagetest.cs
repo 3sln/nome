@@ -16,9 +16,9 @@ public static class Borderimagetest {
         nome.Port.CellsPush(data, fill);
         nome.Port.CellsPush(data, rx);
         nome.Port.CellsPush(data, ry);
-        Borderimagevalue.BeValues(nome.Port.TextBlob("20"), 0, 2, 0, 1024, 1024, 0, 0, data);
-        Borderimagevalue.BeValues(nome.Port.TextBlob("1"), 0, 1, 1, 1024, 1024, 0, 0, data);
-        Borderimagevalue.BeValues(nome.Port.TextBlob("0"), 0, 1, 2, 1024, 1024, 0, 0, data);
+        Borderimagevalue.BeValues(nome.Port.TextBlob("20"), 0, 2, 0, 1024, 1024, 0, 0, 0, 0, data);
+        Borderimagevalue.BeValues(nome.Port.TextBlob("1"), 0, 1, 1, 1024, 1024, 0, 0, 0, 0, data);
+        Borderimagevalue.BeValues(nome.Port.TextBlob("0"), 0, 1, 2, 1024, 1024, 0, 0, 0, 0, data);
         int i = 0;
         while (i < 4) {
             nome.Port.CellsPush(data, 640);
@@ -29,7 +29,7 @@ public static class Borderimagetest {
     [Xunit.Fact]
     public static void TestBorderImageFourValueExpansionAndFill() {
         nome.Port.Cells data = nome.Port.NewCells();
-        nome.Port.AssertEq(Borderimagevalue.BeValues(nome.Port.TextBlob("fill 10 20% 30"), 0, 14, 0, 1024, 1024, 0, 0, data), 1, "fill may precede the cuts");
+        nome.Port.AssertEq(Borderimagevalue.BeValues(nome.Port.TextBlob("fill 10 20% 30"), 0, 14, 0, 1024, 1024, 0, 0, 0, 0, data), 1, "fill may precede the cuts");
         nome.Port.AssertEq(nome.Port.CellsLen(data), 12, "four triples");
         nome.Port.AssertEq(nome.Port.CellsAt(data, 1), 640, "top number in image pixels");
         nome.Port.AssertEq(nome.Port.CellsAt(data, 3), 2, "right percentage");
@@ -39,7 +39,7 @@ public static class Borderimagetest {
     [Xunit.Fact]
     public static void TestBorderImageCutsClampIndividuallyNotAsAPair() {
         nome.Port.Cells data = nome.Port.NewCells();
-        Borderimagevalue.BeValues(nome.Port.TextBlob("80% 200"), 0, 7, 0, 1024, 1024, 0, 0, data);
+        Borderimagevalue.BeValues(nome.Port.TextBlob("80% 200"), 0, 7, 0, 1024, 1024, 0, 0, 0, 0, data);
         nome.Port.AssertEq(Borderimage.BeSlice(data, 0, 6400), 5120, "eighty percent of source height");
         nome.Port.AssertEq(Borderimage.BeSlice(data, 3, 6400), 6400, "200 image pixels clamp to 100");
         nome.Port.AssertEq(Borderimage.BeSlice(data, 9, 6400), 6400, "overlapping opposite cuts do not shrink");
@@ -47,17 +47,25 @@ public static class Borderimagetest {
     [Xunit.Fact]
     public static void TestBorderImageLengthPercentageWidthRetainsBothTerms() {
         nome.Port.Cells data = nome.Port.NewCells();
-        Borderimagevalue.BeValues(nome.Port.TextBlob("calc(25% + 2px)"), 0, 15, 1, 1024, 1024, 0, 0, data);
+        Borderimagevalue.BeValues(nome.Port.TextBlob("calc(25% + 2px)"), 0, 15, 1, 1024, 1024, 0, 0, 0, 0, data);
         nome.Port.AssertEq(Borderimage.BeUsed(data, 0, 6400, 640, 0), 1728, "25px + 2px from 100px area");
         nome.Port.AssertEq(Borderimage.BeUsed(data, 0, 12800, 640, 0), 3328, "percentage uses border image area");
     }
     [Xunit.Fact]
     public static void TestBorderImageNumberLengthAndAutoHaveDistinctBases() {
         nome.Port.Cells data = nome.Port.NewCells();
-        Borderimagevalue.BeValues(nome.Port.TextBlob("2 3px auto"), 0, 10, 1, 1024, 1024, 0, 0, data);
+        Borderimagevalue.BeValues(nome.Port.TextBlob("2 3px auto"), 0, 10, 1, 1024, 1024, 0, 0, 0, 0, data);
         nome.Port.AssertEq(Borderimage.BeUsed(data, 0, 6400, 320, 1280), 640, "number multiplies computed border");
         nome.Port.AssertEq(Borderimage.BeUsed(data, 3, 6400, 320, 1280), 192, "length independent of border");
         nome.Port.AssertEq(Borderimage.BeUsed(data, 6, 6400, 320, 1280), 1280, "auto uses intrinsic slice");
+    }
+    [Xunit.Fact]
+    public static void TestBorderImageLhAndRlhAreTheCallers() {
+        nome.Port.Cells data = nome.Port.NewCells();
+        Borderimagevalue.BeValues(nome.Port.TextBlob("1lh 2rlh"), 0, 8, 2, 1024, 1024, 0, 0, 1280, 640, data);
+        nome.Port.AssertEq(nome.Port.CellsAt(data, 0), 1, "a length");
+        nome.Port.AssertEq(nome.Port.CellsAt(data, 1), 1280, "1lh is 20px");
+        nome.Port.AssertEq(nome.Port.CellsAt(data, 4), 1280, "2rlh is 20px");
     }
     [Xunit.Fact]
     public static void TestBorderImageRepeatCentersOneTile() {
@@ -164,13 +172,13 @@ public static class Borderimagetest {
     [Xunit.Fact]
     public static void TestBorderImageLargeSourceNumbersConvertBeforeNarrowing() {
         nome.Port.Cells data = nome.Port.NewCells();
-        Borderimagevalue.BeValues(nome.Port.TextBlob("3000"), 0, 4, 0, 1024, 1024, 0, 0, data);
+        Borderimagevalue.BeValues(nome.Port.TextBlob("3000"), 0, 4, 0, 1024, 1024, 0, 0, 0, 0, data);
         nome.Port.AssertEq(Borderimage.BeSlice(data, 0, 320000), 192000, "3000 source pixels retain their full value in a 5000px image");
     }
     [Xunit.Fact]
     public static void TestBorderImageLargeNumericMultipliersStayWide() {
         nome.Port.Cells data = nome.Port.NewCells();
-        Borderimagevalue.BeValues(nome.Port.TextBlob("3000"), 0, 4, 1, 1024, 1024, 0, 0, data);
+        Borderimagevalue.BeValues(nome.Port.TextBlob("3000"), 0, 4, 1, 1024, 1024, 0, 0, 0, 0, data);
         nome.Port.AssertEq(Borderimage.BeUsed(data, 0, 6400, 1, 0), 3000, "3000 times a 1/64px border");
         nome.Port.AssertEq(Borderimage.BeUsed(data, 0, 6400, 1200000000, 0), 1200000000, "large products saturate without overflow");
         nome.Port.AssertEq(Borderimage.BeUsed(data, 0, 6400, 0, 0), 0, "any multiple of a none border remains zero");

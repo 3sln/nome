@@ -6806,6 +6806,52 @@ func main() {
     vecPage:=b6Render(`@page{margin:10px;background:url(s.svg) no-repeat 0 0}@page:first{background:linear-gradient(red,red) no-repeat 0 0 / 20px 10px}html{background:none}.b{break-before:page}`,`<p>a</p><p class=b>b</p>`,nil)
     check("page background image: a gradient layer",b6Pages(vecPage,1,[2]int{14,14},[2]int{25,14},[2]int{35,14}),"red red white")
     check("page background image: an SVG layer, after another page's vector layer",b6Pages(vecPage,2,[2]int{14,14},[2]int{25,14},[2]int{35,14}),"red blue white")
+    // D1441: `lh` and `rlh` in the readers D1437 left at 0 (css-values-4
+    // 6.1.1). A 100x60 box, line-height 20px (1lh = 20px), on the lime page.
+    {
+        lhBox:=func(css string) string {return `<div style="width:100px;height:60px;line-height:20px;`+css+`"></div>`}
+        lhPx:=func(css, body string, pts ...[2]int) string {return b6Pixels(b6Render(css,body,nil),pts...)}
+        // background-size 2lh 1lh: a 40x20 red tile at the corner.
+        check("lh D1441: background-size in lh",lhPx("",lhBox("background:linear-gradient(red,red) no-repeat 0 0 / 2lh 1lh"),[2]int{5,5},[2]int{35,15},[2]int{45,5},[2]int{5,25}),"red red lime lime")
+        // In rlh, the root's 30px, not the box's 20px: a 30px tile.
+        check("lh D1441: background-size in rlh",lhPx("html{line-height:30px}",lhBox("background:linear-gradient(red,red) no-repeat 0 0 / 1rlh 1rlh"),[2]int{25,25},[2]int{35,5}),"red lime")
+        // background-position 2lh 1lh: a 10px tile at 40,20.
+        check("lh D1441: background-position in lh",lhPx("",lhBox("background:linear-gradient(red,red) no-repeat 2lh 1lh / 10px 10px"),[2]int{5,5},[2]int{45,25},[2]int{55,25}),"lime red lime")
+        // A mask layer reads the same: mask-position 2lh 1lh shows a 10px
+        // square of the red box at 40,20 and nothing at the corner.
+        check("lh D1441: mask-position in lh",lhPx("",lhBox("background:red;mask:linear-gradient(black,black) no-repeat 2lh 1lh / 10px 10px"),[2]int{5,5},[2]int{45,25}),"lime red")
+        // border-radius 2lh (40px): the corner at 5,5 is outside the curve.
+        check("lh D1441: border-radius in lh",lhPx("",lhBox("background:red;border-radius:2lh"),[2]int{5,5},[2]int{50,30}),"lime red")
+        // border-image-width 1lh (20px): the blue image's corner piece
+        // covers 10,10; the middle (no fill) is the red background.
+        b6Pics["blue.svg"]=[]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="30" height="30"><rect width="30" height="30" fill="blue"/></svg>`)
+        check("lh D1441: border-image-width in lh",lhPx("",lhBox("background:red;border:1px solid;border-image:url(blue.svg) 10 / 1lh"),[2]int{10,10},[2]int{50,30}),"blue red")
+        // And its outset: 1lh outside the 100x60 box at 30,40 (margin 30px).
+        check("lh D1441: border-image-outset in lh",lhPx("",`<div style="margin:30px;width:40px;height:20px;line-height:20px;border:1px solid;border-image:url(blue.svg) 10 / 10px / 1lh"></div>`,[2]int{15,35},[2]int{5,35}),"blue lime")
+        // A gradient's stop at 2lh (40px), frozen at resolve time from the
+        // computed line-height: red above y 40, blue below.
+        check("lh D1441: a gradient stop in lh",lhPx("",lhBox("background:linear-gradient(red 2lh,blue 2lh)"),[2]int{5,30},[2]int{5,50}),"red blue")
+        // rlh is the root's 30px; lh in a number line-height multiplies the
+        // element's own font size (12px x 2.5 = 30px as well, checked apart).
+        check("lh D1441: a gradient stop in rlh",lhPx("html{line-height:30px}",lhBox("background:linear-gradient(red 1rlh,blue 1rlh)"),[2]int{5,25},[2]int{5,35}),"red blue")
+        check("lh D1441: a gradient stop in lh of a number line-height",lhPx("",`<div style="width:100px;height:60px;line-height:2.5;background:linear-gradient(red 1lh,blue 1lh)"></div>`,[2]int{5,25},[2]int{5,35}),"red blue")
+        // @page: lh is the page context's own line-height (15px), so a
+        // margin-top of 2lh puts the page area (and the canvas) at 30,
+        // the margin above it white.
+        check("lh D1441: an @page margin in the page context's lh",lhPx("@page{margin:0;margin-top:2lh;line-height:15px}",`<div style="height:10px;background:red"></div>`,[2]int{5,25},[2]int{5,35}),"white red")
+        // And a page background positioned at 0 2lh (30px).
+        check("lh D1441: an @page background position in the page context's lh",lhPx("@page{line-height:15px;background:linear-gradient(red,red) no-repeat 0 2lh / 10px 10px}html{background:none}",`<p>a</p>`,[2]int{5,5},[2]int{5,35}),"white red")
+        // Media queries take the initial line-height, normal at 16px with no
+        // font: 19.2px. The page is 200px: 10lh (192px) holds, 11lh does not.
+        check("lh D1441: a media query in lh holds below the page width",lhPx("div{background:blue}@media (min-width:10lh){div{background:red}}",lhBox(""),[2]int{5,5}),"red")
+        check("lh D1441: and not above it",lhPx("div{background:blue}@media (min-width:11lh){div{background:red}}",lhBox(""),[2]int{5,5}),"blue")
+        // A container query takes the container's own lh (10px): a 150px
+        // container is at least 14lh and not 16lh (and with the initial
+        // 19.2px neither would hold).
+        cqLh:=func(q string) string {return lhPx("p{margin:0;height:20px;background:blue}@container (min-width:"+q+"){p{background:red}}",`<div style="container-type:inline-size;width:150px;line-height:10px"><p></p></div>`,[2]int{5,5})}
+        check("lh D1441: a container query in the container's lh holds",cqLh("14lh"),"red")
+        check("lh D1441: and not past it",cqLh("16lh"),"blue")
+    }
     b6Gif:=b6Render("",`<img src=a.gif alt=g>`,nil)
     check("gif: an img draws its first frame, transparent index over the page",b6Pixels(b6Gif,[2]int{4,4},[2]int{15,4},[2]int{4,14}),"red lime lime")
     // Go's encoder pads the three colours to a table of four (§18: sizes are

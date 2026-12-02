@@ -557,7 +557,7 @@ public static class Projloop {
         }
         return Usedtext.UsBorderBottomLeftRadius();
     }
-    internal static int PjShapeRadii(byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, int root, int vw, int vh, int el, int start, nome.Port.Cells @out) {
+    internal static int PjShapeRadii(byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, int root, int vw, int vh, int el, int start, nome.Port.Cells @out) {
         // A box value's BORDER RADII, appended to its record (D1410): §5
         // `these edges include border-radius curvature`. Sixteen cells,
         // `nome.radius`'s kind and value for each of the eight, as
@@ -573,7 +573,7 @@ public static class Projloop {
         while (corner < 4) {
             int k = 0;
             while (k < 2) {
-                int kind = Usedlen.UlRadiusHalf(t, rows, sizes, toks, prog, ops, stack, ctx, root, vw, vh, el, PjRadiusSlot(corner), k, rout);
+                int kind = Usedlen.UlRadiusHalfLh(t, rows, sizes, lens, toks, prog, ops, stack, ctx, root, vw, vh, el, PjRadiusSlot(corner), k, rout);
                 nome.Port.CellsPush(@out, kind);
                 nome.Port.CellsPush(@out, nome.Port.CellsAt(rout, 0));
                 k += 1;
@@ -756,7 +756,7 @@ public static class Projloop {
                     int start = nome.Port.CellsLen(@out);
                     if (Exclusion.ExParseOutside(@out, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), ctx, nome.Port.BytesBlob(src), toks, b, margin) == 1) {
                         if (nome.Port.CellsAt(@out, start + Exclusion.ExRecFn()) == Exclusion.ExFnBox()) {
-                            PjShapeRadii(t, rows, sizes, root, vw, vh, el, start, @out);
+                            PjShapeRadii(t, rows, sizes, lens, root, vw, vh, el, start, @out);
                         }
                     } else {
                         int q = 0;
@@ -1376,7 +1376,7 @@ public static class Projloop {
         nome.Port.Cells pbm = nome.Port.NewCells();
         int bii = 0;
         int mki = 0;
-        Margin.MgPageBgImages(cpg, cdt, cdx, cdb, pview, t, rows, relem, nome.Port.CellsLen(pagefrags), mode, Round.RdProjectionProgression(brk, broot, mode, dir), cimg, sizes, root, vw, vh, pbi);
+        Margin.MgPageBgImages(cpg, cdt, cdx, cdb, pview, t, rows, relem, nome.Port.CellsLen(pagefrags), mode, Round.RdProjectionProgression(brk, broot, mode, dir), cimg, sizes, lens, root, vw, vh, pbi);
         // B23: the margin boxes' pictures' keys FIRST, as rows of no page
         // (-1), so `ep-page-bg-keys` numbers them 0 on (`mg-margin-ids`).
         while (mki < nome.Port.CellsLen(mkeys)) {
