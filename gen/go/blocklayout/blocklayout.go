@@ -6500,7 +6500,139 @@ func blSubPlace(frags *port.Cells, links *port.Cells, model *port.Cells, facts *
 	return 0
 }
 
-func BlGrid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, room int32, mode int32, dir int32) int32 {
+func blGridBounds(facts *port.Cells, model *port.Cells, box int32) int32 {
+	// Whether the sizing walk may be bounded: the grid's height is not
+	// definite. A definite one shares its free space over every row --
+	// the `fr` rows and `align-content` -- so each row's size reads them
+	// all. (A row subgrid item adds its items to the rows it spans only,
+	// `bl-sub-contribute`, as any item does.)
+	if adjoin.AfAt(facts, box, adjoin.AfHeightAuto()) == 0 {
+		if sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 0 {
+			return 0
+		}
+	}
+	return 1
+}
+
+func blGridCap(model *port.Cells, box int32, room int32, upto int32) int32 {
+	// The measure cap (D1064) this grid may stop at, or -1: a measure
+	// handed one, of a grid with no maximum height, so that rows cut
+	// short are a lower bound of its height (a definite one is never
+	// bounded, `bl-grid-bounds`).
+	if room != lu.LuNone() {
+		return -1
+	}
+	var mcap int32 = BlUptoCap(upto)
+	var hi int32 = bmBlockMaxOf(model, box)
+	if mcap < 0 {
+		return -1
+	}
+	if sizing.SzIsAuto(hi) == 0 {
+		if hi != sizing.SzNoMax() {
+			return -1
+		}
+	}
+	return mcap
+}
+
+func blGridRest(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, box int32, k int32, from int32) int32 {
+	// The furthest row line the in-flow items from child `k` on reach,
+	// or -1 when one of them starts above row `from`.
+	var n int32 = boxtree.BxAt(boxes, box, boxtree.BfCount())
+	var end int32 = 0
+	var j int32 = k
+	for j < n {
+		var kid int32 = boxtree.BxKid(boxes, kids, box, j)
+		if adjoin.AfAt(facts, kid, adjoin.AfFlow()) == 1 {
+			var r int32 = BlGridCell(model, box, kid, BmGridRow())
+			var re int32 = r + BlGridCell(model, box, kid, BmGridRows())
+			if r < from {
+				return -1
+			}
+			if re > end {
+				end = re
+			}
+		}
+		j += 1
+	}
+	return end
+}
+
+func blGridCuts(lim int32, row int32, r0 int32, erow int32, maxend int32, est int32) int32 {
+	// Whether the walk stops before an item starting in `row`: there is
+	// a bound, `row` is below the window's first row and the last laid
+	// item's, no laid item crosses its line, and the rows laid so far
+	// (`est`, an estimate: the post-checks decide) pass the bound.
+	if lim == lu.LuNone() {
+		return 0
+	}
+	if row <= r0 {
+		return 0
+	}
+	if row <= erow {
+		return 0
+	}
+	if row < maxend {
+		return 0
+	}
+	if est <= lim {
+		return 0
+	}
+	return 1
+}
+
+func blGridCounts(row int32, r0 int32, ginside int32, gcarry int32) int32 {
+	// Whether an item's own layout estimates its row: not the first
+	// row of a continuation, which its items' tokens size instead.
+	if row == r0 {
+		if ginside == 1 {
+			return 0
+		}
+		if gcarry == 1 {
+			return 0
+		}
+	}
+	return 1
+}
+
+func blGridCut(frags *port.Cells, links *port.Cells, results *port.Cells, kidbuf *port.Cells, model *port.Cells, facts *port.Cells, cands *port.Cells, gtab int32, gexp int32, box int32, isize int32, mode int32, rgap int32, r0 int32, cutat int32, ebs int32, mcap int32, emarkF int32, emarkL int32, emarkR int32, kmark int32) int32 {
+	candsV := cands.V
+	// A CUT MEASURE (D1064's, for a grid): the rows above the cut and
+	// their gaps, below the start edge, when they pass the cap -- a
+	// lower bound of the whole rest, which has those rows and more --
+	// with `bl-cut-mark` for its token and nothing laid in it. Its
+	// parent lays it out again, against the room or in full; -1 when
+	// the rows do not pass the cap.
+	var content int32 = 0
+	var seen int32 = 0
+	var rr int32 = r0
+	for rr < cutat {
+		content += candsV[rr]
+		if blGridRowCollapsed(model, gtab, gexp, rr) == 0 {
+			if seen > 0 {
+				content += rgap
+			}
+			seen += 1
+		}
+		rr += 1
+	}
+	if (ebs + content) <= mcap {
+		return -1
+	}
+	port.CellsDrop(frags, emarkF)
+	port.CellsDrop(links, emarkL)
+	port.CellsDrop(results, emarkR)
+	port.CellsDrop(kidbuf, kmark)
+	var frag int32 = blFragment(model, facts, frags, box, isize, ebs+content, mode, fragment.FlCount(links), 0, fragment.FrNoBaseline(), fragment.FrNoBaseline(), BlCutMark())
+	brSet(results, frag, BlMargin(BmAt(model, box, BmMarginBlockStart())), BlMargin(BmAt(model, box, BmMarginBlockEnd())), 0)
+	return frag
+}
+
+func blGridRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, room int32, upto int32, mode int32, dir int32, bound int32) int32 {
+	// `bl-grid`'s body. With `bound` 1 (D1431) the sizing walk skips the
+	// items wholly above the window and stops past the room or a
+	// measure's cap (`bl-grid-bounds`), and answers -1 where the rows it
+	// sized cannot be shown to give the unbounded answer.
 	var isize int32 = BlInlineSize(model, box, avail, dir)
 	var inner int32 = BlContentAvail(model, box, isize)
 	var n int32 = boxtree.BxAt(boxes, box, boxtree.BfCount())
@@ -6530,6 +6662,14 @@ func BlGrid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *p
 	var gexp int32 = 0
 	var vis int32 = 0
 	var k int32 = 0
+	var gcap int32 = blGridCap(model, box, room, upto)
+	var lim int32 = lu.LuNone()
+	var cutat int32 = -1
+	var partial int32 = 0
+	var maxend int32 = 0
+	var erow int32 = -1
+	var emax int32 = 0
+	var eacc int32 = 0
 	// B1 (D1296): a token past `bl-split-base` resumes INSIDE a row.
 	if r0 >= BlSplitBase() {
 		ginside = 1
@@ -6546,26 +6686,86 @@ func BlGrid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *p
 			gcarry = 1
 		}
 	}
+	// D1431: THE SIZING WALK'S BOUND -- the room below the start edge,
+	// or what a measure's cap leaves of it (`bl-grid-cap`).
+	if bound == 1 {
+		if room != lu.LuNone() {
+			lim = blCloneRoom(model, brk, box, room) - ebs
+		} else if gcap >= 0 {
+			lim = gcap - ebs
+		}
+	}
 	for k < n {
 		var kid int32 = boxtree.BxKid(boxes, kids, box, k)
 		if adjoin.AfAt(facts, kid, adjoin.AfFlow()) == 1 {
 			var f int32 = -1
-			var last int32 = BlGridCell(model, box, kid, BmGridRow()) + BlGridCell(model, box, kid, BmGridRows())
-			if (gcarry == 1) && (blGridStartIn(model, box, kid, r0, 1) == r0) {
-				var gdone int32 = blRowFinished(tokens, kid)
-				f = blRowItem(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner, lu.LuNone(), 1, mode, dir)
-				if gdone == 1 {
-					port.CellsSet(frags, (f*fragment.FrStride())+fragment.FfBlockSize(), 0)
-				}
-			} else {
-				f = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner, lu.LuNone(), -1, breaks.BkTypePage(), mode, dir)
-			}
-			blGridOrthoStretch(frags, model, kid, f)
-			blBuffer(kidbuf, f, 0, 0)
+			var brow int32 = BlGridCell(model, box, kid, BmGridRow())
+			var last int32 = brow + BlGridCell(model, box, kid, BmGridRows())
+			var lay int32 = 1
 			if last > nrows {
 				nrows = last
 			}
-			count += 1
+			// D1431: AN ITEM WHOLLY ABOVE THE WINDOW sizes only rows
+			// above it, which the window's placement subtracts again.
+			// AND THE WALK STOPS at a row line no laid item crosses,
+			// once the rows above it pass the bound and every later
+			// item starts at or below it (`bl-grid-rest`).
+			if bound == 1 {
+				if last <= r0 {
+					lay = 0
+					partial = 1
+				}
+				if lay == 1 {
+					if blGridCuts(lim, brow, r0, erow, maxend, eacc+emax) == 1 {
+						var brest int32 = blGridRest(boxes, kids, facts, model, box, k, brow)
+						if brest >= 0 {
+							cutat = brow
+							partial = 1
+							lay = 0
+							if brest > nrows {
+								nrows = brest
+							}
+							k = n
+						}
+					}
+				}
+			}
+			if lay == 1 {
+				if (gcarry == 1) && (blGridStartIn(model, box, kid, r0, 1) == r0) {
+					var gdone int32 = blRowFinished(tokens, kid)
+					f = blRowItem(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner, lu.LuNone(), 1, mode, dir)
+					if gdone == 1 {
+						port.CellsSet(frags, (f*fragment.FrStride())+fragment.FfBlockSize(), 0)
+					}
+				} else {
+					f = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner, lu.LuNone(), -1, breaks.BkTypePage(), mode, dir)
+				}
+				blGridOrthoStretch(frags, model, kid, f)
+				blBuffer(kidbuf, f, 0, 0)
+				count += 1
+				if bound == 1 {
+					if brow >= r0 {
+						if brow > erow {
+							if erow >= 0 {
+								eacc += emax + rgap
+							}
+							erow = brow
+							emax = 0
+						}
+						if (last == (brow + 1)) && (brow == erow) {
+							if blGridCounts(brow, r0, ginside, gcarry) == 1 {
+								var bout int32 = fragment.FrAt(frags, f, fragment.FfBlockSize()) + (BlMargin(BmAt(model, kid, BmMarginBlockStart())) + BlMargin(BmAt(model, kid, BmMarginBlockEnd())))
+								if bout > emax {
+									emax = bout
+								}
+							}
+						}
+					}
+					if last > maxend {
+						maxend = last
+					}
+				}
+			}
 		}
 		k += 1
 	}
@@ -6724,6 +6924,11 @@ func BlGrid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *p
 	if own == flexcross.CaNone() {
 		var lo int32 = BmAt(model, box, BmMinBlock())
 		if lo > rsum {
+			// D1431: a minimum the rows sized may fall below,
+			// where rows were left out, the whole grid may not.
+			if partial == 1 {
+				return -1
+			}
 			own = lo
 		}
 	}
@@ -6849,6 +7054,16 @@ func BlGrid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *p
 			fi += 1
 		}
 		var natural int32 = stop
+		// D1431: THE ROWS THE STOP READ were all sized: it stopped
+		// above the walk's cut, or an item stopped the row the room
+		// split and the stop is that row's.
+		if cutat >= 0 {
+			if natural >= cutat {
+				if gstopped == 0 {
+					return -1
+				}
+			}
+		}
 		stop = BlGridForcedStop(stop, r0, kidbuf, fbase, count, BlBreakAt(brk, box, BlInside()), breaks.BkTypePage())
 		// B1 (D1296): AND A ROW NO PAGE HOLDS STARTS HERE, below
 		// the rows that fit, rather than leaving the rest of the
@@ -6913,6 +7128,19 @@ func BlGrid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *p
 	// does.
 	if stop == r0 {
 		stop = nrows
+	}
+	// D1431: A WINDOW PAST THE CUT. A measure's (no room) is its whole
+	// rest, and it answers a cut measure (`bl-grid-cut`) where the rows
+	// sized pass its cap. With a room it is the whole rest of a grid
+	// nothing of which fits, which needs every row.
+	if cutat >= 0 {
+		if stop > cutat {
+			if (room == lu.LuNone()) && (gcap >= 0) {
+				return blGridCut(frags, links, results, kidbuf, model, facts, cands, gtab, gexp, box, isize, mode, rgap, r0, cutat, ebs, gcap, emarkF, emarkL, emarkR, kmark)
+			} else {
+				return -1
+			}
+		}
 	}
 	linked = count
 	var windowed int32 = 0
@@ -7134,6 +7362,33 @@ func BlGrid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *p
 	port.CellsDrop(kidbuf, kmark)
 	brSet(results, frag, BlMargin(BmAt(model, box, BmMarginBlockStart())), BlMargin(BmAt(model, box, BmMarginBlockEnd())), 0)
 	return frag
+}
+
+func blGridAt(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, room int32, upto int32, mode int32, dir int32) int32 {
+	// A grid (D951): its sizing walk bounded where `bl-grid-bounds`
+	// allows it, and laid out again unbounded where the bounded run
+	// answers that it could not tell (D1431).
+	if blGridBounds(facts, model, box) == 1 {
+		var gmarkF int32 = port.CellsLen(frags)
+		var gmarkL int32 = port.CellsLen(links)
+		var gmarkR int32 = port.CellsLen(results)
+		var gmarkK int32 = port.CellsLen(kidbuf)
+		var gmarkS int32 = port.CellsLen(struts)
+		var gb int32 = blGridRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, upto, mode, dir, 1)
+		if gb >= 0 {
+			return gb
+		}
+		port.CellsDrop(frags, gmarkF)
+		port.CellsDrop(links, gmarkL)
+		port.CellsDrop(results, gmarkR)
+		port.CellsDrop(kidbuf, gmarkK)
+		port.CellsDrop(struts, gmarkS)
+	}
+	return blGridRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, upto, mode, dir, 0)
+}
+
+func BlGrid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, room int32, mode int32, dir int32) int32 {
+	return blGridAt(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, -1, mode, dir)
 }
 
 func BlMcWalking(model *port.Cells, tokens *port.Cells, boxes *port.Cells, box int32) int32 {
@@ -8175,6 +8430,33 @@ func BlKidCap(facts *port.Cells, kid int32, base int32, content int32) int32 {
 		return 0
 	}
 	return c
+}
+
+func blKidCapIn(boxes *port.Cells, facts *port.Cells, tokens *port.Cells, box int32, kid int32, k int32, resumed int32, base int32, content int32) int32 {
+	// `bl-kid-cap`, and a GRID's too (D1431), although it establishes a
+	// formatting context: what the walk reads of a formatting context's
+	// measure past the cap -- its inline size for the floats beside it
+	// and its start margin -- a grid's cut measure has as its whole
+	// one has, and `bl-grid-cap` takes the cap only where its rows are a
+	// lower bound of its height. Its measure is isolated, so it places
+	// no float a `clear` would read. NOT ONE AN EARLIER PAGE SLICED
+	// (`bl-slice-in`, D1296): the walk keeps that measure as it is.
+	if adjoin.AfAt(facts, kid, adjoin.AfBfc()) == 1 {
+		if boxtree.BxAt(boxes, kid, boxtree.BfInner()) == display.ItGrid() {
+			if base == lu.LuNone() {
+				return -1
+			}
+			if blSliceIn(tokens, boxes, box, kid, k, resumed) > 0 {
+				return -1
+			}
+			var c int32 = base - content
+			if c < 0 {
+				return 0
+			}
+			return c
+		}
+	}
+	return BlKidCap(facts, kid, base, content)
 }
 
 func BlIsCut(frags *port.Cells, frag int32) int32 {
@@ -9842,7 +10124,7 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 	// A FLEX ROW IS ITS OWN ALGORITHM (D946).
 	// AND A GRID IS ITS OWN ALGORITHM TOO (D951).
 	if boxtree.BxAt(boxes, box, boxtree.BfInner()) == display.ItGrid() {
-		return BlGrid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, mode, dir)
+		return blGridAt(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, upto, mode, dir)
 	}
 	if boxtree.BxAt(boxes, box, boxtree.BfInner()) == display.ItFlex() {
 		var fdir int32 = BmAt(model, box, BmFlexDir())
@@ -10047,7 +10329,7 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 					var illegal int32 = 0
 					var qin int32 = blKidInline(model, kid, innerAvail, BlFlip(facts, box, kid))
 					var qtop int32 = BlNotAbove(blTopOf(struts, inner, content, escaping, 0, BlAfterBreak(BlMargin(BmAt(model, kid, BmMarginBlockStart())), resumed, attached, entryForced)), resumed)
-					var kcap int32 = BlKidCap(facts, kid, capbase, content)
+					var kcap int32 = blKidCapIn(boxes, facts, tokens, box, kid, k, resumed, capbase, content)
 					var kidfrag int32 = blKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, innerAvail, lu.LuNone(), BlCapUpto(kcap), kind, mode, dir, qin, qtop)
 					var kstart int32 = BlAfterBreak(BrAt(results, kidfrag, BrMarginStart()), resumed, attached, entryForced)
 					var kend int32 = BrAt(results, kidfrag, BrMarginEnd())

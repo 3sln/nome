@@ -1,0 +1,34 @@
+# D1431 mutants. GATE: each baked into gen/go/blocklayout/blocklayout.go (the emit step skips: its inputs did not
+# change), `kin/scripts/cap 1500 bb engine grid` (90 checks, the 17 `D1431 bounded grid` rows among them), the file
+# restored after; rc 1 = RED.
+bounds-definite: bl-grid-bounds allows a definite height | rc 1 | engine: 88 of 90
+cap-max: bl-grid-cap allows a max-height | rc 1 | engine: 89 of 90
+min-height: the min-height check after the walk dropped | rc 1 | engine: 89 of 90
+natural: the stop's check (natural >= cut, no item stopped) dropped | rc 1 | engine: 89 of 90
+rest-from: bl-grid-rest ignores an item starting above the line | rc 1 | engine: 89 of 90
+slice-in: bl-kid-cap-in caps a grid an earlier page sliced | rc 1 | engine: 89 of 90
+room-past-cut: a window past the line kept with a room | rc 1 | engine: 89 of 90
+maxend: a line a laid item crosses may be cut | rc 0 | engine: 90 of 90 (survives)
+cut-size: a cut measure short of its cap answered | rc 0 | engine: 90 of 90 (survives)
+# PROBE: a scratch Go program with the engine's own `all` helper (same page, styles and fills), built from main
+# D1429's generated Go for the expected answers and from this tree with each mutant baked in; the 17 documents are
+# the 17 rows, in order (1 plain, 2 fr, 3 align-content, 4 min-height, 5 max-height, 6 capped first row, 7 six 50px
+# rows, 8 rest scan, 9 below content, 10 span beside a row, 11 subgrid, 12 sliced grid, 13 under a paragraph,
+# 14 forced break, 15 three-row span, 16 taken whole, 17 band split). Documents differing from main:
+bounds-definite RED [2, 3]
+cap-max RED [5]
+min-height RED [4]
+natural RED [6]
+rest-from RED [8]
+slice-in RED [12]
+room-past-cut RED [16]
+skip-r0 (the skip also takes the items of the window's first row) RED [1, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15]
+  (run before rows 16 and 17 were added)
+maxend (a line a laid item crosses may be cut) survives: only the stop scan and a band split read past such a
+  line, and the stop check and the window-past-the-line check fall back on both.
+cut-size (a cut measure short of its cap answered) survives: D1064's bl-cut-keeps finds it not taller and makes
+  the full measure.
+counts (the first row of a continuation counted in the estimate) survives by design: it changes where the walk
+  stops, which the checks after it guard; only time shows it.
+# Before the slice-in condition existed, the probe found the sliced-grid document (row 12) changed by the cap:
+# D1296's slice continuation keeps the measure, so a cut measure was kept. That row and the condition came from it.

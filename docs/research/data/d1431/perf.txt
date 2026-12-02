@@ -1,0 +1,16 @@
+gridbook12 | go 233.567->33.485 (-85.7%) cpu 19.783->2.994 pps 5->32 pages 96/96 | rust 124.189->18.216 (-85.3%) cpu 9.531->1.561 pps 10->62 pages 96/96 | load 29-40
+colbook12 | go 67.527->67.652 (+0.2%) cpu 5.724->5.746 pps 17->17 pages 96/96 | rust 36.076->35.974 (-0.3%) cpu 2.674->2.724 pps 36->35 pages 96/96 | load 27-32
+book12 | go 8.164->8.192 (+0.3%) cpu 0.786->0.857 pps 122->112 pages 96/96 | rust 4.816->4.866 (+1.0%) cpu 0.500->0.509 pps 192->189 pages 96/96 | load 30-36
+mixed | go 21.168->21.003 (-0.8%) cpu 2.164->2.238 pps 96->93 pages 208/208 | rust 12.485->12.418 (-0.5%) cpu 1.478->1.379 pps 141->151 pages 208/208 | load 30-42
+invoices | go 13.998->13.926 (-0.5%) cpu 1.338->1.386 pps 81->78 pages 108/108 | rust 8.121->8.157 (+0.4%) cpu 0.875->0.926 pps 123->117 pages 108/108 | load 33-40
+# Above: frozen main D1429 9e516b6c -> D1431 (kin/scripts/driver build trees), bench/path10x/compare.py native arms
+# (Go, Rust), a warm-up and three alternating rounds, median retired instructions in G; pps is pages per median
+# CPU-second. Same pages and bytes in every pair of samples.
+# book12 again, a warm-up and seven alternating rounds: Go 8.246 -> 8.194 G (-0.6%), Rust 4.794 -> 4.804 G (+0.2%);
+# the first run's Rust +1.0% is run-to-run spread (samples 4.782-4.870 G before, 4.791-4.873 G after).
+# Where gridbook12's cost went (main D1429, Go): pprof puts 90% under bl-grid -> bl-isolated. A scratch trace counts
+# 1,728 bl-grid calls = 96 pages x 6 layouts x 3 (two measures with no room, one with the room), each sizing every
+# row over all 13 items, and a window past row 0 laying its rows out again.
+# D1431, the same trace: 576 room calls bounded, 1,068 measures cut, 84 measures not cut (the rest fits), 0 fallbacks.
+# colbook12, a scratch trace of bl-flex-col: 1,152 calls with no room and 576 with one -- the same two measures a
+# page, each laying out the whole remaining column.

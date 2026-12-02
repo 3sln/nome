@@ -6382,14 +6382,141 @@
           (set j (+ j 1))))
     (return 0)))
 
-(defn ^:pub ^I32 bl-grid [^:mut ^Cells frags ^:mut ^Cells links
-                    ^:mut ^Cells results ^:mut ^Cells struts
-                    ^:mut ^Cells kidbuf
-                    ^Cells boxes ^Cells kids ^Cells facts
-                    ^:mut ^Cells cands
-                    ^Cells model ^:mut ^Cells flts ^Cells brk ^Cells lines
-                    ^:mut ^Cells tokens ^Cells intr ^Cells heights
-                    ^I32 box ^I32 avail ^I32 room ^I32 mode ^I32 dir]
+;; D1431 (B21): THE SIZING WALK'S BOUND. `bl-grid` sizes every row over every
+;; item, so a grid that holds a book (gridbook12) laid the whole book out on
+;; each page, twice more for the two measures above it. The walk now leaves
+;; out the items wholly above the window (they size only rows the placement
+;; subtracts again), and stops at a row line no item crosses once the rows
+;; above it pass the room -- or, in a measure, the cap D1064's walk hands a
+;; child -- where every later item starts at or below that line. The rows
+;; above the line are then exactly the unbounded walk's. What is read past
+;; them makes the run answer -1 and `bl-grid-at` lay the grid out unbounded.
+(declarefn bl-cut-mark)
+(declarefn bl-upto-cap)
+
+(defn ^I32 bl-grid-bounds [^Cells facts ^Cells model ^I32 box]
+  (comment "Whether the sizing walk may be bounded: the grid's height is not")
+  (comment "definite. A definite one shares its free space over every row --")
+  (comment "the `fr` rows and `align-content` -- so each row's size reads them")
+  (comment "all. (A row subgrid item adds its items to the rows it spans only,")
+  (comment "`bl-sub-contribute`, as any item does.)")
+  (if (== (af-at facts box (af-height-auto)) 0)
+    (if (== (sz-is-auto (bm-at model box (bm-block-size))) 0)
+      (return 0)))
+  (return 1))
+
+(defn ^I32 bl-grid-cap [^Cells model ^I32 box ^I32 room ^I32 upto]
+  (comment "The measure cap (D1064) this grid may stop at, or -1: a measure")
+  (comment "handed one, of a grid with no maximum height, so that rows cut")
+  (comment "short are a lower bound of its height (a definite one is never")
+  (comment "bounded, `bl-grid-bounds`).")
+  (if (!= room (lu-none))
+    (return -1))
+  (let [^I32 mcap (bl-upto-cap upto)
+        ^I32 hi (bm-block-max-of model box)]
+    (if (< mcap 0)
+      (return -1))
+    (if (== (sz-is-auto hi) 0)
+      (if (!= hi (sz-no-max))
+        (return -1)))
+    (return mcap)))
+
+(defn ^I32 bl-grid-rest [^Cells boxes ^Cells kids ^Cells facts ^Cells model
+                         ^I32 box ^I32 k ^I32 from]
+  (comment "The furthest row line the in-flow items from child `k` on reach,")
+  (comment "or -1 when one of them starts above row `from`.")
+  (let [^I32 n (bx-at boxes box (bf-count))
+        ^:mut ^I32 end 0
+        ^:mut ^I32 j k]
+    (while (< j n)
+      (do (let [^I32 kid (bx-kid boxes kids box j)]
+            (if (== (af-at facts kid (af-flow)) 1)
+              (let [^I32 r (bl-grid-cell model box kid (bm-grid-row))
+                    ^I32 re (+ r (bl-grid-cell model box kid (bm-grid-rows)))]
+                (if (< r from)
+                  (return -1))
+                (if (> re end)
+                  (set end re)))))
+          (set j (+ j 1))))
+    (return end)))
+
+(defn ^I32 bl-grid-cuts [^I32 lim ^I32 row ^I32 r0 ^I32 erow ^I32 maxend
+                         ^I32 est]
+  (comment "Whether the walk stops before an item starting in `row`: there is")
+  (comment "a bound, `row` is below the window's first row and the last laid")
+  (comment "item's, no laid item crosses its line, and the rows laid so far")
+  (comment "(`est`, an estimate: the post-checks decide) pass the bound.")
+  (if (== lim (lu-none))
+    (return 0))
+  (if (<= row r0)
+    (return 0))
+  (if (<= row erow)
+    (return 0))
+  (if (< row maxend)
+    (return 0))
+  (if (<= est lim)
+    (return 0))
+  (return 1))
+
+(defn ^I32 bl-grid-counts [^I32 row ^I32 r0 ^I32 ginside ^I32 gcarry]
+  (comment "Whether an item's own layout estimates its row: not the first")
+  (comment "row of a continuation, which its items' tokens size instead.")
+  (if (== row r0)
+    (do (if (== ginside 1)
+          (return 0))
+        (if (== gcarry 1)
+          (return 0))))
+  (return 1))
+
+(defn ^I32 bl-grid-cut [^:mut ^Cells frags ^:mut ^Cells links
+                        ^:mut ^Cells results ^:mut ^Cells kidbuf
+                        ^Cells model ^Cells facts ^Cells cands
+                        ^I32 gtab ^I32 gexp ^I32 box ^I32 isize ^I32 mode
+                        ^I32 rgap ^I32 r0 ^I32 cutat ^I32 ebs ^I32 mcap
+                        ^I32 emark-f ^I32 emark-l ^I32 emark-r ^I32 kmark]
+  (comment "A CUT MEASURE (D1064's, for a grid): the rows above the cut and")
+  (comment "their gaps, below the start edge, when they pass the cap -- a")
+  (comment "lower bound of the whole rest, which has those rows and more --")
+  (comment "with `bl-cut-mark` for its token and nothing laid in it. Its")
+  (comment "parent lays it out again, against the room or in full; -1 when")
+  (comment "the rows do not pass the cap.")
+  (let [^:mut ^I32 content 0
+        ^:mut ^I32 seen 0
+        ^:mut ^I32 rr r0]
+    (while (< rr cutat)
+      (do (set content (+ content (cells-at cands rr)))
+          (if (== (bl-grid-row-collapsed model gtab gexp rr) 0)
+            (do (if (> seen 0)
+                  (set content (+ content rgap)))
+                (set seen (+ seen 1))))
+          (set rr (+ rr 1))))
+    (if (<= (+ ebs content) mcap)
+      (return -1))
+    (cells-drop frags emark-f)
+    (cells-drop links emark-l)
+    (cells-drop results emark-r)
+    (cells-drop kidbuf kmark)
+    (let [^I32 frag (bl-fragment model facts frags box isize (+ ebs content) mode
+                                 (fl-count links) 0 (fr-no-baseline)
+                                 (fr-no-baseline) (bl-cut-mark))]
+      (br-set results frag
+              (bl-margin (bm-at model box (bm-margin-block-start)))
+              (bl-margin (bm-at model box (bm-margin-block-end))) 0)
+      (return frag))))
+
+(defn ^I32 bl-grid-run [^:mut ^Cells frags ^:mut ^Cells links
+                        ^:mut ^Cells results ^:mut ^Cells struts
+                        ^:mut ^Cells kidbuf
+                        ^Cells boxes ^Cells kids ^Cells facts
+                        ^:mut ^Cells cands
+                        ^Cells model ^:mut ^Cells flts ^Cells brk ^Cells lines
+                        ^:mut ^Cells tokens ^Cells intr ^Cells heights
+                        ^I32 box ^I32 avail ^I32 room ^I32 upto ^I32 mode
+                        ^I32 dir ^I32 bound]
+  (comment "`bl-grid`'s body. With `bound` 1 (D1431) the sizing walk skips the")
+  (comment "items wholly above the window and stops past the room or a")
+  (comment "measure's cap (`bl-grid-bounds`), and answers -1 where the rows it")
+  (comment "sized cannot be shown to give the unbounded answer.")
   (let [^I32 isize (bl-inline-size model box avail dir)
         ^I32 inner (bl-content-avail model box isize)
         ^I32 n (bx-at boxes box (bf-count))
@@ -6421,7 +6548,20 @@
         ^I32 gtab (bm-at model box (bm-grid-rowtab))
         ^:mut ^I32 gexp 0
         ^:mut ^I32 vis 0
-        ^:mut ^I32 k 0]
+        ^:mut ^I32 k 0
+        ;; D1431: THE BOUND. `lim` is how far below the window's first row
+        ;; the sizing walk may stop (the room, or a measure's cap, less the
+        ;; start edge), `cutat` the row line it stopped at, `partial` 1 once
+        ;; any item was left out; `erow`/`emax`/`eacc` estimate the rows laid
+        ;; so far, and `maxend` is the furthest row line a laid item reaches.
+        ^I32 gcap (bl-grid-cap model box room upto)
+        ^:mut ^I32 lim (lu-none)
+        ^:mut ^I32 cutat -1
+        ^:mut ^I32 partial 0
+        ^:mut ^I32 maxend 0
+        ^:mut ^I32 erow -1
+        ^:mut ^I32 emax 0
+        ^:mut ^I32 eacc 0]
     (comment "B1 (D1296): a token past `bl-split-base` resumes INSIDE a row.")
     (if (>= r0 (bl-split-base))
       (do (set ginside 1)
@@ -6436,29 +6576,77 @@
           (if (or (> gbend (+ r0 1))
                   (== (bl-grid-carries boxes kids facts model box r0) 1))
             (set gcarry 1))))
+    (comment "D1431: THE SIZING WALK'S BOUND -- the room below the start edge,")
+    (comment "or what a measure's cap leaves of it (`bl-grid-cap`).")
+    (if (== bound 1)
+      (if (!= room (lu-none))
+        (set lim (- (bl-clone-room model brk box room) ebs))
+        (if (>= gcap 0)
+          (set lim (- gcap ebs)))))
     (while (< k n)
       (do (let [^I32 kid (bx-kid boxes kids box k)]
             (if (== (af-at facts kid (af-flow)) 1)
               (let [^:mut ^I32 f -1
-                    ^I32 last (+ (bl-grid-cell model box kid (bm-grid-row))
-                                 (bl-grid-cell model box kid (bm-grid-rows)))]
-                (if (and (== gcarry 1)
-                         (== (bl-grid-start-in model box kid r0 1) r0))
-                  (let [^I32 gdone (bl-row-finished tokens kid)]
-                    (set f (bl-row-item frags links results struts kidbuf boxes kids
-                                        facts cands model flts brk lines tokens intr
-                                        heights kid inner (lu-none) 1 mode dir))
-                    (if (== gdone 1)
-                      (cells-set frags (+ (* f (fr-stride)) (ff-block-size)) 0)))
-                  (set f (bl-isolated frags links results struts kidbuf boxes
-                                      kids facts cands model flts brk lines
-                                      tokens intr heights kid inner (lu-none) -1
-                                      (bk-type-page) mode dir)))
-                (bl-grid-ortho-stretch frags model kid f)
-                (bl-buffer kidbuf f 0 0)
+                    ^I32 brow (bl-grid-cell model box kid (bm-grid-row))
+                    ^I32 last (+ brow (bl-grid-cell model box kid (bm-grid-rows)))
+                    ^:mut ^I32 lay 1]
                 (if (> last nrows)
                   (set nrows last))
-                (set count (+ count 1)))))
+                (comment "D1431: AN ITEM WHOLLY ABOVE THE WINDOW sizes only rows")
+                (comment "above it, which the window's placement subtracts again.")
+                (comment "AND THE WALK STOPS at a row line no laid item crosses,")
+                (comment "once the rows above it pass the bound and every later")
+                (comment "item starts at or below it (`bl-grid-rest`).")
+                (if (== bound 1)
+                  (do (if (<= last r0)
+                        (do (set lay 0)
+                            (set partial 1)))
+                      (if (== lay 1)
+                        (if (== (bl-grid-cuts lim brow r0 erow maxend
+                                              (+ eacc emax))
+                                1)
+                          (let [^I32 brest (bl-grid-rest boxes kids facts model box
+                                                         k brow)]
+                            (if (>= brest 0)
+                              (do (set cutat brow)
+                                  (set partial 1)
+                                  (set lay 0)
+                                  (if (> brest nrows)
+                                    (set nrows brest))
+                                  (set k n))))))))
+                (if (== lay 1)
+                  (do (if (and (== gcarry 1)
+                               (== (bl-grid-start-in model box kid r0 1) r0))
+                        (let [^I32 gdone (bl-row-finished tokens kid)]
+                          (set f (bl-row-item frags links results struts kidbuf boxes
+                                              kids facts cands model flts brk lines
+                                              tokens intr heights kid inner (lu-none)
+                                              1 mode dir))
+                          (if (== gdone 1)
+                            (cells-set frags (+ (* f (fr-stride)) (ff-block-size)) 0)))
+                        (set f (bl-isolated frags links results struts kidbuf boxes
+                                            kids facts cands model flts brk lines
+                                            tokens intr heights kid inner (lu-none) -1
+                                            (bk-type-page) mode dir)))
+                      (bl-grid-ortho-stretch frags model kid f)
+                      (bl-buffer kidbuf f 0 0)
+                      (set count (+ count 1))
+                      (if (== bound 1)
+                        (do (if (>= brow r0)
+                              (do (if (> brow erow)
+                                    (do (if (>= erow 0)
+                                          (set eacc (+ eacc (+ emax rgap))))
+                                        (set erow brow)
+                                        (set emax 0)))
+                                  (if (and (== last (+ brow 1)) (== brow erow))
+                                    (if (== (bl-grid-counts brow r0 ginside gcarry) 1)
+                                      (let [^I32 bout (+ (fr-at frags f (ff-block-size))
+                                                         (+ (bl-margin (bm-at model kid (bm-margin-block-start)))
+                                                            (bl-margin (bm-at model kid (bm-margin-block-end)))))]
+                                        (if (> bout emax)
+                                          (set emax bout)))))))
+                            (if (> last maxend)
+                              (set maxend last)))))))))
           (set k (+ k 1))))
     (comment "AND THE EXPLICIT ROWS (D973), which there are at least as many")
     (comment "rows as.")
@@ -6590,7 +6778,11 @@
       (if (== own (ca-none))
         (let [^I32 lo (bm-at model box (bm-min-block))]
           (if (> lo rsum)
-            (set own lo))))
+            (do (comment "D1431: a minimum the rows sized may fall below,")
+                (comment "where rows were left out, the whole grid may not.")
+                (if (== partial 1)
+                  (return -1))
+                (set own lo)))))
       (set ar 0)
       (while (< ar nrows)
         (do (comment "EXPLICIT ROWS ARE NOT STRETCHED (D973): their sizes are")
@@ -6696,6 +6888,13 @@
                   (cells-push kidbuf (bl-break-at brk fkid (bl-after))))
                 (set fi (+ fi 1))))
           (let [^I32 natural stop]
+            (comment "D1431: THE ROWS THE STOP READ were all sized: it stopped")
+            (comment "above the walk's cut, or an item stopped the row the room")
+            (comment "split and the stop is that row's.")
+            (if (>= cutat 0)
+              (if (>= natural cutat)
+                (if (== gstopped 0)
+                  (return -1))))
             (set stop (bl-grid-forced-stop stop r0 kidbuf fbase count
                                            (bl-break-at brk box (bl-inside))
                                            (bk-type-page)))
@@ -6753,6 +6952,17 @@
     (comment "does.")
     (if (== stop r0)
       (set stop nrows))
+    (comment "D1431: A WINDOW PAST THE CUT. A measure's (no room) is its whole")
+    (comment "rest, and it answers a cut measure (`bl-grid-cut`) where the rows")
+    (comment "sized pass its cap. With a room it is the whole rest of a grid")
+    (comment "nothing of which fits, which needs every row.")
+    (if (>= cutat 0)
+      (if (> stop cutat)
+        (if (and (== room (lu-none)) (>= gcap 0))
+          (return (bl-grid-cut frags links results kidbuf model facts cands
+                               gtab gexp box isize mode rgap r0 cutat ebs gcap
+                               emark-f emark-l emark-r kmark))
+          (return -1))))
     (set linked count)
     (let [^:mut ^I32 windowed 0]
       (if (> r0 0)
@@ -6955,6 +7165,50 @@
                 (bl-margin (bm-at model box (bm-margin-block-start)))
                 (bl-margin (bm-at model box (bm-margin-block-end))) 0)
         (return frag)))))
+
+(defn ^I32 bl-grid-at [^:mut ^Cells frags ^:mut ^Cells links
+                       ^:mut ^Cells results ^:mut ^Cells struts
+                       ^:mut ^Cells kidbuf
+                       ^Cells boxes ^Cells kids ^Cells facts
+                       ^:mut ^Cells cands
+                       ^Cells model ^:mut ^Cells flts ^Cells brk ^Cells lines
+                       ^:mut ^Cells tokens ^Cells intr ^Cells heights
+                       ^I32 box ^I32 avail ^I32 room ^I32 upto ^I32 mode
+                       ^I32 dir]
+  (comment "A grid (D951): its sizing walk bounded where `bl-grid-bounds`")
+  (comment "allows it, and laid out again unbounded where the bounded run")
+  (comment "answers that it could not tell (D1431).")
+  (if (== (bl-grid-bounds facts model box) 1)
+    (let [^I32 gmark-f (cells-len frags)
+          ^I32 gmark-l (cells-len links)
+          ^I32 gmark-r (cells-len results)
+          ^I32 gmark-k (cells-len kidbuf)
+          ^I32 gmark-s (cells-len struts)
+          ^I32 gb (bl-grid-run frags links results struts kidbuf boxes kids facts
+                               cands model flts brk lines tokens intr heights box
+                               avail room upto mode dir 1)]
+      (if (>= gb 0)
+        (return gb))
+      (cells-drop frags gmark-f)
+      (cells-drop links gmark-l)
+      (cells-drop results gmark-r)
+      (cells-drop kidbuf gmark-k)
+      (cells-drop struts gmark-s)))
+  (return (bl-grid-run frags links results struts kidbuf boxes kids facts cands
+                       model flts brk lines tokens intr heights box avail room
+                       upto mode dir 0)))
+
+(defn ^:pub ^I32 bl-grid [^:mut ^Cells frags ^:mut ^Cells links
+                          ^:mut ^Cells results ^:mut ^Cells struts
+                          ^:mut ^Cells kidbuf
+                          ^Cells boxes ^Cells kids ^Cells facts
+                          ^:mut ^Cells cands
+                          ^Cells model ^:mut ^Cells flts ^Cells brk ^Cells lines
+                          ^:mut ^Cells tokens ^Cells intr ^Cells heights
+                          ^I32 box ^I32 avail ^I32 room ^I32 mode ^I32 dir]
+  (return (bl-grid-at frags links results struts kidbuf boxes kids facts cands
+                      model flts brk lines tokens intr heights box avail room -1
+                      mode dir)))
 
 ;; ------------------------------------------- a multicol container (P4.9 S2)
 ;;
@@ -7999,6 +8253,28 @@
     (if (< c 0)
       (return 0))
     (return c)))
+
+(defn ^I32 bl-kid-cap-in [^Cells boxes ^Cells facts ^Cells tokens ^I32 box
+                         ^I32 kid ^I32 k ^I32 resumed ^I32 base ^I32 content]
+  (comment "`bl-kid-cap`, and a GRID's too (D1431), although it establishes a")
+  (comment "formatting context: what the walk reads of a formatting context's")
+  (comment "measure past the cap -- its inline size for the floats beside it")
+  (comment "and its start margin -- a grid's cut measure has as its whole")
+  (comment "one has, and `bl-grid-cap` takes the cap only where its rows are a")
+  (comment "lower bound of its height. Its measure is isolated, so it places")
+  (comment "no float a `clear` would read. NOT ONE AN EARLIER PAGE SLICED")
+  (comment "(`bl-slice-in`, D1296): the walk keeps that measure as it is.")
+  (if (== (af-at facts kid (af-bfc)) 1)
+    (if (== (bx-at boxes kid (bf-inner)) (it-grid))
+      (do (if (== base (lu-none))
+            (return -1))
+          (if (> (bl-slice-in tokens boxes box kid k resumed) 0)
+            (return -1))
+          (let [^I32 c (- base content)]
+            (if (< c 0)
+              (return 0))
+            (return c)))))
+  (return (bl-kid-cap facts kid base content)))
 
 (defn ^:pub ^I32 bl-is-cut [^Cells frags ^I32 frag]
   (if (== (fr-at frags frag (ff-break)) (bl-cut-mark))
@@ -9341,9 +9617,9 @@
   (comment "A FLEX ROW IS ITS OWN ALGORITHM (D946).")
   (comment "AND A GRID IS ITS OWN ALGORITHM TOO (D951).")
   (if (== (bx-at boxes box (bf-inner)) (it-grid))
-    (return (bl-grid frags links results struts kidbuf boxes kids facts cands
-                     model flts brk lines tokens intr heights box avail room
-                     mode dir)))
+    (return (bl-grid-at frags links results struts kidbuf boxes kids facts cands
+                        model flts brk lines tokens intr heights box avail room
+                        upto mode dir)))
   (if (== (bx-at boxes box (bf-inner)) (it-flex))
     (let [^I32 fdir (bm-at model box (bm-flex-dir))]
       (if (< fdir 2)
@@ -9686,7 +9962,8 @@
                                                        resumed attached
                                                        entry-forced))
                                           resumed)
-                        ^:mut ^I32 kcap (bl-kid-cap facts kid capbase content)
+                        ^:mut ^I32 kcap (bl-kid-cap-in boxes facts tokens box kid k resumed
+                                                            capbase content)
                         ^:mut ^I32 kidfrag (bl-kid frags links results
                                                 struts kidbuf boxes kids facts
                                                 cands model flts brk lines

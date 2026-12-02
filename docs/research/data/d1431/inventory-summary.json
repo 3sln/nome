@@ -1,0 +1,40 @@
+{
+ "note": "D1431 overflow-inventory: frozen main D1429 9e516b6c drivers (before) vs D1431 drivers (after), four hosts each; every host agreed on every PDF in both arms",
+ "inputs": 1508,
+ "identical": 1508,
+ "renders": 12064,
+ "cohorts": {
+  "inventory-0.json": {
+   "inputs": 377,
+   "identical": 377,
+   "baseline": "9e516b6cdd400eb571db2978201cf47714739817",
+   "implementation_sha256": "9bd44fd1d6bd34bab8d674d490dfc037b11bb7984959413335ed0a7a94eefe7f",
+   "expect_after_identical": true
+  },
+  "inventory-1.json": {
+   "inputs": 377,
+   "identical": 377,
+   "baseline": "9e516b6cdd400eb571db2978201cf47714739817",
+   "implementation_sha256": "9bd44fd1d6bd34bab8d674d490dfc037b11bb7984959413335ed0a7a94eefe7f",
+   "expect_after_identical": true
+  },
+  "inventory-2.json": {
+   "inputs": 377,
+   "identical": 377,
+   "baseline": "9e516b6cdd400eb571db2978201cf47714739817",
+   "implementation_sha256": "9bd44fd1d6bd34bab8d674d490dfc037b11bb7984959413335ed0a7a94eefe7f",
+   "expect_after_identical": true
+  },
+  "inventory-3.json": {
+   "inputs": 377,
+   "identical": 377,
+   "baseline": "9e516b6cdd400eb571db2978201cf47714739817",
+   "implementation_sha256": "9bd44fd1d6bd34bab8d674d490dfc037b11bb7984959413335ed0a7a94eefe7f",
+   "expect_after_identical": true
+  }
+ },
+ "extra": {
+  "colbook12": "4 hosts x 2 builds identical, 812171 bytes",
+  "gridbook12": "4 hosts x 2 builds identical, 812171 bytes"
+ }
+}

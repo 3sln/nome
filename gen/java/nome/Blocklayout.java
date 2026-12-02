@@ -6059,7 +6059,132 @@ public final class Blocklayout {
         }
         return 0;
     }
-    public static int blGrid(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int avail, int room, int mode, int dir) {
+    public static int blGridBounds(nome.Port.Cells facts, nome.Port.Cells model, int box) {
+        // Whether the sizing walk may be bounded: the grid's height is not
+        // definite. A definite one shares its free space over every row --
+        // the `fr` rows and `align-content` -- so each row's size reads them
+        // all. (A row subgrid item adds its items to the rows it spans only,
+        // `bl-sub-contribute`, as any item does.)
+        if (Adjoin.afAt(facts, box, Adjoin.afHeightAuto()) == 0) {
+            if (Sizing.szIsAuto(bmAt(model, box, bmBlockSize())) == 0) {
+                return 0;
+            }
+        }
+        return 1;
+    }
+    public static int blGridCap(nome.Port.Cells model, int box, int room, int upto) {
+        // The measure cap (D1064) this grid may stop at, or -1: a measure
+        // handed one, of a grid with no maximum height, so that rows cut
+        // short are a lower bound of its height (a definite one is never
+        // bounded, `bl-grid-bounds`).
+        if (room != Lu.luNone()) {
+            return -1;
+        }
+        int mcap = blUptoCap(upto);
+        int hi = bmBlockMaxOf(model, box);
+        if (mcap < 0) {
+            return -1;
+        }
+        if (Sizing.szIsAuto(hi) == 0) {
+            if (hi != Sizing.szNoMax()) {
+                return -1;
+            }
+        }
+        return mcap;
+    }
+    public static int blGridRest(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, int box, int k, int from) {
+        // The furthest row line the in-flow items from child `k` on reach,
+        // or -1 when one of them starts above row `from`.
+        int n = Boxtree.bxAt(boxes, box, Boxtree.bfCount());
+        int end = 0;
+        int j = k;
+        while (j < n) {
+            int kid = Boxtree.bxKid(boxes, kids, box, j);
+            if (Adjoin.afAt(facts, kid, Adjoin.afFlow()) == 1) {
+                int r = blGridCell(model, box, kid, bmGridRow());
+                int re = r + blGridCell(model, box, kid, bmGridRows());
+                if (r < from) {
+                    return -1;
+                }
+                if (re > end) {
+                    end = re;
+                }
+            }
+            j += 1;
+        }
+        return end;
+    }
+    public static int blGridCuts(int lim, int row, int r0, int erow, int maxend, int est) {
+        // Whether the walk stops before an item starting in `row`: there is
+        // a bound, `row` is below the window's first row and the last laid
+        // item's, no laid item crosses its line, and the rows laid so far
+        // (`est`, an estimate: the post-checks decide) pass the bound.
+        if (lim == Lu.luNone()) {
+            return 0;
+        }
+        if (row <= r0) {
+            return 0;
+        }
+        if (row <= erow) {
+            return 0;
+        }
+        if (row < maxend) {
+            return 0;
+        }
+        if (est <= lim) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int blGridCounts(int row, int r0, int ginside, int gcarry) {
+        // Whether an item's own layout estimates its row: not the first
+        // row of a continuation, which its items' tokens size instead.
+        if (row == r0) {
+            if (ginside == 1) {
+                return 0;
+            }
+            if (gcarry == 1) {
+                return 0;
+            }
+        }
+        return 1;
+    }
+    public static int blGridCut(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells kidbuf, nome.Port.Cells model, nome.Port.Cells facts, nome.Port.Cells cands, int gtab, int gexp, int box, int isize, int mode, int rgap, int r0, int cutat, int ebs, int mcap, int emarkF, int emarkL, int emarkR, int kmark) {
+        // A CUT MEASURE (D1064's, for a grid): the rows above the cut and
+        // their gaps, below the start edge, when they pass the cap -- a
+        // lower bound of the whole rest, which has those rows and more --
+        // with `bl-cut-mark` for its token and nothing laid in it. Its
+        // parent lays it out again, against the room or in full; -1 when
+        // the rows do not pass the cap.
+        int content = 0;
+        int seen = 0;
+        int rr = r0;
+        while (rr < cutat) {
+            content += nome.Port.cellsAt(cands, rr);
+            if (blGridRowCollapsed(model, gtab, gexp, rr) == 0) {
+                if (seen > 0) {
+                    content += rgap;
+                }
+                seen += 1;
+            }
+            rr += 1;
+        }
+        if ((ebs + content) <= mcap) {
+            return -1;
+        }
+        nome.Port.cellsDrop(frags, emarkF);
+        nome.Port.cellsDrop(links, emarkL);
+        nome.Port.cellsDrop(results, emarkR);
+        nome.Port.cellsDrop(kidbuf, kmark);
+        int frag = blFragment(model, facts, frags, box, isize, ebs + content, mode, Fragment.flCount(links), 0, Fragment.frNoBaseline(), Fragment.frNoBaseline(), blCutMark());
+        brSet(results, frag, blMargin(bmAt(model, box, bmMarginBlockStart())), blMargin(bmAt(model, box, bmMarginBlockEnd())), 0);
+        return frag;
+    }
+    public static int blGridRun(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int avail, int room, int upto, int mode, int dir, int bound) {
+        // `bl-grid`'s body. With `bound` 1 (D1431) the sizing walk skips the
+        // items wholly above the window and stops past the room or a
+        // measure's cap (`bl-grid-bounds`), and answers -1 where the rows it
+        // sized cannot be shown to give the unbounded answer.
         int isize = blInlineSize(model, box, avail, dir);
         int inner = blContentAvail(model, box, isize);
         int n = Boxtree.bxAt(boxes, box, Boxtree.bfCount());
@@ -6089,6 +6214,14 @@ public final class Blocklayout {
         int gexp = 0;
         int vis = 0;
         int k = 0;
+        int gcap = blGridCap(model, box, room, upto);
+        int lim = Lu.luNone();
+        int cutat = -1;
+        int partial = 0;
+        int maxend = 0;
+        int erow = -1;
+        int emax = 0;
+        int eacc = 0;
         // B1 (D1296): a token past `bl-split-base` resumes INSIDE a row.
         if (r0 >= blSplitBase()) {
             ginside = 1;
@@ -6105,26 +6238,86 @@ public final class Blocklayout {
                 gcarry = 1;
             }
         }
+        // D1431: THE SIZING WALK'S BOUND -- the room below the start edge,
+        // or what a measure's cap leaves of it (`bl-grid-cap`).
+        if (bound == 1) {
+            if (room != Lu.luNone()) {
+                lim = blCloneRoom(model, brk, box, room) - ebs;
+            } else if (gcap >= 0) {
+                lim = gcap - ebs;
+            }
+        }
         while (k < n) {
             int kid = Boxtree.bxKid(boxes, kids, box, k);
             if (Adjoin.afAt(facts, kid, Adjoin.afFlow()) == 1) {
                 int f = -1;
-                int last = blGridCell(model, box, kid, bmGridRow()) + blGridCell(model, box, kid, bmGridRows());
-                if ((gcarry == 1) && (blGridStartIn(model, box, kid, r0, 1) == r0)) {
-                    int gdone = blRowFinished(tokens, kid);
-                    f = blRowItem(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner, Lu.luNone(), 1, mode, dir);
-                    if (gdone == 1) {
-                        nome.Port.cellsSet(frags, (f * Fragment.frStride()) + Fragment.ffBlockSize(), 0);
-                    }
-                } else {
-                    f = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner, Lu.luNone(), -1, Breaks.bkTypePage(), mode, dir);
-                }
-                blGridOrthoStretch(frags, model, kid, f);
-                blBuffer(kidbuf, f, 0, 0);
+                int brow = blGridCell(model, box, kid, bmGridRow());
+                int last = brow + blGridCell(model, box, kid, bmGridRows());
+                int lay = 1;
                 if (last > nrows) {
                     nrows = last;
                 }
-                count += 1;
+                // D1431: AN ITEM WHOLLY ABOVE THE WINDOW sizes only rows
+                // above it, which the window's placement subtracts again.
+                // AND THE WALK STOPS at a row line no laid item crosses,
+                // once the rows above it pass the bound and every later
+                // item starts at or below it (`bl-grid-rest`).
+                if (bound == 1) {
+                    if (last <= r0) {
+                        lay = 0;
+                        partial = 1;
+                    }
+                    if (lay == 1) {
+                        if (blGridCuts(lim, brow, r0, erow, maxend, eacc + emax) == 1) {
+                            int brest = blGridRest(boxes, kids, facts, model, box, k, brow);
+                            if (brest >= 0) {
+                                cutat = brow;
+                                partial = 1;
+                                lay = 0;
+                                if (brest > nrows) {
+                                    nrows = brest;
+                                }
+                                k = n;
+                            }
+                        }
+                    }
+                }
+                if (lay == 1) {
+                    if ((gcarry == 1) && (blGridStartIn(model, box, kid, r0, 1) == r0)) {
+                        int gdone = blRowFinished(tokens, kid);
+                        f = blRowItem(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner, Lu.luNone(), 1, mode, dir);
+                        if (gdone == 1) {
+                            nome.Port.cellsSet(frags, (f * Fragment.frStride()) + Fragment.ffBlockSize(), 0);
+                        }
+                    } else {
+                        f = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner, Lu.luNone(), -1, Breaks.bkTypePage(), mode, dir);
+                    }
+                    blGridOrthoStretch(frags, model, kid, f);
+                    blBuffer(kidbuf, f, 0, 0);
+                    count += 1;
+                    if (bound == 1) {
+                        if (brow >= r0) {
+                            if (brow > erow) {
+                                if (erow >= 0) {
+                                    eacc += emax + rgap;
+                                }
+                                erow = brow;
+                                emax = 0;
+                            }
+                            if ((last == (brow + 1)) && (brow == erow)) {
+                                if (blGridCounts(brow, r0, ginside, gcarry) == 1) {
+                                    int bout = Fragment.frAt(frags, f, Fragment.ffBlockSize()) + (blMargin(bmAt(model, kid, bmMarginBlockStart())) + blMargin(bmAt(model, kid, bmMarginBlockEnd())));
+                                    if (bout > emax) {
+                                        emax = bout;
+                                    }
+                                }
+                            }
+                        }
+                        if (last > maxend) {
+                            maxend = last;
+                        }
+                    }
+                }
             }
             k += 1;
         }
@@ -6283,6 +6476,11 @@ public final class Blocklayout {
         if (own == Flexcross.caNone()) {
             int lo = bmAt(model, box, bmMinBlock());
             if (lo > rsum) {
+                // D1431: a minimum the rows sized may fall below,
+                // where rows were left out, the whole grid may not.
+                if (partial == 1) {
+                    return -1;
+                }
                 own = lo;
             }
         }
@@ -6408,6 +6606,16 @@ public final class Blocklayout {
                 fi += 1;
             }
             int natural = stop;
+            // D1431: THE ROWS THE STOP READ were all sized: it stopped
+            // above the walk's cut, or an item stopped the row the room
+            // split and the stop is that row's.
+            if (cutat >= 0) {
+                if (natural >= cutat) {
+                    if (gstopped == 0) {
+                        return -1;
+                    }
+                }
+            }
             stop = blGridForcedStop(stop, r0, kidbuf, fbase, count, blBreakAt(brk, box, blInside()), Breaks.bkTypePage());
             // B1 (D1296): AND A ROW NO PAGE HOLDS STARTS HERE, below
             // the rows that fit, rather than leaving the rest of the
@@ -6472,6 +6680,19 @@ public final class Blocklayout {
         // does.
         if (stop == r0) {
             stop = nrows;
+        }
+        // D1431: A WINDOW PAST THE CUT. A measure's (no room) is its whole
+        // rest, and it answers a cut measure (`bl-grid-cut`) where the rows
+        // sized pass its cap. With a room it is the whole rest of a grid
+        // nothing of which fits, which needs every row.
+        if (cutat >= 0) {
+            if (stop > cutat) {
+                if ((room == Lu.luNone()) && (gcap >= 0)) {
+                    return blGridCut(frags, links, results, kidbuf, model, facts, cands, gtab, gexp, box, isize, mode, rgap, r0, cutat, ebs, gcap, emarkF, emarkL, emarkR, kmark);
+                } else {
+                    return -1;
+                }
+            }
         }
         linked = count;
         int windowed = 0;
@@ -6693,6 +6914,31 @@ public final class Blocklayout {
         nome.Port.cellsDrop(kidbuf, kmark);
         brSet(results, frag, blMargin(bmAt(model, box, bmMarginBlockStart())), blMargin(bmAt(model, box, bmMarginBlockEnd())), 0);
         return frag;
+    }
+    public static int blGridAt(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int avail, int room, int upto, int mode, int dir) {
+        // A grid (D951): its sizing walk bounded where `bl-grid-bounds`
+        // allows it, and laid out again unbounded where the bounded run
+        // answers that it could not tell (D1431).
+        if (blGridBounds(facts, model, box) == 1) {
+            int gmarkF = nome.Port.cellsLen(frags);
+            int gmarkL = nome.Port.cellsLen(links);
+            int gmarkR = nome.Port.cellsLen(results);
+            int gmarkK = nome.Port.cellsLen(kidbuf);
+            int gmarkS = nome.Port.cellsLen(struts);
+            int gb = blGridRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, upto, mode, dir, 1);
+            if (gb >= 0) {
+                return gb;
+            }
+            nome.Port.cellsDrop(frags, gmarkF);
+            nome.Port.cellsDrop(links, gmarkL);
+            nome.Port.cellsDrop(results, gmarkR);
+            nome.Port.cellsDrop(kidbuf, gmarkK);
+            nome.Port.cellsDrop(struts, gmarkS);
+        }
+        return blGridRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, upto, mode, dir, 0);
+    }
+    public static int blGrid(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int avail, int room, int mode, int dir) {
+        return blGridAt(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, -1, mode, dir);
     }
     public static int blMcWalking(nome.Port.Cells model, nome.Port.Cells tokens, nome.Port.Cells boxes, int box) {
         // Whether `box`'s block walk is one COLUMN of its own multicol
@@ -7688,6 +7934,32 @@ public final class Blocklayout {
             return 0;
         }
         return c;
+    }
+    public static int blKidCapIn(nome.Port.Cells boxes, nome.Port.Cells facts, nome.Port.Cells tokens, int box, int kid, int k, int resumed, int base, int content) {
+        // `bl-kid-cap`, and a GRID's too (D1431), although it establishes a
+        // formatting context: what the walk reads of a formatting context's
+        // measure past the cap -- its inline size for the floats beside it
+        // and its start margin -- a grid's cut measure has as its whole
+        // one has, and `bl-grid-cap` takes the cap only where its rows are a
+        // lower bound of its height. Its measure is isolated, so it places
+        // no float a `clear` would read. NOT ONE AN EARLIER PAGE SLICED
+        // (`bl-slice-in`, D1296): the walk keeps that measure as it is.
+        if (Adjoin.afAt(facts, kid, Adjoin.afBfc()) == 1) {
+            if (Boxtree.bxAt(boxes, kid, Boxtree.bfInner()) == Display.itGrid()) {
+                if (base == Lu.luNone()) {
+                    return -1;
+                }
+                if (blSliceIn(tokens, boxes, box, kid, k, resumed) > 0) {
+                    return -1;
+                }
+                int c = base - content;
+                if (c < 0) {
+                    return 0;
+                }
+                return c;
+            }
+        }
+        return blKidCap(facts, kid, base, content);
     }
     public static int blIsCut(nome.Port.Cells frags, int frag) {
         if (Fragment.frAt(frags, frag, Fragment.ffBreak()) == blCutMark()) {
@@ -9275,7 +9547,7 @@ public final class Blocklayout {
         // A FLEX ROW IS ITS OWN ALGORITHM (D946).
         // AND A GRID IS ITS OWN ALGORITHM TOO (D951).
         if (Boxtree.bxAt(boxes, box, Boxtree.bfInner()) == Display.itGrid()) {
-            return blGrid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, mode, dir);
+            return blGridAt(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, upto, mode, dir);
         }
         if (Boxtree.bxAt(boxes, box, Boxtree.bfInner()) == Display.itFlex()) {
             int fdir = bmAt(model, box, bmFlexDir());
@@ -9480,7 +9752,7 @@ public final class Blocklayout {
                         int illegal = 0;
                         int qin = blKidInline(model, kid, innerAvail, blFlip(facts, box, kid));
                         int qtop = blNotAbove(blTopOf(struts, inner, content, escaping, 0, blAfterBreak(blMargin(bmAt(model, kid, bmMarginBlockStart())), resumed, attached, entryForced)), resumed);
-                        int kcap = blKidCap(facts, kid, capbase, content);
+                        int kcap = blKidCapIn(boxes, facts, tokens, box, kid, k, resumed, capbase, content);
                         int kidfrag = blKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, innerAvail, Lu.luNone(), blCapUpto(kcap), kind, mode, dir, qin, qtop);
                         int kstart = blAfterBreak(brAt(results, kidfrag, brMarginStart()), resumed, attached, entryForced);
                         int kend = brAt(results, kidfrag, brMarginEnd());

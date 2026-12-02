@@ -242,7 +242,11 @@ the bytes are HEAD's.
    - S-E codegen (kin repo).
 4. **Add the column book to the checkpoint suite.** Done in D1429:
    `bench/path10x/workloads.py` builds `colbook12` and `gridbook12`. The
-   grid-wrapped book costs 28× book12 (§7.3), the next re-walk to look at.
+   grid-wrapped book cost 28× book12 (§7.3).
+5. **The grid's per-page re-walk.** Done in D1431 (§8): −86% on
+   gridbook12 in Go and −85% in Rust, same bytes. It now costs 4× book12.
+6. **colbook12's two measures a page** lay out the whole remaining column.
+   D1431's measure cap would bound them as it bounds a grid's (§8.7).
 
 ## 7. D1429: the bounded column item loop
 
@@ -383,3 +387,224 @@ Each case could be handled with its own guard and an unbounded fallback,
 but that is a second copy of the split's decisions. It is left for BA10's
 break-in-layout design, which lays items out against the room in the first
 place.
+
+## 8. D1431: the grid's sizing walk, bounded
+
+### 8.1 Where gridbook12's cost went
+
+gridbook12 is book12 inside one `display:grid`: 13 in-flow items, one per
+row, 12 of them a chapter of about eight pages. A Go pprof of main D1429 put 90% of the run under `bl-grid` →
+`bl-isolated`: the grid laying its items out. A trace of `bl-grid` in a
+scratch build found 1,728 calls. That is three for each of the 96 pages in
+each of the 6 layouts the projection makes (the same six as book12):
+
+- **Two measures, with no room.** The root's walk measures `body` with no
+  room before placing it, and `body`'s walk then measures the grid; when
+  `body` is laid out again against the room, its walk measures the grid
+  again. D1064's measure cap stops a block's measure past the room, but
+  `bl-kid-cap` gives no cap to a child that establishes a formatting
+  context, and a grid does. So each measure was the whole rest of the grid.
+- **One layout against the room.**
+
+Each call then laid out every item to size the rows, the rows above the
+page included: `bl-grid` sizes every row over every item (`lx-sized-once`).
+Where the window starts past row 0, it dropped those layouts and laid out
+the window's rows again. So every page laid out the book about four
+times over.
+
+The other suspects were not the cost:
+
+- **Track sizing per page.** Columns are sized once, before layout
+  (`rd-grid-widths`); rows are sized from the items' layouts, so the cost is
+  the layouts.
+- **The round count.** Six layouts, as book12 and colbook12 take.
+- **Segment reuse.** None inside a grid, as inside a flex column (§3.3).
+  Replaying unchanged rows across rounds is BA10's, and is not needed for
+  this step.
+
+### 8.2 What changed
+
+`bl-grid` (in `kin/blocklayout.kin`) is now `bl-grid-run` behind a
+wrapper, `bl-grid-at`, with a `bound` flag. `bl-grid` keeps its signature
+for the unit tests; the block walk's dispatch calls `bl-grid-at` with the
+walk's `upto`, which carries a measure cap. Where `bl-grid-bounds` allows
+it, the sizing walk changes in two ways:
+
+- **It skips the items wholly above the window** (an item whose rows end
+  at or before the window's first row). They size only rows above the
+  window. Placement subtracts those rows again (`shift`), and nothing else
+  reads them once the grid's height is not definite.
+- **It stops at a row line.** It stops once the rows laid so far pass the
+  bound: the room below the start edge, or, in a measure, the cap less the
+  start edge. The line must be crossed by no laid item, and every later
+  item (`bl-grid-rest`) must start at or below it. The rows above the line
+  then have exactly the unbounded walk's sizes. An item adds only to rows
+  it spans, and a spanning item adds to its last row, which is at or above
+  the line. The walk decides where to stop from an estimate: the tallest
+  single-row item of each row, and the gaps. Every read past the line is
+  checked afterwards.
+
+In a measure with a cap (`bl-grid-cap`), a grid cut short answers a **cut
+measure** (`bl-grid-cut`), as D1064's block walk does. Its block size is
+the start edge plus the rows above the line and their gaps; it must pass
+the cap; its token is `bl-cut-mark`; and it holds no children. The block
+walk gives a grid child that cap (`bl-kid-cap-in`), although a grid
+establishes a formatting context. What the walk reads of such a child's
+measure is:
+
+- the measure's inline size, for the floats beside it;
+- its start margin.
+
+A cut measure has both, the same as the whole one. A grid's measure is
+isolated, so it places no float that a `clear` would read.
+
+Where the run cannot be sure, it answers -1. The wrapper then drops what it
+laid out and lays the grid out with no bound.
+
+### 8.3 Conditions, and the rows that prove them
+
+Each condition has a `bb engine` row, `D1431 bounded grid: …` (17 rows).
+Each row's answer was taken from main at D1429 with a scratch probe built
+from main's generated Go (the engine's own `all` helper).
+
+**Before the walk** (`bl-grid-bounds`): the grid's height is not definite.
+With a definite height, the `fr` rows and `align-content` share the free
+space over every row.
+
+- Row: `height:500px; grid-template-rows:auto auto 1fr`. The `1fr` row is
+  200px on every page, not what the rows below the window leave.
+- Row: `align-content:end` moves every row by the whole grid's 180px.
+
+**The cap** (`bl-grid-cap`): a measure, with a cap, and no `max-height`,
+so that the rows above the line are a lower bound of the height.
+
+- Row: `max-height:100px`. The measure is clamped to 100px and fits, so the
+  450px of rows overflow one page; a cut measure would break the grid.
+
+**The parent** (`bl-kid-cap-in`): no cap for a grid that an earlier page
+sliced (`bl-slice-in`, D1296). The walk keeps that measure as it is, so it
+must be the whole one.
+
+- Row: a grid whose 250px last row no page holds is sliced from page three
+  on. A cut measure there broke it into fewer pages.
+
+**After the walk**, each answering -1:
+
+- **A `min-height` the sized rows fall below**, where rows were left out.
+  The whole grid's rows may not fall below it. Row: `min-height:250px`
+  under 300px of rows; page two's window alone is 150px.
+- **The stop read the row at the line.** The stop scan reached the line,
+  and no item stopped a split row first. Row: a first row capped at 150px
+  (`minmax(0,150px)`) holds a 250px item. The estimate cuts after it, and
+  the stop then lands on the second row. The walk never sized that row; it
+  is 300px tall and is split below the first.
+- **A window past the line.** With a room, this is the whole rest of a
+  grid nothing of which fits. Row: the first child of a block with 100px of
+  padding. Its 150px first row does not fit the 100px left and is not at
+  the page top, so the whole grid is taken and overflows.
+- **A cut measure short of its cap.** Row: six 50px rows under a 300px
+  item.
+
+**The rest scan.** Row: a later item placed in the first row
+(`grid-row:1`, after rows two and three in the source) is still sized:
+blue stretches to its 190px.
+
+**Coverage rows**, whose answers are also main's:
+
+- the plain cut;
+- a spanning item beside a row past the room;
+- a three-row span;
+- a band of spanned rows split at the room, with a capped first row;
+- a row subgrid;
+- a grid below a paragraph, with padding and row gaps;
+- a forced row break past the room;
+- a grid that moves whole below content.
+
+### 8.4 Mutants
+
+Each mutant was baked into the generated Go, and `bb engine grid` was run:
+90 checks, the 17 rows among them. The emit step skips, since its inputs
+did not change. A scratch probe gave the same answers over the same 17
+documents, and it alone ran the last two mutants
+([data/d1431/mutations.txt](data/d1431/mutations.txt)).
+
+| Mutant | Result |
+|---|---|
+| `bl-grid-bounds` allows a definite height | RED: the `fr` and `align-content` rows (`bb engine grid` 88 of 90) |
+| `bl-grid-cap` allows a `max-height` | RED: the `max-height` row (89 of 90) |
+| the `min-height` check dropped | RED: the `min-height` row (89 of 90) |
+| the stop's check dropped | RED: the "stop on the cut row" row (89 of 90) |
+| `bl-grid-rest` ignores an item above the line | RED: the "placed above the cut" row (89 of 90) |
+| a sliced grid given a cap | RED: the sliced-grid row (89 of 90) |
+| a window past the line kept, with a room | RED: the "taken whole" row (89 of 90) |
+| the skip also takes the window's first row | RED: 11 rows (probe) |
+| the line may be crossed by a laid item | survives (90 of 90) |
+| a cut short of its cap answered | survives (90 of 90) |
+| the window's first row counted in the estimate | survives, by design (probe; time only) |
+
+Why the survivors survive:
+
+- **The line crossed by a laid item.** Cutting inside a band of spanned
+  rows leaves the rows above the line exact, because a spanning item adds
+  only to its last row. Every read past the line is either the stop scan
+  reaching it, or a band split ending past it, and those two checks fall
+  back. So the test only saves a fallback.
+- **A cut short of its cap.** It is not taller than the room, and D1064's
+  `bl-cut-keeps` then makes the full measure.
+- **The first row of a continuation counted in the estimate.** The row's
+  size comes from its items' tokens, so the estimate would cut one row
+  early, and the chapter's last page would fall back. That costs time,
+  not bytes.
+
+### 8.5 Measurements
+
+The method is §1's: frozen main D1429 `9e516b6c` against this build,
+compare.py native arms, a warm-up and three alternating rounds, median
+retired instructions. The 1-minute load was 27–42 throughout
+([data/d1431/perf.txt](data/d1431/perf.txt)).
+
+| Workload | Pages | Go instr (G) | Rust instr (G) |
+|---|---:|---:|---:|
+| gridbook12 | 96 | 233.567→33.485 (−85.7%) | 124.189→18.216 (−85.3%) |
+| colbook12 | 96 | 67.527→67.652 (+0.2%) | 36.076→35.974 (−0.3%) |
+| book12 | 96 | 8.164→8.192 (+0.3%) | 4.816→4.866 (+1.0%)* |
+| mixed | 208 | 21.168→21.003 (−0.8%) | 12.485→12.418 (−0.5%) |
+| invoices | 108 | 13.998→13.926 (−0.5%) | 8.121→8.157 (+0.4%) |
+
+\* Run-to-run spread. book12 again, with seven rounds: Go 8.246→8.194 G
+(−0.6%), Rust 4.794→4.804 G (+0.2%). The Rust samples span 4.78–4.87 G
+on each side.
+
+gridbook12 pages per median CPU-second: Go 5 → 32, Rust 10 → 62. It now
+costs 4× book12, where it cost 28×. The same trace counts 576 layouts
+against the room, all bounded; 1,068 measures cut; 84 measures not cut
+(the rest of the grid fit); and no fallback.
+
+### 8.6 Bytes
+
+`kin/scripts/overflow-inventory --expect-after-identical` over D1395's input
+set, four hosts, both builds (frozen main D1429 and this one): 1,508
+inputs and 12,064 renders. Every PDF is identical, and the hosts agree on
+every one ([data/d1431/inventory-summary.json](data/d1431/inventory-summary.json)).
+The inputs are every tracked test HTML at D1429, D1426's `blank-pages.html`
+among them, plus 200 small documents, the books of 3 to 192 chapters and 100
+SVG invoices. colbook12 and gridbook12 were also rendered in four hosts by
+both builds: one PDF each, 812,171 bytes, identical.
+
+### 8.7 What is left
+
+- **The window's first row is laid out from scratch and then from its
+  tokens.** On a continuation inside a row, the sizing walk lays the row's
+  items out from their start, and the split lays them out again from their
+  tokens. Both happen once per call, three calls a page. Skipping the
+  first layout needs the row's break values and spans without the layout.
+- **The next row is laid out to prove the line.** The estimate leaves out
+  the window's first row, so the walk lays out the next row too: on
+  gridbook12, the next chapter. An item measured against a cap of its own
+  would end that layout early, but rows past the line would then be lower
+  bounds in the room's layout too.
+- **colbook12 has the same two measures.** A trace of `bl-flex-col` on
+  colbook12 counts 1,152 calls with no room and 576 with one. D1429's
+  bound applies only with a room, so each measure lays out the whole
+  remaining column. The same cap would bound them.
+- **Segment reuse inside a grid or a flex column** is still BA10's.

@@ -6080,7 +6080,132 @@ pub(crate) fn bl_sub_place(mut frags: &mut crate::port::Cells, mut links: &mut c
     }
     return 0;
 }
-pub fn bl_grid(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, avail: i32, room: i32, mode: i32, dir: i32) -> i32 {
+pub(crate) fn bl_grid_bounds(facts: &mut crate::port::Cells, model: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // Whether the sizing walk may be bounded: the grid's height is not
+    // definite. A definite one shares its free space over every row --
+    // the `fr` rows and `align-content` -- so each row's size reads them
+    // all. (A row subgrid item adds its items to the rows it spans only,
+    // `bl-sub-contribute`, as any item does.)
+    if af_at(facts, r#box, af_height_auto()) == 0 {
+        if sz_is_auto(bm_at(model, r#box, bm_block_size())) == 0 {
+            return 0;
+        }
+    }
+    return 1;
+}
+pub(crate) fn bl_grid_cap(model: &mut crate::port::Cells, r#box: i32, room: i32, upto: i32) -> i32 {
+    // The measure cap (D1064) this grid may stop at, or -1: a measure
+    // handed one, of a grid with no maximum height, so that rows cut
+    // short are a lower bound of its height (a definite one is never
+    // bounded, `bl-grid-bounds`).
+    if room != lu_none() {
+        return -1;
+    }
+    let mcap: i32 = bl_upto_cap(upto);
+    let hi: i32 = bm_block_max_of(model, r#box);
+    if mcap < 0 {
+        return -1;
+    }
+    if sz_is_auto(hi) == 0 {
+        if hi != sz_no_max() {
+            return -1;
+        }
+    }
+    return mcap;
+}
+pub(crate) fn bl_grid_rest(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, r#box: i32, k: i32, from: i32) -> i32 {
+    // The furthest row line the in-flow items from child `k` on reach,
+    // or -1 when one of them starts above row `from`.
+    let n: i32 = bx_at(boxes, r#box, bf_count());
+    let mut end: i32 = 0;
+    let mut j: i32 = k;
+    while j < n {
+        let kid: i32 = bx_kid(boxes, kids, r#box, j);
+        if af_at(facts, kid, af_flow()) == 1 {
+            let r: i32 = bl_grid_cell(model, r#box, kid, bm_grid_row());
+            let re: i32 = r + bl_grid_cell(model, r#box, kid, bm_grid_rows());
+            if r < from {
+                return -1;
+            }
+            if re > end {
+                end = re;
+            }
+        }
+        j += 1;
+    }
+    return end;
+}
+pub(crate) fn bl_grid_cuts(lim: i32, row: i32, r0: i32, erow: i32, maxend: i32, est: i32) -> i32 {
+    // Whether the walk stops before an item starting in `row`: there is
+    // a bound, `row` is below the window's first row and the last laid
+    // item's, no laid item crosses its line, and the rows laid so far
+    // (`est`, an estimate: the post-checks decide) pass the bound.
+    if lim == lu_none() {
+        return 0;
+    }
+    if row <= r0 {
+        return 0;
+    }
+    if row <= erow {
+        return 0;
+    }
+    if row < maxend {
+        return 0;
+    }
+    if est <= lim {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn bl_grid_counts(row: i32, r0: i32, ginside: i32, gcarry: i32) -> i32 {
+    // Whether an item's own layout estimates its row: not the first
+    // row of a continuation, which its items' tokens size instead.
+    if row == r0 {
+        if ginside == 1 {
+            return 0;
+        }
+        if gcarry == 1 {
+            return 0;
+        }
+    }
+    return 1;
+}
+pub(crate) fn bl_grid_cut(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, model: &mut crate::port::Cells, facts: &mut crate::port::Cells, cands: &mut crate::port::Cells, gtab: i32, gexp: i32, r#box: i32, isize: i32, mode: i32, rgap: i32, r0: i32, cutat: i32, ebs: i32, mcap: i32, emark_f: i32, emark_l: i32, emark_r: i32, kmark: i32) -> i32 {
+    // A CUT MEASURE (D1064's, for a grid): the rows above the cut and
+    // their gaps, below the start edge, when they pass the cap -- a
+    // lower bound of the whole rest, which has those rows and more --
+    // with `bl-cut-mark` for its token and nothing laid in it. Its
+    // parent lays it out again, against the room or in full; -1 when
+    // the rows do not pass the cap.
+    let mut content: i32 = 0;
+    let mut seen: i32 = 0;
+    let mut rr: i32 = r0;
+    while rr < cutat {
+        content += crate::port::cells_at(cands, rr);
+        if bl_grid_row_collapsed(model, gtab, gexp, rr) == 0 {
+            if seen > 0 {
+                content += rgap;
+            }
+            seen += 1;
+        }
+        rr += 1;
+    }
+    if (ebs + content) <= mcap {
+        return -1;
+    }
+    crate::port::cells_drop(frags, emark_f);
+    crate::port::cells_drop(links, emark_l);
+    crate::port::cells_drop(results, emark_r);
+    crate::port::cells_drop(kidbuf, kmark);
+    let frag: i32 = bl_fragment(model, facts, frags, r#box, isize, ebs + content, mode, fl_count(links), 0, fr_no_baseline(), fr_no_baseline(), bl_cut_mark());
+    br_set(results, frag, bl_margin(bm_at(model, r#box, bm_margin_block_start())), bl_margin(bm_at(model, r#box, bm_margin_block_end())), 0);
+    return frag;
+}
+pub(crate) fn bl_grid_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, avail: i32, room: i32, upto: i32, mode: i32, dir: i32, bound: i32) -> i32 {
+    // `bl-grid`'s body. With `bound` 1 (D1431) the sizing walk skips the
+    // items wholly above the window and stops past the room or a
+    // measure's cap (`bl-grid-bounds`), and answers -1 where the rows it
+    // sized cannot be shown to give the unbounded answer.
     let isize: i32 = bl_inline_size(model, r#box, avail, dir);
     let inner: i32 = bl_content_avail(model, r#box, isize);
     let n: i32 = bx_at(boxes, r#box, bf_count());
@@ -6110,6 +6235,14 @@ pub fn bl_grid(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::
     let mut gexp: i32 = 0;
     let mut vis: i32 = 0;
     let mut k: i32 = 0;
+    let gcap: i32 = bl_grid_cap(model, r#box, room, upto);
+    let mut lim: i32 = lu_none();
+    let mut cutat: i32 = -1;
+    let mut partial: i32 = 0;
+    let mut maxend: i32 = 0;
+    let mut erow: i32 = -1;
+    let mut emax: i32 = 0;
+    let mut eacc: i32 = 0;
     // B1 (D1296): a token past `bl-split-base` resumes INSIDE a row.
     if r0 >= bl_split_base() {
         ginside = 1;
@@ -6126,26 +6259,86 @@ pub fn bl_grid(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::
             gcarry = 1;
         }
     }
+    // D1431: THE SIZING WALK'S BOUND -- the room below the start edge,
+    // or what a measure's cap leaves of it (`bl-grid-cap`).
+    if bound == 1 {
+        if room != lu_none() {
+            lim = bl_clone_room(model, brk, r#box, room) - ebs;
+        } else if gcap >= 0 {
+            lim = gcap - ebs;
+        }
+    }
     while k < n {
         let kid: i32 = bx_kid(boxes, kids, r#box, k);
         if af_at(facts, kid, af_flow()) == 1 {
             let mut f: i32 = -1;
-            let last: i32 = bl_grid_cell(model, r#box, kid, bm_grid_row()) + bl_grid_cell(model, r#box, kid, bm_grid_rows());
-            if (gcarry == 1) && (bl_grid_start_in(model, r#box, kid, r0, 1) == r0) {
-                let gdone: i32 = bl_row_finished(tokens, kid);
-                f = bl_row_item(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner, lu_none(), 1, mode, dir);
-                if gdone == 1 {
-                    crate::port::cells_set(frags, (f * fr_stride()) + ff_block_size(), 0);
-                }
-            } else {
-                f = bl_isolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner, lu_none(), -1, bk_type_page(), mode, dir);
-            }
-            bl_grid_ortho_stretch(frags, model, kid, f);
-            bl_buffer(kidbuf, f, 0, 0);
+            let brow: i32 = bl_grid_cell(model, r#box, kid, bm_grid_row());
+            let last: i32 = brow + bl_grid_cell(model, r#box, kid, bm_grid_rows());
+            let mut lay: i32 = 1;
             if last > nrows {
                 nrows = last;
             }
-            count += 1;
+            // D1431: AN ITEM WHOLLY ABOVE THE WINDOW sizes only rows
+            // above it, which the window's placement subtracts again.
+            // AND THE WALK STOPS at a row line no laid item crosses,
+            // once the rows above it pass the bound and every later
+            // item starts at or below it (`bl-grid-rest`).
+            if bound == 1 {
+                if last <= r0 {
+                    lay = 0;
+                    partial = 1;
+                }
+                if lay == 1 {
+                    if bl_grid_cuts(lim, brow, r0, erow, maxend, eacc + emax) == 1 {
+                        let brest: i32 = bl_grid_rest(boxes, kids, facts, model, r#box, k, brow);
+                        if brest >= 0 {
+                            cutat = brow;
+                            partial = 1;
+                            lay = 0;
+                            if brest > nrows {
+                                nrows = brest;
+                            }
+                            k = n;
+                        }
+                    }
+                }
+            }
+            if lay == 1 {
+                if (gcarry == 1) && (bl_grid_start_in(model, r#box, kid, r0, 1) == r0) {
+                    let gdone: i32 = bl_row_finished(tokens, kid);
+                    f = bl_row_item(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner, lu_none(), 1, mode, dir);
+                    if gdone == 1 {
+                        crate::port::cells_set(frags, (f * fr_stride()) + ff_block_size(), 0);
+                    }
+                } else {
+                    f = bl_isolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner, lu_none(), -1, bk_type_page(), mode, dir);
+                }
+                bl_grid_ortho_stretch(frags, model, kid, f);
+                bl_buffer(kidbuf, f, 0, 0);
+                count += 1;
+                if bound == 1 {
+                    if brow >= r0 {
+                        if brow > erow {
+                            if erow >= 0 {
+                                eacc += emax + rgap;
+                            }
+                            erow = brow;
+                            emax = 0;
+                        }
+                        if (last == (brow + 1)) && (brow == erow) {
+                            if bl_grid_counts(brow, r0, ginside, gcarry) == 1 {
+                                let bout: i32 = fr_at(frags, f, ff_block_size()) + (bl_margin(bm_at(model, kid, bm_margin_block_start())) + bl_margin(bm_at(model, kid, bm_margin_block_end())));
+                                if bout > emax {
+                                    emax = bout;
+                                }
+                            }
+                        }
+                    }
+                    if last > maxend {
+                        maxend = last;
+                    }
+                }
+            }
         }
         k += 1;
     }
@@ -6304,6 +6497,11 @@ pub fn bl_grid(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::
     if own == ca_none() {
         let lo: i32 = bm_at(model, r#box, bm_min_block());
         if lo > rsum {
+            // D1431: a minimum the rows sized may fall below,
+            // where rows were left out, the whole grid may not.
+            if partial == 1 {
+                return -1;
+            }
             own = lo;
         }
     }
@@ -6429,6 +6627,16 @@ pub fn bl_grid(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::
             fi += 1;
         }
         let natural: i32 = stop;
+        // D1431: THE ROWS THE STOP READ were all sized: it stopped
+        // above the walk's cut, or an item stopped the row the room
+        // split and the stop is that row's.
+        if cutat >= 0 {
+            if natural >= cutat {
+                if gstopped == 0 {
+                    return -1;
+                }
+            }
+        }
         stop = bl_grid_forced_stop(stop, r0, kidbuf, fbase, count, bl_break_at(brk, r#box, bl_inside()), bk_type_page());
         // B1 (D1296): AND A ROW NO PAGE HOLDS STARTS HERE, below
         // the rows that fit, rather than leaving the rest of the
@@ -6493,6 +6701,19 @@ pub fn bl_grid(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::
     // does.
     if stop == r0 {
         stop = nrows;
+    }
+    // D1431: A WINDOW PAST THE CUT. A measure's (no room) is its whole
+    // rest, and it answers a cut measure (`bl-grid-cut`) where the rows
+    // sized pass its cap. With a room it is the whole rest of a grid
+    // nothing of which fits, which needs every row.
+    if cutat >= 0 {
+        if stop > cutat {
+            if (room == lu_none()) && (gcap >= 0) {
+                return bl_grid_cut(frags, links, results, kidbuf, model, facts, cands, gtab, gexp, r#box, isize, mode, rgap, r0, cutat, ebs, gcap, emark_f, emark_l, emark_r, kmark);
+            } else {
+                return -1;
+            }
+        }
     }
     linked = count;
     let mut windowed: i32 = 0;
@@ -6714,6 +6935,31 @@ pub fn bl_grid(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::
     crate::port::cells_drop(kidbuf, kmark);
     br_set(results, frag, bl_margin(bm_at(model, r#box, bm_margin_block_start())), bl_margin(bm_at(model, r#box, bm_margin_block_end())), 0);
     return frag;
+}
+pub(crate) fn bl_grid_at(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, avail: i32, room: i32, upto: i32, mode: i32, dir: i32) -> i32 {
+    // A grid (D951): its sizing walk bounded where `bl-grid-bounds`
+    // allows it, and laid out again unbounded where the bounded run
+    // answers that it could not tell (D1431).
+    if bl_grid_bounds(facts, model, r#box) == 1 {
+        let gmark_f: i32 = crate::port::cells_len(frags);
+        let gmark_l: i32 = crate::port::cells_len(links);
+        let gmark_r: i32 = crate::port::cells_len(results);
+        let gmark_k: i32 = crate::port::cells_len(kidbuf);
+        let gmark_s: i32 = crate::port::cells_len(struts);
+        let gb: i32 = bl_grid_run(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, room, upto, mode, dir, 1);
+        if gb >= 0 {
+            return gb;
+        }
+        crate::port::cells_drop(frags, gmark_f);
+        crate::port::cells_drop(links, gmark_l);
+        crate::port::cells_drop(results, gmark_r);
+        crate::port::cells_drop(kidbuf, gmark_k);
+        crate::port::cells_drop(struts, gmark_s);
+    }
+    return bl_grid_run(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, room, upto, mode, dir, 0);
+}
+pub fn bl_grid(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, avail: i32, room: i32, mode: i32, dir: i32) -> i32 {
+    return bl_grid_at(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, room, -1, mode, dir);
 }
 pub fn bl_mc_walking(model: &mut crate::port::Cells, tokens: &mut crate::port::Cells, boxes: &mut crate::port::Cells, r#box: i32) -> i32 {
     // Whether `box`'s block walk is one COLUMN of its own multicol
@@ -7709,6 +7955,32 @@ pub fn bl_kid_cap(facts: &mut crate::port::Cells, kid: i32, base: i32, content: 
         return 0;
     }
     return c;
+}
+pub(crate) fn bl_kid_cap_in(boxes: &mut crate::port::Cells, facts: &mut crate::port::Cells, tokens: &mut crate::port::Cells, r#box: i32, kid: i32, k: i32, resumed: i32, base: i32, content: i32) -> i32 {
+    // `bl-kid-cap`, and a GRID's too (D1431), although it establishes a
+    // formatting context: what the walk reads of a formatting context's
+    // measure past the cap -- its inline size for the floats beside it
+    // and its start margin -- a grid's cut measure has as its whole
+    // one has, and `bl-grid-cap` takes the cap only where its rows are a
+    // lower bound of its height. Its measure is isolated, so it places
+    // no float a `clear` would read. NOT ONE AN EARLIER PAGE SLICED
+    // (`bl-slice-in`, D1296): the walk keeps that measure as it is.
+    if af_at(facts, kid, af_bfc()) == 1 {
+        if bx_at(boxes, kid, bf_inner()) == it_grid() {
+            if base == lu_none() {
+                return -1;
+            }
+            if bl_slice_in(tokens, boxes, r#box, kid, k, resumed) > 0 {
+                return -1;
+            }
+            let c: i32 = base - content;
+            if c < 0 {
+                return 0;
+            }
+            return c;
+        }
+    }
+    return bl_kid_cap(facts, kid, base, content);
 }
 pub fn bl_is_cut(frags: &mut crate::port::Cells, frag: i32) -> i32 {
     if fr_at(frags, frag, ff_break()) == bl_cut_mark() {
@@ -9296,7 +9568,7 @@ pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate:
     // A FLEX ROW IS ITS OWN ALGORITHM (D946).
     // AND A GRID IS ITS OWN ALGORITHM TOO (D951).
     if bx_at(boxes, r#box, bf_inner()) == it_grid() {
-        return bl_grid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, room, mode, dir);
+        return bl_grid_at(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, room, upto, mode, dir);
     }
     if bx_at(boxes, r#box, bf_inner()) == it_flex() {
         let fdir: i32 = bm_at(model, r#box, bm_flex_dir());
@@ -9501,7 +9773,7 @@ pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate:
                     let mut illegal: i32 = 0;
                     let qin: i32 = bl_kid_inline(model, kid, inner_avail, bl_flip(facts, r#box, kid));
                     let mut qtop: i32 = bl_not_above(bl_top_of(struts, inner, content, escaping, 0, bl_after_break(bl_margin(bm_at(model, kid, bm_margin_block_start())), resumed, attached, entry_forced)), resumed);
-                    let mut kcap: i32 = bl_kid_cap(facts, kid, capbase, content);
+                    let mut kcap: i32 = bl_kid_cap_in(boxes, facts, tokens, r#box, kid, k, resumed, capbase, content);
                     let mut kidfrag: i32 = bl_kid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner_avail, lu_none(), bl_cap_upto(kcap), kind, mode, dir, qin, qtop);
                     let mut kstart: i32 = bl_after_break(br_at(results, kidfrag, br_margin_start()), resumed, attached, entry_forced);
                     let mut kend: i32 = br_at(results, kidfrag, br_margin_end());

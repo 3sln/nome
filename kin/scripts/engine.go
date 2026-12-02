@@ -1377,6 +1377,80 @@ func main() {
         q13i:=`<div class=g style="width:100px;height:150px"></div><div class=b style="width:100px;height:150px"></div><div class=r style="width:100px;height:150px"></div>`
         q13:=`<div style="display:flex;flex-direction:column;flex-wrap:wrap;height:500px">`+q13i+q13i+q13i+q13i+`</div>`
         check("D1429 bounded column: a wrapping column's continuation is not bounded",all(q13),"3 p0[b 6400,0,6400,9600][r 12800,0,6400,9600][g 0,0,6400,9600 19200,0,6400,9600] p1[b 0,0,6400,9600 19200,0,6400,9600][r 6400,0,6400,9600][g 12800,0,6400,9600] p2[b 12800,0,6400,9600][r 0,0,6400,9600 19200,0,6400,9600][g 6400,0,6400,9600] sliced 0")
+        // D1431 (B21): A GRID SIZES ITS ROWS ONLY TO THE ROOM (`bl-grid-at`,
+        // `bl-grid-run`). Each row below is one the bound must leave alone or
+        // fall back on, and its answer is the unbounded layout's (main at
+        // D1429). The plain case: blue 150px, a red item of two 50px blocks
+        // crossing the 200px room, green after it; the body's measure of the
+        // grid is cut at its cap (`bl-grid-cut`).
+        g0:=`<div style="display:grid"><div class=b style="height:150px"></div><div><div class=r style="height:50px"></div><div class=r style="height:50px"></div></div><div class=g style="height:50px"></div></div>`
+        check("D1431 bounded grid: the rows past the room go to the next page as before",all(g0),"2 p0[b 0,0,25600,9600][r ][g ] p1[b ][r 0,0,25600,3200 0,3200,25600,3200][g 0,6400,25600,3200] sliced 0")
+        // A definite height shares its free space over every row: the `1fr`
+        // row is 200px on every page, not what the rows below the window leave
+        // (`bl-grid-bounds`).
+        g1:=`<div style="display:grid;height:500px;grid-template-rows:auto auto 1fr"><div class=b style="height:150px"></div><div class=r style="height:150px"></div><div class=g></div></div>`
+        check("D1431 bounded grid: a definite height's fr row reads every row",all(g1),"3 p0[b 0,0,25600,9600][r ][g ] p1[b ][r 0,0,25600,9600][g ] p2[b ][r ][g 0,0,25600,12800] sliced 0")
+        // And `align-content:end` moves every row by the whole grid's free
+        // space (180px), page two included.
+        g2:=`<div style="display:grid;height:500px;align-content:end"><div class=b style="height:150px"></div><div class=r style="height:150px"></div><div class=g style="height:20px"></div></div>`
+        check("D1431 bounded grid: a definite height's align-content reads every row",all(g2),"2 p0[b 0,11520,25600,9600][r ][g ] p1[b ][r 0,11520,25600,9600][g 0,21120,25600,1280] sliced 0")
+        // `min-height:250px` is below the 300px of rows, so nothing stretches;
+        // page two's window alone (150px) is below it, and the run falls back.
+        g3:=`<div style="display:grid;min-height:250px"><div class=b style="height:150px"></div><div class=r style="height:150px"></div><div class=g></div></div>`
+        check("D1431 bounded grid: a min-height the window's rows fall below is not applied",all(g3),"2 p0[b 0,0,25600,9600][r ][g ] p1[b ][r 0,0,25600,9600][g 0,9600,25600,0] sliced 0")
+        // `max-height:100px`: the body's measure is clamped to 100px and fits,
+        // so the 450px of rows overflow one page. A cut measure would have
+        // broken it (`bl-grid-cap`).
+        g4:=`<div style="display:grid;max-height:100px"><div class=b style="height:150px"></div><div class=r style="height:150px"></div><div class=g style="height:150px"></div></div>`
+        check("D1431 bounded grid: a max-height keeps the measure whole",all(g4),"1 p0[b 0,0,25600,9600][r 0,9600,25600,9600][g 0,19200,25600,9600] sliced 0")
+        // A first row capped at 150px holds a 250px item, so the estimate
+        // cuts the walk after it; the stop then lands on the cut row, whose
+        // size the walk never took, and the run falls back.
+        g5:=`<div style="display:grid;grid-template-rows:minmax(0,150px) minmax(100px,auto)"><div class=b style="height:250px"></div><div class=r style="height:300px"></div></div>`
+        check("D1431 bounded grid: a stop on the cut row falls back",all(g5),"3 p0[b 0,0,25600,16000][r 0,9600,25600,19200][g ] p1[b 0,-12800,25600,16000][r 0,-3200,25600,19200][g ] p2[b 0,-25600,25600,16000][r 0,-16000,25600,19200][g ] sliced 9")
+        // Six 50px rows: the 300px first item makes the measure cut at its
+        // second row, where the rows come to 50px, under the cap: a full
+        // measure instead.
+        g6:=`<div style="display:grid;grid-template-rows:repeat(6,50px)"><div class=b style="height:300px"></div><div class=r style="height:30px"></div><div class=g style="height:30px"></div><div class=r style="height:30px"></div><div class=g style="height:30px"></div><div class=b style="height:30px"></div></div>`
+        check("D1431 bounded grid: a cut short of the cap is measured in full",all(g6),"2 p0[b 0,0,25600,19200][r 0,3200,25600,1920 0,9600,25600,1920][g 0,6400,25600,1920] p1[b 0,3200,25600,1920][r ][g 0,0,25600,1920] sliced 0")
+        // A later item in the first row (`grid-row:1`, after rows two and three
+        // in the source) is still sized before the cut (`bl-grid-rest`): blue
+        // stretches to its 190px.
+        g7:=`<div style="display:grid;grid-template-columns:100px 100px"><div class=b style="grid-row:1;grid-column:1"><div style="height:150px"></div></div><div class=r style="grid-row:2;grid-column:1;height:100px"></div><div class=g style="grid-row:3;grid-column:1;height:100px"></div><div class=b style="grid-row:1;grid-column:2;height:190px"></div></div>`
+        check("D1431 bounded grid: an item placed above the cut later in the source is sized",all(g7),"2 p0[b 0,0,6400,12160 6400,0,6400,12160][r ][g ] p1[b ][r 0,0,6400,6400][g 0,6400,6400,6400] sliced 0")
+        // Below 100px of content the first row does not fit: the grid goes to
+        // the next page whole.
+        g8:=`<p style="height:100px"></p><div style="display:grid"><div class=b style="height:150px"></div><div class=r style="height:150px"></div></div>`
+        check("D1431 bounded grid: a grid nothing of which fits below content moves whole",all(g8),"3 p0[b ][r ][g ] p1[b 0,0,25600,9600][r ][g ] p2[b ][r 0,0,25600,9600][g ] sliced 0")
+        // A spanning item across rows one and two beside a 210px row.
+        g9:=`<div style="display:grid;grid-template-columns:100px 100px"><div class=b style="grid-row:1/span 2;grid-column:1;height:250px"></div><div class=r style="grid-row:1;grid-column:2;height:210px"></div><div class=r style="grid-row:2;grid-column:2;height:300px"></div><div class=g style="grid-row:3;grid-column:1;height:20px"></div></div>`
+        check("D1431 bounded grid: a spanning item beside a row past the room",all(g9),"3 p0[b 0,0,6400,16000][r 6400,0,6400,13440][g ] p1[b 0,0,6400,16000][r 6400,0,6400,13440 6400,0,6400,19200][g ] p2[b 0,0,6400,16000][r 6400,0,6400,19200][g 0,0,6400,1280] sliced 0")
+        // A row subgrid adds its items to the rows it spans only.
+        g10:=`<div style="display:grid"><div class=b style="height:150px"></div><div style="display:grid;grid-row:span 2;grid-template-rows:subgrid"><div class=r style="height:100px"></div><div class=g style="height:100px"></div></div></div>`
+        check("D1431 bounded grid: a row subgrid",all(g10),"2 p0[b 0,0,25600,9600][r ][g ] p1[b ][r 0,0,25600,6400][g 0,6400,25600,6400] sliced 0")
+        // A continuation of a grid an earlier page sliced is laid out whole,
+        // its measure kept (`bl-slice-in`, D1296): no cap (`bl-kid-cap-in`).
+        g11:=`<div style="display:grid;grid-template-columns:1fr 1fr"><div><div class=b style="height:150px"></div><div class=b style="height:150px"></div></div><div class=r style="height:100px"></div><div class=g style="height:120px"></div><div class=g style="height:60px"></div><div class=r style="height:250px"></div></div>`
+        check("D1431 bounded grid: a grid an earlier page sliced is measured whole",all(g11),"6 p0[b 0,0,12800,9600 0,9600,12800,3200][r 12800,0,12800,6400][g ] p1[b 0,0,12800,6400][r 12800,0,12800,6400][g ] p2[b ][r 0,7680,12800,16000][g 0,0,12800,7680 12800,0,12800,3840] p3[b 0,-12800,12800,9600 0,-3200,12800,9600][r 12800,-12800,12800,6400 0,14080,12800,16000][g 0,6400,12800,7680 12800,6400,12800,3840] p4[b 0,-25600,12800,9600 0,-16000,12800,9600][r 12800,-25600,12800,6400 0,1280,12800,16000][g 0,-6400,12800,7680 12800,-6400,12800,3840] p5[b 0,-38400,12800,9600 0,-28800,12800,9600][r 12800,-38400,12800,6400 0,-11520,12800,16000][g 0,-19200,12800,7680 12800,-19200,12800,3840] sliced 25")
+        // Below a paragraph, with padding and row gaps: the measure's cap is
+        // the room less the paragraph.
+        g12:=`<p style="height:50px"></p><div style="display:grid;row-gap:10px;padding-top:20px"><div class=b style="height:100px"></div><div class=r style="height:100px"></div><div class=g style="height:100px"></div><div class=b style="height:100px"></div></div>`
+        check("D1431 bounded grid: padding and gaps count toward the cap",all(g12),"4 p0[b 0,4480,25600,6400][r ][g ] p1[b ][r 0,0,25600,6400][g ] p2[b ][r ][g 0,0,25600,6400] p3[b 0,0,25600,6400][r ][g ] sliced 0")
+        // A forced break before a later row.
+        g13:=`<div style="display:grid"><div class=b style="height:120px"></div><div class=r style="height:120px"></div><div class=g style="height:20px;break-before:page"></div><div class=b style="height:20px"></div></div>`
+        check("D1431 bounded grid: a forced row break past the room",all(g13),"3 p0[b 0,0,25600,7680][r ][g ] p1[b ][r 0,0,25600,7680][g ] p2[b 0,1280,25600,1280][r ][g 0,0,25600,1280] sliced 0")
+        // A three-row span beside a 250px row.
+        g14:=`<div style="display:grid;grid-template-columns:100px 100px"><div class=b style="grid-row:1/span 3;grid-column:1;height:400px"></div><div class=r style="grid-row:1;grid-column:2;height:250px"></div><div class=g style="grid-row:2;grid-column:2;height:10px"></div><div class=g style="grid-row:3;grid-column:2;height:10px"></div><div class=r style="grid-row:4;grid-column:1;height:20px"></div></div>`
+        check("D1431 bounded grid: a span of three rows",all(g14),"2 p0[b 0,0,6400,25600][r 6400,0,6400,16000][g ] p1[b 0,0,6400,25600][r 6400,0,6400,16000 0,1280,6400,1280][g 6400,0,6400,640 6400,640,6400,640] sliced 0")
+        // The first child of a 100px-padded block: the first row does not fit
+        // the 100px left and is not at the page top, so the whole grid is
+        // taken and overflows; that needs every row, and the run falls back.
+        g15:=`<div style="padding-top:100px"><div style="display:grid"><div class=b style="height:150px"></div><div class=r style="height:150px"></div></div></div>`
+        check("D1431 bounded grid: a grid taken whole needs every row",all(g15),"2 p0[b 0,6400,25600,9600][r 0,16000,25600,9600][g ] p1[b 0,-6400,25600,9600][r 0,3200,25600,9600][g ] sliced 5")
+        // A band of three spanned rows with a capped first row: the walk does
+        // not cut inside the band (and the post-checks would fall back).
+        g16:=`<div style="display:grid;grid-template-columns:100px 100px;grid-template-rows:minmax(0,150px)"><div class=b style="grid-row:1/span 3;grid-column:1;height:400px"></div><div class=r style="grid-row:1;grid-column:2;height:250px"></div><div class=g style="grid-row:2;grid-column:2;height:100px"></div><div class=g style="grid-row:3;grid-column:2;height:10px"></div><div class=r style="grid-row:4;grid-column:1;height:20px"></div></div>`
+        check("D1431 bounded grid: a band of spanned rows split at the room",all(g16),"2 p0[b 0,0,6400,25600][r 6400,0,6400,16000][g 6400,9600,6400,6400] p1[b 0,0,6400,25600][r 0,640,6400,1280][g 6400,0,6400,6400 6400,0,6400,640] sliced 0")
     }
 
     // B16: FORM CONTROLS. A checkbox or radio button on a line is its own
