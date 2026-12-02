@@ -1,0 +1,29 @@
+# D1433 mutants. GATE: each baked into gen/go/blocklayout/blocklayout.go (the emit step skips: its inputs did not
+# change), `kin/scripts/cap 1800 kin/scripts/engine column -v` (226 checks: every column row, the 13 `D1429 bounded
+# column` and 13 `D1433 capped column` rows among them), the file restored after; rc 1 = RED.
+max-height: bl-col-bounds allows a max-height in a measure | rc 1 | engine: 224 of 226 (the two max-height rows)
+definite: bl-col-bounds allows a definite height in a measure | rc 1 | engine: 225 of 226 (the definite-height row)
+slice-in: bl-kid-cap-in caps a column an earlier page sliced | rc 1 | engine: 225 of 226 (D1429's "a column not cut keeps every item")
+cut-short: neither the run nor bl-col-cut checks a cut measure passes its cap | rc 0 | engine: 226 of 226 (survives)
+# PROBE: a scratch Go program with the engine's own `all` helper (same page, styles and fills), built from main
+# D1431's generated Go for the expected answers and from this tree with each mutant baked in. Documents: the 55
+# column and grid rows of the engine block (c2..g16, m1..m13 as first written) plus 10 candidates. Every mutant
+# but the first two is gated to measures only (`room == lu-none`), so D1429's room bound is untouched.
+max-height (measures only) survives on those 65: the cut measure is laid out again against the room, which the
+  room bound never bounds past a max-height. RED on a second set: under a 50px paragraph with break-inside:avoid,
+  the measure alone decides the page (documents 1 and 4 of that set; now the engine's max-height rows).
+definite (measures only) survives on the 65 for the same reason; RED on the second set (document 2; now the
+  engine's definite-height row).
+reverse (column-reverse allowed in a measure) survives: a reversed column's measure is still its items' sum.
+wrap (a wrapping column allowed in a measure) survives: an auto-height wrapping column is one line.
+slice-in RED [25] (D1429's q12, "a column not cut keeps every item": D1296's slice continuation keeps the measure).
+yin0 (a continuation after a slice bounded in a measure) survives: a measure too tall is only laid out again
+  against the room.
+cut-short (both cap checks dropped) survives, double-guarded: D1064's bl-cut-keeps makes the full measure of a
+  child not taller than the room.
+cut-short-item (the run's check alone dropped) survives: bl-col-cut checks again.
+neg (the negative-margin check after a cut item dropped) survives: unreachable, the cap is off in any document
+  with a negative margin (rd-margins-safe).
+item-cap-whole (an item's cap is the column's whole cap) survives: time only.
+item-uncapped (items get no cap) survives: time only (the measure stops one whole item later).
+# In this tree, all 65 + 8 documents give main's answers.

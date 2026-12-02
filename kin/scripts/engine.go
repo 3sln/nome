@@ -1451,6 +1451,64 @@ func main() {
         // not cut inside the band (and the post-checks would fall back).
         g16:=`<div style="display:grid;grid-template-columns:100px 100px;grid-template-rows:minmax(0,150px)"><div class=b style="grid-row:1/span 3;grid-column:1;height:400px"></div><div class=r style="grid-row:1;grid-column:2;height:250px"></div><div class=g style="grid-row:2;grid-column:2;height:100px"></div><div class=g style="grid-row:3;grid-column:2;height:10px"></div><div class=r style="grid-row:4;grid-column:1;height:20px"></div></div>`
         check("D1431 bounded grid: a band of spanned rows split at the room",all(g16),"2 p0[b 0,0,6400,25600][r 6400,0,6400,16000][g 6400,9600,6400,6400] p1[b 0,0,6400,25600][r 0,640,6400,1280][g 6400,0,6400,6400 6400,0,6400,640] sliced 0")
+        // D1433 (B21): A COLUMN'S MEASURE STOPS AT THE CAP (`bl-col-bounds`,
+        // `bl-col-cut`, `bl-kid-cap-in`), as D1431's grid's does. The body's
+        // measure of a column, and the root's of the body, are cut once the
+        // items' sum passes the cap D1064's walk hands them; an item crossing
+        // it is measured to what the cap leaves. Each row below is one the cap
+        // must leave alone or fall back on, and its answer is the uncapped
+        // layout's (main at D1431). (D1429's rows above go through the cut
+        // measure too.) A cut measure is laid out again against the room,
+        // which `bl-col-bounds` never bounds past a max or definite height;
+        // it is decided on alone where the column may not break inside: here,
+        // below a 50px paragraph. `max-height:100px` clamps the 450px of
+        // items, so the column fits the 150px left and stays on page one,
+        // overflowing it; a cut measure (over the 150px cap) would have moved
+        // it to page two.
+        m1:=`<p style="height:50px"></p><div style="display:flex;flex-direction:column;max-height:100px;break-inside:avoid"><div class=b style="height:150px;flex-shrink:0"></div><div class=r style="height:150px;flex-shrink:0"></div><div class=g style="height:150px;flex-shrink:0"></div></div>`
+        check("D1433 capped column: a max-height keeps the measure whole",all(m1),"1 p0[b 0,3200,25600,9600][r 0,12800,25600,9600][g 0,22400,25600,9600] sliced 0")
+        // And the same with `break-inside:avoid` on a block around it.
+        m1b:=`<p style="height:50px"></p><div style="break-inside:avoid"><div style="display:flex;flex-direction:column;max-height:100px"><div class=b style="height:150px;flex-shrink:0"></div><div class=r style="height:150px;flex-shrink:0"></div><div class=g style="height:150px;flex-shrink:0"></div></div></div>`
+        check("D1433 capped column: a max-height inside a block that may not break",all(m1b),"1 p0[b 0,3200,25600,9600][r 0,12800,25600,9600][g 0,22400,25600,9600] sliced 0")
+        // A definite `height:100px` is the measure, whatever the items' sum.
+        m2:=`<p style="height:50px"></p><div style="display:flex;flex-direction:column;height:100px;break-inside:avoid"><div class=b style="height:150px;flex-shrink:0"></div><div class=r style="height:150px;flex-shrink:0"></div><div class=g style="height:150px;flex-shrink:0"></div></div>`
+        check("D1433 capped column: a definite height keeps the measure whole",all(m2),"1 p0[b 0,3200,25600,9600][r 0,12800,25600,9600][g 0,22400,25600,9600] sliced 0")
+        // An item crossing the cap, with a float in it, is measured to what
+        // the cap leaves below its top.
+        m3:=`<div style="display:flex;flex-direction:column"><div class=b style="height:100px"></div><div><div class=g style="float:right;width:50px;height:150px"></div><div class=r style="height:80px"></div><div class=r style="height:80px"></div></div><div class=g style="height:20px"></div></div>`
+        check("D1433 capped column: an item crossing the cap is measured to it",all(m3),"2 p0[b 0,0,25600,6400][r 0,6400,25600,5120 0,11520,25600,1280][g ] p1[b ][r 0,0,25600,3840][g 0,9600,25600,1280 22400,0,3200,9600] sliced 0")
+        // An item cut at its own cap whose `flex-basis:10px` (and no minimum)
+        // leaves the sum under the column's cap: the cut tells nothing, and
+        // the measure is made in full. Its 300px of content overflow it.
+        m4:=`<div style="display:flex;flex-direction:column"><div class=b style="height:150px"></div><div style="flex-basis:10px;min-height:0"><div class=r style="height:150px"></div><div class=r style="height:150px"></div></div><div class=g style="height:100px"></div></div>`
+        check("D1433 capped column: a cut item whose basis stops short of the cap falls back",all(m4),"3 p0[b 0,0,25600,9600][r 0,9600,25600,3200][g ] p1[b ][r 0,0,25600,6400 0,6400,25600,6400][g ] p2[b ][r 0,0,25600,3200][g 0,3200,25600,6400] sliced 0")
+        // Below a paragraph, with padding and gaps: the cap is the room less
+        // the paragraph.
+        m5:=`<p style="height:50px"></p><div style="display:flex;flex-direction:column;row-gap:10px;padding-top:20px"><div class=b style="height:100px"></div><div class=r style="height:100px"></div><div class=g style="height:100px"></div></div>`
+        check("D1433 capped column: padding and gaps count toward the cap",all(m5),"3 p0[b 0,4480,25600,6400][r ][g ] p1[b ][r 0,0,25600,6400][g ] p2[b ][r ][g 0,0,25600,6400] sliced 0")
+        // `min-height:400px` raises the whole column, never the cut sum past
+        // what the whole is.
+        m6:=`<div style="display:flex;flex-direction:column;min-height:400px"><div class=b style="height:150px"></div><div class=r style="height:150px"></div><div class=g style="height:20px"></div></div>`
+        check("D1433 capped column: a min-height",all(m6),"2 p0[b 0,0,25600,9600][r ][g ] p1[b ][r 0,0,25600,9600][g 0,9600,25600,1280] sliced 0")
+        // Two levels of block above the column: each measure hands its cap on.
+        m8:=`<div style="padding-top:30px"><div style="padding-top:10px"><div style="display:flex;flex-direction:column"><div class=b style="height:100px"></div><div class=r style="height:100px"></div><div class=g style="height:100px"></div></div></div></div>`
+        check("D1433 capped column: a column two blocks down",all(m8),"2 p0[b 0,2560,25600,6400][r ][g ] p1[b ][r 0,0,25600,6400][g 0,6400,25600,6400] sliced 0")
+        // A column that fits under its cap is measured whole.
+        m9:=`<p style="height:50px"></p><div style="display:flex;flex-direction:column"><div class=b style="height:50px"></div><div class=r style="height:50px"></div></div><div class=g style="height:100px"></div>`
+        check("D1433 capped column: a column under its cap",all(m9),"2 p0[b 0,3200,25600,3200][r 0,6400,25600,3200][g 0,9600,25600,3200] p1[b ][r ][g 0,0,25600,3200] sliced 0")
+        // A column item that is itself a column crossing the cap: the inner
+        // column's measure is cut at what the outer one's cap leaves.
+        m10:=`<div style="display:flex;flex-direction:column"><div class=b style="height:120px"></div><div style="display:flex;flex-direction:column;padding-top:10px"><div class=r style="height:60px"></div><div class=g style="height:60px"></div><div class=r style="height:60px"></div></div><div class=b style="height:20px"></div></div>`
+        check("D1433 capped column: a column item that is a column",all(m10),"2 p0[b 0,0,25600,7680][r 0,8320,25600,3840][g ] p1[b 0,7680,25600,1280][r 0,3840,25600,3840][g 0,0,25600,3840] sliced 0")
+        // A `column-reverse` and a wrapping column ignore the cap.
+        m11:=`<p style="height:20px"></p><div style="display:flex;flex-direction:column-reverse"><div class=g style="height:40px"></div><div class=r style="height:150px"></div><div class=b style="height:100px"></div></div>`
+        check("D1433 capped column: a column-reverse is measured whole",all(m11),"2 p0[b 0,1280,25600,6400][r ][g ] p1[b ][r 0,0,25600,9600][g 0,9600,25600,2560] sliced 0")
+        m12:=`<p style="height:20px"></p><div style="display:flex;flex-direction:column;flex-wrap:wrap"><div class=g style="height:40px"></div><div class=r style="height:150px"></div><div class=b style="height:100px"></div></div>`
+        check("D1433 capped column: a wrapping column is measured whole",all(m12),"3 p0[b ][r ][g 0,1280,0,2560] p1[b ][r 0,0,0,9600][g ] p2[b 0,0,0,6400][r ][g ] sliced 0")
+        // A continuation after a slice (`bl-col-yin`): the measure counts the
+        // resumed item from the slice's end, so it is not cut.
+        m13:=`<div style="display:flex;flex-direction:column"><div class=b style="height:300px;overflow:hidden"></div><div class=r style="height:50px"></div><div class=g style="height:150px"></div></div>`
+        check("D1433 capped column: a continuation after a slice is measured whole",all(m13),"3 p0[b 0,0,25600,19200][r ][g ] p1[b 0,-12800,25600,19200][r 0,6400,25600,3200][g ] p2[b ][r ][g 0,0,25600,9600] sliced 2")
     }
 
     // B16: FORM CONTROLS. A checkbox or radio button on a line is its own

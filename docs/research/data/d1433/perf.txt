@@ -1,0 +1,9 @@
+colbook12 | go 67.388->11.931 (-82.3%) cpu 5.400->1.140 pps 18->84 pages 96/96 | rust 35.944->6.794 (-81.1%) cpu 2.702->0.659 pps 36->146 pages 96/96 | load 25-27
+gridbook12 | go 33.284->33.182 (-0.3%) cpu 2.839->2.778 pps 34->35 pages 96/96 | rust 18.088->18.116 (+0.2%) cpu 1.407->1.340 pps 68->72 pages 96/96 | load 22-34
+book12 | go 8.200->8.206 (+0.1%) cpu 0.800->0.768 pps 120->125 pages 96/96 | rust 4.783->4.788 (+0.1%) cpu 0.452->0.447 pps 212->215 pages 96/96 | load 29-30
+mixed | go 20.899->20.984 (+0.4%) cpu 2.038->2.074 pps 102->100 pages 208/208 | rust 12.493->12.498 (+0.0%) cpu 1.436->1.469 pps 145->142 pages 208/208 | load 29-32
+invoices | go 13.843->13.958 (+0.8%) cpu 1.243->1.253 pps 87->86 pages 108/108 | rust 8.105->8.092 (-0.2%) cpu 0.808->0.812 pps 134->133 pages 108/108 | load 25-26
+# Above: frozen main D1431 d4198876 -> D1433 (kin/scripts/driver build trees, the frozen one built with
+# kin/scripts/emit stubbed), bench/path10x/compare.py native arms (Go, Rust), a warm-up and three alternating
+# rounds, median retired instructions in G; pps is pages per median CPU-second. Same pages and bytes in every
+# pair of samples.

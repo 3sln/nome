@@ -5367,7 +5367,7 @@ func blColRevVisual(model *port.Cells, facts *port.Cells, tokens *port.Cells, bo
 	return 1
 }
 
-func blColBounds(model *port.Cells, facts *port.Cells, tokens *port.Cells, boxes *port.Cells, box int32, room int32, kind int32, reverse int32, forced int32) int32 {
+func blColBounds(model *port.Cells, facts *port.Cells, tokens *port.Cells, boxes *port.Cells, box int32, room int32, upto int32, kind int32, reverse int32, forced int32) int32 {
 	// D1429: whether a column may stop laying out items at the room:
 	// it fragments here (pages, a room), is one line in box order (no
 	// wrap, no `column-reverse`), is not laid out again at a forced
@@ -5375,6 +5375,9 @@ func blColBounds(model *port.Cells, facts *port.Cells, tokens *port.Cells, boxes
 	// no definite height, and no `max-height` that a longer sum could
 	// pass. A `min-height` only the shorter sum falls below is checked
 	// after the run. A continuation is content-sized (D1298).
+	// D1433: OR A MEASURE HANDED A CAP (D1064, `bl-kid-cap-in`), which
+	// stops once the items' sum passes it -- a lower bound of the
+	// whole column's height, which has those items and more.
 	if reverse != 0 {
 		return 0
 	}
@@ -5385,7 +5388,12 @@ func blColBounds(model *port.Cells, facts *port.Cells, tokens *port.Cells, boxes
 		return 0
 	}
 	if blSliceOn(tokens, boxes, room, kind, 0) == 0 {
-		return 0
+		if room != lu.LuNone() {
+			return 0
+		}
+		if BlUptoCap(upto) < 0 {
+			return 0
+		}
 	}
 	if BlResumed(tokens, box) == 0 {
 		if sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 0 {
@@ -5425,6 +5433,45 @@ func blColRest(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *po
 	return any
 }
 
+func blColNeg(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, box int32, k int32, kend int32) int32 {
+	// D1433: whether an in-flow child from `k` to `kend` has a negative
+	// block margin, which could make the items past a cut measure add
+	// less than nought to the column.
+	var j int32 = k
+	for j < kend {
+		var c int32 = boxtree.BxKid(boxes, kids, box, j)
+		if adjoin.AfAt(facts, c, adjoin.AfFlow()) == 1 {
+			if BlMargin(BmAt(model, c, BmMarginBlockStart())) < 0 {
+				return 1
+			}
+			if BlMargin(BmAt(model, c, BmMarginBlockEnd())) < 0 {
+				return 1
+			}
+		}
+		j += 1
+	}
+	return 0
+}
+
+func blColCut(frags *port.Cells, links *port.Cells, results *port.Cells, kidbuf *port.Cells, model *port.Cells, facts *port.Cells, box int32, isize int32, mode int32, size int32, mcap int32, emarkF int32, emarkL int32, emarkR int32, kmark int32) int32 {
+	// D1433: A CUT MEASURE (D1064's, for a column): the start edge and
+	// the items laid out before the cap was passed, with their gaps --
+	// a lower bound of the whole column, which has those items, at
+	// least as tall, and more -- with `bl-cut-mark` for its token and
+	// nothing laid in it. Its parent lays it out again, against the
+	// room or in full; -1 when the size does not pass the cap.
+	if size <= mcap {
+		return -1
+	}
+	port.CellsDrop(frags, emarkF)
+	port.CellsDrop(links, emarkL)
+	port.CellsDrop(results, emarkR)
+	port.CellsDrop(kidbuf, kmark)
+	var frag int32 = blFragment(model, facts, frags, box, isize, size, mode, fragment.FlCount(links), 0, fragment.FrNoBaseline(), fragment.FrNoBaseline(), BlCutMark())
+	brSet(results, frag, BlMargin(BmAt(model, box, BmMarginBlockStart())), BlMargin(BmAt(model, box, BmMarginBlockEnd())), 0)
+	return frag
+}
+
 func blColYin(tokens *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, box int32, k0 int32, cresumed int32) int32 {
 	// D1429: how far up a continuation moves its rows to show an item
 	// an earlier page sliced (`bl-col-slice-in`), known before the
@@ -5442,10 +5489,11 @@ func blColYin(tokens *port.Cells, boxes *port.Cells, kids *port.Cells, facts *po
 	return blSliceIn(tokens, boxes, box, kid, k0, cresumed)
 }
 
-func blFlexColRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, room int32, kind int32, mode int32, dir int32, reverse int32, forced int32, bound int32) int32 {
+func blFlexColRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, room int32, upto int32, kind int32, mode int32, dir int32, reverse int32, forced int32, bound int32) int32 {
 	// `bl-flex-col`, its item walk stopped at the room when `bound` is
-	// 1 (D1429). Answers -1 where a stopped walk could have changed
-	// the answer; the caller drops what it laid out and asks again.
+	// 1 (D1429), or in a measure at the cap `upto` carries (D1433).
+	// Answers -1 where a stopped walk could have changed the answer;
+	// the caller drops what it laid out and asks again.
 	var isize int32 = BlInlineSize(model, box, avail, dir)
 	var inner int32 = BlContentAvail(model, box, isize)
 	var n int32 = boxtree.BxAt(boxes, box, boxtree.BfCount())
@@ -5467,6 +5515,8 @@ func blFlexColRun(frags *port.Cells, links *port.Cells, results *port.Cells, str
 	var cut int32 = 0
 	var acc int32 = 0
 	var yin0 int32 = 0
+	var lim int32 = room
+	var iupto int32 = -1
 	// D1349: a `column-reverse` continuation lays out the children up
 	// to and including the one it was cut at (`bl-col-split`).
 	// B16: not one whose lines were split (`bl-col-rev-visual`).
@@ -5477,14 +5527,25 @@ func blFlexColRun(frags *port.Cells, links *port.Cells, results *port.Cells, str
 	if bnd == 1 {
 		yin0 = blColYin(tokens, boxes, kids, facts, box, k0, cresumed)
 	}
+	// D1433: A MEASURE'S BOUND IS ITS CAP (`bl-col-bounds` took one),
+	// but not where a continuation shows an item from a slice's end:
+	// the cut measure's size counts its items whole.
+	if bnd == 1 {
+		if room == lu.LuNone() {
+			lim = BlUptoCap(upto)
+			if yin0 > 0 {
+				bnd = 0
+			}
+		}
+	}
 	// D1429: `acc` is where the last item laid out ends below the
 	// content-box top -- each item's hypothetical outer size, which
 	// is its resolved one with no free space, and the gaps -- and the
-	// walk stops once that passes the room.
+	// walk stops once that passes the room (D1433: or a measure's cap).
 	for k < kend {
 		if bnd == 1 {
 			if count > 0 {
-				if ((ebs + acc) - yin0) > room {
+				if ((ebs + acc) - yin0) > lim {
 					if blColRest(boxes, kids, facts, model, box, k, kend) == 1 {
 						cut = 1
 						kend = k
@@ -5497,7 +5558,30 @@ func blFlexColRun(frags *port.Cells, links *port.Cells, results *port.Cells, str
 		if k < kend {
 			var kid int32 = boxtree.BxKid(boxes, kids, box, k)
 			if adjoin.AfAt(facts, kid, adjoin.AfFlow()) == 1 {
-				var f int32 = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner, lu.LuNone(), -1, breaks.BkTypePage(), mode, dir)
+				// D1433: IN A MEASURE, AN ITEM'S OWN MEASURE GETS
+				// WHAT THE CAP LEAVES below its earliest top, so
+				// the item crossing it stops too; its cut size is
+				// a lower bound of its content height, and its
+				// hypothetical size only grows with that.
+				iupto = -1
+				if bnd == 1 {
+					if room == lu.LuNone() {
+						var itop int32 = ebs + acc
+						var imar int32 = BlMargin(BmAt(model, kid, BmMarginBlockStart()))
+						if count > 0 {
+							itop += gap
+						}
+						if imar > 0 {
+							itop += imar
+						}
+						if lim > itop {
+							iupto = BlCapUpto(lim - itop)
+						} else {
+							iupto = BlCapUpto(0)
+						}
+					}
+				}
+				var f int32 = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner, lu.LuNone(), iupto, breaks.BkTypePage(), mode, dir)
 				var ostretch int32 = rdIsStretchAt(model, kid)
 				blFlexOrthoCross(frags, model, kid, f, inner, ostretch)
 				blBuffer(kidbuf, f, 0, 0)
@@ -5508,9 +5592,29 @@ func blFlexColRun(frags *port.Cells, links *port.Cells, results *port.Cells, str
 					acc += blColItem(cands, frags, model, facts, box, f, 0)
 				}
 				count += 1
+				// D1433: AN ITEM WHOSE MEASURE WAS CUT ENDS THE
+				// WALK: the column's sum must pass the cap with
+				// it, and no later item may take anything back;
+				// otherwise its whole size was needed.
+				if BlIsCut(frags, f) == 1 {
+					if (ebs + acc) <= lim {
+						return -1
+					}
+					if blColNeg(boxes, kids, facts, model, box, k+1, kend) == 1 {
+						return -1
+					}
+					cut = 1
+					kend = k + 1
+				}
 			}
 		}
 		k += 1
+	}
+	// D1433: A MEASURE STOPPED AT ITS CAP answers a cut measure.
+	if cut == 1 {
+		if room == lu.LuNone() {
+			return blColCut(frags, links, results, kidbuf, model, facts, box, isize, mode, ebs+acc, lim, emarkF, emarkL, emarkR, kmark)
+		}
 	}
 	blFlexNaturals(kidbuf, frags, kmark, count)
 	// §9.7 ALONG THE BLOCK AXIS (D961): each item's flex base size is
@@ -5804,17 +5908,18 @@ func blFlexColRun(frags *port.Cells, links *port.Cells, results *port.Cells, str
 	return frag
 }
 
-func blFlexCol(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, room int32, kind int32, mode int32, dir int32, reverse int32, forced int32) int32 {
-	// A column flex container (D961, D1298): bounded at the room where
-	// `bl-col-bounds` allows it, and laid out again unbounded where the
-	// bounded run answers that it could not tell (D1429).
-	if blColBounds(model, facts, tokens, boxes, box, room, kind, reverse, forced) == 1 {
+func blFlexCol(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, room int32, upto int32, kind int32, mode int32, dir int32, reverse int32, forced int32) int32 {
+	// A column flex container (D961, D1298): bounded at the room, or a
+	// measure at its cap (D1433), where `bl-col-bounds` allows it, and
+	// laid out again unbounded where the bounded run answers that it
+	// could not tell (D1429).
+	if blColBounds(model, facts, tokens, boxes, box, room, upto, kind, reverse, forced) == 1 {
 		var bmarkF int32 = port.CellsLen(frags)
 		var bmarkL int32 = port.CellsLen(links)
 		var bmarkR int32 = port.CellsLen(results)
 		var bmarkK int32 = port.CellsLen(kidbuf)
 		var bmarkS int32 = port.CellsLen(struts)
-		var bf int32 = blFlexColRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, kind, mode, dir, reverse, forced, 1)
+		var bf int32 = blFlexColRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, upto, kind, mode, dir, reverse, forced, 1)
 		if bf >= 0 {
 			return bf
 		}
@@ -5824,7 +5929,7 @@ func blFlexCol(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 		port.CellsDrop(kidbuf, bmarkK)
 		port.CellsDrop(struts, bmarkS)
 	}
-	return blFlexColRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, kind, mode, dir, reverse, forced, 0)
+	return blFlexColRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, upto, kind, mode, dir, reverse, forced, 0)
 }
 
 func blFlexRedo(boxes *port.Cells, facts *port.Cells, frags *port.Cells, kid int32, f int32, natural int32) int32 {
@@ -5860,7 +5965,7 @@ func blFlexAgain(frags *port.Cells, links *port.Cells, results *port.Cells, stru
 	if fdir < 2 {
 		f = blFlexRow(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, lu.LuNone(), mode, dir, fdir, forced)
 	} else {
-		f = blFlexCol(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, lu.LuNone(), breaks.BkTypePage(), mode, dir, fdir-2, forced)
+		f = blFlexCol(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, lu.LuNone(), -1, breaks.BkTypePage(), mode, dir, fdir-2, forced)
 	}
 	port.CellsDrop(flts, 0)
 	i = 0
@@ -8508,7 +8613,7 @@ func BlKidCap(facts *port.Cells, kid int32, base int32, content int32) int32 {
 	return c
 }
 
-func blKidCapIn(boxes *port.Cells, facts *port.Cells, tokens *port.Cells, box int32, kid int32, k int32, resumed int32, base int32, content int32) int32 {
+func blKidCapIn(boxes *port.Cells, facts *port.Cells, model *port.Cells, tokens *port.Cells, box int32, kid int32, k int32, resumed int32, base int32, content int32) int32 {
 	// `bl-kid-cap`, and a GRID's too (D1431), although it establishes a
 	// formatting context: what the walk reads of a formatting context's
 	// measure past the cap -- its inline size for the floats beside it
@@ -8517,8 +8622,12 @@ func blKidCapIn(boxes *port.Cells, facts *port.Cells, tokens *port.Cells, box in
 	// lower bound of its height. Its measure is isolated, so it places
 	// no float a `clear` would read. NOT ONE AN EARLIER PAGE SLICED
 	// (`bl-slice-in`, D1296): the walk keeps that measure as it is.
+	// D1433: AND A FLEX COLUMN'S, for the same reasons: its cut measure
+	// (`bl-col-cut`) has the whole one's inline size and start margin,
+	// and `bl-col-bounds` takes the cap only where its items' sum is a
+	// lower bound of its height.
 	if adjoin.AfAt(facts, kid, adjoin.AfBfc()) == 1 {
-		if boxtree.BxAt(boxes, kid, boxtree.BfInner()) == display.ItGrid() {
+		if (boxtree.BxAt(boxes, kid, boxtree.BfInner()) == display.ItGrid()) || ((boxtree.BxAt(boxes, kid, boxtree.BfInner()) == display.ItFlex()) && (BmAt(model, kid, BmFlexDir()) >= 2)) {
 			if base == lu.LuNone() {
 				return -1
 			}
@@ -10207,7 +10316,7 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 		if fdir < 2 {
 			return blFlexRow(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, mode, dir, fdir, lu.LuNone())
 		} else {
-			return blFlexCol(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, kind, mode, dir, fdir-2, lu.LuNone())
+			return blFlexCol(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, upto, kind, mode, dir, fdir-2, lu.LuNone())
 		}
 	}
 	// AND A MULTICOL CONTAINER (P4.9 S2), a block container whose
@@ -10408,7 +10517,7 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 					var illegal int32 = 0
 					var qin int32 = blKidInline(model, kid, innerAvail, BlFlip(facts, box, kid))
 					var qtop int32 = BlNotAbove(blTopOf(struts, inner, content, escaping, 0, BlAfterBreak(BlMargin(BmAt(model, kid, BmMarginBlockStart())), resumed, attached, entryForced)), resumed)
-					var kcap int32 = blKidCapIn(boxes, facts, tokens, box, kid, k, resumed, capbase, content)
+					var kcap int32 = blKidCapIn(boxes, facts, model, tokens, box, kid, k, resumed, capbase, content)
 					var kidfrag int32 = blKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, innerAvail, lu.LuNone(), BlCapUpto(kcap), kind, mode, dir, qin, qtop)
 					var kstart int32 = BlAfterBreak(BrAt(results, kidfrag, BrMarginStart()), resumed, attached, entryForced)
 					var kend int32 = BrAt(results, kidfrag, BrMarginEnd())

@@ -1,0 +1,40 @@
+{
+ "note": "D1433 overflow-inventory: frozen main D1431 d4198876 drivers (before) vs D1433 drivers (after, built on D1431 before the rebase onto D1428), four hosts each; every host agreed on every PDF in both arms",
+ "inputs": 1508,
+ "identical": 1508,
+ "renders": 12064,
+ "cohorts": {
+  "inventory-0.json": {
+   "inputs": 377,
+   "identical": 377,
+   "baseline": "d41988760c95f98b865ed1dea36af2089858fb05",
+   "implementation_sha256": "3548b22a78a8033f7c8de54ed16a958c1e81c48351a46a139989bbf901834a39",
+   "expect_after_identical": true
+  },
+  "inventory-1.json": {
+   "inputs": 377,
+   "identical": 377,
+   "baseline": "d41988760c95f98b865ed1dea36af2089858fb05",
+   "implementation_sha256": "3548b22a78a8033f7c8de54ed16a958c1e81c48351a46a139989bbf901834a39",
+   "expect_after_identical": true
+  },
+  "inventory-2.json": {
+   "inputs": 377,
+   "identical": 377,
+   "baseline": "d41988760c95f98b865ed1dea36af2089858fb05",
+   "implementation_sha256": "3548b22a78a8033f7c8de54ed16a958c1e81c48351a46a139989bbf901834a39",
+   "expect_after_identical": true
+  },
+  "inventory-3.json": {
+   "inputs": 377,
+   "identical": 377,
+   "baseline": "d41988760c95f98b865ed1dea36af2089858fb05",
+   "implementation_sha256": "3548b22a78a8033f7c8de54ed16a958c1e81c48351a46a139989bbf901834a39",
+   "expect_after_identical": true
+  }
+ },
+ "extra": {
+  "colbook12": "4 hosts x 2 builds identical, 812171 bytes",
+  "gridbook12": "4 hosts x 2 builds identical, 812171 bytes"
+ }
+}

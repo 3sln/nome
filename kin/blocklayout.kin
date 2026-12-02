@@ -5277,6 +5277,12 @@
           (return 0)))))
   (return 1))
 
+;; (D1431, D1433: the measure cap's helpers, defined with D1064's walk.)
+(declarefn bl-cut-mark)
+(declarefn bl-upto-cap)
+(declarefn bl-is-cut)
+(declarefn bl-cap-upto)
+
 ;; D1429 (B21): A BOUNDED COLUMN LAYS OUT ITS ITEMS ONLY TO THE ROOM. D1298's
 ;; column laid out every remaining item with no bound on every page and then
 ;; `bl-col-split` dropped the rows past the room, so a column of chapters laid
@@ -5294,7 +5300,7 @@
 ;; total only grows with it, so it passes the room either way.
 
 (defn ^I32 bl-col-bounds [^Cells model ^Cells facts ^Cells tokens
-                          ^Cells boxes ^I32 box ^I32 room ^I32 kind
+                          ^Cells boxes ^I32 box ^I32 room ^I32 upto ^I32 kind
                           ^I32 reverse ^I32 forced]
   (comment "D1429: whether a column may stop laying out items at the room:")
   (comment "it fragments here (pages, a room), is one line in box order (no")
@@ -5303,10 +5309,15 @@
   (comment "no definite height, and no `max-height` that a longer sum could")
   (comment "pass. A `min-height` only the shorter sum falls below is checked")
   (comment "after the run. A continuation is content-sized (D1298).")
+  (comment "D1433: OR A MEASURE HANDED A CAP (D1064, `bl-kid-cap-in`), which")
+  (comment "stops once the items' sum passes it -- a lower bound of the")
+  (comment "whole column's height, which has those items and more.")
   (if (!= reverse 0) (return 0))
   (if (!= forced (lu-none)) (return 0))
   (if (!= (bm-at model box (bm-flex-wrap)) 0) (return 0))
-  (if (== (bl-slice-on tokens boxes room kind 0) 0) (return 0))
+  (if (== (bl-slice-on tokens boxes room kind 0) 0)
+    (do (if (!= room (lu-none)) (return 0))
+        (if (< (bl-upto-cap upto) 0) (return 0))))
   (if (== (bl-resumed tokens box) 0)
     (do (if (== (sz-is-auto (bm-at model box (bm-block-size))) 0)
           (if (== (af-at facts box (af-height-auto)) 0)
@@ -5335,6 +5346,47 @@
           (set j (+ j 1))))
     (return any)))
 
+(defn ^I32 bl-col-neg [^Cells boxes ^Cells kids ^Cells facts ^Cells model
+                       ^I32 box ^I32 k ^I32 kend]
+  (comment "D1433: whether an in-flow child from `k` to `kend` has a negative")
+  (comment "block margin, which could make the items past a cut measure add")
+  (comment "less than nought to the column.")
+  (let [^:mut ^I32 j k]
+    (while (< j kend)
+      (do (let [^I32 c (bx-kid boxes kids box j)]
+            (if (== (af-at facts c (af-flow)) 1)
+              (do (if (< (bl-margin (bm-at model c (bm-margin-block-start))) 0)
+                    (return 1))
+                  (if (< (bl-margin (bm-at model c (bm-margin-block-end))) 0)
+                    (return 1)))))
+          (set j (+ j 1))))
+    (return 0)))
+
+(defn ^I32 bl-col-cut [^:mut ^Cells frags ^:mut ^Cells links
+                       ^:mut ^Cells results ^:mut ^Cells kidbuf
+                       ^Cells model ^Cells facts ^I32 box ^I32 isize ^I32 mode
+                       ^I32 size ^I32 mcap ^I32 emark-f ^I32 emark-l
+                       ^I32 emark-r ^I32 kmark]
+  (comment "D1433: A CUT MEASURE (D1064's, for a column): the start edge and")
+  (comment "the items laid out before the cap was passed, with their gaps --")
+  (comment "a lower bound of the whole column, which has those items, at")
+  (comment "least as tall, and more -- with `bl-cut-mark` for its token and")
+  (comment "nothing laid in it. Its parent lays it out again, against the")
+  (comment "room or in full; -1 when the size does not pass the cap.")
+  (if (<= size mcap)
+    (return -1))
+  (cells-drop frags emark-f)
+  (cells-drop links emark-l)
+  (cells-drop results emark-r)
+  (cells-drop kidbuf kmark)
+  (let [^I32 frag (bl-fragment model facts frags box isize size mode
+                               (fl-count links) 0 (fr-no-baseline)
+                               (fr-no-baseline) (bl-cut-mark))]
+    (br-set results frag
+            (bl-margin (bm-at model box (bm-margin-block-start)))
+            (bl-margin (bm-at model box (bm-margin-block-end))) 0)
+    (return frag)))
+
 (defn ^I32 bl-col-yin [^Cells tokens ^Cells boxes ^Cells kids ^Cells facts
                        ^I32 box ^I32 k0 ^I32 cresumed]
   (comment "D1429: how far up a continuation moves its rows to show an item")
@@ -5354,11 +5406,13 @@
                             ^Cells model ^:mut ^Cells flts ^Cells brk
                             ^Cells lines ^:mut ^Cells tokens ^Cells intr
                             ^Cells heights
-                            ^I32 box ^I32 avail ^I32 room ^I32 kind ^I32 mode
-                            ^I32 dir ^I32 reverse ^I32 forced ^I32 bound]
+                            ^I32 box ^I32 avail ^I32 room ^I32 upto ^I32 kind
+                            ^I32 mode ^I32 dir ^I32 reverse ^I32 forced
+                            ^I32 bound]
   (comment "`bl-flex-col`, its item walk stopped at the room when `bound` is")
-  (comment "1 (D1429). Answers -1 where a stopped walk could have changed")
-  (comment "the answer; the caller drops what it laid out and asks again.")
+  (comment "1 (D1429), or in a measure at the cap `upto` carries (D1433).")
+  (comment "Answers -1 where a stopped walk could have changed the answer;")
+  (comment "the caller drops what it laid out and asks again.")
   (let [^I32 isize (bl-inline-size model box avail dir)
         ^I32 inner (bl-content-avail model box isize)
         ^I32 n (bx-at boxes box (bf-count))
@@ -5382,7 +5436,11 @@
         ^:mut ^I32 bnd bound
         ^:mut ^I32 cut 0
         ^:mut ^I32 acc 0
-        ^:mut ^I32 yin0 0]
+        ^:mut ^I32 yin0 0
+        ;; D1433: `lim` is what the walk stops past -- the room, or a
+        ;; measure's cap -- and `iupto` the cap an item's own measure gets.
+        ^:mut ^I32 lim room
+        ^:mut ^I32 iupto -1]
     (comment "D1349: a `column-reverse` continuation lays out the children up")
     (comment "to and including the one it was cut at (`bl-col-split`).")
     (comment "B16: not one whose lines were split (`bl-col-rev-visual`).")
@@ -5391,14 +5449,22 @@
           (set kend (+ k0 1))))
     (if (== bnd 1)
       (set yin0 (bl-col-yin tokens boxes kids facts box k0 cresumed)))
+    (comment "D1433: A MEASURE'S BOUND IS ITS CAP (`bl-col-bounds` took one),")
+    (comment "but not where a continuation shows an item from a slice's end:")
+    (comment "the cut measure's size counts its items whole.")
+    (if (== bnd 1)
+      (if (== room (lu-none))
+        (do (set lim (bl-upto-cap upto))
+            (if (> yin0 0)
+              (set bnd 0)))))
     (comment "D1429: `acc` is where the last item laid out ends below the")
     (comment "content-box top -- each item's hypothetical outer size, which")
     (comment "is its resolved one with no free space, and the gaps -- and the")
-    (comment "walk stops once that passes the room.")
+    (comment "walk stops once that passes the room (D1433: or a measure's cap).")
     (while (< k kend)
       (do (if (== bnd 1)
             (if (> count 0)
-              (if (> (- (+ ebs acc) yin0) room)
+              (if (> (- (+ ebs acc) yin0) lim)
                 (if (== (bl-col-rest boxes kids facts model box k kend) 1)
                   (do (set cut 1)
                       (set kend k))
@@ -5406,20 +5472,56 @@
           (if (< k kend)
             (let [^I32 kid (bx-kid boxes kids box k)]
               (if (== (af-at facts kid (af-flow)) 1)
-                (let [^I32 f (bl-isolated frags links results struts kidbuf boxes
-                                        kids facts cands model flts brk lines
-                                        tokens intr heights kid inner (lu-none) -1
-                                        (bk-type-page) mode dir)]
-                  (let [^I32 ostretch (rd-is-stretch-at model kid)]
-                    (bl-flex-ortho-cross frags model kid f inner ostretch))
-                  (bl-buffer kidbuf f 0 0)
-                  (if (== bnd 1)
-                    (do (if (> count 0)
-                          (set acc (+ acc gap)))
-                        (set acc (+ acc (bl-col-item cands frags model facts box
-                                                     f 0)))))
-                  (set count (+ count 1))))))
+                (do (comment "D1433: IN A MEASURE, AN ITEM'S OWN MEASURE GETS")
+                    (comment "WHAT THE CAP LEAVES below its earliest top, so")
+                    (comment "the item crossing it stops too; its cut size is")
+                    (comment "a lower bound of its content height, and its")
+                    (comment "hypothetical size only grows with that.")
+                    (set iupto -1)
+                    (if (== bnd 1)
+                      (if (== room (lu-none))
+                        (let [^:mut ^I32 itop (+ ebs acc)
+                              ^I32 imar (bl-margin (bm-at model kid (bm-margin-block-start)))]
+                          (if (> count 0)
+                            (set itop (+ itop gap)))
+                          (if (> imar 0)
+                            (set itop (+ itop imar)))
+                          (if (> lim itop)
+                            (set iupto (bl-cap-upto (- lim itop)))
+                            (set iupto (bl-cap-upto 0))))))
+                    (let [^I32 f (bl-isolated frags links results struts kidbuf boxes
+                                            kids facts cands model flts brk lines
+                                            tokens intr heights kid inner (lu-none)
+                                            iupto (bk-type-page) mode dir)]
+                      (let [^I32 ostretch (rd-is-stretch-at model kid)]
+                        (bl-flex-ortho-cross frags model kid f inner ostretch))
+                      (bl-buffer kidbuf f 0 0)
+                      (if (== bnd 1)
+                        (do (if (> count 0)
+                              (set acc (+ acc gap)))
+                            (set acc (+ acc (bl-col-item cands frags model facts box
+                                                         f 0)))))
+                      (set count (+ count 1))
+                      (comment "D1433: AN ITEM WHOSE MEASURE WAS CUT ENDS THE")
+                      (comment "WALK: the column's sum must pass the cap with")
+                      (comment "it, and no later item may take anything back;")
+                      (comment "otherwise its whole size was needed.")
+                      (if (== (bl-is-cut frags f) 1)
+                        (do (if (<= (+ ebs acc) lim)
+                              (return -1))
+                            (if (== (bl-col-neg boxes kids facts model box
+                                                (+ k 1) kend)
+                                    1)
+                              (return -1))
+                            (set cut 1)
+                            (set kend (+ k 1)))))))))
           (set k (+ k 1))))
+    (comment "D1433: A MEASURE STOPPED AT ITS CAP answers a cut measure.")
+    (if (== cut 1)
+      (if (== room (lu-none))
+        (return (bl-col-cut frags links results kidbuf model facts box isize
+                            mode (+ ebs acc) lim emark-f emark-l emark-r
+                            kmark))))
     (bl-flex-naturals kidbuf frags kmark count)
     (comment "§9.7 ALONG THE BLOCK AXIS (D961): each item's flex base size is")
     (comment "its `flex-basis` where that is a length and its laid-out content")
@@ -5687,12 +5789,14 @@
                         ^:mut ^Cells cands
                         ^Cells model ^:mut ^Cells flts ^Cells brk ^Cells lines
                         ^:mut ^Cells tokens ^Cells intr ^Cells heights
-                        ^I32 box ^I32 avail ^I32 room ^I32 kind ^I32 mode
-                        ^I32 dir ^I32 reverse ^I32 forced]
-  (comment "A column flex container (D961, D1298): bounded at the room where")
-  (comment "`bl-col-bounds` allows it, and laid out again unbounded where the")
-  (comment "bounded run answers that it could not tell (D1429).")
-  (if (== (bl-col-bounds model facts tokens boxes box room kind reverse forced)
+                        ^I32 box ^I32 avail ^I32 room ^I32 upto ^I32 kind
+                        ^I32 mode ^I32 dir ^I32 reverse ^I32 forced]
+  (comment "A column flex container (D961, D1298): bounded at the room, or a")
+  (comment "measure at its cap (D1433), where `bl-col-bounds` allows it, and")
+  (comment "laid out again unbounded where the bounded run answers that it")
+  (comment "could not tell (D1429).")
+  (if (== (bl-col-bounds model facts tokens boxes box room upto kind reverse
+                         forced)
           1)
     (let [^I32 bmark-f (cells-len frags)
           ^I32 bmark-l (cells-len links)
@@ -5701,8 +5805,8 @@
           ^I32 bmark-s (cells-len struts)
           ^I32 bf (bl-flex-col-run frags links results struts kidbuf boxes kids
                                    facts cands model flts brk lines tokens intr
-                                   heights box avail room kind mode dir reverse
-                                   forced 1)]
+                                   heights box avail room upto kind mode dir
+                                   reverse forced 1)]
       (if (>= bf 0)
         (return bf))
       (cells-drop frags bmark-f)
@@ -5712,7 +5816,7 @@
       (cells-drop struts bmark-s)))
   (return (bl-flex-col-run frags links results struts kidbuf boxes kids facts
                            cands model flts brk lines tokens intr heights box
-                           avail room kind mode dir reverse forced 0)))
+                           avail room upto kind mode dir reverse forced 0)))
 
 (defn ^I32 bl-flex-redo [^Cells boxes ^Cells facts ^Cells frags
                          ^I32 kid ^I32 f ^I32 natural]
@@ -5754,7 +5858,7 @@
                           avail (lu-none) mode dir fdir forced))
       (set f (bl-flex-col frags links results struts kidbuf boxes kids facts
                           cands model flts brk lines tokens intr heights kid
-                          avail (lu-none) (bk-type-page) mode dir (- fdir 2)
+                          avail (lu-none) -1 (bk-type-page) mode dir (- fdir 2)
                           forced)))
     (cells-drop flts 0)
     (set i 0)
@@ -6443,9 +6547,6 @@
 ;; child -- where every later item starts at or below that line. The rows
 ;; above the line are then exactly the unbounded walk's. What is read past
 ;; them makes the run answer -1 and `bl-grid-at` lay the grid out unbounded.
-(declarefn bl-cut-mark)
-(declarefn bl-upto-cap)
-
 (defn ^I32 bl-grid-bounds [^Cells facts ^Cells model ^I32 box]
   (comment "Whether the sizing walk may be bounded: the grid's height is not")
   (comment "definite. A definite one shares its free space over every row --")
@@ -8306,7 +8407,8 @@
       (return 0))
     (return c)))
 
-(defn ^I32 bl-kid-cap-in [^Cells boxes ^Cells facts ^Cells tokens ^I32 box
+(defn ^I32 bl-kid-cap-in [^Cells boxes ^Cells facts ^Cells model ^Cells tokens
+                         ^I32 box
                          ^I32 kid ^I32 k ^I32 resumed ^I32 base ^I32 content]
   (comment "`bl-kid-cap`, and a GRID's too (D1431), although it establishes a")
   (comment "formatting context: what the walk reads of a formatting context's")
@@ -8316,8 +8418,14 @@
   (comment "lower bound of its height. Its measure is isolated, so it places")
   (comment "no float a `clear` would read. NOT ONE AN EARLIER PAGE SLICED")
   (comment "(`bl-slice-in`, D1296): the walk keeps that measure as it is.")
+  (comment "D1433: AND A FLEX COLUMN'S, for the same reasons: its cut measure")
+  (comment "(`bl-col-cut`) has the whole one's inline size and start margin,")
+  (comment "and `bl-col-bounds` takes the cap only where its items' sum is a")
+  (comment "lower bound of its height.")
   (if (== (af-at facts kid (af-bfc)) 1)
-    (if (== (bx-at boxes kid (bf-inner)) (it-grid))
+    (if (or (== (bx-at boxes kid (bf-inner)) (it-grid))
+            (and (== (bx-at boxes kid (bf-inner)) (it-flex))
+                 (>= (bm-at model kid (bm-flex-dir)) 2)))
       (do (if (== base (lu-none))
             (return -1))
           (if (> (bl-slice-in tokens boxes box kid k resumed) 0)
@@ -9680,7 +9788,7 @@
                              avail room mode dir fdir (lu-none)))
         (return (bl-flex-col frags links results struts kidbuf boxes kids facts
                              cands model flts brk lines tokens intr heights box
-                             avail room kind mode dir (- fdir 2) (lu-none))))))
+                             avail room upto kind mode dir (- fdir 2) (lu-none))))))
   (comment "AND A MULTICOL CONTAINER (P4.9 S2), a block container whose")
   (comment "children are poured into columns. A box holding LINES directly")
   (comment "is not taken: its own lines are not broken at the column width.")
@@ -10018,7 +10126,7 @@
                                                        resumed attached
                                                        entry-forced))
                                           resumed)
-                        ^:mut ^I32 kcap (bl-kid-cap-in boxes facts tokens box kid k resumed
+                        ^:mut ^I32 kcap (bl-kid-cap-in boxes facts model tokens box kid k resumed
                                                             capbase content)
                         ^:mut ^I32 kidfrag (bl-kid frags links results
                                                 struts kidbuf boxes kids facts

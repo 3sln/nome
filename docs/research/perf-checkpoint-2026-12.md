@@ -606,5 +606,182 @@ both builds: one PDF each, 812,171 bytes, identical.
 - **colbook12 has the same two measures.** A trace of `bl-flex-col` on
   colbook12 counts 1,152 calls with no room and 576 with one. D1429's
   bound applies only with a room, so each measure lays out the whole
-  remaining column. The same cap would bound them.
+  remaining column. The same cap would bound them. Done in D1433 (§9).
 - **Segment reuse inside a grid or a flex column** is still BA10's.
+
+## 9. D1433: the column's measures, capped
+
+### 9.1 What changed
+
+colbook12 made 1,728 `bl-flex-col` calls (§8.7). 1,152 of them were the
+two measures a page with no room: the root's walk measuring `body`, and
+`body`'s walk measuring the column, on each of its two passes. D1064's cap
+never reached them, for the grid's reason: `bl-kid-cap` gives no cap to a
+box that establishes a formatting context. D1429's bound needs a room. So
+each measure laid out the whole remaining column, one chapter after
+another, to the end of the book.
+
+The change, in `kin/blocklayout.kin`, follows D1431's:
+
+- **The parent hands the cap on.** `bl-kid-cap-in` gives a flex column
+  (`flex-direction` `column` or `column-reverse`) the cap it gives a grid,
+  and not to one an earlier page sliced (`bl-slice-in`). The block walk
+  reads two things from such a child's measure: its inline size, for the
+  floats beside it, and its start margin. A cut measure has both, the same
+  as the whole one.
+- **The column takes it** (`bl-col-bounds`, which now has `upto`). The
+  conditions are D1429's, with a measure's cap allowed in place of the
+  room. The column does not reverse or wrap, is not laid out again at a
+  forced size, and has no definite height and no `max-height`.
+- **The walk stops at the cap.** In `bl-flex-col-run`, the bound `lim` is
+  the room or the cap. The item walk stops when `acc` (the hypothetical
+  outer sizes and gaps, below the start edge) passes it. The checks are
+  D1429's: every later item has non-negative block margins, and at least
+  one is in flow. A capped walk then answers a **cut measure**
+  (`bl-col-cut`). Its size is the start edge plus `acc`, it has
+  `bl-cut-mark` for its token, and it holds no children.
+- **The item crossing the cap is measured to it.** In a capped walk, each
+  item's own measure gets what the cap leaves below the item's earliest
+  top: `lim` less `acc`, the gap and its own positive margin-start. An item
+  whose measure comes back cut ends the walk. The column's sum must then
+  pass the cap and no later item may have a negative margin; otherwise the
+  run answers -1.
+
+Not one an earlier page sliced: a continuation that resumes at an item a
+slice cut (`bl-col-yin` > 0) is not bounded in a measure. Its rows move up
+by the slice, and the cut size counts that item whole.
+
+**Why the bytes are the same.** The column's measure is the start edge, its
+line and its end edge. With no definite height and no `max-height`, the
+line is its items' hypothetical outer sizes and gaps. `min-height` can only
+raise it. No item past the cut has a negative margin, so the cut size is a
+lower bound of the whole measure. An item's cut measure is a lower bound of
+its content height (D1064). Its hypothetical size (`bl-col-item`: the basis
+or that height, clamped) does not fall when that height grows. So the cut
+measure's size, below the whole one's, passes the cap. D1064's walk lays a
+child whose measure passes the cap out again against the room left,
+which replaces the measure. Where it may not (`bl-cut-keeps`: not taller,
+or no room left and the child is the fragment's first), it makes the full
+measure. A child it defers is dropped. The cap itself is on only where no
+box has a negative or unresolved-percentage margin (`rd-margins-safe`).
+
+### 9.2 Proof rows and mutants
+
+The `bb engine` rows `D1433 capped column: …` (13 rows) take their answers
+from main at D1431, run by the base tree's own engine. D1429's 13 rows now
+go through the cut measure too, and their answers are unchanged. A cut
+measure is laid out again against the room, and `bl-col-bounds` never
+bounds that layout past a `max-height` or a definite height. So the
+measure decides a page alone only where the column may not break inside.
+The `max-height` and definite-height rows use that case, under a 50px
+paragraph. Their answers come from main.
+
+A scratch probe uses the engine's own `all` helper over 65 documents: the
+55 column and grid rows plus 10 more. Each mutant was baked into the
+generated Go
+([data/d1433/mutations.txt](data/d1433/mutations.txt)):
+
+| Mutant | Result |
+|---|---|
+| `max-height` allowed in a measure | RED: both `max-height` rows (`bb engine column` 224 of 226) |
+| a definite height allowed in a measure | RED: the definite-height row (225 of 226) |
+| a column an earlier page sliced given a cap | RED: D1429's "column not cut" row (225 of 226) |
+| neither cap check on the cut | survives (226 of 226) |
+| `column-reverse` allowed in a measure | survives (probe) |
+| a wrapping column allowed in a measure | survives (probe) |
+| a continuation after a slice bounded (the yin test) | survives (probe) |
+| the run's cap check on a cut item dropped | survives (probe) |
+| the negative-margin check after a cut item dropped | survives (probe) |
+| an item capped at the column's whole cap, or not at all | survives, by design (probe; time only) |
+
+The first two survive the 65 documents and are RED only on the two
+rows written for them. The relaying hides them anywhere else.
+
+Why the survivors survive:
+
+- **`column-reverse` and wrapping.** A reversed column's measure, or an
+  auto-height wrapping column's single line, is still its items' sum. The
+  cut would be a lower bound too. The two tests mirror D1429's room bound,
+  and they are kept as written.
+- **The yin test.** The cut size would count the resumed item whole, so it
+  would be too tall. A measure too tall is only laid out again against the
+  room, and a column that may not break inside is never sliced by a column.
+  No document reaches the difference.
+- **The cut-short checks** are guarded twice. The run checks before
+  `bl-col-cut` does, and D1064's `bl-cut-keeps` makes the full measure of a
+  child not taller than the room.
+- **The negative-margin check after a cut item.** It cannot be reached:
+  the cap is off in any document with a negative margin.
+- **The item cap** changes where the item stops, not what the column
+  answers. Too loose a cap costs time. Too tight a cap gives a cut item
+  under the cap, and the run falls back.
+
+### 9.3 Measurements
+
+The method is §1's: frozen main D1431 `d4198876` against this build,
+compare.py native arms, a warm-up and three alternating rounds, median
+retired instructions. The 1-minute load was 22–34 throughout
+([data/d1433/perf.txt](data/d1433/perf.txt)).
+
+| Workload | Pages | Go instr (G) | Rust instr (G) |
+|---|---:|---:|---:|
+| colbook12 | 96 | 67.388→11.931 (−82.3%) | 35.944→6.794 (−81.1%) |
+| gridbook12 | 96 | 33.284→33.182 (−0.3%) | 18.088→18.116 (+0.2%) |
+| book12 | 96 | 8.200→8.206 (+0.1%) | 4.783→4.788 (+0.1%) |
+| mixed | 208 | 20.899→20.984 (+0.4%) | 12.493→12.498 (+0.0%) |
+| invoices | 108 | 13.843→13.958 (+0.8%)* | 8.105→8.092 (−0.2%) |
+
+\* Garbage-collector timing. With `GOGC=off`, twice each, invoices measured
+14.493 and 14.451 G before and 14.493 and 14.445 G after.
+
+colbook12 pages per median CPU-second: Go 18 → 84, Rust 36 → 146. It now
+costs 1.5× book12, where it cost 8×. What is left of it is §7.4's: the
+item that crosses the room is laid out unbounded and then again against
+the room.
+
+### 9.4 Bytes
+
+`kin/scripts/overflow-inventory --expect-after-identical` over D1395's input
+set, four hosts, both builds (frozen main D1431, and this change built on
+it before the rebase onto D1428): 1,508 inputs and 12,064 renders. Every
+PDF is identical, and the hosts agree on every one
+([data/d1433/inventory-summary.json](data/d1433/inventory-summary.json)).
+colbook12 and gridbook12 were also rendered in four hosts by both builds:
+one PDF each, 812,171 bytes, identical.
+
+### 9.5 Other formatting-context roots
+
+The same pattern (a measure that takes no cap because the box establishes
+a formatting context) holds for flex rows, tables and multicol containers.
+None of them is bounded here:
+
+- **A flex row** lays its items out side by side. Its measure is the
+  largest item's cross size, after baseline alignment and stretch. A cut
+  item has no baseline that alignment could use. No workload puts a book
+  in a flex row.
+- **A table** sizes its columns from every row's cells before it lays out
+  rows. Its rows could stop at a cap, but `bl-table` does not take a
+  bound with a room either. That is the first step, and it has no
+  workload yet.
+- **A multicol container** balances its columns over all its content. A
+  measure with no room is the whole content's height divided among the
+  columns, and nothing cut short of it is a lower bound of the balanced
+  height.
+
+A grid's measure stops at its cap (D1431), but the item crossing the cap is
+still measured whole: on gridbook12, the rest of the current chapter in
+each measure. Capping that item, as this change caps a column's, would
+make its row a lower bound. D1431's checks after the walk read those rows
+as exact, so it needs their own argument.
+
+### 9.6 Not landed: the grid's first row laid out twice
+
+§8.7's first item is still open. On a continuation inside a grid row
+(`ginside`, with no item carried in), the sizing walk lays out row `r0`'s
+items from their start, and `bl-grid-split` lays them out again from their
+tokens and replaces the row's size. Skipping the first layout needs a
+stand-in for each item's fragment in `kidbuf`. That stand-in feeds
+`bl-grid-single`, the forced-break scans and the window's stop
+(`bl-grid-forced-stop`, `gstopped`). The row's size is replaced only when
+the split runs, which needs `bl-grid-single` and a positive room. That is
+more than one guard, so it is left for BA10's break-in-layout design.
