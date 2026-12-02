@@ -36,6 +36,7 @@ import (
 	"nome/layoutfill"
 	"nome/leaderlayout"
 	"nome/linebox"
+	"nome/lineclamp"
 	"nome/lines"
 	"nome/lu"
 	"nome/markerlayout"
@@ -2771,7 +2772,32 @@ func tpInitialInk(faces [][]byte, memo *port.Cells, chface *port.Cells, owner *p
 	return 0
 }
 
-func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, faces [][]byte, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells, intr *port.Cells, bands *port.Cells, auto *port.Cells, links *port.Cells, widths *port.Cells, lmetrics *port.Cells, lbs *port.Cells, lastBase *port.Cells, up *port.Cells, bparents *port.Cells, ubidi *port.Cells, bface *port.Cells, seen *port.Cells, owidths *port.Cells, wrote *port.Cells, b int32, root int32, pd *port.Cells, wc *port.Cells, consumed *port.Cells, trace *port.Cells, rects *port.Cells, cut int32, amin int32, amax int32) int32 {
+func tpClampFloats(facts *port.Cells, model *port.Cells, cps *port.Cells, owner *port.Cells, from int32) int32 {
+	cpsV := cps.V
+	ownerV := owner.V
+	// D1428: every inline float whose placeholder is at or past text
+	// position `from` -- on a line `line-clamp` cut -- is after the clamp
+	// point and visually suppressed (css-overflow-4 5.3.1), and every one
+	// before it is not. An absolutely positioned one stays: no box in its
+	// containing block chain is suppressed.
+	var i int32 = 0
+	for i < int32(len(cpsV)) {
+		if cpsV[i] == para.PaObject() {
+			var fb int32 = ownerV[i]
+			if para.PaFloatBox(facts, model, fb) == 1 {
+				if i >= from {
+					blocklayout.BmSetClamped(model, fb, 1)
+				} else {
+					blocklayout.BmSetClamped(model, fb, 0)
+				}
+			}
+		}
+		i += 1
+	}
+	return 0
+}
+
+func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, faces [][]byte, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells, intr *port.Cells, bands *port.Cells, auto *port.Cells, links *port.Cells, widths *port.Cells, lmetrics *port.Cells, lbs *port.Cells, lastBase *port.Cells, up *port.Cells, bparents *port.Cells, ubidi *port.Cells, bface *port.Cells, seen *port.Cells, owidths *port.Cells, wrote *port.Cells, b int32, root int32, pd *port.Cells, wc *port.Cells, consumed *port.Cells, trace *port.Cells, rects *port.Cells, cut int32, amin int32, amax int32, lcLimit int32, lcFollow int32) int32 {
 	// Paragraph `b`: its lines into `lines` and `heights`, its height
 	// into the model where it is `auto`, its baselines, its atomics'
 	// and floats' places, its intrinsic sizes, its glyph runs. Answers
@@ -3212,7 +3238,7 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	if (gathered & 8) != 0 {
 		if cut < 0 {
 			if count > 1 {
-				return TpParagraph(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, b, root, pd, wc, consumed, trace, rects, lines.LnLineEnd(out, 0), port.CellsAt(intr, (b*intrinsic.InStride())+intrinsic.InMin()), port.CellsAt(intr, (b*intrinsic.InStride())+intrinsic.InMax()))
+				return TpParagraph(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, b, root, pd, wc, consumed, trace, rects, lines.LnLineEnd(out, 0), port.CellsAt(intr, (b*intrinsic.InStride())+intrinsic.InMin()), port.CellsAt(intr, (b*intrinsic.InStride())+intrinsic.InMax()), lcLimit, lcFollow)
 			}
 		} else if (controlled == 0) && ((banded == 0) && (hmode == lines.LnHyManual())) {
 			lines.LnFitCutX(cps, buf, lx, avail, out, 0, lines.LnOwNormal(), indent, cut)
@@ -3226,14 +3252,31 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	// with `continue: discard` -- the lines after the Nth are
 	// not laid out at all, so the paragraph is N lines tall and
 	// their text is not drawn; the Nth line takes the ellipsis.
-	var clampAt int32 = usedtext.UtLineClamp(t, rows, el)
+	// D1428: THE CLAMP IS THE BOX'S OWN ELEMENT'S, never an
+	// anonymous paragraph's enclosing one (`el`): those lines
+	// are a container's count (`nome.lineclamp`), whose plan
+	// hands this paragraph its share `lc-limit` (nought: none)
+	// and `lc-follow`, whether a clamp opportunity follows it,
+	// which puts the ellipsis on a last line nothing cut.
+	var clampAt int32 = lcLimit
+	if clampAt < 0 {
+		if boxtree.BxAt(boxes, b, boxtree.BfEl()) >= 0 {
+			clampAt = usedtext.UtLineClamp(t, rows, el)
+		} else {
+			clampAt = 0
+		}
+	}
 	if clampAt > 0 {
 		if count > clampAt {
 			count = clampAt
 			clamped = 1
 			port.CellsDrop(out, clampAt*3)
+		} else if (count == clampAt) && (lcFollow == 1) {
+			clamped = 1
 		}
+		tpClampFloats(facts, model, cps, owner, lines.LnLineEnd(out, count-1))
 	}
+	blocklayout.BmSetClampPoint(model, b, clamped)
 	lines.LnRenderLines(cps, controls, out)
 	if ((gathered & 3) == 2) && (inlineflow.IbExpand(boxes, t, rows, model, cps, owner, levels, letters, buf, out) == 1) {
 		lines.LnIndex(cps, buf, painted, 0)
@@ -4099,7 +4142,7 @@ func TcSnap(tsnap *port.Cells, model *port.Cells, facts *port.Cells, auto *port.
 	return 0
 }
 
-func tpParagraphKept(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, faces [][]byte, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells, intr *port.Cells, bands *port.Cells, auto *port.Cells, links *port.Cells, widths *port.Cells, lmetrics *port.Cells, lbs *port.Cells, lastBase *port.Cells, up *port.Cells, bparents *port.Cells, ubidi *port.Cells, bface *port.Cells, seen *port.Cells, owidths *port.Cells, wrote *port.Cells, tc *port.Cells, tdata *port.Cells, tdirty *port.Cells, tstat *port.Cells, bix *port.Cells, blist *port.Cells, b int32, root int32, pd *port.Cells, wc *port.Cells, consumed *port.Cells, trace *port.Cells, rects *port.Cells) int32 {
+func tpParagraphKept(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, faces [][]byte, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells, intr *port.Cells, bands *port.Cells, auto *port.Cells, links *port.Cells, widths *port.Cells, lmetrics *port.Cells, lbs *port.Cells, lastBase *port.Cells, up *port.Cells, bparents *port.Cells, ubidi *port.Cells, bface *port.Cells, seen *port.Cells, owidths *port.Cells, wrote *port.Cells, tc *port.Cells, tdata *port.Cells, tdirty *port.Cells, tstat *port.Cells, bix *port.Cells, blist *port.Cells, b int32, root int32, pd *port.Cells, wc *port.Cells, consumed *port.Cells, trace *port.Cells, rects *port.Cells, lcLimit int32, lcFollow int32) int32 {
 	tdirtyV := tdirty.V
 	// Paragraph `b` broken afresh, its record kept, and every box
 	// above it tainted: what it wrote may be what one of them reads.
@@ -4110,11 +4153,62 @@ func tpParagraphKept(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, att
 	var l0 int32 = port.CellsLen(links)
 	var x0 int32 = port.CellsLen(rects)
 	port.CellsDrop(wrote, 0)
-	var got int32 = TpParagraph(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, b, root, pd, wc, consumed, trace, rects, -1, -1, -1)
+	var got int32 = TpParagraph(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, b, root, pd, wc, consumed, trace, rects, -1, -1, -1, lcLimit, lcFollow)
 	TcRecord(tc, tdata, tstat, b, got, bands, bix, blist, heights, h0, runs, r0, uni, u0, atomics, a0, links, l0, texts, wrote, lns, intr, lastBase, rects, x0)
 	tdirtyV[b] = 0
 	TcTaint(up, tdirty, b)
 	return got
+}
+
+func tpClampRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, faces [][]byte, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells, intr *port.Cells, bands *port.Cells, auto *port.Cells, links *port.Cells, widths *port.Cells, lmetrics *port.Cells, lbs *port.Cells, lastBase *port.Cells, up *port.Cells, bparents *port.Cells, ubidi *port.Cells, bface *port.Cells, seen *port.Cells, owidths *port.Cells, wrote *port.Cells, tc *port.Cells, tdata *port.Cells, tdirty *port.Cells, tstat *port.Cells, bix *port.Cells, blist *port.Cells, root int32, pd *port.Cells, wc *port.Cells, consumed *port.Cells, trace *port.Cells, rects *port.Cells, keep int32, reuse int32, changes *port.Cells, lcmap *port.Cells, lcplan *port.Cells, c int32) int32 {
+	lcplanV := lcplan.V
+	// LINE-CLAMP CONTAINER `c`'s paragraphs (D1428, `nome.lineclamp`),
+	// broken in tree order once the walk reaches `c` -- after every box
+	// inside it. Each takes what is left of the N lines (`lc-limit`) and
+	// whether a clamp opportunity follows it (`lc-follow`); the one that
+	// uses the last line is where the clamp point is, and every box of
+	// `c` after it is marked suppressed. The ones after it are broken
+	// whole (their intrinsic sizes still count) and laid out as absent.
+	// Never replayed from the cache: a paragraph's share is its
+	// predecessors' line counts, which its own key does not see. Answers
+	// how many it measured.
+	var start int32 = lineclamp.LcStart(lcmap, c)
+	var many int32 = lcplanV[start+1]
+	var remaining int32 = lcplanV[start]
+	var measured int32 = 0
+	var point int32 = 0
+	var i int32 = 0
+	lineclamp.LcMark(boxes, kids, model, c, 0, 0)
+	for i < many {
+		var p int32 = lcplanV[(start+2)+i]
+		var limit int32 = 0
+		var follow int32 = 0
+		if remaining > 0 {
+			limit = remaining
+			follow = lineclamp.LcFollows(boxes, kids, nodes, text, facts, up, c, p)
+		}
+		if keep == -1 {
+			measured += TpParagraph(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, p, root, pd, wc, consumed, trace, rects, -1, -1, -1, limit, follow)
+		} else {
+			if reuse >= 2 {
+				port.CellsPush(changes, p)
+				port.CellsSet(lns, p*blocklayout.BlLinesStride(), 0)
+				port.CellsSet(lns, (p*blocklayout.BlLinesStride())+1, 0)
+			}
+			measured += tpParagraphKept(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, tc, tdata, tdirty, tstat, bix, blist, p, root, pd, wc, consumed, trace, rects, limit, follow)
+		}
+		if remaining > 0 {
+			remaining -= blocklayout.BlLineCount(lns, p)
+			if remaining <= 0 {
+				remaining = 0
+				point = blocklayout.BmClampPoint(model, p)
+				lineclamp.LcSuppressAfter(boxes, kids, facts, model, up, c, p)
+			}
+		}
+		i += 1
+	}
+	blocklayout.BmSetClampPoint(model, c, point)
+	return measured
 }
 
 func TpTextPass(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, wmd *port.Cells, imgs *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells, intr *port.Cells, bands *port.Cells, auto *port.Cells, links *port.Cells, broot int32, inline int32, dir int32, root int32) int32 {
@@ -4301,6 +4395,9 @@ func TpTextPassIncChanges(boxes *port.Cells, kids *port.Cells, nodes *port.Cells
 	var rmode int32 = 0
 	var measured int32 = 0
 	var hasMath int32 = 0
+	var lcmap *port.Cells = port.NewCells()
+	var lcplan *port.Cells = port.NewCells()
+	var clamps int32 = 0
 	var b int32 = 0
 	port.CellsDrop(changes, 0)
 	if reuse >= 2 {
@@ -4331,6 +4428,8 @@ func TpTextPassIncChanges(boxes *port.Cells, kids *port.Cells, nodes *port.Cells
 		port.CellsPush(auto, 0)
 	}
 	textfaces.TfBoxParents(boxes, kids, up)
+	// AND EVERY LINE-CLAMP CONTAINER'S PARAGRAPHS (D1428).
+	clamps = lineclamp.LcPlan(boxes, kids, nodes, facts, model, t, rows, lcmap, lcplan)
 	// A PASS THAT STARTS ON ANOTHER MODEL TAINTS WHAT IT REACHES: the
 	// shrink passes and the percentage heights change rows a
 	// paragraph reads, which no key of its own would see. One the
@@ -4432,9 +4531,20 @@ func TpTextPassIncChanges(boxes *port.Cells, kids *port.Cells, nodes *port.Cells
 		if previous >= 0 {
 			TpInlineBlockMetrics(boxes, kids, t, rows, wmd, facts, model, lns, heights, intr, lmetrics, lastBase, previous)
 		}
+		// A LINE-CLAMP CONTAINER'S PARAGRAPHS (D1428) are passed by
+		// and broken at the container, in tree order with their
+		// shares of its N lines (`tp-clamp-run`).
+		if (b >= 0) && (clamps > 0) {
+			if lineclamp.LcStart(lcmap, b) >= 0 {
+				measured += tpClampRun(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, tc, tdata, tdirty, tstat, bix, blist, root, pd, wc, consumed, trace, rects, keep, reuse, changes, lcmap, lcplan, b)
+			}
+			if lineclamp.LcOwner(lcmap, b) >= 0 {
+				b = -1
+			}
+		}
 		if b >= 0 {
 			if keep == -1 {
-				measured += TpParagraph(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, b, root, pd, wc, consumed, trace, rects, -1, -1, -1)
+				measured += TpParagraph(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, b, root, pd, wc, consumed, trace, rects, -1, -1, -1, -1, 0)
 			} else if para.PaContext(boxes, kids, facts, b) == 1 {
 				if (TcAt(tc, b, TcValid()) == 1) && (port.CellsAt(tdirty, b) == 0) && (TcBandsSame(tc, tdata, b, bands, bix, blist) == 1) && (TcAt(tc, b, TcRectsOn()) == rmode) {
 					if reuse >= 2 {
@@ -4448,7 +4558,7 @@ func TpTextPassIncChanges(boxes *port.Cells, kids *port.Cells, nodes *port.Cells
 						port.CellsSet(lns, b*blocklayout.BlLinesStride(), 0)
 						port.CellsSet(lns, (b*blocklayout.BlLinesStride())+1, 0)
 					}
-					measured += tpParagraphKept(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, tc, tdata, tdirty, tstat, bix, blist, b, root, pd, wc, consumed, trace, rects)
+					measured += tpParagraphKept(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, tc, tdata, tdirty, tstat, bix, blist, b, root, pd, wc, consumed, trace, rects, -1, 0)
 				}
 			}
 		}

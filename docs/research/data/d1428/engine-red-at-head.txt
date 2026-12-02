@@ -1,0 +1,33 @@
+    line-clamp tree: the lines of two paragraphs are one count
+      want "pages=1 | h=3432 A=6 dots=1 dot=1442,3215 blue=0 lime=3432"
+      got  "pages=1 | h=4576 A=8 dots=0 dot=0,0 blue=0 lime=4576"
+    line-clamp tree: the legacy -webkit-box idiom counts the same
+      want "pages=1 | h=3432 A=6 dots=1 dot=1442,3215 blue=0 lime=3432"
+      got  "pages=1 | h=4576 A=8 dots=0 dot=0,0 blue=0 lime=4576"
+    line-clamp tree: an Nth line before a block takes the ellipsis, the block nothing
+      want "pages=1 | h=2288 A=4 dots=1 dot=1480,2071 blue=0 lime=2288"
+      got  "pages=1 | h=3376 A=4 dots=0 dot=0,0 blue=1 lime=3824"
+    line-clamp tree: an independent formatting context's lines are skipped
+      want "pages=1 | h=4576 A=8 dots=1 dot=1442,4359 blue=0 lime=4576"
+      got  "pages=1 | h=5720 A=10 dots=0 dot=0,0 blue=0 lime=5720"
+    line-clamp tree: nested blocks count
+      want "pages=1 | h=2288 A=4 dots=1 dot=1442,2071 blue=0 lime=2288"
+      got  "pages=1 | h=3432 A=6 dots=0 dot=0,0 blue=0 lime=3432"
+    line-clamp tree: a float after the clamp point is not drawn
+      want "pages=1 | h=1144 A=2 dots=1 dot=1480,927 blue=0 lime=1144"
+      got  "pages=1 | h=2288 A=4 dots=0 dot=0,0 blue=1 lime=2288"
+    line-clamp tree: nor one on a line the clamp cut
+      want "pages=1 | h=1144 A=2 dots=1 dot=1442,927 blue=0 lime=1144"
+      got  "pages=1 | h=1144 A=2 dots=1 dot=1442,927 blue=1 lime=1144"
+    line-clamp tree: a float before the clamp point does not make the container taller
+      want "pages=1 | h=1144 A=2 dots=1 dot=1762,927 blue=1 lime=1144"
+      got  "pages=1 | h=2288 A=4 dots=0 dot=0,0 blue=1 lime=2288"
+    line-clamp tree: an absolutely positioned sibling after it is drawn
+      want "pages=1 | h=1144 A=2 dots=1 dot=1442,927 blue=1 lime=1144"
+      got  "pages=1 | h=2288 A=4 dots=0 dot=0,0 blue=1 lime=2288"
+    line-clamp tree: a clamped container across a page break
+      want "pages=2 | h=2288 A=4 dots=0 dot=0,0 blue=0 lime=-1 | h=1144 A=2 dots=1 dot=1442,927 blue=0 lime=1144"
+      got  "pages=3 | h=2288 A=4 dots=0 dot=0,0 blue=0 lime=-1 | h=2288 A=4 dots=0 dot=0,0 blue=0 lime=2288 | h=-1 A=0 dots=0 dot=0,0 blue=0 lime=0"
+  engine: 2 of 12 (16.7%)
+exit status 1
+rc=1

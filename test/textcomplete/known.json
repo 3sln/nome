@@ -385,6 +385,267 @@
    "spanner"
   ]
  },
+ "test/wpt/css/css-overflow/line-clamp/line-clamp-001.html": {
+  "missing": 2,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point (D1428)",
+  "sample": [
+   "5",
+   "line"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/line-clamp-005.html": {
+  "missing": 2,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point (D1428)",
+  "sample": [
+   "4",
+   "line"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/line-clamp-006.html": {
+  "missing": 2,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point (D1428)",
+  "sample": [
+   "6",
+   "line"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/line-clamp-007.html": {
+  "missing": 2,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point (D1428)",
+  "sample": [
+   "6",
+   "line"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/line-clamp-008.html": {
+  "missing": 7,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point (D1428)",
+  "sample": [
+   "5",
+   "a",
+   "b"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/line-clamp-009.html": {
+  "missing": 7,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point (D1428)",
+  "sample": [
+   "5",
+   "a",
+   "b"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/line-clamp-012.html": {
+  "missing": 4,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point (D1428)",
+  "sample": [
+   "line",
+   "5",
+   "6"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/line-clamp-013.html": {
+  "missing": 4,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point (D1428)",
+  "sample": [
+   "line",
+   "5",
+   "6"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/line-clamp-017.html": {
+  "missing": 2,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point (D1428)",
+  "sample": [
+   "5",
+   "line"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/line-clamp-022.html": {
+  "missing": 4,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point (D1428)",
+  "sample": [
+   "line",
+   "5",
+   "6"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/line-clamp-023.html": {
+  "missing": 4,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point (D1428)",
+  "sample": [
+   "line",
+   "5",
+   "6"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/line-clamp-024.html": {
+  "missing": 4,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point (D1428)",
+  "sample": [
+   "line",
+   "5",
+   "6"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/line-clamp-025.html": {
+  "missing": 4,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point (D1428)",
+  "sample": [
+   "line",
+   "5",
+   "6"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/line-clamp-030.html": {
+  "missing": 4,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point (D1428)",
+  "sample": [
+   "line",
+   "5",
+   "6"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/line-clamp-031.html": {
+  "missing": 2,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point (D1428)",
+  "sample": [
+   "5",
+   "line"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/line-clamp-with-abspos-002.html": {
+  "missing": 2,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point (D1428)",
+  "sample": [
+   "5",
+   "line"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/line-clamp-with-abspos-011.html": {
+  "missing": 4,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point (D1428)",
+  "sample": [
+   "line",
+   "5",
+   "6"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/line-clamp-with-abspos-018.html": {
+  "missing": 2,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point (D1428)",
+  "sample": [
+   "5",
+   "line"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/line-clamp-with-abspos-022.html": {
+  "missing": 8,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point (D1428)",
+  "sample": [
+   "5",
+   "abspos",
+   "be"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/line-clamp-with-block-in-inline-001.html": {
+  "missing": 2,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point (D1428)",
+  "sample": [
+   "4",
+   "line"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/line-clamp-with-floats-002.html": {
+  "missing": 2,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point (D1428)",
+  "sample": [
+   "5",
+   "line"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/line-clamp-with-floats-003.html": {
+  "missing": 2,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point (D1428)",
+  "sample": [
+   "5",
+   "line"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/line-clamp-with-floats-005.html": {
+  "missing": 2,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point (D1428)",
+  "sample": [
+   "5",
+   "line"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/line-clamp-with-floats-006.html": {
+  "missing": 2,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point (D1428)",
+  "sample": [
+   "5",
+   "line"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/webkit-line-clamp-007.html": {
+  "missing": 2,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point (D1428)",
+  "sample": [
+   "5",
+   "line"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/webkit-line-clamp-009.html": {
+  "missing": 2,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point (D1428)",
+  "sample": [
+   "4",
+   "line"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/webkit-line-clamp-010.html": {
+  "missing": 2,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point (D1428)",
+  "sample": [
+   "6",
+   "line"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/webkit-line-clamp-011.html": {
+  "missing": 2,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point (D1428)",
+  "sample": [
+   "6",
+   "line"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/webkit-line-clamp-016.html": {
+  "missing": 6,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point (D1428)",
+  "sample": [
+   "line",
+   "3",
+   "4"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/webkit-line-clamp-027.html": {
+  "missing": 2,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point (D1428)",
+  "sample": [
+   "8",
+   "line"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/webkit-line-clamp-030.html": {
+  "missing": 4,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point (D1428)",
+  "sample": [
+   "line",
+   "4",
+   "5"
+  ]
+ },
  "test/wpt/css/css-text/letter-spacing/letter-spacing-percent-001.html": {
   "missing": 8,
   "reason": "reader: letter-spacing extracts \"AB C 123\" for ABC123 (the letters are drawn); since B24 (D1394) the percentage lines are spaced too, so all eight ABC123 split, and the WPT reftest passes",

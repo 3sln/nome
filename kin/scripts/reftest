@@ -9,7 +9,8 @@ REPO = Path(__file__).resolve().parents[2]
 HOSTS = ('go', 'rust', 'java', 'csharp')
 SUITES = {'css-page','css-break','css-gcpm','css-fonts','css-text','css-tables',
           'css-flexbox','css-grid','css-backgrounds','css-color','css-values',
-          'css-counter-styles','css-lists','css-multicol','css-writing-modes','mathml'}
+          'css-counter-styles','css-lists','css-multicol','css-writing-modes','mathml',
+          'css-overflow'}
 
 def run(argv, **kwargs):
     return subprocess.run(list(map(str, argv)), check=True, timeout=180,

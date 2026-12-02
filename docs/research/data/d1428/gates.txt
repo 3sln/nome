@@ -1,0 +1,24 @@
+api-diff rc=0 FAILlines=0 secs=1
+seams rc=0 FAILlines=0 secs=0
+release-check rc=0 FAILlines=0 secs=3
+docs --lint rc=0 FAILlines=0 secs=9
+gen kin/hello.kin rc=0 FAILlines=0 secs=0
+tables rc=0 FAILlines=0 secs=18
+research-index rc=0 FAILlines=0 secs=0
+linebox rc=0 FAILlines=0 secs=3
+multicol rc=0 FAILlines=0 secs=2
+fragmentainer rc=0 FAILlines=0 secs=1
+breakprop rc=0 FAILlines=0 secs=1
+fragassert rc=0 FAILlines=0 secs=43
+engine rc=0 FAILlines=0 secs=287
+driver rc=0 FAILlines=0 secs=362
+settings rc=0 FAILlines=0 secs=1762
+textcomplete rc=0 FAILlines=0 secs=263
+remote (Linux)   engine          PASS     360s     
+remote (Linux)   unit            PASS     418s     
+remote (Linux)   limits          PASS     409s     
+remote (Linux)   identity        PASS     376s     
+remote (Linux)   check           PASS     374s     
+remote (Linux)   harnesses       PASS     437s     
+remote (Linux)   wpt             PASS     494s     
+remote (Linux)   reftest         PASS     514s     

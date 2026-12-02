@@ -1228,8 +1228,44 @@ This stage owns:
   `flow-root`) whose `-webkit-box-orient` is `vertical` (13.2's
   `-webkit-legacy`), the `line-clamp-N` utility's idiom; the two legacy
   properties are rows after the extensions in `nome.props`, looked up only
-  for a `-webkit-` name. Lines are counted within one paragraph, not across
-  descendant blocks.
+  for a `-webkit-` name.
+  **Across descendant blocks (D1428)**, css-overflow-4 5.2/5.3.1: a
+  line-clamp container -- the element's own block container (never an
+  anonymous box's inherited clamp), not multicol -- establishes an
+  independent formatting context and counts the in-flow line boxes of its own
+  block formatting context in tree order, through nested paragraphs, list
+  items and divs, skipping descendants that establish independent formatting
+  contexts (flow-roots, `overflow` other than visible/clip, tables, flex,
+  grid, fieldsets, nested clamp containers), whose lines show whole. The Nth
+  line overall is the last shown: lines after it in its paragraph are not laid
+  out, and every later in-flow or floating box of the container, with its
+  descendants, is visually suppressed -- not drawn and laid out as absent (no
+  room, no margins), so neither the container nor the boxes holding the Nth
+  line are taller for it and nothing after it takes a page. The Nth line takes
+  the U+2026 ellipsis when lines were cut or a clamp opportunity follows it (a
+  later in-flow block-level box, or a paragraph with a line in it -- a
+  paragraph of white space and empty inlines makes only phantom lines);
+  exactly N lines with nothing after is no clamp point. An inline float on a
+  cut line is suppressed; an absolutely positioned box is drawn unless it is
+  inside a suppressed box (5.3.1 says: unless a suppressed box is in its
+  containing block chain -- nome suppresses it with its static parent instead,
+  css-overflow-4 issue 2971). Floats before the clamp point do not make the
+  container taller, but are not yet clipped at its block-end content edge. A
+  clamped container fragments like any other: its kept lines break across
+  pages and the suppressed content takes none. Implementation: the text pass
+  breaks a container's paragraphs together, in tree order, when its walk
+  reaches the container (`nome.lineclamp`'s plan; the walk runs from the last
+  box up, D944), each with what is left of N, and marks the boxes after the
+  clamp point (`bm-clamped`); `bl-layout-body`, the inline-float walk and
+  `rd-absolute` skip them. WHERE NOME DIFFERS FROM THE DRAFT: its
+  `line-clamp: N` is `continue: collapse` (suppressed content stays in the
+  accessibility tree and focus order), which nome renders as `discard` would
+  -- a PDF has no focus or scrolling, and a suppressed box has no fragment, so
+  no tagged structure either. The pinned WPT css-overflow cases (33) are
+  the draft's, `-webkit-line-clamp`'s idiom included. Not done: `line-clamp: auto` and
+  `max-height`-driven clamp points, `block-ellipsis` strings, the cascade
+  between `line-clamp` and `-webkit-line-clamp` as shorthands of one set of
+  longhands (WPT line-clamp-019/034).
   See `docs/research/css-overflow.md` for spec/browser differences and proofs.
 
 

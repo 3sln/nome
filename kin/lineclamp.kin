@@ -1,0 +1,248 @@
+;; `line-clamp` ACROSS DESCENDANT BLOCKS (B24, D1428): css-overflow-4 5.
+;;
+;; A LINE-CLAMP CONTAINER (5.3.1) counts the in-flow line boxes of its own
+;; block formatting context in tree order -- its descendants' paragraphs, not
+;; only its own lines (D1321) -- skipping every descendant that establishes an
+;; independent formatting context (5.2). Its clamp point is the first clamp
+;; opportunity after the Nth line: the line itself when more lines follow in
+;; that paragraph, else the gap after the paragraph (or its nearest ancestor
+;; with a later sibling) when an in-flow block-level box follows. What follows
+;; the clamp point is visually suppressed: the lines after it are not laid out
+;; (`tp-paragraph`'s cut) and every later in-flow or floating box of the
+;; container -- with all of its descendants -- is marked (`bm-set-clamped`) and
+;; laid out as if absent (`bl-layout-body`, `rd-absolute`). The Nth line takes
+;; the block overflow ellipsis (`block-ellipsis`, 4.2) only when a clamp point
+;; follows it.
+;;
+;; WHY A PLAN. The text pass walks paragraphs from the last box to the first
+;; (D944), so a paragraph's share of the N lines -- N less the lines of the
+;; paragraphs before it -- is not known when the walk reaches it. The plan
+;; lists each container's paragraphs in tree order; the walk passes them by and
+;; breaks them all, in order, when it reaches the container -- after every box
+;; inside it, so an inline-block in one of them already has its metrics
+;; (D1400's two routes; this is the first, the paragraphs broken as a group).
+(ns nome.lineclamp
+  (:require [nome.lang :refer [I32 Blob Cells new-cells]]
+            [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set cells-fill]]
+            [nome.boxtree :refer [bx-count bx-at bx-kid bf-el bf-outer bf-inner bf-count]]
+            [nome.dom :refer [node-at nf-kind nf-tag nf-start nf-span nk-text nk-element]]
+            [nome.tags :refer [tag-fieldset]]
+            [nome.display :refer [ot-inline it-flow it-flow-root]]
+            [nome.adjoin :refer [af-at af-flow af-bfc]]
+            [nome.para :refer [pa-context pa-atomic-box pa-abs-box]]
+            [nome.usedtext :refer [ut-line-clamp ut-sparse-count us-line-clamp us-webkit-line-clamp]]
+            [nome.multicol :refer [mu-is-multicol]]
+            [nome.blocklayout :refer [bm-at bm-mc-width bm-mc-count bm-set-clamped]]
+            [kin.lang :refer [defn return let set while if do comment + - * < > <= >= == != and or]]))
+
+(defn ^:pub ^I32 lc-any [^Cells rows]
+  (comment "Whether any element may name a clamp: no sparse row for either")
+  (comment "property (the common document) means none, and no plan is made.")
+  (if (!= (ut-sparse-count rows (us-line-clamp)) 0) (return 1))
+  (if (!= (ut-sparse-count rows (us-webkit-line-clamp)) 0) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 lc-container [^Cells boxes ^Cells kids ^Cells facts ^Cells model
+                               ^Blob t ^Cells rows ^I32 b]
+  (comment "N when box `b` is a line-clamp container whose N lines are counted")
+  (comment "across descendant blocks, else nought: its OWN element's clamp (an")
+  (comment "anonymous box has none), a block container (flow or flow-root")
+  (comment "inside, not an inline box: 5.2 `applies to block containers`), not")
+  (comment "a multicol container (whose lines are all in column boxes, 5.2's")
+  (comment "note), and NOT a paragraph itself, whose own lines `tp-paragraph`")
+  (comment "clamps as it always did (D1321).")
+  (let [^I32 el (bx-at boxes b (bf-el))
+        ^I32 inner (bx-at boxes b (bf-inner))]
+    (if (< el 0) (return 0))
+    (if (and (!= inner (it-flow)) (!= inner (it-flow-root))) (return 0))
+    (if (and (== (bx-at boxes b (bf-outer)) (ot-inline)) (== inner (it-flow))) (return 0))
+    (if (== (mu-is-multicol (bm-at model b (bm-mc-width)) (bm-at model b (bm-mc-count))) 1)
+      (return 0))
+    (if (== (pa-context boxes kids facts b) 1) (return 0))
+    (return (ut-line-clamp t rows el))))
+
+(defn ^:pub ^I32 lc-independent [^Cells boxes ^Cells nodes ^Cells facts ^I32 x]
+  (comment "Whether in-flow block-level box `x` establishes an independent")
+  (comment "formatting context, whose lines 5.2 skips: a new block formatting")
+  (comment "context (`af-bfc`: flow-root, overflow, a nested clamp container")
+  (comment "...) or an inner display that is not flow (table, flex, grid).")
+  (if (== (af-at facts x (af-bfc)) 1) (return 1))
+  (if (!= (bx-at boxes x (bf-inner)) (it-flow)) (return 1))
+  (comment "AND A FIELDSET, which HTML 15.3.13 makes establish one.")
+  (let [^I32 el (bx-at boxes x (bf-el))]
+    (if (>= el 0)
+      (if (== (node-at nodes el (nf-kind)) (nk-element))
+        (if (== (node-at nodes el (nf-tag)) (tag-fieldset)) (return 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 lc-collect [^Cells boxes ^Cells kids ^Cells nodes ^Cells facts ^I32 c
+                             ^:mut ^Cells out]
+  (comment "Container `c`'s paragraphs in tree order onto `out`: down through")
+  (comment "its in-flow block-level descendants that are not independent")
+  (comment "formatting contexts, every paragraph (`pa-context`) one entry.")
+  (comment "Floats and absolutely positioned boxes are out of the flow and")
+  (comment "hold no line of it. Answers how many it pushed.")
+  (let [^Cells stack (new-cells) ^:mut ^I32 got 0 ^:mut ^I32 k (- (bx-at boxes c (bf-count)) 1)]
+    (while (>= k 0)
+      (do (cells-push stack (bx-kid boxes kids c k)) (set k (- k 1))))
+    (while (> (cells-len stack) 0)
+      (let [^I32 at (- (cells-len stack) 1) ^I32 x (cells-at stack at)]
+        (cells-drop stack at)
+        (if (and (>= x 0) (!= (bx-at boxes x (bf-outer)) (ot-inline)))
+          (if (== (af-at facts x (af-flow)) 1)
+            (if (== (lc-independent boxes nodes facts x) 0)
+              (if (== (pa-context boxes kids facts x) 1)
+                (do (cells-push out x) (set got (+ got 1)))
+                (let [^:mut ^I32 j (- (bx-at boxes x (bf-count)) 1)]
+                  (while (>= j 0)
+                    (do (cells-push stack (bx-kid boxes kids x j)) (set j (- j 1)))))))))))
+    (return got)))
+
+(defn ^:pub ^I32 lc-plan [^Cells boxes ^Cells kids ^Cells nodes ^Cells facts ^Cells model
+                          ^Blob t ^Cells rows ^:mut ^Cells lmap ^:mut ^Cells plan]
+  (comment "Every container's plan. `lmap` is two cells a box: the container")
+  (comment "whose count a paragraph's lines are in (or -1), and where a")
+  (comment "container's plan starts in `plan` (or -1). A plan is the clamp N,")
+  (comment "the paragraph count, then the paragraphs in tree order. A")
+  (comment "paragraph is in one plan at most: a clamp container inside")
+  (comment "another is an independent formatting context, which the outer one")
+  (comment "skips. Answers how many plans there are.")
+  (cells-drop lmap 0)
+  (cells-drop plan 0)
+  (let [^I32 n (bx-count boxes) ^:mut ^I32 b 0 ^:mut ^I32 got 0]
+    (if (== (lc-any rows) 0) (return 0))
+    (cells-fill lmap (* n 2) -1)
+    (while (< b n)
+      (do (let [^I32 lines (lc-container boxes kids facts model t rows b)]
+            (if (> lines 0)
+              (let [^I32 start (cells-len plan)]
+                (cells-push plan lines)
+                (cells-push plan 0)
+                (let [^I32 many (lc-collect boxes kids nodes facts b plan)]
+                  (if (== many 0)
+                    (cells-drop plan start)
+                    (let [^:mut ^I32 i 0]
+                      (cells-set plan (+ start 1) many)
+                      (cells-set lmap (+ (* b 2) 1) start)
+                      (while (< i many)
+                        (do (cells-set lmap (* (cells-at plan (+ (+ start 2) i)) 2) b)
+                            (set i (+ i 1))))
+                      (set got (+ got 1))))))))
+          (set b (+ b 1))))
+    (return got)))
+
+(defn ^:pub ^I32 lc-owner [^Cells lmap ^I32 b]
+  (if (< (* b 2) (cells-len lmap)) (return (cells-at lmap (* b 2))))
+  (return -1))
+
+(defn ^:pub ^I32 lc-start [^Cells lmap ^I32 b]
+  (if (< (+ (* b 2) 1) (cells-len lmap)) (return (cells-at lmap (+ (* b 2) 1))))
+  (return -1))
+
+(defn ^:pub ^I32 lc-text-content [^Cells nodes ^Cells text ^I32 el]
+  (comment "Whether text node `el` holds anything but collapsible white space.")
+  (let [^I32 at (node-at nodes el (nf-start)) ^I32 span (node-at nodes el (nf-span)) ^:mut ^I32 i 0]
+    (while (< i span)
+      (let [^I32 c (cells-at text (+ at i))]
+        (if (and (and (!= c 32) (!= c 9)) (and (and (!= c 10) (!= c 13)) (!= c 12)))
+          (return 1))
+        (set i (+ i 1))))
+    (return 0)))
+
+(defn ^:pub ^I32 lc-has-content [^Cells boxes ^Cells kids ^Cells nodes ^Cells text
+                                 ^Cells facts ^I32 p]
+  (comment "Whether paragraph `p` makes a line box: some in-flow atomic inline")
+  (comment "or text other than white space. A paragraph of white space and")
+  (comment "empty inline boxes makes only phantom lines (CSS 2.1 9.4.2), which")
+  (comment "are no clamp opportunity (WPT line-clamp-037/038).")
+  (let [^Cells stack (new-cells) ^:mut ^I32 k 0]
+    (while (< k (bx-at boxes p (bf-count)))
+      (do (cells-push stack (bx-kid boxes kids p k)) (set k (+ k 1))))
+    (while (> (cells-len stack) 0)
+      (let [^I32 at (- (cells-len stack) 1) ^I32 x (cells-at stack at)]
+        (cells-drop stack at)
+        (if (>= x 0)
+          (if (== (af-at facts x (af-flow)) 1)
+            (do (if (== (pa-atomic-box boxes x) 1) (return 1))
+                (let [^I32 el (bx-at boxes x (bf-el))]
+                  (if (>= el 0)
+                    (if (== (node-at nodes el (nf-kind)) (nk-text))
+                      (if (== (lc-text-content nodes text el) 1) (return 1)))))
+                (let [^:mut ^I32 j 0]
+                  (while (< j (bx-at boxes x (bf-count)))
+                    (do (cells-push stack (bx-kid boxes kids x j)) (set j (+ j 1))))))))))
+    (return 0)))
+
+(defn ^I32 lc-index-of [^Cells boxes ^Cells kids ^I32 par ^I32 x]
+  (let [^:mut ^I32 k 0]
+    (while (< k (bx-at boxes par (bf-count)))
+      (do (if (== (bx-kid boxes kids par k) x) (return k))
+          (set k (+ k 1))))
+    (return -1)))
+
+(defn ^:pub ^I32 lc-follows [^Cells boxes ^Cells kids ^Cells nodes ^Cells text
+                             ^Cells facts ^Cells up ^I32 c ^I32 p]
+  (comment "Whether a clamp opportunity follows paragraph `p` in container")
+  (comment "`c` (5.3.1): some ancestor-or-self of `p` below `c` has a later")
+  (comment "in-flow block-level sibling -- a box that is not a paragraph, or a")
+  (comment "paragraph with a line in it (`lc-has-content`). Floats and")
+  (comment "absolutely positioned boxes between do not count (5.3.1: they are")
+  (comment "after the opportunity).")
+  (let [^:mut ^I32 a p ^:mut ^I32 steps 0]
+    (while (and (and (>= a 0) (!= a c)) (< steps (cells-len up)))
+      (let [^I32 par (cells-at up a)]
+        (if (< par 0) (return 0))
+        (let [^:mut ^I32 k (+ (lc-index-of boxes kids par a) 1)]
+          (while (< k (bx-at boxes par (bf-count)))
+            (let [^I32 s (bx-kid boxes kids par k)]
+              (if (and (!= (bx-at boxes s (bf-outer)) (ot-inline)) (== (af-at facts s (af-flow)) 1))
+                (if (== (pa-context boxes kids facts s) 0)
+                  (return 1)
+                  (if (== (lc-has-content boxes kids nodes text facts s) 1) (return 1))))
+              (set k (+ k 1)))))
+        (set a par)
+        (set steps (+ steps 1))))
+    (return 0)))
+
+(defn ^:pub ^I32 lc-mark [^Cells boxes ^Cells kids ^:mut ^Cells model ^I32 top ^I32 on
+                          ^I32 with-top]
+  (comment "Mark (`on` 1) or clear (0) every box under `top`, and `top`")
+  (comment "itself when `with-top` is 1. Answers how many boxes it visited.")
+  (let [^Cells stack (new-cells) ^:mut ^I32 got 0]
+    (if (== with-top 1)
+      (cells-push stack top)
+      (let [^:mut ^I32 k 0]
+        (while (< k (bx-at boxes top (bf-count)))
+          (do (cells-push stack (bx-kid boxes kids top k)) (set k (+ k 1))))))
+    (while (> (cells-len stack) 0)
+      (let [^I32 at (- (cells-len stack) 1) ^I32 x (cells-at stack at)]
+        (cells-drop stack at)
+        (if (>= x 0)
+          (do (bm-set-clamped model x on)
+              (set got (+ got 1))
+              (let [^:mut ^I32 j 0]
+                (while (< j (bx-at boxes x (bf-count)))
+                  (do (cells-push stack (bx-kid boxes kids x j)) (set j (+ j 1)))))))))
+    (return got)))
+
+(defn ^:pub ^I32 lc-suppress-after [^Cells boxes ^Cells kids ^Cells facts
+                                    ^:mut ^Cells model ^Cells up ^I32 c ^I32 p]
+  (comment "Every box of container `c` after paragraph `p` in tree order, and")
+  (comment "not one of `p`'s ancestors, visually suppressed with its")
+  (comment "descendants (5.3.1): each later sibling of `p` and of each ancestor")
+  (comment "up to `c`. An absolutely positioned sibling is not one: its")
+  (comment "containing block chain holds no suppressed box, so it is drawn.")
+  (comment "Answers how many boxes it marked.")
+  (let [^:mut ^I32 a p ^:mut ^I32 got 0 ^:mut ^I32 steps 0]
+    (while (and (and (>= a 0) (!= a c)) (< steps (cells-len up)))
+      (let [^I32 par (cells-at up a)]
+        (if (< par 0) (return got))
+        (let [^:mut ^I32 k (+ (lc-index-of boxes kids par a) 1)]
+          (while (< k (bx-at boxes par (bf-count)))
+            (let [^I32 s (bx-kid boxes kids par k)]
+              (if (== (pa-abs-box facts model s) 0)
+                (set got (+ got (lc-mark boxes kids model s 1 1))))
+              (set k (+ k 1)))))
+        (set a par)
+        (set steps (+ steps 1))))
+    (return got)))

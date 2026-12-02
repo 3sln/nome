@@ -6292,30 +6292,35 @@ public final class Round {
             int cb = Positioned.poContainer(parents, posn, box);
             int wide = avail;
             int tall = room;
-            if (cb >= 0) {
-                int frag = Fragment.frFirstOf(frags, cb);
-                if (frag >= 0) {
-                    wide = Positioned.poCbInline(frags, model, frag);
-                    int firstTall = Positioned.poCbBlock(frags, model, frag);
-                    tall = rdAbsTall(frags, model, flow, cb, firstTall);
+            // D1428: NOT ONE INSIDE A BOX AFTER A CLAMP POINT, which is
+            // visually suppressed with its descendants (css-overflow-4
+            // 5.3.1, `nome.lineclamp`).
+            if (Blocklayout.bmClamped(model, box) == 0) {
+                if (cb >= 0) {
+                    int frag = Fragment.frFirstOf(frags, cb);
+                    if (frag >= 0) {
+                        wide = Positioned.poCbInline(frags, model, frag);
+                        int firstTall = Positioned.poCbBlock(frags, model, frag);
+                        tall = rdAbsTall(frags, model, flow, cb, firstTall);
+                    }
                 }
+                // AND THE PAGE IS BOUND FIRST, because Rust refuses two
+                // borrows of one arena in a single call -- `placed` is read
+                // to find the container's page and written to hold this
+                // box's placement, and the two cannot be arguments of the
+                // same expression. The same shape D716's `rd-fx-one` needed.
+                // AND FROM WHERE THE CONTAINING BLOCK IS (D942), which the
+                // first draft left out: the ladders answer an offset INSIDE
+                // the padding box and `rd-fx-one` drew it from the page
+                // area's corner, so every absolute box sat as if its
+                // containing block were at the top of the page.
+                int page = rdAbsPage(placed, state, cb);
+                int oi = rdCbOrigin(frags, links, model, facts, placed, cb, 0);
+                int ob = rdCbOrigin(frags, links, model, facts, placed, cb, 1);
+                rdFxOne(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, page, i, wide, tall, mode, dir, oi, ob, avail, room);
+                int last = rdFpCount(placed) - 1;
+                rdAbsMove(frags, links, model, flow, placed, last, cb, ob, mode, Geom.gmWidth(avail, room, mode));
             }
-            // AND THE PAGE IS BOUND FIRST, because Rust refuses two
-            // borrows of one arena in a single call -- `placed` is read
-            // to find the container's page and written to hold this
-            // box's placement, and the two cannot be arguments of the
-            // same expression. The same shape D716's `rd-fx-one` needed.
-            // AND FROM WHERE THE CONTAINING BLOCK IS (D942), which the
-            // first draft left out: the ladders answer an offset INSIDE
-            // the padding box and `rd-fx-one` drew it from the page
-            // area's corner, so every absolute box sat as if its
-            // containing block were at the top of the page.
-            int page = rdAbsPage(placed, state, cb);
-            int oi = rdCbOrigin(frags, links, model, facts, placed, cb, 0);
-            int ob = rdCbOrigin(frags, links, model, facts, placed, cb, 1);
-            rdFxOne(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, page, i, wide, tall, mode, dir, oi, ob, avail, room);
-            int last = rdFpCount(placed) - 1;
-            rdAbsMove(frags, links, model, flow, placed, last, cb, ob, mode, Geom.gmWidth(avail, room, mode));
             i += 1;
         }
         return rdFpCount(placed);

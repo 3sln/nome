@@ -133,7 +133,8 @@
                                 rd-bands-at rd-bands-para rd-bands-stride]]
             [nome.fragment :refer [fr-at ff-block-size fr-child fr-child-block]]
             [nome.adjoin :refer [af-stride af-at af-flow]]
-            [nome.blocklayout :refer [bm-ortho-mode bm-set-content-block bm-at bm-stride bm-block-size bm-shrunk
+            [nome.lineclamp :refer [lc-plan lc-owner lc-start lc-follows lc-mark lc-suppress-after]]
+            [nome.blocklayout :refer [bm-ortho-mode bm-set-content-block bm-set-clamped bm-set-clamp-point bm-clamp-point bm-at bm-stride bm-block-size bm-shrunk
                                       bm-inline-of
                                       bm-edges-inline-start
                                       bm-edges-block-start
@@ -142,7 +143,7 @@
                                       bm-margin-block-start
                                       bm-margin-block-end bm-set-anchor
                                       bm-set-baselines bl-content-inline
-                                      bl-lines-stride]]
+                                      bl-lines-stride bl-line-count]]
             [nome.linebox :refer [lb-stride lb-above lb-atomic-ascent
                                   lb-atomic-descent lb-height
                                   lb-baseline-from-top
@@ -2377,6 +2378,24 @@
       (cells-push initial (cells-at owner from))))
   (return 0))
 
+(defn ^I32 tp-clamp-floats [^Cells facts ^:mut ^Cells model ^Cells cps ^Cells owner
+                            ^I32 from]
+  (comment "D1428: every inline float whose placeholder is at or past text")
+  (comment "position `from` -- on a line `line-clamp` cut -- is after the clamp")
+  (comment "point and visually suppressed (css-overflow-4 5.3.1), and every one")
+  (comment "before it is not. An absolutely positioned one stays: no box in its")
+  (comment "containing block chain is suppressed.")
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len cps))
+      (do (if (== (cells-at cps i) (pa-object))
+            (let [^I32 fb (cells-at owner i)]
+              (if (== (pa-float-box facts model fb) 1)
+                (if (>= i from)
+                  (bm-set-clamped model fb 1)
+                  (bm-set-clamped model fb 0)))))
+          (set i (+ i 1))))
+    (return 0)))
+
 (defn ^:pub ^I32 tp-paragraph [^Cells boxes ^Cells kids ^Cells nodes
                                ^Cells attrs ^Cells text ^Blob t ^Cells rows
                                ^Cells sizes ^Cells lens ^Blobs faces
@@ -2395,7 +2414,7 @@
                                ^:mut ^Cells owidths ^:mut ^Cells wrote
                                ^I32 b ^I32 root ^:mut ^Cells pd
                                ^:mut ^Cells wc ^Cells consumed ^:mut ^Cells trace ^:mut ^Cells rects
-                               ^I32 cut ^I32 amin ^I32 amax]
+                               ^I32 cut ^I32 amin ^I32 amax ^I32 lc-limit ^I32 lc-follow]
   (comment "Paragraph `b`: its lines into `lines` and `heights`, its height")
   (comment "into the model where it is `auto`, its baselines, its atomics'")
   (comment "and floats' places, its intrinsic sizes, its glyph runs. Answers")
@@ -2743,7 +2762,8 @@
                                           root pd wc consumed trace rects
                                           (ln-line-end out 0)
                                           (cells-at intr (+ (* b (in-stride)) (in-min)))
-                                          (cells-at intr (+ (* b (in-stride)) (in-max))))))
+                                          (cells-at intr (+ (* b (in-stride)) (in-max)))
+                                          lc-limit lc-follow)))
                   (if (and (== controlled 0) (and (== banded 0) (== hmode (ln-hy-manual))))
                     (do (ln-fit-cut-x cps buf lx avail out 0 (ln-ow-normal) indent cut)
                         (set count (ln-line-count out))))))
@@ -2753,12 +2773,27 @@
               (comment "with `continue: discard` -- the lines after the Nth are")
               (comment "not laid out at all, so the paragraph is N lines tall and")
               (comment "their text is not drawn; the Nth line takes the ellipsis.")
-              (let [^I32 clamp-at (ut-line-clamp t rows el)]
+              (comment "D1428: THE CLAMP IS THE BOX'S OWN ELEMENT'S, never an")
+              (comment "anonymous paragraph's enclosing one (`el`): those lines")
+              (comment "are a container's count (`nome.lineclamp`), whose plan")
+              (comment "hands this paragraph its share `lc-limit` (nought: none)")
+              (comment "and `lc-follow`, whether a clamp opportunity follows it,")
+              (comment "which puts the ellipsis on a last line nothing cut.")
+              (let [^:mut ^I32 clamp-at lc-limit]
+                (if (< clamp-at 0)
+                  (if (>= (bx-at boxes b (bf-el)) 0)
+                    (set clamp-at (ut-line-clamp t rows el))
+                    (set clamp-at 0)))
                 (if (> clamp-at 0)
-                  (if (> count clamp-at)
-                    (do (set count clamp-at)
-                        (set clamped 1)
-                        (cells-drop out (* clamp-at 3))))))
+                  (do (if (> count clamp-at)
+                        (do (set count clamp-at)
+                            (set clamped 1)
+                            (cells-drop out (* clamp-at 3)))
+                        (if (and (== count clamp-at) (== lc-follow 1))
+                          (set clamped 1)))
+                      (tp-clamp-floats facts model cps owner
+                                       (ln-line-end out (- count 1)))))
+                (bm-set-clamp-point model b clamped))
               (ln-render-lines cps controls out)
               (if (and (== (bit-and gathered 3) 2) (== (ib-expand boxes t rows model cps owner levels letters buf out) 1))
                 (do (ln-index cps buf painted 0)
@@ -3527,7 +3562,8 @@
                               ^:mut ^Cells tc ^:mut ^Cells tdata
                               ^:mut ^Cells tdirty ^:mut ^Cells tstat
                               ^Cells bix ^Cells blist ^I32 b ^I32 root
-                              ^:mut ^Cells pd ^:mut ^Cells wc ^Cells consumed ^:mut ^Cells trace ^:mut ^Cells rects]
+                              ^:mut ^Cells pd ^:mut ^Cells wc ^Cells consumed ^:mut ^Cells trace ^:mut ^Cells rects
+                              ^I32 lc-limit ^I32 lc-follow]
   (comment "Paragraph `b` broken afresh, its record kept, and every box")
   (comment "above it tainted: what it wrote may be what one of them reads.")
   (let [^I32 h0 (cells-len heights)
@@ -3542,12 +3578,91 @@
                                  lns heights texts runs uni atomics intr bands
                                  auto links widths lmetrics lbs last-base up
                                  bparents ubidi bface seen owidths wrote b
-                                 root pd wc consumed trace rects -1 -1 -1)]
+                                 root pd wc consumed trace rects -1 -1 -1 lc-limit lc-follow)]
       (tc-record tc tdata tstat b got bands bix blist heights h0 runs r0 uni u0
                  atomics a0 links l0 texts wrote lns intr last-base rects x0)
       (cells-set tdirty b 0)
       (tc-taint up tdirty b)
       (return got))))
+
+(defn ^I32 tp-clamp-run [^Cells boxes ^Cells kids ^Cells nodes
+                         ^Cells attrs ^Cells text ^Blob t ^Cells rows
+                         ^Cells sizes ^Cells lens ^Blobs faces
+                         ^Cells ff ^Cells fnm ^Cells ftx ^Cells cover
+                         ^Cells ranges ^:mut ^Cells memo
+                         ^:mut ^Cells facts ^:mut ^Cells model
+                         ^:mut ^Cells lns ^:mut ^Cells heights
+                         ^:mut ^Cells texts ^:mut ^Cells runs
+                         ^:mut ^Cells uni ^:mut ^Cells atomics
+                         ^:mut ^Cells intr ^Cells bands
+                         ^:mut ^Cells auto ^:mut ^Cells links
+                         ^Cells widths ^Cells lmetrics
+                         ^:mut ^Cells lbs ^:mut ^Cells last-base
+                         ^Cells up ^Cells bparents ^Cells ubidi
+                         ^:mut ^Cells bface ^:mut ^Cells seen
+                         ^:mut ^Cells owidths ^:mut ^Cells wrote
+                         ^:mut ^Cells tc ^:mut ^Cells tdata
+                         ^:mut ^Cells tdirty ^:mut ^Cells tstat
+                         ^Cells bix ^Cells blist ^I32 root
+                         ^:mut ^Cells pd ^:mut ^Cells wc ^Cells consumed ^:mut ^Cells trace ^:mut ^Cells rects
+                         ^I32 keep ^I32 reuse ^:mut ^Cells changes
+                         ^Cells lcmap ^Cells lcplan ^I32 c]
+  (comment "LINE-CLAMP CONTAINER `c`'s paragraphs (D1428, `nome.lineclamp`),")
+  (comment "broken in tree order once the walk reaches `c` -- after every box")
+  (comment "inside it. Each takes what is left of the N lines (`lc-limit`) and")
+  (comment "whether a clamp opportunity follows it (`lc-follow`); the one that")
+  (comment "uses the last line is where the clamp point is, and every box of")
+  (comment "`c` after it is marked suppressed. The ones after it are broken")
+  (comment "whole (their intrinsic sizes still count) and laid out as absent.")
+  (comment "Never replayed from the cache: a paragraph's share is its")
+  (comment "predecessors' line counts, which its own key does not see. Answers")
+  (comment "how many it measured.")
+  (let [^I32 start (lc-start lcmap c)
+        ^I32 many (cells-at lcplan (+ start 1))
+        ^:mut ^I32 remaining (cells-at lcplan start)
+        ^:mut ^I32 measured 0
+        ^:mut ^I32 point 0
+        ^:mut ^I32 i 0]
+    (lc-mark boxes kids model c 0 0)
+    (while (< i many)
+      (let [^I32 p (cells-at lcplan (+ (+ start 2) i))
+            ^:mut ^I32 limit 0
+            ^:mut ^I32 follow 0]
+        (if (> remaining 0)
+          (do (set limit remaining)
+              (set follow (lc-follows boxes kids nodes text facts up c p))))
+        (if (== keep -1)
+          (set measured (+ measured
+                           (tp-paragraph boxes kids nodes attrs text t rows
+                                         sizes lens faces ff fnm ftx cover
+                                         ranges memo facts model lns
+                                         heights texts runs uni atomics intr
+                                         bands auto links widths lmetrics
+                                         lbs last-base up bparents ubidi
+                                         bface seen owidths wrote p root
+                                         pd wc consumed trace rects -1 -1 -1 limit follow)))
+          (do (if (>= reuse 2)
+                (do (cells-push changes p)
+                    (cells-set lns (* p (bl-lines-stride)) 0)
+                    (cells-set lns (+ (* p (bl-lines-stride)) 1) 0)))
+              (set measured
+                   (+ measured
+                      (tp-paragraph-kept boxes kids nodes attrs text t rows
+                                         sizes lens faces ff fnm ftx cover ranges memo
+                                         facts model lns heights texts runs uni atomics
+                                         intr bands auto links widths lmetrics lbs last-base
+                                         up bparents ubidi bface seen owidths wrote tc tdata
+                                         tdirty tstat bix blist p root pd wc consumed trace rects
+                                         limit follow)))))
+        (if (> remaining 0)
+          (do (set remaining (- remaining (bl-line-count lns p)))
+              (if (<= remaining 0)
+                (do (set remaining 0)
+                    (set point (bm-clamp-point model p))
+                    (lc-suppress-after boxes kids facts model up c p)))))
+        (set i (+ i 1))))
+    (bm-set-clamp-point model c point)
+    (return measured)))
 
 (defn ^:pub ^I32 tp-text-pass [^Cells boxes ^Cells kids ^Cells nodes
                                ^Cells attrs ^Cells text ^Blob t ^Cells rows
@@ -3722,6 +3837,7 @@
         ^:mut ^I32 rmode 0
         ^:mut ^I32 measured 0
         ^:mut ^I32 has-math 0
+        ^Cells lcmap (new-cells) ^Cells lcplan (new-cells) ^:mut ^I32 clamps 0
         ^:mut ^I32 b 0]
     (cells-drop changes 0)
     (if (>= reuse 2) (set keep 1))
@@ -3745,6 +3861,8 @@
     (while (< (cells-len auto) n)
       (cells-push auto 0))
     (tf-box-parents boxes kids up)
+    (comment "AND EVERY LINE-CLAMP CONTAINER'S PARAGRAPHS (D1428).")
+    (set clamps (lc-plan boxes kids nodes facts model t rows lcmap lcplan))
     (comment "A PASS THAT STARTS ON ANOTHER MODEL TAINTS WHAT IT REACHES: the")
     (comment "shrink passes and the percentage heights change rows a")
     (comment "paragraph reads, which no key of its own would see. One the")
@@ -3827,6 +3945,21 @@
           (if (>= previous 0)
             (tp-inline-block-metrics boxes kids t rows wmd facts model lns
                                      heights intr lmetrics last-base previous))
+          (comment "A LINE-CLAMP CONTAINER'S PARAGRAPHS (D1428) are passed by")
+          (comment "and broken at the container, in tree order with their")
+          (comment "shares of its N lines (`tp-clamp-run`).")
+          (if (and (>= b 0) (> clamps 0))
+            (do (if (>= (lc-start lcmap b) 0)
+                  (set measured (+ measured
+                                   (tp-clamp-run boxes kids nodes attrs text t rows
+                                                 sizes lens faces ff fnm ftx cover ranges memo
+                                                 facts model lns heights texts runs uni atomics
+                                                 intr bands auto links widths lmetrics lbs last-base
+                                                 up bparents ubidi bface seen owidths wrote tc tdata
+                                                 tdirty tstat bix blist root pd wc consumed trace rects
+                                                 keep reuse changes lcmap lcplan b))))
+                (if (>= (lc-owner lcmap b) 0)
+                  (set b -1))))
           (if (>= b 0)
             (if (== keep -1)
               (set measured (+ measured
@@ -3837,7 +3970,7 @@
                                              bands auto links widths lmetrics
                                              lbs last-base up bparents ubidi
                                              bface seen owidths wrote b root
-                                             pd wc consumed trace rects -1 -1 -1)))
+                                             pd wc consumed trace rects -1 -1 -1 -1 0)))
               (if (== (pa-context boxes kids facts b) 1)
                 (if (and (== (tc-at tc b (tc-valid)) 1)
                          (== (cells-at tdirty b) 0)
@@ -3858,7 +3991,7 @@
                                                  facts model lns heights texts runs uni atomics
                                                  intr bands auto links widths lmetrics lbs last-base
                                                  up bparents ubidi bface seen owidths wrote tc tdata
-                                                 tdirty tstat bix blist b root pd wc consumed trace rects))))))))
+                                                 tdirty tstat bix blist b root pd wc consumed trace rects -1 0))))))))
           (set previous b) (set cursor (- cursor 1))))
     (if (>= keep 0)
       (do (if (< reuse 3) (tc-snap tsnap model facts auto))

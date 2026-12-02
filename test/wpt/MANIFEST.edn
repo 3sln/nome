@@ -16,7 +16,8 @@
   "css-multicol"
   "css-gcpm"
   "css-writing-modes"
-  "mathml"],
+  "mathml"
+  "css-overflow"],
  :suite-skips
  {:css-gcpm
   "All 20 upstream HTML files are manual tests without rel=match at this pin; excluded by reftests-only policy. Local GCPM coverage is in test/reftests."},
@@ -413,9 +414,212 @@
    :suite "mathml",
    :expect "fail",
    :reason
-   "B17 (B18 triage): <foreignObject> HTML content in inline SVG is not rendered (ROADMAP B17), so the green div never covers the red rect. 40000 pixels."}],
+   "B17 (B18 triage): <foreignObject> HTML content in inline SVG is not rendered (ROADMAP B17), so the green div never covers the red rect. 40000 pixels."}
+  {:test "css/css-overflow/line-clamp/line-clamp-001.html",
+   :suite "css-overflow",
+   :expect "pass"}
+  {:test "css/css-overflow/line-clamp/line-clamp-005.html",
+   :suite "css-overflow",
+   :expect "pass"}
+  {:test "css/css-overflow/line-clamp/line-clamp-006.html",
+   :suite "css-overflow",
+   :expect "pass"}
+  {:test "css/css-overflow/line-clamp/line-clamp-007.html",
+   :suite "css-overflow",
+   :expect "pass"}
+  {:test "css/css-overflow/line-clamp/line-clamp-008.html",
+   :suite "css-overflow",
+   :expect "pass"}
+  {:test "css/css-overflow/line-clamp/line-clamp-009.html",
+   :suite "css-overflow",
+   :expect "pass"}
+  {:test "css/css-overflow/line-clamp/line-clamp-012.html",
+   :suite "css-overflow",
+   :expect "pass"}
+  {:test "css/css-overflow/line-clamp/line-clamp-013.html",
+   :suite "css-overflow",
+   :expect "pass"}
+  {:test "css/css-overflow/line-clamp/line-clamp-017.html",
+   :suite "css-overflow",
+   :expect "pass"}
+  {:test "css/css-overflow/line-clamp/line-clamp-022.html",
+   :suite "css-overflow",
+   :expect "pass"}
+  {:test "css/css-overflow/line-clamp/line-clamp-023.html",
+   :suite "css-overflow",
+   :expect "pass"}
+  {:test "css/css-overflow/line-clamp/line-clamp-024.html",
+   :suite "css-overflow",
+   :expect "pass"}
+  {:test "css/css-overflow/line-clamp/line-clamp-025.html",
+   :suite "css-overflow",
+   :expect "pass"}
+  {:test "css/css-overflow/line-clamp/line-clamp-030.html",
+   :suite "css-overflow",
+   :expect "pass"}
+  {:test "css/css-overflow/line-clamp/line-clamp-031.html",
+   :suite "css-overflow",
+   :expect "pass"}
+  {:test "css/css-overflow/line-clamp/line-clamp-037.html",
+   :suite "css-overflow",
+   :expect "pass"}
+  {:test "css/css-overflow/line-clamp/line-clamp-038.html",
+   :suite "css-overflow",
+   :expect "pass"}
+  {:test "css/css-overflow/line-clamp/webkit-line-clamp-007.html",
+   :suite "css-overflow",
+   :expect "pass"}
+  {:test "css/css-overflow/line-clamp/webkit-line-clamp-009.html",
+   :suite "css-overflow",
+   :expect "pass"}
+  {:test "css/css-overflow/line-clamp/webkit-line-clamp-010.html",
+   :suite "css-overflow",
+   :expect "pass"}
+  {:test "css/css-overflow/line-clamp/webkit-line-clamp-011.html",
+   :suite "css-overflow",
+   :expect "pass"}
+  {:test "css/css-overflow/line-clamp/webkit-line-clamp-016.html",
+   :suite "css-overflow",
+   :expect "pass"}
+  {:test "css/css-overflow/line-clamp/webkit-line-clamp-027.html",
+   :suite "css-overflow",
+   :expect "pass"}
+  {:test "css/css-overflow/line-clamp/webkit-line-clamp-030.html",
+   :suite "css-overflow",
+   :expect "pass"}
+  {:test "css/css-overflow/line-clamp/line-clamp-with-floats-002.html",
+   :suite "css-overflow",
+   :expect "pass"}
+  {:test "css/css-overflow/line-clamp/line-clamp-with-floats-003.html",
+   :suite "css-overflow",
+   :expect "pass"}
+  {:test "css/css-overflow/line-clamp/line-clamp-with-floats-005.html",
+   :suite "css-overflow",
+   :expect "pass"}
+  {:test "css/css-overflow/line-clamp/line-clamp-with-floats-006.html",
+   :suite "css-overflow",
+   :expect "fail",
+   :reason
+   "B24 triage (D1428): a float before the clamp point that extends past it no longer makes the line-clamp container taller (css-overflow-4 5.3.1), but it is not yet clipped to the container's block-end content edge, so its foot overlaps the content after the container."}
+  {:test "css/css-overflow/line-clamp/line-clamp-with-abspos-002.html",
+   :suite "css-overflow",
+   :expect "pass"}
+  {:test "css/css-overflow/line-clamp/line-clamp-with-abspos-011.html",
+   :suite "css-overflow",
+   :expect "pass"}
+  {:test "css/css-overflow/line-clamp/line-clamp-with-abspos-018.html",
+   :suite "css-overflow",
+   :expect "pass"}
+  {:test "css/css-overflow/line-clamp/line-clamp-with-abspos-022.html",
+   :suite "css-overflow",
+   :expect "pass"}
+  {:test "css/css-overflow/line-clamp/line-clamp-with-block-in-inline-001.html",
+   :suite "css-overflow",
+   :expect "pass"}],
  :files
- {"css/css-break/abspos-in-clipped-overflow-print-ref.html"
+ {"css/css-overflow/line-clamp/line-clamp-001.html"
+  "a001699151a5ac6eb8bc759a2d40b07c133ee2008350b2846b8b4e4defa14457",
+ "css/css-overflow/line-clamp/line-clamp-005.html"
+  "a30cef32fa72aa575dbd4a38c6c776c902d35e8cc1f600abd9c9bebf16da5261",
+ "css/css-overflow/line-clamp/line-clamp-006.html"
+  "34f9c8cc978ae5a0906c50a4c1db04f13672b4eb31f08d7d2d8c804982dabc05",
+ "css/css-overflow/line-clamp/line-clamp-007.html"
+  "39c0519a3e07d40bc296410fc62c712aa62cf337e47cbbd6012d5fe34dccb91b",
+ "css/css-overflow/line-clamp/line-clamp-008.html"
+  "e037ee5fb0bf265e0a537d17b766b696e48b9824333d8c07e360f2d0984b59fe",
+ "css/css-overflow/line-clamp/line-clamp-009.html"
+  "60e2fb74c1797341a3753fc46aac23f0ae7cc62f3cdcffff463532d9c04c94e2",
+ "css/css-overflow/line-clamp/line-clamp-012.html"
+  "ce07be7d934c120ddf2ae3dc0936fea0c8dc4edd4e6c4ba2ac7817390072ce44",
+ "css/css-overflow/line-clamp/line-clamp-013.html"
+  "6bdf5174c1dbc2eaf1c56a84c366121d2b3fbed1b4f0694c48c6ff2e9f500055",
+ "css/css-overflow/line-clamp/line-clamp-017.html"
+  "f332bc5a1a75d31f310243377f9b28ce8fd6a6bd70ed3e599e0a5b661dfc3ba7",
+ "css/css-overflow/line-clamp/line-clamp-022.html"
+  "f101d735eae5bcafef6850007db5d81e49351ff218367f00277d6bf73e89c76b",
+ "css/css-overflow/line-clamp/line-clamp-023.html"
+  "f184b060e0f159e973b02388d7fe54ffbcc82c4c378f2f30eec7ee391c276591",
+ "css/css-overflow/line-clamp/line-clamp-024.html"
+  "ca61e71195173060150504d66928b49e7ec5c882ae68a255cc78cb6bcac606f9",
+ "css/css-overflow/line-clamp/line-clamp-025.html"
+  "bccf9e9c3ef2ca8a73c80f17f9b12c42bd954c71e5a5ab2b4ebc2f1c1f2e5b08",
+ "css/css-overflow/line-clamp/line-clamp-030.html"
+  "9a5c84c3820022aade581059f01cffc7c5f8a80f88ae1af213baac18d5b6bc76",
+ "css/css-overflow/line-clamp/line-clamp-031.html"
+  "b519942dad0ffccd1c5a80268a3813b118f0209577640190acafb20f1450ab92",
+ "css/css-overflow/line-clamp/line-clamp-037.html"
+  "1d54f37c7cf31d617c95aa5be9054699818837f2b97a8f4ad203d792ed04e8d1",
+ "css/css-overflow/line-clamp/line-clamp-038.html"
+  "973b94c39614c37e5dc1213ae798275df9befe4c3d3ff4013ff98a6c49a1ed6e",
+ "css/css-overflow/line-clamp/line-clamp-with-abspos-002.html"
+  "dc6ebe9e72f867ac1d893283ec477e5d13dcf8339336d745d8db96349a77c944",
+ "css/css-overflow/line-clamp/line-clamp-with-abspos-011.html"
+  "6a51928f0a7e2b90888e5f069c4a716d52632f280d49784e6a3356594864a244",
+ "css/css-overflow/line-clamp/line-clamp-with-abspos-018.html"
+  "87028d5853e7054c3c52bdf3fa9e7fe66d1afa5824b704d921aa6682069c06d1",
+ "css/css-overflow/line-clamp/line-clamp-with-abspos-022.html"
+  "a8eb500875ee2a6049d4203390b09ccc8e6303698966dfc61d5032a2d74f91e9",
+ "css/css-overflow/line-clamp/line-clamp-with-block-in-inline-001.html"
+  "854f100b604d3759080859272619ef15bcf9bc4af8f065160b0245c0e44a9cc1",
+ "css/css-overflow/line-clamp/line-clamp-with-floats-002.html"
+  "20eaa55ae6f88be61734cb6d240ae61b46dacb57a2fe21b4844ca58c129df460",
+ "css/css-overflow/line-clamp/line-clamp-with-floats-003.html"
+  "f82f4b818aff3f2a1f047dabecd09f20ef63015018f44ad643560c3d8b18cf9d",
+ "css/css-overflow/line-clamp/line-clamp-with-floats-005.html"
+  "8af6e22cb48a75950c463232bae9bff92bbf2018467aa809863d908397fd10d9",
+ "css/css-overflow/line-clamp/line-clamp-with-floats-006.html"
+  "eb4d50080ee3e41be7b2fe22d6592ae1b6914ac5e5a94bceeb209d0659aeedf5",
+ "css/css-overflow/line-clamp/reference/line-clamp-012-ref.html"
+  "ba0fb457453d3f0e2cf0c5182a5c1b8316c42e681f90bfbfb3f9bdc5da5f2aec",
+ "css/css-overflow/line-clamp/reference/line-clamp-013-ref.html"
+  "f78834743f73aaf8155cd540cc43b73f31aa3f92273e1ca26877837d8ea8d0bf",
+ "css/css-overflow/line-clamp/reference/line-clamp-022-ref.html"
+  "2ed0d590cec1ab98de86c8045b9e2f5f1c058a83cd63d7bba3875fbd744091d5",
+ "css/css-overflow/line-clamp/reference/line-clamp-023-ref.html"
+  "ddf993116f7414ac95a87e296257f3c02818b2d2edd2fe4d52c0bc25fadba449",
+ "css/css-overflow/line-clamp/reference/line-clamp-with-abspos-001-ref.html"
+  "de9dc8a9c9d7a9c03703a300470cc3a7b89bed38eb2d32fccd74738ed9326320",
+ "css/css-overflow/line-clamp/reference/line-clamp-with-abspos-018-ref.html"
+  "ff53edcb66d10c1655329b0ce3db8e81048abd94970dfe8e2e844dbd5ec14f2a",
+ "css/css-overflow/line-clamp/reference/line-clamp-with-floats-001-ref.html"
+  "b1cdafc6f2000b473cec1dd17780532f095080fb6218e61890558590a7cf0f26",
+ "css/css-overflow/line-clamp/reference/line-clamp-with-floats-005-ref.html"
+  "79428d17eaa58c360f13e1123727960184b9012c2c5e1160f28e9465424800ed",
+ "css/css-overflow/line-clamp/reference/webkit-line-clamp-001-ref.html"
+  "2d1272aeb66c3173c9f832943f16e8812653eb200613d8da62f8e87287b3975d",
+ "css/css-overflow/line-clamp/reference/webkit-line-clamp-005-ref.html"
+  "a7859f56f4ee2d3bcf962a8d69b42146b578c20b401cfeadb01b5d53a39d9076",
+ "css/css-overflow/line-clamp/reference/webkit-line-clamp-006-ref.html"
+  "0f09c60283ca7d42643eaa74910a2154cf7fb2b0b4ad7aabb4a925fadc0384f1",
+ "css/css-overflow/line-clamp/reference/webkit-line-clamp-007-ref.html"
+  "752ac61d76b760906cc50ee037a5fa30582eb32089ba57f38d7fd0607a71e8d4",
+ "css/css-overflow/line-clamp/reference/webkit-line-clamp-009-ref.html"
+  "ef976b12e10756f013cadfe7328d0e719da732225b97d9d006ab58e5f237672c",
+ "css/css-overflow/line-clamp/reference/webkit-line-clamp-010-ref.html"
+  "05bbfa20a47a97bd61cee70dbd718aff39c3fdf3c50ee2d106e42719c18d6bdb",
+ "css/css-overflow/line-clamp/reference/webkit-line-clamp-011-ref.html"
+  "d9ff67951068ad542669639d877512bf8b1eb3193430b7c27c3bff846f0ec5b2",
+ "css/css-overflow/line-clamp/reference/webkit-line-clamp-016-ref.html"
+  "0de0f6aeff9221baa1754733bc6254cc5f91072d9d979a0db53270149ec94468",
+ "css/css-overflow/line-clamp/reference/webkit-line-clamp-027-ref.html"
+  "665b5621c4802e56c16e07e3efce77116b942ea10ef373806b59729ab87be4c7",
+ "css/css-overflow/line-clamp/reference/webkit-line-clamp-030-ref.html"
+  "0923ec6db2ea17dec92f926a930ed514fd85d96ca9895f602bf6ed301087fd55",
+ "css/css-overflow/line-clamp/webkit-line-clamp-007.html"
+  "04eeb47f1b41d1baa909521c6f5f8c7cbc6c28132ac013cc9f2dd1a1f0759876",
+ "css/css-overflow/line-clamp/webkit-line-clamp-009.html"
+  "ac9c1d9c0280e0c8895bd825cd00b18fb1284a6316eab8602533e0c631078e16",
+ "css/css-overflow/line-clamp/webkit-line-clamp-010.html"
+  "b44b51de891d4c8d1ddc22ef0adeded7dbc377c4ca313ef4eb3880b70fa9a344",
+ "css/css-overflow/line-clamp/webkit-line-clamp-011.html"
+  "adc410702dfdda2071bbc097ea770199eab052a84036abea3885f8870f1380a6",
+ "css/css-overflow/line-clamp/webkit-line-clamp-016.html"
+  "dfcd9749c45c33973ca05ed95543b120e48b77ebfb5533e33090650bbdc77771",
+ "css/css-overflow/line-clamp/webkit-line-clamp-027.html"
+  "2df96ba8508b7e09985a4997f7ca4f927ebc407214acd07620b093453e5f37cb",
+ "css/css-overflow/line-clamp/webkit-line-clamp-030.html"
+  "3fe3124e0a31c9ae57e00c3238263df20f5ead03303a02d9742212f307706b9d",
+"css/css-break/abspos-in-clipped-overflow-print-ref.html"
   "da367385b2193e11d629ad4e5d790f201427914769342c1ff6585753d61aba5a",
   "css/css-break/abspos-in-clipped-overflow-print.html"
   "ff400c6adca4752b3563c84e0d67a9d817dd181b94ffbbe04e3742f0becba674",

@@ -1019,6 +1019,13 @@ pub(crate) fn lo_facts_row(boxes: &mut crate::port::Cells, nodes: &mut crate::po
     if multicol == 1 {
         bfc = 1;
     }
+    // D1428: A LINE-CLAMP CONTAINER establishes an independent
+    // formatting context (css-overflow-4 5.3, `continue: collapse`).
+    if (plain == 1) && (bx_at(boxes, b, bf_outer()) != ot_inline()) {
+        if ut_line_clamp(t, rows, el) > 0 {
+            bfc = 1;
+        }
+    }
     let frow: i32 = af_push(facts, flow, block, bfc, top_edge, bottom_edge, hauto, hzero, 1, 0, 0, isroot, clear);
     af_set(facts, frow, af_dir(), lo_dir(wmd, el));
     return 0;

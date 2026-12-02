@@ -987,6 +987,13 @@ public static class Layoutfill {
         if (multicol == 1) {
             bfc = 1;
         }
+        // D1428: A LINE-CLAMP CONTAINER establishes an independent
+        // formatting context (css-overflow-4 5.3, `continue: collapse`).
+        if ((plain == 1) && (Boxtree.BxAt(boxes, b, Boxtree.BfOuter()) != Display.OtInline())) {
+            if (Usedtext.UtLineClamp(t, rows, el) > 0) {
+                bfc = 1;
+            }
+        }
         int frow = Adjoin.AfPush(facts, flow, block, bfc, topEdge, bottomEdge, hauto, hzero, 1, 0, 0, isroot, clear);
         Adjoin.AfSet(facts, frow, Adjoin.AfDir(), LoDir(wmd, el));
         return 0;

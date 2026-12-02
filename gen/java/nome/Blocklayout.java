@@ -432,6 +432,66 @@ public final class Blocklayout {
         }
         return 0;
     }
+    public static int bmSetClamped(nome.Port.Cells model, int box, int on) {
+        if (box < 0) {
+            return 0;
+        }
+        if (box >= bmCount(model)) {
+            return 0;
+        }
+        int at = (box * bmStride()) + bmBorderBox();
+        int flags = nome.Port.cellsAt(model, at);
+        int has = flags & 1024;
+        if ((on == 1) && (has == 0)) {
+            nome.Port.cellsSet(model, at, flags + 1024);
+        }
+        if ((on == 0) && (has != 0)) {
+            nome.Port.cellsSet(model, at, flags - 1024);
+        }
+        return 0;
+    }
+    public static int bmSetClampPoint(nome.Port.Cells model, int box, int on) {
+        if (box < 0) {
+            return 0;
+        }
+        if (box >= bmCount(model)) {
+            return 0;
+        }
+        int at = (box * bmStride()) + bmBorderBox();
+        int flags = nome.Port.cellsAt(model, at);
+        int has = flags & 2048;
+        if ((on == 1) && (has == 0)) {
+            nome.Port.cellsSet(model, at, flags + 2048);
+        }
+        if ((on == 0) && (has != 0)) {
+            nome.Port.cellsSet(model, at, flags - 2048);
+        }
+        return 0;
+    }
+    public static int bmClampPoint(nome.Port.Cells model, int box) {
+        if (box < 0) {
+            return 0;
+        }
+        if (box >= bmCount(model)) {
+            return 0;
+        }
+        if ((nome.Port.cellsAt(model, (box * bmStride()) + bmBorderBox()) & 2048) == 2048) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int bmClamped(nome.Port.Cells model, int box) {
+        if (box < 0) {
+            return 0;
+        }
+        if (box >= bmCount(model)) {
+            return 0;
+        }
+        if ((nome.Port.cellsAt(model, (box * bmStride()) + bmBorderBox()) & 1024) == 1024) {
+            return 1;
+        }
+        return 0;
+    }
     public static int bmSetOrtho(nome.Port.Cells model, int box, int mode) {
         // B9 (D1357): mark `box` an ORTHOGONAL FLOW ROOT (css-writing-modes-4
         // 7.3) whose content is laid out in `mode`: bits 64, 128 and 256 of
@@ -3204,8 +3264,10 @@ public final class Blocklayout {
             int kid = Boxtree.bxKid(boxes, kids, parent, k);
             if (Boxtree.bxAt(boxes, kid, Boxtree.bfOuter()) == Display.otInline()) {
                 if (Adjoin.afAt(facts, kid, Adjoin.afFlow()) == 0) {
-                    if (bmAt(model, kid, bmFloat()) != 0) {
+                    if ((bmAt(model, kid, bmFloat()) != 0) && (bmClamped(model, kid) == 0)) {
                         int line = bmAt(model, kid, bmAnchorLine());
+                        // AND NOT ONE AFTER A CLAMP POINT (D1428): its
+                        // placeholder was on a line `line-clamp` cut.
                         // ONLY A FLOAT ANCHORED ON THIS FRAGMENT'S OWN
                         // LINES: one on an earlier page was placed there,
                         // and one past the lines taken goes with them --
@@ -3324,6 +3386,12 @@ public final class Blocklayout {
         // sized there. `af-height-auto` is what the author said, the same
         // reason `stretch` asks it (D947).
         if (Adjoin.afAt(facts, box, Adjoin.afBfc()) != 1) {
+            return bsize;
+        }
+        // NOT A LINE-CLAMP CONTAINER WITH A CLAMP POINT (D1428,
+        // css-overflow-4 5.3.1): its floats introduce no clearance that would
+        // make it taller.
+        if (bmClampPoint(model, box) == 1) {
             return bsize;
         }
         if (Sizing.szIsAuto(bmAt(model, box, bmBlockSize())) == 0) {
@@ -9723,6 +9791,9 @@ public final class Blocklayout {
                 if (blCpSkips(brk, cpbase, kid, k, cpgrid, resumed) == 1) {
                     anchor = 2;
                 }
+            }
+            if (bmClamped(model, kid) == 1) {
+                anchor = 2;
             }
             if (anchor > 0) {
                 if (anchor == 1) {

@@ -1,0 +1,5 @@
+follow-never rc 1 RED ['line-clamp tree: an Nth line before a block takes the ellipsis, the block nothing', 'line-clamp tree: a float after the clamp point is not drawn', 'line-clamp tree: a float before the clamp point does not make the container taller']
+no-layout-skip rc 1 RED ['line-clamp tree: an Nth line before a block takes the ellipsis, the block nothing', 'line-clamp tree: a float after the clamp point is not drawn', 'line-clamp tree: a float before the clamp point does not make the container taller']
+independent-counted rc 1 RED ["line-clamp tree: an independent formatting context's lines are skipped", 'line-clamp tree: a float before the clamp point does not make the container taller']
+cut-floats-kept rc 1 RED ['line-clamp tree: nor one on a line the clamp cut']
+floats-grow rc 1 RED ['line-clamp tree: a float before the clamp point does not make the container taller']

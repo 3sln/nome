@@ -987,6 +987,13 @@ public final class Layoutfill {
         if (multicol == 1) {
             bfc = 1;
         }
+        // D1428: A LINE-CLAMP CONTAINER establishes an independent
+        // formatting context (css-overflow-4 5.3, `continue: collapse`).
+        if ((plain == 1) && (Boxtree.bxAt(boxes, b, Boxtree.bfOuter()) != Display.otInline())) {
+            if (Usedtext.utLineClamp(t, rows, el) > 0) {
+                bfc = 1;
+            }
+        }
         int frow = Adjoin.afPush(facts, flow, block, bfc, topEdge, bottomEdge, hauto, hzero, 1, 0, 0, isroot, clear);
         Adjoin.afSet(facts, frow, Adjoin.afDir(), loDir(wmd, el));
         return 0;

@@ -558,6 +558,74 @@ func BmColStretch(model *port.Cells, box int32) int32 {
 	return 0
 }
 
+func BmSetClamped(model *port.Cells, box int32, on int32) int32 {
+	modelV := model.V
+	if box < 0 {
+		return 0
+	}
+	if box >= BmCount(model) {
+		return 0
+	}
+	var at int32 = (box * BmStride()) + BmBorderBox()
+	var flags int32 = modelV[at]
+	var has int32 = flags & 1024
+	if (on == 1) && (has == 0) {
+		modelV[at] = (flags + 1024)
+	}
+	if (on == 0) && (has != 0) {
+		modelV[at] = (flags - 1024)
+	}
+	return 0
+}
+
+func BmSetClampPoint(model *port.Cells, box int32, on int32) int32 {
+	modelV := model.V
+	if box < 0 {
+		return 0
+	}
+	if box >= BmCount(model) {
+		return 0
+	}
+	var at int32 = (box * BmStride()) + BmBorderBox()
+	var flags int32 = modelV[at]
+	var has int32 = flags & 2048
+	if (on == 1) && (has == 0) {
+		modelV[at] = (flags + 2048)
+	}
+	if (on == 0) && (has != 0) {
+		modelV[at] = (flags - 2048)
+	}
+	return 0
+}
+
+func BmClampPoint(model *port.Cells, box int32) int32 {
+	modelV := model.V
+	if box < 0 {
+		return 0
+	}
+	if box >= BmCount(model) {
+		return 0
+	}
+	if (modelV[(box*BmStride())+BmBorderBox()] & 2048) == 2048 {
+		return 1
+	}
+	return 0
+}
+
+func BmClamped(model *port.Cells, box int32) int32 {
+	modelV := model.V
+	if box < 0 {
+		return 0
+	}
+	if box >= BmCount(model) {
+		return 0
+	}
+	if (modelV[(box*BmStride())+BmBorderBox()] & 1024) == 1024 {
+		return 1
+	}
+	return 0
+}
+
 func BmSetOrtho(model *port.Cells, box int32, mode int32) int32 {
 	modelV := model.V
 	// B9 (D1357): mark `box` an ORTHOGONAL FLOW ROOT (css-writing-modes-4
@@ -3537,8 +3605,10 @@ func blInlineFloatsIn(frags *port.Cells, links *port.Cells, results *port.Cells,
 		var kid int32 = boxtree.BxKid(boxes, kids, parent, k)
 		if boxtree.BxAt(boxes, kid, boxtree.BfOuter()) == display.OtInline() {
 			if adjoin.AfAt(facts, kid, adjoin.AfFlow()) == 0 {
-				if BmAt(model, kid, BmFloat()) != 0 {
+				if (BmAt(model, kid, BmFloat()) != 0) && (BmClamped(model, kid) == 0) {
 					var line int32 = BmAt(model, kid, BmAnchorLine())
+					// AND NOT ONE AFTER A CLAMP POINT (D1428): its
+					// placeholder was on a line `line-clamp` cut.
 					// ONLY A FLOAT ANCHORED ON THIS FRAGMENT'S OWN
 					// LINES: one on an earlier page was placed there,
 					// and one past the lines taken goes with them --
@@ -3661,6 +3731,12 @@ func blContain(facts *port.Cells, model *port.Cells, flts *port.Cells, box int32
 	// sized there. `af-height-auto` is what the author said, the same
 	// reason `stretch` asks it (D947).
 	if adjoin.AfAt(facts, box, adjoin.AfBfc()) != 1 {
+		return bsize
+	}
+	// NOT A LINE-CLAMP CONTAINER WITH A CLAMP POINT (D1428,
+	// css-overflow-4 5.3.1): its floats introduce no clearance that would
+	// make it taller.
+	if BmClampPoint(model, box) == 1 {
 		return bsize
 	}
 	if sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 0 {
@@ -10300,6 +10376,9 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 			if blCpSkips(brk, cpbase, kid, k, cpgrid, resumed) == 1 {
 				anchor = 2
 			}
+		}
+		if BmClamped(model, kid) == 1 {
+			anchor = 2
 		}
 		if anchor > 0 {
 			if anchor == 1 {

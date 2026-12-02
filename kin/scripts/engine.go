@@ -5431,6 +5431,49 @@ func main() {
 		check("line-clamp: nor on a horizontal -webkit-box",clampProbe("display:-webkit-box;-webkit-line-clamp:2",six),full)
 	}
 
+	// D1428 (B24): line-clamp ACROSS DESCENDANT BLOCKS, css-overflow-4 5.2 and
+	// 5.3.1. The container (red) counts the in-flow lines of its own block
+	// formatting context in tree order, skipping independent formatting
+	// contexts; the Nth line overall takes the ellipsis when a clamp
+	// opportunity follows it, and every line and in-flow or floating box after
+	// it is suppressed: not drawn (no blue), no room (the lime block after the
+	// container starts at its end). Probe: font A 16px, a 40px column, each
+	// "AA" a line of 1144; baselines 927 + 1144k; `room` the page's.
+	{
+		treeProbe:=func(css,body string,room int32) string {
+			cfg:=nomeapi.NewConfig();cfg.Resolver("https",func(u string) resources.Outcome {return resources.Outcome{Kind:resources.Found,Bytes:realFont}});cfg.BaseURL="https://example.org/f/"
+			g:=nomeapi.New(cfg);d:=g.Expand(`<style>`+fontCSS+`html,body{margin:0}body{font:16px A}p{margin:0}.c{width:40px;background:red;`+css+`}</style><div class=c>`+body+`</div><div style="height:5px;background:lime"></div>`);d.Resolve(g)
+			pr:=g.Project(d,nomeapi.Medium{Inline:25600,FirstRoom:room,NextRoom:room,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()})
+			out:=fmt.Sprintf("pages=%d",pr.Pages())
+			for pg:=int32(0);pg<pr.Pages();pg++ {
+				t:=port.NewCells();pr.DisplayList(g,d,pg,t);h,gy:=int32(-1),int32(-1);a2,dots,blue:=0,0,0;var dotX,dotY int32
+				for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {op:=displaylist.DlOp(t,a)
+					if op==displaylist.DlFill() {c:=displaylist.DlFillColour(t,a);p:=displaylist.DlFillPathAt(t,a);y0,y1:=port.CellsAt(t,p+3),port.CellsAt(t,p+3);for k:=int32(1);k<4;k++ {y:=port.CellsAt(t,p+3+k*2);if y<y0 {y0=y};if y>y1 {y1=y}}
+						if c==-65536 {h=y1-y0};if c==-16711936 {gy=y0};if c==-16776961 {blue++}}
+					if op==displaylist.DlGlyphs() || op==29 {for j:=int32(0);j<displaylist.DlGlyphCount(t,a);j++ {id:=displaylist.DlGlyphId(t,a,j);if id==cmap.GlyphFor(realFont,8230) {dots++;dotX,dotY=displaylist.DlGlyphX(t,a,j),displaylist.DlGlyphY(t,a,j)} else if id==cmap.GlyphFor(realFont,65) {a2++}}}
+				}
+				out+=fmt.Sprintf(" | h=%d A=%d dots=%d dot=%d,%d blue=%d lime=%d",h,a2,dots,dotX,dotY,blue,gy)
+			}
+			return out
+		}
+		tall:=int32(51200)
+		check("line-clamp tree: the lines of two paragraphs are one count",treeProbe("line-clamp:3",`<p>AA AA</p><p>AA AA</p>`,tall),"pages=1 | h=3432 A=6 dots=1 dot=1442,3215 blue=0 lime=3432")
+		check("line-clamp tree: the legacy -webkit-box idiom counts the same",treeProbe("display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3",`<p>AA AA</p><p>AA AA</p>`,tall),"pages=1 | h=3432 A=6 dots=1 dot=1442,3215 blue=0 lime=3432")
+		check("line-clamp tree: an Nth line before a block takes the ellipsis, the block nothing",treeProbe("line-clamp:2",`<p>AA AA</p><div style="height:10px;margin:7px 0;background:blue"></div>`,tall),"pages=1 | h=2288 A=4 dots=1 dot=1480,2071 blue=0 lime=2288")
+		check("line-clamp tree: exactly N lines and nothing after is no clamp point",treeProbe("line-clamp:4",`<p>AA AA</p><p>AA AA</p>`,tall),"pages=1 | h=4576 A=8 dots=0 dot=0,0 blue=0 lime=4576")
+		check("line-clamp tree: nor is a paragraph of white space after them",treeProbe("line-clamp:2",`<p>AA AA</p> <span> </span>`,tall),"pages=1 | h=2288 A=4 dots=0 dot=0,0 blue=0 lime=2288")
+		check("line-clamp tree: an independent formatting context's lines are skipped",treeProbe("line-clamp:2",`<p>AA</p><div style="overflow:hidden">AA AA</div><p>AA AA</p>`,tall),"pages=1 | h=4576 A=8 dots=1 dot=1442,4359 blue=0 lime=4576")
+		check("line-clamp tree: nested blocks count",treeProbe("line-clamp:2",`<div><div><p>AA AA AA</p></div></div>`,tall),"pages=1 | h=2288 A=4 dots=1 dot=1442,2071 blue=0 lime=2288")
+		check("line-clamp tree: a float after the clamp point is not drawn",treeProbe("line-clamp:1",`<p>AA</p><p>AA<span style="float:left;width:5px;height:5px;background:blue"></span></p>`,tall),"pages=1 | h=1144 A=2 dots=1 dot=1480,927 blue=0 lime=1144")
+		check("line-clamp tree: nor one on a line the clamp cut",treeProbe("line-clamp:1",`AA AA<span style="float:left;width:5px;height:5px;background:blue"></span>`,tall),"pages=1 | h=1144 A=2 dots=1 dot=1442,927 blue=0 lime=1144")
+		check("line-clamp tree: a float before the clamp point does not make the container taller",treeProbe("line-clamp:1",`<div style="float:left;width:5px;height:50px;background:blue"></div><p>AA AA</p>`,tall),"pages=1 | h=1144 A=1 dots=1 dot=1060,927 blue=1 lime=1144")
+		check("line-clamp tree: an absolutely positioned sibling after it is drawn",treeProbe("line-clamp:1;position:relative",`<p>AA AA</p><div style="position:absolute;top:0;left:0;width:5px;height:5px;background:blue"></div>`,tall),"pages=1 | h=1144 A=2 dots=1 dot=1442,927 blue=1 lime=1144")
+		// A clamped container across a page break: two lines on the first
+		// page, the third and its ellipsis on the second, and nothing after it
+		// takes a page.
+		check("line-clamp tree: a clamped container across a page break",treeProbe("line-clamp:3",`<p>AA AA</p><p>AA AA</p>`,2400),"pages=2 | h=2288 A=4 dots=0 dot=0,0 blue=0 lime=-1 | h=1144 A=2 dots=1 dot=1442,927 blue=0 lime=1144")
+	}
+
 	{
 		s,_:=overflowProbe(`p{margin:0;width:40px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}`,`<p>AA<span style="display:inline-block;width:30px;height:20px;background:red"><b>Hi</b></span>AA</p>`,19200)
 		check("HTML overflow text: elided atomic hides its complete painted subtree",fmt.Sprint(s),"[]")

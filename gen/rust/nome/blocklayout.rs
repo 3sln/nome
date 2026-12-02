@@ -453,6 +453,66 @@ pub fn bm_col_stretch(model: &mut crate::port::Cells, r#box: i32) -> i32 {
     }
     return 0;
 }
+pub fn bm_set_clamped(mut model: &mut crate::port::Cells, r#box: i32, on: i32) -> i32 {
+    if r#box < 0 {
+        return 0;
+    }
+    if r#box >= bm_count(model) {
+        return 0;
+    }
+    let at: i32 = (r#box * bm_stride()) + bm_border_box();
+    let flags: i32 = crate::port::cells_at(model, at);
+    let has: i32 = flags & 1024;
+    if (on == 1) && (has == 0) {
+        crate::port::cells_set(model, at, flags + 1024);
+    }
+    if (on == 0) && (has != 0) {
+        crate::port::cells_set(model, at, flags - 1024);
+    }
+    return 0;
+}
+pub fn bm_set_clamp_point(mut model: &mut crate::port::Cells, r#box: i32, on: i32) -> i32 {
+    if r#box < 0 {
+        return 0;
+    }
+    if r#box >= bm_count(model) {
+        return 0;
+    }
+    let at: i32 = (r#box * bm_stride()) + bm_border_box();
+    let flags: i32 = crate::port::cells_at(model, at);
+    let has: i32 = flags & 2048;
+    if (on == 1) && (has == 0) {
+        crate::port::cells_set(model, at, flags + 2048);
+    }
+    if (on == 0) && (has != 0) {
+        crate::port::cells_set(model, at, flags - 2048);
+    }
+    return 0;
+}
+pub fn bm_clamp_point(model: &mut crate::port::Cells, r#box: i32) -> i32 {
+    if r#box < 0 {
+        return 0;
+    }
+    if r#box >= bm_count(model) {
+        return 0;
+    }
+    if (crate::port::cells_at(model, (r#box * bm_stride()) + bm_border_box()) & 2048) == 2048 {
+        return 1;
+    }
+    return 0;
+}
+pub fn bm_clamped(model: &mut crate::port::Cells, r#box: i32) -> i32 {
+    if r#box < 0 {
+        return 0;
+    }
+    if r#box >= bm_count(model) {
+        return 0;
+    }
+    if (crate::port::cells_at(model, (r#box * bm_stride()) + bm_border_box()) & 1024) == 1024 {
+        return 1;
+    }
+    return 0;
+}
 pub fn bm_set_ortho(mut model: &mut crate::port::Cells, r#box: i32, mode: i32) -> i32 {
     // B9 (D1357): mark `box` an ORTHOGONAL FLOW ROOT (css-writing-modes-4
     // 7.3) whose content is laid out in `mode`: bits 64, 128 and 256 of
@@ -3225,8 +3285,10 @@ pub(crate) fn bl_inline_floats_in(mut frags: &mut crate::port::Cells, mut links:
         let kid: i32 = bx_kid(boxes, kids, parent, k);
         if bx_at(boxes, kid, bf_outer()) == ot_inline() {
             if af_at(facts, kid, af_flow()) == 0 {
-                if bm_at(model, kid, bm_float()) != 0 {
+                if (bm_at(model, kid, bm_float()) != 0) && (bm_clamped(model, kid) == 0) {
                     let line: i32 = bm_at(model, kid, bm_anchor_line());
+                    // AND NOT ONE AFTER A CLAMP POINT (D1428): its
+                    // placeholder was on a line `line-clamp` cut.
                     // ONLY A FLOAT ANCHORED ON THIS FRAGMENT'S OWN
                     // LINES: one on an earlier page was placed there,
                     // and one past the lines taken goes with them --
@@ -3345,6 +3407,12 @@ pub(crate) fn bl_contain(facts: &mut crate::port::Cells, model: &mut crate::port
     // sized there. `af-height-auto` is what the author said, the same
     // reason `stretch` asks it (D947).
     if af_at(facts, r#box, af_bfc()) != 1 {
+        return bsize;
+    }
+    // NOT A LINE-CLAMP CONTAINER WITH A CLAMP POINT (D1428,
+    // css-overflow-4 5.3.1): its floats introduce no clearance that would
+    // make it taller.
+    if bm_clamp_point(model, r#box) == 1 {
         return bsize;
     }
     if sz_is_auto(bm_at(model, r#box, bm_block_size())) == 0 {
@@ -9744,6 +9812,9 @@ pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate:
             if bl_cp_skips(brk, cpbase, kid, k, cpgrid, resumed) == 1 {
                 anchor = 2;
             }
+        }
+        if bm_clamped(model, kid) == 1 {
+            anchor = 2;
         }
         if anchor > 0 {
             if anchor == 1 {

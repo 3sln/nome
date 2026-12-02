@@ -1051,6 +1051,13 @@ func loFactsRow(boxes *port.Cells, nodes *port.Cells, source *port.Cells, presen
 	if multicol == 1 {
 		bfc = 1
 	}
+	// D1428: A LINE-CLAMP CONTAINER establishes an independent
+	// formatting context (css-overflow-4 5.3, `continue: collapse`).
+	if (plain == 1) && (boxtree.BxAt(boxes, b, boxtree.BfOuter()) != display.OtInline()) {
+		if usedtext.UtLineClamp(t, rows, el) > 0 {
+			bfc = 1
+		}
+	}
 	var frow int32 = adjoin.AfPush(facts, flow, block, bfc, topEdge, bottomEdge, hauto, hzero, 1, 0, 0, isroot, clear)
 	adjoin.AfSet(facts, frow, adjoin.AfDir(), LoDir(wmd, el))
 	return 0

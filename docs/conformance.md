@@ -132,8 +132,8 @@ relative and root-relative resources without network I/O. The HTML input path
 is used; the two installed-CSSTest-font XHTML cases are skipped, and a flex
 XHTML case requiring XML self-closing semantics was excluded during selection.
 
-The manifest names all 16 requested suites (B18 added css-writing-modes and
-mathml, whose tests live under `mathml/`). At this pin `css-gcpm` has 20 manual
+The manifest names all 17 requested suites (B18 added css-writing-modes and
+mathml, whose tests live under `mathml/`; D1428 added css-overflow). At this pin `css-gcpm` has 20 manual
 HTML tests and no `rel=match` tests. Its suite-level skip records that constraint;
 manual tests are not vendored or counted as passing. Two css-fonts cases have
 individual skip reasons because they require installed CSSTest fonts. The
@@ -235,7 +235,17 @@ show its gaps.
 | css-multicol | 9 / 15 | 60% | 0 |
 | css-writing-modes | 8 / 13 | 61.5% | 0 |
 | mathml | 10 / 16 | 62.5% | 0 |
-| **Total** | **81 / 108** | **75.0%** | **2 cases + 1 suite** |
+| css-overflow | 32 / 33 | 97.0% | 0 |
+| **Total** | **113 / 141** | **80.1%** | **2 cases + 1 suite** |
+
+D1428 added 33 `css/css-overflow/line-clamp` cases and their 18 references
+from the same pin, chosen from a Go-only pre-run of the 120 static
+line-clamp, `-webkit-line-clamp`, float, abspos and block-in-inline cases:
+the 29 that line-clamp across descendant blocks turned from fail to pass,
+three that passed before (one paragraph; two phantom lines), and one documented
+failure (a float before the clamp point is not clipped at the container's
+edge). Cases whose reference is the XHTML green square were left out (the
+transport renders it blank, see angle-units-001).
 
 The 84 added files total 170,673 bytes, pinned by SHA-256 like the rest. The
 whole gate runs in about 3.5 minutes locally (four 50-second shards). The

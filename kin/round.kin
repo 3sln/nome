@@ -60,7 +60,7 @@
             [nome.tablepage :refer [tp-repeated]]
             [nome.ortho :refer [or-fit or-fallback or-column-width or-used-inline]]
             [nome.intrinsic :refer [in-turn]]
-            [nome.blocklayout :refer [bl-cp-base bl-cp-code bm-ortho-mode bm-set-pct bm-pct-add-of bl-band bm-content-block bm-clamp-inline bm-base-first bl-layout bl-layout-frame bl-forced br-stride bl-break-at bl-before bl-stride bm-pct-of bm-explicit-min bm-compressible bm-set-col-stretch
+            [nome.blocklayout :refer [bm-clamped bl-cp-base bl-cp-code bm-ortho-mode bm-set-pct bm-pct-add-of bl-band bm-content-block bm-clamp-inline bm-base-first bl-layout bl-layout-frame bl-forced br-stride bl-break-at bl-before bl-stride bm-pct-of bm-explicit-min bm-compressible bm-set-col-stretch
                                       bl-token-at bl-split-base bl-fragment-room
                                       bl-root-room bl-root-block bl-root-inline bl-root-margin
                                       bm-at bm-inline-of bm-used-inline bm-block-size
@@ -6425,7 +6425,11 @@
                 ^I32 cb (po-container parents posn box)
                 ^:mut ^I32 wide avail
                 ^:mut ^I32 tall room]
-            (if (>= cb 0)
+            (comment "D1428: NOT ONE INSIDE A BOX AFTER A CLAMP POINT, which is")
+            (comment "visually suppressed with its descendants (css-overflow-4")
+            (comment "5.3.1, `nome.lineclamp`).")
+            (if (== (bm-clamped model box) 0)
+            (do (if (>= cb 0)
               (let [^I32 frag (fr-first-of frags cb)]
                 (if (>= frag 0)
                   (do (set wide (po-cb-inline frags model frag))
@@ -6451,7 +6455,7 @@
                          room)
               (let [^I32 last (- (rd-fp-count placed) 1)]
                 (rd-abs-move frags links model flow placed last cb ob mode
-                             (gm-width avail room mode)))))
+                             (gm-width avail room mode)))))))
           (set i (+ i 1))))
     (return (rd-fp-count placed))))
 

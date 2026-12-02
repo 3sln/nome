@@ -35,7 +35,7 @@
             [nome.lu :refer [lu-from-px]]
             [nome.geom :refer [gm-block-size gm-inline-size]]
             [nome.adjoin :refer [af-push af-set af-at af-dir af-bfc af-flow aj-new-bfc]]
-            [nome.usedtext :refer [us-visibility ut-legacy-flexbox ut-container-type ut-word ut-from ut-to ut-blank ut-has-byte
+            [nome.usedtext :refer [ut-line-clamp us-visibility ut-legacy-flexbox ut-container-type ut-word ut-from ut-to ut-blank ut-has-byte
                                    us-min-height us-min-width us-max-width ut-integer ut-writer ut-flex-align ut-items-align
                                    us-flex-grow us-flex-shrink us-flex-basis
                                    us-flex-direction us-justify-content
@@ -923,6 +923,11 @@
                 (set bfc 1)))
             (if (== multicol 1)
               (set bfc 1))
+            (comment "D1428: A LINE-CLAMP CONTAINER establishes an independent")
+            (comment "formatting context (css-overflow-4 5.3, `continue: collapse`).")
+            (if (and (== plain 1) (!= (bx-at boxes b (bf-outer)) (ot-inline)))
+              (if (> (ut-line-clamp t rows el) 0)
+                (set bfc 1)))
             (let [^I32 frow (af-push facts flow block bfc top-edge bottom-edge
                                      hauto hzero 1 0 0 isroot clear)]
               (af-set facts frow (af-dir) (lo-dir wmd el))))))))
