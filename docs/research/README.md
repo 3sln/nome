@@ -44,7 +44,7 @@ notes and evidence directories.
 - [fixpoint.md](fixpoint.md) — Projection cycles, propagated breaks, monotone band unions and incremental replay design.
 - [footnotes.md](footnotes.md) — Production footnote integration, policies, area layout and subsequent implementation receipts.
 - [fuzzing.md](fuzzing.md) — Native Go fuzzing of nome's parsers, codecs and render; crashers, fixes and four-host replay (D1202–D1204).
-- [gate-health-2026-12.md](gate-health-2026-12.md) — Whole-registry gate sweep on 1e684055: every gate's result and time, the three red ones fixed, and which gates cover which areas (D1423).
+- [gate-health-2026-12.md](gate-health-2026-12.md) — Whole-registry gate sweep on 1e684055: every gate's result and time, the three red ones fixed, and which gates cover which areas (D1423); second sweep on 587fd9cc, 188 of 188 green (D1448).
 - [host-to-kin.md](host-to-kin.md) — Host-policy migration, arena enablers and the progress behind track HK.
 - [inventory-cpu.md](inventory-cpu.md) — The inventory's slowest inputs profiled: inline rectangles, sparse-row scans and SVG rebinding made linear; top ten per host (D1228).
 - [inline-boxes.md](inline-boxes.md) — Ordinary inline decoration, fragment geometry and independent printed measurements (D1169).

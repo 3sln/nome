@@ -62,6 +62,32 @@ Driver lock. `kin/scripts/driver build` into the default cache builds in `.cache
 - Packaging and docs: `package-check`, `docs --check` (need the Maven cache), `release-check`, `api-diff`.
 - Heavy and remote-safe: engine unit limits driver check harnesses wpt identity repeat reftest fuzz-replay acceptance-check.
 
+## Second sweep (D1448), tree 587fd9cc
+
+Same method, 31 commits after the first: every registry gate once with `NOME_REQUIRE_TOOLS=1`, 176 locally at 2-way parallelism under `kin/scripts/cap 1200`, the twelve heavy ones in one `kin/scripts/remote-gates` batch (run 46951126977, GitHub Linux), `bb engine` also once locally with tools. The set of tasks is unchanged since D1423 (the 19 tasks not in the first table are the skipped meta, release, bench and recorder ones plus `formprint-chrome`, a Chrome recorder). `.cache/release-tools` was linked in from the main checkout before the sweep, so `package-check` and `docs --check` ran.
+
+Result: 188 gates run (176 local + 12 remote), 188 green, 0 red. Green = exit 0 and no `FAIL` line in the output (checked mechanically for every run). Local serial time 7936 s; remote 312-906 s each (wpt slowest). Nothing needed fixing, so the tree is unchanged apart from these notes.
+
+| gate | result | time | cause | action |
+|---|---|---|---|---|
+| 176 local gates (every "Every gate" row below that is not heavy or a recorder) | green | 0-676 s | - | none |
+| `engine` | green | 506 s remote; local 5592 of 5592, 0 SKIP, about 420 s | - | none |
+| `unit` | green | 312 s remote | - | none |
+| `limits` | green | 326 s remote | - | none |
+| `driver` | green | 494 s remote | - | none |
+| `check` | green | 331 s remote | - | none |
+| `harnesses` | green | 387 s remote | - | none |
+| `wpt` | green | 906 s remote | - | none |
+| `identity` | green | 396 s remote | - | none |
+| `repeat` | green | 527 s remote | - | none |
+| `reftest` | green | 413 s remote | - | none |
+| `fuzz-replay` | green | 762 s remote | - | none |
+| `acceptance-check` | green | 469 s remote | - | none |
+
+Slowest local: fuzz 676 s, package-check 514 s, settings, hyphen, embedders and docs --check each several hundred seconds on the loaded machine (the machine was at load about 20 the whole run). Under `NOME_REQUIRE_TOOLS=1` only `cli` and `hyphen` printed SKIP (the same two unexercised legs as D1423: `.cache/resources-catalogue` and the regional hyphenation packs are not built on a clean tree); remote engine still has no veraPDF/Mustang.
+
+What the all-green result says. D1440 (textcomplete), D1445 (fragassert) and the settings red were all fixed between the sweeps, and no new silent red appeared in the 31 commits since. Every red the two sweeps and the three silent ones found came from one of three patterns: (1) a change that adds inputs a gate enumerates (new vendored WPT directories, new `test/paint` documents, new corpus seeds) without running the gate that lists or scans them (`fragassert`, `textcomplete`); (2) a change to a behaviour with a pinned oracle in a gate outside the usual set (`fuzz-replay`, `svgprofile`); (3) a change to a type or API that a test file in another directory uses (`go-context`, `settings`). The brief's "which gates a change of kind X reaches" table (docs/agent-brief.md) is organised by those kinds.
+
 ## Every gate
 
 | gate | class | result | wall | note |
