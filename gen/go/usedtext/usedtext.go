@@ -4318,14 +4318,21 @@ func UtMagicAt(i int32) int32 {
 	return 120
 }
 
+func UtSettledMark() int32 {
+	return 254
+}
+
 func UtMixedAt(t []byte, rows *port.Cells, i int32) int32 {
 	rowsV := rows.V
-	// Where row `i`'s suffix starts, or -1 for a row with none.
+	// Where row `i`'s suffix starts, or -1 for a row with none. D1451:
+	// a row `ul-settle` rewrote starts its suffix with byte 254, also
+	// never UTF-8, so a later settle knows it from one `su-fill` remade.
 	var end int32 = rowsV[i] + rowsV[i+1]
 	if end >= port.BlobLen(t) {
 		return -1
 	}
-	if port.BlobU8(t, end) != UtMixedMark() {
+	var c int32 = port.BlobU8(t, end)
+	if (c != UtMixedMark()) && (c != UtSettledMark()) {
 		return -1
 	}
 	return end

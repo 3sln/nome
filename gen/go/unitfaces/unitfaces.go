@@ -77,6 +77,15 @@ func ufMark(t []byte, rows *port.Cells, nodes *port.Cells, el int32, slot int32,
 		return 0
 	}
 	port.CellsPush(marks, w)
+	// D1451: a value whose registered lengths carry their writers
+	// (`ut-mixed-at`) measures in theirs too: every ancestor.
+	if usedtext.UtMixedAt(t, rows, i) >= 0 {
+		var a int32 = dom.NodeAt(nodes, w, dom.NfParent())
+		for a >= 0 {
+			port.CellsPush(marks, a)
+			a = dom.NodeAt(nodes, a, dom.NfParent())
+		}
+	}
 	return 1
 }
 
@@ -221,4 +230,93 @@ func UfViewportFill(faces [][]byte, fdesc []byte, fspan *port.Cells, t []byte, r
 		port.CellsDrop(lens, 0)
 	}
 	return UfUsedFill(faces, fdesc, fspan, t, rows, nodes, sizes, lens, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), share, vp, root, w, h)
+}
+
+func UfViewportSettle(faces [][]byte, fdesc []byte, fspan *port.Cells, tb *port.Bytes, rows *port.Cells, nodes *port.Cells, sizes *port.Cells, lens *port.Cells, share *port.Cells, root int32, vw int32, vh int32, vp *port.Cells) int32 {
+	// `uf-viewport-fill` over the table `tb`, every host's door, and
+	// then (D1451) the rows it filled whose registered lengths carry
+	// their writers rewritten to one writer's text (`ul-settle`), so
+	// every reader after the fill reads them as their writers'. The
+	// face metrics are asked again only for a table with such a row.
+	var w int32 = cssvalues.VpWidth(vp, vw)
+	var h int32 = cssvalues.VpHeight(vp, vh)
+	if cssvalues.VpSet(vp, 1, w, h) == 1 {
+		port.CellsDrop(sizes, 0)
+		port.CellsDrop(lens, 0)
+	}
+	var first int32 = port.CellsLen(sizes)
+	var n int32 = UfUsedFill(faces, fdesc, fspan, port.BytesBlob(tb), rows, nodes, sizes, lens, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), share, vp, root, w, h)
+	var um *port.Cells = port.NewCells()
+	if usedlen.UlSettle(tb, rows, nodes, sizes, lens, um, vp, root, w, h, first, -1) == 0 {
+		return n
+	}
+	UfMetrics(faces, fdesc, fspan, port.BytesBlob(tb), rows, nodes, 0, um)
+	usedlen.UlSettle(tb, rows, nodes, sizes, lens, um, vp, root, w, h, first, 0)
+	return n
+}
+
+func UfValueText(faces [][]byte, fdesc []byte, fspan *port.Cells, t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells, lens *port.Cells, vp *port.Cells, root int32, vw int32, vh int32, el int32, marked []byte, out *port.Bytes) int32 {
+	// D1451: `Document.Value`'s text for a value `su-value-marked`
+	// marked, its registered lengths made absolute at their writers
+	// (`ul-mixed-text`) over the document's filled used lengths: 1 with
+	// the text in `out`, else 0. The marked text is read after a copy
+	// of the table, whose rows an `lh` walk reads.
+	var both *port.Bytes = port.NewBytes()
+	var tn int32 = port.BlobLen(t)
+	var j int32 = 0
+	var mx int32 = -1
+	var um *port.Cells = port.NewCells()
+	var lhs *port.Cells = port.NewCells()
+	var w int32 = cssvalues.VpWidth(vp, vw)
+	var h int32 = cssvalues.VpHeight(vp, vh)
+	for j < tn {
+		port.BytesPush(both, port.BlobU8(t, j))
+		j += 1
+	}
+	j = 0
+	for j < port.BlobLen(marked) {
+		if (mx < 0) && (port.BlobU8(marked, j) == 255) {
+			mx = tn + j
+		}
+		port.BytesPush(both, port.BlobU8(marked, j))
+		j += 1
+	}
+	if mx < 0 {
+		return 0
+	}
+	UfMetrics(faces, fdesc, fspan, t, rows, nodes, 0, um)
+	usedlen.UlLhMemo(lhs, nodes, um, root)
+	return usedlen.UlMixedText(port.BytesBlob(both), mx, el, nodes, sizes, um, vp, root, w, h, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), out, rows, lens, lhs)
+}
+
+func UfSettleWanted(t []byte, rows *port.Cells, sizes *port.Cells, nodes *port.Cells, vp *port.Cells) int32 {
+	rowsV := rows.V
+	// Whether a host's table wants `uf-viewport-settle`: `uf-stale`, or
+	// (D1451) a sparse row `su-fill` remade with a suffix not yet
+	// settled -- it remakes them every time it runs. A table with no
+	// sparse rows, or none marked, pays a look at each sparse row.
+	if UfStale(sizes, nodes, vp) == 1 {
+		return 1
+	}
+	var rl int32 = int32(len(rowsV))
+	if rl < 3 {
+		return 0
+	}
+	if rowsV[rl-1] != -1156001 {
+		return 0
+	}
+	var start int32 = rowsV[rl-3]
+	var count int32 = rowsV[rl-2]
+	var q int32 = 0
+	for q < count {
+		var i int32 = (start + (q * 5)) + 2
+		var mx int32 = usedtext.UtMixedAt(t, rows, i)
+		if mx >= 0 {
+			if port.BlobU8(t, mx) == usedtext.UtMixedMark() {
+				return 1
+			}
+		}
+		q += 1
+	}
+	return 0
 }

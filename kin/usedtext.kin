@@ -2448,9 +2448,14 @@
   (if (== i 9) (return 112))
   (return 120))
 
+(defn ^:pub ^I32 ut-settled-mark [] (return 254))
+
 (defn ^:pub ^I32 ut-mixed-at [^Blob t ^Cells rows ^I32 i]
-  (comment "Where row `i`'s suffix starts, or -1 for a row with none.")
+  (comment "Where row `i`'s suffix starts, or -1 for a row with none. D1451:")
+  (comment "a row `ul-settle` rewrote starts its suffix with byte 254, also")
+  (comment "never UTF-8, so a later settle knows it from one `su-fill` remade.")
   (let [^I32 end (+ (cells-at rows i) (cells-at rows (+ i 1)))]
     (if (>= end (blob-len t)) (return -1))
-    (if (!= (blob-u8 t end) (ut-mixed-mark)) (return -1))
+    (let [^I32 c (blob-u8 t end)]
+      (if (and (!= c (ut-mixed-mark)) (!= c (ut-settled-mark))) (return -1)))
     (return end)))

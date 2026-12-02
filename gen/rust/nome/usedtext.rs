@@ -3935,13 +3935,19 @@ pub fn ut_magic_at(i: i32) -> i32 {
     }
     return 120;
 }
+pub fn ut_settled_mark() -> i32 {
+    return 254;
+}
 pub fn ut_mixed_at(t: &[u8], rows: &mut crate::port::Cells, i: i32) -> i32 {
-    // Where row `i`'s suffix starts, or -1 for a row with none.
+    // Where row `i`'s suffix starts, or -1 for a row with none. D1451:
+    // a row `ul-settle` rewrote starts its suffix with byte 254, also
+    // never UTF-8, so a later settle knows it from one `su-fill` remade.
     let end: i32 = crate::port::cells_at(rows, i) + crate::port::cells_at(rows, i + 1);
     if end >= crate::port::blob_len(t) {
         return -1;
     }
-    if crate::port::blob_u8(t, end) != ut_mixed_mark() {
+    let c: i32 = crate::port::blob_u8(t, end);
+    if (c != ut_mixed_mark()) && (c != ut_settled_mark()) {
         return -1;
     }
     return end;

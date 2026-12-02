@@ -38,9 +38,9 @@
             [nome.tags :refer [tag-th]]
             [nome.cascade :refer [or-ua]]
             [nome.kwtable :refer [kw-index kwt-text-align]]
-            [nome.props :refer [prop-font-size prop-text-align prop-math-style prop-math-depth prop-text-transform prop-border-image-source prop-border-image-slice prop-border-image-width prop-border-image-outset prop-border-image-repeat]]
+            [nome.props :refer [prop-font-size prop-line-height prop-text-align prop-math-style prop-math-depth prop-text-transform prop-border-image-source prop-border-image-slice prop-border-image-width prop-border-image-outset prop-border-image-repeat]]
             [nome.csstokens :refer [css-tokenize css-tokenize-range ct-whitespace ct-dimension]]
-            [nome.cssvalues :refer [dim-kind-of is-cq lk-em lk-ex lk-ch lk-cap lk-ic lk-lh]]
+            [nome.cssvalues :refer [dim-kind-of is-cq lk-em lk-ex lk-ch lk-cap lk-ic lk-lh lk-rem lk-rlh]]
             [nome.computed :refer [cv-specified sv-at sv-find vf-el vf-sheet vf-origin
                                    vf-decl vf-prop vf-wide vf-overall
                                    sv-count]]
@@ -61,7 +61,7 @@
             [nome.usedtext :refer [ut-slot-count ut-slot-row ut-extra-count ut-extra-prop ut-extra-field ut-sparse-push-presence
                                     ut-mixed-mark ut-magic-len ut-magic-at]]
             [kin.lang :refer [defn declarefn return let set while if do
-                              comment quot rem bit-or + - * < > <= >= == != and
+                              comment quot rem bit-or bit-and + - * < > <= >= == != and
                               or]]))
 
 (declarefn su-value)
@@ -350,30 +350,29 @@
       (return 1))
     (return 0)))
 
-(defn ^I32 su-lone-length-writer [^Cells style ^Cells index ^Cells nodes
-                                  ^Cells cnames ^Cells ctext ^Bytes cdt
-                                  ^Cells cdx ^Cells cdb ^I32 el ^Bytes raw
-                                  ^I32 depth]
+(defn ^I32 su-var-writers [^Cells style ^Cells index ^Cells nodes
+                           ^Cells cnames ^Cells ctext ^Bytes cdt
+                           ^Cells cdx ^Cells cdb ^I32 el ^Bytes raw
+                           ^I32 depth ^:mut ^Cells ws]
   (comment "B24 (P2.18): COMPUTED-VALUE-TIME COERCION IN THE PRODUCTION")
   (comment "HOSTS. A `var()` of a custom property registered `<length>` or")
   (comment "`<length-percentage>` is that property's COMPUTED value, an")
   (comment "absolute length -- so its relative units are the custom")
   (comment "property's writer's, not this declaration's")
   (comment "(css-properties-values-api-1 2.4). The used lengths resolve a")
-  (comment "value where its WRITER is (D1038), so the coercion is the")
-  (comment "writer: the custom property's, answered here, or -1. B24")
-  (comment "(D1400): not only for a lone `var()` but for any value whose")
-  (comment "every `var()` is such a property with ONE writer and whose own")
-  (comment "tokens hold no unit a writer changes (`su-writer-unit`) --")
-  (comment "`calc(var(--w) * 2 + 10px)`. D1407: a value mixing the two,")
-  (comment "`calc(var(--w) + 1em)`, has two writers in one value: it answers")
-  (comment "-2 less the custom property's writer, and keeps its own as the")
-  (comment "row's while `su-fill` records the other (`su-mark-suffix`).")
+  (comment "value where its WRITER is (D1038). D1451: one cell in `ws` a")
+  (comment "top-level `var()` of the declaration `raw` (written on `el`), in")
+  (comment "order: the element that registered length was written on, or -1")
+  (comment "(unregistered, another type, or not resolved -- its fallback is")
+  (comment "this declaration's own text). Answers bit 1 when any cell is a")
+  (comment "writer, and bit 2 when the value has text of its own writer:")
+  (comment "a unit a writer changes outside every `var()` (`su-writer-unit`)")
+  (comment "or a `var()` that is no registered length.")
+  (cells-drop ws 0)
   (let [^Cells toks (new-cells)]
     (css-tokenize toks (bytes-blob raw))
     (let [^I32 n (cells-len toks)
-          ^:mut ^I32 writer -1
-          ^:mut ^I32 own 0
+          ^:mut ^I32 flags 0
           ^:mut ^I32 k 0]
       (while (< k n)
         (let [^I32 j (var-at (bytes-blob raw) toks k n)
@@ -383,38 +382,145 @@
           (comment "The tokens before the next `var()`: no writer's unit.")
           (while (< k stop)
             (do (if (== (su-writer-unit raw toks k) 1)
-                  (set own 1))
+                  (set flags (bit-or flags 2)))
                 (set k (+ k 3))))
           (if (>= j 0)
             (let [^I32 shut (var-fallback-end toks j n)
-                  ^I32 arg (var-arg toks j n)]
-              (if (< arg 0)
-                (return -1))
+                  ^I32 arg (var-arg toks j n)
+                  ^:mut ^I32 got -1]
+              (if (>= arg 0)
+                (let [^I32 at (cells-at toks (+ arg 1))
+                      ^I32 i (cn-find cnames ctext (bytes-blob raw) at
+                                      (+ at (cells-at toks (+ arg 2))))]
+                  (if (>= i 0)
+                    (let [^I32 ty (cn-syntax-type cnames ctext (cp-key i))]
+                      (if (or (== ty (api-ty-length)) (== ty (api-ty-length-percentage)))
+                        (let [^Bytes v (new-bytes)
+                              ^Cells vinfo (new-cells)]
+                          (if (== (su-value style index nodes cnames ctext cdt cdx cdb el
+                                            (cp-key i) (+ depth 1) v vinfo)
+                                  1)
+                            (if (>= (cells-len vinfo) 1)
+                              (set got (cells-at vinfo 0))))))))))
+              (cells-push ws got)
+              (if (>= got 0)
+                (set flags (bit-or flags 1))
+                (set flags (bit-or flags 2)))
+              (set k (+ shut 3))))))
+      (return flags))))
+
+;; D1451: DEPENDENCY CYCLES VIA RELATIVE UNITS (css-properties-values-api-1
+;; 2.7.1). A registered `<length>` whose value holds `em`, `ex`, `cap`, `ch`,
+;; `ic` or `lh` depends on its element's `font-size` (and `lh` on its
+;; `line-height`); `rem` and `rlh` on the root's. So `font-size: var(--x)` on
+;; the element `--x: 2em` is declared on is a cycle, and every property in it
+;; is invalid at computed-value time: the `font-size` is `unset` (its
+;; fallback is not taken -- the `var()` is not missing, the property is), and
+;; `--x` is its registered initial value there. An inherited `--x` was
+;; computed at the parent: no cycle.
+(defn ^I32 su-font-unit [^Bytes raw ^Cells toks ^I32 k ^I32 lh-only ^I32 root]
+  (comment "Is token `k` a unit tying a registered length to its element's")
+  (comment "`font-size` (`lh-only` 0) or `line-height` (1); `root` 1 on the root.")
+  (if (!= (cells-at toks k) (ct-dimension))
+    (return 0))
+  (let [^I32 kind (dim-kind-of (bytes-blob raw) toks k)]
+    (if (== kind (lk-lh)) (return 1))
+    (if (and (== root 1) (== kind (lk-rlh))) (return 1))
+    (if (== lh-only 1) (return 0))
+    (if (and (== root 1) (== kind (lk-rem))) (return 1))
+    (if (or (or (== kind (lk-em)) (== kind (lk-ex))) (or (== kind (lk-ch)) (== kind (lk-cap))))
+      (return 1))
+    (if (== kind (lk-ic)) (return 1))
+    (return 0)))
+
+(defn ^I32 su-is-root [^Cells nodes ^I32 el]
+  (let [^I32 p (node-at nodes el (nf-parent))]
+    (if (< p 0) (return 1))
+    (if (!= (node-at nodes p (nf-kind)) (nk-element)) (return 1))
+    (return 0)))
+
+(defn ^I32 su-unit-cycle [^Cells style ^Cells index ^Cells nodes
+                          ^Cells cnames ^Cells ctext ^Bytes cdt ^Cells cdx
+                          ^Cells cdb ^I32 el ^I32 key ^I32 lh-only ^I32 depth]
+  (comment "1 when the custom property `key` is a registered length DECLARED")
+  (comment "ON `el` whose value (substituted) holds a unit `su-font-unit` ties")
+  (comment "to `el`'s `font-size` or `line-height`.")
+  (if (> depth 16) (return 0))
+  (let [^I32 ty (cn-syntax-type cnames ctext key)]
+    (if (and (!= ty (api-ty-length)) (!= ty (api-ty-length-percentage)))
+      (return 0)))
+  (let [^I32 r (cv-specified style index cnames nodes el key)]
+    (if (< r 0) (return 0))
+    (if (!= (sv-at style r (vf-el)) el) (return 0))
+    (let [^Bytes raw (new-bytes)
+          ^Bytes out (new-bytes)
+          ^Cells toks (new-cells)
+          ^I32 root (su-is-root nodes el)
+          ^:mut ^I32 k 0]
+      (su-decl-text cdt cdx cdb (sv-at style r (vf-sheet)) (sv-at style r (vf-decl)) raw)
+      (if (!= (cw-text-var cdx cdb (sv-at style r (vf-sheet)) (sv-at style r (vf-decl))) 0)
+        (do (if (== (su-substitute style index nodes cnames ctext cdt cdx cdb (new-cells)
+                                   -1 el raw (+ depth 1) out)
+                    0)
+              (return 0))
+            (bytes-drop raw 0)
+            (su-append raw out)))
+      (css-tokenize toks (bytes-blob raw))
+      (while (< k (cells-len toks))
+        (do (if (== (su-font-unit raw toks k lh-only root) 1)
+              (return 1))
+            (set k (+ k 3))))
+      (return 0))))
+
+(defn ^I32 su-names-cycle [^Cells style ^Cells index ^Cells nodes
+                           ^Cells cnames ^Cells ctext ^Bytes cdt ^Cells cdx
+                           ^Cells cdb ^I32 el ^Bytes raw ^I32 key ^I32 lh-only
+                           ^I32 depth]
+  (comment "1 when the `font-size` (`lh-only` 0) or `line-height` (1) value")
+  (comment "`raw`, declared on `el`, names in a `var()` a registered length")
+  (comment "`su-unit-cycle` ties to it -- only `key` when `key` is not -1.")
+  (let [^Cells toks (new-cells)
+        ^:mut ^I32 k 0]
+    (css-tokenize toks (bytes-blob raw))
+    (let [^I32 n (cells-len toks)]
+      (while (< k n)
+        (let [^I32 j (var-at (bytes-blob raw) toks k n)]
+          (if (< j 0) (return 0))
+          (let [^I32 arg (var-arg toks j n)]
+            (if (>= arg 0)
               (let [^I32 at (cells-at toks (+ arg 1))
                     ^I32 i (cn-find cnames ctext (bytes-blob raw) at
                                     (+ at (cells-at toks (+ arg 2))))]
-                (if (< i 0)
-                  (return -1))
-                (let [^I32 ty (cn-syntax-type cnames ctext (cp-key i))]
-                  (if (and (!= ty (api-ty-length)) (!= ty (api-ty-length-percentage)))
-                    (return -1))
-                  (let [^Bytes v (new-bytes)
-                        ^Cells vinfo (new-cells)]
-                    (if (== (su-value style index nodes cnames ctext cdt cdx cdb el
-                                      (cp-key i) (+ depth 1) v vinfo)
-                            0)
-                      (return -1))
-                    (if (< (cells-len vinfo) 1)
-                      (return -1))
-                    (if (and (>= writer 0) (!= writer (cells-at vinfo 0)))
-                      (return -1))
-                    (set writer (cells-at vinfo 0)))))
-              (set k (+ shut 3))))))
-      (if (and (== own 1) (>= writer 0))
-        (return (- -2 writer)))
-      (if (== own 1)
-        (return -1))
-      (return writer))))
+                (if (>= i 0)
+                  (if (or (== key -1) (== key (cp-key i)))
+                    (if (== (su-unit-cycle style index nodes cnames ctext cdt cdx cdb
+                                           el (cp-key i) lh-only (+ depth 1))
+                            1)
+                      (return 1)))))))
+          (set k (+ j 3))))
+      (return 0))))
+
+(defn ^I32 su-own-cycle [^Cells style ^Cells index ^Cells nodes
+                         ^Cells cnames ^Cells ctext ^Bytes cdt ^Cells cdx
+                         ^Cells cdb ^I32 el ^I32 key ^I32 depth]
+  (comment "1 when `el`'s own `font-size` or `line-height` declaration")
+  (comment "names the registered length `key` declared on `el` in a cycle.")
+  (let [^:mut ^I32 pass 0]
+    (while (< pass 2)
+      (let [^:mut ^I32 prop (prop-font-size)]
+        (if (== pass 1) (set prop (prop-line-height)))
+        (let [^I32 rf (cv-specified style index cnames nodes el prop)]
+          (if (>= rf 0)
+            (if (== (sv-at style rf (vf-el)) el)
+              (if (!= (cw-text-var cdx cdb (sv-at style rf (vf-sheet)) (sv-at style rf (vf-decl))) 0)
+                (let [^Bytes raw (new-bytes)]
+                  (su-decl-text cdt cdx cdb (sv-at style rf (vf-sheet)) (sv-at style rf (vf-decl)) raw)
+                  (if (== (su-names-cycle style index nodes cnames ctext cdt cdx cdb
+                                          el raw key pass depth)
+                          1)
+                    (return 1)))))))
+        (set pass (+ pass 1))))
+    (return 0)))
 
 (defn ^:pub ^I32 su-value [^Cells style ^Cells index ^Cells nodes
                            ^Cells cnames ^Cells ctext ^Bytes cdt ^Cells cdx
@@ -447,6 +553,16 @@
         (cells-drop info 0)))
     (let [^I32 at (sv-at style r (vf-el))
           ^Bytes raw (new-bytes)]
+      (comment "D1451: a registered length declared here that this element's")
+      (comment "own `font-size` or `line-height` reads through its font units")
+      (comment "is in a cycle: its registered initial value.")
+      (if (and (== (cp-is-custom row) 1) (== at el))
+        (let [^I32 ty (cn-syntax-type cnames ctext row)]
+          (if (or (== ty (api-ty-length)) (== ty (api-ty-length-percentage)))
+            (if (== (su-own-cycle style index nodes cnames ctext cdt cdx cdb el row depth) 1)
+              (if (== (su-registered-initial cnames ctext row out) 1)
+                (return (su-answer info el -1))
+                (return 0))))))
       (su-decl-text cdt cdx cdb (sv-at style r (vf-sheet)) (sv-at style r (vf-decl))
                     raw)
       (if (== (cw-text-var cdx cdb (sv-at style r (vf-sheet))
@@ -457,6 +573,17 @@
                                 row depth out info)))
             (su-append out raw)
             (return (su-answer info at r))))
+      (comment "D1451: and the `font-size` or `line-height` in that cycle is")
+      (comment "`unset`, its `var()`'s fallback not taken.")
+      (if (or (== row (prop-font-size)) (== row (prop-line-height)))
+        (if (> (cn-count cnames) 0)
+          (let [^:mut ^I32 lh-only 0]
+            (if (== row (prop-line-height)) (set lh-only 1))
+            (if (== (su-names-cycle style index nodes cnames ctext cdt cdx cdb
+                                    at raw -1 lh-only depth)
+                    1)
+              (return (su-unset style index nodes cnames ctext cdt cdx cdb el
+                                row depth out info))))))
       (let [^:mut ^I32 ok (su-substitute style index nodes cnames ctext cdt cdx
                                          cdb (new-cells) -1 at raw depth out)]
         (let [^I32 pending-tag (cw-text-var cdx cdb (sv-at style r (vf-sheet)) (sv-at style r (vf-decl)))]
@@ -488,18 +615,42 @@
         (if (== ok 0)
           (return (su-unset style index nodes cnames ctext cdt cdx cdb el row
                             depth out info)))
-        (comment "Not `font-size`, whose writer is read as the size it inherits.")
-        (if (and (!= (cp-is-custom row) 1) (!= row (prop-font-size)))
-          (let [^I32 cw (su-lone-length-writer style index nodes cnames ctext
-                                               cdt cdx cdb at raw depth)]
-            (if (>= cw 0)
-              (return (su-answer info cw r)))
-            (comment "D1407: two writers -- the row keeps its own, and a")
-            (comment "third cell names the custom property's.")
-            (if (<= cw -2)
-              (do (su-answer info at r)
-                  (cells-push info (- -2 cw))
-                  (return 1)))))
+        (comment "D1451: the writers of its registered lengths, after the")
+        (comment "writer and the row (`su-var-writers`). One writer and no")
+        (comment "text of the declaration's own is that writer's value (B24),")
+        (comment "but not `font-size`, whose writer is read as the size it")
+        (comment "inherits; otherwise the row keeps its own writer and")
+        (comment "`su-fill` marks each registered `var()` with its writer")
+        (comment "(`su-mark-suffix`). A `font-size`'s own element's writer is")
+        (comment "no mark: its font units are a cycle, refused above.")
+        (if (!= (cp-is-custom row) 1)
+          (let [^Cells ws (new-cells)
+                ^I32 flags (su-var-writers style index nodes cnames ctext
+                                           cdt cdx cdb at raw depth ws)]
+            (if (== (bit-and flags 1) 1)
+              (let [^:mut ^I32 lone -1
+                    ^:mut ^I32 marks 0
+                    ^:mut ^I32 q 0]
+                (while (< q (cells-len ws))
+                  (do (if (== row (prop-font-size))
+                        (if (== (cells-at ws q) at) (cells-set ws q -1)))
+                      (let [^I32 wq (cells-at ws q)]
+                        (if (>= wq 0)
+                          (do (set marks (+ marks 1))
+                              (if (== lone -1) (set lone wq))
+                              (if (!= lone wq) (set lone -2)))))
+                      (set q (+ q 1))))
+                (if (or (== (bit-and flags 2) 2) (== row (prop-font-size)))
+                  (set lone -1))
+                (if (> marks 0)
+                  (do (if (>= lone 0)
+                        (su-answer info lone r)
+                        (su-answer info at r))
+                      (set q 0)
+                      (while (< q (cells-len ws))
+                        (do (cells-push info (cells-at ws q))
+                            (set q (+ q 1))))
+                      (return 1)))))))
         (return (su-answer info at r))))))
 
 (defn ^:pub ^I32 su-text [^Cells style ^Cells index ^Cells nodes ^Cells cnames
@@ -772,26 +923,45 @@
   (bytes-push out (+ 48 (rem v 10)))
   (return 0))
 
+(defn ^I32 su-append-cells [^:mut ^Cells out ^Cells src]
+  (let [^:mut ^I32 q 0]
+    (while (< q (cells-len src))
+      (do (cells-push out (cells-at src q))
+          (set q (+ q 1))))
+    (return (cells-len out))))
+
 (defn ^I32 su-mark-suffix [^Cells style ^Cells index ^Cells nodes
                            ^Cells cnames ^Cells ctext ^Bytes cdt ^Cells cdx
-                           ^Cells cdb ^I32 r ^I32 at ^I32 wr ^I32 row
+                           ^Cells cdb ^I32 r ^I32 base ^Cells info ^I32 row
                            ^:mut ^Bytes v]
-  (comment "Append to the computed text `v` the suffix naming writer `wr`")
-  (comment "and the value with its `var()`s marked: the declaration of row")
-  (comment "`r` (on `at`) with each top-level `var()` written")
+  (comment "Append to the computed text `v` the suffix naming, for each")
+  (comment "marked `var()`, how many parents up from `base` (the row's")
+  (comment "writer) its writer is, and the value with those `var()`s marked:")
+  (comment "the declaration of row `r` with each top-level `var()` whose")
+  (comment "writer `info` holds from its third cell (`su-value`, D1451) written")
   (comment "`calc(<magic> + (var(..)))`, substituted and, for a shorthand's")
   (comment "longhand, cut as `su-value` cuts it. 1, or 0 and `v` as it was.")
-  (let [^:mut ^I32 up 0
-        ^:mut ^I32 a at]
-    (while (and (>= a 0) (!= a wr))
-      (do (set a (node-at nodes a (nf-parent)))
-          (set up (+ up 1))))
-    (if (< a 0) (return 0))
+  (let [^I32 at (sv-at style r (vf-el))
+        ^Bytes ups (new-bytes)
+        ^:mut ^I32 q 2]
+    (while (< q (cells-len info))
+      (do (if (>= (cells-at info q) 0)
+            (let [^:mut ^I32 up 0
+                  ^:mut ^I32 a base]
+              (while (and (>= a 0) (!= a (cells-at info q)))
+                (do (set a (node-at nodes a (nf-parent)))
+                    (set up (+ up 1))))
+              (if (< a 0) (return 0))
+              (if (> (bytes-len ups) 0) (bytes-push ups 44))
+              (su-push-int ups up)))
+          (set q (+ q 1))))
+    (if (== (bytes-len ups) 0) (return 0))
     (let [^Bytes raw (new-bytes)
           ^Bytes marked (new-bytes)
           ^Bytes out (new-bytes)
           ^Cells toks (new-cells)
           ^:mut ^I32 pos 0
+          ^:mut ^I32 nth 2
           ^:mut ^I32 k 0]
       (su-decl-text cdt cdx cdb (sv-at style r (vf-sheet)) (sv-at style r (vf-decl)) raw)
       (css-tokenize toks (bytes-blob raw))
@@ -803,18 +973,23 @@
               (let [^I32 shut (var-fallback-end toks j n)
                     ^I32 from (cells-at toks (+ j 1))
                     ^I32 to (+ (cells-at toks (+ shut 1)) (cells-at toks (+ shut 2)))
-                    ^:mut ^I32 q 0]
-                (su-copy marked raw pos from)
-                (bytes-push marked 99) (bytes-push marked 97) (bytes-push marked 108)
-                (bytes-push marked 99) (bytes-push marked 40)
-                (while (< q (ut-magic-len))
-                  (do (bytes-push marked (ut-magic-at q))
-                      (set q (+ q 1))))
-                (bytes-push marked 32) (bytes-push marked 43) (bytes-push marked 32)
-                (bytes-push marked 40)
-                (su-copy marked raw from to)
-                (bytes-push marked 41) (bytes-push marked 41)
-                (set pos to)
+                    ^:mut ^I32 marks 0
+                    ^:mut ^I32 q2 0]
+                (if (< nth (cells-len info))
+                  (if (>= (cells-at info nth) 0) (set marks 1)))
+                (set nth (+ nth 1))
+                (if (== marks 1)
+                  (do (su-copy marked raw pos from)
+                      (bytes-push marked 99) (bytes-push marked 97) (bytes-push marked 108)
+                      (bytes-push marked 99) (bytes-push marked 40)
+                      (while (< q2 (ut-magic-len))
+                        (do (bytes-push marked (ut-magic-at q2))
+                            (set q2 (+ q2 1))))
+                      (bytes-push marked 32) (bytes-push marked 43) (bytes-push marked 32)
+                      (bytes-push marked 40)
+                      (su-copy marked raw from to)
+                      (bytes-push marked 41) (bytes-push marked 41)
+                      (set pos to)))
                 (set k (+ shut 3)))))))
       (su-copy marked raw pos (bytes-len raw))
       (if (== (su-substitute style index nodes cnames ctext cdt cdx cdb (new-cells)
@@ -829,11 +1004,100 @@
             (bytes-drop out 0)
             (su-append out cut))))
       (bytes-push v (ut-mixed-mark))
-      (su-push-int v up)
+      (su-append v ups)
       (bytes-push v 58)
       (su-append v out)
       (bytes-push v (ut-mixed-mark))
       (return 1))))
+
+(defn ^:pub ^I32 su-value-marked [^Cells style ^Cells index ^Cells nodes
+                                  ^Cells cnames ^Cells ctext ^Bytes cdt
+                                  ^Cells cdx ^Cells cdb ^I32 el ^I32 row
+                                  ^:mut ^Bytes out]
+  (comment "D1451: what a by-name `Value` answers, `su-text` into `out` --")
+  (comment "and, where that text holds a registered `<length>` or")
+  (comment "`<length-percentage>` (a `var()` of one, or such a custom")
+  (comment "property's own value), the D1407 suffix after it naming each")
+  (comment "one's writer counted up from `el`: such a value's computed value")
+  (comment "is an ABSOLUTE length (css-properties-values-api-1 2.4), which")
+  (comment "only the font sizes give. Answers 1 with a suffix, which the host")
+  (comment "resolves (`uf-value-text`), else 0 and the text is the answer.")
+  (let [^Cells info (new-cells)]
+    (if (== (su-value style index nodes cnames ctext cdt cdx cdb el row 0 out info) 0)
+      (do (bytes-drop out 0)
+          (if (!= (cp-is-custom row) 1)
+            (su-initial-text row out))
+          (return 0)))
+    (if (== (cp-is-custom row) 1)
+      (let [^I32 ty (cn-syntax-type cnames ctext row)]
+        (if (and (!= ty (api-ty-length)) (!= ty (api-ty-length-percentage)))
+          (return 0))
+        (if (< (cells-len info) 1) (return 0))
+        (let [^:mut ^I32 up 0
+              ^:mut ^I32 a el
+              ^:mut ^I32 q 0
+              ^Bytes body (new-bytes)]
+          (while (and (>= a 0) (!= a (cells-at info 0)))
+            (do (set a (node-at nodes a (nf-parent)))
+                (set up (+ up 1))))
+          (if (< a 0) (return 0))
+          (su-append body out)
+          (bytes-push out (ut-mixed-mark))
+          (su-push-int out up)
+          (bytes-push out 58)
+          (bytes-push out 99) (bytes-push out 97) (bytes-push out 108)
+          (bytes-push out 99) (bytes-push out 40)
+          (while (< q (ut-magic-len))
+            (do (bytes-push out (ut-magic-at q))
+                (set q (+ q 1))))
+          (bytes-push out 32) (bytes-push out 43) (bytes-push out 32)
+          (bytes-push out 40)
+          (su-append out body)
+          (bytes-push out 41) (bytes-push out 41)
+          (bytes-push out (ut-mixed-mark))
+          (return 1))))
+    (if (< (cells-len info) 3) (return 0))
+    (return (su-mark-suffix style index nodes cnames ctext cdt cdx cdb
+                            (cells-at info 1) el info row out))))
+
+(defn ^I32 su-row-text [^Cells style ^Cells index ^Cells nodes ^Cells cnames
+                        ^Cells ctext ^Bytes cdt ^Cells cdx ^Cells cdb
+                        ^:mut ^Cells profiles ^I32 on ^I32 el ^I32 row ^I32 dflt
+                        ^:mut ^Bytes v ^:mut ^Cells info ^:mut ^Cells marks]
+  (comment "One row of the computed-text table: `row`'s computed text on")
+  (comment "`el` into `v` (the initial value when there is none), D1405's")
+  (comment "profiles applied, and (D1407, D1451) where the value holds")
+  (comment "registered lengths and the profiles did not replace it, the")
+  (comment "suffix naming each one's writer after it (`su-mark-suffix`).")
+  (comment "Answers the writer -- `dflt` when nothing gave one. The text's")
+  (comment "length without the suffix is `su-text-len`'s.")
+  (let [^:mut ^I32 w dflt
+        ^:mut ^I32 mrow -1]
+    (if (== (su-value style index nodes cnames ctext cdt cdx cdb el row 0 v info) 1)
+      (if (>= (cells-at info 0) 0)
+        (set w (cells-at info 0)))
+      (su-initial-text row v))
+    (if (>= (cells-len info) 3)
+      (if (>= (cells-at info 0) 0)
+        (do (set mrow (cells-at info 1))
+            (cells-drop marks 0)
+            (su-append-cells marks info))))
+    (let [^I32 was w]
+      (set w (su-profiled style index nodes cnames ctext cdt cdx cdb profiles on el row w v info))
+      (if (and (>= mrow 0) (== w was))
+        (su-mark-suffix style index nodes cnames ctext cdt cdx cdb mrow was marks row v)))
+    (return w)))
+
+(defn ^I32 su-text-len [^Bytes v]
+  (comment "A row text's length without its suffix: a suffix ends the text")
+  (comment "with byte 255, which no computed text otherwise holds.")
+  (let [^I32 n (bytes-len v)]
+    (if (== n 0) (return 0))
+    (if (!= (bytes-at v (- n 1)) (ut-mixed-mark)) (return n))
+    (let [^:mut ^I32 j 0]
+      (while (!= (bytes-at v j) (ut-mixed-mark))
+        (set j (+ j 1)))
+      (return j))))
 
 (defn ^:pub ^I32 su-fill [^Cells style ^Cells index ^Cells nodes ^Cells cnames
                           ^Cells ctext ^Bytes cdt ^Cells cdx ^Cells cdb
@@ -856,6 +1120,7 @@
           (cells-drop rows dense)))))
   (let [^Bytes v (new-bytes)
         ^Cells info (new-cells)
+        ^Cells marks (new-cells)
         ^:mut ^I32 on 0
         ^:mut ^I32 fresh 0
         ^I32 slots (ut-slot-count)
@@ -870,26 +1135,28 @@
             (while (< s slots)
               (let [^I32 row (ut-slot-row s)
                     ^:mut ^I32 w el]
+                (comment "`su-row-text` written out: the dense rows are every")
+                (comment "slot of every node, and the call is measurable there.")
                 (if (== (su-value style index nodes cnames ctext cdt cdx cdb el
                                   row 0 v info)
                         1)
                   (if (>= (cells-at info 0) 0)
                     (set w (cells-at info 0)))
                   (su-initial-text row v))
-                (let [^:mut ^I32 mixed -1
-                      ^:mut ^I32 mrow -1
-                      ^I32 was w]
-                  (comment "D1407: a value with two writers carries the other,")
-                  (comment "unless D1405's profiles replaced it.")
-                  (if (>= (cells-len info) 3)
+                (if (< (cells-len info) 3)
+                  (do (set w (su-profiled style index nodes cnames ctext cdt cdx cdb profiles on el row w v info))
+                      (set seen-len (bytes-len v)))
+                  (let [^:mut ^I32 mrow -1
+                        ^I32 was w]
                     (if (>= (cells-at info 0) 0)
-                      (do (set mixed (cells-at info 2))
-                          (set mrow (cells-at info 1)))))
-                  (set w (su-profiled style index nodes cnames ctext cdt cdx cdb profiles on el row w v info))
-                  (set seen-len (bytes-len v))
-                  (if (and (>= mixed 0) (== w was))
-                    (su-mark-suffix style index nodes cnames ctext cdt cdx cdb
-                                    mrow was mixed row v)))
+                      (do (set mrow (cells-at info 1))
+                          (cells-drop marks 0)
+                          (su-append-cells marks info)))
+                    (set w (su-profiled style index nodes cnames ctext cdt cdx cdb profiles on el row w v info))
+                    (set seen-len (bytes-len v))
+                    (if (and (>= mrow 0) (== w was))
+                      (su-mark-suffix style index nodes cnames ctext cdt cdx cdb
+                                      mrow was marks row v))))
                 (cells-push rows (su-intern table seen v))
                 (cells-push rows seen-len)
                 (cells-push rows w)
@@ -933,11 +1200,10 @@
                     (let [^:mut ^I32 prop (prop-math-style) ^:mut ^I32 writer -1]
                       (if (== field 1) (set prop (prop-math-depth)))
                       (if (== field 2) (set prop (prop-text-transform)))
-                      (if (== (su-value style index nodes cnames ctext cdt cdx cdb node prop 0 v info) 1)
-                        (set writer (cells-at info 0)) (su-initial-text prop v))
-                      (set writer (su-profiled style index nodes cnames ctext cdt cdx cdb profiles on node prop writer v info))
+                      (set writer (su-row-text style index nodes cnames ctext cdt cdx cdb
+                                               profiles on node prop -1 v info marks))
                       (cells-push rows node) (cells-push rows (+ 125 field))
-                      (cells-push rows (su-intern table seen v)) (cells-push rows (bytes-len v))
+                      (cells-push rows (su-intern table seen v)) (cells-push rows (su-text-len v))
                       (cells-push rows writer) (set count (+ count 1)) (set field (+ field 1))))))
               (if (== (cells-at border-nodes node) 1)
                 (let [^:mut ^I32 bs 0]
@@ -947,22 +1213,20 @@
                       (if (== bs 2) (set bp (prop-border-image-width)))
                       (if (== bs 3) (set bp (prop-border-image-outset)))
                       (if (== bs 4) (set bp (prop-border-image-repeat)))
-                      (if (== (su-value style index nodes cnames ctext cdt cdx cdb node bp 0 v info) 1)
-                        (set bw (cells-at info 0)) (su-initial-text bp v))
-                      (set bw (su-profiled style index nodes cnames ctext cdt cdx cdb profiles on node bp bw v info))
+                      (set bw (su-row-text style index nodes cnames ctext cdt cdx cdb
+                                           profiles on node bp node v info marks))
                       (cells-push rows node) (cells-push rows (+ 128 bs))
-                      (cells-push rows (su-intern table seen v)) (cells-push rows (bytes-len v))
+                      (cells-push rows (su-intern table seen v)) (cells-push rows (su-text-len v))
                       (cells-push rows bw) (set count (+ count 1)) (set bs (+ bs 1))))))
               (let [^:mut ^I32 xf 0]
                 (while (< xf (cells-len extra))
                   (do (let [^I32 slot (cells-at extra xf)]
                         (let [^I32 xp (ut-extra-prop slot) ^:mut ^I32 xw node]
-                          (if (== (su-value style index nodes cnames ctext cdt cdx cdb node xp 0 v info) 1)
-                            (set xw (cells-at info 0)) (su-initial-text xp v))
-                          (set xw (su-profiled style index nodes cnames ctext cdt cdx cdb profiles on node xp xw v info))
+                          (set xw (su-row-text style index nodes cnames ctext cdt cdx cdb
+                                               profiles on node xp node v info marks))
                           (if (== (su-extra-default v slot) 0)
                             (do (cells-push rows node) (cells-push rows (+ 133 slot))
-                                (cells-push rows (su-intern table seen v)) (cells-push rows (bytes-len v))
+                                (cells-push rows (su-intern table seen v)) (cells-push rows (su-text-len v))
                                 (cells-push rows xw) (set count (+ count 1))))))
                       (set xf (+ xf 1)))))
               (set node (+ node 1))))

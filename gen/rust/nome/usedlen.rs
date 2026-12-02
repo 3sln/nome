@@ -330,6 +330,49 @@ pub fn ul_cq_ctx(mut ctx: &mut crate::port::Cells, cqv: &mut crate::port::Cells,
     }
     return got_i + got_b;
 }
+pub(crate) fn ul_size_eval(b: &[u8], from: i32, to: i32, rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, um: &mut crate::port::Cells, cqv: &mut crate::port::Cells, lens: &mut crate::port::Cells, mut lhs: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, el: i32, parent: i32, base: i32, t: &[u8]) -> i32 {
+    // `el`'s own `font-size` text, `b` from `from` to `to`, against its
+    // parent's size `base`: `ul-size-get`'s evaluation (`t` the table,
+    // for the `lh` walk).
+    let mut size: i32 = base;
+    let mut plh: i32 = 0;
+    let mut prlh: i32 = 0;
+    // D1437: `lh` IN `font-size` IS THE PARENT'S, and `rlh` the
+    // root's -- the initial value's on the root itself (css-values-4
+    // 6.1.1). Asked before the text is tokenized: the answer may
+    // tokenize an ancestor's `line-height` in the same scratch.
+    if ul_has_lh_at(b, from, to) == 1 {
+        plh = ul_lh_get(t, rows, nodes, sizes, lens, lhs, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, parent);
+        prlh = ul_rlh_for(t, rows, nodes, sizes, lens, lhs, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, el, 1);
+    }
+    crate::port::cells_drop(toks, 0);
+    css_tokenize_range(toks, b, from, to);
+    let n: i32 = crate::port::cells_len(toks);
+    let px: i32 = abs_font_size(b, toks, 0, n, base, root);
+    if px >= 0 {
+        size = px;
+    } else {
+        ctx_fill(ctx, base, root, 0, 0, 0, 0, vw, vh, 0);
+        // A font-relative unit in `font-size` is the PARENT's
+        // font (css-values-4 6.1.1).
+        ul_unit_ctx(ctx, um, parent, base);
+        ul_cq_ctx(ctx, cqv, nodes, el);
+        crate::port::cells_set(ctx, cx_lh(), plh);
+        crate::port::cells_set(ctx, cx_rlh(), prlh);
+        crate::port::cells_set(ctx, cx_basis(), base);
+        crate::port::cells_set(ctx, cx_basis_ok(), 1);
+        let got: i32 = abs_length(prog, ops, stack, ctx, b, toks, 0, n);
+        if got == ev_length() {
+            size = math_value(stack);
+        }
+        // D1211: css-values-4 6.1 -- a unitless zero is a
+        // <length>, so `font-size: 0` is zero and not the parent's.
+        if (got == ev_number()) && (math_value(stack) == 0) {
+            size = 0;
+        }
+    }
+    return size;
+}
 pub(crate) fn ul_size_get(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, um: &mut crate::port::Cells, cqv: &mut crate::port::Cells, lens: &mut crate::port::Cells, mut lhs: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, el: i32) -> i32 {
     // THE CHAIN `bb absolute` HAS GATED SINCE P2.17 (D901), which each
     // host walked by recursion with a memo and now this does, over the
@@ -368,43 +411,19 @@ pub(crate) fn ul_size_get(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut c
     let i: i32 = ut_at(rows, el, us_font_size());
     let mut size: i32 = base;
     if i >= 0 {
-        let from: i32 = ul_from(t, rows, i);
-        let to: i32 = ul_to(t, rows, i);
-        let mut plh: i32 = 0;
-        let mut prlh: i32 = 0;
-        // D1437: `lh` IN `font-size` IS THE PARENT'S, and `rlh` the
-        // root's -- the initial value's on the root itself (css-values-4
-        // 6.1.1). Asked before the text is tokenized: the answer may
-        // tokenize an ancestor's `line-height` in the same scratch.
-        if ul_has_lh_at(t, from, to) == 1 {
-            plh = ul_lh_get(t, rows, nodes, sizes, lens, lhs, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, parent);
-            prlh = ul_rlh_for(t, rows, nodes, sizes, lens, lhs, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, el, 1);
-        }
-        crate::port::cells_drop(toks, 0);
-        css_tokenize_range(toks, t, from, to);
-        let n: i32 = crate::port::cells_len(toks);
-        let px: i32 = abs_font_size(t, toks, 0, n, base, root);
-        if px >= 0 {
-            size = px;
+        let mx: i32 = ut_mixed_at(t, rows, i);
+        // D1451: a registered length's `var()` in `font-size` is the
+        // custom property's writer's (`ul-mixed-text`) -- an ancestor's;
+        // the rest of the value the parent's, as below.
+        if mx >= 0 {
+            let mt: &mut Vec<u8> = &mut Vec::<u8>::new();
+            if ul_mixed_text(t, mx, el, nodes, sizes, um, cqv, root, vw, vh, toks, prog, ops, stack, ctx, &mut crate::port::Cells::new(), mt, rows, lens, lhs) == 1 {
+                size = ul_size_eval(&(mt)[..], 0, (mt).len() as i32, rows, nodes, sizes, toks, prog, ops, stack, ctx, um, cqv, lens, lhs, root, vw, vh, el, parent, base, t);
+            } else {
+                size = ul_size_eval(t, ul_from(t, rows, i), ul_to(t, rows, i), rows, nodes, sizes, toks, prog, ops, stack, ctx, um, cqv, lens, lhs, root, vw, vh, el, parent, base, t);
+            }
         } else {
-            ctx_fill(ctx, base, root, 0, 0, 0, 0, vw, vh, 0);
-            // A font-relative unit in `font-size` is the PARENT's
-            // font (css-values-4 6.1.1).
-            ul_unit_ctx(ctx, um, parent, base);
-            ul_cq_ctx(ctx, cqv, nodes, el);
-            crate::port::cells_set(ctx, cx_lh(), plh);
-            crate::port::cells_set(ctx, cx_rlh(), prlh);
-            crate::port::cells_set(ctx, cx_basis(), base);
-            crate::port::cells_set(ctx, cx_basis_ok(), 1);
-            let got: i32 = abs_length(prog, ops, stack, ctx, t, toks, 0, n);
-            if got == ev_length() {
-                size = math_value(stack);
-            }
-            // D1211: css-values-4 6.1 -- a unitless zero is a
-            // <length>, so `font-size: 0` is zero and not the parent's.
-            if (got == ev_number()) && (math_value(stack) == 0) {
-                size = 0;
-            }
+            size = ul_size_eval(t, ul_from(t, rows, i), ul_to(t, rows, i), rows, nodes, sizes, toks, prog, ops, stack, ctx, um, cqv, lens, lhs, root, vw, vh, el, parent, base, t);
         }
     }
     crate::port::cells_set(sizes, el, size);
@@ -446,6 +465,27 @@ pub fn ul_lh_memo(mut lhs: &mut crate::port::Cells, nodes: &mut crate::port::Cel
     crate::port::cells_fill(lhs, n, -1);
     return n;
 }
+pub(crate) fn ul_lh_text(b: &[u8], from: i32, to: i32, nodes: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, um: &mut crate::port::Cells, cqv: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, w: i32, wsize: i32, size: i32, plh: i32, prlh: i32) -> i32 {
+    // A `line-height` text, `b` from `from` to `to`, written on `w`:
+    // `ul-lh-eval`'s length, or -1 where it is not one.
+    crate::port::cells_drop(toks, 0);
+    css_tokenize_range(toks, b, from, to);
+    ctx_fill(ctx, wsize, root, 0, 0, 0, 0, vw, vh, 0);
+    ul_unit_ctx(ctx, um, w, wsize);
+    ul_cq_ctx(ctx, cqv, nodes, w);
+    crate::port::cells_set(ctx, cx_lh(), plh);
+    crate::port::cells_set(ctx, cx_rlh(), prlh);
+    crate::port::cells_set(ctx, cx_basis(), wsize);
+    crate::port::cells_set(ctx, cx_basis_ok(), 1);
+    let got: i32 = abs_length(prog, ops, stack, ctx, b, toks, 0, crate::port::cells_len(toks));
+    if got == ev_length() {
+        return math_value(stack);
+    }
+    if got == ev_number() {
+        return ul_times(size, math_value(stack));
+    }
+    return -1;
+}
 pub(crate) fn ul_lh_eval(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, mut lhs: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, um: &mut crate::port::Cells, cqv: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, x: i32) -> i32 {
     // Element `x`'s computed `line-height` as a length, from its text:
     // evaluated where it was WRITTEN, with that writer's font size as
@@ -467,21 +507,19 @@ pub(crate) fn ul_lh_eval(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut cr
             plh = ul_lh_get(t, rows, nodes, sizes, lens, lhs, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, wparent);
             prlh = ul_rlh_for(t, rows, nodes, sizes, lens, lhs, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, w, 1);
         }
-        crate::port::cells_drop(toks, 0);
-        css_tokenize_range(toks, t, from, to);
-        ctx_fill(ctx, wsize, root, 0, 0, 0, 0, vw, vh, 0);
-        ul_unit_ctx(ctx, um, w, wsize);
-        ul_cq_ctx(ctx, cqv, nodes, w);
-        crate::port::cells_set(ctx, cx_lh(), plh);
-        crate::port::cells_set(ctx, cx_rlh(), prlh);
-        crate::port::cells_set(ctx, cx_basis(), wsize);
-        crate::port::cells_set(ctx, cx_basis_ok(), 1);
-        let got: i32 = abs_length(prog, ops, stack, ctx, t, toks, 0, crate::port::cells_len(toks));
-        if got == ev_length() {
-            v = math_value(stack);
+        // D1451: a value whose registered lengths carry their
+        // writers is read as `ul-mixed-text` makes it one writer's.
+        let mx: i32 = ut_mixed_at(t, rows, i);
+        let mut done: i32 = 0;
+        if mx >= 0 {
+            let mt: &mut Vec<u8> = &mut Vec::<u8>::new();
+            if ul_mixed_text(t, mx, w, nodes, sizes, um, cqv, root, vw, vh, toks, prog, ops, stack, ctx, &mut crate::port::Cells::new(), mt, rows, lens, lhs) == 1 {
+                v = ul_lh_text(&(mt)[..], 0, (mt).len() as i32, nodes, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, w, wsize, size, plh, prlh);
+                done = 1;
+            }
         }
-        if got == ev_number() {
-            v = ul_times(size, math_value(stack));
+        if done == 0 {
+            v = ul_lh_text(t, from, to, nodes, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, w, wsize, size, plh, prlh);
         }
     }
     if v < 0 {
@@ -720,53 +758,95 @@ pub(crate) fn ul_call_end(toks: &mut crate::port::Cells, k: i32, n: i32) -> i32 
     }
     return -1;
 }
-pub(crate) fn ul_mixed_text(t: &[u8], mx: i32, lw: i32, nodes: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, um: &mut crate::port::Cells, cqv: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, mut toks: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, mut split: &mut crate::port::Cells, mut out: &mut Vec<u8>, rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, mut lhs: &mut crate::port::Cells, selfref: i32) -> i32 {
-    // D1407: the suffix at `mx` (`ut-mixed-mark`) made one writer's
-    // text: each marked `calc()` evaluated where the custom property
-    // was written -- the ancestor of `lw` the suffix counts up to --
-    // and written back as `calc(<LayoutUnits>px / 64)`, with the
-    // percentage a `<length-percentage>` keeps, into `out`; the rest
-    // copied. 1, or 0 when it cannot be read.
+pub(crate) fn ul_push_px(mut out: &mut Vec<u8>, lu: i32) -> i32 {
+    // D1451: a count of LayoutUnits as a CSS number, exactly (a 64th
+    // is 0.015625), with no trailing zero: 1281 is `20.015625`.
+    let mut v: i32 = lu;
+    if v < 0 {
+        crate::port::bytes_push(out, 45);
+        v = 0 - v;
+    }
+    ul_push_int(out, v / 64);
+    let mut f: i32 = (v % 64) * 15625;
+    let mut d: i32 = 100000;
+    if f > 0 {
+        crate::port::bytes_push(out, 46);
+    }
+    while f > 0 {
+        crate::port::bytes_push(out, 48 + (f / d));
+        f = f % d;
+        d = d / 10;
+    }
+    return 0;
+}
+pub fn ul_mixed_text(t: &[u8], mx: i32, lw: i32, nodes: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, um: &mut crate::port::Cells, cqv: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, mut toks: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, mut split: &mut crate::port::Cells, mut out: &mut Vec<u8>, rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, mut lhs: &mut crate::port::Cells) -> i32 {
+    // D1407, D1451: the suffix at `mx` (`ut-mixed-mark`) made one
+    // writer's text: each marked `calc()` evaluated where its custom
+    // property was written -- the ancestor of `lw` the suffix's list
+    // counts up to, one count a mark in order -- and written back as
+    // an absolute length (`<px>px`, or `calc(<pct>% + <px>px)` with
+    // the percentage a `<length-percentage>` keeps for the reader's
+    // basis), into `out`; the rest copied. 1, or 0 when it cannot be
+    // read. A writer's `lh` is its own: the custom property is not its
+    // `line-height` (one that is, on the same element, is a cycle).
     let tn: i32 = crate::port::blob_len(t);
+    let ws: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let wsz: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let wlh: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut pos: i32 = mx + 1;
     let mut up: i32 = 0;
-    while (pos < tn) && ((crate::port::blob_u8(t, pos) >= 48) && (crate::port::blob_u8(t, pos) <= 57)) {
-        up = (up * 10) + (crate::port::blob_u8(t, pos) - 48);
+    while (pos < tn) && (crate::port::blob_u8(t, pos) != 58) {
+        let c: i32 = crate::port::blob_u8(t, pos);
+        if c == 44 {
+            crate::port::cells_push(ws, up);
+            up = 0;
+        } else if (c >= 48) && (c <= 57) {
+            up = (up * 10) + (c - 48);
+        } else {
+            return 0;
+        }
         pos += 1;
     }
     if pos >= tn {
         return 0;
     }
-    if crate::port::blob_u8(t, pos) != 58 {
-        return 0;
-    }
+    crate::port::cells_push(ws, up);
     pos += 1;
     let mfrom: i32 = pos;
     let mut mto: i32 = pos;
-    let mut w: i32 = lw;
-    let mut u: i32 = 0;
+    let mut q: i32 = 0;
     while (mto < tn) && (crate::port::blob_u8(t, mto) != ut_mixed_mark()) {
         mto += 1;
     }
     if mto >= tn {
         return 0;
     }
-    while (u < up) && (w >= 0) {
-        w = node_at(nodes, w, nf_parent());
-        u += 1;
+    // Each writer, its font size and `lh`s, before anything is
+    // tokenized: they may walk ancestors in the same scratch.
+    while q < crate::port::cells_len(ws) {
+        let mut w: i32 = lw;
+        let mut u: i32 = 0;
+        while (u < crate::port::cells_at(ws, q)) && (w >= 0) {
+            w = node_at(nodes, w, nf_parent());
+            u += 1;
+        }
+        if w < 0 {
+            return 0;
+        }
+        crate::port::cells_set(ws, q, w);
+        crate::port::cells_push(wsz, ul_size_get(t, rows, nodes, sizes, toks, prog, ops, stack, ctx, um, cqv, lens, lhs, root, vw, vh, w));
+        if ul_has_lh_at(t, mfrom, mto) == 1 {
+            crate::port::cells_push(wlh, ul_lh_for(t, rows, nodes, sizes, lens, lhs, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, w, 0));
+            crate::port::cells_push(wlh, ul_rlh_for(t, rows, nodes, sizes, lens, lhs, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, w, 0));
+        } else {
+            crate::port::cells_push(wlh, 0);
+            crate::port::cells_push(wlh, 0);
+        }
+        q += 1;
     }
-    if w < 0 {
-        return 0;
-    }
-    let wem: i32 = ul_font_size(sizes, w, root);
     let mut cp: i32 = mfrom;
     let mut k: i32 = 0;
-    let mut mlh: i32 = 0;
-    let mut mrlh: i32 = 0;
-    if ul_has_lh_at(t, mfrom, mto) == 1 {
-        mlh = ul_lh_for(t, rows, nodes, sizes, lens, lhs, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, w, selfref);
-        mrlh = ul_rlh_for(t, rows, nodes, sizes, lens, lhs, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, w, selfref);
-    }
+    let mut nth: i32 = 0;
     crate::port::bytes_drop(out, 0);
     crate::port::cells_drop(toks, 0);
     css_tokenize_range(toks, t, mfrom, mto);
@@ -774,18 +854,24 @@ pub(crate) fn ul_mixed_text(t: &[u8], mx: i32, lw: i32, nodes: &mut crate::port:
     while k < n {
         if ul_magic_call(t, toks, k, n) == 1 {
             let e: i32 = ul_call_end(toks, k, n);
+            let mut wi: i32 = nth;
             if e < 0 {
                 return 0;
             }
+            if wi >= crate::port::cells_len(ws) {
+                wi = crate::port::cells_len(ws) - 1;
+            }
             let cs: i32 = crate::port::cells_at(toks, k + 1);
             let ce: i32 = crate::port::cells_at(toks, e + 1) + crate::port::cells_at(toks, e + 2);
+            let w: i32 = crate::port::cells_at(ws, wi);
+            let wem: i32 = crate::port::cells_at(wsz, wi);
             let mut wlen: i32 = 0;
             let mut pct: i32 = 0;
             ctx_fill(ctx, wem, root, 0, 0, 0, 0, vw, vh, 0);
             ul_unit_ctx(ctx, um, w, wem);
             ul_cq_ctx(ctx, cqv, nodes, w);
-            crate::port::cells_set(ctx, cx_lh(), mlh);
-            crate::port::cells_set(ctx, cx_rlh(), mrlh);
+            crate::port::cells_set(ctx, cx_lh(), crate::port::cells_at(wlh, wi * 2));
+            crate::port::cells_set(ctx, cx_rlh(), crate::port::cells_at(wlh, (wi * 2) + 1));
             if ul_has_pct_at(t, cs, ce) == 1 {
                 crate::port::cells_drop(split, 0);
                 if abs_length_split(prog, ops, stack, ctx, t, toks, k, e + 3, split) == 0 {
@@ -800,33 +886,28 @@ pub(crate) fn ul_mixed_text(t: &[u8], mx: i32, lw: i32, nodes: &mut crate::port:
                 wlen = math_value(stack);
             }
             ul_copy(out, t, cp, cs);
-            crate::port::bytes_push(out, 99);
-            crate::port::bytes_push(out, 97);
-            crate::port::bytes_push(out, 108);
-            crate::port::bytes_push(out, 99);
-            crate::port::bytes_push(out, 40);
-            ul_push_int(out, wlen);
-            crate::port::bytes_push(out, 112);
-            crate::port::bytes_push(out, 120);
-            crate::port::bytes_push(out, 32);
-            crate::port::bytes_push(out, 47);
-            crate::port::bytes_push(out, 32);
-            crate::port::bytes_push(out, 54);
-            crate::port::bytes_push(out, 52);
-            if pct != 0 {
+            if pct == 0 {
+                ul_push_px(out, wlen);
+                crate::port::bytes_push(out, 112);
+                crate::port::bytes_push(out, 120);
+            } else {
+                crate::port::bytes_push(out, 99);
+                crate::port::bytes_push(out, 97);
+                crate::port::bytes_push(out, 108);
+                crate::port::bytes_push(out, 99);
+                crate::port::bytes_push(out, 40);
+                ul_push_px(out, pct);
+                crate::port::bytes_push(out, 37);
                 crate::port::bytes_push(out, 32);
                 crate::port::bytes_push(out, 43);
                 crate::port::bytes_push(out, 32);
-                ul_push_int(out, pct);
-                crate::port::bytes_push(out, 37);
-                crate::port::bytes_push(out, 32);
-                crate::port::bytes_push(out, 47);
-                crate::port::bytes_push(out, 32);
-                crate::port::bytes_push(out, 54);
-                crate::port::bytes_push(out, 52);
+                ul_push_px(out, wlen);
+                crate::port::bytes_push(out, 112);
+                crate::port::bytes_push(out, 120);
+                crate::port::bytes_push(out, 41);
             }
-            crate::port::bytes_push(out, 41);
             cp = ce;
+            nth += 1;
             k = e + 3;
         } else {
             k += 3;
@@ -1011,7 +1092,7 @@ pub fn ul_fill(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port:
                     }
                     // D1407: a value with two writers is made
                     // one writer's first (`ul-mixed-text`).
-                    if (mx >= 0) && (ul_mixed_text(t, mx, lw, nodes, sizes, um, cqv, root, vw, vh, toks, prog, ops, stack, ctx, split, mixed, rows, lens, lhs, selfref) == 1) {
+                    if (mx >= 0) && (ul_mixed_text(t, mx, lw, nodes, sizes, um, cqv, root, vw, vh, toks, prog, ops, stack, ctx, split, mixed, rows, lens, lhs) == 1) {
                         if ul_has_lh_at(&(mixed)[..], 0, (mixed).len() as i32) == 1 {
                             lhv = ul_lh_for(t, rows, nodes, sizes, lens, lhs, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, lw, selfref);
                             rlhv = ul_rlh_for(t, rows, nodes, sizes, lens, lhs, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, lw, selfref);
@@ -1047,6 +1128,165 @@ pub fn ul_fill(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port:
     }
     lp_attach(lens, plan_pool, plan_keys);
     return n;
+}
+pub(crate) fn ul_settled_find(tb: &mut Vec<u8>, mixed: &mut Vec<u8>, mx: i32, e: i32) -> i32 {
+    // Where the table already holds `mixed`, byte 254 and the suffix
+    // `tb` holds from `mx` + 1 to `e`, or -1.
+    let tn: i32 = (tb).len() as i32;
+    let mlen: i32 = (mixed).len() as i32;
+    let slen: i32 = e - mx;
+    let mut q: i32 = mlen;
+    while (q + slen) < tn {
+        if ((tb)[(q) as usize] as i32) == ut_settled_mark() {
+            let p: i32 = q - mlen;
+            let mut same: i32 = 1;
+            let mut k: i32 = 0;
+            while (same == 1) && (k < mlen) {
+                if ((tb)[(p + k) as usize] as i32) != ((mixed)[(k) as usize] as i32) {
+                    same = 0;
+                }
+                k += 1;
+            }
+            k = 1;
+            while (same == 1) && (k <= slen) {
+                if ((tb)[(q + k) as usize] as i32) != ((tb)[(mx + k) as usize] as i32) {
+                    same = 0;
+                }
+                k += 1;
+            }
+            if same == 1 {
+                return p;
+            }
+        }
+        q += 1;
+    }
+    return -1;
+}
+pub(crate) fn ul_settle_row(mut tb: &mut Vec<u8>, mut rows: &mut crate::port::Cells, i: i32, lw: i32, force: i32, nodes: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, um: &mut crate::port::Cells, cqv: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, mut toks: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, mut split: &mut crate::port::Cells, mut mixed: &mut Vec<u8>, mut lhs: &mut crate::port::Cells) -> i32 {
+    // Row `i` (written on `lw`), if it carries a suffix: its text made
+    // one writer's (`ul-mixed-text`) and appended to the table with the
+    // suffix after it again (led by `ut-settled-mark`), and the row
+    // pointed at it. A settled row is done again only when `force`.
+    let mx: i32 = ut_mixed_at(&(tb)[..], rows, i);
+    if mx < 0 {
+        return 0;
+    }
+    if (force == 0) && (((tb)[(mx) as usize] as i32) == ut_settled_mark()) {
+        return 0;
+    }
+    if ul_mixed_text(&(tb)[..], mx, lw, nodes, sizes, um, cqv, root, vw, vh, toks, prog, ops, stack, ctx, split, mixed, rows, lens, lhs) == 0 {
+        return 0;
+    }
+    let mut e: i32 = mx + 1;
+    while ((tb)[(e) as usize] as i32) != ut_mixed_mark() {
+        e += 1;
+    }
+    // THE SAME TEXT IS NOT WRITTEN TWICE: a sparse row `su-fill`
+    // remade is settled to the copy an earlier settle wrote, so a
+    // reader still holding the table as it was then reads it whole.
+    let old: i32 = ul_settled_find(tb, mixed, mx, e);
+    if old >= 0 {
+        crate::port::cells_set(rows, i, old);
+        crate::port::cells_set(rows, i + 1, (mixed).len() as i32);
+        return 1;
+    }
+    let start: i32 = (tb).len() as i32;
+    let mlen: i32 = (mixed).len() as i32;
+    let mut j: i32 = 0;
+    while j < mlen {
+        crate::port::bytes_push(tb, (mixed)[(j) as usize] as i32);
+        j += 1;
+    }
+    crate::port::bytes_push(tb, ut_settled_mark());
+    j = mx + 1;
+    while j <= e {
+        let c: i32 = (tb)[(j) as usize] as i32;
+        crate::port::bytes_push(tb, c);
+        j += 1;
+    }
+    crate::port::cells_set(rows, i, start);
+    crate::port::cells_set(rows, i + 1, mlen);
+    return 1;
+}
+pub fn ul_settle(mut tb: &mut Vec<u8>, mut rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, um: &mut crate::port::Cells, cqv: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, first: i32, ask_only: i32) -> i32 {
+    // D1451: EVERY READER SEES A REGISTERED LENGTH AS ITS WRITER'S. A
+    // row whose value holds registered `<length>`s carries their writers
+    // in a suffix (`su-fill`, D1407), which `ul-fill` reads for the
+    // used-length slots. Once the font sizes are known, each such row
+    // of the nodes from `first` -- dense and sparse -- is rewritten to
+    // the text `ul-mixed-text` makes, every registered part an absolute
+    // length, so the paint readers, transforms, shadows, filters and
+    // the rest read one writer's text as they always have. The suffix
+    // stays after the new text: a later fill (a new viewport) resolves
+    // it again. A table with no byte 255 has no suffix and pays one
+    // scan of its interned texts.
+    let tn: i32 = (tb).len() as i32;
+    let mut any: i32 = 0;
+    let mut b: i32 = 0;
+    while (b < tn) && (any == 0) {
+        if ((tb)[(b) as usize] as i32) == ut_mixed_mark() {
+            any = 1;
+        }
+        b += 1;
+    }
+    if any == 0 {
+        return 0;
+    }
+    // `ask-only` -1 asks only whether there is anything to settle.
+    if ask_only == -1 {
+        return 1;
+    }
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let prog: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ops: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let stack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ctx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let split: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lhs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mixed: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let n: i32 = ut_node_count(rows);
+    let slots: i32 = ut_slot_count();
+    let mut done: i32 = 0;
+    let mut el: i32 = first;
+    ul_lh_memo(lhs, nodes, um, root);
+    while el < n {
+        let mut s: i32 = 0;
+        while s < slots {
+            let i: i32 = ((el * slots) + s) * ut_stride();
+            let mut lw: i32 = crate::port::cells_at(rows, i + 2);
+            if lw < 0 {
+                lw = el;
+            }
+            done += ul_settle_row(tb, rows, i, lw, 1, nodes, sizes, lens, um, cqv, root, vw, vh, toks, prog, ops, stack, ctx, split, mixed, lhs);
+            s += 1;
+        }
+        el += 1;
+    }
+    let rl: i32 = crate::port::cells_len(rows);
+    if rl >= 3 {
+        if crate::port::cells_at(rows, rl - 1) == -1156001 {
+            let start: i32 = crate::port::cells_at(rows, rl - 3);
+            let count: i32 = crate::port::cells_at(rows, rl - 2);
+            let mut q: i32 = 0;
+            while q < count {
+                let rec: i32 = start + (q * 5);
+                let node: i32 = crate::port::cells_at(rows, rec);
+                let mut lw: i32 = crate::port::cells_at(rows, rec + 4);
+                if lw < 0 {
+                    lw = node;
+                }
+                // `su-fill` remakes the sparse rows of every node
+                // each time it runs: a remade row is settled again.
+                let mut force: i32 = 0;
+                if node >= first {
+                    force = 1;
+                }
+                done += ul_settle_row(tb, rows, rec + 2, lw, force, nodes, sizes, lens, um, cqv, root, vw, vh, toks, prog, ops, stack, ctx, split, mixed, lhs);
+                q += 1;
+            }
+        }
+    }
+    return done;
 }
 pub fn ul_sort(lens: &mut crate::port::Cells, el: i32, k: i32) -> i32 {
     // The sort length slot `k` of node `el` evaluated to;

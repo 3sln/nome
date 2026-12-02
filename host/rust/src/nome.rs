@@ -3925,12 +3925,34 @@ impl Document {
     /// `value` for a property already looked up: `su-text` (D1106).
     fn value_row(&mut self, el: i32, row: i32) -> String {
         let mut out: Vec<u8> = Vec::new();
-        let [_, _, _, cw_dx, cw_db, _, _, _, _, _, _] = &mut self.cw;
-        substitute::su_text(&mut self.style, &mut self.style_index,
-                            &mut self.nodes, &mut self.cnames, &mut self.ctext,
-                            &mut self.cdt, cw_dx, cw_db,
-                            el, row, &mut out);
-        String::from_utf8_lossy(&out).into_owned()
+        let marked = {
+            let [_, _, _, cw_dx, cw_db, _, _, _, _, _, _] = &mut self.cw;
+            substitute::su_value_marked(&mut self.style, &mut self.style_index,
+                                        &mut self.nodes, &mut self.cnames, &mut self.ctext,
+                                        &mut self.cdt, cw_dx, cw_db,
+                                        el, row, &mut out)
+        };
+        if marked == 0 {
+            return String::from_utf8_lossy(&out).into_owned();
+        }
+        // D1451: a registered length made absolute at its writer, against
+        // the used lengths; the text before the suffix should that fail.
+        let plain = out.iter().position(|&b| b == 255).unwrap_or(out.len());
+        self.used();
+        let mut res: Vec<u8> = Vec::new();
+        let ok = {
+            let (fdesc, mut fspan) = self.face_table();
+            let faces: Vec<&[u8]> = self.faces.iter().chain(self.derived.iter()).map(|f| &f.sfnt[..]).collect();
+            unitfaces::uf_value_text(&faces, &fdesc, &mut fspan, &self.ut_text,
+                                     &mut self.ut_rows, &mut self.nodes,
+                                     &mut self.ut_sizes, &mut self.ut_lens, &mut self.vp,
+                                     self.cfg.root_font_size, self.cfg.viewport_width,
+                                     self.cfg.viewport_height, el, &out, &mut res)
+        };
+        if ok == 1 {
+            return String::from_utf8_lossy(&res).into_owned();
+        }
+        String::from_utf8_lossy(&out[..plain]).into_owned()
     }
 
     /// The computed-text table `nome.usedtext` reads (D1034), filled by
@@ -3945,7 +3967,7 @@ impl Document {
                             &mut self.ut_text, &mut self.ut_rows,
                             &mut self.ut_seen, byel, share, classes, buckets,
                             &mut self.profiles);
-        if unitfaces::uf_stale(&mut self.ut_sizes, &mut self.nodes, &mut self.vp) == 1 {
+        if unitfaces::uf_settle_wanted(&self.ut_text, &mut self.ut_rows, &mut self.ut_sizes, &mut self.nodes, &mut self.vp) == 1 {
             // R1: lengths measured against a pending face are measured again.
             loop {
                 let before = port::face_wants();
@@ -3959,7 +3981,7 @@ impl Document {
         {
             let (fdesc, mut fspan) = self.face_table();
             let faces: Vec<&[u8]> = self.faces.iter().chain(self.derived.iter()).map(|f| &f.sfnt[..]).collect();
-            unitfaces::uf_viewport_fill(&faces, &fdesc, &mut fspan, &self.ut_text,
+            unitfaces::uf_viewport_settle(&faces, &fdesc, &mut fspan, &mut self.ut_text,
                              &mut self.ut_rows, &mut self.nodes,
                              &mut self.ut_sizes, &mut self.ut_lens,
                              &mut self.ut_share[1], self.cfg.root_font_size,

@@ -346,27 +346,26 @@ func suWriterUnit(raw *port.Bytes, toks *port.Cells, k int32) int32 {
 	return 0
 }
 
-func suLoneLengthWriter(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, el int32, raw *port.Bytes, depth int32) int32 {
+func suVarWriters(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, el int32, raw *port.Bytes, depth int32, ws *port.Cells) int32 {
 	// B24 (P2.18): COMPUTED-VALUE-TIME COERCION IN THE PRODUCTION
 	// HOSTS. A `var()` of a custom property registered `<length>` or
 	// `<length-percentage>` is that property's COMPUTED value, an
 	// absolute length -- so its relative units are the custom
 	// property's writer's, not this declaration's
 	// (css-properties-values-api-1 2.4). The used lengths resolve a
-	// value where its WRITER is (D1038), so the coercion is the
-	// writer: the custom property's, answered here, or -1. B24
-	// (D1400): not only for a lone `var()` but for any value whose
-	// every `var()` is such a property with ONE writer and whose own
-	// tokens hold no unit a writer changes (`su-writer-unit`) --
-	// `calc(var(--w) * 2 + 10px)`. D1407: a value mixing the two,
-	// `calc(var(--w) + 1em)`, has two writers in one value: it answers
-	// -2 less the custom property's writer, and keeps its own as the
-	// row's while `su-fill` records the other (`su-mark-suffix`).
+	// value where its WRITER is (D1038). D1451: one cell in `ws` a
+	// top-level `var()` of the declaration `raw` (written on `el`), in
+	// order: the element that registered length was written on, or -1
+	// (unregistered, another type, or not resolved -- its fallback is
+	// this declaration's own text). Answers bit 1 when any cell is a
+	// writer, and bit 2 when the value has text of its own writer:
+	// a unit a writer changes outside every `var()` (`su-writer-unit`)
+	// or a `var()` that is no registered length.
+	port.CellsDrop(ws, 0)
 	var toks *port.Cells = port.NewCells()
 	csstokens.CssTokenize(toks, port.BytesBlob(raw))
 	var n int32 = port.CellsLen(toks)
-	var writer int32 = -1
-	var own int32 = 0
+	var flags int32 = 0
 	var k int32 = 0
 	for k < n {
 		var j int32 = custom.VarAt(port.BytesBlob(raw), toks, k, n)
@@ -377,47 +376,177 @@ func suLoneLengthWriter(style *port.Cells, index *port.Cells, nodes *port.Cells,
 		// The tokens before the next `var()`: no writer's unit.
 		for k < stop {
 			if suWriterUnit(raw, toks, k) == 1 {
-				own = 1
+				flags |= 2
 			}
 			k += 3
 		}
 		if j >= 0 {
 			var shut int32 = custom.VarFallbackEnd(toks, j, n)
 			var arg int32 = custom.VarArg(toks, j, n)
-			if arg < 0 {
-				return -1
+			var got int32 = -1
+			if arg >= 0 {
+				var at int32 = port.CellsAt(toks, arg+1)
+				var i int32 = custom.CnFind(cnames, ctext, port.BytesBlob(raw), at, at+port.CellsAt(toks, arg+2))
+				if i >= 0 {
+					var ty int32 = custom.CnSyntaxType(cnames, ctext, custom.CpKey(i))
+					if (ty == grammar.ApiTyLength()) || (ty == grammar.ApiTyLengthPercentage()) {
+						var v *port.Bytes = port.NewBytes()
+						var vinfo *port.Cells = port.NewCells()
+						if SuValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, custom.CpKey(i), depth+1, v, vinfo) == 1 {
+							if port.CellsLen(vinfo) >= 1 {
+								got = port.CellsAt(vinfo, 0)
+							}
+						}
+					}
+				}
 			}
-			var at int32 = port.CellsAt(toks, arg+1)
-			var i int32 = custom.CnFind(cnames, ctext, port.BytesBlob(raw), at, at+port.CellsAt(toks, arg+2))
-			if i < 0 {
-				return -1
+			port.CellsPush(ws, got)
+			if got >= 0 {
+				flags |= 1
+			} else {
+				flags |= 2
 			}
-			var ty int32 = custom.CnSyntaxType(cnames, ctext, custom.CpKey(i))
-			if (ty != grammar.ApiTyLength()) && (ty != grammar.ApiTyLengthPercentage()) {
-				return -1
-			}
-			var v *port.Bytes = port.NewBytes()
-			var vinfo *port.Cells = port.NewCells()
-			if SuValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, custom.CpKey(i), depth+1, v, vinfo) == 0 {
-				return -1
-			}
-			if port.CellsLen(vinfo) < 1 {
-				return -1
-			}
-			if (writer >= 0) && (writer != port.CellsAt(vinfo, 0)) {
-				return -1
-			}
-			writer = port.CellsAt(vinfo, 0)
 			k = shut + 3
 		}
 	}
-	if (own == 1) && (writer >= 0) {
-		return -2 - writer
+	return flags
+}
+
+func suFontUnit(raw *port.Bytes, toks *port.Cells, k int32, lhOnly int32, root int32) int32 {
+	toksV := toks.V
+	// Is token `k` a unit tying a registered length to its element's
+	// `font-size` (`lh-only` 0) or `line-height` (1); `root` 1 on the root.
+	if toksV[k] != csstokens.CtDimension() {
+		return 0
 	}
-	if own == 1 {
-		return -1
+	var kind int32 = cssvalues.DimKindOf(port.BytesBlob(raw), toks, k)
+	if kind == cssvalues.LkLh() {
+		return 1
 	}
-	return writer
+	if (root == 1) && (kind == cssvalues.LkRlh()) {
+		return 1
+	}
+	if lhOnly == 1 {
+		return 0
+	}
+	if (root == 1) && (kind == cssvalues.LkRem()) {
+		return 1
+	}
+	if ((kind == cssvalues.LkEm()) || (kind == cssvalues.LkEx())) || ((kind == cssvalues.LkCh()) || (kind == cssvalues.LkCap())) {
+		return 1
+	}
+	if kind == cssvalues.LkIc() {
+		return 1
+	}
+	return 0
+}
+
+func suIsRoot(nodes *port.Cells, el int32) int32 {
+	var p int32 = dom.NodeAt(nodes, el, dom.NfParent())
+	if p < 0 {
+		return 1
+	}
+	if dom.NodeAt(nodes, p, dom.NfKind()) != dom.NkElement() {
+		return 1
+	}
+	return 0
+}
+
+func suUnitCycle(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, el int32, key int32, lhOnly int32, depth int32) int32 {
+	// 1 when the custom property `key` is a registered length DECLARED
+	// ON `el` whose value (substituted) holds a unit `su-font-unit` ties
+	// to `el`'s `font-size` or `line-height`.
+	if depth > 16 {
+		return 0
+	}
+	var ty int32 = custom.CnSyntaxType(cnames, ctext, key)
+	if (ty != grammar.ApiTyLength()) && (ty != grammar.ApiTyLengthPercentage()) {
+		return 0
+	}
+	var r int32 = computed.CvSpecified(style, index, cnames, nodes, el, key)
+	if r < 0 {
+		return 0
+	}
+	if computed.SvAt(style, r, computed.VfEl()) != el {
+		return 0
+	}
+	var raw *port.Bytes = port.NewBytes()
+	var out *port.Bytes = port.NewBytes()
+	var toks *port.Cells = port.NewCells()
+	var root int32 = suIsRoot(nodes, el)
+	var k int32 = 0
+	SuDeclText(cdt, cdx, cdb, computed.SvAt(style, r, computed.VfSheet()), computed.SvAt(style, r, computed.VfDecl()), raw)
+	if cascadeloop.CwTextVar(cdx, cdb, computed.SvAt(style, r, computed.VfSheet()), computed.SvAt(style, r, computed.VfDecl())) != 0 {
+		if SuSubstitute(style, index, nodes, cnames, ctext, cdt, cdx, cdb, port.NewCells(), -1, el, raw, depth+1, out) == 0 {
+			return 0
+		}
+		port.BytesDrop(raw, 0)
+		SuAppend(raw, out)
+	}
+	csstokens.CssTokenize(toks, port.BytesBlob(raw))
+	for k < port.CellsLen(toks) {
+		if suFontUnit(raw, toks, k, lhOnly, root) == 1 {
+			return 1
+		}
+		k += 3
+	}
+	return 0
+}
+
+func suNamesCycle(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, el int32, raw *port.Bytes, key int32, lhOnly int32, depth int32) int32 {
+	// 1 when the `font-size` (`lh-only` 0) or `line-height` (1) value
+	// `raw`, declared on `el`, names in a `var()` a registered length
+	// `su-unit-cycle` ties to it -- only `key` when `key` is not -1.
+	var toks *port.Cells = port.NewCells()
+	var k int32 = 0
+	csstokens.CssTokenize(toks, port.BytesBlob(raw))
+	var n int32 = port.CellsLen(toks)
+	for k < n {
+		var j int32 = custom.VarAt(port.BytesBlob(raw), toks, k, n)
+		if j < 0 {
+			return 0
+		}
+		var arg int32 = custom.VarArg(toks, j, n)
+		if arg >= 0 {
+			var at int32 = port.CellsAt(toks, arg+1)
+			var i int32 = custom.CnFind(cnames, ctext, port.BytesBlob(raw), at, at+port.CellsAt(toks, arg+2))
+			if i >= 0 {
+				if (key == -1) || (key == custom.CpKey(i)) {
+					if suUnitCycle(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, custom.CpKey(i), lhOnly, depth+1) == 1 {
+						return 1
+					}
+				}
+			}
+		}
+		k = j + 3
+	}
+	return 0
+}
+
+func suOwnCycle(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, el int32, key int32, depth int32) int32 {
+	// 1 when `el`'s own `font-size` or `line-height` declaration
+	// names the registered length `key` declared on `el` in a cycle.
+	var pass int32 = 0
+	for pass < 2 {
+		var prop int32 = props.PropFontSize()
+		if pass == 1 {
+			prop = props.PropLineHeight()
+		}
+		var rf int32 = computed.CvSpecified(style, index, cnames, nodes, el, prop)
+		if rf >= 0 {
+			if computed.SvAt(style, rf, computed.VfEl()) == el {
+				if cascadeloop.CwTextVar(cdx, cdb, computed.SvAt(style, rf, computed.VfSheet()), computed.SvAt(style, rf, computed.VfDecl())) != 0 {
+					var raw *port.Bytes = port.NewBytes()
+					SuDeclText(cdt, cdx, cdb, computed.SvAt(style, rf, computed.VfSheet()), computed.SvAt(style, rf, computed.VfDecl()), raw)
+					if suNamesCycle(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, raw, key, pass, depth) == 1 {
+						return 1
+					}
+				}
+			}
+		}
+		pass += 1
+	}
+	return 0
 }
 
 func SuValue(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, el int32, row int32, depth int32, out *port.Bytes, info *port.Cells) int32 {
@@ -456,6 +585,21 @@ func SuValue(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *po
 	}
 	var at int32 = computed.SvAt(style, r, computed.VfEl())
 	var raw *port.Bytes = port.NewBytes()
+	// D1451: a registered length declared here that this element's
+	// own `font-size` or `line-height` reads through its font units
+	// is in a cycle: its registered initial value.
+	if (custom.CpIsCustom(row) == 1) && (at == el) {
+		var ty int32 = custom.CnSyntaxType(cnames, ctext, row)
+		if (ty == grammar.ApiTyLength()) || (ty == grammar.ApiTyLengthPercentage()) {
+			if suOwnCycle(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, row, depth) == 1 {
+				if SuRegisteredInitial(cnames, ctext, row, out) == 1 {
+					return suAnswer(info, el, -1)
+				} else {
+					return 0
+				}
+			}
+		}
+	}
 	SuDeclText(cdt, cdx, cdb, computed.SvAt(style, r, computed.VfSheet()), computed.SvAt(style, r, computed.VfDecl()), raw)
 	if cascadeloop.CwTextVar(cdx, cdb, computed.SvAt(style, r, computed.VfSheet()), computed.SvAt(style, r, computed.VfDecl())) == 0 {
 		if SuRegisteredOk(cnames, ctext, row, raw) == 0 {
@@ -463,6 +607,19 @@ func SuValue(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *po
 		}
 		SuAppend(out, raw)
 		return suAnswer(info, at, r)
+	}
+	// D1451: and the `font-size` or `line-height` in that cycle is
+	// `unset`, its `var()`'s fallback not taken.
+	if (row == props.PropFontSize()) || (row == props.PropLineHeight()) {
+		if custom.CnCount(cnames) > 0 {
+			var lhOnly int32 = 0
+			if row == props.PropLineHeight() {
+				lhOnly = 1
+			}
+			if suNamesCycle(style, index, nodes, cnames, ctext, cdt, cdx, cdb, at, raw, -1, lhOnly, depth) == 1 {
+				return SuUnset(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, row, depth, out, info)
+			}
+		}
 	}
 	var ok int32 = SuSubstitute(style, index, nodes, cnames, ctext, cdt, cdx, cdb, port.NewCells(), -1, at, raw, depth, out)
 	var pendingTag int32 = cascadeloop.CwTextVar(cdx, cdb, computed.SvAt(style, r, computed.VfSheet()), computed.SvAt(style, r, computed.VfDecl()))
@@ -514,18 +671,55 @@ func SuValue(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *po
 	if ok == 0 {
 		return SuUnset(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, row, depth, out, info)
 	}
-	// Not `font-size`, whose writer is read as the size it inherits.
-	if (custom.CpIsCustom(row) != 1) && (row != props.PropFontSize()) {
-		var cw int32 = suLoneLengthWriter(style, index, nodes, cnames, ctext, cdt, cdx, cdb, at, raw, depth)
-		if cw >= 0 {
-			return suAnswer(info, cw, r)
-		}
-		// D1407: two writers -- the row keeps its own, and a
-		// third cell names the custom property's.
-		if cw <= -2 {
-			suAnswer(info, at, r)
-			port.CellsPush(info, -2-cw)
-			return 1
+	// D1451: the writers of its registered lengths, after the
+	// writer and the row (`su-var-writers`). One writer and no
+	// text of the declaration's own is that writer's value (B24),
+	// but not `font-size`, whose writer is read as the size it
+	// inherits; otherwise the row keeps its own writer and
+	// `su-fill` marks each registered `var()` with its writer
+	// (`su-mark-suffix`). A `font-size`'s own element's writer is
+	// no mark: its font units are a cycle, refused above.
+	if custom.CpIsCustom(row) != 1 {
+		var ws *port.Cells = port.NewCells()
+		var flags int32 = suVarWriters(style, index, nodes, cnames, ctext, cdt, cdx, cdb, at, raw, depth, ws)
+		if (flags & 1) == 1 {
+			var lone int32 = -1
+			var marks int32 = 0
+			var q int32 = 0
+			for q < port.CellsLen(ws) {
+				if row == props.PropFontSize() {
+					if port.CellsAt(ws, q) == at {
+						port.CellsSet(ws, q, -1)
+					}
+				}
+				var wq int32 = port.CellsAt(ws, q)
+				if wq >= 0 {
+					marks += 1
+					if lone == -1 {
+						lone = wq
+					}
+					if lone != wq {
+						lone = -2
+					}
+				}
+				q += 1
+			}
+			if ((flags & 2) == 2) || (row == props.PropFontSize()) {
+				lone = -1
+			}
+			if marks > 0 {
+				if lone >= 0 {
+					suAnswer(info, lone, r)
+				} else {
+					suAnswer(info, at, r)
+				}
+				q = 0
+				for q < port.CellsLen(ws) {
+					port.CellsPush(info, port.CellsAt(ws, q))
+					q += 1
+				}
+				return 1
+			}
 		}
 	}
 	return suAnswer(info, at, r)
@@ -894,19 +1088,47 @@ func suPushInt(out *port.Bytes, v int32) int32 {
 	return 0
 }
 
-func suMarkSuffix(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, r int32, at int32, wr int32, row int32, v *port.Bytes) int32 {
-	// Append to the computed text `v` the suffix naming writer `wr`
-	// and the value with its `var()`s marked: the declaration of row
-	// `r` (on `at`) with each top-level `var()` written
+func suAppendCells(out *port.Cells, src *port.Cells) int32 {
+	srcV := src.V
+	var q int32 = 0
+	for q < int32(len(srcV)) {
+		port.CellsPush(out, srcV[q])
+		q += 1
+	}
+	return port.CellsLen(out)
+}
+
+func suMarkSuffix(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, r int32, base int32, info *port.Cells, row int32, v *port.Bytes) int32 {
+	infoV := info.V
+	// Append to the computed text `v` the suffix naming, for each
+	// marked `var()`, how many parents up from `base` (the row's
+	// writer) its writer is, and the value with those `var()`s marked:
+	// the declaration of row `r` with each top-level `var()` whose
+	// writer `info` holds from its third cell (`su-value`, D1451) written
 	// `calc(<magic> + (var(..)))`, substituted and, for a shorthand's
 	// longhand, cut as `su-value` cuts it. 1, or 0 and `v` as it was.
-	var up int32 = 0
-	var a int32 = at
-	for (a >= 0) && (a != wr) {
-		a = dom.NodeAt(nodes, a, dom.NfParent())
-		up += 1
+	var at int32 = computed.SvAt(style, r, computed.VfEl())
+	var ups *port.Bytes = port.NewBytes()
+	var q int32 = 2
+	for q < int32(len(infoV)) {
+		if infoV[q] >= 0 {
+			var up int32 = 0
+			var a int32 = base
+			for (a >= 0) && (a != infoV[q]) {
+				a = dom.NodeAt(nodes, a, dom.NfParent())
+				up += 1
+			}
+			if a < 0 {
+				return 0
+			}
+			if port.BytesLen(ups) > 0 {
+				port.BytesPush(ups, 44)
+			}
+			suPushInt(ups, up)
+		}
+		q += 1
 	}
-	if a < 0 {
+	if port.BytesLen(ups) == 0 {
 		return 0
 	}
 	var raw *port.Bytes = port.NewBytes()
@@ -914,6 +1136,7 @@ func suMarkSuffix(style *port.Cells, index *port.Cells, nodes *port.Cells, cname
 	var out *port.Bytes = port.NewBytes()
 	var toks *port.Cells = port.NewCells()
 	var pos int32 = 0
+	var nth int32 = 2
 	var k int32 = 0
 	SuDeclText(cdt, cdx, cdb, computed.SvAt(style, r, computed.VfSheet()), computed.SvAt(style, r, computed.VfDecl()), raw)
 	csstokens.CssTokenize(toks, port.BytesBlob(raw))
@@ -926,25 +1149,34 @@ func suMarkSuffix(style *port.Cells, index *port.Cells, nodes *port.Cells, cname
 			var shut int32 = custom.VarFallbackEnd(toks, j, n)
 			var from int32 = port.CellsAt(toks, j+1)
 			var to int32 = port.CellsAt(toks, shut+1) + port.CellsAt(toks, shut+2)
-			var q int32 = 0
-			SuCopy(marked, raw, pos, from)
-			port.BytesPush(marked, 99)
-			port.BytesPush(marked, 97)
-			port.BytesPush(marked, 108)
-			port.BytesPush(marked, 99)
-			port.BytesPush(marked, 40)
-			for q < usedtext.UtMagicLen() {
-				port.BytesPush(marked, usedtext.UtMagicAt(q))
-				q += 1
+			var marks int32 = 0
+			var q2 int32 = 0
+			if nth < int32(len(infoV)) {
+				if infoV[nth] >= 0 {
+					marks = 1
+				}
 			}
-			port.BytesPush(marked, 32)
-			port.BytesPush(marked, 43)
-			port.BytesPush(marked, 32)
-			port.BytesPush(marked, 40)
-			SuCopy(marked, raw, from, to)
-			port.BytesPush(marked, 41)
-			port.BytesPush(marked, 41)
-			pos = to
+			nth += 1
+			if marks == 1 {
+				SuCopy(marked, raw, pos, from)
+				port.BytesPush(marked, 99)
+				port.BytesPush(marked, 97)
+				port.BytesPush(marked, 108)
+				port.BytesPush(marked, 99)
+				port.BytesPush(marked, 40)
+				for q2 < usedtext.UtMagicLen() {
+					port.BytesPush(marked, usedtext.UtMagicAt(q2))
+					q2 += 1
+				}
+				port.BytesPush(marked, 32)
+				port.BytesPush(marked, 43)
+				port.BytesPush(marked, 32)
+				port.BytesPush(marked, 40)
+				SuCopy(marked, raw, from, to)
+				port.BytesPush(marked, 41)
+				port.BytesPush(marked, 41)
+				pos = to
+			}
 			k = shut + 3
 		}
 	}
@@ -962,11 +1194,125 @@ func suMarkSuffix(style *port.Cells, index *port.Cells, nodes *port.Cells, cname
 		SuAppend(out, cut)
 	}
 	port.BytesPush(v, usedtext.UtMixedMark())
-	suPushInt(v, up)
+	SuAppend(v, ups)
 	port.BytesPush(v, 58)
 	SuAppend(v, out)
 	port.BytesPush(v, usedtext.UtMixedMark())
 	return 1
+}
+
+func SuValueMarked(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, el int32, row int32, out *port.Bytes) int32 {
+	// D1451: what a by-name `Value` answers, `su-text` into `out` --
+	// and, where that text holds a registered `<length>` or
+	// `<length-percentage>` (a `var()` of one, or such a custom
+	// property's own value), the D1407 suffix after it naming each
+	// one's writer counted up from `el`: such a value's computed value
+	// is an ABSOLUTE length (css-properties-values-api-1 2.4), which
+	// only the font sizes give. Answers 1 with a suffix, which the host
+	// resolves (`uf-value-text`), else 0 and the text is the answer.
+	var info *port.Cells = port.NewCells()
+	if SuValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, row, 0, out, info) == 0 {
+		port.BytesDrop(out, 0)
+		if custom.CpIsCustom(row) != 1 {
+			SuInitialText(row, out)
+		}
+		return 0
+	}
+	if custom.CpIsCustom(row) == 1 {
+		var ty int32 = custom.CnSyntaxType(cnames, ctext, row)
+		if (ty != grammar.ApiTyLength()) && (ty != grammar.ApiTyLengthPercentage()) {
+			return 0
+		}
+		if port.CellsLen(info) < 1 {
+			return 0
+		}
+		var up int32 = 0
+		var a int32 = el
+		var q int32 = 0
+		var body *port.Bytes = port.NewBytes()
+		for (a >= 0) && (a != port.CellsAt(info, 0)) {
+			a = dom.NodeAt(nodes, a, dom.NfParent())
+			up += 1
+		}
+		if a < 0 {
+			return 0
+		}
+		SuAppend(body, out)
+		port.BytesPush(out, usedtext.UtMixedMark())
+		suPushInt(out, up)
+		port.BytesPush(out, 58)
+		port.BytesPush(out, 99)
+		port.BytesPush(out, 97)
+		port.BytesPush(out, 108)
+		port.BytesPush(out, 99)
+		port.BytesPush(out, 40)
+		for q < usedtext.UtMagicLen() {
+			port.BytesPush(out, usedtext.UtMagicAt(q))
+			q += 1
+		}
+		port.BytesPush(out, 32)
+		port.BytesPush(out, 43)
+		port.BytesPush(out, 32)
+		port.BytesPush(out, 40)
+		SuAppend(out, body)
+		port.BytesPush(out, 41)
+		port.BytesPush(out, 41)
+		port.BytesPush(out, usedtext.UtMixedMark())
+		return 1
+	}
+	if port.CellsLen(info) < 3 {
+		return 0
+	}
+	return suMarkSuffix(style, index, nodes, cnames, ctext, cdt, cdx, cdb, port.CellsAt(info, 1), el, info, row, out)
+}
+
+func suRowText(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, profiles *port.Cells, on int32, el int32, row int32, dflt int32, v *port.Bytes, info *port.Cells, marks *port.Cells) int32 {
+	// One row of the computed-text table: `row`'s computed text on
+	// `el` into `v` (the initial value when there is none), D1405's
+	// profiles applied, and (D1407, D1451) where the value holds
+	// registered lengths and the profiles did not replace it, the
+	// suffix naming each one's writer after it (`su-mark-suffix`).
+	// Answers the writer -- `dflt` when nothing gave one. The text's
+	// length without the suffix is `su-text-len`'s.
+	var w int32 = dflt
+	var mrow int32 = -1
+	if SuValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, row, 0, v, info) == 1 {
+		if port.CellsAt(info, 0) >= 0 {
+			w = port.CellsAt(info, 0)
+		}
+	} else {
+		SuInitialText(row, v)
+	}
+	if port.CellsLen(info) >= 3 {
+		if port.CellsAt(info, 0) >= 0 {
+			mrow = port.CellsAt(info, 1)
+			port.CellsDrop(marks, 0)
+			suAppendCells(marks, info)
+		}
+	}
+	var was int32 = w
+	w = suProfiled(style, index, nodes, cnames, ctext, cdt, cdx, cdb, profiles, on, el, row, w, v, info)
+	if (mrow >= 0) && (w == was) {
+		suMarkSuffix(style, index, nodes, cnames, ctext, cdt, cdx, cdb, mrow, was, marks, row, v)
+	}
+	return w
+}
+
+func suTextLen(v *port.Bytes) int32 {
+	// A row text's length without its suffix: a suffix ends the text
+	// with byte 255, which no computed text otherwise holds.
+	var n int32 = port.BytesLen(v)
+	if n == 0 {
+		return 0
+	}
+	if port.BytesAt(v, n-1) != usedtext.UtMixedMark() {
+		return n
+	}
+	var j int32 = 0
+	for port.BytesAt(v, j) != usedtext.UtMixedMark() {
+		j += 1
+	}
+	return j
 }
 
 func SuFill(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, table *port.Bytes, rows *port.Cells, seen *port.Cells, byel *port.Cells, share *port.Cells, classes *port.Cells, buckets *port.Cells, profiles *port.Cells) int32 {
@@ -987,6 +1333,7 @@ func SuFill(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *por
 	}
 	var v *port.Bytes = port.NewBytes()
 	var info *port.Cells = port.NewCells()
+	var marks *port.Cells = port.NewCells()
 	var on int32 = 0
 	var fresh int32 = 0
 	var slots int32 = usedtext.UtSlotCount()
@@ -1003,6 +1350,8 @@ func SuFill(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *por
 		for s < slots {
 			var row int32 = usedtext.UtSlotRow(s)
 			var w int32 = el
+			// `su-row-text` written out: the dense rows are every
+			// slot of every node, and the call is measurable there.
 			if SuValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, row, 0, v, info) == 1 {
 				if port.CellsAt(info, 0) >= 0 {
 					w = port.CellsAt(info, 0)
@@ -1010,21 +1359,22 @@ func SuFill(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *por
 			} else {
 				SuInitialText(row, v)
 			}
-			var mixed int32 = -1
-			var mrow int32 = -1
-			var was int32 = w
-			// D1407: a value with two writers carries the other,
-			// unless D1405's profiles replaced it.
-			if port.CellsLen(info) >= 3 {
+			if port.CellsLen(info) < 3 {
+				w = suProfiled(style, index, nodes, cnames, ctext, cdt, cdx, cdb, profiles, on, el, row, w, v, info)
+				seenLen = port.BytesLen(v)
+			} else {
+				var mrow int32 = -1
+				var was int32 = w
 				if port.CellsAt(info, 0) >= 0 {
-					mixed = port.CellsAt(info, 2)
 					mrow = port.CellsAt(info, 1)
+					port.CellsDrop(marks, 0)
+					suAppendCells(marks, info)
 				}
-			}
-			w = suProfiled(style, index, nodes, cnames, ctext, cdt, cdx, cdb, profiles, on, el, row, w, v, info)
-			seenLen = port.BytesLen(v)
-			if (mixed >= 0) && (w == was) {
-				suMarkSuffix(style, index, nodes, cnames, ctext, cdt, cdx, cdb, mrow, was, mixed, row, v)
+				w = suProfiled(style, index, nodes, cnames, ctext, cdt, cdx, cdb, profiles, on, el, row, w, v, info)
+				seenLen = port.BytesLen(v)
+				if (mrow >= 0) && (w == was) {
+					suMarkSuffix(style, index, nodes, cnames, ctext, cdt, cdx, cdb, mrow, was, marks, row, v)
+				}
 			}
 			port.CellsPush(rows, SuIntern(table, seen, v))
 			port.CellsPush(rows, seenLen)
@@ -1093,16 +1443,11 @@ func SuFill(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *por
 					if field == 2 {
 						prop = props.PropTextTransform()
 					}
-					if SuValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, node, prop, 0, v, info) == 1 {
-						writer = port.CellsAt(info, 0)
-					} else {
-						SuInitialText(prop, v)
-					}
-					writer = suProfiled(style, index, nodes, cnames, ctext, cdt, cdx, cdb, profiles, on, node, prop, writer, v, info)
+					writer = suRowText(style, index, nodes, cnames, ctext, cdt, cdx, cdb, profiles, on, node, prop, -1, v, info, marks)
 					port.CellsPush(rows, node)
 					port.CellsPush(rows, 125+field)
 					port.CellsPush(rows, SuIntern(table, seen, v))
-					port.CellsPush(rows, port.BytesLen(v))
+					port.CellsPush(rows, suTextLen(v))
 					port.CellsPush(rows, writer)
 					count += 1
 					field += 1
@@ -1125,16 +1470,11 @@ func SuFill(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *por
 					if bs == 4 {
 						bp = props.PropBorderImageRepeat()
 					}
-					if SuValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, node, bp, 0, v, info) == 1 {
-						bw = port.CellsAt(info, 0)
-					} else {
-						SuInitialText(bp, v)
-					}
-					bw = suProfiled(style, index, nodes, cnames, ctext, cdt, cdx, cdb, profiles, on, node, bp, bw, v, info)
+					bw = suRowText(style, index, nodes, cnames, ctext, cdt, cdx, cdb, profiles, on, node, bp, node, v, info, marks)
 					port.CellsPush(rows, node)
 					port.CellsPush(rows, 128+bs)
 					port.CellsPush(rows, SuIntern(table, seen, v))
-					port.CellsPush(rows, port.BytesLen(v))
+					port.CellsPush(rows, suTextLen(v))
 					port.CellsPush(rows, bw)
 					count += 1
 					bs += 1
@@ -1145,17 +1485,12 @@ func SuFill(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *por
 				var slot int32 = port.CellsAt(extra, xf)
 				var xp int32 = usedtext.UtExtraProp(slot)
 				var xw int32 = node
-				if SuValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, node, xp, 0, v, info) == 1 {
-					xw = port.CellsAt(info, 0)
-				} else {
-					SuInitialText(xp, v)
-				}
-				xw = suProfiled(style, index, nodes, cnames, ctext, cdt, cdx, cdb, profiles, on, node, xp, xw, v, info)
+				xw = suRowText(style, index, nodes, cnames, ctext, cdt, cdx, cdb, profiles, on, node, xp, node, v, info, marks)
 				if suExtraDefault(v, slot) == 0 {
 					port.CellsPush(rows, node)
 					port.CellsPush(rows, 133+slot)
 					port.CellsPush(rows, SuIntern(table, seen, v))
-					port.CellsPush(rows, port.BytesLen(v))
+					port.CellsPush(rows, suTextLen(v))
 					port.CellsPush(rows, xw)
 					count += 1
 				}

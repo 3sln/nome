@@ -1,0 +1,10 @@
+go mixed | 22.013->22.055 G median (+0.19%), ranges 21.901-22.071 / 21.880-22.095 | cpu median 2.659->2.591 | pages 208/208
+go book12 | 8.406->8.349 G median (-0.68%), ranges 8.353-8.478 / 8.323-8.384 | cpu median 0.892->0.864 | pages 96/96
+rust mixed | 12.656->12.619 G median (-0.29%), ranges 12.572-12.709 / 12.601-12.670 | cpu median 1.455->1.459 | pages 208/208
+rust book12 | 4.895->4.894 G median (-0.02%), ranges 4.878-4.937 / 4.869-4.914 | cpu median 0.492->0.472 | pages 96/96
+# Above: main 0bd21def (exported tree, kin/scripts/driver build) -> D1451 final, bench/path10x/compare.py native arms (Go GOGC=off, Rust), a warm-up and five alternating rounds, median retired instructions in G (min-max ranges); same pages in every pair; neither workload has a registered property or a var().
+# A first build that called su-row-text for every dense slot measured (the dense loop is written out again since, the call kept for the sparse rows):
+#   go mixed | 21.968->22.050 G median (+0.37%), ranges 21.896-22.037 / 21.983-22.132 | cpu median 2.560->2.521 | pages 208/208
+#   go book12 | 8.368->8.345 G median (-0.27%), ranges 8.357-8.427 / 8.310-8.384 | cpu median 0.866->0.826 | pages 96/96
+#   rust mixed | 12.581->12.658 G median (+0.61%), ranges 12.561-12.628 / 12.591-12.706 | cpu median 1.366->1.411 | pages 208/208
+#   rust book12 | 4.878->4.879 G median (+0.02%), ranges 4.856-4.916 / 4.863-4.922 | cpu median 0.460->0.464 | pages 96/96

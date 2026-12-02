@@ -318,6 +318,49 @@ public final class Usedlen {
         }
         return gotI + gotB;
     }
+    public static int ulSizeEval(byte[] b, int from, int to, nome.Port.Cells rows, nome.Port.Cells nodes, nome.Port.Cells sizes, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, nome.Port.Cells um, nome.Port.Cells cqv, nome.Port.Cells lens, nome.Port.Cells lhs, int root, int vw, int vh, int el, int parent, int base, byte[] t) {
+        // `el`'s own `font-size` text, `b` from `from` to `to`, against its
+        // parent's size `base`: `ul-size-get`'s evaluation (`t` the table,
+        // for the `lh` walk).
+        int size = base;
+        int plh = 0;
+        int prlh = 0;
+        // D1437: `lh` IN `font-size` IS THE PARENT'S, and `rlh` the
+        // root's -- the initial value's on the root itself (css-values-4
+        // 6.1.1). Asked before the text is tokenized: the answer may
+        // tokenize an ancestor's `line-height` in the same scratch.
+        if (ulHasLhAt(b, from, to) == 1) {
+            plh = ulLhGet(t, rows, nodes, sizes, lens, lhs, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, parent);
+            prlh = ulRlhFor(t, rows, nodes, sizes, lens, lhs, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, el, 1);
+        }
+        nome.Port.cellsDrop(toks, 0);
+        Csstokens.cssTokenizeRange(toks, b, from, to);
+        int n = nome.Port.cellsLen(toks);
+        int px = Cssvalues.absFontSize(b, toks, 0, n, base, root);
+        if (px >= 0) {
+            size = px;
+        } else {
+            Cssvalues.ctxFill(ctx, base, root, 0, 0, 0, 0, vw, vh, 0);
+            // A font-relative unit in `font-size` is the PARENT's
+            // font (css-values-4 6.1.1).
+            ulUnitCtx(ctx, um, parent, base);
+            ulCqCtx(ctx, cqv, nodes, el);
+            nome.Port.cellsSet(ctx, Cssvalues.cxLh(), plh);
+            nome.Port.cellsSet(ctx, Cssvalues.cxRlh(), prlh);
+            nome.Port.cellsSet(ctx, Cssvalues.cxBasis(), base);
+            nome.Port.cellsSet(ctx, Cssvalues.cxBasisOk(), 1);
+            int got = Cssvalues.absLength(prog, ops, stack, ctx, b, toks, 0, n);
+            if (got == Cssvalues.evLength()) {
+                size = Cssvalues.mathValue(stack);
+            }
+            // D1211: css-values-4 6.1 -- a unitless zero is a
+            // <length>, so `font-size: 0` is zero and not the parent's.
+            if ((got == Cssvalues.evNumber()) && (Cssvalues.mathValue(stack) == 0)) {
+                size = 0;
+            }
+        }
+        return size;
+    }
     public static int ulSizeGet(byte[] t, nome.Port.Cells rows, nome.Port.Cells nodes, nome.Port.Cells sizes, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, nome.Port.Cells um, nome.Port.Cells cqv, nome.Port.Cells lens, nome.Port.Cells lhs, int root, int vw, int vh, int el) {
         // THE CHAIN `bb absolute` HAS GATED SINCE P2.17 (D901), which each
         // host walked by recursion with a memo and now this does, over the
@@ -356,43 +399,19 @@ public final class Usedlen {
         int i = Usedtext.utAt(rows, el, Usedtext.usFontSize());
         int size = base;
         if (i >= 0) {
-            int from = ulFrom(t, rows, i);
-            int to = ulTo(t, rows, i);
-            int plh = 0;
-            int prlh = 0;
-            // D1437: `lh` IN `font-size` IS THE PARENT'S, and `rlh` the
-            // root's -- the initial value's on the root itself (css-values-4
-            // 6.1.1). Asked before the text is tokenized: the answer may
-            // tokenize an ancestor's `line-height` in the same scratch.
-            if (ulHasLhAt(t, from, to) == 1) {
-                plh = ulLhGet(t, rows, nodes, sizes, lens, lhs, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, parent);
-                prlh = ulRlhFor(t, rows, nodes, sizes, lens, lhs, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, el, 1);
-            }
-            nome.Port.cellsDrop(toks, 0);
-            Csstokens.cssTokenizeRange(toks, t, from, to);
-            int n = nome.Port.cellsLen(toks);
-            int px = Cssvalues.absFontSize(t, toks, 0, n, base, root);
-            if (px >= 0) {
-                size = px;
+            int mx = Usedtext.utMixedAt(t, rows, i);
+            // D1451: a registered length's `var()` in `font-size` is the
+            // custom property's writer's (`ul-mixed-text`) -- an ancestor's;
+            // the rest of the value the parent's, as below.
+            if (mx >= 0) {
+                nome.Port.Bytes mt = nome.Port.newBytes();
+                if (ulMixedText(t, mx, el, nodes, sizes, um, cqv, root, vw, vh, toks, prog, ops, stack, ctx, nome.Port.newCells(), mt, rows, lens, lhs) == 1) {
+                    size = ulSizeEval(nome.Port.bytesBlob(mt), 0, nome.Port.bytesLen(mt), rows, nodes, sizes, toks, prog, ops, stack, ctx, um, cqv, lens, lhs, root, vw, vh, el, parent, base, t);
+                } else {
+                    size = ulSizeEval(t, ulFrom(t, rows, i), ulTo(t, rows, i), rows, nodes, sizes, toks, prog, ops, stack, ctx, um, cqv, lens, lhs, root, vw, vh, el, parent, base, t);
+                }
             } else {
-                Cssvalues.ctxFill(ctx, base, root, 0, 0, 0, 0, vw, vh, 0);
-                // A font-relative unit in `font-size` is the PARENT's
-                // font (css-values-4 6.1.1).
-                ulUnitCtx(ctx, um, parent, base);
-                ulCqCtx(ctx, cqv, nodes, el);
-                nome.Port.cellsSet(ctx, Cssvalues.cxLh(), plh);
-                nome.Port.cellsSet(ctx, Cssvalues.cxRlh(), prlh);
-                nome.Port.cellsSet(ctx, Cssvalues.cxBasis(), base);
-                nome.Port.cellsSet(ctx, Cssvalues.cxBasisOk(), 1);
-                int got = Cssvalues.absLength(prog, ops, stack, ctx, t, toks, 0, n);
-                if (got == Cssvalues.evLength()) {
-                    size = Cssvalues.mathValue(stack);
-                }
-                // D1211: css-values-4 6.1 -- a unitless zero is a
-                // <length>, so `font-size: 0` is zero and not the parent's.
-                if ((got == Cssvalues.evNumber()) && (Cssvalues.mathValue(stack) == 0)) {
-                    size = 0;
-                }
+                size = ulSizeEval(t, ulFrom(t, rows, i), ulTo(t, rows, i), rows, nodes, sizes, toks, prog, ops, stack, ctx, um, cqv, lens, lhs, root, vw, vh, el, parent, base, t);
             }
         }
         nome.Port.cellsSet(sizes, el, size);
@@ -434,6 +453,27 @@ public final class Usedlen {
         nome.Port.cellsFill(lhs, n, -1);
         return n;
     }
+    public static int ulLhText(byte[] b, int from, int to, nome.Port.Cells nodes, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, nome.Port.Cells um, nome.Port.Cells cqv, int root, int vw, int vh, int w, int wsize, int size, int plh, int prlh) {
+        // A `line-height` text, `b` from `from` to `to`, written on `w`:
+        // `ul-lh-eval`'s length, or -1 where it is not one.
+        nome.Port.cellsDrop(toks, 0);
+        Csstokens.cssTokenizeRange(toks, b, from, to);
+        Cssvalues.ctxFill(ctx, wsize, root, 0, 0, 0, 0, vw, vh, 0);
+        ulUnitCtx(ctx, um, w, wsize);
+        ulCqCtx(ctx, cqv, nodes, w);
+        nome.Port.cellsSet(ctx, Cssvalues.cxLh(), plh);
+        nome.Port.cellsSet(ctx, Cssvalues.cxRlh(), prlh);
+        nome.Port.cellsSet(ctx, Cssvalues.cxBasis(), wsize);
+        nome.Port.cellsSet(ctx, Cssvalues.cxBasisOk(), 1);
+        int got = Cssvalues.absLength(prog, ops, stack, ctx, b, toks, 0, nome.Port.cellsLen(toks));
+        if (got == Cssvalues.evLength()) {
+            return Cssvalues.mathValue(stack);
+        }
+        if (got == Cssvalues.evNumber()) {
+            return ulTimes(size, Cssvalues.mathValue(stack));
+        }
+        return -1;
+    }
     public static int ulLhEval(byte[] t, nome.Port.Cells rows, nome.Port.Cells nodes, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells lhs, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, nome.Port.Cells um, nome.Port.Cells cqv, int root, int vw, int vh, int x) {
         // Element `x`'s computed `line-height` as a length, from its text:
         // evaluated where it was WRITTEN, with that writer's font size as
@@ -455,21 +495,19 @@ public final class Usedlen {
                 plh = ulLhGet(t, rows, nodes, sizes, lens, lhs, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, wparent);
                 prlh = ulRlhFor(t, rows, nodes, sizes, lens, lhs, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, w, 1);
             }
-            nome.Port.cellsDrop(toks, 0);
-            Csstokens.cssTokenizeRange(toks, t, from, to);
-            Cssvalues.ctxFill(ctx, wsize, root, 0, 0, 0, 0, vw, vh, 0);
-            ulUnitCtx(ctx, um, w, wsize);
-            ulCqCtx(ctx, cqv, nodes, w);
-            nome.Port.cellsSet(ctx, Cssvalues.cxLh(), plh);
-            nome.Port.cellsSet(ctx, Cssvalues.cxRlh(), prlh);
-            nome.Port.cellsSet(ctx, Cssvalues.cxBasis(), wsize);
-            nome.Port.cellsSet(ctx, Cssvalues.cxBasisOk(), 1);
-            int got = Cssvalues.absLength(prog, ops, stack, ctx, t, toks, 0, nome.Port.cellsLen(toks));
-            if (got == Cssvalues.evLength()) {
-                v = Cssvalues.mathValue(stack);
+            // D1451: a value whose registered lengths carry their
+            // writers is read as `ul-mixed-text` makes it one writer's.
+            int mx = Usedtext.utMixedAt(t, rows, i);
+            int done = 0;
+            if (mx >= 0) {
+                nome.Port.Bytes mt = nome.Port.newBytes();
+                if (ulMixedText(t, mx, w, nodes, sizes, um, cqv, root, vw, vh, toks, prog, ops, stack, ctx, nome.Port.newCells(), mt, rows, lens, lhs) == 1) {
+                    v = ulLhText(nome.Port.bytesBlob(mt), 0, nome.Port.bytesLen(mt), nodes, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, w, wsize, size, plh, prlh);
+                    done = 1;
+                }
             }
-            if (got == Cssvalues.evNumber()) {
-                v = ulTimes(size, Cssvalues.mathValue(stack));
+            if (done == 0) {
+                v = ulLhText(t, from, to, nodes, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, w, wsize, size, plh, prlh);
             }
         }
         if (v < 0) {
@@ -708,53 +746,95 @@ public final class Usedlen {
         }
         return -1;
     }
-    public static int ulMixedText(byte[] t, int mx, int lw, nome.Port.Cells nodes, nome.Port.Cells sizes, nome.Port.Cells um, nome.Port.Cells cqv, int root, int vw, int vh, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, nome.Port.Cells split, nome.Port.Bytes out, nome.Port.Cells rows, nome.Port.Cells lens, nome.Port.Cells lhs, int selfref) {
-        // D1407: the suffix at `mx` (`ut-mixed-mark`) made one writer's
-        // text: each marked `calc()` evaluated where the custom property
-        // was written -- the ancestor of `lw` the suffix counts up to --
-        // and written back as `calc(<LayoutUnits>px / 64)`, with the
-        // percentage a `<length-percentage>` keeps, into `out`; the rest
-        // copied. 1, or 0 when it cannot be read.
+    public static int ulPushPx(nome.Port.Bytes out, int lu) {
+        // D1451: a count of LayoutUnits as a CSS number, exactly (a 64th
+        // is 0.015625), with no trailing zero: 1281 is `20.015625`.
+        int v = lu;
+        if (v < 0) {
+            nome.Port.bytesPush(out, 45);
+            v = 0 - v;
+        }
+        ulPushInt(out, v / 64);
+        int f = (v % 64) * 15625;
+        int d = 100000;
+        if (f > 0) {
+            nome.Port.bytesPush(out, 46);
+        }
+        while (f > 0) {
+            nome.Port.bytesPush(out, 48 + (f / d));
+            f = f % d;
+            d = d / 10;
+        }
+        return 0;
+    }
+    public static int ulMixedText(byte[] t, int mx, int lw, nome.Port.Cells nodes, nome.Port.Cells sizes, nome.Port.Cells um, nome.Port.Cells cqv, int root, int vw, int vh, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, nome.Port.Cells split, nome.Port.Bytes out, nome.Port.Cells rows, nome.Port.Cells lens, nome.Port.Cells lhs) {
+        // D1407, D1451: the suffix at `mx` (`ut-mixed-mark`) made one
+        // writer's text: each marked `calc()` evaluated where its custom
+        // property was written -- the ancestor of `lw` the suffix's list
+        // counts up to, one count a mark in order -- and written back as
+        // an absolute length (`<px>px`, or `calc(<pct>% + <px>px)` with
+        // the percentage a `<length-percentage>` keeps for the reader's
+        // basis), into `out`; the rest copied. 1, or 0 when it cannot be
+        // read. A writer's `lh` is its own: the custom property is not its
+        // `line-height` (one that is, on the same element, is a cycle).
         int tn = nome.Port.blobLen(t);
+        nome.Port.Cells ws = nome.Port.newCells();
+        nome.Port.Cells wsz = nome.Port.newCells();
+        nome.Port.Cells wlh = nome.Port.newCells();
         int pos = mx + 1;
         int up = 0;
-        while ((pos < tn) && ((nome.Port.blobU8(t, pos) >= 48) && (nome.Port.blobU8(t, pos) <= 57))) {
-            up = (up * 10) + (nome.Port.blobU8(t, pos) - 48);
+        while ((pos < tn) && (nome.Port.blobU8(t, pos) != 58)) {
+            int c = nome.Port.blobU8(t, pos);
+            if (c == 44) {
+                nome.Port.cellsPush(ws, up);
+                up = 0;
+            } else if ((c >= 48) && (c <= 57)) {
+                up = (up * 10) + (c - 48);
+            } else {
+                return 0;
+            }
             pos += 1;
         }
         if (pos >= tn) {
             return 0;
         }
-        if (nome.Port.blobU8(t, pos) != 58) {
-            return 0;
-        }
+        nome.Port.cellsPush(ws, up);
         pos += 1;
         int mfrom = pos;
         int mto = pos;
-        int w = lw;
-        int u = 0;
+        int q = 0;
         while ((mto < tn) && (nome.Port.blobU8(t, mto) != Usedtext.utMixedMark())) {
             mto += 1;
         }
         if (mto >= tn) {
             return 0;
         }
-        while ((u < up) && (w >= 0)) {
-            w = Dom.nodeAt(nodes, w, Dom.nfParent());
-            u += 1;
+        // Each writer, its font size and `lh`s, before anything is
+        // tokenized: they may walk ancestors in the same scratch.
+        while (q < nome.Port.cellsLen(ws)) {
+            int w = lw;
+            int u = 0;
+            while ((u < nome.Port.cellsAt(ws, q)) && (w >= 0)) {
+                w = Dom.nodeAt(nodes, w, Dom.nfParent());
+                u += 1;
+            }
+            if (w < 0) {
+                return 0;
+            }
+            nome.Port.cellsSet(ws, q, w);
+            nome.Port.cellsPush(wsz, ulSizeGet(t, rows, nodes, sizes, toks, prog, ops, stack, ctx, um, cqv, lens, lhs, root, vw, vh, w));
+            if (ulHasLhAt(t, mfrom, mto) == 1) {
+                nome.Port.cellsPush(wlh, ulLhFor(t, rows, nodes, sizes, lens, lhs, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, w, 0));
+                nome.Port.cellsPush(wlh, ulRlhFor(t, rows, nodes, sizes, lens, lhs, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, w, 0));
+            } else {
+                nome.Port.cellsPush(wlh, 0);
+                nome.Port.cellsPush(wlh, 0);
+            }
+            q += 1;
         }
-        if (w < 0) {
-            return 0;
-        }
-        int wem = ulFontSize(sizes, w, root);
         int cp = mfrom;
         int k = 0;
-        int mlh = 0;
-        int mrlh = 0;
-        if (ulHasLhAt(t, mfrom, mto) == 1) {
-            mlh = ulLhFor(t, rows, nodes, sizes, lens, lhs, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, w, selfref);
-            mrlh = ulRlhFor(t, rows, nodes, sizes, lens, lhs, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, w, selfref);
-        }
+        int nth = 0;
         nome.Port.bytesDrop(out, 0);
         nome.Port.cellsDrop(toks, 0);
         Csstokens.cssTokenizeRange(toks, t, mfrom, mto);
@@ -762,18 +842,24 @@ public final class Usedlen {
         while (k < n) {
             if (ulMagicCall(t, toks, k, n) == 1) {
                 int e = ulCallEnd(toks, k, n);
+                int wi = nth;
                 if (e < 0) {
                     return 0;
                 }
+                if (wi >= nome.Port.cellsLen(ws)) {
+                    wi = nome.Port.cellsLen(ws) - 1;
+                }
                 int cs = nome.Port.cellsAt(toks, k + 1);
                 int ce = nome.Port.cellsAt(toks, e + 1) + nome.Port.cellsAt(toks, e + 2);
+                int w = nome.Port.cellsAt(ws, wi);
+                int wem = nome.Port.cellsAt(wsz, wi);
                 int wlen = 0;
                 int pct = 0;
                 Cssvalues.ctxFill(ctx, wem, root, 0, 0, 0, 0, vw, vh, 0);
                 ulUnitCtx(ctx, um, w, wem);
                 ulCqCtx(ctx, cqv, nodes, w);
-                nome.Port.cellsSet(ctx, Cssvalues.cxLh(), mlh);
-                nome.Port.cellsSet(ctx, Cssvalues.cxRlh(), mrlh);
+                nome.Port.cellsSet(ctx, Cssvalues.cxLh(), nome.Port.cellsAt(wlh, wi * 2));
+                nome.Port.cellsSet(ctx, Cssvalues.cxRlh(), nome.Port.cellsAt(wlh, (wi * 2) + 1));
                 if (ulHasPctAt(t, cs, ce) == 1) {
                     nome.Port.cellsDrop(split, 0);
                     if (Cssvalues.absLengthSplit(prog, ops, stack, ctx, t, toks, k, e + 3, split) == 0) {
@@ -788,33 +874,28 @@ public final class Usedlen {
                     wlen = Cssvalues.mathValue(stack);
                 }
                 ulCopy(out, t, cp, cs);
-                nome.Port.bytesPush(out, 99);
-                nome.Port.bytesPush(out, 97);
-                nome.Port.bytesPush(out, 108);
-                nome.Port.bytesPush(out, 99);
-                nome.Port.bytesPush(out, 40);
-                ulPushInt(out, wlen);
-                nome.Port.bytesPush(out, 112);
-                nome.Port.bytesPush(out, 120);
-                nome.Port.bytesPush(out, 32);
-                nome.Port.bytesPush(out, 47);
-                nome.Port.bytesPush(out, 32);
-                nome.Port.bytesPush(out, 54);
-                nome.Port.bytesPush(out, 52);
-                if (pct != 0) {
+                if (pct == 0) {
+                    ulPushPx(out, wlen);
+                    nome.Port.bytesPush(out, 112);
+                    nome.Port.bytesPush(out, 120);
+                } else {
+                    nome.Port.bytesPush(out, 99);
+                    nome.Port.bytesPush(out, 97);
+                    nome.Port.bytesPush(out, 108);
+                    nome.Port.bytesPush(out, 99);
+                    nome.Port.bytesPush(out, 40);
+                    ulPushPx(out, pct);
+                    nome.Port.bytesPush(out, 37);
                     nome.Port.bytesPush(out, 32);
                     nome.Port.bytesPush(out, 43);
                     nome.Port.bytesPush(out, 32);
-                    ulPushInt(out, pct);
-                    nome.Port.bytesPush(out, 37);
-                    nome.Port.bytesPush(out, 32);
-                    nome.Port.bytesPush(out, 47);
-                    nome.Port.bytesPush(out, 32);
-                    nome.Port.bytesPush(out, 54);
-                    nome.Port.bytesPush(out, 52);
+                    ulPushPx(out, wlen);
+                    nome.Port.bytesPush(out, 112);
+                    nome.Port.bytesPush(out, 120);
+                    nome.Port.bytesPush(out, 41);
                 }
-                nome.Port.bytesPush(out, 41);
                 cp = ce;
+                nth += 1;
                 k = e + 3;
             } else {
                 k += 3;
@@ -999,7 +1080,7 @@ public final class Usedlen {
                         }
                         // D1407: a value with two writers is made
                         // one writer's first (`ul-mixed-text`).
-                        if ((mx >= 0) && (ulMixedText(t, mx, lw, nodes, sizes, um, cqv, root, vw, vh, toks, prog, ops, stack, ctx, split, mixed, rows, lens, lhs, selfref) == 1)) {
+                        if ((mx >= 0) && (ulMixedText(t, mx, lw, nodes, sizes, um, cqv, root, vw, vh, toks, prog, ops, stack, ctx, split, mixed, rows, lens, lhs) == 1)) {
                             if (ulHasLhAt(nome.Port.bytesBlob(mixed), 0, nome.Port.bytesLen(mixed)) == 1) {
                                 lhv = ulLhFor(t, rows, nodes, sizes, lens, lhs, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, lw, selfref);
                                 rlhv = ulRlhFor(t, rows, nodes, sizes, lens, lhs, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, lw, selfref);
@@ -1035,6 +1116,165 @@ public final class Usedlen {
         }
         Lengthplans.lpAttach(lens, planPool, planKeys);
         return n;
+    }
+    public static int ulSettledFind(nome.Port.Bytes tb, nome.Port.Bytes mixed, int mx, int e) {
+        // Where the table already holds `mixed`, byte 254 and the suffix
+        // `tb` holds from `mx` + 1 to `e`, or -1.
+        int tn = nome.Port.bytesLen(tb);
+        int mlen = nome.Port.bytesLen(mixed);
+        int slen = e - mx;
+        int q = mlen;
+        while ((q + slen) < tn) {
+            if (nome.Port.bytesAt(tb, q) == Usedtext.utSettledMark()) {
+                int p = q - mlen;
+                int same = 1;
+                int k = 0;
+                while ((same == 1) && (k < mlen)) {
+                    if (nome.Port.bytesAt(tb, p + k) != nome.Port.bytesAt(mixed, k)) {
+                        same = 0;
+                    }
+                    k += 1;
+                }
+                k = 1;
+                while ((same == 1) && (k <= slen)) {
+                    if (nome.Port.bytesAt(tb, q + k) != nome.Port.bytesAt(tb, mx + k)) {
+                        same = 0;
+                    }
+                    k += 1;
+                }
+                if (same == 1) {
+                    return p;
+                }
+            }
+            q += 1;
+        }
+        return -1;
+    }
+    public static int ulSettleRow(nome.Port.Bytes tb, nome.Port.Cells rows, int i, int lw, int force, nome.Port.Cells nodes, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells um, nome.Port.Cells cqv, int root, int vw, int vh, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, nome.Port.Cells split, nome.Port.Bytes mixed, nome.Port.Cells lhs) {
+        // Row `i` (written on `lw`), if it carries a suffix: its text made
+        // one writer's (`ul-mixed-text`) and appended to the table with the
+        // suffix after it again (led by `ut-settled-mark`), and the row
+        // pointed at it. A settled row is done again only when `force`.
+        int mx = Usedtext.utMixedAt(nome.Port.bytesBlob(tb), rows, i);
+        if (mx < 0) {
+            return 0;
+        }
+        if ((force == 0) && (nome.Port.bytesAt(tb, mx) == Usedtext.utSettledMark())) {
+            return 0;
+        }
+        if (ulMixedText(nome.Port.bytesBlob(tb), mx, lw, nodes, sizes, um, cqv, root, vw, vh, toks, prog, ops, stack, ctx, split, mixed, rows, lens, lhs) == 0) {
+            return 0;
+        }
+        int e = mx + 1;
+        while (nome.Port.bytesAt(tb, e) != Usedtext.utMixedMark()) {
+            e += 1;
+        }
+        // THE SAME TEXT IS NOT WRITTEN TWICE: a sparse row `su-fill`
+        // remade is settled to the copy an earlier settle wrote, so a
+        // reader still holding the table as it was then reads it whole.
+        int old = ulSettledFind(tb, mixed, mx, e);
+        if (old >= 0) {
+            nome.Port.cellsSet(rows, i, old);
+            nome.Port.cellsSet(rows, i + 1, nome.Port.bytesLen(mixed));
+            return 1;
+        }
+        int start = nome.Port.bytesLen(tb);
+        int mlen = nome.Port.bytesLen(mixed);
+        int j = 0;
+        while (j < mlen) {
+            nome.Port.bytesPush(tb, nome.Port.bytesAt(mixed, j));
+            j += 1;
+        }
+        nome.Port.bytesPush(tb, Usedtext.utSettledMark());
+        j = mx + 1;
+        while (j <= e) {
+            int c = nome.Port.bytesAt(tb, j);
+            nome.Port.bytesPush(tb, c);
+            j += 1;
+        }
+        nome.Port.cellsSet(rows, i, start);
+        nome.Port.cellsSet(rows, i + 1, mlen);
+        return 1;
+    }
+    public static int ulSettle(nome.Port.Bytes tb, nome.Port.Cells rows, nome.Port.Cells nodes, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells um, nome.Port.Cells cqv, int root, int vw, int vh, int first, int askOnly) {
+        // D1451: EVERY READER SEES A REGISTERED LENGTH AS ITS WRITER'S. A
+        // row whose value holds registered `<length>`s carries their writers
+        // in a suffix (`su-fill`, D1407), which `ul-fill` reads for the
+        // used-length slots. Once the font sizes are known, each such row
+        // of the nodes from `first` -- dense and sparse -- is rewritten to
+        // the text `ul-mixed-text` makes, every registered part an absolute
+        // length, so the paint readers, transforms, shadows, filters and
+        // the rest read one writer's text as they always have. The suffix
+        // stays after the new text: a later fill (a new viewport) resolves
+        // it again. A table with no byte 255 has no suffix and pays one
+        // scan of its interned texts.
+        int tn = nome.Port.bytesLen(tb);
+        int any = 0;
+        int b = 0;
+        while ((b < tn) && (any == 0)) {
+            if (nome.Port.bytesAt(tb, b) == Usedtext.utMixedMark()) {
+                any = 1;
+            }
+            b += 1;
+        }
+        if (any == 0) {
+            return 0;
+        }
+        // `ask-only` -1 asks only whether there is anything to settle.
+        if (askOnly == -1) {
+            return 1;
+        }
+        nome.Port.Cells toks = nome.Port.newCells();
+        nome.Port.Cells prog = nome.Port.newCells();
+        nome.Port.Cells ops = nome.Port.newCells();
+        nome.Port.Cells stack = nome.Port.newCells();
+        nome.Port.Cells ctx = nome.Port.newCells();
+        nome.Port.Cells split = nome.Port.newCells();
+        nome.Port.Cells lhs = nome.Port.newCells();
+        nome.Port.Bytes mixed = nome.Port.newBytes();
+        int n = Usedtext.utNodeCount(rows);
+        int slots = Usedtext.utSlotCount();
+        int done = 0;
+        int el = first;
+        ulLhMemo(lhs, nodes, um, root);
+        while (el < n) {
+            int s = 0;
+            while (s < slots) {
+                int i = ((el * slots) + s) * Usedtext.utStride();
+                int lw = nome.Port.cellsAt(rows, i + 2);
+                if (lw < 0) {
+                    lw = el;
+                }
+                done += ulSettleRow(tb, rows, i, lw, 1, nodes, sizes, lens, um, cqv, root, vw, vh, toks, prog, ops, stack, ctx, split, mixed, lhs);
+                s += 1;
+            }
+            el += 1;
+        }
+        int rl = nome.Port.cellsLen(rows);
+        if (rl >= 3) {
+            if (nome.Port.cellsAt(rows, rl - 1) == -1156001) {
+                int start = nome.Port.cellsAt(rows, rl - 3);
+                int count = nome.Port.cellsAt(rows, rl - 2);
+                int q = 0;
+                while (q < count) {
+                    int rec = start + (q * 5);
+                    int node = nome.Port.cellsAt(rows, rec);
+                    int lw = nome.Port.cellsAt(rows, rec + 4);
+                    if (lw < 0) {
+                        lw = node;
+                    }
+                    // `su-fill` remakes the sparse rows of every node
+                    // each time it runs: a remade row is settled again.
+                    int force = 0;
+                    if (node >= first) {
+                        force = 1;
+                    }
+                    done += ulSettleRow(tb, rows, rec + 2, lw, force, nodes, sizes, lens, um, cqv, root, vw, vh, toks, prog, ops, stack, ctx, split, mixed, lhs);
+                    q += 1;
+                }
+            }
+        }
+        return done;
     }
     public static int ulSort(nome.Port.Cells lens, int el, int k) {
         // The sort length slot `k` of node `el` evaluated to;

@@ -65,6 +65,15 @@ public final class Unitfaces {
             return 0;
         }
         nome.Port.cellsPush(marks, w);
+        // D1451: a value whose registered lengths carry their writers
+        // (`ut-mixed-at`) measures in theirs too: every ancestor.
+        if (Usedtext.utMixedAt(t, rows, i) >= 0) {
+            int a = Dom.nodeAt(nodes, w, Dom.nfParent());
+            while (a >= 0) {
+                nome.Port.cellsPush(marks, a);
+                a = Dom.nodeAt(nodes, a, Dom.nfParent());
+            }
+        }
         return 1;
     }
     public static int ufMetrics(byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, byte[] t, nome.Port.Cells rows, nome.Port.Cells nodes, int from, nome.Port.Cells um) {
@@ -203,5 +212,90 @@ public final class Unitfaces {
             nome.Port.cellsDrop(lens, 0);
         }
         return ufUsedFill(faces, fdesc, fspan, t, rows, nodes, sizes, lens, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), share, vp, root, w, h);
+    }
+    public static int ufViewportSettle(byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Bytes tb, nome.Port.Cells rows, nome.Port.Cells nodes, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells share, int root, int vw, int vh, nome.Port.Cells vp) {
+        // `uf-viewport-fill` over the table `tb`, every host's door, and
+        // then (D1451) the rows it filled whose registered lengths carry
+        // their writers rewritten to one writer's text (`ul-settle`), so
+        // every reader after the fill reads them as their writers'. The
+        // face metrics are asked again only for a table with such a row.
+        int w = Cssvalues.vpWidth(vp, vw);
+        int h = Cssvalues.vpHeight(vp, vh);
+        if (Cssvalues.vpSet(vp, 1, w, h) == 1) {
+            nome.Port.cellsDrop(sizes, 0);
+            nome.Port.cellsDrop(lens, 0);
+        }
+        int first = nome.Port.cellsLen(sizes);
+        int n = ufUsedFill(faces, fdesc, fspan, nome.Port.bytesBlob(tb), rows, nodes, sizes, lens, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), share, vp, root, w, h);
+        nome.Port.Cells um = nome.Port.newCells();
+        if (Usedlen.ulSettle(tb, rows, nodes, sizes, lens, um, vp, root, w, h, first, -1) == 0) {
+            return n;
+        }
+        ufMetrics(faces, fdesc, fspan, nome.Port.bytesBlob(tb), rows, nodes, 0, um);
+        Usedlen.ulSettle(tb, rows, nodes, sizes, lens, um, vp, root, w, h, first, 0);
+        return n;
+    }
+    public static int ufValueText(byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, byte[] t, nome.Port.Cells rows, nome.Port.Cells nodes, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells vp, int root, int vw, int vh, int el, byte[] marked, nome.Port.Bytes out) {
+        // D1451: `Document.Value`'s text for a value `su-value-marked`
+        // marked, its registered lengths made absolute at their writers
+        // (`ul-mixed-text`) over the document's filled used lengths: 1 with
+        // the text in `out`, else 0. The marked text is read after a copy
+        // of the table, whose rows an `lh` walk reads.
+        nome.Port.Bytes both = nome.Port.newBytes();
+        int tn = nome.Port.blobLen(t);
+        int j = 0;
+        int mx = -1;
+        nome.Port.Cells um = nome.Port.newCells();
+        nome.Port.Cells lhs = nome.Port.newCells();
+        int w = Cssvalues.vpWidth(vp, vw);
+        int h = Cssvalues.vpHeight(vp, vh);
+        while (j < tn) {
+            nome.Port.bytesPush(both, nome.Port.blobU8(t, j));
+            j += 1;
+        }
+        j = 0;
+        while (j < nome.Port.blobLen(marked)) {
+            if ((mx < 0) && (nome.Port.blobU8(marked, j) == 255)) {
+                mx = tn + j;
+            }
+            nome.Port.bytesPush(both, nome.Port.blobU8(marked, j));
+            j += 1;
+        }
+        if (mx < 0) {
+            return 0;
+        }
+        ufMetrics(faces, fdesc, fspan, t, rows, nodes, 0, um);
+        Usedlen.ulLhMemo(lhs, nodes, um, root);
+        return Usedlen.ulMixedText(nome.Port.bytesBlob(both), mx, el, nodes, sizes, um, vp, root, w, h, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), out, rows, lens, lhs);
+    }
+    public static int ufSettleWanted(byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells nodes, nome.Port.Cells vp) {
+        // Whether a host's table wants `uf-viewport-settle`: `uf-stale`, or
+        // (D1451) a sparse row `su-fill` remade with a suffix not yet
+        // settled -- it remakes them every time it runs. A table with no
+        // sparse rows, or none marked, pays a look at each sparse row.
+        if (ufStale(sizes, nodes, vp) == 1) {
+            return 1;
+        }
+        int rl = nome.Port.cellsLen(rows);
+        if (rl < 3) {
+            return 0;
+        }
+        if (nome.Port.cellsAt(rows, rl - 1) != -1156001) {
+            return 0;
+        }
+        int start = nome.Port.cellsAt(rows, rl - 3);
+        int count = nome.Port.cellsAt(rows, rl - 2);
+        int q = 0;
+        while (q < count) {
+            int i = (start + (q * 5)) + 2;
+            int mx = Usedtext.utMixedAt(t, rows, i);
+            if (mx >= 0) {
+                if (nome.Port.blobU8(t, mx) == Usedtext.utMixedMark()) {
+                    return 1;
+                }
+            }
+            q += 1;
+        }
+        return 0;
     }
 }

@@ -69,6 +69,15 @@ pub(crate) fn uf_mark(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate
         return 0;
     }
     crate::port::cells_push(marks, w);
+    // D1451: a value whose registered lengths carry their writers
+    // (`ut-mixed-at`) measures in theirs too: every ancestor.
+    if ut_mixed_at(t, rows, i) >= 0 {
+        let mut a: i32 = node_at(nodes, w, nf_parent());
+        while a >= 0 {
+            crate::port::cells_push(marks, a);
+            a = node_at(nodes, a, nf_parent());
+        }
+    }
     return 1;
 }
 pub fn uf_metrics(faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, from: i32, mut um: &mut crate::port::Cells) -> i32 {
@@ -207,4 +216,89 @@ pub fn uf_viewport_fill(faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::
         crate::port::cells_drop(lens, 0);
     }
     return uf_used_fill(faces, fdesc, fspan, t, rows, nodes, sizes, lens, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), share, vp, root, w, h);
+}
+pub fn uf_viewport_settle(faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut tb: &mut Vec<u8>, mut rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut lens: &mut crate::port::Cells, share: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, mut vp: &mut crate::port::Cells) -> i32 {
+    // `uf-viewport-fill` over the table `tb`, every host's door, and
+    // then (D1451) the rows it filled whose registered lengths carry
+    // their writers rewritten to one writer's text (`ul-settle`), so
+    // every reader after the fill reads them as their writers'. The
+    // face metrics are asked again only for a table with such a row.
+    let w: i32 = vp_width(vp, vw);
+    let h: i32 = vp_height(vp, vh);
+    if vp_set(vp, 1, w, h) == 1 {
+        crate::port::cells_drop(sizes, 0);
+        crate::port::cells_drop(lens, 0);
+    }
+    let first: i32 = crate::port::cells_len(sizes);
+    let n: i32 = uf_used_fill(faces, fdesc, fspan, &(tb)[..], rows, nodes, sizes, lens, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), share, vp, root, w, h);
+    let um: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    if ul_settle(tb, rows, nodes, sizes, lens, um, vp, root, w, h, first, -1) == 0 {
+        return n;
+    }
+    uf_metrics(faces, fdesc, fspan, &(tb)[..], rows, nodes, 0, um);
+    ul_settle(tb, rows, nodes, sizes, lens, um, vp, root, w, h, first, 0);
+    return n;
+}
+pub fn uf_value_text(faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, vp: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, el: i32, marked: &[u8], mut out: &mut Vec<u8>) -> i32 {
+    // D1451: `Document.Value`'s text for a value `su-value-marked`
+    // marked, its registered lengths made absolute at their writers
+    // (`ul-mixed-text`) over the document's filled used lengths: 1 with
+    // the text in `out`, else 0. The marked text is read after a copy
+    // of the table, whose rows an `lh` walk reads.
+    let both: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let tn: i32 = crate::port::blob_len(t);
+    let mut j: i32 = 0;
+    let mut mx: i32 = -1;
+    let um: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lhs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let w: i32 = vp_width(vp, vw);
+    let h: i32 = vp_height(vp, vh);
+    while j < tn {
+        crate::port::bytes_push(both, crate::port::blob_u8(t, j));
+        j += 1;
+    }
+    j = 0;
+    while j < crate::port::blob_len(marked) {
+        if (mx < 0) && (crate::port::blob_u8(marked, j) == 255) {
+            mx = tn + j;
+        }
+        crate::port::bytes_push(both, crate::port::blob_u8(marked, j));
+        j += 1;
+    }
+    if mx < 0 {
+        return 0;
+    }
+    uf_metrics(faces, fdesc, fspan, t, rows, nodes, 0, um);
+    ul_lh_memo(lhs, nodes, um, root);
+    return ul_mixed_text(&(both)[..], mx, el, nodes, sizes, um, vp, root, w, h, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), out, rows, lens, lhs);
+}
+pub fn uf_settle_wanted(t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, vp: &mut crate::port::Cells) -> i32 {
+    // Whether a host's table wants `uf-viewport-settle`: `uf-stale`, or
+    // (D1451) a sparse row `su-fill` remade with a suffix not yet
+    // settled -- it remakes them every time it runs. A table with no
+    // sparse rows, or none marked, pays a look at each sparse row.
+    if uf_stale(sizes, nodes, vp) == 1 {
+        return 1;
+    }
+    let rl: i32 = crate::port::cells_len(rows);
+    if rl < 3 {
+        return 0;
+    }
+    if crate::port::cells_at(rows, rl - 1) != -1156001 {
+        return 0;
+    }
+    let start: i32 = crate::port::cells_at(rows, rl - 3);
+    let count: i32 = crate::port::cells_at(rows, rl - 2);
+    let mut q: i32 = 0;
+    while q < count {
+        let i: i32 = (start + (q * 5)) + 2;
+        let mx: i32 = ut_mixed_at(t, rows, i);
+        if mx >= 0 {
+            if crate::port::blob_u8(t, mx) == ut_mixed_mark() {
+                return 1;
+            }
+        }
+        q += 1;
+    }
+    return 0;
 }

@@ -32,13 +32,13 @@
 ;; through, so `calc(1.5)` is the number it says and `1.5d` is not one.
 (ns nome.usedlen
   (:require [nome.lang :refer [I32 I64 Blob Bytes Cells i64 i32 new-cells new-bytes
-                              bytes-push bytes-len bytes-drop bytes-blob]]
+                              bytes-push bytes-len bytes-drop bytes-blob bytes-at]]
             [nome.port :refer [cells-at cells-len cells-push cells-set
                                cells-drop cells-fill blob-u8 blob-len]]
             [nome.styleshare :refer [sy-rep-of]]
             [nome.lengthplans :refer [lp-detach lp-attach lp-alias lp-save lp-branch
                                       lp-find lp-is-branch lp-eval lp-dense-size]]
-            [nome.usedtext :refer [ut-at ut-writer ut-mixed-at ut-mixed-mark ut-magic-len ut-magic-at ut-sparse-count us-hyphenate-limit-zone ut-slot-count ut-stride ut-node-count
+            [nome.usedtext :refer [ut-at ut-writer ut-mixed-at ut-mixed-mark ut-settled-mark ut-magic-len ut-magic-at ut-sparse-count us-hyphenate-limit-zone ut-slot-count ut-stride ut-node-count
                                    us-font-size us-line-height
                                    us-letter-spacing us-word-spacing
                                    us-tab-size us-vertical-align us-opacity
@@ -80,6 +80,7 @@
                               + - * < > <= >= == != and or quot rem]]))
 
 (declarefn ul-size-get)
+(declarefn ul-mixed-text)
 (declarefn ul-lh-get)
 (declarefn ul-rlh-for)
 (declarefn ul-has-lh-at)
@@ -307,6 +308,51 @@
             (set a (node-at nodes a (nf-parent)))))
       (return (+ got-i got-b)))))
 
+(defn ^I32 ul-size-eval [^Blob b ^I32 from ^I32 to ^Cells rows ^Cells nodes
+                         ^:mut ^Cells sizes ^:mut ^Cells toks ^:mut ^Cells prog
+                         ^:mut ^Cells ops ^:mut ^Cells stack ^:mut ^Cells ctx
+                         ^Cells um ^Cells cqv ^Cells lens ^:mut ^Cells lhs
+                         ^I32 root ^I32 vw ^I32 vh ^I32 el ^I32 parent ^I32 base
+                         ^Blob t]
+  (comment "`el`'s own `font-size` text, `b` from `from` to `to`, against its")
+  (comment "parent's size `base`: `ul-size-get`'s evaluation (`t` the table,")
+  (comment "for the `lh` walk).")
+  (let [^:mut ^I32 size base
+        ^:mut ^I32 plh 0
+        ^:mut ^I32 prlh 0]
+    (comment "D1437: `lh` IN `font-size` IS THE PARENT'S, and `rlh` the")
+    (comment "root's -- the initial value's on the root itself (css-values-4")
+    (comment "6.1.1). Asked before the text is tokenized: the answer may")
+    (comment "tokenize an ancestor's `line-height` in the same scratch.")
+    (if (== (ul-has-lh-at b from to) 1)
+      (do (set plh (ul-lh-get t rows nodes sizes lens lhs toks prog ops
+                              stack ctx um cqv root vw vh parent))
+          (set prlh (ul-rlh-for t rows nodes sizes lens lhs toks prog ops
+                                stack ctx um cqv root vw vh el 1))))
+    (cells-drop toks 0)
+    (css-tokenize-range toks b from to)
+    (let [^I32 n (cells-len toks)
+          ^I32 px (abs-font-size b toks 0 n base root)]
+      (if (>= px 0)
+        (set size px)
+        (do (ctx-fill ctx base root 0 0 0 0 vw vh 0)
+            (comment "A font-relative unit in `font-size` is the PARENT's")
+            (comment "font (css-values-4 6.1.1).")
+            (ul-unit-ctx ctx um parent base)
+            (ul-cq-ctx ctx cqv nodes el)
+            (cells-set ctx (cx-lh) plh)
+            (cells-set ctx (cx-rlh) prlh)
+            (cells-set ctx (cx-basis) base)
+            (cells-set ctx (cx-basis-ok) 1)
+            (let [^I32 got (abs-length prog ops stack ctx b toks 0 n)]
+              (if (== got (ev-length))
+                (set size (math-value stack)))
+              (comment "D1211: css-values-4 6.1 -- a unitless zero is a")
+              (comment "<length>, so `font-size: 0` is zero and not the parent's.")
+              (if (and (== got (ev-number)) (== (math-value stack) 0))
+                (set size 0))))))
+    (return size)))
+
 (defn ^I32 ul-size-get [^Blob t ^Cells rows ^Cells nodes ^:mut ^Cells sizes
                         ^:mut ^Cells toks ^:mut ^Cells prog ^:mut ^Cells ops
                         ^:mut ^Cells stack ^:mut ^Cells ctx ^Cells um ^Cells cqv
@@ -346,41 +392,24 @@
         ^I32 i (ut-at rows el (us-font-size))
         ^:mut ^I32 size base]
     (if (>= i 0)
-      (let [^I32 from (ul-from t rows i)
-            ^I32 to (ul-to t rows i)
-            ^:mut ^I32 plh 0
-            ^:mut ^I32 prlh 0]
-        (comment "D1437: `lh` IN `font-size` IS THE PARENT'S, and `rlh` the")
-        (comment "root's -- the initial value's on the root itself (css-values-4")
-        (comment "6.1.1). Asked before the text is tokenized: the answer may")
-        (comment "tokenize an ancestor's `line-height` in the same scratch.")
-        (if (== (ul-has-lh-at t from to) 1)
-          (do (set plh (ul-lh-get t rows nodes sizes lens lhs toks prog ops
-                                  stack ctx um cqv root vw vh parent))
-              (set prlh (ul-rlh-for t rows nodes sizes lens lhs toks prog ops
-                                    stack ctx um cqv root vw vh el 1))))
-        (cells-drop toks 0)
-        (css-tokenize-range toks t from to)
-        (let [^I32 n (cells-len toks)
-              ^I32 px (abs-font-size t toks 0 n base root)]
-          (if (>= px 0)
-            (set size px)
-            (do (ctx-fill ctx base root 0 0 0 0 vw vh 0)
-                (comment "A font-relative unit in `font-size` is the PARENT's")
-                (comment "font (css-values-4 6.1.1).")
-                (ul-unit-ctx ctx um parent base)
-                (ul-cq-ctx ctx cqv nodes el)
-                (cells-set ctx (cx-lh) plh)
-                (cells-set ctx (cx-rlh) prlh)
-                (cells-set ctx (cx-basis) base)
-                (cells-set ctx (cx-basis-ok) 1)
-                (let [^I32 got (abs-length prog ops stack ctx t toks 0 n)]
-                  (if (== got (ev-length))
-                    (set size (math-value stack)))
-                  (comment "D1211: css-values-4 6.1 -- a unitless zero is a")
-                  (comment "<length>, so `font-size: 0` is zero and not the parent's.")
-                  (if (and (== got (ev-number)) (== (math-value stack) 0))
-                    (set size 0))))))))
+      (let [^I32 mx (ut-mixed-at t rows i)]
+        (comment "D1451: a registered length's `var()` in `font-size` is the")
+        (comment "custom property's writer's (`ul-mixed-text`) -- an ancestor's;")
+        (comment "the rest of the value the parent's, as below.")
+        (if (>= mx 0)
+          (let [^Bytes mt (new-bytes)]
+            (if (== (ul-mixed-text t mx el nodes sizes um cqv root vw vh toks prog ops
+                                   stack ctx (new-cells) mt rows lens lhs)
+                    1)
+              (set size (ul-size-eval (bytes-blob mt) 0 (bytes-len mt) rows nodes sizes toks
+                                      prog ops stack ctx um cqv lens lhs root vw vh
+                                      el parent base t))
+              (set size (ul-size-eval t (ul-from t rows i) (ul-to t rows i) rows nodes
+                                      sizes toks prog ops stack ctx um cqv lens lhs
+                                      root vw vh el parent base t))))
+          (set size (ul-size-eval t (ul-from t rows i) (ul-to t rows i) rows nodes
+                                  sizes toks prog ops stack ctx um cqv lens lhs
+                                  root vw vh el parent base t)))))
     (cells-set sizes el size)
     (return size)))
 
@@ -430,6 +459,28 @@
     (cells-fill lhs n -1)
     (return n)))
 
+(defn ^I32 ul-lh-text [^Blob b ^I32 from ^I32 to ^Cells nodes ^:mut ^Cells toks
+                       ^:mut ^Cells prog ^:mut ^Cells ops ^:mut ^Cells stack
+                       ^:mut ^Cells ctx ^Cells um ^Cells cqv ^I32 root ^I32 vw
+                       ^I32 vh ^I32 w ^I32 wsize ^I32 size ^I32 plh ^I32 prlh]
+  (comment "A `line-height` text, `b` from `from` to `to`, written on `w`:")
+  (comment "`ul-lh-eval`'s length, or -1 where it is not one.")
+  (cells-drop toks 0)
+  (css-tokenize-range toks b from to)
+  (ctx-fill ctx wsize root 0 0 0 0 vw vh 0)
+  (ul-unit-ctx ctx um w wsize)
+  (ul-cq-ctx ctx cqv nodes w)
+  (cells-set ctx (cx-lh) plh)
+  (cells-set ctx (cx-rlh) prlh)
+  (cells-set ctx (cx-basis) wsize)
+  (cells-set ctx (cx-basis-ok) 1)
+  (let [^I32 got (abs-length prog ops stack ctx b toks 0 (cells-len toks))]
+    (if (== got (ev-length))
+      (return (math-value stack)))
+    (if (== got (ev-number))
+      (return (ul-times size (math-value stack))))
+    (return -1)))
+
 (defn ^I32 ul-lh-eval [^Blob t ^Cells rows ^Cells nodes ^:mut ^Cells sizes
                        ^Cells lens ^:mut ^Cells lhs ^:mut ^Cells toks
                        ^:mut ^Cells prog ^:mut ^Cells ops ^:mut ^Cells stack
@@ -458,20 +509,21 @@
                                   stack ctx um cqv root vw vh wparent))
               (set prlh (ul-rlh-for t rows nodes sizes lens lhs toks prog ops
                                     stack ctx um cqv root vw vh w 1))))
-        (cells-drop toks 0)
-        (css-tokenize-range toks t from to)
-        (ctx-fill ctx wsize root 0 0 0 0 vw vh 0)
-        (ul-unit-ctx ctx um w wsize)
-        (ul-cq-ctx ctx cqv nodes w)
-        (cells-set ctx (cx-lh) plh)
-        (cells-set ctx (cx-rlh) prlh)
-        (cells-set ctx (cx-basis) wsize)
-        (cells-set ctx (cx-basis-ok) 1)
-        (let [^I32 got (abs-length prog ops stack ctx t toks 0 (cells-len toks))]
-          (if (== got (ev-length))
-            (set v (math-value stack)))
-          (if (== got (ev-number))
-            (set v (ul-times size (math-value stack)))))))
+        (comment "D1451: a value whose registered lengths carry their")
+        (comment "writers is read as `ul-mixed-text` makes it one writer's.")
+        (let [^I32 mx (ut-mixed-at t rows i)
+              ^:mut ^I32 done 0]
+          (if (>= mx 0)
+            (let [^Bytes mt (new-bytes)]
+              (if (== (ul-mixed-text t mx w nodes sizes um cqv root vw vh toks prog ops
+                                     stack ctx (new-cells) mt rows lens lhs)
+                      1)
+                (do (set v (ul-lh-text (bytes-blob mt) 0 (bytes-len mt) nodes toks prog ops
+                                       stack ctx um cqv root vw vh w wsize size plh prlh))
+                    (set done 1)))))
+          (if (== done 0)
+            (set v (ul-lh-text t from to nodes toks prog ops stack ctx um cqv root vw vh
+                               w wsize size plh prlh))))))
     (if (< v 0)
       (set v (ul-normal-lh um x size)))
     (return v)))
@@ -684,63 +736,104 @@
         (set j (+ j 3))))
     (return -1)))
 
-(defn ^I32 ul-mixed-text [^Blob t ^I32 mx ^I32 lw ^Cells nodes ^:mut ^Cells sizes
+(defn ^I32 ul-push-px [^:mut ^Bytes out ^I32 lu]
+  (comment "D1451: a count of LayoutUnits as a CSS number, exactly (a 64th")
+  (comment "is 0.015625), with no trailing zero: 1281 is `20.015625`.")
+  (let [^:mut ^I32 v lu]
+    (if (< v 0)
+      (do (bytes-push out 45)
+          (set v (- 0 v))))
+    (ul-push-int out (quot v 64))
+    (let [^:mut ^I32 f (* (rem v 64) 15625)
+          ^:mut ^I32 d 100000]
+      (if (> f 0)
+        (bytes-push out 46))
+      (while (> f 0)
+        (do (bytes-push out (+ 48 (quot f d)))
+            (set f (rem f d))
+            (set d (quot d 10))))))
+  (return 0))
+
+(defn ^:pub ^I32 ul-mixed-text [^Blob t ^I32 mx ^I32 lw ^Cells nodes ^:mut ^Cells sizes
                           ^Cells um ^Cells cqv ^I32 root ^I32 vw ^I32 vh
                           ^:mut ^Cells toks ^:mut ^Cells prog ^:mut ^Cells ops
                           ^:mut ^Cells stack ^:mut ^Cells ctx ^:mut ^Cells split
-                          ^:mut ^Bytes out ^Cells rows ^Cells lens ^:mut ^Cells lhs
-                          ^I32 selfref]
-  (comment "D1407: the suffix at `mx` (`ut-mixed-mark`) made one writer's")
-  (comment "text: each marked `calc()` evaluated where the custom property")
-  (comment "was written -- the ancestor of `lw` the suffix counts up to --")
-  (comment "and written back as `calc(<LayoutUnits>px / 64)`, with the")
-  (comment "percentage a `<length-percentage>` keeps, into `out`; the rest")
-  (comment "copied. 1, or 0 when it cannot be read.")
+                          ^:mut ^Bytes out ^Cells rows ^Cells lens ^:mut ^Cells lhs]
+  (comment "D1407, D1451: the suffix at `mx` (`ut-mixed-mark`) made one")
+  (comment "writer's text: each marked `calc()` evaluated where its custom")
+  (comment "property was written -- the ancestor of `lw` the suffix's list")
+  (comment "counts up to, one count a mark in order -- and written back as")
+  (comment "an absolute length (`<px>px`, or `calc(<pct>% + <px>px)` with")
+  (comment "the percentage a `<length-percentage>` keeps for the reader's")
+  (comment "basis), into `out`; the rest copied. 1, or 0 when it cannot be")
+  (comment "read. A writer's `lh` is its own: the custom property is not its")
+  (comment "`line-height` (one that is, on the same element, is a cycle).")
   (let [^I32 tn (blob-len t)
+        ^Cells ws (new-cells)
+        ^Cells wsz (new-cells)
+        ^Cells wlh (new-cells)
         ^:mut ^I32 pos (+ mx 1)
         ^:mut ^I32 up 0]
-    (while (and (< pos tn) (and (>= (blob-u8 t pos) 48) (<= (blob-u8 t pos) 57)))
-      (do (set up (+ (* up 10) (- (blob-u8 t pos) 48)))
-          (set pos (+ pos 1))))
+    (while (and (< pos tn) (!= (blob-u8 t pos) 58))
+      (let [^I32 c (blob-u8 t pos)]
+        (if (== c 44)
+          (do (cells-push ws up)
+              (set up 0))
+          (if (and (>= c 48) (<= c 57))
+            (set up (+ (* up 10) (- c 48)))
+            (return 0)))
+        (set pos (+ pos 1))))
     (if (>= pos tn) (return 0))
-    (if (!= (blob-u8 t pos) 58) (return 0))
+    (cells-push ws up)
     (set pos (+ pos 1))
     (let [^I32 mfrom pos
           ^:mut ^I32 mto pos
-          ^:mut ^I32 w lw
-          ^:mut ^I32 u 0]
+          ^:mut ^I32 q 0]
       (while (and (< mto tn) (!= (blob-u8 t mto) (ut-mixed-mark)))
         (set mto (+ mto 1)))
       (if (>= mto tn) (return 0))
-      (while (and (< u up) (>= w 0))
-        (do (set w (node-at nodes w (nf-parent)))
-            (set u (+ u 1))))
-      (if (< w 0) (return 0))
-      (let [^I32 wem (ul-font-size sizes w root)
-            ^:mut ^I32 cp mfrom
+      (comment "Each writer, its font size and `lh`s, before anything is")
+      (comment "tokenized: they may walk ancestors in the same scratch.")
+      (while (< q (cells-len ws))
+        (let [^:mut ^I32 w lw
+              ^:mut ^I32 u 0]
+          (while (and (< u (cells-at ws q)) (>= w 0))
+            (do (set w (node-at nodes w (nf-parent)))
+                (set u (+ u 1))))
+          (if (< w 0) (return 0))
+          (cells-set ws q w)
+          (cells-push wsz (ul-size-get t rows nodes sizes toks prog ops stack ctx um
+                                       cqv lens lhs root vw vh w))
+          (if (== (ul-has-lh-at t mfrom mto) 1)
+            (do (cells-push wlh (ul-lh-for t rows nodes sizes lens lhs toks prog ops stack ctx um cqv root vw vh w 0))
+                (cells-push wlh (ul-rlh-for t rows nodes sizes lens lhs toks prog ops stack ctx um cqv root vw vh w 0)))
+            (do (cells-push wlh 0)
+                (cells-push wlh 0)))
+          (set q (+ q 1))))
+      (let [^:mut ^I32 cp mfrom
             ^:mut ^I32 k 0
-            ^:mut ^I32 mlh 0
-            ^:mut ^I32 mrlh 0]
-        (if (== (ul-has-lh-at t mfrom mto) 1)
-          (do (set mlh (ul-lh-for t rows nodes sizes lens lhs toks prog ops stack ctx um cqv root vw vh w selfref))
-              (set mrlh (ul-rlh-for t rows nodes sizes lens lhs toks prog ops stack ctx um cqv root vw vh w selfref))))
+            ^:mut ^I32 nth 0]
         (bytes-drop out 0)
         (cells-drop toks 0)
         (css-tokenize-range toks t mfrom mto)
         (let [^I32 n (cells-len toks)]
           (while (< k n)
             (if (== (ul-magic-call t toks k n) 1)
-              (let [^I32 e (ul-call-end toks k n)]
+              (let [^I32 e (ul-call-end toks k n)
+                    ^:mut ^I32 wi nth]
                 (if (< e 0) (return 0))
+                (if (>= wi (cells-len ws)) (set wi (- (cells-len ws) 1)))
                 (let [^I32 cs (cells-at toks (+ k 1))
                       ^I32 ce (+ (cells-at toks (+ e 1)) (cells-at toks (+ e 2)))
+                      ^I32 w (cells-at ws wi)
+                      ^I32 wem (cells-at wsz wi)
                       ^:mut ^I32 wlen 0
                       ^:mut ^I32 pct 0]
                   (ctx-fill ctx wem root 0 0 0 0 vw vh 0)
                   (ul-unit-ctx ctx um w wem)
                   (ul-cq-ctx ctx cqv nodes w)
-                  (cells-set ctx (cx-lh) mlh)
-                  (cells-set ctx (cx-rlh) mrlh)
+                  (cells-set ctx (cx-lh) (cells-at wlh (* wi 2)))
+                  (cells-set ctx (cx-rlh) (cells-at wlh (+ (* wi 2) 1)))
                   (if (== (ul-has-pct-at t cs ce) 1)
                     (do (cells-drop split 0)
                         (if (== (abs-length-split prog ops stack ctx t toks k (+ e 3) split) 0)
@@ -751,20 +844,19 @@
                           (return 0))
                         (set wlen (math-value stack))))
                   (ul-copy out t cp cs)
-                  (bytes-push out 99) (bytes-push out 97) (bytes-push out 108)
-                  (bytes-push out 99) (bytes-push out 40)
-                  (ul-push-int out wlen)
-                  (bytes-push out 112) (bytes-push out 120)
-                  (bytes-push out 32) (bytes-push out 47) (bytes-push out 32)
-                  (bytes-push out 54) (bytes-push out 52)
-                  (if (!= pct 0)
-                    (do (bytes-push out 32) (bytes-push out 43) (bytes-push out 32)
-                        (ul-push-int out pct)
+                  (if (== pct 0)
+                    (do (ul-push-px out wlen)
+                        (bytes-push out 112) (bytes-push out 120))
+                    (do (bytes-push out 99) (bytes-push out 97) (bytes-push out 108)
+                        (bytes-push out 99) (bytes-push out 40)
+                        (ul-push-px out pct)
                         (bytes-push out 37)
-                        (bytes-push out 32) (bytes-push out 47) (bytes-push out 32)
-                        (bytes-push out 54) (bytes-push out 52)))
-                  (bytes-push out 41)
+                        (bytes-push out 32) (bytes-push out 43) (bytes-push out 32)
+                        (ul-push-px out wlen)
+                        (bytes-push out 112) (bytes-push out 120)
+                        (bytes-push out 41)))
                   (set cp ce)
+                  (set nth (+ nth 1))
                   (set k (+ e 3))))
               (set k (+ k 3)))))
         (ul-copy out t cp mto)
@@ -938,7 +1030,7 @@
                           (if (and (>= mx 0)
                                    (== (ul-mixed-text t mx lw nodes sizes um cqv root vw vh
                                                       toks prog ops stack ctx split mixed
-                                                      rows lens lhs selfref)
+                                                      rows lens lhs)
                                        1))
                             (do (if (== (ul-has-lh-at (bytes-blob mixed) 0 (bytes-len mixed)) 1)
                                   (do (set lhv (ul-lh-for t rows nodes sizes lens lhs toks prog ops stack ctx um cqv root vw vh lw selfref))
@@ -969,6 +1061,137 @@
             (set el (+ el 1)))))
     (lp-attach lens plan-pool plan-keys)
     (return n)))
+
+;; ------------------------------------------- settling the marked rows (D1451)
+
+(defn ^I32 ul-settled-find [^Bytes tb ^Bytes mixed ^I32 mx ^I32 e]
+  (comment "Where the table already holds `mixed`, byte 254 and the suffix")
+  (comment "`tb` holds from `mx` + 1 to `e`, or -1.")
+  (let [^I32 tn (bytes-len tb)
+        ^I32 mlen (bytes-len mixed)
+        ^I32 slen (- e mx)
+        ^:mut ^I32 q mlen]
+    (while (< (+ q slen) tn)
+      (do (if (== (bytes-at tb q) (ut-settled-mark))
+            (let [^I32 p (- q mlen)
+                  ^:mut ^I32 same 1
+                  ^:mut ^I32 k 0]
+              (while (and (== same 1) (< k mlen))
+                (do (if (!= (bytes-at tb (+ p k)) (bytes-at mixed k)) (set same 0))
+                    (set k (+ k 1))))
+              (set k 1)
+              (while (and (== same 1) (<= k slen))
+                (do (if (!= (bytes-at tb (+ q k)) (bytes-at tb (+ mx k))) (set same 0))
+                    (set k (+ k 1))))
+              (if (== same 1) (return p))))
+          (set q (+ q 1))))
+    (return -1)))
+
+(defn ^I32 ul-settle-row [^:mut ^Bytes tb ^:mut ^Cells rows ^I32 i ^I32 lw ^I32 force
+                          ^Cells nodes ^:mut ^Cells sizes ^Cells lens ^Cells um
+                          ^Cells cqv ^I32 root ^I32 vw ^I32 vh ^:mut ^Cells toks
+                          ^:mut ^Cells prog ^:mut ^Cells ops ^:mut ^Cells stack
+                          ^:mut ^Cells ctx ^:mut ^Cells split ^:mut ^Bytes mixed
+                          ^:mut ^Cells lhs]
+  (comment "Row `i` (written on `lw`), if it carries a suffix: its text made")
+  (comment "one writer's (`ul-mixed-text`) and appended to the table with the")
+  (comment "suffix after it again (led by `ut-settled-mark`), and the row")
+  (comment "pointed at it. A settled row is done again only when `force`.")
+  (let [^I32 mx (ut-mixed-at (bytes-blob tb) rows i)]
+    (if (< mx 0) (return 0))
+    (if (and (== force 0) (== (bytes-at tb mx) (ut-settled-mark))) (return 0))
+    (if (== (ul-mixed-text (bytes-blob tb) mx lw nodes sizes um cqv root vw vh toks
+                           prog ops stack ctx split mixed rows lens lhs)
+            0)
+      (return 0))
+    (let [^:mut ^I32 e (+ mx 1)]
+      (while (!= (bytes-at tb e) (ut-mixed-mark))
+        (set e (+ e 1)))
+      (comment "THE SAME TEXT IS NOT WRITTEN TWICE: a sparse row `su-fill`")
+      (comment "remade is settled to the copy an earlier settle wrote, so a")
+      (comment "reader still holding the table as it was then reads it whole.")
+      (let [^I32 old (ul-settled-find tb mixed mx e)]
+        (if (>= old 0)
+          (do (cells-set rows i old)
+              (cells-set rows (+ i 1) (bytes-len mixed))
+              (return 1))))
+      (let [^I32 start (bytes-len tb)
+            ^I32 mlen (bytes-len mixed)
+            ^:mut ^I32 j 0]
+        (while (< j mlen)
+          (do (bytes-push tb (bytes-at mixed j))
+              (set j (+ j 1))))
+        (bytes-push tb (ut-settled-mark))
+        (set j (+ mx 1))
+        (while (<= j e)
+          (let [^I32 c (bytes-at tb j)]
+            (bytes-push tb c)
+            (set j (+ j 1))))
+        (cells-set rows i start)
+        (cells-set rows (+ i 1) mlen)
+        (return 1)))))
+
+(defn ^:pub ^I32 ul-settle [^:mut ^Bytes tb ^:mut ^Cells rows ^Cells nodes
+                            ^:mut ^Cells sizes ^Cells lens ^Cells um ^Cells cqv
+                            ^I32 root ^I32 vw ^I32 vh ^I32 first ^I32 ask-only]
+  (comment "D1451: EVERY READER SEES A REGISTERED LENGTH AS ITS WRITER'S. A")
+  (comment "row whose value holds registered `<length>`s carries their writers")
+  (comment "in a suffix (`su-fill`, D1407), which `ul-fill` reads for the")
+  (comment "used-length slots. Once the font sizes are known, each such row")
+  (comment "of the nodes from `first` -- dense and sparse -- is rewritten to")
+  (comment "the text `ul-mixed-text` makes, every registered part an absolute")
+  (comment "length, so the paint readers, transforms, shadows, filters and")
+  (comment "the rest read one writer's text as they always have. The suffix")
+  (comment "stays after the new text: a later fill (a new viewport) resolves")
+  (comment "it again. A table with no byte 255 has no suffix and pays one")
+  (comment "scan of its interned texts.")
+  (let [^I32 tn (bytes-len tb)
+        ^:mut ^I32 any 0
+        ^:mut ^I32 b 0]
+    (while (and (< b tn) (== any 0))
+      (do (if (== (bytes-at tb b) (ut-mixed-mark)) (set any 1))
+          (set b (+ b 1))))
+    (if (== any 0) (return 0))
+    (comment "`ask-only` -1 asks only whether there is anything to settle.")
+    (if (== ask-only -1) (return 1))
+    (let [^Cells toks (new-cells) ^Cells prog (new-cells) ^Cells ops (new-cells)
+          ^Cells stack (new-cells) ^Cells ctx (new-cells) ^Cells split (new-cells)
+          ^Cells lhs (new-cells) ^Bytes mixed (new-bytes)
+          ^I32 n (ut-node-count rows)
+          ^I32 slots (ut-slot-count)
+          ^:mut ^I32 done 0
+          ^:mut ^I32 el first]
+      (ul-lh-memo lhs nodes um root)
+      (while (< el n)
+        (let [^:mut ^I32 s 0]
+          (while (< s slots)
+            (let [^I32 i (* (+ (* el slots) s) (ut-stride))
+                  ^:mut ^I32 lw (cells-at rows (+ i 2))]
+              (if (< lw 0) (set lw el))
+              (set done (+ done (ul-settle-row tb rows i lw 1 nodes sizes lens um cqv root vw vh
+                                               toks prog ops stack ctx split mixed lhs)))
+              (set s (+ s 1))))
+          (set el (+ el 1))))
+      (let [^I32 rl (cells-len rows)]
+        (if (>= rl 3)
+          (if (== (cells-at rows (- rl 1)) -1156001)
+            (let [^I32 start (cells-at rows (- rl 3))
+                  ^I32 count (cells-at rows (- rl 2))
+                  ^:mut ^I32 q 0]
+              (while (< q count)
+                (let [^I32 rec (+ start (* q 5))
+                      ^I32 node (cells-at rows rec)
+                      ^:mut ^I32 lw (cells-at rows (+ rec 4))]
+                  (if (< lw 0) (set lw node))
+                  (comment "`su-fill` remakes the sparse rows of every node")
+                  (comment "each time it runs: a remade row is settled again.")
+                  (let [^:mut ^I32 force 0]
+                    (if (>= node first) (set force 1))
+                    (set done (+ done (ul-settle-row tb rows (+ rec 2) lw force nodes sizes lens
+                                                     um cqv root vw vh toks prog ops stack ctx
+                                                     split mixed lhs))))
+                  (set q (+ q 1))))))))
+      (return done))))
 
 ;; ------------------------------------------------------------- the reads
 

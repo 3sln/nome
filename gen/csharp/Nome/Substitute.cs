@@ -307,27 +307,26 @@ public static class Substitute {
         }
         return 0;
     }
-    internal static int SuLoneLengthWriter(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, int el, nome.Port.Bytes raw, int depth) {
+    internal static int SuVarWriters(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, int el, nome.Port.Bytes raw, int depth, nome.Port.Cells ws) {
         // B24 (P2.18): COMPUTED-VALUE-TIME COERCION IN THE PRODUCTION
         // HOSTS. A `var()` of a custom property registered `<length>` or
         // `<length-percentage>` is that property's COMPUTED value, an
         // absolute length -- so its relative units are the custom
         // property's writer's, not this declaration's
         // (css-properties-values-api-1 2.4). The used lengths resolve a
-        // value where its WRITER is (D1038), so the coercion is the
-        // writer: the custom property's, answered here, or -1. B24
-        // (D1400): not only for a lone `var()` but for any value whose
-        // every `var()` is such a property with ONE writer and whose own
-        // tokens hold no unit a writer changes (`su-writer-unit`) --
-        // `calc(var(--w) * 2 + 10px)`. D1407: a value mixing the two,
-        // `calc(var(--w) + 1em)`, has two writers in one value: it answers
-        // -2 less the custom property's writer, and keeps its own as the
-        // row's while `su-fill` records the other (`su-mark-suffix`).
+        // value where its WRITER is (D1038). D1451: one cell in `ws` a
+        // top-level `var()` of the declaration `raw` (written on `el`), in
+        // order: the element that registered length was written on, or -1
+        // (unregistered, another type, or not resolved -- its fallback is
+        // this declaration's own text). Answers bit 1 when any cell is a
+        // writer, and bit 2 when the value has text of its own writer:
+        // a unit a writer changes outside every `var()` (`su-writer-unit`)
+        // or a `var()` that is no registered length.
+        nome.Port.CellsDrop(ws, 0);
         nome.Port.Cells toks = nome.Port.NewCells();
         Csstokens.CssTokenize(toks, nome.Port.BytesBlob(raw));
         int n = nome.Port.CellsLen(toks);
-        int writer = -1;
-        int own = 0;
+        int flags = 0;
         int k = 0;
         while (k < n) {
             int j = Custom.VarAt(nome.Port.BytesBlob(raw), toks, k, n);
@@ -338,47 +337,171 @@ public static class Substitute {
             // The tokens before the next `var()`: no writer's unit.
             while (k < stop) {
                 if (SuWriterUnit(raw, toks, k) == 1) {
-                    own = 1;
+                    flags |= 2;
                 }
                 k += 3;
             }
             if (j >= 0) {
                 int shut = Custom.VarFallbackEnd(toks, j, n);
                 int arg = Custom.VarArg(toks, j, n);
-                if (arg < 0) {
-                    return -1;
+                int got = -1;
+                if (arg >= 0) {
+                    int at = nome.Port.CellsAt(toks, arg + 1);
+                    int i = Custom.CnFind(cnames, ctext, nome.Port.BytesBlob(raw), at, at + nome.Port.CellsAt(toks, arg + 2));
+                    if (i >= 0) {
+                        int ty = Custom.CnSyntaxType(cnames, ctext, Custom.CpKey(i));
+                        if ((ty == Grammar.ApiTyLength()) || (ty == Grammar.ApiTyLengthPercentage())) {
+                            nome.Port.Bytes v = nome.Port.NewBytes();
+                            nome.Port.Cells vinfo = nome.Port.NewCells();
+                            if (SuValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, Custom.CpKey(i), depth + 1, v, vinfo) == 1) {
+                                if (nome.Port.CellsLen(vinfo) >= 1) {
+                                    got = nome.Port.CellsAt(vinfo, 0);
+                                }
+                            }
+                        }
+                    }
                 }
-                int at = nome.Port.CellsAt(toks, arg + 1);
-                int i = Custom.CnFind(cnames, ctext, nome.Port.BytesBlob(raw), at, at + nome.Port.CellsAt(toks, arg + 2));
-                if (i < 0) {
-                    return -1;
+                nome.Port.CellsPush(ws, got);
+                if (got >= 0) {
+                    flags |= 1;
+                } else {
+                    flags |= 2;
                 }
-                int ty = Custom.CnSyntaxType(cnames, ctext, Custom.CpKey(i));
-                if ((ty != Grammar.ApiTyLength()) && (ty != Grammar.ApiTyLengthPercentage())) {
-                    return -1;
-                }
-                nome.Port.Bytes v = nome.Port.NewBytes();
-                nome.Port.Cells vinfo = nome.Port.NewCells();
-                if (SuValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, Custom.CpKey(i), depth + 1, v, vinfo) == 0) {
-                    return -1;
-                }
-                if (nome.Port.CellsLen(vinfo) < 1) {
-                    return -1;
-                }
-                if ((writer >= 0) && (writer != nome.Port.CellsAt(vinfo, 0))) {
-                    return -1;
-                }
-                writer = nome.Port.CellsAt(vinfo, 0);
                 k = shut + 3;
             }
         }
-        if ((own == 1) && (writer >= 0)) {
-            return -2 - writer;
+        return flags;
+    }
+    internal static int SuFontUnit(nome.Port.Bytes raw, nome.Port.Cells toks, int k, int lhOnly, int root) {
+        // Is token `k` a unit tying a registered length to its element's
+        // `font-size` (`lh-only` 0) or `line-height` (1); `root` 1 on the root.
+        if (nome.Port.CellsAt(toks, k) != Csstokens.CtDimension()) {
+            return 0;
         }
-        if (own == 1) {
-            return -1;
+        int kind = Cssvalues.DimKindOf(nome.Port.BytesBlob(raw), toks, k);
+        if (kind == Cssvalues.LkLh()) {
+            return 1;
         }
-        return writer;
+        if ((root == 1) && (kind == Cssvalues.LkRlh())) {
+            return 1;
+        }
+        if (lhOnly == 1) {
+            return 0;
+        }
+        if ((root == 1) && (kind == Cssvalues.LkRem())) {
+            return 1;
+        }
+        if (((kind == Cssvalues.LkEm()) || (kind == Cssvalues.LkEx())) || ((kind == Cssvalues.LkCh()) || (kind == Cssvalues.LkCap()))) {
+            return 1;
+        }
+        if (kind == Cssvalues.LkIc()) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int SuIsRoot(nome.Port.Cells nodes, int el) {
+        int p = Dom.NodeAt(nodes, el, Dom.NfParent());
+        if (p < 0) {
+            return 1;
+        }
+        if (Dom.NodeAt(nodes, p, Dom.NfKind()) != Dom.NkElement()) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int SuUnitCycle(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, int el, int key, int lhOnly, int depth) {
+        // 1 when the custom property `key` is a registered length DECLARED
+        // ON `el` whose value (substituted) holds a unit `su-font-unit` ties
+        // to `el`'s `font-size` or `line-height`.
+        if (depth > 16) {
+            return 0;
+        }
+        int ty = Custom.CnSyntaxType(cnames, ctext, key);
+        if ((ty != Grammar.ApiTyLength()) && (ty != Grammar.ApiTyLengthPercentage())) {
+            return 0;
+        }
+        int r = Computed.CvSpecified(style, index, cnames, nodes, el, key);
+        if (r < 0) {
+            return 0;
+        }
+        if (Computed.SvAt(style, r, Computed.VfEl()) != el) {
+            return 0;
+        }
+        nome.Port.Bytes raw = nome.Port.NewBytes();
+        nome.Port.Bytes @out = nome.Port.NewBytes();
+        nome.Port.Cells toks = nome.Port.NewCells();
+        int root = SuIsRoot(nodes, el);
+        int k = 0;
+        SuDeclText(cdt, cdx, cdb, Computed.SvAt(style, r, Computed.VfSheet()), Computed.SvAt(style, r, Computed.VfDecl()), raw);
+        if (Cascadeloop.CwTextVar(cdx, cdb, Computed.SvAt(style, r, Computed.VfSheet()), Computed.SvAt(style, r, Computed.VfDecl())) != 0) {
+            if (SuSubstitute(style, index, nodes, cnames, ctext, cdt, cdx, cdb, nome.Port.NewCells(), -1, el, raw, depth + 1, @out) == 0) {
+                return 0;
+            }
+            nome.Port.BytesDrop(raw, 0);
+            SuAppend(raw, @out);
+        }
+        Csstokens.CssTokenize(toks, nome.Port.BytesBlob(raw));
+        while (k < nome.Port.CellsLen(toks)) {
+            if (SuFontUnit(raw, toks, k, lhOnly, root) == 1) {
+                return 1;
+            }
+            k += 3;
+        }
+        return 0;
+    }
+    internal static int SuNamesCycle(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, int el, nome.Port.Bytes raw, int key, int lhOnly, int depth) {
+        // 1 when the `font-size` (`lh-only` 0) or `line-height` (1) value
+        // `raw`, declared on `el`, names in a `var()` a registered length
+        // `su-unit-cycle` ties to it -- only `key` when `key` is not -1.
+        nome.Port.Cells toks = nome.Port.NewCells();
+        int k = 0;
+        Csstokens.CssTokenize(toks, nome.Port.BytesBlob(raw));
+        int n = nome.Port.CellsLen(toks);
+        while (k < n) {
+            int j = Custom.VarAt(nome.Port.BytesBlob(raw), toks, k, n);
+            if (j < 0) {
+                return 0;
+            }
+            int arg = Custom.VarArg(toks, j, n);
+            if (arg >= 0) {
+                int at = nome.Port.CellsAt(toks, arg + 1);
+                int i = Custom.CnFind(cnames, ctext, nome.Port.BytesBlob(raw), at, at + nome.Port.CellsAt(toks, arg + 2));
+                if (i >= 0) {
+                    if ((key == -1) || (key == Custom.CpKey(i))) {
+                        if (SuUnitCycle(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, Custom.CpKey(i), lhOnly, depth + 1) == 1) {
+                            return 1;
+                        }
+                    }
+                }
+            }
+            k = j + 3;
+        }
+        return 0;
+    }
+    internal static int SuOwnCycle(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, int el, int key, int depth) {
+        // 1 when `el`'s own `font-size` or `line-height` declaration
+        // names the registered length `key` declared on `el` in a cycle.
+        int pass = 0;
+        while (pass < 2) {
+            int prop = Props.PropFontSize();
+            if (pass == 1) {
+                prop = Props.PropLineHeight();
+            }
+            int rf = Computed.CvSpecified(style, index, cnames, nodes, el, prop);
+            if (rf >= 0) {
+                if (Computed.SvAt(style, rf, Computed.VfEl()) == el) {
+                    if (Cascadeloop.CwTextVar(cdx, cdb, Computed.SvAt(style, rf, Computed.VfSheet()), Computed.SvAt(style, rf, Computed.VfDecl())) != 0) {
+                        nome.Port.Bytes raw = nome.Port.NewBytes();
+                        SuDeclText(cdt, cdx, cdb, Computed.SvAt(style, rf, Computed.VfSheet()), Computed.SvAt(style, rf, Computed.VfDecl()), raw);
+                        if (SuNamesCycle(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, raw, key, pass, depth) == 1) {
+                            return 1;
+                        }
+                    }
+                }
+            }
+            pass += 1;
+        }
+        return 0;
     }
     public static int SuValue(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, int el, int row, int depth, nome.Port.Bytes @out, nome.Port.Cells info) {
         // A property's computed value on an element as text, with every
@@ -416,6 +539,21 @@ public static class Substitute {
         }
         int at = Computed.SvAt(style, r, Computed.VfEl());
         nome.Port.Bytes raw = nome.Port.NewBytes();
+        // D1451: a registered length declared here that this element's
+        // own `font-size` or `line-height` reads through its font units
+        // is in a cycle: its registered initial value.
+        if ((Custom.CpIsCustom(row) == 1) && (at == el)) {
+            int ty = Custom.CnSyntaxType(cnames, ctext, row);
+            if ((ty == Grammar.ApiTyLength()) || (ty == Grammar.ApiTyLengthPercentage())) {
+                if (SuOwnCycle(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, row, depth) == 1) {
+                    if (SuRegisteredInitial(cnames, ctext, row, @out) == 1) {
+                        return SuAnswer(info, el, -1);
+                    } else {
+                        return 0;
+                    }
+                }
+            }
+        }
         SuDeclText(cdt, cdx, cdb, Computed.SvAt(style, r, Computed.VfSheet()), Computed.SvAt(style, r, Computed.VfDecl()), raw);
         if (Cascadeloop.CwTextVar(cdx, cdb, Computed.SvAt(style, r, Computed.VfSheet()), Computed.SvAt(style, r, Computed.VfDecl())) == 0) {
             if (SuRegisteredOk(cnames, ctext, row, raw) == 0) {
@@ -423,6 +561,19 @@ public static class Substitute {
             }
             SuAppend(@out, raw);
             return SuAnswer(info, at, r);
+        }
+        // D1451: and the `font-size` or `line-height` in that cycle is
+        // `unset`, its `var()`'s fallback not taken.
+        if ((row == Props.PropFontSize()) || (row == Props.PropLineHeight())) {
+            if (Custom.CnCount(cnames) > 0) {
+                int lhOnly = 0;
+                if (row == Props.PropLineHeight()) {
+                    lhOnly = 1;
+                }
+                if (SuNamesCycle(style, index, nodes, cnames, ctext, cdt, cdx, cdb, at, raw, -1, lhOnly, depth) == 1) {
+                    return SuUnset(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, row, depth, @out, info);
+                }
+            }
         }
         int ok = SuSubstitute(style, index, nodes, cnames, ctext, cdt, cdx, cdb, nome.Port.NewCells(), -1, at, raw, depth, @out);
         int pendingTag = Cascadeloop.CwTextVar(cdx, cdb, Computed.SvAt(style, r, Computed.VfSheet()), Computed.SvAt(style, r, Computed.VfDecl()));
@@ -474,18 +625,55 @@ public static class Substitute {
         if (ok == 0) {
             return SuUnset(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, row, depth, @out, info);
         }
-        // Not `font-size`, whose writer is read as the size it inherits.
-        if ((Custom.CpIsCustom(row) != 1) && (row != Props.PropFontSize())) {
-            int cw = SuLoneLengthWriter(style, index, nodes, cnames, ctext, cdt, cdx, cdb, at, raw, depth);
-            if (cw >= 0) {
-                return SuAnswer(info, cw, r);
-            }
-            // D1407: two writers -- the row keeps its own, and a
-            // third cell names the custom property's.
-            if (cw <= -2) {
-                SuAnswer(info, at, r);
-                nome.Port.CellsPush(info, -2 - cw);
-                return 1;
+        // D1451: the writers of its registered lengths, after the
+        // writer and the row (`su-var-writers`). One writer and no
+        // text of the declaration's own is that writer's value (B24),
+        // but not `font-size`, whose writer is read as the size it
+        // inherits; otherwise the row keeps its own writer and
+        // `su-fill` marks each registered `var()` with its writer
+        // (`su-mark-suffix`). A `font-size`'s own element's writer is
+        // no mark: its font units are a cycle, refused above.
+        if (Custom.CpIsCustom(row) != 1) {
+            nome.Port.Cells ws = nome.Port.NewCells();
+            int flags = SuVarWriters(style, index, nodes, cnames, ctext, cdt, cdx, cdb, at, raw, depth, ws);
+            if ((flags & 1) == 1) {
+                int lone = -1;
+                int marks = 0;
+                int q = 0;
+                while (q < nome.Port.CellsLen(ws)) {
+                    if (row == Props.PropFontSize()) {
+                        if (nome.Port.CellsAt(ws, q) == at) {
+                            nome.Port.CellsSet(ws, q, -1);
+                        }
+                    }
+                    int wq = nome.Port.CellsAt(ws, q);
+                    if (wq >= 0) {
+                        marks += 1;
+                        if (lone == -1) {
+                            lone = wq;
+                        }
+                        if (lone != wq) {
+                            lone = -2;
+                        }
+                    }
+                    q += 1;
+                }
+                if (((flags & 2) == 2) || (row == Props.PropFontSize())) {
+                    lone = -1;
+                }
+                if (marks > 0) {
+                    if (lone >= 0) {
+                        SuAnswer(info, lone, r);
+                    } else {
+                        SuAnswer(info, at, r);
+                    }
+                    q = 0;
+                    while (q < nome.Port.CellsLen(ws)) {
+                        nome.Port.CellsPush(info, nome.Port.CellsAt(ws, q));
+                        q += 1;
+                    }
+                    return 1;
+                }
             }
         }
         return SuAnswer(info, at, r);
@@ -841,19 +1029,44 @@ public static class Substitute {
         nome.Port.BytesPush(@out, 48 + (v % 10));
         return 0;
     }
-    internal static int SuMarkSuffix(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, int r, int at, int wr, int row, nome.Port.Bytes v) {
-        // Append to the computed text `v` the suffix naming writer `wr`
-        // and the value with its `var()`s marked: the declaration of row
-        // `r` (on `at`) with each top-level `var()` written
+    internal static int SuAppendCells(nome.Port.Cells @out, nome.Port.Cells src) {
+        int q = 0;
+        while (q < nome.Port.CellsLen(src)) {
+            nome.Port.CellsPush(@out, nome.Port.CellsAt(src, q));
+            q += 1;
+        }
+        return nome.Port.CellsLen(@out);
+    }
+    internal static int SuMarkSuffix(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, int r, int @base, nome.Port.Cells info, int row, nome.Port.Bytes v) {
+        // Append to the computed text `v` the suffix naming, for each
+        // marked `var()`, how many parents up from `base` (the row's
+        // writer) its writer is, and the value with those `var()`s marked:
+        // the declaration of row `r` with each top-level `var()` whose
+        // writer `info` holds from its third cell (`su-value`, D1451) written
         // `calc(<magic> + (var(..)))`, substituted and, for a shorthand's
         // longhand, cut as `su-value` cuts it. 1, or 0 and `v` as it was.
-        int up = 0;
-        int a = at;
-        while ((a >= 0) && (a != wr)) {
-            a = Dom.NodeAt(nodes, a, Dom.NfParent());
-            up += 1;
+        int at = Computed.SvAt(style, r, Computed.VfEl());
+        nome.Port.Bytes ups = nome.Port.NewBytes();
+        int q = 2;
+        while (q < nome.Port.CellsLen(info)) {
+            if (nome.Port.CellsAt(info, q) >= 0) {
+                int up = 0;
+                int a = @base;
+                while ((a >= 0) && (a != nome.Port.CellsAt(info, q))) {
+                    a = Dom.NodeAt(nodes, a, Dom.NfParent());
+                    up += 1;
+                }
+                if (a < 0) {
+                    return 0;
+                }
+                if (nome.Port.BytesLen(ups) > 0) {
+                    nome.Port.BytesPush(ups, 44);
+                }
+                SuPushInt(ups, up);
+            }
+            q += 1;
         }
-        if (a < 0) {
+        if (nome.Port.BytesLen(ups) == 0) {
             return 0;
         }
         nome.Port.Bytes raw = nome.Port.NewBytes();
@@ -861,6 +1074,7 @@ public static class Substitute {
         nome.Port.Bytes @out = nome.Port.NewBytes();
         nome.Port.Cells toks = nome.Port.NewCells();
         int pos = 0;
+        int nth = 2;
         int k = 0;
         SuDeclText(cdt, cdx, cdb, Computed.SvAt(style, r, Computed.VfSheet()), Computed.SvAt(style, r, Computed.VfDecl()), raw);
         Csstokens.CssTokenize(toks, nome.Port.BytesBlob(raw));
@@ -873,25 +1087,34 @@ public static class Substitute {
                 int shut = Custom.VarFallbackEnd(toks, j, n);
                 int from = nome.Port.CellsAt(toks, j + 1);
                 int to = nome.Port.CellsAt(toks, shut + 1) + nome.Port.CellsAt(toks, shut + 2);
-                int q = 0;
-                SuCopy(marked, raw, pos, from);
-                nome.Port.BytesPush(marked, 99);
-                nome.Port.BytesPush(marked, 97);
-                nome.Port.BytesPush(marked, 108);
-                nome.Port.BytesPush(marked, 99);
-                nome.Port.BytesPush(marked, 40);
-                while (q < Usedtext.UtMagicLen()) {
-                    nome.Port.BytesPush(marked, Usedtext.UtMagicAt(q));
-                    q += 1;
+                int marks = 0;
+                int q2 = 0;
+                if (nth < nome.Port.CellsLen(info)) {
+                    if (nome.Port.CellsAt(info, nth) >= 0) {
+                        marks = 1;
+                    }
                 }
-                nome.Port.BytesPush(marked, 32);
-                nome.Port.BytesPush(marked, 43);
-                nome.Port.BytesPush(marked, 32);
-                nome.Port.BytesPush(marked, 40);
-                SuCopy(marked, raw, from, to);
-                nome.Port.BytesPush(marked, 41);
-                nome.Port.BytesPush(marked, 41);
-                pos = to;
+                nth += 1;
+                if (marks == 1) {
+                    SuCopy(marked, raw, pos, from);
+                    nome.Port.BytesPush(marked, 99);
+                    nome.Port.BytesPush(marked, 97);
+                    nome.Port.BytesPush(marked, 108);
+                    nome.Port.BytesPush(marked, 99);
+                    nome.Port.BytesPush(marked, 40);
+                    while (q2 < Usedtext.UtMagicLen()) {
+                        nome.Port.BytesPush(marked, Usedtext.UtMagicAt(q2));
+                        q2 += 1;
+                    }
+                    nome.Port.BytesPush(marked, 32);
+                    nome.Port.BytesPush(marked, 43);
+                    nome.Port.BytesPush(marked, 32);
+                    nome.Port.BytesPush(marked, 40);
+                    SuCopy(marked, raw, from, to);
+                    nome.Port.BytesPush(marked, 41);
+                    nome.Port.BytesPush(marked, 41);
+                    pos = to;
+                }
                 k = shut + 3;
             }
         }
@@ -909,11 +1132,122 @@ public static class Substitute {
             SuAppend(@out, cut);
         }
         nome.Port.BytesPush(v, Usedtext.UtMixedMark());
-        SuPushInt(v, up);
+        SuAppend(v, ups);
         nome.Port.BytesPush(v, 58);
         SuAppend(v, @out);
         nome.Port.BytesPush(v, Usedtext.UtMixedMark());
         return 1;
+    }
+    public static int SuValueMarked(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, int el, int row, nome.Port.Bytes @out) {
+        // D1451: what a by-name `Value` answers, `su-text` into `out` --
+        // and, where that text holds a registered `<length>` or
+        // `<length-percentage>` (a `var()` of one, or such a custom
+        // property's own value), the D1407 suffix after it naming each
+        // one's writer counted up from `el`: such a value's computed value
+        // is an ABSOLUTE length (css-properties-values-api-1 2.4), which
+        // only the font sizes give. Answers 1 with a suffix, which the host
+        // resolves (`uf-value-text`), else 0 and the text is the answer.
+        nome.Port.Cells info = nome.Port.NewCells();
+        if (SuValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, row, 0, @out, info) == 0) {
+            nome.Port.BytesDrop(@out, 0);
+            if (Custom.CpIsCustom(row) != 1) {
+                SuInitialText(row, @out);
+            }
+            return 0;
+        }
+        if (Custom.CpIsCustom(row) == 1) {
+            int ty = Custom.CnSyntaxType(cnames, ctext, row);
+            if ((ty != Grammar.ApiTyLength()) && (ty != Grammar.ApiTyLengthPercentage())) {
+                return 0;
+            }
+            if (nome.Port.CellsLen(info) < 1) {
+                return 0;
+            }
+            int up = 0;
+            int a = el;
+            int q = 0;
+            nome.Port.Bytes body = nome.Port.NewBytes();
+            while ((a >= 0) && (a != nome.Port.CellsAt(info, 0))) {
+                a = Dom.NodeAt(nodes, a, Dom.NfParent());
+                up += 1;
+            }
+            if (a < 0) {
+                return 0;
+            }
+            SuAppend(body, @out);
+            nome.Port.BytesPush(@out, Usedtext.UtMixedMark());
+            SuPushInt(@out, up);
+            nome.Port.BytesPush(@out, 58);
+            nome.Port.BytesPush(@out, 99);
+            nome.Port.BytesPush(@out, 97);
+            nome.Port.BytesPush(@out, 108);
+            nome.Port.BytesPush(@out, 99);
+            nome.Port.BytesPush(@out, 40);
+            while (q < Usedtext.UtMagicLen()) {
+                nome.Port.BytesPush(@out, Usedtext.UtMagicAt(q));
+                q += 1;
+            }
+            nome.Port.BytesPush(@out, 32);
+            nome.Port.BytesPush(@out, 43);
+            nome.Port.BytesPush(@out, 32);
+            nome.Port.BytesPush(@out, 40);
+            SuAppend(@out, body);
+            nome.Port.BytesPush(@out, 41);
+            nome.Port.BytesPush(@out, 41);
+            nome.Port.BytesPush(@out, Usedtext.UtMixedMark());
+            return 1;
+        }
+        if (nome.Port.CellsLen(info) < 3) {
+            return 0;
+        }
+        return SuMarkSuffix(style, index, nodes, cnames, ctext, cdt, cdx, cdb, nome.Port.CellsAt(info, 1), el, info, row, @out);
+    }
+    internal static int SuRowText(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells profiles, int on, int el, int row, int dflt, nome.Port.Bytes v, nome.Port.Cells info, nome.Port.Cells marks) {
+        // One row of the computed-text table: `row`'s computed text on
+        // `el` into `v` (the initial value when there is none), D1405's
+        // profiles applied, and (D1407, D1451) where the value holds
+        // registered lengths and the profiles did not replace it, the
+        // suffix naming each one's writer after it (`su-mark-suffix`).
+        // Answers the writer -- `dflt` when nothing gave one. The text's
+        // length without the suffix is `su-text-len`'s.
+        int w = dflt;
+        int mrow = -1;
+        if (SuValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, row, 0, v, info) == 1) {
+            if (nome.Port.CellsAt(info, 0) >= 0) {
+                w = nome.Port.CellsAt(info, 0);
+            }
+        } else {
+            SuInitialText(row, v);
+        }
+        if (nome.Port.CellsLen(info) >= 3) {
+            if (nome.Port.CellsAt(info, 0) >= 0) {
+                mrow = nome.Port.CellsAt(info, 1);
+                nome.Port.CellsDrop(marks, 0);
+                SuAppendCells(marks, info);
+            }
+        }
+        int was = w;
+        w = SuProfiled(style, index, nodes, cnames, ctext, cdt, cdx, cdb, profiles, on, el, row, w, v, info);
+        if ((mrow >= 0) && (w == was)) {
+            SuMarkSuffix(style, index, nodes, cnames, ctext, cdt, cdx, cdb, mrow, was, marks, row, v);
+        }
+        return w;
+    }
+    internal static int SuTextLen(nome.Port.Bytes v) {
+        // A row text's length without its suffix: a suffix ends the text
+        // with byte 255, which no computed text otherwise holds.
+        int n = nome.Port.BytesLen(v);
+        if (n == 0) {
+            return 0;
+        }
+        if (nome.Port.BytesAt(v, n - 1) != Usedtext.UtMixedMark()) {
+            return n;
+        }
+        int j = 0;
+        while (nome.Port.BytesAt(v, j) != Usedtext.UtMixedMark()) {
+            j += 1;
+        }
+        return j;
     }
     public static int SuFill(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Bytes table, nome.Port.Cells rows, nome.Port.Cells seen, nome.Port.Cells byel, nome.Port.Cells share, nome.Port.Cells classes, nome.Port.Cells buckets, nome.Port.Cells profiles) {
         // The computed-text table (D1034): every node `sy-fill` (D1091)
@@ -933,6 +1267,7 @@ public static class Substitute {
         }
         nome.Port.Bytes v = nome.Port.NewBytes();
         nome.Port.Cells info = nome.Port.NewCells();
+        nome.Port.Cells marks = nome.Port.NewCells();
         int on = 0;
         int fresh = 0;
         int slots = Usedtext.UtSlotCount();
@@ -949,6 +1284,8 @@ public static class Substitute {
             while (s < slots) {
                 int row = Usedtext.UtSlotRow(s);
                 int w = el;
+                // `su-row-text` written out: the dense rows are every
+                // slot of every node, and the call is measurable there.
                 if (SuValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, row, 0, v, info) == 1) {
                     if (nome.Port.CellsAt(info, 0) >= 0) {
                         w = nome.Port.CellsAt(info, 0);
@@ -956,21 +1293,22 @@ public static class Substitute {
                 } else {
                     SuInitialText(row, v);
                 }
-                int mixed = -1;
-                int mrow = -1;
-                int was = w;
-                // D1407: a value with two writers carries the other,
-                // unless D1405's profiles replaced it.
-                if (nome.Port.CellsLen(info) >= 3) {
+                if (nome.Port.CellsLen(info) < 3) {
+                    w = SuProfiled(style, index, nodes, cnames, ctext, cdt, cdx, cdb, profiles, on, el, row, w, v, info);
+                    seenLen = nome.Port.BytesLen(v);
+                } else {
+                    int mrow = -1;
+                    int was = w;
                     if (nome.Port.CellsAt(info, 0) >= 0) {
-                        mixed = nome.Port.CellsAt(info, 2);
                         mrow = nome.Port.CellsAt(info, 1);
+                        nome.Port.CellsDrop(marks, 0);
+                        SuAppendCells(marks, info);
                     }
-                }
-                w = SuProfiled(style, index, nodes, cnames, ctext, cdt, cdx, cdb, profiles, on, el, row, w, v, info);
-                seenLen = nome.Port.BytesLen(v);
-                if ((mixed >= 0) && (w == was)) {
-                    SuMarkSuffix(style, index, nodes, cnames, ctext, cdt, cdx, cdb, mrow, was, mixed, row, v);
+                    w = SuProfiled(style, index, nodes, cnames, ctext, cdt, cdx, cdb, profiles, on, el, row, w, v, info);
+                    seenLen = nome.Port.BytesLen(v);
+                    if ((mrow >= 0) && (w == was)) {
+                        SuMarkSuffix(style, index, nodes, cnames, ctext, cdt, cdx, cdb, mrow, was, marks, row, v);
+                    }
                 }
                 nome.Port.CellsPush(rows, SuIntern(table, seen, v));
                 nome.Port.CellsPush(rows, seenLen);
@@ -1039,16 +1377,11 @@ public static class Substitute {
                         if (field == 2) {
                             prop = Props.PropTextTransform();
                         }
-                        if (SuValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, node, prop, 0, v, info) == 1) {
-                            writer = nome.Port.CellsAt(info, 0);
-                        } else {
-                            SuInitialText(prop, v);
-                        }
-                        writer = SuProfiled(style, index, nodes, cnames, ctext, cdt, cdx, cdb, profiles, on, node, prop, writer, v, info);
+                        writer = SuRowText(style, index, nodes, cnames, ctext, cdt, cdx, cdb, profiles, on, node, prop, -1, v, info, marks);
                         nome.Port.CellsPush(rows, node);
                         nome.Port.CellsPush(rows, 125 + field);
                         nome.Port.CellsPush(rows, SuIntern(table, seen, v));
-                        nome.Port.CellsPush(rows, nome.Port.BytesLen(v));
+                        nome.Port.CellsPush(rows, SuTextLen(v));
                         nome.Port.CellsPush(rows, writer);
                         count += 1;
                         field += 1;
@@ -1071,16 +1404,11 @@ public static class Substitute {
                         if (bs == 4) {
                             bp = Props.PropBorderImageRepeat();
                         }
-                        if (SuValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, node, bp, 0, v, info) == 1) {
-                            bw = nome.Port.CellsAt(info, 0);
-                        } else {
-                            SuInitialText(bp, v);
-                        }
-                        bw = SuProfiled(style, index, nodes, cnames, ctext, cdt, cdx, cdb, profiles, on, node, bp, bw, v, info);
+                        bw = SuRowText(style, index, nodes, cnames, ctext, cdt, cdx, cdb, profiles, on, node, bp, node, v, info, marks);
                         nome.Port.CellsPush(rows, node);
                         nome.Port.CellsPush(rows, 128 + bs);
                         nome.Port.CellsPush(rows, SuIntern(table, seen, v));
-                        nome.Port.CellsPush(rows, nome.Port.BytesLen(v));
+                        nome.Port.CellsPush(rows, SuTextLen(v));
                         nome.Port.CellsPush(rows, bw);
                         count += 1;
                         bs += 1;
@@ -1091,17 +1419,12 @@ public static class Substitute {
                     int slot = nome.Port.CellsAt(extra, xf);
                     int xp = Usedtext.UtExtraProp(slot);
                     int xw = node;
-                    if (SuValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, node, xp, 0, v, info) == 1) {
-                        xw = nome.Port.CellsAt(info, 0);
-                    } else {
-                        SuInitialText(xp, v);
-                    }
-                    xw = SuProfiled(style, index, nodes, cnames, ctext, cdt, cdx, cdb, profiles, on, node, xp, xw, v, info);
+                    xw = SuRowText(style, index, nodes, cnames, ctext, cdt, cdx, cdb, profiles, on, node, xp, node, v, info, marks);
                     if (SuExtraDefault(v, slot) == 0) {
                         nome.Port.CellsPush(rows, node);
                         nome.Port.CellsPush(rows, 133 + slot);
                         nome.Port.CellsPush(rows, SuIntern(table, seen, v));
-                        nome.Port.CellsPush(rows, nome.Port.BytesLen(v));
+                        nome.Port.CellsPush(rows, SuTextLen(v));
                         nome.Port.CellsPush(rows, xw);
                         count += 1;
                     }

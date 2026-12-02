@@ -1,0 +1,9 @@
+M1 no font-size or line-height cycle: RED -- rc=1; D1451 cycle: a font-size in a cycle is unset, its fallback not taken | D1451 cycle: lh in line-height
+M2 the custom property in a cycle keeps its value: RED -- rc=1; D1451 cycle: and the custom property is its initial value there
+M3 a font-size marks no var(): RED -- rc=1; D1451 @property: font-size reads a registered length at its writer | D1451 @property: in font-size beside its own em, the parent's
+M4 the font-size chain ignores the suffix: RED -- rc=1; D1451 @property: font-size reads a registered length at its writer | D1451 @property: in font-size beside its own em, the parent's
+M5 every mark takes the first writer: RED -- rc=1; D1451 @property: two var()s of two writers | D1451 @property: two writers beside the reader's em
+M6 no row is settled: RED -- rc=1; D1451 @property: a box-shadow spread beside the reader's em
+M7 Value marks no var(): RED -- rc=1; D1451 Value: a registered length's var() is its writer's px | D1451 Value: beside the reader's em
+M8 an unregistered var() is no text of the declaration: RED -- rc=1; D1451 @property: a registered var() beside an unregistered one
+M9 a registered custom property is never absolute in Value: RED -- rc=1; D1451 Value: the registered property itself, inherited

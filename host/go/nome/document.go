@@ -1973,7 +1973,10 @@ func (d *Document) sheetAt(which int32) *Sheet {
 // the property's initial value when nothing declared it, and "" for a custom
 // property nothing gave a value. WITH `var()` GONE and the result re-checked:
 // `nome.substitute`'s `su-text` (HK.6, D1106), over the cascade's arenas.
-// NO LENGTH COERCION, for D484's reason.
+// NO LENGTH COERCION, for D484's reason -- except where the value holds a
+// registered `<length>` (a `var()` of one, or the custom property itself),
+// whose computed value IS absolute (css-properties-values-api-1 2.4): that
+// part is its writer's length in px, which needs the used lengths (D1451).
 func (d *Document) Value(el int32, property string) string {
 	leave := d.cfg.execution.Enter()
 	defer leave()
@@ -1987,9 +1990,32 @@ func (d *Document) Value(el int32, property string) string {
 // valueRow is `Value` for a property already looked up.
 func (d *Document) valueRow(el, row int32) string {
 	out := port.NewBytes()
-	substitute.SuText(d.style, d.styleIndex, d.Nodes, d.cnames, d.ctext,
-		d.cdt, d.cw[3], d.cw[4], el, row, out)
-	return string(out.V)
+	if substitute.SuValueMarked(d.style, d.styleIndex, d.Nodes, d.cnames, d.ctext,
+		d.cdt, d.cw[3], d.cw[4], el, row, out) == 0 {
+		return string(out.V)
+	}
+	// D1451: the marked text resolved against the used lengths; the text
+	// before its suffix is the answer should that fail.
+	plain := out.V
+	for i, b := range out.V {
+		if b == 255 {
+			plain = out.V[:i]
+			break
+		}
+	}
+	t, r, sizes, lens := d.lens()
+	res := port.NewBytes()
+	ok := int32(0)
+	d.withFaces(func() {
+		faces, fdesc, fspan := d.faceTable()
+		ok = unitfaces.UfValueText(faces, fdesc, fspan, t, r, d.Nodes, sizes, lens,
+			d.vp, d.cfg.RootFontSize, d.cfg.ViewportWidth, d.cfg.ViewportHeight,
+			el, out.V, res)
+	})
+	if ok == 1 {
+		return string(res.V)
+	}
+	return string(plain)
 }
 
 // used is the computed-text table `nome.usedtext` reads (D1034), filled by
@@ -2010,10 +2036,10 @@ func (d *Document) used() ([]byte, *port.Cells) {
 	}
 	substitute.SuFill(d.style, d.styleIndex, d.Nodes, d.cnames, d.ctext, d.cdt,
 		d.cw[3], d.cw[4], d.utb, d.utRows, d.utSeen, sy[0], sy[1], sy[2], sy[3], d.profiles)
-	if unitfaces.UfStale(d.utSizes, d.Nodes, d.vp) == 1 {
+	if unitfaces.UfSettleWanted(d.utb.V, d.utRows, d.utSizes, d.Nodes, d.vp) == 1 {
 		d.withFaces(func() {
 			faces, fdesc, fspan := d.faceTable()
-			unitfaces.UfViewportFill(faces, fdesc, fspan, d.utb.V, d.utRows, d.Nodes,
+			unitfaces.UfViewportSettle(faces, fdesc, fspan, d.utb, d.utRows, d.Nodes,
 				d.utSizes, d.utLens, sy[1], d.cfg.RootFontSize, d.cfg.ViewportWidth,
 				d.cfg.ViewportHeight, d.vp)
 		})

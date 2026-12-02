@@ -1860,7 +1860,7 @@ public final class Document {
                 utShare[2], utShare[3], profiles);
             utText = nome.Port.bytesBlob(utb);
         }
-        if (nome.Unitfaces.ufStale(utSizes, nodes, vp) != 1) {
+        if (nome.Unitfaces.ufSettleWanted(utText, utRows, utSizes, nodes, vp) != 1) {
             return;
         }
         // R1: lengths measured against a pending face are measured again.
@@ -1874,9 +1874,12 @@ public final class Document {
     private void ufFill() {
         nome.Port.Cells fspan = nome.Port.newCells();
         byte[] fdesc = faceTable(fspan);
-        nome.Unitfaces.ufViewportFill(faceBlobs(), fdesc, fspan, utText, utRows,
+        // D1451: and the rows whose registered lengths carry their writers
+        // made one writer's text, which grows the table.
+        nome.Unitfaces.ufViewportSettle(faceBlobs(), fdesc, fspan, utb, utRows,
             nodes, utSizes, utLens, utShare[1], cfg.rootFontSize,
             cfg.viewportWidth, cfg.viewportHeight, vp);
+        if (nome.Port.bytesLen(utb) != utText.length) utText = nome.Port.bytesBlob(utb);
     }
 
     /** B25: the medium a projection uses -- the root's writing mode unless
@@ -1898,10 +1901,29 @@ public final class Document {
     /// `value` for a property already looked up: `su-text` (D1106).
     private String valueRow(int el, int row) {
         nome.Port.Bytes out = nome.Port.newBytes();
-        nome.Substitute.suText(style, styleIndex, nodes, cnames, ctext, cdt,
-            cw[3], cw[4], el, row, out);
-        return new String(nome.Port.bytesBlob(out),
-                          java.nio.charset.StandardCharsets.UTF_8);
+        byte[] text;
+        if (nome.Substitute.suValueMarked(style, styleIndex, nodes, cnames, ctext, cdt,
+                cw[3], cw[4], el, row, out) == 0) {
+            text = nome.Port.bytesBlob(out);
+        } else {
+            // D1451: a registered length made absolute at its writer, against
+            // the used lengths; the text before the suffix should that fail.
+            byte[] marked = nome.Port.bytesBlob(out);
+            int plain = 0;
+            while (plain < marked.length && marked[plain] != (byte) 255) plain++;
+            used();
+            nome.Port.Cells fspan = nome.Port.newCells();
+            byte[] fdesc = faceTable(fspan);
+            nome.Port.Bytes res = nome.Port.newBytes();
+            if (nome.Unitfaces.ufValueText(faceBlobs(), fdesc, fspan, utText, utRows,
+                    nodes, utSizes, utLens, vp, cfg.rootFontSize, cfg.viewportWidth,
+                    cfg.viewportHeight, el, marked, res) == 1) {
+                text = nome.Port.bytesBlob(res);
+            } else {
+                text = java.util.Arrays.copyOf(marked, plain);
+            }
+        }
+        return new String(text, java.nio.charset.StandardCharsets.UTF_8);
     }
 
     /// What `propRow` answers for a name nothing knows.

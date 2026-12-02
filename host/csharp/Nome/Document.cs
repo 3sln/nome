@@ -1511,7 +1511,7 @@ public sealed class Document {
                 utShare[2], utShare[3], profiles);
             utText = nome.Port.BytesBlob(utb);
         }
-        if (nome.Unitfaces.UfStale(utSizes, Nodes, vp) != 1) {
+        if (nome.Unitfaces.UfSettleWanted(utText, utRows, utSizes, Nodes, vp) != 1) {
             return;
         }
         // R1: lengths measured against a pending face are measured again.
@@ -1525,9 +1525,12 @@ public sealed class Document {
     private void UfFill() {
         var ufspan = nome.Port.NewCells();
         byte[] ufdesc = FaceTable(ufspan);
-        nome.Unitfaces.UfViewportFill(FaceBlobs(), ufdesc, ufspan, utText, utRows,
+        // D1451: and the rows whose registered lengths carry their writers
+        // made one writer's text, which grows the table.
+        nome.Unitfaces.UfViewportSettle(FaceBlobs(), ufdesc, ufspan, utb, utRows,
             Nodes, utSizes, utLens, utShare[1], Cfg.RootFontSize,
             Cfg.ViewportWidth, Cfg.ViewportHeight, vp);
+        if (nome.Port.BytesLen(utb) != utText.Length) utText = nome.Port.BytesBlob(utb);
     }
 
     /// <summary>B25: the medium a projection uses -- the root's writing mode
@@ -1550,9 +1553,25 @@ public sealed class Document {
     /// `Value` for a property already looked up: `su-text` (D1106).
     private string ValueRow(int el, int row) {
         var outv = nome.Port.NewBytes();
-        nome.Substitute.SuText(Style, StyleIndex, Nodes, Cnames, Ctext, cdt,
-            cw[3], cw[4], el, row, outv);
-        return System.Text.Encoding.UTF8.GetString(nome.Port.BytesBlob(outv));
+        if (nome.Substitute.SuValueMarked(Style, StyleIndex, Nodes, Cnames, Ctext, cdt,
+                cw[3], cw[4], el, row, outv) == 0) {
+            return System.Text.Encoding.UTF8.GetString(nome.Port.BytesBlob(outv));
+        }
+        // D1451: a registered length made absolute at its writer, against the
+        // used lengths; the text before the suffix should that fail.
+        byte[] marked = nome.Port.BytesBlob(outv);
+        int plain = System.Array.IndexOf(marked, (byte) 255);
+        if (plain < 0) plain = marked.Length;
+        Used();
+        var ufspan = nome.Port.NewCells();
+        byte[] ufdesc = FaceTable(ufspan);
+        var res = nome.Port.NewBytes();
+        if (nome.Unitfaces.UfValueText(FaceBlobs(), ufdesc, ufspan, utText, utRows,
+                Nodes, utSizes, utLens, vp, Cfg.RootFontSize, Cfg.ViewportWidth,
+                Cfg.ViewportHeight, el, marked, res) == 1) {
+            return System.Text.Encoding.UTF8.GetString(nome.Port.BytesBlob(res));
+        }
+        return System.Text.Encoding.UTF8.GetString(marked, 0, plain);
     }
 
         // Whether the parser put the document in quirks mode. KEPT FROM THE PARSER

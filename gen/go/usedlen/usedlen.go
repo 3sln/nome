@@ -390,6 +390,50 @@ func UlCqCtx(ctx *port.Cells, cqv *port.Cells, nodes *port.Cells, el int32) int3
 	return gotI + gotB
 }
 
+func ulSizeEval(b []byte, from int32, to int32, rows *port.Cells, nodes *port.Cells, sizes *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, um *port.Cells, cqv *port.Cells, lens *port.Cells, lhs *port.Cells, root int32, vw int32, vh int32, el int32, parent int32, base int32, t []byte) int32 {
+	// `el`'s own `font-size` text, `b` from `from` to `to`, against its
+	// parent's size `base`: `ul-size-get`'s evaluation (`t` the table,
+	// for the `lh` walk).
+	var size int32 = base
+	var plh int32 = 0
+	var prlh int32 = 0
+	// D1437: `lh` IN `font-size` IS THE PARENT'S, and `rlh` the
+	// root's -- the initial value's on the root itself (css-values-4
+	// 6.1.1). Asked before the text is tokenized: the answer may
+	// tokenize an ancestor's `line-height` in the same scratch.
+	if ulHasLhAt(b, from, to) == 1 {
+		plh = ulLhGet(t, rows, nodes, sizes, lens, lhs, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, parent)
+		prlh = ulRlhFor(t, rows, nodes, sizes, lens, lhs, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, el, 1)
+	}
+	port.CellsDrop(toks, 0)
+	csstokens.CssTokenizeRange(toks, b, from, to)
+	var n int32 = port.CellsLen(toks)
+	var px int32 = cssvalues.AbsFontSize(b, toks, 0, n, base, root)
+	if px >= 0 {
+		size = px
+	} else {
+		cssvalues.CtxFill(ctx, base, root, 0, 0, 0, 0, vw, vh, 0)
+		// A font-relative unit in `font-size` is the PARENT's
+		// font (css-values-4 6.1.1).
+		UlUnitCtx(ctx, um, parent, base)
+		UlCqCtx(ctx, cqv, nodes, el)
+		port.CellsSet(ctx, cssvalues.CxLh(), plh)
+		port.CellsSet(ctx, cssvalues.CxRlh(), prlh)
+		port.CellsSet(ctx, cssvalues.CxBasis(), base)
+		port.CellsSet(ctx, cssvalues.CxBasisOk(), 1)
+		var got int32 = cssvalues.AbsLength(prog, ops, stack, ctx, b, toks, 0, n)
+		if got == cssvalues.EvLength() {
+			size = cssvalues.MathValue(stack)
+		}
+		// D1211: css-values-4 6.1 -- a unitless zero is a
+		// <length>, so `font-size: 0` is zero and not the parent's.
+		if (got == cssvalues.EvNumber()) && (cssvalues.MathValue(stack) == 0) {
+			size = 0
+		}
+	}
+	return size
+}
+
 func ulSizeGet(t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, um *port.Cells, cqv *port.Cells, lens *port.Cells, lhs *port.Cells, root int32, vw int32, vh int32, el int32) int32 {
 	// THE CHAIN `bb absolute` HAS GATED SINCE P2.17 (D901), which each
 	// host walked by recursion with a memo and now this does, over the
@@ -428,43 +472,19 @@ func ulSizeGet(t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells,
 	var i int32 = usedtext.UtAt(rows, el, usedtext.UsFontSize())
 	var size int32 = base
 	if i >= 0 {
-		var from int32 = ulFrom(t, rows, i)
-		var to int32 = ulTo(t, rows, i)
-		var plh int32 = 0
-		var prlh int32 = 0
-		// D1437: `lh` IN `font-size` IS THE PARENT'S, and `rlh` the
-		// root's -- the initial value's on the root itself (css-values-4
-		// 6.1.1). Asked before the text is tokenized: the answer may
-		// tokenize an ancestor's `line-height` in the same scratch.
-		if ulHasLhAt(t, from, to) == 1 {
-			plh = ulLhGet(t, rows, nodes, sizes, lens, lhs, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, parent)
-			prlh = ulRlhFor(t, rows, nodes, sizes, lens, lhs, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, el, 1)
-		}
-		port.CellsDrop(toks, 0)
-		csstokens.CssTokenizeRange(toks, t, from, to)
-		var n int32 = port.CellsLen(toks)
-		var px int32 = cssvalues.AbsFontSize(t, toks, 0, n, base, root)
-		if px >= 0 {
-			size = px
+		var mx int32 = usedtext.UtMixedAt(t, rows, i)
+		// D1451: a registered length's `var()` in `font-size` is the
+		// custom property's writer's (`ul-mixed-text`) -- an ancestor's;
+		// the rest of the value the parent's, as below.
+		if mx >= 0 {
+			var mt *port.Bytes = port.NewBytes()
+			if UlMixedText(t, mx, el, nodes, sizes, um, cqv, root, vw, vh, toks, prog, ops, stack, ctx, port.NewCells(), mt, rows, lens, lhs) == 1 {
+				size = ulSizeEval(port.BytesBlob(mt), 0, port.BytesLen(mt), rows, nodes, sizes, toks, prog, ops, stack, ctx, um, cqv, lens, lhs, root, vw, vh, el, parent, base, t)
+			} else {
+				size = ulSizeEval(t, ulFrom(t, rows, i), ulTo(t, rows, i), rows, nodes, sizes, toks, prog, ops, stack, ctx, um, cqv, lens, lhs, root, vw, vh, el, parent, base, t)
+			}
 		} else {
-			cssvalues.CtxFill(ctx, base, root, 0, 0, 0, 0, vw, vh, 0)
-			// A font-relative unit in `font-size` is the PARENT's
-			// font (css-values-4 6.1.1).
-			UlUnitCtx(ctx, um, parent, base)
-			UlCqCtx(ctx, cqv, nodes, el)
-			port.CellsSet(ctx, cssvalues.CxLh(), plh)
-			port.CellsSet(ctx, cssvalues.CxRlh(), prlh)
-			port.CellsSet(ctx, cssvalues.CxBasis(), base)
-			port.CellsSet(ctx, cssvalues.CxBasisOk(), 1)
-			var got int32 = cssvalues.AbsLength(prog, ops, stack, ctx, t, toks, 0, n)
-			if got == cssvalues.EvLength() {
-				size = cssvalues.MathValue(stack)
-			}
-			// D1211: css-values-4 6.1 -- a unitless zero is a
-			// <length>, so `font-size: 0` is zero and not the parent's.
-			if (got == cssvalues.EvNumber()) && (cssvalues.MathValue(stack) == 0) {
-				size = 0
-			}
+			size = ulSizeEval(t, ulFrom(t, rows, i), ulTo(t, rows, i), rows, nodes, sizes, toks, prog, ops, stack, ctx, um, cqv, lens, lhs, root, vw, vh, el, parent, base, t)
 		}
 	}
 	port.CellsSet(sizes, el, size)
@@ -510,6 +530,28 @@ func UlLhMemo(lhs *port.Cells, nodes *port.Cells, um *port.Cells, root int32) in
 	return n
 }
 
+func ulLhText(b []byte, from int32, to int32, nodes *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, um *port.Cells, cqv *port.Cells, root int32, vw int32, vh int32, w int32, wsize int32, size int32, plh int32, prlh int32) int32 {
+	// A `line-height` text, `b` from `from` to `to`, written on `w`:
+	// `ul-lh-eval`'s length, or -1 where it is not one.
+	port.CellsDrop(toks, 0)
+	csstokens.CssTokenizeRange(toks, b, from, to)
+	cssvalues.CtxFill(ctx, wsize, root, 0, 0, 0, 0, vw, vh, 0)
+	UlUnitCtx(ctx, um, w, wsize)
+	UlCqCtx(ctx, cqv, nodes, w)
+	port.CellsSet(ctx, cssvalues.CxLh(), plh)
+	port.CellsSet(ctx, cssvalues.CxRlh(), prlh)
+	port.CellsSet(ctx, cssvalues.CxBasis(), wsize)
+	port.CellsSet(ctx, cssvalues.CxBasisOk(), 1)
+	var got int32 = cssvalues.AbsLength(prog, ops, stack, ctx, b, toks, 0, port.CellsLen(toks))
+	if got == cssvalues.EvLength() {
+		return cssvalues.MathValue(stack)
+	}
+	if got == cssvalues.EvNumber() {
+		return UlTimes(size, cssvalues.MathValue(stack))
+	}
+	return -1
+}
+
 func ulLhEval(t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells, lens *port.Cells, lhs *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, um *port.Cells, cqv *port.Cells, root int32, vw int32, vh int32, x int32) int32 {
 	// Element `x`'s computed `line-height` as a length, from its text:
 	// evaluated where it was WRITTEN, with that writer's font size as
@@ -531,21 +573,19 @@ func ulLhEval(t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells, 
 			plh = ulLhGet(t, rows, nodes, sizes, lens, lhs, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, wparent)
 			prlh = ulRlhFor(t, rows, nodes, sizes, lens, lhs, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, w, 1)
 		}
-		port.CellsDrop(toks, 0)
-		csstokens.CssTokenizeRange(toks, t, from, to)
-		cssvalues.CtxFill(ctx, wsize, root, 0, 0, 0, 0, vw, vh, 0)
-		UlUnitCtx(ctx, um, w, wsize)
-		UlCqCtx(ctx, cqv, nodes, w)
-		port.CellsSet(ctx, cssvalues.CxLh(), plh)
-		port.CellsSet(ctx, cssvalues.CxRlh(), prlh)
-		port.CellsSet(ctx, cssvalues.CxBasis(), wsize)
-		port.CellsSet(ctx, cssvalues.CxBasisOk(), 1)
-		var got int32 = cssvalues.AbsLength(prog, ops, stack, ctx, t, toks, 0, port.CellsLen(toks))
-		if got == cssvalues.EvLength() {
-			v = cssvalues.MathValue(stack)
+		// D1451: a value whose registered lengths carry their
+		// writers is read as `ul-mixed-text` makes it one writer's.
+		var mx int32 = usedtext.UtMixedAt(t, rows, i)
+		var done int32 = 0
+		if mx >= 0 {
+			var mt *port.Bytes = port.NewBytes()
+			if UlMixedText(t, mx, w, nodes, sizes, um, cqv, root, vw, vh, toks, prog, ops, stack, ctx, port.NewCells(), mt, rows, lens, lhs) == 1 {
+				v = ulLhText(port.BytesBlob(mt), 0, port.BytesLen(mt), nodes, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, w, wsize, size, plh, prlh)
+				done = 1
+			}
 		}
-		if got == cssvalues.EvNumber() {
-			v = UlTimes(size, cssvalues.MathValue(stack))
+		if done == 0 {
+			v = ulLhText(t, from, to, nodes, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, w, wsize, size, plh, prlh)
 		}
 	}
 	if v < 0 {
@@ -800,53 +840,96 @@ func ulCallEnd(toks *port.Cells, k int32, n int32) int32 {
 	return -1
 }
 
-func ulMixedText(t []byte, mx int32, lw int32, nodes *port.Cells, sizes *port.Cells, um *port.Cells, cqv *port.Cells, root int32, vw int32, vh int32, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, split *port.Cells, out *port.Bytes, rows *port.Cells, lens *port.Cells, lhs *port.Cells, selfref int32) int32 {
-	// D1407: the suffix at `mx` (`ut-mixed-mark`) made one writer's
-	// text: each marked `calc()` evaluated where the custom property
-	// was written -- the ancestor of `lw` the suffix counts up to --
-	// and written back as `calc(<LayoutUnits>px / 64)`, with the
-	// percentage a `<length-percentage>` keeps, into `out`; the rest
-	// copied. 1, or 0 when it cannot be read.
+func ulPushPx(out *port.Bytes, lu int32) int32 {
+	// D1451: a count of LayoutUnits as a CSS number, exactly (a 64th
+	// is 0.015625), with no trailing zero: 1281 is `20.015625`.
+	var v int32 = lu
+	if v < 0 {
+		port.BytesPush(out, 45)
+		v = 0 - v
+	}
+	ulPushInt(out, v/64)
+	var f int32 = (v % 64) * 15625
+	var d int32 = 100000
+	if f > 0 {
+		port.BytesPush(out, 46)
+	}
+	for f > 0 {
+		port.BytesPush(out, 48+(f/d))
+		f = f % d
+		d = d / 10
+	}
+	return 0
+}
+
+func UlMixedText(t []byte, mx int32, lw int32, nodes *port.Cells, sizes *port.Cells, um *port.Cells, cqv *port.Cells, root int32, vw int32, vh int32, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, split *port.Cells, out *port.Bytes, rows *port.Cells, lens *port.Cells, lhs *port.Cells) int32 {
+	// D1407, D1451: the suffix at `mx` (`ut-mixed-mark`) made one
+	// writer's text: each marked `calc()` evaluated where its custom
+	// property was written -- the ancestor of `lw` the suffix's list
+	// counts up to, one count a mark in order -- and written back as
+	// an absolute length (`<px>px`, or `calc(<pct>% + <px>px)` with
+	// the percentage a `<length-percentage>` keeps for the reader's
+	// basis), into `out`; the rest copied. 1, or 0 when it cannot be
+	// read. A writer's `lh` is its own: the custom property is not its
+	// `line-height` (one that is, on the same element, is a cycle).
 	var tn int32 = port.BlobLen(t)
+	var ws *port.Cells = port.NewCells()
+	var wsz *port.Cells = port.NewCells()
+	var wlh *port.Cells = port.NewCells()
 	var pos int32 = mx + 1
 	var up int32 = 0
-	for (pos < tn) && ((port.BlobU8(t, pos) >= 48) && (port.BlobU8(t, pos) <= 57)) {
-		up = (up * 10) + (port.BlobU8(t, pos) - 48)
+	for (pos < tn) && (port.BlobU8(t, pos) != 58) {
+		var c int32 = port.BlobU8(t, pos)
+		if c == 44 {
+			port.CellsPush(ws, up)
+			up = 0
+		} else if (c >= 48) && (c <= 57) {
+			up = (up * 10) + (c - 48)
+		} else {
+			return 0
+		}
 		pos += 1
 	}
 	if pos >= tn {
 		return 0
 	}
-	if port.BlobU8(t, pos) != 58 {
-		return 0
-	}
+	port.CellsPush(ws, up)
 	pos += 1
 	var mfrom int32 = pos
 	var mto int32 = pos
-	var w int32 = lw
-	var u int32 = 0
+	var q int32 = 0
 	for (mto < tn) && (port.BlobU8(t, mto) != usedtext.UtMixedMark()) {
 		mto += 1
 	}
 	if mto >= tn {
 		return 0
 	}
-	for (u < up) && (w >= 0) {
-		w = dom.NodeAt(nodes, w, dom.NfParent())
-		u += 1
+	// Each writer, its font size and `lh`s, before anything is
+	// tokenized: they may walk ancestors in the same scratch.
+	for q < port.CellsLen(ws) {
+		var w int32 = lw
+		var u int32 = 0
+		for (u < port.CellsAt(ws, q)) && (w >= 0) {
+			w = dom.NodeAt(nodes, w, dom.NfParent())
+			u += 1
+		}
+		if w < 0 {
+			return 0
+		}
+		port.CellsSet(ws, q, w)
+		port.CellsPush(wsz, ulSizeGet(t, rows, nodes, sizes, toks, prog, ops, stack, ctx, um, cqv, lens, lhs, root, vw, vh, w))
+		if ulHasLhAt(t, mfrom, mto) == 1 {
+			port.CellsPush(wlh, ulLhFor(t, rows, nodes, sizes, lens, lhs, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, w, 0))
+			port.CellsPush(wlh, ulRlhFor(t, rows, nodes, sizes, lens, lhs, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, w, 0))
+		} else {
+			port.CellsPush(wlh, 0)
+			port.CellsPush(wlh, 0)
+		}
+		q += 1
 	}
-	if w < 0 {
-		return 0
-	}
-	var wem int32 = UlFontSize(sizes, w, root)
 	var cp int32 = mfrom
 	var k int32 = 0
-	var mlh int32 = 0
-	var mrlh int32 = 0
-	if ulHasLhAt(t, mfrom, mto) == 1 {
-		mlh = ulLhFor(t, rows, nodes, sizes, lens, lhs, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, w, selfref)
-		mrlh = ulRlhFor(t, rows, nodes, sizes, lens, lhs, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, w, selfref)
-	}
+	var nth int32 = 0
 	port.BytesDrop(out, 0)
 	port.CellsDrop(toks, 0)
 	csstokens.CssTokenizeRange(toks, t, mfrom, mto)
@@ -854,18 +937,24 @@ func ulMixedText(t []byte, mx int32, lw int32, nodes *port.Cells, sizes *port.Ce
 	for k < n {
 		if ulMagicCall(t, toks, k, n) == 1 {
 			var e int32 = ulCallEnd(toks, k, n)
+			var wi int32 = nth
 			if e < 0 {
 				return 0
 			}
+			if wi >= port.CellsLen(ws) {
+				wi = port.CellsLen(ws) - 1
+			}
 			var cs int32 = port.CellsAt(toks, k+1)
 			var ce int32 = port.CellsAt(toks, e+1) + port.CellsAt(toks, e+2)
+			var w int32 = port.CellsAt(ws, wi)
+			var wem int32 = port.CellsAt(wsz, wi)
 			var wlen int32 = 0
 			var pct int32 = 0
 			cssvalues.CtxFill(ctx, wem, root, 0, 0, 0, 0, vw, vh, 0)
 			UlUnitCtx(ctx, um, w, wem)
 			UlCqCtx(ctx, cqv, nodes, w)
-			port.CellsSet(ctx, cssvalues.CxLh(), mlh)
-			port.CellsSet(ctx, cssvalues.CxRlh(), mrlh)
+			port.CellsSet(ctx, cssvalues.CxLh(), port.CellsAt(wlh, wi*2))
+			port.CellsSet(ctx, cssvalues.CxRlh(), port.CellsAt(wlh, (wi*2)+1))
 			if ulHasPctAt(t, cs, ce) == 1 {
 				port.CellsDrop(split, 0)
 				if cssvalues.AbsLengthSplit(prog, ops, stack, ctx, t, toks, k, e+3, split) == 0 {
@@ -880,33 +969,28 @@ func ulMixedText(t []byte, mx int32, lw int32, nodes *port.Cells, sizes *port.Ce
 				wlen = cssvalues.MathValue(stack)
 			}
 			ulCopy(out, t, cp, cs)
-			port.BytesPush(out, 99)
-			port.BytesPush(out, 97)
-			port.BytesPush(out, 108)
-			port.BytesPush(out, 99)
-			port.BytesPush(out, 40)
-			ulPushInt(out, wlen)
-			port.BytesPush(out, 112)
-			port.BytesPush(out, 120)
-			port.BytesPush(out, 32)
-			port.BytesPush(out, 47)
-			port.BytesPush(out, 32)
-			port.BytesPush(out, 54)
-			port.BytesPush(out, 52)
-			if pct != 0 {
+			if pct == 0 {
+				ulPushPx(out, wlen)
+				port.BytesPush(out, 112)
+				port.BytesPush(out, 120)
+			} else {
+				port.BytesPush(out, 99)
+				port.BytesPush(out, 97)
+				port.BytesPush(out, 108)
+				port.BytesPush(out, 99)
+				port.BytesPush(out, 40)
+				ulPushPx(out, pct)
+				port.BytesPush(out, 37)
 				port.BytesPush(out, 32)
 				port.BytesPush(out, 43)
 				port.BytesPush(out, 32)
-				ulPushInt(out, pct)
-				port.BytesPush(out, 37)
-				port.BytesPush(out, 32)
-				port.BytesPush(out, 47)
-				port.BytesPush(out, 32)
-				port.BytesPush(out, 54)
-				port.BytesPush(out, 52)
+				ulPushPx(out, wlen)
+				port.BytesPush(out, 112)
+				port.BytesPush(out, 120)
+				port.BytesPush(out, 41)
 			}
-			port.BytesPush(out, 41)
 			cp = ce
+			nth += 1
 			k = e + 3
 		} else {
 			k += 3
@@ -1093,7 +1177,7 @@ func UlFill(t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells, le
 					}
 					// D1407: a value with two writers is made
 					// one writer's first (`ul-mixed-text`).
-					if (mx >= 0) && (ulMixedText(t, mx, lw, nodes, sizes, um, cqv, root, vw, vh, toks, prog, ops, stack, ctx, split, mixed, rows, lens, lhs, selfref) == 1) {
+					if (mx >= 0) && (UlMixedText(t, mx, lw, nodes, sizes, um, cqv, root, vw, vh, toks, prog, ops, stack, ctx, split, mixed, rows, lens, lhs) == 1) {
 						if ulHasLhAt(port.BytesBlob(mixed), 0, port.BytesLen(mixed)) == 1 {
 							lhv = ulLhFor(t, rows, nodes, sizes, lens, lhs, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, lw, selfref)
 							rlhv = ulRlhFor(t, rows, nodes, sizes, lens, lhs, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, lw, selfref)
@@ -1129,6 +1213,168 @@ func UlFill(t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells, le
 	}
 	lengthplans.LpAttach(lens, planPool, planKeys)
 	return n
+}
+
+func ulSettledFind(tb *port.Bytes, mixed *port.Bytes, mx int32, e int32) int32 {
+	// Where the table already holds `mixed`, byte 254 and the suffix
+	// `tb` holds from `mx` + 1 to `e`, or -1.
+	var tn int32 = port.BytesLen(tb)
+	var mlen int32 = port.BytesLen(mixed)
+	var slen int32 = e - mx
+	var q int32 = mlen
+	for (q + slen) < tn {
+		if port.BytesAt(tb, q) == usedtext.UtSettledMark() {
+			var p int32 = q - mlen
+			var same int32 = 1
+			var k int32 = 0
+			for (same == 1) && (k < mlen) {
+				if port.BytesAt(tb, p+k) != port.BytesAt(mixed, k) {
+					same = 0
+				}
+				k += 1
+			}
+			k = 1
+			for (same == 1) && (k <= slen) {
+				if port.BytesAt(tb, q+k) != port.BytesAt(tb, mx+k) {
+					same = 0
+				}
+				k += 1
+			}
+			if same == 1 {
+				return p
+			}
+		}
+		q += 1
+	}
+	return -1
+}
+
+func ulSettleRow(tb *port.Bytes, rows *port.Cells, i int32, lw int32, force int32, nodes *port.Cells, sizes *port.Cells, lens *port.Cells, um *port.Cells, cqv *port.Cells, root int32, vw int32, vh int32, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, split *port.Cells, mixed *port.Bytes, lhs *port.Cells) int32 {
+	// Row `i` (written on `lw`), if it carries a suffix: its text made
+	// one writer's (`ul-mixed-text`) and appended to the table with the
+	// suffix after it again (led by `ut-settled-mark`), and the row
+	// pointed at it. A settled row is done again only when `force`.
+	var mx int32 = usedtext.UtMixedAt(port.BytesBlob(tb), rows, i)
+	if mx < 0 {
+		return 0
+	}
+	if (force == 0) && (port.BytesAt(tb, mx) == usedtext.UtSettledMark()) {
+		return 0
+	}
+	if UlMixedText(port.BytesBlob(tb), mx, lw, nodes, sizes, um, cqv, root, vw, vh, toks, prog, ops, stack, ctx, split, mixed, rows, lens, lhs) == 0 {
+		return 0
+	}
+	var e int32 = mx + 1
+	for port.BytesAt(tb, e) != usedtext.UtMixedMark() {
+		e += 1
+	}
+	// THE SAME TEXT IS NOT WRITTEN TWICE: a sparse row `su-fill`
+	// remade is settled to the copy an earlier settle wrote, so a
+	// reader still holding the table as it was then reads it whole.
+	var old int32 = ulSettledFind(tb, mixed, mx, e)
+	if old >= 0 {
+		port.CellsSet(rows, i, old)
+		port.CellsSet(rows, i+1, port.BytesLen(mixed))
+		return 1
+	}
+	var start int32 = port.BytesLen(tb)
+	var mlen int32 = port.BytesLen(mixed)
+	var j int32 = 0
+	for j < mlen {
+		port.BytesPush(tb, port.BytesAt(mixed, j))
+		j += 1
+	}
+	port.BytesPush(tb, usedtext.UtSettledMark())
+	j = mx + 1
+	for j <= e {
+		var c int32 = port.BytesAt(tb, j)
+		port.BytesPush(tb, c)
+		j += 1
+	}
+	port.CellsSet(rows, i, start)
+	port.CellsSet(rows, i+1, mlen)
+	return 1
+}
+
+func UlSettle(tb *port.Bytes, rows *port.Cells, nodes *port.Cells, sizes *port.Cells, lens *port.Cells, um *port.Cells, cqv *port.Cells, root int32, vw int32, vh int32, first int32, askOnly int32) int32 {
+	// D1451: EVERY READER SEES A REGISTERED LENGTH AS ITS WRITER'S. A
+	// row whose value holds registered `<length>`s carries their writers
+	// in a suffix (`su-fill`, D1407), which `ul-fill` reads for the
+	// used-length slots. Once the font sizes are known, each such row
+	// of the nodes from `first` -- dense and sparse -- is rewritten to
+	// the text `ul-mixed-text` makes, every registered part an absolute
+	// length, so the paint readers, transforms, shadows, filters and
+	// the rest read one writer's text as they always have. The suffix
+	// stays after the new text: a later fill (a new viewport) resolves
+	// it again. A table with no byte 255 has no suffix and pays one
+	// scan of its interned texts.
+	var tn int32 = port.BytesLen(tb)
+	var any int32 = 0
+	var b int32 = 0
+	for (b < tn) && (any == 0) {
+		if port.BytesAt(tb, b) == usedtext.UtMixedMark() {
+			any = 1
+		}
+		b += 1
+	}
+	if any == 0 {
+		return 0
+	}
+	// `ask-only` -1 asks only whether there is anything to settle.
+	if askOnly == -1 {
+		return 1
+	}
+	var toks *port.Cells = port.NewCells()
+	var prog *port.Cells = port.NewCells()
+	var ops *port.Cells = port.NewCells()
+	var stack *port.Cells = port.NewCells()
+	var ctx *port.Cells = port.NewCells()
+	var split *port.Cells = port.NewCells()
+	var lhs *port.Cells = port.NewCells()
+	var mixed *port.Bytes = port.NewBytes()
+	var n int32 = usedtext.UtNodeCount(rows)
+	var slots int32 = usedtext.UtSlotCount()
+	var done int32 = 0
+	var el int32 = first
+	UlLhMemo(lhs, nodes, um, root)
+	for el < n {
+		var s int32 = 0
+		for s < slots {
+			var i int32 = ((el * slots) + s) * usedtext.UtStride()
+			var lw int32 = port.CellsAt(rows, i+2)
+			if lw < 0 {
+				lw = el
+			}
+			done += ulSettleRow(tb, rows, i, lw, 1, nodes, sizes, lens, um, cqv, root, vw, vh, toks, prog, ops, stack, ctx, split, mixed, lhs)
+			s += 1
+		}
+		el += 1
+	}
+	var rl int32 = port.CellsLen(rows)
+	if rl >= 3 {
+		if port.CellsAt(rows, rl-1) == -1156001 {
+			var start int32 = port.CellsAt(rows, rl-3)
+			var count int32 = port.CellsAt(rows, rl-2)
+			var q int32 = 0
+			for q < count {
+				var rec int32 = start + (q * 5)
+				var node int32 = port.CellsAt(rows, rec)
+				var lw int32 = port.CellsAt(rows, rec+4)
+				if lw < 0 {
+					lw = node
+				}
+				// `su-fill` remakes the sparse rows of every node
+				// each time it runs: a remade row is settled again.
+				var force int32 = 0
+				if node >= first {
+					force = 1
+				}
+				done += ulSettleRow(tb, rows, rec+2, lw, force, nodes, sizes, lens, um, cqv, root, vw, vh, toks, prog, ops, stack, ctx, split, mixed, lhs)
+				q += 1
+			}
+		}
+	}
+	return done
 }
 
 func UlSort(lens *port.Cells, el int32, k int32) int32 {

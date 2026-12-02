@@ -16,11 +16,11 @@
 ;; or nothing, which `ul-unit-ctx` never consults. A false positive (`inch`,
 ;; `flex`) only costs a lookup.
 (ns nome.unitfaces
-  (:require [nome.lang :refer [I32 Blob Blobs Cells blobs-len blobs-at new-cells]]
+  (:require [nome.lang :refer [I32 Blob Blobs Bytes Cells blobs-len blobs-at new-cells new-bytes bytes-blob bytes-push]]
             [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop cells-fill blob-u8 blob-len]]
             [nome.dom :refer [node-at node-count nf-kind nf-parent nk-element]]
-            [nome.usedtext :refer [ut-at ut-writer us-font-size]]
-            [nome.usedlen :refer [ul-fill ul-text-count ul-slot ul-um-stride]]
+            [nome.usedtext :refer [ut-at ut-writer ut-mixed-at ut-mixed-mark us-font-size]]
+            [nome.usedlen :refer [ul-fill ul-settle ul-mixed-text ul-lh-memo ul-text-count ul-slot ul-um-stride]]
             [nome.cssvalues :refer [vp-width vp-height vp-set]]
             [nome.textfaces :refer [tf-face-set tf-face-of]]
             [nome.cmap :refer [glyph-for]]
@@ -75,6 +75,13 @@
             (set w (node-at nodes el (nf-parent)))))
       (if (< w 0) (return 0))
       (cells-push marks w)
+      (comment "D1451: a value whose registered lengths carry their writers")
+      (comment "(`ut-mixed-at`) measures in theirs too: every ancestor.")
+      (if (>= (ut-mixed-at t rows i) 0)
+        (let [^:mut ^I32 a (node-at nodes w (nf-parent))]
+          (while (>= a 0)
+            (do (cells-push marks a)
+                (set a (node-at nodes a (nf-parent)))))))
       (return 1))))
 
 (defn ^:pub ^I32 uf-metrics [^Blobs faces ^Blob fdesc ^Cells fspan ^Blob t
@@ -200,3 +207,83 @@
     (return (uf-used-fill faces fdesc fspan t rows nodes sizes lens (new-cells)
                           (new-cells) (new-cells) (new-cells) (new-cells)
                           (new-cells) share vp root w h))))
+
+(defn ^:pub ^I32 uf-viewport-settle [^Blobs faces ^Blob fdesc ^Cells fspan
+                                     ^:mut ^Bytes tb ^:mut ^Cells rows
+                                     ^Cells nodes ^:mut ^Cells sizes
+                                     ^:mut ^Cells lens ^Cells share ^I32 root
+                                     ^I32 vw ^I32 vh ^:mut ^Cells vp]
+  (comment "`uf-viewport-fill` over the table `tb`, every host's door, and")
+  (comment "then (D1451) the rows it filled whose registered lengths carry")
+  (comment "their writers rewritten to one writer's text (`ul-settle`), so")
+  (comment "every reader after the fill reads them as their writers'. The")
+  (comment "face metrics are asked again only for a table with such a row.")
+  (let [^I32 w (vp-width vp vw)
+        ^I32 h (vp-height vp vh)]
+    (if (== (vp-set vp 1 w h) 1)
+      (do (cells-drop sizes 0)
+          (cells-drop lens 0)))
+    (let [^I32 first (cells-len sizes)
+          ^I32 n (uf-used-fill faces fdesc fspan (bytes-blob tb) rows nodes sizes lens
+                               (new-cells) (new-cells) (new-cells) (new-cells)
+                               (new-cells) (new-cells) share vp root w h)
+          ^Cells um (new-cells)]
+      (if (== (ul-settle tb rows nodes sizes lens um vp root w h first -1) 0)
+        (return n))
+      (uf-metrics faces fdesc fspan (bytes-blob tb) rows nodes 0 um)
+      (ul-settle tb rows nodes sizes lens um vp root w h first 0)
+      (return n))))
+
+(defn ^:pub ^I32 uf-value-text [^Blobs faces ^Blob fdesc ^Cells fspan ^Blob t
+                                ^Cells rows ^Cells nodes ^:mut ^Cells sizes
+                                ^Cells lens ^Cells vp ^I32 root ^I32 vw ^I32 vh
+                                ^I32 el ^Blob marked ^:mut ^Bytes out]
+  (comment "D1451: `Document.Value`'s text for a value `su-value-marked`")
+  (comment "marked, its registered lengths made absolute at their writers")
+  (comment "(`ul-mixed-text`) over the document's filled used lengths: 1 with")
+  (comment "the text in `out`, else 0. The marked text is read after a copy")
+  (comment "of the table, whose rows an `lh` walk reads.")
+  (let [^Bytes both (new-bytes)
+        ^I32 tn (blob-len t)
+        ^:mut ^I32 j 0
+        ^:mut ^I32 mx -1
+        ^Cells um (new-cells)
+        ^Cells lhs (new-cells)
+        ^I32 w (vp-width vp vw)
+        ^I32 h (vp-height vp vh)]
+    (while (< j tn)
+      (do (bytes-push both (blob-u8 t j))
+          (set j (+ j 1))))
+    (set j 0)
+    (while (< j (blob-len marked))
+      (do (if (and (< mx 0) (== (blob-u8 marked j) 255))
+            (set mx (+ tn j)))
+          (bytes-push both (blob-u8 marked j))
+          (set j (+ j 1))))
+    (if (< mx 0) (return 0))
+    (uf-metrics faces fdesc fspan t rows nodes 0 um)
+    (ul-lh-memo lhs nodes um root)
+    (return (ul-mixed-text (bytes-blob both) mx el nodes sizes um vp root w h
+                           (new-cells) (new-cells) (new-cells) (new-cells)
+                           (new-cells) (new-cells) out rows lens lhs))))
+
+(defn ^:pub ^I32 uf-settle-wanted [^Blob t ^Cells rows ^Cells sizes ^Cells nodes
+                                   ^Cells vp]
+  (comment "Whether a host's table wants `uf-viewport-settle`: `uf-stale`, or")
+  (comment "(D1451) a sparse row `su-fill` remade with a suffix not yet")
+  (comment "settled -- it remakes them every time it runs. A table with no")
+  (comment "sparse rows, or none marked, pays a look at each sparse row.")
+  (if (== (uf-stale sizes nodes vp) 1) (return 1))
+  (let [^I32 rl (cells-len rows)]
+    (if (< rl 3) (return 0))
+    (if (!= (cells-at rows (- rl 1)) -1156001) (return 0))
+    (let [^I32 start (cells-at rows (- rl 3))
+          ^I32 count (cells-at rows (- rl 2))
+          ^:mut ^I32 q 0]
+      (while (< q count)
+        (let [^I32 i (+ (+ start (* q 5)) 2)
+              ^I32 mx (ut-mixed-at t rows i)]
+          (if (>= mx 0)
+            (if (== (blob-u8 t mx) (ut-mixed-mark)) (return 1)))
+          (set q (+ q 1))))
+      (return 0))))

@@ -1,0 +1,41 @@
+{
+  "tool": "kin/scripts/overflow-inventory",
+  "before": "main 0bd21def drivers (exported tree, kin/scripts/driver build)",
+  "after": "D1451 final tree drivers",
+  "hosts": [
+    "go",
+    "rust",
+    "java",
+    "csharp"
+  ],
+  "cohorts": {
+    "0": {
+      "inputs": 448,
+      "identical": 448,
+      "baseline": "98bcc56c6c556c5bc6960936fbedac383c5aa31e",
+      "implementation_sha256": "bf2c143341ae6bb4728afc48a9982ebc38a75df9df95a6516f7f89efc2b37a32"
+    },
+    "1": {
+      "inputs": 448,
+      "identical": 448,
+      "baseline": "98bcc56c6c556c5bc6960936fbedac383c5aa31e",
+      "implementation_sha256": "bf2c143341ae6bb4728afc48a9982ebc38a75df9df95a6516f7f89efc2b37a32"
+    },
+    "2": {
+      "inputs": 448,
+      "identical": 448,
+      "baseline": "98bcc56c6c556c5bc6960936fbedac383c5aa31e",
+      "implementation_sha256": "bf2c143341ae6bb4728afc48a9982ebc38a75df9df95a6516f7f89efc2b37a32"
+    },
+    "3": {
+      "inputs": 448,
+      "identical": 448,
+      "baseline": "98bcc56c6c556c5bc6960936fbedac383c5aa31e",
+      "implementation_sha256": "bf2c143341ae6bb4728afc48a9982ebc38a75df9df95a6516f7f89efc2b37a32"
+    }
+  },
+  "inputs": 1792,
+  "byte_identical": 1792,
+  "changed": [],
+  "hosts_agree": "every PDF (the inventory asserts the four hashes equal in each arm)"
+}

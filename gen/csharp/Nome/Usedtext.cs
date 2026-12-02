@@ -3918,13 +3918,19 @@ public static class Usedtext {
         }
         return 120;
     }
+    public static int UtSettledMark() {
+        return 254;
+    }
     public static int UtMixedAt(byte[] t, nome.Port.Cells rows, int i) {
-        // Where row `i`'s suffix starts, or -1 for a row with none.
+        // Where row `i`'s suffix starts, or -1 for a row with none. D1451:
+        // a row `ul-settle` rewrote starts its suffix with byte 254, also
+        // never UTF-8, so a later settle knows it from one `su-fill` remade.
         int end = nome.Port.CellsAt(rows, i) + nome.Port.CellsAt(rows, i + 1);
         if (end >= nome.Port.BlobLen(t)) {
             return -1;
         }
-        if (nome.Port.BlobU8(t, end) != UtMixedMark()) {
+        int c = nome.Port.BlobU8(t, end);
+        if ((c != UtMixedMark()) && (c != UtSettledMark())) {
             return -1;
         }
         return end;

@@ -5719,12 +5719,34 @@ value whose every `var()` is such a property with one writer and whose own
 tokens hold no unit a writer changes (`em`, `ex`, `ch`, `cap`, `ic`, `lh`,
 the `cq*` units) -- `calc(var(--w) * 2 + 10px)`. A value that mixes the two,
 `calc(var(--w) + 1em)`, has two length contexts (D1407): each substituted
-`var()` is evaluated at the custom property's writer -- its percentage, for a
-`<length-percentage>`, left to the reader's basis -- and the rest at the
-declaration's own writer, for the used lengths (`nome.usedlen`'s slots: the
-box sizes, margins, padding, insets, gaps, spacing, line height and the
-like); another reader of that value takes it at the declaration's writer.
-A value whose `var()`s have two different writers keeps its own writer.
+`var()` is evaluated at its own custom property's writer -- its percentage,
+for a `<length-percentage>`, left to the reader's basis -- and the rest at
+the declaration's own writer. So does a value whose `var()`s have different
+writers, each its own, and one beside an unregistered `var()`, whose text is
+the declaration's (D1451). In `font-size` the registered `var()` is its
+writer's and the rest the parent's, as any `font-size` (D1451). Every reader
+sees this: once the font sizes are known the computed-text table's row is
+rewritten with each registered part an absolute length (`ul-settle`, D1451),
+so shadows, filters, transforms, clip paths, borders and the rest read one
+writer's text; a reader that fills the used lengths again for a new viewport
+inside the projection (a first page that moves it) keeps the first fill's
+text for `vw`/`cq*` units in such a part outside the used-length slots.
+`value` answers such a value with each registered part as its writer's
+length in px (`calc(20px + 1em)`), and a registered `<length>` custom
+property itself as its computed px (`20px`); everything else in a value is
+still its text (no length coercion).
+
+A registered length whose value holds `em`, `ex`, `cap`, `ch`, `ic` or `lh`
+(and on the root `rem` or `rlh`) and is read through a `var()` by the
+`font-size` of the element it is declared on -- or, for `lh` (`rlh` on the
+root), by its `line-height` -- is a DEPENDENCY CYCLE
+(css-properties-values-api-1 2.7.1, D1451): the `font-size` or
+`line-height` is `unset` (its fallback not taken) and the custom property
+is its registered initial value on that element. One inherited from the
+parent was computed there and is no cycle. Cycles through an intermediate
+custom property's own reference are the substitution's ordinary ones; a
+registered length inside another registered length's value is evaluated at
+the outer one's writer.
 
 ### 12.2 No specification, but needed — prefixed AND flagged
 

@@ -2237,6 +2237,49 @@ func main() {
         check("D1407 @property: through a shorthand's longhands",cqFills(preg+`#a{font-size:10px;--w:2em} #c{font-size:20px;width:10px;height:5px;padding:calc(var(--w) + 1em) 0;background:blue}`,`<div id=a><div id=c></div></div>`),"[0,0,640,5440]")
         check("D1407 @property: a lone var() in a shorthand beside an em",cqFills(preg+`#a{font-size:10px;--w:2em} #c{font-size:20px;width:10px;height:5px;padding:var(--w) 0 1em;background:blue}`,`<div id=a><div id=c></div></div>`),"[0,0,640,2880]")
         check("D1407 @property: a registered percentage stays the reader's",cqFills(`@property --w{syntax:"<length-percentage>";inherits:true;initial-value:0px}`+`#a{font-size:10px;--w:calc(50% + 2em)} #c{font-size:20px;width:calc(var(--w) + 1em);height:5px;background:blue}`,`<div style="width:200px"><div id=a><div id=c></div></div></div>`),"[0,0,8960,320]")
+        // D1451 (P2.18): B24's last four. (1) `font-size` itself: the
+        // registered `2em` is #a's (20px), not #b's em (40px); beside
+        // font-size's own em, the parent's: 20 + 20 = 40px (60px unregistered).
+        fcss:=func(fs string) string {return `#a{font-size:10px;--w:2em} #b{font-size:20px;--u:1em} #c{font-size:`+fs+`;width:1em;height:5px;background:blue}`}
+        abc:=`<div id=a><div id=b><div id=c></div></div></div>`
+        check("D1451 @property: font-size reads a registered length at its writer",cqFills(preg+fcss("var(--w)"),abc),"[0,0,1280,320]")
+        check("D1451 @property: (control) unregistered it is the parent's em",cqFills(fcss("var(--w)"),abc),"[0,0,2560,320]")
+        check("D1451 @property: in font-size beside its own em, the parent's",cqFills(preg+fcss("calc(var(--w) + 1em)"),abc),"[0,0,2560,320]")
+        check("D1451 @property: (control) unregistered beside it",cqFills(fcss("calc(var(--w) + 1em)"),abc),"[0,0,3840,320]")
+        // css-properties-values-api-1 2.7.1: `--w: 2em` on the element whose
+        // font-size reads it is a cycle -- the font-size is unset (#b's 20px,
+        // the fallback not taken) and `--w` its initial 0px there; an
+        // inherited `--w` (#b's 2em, 40px) or a px one is no cycle; `rem` is
+        // one on the root (16px, not 32px); `lh` one in `line-height` (unset
+        // inherits #b's 30px).
+        bc:=`<div id=b><div id=c></div></div>`
+        check("D1451 cycle: a font-size in a cycle is unset, its fallback not taken",cqFills(preg+`#b{font-size:20px} #c{--w:2em;font-size:var(--w,30px);width:1em;height:5px;background:blue}`,bc),"[0,0,1280,320]")
+        check("D1451 cycle: and the custom property is its initial value there",cqFills(preg+`#b{font-size:20px} #c{--w:2em;font-size:var(--w);width:calc(var(--w) + 10px);height:5px;background:blue}`,bc),"[0,0,640,320]")
+        check("D1451 cycle: (control) one inherited from the parent is none",cqFills(preg+`#b{font-size:20px;--w:2em} #c{font-size:var(--w);width:1em;height:5px;background:blue}`,bc),"[0,0,2560,320]")
+        check("D1451 cycle: (control) nor is a px one",cqFills(preg+`#b{font-size:20px} #c{--w:30px;font-size:var(--w);width:1em;height:5px;background:blue}`,bc),"[0,0,1920,320]")
+        check("D1451 cycle: rem in the root's font-size",cqFills(`@property --r{syntax:"<length>";inherits:true;initial-value:0px} html{--r:2rem;font-size:var(--r)} #c{width:1rem;height:5px;background:blue}`,`<div id=c></div>`),"[0,0,1024,320]")
+        check("D1451 cycle: lh in line-height",cqFills(`@property --l{syntax:"<length>";inherits:true;initial-value:0px} #b{line-height:30px} #c{--l:2lh;line-height:var(--l);width:10px;height:1lh;background:blue}`,bc),"[0,0,640,1920]")
+        // (3) two var()s of two writers: #a's 2em (20px) and #b's 1em (20px)
+        // on a 40px #c are 40px; beside #c's 1em 80px; an unregistered
+        // `--u: 1em` is #c's text, 20 + 40 = 60px.
+        pv:=`@property --v{syntax:"<length>";inherits:true;initial-value:0px}`
+        tw:=func(w string) string {return `#a{font-size:10px;--w:2em} #b{font-size:20px;--v:1em;--u:1em} #c{font-size:40px;width:`+w+`;height:5px;background:blue}`}
+        check("D1451 @property: two var()s of two writers",cqFills(preg+pv+tw("calc(var(--w) + var(--v))"),abc),"[0,0,2560,320]")
+        check("D1451 @property: two writers beside the reader's em",cqFills(preg+pv+tw("calc(var(--w) + var(--v) + 1em)"),abc),"[0,0,5120,320]")
+        check("D1451 @property: a registered var() beside an unregistered one",cqFills(preg+tw("calc(var(--w) + var(--u))"),abc),"[0,0,3840,320]")
+        check("D1451 @property: (control) neither registered",cqFills(tw("calc(var(--w) + var(--v))"),abc),"[0,0,7680,320]")
+        // (2) a reader outside the used-length slots: a box-shadow spread of
+        // calc(var(--w) + 1em) on a 20px 10x5 box is 20 + 20 = 40px.
+        sh:=func(sp string) string {return `#a{font-size:10px;--w:2em} #c{font-size:20px;width:10px;height:5px;box-shadow:0 0 0 `+sp+` blue}`}
+        check("D1451 @property: a box-shadow spread beside the reader's em",cqFills(preg+sh("calc(var(--w) + 1em)"),`<div id=a><div id=c></div></div>`),"[-2560,-2560,5760,5440]")
+        check("D1451 @property: (control) unregistered",cqFills(sh("calc(var(--w) + 1em)"),`<div id=a><div id=c></div></div>`),"[-3840,-3840,8320,8000]")
+        // (4) Document.Value: the registered part is its writer's px.
+        val:=func(css, id, prop string) string {d:=e.Expand(`<!doctype html><style>`+css+`</style><div id=a><div id=c></div></div>`);d.Resolve(e);return d.Value(byID(d,id),prop)}
+        vcss:=`#a{font-size:10px;--w:2em} #c{font-size:20px;width:var(--w);margin-left:calc(var(--w) + 1em)}`
+        check("D1451 Value: a registered length's var() is its writer's px",val(preg+vcss,"c","width"),"20px")
+        check("D1451 Value: beside the reader's em",val(preg+vcss,"c","margin-left"),"calc(20px + 1em)")
+        check("D1451 Value: the registered property itself, inherited",val(preg+vcss,"c","--w"),"20px")
+        check("D1451 Value: (control) unregistered it is text",val(vcss,"c","width"),"2em")
         // B24 (D1400): `style()` queries, css-conditional-5 9.3. A style
         // feature asks the query container's COMPUTED value -- any ancestor
         // is one, the parent unless a name picks another -- as the last

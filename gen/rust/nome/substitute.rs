@@ -321,27 +321,26 @@ pub(crate) fn su_writer_unit(raw: &mut Vec<u8>, toks: &mut crate::port::Cells, k
     }
     return 0;
 }
-pub(crate) fn su_lone_length_writer(style: &mut crate::port::Cells, index: &mut crate::port::Cells, nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, el: i32, raw: &mut Vec<u8>, depth: i32) -> i32 {
+pub(crate) fn su_var_writers(style: &mut crate::port::Cells, index: &mut crate::port::Cells, nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, el: i32, raw: &mut Vec<u8>, depth: i32, mut ws: &mut crate::port::Cells) -> i32 {
     // B24 (P2.18): COMPUTED-VALUE-TIME COERCION IN THE PRODUCTION
     // HOSTS. A `var()` of a custom property registered `<length>` or
     // `<length-percentage>` is that property's COMPUTED value, an
     // absolute length -- so its relative units are the custom
     // property's writer's, not this declaration's
     // (css-properties-values-api-1 2.4). The used lengths resolve a
-    // value where its WRITER is (D1038), so the coercion is the
-    // writer: the custom property's, answered here, or -1. B24
-    // (D1400): not only for a lone `var()` but for any value whose
-    // every `var()` is such a property with ONE writer and whose own
-    // tokens hold no unit a writer changes (`su-writer-unit`) --
-    // `calc(var(--w) * 2 + 10px)`. D1407: a value mixing the two,
-    // `calc(var(--w) + 1em)`, has two writers in one value: it answers
-    // -2 less the custom property's writer, and keeps its own as the
-    // row's while `su-fill` records the other (`su-mark-suffix`).
+    // value where its WRITER is (D1038). D1451: one cell in `ws` a
+    // top-level `var()` of the declaration `raw` (written on `el`), in
+    // order: the element that registered length was written on, or -1
+    // (unregistered, another type, or not resolved -- its fallback is
+    // this declaration's own text). Answers bit 1 when any cell is a
+    // writer, and bit 2 when the value has text of its own writer:
+    // a unit a writer changes outside every `var()` (`su-writer-unit`)
+    // or a `var()` that is no registered length.
+    crate::port::cells_drop(ws, 0);
     let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
     css_tokenize(toks, &(raw)[..]);
     let n: i32 = crate::port::cells_len(toks);
-    let mut writer: i32 = -1;
-    let mut own: i32 = 0;
+    let mut flags: i32 = 0;
     let mut k: i32 = 0;
     while k < n {
         let j: i32 = var_at(&(raw)[..], toks, k, n);
@@ -352,47 +351,171 @@ pub(crate) fn su_lone_length_writer(style: &mut crate::port::Cells, index: &mut 
         // The tokens before the next `var()`: no writer's unit.
         while k < stop {
             if su_writer_unit(raw, toks, k) == 1 {
-                own = 1;
+                flags |= 2;
             }
             k += 3;
         }
         if j >= 0 {
             let shut: i32 = var_fallback_end(toks, j, n);
             let arg: i32 = var_arg(toks, j, n);
-            if arg < 0 {
-                return -1;
+            let mut got: i32 = -1;
+            if arg >= 0 {
+                let at: i32 = crate::port::cells_at(toks, arg + 1);
+                let i: i32 = cn_find(cnames, ctext, &(raw)[..], at, at + crate::port::cells_at(toks, arg + 2));
+                if i >= 0 {
+                    let ty: i32 = cn_syntax_type(cnames, ctext, cp_key(i));
+                    if (ty == api_ty_length()) || (ty == api_ty_length_percentage()) {
+                        let v: &mut Vec<u8> = &mut Vec::<u8>::new();
+                        let vinfo: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                        if su_value(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, cp_key(i), depth + 1, v, vinfo) == 1 {
+                            if crate::port::cells_len(vinfo) >= 1 {
+                                got = crate::port::cells_at(vinfo, 0);
+                            }
+                        }
+                    }
+                }
             }
-            let at: i32 = crate::port::cells_at(toks, arg + 1);
-            let i: i32 = cn_find(cnames, ctext, &(raw)[..], at, at + crate::port::cells_at(toks, arg + 2));
-            if i < 0 {
-                return -1;
+            crate::port::cells_push(ws, got);
+            if got >= 0 {
+                flags |= 1;
+            } else {
+                flags |= 2;
             }
-            let ty: i32 = cn_syntax_type(cnames, ctext, cp_key(i));
-            if (ty != api_ty_length()) && (ty != api_ty_length_percentage()) {
-                return -1;
-            }
-            let v: &mut Vec<u8> = &mut Vec::<u8>::new();
-            let vinfo: &mut crate::port::Cells = &mut crate::port::Cells::new();
-            if su_value(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, cp_key(i), depth + 1, v, vinfo) == 0 {
-                return -1;
-            }
-            if crate::port::cells_len(vinfo) < 1 {
-                return -1;
-            }
-            if (writer >= 0) && (writer != crate::port::cells_at(vinfo, 0)) {
-                return -1;
-            }
-            writer = crate::port::cells_at(vinfo, 0);
             k = shut + 3;
         }
     }
-    if (own == 1) && (writer >= 0) {
-        return -2 - writer;
+    return flags;
+}
+pub(crate) fn su_font_unit(raw: &mut Vec<u8>, toks: &mut crate::port::Cells, k: i32, lh_only: i32, root: i32) -> i32 {
+    // Is token `k` a unit tying a registered length to its element's
+    // `font-size` (`lh-only` 0) or `line-height` (1); `root` 1 on the root.
+    if crate::port::cells_at(toks, k) != ct_dimension() {
+        return 0;
     }
-    if own == 1 {
-        return -1;
+    let kind: i32 = dim_kind_of(&(raw)[..], toks, k);
+    if kind == lk_lh() {
+        return 1;
     }
-    return writer;
+    if (root == 1) && (kind == lk_rlh()) {
+        return 1;
+    }
+    if lh_only == 1 {
+        return 0;
+    }
+    if (root == 1) && (kind == lk_rem()) {
+        return 1;
+    }
+    if ((kind == lk_em()) || (kind == lk_ex())) || ((kind == lk_ch()) || (kind == lk_cap())) {
+        return 1;
+    }
+    if kind == lk_ic() {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn su_is_root(nodes: &mut crate::port::Cells, el: i32) -> i32 {
+    let p: i32 = node_at(nodes, el, nf_parent());
+    if p < 0 {
+        return 1;
+    }
+    if node_at(nodes, p, nf_kind()) != nk_element() {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn su_unit_cycle(style: &mut crate::port::Cells, index: &mut crate::port::Cells, nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, el: i32, key: i32, lh_only: i32, depth: i32) -> i32 {
+    // 1 when the custom property `key` is a registered length DECLARED
+    // ON `el` whose value (substituted) holds a unit `su-font-unit` ties
+    // to `el`'s `font-size` or `line-height`.
+    if depth > 16 {
+        return 0;
+    }
+    let ty: i32 = cn_syntax_type(cnames, ctext, key);
+    if (ty != api_ty_length()) && (ty != api_ty_length_percentage()) {
+        return 0;
+    }
+    let r: i32 = cv_specified(style, index, cnames, nodes, el, key);
+    if r < 0 {
+        return 0;
+    }
+    if sv_at(style, r, vf_el()) != el {
+        return 0;
+    }
+    let raw: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let out: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let root: i32 = su_is_root(nodes, el);
+    let mut k: i32 = 0;
+    su_decl_text(cdt, cdx, cdb, sv_at(style, r, vf_sheet()), sv_at(style, r, vf_decl()), raw);
+    if cw_text_var(cdx, cdb, sv_at(style, r, vf_sheet()), sv_at(style, r, vf_decl())) != 0 {
+        if su_substitute(style, index, nodes, cnames, ctext, cdt, cdx, cdb, &mut crate::port::Cells::new(), -1, el, raw, depth + 1, out) == 0 {
+            return 0;
+        }
+        crate::port::bytes_drop(raw, 0);
+        su_append(raw, out);
+    }
+    css_tokenize(toks, &(raw)[..]);
+    while k < crate::port::cells_len(toks) {
+        if su_font_unit(raw, toks, k, lh_only, root) == 1 {
+            return 1;
+        }
+        k += 3;
+    }
+    return 0;
+}
+pub(crate) fn su_names_cycle(style: &mut crate::port::Cells, index: &mut crate::port::Cells, nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, el: i32, raw: &mut Vec<u8>, key: i32, lh_only: i32, depth: i32) -> i32 {
+    // 1 when the `font-size` (`lh-only` 0) or `line-height` (1) value
+    // `raw`, declared on `el`, names in a `var()` a registered length
+    // `su-unit-cycle` ties to it -- only `key` when `key` is not -1.
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut k: i32 = 0;
+    css_tokenize(toks, &(raw)[..]);
+    let n: i32 = crate::port::cells_len(toks);
+    while k < n {
+        let j: i32 = var_at(&(raw)[..], toks, k, n);
+        if j < 0 {
+            return 0;
+        }
+        let arg: i32 = var_arg(toks, j, n);
+        if arg >= 0 {
+            let at: i32 = crate::port::cells_at(toks, arg + 1);
+            let i: i32 = cn_find(cnames, ctext, &(raw)[..], at, at + crate::port::cells_at(toks, arg + 2));
+            if i >= 0 {
+                if (key == -1) || (key == cp_key(i)) {
+                    if su_unit_cycle(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, cp_key(i), lh_only, depth + 1) == 1 {
+                        return 1;
+                    }
+                }
+            }
+        }
+        k = j + 3;
+    }
+    return 0;
+}
+pub(crate) fn su_own_cycle(style: &mut crate::port::Cells, index: &mut crate::port::Cells, nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, el: i32, key: i32, depth: i32) -> i32 {
+    // 1 when `el`'s own `font-size` or `line-height` declaration
+    // names the registered length `key` declared on `el` in a cycle.
+    let mut pass: i32 = 0;
+    while pass < 2 {
+        let mut prop: i32 = prop_font_size();
+        if pass == 1 {
+            prop = prop_line_height();
+        }
+        let rf: i32 = cv_specified(style, index, cnames, nodes, el, prop);
+        if rf >= 0 {
+            if sv_at(style, rf, vf_el()) == el {
+                if cw_text_var(cdx, cdb, sv_at(style, rf, vf_sheet()), sv_at(style, rf, vf_decl())) != 0 {
+                    let raw: &mut Vec<u8> = &mut Vec::<u8>::new();
+                    su_decl_text(cdt, cdx, cdb, sv_at(style, rf, vf_sheet()), sv_at(style, rf, vf_decl()), raw);
+                    if su_names_cycle(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, raw, key, pass, depth) == 1 {
+                        return 1;
+                    }
+                }
+            }
+        }
+        pass += 1;
+    }
+    return 0;
 }
 pub fn su_value(style: &mut crate::port::Cells, index: &mut crate::port::Cells, nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, el: i32, row: i32, depth: i32, mut out: &mut Vec<u8>, mut info: &mut crate::port::Cells) -> i32 {
     // A property's computed value on an element as text, with every
@@ -430,6 +553,21 @@ pub fn su_value(style: &mut crate::port::Cells, index: &mut crate::port::Cells, 
     }
     let at: i32 = sv_at(style, r, vf_el());
     let raw: &mut Vec<u8> = &mut Vec::<u8>::new();
+    // D1451: a registered length declared here that this element's
+    // own `font-size` or `line-height` reads through its font units
+    // is in a cycle: its registered initial value.
+    if (cp_is_custom(row) == 1) && (at == el) {
+        let ty: i32 = cn_syntax_type(cnames, ctext, row);
+        if (ty == api_ty_length()) || (ty == api_ty_length_percentage()) {
+            if su_own_cycle(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, row, depth) == 1 {
+                if su_registered_initial(cnames, ctext, row, out) == 1 {
+                    return su_answer(info, el, -1);
+                } else {
+                    return 0;
+                }
+            }
+        }
+    }
     su_decl_text(cdt, cdx, cdb, sv_at(style, r, vf_sheet()), sv_at(style, r, vf_decl()), raw);
     if cw_text_var(cdx, cdb, sv_at(style, r, vf_sheet()), sv_at(style, r, vf_decl())) == 0 {
         if su_registered_ok(cnames, ctext, row, raw) == 0 {
@@ -437,6 +575,19 @@ pub fn su_value(style: &mut crate::port::Cells, index: &mut crate::port::Cells, 
         }
         su_append(out, raw);
         return su_answer(info, at, r);
+    }
+    // D1451: and the `font-size` or `line-height` in that cycle is
+    // `unset`, its `var()`'s fallback not taken.
+    if (row == prop_font_size()) || (row == prop_line_height()) {
+        if cn_count(cnames) > 0 {
+            let mut lh_only: i32 = 0;
+            if row == prop_line_height() {
+                lh_only = 1;
+            }
+            if su_names_cycle(style, index, nodes, cnames, ctext, cdt, cdx, cdb, at, raw, -1, lh_only, depth) == 1 {
+                return su_unset(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, row, depth, out, info);
+            }
+        }
     }
     let mut ok: i32 = su_substitute(style, index, nodes, cnames, ctext, cdt, cdx, cdb, &mut crate::port::Cells::new(), -1, at, raw, depth, out);
     let pending_tag: i32 = cw_text_var(cdx, cdb, sv_at(style, r, vf_sheet()), sv_at(style, r, vf_decl()));
@@ -488,18 +639,55 @@ pub fn su_value(style: &mut crate::port::Cells, index: &mut crate::port::Cells, 
     if ok == 0 {
         return su_unset(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, row, depth, out, info);
     }
-    // Not `font-size`, whose writer is read as the size it inherits.
-    if (cp_is_custom(row) != 1) && (row != prop_font_size()) {
-        let cw: i32 = su_lone_length_writer(style, index, nodes, cnames, ctext, cdt, cdx, cdb, at, raw, depth);
-        if cw >= 0 {
-            return su_answer(info, cw, r);
-        }
-        // D1407: two writers -- the row keeps its own, and a
-        // third cell names the custom property's.
-        if cw <= -2 {
-            su_answer(info, at, r);
-            crate::port::cells_push(info, -2 - cw);
-            return 1;
+    // D1451: the writers of its registered lengths, after the
+    // writer and the row (`su-var-writers`). One writer and no
+    // text of the declaration's own is that writer's value (B24),
+    // but not `font-size`, whose writer is read as the size it
+    // inherits; otherwise the row keeps its own writer and
+    // `su-fill` marks each registered `var()` with its writer
+    // (`su-mark-suffix`). A `font-size`'s own element's writer is
+    // no mark: its font units are a cycle, refused above.
+    if cp_is_custom(row) != 1 {
+        let ws: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let flags: i32 = su_var_writers(style, index, nodes, cnames, ctext, cdt, cdx, cdb, at, raw, depth, ws);
+        if (flags & 1) == 1 {
+            let mut lone: i32 = -1;
+            let mut marks: i32 = 0;
+            let mut q: i32 = 0;
+            while q < crate::port::cells_len(ws) {
+                if row == prop_font_size() {
+                    if crate::port::cells_at(ws, q) == at {
+                        crate::port::cells_set(ws, q, -1);
+                    }
+                }
+                let wq: i32 = crate::port::cells_at(ws, q);
+                if wq >= 0 {
+                    marks += 1;
+                    if lone == -1 {
+                        lone = wq;
+                    }
+                    if lone != wq {
+                        lone = -2;
+                    }
+                }
+                q += 1;
+            }
+            if ((flags & 2) == 2) || (row == prop_font_size()) {
+                lone = -1;
+            }
+            if marks > 0 {
+                if lone >= 0 {
+                    su_answer(info, lone, r);
+                } else {
+                    su_answer(info, at, r);
+                }
+                q = 0;
+                while q < crate::port::cells_len(ws) {
+                    crate::port::cells_push(info, crate::port::cells_at(ws, q));
+                    q += 1;
+                }
+                return 1;
+            }
         }
     }
     return su_answer(info, at, r);
@@ -855,19 +1043,44 @@ pub(crate) fn su_push_int(mut out: &mut Vec<u8>, v: i32) -> i32 {
     crate::port::bytes_push(out, 48 + (v % 10));
     return 0;
 }
-pub(crate) fn su_mark_suffix(style: &mut crate::port::Cells, index: &mut crate::port::Cells, nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, r: i32, at: i32, wr: i32, row: i32, mut v: &mut Vec<u8>) -> i32 {
-    // Append to the computed text `v` the suffix naming writer `wr`
-    // and the value with its `var()`s marked: the declaration of row
-    // `r` (on `at`) with each top-level `var()` written
+pub(crate) fn su_append_cells(mut out: &mut crate::port::Cells, src: &mut crate::port::Cells) -> i32 {
+    let mut q: i32 = 0;
+    while q < crate::port::cells_len(src) {
+        crate::port::cells_push(out, crate::port::cells_at(src, q));
+        q += 1;
+    }
+    return crate::port::cells_len(out);
+}
+pub(crate) fn su_mark_suffix(style: &mut crate::port::Cells, index: &mut crate::port::Cells, nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, r: i32, base: i32, info: &mut crate::port::Cells, row: i32, mut v: &mut Vec<u8>) -> i32 {
+    // Append to the computed text `v` the suffix naming, for each
+    // marked `var()`, how many parents up from `base` (the row's
+    // writer) its writer is, and the value with those `var()`s marked:
+    // the declaration of row `r` with each top-level `var()` whose
+    // writer `info` holds from its third cell (`su-value`, D1451) written
     // `calc(<magic> + (var(..)))`, substituted and, for a shorthand's
     // longhand, cut as `su-value` cuts it. 1, or 0 and `v` as it was.
-    let mut up: i32 = 0;
-    let mut a: i32 = at;
-    while (a >= 0) && (a != wr) {
-        a = node_at(nodes, a, nf_parent());
-        up += 1;
+    let at: i32 = sv_at(style, r, vf_el());
+    let ups: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let mut q: i32 = 2;
+    while q < crate::port::cells_len(info) {
+        if crate::port::cells_at(info, q) >= 0 {
+            let mut up: i32 = 0;
+            let mut a: i32 = base;
+            while (a >= 0) && (a != crate::port::cells_at(info, q)) {
+                a = node_at(nodes, a, nf_parent());
+                up += 1;
+            }
+            if a < 0 {
+                return 0;
+            }
+            if ((ups).len() as i32) > 0 {
+                crate::port::bytes_push(ups, 44);
+            }
+            su_push_int(ups, up);
+        }
+        q += 1;
     }
-    if a < 0 {
+    if ((ups).len() as i32) == 0 {
         return 0;
     }
     let raw: &mut Vec<u8> = &mut Vec::<u8>::new();
@@ -875,6 +1088,7 @@ pub(crate) fn su_mark_suffix(style: &mut crate::port::Cells, index: &mut crate::
     let out: &mut Vec<u8> = &mut Vec::<u8>::new();
     let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut pos: i32 = 0;
+    let mut nth: i32 = 2;
     let mut k: i32 = 0;
     su_decl_text(cdt, cdx, cdb, sv_at(style, r, vf_sheet()), sv_at(style, r, vf_decl()), raw);
     css_tokenize(toks, &(raw)[..]);
@@ -887,25 +1101,34 @@ pub(crate) fn su_mark_suffix(style: &mut crate::port::Cells, index: &mut crate::
             let shut: i32 = var_fallback_end(toks, j, n);
             let from: i32 = crate::port::cells_at(toks, j + 1);
             let to: i32 = crate::port::cells_at(toks, shut + 1) + crate::port::cells_at(toks, shut + 2);
-            let mut q: i32 = 0;
-            su_copy(marked, raw, pos, from);
-            crate::port::bytes_push(marked, 99);
-            crate::port::bytes_push(marked, 97);
-            crate::port::bytes_push(marked, 108);
-            crate::port::bytes_push(marked, 99);
-            crate::port::bytes_push(marked, 40);
-            while q < ut_magic_len() {
-                crate::port::bytes_push(marked, ut_magic_at(q));
-                q += 1;
+            let mut marks: i32 = 0;
+            let mut q2: i32 = 0;
+            if nth < crate::port::cells_len(info) {
+                if crate::port::cells_at(info, nth) >= 0 {
+                    marks = 1;
+                }
             }
-            crate::port::bytes_push(marked, 32);
-            crate::port::bytes_push(marked, 43);
-            crate::port::bytes_push(marked, 32);
-            crate::port::bytes_push(marked, 40);
-            su_copy(marked, raw, from, to);
-            crate::port::bytes_push(marked, 41);
-            crate::port::bytes_push(marked, 41);
-            pos = to;
+            nth += 1;
+            if marks == 1 {
+                su_copy(marked, raw, pos, from);
+                crate::port::bytes_push(marked, 99);
+                crate::port::bytes_push(marked, 97);
+                crate::port::bytes_push(marked, 108);
+                crate::port::bytes_push(marked, 99);
+                crate::port::bytes_push(marked, 40);
+                while q2 < ut_magic_len() {
+                    crate::port::bytes_push(marked, ut_magic_at(q2));
+                    q2 += 1;
+                }
+                crate::port::bytes_push(marked, 32);
+                crate::port::bytes_push(marked, 43);
+                crate::port::bytes_push(marked, 32);
+                crate::port::bytes_push(marked, 40);
+                su_copy(marked, raw, from, to);
+                crate::port::bytes_push(marked, 41);
+                crate::port::bytes_push(marked, 41);
+                pos = to;
+            }
             k = shut + 3;
         }
     }
@@ -923,11 +1146,122 @@ pub(crate) fn su_mark_suffix(style: &mut crate::port::Cells, index: &mut crate::
         su_append(out, cut);
     }
     crate::port::bytes_push(v, ut_mixed_mark());
-    su_push_int(v, up);
+    su_append(v, ups);
     crate::port::bytes_push(v, 58);
     su_append(v, out);
     crate::port::bytes_push(v, ut_mixed_mark());
     return 1;
+}
+pub fn su_value_marked(style: &mut crate::port::Cells, index: &mut crate::port::Cells, nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, el: i32, row: i32, mut out: &mut Vec<u8>) -> i32 {
+    // D1451: what a by-name `Value` answers, `su-text` into `out` --
+    // and, where that text holds a registered `<length>` or
+    // `<length-percentage>` (a `var()` of one, or such a custom
+    // property's own value), the D1407 suffix after it naming each
+    // one's writer counted up from `el`: such a value's computed value
+    // is an ABSOLUTE length (css-properties-values-api-1 2.4), which
+    // only the font sizes give. Answers 1 with a suffix, which the host
+    // resolves (`uf-value-text`), else 0 and the text is the answer.
+    let info: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    if su_value(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, row, 0, out, info) == 0 {
+        crate::port::bytes_drop(out, 0);
+        if cp_is_custom(row) != 1 {
+            su_initial_text(row, out);
+        }
+        return 0;
+    }
+    if cp_is_custom(row) == 1 {
+        let ty: i32 = cn_syntax_type(cnames, ctext, row);
+        if (ty != api_ty_length()) && (ty != api_ty_length_percentage()) {
+            return 0;
+        }
+        if crate::port::cells_len(info) < 1 {
+            return 0;
+        }
+        let mut up: i32 = 0;
+        let mut a: i32 = el;
+        let mut q: i32 = 0;
+        let body: &mut Vec<u8> = &mut Vec::<u8>::new();
+        while (a >= 0) && (a != crate::port::cells_at(info, 0)) {
+            a = node_at(nodes, a, nf_parent());
+            up += 1;
+        }
+        if a < 0 {
+            return 0;
+        }
+        su_append(body, out);
+        crate::port::bytes_push(out, ut_mixed_mark());
+        su_push_int(out, up);
+        crate::port::bytes_push(out, 58);
+        crate::port::bytes_push(out, 99);
+        crate::port::bytes_push(out, 97);
+        crate::port::bytes_push(out, 108);
+        crate::port::bytes_push(out, 99);
+        crate::port::bytes_push(out, 40);
+        while q < ut_magic_len() {
+            crate::port::bytes_push(out, ut_magic_at(q));
+            q += 1;
+        }
+        crate::port::bytes_push(out, 32);
+        crate::port::bytes_push(out, 43);
+        crate::port::bytes_push(out, 32);
+        crate::port::bytes_push(out, 40);
+        su_append(out, body);
+        crate::port::bytes_push(out, 41);
+        crate::port::bytes_push(out, 41);
+        crate::port::bytes_push(out, ut_mixed_mark());
+        return 1;
+    }
+    if crate::port::cells_len(info) < 3 {
+        return 0;
+    }
+    return su_mark_suffix(style, index, nodes, cnames, ctext, cdt, cdx, cdb, crate::port::cells_at(info, 1), el, info, row, out);
+}
+pub(crate) fn su_row_text(style: &mut crate::port::Cells, index: &mut crate::port::Cells, nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, mut profiles: &mut crate::port::Cells, on: i32, el: i32, row: i32, dflt: i32, mut v: &mut Vec<u8>, mut info: &mut crate::port::Cells, mut marks: &mut crate::port::Cells) -> i32 {
+    // One row of the computed-text table: `row`'s computed text on
+    // `el` into `v` (the initial value when there is none), D1405's
+    // profiles applied, and (D1407, D1451) where the value holds
+    // registered lengths and the profiles did not replace it, the
+    // suffix naming each one's writer after it (`su-mark-suffix`).
+    // Answers the writer -- `dflt` when nothing gave one. The text's
+    // length without the suffix is `su-text-len`'s.
+    let mut w: i32 = dflt;
+    let mut mrow: i32 = -1;
+    if su_value(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, row, 0, v, info) == 1 {
+        if crate::port::cells_at(info, 0) >= 0 {
+            w = crate::port::cells_at(info, 0);
+        }
+    } else {
+        su_initial_text(row, v);
+    }
+    if crate::port::cells_len(info) >= 3 {
+        if crate::port::cells_at(info, 0) >= 0 {
+            mrow = crate::port::cells_at(info, 1);
+            crate::port::cells_drop(marks, 0);
+            su_append_cells(marks, info);
+        }
+    }
+    let was: i32 = w;
+    w = su_profiled(style, index, nodes, cnames, ctext, cdt, cdx, cdb, profiles, on, el, row, w, v, info);
+    if (mrow >= 0) && (w == was) {
+        su_mark_suffix(style, index, nodes, cnames, ctext, cdt, cdx, cdb, mrow, was, marks, row, v);
+    }
+    return w;
+}
+pub(crate) fn su_text_len(v: &mut Vec<u8>) -> i32 {
+    // A row text's length without its suffix: a suffix ends the text
+    // with byte 255, which no computed text otherwise holds.
+    let n: i32 = (v).len() as i32;
+    if n == 0 {
+        return 0;
+    }
+    if ((v)[(n - 1) as usize] as i32) != ut_mixed_mark() {
+        return n;
+    }
+    let mut j: i32 = 0;
+    while ((v)[(j) as usize] as i32) != ut_mixed_mark() {
+        j += 1;
+    }
+    return j;
 }
 pub fn su_fill(style: &mut crate::port::Cells, index: &mut crate::port::Cells, nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, mut table: &mut Vec<u8>, mut rows: &mut crate::port::Cells, mut seen: &mut crate::port::Cells, mut byel: &mut crate::port::Cells, mut share: &mut crate::port::Cells, mut classes: &mut crate::port::Cells, mut buckets: &mut crate::port::Cells, mut profiles: &mut crate::port::Cells) -> i32 {
     // The computed-text table (D1034): every node `sy-fill` (D1091)
@@ -947,6 +1281,7 @@ pub fn su_fill(style: &mut crate::port::Cells, index: &mut crate::port::Cells, n
     }
     let v: &mut Vec<u8> = &mut Vec::<u8>::new();
     let info: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let marks: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut on: i32 = 0;
     let mut fresh: i32 = 0;
     let slots: i32 = ut_slot_count();
@@ -963,6 +1298,8 @@ pub fn su_fill(style: &mut crate::port::Cells, index: &mut crate::port::Cells, n
         while s < slots {
             let row: i32 = ut_slot_row(s);
             let mut w: i32 = el;
+            // `su-row-text` written out: the dense rows are every
+            // slot of every node, and the call is measurable there.
             if su_value(style, index, nodes, cnames, ctext, cdt, cdx, cdb, el, row, 0, v, info) == 1 {
                 if crate::port::cells_at(info, 0) >= 0 {
                     w = crate::port::cells_at(info, 0);
@@ -970,21 +1307,22 @@ pub fn su_fill(style: &mut crate::port::Cells, index: &mut crate::port::Cells, n
             } else {
                 su_initial_text(row, v);
             }
-            let mut mixed: i32 = -1;
-            let mut mrow: i32 = -1;
-            let was: i32 = w;
-            // D1407: a value with two writers carries the other,
-            // unless D1405's profiles replaced it.
-            if crate::port::cells_len(info) >= 3 {
+            if crate::port::cells_len(info) < 3 {
+                w = su_profiled(style, index, nodes, cnames, ctext, cdt, cdx, cdb, profiles, on, el, row, w, v, info);
+                seen_len = (v).len() as i32;
+            } else {
+                let mut mrow: i32 = -1;
+                let was: i32 = w;
                 if crate::port::cells_at(info, 0) >= 0 {
-                    mixed = crate::port::cells_at(info, 2);
                     mrow = crate::port::cells_at(info, 1);
+                    crate::port::cells_drop(marks, 0);
+                    su_append_cells(marks, info);
                 }
-            }
-            w = su_profiled(style, index, nodes, cnames, ctext, cdt, cdx, cdb, profiles, on, el, row, w, v, info);
-            seen_len = (v).len() as i32;
-            if (mixed >= 0) && (w == was) {
-                su_mark_suffix(style, index, nodes, cnames, ctext, cdt, cdx, cdb, mrow, was, mixed, row, v);
+                w = su_profiled(style, index, nodes, cnames, ctext, cdt, cdx, cdb, profiles, on, el, row, w, v, info);
+                seen_len = (v).len() as i32;
+                if (mrow >= 0) && (w == was) {
+                    su_mark_suffix(style, index, nodes, cnames, ctext, cdt, cdx, cdb, mrow, was, marks, row, v);
+                }
             }
             crate::port::cells_push(rows, su_intern(table, seen, v));
             crate::port::cells_push(rows, seen_len);
@@ -1053,16 +1391,11 @@ pub fn su_fill(style: &mut crate::port::Cells, index: &mut crate::port::Cells, n
                     if field == 2 {
                         prop = prop_text_transform();
                     }
-                    if su_value(style, index, nodes, cnames, ctext, cdt, cdx, cdb, node, prop, 0, v, info) == 1 {
-                        writer = crate::port::cells_at(info, 0);
-                    } else {
-                        su_initial_text(prop, v);
-                    }
-                    writer = su_profiled(style, index, nodes, cnames, ctext, cdt, cdx, cdb, profiles, on, node, prop, writer, v, info);
+                    writer = su_row_text(style, index, nodes, cnames, ctext, cdt, cdx, cdb, profiles, on, node, prop, -1, v, info, marks);
                     crate::port::cells_push(rows, node);
                     crate::port::cells_push(rows, 125 + field);
                     crate::port::cells_push(rows, su_intern(table, seen, v));
-                    crate::port::cells_push(rows, (v).len() as i32);
+                    crate::port::cells_push(rows, su_text_len(v));
                     crate::port::cells_push(rows, writer);
                     count += 1;
                     field += 1;
@@ -1085,16 +1418,11 @@ pub fn su_fill(style: &mut crate::port::Cells, index: &mut crate::port::Cells, n
                     if bs == 4 {
                         bp = prop_border_image_repeat();
                     }
-                    if su_value(style, index, nodes, cnames, ctext, cdt, cdx, cdb, node, bp, 0, v, info) == 1 {
-                        bw = crate::port::cells_at(info, 0);
-                    } else {
-                        su_initial_text(bp, v);
-                    }
-                    bw = su_profiled(style, index, nodes, cnames, ctext, cdt, cdx, cdb, profiles, on, node, bp, bw, v, info);
+                    bw = su_row_text(style, index, nodes, cnames, ctext, cdt, cdx, cdb, profiles, on, node, bp, node, v, info, marks);
                     crate::port::cells_push(rows, node);
                     crate::port::cells_push(rows, 128 + bs);
                     crate::port::cells_push(rows, su_intern(table, seen, v));
-                    crate::port::cells_push(rows, (v).len() as i32);
+                    crate::port::cells_push(rows, su_text_len(v));
                     crate::port::cells_push(rows, bw);
                     count += 1;
                     bs += 1;
@@ -1105,17 +1433,12 @@ pub fn su_fill(style: &mut crate::port::Cells, index: &mut crate::port::Cells, n
                 let slot: i32 = crate::port::cells_at(extra, xf);
                 let xp: i32 = ut_extra_prop(slot);
                 let mut xw: i32 = node;
-                if su_value(style, index, nodes, cnames, ctext, cdt, cdx, cdb, node, xp, 0, v, info) == 1 {
-                    xw = crate::port::cells_at(info, 0);
-                } else {
-                    su_initial_text(xp, v);
-                }
-                xw = su_profiled(style, index, nodes, cnames, ctext, cdt, cdx, cdb, profiles, on, node, xp, xw, v, info);
+                xw = su_row_text(style, index, nodes, cnames, ctext, cdt, cdx, cdb, profiles, on, node, xp, node, v, info, marks);
                 if su_extra_default(v, slot) == 0 {
                     crate::port::cells_push(rows, node);
                     crate::port::cells_push(rows, 133 + slot);
                     crate::port::cells_push(rows, su_intern(table, seen, v));
-                    crate::port::cells_push(rows, (v).len() as i32);
+                    crate::port::cells_push(rows, su_text_len(v));
                     crate::port::cells_push(rows, xw);
                     count += 1;
                 }
