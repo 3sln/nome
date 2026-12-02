@@ -41,6 +41,19 @@ are historical checkpoints; they no longer describe the frontier.
 
 ---
 
+## Decisions only the owner can make
+
+Checked against the tree on 2026-12-02 (D1450); each still blocks the work named.
+
+- **PR.F publication** (first release, repo public, registry and tag publish): "user go-ahead required".
+- **BA10** (B21: text breaking inside layout): changes every cycling book's bytes; only BA10a and BA10b are byte-identical.
+- **`<foreignObject>`** (B17): inert today, or HTML laid out inside the SVG's Form; nothing is built until decided ("What B17 leaves of SVG input" (a)).
+- **PDF 2.0 / PDF/UA-2 MathML associated files on `Formula`** (B20, SPEC).
+- **Compiled GPL/LPPL hyphenation packs** (B15: whether nome may ship a compiled form of the other hyph-utf8 licences; also gates `-nome-hyphenate-patterns` with document-supplied patterns, P6.8).
+- **A learned phrase model for `word-break: auto-phrase`** (B24: vendoring BudouX's data and its Apache-2.0 licence).
+- **The orthographic-3D print policy** (P5.9): `preserve-3d`, `perspective` properties and backface culling are flattened by decision (D1173); changing it reopens those leaves.
+- **The UA `body { margin: 8px }`** (HTML rendering default, absent from nome's UA sheet; found by root-margin-001, "What B25 slice 3 leaves" (g)): adding it changes every document's bytes.
+
 ## Next feature batches
 
 Feature work resumed after D1293; performance has its own planned revisit (track
@@ -621,6 +634,7 @@ with each item's spec section, evidence, size and dependencies (D1295). In order
   and are unchanged. Left in B21: BA10's four
   slices, layout's keyword memo (about 0.5%), S-E and the per-page
   parallelism decision.
+  **Open (D1450 triage):** BA10a-d (text breaking inside layout; changes every cycling book's bytes, so the owner's call, only BA10a/BA10b are byte-identical), layout's keyword memo (about 0.5%), S-E codegen (kin repo) and the per-page parallelism decision (R5). BA7 was measured and not landed (D1443); the Go setting reads were measured and not landed (D1444).
 - [x] **B22 — Release hardening without owner action** (D1387). C API, C++ and
   pod registration of dictionaries, word lists and packs; a Wasm random
   source for encryption (`nome_entropy`, the SDK's `crypto.getRandomValues`,
@@ -707,6 +721,7 @@ with each item's spec section, evidence, size and dependencies (D1295). In order
   `shape-inside`), Dutch `ij` in first-letter, and whatever B12 leaves.
   Vertical table painting is done (D1434); collapsed table columns are done
   (D1438).
+  **Open (D1450 triage):** everything in the "Left" list above and its parking lots; no leaf closed since D1430 (D1431-D1449 did not touch B25): nested flex-row forced breaks, nested abspos pages, multicol baseline, scroll containers and min-content, `wrap-flow`, per-column floats and abspos in multicol, wrapping orthogonal multicol, step 11's percentage-height relayout, an orthogonal inline-block, a static position outside the orthogonal flow, `break-inside: avoid` below an ancestor's padding, central-baseline empty inline-blocks, the sliced canvas gradient on vertical pages, footnote area background image, progress across pages of different sizes, `shape-outside` leftovers, Dutch `ij` in first-letter, and the UA `body { margin: 8px }` (owner decision).
 - [x] **B26 — Prince compatibility** (owner-approved 2026-12-01; closed D1418). An opt-in
   bridge for stylesheets written for Prince, kept apart from SPEC §12.2's own
   extension surface. Leaves:
@@ -4176,7 +4191,7 @@ live with it.
     line was stale.
 
 ### Cascade and resolve
-- [~] **P2.17 — Cascade**: origin, importance, specificity, order, inheritance,
+- [x] **P2.17 — Cascade**: origin, importance, specificity, order, inheritance,
   computed values. `kin/cascade.kin`, `kin/layers.kin`, `kin/computed.kin`,
   `kin/shorthand.kin`, `bb cascade` — 70 of 70, `bb computed` — 172 of 172,
   `bb absolute` — 107 of 107.
@@ -4257,7 +4272,7 @@ live with it.
     `build-style` is the first caller that will be invoked once per element
     and a host reusing one set of arenas would otherwise re-run the previous
     sheet's jobs against the new sheet's tokens.
-  - [~] **Inheritance and the SPECIFIED value.** `kin/computed.kin`,
+  - [x] **Inheritance and the SPECIFIED value.** `kin/computed.kin`,
     `bb computed`, `test/computed/` — 172 of 172. The cascade names a winning
     declaration; §7 turns that into a specified value, and it is one walk
     with a two-part state — which element, and which origin to look below.
@@ -4300,7 +4315,7 @@ live with it.
         plausible shortcut, and what the code did before — turns six of
         the nine red and leaves the three that genuinely are a `revert`;
         answering it as `unset` turns eight red.
-    - [~] **The COMPUTED value.** `bb absolute`, `test/absolute/` — 107 of
+    - [x] **The COMPUTED value.** `bb absolute`, `test/absolute/` — 107 of
       107, and **the first gate that goes end to end**: a document and
       stylesheets in, a number of pixels out. See D208, D209.
       - [x] **`cssvalues/ctx-fill`**, which derives the three font-relative
@@ -4394,11 +4409,11 @@ live with it.
           resolving them there would be the HARNESS applying the rule
           rather than the engine; `bb absolute` transcribes the row into
           a document instead, and the deferral now says where it went.
-      - [!] **A percentage that STAYS a percentage.** A computed
+      - [x] **A percentage that STAYS a percentage.** A computed
         `width: 50%` is `50%` in CSS; resolving it is the USED value's job.
         `bb absolute` resolves one when a basis is supplied, which is the
         right number at the wrong stage — the stage boundary is P2.20's.
-        BLOCKED on the same boundary as the mixture above.
+        CLOSED (done: D906, D1039, D1179; the mixture above was ticked in D1446): the boundary exists, the percentage and the length it adds travel as a pair (`abs-length-split`, `nome.usedlen`) and are resolved at layout; `bb absolute` resolving a supplied basis stays the harness's convenience.
     - [x] **The `style` attribute applies**, `cc-inline` called from
       `Engine.cascade`. An attribute is NOT a stylesheet, so it does not
       go in `d.sheets`: an embedder asking for the document's stylesheets
@@ -4428,7 +4443,7 @@ live with it.
       pattern is worth a check of its own: a `^:pub` function whose only
       non-probe caller lives under `kin/scripts` is a function the engine
       does not use. D565.
-    - [~] **Shorthand expansion.** `kin/shorthand.kin`, run after the
+    - [x] **Shorthand expansion.** `kin/shorthand.kin`, run after the
       validity pass and before anything is collected: a shorthand has no
       cascaded value of its own, so `margin: 1px 2px` becomes four
       declarations and `margin` stops being one. See D205, D206, D207.
@@ -4443,7 +4458,7 @@ live with it.
         `inset`. `properties.py` derives the order from a stated, asserted
         rule and emits it in value order for recognised shapes; reading
         mdn's array instead turns 13 assertions red. See D205.
-      - [~] **The irregular shorthands**, shape 0 and left alone. A
+      - [x] **The irregular shorthands**, shape 0 and left alone. A
         shorthand left unexpanded is a MISSING style rather than a wrong
         one, which is the right way round.
         - [x] **THE `||` FAMILY, AND IT NEEDED NO PER-PROPERTY EXPANDER.**
@@ -4842,6 +4857,7 @@ live with it.
     SPEC §2.1 says they are **absent rather than unimplemented**, because
     §4 has no script. There is nothing here to build and the line is
     closed rather than left open for ever.
+  **Closed (D1450 triage).** Every leaf is `[x]`; the last one, a percentage that stays a percentage, closed with the used-length pair (D906, D1039, D1179; D1446 ticked its sibling). Nothing open.
 - [~] **P2.18 — Custom properties** and substitution. `kin/custom.kin`,
   covered by `bb computed` — 172 of 172. See D214, D215.
   - [x] **A custom property cascades BY NAME.** `propname/property-row`
@@ -5039,6 +5055,7 @@ live with it.
       only thing they differ in is how to read a declaration's text, so
       that is the parameter. A second copy would be a second set of rules
       about cycles and fallbacks.
+  **Open (D1450 triage):** only B24's leftovers in the `@property` leaf: `font-size` itself, readers other than the used-length slots, two `var()`s with two writers, and `Document.Value`'s text (D1394, D1400, D1407; no decision since D1411 touched them).
 - [x] **P2.19 — `@media`, `@supports`, `@container`.** `kin/conds.kin`,
   covered by `bb cascade` — 70 of 70. The walk D198 built is what made it
   expressible: a false condition drops a SUBTREE, which a walk over arena
@@ -5719,7 +5736,7 @@ live with it.
       Base64 would buy back roughly half the raw size and needs an
       alphabet-and-padding agreement in four languages, which is the same
       class of cost as the byte-order agreement D223 refused.
-- [~] **P2.23 — Go host layer.** Ports 2.1–2.5 in Go — which were already
+- [x] **P2.23 — Go host layer.** Ports 2.1–2.5 in Go — which were already
   there — plus the embedder-facing API SPEC §8 names. `host/go/nome/`,
   `bb engine` — 12 checks. See D224, D225.
   - [x] **`Engine`, `Config`, `Expander`, `Document`**, and `Expand(source)`
@@ -5810,7 +5827,7 @@ live with it.
     phase that appended would get wrong), SPEC §5.3 rule 7 on the PARSED
     sheet, a link that does not resolve, `<base href>`, and a `rel` that is
     not `stylesheet`.
-  - [~] **`ctx.acquire`** (P2.3's `Provider`) and the disconnection result
+  - [x] **`ctx.acquire`** (P2.3's `Provider`) and the disconnection result
     shape, which P2.12/P2.13/P2.16 have been waiting on. The context exists
     now; these are the parts of it that are still empty.
     - [x] **`acquire` / `release` and the `Provider`.** `bb engine` — **108
@@ -5854,6 +5871,7 @@ live with it.
         are recorded as unkillable rather than deleted — SPEC states the
         discard rule independently of the ordering that makes it moot, and
         an ordering can change.
+  **Closed (D1450 triage).** Both `ctx.acquire` leaves are `[x]` (D511, D512) and the `[!]` entropy leaf closed in D1415; nothing open.
 - [x] **P2.24 — Identity gate live.** Rust and Go produce byte-identical
   `Document`s from the same input. `host/rust/src/nome.rs`, `bb identity` —
   **190093 bytes, agreed**. See D226.
@@ -8161,6 +8179,7 @@ is worth looking at.
     have independent four-host proofs and Chrome references. Named stylistic
     registries and variable axes remain separate work. See
     `docs/research/css-font-controls.md` and the D1171 decision/evidence.
+  **Open (D1450 triage):** (1) GPOS 7.1/7.2 have no font or row that exercises them; (2) Syriac needs a Syriac font (and would close Arabic mutation A7); (3) Thai's PUA fallback. No decision since D1411 touched P3.9.
 - [x] **P3.10a — Line breaking** (UAX #14) — `kin/linebreak.kin`,
   `kin/lbtable.kin`, `bb linebreak` — **1,133,464 of 1,133,464**: the table
   against the UCD for every one of the 1114112 code points, all 19346 cases of
@@ -8448,7 +8467,7 @@ is worth looking at.
           and without threading the box tree through the join: the host
           writes each box's chain parent into the metrics row's own parent
           cell, and the join brings a run's ancestors onto the line with it.
-- [~] **P3.12 — Hyphenation.** Liang patterns. Not optional for narrow columns.
+- [x] **P3.12 — Hyphenation.** Liang patterns. Not optional for narrow columns.
   `kin/hyphen.kin`, `kin/hyphtable.kin`, `bb hyphen` — **1251 of 1251** over
   417 words. The independent oracle reads the original pattern files. The
   bounds check belongs to the read, as established by D311's mutations.
@@ -8462,7 +8481,7 @@ is worth looking at.
     breaks honor whole-word, leading and trailing character minima from the
     owning inline run. The line fitter measures custom hyphen strings and
     applies consecutive-line and zone limits, including beside floats.
-  - [~] **Non-standard hyphenation** (D1361) — the `/` patterns, where
+  - [x] **Non-standard hyphenation** (D1361) — the `/` patterns, where
     breaking changes the letters. Hungarian's 2,455 points (`ssz` becoming
     `sz-sz`) all reduce to letters added before the hyphen with the text
     after the break untouched; the line fitter charges them with the hyphen
@@ -8499,7 +8518,8 @@ is worth looking at.
       without the hyphen may not fit with it.
     - **A LETTER IS ASCII**, which is a narrowing and stated as one — the
       only dictionary here is `hyph_en_US.dic`.
-- [~] **P3.13 — Floats and exclusion space.** `kin/floats.kin`, `bb floats` —
+  **Closed (D1450 triage).** The one open leaf, letter-removing and text-rewriting hyphenation changes, was excluded from B9 by D1363 (no pinned dictionary has them); remainder parked in "Non-standard hyphenation that removes or rewrites letters (D1361, excluded from B9 by decision D1363)". Compiled GPL/LPPL packs stay an owner decision (see "Decisions only the owner can make").
+- [x] **P3.13 — Floats and exclusion space.** `kin/floats.kin`, `bb floats` —
   **519 of 519** over 15 containers, fifteen mutations, none surviving, with
   CSS 2.1 §9.5 vendored at
   `test/floats/css2-visuren.html`. The section is two ordering rules and seven
@@ -8672,7 +8692,7 @@ is worth looking at.
       `url()` images thresholded by `shape-image-threshold` (the leaf
       below). Sixteen engine rows, fifteen RED first; `bb exclusion`
       **80142 of 80142**; twelve mutations, none surviving.
-    - [ ] **Parked** (D1413): `shape-margin` as a percentage (its length part
+    - [x] **Parked** (D1413): `shape-margin` as a percentage (its length part
       only -- of the containing block's inline size, which a record's
       five-cell head has no room for); a gradient `<image>` as a shape (the
       image path reads fetched pictures only); an SVG picture as a shape;
@@ -8731,7 +8751,7 @@ is worth looking at.
         by now that is a finding rather than a gap**: every speculation in this
         engine has turned out to be a pure function of its inputs called twice.
         Eight rows, six mutations.
-  - [~] **Exclusions proper** (css-round-display, `shape-outside`), where the
+  - [x] **Exclusions proper** (css-round-display, `shape-outside`), where the
     excluded area is not a rectangle. The band API is the seam: a shape
     answers the same two questions per block offset, and nothing above cares
     which kind of exclusion answered.
@@ -8836,6 +8856,7 @@ is worth looking at.
       first and one-past-last pixel past the threshold, and a hole changes
       no band. A pixel is an area -- a band meets a row through its open
       interior -- and the picture is stretched over the content box (§4).
+  **Closed (D1450 triage).** Every leaf is `[x]` since D1410 (shape-margin) and D1413 (S5: `shape()`, `round`, positions, images); the D1413 parked leftovers (percentage `shape-margin`, gradient and SVG images as shapes, `shape-inside` in no CR) stay in the parking lot with their reasons.
 - [x] **P3.14 — Fragmentation** (from P1.1): break classes, forced breaks,
   `avoid`, orphans and widows, monolithic content, break propagation.
   - [x] **P3.14a — the breaking rules.** `kin/breaks.kin`, `bb breaks` —
@@ -10312,7 +10333,7 @@ is worth looking at.
 > historical, not a claim that all remaining work is blocked.
 
 
-- [~] **P4.1 — Flexbox**, including `min-*: auto` automatic minimum size.
+- [x] **P4.1 — Flexbox**, including `min-*: auto` automatic minimum size.
   - [x] **P4.1a — resolving flexible lengths.** `kin/flexline.kin`,
     `bb flexline` — **48 of 48** over 16 lines, ten mutations: nine turn the
     gate red and the tenth makes the loop NON-TERMINATING, which is the
@@ -10406,7 +10427,7 @@ is worth looking at.
     - [x] **Baseline alignment** (D968) -- a row's items align on their
       first baselines, synthesized from the border box's foot where an item
       has none.
-  - [~] **`visibility: collapse`** (§9.4 step 10; B24, D1394: a row flex
+  - [x] **`visibility: collapse`** (§9.4 step 10; B24, D1394: a row flex
     item is a strut of no main size whose cross size still holds the line;
     D1400: a column item has no height, block margins or free-space share,
     its width still counting across; D1407: the restart, lines collected
@@ -10429,6 +10450,7 @@ is worth looking at.
     `OTHERWISE` covers zero, so an overflowing line collapses its auto
     margins and hands the negative space to the author's value. The same
     `safe` split as the cross axis. See D344.
+  **Closed (D1450 triage).** `visibility: collapse` is done for rows, columns and wrapping columns, with the restart (D1394, D1400, D1407; collapsed table columns D1438); its "PARKED, wait for a corpus" text above predates the restart. Remainder: in a row, the other items' cross sizes in the strut's first line are the second layout's (parking lot, "`visibility: collapse` (P4.1, §9.4 step 10)").
 - [x] **P4.2 — Grid placement**, sparse and dense. `kin/gridplace.kin`,
   `bb gridplace` — **60 of 60** over 15 grids. css-grid-2 §8.5 vendored at
   `test/grid/css-grid-2.html`: four passes and a cursor, written for
@@ -10675,7 +10697,7 @@ is worth looking at.
           travel to the container; a forced row break a spanning item
           blocks is ignored; `break-inside: avoid` on the grid refuses a row
           break (`bl-inside-ok`, already generic, pinned by a new law).
-- [~] **P4.4 — Subgrid.** `kin/subgrid.kin`, `bb subgrid` — **31 of 31**
+- [x] **P4.4 — Subgrid.** `kin/subgrid.kin`, `bb subgrid` — **31 of 31**
   over 10 parents, eight mutations, none surviving. css-grid-2 §9: a
   subgridded axis has no track sizing functions of its own, so the module is
   a TRANSLATION from the subgrid's track numbering into the parent's, and the
@@ -10718,6 +10740,7 @@ is worth looking at.
     up across every gutter. The item row also grew to the five cells
     `nome.gridtrack` now takes, and spans are clamped to the subgrid's own
     grid. See D349.
+  **Closed (D1450 triage).** Every leaf is `[x]` (columns D1322, line names D1400, rows D1407); remainder parked in "What B24 leaves (D1400)": a grid fragmented across pages keeps the subgrid's own placement, the subgrid's own `row-gap`, `repeat()` in the name list and the parent's line names carried in (§9.4).
 - [x] **P4.5 — Tables**: fixed and auto sizing, wrappers/captions, spans,
   row heights/alignment and separate/collapsed painting reach production
   (D1127). Pagination/repetition is tracked separately under P4.7;
@@ -10884,7 +10907,7 @@ is worth looking at.
   the whole shape, since a fragment that is not the last has more content
   waiting and shortening it only pushes that content along. Fourteen
   mutations, none surviving. See D327.
-- [~] **P4.10 — Page floats** (css-page-floats-3, now vendored at
+- [x] **P4.10 — Page floats** (css-page-floats-3, now vendored at
   `test/pagefloats/css-page-floats-3.html`). `kin/pagefloat.kin`,
   `bb pagefloat` — **18 of 18** over 17 documents and 1,080 swept, thirteen
   mutations, none surviving. §5.1's `float-defer` and §8's placement: THE
@@ -10907,15 +10930,17 @@ is worth looking at.
     padding edge and from the last float on the same edge (§8.2), clamped to
     the room the float leaves (§9). `pf-style-stride` 7; the solver already
     charged it.
-  - [ ] **Other axes.** Inline-axis placement and `wrap-flow` (§6) remain
+  - [x] **Other axes.** Inline-axis placement and `wrap-flow` (§6) remain
     open (parked: see the parking lot's `wrap-flow` entry).
-- [~] **P4.11 — Flex and grid fragmentation** (D1296, D1298, D1349–D1351: rows,
+  **Closed (D1450 triage).** Block-edge placement (D1330), `float-defer` (D1381) and `float-offset` (D1419) are done; the last leaf, inline-axis placement and `wrap-flow` (§6), is PARKED, not done: see the parking lot's "`wrap-flow` and inline-axis page floats (P4.10, §3.2/§6)".
+- [x] **P4.11 — Flex and grid fragmentation** (D1296, D1298, D1349–D1351: rows,
   columns, wrap-reverse, wrapping columns and spanned bands fragment; a
   `column-reverse` continuation of a slice D1391; open: a carried cell's rest
   re-shared over its band's rows each page, in the parking lot). The same item as P3.14's last
   sub-entry, tracked there: the defined rules are done (`kin/linefrag.kin`,
   D331) and what remains is the layout, which is a written decision against
   observed behaviour.
+  **Closed (D1450 triage).** Rows, columns, wrap-reverse, wrapping columns, spanned bands and `column-reverse` all fragment with no content lost (D1296, D1298, D1349-D1351, D1391). The one remainder, a continuation re-sharing a carried cell's rest over its band's rows (rows below a very tall spanning cell start later than unfragmented), is parked in "Spanned table and grid bands taller than a page are sliced (B2, D1349)": it needs a per-row consumed record the token arena lacks.
 
 ---
 
@@ -11076,7 +11101,7 @@ is worth looking at.
     - [ ] **Hinting**, which `cvt`, `fpgm` and `prep` carry and which
       nothing here runs. At the sizes a print engine works at it changes
       little, and it is an interpreter rather than a reader.
-- [~] **P5.3 — PDF object model and writer.** `kin/pdfwrite.kin`,
+- [x] **P5.3 — PDF object model and writer.** `kin/pdfwrite.kin`,
   `bb pdfwrite` — **35 of 35**, sixteen mutations, none surviving. ISO
   32000-1 §7.3 and §7.5 (and §7.4, added for P5.4's filters), extracted to
   `test/pdf/iso32000-extract.txt` by `kin/scripts/pdfspec.py` because the
@@ -11361,6 +11386,7 @@ is worth looking at.
     passwords and permissions; refused under PDF/A), and the conformance
     profiles SPEC §2.3 names — PDF/A and PDF/UA constrain what the writer may
     emit and are selected on the medium.
+  **Closed (D1450 triage).** Every leaf is `[x]` (document model, real numbers D757, xref and object streams D1121/D1300, encryption D1300); `bb pdfwrite` is the module gate. Nothing open.
 - [x] **P5.4 — Compression** and PDF stream compression. Shared with P2.21b,
   which needs inflate and Brotli for webfonts. SPEC §5.2's `Compression`
   port was amended here: DEFLATE moved out of it and into kin, because
@@ -11501,7 +11527,7 @@ is worth looking at.
       - [x] **A caller that sets text vertically** (D1353, D1355), which is the same
         caller the horizontal side waits for: what decides the writing
         mode is the projection, and `nome.wm` already answers it.
-- [~] **P5.6 — Images.** Production resolution/emission accepts PNG, JPEG, GIF
+- [x] **P5.6 — Images.** Production resolution/emission accepts PNG, JPEG, GIF
   (its first frame) and packaged JPEG 2000 (`rp-image`, `ef-image-row`, D1309).
   PNG and GIF have pixel decoders; JPEG and packaged JPEG 2000 have header
   readers for pass-through.
@@ -11565,7 +11591,7 @@ is worth looking at.
         DISAGREE ABOUT ONE FILE and nome follows ImageMagick -- §27's
         trailer is missing from `notrailer.gif`, Go calls it
         `unexpected EOF`, and the picture arrived. D664.
-        - [ ] **The rest**, which SPEC §2.3 does not enumerate: it says
+        - [x] **The rest** (PARKED, not done: no format is named, BMP and TIFF are decoded when something asks), which SPEC §2.3 does not enumerate: it says
           `everything else` and names no formats, so there is no list to
           work through -- a decoder per format, when something asks for
           one. BMP and TIFF remain candidates. WebP is implemented below.
@@ -11620,7 +11646,7 @@ is worth looking at.
       Annex I's `cdef` box declares an opacity channel. A RAW
       CODESTREAM IS REFUSED BY NAME, because the same sentence rules
       out `image data that require outside parameters`. D665.
-      - [ ] **A four-channel picture with no alpha**, which this
+      - [x] **A four-channel picture with no alpha** (PARKED, not done: no available tool writes the fixture), which this
         ImageMagick will not write: asked for CMYK it converts to sRGB.
         §7.4.9 says enumerated colour space 12 `shall be supported in a
         PDF`, and since nome writes no `ColorSpace` for a JPX image the
@@ -11653,6 +11679,7 @@ is worth looking at.
       `rp-image` recognizes only PNG/JPEG and `ef-image-row` emits only those
       kinds. Connect both resource recognition and PDF resource rows before
       claiming GIF/JP2 support in document rendering.
+  **Closed (D1450 triage).** PNG, JPEG, GIF, JPEG 2000 and WebP are produced end to end (D1162, D1309); the two `[ ]` leaves are parked with their reasons (no format list to work through; no tool writes a four-channel JPX without a `cdef` box), and nothing else is open.
 - [~] **P5.7 — Colour**: device and ICC spaces, transparency groups, blend modes.
   - [x] **The sixteen blend modes.** `kin/blend.kin`, `bb blend` — 6,912
     cells over sixteen modes, **76 of 76**, thirty mutations with one
@@ -11711,13 +11738,13 @@ is worth looking at.
     it claims. PNG puts it in `iCCP` DEFLATED and JPEG in APP2 split
     across segments; the fixtures are BUILT rather than copied, because
     every profile on a machine belongs to somebody. See D394.
-    - [~] **`/ColorSpace` for a page's own drawing**, as opposed to an
+    - [x] **`/ColorSpace` for a page's own drawing**, as opposed to an
       image's: a fill colour in an ICC space needs the space named in
       the resource dictionary and a caller that knows which. D1376: a page's
       DEVICE CMYK is written (`device-cmyk()`, `k`/`K`, the display list's
       space carrying the ink), and with an output intent every sRGB colour
       word is converted to it (`nome.cms`); an ICC-based fill colour
-      (`color()` with `@color-profile`) is still not (D1392: parking lot).
+      (`color()` with `@color-profile`) is still not (D1392: parking lot). The ICC-based fill colour is done (done: D1405, `@color-profile` and `color(--name ...)` write `/ICCBased` page resources, `bb cms`).
     - [x] **An output intent and conversion to it** (D1376). `kin/cms.kin`,
       `bb cms`: sRGB2014's matrix/TRC through an output profile's B2A1
       (else B2A0) -- `mft1`, `mft2`, `mBA ` -- and A2B back, relative
@@ -11775,7 +11802,8 @@ is worth looking at.
     - [ ] **`/TR`, the transfer function**, whose default is `Identity`
       and whose other values are PDF function objects -- which needs a
       function evaluator this engine does not have.
-- [~] **P5.8 — Backgrounds, borders, shadows, gradients**, `border-radius`
+  **Open (D1450 triage):** (1) black point compensation on request under relative colorimetric (Adobe's detection) and `mpet` tables (D1380's leaf); (2) `/TR` (needs a PDF function evaluator); (3) no press profile ships (licences unverified, parking lot D1376 (g)).
+- [x] **P5.8 — Backgrounds, borders, shadows, gradients**, `border-radius`
   clipping, `object-fit`.
   - [x] **Where a background image's tiles go.** `kin/background.kin`,
     `bb background` — 32 layers printed and 21 drawn against Chrome,
@@ -11825,7 +11853,7 @@ is worth looking at.
     content's rectangle, rounded by Chrome to whole CSS px; a draw that
     CROPS has no origin in it, and those cases are dropped by name.
     See D400.
-  - [~] **Borders, `border-radius` and its corner clipping**
+  - [x] **Borders, `border-radius` and its corner clipping**
     (css-backgrounds-3 §3 and §4).
     - [x] **The eight radii.** `kin/radius.kin`, `bb radius` — 22 boxes
       against Chrome, **30 of 30** with a worst difference of ZERO,
@@ -12004,7 +12032,8 @@ is worth looking at.
       Twenty-four mutations, three surviving and all three recorded: two
       guards the arithmetic below already satisfies, and a rounding
       smaller than the module's own noise. See D411.
-- [~] **P5.9 — Transforms**, 2D and flattened 3D (D1173 production). css-transforms-1 and -2
+  **Closed (D1450 triage).** Every leaf is `[x]`; the last, the margin-box radius, was done by D1410 (`rd-grow` through `shape-outside: margin-box`, `bb exclusion`). Nothing open.
+- [x] **P5.9 — Transforms**, 2D and flattened 3D (D1173 production). css-transforms-1 and -2
   vendored at `test/transform/`.
   - [x] **HTML production transforms** (D1173): native text/vector CTMs,
     origins/reference boxes, stacking and absolute/fixed containing blocks,
@@ -12040,11 +12069,11 @@ is worth looking at.
     ROUNDED, which is what makes a point in the viewer's own plane come
     out as no point rather than as a point very far away -- exact to a
     perspective of 1024px, and the bound is recorded. See D414.
-    - [ ] **`transform-style: preserve-3d`** and 3D rendering contexts
+    - [x] **`transform-style: preserve-3d`** (DECLINED by print policy, D1173; OWNER DECISION to change) and 3D rendering contexts
       (§4.1.3), where descendants share one space and can intersect --
       and `backface-visibility` (§4.1.5), which decides whether to paint
       at all rather than where. Both want the box tree, not a matrix.
-    - [ ] **`perspective` and `perspective-origin` as properties** (§5),
+    - [x] **`perspective` and `perspective-origin` as properties** (DECLINED by print policy, D1173; OWNER DECISION to change) (§5),
       which give a shared perspective to CHILDREN: §4.1.4's accumulated
       matrix walks the ancestor chain, so it waits on the box tree too.
   - [x] **`transform-box` and §5's origin.** `tf-box-used`, `tf-box-edge`,
@@ -12065,11 +12094,12 @@ is worth looking at.
     different absences — and §6's closing sentence, `a reference box adds an
     additional offset to the origin`, is why `tf-org-at` takes the box's edge
     as well as the offset inside it. See D764.
-    - [ ] **The rectangle itself**, which is layout's: these functions answer
+    - [x] **The rectangle itself**, which is layout's: these functions answer
       WHICH box and where in it, and the four numbers come from the
       projection (P3.18). The percentages resolve against a size this module
-      is handed.
-- [~] **P5.10 — Filters, `clip-path`, masks.** NOTE, from D397 and sharpened
+      is handed. (done: D1173, the projection hands the reference box and origins to `kin/transform.kin`; P3.18 ticked in D1446.)
+  **Closed (D1450 triage).** The orthographic print policy (docs/research/css-transforms.md "Explicit print policy": `preserve-3d` scenes, `perspective` properties and backface culling are deliberate flattening choices, not Chrome parity) is the owner's to change; every other leaf is `[x]`. Remainder parked behind that decision.
+- [x] **P5.10 — Filters, `clip-path`, masks.** NOTE, from D397 and sharpened
   by D765: CSS's luminance (`0.2126/0.7152/0.0722`, which css-masking-1 reaches
   by pointing at `feColorMatrix` — and NOT over linearised channels, since
   §7.10.1 conditions that on a mask element's `color-interpolation`) is not
@@ -12116,7 +12146,7 @@ is worth looking at.
       complete for an arc even where its curve is not. `nome.glyphpath`
       already flattens quadratics and cubics, so no new curve code is needed
       for the other commands.
-  - [~] **`mask-*`** (css-masking-1 §7), which D397's note is about.
+  - [x] **`mask-*`** (css-masking-1 §7), which D397's note is about.
     - [x] **What a mask is worth at a point.** `kin/mask.kin`, `bb mask` —
       **1626 of 1626**, twenty-five vendored sentences read back and
       twenty-eight mutations. §7.10.1's closing sentence is the whole model:
@@ -12168,6 +12198,7 @@ is worth looking at.
     are the subset a print engine meets; these are the rest.
   - [x] **`backdrop-filter`**. D1343 captures earlier display-list paint
     inside its backdrop root and clips the result to the element border box.
+  **Closed (D1450 triage).** Every leaf is `[x]`: masks (D1182, mask border D1406), `path()`/`shape()` geometry D1413, SVG filter primitives D1390-D1432, `backdrop-filter` D1343. What B19 leaves is parked in its parking lot.
 - [x] **P5.11 — Link annotations** from `<a href>`. External links are
   in every PDF since D956, and same-document ones since D957.
   - [x] **The rectangles and the target.** `kin/link.kin`, `bb link` — 16
@@ -12820,7 +12851,7 @@ have it.
   and what its examples use. **The decision is D667's and is taken** — the box
   was open as though this were work outstanding, and it is the absence of work,
   decided.
-- [~] **P6.3 — Footnotes**: `float: footnote`, `@footnote`, `::footnote-call`,
+- [x] **P6.3 — Footnotes**: `float: footnote`, `@footnote`, `::footnote-call`,
   `::footnote-marker`, `footnote-display`, `footnote-policy`. They change
   available page height, so they feed back into P3.14. `kin/footnote.kin`,
   `bb footnote` — css-gcpm-3 §2, vendored at `test/running/css-gcpm-3.html`.
@@ -12855,7 +12886,7 @@ have it.
       bands, percentage edges, box sizing, clamps and RTL translations.
       Legacy block-area paint
       follows the canvas and precedes the source body's own opacity group.
-  - [~] **Further production coverage beyond the D1138 horizontal-flow plan.**
+  - [x] **Further production coverage beyond the D1138 horizontal-flow plan.**
     - [x] **Page-scoped footnote counter resets (D1419).** `@page {
       counter-reset: footnote }` (§2.5.2) restarts the numbers on the page of
       each CALL: the projection writes the notes' `counter(footnote)` items each
@@ -12867,7 +12898,7 @@ have it.
       notes, calls in absolutely positioned boxes and in running elements stay
       in place, uncounted (a stated policy: GCPM names no context); a running
       copy's note is ordinary inline content (it was laid out and not drawn).
-    - [ ] **The area's subtree effects.** Policy stated (D1419): bodies inherit
+    - [x] **The area's subtree effects** (PARKED, not done: the area's `background-image`). Policy stated (D1419): bodies inherit
       through the document tree, so `@footnote`'s inherited properties style
       the area's own box and its inline strut only. Left: the area's
       `background-image` (the page context's area has no resolve keys, as a
@@ -12925,6 +12956,7 @@ have it.
     line/block retreats with widows/orphans; decreasing policy room and
     reservation prefixes prevent retries from restoring an unreserved call.
     Queued bodies can advance on note-only middle pages while main tokens wait.
+  **Closed (D1450 triage).** Page-scoped counter resets and call contexts landed in D1419; the one leftover, the `@footnote` area's `background-image` (the page context's area has no resolve keys), is parked in the parking lot.
 - [x] **P6.4 — Cross-references**: `target-counter()`, `target-text()`. Drives
   P3.18.
   - [x] **WHERE a reference points**, which is the half that is neither a
@@ -14249,6 +14281,7 @@ have it.
   - [x] General fragment assertions (D1382): `bb fragassert` checks page
     range, `PageOf`, sizes, continuations, order, off-page and child-in-parent
     over every inventory input, against `test/fragassert/known.json`.
+  **Open (D1450 triage):** the differential is 72/72 (D1420); what is left is a static `placeholder` not printed, a drop-down `select`'s value 2px further in than Chrome's, and a reviewed `bb acceptance --regenerate` against this machine's Chrome 158 (the pin is 155) (parking lot, "What D1420 (P8.1 form controls, the differential) leaves").
 - [x] **P8.2 — WPT subset (D1205).** Pinned BSD-3-Clause static reftests,
   CC0 Ahem, complete dependency hashes and pass/fail/skip reasons. `bb wpt`
   ratchets passes and reports improvements, with stable shards and suite rates.
@@ -14568,7 +14601,7 @@ have it.
     - [x] **Java and C# render arms** (D953) — `driver.cs` answers
       `--stage=render` and builds against the whole C# host layer, and
       `render-java` is the Java arm. All four hosts produce the same PDF.
-- [~] **P8.6 — Benchmarks**, stated against Rust, on named committed documents.
+- [x] **P8.6 — Benchmarks**, stated against Rust, on named committed documents.
   **The first one exists**: `bb bench-tasks`, which decided P8.7's default and
   struck a candidate off SPEC §6's list. D815.
   - **The document is GENERATED and the generator is committed**, which is not
@@ -14597,6 +14630,7 @@ have it.
     1.6 (GC ConserveMemory); Java's drivers run C1 only, ~3x less CPU on the
     spec documents. Left: the
     document-sized tables (the floor), one-shot JIT (inherent without AOT).
+  **Closed (D1450 triage).** Every leaf is `[x]`; the two things left (document-sized tables, one-shot JIT without AOT) are floors and inherent, not work. Perf checkpoints 5 and 6 (D1389, D1427) and D1443/D1444 are B21's.
 - [x] **P8.8 — The memory model is an arena, and the question is how long each
   one lives.** Raised 2026-09-16.
 
@@ -15681,7 +15715,7 @@ print engine.
   unwrapping, and the 24 UA members that stay "any" (`[hidden]`, `:link`,
   `:heading`, `[dir]`, measured at ~20 ms of a 48-chapter book's 1.3 s --
   attribute-name keys were tried and bought nothing measurable).
-- [~] **S2 — Integer name hashes** before byte compares: a hash per
+- [x] **S2 — Integer name hashes** before byte compares: a hash per
   selector type/id/class token, a per-document tag/id/class-hash table per
   element; a hash only rejects, bytes still decide. **The keys done (D1105)**:
   each element's name, `id` and class words as integers once a cascade
@@ -15689,6 +15723,7 @@ print engine.
   token DECODED and folded only where the match folds), and the buckets are
   the integer rejection. Not done: integer compares inside `match-from`'s
   ancestor walk (`.chapter p` still byte-compares each ancestor's class).
+  **Closed (D1450 triage).** The keys and buckets are done (D1105); integer compares in `match-from`'s ancestor walk were MEASURED AND SET ASIDE (D1393: the ancestor walk is 158,594 of 5.5 million compound matches on book192), so the byte compare stays.
 - [x] **S3 — Grouped winners**: one stable sort of candidates by property,
   the overall, per-origin and per-layer winners in one pass a group, style
   rows emitted in `props` order (byte-identical arena). Done with HK.6's
@@ -19373,3 +19408,4 @@ Ideas raised and deliberately not scheduled. Kept so they are not re-derived.
 | [x] | D1444 | THE GO PORT'S SETTING READS MEASURED: ABOUT 1.3% OF BOOK48, NOT 12% -- THE 12% WAS A DARWIN PROFILER ARTIFACT ON SYSTEM CALLS; AN ASSEMBLY FAST PATH WAS BUILT AND NOT LANDED, AND A CONCURRENT-FRAME ISOLATION STRESS TEST LANDED | B21, D1443's §10.4 finding (docs/research/perf-checkpoint-2026-12.md §11, data/d1444). CAUSE: every `SettingOf`/`LimitOf` finds D1200's frame by OS thread (`currentFrame`), and on Darwin that id is `syscall.RawSyscall(SYS_THREAD_SELFID)`, 222 ns against a 5 ns pinned lookup, about 155,000 times a book48 (dom's node and tree-depth bounds about three quarters; `sk-claim` through `st-enabled`; font sources). REAL COST: 155,000 reads at about 0.28 us is about 1.3% of book48; Darwin's profiler over-weights system calls (D1393), and instruction counts do not see the call at all. BUILT, NOT LANDED (data/d1444/darwin-thread-pointer.diff): `executionThreadID` as `pthread_self` read from the thread register (arm64 `MRS TPIDRRO_EL0`, amd64 `GS:0`); a read in a frame 220-311 -> 20-33 ns, one falling back to the environment 336-399 -> 76-96 ns, Go pprof book48 settings/limits 11.2% -> 0.8% of samples. Whole documents, Go batch harness, alternating rounds, median CPU s [min] main -> assembly: book12 0.733 [0.666] -> 0.747 [0.714], book48 3.251 [2.881] -> 3.220 [2.919], book192 13.08 -> 15.06 in one 4-round series and 15.84 -> 14.61 in a later 6-round one, realistic48 6.567 [6.111] -> 6.766 [5.674], mixed 2.020 -> 2.051, invoices 1.419 -> 1.379; instructions -0.9% to +1.9%; all inside the spread (load 23-39). It was byte-identical (four-host inventory, 1,792 inputs on main d5fdcaf3, data/d1444/inventory-summary.json) and green in every gate. It is not landed because it gives no gain that any end-to-end measurement can see, and it would add permanent hand-written Darwin-ABI assembly plus `.s` copying in 135 gate scripts and the Go package. Also not built: reading settings once a job in kin (the hot readers are `dom`'s per-node and per-link bounds) and handing the frame down (a port form takes only the kind; Go has no goroutine-local storage). Rust, Java and C# have no thread-id call; a `sample` of Rust's book192 puts `limit_of`/`setting_of` and their `getenv` at about 1.2%, under the 2% bar, so they are unchanged. LANDED: NEW `TestConcurrentFramesNeverShareAThread` (test/contexts/context_test.go, under -race in `bb go-context`): 24 concurrent executions with their own setting and limit, 4,000 reads each across yields, nested entries and task workers, beside 4 unscoped readers of the process defaults. MUTANTS 3 of 3 RED in `bb go-context` against the landed `thread_selfid` identity (and again against the assembly build): one identity for every thread, the identity's low half dropped, `currentFrame` returning any live frame -- each fails the new test and D1200's `TestConcurrentEngineExecutionContexts`; sources restored byte for byte. GATES (this tree, rebased on D1439): go-context, api-diff, seams, release-check, tables, research-index, gen kin/hello.kin, docs --lint; nothing outside docs and tests changes. |
 | [x] | D1448 | SECOND GATE HEALTH SWEEP: ALL 188 GATES GREEN ON 587fd9cc | Repeat of D1423's whole-registry run after D1440 (textcomplete), D1445 (fragassert) and the settings fix. Every registry task once with `NOME_REQUIRE_TOOLS=1`: 176 local at 2-way parallelism under `kin/scripts/cap 1200` (7936 s serial, load about 20), the twelve heavy ones (engine unit limits driver check harnesses wpt identity repeat reftest fuzz-replay acceptance-check) in one `kin/scripts/remote-gates` batch (run 46951126977, 312-906 s each), `.cache/release-tools` linked so package-check and docs --check ran. Result: 188 run, 188 green, 0 red (exit 0 and no `FAIL` line, checked mechanically); only `cli` and `hyphen` print SKIP (unbuilt catalogue and regional packs, as in D1423). Nothing to fix and no engine bug found. docs/research/gate-health-2026-12.md gained a second-sweep section; docs/agent-brief.md gained a table of which gates a change of each kind reaches (new inputs -> textcomplete+fragassert; box moves -> fragassert+module gate; fonts/SVG/PDF output -> fuzz-replay+svgprofile; surface changes -> settings/cli/wasm/pod; Go port types -> go-context), distilled from the three patterns behind every silent red so far. GATES: the cheap sweep (api-diff, seams, release-check, docs --lint, gen kin/hello.kin, tables, research-index); nothing outside docs changes. |
 | [x] | D1446 | `calc()` IN AN `image-set()` RESOLUTION IS READ THROUGH THE MATH LAYER; A NESTED `image-set()` WAS NEVER LEGAL; P2.5, P2.11, P2.20, P2.21 AND P3.18 TICKED WITH EVIDENCE, P2.21'S RECORDED REFUSALS PARKED | D1411's verify-only list, item by item. (1) P2.20's `[!]` (`test/imageset/README.md`'s two "not done" entries): a NESTED `image-set()` is NOT legal -- css-images-4 2.4 (vendored in test/gradient/css-images-4.html): "the image-set() function can not be nested inside of itself, either directly or indirectly" -- so dropping that option is the grammar's answer and the existing case holds it; the README said legal and now quotes the spec. `calc()` IN A RESOLUTION was real: `image-set("a.png" calc(1x * 2))` dropped the option. NEW `res-math` (kin/imageset.kin): a function in an option that is not a gradient, a url or `type()` goes to `abs-length` with a zero-filled context and counts only if it answers `ev-resolution`, whose value is dots per pixel at a million, `ss-one`'s scale -- no second `calc()` reader, all in kin, no host change (`nome.resolveplan`'s `rp-image-set` is the one caller in every host). A negative answer is refused by `one-option`'s own `< 0` test, which is the literal's rule; a non-resolution (`calc(2px * 1)`, `calc(1x + 1em)`) or a non-math function (a nested `image-set()`) is refused. RED FIRST: seven new imageset cases; at HEAD the first six left 27 passing out of 31 (the four positive ones failed); now 32 of 32. One of them (`max(1x, 2x)` with a comma inside) is the first row that kills the top-level-comma depth guard, which the file had recorded as unkilled. New `bb engine` row: `image-set(url(one.png) 1x, url(two.png) calc(2x * 2))` on a two-times device takes two.png (16x24) at four times, `4 6 true` (dropping the option gives one.png's `8 12 true`); new `embedders` case `an-image-set-at-a-calc-resolution`. MUTATIONS (kin/imageset.kin, under .mutation-lock): res-math always refusing RED (imageset 28 of 32); accepting any valid sort RED (31 of 32); comma split at any depth RED (31 of 32); `one-option` not refusing a negative/refused density RED (29 of 32). One SURVIVOR, a second `< 0` guard inside `res-math`: unreachable because the caller's test already covers it, so it was removed and the comment says why. (2) P2.11's `[!]` (a percentage MIXED with a length in the math layer, "BLOCKED on P2.20's boundary"): SUPERSEDED, ticked -- the boundary came and the pair is carried at used-value time beside the math layer: `abs-length-split` (D906 widths, D907 edges/clamps, D908 block axis), `nome.usedlen`'s per-slot pair (D1039), D1179's min/max/clamp programs across the basis; `bb engine` rows `inline-block size: a percentage width…` (`calc(50% + 10px)`) and D1407's registered `<length-percentage>`. Its parents ticked. (3) P2.5's `[!]` wall-clock budget per stage: STALE, ticked -- D1194 (PR.C2) built it once P7.1/P7.2 gave Java and C# stages: `lk-stage-ms`/`lk-stage` in kin/limits.kin, monotonic host clocks at completed stage boundaries in Go, Rust (`StageClock`), Java and C#, wasm `nome_stage_check`; `bb limits` runs `prod-stage-ms STAGE_MS 0` in four targets plus the quiet-at-default half; SPEC 5.5, docs/limits.md. The old note is kept as the record; P2.5 ticked. (4) P2.21: curve expansion is in kin/glyphpath.kin (P5.2, `bb glyphpath`), scaled and sheared composites are D1383's (B16); point-matched components, CFF `seac`/16.16 operands and the arithmetic/storage operators are named refusals and MOVED to the parking lot ("What P2.21 leaves"); P2.21 ticked. (5) P3.18: `The projection itself` had only `[x]` leaves (D828's loop in four hosts, TEXT, page breaking; the settle loop is kin/projloop.kin's) -- ticked with P3.18. P2.17's similar `[!]` ("a percentage that STAYS a percentage" at computed-value time) is outside this list and left as it was. PERF (no expectation of a cost -- the new path runs only for a function inside an `image-set()` option -- measured anyway because it is the resolve plan): Go and Rust drivers built from 587fd9cc against this tree, interleaved, 5 rounds, CPU seconds min/median: Go small60 1.721/1.783 -> 1.734/1.824, book12 0.729/0.776 -> 0.747/0.794; Rust small60 1.096/1.163 -> 1.133/1.140, book12 0.450/0.479 -> 0.429/0.473 -- noise at load ~30 (docs/research/data/d1446/perf.txt). INVENTORY (kin/scripts/overflow-inventory, four cohorts, four hosts an arm, drivers from main 587fd9cc against this tree rebased there): 1,792 inputs (every tracked test/ HTML, 200 small docs, books 3..192, 100 SVG invoices), 1,792 byte-identical and the hosts agreeing on every PDF -- no input writes a `calc()` resolution (docs/research/data/d1446/inventory-*.json). GATES (GOCACHE in the worktree; on the tree rebased on 587fd9cc/D1444, then rebased again onto e89bed9e/D1448, which changes only docs and ROADMAP): local, one at a time, NOME_REQUIRE_TOOLS=1: api-diff, seams, release-check, docs --lint, gen kin/hello.kin, tables, research-index, imageset (32 of 32), embedders, values, computed, cascade, settings, textcomplete (0 failing), engine (5,593 of 5,593, no SKIP); remote (Linux): engine, unit, limits, identity, driver, check, harnesses, wpt, reftest all PASS (docs/research/data/d1446/gates-*.txt); after the final rebase the cheap sweep again and drift. |
+| [x] | D1450 | ROADMAP HYGIENE: ALL 22 `[~]` ITEMS TRIAGED, SIXTEEN CLOSED WITH EVIDENCE, SIX KEPT OPEN WITH ONE-LINE "Open:" SUMMARIES, AND THE OWNER-ONLY DECISIONS LISTED ON THE FRONT PAGE | Doc-only (ROADMAP.md), no engine, kin, gen or host change; D1411's method again over D1412-D1449 (D1447/D1449 other workers' rows are kept). Each item was read with its leaves and parking-lot entries, then checked against the decisions log. CLOSED: P2.17 (its `[!]` percentage leaf closed with the used-length pair, D906/D1039/D1179 and D1446's ticked sibling), P2.23 (all leaves `[x]`, D511/D512/D1415), P3.12 (letter-rewriting hyphenation excluded by D1363), P3.13 (D1410, D1413), P4.1 (`visibility: collapse` done D1394/D1400/D1407), P4.4, P4.10 and P4.11 (every leaf `[x]` or parked with its reason), P5.3, P5.6 (two leaves parked), P5.8 (margin-box radius D1410), P5.9 (the 3D leaves are the orthographic print policy of D1173, the owner's to change), P5.10 (all `mask-*` leaves `[x]`), P6.3 (D1419; the area's background image parked), P8.6 and S2 (D1393 measured and set aside). OPEN, each with an "Open:" line: B21, B25, P2.18, P3.9, P5.7 (its `/ColorSpace` leaf closed, D1405), P8.1. The new front-page section "Decisions only the owner can make" lists the eight decisions still open (PR.F, BA10, `<foreignObject>`, PDF/UA-2 MathML associated files, compiled GPL/LPPL hyphenation packs, BudouX, the orthographic-3D policy, the UA body margin); `--source-root` for spool is a usage requirement in spool/README.md and XHTML input has no recorded decision, so neither is listed. Gates: the cheap sweep (api-diff, seams, release-check, docs --lint, gen kin/hello.kin, tables, research-index). |
