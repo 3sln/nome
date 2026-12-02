@@ -12,7 +12,11 @@ WORKLOADS = {
     'mixed': 200, 'invoices': 100, 'svg-invoices': 100, 'report': 10,
     'chromediff': len(list((REPO/'test/chromediff').glob('*.html'))),
     'book12': 1, 'book48': 1, 'book192': 1, 'realistic12': 1, 'realistic48': 1,
+    'colbook12': 1, 'gridbook12': 1,
 }
+# D1427/D1429: book12 with the body's content inside one column flex container
+# or one single-column grid, the workload that showed D1298's per-page relayout.
+WRAPPED = {'colbook': 'display:flex;flex-direction:column', 'gridbook': 'display:grid'}
 
 
 def prepare(work, kinds):
@@ -21,7 +25,13 @@ def prepare(work, kinds):
         folder = work/kind
         (folder/'fonts').mkdir(parents=True, exist_ok=True)
         shutil.copy(REPO/'test/fonts/LiberationSansBold.ttf', folder/'fonts')
-        if kind.startswith(('book', 'realistic')):
+        wrap = next((w for w in WRAPPED if kind.startswith(w)), None)
+        if wrap:
+            html = subprocess.check_output([
+                sys.executable, REPO/'kin/scripts/benchbook.py', kind[len(wrap):]], text=True)
+            html = html.replace('<body>', '<body><div style="'+WRAPPED[wrap]+'">', 1)
+            (folder/'doc0.html').write_text(html.replace('</body>', '</div></body>', 1))
+        elif kind.startswith(('book', 'realistic')):
             args = (['--realistic', kind[9:]] if kind.startswith('realistic')
                     else [kind[4:]])
             (folder/'doc0.html').write_bytes(subprocess.check_output([

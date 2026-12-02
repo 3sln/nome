@@ -1,0 +1,37 @@
+# D1429 mutants. Gate runs: bb engine 'column' filter (213 checks, emit skipped), each mutant baked into
+# gen/go/blocklayout/blocklayout.go; rc 1 = RED.
+M1 rest: margin-top unread | rc 1 | FAIL lines 0 | ['engine: 212 of 213 (99.5%)'] | []
+M3 min-height clamp not checked | rc 1 | FAIL lines 0 | ['engine: 212 of 213 (99.5%)'] | []
+M4 max-height condition dropped | rc 1 | FAIL lines 0 | ['engine: 212 of 213 (99.5%)'] | []
+M5 definite-height condition dropped | rc 1 | FAIL lines 0 | ['engine: 212 of 213 (99.5%)'] | []
+M6 reverse condition dropped | rc 1 | FAIL lines 0 | ['engine: 212 of 213 (99.5%)'] | []
+M8 moved-whole fallback dropped | rc 1 | FAIL lines 0 | ['engine: 212 of 213 (99.5%)'] | []
+M15 wrap condition, extent check and moved-whole fallback dropped | rc 1 | FAIL lines 0 | ['engine: 211 of 213 (99.1%)'] | []
+M16 fragmentation condition and moved-whole fallback dropped | rc 1 | FAIL lines 0 | [] | []
+# (M16's engine run exited 1 with no score: the mutant breaks layouts beyond the column rows.)
+# Fast harness: a Go smalldocs build of the D1429 tree, 38 then 40-41 column documents (the first run predates the not-cut and wrap rows) (every column-flex engine fixture
+# plus the D1429 rows and drafts), 400x200px pages, PDF sha256 against the unmutated build:
+M1 rest: margin-top unread differs on 2 ['doc18.html', 'doc34.html']
+M2 rest: margin-bottom unread differs on 0 []
+M3 min-height clamp not checked differs on 1 ['doc37.html']
+M4 max-height condition dropped differs on 1 ['doc20.html']
+M5 definite-height condition dropped differs on 1 ['doc21.html']
+M6 reverse condition dropped differs on 1 ['doc13.html']
+M7 wrap condition dropped differs on 0 []
+M8 moved-whole fallback dropped differs on 0 []
+M9 extent check dropped differs on 0 []
+M10 bound too tight (half the room) differs on 0 []
+M2 rest: margin-bottom unread differs on 0 []
+M7 wrap condition dropped differs on 0 []
+M8 moved-whole fallback dropped differs on 1 ['doc33.html']
+M9 extent check dropped differs on 0 []
+M10 bound too tight (half the room) differs on 0 []
+M11 slice offset ignored differs on 0 []
+M12 too tight and extent check dropped differs on 0 []
+M13 fragmentation condition dropped differs on 0 []
+M14 wrap condition and extent check dropped differs on 0 []
+M15 wrap condition, extent check and moved-whole fallback dropped differs on 2 (the wrapping continuation, the not-cut row)
+M16 fragmentation condition and moved-whole fallback dropped differs on 16
+# M11 (slice offset ignored) in the fast harness ran as `- 0*yin0`: differs on 0.
+# Cost of M10 (bound at half the room) on colbook12, Go: 68.887 G retired against D1429's 67.454 G (same 96 pages,
+# 812,171 bytes): a too-tight bound falls back, so only time shows it.

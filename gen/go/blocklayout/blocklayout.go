@@ -5291,7 +5291,85 @@ func blColRevVisual(model *port.Cells, facts *port.Cells, tokens *port.Cells, bo
 	return 1
 }
 
-func blFlexCol(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, room int32, kind int32, mode int32, dir int32, reverse int32, forced int32) int32 {
+func blColBounds(model *port.Cells, facts *port.Cells, tokens *port.Cells, boxes *port.Cells, box int32, room int32, kind int32, reverse int32, forced int32) int32 {
+	// D1429: whether a column may stop laying out items at the room:
+	// it fragments here (pages, a room), is one line in box order (no
+	// wrap, no `column-reverse`), is not laid out again at a forced
+	// size (`bl-flex-relay`), and its main size is its items' sum --
+	// no definite height, and no `max-height` that a longer sum could
+	// pass. A `min-height` only the shorter sum falls below is checked
+	// after the run. A continuation is content-sized (D1298).
+	if reverse != 0 {
+		return 0
+	}
+	if forced != lu.LuNone() {
+		return 0
+	}
+	if BmAt(model, box, BmFlexWrap()) != 0 {
+		return 0
+	}
+	if blSliceOn(tokens, boxes, room, kind, 0) == 0 {
+		return 0
+	}
+	if BlResumed(tokens, box) == 0 {
+		if sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 0 {
+			if adjoin.AfAt(facts, box, adjoin.AfHeightAuto()) == 0 {
+				return 0
+			}
+		}
+		var hi int32 = bmBlockMaxOf(model, box)
+		if sizing.SzIsAuto(hi) == 0 {
+			if hi != sizing.SzNoMax() {
+				return 0
+			}
+		}
+	}
+	return 1
+}
+
+func blColRest(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, box int32, k int32, kend int32) int32 {
+	// D1429: whether children `k` to `kend` hold an in-flow item and
+	// none with a negative block margin -- so each one past the cut
+	// starts no higher than the item before it ends.
+	var any int32 = 0
+	var j int32 = k
+	for j < kend {
+		var c int32 = boxtree.BxKid(boxes, kids, box, j)
+		if adjoin.AfAt(facts, c, adjoin.AfFlow()) == 1 {
+			if BlMargin(BmAt(model, c, BmMarginBlockStart())) < 0 {
+				return 0
+			}
+			if BlMargin(BmAt(model, c, BmMarginBlockEnd())) < 0 {
+				return 0
+			}
+			any = 1
+		}
+		j += 1
+	}
+	return any
+}
+
+func blColYin(tokens *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, box int32, k0 int32, cresumed int32) int32 {
+	// D1429: how far up a continuation moves its rows to show an item
+	// an earlier page sliced (`bl-col-slice-in`), known before the
+	// walk: the item it resumes at, where that is an in-flow item.
+	if k0 >= boxtree.BxAt(boxes, box, boxtree.BfCount()) {
+		return 0
+	}
+	var kid int32 = boxtree.BxKid(boxes, kids, box, k0)
+	if kid < 0 {
+		return 0
+	}
+	if adjoin.AfAt(facts, kid, adjoin.AfFlow()) != 1 {
+		return 0
+	}
+	return blSliceIn(tokens, boxes, box, kid, k0, cresumed)
+}
+
+func blFlexColRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, room int32, kind int32, mode int32, dir int32, reverse int32, forced int32, bound int32) int32 {
+	// `bl-flex-col`, its item walk stopped at the room when `bound` is
+	// 1 (D1429). Answers -1 where a stopped walk could have changed
+	// the answer; the caller drops what it laid out and asks again.
 	var isize int32 = BlInlineSize(model, box, avail, dir)
 	var inner int32 = BlContentAvail(model, box, isize)
 	var n int32 = boxtree.BxAt(boxes, box, boxtree.BfCount())
@@ -5309,6 +5387,10 @@ func blFlexCol(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 	var kend int32 = n
 	var count int32 = 0
 	var k int32 = k0
+	var bnd int32 = bound
+	var cut int32 = 0
+	var acc int32 = 0
+	var yin0 int32 = 0
 	// D1349: a `column-reverse` continuation lays out the children up
 	// to and including the one it was cut at (`bl-col-split`).
 	// B16: not one whose lines were split (`bl-col-rev-visual`).
@@ -5316,14 +5398,41 @@ func blFlexCol(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 		k = 0
 		kend = k0 + 1
 	}
+	if bnd == 1 {
+		yin0 = blColYin(tokens, boxes, kids, facts, box, k0, cresumed)
+	}
+	// D1429: `acc` is where the last item laid out ends below the
+	// content-box top -- each item's hypothetical outer size, which
+	// is its resolved one with no free space, and the gaps -- and the
+	// walk stops once that passes the room.
 	for k < kend {
-		var kid int32 = boxtree.BxKid(boxes, kids, box, k)
-		if adjoin.AfAt(facts, kid, adjoin.AfFlow()) == 1 {
-			var f int32 = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner, lu.LuNone(), -1, breaks.BkTypePage(), mode, dir)
-			var ostretch int32 = rdIsStretchAt(model, kid)
-			blFlexOrthoCross(frags, model, kid, f, inner, ostretch)
-			blBuffer(kidbuf, f, 0, 0)
-			count += 1
+		if bnd == 1 {
+			if count > 0 {
+				if ((ebs + acc) - yin0) > room {
+					if blColRest(boxes, kids, facts, model, box, k, kend) == 1 {
+						cut = 1
+						kend = k
+					} else {
+						bnd = 0
+					}
+				}
+			}
+		}
+		if k < kend {
+			var kid int32 = boxtree.BxKid(boxes, kids, box, k)
+			if adjoin.AfAt(facts, kid, adjoin.AfFlow()) == 1 {
+				var f int32 = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner, lu.LuNone(), -1, breaks.BkTypePage(), mode, dir)
+				var ostretch int32 = rdIsStretchAt(model, kid)
+				blFlexOrthoCross(frags, model, kid, f, inner, ostretch)
+				blBuffer(kidbuf, f, 0, 0)
+				if bnd == 1 {
+					if count > 0 {
+						acc += gap
+					}
+					acc += blColItem(cands, frags, model, facts, box, f, 0)
+				}
+				count += 1
+			}
 		}
 		k += 1
 	}
@@ -5366,6 +5475,7 @@ func blFlexCol(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 	var wfirst int32 = -1
 	var wcarried int32 = BlSizeCarried(tokens, boxes, box)
 	var cpass int32 = 0
+	var bclamp int32 = 0
 	if sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 0 {
 		if adjoin.AfAt(facts, box, adjoin.AfHeightAuto()) == 0 {
 			if cresumed == 0 {
@@ -5507,8 +5617,16 @@ func blFlexCol(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 			if cmain != tallest {
 				definite = 1
 				content = cmain
+				bclamp = 1
 				cpass = 1
 			}
+		}
+	}
+	// D1429: a stopped walk whose sum `min-height` raised: the
+	// whole column's might not have been.
+	if cut == 1 {
+		if bclamp == 1 {
+			return -1
 		}
 	}
 	if definite == 0 {
@@ -5524,6 +5642,13 @@ func blFlexCol(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 			if definite == 0 {
 				content -= cyin
 			}
+		}
+	}
+	// D1429: and one whose last item does not end past the room
+	// after all (an estimate the placement did not keep).
+	if cut == 1 {
+		if blColExtent(frags, model, kidbuf, kmark, count) <= room {
+			return -1
 		}
 	}
 	var stop int32 = fragment.FrComplete()
@@ -5587,6 +5712,13 @@ func blFlexCol(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 			stop = fstop
 		}
 	}
+	// D1429: and one not cut after all -- its first item moves
+	// the column whole, which is every item.
+	if cut == 1 {
+		if stop == fragment.FrComplete() {
+			return -1
+		}
+	}
 	var span int32 = blFlush(links, kidbuf, kmark, frags, facts, box, isize)
 	var frag int32 = blFragment(model, facts, frags, box, isize, total, mode, span, placed, fragment.FrNoBaseline(), fragment.FrNoBaseline(), stop)
 	if wcons == 1 {
@@ -5594,6 +5726,29 @@ func blFlexCol(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 	}
 	brSet(results, frag, BlMargin(BmAt(model, box, BmMarginBlockStart())), BlMargin(BmAt(model, box, BmMarginBlockEnd())), 0)
 	return frag
+}
+
+func blFlexCol(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, room int32, kind int32, mode int32, dir int32, reverse int32, forced int32) int32 {
+	// A column flex container (D961, D1298): bounded at the room where
+	// `bl-col-bounds` allows it, and laid out again unbounded where the
+	// bounded run answers that it could not tell (D1429).
+	if blColBounds(model, facts, tokens, boxes, box, room, kind, reverse, forced) == 1 {
+		var bmarkF int32 = port.CellsLen(frags)
+		var bmarkL int32 = port.CellsLen(links)
+		var bmarkR int32 = port.CellsLen(results)
+		var bmarkK int32 = port.CellsLen(kidbuf)
+		var bmarkS int32 = port.CellsLen(struts)
+		var bf int32 = blFlexColRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, kind, mode, dir, reverse, forced, 1)
+		if bf >= 0 {
+			return bf
+		}
+		port.CellsDrop(frags, bmarkF)
+		port.CellsDrop(links, bmarkL)
+		port.CellsDrop(results, bmarkR)
+		port.CellsDrop(kidbuf, bmarkK)
+		port.CellsDrop(struts, bmarkS)
+	}
+	return blFlexColRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, kind, mode, dir, reverse, forced, 0)
 }
 
 func blFlexRedo(boxes *port.Cells, facts *port.Cells, frags *port.Cells, kid int32, f int32, natural int32) int32 {

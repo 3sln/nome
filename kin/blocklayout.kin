@@ -5225,15 +5225,88 @@
           (return 0)))))
   (return 1))
 
-(defn ^I32 bl-flex-col [^:mut ^Cells frags ^:mut ^Cells links
-                        ^:mut ^Cells results ^:mut ^Cells struts
-                        ^:mut ^Cells kidbuf
-                        ^Cells boxes ^Cells kids ^Cells facts
-                        ^:mut ^Cells cands
-                        ^Cells model ^:mut ^Cells flts ^Cells brk ^Cells lines
-                        ^:mut ^Cells tokens ^Cells intr ^Cells heights
-                        ^I32 box ^I32 avail ^I32 room ^I32 kind ^I32 mode
-                        ^I32 dir ^I32 reverse ^I32 forced]
+;; D1429 (B21): A BOUNDED COLUMN LAYS OUT ITS ITEMS ONLY TO THE ROOM. D1298's
+;; column laid out every remaining item with no bound on every page and then
+;; `bl-col-split` dropped the rows past the room, so a column of chapters laid
+;; out the rest of the book on each page. Where the answer cannot depend on
+;; the items past the room the walk stops at the first item that ends past it
+;; (`bl-col-bounds` says where that holds before the walk); the run then
+;; checks what it could only learn after (`bl-flex-col-run` answers -1), and
+;; the column is laid out again unbounded where that fails. Why the bytes are
+;; the same: with no height of its own and no clamp the column's single line
+;; has no free space, so no item flexes, `justify-content` and auto margins
+;; share nothing, and an item's place is the sum of the items before it; every
+;; item past the cut then starts below the room (its margins are not
+;; negative, `bl-col-rest`), where the forced-break scans (`bl-col-forced`,
+;; `bl-col-any-inner`) stop and `bl-col-split` drops it, and the column's
+;; total only grows with it, so it passes the room either way.
+
+(defn ^I32 bl-col-bounds [^Cells model ^Cells facts ^Cells tokens
+                          ^Cells boxes ^I32 box ^I32 room ^I32 kind
+                          ^I32 reverse ^I32 forced]
+  (comment "D1429: whether a column may stop laying out items at the room:")
+  (comment "it fragments here (pages, a room), is one line in box order (no")
+  (comment "wrap, no `column-reverse`), is not laid out again at a forced")
+  (comment "size (`bl-flex-relay`), and its main size is its items' sum --")
+  (comment "no definite height, and no `max-height` that a longer sum could")
+  (comment "pass. A `min-height` only the shorter sum falls below is checked")
+  (comment "after the run. A continuation is content-sized (D1298).")
+  (if (!= reverse 0) (return 0))
+  (if (!= forced (lu-none)) (return 0))
+  (if (!= (bm-at model box (bm-flex-wrap)) 0) (return 0))
+  (if (== (bl-slice-on tokens boxes room kind 0) 0) (return 0))
+  (if (== (bl-resumed tokens box) 0)
+    (do (if (== (sz-is-auto (bm-at model box (bm-block-size))) 0)
+          (if (== (af-at facts box (af-height-auto)) 0)
+            (return 0)))
+        (let [^I32 hi (bm-block-max-of model box)]
+          (if (== (sz-is-auto hi) 0)
+            (if (!= hi (sz-no-max))
+              (return 0))))))
+  (return 1))
+
+(defn ^I32 bl-col-rest [^Cells boxes ^Cells kids ^Cells facts ^Cells model
+                        ^I32 box ^I32 k ^I32 kend]
+  (comment "D1429: whether children `k` to `kend` hold an in-flow item and")
+  (comment "none with a negative block margin -- so each one past the cut")
+  (comment "starts no higher than the item before it ends.")
+  (let [^:mut ^I32 any 0
+        ^:mut ^I32 j k]
+    (while (< j kend)
+      (do (let [^I32 c (bx-kid boxes kids box j)]
+            (if (== (af-at facts c (af-flow)) 1)
+              (do (if (< (bl-margin (bm-at model c (bm-margin-block-start))) 0)
+                    (return 0))
+                  (if (< (bl-margin (bm-at model c (bm-margin-block-end))) 0)
+                    (return 0))
+                  (set any 1))))
+          (set j (+ j 1))))
+    (return any)))
+
+(defn ^I32 bl-col-yin [^Cells tokens ^Cells boxes ^Cells kids ^Cells facts
+                       ^I32 box ^I32 k0 ^I32 cresumed]
+  (comment "D1429: how far up a continuation moves its rows to show an item")
+  (comment "an earlier page sliced (`bl-col-slice-in`), known before the")
+  (comment "walk: the item it resumes at, where that is an in-flow item.")
+  (if (>= k0 (bx-at boxes box (bf-count))) (return 0))
+  (let [^I32 kid (bx-kid boxes kids box k0)]
+    (if (< kid 0) (return 0))
+    (if (!= (af-at facts kid (af-flow)) 1) (return 0))
+    (return (bl-slice-in tokens boxes box kid k0 cresumed))))
+
+(defn ^I32 bl-flex-col-run [^:mut ^Cells frags ^:mut ^Cells links
+                            ^:mut ^Cells results ^:mut ^Cells struts
+                            ^:mut ^Cells kidbuf
+                            ^Cells boxes ^Cells kids ^Cells facts
+                            ^:mut ^Cells cands
+                            ^Cells model ^:mut ^Cells flts ^Cells brk
+                            ^Cells lines ^:mut ^Cells tokens ^Cells intr
+                            ^Cells heights
+                            ^I32 box ^I32 avail ^I32 room ^I32 kind ^I32 mode
+                            ^I32 dir ^I32 reverse ^I32 forced ^I32 bound]
+  (comment "`bl-flex-col`, its item walk stopped at the room when `bound` is")
+  (comment "1 (D1429). Answers -1 where a stopped walk could have changed")
+  (comment "the answer; the caller drops what it laid out and asks again.")
   (let [^I32 isize (bl-inline-size model box avail dir)
         ^I32 inner (bl-content-avail model box isize)
         ^I32 n (bx-at boxes box (bf-count))
@@ -5253,24 +5326,47 @@
                                      cresumed)
         ^:mut ^I32 kend n
         ^:mut ^I32 count 0
-        ^:mut ^I32 k k0]
+        ^:mut ^I32 k k0
+        ^:mut ^I32 bnd bound
+        ^:mut ^I32 cut 0
+        ^:mut ^I32 acc 0
+        ^:mut ^I32 yin0 0]
     (comment "D1349: a `column-reverse` continuation lays out the children up")
     (comment "to and including the one it was cut at (`bl-col-split`).")
     (comment "B16: not one whose lines were split (`bl-col-rev-visual`).")
     (if (== crev 1)
       (do (set k 0)
           (set kend (+ k0 1))))
+    (if (== bnd 1)
+      (set yin0 (bl-col-yin tokens boxes kids facts box k0 cresumed)))
+    (comment "D1429: `acc` is where the last item laid out ends below the")
+    (comment "content-box top -- each item's hypothetical outer size, which")
+    (comment "is its resolved one with no free space, and the gaps -- and the")
+    (comment "walk stops once that passes the room.")
     (while (< k kend)
-      (do (let [^I32 kid (bx-kid boxes kids box k)]
-            (if (== (af-at facts kid (af-flow)) 1)
-              (let [^I32 f (bl-isolated frags links results struts kidbuf boxes
-                                      kids facts cands model flts brk lines
-                                      tokens intr heights kid inner (lu-none) -1
-                                      (bk-type-page) mode dir)]
-                (let [^I32 ostretch (rd-is-stretch-at model kid)]
-                  (bl-flex-ortho-cross frags model kid f inner ostretch))
-                (bl-buffer kidbuf f 0 0)
-                (set count (+ count 1)))))
+      (do (if (== bnd 1)
+            (if (> count 0)
+              (if (> (- (+ ebs acc) yin0) room)
+                (if (== (bl-col-rest boxes kids facts model box k kend) 1)
+                  (do (set cut 1)
+                      (set kend k))
+                  (set bnd 0)))))
+          (if (< k kend)
+            (let [^I32 kid (bx-kid boxes kids box k)]
+              (if (== (af-at facts kid (af-flow)) 1)
+                (let [^I32 f (bl-isolated frags links results struts kidbuf boxes
+                                        kids facts cands model flts brk lines
+                                        tokens intr heights kid inner (lu-none) -1
+                                        (bk-type-page) mode dir)]
+                  (let [^I32 ostretch (rd-is-stretch-at model kid)]
+                    (bl-flex-ortho-cross frags model kid f inner ostretch))
+                  (bl-buffer kidbuf f 0 0)
+                  (if (== bnd 1)
+                    (do (if (> count 0)
+                          (set acc (+ acc gap)))
+                        (set acc (+ acc (bl-col-item cands frags model facts box
+                                                     f 0)))))
+                  (set count (+ count 1))))))
           (set k (+ k 1))))
     (bl-flex-naturals kidbuf frags kmark count)
     (comment "§9.7 ALONG THE BLOCK AXIS (D961): each item's flex base size is")
@@ -5310,7 +5406,8 @@
           ^:mut ^I32 wroom 0
           ^:mut ^I32 wfirst -1
           ^I32 wcarried (bl-size-carried tokens boxes box)
-          ^:mut ^I32 cpass 0]
+          ^:mut ^I32 cpass 0
+          ^:mut ^I32 bclamp 0]
       (if (== (sz-is-auto (bm-at model box (bm-block-size))) 0)
         (if (== (af-at facts box (af-height-auto)) 0)
           (if (== cresumed 0)
@@ -5427,7 +5524,13 @@
                 (if (!= cmain tallest)
                   (do (set definite 1)
                       (set content cmain)
+                      (set bclamp 1)
                       (set cpass 1)))))))
+      (comment "D1429: a stopped walk whose sum `min-height` raised: the")
+      (comment "whole column's might not have been.")
+      (if (== cut 1)
+        (if (== bclamp 1)
+          (return -1)))
       (if (== definite 0)
         (set content tallest))
       (bl-flex-relay frags links results struts kidbuf boxes kids facts cands
@@ -5442,6 +5545,11 @@
           (if (> cyin 0)
             (if (== definite 0)
               (set content (- content cyin))))))
+      (comment "D1429: and one whose last item does not end past the room")
+      (comment "after all (an estimate the placement did not keep).")
+      (if (== cut 1)
+        (if (<= (bl-col-extent frags model kidbuf kmark count) room)
+          (return -1)))
       (let [^:mut ^I32 stop (fr-complete)
             ^:mut ^I32 total (+ ebs (+ content ebe))
             ^:mut ^I32 placed count
@@ -5504,6 +5612,11 @@
         (if (>= fstop 0)
           (if (== stop (fr-complete))
             (set stop fstop)))
+        (comment "D1429: and one not cut after all -- its first item moves")
+        (comment "the column whole, which is every item.")
+        (if (== cut 1)
+          (if (== stop (fr-complete))
+            (return -1)))
         (let [^I32 span (bl-flush links kidbuf kmark frags facts box isize)
               ^I32 frag (bl-fragment model facts frags box isize total mode span
                                  placed (fr-no-baseline) (fr-no-baseline)
@@ -5514,6 +5627,40 @@
                   (bl-margin (bm-at model box (bm-margin-block-start)))
                   (bl-margin (bm-at model box (bm-margin-block-end))) 0)
           (return frag))))))
+
+(defn ^I32 bl-flex-col [^:mut ^Cells frags ^:mut ^Cells links
+                        ^:mut ^Cells results ^:mut ^Cells struts
+                        ^:mut ^Cells kidbuf
+                        ^Cells boxes ^Cells kids ^Cells facts
+                        ^:mut ^Cells cands
+                        ^Cells model ^:mut ^Cells flts ^Cells brk ^Cells lines
+                        ^:mut ^Cells tokens ^Cells intr ^Cells heights
+                        ^I32 box ^I32 avail ^I32 room ^I32 kind ^I32 mode
+                        ^I32 dir ^I32 reverse ^I32 forced]
+  (comment "A column flex container (D961, D1298): bounded at the room where")
+  (comment "`bl-col-bounds` allows it, and laid out again unbounded where the")
+  (comment "bounded run answers that it could not tell (D1429).")
+  (if (== (bl-col-bounds model facts tokens boxes box room kind reverse forced)
+          1)
+    (let [^I32 bmark-f (cells-len frags)
+          ^I32 bmark-l (cells-len links)
+          ^I32 bmark-r (cells-len results)
+          ^I32 bmark-k (cells-len kidbuf)
+          ^I32 bmark-s (cells-len struts)
+          ^I32 bf (bl-flex-col-run frags links results struts kidbuf boxes kids
+                                   facts cands model flts brk lines tokens intr
+                                   heights box avail room kind mode dir reverse
+                                   forced 1)]
+      (if (>= bf 0)
+        (return bf))
+      (cells-drop frags bmark-f)
+      (cells-drop links bmark-l)
+      (cells-drop results bmark-r)
+      (cells-drop kidbuf bmark-k)
+      (cells-drop struts bmark-s)))
+  (return (bl-flex-col-run frags links results struts kidbuf boxes kids facts
+                           cands model flts brk lines tokens intr heights box
+                           avail room kind mode dir reverse forced 0)))
 
 (defn ^I32 bl-flex-redo [^Cells boxes ^Cells facts ^Cells frags
                          ^I32 kid ^I32 f ^I32 natural]

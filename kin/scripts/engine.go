@@ -1310,6 +1310,73 @@ func main() {
         // inline end (x 400px).
         r5:=`<div style="display:flex;flex-direction:column-reverse;flex-wrap:wrap;height:400px"><div class=g style="width:200px;height:150px"></div><div class=b style="width:200px;height:150px"></div><div class=r style="width:200px;height:150px"></div></div>`
         check("column-reverse: a continuation of split lines draws each item once (B16)",all(r5),"2 p0[b 12800,3200,12800,9600][r ][g 0,3200,12800,9600] p1[b ][r 0,3200,12800,9600][g ] sliced 0")
+        // D1429 (B21): A BOUNDED COLUMN LAYS OUT ITS ITEMS ONLY TO THE ROOM
+        // (`bl-col-bounds`, `bl-flex-col-run`). Each row below is one the
+        // bound must leave alone or fall back on, and its answer is the
+        // unbounded layout's (main at D1427). Items: blue 150px, a red item
+        // of two 50px blocks crossing the 200px room, green after it.
+        q0:=`<div style="display:flex;flex-direction:column"><div class=b style="height:150px"></div><div><div class=r style="height:50px"></div><div class=r style="height:50px"></div></div><div class=g style="height:50px"></div></div>`
+        check("D1429 bounded column: the items past the room go to the next page as before",all(q0),"2 p0[b 0,0,25600,9600][r 0,9600,25600,3200][g ] p1[b ][r 0,0,25600,3200][g 0,3200,25600,3200] sliced 0")
+        // A later item's negative margin pulls it back above the room
+        // (`bl-col-rest`): green (margin-top -200px) starts at 50px, so the
+        // forced break before the 300px blue after it cuts the column there
+        // -- blue, red and green on page one, red running past its foot --
+        // where the bound would have broken red at the room. (A skipped
+        // item's negative margin-bottom moves only what starts below the
+        // room; that half of the guard keeps the column's total growing for
+        // a caller that lays out a column that fits against a room, which
+        // the block walk never does.)
+        q1:=`<div style="display:flex;flex-direction:column"><div class=b style="height:100px"></div><div><div class=r style="height:75px"></div><div class=r style="height:75px"></div></div><div class=g style="height:20px;margin-top:-200px"></div><div class=b style="height:300px;break-before:page"></div></div>`
+        check("D1429 bounded column: a later item's negative margin-top is read (bl-col-rest)",all(q1),"3 p0[b 0,0,25600,6400][r 0,6400,25600,4800 0,11200,25600,4800][g 0,3200,25600,1280] p1[b 0,0,25600,19200][r ][g ] p2[b 0,-12800,25600,19200][r ][g ] sliced 2")
+        // `min-height:400px` raises the first two items' 250px (blue 50px,
+        // red 200px) but not the whole column's 450px, so
+        // `justify-content:center` has nothing to share: blue stays at 0,
+        // not 75px, and red breaks 150px down, not 75px.
+        q3:=`<div style="display:flex;flex-direction:column;min-height:400px;justify-content:center"><div class=b style="height:50px"></div><div><div class=r style="height:50px"></div><div class=r style="height:50px"></div><div class=r style="height:50px"></div><div class=r style="height:50px"></div></div><div class=g style="height:200px"></div></div>`
+        check("D1429 bounded column: a min-height only the first items fall below is not applied",all(q3),"3 p0[b 0,0,25600,3200][r 0,3200,25600,3200 0,6400,25600,3200 0,9600,25600,3200][g ] p1[b ][r 0,0,25600,3200][g ] p2[b ][r ][g 0,0,25600,12800] sliced 0")
+        // `max-height:300px` clamps the whole 450px column, so blue and green
+        // (definite heights, shrinkable) shrink; the first 250px would not.
+        q4:=`<div style="display:flex;flex-direction:column;max-height:300px"><div class=b style="height:150px"></div><div><div class=r style="height:50px"></div><div class=r style="height:50px"></div></div><div class=g style="height:200px"></div></div>`
+        check("D1429 bounded column: a max-height the whole column passes is applied",all(q4),"2 p0[b 0,0,25600,5486][r 0,5486,25600,3200 0,8686,25600,3200][g ] p1[b ][r ][g 0,0,25600,12800] sliced 0")
+        // A definite height: `justify-content:flex-end` puts the 290px of
+        // items 10px down, not the first 250px's 50px.
+        q5:=`<div style="display:flex;flex-direction:column;height:300px;justify-content:flex-end"><div class=b style="height:100px"></div><div><div class=r style="height:75px"></div><div class=r style="height:75px"></div></div><div class=g style="height:40px"></div></div>`
+        check("D1429 bounded column: a definite height's free space is the whole column's",all(q5),"2 p0[b 0,640,25600,6400][r 0,7040,25600,4800 0,11840,25600,960][g ] p1[b ][r 0,0,25600,3840][g 0,3840,25600,2560] sliced 0")
+        // `column-reverse` places every item from the column's end.
+        q6:=`<div style="display:flex;flex-direction:column-reverse"><div class=g style="height:40px"></div><div><div class=r style="height:75px"></div><div class=r style="height:75px"></div></div><div class=b style="height:100px"></div></div>`
+        check("D1429 bounded column: a column-reverse is placed from its whole extent",all(q6),"2 p0[b 0,0,25600,6400][r 0,6400,25600,4800 0,11200,25600,1600][g ] p1[b ][r 0,0,25600,3200][g 0,3200,25600,2560] sliced 0")
+        // A first item that cannot break and a fresh page holds moves the
+        // whole column, every item with it (the run answers -1).
+        q7:=`<p style="height:100px"></p><div style="display:flex;flex-direction:column"><div class=b style="height:150px;overflow:hidden"></div><div class=r style="height:20px"></div><div class=g style="height:20px"></div></div>`
+        check("D1429 bounded column: a column moved whole keeps its later items",all(q7),"2 p0[b ][r ][g ] p1[b 0,0,25600,9600][r 0,9600,25600,1280][g 0,10880,25600,1280] sliced 0")
+        // A forced break past the cut, and one inside a later item, are the
+        // next pages' (the scans stop at the room).
+        q8:=`<div style="display:flex;flex-direction:column"><div class=b style="height:150px"></div><div><div class=r style="height:50px"></div><div class=r style="height:50px"></div></div><div class=g style="height:20px;break-before:page"></div><div><div class=g style="height:20px"></div><div class=b style="height:20px;break-before:page"></div></div></div>`
+        check("D1429 bounded column: forced breaks past the room are the next pages'",all(q8),"4 p0[b 0,0,25600,9600][r 0,9600,25600,3200][g ] p1[b ][r 0,0,25600,3200][g ] p2[b ][r ][g 0,0,25600,1280 0,1280,25600,1280] p3[b 0,0,25600,1280][r ][g ] sliced 0")
+        // A nested column crossing the room is laid out bounded in its own
+        // turn (the split lays it out against the room left).
+        q9:=`<div style="display:flex;flex-direction:column"><div class=b style="height:100px"></div><div style="display:flex;flex-direction:column"><div class=r style="height:80px"></div><div class=g style="height:80px"></div><div class=r style="height:80px"></div></div><div class=b style="height:30px"></div></div>`
+        check("D1429 bounded column: a nested column crossing the room",all(q9),"2 p0[b 0,0,25600,6400][r 0,6400,25600,5120][g ] p1[b 0,10240,25600,1920][r 0,5120,25600,5120][g 0,0,25600,5120] sliced 0")
+        // A continuation resuming at an item an earlier page sliced moves its
+        // rows up by that slice (`bl-col-yin`): 300px unbreakable blue, then
+        // red and green 150px each.
+        q10:=`<div style="display:flex;flex-direction:column"><div class=b style="height:300px;overflow:hidden"></div><div class=r style="height:150px"></div><div class=g style="height:150px"></div></div>`
+        check("D1429 bounded column: a continuation after a slice",all(q10),"4 p0[b 0,0,25600,19200][r ][g ] p1[b 0,-12800,25600,19200][r ][g ] p2[b ][r 0,0,25600,9600][g ] p3[b ][r ][g 0,0,25600,9600] sliced 2")
+        // Gaps and padding count toward the room: 20px padding, 30px gaps.
+        q11:=`<div style="display:flex;flex-direction:column;padding-top:20px;row-gap:30px"><div class=b style="height:100px"></div><div><div class=r style="height:40px"></div><div class=r style="height:40px"></div></div><div class=g style="height:20px"></div></div>`
+        check("D1429 bounded column: padding and gaps count toward the room",all(q11),"2 p0[b 0,1280,25600,6400][r 0,9600,25600,2560 0,12160,25600,640][g ] p1[b ][r 0,0,25600,1920][g 0,3840,25600,1280] sliced 0")
+        // A first item that cannot break and fits a page, under 50px of the
+        // column's own padding at the top of a page: moving the column gains
+        // nothing, so it stays, and red and green come with it -- the run
+        // answers -1 for a column it did not cut, and every item is laid out.
+        q12:=`<div style="display:flex;flex-direction:column;padding-top:50px"><div class=b style="height:180px;overflow:hidden"></div><div class=r style="height:20px"></div><div class=g style="height:20px"></div></div>`
+        check("D1429 bounded column: a column not cut keeps every item",all(q12),"2 p0[b 0,3200,25600,11520][r 0,14720,25600,1280][g 0,16000,25600,1280] p1[b 0,-9600,25600,11520][r 0,1920,25600,1280][g 0,3200,25600,1280] sliced 6")
+        // A 500px wrapping column's continuation (resumed, so content-sized
+        // for `bl-col-bounds`' height test) collects its lines against the
+        // room and shows as many as fit across: the wrap test keeps it out.
+        q13i:=`<div class=g style="width:100px;height:150px"></div><div class=b style="width:100px;height:150px"></div><div class=r style="width:100px;height:150px"></div>`
+        q13:=`<div style="display:flex;flex-direction:column;flex-wrap:wrap;height:500px">`+q13i+q13i+q13i+q13i+`</div>`
+        check("D1429 bounded column: a wrapping column's continuation is not bounded",all(q13),"3 p0[b 6400,0,6400,9600][r 12800,0,6400,9600][g 0,0,6400,9600 19200,0,6400,9600] p1[b 0,0,6400,9600 19200,0,6400,9600][r 6400,0,6400,9600][g 12800,0,6400,9600] p2[b 12800,0,6400,9600][r 0,0,6400,9600 19200,0,6400,9600][g 6400,0,6400,9600] sliced 0")
     }
 
     // B16: FORM CONTROLS. A checkbox or radio button on a line is its own

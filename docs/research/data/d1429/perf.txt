@@ -1,0 +1,11 @@
+colbook12 | go 92.753->67.454 (-27.3%) cpu 7.754->5.757 pps 12->17 pages 96/96 | rust 49.517->36.038 (-27.2%) cpu 3.782->2.628 pps 25->37 pages 96/96
+gridbook12 | go 232.973->233.046 (+0.0%) cpu 18.474->18.864 pps 5->5 pages 96/96 | rust 123.746->123.721 (-0.0%) cpu 8.945->8.712 pps 11->11 pages 96/96
+book12 | go 8.168->8.168 (-0.0%) cpu 0.804->0.767 pps 119->125 pages 96/96 | rust 4.808->4.813 (+0.1%) cpu 0.446->0.482 pps 215->199 pages 96/96
+mixed | go 20.984->20.919 (-0.3%) cpu 2.131->2.152 pps 98->97 pages 208/208 | rust 12.426->12.403 (-0.2%) cpu 1.364->1.344 pps 153->155 pages 208/208
+invoices | go 13.995->14.274 (+2.0%) cpu 1.502->1.475 pps 72->73 pages 108/108 | rust 8.156->8.135 (-0.3%) cpu 0.854->0.862 pps 126->125 pages 108/108
+# Above: frozen D1427 8c9b0449 -> D1429 (kin/scripts/driver build trees; the frozen one from an archive of 8c9b0449 with
+# emit stubbed), bench/path10x/compare.py native arms (Go, Rust), a warm-up and three alternating rounds, median retired
+# instructions in G; pps is pages per median CPU-second (load 20-39). Same pages and bytes in every pair of samples.
+# colbook12 / gridbook12: bench/path10x/workloads.py, book12 inside one display:flex;flex-direction:column / display:grid.
+# Go invoices +2.0% is collector timing: GOGC=off, two runs each, before 14.487 / 14.438 G, after 14.429 / 14.422 G (-0.3%).
+# colbook12 and gridbook12, four hosts x both builds: one PDF each (sha256 445b3931a2c5622b...), 812,171 bytes.

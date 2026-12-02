@@ -196,7 +196,7 @@ times pages. Laying an item out against the room instead of without a bound
 is a deeper change: the split already re-lays the cut item against the room
 (`bl-col-split`).
 
-**Not landed.** The bounded loop belongs in `bl-flex-col`, in
+**Landed since as D1429 (§7).** The bounded loop belongs in `bl-flex-col`, in
 `kin/blocklayout.kin`. D1424 (flex leftovers) was working in that area in
 parallel, and this checkpoint was told to stay out of it. For the bounded
 loop to give the same bytes, it must be skipped when any of these holds:
@@ -227,9 +227,9 @@ the bytes are HEAD's.
 
 ## 6. What's next for B21
 
-1. **The bounded column item loop (§4).** About −27% on a chaptered column
-   flex book, same bytes, now that D1424 has landed (it left the file untouched). Then lay the cut item out
-   against the room instead of without a bound.
+1. **The bounded column item loop (§4).** Done in D1429 (§7): −27% on
+   colbook12 in both hosts, same bytes. Laying the cut item out against the
+   room instead of without a bound was not landed (§7.4).
 2. **Segment reuse inside a flex column.** It would let the column book's
    six settling rounds replay unchanged chapters as the plain book does.
    This is part of BA10 (docs/research/break-in-layout.md).
@@ -240,7 +240,146 @@ the bytes are HEAD's.
    - BA10a–d;
    - the pattern cell on its own surface;
    - S-E codegen (kin repo).
-4. **Add the column book to the checkpoint suite.** colbook12 is in
-   `data/d1427/perf.txt`, and a column- or grid-wrapped book is the
-   workload type that showed D1298's per-page relayout. Checkpoint 7 should
-   keep it, and a grid-wrapped book too, beside the stock books.
+4. **Add the column book to the checkpoint suite.** Done in D1429:
+   `bench/path10x/workloads.py` builds `colbook12` and `gridbook12`. The
+   grid-wrapped book costs 28× book12 (§7.3), the next re-walk to look at.
+
+## 7. D1429: the bounded column item loop
+
+### 7.1 What changed
+
+`bl-flex-col` (in `kin/blocklayout.kin`) now runs its body as
+`bl-flex-col-run` with a `bound` flag. When `bl-col-bounds` allows it, the
+item walk stops before the first item that would start after an item ending
+past the room. The walk keeps a running sum `acc`: each item's
+hypothetical outer size (`bl-col-item`, which the line resolves to when
+there is no free space) plus the gaps, measured from the block-start edge
+and less the slice a continuation resumes from (`bl-col-yin`). Where the
+run finds it cannot be sure, it answers -1. The caller then drops what it
+laid out and lays the column out again with no bound.
+
+**Conditions checked before the walk** (`bl-col-bounds`):
+
+- the column fragments here: pages, a room, not a multicol column
+  (`bl-slice-on`);
+- it is not `column-reverse`, does not wrap, and is not being laid out
+  again at a forced size;
+- unless it is a continuation (always content-sized, D1298), its height is
+  auto and its `max-height` is `none`.
+
+**Checked during the walk** (`bl-col-rest`): every item past the cut has
+non-negative block margins, and at least one is in flow. Otherwise the walk
+is not cut.
+
+**Checked after the run** (each answers -1):
+
+- `min-height` raised the shorter sum (the whole column's might not have
+  been raised);
+- the last item laid out does not end past the room after all;
+- the column was not cut: its first item moved the column whole, so every
+  item would have been in it.
+
+**Why the bytes are the same.** With no height of its own and no clamp, a
+single-line column has no free space. No item flexes, `justify-content`
+and auto margins share nothing, and each item's place is the sum of the
+items before it. Every item past the cut starts at or below the end of the
+last laid item, and so below the room. The forced-break scans
+(`bl-col-forced`, `bl-col-any-inner`) stop at the first row starting at or
+below the room, and `bl-col-split` cuts at or before the last laid row. The
+column's total only grows with the skipped items, so it passes the room
+either way. Cross-axis alignment, baseline and `align-content` are
+per-item in a column (`ca-offset`, no shared baseline group). Line-clamp is
+decided in the text pass. A nested column crossing the room is laid out
+again by the split against the room left, and is then bounded itself.
+
+### 7.2 Proof rows and mutants
+
+The `bb engine` rows `D1429 bounded column: …` (13 rows) take their
+expected answers from main at D1427. Each mutant was baked into the
+generated Go:
+
+| Mutant | Result |
+|---|---|
+| `bl-col-rest` ignores a negative `margin-top` | RED: the negative margin-top row |
+| `min-height` clamp not checked | RED: the `min-height` row |
+| `max-height` allowed | RED: the `max-height` row |
+| a definite height allowed | RED: the definite-height row |
+| `column-reverse` allowed | RED: the `column-reverse` row |
+| the not-cut check dropped | RED: the "column not cut" row |
+| wrapping allowed, with the extent and not-cut checks dropped | RED: the wrapping-continuation row |
+| the fragmentation test dropped, with the not-cut check dropped | RED: 16 of 41 column documents (a `lu-none` room is negative, so every walk is cut after one item) |
+| `bl-col-rest` ignores a negative `margin-bottom` | survives |
+| wrapping allowed (alone) | survives: the extent and not-cut checks fall back |
+| the fragmentation test dropped (alone) | survives: the not-cut check falls back |
+| the extent check dropped | survives: the estimate is exact |
+| the walk stops at half the room | survives, by design (it falls back): colbook12 Go 67.45 → 68.89 G |
+| the slice offset ignored | survives, by design (it falls back) |
+
+Why the survivors survive:
+
+- **Negative `margin-bottom`.** It only moves items that start below the
+  room. That half of the guard keeps the column's total growing for a
+  caller that lays out a column that fits against a room. The block walk,
+  table cells, flex rows and grid items never do: each lays out a child
+  unbounded first, and against the room only when that layout does not fit
+  (checked with a debug build).
+- **The other three conditions** are guarded twice: once before the walk,
+  and once by a check after it.
+- **Too tight a bound** costs time, not bytes.
+
+The `bb engine` runs used the 213 `column` checks, with the emit step
+skipped. A faster Go harness ([data/d1429/mutations.txt](data/d1429/mutations.txt))
+rendered 41 column documents per mutant.
+
+### 7.3 Measurements
+
+The method is §1's: frozen D1427 `8c9b0449` against this build, compare.py
+native arms, a warm-up and three alternating rounds, median retired
+instructions. The 1-minute load was 20–39 throughout
+([data/d1429/perf.txt](data/d1429/perf.txt)).
+
+| Workload | Pages | Go instr (G) | Rust instr (G) |
+|---|---:|---:|---:|
+| colbook12 | 96 | 92.753→67.454 (−27.3%) | 49.517→36.038 (−27.2%) |
+| gridbook12 | 96 | 232.973→233.046 (+0.0%) | 123.746→123.721 (−0.0%) |
+| book12 | 96 | 8.168→8.168 (−0.0%) | 4.808→4.813 (+0.1%) |
+| mixed | 208 | 20.984→20.919 (−0.3%) | 12.426→12.403 (−0.2%) |
+| invoices | 108 | 13.995→14.274 (+2.0%)* | 8.156→8.135 (−0.3%) |
+
+\* Garbage-collector timing. With `GOGC=off`, twice each, invoices measured
+14.487 and 14.438 G before and 14.429 and 14.422 G after (−0.3%).
+
+colbook12 pages per median CPU-second: Go 12 → 17, Rust 25 → 37.
+
+**gridbook12** is the same book inside one `display:grid` container. It
+gives colbook12's bytes, and it costs 28× book12 in both hosts. The bounded
+loop does not reach a grid. `bl-grid` very likely re-walks its items the
+same way, and this is the next re-walk to measure.
+
+**Bytes.** `kin/scripts/overflow-inventory --expect-after-identical` over
+D1395's input set, four hosts, both builds: 1,507 inputs, 12,056 renders,
+every PDF identical, and the hosts agree on every one
+([data/d1429/inventory-summary.json](data/d1429/inventory-summary.json)). colbook12 and
+gridbook12 rendered in four hosts by both builds: one PDF each, 812,171
+bytes, identical.
+
+### 7.4 Not landed: the cut item against the room
+
+The item that crosses the room is still laid out with no bound, and then
+again against the room by `bl-col-split`. On a column of chapters that is
+the rest of the current chapter on every page. colbook12 still costs about
+8× book12. Laying that item out only against the room needs its unbounded
+size, which a bounded layout does not give:
+
+- `bl-col-split` keeps an item whole when its hypothetical size fits.
+  With `max-height`, `flex-basis` or an aspect ratio, that size is not its
+  content's, so a bounded layout could break an item the column keeps whole.
+- A bounded layout defers a float that crosses the room. The item then
+  breaks even though its unbounded layout fits.
+- The first item's slice (`bl-col-band`) and its move-whole fallback read
+  the unbounded fragment.
+
+Each case could be handled with its own guard and an unbounded fallback,
+but that is a second copy of the split's decisions. It is left for BA10's
+break-in-layout design, which lays items out against the room in the first
+place.

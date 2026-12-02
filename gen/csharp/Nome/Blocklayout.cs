@@ -4905,7 +4905,82 @@ public static class Blocklayout {
         }
         return 1;
     }
-    internal static int BlFlexCol(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int avail, int room, int kind, int mode, int dir, int reverse, int forced) {
+    internal static int BlColBounds(nome.Port.Cells model, nome.Port.Cells facts, nome.Port.Cells tokens, nome.Port.Cells boxes, int box, int room, int kind, int reverse, int forced) {
+        // D1429: whether a column may stop laying out items at the room:
+        // it fragments here (pages, a room), is one line in box order (no
+        // wrap, no `column-reverse`), is not laid out again at a forced
+        // size (`bl-flex-relay`), and its main size is its items' sum --
+        // no definite height, and no `max-height` that a longer sum could
+        // pass. A `min-height` only the shorter sum falls below is checked
+        // after the run. A continuation is content-sized (D1298).
+        if (reverse != 0) {
+            return 0;
+        }
+        if (forced != Lu.LuNone()) {
+            return 0;
+        }
+        if (BmAt(model, box, BmFlexWrap()) != 0) {
+            return 0;
+        }
+        if (BlSliceOn(tokens, boxes, room, kind, 0) == 0) {
+            return 0;
+        }
+        if (BlResumed(tokens, box) == 0) {
+            if (Sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 0) {
+                if (Adjoin.AfAt(facts, box, Adjoin.AfHeightAuto()) == 0) {
+                    return 0;
+                }
+            }
+            int hi = BmBlockMaxOf(model, box);
+            if (Sizing.SzIsAuto(hi) == 0) {
+                if (hi != Sizing.SzNoMax()) {
+                    return 0;
+                }
+            }
+        }
+        return 1;
+    }
+    internal static int BlColRest(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, int box, int k, int kend) {
+        // D1429: whether children `k` to `kend` hold an in-flow item and
+        // none with a negative block margin -- so each one past the cut
+        // starts no higher than the item before it ends.
+        int any = 0;
+        int j = k;
+        while (j < kend) {
+            int c = Boxtree.BxKid(boxes, kids, box, j);
+            if (Adjoin.AfAt(facts, c, Adjoin.AfFlow()) == 1) {
+                if (BlMargin(BmAt(model, c, BmMarginBlockStart())) < 0) {
+                    return 0;
+                }
+                if (BlMargin(BmAt(model, c, BmMarginBlockEnd())) < 0) {
+                    return 0;
+                }
+                any = 1;
+            }
+            j += 1;
+        }
+        return any;
+    }
+    internal static int BlColYin(nome.Port.Cells tokens, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, int box, int k0, int cresumed) {
+        // D1429: how far up a continuation moves its rows to show an item
+        // an earlier page sliced (`bl-col-slice-in`), known before the
+        // walk: the item it resumes at, where that is an in-flow item.
+        if (k0 >= Boxtree.BxAt(boxes, box, Boxtree.BfCount())) {
+            return 0;
+        }
+        int kid = Boxtree.BxKid(boxes, kids, box, k0);
+        if (kid < 0) {
+            return 0;
+        }
+        if (Adjoin.AfAt(facts, kid, Adjoin.AfFlow()) != 1) {
+            return 0;
+        }
+        return BlSliceIn(tokens, boxes, box, kid, k0, cresumed);
+    }
+    internal static int BlFlexColRun(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int avail, int room, int kind, int mode, int dir, int reverse, int forced, int bound) {
+        // `bl-flex-col`, its item walk stopped at the room when `bound` is
+        // 1 (D1429). Answers -1 where a stopped walk could have changed
+        // the answer; the caller drops what it laid out and asks again.
         int isize = BlInlineSize(model, box, avail, dir);
         int inner = BlContentAvail(model, box, isize);
         int n = Boxtree.BxAt(boxes, box, Boxtree.BfCount());
@@ -4923,6 +4998,10 @@ public static class Blocklayout {
         int kend = n;
         int count = 0;
         int k = k0;
+        int bnd = bound;
+        int cut = 0;
+        int acc = 0;
+        int yin0 = 0;
         // D1349: a `column-reverse` continuation lays out the children up
         // to and including the one it was cut at (`bl-col-split`).
         // B16: not one whose lines were split (`bl-col-rev-visual`).
@@ -4930,14 +5009,41 @@ public static class Blocklayout {
             k = 0;
             kend = k0 + 1;
         }
+        if (bnd == 1) {
+            yin0 = BlColYin(tokens, boxes, kids, facts, box, k0, cresumed);
+        }
+        // D1429: `acc` is where the last item laid out ends below the
+        // content-box top -- each item's hypothetical outer size, which
+        // is its resolved one with no free space, and the gaps -- and the
+        // walk stops once that passes the room.
         while (k < kend) {
-            int kid = Boxtree.BxKid(boxes, kids, box, k);
-            if (Adjoin.AfAt(facts, kid, Adjoin.AfFlow()) == 1) {
-                int f = BlIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner, Lu.LuNone(), -1, Breaks.BkTypePage(), mode, dir);
-                int ostretch = RdIsStretchAt(model, kid);
-                BlFlexOrthoCross(frags, model, kid, f, inner, ostretch);
-                BlBuffer(kidbuf, f, 0, 0);
-                count += 1;
+            if (bnd == 1) {
+                if (count > 0) {
+                    if (((ebs + acc) - yin0) > room) {
+                        if (BlColRest(boxes, kids, facts, model, box, k, kend) == 1) {
+                            cut = 1;
+                            kend = k;
+                        } else {
+                            bnd = 0;
+                        }
+                    }
+                }
+            }
+            if (k < kend) {
+                int kid = Boxtree.BxKid(boxes, kids, box, k);
+                if (Adjoin.AfAt(facts, kid, Adjoin.AfFlow()) == 1) {
+                    int f = BlIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner, Lu.LuNone(), -1, Breaks.BkTypePage(), mode, dir);
+                    int ostretch = RdIsStretchAt(model, kid);
+                    BlFlexOrthoCross(frags, model, kid, f, inner, ostretch);
+                    BlBuffer(kidbuf, f, 0, 0);
+                    if (bnd == 1) {
+                        if (count > 0) {
+                            acc += gap;
+                        }
+                        acc += BlColItem(cands, frags, model, facts, box, f, 0);
+                    }
+                    count += 1;
+                }
             }
             k += 1;
         }
@@ -4980,6 +5086,7 @@ public static class Blocklayout {
         int wfirst = -1;
         int wcarried = BlSizeCarried(tokens, boxes, box);
         int cpass = 0;
+        int bclamp = 0;
         if (Sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 0) {
             if (Adjoin.AfAt(facts, box, Adjoin.AfHeightAuto()) == 0) {
                 if (cresumed == 0) {
@@ -5121,8 +5228,16 @@ public static class Blocklayout {
                 if (cmain != tallest) {
                     definite = 1;
                     content = cmain;
+                    bclamp = 1;
                     cpass = 1;
                 }
+            }
+        }
+        // D1429: a stopped walk whose sum `min-height` raised: the
+        // whole column's might not have been.
+        if (cut == 1) {
+            if (bclamp == 1) {
+                return -1;
             }
         }
         if (definite == 0) {
@@ -5138,6 +5253,13 @@ public static class Blocklayout {
                 if (definite == 0) {
                     content -= cyin;
                 }
+            }
+        }
+        // D1429: and one whose last item does not end past the room
+        // after all (an estimate the placement did not keep).
+        if (cut == 1) {
+            if (BlColExtent(frags, model, kidbuf, kmark, count) <= room) {
+                return -1;
             }
         }
         int stop = Fragment.FrComplete();
@@ -5201,6 +5323,13 @@ public static class Blocklayout {
                 stop = fstop;
             }
         }
+        // D1429: and one not cut after all -- its first item moves
+        // the column whole, which is every item.
+        if (cut == 1) {
+            if (stop == Fragment.FrComplete()) {
+                return -1;
+            }
+        }
         int span = BlFlush(links, kidbuf, kmark, frags, facts, box, isize);
         int frag = BlFragment(model, facts, frags, box, isize, total, mode, span, placed, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), stop);
         if (wcons == 1) {
@@ -5208,6 +5337,28 @@ public static class Blocklayout {
         }
         BrSet(results, frag, BlMargin(BmAt(model, box, BmMarginBlockStart())), BlMargin(BmAt(model, box, BmMarginBlockEnd())), 0);
         return frag;
+    }
+    internal static int BlFlexCol(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int avail, int room, int kind, int mode, int dir, int reverse, int forced) {
+        // A column flex container (D961, D1298): bounded at the room where
+        // `bl-col-bounds` allows it, and laid out again unbounded where the
+        // bounded run answers that it could not tell (D1429).
+        if (BlColBounds(model, facts, tokens, boxes, box, room, kind, reverse, forced) == 1) {
+            int bmarkF = nome.Port.CellsLen(frags);
+            int bmarkL = nome.Port.CellsLen(links);
+            int bmarkR = nome.Port.CellsLen(results);
+            int bmarkK = nome.Port.CellsLen(kidbuf);
+            int bmarkS = nome.Port.CellsLen(struts);
+            int bf = BlFlexColRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, kind, mode, dir, reverse, forced, 1);
+            if (bf >= 0) {
+                return bf;
+            }
+            nome.Port.CellsDrop(frags, bmarkF);
+            nome.Port.CellsDrop(links, bmarkL);
+            nome.Port.CellsDrop(results, bmarkR);
+            nome.Port.CellsDrop(kidbuf, bmarkK);
+            nome.Port.CellsDrop(struts, bmarkS);
+        }
+        return BlFlexColRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, kind, mode, dir, reverse, forced, 0);
     }
     internal static int BlFlexRedo(nome.Port.Cells boxes, nome.Port.Cells facts, nome.Port.Cells frags, int kid, int f, int natural) {
         // Whether an item is laid out again at its final size: a flex
