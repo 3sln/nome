@@ -4,7 +4,7 @@
   (:require [nome.modelmeta :refer [mm-base-at mm-set-base-at]]
             [nome.lang :refer [I32 Cells]]
             [nome.port :refer [cells-at cells-len cells-push cells-set]]
-            [kin.lang :refer [defn return let while set if do comment + - * < >= ==]]))
+            [kin.lang :refer [defn return let while set if do comment + - * < >= == and]]))
 (defn ^:pub ^I32 td-model-stride [] (return 69))
 (defn ^:pub ^I32 td-slot [] (return 57))
 (defn ^:pub ^I32 td-stride [] (return 24))
@@ -70,6 +70,23 @@
         (do (set n (+ n (td-col-visible model grid (+ c j))))
             (set j (+ j 1))))
       (return n))))
+(defn ^:pub ^I32 td-shown [^Cells model ^I32 grid ^I32 c ^I32 cs]
+  (comment "D1442: 1 when any of the columns `c` to `c + cs` is visible.")
+  (let [^:mut ^I32 j 0]
+    (while (< j cs)
+      (do (if (== (td-col-visible model grid (+ c j)) 1) (return 1))
+          (set j (+ j 1))))
+    (return 0)))
+(defn ^:pub ^I32 td-line [^Cells model ^I32 grid ^I32 c]
+  (comment "D1442: the column boundary `c` is the same line as once collapsed")
+  (comment "columns leave -- the first boundary at or after it with a visible")
+  (comment "column after it, or the table's end -- where the collapsing border")
+  (comment "model resolves and paints the one edge they share.")
+  (if (== (td-at model grid (td-vcollapse)) 0) (return c))
+  (let [^I32 nc (td-at model grid (td-ncols)) ^:mut ^I32 b c]
+    (while (and (< b nc) (== (td-col-visible model grid b) 0))
+      (set b (+ b 1)))
+    (return b)))
 (defn ^:pub ^I32 td-new [^:mut ^Cells model ^I32 box ^I32 grid]
   (let [^I32 p (cells-len model) ^:mut ^I32 i 0]
     (mm-set-base-at model (+ (* box (td-model-stride)) (td-slot)) p)

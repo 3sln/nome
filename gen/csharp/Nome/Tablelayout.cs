@@ -36,6 +36,8 @@ public static class Tablelayout {
         int c = Tabledata.TdAt(model, b, Tabledata.TdCol());
         int re = r + Tabledata.TdAt(model, b, Tabledata.TdRs());
         int ce = c + Tabledata.TdAt(model, b, Tabledata.TdCs());
+        int cl = Tabledata.TdLine(model, grid, c);
+        int cel = Tabledata.TdLine(model, grid, ce);
         int at = start;
         int w = 0;
         while (at < end) {
@@ -48,8 +50,10 @@ public static class Tablelayout {
                     take = 1;
                 }
             }
+            // D1442: a column boundary beside collapsed columns is the
+            // line they share (`td-line`).
             if ((axis == 1) && ((er >= r) && (er < re))) {
-                if (((side == 3) && (ec == c)) || ((side == 1) && (ec == ce))) {
+                if (((side == 3) && (ec == cl)) || ((side == 1) && (ec == cel))) {
                     take = 1;
                 }
             }

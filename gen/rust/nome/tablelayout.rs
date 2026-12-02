@@ -45,6 +45,8 @@ pub(crate) fn tl_cell_borders(model: &mut crate::port::Cells, grid: i32, b: i32,
     let c: i32 = td_at(model, b, td_col());
     let re: i32 = r + td_at(model, b, td_rs());
     let ce: i32 = c + td_at(model, b, td_cs());
+    let cl: i32 = td_line(model, grid, c);
+    let cel: i32 = td_line(model, grid, ce);
     let mut at: i32 = start;
     let mut w: i32 = 0;
     while at < end {
@@ -57,8 +59,10 @@ pub(crate) fn tl_cell_borders(model: &mut crate::port::Cells, grid: i32, b: i32,
                 take = 1;
             }
         }
+        // D1442: a column boundary beside collapsed columns is the
+        // line they share (`td-line`).
         if (axis == 1) && ((er >= r) && (er < re)) {
-            if ((side == 3) && (ec == c)) || ((side == 1) && (ec == ce)) {
+            if ((side == 3) && (ec == cl)) || ((side == 1) && (ec == cel)) {
                 take = 1;
             }
         }

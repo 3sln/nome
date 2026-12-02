@@ -403,130 +403,50 @@ pub(crate) fn ta_browser_share(weights: &mut crate::port::Cells, from: i32, span
     }
     return 0;
 }
-pub(crate) fn ta_browser_spans(cells: &mut crate::port::Cells, spacing: i32, n: i32, mut mins: &mut crate::port::Cells, mut maxs: &mut crate::port::Cells) -> i32 {
-    let mut span: i32 = 2;
-    let count: i32 = ta_cell_count(cells);
-    while span <= n {
-        let mut c: i32 = 0;
-        while c < count {
-            if ta_cell_span(cells, c) == span {
-                let from: i32 = ta_cell_column(cells, c);
-                if (from >= 0) && ((from + span) <= n) {
-                    let gaps: i32 = spacing * (span - 1);
-                    let lo: i32 = ta_cell_min(ta_cell_mcw(cells, c), ta_cell_width(cells, c)) - gaps;
-                    let hi: i32 = ta_cell_max(ta_cell_mcw(cells, c), ta_cell_maxw(cells, c), ta_cell_width(cells, c)) - gaps;
-                    let low: i32 = ta_reach(mins, from, span, n);
-                    let high: i32 = ta_reach(maxs, from, span, n);
-                    if lo > low {
-                        ta_browser_share(maxs, from, span, lo - low, mins);
-                    }
-                    if hi > high {
-                        let weights: &mut crate::port::Cells = &mut crate::port::Cells::new();
-                        let mut w: i32 = 0;
-                        while w < n {
-                            crate::port::cells_push(weights, crate::port::cells_at(maxs, w));
-                            w += 1;
-                        }
-                        ta_browser_share(weights, from, span, hi - high, maxs);
-                    }
-                    let mut k: i32 = from;
-                    while k < (from + span) {
-                        let a: i32 = crate::port::cells_at(mins, k);
-                        let b: i32 = crate::port::cells_at(maxs, k);
-                        if a > b {
-                            crate::port::cells_set(maxs, k, a);
-                        }
-                        k += 1;
-                    }
-                }
-            }
-            c += 1;
-        }
-        span += 1;
-    }
-    return 0;
-}
-pub fn ta_browser(cols: &mut crate::port::Cells, cells: &mut crate::port::Cells, pcts: &mut crate::port::Cells, kinds: &mut crate::port::Cells, spacing: i32, want: i32, capmin: i32, cb: i32, mut out: &mut crate::port::Cells) -> i32 {
-    let mins: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let maxs: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let n: i32 = ta_columns(cols, cells, mins, maxs);
-    let gaps: i32 = spacing * (n + 1);
-    ta_browser_spans(cells, spacing, n, mins, maxs);
-    let used: i32 = ta_used(ta_sum(mins, n) + gaps, ta_sum(maxs, n) + gaps, want, capmin, cb);
-    let room: i32 = used - gaps;
-    let low: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let high: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let mut i: i32 = 0;
-    let mut stage: i32 = 1;
-    crate::port::cells_drop(out, 0);
-    while i < n {
-        crate::port::cells_push(low, crate::port::cells_at(mins, i));
-        crate::port::cells_push(out, crate::port::cells_at(mins, i));
-        i += 1;
-    }
-    while stage <= 3 {
-        crate::port::cells_drop(high, 0);
-        i = 0;
-        while i < n {
-            let pct: i32 = crate::port::cells_at(pcts, i);
-            let mut v: i32 = crate::port::cells_at(mins, i);
-            if pct > 0 {
-                v = lu_max(v, lu_scale(room, pct, 6400));
-            } else if (stage == 3) || ((stage == 2) && (crate::port::cells_at(kinds, i) == 1)) {
-                v = crate::port::cells_at(maxs, i);
-            }
-            crate::port::cells_push(high, v);
-            i += 1;
-        }
-        let lo: i32 = ta_sum(low, n);
-        let hi: i32 = ta_sum(high, n);
-        if (room >= lo) && (room <= hi) {
-            let mut j: i32 = 0;
-            let mut cumulative: i32 = 0;
-            let mut given: i32 = 0;
-            while j < n {
-                cumulative += crate::port::cells_at(high, j) - crate::port::cells_at(low, j);
-                let target: i32 = lu_scale(room - lo, cumulative, hi - lo);
-                crate::port::cells_set(out, j, crate::port::cells_at(low, j) + (target - given));
-                given = target;
-                j += 1;
-            }
-            return used;
-        }
-        i = 0;
-        while i < n {
-            crate::port::cells_set(low, i, crate::port::cells_at(high, i));
-            i += 1;
-        }
-        stage += 1;
-    }
-    let weights: &mut crate::port::Cells = &mut crate::port::Cells::new();
+pub fn ta_excess_weights(maxs: &mut crate::port::Cells, pcts: &mut crate::port::Cells, kinds: &mut crate::port::Cells, origin: &mut crate::port::Cells, from: i32, span: i32, n: i32, mut weights: &mut crate::port::Cells) -> i32 {
+    // css-tables-3 3.9.3.2: the first rule that admits a column among
+    // `from` to `from + span` decides who grows -- weights indexed by
+    // column, nought outside the range and for a column the rule does
+    // not admit (`ta-browser-share` shares equally when all are nought).
+    // 0 unconstrained, 0%, with an originating cell, by max-content;
+    // 1 the same with zero max-content, equally; 2 constrained, 0%, by
+    // max-content; 3 percent columns by percentage; 4 every column with
+    // an originating cell, equally; 5 every column, equally. Returns
+    // the rule.
+    let end: i32 = from + span;
     let mut rule: i32 = 0;
     let mut found: i32 = 0;
-    while (rule < 5) && (found == 0) {
+    let mut i: i32 = 0;
+    while (rule < 6) && (found == 0) {
         crate::port::cells_drop(weights, 0);
         i = 0;
         while i < n {
             let pct: i32 = crate::port::cells_at(pcts, i);
             let kind: i32 = crate::port::cells_at(kinds, i);
             let maxc: i32 = crate::port::cells_at(maxs, i);
+            let org: i32 = crate::port::cells_at(origin, i);
             let mut weight: i32 = 0;
-            if (pct == 0) && (kind == 0) {
-                if rule == 0 {
+            if (i >= from) && (i < end) {
+                if (pct == 0) && ((kind == 0) && (org == 1)) {
+                    if rule == 0 {
+                        weight = maxc;
+                    }
+                    if rule == 1 {
+                        weight = 1;
+                    }
+                }
+                if (rule == 2) && ((pct == 0) && (kind == 1)) {
                     weight = maxc;
                 }
-                if rule == 1 {
+                if rule == 3 {
+                    weight = pct;
+                }
+                if (rule == 4) && (org == 1) {
                     weight = 1;
                 }
-            }
-            if (rule == 2) && ((pct == 0) && (kind == 1)) {
-                weight = maxc;
-            }
-            if rule == 3 {
-                weight = pct;
-            }
-            if rule == 4 {
-                weight = 1;
+                if rule == 5 {
+                    weight = 1;
+                }
             }
             if weight > 0 {
                 found = 1;
@@ -536,12 +456,233 @@ pub fn ta_browser(cols: &mut crate::port::Cells, cells: &mut crate::port::Cells,
         }
         rule += 1;
     }
-    i = 0;
-    while i < n {
-        crate::port::cells_set(out, i, crate::port::cells_at(high, i));
+    return rule - 1;
+}
+pub(crate) fn ta_guess(mins: &mut crate::port::Cells, maxs: &mut crate::port::Cells, pcts: &mut crate::port::Cells, kinds: &mut crate::port::Cells, i: i32, stage: i32, width: i32) -> i32 {
+    // Column `i` in 3.9.3's sizing-guess `stage`: 0 min-content, 1
+    // min-content-percentage, 2 min-content-specified, 3 max-content;
+    // a percent column is its percentage of `width` from 1 on, never
+    // below its min-content width.
+    let lo: i32 = crate::port::cells_at(mins, i);
+    let pct: i32 = crate::port::cells_at(pcts, i);
+    if stage == 0 {
+        return lo;
+    }
+    if pct > 0 {
+        return lu_max(lo, lu_scale(width, pct, 6400));
+    }
+    if stage == 3 {
+        return crate::port::cells_at(maxs, i);
+    }
+    if (stage == 2) && (crate::port::cells_at(kinds, i) == 1) {
+        return crate::port::cells_at(maxs, i);
+    }
+    return lo;
+}
+pub fn ta_distribute(mins: &mut crate::port::Cells, maxs: &mut crate::port::Cells, pcts: &mut crate::port::Cells, kinds: &mut crate::port::Cells, origin: &mut crate::port::Cells, from: i32, span: i32, n: i32, width: i32, mut weights: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // `width` given to the columns `from` to `from + span` (3.9.3):
+    // into `out` at those columns. At most the min-content guess, each
+    // keeps its min-content width; at most the max-content guess, the
+    // linear combination of the two consecutive guesses that bound it;
+    // past it, the max-content guess and 3.9.3.2's excess. Returns the
+    // guess that bounded it (0-3) or 4 for the excess.
+    let end: i32 = from + span;
+    let mut lo: i32 = 0;
+    let mut i: i32 = from;
+    let mut stage: i32 = 1;
+    while i < end {
+        crate::port::cells_set(out, i, crate::port::cells_at(mins, i));
+        lo += crate::port::cells_at(mins, i);
         i += 1;
     }
-    ta_browser_share(weights, 0, n, room - ta_sum(high, n), out);
+    if width <= lo {
+        return 0;
+    }
+    while stage <= 3 {
+        let mut hi: i32 = 0;
+        let mut j: i32 = from;
+        while j < end {
+            hi += ta_guess(mins, maxs, pcts, kinds, j, stage, width);
+            j += 1;
+        }
+        if width <= hi {
+            let mut k: i32 = from;
+            let mut cumulative: i32 = 0;
+            let mut given: i32 = 0;
+            while k < end {
+                let was: i32 = ta_guess(mins, maxs, pcts, kinds, k, stage - 1, width);
+                let now: i32 = ta_guess(mins, maxs, pcts, kinds, k, stage, width);
+                cumulative += now - was;
+                let target: i32 = lu_scale(width - lo, cumulative, hi - lo);
+                crate::port::cells_set(out, k, was + (target - given));
+                given = target;
+                k += 1;
+            }
+            return stage;
+        }
+        lo = hi;
+        stage += 1;
+    }
+    i = from;
+    while i < end {
+        crate::port::cells_set(out, i, ta_guess(mins, maxs, pcts, kinds, i, 3, width));
+        i += 1;
+    }
+    ta_excess_weights(maxs, pcts, kinds, origin, from, span, n, weights);
+    ta_browser_share(weights, from, span, width - lo, out);
+    return 4;
+}
+pub(crate) fn ta_browser_spans(cells: &mut crate::port::Cells, spacing: i32, n: i32, pcts: &mut crate::port::Cells, kinds: &mut crate::port::Cells, origin: &mut crate::port::Cells, mut mins: &mut crate::port::Cells, mut maxs: &mut crate::port::Cells) -> i32 {
+    // 3.8.3's spans, shortest first: a cell spanning N columns reads
+    // the columns as the cells spanning up to N-1 left them (`low`,
+    // `high`), and each column takes the largest of what the cells
+    // spanning N give it.
+    let mut span: i32 = 2;
+    let count: i32 = ta_cell_count(cells);
+    let low: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let high: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let weights: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let got: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut w: i32 = 0;
+    while w < n {
+        crate::port::cells_push(got, 0);
+        w += 1;
+    }
+    while span <= n {
+        crate::port::cells_drop(low, 0);
+        crate::port::cells_drop(high, 0);
+        w = 0;
+        while w < n {
+            crate::port::cells_push(low, crate::port::cells_at(mins, w));
+            crate::port::cells_push(high, crate::port::cells_at(maxs, w));
+            w += 1;
+        }
+        let mut c: i32 = 0;
+        while c < count {
+            if ta_cell_span(cells, c) == span {
+                let from: i32 = ta_cell_column(cells, c);
+                if (from >= 0) && ((from + span) <= n) {
+                    let gaps: i32 = spacing * (span - 1);
+                    let lo: i32 = ta_cell_min(ta_cell_mcw(cells, c), ta_cell_width(cells, c)) - gaps;
+                    let hi: i32 = ta_cell_max(ta_cell_mcw(cells, c), ta_cell_maxw(cells, c), ta_cell_width(cells, c)) - gaps;
+                    if lo > ta_reach(low, from, span, n) {
+                        ta_distribute(low, high, pcts, kinds, origin, from, span, n, lo, weights, got);
+                        let mut k: i32 = from;
+                        while k < (from + span) {
+                            if crate::port::cells_at(got, k) > crate::port::cells_at(mins, k) {
+                                crate::port::cells_set(mins, k, crate::port::cells_at(got, k));
+                            }
+                            k += 1;
+                        }
+                    }
+                    if hi > ta_reach(high, from, span, n) {
+                        ta_distribute(low, high, pcts, kinds, origin, from, span, n, hi, weights, got);
+                        let mut q: i32 = from;
+                        while q < (from + span) {
+                            if crate::port::cells_at(got, q) > crate::port::cells_at(maxs, q) {
+                                crate::port::cells_set(maxs, q, crate::port::cells_at(got, q));
+                            }
+                            q += 1;
+                        }
+                    }
+                }
+            }
+            c += 1;
+        }
+        w = 0;
+        while w < n {
+            let a: i32 = crate::port::cells_at(mins, w);
+            let b: i32 = crate::port::cells_at(maxs, w);
+            if a > b {
+                crate::port::cells_set(maxs, w, a);
+            }
+            w += 1;
+        }
+        span += 1;
+    }
+    return 0;
+}
+pub fn ta_origins(cells: &mut crate::port::Cells, n: i32, mut origin: &mut crate::port::Cells) -> i32 {
+    // 1 for a column some cell originates in (3.9.3.2's `columns that
+    // have originating cells`), else 0.
+    crate::port::cells_drop(origin, 0);
+    let mut i: i32 = 0;
+    while i < n {
+        crate::port::cells_push(origin, 0);
+        i += 1;
+    }
+    let m: i32 = ta_cell_count(cells);
+    let mut c: i32 = 0;
+    while c < m {
+        let from: i32 = ta_cell_column(cells, c);
+        if (from >= 0) && (from < n) {
+            crate::port::cells_set(origin, from, 1);
+        }
+        c += 1;
+    }
+    return 0;
+}
+pub(crate) fn ta_browser_columns(cols: &mut crate::port::Cells, cells: &mut crate::port::Cells, mut mins: &mut crate::port::Cells, mut maxs: &mut crate::port::Cells) -> i32 {
+    // D1442: css-tables-3 3.8.2 (cell measures). A cell whose `width` is
+    // a length is in a constrained column, and there its outer
+    // max-content width is `max(min-width, width, min-content width,
+    // min(max-width, width))` -- its width or its min-content width, not
+    // its content's longest line, which only an unconstrained column's
+    // cell contributes. `ta-columns` keeps CSS 2.1's reading for
+    // `ta-layout`; this re-takes the maxima the spec's way.
+    let n: i32 = ta_columns(cols, cells, mins, maxs);
+    let m: i32 = ta_cell_count(cells);
+    let mut i: i32 = 0;
+    while i < n {
+        let w: i32 = crate::port::cells_at(cols, i);
+        let mut floor: i32 = 0;
+        if w != ta_auto() {
+            floor = w;
+        }
+        crate::port::cells_set(maxs, i, floor);
+        i += 1;
+    }
+    let mut c: i32 = 0;
+    while c < m {
+        let from: i32 = ta_cell_column(cells, c);
+        let w: i32 = ta_cell_width(cells, c);
+        if (ta_cell_span(cells, c) <= 1) && ((from >= 0) && (from < n)) {
+            let mut hi: i32 = ta_cell_max(ta_cell_mcw(cells, c), ta_cell_maxw(cells, c), w);
+            if w != ta_auto() {
+                hi = ta_cell_min(ta_cell_mcw(cells, c), w);
+            }
+            if hi > crate::port::cells_at(maxs, from) {
+                crate::port::cells_set(maxs, from, hi);
+            }
+        }
+        c += 1;
+    }
+    i = 0;
+    while i < n {
+        if crate::port::cells_at(maxs, i) < crate::port::cells_at(mins, i) {
+            crate::port::cells_set(maxs, i, crate::port::cells_at(mins, i));
+        }
+        i += 1;
+    }
+    return n;
+}
+pub fn ta_browser(cols: &mut crate::port::Cells, cells: &mut crate::port::Cells, pcts: &mut crate::port::Cells, kinds: &mut crate::port::Cells, spacing: i32, want: i32, capmin: i32, cb: i32, mut out: &mut crate::port::Cells) -> i32 {
+    let mins: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let maxs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let origin: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let weights: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let n: i32 = ta_browser_columns(cols, cells, mins, maxs);
+    let gaps: i32 = spacing * (n + 1);
+    ta_origins(cells, n, origin);
+    ta_browser_spans(cells, spacing, n, pcts, kinds, origin, mins, maxs);
+    let used: i32 = ta_used(ta_sum(mins, n) + gaps, ta_sum(maxs, n) + gaps, want, capmin, cb);
+    let mut i: i32 = 0;
+    crate::port::cells_drop(out, 0);
+    while i < n {
+        crate::port::cells_push(out, crate::port::cells_at(mins, i));
+        i += 1;
+    }
+    ta_distribute(mins, maxs, pcts, kinds, origin, 0, n, n, used - gaps, weights, out);
     return used;
 }
 pub fn probe(mut cols: &mut crate::port::Cells, mut cells: &mut crate::port::Cells, mut mins: &mut crate::port::Cells, mut maxs: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {

@@ -193,26 +193,44 @@ pub fn ov_clamp_bits(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Ce
 pub(crate) fn ov_collapse_clip(boxes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, clipped: &mut crate::port::Cells, r#box: i32, flags: i32) -> i32 {
     // D1438 (css-tables-3 5.4.1): a cell spanning a collapsed column
     // (`clipped`, `tp-paint-inputs`) clips its content to its box along
-    // the table's inline axis -- x, or y in a vertical table.
+    // the table's inline axis -- x, or y in a vertical table. D1442: one
+    // listed as `-1 - box` spans a collapsed row and clips along the
+    // block axis -- y, or x in a vertical table.
     let mut i: i32 = 0;
     let n: i32 = crate::port::cells_len(clipped);
+    let mut out: i32 = flags;
+    let el: i32 = bx_at(boxes, r#box, bf_el());
+    let mut vertical: i32 = 0;
+    if el >= 0 {
+        if wm_vertical(ut_writing_mode(t, rows, el)) == 1 {
+            vertical = 1;
+        }
+    }
     while i < n {
-        if crate::port::cells_at(clipped, i) == r#box {
-            let el: i32 = bx_at(boxes, r#box, bf_el());
-            let mut axis: i32 = 1;
-            if el >= 0 {
-                if wm_vertical(ut_writing_mode(t, rows, el)) == 1 {
-                    axis = 2;
-                }
+        let entry: i32 = crate::port::cells_at(clipped, i);
+        let mut axis: i32 = 0;
+        if entry == r#box {
+            if vertical == 1 {
+                axis = 2;
+            } else {
+                axis = 1;
             }
-            if ((flags / axis) % 2) == 0 {
-                return flags + axis;
+        }
+        if entry == (-1 - r#box) {
+            if vertical == 1 {
+                axis = 1;
+            } else {
+                axis = 2;
             }
-            return flags;
+        }
+        if axis > 0 {
+            if ((out / axis) % 2) == 0 {
+                out += axis;
+            }
         }
         i += 1;
     }
-    return flags;
+    return out;
 }
 pub fn ov_build(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, placed: &mut crate::port::Cells, mut images: &mut crate::port::Cells, clipped: &mut crate::port::Cells) -> i32 {
     let n: i32 = bx_count(boxes);

@@ -65,9 +65,7 @@
    :expect "pass"}
   {:test "css/css-tables/visibility-collapse-colspan-003.html",
    :suite "css-tables",
-   :expect "fail",
-   :reason
-   "D1438: the collapsed column, its cells and the spanning cell's clip are right; the spanning cell's longer max-content (its nbsp tail) is spread onto the two width-specified columns too, so the first column is 3px wider than the reference's and the tail's first letter shows inside the cell. A pre-existing auto-layout distribution difference (css-tables-3 3.9: excess goes to auto columns first), not the collapse."}
+   :expect "pass"}
   {:test
    "css/css-tables/height-distribution/percentage-sizing-of-table-cell-007.html",
    :suite "css-tables",

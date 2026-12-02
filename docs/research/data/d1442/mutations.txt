@@ -1,0 +1,13 @@
+unmutated tree: rc=0; engine: 7 of 7 (100.0%)
+M1 a constrained column grows in rule 1 too
+M5 a cell over a collapsed row is not clipped
+M6 a part wholly in collapsed columns takes part
+  baked together (each targets its own row): M1+M5+M6 -- RED rc=1; failing: D1442 table: a spanning cell's excess goes to the auto column, not the width-specified ones | D1442 table: a cell spanning a collapsed row clips its content | D1442 table: a collapsed column's grid lines are one edge between its visible neighbours
+M3 the equal share ignores originating cells
+M7 a cell reads its own boundary, not the shared line
+  baked together (each targets its own row): M3+M7 -- RED rc=1; failing: D1442 table: an equal share goes only to columns with originating cells | D1442 table: a collapsed column's grid lines are one edge between its visible neighbours
+M2 no interpolation between guesses: straight to the excess
+M9 a width-specified cell's max-content is its content's line
+  baked together (each targets its own row): M2+M9 -- RED rc=1; failing: D1442 table: a spanning cell's min-content within the guesses is interpolated | D1442 table: a width-specified cell's max-content is its width
+M4 percent columns before constrained ones
+  baked together (each targets its own row): M4 -- RED rc=1; failing: D1442 table: past the guesses a constrained column grows before a percent one

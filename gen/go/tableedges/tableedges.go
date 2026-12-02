@@ -155,7 +155,7 @@ func TeMode(boxes *port.Cells, objects *port.Cells, t []byte, rows *port.Cells, 
 	return wm.WmHorizontalTb()
 }
 
-func TeEdgeRange(boxes *port.Cells, objects *port.Cells, from int32, to int32, t []byte, rows *port.Cells, lens *port.Cells, model *port.Cells, grid int32, axis int32, r int32, c int32, ltr int32, mode int32, out *port.Cells) int32 {
+func teEdgeRun(boxes *port.Cells, objects *port.Cells, from int32, to int32, t []byte, rows *port.Cells, lens *port.Cells, model *port.Cells, grid int32, axis int32, r int32, c int32, cend int32, ltr int32, mode int32, out *port.Cells) int32 {
 	objectsV := objects.V
 	var candidates *port.Cells = port.NewCells()
 	var sources *port.Cells = port.NewCells()
@@ -215,14 +215,18 @@ func TeEdgeRange(boxes *port.Cells, objects *port.Cells, from int32, to int32, t
 						}
 					}
 				} else if (r >= rr) && (r < (rr + rs)) {
-					if c == cc {
-						side = 3
-					}
-					if c == (cc + cs) {
-						side = 1
-					}
-					if (kind == display.ItTableCell()) && ((c > cc) && (c < (cc + cs))) {
-						covered = 1
+					if (cend == c) || (tabledata.TdShown(model, grid, cc, cs) == 1) {
+						if (cc >= c) && (cc <= cend) {
+							side = 3
+						}
+						if ((cc + cs) >= c) && ((cc + cs) <= cend) {
+							side = 1
+						}
+						if (kind == display.ItTableCell()) && ((cend > cc) && (c < (cc + cs))) {
+							if (cc < c) && ((cc + cs) > cend) {
+								covered = 1
+							}
+						}
 					}
 				}
 				if side >= 0 {
@@ -267,12 +271,16 @@ func TeEdgeRange(boxes *port.Cells, objects *port.Cells, from int32, to int32, t
 	}
 	port.CellsPush(out, axis)
 	port.CellsPush(out, r)
-	port.CellsPush(out, c)
+	port.CellsPush(out, cend)
 	port.CellsPush(out, width)
 	port.CellsPush(out, winningStyle)
 	port.CellsPush(out, box)
 	port.CellsPush(out, winningSide)
 	return 0
+}
+
+func TeEdgeRange(boxes *port.Cells, objects *port.Cells, from int32, to int32, t []byte, rows *port.Cells, lens *port.Cells, model *port.Cells, grid int32, axis int32, r int32, c int32, ltr int32, mode int32, out *port.Cells) int32 {
+	return teEdgeRun(boxes, objects, from, to, t, rows, lens, model, grid, axis, r, c, c, ltr, mode, out)
 }
 
 func TeEdge(boxes *port.Cells, objects *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, model *port.Cells, grid int32, axis int32, r int32, c int32, ltr int32, mode int32, out *port.Cells) int32 {
@@ -373,12 +381,93 @@ func TeIndex(boxes *port.Cells, objects *port.Cells, model *port.Cells, grid int
 	return 0
 }
 
+func teNone(axis int32, r int32, c int32, out *port.Cells) int32 {
+	port.CellsDrop(out, 0)
+	port.CellsPush(out, axis)
+	port.CellsPush(out, r)
+	port.CellsPush(out, c)
+	port.CellsPush(out, 0)
+	port.CellsPush(out, 0)
+	port.CellsPush(out, -1)
+	port.CellsPush(out, 0)
+	return 0
+}
+
+func teInsert(list *port.Cells, b int32) int32 {
+	// `b` into ascending `list`, once.
+	var n int32 = port.CellsLen(list)
+	var i int32 = 0
+	for (i < n) && (port.CellsAt(list, i) < b) {
+		i += 1
+	}
+	if i < n {
+		if port.CellsAt(list, i) == b {
+			return 0
+		}
+	}
+	port.CellsPush(list, b)
+	var j int32 = n
+	for j > i {
+		port.CellsSet(list, j, port.CellsAt(list, j-1))
+		j -= 1
+	}
+	port.CellsSet(list, i, b)
+	return 1
+}
+
+func teCollapsedEdge(boxes *port.Cells, ix *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, model *port.Cells, grid int32, axis int32, r int32, c int32, ltr int32, mode int32, run *port.Cells, out *port.Cells) int32 {
+	ixV := ix.V
+	// D1442: an edge of a table with collapsed columns. A row boundary
+	// across a collapsed column is no edge; a column boundary inside a
+	// run of collapsed columns is none either, and the run's last is
+	// resolved from every part incident to any of them (`te-edge-run`),
+	// in source order.
+	var nr int32 = tabledata.TdAt(model, grid, tabledata.TdNrows())
+	var nc int32 = tabledata.TdAt(model, grid, tabledata.TdNcols())
+	if axis == 0 {
+		if tabledata.TdColVisible(model, grid, c) == 0 {
+			return teNone(axis, r, c, out)
+		}
+		var key int32 = TeKey(nr, nc, axis, r, c)
+		var lo int32 = tableindex.TiLo(ix, key)
+		var hi int32 = tableindex.TiHi(ix, key)
+		return TeEdgeRange(boxes, ix, lo, hi, t, rows, lens, model, grid, axis, r, c, ltr, mode, out)
+	}
+	if tabledata.TdLine(model, grid, c) != c {
+		return teNone(axis, r, c, out)
+	}
+	var a int32 = c
+	for (a > 0) && (tabledata.TdColVisible(model, grid, a-1) == 0) {
+		a -= 1
+	}
+	if a == c {
+		var key2 int32 = TeKey(nr, nc, axis, r, c)
+		var lo2 int32 = tableindex.TiLo(ix, key2)
+		var hi2 int32 = tableindex.TiHi(ix, key2)
+		return TeEdgeRange(boxes, ix, lo2, hi2, t, rows, lens, model, grid, axis, r, c, ltr, mode, out)
+	}
+	port.CellsDrop(run, 0)
+	var k int32 = a
+	for k <= c {
+		var key int32 = TeKey(nr, nc, axis, r, k)
+		var at int32 = tableindex.TiLo(ix, key)
+		var end int32 = tableindex.TiHi(ix, key)
+		for at < end {
+			teInsert(run, ixV[at])
+			at += 1
+		}
+		k += 1
+	}
+	return teEdgeRun(boxes, run, 0, port.CellsLen(run), t, rows, lens, model, grid, axis, r, a, c, ltr, mode, out)
+}
+
 func TeBuildObjects(boxes *port.Cells, objects *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, grid int32, ltr int32, mode int32, model *port.Cells) int32 {
 	var nr int32 = tabledata.TdAt(model, grid, tabledata.TdNrows())
 	var nc int32 = tabledata.TdAt(model, grid, tabledata.TdNcols())
 	var edge *port.Cells = port.NewCells()
 	var all *port.Cells = port.NewCells()
 	var ix *port.Cells = port.NewCells()
+	var run *port.Cells = port.NewCells()
 	var axis int32 = 0
 	TeIndex(boxes, objects, model, grid, ix)
 	for axis < 2 {
@@ -393,10 +482,14 @@ func TeBuildObjects(boxes *port.Cells, objects *port.Cells, t []byte, rows *port
 		for r < rend {
 			var c int32 = 0
 			for c < cend {
-				var key int32 = TeKey(nr, nc, axis, r, c)
-				var lo int32 = tableindex.TiLo(ix, key)
-				var hi int32 = tableindex.TiHi(ix, key)
-				TeEdgeRange(boxes, ix, lo, hi, t, rows, lens, model, grid, axis, r, c, ltr, mode, edge)
+				if tabledata.TdAt(model, grid, tabledata.TdVcollapse()) == 0 {
+					var key int32 = TeKey(nr, nc, axis, r, c)
+					var lo int32 = tableindex.TiLo(ix, key)
+					var hi int32 = tableindex.TiHi(ix, key)
+					TeEdgeRange(boxes, ix, lo, hi, t, rows, lens, model, grid, axis, r, c, ltr, mode, edge)
+				} else {
+					teCollapsedEdge(boxes, ix, t, rows, lens, model, grid, axis, r, c, ltr, mode, run, edge)
+				}
 				var q int32 = 0
 				for q < 7 {
 					port.CellsPush(all, port.CellsAt(edge, q))

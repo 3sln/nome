@@ -11,7 +11,7 @@
            [nome.tableedges :refer [te-build-objects te-grid-index te-object-list te-mode]]
            [nome.tabledata :refer [td-at td-base td-grid td-row td-col td-rs td-cs
                                    td-group td-collapse td-sx td-sy td-fixed td-nrows td-ncols
-                                   td-rows td-cols td-want td-pct td-wrapper td-edges td-nedges
+                                   td-rows td-cols td-want td-pct td-wrapper td-edges td-nedges td-line
                                    td-vcollapse td-col-visible]]
            [nome.tableborder :refer [bc-half-start bc-half-end]]
            [nome.tableauto :refer [ta-browser ta-auto]]
@@ -43,14 +43,17 @@
   (let [^I32 start (td-at model grid (td-edges)) ^I32 end (+ start (td-at model grid (td-nedges)))
         ^I32 r (td-at model b (td-row)) ^I32 c (td-at model b (td-col))
         ^I32 re (+ r (td-at model b (td-rs))) ^I32 ce (+ c (td-at model b (td-cs)))
+        ^I32 cl (td-line model grid c) ^I32 cel (td-line model grid ce)
         ^:mut ^I32 at start ^:mut ^I32 w 0]
     (while (< at end)
       (do (let [^I32 axis (cells-at model at) ^I32 er (cells-at model (+ at 1))
                 ^I32 ec (cells-at model (+ at 2)) ^:mut ^I32 take 0]
             (if (and (== axis 0) (and (>= ec c) (< ec ce)))
               (if (or (and (== side 0) (== er r)) (and (== side 2) (== er re))) (set take 1)))
+            (comment "D1442: a column boundary beside collapsed columns is the")
+            (comment "line they share (`td-line`).")
             (if (and (== axis 1) (and (>= er r) (< er re)))
-              (if (or (and (== side 3) (== ec c)) (and (== side 1) (== ec ce))) (set take 1)))
+              (if (or (and (== side 3) (== ec cl)) (and (== side 1) (== ec cel))) (set take 1)))
             (if (and (== b grid) (== axis 1))
               (if (!= er 0) (set take 0)))
             (if (== take 1)

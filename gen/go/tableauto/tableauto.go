@@ -444,135 +444,54 @@ func taBrowserShare(weights *port.Cells, from int32, span int32, amount int32, o
 	return 0
 }
 
-func taBrowserSpans(cells *port.Cells, spacing int32, n int32, mins *port.Cells, maxs *port.Cells) int32 {
-	minsV := mins.V
+func TaExcessWeights(maxs *port.Cells, pcts *port.Cells, kinds *port.Cells, origin *port.Cells, from int32, span int32, n int32, weights *port.Cells) int32 {
 	maxsV := maxs.V
-	var span int32 = 2
-	var count int32 = TaCellCount(cells)
-	for span <= n {
-		var c int32 = 0
-		for c < count {
-			if TaCellSpan(cells, c) == span {
-				var from int32 = TaCellColumn(cells, c)
-				if (from >= 0) && ((from + span) <= n) {
-					var gaps int32 = spacing * (span - 1)
-					var lo int32 = TaCellMin(TaCellMcw(cells, c), TaCellWidth(cells, c)) - gaps
-					var hi int32 = TaCellMax(TaCellMcw(cells, c), TaCellMaxw(cells, c), TaCellWidth(cells, c)) - gaps
-					var low int32 = taReach(mins, from, span, n)
-					var high int32 = taReach(maxs, from, span, n)
-					if lo > low {
-						taBrowserShare(maxs, from, span, lo-low, mins)
-					}
-					if hi > high {
-						var weights *port.Cells = port.NewCells()
-						var w int32 = 0
-						for w < n {
-							port.CellsPush(weights, maxsV[w])
-							w += 1
-						}
-						taBrowserShare(weights, from, span, hi-high, maxs)
-					}
-					var k int32 = from
-					for k < (from + span) {
-						var a int32 = minsV[k]
-						var b int32 = maxsV[k]
-						if a > b {
-							maxsV[k] = a
-						}
-						k += 1
-					}
-				}
-			}
-			c += 1
-		}
-		span += 1
-	}
-	return 0
-}
-
-func TaBrowser(cols *port.Cells, cells *port.Cells, pcts *port.Cells, kinds *port.Cells, spacing int32, want int32, capmin int32, cb int32, out *port.Cells) int32 {
 	pctsV := pcts.V
 	kindsV := kinds.V
-	var mins *port.Cells = port.NewCells()
-	var maxs *port.Cells = port.NewCells()
-	var n int32 = TaColumns(cols, cells, mins, maxs)
-	var gaps int32 = spacing * (n + 1)
-	taBrowserSpans(cells, spacing, n, mins, maxs)
-	var used int32 = TaUsed(taSum(mins, n)+gaps, taSum(maxs, n)+gaps, want, capmin, cb)
-	var room int32 = used - gaps
-	var low *port.Cells = port.NewCells()
-	var high *port.Cells = port.NewCells()
-	var i int32 = 0
-	var stage int32 = 1
-	port.CellsDrop(out, 0)
-	for i < n {
-		port.CellsPush(low, port.CellsAt(mins, i))
-		port.CellsPush(out, port.CellsAt(mins, i))
-		i += 1
-	}
-	for stage <= 3 {
-		port.CellsDrop(high, 0)
-		i = 0
-		for i < n {
-			var pct int32 = pctsV[i]
-			var v int32 = port.CellsAt(mins, i)
-			if pct > 0 {
-				v = lu.LuMax(v, lu.LuScale(room, pct, 6400))
-			} else if (stage == 3) || ((stage == 2) && (kindsV[i] == 1)) {
-				v = port.CellsAt(maxs, i)
-			}
-			port.CellsPush(high, v)
-			i += 1
-		}
-		var lo int32 = taSum(low, n)
-		var hi int32 = taSum(high, n)
-		if (room >= lo) && (room <= hi) {
-			var j int32 = 0
-			var cumulative int32 = 0
-			var given int32 = 0
-			for j < n {
-				cumulative += port.CellsAt(high, j) - port.CellsAt(low, j)
-				var target int32 = lu.LuScale(room-lo, cumulative, hi-lo)
-				port.CellsSet(out, j, port.CellsAt(low, j)+(target-given))
-				given = target
-				j += 1
-			}
-			return used
-		}
-		i = 0
-		for i < n {
-			port.CellsSet(low, i, port.CellsAt(high, i))
-			i += 1
-		}
-		stage += 1
-	}
-	var weights *port.Cells = port.NewCells()
+	originV := origin.V
+	// css-tables-3 3.9.3.2: the first rule that admits a column among
+	// `from` to `from + span` decides who grows -- weights indexed by
+	// column, nought outside the range and for a column the rule does
+	// not admit (`ta-browser-share` shares equally when all are nought).
+	// 0 unconstrained, 0%, with an originating cell, by max-content;
+	// 1 the same with zero max-content, equally; 2 constrained, 0%, by
+	// max-content; 3 percent columns by percentage; 4 every column with
+	// an originating cell, equally; 5 every column, equally. Returns
+	// the rule.
+	var end int32 = from + span
 	var rule int32 = 0
 	var found int32 = 0
-	for (rule < 5) && (found == 0) {
+	var i int32 = 0
+	for (rule < 6) && (found == 0) {
 		port.CellsDrop(weights, 0)
 		i = 0
 		for i < n {
 			var pct int32 = pctsV[i]
 			var kind int32 = kindsV[i]
-			var maxc int32 = port.CellsAt(maxs, i)
+			var maxc int32 = maxsV[i]
+			var org int32 = originV[i]
 			var weight int32 = 0
-			if (pct == 0) && (kind == 0) {
-				if rule == 0 {
+			if (i >= from) && (i < end) {
+				if (pct == 0) && ((kind == 0) && (org == 1)) {
+					if rule == 0 {
+						weight = maxc
+					}
+					if rule == 1 {
+						weight = 1
+					}
+				}
+				if (rule == 2) && ((pct == 0) && (kind == 1)) {
 					weight = maxc
 				}
-				if rule == 1 {
+				if rule == 3 {
+					weight = pct
+				}
+				if (rule == 4) && (org == 1) {
 					weight = 1
 				}
-			}
-			if (rule == 2) && ((pct == 0) && (kind == 1)) {
-				weight = maxc
-			}
-			if rule == 3 {
-				weight = pct
-			}
-			if rule == 4 {
-				weight = 1
+				if rule == 5 {
+					weight = 1
+				}
 			}
 			if weight > 0 {
 				found = 1
@@ -582,12 +501,248 @@ func TaBrowser(cols *port.Cells, cells *port.Cells, pcts *port.Cells, kinds *por
 		}
 		rule += 1
 	}
-	i = 0
-	for i < n {
-		port.CellsSet(out, i, port.CellsAt(high, i))
+	return rule - 1
+}
+
+func taGuess(mins *port.Cells, maxs *port.Cells, pcts *port.Cells, kinds *port.Cells, i int32, stage int32, width int32) int32 {
+	minsV := mins.V
+	maxsV := maxs.V
+	pctsV := pcts.V
+	kindsV := kinds.V
+	// Column `i` in 3.9.3's sizing-guess `stage`: 0 min-content, 1
+	// min-content-percentage, 2 min-content-specified, 3 max-content;
+	// a percent column is its percentage of `width` from 1 on, never
+	// below its min-content width.
+	var lo int32 = minsV[i]
+	var pct int32 = pctsV[i]
+	if stage == 0 {
+		return lo
+	}
+	if pct > 0 {
+		return lu.LuMax(lo, lu.LuScale(width, pct, 6400))
+	}
+	if stage == 3 {
+		return maxsV[i]
+	}
+	if (stage == 2) && (kindsV[i] == 1) {
+		return maxsV[i]
+	}
+	return lo
+}
+
+func TaDistribute(mins *port.Cells, maxs *port.Cells, pcts *port.Cells, kinds *port.Cells, origin *port.Cells, from int32, span int32, n int32, width int32, weights *port.Cells, out *port.Cells) int32 {
+	minsV := mins.V
+	outV := out.V
+	// `width` given to the columns `from` to `from + span` (3.9.3):
+	// into `out` at those columns. At most the min-content guess, each
+	// keeps its min-content width; at most the max-content guess, the
+	// linear combination of the two consecutive guesses that bound it;
+	// past it, the max-content guess and 3.9.3.2's excess. Returns the
+	// guess that bounded it (0-3) or 4 for the excess.
+	var end int32 = from + span
+	var lo int32 = 0
+	var i int32 = from
+	var stage int32 = 1
+	for i < end {
+		outV[i] = minsV[i]
+		lo += minsV[i]
 		i += 1
 	}
-	taBrowserShare(weights, 0, n, room-taSum(high, n), out)
+	if width <= lo {
+		return 0
+	}
+	for stage <= 3 {
+		var hi int32 = 0
+		var j int32 = from
+		for j < end {
+			hi += taGuess(mins, maxs, pcts, kinds, j, stage, width)
+			j += 1
+		}
+		if width <= hi {
+			var k int32 = from
+			var cumulative int32 = 0
+			var given int32 = 0
+			for k < end {
+				var was int32 = taGuess(mins, maxs, pcts, kinds, k, stage-1, width)
+				var now int32 = taGuess(mins, maxs, pcts, kinds, k, stage, width)
+				cumulative += now - was
+				var target int32 = lu.LuScale(width-lo, cumulative, hi-lo)
+				outV[k] = (was + (target - given))
+				given = target
+				k += 1
+			}
+			return stage
+		}
+		lo = hi
+		stage += 1
+	}
+	i = from
+	for i < end {
+		outV[i] = taGuess(mins, maxs, pcts, kinds, i, 3, width)
+		i += 1
+	}
+	TaExcessWeights(maxs, pcts, kinds, origin, from, span, n, weights)
+	taBrowserShare(weights, from, span, width-lo, out)
+	return 4
+}
+
+func taBrowserSpans(cells *port.Cells, spacing int32, n int32, pcts *port.Cells, kinds *port.Cells, origin *port.Cells, mins *port.Cells, maxs *port.Cells) int32 {
+	minsV := mins.V
+	maxsV := maxs.V
+	// 3.8.3's spans, shortest first: a cell spanning N columns reads
+	// the columns as the cells spanning up to N-1 left them (`low`,
+	// `high`), and each column takes the largest of what the cells
+	// spanning N give it.
+	var span int32 = 2
+	var count int32 = TaCellCount(cells)
+	var low *port.Cells = port.NewCells()
+	var high *port.Cells = port.NewCells()
+	var weights *port.Cells = port.NewCells()
+	var got *port.Cells = port.NewCells()
+	var w int32 = 0
+	for w < n {
+		port.CellsPush(got, 0)
+		w += 1
+	}
+	for span <= n {
+		port.CellsDrop(low, 0)
+		port.CellsDrop(high, 0)
+		w = 0
+		for w < n {
+			port.CellsPush(low, minsV[w])
+			port.CellsPush(high, maxsV[w])
+			w += 1
+		}
+		var c int32 = 0
+		for c < count {
+			if TaCellSpan(cells, c) == span {
+				var from int32 = TaCellColumn(cells, c)
+				if (from >= 0) && ((from + span) <= n) {
+					var gaps int32 = spacing * (span - 1)
+					var lo int32 = TaCellMin(TaCellMcw(cells, c), TaCellWidth(cells, c)) - gaps
+					var hi int32 = TaCellMax(TaCellMcw(cells, c), TaCellMaxw(cells, c), TaCellWidth(cells, c)) - gaps
+					if lo > taReach(low, from, span, n) {
+						TaDistribute(low, high, pcts, kinds, origin, from, span, n, lo, weights, got)
+						var k int32 = from
+						for k < (from + span) {
+							if port.CellsAt(got, k) > minsV[k] {
+								minsV[k] = port.CellsAt(got, k)
+							}
+							k += 1
+						}
+					}
+					if hi > taReach(high, from, span, n) {
+						TaDistribute(low, high, pcts, kinds, origin, from, span, n, hi, weights, got)
+						var q int32 = from
+						for q < (from + span) {
+							if port.CellsAt(got, q) > maxsV[q] {
+								maxsV[q] = port.CellsAt(got, q)
+							}
+							q += 1
+						}
+					}
+				}
+			}
+			c += 1
+		}
+		w = 0
+		for w < n {
+			var a int32 = minsV[w]
+			var b int32 = maxsV[w]
+			if a > b {
+				maxsV[w] = a
+			}
+			w += 1
+		}
+		span += 1
+	}
+	return 0
+}
+
+func TaOrigins(cells *port.Cells, n int32, origin *port.Cells) int32 {
+	// 1 for a column some cell originates in (3.9.3.2's `columns that
+	// have originating cells`), else 0.
+	port.CellsDrop(origin, 0)
+	var i int32 = 0
+	for i < n {
+		port.CellsPush(origin, 0)
+		i += 1
+	}
+	var m int32 = TaCellCount(cells)
+	var c int32 = 0
+	for c < m {
+		var from int32 = TaCellColumn(cells, c)
+		if (from >= 0) && (from < n) {
+			port.CellsSet(origin, from, 1)
+		}
+		c += 1
+	}
+	return 0
+}
+
+func taBrowserColumns(cols *port.Cells, cells *port.Cells, mins *port.Cells, maxs *port.Cells) int32 {
+	colsV := cols.V
+	// D1442: css-tables-3 3.8.2 (cell measures). A cell whose `width` is
+	// a length is in a constrained column, and there its outer
+	// max-content width is `max(min-width, width, min-content width,
+	// min(max-width, width))` -- its width or its min-content width, not
+	// its content's longest line, which only an unconstrained column's
+	// cell contributes. `ta-columns` keeps CSS 2.1's reading for
+	// `ta-layout`; this re-takes the maxima the spec's way.
+	var n int32 = TaColumns(cols, cells, mins, maxs)
+	var m int32 = TaCellCount(cells)
+	var i int32 = 0
+	for i < n {
+		var w int32 = colsV[i]
+		var floor int32 = 0
+		if w != TaAuto() {
+			floor = w
+		}
+		port.CellsSet(maxs, i, floor)
+		i += 1
+	}
+	var c int32 = 0
+	for c < m {
+		var from int32 = TaCellColumn(cells, c)
+		var w int32 = TaCellWidth(cells, c)
+		if (TaCellSpan(cells, c) <= 1) && ((from >= 0) && (from < n)) {
+			var hi int32 = TaCellMax(TaCellMcw(cells, c), TaCellMaxw(cells, c), w)
+			if w != TaAuto() {
+				hi = TaCellMin(TaCellMcw(cells, c), w)
+			}
+			if hi > port.CellsAt(maxs, from) {
+				port.CellsSet(maxs, from, hi)
+			}
+		}
+		c += 1
+	}
+	i = 0
+	for i < n {
+		if port.CellsAt(maxs, i) < port.CellsAt(mins, i) {
+			port.CellsSet(maxs, i, port.CellsAt(mins, i))
+		}
+		i += 1
+	}
+	return n
+}
+
+func TaBrowser(cols *port.Cells, cells *port.Cells, pcts *port.Cells, kinds *port.Cells, spacing int32, want int32, capmin int32, cb int32, out *port.Cells) int32 {
+	var mins *port.Cells = port.NewCells()
+	var maxs *port.Cells = port.NewCells()
+	var origin *port.Cells = port.NewCells()
+	var weights *port.Cells = port.NewCells()
+	var n int32 = taBrowserColumns(cols, cells, mins, maxs)
+	var gaps int32 = spacing * (n + 1)
+	TaOrigins(cells, n, origin)
+	taBrowserSpans(cells, spacing, n, pcts, kinds, origin, mins, maxs)
+	var used int32 = TaUsed(taSum(mins, n)+gaps, taSum(maxs, n)+gaps, want, capmin, cb)
+	var i int32 = 0
+	port.CellsDrop(out, 0)
+	for i < n {
+		port.CellsPush(out, port.CellsAt(mins, i))
+		i += 1
+	}
+	TaDistribute(mins, maxs, pcts, kinds, origin, 0, n, n, used-gaps, weights, out)
 	return used
 }
 

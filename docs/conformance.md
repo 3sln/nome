@@ -207,7 +207,7 @@ with one stated substitution, used only as evidence.
 Evidence (mutations, gate logs and the four-host inventory) is under
 `docs/research/data/d1207/` to `d1212/`.
 
-## Rates (B18, as of D1434; macOS Poppler 26.08.0)
+## Rates (B18, as of D1442; macOS Poppler 26.08.0)
 
 Rates count executed tests, and skips are counted separately. This is a
 selected subset, not a rate over an entire upstream suite. D1205 vendored 26
@@ -225,7 +225,7 @@ show its gaps.
 | css-gcpm | 0 / 0 | N/A | suite: 20 upstream manual tests excluded |
 | css-fonts | 1 / 1 | 100% | 2 |
 | css-text | 16 / 17 | 94.1% | 0 |
-| css-tables | 3 / 3 | 100% | 0 |
+| css-tables | 4 / 4 | 100% | 0 |
 | css-flexbox | 0 / 1 | 0% | 0 |
 | css-grid | 2 / 2 | 100% | 0 |
 | css-backgrounds | 1 / 2 | 50% | 0 |
@@ -239,7 +239,7 @@ show its gaps.
 | css-overflow | 84 / 85 | 98.8% | 0 |
 | css-contain | 38 / 61 | 62.3% | 0 |
 | css-will-change | 26 / 38 | 68.4% | 0 |
-| **Total** | **231 / 294** | **78.6%** | **2 cases + 1 suite** |
+| **Total** | **232 / 295** | **78.6%** | **2 cases + 1 suite** |
 
 D1428 added 33 `css/css-overflow/line-clamp` cases and their 18 references
 from the same pin, chosen from a Go-only pre-run of the 120 static
@@ -275,6 +275,11 @@ height scroll container in an auto-height cell is 0px, css-tables-3 3.10.2;
 it failed before) and css-writing-modes' table-progression-vrl-002 (a
 vertical-rl table's column order; it passed before and guards the orthogonal
 table and the table's direction on its columns).
+
+D1438 vendored css-tables' visibility-collapse-colspan-003 as a documented
+failure; D1442 makes it pass: a spanning cell's excess width now goes to the
+auto column it spans before the width-specified ones (css-tables-3 3.8.3's
+EDITORIAL note, 3.9.3.2).
 
 D1436 added 61 `css/css-contain` and 38 `css/css-will-change` cases (and 49
 references and support files) from the same pin: every static match reftest

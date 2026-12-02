@@ -576,9 +576,46 @@ pub(crate) fn tp_page_edges(model: &mut crate::port::Cells, xs: &mut crate::port
     }
     return count;
 }
+pub(crate) fn tp_row_clip(boxes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, model: &mut crate::port::Cells, grid: i32, cell: i32) -> i32 {
+    // D1442 (css-tables-3 5.4.1): 1 when `cell` spans a collapsed row
+    // and a visible one -- `visibility: collapse` on the row element,
+    // which is what `bl-table` removes (B24) -- so its content is
+    // clipped to its box along the table's block axis.
+    let rs: i32 = td_at(model, cell, td_rs());
+    if rs < 2 {
+        return 0;
+    }
+    let r0: i32 = td_at(model, cell, td_row());
+    let rp: i32 = td_at(model, grid, td_rows());
+    let nr: i32 = td_at(model, grid, td_nrows());
+    let mut r: i32 = r0;
+    let mut hidden: i32 = 0;
+    let mut shown: i32 = 0;
+    while (r < (r0 + rs)) && (r < nr) {
+        let el: i32 = bx_at(boxes, crate::port::cells_at(model, rp + r), bf_el());
+        let mut gone: i32 = 0;
+        if el >= 0 {
+            if ut_word(t, rows, el, us_visibility(), kwt_visibility()) == 1 {
+                gone = 1;
+            }
+        }
+        if gone == 1 {
+            hidden = 1;
+        } else {
+            shown = 1;
+        }
+        r += 1;
+    }
+    if (hidden == 1) && (shown == 1) {
+        return 1;
+    }
+    return 0;
+}
 pub fn tp_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, imgs: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, mut steps: &mut crate::port::Cells, mut colours: &mut crate::port::Cells, mut borders: &mut crate::port::Cells, mut tags: &mut crate::port::Cells, mut lattice: &mut crate::port::Cells, mut clipped: &mut crate::port::Cells) -> i32 {
     // D1438: `clipped` gets each cell that spans a collapsed column and
-    // a visible one (css-tables-3 5.4.1), whose content `ov-build` clips.
+    // a visible one (css-tables-3 5.4.1), whose content `ov-build` clips;
+    // D1442: and, as `-1 - cell`, each spanning a collapsed row and a
+    // visible one, clipped along the block axis.
     let n: i32 = bx_count(boxes);
     let mut b: i32 = 0;
     let mut has: i32 = 0;
@@ -627,6 +664,11 @@ pub fn tp_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
                 let shown: i32 = td_visible_span(model, b);
                 if (shown > 0) && (shown < td_at(model, b, td_cs())) {
                     crate::port::cells_push(clipped, b);
+                }
+            }
+            if kind == it_table_cell() {
+                if tp_row_clip(boxes, t, rows, model, grid, b) == 1 {
+                    crate::port::cells_push(clipped, -1 - b);
                 }
             }
             if kind == it_table_cell() {

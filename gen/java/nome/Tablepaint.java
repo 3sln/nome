@@ -559,9 +559,46 @@ public final class Tablepaint {
         }
         return count;
     }
+    public static int tpRowClip(nome.Port.Cells boxes, byte[] t, nome.Port.Cells rows, nome.Port.Cells model, int grid, int cell) {
+        // D1442 (css-tables-3 5.4.1): 1 when `cell` spans a collapsed row
+        // and a visible one -- `visibility: collapse` on the row element,
+        // which is what `bl-table` removes (B24) -- so its content is
+        // clipped to its box along the table's block axis.
+        int rs = Tabledata.tdAt(model, cell, Tabledata.tdRs());
+        if (rs < 2) {
+            return 0;
+        }
+        int r0 = Tabledata.tdAt(model, cell, Tabledata.tdRow());
+        int rp = Tabledata.tdAt(model, grid, Tabledata.tdRows());
+        int nr = Tabledata.tdAt(model, grid, Tabledata.tdNrows());
+        int r = r0;
+        int hidden = 0;
+        int shown = 0;
+        while ((r < (r0 + rs)) && (r < nr)) {
+            int el = Boxtree.bxAt(boxes, nome.Port.cellsAt(model, rp + r), Boxtree.bfEl());
+            int gone = 0;
+            if (el >= 0) {
+                if (Usedtext.utWord(t, rows, el, Usedtext.usVisibility(), Kwtable.kwtVisibility()) == 1) {
+                    gone = 1;
+                }
+            }
+            if (gone == 1) {
+                hidden = 1;
+            } else {
+                shown = 1;
+            }
+            r += 1;
+        }
+        if ((hidden == 1) && (shown == 1)) {
+            return 1;
+        }
+        return 0;
+    }
     public static int tpPaintInputs(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells imgs, int root, int vw, int vh, nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells tags, nome.Port.Cells lattice, nome.Port.Cells clipped) {
         // D1438: `clipped` gets each cell that spans a collapsed column and
-        // a visible one (css-tables-3 5.4.1), whose content `ov-build` clips.
+        // a visible one (css-tables-3 5.4.1), whose content `ov-build` clips;
+        // D1442: and, as `-1 - cell`, each spanning a collapsed row and a
+        // visible one, clipped along the block axis.
         int n = Boxtree.bxCount(boxes);
         int b = 0;
         int has = 0;
@@ -610,6 +647,11 @@ public final class Tablepaint {
                     int shown = Tabledata.tdVisibleSpan(model, b);
                     if ((shown > 0) && (shown < Tabledata.tdAt(model, b, Tabledata.tdCs()))) {
                         nome.Port.cellsPush(clipped, b);
+                    }
+                }
+                if (kind == Display.itTableCell()) {
+                    if (tpRowClip(boxes, t, rows, model, grid, b) == 1) {
+                        nome.Port.cellsPush(clipped, -1 - b);
                     }
                 }
                 if (kind == Display.itTableCell()) {

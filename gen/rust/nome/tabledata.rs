@@ -149,6 +149,32 @@ pub fn td_visible_span(model: &mut crate::port::Cells, cell: i32) -> i32 {
     }
     return n;
 }
+pub fn td_shown(model: &mut crate::port::Cells, grid: i32, c: i32, cs: i32) -> i32 {
+    // D1442: 1 when any of the columns `c` to `c + cs` is visible.
+    let mut j: i32 = 0;
+    while j < cs {
+        if td_col_visible(model, grid, c + j) == 1 {
+            return 1;
+        }
+        j += 1;
+    }
+    return 0;
+}
+pub fn td_line(model: &mut crate::port::Cells, grid: i32, c: i32) -> i32 {
+    // D1442: the column boundary `c` is the same line as once collapsed
+    // columns leave -- the first boundary at or after it with a visible
+    // column after it, or the table's end -- where the collapsing border
+    // model resolves and paints the one edge they share.
+    if td_at(model, grid, td_vcollapse()) == 0 {
+        return c;
+    }
+    let nc: i32 = td_at(model, grid, td_ncols());
+    let mut b: i32 = c;
+    while (b < nc) && (td_col_visible(model, grid, b) == 0) {
+        b += 1;
+    }
+    return b;
+}
 pub fn td_new(mut model: &mut crate::port::Cells, r#box: i32, grid: i32) -> i32 {
     let p: i32 = crate::port::cells_len(model);
     let mut i: i32 = 0;

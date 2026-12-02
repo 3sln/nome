@@ -141,7 +141,7 @@ pub fn te_mode(boxes: &mut crate::port::Cells, objects: &mut crate::port::Cells,
     }
     return wm_horizontal_tb();
 }
-pub fn te_edge_range(boxes: &mut crate::port::Cells, objects: &mut crate::port::Cells, from: i32, to: i32, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, model: &mut crate::port::Cells, grid: i32, axis: i32, r: i32, c: i32, ltr: i32, mode: i32, mut out: &mut crate::port::Cells) -> i32 {
+pub(crate) fn te_edge_run(boxes: &mut crate::port::Cells, objects: &mut crate::port::Cells, from: i32, to: i32, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, model: &mut crate::port::Cells, grid: i32, axis: i32, r: i32, c: i32, cend: i32, ltr: i32, mode: i32, mut out: &mut crate::port::Cells) -> i32 {
     let candidates: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let sources: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let nr: i32 = td_at(model, grid, td_nrows());
@@ -200,14 +200,18 @@ pub fn te_edge_range(boxes: &mut crate::port::Cells, objects: &mut crate::port::
                         }
                     }
                 } else if (r >= rr) && (r < (rr + rs)) {
-                    if c == cc {
-                        side = 3;
-                    }
-                    if c == (cc + cs) {
-                        side = 1;
-                    }
-                    if (kind == it_table_cell()) && ((c > cc) && (c < (cc + cs))) {
-                        covered = 1;
+                    if (cend == c) || (td_shown(model, grid, cc, cs) == 1) {
+                        if (cc >= c) && (cc <= cend) {
+                            side = 3;
+                        }
+                        if ((cc + cs) >= c) && ((cc + cs) <= cend) {
+                            side = 1;
+                        }
+                        if (kind == it_table_cell()) && ((cend > cc) && (c < (cc + cs))) {
+                            if (cc < c) && ((cc + cs) > cend) {
+                                covered = 1;
+                            }
+                        }
                     }
                 }
                 if side >= 0 {
@@ -252,12 +256,15 @@ pub fn te_edge_range(boxes: &mut crate::port::Cells, objects: &mut crate::port::
     }
     crate::port::cells_push(out, axis);
     crate::port::cells_push(out, r);
-    crate::port::cells_push(out, c);
+    crate::port::cells_push(out, cend);
     crate::port::cells_push(out, width);
     crate::port::cells_push(out, winning_style);
     crate::port::cells_push(out, r#box);
     crate::port::cells_push(out, winning_side);
     return 0;
+}
+pub fn te_edge_range(boxes: &mut crate::port::Cells, objects: &mut crate::port::Cells, from: i32, to: i32, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, model: &mut crate::port::Cells, grid: i32, axis: i32, r: i32, c: i32, ltr: i32, mode: i32, mut out: &mut crate::port::Cells) -> i32 {
+    return te_edge_run(boxes, objects, from, to, t, rows, lens, model, grid, axis, r, c, c, ltr, mode, out);
 }
 pub fn te_edge(boxes: &mut crate::port::Cells, objects: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, model: &mut crate::port::Cells, grid: i32, axis: i32, r: i32, c: i32, ltr: i32, mode: i32, mut out: &mut crate::port::Cells) -> i32 {
     let n: i32 = crate::port::cells_len(objects);
@@ -351,12 +358,89 @@ pub fn te_index(boxes: &mut crate::port::Cells, objects: &mut crate::port::Cells
     }
     return 0;
 }
+pub(crate) fn te_none(axis: i32, r: i32, c: i32, mut out: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_drop(out, 0);
+    crate::port::cells_push(out, axis);
+    crate::port::cells_push(out, r);
+    crate::port::cells_push(out, c);
+    crate::port::cells_push(out, 0);
+    crate::port::cells_push(out, 0);
+    crate::port::cells_push(out, -1);
+    crate::port::cells_push(out, 0);
+    return 0;
+}
+pub(crate) fn te_insert(mut list: &mut crate::port::Cells, b: i32) -> i32 {
+    // `b` into ascending `list`, once.
+    let n: i32 = crate::port::cells_len(list);
+    let mut i: i32 = 0;
+    while (i < n) && (crate::port::cells_at(list, i) < b) {
+        i += 1;
+    }
+    if i < n {
+        if crate::port::cells_at(list, i) == b {
+            return 0;
+        }
+    }
+    crate::port::cells_push(list, b);
+    let mut j: i32 = n;
+    while j > i {
+        crate::port::cells_set(list, j, crate::port::cells_at(list, j - 1));
+        j -= 1;
+    }
+    crate::port::cells_set(list, i, b);
+    return 1;
+}
+pub(crate) fn te_collapsed_edge(boxes: &mut crate::port::Cells, ix: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, model: &mut crate::port::Cells, grid: i32, axis: i32, r: i32, c: i32, ltr: i32, mode: i32, mut run: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // D1442: an edge of a table with collapsed columns. A row boundary
+    // across a collapsed column is no edge; a column boundary inside a
+    // run of collapsed columns is none either, and the run's last is
+    // resolved from every part incident to any of them (`te-edge-run`),
+    // in source order.
+    let nr: i32 = td_at(model, grid, td_nrows());
+    let nc: i32 = td_at(model, grid, td_ncols());
+    if axis == 0 {
+        if td_col_visible(model, grid, c) == 0 {
+            return te_none(axis, r, c, out);
+        }
+        let key: i32 = te_key(nr, nc, axis, r, c);
+        let lo: i32 = ti_lo(ix, key);
+        let hi: i32 = ti_hi(ix, key);
+        return te_edge_range(boxes, ix, lo, hi, t, rows, lens, model, grid, axis, r, c, ltr, mode, out);
+    }
+    if td_line(model, grid, c) != c {
+        return te_none(axis, r, c, out);
+    }
+    let mut a: i32 = c;
+    while (a > 0) && (td_col_visible(model, grid, a - 1) == 0) {
+        a -= 1;
+    }
+    if a == c {
+        let key2: i32 = te_key(nr, nc, axis, r, c);
+        let lo2: i32 = ti_lo(ix, key2);
+        let hi2: i32 = ti_hi(ix, key2);
+        return te_edge_range(boxes, ix, lo2, hi2, t, rows, lens, model, grid, axis, r, c, ltr, mode, out);
+    }
+    crate::port::cells_drop(run, 0);
+    let mut k: i32 = a;
+    while k <= c {
+        let key: i32 = te_key(nr, nc, axis, r, k);
+        let mut at: i32 = ti_lo(ix, key);
+        let end: i32 = ti_hi(ix, key);
+        while at < end {
+            te_insert(run, crate::port::cells_at(ix, at));
+            at += 1;
+        }
+        k += 1;
+    }
+    return te_edge_run(boxes, run, 0, crate::port::cells_len(run), t, rows, lens, model, grid, axis, r, a, c, ltr, mode, out);
+}
 pub fn te_build_objects(boxes: &mut crate::port::Cells, objects: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, grid: i32, ltr: i32, mode: i32, mut model: &mut crate::port::Cells) -> i32 {
     let nr: i32 = td_at(model, grid, td_nrows());
     let nc: i32 = td_at(model, grid, td_ncols());
     let edge: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let all: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let ix: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let run: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut axis: i32 = 0;
     te_index(boxes, objects, model, grid, ix);
     while axis < 2 {
@@ -371,10 +455,14 @@ pub fn te_build_objects(boxes: &mut crate::port::Cells, objects: &mut crate::por
         while r < rend {
             let mut c: i32 = 0;
             while c < cend {
-                let key: i32 = te_key(nr, nc, axis, r, c);
-                let lo: i32 = ti_lo(ix, key);
-                let hi: i32 = ti_hi(ix, key);
-                te_edge_range(boxes, ix, lo, hi, t, rows, lens, model, grid, axis, r, c, ltr, mode, edge);
+                if td_at(model, grid, td_vcollapse()) == 0 {
+                    let key: i32 = te_key(nr, nc, axis, r, c);
+                    let lo: i32 = ti_lo(ix, key);
+                    let hi: i32 = ti_hi(ix, key);
+                    te_edge_range(boxes, ix, lo, hi, t, rows, lens, model, grid, axis, r, c, ltr, mode, edge);
+                } else {
+                    te_collapsed_edge(boxes, ix, t, rows, lens, model, grid, axis, r, c, ltr, mode, run, edge);
+                }
                 let mut q: i32 = 0;
                 while q < 7 {
                     crate::port::cells_push(all, crate::port::cells_at(edge, q));

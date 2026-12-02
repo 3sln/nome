@@ -1721,6 +1721,35 @@ This stage owns:
   §17.5.3 leaves its distribution unspecified). A collapsed row is removed
   (D1394). `docs/research/tables.md` records bounds and comparisons.
 
+  **A spanning cell's width (D1442; css-tables-3 3.8.3, 3.9.3, 3.9.3.2).**
+  In automatic layout a cell spanning N columns is taken after every cell
+  spanning fewer, against the columns as those left them, and each column
+  keeps the largest of what the cells spanning N give it. 3.8.3's formulas
+  for that share are disowned by the draft's own EDITORIAL note ("wrong ...
+  it should refer to the rules for distributing excess width to columns for
+  intrinsic width calculation"), so nome follows the note: the cell's outer
+  min-content (and, separately, max-content) width, less the
+  `border-spacing` between the columns it spans, is distributed over them
+  exactly as the table's assignable width is distributed over all its
+  columns -- 3.9.3's min-content, min-content-percentage,
+  min-content-specified and max-content guesses with the cell's width as
+  the assignable width (a percent column's guess is its percentage of that
+  width), linear between the two guesses that bound it, and past the
+  max-content guess 3.9.3.2's priorities: unconstrained columns with an
+  originating cell, 0% and non-zero max-content first (in proportion to
+  max-content), then those with zero max-content (equally), then
+  constrained ones (by max-content), then percent ones (by percentage),
+  then every column with an originating cell, then every column. The
+  result raises the columns' min-content (or max-content) widths; a
+  width-specified column takes a spanning cell's excess only when no auto
+  column can. Where 3.9.3.2 says the two invocations differ "slightly"
+  without saying how, nome makes them the same. The table's own excess
+  takes the same priorities, an originating cell included. A cell whose
+  `width` is a length (its column is constrained) contributes
+  `max(width, min-content width)` to its column's max-content width, not its
+  content's longest line (3.8.2); its min-content contribution keeps CSS
+  2.1's `max(width, MCW)`, where 3.8.2 leaves `width` out (parked).
+
   **A collapsed column (D1438; css-tables-3 3.11 and 5.4, CSS 2.1 17.5.5).**
   A column is not a visible track when its `<col>` or the `<colgroup>` it is
   in is `visibility: collapse` -- a `visible` column in a collapsed group
@@ -1738,8 +1767,12 @@ This stage owns:
   box is zero wide, so its background is not drawn. Where css-tables-3 is
   silent nome keeps CSS 2.1: a table whose `width` is a length still loses
   the collapsed columns (the width is recomputed without them, as for an
-  automatic one), and in the collapsing border model a collapsed column's two
-  grid lines coincide, the edges resolved as though it were visible.
+  automatic one), and in the collapsing border model (D1442) a collapsed
+  column's two grid lines are one line, whose edge is resolved from the
+  parts on either side of it as though the column were not there -- a part
+  wholly in collapsed columns takes no part and a row boundary across one is
+  no edge. A cell spanning a collapsed ROW (B24) and a visible one is clipped
+  to its box along the block axis the same way (5.4.1, D1442).
 
   **A table in a vertical writing mode (D1434)** is laid out in its own mode
   (css-tables-3 lays out the grid in the table's writing mode). The grid's

@@ -21088,6 +21088,118 @@ func main() {
         "#ffff00 35200..38400,0..12800 #ff0000 35200..38400,0..6400 #0000ff 35200..38400,6400..12800")
     }
 
+    // D1442 (css-tables-3 3.8.3's EDITORIAL note and 3.9.3/3.9.3.2): a
+    // spanning cell's min-content and max-content widths are given to the
+    // columns it spans the way the table's width is given to all of them --
+    // the four sizing guesses with the cell's width as the assignable width,
+    // and past the max-content guess 3.9.3.2's priorities (unconstrained
+    // auto columns first, then constrained, then percent; an equal share
+    // only among columns that have originating cells). Each glyph of the
+    // test face is 16px (1024) wide set horizontally, its lines 20px, and a
+    // line may break between two glyphs.
+    if filter == "" || strings.Contains("D1442 table", filter) {
+      sfont, err := os.ReadFile(filepath.Join(os.Args[1], "..", "fonts", "NotoSansCJKjpVertical.otf"))
+      if err != nil { panic(err) }
+      scfg := nomeapi.NewConfig()
+      scfg.BaseURL = "https://span.test/"
+      scfg.Resolver("https", func(string) resources.Outcome { return resources.Outcome{Kind: resources.Found, Bytes: sfont} })
+      seng := nomeapi.New(scfg)
+      spage := nomeapi.Medium{Inline: 600 * 64, FirstRoom: 4000 * 64, NextRoom: 4000 * 64}
+      // Each filled rectangle's colour and inline extent, in paint order.
+      sfills := func(css, body string) string {
+        d := seng.Expand(`<style>@font-face{font-family:V;src:url(v.otf)}body{margin:0;font:20px/20px V}table{border-spacing:0}td{padding:0}.n{white-space:nowrap}` + css + `</style><body>` + body)
+        d.Resolve(seng)
+        pr := seng.Project(d, spage)
+        tape := port.NewCells()
+        pr.DisplayList(seng, d, 0, tape)
+        var out []string
+        for at := int32(0); at < port.CellsLen(tape); at = displaylist.DlNext(tape, at) {
+          op := displaylist.DlOp(tape, at)
+          if op == displaylist.DlClipPush() {
+            first := displaylist.DlClipPathAt(tape, at)
+            var x0, y0, x1, y1 int64 = 1 << 40, 1 << 40, -(1 << 40), -(1 << 40)
+            for k := int32(0); k < port.CellsAt(tape, first+1); k++ {
+              x, y := int64(port.CellsAt(tape, first+2+2*k)), int64(port.CellsAt(tape, first+3+2*k))
+              x0, y0, x1, y1 = min(x0, x), min(y0, y), max(x1, x), max(y1, y)
+            }
+            xs, ys := fmt.Sprintf("%d..%d", x0, x1), fmt.Sprintf("%d..%d", y0, y1)
+            if x1-x0 > 1<<26 { xs = "" }
+            if y1-y0 > 1<<26 { ys = "" }
+            out = append(out, "clip "+xs+","+ys)
+            continue
+          }
+          if op != displaylist.DlFill() { continue }
+          first := displaylist.DlFillPathAt(tape, at)
+          var x0, x1 int64 = 1 << 40, -(1 << 40)
+          for k := int32(0); k < port.CellsAt(tape, first+1); k++ {
+            x := int64(port.CellsAt(tape, first+2+2*k))
+            x0, x1 = min(x0, x), max(x1, x)
+          }
+          colour := int64(displaylist.DlFillColour(tape, at))
+          if colour < 0 { colour += 1 << 24 }
+          out = append(out, fmt.Sprintf("#%06x %d..%d", colour, x0, x1))
+        }
+        return strings.Join(out, " ")
+      }
+      // WPT visibility-collapse-colspan-003's shape: 60px, auto and 60px
+      // columns (maxima 60, 32 and 60) under a 192px unbreakable spanning
+      // cell. 192 is past the max-content guess (152), so all 40px of excess
+      // goes to the one unconstrained column (rule 1): 60, 72, 60. Before,
+      // it was shared over all three and the first column was 82px.
+      check("D1442 table: a spanning cell's excess goes to the auto column, not the width-specified ones",
+        sfills(``, `<table><tr><td style="width:60px;background:#f00">&#x3042;<td style="background:#0f0">&#x3042;&#x3042;<td style="width:60px;background:#00f">&#x3042;<tr><td colspan=3 class=n>`+strings.Repeat("&#x3042;", 12)+`</table>`),
+        "#ff0000 0..3840 #00ff00 3840..8448 #0000ff 8448..12288")
+      // WITHIN THE GUESSES THE CELL IS INTERPOLATED: a min-content of 80px
+      // over an auto column (min 16, max 80) and an unbreakable 32px one is
+      // between the min-content guess (48) and the max-content one (112),
+      // so the columns' minima are 48 and 32 -- the second, already at its
+      // max-content, gives nothing -- and a 1px-wide table shows them.
+      // Before, the 32px went 80:32 by max-content (38.86 and 41.14px).
+      check("D1442 table: a spanning cell's min-content within the guesses is interpolated",
+        sfills(`table{width:1px}`, `<table><tr><td style="background:#f00">`+strings.Repeat("&#x3042;", 5)+`<td class=n style="background:#0f0">&#x3042;&#x3042;<tr><td colspan=2 class=n>`+strings.Repeat("&#x3042;", 5)+`</table>`),
+        "#ff0000 0..3072 #00ff00 3072..5120")
+      // A CONSTRAINED COLUMN BEFORE A PERCENT ONE (rule 3 before 4): a 160px
+      // cell over a 60px column and a 25% one (min 16, max 32). The guesses
+      // end at 60 + 25% of 160 = 100, and the 60px past them goes to the
+      // constrained column: 120 and 40. Before, they were 125 and 45px.
+      check("D1442 table: past the guesses a constrained column grows before a percent one",
+        sfills(``, `<table><tr><td style="width:60px;background:#f00">&#x3042;<td style="width:25%;background:#0f0">&#x3042;&#x3042;<tr><td colspan=2 class=n>`+strings.Repeat("&#x3042;", 10)+`</table>`),
+        "#ff0000 0..7680 #00ff00 7680..10240")
+      // ONLY COLUMNS WITH ORIGINATING CELLS share equally: a 64px cell over
+      // an empty cell's column and one no cell starts in -- both of zero
+      // max-content -- widens the first alone (rule 2), so the empty green
+      // cell is 64px. Before, the two shared 32 and 32.
+      check("D1442 table: an equal share goes only to columns with originating cells",
+        sfills(``, `<table><tr><td colspan=2 class=n>&#x3042;&#x3042;&#x3042;&#x3042;<td>&#x3042;<tr><td style="height:10px;background:#0f0"></table>`),
+        "#00ff00 0..4096")
+      // A WIDTH-SPECIFIED CELL'S MAX-CONTENT IS ITS WIDTH (3.8.2: in a
+      // constrained column, max(width, min-content)): a 40px cell holding
+      // four breakable 16px glyphs makes a 40px column even with room for
+      // its 64px line, and the auto column beside it takes its 16. Before,
+      // the column was 64px.
+      check("D1442 table: a width-specified cell's max-content is its width",
+        sfills(``, `<table><tr><td style="width:40px;background:#f00">&#x3042;&#x3042;&#x3042;&#x3042;<td style="background:#0f0">&#x3042;</table>`),
+        "#ff0000 0..2560 #00ff00 2560..3584")
+      // A ROWSPAN CELL OVER A COLLAPSED ROW (css-tables-3 5.4.1): its three
+      // lines are taller than the two one-line rows, which share the
+      // difference; the second row collapses (B24), so the cyan cell is
+      // only the first row's 2225 tall, and each of its lines is drawn in a
+      // clip of that along the block axis (none before: only a collapsed
+      // column clipped).
+      check("D1442 table: a cell spanning a collapsed row clips its content",
+        sfills(``, `<table><tr><td rowspan=2 style="background:#0ff">&#x3042;<br>&#x3042;<br>&#x3042;<td>&#x3042;<tr style="visibility:collapse"><td>&#x3042;</table>`),
+        "#00ffff 0..1024 clip ,0..2225 clip ,0..2225 clip ,0..2225")
+      // A COLLAPSED COLUMN'S TWO GRID LINES ARE ONE (collapsing borders):
+      // the 4px red end border of the first cell and the 2px blue start
+      // border of the third meet on it and red wins (CSS 2.1 17.6.2.1:
+      // wider); the collapsed cell's 10px green borders take no part and
+      // its row boundaries are no edges. The first column is 20px plus half
+      // the red line, so the line is 20..24px (1280..1536).
+      check("D1442 table: a collapsed column's grid lines are one edge between its visible neighbours",
+        sfills(`table{border-collapse:collapse}td{width:20px;height:20px}`, `<table><col><col style="visibility:collapse"><col><tr><td style="border-right:4px solid #f00"><td style="border:10px solid #0f0"><td style="border-left:2px solid #00f"></table>`),
+        "#ff0000 1280..1536")
+    }
+
     // D1438 (P6.6): `page-orientation` (css-page-3 7.1.2) turns a page "in the
     // output medium" after layout. One-up that is the page's `/Rotate`
     // (ISO 32000-1 Table 30, degrees clockwise when shown): `rotate-left`, a

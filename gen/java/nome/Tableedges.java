@@ -135,7 +135,7 @@ public final class Tableedges {
         }
         return Wm.wmHorizontalTb();
     }
-    public static int teEdgeRange(nome.Port.Cells boxes, nome.Port.Cells objects, int from, int to, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, nome.Port.Cells model, int grid, int axis, int r, int c, int ltr, int mode, nome.Port.Cells out) {
+    public static int teEdgeRun(nome.Port.Cells boxes, nome.Port.Cells objects, int from, int to, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, nome.Port.Cells model, int grid, int axis, int r, int c, int cend, int ltr, int mode, nome.Port.Cells out) {
         nome.Port.Cells candidates = nome.Port.newCells();
         nome.Port.Cells sources = nome.Port.newCells();
         int nr = Tabledata.tdAt(model, grid, Tabledata.tdNrows());
@@ -194,14 +194,18 @@ public final class Tableedges {
                             }
                         }
                     } else if ((r >= rr) && (r < (rr + rs))) {
-                        if (c == cc) {
-                            side = 3;
-                        }
-                        if (c == (cc + cs)) {
-                            side = 1;
-                        }
-                        if ((kind == Display.itTableCell()) && ((c > cc) && (c < (cc + cs)))) {
-                            covered = 1;
+                        if ((cend == c) || (Tabledata.tdShown(model, grid, cc, cs) == 1)) {
+                            if ((cc >= c) && (cc <= cend)) {
+                                side = 3;
+                            }
+                            if (((cc + cs) >= c) && ((cc + cs) <= cend)) {
+                                side = 1;
+                            }
+                            if ((kind == Display.itTableCell()) && ((cend > cc) && (c < (cc + cs)))) {
+                                if ((cc < c) && ((cc + cs) > cend)) {
+                                    covered = 1;
+                                }
+                            }
                         }
                     }
                     if (side >= 0) {
@@ -246,12 +250,15 @@ public final class Tableedges {
         }
         nome.Port.cellsPush(out, axis);
         nome.Port.cellsPush(out, r);
-        nome.Port.cellsPush(out, c);
+        nome.Port.cellsPush(out, cend);
         nome.Port.cellsPush(out, width);
         nome.Port.cellsPush(out, winningStyle);
         nome.Port.cellsPush(out, box);
         nome.Port.cellsPush(out, winningSide);
         return 0;
+    }
+    public static int teEdgeRange(nome.Port.Cells boxes, nome.Port.Cells objects, int from, int to, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, nome.Port.Cells model, int grid, int axis, int r, int c, int ltr, int mode, nome.Port.Cells out) {
+        return teEdgeRun(boxes, objects, from, to, t, rows, lens, model, grid, axis, r, c, c, ltr, mode, out);
     }
     public static int teEdge(nome.Port.Cells boxes, nome.Port.Cells objects, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, nome.Port.Cells model, int grid, int axis, int r, int c, int ltr, int mode, nome.Port.Cells out) {
         int n = nome.Port.cellsLen(objects);
@@ -345,12 +352,89 @@ public final class Tableedges {
         }
         return 0;
     }
+    public static int teNone(int axis, int r, int c, nome.Port.Cells out) {
+        nome.Port.cellsDrop(out, 0);
+        nome.Port.cellsPush(out, axis);
+        nome.Port.cellsPush(out, r);
+        nome.Port.cellsPush(out, c);
+        nome.Port.cellsPush(out, 0);
+        nome.Port.cellsPush(out, 0);
+        nome.Port.cellsPush(out, -1);
+        nome.Port.cellsPush(out, 0);
+        return 0;
+    }
+    public static int teInsert(nome.Port.Cells list, int b) {
+        // `b` into ascending `list`, once.
+        int n = nome.Port.cellsLen(list);
+        int i = 0;
+        while ((i < n) && (nome.Port.cellsAt(list, i) < b)) {
+            i += 1;
+        }
+        if (i < n) {
+            if (nome.Port.cellsAt(list, i) == b) {
+                return 0;
+            }
+        }
+        nome.Port.cellsPush(list, b);
+        int j = n;
+        while (j > i) {
+            nome.Port.cellsSet(list, j, nome.Port.cellsAt(list, j - 1));
+            j -= 1;
+        }
+        nome.Port.cellsSet(list, i, b);
+        return 1;
+    }
+    public static int teCollapsedEdge(nome.Port.Cells boxes, nome.Port.Cells ix, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, nome.Port.Cells model, int grid, int axis, int r, int c, int ltr, int mode, nome.Port.Cells run, nome.Port.Cells out) {
+        // D1442: an edge of a table with collapsed columns. A row boundary
+        // across a collapsed column is no edge; a column boundary inside a
+        // run of collapsed columns is none either, and the run's last is
+        // resolved from every part incident to any of them (`te-edge-run`),
+        // in source order.
+        int nr = Tabledata.tdAt(model, grid, Tabledata.tdNrows());
+        int nc = Tabledata.tdAt(model, grid, Tabledata.tdNcols());
+        if (axis == 0) {
+            if (Tabledata.tdColVisible(model, grid, c) == 0) {
+                return teNone(axis, r, c, out);
+            }
+            int key = teKey(nr, nc, axis, r, c);
+            int lo = Tableindex.tiLo(ix, key);
+            int hi = Tableindex.tiHi(ix, key);
+            return teEdgeRange(boxes, ix, lo, hi, t, rows, lens, model, grid, axis, r, c, ltr, mode, out);
+        }
+        if (Tabledata.tdLine(model, grid, c) != c) {
+            return teNone(axis, r, c, out);
+        }
+        int a = c;
+        while ((a > 0) && (Tabledata.tdColVisible(model, grid, a - 1) == 0)) {
+            a -= 1;
+        }
+        if (a == c) {
+            int key2 = teKey(nr, nc, axis, r, c);
+            int lo2 = Tableindex.tiLo(ix, key2);
+            int hi2 = Tableindex.tiHi(ix, key2);
+            return teEdgeRange(boxes, ix, lo2, hi2, t, rows, lens, model, grid, axis, r, c, ltr, mode, out);
+        }
+        nome.Port.cellsDrop(run, 0);
+        int k = a;
+        while (k <= c) {
+            int key = teKey(nr, nc, axis, r, k);
+            int at = Tableindex.tiLo(ix, key);
+            int end = Tableindex.tiHi(ix, key);
+            while (at < end) {
+                teInsert(run, nome.Port.cellsAt(ix, at));
+                at += 1;
+            }
+            k += 1;
+        }
+        return teEdgeRun(boxes, run, 0, nome.Port.cellsLen(run), t, rows, lens, model, grid, axis, r, a, c, ltr, mode, out);
+    }
     public static int teBuildObjects(nome.Port.Cells boxes, nome.Port.Cells objects, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, int grid, int ltr, int mode, nome.Port.Cells model) {
         int nr = Tabledata.tdAt(model, grid, Tabledata.tdNrows());
         int nc = Tabledata.tdAt(model, grid, Tabledata.tdNcols());
         nome.Port.Cells edge = nome.Port.newCells();
         nome.Port.Cells all = nome.Port.newCells();
         nome.Port.Cells ix = nome.Port.newCells();
+        nome.Port.Cells run = nome.Port.newCells();
         int axis = 0;
         teIndex(boxes, objects, model, grid, ix);
         while (axis < 2) {
@@ -365,10 +449,14 @@ public final class Tableedges {
             while (r < rend) {
                 int c = 0;
                 while (c < cend) {
-                    int key = teKey(nr, nc, axis, r, c);
-                    int lo = Tableindex.tiLo(ix, key);
-                    int hi = Tableindex.tiHi(ix, key);
-                    teEdgeRange(boxes, ix, lo, hi, t, rows, lens, model, grid, axis, r, c, ltr, mode, edge);
+                    if (Tabledata.tdAt(model, grid, Tabledata.tdVcollapse()) == 0) {
+                        int key = teKey(nr, nc, axis, r, c);
+                        int lo = Tableindex.tiLo(ix, key);
+                        int hi = Tableindex.tiHi(ix, key);
+                        teEdgeRange(boxes, ix, lo, hi, t, rows, lens, model, grid, axis, r, c, ltr, mode, edge);
+                    } else {
+                        teCollapsedEdge(boxes, ix, t, rows, lens, model, grid, axis, r, c, ltr, mode, run, edge);
+                    }
                     int q = 0;
                     while (q < 7) {
                         nome.Port.cellsPush(all, nome.Port.cellsAt(edge, q));

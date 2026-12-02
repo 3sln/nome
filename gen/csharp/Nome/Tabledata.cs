@@ -151,6 +151,32 @@ public static class Tabledata {
         }
         return n;
     }
+    public static int TdShown(nome.Port.Cells model, int grid, int c, int cs) {
+        // D1442: 1 when any of the columns `c` to `c + cs` is visible.
+        int j = 0;
+        while (j < cs) {
+            if (TdColVisible(model, grid, c + j) == 1) {
+                return 1;
+            }
+            j += 1;
+        }
+        return 0;
+    }
+    public static int TdLine(nome.Port.Cells model, int grid, int c) {
+        // D1442: the column boundary `c` is the same line as once collapsed
+        // columns leave -- the first boundary at or after it with a visible
+        // column after it, or the table's end -- where the collapsing border
+        // model resolves and paints the one edge they share.
+        if (TdAt(model, grid, TdVcollapse()) == 0) {
+            return c;
+        }
+        int nc = TdAt(model, grid, TdNcols());
+        int b = c;
+        while ((b < nc) && (TdColVisible(model, grid, b) == 0)) {
+            b += 1;
+        }
+        return b;
+    }
     public static int TdNew(nome.Port.Cells model, int box, int grid) {
         int p = nome.Port.CellsLen(model);
         int i = 0;

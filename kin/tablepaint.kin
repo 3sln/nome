@@ -19,8 +19,9 @@
                                    td-vcollapse td-visible-span]]
            [nome.blocklayout :refer [bm-push]]
            [nome.sizing :refer [sz-auto]]
-           [nome.usedtext :refer [ut-word us-direction ut-writing-mode ut-text-orientation]]
-           [nome.kwtable :refer [kwt-direction kw-space]]
+           [nome.usedtext :refer [ut-word us-direction ut-writing-mode ut-text-orientation
+                                  us-visibility]]
+           [nome.kwtable :refer [kwt-direction kw-space kwt-visibility]]
            [nome.fragment :refer [fr-at ff-inline-size ff-block-size ff-mode ff-flow]]
            [nome.geom :refer [gm-width gm-height]]
            [nome.wm :refer [wm-vertical wm-physical wm-ltr wm-upright lg-block-start px-right]]
@@ -363,13 +364,36 @@
               (set count (+ count 1)))))
         (set at (+ at 7))))
     (return count)))
+(defn ^I32 tp-row-clip [^Cells boxes ^Blob t ^Cells rows ^Cells model ^I32 grid
+                         ^I32 cell]
+  (comment "D1442 (css-tables-3 5.4.1): 1 when `cell` spans a collapsed row")
+  (comment "and a visible one -- `visibility: collapse` on the row element,")
+  (comment "which is what `bl-table` removes (B24) -- so its content is")
+  (comment "clipped to its box along the table's block axis.")
+  (let [^I32 rs (td-at model cell (td-rs))]
+    (if (< rs 2) (return 0))
+    (let [^I32 r0 (td-at model cell (td-row)) ^I32 rp (td-at model grid (td-rows))
+          ^I32 nr (td-at model grid (td-nrows))
+          ^:mut ^I32 r r0 ^:mut ^I32 hidden 0 ^:mut ^I32 shown 0]
+      (while (and (< r (+ r0 rs)) (< r nr))
+        (do (let [^I32 el (bx-at boxes (cells-at model (+ rp r)) (bf-el))
+                  ^:mut ^I32 gone 0]
+              (if (>= el 0)
+                (if (== (ut-word t rows el (us-visibility) (kwt-visibility)) 1)
+                  (set gone 1)))
+              (if (== gone 1) (set hidden 1) (set shown 1)))
+            (set r (+ r 1))))
+      (if (and (== hidden 1) (== shown 1)) (return 1))
+      (return 0))))
 (defn ^:pub ^I32 tp-paint-inputs [^Cells boxes ^Cells kids ^Cells nodes ^Cells attrs
                                    ^Cells text ^Blob t ^Cells rows ^Cells sizes ^Cells lens
                                    ^Cells placed ^Cells frags ^Cells imgs ^I32 root ^I32 vw ^I32 vh
                                    ^:mut ^Cells steps ^:mut ^Cells colours ^:mut ^Cells borders ^:mut ^Cells tags ^:mut ^Cells lattice
                                    ^:mut ^Cells clipped]
   (comment "D1438: `clipped` gets each cell that spans a collapsed column and")
-  (comment "a visible one (css-tables-3 5.4.1), whose content `ov-build` clips.")
+  (comment "a visible one (css-tables-3 5.4.1), whose content `ov-build` clips;")
+  (comment "D1442: and, as `-1 - cell`, each spanning a collapsed row and a")
+  (comment "visible one, clipped along the block axis.")
   (let [^I32 n (bx-count boxes) ^:mut ^I32 b 0 ^:mut ^I32 has 0]
     (while (< b n)
       (do (if (== (bx-at boxes b (bf-inner)) (it-table)) (set has 1)) (set b (+ b 1))))
@@ -401,6 +425,9 @@
                 (let [^I32 shown (td-visible-span model b)]
                   (if (and (> shown 0) (< shown (td-at model b (td-cs))))
                     (cells-push clipped b))))
+              (if (== kind (it-table-cell))
+                (if (== (tp-row-clip boxes t rows model grid b) 1)
+                  (cells-push clipped (- -1 b))))
               (if (== kind (it-table-cell))
                 (let [^I32 cel (bx-at boxes b (bf-el))
                       ^I32 row-group (td-at model b (td-group))

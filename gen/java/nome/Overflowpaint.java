@@ -184,26 +184,44 @@ public final class Overflowpaint {
     public static int ovCollapseClip(nome.Port.Cells boxes, byte[] t, nome.Port.Cells rows, nome.Port.Cells clipped, int box, int flags) {
         // D1438 (css-tables-3 5.4.1): a cell spanning a collapsed column
         // (`clipped`, `tp-paint-inputs`) clips its content to its box along
-        // the table's inline axis -- x, or y in a vertical table.
+        // the table's inline axis -- x, or y in a vertical table. D1442: one
+        // listed as `-1 - box` spans a collapsed row and clips along the
+        // block axis -- y, or x in a vertical table.
         int i = 0;
         int n = nome.Port.cellsLen(clipped);
+        int out = flags;
+        int el = Boxtree.bxAt(boxes, box, Boxtree.bfEl());
+        int vertical = 0;
+        if (el >= 0) {
+            if (Wm.wmVertical(Usedtext.utWritingMode(t, rows, el)) == 1) {
+                vertical = 1;
+            }
+        }
         while (i < n) {
-            if (nome.Port.cellsAt(clipped, i) == box) {
-                int el = Boxtree.bxAt(boxes, box, Boxtree.bfEl());
-                int axis = 1;
-                if (el >= 0) {
-                    if (Wm.wmVertical(Usedtext.utWritingMode(t, rows, el)) == 1) {
-                        axis = 2;
-                    }
+            int entry = nome.Port.cellsAt(clipped, i);
+            int axis = 0;
+            if (entry == box) {
+                if (vertical == 1) {
+                    axis = 2;
+                } else {
+                    axis = 1;
                 }
-                if (((flags / axis) % 2) == 0) {
-                    return flags + axis;
+            }
+            if (entry == (-1 - box)) {
+                if (vertical == 1) {
+                    axis = 1;
+                } else {
+                    axis = 2;
                 }
-                return flags;
+            }
+            if (axis > 0) {
+                if (((out / axis) % 2) == 0) {
+                    out += axis;
+                }
             }
             i += 1;
         }
-        return flags;
+        return out;
     }
     public static int ovBuild(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells placed, nome.Port.Cells images, nome.Port.Cells clipped) {
         int n = Boxtree.bxCount(boxes);

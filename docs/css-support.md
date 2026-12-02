@@ -32,7 +32,7 @@ The counts below derive from committed expectations, not a new WPT run.
 | css-multicol | 9 / 15 | 0 |
 | css-overflow | 84 / 85 | 0 |
 | css-page | 12 / 15 | 0 |
-| css-tables | 3 / 4 | 0 |
+| css-tables | 4 / 4 | 0 |
 | css-text | 16 / 17 | 0 |
 | css-values | 1 / 2 | 0 |
 | css-will-change | 26 / 38 | 0 |
@@ -43,7 +43,7 @@ The counts below derive from committed expectations, not a new WPT run.
 
 | Feature | Status | Scope and remaining work | Evidence / tracker |
 | --- | --- | --- | --- |
-| Core document layout | partial | Production block/table/flex/grid/multicol layout; implicit grid tracks before line 1 and cycled grid-auto-* patterns (D1320); a column subgrid takes its parent's tracks (D1322, rows not subgridded) and names its own lines (subgrid [a] [b], D1400); visibility: collapse makes a row or column flex item a strut (D1394, D1400) and removes a table row (D1394) or column (col/colgroup: its width and spacing leave the table, its cells are not drawn, a spanning cell shrinks and clips; D1438). Selected table/grid cases match; break/flex/multicol WPT differences and broader P8.1 fragment assertions remain. This is not full CSS layout conformance. | [SPEC.md](../SPEC.md), [D1205](../ROADMAP.md#decisions-log), [ROADMAP.md#phase-8--conformance-performance-parallelism](../ROADMAP.md#phase-8--conformance-performance-parallelism) |
+| Core document layout | partial | Production block/table/flex/grid/multicol layout; implicit grid tracks before line 1 and cycled grid-auto-* patterns (D1320); a column subgrid takes its parent's tracks (D1322, rows not subgridded) and names its own lines (subgrid [a] [b], D1400); visibility: collapse makes a row or column flex item a strut (D1394, D1400) and removes a table row (D1394) or column (col/colgroup: its width and spacing leave the table, its cells are not drawn, a spanning cell shrinks and clips; D1438; its collapsed borders are one edge and a rowspan cell over a collapsed row clips, D1442); automatic table layout gives a spanning cell's width to the auto columns it spans first and a width-specified cell contributes its width as its max-content (css-tables-3 3.8.2, 3.9.3.2; D1442). Selected table/grid cases match; break/flex/multicol WPT differences and broader P8.1 fragment assertions remain. This is not full CSS layout conformance. | [SPEC.md](../SPEC.md), [D1205](../ROADMAP.md#decisions-log), [ROADMAP.md#phase-8--conformance-performance-parallelism](../ROADMAP.md#phase-8--conformance-performance-parallelism) |
 | Gradients | partial | Six gradient forms; css-images-4 interpolation methods in every color-mix() space with hue methods (B23), OKLab by default for modern stop colours. Background WPT still differs. | [D1160](../ROADMAP.md#decisions-log), [D1163](../ROADMAP.md#decisions-log), [docs/research/css-gradients.md](../docs/research/css-gradients.md) |
 | Border images | partial | Raster/SVG/gradient nine-slice paint; see the repeating-gradient oracle gap. | [D1163](../ROADMAP.md#decisions-log), [docs/research/border-images.md](../docs/research/border-images.md) |
 | Variable shorthands | implemented subset | Winning longhands expand after var substitution; custom names are not enumerated in the catalog. | [D1167](../ROADMAP.md#decisions-log), [docs/research/variables-shorthands.md](../docs/research/variables-shorthands.md) |

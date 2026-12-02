@@ -607,10 +607,49 @@ func tpPageEdges(model *port.Cells, xs *port.Cells, ys *port.Cells, grid int32, 
 	return count
 }
 
+func tpRowClip(boxes *port.Cells, t []byte, rows *port.Cells, model *port.Cells, grid int32, cell int32) int32 {
+	modelV := model.V
+	// D1442 (css-tables-3 5.4.1): 1 when `cell` spans a collapsed row
+	// and a visible one -- `visibility: collapse` on the row element,
+	// which is what `bl-table` removes (B24) -- so its content is
+	// clipped to its box along the table's block axis.
+	var rs int32 = tabledata.TdAt(model, cell, tabledata.TdRs())
+	if rs < 2 {
+		return 0
+	}
+	var r0 int32 = tabledata.TdAt(model, cell, tabledata.TdRow())
+	var rp int32 = tabledata.TdAt(model, grid, tabledata.TdRows())
+	var nr int32 = tabledata.TdAt(model, grid, tabledata.TdNrows())
+	var r int32 = r0
+	var hidden int32 = 0
+	var shown int32 = 0
+	for (r < (r0 + rs)) && (r < nr) {
+		var el int32 = boxtree.BxAt(boxes, modelV[rp+r], boxtree.BfEl())
+		var gone int32 = 0
+		if el >= 0 {
+			if usedtext.UtWord(t, rows, el, usedtext.UsVisibility(), kwtable.KwtVisibility()) == 1 {
+				gone = 1
+			}
+		}
+		if gone == 1 {
+			hidden = 1
+		} else {
+			shown = 1
+		}
+		r += 1
+	}
+	if (hidden == 1) && (shown == 1) {
+		return 1
+	}
+	return 0
+}
+
 func TpPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, placed *port.Cells, frags *port.Cells, imgs *port.Cells, root int32, vw int32, vh int32, steps *port.Cells, colours *port.Cells, borders *port.Cells, tags *port.Cells, lattice *port.Cells, clipped *port.Cells) int32 {
 	latticeV := lattice.V
 	// D1438: `clipped` gets each cell that spans a collapsed column and
-	// a visible one (css-tables-3 5.4.1), whose content `ov-build` clips.
+	// a visible one (css-tables-3 5.4.1), whose content `ov-build` clips;
+	// D1442: and, as `-1 - cell`, each spanning a collapsed row and a
+	// visible one, clipped along the block axis.
 	var n int32 = boxtree.BxCount(boxes)
 	var b int32 = 0
 	var has int32 = 0
@@ -659,6 +698,11 @@ func TpPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs
 				var shown int32 = tabledata.TdVisibleSpan(model, b)
 				if (shown > 0) && (shown < tabledata.TdAt(model, b, tabledata.TdCs())) {
 					port.CellsPush(clipped, b)
+				}
+			}
+			if kind == display.ItTableCell() {
+				if tpRowClip(boxes, t, rows, model, grid, b) == 1 {
+					port.CellsPush(clipped, -1-b)
 				}
 			}
 			if kind == display.ItTableCell() {

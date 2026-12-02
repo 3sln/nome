@@ -36,6 +36,8 @@ public final class Tablelayout {
         int c = Tabledata.tdAt(model, b, Tabledata.tdCol());
         int re = r + Tabledata.tdAt(model, b, Tabledata.tdRs());
         int ce = c + Tabledata.tdAt(model, b, Tabledata.tdCs());
+        int cl = Tabledata.tdLine(model, grid, c);
+        int cel = Tabledata.tdLine(model, grid, ce);
         int at = start;
         int w = 0;
         while (at < end) {
@@ -48,8 +50,10 @@ public final class Tablelayout {
                     take = 1;
                 }
             }
+            // D1442: a column boundary beside collapsed columns is the
+            // line they share (`td-line`).
             if ((axis == 1) && ((er >= r) && (er < re))) {
-                if (((side == 3) && (ec == c)) || ((side == 1) && (ec == ce))) {
+                if (((side == 3) && (ec == cl)) || ((side == 1) && (ec == cel))) {
                     take = 1;
                 }
             }

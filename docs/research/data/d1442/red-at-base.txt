@@ -1,0 +1,16 @@
+D1442 engine rows at the base a02f5bba (kin/tableauto.kin as at HEAD; the four distribution rows existed then;
+the width, rowspan-clip and collapsed-border rows were shown RED by their mutants M9, M5, M6/M7 instead):
+    D1442 table: a spanning cell's excess goes to the auto column, not the width-specified ones
+      want "#ff0000 0..3840 #00ff00 3840..11520 #0000ff 11520..15360"
+      got  "#ff0000 0..5255 #00ff00 5255..7841 #0000ff 7841..13096"
+    D1442 table: a spanning cell's min-content within the guesses is interpolated
+      want "#ff0000 0..3840 #00ff00 3840..6400"
+      got  "#ff0000 0..2487 #00ff00 2487..5120"
+    D1442 table: past the guesses a constrained column grows before a percent one
+      want "#ff0000 0..9600 #00ff00 9600..12800"
+      got  "#ff0000 0..8014 #00ff00 8014..10908"
+    D1442 table: an equal share goes only to columns with originating cells
+      want "#00ff00 0..5120"
+      got  "#00ff00 0..2048"
+  engine: 0 of 4 (0.0%)
+(The "want" strings above were a first draft that took the face's horizontal advance as 20px; it is 16px. The committed expectations -- 0..3840/3840..8448/8448..12288, 0..3072/3072..5120, 0..7680/7680..10240 and 0..4096 -- differ from every "got" above as well.)

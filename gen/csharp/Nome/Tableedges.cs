@@ -135,7 +135,7 @@ public static class Tableedges {
         }
         return Wm.WmHorizontalTb();
     }
-    public static int TeEdgeRange(nome.Port.Cells boxes, nome.Port.Cells objects, int from, int to, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, nome.Port.Cells model, int grid, int axis, int r, int c, int ltr, int mode, nome.Port.Cells @out) {
+    internal static int TeEdgeRun(nome.Port.Cells boxes, nome.Port.Cells objects, int from, int to, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, nome.Port.Cells model, int grid, int axis, int r, int c, int cend, int ltr, int mode, nome.Port.Cells @out) {
         nome.Port.Cells candidates = nome.Port.NewCells();
         nome.Port.Cells sources = nome.Port.NewCells();
         int nr = Tabledata.TdAt(model, grid, Tabledata.TdNrows());
@@ -194,14 +194,18 @@ public static class Tableedges {
                             }
                         }
                     } else if ((r >= rr) && (r < (rr + rs))) {
-                        if (c == cc) {
-                            side = 3;
-                        }
-                        if (c == (cc + cs)) {
-                            side = 1;
-                        }
-                        if ((kind == Display.ItTableCell()) && ((c > cc) && (c < (cc + cs)))) {
-                            covered = 1;
+                        if ((cend == c) || (Tabledata.TdShown(model, grid, cc, cs) == 1)) {
+                            if ((cc >= c) && (cc <= cend)) {
+                                side = 3;
+                            }
+                            if (((cc + cs) >= c) && ((cc + cs) <= cend)) {
+                                side = 1;
+                            }
+                            if ((kind == Display.ItTableCell()) && ((cend > cc) && (c < (cc + cs)))) {
+                                if ((cc < c) && ((cc + cs) > cend)) {
+                                    covered = 1;
+                                }
+                            }
                         }
                     }
                     if (side >= 0) {
@@ -246,12 +250,15 @@ public static class Tableedges {
         }
         nome.Port.CellsPush(@out, axis);
         nome.Port.CellsPush(@out, r);
-        nome.Port.CellsPush(@out, c);
+        nome.Port.CellsPush(@out, cend);
         nome.Port.CellsPush(@out, width);
         nome.Port.CellsPush(@out, winningStyle);
         nome.Port.CellsPush(@out, box);
         nome.Port.CellsPush(@out, winningSide);
         return 0;
+    }
+    public static int TeEdgeRange(nome.Port.Cells boxes, nome.Port.Cells objects, int from, int to, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, nome.Port.Cells model, int grid, int axis, int r, int c, int ltr, int mode, nome.Port.Cells @out) {
+        return TeEdgeRun(boxes, objects, from, to, t, rows, lens, model, grid, axis, r, c, c, ltr, mode, @out);
     }
     public static int TeEdge(nome.Port.Cells boxes, nome.Port.Cells objects, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, nome.Port.Cells model, int grid, int axis, int r, int c, int ltr, int mode, nome.Port.Cells @out) {
         int n = nome.Port.CellsLen(objects);
@@ -345,12 +352,89 @@ public static class Tableedges {
         }
         return 0;
     }
+    internal static int TeNone(int axis, int r, int c, nome.Port.Cells @out) {
+        nome.Port.CellsDrop(@out, 0);
+        nome.Port.CellsPush(@out, axis);
+        nome.Port.CellsPush(@out, r);
+        nome.Port.CellsPush(@out, c);
+        nome.Port.CellsPush(@out, 0);
+        nome.Port.CellsPush(@out, 0);
+        nome.Port.CellsPush(@out, -1);
+        nome.Port.CellsPush(@out, 0);
+        return 0;
+    }
+    internal static int TeInsert(nome.Port.Cells list, int b) {
+        // `b` into ascending `list`, once.
+        int n = nome.Port.CellsLen(list);
+        int i = 0;
+        while ((i < n) && (nome.Port.CellsAt(list, i) < b)) {
+            i += 1;
+        }
+        if (i < n) {
+            if (nome.Port.CellsAt(list, i) == b) {
+                return 0;
+            }
+        }
+        nome.Port.CellsPush(list, b);
+        int j = n;
+        while (j > i) {
+            nome.Port.CellsSet(list, j, nome.Port.CellsAt(list, j - 1));
+            j -= 1;
+        }
+        nome.Port.CellsSet(list, i, b);
+        return 1;
+    }
+    internal static int TeCollapsedEdge(nome.Port.Cells boxes, nome.Port.Cells ix, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, nome.Port.Cells model, int grid, int axis, int r, int c, int ltr, int mode, nome.Port.Cells run, nome.Port.Cells @out) {
+        // D1442: an edge of a table with collapsed columns. A row boundary
+        // across a collapsed column is no edge; a column boundary inside a
+        // run of collapsed columns is none either, and the run's last is
+        // resolved from every part incident to any of them (`te-edge-run`),
+        // in source order.
+        int nr = Tabledata.TdAt(model, grid, Tabledata.TdNrows());
+        int nc = Tabledata.TdAt(model, grid, Tabledata.TdNcols());
+        if (axis == 0) {
+            if (Tabledata.TdColVisible(model, grid, c) == 0) {
+                return TeNone(axis, r, c, @out);
+            }
+            int key = TeKey(nr, nc, axis, r, c);
+            int lo = Tableindex.TiLo(ix, key);
+            int hi = Tableindex.TiHi(ix, key);
+            return TeEdgeRange(boxes, ix, lo, hi, t, rows, lens, model, grid, axis, r, c, ltr, mode, @out);
+        }
+        if (Tabledata.TdLine(model, grid, c) != c) {
+            return TeNone(axis, r, c, @out);
+        }
+        int a = c;
+        while ((a > 0) && (Tabledata.TdColVisible(model, grid, a - 1) == 0)) {
+            a -= 1;
+        }
+        if (a == c) {
+            int key2 = TeKey(nr, nc, axis, r, c);
+            int lo2 = Tableindex.TiLo(ix, key2);
+            int hi2 = Tableindex.TiHi(ix, key2);
+            return TeEdgeRange(boxes, ix, lo2, hi2, t, rows, lens, model, grid, axis, r, c, ltr, mode, @out);
+        }
+        nome.Port.CellsDrop(run, 0);
+        int k = a;
+        while (k <= c) {
+            int key = TeKey(nr, nc, axis, r, k);
+            int at = Tableindex.TiLo(ix, key);
+            int end = Tableindex.TiHi(ix, key);
+            while (at < end) {
+                TeInsert(run, nome.Port.CellsAt(ix, at));
+                at += 1;
+            }
+            k += 1;
+        }
+        return TeEdgeRun(boxes, run, 0, nome.Port.CellsLen(run), t, rows, lens, model, grid, axis, r, a, c, ltr, mode, @out);
+    }
     public static int TeBuildObjects(nome.Port.Cells boxes, nome.Port.Cells objects, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, int grid, int ltr, int mode, nome.Port.Cells model) {
         int nr = Tabledata.TdAt(model, grid, Tabledata.TdNrows());
         int nc = Tabledata.TdAt(model, grid, Tabledata.TdNcols());
         nome.Port.Cells edge = nome.Port.NewCells();
         nome.Port.Cells all = nome.Port.NewCells();
         nome.Port.Cells ix = nome.Port.NewCells();
+        nome.Port.Cells run = nome.Port.NewCells();
         int axis = 0;
         TeIndex(boxes, objects, model, grid, ix);
         while (axis < 2) {
@@ -365,10 +449,14 @@ public static class Tableedges {
             while (r < rend) {
                 int c = 0;
                 while (c < cend) {
-                    int key = TeKey(nr, nc, axis, r, c);
-                    int lo = Tableindex.TiLo(ix, key);
-                    int hi = Tableindex.TiHi(ix, key);
-                    TeEdgeRange(boxes, ix, lo, hi, t, rows, lens, model, grid, axis, r, c, ltr, mode, edge);
+                    if (Tabledata.TdAt(model, grid, Tabledata.TdVcollapse()) == 0) {
+                        int key = TeKey(nr, nc, axis, r, c);
+                        int lo = Tableindex.TiLo(ix, key);
+                        int hi = Tableindex.TiHi(ix, key);
+                        TeEdgeRange(boxes, ix, lo, hi, t, rows, lens, model, grid, axis, r, c, ltr, mode, edge);
+                    } else {
+                        TeCollapsedEdge(boxes, ix, t, rows, lens, model, grid, axis, r, c, ltr, mode, run, edge);
+                    }
                     int q = 0;
                     while (q < 7) {
                         nome.Port.CellsPush(all, nome.Port.CellsAt(edge, q));

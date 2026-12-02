@@ -54,6 +54,8 @@ func tlCellBorders(model *port.Cells, grid int32, b int32, side int32) int32 {
 	var c int32 = tabledata.TdAt(model, b, tabledata.TdCol())
 	var re int32 = r + tabledata.TdAt(model, b, tabledata.TdRs())
 	var ce int32 = c + tabledata.TdAt(model, b, tabledata.TdCs())
+	var cl int32 = tabledata.TdLine(model, grid, c)
+	var cel int32 = tabledata.TdLine(model, grid, ce)
 	var at int32 = start
 	var w int32 = 0
 	for at < end {
@@ -66,8 +68,10 @@ func tlCellBorders(model *port.Cells, grid int32, b int32, side int32) int32 {
 				take = 1
 			}
 		}
+		// D1442: a column boundary beside collapsed columns is the
+		// line they share (`td-line`).
 		if (axis == 1) && ((er >= r) && (er < re)) {
-			if ((side == 3) && (ec == c)) || ((side == 1) && (ec == ce)) {
+			if ((side == 3) && (ec == cl)) || ((side == 1) && (ec == cel)) {
 				take = 1
 			}
 		}

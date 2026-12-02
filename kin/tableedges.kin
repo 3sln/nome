@@ -10,7 +10,8 @@
            [nome.tableindex :refer [ti-index ti-lo ti-hi]]
            [nome.tabledata :refer [td-at td-base td-set td-grid td-row td-col
                                    td-rs td-cs td-nrows td-ncols td-collapse
-                                   td-edges td-nedges]]
+                                   td-edges td-nedges td-vcollapse td-col-visible
+                                   td-shown td-line]]
            [nome.usedtext :refer [ut-border-style us-border-top-style ut-writing-mode]]
            [nome.usedlen :refer [ul-line-width ul-border-width]]
            [nome.tableborder :refer [bc-resolve bc-used-width]]
@@ -78,8 +79,15 @@
             (if (>= oel 0) (return (ut-writing-mode t rows oel))))
           (set i (+ i 1)))))
   (return (wm-horizontal-tb)))
-(defn ^:pub ^I32 te-edge-range [^Cells boxes ^Cells objects ^I32 from ^I32 to ^Blob t ^Cells rows ^Cells lens
-                           ^Cells model ^I32 grid ^I32 axis ^I32 r ^I32 c
+;; D1442: column boundaries `c` to `cend` (more than one only where the
+;; columns between them are collapsed, css-tables-3 3.11) are one line: a
+;; part's inline-start side on any of them and its inline-end side on any of
+;; them meet there, a part wholly in the collapsed columns takes no part, and
+;; a cell covers the line only when it spans across all of them. The edge is
+;; recorded at `cend`. CSS 2.1 and css-tables-3 are silent; this is the
+;; reading in which the collapsed columns are simply not there.
+(defn ^I32 te-edge-run [^Cells boxes ^Cells objects ^I32 from ^I32 to ^Blob t ^Cells rows ^Cells lens
+                           ^Cells model ^I32 grid ^I32 axis ^I32 r ^I32 c ^I32 cend
                            ^I32 ltr ^I32 mode ^:mut ^Cells out]
   (let [^Cells candidates (new-cells) ^Cells sources (new-cells)
         ^I32 nr (td-at model grid (td-nrows)) ^I32 nc (td-at model grid (td-ncols))
@@ -109,10 +117,12 @@
                         (if (and (== kind (it-table-cell)) (and (> r rr) (< r (+ rr rs))))
                           (set covered 1))))
                   (if (and (>= r rr) (< r (+ rr rs)))
-                    (do (if (== c cc) (set side 3))
-                        (if (== c (+ cc cs)) (set side 1))
-                        (if (and (== kind (it-table-cell)) (and (> c cc) (< c (+ cc cs))))
-                          (set covered 1)))))
+                    (if (or (== cend c) (== (td-shown model grid cc cs) 1))
+                      (do (if (and (>= cc c) (<= cc cend)) (set side 3))
+                          (if (and (>= (+ cc cs) c) (<= (+ cc cs) cend)) (set side 1))
+                          (if (and (== kind (it-table-cell)) (and (> cend cc) (< c (+ cc cs))))
+                            (if (and (< cc c) (> (+ cc cs) cend))
+                              (set covered 1)))))))
                 (if (>= side 0)
                   (let [^I32 el (bx-at boxes b (bf-el)) ^I32 physical (te-physical side mode ltr)]
                     (let [^I32 style (ut-border-style t rows el (+ (us-border-top-style) physical))
@@ -134,9 +144,13 @@
       (comment "17.6.2: inset/outset behave as ridge/groove when collapsed.")
       (if (== winning-style 8) (set winning-style 7))
       (if (== winning-style 9) (set winning-style 6))
-      (cells-push out axis) (cells-push out r) (cells-push out c)
+      (cells-push out axis) (cells-push out r) (cells-push out cend)
       (cells-push out width) (cells-push out winning-style) (cells-push out box) (cells-push out winning-side)))
   (return 0))
+(defn ^:pub ^I32 te-edge-range [^Cells boxes ^Cells objects ^I32 from ^I32 to ^Blob t ^Cells rows ^Cells lens
+                           ^Cells model ^I32 grid ^I32 axis ^I32 r ^I32 c
+                           ^I32 ltr ^I32 mode ^:mut ^Cells out]
+  (return (te-edge-run boxes objects from to t rows lens model grid axis r c c ltr mode out)))
 (defn ^:pub ^I32 te-edge [^Cells boxes ^Cells objects ^Blob t ^Cells rows ^Cells lens
                            ^Cells model ^I32 grid ^I32 axis ^I32 r ^I32 c
                            ^I32 ltr ^I32 mode ^:mut ^Cells out]
@@ -189,10 +203,63 @@
         (do (let [^I32 member (cells-at out i)] (cells-set out i (cells-at values member)))
             (set i (+ i 1))))))
   (return 0))
+(defn ^I32 te-none [^I32 axis ^I32 r ^I32 c ^:mut ^Cells out]
+  (cells-drop out 0)
+  (cells-push out axis) (cells-push out r) (cells-push out c)
+  (cells-push out 0) (cells-push out 0) (cells-push out -1) (cells-push out 0)
+  (return 0))
+(defn ^I32 te-insert [^:mut ^Cells list ^I32 b]
+  (comment "`b` into ascending `list`, once.")
+  (let [^I32 n (cells-len list) ^:mut ^I32 i 0]
+    (while (and (< i n) (< (cells-at list i) b))
+      (set i (+ i 1)))
+    (if (< i n)
+      (if (== (cells-at list i) b) (return 0)))
+    (cells-push list b)
+    (let [^:mut ^I32 j n]
+      (while (> j i)
+        (do (cells-set list j (cells-at list (- j 1)))
+            (set j (- j 1)))))
+    (cells-set list i b))
+  (return 1))
+(defn ^I32 te-collapsed-edge [^Cells boxes ^Cells ix ^Blob t ^Cells rows ^Cells lens
+                              ^Cells model ^I32 grid ^I32 axis ^I32 r ^I32 c
+                              ^I32 ltr ^I32 mode ^:mut ^Cells run ^:mut ^Cells out]
+  (comment "D1442: an edge of a table with collapsed columns. A row boundary")
+  (comment "across a collapsed column is no edge; a column boundary inside a")
+  (comment "run of collapsed columns is none either, and the run's last is")
+  (comment "resolved from every part incident to any of them (`te-edge-run`),")
+  (comment "in source order.")
+  (let [^I32 nr (td-at model grid (td-nrows)) ^I32 nc (td-at model grid (td-ncols))]
+    (if (== axis 0)
+      (do (if (== (td-col-visible model grid c) 0) (return (te-none axis r c out)))
+          (let [^I32 key (te-key nr nc axis r c) ^I32 lo (ti-lo ix key) ^I32 hi (ti-hi ix key)]
+            (return (te-edge-range boxes ix lo hi t rows lens
+                                   model grid axis r c ltr mode out)))))
+    (if (!= (td-line model grid c) c) (return (te-none axis r c out)))
+    (let [^:mut ^I32 a c]
+      (while (and (> a 0) (== (td-col-visible model grid (- a 1)) 0))
+        (set a (- a 1)))
+      (if (== a c)
+        (let [^I32 key2 (te-key nr nc axis r c) ^I32 lo2 (ti-lo ix key2) ^I32 hi2 (ti-hi ix key2)]
+          (return (te-edge-range boxes ix lo2 hi2 t rows lens
+                                 model grid axis r c ltr mode out))))
+      (cells-drop run 0)
+      (let [^:mut ^I32 k a]
+        (while (<= k c)
+          (do (let [^I32 key (te-key nr nc axis r k) ^:mut ^I32 at (ti-lo ix key)
+                    ^I32 end (ti-hi ix key)]
+                (while (< at end)
+                  (do (te-insert run (cells-at ix at))
+                      (set at (+ at 1)))))
+              (set k (+ k 1)))))
+      (return (te-edge-run boxes run 0 (cells-len run) t rows lens model grid axis r a c
+                           ltr mode out)))))
 (defn ^:pub ^I32 te-build-objects [^Cells boxes ^Cells objects ^Blob t ^Cells rows ^Cells lens
                             ^I32 grid ^I32 ltr ^I32 mode ^:mut ^Cells model]
   (let [^I32 nr (td-at model grid (td-nrows)) ^I32 nc (td-at model grid (td-ncols))
-        ^Cells edge (new-cells) ^Cells all (new-cells) ^Cells ix (new-cells) ^:mut ^I32 axis 0]
+        ^Cells edge (new-cells) ^Cells all (new-cells) ^Cells ix (new-cells)
+        ^Cells run (new-cells) ^:mut ^I32 axis 0]
     (te-index boxes objects model grid ix)
     (while (< axis 2)
       (do (let [^:mut ^I32 r 0 ^:mut ^I32 rend nr ^:mut ^I32 cend nc]
@@ -200,9 +267,11 @@
             (while (< r rend)
               (do (let [^:mut ^I32 c 0]
                     (while (< c cend)
-                      (do (let [^I32 key (te-key nr nc axis r c)
-                                    ^I32 lo (ti-lo ix key) ^I32 hi (ti-hi ix key)]
-                                (te-edge-range boxes ix lo hi t rows lens model grid axis r c ltr mode edge))
+                      (do (if (== (td-at model grid (td-vcollapse)) 0)
+                            (let [^I32 key (te-key nr nc axis r c)
+                                  ^I32 lo (ti-lo ix key) ^I32 hi (ti-hi ix key)]
+                              (te-edge-range boxes ix lo hi t rows lens model grid axis r c ltr mode edge))
+                            (te-collapsed-edge boxes ix t rows lens model grid axis r c ltr mode run edge))
                           (let [^:mut ^I32 q 0]
                             (while (< q 7) (do (cells-push all (cells-at edge q)) (set q (+ q 1)))))
                           (set c (+ c 1)))))

@@ -191,6 +191,34 @@ func TdVisibleSpan(model *port.Cells, cell int32) int32 {
 	return n
 }
 
+func TdShown(model *port.Cells, grid int32, c int32, cs int32) int32 {
+	// D1442: 1 when any of the columns `c` to `c + cs` is visible.
+	var j int32 = 0
+	for j < cs {
+		if TdColVisible(model, grid, c+j) == 1 {
+			return 1
+		}
+		j += 1
+	}
+	return 0
+}
+
+func TdLine(model *port.Cells, grid int32, c int32) int32 {
+	// D1442: the column boundary `c` is the same line as once collapsed
+	// columns leave -- the first boundary at or after it with a visible
+	// column after it, or the table's end -- where the collapsing border
+	// model resolves and paints the one edge they share.
+	if TdAt(model, grid, TdVcollapse()) == 0 {
+		return c
+	}
+	var nc int32 = TdAt(model, grid, TdNcols())
+	var b int32 = c
+	for (b < nc) && (TdColVisible(model, grid, b) == 0) {
+		b += 1
+	}
+	return b
+}
+
 func TdNew(model *port.Cells, box int32, grid int32) int32 {
 	var p int32 = port.CellsLen(model)
 	var i int32 = 0

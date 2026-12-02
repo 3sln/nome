@@ -214,26 +214,44 @@ func ovCollapseClip(boxes *port.Cells, t []byte, rows *port.Cells, clipped *port
 	clippedV := clipped.V
 	// D1438 (css-tables-3 5.4.1): a cell spanning a collapsed column
 	// (`clipped`, `tp-paint-inputs`) clips its content to its box along
-	// the table's inline axis -- x, or y in a vertical table.
+	// the table's inline axis -- x, or y in a vertical table. D1442: one
+	// listed as `-1 - box` spans a collapsed row and clips along the
+	// block axis -- y, or x in a vertical table.
 	var i int32 = 0
 	var n int32 = int32(len(clippedV))
+	var out int32 = flags
+	var el int32 = boxtree.BxAt(boxes, box, boxtree.BfEl())
+	var vertical int32 = 0
+	if el >= 0 {
+		if wm.WmVertical(usedtext.UtWritingMode(t, rows, el)) == 1 {
+			vertical = 1
+		}
+	}
 	for i < n {
-		if clippedV[i] == box {
-			var el int32 = boxtree.BxAt(boxes, box, boxtree.BfEl())
-			var axis int32 = 1
-			if el >= 0 {
-				if wm.WmVertical(usedtext.UtWritingMode(t, rows, el)) == 1 {
-					axis = 2
-				}
+		var entry int32 = clippedV[i]
+		var axis int32 = 0
+		if entry == box {
+			if vertical == 1 {
+				axis = 2
+			} else {
+				axis = 1
 			}
-			if ((flags / axis) % 2) == 0 {
-				return flags + axis
+		}
+		if entry == (-1 - box) {
+			if vertical == 1 {
+				axis = 1
+			} else {
+				axis = 2
 			}
-			return flags
+		}
+		if axis > 0 {
+			if ((out / axis) % 2) == 0 {
+				out += axis
+			}
 		}
 		i += 1
 	}
-	return flags
+	return out
 }
 
 func OvBuild(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, placed *port.Cells, images *port.Cells, clipped *port.Cells) int32 {

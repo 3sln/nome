@@ -386,6 +386,24 @@
 ;; successive sizing guesses and 3.9.3.2 the excess-width priorities.
 ;; `pcts` retains percentages until the assignable width is known; `kinds`
 ;; distinguishes constrained length columns from unconstrained columns.
+;;
+;; D1442: A SPANNING CELL'S WIDTH IS DISTRIBUTED THE SAME WAY. css-tables-3
+;; 3.8.3 gives formulas for a cell spanning N columns and then disowns them
+;; ("EDITORIAL. The way this describes distribution of widths from
+;; colspanning cells is wrong. For min-content and max-content widths it
+;; should refer to the rules for distributing excess width to columns for
+;; intrinsic width calculation"), and 3.9.3.2 names that second invocation.
+;; So `ta-distribute` is one procedure with two callers: the table's used
+;; width over all its columns, and a spanning cell's outer min-content (or
+;; max-content) width, less the spacing it crosses, over the columns it
+;; spans, with the cell's width playing the assignable width (a percent
+;; column's guess resolves against it). The guesses keep a column inside
+;; its own min..max while the cell fits there -- which is also what 3.8.3's
+;; disowned first term did -- and past the max-content guess the excess goes
+;; by 3.9.3.2's priorities: unconstrained auto columns first, then
+;; constrained ones, then percentage ones. Before, the excess was shared in
+;; proportion to max-content over every spanned column, width-specified ones
+;; included (WPT visibility-collapse-colspan-003).
 (defn ^I32 ta-browser-share [^Cells weights ^I32 from ^I32 span ^I32 amount
                               ^:mut ^Cells out]
   (let [^I32 end (+ from span) ^:mut ^I32 total 0 ^:mut ^I32 i from]
@@ -404,93 +422,199 @@
                 (set given target)))
             (set j (+ j 1)))))
     (return 0)))
-(defn ^I32 ta-browser-spans [^Cells cells ^I32 spacing ^I32 n
+(defn ^:pub ^I32 ta-excess-weights [^Cells maxs ^Cells pcts ^Cells kinds
+                                    ^Cells origin ^I32 from ^I32 span ^I32 n
+                                    ^:mut ^Cells weights]
+  (comment "css-tables-3 3.9.3.2: the first rule that admits a column among")
+  (comment "`from` to `from + span` decides who grows -- weights indexed by")
+  (comment "column, nought outside the range and for a column the rule does")
+  (comment "not admit (`ta-browser-share` shares equally when all are nought).")
+  (comment "0 unconstrained, 0%, with an originating cell, by max-content;")
+  (comment "1 the same with zero max-content, equally; 2 constrained, 0%, by")
+  (comment "max-content; 3 percent columns by percentage; 4 every column with")
+  (comment "an originating cell, equally; 5 every column, equally. Returns")
+  (comment "the rule.")
+  (let [^I32 end (+ from span) ^:mut ^I32 rule 0 ^:mut ^I32 found 0
+        ^:mut ^I32 i 0]
+    (while (and (< rule 6) (== found 0))
+      (do (cells-drop weights 0) (set i 0)
+          (while (< i n)
+            (do (let [^I32 pct (cells-at pcts i) ^I32 kind (cells-at kinds i)
+                      ^I32 maxc (cells-at maxs i) ^I32 org (cells-at origin i)
+                      ^:mut ^I32 weight 0]
+                  (if (and (>= i from) (< i end))
+                    (do (if (and (== pct 0) (and (== kind 0) (== org 1)))
+                          (do (if (== rule 0) (set weight maxc))
+                              (if (== rule 1) (set weight 1))))
+                        (if (and (== rule 2) (and (== pct 0) (== kind 1)))
+                          (set weight maxc))
+                        (if (== rule 3) (set weight pct))
+                        (if (and (== rule 4) (== org 1)) (set weight 1))
+                        (if (== rule 5) (set weight 1))))
+                  (if (> weight 0) (set found 1))
+                  (cells-push weights weight))
+                (set i (+ i 1))))
+          (set rule (+ rule 1))))
+    (return (- rule 1))))
+(defn ^I32 ta-guess [^Cells mins ^Cells maxs ^Cells pcts ^Cells kinds ^I32 i
+                     ^I32 stage ^I32 width]
+  (comment "Column `i` in 3.9.3's sizing-guess `stage`: 0 min-content, 1")
+  (comment "min-content-percentage, 2 min-content-specified, 3 max-content;")
+  (comment "a percent column is its percentage of `width` from 1 on, never")
+  (comment "below its min-content width.")
+  (let [^I32 lo (cells-at mins i) ^I32 pct (cells-at pcts i)]
+    (if (== stage 0) (return lo))
+    (if (> pct 0) (return (lu-max lo (lu-scale width pct 6400))))
+    (if (== stage 3) (return (cells-at maxs i)))
+    (if (and (== stage 2) (== (cells-at kinds i) 1)) (return (cells-at maxs i)))
+    (return lo)))
+(defn ^:pub ^I32 ta-distribute [^Cells mins ^Cells maxs ^Cells pcts ^Cells kinds
+                                ^Cells origin ^I32 from ^I32 span ^I32 n
+                                ^I32 width ^:mut ^Cells weights ^:mut ^Cells out]
+  (comment "`width` given to the columns `from` to `from + span` (3.9.3):")
+  (comment "into `out` at those columns. At most the min-content guess, each")
+  (comment "keeps its min-content width; at most the max-content guess, the")
+  (comment "linear combination of the two consecutive guesses that bound it;")
+  (comment "past it, the max-content guess and 3.9.3.2's excess. Returns the")
+  (comment "guess that bounded it (0-3) or 4 for the excess.")
+  (let [^I32 end (+ from span) ^:mut ^I32 lo 0 ^:mut ^I32 i from
+        ^:mut ^I32 stage 1]
+    (while (< i end)
+      (do (cells-set out i (cells-at mins i))
+          (set lo (+ lo (cells-at mins i)))
+          (set i (+ i 1))))
+    (if (<= width lo) (return 0))
+    (while (<= stage 3)
+      (let [^:mut ^I32 hi 0 ^:mut ^I32 j from]
+        (while (< j end)
+          (do (set hi (+ hi (ta-guess mins maxs pcts kinds j stage width)))
+              (set j (+ j 1))))
+        (if (<= width hi)
+          (let [^:mut ^I32 k from ^:mut ^I32 cumulative 0 ^:mut ^I32 given 0]
+            (while (< k end)
+              (do (let [^I32 was (ta-guess mins maxs pcts kinds k (- stage 1) width)
+                        ^I32 now (ta-guess mins maxs pcts kinds k stage width)]
+                    (set cumulative (+ cumulative (- now was)))
+                    (let [^I32 target (lu-scale (- width lo) cumulative (- hi lo))]
+                      (cells-set out k (+ was (- target given)))
+                      (set given target)))
+                  (set k (+ k 1))))
+            (return stage)))
+        (set lo hi)
+        (set stage (+ stage 1))))
+    (set i from)
+    (while (< i end)
+      (do (cells-set out i (ta-guess mins maxs pcts kinds i 3 width))
+          (set i (+ i 1))))
+    (ta-excess-weights maxs pcts kinds origin from span n weights)
+    (ta-browser-share weights from span (- width lo) out)
+    (return 4)))
+(defn ^I32 ta-browser-spans [^Cells cells ^I32 spacing ^I32 n ^Cells pcts
+                              ^Cells kinds ^Cells origin
                               ^:mut ^Cells mins ^:mut ^Cells maxs]
-  (let [^:mut ^I32 span 2 ^I32 count (ta-cell-count cells)]
+  (comment "3.8.3's spans, shortest first: a cell spanning N columns reads")
+  (comment "the columns as the cells spanning up to N-1 left them (`low`,")
+  (comment "`high`), and each column takes the largest of what the cells")
+  (comment "spanning N give it.")
+  (let [^:mut ^I32 span 2 ^I32 count (ta-cell-count cells)
+        ^Cells low (new-cells) ^Cells high (new-cells) ^Cells weights (new-cells)
+        ^Cells got (new-cells) ^:mut ^I32 w 0]
+    (while (< w n)
+      (do (cells-push got 0) (set w (+ w 1))))
     (while (<= span n)
-      (do (let [^:mut ^I32 c 0]
+      (do (cells-drop low 0) (cells-drop high 0) (set w 0)
+          (while (< w n)
+            (do (cells-push low (cells-at mins w)) (cells-push high (cells-at maxs w))
+                (set w (+ w 1))))
+          (let [^:mut ^I32 c 0]
             (while (< c count)
               (do (if (== (ta-cell-span cells c) span)
                     (let [^I32 from (ta-cell-column cells c)]
                       (if (and (>= from 0) (<= (+ from span) n))
                         (let [^I32 gaps (* spacing (- span 1))
                               ^I32 lo (- (ta-cell-min (ta-cell-mcw cells c) (ta-cell-width cells c)) gaps)
-                              ^I32 hi (- (ta-cell-max (ta-cell-mcw cells c) (ta-cell-maxw cells c) (ta-cell-width cells c)) gaps)
-                              ^I32 low (ta-reach mins from span n)
-                              ^I32 high (ta-reach maxs from span n)]
-                          (if (> lo low)
-                            (ta-browser-share maxs from span (- lo low) mins))
-                          (if (> hi high)
-                            (let [^Cells weights (new-cells) ^:mut ^I32 w 0]
-                              (while (< w n)
-                                (do (cells-push weights (cells-at maxs w)) (set w (+ w 1))))
-                              (ta-browser-share weights from span (- hi high) maxs)))
-                          (let [^:mut ^I32 k from]
-                            (while (< k (+ from span))
-                              (do (let [^I32 a (cells-at mins k) ^I32 b (cells-at maxs k)]
-                                    (if (> a b) (cells-set maxs k a)))
-                                  (set k (+ k 1)))))))))
+                              ^I32 hi (- (ta-cell-max (ta-cell-mcw cells c) (ta-cell-maxw cells c) (ta-cell-width cells c)) gaps)]
+                          (if (> lo (ta-reach low from span n))
+                            (do (ta-distribute low high pcts kinds origin from span n lo weights got)
+                                (let [^:mut ^I32 k from]
+                                  (while (< k (+ from span))
+                                    (do (if (> (cells-at got k) (cells-at mins k))
+                                          (cells-set mins k (cells-at got k)))
+                                        (set k (+ k 1)))))))
+                          (if (> hi (ta-reach high from span n))
+                            (do (ta-distribute low high pcts kinds origin from span n hi weights got)
+                                (let [^:mut ^I32 q from]
+                                  (while (< q (+ from span))
+                                    (do (if (> (cells-at got q) (cells-at maxs q))
+                                          (cells-set maxs q (cells-at got q)))
+                                        (set q (+ q 1)))))))))))
                   (set c (+ c 1)))))
+          (set w 0)
+          (while (< w n)
+            (do (let [^I32 a (cells-at mins w) ^I32 b (cells-at maxs w)]
+                  (if (> a b) (cells-set maxs w a)))
+                (set w (+ w 1))))
           (set span (+ span 1)))))
   (return 0))
+(defn ^:pub ^I32 ta-origins [^Cells cells ^I32 n ^:mut ^Cells origin]
+  (comment "1 for a column some cell originates in (3.9.3.2's `columns that")
+  (comment "have originating cells`), else 0.")
+  (cells-drop origin 0)
+  (let [^:mut ^I32 i 0]
+    (while (< i n)
+      (do (cells-push origin 0) (set i (+ i 1)))))
+  (let [^I32 m (ta-cell-count cells) ^:mut ^I32 c 0]
+    (while (< c m)
+      (do (let [^I32 from (ta-cell-column cells c)]
+            (if (and (>= from 0) (< from n))
+              (cells-set origin from 1)))
+          (set c (+ c 1)))))
+  (return 0))
+(defn ^I32 ta-browser-columns [^Cells cols ^Cells cells ^:mut ^Cells mins
+                               ^:mut ^Cells maxs]
+  (comment "D1442: css-tables-3 3.8.2 (cell measures). A cell whose `width` is")
+  (comment "a length is in a constrained column, and there its outer")
+  (comment "max-content width is `max(min-width, width, min-content width,")
+  (comment "min(max-width, width))` -- its width or its min-content width, not")
+  (comment "its content's longest line, which only an unconstrained column's")
+  (comment "cell contributes. `ta-columns` keeps CSS 2.1's reading for")
+  (comment "`ta-layout`; this re-takes the maxima the spec's way.")
+  (let [^I32 n (ta-columns cols cells mins maxs) ^I32 m (ta-cell-count cells)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (let [^I32 w (cells-at cols i) ^:mut ^I32 floor 0]
+            (if (!= w (ta-auto)) (set floor w))
+            (cells-set maxs i floor))
+          (set i (+ i 1))))
+    (let [^:mut ^I32 c 0]
+      (while (< c m)
+        (do (let [^I32 from (ta-cell-column cells c) ^I32 w (ta-cell-width cells c)]
+              (if (and (<= (ta-cell-span cells c) 1) (and (>= from 0) (< from n)))
+                (let [^:mut ^I32 hi (ta-cell-max (ta-cell-mcw cells c) (ta-cell-maxw cells c) w)]
+                  (if (!= w (ta-auto))
+                    (set hi (ta-cell-min (ta-cell-mcw cells c) w)))
+                  (if (> hi (cells-at maxs from)) (cells-set maxs from hi)))))
+            (set c (+ c 1)))))
+    (set i 0)
+    (while (< i n)
+      (do (if (< (cells-at maxs i) (cells-at mins i)) (cells-set maxs i (cells-at mins i)))
+          (set i (+ i 1))))
+    (return n)))
 (defn ^:pub ^I32 ta-browser [^Cells cols ^Cells cells ^Cells pcts ^Cells kinds
                               ^I32 spacing ^I32 want ^I32 capmin ^I32 cb
                               ^:mut ^Cells out]
-  (let [^Cells mins (new-cells) ^Cells maxs (new-cells)
-        ^I32 n (ta-columns cols cells mins maxs)
+  (let [^Cells mins (new-cells) ^Cells maxs (new-cells) ^Cells origin (new-cells)
+        ^Cells weights (new-cells)
+        ^I32 n (ta-browser-columns cols cells mins maxs)
         ^I32 gaps (* spacing (+ n 1))]
-    (ta-browser-spans cells spacing n mins maxs)
+    (ta-origins cells n origin)
+    (ta-browser-spans cells spacing n pcts kinds origin mins maxs)
     (let [^I32 used (ta-used (+ (ta-sum mins n) gaps) (+ (ta-sum maxs n) gaps) want capmin cb)
-          ^I32 room (- used gaps) ^Cells low (new-cells) ^Cells high (new-cells)
-          ^:mut ^I32 i 0 ^:mut ^I32 stage 1]
+          ^:mut ^I32 i 0]
       (cells-drop out 0)
       (while (< i n)
-        (do (cells-push low (cells-at mins i)) (cells-push out (cells-at mins i))
-            (set i (+ i 1))))
-      (while (<= stage 3)
-        (do (cells-drop high 0) (set i 0)
-            (while (< i n)
-              (do (let [^I32 pct (cells-at pcts i) ^:mut ^I32 v (cells-at mins i)]
-                    (if (> pct 0)
-                      (set v (lu-max v (lu-scale room pct 6400)))
-                      (if (or (== stage 3) (and (== stage 2) (== (cells-at kinds i) 1)))
-                        (set v (cells-at maxs i))))
-                    (cells-push high v))
-                  (set i (+ i 1))))
-            (let [^I32 lo (ta-sum low n) ^I32 hi (ta-sum high n)]
-              (if (and (>= room lo) (<= room hi))
-                (do (let [^:mut ^I32 j 0 ^:mut ^I32 cumulative 0 ^:mut ^I32 given 0]
-                      (while (< j n)
-                        (do (set cumulative (+ cumulative (- (cells-at high j) (cells-at low j))))
-                            (let [^I32 target (lu-scale (- room lo) cumulative (- hi lo))]
-                              (cells-set out j (+ (cells-at low j) (- target given)))
-                              (set given target))
-                            (set j (+ j 1)))))
-                    (return used))))
-            (set i 0)
-            (while (< i n) (do (cells-set low i (cells-at high i)) (set i (+ i 1))))
-            (set stage (+ stage 1))))
-      ;; Select the first nonempty eligibility class, then grow in proportion
-      ;; to max-content (or percentage); only zero-width classes share equally.
-      (let [^Cells weights (new-cells) ^:mut ^I32 rule 0 ^:mut ^I32 found 0]
-        (while (and (< rule 5) (== found 0))
-          (do (cells-drop weights 0) (set i 0)
-              (while (< i n)
-                (do (let [^I32 pct (cells-at pcts i) ^I32 kind (cells-at kinds i)
-                          ^I32 maxc (cells-at maxs i) ^:mut ^I32 weight 0]
-                      (if (and (== pct 0) (== kind 0))
-                        (do (if (== rule 0) (set weight maxc))
-                            (if (== rule 1) (set weight 1))))
-                      (if (and (== rule 2) (and (== pct 0) (== kind 1))) (set weight maxc))
-                      (if (== rule 3) (set weight pct))
-                      (if (== rule 4) (set weight 1))
-                      (if (> weight 0) (set found 1))
-                      (cells-push weights weight))
-                    (set i (+ i 1))))
-              (set rule (+ rule 1))))
-        (set i 0)
-        (while (< i n) (do (cells-set out i (cells-at high i)) (set i (+ i 1))))
-        (ta-browser-share weights 0 n (- room (ta-sum high n)) out))
+        (do (cells-push out (cells-at mins i)) (set i (+ i 1))))
+      (ta-distribute mins maxs pcts kinds origin 0 n n (- used gaps) weights out)
       (return used))))
 
 ;; ------------------------------------------------------------- the probe
