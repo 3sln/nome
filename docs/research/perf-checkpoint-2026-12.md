@@ -785,3 +785,102 @@ stand-in for each item's fragment in `kidbuf`. That stand-in feeds
 (`bl-grid-forced-stop`, `gstopped`). The row's size is replaced only when
 the split runs, which needs `bl-grid-single` and a positive room. That is
 more than one guard, so it is left for BA10's break-in-layout design.
+
+## 10. D1443: BA7 measured, built and not landed
+
+BA7 ("glyph rows by reference", [book-architecture.md](book-architecture.md)
+§5 item 2) would stop copying glyph runs where a reference would do. Its
+target was measured on main D1441, then a by-reference build was made and
+measured. The bytes were the same. The instruction counts did not move
+beyond run-to-run spread, and book192 and Rust's book48 got slower. So
+nothing landed. Raw numbers are in [data/d1443/perf.txt](data/d1443/perf.txt),
+and the build is kept as
+[data/d1443/ba7-by-reference.diff](data/d1443/ba7-by-reference.diff).
+
+### 10.1 The target, after checkpoints 5 and 6
+
+A Go pprof still finds the copies, as a share of CPU samples:
+
+| Workload | `tp-para-runs` push and append | `tc-copy` (record, replay) |
+|---|---:|---:|
+| book48 | 3.4% | 3.6% |
+| realistic48 | 1.8% | 6.4% |
+| book192 (`GOGC=off`) | 2.6% | 4.9% |
+
+An instrumented build counted what the text cache copies:
+
+- **book48:** 6.6 million run cells into records and 11.1 million back out,
+  5.7 million of them in `tp-pack-text`. Every other segment together is
+  0.55 million.
+- **realistic48:** 12.9 million cells into records and 23.6 million out,
+  because its six passes are all mode 1 and replay every clean paragraph.
+
+So the copies are almost all glyph runs, which was BA7's premise. But most
+of those samples are `growslice`, `memclr` and page faults on arena growth.
+The copy loop itself is a bulk `memmove`, which retires few instructions per
+cell.
+
+### 10.2 What was built
+
+The build is kin only: `textpass`, `para` and `projloop`, with laws in
+`textcachetest`.
+
+- **`tp-para-runs` writes each line straight onto `runs`.** It reserves the
+  line's count cell and sets it once the glyphs are known (`pa-run-onto-v`).
+  Before, it wrote into a scratch run and appended that.
+- **A record names its runs where the pass wrote them.** `tc-record-as`
+  with `kept` set marks a new `tc-runs-kept` cell, and a replay copies no
+  run cells. `projloop` stopped emptying `runs` between passes. A `tkeep`
+  cell tells the pass that the arena was kept, and `tc-runs-guard`
+  invalidates every kept record when `runs` has another length than the
+  last pass left it with.
+- **`tc-compact-runs`** moves the live records to the front of `runs` once
+  the garbage passes the live cells. `tc-runs-base` stays fixed, so a
+  replay shifts the text rows by the difference. `tc-compact` leaves kept
+  runs alone. `tp-pack-text` keeps the runs where they are.
+
+Three new laws held in `kin/scripts/unit go` (1,655 laws). The byte totals
+were the same on every bench workload in Go and Rust.
+
+### 10.3 Measurements
+
+The method was `compare.py`, native arms, a warm-up and three alternating
+rounds, with median retired instructions. The 1-minute load was 15–29.
+
+| Workload | Go instr | Rust instr | Rust CPU s |
+|---|---:|---:|---:|
+| book12 | −0.3% | +0.1% | 0.438→0.473 |
+| book48 | +1.3% | −0.3% | 2.063→1.968 |
+| book192 | +0.5% | +0.7% | 7.905→8.500 |
+| realistic48 | −0.3% | −0.5% | 3.653→3.374 |
+| mixed | −0.6% | −0.1% | 1.432→1.424 |
+| invoices | −0.6% | +0.1% | 0.887→0.829 |
+
+Go's instruction counts move with collector timing. At `GOGC=off`, in
+alternating pairs, book48 was −0.5% and realistic48 +0.2%. Rust's
+instruction deltas are inside its 0.7% run-to-run spread. In a separate
+`/usr/bin/time -l` series, Rust's book48 took 5.66–5.76 G cycles against
+5.15–5.17 G, and made more page reclaims (39–42 k against 35 k).
+`runs` now grows past the capacity it reached in the first pass, so the
+growth and compaction cost about what the copies saved.
+
+**Verdict.** Measured in instructions, BA7's target is under 1% of every
+book. That is below the 2% bar. The CPU share is real, but it is the cost of
+growing arenas, and by-reference rows do not remove it. Removing it would
+mean sizing `runs` and `tdata` once, which is S-E's arena work, not BA7.
+
+### 10.4 Found in the same profile: the Go port's setting reads
+
+In the Go host, `port.executionThreadID` is 12% of book48's CPU samples and
+14% of realistic48's. It is a `thread_selfid` system call plus
+`runtime.LockOSThread`, and it runs on every `SettingOf` and `LimitOf`
+(`currentFrame`, D1200). book48 makes about 155,000 such reads:
+
+- `tagged`'s `st-enabled` inside `dbPageDraw`;
+- `settings`' `sk-claim` from `Document.Generated`;
+- `LimitOf`, two thirds of it from `dom`'s `NewNode`.
+
+It costs few user instructions, so the checkpoints' instruction tables did
+not show it. It is the largest single CPU item in the Go book profile. It is
+left for its own item, either by reading each setting once a job in kin or
+by a cheaper frame lookup in the Go port.
