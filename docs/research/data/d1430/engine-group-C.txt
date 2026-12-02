@@ -1,0 +1,5 @@
+    D1430 orthogonal: a static position in a horizontal frame under a vertical root
+      want "0:300..320,30..40 0:580..600,30..40 0:0..20,30..40"
+      got  "0:550..570,0..10 0:550..570,190..200 0:30..50,0..10"
+  engine: 222 of 223 (99.6%)
+exit status 1

@@ -1311,7 +1311,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     rd_column_rules(frags, links, facts, model, brk, placed, windows);
     rd_place_atomics_wm(frags, placed, atomics, boxes, model, windows, 0, wmd);
     let ib_start: i32 = rd_fp_count(placed);
-    rd_inline_blocks(frags, links, results, struts, kidbuf, cands, &mut crate::port::Cells::new(), boxes, kids, facts, model, flts, brk, lines, intr, heights, placed, atomics, windows, mode, dir);
+    rd_inline_blocks(frags, links, results, struts, kidbuf, cands, &mut crate::port::Cells::new(), boxes, kids, facts, model, flts, brk, lines, intr, heights, placed, atomics, windows, wmd, mode, dir);
     // AND THE ATOMICS INSIDE THEM (D1223): an inline-block's own
     // paragraphs are placed only now, so a picture or checkbox on
     // one of their lines found no owner above and was never drawn.
@@ -1340,14 +1340,17 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         rd_absolute(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, &mut crate::port::Cells::new(), boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, out, placed, inline, first_room, mode, dir);
         // B2 (D1298): AND THE PAGES AN ABSOLUTE BOX OF THE INITIAL
         // CONTAINING BLOCK REACHES, made blank after the flow's, with the
-        // fixed boxes on them. One flow only: the named-page and footnote
-        // flow builds its frames per in-flow page.
+        // fixed boxes on them. D1430: on the named-page and footnote path
+        // too (`flow` 1: a named page, `:nth()`, `:blank`, a footnote),
+        // which made none; its pages past the flow have no frame of their
+        // own and take the unnamed page's geometry.
         let mut reach: i32 = 0;
-        if flow == 0 {
-            reach = rd_abs_pages(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, &mut crate::port::Cells::new(), boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, psizes, inline, first_room, next_room, mode, dir);
-        }
+        reach = rd_abs_pages(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, &mut crate::port::Cells::new(), boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, psizes, inline, first_room, next_room, mode, dir);
         rd_place_out(frags, links, oof, placed);
         if reach > used {
+            if flow == 1 {
+                fg_past_frames(cpg, cdt, cdx, cdb, pcache, pgroups, &(ptext)[..], mode, dir, rd_projection_progression(brk, broot, mode, dir), used, reach, pframes);
+            }
             while crate::port::cells_len(pagefrags) < reach {
                 crate::port::cells_push(pagefrags, -1);
             }
@@ -1360,7 +1363,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         // Inline-blocks too, and in every document (D1223): it ran
         // only beside an SVG or MathML, so a positioned box's
         // inline-blocks and form controls were otherwise never drawn.
-        rd_inline_blocks_from(frags, links, results, struts, kidbuf, cands, &mut crate::port::Cells::new(), boxes, kids, facts, model, flts, brk, lines, intr, heights, placed, atomics, windows, mode, dir, oof_start);
+        rd_inline_blocks_from(frags, links, results, struts, kidbuf, cands, &mut crate::port::Cells::new(), boxes, kids, facts, model, flts, brk, lines, intr, heights, placed, atomics, windows, wmd, mode, dir, oof_start);
         rd_place_atomics_wm(frags, placed, atomics, boxes, model, windows, oof_start, wmd);
     }
     ir_image_place(tstat, boxes, t, rows, frags, placed, windows, mode);

@@ -251,6 +251,20 @@
                 (set at child)))))))
   (return (quot (cells-len out) 3)))
 
+(defn ^:pub ^I32 fg-nth-name-blank [^Cells cpg ^Cells boxes ^Cells kids ^Blob names
+                                    ^Cells pages ^Cells lines ^Cells tokens ^I32 root
+                                    ^Cells pgroups ^:mut ^Cells gstart ^I32 page
+                                    ^I32 open ^I32 blank ^I32 name]
+  (comment "`fg-nth-name` with `:blank` said apart from `open` (D1430): a page")
+  (comment "a spread break inserts opens no group, and is blank unless a")
+  (comment "fixed box repeats printable content onto it (`fl-fixed-ink`).")
+  (if (== (cells-len pgroups) 0) (return name))
+  (let [^Cells groups (new-cells)]
+    (fg-groups boxes kids pages lines tokens root pgroups gstart page open groups)
+    (let [^I32 id (pn-vid-id cpg name)
+          ^I32 mask (pm-cond-mask cpg (+ page 1) blank names groups)]
+      (return (pn-vid cpg id mask)))))
+
 (defn ^:pub ^I32 fg-nth-name [^Cells cpg ^Cells boxes ^Cells kids ^Blob names
                               ^Cells pages ^Cells lines ^Cells tokens ^I32 root
                               ^Cells pgroups ^:mut ^Cells gstart ^I32 page
@@ -260,12 +274,8 @@
   (comment "one. The index is the page's place in the document from 1.")
   (comment "D1426: a page that may not open a group is the blank page a")
   (comment "spread break inserts (`open` 0), and `:blank` holds on it.")
-  (if (== (cells-len pgroups) 0) (return name))
-  (let [^Cells groups (new-cells)]
-    (fg-groups boxes kids pages lines tokens root pgroups gstart page open groups)
-    (let [^I32 id (pn-vid-id cpg name)
-          ^I32 mask (pm-cond-mask cpg (+ page 1) (- 1 open) names groups)]
-      (return (pn-vid cpg id mask)))))
+  (return (fg-nth-name-blank cpg boxes kids names pages lines tokens root pgroups gstart
+                             page open (- 1 open) name)))
 
 (defn ^:pub ^I32 fg-vgeo [^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb
                           ^Cells pgroups ^I32 mode ^I32 dir ^I32 prog ^I32 vid
@@ -416,6 +426,38 @@
           (set i (+ i 1)))))
   (return 0))
 
+
+(defn ^:pub ^I32 fg-past-frames [^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb
+                                 ^Cells cache ^Cells pgroups ^Blob names
+                                 ^I32 mode ^I32 dir ^I32 prog ^I32 from ^I32 to
+                                 ^:mut ^Cells frames]
+  (comment "D1430: frames for pages `from` .. `to` that only absolutely")
+  (comment "positioned boxes past the flow reach (B2, `rd-abs-pages`), on the")
+  (comment "named-page path, whose frames were made per in-flow page. Each takes")
+  (comment "the name of the page before it -- no box starts on it to give one")
+  (comment "-- and the `:nth()` conditions its index meets; it opens no page")
+  (comment "group and is not `:blank` (no spread break made it, D1426).")
+  (let [^I32 stride (fpd-frame-stride)
+        ^:mut ^I32 page from]
+    (while (and (< page to) (>= (cells-len frames) stride))
+      (let [^I32 last (cells-at frames (- (cells-len frames) stride))
+            ^I32 id (pn-vid-id cpg last)
+            ^I32 mask (pm-cond-mask cpg (+ page 1) 0 names (new-cells))
+            ^I32 vid (pn-vid cpg id mask)]
+        (if (== (pn-vid-mask cpg vid) 0)
+          (fg-frame cache id page prog frames)
+          (let [^Cells geo (new-cells)
+                ^:mut ^I32 row 0
+                ^:mut ^I32 i 0]
+            (fg-vgeo cpg cdt cdx cdb pgroups mode dir prog vid geo)
+            (if (> page 0)
+              (do (set row 2) (if (== (rd-page-left page prog) 1) (set row 1))))
+            (cells-push frames vid)
+            (while (< i (pcx-geo-stride))
+              (do (cells-push frames (cells-at geo (+ (* row (pcx-geo-stride)) i)))
+                  (set i (+ i 1))))))
+        (set page (+ page 1))))
+    (return (- to from))))
 
 (defn ^I32 fg-copy [^Cells source ^:mut ^Cells out]
   (cells-drop out 0)

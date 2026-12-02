@@ -262,20 +262,26 @@ public final class Flowpage {
         }
         return nome.Port.cellsLen(out) / 3;
     }
-    public static int fgNthName(nome.Port.Cells cpg, nome.Port.Cells boxes, nome.Port.Cells kids, byte[] names, nome.Port.Cells pages, nome.Port.Cells lines, nome.Port.Cells tokens, int root, nome.Port.Cells pgroups, nome.Port.Cells gstart, int page, int open, int name) {
-        // Page `page`'s name id with the `:nth()` conditions that hold on
-        // it (`nome.pagenames`' `pn-vid`); `name` itself when no rule has
-        // one. The index is the page's place in the document from 1.
-        // D1426: a page that may not open a group is the blank page a
-        // spread break inserts (`open` 0), and `:blank` holds on it.
+    public static int fgNthNameBlank(nome.Port.Cells cpg, nome.Port.Cells boxes, nome.Port.Cells kids, byte[] names, nome.Port.Cells pages, nome.Port.Cells lines, nome.Port.Cells tokens, int root, nome.Port.Cells pgroups, nome.Port.Cells gstart, int page, int open, int blank, int name) {
+        // `fg-nth-name` with `:blank` said apart from `open` (D1430): a page
+        // a spread break inserts opens no group, and is blank unless a
+        // fixed box repeats printable content onto it (`fl-fixed-ink`).
         if (nome.Port.cellsLen(pgroups) == 0) {
             return name;
         }
         nome.Port.Cells groups = nome.Port.newCells();
         fgGroups(boxes, kids, pages, lines, tokens, root, pgroups, gstart, page, open, groups);
         int id = Pagenames.pnVidId(cpg, name);
-        int mask = Pagesel.pmCondMask(cpg, page + 1, 1 - open, names, groups);
+        int mask = Pagesel.pmCondMask(cpg, page + 1, blank, names, groups);
         return Pagenames.pnVid(cpg, id, mask);
+    }
+    public static int fgNthName(nome.Port.Cells cpg, nome.Port.Cells boxes, nome.Port.Cells kids, byte[] names, nome.Port.Cells pages, nome.Port.Cells lines, nome.Port.Cells tokens, int root, nome.Port.Cells pgroups, nome.Port.Cells gstart, int page, int open, int name) {
+        // Page `page`'s name id with the `:nth()` conditions that hold on
+        // it (`nome.pagenames`' `pn-vid`); `name` itself when no rule has
+        // one. The index is the page's place in the document from 1.
+        // D1426: a page that may not open a group is the blank page a
+        // spread break inserts (`open` 0), and `:blank` holds on it.
+        return fgNthNameBlank(cpg, boxes, kids, names, pages, lines, tokens, root, pgroups, gstart, page, open, 1 - open, name);
     }
     public static int fgVgeo(nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells pgroups, int mode, int dir, int prog, int vid, nome.Port.Cells geo) {
         // The three geometry rows `fg-cache` holds for a name, for a name
@@ -471,6 +477,43 @@ public final class Flowpage {
             i += 1;
         }
         return 0;
+    }
+    public static int fgPastFrames(nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells cache, nome.Port.Cells pgroups, byte[] names, int mode, int dir, int prog, int from, int to, nome.Port.Cells frames) {
+        // D1430: frames for pages `from` .. `to` that only absolutely
+        // positioned boxes past the flow reach (B2, `rd-abs-pages`), on the
+        // named-page path, whose frames were made per in-flow page. Each takes
+        // the name of the page before it -- no box starts on it to give one
+        // -- and the `:nth()` conditions its index meets; it opens no page
+        // group and is not `:blank` (no spread break made it, D1426).
+        int stride = Footpayload.fpdFrameStride();
+        int page = from;
+        while ((page < to) && (nome.Port.cellsLen(frames) >= stride)) {
+            int last = nome.Port.cellsAt(frames, nome.Port.cellsLen(frames) - stride);
+            int id = Pagenames.pnVidId(cpg, last);
+            int mask = Pagesel.pmCondMask(cpg, page + 1, 0, names, nome.Port.newCells());
+            int vid = Pagenames.pnVid(cpg, id, mask);
+            if (Pagenames.pnVidMask(cpg, vid) == 0) {
+                fgFrame(cache, id, page, prog, frames);
+            } else {
+                nome.Port.Cells geo = nome.Port.newCells();
+                int row = 0;
+                int i = 0;
+                fgVgeo(cpg, cdt, cdx, cdb, pgroups, mode, dir, prog, vid, geo);
+                if (page > 0) {
+                    row = 2;
+                    if (Round.rdPageLeft(page, prog) == 1) {
+                        row = 1;
+                    }
+                }
+                nome.Port.cellsPush(frames, vid);
+                while (i < Pagectx.pcxGeoStride()) {
+                    nome.Port.cellsPush(frames, nome.Port.cellsAt(geo, (row * Pagectx.pcxGeoStride()) + i));
+                    i += 1;
+                }
+            }
+            page += 1;
+        }
+        return to - from;
     }
     public static int fgCopy(nome.Port.Cells source, nome.Port.Cells out) {
         nome.Port.cellsDrop(out, 0);

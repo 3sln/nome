@@ -312,21 +312,28 @@ func FgGroups(boxes *port.Cells, kids *port.Cells, pages *port.Cells, lines *por
 	return port.CellsLen(out) / 3
 }
 
-func FgNthName(cpg *port.Cells, boxes *port.Cells, kids *port.Cells, names []byte, pages *port.Cells, lines *port.Cells, tokens *port.Cells, root int32, pgroups *port.Cells, gstart *port.Cells, page int32, open int32, name int32) int32 {
+func FgNthNameBlank(cpg *port.Cells, boxes *port.Cells, kids *port.Cells, names []byte, pages *port.Cells, lines *port.Cells, tokens *port.Cells, root int32, pgroups *port.Cells, gstart *port.Cells, page int32, open int32, blank int32, name int32) int32 {
 	pgroupsV := pgroups.V
-	// Page `page`'s name id with the `:nth()` conditions that hold on
-	// it (`nome.pagenames`' `pn-vid`); `name` itself when no rule has
-	// one. The index is the page's place in the document from 1.
-	// D1426: a page that may not open a group is the blank page a
-	// spread break inserts (`open` 0), and `:blank` holds on it.
+	// `fg-nth-name` with `:blank` said apart from `open` (D1430): a page
+	// a spread break inserts opens no group, and is blank unless a
+	// fixed box repeats printable content onto it (`fl-fixed-ink`).
 	if int32(len(pgroupsV)) == 0 {
 		return name
 	}
 	var groups *port.Cells = port.NewCells()
 	FgGroups(boxes, kids, pages, lines, tokens, root, pgroups, gstart, page, open, groups)
 	var id int32 = pagenames.PnVidId(cpg, name)
-	var mask int32 = pagesel.PmCondMask(cpg, page+1, 1-open, names, groups)
+	var mask int32 = pagesel.PmCondMask(cpg, page+1, blank, names, groups)
 	return pagenames.PnVid(cpg, id, mask)
+}
+
+func FgNthName(cpg *port.Cells, boxes *port.Cells, kids *port.Cells, names []byte, pages *port.Cells, lines *port.Cells, tokens *port.Cells, root int32, pgroups *port.Cells, gstart *port.Cells, page int32, open int32, name int32) int32 {
+	// Page `page`'s name id with the `:nth()` conditions that hold on
+	// it (`nome.pagenames`' `pn-vid`); `name` itself when no rule has
+	// one. The index is the page's place in the document from 1.
+	// D1426: a page that may not open a group is the blank page a
+	// spread break inserts (`open` 0), and `:blank` holds on it.
+	return FgNthNameBlank(cpg, boxes, kids, names, pages, lines, tokens, root, pgroups, gstart, page, open, 1-open, name)
 }
 
 func FgVgeo(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, pgroups *port.Cells, mode int32, dir int32, prog int32, vid int32, geo *port.Cells) int32 {
@@ -538,6 +545,44 @@ func FgVframe(cpg *port.Cells, cache *port.Cells, vcache *port.Cells, vid int32,
 		i += 1
 	}
 	return 0
+}
+
+func FgPastFrames(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, cache *port.Cells, pgroups *port.Cells, names []byte, mode int32, dir int32, prog int32, from int32, to int32, frames *port.Cells) int32 {
+	// D1430: frames for pages `from` .. `to` that only absolutely
+	// positioned boxes past the flow reach (B2, `rd-abs-pages`), on the
+	// named-page path, whose frames were made per in-flow page. Each takes
+	// the name of the page before it -- no box starts on it to give one
+	// -- and the `:nth()` conditions its index meets; it opens no page
+	// group and is not `:blank` (no spread break made it, D1426).
+	var stride int32 = footpayload.FpdFrameStride()
+	var page int32 = from
+	for (page < to) && (port.CellsLen(frames) >= stride) {
+		var last int32 = port.CellsAt(frames, port.CellsLen(frames)-stride)
+		var id int32 = pagenames.PnVidId(cpg, last)
+		var mask int32 = pagesel.PmCondMask(cpg, page+1, 0, names, port.NewCells())
+		var vid int32 = pagenames.PnVid(cpg, id, mask)
+		if pagenames.PnVidMask(cpg, vid) == 0 {
+			FgFrame(cache, id, page, prog, frames)
+		} else {
+			var geo *port.Cells = port.NewCells()
+			var row int32 = 0
+			var i int32 = 0
+			FgVgeo(cpg, cdt, cdx, cdb, pgroups, mode, dir, prog, vid, geo)
+			if page > 0 {
+				row = 2
+				if round.RdPageLeft(page, prog) == 1 {
+					row = 1
+				}
+			}
+			port.CellsPush(frames, vid)
+			for i < pagectx.PcxGeoStride() {
+				port.CellsPush(frames, port.CellsAt(geo, (row*pagectx.PcxGeoStride())+i))
+				i += 1
+			}
+		}
+		page += 1
+	}
+	return to - from
 }
 
 func fgCopy(source *port.Cells, out *port.Cells) int32 {

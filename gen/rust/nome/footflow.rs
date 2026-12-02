@@ -18,6 +18,7 @@ use crate::nome::limits::*;
 use crate::nome::lu::*;
 use crate::nome::pagectx::*;
 use crate::nome::pagenames::*;
+use crate::nome::paintfill::*;
 use crate::nome::round::*;
 use crate::nome::sizing::*;
 use crate::nome::textfaces::*;
@@ -685,6 +686,67 @@ pub(crate) fn fl_progress_carry(boxes: &mut crate::port::Cells, model: &mut crat
     }
     return 0;
 }
+pub(crate) fn fl_box_ink(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, imgs: &mut crate::port::Cells, b: i32, depth: i32) -> i32 {
+    // D1430: whether box `b`'s subtree holds printable content other
+    // than backgrounds and borders (css-page-3 3.2): a text box with a
+    // character that is not white space (generated content is text
+    // boxes too) or a replaced image.
+    if depth > 256 {
+        return 1;
+    }
+    let el: i32 = bx_at(boxes, b, bf_el());
+    if el >= 0 {
+        if node_at(nodes, el, nf_kind()) == nk_text() {
+            let at: i32 = node_at(nodes, el, nf_start());
+            let span: i32 = node_at(nodes, el, nf_span());
+            let mut i: i32 = 0;
+            while i < span {
+                let c: i32 = crate::port::cells_at(text, at + i);
+                if ((c != 32) && (c != 9)) && (((c != 10) && (c != 13)) && (c != 12)) {
+                    return 1;
+                }
+                i += 1;
+            }
+            return 0;
+        }
+        if pf_image_width(imgs, el) >= 0 {
+            return 1;
+        }
+    }
+    let n: i32 = bx_at(boxes, b, bf_count());
+    let mut k: i32 = 0;
+    while k < n {
+        let c: i32 = bx_kid(boxes, kids, b, k);
+        if (c >= 0) && (c < bx_count(boxes)) {
+            if fl_box_ink(boxes, kids, nodes, text, imgs, c, depth + 1) == 1 {
+                return 1;
+            }
+        }
+        k += 1;
+    }
+    return 0;
+}
+pub fn fl_fixed_ink(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, text: &mut crate::port::Cells, imgs: &mut crate::port::Cells) -> i32 {
+    // D1430: whether a `position: fixed` box, which CSS 2.1 9.6.1
+    // draws on every page, holds printable content. Then no page is
+    // content-empty (css-page-3 3.2: `no printable content other than
+    // backgrounds and/or borders`), so none matches `:blank` (4.2.3).
+    let mut b: i32 = 0;
+    while b < bx_count(boxes) {
+        let el: i32 = bx_at(boxes, b, bf_el());
+        if el >= 0 {
+            if node_at(nodes, el, nf_kind()) == nk_element() {
+                if ut_word(t, rows, el, us_position(), kwt_positioned()) == 2 {
+                    if fl_box_ink(boxes, kids, nodes, text, imgs, b, 0) == 1 {
+                        return 1;
+                    }
+                }
+            }
+        }
+        b += 1;
+    }
+    return 0;
+}
 pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut pagefrags: &mut crate::port::Cells, mut pages: &mut crate::port::Cells, mut state: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, cuts: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mut records: &mut crate::port::Cells, mut noteout: &mut crate::port::Cells, mut arects: &mut crate::port::Cells, cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, wmd: &mut crate::port::Cells, imgs: &mut crate::port::Cells, pgen: &mut crate::port::Cells, pimg: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut footer: &mut crate::port::Cells, mut flinks: &mut crate::port::Cells, mut fanchors: &mut crate::port::Cells, mut funi: &mut crate::port::Cells, raw: &mut crate::port::Cells, pcache: &mut crate::port::Cells, ptext: &[u8], pnames: &mut crate::port::Cells, pused: &mut crate::port::Cells, pgroups: &mut crate::port::Cells, mut pframes: &mut crate::port::Cells, mut pbudget: &mut crate::port::Cells, gridcols: &mut crate::port::Cells, track_intr: &mut crate::port::Cells, tracks: i32, tables: i32, insets: &mut crate::port::Cells, first_name: i32, force_reflow: i32, rel: i32, font: i32, vw: i32, vh: i32, prog: i32, root: i32, width: i32, room: i32, mode: i32, dir: i32, atomics: &mut crate::port::Cells, mut fcalled: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(frags, 0);
     crate::port::cells_drop(links, 0);
@@ -1041,8 +1103,9 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
             let lead: i32 = rd_lead_blanks(brk, root, rd_progression(mode, dir));
             if rd_table_blank_before(boxes, kids, brk, tokens, model, root, (page + 1) + lead, rd_progression(mode, dir)) == 1 {
                 let blank: i32 = crate::port::cells_len(pagefrags);
+                let inked: i32 = fl_fixed_ink(boxes, kids, nodes, t, rows, text, imgs);
                 let pending_name: i32 = fg_pending(cpg, boxes, kids, ptext, pnames, pused, lines, tokens, root);
-                let next_name: i32 = fg_nth_name(cpg, boxes, kids, ptext, pnames, lines, tokens, root, pgroups, gstart, blank, 0, pending_name);
+                let next_name: i32 = fg_nth_name_blank(cpg, boxes, kids, ptext, pnames, lines, tokens, root, pgroups, gstart, blank, 0, 1 - inked, pending_name);
                 let bw: i32 = fg_vblank(cpg, cdt, cdx, cdb, pcache, pgroups, mode, dir, prog, next_name, vcache, blank, pcx_geo_inline_field(mode));
                 let bh: i32 = fg_vcell(cpg, pcache, vcache, next_name, blank, prog, pcx_geo_room_field(mode));
                 crate::port::cells_push(pagefrags, -1);

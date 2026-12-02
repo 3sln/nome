@@ -287,20 +287,26 @@ pub fn fg_groups(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, 
     }
     return crate::port::cells_len(out) / 3;
 }
-pub fn fg_nth_name(cpg: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, names: &[u8], pages: &mut crate::port::Cells, lines: &mut crate::port::Cells, tokens: &mut crate::port::Cells, root: i32, pgroups: &mut crate::port::Cells, mut gstart: &mut crate::port::Cells, page: i32, open: i32, name: i32) -> i32 {
-    // Page `page`'s name id with the `:nth()` conditions that hold on
-    // it (`nome.pagenames`' `pn-vid`); `name` itself when no rule has
-    // one. The index is the page's place in the document from 1.
-    // D1426: a page that may not open a group is the blank page a
-    // spread break inserts (`open` 0), and `:blank` holds on it.
+pub fn fg_nth_name_blank(cpg: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, names: &[u8], pages: &mut crate::port::Cells, lines: &mut crate::port::Cells, tokens: &mut crate::port::Cells, root: i32, pgroups: &mut crate::port::Cells, mut gstart: &mut crate::port::Cells, page: i32, open: i32, blank: i32, name: i32) -> i32 {
+    // `fg-nth-name` with `:blank` said apart from `open` (D1430): a page
+    // a spread break inserts opens no group, and is blank unless a
+    // fixed box repeats printable content onto it (`fl-fixed-ink`).
     if crate::port::cells_len(pgroups) == 0 {
         return name;
     }
     let groups: &mut crate::port::Cells = &mut crate::port::Cells::new();
     fg_groups(boxes, kids, pages, lines, tokens, root, pgroups, gstart, page, open, groups);
     let id: i32 = pn_vid_id(cpg, name);
-    let mask: i32 = pm_cond_mask(cpg, page + 1, 1 - open, names, groups);
+    let mask: i32 = pm_cond_mask(cpg, page + 1, blank, names, groups);
     return pn_vid(cpg, id, mask);
+}
+pub fn fg_nth_name(cpg: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, names: &[u8], pages: &mut crate::port::Cells, lines: &mut crate::port::Cells, tokens: &mut crate::port::Cells, root: i32, pgroups: &mut crate::port::Cells, mut gstart: &mut crate::port::Cells, page: i32, open: i32, name: i32) -> i32 {
+    // Page `page`'s name id with the `:nth()` conditions that hold on
+    // it (`nome.pagenames`' `pn-vid`); `name` itself when no rule has
+    // one. The index is the page's place in the document from 1.
+    // D1426: a page that may not open a group is the blank page a
+    // spread break inserts (`open` 0), and `:blank` holds on it.
+    return fg_nth_name_blank(cpg, boxes, kids, names, pages, lines, tokens, root, pgroups, gstart, page, open, 1 - open, name);
 }
 pub fn fg_vgeo(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, pgroups: &mut crate::port::Cells, mode: i32, dir: i32, prog: i32, vid: i32, mut geo: &mut crate::port::Cells) -> i32 {
     // The three geometry rows `fg-cache` holds for a name, for a name
@@ -496,6 +502,43 @@ pub fn fg_vframe(cpg: &mut crate::port::Cells, cache: &mut crate::port::Cells, v
         i += 1;
     }
     return 0;
+}
+pub fn fg_past_frames(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, cache: &mut crate::port::Cells, pgroups: &mut crate::port::Cells, names: &[u8], mode: i32, dir: i32, prog: i32, from: i32, to: i32, mut frames: &mut crate::port::Cells) -> i32 {
+    // D1430: frames for pages `from` .. `to` that only absolutely
+    // positioned boxes past the flow reach (B2, `rd-abs-pages`), on the
+    // named-page path, whose frames were made per in-flow page. Each takes
+    // the name of the page before it -- no box starts on it to give one
+    // -- and the `:nth()` conditions its index meets; it opens no page
+    // group and is not `:blank` (no spread break made it, D1426).
+    let stride: i32 = fpd_frame_stride();
+    let mut page: i32 = from;
+    while (page < to) && (crate::port::cells_len(frames) >= stride) {
+        let last: i32 = crate::port::cells_at(frames, crate::port::cells_len(frames) - stride);
+        let id: i32 = pn_vid_id(cpg, last);
+        let mask: i32 = pm_cond_mask(cpg, page + 1, 0, names, &mut crate::port::Cells::new());
+        let vid: i32 = pn_vid(cpg, id, mask);
+        if pn_vid_mask(cpg, vid) == 0 {
+            fg_frame(cache, id, page, prog, frames);
+        } else {
+            let geo: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let mut row: i32 = 0;
+            let mut i: i32 = 0;
+            fg_vgeo(cpg, cdt, cdx, cdb, pgroups, mode, dir, prog, vid, geo);
+            if page > 0 {
+                row = 2;
+                if rd_page_left(page, prog) == 1 {
+                    row = 1;
+                }
+            }
+            crate::port::cells_push(frames, vid);
+            while i < pcx_geo_stride() {
+                crate::port::cells_push(frames, crate::port::cells_at(geo, (row * pcx_geo_stride()) + i));
+                i += 1;
+            }
+        }
+        page += 1;
+    }
+    return to - from;
 }
 pub(crate) fn fg_copy(source: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(out, 0);

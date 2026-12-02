@@ -1136,6 +1136,31 @@
                               (set sgap 0))))))
                   (set sk (+ sk 1)))))
           (set sq (+ sq 1)))))
+    (comment "D1430: AND A PAGE BREAK THAT REACHES THE ROOT'S FIRST CHILD IS")
+    (comment "THE ROOT'S, css-page-3 3.3: `To explicitly force a document to")
+    (comment "begin printing on a left or right page, authors can specify a")
+    (comment "break-before value that propagates a page break to the root`,")
+    (comment "and its example puts the first page of a `break-before: left`")
+    (comment "document on a `:left` page. The walk above stops a page value")
+    (comment "below the root (D1068, before D1124 suppressed the empty pages it")
+    (comment "makes), so `rd-lead-blanks` never saw a chapter's `left` and the")
+    (comment "first printed page took the right-page context. The child keeps")
+    (comment "its value: a break before the first content takes no page.")
+    (let [^I32 rk (bx-at boxes root (bf-count))
+          ^:mut ^I32 rq 0]
+      (while (< rq rk)
+        (let [^I32 rc (bx-kid boxes kids root rq)]
+          (if (and (and (>= rc 0) (< rc n)) (== (cells-at firsts rc) 1))
+            (let [^I32 rv (bl-break-at brk rc (bl-before))
+                  ^I32 ra (* root (bl-stride))]
+              (if (and (== (bk-forces rv (bk-type-page)) 1) (< ra (cells-len brk)))
+                (let [^I32 had (cells-at brk ra)]
+                  (if (== (bk-forces had (bk-type-page)) 1)
+                    (cells-set brk ra (bk-combine had rv))
+                    (cells-set brk ra rv))
+                  (set changed (+ changed 1))))
+              (set rq rk))
+            (set rq (+ rq 1))))))
     (return changed)))
 
 (defn ^:pub ^I32 rd-lead-blanks [^Cells brk ^I32 rootbox ^I32 progression]
@@ -3998,9 +4023,14 @@
   (comment "How placement `p`'s lines are turned (B14): 0 horizontal, 1 a")
   (comment "vertical mode whose blocks run right to left, 2 one whose run")
   (comment "left to right (`vertical-lr`, `sideways-lr`).")
+  (comment "D1430: THE MODE ITS LINES ARE IN is the fragment's FLOW mode")
+  (comment "(`ff-flow`), not its `ff-mode`: an orthogonal flow root that holds")
+  (comment "its own lines -- a `vertical-rl` div of text under a horizontal")
+  (comment "root -- is turned to its parent's axes, so its `ff-mode` said")
+  (comment "horizontal and its inline-blocks were placed along a horizontal line.")
   (let [^I32 f (rd-fp-at placed p (rd-fp-frag))]
     (if (< f 0) (return 0))
-    (let [^I32 mode (fr-at frags f (ff-mode))]
+    (let [^I32 mode (fr-at frags f (ff-flow))]
       (if (== (wm-vertical mode) 0) (return 0))
       (if (or (== mode (wm-vertical-lr)) (== mode (wm-sideways-lr))) (return 2))
       (return 1))))
@@ -4038,6 +4068,35 @@
   (return (+ (+ (rd-fp-at placed p (rd-fp-block)) (cells-at atomics (+ at 3)))
              (rd-lw-at windows p (rd-lw-shift)))))
 
+(defn ^I32 rd-el-dir [^Cells boxes ^Cells wmd ^I32 box ^I32 dir]
+  (comment "D1430: `box`'s element's own direction (`wmd`), else `dir`.")
+  (if (or (< box 0) (>= box (bx-count boxes))) (return dir))
+  (let [^I32 el (bx-at boxes box (bf-el))]
+    (if (< el 0) (return dir))
+    (if (>= (+ (* el 2) 1) (cells-len wmd)) (return dir))
+    (return (cells-at wmd (+ (* el 2) 1)))))
+
+(defn ^I32 rd-ib-mode [^Cells boxes ^Cells wmd ^Cells frags ^Cells placed ^I32 p
+                       ^I32 box ^I32 mode]
+  (comment "D1430: the mode an inline-block on placement `p`'s lines is laid")
+  (comment "out in. css-writing-modes-3 7: a box is laid out in its own writing")
+  (comment "mode, and every inline-block was laid out in the PAGE's `mode`, so")
+  (comment "in a `vertical-rl` flow under a horizontal root one 5px wide and")
+  (comment "50px tall was drawn 50 wide and 5 tall (available-size-006's green")
+  (comment "span 12x22 for 22x12). Its own mode when that is parallel to the")
+  (comment "line's flow (`ff-flow`, as `tp-inline-block-metrics` measures it on")
+  (comment "the line); a box perpendicular to its line, an orthogonal")
+  (comment "inline-block, keeps the page's, as before.")
+  (if (or (< box 0) (>= box (bx-count boxes))) (return mode))
+  (let [^I32 el (bx-at boxes box (bf-el))
+        ^I32 f (rd-fp-at placed p (rd-fp-frag))]
+    (if (or (< el 0) (< f 0)) (return mode))
+    (if (>= (+ (* el 2) 1) (cells-len wmd)) (return mode))
+    (let [^I32 own (cells-at wmd (* el 2))]
+      (if (== (wm-vertical own) (wm-vertical (fr-at frags f (ff-flow))))
+        (return own))
+      (return mode))))
+
 (defn ^:pub ^I32 rd-inline-blocks-from [^:mut ^Cells frags ^:mut ^Cells links
                                    ^:mut ^Cells results ^:mut ^Cells struts
                                    ^:mut ^Cells kidbuf ^:mut ^Cells cands
@@ -4046,7 +4105,7 @@
                                    ^Cells model ^:mut ^Cells flts ^Cells brk
                                    ^Cells lines ^Cells intr ^Cells heights
                                    ^:mut ^Cells placed ^Cells atomics
-                                   ^Cells windows ^I32 mode ^I32 dir ^I32 first-owner]
+                                   ^Cells windows ^Cells wmd ^I32 mode ^I32 dir ^I32 first-owner]
   (comment "Every inline-block on a line, laid out and placed with everything")
   (comment "inside it (D944): its fragment goes where `pa-place-atomics` put")
   (comment "its border box inside its paragraph, and `rd-place-descend` walks")
@@ -4069,16 +4128,20 @@
             ^I32 owner (cells-at atomics (+ at 1))]
         (if (and (== (rd-is-inline-block boxes model box) 1)
                  (== (rd-items-owner boxes owner) 0))
-          (let [^I32 f (rd-ib-layout frags links results struts kidbuf cands
-                                     tokens boxes kids facts model flts brk
-                                     lines intr heights box mode dir)
-                ^I32 n0 (rd-fp-count placed)
+          (let [^I32 n0 (rd-fp-count placed)
                 ^:mut ^I32 p first-owner]
             (while (< p n0)
               (do (if (== (rd-fp-at placed p (rd-fp-box)) owner)
                     (if (== (rd-lw-holds windows p (cells-at atomics (+ at 3))
                                          (cells-at atomics (+ at 5))) 1)
-                    (let [^I32 page (rd-fp-at placed p (rd-fp-page))
+                    (let [^I32 lmode (rd-ib-mode boxes wmd frags placed p box mode)
+                          ^:mut ^I32 ldir dir]
+                      (if (!= lmode mode)
+                        (set ldir (rd-el-dir boxes wmd box dir)))
+                    (let [^I32 f (rd-ib-layout frags links results struts kidbuf cands
+                                               tokens boxes kids facts model flts brk
+                                               lines intr heights box lmode ldir)
+                          ^I32 page (rd-fp-at placed p (rd-fp-page))
                           ^I32 x (rd-atomic-x frags placed windows atomics p at)
                           ^I32 y (rd-atomic-y frags placed windows atomics p at)]
                       (rd-place-descend frags links f page x y -1 -1 placed)
@@ -4086,7 +4149,7 @@
                       (comment "ONE PLACEMENT AND NOT ONE PER FRAGMENT OF")
                       (comment "THE PARAGRAPH: the row is on one line, and")
                       (comment "the window says which fragment holds it (D987).")
-                      (set p n0))))
+                      (set p n0)))))
                   (set p (+ p 1))))))
         (set r (- r 1))))
     (return got)))
@@ -4095,9 +4158,9 @@
                                    ^:mut ^Cells kidbuf ^:mut ^Cells cands ^:mut ^Cells tokens
                                    ^Cells boxes ^Cells kids ^Cells facts ^Cells model ^:mut ^Cells flts ^Cells brk
                                    ^Cells lines ^Cells intr ^Cells heights ^:mut ^Cells placed ^Cells atomics
-                                   ^Cells windows ^I32 mode ^I32 dir]
+                                   ^Cells windows ^Cells wmd ^I32 mode ^I32 dir]
   (return (rd-inline-blocks-from frags links results struts kidbuf cands tokens boxes kids facts model flts brk
-                                 lines intr heights placed atomics windows mode dir 0)))
+                                 lines intr heights placed atomics windows wmd mode dir 0)))
 
 (defn ^:pub ^I32 rd-vertical-el [^Cells boxes ^Cells wmd ^I32 box]
   (comment "Whether `box`'s element's own writing mode (`wmd`, the cascade's")
@@ -5778,23 +5841,47 @@
                       (comment "reads it `rtl` (css-position-3: the static position and")
                       (comment "an over-constrained box follow the static-position")
                       (comment "containing block's writing mode) -- and its inline")
-                      (comment "offset, from the top, the page's block one. A frame")
-                      (comment "whose inline axis starts at the bottom (`sideways-lr`,")
-                      (comment "`direction: rtl`) is left as it was.")
+                      (comment "offset, from the top, the page's block one.")
+                      (comment "D1430: AND EVERY PERPENDICULAR PAIR. A horizontal frame")
+                      (comment "under a vertical page turns the same way (its block")
+                      (comment "offset, from the top, is the page's inline one). A")
+                      (comment "frame whose inline axis starts on the side the page's")
+                      (comment "block axis ENDS -- `sideways-lr`, a vertical `rtl` one")
+                      (comment "under a horizontal page, an `ltr` horizontal one under")
+                      (comment "`vertical-rl` -- measures from the far edge: its offset")
+                      (comment "is where the box's margin box ENDS, the containing")
+                      (comment "block's padding extent less it, and `rd-fx-dir`'s bit 2")
+                      (comment "tells `rd-fx-one` to take the box's laid-out size off")
+                      (comment "(`rd-fx-hypo-block`). Such frames were read on the")
+                      (comment "page's axes, so the box sat at the top or the left.")
                       (if (and (and (>= top 0) (>= fr 0))
-                               (and (== fr (rd-ortho-root model parents cb))
-                                    (== (wm-vertical mode) 0)))
-                        (let [^I32 fm (bm-ortho-mode model fr)]
-                          (if (and (!= (wm-vertical fm) 0)
-                                   (and (== (af-at facts parent (af-dir)) (wm-ltr))
-                                        (== (wm-physical (lg-inline-start) fm (wm-ltr)) (px-top))))
+                               (== fr (rd-ortho-root model parents cb)))
+                        (let [^I32 fm (bm-ortho-mode model fr)
+                              ^I32 pdir (af-at facts parent (af-dir))
+                              ^I32 is (wm-physical (lg-inline-start) fm pdir)
+                              ^I32 pbs (wm-physical (lg-block-start) mode (wm-ltr))]
+                          (if (!= (wm-vertical fm) (wm-vertical mode))
                             (do (set hi (- (+ (rd-static-edge frags links model lines heights fp box)
                                               (rd-carry frags links fp top 1))
                                            (bm-at model cb (bm-border-block-start))))
                                 (set hb si)
                                 (set hd (wm-ltr))
-                                (if (== (wm-physical (lg-block-start) fm (wm-ltr)) (px-right))
-                                  (set hd (wm-rtl)))))))
+                                (if (!= (wm-physical (lg-block-start) fm (wm-ltr))
+                                        (wm-physical (lg-inline-start) mode (wm-ltr)))
+                                  (set hd (wm-rtl)))
+                                (if (!= is pbs)
+                                  (let [^I32 cf (fr-first-of frags cb)
+                                        ^:mut ^I32 ext (gm-height (fr-at frags cf (ff-inline-size))
+                                                                  (fr-at frags cf (ff-block-size))
+                                                                  (fr-at frags cf (ff-mode)))]
+                                    (if (!= (wm-vertical mode) 0)
+                                      (set ext (gm-width (fr-at frags cf (ff-inline-size))
+                                                         (fr-at frags cf (ff-block-size))
+                                                         (fr-at frags cf (ff-mode)))))
+                                    (set hb (- (- (- ext (bm-at model cb (bm-border-inline-start)))
+                                                  (bm-at model cb (bm-border-inline-end)))
+                                               si))
+                                    (set hd (+ hd 2))))))))
                       (cells-set rows (+ at (rd-fx-inline-hypo)) hi)
                       (cells-set rows (+ at (rd-fx-block-hypo)) hb)
                       (cells-set rows (+ at (rd-fx-dir)) hd))
@@ -5837,6 +5924,17 @@
 ;; their own, because its own edges lie on the other axes and are inside the
 ;; fragment already -- so its offsets and `auto` margins (`lo-orthogonal`
 ;; reads them in its parent's mode) place a box of its physical size.
+(defn ^I32 rd-fx-hypo-block [^Cells model ^Cells fixed ^I32 i ^I32 box ^I32 h]
+  (comment "Row `i`'s static block offset for the ladder, the margin box's")
+  (comment "start. D1430: where `rd-statics` set `rd-fx-dir`'s bit 2 the row")
+  (comment "holds where the margin box ENDS (a frame read from the far edge), so")
+  (comment "the box's laid-out border-box size `h` and its margins come off.")
+  (let [^I32 hb (rd-fx-at fixed i (rd-fx-block-hypo))]
+    (if (== (bit-and (rd-fx-at fixed i (rd-fx-dir)) 2) 0)
+      (return hb))
+    (return (- (- (- hb h) (bl-margin (bm-at model box (bm-margin-block-start))))
+               (bl-margin (bm-at model box (bm-margin-block-end)))))))
+
 (defn ^I32 rd-fx-ortho [^:mut ^Cells frags ^:mut ^Cells links
                         ^:mut ^Cells results ^:mut ^Cells struts
                         ^:mut ^Cells kidbuf ^:mut ^Cells placed
@@ -5868,7 +5966,7 @@
       (po-block room 0 0 0 0 h bs be
                 (bm-at model box (bm-margin-block-start))
                 (bm-at model box (bm-margin-block-end))
-                (rd-fx-at fixed i (rd-fx-block-hypo)) h pob)
+                (rd-fx-hypo-block model fixed i box h) h pob)
       (let [^I32 pw (gm-width pga pgr mode)
             ^I32 ph (gm-height pga pgr mode)
             ^I32 cw (gm-width w h mode)
@@ -5908,7 +6006,7 @@
     (comment "BLOCK'S `direction` (P3.16 RTL), `rd-statics` filled below --")
     (comment "never `dir`, which is the PAGE's and only still used here to")
     (comment "lay the box's own contents out in its own mode.")
-    (if (!= (rd-fx-at fixed i (rd-fx-dir)) (wm-ltr))
+    (if (== (bit-and (rd-fx-at fixed i (rd-fx-dir)) 1) 1)
       (set rtl 1))
     (let [^I32 om (bm-ortho-mode model box)]
       (if (and (>= om 0) (!= om mode))
@@ -6005,7 +6103,7 @@
                 be
                 (bm-at model box (bm-margin-block-start))
                 (bm-at model box (bm-margin-block-end))
-                (rd-fx-at fixed i (rd-fx-block-hypo))
+                (rd-fx-hypo-block model fixed i box (fr-at frags frag (ff-block-size)))
                 (lu-clamp (- (fr-at frags frag (ff-block-size))
                              (+ (bm-at model box (bm-edges-block-start))
                                 (bm-at model box (bm-edges-block-end)))))
@@ -6219,20 +6317,53 @@
         (return 0))
       (return (- sum edge)))))
 
+(defn ^I32 rd-pl-cw [^Cells frags ^Cells placed ^I32 row]
+  (let [^I32 f (rd-fp-at placed row (rd-fp-frag))]
+    (return (gm-width (fr-at frags f (ff-inline-size)) (fr-at frags f (ff-block-size))
+                      (fr-at frags f (ff-mode))))))
+
+(defn ^I32 rd-pl-block [^Cells frags ^Cells placed ^I32 row ^I32 mode ^I32 pw]
+  (comment "D1430: placement `row`'s LOGICAL block offset in a page area `pw`")
+  (comment "wide: its y on a horizontal page, its x on a `vertical-lr` one, and")
+  (comment "on one whose blocks run right to left the distance from the area's")
+  (comment "right edge to the box's (a placement is a physical point, D931).")
+  (if (== (wm-vertical mode) 0)
+    (return (rd-fp-at placed row (rd-fp-block))))
+  (if (== (wm-physical (lg-block-start) mode (wm-ltr)) (px-right))
+    (return (- (- pw (rd-fp-at placed row (rd-fp-inline))) (rd-pl-cw frags placed row))))
+  (return (rd-fp-at placed row (rd-fp-inline))))
+
+(defn ^I32 rd-pl-set-block [^Cells frags ^:mut ^Cells placed ^I32 row ^I32 mode
+                            ^I32 pw ^I32 lb]
+  (comment "And placement `row` moved to logical block offset `lb`.")
+  (let [^I32 at (* row (rd-fp-stride))]
+    (if (== (wm-vertical mode) 0)
+      (do (cells-set placed (+ at (rd-fp-block)) lb)
+          (return 0)))
+    (if (== (wm-physical (lg-block-start) mode (wm-ltr)) (px-right))
+      (let [^I32 cw (rd-pl-cw frags placed row)]
+        (cells-set placed (+ at (rd-fp-inline)) (- (- pw lb) cw))
+        (return 0)))
+    (cells-set placed (+ at (rd-fp-inline)) lb)
+    (return 0)))
+
 (defn ^I32 rd-abs-move [^Cells frags ^Cells links ^Cells model ^Cells flow
                         ^:mut ^Cells placed ^I32 row ^I32 cb ^I32 ob
-                        ^I32 mode]
+                        ^I32 mode ^I32 pw]
   (comment "Move placement `row` to the fragment of `cb` its block offset")
   (comment "falls in: the offset from the first fragment's padding top is")
   (comment "walked down the fragments' content extents, in flow order, and")
   (comment "the box lands on that fragment's page at the remainder. Answers")
   (comment "1 when it moved.")
+  (comment "D1430: IN EVERY WRITING MODE. The offset is the placement's")
+  (comment "logical block one (`rd-pl-block`, `pw` the page area's width), so")
+  (comment "a `vertical-rl` page's boxes past their containing block's first")
+  (comment "page go on along the pages leftward; this returned on any vertical")
+  (comment "page, and every such box stayed on the first page, off its left edge.")
   (if (< cb 0)
     (return 0))
-  (if (!= (wm-vertical mode) 0)
-    (return 0))
   (let [^I32 n (rd-fp-count flow)
-        ^I32 off (- (rd-fp-at placed row (rd-fp-block)) ob)
+        ^I32 off (- (rd-pl-block frags placed row mode pw) ob)
         ^:mut ^I32 c 0
         ^:mut ^I32 seen 0
         ^:mut ^I32 lpage -1
@@ -6253,8 +6384,7 @@
                       (return 0))
                     (cells-set placed (+ (* row (rd-fp-stride)) (rd-fp-page))
                                (rd-fp-at flow i (rd-fp-page)))
-                    (cells-set placed (+ (* row (rd-fp-stride)) (rd-fp-block))
-                               (+ origin (- off c)))
+                    (rd-pl-set-block frags placed row mode pw (+ origin (- off c)))
                     (return 1)))
               (set lpage (rd-fp-at flow i (rd-fp-page)))
               (set lorigin origin)
@@ -6265,8 +6395,7 @@
     (if (< seen 2)
       (return 0))
     (cells-set placed (+ (* row (rd-fp-stride)) (rd-fp-page)) lpage)
-    (cells-set placed (+ (* row (rd-fp-stride)) (rd-fp-block))
-               (+ lorigin (- off lc)))
+    (rd-pl-set-block frags placed row mode pw (+ lorigin (- off lc)))
     (return 1)))
 
 (defn ^:pub ^I32 rd-absolute [^:mut ^Cells frags ^:mut ^Cells links
@@ -6321,7 +6450,8 @@
                          intr heights abs page i wide tall mode dir oi ob avail
                          room)
               (let [^I32 last (- (rd-fp-count placed) 1)]
-                (rd-abs-move frags links model flow placed last cb ob mode))))
+                (rd-abs-move frags links model flow placed last cb ob mode
+                             (gm-width avail room mode)))))
           (set i (+ i 1))))
     (return (rd-fp-count placed))))
 
@@ -6355,9 +6485,11 @@
   (comment "for the next page, moved up by the rooms before it, each copy")
   (comment "showing its page's band (D1296's `bl-band`, which paint clips).")
   (comment "Answers how many pages the boxes reach (nought for none), which")
-  (comment "the caller makes. Horizontal writing only, as `rd-abs-move`.")
-  (if (!= (wm-vertical mode) 0)
-    (return 0))
+  (comment "the caller makes.")
+  (comment "D1430: AND ON A VERTICAL PAGE, which returned here: the offsets")
+  (comment "are the placement's logical block ones (`rd-pl-block`), so a box")
+  (comment "past a `vertical-rl` flow's last page reaches the pages after it,")
+  (comment "leftward. `pw` is the page area's width on that page.")
   (po-parents boxes kids parents)
   (let [^I32 n (rd-fx-count abs)
         ^I32 rows (rd-fp-count placed)
@@ -6370,7 +6502,7 @@
             (if (< cb 0)
               (if (and (>= row 0) (< row rows))
                 (let [^I32 f (rd-fp-at placed row (rd-fp-frag))
-                      ^I32 y (rd-fp-at placed row (rd-fp-block))
+                      ^I32 y (rd-pl-block frags placed row mode (gm-width avail room mode))
                       ^I32 h (fr-at frags f (ff-block-size))
                       ^:mut ^I32 p 0
                       ^:mut ^I32 top 0]
@@ -6383,8 +6515,9 @@
                         (set p (+ p 1))))
                   (if (> p 0)
                     (do (cells-set placed (+ (* row (rd-fp-stride)) (rd-fp-page)) p)
-                        (cells-set placed (+ (* row (rd-fp-stride)) (rd-fp-block))
-                                   (- y top))))
+                        (rd-pl-set-block frags placed row mode
+                                         (gm-width avail (rd-abs-room sizes p next) mode)
+                                         (- y top))))
                   (if (> (+ p 1) need)
                     (set need (+ p 1)))
                   ;; AND ON while it ends past the page.
@@ -6403,8 +6536,8 @@
                                                     lines intr heights abs q i avail
                                                     room mode dir 0 0 avail room)
                                   ^I32 last (- (rd-fp-count placed) 1)]
-                              (cells-set placed (+ (* last (rd-fp-stride)) (rd-fp-block))
-                                         (- y qtop))
+                              (rd-pl-set-block frags placed last mode
+                                               (gm-width avail qroom mode) (- y qtop))
                               (bl-band frags links g (- qtop y) (+ (- qtop y) qroom))
                               (if (> (+ q 1) need)
                                 (set need (+ q 1)))

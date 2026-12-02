@@ -1,0 +1,13 @@
+group A M1 the line is turned by the fragment's ff-mode (main): RED -- rc=1; D1430 orthogonal: an inline-block in a vertical-rl flow under a horizontal root is laid out in its own mode | D1430 orthogonal: an inline-block in a vertical-lr flow under a horizontal root is laid out in its own mode
+group A M3 rd-abs-move reads the placement's y on a vertical page: RED -- rc=1; D1430 orthogonal: a vertical-rl page moves an absolute box to the page its containing block reaches
+group A M5 the far-edge static offset keeps the box's size on: RED -- rc=1; D1430 orthogonal: a static position in a horizontal frame under a vertical root
+group A M8 a page value stops below the root (main): RED -- rc=1; D1426 :blank: suppressed leading pages are not blank | D1430 root break: a first chapter's spread break sets the first page's side
+group A M10 B2 pages on the named path get no frames: RED -- rc=1; D1430 B2: an absolute box past the flow on the named-page path
+group A M11 a fixed box never keeps a page from :blank (main): RED -- rc=1; D1430 :blank: a fixed box with printable content makes no page blank
+group C M7 a horizontal frame under a vertical page is not turned (main): RED -- rc=1; D1430 orthogonal: a static position in a horizontal frame under a vertical root
+group B M2 an inline-block is laid out in the page's mode (main): RED -- rc=1; D1430 orthogonal: an inline-block in a vertical-rl flow under a horizontal root is laid out in its own mode | D1430 orthogonal: an inline-block in a vertical-lr flow under a horizontal root is laid out in its own mode
+group B M4 rd-abs-pages returns on a vertical page (main): RED -- rc=1; D1430 orthogonal: an absolute box of the initial containing block reaches a later vertical page
+group B M6 a frame is never read from its far edge (main): RED -- rc=1; D1430 orthogonal: a static position in a frame whose inline axis starts at the bottom | D1430 orthogonal: and its margins
+group B M9 B2 on the ordinary path only (main): RED -- rc=1; D1430 B2: an absolute box past the flow on the named-page path | D1430 B2: and a named page's
+group B M12 white space is printable content: RED -- rc=1; D1430 :blank: a fixed box with printable content makes no page blank
+# group B first ran with an M6 that left a Go variable unused (a compile error, so every B mutant read SURVIVED); M6 rewritten to keep it used and group B rerun.

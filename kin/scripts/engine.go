@@ -6092,10 +6092,39 @@ func main() {
     // `left` break whose next page is already a left page inserts none.
     check("D1426 :blank: no page is blank without one",d1421NthPages(`.ch{break-before:page}@page :blank{size:100px 100px}`,d1426Ch)+" | "+d1421NthPages(`.ch{break-before:left}@page :blank{size:100px 100px}`,`<div style="height:50px"></div><div class=ch style="height:50px"></div>`),"2 12800 12800 | 2 12800 12800")
     // A spread break the root takes suppresses the empty first pages (3.3):
-    // they are not printed, so not blank. Three `left` chapters: pages 1
-    // and 2 hold chapters one and two, page 3 is blank, chapter three is
-    // page 4 -- the sides nome gives these pages today (see the D1426 row).
-    check("D1426 :blank: suppressed leading pages are not blank",d1421NthPages(`.ch{break-before:left}@page :blank{size:100px 100px}`,d1426Ch+`<div class=ch style="height:50px"></div>`),"4 12800 12800 6400 12800")
+    // they are not printed, so not blank. Three `left` chapters: the first
+    // chapter's break reaches the root (D1430), so page 1 is a left page
+    // and holds chapter one; pages 2 and 4 are the blank right pages before
+    // chapters two and three (pages 3 and 5). D1426 saw 4 pages, the first
+    // a right page.
+    check("D1426 :blank: suppressed leading pages are not blank",d1421NthPages(`.ch{break-before:left}@page :blank{size:100px 100px}`,d1426Ch+`<div class=ch style="height:50px"></div>`),"5 12800 6400 12800 6400 12800")
+    // D1430, css-page-3 3.3: "To explicitly force a document to begin
+    // printing on a left or right page, authors can specify a break-before
+    // value that propagates a page break to the root", and its example
+    // prints a `break-before: left` document's first page on a `:left`
+    // page (`html { break-before: always }` too, in a left-to-right
+    // document). The first chapter's value reached only the root's first
+    // child (D1068 stopped page values below the root), so the first page
+    // was a right page. :left pages are 100px wide here.
+    d1430Left:=`@page :left{size:100px 100px}`
+    check("D1430 root break: a first chapter's spread break sets the first page's side",d1421NthPages(`.ch{break-before:left}`+d1430Left,d1426Ch)+" | "+d1421NthPages(`.ch{break-before:right}`+d1430Left,d1426Ch)+" | "+d1421NthPages(`.ch{break-before:verso}`+d1430Left,d1426Ch),"3 6400 12800 6400 | 3 12800 6400 12800 | 3 6400 12800 6400")
+    check("D1430 root break: and a page break makes the first printed page the second, a left page",d1421NthPages(`.ch{break-before:page}`+d1430Left,d1426Ch)+" | "+d1421NthPages(d1430Left,d1426Ch),"2 6400 12800 | 1 12800")
+    // D1430: B2 ON THE NAMED-PAGE PATH (D1426's (b)). An absolute box of the
+    // initial containing block at 250px reaches page 3 of 100px pages; a
+    // document with an `:nth()` rule (or a named page, `:blank`, a
+    // footnote) takes the path that made no page for it, so it was drawn
+    // nowhere. The page past the flow is page 3 and matches :nth(3).
+    d1430Abs:=`<div style="height:50px"></div><div style="position:absolute;top:250px;width:10px;height:10px;background:blue"></div>`
+    check("D1430 B2: an absolute box past the flow on the named-page path",d1421NthPages(`@page :nth(3){size:100px 100px}`,d1430Abs)+" | "+d1421NthPages(`@page :nth(2){size:100px 100px}`,d1430Abs)+" | "+d1421NthPages(``,d1430Abs),"3 12800 12800 6400 | 3 12800 6400 12800 | 3 12800 12800 12800")
+    d1430Named:=footGeometry(`@page{size:200px 100px;margin:0}div{page:body}`,d1430Abs,6400,6400)
+    check("D1430 B2: and a named page's",d1430Named["pages"]+" "+d1430Named["notes"],"3 2:0,3200,640,640")
+    // D1430, css-page-3 3.2: a content-empty page's area holds "no printable
+    // content other than backgrounds and/or borders". A `position: fixed`
+    // box is drawn on every page (CSS 2.1 9.6.1), the inserted one too, so
+    // one with text makes no page blank; one with only a background does
+    // not count. D1426 matched `:blank` on the page whatever it held.
+    d1430Fixed:=func(fixed string)string{return d1421NthPages(d1426Right+`@page :blank{size:100px 100px}`,`<div style="position:fixed;top:0;left:0;width:10px;height:10px;background:#00f">`+fixed+`</div>`+d1426Ch)}
+    check("D1430 :blank: a fixed box with printable content makes no page blank",d1430Fixed("x")+" | "+d1430Fixed("")+" | "+d1430Fixed(" "),"3 12800 12800 12800 | 3 12800 6400 12800 | 3 12800 6400 12800")
     // 4.4: :blank counts in g with :first, so it beats :left whatever the
     // order; it combines with the spread classes (page 2 is a left page) and
     // never with :first (the first printed page has content).
@@ -19490,6 +19519,114 @@ func main() {
         "8..28,32..42 246..266,2..12 38..58,2..12")
       check("D1424 positioned: a fixed box's margins move it from the page's edges",
         at(`<div class=a style="position:fixed;bottom:0;right:0;margin:0 9px 5px 0"></div>`), "571..591,785..795")
+    }
+
+    // D1430 (B25): AN ATOMIC INLINE IN AN ORTHOGONAL FLOW IS LAID OUT IN ITS
+    // OWN MODE (css-writing-modes-3 7), absolute boxes PAST THEIR CONTAINING
+    // BLOCK'S FIRST PAGE on a vertical page, and the STATIC POSITION in every
+    // perpendicular frame. Fills in px on a 600px by 800px page, `p:x0..x1,y0..y1`.
+    if filter == "" || strings.Contains("D1430 orthogonal", filter) {
+      eng := nomeapi.New(nomeapi.NewConfig())
+      med := nomeapi.Medium{Inline: 600 * 64, FirstRoom: 800 * 64, NextRoom: 800 * 64}
+      rects := func(html string, colour int32) []string {
+        d := eng.Expand(html)
+        d.Resolve(eng)
+        pr := eng.Project(d, med)
+        var out []string
+        for pg := int32(0); pg < pr.Pages(); pg++ {
+          t := port.NewCells()
+          pr.DisplayList(eng, d, pg, t)
+          for a := int32(0); a < port.CellsLen(t); a = displaylist.DlNext(t, a) {
+            if displaylist.DlOp(t, a) != displaylist.DlFill() || displaylist.DlFillColour(t, a) != colour { continue }
+            q := displaylist.DlFillPathAt(t, a)
+            out = append(out, fmt.Sprintf("%d:%d..%d,%d..%d", pg, port.CellsAt(t, q+2)/64, port.CellsAt(t, q+6)/64, port.CellsAt(t, q+3)/64, port.CellsAt(t, q+7)/64))
+          }
+        }
+        return out
+      }
+      blue, red, magenta, green := int32(-16776961), int32(-65536), int32(-65281), int32(-16711936)
+      // Size and inline extent: `wxh@y0..y1`.
+      sized := func(rs []string) string {
+        var out []string
+        for _, r := range rs {
+          var pg, x0, x1, y0, y1 int
+          fmt.Sscanf(r, "%d:%d..%d,%d..%d", &pg, &x0, &x1, &y0, &y1)
+          out = append(out, fmt.Sprintf("%dx%d@%d..%d", x1-x0, y1-y0, y0, y1))
+        }
+        return strings.Join(out, " ")
+      }
+      // (1) In a `vertical-rl` div under a horizontal root -- the div holds
+      // its own lines, an orthogonal flow root turned to the page's axes --
+      // a 5px by 50px inline-block was laid out in the page's mode and drawn
+      // 50 wide and 5 tall, along a horizontal line; its lines run down the
+      // page, so the 30px by 20px one after it starts 50px down.
+      ib := `<style>body{margin:0}.ib{display:inline-block}</style><div style="writing-mode:%s;height:300px"><span class=ib style="width:5px;height:50px;background:blue"></span><span class=ib style="width:30px;height:20px;background:red"></span><span class=ib style="width:40px;height:60px;background:#f0f"><div style="width:10px;background:#0f0"></div></span></div>`
+      for _, m := range []string{"vertical-rl", "vertical-lr"} {
+        h := fmt.Sprintf(ib, m)
+        check("D1430 orthogonal: an inline-block in a "+m+" flow under a horizontal root is laid out in its own mode",
+          sized(rects(h, blue))+" "+sized(rects(h, red))+" "+sized(rects(h, magenta)), "5x50@0..50 30x20@50..70 40x60@70..130")
+      }
+      // Its contents too: the 10px-wide block child starts at the
+      // inline-block's block-start edge -- its right in `vertical-rl`, its
+      // left in `vertical-lr` -- and fills its 60px inline size.
+      edges := func(m string) string {
+        h := fmt.Sprintf(ib, m)
+        var a, b [5]int
+        mr, gr := rects(h, magenta), rects(h, green)
+        if len(mr) == 0 || len(gr) == 0 { return "missing" }
+        fmt.Sscanf(mr[0], "%d:%d..%d,%d..%d", &a[0], &a[1], &a[2], &a[3], &a[4])
+        fmt.Sscanf(gr[0], "%d:%d..%d,%d..%d", &b[0], &b[1], &b[2], &b[3], &b[4])
+        return fmt.Sprintf("%d,%d %dx%d", b[1]-a[1], a[2]-b[2], b[2]-b[1], b[4]-b[3])
+      }
+      check("D1430 orthogonal: an inline-block's block child starts at its block-start edge", edges("vertical-rl")+" | "+edges("vertical-lr"), "30,0 10x60 | 0,30 10x60")
+      // (control) a horizontal page's inline-block is as it was.
+      check("D1430 orthogonal: (control) a horizontal inline-block on a horizontal page",
+        sized(rects(`<style>body{margin:0}</style><span style="display:inline-block;width:5px;height:50px;background:blue"></span>`, blue)), "5x50@0..50")
+      // (2) A VERTICAL PAGE'S ABSOLUTE BOXES PAST THE FIRST PAGE. Under a
+      // `vertical-rl` root the 600px-wide page's block axis runs leftward;
+      // a 1500px-wide positioned block from the right edge spans pages 0..2.
+      // `left:0` is its block end, 1480..1500px along: page 2 (1200..1800),
+      // x = 600 - 300 = 300..320. `right:900px` is 900..920px: page 1, x =
+      // 280..300. At main both stayed on page 0, off its left edge.
+      vrl := `<style>html{writing-mode:vertical-rl}body{margin:0}</style><div style="position:relative;width:1500px;height:100px"><div style="position:absolute;left:0;top:0;width:20px;height:10px;background:blue"></div><div style="position:absolute;right:900px;top:0;width:20px;height:10px;background:red"></div></div>`
+      check("D1430 orthogonal: a vertical-rl page moves an absolute box to the page its containing block reaches",
+        strings.Join(rects(vrl, blue), " ")+" "+strings.Join(rects(vrl, red), " "), "2:300..320,0..10 1:280..300,0..10")
+      // B2 on a vertical page: a box of the initial containing block at
+      // `left:-700px` is 1280..1300px along a `vertical-rl` flow (600 + 700
+      // less its 20px), page 2 at x 500..520; `left:1300px` under
+      // `vertical-lr` is page 2 at 100..120. At main: page 0, off the edge.
+      icb := func(root, inset string) string {
+        return strings.Join(rects(`<style>html{writing-mode:`+root+`}body{margin:0}</style><div style="width:100px;height:100px"></div><div style="position:absolute;`+inset+`;top:0;width:20px;height:10px;background:blue"></div>`, blue), " ")
+      }
+      check("D1430 orthogonal: an absolute box of the initial containing block reaches a later vertical page",
+        icb("vertical-rl", "left:-700px")+" "+icb("vertical-lr", "left:1300px"), "2:500..520,0..10 2:100..120,0..10")
+      // (3) STATIC POSITIONS in the frames D1424 left on the page's axes:
+      // after a 30px block in a 300px by 200px containing block, a 20px by
+      // 10px box with `auto` insets. `sideways-lr` (inline axis from the
+      // bottom, blocks left to right): 30px from the left, on the bottom
+      // edge; `vertical-rl; direction: rtl` the same from the right;
+      // `vertical-lr; direction: rtl` from the left; its margins (1px 2px
+      // 3px 4px) move it 4px right and 3px up. At main each sat at the left
+      // or the right, 30px down, as if the frame were horizontal.
+      st := `<style>body{margin:0}.cb{position:relative;width:300px;height:200px}.s{width:30px;height:30px}.a{position:absolute;width:20px;height:10px;background:blue}</style>`
+      one := func(pre, cbstyle, astyle string) string {
+        return strings.Join(rects(st+pre+`<div class=cb style="`+cbstyle+`"><div class=s></div><div class=a style="`+astyle+`"></div></div>`, blue), " ")
+      }
+      check("D1430 orthogonal: a static position in a frame whose inline axis starts at the bottom",
+        one("", "writing-mode:sideways-lr", "")+" "+one("", "writing-mode:sideways-lr", "writing-mode:sideways-lr")+" "+
+          one("", "writing-mode:vertical-rl;direction:rtl", "")+" "+one("", "writing-mode:vertical-lr;direction:rtl", ""),
+        "0:30..50,190..200 0:30..50,190..200 0:250..270,190..200 0:30..50,190..200")
+      check("D1430 orthogonal: and its margins", one("", "writing-mode:sideways-lr", "margin:1px 2px 3px 4px"), "0:34..54,187..197")
+      // A horizontal frame under a vertical root: its block offset (30px
+      // down) is the page's inline one, its inline offset the page's block
+      // one -- from the left edge of a `horizontal-tb` block at the 600px
+      // page's right half (300..600), from its right edge in `rtl`, and from
+      // the page's left under `vertical-lr` (the block at 0..300).
+      check("D1430 orthogonal: a static position in a horizontal frame under a vertical root",
+        one("<style>html{writing-mode:vertical-rl}</style>", "writing-mode:horizontal-tb", "")+" "+
+          one("<style>html{writing-mode:vertical-rl}</style>", "writing-mode:horizontal-tb;direction:rtl", "")+" "+
+          one("<style>html{writing-mode:vertical-lr}</style>", "writing-mode:horizontal-tb", ""),
+        "0:300..320,30..40 0:580..600,30..40 0:0..20,30..40")
     }
 
     // B9 vertical text (css-writing-modes-4 5.1, UAX #50; OpenType `vert`,

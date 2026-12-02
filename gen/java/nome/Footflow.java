@@ -667,6 +667,67 @@ public final class Footflow {
         }
         return 0;
     }
+    public static int flBoxInk(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells imgs, int b, int depth) {
+        // D1430: whether box `b`'s subtree holds printable content other
+        // than backgrounds and borders (css-page-3 3.2): a text box with a
+        // character that is not white space (generated content is text
+        // boxes too) or a replaced image.
+        if (depth > 256) {
+            return 1;
+        }
+        int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
+        if (el >= 0) {
+            if (Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkText()) {
+                int at = Dom.nodeAt(nodes, el, Dom.nfStart());
+                int span = Dom.nodeAt(nodes, el, Dom.nfSpan());
+                int i = 0;
+                while (i < span) {
+                    int c = nome.Port.cellsAt(text, at + i);
+                    if (((c != 32) && (c != 9)) && (((c != 10) && (c != 13)) && (c != 12))) {
+                        return 1;
+                    }
+                    i += 1;
+                }
+                return 0;
+            }
+            if (Paintfill.pfImageWidth(imgs, el) >= 0) {
+                return 1;
+            }
+        }
+        int n = Boxtree.bxAt(boxes, b, Boxtree.bfCount());
+        int k = 0;
+        while (k < n) {
+            int c = Boxtree.bxKid(boxes, kids, b, k);
+            if ((c >= 0) && (c < Boxtree.bxCount(boxes))) {
+                if (flBoxInk(boxes, kids, nodes, text, imgs, c, depth + 1) == 1) {
+                    return 1;
+                }
+            }
+            k += 1;
+        }
+        return 0;
+    }
+    public static int flFixedInk(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells text, nome.Port.Cells imgs) {
+        // D1430: whether a `position: fixed` box, which CSS 2.1 9.6.1
+        // draws on every page, holds printable content. Then no page is
+        // content-empty (css-page-3 3.2: `no printable content other than
+        // backgrounds and/or borders`), so none matches `:blank` (4.2.3).
+        int b = 0;
+        while (b < Boxtree.bxCount(boxes)) {
+            int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
+            if (el >= 0) {
+                if (Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkElement()) {
+                    if (Usedtext.utWord(t, rows, el, Usedtext.usPosition(), Kwtable.kwtPositioned()) == 2) {
+                        if (flBoxInk(boxes, kids, nodes, text, imgs, b, 0) == 1) {
+                            return 1;
+                        }
+                    }
+                }
+            }
+            b += 1;
+        }
+        return 0;
+    }
     public static int flRun(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells pagefrags, nome.Port.Cells pages, nome.Port.Cells state, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells sizes, nome.Port.Cells cuts, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells records, nome.Port.Cells noteout, nome.Port.Cells arects, nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, byte[] t, nome.Port.Cells rows, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells wmd, nome.Port.Cells imgs, nome.Port.Cells pgen, nome.Port.Cells pimg, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells footer, nome.Port.Cells flinks, nome.Port.Cells fanchors, nome.Port.Cells funi, nome.Port.Cells raw, nome.Port.Cells pcache, byte[] ptext, nome.Port.Cells pnames, nome.Port.Cells pused, nome.Port.Cells pgroups, nome.Port.Cells pframes, nome.Port.Cells pbudget, nome.Port.Cells gridcols, nome.Port.Cells trackIntr, int tracks, int tables, nome.Port.Cells insets, int firstName, int forceReflow, int rel, int font, int vw, int vh, int prog, int root, int width, int room, int mode, int dir, nome.Port.Cells atomics, nome.Port.Cells fcalled) {
         nome.Port.cellsDrop(frags, 0);
         nome.Port.cellsDrop(links, 0);
@@ -1023,8 +1084,9 @@ public final class Footflow {
                 int lead = Round.rdLeadBlanks(brk, root, Round.rdProgression(mode, dir));
                 if (Round.rdTableBlankBefore(boxes, kids, brk, tokens, model, root, (page + 1) + lead, Round.rdProgression(mode, dir)) == 1) {
                     int blank = nome.Port.cellsLen(pagefrags);
+                    int inked = flFixedInk(boxes, kids, nodes, t, rows, text, imgs);
                     int pendingName = Flowpage.fgPending(cpg, boxes, kids, ptext, pnames, pused, lines, tokens, root);
-                    int nextName = Flowpage.fgNthName(cpg, boxes, kids, ptext, pnames, lines, tokens, root, pgroups, gstart, blank, 0, pendingName);
+                    int nextName = Flowpage.fgNthNameBlank(cpg, boxes, kids, ptext, pnames, lines, tokens, root, pgroups, gstart, blank, 0, 1 - inked, pendingName);
                     int bw = Flowpage.fgVblank(cpg, cdt, cdx, cdb, pcache, pgroups, mode, dir, prog, nextName, vcache, blank, Pagectx.pcxGeoInlineField(mode));
                     int bh = Flowpage.fgVcell(cpg, pcache, vcache, nextName, blank, prog, Pagectx.pcxGeoRoomField(mode));
                     nome.Port.cellsPush(pagefrags, -1);

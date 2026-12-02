@@ -1128,9 +1128,20 @@ This stage owns:
   page's inline one, measured from the right for `vertical-rl` and
   `sideways-rl` (the ladder then reads that axis `rtl`, which also drops the
   `left` inset of an over-constrained box, the block-end one), and its inline
-  offset, from the top, the page's block one. NOT YET: such a block whose
-  inline axis starts at the bottom (`sideways-lr`, `direction: rtl`), and a
-  horizontal static-position block under a vertical root. A FLEX OR GRID ITEM ROOT: its main-size (row) or column
+  offset, from the top, the page's block one. And every perpendicular pair
+  (D1430): a horizontal static-position block under a vertical root turns
+  the same way, and a frame whose inline axis starts on the side the page's
+  block axis ends (`sideways-lr`, a vertical `rtl` block under a horizontal
+  root, an `ltr` horizontal one under `vertical-rl`) measures from that far
+  edge: the static offset is where the box's margin box ends, and its
+  laid-out size and margins come off it. NOT YET: a box whose parent is in an
+  orthogonal flow but whose containing block is outside it. AN ATOMIC INLINE
+  IN AN ORTHOGONAL FLOW (D1430, css-writing-modes-3 7) is laid out in its own
+  mode where that is parallel to its line's (the flow mode, `ff-flow`, of the
+  fragment holding the line), as the text pass measures it, and placed along
+  that line: an inline-block in a `vertical-rl` div under a horizontal root is
+  drawn at its own width and height, down the page. One perpendicular to its
+  line (an orthogonal inline-block) is still laid out in the page's mode. A FLEX OR GRID ITEM ROOT: its main-size (row) or column
   contribution is its turned block size (or its definite block size and block
   edges), its clamps its block ones; the used main size of a row item, and
   the `stretch` size of a grid item or a column item across the line, is set
@@ -2280,8 +2291,14 @@ containing block is positioned as if the pages were one flow
 (css-position-3): one below page one moves to the page it reaches, one
 passing its page's end is laid out again for each page it reaches, moved up
 by the rooms before it and shown through that page's band, and the pages it
-reaches are made, blank, after the flow's, with the fixed boxes on them (one
-flow only; horizontal writing only). Content wider than the page area is
+reaches are made, blank, after the flow's, with the fixed boxes on them. On
+the named-page path (a named page, `:nth()`, `:blank`, a footnote) too
+(D1430): such a page takes the name of the page before it and the `:nth()`
+conditions its index meets, opens no page group and is not `:blank`. One
+flow only. In every writing mode (D1430): the offsets are the placement's
+logical block ones, so under a `vertical-rl` root a box past the flow goes on
+along the pages leftward; the same holds for an absolute box whose containing
+block fragments over pages (D1215). Content wider than the page area is
 clipped by the page (CSS 2.1 §13.2.3, "content outside the page box"): a
 `white-space: pre` line or a `nowrap` table wider than the page is laid out
 as Chrome lays it out, and its excess is not printed.
@@ -4661,7 +4678,12 @@ the arenas a `Projection` keeps -- fragments, placements, line windows, text
 rows, glyph runs, ToUnicode pairs, the winner's state -- and `info`'s page and
 round counts, settled flag, state width, three text-cache statistics and
 physical progression. The progression's low bit is direction; higher bits
-count suppressed leading physical slots. Hosts pass this opaque number back
+count suppressed leading physical slots: the root's own `break-before`,
+combined with the page break its first in-flow child carries (css-page-3
+§3.3's "a break-before value that propagates a page break to the root",
+D1430; css-break-3 §3.1.1 otherwise stops propagation below the root, which
+takes no break), so a document whose first chapter breaks `left` starts on a
+left page. Hosts pass this opaque number back
 to kin's geometry reader; printed indices, limits, counters, links and
 bookmarks start at zero without allocating the suppressed page records
 (`rd-printed-break`). Interior spread blanks remain printed. The link rows
@@ -5364,7 +5386,15 @@ side the next page is not on. Other pages with no flow content are not blank:
 the empty first pages a root-level spread break makes are suppressed (§3.3) and
 never printed; a page that a root's block-start margin takes whole (D1385) or
 that holds only out-of-flow content was not made by a spread break, and
-out-of-flow content is printable content anyway. css-page-3 does not say what
+out-of-flow content is printable content anyway. For the same reason
+(D1430) no page is blank in a document with a `position: fixed` box that
+holds printable content -- a text box with a character that is not white
+space, generated content included, or a replaced image -- since CSS 2.1
+§9.6.1 draws it on every page, the inserted ones too, and §3.2's
+content-empty page holds "no printable content other than backgrounds
+and/or borders"; a fixed box of only backgrounds and borders leaves the page
+blank. Whether the box falls inside the page area is not asked (one placed
+wholly in the page margin still counts). css-page-3 does not say what
 a blank page is named; nome gives it the start page value of the content after
 it, so `chapter:blank` matches the blank page before a chapter, and the page
 is in no page group (above). `:blank` counts in g, so it beats `:left` and

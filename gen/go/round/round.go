@@ -1006,6 +1006,37 @@ func RdPropagateBreaks(boxes *port.Cells, kids *port.Cells, facts *port.Cells, m
 		}
 		sq += 1
 	}
+	// D1430: AND A PAGE BREAK THAT REACHES THE ROOT'S FIRST CHILD IS
+	// THE ROOT'S, css-page-3 3.3: `To explicitly force a document to
+	// begin printing on a left or right page, authors can specify a
+	// break-before value that propagates a page break to the root`,
+	// and its example puts the first page of a `break-before: left`
+	// document on a `:left` page. The walk above stops a page value
+	// below the root (D1068, before D1124 suppressed the empty pages it
+	// makes), so `rd-lead-blanks` never saw a chapter's `left` and the
+	// first printed page took the right-page context. The child keeps
+	// its value: a break before the first content takes no page.
+	var rk int32 = boxtree.BxAt(boxes, root, boxtree.BfCount())
+	var rq int32 = 0
+	for rq < rk {
+		var rc int32 = boxtree.BxKid(boxes, kids, root, rq)
+		if ((rc >= 0) && (rc < n)) && (port.CellsAt(firsts, rc) == 1) {
+			var rv int32 = blocklayout.BlBreakAt(brk, rc, blocklayout.BlBefore())
+			var ra int32 = root * blocklayout.BlStride()
+			if (breaks.BkForces(rv, breaks.BkTypePage()) == 1) && (ra < int32(len(brkV))) {
+				var had int32 = brkV[ra]
+				if breaks.BkForces(had, breaks.BkTypePage()) == 1 {
+					brkV[ra] = breaks.BkCombine(had, rv)
+				} else {
+					brkV[ra] = rv
+				}
+				changed += 1
+			}
+			rq = rk
+		} else {
+			rq += 1
+		}
+	}
 	return changed
 }
 
@@ -4103,11 +4134,16 @@ func RdAtomicTurn(frags *port.Cells, placed *port.Cells, p int32) int32 {
 	// How placement `p`'s lines are turned (B14): 0 horizontal, 1 a
 	// vertical mode whose blocks run right to left, 2 one whose run
 	// left to right (`vertical-lr`, `sideways-lr`).
+	// D1430: THE MODE ITS LINES ARE IN is the fragment's FLOW mode
+	// (`ff-flow`), not its `ff-mode`: an orthogonal flow root that holds
+	// its own lines -- a `vertical-rl` div of text under a horizontal
+	// root -- is turned to its parent's axes, so its `ff-mode` said
+	// horizontal and its inline-blocks were placed along a horizontal line.
 	var f int32 = RdFpAt(placed, p, RdFpFrag())
 	if f < 0 {
 		return 0
 	}
-	var mode int32 = fragment.FrAt(frags, f, fragment.FfMode())
+	var mode int32 = fragment.FrAt(frags, f, fragment.FfFlow())
 	if wm.WmVertical(mode) == 0 {
 		return 0
 	}
@@ -4149,7 +4185,52 @@ func RdAtomicY(frags *port.Cells, placed *port.Cells, windows *port.Cells, atomi
 	return (RdFpAt(placed, p, RdFpBlock()) + atomicsV[at+3]) + RdLwAt(windows, p, RdLwShift())
 }
 
-func RdInlineBlocksFrom(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, cands *port.Cells, tokens *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, placed *port.Cells, atomics *port.Cells, windows *port.Cells, mode int32, dir int32, firstOwner int32) int32 {
+func rdElDir(boxes *port.Cells, wmd *port.Cells, box int32, dir int32) int32 {
+	wmdV := wmd.V
+	// D1430: `box`'s element's own direction (`wmd`), else `dir`.
+	if (box < 0) || (box >= boxtree.BxCount(boxes)) {
+		return dir
+	}
+	var el int32 = boxtree.BxAt(boxes, box, boxtree.BfEl())
+	if el < 0 {
+		return dir
+	}
+	if ((el * 2) + 1) >= int32(len(wmdV)) {
+		return dir
+	}
+	return wmdV[(el*2)+1]
+}
+
+func rdIbMode(boxes *port.Cells, wmd *port.Cells, frags *port.Cells, placed *port.Cells, p int32, box int32, mode int32) int32 {
+	wmdV := wmd.V
+	// D1430: the mode an inline-block on placement `p`'s lines is laid
+	// out in. css-writing-modes-3 7: a box is laid out in its own writing
+	// mode, and every inline-block was laid out in the PAGE's `mode`, so
+	// in a `vertical-rl` flow under a horizontal root one 5px wide and
+	// 50px tall was drawn 50 wide and 5 tall (available-size-006's green
+	// span 12x22 for 22x12). Its own mode when that is parallel to the
+	// line's flow (`ff-flow`, as `tp-inline-block-metrics` measures it on
+	// the line); a box perpendicular to its line, an orthogonal
+	// inline-block, keeps the page's, as before.
+	if (box < 0) || (box >= boxtree.BxCount(boxes)) {
+		return mode
+	}
+	var el int32 = boxtree.BxAt(boxes, box, boxtree.BfEl())
+	var f int32 = RdFpAt(placed, p, RdFpFrag())
+	if (el < 0) || (f < 0) {
+		return mode
+	}
+	if ((el * 2) + 1) >= int32(len(wmdV)) {
+		return mode
+	}
+	var own int32 = wmdV[el*2]
+	if wm.WmVertical(own) == wm.WmVertical(fragment.FrAt(frags, f, fragment.FfFlow())) {
+		return own
+	}
+	return mode
+}
+
+func RdInlineBlocksFrom(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, cands *port.Cells, tokens *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, placed *port.Cells, atomics *port.Cells, windows *port.Cells, wmd *port.Cells, mode int32, dir int32, firstOwner int32) int32 {
 	atomicsV := atomics.V
 	// Every inline-block on a line, laid out and placed with everything
 	// inside it (D944): its fragment goes where `pa-place-atomics` put
@@ -4172,12 +4253,17 @@ func RdInlineBlocksFrom(frags *port.Cells, links *port.Cells, results *port.Cell
 		var box int32 = atomicsV[at]
 		var owner int32 = atomicsV[at+1]
 		if (RdIsInlineBlock(boxes, model, box) == 1) && (RdItemsOwner(boxes, owner) == 0) {
-			var f int32 = RdIbLayout(frags, links, results, struts, kidbuf, cands, tokens, boxes, kids, facts, model, flts, brk, lines, intr, heights, box, mode, dir)
 			var n0 int32 = RdFpCount(placed)
 			var p int32 = firstOwner
 			for p < n0 {
 				if RdFpAt(placed, p, RdFpBox()) == owner {
 					if RdLwHolds(windows, p, atomicsV[at+3], atomicsV[at+5]) == 1 {
+						var lmode int32 = rdIbMode(boxes, wmd, frags, placed, p, box, mode)
+						var ldir int32 = dir
+						if lmode != mode {
+							ldir = rdElDir(boxes, wmd, box, dir)
+						}
+						var f int32 = RdIbLayout(frags, links, results, struts, kidbuf, cands, tokens, boxes, kids, facts, model, flts, brk, lines, intr, heights, box, lmode, ldir)
 						var page int32 = RdFpAt(placed, p, RdFpPage())
 						var x int32 = RdAtomicX(frags, placed, windows, atomics, p, at)
 						var y int32 = RdAtomicY(frags, placed, windows, atomics, p, at)
@@ -4197,8 +4283,8 @@ func RdInlineBlocksFrom(frags *port.Cells, links *port.Cells, results *port.Cell
 	return got
 }
 
-func RdInlineBlocks(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, cands *port.Cells, tokens *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, placed *port.Cells, atomics *port.Cells, windows *port.Cells, mode int32, dir int32) int32 {
-	return RdInlineBlocksFrom(frags, links, results, struts, kidbuf, cands, tokens, boxes, kids, facts, model, flts, brk, lines, intr, heights, placed, atomics, windows, mode, dir, 0)
+func RdInlineBlocks(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, cands *port.Cells, tokens *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, placed *port.Cells, atomics *port.Cells, windows *port.Cells, wmd *port.Cells, mode int32, dir int32) int32 {
+	return RdInlineBlocksFrom(frags, links, results, struts, kidbuf, cands, tokens, boxes, kids, facts, model, flts, brk, lines, intr, heights, placed, atomics, windows, wmd, mode, dir, 0)
 }
 
 func RdVerticalEl(boxes *port.Cells, wmd *port.Cells, box int32) int32 {
@@ -6089,17 +6175,39 @@ func RdStatics(frags *port.Cells, links *port.Cells, boxes *port.Cells, kids *po
 				// reads it `rtl` (css-position-3: the static position and
 				// an over-constrained box follow the static-position
 				// containing block's writing mode) -- and its inline
-				// offset, from the top, the page's block one. A frame
-				// whose inline axis starts at the bottom (`sideways-lr`,
-				// `direction: rtl`) is left as it was.
-				if ((top >= 0) && (fr >= 0)) && ((fr == rdOrthoRoot(model, parents, cb)) && (wm.WmVertical(mode) == 0)) {
+				// offset, from the top, the page's block one.
+				// D1430: AND EVERY PERPENDICULAR PAIR. A horizontal frame
+				// under a vertical page turns the same way (its block
+				// offset, from the top, is the page's inline one). A
+				// frame whose inline axis starts on the side the page's
+				// block axis ENDS -- `sideways-lr`, a vertical `rtl` one
+				// under a horizontal page, an `ltr` horizontal one under
+				// `vertical-rl` -- measures from the far edge: its offset
+				// is where the box's margin box ENDS, the containing
+				// block's padding extent less it, and `rd-fx-dir`'s bit 2
+				// tells `rd-fx-one` to take the box's laid-out size off
+				// (`rd-fx-hypo-block`). Such frames were read on the
+				// page's axes, so the box sat at the top or the left.
+				if ((top >= 0) && (fr >= 0)) && (fr == rdOrthoRoot(model, parents, cb)) {
 					var fm int32 = blocklayout.BmOrthoMode(model, fr)
-					if (wm.WmVertical(fm) != 0) && ((adjoin.AfAt(facts, parent, adjoin.AfDir()) == wm.WmLtr()) && (wm.WmPhysical(wm.LgInlineStart(), fm, wm.WmLtr()) == wm.PxTop())) {
+					var pdir int32 = adjoin.AfAt(facts, parent, adjoin.AfDir())
+					var is int32 = wm.WmPhysical(wm.LgInlineStart(), fm, pdir)
+					var pbs int32 = wm.WmPhysical(wm.LgBlockStart(), mode, wm.WmLtr())
+					if wm.WmVertical(fm) != wm.WmVertical(mode) {
 						hi = (rdStaticEdge(frags, links, model, lines, heights, fp, box) + rdCarry(frags, links, fp, top, 1)) - blocklayout.BmAt(model, cb, blocklayout.BmBorderBlockStart())
 						hb = si
 						hd = wm.WmLtr()
-						if wm.WmPhysical(wm.LgBlockStart(), fm, wm.WmLtr()) == wm.PxRight() {
+						if wm.WmPhysical(wm.LgBlockStart(), fm, wm.WmLtr()) != wm.WmPhysical(wm.LgInlineStart(), mode, wm.WmLtr()) {
 							hd = wm.WmRtl()
+						}
+						if is != pbs {
+							var cf int32 = fragment.FrFirstOf(frags, cb)
+							var ext int32 = geom.GmHeight(fragment.FrAt(frags, cf, fragment.FfInlineSize()), fragment.FrAt(frags, cf, fragment.FfBlockSize()), fragment.FrAt(frags, cf, fragment.FfMode()))
+							if wm.WmVertical(mode) != 0 {
+								ext = geom.GmWidth(fragment.FrAt(frags, cf, fragment.FfInlineSize()), fragment.FrAt(frags, cf, fragment.FfBlockSize()), fragment.FrAt(frags, cf, fragment.FfMode()))
+							}
+							hb = ((ext - blocklayout.BmAt(model, cb, blocklayout.BmBorderInlineStart())) - blocklayout.BmAt(model, cb, blocklayout.BmBorderInlineEnd())) - si
+							hd += 2
 						}
 					}
 				}
@@ -6153,6 +6261,18 @@ func rdFxTurnedInset(model *port.Cells, box int32, fixed *port.Cells, i int32, o
 	return layoutplans.MpEval(model, box, slot, size, rdFxInset(fixed, i, f, f+(RdFxInlineStartPct()-RdFxInlineStart()), size))
 }
 
+func rdFxHypoBlock(model *port.Cells, fixed *port.Cells, i int32, box int32, h int32) int32 {
+	// Row `i`'s static block offset for the ladder, the margin box's
+	// start. D1430: where `rd-statics` set `rd-fx-dir`'s bit 2 the row
+	// holds where the margin box ENDS (a frame read from the far edge), so
+	// the box's laid-out border-box size `h` and its margins come off.
+	var hb int32 = RdFxAt(fixed, i, RdFxBlockHypo())
+	if (RdFxAt(fixed, i, RdFxDir()) & 2) == 0 {
+		return hb
+	}
+	return ((hb - h) - blocklayout.BlMargin(blocklayout.BmAt(model, box, blocklayout.BmMarginBlockStart()))) - blocklayout.BlMargin(blocklayout.BmAt(model, box, blocklayout.BmMarginBlockEnd()))
+}
+
 func rdFxOrtho(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, placed *port.Cells, fxtokens *port.Cells, cands *port.Cells, poi *port.Cells, pob *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, fixed *port.Cells, page int32, i int32, avail int32, room int32, mode int32, dir int32, oi int32, ob int32, pga int32, pgr int32, rtl int32) int32 {
 	var box int32 = RdFxAt(fixed, i, RdFxBox())
 	port.CellsDrop(fxtokens, 0)
@@ -6166,7 +6286,7 @@ func rdFxOrtho(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 	var bs int32 = rdFxTurnedInset(model, box, fixed, i, om, mode, wm.LgBlockStart(), room)
 	var be int32 = rdFxTurnedInset(model, box, fixed, i, om, mode, wm.LgBlockEnd(), room)
 	positioned.PoInline(avail, 0, 0, 0, 0, w, ls, le, blocklayout.BmAt(model, box, blocklayout.BmMarginInlineStart()), blocklayout.BmAt(model, box, blocklayout.BmMarginInlineEnd()), RdFxAt(fixed, i, RdFxInlineHypo()), w, w, rtl, poi)
-	positioned.PoBlock(room, 0, 0, 0, 0, h, bs, be, blocklayout.BmAt(model, box, blocklayout.BmMarginBlockStart()), blocklayout.BmAt(model, box, blocklayout.BmMarginBlockEnd()), RdFxAt(fixed, i, RdFxBlockHypo()), h, pob)
+	positioned.PoBlock(room, 0, 0, 0, 0, h, bs, be, blocklayout.BmAt(model, box, blocklayout.BmMarginBlockStart()), blocklayout.BmAt(model, box, blocklayout.BmMarginBlockEnd()), rdFxHypoBlock(model, fixed, i, box, h), h, pob)
 	var pw int32 = geom.GmWidth(pga, pgr, mode)
 	var ph int32 = geom.GmHeight(pga, pgr, mode)
 	var cw int32 = geom.GmWidth(w, h, mode)
@@ -6200,7 +6320,7 @@ func rdFxOne(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 	// BLOCK'S `direction` (P3.16 RTL), `rd-statics` filled below --
 	// never `dir`, which is the PAGE's and only still used here to
 	// lay the box's own contents out in its own mode.
-	if RdFxAt(fixed, i, RdFxDir()) != wm.WmLtr() {
+	if (RdFxAt(fixed, i, RdFxDir()) & 1) == 1 {
 		rtl = 1
 	}
 	var om int32 = blocklayout.BmOrthoMode(model, box)
@@ -6286,7 +6406,7 @@ func rdFxOne(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 	// asks for it.
 	var bs int32 = layoutplans.MpEval(model, box, 100, room, rdFxInset(fixed, i, RdFxBlockStart(), RdFxBlockStartPct(), room))
 	var be int32 = layoutplans.MpEval(model, box, 101, room, rdFxInset(fixed, i, RdFxBlockEnd(), RdFxBlockEndPct(), room))
-	positioned.PoBlock(room, blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockStart()), 0, 0, blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockEnd()), blocklayout.BmAt(model, box, blocklayout.BmBlockSize()), bs, be, blocklayout.BmAt(model, box, blocklayout.BmMarginBlockStart()), blocklayout.BmAt(model, box, blocklayout.BmMarginBlockEnd()), RdFxAt(fixed, i, RdFxBlockHypo()), lu.LuClamp(fragment.FrAt(frags, frag, fragment.FfBlockSize())-(blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockStart())+blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockEnd()))), pob)
+	positioned.PoBlock(room, blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockStart()), 0, 0, blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockEnd()), blocklayout.BmAt(model, box, blocklayout.BmBlockSize()), bs, be, blocklayout.BmAt(model, box, blocklayout.BmMarginBlockStart()), blocklayout.BmAt(model, box, blocklayout.BmMarginBlockEnd()), rdFxHypoBlock(model, fixed, i, box, fragment.FrAt(frags, frag, fragment.FfBlockSize())), lu.LuClamp(fragment.FrAt(frags, frag, fragment.FfBlockSize())-(blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockStart())+blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockEnd()))), pob)
 	// AND THE POINT IS PHYSICAL (D931), as every other placement is:
 	// the page area's corner in its mode, measured from whichever
 	// edges the mode says, with the box's own size taken off a far one.
@@ -6443,21 +6563,59 @@ func rdAbsTall(frags *port.Cells, model *port.Cells, flow *port.Cells, cb int32,
 	return sum - edge
 }
 
-func rdAbsMove(frags *port.Cells, links *port.Cells, model *port.Cells, flow *port.Cells, placed *port.Cells, row int32, cb int32, ob int32, mode int32) int32 {
+func rdPlCw(frags *port.Cells, placed *port.Cells, row int32) int32 {
+	var f int32 = RdFpAt(placed, row, RdFpFrag())
+	return geom.GmWidth(fragment.FrAt(frags, f, fragment.FfInlineSize()), fragment.FrAt(frags, f, fragment.FfBlockSize()), fragment.FrAt(frags, f, fragment.FfMode()))
+}
+
+func rdPlBlock(frags *port.Cells, placed *port.Cells, row int32, mode int32, pw int32) int32 {
+	// D1430: placement `row`'s LOGICAL block offset in a page area `pw`
+	// wide: its y on a horizontal page, its x on a `vertical-lr` one, and
+	// on one whose blocks run right to left the distance from the area's
+	// right edge to the box's (a placement is a physical point, D931).
+	if wm.WmVertical(mode) == 0 {
+		return RdFpAt(placed, row, RdFpBlock())
+	}
+	if wm.WmPhysical(wm.LgBlockStart(), mode, wm.WmLtr()) == wm.PxRight() {
+		return (pw - RdFpAt(placed, row, RdFpInline())) - rdPlCw(frags, placed, row)
+	}
+	return RdFpAt(placed, row, RdFpInline())
+}
+
+func rdPlSetBlock(frags *port.Cells, placed *port.Cells, row int32, mode int32, pw int32, lb int32) int32 {
+	placedV := placed.V
+	// And placement `row` moved to logical block offset `lb`.
+	var at int32 = row * RdFpStride()
+	if wm.WmVertical(mode) == 0 {
+		placedV[at+RdFpBlock()] = lb
+		return 0
+	}
+	if wm.WmPhysical(wm.LgBlockStart(), mode, wm.WmLtr()) == wm.PxRight() {
+		var cw int32 = rdPlCw(frags, placed, row)
+		placedV[at+RdFpInline()] = ((pw - lb) - cw)
+		return 0
+	}
+	placedV[at+RdFpInline()] = lb
+	return 0
+}
+
+func rdAbsMove(frags *port.Cells, links *port.Cells, model *port.Cells, flow *port.Cells, placed *port.Cells, row int32, cb int32, ob int32, mode int32, pw int32) int32 {
 	placedV := placed.V
 	// Move placement `row` to the fragment of `cb` its block offset
 	// falls in: the offset from the first fragment's padding top is
 	// walked down the fragments' content extents, in flow order, and
 	// the box lands on that fragment's page at the remainder. Answers
 	// 1 when it moved.
+	// D1430: IN EVERY WRITING MODE. The offset is the placement's
+	// logical block one (`rd-pl-block`, `pw` the page area's width), so
+	// a `vertical-rl` page's boxes past their containing block's first
+	// page go on along the pages leftward; this returned on any vertical
+	// page, and every such box stayed on the first page, off its left edge.
 	if cb < 0 {
 		return 0
 	}
-	if wm.WmVertical(mode) != 0 {
-		return 0
-	}
 	var n int32 = RdFpCount(flow)
-	var off int32 = RdFpAt(placed, row, RdFpBlock()) - ob
+	var off int32 = rdPlBlock(frags, placed, row, mode, pw) - ob
 	var c int32 = 0
 	var seen int32 = 0
 	var lpage int32 = -1
@@ -6480,7 +6638,7 @@ func rdAbsMove(frags *port.Cells, links *port.Cells, model *port.Cells, flow *po
 					return 0
 				}
 				placedV[(row*RdFpStride())+RdFpPage()] = RdFpAt(flow, i, RdFpPage())
-				placedV[(row*RdFpStride())+RdFpBlock()] = (origin + (off - c))
+				rdPlSetBlock(frags, placed, row, mode, pw, origin+(off-c))
 				return 1
 			}
 			lpage = RdFpAt(flow, i, RdFpPage())
@@ -6495,7 +6653,7 @@ func rdAbsMove(frags *port.Cells, links *port.Cells, model *port.Cells, flow *po
 		return 0
 	}
 	placedV[(row*RdFpStride())+RdFpPage()] = lpage
-	placedV[(row*RdFpStride())+RdFpBlock()] = (lorigin + (off - lc))
+	rdPlSetBlock(frags, placed, row, mode, pw, lorigin+(off-lc))
 	return 1
 }
 
@@ -6539,7 +6697,7 @@ func RdAbsolute(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 		var ob int32 = rdCbOrigin(frags, links, model, facts, placed, cb, 1)
 		rdFxOne(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, page, i, wide, tall, mode, dir, oi, ob, avail, room)
 		var last int32 = RdFpCount(placed) - 1
-		rdAbsMove(frags, links, model, flow, placed, last, cb, ob, mode)
+		rdAbsMove(frags, links, model, flow, placed, last, cb, ob, mode, geom.GmWidth(avail, room, mode))
 		i += 1
 	}
 	return RdFpCount(placed)
@@ -6568,10 +6726,11 @@ func RdAbsPages(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 	// for the next page, moved up by the rooms before it, each copy
 	// showing its page's band (D1296's `bl-band`, which paint clips).
 	// Answers how many pages the boxes reach (nought for none), which
-	// the caller makes. Horizontal writing only, as `rd-abs-move`.
-	if wm.WmVertical(mode) != 0 {
-		return 0
-	}
+	// the caller makes.
+	// D1430: AND ON A VERTICAL PAGE, which returned here: the offsets
+	// are the placement's logical block ones (`rd-pl-block`), so a box
+	// past a `vertical-rl` flow's last page reaches the pages after it,
+	// leftward. `pw` is the page area's width on that page.
 	positioned.PoParents(boxes, kids, parents)
 	var n int32 = RdFxCount(abs)
 	var rows int32 = RdFpCount(placed)
@@ -6584,7 +6743,7 @@ func RdAbsPages(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 		if cb < 0 {
 			if (row >= 0) && (row < rows) {
 				var f int32 = RdFpAt(placed, row, RdFpFrag())
-				var y int32 = RdFpAt(placed, row, RdFpBlock())
+				var y int32 = rdPlBlock(frags, placed, row, mode, geom.GmWidth(avail, room, mode))
 				var h int32 = fragment.FrAt(frags, f, fragment.FfBlockSize())
 				var p int32 = 0
 				var top int32 = 0
@@ -6594,7 +6753,7 @@ func RdAbsPages(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 				}
 				if p > 0 {
 					port.CellsSet(placed, (row*RdFpStride())+RdFpPage(), p)
-					port.CellsSet(placed, (row*RdFpStride())+RdFpBlock(), y-top)
+					rdPlSetBlock(frags, placed, row, mode, geom.GmWidth(avail, rdAbsRoom(sizes, p, next), mode), y-top)
 				}
 				if (p + 1) > need {
 					need = p + 1
@@ -6608,7 +6767,7 @@ func RdAbsPages(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 						var qroom int32 = rdAbsRoom(sizes, q, next)
 						var g int32 = rdFxOne(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, q, i, avail, room, mode, dir, 0, 0, avail, room)
 						var last int32 = RdFpCount(placed) - 1
-						port.CellsSet(placed, (last*RdFpStride())+RdFpBlock(), y-qtop)
+						rdPlSetBlock(frags, placed, last, mode, geom.GmWidth(avail, qroom, mode), y-qtop)
 						blocklayout.BlBand(frags, links, g, qtop-y, (qtop-y)+qroom)
 						if (q + 1) > need {
 							need = q + 1

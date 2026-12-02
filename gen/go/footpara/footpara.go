@@ -524,7 +524,7 @@ func FpLayout(sourceboxes *port.Cells, nodes *port.Cells, attrs *port.Cells, tex
 	round.RdLineWindows(frags, placed, lines, heights, model, brk, port.NewCells(), windows)
 	round.RdPlaceAtomics(frags, placed, atomics, boxes, model, windows)
 	var ibStart int32 = round.RdFpCount(placed)
-	round.RdInlineBlocks(frags, links, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), boxes, kids, facts, model, port.NewCells(), brk, lines, intr, heights, placed, atomics, windows, mode, dir)
+	round.RdInlineBlocks(frags, links, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), boxes, kids, facts, model, port.NewCells(), brk, lines, intr, heights, placed, atomics, windows, wmd, mode, dir)
 	round.RdPlaceAtomicsFrom(frags, placed, atomics, boxes, model, windows, ibStart)
 	i = 0
 	for i < round.RdFpCount(placed) {

@@ -496,7 +496,7 @@ pub fn fp_layout(sourceboxes: &mut crate::port::Cells, nodes: &mut crate::port::
     rd_line_windows(frags, placed, lines, heights, model, brk, &mut crate::port::Cells::new(), windows);
     rd_place_atomics(frags, placed, atomics, boxes, model, windows);
     let ib_start: i32 = rd_fp_count(placed);
-    rd_inline_blocks(frags, links, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), boxes, kids, facts, model, &mut crate::port::Cells::new(), brk, lines, intr, heights, placed, atomics, windows, mode, dir);
+    rd_inline_blocks(frags, links, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), boxes, kids, facts, model, &mut crate::port::Cells::new(), brk, lines, intr, heights, placed, atomics, windows, wmd, mode, dir);
     rd_place_atomics_from(frags, placed, atomics, boxes, model, windows, ib_start);
     i = 0;
     while i < rd_fp_count(placed) {

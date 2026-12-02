@@ -1,0 +1,2 @@
+# On the D1430 tree rebased on 9e516b6c: a Go driver with one fix reverted (kin/scripts/d1430-mutations.py's main-code mutants: F1 = M1+M2, F4c = M8); the input lists the fixes whose revert changes its PDF.
+test/wpt/css/css-writing-modes/available-size-006.html -> ['F1-inline-block'] (F1 reverted: sha256 842adda5b30ce29c.., main's; F4c reverted and this tree: 5eebe62b557e0cef..)

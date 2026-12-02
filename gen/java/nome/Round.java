@@ -917,6 +917,37 @@ public final class Round {
             }
             sq += 1;
         }
+        // D1430: AND A PAGE BREAK THAT REACHES THE ROOT'S FIRST CHILD IS
+        // THE ROOT'S, css-page-3 3.3: `To explicitly force a document to
+        // begin printing on a left or right page, authors can specify a
+        // break-before value that propagates a page break to the root`,
+        // and its example puts the first page of a `break-before: left`
+        // document on a `:left` page. The walk above stops a page value
+        // below the root (D1068, before D1124 suppressed the empty pages it
+        // makes), so `rd-lead-blanks` never saw a chapter's `left` and the
+        // first printed page took the right-page context. The child keeps
+        // its value: a break before the first content takes no page.
+        int rk = Boxtree.bxAt(boxes, root, Boxtree.bfCount());
+        int rq = 0;
+        while (rq < rk) {
+            int rc = Boxtree.bxKid(boxes, kids, root, rq);
+            if (((rc >= 0) && (rc < n)) && (nome.Port.cellsAt(firsts, rc) == 1)) {
+                int rv = Blocklayout.blBreakAt(brk, rc, Blocklayout.blBefore());
+                int ra = root * Blocklayout.blStride();
+                if ((Breaks.bkForces(rv, Breaks.bkTypePage()) == 1) && (ra < nome.Port.cellsLen(brk))) {
+                    int had = nome.Port.cellsAt(brk, ra);
+                    if (Breaks.bkForces(had, Breaks.bkTypePage()) == 1) {
+                        nome.Port.cellsSet(brk, ra, Breaks.bkCombine(had, rv));
+                    } else {
+                        nome.Port.cellsSet(brk, ra, rv);
+                    }
+                    changed += 1;
+                }
+                rq = rk;
+            } else {
+                rq += 1;
+            }
+        }
         return changed;
     }
     public static int rdLeadBlanks(nome.Port.Cells brk, int rootbox, int progression) {
@@ -3860,11 +3891,16 @@ public final class Round {
         // How placement `p`'s lines are turned (B14): 0 horizontal, 1 a
         // vertical mode whose blocks run right to left, 2 one whose run
         // left to right (`vertical-lr`, `sideways-lr`).
+        // D1430: THE MODE ITS LINES ARE IN is the fragment's FLOW mode
+        // (`ff-flow`), not its `ff-mode`: an orthogonal flow root that holds
+        // its own lines -- a `vertical-rl` div of text under a horizontal
+        // root -- is turned to its parent's axes, so its `ff-mode` said
+        // horizontal and its inline-blocks were placed along a horizontal line.
         int f = rdFpAt(placed, p, rdFpFrag());
         if (f < 0) {
             return 0;
         }
-        int mode = Fragment.frAt(frags, f, Fragment.ffMode());
+        int mode = Fragment.frAt(frags, f, Fragment.ffFlow());
         if (Wm.wmVertical(mode) == 0) {
             return 0;
         }
@@ -3901,7 +3937,48 @@ public final class Round {
         }
         return (rdFpAt(placed, p, rdFpBlock()) + nome.Port.cellsAt(atomics, at + 3)) + rdLwAt(windows, p, rdLwShift());
     }
-    public static int rdInlineBlocksFrom(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells cands, nome.Port.Cells tokens, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells placed, nome.Port.Cells atomics, nome.Port.Cells windows, int mode, int dir, int firstOwner) {
+    public static int rdElDir(nome.Port.Cells boxes, nome.Port.Cells wmd, int box, int dir) {
+        // D1430: `box`'s element's own direction (`wmd`), else `dir`.
+        if ((box < 0) || (box >= Boxtree.bxCount(boxes))) {
+            return dir;
+        }
+        int el = Boxtree.bxAt(boxes, box, Boxtree.bfEl());
+        if (el < 0) {
+            return dir;
+        }
+        if (((el * 2) + 1) >= nome.Port.cellsLen(wmd)) {
+            return dir;
+        }
+        return nome.Port.cellsAt(wmd, (el * 2) + 1);
+    }
+    public static int rdIbMode(nome.Port.Cells boxes, nome.Port.Cells wmd, nome.Port.Cells frags, nome.Port.Cells placed, int p, int box, int mode) {
+        // D1430: the mode an inline-block on placement `p`'s lines is laid
+        // out in. css-writing-modes-3 7: a box is laid out in its own writing
+        // mode, and every inline-block was laid out in the PAGE's `mode`, so
+        // in a `vertical-rl` flow under a horizontal root one 5px wide and
+        // 50px tall was drawn 50 wide and 5 tall (available-size-006's green
+        // span 12x22 for 22x12). Its own mode when that is parallel to the
+        // line's flow (`ff-flow`, as `tp-inline-block-metrics` measures it on
+        // the line); a box perpendicular to its line, an orthogonal
+        // inline-block, keeps the page's, as before.
+        if ((box < 0) || (box >= Boxtree.bxCount(boxes))) {
+            return mode;
+        }
+        int el = Boxtree.bxAt(boxes, box, Boxtree.bfEl());
+        int f = rdFpAt(placed, p, rdFpFrag());
+        if ((el < 0) || (f < 0)) {
+            return mode;
+        }
+        if (((el * 2) + 1) >= nome.Port.cellsLen(wmd)) {
+            return mode;
+        }
+        int own = nome.Port.cellsAt(wmd, el * 2);
+        if (Wm.wmVertical(own) == Wm.wmVertical(Fragment.frAt(frags, f, Fragment.ffFlow()))) {
+            return own;
+        }
+        return mode;
+    }
+    public static int rdInlineBlocksFrom(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells cands, nome.Port.Cells tokens, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells placed, nome.Port.Cells atomics, nome.Port.Cells windows, nome.Port.Cells wmd, int mode, int dir, int firstOwner) {
         // Every inline-block on a line, laid out and placed with everything
         // inside it (D944): its fragment goes where `pa-place-atomics` put
         // its border box inside its paragraph, and `rd-place-descend` walks
@@ -3923,12 +4000,17 @@ public final class Round {
             int box = nome.Port.cellsAt(atomics, at);
             int owner = nome.Port.cellsAt(atomics, at + 1);
             if ((rdIsInlineBlock(boxes, model, box) == 1) && (rdItemsOwner(boxes, owner) == 0)) {
-                int f = rdIbLayout(frags, links, results, struts, kidbuf, cands, tokens, boxes, kids, facts, model, flts, brk, lines, intr, heights, box, mode, dir);
                 int n0 = rdFpCount(placed);
                 int p = firstOwner;
                 while (p < n0) {
                     if (rdFpAt(placed, p, rdFpBox()) == owner) {
                         if (rdLwHolds(windows, p, nome.Port.cellsAt(atomics, at + 3), nome.Port.cellsAt(atomics, at + 5)) == 1) {
+                            int lmode = rdIbMode(boxes, wmd, frags, placed, p, box, mode);
+                            int ldir = dir;
+                            if (lmode != mode) {
+                                ldir = rdElDir(boxes, wmd, box, dir);
+                            }
+                            int f = rdIbLayout(frags, links, results, struts, kidbuf, cands, tokens, boxes, kids, facts, model, flts, brk, lines, intr, heights, box, lmode, ldir);
                             int page = rdFpAt(placed, p, rdFpPage());
                             int x = rdAtomicX(frags, placed, windows, atomics, p, at);
                             int y = rdAtomicY(frags, placed, windows, atomics, p, at);
@@ -3947,8 +4029,8 @@ public final class Round {
         }
         return got;
     }
-    public static int rdInlineBlocks(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells cands, nome.Port.Cells tokens, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells placed, nome.Port.Cells atomics, nome.Port.Cells windows, int mode, int dir) {
-        return rdInlineBlocksFrom(frags, links, results, struts, kidbuf, cands, tokens, boxes, kids, facts, model, flts, brk, lines, intr, heights, placed, atomics, windows, mode, dir, 0);
+    public static int rdInlineBlocks(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells cands, nome.Port.Cells tokens, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells placed, nome.Port.Cells atomics, nome.Port.Cells windows, nome.Port.Cells wmd, int mode, int dir) {
+        return rdInlineBlocksFrom(frags, links, results, struts, kidbuf, cands, tokens, boxes, kids, facts, model, flts, brk, lines, intr, heights, placed, atomics, windows, wmd, mode, dir, 0);
     }
     public static int rdVerticalEl(nome.Port.Cells boxes, nome.Port.Cells wmd, int box) {
         // Whether `box`'s element's own writing mode (`wmd`, the cascade's
@@ -5729,17 +5811,39 @@ public final class Round {
                     // reads it `rtl` (css-position-3: the static position and
                     // an over-constrained box follow the static-position
                     // containing block's writing mode) -- and its inline
-                    // offset, from the top, the page's block one. A frame
-                    // whose inline axis starts at the bottom (`sideways-lr`,
-                    // `direction: rtl`) is left as it was.
-                    if (((top >= 0) && (fr >= 0)) && ((fr == rdOrthoRoot(model, parents, cb)) && (Wm.wmVertical(mode) == 0))) {
+                    // offset, from the top, the page's block one.
+                    // D1430: AND EVERY PERPENDICULAR PAIR. A horizontal frame
+                    // under a vertical page turns the same way (its block
+                    // offset, from the top, is the page's inline one). A
+                    // frame whose inline axis starts on the side the page's
+                    // block axis ENDS -- `sideways-lr`, a vertical `rtl` one
+                    // under a horizontal page, an `ltr` horizontal one under
+                    // `vertical-rl` -- measures from the far edge: its offset
+                    // is where the box's margin box ENDS, the containing
+                    // block's padding extent less it, and `rd-fx-dir`'s bit 2
+                    // tells `rd-fx-one` to take the box's laid-out size off
+                    // (`rd-fx-hypo-block`). Such frames were read on the
+                    // page's axes, so the box sat at the top or the left.
+                    if (((top >= 0) && (fr >= 0)) && (fr == rdOrthoRoot(model, parents, cb))) {
                         int fm = Blocklayout.bmOrthoMode(model, fr);
-                        if ((Wm.wmVertical(fm) != 0) && ((Adjoin.afAt(facts, parent, Adjoin.afDir()) == Wm.wmLtr()) && (Wm.wmPhysical(Wm.lgInlineStart(), fm, Wm.wmLtr()) == Wm.pxTop()))) {
+                        int pdir = Adjoin.afAt(facts, parent, Adjoin.afDir());
+                        int is = Wm.wmPhysical(Wm.lgInlineStart(), fm, pdir);
+                        int pbs = Wm.wmPhysical(Wm.lgBlockStart(), mode, Wm.wmLtr());
+                        if (Wm.wmVertical(fm) != Wm.wmVertical(mode)) {
                             hi = (rdStaticEdge(frags, links, model, lines, heights, fp, box) + rdCarry(frags, links, fp, top, 1)) - Blocklayout.bmAt(model, cb, Blocklayout.bmBorderBlockStart());
                             hb = si;
                             hd = Wm.wmLtr();
-                            if (Wm.wmPhysical(Wm.lgBlockStart(), fm, Wm.wmLtr()) == Wm.pxRight()) {
+                            if (Wm.wmPhysical(Wm.lgBlockStart(), fm, Wm.wmLtr()) != Wm.wmPhysical(Wm.lgInlineStart(), mode, Wm.wmLtr())) {
                                 hd = Wm.wmRtl();
+                            }
+                            if (is != pbs) {
+                                int cf = Fragment.frFirstOf(frags, cb);
+                                int ext = Geom.gmHeight(Fragment.frAt(frags, cf, Fragment.ffInlineSize()), Fragment.frAt(frags, cf, Fragment.ffBlockSize()), Fragment.frAt(frags, cf, Fragment.ffMode()));
+                                if (Wm.wmVertical(mode) != 0) {
+                                    ext = Geom.gmWidth(Fragment.frAt(frags, cf, Fragment.ffInlineSize()), Fragment.frAt(frags, cf, Fragment.ffBlockSize()), Fragment.frAt(frags, cf, Fragment.ffMode()));
+                                }
+                                hb = ((ext - Blocklayout.bmAt(model, cb, Blocklayout.bmBorderInlineStart())) - Blocklayout.bmAt(model, cb, Blocklayout.bmBorderInlineEnd())) - si;
+                                hd += 2;
                             }
                         }
                     }
@@ -5789,6 +5893,17 @@ public final class Round {
         }
         return Layoutplans.mpEval(model, box, slot, size, rdFxInset(fixed, i, f, f + (rdFxInlineStartPct() - rdFxInlineStart()), size));
     }
+    public static int rdFxHypoBlock(nome.Port.Cells model, nome.Port.Cells fixed, int i, int box, int h) {
+        // Row `i`'s static block offset for the ladder, the margin box's
+        // start. D1430: where `rd-statics` set `rd-fx-dir`'s bit 2 the row
+        // holds where the margin box ENDS (a frame read from the far edge), so
+        // the box's laid-out border-box size `h` and its margins come off.
+        int hb = rdFxAt(fixed, i, rdFxBlockHypo());
+        if ((rdFxAt(fixed, i, rdFxDir()) & 2) == 0) {
+            return hb;
+        }
+        return ((hb - h) - Blocklayout.blMargin(Blocklayout.bmAt(model, box, Blocklayout.bmMarginBlockStart()))) - Blocklayout.blMargin(Blocklayout.bmAt(model, box, Blocklayout.bmMarginBlockEnd()));
+    }
     public static int rdFxOrtho(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells placed, nome.Port.Cells fxtokens, nome.Port.Cells cands, nome.Port.Cells poi, nome.Port.Cells pob, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells fixed, int page, int i, int avail, int room, int mode, int dir, int oi, int ob, int pga, int pgr, int rtl) {
         int box = rdFxAt(fixed, i, rdFxBox());
         nome.Port.cellsDrop(fxtokens, 0);
@@ -5802,7 +5917,7 @@ public final class Round {
         int bs = rdFxTurnedInset(model, box, fixed, i, om, mode, Wm.lgBlockStart(), room);
         int be = rdFxTurnedInset(model, box, fixed, i, om, mode, Wm.lgBlockEnd(), room);
         Positioned.poInline(avail, 0, 0, 0, 0, w, ls, le, Blocklayout.bmAt(model, box, Blocklayout.bmMarginInlineStart()), Blocklayout.bmAt(model, box, Blocklayout.bmMarginInlineEnd()), rdFxAt(fixed, i, rdFxInlineHypo()), w, w, rtl, poi);
-        Positioned.poBlock(room, 0, 0, 0, 0, h, bs, be, Blocklayout.bmAt(model, box, Blocklayout.bmMarginBlockStart()), Blocklayout.bmAt(model, box, Blocklayout.bmMarginBlockEnd()), rdFxAt(fixed, i, rdFxBlockHypo()), h, pob);
+        Positioned.poBlock(room, 0, 0, 0, 0, h, bs, be, Blocklayout.bmAt(model, box, Blocklayout.bmMarginBlockStart()), Blocklayout.bmAt(model, box, Blocklayout.bmMarginBlockEnd()), rdFxHypoBlock(model, fixed, i, box, h), h, pob);
         int pw = Geom.gmWidth(pga, pgr, mode);
         int ph = Geom.gmHeight(pga, pgr, mode);
         int cw = Geom.gmWidth(w, h, mode);
@@ -5835,7 +5950,7 @@ public final class Round {
         // BLOCK'S `direction` (P3.16 RTL), `rd-statics` filled below --
         // never `dir`, which is the PAGE's and only still used here to
         // lay the box's own contents out in its own mode.
-        if (rdFxAt(fixed, i, rdFxDir()) != Wm.wmLtr()) {
+        if ((rdFxAt(fixed, i, rdFxDir()) & 1) == 1) {
             rtl = 1;
         }
         int om = Blocklayout.bmOrthoMode(model, box);
@@ -5921,7 +6036,7 @@ public final class Round {
         // asks for it.
         int bs = Layoutplans.mpEval(model, box, 100, room, rdFxInset(fixed, i, rdFxBlockStart(), rdFxBlockStartPct(), room));
         int be = Layoutplans.mpEval(model, box, 101, room, rdFxInset(fixed, i, rdFxBlockEnd(), rdFxBlockEndPct(), room));
-        Positioned.poBlock(room, Blocklayout.bmAt(model, box, Blocklayout.bmEdgesBlockStart()), 0, 0, Blocklayout.bmAt(model, box, Blocklayout.bmEdgesBlockEnd()), Blocklayout.bmAt(model, box, Blocklayout.bmBlockSize()), bs, be, Blocklayout.bmAt(model, box, Blocklayout.bmMarginBlockStart()), Blocklayout.bmAt(model, box, Blocklayout.bmMarginBlockEnd()), rdFxAt(fixed, i, rdFxBlockHypo()), Lu.luClamp(Fragment.frAt(frags, frag, Fragment.ffBlockSize()) - (Blocklayout.bmAt(model, box, Blocklayout.bmEdgesBlockStart()) + Blocklayout.bmAt(model, box, Blocklayout.bmEdgesBlockEnd()))), pob);
+        Positioned.poBlock(room, Blocklayout.bmAt(model, box, Blocklayout.bmEdgesBlockStart()), 0, 0, Blocklayout.bmAt(model, box, Blocklayout.bmEdgesBlockEnd()), Blocklayout.bmAt(model, box, Blocklayout.bmBlockSize()), bs, be, Blocklayout.bmAt(model, box, Blocklayout.bmMarginBlockStart()), Blocklayout.bmAt(model, box, Blocklayout.bmMarginBlockEnd()), rdFxHypoBlock(model, fixed, i, box, Fragment.frAt(frags, frag, Fragment.ffBlockSize())), Lu.luClamp(Fragment.frAt(frags, frag, Fragment.ffBlockSize()) - (Blocklayout.bmAt(model, box, Blocklayout.bmEdgesBlockStart()) + Blocklayout.bmAt(model, box, Blocklayout.bmEdgesBlockEnd()))), pob);
         // AND THE POINT IS PHYSICAL (D931), as every other placement is:
         // the page area's corner in its mode, measured from whichever
         // edges the mode says, with the box's own size taken off a far one.
@@ -6072,20 +6187,54 @@ public final class Round {
         }
         return sum - edge;
     }
-    public static int rdAbsMove(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells model, nome.Port.Cells flow, nome.Port.Cells placed, int row, int cb, int ob, int mode) {
+    public static int rdPlCw(nome.Port.Cells frags, nome.Port.Cells placed, int row) {
+        int f = rdFpAt(placed, row, rdFpFrag());
+        return Geom.gmWidth(Fragment.frAt(frags, f, Fragment.ffInlineSize()), Fragment.frAt(frags, f, Fragment.ffBlockSize()), Fragment.frAt(frags, f, Fragment.ffMode()));
+    }
+    public static int rdPlBlock(nome.Port.Cells frags, nome.Port.Cells placed, int row, int mode, int pw) {
+        // D1430: placement `row`'s LOGICAL block offset in a page area `pw`
+        // wide: its y on a horizontal page, its x on a `vertical-lr` one, and
+        // on one whose blocks run right to left the distance from the area's
+        // right edge to the box's (a placement is a physical point, D931).
+        if (Wm.wmVertical(mode) == 0) {
+            return rdFpAt(placed, row, rdFpBlock());
+        }
+        if (Wm.wmPhysical(Wm.lgBlockStart(), mode, Wm.wmLtr()) == Wm.pxRight()) {
+            return (pw - rdFpAt(placed, row, rdFpInline())) - rdPlCw(frags, placed, row);
+        }
+        return rdFpAt(placed, row, rdFpInline());
+    }
+    public static int rdPlSetBlock(nome.Port.Cells frags, nome.Port.Cells placed, int row, int mode, int pw, int lb) {
+        // And placement `row` moved to logical block offset `lb`.
+        int at = row * rdFpStride();
+        if (Wm.wmVertical(mode) == 0) {
+            nome.Port.cellsSet(placed, at + rdFpBlock(), lb);
+            return 0;
+        }
+        if (Wm.wmPhysical(Wm.lgBlockStart(), mode, Wm.wmLtr()) == Wm.pxRight()) {
+            int cw = rdPlCw(frags, placed, row);
+            nome.Port.cellsSet(placed, at + rdFpInline(), (pw - lb) - cw);
+            return 0;
+        }
+        nome.Port.cellsSet(placed, at + rdFpInline(), lb);
+        return 0;
+    }
+    public static int rdAbsMove(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells model, nome.Port.Cells flow, nome.Port.Cells placed, int row, int cb, int ob, int mode, int pw) {
         // Move placement `row` to the fragment of `cb` its block offset
         // falls in: the offset from the first fragment's padding top is
         // walked down the fragments' content extents, in flow order, and
         // the box lands on that fragment's page at the remainder. Answers
         // 1 when it moved.
+        // D1430: IN EVERY WRITING MODE. The offset is the placement's
+        // logical block one (`rd-pl-block`, `pw` the page area's width), so
+        // a `vertical-rl` page's boxes past their containing block's first
+        // page go on along the pages leftward; this returned on any vertical
+        // page, and every such box stayed on the first page, off its left edge.
         if (cb < 0) {
             return 0;
         }
-        if (Wm.wmVertical(mode) != 0) {
-            return 0;
-        }
         int n = rdFpCount(flow);
-        int off = rdFpAt(placed, row, rdFpBlock()) - ob;
+        int off = rdPlBlock(frags, placed, row, mode, pw) - ob;
         int c = 0;
         int seen = 0;
         int lpage = -1;
@@ -6108,7 +6257,7 @@ public final class Round {
                         return 0;
                     }
                     nome.Port.cellsSet(placed, (row * rdFpStride()) + rdFpPage(), rdFpAt(flow, i, rdFpPage()));
-                    nome.Port.cellsSet(placed, (row * rdFpStride()) + rdFpBlock(), origin + (off - c));
+                    rdPlSetBlock(frags, placed, row, mode, pw, origin + (off - c));
                     return 1;
                 }
                 lpage = rdFpAt(flow, i, rdFpPage());
@@ -6123,7 +6272,7 @@ public final class Round {
             return 0;
         }
         nome.Port.cellsSet(placed, (row * rdFpStride()) + rdFpPage(), lpage);
-        nome.Port.cellsSet(placed, (row * rdFpStride()) + rdFpBlock(), lorigin + (off - lc));
+        rdPlSetBlock(frags, placed, row, mode, pw, lorigin + (off - lc));
         return 1;
     }
     public static int rdAbsolute(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells placed, nome.Port.Cells abstokens, nome.Port.Cells cands, nome.Port.Cells poi, nome.Port.Cells pob, nome.Port.Cells parents, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells abs, nome.Port.Cells posn, nome.Port.Cells state, nome.Port.Cells flow, int avail, int room, int mode, int dir) {
@@ -6166,7 +6315,7 @@ public final class Round {
             int ob = rdCbOrigin(frags, links, model, facts, placed, cb, 1);
             rdFxOne(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, page, i, wide, tall, mode, dir, oi, ob, avail, room);
             int last = rdFpCount(placed) - 1;
-            rdAbsMove(frags, links, model, flow, placed, last, cb, ob, mode);
+            rdAbsMove(frags, links, model, flow, placed, last, cb, ob, mode, Geom.gmWidth(avail, room, mode));
             i += 1;
         }
         return rdFpCount(placed);
@@ -6192,10 +6341,11 @@ public final class Round {
         // for the next page, moved up by the rooms before it, each copy
         // showing its page's band (D1296's `bl-band`, which paint clips).
         // Answers how many pages the boxes reach (nought for none), which
-        // the caller makes. Horizontal writing only, as `rd-abs-move`.
-        if (Wm.wmVertical(mode) != 0) {
-            return 0;
-        }
+        // the caller makes.
+        // D1430: AND ON A VERTICAL PAGE, which returned here: the offsets
+        // are the placement's logical block ones (`rd-pl-block`), so a box
+        // past a `vertical-rl` flow's last page reaches the pages after it,
+        // leftward. `pw` is the page area's width on that page.
         Positioned.poParents(boxes, kids, parents);
         int n = rdFxCount(abs);
         int rows = rdFpCount(placed);
@@ -6208,7 +6358,7 @@ public final class Round {
             if (cb < 0) {
                 if ((row >= 0) && (row < rows)) {
                     int f = rdFpAt(placed, row, rdFpFrag());
-                    int y = rdFpAt(placed, row, rdFpBlock());
+                    int y = rdPlBlock(frags, placed, row, mode, Geom.gmWidth(avail, room, mode));
                     int h = Fragment.frAt(frags, f, Fragment.ffBlockSize());
                     int p = 0;
                     int top = 0;
@@ -6218,7 +6368,7 @@ public final class Round {
                     }
                     if (p > 0) {
                         nome.Port.cellsSet(placed, (row * rdFpStride()) + rdFpPage(), p);
-                        nome.Port.cellsSet(placed, (row * rdFpStride()) + rdFpBlock(), y - top);
+                        rdPlSetBlock(frags, placed, row, mode, Geom.gmWidth(avail, rdAbsRoom(sizes, p, next), mode), y - top);
                     }
                     if ((p + 1) > need) {
                         need = p + 1;
@@ -6232,7 +6382,7 @@ public final class Round {
                             int qroom = rdAbsRoom(sizes, q, next);
                             int g = rdFxOne(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, q, i, avail, room, mode, dir, 0, 0, avail, room);
                             int last = rdFpCount(placed) - 1;
-                            nome.Port.cellsSet(placed, (last * rdFpStride()) + rdFpBlock(), y - qtop);
+                            rdPlSetBlock(frags, placed, last, mode, Geom.gmWidth(avail, qroom, mode), y - qtop);
                             Blocklayout.blBand(frags, links, g, qtop - y, (qtop - y) + qroom);
                             if ((q + 1) > need) {
                                 need = q + 1;

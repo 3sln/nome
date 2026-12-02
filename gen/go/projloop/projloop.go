@@ -1379,7 +1379,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	round.RdColumnRules(frags, links, facts, model, brk, placed, windows)
 	round.RdPlaceAtomicsWm(frags, placed, atomics, boxes, model, windows, 0, wmd)
 	var ibStart int32 = round.RdFpCount(placed)
-	round.RdInlineBlocks(frags, links, results, struts, kidbuf, cands, port.NewCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, placed, atomics, windows, mode, dir)
+	round.RdInlineBlocks(frags, links, results, struts, kidbuf, cands, port.NewCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, placed, atomics, windows, wmd, mode, dir)
 	// AND THE ATOMICS INSIDE THEM (D1223): an inline-block's own
 	// paragraphs are placed only now, so a picture or checkbox on
 	// one of their lines found no owner above and was never drawn.
@@ -1408,14 +1408,17 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		round.RdAbsolute(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, port.NewCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, out, placed, inline, firstRoom, mode, dir)
 		// B2 (D1298): AND THE PAGES AN ABSOLUTE BOX OF THE INITIAL
 		// CONTAINING BLOCK REACHES, made blank after the flow's, with the
-		// fixed boxes on them. One flow only: the named-page and footnote
-		// flow builds its frames per in-flow page.
+		// fixed boxes on them. D1430: on the named-page and footnote path
+		// too (`flow` 1: a named page, `:nth()`, `:blank`, a footnote),
+		// which made none; its pages past the flow have no frame of their
+		// own and take the unnamed page's geometry.
 		var reach int32 = 0
-		if flow == 0 {
-			reach = round.RdAbsPages(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, port.NewCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, psizes, inline, firstRoom, nextRoom, mode, dir)
-		}
+		reach = round.RdAbsPages(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, port.NewCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, psizes, inline, firstRoom, nextRoom, mode, dir)
 		round.RdPlaceOut(frags, links, oof, placed)
 		if reach > used {
+			if flow == 1 {
+				flowpage.FgPastFrames(cpg, cdt, cdx, cdb, pcache, pgroups, port.BytesBlob(ptext), mode, dir, round.RdProjectionProgression(brk, broot, mode, dir), used, reach, pframes)
+			}
 			for port.CellsLen(pagefrags) < reach {
 				port.CellsPush(pagefrags, -1)
 			}
@@ -1428,7 +1431,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		// Inline-blocks too, and in every document (D1223): it ran
 		// only beside an SVG or MathML, so a positioned box's
 		// inline-blocks and form controls were otherwise never drawn.
-		round.RdInlineBlocksFrom(frags, links, results, struts, kidbuf, cands, port.NewCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, placed, atomics, windows, mode, dir, oofStart)
+		round.RdInlineBlocksFrom(frags, links, results, struts, kidbuf, cands, port.NewCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, placed, atomics, windows, wmd, mode, dir, oofStart)
 		round.RdPlaceAtomicsWm(frags, placed, atomics, boxes, model, windows, oofStart, wmd)
 	}
 	inlinerect.IrImagePlace(tstat, boxes, t, rows, frags, placed, windows, mode)

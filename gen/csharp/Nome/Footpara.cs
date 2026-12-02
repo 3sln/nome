@@ -472,7 +472,7 @@ public static class Footpara {
         Round.RdLineWindows(frags, placed, lines, heights, model, brk, nome.Port.NewCells(), windows);
         Round.RdPlaceAtomics(frags, placed, atomics, boxes, model, windows);
         int ibStart = Round.RdFpCount(placed);
-        Round.RdInlineBlocks(frags, links, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), boxes, kids, facts, model, nome.Port.NewCells(), brk, lines, intr, heights, placed, atomics, windows, mode, dir);
+        Round.RdInlineBlocks(frags, links, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), boxes, kids, facts, model, nome.Port.NewCells(), brk, lines, intr, heights, placed, atomics, windows, wmd, mode, dir);
         Round.RdPlaceAtomicsFrom(frags, placed, atomics, boxes, model, windows, ibStart);
         i = 0;
         while (i < Round.RdFpCount(placed)) {

@@ -61,7 +61,7 @@
             [nome.pagefloat :refer [pf-style-stride]]
             [nome.layoutbreak :refer [lb-fill lb-blank-blocks lb-page-floats lb-caption-pages lb-float-offset]]
             [nome.flowpage :refer [fg-declared fg-init fg-breaks fg-first fg-cache fg-root-geo fg-metrics fg-bands fg-windows fg-raw fg-inset-flow fg-insets
-                                   fg-groups-init fg-nth-name fg-vgeo]]
+                                   fg-groups-init fg-nth-name fg-vgeo fg-past-frames]]
             [nome.intrinsic :refer [in-fill-c in-fill-changed in-replace-changed]]
             [nome.footflow :refer [fl-init fl-widths fl-body-mask fl-run]]
             [nome.footarea :refer [fa-style fa-tape]]
@@ -1235,7 +1235,7 @@
     (let [^I32 ib-start (rd-fp-count placed)]
       (rd-inline-blocks frags links results struts kidbuf cands (new-cells) boxes
                         kids facts model flts brk lines intr heights placed
-                        atomics windows mode dir)
+                        atomics windows wmd mode dir)
       (comment "AND THE ATOMICS INSIDE THEM (D1223): an inline-block's own")
       (comment "paragraphs are placed only now, so a picture or checkbox on")
       (comment "one of their lines found no owner above and was never drawn.")
@@ -1269,17 +1269,22 @@
                        intr heights abs posn out placed inline first-room mode dir)
           (comment "B2 (D1298): AND THE PAGES AN ABSOLUTE BOX OF THE INITIAL")
           (comment "CONTAINING BLOCK REACHES, made blank after the flow's, with the")
-          (comment "fixed boxes on them. One flow only: the named-page and footnote")
-          (comment "flow builds its frames per in-flow page.")
+          (comment "fixed boxes on them. D1430: on the named-page and footnote path")
+          (comment "too (`flow` 1: a named page, `:nth()`, `:blank`, a footnote),")
+          (comment "which made none; its pages past the flow have no frame of their")
+          (comment "own and take the unnamed page's geometry.")
           (let [^:mut ^I32 reach 0]
-            (if (== flow 0)
-              (set reach (rd-abs-pages frags links results struts kidbuf oof oftok
-                                       cands poi pob (new-cells) boxes kids facts
-                                       model flts brk lines intr heights abs posn
-                                       psizes inline first-room next-room mode dir)))
+            (set reach (rd-abs-pages frags links results struts kidbuf oof oftok
+                                     cands poi pob (new-cells) boxes kids facts
+                                     model flts brk lines intr heights abs posn
+                                     psizes inline first-room next-room mode dir))
             (rd-place-out frags links oof placed)
             (if (> reach used)
-              (do (while (< (cells-len pagefrags) reach)
+              (do (if (== flow 1)
+                    (fg-past-frames cpg cdt cdx cdb pcache pgroups (bytes-blob ptext) mode dir
+                                    (rd-projection-progression brk broot mode dir)
+                                    used reach pframes))
+                  (while (< (cells-len pagefrags) reach)
                     (cells-push pagefrags -1))
                   (rd-fixed-from frags links results struts kidbuf oof oftok cands
                                  poi pob boxes kids facts model flts brk lines intr
@@ -1293,7 +1298,7 @@
           (comment "only beside an SVG or MathML, so a positioned box's")
           (comment "inline-blocks and form controls were otherwise never drawn.")
           (rd-inline-blocks-from frags links results struts kidbuf cands (new-cells) boxes kids facts model flts brk
-                                lines intr heights placed atomics windows mode dir oof-start)
+                                lines intr heights placed atomics windows wmd mode dir oof-start)
           (rd-place-atomics-wm frags placed atomics boxes model windows oof-start wmd)))
       (ir-image-place tstat boxes t rows frags placed windows mode)
       (comment "AND LAST, 9.4.3's SHIFT (D940), a percentage offset (D966)")

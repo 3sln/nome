@@ -262,20 +262,26 @@ public static class Flowpage {
         }
         return nome.Port.CellsLen(@out) / 3;
     }
-    public static int FgNthName(nome.Port.Cells cpg, nome.Port.Cells boxes, nome.Port.Cells kids, byte[] names, nome.Port.Cells pages, nome.Port.Cells lines, nome.Port.Cells tokens, int root, nome.Port.Cells pgroups, nome.Port.Cells gstart, int page, int open, int name) {
-        // Page `page`'s name id with the `:nth()` conditions that hold on
-        // it (`nome.pagenames`' `pn-vid`); `name` itself when no rule has
-        // one. The index is the page's place in the document from 1.
-        // D1426: a page that may not open a group is the blank page a
-        // spread break inserts (`open` 0), and `:blank` holds on it.
+    public static int FgNthNameBlank(nome.Port.Cells cpg, nome.Port.Cells boxes, nome.Port.Cells kids, byte[] names, nome.Port.Cells pages, nome.Port.Cells lines, nome.Port.Cells tokens, int root, nome.Port.Cells pgroups, nome.Port.Cells gstart, int page, int open, int blank, int name) {
+        // `fg-nth-name` with `:blank` said apart from `open` (D1430): a page
+        // a spread break inserts opens no group, and is blank unless a
+        // fixed box repeats printable content onto it (`fl-fixed-ink`).
         if (nome.Port.CellsLen(pgroups) == 0) {
             return name;
         }
         nome.Port.Cells groups = nome.Port.NewCells();
         FgGroups(boxes, kids, pages, lines, tokens, root, pgroups, gstart, page, open, groups);
         int id = Pagenames.PnVidId(cpg, name);
-        int mask = Pagesel.PmCondMask(cpg, page + 1, 1 - open, names, groups);
+        int mask = Pagesel.PmCondMask(cpg, page + 1, blank, names, groups);
         return Pagenames.PnVid(cpg, id, mask);
+    }
+    public static int FgNthName(nome.Port.Cells cpg, nome.Port.Cells boxes, nome.Port.Cells kids, byte[] names, nome.Port.Cells pages, nome.Port.Cells lines, nome.Port.Cells tokens, int root, nome.Port.Cells pgroups, nome.Port.Cells gstart, int page, int open, int name) {
+        // Page `page`'s name id with the `:nth()` conditions that hold on
+        // it (`nome.pagenames`' `pn-vid`); `name` itself when no rule has
+        // one. The index is the page's place in the document from 1.
+        // D1426: a page that may not open a group is the blank page a
+        // spread break inserts (`open` 0), and `:blank` holds on it.
+        return FgNthNameBlank(cpg, boxes, kids, names, pages, lines, tokens, root, pgroups, gstart, page, open, 1 - open, name);
     }
     public static int FgVgeo(nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells pgroups, int mode, int dir, int prog, int vid, nome.Port.Cells geo) {
         // The three geometry rows `fg-cache` holds for a name, for a name
@@ -471,6 +477,43 @@ public static class Flowpage {
             i += 1;
         }
         return 0;
+    }
+    public static int FgPastFrames(nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells cache, nome.Port.Cells pgroups, byte[] names, int mode, int dir, int prog, int from, int to, nome.Port.Cells frames) {
+        // D1430: frames for pages `from` .. `to` that only absolutely
+        // positioned boxes past the flow reach (B2, `rd-abs-pages`), on the
+        // named-page path, whose frames were made per in-flow page. Each takes
+        // the name of the page before it -- no box starts on it to give one
+        // -- and the `:nth()` conditions its index meets; it opens no page
+        // group and is not `:blank` (no spread break made it, D1426).
+        int stride = Footpayload.FpdFrameStride();
+        int page = from;
+        while ((page < to) && (nome.Port.CellsLen(frames) >= stride)) {
+            int last = nome.Port.CellsAt(frames, nome.Port.CellsLen(frames) - stride);
+            int id = Pagenames.PnVidId(cpg, last);
+            int mask = Pagesel.PmCondMask(cpg, page + 1, 0, names, nome.Port.NewCells());
+            int vid = Pagenames.PnVid(cpg, id, mask);
+            if (Pagenames.PnVidMask(cpg, vid) == 0) {
+                FgFrame(cache, id, page, prog, frames);
+            } else {
+                nome.Port.Cells geo = nome.Port.NewCells();
+                int row = 0;
+                int i = 0;
+                FgVgeo(cpg, cdt, cdx, cdb, pgroups, mode, dir, prog, vid, geo);
+                if (page > 0) {
+                    row = 2;
+                    if (Round.RdPageLeft(page, prog) == 1) {
+                        row = 1;
+                    }
+                }
+                nome.Port.CellsPush(frames, vid);
+                while (i < Pagectx.PcxGeoStride()) {
+                    nome.Port.CellsPush(frames, nome.Port.CellsAt(geo, (row * Pagectx.PcxGeoStride()) + i));
+                    i += 1;
+                }
+            }
+            page += 1;
+        }
+        return to - from;
     }
     internal static int FgCopy(nome.Port.Cells source, nome.Port.Cells @out) {
         nome.Port.CellsDrop(@out, 0);

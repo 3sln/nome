@@ -1,0 +1,44 @@
+    D1426 :blank: suppressed leading pages are not blank
+      want "5 12800 6400 12800 6400 12800"
+      got  "4 12800 12800 6400 12800"
+    D1430 root break: a first chapter's spread break sets the first page's side
+      want "3 6400 12800 6400 | 3 12800 6400 12800 | 3 6400 12800 6400"
+      got  "2 12800 6400 | 3 12800 6400 12800 | 2 12800 6400"
+    D1430 root break: and a page break makes the first printed page the second, a left page
+      want "2 6400 12800 | 1 12800"
+      got  "2 12800 6400 | 1 12800"
+    D1430 B2: an absolute box past the flow on the named-page path
+      want "3 12800 12800 6400 | 3 12800 6400 12800 | 3 12800 12800 12800"
+      got  "3 12800 12800 12800 | 3 12800 12800 12800 | 3 12800 12800 12800"
+    D1430 :blank: a fixed box with printable content makes no page blank
+      want "3 12800 12800 12800 | 3 12800 6400 12800 | 3 12800 6400 12800"
+      got  "3 12800 6400 12800 | 3 12800 6400 12800 | 3 12800 6400 12800"
+    D1424 positioned: an auto inset in a vertical-rl containing block is its static position from the right
+      want "250..270,0..10 250..270,3..13 3..23,0..10"
+      got  "250..270,-10..0 250..270,3..13 3..23,-10..0"
+    D1424 positioned: an auto inset in a vertical-lr containing block is its static position from the left
+      want "30..50,0..10 30..50,3..13 3..23,0..10"
+      got  "30..50,-10..0 30..50,3..13 3..23,-10..0"
+    D1424 positioned: a sideways-rl containing block's static position is vertical-rl's
+      want "250..270,0..10 250..270,3..13"
+      got  "250..270,-10..0 250..270,3..13"
+    D1424 positioned: an over-constrained box in a vertical containing block drops its block-end inset
+      want "277..297,0..10 3..23,0..10"
+      got  "277..297,-10..0 3..23,-10..0"
+    D1424 positioned: and from its static position
+      want "8..28,32..42 246..266,2..12 38..58,2..12"
+      got  "8..28,14..24 246..266,-16..-6 38..58,-16..-6"
+    D1430 orthogonal: an inline-block in a vertical-rl flow under a horizontal root is laid out in its own mode
+      want "5x50@0..50 30x20@50..70 40x60@70..130"
+      got  "50x5@32..37 20x30@19..49 40x60@0..60"
+    D1430 orthogonal: an inline-block in a vertical-lr flow under a horizontal root is laid out in its own mode
+      want "5x50@0..50 30x20@50..70 40x60@70..130"
+      got  "50x5@12..17 20x30@0..30 40x60@9..69"
+    D1430 orthogonal: a vertical-rl page moves an absolute box to the page its containing block reaches
+      want "2:300..320,0..10 1:280..300,0..10"
+      got  "0:-900..-880,0..10 0:-320..-300,0..10"
+    D1430 orthogonal: a static position in a horizontal frame under a vertical root
+      want "0:300..320,30..40 0:580..600,30..40 0:0..20,30..40"
+      got  "0:300..320,30..40 0:600..620,30..40 0:-20..0,30..40"
+  engine: 209 of 223 (93.7%)
+exit status 1

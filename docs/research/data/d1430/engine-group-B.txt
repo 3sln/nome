@@ -1,0 +1,32 @@
+    D1430 B2: an absolute box past the flow on the named-page path
+      want "3 12800 12800 6400 | 3 12800 6400 12800 | 3 12800 12800 12800"
+      got  "1 12800 | 1 12800 | 3 12800 12800 12800"
+    D1430 B2: and a named page's
+      want "3 2:0,3200,640,640"
+      got  "1 0:0,16000,640,640"
+    D1430 :blank: a fixed box with printable content makes no page blank
+      want "3 12800 12800 12800 | 3 12800 6400 12800 | 3 12800 6400 12800"
+      got  "3 12800 12800 12800 | 3 12800 6400 12800 | 3 12800 12800 12800"
+    D1430 orthogonal: an inline-block in a vertical-rl flow under a horizontal root is laid out in its own mode
+      want "5x50@0..50 30x20@50..70 40x60@70..130"
+      got  "5x50@0..50 30x20@50..70 60x40@70..110"
+    D1430 orthogonal: an inline-block in a vertical-lr flow under a horizontal root is laid out in its own mode
+      want "5x50@0..50 30x20@50..70 40x60@70..130"
+      got  "5x50@0..50 30x20@50..70 60x40@70..110"
+    D1430 orthogonal: an inline-block's block child starts at its block-start edge
+      want "30,0 10x60 | 0,30 10x60"
+      got  "0,0 60x10 | 0,0 60x10"
+    D1430 orthogonal: an absolute box of the initial containing block reaches a later vertical page
+      want "2:500..520,0..10 2:100..120,0..10"
+      got  "0:-700..-680,0..10 0:1300..1320,0..10"
+    D1430 orthogonal: a static position in a frame whose inline axis starts at the bottom
+      want "0:30..50,190..200 0:30..50,190..200 0:250..270,190..200 0:30..50,190..200"
+      got  "0:30..50,0..10 0:30..50,0..10 0:250..270,0..10 0:30..50,0..10"
+    D1430 orthogonal: and its margins
+      want "0:34..54,187..197"
+      got  "0:34..54,1..11"
+    D1430 orthogonal: a static position in a horizontal frame under a vertical root
+      want "0:300..320,30..40 0:580..600,30..40 0:0..20,30..40"
+      got  "0:580..600,30..40 0:580..600,30..40 0:0..20,30..40"
+  engine: 213 of 223 (95.5%)
+exit status 1

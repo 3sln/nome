@@ -1,0 +1,3 @@
+40 small docs: before min/median 1.247/1.270 -> after 1.153/1.192 (child CPU s; load 34.1; bytes identical True)
+book 12: before min/median 0.817/0.843 -> after 0.776/0.835 (child CPU s)
+# Go drivers (driver-go --stage=render, one process a document), main 9e516b6c against the D1430 tree rebased on it, five alternating rounds, child CPU seconds; both arms byte-identical on all 41 documents.

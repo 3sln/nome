@@ -21,6 +21,7 @@ import (
 	"nome/lu"
 	"nome/pagectx"
 	"nome/pagenames"
+	"nome/paintfill"
 	"nome/port"
 	"nome/round"
 	"nome/sizing"
@@ -758,6 +759,69 @@ func flProgressCarry(boxes *port.Cells, model *port.Cells, extents *port.Cells, 
 	return 0
 }
 
+func flBoxInk(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.Cells, imgs *port.Cells, b int32, depth int32) int32 {
+	// D1430: whether box `b`'s subtree holds printable content other
+	// than backgrounds and borders (css-page-3 3.2): a text box with a
+	// character that is not white space (generated content is text
+	// boxes too) or a replaced image.
+	if depth > 256 {
+		return 1
+	}
+	var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+	if el >= 0 {
+		if dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkText() {
+			var at int32 = dom.NodeAt(nodes, el, dom.NfStart())
+			var span int32 = dom.NodeAt(nodes, el, dom.NfSpan())
+			var i int32 = 0
+			for i < span {
+				var c int32 = port.CellsAt(text, at+i)
+				if ((c != 32) && (c != 9)) && (((c != 10) && (c != 13)) && (c != 12)) {
+					return 1
+				}
+				i += 1
+			}
+			return 0
+		}
+		if paintfill.PfImageWidth(imgs, el) >= 0 {
+			return 1
+		}
+	}
+	var n int32 = boxtree.BxAt(boxes, b, boxtree.BfCount())
+	var k int32 = 0
+	for k < n {
+		var c int32 = boxtree.BxKid(boxes, kids, b, k)
+		if (c >= 0) && (c < boxtree.BxCount(boxes)) {
+			if flBoxInk(boxes, kids, nodes, text, imgs, c, depth+1) == 1 {
+				return 1
+			}
+		}
+		k += 1
+	}
+	return 0
+}
+
+func FlFixedInk(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, text *port.Cells, imgs *port.Cells) int32 {
+	// D1430: whether a `position: fixed` box, which CSS 2.1 9.6.1
+	// draws on every page, holds printable content. Then no page is
+	// content-empty (css-page-3 3.2: `no printable content other than
+	// backgrounds and/or borders`), so none matches `:blank` (4.2.3).
+	var b int32 = 0
+	for b < boxtree.BxCount(boxes) {
+		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+		if el >= 0 {
+			if dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement() {
+				if usedtext.UtWord(t, rows, el, usedtext.UsPosition(), kwtable.KwtPositioned()) == 2 {
+					if flBoxInk(boxes, kids, nodes, text, imgs, b, 0) == 1 {
+						return 1
+					}
+				}
+			}
+		}
+		b += 1
+	}
+	return 0
+}
+
 func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *port.Cells, state *port.Cells, boxes *port.Cells, kids *port.Cells, nodes *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, sizes *port.Cells, cuts *port.Cells, texts *port.Cells, runs *port.Cells, records *port.Cells, noteout *port.Cells, arects *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, t []byte, rows *port.Cells, attrs *port.Cells, text *port.Cells, wmd *port.Cells, imgs *port.Cells, pgen *port.Cells, pimg *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, footer *port.Cells, flinks *port.Cells, fanchors *port.Cells, funi *port.Cells, raw *port.Cells, pcache *port.Cells, ptext []byte, pnames *port.Cells, pused *port.Cells, pgroups *port.Cells, pframes *port.Cells, pbudget *port.Cells, gridcols *port.Cells, trackIntr *port.Cells, tracks int32, tables int32, insets *port.Cells, firstName int32, forceReflow int32, rel int32, font int32, vw int32, vh int32, prog int32, root int32, width int32, room int32, mode int32, dir int32, atomics *port.Cells, fcalled *port.Cells) int32 {
 	cutsV := cuts.V
 	port.CellsDrop(frags, 0)
@@ -1115,8 +1179,9 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 			var lead int32 = round.RdLeadBlanks(brk, root, round.RdProgression(mode, dir))
 			if round.RdTableBlankBefore(boxes, kids, brk, tokens, model, root, (page+1)+lead, round.RdProgression(mode, dir)) == 1 {
 				var blank int32 = port.CellsLen(pagefrags)
+				var inked int32 = FlFixedInk(boxes, kids, nodes, t, rows, text, imgs)
 				var pendingName int32 = flowpage.FgPending(cpg, boxes, kids, ptext, pnames, pused, lines, tokens, root)
-				var nextName int32 = flowpage.FgNthName(cpg, boxes, kids, ptext, pnames, lines, tokens, root, pgroups, gstart, blank, 0, pendingName)
+				var nextName int32 = flowpage.FgNthNameBlank(cpg, boxes, kids, ptext, pnames, lines, tokens, root, pgroups, gstart, blank, 0, 1-inked, pendingName)
 				var bw int32 = flowpage.FgVblank(cpg, cdt, cdx, cdb, pcache, pgroups, mode, dir, prog, nextName, vcache, blank, pagectx.PcxGeoInlineField(mode))
 				var bh int32 = flowpage.FgVcell(cpg, pcache, vcache, nextName, blank, prog, pagectx.PcxGeoRoomField(mode))
 				port.CellsPush(pagefrags, -1)

@@ -402,7 +402,7 @@
             (let [^I32 ib-start (rd-fp-count placed)]
               (rd-inline-blocks frags links (new-cells) (new-cells) (new-cells)
                                 (new-cells) (new-cells) boxes kids facts model
-                                (new-cells) brk lines intr heights placed atomics windows mode dir)
+                                (new-cells) brk lines intr heights placed atomics windows wmd mode dir)
               ;; AND THE ATOMICS INSIDE THEM, D1223's order.
               (rd-place-atomics-from frags placed atomics boxes model windows ib-start))
             (set i 0)
