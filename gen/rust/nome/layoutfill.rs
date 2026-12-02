@@ -1062,6 +1062,9 @@ pub(crate) fn lo_anon_item(t: &[u8], rows: &mut crate::port::Cells, pel: i32, ro
     bm_set_justify_self(model, row, lo_justify_self(ut_word(t, rows, pel, us_justify_items(), kwt_justify())));
     return row;
 }
+pub(crate) fn lo_table_dir(t: &[u8], rows: &mut crate::port::Cells, wmd: &mut crate::port::Cells, el: i32) -> i32 {
+    return wm_used_dir(lo_mode(wmd, el), lo_dir(wmd, el), ut_text_orientation(t, rows, el));
+}
 pub(crate) fn lo_orthogonal(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, imgs: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, parents: &mut crate::port::Cells, root_box: i32, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells) -> i32 {
     // B9 (D1357): every ORTHOGONAL FLOW ROOT layout lays out in its own
     // writing mode (css-writing-modes-4 7.3): an in-flow, non-floating
@@ -1077,16 +1080,46 @@ pub(crate) fn lo_orthogonal(boxes: &mut crate::port::Cells, nodes: &mut crate::p
     // multicol container, a replaced element, or the root's child (HTML's
     // body gives the root its used mode, writing-modes 8) -- those are
     // laid out in their parent's mode as before. Answers how many.
+    // D1434: A TABLE's root is its anonymous WRAPPER (css-tables-3 2.2.1:
+    // the wrapper is the block-level box in the parent's flow), which takes
+    // the table element's mode and direction; its margins are read onto the
+    // grid, which `tl-part` hands them to the wrapper from.
     let n: i32 = bx_count(boxes);
     let mut b: i32 = 0;
     let mut got: i32 = 0;
+    let grids: &mut crate::port::Cells = &mut crate::port::Cells::new();
     while b < n {
-        let el: i32 = bx_at(boxes, b, bf_el());
+        crate::port::cells_push(grids, -1);
+        b += 1;
+    }
+    b = 0;
+    while b < n {
+        if bx_at(boxes, b, bf_inner()) == it_table() {
+            let wrap: i32 = crate::port::cells_at(parents, b);
+            if wrap >= 0 {
+                if (bx_at(boxes, wrap, bf_el()) < 0) && (bx_at(boxes, wrap, bf_inner()) == it_flow_root()) {
+                    crate::port::cells_set(grids, wrap, b);
+                }
+            }
+        }
+        b += 1;
+    }
+    b = 0;
+    while b < n {
+        let mut el: i32 = bx_at(boxes, b, bf_el());
         let pb: i32 = crate::port::cells_at(parents, b);
+        let grid: i32 = crate::port::cells_at(grids, b);
+        let mut mrow: i32 = b * bm_stride();
+        let mut mbox: i32 = b;
         let mut ok: i32 = 1;
         let mut pel: i32 = -1;
         let mut up: i32 = pb;
         let mut cell: i32 = 0;
+        if grid >= 0 {
+            el = bx_at(boxes, grid, bf_el());
+            mrow = grid * bm_stride();
+            mbox = grid;
+        }
         if (el < 0) || (pb < 0) {
             ok = 0;
         }
@@ -1176,7 +1209,7 @@ pub(crate) fn lo_orthogonal(boxes: &mut crate::port::Cells, nodes: &mut crate::p
         if ok == 1 {
             let pm: i32 = lo_mode(wmd, pel);
             let pd: i32 = wm_used_dir(pm, lo_dir(wmd, pel), wm_mixed());
-            let row: i32 = b * bm_stride();
+            let row: i32 = mrow;
             let mut k: i32 = 0;
             if cell == 1 {
                 k = 4;
@@ -1194,8 +1227,11 @@ pub(crate) fn lo_orthogonal(boxes: &mut crate::port::Cells, nodes: &mut crate::p
                 }
                 let side: i32 = wm_physical(term, pm, pd);
                 crate::port::cells_set(model, row + (bm_margin_block_start() + k), ul_edge(t, rows, lens, el, ul_margin(), term, pm, pd));
-                bm_set_edge_pct(model, b, k, ul_pct(t, rows, lens, el, ul_margin() + side));
+                bm_set_edge_pct(model, mbox, k, ul_pct(t, rows, lens, el, ul_margin() + side));
                 k += 1;
+            }
+            if grid >= 0 {
+                af_set(facts, b, af_dir(), lo_table_dir(t, rows, wmd, el));
             }
             af_set(facts, b, af_bfc(), 1);
             bm_set_ortho(model, b, lo_mode(wmd, el));
@@ -1204,6 +1240,54 @@ pub(crate) fn lo_orthogonal(boxes: &mut crate::port::Cells, nodes: &mut crate::p
         b += 1;
     }
     return got;
+}
+pub(crate) fn lo_table_dirs(t: &[u8], rows: &mut crate::port::Cells, wmd: &mut crate::port::Cells, boxes: &mut crate::port::Cells, parents: &mut crate::port::Cells, mut facts: &mut crate::port::Cells) -> i32 {
+    let n: i32 = bx_count(boxes);
+    let mut b: i32 = 0;
+    while b < n {
+        if (bx_at(boxes, b, bf_inner()) == it_table()) && (bx_at(boxes, b, bf_el()) >= 0) {
+            af_set(facts, b, af_dir(), lo_table_dir(t, rows, wmd, bx_at(boxes, b, bf_el())));
+        }
+        b += 1;
+    }
+    b = 0;
+    while b < n {
+        let kind: i32 = bx_at(boxes, b, bf_inner());
+        if ((kind >= it_table_row()) && (kind <= it_table_column_group())) && (kind != it_table_cell()) {
+            let mut up: i32 = crate::port::cells_at(parents, b);
+            while (up >= 0) && (bx_at(boxes, up, bf_inner()) != it_table()) {
+                up = crate::port::cells_at(parents, up);
+            }
+            if up >= 0 {
+                let tdir: i32 = af_at(facts, up, af_dir());
+                af_set(facts, b, af_dir(), tdir);
+            }
+        }
+        b += 1;
+    }
+    return 0;
+}
+pub(crate) fn lo_cell_pct_blocks(t: &[u8], rows: &mut crate::port::Cells, imgs: &mut crate::port::Cells, boxes: &mut crate::port::Cells, parents: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells) -> i32 {
+    let n: i32 = bx_count(boxes);
+    let mut b: i32 = 0;
+    while b < n {
+        let cell: i32 = crate::port::cells_at(parents, b);
+        let el: i32 = bx_at(boxes, b, bf_el());
+        if (cell >= 0) && (el >= 0) {
+            if (bx_at(boxes, cell, bf_inner()) == it_table_cell()) && (sz_is_auto(bm_at(model, cell, bm_block_size())) == 1) {
+                if (sz_is_auto(bm_at(model, b, bm_block_pct())) == 0) && ((af_at(facts, b, af_flow()) == 1) && (bm_at(model, b, bm_float()) == 0)) {
+                    if (pf_image_width(imgs, el) < 0) && ((ut_blank(t, rows, el, us_overflow_y()) == 0) && ((ut_word(t, rows, el, us_overflow_y(), kwt_overflow()) < 0) && (ut_word(t, rows, el, us_overflow_y(), kwt_display_word()) != 1))) {
+                        crate::port::cells_set(model, (b * bm_stride()) + bm_block_size(), 0);
+                        bm_set_block_pct(model, b, sz_auto());
+                        af_set(facts, b, af_height_auto(), 0);
+                        af_set(facts, b, af_height_zero(), 1);
+                    }
+                }
+            }
+        }
+        b += 1;
+    }
+    return 0;
 }
 pub fn lo_layout_facts(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, source: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, imgs: &mut crate::port::Cells, wmd: &mut crate::port::Cells, mut names: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, root_box: i32, root: i32, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells) -> i32 {
     // `nome.adjoin`'s facts and `nome.blocklayout`'s box model, one
@@ -1287,6 +1371,8 @@ pub fn lo_layout_facts(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
         b += 1;
     }
     lo_orthogonal(boxes, nodes, imgs, t, rows, lens, wmd, parents, root_box, facts, model);
+    lo_table_dirs(t, rows, wmd, boxes, parents, facts);
+    lo_cell_pct_blocks(t, rows, imgs, boxes, parents, facts, model);
     // A CONTAINER WITH SPANNERS (D1259) is not itself the multicol box:
     // its column sets are. Each anonymous child of one -- every child
     // but a spanner is in a set -- takes its column cells and becomes

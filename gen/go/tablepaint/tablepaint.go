@@ -11,6 +11,7 @@ import (
 	"nome/dlbuild"
 	"nome/dom"
 	"nome/fragment"
+	"nome/geom"
 	"nome/kwtable"
 	"nome/paint"
 	"nome/port"
@@ -23,6 +24,7 @@ import (
 	"nome/tableindex"
 	"nome/tagged"
 	"nome/usedtext"
+	"nome/wm"
 )
 
 func tpLayer(kind int32) int32 {
@@ -132,9 +134,84 @@ func tpEmpty(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.
 	return 1
 }
 
-func tpSize(placed *port.Cells, frags *port.Cells, p int32, field int32) int32 {
+func tpRl(mode int32) int32 {
+	if wm.WmVertical(mode) == 0 {
+		return 0
+	}
+	if wm.WmPhysical(wm.LgBlockStart(), mode, wm.WmLtr()) == wm.PxRight() {
+		return 1
+	}
+	return 0
+}
+
+func tpWidth(placed *port.Cells, frags *port.Cells, p int32) int32 {
 	var f int32 = round.RdFpAt(placed, p, round.RdFpFrag())
-	return fragment.FrAt(frags, f, field)
+	return geom.GmWidth(fragment.FrAt(frags, f, fragment.FfInlineSize()), fragment.FrAt(frags, f, fragment.FfBlockSize()), fragment.FrAt(frags, f, fragment.FfMode()))
+}
+
+func tpHeight(placed *port.Cells, frags *port.Cells, p int32) int32 {
+	var f int32 = round.RdFpAt(placed, p, round.RdFpFrag())
+	return geom.GmHeight(fragment.FrAt(frags, f, fragment.FfInlineSize()), fragment.FrAt(frags, f, fragment.FfBlockSize()), fragment.FrAt(frags, f, fragment.FfMode()))
+}
+
+func tpLog(placed *port.Cells, frags *port.Cells, p int32, mode int32, field int32) int32 {
+	var x int32 = round.RdFpAt(placed, p, round.RdFpInline())
+	var y int32 = round.RdFpAt(placed, p, round.RdFpBlock())
+	var w int32 = tpWidth(placed, frags, p)
+	var h int32 = tpHeight(placed, frags, p)
+	if wm.WmVertical(mode) == 0 {
+		if field == 0 {
+			return x
+		}
+		if field == 1 {
+			return y
+		}
+		if field == 2 {
+			return w
+		}
+		return h
+	}
+	if field == 0 {
+		return y
+	}
+	if field == 2 {
+		return h
+	}
+	if field == 3 {
+		return w
+	}
+	if tpRl(mode) == 1 {
+		return 0 - (x + w)
+	}
+	return x
+}
+
+func tpPhys(mode int32, i int32, b int32, is int32, bs int32, field int32) int32 {
+	if wm.WmVertical(mode) == 0 {
+		if field == 0 {
+			return i
+		}
+		if field == 1 {
+			return b
+		}
+		if field == 2 {
+			return is
+		}
+		return bs
+	}
+	if field == 1 {
+		return i
+	}
+	if field == 2 {
+		return bs
+	}
+	if field == 3 {
+		return is
+	}
+	if tpRl(mode) == 1 {
+		return 0 - (b + bs)
+	}
+	return b
 }
 
 func tpCovers(boxes *port.Cells, model *port.Cells, donor int32, cell int32) int32 {
@@ -212,8 +289,8 @@ func tpClips(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.
 				if take == 1 {
 					var left int32 = round.RdFpAt(placed, q, round.RdFpInline())
 					var top int32 = round.RdFpAt(placed, q, round.RdFpBlock())
-					var width int32 = tpSize(placed, frags, q, fragment.FfInlineSize())
-					var height int32 = tpSize(placed, frags, q, fragment.FfBlockSize())
+					var width int32 = tpWidth(placed, frags, q)
+					var height int32 = tpHeight(placed, frags, q)
 					port.CellsPush(colours, page)
 					port.CellsPush(colours, left)
 					port.CellsPush(colours, top)
@@ -231,7 +308,7 @@ func tpClips(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.
 	return 0
 }
 
-func tpXLines(boxes *port.Cells, model *port.Cells, placed *port.Cells, frags *port.Cells, byGrid *port.Cells, grid int32, page int32, ltr int32, xs *port.Cells) int32 {
+func tpXLines(boxes *port.Cells, model *port.Cells, placed *port.Cells, frags *port.Cells, byGrid *port.Cells, grid int32, page int32, ltr int32, mode int32, xs *port.Cells) int32 {
 	byGridV := byGrid.V
 	xsV := xs.V
 	var np int32 = tableindex.TiHi(byGrid, grid)
@@ -246,7 +323,7 @@ func tpXLines(boxes *port.Cells, model *port.Cells, placed *port.Cells, frags *p
 			for port.CellsLen(origins) <= pg {
 				port.CellsPush(origins, -2147483647)
 			}
-			port.CellsSet(origins, pg, round.RdFpAt(placed, p, round.RdFpInline()))
+			port.CellsSet(origins, pg, tpLog(placed, frags, p, mode, 0))
 		}
 		member += 1
 	}
@@ -266,8 +343,8 @@ func tpXLines(boxes *port.Cells, model *port.Cells, placed *port.Cells, frags *p
 					var oldOrigin int32 = port.CellsAt(origins, pg)
 					var c int32 = tabledata.TdAt(model, b, tabledata.TdCol())
 					var cs int32 = tabledata.TdAt(model, b, tabledata.TdCs())
-					var x int32 = (round.RdFpAt(placed, p, round.RdFpInline()) - oldOrigin) + origin
-					var w int32 = tpSize(placed, frags, p, fragment.FfInlineSize())
+					var x int32 = (tpLog(placed, frags, p, mode, 0) - oldOrigin) + origin
+					var w int32 = tpLog(placed, frags, p, mode, 2)
 					if ltr == 1 {
 						xsV[c] = x
 						xsV[c+cs] = (x + w)
@@ -318,7 +395,7 @@ func tpXLines(boxes *port.Cells, model *port.Cells, placed *port.Cells, frags *p
 	return 0
 }
 
-func tpLines(boxes *port.Cells, model *port.Cells, sourceModel *port.Cells, placed *port.Cells, frags *port.Cells, byGrid *port.Cells, grid int32, page int32, ltr int32, xs *port.Cells, ys *port.Cells) int32 {
+func tpLines(boxes *port.Cells, model *port.Cells, sourceModel *port.Cells, placed *port.Cells, frags *port.Cells, byGrid *port.Cells, grid int32, page int32, ltr int32, mode int32, xs *port.Cells, ys *port.Cells) int32 {
 	byGridV := byGrid.V
 	var nc int32 = tabledata.TdAt(model, grid, tabledata.TdNcols())
 	var nr int32 = tabledata.TdAt(model, grid, tabledata.TdNrows())
@@ -343,10 +420,10 @@ func tpLines(boxes *port.Cells, model *port.Cells, sourceModel *port.Cells, plac
 				var kind int32 = boxtree.BxAt(boxes, b, boxtree.BfInner())
 				var r int32 = tabledata.TdAt(model, b, tabledata.TdRow())
 				var c int32 = tabledata.TdAt(model, b, tabledata.TdCol())
-				var x int32 = round.RdFpAt(placed, p, round.RdFpInline())
-				var y int32 = round.RdFpAt(placed, p, round.RdFpBlock())
-				var w int32 = tpSize(placed, frags, p, fragment.FfInlineSize())
-				var h int32 = tpSize(placed, frags, p, fragment.FfBlockSize())
+				var x int32 = tpLog(placed, frags, p, mode, 0)
+				var y int32 = tpLog(placed, frags, p, mode, 1)
+				var w int32 = tpLog(placed, frags, p, mode, 2)
+				var h int32 = tpLog(placed, frags, p, mode, 3)
 				if kind == display.ItTableRow() {
 					port.CellsSet(ys, r, y)
 					port.CellsSet(ys, r+1, y+h)
@@ -364,7 +441,7 @@ func tpLines(boxes *port.Cells, model *port.Cells, sourceModel *port.Cells, plac
 		}
 		member += 1
 	}
-	tpXLines(boxes, sourceModel, placed, frags, byGrid, grid, page, ltr, xs)
+	tpXLines(boxes, sourceModel, placed, frags, byGrid, grid, page, ltr, mode, xs)
 	return 0
 }
 
@@ -469,7 +546,7 @@ func TpPageModel(boxes *port.Cells, model *port.Cells, objects *port.Cells, plac
 	return 0
 }
 
-func tpPageEdges(model *port.Cells, xs *port.Cells, ys *port.Cells, grid int32, page int32, original *port.Cells, out *port.Cells) int32 {
+func tpPageEdges(model *port.Cells, xs *port.Cells, ys *port.Cells, grid int32, page int32, mode int32, original *port.Cells, out *port.Cells) int32 {
 	modelV := model.V
 	xsV := xs.V
 	ysV := ys.V
@@ -496,6 +573,11 @@ func tpPageEdges(model *port.Cells, xs *port.Cells, ys *port.Cells, grid int32, 
 			yend = ysV[r+1]
 			paintside = 3
 		}
+		// D1434: a row boundary runs down a vertical page, so its
+		// band is the left side of its rectangle, a column's the top.
+		if wm.WmVertical(mode) == 1 {
+			paintside = 3 - paintside
+		}
 		if (width > 0) && ((x > -2147483647) && ((xend > -2147483647) && ((y > -2147483647) && (yend > -2147483647)))) {
 			if xend < x {
 				var hadx int32 = x
@@ -510,10 +592,10 @@ func tpPageEdges(model *port.Cells, xs *port.Cells, ys *port.Cells, grid int32, 
 				xend = x + width
 			}
 			port.CellsPush(out, page)
-			port.CellsPush(out, x)
-			port.CellsPush(out, y)
-			port.CellsPush(out, xend-x)
-			port.CellsPush(out, yend-y)
+			port.CellsPush(out, tpPhys(mode, x, y, xend-x, yend-y, 0))
+			port.CellsPush(out, tpPhys(mode, x, y, xend-x, yend-y, 1))
+			port.CellsPush(out, tpPhys(mode, x, y, xend-x, yend-y, 2))
+			port.CellsPush(out, tpPhys(mode, x, y, xend-x, yend-y, 3))
 			port.CellsPush(out, paintside)
 			port.CellsPush(out, style)
 			port.CellsPush(out, dlbuild.BsSpace(original, winner, side))
@@ -588,6 +670,7 @@ func TpPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs
 			if (kind == display.ItTable()) && (collapse == 1) {
 				var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
 				var ltr int32 = 1
+				var mode int32 = -1
 				var segments *port.Cells = port.NewCells()
 				var objects *port.Cells = port.NewCells()
 				var pn int32 = tableindex.TiHi(byBox, b)
@@ -597,6 +680,12 @@ func TpPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs
 				if usedtext.UtWord(t, rows, el, usedtext.UsDirection(), kwtable.KwtDirection()) == 1 {
 					ltr = 0
 				}
+				// D1434: the USED direction, `ltr` under vertical `upright`.
+				if el >= 0 {
+					if (wm.WmVertical(usedtext.UtWritingMode(t, rows, el)) == 1) && (usedtext.UtTextOrientation(t, rows, el) == wm.WmUpright()) {
+						ltr = 1
+					}
+				}
 				tableedges.TeObjectList(members, b, objects)
 				for placement < pn {
 					p = port.CellsAt(byBox, placement)
@@ -605,9 +694,13 @@ func TpPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs
 						var xs *port.Cells = port.NewCells()
 						var ys *port.Cells = port.NewCells()
 						TpPageModel(boxes, model, objects, placed, byGrid, b, page, fragmentModel)
-						tableedges.TeBuildObjects(boxes, objects, t, rows, lens, b, ltr, fragmentModel)
-						tpLines(boxes, fragmentModel, model, placed, frags, byGrid, b, page, ltr, xs, ys)
-						count += tpPageEdges(fragmentModel, xs, ys, b, page, original, segments)
+						// The table's mode is the one its grid was laid out in.
+						if mode < 0 {
+							mode = fragment.FrAt(frags, round.RdFpAt(placed, p, round.RdFpFrag()), fragment.FfFlow())
+						}
+						tableedges.TeBuildObjects(boxes, objects, t, rows, lens, b, ltr, mode, fragmentModel)
+						tpLines(boxes, fragmentModel, model, placed, frags, byGrid, b, page, ltr, mode, xs, ys)
+						count += tpPageEdges(fragmentModel, xs, ys, b, page, mode, original, segments)
 					}
 					placement += 1
 				}

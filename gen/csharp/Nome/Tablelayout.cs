@@ -174,7 +174,8 @@ public static class Tablelayout {
                         ltr = 0;
                     }
                     Tableedges.TeObjectList(members, b, objects);
-                    Tableedges.TeBuildObjects(boxes, objects, t, rows, lens, b, ltr, model);
+                    int tmode = Tableedges.TeMode(boxes, objects, t, rows, b);
+                    Tableedges.TeBuildObjects(boxes, objects, t, rows, lens, b, ltr, tmode, model);
                 }
             }
             b += 1;

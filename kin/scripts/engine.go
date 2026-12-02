@@ -20627,6 +20627,146 @@ func main() {
       }
     }
 
+    // D1434 VERTICAL TABLES (css-writing-modes-4 7, css-tables-3 11, CSS
+    // 2.1 17.5.1/17.6). A vertical-rl page 600px wide (38400 LU), 4000px
+    // tall: a table's rows are columns on the page, the first at the right,
+    // and its columns run down the page. Every fill as `#colour x0..x1,y0..y1`
+    // in LU, in paint order.
+    if filter == "" || strings.Contains("D1434 table", filter) {
+      tfont, err := os.ReadFile(filepath.Join(os.Args[1], "..", "fonts", "NotoSansCJKjpVertical.otf"))
+      if err != nil { panic(err) }
+      tcfg := nomeapi.NewConfig()
+      tcfg.BaseURL = "https://vertical.test/"
+      tcfg.Resolver("https", func(string) resources.Outcome { return resources.Outcome{Kind: resources.Found, Bytes: tfont} })
+      teng := nomeapi.New(tcfg)
+      tmedium := func(mode int32) nomeapi.Medium {
+        return nomeapi.Medium{Inline: 4000 * 64, FirstRoom: 600 * 64, NextRoom: 600 * 64, Mode: mode, Dir: wm.WmLtr()}
+      }
+      tdocv := func(mode, css, body string) string {
+        return `<style>@font-face{font-family:V;src:url(v.otf)}html{writing-mode:` + mode + `}body{margin:0;font:20px/20px V}td{padding:0;inline-size:100px;block-size:50px}` + css + `</style><body>` + body
+      }
+      tfills := func(html string, m nomeapi.Medium) string {
+        d := teng.Expand(html)
+        d.Resolve(teng)
+        pr := teng.Project(d, m)
+        tape := port.NewCells()
+        pr.DisplayList(teng, d, 0, tape)
+        var out []string
+        var mx []int64
+        for at := int32(0); at < port.CellsLen(tape); at = displaylist.DlNext(tape, at) {
+          op := displaylist.DlOp(tape, at)
+          if op == 13 {
+            mx = nil
+            for k := int32(0); k < 6; k++ { mx = append(mx, int64(port.CellsAt(tape, at+2+k))) }
+            continue
+          }
+          if op == 14 { mx = nil; continue }
+          if op != displaylist.DlFill() { continue }
+          first := displaylist.DlFillPathAt(tape, at)
+          var x0, y0, x1, y1 int64 = 1 << 40, 1 << 40, -(1 << 40), -(1 << 40)
+          for k := int32(0); k < port.CellsAt(tape, first+1); k++ {
+            x, y := int64(port.CellsAt(tape, first+2+2*k)), int64(port.CellsAt(tape, first+3+2*k))
+            if mx != nil { x, y = (mx[0]*x+mx[2]*y)/65536+mx[4]/16, (mx[1]*x+mx[3]*y)/65536+mx[5]/16 }
+            x0, y0, x1, y1 = min(x0, x), min(y0, y), max(x1, x), max(y1, y)
+          }
+          colour := int64(displaylist.DlFillColour(tape, at))
+          if colour < 0 { colour += 1 << 24 }
+          out = append(out, fmt.Sprintf("#%06x %d..%d,%d..%d", colour, x0, x1, y0, y1))
+        }
+        return strings.Join(out, " ")
+      }
+      // A colour as #rrggbb (the tape stores -1 - (0xffffff - rgb)).
+      grid := `<table><tr><td><td><tr><td><td></table>`
+      // ROW AND COLUMN BACKGROUNDS ARE CLIPPED TO THEIR CELLS (CSS 2.1
+      // 17.5.1), and a cell is 50px (3200 LU) across the page and 100px
+      // (6400) down it. Column 2 is the lower half, under both rows (x
+      // 35200..38400 then 32000..35200); row 2 is the left column, over both
+      // columns, painted after the columns. At HEAD each clip was the cell's
+      // inline size wide and its block size tall: 32000..38400,0..3200.
+      check("D1434 table: row and column backgrounds are clipped to their cells' turned boxes",
+        tfills(tdocv("vertical-rl", `table{border-spacing:0}tr+tr{background:#00f}col+col{background:#0f0}`, `<table><col><col>`+grid[7:]), tmedium(wm.WmVerticalRl())),
+        "#00ff00 35200..38400,6400..12800 #00ff00 32000..35200,6400..12800 #0000ff 32000..35200,0..6400 #0000ff 32000..35200,6400..12800")
+      // COLLAPSED BORDERS IN VERTICAL-RL: a row's block-start side is its
+      // `border-right`. Every cell's 8px red right border wins the table's
+      // block-start edge (half, 256 LU, inside the table: the line at 38400 -
+      // 256) and the edge between the rows (against the first row's 2px
+      // green left), so row 1 is 256 + 3200 + 256 = 3712 LU across and its
+      // far line at 34432; row 2 ends on the 2px green left edge, 256 + 3200 +
+      // 64 = 3520, its line at 30912. The column lines are the 2px green
+      // tops and bottoms, at y 64, 6592 and 13120 (64 + 6400 + 64 apart), each
+      // row's segment running between its two lines. At HEAD the widths were
+      // read from the cells' tops and bottoms and the segments drawn as
+      // though the table were horizontal.
+      check("D1434 table: vertical-rl collapsed borders take the block sides from right and left",
+        tfills(tdocv("vertical-rl", `table{border-collapse:collapse}td{border:2px solid #0f0;border-right:8px solid #f00}`, grid), tmedium(wm.WmVerticalRl())),
+        "#ff0000 37888..38400,64..6592 #ff0000 37888..38400,6592..13120 #ff0000 34176..34688,64..6592 #ff0000 34176..34688,6592..13120 "+
+          "#00ff00 30848..30976,64..6592 #00ff00 30848..30976,6592..13120 "+
+          "#00ff00 34432..38144,0..128 #00ff00 34432..38144,6528..6656 #00ff00 34432..38144,13056..13184 "+
+          "#00ff00 30912..34432,0..128 #00ff00 30912..34432,6528..6656 #00ff00 30912..34432,13056..13184")
+      // IN VERTICAL-LR the same red right border is the block-END side: the
+      // first row starts on the green left edge (line at 64) and the red wins
+      // the line between the rows (64 + 3520 = 3584) and the table's end
+      // (3584 + 256 + 3200 + 256 = 7296).
+      check("D1434 table: vertical-lr collapsed borders run left to right",
+        tfills(tdocv("vertical-lr", `table{border-collapse:collapse}td{border:2px solid #0f0;border-right:8px solid #f00}`, grid), tmedium(wm.WmVerticalLr())),
+        "#00ff00 0..128,64..6592 #00ff00 0..128,6592..13120 #ff0000 3328..3840,64..6592 #ff0000 3328..3840,6592..13120 "+
+          "#ff0000 7040..7552,64..6592 #ff0000 7040..7552,6592..13120 "+
+          "#00ff00 64..3584,0..128 #00ff00 64..3584,6528..6656 #00ff00 64..3584,13056..13184 "+
+          "#00ff00 3584..7296,0..128 #00ff00 3584..7296,6528..6656 #00ff00 3584..7296,13056..13184")
+      // AND `direction: rtl` puts inline-start at the bottom (the page area
+      // is 4000px, 256000 LU, tall), so an 8px orange `border-top` is each
+      // cell's inline-END side: the first column (at the bottom) starts on
+      // the 2px green bottom edge (line at 256000 - 64) and ends on orange
+      // (64 + 6400 + 256 + 64 = 6784 up), the second ends on orange at
+      // 6784 + 6912 = 13696 up. The rows are 64 + 3200 + 64 across.
+      check("D1434 table: an rtl vertical table's inline-start side is its bottom",
+        tfills(tdocv("vertical-rl", `html{direction:rtl}table{border-collapse:collapse}td{border:2px solid #0f0;border-top:8px solid #f80}`, grid), nomeapi.Medium{Inline: 4000 * 64, FirstRoom: 600 * 64, NextRoom: 600 * 64, Mode: wm.WmVerticalRl(), Dir: wm.WmRtl()}),
+        "#00ff00 38272..38400,249216..255936 #00ff00 38272..38400,242304..249216 #00ff00 34944..35072,249216..255936 #00ff00 34944..35072,242304..249216 "+
+          "#00ff00 31616..31744,249216..255936 #00ff00 31616..31744,242304..249216 "+
+          "#00ff00 35008..38336,255872..256000 #ff8800 35008..38336,248960..249472 #ff8800 35008..38336,242048..242560 "+
+          "#00ff00 31680..35008,255872..256000 #ff8800 31680..35008,248960..249472 #ff8800 31680..35008,242048..242560")
+      // AN ORTHOGONAL TABLE (css-writing-modes-4 7.3): a vertical-rl table in
+      // a horizontal page is a flow root whose root box is its anonymous
+      // wrapper (css-tables-3 2.2.1), laid out in the table's own mode and
+      // placed by its turned size: two 50px rows make it 100px (6400 LU)
+      // wide at the line's start, the first row at its right (3200..6400),
+      // each row's first cell above its second. At HEAD the grid was laid
+      // out in the page's mode and its cells' logical sizes read as though
+      // horizontal.
+      hpage := nomeapi.Medium{Inline: 600 * 64, FirstRoom: 4000 * 64, NextRoom: 4000 * 64}
+      check("D1434 table: a vertical-rl table in a horizontal page is an orthogonal flow root",
+        tfills(tdocv("horizontal-tb", `table{writing-mode:vertical-rl;border-spacing:0}td{background:#f00}tr+tr td{background:#00f}`, grid), hpage),
+        "#ff0000 3200..6400,0..6400 #ff0000 3200..6400,6400..12800 #0000ff 0..3200,0..6400 #0000ff 0..3200,6400..12800")
+      // `direction` DOES NOT APPLY TO ROWS (css-writing-modes-4 2.1; WPT
+      // table-progression-vrl-001): an rtl row in an ltr table still takes
+      // its first cell (red) at the inline start -- the top of a vertical
+      // page, the left of a horizontal one. At HEAD the row's own direction
+      // put it at the bottom (right).
+      dcells := `<table><tr><td style="background:#f00"><td style="background:#00f"></table>`
+      check("D1434 table: a row's direction does not order its cells",
+        tfills(tdocv("vertical-rl", `table{border-spacing:0}tr{direction:rtl}`, dcells), tmedium(wm.WmVerticalRl()))+" | "+
+          tfills(tdocv("horizontal-tb", `table{border-spacing:0}tr{direction:rtl}td{inline-size:100px}`, dcells), hpage),
+        "#ff0000 35200..38400,0..6400 #0000ff 35200..38400,6400..12800 | #ff0000 0..6400,0..3200 #0000ff 6400..12800,0..3200")
+      // AND A TABLE'S OWN DIRECTION IS ITS USED ONE: `text-orientation:
+      // upright` makes a vertical table `ltr` whatever `direction` says
+      // (css-writing-modes-4 6.4's note; table-progression-vrl-003).
+      check("D1434 table: an upright vertical table is ltr whatever its direction",
+        tfills(tdocv("vertical-rl", `table{border-spacing:0;direction:rtl;text-orientation:upright}`, dcells), tmedium(wm.WmVerticalRl())),
+        "#ff0000 35200..38400,0..6400 #0000ff 35200..38400,6400..12800")
+      // A PERCENTAGE HEIGHT IN A CELL WITHOUT A LENGTH HEIGHT (css-tables-3
+      // 3.10.2): a scroll container is 0px -- its 50px `min-height` (3200 LU)
+      // -- where `overflow: hidden` (or visible, clip, a replaced element)
+      // is `auto`, its 200px content (12800); against a 100px cell it
+      // resolves (3.10.3), 6400. At HEAD the scroll container was `auto`.
+      pct := func(cell, overflow string) string {
+        return tfills(tdocv("horizontal-tb", `table{border-spacing:0}td{block-size:`+cell+`}`,
+          `<table><tr><td><div style="width:100px;height:100%;min-height:50px;background:#f00;overflow:`+overflow+`"><div style="height:200px"></div></div></table>`), hpage)
+      }
+      check("D1434 table: a percentage-height scroll container in an auto-height cell is 0px",
+        pct("auto", "auto")+" | "+pct("auto", "scroll")+" | "+pct("auto", "hidden")+" | "+pct("100px", "auto"),
+        "#ff0000 0..6400,0..3200 | #ff0000 0..6400,0..3200 | #ff0000 0..6400,0..12800 | #ff0000 0..6400,0..6400")
+    }
+
     // B14 CJK spacing (css-text-4 8.4 text-autospace, 8.5 text-spacing-trim)
     // and line breaking (css-text-3 5.1/5.2). NotoSansCJKjpVertical.otf at
     // 125px is 8 LU a font unit, so an ideograph or a fullwidth mark is 8000

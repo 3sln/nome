@@ -1,0 +1,18 @@
+D1434 mutations: two runs of `kin/scripts/engine "D1434 table"`, each with its
+mutants baked in together (each mutant aimed at rows the others leave alone),
+under .mutation-lock; the working kin files restored and re-emitted after each.
+
+Run A (engine: 1 of 8; the one green row is the row-direction row, which no
+mutant in A reaches):
+  M1 tp-width answers the fragment's inline size (no turn)   -> row/column clip row RED
+  M2 te-physical maps every side as horizontal-tb            -> vertical-rl, vertical-lr and rtl collapsed rows RED
+  M4 lo-orthogonal never admits a table wrapper              -> orthogonal table row RED
+  M6 lo-table-dir ignores text-orientation (wm-mixed)        -> upright row RED
+  M7 lo-cell-pct-blocks treats overflow: hidden as scrolling -> percentage-height row RED
+
+Run B (engine: 4 of 8):
+  M3 tp-rl always 0 (blocks never run right to left)         -> vertical-rl and rtl collapsed rows RED; vertical-lr row green
+  M5 rows keep their own direction (lo-table-dirs a no-op)   -> row-direction and upright rows RED
+
+7 of 7 mutants RED. Restored, re-emitted; the final tree's engine run is
+5350 of 5350 with NOME_REQUIRE_TOOLS=1.

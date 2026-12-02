@@ -61,6 +61,10 @@
   {:test "css/css-tables/anonymous-table-ws-001.html",
    :suite "css-tables",
    :expect "pass"}
+  {:test
+   "css/css-tables/height-distribution/percentage-sizing-of-table-cell-007.html",
+   :suite "css-tables",
+   :expect "pass"}
   {:test "css/css-flexbox/align-content-001.htm",
    :suite "css-flexbox",
    :expect "fail",
@@ -318,6 +322,9 @@
   {:test "css/css-writing-modes/table-progression-vlr-002.html",
    :suite "css-writing-modes",
    :expect "pass"}
+  {:test "css/css-writing-modes/table-progression-vrl-002.html",
+   :suite "css-writing-modes",
+   :expect "pass"}
   {:test "css/css-writing-modes/text-combine-upright-sideways-002.html",
    :suite "css-writing-modes",
    :expect "pass"}
@@ -339,7 +346,7 @@
    :suite "css-writing-modes",
    :expect "fail",
    :reason
-   "B16 (B18 triage): a vertical-rl table orders its rows and cells in horizontal-tb geometry (css-writing-modes-4 7.1 table progression; the rules on thead/tr/td must have no effect). 34825 pixels."}
+   "B16 (B18 triage, D1434): the tables now progress as the reference's -- D1434 lays a vertical table out as an orthogonal flow root through its wrapper and gives its rows and row groups the table's direction (css-writing-modes-4 2.1; it was 34825 pixels). What is left is rasterization, 165 pixels on Darwin Poppler 26.08: the reference's empty `caption` paints a zero-height green background that Poppler draws as a hairline along the table's top (145 pixels), and the gray cell borders antialias at different sub-pixel phases (1-3 levels)."}
   {:test "css/css-writing-modes/available-size-006.html",
    :suite "css-writing-modes",
    :expect "fail",
@@ -1103,6 +1110,12 @@
   "74eeedb00fc48ba9cb9fb3c160b90f9d236c37f2e30d65ba9df7f1fb66158c87",
   "css/css-color/background-color-rgb-001-ref.html"
   "f85b66c2be796735ad60311ee30e335ccc3b9ae815c59fd7ffd4df89cc1e9459",
+  "css/css-tables/height-distribution/percentage-sizing-of-table-cell-007.html"
+  "443e94f36770811e8315ef4427f3bf6f952465f817a0325f0ae41ecd9cf948b0",
+  "css/css-tables/height-distribution/percentage-sizing-of-table-cell-007-ref.html"
+  "9232986fe4152d558f79f8cf67a0bf4610e66abd58c8232d72fca65209371270",
+  "css/css-writing-modes/table-progression-vrl-002.html"
+  "4875304e03b3cfa82a34c81e79071c13755fa101b76048c8bcc98812ca8c7077",
   "css/css-tables/anonymous-table-ws-001.html"
   "659211a61467897cf6822fe626ec6abb374aa13f6da309b6ccfea0e8684c4fd1",
   "css/reference/ref-filled-green-100px-square.xht"

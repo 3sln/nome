@@ -206,7 +206,7 @@ with one stated substitution, used only as evidence.
 Evidence (mutations, gate logs and the four-host inventory) is under
 `docs/research/data/d1207/` to `d1212/`.
 
-## Rates (B18, as of D1414; macOS Poppler 26.08.0)
+## Rates (B18, as of D1434; macOS Poppler 26.08.0)
 
 Rates count executed tests, and skips are counted separately. This is a
 selected subset, not a rate over an entire upstream suite. D1205 vendored 26
@@ -224,7 +224,7 @@ show its gaps.
 | css-gcpm | 0 / 0 | N/A | suite: 20 upstream manual tests excluded |
 | css-fonts | 1 / 1 | 100% | 2 |
 | css-text | 16 / 17 | 94.1% | 0 |
-| css-tables | 2 / 2 | 100% | 0 |
+| css-tables | 3 / 3 | 100% | 0 |
 | css-flexbox | 0 / 1 | 0% | 0 |
 | css-grid | 2 / 2 | 100% | 0 |
 | css-backgrounds | 1 / 2 | 50% | 0 |
@@ -233,10 +233,10 @@ show its gaps.
 | css-counter-styles | 2 / 2 | 100% | 0 |
 | css-lists | 2 / 2 | 100% | 0 |
 | css-multicol | 9 / 15 | 60% | 0 |
-| css-writing-modes | 8 / 13 | 61.5% | 0 |
+| css-writing-modes | 9 / 14 | 64.3% | 0 |
 | mathml | 10 / 16 | 62.5% | 0 |
 | css-overflow | 48 / 49 | 98.0% | 0 |
-| **Total** | **129 / 157** | **82.2%** | **2 cases + 1 suite** |
+| **Total** | **131 / 159** | **82.4%** | **2 cases + 1 suite** |
 
 D1428 added 33 `css/css-overflow/line-clamp` cases and their 18 references
 from the same pin, chosen from a Go-only pre-run of the 120 static
@@ -257,6 +257,12 @@ word-level fit (eleven block-ellipsis cases), and auto clamp points
 a documented failure, now for its reference's float placement. 76 of the
 still-failing cases size in `lh`, which nome resolves as `line-height:
 normal`'s.
+
+D1434 added css-tables' percentage-sizing-of-table-cell-007 (a percentage-
+height scroll container in an auto-height cell is 0px, css-tables-3 3.10.2;
+it failed before) and css-writing-modes' table-progression-vrl-002 (a
+vertical-rl table's column order; it passed before and guards the orthogonal
+table and the table's direction on its columns).
 
 The 84 added files total 170,673 bytes, pinned by SHA-256 like the rest. The
 whole gate runs in about 3.5 minutes locally (four 50-second shards). The

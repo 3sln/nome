@@ -1,0 +1,41 @@
+Go drivers, base f5f11ad2 vs D1434, interleaved (order alternates by round), child CPU seconds; 60 small docs (smalldoc.py 0-59, one process each) and book12 (benchbook.py 12).
+5 rounds:
+small base min 1.717 median 1.748 all 1.817 1.748 1.722 1.717 1.760
+small after min 1.714 median 1.777 all 1.855 1.777 1.714 1.758 1.793
+small identical
+book base min 0.742 median 0.767 all 0.792 0.750 0.742 0.789 0.767
+book after min 0.708 median 0.749 all 0.714 0.749 0.775 0.708 0.778
+book identical
+8 rounds:
+small base min 1.691 median 1.773 all 1.813 1.854 1.837 1.691 1.732 1.759 1.720 1.773
+small after min 1.776 median 1.785 all 1.802 1.913 1.785 1.816 1.780 1.776 1.783 1.778
+small identical
+book base min 0.705 median 0.792 all 0.773 0.864 0.882 0.792 0.787 0.705 0.804 0.721
+book after min 0.738 median 0.795 all 0.761 0.822 0.818 0.829 0.791 0.795 0.738 0.771
+book identical
+
+Edge collector: Go driver built at 3d1dc510 (scratchpad/drv-base2), 1,500-row x 8-column table, user CPU s, alternating: collapse 18.17 18.65 16.48; separate 16.91 16.70 15.67. (An earlier run against a shared-scratchpad driver another worker may have overwritten is discarded.)
+
+Final base (rebased onto 3d1dc510), Go drivers built there vs this tree:
+5 rounds:
+small base min 1.505 median 1.565 all 1.572 1.505 1.632 1.549 1.565
+small after min 1.516 median 1.638 all 1.694 1.670 1.516 1.638 1.520
+small identical
+book base min 0.634 median 0.672 all 0.694 0.672 0.634 0.662 0.730
+book after min 0.624 median 0.670 all 0.791 0.723 0.644 0.670 0.624
+book identical
+8 rounds:
+small base min 1.475 median 1.508 all 1.610 1.512 1.491 1.494 1.508 1.605 1.475 1.487
+small after min 1.412 median 1.527 all 1.527 1.586 1.543 1.571 1.512 1.500 1.443 1.412
+small identical
+book base min 0.618 median 0.659 all 0.677 0.618 0.680 0.659 0.654 0.626 0.633 0.683
+book after min 0.607 median 0.647 all 0.641 0.680 0.686 0.647 0.625 0.651 0.633 0.607
+book identical
+
+Final base (rebased onto 8b2bc599, D1435), Go drivers built there vs this tree, 5 rounds (gates running alongside):
+small base min 1.597 median 1.826 all 1.597 1.989 1.874 1.812 1.826
+small after min 1.775 median 1.799 all 1.775 1.798 1.799 1.822 1.824
+small identical
+book base min 0.766 median 0.781 all 0.781 0.944 0.796 0.766 0.769
+book after min 0.697 median 0.786 all 0.769 0.850 0.828 0.697 0.786
+book identical

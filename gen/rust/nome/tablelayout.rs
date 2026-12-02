@@ -183,7 +183,8 @@ pub fn tl_prepare(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
                     ltr = 0;
                 }
                 te_object_list(members, b, objects);
-                te_build_objects(boxes, objects, t, rows, lens, b, ltr, model);
+                let tmode: i32 = te_mode(boxes, objects, t, rows, b);
+                te_build_objects(boxes, objects, t, rows, lens, b, ltr, tmode, model);
             }
         }
         b += 1;

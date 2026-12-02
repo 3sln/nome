@@ -18,9 +18,11 @@
                                    td-rows td-edges td-nedges td-stride]]
            [nome.blocklayout :refer [bm-push]]
            [nome.sizing :refer [sz-auto]]
-           [nome.usedtext :refer [ut-word us-direction]]
+           [nome.usedtext :refer [ut-word us-direction ut-writing-mode ut-text-orientation]]
            [nome.kwtable :refer [kwt-direction kw-space]]
-           [nome.fragment :refer [fr-at ff-inline-size ff-block-size]]
+           [nome.fragment :refer [fr-at ff-inline-size ff-block-size ff-mode ff-flow]]
+           [nome.geom :refer [gm-width gm-height]]
+           [nome.wm :refer [wm-vertical wm-physical wm-ltr wm-upright lg-block-start px-right]]
            [nome.round :refer [rd-fp-count rd-fp-at rd-fp-page rd-fp-box rd-fp-frag
                                rd-fp-inline rd-fp-block]]
            [nome.paint :refer [pa-steps pa-box-at pa-phase-at pa-bg-color pa-bg-image pa-border]]
@@ -88,8 +90,50 @@
             (if (== (tp-empty boxes kids nodes text imgs c) 0) (return 0)))
           (set k (+ k 1)))))
   (return 1))
-(defn ^I32 tp-size [^Cells placed ^Cells frags ^I32 p ^I32 field]
-  (let [^I32 f (rd-fp-at placed p (rd-fp-frag))] (return (fr-at frags f field))))
+;; D1434: A TABLE IN A VERTICAL WRITING MODE. A placement is a physical
+;; point and a fragment's sizes are its own mode's, so the grid lines are
+;; taken in the TABLE's logical frame -- field 0 the inline offset, 1 the
+;; block offset (negated where blocks run right to left, so it still grows
+;; with the rows), 2 and 3 the inline and block sizes -- and each painted
+;; segment is turned back into a physical rectangle (`tp-phys`).
+(defn ^I32 tp-rl [^I32 mode]
+  (if (== (wm-vertical mode) 0) (return 0))
+  (if (== (wm-physical (lg-block-start) mode (wm-ltr)) (px-right)) (return 1))
+  (return 0))
+(defn ^I32 tp-width [^Cells placed ^Cells frags ^I32 p]
+  (let [^I32 f (rd-fp-at placed p (rd-fp-frag))]
+    (return (gm-width (fr-at frags f (ff-inline-size)) (fr-at frags f (ff-block-size))
+                      (fr-at frags f (ff-mode))))))
+(defn ^I32 tp-height [^Cells placed ^Cells frags ^I32 p]
+  (let [^I32 f (rd-fp-at placed p (rd-fp-frag))]
+    (return (gm-height (fr-at frags f (ff-inline-size)) (fr-at frags f (ff-block-size))
+                       (fr-at frags f (ff-mode))))))
+(defn ^I32 tp-log [^Cells placed ^Cells frags ^I32 p ^I32 mode ^I32 field]
+  (let [^I32 x (rd-fp-at placed p (rd-fp-inline)) ^I32 y (rd-fp-at placed p (rd-fp-block))
+        ^I32 w (tp-width placed frags p) ^I32 h (tp-height placed frags p)]
+    (if (== (wm-vertical mode) 0)
+      (do (if (== field 0) (return x))
+          (if (== field 1) (return y))
+          (if (== field 2) (return w))
+          (return h)))
+    (if (== field 0) (return y))
+    (if (== field 2) (return h))
+    (if (== field 3) (return w))
+    (if (== (tp-rl mode) 1) (return (- 0 (+ x w))))
+    (return x)))
+;; A logical rectangle (inline i, block b, sizes is and bs) as its physical
+;; field: 0 x, 1 y, 2 width, 3 height.
+(defn ^I32 tp-phys [^I32 mode ^I32 i ^I32 b ^I32 is ^I32 bs ^I32 field]
+  (if (== (wm-vertical mode) 0)
+    (do (if (== field 0) (return i))
+        (if (== field 1) (return b))
+        (if (== field 2) (return is))
+        (return bs)))
+  (if (== field 1) (return i))
+  (if (== field 2) (return bs))
+  (if (== field 3) (return is))
+  (if (== (tp-rl mode) 1) (return (- 0 (+ b bs))))
+  (return b))
 (defn ^I32 tp-covers [^Cells boxes ^Cells model ^I32 donor ^I32 cell]
   (let [^I32 kind (bx-at boxes donor (bf-inner))
         ^I32 row (td-at model cell (td-row)) ^I32 col (td-at model cell (td-col))
@@ -137,8 +181,8 @@
                   (if (== take 1)
                     (let [^I32 left (rd-fp-at placed q (rd-fp-inline))
                           ^I32 top (rd-fp-at placed q (rd-fp-block))
-                          ^I32 width (tp-size placed frags q (ff-inline-size))
-                          ^I32 height (tp-size placed frags q (ff-block-size))]
+                          ^I32 width (tp-width placed frags q)
+                          ^I32 height (tp-height placed frags q)]
                       (cells-push colours page) (cells-push colours left) (cells-push colours top)
                       (cells-push colours width) (cells-push colours height)
                       (set count (+ count 1)))))
@@ -148,14 +192,14 @@
     (cells-set colours (+ (* donor (bg-stride)) 3) (- -1 ref)))
   (return 0))
 (defn ^I32 tp-x-lines [^Cells boxes ^Cells model ^Cells placed ^Cells frags ^Cells by-grid
-                         ^I32 grid ^I32 page ^I32 ltr ^:mut ^Cells xs]
+                         ^I32 grid ^I32 page ^I32 ltr ^I32 mode ^:mut ^Cells xs]
   (let [^I32 np (ti-hi by-grid grid) ^I32 nc (td-at model grid (td-ncols))
         ^Cells origins (new-cells) ^:mut ^I32 p 0 ^:mut ^I32 member (ti-lo by-grid grid)]
     (while (< member np)
       (do (set p (cells-at by-grid member)) (if (== (rd-fp-at placed p (rd-fp-box)) grid)
             (let [^I32 pg (rd-fp-at placed p (rd-fp-page))]
               (while (<= (cells-len origins) pg) (cells-push origins -2147483647))
-              (cells-set origins pg (rd-fp-at placed p (rd-fp-inline)))))
+              (cells-set origins pg (tp-log placed frags p mode 0))))
           (set member (+ member 1))))
     (if (>= page (cells-len origins)) (return 0))
     (let [^I32 origin (cells-at origins page)]
@@ -170,8 +214,8 @@
                           (or (== kind (it-table-column)) (== kind (it-table-column-group))))
                     (let [^I32 old-origin (cells-at origins pg)
                           ^I32 c (td-at model b (td-col)) ^I32 cs (td-at model b (td-cs))
-                          ^I32 x (+ (- (rd-fp-at placed p (rd-fp-inline)) old-origin) origin)
-                          ^I32 w (tp-size placed frags p (ff-inline-size))]
+                          ^I32 x (+ (- (tp-log placed frags p mode 0) old-origin) origin)
+                          ^I32 w (tp-log placed frags p mode 2)]
                       (if (== ltr 1)
                         (do (cells-set xs c x) (cells-set xs (+ c cs) (+ x w)))
                         (do (cells-set xs c (+ x w)) (cells-set xs (+ c cs) x)))))))))
@@ -200,7 +244,7 @@
   (return 0))
 
 (defn ^I32 tp-lines [^Cells boxes ^Cells model ^Cells source-model ^Cells placed ^Cells frags ^Cells by-grid
-                       ^I32 grid ^I32 page ^I32 ltr ^:mut ^Cells xs ^:mut ^Cells ys]
+                       ^I32 grid ^I32 page ^I32 ltr ^I32 mode ^:mut ^Cells xs ^:mut ^Cells ys]
   (let [^I32 nc (td-at model grid (td-ncols)) ^I32 nr (td-at model grid (td-nrows))
         ^I32 n (ti-hi by-grid grid) ^:mut ^I32 member (ti-lo by-grid grid)
         ^:mut ^I32 i 0 ^:mut ^I32 p 0]
@@ -213,10 +257,10 @@
           (if (and (== (rd-fp-at placed p (rd-fp-page)) page) (>= (td-base model b) 0))
             (if (== (td-at model b (td-grid)) grid)
               (let [^I32 kind (bx-at boxes b (bf-inner)) ^I32 r (td-at model b (td-row))
-                    ^I32 c (td-at model b (td-col)) ^I32 x (rd-fp-at placed p (rd-fp-inline))
-                    ^I32 y (rd-fp-at placed p (rd-fp-block))
-                    ^I32 w (tp-size placed frags p (ff-inline-size))
-                    ^I32 h (tp-size placed frags p (ff-block-size))]
+                    ^I32 c (td-at model b (td-col)) ^I32 x (tp-log placed frags p mode 0)
+                    ^I32 y (tp-log placed frags p mode 1)
+                    ^I32 w (tp-log placed frags p mode 2)
+                    ^I32 h (tp-log placed frags p mode 3)]
                 (if (== kind (it-table-row))
                   (do (cells-set ys r y) (cells-set ys (+ r 1) (+ y h))))
                 (if (or (== kind (it-table-cell)) (== kind (it-table-column)))
@@ -224,7 +268,7 @@
                     (do (cells-set xs c x) (cells-set xs (+ c (td-at model b (td-cs))) (+ x w)))
                     (do (cells-set xs c (+ x w)) (cells-set xs (+ c (td-at model b (td-cs))) x))))))))
         (set member (+ member 1)))))
-  (tp-x-lines boxes source-model placed frags by-grid grid page ltr xs)
+  (tp-x-lines boxes source-model placed frags by-grid grid page ltr mode xs)
   (return 0))
 ;; The border topology of one printed fragment: only its visible rows,
 ;; in physical layout order. A repeated header meets this page's first body
@@ -284,7 +328,7 @@
         (do (cells-push out (cells-at visible q)) (set q (+ q 1))))))
   (return 0))
 
-(defn ^I32 tp-page-edges [^Cells model ^Cells xs ^Cells ys ^I32 grid ^I32 page
+(defn ^I32 tp-page-edges [^Cells model ^Cells xs ^Cells ys ^I32 grid ^I32 page ^I32 mode
                             ^Cells original ^:mut ^Cells out]
   (let [^I32 start (td-at model grid (td-edges)) ^I32 end (+ start (td-at model grid (td-nedges)))
         ^:mut ^I32 at start ^:mut ^I32 count 0]
@@ -298,14 +342,20 @@
               ^:mut ^I32 xend x ^:mut ^I32 yend y ^:mut ^I32 paintside 0]
           (if (== axis 0) (set xend (cells-at xs (+ c 1)))
             (do (set yend (cells-at ys (+ r 1))) (set paintside 3)))
+          (comment "D1434: a row boundary runs down a vertical page, so its")
+          (comment "band is the left side of its rectangle, a column's the top.")
+          (if (== (wm-vertical mode) 1) (set paintside (- 3 paintside)))
           (if (and (> width 0) (and (> x -2147483647) (and (> xend -2147483647) (and (> y -2147483647) (> yend -2147483647)))))
             (do
               (if (< xend x) (let [^I32 hadx x] (set x xend) (set xend hadx)))
               (if (== axis 0)
                 (do (set y (- y (bc-half-start width))) (set yend (+ y width)))
                 (do (set x (- x (bc-half-start width))) (set xend (+ x width))))
-              (cells-push out page) (cells-push out x) (cells-push out y)
-              (cells-push out (- xend x)) (cells-push out (- yend y))
+              (cells-push out page)
+              (cells-push out (tp-phys mode x y (- xend x) (- yend y) 0))
+              (cells-push out (tp-phys mode x y (- xend x) (- yend y) 1))
+              (cells-push out (tp-phys mode x y (- xend x) (- yend y) 2))
+              (cells-push out (tp-phys mode x y (- xend x) (- yend y) 3))
               (cells-push out paintside) (cells-push out style)
               (cells-push out (bs-space original winner side))
               (cells-push out (bs-colour original winner side))
@@ -354,11 +404,16 @@
                             (set scope 2)))))
                   (st-table-span tags cel (td-at model b (td-rs)) (td-at model b (td-cs)) scope)))
               (if (and (== kind (it-table)) (== collapse 1))
-                (let [^I32 el (bx-at boxes b (bf-el)) ^:mut ^I32 ltr 1
+                (let [^I32 el (bx-at boxes b (bf-el)) ^:mut ^I32 ltr 1 ^:mut ^I32 mode -1
                       ^Cells segments (new-cells) ^Cells objects (new-cells)
                       ^I32 pn (ti-hi by-box b) ^:mut ^I32 placement (ti-lo by-box b)
                       ^:mut ^I32 p 0 ^:mut ^I32 count 0]
                   (if (== (ut-word t rows el (us-direction) (kwt-direction)) 1) (set ltr 0))
+                  (comment "D1434: the USED direction, `ltr` under vertical `upright`.")
+                  (if (>= el 0)
+                    (if (and (== (wm-vertical (ut-writing-mode t rows el)) 1)
+                             (== (ut-text-orientation t rows el) (wm-upright)))
+                      (set ltr 1)))
                   (te-object-list members b objects)
                   (while (< placement pn)
                     (do (set p (cells-at by-box placement))
@@ -366,9 +421,12 @@
                         (let [^I32 page (rd-fp-at placed p (rd-fp-page))
                               ^Cells xs (new-cells) ^Cells ys (new-cells)]
                           (tp-page-model boxes model objects placed by-grid b page fragment-model)
-                          (te-build-objects boxes objects t rows lens b ltr fragment-model)
-                          (tp-lines boxes fragment-model model placed frags by-grid b page ltr xs ys)
-                          (set count (+ count (tp-page-edges fragment-model xs ys b page original segments)))))
+                          (comment "The table's mode is the one its grid was laid out in.")
+                          (if (< mode 0)
+                            (set mode (fr-at frags (rd-fp-at placed p (rd-fp-frag)) (ff-flow))))
+                          (te-build-objects boxes objects t rows lens b ltr mode fragment-model)
+                          (tp-lines boxes fragment-model model placed frags by-grid b page ltr mode xs ys)
+                          (set count (+ count (tp-page-edges fragment-model xs ys b page mode original segments)))))
                       (set placement (+ placement 1))))
                   (let [^I32 ref (cells-len borders) ^:mut ^I32 j 0]
                     (cells-push borders count)

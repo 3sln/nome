@@ -34,8 +34,8 @@
             [nome.paintfill :refer [pf-image-width pf-image-height pf-natural]]
             [nome.lu :refer [lu-from-px]]
             [nome.geom :refer [gm-block-size gm-inline-size]]
-            [nome.adjoin :refer [af-push af-set af-at af-dir af-bfc af-flow aj-new-bfc]]
-            [nome.usedtext :refer [ut-clamp-continue us-visibility ut-legacy-flexbox ut-container-type ut-word ut-from ut-to ut-blank ut-has-byte
+            [nome.adjoin :refer [af-push af-set af-at af-dir af-bfc af-flow aj-new-bfc af-height-auto af-height-zero]]
+            [nome.usedtext :refer [ut-text-orientation ut-clamp-continue us-visibility ut-legacy-flexbox ut-container-type ut-word ut-from ut-to ut-blank ut-has-byte
                                    us-min-height us-min-width us-max-width ut-integer ut-writer ut-flex-align ut-items-align
                                    us-flex-grow us-flex-shrink us-flex-basis
                                    us-flex-direction us-justify-content
@@ -90,7 +90,7 @@
                                       bm-set-compressible bm-set-explicit-min
                                       bm-at bm-mc-width bm-mc-count bm-mc-gap
                                       bm-mc-fill bm-set-ortho bm-stride
-                                      bm-margin-block-start bm-float]]
+                                      bm-margin-block-start bm-float bm-block-size bm-block-pct]]
             [nome.ortho :refer [or-perpendicular]]
             [nome.flexmain :refer [mn-flex-start mn-flex-end mn-center
                                    mn-space-between mn-space-around
@@ -957,6 +957,10 @@
                                                  (kwt-justify))))
   (return row))
 
+;; D1434: a table's USED direction (css-writing-modes-4 6.4's note): `ltr`
+;; under `text-orientation: upright` in a vertical mode.
+(defn ^I32 lo-table-dir [^Blob t ^Cells rows ^Cells wmd ^I32 el]
+  (return (wm-used-dir (lo-mode wmd el) (lo-dir wmd el) (ut-text-orientation t rows el))))
 (defn ^I32 lo-orthogonal [^Cells boxes ^Cells nodes ^Cells imgs ^Blob t ^Cells rows
                           ^Cells lens ^Cells wmd ^Cells parents ^I32 root-box
                           ^:mut ^Cells facts ^:mut ^Cells model]
@@ -974,10 +978,29 @@
   (comment "multicol container, a replaced element, or the root's child (HTML's")
   (comment "body gives the root its used mode, writing-modes 8) -- those are")
   (comment "laid out in their parent's mode as before. Answers how many.")
-  (let [^I32 n (bx-count boxes) ^:mut ^I32 b 0 ^:mut ^I32 got 0]
+  (comment "D1434: A TABLE's root is its anonymous WRAPPER (css-tables-3 2.2.1:")
+  (comment "the wrapper is the block-level box in the parent's flow), which takes")
+  (comment "the table element's mode and direction; its margins are read onto the")
+  (comment "grid, which `tl-part` hands them to the wrapper from.")
+  (let [^I32 n (bx-count boxes) ^:mut ^I32 b 0 ^:mut ^I32 got 0 ^Cells grids (new-cells)]
+    (while (< b n) (do (cells-push grids -1) (set b (+ b 1))))
+    (set b 0)
     (while (< b n)
-      (let [^I32 el (bx-at boxes b (bf-el)) ^I32 pb (cells-at parents b)
+      (do (if (== (bx-at boxes b (bf-inner)) (it-table))
+            (let [^I32 wrap (cells-at parents b)]
+              (if (>= wrap 0)
+                (if (and (< (bx-at boxes wrap (bf-el)) 0)
+                         (== (bx-at boxes wrap (bf-inner)) (it-flow-root)))
+                  (cells-set grids wrap b)))))
+          (set b (+ b 1))))
+    (set b 0)
+    (while (< b n)
+      (let [^:mut ^I32 el (bx-at boxes b (bf-el)) ^I32 pb (cells-at parents b)
+            ^I32 grid (cells-at grids b) ^:mut ^I32 mrow (* b (bm-stride)) ^:mut ^I32 mbox b
             ^:mut ^I32 ok 1 ^:mut ^I32 pel -1 ^:mut ^I32 up pb ^:mut ^I32 cell 0]
+        (if (>= grid 0)
+          (do (set el (bx-at boxes grid (bf-el)))
+              (set mrow (* grid (bm-stride))) (set mbox grid)))
         (if (or (< el 0) (< pb 0)) (set ok 0))
         (if (== ok 1)
           (if (!= (node-at nodes el (nf-kind)) (nk-element)) (set ok 0)))
@@ -1042,7 +1065,7 @@
         (if (== ok 1)
           (let [^I32 pm (lo-mode wmd pel)
                 ^I32 pd (wm-used-dir pm (lo-dir wmd pel) (wm-mixed))
-                ^I32 row (* b (bm-stride))
+                ^I32 row mrow
                 ^:mut ^I32 k 0]
             (if (== cell 1) (set k 4))
             (while (< k 4)
@@ -1053,13 +1076,69 @@
                 (let [^I32 side (wm-physical term pm pd)]
                   (cells-set model (+ row (+ (bm-margin-block-start) k))
                              (ul-edge t rows lens el (ul-margin) term pm pd))
-                  (bm-set-edge-pct model b k (ul-pct t rows lens el (+ (ul-margin) side))))
+                  (bm-set-edge-pct model mbox k (ul-pct t rows lens el (+ (ul-margin) side))))
                 (set k (+ k 1))))
+            (if (>= grid 0) (af-set facts b (af-dir) (lo-table-dir t rows wmd el)))
             (af-set facts b (af-bfc) 1)
             (bm-set-ortho model b (lo-mode wmd el))
             (set got (+ got 1))))
         (set b (+ b 1))))
     (return got)))
+
+;; D1434: `direction` DOES NOT APPLY TO A TABLE'S ROWS, ROW GROUPS, COLUMNS
+;; OR COLUMN GROUPS -- css-writing-modes-4 2.1 and 3.1 (WPT's
+;; table-progression-* assert it: a `direction: rtl` row in an `ltr` table
+;; still takes its cells in the table's inline order). Each such box takes
+;; its table's direction; its cells keep their own for their content. And
+;; the table's is its used direction (`lo-table-dir`).
+(defn ^I32 lo-table-dirs [^Blob t ^Cells rows ^Cells wmd ^Cells boxes ^Cells parents ^:mut ^Cells facts]
+  (let [^I32 n (bx-count boxes) ^:mut ^I32 b 0]
+    (while (< b n)
+      (do (if (and (== (bx-at boxes b (bf-inner)) (it-table)) (>= (bx-at boxes b (bf-el)) 0))
+            (af-set facts b (af-dir) (lo-table-dir t rows wmd (bx-at boxes b (bf-el)))))
+          (set b (+ b 1))))
+    (set b 0)
+    (while (< b n)
+      (do (let [^I32 kind (bx-at boxes b (bf-inner))]
+            (if (and (and (>= kind (it-table-row)) (<= kind (it-table-column-group)))
+                     (!= kind (it-table-cell)))
+              (let [^:mut ^I32 up (cells-at parents b)]
+                (while (and (>= up 0) (!= (bx-at boxes up (bf-inner)) (it-table)))
+                  (set up (cells-at parents up)))
+                (if (>= up 0)
+                  (let [^I32 tdir (af-at facts up (af-dir))]
+                    (af-set facts b (af-dir) tdir))))))
+          (set b (+ b 1)))))
+  (return 0))
+
+;; D1434: A PERCENTAGE HEIGHT IN A CELL WITHOUT A LENGTH HEIGHT (css-tables-3
+;; 3.10.2, row layout's first pass): a cell's in-flow child whose height is
+;; a percentage is `auto` if its `overflow` is `visible`, `clip` or `hidden`
+;; or it is replaced -- which an unresolvable percentage already is -- and
+;; 0px if it is not: a scroll container takes its `min-height` and clips the
+;; rest. The second pass (3.10.3) resolves such a child only against a cell
+;; whose height is a length, which `bm-resolve-blocks` already does.
+;; `hidden` is read as `kwt-display-word`'s second word.
+(defn ^I32 lo-cell-pct-blocks [^Blob t ^Cells rows ^Cells imgs ^Cells boxes ^Cells parents
+                               ^:mut ^Cells facts ^:mut ^Cells model]
+  (let [^I32 n (bx-count boxes) ^:mut ^I32 b 0]
+    (while (< b n)
+      (do (let [^I32 cell (cells-at parents b) ^I32 el (bx-at boxes b (bf-el))]
+            (if (and (>= cell 0) (>= el 0))
+              (if (and (== (bx-at boxes cell (bf-inner)) (it-table-cell))
+                       (== (sz-is-auto (bm-at model cell (bm-block-size))) 1))
+                (if (and (== (sz-is-auto (bm-at model b (bm-block-pct))) 0)
+                         (and (== (af-at facts b (af-flow)) 1) (== (bm-at model b (bm-float)) 0)))
+                  (if (and (< (pf-image-width imgs el) 0)
+                           (and (== (ut-blank t rows el (us-overflow-y)) 0)
+                                (and (< (ut-word t rows el (us-overflow-y) (kwt-overflow)) 0)
+                                     (!= (ut-word t rows el (us-overflow-y) (kwt-display-word)) 1))))
+                    (do (cells-set model (+ (* b (bm-stride)) (bm-block-size)) 0)
+                        (bm-set-block-pct model b (sz-auto))
+                        (af-set facts b (af-height-auto) 0)
+                        (af-set facts b (af-height-zero) 1)))))))
+          (set b (+ b 1)))))
+  (return 0))
 
 (defn ^:pub ^I32 lo-layout-facts [^Cells boxes ^Cells kids ^Cells nodes ^Cells source ^Blob t
                                   ^Cells rows ^Cells sizes ^Cells lens
@@ -1128,6 +1207,8 @@
                             toks b el isroot root facts model)))
           (set b (+ b 1))))
     (lo-orthogonal boxes nodes imgs t rows lens wmd parents root-box facts model)
+    (lo-table-dirs t rows wmd boxes parents facts)
+    (lo-cell-pct-blocks t rows imgs boxes parents facts model)
     (comment "A CONTAINER WITH SPANNERS (D1259) is not itself the multicol box:")
     (comment "its column sets are. Each anonymous child of one -- every child")
     (comment "but a spanner is in a set -- takes its column cells and becomes")

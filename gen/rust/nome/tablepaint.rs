@@ -8,6 +8,7 @@ use crate::nome::display::*;
 use crate::nome::dlbuild::*;
 use crate::nome::dom::*;
 use crate::nome::fragment::*;
+use crate::nome::geom::*;
 use crate::nome::kwtable::*;
 use crate::nome::paint::*;
 use crate::nome::round::*;
@@ -19,6 +20,7 @@ use crate::nome::tablegrid::*;
 use crate::nome::tableindex::*;
 use crate::nome::tagged::*;
 use crate::nome::usedtext::*;
+use crate::nome::wm::*;
 
 pub(crate) fn tp_layer(kind: i32) -> i32 {
     if kind == it_table() {
@@ -123,9 +125,80 @@ pub(crate) fn tp_empty(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
     }
     return 1;
 }
-pub(crate) fn tp_size(placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, p: i32, field: i32) -> i32 {
+pub(crate) fn tp_rl(mode: i32) -> i32 {
+    if wm_vertical(mode) == 0 {
+        return 0;
+    }
+    if wm_physical(lg_block_start(), mode, wm_ltr()) == px_right() {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn tp_width(placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, p: i32) -> i32 {
     let f: i32 = rd_fp_at(placed, p, rd_fp_frag());
-    return fr_at(frags, f, field);
+    return gm_width(fr_at(frags, f, ff_inline_size()), fr_at(frags, f, ff_block_size()), fr_at(frags, f, ff_mode()));
+}
+pub(crate) fn tp_height(placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, p: i32) -> i32 {
+    let f: i32 = rd_fp_at(placed, p, rd_fp_frag());
+    return gm_height(fr_at(frags, f, ff_inline_size()), fr_at(frags, f, ff_block_size()), fr_at(frags, f, ff_mode()));
+}
+pub(crate) fn tp_log(placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, p: i32, mode: i32, field: i32) -> i32 {
+    let x: i32 = rd_fp_at(placed, p, rd_fp_inline());
+    let y: i32 = rd_fp_at(placed, p, rd_fp_block());
+    let w: i32 = tp_width(placed, frags, p);
+    let h: i32 = tp_height(placed, frags, p);
+    if wm_vertical(mode) == 0 {
+        if field == 0 {
+            return x;
+        }
+        if field == 1 {
+            return y;
+        }
+        if field == 2 {
+            return w;
+        }
+        return h;
+    }
+    if field == 0 {
+        return y;
+    }
+    if field == 2 {
+        return h;
+    }
+    if field == 3 {
+        return w;
+    }
+    if tp_rl(mode) == 1 {
+        return 0 - (x + w);
+    }
+    return x;
+}
+pub(crate) fn tp_phys(mode: i32, i: i32, b: i32, is: i32, bs: i32, field: i32) -> i32 {
+    if wm_vertical(mode) == 0 {
+        if field == 0 {
+            return i;
+        }
+        if field == 1 {
+            return b;
+        }
+        if field == 2 {
+            return is;
+        }
+        return bs;
+    }
+    if field == 1 {
+        return i;
+    }
+    if field == 2 {
+        return bs;
+    }
+    if field == 3 {
+        return is;
+    }
+    if tp_rl(mode) == 1 {
+        return 0 - (b + bs);
+    }
+    return b;
 }
 pub(crate) fn tp_covers(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, donor: i32, cell: i32) -> i32 {
     let kind: i32 = bx_at(boxes, donor, bf_inner());
@@ -198,8 +271,8 @@ pub(crate) fn tp_clips(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
                 if take == 1 {
                     let left: i32 = rd_fp_at(placed, q, rd_fp_inline());
                     let top: i32 = rd_fp_at(placed, q, rd_fp_block());
-                    let width: i32 = tp_size(placed, frags, q, ff_inline_size());
-                    let height: i32 = tp_size(placed, frags, q, ff_block_size());
+                    let width: i32 = tp_width(placed, frags, q);
+                    let height: i32 = tp_height(placed, frags, q);
                     crate::port::cells_push(colours, page);
                     crate::port::cells_push(colours, left);
                     crate::port::cells_push(colours, top);
@@ -216,7 +289,7 @@ pub(crate) fn tp_clips(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
     crate::port::cells_set(colours, (donor * bg_stride()) + 3, -1 - r#ref);
     return 0;
 }
-pub(crate) fn tp_x_lines(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, by_grid: &mut crate::port::Cells, grid: i32, page: i32, ltr: i32, mut xs: &mut crate::port::Cells) -> i32 {
+pub(crate) fn tp_x_lines(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, by_grid: &mut crate::port::Cells, grid: i32, page: i32, ltr: i32, mode: i32, mut xs: &mut crate::port::Cells) -> i32 {
     let np: i32 = ti_hi(by_grid, grid);
     let nc: i32 = td_at(model, grid, td_ncols());
     let origins: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -229,7 +302,7 @@ pub(crate) fn tp_x_lines(boxes: &mut crate::port::Cells, model: &mut crate::port
             while crate::port::cells_len(origins) <= pg {
                 crate::port::cells_push(origins, -2147483647);
             }
-            crate::port::cells_set(origins, pg, rd_fp_at(placed, p, rd_fp_inline()));
+            crate::port::cells_set(origins, pg, tp_log(placed, frags, p, mode, 0));
         }
         member += 1;
     }
@@ -249,8 +322,8 @@ pub(crate) fn tp_x_lines(boxes: &mut crate::port::Cells, model: &mut crate::port
                     let old_origin: i32 = crate::port::cells_at(origins, pg);
                     let c: i32 = td_at(model, b, td_col());
                     let cs: i32 = td_at(model, b, td_cs());
-                    let x: i32 = (rd_fp_at(placed, p, rd_fp_inline()) - old_origin) + origin;
-                    let w: i32 = tp_size(placed, frags, p, ff_inline_size());
+                    let x: i32 = (tp_log(placed, frags, p, mode, 0) - old_origin) + origin;
+                    let w: i32 = tp_log(placed, frags, p, mode, 2);
                     if ltr == 1 {
                         crate::port::cells_set(xs, c, x);
                         crate::port::cells_set(xs, c + cs, x + w);
@@ -300,7 +373,7 @@ pub(crate) fn tp_x_lines(boxes: &mut crate::port::Cells, model: &mut crate::port
     }
     return 0;
 }
-pub(crate) fn tp_lines(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, source_model: &mut crate::port::Cells, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, by_grid: &mut crate::port::Cells, grid: i32, page: i32, ltr: i32, mut xs: &mut crate::port::Cells, mut ys: &mut crate::port::Cells) -> i32 {
+pub(crate) fn tp_lines(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, source_model: &mut crate::port::Cells, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, by_grid: &mut crate::port::Cells, grid: i32, page: i32, ltr: i32, mode: i32, mut xs: &mut crate::port::Cells, mut ys: &mut crate::port::Cells) -> i32 {
     let nc: i32 = td_at(model, grid, td_ncols());
     let nr: i32 = td_at(model, grid, td_nrows());
     let n: i32 = ti_hi(by_grid, grid);
@@ -324,10 +397,10 @@ pub(crate) fn tp_lines(boxes: &mut crate::port::Cells, model: &mut crate::port::
                 let kind: i32 = bx_at(boxes, b, bf_inner());
                 let r: i32 = td_at(model, b, td_row());
                 let c: i32 = td_at(model, b, td_col());
-                let x: i32 = rd_fp_at(placed, p, rd_fp_inline());
-                let y: i32 = rd_fp_at(placed, p, rd_fp_block());
-                let w: i32 = tp_size(placed, frags, p, ff_inline_size());
-                let h: i32 = tp_size(placed, frags, p, ff_block_size());
+                let x: i32 = tp_log(placed, frags, p, mode, 0);
+                let y: i32 = tp_log(placed, frags, p, mode, 1);
+                let w: i32 = tp_log(placed, frags, p, mode, 2);
+                let h: i32 = tp_log(placed, frags, p, mode, 3);
                 if kind == it_table_row() {
                     crate::port::cells_set(ys, r, y);
                     crate::port::cells_set(ys, r + 1, y + h);
@@ -345,7 +418,7 @@ pub(crate) fn tp_lines(boxes: &mut crate::port::Cells, model: &mut crate::port::
         }
         member += 1;
     }
-    tp_x_lines(boxes, source_model, placed, frags, by_grid, grid, page, ltr, xs);
+    tp_x_lines(boxes, source_model, placed, frags, by_grid, grid, page, ltr, mode, xs);
     return 0;
 }
 pub fn tp_page_model(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, objects: &mut crate::port::Cells, placed: &mut crate::port::Cells, by_grid: &mut crate::port::Cells, grid: i32, page: i32, mut out: &mut crate::port::Cells) -> i32 {
@@ -446,7 +519,7 @@ pub fn tp_page_model(boxes: &mut crate::port::Cells, model: &mut crate::port::Ce
     }
     return 0;
 }
-pub(crate) fn tp_page_edges(model: &mut crate::port::Cells, xs: &mut crate::port::Cells, ys: &mut crate::port::Cells, grid: i32, page: i32, original: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+pub(crate) fn tp_page_edges(model: &mut crate::port::Cells, xs: &mut crate::port::Cells, ys: &mut crate::port::Cells, grid: i32, page: i32, mode: i32, original: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     let start: i32 = td_at(model, grid, td_edges());
     let end: i32 = start + td_at(model, grid, td_nedges());
     let mut at: i32 = start;
@@ -470,6 +543,11 @@ pub(crate) fn tp_page_edges(model: &mut crate::port::Cells, xs: &mut crate::port
             yend = crate::port::cells_at(ys, r + 1);
             paintside = 3;
         }
+        // D1434: a row boundary runs down a vertical page, so its
+        // band is the left side of its rectangle, a column's the top.
+        if wm_vertical(mode) == 1 {
+            paintside = 3 - paintside;
+        }
         if (width > 0) && ((x > -2147483647) && ((xend > -2147483647) && ((y > -2147483647) && (yend > -2147483647)))) {
             if xend < x {
                 let hadx: i32 = x;
@@ -484,10 +562,10 @@ pub(crate) fn tp_page_edges(model: &mut crate::port::Cells, xs: &mut crate::port
                 xend = x + width;
             }
             crate::port::cells_push(out, page);
-            crate::port::cells_push(out, x);
-            crate::port::cells_push(out, y);
-            crate::port::cells_push(out, xend - x);
-            crate::port::cells_push(out, yend - y);
+            crate::port::cells_push(out, tp_phys(mode, x, y, xend - x, yend - y, 0));
+            crate::port::cells_push(out, tp_phys(mode, x, y, xend - x, yend - y, 1));
+            crate::port::cells_push(out, tp_phys(mode, x, y, xend - x, yend - y, 2));
+            crate::port::cells_push(out, tp_phys(mode, x, y, xend - x, yend - y, 3));
             crate::port::cells_push(out, paintside);
             crate::port::cells_push(out, style);
             crate::port::cells_push(out, bs_space(original, winner, side));
@@ -560,6 +638,7 @@ pub fn tp_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
             if (kind == it_table()) && (collapse == 1) {
                 let el: i32 = bx_at(boxes, b, bf_el());
                 let mut ltr: i32 = 1;
+                let mut mode: i32 = -1;
                 let segments: &mut crate::port::Cells = &mut crate::port::Cells::new();
                 let objects: &mut crate::port::Cells = &mut crate::port::Cells::new();
                 let pn: i32 = ti_hi(by_box, b);
@@ -569,6 +648,12 @@ pub fn tp_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
                 if ut_word(t, rows, el, us_direction(), kwt_direction()) == 1 {
                     ltr = 0;
                 }
+                // D1434: the USED direction, `ltr` under vertical `upright`.
+                if el >= 0 {
+                    if (wm_vertical(ut_writing_mode(t, rows, el)) == 1) && (ut_text_orientation(t, rows, el) == wm_upright()) {
+                        ltr = 1;
+                    }
+                }
                 te_object_list(members, b, objects);
                 while placement < pn {
                     p = crate::port::cells_at(by_box, placement);
@@ -577,9 +662,13 @@ pub fn tp_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
                         let xs: &mut crate::port::Cells = &mut crate::port::Cells::new();
                         let ys: &mut crate::port::Cells = &mut crate::port::Cells::new();
                         tp_page_model(boxes, model, objects, placed, by_grid, b, page, fragment_model);
-                        te_build_objects(boxes, objects, t, rows, lens, b, ltr, fragment_model);
-                        tp_lines(boxes, fragment_model, model, placed, frags, by_grid, b, page, ltr, xs, ys);
-                        count += tp_page_edges(fragment_model, xs, ys, b, page, original, segments);
+                        // The table's mode is the one its grid was laid out in.
+                        if mode < 0 {
+                            mode = fr_at(frags, rd_fp_at(placed, p, rd_fp_frag()), ff_flow());
+                        }
+                        te_build_objects(boxes, objects, t, rows, lens, b, ltr, mode, fragment_model);
+                        tp_lines(boxes, fragment_model, model, placed, frags, by_grid, b, page, ltr, mode, xs, ys);
+                        count += tp_page_edges(fragment_model, xs, ys, b, page, mode, original, segments);
                     }
                     placement += 1;
                 }

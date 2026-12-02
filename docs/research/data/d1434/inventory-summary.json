@@ -1,0 +1,23 @@
+{
+ "baseline": "702154013f7856528a955f3d9bf9e452672e629b",
+ "before": "four-host drivers built at 8b2bc599 (main, D1435)",
+ "after": "four-host drivers built from the D1434 tree",
+ "inputs": 1588,
+ "byte_identical_in_all_four_hosts": 1586,
+ "changed": [
+  {
+   "input": "test/wpt/css/css-writing-modes/table-progression-vrl-001.html",
+   "before": "5c7a96106e996e066ffbd4c15a78c78502533c6f0660be5034b842506228d55f",
+   "after": "8b13e261b04950a7b6d83e8795eb9eb1261efbbad552892464f5ac6eb0288b80"
+  },
+  {
+   "input": "test/wpt/css/css-tables/height-distribution/percentage-sizing-of-table-cell-007.html",
+   "before": "f238dcca83b19c4b18b102dd3c41489fb9fdea27897a84a82b4ee7d04f833438",
+   "after": "24b19b9d5ed51e62a18be864359a7c2fa2d1770acefb1e2e320fa80d4dc37ef2"
+  }
+ ],
+ "causes": {
+  "test/wpt/css/css-tables/height-distribution/percentage-sizing-of-table-cell-007.html": "the percentage-height rule (lo-cell-pct-blocks): a Go driver with only its call removed renders the base bytes, 0936150cb76b; after 80459ddfd22e",
+  "test/wpt/css/css-writing-modes/table-progression-vrl-001.html": "the orthogonal table (its wrapper a flow root) and the rows taking the table direction, together: a Go driver with only the wrapper admission reverted renders ad3cef5f218d, with only lo-table-dirs reverted 0515c98186bb; base 410887f95ed4, after 6e5c006624ce (sha256 prefixes of the render stream)"
+ }
+}

@@ -13,6 +13,7 @@ import (
 	"nome/tableindex"
 	"nome/usedlen"
 	"nome/usedtext"
+	"nome/wm"
 )
 
 func TeRank(style int32) int32 {
@@ -119,7 +120,42 @@ func TeObjects(boxes *port.Cells, model *port.Cells, grid int32, out *port.Cells
 	return port.CellsLen(out)
 }
 
-func TeEdgeRange(boxes *port.Cells, objects *port.Cells, from int32, to int32, t []byte, rows *port.Cells, lens *port.Cells, model *port.Cells, grid int32, axis int32, r int32, c int32, ltr int32, out *port.Cells) int32 {
+func TePhysical(side int32, mode int32, ltr int32) int32 {
+	var term int32 = wm.LgBlockStart()
+	var dir int32 = wm.WmLtr()
+	if side == 1 {
+		term = wm.LgInlineEnd()
+	}
+	if side == 2 {
+		term = wm.LgBlockEnd()
+	}
+	if side == 3 {
+		term = wm.LgInlineStart()
+	}
+	if ltr == 0 {
+		dir = wm.WmRtl()
+	}
+	return wm.WmPhysical(term, mode, dir)
+}
+
+func TeMode(boxes *port.Cells, objects *port.Cells, t []byte, rows *port.Cells, grid int32) int32 {
+	objectsV := objects.V
+	var el int32 = boxtree.BxAt(boxes, grid, boxtree.BfEl())
+	var i int32 = 0
+	if el >= 0 {
+		return usedtext.UtWritingMode(t, rows, el)
+	}
+	for i < int32(len(objectsV)) {
+		var oel int32 = boxtree.BxAt(boxes, objectsV[i], boxtree.BfEl())
+		if oel >= 0 {
+			return usedtext.UtWritingMode(t, rows, oel)
+		}
+		i += 1
+	}
+	return wm.WmHorizontalTb()
+}
+
+func TeEdgeRange(boxes *port.Cells, objects *port.Cells, from int32, to int32, t []byte, rows *port.Cells, lens *port.Cells, model *port.Cells, grid int32, axis int32, r int32, c int32, ltr int32, mode int32, out *port.Cells) int32 {
 	objectsV := objects.V
 	var candidates *port.Cells = port.NewCells()
 	var sources *port.Cells = port.NewCells()
@@ -191,10 +227,7 @@ func TeEdgeRange(boxes *port.Cells, objects *port.Cells, from int32, to int32, t
 				}
 				if side >= 0 {
 					var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
-					var physical int32 = side
-					if (axis == 1) && (ltr == 0) {
-						physical = 4 - side
-					}
+					var physical int32 = TePhysical(side, mode, ltr)
 					var style int32 = usedtext.UtBorderStyle(t, rows, el, usedtext.UsBorderTopStyle()+physical)
 					var w int32 = usedlen.UlLineWidth(t, rows, lens, el, usedlen.UlBorderWidth()+physical, usedtext.UsBorderTopStyle()+physical)
 					var orderCol int32 = cc
@@ -242,10 +275,10 @@ func TeEdgeRange(boxes *port.Cells, objects *port.Cells, from int32, to int32, t
 	return 0
 }
 
-func TeEdge(boxes *port.Cells, objects *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, model *port.Cells, grid int32, axis int32, r int32, c int32, ltr int32, out *port.Cells) int32 {
+func TeEdge(boxes *port.Cells, objects *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, model *port.Cells, grid int32, axis int32, r int32, c int32, ltr int32, mode int32, out *port.Cells) int32 {
 	objectsV := objects.V
 	var n int32 = int32(len(objectsV))
-	return TeEdgeRange(boxes, objects, 0, n, t, rows, lens, model, grid, axis, r, c, ltr, out)
+	return TeEdgeRange(boxes, objects, 0, n, t, rows, lens, model, grid, axis, r, c, ltr, mode, out)
 }
 
 func TeKey(nr int32, nc int32, axis int32, r int32, c int32) int32 {
@@ -340,7 +373,7 @@ func TeIndex(boxes *port.Cells, objects *port.Cells, model *port.Cells, grid int
 	return 0
 }
 
-func TeBuildObjects(boxes *port.Cells, objects *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, grid int32, ltr int32, model *port.Cells) int32 {
+func TeBuildObjects(boxes *port.Cells, objects *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, grid int32, ltr int32, mode int32, model *port.Cells) int32 {
 	var nr int32 = tabledata.TdAt(model, grid, tabledata.TdNrows())
 	var nc int32 = tabledata.TdAt(model, grid, tabledata.TdNcols())
 	var edge *port.Cells = port.NewCells()
@@ -363,7 +396,7 @@ func TeBuildObjects(boxes *port.Cells, objects *port.Cells, t []byte, rows *port
 				var key int32 = TeKey(nr, nc, axis, r, c)
 				var lo int32 = tableindex.TiLo(ix, key)
 				var hi int32 = tableindex.TiHi(ix, key)
-				TeEdgeRange(boxes, ix, lo, hi, t, rows, lens, model, grid, axis, r, c, ltr, edge)
+				TeEdgeRange(boxes, ix, lo, hi, t, rows, lens, model, grid, axis, r, c, ltr, mode, edge)
 				var q int32 = 0
 				for q < 7 {
 					port.CellsPush(all, port.CellsAt(edge, q))
@@ -386,8 +419,8 @@ func TeBuildObjects(boxes *port.Cells, objects *port.Cells, t []byte, rows *port
 	return port.CellsLen(all)
 }
 
-func TeBuild(boxes *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, grid int32, ltr int32, model *port.Cells) int32 {
+func TeBuild(boxes *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, grid int32, ltr int32, mode int32, model *port.Cells) int32 {
 	var objects *port.Cells = port.NewCells()
 	TeObjects(boxes, model, grid, objects)
-	return TeBuildObjects(boxes, objects, t, rows, lens, grid, ltr, model)
+	return TeBuildObjects(boxes, objects, t, rows, lens, grid, ltr, mode, model)
 }

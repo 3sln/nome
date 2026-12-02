@@ -1097,6 +1097,10 @@ func loAnonItem(t []byte, rows *port.Cells, pel int32, row int32, model *port.Ce
 	return row
 }
 
+func loTableDir(t []byte, rows *port.Cells, wmd *port.Cells, el int32) int32 {
+	return wm.WmUsedDir(LoMode(wmd, el), LoDir(wmd, el), usedtext.UtTextOrientation(t, rows, el))
+}
+
 func loOrthogonal(boxes *port.Cells, nodes *port.Cells, imgs *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, wmd *port.Cells, parents *port.Cells, rootBox int32, facts *port.Cells, model *port.Cells) int32 {
 	parentsV := parents.V
 	modelV := model.V
@@ -1114,16 +1118,46 @@ func loOrthogonal(boxes *port.Cells, nodes *port.Cells, imgs *port.Cells, t []by
 	// multicol container, a replaced element, or the root's child (HTML's
 	// body gives the root its used mode, writing-modes 8) -- those are
 	// laid out in their parent's mode as before. Answers how many.
+	// D1434: A TABLE's root is its anonymous WRAPPER (css-tables-3 2.2.1:
+	// the wrapper is the block-level box in the parent's flow), which takes
+	// the table element's mode and direction; its margins are read onto the
+	// grid, which `tl-part` hands them to the wrapper from.
 	var n int32 = boxtree.BxCount(boxes)
 	var b int32 = 0
 	var got int32 = 0
+	var grids *port.Cells = port.NewCells()
+	for b < n {
+		port.CellsPush(grids, -1)
+		b += 1
+	}
+	b = 0
+	for b < n {
+		if boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItTable() {
+			var wrap int32 = parentsV[b]
+			if wrap >= 0 {
+				if (boxtree.BxAt(boxes, wrap, boxtree.BfEl()) < 0) && (boxtree.BxAt(boxes, wrap, boxtree.BfInner()) == display.ItFlowRoot()) {
+					port.CellsSet(grids, wrap, b)
+				}
+			}
+		}
+		b += 1
+	}
+	b = 0
 	for b < n {
 		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
 		var pb int32 = parentsV[b]
+		var grid int32 = port.CellsAt(grids, b)
+		var mrow int32 = b * blocklayout.BmStride()
+		var mbox int32 = b
 		var ok int32 = 1
 		var pel int32 = -1
 		var up int32 = pb
 		var cell int32 = 0
+		if grid >= 0 {
+			el = boxtree.BxAt(boxes, grid, boxtree.BfEl())
+			mrow = grid * blocklayout.BmStride()
+			mbox = grid
+		}
 		if (el < 0) || (pb < 0) {
 			ok = 0
 		}
@@ -1213,7 +1247,7 @@ func loOrthogonal(boxes *port.Cells, nodes *port.Cells, imgs *port.Cells, t []by
 		if ok == 1 {
 			var pm int32 = LoMode(wmd, pel)
 			var pd int32 = wm.WmUsedDir(pm, LoDir(wmd, pel), wm.WmMixed())
-			var row int32 = b * blocklayout.BmStride()
+			var row int32 = mrow
 			var k int32 = 0
 			if cell == 1 {
 				k = 4
@@ -1231,8 +1265,11 @@ func loOrthogonal(boxes *port.Cells, nodes *port.Cells, imgs *port.Cells, t []by
 				}
 				var side int32 = wm.WmPhysical(term, pm, pd)
 				modelV[row+(blocklayout.BmMarginBlockStart()+k)] = usedlen.UlEdge(t, rows, lens, el, usedlen.UlMargin(), term, pm, pd)
-				blocklayout.BmSetEdgePct(model, b, k, usedlen.UlPct(t, rows, lens, el, usedlen.UlMargin()+side))
+				blocklayout.BmSetEdgePct(model, mbox, k, usedlen.UlPct(t, rows, lens, el, usedlen.UlMargin()+side))
 				k += 1
+			}
+			if grid >= 0 {
+				adjoin.AfSet(facts, b, adjoin.AfDir(), loTableDir(t, rows, wmd, el))
 			}
 			adjoin.AfSet(facts, b, adjoin.AfBfc(), 1)
 			blocklayout.BmSetOrtho(model, b, LoMode(wmd, el))
@@ -1241,6 +1278,59 @@ func loOrthogonal(boxes *port.Cells, nodes *port.Cells, imgs *port.Cells, t []by
 		b += 1
 	}
 	return got
+}
+
+func loTableDirs(t []byte, rows *port.Cells, wmd *port.Cells, boxes *port.Cells, parents *port.Cells, facts *port.Cells) int32 {
+	parentsV := parents.V
+	var n int32 = boxtree.BxCount(boxes)
+	var b int32 = 0
+	for b < n {
+		if (boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItTable()) && (boxtree.BxAt(boxes, b, boxtree.BfEl()) >= 0) {
+			adjoin.AfSet(facts, b, adjoin.AfDir(), loTableDir(t, rows, wmd, boxtree.BxAt(boxes, b, boxtree.BfEl())))
+		}
+		b += 1
+	}
+	b = 0
+	for b < n {
+		var kind int32 = boxtree.BxAt(boxes, b, boxtree.BfInner())
+		if ((kind >= display.ItTableRow()) && (kind <= display.ItTableColumnGroup())) && (kind != display.ItTableCell()) {
+			var up int32 = parentsV[b]
+			for (up >= 0) && (boxtree.BxAt(boxes, up, boxtree.BfInner()) != display.ItTable()) {
+				up = parentsV[up]
+			}
+			if up >= 0 {
+				var tdir int32 = adjoin.AfAt(facts, up, adjoin.AfDir())
+				adjoin.AfSet(facts, b, adjoin.AfDir(), tdir)
+			}
+		}
+		b += 1
+	}
+	return 0
+}
+
+func loCellPctBlocks(t []byte, rows *port.Cells, imgs *port.Cells, boxes *port.Cells, parents *port.Cells, facts *port.Cells, model *port.Cells) int32 {
+	parentsV := parents.V
+	modelV := model.V
+	var n int32 = boxtree.BxCount(boxes)
+	var b int32 = 0
+	for b < n {
+		var cell int32 = parentsV[b]
+		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+		if (cell >= 0) && (el >= 0) {
+			if (boxtree.BxAt(boxes, cell, boxtree.BfInner()) == display.ItTableCell()) && (sizing.SzIsAuto(blocklayout.BmAt(model, cell, blocklayout.BmBlockSize())) == 1) {
+				if (sizing.SzIsAuto(blocklayout.BmAt(model, b, blocklayout.BmBlockPct())) == 0) && ((adjoin.AfAt(facts, b, adjoin.AfFlow()) == 1) && (blocklayout.BmAt(model, b, blocklayout.BmFloat()) == 0)) {
+					if (paintfill.PfImageWidth(imgs, el) < 0) && ((usedtext.UtBlank(t, rows, el, usedtext.UsOverflowY()) == 0) && ((usedtext.UtWord(t, rows, el, usedtext.UsOverflowY(), kwtable.KwtOverflow()) < 0) && (usedtext.UtWord(t, rows, el, usedtext.UsOverflowY(), kwtable.KwtDisplayWord()) != 1))) {
+						modelV[(b*blocklayout.BmStride())+blocklayout.BmBlockSize()] = 0
+						blocklayout.BmSetBlockPct(model, b, sizing.SzAuto())
+						adjoin.AfSet(facts, b, adjoin.AfHeightAuto(), 0)
+						adjoin.AfSet(facts, b, adjoin.AfHeightZero(), 1)
+					}
+				}
+			}
+		}
+		b += 1
+	}
+	return 0
 }
 
 func LoLayoutFacts(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, source *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, imgs *port.Cells, wmd *port.Cells, names *port.Cells, text *port.Cells, toks *port.Cells, rootBox int32, root int32, facts *port.Cells, model *port.Cells) int32 {
@@ -1327,6 +1417,8 @@ func LoLayoutFacts(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, sourc
 		b += 1
 	}
 	loOrthogonal(boxes, nodes, imgs, t, rows, lens, wmd, parents, rootBox, facts, model)
+	loTableDirs(t, rows, wmd, boxes, parents, facts)
+	loCellPctBlocks(t, rows, imgs, boxes, parents, facts, model)
 	// A CONTAINER WITH SPANNERS (D1259) is not itself the multicol box:
 	// its column sets are. Each anonymous child of one -- every child
 	// but a spanner is in a set -- takes its column cells and becomes

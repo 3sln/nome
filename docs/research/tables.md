@@ -279,3 +279,41 @@ mutations and bounds are recorded in
 [path-to-10x.md §12](path-to-10x.md#12-2026-10-23-table-regression-recovery-without-changing-a-pdf-d1159).
 Large single-table clipping/width reductions and dense rows×columns edge
 storage remain bounds; no million-node sparse-table scaling claim is added.
+
+## Vertical tables, cell percentage heights and the edge collector (D1434, 2026-12-02)
+
+**Vertical tables.** A table in a vertical writing mode was laid out in its
+own mode but painted as though horizontal: `nome.tablepaint` read a
+placement's physical point with its fragment's *logical* sizes, so row,
+column and group backgrounds were clipped to rectangles of the cell's inline
+size by its block size, and the collapsed-border lines and segments were
+built on the wrong axes; `nome.tableedges` also read each candidate's
+`border-top`/`-right`/`-bottom`/`-left` as block-start, inline-end, block-end
+and inline-start whatever the mode. Now the grid lines are taken in the
+table's logical frame (`tp-log`; the block offset is negated where blocks
+run right to left) and each segment is turned back (`tp-phys`), clip
+rectangles are physical (`tp-width`/`tp-height`), and a side is the physical
+one the table's mode and used direction name (`te-physical`). A table whose
+mode is perpendicular to its parent's was laid out in the parent's mode
+altogether: its anonymous wrapper is now the orthogonal flow root
+(`lo-orthogonal`), taking the table's mode, used direction and margins. Rows,
+row groups, columns and column groups take the table's used direction
+(`lo-table-dirs`; css-writing-modes-4 2.1 says `direction` does not apply to
+them, WPT table-progression-* asserts it), and that is `ltr` under a
+vertical `text-orientation: upright`.
+
+**Percentage heights in cells.** css-tables-3 3.10.2: in a cell whose height
+is not a length, a percentage-height child is `auto` if replaced or not a
+scroll container (`visible`, `clip`, `hidden`), else 0px -- so its
+`min-height`. WPT percentage-sizing-of-table-cell-007 passes with it.
+
+**The indexed edge collector.** D1159 already indexes edge incidences
+(`te-index`), so each edge visits only its own candidates. Measured again
+with the Go driver built at 3d1dc510: a 1,500-row, 8-column table (12,000
+cells, one text run each) renders in 18.17/18.65/16.48 s user CPU with
+`border-collapse: collapse` and 16.91/16.70/15.67 s with `separate`
+(alternating). Collapsed is 5-12% dearer at that size -- edge resolution and
+per-edge segment painting together, both linear in the edges -- and the
+whole table is dominated by what both models share, so a further index
+would at most shave part of that margin; none is added and the margin is
+parked unattributed.

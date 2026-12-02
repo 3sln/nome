@@ -1718,8 +1718,32 @@ This stage owns:
   (§17.5.1); row/column backgrounds are clipped to cells. Empty separate cells
   honour `empty-cells`. An authored table height is a minimum; surplus is
   shared equally between rows with start-side integer remainders (D1129;
-  §17.5.3 leaves its distribution unspecified). Visibility collapse and vertical table painting remain
-  open; `docs/research/tables.md` records bounds and comparisons. Appended
+  §17.5.3 leaves its distribution unspecified). A collapsed row is removed
+  (D1394); a collapsed column is not yet. `docs/research/tables.md` records
+  bounds and comparisons.
+
+  **A table in a vertical writing mode (D1434)** is laid out in its own mode
+  (css-tables-3 lays out the grid in the table's writing mode). The grid's
+  lines are taken in the table's logical frame from the physical
+  placements and every painted segment is turned back, so row, column and
+  group backgrounds are clipped to the cells' turned boxes and a collapsed
+  edge's candidates are read from the physical side the table's mode and
+  direction name (`te-physical`: in `vertical-rl` a row's block-start border
+  is its `border-right`, and an `rtl` vertical table's inline start is its
+  bottom). The same-style tie-break of §17.6.2.1 is applied in that logical
+  frame -- the block-start and inline-start candidate wins, which is CSS 2.1's
+  `top` and `left` (`right` in `rtl`) in a horizontal table. A table whose
+  mode is perpendicular to its parent's is an orthogonal flow root whose root
+  box is its anonymous wrapper (css-tables-3 2.2.1; css-writing-modes-4 7.3).
+  `direction` does not apply to rows, row groups, columns and column groups
+  (css-writing-modes-4 2.1): they take the table's used direction, which is
+  `ltr` under a vertical `text-orientation: upright`.
+
+  **Percentage heights in cells (D1434, css-tables-3 3.10.2/3.10.3).** A
+  cell's in-flow child with a percentage height, in a cell whose height is
+  not a length, is `auto` when it is replaced or its `overflow` is
+  `visible`, `clip` or `hidden`, and 0px (so its `min-height`) when it is a
+  scroll container; against a cell whose height is a length it resolves. Appended
   model metadata is not a box row: pagination bounds margin-safety checks by
   the actual box-tree count, preserving the existing bounded measurement path.
   Column fragments walk their own table; collapsed edges collect candidate

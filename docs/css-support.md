@@ -31,10 +31,10 @@ The counts below derive from committed expectations, not a new WPT run.
 | css-multicol | 9 / 15 | 0 |
 | css-overflow | 48 / 49 | 0 |
 | css-page | 12 / 15 | 0 |
-| css-tables | 2 / 2 | 0 |
+| css-tables | 3 / 3 | 0 |
 | css-text | 16 / 17 | 0 |
 | css-values | 1 / 2 | 0 |
-| css-writing-modes | 8 / 13 | 0 |
+| css-writing-modes | 9 / 14 | 0 |
 | mathml | 10 / 16 | 0 |
 
 ## Curated rendering status

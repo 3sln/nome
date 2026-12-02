@@ -174,7 +174,8 @@ public final class Tablelayout {
                         ltr = 0;
                     }
                     Tableedges.teObjectList(members, b, objects);
-                    Tableedges.teBuildObjects(boxes, objects, t, rows, lens, b, ltr, model);
+                    int tmode = Tableedges.teMode(boxes, objects, t, rows, b);
+                    Tableedges.teBuildObjects(boxes, objects, t, rows, lens, b, ltr, tmode, model);
                 }
             }
             b += 1;

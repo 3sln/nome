@@ -198,7 +198,8 @@ func TlPrepare(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 					ltr = 0
 				}
 				tableedges.TeObjectList(members, b, objects)
-				tableedges.TeBuildObjects(boxes, objects, t, rows, lens, b, ltr, model)
+				var tmode int32 = tableedges.TeMode(boxes, objects, t, rows, b)
+				tableedges.TeBuildObjects(boxes, objects, t, rows, lens, b, ltr, tmode, model)
 			}
 		}
 		b += 1

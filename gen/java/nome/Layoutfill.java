@@ -1030,6 +1030,9 @@ public final class Layoutfill {
         Blocklayout.bmSetJustifySelf(model, row, loJustifySelf(Usedtext.utWord(t, rows, pel, Usedtext.usJustifyItems(), Kwtable.kwtJustify())));
         return row;
     }
+    public static int loTableDir(byte[] t, nome.Port.Cells rows, nome.Port.Cells wmd, int el) {
+        return Wm.wmUsedDir(loMode(wmd, el), loDir(wmd, el), Usedtext.utTextOrientation(t, rows, el));
+    }
     public static int loOrthogonal(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells imgs, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, nome.Port.Cells wmd, nome.Port.Cells parents, int rootBox, nome.Port.Cells facts, nome.Port.Cells model) {
         // B9 (D1357): every ORTHOGONAL FLOW ROOT layout lays out in its own
         // writing mode (css-writing-modes-4 7.3): an in-flow, non-floating
@@ -1045,16 +1048,46 @@ public final class Layoutfill {
         // multicol container, a replaced element, or the root's child (HTML's
         // body gives the root its used mode, writing-modes 8) -- those are
         // laid out in their parent's mode as before. Answers how many.
+        // D1434: A TABLE's root is its anonymous WRAPPER (css-tables-3 2.2.1:
+        // the wrapper is the block-level box in the parent's flow), which takes
+        // the table element's mode and direction; its margins are read onto the
+        // grid, which `tl-part` hands them to the wrapper from.
         int n = Boxtree.bxCount(boxes);
         int b = 0;
         int got = 0;
+        nome.Port.Cells grids = nome.Port.newCells();
+        while (b < n) {
+            nome.Port.cellsPush(grids, -1);
+            b += 1;
+        }
+        b = 0;
+        while (b < n) {
+            if (Boxtree.bxAt(boxes, b, Boxtree.bfInner()) == Display.itTable()) {
+                int wrap = nome.Port.cellsAt(parents, b);
+                if (wrap >= 0) {
+                    if ((Boxtree.bxAt(boxes, wrap, Boxtree.bfEl()) < 0) && (Boxtree.bxAt(boxes, wrap, Boxtree.bfInner()) == Display.itFlowRoot())) {
+                        nome.Port.cellsSet(grids, wrap, b);
+                    }
+                }
+            }
+            b += 1;
+        }
+        b = 0;
         while (b < n) {
             int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
             int pb = nome.Port.cellsAt(parents, b);
+            int grid = nome.Port.cellsAt(grids, b);
+            int mrow = b * Blocklayout.bmStride();
+            int mbox = b;
             int ok = 1;
             int pel = -1;
             int up = pb;
             int cell = 0;
+            if (grid >= 0) {
+                el = Boxtree.bxAt(boxes, grid, Boxtree.bfEl());
+                mrow = grid * Blocklayout.bmStride();
+                mbox = grid;
+            }
             if ((el < 0) || (pb < 0)) {
                 ok = 0;
             }
@@ -1144,7 +1177,7 @@ public final class Layoutfill {
             if (ok == 1) {
                 int pm = loMode(wmd, pel);
                 int pd = Wm.wmUsedDir(pm, loDir(wmd, pel), Wm.wmMixed());
-                int row = b * Blocklayout.bmStride();
+                int row = mrow;
                 int k = 0;
                 if (cell == 1) {
                     k = 4;
@@ -1162,8 +1195,11 @@ public final class Layoutfill {
                     }
                     int side = Wm.wmPhysical(term, pm, pd);
                     nome.Port.cellsSet(model, row + (Blocklayout.bmMarginBlockStart() + k), Usedlen.ulEdge(t, rows, lens, el, Usedlen.ulMargin(), term, pm, pd));
-                    Blocklayout.bmSetEdgePct(model, b, k, Usedlen.ulPct(t, rows, lens, el, Usedlen.ulMargin() + side));
+                    Blocklayout.bmSetEdgePct(model, mbox, k, Usedlen.ulPct(t, rows, lens, el, Usedlen.ulMargin() + side));
                     k += 1;
+                }
+                if (grid >= 0) {
+                    Adjoin.afSet(facts, b, Adjoin.afDir(), loTableDir(t, rows, wmd, el));
                 }
                 Adjoin.afSet(facts, b, Adjoin.afBfc(), 1);
                 Blocklayout.bmSetOrtho(model, b, loMode(wmd, el));
@@ -1172,6 +1208,54 @@ public final class Layoutfill {
             b += 1;
         }
         return got;
+    }
+    public static int loTableDirs(byte[] t, nome.Port.Cells rows, nome.Port.Cells wmd, nome.Port.Cells boxes, nome.Port.Cells parents, nome.Port.Cells facts) {
+        int n = Boxtree.bxCount(boxes);
+        int b = 0;
+        while (b < n) {
+            if ((Boxtree.bxAt(boxes, b, Boxtree.bfInner()) == Display.itTable()) && (Boxtree.bxAt(boxes, b, Boxtree.bfEl()) >= 0)) {
+                Adjoin.afSet(facts, b, Adjoin.afDir(), loTableDir(t, rows, wmd, Boxtree.bxAt(boxes, b, Boxtree.bfEl())));
+            }
+            b += 1;
+        }
+        b = 0;
+        while (b < n) {
+            int kind = Boxtree.bxAt(boxes, b, Boxtree.bfInner());
+            if (((kind >= Display.itTableRow()) && (kind <= Display.itTableColumnGroup())) && (kind != Display.itTableCell())) {
+                int up = nome.Port.cellsAt(parents, b);
+                while ((up >= 0) && (Boxtree.bxAt(boxes, up, Boxtree.bfInner()) != Display.itTable())) {
+                    up = nome.Port.cellsAt(parents, up);
+                }
+                if (up >= 0) {
+                    int tdir = Adjoin.afAt(facts, up, Adjoin.afDir());
+                    Adjoin.afSet(facts, b, Adjoin.afDir(), tdir);
+                }
+            }
+            b += 1;
+        }
+        return 0;
+    }
+    public static int loCellPctBlocks(byte[] t, nome.Port.Cells rows, nome.Port.Cells imgs, nome.Port.Cells boxes, nome.Port.Cells parents, nome.Port.Cells facts, nome.Port.Cells model) {
+        int n = Boxtree.bxCount(boxes);
+        int b = 0;
+        while (b < n) {
+            int cell = nome.Port.cellsAt(parents, b);
+            int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
+            if ((cell >= 0) && (el >= 0)) {
+                if ((Boxtree.bxAt(boxes, cell, Boxtree.bfInner()) == Display.itTableCell()) && (Sizing.szIsAuto(Blocklayout.bmAt(model, cell, Blocklayout.bmBlockSize())) == 1)) {
+                    if ((Sizing.szIsAuto(Blocklayout.bmAt(model, b, Blocklayout.bmBlockPct())) == 0) && ((Adjoin.afAt(facts, b, Adjoin.afFlow()) == 1) && (Blocklayout.bmAt(model, b, Blocklayout.bmFloat()) == 0))) {
+                        if ((Paintfill.pfImageWidth(imgs, el) < 0) && ((Usedtext.utBlank(t, rows, el, Usedtext.usOverflowY()) == 0) && ((Usedtext.utWord(t, rows, el, Usedtext.usOverflowY(), Kwtable.kwtOverflow()) < 0) && (Usedtext.utWord(t, rows, el, Usedtext.usOverflowY(), Kwtable.kwtDisplayWord()) != 1)))) {
+                            nome.Port.cellsSet(model, (b * Blocklayout.bmStride()) + Blocklayout.bmBlockSize(), 0);
+                            Blocklayout.bmSetBlockPct(model, b, Sizing.szAuto());
+                            Adjoin.afSet(facts, b, Adjoin.afHeightAuto(), 0);
+                            Adjoin.afSet(facts, b, Adjoin.afHeightZero(), 1);
+                        }
+                    }
+                }
+            }
+            b += 1;
+        }
+        return 0;
     }
     public static int loLayoutFacts(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells source, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells imgs, nome.Port.Cells wmd, nome.Port.Cells names, nome.Port.Cells text, nome.Port.Cells toks, int rootBox, int root, nome.Port.Cells facts, nome.Port.Cells model) {
         // `nome.adjoin`'s facts and `nome.blocklayout`'s box model, one
@@ -1255,6 +1339,8 @@ public final class Layoutfill {
             b += 1;
         }
         loOrthogonal(boxes, nodes, imgs, t, rows, lens, wmd, parents, rootBox, facts, model);
+        loTableDirs(t, rows, wmd, boxes, parents, facts);
+        loCellPctBlocks(t, rows, imgs, boxes, parents, facts, model);
         // A CONTAINER WITH SPANNERS (D1259) is not itself the multicol box:
         // its column sets are. Each anonymous child of one -- every child
         // but a spanner is in a set -- takes its column cells and becomes

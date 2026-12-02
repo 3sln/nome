@@ -1030,6 +1030,9 @@ public static class Layoutfill {
         Blocklayout.BmSetJustifySelf(model, row, LoJustifySelf(Usedtext.UtWord(t, rows, pel, Usedtext.UsJustifyItems(), Kwtable.KwtJustify())));
         return row;
     }
+    internal static int LoTableDir(byte[] t, nome.Port.Cells rows, nome.Port.Cells wmd, int el) {
+        return Wm.WmUsedDir(LoMode(wmd, el), LoDir(wmd, el), Usedtext.UtTextOrientation(t, rows, el));
+    }
     internal static int LoOrthogonal(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells imgs, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, nome.Port.Cells wmd, nome.Port.Cells parents, int rootBox, nome.Port.Cells facts, nome.Port.Cells model) {
         // B9 (D1357): every ORTHOGONAL FLOW ROOT layout lays out in its own
         // writing mode (css-writing-modes-4 7.3): an in-flow, non-floating
@@ -1045,16 +1048,46 @@ public static class Layoutfill {
         // multicol container, a replaced element, or the root's child (HTML's
         // body gives the root its used mode, writing-modes 8) -- those are
         // laid out in their parent's mode as before. Answers how many.
+        // D1434: A TABLE's root is its anonymous WRAPPER (css-tables-3 2.2.1:
+        // the wrapper is the block-level box in the parent's flow), which takes
+        // the table element's mode and direction; its margins are read onto the
+        // grid, which `tl-part` hands them to the wrapper from.
         int n = Boxtree.BxCount(boxes);
         int b = 0;
         int got = 0;
+        nome.Port.Cells grids = nome.Port.NewCells();
+        while (b < n) {
+            nome.Port.CellsPush(grids, -1);
+            b += 1;
+        }
+        b = 0;
+        while (b < n) {
+            if (Boxtree.BxAt(boxes, b, Boxtree.BfInner()) == Display.ItTable()) {
+                int wrap = nome.Port.CellsAt(parents, b);
+                if (wrap >= 0) {
+                    if ((Boxtree.BxAt(boxes, wrap, Boxtree.BfEl()) < 0) && (Boxtree.BxAt(boxes, wrap, Boxtree.BfInner()) == Display.ItFlowRoot())) {
+                        nome.Port.CellsSet(grids, wrap, b);
+                    }
+                }
+            }
+            b += 1;
+        }
+        b = 0;
         while (b < n) {
             int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
             int pb = nome.Port.CellsAt(parents, b);
+            int grid = nome.Port.CellsAt(grids, b);
+            int mrow = b * Blocklayout.BmStride();
+            int mbox = b;
             int ok = 1;
             int pel = -1;
             int up = pb;
             int cell = 0;
+            if (grid >= 0) {
+                el = Boxtree.BxAt(boxes, grid, Boxtree.BfEl());
+                mrow = grid * Blocklayout.BmStride();
+                mbox = grid;
+            }
             if ((el < 0) || (pb < 0)) {
                 ok = 0;
             }
@@ -1144,7 +1177,7 @@ public static class Layoutfill {
             if (ok == 1) {
                 int pm = LoMode(wmd, pel);
                 int pd = Wm.WmUsedDir(pm, LoDir(wmd, pel), Wm.WmMixed());
-                int row = b * Blocklayout.BmStride();
+                int row = mrow;
                 int k = 0;
                 if (cell == 1) {
                     k = 4;
@@ -1162,8 +1195,11 @@ public static class Layoutfill {
                     }
                     int side = Wm.WmPhysical(term, pm, pd);
                     nome.Port.CellsSet(model, row + (Blocklayout.BmMarginBlockStart() + k), Usedlen.UlEdge(t, rows, lens, el, Usedlen.UlMargin(), term, pm, pd));
-                    Blocklayout.BmSetEdgePct(model, b, k, Usedlen.UlPct(t, rows, lens, el, Usedlen.UlMargin() + side));
+                    Blocklayout.BmSetEdgePct(model, mbox, k, Usedlen.UlPct(t, rows, lens, el, Usedlen.UlMargin() + side));
                     k += 1;
+                }
+                if (grid >= 0) {
+                    Adjoin.AfSet(facts, b, Adjoin.AfDir(), LoTableDir(t, rows, wmd, el));
                 }
                 Adjoin.AfSet(facts, b, Adjoin.AfBfc(), 1);
                 Blocklayout.BmSetOrtho(model, b, LoMode(wmd, el));
@@ -1172,6 +1208,54 @@ public static class Layoutfill {
             b += 1;
         }
         return got;
+    }
+    internal static int LoTableDirs(byte[] t, nome.Port.Cells rows, nome.Port.Cells wmd, nome.Port.Cells boxes, nome.Port.Cells parents, nome.Port.Cells facts) {
+        int n = Boxtree.BxCount(boxes);
+        int b = 0;
+        while (b < n) {
+            if ((Boxtree.BxAt(boxes, b, Boxtree.BfInner()) == Display.ItTable()) && (Boxtree.BxAt(boxes, b, Boxtree.BfEl()) >= 0)) {
+                Adjoin.AfSet(facts, b, Adjoin.AfDir(), LoTableDir(t, rows, wmd, Boxtree.BxAt(boxes, b, Boxtree.BfEl())));
+            }
+            b += 1;
+        }
+        b = 0;
+        while (b < n) {
+            int kind = Boxtree.BxAt(boxes, b, Boxtree.BfInner());
+            if (((kind >= Display.ItTableRow()) && (kind <= Display.ItTableColumnGroup())) && (kind != Display.ItTableCell())) {
+                int up = nome.Port.CellsAt(parents, b);
+                while ((up >= 0) && (Boxtree.BxAt(boxes, up, Boxtree.BfInner()) != Display.ItTable())) {
+                    up = nome.Port.CellsAt(parents, up);
+                }
+                if (up >= 0) {
+                    int tdir = Adjoin.AfAt(facts, up, Adjoin.AfDir());
+                    Adjoin.AfSet(facts, b, Adjoin.AfDir(), tdir);
+                }
+            }
+            b += 1;
+        }
+        return 0;
+    }
+    internal static int LoCellPctBlocks(byte[] t, nome.Port.Cells rows, nome.Port.Cells imgs, nome.Port.Cells boxes, nome.Port.Cells parents, nome.Port.Cells facts, nome.Port.Cells model) {
+        int n = Boxtree.BxCount(boxes);
+        int b = 0;
+        while (b < n) {
+            int cell = nome.Port.CellsAt(parents, b);
+            int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
+            if ((cell >= 0) && (el >= 0)) {
+                if ((Boxtree.BxAt(boxes, cell, Boxtree.BfInner()) == Display.ItTableCell()) && (Sizing.SzIsAuto(Blocklayout.BmAt(model, cell, Blocklayout.BmBlockSize())) == 1)) {
+                    if ((Sizing.SzIsAuto(Blocklayout.BmAt(model, b, Blocklayout.BmBlockPct())) == 0) && ((Adjoin.AfAt(facts, b, Adjoin.AfFlow()) == 1) && (Blocklayout.BmAt(model, b, Blocklayout.BmFloat()) == 0))) {
+                        if ((Paintfill.PfImageWidth(imgs, el) < 0) && ((Usedtext.UtBlank(t, rows, el, Usedtext.UsOverflowY()) == 0) && ((Usedtext.UtWord(t, rows, el, Usedtext.UsOverflowY(), Kwtable.KwtOverflow()) < 0) && (Usedtext.UtWord(t, rows, el, Usedtext.UsOverflowY(), Kwtable.KwtDisplayWord()) != 1)))) {
+                            nome.Port.CellsSet(model, (b * Blocklayout.BmStride()) + Blocklayout.BmBlockSize(), 0);
+                            Blocklayout.BmSetBlockPct(model, b, Sizing.SzAuto());
+                            Adjoin.AfSet(facts, b, Adjoin.AfHeightAuto(), 0);
+                            Adjoin.AfSet(facts, b, Adjoin.AfHeightZero(), 1);
+                        }
+                    }
+                }
+            }
+            b += 1;
+        }
+        return 0;
     }
     public static int LoLayoutFacts(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells source, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells imgs, nome.Port.Cells wmd, nome.Port.Cells names, nome.Port.Cells text, nome.Port.Cells toks, int rootBox, int root, nome.Port.Cells facts, nome.Port.Cells model) {
         // `nome.adjoin`'s facts and `nome.blocklayout`'s box model, one
@@ -1255,6 +1339,8 @@ public static class Layoutfill {
             b += 1;
         }
         LoOrthogonal(boxes, nodes, imgs, t, rows, lens, wmd, parents, rootBox, facts, model);
+        LoTableDirs(t, rows, wmd, boxes, parents, facts);
+        LoCellPctBlocks(t, rows, imgs, boxes, parents, facts, model);
         // A CONTAINER WITH SPANNERS (D1259) is not itself the multicol box:
         // its column sets are. Each anonymous child of one -- every child
         // but a spanner is in a set -- takes its column cells and becomes

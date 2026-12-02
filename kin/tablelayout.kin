@@ -8,7 +8,7 @@
                                  it-table-row-group it-table-header-group it-table-footer-group
                                  it-table-column it-table-column-group it-table-caption]]
            [nome.tablegrid :refer [tg-build tg-group]]
-           [nome.tableedges :refer [te-build-objects te-grid-index te-object-list]]
+           [nome.tableedges :refer [te-build-objects te-grid-index te-object-list te-mode]]
            [nome.tabledata :refer [td-at td-base td-grid td-row td-col td-rs td-cs
                                    td-group td-collapse td-sx td-sy td-fixed td-nrows td-ncols
                                    td-rows td-cols td-want td-pct td-wrapper td-edges td-nedges]]
@@ -133,7 +133,8 @@
               (let [^:mut ^I32 ltr 1]
                 (if (!= (af-at facts b (af-dir)) 0) (set ltr 0))
                 (te-object-list members b objects)
-                (te-build-objects boxes objects t rows lens b ltr model))))
+                (let [^I32 tmode (te-mode boxes objects t rows b)]
+                  (te-build-objects boxes objects t rows lens b ltr tmode model)))))
           (set b (+ b 1))))
     (set b 0)
     (while (< b n)

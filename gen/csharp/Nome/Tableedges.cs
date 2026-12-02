@@ -103,7 +103,39 @@ public static class Tableedges {
         }
         return nome.Port.CellsLen(@out);
     }
-    public static int TeEdgeRange(nome.Port.Cells boxes, nome.Port.Cells objects, int from, int to, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, nome.Port.Cells model, int grid, int axis, int r, int c, int ltr, nome.Port.Cells @out) {
+    public static int TePhysical(int side, int mode, int ltr) {
+        int term = Wm.LgBlockStart();
+        int dir = Wm.WmLtr();
+        if (side == 1) {
+            term = Wm.LgInlineEnd();
+        }
+        if (side == 2) {
+            term = Wm.LgBlockEnd();
+        }
+        if (side == 3) {
+            term = Wm.LgInlineStart();
+        }
+        if (ltr == 0) {
+            dir = Wm.WmRtl();
+        }
+        return Wm.WmPhysical(term, mode, dir);
+    }
+    public static int TeMode(nome.Port.Cells boxes, nome.Port.Cells objects, byte[] t, nome.Port.Cells rows, int grid) {
+        int el = Boxtree.BxAt(boxes, grid, Boxtree.BfEl());
+        int i = 0;
+        if (el >= 0) {
+            return Usedtext.UtWritingMode(t, rows, el);
+        }
+        while (i < nome.Port.CellsLen(objects)) {
+            int oel = Boxtree.BxAt(boxes, nome.Port.CellsAt(objects, i), Boxtree.BfEl());
+            if (oel >= 0) {
+                return Usedtext.UtWritingMode(t, rows, oel);
+            }
+            i += 1;
+        }
+        return Wm.WmHorizontalTb();
+    }
+    public static int TeEdgeRange(nome.Port.Cells boxes, nome.Port.Cells objects, int from, int to, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, nome.Port.Cells model, int grid, int axis, int r, int c, int ltr, int mode, nome.Port.Cells @out) {
         nome.Port.Cells candidates = nome.Port.NewCells();
         nome.Port.Cells sources = nome.Port.NewCells();
         int nr = Tabledata.TdAt(model, grid, Tabledata.TdNrows());
@@ -174,10 +206,7 @@ public static class Tableedges {
                     }
                     if (side >= 0) {
                         int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
-                        int physical = side;
-                        if ((axis == 1) && (ltr == 0)) {
-                            physical = 4 - side;
-                        }
+                        int physical = TePhysical(side, mode, ltr);
                         int style = Usedtext.UtBorderStyle(t, rows, el, Usedtext.UsBorderTopStyle() + physical);
                         int w = Usedlen.UlLineWidth(t, rows, lens, el, Usedlen.UlBorderWidth() + physical, Usedtext.UsBorderTopStyle() + physical);
                         int orderCol = cc;
@@ -224,9 +253,9 @@ public static class Tableedges {
         nome.Port.CellsPush(@out, winningSide);
         return 0;
     }
-    public static int TeEdge(nome.Port.Cells boxes, nome.Port.Cells objects, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, nome.Port.Cells model, int grid, int axis, int r, int c, int ltr, nome.Port.Cells @out) {
+    public static int TeEdge(nome.Port.Cells boxes, nome.Port.Cells objects, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, nome.Port.Cells model, int grid, int axis, int r, int c, int ltr, int mode, nome.Port.Cells @out) {
         int n = nome.Port.CellsLen(objects);
-        return TeEdgeRange(boxes, objects, 0, n, t, rows, lens, model, grid, axis, r, c, ltr, @out);
+        return TeEdgeRange(boxes, objects, 0, n, t, rows, lens, model, grid, axis, r, c, ltr, mode, @out);
     }
     public static int TeKey(int nr, int nc, int axis, int r, int c) {
         if (axis == 0) {
@@ -316,7 +345,7 @@ public static class Tableedges {
         }
         return 0;
     }
-    public static int TeBuildObjects(nome.Port.Cells boxes, nome.Port.Cells objects, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, int grid, int ltr, nome.Port.Cells model) {
+    public static int TeBuildObjects(nome.Port.Cells boxes, nome.Port.Cells objects, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, int grid, int ltr, int mode, nome.Port.Cells model) {
         int nr = Tabledata.TdAt(model, grid, Tabledata.TdNrows());
         int nc = Tabledata.TdAt(model, grid, Tabledata.TdNcols());
         nome.Port.Cells edge = nome.Port.NewCells();
@@ -339,7 +368,7 @@ public static class Tableedges {
                     int key = TeKey(nr, nc, axis, r, c);
                     int lo = Tableindex.TiLo(ix, key);
                     int hi = Tableindex.TiHi(ix, key);
-                    TeEdgeRange(boxes, ix, lo, hi, t, rows, lens, model, grid, axis, r, c, ltr, edge);
+                    TeEdgeRange(boxes, ix, lo, hi, t, rows, lens, model, grid, axis, r, c, ltr, mode, edge);
                     int q = 0;
                     while (q < 7) {
                         nome.Port.CellsPush(all, nome.Port.CellsAt(edge, q));
@@ -361,9 +390,9 @@ public static class Tableedges {
         }
         return nome.Port.CellsLen(all);
     }
-    public static int TeBuild(nome.Port.Cells boxes, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, int grid, int ltr, nome.Port.Cells model) {
+    public static int TeBuild(nome.Port.Cells boxes, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, int grid, int ltr, int mode, nome.Port.Cells model) {
         nome.Port.Cells objects = nome.Port.NewCells();
         TeObjects(boxes, model, grid, objects);
-        return TeBuildObjects(boxes, objects, t, rows, lens, grid, ltr, model);
+        return TeBuildObjects(boxes, objects, t, rows, lens, grid, ltr, mode, model);
     }
 }

@@ -103,7 +103,39 @@ public final class Tableedges {
         }
         return nome.Port.cellsLen(out);
     }
-    public static int teEdgeRange(nome.Port.Cells boxes, nome.Port.Cells objects, int from, int to, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, nome.Port.Cells model, int grid, int axis, int r, int c, int ltr, nome.Port.Cells out) {
+    public static int tePhysical(int side, int mode, int ltr) {
+        int term = Wm.lgBlockStart();
+        int dir = Wm.wmLtr();
+        if (side == 1) {
+            term = Wm.lgInlineEnd();
+        }
+        if (side == 2) {
+            term = Wm.lgBlockEnd();
+        }
+        if (side == 3) {
+            term = Wm.lgInlineStart();
+        }
+        if (ltr == 0) {
+            dir = Wm.wmRtl();
+        }
+        return Wm.wmPhysical(term, mode, dir);
+    }
+    public static int teMode(nome.Port.Cells boxes, nome.Port.Cells objects, byte[] t, nome.Port.Cells rows, int grid) {
+        int el = Boxtree.bxAt(boxes, grid, Boxtree.bfEl());
+        int i = 0;
+        if (el >= 0) {
+            return Usedtext.utWritingMode(t, rows, el);
+        }
+        while (i < nome.Port.cellsLen(objects)) {
+            int oel = Boxtree.bxAt(boxes, nome.Port.cellsAt(objects, i), Boxtree.bfEl());
+            if (oel >= 0) {
+                return Usedtext.utWritingMode(t, rows, oel);
+            }
+            i += 1;
+        }
+        return Wm.wmHorizontalTb();
+    }
+    public static int teEdgeRange(nome.Port.Cells boxes, nome.Port.Cells objects, int from, int to, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, nome.Port.Cells model, int grid, int axis, int r, int c, int ltr, int mode, nome.Port.Cells out) {
         nome.Port.Cells candidates = nome.Port.newCells();
         nome.Port.Cells sources = nome.Port.newCells();
         int nr = Tabledata.tdAt(model, grid, Tabledata.tdNrows());
@@ -174,10 +206,7 @@ public final class Tableedges {
                     }
                     if (side >= 0) {
                         int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
-                        int physical = side;
-                        if ((axis == 1) && (ltr == 0)) {
-                            physical = 4 - side;
-                        }
+                        int physical = tePhysical(side, mode, ltr);
                         int style = Usedtext.utBorderStyle(t, rows, el, Usedtext.usBorderTopStyle() + physical);
                         int w = Usedlen.ulLineWidth(t, rows, lens, el, Usedlen.ulBorderWidth() + physical, Usedtext.usBorderTopStyle() + physical);
                         int orderCol = cc;
@@ -224,9 +253,9 @@ public final class Tableedges {
         nome.Port.cellsPush(out, winningSide);
         return 0;
     }
-    public static int teEdge(nome.Port.Cells boxes, nome.Port.Cells objects, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, nome.Port.Cells model, int grid, int axis, int r, int c, int ltr, nome.Port.Cells out) {
+    public static int teEdge(nome.Port.Cells boxes, nome.Port.Cells objects, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, nome.Port.Cells model, int grid, int axis, int r, int c, int ltr, int mode, nome.Port.Cells out) {
         int n = nome.Port.cellsLen(objects);
-        return teEdgeRange(boxes, objects, 0, n, t, rows, lens, model, grid, axis, r, c, ltr, out);
+        return teEdgeRange(boxes, objects, 0, n, t, rows, lens, model, grid, axis, r, c, ltr, mode, out);
     }
     public static int teKey(int nr, int nc, int axis, int r, int c) {
         if (axis == 0) {
@@ -316,7 +345,7 @@ public final class Tableedges {
         }
         return 0;
     }
-    public static int teBuildObjects(nome.Port.Cells boxes, nome.Port.Cells objects, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, int grid, int ltr, nome.Port.Cells model) {
+    public static int teBuildObjects(nome.Port.Cells boxes, nome.Port.Cells objects, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, int grid, int ltr, int mode, nome.Port.Cells model) {
         int nr = Tabledata.tdAt(model, grid, Tabledata.tdNrows());
         int nc = Tabledata.tdAt(model, grid, Tabledata.tdNcols());
         nome.Port.Cells edge = nome.Port.newCells();
@@ -339,7 +368,7 @@ public final class Tableedges {
                     int key = teKey(nr, nc, axis, r, c);
                     int lo = Tableindex.tiLo(ix, key);
                     int hi = Tableindex.tiHi(ix, key);
-                    teEdgeRange(boxes, ix, lo, hi, t, rows, lens, model, grid, axis, r, c, ltr, edge);
+                    teEdgeRange(boxes, ix, lo, hi, t, rows, lens, model, grid, axis, r, c, ltr, mode, edge);
                     int q = 0;
                     while (q < 7) {
                         nome.Port.cellsPush(all, nome.Port.cellsAt(edge, q));
@@ -361,9 +390,9 @@ public final class Tableedges {
         }
         return nome.Port.cellsLen(all);
     }
-    public static int teBuild(nome.Port.Cells boxes, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, int grid, int ltr, nome.Port.Cells model) {
+    public static int teBuild(nome.Port.Cells boxes, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, int grid, int ltr, int mode, nome.Port.Cells model) {
         nome.Port.Cells objects = nome.Port.newCells();
         teObjects(boxes, model, grid, objects);
-        return teBuildObjects(boxes, objects, t, rows, lens, grid, ltr, model);
+        return teBuildObjects(boxes, objects, t, rows, lens, grid, ltr, mode, model);
     }
 }

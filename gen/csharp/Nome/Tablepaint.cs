@@ -108,9 +108,80 @@ public static class Tablepaint {
         }
         return 1;
     }
-    internal static int TpSize(nome.Port.Cells placed, nome.Port.Cells frags, int p, int field) {
+    internal static int TpRl(int mode) {
+        if (Wm.WmVertical(mode) == 0) {
+            return 0;
+        }
+        if (Wm.WmPhysical(Wm.LgBlockStart(), mode, Wm.WmLtr()) == Wm.PxRight()) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int TpWidth(nome.Port.Cells placed, nome.Port.Cells frags, int p) {
         int f = Round.RdFpAt(placed, p, Round.RdFpFrag());
-        return Fragment.FrAt(frags, f, field);
+        return Geom.GmWidth(Fragment.FrAt(frags, f, Fragment.FfInlineSize()), Fragment.FrAt(frags, f, Fragment.FfBlockSize()), Fragment.FrAt(frags, f, Fragment.FfMode()));
+    }
+    internal static int TpHeight(nome.Port.Cells placed, nome.Port.Cells frags, int p) {
+        int f = Round.RdFpAt(placed, p, Round.RdFpFrag());
+        return Geom.GmHeight(Fragment.FrAt(frags, f, Fragment.FfInlineSize()), Fragment.FrAt(frags, f, Fragment.FfBlockSize()), Fragment.FrAt(frags, f, Fragment.FfMode()));
+    }
+    internal static int TpLog(nome.Port.Cells placed, nome.Port.Cells frags, int p, int mode, int field) {
+        int x = Round.RdFpAt(placed, p, Round.RdFpInline());
+        int y = Round.RdFpAt(placed, p, Round.RdFpBlock());
+        int w = TpWidth(placed, frags, p);
+        int h = TpHeight(placed, frags, p);
+        if (Wm.WmVertical(mode) == 0) {
+            if (field == 0) {
+                return x;
+            }
+            if (field == 1) {
+                return y;
+            }
+            if (field == 2) {
+                return w;
+            }
+            return h;
+        }
+        if (field == 0) {
+            return y;
+        }
+        if (field == 2) {
+            return h;
+        }
+        if (field == 3) {
+            return w;
+        }
+        if (TpRl(mode) == 1) {
+            return 0 - (x + w);
+        }
+        return x;
+    }
+    internal static int TpPhys(int mode, int i, int b, int @is, int bs, int field) {
+        if (Wm.WmVertical(mode) == 0) {
+            if (field == 0) {
+                return i;
+            }
+            if (field == 1) {
+                return b;
+            }
+            if (field == 2) {
+                return @is;
+            }
+            return bs;
+        }
+        if (field == 1) {
+            return i;
+        }
+        if (field == 2) {
+            return bs;
+        }
+        if (field == 3) {
+            return @is;
+        }
+        if (TpRl(mode) == 1) {
+            return 0 - (b + bs);
+        }
+        return b;
     }
     internal static int TpCovers(nome.Port.Cells boxes, nome.Port.Cells model, int donor, int cell) {
         int kind = Boxtree.BxAt(boxes, donor, Boxtree.BfInner());
@@ -183,8 +254,8 @@ public static class Tablepaint {
                     if (take == 1) {
                         int left = Round.RdFpAt(placed, q, Round.RdFpInline());
                         int top = Round.RdFpAt(placed, q, Round.RdFpBlock());
-                        int width = TpSize(placed, frags, q, Fragment.FfInlineSize());
-                        int height = TpSize(placed, frags, q, Fragment.FfBlockSize());
+                        int width = TpWidth(placed, frags, q);
+                        int height = TpHeight(placed, frags, q);
                         nome.Port.CellsPush(colours, page);
                         nome.Port.CellsPush(colours, left);
                         nome.Port.CellsPush(colours, top);
@@ -201,7 +272,7 @@ public static class Tablepaint {
         nome.Port.CellsSet(colours, (donor * Dlbuild.BgStride()) + 3, -1 - @ref);
         return 0;
     }
-    internal static int TpXLines(nome.Port.Cells boxes, nome.Port.Cells model, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells byGrid, int grid, int page, int ltr, nome.Port.Cells xs) {
+    internal static int TpXLines(nome.Port.Cells boxes, nome.Port.Cells model, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells byGrid, int grid, int page, int ltr, int mode, nome.Port.Cells xs) {
         int np = Tableindex.TiHi(byGrid, grid);
         int nc = Tabledata.TdAt(model, grid, Tabledata.TdNcols());
         nome.Port.Cells origins = nome.Port.NewCells();
@@ -214,7 +285,7 @@ public static class Tablepaint {
                 while (nome.Port.CellsLen(origins) <= pg) {
                     nome.Port.CellsPush(origins, -2147483647);
                 }
-                nome.Port.CellsSet(origins, pg, Round.RdFpAt(placed, p, Round.RdFpInline()));
+                nome.Port.CellsSet(origins, pg, TpLog(placed, frags, p, mode, 0));
             }
             member += 1;
         }
@@ -234,8 +305,8 @@ public static class Tablepaint {
                         int oldOrigin = nome.Port.CellsAt(origins, pg);
                         int c = Tabledata.TdAt(model, b, Tabledata.TdCol());
                         int cs = Tabledata.TdAt(model, b, Tabledata.TdCs());
-                        int x = (Round.RdFpAt(placed, p, Round.RdFpInline()) - oldOrigin) + origin;
-                        int w = TpSize(placed, frags, p, Fragment.FfInlineSize());
+                        int x = (TpLog(placed, frags, p, mode, 0) - oldOrigin) + origin;
+                        int w = TpLog(placed, frags, p, mode, 2);
                         if (ltr == 1) {
                             nome.Port.CellsSet(xs, c, x);
                             nome.Port.CellsSet(xs, c + cs, x + w);
@@ -285,7 +356,7 @@ public static class Tablepaint {
         }
         return 0;
     }
-    internal static int TpLines(nome.Port.Cells boxes, nome.Port.Cells model, nome.Port.Cells sourceModel, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells byGrid, int grid, int page, int ltr, nome.Port.Cells xs, nome.Port.Cells ys) {
+    internal static int TpLines(nome.Port.Cells boxes, nome.Port.Cells model, nome.Port.Cells sourceModel, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells byGrid, int grid, int page, int ltr, int mode, nome.Port.Cells xs, nome.Port.Cells ys) {
         int nc = Tabledata.TdAt(model, grid, Tabledata.TdNcols());
         int nr = Tabledata.TdAt(model, grid, Tabledata.TdNrows());
         int n = Tableindex.TiHi(byGrid, grid);
@@ -309,10 +380,10 @@ public static class Tablepaint {
                     int kind = Boxtree.BxAt(boxes, b, Boxtree.BfInner());
                     int r = Tabledata.TdAt(model, b, Tabledata.TdRow());
                     int c = Tabledata.TdAt(model, b, Tabledata.TdCol());
-                    int x = Round.RdFpAt(placed, p, Round.RdFpInline());
-                    int y = Round.RdFpAt(placed, p, Round.RdFpBlock());
-                    int w = TpSize(placed, frags, p, Fragment.FfInlineSize());
-                    int h = TpSize(placed, frags, p, Fragment.FfBlockSize());
+                    int x = TpLog(placed, frags, p, mode, 0);
+                    int y = TpLog(placed, frags, p, mode, 1);
+                    int w = TpLog(placed, frags, p, mode, 2);
+                    int h = TpLog(placed, frags, p, mode, 3);
                     if (kind == Display.ItTableRow()) {
                         nome.Port.CellsSet(ys, r, y);
                         nome.Port.CellsSet(ys, r + 1, y + h);
@@ -330,7 +401,7 @@ public static class Tablepaint {
             }
             member += 1;
         }
-        TpXLines(boxes, sourceModel, placed, frags, byGrid, grid, page, ltr, xs);
+        TpXLines(boxes, sourceModel, placed, frags, byGrid, grid, page, ltr, mode, xs);
         return 0;
     }
     public static int TpPageModel(nome.Port.Cells boxes, nome.Port.Cells model, nome.Port.Cells objects, nome.Port.Cells placed, nome.Port.Cells byGrid, int grid, int page, nome.Port.Cells @out) {
@@ -431,7 +502,7 @@ public static class Tablepaint {
         }
         return 0;
     }
-    internal static int TpPageEdges(nome.Port.Cells model, nome.Port.Cells xs, nome.Port.Cells ys, int grid, int page, nome.Port.Cells original, nome.Port.Cells @out) {
+    internal static int TpPageEdges(nome.Port.Cells model, nome.Port.Cells xs, nome.Port.Cells ys, int grid, int page, int mode, nome.Port.Cells original, nome.Port.Cells @out) {
         int start = Tabledata.TdAt(model, grid, Tabledata.TdEdges());
         int end = start + Tabledata.TdAt(model, grid, Tabledata.TdNedges());
         int at = start;
@@ -455,6 +526,11 @@ public static class Tablepaint {
                 yend = nome.Port.CellsAt(ys, r + 1);
                 paintside = 3;
             }
+            // D1434: a row boundary runs down a vertical page, so its
+            // band is the left side of its rectangle, a column's the top.
+            if (Wm.WmVertical(mode) == 1) {
+                paintside = 3 - paintside;
+            }
             if ((width > 0) && ((x > -2147483647) && ((xend > -2147483647) && ((y > -2147483647) && (yend > -2147483647))))) {
                 if (xend < x) {
                     int hadx = x;
@@ -469,10 +545,10 @@ public static class Tablepaint {
                     xend = x + width;
                 }
                 nome.Port.CellsPush(@out, page);
-                nome.Port.CellsPush(@out, x);
-                nome.Port.CellsPush(@out, y);
-                nome.Port.CellsPush(@out, xend - x);
-                nome.Port.CellsPush(@out, yend - y);
+                nome.Port.CellsPush(@out, TpPhys(mode, x, y, xend - x, yend - y, 0));
+                nome.Port.CellsPush(@out, TpPhys(mode, x, y, xend - x, yend - y, 1));
+                nome.Port.CellsPush(@out, TpPhys(mode, x, y, xend - x, yend - y, 2));
+                nome.Port.CellsPush(@out, TpPhys(mode, x, y, xend - x, yend - y, 3));
                 nome.Port.CellsPush(@out, paintside);
                 nome.Port.CellsPush(@out, style);
                 nome.Port.CellsPush(@out, Dlbuild.BsSpace(original, winner, side));
@@ -545,6 +621,7 @@ public static class Tablepaint {
                 if ((kind == Display.ItTable()) && (collapse == 1)) {
                     int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
                     int ltr = 1;
+                    int mode = -1;
                     nome.Port.Cells segments = nome.Port.NewCells();
                     nome.Port.Cells objects = nome.Port.NewCells();
                     int pn = Tableindex.TiHi(byBox, b);
@@ -554,6 +631,12 @@ public static class Tablepaint {
                     if (Usedtext.UtWord(t, rows, el, Usedtext.UsDirection(), Kwtable.KwtDirection()) == 1) {
                         ltr = 0;
                     }
+                    // D1434: the USED direction, `ltr` under vertical `upright`.
+                    if (el >= 0) {
+                        if ((Wm.WmVertical(Usedtext.UtWritingMode(t, rows, el)) == 1) && (Usedtext.UtTextOrientation(t, rows, el) == Wm.WmUpright())) {
+                            ltr = 1;
+                        }
+                    }
                     Tableedges.TeObjectList(members, b, objects);
                     while (placement < pn) {
                         p = nome.Port.CellsAt(byBox, placement);
@@ -562,9 +645,13 @@ public static class Tablepaint {
                             nome.Port.Cells xs = nome.Port.NewCells();
                             nome.Port.Cells ys = nome.Port.NewCells();
                             TpPageModel(boxes, model, objects, placed, byGrid, b, page, fragmentModel);
-                            Tableedges.TeBuildObjects(boxes, objects, t, rows, lens, b, ltr, fragmentModel);
-                            TpLines(boxes, fragmentModel, model, placed, frags, byGrid, b, page, ltr, xs, ys);
-                            count += TpPageEdges(fragmentModel, xs, ys, b, page, original, segments);
+                            // The table's mode is the one its grid was laid out in.
+                            if (mode < 0) {
+                                mode = Fragment.FrAt(frags, Round.RdFpAt(placed, p, Round.RdFpFrag()), Fragment.FfFlow());
+                            }
+                            Tableedges.TeBuildObjects(boxes, objects, t, rows, lens, b, ltr, mode, fragmentModel);
+                            TpLines(boxes, fragmentModel, model, placed, frags, byGrid, b, page, ltr, mode, xs, ys);
+                            count += TpPageEdges(fragmentModel, xs, ys, b, page, mode, original, segments);
                         }
                         placement += 1;
                     }

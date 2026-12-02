@@ -11,9 +11,11 @@
            [nome.tabledata :refer [td-at td-base td-set td-grid td-row td-col
                                    td-rs td-cs td-nrows td-ncols td-collapse
                                    td-edges td-nedges]]
-           [nome.usedtext :refer [ut-border-style us-border-top-style]]
+           [nome.usedtext :refer [ut-border-style us-border-top-style ut-writing-mode]]
            [nome.usedlen :refer [ul-line-width ul-border-width]]
            [nome.tableborder :refer [bc-resolve bc-used-width]]
+           [nome.wm :refer [wm-physical wm-horizontal-tb wm-ltr wm-rtl
+                            lg-block-start lg-block-end lg-inline-start lg-inline-end]]
            [kin.lang :refer [defn return let set while if do comment
                              + - * < > <= >= == != and or]]))
 (defn ^:pub ^I32 te-rank [^I32 style]
@@ -52,9 +54,33 @@
             (if (== (td-at model b (td-grid)) grid) (cells-push out b)))
           (set b (+ b 1)))))
   (return (cells-len out)))
+;; D1434: THE GRID IS LOGICAL and a candidate's border is physical. Row
+;; boundaries (axis 0) are the block-start/-end sides of what they bound and
+;; column boundaries the inline-start/-end ones (css-tables-3 lays the table
+;; out in its own writing mode), so a side is turned into the physical one
+;; the TABLE's mode and direction name -- in `vertical-rl` a row's block-start
+;; border is its `border-right`. Horizontal, this is what it always was: top,
+;; right, bottom, left, with the inline sides swapped in `rtl`.
+(defn ^:pub ^I32 te-physical [^I32 side ^I32 mode ^I32 ltr]
+  (let [^:mut ^I32 term (lg-block-start) ^:mut ^I32 dir (wm-ltr)]
+    (if (== side 1) (set term (lg-inline-end)))
+    (if (== side 2) (set term (lg-block-end)))
+    (if (== side 3) (set term (lg-inline-start)))
+    (if (== ltr 0) (set dir (wm-rtl)))
+    (return (wm-physical term mode dir))))
+;; The table's own writing mode: its element's, or for an anonymous table the
+;; first of its parts that has one (they inherit it from the same parent).
+(defn ^:pub ^I32 te-mode [^Cells boxes ^Cells objects ^Blob t ^Cells rows ^I32 grid]
+  (let [^I32 el (bx-at boxes grid (bf-el)) ^:mut ^I32 i 0]
+    (if (>= el 0) (return (ut-writing-mode t rows el)))
+    (while (< i (cells-len objects))
+      (do (let [^I32 oel (bx-at boxes (cells-at objects i) (bf-el))]
+            (if (>= oel 0) (return (ut-writing-mode t rows oel))))
+          (set i (+ i 1)))))
+  (return (wm-horizontal-tb)))
 (defn ^:pub ^I32 te-edge-range [^Cells boxes ^Cells objects ^I32 from ^I32 to ^Blob t ^Cells rows ^Cells lens
                            ^Cells model ^I32 grid ^I32 axis ^I32 r ^I32 c
-                           ^I32 ltr ^:mut ^Cells out]
+                           ^I32 ltr ^I32 mode ^:mut ^Cells out]
   (let [^Cells candidates (new-cells) ^Cells sources (new-cells)
         ^I32 nr (td-at model grid (td-nrows)) ^I32 nc (td-at model grid (td-ncols))
         ^I32 n to ^:mut ^I32 object-index from ^:mut ^I32 b 0 ^:mut ^I32 covered 0]
@@ -88,8 +114,7 @@
                         (if (and (== kind (it-table-cell)) (and (> c cc) (< c (+ cc cs))))
                           (set covered 1)))))
                 (if (>= side 0)
-                  (let [^I32 el (bx-at boxes b (bf-el)) ^:mut ^I32 physical side]
-                    (if (and (== axis 1) (== ltr 0)) (set physical (- 4 side)))
+                  (let [^I32 el (bx-at boxes b (bf-el)) ^I32 physical (te-physical side mode ltr)]
                     (let [^I32 style (ut-border-style t rows el (+ (us-border-top-style) physical))
                           ^I32 w (ul-line-width t rows lens el (+ (ul-border-width) physical)
                                                (+ (us-border-top-style) physical))
@@ -114,9 +139,9 @@
   (return 0))
 (defn ^:pub ^I32 te-edge [^Cells boxes ^Cells objects ^Blob t ^Cells rows ^Cells lens
                            ^Cells model ^I32 grid ^I32 axis ^I32 r ^I32 c
-                           ^I32 ltr ^:mut ^Cells out]
+                           ^I32 ltr ^I32 mode ^:mut ^Cells out]
   (let [^I32 n (cells-len objects)]
-    (return (te-edge-range boxes objects 0 n t rows lens model grid axis r c ltr out))))
+    (return (te-edge-range boxes objects 0 n t rows lens model grid axis r c ltr mode out))))
 ;; Edge incidences, grouped stably in object/source order. A spanning cell
 ;; also contributes to its interior edges, where it suppresses all borders.
 (defn ^:pub ^I32 te-key [^I32 nr ^I32 nc ^I32 axis ^I32 r ^I32 c]
@@ -165,7 +190,7 @@
             (set i (+ i 1))))))
   (return 0))
 (defn ^:pub ^I32 te-build-objects [^Cells boxes ^Cells objects ^Blob t ^Cells rows ^Cells lens
-                            ^I32 grid ^I32 ltr ^:mut ^Cells model]
+                            ^I32 grid ^I32 ltr ^I32 mode ^:mut ^Cells model]
   (let [^I32 nr (td-at model grid (td-nrows)) ^I32 nc (td-at model grid (td-ncols))
         ^Cells edge (new-cells) ^Cells all (new-cells) ^Cells ix (new-cells) ^:mut ^I32 axis 0]
     (te-index boxes objects model grid ix)
@@ -177,7 +202,7 @@
                     (while (< c cend)
                       (do (let [^I32 key (te-key nr nc axis r c)
                                     ^I32 lo (ti-lo ix key) ^I32 hi (ti-hi ix key)]
-                                (te-edge-range boxes ix lo hi t rows lens model grid axis r c ltr edge))
+                                (te-edge-range boxes ix lo hi t rows lens model grid axis r c ltr mode edge))
                           (let [^:mut ^I32 q 0]
                             (while (< q 7) (do (cells-push all (cells-at edge q)) (set q (+ q 1)))))
                           (set c (+ c 1)))))
@@ -190,7 +215,7 @@
     (return (cells-len all))))
 
 (defn ^:pub ^I32 te-build [^Cells boxes ^Blob t ^Cells rows ^Cells lens
-                            ^I32 grid ^I32 ltr ^:mut ^Cells model]
+                            ^I32 grid ^I32 ltr ^I32 mode ^:mut ^Cells model]
   (let [^Cells objects (new-cells)]
     (te-objects boxes model grid objects)
-    (return (te-build-objects boxes objects t rows lens grid ltr model))))
+    (return (te-build-objects boxes objects t rows lens grid ltr mode model))))

@@ -9,6 +9,7 @@ use crate::nome::tablegrid::*;
 use crate::nome::tableindex::*;
 use crate::nome::usedlen::*;
 use crate::nome::usedtext::*;
+use crate::nome::wm::*;
 
 pub fn te_rank(style: i32) -> i32 {
     if style == 0 {
@@ -108,7 +109,39 @@ pub fn te_objects(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells
     }
     return crate::port::cells_len(out);
 }
-pub fn te_edge_range(boxes: &mut crate::port::Cells, objects: &mut crate::port::Cells, from: i32, to: i32, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, model: &mut crate::port::Cells, grid: i32, axis: i32, r: i32, c: i32, ltr: i32, mut out: &mut crate::port::Cells) -> i32 {
+pub fn te_physical(side: i32, mode: i32, ltr: i32) -> i32 {
+    let mut term: i32 = lg_block_start();
+    let mut dir: i32 = wm_ltr();
+    if side == 1 {
+        term = lg_inline_end();
+    }
+    if side == 2 {
+        term = lg_block_end();
+    }
+    if side == 3 {
+        term = lg_inline_start();
+    }
+    if ltr == 0 {
+        dir = wm_rtl();
+    }
+    return wm_physical(term, mode, dir);
+}
+pub fn te_mode(boxes: &mut crate::port::Cells, objects: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, grid: i32) -> i32 {
+    let el: i32 = bx_at(boxes, grid, bf_el());
+    let mut i: i32 = 0;
+    if el >= 0 {
+        return ut_writing_mode(t, rows, el);
+    }
+    while i < crate::port::cells_len(objects) {
+        let oel: i32 = bx_at(boxes, crate::port::cells_at(objects, i), bf_el());
+        if oel >= 0 {
+            return ut_writing_mode(t, rows, oel);
+        }
+        i += 1;
+    }
+    return wm_horizontal_tb();
+}
+pub fn te_edge_range(boxes: &mut crate::port::Cells, objects: &mut crate::port::Cells, from: i32, to: i32, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, model: &mut crate::port::Cells, grid: i32, axis: i32, r: i32, c: i32, ltr: i32, mode: i32, mut out: &mut crate::port::Cells) -> i32 {
     let candidates: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let sources: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let nr: i32 = td_at(model, grid, td_nrows());
@@ -179,10 +212,7 @@ pub fn te_edge_range(boxes: &mut crate::port::Cells, objects: &mut crate::port::
                 }
                 if side >= 0 {
                     let el: i32 = bx_at(boxes, b, bf_el());
-                    let mut physical: i32 = side;
-                    if (axis == 1) && (ltr == 0) {
-                        physical = 4 - side;
-                    }
+                    let physical: i32 = te_physical(side, mode, ltr);
                     let style: i32 = ut_border_style(t, rows, el, us_border_top_style() + physical);
                     let w: i32 = ul_line_width(t, rows, lens, el, ul_border_width() + physical, us_border_top_style() + physical);
                     let mut order_col: i32 = cc;
@@ -229,9 +259,9 @@ pub fn te_edge_range(boxes: &mut crate::port::Cells, objects: &mut crate::port::
     crate::port::cells_push(out, winning_side);
     return 0;
 }
-pub fn te_edge(boxes: &mut crate::port::Cells, objects: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, model: &mut crate::port::Cells, grid: i32, axis: i32, r: i32, c: i32, ltr: i32, mut out: &mut crate::port::Cells) -> i32 {
+pub fn te_edge(boxes: &mut crate::port::Cells, objects: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, model: &mut crate::port::Cells, grid: i32, axis: i32, r: i32, c: i32, ltr: i32, mode: i32, mut out: &mut crate::port::Cells) -> i32 {
     let n: i32 = crate::port::cells_len(objects);
-    return te_edge_range(boxes, objects, 0, n, t, rows, lens, model, grid, axis, r, c, ltr, out);
+    return te_edge_range(boxes, objects, 0, n, t, rows, lens, model, grid, axis, r, c, ltr, mode, out);
 }
 pub fn te_key(nr: i32, nc: i32, axis: i32, r: i32, c: i32) -> i32 {
     if axis == 0 {
@@ -321,7 +351,7 @@ pub fn te_index(boxes: &mut crate::port::Cells, objects: &mut crate::port::Cells
     }
     return 0;
 }
-pub fn te_build_objects(boxes: &mut crate::port::Cells, objects: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, grid: i32, ltr: i32, mut model: &mut crate::port::Cells) -> i32 {
+pub fn te_build_objects(boxes: &mut crate::port::Cells, objects: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, grid: i32, ltr: i32, mode: i32, mut model: &mut crate::port::Cells) -> i32 {
     let nr: i32 = td_at(model, grid, td_nrows());
     let nc: i32 = td_at(model, grid, td_ncols());
     let edge: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -344,7 +374,7 @@ pub fn te_build_objects(boxes: &mut crate::port::Cells, objects: &mut crate::por
                 let key: i32 = te_key(nr, nc, axis, r, c);
                 let lo: i32 = ti_lo(ix, key);
                 let hi: i32 = ti_hi(ix, key);
-                te_edge_range(boxes, ix, lo, hi, t, rows, lens, model, grid, axis, r, c, ltr, edge);
+                te_edge_range(boxes, ix, lo, hi, t, rows, lens, model, grid, axis, r, c, ltr, mode, edge);
                 let mut q: i32 = 0;
                 while q < 7 {
                     crate::port::cells_push(all, crate::port::cells_at(edge, q));
@@ -366,8 +396,8 @@ pub fn te_build_objects(boxes: &mut crate::port::Cells, objects: &mut crate::por
     }
     return crate::port::cells_len(all);
 }
-pub fn te_build(boxes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, grid: i32, ltr: i32, mut model: &mut crate::port::Cells) -> i32 {
+pub fn te_build(boxes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, grid: i32, ltr: i32, mode: i32, mut model: &mut crate::port::Cells) -> i32 {
     let objects: &mut crate::port::Cells = &mut crate::port::Cells::new();
     te_objects(boxes, model, grid, objects);
-    return te_build_objects(boxes, objects, t, rows, lens, grid, ltr, model);
+    return te_build_objects(boxes, objects, t, rows, lens, grid, ltr, mode, model);
 }
