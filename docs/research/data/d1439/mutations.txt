@@ -1,0 +1,19 @@
+# kin/scripts/d1439-mutations.py, run on 071aa02a (the tree before the rebase on D1438/D1441); M13 again on the rebased tree.
+M1 a sized BFC box is not moved into the band: RED -- rc=1; D1439 beside a float: margin-left:auto meets an end float
+M2 the band is the first line only: RED -- rc=1; D1439 beside a float: the band spans the whole border box
+M3 a sized box never moves on: RED -- rc=1; D1439 beside a float: too wide for the band, below | D1439 beside a float: a table too wide for the band, below
+M4 a table wrapper is no formatting context: RED -- rc=1; D1439 beside a float: a table | D1439 beside a float: display:table
+M5 the room pass forgets the band: RED -- rc=1; D1439 beside a float: a narrowed root that breaks keeps its band
+M6 a negative margin pulls it over the float: RED -- rc=1; D1439 beside a float: display:flow-root | D1439 beside a float: overflow:hidden | D1439 beside a float: display:flex
+M7 contain: size is not size containment: RED -- rc=1; D1439 size containment: contain:size block | D1439 size containment: contain:strict block | D1439 size containment: contain:size holding text
+M9 a paragraph box keeps its lines height: RED -- rc=1; D1439 size containment: contain:size holding text | D1439 size containment: container-type:size holding text
+M11 a size-contained flex row keeps its content height: RED -- rc=1; D1439 size containment: contain:size flex row
+M12 a size-contained grid keeps its rows height: RED -- rc=1; D1439 size containment: contain:size grid
+M14 an inline relative offset moves no glyph down: RED -- rc=1; D1439 relative inline: top moves it down
+M15 only the nearest relative inline counts: RED -- rc=1; D1439 relative inline: nested offsets add
+M16 a sized root solves its margins in the band: RED -- rc=1; D1439 beside a float: a margin no wider than the float is under it (contain-layout-formatting-context-float-001) | D1439 beside a float: a positive margin is measured from the container, the border box pushed clear | D1439 beside a float: a margin wider than the float keeps its place
+M13 an inline relative offset moves no glyph across: RED -- rc=1; D1439 relative inline: left:40px moves the text, not the x | D1439 relative inline: left:4ch on ::after (contain-paint-008's shape) | D1439 relative inline: right is negated
+# Dropped after this run: M8 (size containment on a table) and M10 (a shrunk paragraph box) SURVIVED -- each guarded
+# code nothing reads (table layout ignores the intrinsic arena and the block-size bit; the text pass zeroing was
+# redundant with in-fill-row), so the code went, not the mutant. M13 first replaced a variable the Go build then
+# found unused (a compile error, not a result) and was rewritten to zero the offset where it is computed.

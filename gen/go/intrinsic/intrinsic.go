@@ -15,6 +15,7 @@ import (
 	"nome/para"
 	"nome/port"
 	"nome/sizing"
+	"nome/stacking"
 	"nome/usedtext"
 )
 
@@ -381,12 +382,15 @@ func inFillRow(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *po
 	// is a query container is sized in its inline axis `as if it had
 	// no content`, so its content size is nought at both ends -- which
 	// is what keeps a container query from moving the size it reads. A
-	// definite width is still its own, below.
+	// definite width is still its own, below. D1439: `contain: size`,
+	// `inline-size` and `strict` too (`sk-size-contained`), and a box
+	// `rd-shrink-inline-blocks` already shrank, whose width cell holds its
+	// last answer and is `auto` all the same.
 	if int32(len(rowsV)) > 0 {
 		var el int32 = boxtree.BxAt(boxes, box, boxtree.BfEl())
 		if el >= 0 {
-			if usedtext.UtContainerType(t, rows, el) > 0 {
-				if sizing.SzIsAuto(blocklayout.BmInlineOf(model, box)) == 1 {
+			if (usedtext.UtContainerType(t, rows, el) > 0) || (stacking.SkSizeContained(boxes, t, rows, box) > 0) {
+				if (sizing.SzIsAuto(blocklayout.BmInlineOf(model, box)) == 1) || (blocklayout.BmAt(model, box, blocklayout.BmShrunk()) == 1) {
 					inSet(intr, box, 0, 0)
 					return 0
 				}

@@ -1,0 +1,34 @@
+# D1439 gates on the tree rebased on d5fdcaf3 (D1445); NOME_REQUIRE_TOOLS=1; green = exit 0 and no FAIL
+# local (macOS), in a clean worktree of that tree:
+api-diff rc=0 fails=0
+seams rc=0 fails=0
+release-check rc=0 fails=0
+docs --lint rc=0 fails=0
+gen kin/hello.kin rc=0 fails=0
+tables rc=0 fails=0
+research-index rc=0 fails=0
+engine rc=0 fails=0
+settings rc=0 fails=0
+floats rc=0 fails=0
+positioned rc=0 fails=0
+absolute rc=0 fails=0
+linebox rc=0 fails=0
+fragmentainer rc=0 fails=0
+breakprop rc=0 fails=0
+fragassert rc=0 fails=0
+paint rc=0 fails=0
+textcomplete rc=0 fails=0
+  local engine: 5592 of 5592 (100.0%)
+# remote (GitHub Linux, run 46938918971, the same tree):
+engine PASS
+unit PASS
+limits PASS
+identity PASS
+driver PASS
+check PASS
+harnesses PASS
+wpt PASS
+reftest PASS
+  css-contain: 40/61 (65.57%) pass, 0 skipped
+  css-will-change: 26/38 (68.42%) pass, 0 skipped
+  remote engine: 5573 of 5573 (100.0%)

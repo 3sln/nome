@@ -60,7 +60,7 @@
                                     ca-flex-start ca-line-ascent
                                     ca-center
                                     ca-stretch-lines ca-content-offset ca-auto-offset]]
-            [nome.floats :refer [fl-clear fl-clear-upto fl-fit fl-band-width fl-hold fl-held
+            [nome.floats :refer [fl-clear fl-clear-upto fl-next-bottom fl-band-width fl-hold fl-held
                                  fl-band-start fl-shift fl-add fl-n
                                  fl-inline-start fl-block-start
                                  fl-block-end fl-place-block
@@ -2615,32 +2615,63 @@
     (return 0))
   (return 1))
 
-(defn ^I32 bl-narrows [^Cells model ^Cells intr ^I32 kid ^I32 avail
-                       ^I32 band]
-  (comment "Whether this BFC child NARROWS to the band beside a float rather")
-  (comment "than moving below it, which is what a browser does and what D695")
-  (comment "could not: the question needs the child's MIN-CONTENT width, and")
-  (comment "nothing computed one until `nome.intrinsic` (D696).")
-  (comment "")
-  (comment "TWO CONDITIONS THAT RULE OUT A WRONG ANSWER AND ONE THAT RULES")
-  (comment "OUT WASTED WORK. A band as wide as the container means no float is")
-  (comment "in the way, and then narrowing to it would lay the child out again")
-  (comment "at the width it already had and place it where it already was --")
-  (comment "so a mutation removing that test stays GREEN and the test is kept")
-  (comment "as an early exit rather than as a rule. A child with a DEFINITE")
-  (comment "width cannot narrow at all -- an author sized it, and §9.5's")
-  (comment "answer for a box that does not fit beside a float is to move it")
-  (comment "down. And a band narrower than the child's min-content width is a")
-  (comment "band the child cannot use: narrowing into it would overflow, so")
-  (comment "moving down is right there too, which is the clamp that makes")
-  (comment "this terminate rather than squeezing a box to nothing.")
-  (if (>= band avail)
-    (return 0))
-  (if (== (sz-is-auto (bm-used-inline model kid avail)) 0)
-    (return 0))
-  (if (< band (bl-in-at intr kid (bl-in-min)))
-    (return 0))
-  (return 1))
+(defn ^I32 bl-bfc-fills [^Cells model ^I32 kid ^I32 avail]
+  (comment "Whether this BFC child NARROWS to the band beside a float (D697):")
+  (comment "an AUTO inline size, which fills what it is offered. A child with")
+  (comment "a DEFINITE width -- a length or a percentage of the container")
+  (comment "(D877) -- cannot: an author sized it, and §9.5's answer for a box")
+  (comment "that does not fit beside a float is to move it down.")
+  (return (sz-is-auto (bm-used-inline model kid avail))))
+
+(defn ^I32 bl-bfc-need [^Cells model ^Cells frags ^I32 kid ^I32 f ^I32 fills]
+  (comment "D1439: how wide a band this BFC child needs. A SIZED one, its")
+  (comment "border box alone: §9.5 keeps the BORDER box off the floats, and its")
+  (comment "margins may lie over them as an ordinary block's do (WPT")
+  (comment "contain-layout-formatting-context-float-001: a `margin: 10px` box")
+  (comment "beside a 10px float sits flush against it, not 10px past it). One")
+  (comment "that FILLS its band (D697) has its margins inside the band, so it")
+  (comment "needs them too, an `auto` one nought.")
+  (if (== fills 0)
+    (return (fr-at frags f (ff-inline-size))))
+  (return (lu-add (lu-add (bl-margin (bm-at model kid (bm-margin-inline-start)))
+                          (fr-at frags f (ff-inline-size)))
+                  (bl-margin (bm-at model kid (bm-margin-inline-end))))))
+
+(defn ^I32 bl-bfc-offset [^Cells model ^Cells frags ^I32 kid ^I32 f ^I32 bs
+                          ^I32 bw ^I32 avail ^I32 flip ^I32 fills ^I32 normal]
+  (comment "D1439: where a BFC child placed in the band [bs, bs + bw) starts,")
+  (comment "from its parent's content box. A SIZED child stays where 10.3.3 put")
+  (comment "it in the container (`normal`) unless that puts its border box over")
+  (comment "a float, and is then moved just clear of it: §9.5 says only that the")
+  (comment "border box must not overlap, so a `margin-left: auto` box meets an")
+  (comment "end float and a negative margin cannot pull it over a start one. A")
+  (comment "child that FILLS the band (D697's narrowing) has its margins solved")
+  (comment "against the band, as before. The margins are taken as")
+  (comment "`bl-placed-offset`'s orthogonal branch takes them, from the")
+  (comment "fragment's own width; a FLIPPED child (`bl-flip`) has its own end")
+  (comment "margin on the parent's start side.")
+  (let [^I32 wide (fr-at frags f (ff-inline-size))
+        ^:mut ^I32 ps (bm-at model kid (bm-margin-inline-start))
+        ^:mut ^I32 pe (bm-at model kid (bm-margin-inline-end))
+        ^:mut ^I32 off (- normal bs)]
+    (if (== fills 1)
+      (do (if (== flip 1)
+            (do (set ps (bm-at model kid (bm-margin-inline-end)))
+                (set pe (bm-at model kid (bm-margin-inline-start)))))
+          (let [^I32 free (lu-sub (lu-sub (lu-sub bw wide) (bl-margin ps)) (bl-margin pe))]
+            (set off (bl-margin ps))
+            (if (> free 0)
+              (if (== (sz-is-auto ps) 1)
+                (if (== (sz-is-auto pe) 1)
+                  (set off (quot free 2))
+                  (set off free)))))))
+    (if (< (+ bs bw) avail)
+      (if (> (+ off wide) bw)
+        (set off (- bw wide))))
+    (if (> bs 0)
+      (if (< off 0)
+        (set off 0)))
+    (return (+ bs off))))
 
 (defn ^I32 bl-defer [^Cells struts ^I32 inner ^I32 room ^I32 content
                      ^I32 escaping ^I32 cleared ^I32 kstart ^I32 ksize
@@ -4144,6 +4175,12 @@
           ^:mut ^I32 i 0]
       (if (== (sz-is-auto own) 1)
         (set own (ca-none)))
+      (comment "D1439: A SIZE-CONTAINED row's automatic cross size is an empty")
+      (comment "box's (css-contain-2 3.1; `ar-size-contained`, a `size` container")
+      (comment "too), its min and max cross sizes still applying.")
+      (if (== (ar-size-contained model box) 1)
+        (if (== own (ca-none))
+          (set own (bl-flex-auto-main model box 0))))
       (comment "CD11, 9.8: a row laid out again as a flexed or stretched item")
       (comment "(`bl-flex-relay`) has that DEFINITE height, as one of its own.")
       (if (!= forced (lu-none))
@@ -5572,6 +5609,12 @@
       (if (!= forced (lu-none))
         (do (set definite 1)
             (set content forced)))
+      (comment "D1439: and a SIZE-CONTAINED one's automatic main size is an")
+      (comment "empty box's (css-contain-2 3.1).")
+      (if (== definite 0)
+        (if (== (ar-size-contained model box) 1)
+          (do (set definite 1)
+              (set content (bl-flex-auto-main model box 0)))))
       (comment "D1349: A WRAPPING COLUMN WITH A HEIGHT NO PAGE HOLDS BREAKS")
       (comment "INTO STACKS OF LINES (css-flexbox-1 10.1, multi-line column):")
       (comment "its lines are collected against the room left rather than its")
@@ -7307,7 +7350,11 @@
         (if (== out (fr-complete))
           (if (or (== (af-at facts box (af-height-auto)) 1)
                   (== (sz-is-auto (bm-at model box (bm-block-size))) 1))
-            (set content (bl-flex-auto-main model box content)))))
+            (do (comment "D1439: an empty box's when SIZE-CONTAINED (css-contain-2")
+                (comment "3.1); the rows are still sized by the items and overflow.")
+                (if (== (ar-size-contained model box) 1)
+                  (set content 0))
+                (set content (bl-flex-auto-main model box content))))))
       (let [^I32 span (bl-flush links kidbuf ibase frags facts box isize)
             ^I32 ebe (bl-edge-end model brk box out)
             ^I32 frag (bl-fragment model facts frags box isize (+ ebs (+ content ebe)) mode span
@@ -10159,7 +10206,8 @@
                           ^:mut ^I32 koff (+ (lu-clamp (bm-at model box
                                                               (bm-edges-inline-start)))
                                              (bl-placed-offset model frags kid kidfrag
-                                                               inner-avail (bl-flip facts box kid)))]
+                                                               inner-avail (bl-flip facts box kid)))
+                          ^:mut ^I32 kavail inner-avail]
                       ;; CLEARANCE FIRST, because it decides whether the
                       ;; child's margins collapse with what is above at
                       ;; all. 9.5.2: a box with `clear` is moved down past
@@ -10212,13 +10260,16 @@
                                     (set kidclear 1))))))
                       ;; AND A BOX THAT ESTABLISHES A BFC MUST NOT OVERLAP A
                       ;; FLOAT, which is §9.5's own sentence and the same
-                      ;; decision in a different cause: `its border box must
-                      ;; not overlap the margin box of any floats [...] if
-                      ;; necessary, implementations should clear the said
-                      ;; element by placing it below any preceding floats`.
-                      ;; `fl-fit` answers where, and D528 built it without
-                      ;; this caller because the box model had no width to ask
-                      ;; with -- which D694 fixed.
+                      ;; decision in a different cause: `The border box of a
+                      ;; table, a block-level replaced element, or an element
+                      ;; in the normal flow that establishes a new block
+                      ;; formatting context [...] must not overlap the margin
+                      ;; box of any floats in the same block formatting
+                      ;; context as the element itself. If necessary,
+                      ;; implementations should clear the said element by
+                      ;; placing it below any preceding floats, but may place
+                      ;; it adjacent to such floats if there is sufficient
+                      ;; space.`
                       ;;
                       ;; THE SAME MECHANICS AS CLEARANCE AND NOT THE SAME
                       ;; RULE: the margins still collapse -- 8.3.1 says a box
@@ -10229,22 +10280,27 @@
                       ;; is lower. Marking it as placed is what stops the
                       ;; margin being added a second time below the float.
                       ;;
-                      ;; AND IT NARROWS FIRST AND MOVES SECOND (D697). An
-                      ;; auto-width BFC box beside a float takes the BAND, and
-                      ;; only a box that cannot use the band -- one an author
-                      ;; sized, or one whose min-content width is wider than
-                      ;; the band -- goes below it. Moving down was the whole
-                      ;; answer at D695 because deciding needs a min-content
-                      ;; width and nothing computed one; `nome.intrinsic` does
-                      ;; (D696) and its answers arrive in `intr`.
-                      ;; AND IT NARROWS BEFORE IT MOVES (D697), which is the
-                      ;; other half of §9.5 and the half a browser does: a box
-                      ;; with an AUTO width beside a float takes the band
-                      ;; rather than the container, and only a box that cannot
-                      ;; use the band -- one an author sized, or one whose
-                      ;; min-content width is wider than the band -- moves
-                      ;; below. The order matters because both are answers to
-                      ;; the same question and only one can be taken.
+                      ;; D1439: ONE SEARCH DOWN THE FLOAT BOTTOMS, BESIDE AND
+                      ;; THEN BELOW. At each candidate offset the band is the
+                      ;; one over the box's WHOLE border box, not its first
+                      ;; line (a box level with a short float may reach a
+                      ;; wider one below it, which its border box must not
+                      ;; overlap either). An AUTO-width box (D697) is laid out
+                      ;; again at that band, which may make it taller and the
+                      ;; band narrower, until the two agree -- unless the band
+                      ;; is narrower than its min-content width, when it moves
+                      ;; on. A box an author SIZED moves on until its margin box
+                      ;; fits (before D1439 it stayed where it was, overlapping
+                      ;; the float, whenever its width fitted the container).
+                      ;; Either way it is placed IN the band: its margins are
+                      ;; solved against the band (as D697's narrowed box's
+                      ;; were), so `margin-left: auto` puts it against an end
+                      ;; float and not under it, and its border box is kept
+                      ;; out of a float a negative margin would pull it into.
+                      ;; The width it is laid out at is `kavail`, which every
+                      ;; later pass (the cut, the room) keeps: a narrowed box
+                      ;; that broke across a page took the container's width
+                      ;; again for its first fragment before D1439.
                       (if (== (af-at facts kid (af-bfc)) 1)
                         (let [^:mut ^I32 want content]
                           (if (== cleared 0)
@@ -10254,62 +10310,87 @@
                                            (st-collapse
                                              (st-value struts inner)
                                              kstart)))))
-                          (let [^I32 band (fl-band-width flts want (+ want 1)
-                                                         inner-avail)]
-                            (if (== (bl-narrows model intr kid inner-avail
-                                                band) 1)
-                              ;; THE NARROWED CHILD IS LAID OUT AGAIN, which
-                              ;; is the second pass D684 found and D690 used:
-                              ;; the four arenas go back to where they were
-                              ;; and the walk runs once more with the band as
-                              ;; the available size. Its inline offset is the
-                              ;; band's start plus whatever §10.3.3 makes of
-                              ;; its margins INSIDE the band -- a centred box
-                              ;; beside a float is centred in what is left,
-                              ;; not in the container.
-                              (do (cells-drop frags fmark)
-                                  (cells-drop results rmark)
-                                  (cells-drop links lmark)
-                                  (cells-drop kidbuf bmark)
-                                  (cells-drop flts qmark)
-                                  (set kidfrag
-                                       (bl-kid frags links results struts
-                                               kidbuf boxes kids facts
-                                               cands model flts brk lines
-                                               tokens intr heights kid band
-                                               (lu-none) -1 kind mode dir
-                                               qin qtop))
-                                  (set kstart (bl-after-break
-                                                (br-at results kidfrag
-                                                       (br-margin-start))
-                                                resumed attached
-                                                entry-forced))
-                                  (set kend (br-at results kidfrag
-                                                   (br-margin-end)))
-                                  (set kthrough (br-at results kidfrag
-                                                       (br-through)))
-                                  (set ksize (fr-at frags kidfrag
-                                                    (ff-block-size)))
+                          (if (> (fl-n flts) 0)
+                            (let [^I32 bffills (bl-bfc-fills model kid inner-avail)
+                                  ^I32 bffloor (bl-in-at intr kid (bl-in-min))
+                                  ^:mut ^I32 bfat want
+                                  ^:mut ^I32 bfgo 1
+                                  ^:mut ^I32 bftries 0
+                                  ^:mut ^I32 bfs 0
+                                  ^:mut ^I32 bfw inner-avail]
+                              (while (== bfgo 1)
+                                (let [^I32 bfreach (+ bfat (lu-max ksize 1))
+                                      ^I32 bfneed (bl-bfc-need model frags kid kidfrag bffills)
+                                      ^:mut ^I32 bfstep 0]
+                                  (comment "`step`: 0 take it here, 1 lay it out")
+                                  (comment "again at the band, 2 move on.")
+                                  (set bfs (fl-band-start flts bfat bfreach))
+                                  (set bfw (fl-band-width flts bfat bfreach inner-avail))
+                                  (if (== bffills 1)
+                                    (if (!= bfw kavail)
+                                      (set bfstep 1)))
+                                  (if (< bfw inner-avail)
+                                    (do (if (== bfstep 0)
+                                          (if (> bfneed bfw)
+                                            (set bfstep 2)))
+                                        (if (== bffills 1)
+                                          (if (< bfw bffloor)
+                                            (set bfstep 2)))))
+                                  (if (== bfstep 1)
+                                    (if (>= bftries 8)
+                                      (do (set bfstep 2)
+                                          (if (>= bfw bfneed)
+                                            (set bfstep 0)))))
+                                  (if (== bfstep 0)
+                                    (set bfgo 0))
+                                  (if (== bfstep 1)
+                                    (do (cells-drop frags fmark)
+                                        (cells-drop results rmark)
+                                        (cells-drop links lmark)
+                                        (cells-drop kidbuf bmark)
+                                        (cells-drop flts qmark)
+                                        (set kavail bfw)
+                                        (set bftries (+ bftries 1))
+                                        (set kidfrag
+                                             (bl-kid frags links results struts
+                                                     kidbuf boxes kids facts
+                                                     cands model flts brk lines
+                                                     tokens intr heights kid kavail
+                                                     (lu-none) (bl-cap-upto kcap)
+                                                     kind mode dir qin qtop))
+                                        (set kstart (bl-after-break
+                                                      (br-at results kidfrag
+                                                             (br-margin-start))
+                                                      resumed attached
+                                                      entry-forced))
+                                        (set kend (br-at results kidfrag
+                                                         (br-margin-end)))
+                                        (set kthrough (br-at results kidfrag
+                                                             (br-through)))
+                                        (set ksize (fr-at frags kidfrag
+                                                          (ff-block-size)))))
+                                  (if (== bfstep 2)
+                                    (let [^I32 bfnext (fl-next-bottom flts bfat)]
+                                      (set bftries 0)
+                                      (if (< bfnext 0)
+                                        (set bfgo 0)
+                                        (set bfat bfnext))))))
+                              (if (> bfat want)
+                                (do (set content bfat)
+                                    (set escaping 0)
+                                    (st-reset struts inner)
+                                    (set cleared 1)))
+                              (if (or (or (> bfs 0) (< bfw inner-avail))
+                                      (!= kavail inner-avail))
+                                (let [^I32 bfedge (lu-clamp (bm-at model box
+                                                                   (bm-edges-inline-start)))
+                                      ^I32 bfnormal (- koff bfedge)
+                                      ^I32 bfflip (bl-flip facts box kid)]
                                   (set koff
-                                       (+ (lu-clamp (bm-at model box
-                                                           (bm-edges-inline-start)))
-                                          (+ (fl-band-start flts want (+ want 1))
-                                             (bl-inline-offset model kid band
-                                                               (bl-flip facts box kid))))))
-                              (let [^I32 wide (fr-at frags kidfrag
-                                                     (ff-inline-size))]
-                                ;; `under` and not `below`: the box's own
-                                ;; escaping bottom margin is bound as `below`
-                                ;; further down this function, and kin's `let`
-                                ;; does not open a block, so C# refuses the
-                                ;; second one (CS0136).
-                                (let [^I32 under (fl-fit flts want wide
-                                                         inner-avail)]
-                                  (if (> under want)
-                                    (do (set content under)
-                                        (set escaping 0)
-                                        (st-reset struts inner)
-                                        (set cleared 1)))))))))
+                                       (+ bfedge
+                                          (bl-bfc-offset model frags kid kidfrag
+                                                         bfs bfw inner-avail
+                                                         bfflip bffills bfnormal)))))))))
                       ;; The child's escaping top margin joins whichever
                       ;; strut is live: the OUTER one while the run of
                       ;; margins is still escaping past this box's own top
@@ -10373,7 +10454,7 @@
                                        (bl-kid frags links results struts
                                                kidbuf boxes kids facts cands
                                                model flts brk lines tokens
-                                               intr heights kid inner-avail
+                                               intr heights kid kavail
                                                (lu-none) (bl-cap-upto kcap)
                                                kind mode dir qin qtop))
                                   (set kstart (bl-after-break
@@ -10404,7 +10485,7 @@
                                      (bl-kid frags links results struts
                                              kidbuf boxes kids facts cands
                                              model flts brk lines tokens
-                                             intr heights kid inner-avail
+                                             intr heights kid kavail
                                              (lu-none) -1 kind mode dir qin
                                              qtop))
                                 (set kstart (bl-after-break
@@ -10485,7 +10566,7 @@
                                      (bl-kid frags links results struts
                                              kidbuf boxes kids facts cands
                                              model flts brk lines tokens
-                                             intr heights kid inner-avail
+                                             intr heights kid kavail
                                              left -1 kind mode dir qin qtop))
                                 (set kstart (bl-after-break
                                               (br-at results kidfrag

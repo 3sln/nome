@@ -23,7 +23,7 @@
 (ns nome.textpass
   (:require [nome.formlayout :refer [fl-text-control fl-center fl-text-inset fl-date-spacing]]
             [nome.formvalue :refer [fc-option-labels]]
-            [nome.aspectratio :refer [ar-content-min ar-record-content]]
+            [nome.aspectratio :refer [ar-content-min ar-record-content ar-size-contained]]
             [nome.shadowvalue :refer [sv-text-enabled]]
             [nome.filtervalue :refer [fv-enabled]]
             [nome.cssshape :refer [cs-shape]]
@@ -73,7 +73,7 @@
                                   kwt-decoration-line kwt-decoration-style
                                   kwt-link-attr]]
             [nome.paintfill :refer [pf-colour pf-space pf-hidden pf-has-vector]]
-            [nome.layoutfill :refer [lo-mode lo-dir]]
+            [nome.layoutfill :refer [lo-mode lo-dir lo-rel-shift]]
             [nome.textfaces :refer [tf-box-parents tf-ancestor-el tf-face-set tf-face-sizes
                                     tf-note-missing tf-last-resort tf-ignorable
                                     tf-face-of tf-covers tf-covers-memo
@@ -1810,6 +1810,27 @@
         (set q (+ q 1))))
     (return n)))
 
+(defn ^I32 tp-inline-rel [^Cells nodes ^Blob t ^Cells rows ^Cells lens ^I32 tel
+                          ^I32 el ^I32 axis]
+  (comment "D1439: how far CSS 2.1 9.4.3 moves text node `tel`'s glyphs on one")
+  (comment "physical axis: the relative offsets of every element between it and")
+  (comment "`el`, the element whose box holds the lines (`lo-rel-shift`). `the")
+  (comment "box is offset [...] relative to the position it would have had in")
+  (comment "the normal flow`, its descendants with it, and nothing else moves --")
+  (comment "so the line was laid out as before and only the runs shift. An")
+  (comment "inline has no placement for `rd-place-shift` to move; before D1439")
+  (comment "its offsets were read and dropped. An atomic inline is a placement")
+  (comment "and moves there, through the same ancestors.")
+  (let [^:mut ^I32 at (node-at nodes tel (nf-parent)) ^:mut ^I32 sum 0 ^:mut ^I32 hops 0]
+    (while (and (>= at 0) (and (!= at el) (< hops 4096)))
+      (do (if (== (node-at nodes at (nf-kind)) (nk-element))
+            (let [^I32 flip (ut-rtl t rows at)]
+              (set sum (+ sum (lo-rel-shift t rows lens at axis flip)))))
+          (set at (node-at nodes at (nf-parent)))
+          (set hops (+ hops 1))))
+    (if (< at 0) (return 0))
+    (return sum)))
+
 (defn ^:pub ^I32 tp-para-runs [^Cells boxes ^Cells nodes ^Cells attrs
                                ^Cells text ^Blob t ^Cells rows ^Cells sizes
                                ^Cells lens ^Blobs faces ^Cells memo
@@ -2021,9 +2042,15 @@
                           ^I32 at (cells-len runs)
                           ^I32 link (tp-link-of nodes attrs text tel el)
                           ^I32 erow (tp-emph-row emph tb)
+                          ^:mut ^I32 tdx 0 ^:mut ^I32 tdy 0
                           ^:mut ^I32 ecolour colour
                           ^:mut ^I32 bmeta meta-mode
                           ^:mut ^I32 i 0]
+                      (comment "D1439: a relatively positioned inline's glyphs move")
+                      (comment "(horizontal lines; a vertical one's frame is turned).")
+                      (if (and (>= pe 0) (== (ut-writing-mode t rows el) (wm-horizontal-tb)))
+                        (do (set tdx (tp-inline-rel nodes t rows lens tel el 0))
+                            (set tdy (tp-inline-rel nodes t rows lens tel el 1))))
                       (if (>= pe 0)
                         (let [^I32 pv (ul-font-size sizes pe root)]
                           (if (== (pf-colour t rows toks prog ops stack ctx
@@ -2062,13 +2089,13 @@
                               (cells-push runs 0)
                               (let [^I32 band-s (cells-at bstart i)
                                     ^I32 band-a (cells-at bavail i)
-                                    ^I32 lx (+ (+ x0 band-s)
+                                    ^I32 lx (+ (+ (+ x0 band-s) tdx)
                                                (pa-line-offset cps buf out i align
                                                                rtl band-a
                                                                indent))
                                     ^I32 top (cells-at ltop i)
                                     ^I32 bl (tp-line-baseline lbase lbat lbw lbv i tb)
-                                    ^:mut ^I32 ly (+ (+ (+ y0 top) bl)
+                                    ^:mut ^I32 ly (+ (+ (+ (+ y0 top) bl) tdy)
                                                      (cells-at cum i))
                                     ^I32 stretch (pa-line-stretch cps buf out i
                                                                   align band-a
@@ -3024,11 +3051,17 @@
           (cells-set model (+ (* b (bm-stride)) (bm-block-size)) total)))
       (if (or (== (bm-at model b (bm-block-size)) (sz-auto))
               (== (cells-at auto b) 1))
-        (let [^I32 pending (tp-pending-block-edges model b)]
+        (let [^I32 pending (tp-pending-block-edges model b)
+              ^:mut ^I32 held total]
+          (comment "D1439: A SIZE-CONTAINED paragraph box is sized as if empty")
+          (comment "(css-contain-2 3.1; a `size` container's B24 bit too, which")
+          (comment "only `bl-block-size-raw` read, so a box holding text kept its")
+          (comment "lines' height).")
+          (if (== (ar-size-contained model b) 1) (set held 0))
           (cells-set auto b 1)
           (bm-set-content-block model b)
           (cells-set model (+ (* b (bm-stride)) (bm-block-size))
-                     (+ total pending)))))
+                     (+ held pending)))))
     (if (or (> traced 0) (and (> (cells-len rects) 0) (== (cells-at rects 0) (ir-image-marker))))
       (let [^I32 irx (bm-at model b (bm-edges-inline-start))
             ^I32 iry (bm-at model b (bm-edges-block-start))

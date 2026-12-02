@@ -206,6 +206,30 @@ public static class Stacking {
         }
         return bits;
     }
+    public static int SkSizeContained(nome.Port.Cells boxes, byte[] t, nome.Port.Cells rows, int b) {
+        // D1439: box `b`'s SIZE CONTAINMENT from `contain` itself (or a size
+        // container, which `sk-contain` already maps): 2 for `size` (and
+        // `strict`), both axes; 1 for `inline-size`; else nought. css-contain-2
+        // 3.1: it `has no effect` without a principal box, on a box whose
+        // inner display type is `table`, on an internal table or ruby box and
+        // on a non-atomic inline (`sk-box-contain`'s `sk-applies`). A table's
+        // own box is not exempted here because nothing reads the answer for
+        // it: table layout sizes the grid from its columns, not from the
+        // intrinsic arena or the block-size bit (an engine row says so).
+        // An anonymous box answers nothing: the one that would is a table's
+        // wrapper, which `sk-box-contain` reads as the table.
+        if (Boxtree.BxAt(boxes, b, Boxtree.BfEl()) < 0) {
+            return 0;
+        }
+        int bits = SkBoxContain(boxes, t, rows, b);
+        if ((bits & SkSize()) != 0) {
+            return 2;
+        }
+        if ((bits & SkInlineSize()) != 0) {
+            return 1;
+        }
+        return 0;
+    }
     public static int SkWcContext() {
         return 1;
     }

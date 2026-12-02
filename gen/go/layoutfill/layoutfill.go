@@ -429,6 +429,26 @@ func loInset(t []byte, rows *port.Cells, lens *port.Cells, el int32, px int32) i
 	return usedlen.UlSize(t, rows, lens, el, usedlen.UlTop()+px)
 }
 
+func LoRelShift(t []byte, rows *port.Cells, lens *port.Cells, el int32, axis int32, flip int32) int32 {
+	// D1439: `el`'s CSS 2.1 9.4.3 offset on one PHYSICAL axis (0 x, 1 y)
+	// when it is `position: relative`, else nought -- what
+	// `lo-positioned-rows` writes into `rel` for a box with a placement,
+	// asked here for an INLINE box, which has none: the text pass moves
+	// the glyphs it owns instead. `flip` is a right-to-left element's
+	// horizontal axis. A percentage reads as `auto`: an inline's is of
+	// its containing block, which the text pass does not know.
+	if el < 0 {
+		return 0
+	}
+	if usedtext.UtWord(t, rows, el, usedtext.UsPosition(), kwtable.KwtPositioned()) != 0 {
+		return 0
+	}
+	if axis == 0 {
+		return round.RdRelOffset(loInset(t, rows, lens, el, wm.PxLeft()), loInset(t, rows, lens, el, wm.PxRight()), flip)
+	}
+	return round.RdRelOffset(loInset(t, rows, lens, el, wm.PxTop()), loInset(t, rows, lens, el, wm.PxBottom()), 0)
+}
+
 func loOutRow(t []byte, rows *port.Cells, lens *port.Cells, wmd *port.Cells, b int32, el int32, into *port.Cells) int32 {
 	// One out-of-flow box's row: the box, its four insets in the
 	// inline-start, inline-end, block-start, block-end order of its
@@ -870,7 +890,11 @@ func loFactsRow(boxes *port.Cells, nodes *port.Cells, source *port.Cells, presen
 	// B24: A `size` QUERY CONTAINER IS SIZE-CONTAINED in its block
 	// axis too (css-contain-3 3.1): its automatic block size is an
 	// empty box's, so a block-size query cannot move what it read.
-	if usedtext.UtContainerType(t, rows, el) == 2 {
+	// D1439: AND `contain: size` (or `strict`) ITSELF, css-contain-2 3.1:
+	// `the intrinsic sizes of the size containment box are determined
+	// as if the element had no content` (`nome.stacking` says where it
+	// applies; `contain-intrinsic-size` is not read, so `none`).
+	if (usedtext.UtContainerType(t, rows, el) == 2) || (stacking.SkSizeContained(boxes, t, rows, b) == 2) {
 		aspectratio.ArSetSizeContained(model, row)
 	}
 	// B24: `visibility: collapse` (a flex item's strut, css-flexbox-1 4.4).
@@ -1334,6 +1358,30 @@ func loCellPctBlocks(t []byte, rows *port.Cells, imgs *port.Cells, boxes *port.C
 	return 0
 }
 
+func loTableWrapper(boxes *port.Cells, kids *port.Cells, b int32) int32 {
+	// D1439: 1 when anonymous box `b` is a TABLE WRAPPER -- a `flow-root`
+	// with the table box among its children (`nome.boxtree`). css-tables-3
+	// 2.2.1: `the table wrapper box establishes a block formatting
+	// context`, and CSS 2.1 9.5 names `the border box of a table` among
+	// the boxes that must not overlap a float; until D1439 the wrapper was
+	// an ordinary anonymous block, so a table beside a float that fitted
+	// went below it instead (the table box inside it saw the band, the
+	// wrapper the container).
+	if boxtree.BxAt(boxes, b, boxtree.BfInner()) != display.ItFlowRoot() {
+		return 0
+	}
+	var n int32 = boxtree.BxAt(boxes, b, boxtree.BfCount())
+	var k int32 = 0
+	for k < n {
+		var kid int32 = boxtree.BxKid(boxes, kids, b, k)
+		if boxtree.BxAt(boxes, kid, boxtree.BfInner()) == display.ItTable() {
+			return 1
+		}
+		k += 1
+	}
+	return 0
+}
+
 func LoLayoutFacts(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, source *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, imgs *port.Cells, wmd *port.Cells, names *port.Cells, text *port.Cells, toks *port.Cells, rootBox int32, root int32, facts *port.Cells, model *port.Cells) int32 {
 	kidsV := kids.V
 	// `nome.adjoin`'s facts and `nome.blocklayout`'s box model, one
@@ -1401,7 +1449,7 @@ func LoLayoutFacts(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, sourc
 		}
 		if el < 0 {
 			blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, sizing.SzAuto(), sizing.SzAuto())
-			adjoin.AfPush(facts, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, isroot, 0)
+			adjoin.AfPush(facts, 1, 1, loTableWrapper(boxes, kids, b), 0, 0, 1, 0, 1, 0, 0, isroot, 0)
 			var up int32 = port.CellsAt(parents, b)
 			if up >= 0 {
 				if boxtree.BxAt(boxes, up, boxtree.BfInner()) >= display.ItFlex() {

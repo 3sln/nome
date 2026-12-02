@@ -1864,6 +1864,32 @@ public static class Textpass {
         }
         return n;
     }
+    internal static int TpInlineRel(nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, int tel, int el, int axis) {
+        // D1439: how far CSS 2.1 9.4.3 moves text node `tel`'s glyphs on one
+        // physical axis: the relative offsets of every element between it and
+        // `el`, the element whose box holds the lines (`lo-rel-shift`). `the
+        // box is offset [...] relative to the position it would have had in
+        // the normal flow`, its descendants with it, and nothing else moves --
+        // so the line was laid out as before and only the runs shift. An
+        // inline has no placement for `rd-place-shift` to move; before D1439
+        // its offsets were read and dropped. An atomic inline is a placement
+        // and moves there, through the same ancestors.
+        int at = Dom.NodeAt(nodes, tel, Dom.NfParent());
+        int sum = 0;
+        int hops = 0;
+        while ((at >= 0) && ((at != el) && (hops < 4096))) {
+            if (Dom.NodeAt(nodes, at, Dom.NfKind()) == Dom.NkElement()) {
+                int flip = Usedtext.UtRtl(t, rows, at);
+                sum += Layoutfill.LoRelShift(t, rows, lens, at, axis, flip);
+            }
+            at = Dom.NodeAt(nodes, at, Dom.NfParent());
+            hops += 1;
+        }
+        if (at < 0) {
+            return 0;
+        }
+        return sum;
+    }
     public static int TpParaRuns(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, byte[][] faces, nome.Port.Cells memo, nome.Port.Cells cps, nome.Port.Cells owner, nome.Port.Cells buf, nome.Port.Cells @out, nome.Port.Cells levels, nome.Port.Cells lmetrics, nome.Port.Cells lbs, nome.Port.Cells model, int b, int el, int root, int colour, int count, nome.Port.Cells bstart, nome.Port.Cells bavail, nome.Port.Cells cum, int indent, nome.Port.Cells hflags, nome.Port.Cells hmarks, nome.Port.Cells hglyphs, nome.Port.Cells hadvances, int hglyph, int hyw, int pface, nome.Port.Cells bface, nome.Port.Cells seen, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells links, nome.Port.Cells wrote, int featureMode, int clamped, nome.Port.Cells initial, nome.Port.Cells orient, nome.Port.Cells up, nome.Port.Cells emph) {
         // THE GLYPH RUNS, ONE ROW PER TEXT BOX (D893): each row holds, per
         // line, only the glyphs whose characters that box owns, in VISUAL
@@ -2098,9 +2124,17 @@ public static class Textpass {
                     int at = nome.Port.CellsLen(runs);
                     int link = TpLinkOf(nodes, attrs, text, tel, el);
                     int erow = TpEmphRow(emph, tb);
+                    int tdx = 0;
+                    int tdy = 0;
                     int ecolour = colour;
                     int bmeta = metaMode;
                     int i = 0;
+                    // D1439: a relatively positioned inline's glyphs move
+                    // (horizontal lines; a vertical one's frame is turned).
+                    if ((pe >= 0) && (Usedtext.UtWritingMode(t, rows, el) == Wm.WmHorizontalTb())) {
+                        tdx = TpInlineRel(nodes, t, rows, lens, tel, el, 0);
+                        tdy = TpInlineRel(nodes, t, rows, lens, tel, el, 1);
+                    }
                     if (pe >= 0) {
                         int pv = Usedlen.UlFontSize(sizes, pe, root);
                         if (Paintfill.PfColour(t, rows, toks, prog, ops, stack, ctx, col, pe, Usedtext.UsColor()) == 1) {
@@ -2151,10 +2185,10 @@ public static class Textpass {
                         } else {
                             int bandS = nome.Port.CellsAt(bstart, i);
                             int bandA = nome.Port.CellsAt(bavail, i);
-                            int lx = (x0 + bandS) + Para.PaLineOffset(cps, buf, @out, i, align, rtl, bandA, indent);
+                            int lx = ((x0 + bandS) + tdx) + Para.PaLineOffset(cps, buf, @out, i, align, rtl, bandA, indent);
                             int top = nome.Port.CellsAt(ltop, i);
                             int bl = TpLineBaseline(lbase, lbat, lbw, lbv, i, tb);
-                            int ly = ((y0 + top) + bl) + nome.Port.CellsAt(cum, i);
+                            int ly = (((y0 + top) + bl) + tdy) + nome.Port.CellsAt(cum, i);
                             int stretch = Para.PaLineStretch(cps, buf, @out, i, align, bandA, indent);
                             int vfrom = nome.Port.CellsAt(vstart, i);
                             int vto = nome.Port.CellsAt(vstart, i + 1);
@@ -3271,9 +3305,17 @@ public static class Textpass {
         }
         if ((Blocklayout.BmAt(model, b, Blocklayout.BmBlockSize()) == Sizing.SzAuto()) || (nome.Port.CellsAt(auto, b) == 1)) {
             int pending = TpPendingBlockEdges(model, b);
+            int held = total;
+            // D1439: A SIZE-CONTAINED paragraph box is sized as if empty
+            // (css-contain-2 3.1; a `size` container's B24 bit too, which
+            // only `bl-block-size-raw` read, so a box holding text kept its
+            // lines' height).
+            if (Aspectratio.ArSizeContained(model, b) == 1) {
+                held = 0;
+            }
             nome.Port.CellsSet(auto, b, 1);
             Blocklayout.BmSetContentBlock(model, b);
-            nome.Port.CellsSet(model, (b * Blocklayout.BmStride()) + Blocklayout.BmBlockSize(), total + pending);
+            nome.Port.CellsSet(model, (b * Blocklayout.BmStride()) + Blocklayout.BmBlockSize(), held + pending);
         }
         if ((traced > 0) || ((nome.Port.CellsLen(rects) > 0) && (nome.Port.CellsAt(rects, 0) == Inlinerect.IrImageMarker()))) {
             int irx = Blocklayout.BmAt(model, b, Blocklayout.BmEdgesInlineStart());

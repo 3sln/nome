@@ -2742,34 +2742,73 @@ func blAgainOk(brk *port.Cells, kid int32, room int32, left int32, kind int32, f
 	return 1
 }
 
-func blNarrows(model *port.Cells, intr *port.Cells, kid int32, avail int32, band int32) int32 {
-	// Whether this BFC child NARROWS to the band beside a float rather
-	// than moving below it, which is what a browser does and what D695
-	// could not: the question needs the child's MIN-CONTENT width, and
-	// nothing computed one until `nome.intrinsic` (D696).
-	//
-	// TWO CONDITIONS THAT RULE OUT A WRONG ANSWER AND ONE THAT RULES
-	// OUT WASTED WORK. A band as wide as the container means no float is
-	// in the way, and then narrowing to it would lay the child out again
-	// at the width it already had and place it where it already was --
-	// so a mutation removing that test stays GREEN and the test is kept
-	// as an early exit rather than as a rule. A child with a DEFINITE
-	// width cannot narrow at all -- an author sized it, and §9.5's
-	// answer for a box that does not fit beside a float is to move it
-	// down. And a band narrower than the child's min-content width is a
-	// band the child cannot use: narrowing into it would overflow, so
-	// moving down is right there too, which is the clamp that makes
-	// this terminate rather than squeezing a box to nothing.
-	if band >= avail {
-		return 0
+func blBfcFills(model *port.Cells, kid int32, avail int32) int32 {
+	// Whether this BFC child NARROWS to the band beside a float (D697):
+	// an AUTO inline size, which fills what it is offered. A child with
+	// a DEFINITE width -- a length or a percentage of the container
+	// (D877) -- cannot: an author sized it, and §9.5's answer for a box
+	// that does not fit beside a float is to move it down.
+	return sizing.SzIsAuto(BmUsedInline(model, kid, avail))
+}
+
+func blBfcNeed(model *port.Cells, frags *port.Cells, kid int32, f int32, fills int32) int32 {
+	// D1439: how wide a band this BFC child needs. A SIZED one, its
+	// border box alone: §9.5 keeps the BORDER box off the floats, and its
+	// margins may lie over them as an ordinary block's do (WPT
+	// contain-layout-formatting-context-float-001: a `margin: 10px` box
+	// beside a 10px float sits flush against it, not 10px past it). One
+	// that FILLS its band (D697) has its margins inside the band, so it
+	// needs them too, an `auto` one nought.
+	if fills == 0 {
+		return fragment.FrAt(frags, f, fragment.FfInlineSize())
 	}
-	if sizing.SzIsAuto(BmUsedInline(model, kid, avail)) == 0 {
-		return 0
+	return lu.LuAdd(lu.LuAdd(BlMargin(BmAt(model, kid, BmMarginInlineStart())), fragment.FrAt(frags, f, fragment.FfInlineSize())), BlMargin(BmAt(model, kid, BmMarginInlineEnd())))
+}
+
+func blBfcOffset(model *port.Cells, frags *port.Cells, kid int32, f int32, bs int32, bw int32, avail int32, flip int32, fills int32, normal int32) int32 {
+	// D1439: where a BFC child placed in the band [bs, bs + bw) starts,
+	// from its parent's content box. A SIZED child stays where 10.3.3 put
+	// it in the container (`normal`) unless that puts its border box over
+	// a float, and is then moved just clear of it: §9.5 says only that the
+	// border box must not overlap, so a `margin-left: auto` box meets an
+	// end float and a negative margin cannot pull it over a start one. A
+	// child that FILLS the band (D697's narrowing) has its margins solved
+	// against the band, as before. The margins are taken as
+	// `bl-placed-offset`'s orthogonal branch takes them, from the
+	// fragment's own width; a FLIPPED child (`bl-flip`) has its own end
+	// margin on the parent's start side.
+	var wide int32 = fragment.FrAt(frags, f, fragment.FfInlineSize())
+	var ps int32 = BmAt(model, kid, BmMarginInlineStart())
+	var pe int32 = BmAt(model, kid, BmMarginInlineEnd())
+	var off int32 = normal - bs
+	if fills == 1 {
+		if flip == 1 {
+			ps = BmAt(model, kid, BmMarginInlineEnd())
+			pe = BmAt(model, kid, BmMarginInlineStart())
+		}
+		var free int32 = lu.LuSub(lu.LuSub(lu.LuSub(bw, wide), BlMargin(ps)), BlMargin(pe))
+		off = BlMargin(ps)
+		if free > 0 {
+			if sizing.SzIsAuto(ps) == 1 {
+				if sizing.SzIsAuto(pe) == 1 {
+					off = free / 2
+				} else {
+					off = free
+				}
+			}
+		}
 	}
-	if band < BlInAt(intr, kid, BlInMin()) {
-		return 0
+	if (bs + bw) < avail {
+		if (off + wide) > bw {
+			off = bw - wide
+		}
 	}
-	return 1
+	if bs > 0 {
+		if off < 0 {
+			off = 0
+		}
+	}
+	return bs + off
 }
 
 func blDefer(struts *port.Cells, inner int32, room int32, content int32, escaping int32, cleared int32, kstart int32, ksize int32, attached int32) int32 {
@@ -4187,6 +4226,14 @@ func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 	var i int32 = 0
 	if sizing.SzIsAuto(own) == 1 {
 		own = flexcross.CaNone()
+	}
+	// D1439: A SIZE-CONTAINED row's automatic cross size is an empty
+	// box's (css-contain-2 3.1; `ar-size-contained`, a `size` container
+	// too), its min and max cross sizes still applying.
+	if aspectratio.ArSizeContained(model, box) == 1 {
+		if own == flexcross.CaNone() {
+			own = blFlexAutoMain(model, box, 0)
+		}
 	}
 	// CD11, 9.8: a row laid out again as a flexed or stretched item
 	// (`bl-flex-relay`) has that DEFINITE height, as one of its own.
@@ -5669,6 +5716,14 @@ func blFlexColRun(frags *port.Cells, links *port.Cells, results *port.Cells, str
 	if forced != lu.LuNone() {
 		definite = 1
 		content = forced
+	}
+	// D1439: and a SIZE-CONTAINED one's automatic main size is an
+	// empty box's (css-contain-2 3.1).
+	if definite == 0 {
+		if aspectratio.ArSizeContained(model, box) == 1 {
+			definite = 1
+			content = blFlexAutoMain(model, box, 0)
+		}
 	}
 	// D1349: A WRAPPING COLUMN WITH A HEIGHT NO PAGE HOLDS BREAKS
 	// INTO STACKS OF LINES (css-flexbox-1 10.1, multi-line column):
@@ -7533,6 +7588,11 @@ func blGridRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 	if r0 == 0 {
 		if out == fragment.FrComplete() {
 			if (adjoin.AfAt(facts, box, adjoin.AfHeightAuto()) == 1) || (sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 1) {
+				// D1439: an empty box's when SIZE-CONTAINED (css-contain-2
+				// 3.1); the rows are still sized by the items and overflow.
+				if aspectratio.ArSizeContained(model, box) == 1 {
+					content = 0
+				}
 				content = blFlexAutoMain(model, box, content)
 			}
 		}
@@ -10536,6 +10596,7 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 					var kthrough int32 = BrAt(results, kidfrag, BrThrough())
 					var ksize int32 = fragment.FrAt(frags, kidfrag, fragment.FfBlockSize())
 					var koff int32 = lu.LuClamp(BmAt(model, box, BmEdgesInlineStart())) + blPlacedOffset(model, frags, kid, kidfrag, innerAvail, BlFlip(facts, box, kid))
+					var kavail int32 = innerAvail
 					var cw int32 = adjoin.AfAt(facts, kid, adjoin.AfClear())
 					var cleared int32 = 0
 					var hasclear int32 = 0
@@ -10561,27 +10622,85 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 								want = lu.LuAdd(content, strut.StCollapse(strut.StValue(struts, inner), kstart))
 							}
 						}
-						var band int32 = floats.FlBandWidth(flts, want, want+1, innerAvail)
-						if blNarrows(model, intr, kid, innerAvail, band) == 1 {
-							port.CellsDrop(frags, fmark)
-							port.CellsDrop(results, rmark)
-							port.CellsDrop(links, lmark)
-							port.CellsDrop(kidbuf, bmark)
-							port.CellsDrop(flts, qmark)
-							kidfrag = blKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, band, lu.LuNone(), -1, kind, mode, dir, qin, qtop)
-							kstart = BlAfterBreak(BrAt(results, kidfrag, BrMarginStart()), resumed, attached, entryForced)
-							kend = BrAt(results, kidfrag, BrMarginEnd())
-							kthrough = BrAt(results, kidfrag, BrThrough())
-							ksize = fragment.FrAt(frags, kidfrag, fragment.FfBlockSize())
-							koff = lu.LuClamp(BmAt(model, box, BmEdgesInlineStart())) + (floats.FlBandStart(flts, want, want+1) + BlInlineOffset(model, kid, band, BlFlip(facts, box, kid)))
-						} else {
-							var wide int32 = fragment.FrAt(frags, kidfrag, fragment.FfInlineSize())
-							var under int32 = floats.FlFit(flts, want, wide, innerAvail)
-							if under > want {
-								content = under
+						if floats.FlN(flts) > 0 {
+							var bffills int32 = blBfcFills(model, kid, innerAvail)
+							var bffloor int32 = BlInAt(intr, kid, BlInMin())
+							var bfat int32 = want
+							var bfgo int32 = 1
+							var bftries int32 = 0
+							var bfs int32 = 0
+							var bfw int32 = innerAvail
+							for bfgo == 1 {
+								var bfreach int32 = bfat + lu.LuMax(ksize, 1)
+								var bfneed int32 = blBfcNeed(model, frags, kid, kidfrag, bffills)
+								var bfstep int32 = 0
+								// `step`: 0 take it here, 1 lay it out
+								// again at the band, 2 move on.
+								bfs = floats.FlBandStart(flts, bfat, bfreach)
+								bfw = floats.FlBandWidth(flts, bfat, bfreach, innerAvail)
+								if bffills == 1 {
+									if bfw != kavail {
+										bfstep = 1
+									}
+								}
+								if bfw < innerAvail {
+									if bfstep == 0 {
+										if bfneed > bfw {
+											bfstep = 2
+										}
+									}
+									if bffills == 1 {
+										if bfw < bffloor {
+											bfstep = 2
+										}
+									}
+								}
+								if bfstep == 1 {
+									if bftries >= 8 {
+										bfstep = 2
+										if bfw >= bfneed {
+											bfstep = 0
+										}
+									}
+								}
+								if bfstep == 0 {
+									bfgo = 0
+								}
+								if bfstep == 1 {
+									port.CellsDrop(frags, fmark)
+									port.CellsDrop(results, rmark)
+									port.CellsDrop(links, lmark)
+									port.CellsDrop(kidbuf, bmark)
+									port.CellsDrop(flts, qmark)
+									kavail = bfw
+									bftries += 1
+									kidfrag = blKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, kavail, lu.LuNone(), BlCapUpto(kcap), kind, mode, dir, qin, qtop)
+									kstart = BlAfterBreak(BrAt(results, kidfrag, BrMarginStart()), resumed, attached, entryForced)
+									kend = BrAt(results, kidfrag, BrMarginEnd())
+									kthrough = BrAt(results, kidfrag, BrThrough())
+									ksize = fragment.FrAt(frags, kidfrag, fragment.FfBlockSize())
+								}
+								if bfstep == 2 {
+									var bfnext int32 = floats.FlNextBottom(flts, bfat)
+									bftries = 0
+									if bfnext < 0 {
+										bfgo = 0
+									} else {
+										bfat = bfnext
+									}
+								}
+							}
+							if bfat > want {
+								content = bfat
 								escaping = 0
 								strut.StReset(struts, inner)
 								cleared = 1
+							}
+							if ((bfs > 0) || (bfw < innerAvail)) || (kavail != innerAvail) {
+								var bfedge int32 = lu.LuClamp(BmAt(model, box, BmEdgesInlineStart()))
+								var bfnormal int32 = koff - bfedge
+								var bfflip int32 = BlFlip(facts, box, kid)
+								koff = bfedge + blBfcOffset(model, frags, kid, kidfrag, bfs, bfw, innerAvail, bfflip, bffills, bfnormal)
 							}
 						}
 					}
@@ -10596,7 +10715,7 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 								port.CellsDrop(flts, qmark)
 								qtop = qreal
 								kcap = BlKidCap(facts, kid, capbase, content)
-								kidfrag = blKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, innerAvail, lu.LuNone(), BlCapUpto(kcap), kind, mode, dir, qin, qtop)
+								kidfrag = blKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, kavail, lu.LuNone(), BlCapUpto(kcap), kind, mode, dir, qin, qtop)
 								kstart = BlAfterBreak(BrAt(results, kidfrag, BrMarginStart()), resumed, attached, entryForced)
 								kend = BrAt(results, kidfrag, BrMarginEnd())
 								kthrough = BrAt(results, kidfrag, BrThrough())
@@ -10614,7 +10733,7 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 								port.CellsDrop(links, lmark)
 								port.CellsDrop(kidbuf, bmark)
 								port.CellsDrop(flts, qmark)
-								kidfrag = blKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, innerAvail, lu.LuNone(), -1, kind, mode, dir, qin, qtop)
+								kidfrag = blKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, kavail, lu.LuNone(), -1, kind, mode, dir, qin, qtop)
 								kstart = BlAfterBreak(BrAt(results, kidfrag, BrMarginStart()), resumed, attached, entryForced)
 								kend = BrAt(results, kidfrag, BrMarginEnd())
 								kthrough = BrAt(results, kidfrag, BrThrough())
@@ -10680,7 +10799,7 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 							port.CellsDrop(links, lmark)
 							port.CellsDrop(kidbuf, bmark)
 							port.CellsDrop(flts, qmark)
-							kidfrag = blKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, innerAvail, left, -1, kind, mode, dir, qin, qtop)
+							kidfrag = blKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, kavail, left, -1, kind, mode, dir, qin, qtop)
 							kstart = BlAfterBreak(BrAt(results, kidfrag, BrMarginStart()), resumed, attached, entryForced)
 							kend = BrAt(results, kidfrag, BrMarginEnd())
 							kthrough = BrAt(results, kidfrag, BrThrough())

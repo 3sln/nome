@@ -1530,6 +1530,14 @@ fn test_a_bfc_box_narrows_to_the_band() {
     crate::port::assert_eq(beside_float_as(1, 9600, 0, 0, 0), 3200, "a box an author sized moves down instead");
     crate::port::assert_eq(beside_float_as(1, 9600, 0, 0, 2), 9600, "and keeps the width it was given");
 }
+#[test]
+fn test_a_sized_bfc_box_sits_beside_the_float() {
+    crate::port::assert_eq(beside_float_as(1, 3200, 0, 0, 1), 6400, "a BFC box 50 wide starts at the band, past the float");
+    crate::port::assert_eq(beside_float_as(1, 6400, 0, 0, 1), 6400, "and so does one exactly as wide as the band");
+    crate::port::assert_eq(beside_float_as(1, 6400, 0, 0, 0), 0, "level with the float");
+    crate::port::assert_eq(beside_float_as(1, 9600, 0, 0, 1), 0, "one that moved below the float starts at the container's start");
+    crate::port::assert_eq(beside_float_as(0, 3200, 0, 0, 1), 0, "an ordinary block still overlaps the float");
+}
 pub(crate) fn beside_float_pct(pct: i32, which: i32) -> i32 {
     // `beside-float-as`'s room with a BFC child whose inline size is
     // the PERCENTAGE `pct`, in 64ths, and whose min-content is nought.

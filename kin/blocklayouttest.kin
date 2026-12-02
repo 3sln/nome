@@ -1867,6 +1867,24 @@
   (assert-eq (beside-float-as 1 9600 0 0 2) 9600
              "and keeps the width it was given"))
 
+;; ------------------------------ and a sized one sits beside it (D1439)
+;;
+;; §9.5 says a BFC box `may [be placed] adjacent to such floats if there is
+;; sufficient space`, and must not overlap them. Until D1439 a box an author
+;; sized that fitted the band was left at the container's start, under the
+;; float; only one too wide for the band moved.
+(deftest test-a-sized-bfc-box-sits-beside-the-float
+  (assert-eq (beside-float-as 1 3200 0 0 1) 6400
+             "a BFC box 50 wide starts at the band, past the float")
+  (assert-eq (beside-float-as 1 6400 0 0 1) 6400
+             "and so does one exactly as wide as the band")
+  (assert-eq (beside-float-as 1 6400 0 0 0) 0
+             "level with the float")
+  (assert-eq (beside-float-as 1 9600 0 0 1) 0
+             "one that moved below the float starts at the container's start")
+  (assert-eq (beside-float-as 0 3200 0 0 1) 0
+             "an ordinary block still overlaps the float"))
+
 (defn ^I32 beside-float-pct [^I32 pct ^I32 which]
   (comment "`beside-float-as`'s room with a BFC child whose inline size is")
   (comment "the PERCENTAGE `pct`, in 64ths, and whose min-content is nought.")

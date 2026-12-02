@@ -2058,6 +2058,33 @@ func tpEmphasisMarks(cps *port.Cells, buf *port.Cells, out *port.Cells, owner *p
 	return n
 }
 
+func tpInlineRel(nodes *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, tel int32, el int32, axis int32) int32 {
+	// D1439: how far CSS 2.1 9.4.3 moves text node `tel`'s glyphs on one
+	// physical axis: the relative offsets of every element between it and
+	// `el`, the element whose box holds the lines (`lo-rel-shift`). `the
+	// box is offset [...] relative to the position it would have had in
+	// the normal flow`, its descendants with it, and nothing else moves --
+	// so the line was laid out as before and only the runs shift. An
+	// inline has no placement for `rd-place-shift` to move; before D1439
+	// its offsets were read and dropped. An atomic inline is a placement
+	// and moves there, through the same ancestors.
+	var at int32 = dom.NodeAt(nodes, tel, dom.NfParent())
+	var sum int32 = 0
+	var hops int32 = 0
+	for (at >= 0) && ((at != el) && (hops < 4096)) {
+		if dom.NodeAt(nodes, at, dom.NfKind()) == dom.NkElement() {
+			var flip int32 = usedtext.UtRtl(t, rows, at)
+			sum += layoutfill.LoRelShift(t, rows, lens, at, axis, flip)
+		}
+		at = dom.NodeAt(nodes, at, dom.NfParent())
+		hops += 1
+	}
+	if at < 0 {
+		return 0
+	}
+	return sum
+}
+
 func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, faces [][]byte, memo *port.Cells, cps *port.Cells, owner *port.Cells, buf *port.Cells, out *port.Cells, levels *port.Cells, lmetrics *port.Cells, lbs *port.Cells, model *port.Cells, b int32, el int32, root int32, colour int32, count int32, bstart *port.Cells, bavail *port.Cells, cum *port.Cells, indent int32, hflags *port.Cells, hmarks *port.Cells, hglyphs *port.Cells, hadvances *port.Cells, hglyph int32, hyw int32, pface int32, bface *port.Cells, seen *port.Cells, texts *port.Cells, runs *port.Cells, links *port.Cells, wrote *port.Cells, featureMode int32, clamped int32, initial *port.Cells, orient *port.Cells, up *port.Cells, emph *port.Cells) int32 {
 	ownerV := owner.V
 	levelsV := levels.V
@@ -2308,9 +2335,17 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 				var at int32 = port.CellsLen(runs)
 				var link int32 = TpLinkOf(nodes, attrs, text, tel, el)
 				var erow int32 = tpEmphRow(emph, tb)
+				var tdx int32 = 0
+				var tdy int32 = 0
 				var ecolour int32 = colour
 				var bmeta int32 = metaMode
 				var i int32 = 0
+				// D1439: a relatively positioned inline's glyphs move
+				// (horizontal lines; a vertical one's frame is turned).
+				if (pe >= 0) && (usedtext.UtWritingMode(t, rows, el) == wm.WmHorizontalTb()) {
+					tdx = tpInlineRel(nodes, t, rows, lens, tel, el, 0)
+					tdy = tpInlineRel(nodes, t, rows, lens, tel, el, 1)
+				}
 				if pe >= 0 {
 					var pv int32 = usedlen.UlFontSize(sizes, pe, root)
 					if paintfill.PfColour(t, rows, toks, prog, ops, stack, ctx, col, pe, usedtext.UsColor()) == 1 {
@@ -2361,10 +2396,10 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 					} else {
 						var bandS int32 = bstartV[i]
 						var bandA int32 = bavailV[i]
-						var lx int32 = (x0 + bandS) + para.PaLineOffset(cps, buf, out, i, align, rtl, bandA, indent)
+						var lx int32 = ((x0 + bandS) + tdx) + para.PaLineOffset(cps, buf, out, i, align, rtl, bandA, indent)
 						var top int32 = port.CellsAt(ltop, i)
 						var bl int32 = TpLineBaseline(lbase, lbat, lbw, lbv, i, tb)
-						var ly int32 = ((y0 + top) + bl) + cumV[i]
+						var ly int32 = (((y0 + top) + bl) + tdy) + cumV[i]
 						var stretch int32 = para.PaLineStretch(cps, buf, out, i, align, bandA, indent)
 						var vfrom int32 = port.CellsAt(vstart, i)
 						var vto int32 = port.CellsAt(vstart, i+1)
@@ -3519,9 +3554,17 @@ func TpParaLines(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *
 	}
 	if (blocklayout.BmAt(model, b, blocklayout.BmBlockSize()) == sizing.SzAuto()) || (autoV[b] == 1) {
 		var pending int32 = tpPendingBlockEdges(model, b)
+		var held int32 = total
+		// D1439: A SIZE-CONTAINED paragraph box is sized as if empty
+		// (css-contain-2 3.1; a `size` container's B24 bit too, which
+		// only `bl-block-size-raw` read, so a box holding text kept its
+		// lines' height).
+		if aspectratio.ArSizeContained(model, b) == 1 {
+			held = 0
+		}
 		autoV[b] = 1
 		blocklayout.BmSetContentBlock(model, b)
-		port.CellsSet(model, (b*blocklayout.BmStride())+blocklayout.BmBlockSize(), total+pending)
+		port.CellsSet(model, (b*blocklayout.BmStride())+blocklayout.BmBlockSize(), held+pending)
 	}
 	if (traced > 0) || ((port.CellsLen(rects) > 0) && (port.CellsAt(rects, 0) == inlinerect.IrImageMarker())) {
 		var irx int32 = blocklayout.BmAt(model, b, blocklayout.BmEdgesInlineStart())

@@ -1,0 +1,40 @@
+    D1439 beside a float: display:flow-root
+    D1439 beside a float: overflow:hidden
+    D1439 beside a float: display:flex
+    D1439 beside a float: display:grid
+    D1439 beside a float: contain:paint
+    D1439 beside a float: contain:layout
+    D1439 beside a float: contain:content
+    D1439 beside a float: columns:1
+    D1439 beside a float: a percentage width
+    D1439 beside a float: a table
+    D1439 beside a float: display:table
+    D1439 beside a float: a block img
+    D1439 beside a float: a block svg
+    D1439 beside a float: a negative margin does not pull it over the float
+    D1439 beside a float: a positive margin is measured from the container, the border box
+    D1439 beside a float: margin-left:auto meets an end float
+    D1439 beside a float: rtl puts it on the inline-start side of a right float
+    D1439 beside a float: vertical-rl uses the block-axis band
+    D1439 beside a float: the band spans the whole border box
+    D1439 beside a float: moves down only until its min-content fits, then narrows
+    D1439 beside a float: a narrowed root that breaks keeps its band
+    D1439 size containment: contain:size block
+    D1439 size containment: contain:strict block
+    D1439 size containment: contain:size holding text
+    D1439 size containment: container-type:size holding text
+    D1439 size containment: contain:size flex row
+    D1439 size containment: contain:size flex column
+    D1439 size containment: contain:size grid
+    D1439 size containment: min-height still applies
+    D1439 size containment: a float holding text shrinks to nothing
+    D1439 size containment: contain:inline-size too
+    D1439 size containment: container-type:inline-size too
+    D1439 size containment: an inline-block holding text
+    D1439 relative inline: left:40px moves the text, not the x
+    D1439 relative inline: left:4ch on ::after (contain-paint-008's shape)
+    D1439 relative inline: top moves it down
+    D1439 relative inline: right is negated
+    D1439 relative inline: both fragments of a span split across lines move
+    D1439 relative inline: nested offsets add
+    D1439 beside a float: contain-content-001's orange root clears the blue float

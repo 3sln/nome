@@ -11,6 +11,7 @@ use crate::nome::lines::*;
 use crate::nome::lu::*;
 use crate::nome::para::*;
 use crate::nome::sizing::*;
+use crate::nome::stacking::*;
 use crate::nome::usedtext::*;
 
 pub fn in_stride() -> i32 {
@@ -349,12 +350,15 @@ pub(crate) fn in_fill_row(boxes: &mut crate::port::Cells, kids: &mut crate::port
     // is a query container is sized in its inline axis `as if it had
     // no content`, so its content size is nought at both ends -- which
     // is what keeps a container query from moving the size it reads. A
-    // definite width is still its own, below.
+    // definite width is still its own, below. D1439: `contain: size`,
+    // `inline-size` and `strict` too (`sk-size-contained`), and a box
+    // `rd-shrink-inline-blocks` already shrank, whose width cell holds its
+    // last answer and is `auto` all the same.
     if crate::port::cells_len(rows) > 0 {
         let el: i32 = bx_at(boxes, r#box, bf_el());
         if el >= 0 {
-            if ut_container_type(t, rows, el) > 0 {
-                if sz_is_auto(bm_inline_of(model, r#box)) == 1 {
+            if (ut_container_type(t, rows, el) > 0) || (sk_size_contained(boxes, t, rows, r#box) > 0) {
+                if (sz_is_auto(bm_inline_of(model, r#box)) == 1) || (bm_at(model, r#box, bm_shrunk()) == 1) {
                     in_set(intr, r#box, 0, 0);
                     return 0;
                 }

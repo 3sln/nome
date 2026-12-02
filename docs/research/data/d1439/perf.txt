@@ -1,0 +1,10 @@
+# run 1: 5 rounds (beside the inventory and mutation runs)
+go small60 before 1.553/1.752 after 1.556/1.809
+go book12 before 0.727/0.736 after 0.662/0.726
+rust small60 before 1.069/1.086 after 1.052/1.132
+rust book12 before 0.381/0.449 after 0.379/0.452
+# run 2: 7 rounds (beside the mutation run)
+go small60 before 1.752/1.805 after 1.711/1.802
+go book12 before 0.801/0.816 after 0.772/0.796
+rust small60 before 1.105/1.161 after 1.126/1.185
+rust book12 before 0.479/0.487 after 0.468/0.491

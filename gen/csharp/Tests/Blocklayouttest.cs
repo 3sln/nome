@@ -1521,6 +1521,14 @@ public static class Blocklayouttest {
         nome.Port.AssertEq(BesideFloatAs(1, 9600, 0, 0, 0), 3200, "a box an author sized moves down instead");
         nome.Port.AssertEq(BesideFloatAs(1, 9600, 0, 0, 2), 9600, "and keeps the width it was given");
     }
+    [Xunit.Fact]
+    public static void TestASizedBfcBoxSitsBesideTheFloat() {
+        nome.Port.AssertEq(BesideFloatAs(1, 3200, 0, 0, 1), 6400, "a BFC box 50 wide starts at the band, past the float");
+        nome.Port.AssertEq(BesideFloatAs(1, 6400, 0, 0, 1), 6400, "and so does one exactly as wide as the band");
+        nome.Port.AssertEq(BesideFloatAs(1, 6400, 0, 0, 0), 0, "level with the float");
+        nome.Port.AssertEq(BesideFloatAs(1, 9600, 0, 0, 1), 0, "one that moved below the float starts at the container's start");
+        nome.Port.AssertEq(BesideFloatAs(0, 3200, 0, 0, 1), 0, "an ordinary block still overlaps the float");
+    }
     internal static int BesideFloatPct(int pct, int which) {
         // `beside-float-as`'s room with a BFC child whose inline size is
         // the PERCENTAGE `pct`, in 64ths, and whose min-content is nought.

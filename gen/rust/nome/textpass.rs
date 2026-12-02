@@ -1920,6 +1920,32 @@ pub(crate) fn tp_emphasis_marks(cps: &mut crate::port::Cells, buf: &mut crate::p
     }
     return n;
 }
+pub(crate) fn tp_inline_rel(nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, tel: i32, el: i32, axis: i32) -> i32 {
+    // D1439: how far CSS 2.1 9.4.3 moves text node `tel`'s glyphs on one
+    // physical axis: the relative offsets of every element between it and
+    // `el`, the element whose box holds the lines (`lo-rel-shift`). `the
+    // box is offset [...] relative to the position it would have had in
+    // the normal flow`, its descendants with it, and nothing else moves --
+    // so the line was laid out as before and only the runs shift. An
+    // inline has no placement for `rd-place-shift` to move; before D1439
+    // its offsets were read and dropped. An atomic inline is a placement
+    // and moves there, through the same ancestors.
+    let mut at: i32 = node_at(nodes, tel, nf_parent());
+    let mut sum: i32 = 0;
+    let mut hops: i32 = 0;
+    while (at >= 0) && ((at != el) && (hops < 4096)) {
+        if node_at(nodes, at, nf_kind()) == nk_element() {
+            let flip: i32 = ut_rtl(t, rows, at);
+            sum += lo_rel_shift(t, rows, lens, at, axis, flip);
+        }
+        at = node_at(nodes, at, nf_parent());
+        hops += 1;
+    }
+    if at < 0 {
+        return 0;
+    }
+    return sum;
+}
 pub fn tp_para_runs(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, faces: &[&[u8]], memo: &mut crate::port::Cells, cps: &mut crate::port::Cells, owner: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, out: &mut crate::port::Cells, levels: &mut crate::port::Cells, lmetrics: &mut crate::port::Cells, mut lbs: &mut crate::port::Cells, model: &mut crate::port::Cells, b: i32, el: i32, root: i32, colour: i32, count: i32, bstart: &mut crate::port::Cells, bavail: &mut crate::port::Cells, cum: &mut crate::port::Cells, indent: i32, hflags: &mut crate::port::Cells, hmarks: &mut crate::port::Cells, hglyphs: &mut crate::port::Cells, hadvances: &mut crate::port::Cells, hglyph: i32, hyw: i32, pface: i32, bface: &mut crate::port::Cells, mut seen: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut wrote: &mut crate::port::Cells, feature_mode: i32, clamped: i32, initial: &mut crate::port::Cells, orient: &mut crate::port::Cells, up: &mut crate::port::Cells, emph: &mut crate::port::Cells) -> i32 {
     // THE GLYPH RUNS, ONE ROW PER TEXT BOX (D893): each row holds, per
     // line, only the glyphs whose characters that box owns, in VISUAL
@@ -2154,9 +2180,17 @@ pub fn tp_para_runs(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cel
                 let at: i32 = crate::port::cells_len(runs);
                 let link: i32 = tp_link_of(nodes, attrs, text, tel, el);
                 let erow: i32 = tp_emph_row(emph, tb);
+                let mut tdx: i32 = 0;
+                let mut tdy: i32 = 0;
                 let mut ecolour: i32 = colour;
                 let mut bmeta: i32 = meta_mode;
                 let mut i: i32 = 0;
+                // D1439: a relatively positioned inline's glyphs move
+                // (horizontal lines; a vertical one's frame is turned).
+                if (pe >= 0) && (ut_writing_mode(t, rows, el) == wm_horizontal_tb()) {
+                    tdx = tp_inline_rel(nodes, t, rows, lens, tel, el, 0);
+                    tdy = tp_inline_rel(nodes, t, rows, lens, tel, el, 1);
+                }
                 if pe >= 0 {
                     let pv: i32 = ul_font_size(sizes, pe, root);
                     if pf_colour(t, rows, toks, prog, ops, stack, ctx, col, pe, us_color()) == 1 {
@@ -2207,10 +2241,10 @@ pub fn tp_para_runs(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cel
                     } else {
                         let band_s: i32 = crate::port::cells_at(bstart, i);
                         let band_a: i32 = crate::port::cells_at(bavail, i);
-                        let lx: i32 = (x0 + band_s) + pa_line_offset(cps, buf, out, i, align, rtl, band_a, indent);
+                        let lx: i32 = ((x0 + band_s) + tdx) + pa_line_offset(cps, buf, out, i, align, rtl, band_a, indent);
                         let top: i32 = crate::port::cells_at(ltop, i);
                         let bl: i32 = tp_line_baseline(lbase, lbat, lbw, lbv, i, tb);
-                        let mut ly: i32 = ((y0 + top) + bl) + crate::port::cells_at(cum, i);
+                        let mut ly: i32 = (((y0 + top) + bl) + tdy) + crate::port::cells_at(cum, i);
                         let stretch: i32 = pa_line_stretch(cps, buf, out, i, align, band_a, indent);
                         let vfrom: i32 = crate::port::cells_at(vstart, i);
                         let vto: i32 = crate::port::cells_at(vstart, i + 1);
@@ -3327,9 +3361,17 @@ pub fn tp_para_lines(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Ce
     }
     if (bm_at(model, b, bm_block_size()) == sz_auto()) || (crate::port::cells_at(auto, b) == 1) {
         let pending: i32 = tp_pending_block_edges(model, b);
+        let mut held: i32 = total;
+        // D1439: A SIZE-CONTAINED paragraph box is sized as if empty
+        // (css-contain-2 3.1; a `size` container's B24 bit too, which
+        // only `bl-block-size-raw` read, so a box holding text kept its
+        // lines' height).
+        if ar_size_contained(model, b) == 1 {
+            held = 0;
+        }
         crate::port::cells_set(auto, b, 1);
         bm_set_content_block(model, b);
-        crate::port::cells_set(model, (b * bm_stride()) + bm_block_size(), total + pending);
+        crate::port::cells_set(model, (b * bm_stride()) + bm_block_size(), held + pending);
     }
     if (traced > 0) || ((crate::port::cells_len(rects) > 0) && (crate::port::cells_at(rects, 0) == ir_image_marker())) {
         let irx: i32 = bm_at(model, b, bm_edges_inline_start());

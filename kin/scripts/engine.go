@@ -19605,6 +19605,144 @@ func main() {
         png96(`<div style="background:#00ff00;width:50px;height:50px"><div style="width:50px;height:50px"><div style="mix-blend-mode:multiply;width:50px;height:50px;background:#ff0000"></div></div></div>`,at(25,25)),"0 0 0")
     }
 
+    // D1439: CSS 2.1 9.5 -- `The border box of a table, a block-level
+    // replaced element, or an element in the normal flow that establishes a
+    // new block formatting context [...] must not overlap the margin box of
+    // any floats in the same block formatting context`; it narrows (an auto
+    // width, D697) or sits beside them if there is room, else moves below
+    // them. Pixels at 96 dpi: a 300px container, a 100px float 50px deep at
+    // its start, and a 150px root 30px deep in blue after it -- beside the
+    // float it covers x 100..250 at y 10, below it y 50..80.
+    {
+      png96:=func(body string,points ...[2]int)string{
+        page:=`<html lang=en><style>@page{size:400px 300px;margin:0}body{margin:0}</style>`+body
+        out:=nomeapi.New(nomeapi.NewConfig().Setting("output-format","png")).Render(page,nomeapi.Medium{Inline:400*64,FirstRoom:300*64,NextRoom:300*64})
+        img,err:=png.Decode(bytes.NewReader(out));if err!=nil{return "no png"}
+        got:=[]string{}
+        for _,p:=range points{r,g,b,a:=img.At(p[0],p[1]).RGBA();w:=255-a>>8;v:="w";if r>>8+w<128&&g>>8+w<128&&b>>8+w>=128{v="B"};if r>>8+w<128&&g>>8+w>=128&&b>>8+w<128{v="G"};got=append(got,v)}
+        return strings.Join(got," ")
+      }
+      at:=func(x,y int)[2]int{return [2]int{x,y}}
+      beside:=func(root string)string{return png96(`<div style="width:300px"><div style="float:left;width:100px;height:50px"></div>`+root+`</div>`,at(50,10),at(105,10),at(245,10),at(255,10),at(50,60))}
+      for _,r:=range []struct{name,root,want string}{
+        {"display:flow-root",`<div style="display:flow-root;width:150px;height:30px;background:#0000ff"></div>`,"w B B w w"},
+        {"overflow:hidden",`<div style="overflow:hidden;width:150px;height:30px;background:#0000ff"></div>`,"w B B w w"},
+        {"display:flex",`<div style="display:flex;width:150px;height:30px;background:#0000ff"></div>`,"w B B w w"},
+        {"display:grid",`<div style="display:grid;width:150px;height:30px;background:#0000ff"></div>`,"w B B w w"},
+        {"contain:paint",`<div style="contain:paint;width:150px;height:30px;background:#0000ff"></div>`,"w B B w w"},
+        {"contain:layout",`<div style="contain:layout;width:150px;height:30px;background:#0000ff"></div>`,"w B B w w"},
+        {"contain:content",`<div style="contain:content;width:150px;height:30px;background:#0000ff"></div>`,"w B B w w"},
+        {"columns:1",`<div style="columns:1;width:150px;height:30px;background:#0000ff"></div>`,"w B B w w"},
+        {"a percentage width",`<div style="display:flow-root;width:50%;height:30px;background:#0000ff"></div>`,"w B B w w"},
+        {"a table",`<table style="border-spacing:0;background:#0000ff"><tr><td style="padding:0;width:150px;height:30px"></td></tr></table>`,"w B B w w"},
+        {"display:table",`<div style="display:table;width:150px;height:30px;background:#0000ff"><div style="display:table-cell"></div></div>`,"w B B w w"},
+        {"a block img",`<img style="display:block;width:150px;height:30px" src="data:image/png;base64,`+"iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR4nGNgYPiPhIjiAACOsw/xs6MvMwAAAABJRU5ErkJggg=="+`">`,"w B B w w"},
+        {"a block svg",`<svg style="display:block;width:150px;height:30px;background:#0000ff"></svg>`,"w B B w w"},
+        {"too wide for the band, below",`<div style="display:flow-root;width:250px;height:30px;background:#0000ff"></div>`,"w w w w B"},
+        {"a table too wide for the band, below",`<table style="border-spacing:0;background:#0000ff"><tr><td style="padding:0;width:250px;height:30px"></td></tr></table>`,"w w w w B"},
+        {"an auto width narrows (D697 control)",`<div style="display:flow-root;height:30px;background:#0000ff"></div>`,"w B B B w"},
+        {"an ordinary block overlaps (control)",`<div style="width:150px;height:30px;background:#0000ff"></div>`,"B B w w w"},
+        {"a negative margin does not pull it over the float",`<div style="display:flow-root;width:150px;margin-left:-50px;height:30px;background:#0000ff"></div>`,"w B B w w"},
+      }{check("D1439 beside a float: "+r.name,beside(r.root),r.want)}
+      // Only the BORDER box keeps off the float; its margins may lie over it
+      // as an ordinary block's do, so a sized root stays where 10.3.3 put it
+      // in the container unless that overlaps, and then moves just clear.
+      check("D1439 beside a float: a margin no wider than the float is under it (contain-layout-formatting-context-float-001)",
+        png96(`<div style="width:300px"><div style="float:left;width:10px;height:50px"></div><div style="display:flow-root;width:50px;margin:10px;height:30px;background:#0000ff"></div></div>`,at(5,15),at(15,15),at(55,15),at(65,15)),"w B B w")
+      check("D1439 beside a float: a positive margin is measured from the container, the border box pushed clear",
+        png96(`<div style="width:300px"><div style="float:left;width:100px;height:50px"></div><div style="display:flow-root;width:150px;margin-left:60px;height:30px;background:#0000ff"></div></div>`,at(95,10),at(105,10),at(245,10),at(255,10),at(65,60)),"w B B w w")
+      check("D1439 beside a float: a margin wider than the float keeps its place",
+        png96(`<div style="width:300px"><div style="float:left;width:100px;height:50px"></div><div style="display:flow-root;width:150px;margin-left:120px;height:30px;background:#0000ff"></div></div>`,at(115,10),at(125,10),at(265,10),at(275,10)),"w B B w")
+      check("D1439 beside a float: margin:auto centres it in the container when that clears the float",
+        png96(`<div style="width:300px"><div style="float:left;width:100px;height:50px"></div><div style="display:flow-root;width:50px;margin:0 auto;height:30px;background:#0000ff"></div></div>`,at(120,10),at(130,10),at(170,10),at(180,10)),"w B B w")
+      check("D1439 beside a float: margin-left:auto meets an end float",
+        png96(`<div style="width:300px"><div style="float:right;width:100px;height:50px"></div><div style="display:flow-root;width:150px;margin-left:auto;height:30px;background:#0000ff"></div></div>`,at(45,10),at(55,10),at(195,10),at(205,10)),"w B B w")
+      check("D1439 beside a float: rtl puts it on the inline-start side of a right float",
+        png96(`<div style="width:300px;direction:rtl"><div style="float:right;width:100px;height:50px"></div><div style="display:flow-root;width:150px;height:30px;background:#0000ff"></div></div>`,at(45,10),at(55,10),at(195,10),at(205,10)),"w B B w")
+      check("D1439 beside a float: vertical-rl uses the block-axis band",
+        png96(`<div style="writing-mode:vertical-rl;height:300px;width:300px"><div style="float:left;height:100px;width:50px"></div><div style="display:flow-root;height:150px;width:30px;background:#0000ff"></div></div>`,at(285,50),at(285,105),at(285,245),at(285,255)),"w B B w")
+      // The band is the one over the WHOLE border box: a short float at the
+      // top and a wide one below it leave 50px; the 40px-deep root may not
+      // narrow beside the short one and run into the wide one.
+      check("D1439 beside a float: the band spans the whole border box",
+        png96(`<div style="width:200px"><div style="float:left;width:50px;height:20px"></div><div style="float:left;clear:left;width:150px;height:50px"></div><div style="overflow:hidden;height:40px;background:#0000ff"></div></div>`,at(55,5),at(55,30),at(160,5),at(160,30)),"w w B B")
+      // Below the 150px float its min-content no longer fits; below the next
+      // (50px) one it does, so it narrows there rather than below both.
+      check("D1439 beside a float: moves down only until its min-content fits, then narrows",
+        png96(`<div style="width:200px;font:16px/20px monospace;color:transparent"><div style="float:left;width:150px;height:50px"></div><div style="float:left;clear:left;width:50px;height:50px"></div><div style="overflow:hidden;background:#0000ff">xxxxxxxx xxxxxxxx</div></div>`,at(155,10),at(55,60),at(155,60),at(55,110)),"w B B w")
+      // css-break-3: a narrowed root that breaks keeps the band it was
+      // narrowed to on the page it starts on (it took the container's width
+      // again when laid out against the room before D1439).
+      check("D1439 beside a float: a narrowed root that breaks keeps its band",
+        png96(`<div style="width:300px"><div style="height:200px"></div><div style="float:left;width:100px;height:80px"></div><div style="display:flow-root;background:#0000ff"><div style="height:60px"></div><div style="height:60px"></div><div style="height:60px"></div></div></div>`,at(50,210),at(150,210),at(290,290),at(320,290)),"w B B w")
+      // css-contain-2 3.1: `the intrinsic sizes of the size containment box
+      // are determined as if the element had no content` -- from `contain`
+      // itself, which before D1439 only a `container-type` did (and that not
+      // for a box holding its own text, nor a flex or grid container).
+      after:=func(css,inner string)string{return png96(`<div style="`+css+`;background:#0000ff">`+inner+`</div><div style="height:10px;background:#00ff00"></div>`,at(10,5),at(10,50))}
+      tall:=`<div style="height:100px;width:50px"></div>`
+      for _,r:=range []struct{name,css,inner,want string}{
+        {"contain:size block","contain:size",tall,"G w"},
+        {"contain:strict block","contain:strict",tall,"G w"},
+        {"contain:size holding text","contain:size;font-size:40px","text","G w"},
+        {"container-type:size holding text","container-type:size;font-size:40px","text","G w"},
+        {"contain:size flex row","display:flex;contain:size",tall,"G w"},
+        {"contain:size flex column","display:flex;flex-direction:column;contain:size",tall,"G w"},
+        {"contain:size grid","display:grid;contain:size",tall,"G w"},
+        {"contain:inline-size keeps its height","contain:inline-size",tall,"B B"},
+        {"contain:layout does not size (control)","contain:layout",tall,"B B"},
+        {"contain:size on a table does nothing","display:table;contain:size",`<div style="display:table-cell;height:100px;width:50px"></div>`,"B B"},
+      }{check("D1439 size containment: "+r.name,after(r.css,r.inner),r.want)}
+      check("D1439 size containment: min-height still applies",
+        png96(`<div style="contain:size;min-height:40px;background:#0000ff">`+tall+`</div>`,at(10,30),at(10,50)),"B w")
+      check("D1439 size containment: an explicit height is its own",
+        png96(`<div style="contain:size;height:60px;background:#0000ff">`+tall+`</div>`,at(10,55),at(10,65)),"B w")
+      shrink:=func(css string)string{return png96(`<div style="float:left;`+css+`;padding:5px;background:#0000ff;color:transparent">xxxxxxxx</div>`,at(3,3),at(20,3))}
+      check("D1439 size containment: a float holding text shrinks to nothing",shrink("contain:size"),"B w")
+      check("D1439 size containment: contain:inline-size too",shrink("contain:inline-size"),"B w")
+      check("D1439 size containment: container-type:inline-size too",shrink("container-type:inline-size"),"B w")
+      check("D1439 size containment: an uncontained float is its text's width (control)",shrink("contain:paint"),"B B")
+      check("D1439 size containment: an inline-block holding text",
+        png96(`<div style="display:inline-block;contain:size;padding:5px;background:#0000ff;color:transparent">xxxx</div>`,at(3,3),at(20,3)),"B w")
+      check("D1439 size containment: a non-atomic inline is not size-contained",
+        png96(`<span style="contain:size;background:#0000ff;color:transparent;font-size:40px">xxxx</span>`,at(60,20)),"B")
+      // CSS 2.1 9.4.3 on an INLINE box: its glyphs, decorations and
+      // background move with it, across its line fragments, and the line is
+      // laid out as before. Before D1439 the background moved and the text
+      // stayed (D1440's parked repro). `blue` says whether any blue glyph
+      // pixel lies in the box [x0,x1) x [y0,y1).
+      blue:=func(body string,boxes ...[4]int)string{
+        page:=`<html lang=en><style>@page{size:400px 300px;margin:0}body{margin:0}</style>`+body
+        out:=nomeapi.New(nomeapi.NewConfig().Setting("output-format","png")).Render(page,nomeapi.Medium{Inline:400*64,FirstRoom:300*64,NextRoom:300*64})
+        img,err:=png.Decode(bytes.NewReader(out));if err!=nil{return "no png"}
+        got:=[]string{}
+        for _,bx:=range boxes{
+          hit:="-"
+          for y:=bx[1];y<bx[3]&&hit=="-";y++{for x:=bx[0];x<bx[2];x++{r,g,b,a:=img.At(x,y).RGBA();w:=255-a>>8;if r>>8+w<100&&g>>8+w<100&&b>>8+w>=180{hit="B";break}}}
+          got=append(got,hit)
+        }
+        return strings.Join(got," ")
+      }
+      rect:=func(x0,y0,x1,y1 int)[4]int{return [4]int{x0,y0,x1,y1}}
+      para:=`<p style="margin:0;font:20px/30px monospace">x`
+      check("D1439 relative inline: left:40px moves the text, not the x",
+        blue(para+`<span style="position:relative;left:40px;color:#0000ff">SPAN</span></p>`,rect(12,0,50,30),rect(52,0,100,30)),"- B")
+      check("D1439 relative inline: left:4ch on ::after (contain-paint-008's shape)",
+        blue(`<style>p::after{content:"AFT";position:relative;left:4ch;color:#0000ff}</style>`+para+`</p>`,rect(12,0,58,30),rect(60,0,96,30)),"- B")
+      check("D1439 relative inline: top moves it down",
+        blue(para+`<span style="position:relative;top:40px;color:#0000ff">S</span></p>`,rect(0,0,40,30),rect(0,40,40,70)),"- B")
+      check("D1439 relative inline: right is negated",
+        blue(para+`<span style="position:relative;right:-40px;color:#0000ff">S</span></p>`,rect(12,0,40,30),rect(52,0,70,30)),"- B")
+      check("D1439 relative inline: both fragments of a span split across lines move",
+        blue(`<p style="margin:0;font:20px/30px monospace;width:150px">aa <span style="position:relative;left:30px;color:#0000ff">bbbb cccc dddd</span></p>`,rect(36,0,64,30),rect(66,0,100,30),rect(0,30,28,60),rect(30,30,100,60)),"- B - B")
+      check("D1439 relative inline: nested offsets add",
+        blue(para+`<span style="position:relative;left:20px">A<span style="position:relative;left:20px;color:#0000ff">B</span></span></p>`,rect(24,0,64,30),rect(64,0,90,30)),"- B")
+      check("D1439 relative inline: the line is laid out as before (what follows does not move)",
+        blue(para+`<span style="position:relative;left:100px">AB</span><span style="color:#0000ff">C</span></p>`,rect(36,0,48,30),rect(100,0,400,30)),"B -")
+      check("D1439 beside a float: contain-content-001's orange root clears the blue float",
+        png96(`<style>div{color:transparent;font-size:16px;padding:8px}</style><div style="background:#00ff00;float:left;margin:8px;width:6em">Some text in a blue rectangle.</div><div style="background:#0000ff;width:12em;contain:content">Some text in an orange rectangle. Some text in an orange rectangle.</div>`,at(20,20),at(126,20),at(140,20),at(340,20)),"G w B w")
+    }
+
     // D1174: Backgrounds3 6.1: border-box offsets/spread, padding-box inset,
     // first shadow on top. Lengths below are CSS pixels * 64 LayoutUnits.
     {

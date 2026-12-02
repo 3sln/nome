@@ -374,6 +374,25 @@ public final class Layoutfill {
         // and a percentage, which layout resolves.
         return Usedlen.ulSize(t, rows, lens, el, Usedlen.ulTop() + px);
     }
+    public static int loRelShift(byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, int el, int axis, int flip) {
+        // D1439: `el`'s CSS 2.1 9.4.3 offset on one PHYSICAL axis (0 x, 1 y)
+        // when it is `position: relative`, else nought -- what
+        // `lo-positioned-rows` writes into `rel` for a box with a placement,
+        // asked here for an INLINE box, which has none: the text pass moves
+        // the glyphs it owns instead. `flip` is a right-to-left element's
+        // horizontal axis. A percentage reads as `auto`: an inline's is of
+        // its containing block, which the text pass does not know.
+        if (el < 0) {
+            return 0;
+        }
+        if (Usedtext.utWord(t, rows, el, Usedtext.usPosition(), Kwtable.kwtPositioned()) != 0) {
+            return 0;
+        }
+        if (axis == 0) {
+            return Round.rdRelOffset(loInset(t, rows, lens, el, Wm.pxLeft()), loInset(t, rows, lens, el, Wm.pxRight()), flip);
+        }
+        return Round.rdRelOffset(loInset(t, rows, lens, el, Wm.pxTop()), loInset(t, rows, lens, el, Wm.pxBottom()), 0);
+    }
     public static int loOutRow(byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, nome.Port.Cells wmd, int b, int el, nome.Port.Cells into) {
         // One out-of-flow box's row: the box, its four insets in the
         // inline-start, inline-end, block-start, block-end order of its
@@ -805,7 +824,11 @@ public final class Layoutfill {
         // B24: A `size` QUERY CONTAINER IS SIZE-CONTAINED in its block
         // axis too (css-contain-3 3.1): its automatic block size is an
         // empty box's, so a block-size query cannot move what it read.
-        if (Usedtext.utContainerType(t, rows, el) == 2) {
+        // D1439: AND `contain: size` (or `strict`) ITSELF, css-contain-2 3.1:
+        // `the intrinsic sizes of the size containment box are determined
+        // as if the element had no content` (`nome.stacking` says where it
+        // applies; `contain-intrinsic-size` is not read, so `none`).
+        if ((Usedtext.utContainerType(t, rows, el) == 2) || (Stacking.skSizeContained(boxes, t, rows, b) == 2)) {
             Aspectratio.arSetSizeContained(model, row);
         }
         // B24: `visibility: collapse` (a flex item's strut, css-flexbox-1 4.4).
@@ -1257,6 +1280,29 @@ public final class Layoutfill {
         }
         return 0;
     }
+    public static int loTableWrapper(nome.Port.Cells boxes, nome.Port.Cells kids, int b) {
+        // D1439: 1 when anonymous box `b` is a TABLE WRAPPER -- a `flow-root`
+        // with the table box among its children (`nome.boxtree`). css-tables-3
+        // 2.2.1: `the table wrapper box establishes a block formatting
+        // context`, and CSS 2.1 9.5 names `the border box of a table` among
+        // the boxes that must not overlap a float; until D1439 the wrapper was
+        // an ordinary anonymous block, so a table beside a float that fitted
+        // went below it instead (the table box inside it saw the band, the
+        // wrapper the container).
+        if (Boxtree.bxAt(boxes, b, Boxtree.bfInner()) != Display.itFlowRoot()) {
+            return 0;
+        }
+        int n = Boxtree.bxAt(boxes, b, Boxtree.bfCount());
+        int k = 0;
+        while (k < n) {
+            int kid = Boxtree.bxKid(boxes, kids, b, k);
+            if (Boxtree.bxAt(boxes, kid, Boxtree.bfInner()) == Display.itTable()) {
+                return 1;
+            }
+            k += 1;
+        }
+        return 0;
+    }
     public static int loLayoutFacts(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells source, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells imgs, nome.Port.Cells wmd, nome.Port.Cells names, nome.Port.Cells text, nome.Port.Cells toks, int rootBox, int root, nome.Port.Cells facts, nome.Port.Cells model) {
         // `nome.adjoin`'s facts and `nome.blocklayout`'s box model, one
         // row each a box -- every host's `LayoutFacts`. An anonymous box is
@@ -1322,7 +1368,7 @@ public final class Layoutfill {
             }
             if (el < 0) {
                 Blocklayout.bmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, Sizing.szAuto(), Sizing.szAuto());
-                Adjoin.afPush(facts, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, isroot, 0);
+                Adjoin.afPush(facts, 1, 1, loTableWrapper(boxes, kids, b), 0, 0, 1, 0, 1, 0, 0, isroot, 0);
                 int up = nome.Port.cellsAt(parents, b);
                 if (up >= 0) {
                     if (Boxtree.bxAt(boxes, up, Boxtree.bfInner()) >= Display.itFlex()) {

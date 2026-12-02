@@ -70,6 +70,7 @@
             [nome.display :refer [it-flex]]
             [nome.boxtree :refer [bf-inner bf-el]]
             [nome.usedtext :refer [ut-container-type]]
+            [nome.stacking :refer [sk-size-contained]]
             [nome.aspectratio :refer [ar-intrinsic]]
             [nome.lang :refer [I32 Blob Cells new-cells new-bytes bytes-blob]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop cells-fill
@@ -77,7 +78,7 @@
             [nome.lu :refer [lu-add lu-clamp lu-limit lu-max lu-min]]
             [nome.boxtree :refer [bx-at bx-kid bf-count]]
             [nome.adjoin :refer [af-at af-flow af-clear af-push]]
-            [nome.blocklayout :refer [bm-at bm-inline-of bm-push bm-float bm-ortho-mode
+            [nome.blocklayout :refer [bm-at bm-inline-of bm-shrunk bm-push bm-float bm-ortho-mode
                                       bm-compressible
                                       bm-margin-inline-start
                                       bm-margin-inline-end
@@ -91,7 +92,7 @@
                                 ln-ow-anywhere]]
             [nome.para :refer [pa-context pa-lines pa-lines-t pa-lines-t-x]]
             [kin.lang :refer [defn declarefn return let set while if comment
-                              do + - * < > <= >= == != quot bit-and and]]))
+                              do + - * < > <= >= == != quot bit-and and or]]))
 
 ;; ------------------------------------------------------------- the arena
 ;;
@@ -443,12 +444,17 @@
   (comment "is a query container is sized in its inline axis `as if it had")
   (comment "no content`, so its content size is nought at both ends -- which")
   (comment "is what keeps a container query from moving the size it reads. A")
-  (comment "definite width is still its own, below.")
+  (comment "definite width is still its own, below. D1439: `contain: size`,")
+  (comment "`inline-size` and `strict` too (`sk-size-contained`), and a box")
+  (comment "`rd-shrink-inline-blocks` already shrank, whose width cell holds its")
+  (comment "last answer and is `auto` all the same.")
   (if (> (cells-len rows) 0)
     (let [^I32 el (bx-at boxes box (bf-el))]
       (if (>= el 0)
-        (if (> (ut-container-type t rows el) 0)
-          (if (== (sz-is-auto (bm-inline-of model box)) 1)
+        (if (or (> (ut-container-type t rows el) 0)
+                (> (sk-size-contained boxes t rows box) 0))
+          (if (or (== (sz-is-auto (bm-inline-of model box)) 1)
+                  (== (bm-at model box (bm-shrunk)) 1))
             (do (in-set intr box 0 0)
                 (return 0)))))))
   (if (== (pa-context boxes kids facts box) 1)

@@ -341,12 +341,15 @@ public final class Intrinsic {
         // is a query container is sized in its inline axis `as if it had
         // no content`, so its content size is nought at both ends -- which
         // is what keeps a container query from moving the size it reads. A
-        // definite width is still its own, below.
+        // definite width is still its own, below. D1439: `contain: size`,
+        // `inline-size` and `strict` too (`sk-size-contained`), and a box
+        // `rd-shrink-inline-blocks` already shrank, whose width cell holds its
+        // last answer and is `auto` all the same.
         if (nome.Port.cellsLen(rows) > 0) {
             int el = Boxtree.bxAt(boxes, box, Boxtree.bfEl());
             if (el >= 0) {
-                if (Usedtext.utContainerType(t, rows, el) > 0) {
-                    if (Sizing.szIsAuto(Blocklayout.bmInlineOf(model, box)) == 1) {
+                if ((Usedtext.utContainerType(t, rows, el) > 0) || (Stacking.skSizeContained(boxes, t, rows, box) > 0)) {
+                    if ((Sizing.szIsAuto(Blocklayout.bmInlineOf(model, box)) == 1) || (Blocklayout.bmAt(model, box, Blocklayout.bmShrunk()) == 1)) {
                         inSet(intr, box, 0, 0);
                         return 0;
                     }

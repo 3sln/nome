@@ -407,6 +407,25 @@ pub(crate) fn lo_inset(t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate
     // and a percentage, which layout resolves.
     return ul_size(t, rows, lens, el, ul_top() + px);
 }
+pub fn lo_rel_shift(t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, el: i32, axis: i32, flip: i32) -> i32 {
+    // D1439: `el`'s CSS 2.1 9.4.3 offset on one PHYSICAL axis (0 x, 1 y)
+    // when it is `position: relative`, else nought -- what
+    // `lo-positioned-rows` writes into `rel` for a box with a placement,
+    // asked here for an INLINE box, which has none: the text pass moves
+    // the glyphs it owns instead. `flip` is a right-to-left element's
+    // horizontal axis. A percentage reads as `auto`: an inline's is of
+    // its containing block, which the text pass does not know.
+    if el < 0 {
+        return 0;
+    }
+    if ut_word(t, rows, el, us_position(), kwt_positioned()) != 0 {
+        return 0;
+    }
+    if axis == 0 {
+        return rd_rel_offset(lo_inset(t, rows, lens, el, px_left()), lo_inset(t, rows, lens, el, px_right()), flip);
+    }
+    return rd_rel_offset(lo_inset(t, rows, lens, el, px_top()), lo_inset(t, rows, lens, el, px_bottom()), 0);
+}
 pub(crate) fn lo_out_row(t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, b: i32, el: i32, mut into: &mut crate::port::Cells) -> i32 {
     // One out-of-flow box's row: the box, its four insets in the
     // inline-start, inline-end, block-start, block-end order of its
@@ -838,7 +857,11 @@ pub(crate) fn lo_facts_row(boxes: &mut crate::port::Cells, nodes: &mut crate::po
     // B24: A `size` QUERY CONTAINER IS SIZE-CONTAINED in its block
     // axis too (css-contain-3 3.1): its automatic block size is an
     // empty box's, so a block-size query cannot move what it read.
-    if ut_container_type(t, rows, el) == 2 {
+    // D1439: AND `contain: size` (or `strict`) ITSELF, css-contain-2 3.1:
+    // `the intrinsic sizes of the size containment box are determined
+    // as if the element had no content` (`nome.stacking` says where it
+    // applies; `contain-intrinsic-size` is not read, so `none`).
+    if (ut_container_type(t, rows, el) == 2) || (sk_size_contained(boxes, t, rows, b) == 2) {
         ar_set_size_contained(model, row);
     }
     // B24: `visibility: collapse` (a flex item's strut, css-flexbox-1 4.4).
@@ -1290,6 +1313,29 @@ pub(crate) fn lo_cell_pct_blocks(t: &[u8], rows: &mut crate::port::Cells, imgs: 
     }
     return 0;
 }
+pub(crate) fn lo_table_wrapper(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, b: i32) -> i32 {
+    // D1439: 1 when anonymous box `b` is a TABLE WRAPPER -- a `flow-root`
+    // with the table box among its children (`nome.boxtree`). css-tables-3
+    // 2.2.1: `the table wrapper box establishes a block formatting
+    // context`, and CSS 2.1 9.5 names `the border box of a table` among
+    // the boxes that must not overlap a float; until D1439 the wrapper was
+    // an ordinary anonymous block, so a table beside a float that fitted
+    // went below it instead (the table box inside it saw the band, the
+    // wrapper the container).
+    if bx_at(boxes, b, bf_inner()) != it_flow_root() {
+        return 0;
+    }
+    let n: i32 = bx_at(boxes, b, bf_count());
+    let mut k: i32 = 0;
+    while k < n {
+        let kid: i32 = bx_kid(boxes, kids, b, k);
+        if bx_at(boxes, kid, bf_inner()) == it_table() {
+            return 1;
+        }
+        k += 1;
+    }
+    return 0;
+}
 pub fn lo_layout_facts(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, source: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, imgs: &mut crate::port::Cells, wmd: &mut crate::port::Cells, mut names: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, root_box: i32, root: i32, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells) -> i32 {
     // `nome.adjoin`'s facts and `nome.blocklayout`'s box model, one
     // row each a box -- every host's `LayoutFacts`. An anonymous box is
@@ -1355,7 +1401,7 @@ pub fn lo_layout_facts(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
         }
         if el < 0 {
             bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, sz_auto(), sz_auto());
-            af_push(facts, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, isroot, 0);
+            af_push(facts, 1, 1, lo_table_wrapper(boxes, kids, b), 0, 0, 1, 0, 1, 0, 0, isroot, 0);
             let up: i32 = crate::port::cells_at(parents, b);
             if up >= 0 {
                 if bx_at(boxes, up, bf_inner()) >= it_flex() {

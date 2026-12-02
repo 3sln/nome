@@ -2450,34 +2450,71 @@ public static class Blocklayout {
         }
         return 1;
     }
-    internal static int BlNarrows(nome.Port.Cells model, nome.Port.Cells intr, int kid, int avail, int band) {
-        // Whether this BFC child NARROWS to the band beside a float rather
-        // than moving below it, which is what a browser does and what D695
-        // could not: the question needs the child's MIN-CONTENT width, and
-        // nothing computed one until `nome.intrinsic` (D696).
-        // 
-        // TWO CONDITIONS THAT RULE OUT A WRONG ANSWER AND ONE THAT RULES
-        // OUT WASTED WORK. A band as wide as the container means no float is
-        // in the way, and then narrowing to it would lay the child out again
-        // at the width it already had and place it where it already was --
-        // so a mutation removing that test stays GREEN and the test is kept
-        // as an early exit rather than as a rule. A child with a DEFINITE
-        // width cannot narrow at all -- an author sized it, and §9.5's
-        // answer for a box that does not fit beside a float is to move it
-        // down. And a band narrower than the child's min-content width is a
-        // band the child cannot use: narrowing into it would overflow, so
-        // moving down is right there too, which is the clamp that makes
-        // this terminate rather than squeezing a box to nothing.
-        if (band >= avail) {
-            return 0;
+    internal static int BlBfcFills(nome.Port.Cells model, int kid, int avail) {
+        // Whether this BFC child NARROWS to the band beside a float (D697):
+        // an AUTO inline size, which fills what it is offered. A child with
+        // a DEFINITE width -- a length or a percentage of the container
+        // (D877) -- cannot: an author sized it, and §9.5's answer for a box
+        // that does not fit beside a float is to move it down.
+        return Sizing.SzIsAuto(BmUsedInline(model, kid, avail));
+    }
+    internal static int BlBfcNeed(nome.Port.Cells model, nome.Port.Cells frags, int kid, int f, int fills) {
+        // D1439: how wide a band this BFC child needs. A SIZED one, its
+        // border box alone: §9.5 keeps the BORDER box off the floats, and its
+        // margins may lie over them as an ordinary block's do (WPT
+        // contain-layout-formatting-context-float-001: a `margin: 10px` box
+        // beside a 10px float sits flush against it, not 10px past it). One
+        // that FILLS its band (D697) has its margins inside the band, so it
+        // needs them too, an `auto` one nought.
+        if (fills == 0) {
+            return Fragment.FrAt(frags, f, Fragment.FfInlineSize());
         }
-        if (Sizing.SzIsAuto(BmUsedInline(model, kid, avail)) == 0) {
-            return 0;
+        return Lu.LuAdd(Lu.LuAdd(BlMargin(BmAt(model, kid, BmMarginInlineStart())), Fragment.FrAt(frags, f, Fragment.FfInlineSize())), BlMargin(BmAt(model, kid, BmMarginInlineEnd())));
+    }
+    internal static int BlBfcOffset(nome.Port.Cells model, nome.Port.Cells frags, int kid, int f, int bs, int bw, int avail, int flip, int fills, int normal) {
+        // D1439: where a BFC child placed in the band [bs, bs + bw) starts,
+        // from its parent's content box. A SIZED child stays where 10.3.3 put
+        // it in the container (`normal`) unless that puts its border box over
+        // a float, and is then moved just clear of it: §9.5 says only that the
+        // border box must not overlap, so a `margin-left: auto` box meets an
+        // end float and a negative margin cannot pull it over a start one. A
+        // child that FILLS the band (D697's narrowing) has its margins solved
+        // against the band, as before. The margins are taken as
+        // `bl-placed-offset`'s orthogonal branch takes them, from the
+        // fragment's own width; a FLIPPED child (`bl-flip`) has its own end
+        // margin on the parent's start side.
+        int wide = Fragment.FrAt(frags, f, Fragment.FfInlineSize());
+        int ps = BmAt(model, kid, BmMarginInlineStart());
+        int pe = BmAt(model, kid, BmMarginInlineEnd());
+        int off = normal - bs;
+        if (fills == 1) {
+            if (flip == 1) {
+                ps = BmAt(model, kid, BmMarginInlineEnd());
+                pe = BmAt(model, kid, BmMarginInlineStart());
+            }
+            int free = Lu.LuSub(Lu.LuSub(Lu.LuSub(bw, wide), BlMargin(ps)), BlMargin(pe));
+            off = BlMargin(ps);
+            if (free > 0) {
+                if (Sizing.SzIsAuto(ps) == 1) {
+                    if (Sizing.SzIsAuto(pe) == 1) {
+                        off = free / 2;
+                    } else {
+                        off = free;
+                    }
+                }
+            }
         }
-        if (band < BlInAt(intr, kid, BlInMin())) {
-            return 0;
+        if ((bs + bw) < avail) {
+            if ((off + wide) > bw) {
+                off = bw - wide;
+            }
         }
-        return 1;
+        if (bs > 0) {
+            if (off < 0) {
+                off = 0;
+            }
+        }
+        return bs + off;
     }
     internal static int BlDefer(nome.Port.Cells struts, int inner, int room, int content, int escaping, int cleared, int kstart, int ksize, int attached) {
         // Whether this child goes to the next fragment WHOLE: `bl-over`'s
@@ -3826,6 +3863,14 @@ public static class Blocklayout {
         int i = 0;
         if (Sizing.SzIsAuto(own) == 1) {
             own = Flexcross.CaNone();
+        }
+        // D1439: A SIZE-CONTAINED row's automatic cross size is an empty
+        // box's (css-contain-2 3.1; `ar-size-contained`, a `size` container
+        // too), its min and max cross sizes still applying.
+        if (Aspectratio.ArSizeContained(model, box) == 1) {
+            if (own == Flexcross.CaNone()) {
+                own = BlFlexAutoMain(model, box, 0);
+            }
         }
         // CD11, 9.8: a row laid out again as a flexed or stretched item
         // (`bl-flex-relay`) has that DEFINITE height, as one of its own.
@@ -5270,6 +5315,14 @@ public static class Blocklayout {
         if (forced != Lu.LuNone()) {
             definite = 1;
             content = forced;
+        }
+        // D1439: and a SIZE-CONTAINED one's automatic main size is an
+        // empty box's (css-contain-2 3.1).
+        if (definite == 0) {
+            if (Aspectratio.ArSizeContained(model, box) == 1) {
+                definite = 1;
+                content = BlFlexAutoMain(model, box, 0);
+            }
         }
         // D1349: A WRAPPING COLUMN WITH A HEIGHT NO PAGE HOLDS BREAKS
         // INTO STACKS OF LINES (css-flexbox-1 10.1, multi-line column):
@@ -7075,6 +7128,11 @@ public static class Blocklayout {
         if (r0 == 0) {
             if (@out == Fragment.FrComplete()) {
                 if ((Adjoin.AfAt(facts, box, Adjoin.AfHeightAuto()) == 1) || (Sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 1)) {
+                    // D1439: an empty box's when SIZE-CONTAINED (css-contain-2
+                    // 3.1); the rows are still sized by the items and overflow.
+                    if (Aspectratio.ArSizeContained(model, box) == 1) {
+                        content = 0;
+                    }
                     content = BlFlexAutoMain(model, box, content);
                 }
             }
@@ -9949,6 +10007,7 @@ public static class Blocklayout {
                         int kthrough = BrAt(results, kidfrag, BrThrough());
                         int ksize = Fragment.FrAt(frags, kidfrag, Fragment.FfBlockSize());
                         int koff = Lu.LuClamp(BmAt(model, box, BmEdgesInlineStart())) + BlPlacedOffset(model, frags, kid, kidfrag, innerAvail, BlFlip(facts, box, kid));
+                        int kavail = innerAvail;
                         int cw = Adjoin.AfAt(facts, kid, Adjoin.AfClear());
                         int cleared = 0;
                         int hasclear = 0;
@@ -9974,27 +10033,85 @@ public static class Blocklayout {
                                     want = Lu.LuAdd(content, Strut.StCollapse(Strut.StValue(struts, inner), kstart));
                                 }
                             }
-                            int band = Floats.FlBandWidth(flts, want, want + 1, innerAvail);
-                            if (BlNarrows(model, intr, kid, innerAvail, band) == 1) {
-                                nome.Port.CellsDrop(frags, fmark);
-                                nome.Port.CellsDrop(results, rmark);
-                                nome.Port.CellsDrop(links, lmark);
-                                nome.Port.CellsDrop(kidbuf, bmark);
-                                nome.Port.CellsDrop(flts, qmark);
-                                kidfrag = BlKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, band, Lu.LuNone(), -1, kind, mode, dir, qin, qtop);
-                                kstart = BlAfterBreak(BrAt(results, kidfrag, BrMarginStart()), resumed, attached, entryForced);
-                                kend = BrAt(results, kidfrag, BrMarginEnd());
-                                kthrough = BrAt(results, kidfrag, BrThrough());
-                                ksize = Fragment.FrAt(frags, kidfrag, Fragment.FfBlockSize());
-                                koff = Lu.LuClamp(BmAt(model, box, BmEdgesInlineStart())) + (Floats.FlBandStart(flts, want, want + 1) + BlInlineOffset(model, kid, band, BlFlip(facts, box, kid)));
-                            } else {
-                                int wide = Fragment.FrAt(frags, kidfrag, Fragment.FfInlineSize());
-                                int under = Floats.FlFit(flts, want, wide, innerAvail);
-                                if (under > want) {
-                                    content = under;
+                            if (Floats.FlN(flts) > 0) {
+                                int bffills = BlBfcFills(model, kid, innerAvail);
+                                int bffloor = BlInAt(intr, kid, BlInMin());
+                                int bfat = want;
+                                int bfgo = 1;
+                                int bftries = 0;
+                                int bfs = 0;
+                                int bfw = innerAvail;
+                                while (bfgo == 1) {
+                                    int bfreach = bfat + Lu.LuMax(ksize, 1);
+                                    int bfneed = BlBfcNeed(model, frags, kid, kidfrag, bffills);
+                                    int bfstep = 0;
+                                    // `step`: 0 take it here, 1 lay it out
+                                    // again at the band, 2 move on.
+                                    bfs = Floats.FlBandStart(flts, bfat, bfreach);
+                                    bfw = Floats.FlBandWidth(flts, bfat, bfreach, innerAvail);
+                                    if (bffills == 1) {
+                                        if (bfw != kavail) {
+                                            bfstep = 1;
+                                        }
+                                    }
+                                    if (bfw < innerAvail) {
+                                        if (bfstep == 0) {
+                                            if (bfneed > bfw) {
+                                                bfstep = 2;
+                                            }
+                                        }
+                                        if (bffills == 1) {
+                                            if (bfw < bffloor) {
+                                                bfstep = 2;
+                                            }
+                                        }
+                                    }
+                                    if (bfstep == 1) {
+                                        if (bftries >= 8) {
+                                            bfstep = 2;
+                                            if (bfw >= bfneed) {
+                                                bfstep = 0;
+                                            }
+                                        }
+                                    }
+                                    if (bfstep == 0) {
+                                        bfgo = 0;
+                                    }
+                                    if (bfstep == 1) {
+                                        nome.Port.CellsDrop(frags, fmark);
+                                        nome.Port.CellsDrop(results, rmark);
+                                        nome.Port.CellsDrop(links, lmark);
+                                        nome.Port.CellsDrop(kidbuf, bmark);
+                                        nome.Port.CellsDrop(flts, qmark);
+                                        kavail = bfw;
+                                        bftries += 1;
+                                        kidfrag = BlKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, kavail, Lu.LuNone(), BlCapUpto(kcap), kind, mode, dir, qin, qtop);
+                                        kstart = BlAfterBreak(BrAt(results, kidfrag, BrMarginStart()), resumed, attached, entryForced);
+                                        kend = BrAt(results, kidfrag, BrMarginEnd());
+                                        kthrough = BrAt(results, kidfrag, BrThrough());
+                                        ksize = Fragment.FrAt(frags, kidfrag, Fragment.FfBlockSize());
+                                    }
+                                    if (bfstep == 2) {
+                                        int bfnext = Floats.FlNextBottom(flts, bfat);
+                                        bftries = 0;
+                                        if (bfnext < 0) {
+                                            bfgo = 0;
+                                        } else {
+                                            bfat = bfnext;
+                                        }
+                                    }
+                                }
+                                if (bfat > want) {
+                                    content = bfat;
                                     escaping = 0;
                                     Strut.StReset(struts, inner);
                                     cleared = 1;
+                                }
+                                if (((bfs > 0) || (bfw < innerAvail)) || (kavail != innerAvail)) {
+                                    int bfedge = Lu.LuClamp(BmAt(model, box, BmEdgesInlineStart()));
+                                    int bfnormal = koff - bfedge;
+                                    int bfflip = BlFlip(facts, box, kid);
+                                    koff = bfedge + BlBfcOffset(model, frags, kid, kidfrag, bfs, bfw, innerAvail, bfflip, bffills, bfnormal);
                                 }
                             }
                         }
@@ -10009,7 +10126,7 @@ public static class Blocklayout {
                                     nome.Port.CellsDrop(flts, qmark);
                                     qtop = qreal;
                                     kcap = BlKidCap(facts, kid, capbase, content);
-                                    kidfrag = BlKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, innerAvail, Lu.LuNone(), BlCapUpto(kcap), kind, mode, dir, qin, qtop);
+                                    kidfrag = BlKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, kavail, Lu.LuNone(), BlCapUpto(kcap), kind, mode, dir, qin, qtop);
                                     kstart = BlAfterBreak(BrAt(results, kidfrag, BrMarginStart()), resumed, attached, entryForced);
                                     kend = BrAt(results, kidfrag, BrMarginEnd());
                                     kthrough = BrAt(results, kidfrag, BrThrough());
@@ -10027,7 +10144,7 @@ public static class Blocklayout {
                                     nome.Port.CellsDrop(links, lmark);
                                     nome.Port.CellsDrop(kidbuf, bmark);
                                     nome.Port.CellsDrop(flts, qmark);
-                                    kidfrag = BlKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, innerAvail, Lu.LuNone(), -1, kind, mode, dir, qin, qtop);
+                                    kidfrag = BlKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, kavail, Lu.LuNone(), -1, kind, mode, dir, qin, qtop);
                                     kstart = BlAfterBreak(BrAt(results, kidfrag, BrMarginStart()), resumed, attached, entryForced);
                                     kend = BrAt(results, kidfrag, BrMarginEnd());
                                     kthrough = BrAt(results, kidfrag, BrThrough());
@@ -10093,7 +10210,7 @@ public static class Blocklayout {
                                 nome.Port.CellsDrop(links, lmark);
                                 nome.Port.CellsDrop(kidbuf, bmark);
                                 nome.Port.CellsDrop(flts, qmark);
-                                kidfrag = BlKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, innerAvail, left, -1, kind, mode, dir, qin, qtop);
+                                kidfrag = BlKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, kavail, left, -1, kind, mode, dir, qin, qtop);
                                 kstart = BlAfterBreak(BrAt(results, kidfrag, BrMarginStart()), resumed, attached, entryForced);
                                 kend = BrAt(results, kidfrag, BrMarginEnd());
                                 kthrough = BrAt(results, kidfrag, BrThrough());

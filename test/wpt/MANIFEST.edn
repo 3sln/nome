@@ -578,14 +578,12 @@
    :expect "pass"}
   {:test "css/css-contain/contain-content-001.html",
    :suite "css-contain",
-   :expect "fail",
-   :reason
-   "formatting context beside a float (D1436): the contained block is now an independent formatting context, but nome does not narrow a formatting-context root beside a float (CSS 2.1 9.5); display: flow-root and overflow: hidden fail the same way. It is also a stacking context now, so it paints over the float, which is correct."}
+   :expect "pass"}
   {:test "css/css-contain/contain-content-002.html",
    :suite "css-contain",
    :expect "fail",
    :reason
-   "formatting context beside a float (D1436): the contained block is now an independent formatting context, but nome does not narrow a formatting-context root beside a float (CSS 2.1 9.5); display: flow-root and overflow: hidden fail the same way. It is also a stacking context now, so it paints over the float, which is correct."}
+   "empty child in a formatting-context root (D1439 corrected this reason; no float is involved): the lime `contain: content` box holds only an empty child with 30px margins, which nome collapses through and drops, so the lime box is 0px tall; as a flow root its auto height should end at that child's collapsed bottom margin edge (CSS 2.1 10.6.7), 60px of lime."}
   {:test "css/css-contain/contain-content-004.html",
    :suite "css-contain",
    :expect "pass"}
@@ -658,9 +656,7 @@
    :expect "pass"}
   {:test "css/css-contain/contain-paint-008.html",
    :suite "css-contain",
-   :expect "fail",
-   :reason
-   "absolutely positioned generated content inside an inline (D1436): the ::after's static position and the paragraph's lines differ from the reference before and after D1436 (510 pixels both times); the test's containment assertion itself holds (the inline is not a containment box)."}
+   :expect "pass"}
   {:test "css/css-contain/contain-paint-014.html",
    :suite "css-contain",
    :expect "fail",

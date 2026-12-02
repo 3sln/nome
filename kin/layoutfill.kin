@@ -99,7 +99,7 @@
                                     ca-stretch ca-space-between
                                     ca-space-around ca-space-evenly]]
             [nome.multicol :refer [mu-auto mu-is-multicol]]
-            [nome.stacking :refer [sk-independent]]
+            [nome.stacking :refer [sk-independent sk-size-contained]]
             [nome.pagecol :refer [pc-balance-last pc-auto pc-balance-all]]
             [nome.display :refer [ot-contents it-flow it-flow-root it-flex it-grid it-table ot-inline it-table-row it-table-column-group it-table-cell it-table-caption
                                   ot-block ot-none dp-parse dp-inner dp-size
@@ -444,6 +444,23 @@
   (comment "and a percentage, which layout resolves.")
   (return (ul-size t rows lens el (+ (ul-top) px))))
 
+(defn ^:pub ^I32 lo-rel-shift [^Blob t ^Cells rows ^Cells lens ^I32 el ^I32 axis
+                               ^I32 flip]
+  (comment "D1439: `el`'s CSS 2.1 9.4.3 offset on one PHYSICAL axis (0 x, 1 y)")
+  (comment "when it is `position: relative`, else nought -- what")
+  (comment "`lo-positioned-rows` writes into `rel` for a box with a placement,")
+  (comment "asked here for an INLINE box, which has none: the text pass moves")
+  (comment "the glyphs it owns instead. `flip` is a right-to-left element's")
+  (comment "horizontal axis. A percentage reads as `auto`: an inline's is of")
+  (comment "its containing block, which the text pass does not know.")
+  (if (< el 0) (return 0))
+  (if (!= (ut-word t rows el (us-position) (kwt-positioned)) 0) (return 0))
+  (if (== axis 0)
+    (return (rd-rel-offset (lo-inset t rows lens el (px-left))
+                           (lo-inset t rows lens el (px-right)) flip)))
+  (return (rd-rel-offset (lo-inset t rows lens el (px-top))
+                         (lo-inset t rows lens el (px-bottom)) 0)))
+
 (defn ^I32 lo-out-row [^Blob t ^Cells rows ^Cells lens ^Cells wmd ^I32 b
                        ^I32 el ^:mut ^Cells into]
   (comment "One out-of-flow box's row: the box, its four insets in the")
@@ -784,7 +801,12 @@
       (comment "B24: A `size` QUERY CONTAINER IS SIZE-CONTAINED in its block")
       (comment "axis too (css-contain-3 3.1): its automatic block size is an")
       (comment "empty box's, so a block-size query cannot move what it read.")
-      (if (== (ut-container-type t rows el) 2)
+      (comment "D1439: AND `contain: size` (or `strict`) ITSELF, css-contain-2 3.1:")
+      (comment "`the intrinsic sizes of the size containment box are determined")
+      (comment "as if the element had no content` (`nome.stacking` says where it")
+      (comment "applies; `contain-intrinsic-size` is not read, so `none`).")
+      (if (or (== (ut-container-type t rows el) 2)
+              (== (sk-size-contained boxes t rows b) 2))
         (ar-set-size-contained model row))
       (comment "B24: `visibility: collapse` (a flex item's strut, css-flexbox-1 4.4).")
       (if (== (ut-word t rows el (us-visibility) (kwt-visibility)) 1)
@@ -1141,6 +1163,24 @@
           (set b (+ b 1)))))
   (return 0))
 
+(defn ^I32 lo-table-wrapper [^Cells boxes ^Cells kids ^I32 b]
+  (comment "D1439: 1 when anonymous box `b` is a TABLE WRAPPER -- a `flow-root`")
+  (comment "with the table box among its children (`nome.boxtree`). css-tables-3")
+  (comment "2.2.1: `the table wrapper box establishes a block formatting")
+  (comment "context`, and CSS 2.1 9.5 names `the border box of a table` among")
+  (comment "the boxes that must not overlap a float; until D1439 the wrapper was")
+  (comment "an ordinary anonymous block, so a table beside a float that fitted")
+  (comment "went below it instead (the table box inside it saw the band, the")
+  (comment "wrapper the container).")
+  (if (!= (bx-at boxes b (bf-inner)) (it-flow-root)) (return 0))
+  (let [^I32 n (bx-at boxes b (bf-count)) ^:mut ^I32 k 0]
+    (while (< k n)
+      (let [^I32 kid (bx-kid boxes kids b k)]
+        (if (== (bx-at boxes kid (bf-inner)) (it-table))
+          (return 1))
+        (set k (+ k 1))))
+    (return 0)))
+
 (defn ^:pub ^I32 lo-layout-facts [^Cells boxes ^Cells kids ^Cells nodes ^Cells source ^Blob t
                                   ^Cells rows ^Cells sizes ^Cells lens
                                   ^Cells imgs ^Cells wmd ^:mut ^Cells names
@@ -1196,7 +1236,7 @@
               (set isroot 1))
             (if (< el 0)
               (do (bm-push model 0 0 0 0 0 0 0 0 (sz-auto) (sz-auto))
-                  (af-push facts 1 1 0 0 0 1 0 1 0 0 isroot 0)
+                  (af-push facts 1 1 (lo-table-wrapper boxes kids b) 0 0 1 0 1 0 0 isroot 0)
                   (let [^I32 up (cells-at parents b)]
                     (if (>= up 0)
                       (if (>= (bx-at boxes up (bf-inner)) (it-flex))
