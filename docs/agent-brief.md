@@ -9,6 +9,7 @@ Repo: /Users/raystubbs/Projects/@3sln/nome. Kin sources `kin/*.kin` emit to `gen
 - Commit message ends with a `Co-Authored-By:` line naming your own model/tool (e.g. `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>` or `Co-Authored-By: Codex <noreply@openai.com>`).
 - Other agents/sessions may touch this working tree. Commit only your own changes; if `git status` shows changes you didn't make, leave them and report.
 - Don't spawn sub-agents that can write files.
+- The session scratchpad is shared by every concurrent worker: keep all your scratch files (baseline drivers, inventories, probes) under your own `scratchpad/dNNNN/` subdirectory, never at its top level or in another worker's directory (D1435 overwrote a shared `scratchpad/base/`).
 
 ## Gates
 - Run one gate locally: `kin/scripts/cap 900 bb <gate> > /tmp/nome-g-<gate>.txt 2>&1; echo $?`. Green = exit 0 AND no `FAIL` in the output.
