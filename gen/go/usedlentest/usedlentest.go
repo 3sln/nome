@@ -564,9 +564,13 @@ func TestExAndChAreThePrimaryFonts(t *testing.T) {
 	port.CellsPush(um, 2048)
 	port.CellsPush(um, 0)
 	port.CellsPush(um, 0)
+	port.CellsPush(um, 0)
+	port.CellsPush(um, 0)
 	port.CellsPush(um, 2048)
 	port.CellsPush(um, 940)
 	port.CellsPush(um, 1229)
+	port.CellsPush(um, 1638)
+	port.CellsPush(um, 410)
 	cssvalues.CtxFill(ctx, 2048, 1024, 0, 0, 0, 0, 51200, 38400, 0)
 	usedlen.UlUnitCtx(ctx, um, 1, 2048)
 	port.AssertEq(t, port.CellsAt(ctx, cssvalues.CxEx()), 940, "ex is the x-height")
@@ -582,4 +586,10 @@ func TestExAndChAreThePrimaryFonts(t *testing.T) {
 	port.AssertEq(t, port.CellsAt(ctx, cssvalues.CxCh()), 1024, "no row is the fallback")
 	usedlen.UlUnitCtx(ctx, um, -1, 2048)
 	port.AssertEq(t, port.CellsAt(ctx, cssvalues.CxEx()), 1024, "nor is no node")
+	// D1437: `normal` is the ascent plus the descent, each scaled
+	// and rounded: at 1000 LU, 1638 -> 800 and 410 -> 200.
+	port.AssertEq(t, usedlen.UlNormalLh(um, 1, 1000), 1000, "normal is ascent plus descent")
+	port.AssertEq(t, usedlen.UlNormalLh(um, 1, 2048), 2048, "at the em square, the font units")
+	port.AssertEq(t, usedlen.UlNormalLh(um, 0, 2048), 0, "no ascent nor descent is nought")
+	port.AssertEq(t, usedlen.UlNormalLh(um, 2, 2048), 0, "no row is nought")
 }

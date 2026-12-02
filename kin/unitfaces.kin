@@ -17,14 +17,15 @@
 ;; `flex`) only costs a lookup.
 (ns nome.unitfaces
   (:require [nome.lang :refer [I32 Blob Blobs Cells blobs-len blobs-at new-cells]]
-            [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop blob-u8]]
+            [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop cells-fill blob-u8 blob-len]]
             [nome.dom :refer [node-at node-count nf-kind nf-parent nk-element]]
             [nome.usedtext :refer [ut-at ut-writer us-font-size]]
-            [nome.usedlen :refer [ul-fill ul-count ul-slot ul-um-stride]]
+            [nome.usedlen :refer [ul-fill ul-text-count ul-slot ul-um-stride]]
             [nome.cssvalues :refer [vp-width vp-height vp-set]]
             [nome.textfaces :refer [tf-face-set tf-face-of]]
             [nome.cmap :refer [glyph-for]]
-            [nome.metrics :refer [units-per-em x-height advance]]
+            [nome.metrics :refer [units-per-em x-height advance hhea-ascender
+                                  hhea-descender]]
             [kin.lang :refer [defn return let set while if do comment
                               + - * < > >= == != and or]]))
 
@@ -41,6 +42,22 @@
         (if (and (or (== a 101) (== a 69)) (or (== b 120) (== b 88)))
           (return 1))
         (set j (+ j 1))))
+    (return 0)))
+
+(defn ^I32 uf-spells-lh [^Blob t]
+  (comment "D1437: whether ANY answer in the table spells `lh`, any case.")
+  (comment "One pass over the bytes, so a document with no `lh` or `rlh`")
+  (comment "pays nothing more; a false positive (a URL, a family name)")
+  (comment "costs only the face lookups below.")
+  (let [^I32 n (blob-len t)
+        ^:mut ^I32 j 0]
+    (while (< (+ j 1) n)
+      (do (let [^I32 a (blob-u8 t j)]
+            (if (or (== a 108) (== a 76))
+              (let [^I32 b (blob-u8 t (+ j 1))]
+                (if (or (== b 104) (== b 72))
+                  (return 1)))))
+          (set j (+ j 1))))
     (return 0)))
 
 (defn ^I32 uf-mark [^Blob t ^Cells rows ^Cells nodes ^I32 el ^I32 slot
@@ -74,18 +91,36 @@
         ^Cells marks (new-cells)
         ^:mut ^I32 top -1
         ^:mut ^I32 asked 0
+        ^I32 spells (uf-spells-lh t)
         ^:mut ^I32 e from]
+    (comment "D1437: A TABLE THAT SPELLS `lh` NEVER GETS AN EMPTY `um` -- with")
+    (comment "no faces, a row of zeroes a node -- which is how `ul-fill` knows,")
+    (comment "without scanning again, that some value may measure in it.")
     (if (== (blobs-len faces) 0)
-      (return 0))
+      (do (if (== spells 1)
+            (cells-fill um (* n (ul-um-stride)) 0))
+          (return 0)))
     (if (< e 0) (set e 0))
     (while (< e n)
       (do (if (== (node-at nodes e (nf-kind)) (nk-element))
             (do (let [^:mut ^I32 k 0]
-                  (while (< k (ul-count))
+                  (while (< k (ul-text-count))
                     (do (uf-mark t rows nodes e (ul-slot k) marks)
                         (set k (+ k 1)))))
                 (uf-mark t rows nodes e (us-font-size) marks)))
           (set e (+ e 1))))
+    (comment "D1437: `lh` IS A FONT UNIT TOO wherever the `line-height` it")
+    (comment "reads is `normal` -- the writer's, its parent's, the root's, the")
+    (comment "initial value's, and (for the paint-side readers, through")
+    (comment "`ul-lh-unit`) any element's. A table that spells `lh` anywhere")
+    (comment "asks every element, from the first: `ul-fill` evaluates an")
+    (comment "ancestor's `lh` again where a later node needs it.")
+    (if (== spells 1)
+      (let [^:mut ^I32 q 0]
+        (while (< q n)
+          (do (if (== (node-at nodes q (nf-kind)) (nk-element))
+                (cells-push marks q))
+              (set q (+ q 1))))))
     (if (== (cells-len marks) 0)
       (return 0))
     (let [^:mut ^I32 j 0]
@@ -113,6 +148,8 @@
                             ^I32 zero (glyph-for b 48)]
                         (cells-set um at (units-per-em b))
                         (cells-set um (+ at 1) (x-height b))
+                        (cells-set um (+ at 3) (hhea-ascender b))
+                        (cells-set um (+ at 4) (- 0 (hhea-descender b)))
                         (if (> zero 0)
                           (cells-set um (+ at 2) (advance b zero)))
                         (set asked (+ asked 1))))))))

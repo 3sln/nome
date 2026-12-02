@@ -170,9 +170,9 @@ public static class Emitloop {
                 nome.Port.CellsPush(hidden, Paintfill.PfHidden(t, rows, nodes, Boxtree.BxAt(boxes, hb, Boxtree.BfEl())));
                 hb += 1;
             }
-            Shadowvalue.SvBuild(boxes, nodes, t, rows, sizes, root, vw, vh, hidden, radii);
+            Shadowvalue.SvBuild(boxes, nodes, t, rows, sizes, lens, root, vw, vh, hidden, radii);
         }
-        Filtervalue.FvBuild(boxes, nodes, attrs, text, t, rows, sizes, root, vw, vh, radii);
+        Filtervalue.FvBuild(boxes, nodes, attrs, text, t, rows, sizes, lens, root, vw, vh, radii);
         // D1409: an HTML element's graph draws its feImage elements.
         Htmlfilter.HlBuild(nodes, attrs, text, vw * 16, vh * 16, faces, fdesc, fspan, assets, radii);
         Formpaint.FpBuild(boxes, kids, nodes, attrs, text, t, rows, radii);
@@ -212,7 +212,7 @@ public static class Emitloop {
         }
         Dlbuild.DbResolvedEdges(frags, colours);
         Overflowpaint.OvBuild(boxes, kids, nodes, t, rows, placed, images);
-        Transformpaint.HpBuild(boxes, nodes, t, rows, sizes, placed, frags, root, vw, vh, images);
+        Transformpaint.HpBuild(boxes, nodes, t, rows, sizes, lens, placed, frags, root, vw, vh, images);
         Htmlmask.HmBuild(boxes, nodes, attrs, text, t, rows, lens, placed, frags, radii, lattice, vw, vh, images);
         Htmlclip.HcBuild(boxes, nodes, attrs, text, t, rows, sizes, lens, placed, frags, radii, root, vw, vh, images);
         return nome.Port.CellsLen(steps);

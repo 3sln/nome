@@ -591,6 +591,7 @@ pub fn hc_build(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, 
                 writer = crate::port::cells_at(rows, writer_at + 2);
             }
             ctx_fill(ctx, ul_font_size(sizes, writer, root), root, 0, 0, 0, 0, vw, vh, 0);
+            ul_lh_ctx(ctx, lens, nodes, writer);
             while k < 4 {
                 crate::port::cells_push(edges, ul_box_edge(t, rows, lens, el, ul_margin() + k));
                 k += 1;

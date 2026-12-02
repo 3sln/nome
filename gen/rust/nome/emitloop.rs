@@ -208,9 +208,9 @@ pub fn ep_tagged_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::
             crate::port::cells_push(hidden, pf_hidden(t, rows, nodes, bx_at(boxes, hb, bf_el())));
             hb += 1;
         }
-        sv_build(boxes, nodes, t, rows, sizes, root, vw, vh, hidden, radii);
+        sv_build(boxes, nodes, t, rows, sizes, lens, root, vw, vh, hidden, radii);
     }
-    fv_build(boxes, nodes, attrs, text, t, rows, sizes, root, vw, vh, radii);
+    fv_build(boxes, nodes, attrs, text, t, rows, sizes, lens, root, vw, vh, radii);
     // D1409: an HTML element's graph draws its feImage elements.
     hl_build(nodes, attrs, text, vw * 16, vh * 16, faces, fdesc, fspan, assets, radii);
     fp_build(boxes, kids, nodes, attrs, text, t, rows, radii);
@@ -250,7 +250,7 @@ pub fn ep_table_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::p
     }
     db_resolved_edges(frags, colours);
     ov_build(boxes, kids, nodes, t, rows, placed, images);
-    hp_build(boxes, nodes, t, rows, sizes, placed, frags, root, vw, vh, images);
+    hp_build(boxes, nodes, t, rows, sizes, lens, placed, frags, root, vw, vh, images);
     hm_build(boxes, nodes, attrs, text, t, rows, lens, placed, frags, radii, lattice, vw, vh, images);
     hc_build(boxes, nodes, attrs, text, t, rows, sizes, lens, placed, frags, radii, root, vw, vh, images);
     return crate::port::cells_len(steps);

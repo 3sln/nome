@@ -5,7 +5,7 @@
  (:require [nome.lang :refer [I32 Blob Bytes Cells new-cells new-bytes bytes-push bytes-blob]]
            [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set blob-u8 blob-len]]
            [nome.usedtext :refer [us-clip-path ut-clip-active ut-any-clip ut-from ut-to ut-at]]
-           [nome.usedlen :refer [ul-font-size ul-box-edge ul-margin ul-bg-position-words ul-bg-position-group ul-bg-position-axis]]
+           [nome.usedlen :refer [ul-font-size ul-lh-ctx ul-box-edge ul-margin ul-bg-position-words ul-bg-position-group ul-bg-position-axis]]
            [nome.cssvalues :refer [ctx-fill cx-font-size cx-root-font-size cx-vw cx-vh]]
            [nome.csstokens :refer [css-tokenize-range ct-ident ct-function ct-string ct-delim ct-comma ct-rparen ct-lparen name-cp name-next]]
            [nome.kwtable :refer [kw-fold]]
@@ -262,6 +262,7 @@
            ^I32 writer-at (ut-at rows el (us-clip-path)) ^:mut ^I32 writer el ^:mut ^I32 k 0]
       (if (>= writer-at 0) (set writer (cells-at rows (+ writer-at 2))))
       (ctx-fill ctx (ul-font-size sizes writer root) root 0 0 0 0 vw vh 0)
+      (ul-lh-ctx ctx lens nodes writer)
       (while (< k 4) (do (cells-push edges (ul-box-edge t rows lens el (+ (ul-margin) k))) (set k (+ k 1))))
       (set k 0) (while (< k 4) (do (cells-push edges (fr-at frags f (+ (ff-border) k))) (set k (+ k 1))))
       (set k 0) (while (< k 4) (do (cells-push edges (fr-at frags f (+ (ff-padding) k))) (set k (+ k 1))))

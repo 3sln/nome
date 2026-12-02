@@ -3119,6 +3119,15 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     if lc_limit == -2 {
         crate::port::cells_set(lns, b * bl_lines_stride(), 0);
         bm_set_clamp_point(model, b, 1);
+        // D1437: and its content is none: an `auto` block
+        // size the first break wrote (all its lines) is
+        // zero, as `total` would be for no line.
+        if (bm_at(model, b, bm_block_size()) == sz_auto()) || (crate::port::cells_at(auto, b) == 1) {
+            let zpending: i32 = tp_pending_block_edges(model, b);
+            crate::port::cells_set(auto, b, 1);
+            bm_set_content_block(model, b);
+            crate::port::cells_set(model, (b * bm_stride()) + bm_block_size(), zpending);
+        }
         return 0;
     }
     if clamp_at < 0 {

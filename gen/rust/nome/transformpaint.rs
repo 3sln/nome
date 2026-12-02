@@ -26,7 +26,7 @@ pub fn hp_at(images: &mut crate::port::Cells, start: i32, q: i32) -> i32 {
     }
     return base + 1 + (q * 7);
 }
-pub fn hp_build(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, mut images: &mut crate::port::Cells) -> i32 {
+pub fn hp_build(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, mut images: &mut crate::port::Cells) -> i32 {
     let start: i32 = ov_start(images);
     let mut b: i32 = 0;
     let mut enabled: i32 = 0;
@@ -70,6 +70,7 @@ pub fn hp_build(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, 
             let bf: i32 = ut_from(t, rows, el, us_transform_box());
             let be: i32 = ut_to(t, rows, el, us_transform_box());
             ctx_fill(ctx, ul_font_size(sizes, el, root), root, 0, 0, 0, 0, vw, vh, 0);
+            ul_lh_ctx(ctx, lens, nodes, el);
             if (ht_is(t, bf, be, 27) == 1) || (ht_is(t, bf, be, 28) == 1) {
                 let top: i32 = fr_at(frags, frag, ff_border()) + fr_at(frags, frag, ff_padding());
                 let right: i32 = fr_at(frags, frag, ff_border() + 1) + fr_at(frags, frag, ff_padding() + 1);

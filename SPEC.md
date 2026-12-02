@@ -5588,6 +5588,20 @@ either type and the block axis from a `size` one, else of the small viewport
 projection: a document that uses one projects again once its containers are
 measured (SPEC 2.2.1's loop, at most `cq-rounds` more times).
 
+An `lh` length (CSS Values 4 §6.1.1, D1437) is the COMPUTED `line-height` of
+the element it is resolved on (its writer), as an absolute length: a number
+times that element's own font size, a length or percentage as computed (an
+inherited percentage is its writer's length), and `normal` its first
+available font's `hhea` ascent plus descent at its font size -- the same
+number the line box uses for `normal`, so `Nlh` of a `normal` paragraph is N
+of its lines. `rlh` is the root element's `lh`. In `line-height` and
+`font-size` both refer to the parent's values, and on the root to the
+initial ones (`normal` in the root's face at the initial font size), which
+breaks the cycle. The used lengths (`nome.usedlen`), shadows, outlines,
+filters, transforms, `clip-path` and `shape-outside` read them; background
+sizes and positions, border radii, gradients, border images, `@page`
+contexts and media and container query conditions still take `lh` as 0.
+
 A `var()` of a custom property registered `<length>` or `<length-percentage>`
 (css-properties-values-api-1 2.4, B24 D1394 and D1400) is that property's
 computed value, an absolute length, so its relative units are those of the

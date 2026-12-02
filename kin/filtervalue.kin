@@ -8,7 +8,7 @@
            [nome.displaylist :refer [dl-backdrop]]
            [nome.boxtree :refer [bx-count bx-at bf-el]]
            [nome.dom :refer [node-at nf-kind nk-text]]
-           [nome.usedlen :refer [ul-font-size]]
+           [nome.usedlen :refer [ul-font-size ul-lh-ctx]]
            [nome.lu :refer [lu-add]]
            [nome.svggradient :refer [gr-find]]
            [nome.svgstyle :refer [ss-build]]
@@ -135,7 +135,7 @@
       (if (or (>= q (blob-len b)) (!= (blob-u8 b q) 35)) (return -1))
       (return (gr-find nodes attrs text b)))))
 
-(defn ^I32 fv-build-box [^Blob t ^Cells rows ^Cells sizes ^I32 root ^I32 vw ^I32 vh
+(defn ^I32 fv-build-box [^Blob t ^Cells rows ^Cells sizes ^Cells lens ^I32 root ^I32 vw ^I32 vh
                          ^I32 el ^I32 box ^I32 field ^I32 effect ^:mut ^Cells program
                          ^:mut ^Cells ctx ^:mut ^Cells rgba ^:mut ^Cells merged
                          ^Cells nodes ^Cells attrs ^Cells text ^:mut ^Cells sstyles ^:mut ^Cells svalues]
@@ -144,6 +144,7 @@
         ^:mut ^I32 current -16777216]
     (if (>= from to) (return 0))
     (ctx-fill ctx (ul-font-size sizes (ut-writer rows el field) root) root 0 0 0 0 vw vh 0)
+    (ul-lh-ctx ctx lens nodes (ut-writer rows el field))
     (if (== (ut-colour-word t rows (new-cells) (new-cells) (new-cells) (new-cells)
                             ctx rgba el (us-color)) (ck-rgba))
       (set current (sv-pack rgba)))
@@ -178,7 +179,7 @@
           (set q (+ q 5))))))
   (return 1))
 
-(defn ^:pub ^I32 fv-build [^Cells boxes ^Cells nodes ^Cells attrs ^Cells text ^Blob t ^Cells rows ^Cells sizes ^I32 root ^I32 vw ^I32 vh ^:mut ^Cells radii]
+(defn ^:pub ^I32 fv-build [^Cells boxes ^Cells nodes ^Cells attrs ^Cells text ^Blob t ^Cells rows ^Cells sizes ^Cells lens ^I32 root ^I32 vw ^I32 vh ^:mut ^Cells radii]
   (let [^I32 filter (fv-enabled-slot rows (us-filter))
         ^I32 backdrop (fv-enabled-slot rows (us-backdrop-filter))]
     (if (and (== filter 0) (== backdrop 0)) (return 0))
@@ -196,9 +197,9 @@
           (let [^I32 el (bx-at boxes b (bf-el))]
             (if (and (>= el 0) (!= (node-at nodes el (nf-kind)) (nk-text)))
               (do (if (== filter 1)
-                    (fv-build-box t rows sizes root vw vh el b (us-filter) 4 program ctx rgba merged nodes attrs text sstyles svalues))
+                    (fv-build-box t rows sizes lens root vw vh el b (us-filter) 4 program ctx rgba merged nodes attrs text sstyles svalues))
                   (if (== backdrop 1)
-                    (fv-build-box t rows sizes root vw vh el b (us-backdrop-filter) (fv-backdrop-record) program ctx rgba merged nodes attrs text sstyles svalues)))))
+                    (fv-build-box t rows sizes lens root vw vh el b (us-backdrop-filter) (fv-backdrop-record) program ctx rgba merged nodes attrs text sstyles svalues)))))
           (set b (+ b 1))))
       (fv-copy radii old old-end merged)
       (if (> (cells-len merged) start)

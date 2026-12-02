@@ -19,7 +19,7 @@ public static class Transformpaint {
         }
         return @base + 1 + (q * 7);
     }
-    public static int HpBuild(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells placed, nome.Port.Cells frags, int root, int vw, int vh, nome.Port.Cells images) {
+    public static int HpBuild(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells placed, nome.Port.Cells frags, int root, int vw, int vh, nome.Port.Cells images) {
         int start = Overflowpaint.OvStart(images);
         int b = 0;
         int enabled = 0;
@@ -63,6 +63,7 @@ public static class Transformpaint {
                 int bf = Usedtext.UtFrom(t, rows, el, Usedtext.UsTransformBox());
                 int be = Usedtext.UtTo(t, rows, el, Usedtext.UsTransformBox());
                 Cssvalues.CtxFill(ctx, Usedlen.UlFontSize(sizes, el, root), root, 0, 0, 0, 0, vw, vh, 0);
+                Usedlen.UlLhCtx(ctx, lens, nodes, el);
                 if ((Htmltransform.HtIs(t, bf, be, 27) == 1) || (Htmltransform.HtIs(t, bf, be, 28) == 1)) {
                     int top = Fragment.FrAt(frags, frag, Fragment.FfBorder()) + Fragment.FrAt(frags, frag, Fragment.FfPadding());
                     int right = Fragment.FrAt(frags, frag, Fragment.FfBorder() + 1) + Fragment.FrAt(frags, frag, Fragment.FfPadding() + 1);

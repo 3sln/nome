@@ -30,7 +30,7 @@ The counts below derive from committed expectations, not a new WPT run.
 | css-grid | 2 / 2 | 0 |
 | css-lists | 2 / 2 | 0 |
 | css-multicol | 9 / 15 | 0 |
-| css-overflow | 48 / 49 | 0 |
+| css-overflow | 84 / 85 | 0 |
 | css-page | 12 / 15 | 0 |
 | css-tables | 3 / 3 | 0 |
 | css-text | 16 / 17 | 0 |
@@ -87,6 +87,7 @@ The counts below derive from committed expectations, not a new WPT run.
 | Images | partial | PNG/JPEG/JP2/GIF/WebP/SVG input. GIF and WebP animations print their first frame, not a timeline; JP2 passes through as JPXDecode (not under PDF/A-1; a bare .j2k codestream is refused); JPEG, PNG and WebP EXIF orientation is applied. | [D1162](../ROADMAP.md#decisions-log), [D1309](../ROADMAP.md#decisions-log), [D1310](../ROADMAP.md#decisions-log), [docs/research/webp.md](../docs/research/webp.md) |
 | Resolver policy and bounds | implemented subset | Opt-in confined files and DNS-pinned HTTP, thirteen bounds, completed-stage time checks. Custom resolvers need their own policy. | [D1193](../ROADMAP.md#decisions-log), [D1194](../ROADMAP.md#decisions-log), [docs/security.md](../docs/security.md), [docs/limits.md](../docs/limits.md) |
 | Packaging, fonts and settings | local verification | Nine package hosts tested locally; publication pending. Imposition and duplex work; tagged n-up refuses. | [D1195](../ROADMAP.md#decisions-log), [D1196](../ROADMAP.md#decisions-log), [D1197](../ROADMAP.md#decisions-log), [D1198](../ROADMAP.md#decisions-log), [D1199](../ROADMAP.md#decisions-log), [D1200](../ROADMAP.md#decisions-log), [docs/settings.md](../docs/settings.md) |
+| Line-height units (lh, rlh) | partial | lh is the element's computed line-height (a number times its own font size, a length or percentage as computed, normal from its first available font's ascent and descent as the line box measures it); rlh is the root's; in line-height and font-size both are the parent's, on the root the initial value's (css-values-4 6.1.1). Read by the used lengths (sizes, margins, padding, insets, gaps, spacing, line-height, vertical-align, text-indent), shadows, outlines, filters, transforms, clip-path and shape-outside. Not yet: background-size/-position, border radii, gradients, border images, @page contexts, and media or container query conditions, which take lh as 0. | [D1437](../ROADMAP.md#decisions-log), [SPEC.md](../SPEC.md) |
 | Robustness and resource lifetime | bounded evidence | 50k-page experiment, font/hostile-input fixes and 86 four-host replay fixtures; not proof that all hostile inputs terminate. | [D1201](../ROADMAP.md#decisions-log), [D1202](../ROADMAP.md#decisions-log), [D1203](../ROADMAP.md#decisions-log), [D1204](../ROADMAP.md#decisions-log), [docs/research/fuzzing.md](../docs/research/fuzzing.md) |
 
 ## Property catalog

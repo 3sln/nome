@@ -339,7 +339,7 @@ func fvTarget(t []byte, from int32, to int32, nodes *port.Cells, attrs *port.Cel
 	return svggradient.GrFind(nodes, attrs, text, b)
 }
 
-func fvBuildBox(t []byte, rows *port.Cells, sizes *port.Cells, root int32, vw int32, vh int32, el int32, box int32, field int32, effect int32, program *port.Cells, ctx *port.Cells, rgba *port.Cells, merged *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, sstyles *port.Cells, svalues *port.Cells) int32 {
+func fvBuildBox(t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, root int32, vw int32, vh int32, el int32, box int32, field int32, effect int32, program *port.Cells, ctx *port.Cells, rgba *port.Cells, merged *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, sstyles *port.Cells, svalues *port.Cells) int32 {
 	if shadowvalue.SvActive(t, rows, el, field) == 0 {
 		return 0
 	}
@@ -350,6 +350,7 @@ func fvBuildBox(t []byte, rows *port.Cells, sizes *port.Cells, root int32, vw in
 		return 0
 	}
 	cssvalues.CtxFill(ctx, usedlen.UlFontSize(sizes, usedtext.UtWriter(rows, el, field), root), root, 0, 0, 0, 0, vw, vh, 0)
+	usedlen.UlLhCtx(ctx, lens, nodes, usedtext.UtWriter(rows, el, field))
 	if usedtext.UtColourWord(t, rows, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), ctx, rgba, el, usedtext.UsColor()) == cssvalues.CkRgba() {
 		current = shadowvalue.SvPack(rgba)
 	}
@@ -410,7 +411,7 @@ func fvBuildBox(t []byte, rows *port.Cells, sizes *port.Cells, root int32, vw in
 	return 1
 }
 
-func FvBuild(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, root int32, vw int32, vh int32, radii *port.Cells) int32 {
+func FvBuild(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, root int32, vw int32, vh int32, radii *port.Cells) int32 {
 	var filter int32 = fvEnabledSlot(rows, usedtext.UsFilter())
 	var backdrop int32 = fvEnabledSlot(rows, usedtext.UsBackdropFilter())
 	if (filter == 0) && (backdrop == 0) {
@@ -438,10 +439,10 @@ func FvBuild(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port
 		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
 		if (el >= 0) && (dom.NodeAt(nodes, el, dom.NfKind()) != dom.NkText()) {
 			if filter == 1 {
-				fvBuildBox(t, rows, sizes, root, vw, vh, el, b, usedtext.UsFilter(), 4, program, ctx, rgba, merged, nodes, attrs, text, sstyles, svalues)
+				fvBuildBox(t, rows, sizes, lens, root, vw, vh, el, b, usedtext.UsFilter(), 4, program, ctx, rgba, merged, nodes, attrs, text, sstyles, svalues)
 			}
 			if backdrop == 1 {
-				fvBuildBox(t, rows, sizes, root, vw, vh, el, b, usedtext.UsBackdropFilter(), FvBackdropRecord(), program, ctx, rgba, merged, nodes, attrs, text, sstyles, svalues)
+				fvBuildBox(t, rows, sizes, lens, root, vw, vh, el, b, usedtext.UsBackdropFilter(), FvBackdropRecord(), program, ctx, rgba, merged, nodes, attrs, text, sstyles, svalues)
 			}
 		}
 		b += 1

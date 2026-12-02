@@ -309,7 +309,7 @@ public final class Shadowvalue {
         }
         return fallback;
     }
-    public static int svOutlineRecord(byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, int root, int vw, int vh, int el, int box, int current, nome.Port.Cells ctx, nome.Port.Cells out) {
+    public static int svOutlineRecord(byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells nodes, int root, int vw, int vh, int el, int box, int current, nome.Port.Cells ctx, nome.Port.Cells out) {
         int style = svOutlineStyle(t, rows, el);
         if (style == 0) {
             return 0;
@@ -321,6 +321,7 @@ public final class Shadowvalue {
         int color = current;
         nome.Port.Cells col = nome.Port.newCells();
         Cssvalues.ctxFill(ctx, Usedlen.ulFontSize(sizes, Usedtext.utWriter(rows, el, Usedtext.usOutlineWidth()), root), root, 0, 0, 0, 0, vw, vh, 0);
+        Usedlen.ulLhCtx(ctx, lens, nodes, Usedtext.utWriter(rows, el, Usedtext.usOutlineWidth()));
         if (keyword == 2) {
             width = 64;
         } else if (keyword == 4) {
@@ -339,6 +340,7 @@ public final class Shadowvalue {
             return 0;
         }
         Cssvalues.ctxFill(ctx, Usedlen.ulFontSize(sizes, Usedtext.utWriter(rows, el, Usedtext.usOutlineOffset()), root), root, 0, 0, 0, 0, vw, vh, 0);
+        Usedlen.ulLhCtx(ctx, lens, nodes, Usedtext.utWriter(rows, el, Usedtext.usOutlineOffset()));
         int offset = svOutlineLength(t, Usedtext.utFrom(t, rows, el, Usedtext.usOutlineOffset()), Usedtext.utTo(t, rows, el, Usedtext.usOutlineOffset()), ctx, 0);
         nome.Port.cellsPush(out, box);
         nome.Port.cellsPush(out, 3);
@@ -372,7 +374,7 @@ public final class Shadowvalue {
         }
         return 0;
     }
-    public static int svBuild(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, int root, int vw, int vh, nome.Port.Cells hidden, nome.Port.Cells out) {
+    public static int svBuild(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, int root, int vw, int vh, nome.Port.Cells hidden, nome.Port.Cells out) {
         int start = nome.Port.cellsLen(out);
         int b = 0;
         nome.Port.Cells ctx = nome.Port.newCells();
@@ -397,6 +399,7 @@ public final class Shadowvalue {
                             current = svPack(col);
                         }
                         Cssvalues.ctxFill(ctx, Usedlen.ulFontSize(sizes, writer, root), root, 0, 0, 0, 0, vw, vh, 0);
+                        Usedlen.ulLhCtx(ctx, lens, nodes, writer);
                         svReadMode(t, from, to, b, current, ctx, kind, out);
                     }
                 }
@@ -406,7 +409,7 @@ public final class Shadowvalue {
                         outlineCurrent = svPack(col);
                     }
                     Cssvalues.ctxFill(ctx, Usedlen.ulFontSize(sizes, el, root), root, 0, 0, 0, 0, vw, vh, 0);
-                    svOutlineRecord(t, rows, sizes, root, vw, vh, el, b, outlineCurrent, ctx, out);
+                    svOutlineRecord(t, rows, sizes, lens, nodes, root, vw, vh, el, b, outlineCurrent, ctx, out);
                 }
             }
             b += 1;

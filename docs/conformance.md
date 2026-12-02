@@ -236,10 +236,10 @@ show its gaps.
 | css-multicol | 9 / 15 | 60% | 0 |
 | css-writing-modes | 9 / 14 | 64.3% | 0 |
 | mathml | 10 / 16 | 62.5% | 0 |
-| css-overflow | 48 / 49 | 98.0% | 0 |
+| css-overflow | 84 / 85 | 98.8% | 0 |
 | css-contain | 38 / 61 | 62.3% | 0 |
 | css-will-change | 26 / 38 | 68.4% | 0 |
-| **Total** | **195 / 258** | **75.6%** | **2 cases + 1 suite** |
+| **Total** | **231 / 294** | **78.6%** | **2 cases + 1 suite** |
 
 D1428 added 33 `css/css-overflow/line-clamp` cases and their 18 references
 from the same pin, chosen from a Go-only pre-run of the 120 static
@@ -258,8 +258,17 @@ pass lost): the 16 non-tentative ones that turned from fail to pass --
 word-level fit (eleven block-ellipsis cases), and auto clamp points
 (line-clamp-auto-011, 037) -- with their 10 references. with-floats-006 stays
 a documented failure, now for its reference's float placement. 76 of the
-still-failing cases size in `lh`, which nome resolves as `line-height:
+still-failing cases size in `lh`, which nome resolved as `line-height:
 normal`'s.
+
+D1437 made `lh` the computed `line-height` (and `rlh` the root's): a second
+Go-only pre-run of the same 274 cases passes 175 (138 before, none lost),
+and the 36 non-tentative new passes are vendored with their 16 references --
+the `line-clamp-auto-*` cases that size in `lh` (including the ruby,
+balance, abspos/fixed-pos and `max-height` variants), line-clamp-011, 035,
+042, block-ellipsis-041 and continue-001. line-clamp-auto-037 (`max-height:
+0.5lh`, no line inside it) kept passing only once a container whose own
+text has no line before the limit was given no content height.
 
 D1434 added css-tables' percentage-sizing-of-table-cell-007 (a percentage-
 height scroll container in an auto-height cell is 0px, css-tables-3 3.10.2;

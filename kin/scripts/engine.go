@@ -5615,6 +5615,51 @@ func main() {
 		// inline starts before the clamp point is not.
 		check("line-clamp D1435: an abspos in an inline after the clamp point is not drawn",lcProbe("line-clamp:1",`<p>AA <span style="position:relative">AA<b style="position:absolute;top:0;left:0;width:5px;height:5px;background:blue"></b></span></p>`),"pages=1 h=1144 A=2 X=0 lastX=0 dots=1 dot=1442,927 blue=0 lime=1144 clips=2")
 		check("line-clamp D1435: one in an inline holding the clamp point is",lcProbe("line-clamp:1",`<p><span style="position:relative">AA AA<b style="position:absolute;top:0;left:0;width:5px;height:5px;background:blue"></b></span></p>`),"pages=1 h=1144 A=2 X=0 lastX=0 dots=1 dot=1442,927 blue=1 lime=1144 clips=1")
+
+		// D1437: css-values-4 6.1.1 -- `lh` is the element's COMPUTED
+		// `line-height` (a number times its own font size, a length or a
+		// percentage as computed, `normal` from its first available font),
+		// and `rlh` the root's. In `line-height` and `font-size` they are the
+		// parent's. Font A's `normal` at 16px is 1144 (one unclamped line).
+		check("lh D1437: lh is a length line-height",lcProbe("line-height:20px;height:2lh",""),"pages=1 h=2560 A=0 X=0 lastX=0 dots=0 dot=0,0 blue=0 lime=2560 clips=0")
+		check("lh D1437: lh of normal is the font's line",lcProbe("height:2lh",""),"pages=1 h=2288 A=0 X=0 lastX=0 dots=0 dot=0,0 blue=0 lime=2288 clips=0")
+		check("lh D1437: lh of a number is the number times the font size",lcProbe("line-height:1.5;height:2lh",""),"pages=1 h=3072 A=0 X=0 lastX=0 dots=0 dot=0,0 blue=0 lime=3072 clips=0")
+		check("lh D1437: lh of a percentage is of the font size",lcProbe("line-height:150%;height:2lh",""),"pages=1 h=3072 A=0 X=0 lastX=0 dots=0 dot=0,0 blue=0 lime=3072 clips=0")
+		// An inherited number multiplies the child's own 32px (48px); an
+		// inherited percentage was computed at its writer (24px).
+		check("lh D1437: an inherited number is the child's font size times it",lcProbe("line-height:1.5",`<p style="font-size:32px;height:1lh"></p>`),"pages=1 h=3072 A=0 X=0 lastX=0 dots=0 dot=0,0 blue=0 lime=3072 clips=0")
+		check("lh D1437: an inherited percentage is its writer's length",lcProbe("line-height:150%",`<p style="font-size:32px;height:1lh"></p>`),"pages=1 h=1536 A=0 X=0 lastX=0 dots=0 dot=0,0 blue=0 lime=1536 clips=0")
+		// The cycle rules: lh in line-height (2 x 20px) and in font-size
+		// (20px, then line-height 1) is the parent's.
+		check("lh D1437: lh in line-height is the parent's",lcProbe("line-height:20px",`<p style="line-height:2lh;height:1lh"></p>`),"pages=1 h=2560 A=0 X=0 lastX=0 dots=0 dot=0,0 blue=0 lime=2560 clips=0")
+		// And the paragraph's own lines are that 40px, not 2 x its own.
+		check("lh D1437: lh in line-height is the parent's for the lines too",lcProbe("line-height:20px",`<p style="line-height:2lh">AA</p>`),"pages=1 h=2560 A=2 X=0 lastX=0 dots=0 dot=0,0 blue=0 lime=2560 clips=0")
+		check("lh D1437: lh in font-size is the parent's",lcProbe("line-height:20px",`<p style="font-size:1lh;line-height:1;height:1lh"></p>`),"pages=1 h=1280 A=0 X=0 lastX=0 dots=0 dot=0,0 blue=0 lime=1280 clips=0")
+		// rlh is the root's 25px, not the element's 10px.
+		check("lh D1437: rlh is the root's lh",lcProbe("line-height:10px;height:2rlh",`<style>html{line-height:25px}</style>`),"pages=1 h=3200 A=0 X=0 lastX=0 dots=0 dot=0,0 blue=0 lime=3200 clips=0")
+		check("lh D1437: lh in calc()",lcProbe("line-height:20px;height:calc(1lh + 10px)",""),"pages=1 h=1920 A=0 X=0 lastX=0 dots=0 dot=0,0 blue=0 lime=1920 clips=0")
+		// An inherited text-indent is its writer's 2lh (40px = 2560), not
+		// the paragraph's 80px: the X's sit at 2560 and 3243, one 40px line.
+		check("lh D1437: an inherited length in lh is its writer's",lcProbe("line-height:20px;text-indent:2lh;width:200px",`<p style="line-height:40px">XX</p>`),"pages=1 h=2560 A=0 X=2 lastX=3243 dots=0 dot=0,0 blue=0 lime=2560 clips=0")
+		// The paint readers take lh from the fill's records: a blue
+		// box-shadow spread of 1lh around a 10px box, lh 1.5 x 16px = 24px,
+		// is 10 + 2 x 24 = 58px (3712) tall.
+		{
+			cfg:=nomeapi.NewConfig();cfg.Resolver("https",func(u string) resources.Outcome {return resources.Outcome{Kind:resources.Found,Bytes:realFont}});cfg.BaseURL="https://example.org/f/"
+			g:=nomeapi.New(cfg);d:=g.Expand(`<style>`+fontCSS+`html,body{margin:0}body{font:16px A}</style><div style="margin:100px;height:10px;width:10px;line-height:1.5;box-shadow:0 0 0 1lh blue"></div>`);d.Resolve(g)
+			pr:=g.Project(d,nomeapi.Medium{Inline:25600,FirstRoom:51200,NextRoom:51200,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()})
+			t:=port.NewCells();pr.DisplayList(g,d,0,t);bh:=int32(-1)
+			for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {if displaylist.DlOp(t,a)==displaylist.DlFill() && displaylist.DlFillColour(t,a)==-16776961 {p:=displaylist.DlFillPathAt(t,a);y0,y1:=port.CellsAt(t,p+3),port.CellsAt(t,p+3);for k:=int32(1);k<4;k++ {y:=port.CellsAt(t,p+3+k*2);if y<y0 {y0=y};if y>y1 {y1=y}};if y1-y0>bh {bh=y1-y0}}}
+			check("lh D1437: a box-shadow spread in lh is the element's",fmt.Sprintf("shadow=%d",bh),"shadow=3712")
+		}
+		// WPT line-clamp-auto-*: max-height in lh clamps at that many lines
+		// (24px lines; the second's baseline at 1536 + 196 + 927 = 2659).
+		check("lh D1437: line-clamp: auto at max-height in lh",lcProbe("line-clamp:auto;line-height:24px;max-height:2lh",six),"pages=1 h=3072 A=4 X=0 lastX=0 dots=1 dot=1442,2659 blue=0 lime=3072 clips=1")
+		// WPT line-clamp-auto-037 (max-height 0.5lh): with no line of the
+		// container's own text inside the limit nothing shows, and its
+		// content is none -- not its unclamped lines capped at max-height
+		// (10px, 640).
+		check("lh D1437: an auto clamp before the container's first line leaves no content",lcProbe("line-clamp:auto;max-height:10px","AA AA AA AA AA AA"),"pages=1 h=0 A=0 X=0 lastX=0 dots=0 dot=0,0 blue=0 lime=0 clips=0")
 	}
 
 	{

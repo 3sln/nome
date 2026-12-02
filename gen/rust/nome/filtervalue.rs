@@ -317,7 +317,7 @@ pub(crate) fn fv_target(t: &[u8], from: i32, to: i32, nodes: &mut crate::port::C
     }
     return gr_find(nodes, attrs, text, b);
 }
-pub(crate) fn fv_build_box(t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, el: i32, r#box: i32, field: i32, effect: i32, mut program: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, mut rgba: &mut crate::port::Cells, mut merged: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, mut sstyles: &mut crate::port::Cells, mut svalues: &mut crate::port::Cells) -> i32 {
+pub(crate) fn fv_build_box(t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, el: i32, r#box: i32, field: i32, effect: i32, mut program: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, mut rgba: &mut crate::port::Cells, mut merged: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, mut sstyles: &mut crate::port::Cells, mut svalues: &mut crate::port::Cells) -> i32 {
     if sv_active(t, rows, el, field) == 0 {
         return 0;
     }
@@ -328,6 +328,7 @@ pub(crate) fn fv_build_box(t: &[u8], rows: &mut crate::port::Cells, sizes: &mut 
         return 0;
     }
     ctx_fill(ctx, ul_font_size(sizes, ut_writer(rows, el, field), root), root, 0, 0, 0, 0, vw, vh, 0);
+    ul_lh_ctx(ctx, lens, nodes, ut_writer(rows, el, field));
     if ut_colour_word(t, rows, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), ctx, rgba, el, us_color()) == ck_rgba() {
         current = sv_pack(rgba);
     }
@@ -387,7 +388,7 @@ pub(crate) fn fv_build_box(t: &[u8], rows: &mut crate::port::Cells, sizes: &mut 
     }
     return 1;
 }
-pub fn fv_build(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, mut radii: &mut crate::port::Cells) -> i32 {
+pub fn fv_build(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, mut radii: &mut crate::port::Cells) -> i32 {
     let filter: i32 = fv_enabled_slot(rows, us_filter());
     let backdrop: i32 = fv_enabled_slot(rows, us_backdrop_filter());
     if (filter == 0) && (backdrop == 0) {
@@ -415,10 +416,10 @@ pub fn fv_build(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, 
         let el: i32 = bx_at(boxes, b, bf_el());
         if (el >= 0) && (node_at(nodes, el, nf_kind()) != nk_text()) {
             if filter == 1 {
-                fv_build_box(t, rows, sizes, root, vw, vh, el, b, us_filter(), 4, program, ctx, rgba, merged, nodes, attrs, text, sstyles, svalues);
+                fv_build_box(t, rows, sizes, lens, root, vw, vh, el, b, us_filter(), 4, program, ctx, rgba, merged, nodes, attrs, text, sstyles, svalues);
             }
             if backdrop == 1 {
-                fv_build_box(t, rows, sizes, root, vw, vh, el, b, us_backdrop_filter(), fv_backdrop_record(), program, ctx, rgba, merged, nodes, attrs, text, sstyles, svalues);
+                fv_build_box(t, rows, sizes, lens, root, vw, vh, el, b, us_backdrop_filter(), fv_backdrop_record(), program, ctx, rgba, merged, nodes, attrs, text, sstyles, svalues);
             }
         }
         b += 1;

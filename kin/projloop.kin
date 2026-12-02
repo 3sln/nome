@@ -44,7 +44,7 @@
             [nome.pdfdl :refer [pd-kind-jpeg pd-kind-jpx pd-kind-samples pd-kind-decoded]]
             [nome.csstokens :refer [ct-number ct-percentage]]
             [nome.cssvalues :refer [number-value]]
-            [nome.usedlen :refer [ul-font-size ul-pct-add ul-length ul-shape-margin
+            [nome.usedlen :refer [ul-font-size ul-lh-ctx ul-pct-add ul-length ul-shape-margin
                                   ul-radius-half]]
             [nome.usedtext :refer [ut-writer us-shape-outside ut-from ut-to us-font-family
                                    us-border-top-left-radius us-border-top-right-radius
@@ -736,6 +736,7 @@
                     (css-tokenize toks (bytes-blob src))
                     (ctx-fill ctx (ul-font-size sizes (ut-writer rows el (us-shape-outside)) root)
                               root 0 0 0 0 vw vh 0)
+                    (ul-lh-ctx ctx lens nodes (ut-writer rows el (us-shape-outside)))
                     (let [^I32 start (cells-len out)]
                       (if (== (ex-parse-outside out (new-cells) (new-cells)
                                                 (new-cells) ctx (bytes-blob src)

@@ -3063,6 +3063,15 @@ public static class Textpass {
         if (lcLimit == -2) {
             nome.Port.CellsSet(lns, b * Blocklayout.BlLinesStride(), 0);
             Blocklayout.BmSetClampPoint(model, b, 1);
+            // D1437: and its content is none: an `auto` block
+            // size the first break wrote (all its lines) is
+            // zero, as `total` would be for no line.
+            if ((Blocklayout.BmAt(model, b, Blocklayout.BmBlockSize()) == Sizing.SzAuto()) || (nome.Port.CellsAt(auto, b) == 1)) {
+                int zpending = TpPendingBlockEdges(model, b);
+                nome.Port.CellsSet(auto, b, 1);
+                Blocklayout.BmSetContentBlock(model, b);
+                nome.Port.CellsSet(model, (b * Blocklayout.BmStride()) + Blocklayout.BmBlockSize(), zpending);
+            }
             return 0;
         }
         if (clampAt < 0) {

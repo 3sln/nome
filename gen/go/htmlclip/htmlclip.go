@@ -618,6 +618,7 @@ func HcBuild(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port
 				writer = rowsV[writerAt+2]
 			}
 			cssvalues.CtxFill(ctx, usedlen.UlFontSize(sizes, writer, root), root, 0, 0, 0, 0, vw, vh, 0)
+			usedlen.UlLhCtx(ctx, lens, nodes, writer)
 			for k < 4 {
 				port.CellsPush(edges, usedlen.UlBoxEdge(t, rows, lens, el, usedlen.UlMargin()+k))
 				k += 1

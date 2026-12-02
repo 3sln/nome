@@ -752,6 +752,7 @@ public final class Projloop {
                     }
                     Csstokens.cssTokenize(toks, nome.Port.bytesBlob(src));
                     Cssvalues.ctxFill(ctx, Usedlen.ulFontSize(sizes, Usedtext.utWriter(rows, el, Usedtext.usShapeOutside()), root), root, 0, 0, 0, 0, vw, vh, 0);
+                    Usedlen.ulLhCtx(ctx, lens, nodes, Usedtext.utWriter(rows, el, Usedtext.usShapeOutside()));
                     int start = nome.Port.cellsLen(out);
                     if (Exclusion.exParseOutside(out, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), ctx, nome.Port.bytesBlob(src), toks, b, margin) == 1) {
                         if (nome.Port.cellsAt(out, start + Exclusion.exRecFn()) == Exclusion.exFnBox()) {

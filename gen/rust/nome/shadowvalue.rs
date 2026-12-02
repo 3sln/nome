@@ -314,7 +314,7 @@ pub fn sv_outline_length(t: &[u8], from: i32, to: i32, context: &mut crate::port
     }
     return fallback;
 }
-pub(crate) fn sv_outline_record(t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, el: i32, r#box: i32, current: i32, ctx: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+pub(crate) fn sv_outline_record(t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, nodes: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, el: i32, r#box: i32, current: i32, ctx: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     let style: i32 = sv_outline_style(t, rows, el);
     if style == 0 {
         return 0;
@@ -326,6 +326,7 @@ pub(crate) fn sv_outline_record(t: &[u8], rows: &mut crate::port::Cells, sizes: 
     let mut color: i32 = current;
     let col: &mut crate::port::Cells = &mut crate::port::Cells::new();
     ctx_fill(ctx, ul_font_size(sizes, ut_writer(rows, el, us_outline_width()), root), root, 0, 0, 0, 0, vw, vh, 0);
+    ul_lh_ctx(ctx, lens, nodes, ut_writer(rows, el, us_outline_width()));
     if keyword == 2 {
         width = 64;
     } else if keyword == 4 {
@@ -344,6 +345,7 @@ pub(crate) fn sv_outline_record(t: &[u8], rows: &mut crate::port::Cells, sizes: 
         return 0;
     }
     ctx_fill(ctx, ul_font_size(sizes, ut_writer(rows, el, us_outline_offset()), root), root, 0, 0, 0, 0, vw, vh, 0);
+    ul_lh_ctx(ctx, lens, nodes, ut_writer(rows, el, us_outline_offset()));
     let offset: i32 = sv_outline_length(t, ut_from(t, rows, el, us_outline_offset()), ut_to(t, rows, el, us_outline_offset()), ctx, 0);
     crate::port::cells_push(out, r#box);
     crate::port::cells_push(out, 3);
@@ -377,7 +379,7 @@ pub fn sv_enabled(rows: &mut crate::port::Cells) -> i32 {
     }
     return 0;
 }
-pub fn sv_build(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, hidden: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+pub fn sv_build(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, hidden: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     let start: i32 = crate::port::cells_len(out);
     let mut b: i32 = 0;
     let ctx: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -402,6 +404,7 @@ pub fn sv_build(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, 
                         current = sv_pack(col);
                     }
                     ctx_fill(ctx, ul_font_size(sizes, writer, root), root, 0, 0, 0, 0, vw, vh, 0);
+                    ul_lh_ctx(ctx, lens, nodes, writer);
                     sv_read_mode(t, from, to, b, current, ctx, kind, out);
                 }
             }
@@ -411,7 +414,7 @@ pub fn sv_build(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, 
                     outline_current = sv_pack(col);
                 }
                 ctx_fill(ctx, ul_font_size(sizes, el, root), root, 0, 0, 0, 0, vw, vh, 0);
-                sv_outline_record(t, rows, sizes, root, vw, vh, el, b, outline_current, ctx, out);
+                sv_outline_record(t, rows, sizes, lens, nodes, root, vw, vh, el, b, outline_current, ctx, out);
             }
         }
         b += 1;

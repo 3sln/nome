@@ -34,6 +34,26 @@ func ufUnitText(t []byte, rows *port.Cells, i int32) int32 {
 	return 0
 }
 
+func ufSpellsLh(t []byte) int32 {
+	// D1437: whether ANY answer in the table spells `lh`, any case.
+	// One pass over the bytes, so a document with no `lh` or `rlh`
+	// pays nothing more; a false positive (a URL, a family name)
+	// costs only the face lookups below.
+	var n int32 = port.BlobLen(t)
+	var j int32 = 0
+	for (j + 1) < n {
+		var a int32 = port.BlobU8(t, j)
+		if (a == 108) || (a == 76) {
+			var b int32 = port.BlobU8(t, j+1)
+			if (b == 104) || (b == 72) {
+				return 1
+			}
+		}
+		j += 1
+	}
+	return 0
+}
+
 func ufMark(t []byte, rows *port.Cells, nodes *port.Cells, el int32, slot int32, marks *port.Cells) int32 {
 	// Mark whose font slot `slot` of `el` measures in, when its text
 	// spells `ch` or `ex`: the WRITER's, since a declaration is
@@ -72,8 +92,15 @@ func UfMetrics(faces [][]byte, fdesc []byte, fspan *port.Cells, t []byte, rows *
 	var marks *port.Cells = port.NewCells()
 	var top int32 = -1
 	var asked int32 = 0
+	var spells int32 = ufSpellsLh(t)
 	var e int32 = from
+	// D1437: A TABLE THAT SPELLS `lh` NEVER GETS AN EMPTY `um` -- with
+	// no faces, a row of zeroes a node -- which is how `ul-fill` knows,
+	// without scanning again, that some value may measure in it.
 	if int32(len(faces)) == 0 {
+		if spells == 1 {
+			port.CellsFill(um, n*usedlen.UlUmStride(), 0)
+		}
 		return 0
 	}
 	if e < 0 {
@@ -82,13 +109,28 @@ func UfMetrics(faces [][]byte, fdesc []byte, fspan *port.Cells, t []byte, rows *
 	for e < n {
 		if dom.NodeAt(nodes, e, dom.NfKind()) == dom.NkElement() {
 			var k int32 = 0
-			for k < usedlen.UlCount() {
+			for k < usedlen.UlTextCount() {
 				ufMark(t, rows, nodes, e, usedlen.UlSlot(k), marks)
 				k += 1
 			}
 			ufMark(t, rows, nodes, e, usedtext.UsFontSize(), marks)
 		}
 		e += 1
+	}
+	// D1437: `lh` IS A FONT UNIT TOO wherever the `line-height` it
+	// reads is `normal` -- the writer's, its parent's, the root's, the
+	// initial value's, and (for the paint-side readers, through
+	// `ul-lh-unit`) any element's. A table that spells `lh` anywhere
+	// asks every element, from the first: `ul-fill` evaluates an
+	// ancestor's `lh` again where a later node needs it.
+	if spells == 1 {
+		var q int32 = 0
+		for q < n {
+			if dom.NodeAt(nodes, q, dom.NfKind()) == dom.NkElement() {
+				port.CellsPush(marks, q)
+			}
+			q += 1
+		}
 	}
 	if port.CellsLen(marks) == 0 {
 		return 0
@@ -124,6 +166,8 @@ func UfMetrics(faces [][]byte, fdesc []byte, fspan *port.Cells, t []byte, rows *
 					var zero int32 = cmap.GlyphFor(b, 48)
 					port.CellsSet(um, at, metrics.UnitsPerEm(b))
 					port.CellsSet(um, at+1, metrics.XHeight(b))
+					port.CellsSet(um, at+3, metrics.HheaAscender(b))
+					port.CellsSet(um, at+4, 0-metrics.HheaDescender(b))
 					if zero > 0 {
 						port.CellsSet(um, at+2, metrics.Advance(b, zero))
 					}

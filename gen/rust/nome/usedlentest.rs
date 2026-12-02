@@ -540,9 +540,13 @@ fn test_ex_and_ch_are_the_primary_fonts() {
     crate::port::cells_push(um, 2048);
     crate::port::cells_push(um, 0);
     crate::port::cells_push(um, 0);
+    crate::port::cells_push(um, 0);
+    crate::port::cells_push(um, 0);
     crate::port::cells_push(um, 2048);
     crate::port::cells_push(um, 940);
     crate::port::cells_push(um, 1229);
+    crate::port::cells_push(um, 1638);
+    crate::port::cells_push(um, 410);
     ctx_fill(ctx, 2048, 1024, 0, 0, 0, 0, 51200, 38400, 0);
     ul_unit_ctx(ctx, um, 1, 2048);
     crate::port::assert_eq(crate::port::cells_at(ctx, cx_ex()), 940, "ex is the x-height");
@@ -558,4 +562,10 @@ fn test_ex_and_ch_are_the_primary_fonts() {
     crate::port::assert_eq(crate::port::cells_at(ctx, cx_ch()), 1024, "no row is the fallback");
     ul_unit_ctx(ctx, um, -1, 2048);
     crate::port::assert_eq(crate::port::cells_at(ctx, cx_ex()), 1024, "nor is no node");
+    // D1437: `normal` is the ascent plus the descent, each scaled
+    // and rounded: at 1000 LU, 1638 -> 800 and 410 -> 200.
+    crate::port::assert_eq(ul_normal_lh(um, 1, 1000), 1000, "normal is ascent plus descent");
+    crate::port::assert_eq(ul_normal_lh(um, 1, 2048), 2048, "at the em square, the font units");
+    crate::port::assert_eq(ul_normal_lh(um, 0, 2048), 0, "no ascent nor descent is nought");
+    crate::port::assert_eq(ul_normal_lh(um, 2, 2048), 0, "no row is nought");
 }

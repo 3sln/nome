@@ -221,9 +221,9 @@ func EpTaggedPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells,
 			port.CellsPush(hidden, paintfill.PfHidden(t, rows, nodes, boxtree.BxAt(boxes, hb, boxtree.BfEl())))
 			hb += 1
 		}
-		shadowvalue.SvBuild(boxes, nodes, t, rows, sizes, root, vw, vh, hidden, radii)
+		shadowvalue.SvBuild(boxes, nodes, t, rows, sizes, lens, root, vw, vh, hidden, radii)
 	}
-	filtervalue.FvBuild(boxes, nodes, attrs, text, t, rows, sizes, root, vw, vh, radii)
+	filtervalue.FvBuild(boxes, nodes, attrs, text, t, rows, sizes, lens, root, vw, vh, radii)
 	// D1409: an HTML element's graph draws its feImage elements.
 	htmlfilter.HlBuild(nodes, attrs, text, vw*16, vh*16, faces, fdesc, fspan, assets, radii)
 	formpaint.FpBuild(boxes, kids, nodes, attrs, text, t, rows, radii)
@@ -264,7 +264,7 @@ func EpTablePaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, 
 	}
 	dlbuild.DbResolvedEdges(frags, colours)
 	overflowpaint.OvBuild(boxes, kids, nodes, t, rows, placed, images)
-	transformpaint.HpBuild(boxes, nodes, t, rows, sizes, placed, frags, root, vw, vh, images)
+	transformpaint.HpBuild(boxes, nodes, t, rows, sizes, lens, placed, frags, root, vw, vh, images)
 	htmlmask.HmBuild(boxes, nodes, attrs, text, t, rows, lens, placed, frags, radii, lattice, vw, vh, images)
 	htmlclip.HcBuild(boxes, nodes, attrs, text, t, rows, sizes, lens, placed, frags, radii, root, vw, vh, images)
 	return port.CellsLen(steps)

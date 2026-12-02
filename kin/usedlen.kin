@@ -60,24 +60,32 @@
             [nome.sizing :refer [sz-auto sz-no-max sz-pct-of-range]]
             [nome.wm :refer [wm-physical]]
             [nome.border :refer [bd-computed-width]]
-            [nome.lu :refer [lu-one]]
+            [nome.lu :refer [lu-one lu-scale]]
             [nome.radius :refer [rd-length rd-percent]]
             [nome.csstokens :refer [css-tokenize-range ct-function ct-dimension ct-lparen ct-rparen
                                     ct-whitespace ct-comment]]
             [nome.cssvalues :refer [abs-length abs-length-split abs-font-size parse-math-range
-                                    ctx-fill mul-div cx-ex cx-ch
+                                    ctx-fill mul-div cx-ex cx-ch cx-lh cx-rlh
                                     cx-basis cx-basis-ok cx-cqi cx-cqb cx-cq-vertical math-value one
                                     ev-length ev-number ev-percent
                                     ev-invalid]]
             [nome.valuelist :refer [vl-item]]
             [nome.background :refer [bg-auto bg-length bg-percent bg-cover
                                      bg-contain bg-whole]]
-            [nome.dom :refer [node-at nf-parent nf-kind nk-element]]
+            [nome.dom :refer [node-at node-count nf-parent nf-kind nk-element]]
             [nome.linebox :refer [lb-baseline lb-sub lb-super lb-text-top
                                   lb-middle lb-text-bottom lb-top lb-bottom
                                   lb-length lb-script-shift]]
-            [kin.lang :refer [defn return let set while if do comment
+            [kin.lang :refer [defn declarefn return let set while if do comment
                               + - * < > <= >= == != and or quot rem]]))
+
+(declarefn ul-size-get)
+(declarefn ul-lh-get)
+(declarefn ul-rlh-for)
+(declarefn ul-has-lh-at)
+(declarefn ul-used-line-height)
+(declarefn ul-sort)
+(declarefn ul-times)
 
 ;; ------------------------------------------------------------ the slots
 
@@ -119,9 +127,22 @@
 (defn ^:pub ^I32 ul-nome-inset-inside [] (return 36))
 (defn ^:pub ^I32 ul-nome-inset-outside [] (return 37))
 
+(defn ^:pub ^I32 ul-lh-unit []
+  (comment "D1437: not a property but the node's COMPUTED `line-height` as a")
+  (comment "length -- what one `lh` is worth on it (css-values-4 6.1.1):")
+  (comment "a number times the node's own font size, a length or percentage")
+  (comment "as computed, `normal` from its first available font's ascent")
+  (comment "and descent as the line box measures it. Always `ev-length`.")
+  (return 38))
+
+(defn ^:pub ^I32 ul-text-count []
+  (comment "How many of the slots are read from the computed-text table:")
+  (comment "every one before `ul-lh-unit`.")
+  (return 38))
+
 (defn ^:pub ^I32 ul-count []
   (comment "How many length slots `lens` holds per node.")
-  (return 38))
+  (return 39))
 
 (defn ^:pub ^I32 ul-plan-count [] (return (+ (ul-count) 1)))
 
@@ -186,19 +207,21 @@
 ;;
 ;; `ch` AND `ex` ARE THE PRIMARY FONT'S (css-values-4 6.1.1, D1213): the
 ;; advance of `0` and the x-height of the first available font, and half an
-;; em only when that font has no `0` glyph or no x-height. `um` is three cells
-;; a node in FONT units -- the em square, the x-height, the advance of `0` --
+;; em only when that font has no `0` glyph or no x-height. `um` is five cells
+;; a node in FONT units -- the em square, the x-height, the advance of `0`,
+;; and (D1437) the `hhea` ascent and descent, which make `line-height:
+;; normal` for `lh` exactly as `nome.textfaces` makes it for the line box --
 ;; which `nome.unitfaces` reads off the face table; a row of zeroes, or no row,
 ;; is a node whose font cannot be asked, and gets the stated fallback.
 
-(defn ^:pub ^I32 ul-um-stride [] (return 3))
+(defn ^:pub ^I32 ul-um-stride [] (return 5))
 
 (defn ^I32 ul-um-scaled [^Cells um ^I32 el ^I32 field ^I32 size]
   (comment "Metric `field` of node `el`'s primary font at `size`, in")
   (comment "LayoutUnits; 0 when there is none to scale.")
   (if (< el 0) (return 0))
   (let [^I32 at (* el (ul-um-stride))]
-    (if (>= (+ at 2) (cells-len um)) (return 0))
+    (if (>= (+ at field) (cells-len um)) (return 0))
     (let [^I32 upem (cells-at um at)
           ^I32 v (cells-at um (+ at field))]
       (if (<= upem 0) (return 0))
@@ -213,6 +236,33 @@
     (if (> ex 0) (cells-set ctx (cx-ex) ex))
     (if (> ch 0) (cells-set ctx (cx-ch) ch))
     (return 0)))
+
+(defn ^:pub ^I32 ul-normal-lh [^Cells um ^I32 el ^I32 size]
+  (comment "D1437: `line-height: normal` for node `el` at `size`, in")
+  (comment "LayoutUnits: its first available font's `hhea` ascent plus")
+  (comment "descent, each scaled and rounded as `tf-line-metrics` scales")
+  (comment "them for the line box, so `1lh` of a `normal` paragraph is one")
+  (comment "line of it. 0 when the node's font was not asked.")
+  (if (< el 0) (return 0))
+  (let [^I32 at (* el (ul-um-stride))]
+    (if (>= (+ at 4) (cells-len um)) (return 0))
+    (let [^I32 upem (cells-at um at)]
+      (if (<= upem 0) (return 0))
+      (return (+ (lu-scale (cells-at um (+ at 3)) size upem)
+                 (lu-scale (cells-at um (+ at 4)) size upem))))))
+
+(defn ^:pub ^I32 ul-root-el [^Cells nodes]
+  (comment "D1437: the root element -- the first element whose parent is")
+  (comment "not one -- whose `lh` is every `rlh`; -1 for none.")
+  (let [^:mut ^I32 e 0
+        ^I32 n (node-count nodes)]
+    (while (< e n)
+      (do (if (== (node-at nodes e (nf-kind)) (nk-element))
+            (let [^I32 p (node-at nodes e (nf-parent))]
+              (if (< p 0) (return e))
+              (if (!= (node-at nodes p (nf-kind)) (nk-element)) (return e))))
+          (set e (+ e 1))))
+    (return -1)))
 
 ;; ------------------------------------------------- the container axes (B24)
 ;;
@@ -260,6 +310,7 @@
 (defn ^I32 ul-size-get [^Blob t ^Cells rows ^Cells nodes ^:mut ^Cells sizes
                         ^:mut ^Cells toks ^:mut ^Cells prog ^:mut ^Cells ops
                         ^:mut ^Cells stack ^:mut ^Cells ctx ^Cells um ^Cells cqv
+                        ^Cells lens ^:mut ^Cells lhs
                         ^I32 root ^I32 vw ^I32 vh ^I32 el]
   (comment "THE CHAIN `bb absolute` HAS GATED SINCE P2.17 (D901), which each")
   (comment "host walked by recursion with a memo and now this does, over the")
@@ -286,17 +337,28 @@
   (let [^I32 w (ut-writer rows el (us-font-size))]
     (if (!= w el)
       (let [^I32 inherited (ul-size-get t rows nodes sizes toks prog ops
-                                        stack ctx um cqv root vw vh w)]
+                                        stack ctx um cqv lens lhs root vw vh w)]
         (cells-set sizes el inherited)
         (return inherited))))
   (let [^I32 parent (node-at nodes el (nf-parent))
         ^I32 base (ul-size-get t rows nodes sizes toks prog ops stack ctx
-                               um cqv root vw vh parent)
+                               um cqv lens lhs root vw vh parent)
         ^I32 i (ut-at rows el (us-font-size))
         ^:mut ^I32 size base]
     (if (>= i 0)
       (let [^I32 from (ul-from t rows i)
-            ^I32 to (ul-to t rows i)]
+            ^I32 to (ul-to t rows i)
+            ^:mut ^I32 plh 0
+            ^:mut ^I32 prlh 0]
+        (comment "D1437: `lh` IN `font-size` IS THE PARENT'S, and `rlh` the")
+        (comment "root's -- the initial value's on the root itself (css-values-4")
+        (comment "6.1.1). Asked before the text is tokenized: the answer may")
+        (comment "tokenize an ancestor's `line-height` in the same scratch.")
+        (if (== (ul-has-lh-at t from to) 1)
+          (do (set plh (ul-lh-get t rows nodes sizes lens lhs toks prog ops
+                                  stack ctx um cqv root vw vh parent))
+              (set prlh (ul-rlh-for t rows nodes sizes lens lhs toks prog ops
+                                    stack ctx um cqv root vw vh el 1))))
         (cells-drop toks 0)
         (css-tokenize-range toks t from to)
         (let [^I32 n (cells-len toks)
@@ -308,6 +370,8 @@
                 (comment "font (css-values-4 6.1.1).")
                 (ul-unit-ctx ctx um parent base)
                 (ul-cq-ctx ctx cqv nodes el)
+                (cells-set ctx (cx-lh) plh)
+                (cells-set ctx (cx-rlh) prlh)
                 (cells-set ctx (cx-basis) base)
                 (cells-set ctx (cx-basis-ok) 1)
                 (let [^I32 got (abs-length prog ops stack ctx t toks 0 n)]
@@ -330,24 +394,191 @@
           (set j (+ j 1))))
     (return 0)))
 
-(defn ^I32 ul-close-node [^Blob t ^Cells rows ^Cells sizes ^Cells um ^I32 el
+;; ------------------------------------------------------ `lh` and `rlh`
+;;
+;; D1437: css-values-4 6.1.1 -- `lh` is the COMPUTED `line-height` of the
+;; element it is used on, as an absolute length, `normal` made one from the
+;; first available font's metrics; `rlh` is the root element's `lh`. In
+;; `line-height` itself (and `font-size`) both refer to the PARENT's values,
+;; and on the root to the initial ones, which is what breaks the cycle.
+;;
+;; `lhs` is `ul-fill`'s memo: cell 0 the root element, cell 1 the initial
+;; value's `lh` (`normal` in the root's face at the initial font size), then
+;; one cell a node, -1 for `not yet`. An ancestor an earlier fill finished
+;; is evaluated again: its record may predate the font rows `lh` needs.
+
+(defn ^I32 ul-has-lh-at [^Blob t ^I32 from ^I32 to]
+  (comment "1 when the text spells `lh` anywhere, any case (`rlh` too). A")
+  (comment "false positive costs one lookup.")
+  (let [^:mut ^I32 j from]
+    (while (< (+ j 1) to)
+      (do (let [^I32 a (blob-u8 t j)]
+            (if (or (== a 108) (== a 76))
+              (let [^I32 b (blob-u8 t (+ j 1))]
+                (if (or (== b 104) (== b 72))
+                  (return 1)))))
+          (set j (+ j 1))))
+    (return 0)))
+
+(defn ^:pub ^I32 ul-lh-memo [^:mut ^Cells lhs ^Cells nodes ^Cells um ^I32 root]
+  (comment "`lhs`, empty, for a fill over `nodes`.")
+  (let [^I32 rootel (ul-root-el nodes)
+        ^I32 n (node-count nodes)]
+    (cells-drop lhs 0)
+    (cells-push lhs rootel)
+    (cells-push lhs (ul-normal-lh um rootel root))
+    (cells-fill lhs n -1)
+    (return n)))
+
+(defn ^I32 ul-lh-eval [^Blob t ^Cells rows ^Cells nodes ^:mut ^Cells sizes
+                       ^Cells lens ^:mut ^Cells lhs ^:mut ^Cells toks
+                       ^:mut ^Cells prog ^:mut ^Cells ops ^:mut ^Cells stack
+                       ^:mut ^Cells ctx ^Cells um ^Cells cqv ^I32 root ^I32 vw
+                       ^I32 vh ^I32 x]
+  (comment "Element `x`'s computed `line-height` as a length, from its text:")
+  (comment "evaluated where it was WRITTEN, with that writer's font size as")
+  (comment "the percentage basis and its parent's `lh`; a number is kept as")
+  (comment "the number and multiplies `x`'s OWN font size (CSS 2.1 10.8.1);")
+  (comment "`normal`, or anything that is not a length, is `x`'s font's.")
+  (let [^I32 size (ul-size-get t rows nodes sizes toks prog ops stack ctx um
+                               cqv lens lhs root vw vh x)
+        ^I32 i (ut-at rows x (us-line-height))
+        ^:mut ^I32 v -1]
+    (if (>= i 0)
+      (let [^I32 w (ut-writer rows x (us-line-height))
+            ^I32 wsize (ul-size-get t rows nodes sizes toks prog ops stack ctx
+                                    um cqv lens lhs root vw vh w)
+            ^I32 from (ul-from t rows i)
+            ^I32 to (ul-to t rows i)
+            ^I32 wparent (node-at nodes w (nf-parent))
+            ^:mut ^I32 plh 0
+            ^:mut ^I32 prlh 0]
+        (if (== (ul-has-lh-at t from to) 1)
+          (do (set plh (ul-lh-get t rows nodes sizes lens lhs toks prog ops
+                                  stack ctx um cqv root vw vh wparent))
+              (set prlh (ul-rlh-for t rows nodes sizes lens lhs toks prog ops
+                                    stack ctx um cqv root vw vh w 1))))
+        (cells-drop toks 0)
+        (css-tokenize-range toks t from to)
+        (ctx-fill ctx wsize root 0 0 0 0 vw vh 0)
+        (ul-unit-ctx ctx um w wsize)
+        (ul-cq-ctx ctx cqv nodes w)
+        (cells-set ctx (cx-lh) plh)
+        (cells-set ctx (cx-rlh) prlh)
+        (cells-set ctx (cx-basis) wsize)
+        (cells-set ctx (cx-basis-ok) 1)
+        (let [^I32 got (abs-length prog ops stack ctx t toks 0 (cells-len toks))]
+          (if (== got (ev-length))
+            (set v (math-value stack)))
+          (if (== got (ev-number))
+            (set v (ul-times size (math-value stack)))))))
+    (if (< v 0)
+      (set v (ul-normal-lh um x size)))
+    (return v)))
+
+(defn ^I32 ul-lh-get [^Blob t ^Cells rows ^Cells nodes ^:mut ^Cells sizes
+                      ^Cells lens ^:mut ^Cells lhs ^:mut ^Cells toks
+                      ^:mut ^Cells prog ^:mut ^Cells ops ^:mut ^Cells stack
+                      ^:mut ^Cells ctx ^Cells um ^Cells cqv ^I32 root ^I32 vw
+                      ^I32 vh ^I32 x]
+  (comment "Node `x`'s `lh`, memoized: the initial value's for anything that")
+  (comment "is not an element (the root's parent), else `ul-lh-eval`.")
+  (if (< x 0) (return (cells-at lhs 1)))
+  (if (>= (+ x 2) (cells-len lhs)) (return (cells-at lhs 1)))
+  (if (!= (node-at nodes x (nf-kind)) (nk-element)) (return (cells-at lhs 1)))
+  (let [^I32 known (cells-at lhs (+ x 2))]
+    (if (>= known 0) (return known)))
+  (let [^I32 v (ul-lh-eval t rows nodes sizes lens lhs toks prog ops stack ctx
+                           um cqv root vw vh x)]
+    (cells-set lhs (+ x 2) v)
+    (return v)))
+
+(defn ^I32 ul-lh-for [^Blob t ^Cells rows ^Cells nodes ^:mut ^Cells sizes
+                      ^Cells lens ^:mut ^Cells lhs ^:mut ^Cells toks
+                      ^:mut ^Cells prog ^:mut ^Cells ops ^:mut ^Cells stack
+                      ^:mut ^Cells ctx ^Cells um ^Cells cqv ^I32 root ^I32 vw
+                      ^I32 vh ^I32 w ^I32 selfref]
+  (comment "What `lh` is worth in a value written on `w`: `w`'s own, or")
+  (comment "its parent's when `self` is 1 -- the value is `w`'s")
+  (comment "`line-height` or `font-size`.")
+  (if (== selfref 1)
+    (if (>= w 0)
+      (let [^I32 up (node-at nodes w (nf-parent))]
+        (return (ul-lh-get t rows nodes sizes lens lhs toks prog ops stack ctx
+                           um cqv root vw vh up)))))
+  (return (ul-lh-get t rows nodes sizes lens lhs toks prog ops stack ctx um
+                     cqv root vw vh w)))
+
+(defn ^I32 ul-rlh-for [^Blob t ^Cells rows ^Cells nodes ^:mut ^Cells sizes
+                       ^Cells lens ^:mut ^Cells lhs ^:mut ^Cells toks
+                       ^:mut ^Cells prog ^:mut ^Cells ops ^:mut ^Cells stack
+                       ^:mut ^Cells ctx ^Cells um ^Cells cqv ^I32 root ^I32 vw
+                       ^I32 vh ^I32 w ^I32 selfref]
+  (comment "And `rlh`: the root element's `lh`, but the initial value's in")
+  (comment "the root's own `line-height` and `font-size`.")
+  (let [^I32 rootel (cells-at lhs 0)]
+    (if (and (== selfref 1) (== w rootel))
+      (return (cells-at lhs 1)))
+    (return (ul-lh-get t rows nodes sizes lens lhs toks prog ops stack ctx um
+                       cqv root vw vh rootel))))
+
+(defn ^I32 ul-lh-own [^Blob t ^Cells rows ^Cells nodes ^:mut ^Cells sizes
+                      ^Cells lens ^:mut ^Cells lhs ^:mut ^Cells toks
+                      ^:mut ^Cells prog ^:mut ^Cells ops ^:mut ^Cells stack
+                      ^:mut ^Cells ctx ^Cells um ^Cells cqv ^I32 root ^I32 vw
+                      ^I32 vh ^I32 el]
+  (comment "Node `el`'s `lh` once its `line-height` record is in `lens`:")
+  (comment "read off the record where it is a length, a number or a")
+  (comment "percentage (`ul-used-line-height`), evaluated again only for a")
+  (comment "percentage `calc()` the record could not answer, `normal` from")
+  (comment "the font otherwise. Memoized.")
+  (if (!= (node-at nodes el (nf-kind)) (nk-element))
+    (return (cells-at lhs 1)))
+  (let [^I32 known (cells-at lhs (+ el 2))]
+    (if (>= known 0) (return known)))
+  (let [^I32 sort (ul-sort lens el (ul-line-height))
+        ^:mut ^I32 v -1]
+    (if (or (== sort (ev-length)) (or (== sort (ev-number)) (== sort (ev-percent))))
+      (set v (ul-used-line-height t rows lens sizes el root))
+      (let [^I32 i (ut-at rows el (us-line-height))]
+        (if (>= i 0)
+          (if (== (ul-has-pct-at t (ul-from t rows i) (ul-to t rows i)) 1)
+            (set v (ul-lh-eval t rows nodes sizes lens lhs toks prog ops stack
+                               ctx um cqv root vw vh el))))))
+    (if (< v 0)
+      (set v (ul-normal-lh um el (ul-font-size sizes el root))))
+    (cells-set lhs (+ el 2) v)
+    (return v)))
+
+(defn ^I32 ul-close-node [^Blob t ^Cells rows ^:mut ^Cells sizes ^Cells um ^I32 el
                             ^I32 root ^I32 vw ^I32 vh ^:mut ^Cells toks
                             ^:mut ^Cells prog ^:mut ^Cells ops ^:mut ^Cells ctx
-                            ^:mut ^Cells pool ^:mut ^Cells keys]
+                            ^:mut ^Cells pool ^:mut ^Cells keys
+                            ^Cells nodes ^Cells lens ^:mut ^Cells lhs
+                            ^:mut ^Cells stack ^Cells cqv]
   ;; Only nodes with a new late-basis feature pay this second parse. Capture
   ;; their other percentage inputs too, so flex can retain authored values
   ;; independently of its allocated sizes. Ordinary dense rows stay exact.
   (let [^:mut ^I32 k 0]
-    (while (< k (ul-count))
+    (while (< k (ul-text-count))
       (do (let [^I32 slot (ul-slot k) ^I32 at (ut-at rows el slot)]
             (if (>= at 0)
               (let [^I32 from (ul-from t rows at) ^I32 to (ul-to t rows at)]
                 (if (== (ul-has-pct-at t from to) 1)
                   (let [^I32 cw (ut-writer rows el slot)
-                        ^I32 em (ul-font-size sizes cw root)]
+                        ^I32 em (ul-font-size sizes cw root)
+                        ^:mut ^I32 clh 0
+                        ^:mut ^I32 crlh 0
+                        ^:mut ^I32 cself 0]
+                    (if (== k (ul-line-height)) (set cself 1))
+                    (if (== (ul-has-lh-at t from to) 1)
+                      (do (set clh (ul-lh-for t rows nodes sizes lens lhs toks prog ops stack ctx um cqv root vw vh cw cself))
+                          (set crlh (ul-rlh-for t rows nodes sizes lens lhs toks prog ops stack ctx um cqv root vw vh cw cself))))
                     (cells-drop toks 0) (css-tokenize-range toks t from to)
                     (ctx-fill ctx em root 0 0 0 0 vw vh 0)
                     (ul-unit-ctx ctx um cw em)
+                    (cells-set ctx (cx-lh) clh)
+                    (cells-set ctx (cx-rlh) crlh)
                     (cells-drop prog 0) (cells-drop ops 0)
                     (let [^I32 nt (cells-len toks)]
                       (if (== (parse-math-range prog ops t toks 0 nt) 1)
@@ -358,22 +589,31 @@
 ;; Supplement the dense length fields with a sparse length program whose
 ;; percentage basis is the line's available inline size. The program uses
 ;; the declaring element's unit context, including viewport and font metrics.
-(defn ^I32 ul-close-hyphen-zone [^Blob t ^Cells rows ^Cells sizes ^Cells um
+(defn ^I32 ul-close-hyphen-zone [^Blob t ^Cells rows ^:mut ^Cells sizes ^Cells um
                                   ^I32 el ^I32 root ^I32 vw ^I32 vh
                                   ^:mut ^Cells toks ^:mut ^Cells prog
                                   ^:mut ^Cells ops ^:mut ^Cells ctx
-                                  ^:mut ^Cells pool ^:mut ^Cells keys]
+                                  ^:mut ^Cells pool ^:mut ^Cells keys
+                                  ^Cells nodes ^Cells lens ^:mut ^Cells lhs
+                                  ^:mut ^Cells stack ^Cells cqv]
   (let [^I32 slot (us-hyphenate-limit-zone)
         ^I32 at (ut-at rows el slot)]
     (if (< at 0) (return 0))
     (let [^I32 from (ul-from t rows at) ^I32 to (ul-to t rows at)
           ^I32 writer (ut-writer rows el slot)
           ^I32 em (ul-font-size sizes writer root)
-          ^I32 key (+ (* el (ul-plan-count)) (ul-count))]
+          ^I32 key (+ (* el (ul-plan-count)) (ul-count))
+          ^:mut ^I32 zlh 0
+          ^:mut ^I32 zrlh 0]
+      (if (== (ul-has-lh-at t from to) 1)
+        (do (set zlh (ul-lh-for t rows nodes sizes lens lhs toks prog ops stack ctx um cqv root vw vh writer 0))
+            (set zrlh (ul-rlh-for t rows nodes sizes lens lhs toks prog ops stack ctx um cqv root vw vh writer 0))))
       (cells-drop toks 0)
       (css-tokenize-range toks t from to)
       (ctx-fill ctx em root 0 0 0 0 vw vh 0)
       (ul-unit-ctx ctx um writer em)
+      (cells-set ctx (cx-lh) zlh)
+      (cells-set ctx (cx-rlh) zrlh)
       (cells-drop prog 0) (cells-drop ops 0)
       (let [^I32 n (cells-len toks)]
         (if (== (parse-math-range prog ops t toks 0 n) 1)
@@ -444,11 +684,12 @@
         (set j (+ j 3))))
     (return -1)))
 
-(defn ^I32 ul-mixed-text [^Blob t ^I32 mx ^I32 lw ^Cells nodes ^Cells sizes
+(defn ^I32 ul-mixed-text [^Blob t ^I32 mx ^I32 lw ^Cells nodes ^:mut ^Cells sizes
                           ^Cells um ^Cells cqv ^I32 root ^I32 vw ^I32 vh
                           ^:mut ^Cells toks ^:mut ^Cells prog ^:mut ^Cells ops
                           ^:mut ^Cells stack ^:mut ^Cells ctx ^:mut ^Cells split
-                          ^:mut ^Bytes out]
+                          ^:mut ^Bytes out ^Cells rows ^Cells lens ^:mut ^Cells lhs
+                          ^I32 selfref]
   (comment "D1407: the suffix at `mx` (`ut-mixed-mark`) made one writer's")
   (comment "text: each marked `calc()` evaluated where the custom property")
   (comment "was written -- the ancestor of `lw` the suffix counts up to --")
@@ -477,7 +718,12 @@
       (if (< w 0) (return 0))
       (let [^I32 wem (ul-font-size sizes w root)
             ^:mut ^I32 cp mfrom
-            ^:mut ^I32 k 0]
+            ^:mut ^I32 k 0
+            ^:mut ^I32 mlh 0
+            ^:mut ^I32 mrlh 0]
+        (if (== (ul-has-lh-at t mfrom mto) 1)
+          (do (set mlh (ul-lh-for t rows nodes sizes lens lhs toks prog ops stack ctx um cqv root vw vh w selfref))
+              (set mrlh (ul-rlh-for t rows nodes sizes lens lhs toks prog ops stack ctx um cqv root vw vh w selfref))))
         (bytes-drop out 0)
         (cells-drop toks 0)
         (css-tokenize-range toks t mfrom mto)
@@ -493,6 +739,8 @@
                   (ctx-fill ctx wem root 0 0 0 0 vw vh 0)
                   (ul-unit-ctx ctx um w wem)
                   (ul-cq-ctx ctx cqv nodes w)
+                  (cells-set ctx (cx-lh) mlh)
+                  (cells-set ctx (cx-rlh) mrlh)
                   (if (== (ul-has-pct-at t cs ce) 1)
                     (do (cells-drop split 0)
                         (if (== (abs-length-split prog ops stack ctx t toks k (+ e 3) split) 0)
@@ -526,7 +774,8 @@
                          ^I32 em ^Cells sizes ^Cells um ^Cells cqv ^Cells nodes
                          ^I32 root ^I32 vw ^I32 vh ^:mut ^Cells toks
                          ^:mut ^Cells prog ^:mut ^Cells ops ^:mut ^Cells stack
-                         ^:mut ^Cells ctx ^:mut ^Cells split ^:mut ^Cells lens]
+                         ^:mut ^Cells ctx ^:mut ^Cells split ^:mut ^Cells lens
+                         ^I32 lhv ^I32 rlhv]
   (comment "Slot `k`'s text, `b` from `lfrom` to `lto`, evaluated at its")
   (comment "writer `lw`: its five cells pushed onto `lens`. 1 when the slot")
   (comment "needs a late plan (`ul-close-node`).")
@@ -541,6 +790,8 @@
     (ctx-fill ctx em root 0 0 0 0 vw vh 0)
     (ul-unit-ctx ctx um lw em)
     (ul-cq-ctx ctx cqv nodes lw)
+    (cells-set ctx (cx-lh) lhv)
+    (cells-set ctx (cx-rlh) rlhv)
     (comment "B24: A PERCENTAGE `letter-spacing` OR")
     (comment "`word-spacing` IS OF THE ELEMENT'S OWN FONT")
     (comment "SIZE (css-text-4 8.1/8.2): the computed value")
@@ -601,8 +852,15 @@
         ^Cells plan-pool (new-cells) ^Cells plan-keys (new-cells)
         ^I32 zones (ut-sparse-count rows (us-hyphenate-limit-zone))
         ^Bytes mixed (new-bytes)
+        ^Cells lhs (new-cells)
+        ^:mut ^I32 lhdoc 0
         ^:mut ^I32 e first]
+    (comment "D1437: `nome.unitfaces` never hands an empty `um` to a table")
+    (comment "that spells `lh`, so an empty one is a document where nothing")
+    (comment "measures in it: no slot is scanned for it, no `lh` recorded.")
+    (if (> (cells-len um) 0) (set lhdoc 1))
     (lp-detach lens plan-pool plan-keys)
+    (ul-lh-memo lhs nodes um root)
     (comment "AN EMPTY `lens` IS RESERVED WHOLE (R4), one growth for every")
     (comment "node's rows below rather than a copy each time it grows.")
     (if (== (cells-len lens) 0)
@@ -616,7 +874,7 @@
               (let [^I32 known (cells-at sizes rep)]
                 (if (>= known 0)
                   (cells-set sizes e known)))))
-          (ul-size-get t rows nodes sizes toks prog ops stack ctx um cqv root vw vh e)
+          (ul-size-get t rows nodes sizes toks prog ops stack ctx um cqv lens lhs root vw vh e)
           (set e (+ e 1))))
     (let [^:mut ^I32 el (quot (cells-len lens) (* (ul-count) (ul-stride)))]
       (while (< el n)
@@ -636,7 +894,19 @@
                   (lp-alias plan-keys lrep el (ul-plan-count))
                   (set k (ul-count))))
               (while (< k (ul-count))
-                (do (let [^I32 slot (ul-slot k)
+                (do (if (== k (ul-lh-unit))
+                      (do (comment "D1437: the node's own `lh`, for every")
+                          (comment "reader after the fill.")
+                          (if (== lhdoc 1)
+                            (let [^I32 own (ul-lh-own t rows nodes sizes lens lhs toks prog ops stack ctx um cqv root vw vh el)]
+                              (cells-push lens (ev-length))
+                              (cells-push lens own))
+                            (do (cells-push lens (ev-length))
+                                (cells-push lens 0)))
+                          (cells-push lens 0)
+                          (cells-push lens 0)
+                          (cells-push lens 0))
+                    (let [^I32 slot (ul-slot k)
                           ^I32 i (ut-at rows el slot)
                           ^I32 lw (ut-writer rows el slot)
                           ^I32 em (ul-font-size sizes lw root)]
@@ -644,30 +914,51 @@
                         (let [^I32 lfrom (ul-from t rows i)
                               ^I32 lto (ul-to t rows i)
                               ^I32 mx (ut-mixed-at t rows i)
+                              ^:mut ^I32 selfref 0
+                              ^:mut ^I32 lhv 0
+                              ^:mut ^I32 rlhv 0
                               ^:mut ^I32 got 0]
+                          (comment "D1437: `lh` in a `line-height` is the")
+                          (comment "writer's parent's; anywhere else the writer's.")
+                          (comment "Asked only of a text that spells it, and")
+                          (comment "before that text is tokenized.")
+                          (if (== k (ul-line-height)) (set selfref 1))
+                          (if (and (< mx 0) (and (== lhdoc 1) (== (ul-has-lh-at t lfrom lto) 1)))
+                            (do (set lhv (ul-lh-for t rows nodes sizes lens lhs toks prog ops stack ctx um cqv root vw vh lw selfref))
+                                (set rlhv (ul-rlh-for t rows nodes sizes lens lhs toks prog ops stack ctx um cqv root vw vh lw selfref))))
                           (comment "D1407: a value with two writers is made")
                           (comment "one writer's first (`ul-mixed-text`).")
                           (if (and (>= mx 0)
                                    (== (ul-mixed-text t mx lw nodes sizes um cqv root vw vh
-                                                      toks prog ops stack ctx split mixed)
+                                                      toks prog ops stack ctx split mixed
+                                                      rows lens lhs selfref)
                                        1))
-                            (set got (ul-eval-text (bytes-blob mixed) 0 (bytes-len mixed)
-                                                   k el lw em sizes um cqv nodes root vw vh
-                                                   toks prog ops stack ctx split lens))
-                            (set got (ul-eval-text t lfrom lto k el lw em sizes um cqv
-                                                   nodes root vw vh toks prog ops stack
-                                                   ctx split lens)))
+                            (do (if (== (ul-has-lh-at (bytes-blob mixed) 0 (bytes-len mixed)) 1)
+                                  (do (set lhv (ul-lh-for t rows nodes sizes lens lhs toks prog ops stack ctx um cqv root vw vh lw selfref))
+                                      (set rlhv (ul-rlh-for t rows nodes sizes lens lhs toks prog ops stack ctx um cqv root vw vh lw selfref))))
+                                (set got (ul-eval-text (bytes-blob mixed) 0 (bytes-len mixed)
+                                                       k el lw em sizes um cqv nodes root vw vh
+                                                       toks prog ops stack ctx split lens
+                                                       lhv rlhv)))
+                            (do (if (and (>= mx 0) (== (ul-has-lh-at t lfrom lto) 1))
+                                  (do (set lhv (ul-lh-for t rows nodes sizes lens lhs toks prog ops stack ctx um cqv root vw vh lw selfref))
+                                      (set rlhv (ul-rlh-for t rows nodes sizes lens lhs toks prog ops stack ctx um cqv root vw vh lw selfref))))
+                                (set got (ul-eval-text t lfrom lto k el lw em sizes um cqv
+                                                       nodes root vw vh toks prog ops stack
+                                                       ctx split lens lhv rlhv))))
                           (if (== got 1) (set late 1)))
                         (do (cells-push lens (ev-invalid))
                             (cells-push lens 0)
                             (cells-push lens 0)
                             (cells-push lens 0)
-                            (cells-push lens 0))))
+                            (cells-push lens 0)))))
                     (set k (+ k 1))))
               (if (== late 1)
-                (ul-close-node t rows sizes um el root vw vh toks prog ops ctx plan-pool plan-keys))
+                (ul-close-node t rows sizes um el root vw vh toks prog ops ctx plan-pool plan-keys
+                               nodes lens lhs stack cqv))
               (if (and (!= zones 0) (>= lrep el))
-                (ul-close-hyphen-zone t rows sizes um el root vw vh toks prog ops ctx plan-pool plan-keys)))
+                (ul-close-hyphen-zone t rows sizes um el root vw vh toks prog ops ctx plan-pool plan-keys
+                                      nodes lens lhs stack cqv)))
             (set el (+ el 1)))))
     (lp-attach lens plan-pool plan-keys)
     (return n)))
@@ -746,6 +1037,23 @@
       (let [^I32 w (ut-writer rows el (us-line-height))]
         (return (ul-times (ul-font-size sizes w root) v))))
     (return (ul-length lens el (ul-line-height)))))
+
+;; D1437: the readers after the fill -- paint, shapes, gradients -- build
+;; their own contexts; these give them `lh` and `rlh` from the records.
+
+(defn ^:pub ^I32 ul-lh-at [^Cells lens ^I32 el]
+  (comment "Node `el`'s `lh` in LayoutUnits, its `ul-lh-unit` record; 0 for")
+  (comment "a node past the fill.")
+  (if (== (ul-sort lens el (ul-lh-unit)) (ev-length))
+    (return (ul-value lens el (ul-lh-unit))))
+  (return 0))
+
+(defn ^:pub ^I32 ul-lh-ctx [^:mut ^Cells ctx ^Cells lens ^Cells nodes ^I32 el]
+  (comment "A filled context's `lh` for a value written on `el`, and `rlh`")
+  (comment "the root element's.")
+  (cells-set ctx (cx-lh) (ul-lh-at lens el))
+  (cells-set ctx (cx-rlh) (ul-lh-at lens (ul-root-el nodes)))
+  (return 0))
 
 (defn ^:pub ^I32 ul-alpha [^Cells lens ^Cells nodes ^I32 el]
   (comment "`opacity` as an alpha from 0 to 255 (D918): a number or a")

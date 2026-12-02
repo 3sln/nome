@@ -852,6 +852,7 @@ func PjFloatShapes(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Ce
 				}
 				csstokens.CssTokenize(toks, port.BytesBlob(src))
 				cssvalues.CtxFill(ctx, usedlen.UlFontSize(sizes, usedtext.UtWriter(rows, el, usedtext.UsShapeOutside()), root), root, 0, 0, 0, 0, vw, vh, 0)
+				usedlen.UlLhCtx(ctx, lens, nodes, usedtext.UtWriter(rows, el, usedtext.UsShapeOutside()))
 				var start int32 = port.CellsLen(out)
 				if exclusion.ExParseOutside(out, port.NewCells(), port.NewCells(), port.NewCells(), ctx, port.BytesBlob(src), toks, b, margin) == 1 {
 					if port.CellsAt(out, start+exclusion.ExRecFn()) == exclusion.ExFnBox() {

@@ -27,6 +27,25 @@ pub(crate) fn uf_unit_text(t: &[u8], rows: &mut crate::port::Cells, i: i32) -> i
     }
     return 0;
 }
+pub(crate) fn uf_spells_lh(t: &[u8]) -> i32 {
+    // D1437: whether ANY answer in the table spells `lh`, any case.
+    // One pass over the bytes, so a document with no `lh` or `rlh`
+    // pays nothing more; a false positive (a URL, a family name)
+    // costs only the face lookups below.
+    let n: i32 = crate::port::blob_len(t);
+    let mut j: i32 = 0;
+    while (j + 1) < n {
+        let a: i32 = crate::port::blob_u8(t, j);
+        if (a == 108) || (a == 76) {
+            let b: i32 = crate::port::blob_u8(t, j + 1);
+            if (b == 104) || (b == 72) {
+                return 1;
+            }
+        }
+        j += 1;
+    }
+    return 0;
+}
 pub(crate) fn uf_mark(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, el: i32, slot: i32, mut marks: &mut crate::port::Cells) -> i32 {
     // Mark whose font slot `slot` of `el` measures in, when its text
     // spells `ch` or `ex`: the WRITER's, since a declaration is
@@ -64,8 +83,15 @@ pub fn uf_metrics(faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells,
     let marks: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut top: i32 = -1;
     let mut asked: i32 = 0;
+    let spells: i32 = uf_spells_lh(t);
     let mut e: i32 = from;
+    // D1437: A TABLE THAT SPELLS `lh` NEVER GETS AN EMPTY `um` -- with
+    // no faces, a row of zeroes a node -- which is how `ul-fill` knows,
+    // without scanning again, that some value may measure in it.
     if ((faces).len() as i32) == 0 {
+        if spells == 1 {
+            crate::port::cells_fill(um, n * ul_um_stride(), 0);
+        }
         return 0;
     }
     if e < 0 {
@@ -74,13 +100,28 @@ pub fn uf_metrics(faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells,
     while e < n {
         if node_at(nodes, e, nf_kind()) == nk_element() {
             let mut k: i32 = 0;
-            while k < ul_count() {
+            while k < ul_text_count() {
                 uf_mark(t, rows, nodes, e, ul_slot(k), marks);
                 k += 1;
             }
             uf_mark(t, rows, nodes, e, us_font_size(), marks);
         }
         e += 1;
+    }
+    // D1437: `lh` IS A FONT UNIT TOO wherever the `line-height` it
+    // reads is `normal` -- the writer's, its parent's, the root's, the
+    // initial value's, and (for the paint-side readers, through
+    // `ul-lh-unit`) any element's. A table that spells `lh` anywhere
+    // asks every element, from the first: `ul-fill` evaluates an
+    // ancestor's `lh` again where a later node needs it.
+    if spells == 1 {
+        let mut q: i32 = 0;
+        while q < n {
+            if node_at(nodes, q, nf_kind()) == nk_element() {
+                crate::port::cells_push(marks, q);
+            }
+            q += 1;
+        }
     }
     if crate::port::cells_len(marks) == 0 {
         return 0;
@@ -116,6 +157,8 @@ pub fn uf_metrics(faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells,
                     let zero: i32 = glyph_for(b, 48);
                     crate::port::cells_set(um, at, units_per_em(b));
                     crate::port::cells_set(um, at + 1, x_height(b));
+                    crate::port::cells_set(um, at + 3, hhea_ascender(b));
+                    crate::port::cells_set(um, at + 4, 0 - hhea_descender(b));
                     if zero > 0 {
                         crate::port::cells_set(um, at + 2, advance(b, zero));
                     }

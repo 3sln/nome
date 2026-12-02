@@ -572,6 +572,7 @@ public static class Htmlclip {
                     writer = nome.Port.CellsAt(rows, writerAt + 2);
                 }
                 Cssvalues.CtxFill(ctx, Usedlen.UlFontSize(sizes, writer, root), root, 0, 0, 0, 0, vw, vh, 0);
+                Usedlen.UlLhCtx(ctx, lens, nodes, writer);
                 while (k < 4) {
                     nome.Port.CellsPush(edges, Usedlen.UlBoxEdge(t, rows, lens, el, Usedlen.UlMargin() + k));
                     k += 1;

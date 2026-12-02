@@ -6,7 +6,7 @@
            [nome.boxtree :refer [bx-count bx-at bf-el]]
            [nome.dom :refer [node-at nf-kind nf-parent nk-text]]
            [nome.usedtext :refer [ut-from ut-to ut-writer us-outline-style us-outline-width us-outline-color us-outline-offset ut-border-style ut-word us-box-shadow us-text-shadow us-color ut-colour-word ut-sparse-count ut-sparse-end]]
-           [nome.usedlen :refer [ul-font-size]]
+           [nome.usedlen :refer [ul-font-size ul-lh-ctx]]
            [nome.csstokens :refer [css-tokenize-range ct-function ct-lparen ct-rparen ct-whitespace ct-comment ct-comma name-cp name-next]]
            [nome.kwtable :refer [kw-fold kwt-box-length]]
            [nome.cssvalues :refer [ctx-fill abs-length ev-invalid ev-length ev-number math-value ck-current ck-rgba alpha-one parse-color-range]]
@@ -134,7 +134,7 @@
   (let [^I32 sort (abs-length (new-cells) (new-cells) stack ctx t toks 0 (cells-len toks))]
    (if (or (== sort (ev-length)) (and (== sort (ev-number)) (== (math-value stack) 0)))
     (return (sv-outline-snap (math-value stack)))))) (return fallback))
-(defn ^I32 sv-outline-record [^Blob t ^Cells rows ^Cells sizes ^I32 root ^I32 vw ^I32 vh ^I32 el ^I32 box ^I32 current ^Cells ctx ^:mut ^Cells out]
+(defn ^I32 sv-outline-record [^Blob t ^Cells rows ^Cells sizes ^Cells lens ^Cells nodes ^I32 root ^I32 vw ^I32 vh ^I32 el ^I32 box ^I32 current ^Cells ctx ^:mut ^Cells out]
  (let [^I32 style (sv-outline-style t rows el)]
   (if (== style 0) (return 0))
   (let [^I32 from (ut-from t rows el (us-outline-width)) ^I32 to (ut-to t rows el (us-outline-width))
@@ -142,6 +142,7 @@
         ^:mut ^I32 width 192 ^:mut ^I32 color current
         ^Cells col (new-cells)]
    (ctx-fill ctx (ul-font-size sizes (ut-writer rows el (us-outline-width)) root) root 0 0 0 0 vw vh 0)
+   (ul-lh-ctx ctx lens nodes (ut-writer rows el (us-outline-width)))
    (if (== keyword 2) (set width 64)
     (if (== keyword 4) (set width 320)
      (if (!= keyword 3) (set width (sv-outline-length t from to ctx 192)))))
@@ -150,6 +151,7 @@
     (if (== parsed (ck-rgba)) (set color (sv-pack col))))
    (if (== (sv-alpha color) 0) (return 0))
    (ctx-fill ctx (ul-font-size sizes (ut-writer rows el (us-outline-offset)) root) root 0 0 0 0 vw vh 0)
+   (ul-lh-ctx ctx lens nodes (ut-writer rows el (us-outline-offset)))
    (let [^I32 offset (sv-outline-length t (ut-from t rows el (us-outline-offset)) (ut-to t rows el (us-outline-offset)) ctx 0)]
     (cells-push out box) (cells-push out 3) (cells-push out width) (cells-push out offset)
     (cells-push out style) (cells-push out 0) (cells-push out color)))) (return 1))
@@ -162,7 +164,7 @@
     (let [^:mut ^I32 at (cells-at rows (- n 3))]
      (while (< at (ut-sparse-end rows))
       (do (if (or (== (cells-at rows (+ at 1)) (us-outline-style)) (or (== (cells-at rows (+ at 1)) (us-box-shadow)) (== (cells-at rows (+ at 1)) (us-text-shadow)))) (return 1)) (set at (+ at 5)))))))) (return 0))
-(defn ^:pub ^I32 sv-build [^Cells boxes ^Cells nodes ^Blob t ^Cells rows ^Cells sizes ^I32 root ^I32 vw ^I32 vh ^Cells hidden ^:mut ^Cells out]
+(defn ^:pub ^I32 sv-build [^Cells boxes ^Cells nodes ^Blob t ^Cells rows ^Cells sizes ^Cells lens ^I32 root ^I32 vw ^I32 vh ^Cells hidden ^:mut ^Cells out]
  (let [^I32 start (cells-len out) ^:mut ^I32 b 0 ^Cells ctx (new-cells) ^Cells col (new-cells)]
   (while (< b (bx-count boxes))
    (let [^:mut ^I32 el (bx-at boxes b (bf-el)) ^:mut ^I32 slot (us-box-shadow) ^:mut ^I32 kind 0]
@@ -175,11 +177,12 @@
          (let [^I32 writer (ut-writer rows el slot) ^:mut ^I32 current -16777216]
           (if (== (ut-colour-word t rows (new-cells) (new-cells) (new-cells) (new-cells) ctx col el (us-color)) (ck-rgba)) (set current (sv-pack col)))
           (ctx-fill ctx (ul-font-size sizes writer root) root 0 0 0 0 vw vh 0)
+          (ul-lh-ctx ctx lens nodes writer)
           (sv-read-mode t from to b current ctx kind out)))))
       (if (== kind 0)
        (let [^:mut ^I32 outline-current -16777216]
         (if (== (ut-colour-word t rows (new-cells) (new-cells) (new-cells) (new-cells) ctx col el (us-color)) (ck-rgba)) (set outline-current (sv-pack col)))
         (ctx-fill ctx (ul-font-size sizes el root) root 0 0 0 0 vw vh 0)
-        (sv-outline-record t rows sizes root vw vh el b outline-current ctx out)))))
+        (sv-outline-record t rows sizes lens nodes root vw vh el b outline-current ctx out)))))
     (set b (+ b 1))))
   (if (> (cells-len out) start) (do (cells-push out start) (cells-push out (sv-magic))))) (return 0))

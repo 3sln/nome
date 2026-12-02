@@ -4,7 +4,7 @@
             [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set]]
             [nome.htmltransform :refer [ht-active ht-element ht-is ht-list ht-origin]]
             [nome.usedtext :refer [ut-from ut-to us-transform us-transform-origin us-transform-box]]
-            [nome.usedlen :refer [ul-font-size]]
+            [nome.usedlen :refer [ul-font-size ul-lh-ctx]]
             [nome.cssvalues :refer [ctx-fill]]
             [nome.round :refer [rd-fp-count rd-fp-at rd-fp-box rd-fp-inline rd-fp-block rd-fp-frag]]
             [nome.fragment :refer [fr-at ff-inline-size ff-block-size ff-mode ff-padding ff-border]]
@@ -20,7 +20,7 @@
     (if (>= base end) (return -1))
     (if (!= (cells-at images base) -1173001) (return -1))
     (return (+ base 1 (* q 7)))))
-(defn ^:pub ^I32 hp-build [^Cells boxes ^Cells nodes ^Blob t ^Cells rows ^Cells sizes
+(defn ^:pub ^I32 hp-build [^Cells boxes ^Cells nodes ^Blob t ^Cells rows ^Cells sizes ^Cells lens
                            ^Cells placed ^Cells frags ^I32 root ^I32 vw ^I32 vh ^:mut ^Cells images]
   (let [^I32 start (ov-start images) ^:mut ^I32 b 0 ^:mut ^I32 enabled 0]
     (if (< start 0) (return 0))
@@ -41,6 +41,7 @@
                   ^:mut ^I32 x (rd-fp-at placed q (rd-fp-inline)) ^:mut ^I32 y (rd-fp-at placed q (rd-fp-block))
                   ^I32 bf (ut-from t rows el (us-transform-box)) ^I32 be (ut-to t rows el (us-transform-box))]
               (ctx-fill ctx (ul-font-size sizes el root) root 0 0 0 0 vw vh 0)
+              (ul-lh-ctx ctx lens nodes el)
               (if (or (== (ht-is t bf be 27) 1) (== (ht-is t bf be 28) 1))
                 (let [^I32 top (+ (fr-at frags frag (ff-border)) (fr-at frags frag (ff-padding)))
                       ^I32 right (+ (fr-at frags frag (+ (ff-border) 1)) (fr-at frags frag (+ (ff-padding) 1)))

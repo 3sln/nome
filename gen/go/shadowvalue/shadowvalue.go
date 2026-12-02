@@ -343,7 +343,7 @@ func SvOutlineLength(t []byte, from int32, to int32, context *port.Cells, fallba
 	return fallback
 }
 
-func svOutlineRecord(t []byte, rows *port.Cells, sizes *port.Cells, root int32, vw int32, vh int32, el int32, box int32, current int32, ctx *port.Cells, out *port.Cells) int32 {
+func svOutlineRecord(t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, nodes *port.Cells, root int32, vw int32, vh int32, el int32, box int32, current int32, ctx *port.Cells, out *port.Cells) int32 {
 	var style int32 = SvOutlineStyle(t, rows, el)
 	if style == 0 {
 		return 0
@@ -355,6 +355,7 @@ func svOutlineRecord(t []byte, rows *port.Cells, sizes *port.Cells, root int32, 
 	var color int32 = current
 	var col *port.Cells = port.NewCells()
 	cssvalues.CtxFill(ctx, usedlen.UlFontSize(sizes, usedtext.UtWriter(rows, el, usedtext.UsOutlineWidth()), root), root, 0, 0, 0, 0, vw, vh, 0)
+	usedlen.UlLhCtx(ctx, lens, nodes, usedtext.UtWriter(rows, el, usedtext.UsOutlineWidth()))
 	if keyword == 2 {
 		width = 64
 	} else if keyword == 4 {
@@ -373,6 +374,7 @@ func svOutlineRecord(t []byte, rows *port.Cells, sizes *port.Cells, root int32, 
 		return 0
 	}
 	cssvalues.CtxFill(ctx, usedlen.UlFontSize(sizes, usedtext.UtWriter(rows, el, usedtext.UsOutlineOffset()), root), root, 0, 0, 0, 0, vw, vh, 0)
+	usedlen.UlLhCtx(ctx, lens, nodes, usedtext.UtWriter(rows, el, usedtext.UsOutlineOffset()))
 	var offset int32 = SvOutlineLength(t, usedtext.UtFrom(t, rows, el, usedtext.UsOutlineOffset()), usedtext.UtTo(t, rows, el, usedtext.UsOutlineOffset()), ctx, 0)
 	port.CellsPush(out, box)
 	port.CellsPush(out, 3)
@@ -409,7 +411,7 @@ func SvEnabled(rows *port.Cells) int32 {
 	return 0
 }
 
-func SvBuild(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, root int32, vw int32, vh int32, hidden *port.Cells, out *port.Cells) int32 {
+func SvBuild(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, root int32, vw int32, vh int32, hidden *port.Cells, out *port.Cells) int32 {
 	hiddenV := hidden.V
 	var start int32 = port.CellsLen(out)
 	var b int32 = 0
@@ -435,6 +437,7 @@ func SvBuild(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, s
 						current = SvPack(col)
 					}
 					cssvalues.CtxFill(ctx, usedlen.UlFontSize(sizes, writer, root), root, 0, 0, 0, 0, vw, vh, 0)
+					usedlen.UlLhCtx(ctx, lens, nodes, writer)
 					svReadMode(t, from, to, b, current, ctx, kind, out)
 				}
 			}
@@ -444,7 +447,7 @@ func SvBuild(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, s
 					outlineCurrent = SvPack(col)
 				}
 				cssvalues.CtxFill(ctx, usedlen.UlFontSize(sizes, el, root), root, 0, 0, 0, 0, vw, vh, 0)
-				svOutlineRecord(t, rows, sizes, root, vw, vh, el, b, outlineCurrent, ctx, out)
+				svOutlineRecord(t, rows, sizes, lens, nodes, root, vw, vh, el, b, outlineCurrent, ctx, out)
 			}
 		}
 		b += 1

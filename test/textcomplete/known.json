@@ -529,6 +529,22 @@
    "fail"
   ]
  },
+ "test/wpt/css/css-overflow/line-clamp/block-ellipsis-041.html": {
+  "missing": 4,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point, here at an lh-sized height or count (D1435, D1437)",
+  "sample": [
+   "fail"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/continue-001.html": {
+  "missing": 4,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point, here at an lh-sized height or count (D1435, D1437)",
+  "sample": [
+   "line",
+   "4",
+   "5"
+  ]
+ },
  "test/wpt/css/css-overflow/line-clamp/line-clamp-001.html": {
   "missing": 2,
   "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point (D1428)",
@@ -577,6 +593,14 @@
    "5",
    "a",
    "b"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/line-clamp-011.html": {
+  "missing": 2,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point, here at an lh-sized height or count (D1435, D1437)",
+  "sample": [
+   "5",
+   "line"
   ]
  },
  "test/wpt/css/css-overflow/line-clamp/line-clamp-012.html": {
@@ -666,6 +690,50 @@
    "line"
   ]
  },
+ "test/wpt/css/css-overflow/line-clamp/line-clamp-035.html": {
+  "missing": 2,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point, here at an lh-sized height or count (D1435, D1437)",
+  "sample": [
+   "5",
+   "line"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/line-clamp-042.html": {
+  "missing": 4,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point, here at an lh-sized height or count (D1435, D1437)",
+  "sample": [
+   "line",
+   "5",
+   "6"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-001.html": {
+  "missing": 4,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point, here at an lh-sized height or count (D1435, D1437)",
+  "sample": [
+   "line",
+   "5",
+   "6"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-004.html": {
+  "missing": 4,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point, here at an lh-sized height or count (D1435, D1437)",
+  "sample": [
+   "line",
+   "5",
+   "6"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-005.html": {
+  "missing": 4,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point, here at an lh-sized height or count (D1435, D1437)",
+  "sample": [
+   "line",
+   "5",
+   "6"
+  ]
+ },
  "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-011.html": {
   "missing": 8,
   "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point, and block-ellipsis displaces the words its fit needs (D1435)",
@@ -677,6 +745,114 @@
    "4"
   ]
  },
+ "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-013.html": {
+  "missing": 4,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point, here at an lh-sized height or count (D1435, D1437)",
+  "sample": [
+   "line",
+   "5",
+   "6"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-015.html": {
+  "missing": 5,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point, here at an lh-sized height or count (D1435, D1437)",
+  "sample": [
+   "line",
+   "5",
+   "6",
+   "float"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-017.html": {
+  "missing": 4,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point, here at an lh-sized height or count (D1435, D1437)",
+  "sample": [
+   "line",
+   "5",
+   "6"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-018.html": {
+  "missing": 4,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point, here at an lh-sized height or count (D1435, D1437)",
+  "sample": [
+   "line",
+   "5",
+   "6"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-019.html": {
+  "missing": 4,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point, here at an lh-sized height or count (D1435, D1437)",
+  "sample": [
+   "line",
+   "5",
+   "6"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-021.html": {
+  "missing": 10,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point, here at an lh-sized height or count (D1435, D1437)",
+  "sample": [
+   "line",
+   "5",
+   "6",
+   "7",
+   "8",
+   "9"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-022.html": {
+  "missing": 10,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point, here at an lh-sized height or count (D1435, D1437)",
+  "sample": [
+   "line",
+   "5",
+   "6",
+   "7",
+   "8",
+   "9"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-028.html": {
+  "missing": 4,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point, here at an lh-sized height or count (D1435, D1437)",
+  "sample": [
+   "line",
+   "5",
+   "6"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-029.html": {
+  "missing": 4,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point, here at an lh-sized height or count (D1435, D1437)",
+  "sample": [
+   "line",
+   "5",
+   "6"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-030.html": {
+  "missing": 4,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point, here at an lh-sized height or count (D1435, D1437)",
+  "sample": [
+   "line",
+   "5",
+   "6"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-032.html": {
+  "missing": 8,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point, here at an lh-sized height or count (D1435, D1437)",
+  "sample": [
+   "line",
+   "5",
+   "6",
+   "7",
+   "8"
+  ]
+ },
  "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-037.html": {
   "missing": 8,
   "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point, and block-ellipsis displaces the words its fit needs (D1435)",
@@ -686,6 +862,114 @@
    "2",
    "3",
    "4"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-045.html": {
+  "missing": 6,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point, here at an lh-sized height or count (D1435, D1437)",
+  "sample": [
+   "line",
+   "5",
+   "6",
+   "7"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-058.html": {
+  "missing": 4,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point, here at an lh-sized height or count (D1435, D1437)",
+  "sample": [
+   "line",
+   "4",
+   "5"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-059.html": {
+  "missing": 4,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point, here at an lh-sized height or count (D1435, D1437)",
+  "sample": [
+   "line",
+   "4",
+   "5"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-060.html": {
+  "missing": 4,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point, here at an lh-sized height or count (D1435, D1437)",
+  "sample": [
+   "line",
+   "4",
+   "5"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-061.html": {
+  "missing": 4,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point, here at an lh-sized height or count (D1435, D1437)",
+  "sample": [
+   "line",
+   "4",
+   "5"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-062.html": {
+  "missing": 6,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point, here at an lh-sized height or count (D1435, D1437)",
+  "sample": [
+   "line",
+   "4",
+   "5",
+   "6"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-with-ruby-001.html": {
+  "missing": 3,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point, here at an lh-sized height or count (D1435, D1437)",
+  "sample": [
+   "6",
+   "line",
+   "x"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-with-ruby-002.html": {
+  "missing": 5,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point, here at an lh-sized height or count (D1435, D1437)",
+  "sample": [
+   "line",
+   "5",
+   "6",
+   "x"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-with-ruby-003.html": {
+  "missing": 3,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point, here at an lh-sized height or count (D1435, D1437)",
+  "sample": [
+   "6",
+   "line",
+   "x"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-with-ruby-004.html": {
+  "missing": 5,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point, here at an lh-sized height or count (D1435, D1437)",
+  "sample": [
+   "line",
+   "5",
+   "6",
+   "x"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/line-clamp-balance-003.html": {
+  "missing": 1,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point, here at an lh-sized height or count (D1435, D1437)",
+  "sample": [
+   "9"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/line-clamp-balance-006.html": {
+  "missing": 1,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point, here at an lh-sized height or count (D1435, D1437)",
+  "sample": [
+   "9"
   ]
  },
  "test/wpt/css/css-overflow/line-clamp/line-clamp-with-abspos-002.html": {
@@ -713,6 +997,15 @@
    "line"
   ]
  },
+ "test/wpt/css/css-overflow/line-clamp/line-clamp-with-abspos-021.html": {
+  "missing": 4,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point, here at an lh-sized height or count (D1435, D1437)",
+  "sample": [
+   "line",
+   "5",
+   "6"
+  ]
+ },
  "test/wpt/css/css-overflow/line-clamp/line-clamp-with-abspos-022.html": {
   "missing": 8,
   "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point (D1428)",
@@ -728,6 +1021,15 @@
   "sample": [
    "4",
    "line"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/line-clamp-with-fixed-pos-016.html": {
+  "missing": 4,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point, here at an lh-sized height or count (D1435, D1437)",
+  "sample": [
+   "line",
+   "5",
+   "6"
   ]
  },
  "test/wpt/css/css-overflow/line-clamp/line-clamp-with-floats-002.html": {
@@ -760,6 +1062,20 @@
   "sample": [
    "5",
    "line"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/reference/line-clamp-auto-with-ruby-001-ref.html": {
+  "missing": 1,
+  "reason": "reader: the Ahem ruby annotation X is drawn over its base and extracts as no word of its own (D1437)",
+  "sample": [
+   "x"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/reference/line-clamp-auto-with-ruby-003-ref.html": {
+  "missing": 1,
+  "reason": "reader: the Ahem ruby annotation X is drawn over its base and extracts as no word of its own (D1437)",
+  "sample": [
+   "x"
   ]
  },
  "test/wpt/css/css-overflow/line-clamp/webkit-line-clamp-007.html": {

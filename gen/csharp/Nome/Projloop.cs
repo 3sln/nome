@@ -752,6 +752,7 @@ public static class Projloop {
                     }
                     Csstokens.CssTokenize(toks, nome.Port.BytesBlob(src));
                     Cssvalues.CtxFill(ctx, Usedlen.UlFontSize(sizes, Usedtext.UtWriter(rows, el, Usedtext.UsShapeOutside()), root), root, 0, 0, 0, 0, vw, vh, 0);
+                    Usedlen.UlLhCtx(ctx, lens, nodes, Usedtext.UtWriter(rows, el, Usedtext.UsShapeOutside()));
                     int start = nome.Port.CellsLen(@out);
                     if (Exclusion.ExParseOutside(@out, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), ctx, nome.Port.BytesBlob(src), toks, b, margin) == 1) {
                         if (nome.Port.CellsAt(@out, start + Exclusion.ExRecFn()) == Exclusion.ExFnBox()) {

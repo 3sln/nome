@@ -3303,6 +3303,15 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	if lcLimit == -2 {
 		port.CellsSet(lns, b*blocklayout.BlLinesStride(), 0)
 		blocklayout.BmSetClampPoint(model, b, 1)
+		// D1437: and its content is none: an `auto` block
+		// size the first break wrote (all its lines) is
+		// zero, as `total` would be for no line.
+		if (blocklayout.BmAt(model, b, blocklayout.BmBlockSize()) == sizing.SzAuto()) || (port.CellsAt(auto, b) == 1) {
+			var zpending int32 = tpPendingBlockEdges(model, b)
+			port.CellsSet(auto, b, 1)
+			blocklayout.BmSetContentBlock(model, b)
+			port.CellsSet(model, (b*blocklayout.BmStride())+blocklayout.BmBlockSize(), zpending)
+		}
 		return 0
 	}
 	if clampAt < 0 {

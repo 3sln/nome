@@ -534,9 +534,13 @@ public static class Usedlentest {
         nome.Port.CellsPush(um, 2048);
         nome.Port.CellsPush(um, 0);
         nome.Port.CellsPush(um, 0);
+        nome.Port.CellsPush(um, 0);
+        nome.Port.CellsPush(um, 0);
         nome.Port.CellsPush(um, 2048);
         nome.Port.CellsPush(um, 940);
         nome.Port.CellsPush(um, 1229);
+        nome.Port.CellsPush(um, 1638);
+        nome.Port.CellsPush(um, 410);
         Cssvalues.CtxFill(ctx, 2048, 1024, 0, 0, 0, 0, 51200, 38400, 0);
         Usedlen.UlUnitCtx(ctx, um, 1, 2048);
         nome.Port.AssertEq(nome.Port.CellsAt(ctx, Cssvalues.CxEx()), 940, "ex is the x-height");
@@ -552,5 +556,11 @@ public static class Usedlentest {
         nome.Port.AssertEq(nome.Port.CellsAt(ctx, Cssvalues.CxCh()), 1024, "no row is the fallback");
         Usedlen.UlUnitCtx(ctx, um, -1, 2048);
         nome.Port.AssertEq(nome.Port.CellsAt(ctx, Cssvalues.CxEx()), 1024, "nor is no node");
+        // D1437: `normal` is the ascent plus the descent, each scaled
+        // and rounded: at 1000 LU, 1638 -> 800 and 410 -> 200.
+        nome.Port.AssertEq(Usedlen.UlNormalLh(um, 1, 1000), 1000, "normal is ascent plus descent");
+        nome.Port.AssertEq(Usedlen.UlNormalLh(um, 1, 2048), 2048, "at the em square, the font units");
+        nome.Port.AssertEq(Usedlen.UlNormalLh(um, 0, 2048), 0, "no ascent nor descent is nought");
+        nome.Port.AssertEq(Usedlen.UlNormalLh(um, 2, 2048), 0, "no row is nought");
     }
 }

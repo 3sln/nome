@@ -170,9 +170,9 @@ public final class Emitloop {
                 nome.Port.cellsPush(hidden, Paintfill.pfHidden(t, rows, nodes, Boxtree.bxAt(boxes, hb, Boxtree.bfEl())));
                 hb += 1;
             }
-            Shadowvalue.svBuild(boxes, nodes, t, rows, sizes, root, vw, vh, hidden, radii);
+            Shadowvalue.svBuild(boxes, nodes, t, rows, sizes, lens, root, vw, vh, hidden, radii);
         }
-        Filtervalue.fvBuild(boxes, nodes, attrs, text, t, rows, sizes, root, vw, vh, radii);
+        Filtervalue.fvBuild(boxes, nodes, attrs, text, t, rows, sizes, lens, root, vw, vh, radii);
         // D1409: an HTML element's graph draws its feImage elements.
         Htmlfilter.hlBuild(nodes, attrs, text, vw * 16, vh * 16, faces, fdesc, fspan, assets, radii);
         Formpaint.fpBuild(boxes, kids, nodes, attrs, text, t, rows, radii);
@@ -212,7 +212,7 @@ public final class Emitloop {
         }
         Dlbuild.dbResolvedEdges(frags, colours);
         Overflowpaint.ovBuild(boxes, kids, nodes, t, rows, placed, images);
-        Transformpaint.hpBuild(boxes, nodes, t, rows, sizes, placed, frags, root, vw, vh, images);
+        Transformpaint.hpBuild(boxes, nodes, t, rows, sizes, lens, placed, frags, root, vw, vh, images);
         Htmlmask.hmBuild(boxes, nodes, attrs, text, t, rows, lens, placed, frags, radii, lattice, vw, vh, images);
         Htmlclip.hcBuild(boxes, nodes, attrs, text, t, rows, sizes, lens, placed, frags, radii, root, vw, vh, images);
         return nome.Port.cellsLen(steps);

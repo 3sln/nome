@@ -794,6 +794,7 @@ pub fn pj_float_shapes(boxes: &mut crate::port::Cells, nodes: &mut crate::port::
                 }
                 css_tokenize(toks, &(src)[..]);
                 ctx_fill(ctx, ul_font_size(sizes, ut_writer(rows, el, us_shape_outside()), root), root, 0, 0, 0, 0, vw, vh, 0);
+                ul_lh_ctx(ctx, lens, nodes, ut_writer(rows, el, us_shape_outside()));
                 let start: i32 = crate::port::cells_len(out);
                 if ex_parse_outside(out, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), ctx, &(src)[..], toks, b, margin) == 1 {
                     if crate::port::cells_at(out, start + ex_rec_fn()) == ex_fn_box() {

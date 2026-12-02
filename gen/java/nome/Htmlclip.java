@@ -572,6 +572,7 @@ public final class Htmlclip {
                     writer = nome.Port.cellsAt(rows, writerAt + 2);
                 }
                 Cssvalues.ctxFill(ctx, Usedlen.ulFontSize(sizes, writer, root), root, 0, 0, 0, 0, vw, vh, 0);
+                Usedlen.ulLhCtx(ctx, lens, nodes, writer);
                 while (k < 4) {
                     nome.Port.cellsPush(edges, Usedlen.ulBoxEdge(t, rows, lens, el, Usedlen.ulMargin() + k));
                     k += 1;

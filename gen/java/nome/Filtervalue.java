@@ -307,7 +307,7 @@ public final class Filtervalue {
         }
         return Svggradient.grFind(nodes, attrs, text, b);
     }
-    public static int fvBuildBox(byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, int root, int vw, int vh, int el, int box, int field, int effect, nome.Port.Cells program, nome.Port.Cells ctx, nome.Port.Cells rgba, nome.Port.Cells merged, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells sstyles, nome.Port.Cells svalues) {
+    public static int fvBuildBox(byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, int root, int vw, int vh, int el, int box, int field, int effect, nome.Port.Cells program, nome.Port.Cells ctx, nome.Port.Cells rgba, nome.Port.Cells merged, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells sstyles, nome.Port.Cells svalues) {
         if (Shadowvalue.svActive(t, rows, el, field) == 0) {
             return 0;
         }
@@ -318,6 +318,7 @@ public final class Filtervalue {
             return 0;
         }
         Cssvalues.ctxFill(ctx, Usedlen.ulFontSize(sizes, Usedtext.utWriter(rows, el, field), root), root, 0, 0, 0, 0, vw, vh, 0);
+        Usedlen.ulLhCtx(ctx, lens, nodes, Usedtext.utWriter(rows, el, field));
         if (Usedtext.utColourWord(t, rows, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), ctx, rgba, el, Usedtext.usColor()) == Cssvalues.ckRgba()) {
             current = Shadowvalue.svPack(rgba);
         }
@@ -377,7 +378,7 @@ public final class Filtervalue {
         }
         return 1;
     }
-    public static int fvBuild(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, int root, int vw, int vh, nome.Port.Cells radii) {
+    public static int fvBuild(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, int root, int vw, int vh, nome.Port.Cells radii) {
         int filter = fvEnabledSlot(rows, Usedtext.usFilter());
         int backdrop = fvEnabledSlot(rows, Usedtext.usBackdropFilter());
         if ((filter == 0) && (backdrop == 0)) {
@@ -405,10 +406,10 @@ public final class Filtervalue {
             int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
             if ((el >= 0) && (Dom.nodeAt(nodes, el, Dom.nfKind()) != Dom.nkText())) {
                 if (filter == 1) {
-                    fvBuildBox(t, rows, sizes, root, vw, vh, el, b, Usedtext.usFilter(), 4, program, ctx, rgba, merged, nodes, attrs, text, sstyles, svalues);
+                    fvBuildBox(t, rows, sizes, lens, root, vw, vh, el, b, Usedtext.usFilter(), 4, program, ctx, rgba, merged, nodes, attrs, text, sstyles, svalues);
                 }
                 if (backdrop == 1) {
-                    fvBuildBox(t, rows, sizes, root, vw, vh, el, b, Usedtext.usBackdropFilter(), fvBackdropRecord(), program, ctx, rgba, merged, nodes, attrs, text, sstyles, svalues);
+                    fvBuildBox(t, rows, sizes, lens, root, vw, vh, el, b, Usedtext.usBackdropFilter(), fvBackdropRecord(), program, ctx, rgba, merged, nodes, attrs, text, sstyles, svalues);
                 }
             }
             b += 1;

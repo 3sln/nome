@@ -19,7 +19,7 @@ public final class Transformpaint {
         }
         return base + 1 + (q * 7);
     }
-    public static int hpBuild(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells placed, nome.Port.Cells frags, int root, int vw, int vh, nome.Port.Cells images) {
+    public static int hpBuild(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells placed, nome.Port.Cells frags, int root, int vw, int vh, nome.Port.Cells images) {
         int start = Overflowpaint.ovStart(images);
         int b = 0;
         int enabled = 0;
@@ -63,6 +63,7 @@ public final class Transformpaint {
                 int bf = Usedtext.utFrom(t, rows, el, Usedtext.usTransformBox());
                 int be = Usedtext.utTo(t, rows, el, Usedtext.usTransformBox());
                 Cssvalues.ctxFill(ctx, Usedlen.ulFontSize(sizes, el, root), root, 0, 0, 0, 0, vw, vh, 0);
+                Usedlen.ulLhCtx(ctx, lens, nodes, el);
                 if ((Htmltransform.htIs(t, bf, be, 27) == 1) || (Htmltransform.htIs(t, bf, be, 28) == 1)) {
                     int top = Fragment.frAt(frags, frag, Fragment.ffBorder()) + Fragment.frAt(frags, frag, Fragment.ffPadding());
                     int right = Fragment.frAt(frags, frag, Fragment.ffBorder() + 1) + Fragment.frAt(frags, frag, Fragment.ffPadding() + 1);

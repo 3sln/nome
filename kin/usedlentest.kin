@@ -38,7 +38,7 @@
                                   ul-text-decoration-thickness
                                   ul-shape-margin ul-bg-size-half
                                   ul-bg-position-of ul-radius-half
-                                  ul-unit-ctx]]
+                                  ul-unit-ctx ul-normal-lh]]
             [nome.sizing :refer [sz-auto sz-no-max]]
             [nome.wm :refer [wm-horizontal-tb wm-ltr lg-block-start
                              lg-inline-start lg-inline-end]]
@@ -687,7 +687,9 @@
   (let [^Cells um (new-cells)
         ^Cells ctx (new-cells)]
     (cells-push um 2048) (cells-push um 0) (cells-push um 0)
+    (cells-push um 0) (cells-push um 0)
     (cells-push um 2048) (cells-push um 940) (cells-push um 1229)
+    (cells-push um 1638) (cells-push um 410)
     (ctx-fill ctx 2048 1024 0 0 0 0 51200 38400 0)
     (ul-unit-ctx ctx um 1 2048)
     (assert-eq (cells-at ctx (cx-ex)) 940 "ex is the x-height")
@@ -702,4 +704,10 @@
     (ul-unit-ctx ctx um 2 2048)
     (assert-eq (cells-at ctx (cx-ch)) 1024 "no row is the fallback")
     (ul-unit-ctx ctx um -1 2048)
-    (assert-eq (cells-at ctx (cx-ex)) 1024 "nor is no node")))
+    (assert-eq (cells-at ctx (cx-ex)) 1024 "nor is no node")
+    (comment "D1437: `normal` is the ascent plus the descent, each scaled")
+    (comment "and rounded: at 1000 LU, 1638 -> 800 and 410 -> 200.")
+    (assert-eq (ul-normal-lh um 1 1000) 1000 "normal is ascent plus descent")
+    (assert-eq (ul-normal-lh um 1 2048) 2048 "at the em square, the font units")
+    (assert-eq (ul-normal-lh um 0 2048) 0 "no ascent nor descent is nought")
+    (assert-eq (ul-normal-lh um 2 2048) 0 "no row is nought")))

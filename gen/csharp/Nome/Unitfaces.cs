@@ -23,6 +23,25 @@ public static class Unitfaces {
         }
         return 0;
     }
+    internal static int UfSpellsLh(byte[] t) {
+        // D1437: whether ANY answer in the table spells `lh`, any case.
+        // One pass over the bytes, so a document with no `lh` or `rlh`
+        // pays nothing more; a false positive (a URL, a family name)
+        // costs only the face lookups below.
+        int n = nome.Port.BlobLen(t);
+        int j = 0;
+        while ((j + 1) < n) {
+            int a = nome.Port.BlobU8(t, j);
+            if ((a == 108) || (a == 76)) {
+                int b = nome.Port.BlobU8(t, j + 1);
+                if ((b == 104) || (b == 72)) {
+                    return 1;
+                }
+            }
+            j += 1;
+        }
+        return 0;
+    }
     internal static int UfMark(byte[] t, nome.Port.Cells rows, nome.Port.Cells nodes, int el, int slot, nome.Port.Cells marks) {
         // Mark whose font slot `slot` of `el` measures in, when its text
         // spells `ch` or `ex`: the WRITER's, since a declaration is
@@ -60,8 +79,15 @@ public static class Unitfaces {
         nome.Port.Cells marks = nome.Port.NewCells();
         int top = -1;
         int asked = 0;
+        int spells = UfSpellsLh(t);
         int e = from;
+        // D1437: A TABLE THAT SPELLS `lh` NEVER GETS AN EMPTY `um` -- with
+        // no faces, a row of zeroes a node -- which is how `ul-fill` knows,
+        // without scanning again, that some value may measure in it.
         if ((faces).Length == 0) {
+            if (spells == 1) {
+                nome.Port.CellsFill(um, n * Usedlen.UlUmStride(), 0);
+            }
             return 0;
         }
         if (e < 0) {
@@ -70,13 +96,28 @@ public static class Unitfaces {
         while (e < n) {
             if (Dom.NodeAt(nodes, e, Dom.NfKind()) == Dom.NkElement()) {
                 int k = 0;
-                while (k < Usedlen.UlCount()) {
+                while (k < Usedlen.UlTextCount()) {
                     UfMark(t, rows, nodes, e, Usedlen.UlSlot(k), marks);
                     k += 1;
                 }
                 UfMark(t, rows, nodes, e, Usedtext.UsFontSize(), marks);
             }
             e += 1;
+        }
+        // D1437: `lh` IS A FONT UNIT TOO wherever the `line-height` it
+        // reads is `normal` -- the writer's, its parent's, the root's, the
+        // initial value's, and (for the paint-side readers, through
+        // `ul-lh-unit`) any element's. A table that spells `lh` anywhere
+        // asks every element, from the first: `ul-fill` evaluates an
+        // ancestor's `lh` again where a later node needs it.
+        if (spells == 1) {
+            int q = 0;
+            while (q < n) {
+                if (Dom.NodeAt(nodes, q, Dom.NfKind()) == Dom.NkElement()) {
+                    nome.Port.CellsPush(marks, q);
+                }
+                q += 1;
+            }
         }
         if (nome.Port.CellsLen(marks) == 0) {
             return 0;
@@ -112,6 +153,8 @@ public static class Unitfaces {
                         int zero = Cmap.GlyphFor(b, 48);
                         nome.Port.CellsSet(um, at, Metrics.UnitsPerEm(b));
                         nome.Port.CellsSet(um, at + 1, Metrics.XHeight(b));
+                        nome.Port.CellsSet(um, at + 3, Metrics.HheaAscender(b));
+                        nome.Port.CellsSet(um, at + 4, 0 - Metrics.HheaDescender(b));
                         if (zero > 0) {
                             nome.Port.CellsSet(um, at + 2, Metrics.Advance(b, zero));
                         }
