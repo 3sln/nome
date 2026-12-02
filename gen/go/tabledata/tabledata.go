@@ -112,6 +112,10 @@ func TdFoot() int32 {
 	return 22
 }
 
+func TdVcollapse() int32 {
+	return 23
+}
+
 func TdEdgeStride() int32 {
 	return 7
 }
@@ -154,6 +158,37 @@ func TdSet(model *port.Cells, box int32, f int32, v int32) int32 {
 		modelV[p+f] = v
 	}
 	return v
+}
+
+func TdColVisible(model *port.Cells, grid int32, c int32) int32 {
+	modelV := model.V
+	// D1438: 1 when column `c` of `grid` is a visible track.
+	if TdAt(model, grid, TdVcollapse()) == 0 {
+		return 1
+	}
+	var cols int32 = TdAt(model, grid, TdCols())
+	var col int32 = modelV[cols+c]
+	if col < 0 {
+		return 1
+	}
+	return 1 - TdAt(model, col, TdVcollapse())
+}
+
+func TdVisibleSpan(model *port.Cells, cell int32) int32 {
+	// D1438: how many of the columns `cell` spans are visible tracks.
+	var grid int32 = TdAt(model, cell, TdGrid())
+	var c int32 = TdAt(model, cell, TdCol())
+	var cs int32 = TdAt(model, cell, TdCs())
+	if TdAt(model, grid, TdVcollapse()) == 0 {
+		return cs
+	}
+	var j int32 = 0
+	var n int32 = 0
+	for j < cs {
+		n += TdColVisible(model, grid, c+j)
+		j += 1
+	}
+	return n
 }
 
 func TdNew(model *port.Cells, box int32, grid int32) int32 {

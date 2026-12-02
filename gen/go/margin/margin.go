@@ -2894,7 +2894,7 @@ func MgPageSheeting(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port
 	var seen int32 = 0
 	for ((r * 7) + 1) < int32(len(cpgV)) {
 		var prop int32 = cpgV[(r*7)+1]
-		if (prop == pagectx.PcxMarksProp()) || (prop == pagectx.PcxBleedProp()) {
+		if (prop == pagectx.PcxMarksProp()) || ((prop == pagectx.PcxBleedProp()) || (prop == pagectx.PcxOrientProp())) {
 			seen = 1
 		}
 		r += 1
@@ -2912,6 +2912,7 @@ func MgPageSheeting(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port
 	for p < pages {
 		var marks int32 = pagesize.PzMarksNone()
 		var bleed int32 = pagesize.PzBleedAuto()
+		var orient int32 = pagesize.PzUpright()
 		mgFrameCands(cpg, geo, p, MgContext(p, prog), pcand)
 		if MgText(pcand, pagectx.PcxMarksProp(), cdt, cdx, cdb, v) == 1 {
 			port.CellsDrop(toks, 0)
@@ -2929,11 +2930,23 @@ func MgPageSheeting(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port
 				bleed = b
 			}
 		}
+		if MgText(pcand, pagectx.PcxOrientProp(), cdt, cdx, cdb, v) == 1 {
+			port.CellsDrop(toks, 0)
+			csstokens.CssTokenize(toks, port.BytesBlob(v))
+			var o int32 = pagectx.PcxOrientValue(port.BytesBlob(v), toks, 0, port.CellsLen(toks))
+			if o >= 0 {
+				orient = o
+			}
+		}
 		if (marks != pagesize.PzMarksNone()) || (pagesize.PzUsedBleed(bleed, marks) != 0) {
+			any = 1
+		}
+		if orient != pagesize.PzUpright() {
 			any = 1
 		}
 		port.CellsPush(out, marks)
 		port.CellsPush(out, bleed)
+		port.CellsPush(out, orient)
 		p += 1
 	}
 	if any == 0 {

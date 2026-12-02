@@ -244,12 +244,13 @@ pub fn ep_table_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::p
     let vw: i32 = vp_width(vp, cvw);
     let vh: i32 = vp_height(vp, cvh);
     ep_tagged_paint_inputs(boxes, kids, nodes, t, rows, sizes, lens, imgs, bgx, bgl, placed, texts, steps, colours, borders, radii, images, lattice, index, root, vw, vh, attrs, text, tags, faces, fdesc, fspan, assets);
-    if tp_paint_inputs(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, placed, frags, imgs, root, vw, vh, steps, colours, borders, tags, lattice) > 0 {
+    let clipped: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    if tp_paint_inputs(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, placed, frags, imgs, root, vw, vh, steps, colours, borders, tags, lattice, clipped) > 0 {
         ep_outline_steps(radii, steps);
         db_index(steps, placed, texts, index);
     }
     db_resolved_edges(frags, colours);
-    ov_build(boxes, kids, nodes, t, rows, placed, images);
+    ov_build(boxes, kids, nodes, t, rows, placed, images, clipped);
     hp_build(boxes, nodes, t, rows, sizes, lens, placed, frags, root, vw, vh, images);
     hm_build(boxes, nodes, attrs, text, t, rows, lens, placed, frags, radii, lattice, vw, vh, images);
     hc_build(boxes, nodes, attrs, text, t, rows, sizes, lens, placed, frags, radii, root, vw, vh, images);
@@ -1102,6 +1103,7 @@ pub fn ep_pages_colour(steps: &mut crate::port::Cells, colours: &mut crate::port
             crate::port::cells_push(psheet, bh);
             crate::port::cells_push(psheet, sbleed);
             crate::port::cells_push(psheet, smarks);
+            crate::port::cells_push(psheet, pcx_page_sheet(geo, pg, 2));
         }
         if (wrap == 1) && (ip_sheeted(psheet, pg) == 1) {
             let pre: &mut crate::port::Cells = &mut crate::port::Cells::new();

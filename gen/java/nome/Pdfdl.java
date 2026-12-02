@@ -3535,10 +3535,10 @@ public final class Pdfdl {
                 pdWord(out, 108, 108, 32, 0, 0, 0, 0, 0);
             } else {
                 pdWord(out, 32, 47, 88, 89, 90, 32, 0, 0);
-                Link.lkNumber(out, Sheetplan.ipX(mapping, nome.Port.cellsAt(marks, at + 2), 0));
+                Link.lkNumber(out, Sheetplan.ipPx(mapping, nome.Port.cellsAt(marks, at + 2), 0, nome.Port.cellsAt(marks, at + 3)));
                 Pdfwrite.pwSpace(out);
             }
-            Link.lkNumber(out, Sheetplan.ipY(mapping, nome.Port.cellsAt(marks, at + 2), nome.Port.cellsAt(marks, at + 3)));
+            Link.lkNumber(out, Sheetplan.ipPy(mapping, nome.Port.cellsAt(marks, at + 2), 0, nome.Port.cellsAt(marks, at + 3)));
             pdWord(out, 32, 110, 117, 108, 108, 0, 0, 0);
             Pdfwrite.pwArrayClose(out);
             Pdfwrite.pwSpace(out);
@@ -4041,11 +4041,11 @@ public final class Pdfdl {
                 Acroform.afWidgetDict(out, fields, tstart, mappedRect, structureParent, fpre, firstStream + n, pdFormPdfa(), pdFormFace(fonts));
             } else if (nome.Port.cellsAt(annots, at + 1) == Link.lkGoto()) {
                 int targetPage = ((firstStream + n) + an) + (1 + Sheetplan.ipPage(mapping, tstart));
-                int targetTop = Sheetplan.ipY(mapping, tstart, tlen);
+                int targetTop = Sheetplan.ipPy(mapping, tstart, 0, tlen);
                 if (nome.Port.cellsLen(mapping) == 0) {
                     Link.lkTaggedAnnotGoto(out, mappedRect, targetPage, targetTop, structureParent, contents);
                 } else {
-                    Link.lkTaggedAnnotGotoAt(out, mappedRect, targetPage, targetTop, structureParent, Sheetplan.ipX(mapping, tstart, 0), 1, contents);
+                    Link.lkTaggedAnnotGotoAt(out, mappedRect, targetPage, targetTop, structureParent, Sheetplan.ipPx(mapping, tstart, 0, tlen), 1, contents);
                 }
             } else {
                 Link.lkTaggedAnnot(out, mappedRect, nome.Port.cellsAt(annots, at + 1), ztmp, structureParent, contents);
@@ -4320,11 +4320,30 @@ public final class Pdfdl {
         nome.Port.Cells pageobjects = nome.Port.newCells();
         nome.Port.Cells physical = nome.Port.newCells();
         nome.Port.Cells pi = nome.Port.newCells();
+        nome.Port.Cells placed = nome.Port.newCells();
+        nome.Port.Cells turns = nome.Port.newCells();
         int logical = 0;
         // P6.6: the sheet's one bleed and band (`ip-job-bleed`, `ip-job-marks`):
         // a cell or a block grows by both, and the marks are the sheet's.
         // And a folded job's gatherings and creep (`nome.pdfjob`).
-        Sheetplan.ipPlanFolded(sizes, mode, up, flip, jbleed, jmarks, Pdfjob.jbSignatureOf(job), Pdfjob.jbCreepOf(job), Pdfjob.jbSheetOf(job, 0), Pdfjob.jbSheetOf(job, 1), mapping, sheets);
+        // D1438: a turned page (css-page-3 7.1.2) is placed turned: its cell
+        // and marks are its size as placed (`placed`), its Form its own.
+        while (logical < n) {
+            int o = Sheetplan.ipOrient(psheet, logical);
+            int pw0 = nome.Port.cellsAt(sizes, logical * 2);
+            int ph0 = nome.Port.cellsAt(sizes, (logical * 2) + 1);
+            nome.Port.cellsPush(turns, o);
+            if (Sheetplan.ipTurnFlag(o) == 0) {
+                nome.Port.cellsPush(placed, pw0);
+                nome.Port.cellsPush(placed, ph0);
+            } else {
+                nome.Port.cellsPush(placed, ph0);
+                nome.Port.cellsPush(placed, pw0);
+            }
+            logical += 1;
+        }
+        logical = 0;
+        Sheetplan.ipPlanTurned(placed, turns, mode, up, flip, jbleed, jmarks, Pdfjob.jbSignatureOf(job), Pdfjob.jbCreepOf(job), Pdfjob.jbSheetOf(job, 0), Pdfjob.jbSheetOf(job, 1), mapping, sheets);
         while (logical < n) {
             int pageObject = pdLogicalForm(streams, index, sizes, logical, Pagesize.pzUsedBleed(jbleed, jmarks), fonts, alphas, xobjects, patterns, pobjs, forms, ffirst, flate, buf, out, xref, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
             nome.Port.cellsPush(pageobjects, logical);
@@ -4343,11 +4362,20 @@ public final class Pdfdl {
                     int tx = nome.Port.cellsAt(mapping, (page * 4) + 2);
                     int ty = nome.Port.cellsAt(mapping, (page * 4) + 3);
                     pdWord(physical, 113, 32, 0, 0, 0, 0, 0, 0);
-                    Sheetplan.ipFoldClip(physical, mode, up, slot, Sheetplan.ipCell(sizes, n, 0), Sheetplan.ipCell(sizes, n, 1), jbleed, jmarks, Sheetplan.ipOffset(sizes, n, mode, up, jbleed, jmarks, Pdfjob.jbSheetOf(job, 0), 0), Sheetplan.ipOffset(sizes, n, mode, up, jbleed, jmarks, Pdfjob.jbSheetOf(job, 1), 1));
-                    Pdfwrite.pwInt(physical, sign);
-                    pdWord(physical, 32, 48, 32, 48, 32, 0, 0, 0);
-                    Pdfwrite.pwInt(physical, sign);
-                    Pdfwrite.pwSpace(physical);
+                    Sheetplan.ipFoldClip(physical, mode, up, slot, Sheetplan.ipCell(placed, n, 0), Sheetplan.ipCell(placed, n, 1), jbleed, jmarks, Sheetplan.ipOffset(placed, n, mode, up, jbleed, jmarks, Pdfjob.jbSheetOf(job, 0), 0), Sheetplan.ipOffset(placed, n, mode, up, jbleed, jmarks, Pdfjob.jbSheetOf(job, 1), 1));
+                    if ((sign == 1) || (sign == -1)) {
+                        Pdfwrite.pwInt(physical, sign);
+                        pdWord(physical, 32, 48, 32, 48, 32, 0, 0, 0);
+                        Pdfwrite.pwInt(physical, sign);
+                        Pdfwrite.pwSpace(physical);
+                    } else {
+                        // D1438: a quarter turn, `0 1 -1 0` or `0 -1 1 0`.
+                        pdWord(physical, 48, 32, 0, 0, 0, 0, 0, 0);
+                        Pdfwrite.pwInt(physical, sign / 2);
+                        Pdfwrite.pwSpace(physical);
+                        Pdfwrite.pwInt(physical, 0 - (sign / 2));
+                        pdWord(physical, 32, 48, 32, 0, 0, 0, 0, 0);
+                    }
                     Pdfwrite.pwLu(physical, tx);
                     Pdfwrite.pwSpace(physical);
                     Pdfwrite.pwLu(physical, ty);
@@ -4357,11 +4385,11 @@ public final class Pdfdl {
                 }
                 slot += 1;
             }
-            if ((nome.Port.cellsLen(psheet) > 0) || ((Pdfjob.jbSheetOf(job, 0) > 0) || (Pdfjob.jbPdfx(job) > 0))) {
-                int cw = Sheetplan.ipCell(sizes, n, 0);
-                int ch = Sheetplan.ipCell(sizes, n, 1);
-                int ox = Sheetplan.ipOffset(sizes, n, mode, up, jbleed, jmarks, Pdfjob.jbSheetOf(job, 0), 0);
-                int oy = Sheetplan.ipOffset(sizes, n, mode, up, jbleed, jmarks, Pdfjob.jbSheetOf(job, 1), 1);
+            if ((Sheetplan.ipAnySheeting(psheet) == 1) || ((Pdfjob.jbSheetOf(job, 0) > 0) || (Pdfjob.jbPdfx(job) > 0))) {
+                int cw = Sheetplan.ipCell(placed, n, 0);
+                int ch = Sheetplan.ipCell(placed, n, 1);
+                int ox = Sheetplan.ipOffset(placed, n, mode, up, jbleed, jmarks, Pdfjob.jbSheetOf(job, 0), 0);
+                int oy = Sheetplan.ipOffset(placed, n, mode, up, jbleed, jmarks, Pdfjob.jbSheetOf(job, 1), 1);
                 int chosen = 0;
                 // The cell is the largest page, as `ip-plan-folded` made it.
                 if (Pdfjob.jbSheetOf(job, 0) > 0) {
@@ -4612,11 +4640,16 @@ public final class Pdfdl {
         // BAND (`ip-sheet-open`), so its links and destinations move with
         // it -- the n-up mapping's shape, a sheet side a page -- and it
         // writes its BleedBox and TrimBox. No sheeted page, no mapping.
+        // D1438: AND A TURNED PAGE (css-page-3 7.1.2) is shown turned:
+        // its row's flags carry `/Rotate` (`ip-turn-flag`).
         nome.Port.Cells mapping = nome.Port.newCells();
         nome.Port.Cells pboxes = nome.Port.newCells();
         int any = 0;
+        int turned = 0;
         int lp = 0;
         while (lp < pdPages(index)) {
+            int row = nome.Port.cellsLen(pboxes);
+            int turn = Sheetplan.ipTurnFlag(Sheetplan.ipOrient(psheet, lp));
             if (Sheetplan.ipSheeted(psheet, lp) == 1) {
                 int at = lp * Sheetplan.ipSheetStride();
                 int spw = nome.Port.cellsAt(psheet, at);
@@ -4641,10 +4674,16 @@ public final class Pdfdl {
                     z += 1;
                 }
             }
+            if (turn > 0) {
+                turned = 1;
+                nome.Port.cellsSet(pboxes, row, nome.Port.cellsAt(pboxes, row) + turn);
+            }
             lp += 1;
         }
         if (any == 0) {
             nome.Port.cellsDrop(mapping, 0);
+        }
+        if ((any == 0) && (turned == 0)) {
             nome.Port.cellsDrop(pboxes, 0);
         }
         return pdPagesOf(streams, index, sizes, fonts, states, xobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes, tags, metadata, meta, preferences, mapping, fields, job, pboxes, 0);

@@ -17,8 +17,8 @@ public static class Projloop {
             if (page >= 0) {
                 pg = nome.Port.CellsAt(rows, at + page);
             }
-            if ((pg >= 0) && ((pg * 2) < nome.Port.CellsLen(psheet))) {
-                int b = Pagesize.PzUsedBleed(nome.Port.CellsAt(psheet, (pg * 2) + 1), nome.Port.CellsAt(psheet, pg * 2));
+            if ((pg >= 0) && ((pg * Pagectx.PcxPageSheetStride()) < nome.Port.CellsLen(psheet))) {
+                int b = Pagesize.PzUsedBleed(nome.Port.CellsAt(psheet, (pg * Pagectx.PcxPageSheetStride()) + 1), nome.Port.CellsAt(psheet, pg * Pagectx.PcxPageSheetStride()));
                 nome.Port.CellsSet(rows, at + rect, nome.Port.CellsAt(rows, at + rect) - b);
                 nome.Port.CellsSet(rows, at + (rect + 1), nome.Port.CellsAt(rows, at + (rect + 1)) - b);
                 nome.Port.CellsSet(rows, at + (rect + 2), nome.Port.CellsAt(rows, at + (rect + 2)) + (2 * b));

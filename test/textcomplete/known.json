@@ -1257,6 +1257,24 @@
    "5"
   ]
  },
+ "test/wpt/css/css-tables/visibility-collapse-colspan-003-ref.html": {
+  "missing": 3,
+  "reason": "hidden on purpose: the middle column is visibility:collapse, so its three cells (Row 1 wordword, Row 2 wordwordword, Row 3 word) are not drawn (D1438, css-tables-3 5.4)",
+  "sample": [
+   "3",
+   "word",
+   "wordword"
+  ]
+ },
+ "test/wpt/css/css-tables/visibility-collapse-colspan-003.html": {
+  "missing": 3,
+  "reason": "hidden on purpose: the middle column is visibility:collapse, so its three cells (Row 1 wordword, Row 2 wordwordword, Row 3 word) are not drawn (D1438, css-tables-3 5.4)",
+  "sample": [
+   "3",
+   "word",
+   "wordword"
+  ]
+ },
  "test/wpt/css/css-text/letter-spacing/letter-spacing-percent-001.html": {
   "missing": 8,
   "reason": "reader: letter-spacing extracts \"AB C 123\" for ABC123 (the letters are drawn); since B24 (D1394) the percentage lines are spaced too, so all eight ABC123 split, and the WPT reftest passes",

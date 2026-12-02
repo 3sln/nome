@@ -98,15 +98,29 @@ pub(crate) fn tg_add_row(boxes: &mut crate::port::Cells, b: i32, grid: i32, grou
     crate::port::cells_push(out, b);
     return 0;
 }
-pub(crate) fn tg_add_cols(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, b: i32, grid: i32, group: i32, mut model: &mut crate::port::Cells, mut cols: &mut crate::port::Cells) -> i32 {
+pub(crate) fn tg_add_cols(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, b: i32, grid: i32, group: i32, mut model: &mut crate::port::Cells, mut cols: &mut crate::port::Cells) -> i32 {
     tg_object(model, b, grid, group);
     td_set(model, b, td_col(), crate::port::cells_len(cols));
+    // D1438: css-tables-3 3.11 -- a track is visible if NEITHER it nor
+    // its group is `visibility: collapse`, so a `visible` column in a
+    // collapsed group is not.
+    let el: i32 = bx_at(boxes, b, bf_el());
+    if group >= 0 {
+        if td_at(model, group, td_vcollapse()) == 1 {
+            td_set(model, b, td_vcollapse(), 1);
+        }
+    }
+    if el >= 0 {
+        if ut_word(t, rows, el, us_visibility(), kwt_visibility()) == 1 {
+            td_set(model, b, td_vcollapse(), 1);
+        }
+    }
     let n: i32 = bx_at(boxes, b, bf_count());
     let mut k: i32 = 0;
     if n > 0 {
         while k < n {
             let child: i32 = bx_kid(boxes, kids, b, k);
-            tg_add_cols(boxes, kids, nodes, attrs, text, child, grid, b, model, cols);
+            tg_add_cols(boxes, kids, nodes, attrs, text, t, rows, child, grid, b, model, cols);
             k += 1;
         }
     } else {
@@ -148,7 +162,7 @@ pub(crate) fn tg_one(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
             footer = b;
         }
         if (kind == it_table_column()) || (kind == it_table_column_group()) {
-            tg_add_cols(boxes, kids, nodes, attrs, text, b, grid, -1, model, cols);
+            tg_add_cols(boxes, kids, nodes, attrs, text, t, rows, b, grid, -1, model, cols);
         }
         k += 1;
     }
@@ -279,6 +293,13 @@ pub(crate) fn tg_one(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     k = 0;
     while k < crate::port::cells_len(cols) {
         crate::port::cells_push(model, crate::port::cells_at(cols, k));
+        let cb: i32 = crate::port::cells_at(cols, k);
+        if cb >= 0 {
+            if td_at(model, cb, td_vcollapse()) == 1 {
+                let had: i32 = td_at(model, grid, td_vcollapse());
+                td_set(model, grid, td_vcollapse(), had + 1);
+            }
+        }
         k += 1;
     }
     if td_at(model, grid, td_collapse()) == 0 {

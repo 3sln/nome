@@ -9560,8 +9560,20 @@ func blTable(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 						blTableShift(frags, links, f, delta)
 					}
 					port.CellsSet(frags, (f*fragment.FrStride())+fragment.FfBlockSize(), full)
-					blBuffer(kidbuf, f, BmAt(model, cell, BmGridX())-tsx, 0)
-					ncell += 1
+					// D1438: A CELL IN COLLAPSED COLUMNS ONLY is not drawn
+					// (css-tables-3 5.4): it sized its row and is not
+					// placed. One spanning a collapsed column is as wide
+					// as its visible ones (`tl-place-cell`), its content
+					// laid out across all of them and clipped at paint.
+					if tabledata.TdAt(model, box, tabledata.TdVcollapse()) > 0 {
+						if BmOrthoMode(model, cell) < 0 {
+							port.CellsSet(frags, (f*fragment.FrStride())+fragment.FfInlineSize(), BmAt(model, cell, BmGridW()))
+						}
+					}
+					if tabledata.TdVisibleSpan(model, cell) != 0 {
+						blBuffer(kidbuf, f, BmAt(model, cell, BmGridX())-tsx, 0)
+						ncell += 1
+					}
 				}
 				ci += 1
 			}

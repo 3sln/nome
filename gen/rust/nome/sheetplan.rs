@@ -46,7 +46,20 @@ pub fn ip_offset(sizes: &mut crate::port::Cells, n: i32, mode: i32, up: i32, ble
     }
     return (chosen - s) / 2;
 }
-pub fn ip_plan_folded(sizes: &mut crate::port::Cells, mode: i32, up: i32, flip: i32, bleed: i32, marks: i32, sig: i32, creep: i32, fw: i32, fh: i32, mut mapping: &mut crate::port::Cells, mut sheets: &mut crate::port::Cells) -> i32 {
+pub fn ip_quarter(turns: &mut crate::port::Cells, page: i32) -> i32 {
+    // A logical page's own counter-clockwise quarter turns: 0, 1 or 3.
+    if page >= crate::port::cells_len(turns) {
+        return 0;
+    }
+    if crate::port::cells_at(turns, page) == pz_rotate_left() {
+        return 1;
+    }
+    if crate::port::cells_at(turns, page) == pz_rotate_right() {
+        return 3;
+    }
+    return 0;
+}
+pub fn ip_plan_turned(sizes: &mut crate::port::Cells, turns: &mut crate::port::Cells, mode: i32, up: i32, flip: i32, bleed: i32, marks: i32, sig: i32, creep: i32, fw: i32, fh: i32, mut mapping: &mut crate::port::Cells, mut sheets: &mut crate::port::Cells) -> i32 {
     ip_check(mode, up, 0);
     crate::port::cells_drop(mapping, 0);
     crate::port::cells_drop(sheets, 0);
@@ -118,6 +131,32 @@ pub fn ip_plan_folded(sizes: &mut crate::port::Cells, mode: i32, up: i32, flip: 
                 }
                 x += ox;
                 y += oy;
+                // D1438: a page's own quarter turn. (x, y) is the
+                // placed box's lower-left corner -- its upper-right
+                // under a half turn -- and the turn's translation
+                // carries the unturned page there: 0 1 -1 0 moves it
+                // right by its placed width, 0 -1 1 0 up by its height.
+                let q: i32 = ip_quarter(turns, logical);
+                if q > 0 {
+                    let w: i32 = crate::port::cells_at(sizes, logical * 2);
+                    let mut lx: i32 = x;
+                    let mut ly: i32 = y;
+                    let mut r: i32 = q;
+                    if sign == -1 {
+                        lx = lu_sub(x, w);
+                        ly = lu_sub(y, h);
+                        r = (q + 2) % 4;
+                    }
+                    if r == 1 {
+                        sign = 2;
+                        x = lu_add(lx, w);
+                        y = ly;
+                    } else {
+                        sign = -2;
+                        x = lx;
+                        y = lu_add(ly, h);
+                    }
+                }
                 crate::port::cells_set(mapping, logical * 4, side);
                 crate::port::cells_set(mapping, (logical * 4) + 1, sign);
                 crate::port::cells_set(mapping, (logical * 4) + 2, x);
@@ -128,6 +167,9 @@ pub fn ip_plan_folded(sizes: &mut crate::port::Cells, mode: i32, up: i32, flip: 
         side += 1;
     }
     return count;
+}
+pub fn ip_plan_folded(sizes: &mut crate::port::Cells, mode: i32, up: i32, flip: i32, bleed: i32, marks: i32, sig: i32, creep: i32, fw: i32, fh: i32, mut mapping: &mut crate::port::Cells, mut sheets: &mut crate::port::Cells) -> i32 {
+    return ip_plan_turned(sizes, &mut crate::port::Cells::new(), mode, up, flip, bleed, marks, sig, creep, fw, fh, mapping, sheets);
 }
 pub fn ip_plan_marked(sizes: &mut crate::port::Cells, mode: i32, up: i32, flip: i32, bleed: i32, marks: i32, mut mapping: &mut crate::port::Cells, mut sheets: &mut crate::port::Cells) -> i32 {
     return ip_plan_folded(sizes, mode, up, flip, bleed, marks, 0, 0, 0, 0, mapping, sheets);
@@ -153,6 +195,36 @@ pub fn ip_y(mapping: &mut crate::port::Cells, page: i32, y: i32) -> i32 {
     }
     return lu_add(lu_mul(y, crate::port::cells_at(mapping, (page * 4) + 1)), crate::port::cells_at(mapping, (page * 4) + 3));
 }
+pub fn ip_px(mapping: &mut crate::port::Cells, page: i32, x: i32, y: i32) -> i32 {
+    // D1438: a point's x on the sheet, under a quarter turn too.
+    if crate::port::cells_len(mapping) == 0 {
+        return x;
+    }
+    let code: i32 = crate::port::cells_at(mapping, (page * 4) + 1);
+    let tx: i32 = crate::port::cells_at(mapping, (page * 4) + 2);
+    if code == 2 {
+        return lu_add(lu_mul(y, -1), tx);
+    }
+    if code == -2 {
+        return lu_add(y, tx);
+    }
+    return lu_add(lu_mul(x, code), tx);
+}
+pub fn ip_py(mapping: &mut crate::port::Cells, page: i32, x: i32, y: i32) -> i32 {
+    // D1438: and its y.
+    if crate::port::cells_len(mapping) == 0 {
+        return y;
+    }
+    let code: i32 = crate::port::cells_at(mapping, (page * 4) + 1);
+    let ty: i32 = crate::port::cells_at(mapping, (page * 4) + 3);
+    if code == 2 {
+        return lu_add(x, ty);
+    }
+    if code == -2 {
+        return lu_add(lu_mul(x, -1), ty);
+    }
+    return lu_add(lu_mul(y, code), ty);
+}
 pub fn ip_rect(mapping: &mut crate::port::Cells, page: i32, rect: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(out, 0);
     if crate::port::cells_len(mapping) == 0 {
@@ -163,10 +235,10 @@ pub fn ip_rect(mapping: &mut crate::port::Cells, page: i32, rect: &mut crate::po
         }
         return 0;
     }
-    let ax: i32 = ip_x(mapping, page, crate::port::cells_at(rect, 0));
-    let ay: i32 = ip_y(mapping, page, crate::port::cells_at(rect, 1));
-    let bx: i32 = ip_x(mapping, page, crate::port::cells_at(rect, 2));
-    let by: i32 = ip_y(mapping, page, crate::port::cells_at(rect, 3));
+    let ax: i32 = ip_px(mapping, page, crate::port::cells_at(rect, 0), crate::port::cells_at(rect, 1));
+    let ay: i32 = ip_py(mapping, page, crate::port::cells_at(rect, 0), crate::port::cells_at(rect, 1));
+    let bx: i32 = ip_px(mapping, page, crate::port::cells_at(rect, 2), crate::port::cells_at(rect, 3));
+    let by: i32 = ip_py(mapping, page, crate::port::cells_at(rect, 2), crate::port::cells_at(rect, 3));
     crate::port::cells_push(out, lu_min(ax, bx));
     crate::port::cells_push(out, lu_min(ay, by));
     crate::port::cells_push(out, lu_max(ax, bx));
@@ -174,7 +246,31 @@ pub fn ip_rect(mapping: &mut crate::port::Cells, page: i32, rect: &mut crate::po
     return 0;
 }
 pub fn ip_sheet_stride() -> i32 {
-    return 4;
+    return 5;
+}
+pub fn ip_any_sheeting(psheet: &mut crate::port::Cells) -> i32 {
+    // D1438: 1 when some page has marks or a used bleed -- what a
+    // non-empty `psheet` meant before a turn alone could fill it.
+    let mut at: i32 = 0;
+    while at < crate::port::cells_len(psheet) {
+        if crate::port::cells_at(psheet, at + 3) != pz_marks_none() {
+            return 1;
+        }
+        if pz_used_bleed(crate::port::cells_at(psheet, at + 2), crate::port::cells_at(psheet, at + 3)) != 0 {
+            return 1;
+        }
+        at += ip_sheet_stride();
+    }
+    return 0;
+}
+pub fn ip_orient(psheet: &mut crate::port::Cells, page: i32) -> i32 {
+    // D1438: logical `page`'s `page-orientation` (`pz-upright` when
+    // `psheet` has no row for it).
+    let at: i32 = page * ip_sheet_stride();
+    if (page < 0) || ((at + ip_sheet_stride()) > crate::port::cells_len(psheet)) {
+        return 0;
+    }
+    return crate::port::cells_at(psheet, at + 4);
 }
 pub fn ip_sheeted(psheet: &mut crate::port::Cells, page: i32) -> i32 {
     // Whether one-up `page` is on a sheet of its own: it has marks or
@@ -493,7 +589,32 @@ pub fn ip_write_boxes(mut out: &mut crate::port::Cells, pboxes: &mut crate::port
         }
         which += 1;
     }
+    // D1438: a one-up page's `page-orientation` (css-page-3 7.1.2) is
+    // ISO 32000-1 Table 30's `/Rotate`, degrees CLOCKWISE when shown:
+    // flag 16 `rotate-left` (a quarter turn counter-clockwise) is 270,
+    // flag 32 `rotate-right` 90.
+    if (((flags / 16) % 2) == 1) || (((flags / 32) % 2) == 1) {
+        crate::port::cells_push(out, 47);
+        ip_ascii(out, 82, 111, 116, 97);
+        ip_ascii(out, 116, 101, 32, 0);
+        if ((flags / 16) % 2) == 1 {
+            pw_int(out, 270);
+        } else {
+            pw_int(out, 90);
+        }
+        pw_space(out);
+    }
     return flags;
+}
+pub fn ip_turn_flag(orient: i32) -> i32 {
+    // D1438: the `ip-write-boxes` flag for a one-up page's orientation.
+    if orient == pz_rotate_left() {
+        return 16;
+    }
+    if orient == pz_rotate_right() {
+        return 32;
+    }
+    return 0;
 }
 pub fn ip_cell(sizes: &mut crate::port::Cells, n: i32, axis: i32) -> i32 {
     // An n-up cell's width (axis 0) or height (1): the largest page's.

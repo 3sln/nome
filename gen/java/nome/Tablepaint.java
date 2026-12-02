@@ -559,7 +559,9 @@ public final class Tablepaint {
         }
         return count;
     }
-    public static int tpPaintInputs(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells imgs, int root, int vw, int vh, nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells tags, nome.Port.Cells lattice) {
+    public static int tpPaintInputs(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells imgs, int root, int vw, int vh, nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells tags, nome.Port.Cells lattice, nome.Port.Cells clipped) {
+        // D1438: `clipped` gets each cell that spans a collapsed column and
+        // a visible one (css-tables-3 5.4.1), whose content `ov-build` clips.
         int n = Boxtree.bxCount(boxes);
         int b = 0;
         int has = 0;
@@ -602,6 +604,12 @@ public final class Tablepaint {
                 if (image >= 0) {
                     if ((collapse == 1) || ((kind == Display.itTableCell()) && ((Tabledata.tdAt(model, b, Tabledata.tdHide()) == 1) && (tpEmpty(boxes, kids, nodes, text, imgs, b) == 1)))) {
                         nome.Port.cellsSet(lattice, image + 1, -1);
+                    }
+                }
+                if ((kind == Display.itTableCell()) && (Tabledata.tdAt(model, grid, Tabledata.tdVcollapse()) > 0)) {
+                    int shown = Tabledata.tdVisibleSpan(model, b);
+                    if ((shown > 0) && (shown < Tabledata.tdAt(model, b, Tabledata.tdCs()))) {
+                        nome.Port.cellsPush(clipped, b);
                     }
                 }
                 if (kind == Display.itTableCell()) {

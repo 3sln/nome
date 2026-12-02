@@ -206,12 +206,13 @@ public final class Emitloop {
         int vw = Cssvalues.vpWidth(vp, cvw);
         int vh = Cssvalues.vpHeight(vp, cvh);
         epTaggedPaintInputs(boxes, kids, nodes, t, rows, sizes, lens, imgs, bgx, bgl, placed, texts, steps, colours, borders, radii, images, lattice, index, root, vw, vh, attrs, text, tags, faces, fdesc, fspan, assets);
-        if (Tablepaint.tpPaintInputs(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, placed, frags, imgs, root, vw, vh, steps, colours, borders, tags, lattice) > 0) {
+        nome.Port.Cells clipped = nome.Port.newCells();
+        if (Tablepaint.tpPaintInputs(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, placed, frags, imgs, root, vw, vh, steps, colours, borders, tags, lattice, clipped) > 0) {
             epOutlineSteps(radii, steps);
             Dlbuild.dbIndex(steps, placed, texts, index);
         }
         Dlbuild.dbResolvedEdges(frags, colours);
-        Overflowpaint.ovBuild(boxes, kids, nodes, t, rows, placed, images);
+        Overflowpaint.ovBuild(boxes, kids, nodes, t, rows, placed, images, clipped);
         Transformpaint.hpBuild(boxes, nodes, t, rows, sizes, lens, placed, frags, root, vw, vh, images);
         Htmlmask.hmBuild(boxes, nodes, attrs, text, t, rows, lens, placed, frags, radii, lattice, vw, vh, images);
         Htmlclip.hcBuild(boxes, nodes, attrs, text, t, rows, sizes, lens, placed, frags, radii, root, vw, vh, images);
@@ -1064,6 +1065,7 @@ public final class Emitloop {
                 nome.Port.cellsPush(psheet, bh);
                 nome.Port.cellsPush(psheet, sbleed);
                 nome.Port.cellsPush(psheet, smarks);
+                nome.Port.cellsPush(psheet, Pagectx.pcxPageSheet(geo, pg, 2));
             }
             if ((wrap == 1) && (Sheetplan.ipSheeted(psheet, pg) == 1)) {
                 nome.Port.Cells pre = nome.Port.newCells();

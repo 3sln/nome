@@ -3775,10 +3775,10 @@ func pdOutlines(out *port.Cells, xref *port.Cells, marks *port.Cells, mbytes *po
 			pdWord(out, 108, 108, 32, 0, 0, 0, 0, 0)
 		} else {
 			pdWord(out, 32, 47, 88, 89, 90, 32, 0, 0)
-			link.LkNumber(out, sheetplan.IpX(mapping, marksV[at+2], 0))
+			link.LkNumber(out, sheetplan.IpPx(mapping, marksV[at+2], 0, marksV[at+3]))
 			pdfwrite.PwSpace(out)
 		}
-		link.LkNumber(out, sheetplan.IpY(mapping, marksV[at+2], marksV[at+3]))
+		link.LkNumber(out, sheetplan.IpPy(mapping, marksV[at+2], 0, marksV[at+3]))
 		pdWord(out, 32, 110, 117, 108, 108, 0, 0, 0)
 		pdfwrite.PwArrayClose(out)
 		pdfwrite.PwSpace(out)
@@ -4300,11 +4300,11 @@ func pdPagesOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts 
 			acroform.AfWidgetDict(out, fields, tstart, mappedRect, structureParent, fpre, firstStream+n, pdFormPdfa(), pdFormFace(fonts))
 		} else if annotsV[at+1] == link.LkGoto() {
 			var targetPage int32 = ((firstStream + n) + an) + (1 + sheetplan.IpPage(mapping, tstart))
-			var targetTop int32 = sheetplan.IpY(mapping, tstart, tlen)
+			var targetTop int32 = sheetplan.IpPy(mapping, tstart, 0, tlen)
 			if int32(len(mappingV)) == 0 {
 				link.LkTaggedAnnotGoto(out, mappedRect, targetPage, targetTop, structureParent, contents)
 			} else {
-				link.LkTaggedAnnotGotoAt(out, mappedRect, targetPage, targetTop, structureParent, sheetplan.IpX(mapping, tstart, 0), 1, contents)
+				link.LkTaggedAnnotGotoAt(out, mappedRect, targetPage, targetTop, structureParent, sheetplan.IpPx(mapping, tstart, 0, tlen), 1, contents)
 			}
 		} else {
 			link.LkTaggedAnnot(out, mappedRect, annotsV[at+1], ztmp, structureParent, contents)
@@ -4571,7 +4571,7 @@ func pdLogicalForm(streams *port.Cells, index *port.Cells, sizes *port.Cells, lo
 }
 
 func pdImposedPages(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, xobjects *port.Cells, buf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, ffirst int32, annots *port.Cells, abytes *port.Cells, marks *port.Cells, mbytes *port.Cells, metadata int32, meta *port.Cells, preferences *port.Cells, job *port.Cells, psheet *port.Cells) int32 {
-	psheetV := psheet.V
+	sizesV := sizes.V
 	var n int32 = PdPages(index)
 	var mode int32 = settings.SkOf(settings.SkMode())
 	var up int32 = settings.SkOf(settings.SkUp())
@@ -4584,11 +4584,30 @@ func pdImposedPages(streams *port.Cells, index *port.Cells, sizes *port.Cells, f
 	var pageobjects *port.Cells = port.NewCells()
 	var physical *port.Cells = port.NewCells()
 	var pi *port.Cells = port.NewCells()
+	var placed *port.Cells = port.NewCells()
+	var turns *port.Cells = port.NewCells()
 	var logical int32 = 0
 	// P6.6: the sheet's one bleed and band (`ip-job-bleed`, `ip-job-marks`):
 	// a cell or a block grows by both, and the marks are the sheet's.
 	// And a folded job's gatherings and creep (`nome.pdfjob`).
-	sheetplan.IpPlanFolded(sizes, mode, up, flip, jbleed, jmarks, pdfjob.JbSignatureOf(job), pdfjob.JbCreepOf(job), pdfjob.JbSheetOf(job, 0), pdfjob.JbSheetOf(job, 1), mapping, sheets)
+	// D1438: a turned page (css-page-3 7.1.2) is placed turned: its cell
+	// and marks are its size as placed (`placed`), its Form its own.
+	for logical < n {
+		var o int32 = sheetplan.IpOrient(psheet, logical)
+		var pw0 int32 = sizesV[logical*2]
+		var ph0 int32 = sizesV[(logical*2)+1]
+		port.CellsPush(turns, o)
+		if sheetplan.IpTurnFlag(o) == 0 {
+			port.CellsPush(placed, pw0)
+			port.CellsPush(placed, ph0)
+		} else {
+			port.CellsPush(placed, ph0)
+			port.CellsPush(placed, pw0)
+		}
+		logical += 1
+	}
+	logical = 0
+	sheetplan.IpPlanTurned(placed, turns, mode, up, flip, jbleed, jmarks, pdfjob.JbSignatureOf(job), pdfjob.JbCreepOf(job), pdfjob.JbSheetOf(job, 0), pdfjob.JbSheetOf(job, 1), mapping, sheets)
 	for logical < n {
 		var pageObject int32 = pdLogicalForm(streams, index, sizes, logical, pagesize.PzUsedBleed(jbleed, jmarks), fonts, alphas, xobjects, patterns, pobjs, forms, ffirst, flate, buf, out, xref, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
 		port.CellsPush(pageobjects, logical)
@@ -4607,11 +4626,20 @@ func pdImposedPages(streams *port.Cells, index *port.Cells, sizes *port.Cells, f
 				var tx int32 = port.CellsAt(mapping, (page*4)+2)
 				var ty int32 = port.CellsAt(mapping, (page*4)+3)
 				pdWord(physical, 113, 32, 0, 0, 0, 0, 0, 0)
-				sheetplan.IpFoldClip(physical, mode, up, slot, sheetplan.IpCell(sizes, n, 0), sheetplan.IpCell(sizes, n, 1), jbleed, jmarks, sheetplan.IpOffset(sizes, n, mode, up, jbleed, jmarks, pdfjob.JbSheetOf(job, 0), 0), sheetplan.IpOffset(sizes, n, mode, up, jbleed, jmarks, pdfjob.JbSheetOf(job, 1), 1))
-				pdfwrite.PwInt(physical, sign)
-				pdWord(physical, 32, 48, 32, 48, 32, 0, 0, 0)
-				pdfwrite.PwInt(physical, sign)
-				pdfwrite.PwSpace(physical)
+				sheetplan.IpFoldClip(physical, mode, up, slot, sheetplan.IpCell(placed, n, 0), sheetplan.IpCell(placed, n, 1), jbleed, jmarks, sheetplan.IpOffset(placed, n, mode, up, jbleed, jmarks, pdfjob.JbSheetOf(job, 0), 0), sheetplan.IpOffset(placed, n, mode, up, jbleed, jmarks, pdfjob.JbSheetOf(job, 1), 1))
+				if (sign == 1) || (sign == -1) {
+					pdfwrite.PwInt(physical, sign)
+					pdWord(physical, 32, 48, 32, 48, 32, 0, 0, 0)
+					pdfwrite.PwInt(physical, sign)
+					pdfwrite.PwSpace(physical)
+				} else {
+					// D1438: a quarter turn, `0 1 -1 0` or `0 -1 1 0`.
+					pdWord(physical, 48, 32, 0, 0, 0, 0, 0, 0)
+					pdfwrite.PwInt(physical, sign/2)
+					pdfwrite.PwSpace(physical)
+					pdfwrite.PwInt(physical, 0-(sign/2))
+					pdWord(physical, 32, 48, 32, 0, 0, 0, 0, 0)
+				}
 				pdfwrite.PwLu(physical, tx)
 				pdfwrite.PwSpace(physical)
 				pdfwrite.PwLu(physical, ty)
@@ -4621,11 +4649,11 @@ func pdImposedPages(streams *port.Cells, index *port.Cells, sizes *port.Cells, f
 			}
 			slot += 1
 		}
-		if (int32(len(psheetV)) > 0) || ((pdfjob.JbSheetOf(job, 0) > 0) || (pdfjob.JbPdfx(job) > 0)) {
-			var cw int32 = sheetplan.IpCell(sizes, n, 0)
-			var ch int32 = sheetplan.IpCell(sizes, n, 1)
-			var ox int32 = sheetplan.IpOffset(sizes, n, mode, up, jbleed, jmarks, pdfjob.JbSheetOf(job, 0), 0)
-			var oy int32 = sheetplan.IpOffset(sizes, n, mode, up, jbleed, jmarks, pdfjob.JbSheetOf(job, 1), 1)
+		if (sheetplan.IpAnySheeting(psheet) == 1) || ((pdfjob.JbSheetOf(job, 0) > 0) || (pdfjob.JbPdfx(job) > 0)) {
+			var cw int32 = sheetplan.IpCell(placed, n, 0)
+			var ch int32 = sheetplan.IpCell(placed, n, 1)
+			var ox int32 = sheetplan.IpOffset(placed, n, mode, up, jbleed, jmarks, pdfjob.JbSheetOf(job, 0), 0)
+			var oy int32 = sheetplan.IpOffset(placed, n, mode, up, jbleed, jmarks, pdfjob.JbSheetOf(job, 1), 1)
 			var chosen int32 = 0
 			// The cell is the largest page, as `ip-plan-folded` made it.
 			if pdfjob.JbSheetOf(job, 0) > 0 {
@@ -4884,11 +4912,16 @@ func pdProfileBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fo
 	// BAND (`ip-sheet-open`), so its links and destinations move with
 	// it -- the n-up mapping's shape, a sheet side a page -- and it
 	// writes its BleedBox and TrimBox. No sheeted page, no mapping.
+	// D1438: AND A TURNED PAGE (css-page-3 7.1.2) is shown turned:
+	// its row's flags carry `/Rotate` (`ip-turn-flag`).
 	var mapping *port.Cells = port.NewCells()
 	var pboxes *port.Cells = port.NewCells()
 	var any int32 = 0
+	var turned int32 = 0
 	var lp int32 = 0
 	for lp < PdPages(index) {
+		var row int32 = port.CellsLen(pboxes)
+		var turn int32 = sheetplan.IpTurnFlag(sheetplan.IpOrient(psheet, lp))
 		if sheetplan.IpSheeted(psheet, lp) == 1 {
 			var at int32 = lp * sheetplan.IpSheetStride()
 			var spw int32 = psheetV[at]
@@ -4913,10 +4946,16 @@ func pdProfileBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fo
 				z += 1
 			}
 		}
+		if turn > 0 {
+			turned = 1
+			port.CellsSet(pboxes, row, port.CellsAt(pboxes, row)+turn)
+		}
 		lp += 1
 	}
 	if any == 0 {
 		port.CellsDrop(mapping, 0)
+	}
+	if (any == 0) && (turned == 0) {
 		port.CellsDrop(pboxes, 0)
 	}
 	return pdPagesOf(streams, index, sizes, fonts, states, xobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes, tags, metadata, meta, preferences, mapping, fields, job, pboxes, 0)

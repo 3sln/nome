@@ -11,14 +11,14 @@
                                   it-table-column-group]]
             [nome.dom :refer [node-at attr-at nf-attrs af-name af-name-span
                               af-value af-value-span af-next]]
-            [nome.kwtable :refer [kw-index-cells kwt-table-word kwt-vertical-align]]
+            [nome.kwtable :refer [kw-index-cells kwt-table-word kwt-vertical-align kwt-visibility]]
             [nome.usedtext :refer [ut-word us-border-collapse us-border-spacing
-                                   us-table-layout us-empty-cells us-vertical-align]]
+                                   us-table-layout us-empty-cells us-vertical-align us-visibility]]
             [nome.usedlen :refer [ul-radius-half]]
             [nome.tabledata :refer [td-model-stride td-new td-at td-set td-base td-head td-foot td-grid td-row td-col
                                     td-rs td-cs td-group td-align td-collapse td-sx
                                     td-sy td-fixed td-hide td-nrows td-ncols td-rows
-                                    td-cols td-want td-pct td-wrapper]]
+                                    td-cols td-want td-pct td-wrapper td-vcollapse]]
             [kin.lang :refer [defn return let set while if do comment
                               + - * < > <= >= == != and or]]))
 (defn ^:pub ^I32 tg-group [^I32 kind]
@@ -80,15 +80,25 @@
   (cells-push out b)
   (return 0))
 (defn ^I32 tg-add-cols [^Cells boxes ^Cells kids ^Cells nodes ^Cells attrs
-                          ^Cells text ^I32 b ^I32 grid ^I32 group
+                          ^Cells text ^Blob t ^Cells rows ^I32 b ^I32 grid ^I32 group
                           ^:mut ^Cells model ^:mut ^Cells cols]
   (tg-object model b grid group)
   (td-set model b (td-col) (cells-len cols))
+  (comment "D1438: css-tables-3 3.11 -- a track is visible if NEITHER it nor")
+  (comment "its group is `visibility: collapse`, so a `visible` column in a")
+  (comment "collapsed group is not.")
+  (let [^I32 el (bx-at boxes b (bf-el))]
+    (if (>= group 0)
+      (if (== (td-at model group (td-vcollapse)) 1)
+        (td-set model b (td-vcollapse) 1)))
+    (if (>= el 0)
+      (if (== (ut-word t rows el (us-visibility) (kwt-visibility)) 1)
+        (td-set model b (td-vcollapse) 1))))
   (let [^I32 n (bx-at boxes b (bf-count)) ^:mut ^I32 k 0]
     (if (> n 0)
       (while (< k n)
         (do (let [^I32 child (bx-kid boxes kids b k)]
-              (tg-add-cols boxes kids nodes attrs text child grid b model cols))
+              (tg-add-cols boxes kids nodes attrs text t rows child grid b model cols))
             (set k (+ k 1))))
       (let [^I32 span (tg-attr nodes attrs text (bx-at boxes b (bf-el)) 6 1 1000)
             ^:mut ^I32 j 0]
@@ -116,7 +126,7 @@
             (if (and (== kind (it-table-header-group)) (< header 0)) (set header b))
             (if (and (== kind (it-table-footer-group)) (< footer 0)) (set footer b))
             (if (or (== kind (it-table-column)) (== kind (it-table-column-group)))
-              (tg-add-cols boxes kids nodes attrs text b grid -1 model cols)))
+              (tg-add-cols boxes kids nodes attrs text t rows b grid -1 model cols)))
           (set k (+ k 1))))
     (let [^:mut ^I32 pass 0]
       (while (< pass 3)
@@ -197,7 +207,13 @@
     (let [^I32 colbase (cells-len model)] (td-set model grid (td-cols) colbase))
     (set k 0)
     (while (< k (cells-len cols))
-      (do (cells-push model (cells-at cols k)) (set k (+ k 1))))
+      (do (cells-push model (cells-at cols k))
+          (let [^I32 cb (cells-at cols k)]
+            (if (>= cb 0)
+              (if (== (td-at model cb (td-vcollapse)) 1)
+                (let [^I32 had (td-at model grid (td-vcollapse))]
+                  (td-set model grid (td-vcollapse) (+ had 1))))))
+          (set k (+ k 1))))
     (if (== (td-at model grid (td-collapse)) 0)
       (let [^:mut ^I32 axis 0]
         (while (< axis 2)

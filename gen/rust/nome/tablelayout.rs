@@ -278,21 +278,39 @@ pub(crate) fn tl_constraints(boxes: &mut crate::port::Cells, kids: &mut crate::p
     }
     return 0;
 }
-pub(crate) fn tl_place_cell(result: &mut crate::port::Cells, cell: i32, sx: i32, mut model: &mut crate::port::Cells) -> i32 {
+pub(crate) fn tl_place_cell(result: &mut crate::port::Cells, cell: i32, sx: i32, mut model: &mut crate::port::Cells, grid: i32) -> i32 {
+    // D1438: a collapsed column (css-tables-3 3.11) is not a visible
+    // track: the box starts after the VISIBLE columns before it and their
+    // spacing and is as wide as the visible columns it spans and the
+    // spacing between them -- nought when it spans none. Its content
+    // box is still laid out as wide as all of them (CSS 2.1 17.5.5: the
+    // suppression does not otherwise affect the layout), and clipped.
     let col: i32 = td_at(model, cell, td_col());
     let span: i32 = td_at(model, cell, td_cs());
     let mut j: i32 = 0;
     let mut x: i32 = sx;
-    let mut w: i32 = sx * (span - 1);
+    let mut full: i32 = sx * (span - 1);
+    let mut w: i32 = 0;
+    let mut shown: i32 = 0;
     while j < (col + span) {
+        let seen: i32 = td_col_visible(model, grid, j);
         if j < col {
-            x += crate::port::cells_at(result, j) + sx;
+            if seen == 1 {
+                x += crate::port::cells_at(result, j) + sx;
+            }
         } else {
-            w += crate::port::cells_at(result, j);
+            full += crate::port::cells_at(result, j);
+            if seen == 1 {
+                w += crate::port::cells_at(result, j);
+                shown += 1;
+            }
         }
         j += 1;
     }
-    let mut content: i32 = w - (bm_at(model, cell, bm_edges_inline_start()) + bm_at(model, cell, bm_edges_inline_end()));
+    if shown > 0 {
+        w += sx * (shown - 1);
+    }
+    let mut content: i32 = full - (bm_at(model, cell, bm_edges_inline_start()) + bm_at(model, cell, bm_edges_inline_end()));
     if content < 0 {
         content = 0;
     }
@@ -306,6 +324,25 @@ pub(crate) fn tl_place_cell(result: &mut crate::port::Cells, cell: i32, sx: i32,
     tl_set(model, cell, bm_grid_w(), w);
     return 0;
 }
+pub(crate) fn tl_collapsed_width(model: &mut crate::port::Cells, grid: i32, result: &mut crate::port::Cells, sx: i32, used: i32) -> i32 {
+    // D1438: the table's width without its collapsed columns, each
+    // with the one `border-spacing` it brought (3.11 counts spacing by
+    // visible tracks). The columns keep the widths the solver gave
+    // them with every track visible.
+    let n: i32 = td_at(model, grid, td_ncols());
+    let mut c: i32 = 0;
+    let mut w: i32 = used;
+    while c < n {
+        if td_col_visible(model, grid, c) == 0 {
+            w -= crate::port::cells_at(result, c) + sx;
+        }
+        c += 1;
+    }
+    if w < 0 {
+        return 0;
+    }
+    return w;
+}
 pub(crate) fn tl_place_widths(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, result: &mut crate::port::Cells, grid: i32, used: i32, mut model: &mut crate::port::Cells) -> i32 {
     let nr: i32 = td_at(model, grid, td_nrows());
     let rp: i32 = td_at(model, grid, td_rows());
@@ -318,7 +355,7 @@ pub(crate) fn tl_place_widths(boxes: &mut crate::port::Cells, kids: &mut crate::
         tl_set(model, rb, bm_inline_size(), used);
         while q < nn {
             let cell: i32 = bx_kid(boxes, kids, rb, q);
-            tl_place_cell(result, cell, sx, model);
+            tl_place_cell(result, cell, sx, model, grid);
             q += 1;
         }
         r += 1;
@@ -440,6 +477,9 @@ pub(crate) fn tl_one_width(boxes: &mut crate::port::Cells, kids: &mut crate::por
         tl_auto_hints(boxes, objects, model, grid, cols, pcts, kinds);
         used = ta_browser(cols, cells, pcts, kinds, sx, want, capmin, inner_room, result);
     }
+    if td_at(model, grid, td_vcollapse()) > 0 {
+        used = tl_collapsed_width(model, grid, result, sx, used);
+    }
     tl_set(model, grid, bm_inline_size(), used);
     tl_set(model, grid, bm_inline_pct(), sz_auto());
     if wrap >= 0 {
@@ -456,7 +496,7 @@ pub(crate) fn tl_one_width(boxes: &mut crate::port::Cells, kids: &mut crate::por
         if td_base(model, b) >= 0 {
             if td_at(model, b, td_grid()) == grid {
                 if (bx_at(boxes, b, bf_inner()) == it_table_column()) || (bx_at(boxes, b, bf_inner()) == it_table_column_group()) {
-                    tl_place_cell(result, b, sx, model);
+                    tl_place_cell(result, b, sx, model, grid);
                 }
             }
         }

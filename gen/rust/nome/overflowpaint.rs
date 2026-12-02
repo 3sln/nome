@@ -12,6 +12,7 @@ use crate::nome::round::*;
 use crate::nome::stacking::*;
 use crate::nome::tags::*;
 use crate::nome::usedtext::*;
+use crate::nome::wm::*;
 
 pub fn ov_magic() -> i32 {
     return -1172001;
@@ -189,7 +190,31 @@ pub fn ov_clamp_bits(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Ce
     }
     return 0;
 }
-pub fn ov_build(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, placed: &mut crate::port::Cells, mut images: &mut crate::port::Cells) -> i32 {
+pub(crate) fn ov_collapse_clip(boxes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, clipped: &mut crate::port::Cells, r#box: i32, flags: i32) -> i32 {
+    // D1438 (css-tables-3 5.4.1): a cell spanning a collapsed column
+    // (`clipped`, `tp-paint-inputs`) clips its content to its box along
+    // the table's inline axis -- x, or y in a vertical table.
+    let mut i: i32 = 0;
+    let n: i32 = crate::port::cells_len(clipped);
+    while i < n {
+        if crate::port::cells_at(clipped, i) == r#box {
+            let el: i32 = bx_at(boxes, r#box, bf_el());
+            let mut axis: i32 = 1;
+            if el >= 0 {
+                if wm_vertical(ut_writing_mode(t, rows, el)) == 1 {
+                    axis = 2;
+                }
+            }
+            if ((flags / axis) % 2) == 0 {
+                return flags + axis;
+            }
+            return flags;
+        }
+        i += 1;
+    }
+    return flags;
+}
+pub fn ov_build(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, placed: &mut crate::port::Cells, mut images: &mut crate::port::Cells, clipped: &mut crate::port::Cells) -> i32 {
     let n: i32 = bx_count(boxes);
     let transforms: i32 = ht_any(t, rows);
     let clips: i32 = ut_any_clip(t, rows);
@@ -200,6 +225,9 @@ pub fn ov_build(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, n
     let later: i32 = sk_any(t, rows);
     if ut_sparse_count(rows, us_continue()) != 0 {
         clamps = 1;
+    }
+    if crate::port::cells_len(clipped) > 0 {
+        enabled = 1;
     }
     while b < n {
         if (ov_box_flags(boxes, nodes, t, rows, b, later) > 0) || (((transforms == 1) || (clips == 1)) || (masks == 1)) {
@@ -227,6 +255,9 @@ pub fn ov_build(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, n
         let mut pos: i32 = -1;
         if clamps == 1 {
             flags += ov_clamp_bits(boxes, nodes, t, rows, b);
+        }
+        if crate::port::cells_len(clipped) > 0 {
+            flags = ov_collapse_clip(boxes, t, rows, clipped, b, flags);
         }
         if el >= 0 {
             if node_at(nodes, el, nf_kind()) == nk_element() {

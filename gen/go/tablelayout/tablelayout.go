@@ -300,22 +300,40 @@ func tlConstraints(boxes *port.Cells, kids *port.Cells, model *port.Cells, intr 
 	return 0
 }
 
-func tlPlaceCell(result *port.Cells, cell int32, sx int32, model *port.Cells) int32 {
+func tlPlaceCell(result *port.Cells, cell int32, sx int32, model *port.Cells, grid int32) int32 {
 	resultV := result.V
+	// D1438: a collapsed column (css-tables-3 3.11) is not a visible
+	// track: the box starts after the VISIBLE columns before it and their
+	// spacing and is as wide as the visible columns it spans and the
+	// spacing between them -- nought when it spans none. Its content
+	// box is still laid out as wide as all of them (CSS 2.1 17.5.5: the
+	// suppression does not otherwise affect the layout), and clipped.
 	var col int32 = tabledata.TdAt(model, cell, tabledata.TdCol())
 	var span int32 = tabledata.TdAt(model, cell, tabledata.TdCs())
 	var j int32 = 0
 	var x int32 = sx
-	var w int32 = sx * (span - 1)
+	var full int32 = sx * (span - 1)
+	var w int32 = 0
+	var shown int32 = 0
 	for j < (col + span) {
+		var seen int32 = tabledata.TdColVisible(model, grid, j)
 		if j < col {
-			x += resultV[j] + sx
+			if seen == 1 {
+				x += resultV[j] + sx
+			}
 		} else {
-			w += resultV[j]
+			full += resultV[j]
+			if seen == 1 {
+				w += resultV[j]
+				shown += 1
+			}
 		}
 		j += 1
 	}
-	var content int32 = w - (blocklayout.BmAt(model, cell, blocklayout.BmEdgesInlineStart()) + blocklayout.BmAt(model, cell, blocklayout.BmEdgesInlineEnd()))
+	if shown > 0 {
+		w += sx * (shown - 1)
+	}
+	var content int32 = full - (blocklayout.BmAt(model, cell, blocklayout.BmEdgesInlineStart()) + blocklayout.BmAt(model, cell, blocklayout.BmEdgesInlineEnd()))
 	if content < 0 {
 		content = 0
 	}
@@ -328,6 +346,27 @@ func tlPlaceCell(result *port.Cells, cell int32, sx int32, model *port.Cells) in
 	tlSet(model, cell, blocklayout.BmGridX(), x)
 	tlSet(model, cell, blocklayout.BmGridW(), w)
 	return 0
+}
+
+func tlCollapsedWidth(model *port.Cells, grid int32, result *port.Cells, sx int32, used int32) int32 {
+	resultV := result.V
+	// D1438: the table's width without its collapsed columns, each
+	// with the one `border-spacing` it brought (3.11 counts spacing by
+	// visible tracks). The columns keep the widths the solver gave
+	// them with every track visible.
+	var n int32 = tabledata.TdAt(model, grid, tabledata.TdNcols())
+	var c int32 = 0
+	var w int32 = used
+	for c < n {
+		if tabledata.TdColVisible(model, grid, c) == 0 {
+			w -= resultV[c] + sx
+		}
+		c += 1
+	}
+	if w < 0 {
+		return 0
+	}
+	return w
 }
 
 func tlPlaceWidths(boxes *port.Cells, kids *port.Cells, result *port.Cells, grid int32, used int32, model *port.Cells) int32 {
@@ -343,7 +382,7 @@ func tlPlaceWidths(boxes *port.Cells, kids *port.Cells, result *port.Cells, grid
 		tlSet(model, rb, blocklayout.BmInlineSize(), used)
 		for q < nn {
 			var cell int32 = boxtree.BxKid(boxes, kids, rb, q)
-			tlPlaceCell(result, cell, sx, model)
+			tlPlaceCell(result, cell, sx, model, grid)
 			q += 1
 		}
 		r += 1
@@ -471,6 +510,9 @@ func tlOneWidth(boxes *port.Cells, kids *port.Cells, intr *port.Cells, objects *
 		tlAutoHints(boxes, objects, model, grid, cols, pcts, kinds)
 		used = tableauto.TaBrowser(cols, cells, pcts, kinds, sx, want, capmin, innerRoom, result)
 	}
+	if tabledata.TdAt(model, grid, tabledata.TdVcollapse()) > 0 {
+		used = tlCollapsedWidth(model, grid, result, sx, used)
+	}
 	tlSet(model, grid, blocklayout.BmInlineSize(), used)
 	tlSet(model, grid, blocklayout.BmInlinePct(), sizing.SzAuto())
 	if wrap >= 0 {
@@ -487,7 +529,7 @@ func tlOneWidth(boxes *port.Cells, kids *port.Cells, intr *port.Cells, objects *
 		if tabledata.TdBase(model, b) >= 0 {
 			if tabledata.TdAt(model, b, tabledata.TdGrid()) == grid {
 				if (boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItTableColumn()) || (boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItTableColumnGroup()) {
-					tlPlaceCell(result, b, sx, model)
+					tlPlaceCell(result, b, sx, model, grid)
 				}
 			}
 		}

@@ -3573,10 +3573,10 @@ pub(crate) fn pd_outlines(mut out: &mut crate::port::Cells, mut xref: &mut crate
             pd_word(out, 108, 108, 32, 0, 0, 0, 0, 0);
         } else {
             pd_word(out, 32, 47, 88, 89, 90, 32, 0, 0);
-            lk_number(out, ip_x(mapping, crate::port::cells_at(marks, at + 2), 0));
+            lk_number(out, ip_px(mapping, crate::port::cells_at(marks, at + 2), 0, crate::port::cells_at(marks, at + 3)));
             pw_space(out);
         }
-        lk_number(out, ip_y(mapping, crate::port::cells_at(marks, at + 2), crate::port::cells_at(marks, at + 3)));
+        lk_number(out, ip_py(mapping, crate::port::cells_at(marks, at + 2), 0, crate::port::cells_at(marks, at + 3)));
         pd_word(out, 32, 110, 117, 108, 108, 0, 0, 0);
         pw_array_close(out);
         pw_space(out);
@@ -4079,11 +4079,11 @@ pub(crate) fn pd_pages_of(streams: &mut crate::port::Cells, index: &mut crate::p
             af_widget_dict(out, fields, tstart, mapped_rect, structure_parent, fpre, first_stream + n, pd_form_pdfa(), pd_form_face(fonts));
         } else if crate::port::cells_at(annots, at + 1) == lk_goto() {
             let target_page: i32 = ((first_stream + n) + an) + (1 + ip_page(mapping, tstart));
-            let target_top: i32 = ip_y(mapping, tstart, tlen);
+            let target_top: i32 = ip_py(mapping, tstart, 0, tlen);
             if crate::port::cells_len(mapping) == 0 {
                 lk_tagged_annot_goto(out, mapped_rect, target_page, target_top, structure_parent, contents);
             } else {
-                lk_tagged_annot_goto_at(out, mapped_rect, target_page, target_top, structure_parent, ip_x(mapping, tstart, 0), 1, contents);
+                lk_tagged_annot_goto_at(out, mapped_rect, target_page, target_top, structure_parent, ip_px(mapping, tstart, 0, tlen), 1, contents);
             }
         } else {
             lk_tagged_annot(out, mapped_rect, crate::port::cells_at(annots, at + 1), ztmp, structure_parent, contents);
@@ -4358,11 +4358,30 @@ pub(crate) fn pd_imposed_pages(streams: &mut crate::port::Cells, index: &mut cra
     let pageobjects: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let physical: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let pi: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let placed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let turns: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut logical: i32 = 0;
     // P6.6: the sheet's one bleed and band (`ip-job-bleed`, `ip-job-marks`):
     // a cell or a block grows by both, and the marks are the sheet's.
     // And a folded job's gatherings and creep (`nome.pdfjob`).
-    ip_plan_folded(sizes, mode, up, flip, jbleed, jmarks, jb_signature_of(job), jb_creep_of(job), jb_sheet_of(job, 0), jb_sheet_of(job, 1), mapping, sheets);
+    // D1438: a turned page (css-page-3 7.1.2) is placed turned: its cell
+    // and marks are its size as placed (`placed`), its Form its own.
+    while logical < n {
+        let o: i32 = ip_orient(psheet, logical);
+        let pw0: i32 = crate::port::cells_at(sizes, logical * 2);
+        let ph0: i32 = crate::port::cells_at(sizes, (logical * 2) + 1);
+        crate::port::cells_push(turns, o);
+        if ip_turn_flag(o) == 0 {
+            crate::port::cells_push(placed, pw0);
+            crate::port::cells_push(placed, ph0);
+        } else {
+            crate::port::cells_push(placed, ph0);
+            crate::port::cells_push(placed, pw0);
+        }
+        logical += 1;
+    }
+    logical = 0;
+    ip_plan_turned(placed, turns, mode, up, flip, jbleed, jmarks, jb_signature_of(job), jb_creep_of(job), jb_sheet_of(job, 0), jb_sheet_of(job, 1), mapping, sheets);
     while logical < n {
         let page_object: i32 = pd_logical_form(streams, index, sizes, logical, pz_used_bleed(jbleed, jmarks), fonts, alphas, xobjects, patterns, pobjs, forms, ffirst, flate, buf, out, xref, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
         crate::port::cells_push(pageobjects, logical);
@@ -4381,11 +4400,20 @@ pub(crate) fn pd_imposed_pages(streams: &mut crate::port::Cells, index: &mut cra
                 let tx: i32 = crate::port::cells_at(mapping, (page * 4) + 2);
                 let ty: i32 = crate::port::cells_at(mapping, (page * 4) + 3);
                 pd_word(physical, 113, 32, 0, 0, 0, 0, 0, 0);
-                ip_fold_clip(physical, mode, up, slot, ip_cell(sizes, n, 0), ip_cell(sizes, n, 1), jbleed, jmarks, ip_offset(sizes, n, mode, up, jbleed, jmarks, jb_sheet_of(job, 0), 0), ip_offset(sizes, n, mode, up, jbleed, jmarks, jb_sheet_of(job, 1), 1));
-                pw_int(physical, sign);
-                pd_word(physical, 32, 48, 32, 48, 32, 0, 0, 0);
-                pw_int(physical, sign);
-                pw_space(physical);
+                ip_fold_clip(physical, mode, up, slot, ip_cell(placed, n, 0), ip_cell(placed, n, 1), jbleed, jmarks, ip_offset(placed, n, mode, up, jbleed, jmarks, jb_sheet_of(job, 0), 0), ip_offset(placed, n, mode, up, jbleed, jmarks, jb_sheet_of(job, 1), 1));
+                if (sign == 1) || (sign == -1) {
+                    pw_int(physical, sign);
+                    pd_word(physical, 32, 48, 32, 48, 32, 0, 0, 0);
+                    pw_int(physical, sign);
+                    pw_space(physical);
+                } else {
+                    // D1438: a quarter turn, `0 1 -1 0` or `0 -1 1 0`.
+                    pd_word(physical, 48, 32, 0, 0, 0, 0, 0, 0);
+                    pw_int(physical, sign / 2);
+                    pw_space(physical);
+                    pw_int(physical, 0 - (sign / 2));
+                    pd_word(physical, 32, 48, 32, 0, 0, 0, 0, 0);
+                }
                 pw_lu(physical, tx);
                 pw_space(physical);
                 pw_lu(physical, ty);
@@ -4395,11 +4423,11 @@ pub(crate) fn pd_imposed_pages(streams: &mut crate::port::Cells, index: &mut cra
             }
             slot += 1;
         }
-        if (crate::port::cells_len(psheet) > 0) || ((jb_sheet_of(job, 0) > 0) || (jb_pdfx(job) > 0)) {
-            let cw: i32 = ip_cell(sizes, n, 0);
-            let ch: i32 = ip_cell(sizes, n, 1);
-            let ox: i32 = ip_offset(sizes, n, mode, up, jbleed, jmarks, jb_sheet_of(job, 0), 0);
-            let oy: i32 = ip_offset(sizes, n, mode, up, jbleed, jmarks, jb_sheet_of(job, 1), 1);
+        if (ip_any_sheeting(psheet) == 1) || ((jb_sheet_of(job, 0) > 0) || (jb_pdfx(job) > 0)) {
+            let cw: i32 = ip_cell(placed, n, 0);
+            let ch: i32 = ip_cell(placed, n, 1);
+            let ox: i32 = ip_offset(placed, n, mode, up, jbleed, jmarks, jb_sheet_of(job, 0), 0);
+            let oy: i32 = ip_offset(placed, n, mode, up, jbleed, jmarks, jb_sheet_of(job, 1), 1);
             let mut chosen: i32 = 0;
             // The cell is the largest page, as `ip-plan-folded` made it.
             if jb_sheet_of(job, 0) > 0 {
@@ -4650,11 +4678,16 @@ pub(crate) fn pd_profile_body(streams: &mut crate::port::Cells, index: &mut crat
     // BAND (`ip-sheet-open`), so its links and destinations move with
     // it -- the n-up mapping's shape, a sheet side a page -- and it
     // writes its BleedBox and TrimBox. No sheeted page, no mapping.
+    // D1438: AND A TURNED PAGE (css-page-3 7.1.2) is shown turned:
+    // its row's flags carry `/Rotate` (`ip-turn-flag`).
     let mapping: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let pboxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut any: i32 = 0;
+    let mut turned: i32 = 0;
     let mut lp: i32 = 0;
     while lp < pd_pages(index) {
+        let row: i32 = crate::port::cells_len(pboxes);
+        let turn: i32 = ip_turn_flag(ip_orient(psheet, lp));
         if ip_sheeted(psheet, lp) == 1 {
             let at: i32 = lp * ip_sheet_stride();
             let spw: i32 = crate::port::cells_at(psheet, at);
@@ -4679,10 +4712,16 @@ pub(crate) fn pd_profile_body(streams: &mut crate::port::Cells, index: &mut crat
                 z += 1;
             }
         }
+        if turn > 0 {
+            turned = 1;
+            crate::port::cells_set(pboxes, row, crate::port::cells_at(pboxes, row) + turn);
+        }
         lp += 1;
     }
     if any == 0 {
         crate::port::cells_drop(mapping, 0);
+    }
+    if (any == 0) && (turned == 0) {
         crate::port::cells_drop(pboxes, 0);
     }
     return pd_pages_of(streams, index, sizes, fonts, states, xobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes, tags, metadata, meta, preferences, mapping, fields, job, pboxes, 0);

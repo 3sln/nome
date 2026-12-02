@@ -45,7 +45,20 @@ public final class Sheetplan {
         }
         return (chosen - s) / 2;
     }
-    public static int ipPlanFolded(nome.Port.Cells sizes, int mode, int up, int flip, int bleed, int marks, int sig, int creep, int fw, int fh, nome.Port.Cells mapping, nome.Port.Cells sheets) {
+    public static int ipQuarter(nome.Port.Cells turns, int page) {
+        // A logical page's own counter-clockwise quarter turns: 0, 1 or 3.
+        if (page >= nome.Port.cellsLen(turns)) {
+            return 0;
+        }
+        if (nome.Port.cellsAt(turns, page) == Pagesize.pzRotateLeft()) {
+            return 1;
+        }
+        if (nome.Port.cellsAt(turns, page) == Pagesize.pzRotateRight()) {
+            return 3;
+        }
+        return 0;
+    }
+    public static int ipPlanTurned(nome.Port.Cells sizes, nome.Port.Cells turns, int mode, int up, int flip, int bleed, int marks, int sig, int creep, int fw, int fh, nome.Port.Cells mapping, nome.Port.Cells sheets) {
         ipCheck(mode, up, 0);
         nome.Port.cellsDrop(mapping, 0);
         nome.Port.cellsDrop(sheets, 0);
@@ -117,6 +130,32 @@ public final class Sheetplan {
                     }
                     x += ox;
                     y += oy;
+                    // D1438: a page's own quarter turn. (x, y) is the
+                    // placed box's lower-left corner -- its upper-right
+                    // under a half turn -- and the turn's translation
+                    // carries the unturned page there: 0 1 -1 0 moves it
+                    // right by its placed width, 0 -1 1 0 up by its height.
+                    int q = ipQuarter(turns, logical);
+                    if (q > 0) {
+                        int w = nome.Port.cellsAt(sizes, logical * 2);
+                        int lx = x;
+                        int ly = y;
+                        int r = q;
+                        if (sign == -1) {
+                            lx = Lu.luSub(x, w);
+                            ly = Lu.luSub(y, h);
+                            r = (q + 2) % 4;
+                        }
+                        if (r == 1) {
+                            sign = 2;
+                            x = Lu.luAdd(lx, w);
+                            y = ly;
+                        } else {
+                            sign = -2;
+                            x = lx;
+                            y = Lu.luAdd(ly, h);
+                        }
+                    }
                     nome.Port.cellsSet(mapping, logical * 4, side);
                     nome.Port.cellsSet(mapping, (logical * 4) + 1, sign);
                     nome.Port.cellsSet(mapping, (logical * 4) + 2, x);
@@ -127,6 +166,9 @@ public final class Sheetplan {
             side += 1;
         }
         return count;
+    }
+    public static int ipPlanFolded(nome.Port.Cells sizes, int mode, int up, int flip, int bleed, int marks, int sig, int creep, int fw, int fh, nome.Port.Cells mapping, nome.Port.Cells sheets) {
+        return ipPlanTurned(sizes, nome.Port.newCells(), mode, up, flip, bleed, marks, sig, creep, fw, fh, mapping, sheets);
     }
     public static int ipPlanMarked(nome.Port.Cells sizes, int mode, int up, int flip, int bleed, int marks, nome.Port.Cells mapping, nome.Port.Cells sheets) {
         return ipPlanFolded(sizes, mode, up, flip, bleed, marks, 0, 0, 0, 0, mapping, sheets);
@@ -152,6 +194,36 @@ public final class Sheetplan {
         }
         return Lu.luAdd(Lu.luMul(y, nome.Port.cellsAt(mapping, (page * 4) + 1)), nome.Port.cellsAt(mapping, (page * 4) + 3));
     }
+    public static int ipPx(nome.Port.Cells mapping, int page, int x, int y) {
+        // D1438: a point's x on the sheet, under a quarter turn too.
+        if (nome.Port.cellsLen(mapping) == 0) {
+            return x;
+        }
+        int code = nome.Port.cellsAt(mapping, (page * 4) + 1);
+        int tx = nome.Port.cellsAt(mapping, (page * 4) + 2);
+        if (code == 2) {
+            return Lu.luAdd(Lu.luMul(y, -1), tx);
+        }
+        if (code == -2) {
+            return Lu.luAdd(y, tx);
+        }
+        return Lu.luAdd(Lu.luMul(x, code), tx);
+    }
+    public static int ipPy(nome.Port.Cells mapping, int page, int x, int y) {
+        // D1438: and its y.
+        if (nome.Port.cellsLen(mapping) == 0) {
+            return y;
+        }
+        int code = nome.Port.cellsAt(mapping, (page * 4) + 1);
+        int ty = nome.Port.cellsAt(mapping, (page * 4) + 3);
+        if (code == 2) {
+            return Lu.luAdd(x, ty);
+        }
+        if (code == -2) {
+            return Lu.luAdd(Lu.luMul(x, -1), ty);
+        }
+        return Lu.luAdd(Lu.luMul(y, code), ty);
+    }
     public static int ipRect(nome.Port.Cells mapping, int page, nome.Port.Cells rect, nome.Port.Cells out) {
         nome.Port.cellsDrop(out, 0);
         if (nome.Port.cellsLen(mapping) == 0) {
@@ -162,10 +234,10 @@ public final class Sheetplan {
             }
             return 0;
         }
-        int ax = ipX(mapping, page, nome.Port.cellsAt(rect, 0));
-        int ay = ipY(mapping, page, nome.Port.cellsAt(rect, 1));
-        int bx = ipX(mapping, page, nome.Port.cellsAt(rect, 2));
-        int by = ipY(mapping, page, nome.Port.cellsAt(rect, 3));
+        int ax = ipPx(mapping, page, nome.Port.cellsAt(rect, 0), nome.Port.cellsAt(rect, 1));
+        int ay = ipPy(mapping, page, nome.Port.cellsAt(rect, 0), nome.Port.cellsAt(rect, 1));
+        int bx = ipPx(mapping, page, nome.Port.cellsAt(rect, 2), nome.Port.cellsAt(rect, 3));
+        int by = ipPy(mapping, page, nome.Port.cellsAt(rect, 2), nome.Port.cellsAt(rect, 3));
         nome.Port.cellsPush(out, Lu.luMin(ax, bx));
         nome.Port.cellsPush(out, Lu.luMin(ay, by));
         nome.Port.cellsPush(out, Lu.luMax(ax, bx));
@@ -173,7 +245,31 @@ public final class Sheetplan {
         return 0;
     }
     public static int ipSheetStride() {
-        return 4;
+        return 5;
+    }
+    public static int ipAnySheeting(nome.Port.Cells psheet) {
+        // D1438: 1 when some page has marks or a used bleed -- what a
+        // non-empty `psheet` meant before a turn alone could fill it.
+        int at = 0;
+        while (at < nome.Port.cellsLen(psheet)) {
+            if (nome.Port.cellsAt(psheet, at + 3) != Pagesize.pzMarksNone()) {
+                return 1;
+            }
+            if (Pagesize.pzUsedBleed(nome.Port.cellsAt(psheet, at + 2), nome.Port.cellsAt(psheet, at + 3)) != 0) {
+                return 1;
+            }
+            at += ipSheetStride();
+        }
+        return 0;
+    }
+    public static int ipOrient(nome.Port.Cells psheet, int page) {
+        // D1438: logical `page`'s `page-orientation` (`pz-upright` when
+        // `psheet` has no row for it).
+        int at = page * ipSheetStride();
+        if ((page < 0) || ((at + ipSheetStride()) > nome.Port.cellsLen(psheet))) {
+            return 0;
+        }
+        return nome.Port.cellsAt(psheet, at + 4);
     }
     public static int ipSheeted(nome.Port.Cells psheet, int page) {
         // Whether one-up `page` is on a sheet of its own: it has marks or
@@ -492,7 +588,32 @@ public final class Sheetplan {
             }
             which += 1;
         }
+        // D1438: a one-up page's `page-orientation` (css-page-3 7.1.2) is
+        // ISO 32000-1 Table 30's `/Rotate`, degrees CLOCKWISE when shown:
+        // flag 16 `rotate-left` (a quarter turn counter-clockwise) is 270,
+        // flag 32 `rotate-right` 90.
+        if ((((flags / 16) % 2) == 1) || (((flags / 32) % 2) == 1)) {
+            nome.Port.cellsPush(out, 47);
+            ipAscii(out, 82, 111, 116, 97);
+            ipAscii(out, 116, 101, 32, 0);
+            if (((flags / 16) % 2) == 1) {
+                Pdfwrite.pwInt(out, 270);
+            } else {
+                Pdfwrite.pwInt(out, 90);
+            }
+            Pdfwrite.pwSpace(out);
+        }
         return flags;
+    }
+    public static int ipTurnFlag(int orient) {
+        // D1438: the `ip-write-boxes` flag for a one-up page's orientation.
+        if (orient == Pagesize.pzRotateLeft()) {
+            return 16;
+        }
+        if (orient == Pagesize.pzRotateRight()) {
+            return 32;
+        }
+        return 0;
     }
     public static int ipCell(nome.Port.Cells sizes, int n, int axis) {
         // An n-up cell's width (axis 0) or height (1): the largest page's.

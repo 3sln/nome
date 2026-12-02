@@ -56,7 +56,22 @@ func IpOffset(sizes *port.Cells, n int32, mode int32, up int32, bleed int32, mar
 	return (chosen - s) / 2
 }
 
-func IpPlanFolded(sizes *port.Cells, mode int32, up int32, flip int32, bleed int32, marks int32, sig int32, creep int32, fw int32, fh int32, mapping *port.Cells, sheets *port.Cells) int32 {
+func IpQuarter(turns *port.Cells, page int32) int32 {
+	turnsV := turns.V
+	// A logical page's own counter-clockwise quarter turns: 0, 1 or 3.
+	if page >= int32(len(turnsV)) {
+		return 0
+	}
+	if turnsV[page] == pagesize.PzRotateLeft() {
+		return 1
+	}
+	if turnsV[page] == pagesize.PzRotateRight() {
+		return 3
+	}
+	return 0
+}
+
+func IpPlanTurned(sizes *port.Cells, turns *port.Cells, mode int32, up int32, flip int32, bleed int32, marks int32, sig int32, creep int32, fw int32, fh int32, mapping *port.Cells, sheets *port.Cells) int32 {
 	sizesV := sizes.V
 	IpCheck(mode, up, 0)
 	port.CellsDrop(mapping, 0)
@@ -129,6 +144,32 @@ func IpPlanFolded(sizes *port.Cells, mode int32, up int32, flip int32, bleed int
 				}
 				x += ox
 				y += oy
+				// D1438: a page's own quarter turn. (x, y) is the
+				// placed box's lower-left corner -- its upper-right
+				// under a half turn -- and the turn's translation
+				// carries the unturned page there: 0 1 -1 0 moves it
+				// right by its placed width, 0 -1 1 0 up by its height.
+				var q int32 = IpQuarter(turns, logical)
+				if q > 0 {
+					var w int32 = sizesV[logical*2]
+					var lx int32 = x
+					var ly int32 = y
+					var r int32 = q
+					if sign == -1 {
+						lx = lu.LuSub(x, w)
+						ly = lu.LuSub(y, h)
+						r = (q + 2) % 4
+					}
+					if r == 1 {
+						sign = 2
+						x = lu.LuAdd(lx, w)
+						y = ly
+					} else {
+						sign = -2
+						x = lx
+						y = lu.LuAdd(ly, h)
+					}
+				}
 				port.CellsSet(mapping, logical*4, side)
 				port.CellsSet(mapping, (logical*4)+1, sign)
 				port.CellsSet(mapping, (logical*4)+2, x)
@@ -139,6 +180,10 @@ func IpPlanFolded(sizes *port.Cells, mode int32, up int32, flip int32, bleed int
 		side += 1
 	}
 	return count
+}
+
+func IpPlanFolded(sizes *port.Cells, mode int32, up int32, flip int32, bleed int32, marks int32, sig int32, creep int32, fw int32, fh int32, mapping *port.Cells, sheets *port.Cells) int32 {
+	return IpPlanTurned(sizes, port.NewCells(), mode, up, flip, bleed, marks, sig, creep, fw, fh, mapping, sheets)
 }
 
 func IpPlanMarked(sizes *port.Cells, mode int32, up int32, flip int32, bleed int32, marks int32, mapping *port.Cells, sheets *port.Cells) int32 {
@@ -173,6 +218,40 @@ func IpY(mapping *port.Cells, page int32, y int32) int32 {
 	return lu.LuAdd(lu.LuMul(y, mappingV[(page*4)+1]), mappingV[(page*4)+3])
 }
 
+func IpPx(mapping *port.Cells, page int32, x int32, y int32) int32 {
+	mappingV := mapping.V
+	// D1438: a point's x on the sheet, under a quarter turn too.
+	if int32(len(mappingV)) == 0 {
+		return x
+	}
+	var code int32 = mappingV[(page*4)+1]
+	var tx int32 = mappingV[(page*4)+2]
+	if code == 2 {
+		return lu.LuAdd(lu.LuMul(y, -1), tx)
+	}
+	if code == -2 {
+		return lu.LuAdd(y, tx)
+	}
+	return lu.LuAdd(lu.LuMul(x, code), tx)
+}
+
+func IpPy(mapping *port.Cells, page int32, x int32, y int32) int32 {
+	mappingV := mapping.V
+	// D1438: and its y.
+	if int32(len(mappingV)) == 0 {
+		return y
+	}
+	var code int32 = mappingV[(page*4)+1]
+	var ty int32 = mappingV[(page*4)+3]
+	if code == 2 {
+		return lu.LuAdd(x, ty)
+	}
+	if code == -2 {
+		return lu.LuAdd(lu.LuMul(x, -1), ty)
+	}
+	return lu.LuAdd(lu.LuMul(y, code), ty)
+}
+
 func IpRect(mapping *port.Cells, page int32, rect *port.Cells, out *port.Cells) int32 {
 	mappingV := mapping.V
 	rectV := rect.V
@@ -185,10 +264,10 @@ func IpRect(mapping *port.Cells, page int32, rect *port.Cells, out *port.Cells) 
 		}
 		return 0
 	}
-	var ax int32 = IpX(mapping, page, rectV[0])
-	var ay int32 = IpY(mapping, page, rectV[1])
-	var bx int32 = IpX(mapping, page, rectV[2])
-	var by int32 = IpY(mapping, page, rectV[3])
+	var ax int32 = IpPx(mapping, page, rectV[0], rectV[1])
+	var ay int32 = IpPy(mapping, page, rectV[0], rectV[1])
+	var bx int32 = IpPx(mapping, page, rectV[2], rectV[3])
+	var by int32 = IpPy(mapping, page, rectV[2], rectV[3])
 	port.CellsPush(out, lu.LuMin(ax, bx))
 	port.CellsPush(out, lu.LuMin(ay, by))
 	port.CellsPush(out, lu.LuMax(ax, bx))
@@ -197,7 +276,35 @@ func IpRect(mapping *port.Cells, page int32, rect *port.Cells, out *port.Cells) 
 }
 
 func IpSheetStride() int32 {
-	return 4
+	return 5
+}
+
+func IpAnySheeting(psheet *port.Cells) int32 {
+	psheetV := psheet.V
+	// D1438: 1 when some page has marks or a used bleed -- what a
+	// non-empty `psheet` meant before a turn alone could fill it.
+	var at int32 = 0
+	for at < int32(len(psheetV)) {
+		if psheetV[at+3] != pagesize.PzMarksNone() {
+			return 1
+		}
+		if pagesize.PzUsedBleed(psheetV[at+2], psheetV[at+3]) != 0 {
+			return 1
+		}
+		at += IpSheetStride()
+	}
+	return 0
+}
+
+func IpOrient(psheet *port.Cells, page int32) int32 {
+	psheetV := psheet.V
+	// D1438: logical `page`'s `page-orientation` (`pz-upright` when
+	// `psheet` has no row for it).
+	var at int32 = page * IpSheetStride()
+	if (page < 0) || ((at + IpSheetStride()) > int32(len(psheetV))) {
+		return 0
+	}
+	return psheetV[at+4]
 }
 
 func IpSheeted(psheet *port.Cells, page int32) int32 {
@@ -535,7 +642,33 @@ func IpWriteBoxes(out *port.Cells, pboxes *port.Cells, side int32) int32 {
 		}
 		which += 1
 	}
+	// D1438: a one-up page's `page-orientation` (css-page-3 7.1.2) is
+	// ISO 32000-1 Table 30's `/Rotate`, degrees CLOCKWISE when shown:
+	// flag 16 `rotate-left` (a quarter turn counter-clockwise) is 270,
+	// flag 32 `rotate-right` 90.
+	if (((flags / 16) % 2) == 1) || (((flags / 32) % 2) == 1) {
+		port.CellsPush(out, 47)
+		ipAscii(out, 82, 111, 116, 97)
+		ipAscii(out, 116, 101, 32, 0)
+		if ((flags / 16) % 2) == 1 {
+			pdfwrite.PwInt(out, 270)
+		} else {
+			pdfwrite.PwInt(out, 90)
+		}
+		pdfwrite.PwSpace(out)
+	}
 	return flags
+}
+
+func IpTurnFlag(orient int32) int32 {
+	// D1438: the `ip-write-boxes` flag for a one-up page's orientation.
+	if orient == pagesize.PzRotateLeft() {
+		return 16
+	}
+	if orient == pagesize.PzRotateRight() {
+		return 32
+	}
+	return 0
 }
 
 func IpCell(sizes *port.Cells, n int32, axis int32) int32 {

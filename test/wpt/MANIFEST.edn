@@ -63,6 +63,11 @@
   {:test "css/css-tables/anonymous-table-ws-001.html",
    :suite "css-tables",
    :expect "pass"}
+  {:test "css/css-tables/visibility-collapse-colspan-003.html",
+   :suite "css-tables",
+   :expect "fail",
+   :reason
+   "D1438: the collapsed column, its cells and the spanning cell's clip are right; the spanning cell's longer max-content (its nbsp tail) is spread onto the two width-specified columns too, so the first column is 3px wider than the reference's and the tail's first letter shows inside the cell. A pre-existing auto-layout distribution difference (css-tables-3 3.9: excess goes to auto columns first), not the collapse."}
   {:test
    "css/css-tables/height-distribution/percentage-sizing-of-table-cell-007.html",
    :suite "css-tables",
@@ -1154,6 +1159,10 @@
   "7a8772261c0c399d84f8b4c15acf95ed80ce81e9b53443a035ff37ef0058c2a9",
  "css/css-overflow/line-clamp/webkit-line-clamp-with-max-height.html"
   "07982f77dffb4bb4569fc64d677912ced48f63351dc12602f45cb4e342ede734",
+ "css/css-tables/visibility-collapse-colspan-003.html"
+  "a92e05ed422850cfcbbedcb65c282ff4ef420d2958673db2a831d9d90681703d",
+ "css/css-tables/visibility-collapse-colspan-003-ref.html"
+  "4326ccc62f64ecefa357da80380d965f21eb2ac3a2de9dcb5f363b95d7518240",
  "css/css-overflow/line-clamp/block-ellipsis-001.html"
   "42c006abe25fd9557acb3abf1099d374b831af40d765ffae7ea800ca40e416e9",
  "css/css-overflow/line-clamp/block-ellipsis-012.html"

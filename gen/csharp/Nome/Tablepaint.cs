@@ -559,7 +559,9 @@ public static class Tablepaint {
         }
         return count;
     }
-    public static int TpPaintInputs(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells imgs, int root, int vw, int vh, nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells tags, nome.Port.Cells lattice) {
+    public static int TpPaintInputs(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells imgs, int root, int vw, int vh, nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells tags, nome.Port.Cells lattice, nome.Port.Cells clipped) {
+        // D1438: `clipped` gets each cell that spans a collapsed column and
+        // a visible one (css-tables-3 5.4.1), whose content `ov-build` clips.
         int n = Boxtree.BxCount(boxes);
         int b = 0;
         int has = 0;
@@ -602,6 +604,12 @@ public static class Tablepaint {
                 if (image >= 0) {
                     if ((collapse == 1) || ((kind == Display.ItTableCell()) && ((Tabledata.TdAt(model, b, Tabledata.TdHide()) == 1) && (TpEmpty(boxes, kids, nodes, text, imgs, b) == 1)))) {
                         nome.Port.CellsSet(lattice, image + 1, -1);
+                    }
+                }
+                if ((kind == Display.ItTableCell()) && (Tabledata.TdAt(model, grid, Tabledata.TdVcollapse()) > 0)) {
+                    int shown = Tabledata.TdVisibleSpan(model, b);
+                    if ((shown > 0) && (shown < Tabledata.TdAt(model, b, Tabledata.TdCs()))) {
+                        nome.Port.CellsPush(clipped, b);
                     }
                 }
                 if (kind == Display.ItTableCell()) {

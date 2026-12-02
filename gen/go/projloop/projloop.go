@@ -66,8 +66,8 @@ func pjBleedRects(rows *port.Cells, psheet *port.Cells, stride int32, page int32
 		if page >= 0 {
 			pg = rowsV[at+page]
 		}
-		if (pg >= 0) && ((pg * 2) < int32(len(psheetV))) {
-			var b int32 = pagesize.PzUsedBleed(psheetV[(pg*2)+1], psheetV[pg*2])
+		if (pg >= 0) && ((pg * pagectx.PcxPageSheetStride()) < int32(len(psheetV))) {
+			var b int32 = pagesize.PzUsedBleed(psheetV[(pg*pagectx.PcxPageSheetStride())+1], psheetV[pg*pagectx.PcxPageSheetStride()])
 			rowsV[at+rect] = (rowsV[at+rect] - b)
 			rowsV[at+(rect+1)] = (rowsV[at+(rect+1)] - b)
 			rowsV[at+(rect+2)] = (rowsV[at+(rect+2)] + (2 * b))

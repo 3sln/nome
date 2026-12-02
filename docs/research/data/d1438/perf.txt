@@ -1,0 +1,24 @@
+Go drivers, base 7c4cc244 vs D1438, interleaved (order alternates by round), child CPU seconds; 60 small docs (smalldoc.py 0-59, one process each) and book12 (benchbook.py 12); mutation runs alongside.
+5 rounds:
+small base min 1.732 median 1.800 all 1.847 1.797 1.732 1.808 1.800
+small new min 1.732 median 1.774 all 1.779 1.732 1.774 1.737 1.782
+book base min 0.753 median 0.782 all 0.753 0.769 0.782 0.794 0.803
+book new min 0.753 median 0.795 all 0.795 0.786 0.816 0.753 0.808
+small identical
+book identical
+8 rounds:
+small base min 1.730 median 1.760 all 1.757 1.738 1.748 1.763 1.730 1.929 1.878 1.941
+small new min 1.725 median 1.781 all 1.766 1.750 1.725 1.797 1.806 1.732 1.948 1.912
+book base min 0.764 median 0.815 all 0.787 0.813 0.790 0.764 0.816 0.854 0.852 0.848
+book new min 0.758 median 0.825 all 0.818 0.758 0.788 0.833 0.789 0.853 0.880 0.929
+small identical
+book identical
+
+Final base (rebased onto 7b265ed2), Go drivers built there vs this tree:
+5 rounds:
+small base min 1.712 median 1.828 all 1.828 1.918 1.712 1.871 1.799
+small new min 1.740 median 1.766 all 1.753 1.766 1.740 1.807 1.835
+book base min 0.749 median 0.790 all 0.813 0.857 0.772 0.790 0.749
+book new min 0.742 median 0.754 all 0.783 0.742 0.799 0.749 0.754
+small identical
+book identical

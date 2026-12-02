@@ -188,10 +188,18 @@ fn test_sheet_boxes_and_job_sheeting() {
     crate::port::cells_push(psheet, 200);
     crate::port::cells_push(psheet, pz_bleed_auto());
     crate::port::cells_push(psheet, 0);
+    crate::port::cells_push(psheet, pz_upright());
     crate::port::cells_push(psheet, 100);
     crate::port::cells_push(psheet, 200);
     crate::port::cells_push(psheet, pz_bleed_auto());
     crate::port::cells_push(psheet, 1);
+    crate::port::cells_push(psheet, pz_rotate_right());
+    crate::port::assert_eq(ip_orient(psheet, 1), pz_rotate_right(), "D1438: the fifth cell is the page's orientation");
+    crate::port::assert_eq(ip_orient(psheet, 2), pz_upright(), "and upright past the rows");
+    crate::port::assert_eq(ip_any_sheeting(psheet), 1, "a crop mark is sheeting");
+    crate::port::assert_eq(ip_turn_flag(pz_rotate_left()), 16, "rotate-left writes /Rotate 270");
+    crate::port::assert_eq(ip_turn_flag(pz_rotate_right()), 32, "rotate-right writes /Rotate 90");
+    crate::port::assert_eq(ip_turn_flag(pz_upright()), 0, "upright writes none");
     crate::port::assert_eq(ip_sheeted(psheet, 0), 0, "none and auto: the page as it was");
     crate::port::assert_eq(ip_sheeted(psheet, 1), 1, "crop: a sheet");
     crate::port::assert_eq(ip_sheeted(psheet, 2), 0, "past the rows: none");
@@ -282,4 +290,35 @@ fn test_job_sheet_size_by_name() {
     crate::port::cells_push(c, 101);
     crate::port::assert_eq(jb_sheet_dim(c, 13, 12, 0), 287607, "A0 landscape is 1189 mm across");
     crate::port::assert_eq(jb_sheet_dim(c, 13, 12, 1), jb_sheet_dim(c, 13, 2, 0), "and its portrait width down");
+}
+#[test]
+fn test_turned_pages_on_a_two_up_sheet() {
+    let sizes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let turns: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mapping: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sheets: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(sizes, 200);
+    crate::port::cells_push(sizes, 100);
+    crate::port::cells_push(turns, pz_rotate_left());
+    crate::port::cells_push(sizes, 100);
+    crate::port::cells_push(sizes, 200);
+    crate::port::cells_push(turns, pz_upright());
+    crate::port::cells_push(sizes, 200);
+    crate::port::cells_push(sizes, 100);
+    crate::port::cells_push(turns, pz_rotate_right());
+    crate::port::assert_eq(ip_plan_turned(sizes, turns, im_cut(), 2, im_flip_long(), 0, 0, 0, 0, 0, 0, mapping, sheets), 2, "two sides");
+    crate::port::assert_eq(crate::port::cells_at(sheets, 0), 400, "two 200-wide cells");
+    crate::port::assert_eq(crate::port::cells_at(sheets, 1), 200, "a 200-high cell");
+    crate::port::assert_eq(crate::port::cells_at(mapping, 1), 2, "rotate-left: a quarter turn counter-clockwise");
+    crate::port::assert_eq(crate::port::cells_at(mapping, 2), 200, "moved right by its placed width");
+    crate::port::assert_eq(crate::port::cells_at(mapping, 3), 100, "and aligned at the cell's top");
+    crate::port::assert_eq(ip_px(mapping, 0, 10, 20), 180, "x' = -y + 200");
+    crate::port::assert_eq(ip_py(mapping, 0, 10, 20), 110, "y' = x + 100");
+    crate::port::assert_eq(crate::port::cells_at(mapping, 5), 1, "upright stays a sign");
+    crate::port::assert_eq(ip_px(mapping, 1, 10, 20), 210, "and translates");
+    crate::port::assert_eq(crate::port::cells_at(mapping, 9), -2, "rotate-right: clockwise");
+    crate::port::assert_eq(crate::port::cells_at(mapping, 10), 0, "at the cell's left");
+    crate::port::assert_eq(crate::port::cells_at(mapping, 11), 200, "moved up by its placed height");
+    crate::port::assert_eq(ip_px(mapping, 2, 10, 20), 20, "x' = y");
+    crate::port::assert_eq(ip_py(mapping, 2, 10, 20), 190, "y' = -x + 200");
 }

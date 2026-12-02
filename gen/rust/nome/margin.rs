@@ -2754,7 +2754,7 @@ pub fn mg_page_sheeting(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &m
     let mut seen: i32 = 0;
     while ((r * 7) + 1) < crate::port::cells_len(cpg) {
         let prop: i32 = crate::port::cells_at(cpg, (r * 7) + 1);
-        if (prop == pcx_marks_prop()) || (prop == pcx_bleed_prop()) {
+        if (prop == pcx_marks_prop()) || ((prop == pcx_bleed_prop()) || (prop == pcx_orient_prop())) {
             seen = 1;
         }
         r += 1;
@@ -2772,6 +2772,7 @@ pub fn mg_page_sheeting(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &m
     while p < pages {
         let mut marks: i32 = pz_marks_none();
         let mut bleed: i32 = pz_bleed_auto();
+        let mut orient: i32 = pz_upright();
         mg_frame_cands(cpg, geo, p, mg_context(p, prog), pcand);
         if mg_text(pcand, pcx_marks_prop(), cdt, cdx, cdb, v) == 1 {
             crate::port::cells_drop(toks, 0);
@@ -2789,11 +2790,23 @@ pub fn mg_page_sheeting(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &m
                 bleed = b;
             }
         }
+        if mg_text(pcand, pcx_orient_prop(), cdt, cdx, cdb, v) == 1 {
+            crate::port::cells_drop(toks, 0);
+            css_tokenize(toks, &(v)[..]);
+            let o: i32 = pcx_orient_value(&(v)[..], toks, 0, crate::port::cells_len(toks));
+            if o >= 0 {
+                orient = o;
+            }
+        }
         if (marks != pz_marks_none()) || (pz_used_bleed(bleed, marks) != 0) {
+            any = 1;
+        }
+        if orient != pz_upright() {
             any = 1;
         }
         crate::port::cells_push(out, marks);
         crate::port::cells_push(out, bleed);
+        crate::port::cells_push(out, orient);
         p += 1;
     }
     if any == 0 {

@@ -576,7 +576,9 @@ pub(crate) fn tp_page_edges(model: &mut crate::port::Cells, xs: &mut crate::port
     }
     return count;
 }
-pub fn tp_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, imgs: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, mut steps: &mut crate::port::Cells, mut colours: &mut crate::port::Cells, mut borders: &mut crate::port::Cells, mut tags: &mut crate::port::Cells, mut lattice: &mut crate::port::Cells) -> i32 {
+pub fn tp_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, imgs: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, mut steps: &mut crate::port::Cells, mut colours: &mut crate::port::Cells, mut borders: &mut crate::port::Cells, mut tags: &mut crate::port::Cells, mut lattice: &mut crate::port::Cells, mut clipped: &mut crate::port::Cells) -> i32 {
+    // D1438: `clipped` gets each cell that spans a collapsed column and
+    // a visible one (css-tables-3 5.4.1), whose content `ov-build` clips.
     let n: i32 = bx_count(boxes);
     let mut b: i32 = 0;
     let mut has: i32 = 0;
@@ -619,6 +621,12 @@ pub fn tp_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
             if image >= 0 {
                 if (collapse == 1) || ((kind == it_table_cell()) && ((td_at(model, b, td_hide()) == 1) && (tp_empty(boxes, kids, nodes, text, imgs, b) == 1))) {
                     crate::port::cells_set(lattice, image + 1, -1);
+                }
+            }
+            if (kind == it_table_cell()) && (td_at(model, grid, td_vcollapse()) > 0) {
+                let shown: i32 = td_visible_span(model, b);
+                if (shown > 0) && (shown < td_at(model, b, td_cs())) {
+                    crate::port::cells_push(clipped, b);
                 }
             }
             if kind == it_table_cell() {

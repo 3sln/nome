@@ -17,8 +17,8 @@ public final class Projloop {
             if (page >= 0) {
                 pg = nome.Port.cellsAt(rows, at + page);
             }
-            if ((pg >= 0) && ((pg * 2) < nome.Port.cellsLen(psheet))) {
-                int b = Pagesize.pzUsedBleed(nome.Port.cellsAt(psheet, (pg * 2) + 1), nome.Port.cellsAt(psheet, pg * 2));
+            if ((pg >= 0) && ((pg * Pagectx.pcxPageSheetStride()) < nome.Port.cellsLen(psheet))) {
+                int b = Pagesize.pzUsedBleed(nome.Port.cellsAt(psheet, (pg * Pagectx.pcxPageSheetStride()) + 1), nome.Port.cellsAt(psheet, pg * Pagectx.pcxPageSheetStride()));
                 nome.Port.cellsSet(rows, at + rect, nome.Port.cellsAt(rows, at + rect) - b);
                 nome.Port.cellsSet(rows, at + (rect + 1), nome.Port.cellsAt(rows, at + (rect + 1)) - b);
                 nome.Port.cellsSet(rows, at + (rect + 2), nome.Port.cellsAt(rows, at + (rect + 2)) + (2 * b));

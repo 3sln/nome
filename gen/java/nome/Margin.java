@@ -2709,7 +2709,7 @@ public final class Margin {
         int seen = 0;
         while (((r * 7) + 1) < nome.Port.cellsLen(cpg)) {
             int prop = nome.Port.cellsAt(cpg, (r * 7) + 1);
-            if ((prop == Pagectx.pcxMarksProp()) || (prop == Pagectx.pcxBleedProp())) {
+            if ((prop == Pagectx.pcxMarksProp()) || ((prop == Pagectx.pcxBleedProp()) || (prop == Pagectx.pcxOrientProp()))) {
                 seen = 1;
             }
             r += 1;
@@ -2727,6 +2727,7 @@ public final class Margin {
         while (p < pages) {
             int marks = Pagesize.pzMarksNone();
             int bleed = Pagesize.pzBleedAuto();
+            int orient = Pagesize.pzUpright();
             mgFrameCands(cpg, geo, p, mgContext(p, prog), pcand);
             if (mgText(pcand, Pagectx.pcxMarksProp(), cdt, cdx, cdb, v) == 1) {
                 nome.Port.cellsDrop(toks, 0);
@@ -2744,11 +2745,23 @@ public final class Margin {
                     bleed = b;
                 }
             }
+            if (mgText(pcand, Pagectx.pcxOrientProp(), cdt, cdx, cdb, v) == 1) {
+                nome.Port.cellsDrop(toks, 0);
+                Csstokens.cssTokenize(toks, nome.Port.bytesBlob(v));
+                int o = Pagectx.pcxOrientValue(nome.Port.bytesBlob(v), toks, 0, nome.Port.cellsLen(toks));
+                if (o >= 0) {
+                    orient = o;
+                }
+            }
             if ((marks != Pagesize.pzMarksNone()) || (Pagesize.pzUsedBleed(bleed, marks) != 0)) {
+                any = 1;
+            }
+            if (orient != Pagesize.pzUpright()) {
                 any = 1;
             }
             nome.Port.cellsPush(out, marks);
             nome.Port.cellsPush(out, bleed);
+            nome.Port.cellsPush(out, orient);
             p += 1;
         }
         if (any == 0) {

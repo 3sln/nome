@@ -4,9 +4,10 @@
            [nome.port :refer [cells-at cells-len cells-push]]
            [nome.sheetplan :refer [ip-plan ip-page ip-page-at ip-x ip-y ip-rect
                                    ip-plan-marked ip-plan-folded ip-page-at-sig ip-sheeted
-                                   ip-job-bleed ip-job-marks ip-boxes ip-boxes-on ip-boxes-art ip-offset]]
+                                   ip-job-bleed ip-job-marks ip-boxes ip-boxes-on ip-boxes-art ip-offset
+                                   ip-orient ip-any-sheeting ip-turn-flag ip-plan-turned ip-px ip-py]]
            [nome.impose :refer [im-cut im-fold im-flip-long im-flip-short im-order-sig im-gathering]]
-           [nome.pagesize :refer [pz-bleed-auto]]
+           [nome.pagesize :refer [pz-bleed-auto pz-upright pz-rotate-left pz-rotate-right]]
            [nome.pdfjob :refer [jb-length jb-whole jb-sheet-dim]]
            [kin.lang :refer [defn return let set while do comment + <]]))
 
@@ -145,8 +146,14 @@
 
 (deftest test-sheet-boxes-and-job-sheeting
  (let [^Cells psheet (new-cells) ^Cells boxes (new-cells)]
-  (cells-push psheet 100) (cells-push psheet 200) (cells-push psheet (pz-bleed-auto)) (cells-push psheet 0)
-  (cells-push psheet 100) (cells-push psheet 200) (cells-push psheet (pz-bleed-auto)) (cells-push psheet 1)
+  (cells-push psheet 100) (cells-push psheet 200) (cells-push psheet (pz-bleed-auto)) (cells-push psheet 0) (cells-push psheet (pz-upright))
+  (cells-push psheet 100) (cells-push psheet 200) (cells-push psheet (pz-bleed-auto)) (cells-push psheet 1) (cells-push psheet (pz-rotate-right))
+  (assert-eq (ip-orient psheet 1) (pz-rotate-right) "D1438: the fifth cell is the page's orientation")
+  (assert-eq (ip-orient psheet 2) (pz-upright) "and upright past the rows")
+  (assert-eq (ip-any-sheeting psheet) 1 "a crop mark is sheeting")
+  (assert-eq (ip-turn-flag (pz-rotate-left)) 16 "rotate-left writes /Rotate 270")
+  (assert-eq (ip-turn-flag (pz-rotate-right)) 32 "rotate-right writes /Rotate 90")
+  (assert-eq (ip-turn-flag (pz-upright)) 0 "upright writes none")
   (assert-eq (ip-sheeted psheet 0) 0 "none and auto: the page as it was")
   (assert-eq (ip-sheeted psheet 1) 1 "crop: a sheet")
   (assert-eq (ip-sheeted psheet 2) 0 "past the rows: none")
@@ -208,3 +215,31 @@
   (cells-push c 115) (cells-push c 99) (cells-push c 97) (cells-push c 112) (cells-push c 101)
   (assert-eq (jb-sheet-dim c 13 12 0) 287607 "A0 landscape is 1189 mm across")
   (assert-eq (jb-sheet-dim c 13 12 1) (jb-sheet-dim c 13 2 0) "and its portrait width down")))
+
+;; D1438: A TURNED PAGE ON A TWO-UP SHEET. Pages 100 by 200; page 0 is
+;; `rotate-left`, so it is placed 200 by 100 and the cell is 200 by 200
+;; (the largest page as placed). Page 0 sits at the cell's left, its
+;; lower-left at (0, 200 - 100 = 100); `0 1 -1 0` moves the unturned page
+;; right by its placed width: (200, 100). Its point (10, 20) lands at
+;; (-20 + 200, 10 + 100). Page 1, upright, is at x 200, y 0. Page 2 turned
+;; right on the next side: `0 -1 1 0`, up by its placed height, (0, 200).
+(deftest test-turned-pages-on-a-two-up-sheet
+ (let [^Cells sizes (new-cells) ^Cells turns (new-cells) ^Cells mapping (new-cells) ^Cells sheets (new-cells)]
+  (cells-push sizes 200) (cells-push sizes 100) (cells-push turns (pz-rotate-left))
+  (cells-push sizes 100) (cells-push sizes 200) (cells-push turns (pz-upright))
+  (cells-push sizes 200) (cells-push sizes 100) (cells-push turns (pz-rotate-right))
+  (assert-eq (ip-plan-turned sizes turns (im-cut) 2 (im-flip-long) 0 0 0 0 0 0 mapping sheets) 2 "two sides")
+  (assert-eq (cells-at sheets 0) 400 "two 200-wide cells")
+  (assert-eq (cells-at sheets 1) 200 "a 200-high cell")
+  (assert-eq (cells-at mapping 1) 2 "rotate-left: a quarter turn counter-clockwise")
+  (assert-eq (cells-at mapping 2) 200 "moved right by its placed width")
+  (assert-eq (cells-at mapping 3) 100 "and aligned at the cell's top")
+  (assert-eq (ip-px mapping 0 10 20) 180 "x' = -y + 200")
+  (assert-eq (ip-py mapping 0 10 20) 110 "y' = x + 100")
+  (assert-eq (cells-at mapping 5) 1 "upright stays a sign")
+  (assert-eq (ip-px mapping 1 10 20) 210 "and translates")
+  (assert-eq (cells-at mapping 9) -2 "rotate-right: clockwise")
+  (assert-eq (cells-at mapping 10) 0 "at the cell's left")
+  (assert-eq (cells-at mapping 11) 200 "moved up by its placed height")
+  (assert-eq (ip-px mapping 2 10 20) 20 "x' = y")
+  (assert-eq (ip-py mapping 2 10 20) 190 "y' = -x + 200")))

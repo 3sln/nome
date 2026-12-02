@@ -4,7 +4,7 @@
   (:require [nome.modelmeta :refer [mm-base-at mm-set-base-at]]
             [nome.lang :refer [I32 Cells]]
             [nome.port :refer [cells-at cells-len cells-push cells-set]]
-            [kin.lang :refer [defn return let while set if do + - * < >= ==]]))
+            [kin.lang :refer [defn return let while set if do comment + - * < >= ==]]))
 (defn ^:pub ^I32 td-model-stride [] (return 69))
 (defn ^:pub ^I32 td-slot [] (return 57))
 (defn ^:pub ^I32 td-stride [] (return 24))
@@ -31,6 +31,11 @@
 (defn ^:pub ^I32 td-nedges [] (return 20))
 (defn ^:pub ^I32 td-head [] (return 21))
 (defn ^:pub ^I32 td-foot [] (return 22))
+;; D1438: `visibility: collapse` on columns (css-tables-3 3.11's visible
+;; tracks). On a column or column group, 1 when it is not a visible track --
+;; it, or the group it is in, is `collapse`; on the grid, how many of its
+;; columns are not, so a table with none answers nought and is unchanged.
+(defn ^:pub ^I32 td-vcollapse [] (return 23))
 (defn ^:pub ^I32 td-edge-stride [] (return 7))
 (defn ^:pub ^I32 td-base [^Cells model ^I32 box]
   (if (< box 0) (return -1))
@@ -49,6 +54,22 @@
   (let [^I32 p (td-base model box)]
     (if (>= p 0) (cells-set model (+ p f) v)))
   (return v))
+(defn ^:pub ^I32 td-col-visible [^Cells model ^I32 grid ^I32 c]
+  (comment "D1438: 1 when column `c` of `grid` is a visible track.")
+  (if (== (td-at model grid (td-vcollapse)) 0) (return 1))
+  (let [^I32 cols (td-at model grid (td-cols)) ^I32 col (cells-at model (+ cols c))]
+    (if (< col 0) (return 1))
+    (return (- 1 (td-at model col (td-vcollapse))))))
+(defn ^:pub ^I32 td-visible-span [^Cells model ^I32 cell]
+  (comment "D1438: how many of the columns `cell` spans are visible tracks.")
+  (let [^I32 grid (td-at model cell (td-grid)) ^I32 c (td-at model cell (td-col))
+        ^I32 cs (td-at model cell (td-cs))]
+    (if (== (td-at model grid (td-vcollapse)) 0) (return cs))
+    (let [^:mut ^I32 j 0 ^:mut ^I32 n 0]
+      (while (< j cs)
+        (do (set n (+ n (td-col-visible model grid (+ c j))))
+            (set j (+ j 1))))
+      (return n))))
 (defn ^:pub ^I32 td-new [^:mut ^Cells model ^I32 box ^I32 grid]
   (let [^I32 p (cells-len model) ^:mut ^I32 i 0]
     (mm-set-base-at model (+ (* box (td-model-stride)) (td-slot)) p)

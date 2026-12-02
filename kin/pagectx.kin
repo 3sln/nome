@@ -51,7 +51,8 @@
                                     ctx-fill
                                     cx-basis cx-basis-ok]]
             [nome.pagesize :refer [pz-auto pz-name-index pz-width pz-height
-                                  pz-has-crop pz-has-cross pz-marks-none]]
+                                  pz-has-crop pz-has-cross pz-marks-none
+                                  pz-upright pz-rotate-left pz-rotate-right]]
             [nome.wm :refer [wm-vertical]]
             [kin.lang :refer [defn return let set while if comment do
                               + - * < > <= >= == != quot and or]]))
@@ -243,6 +244,19 @@
   (if (== which 16)
     (do (if (== k 0) (return 110)) (if (== k 1) (return 111)) (if (== k 2) (return 110))
         (return 101)))
+  (comment "D1438: css-page-3 7.1.2's descriptor and its three values.")
+  (if (== which 17)
+    (do (if (== k 0) (return 112)) (if (== k 1) (return 97)) (if (== k 2) (return 103)) (if (== k 3) (return 101)) (if (== k 4) (return 45)) (if (== k 5) (return 111)) (if (== k 6) (return 114)) (if (== k 7) (return 105)) (if (== k 8) (return 101)) (if (== k 9) (return 110)) (if (== k 10) (return 116)) (if (== k 11) (return 97)) (if (== k 12) (return 116)) (if (== k 13) (return 105)) (if (== k 14) (return 111))
+        (return 110)))
+  (if (== which 18)
+    (do (if (== k 0) (return 117)) (if (== k 1) (return 112)) (if (== k 2) (return 114)) (if (== k 3) (return 105)) (if (== k 4) (return 103)) (if (== k 5) (return 104))
+        (return 116)))
+  (if (== which 19)
+    (do (if (== k 0) (return 114)) (if (== k 1) (return 111)) (if (== k 2) (return 116)) (if (== k 3) (return 97)) (if (== k 4) (return 116)) (if (== k 5) (return 101)) (if (== k 6) (return 45)) (if (== k 7) (return 108)) (if (== k 8) (return 101)) (if (== k 9) (return 102))
+        (return 116)))
+  (if (== which 20)
+    (do (if (== k 0) (return 114)) (if (== k 1) (return 111)) (if (== k 2) (return 116)) (if (== k 3) (return 97)) (if (== k 4) (return 116)) (if (== k 5) (return 101)) (if (== k 6) (return 45)) (if (== k 7) (return 114)) (if (== k 8) (return 105)) (if (== k 9) (return 103)) (if (== k 10) (return 104))
+        (return 116)))
   (if (== which 10)
     (do (if (== k 0) (return 115))
         (if (== k 1) (return 105))
@@ -254,6 +268,10 @@
   (return 111))
 
 (defn ^I32 pcx-word-size [^I32 which]
+  (if (== which 17) (return 16))
+  (if (== which 18) (return 7))
+  (if (== which 19) (return 11))
+  (if (== which 20) (return 12))
   (if (== which 12) (return 5))
   (if (== which 13) (return 5))
   (if (== which 14) (return 4))
@@ -833,6 +851,29 @@
 ;; `size`; each gets a bucket of its own below -2 (nothing else asks there).
 (defn ^:pub ^I32 pcx-marks-prop [] (return -3))
 (defn ^:pub ^I32 pcx-bleed-prop [] (return -4))
+;; D1438: AND 7.1.2's `page-orientation`, which describes the page too.
+(defn ^:pub ^I32 pcx-orient-prop [] (return -5))
+
+(defn ^:pub ^I32 pcx-orient-value [^Blob b ^Cells toks ^I32 from ^I32 to]
+  (comment "`upright | rotate-left | rotate-right` as `nome.pagesize`'s")
+  (comment "`pz-upright`/`pz-rotate-left`/`pz-rotate-right`, or -1 when the")
+  (comment "value is not exactly one of the three words.")
+  (let [^:mut ^I32 i from ^:mut ^I32 got -1]
+    (while (< i to)
+      (do (let [^I32 k (cells-at toks i)]
+            (if (== k (ct-ident))
+              (let [^I32 at (cells-at toks (+ i 1))
+                    ^I32 end (+ (cells-at toks (+ i 1)) (cells-at toks (+ i 2)))]
+                (if (>= got 0) (return -1))
+                (set got -2)
+                (if (== (pcx-word-is b at end 18) 1) (set got (pz-upright)))
+                (if (== (pcx-word-is b at end 19) 1) (set got (pz-rotate-left)))
+                (if (== (pcx-word-is b at end 20) 1) (set got (pz-rotate-right)))
+                (if (< got 0) (return -1)))
+              (if (and (!= k (ct-whitespace)) (!= k (ct-comment)))
+                (return -1))))
+          (set i (+ i 3))))
+    (return got)))
 
 (defn ^:pub ^I32 pcx-marks-value [^Blob b ^Cells toks ^I32 from ^I32 to]
   (comment "§7.2's `none | [ crop || cross ]` as `nome.pagesize`'s two bits")
@@ -884,6 +925,7 @@
                   (comment "asks `cc-winner` for them as it asks for `size`.")
                   (if (== (pcx-word-is b at end 12) 1) (set code (pcx-marks-prop)))
                   (if (== (pcx-word-is b at end 13) 1) (set code (pcx-bleed-prop)))
+                  (if (== (pcx-word-is b at end 17) 1) (set code (pcx-orient-prop)))
                   (cells-set cand (+ (* i (cand-stride)) (cf-prop)) code)
                   (set moved (+ moved 1))))))
           (set i (+ i 1))))
@@ -920,7 +962,7 @@
 ;; `mg-page-sheeting`'s declared `marks` and `bleed`. Written only when some
 ;; page has marks or a used bleed.
 (defn ^:pub ^I32 pcx-page-sheet-marker [] (return -1147))
-(defn ^:pub ^I32 pcx-page-sheet-stride [] (return 2))
+(defn ^:pub ^I32 pcx-page-sheet-stride [] (return 3))
 ;; B12: AND THE PAGE COUNTER SECTION, after the sheeting section's (or in
 ;; its place): the marker, the page count P, then one cell a page -- the
 ;; `page` counter's value there (`mg-page-counter-values`), which a bookmark

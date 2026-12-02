@@ -71,10 +71,11 @@
             [nome.profilewords :refer [px-write px-icc-len px-icc-byte px-icc-dict px-filter px-root-trailer px-root-key px-startxref px-eof]]
             [nome.settings :refer [sk-claim sk-of sk-mode sk-up sk-forms-on]]
             [nome.extensionpdf :refer [xp-catalog xp-duplex]]
-            [nome.sheetplan :refer [ip-check ip-plan-folded ip-page ip-x ip-y ip-rect ip-page-at-sig
+            [nome.sheetplan :refer [ip-check ip-plan-folded ip-plan-turned ip-page ip-x ip-y ip-px ip-py ip-rect ip-page-at-sig
                                     ip-sheeted ip-sheet-stride ip-boxes ip-box-stride ip-write-boxes
                                     ip-job-bleed ip-job-marks ip-marks-ops ip-cell ip-fold-clip ip-offset ip-boxes-on
-                                    ip-boxes-art ip-box-of ip-write-registration]]
+                                    ip-boxes-art ip-box-of ip-write-registration
+                                    ip-orient ip-turn-flag ip-any-sheeting]]
             [nome.impose :refer [im-slots im-cut im-page-x]]
             [nome.pagesize :refer [pz-used-bleed]]
             [nome.extension :refer [xn-duplex-flip]]
@@ -2980,9 +2981,9 @@
                   (do (pd-word out 32 47 88 89 90 32 110 117)
                       (pd-word out 108 108 32 0 0 0 0 0))
                   (do (pd-word out 32 47 88 89 90 32 0 0)
-                      (lk-number out (ip-x mapping (cells-at marks (+ at 2)) 0))
+                      (lk-number out (ip-px mapping (cells-at marks (+ at 2)) 0 (cells-at marks (+ at 3))))
                       (pw-space out)))
-                (lk-number out (ip-y mapping (cells-at marks (+ at 2)) (cells-at marks (+ at 3))))
+                (lk-number out (ip-py mapping (cells-at marks (+ at 2)) 0 (cells-at marks (+ at 3))))
                 (pd-word out 32 110 117 108 108 0 0 0)
                 (pw-array-close out)
                 (pw-space out)
@@ -3383,10 +3384,10 @@
                   (af-widget-dict out fields tstart mapped-rect structure-parent fpre (+ first-stream n) (pd-form-pdfa) (pd-form-face fonts))
                 (if (== (cells-at annots (+ at 1)) (lk-goto))
                   (let [^I32 target-page (+ (+ (+ first-stream n) an) (+ 1 (ip-page mapping tstart)))
-                        ^I32 target-top (ip-y mapping tstart tlen)]
+                        ^I32 target-top (ip-py mapping tstart 0 tlen)]
                     (if (== (cells-len mapping) 0)
                       (lk-tagged-annot-goto out mapped-rect target-page target-top structure-parent contents)
-                      (lk-tagged-annot-goto-at out mapped-rect target-page target-top structure-parent (ip-x mapping tstart 0) 1 contents)))
+                      (lk-tagged-annot-goto-at out mapped-rect target-page target-top structure-parent (ip-px mapping tstart 0 tlen) 1 contents)))
                   (lk-tagged-annot out mapped-rect (cells-at annots (+ at 1)) ztmp structure-parent contents))))
               (pw-close out)
               (set r (+ r 1)))))
@@ -3606,11 +3607,23 @@
        ^I32 flip (xn-duplex-flip (xp-duplex preferences))
        ^Cells mapping (new-cells) ^Cells sheets (new-cells)
        ^Cells pageobjects (new-cells) ^Cells physical (new-cells) ^Cells pi (new-cells)
+       ^Cells placed (new-cells) ^Cells turns (new-cells)
        ^:mut ^I32 logical 0]
   (comment "P6.6: the sheet's one bleed and band (`ip-job-bleed`, `ip-job-marks`):")
   (comment "a cell or a block grows by both, and the marks are the sheet's.")
   (comment "And a folded job's gatherings and creep (`nome.pdfjob`).")
-  (ip-plan-folded sizes mode up flip jbleed jmarks (jb-signature-of job) (jb-creep-of job)
+  (comment "D1438: a turned page (css-page-3 7.1.2) is placed turned: its cell")
+  (comment "and marks are its size as placed (`placed`), its Form its own.")
+  (while (< logical n)
+   (let [^I32 o (ip-orient psheet logical) ^I32 pw0 (cells-at sizes (* logical 2))
+         ^I32 ph0 (cells-at sizes (+ (* logical 2) 1))]
+    (cells-push turns o)
+    (if (== (ip-turn-flag o) 0)
+     (do (cells-push placed pw0) (cells-push placed ph0))
+     (do (cells-push placed ph0) (cells-push placed pw0)))
+    (set logical (+ logical 1))))
+  (set logical 0)
+  (ip-plan-turned placed turns mode up flip jbleed jmarks (jb-signature-of job) (jb-creep-of job)
                   (jb-sheet-of job 0) (jb-sheet-of job 1) mapping sheets)
   (while (< logical n)
    (do (let [^I32 page-object (pd-logical-form streams index sizes logical (pz-used-bleed jbleed jmarks) fonts alphas xobjects
@@ -3627,20 +3640,25 @@
                   ^I32 tx (cells-at mapping (+ (* page 4) 2))
                   ^I32 ty (cells-at mapping (+ (* page 4) 3))]
              (pd-word physical 113 32 0 0 0 0 0 0)
-             (ip-fold-clip physical mode up slot (ip-cell sizes n 0) (ip-cell sizes n 1) jbleed jmarks
-                           (ip-offset sizes n mode up jbleed jmarks (jb-sheet-of job 0) 0)
-                           (ip-offset sizes n mode up jbleed jmarks (jb-sheet-of job 1) 1))
-             (pw-int physical sign) (pd-word physical 32 48 32 48 32 0 0 0)
-             (pw-int physical sign) (pw-space physical)
+             (ip-fold-clip physical mode up slot (ip-cell placed n 0) (ip-cell placed n 1) jbleed jmarks
+                           (ip-offset placed n mode up jbleed jmarks (jb-sheet-of job 0) 0)
+                           (ip-offset placed n mode up jbleed jmarks (jb-sheet-of job 1) 1))
+             (if (or (== sign 1) (== sign -1))
+              (do (pw-int physical sign) (pd-word physical 32 48 32 48 32 0 0 0)
+                  (pw-int physical sign) (pw-space physical))
+              (do (comment "D1438: a quarter turn, `0 1 -1 0` or `0 -1 1 0`.")
+                  (pd-word physical 48 32 0 0 0 0 0 0)
+                  (pw-int physical (quot sign 2)) (pw-space physical)
+                  (pw-int physical (- 0 (quot sign 2))) (pd-word physical 32 48 32 0 0 0 0 0)))
              (pw-lu physical tx) (pw-space physical) (pw-lu physical ty)
              (pd-word physical 32 99 109 32 0 0 0 0)
              (pd-image-name physical page)
              (pd-word physical 32 68 111 32 81 10 0 0))))
           (set slot (+ slot 1))))
-     (if (or (> (cells-len psheet) 0) (or (> (jb-sheet-of job 0) 0) (> (jb-pdfx job) 0)))
-      (let [^I32 cw (ip-cell sizes n 0) ^I32 ch (ip-cell sizes n 1)
-            ^I32 ox (ip-offset sizes n mode up jbleed jmarks (jb-sheet-of job 0) 0)
-            ^I32 oy (ip-offset sizes n mode up jbleed jmarks (jb-sheet-of job 1) 1)
+     (if (or (== (ip-any-sheeting psheet) 1) (or (> (jb-sheet-of job 0) 0) (> (jb-pdfx job) 0)))
+      (let [^I32 cw (ip-cell placed n 0) ^I32 ch (ip-cell placed n 1)
+            ^I32 ox (ip-offset placed n mode up jbleed jmarks (jb-sheet-of job 0) 0)
+            ^I32 oy (ip-offset placed n mode up jbleed jmarks (jb-sheet-of job 1) 1)
             ^:mut ^I32 chosen 0]
        (comment "The cell is the largest page, as `ip-plan-folded` made it.")
        (if (> (jb-sheet-of job 0) 0) (set chosen 1))
@@ -3816,22 +3834,30 @@
       (comment "BAND (`ip-sheet-open`), so its links and destinations move with")
       (comment "it -- the n-up mapping's shape, a sheet side a page -- and it")
       (comment "writes its BleedBox and TrimBox. No sheeted page, no mapping.")
-      (let [^Cells mapping (new-cells) ^Cells pboxes (new-cells) ^:mut ^I32 any 0 ^:mut ^I32 lp 0]
+      (comment "D1438: AND A TURNED PAGE (css-page-3 7.1.2) is shown turned:")
+      (comment "its row's flags carry `/Rotate` (`ip-turn-flag`).")
+      (let [^Cells mapping (new-cells) ^Cells pboxes (new-cells) ^:mut ^I32 any 0 ^:mut ^I32 turned 0
+            ^:mut ^I32 lp 0]
         (while (< lp (pd-pages index))
-          (do (if (== (ip-sheeted psheet lp) 1)
-                (let [^I32 at (* lp (ip-sheet-stride))
-                      ^I32 spw (cells-at psheet at) ^I32 sph (cells-at psheet (+ at 1))
-                      ^I32 sbl (cells-at psheet (+ at 2)) ^I32 smk (cells-at psheet (+ at 3))
-                      ^I32 inset (im-page-x (im-cut) 1 0 spw sbl smk)]
-                  (set any 1)
-                  (cells-push mapping lp) (cells-push mapping 1)
-                  (cells-push mapping inset) (cells-push mapping inset)
-                  (ip-boxes pboxes (im-cut) 1 spw sph sbl smk))
-                (do (cells-push mapping lp) (cells-push mapping 1)
-                    (cells-push mapping 0) (cells-push mapping 0)
-                    (let [^:mut ^I32 z 0] (while (< z (ip-box-stride)) (do (cells-push pboxes 0) (set z (+ z 1)))))))
+          (do (let [^I32 row (cells-len pboxes) ^I32 turn (ip-turn-flag (ip-orient psheet lp))]
+                (if (== (ip-sheeted psheet lp) 1)
+                  (let [^I32 at (* lp (ip-sheet-stride))
+                        ^I32 spw (cells-at psheet at) ^I32 sph (cells-at psheet (+ at 1))
+                        ^I32 sbl (cells-at psheet (+ at 2)) ^I32 smk (cells-at psheet (+ at 3))
+                        ^I32 inset (im-page-x (im-cut) 1 0 spw sbl smk)]
+                    (set any 1)
+                    (cells-push mapping lp) (cells-push mapping 1)
+                    (cells-push mapping inset) (cells-push mapping inset)
+                    (ip-boxes pboxes (im-cut) 1 spw sph sbl smk))
+                  (do (cells-push mapping lp) (cells-push mapping 1)
+                      (cells-push mapping 0) (cells-push mapping 0)
+                      (let [^:mut ^I32 z 0] (while (< z (ip-box-stride)) (do (cells-push pboxes 0) (set z (+ z 1)))))))
+                (if (> turn 0)
+                  (do (set turned 1)
+                      (cells-set pboxes row (+ (cells-at pboxes row) turn)))))
               (set lp (+ lp 1))))
-        (if (== any 0) (do (cells-drop mapping 0) (cells-drop pboxes 0)))
+        (if (== any 0) (cells-drop mapping 0))
+        (if (and (== any 0) (== turned 0)) (cells-drop pboxes 0))
         (return (pd-pages-of streams index sizes fonts states xobjects buf out
                              xref flate zout ztmp zst zhead zprev zbest ztoks
                              patterns pobjs forms ffirst annots abytes marks

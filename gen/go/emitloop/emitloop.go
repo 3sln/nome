@@ -258,12 +258,13 @@ func EpTablePaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, 
 	var vw int32 = cssvalues.VpWidth(vp, cvw)
 	var vh int32 = cssvalues.VpHeight(vp, cvh)
 	EpTaggedPaintInputs(boxes, kids, nodes, t, rows, sizes, lens, imgs, bgx, bgl, placed, texts, steps, colours, borders, radii, images, lattice, index, root, vw, vh, attrs, text, tags, faces, fdesc, fspan, assets)
-	if tablepaint.TpPaintInputs(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, placed, frags, imgs, root, vw, vh, steps, colours, borders, tags, lattice) > 0 {
+	var clipped *port.Cells = port.NewCells()
+	if tablepaint.TpPaintInputs(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, placed, frags, imgs, root, vw, vh, steps, colours, borders, tags, lattice, clipped) > 0 {
 		EpOutlineSteps(radii, steps)
 		dlbuild.DbIndex(steps, placed, texts, index)
 	}
 	dlbuild.DbResolvedEdges(frags, colours)
-	overflowpaint.OvBuild(boxes, kids, nodes, t, rows, placed, images)
+	overflowpaint.OvBuild(boxes, kids, nodes, t, rows, placed, images, clipped)
 	transformpaint.HpBuild(boxes, nodes, t, rows, sizes, lens, placed, frags, root, vw, vh, images)
 	htmlmask.HmBuild(boxes, nodes, attrs, text, t, rows, lens, placed, frags, radii, lattice, vw, vh, images)
 	htmlclip.HcBuild(boxes, nodes, attrs, text, t, rows, sizes, lens, placed, frags, radii, root, vw, vh, images)
@@ -1165,6 +1166,7 @@ func EpPagesColour(steps *port.Cells, colours *port.Cells, borders *port.Cells, 
 			port.CellsPush(psheet, bh)
 			port.CellsPush(psheet, sbleed)
 			port.CellsPush(psheet, smarks)
+			port.CellsPush(psheet, pagectx.PcxPageSheet(geo, pg, 2))
 		}
 		if (wrap == 1) && (sheetplan.IpSheeted(psheet, pg) == 1) {
 			var pre *port.Cells = port.NewCells()

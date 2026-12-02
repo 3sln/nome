@@ -1,0 +1,30 @@
+    D1438 table: a collapsed column takes no room and its cells are not drawn
+      want "#ffff00 0..12800,0..3200 #ff0000 0..6400,0..3200 #0000ff 6400..12800,0..3200"
+      got  "#ffff00 0..19200,0..3200 #ff0000 0..6400,0..3200 #00ff00 6400..12800,0..3200 #0000ff 12800..19200,0..3200"
+    D1438 table: a collapsed column's border-spacing leaves with it
+      want "#ffff00 0..14720,0..4480 #ff0000 640..7040,640..3840 #0000ff 7680..14080,640..3840"
+      got  "#ffff00 0..21760,0..4480 #ff0000 640..7040,640..3840 #00ff00 7680..14080,640..3840 #0000ff 14720..21120,640..3840"
+    D1438 table: a cell spanning a collapsed column shrinks and clips its content
+      want "#ffff00 0..12800,0..6400 #ff0000 0..6400,0..3200 #0000ff 6400..12800,0..3200 #00ffff 0..12800,3200..6400 clip 0..12800"
+      got  "#ffff00 0..19200,0..6400 #ff0000 0..6400,0..3200 #00ff00 6400..12800,0..3200 #0000ff 12800..19200,0..3200 #00ffff 0..19200,3200..6400"
+    D1438 table: a collapsed column group collapses its columns, a visible column in it too
+      want "#ffff00 0..6400,0..3200 #0000ff 0..6400,0..3200 | #ffff00 0..12800,0..3200 #00ff00 0..6400,0..3200 #0000ff 6400..12800,0..3200"
+      got  "#ffff00 0..19200,0..3200 #ff0000 0..6400,0..3200 #00ff00 6400..12800,0..3200 #0000ff 12800..19200,0..3200 | #ffff00 0..19200,0..3200 #ff0000 0..6400,0..3200 #00ff00 6400..12800,0..3200 #0000ff 12800..19200,0..3200"
+    D1438 table: a fixed table's width loses the collapsed column
+      want "#ffff00 0..12800,0..3200 #ff0000 0..6400,0..3200 #0000ff 6400..12800,0..3200"
+      got  "#ffff00 0..19200,0..3200 #ff0000 0..6400,0..3200 #00ff00 6400..12800,0..3200 #0000ff 12800..19200,0..3200"
+    D1438 table: a collapsed column of a vertical table takes no room down the page
+      want "#ffff00 35200..38400,0..12800 #ff0000 35200..38400,0..6400 #0000ff 35200..38400,6400..12800"
+      got  "#ffff00 35200..38400,0..19200 #ff0000 35200..38400,0..6400 #00ff00 35200..38400,6400..12800 #0000ff 35200..38400,12800..19200"
+    D1438 orient: one-up pages carry /Rotate 270 and 90, the media box unturned
+      want "1 1 5"
+      got  "0 0 5"
+    D1438 orient: beside `size`, and an invalid value is upright
+      want "1 1 0"
+      got  "0 1 0"
+    D1438 orient: two-up places turned Forms in a cell of the placed size
+      want "3 0 0 1 -1 0 60 0 | 1 0 0 1 75 15 | 0 -1 1 0 0 75 | 1 0 0 1 75 15 | 1 0 0 1 0 15"
+      got  "0 0 1 0 0 1 0 0 | 1 0 0 1 75 0 | 1 0 0 1 0 0 | 1 0 0 1 75 0 | 1 0 0 1 0 0"
+  engine: 0 of 9 (0.0%)
+exit status 1
+rc=1

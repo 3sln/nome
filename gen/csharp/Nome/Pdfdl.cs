@@ -3535,10 +3535,10 @@ public static class Pdfdl {
                 PdWord(@out, 108, 108, 32, 0, 0, 0, 0, 0);
             } else {
                 PdWord(@out, 32, 47, 88, 89, 90, 32, 0, 0);
-                Link.LkNumber(@out, Sheetplan.IpX(mapping, nome.Port.CellsAt(marks, at + 2), 0));
+                Link.LkNumber(@out, Sheetplan.IpPx(mapping, nome.Port.CellsAt(marks, at + 2), 0, nome.Port.CellsAt(marks, at + 3)));
                 Pdfwrite.PwSpace(@out);
             }
-            Link.LkNumber(@out, Sheetplan.IpY(mapping, nome.Port.CellsAt(marks, at + 2), nome.Port.CellsAt(marks, at + 3)));
+            Link.LkNumber(@out, Sheetplan.IpPy(mapping, nome.Port.CellsAt(marks, at + 2), 0, nome.Port.CellsAt(marks, at + 3)));
             PdWord(@out, 32, 110, 117, 108, 108, 0, 0, 0);
             Pdfwrite.PwArrayClose(@out);
             Pdfwrite.PwSpace(@out);
@@ -4041,11 +4041,11 @@ public static class Pdfdl {
                 Acroform.AfWidgetDict(@out, fields, tstart, mappedRect, structureParent, fpre, firstStream + n, PdFormPdfa(), PdFormFace(fonts));
             } else if (nome.Port.CellsAt(annots, at + 1) == Link.LkGoto()) {
                 int targetPage = ((firstStream + n) + an) + (1 + Sheetplan.IpPage(mapping, tstart));
-                int targetTop = Sheetplan.IpY(mapping, tstart, tlen);
+                int targetTop = Sheetplan.IpPy(mapping, tstart, 0, tlen);
                 if (nome.Port.CellsLen(mapping) == 0) {
                     Link.LkTaggedAnnotGoto(@out, mappedRect, targetPage, targetTop, structureParent, contents);
                 } else {
-                    Link.LkTaggedAnnotGotoAt(@out, mappedRect, targetPage, targetTop, structureParent, Sheetplan.IpX(mapping, tstart, 0), 1, contents);
+                    Link.LkTaggedAnnotGotoAt(@out, mappedRect, targetPage, targetTop, structureParent, Sheetplan.IpPx(mapping, tstart, 0, tlen), 1, contents);
                 }
             } else {
                 Link.LkTaggedAnnot(@out, mappedRect, nome.Port.CellsAt(annots, at + 1), ztmp, structureParent, contents);
@@ -4320,11 +4320,30 @@ public static class Pdfdl {
         nome.Port.Cells pageobjects = nome.Port.NewCells();
         nome.Port.Cells physical = nome.Port.NewCells();
         nome.Port.Cells pi = nome.Port.NewCells();
+        nome.Port.Cells placed = nome.Port.NewCells();
+        nome.Port.Cells turns = nome.Port.NewCells();
         int logical = 0;
         // P6.6: the sheet's one bleed and band (`ip-job-bleed`, `ip-job-marks`):
         // a cell or a block grows by both, and the marks are the sheet's.
         // And a folded job's gatherings and creep (`nome.pdfjob`).
-        Sheetplan.IpPlanFolded(sizes, mode, up, flip, jbleed, jmarks, Pdfjob.JbSignatureOf(job), Pdfjob.JbCreepOf(job), Pdfjob.JbSheetOf(job, 0), Pdfjob.JbSheetOf(job, 1), mapping, sheets);
+        // D1438: a turned page (css-page-3 7.1.2) is placed turned: its cell
+        // and marks are its size as placed (`placed`), its Form its own.
+        while (logical < n) {
+            int o = Sheetplan.IpOrient(psheet, logical);
+            int pw0 = nome.Port.CellsAt(sizes, logical * 2);
+            int ph0 = nome.Port.CellsAt(sizes, (logical * 2) + 1);
+            nome.Port.CellsPush(turns, o);
+            if (Sheetplan.IpTurnFlag(o) == 0) {
+                nome.Port.CellsPush(placed, pw0);
+                nome.Port.CellsPush(placed, ph0);
+            } else {
+                nome.Port.CellsPush(placed, ph0);
+                nome.Port.CellsPush(placed, pw0);
+            }
+            logical += 1;
+        }
+        logical = 0;
+        Sheetplan.IpPlanTurned(placed, turns, mode, up, flip, jbleed, jmarks, Pdfjob.JbSignatureOf(job), Pdfjob.JbCreepOf(job), Pdfjob.JbSheetOf(job, 0), Pdfjob.JbSheetOf(job, 1), mapping, sheets);
         while (logical < n) {
             int pageObject = PdLogicalForm(streams, index, sizes, logical, Pagesize.PzUsedBleed(jbleed, jmarks), fonts, alphas, xobjects, patterns, pobjs, forms, ffirst, flate, buf, @out, xref, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
             nome.Port.CellsPush(pageobjects, logical);
@@ -4343,11 +4362,20 @@ public static class Pdfdl {
                     int tx = nome.Port.CellsAt(mapping, (page * 4) + 2);
                     int ty = nome.Port.CellsAt(mapping, (page * 4) + 3);
                     PdWord(physical, 113, 32, 0, 0, 0, 0, 0, 0);
-                    Sheetplan.IpFoldClip(physical, mode, up, slot, Sheetplan.IpCell(sizes, n, 0), Sheetplan.IpCell(sizes, n, 1), jbleed, jmarks, Sheetplan.IpOffset(sizes, n, mode, up, jbleed, jmarks, Pdfjob.JbSheetOf(job, 0), 0), Sheetplan.IpOffset(sizes, n, mode, up, jbleed, jmarks, Pdfjob.JbSheetOf(job, 1), 1));
-                    Pdfwrite.PwInt(physical, sign);
-                    PdWord(physical, 32, 48, 32, 48, 32, 0, 0, 0);
-                    Pdfwrite.PwInt(physical, sign);
-                    Pdfwrite.PwSpace(physical);
+                    Sheetplan.IpFoldClip(physical, mode, up, slot, Sheetplan.IpCell(placed, n, 0), Sheetplan.IpCell(placed, n, 1), jbleed, jmarks, Sheetplan.IpOffset(placed, n, mode, up, jbleed, jmarks, Pdfjob.JbSheetOf(job, 0), 0), Sheetplan.IpOffset(placed, n, mode, up, jbleed, jmarks, Pdfjob.JbSheetOf(job, 1), 1));
+                    if ((sign == 1) || (sign == -1)) {
+                        Pdfwrite.PwInt(physical, sign);
+                        PdWord(physical, 32, 48, 32, 48, 32, 0, 0, 0);
+                        Pdfwrite.PwInt(physical, sign);
+                        Pdfwrite.PwSpace(physical);
+                    } else {
+                        // D1438: a quarter turn, `0 1 -1 0` or `0 -1 1 0`.
+                        PdWord(physical, 48, 32, 0, 0, 0, 0, 0, 0);
+                        Pdfwrite.PwInt(physical, sign / 2);
+                        Pdfwrite.PwSpace(physical);
+                        Pdfwrite.PwInt(physical, 0 - (sign / 2));
+                        PdWord(physical, 32, 48, 32, 0, 0, 0, 0, 0);
+                    }
                     Pdfwrite.PwLu(physical, tx);
                     Pdfwrite.PwSpace(physical);
                     Pdfwrite.PwLu(physical, ty);
@@ -4357,11 +4385,11 @@ public static class Pdfdl {
                 }
                 slot += 1;
             }
-            if ((nome.Port.CellsLen(psheet) > 0) || ((Pdfjob.JbSheetOf(job, 0) > 0) || (Pdfjob.JbPdfx(job) > 0))) {
-                int cw = Sheetplan.IpCell(sizes, n, 0);
-                int ch = Sheetplan.IpCell(sizes, n, 1);
-                int ox = Sheetplan.IpOffset(sizes, n, mode, up, jbleed, jmarks, Pdfjob.JbSheetOf(job, 0), 0);
-                int oy = Sheetplan.IpOffset(sizes, n, mode, up, jbleed, jmarks, Pdfjob.JbSheetOf(job, 1), 1);
+            if ((Sheetplan.IpAnySheeting(psheet) == 1) || ((Pdfjob.JbSheetOf(job, 0) > 0) || (Pdfjob.JbPdfx(job) > 0))) {
+                int cw = Sheetplan.IpCell(placed, n, 0);
+                int ch = Sheetplan.IpCell(placed, n, 1);
+                int ox = Sheetplan.IpOffset(placed, n, mode, up, jbleed, jmarks, Pdfjob.JbSheetOf(job, 0), 0);
+                int oy = Sheetplan.IpOffset(placed, n, mode, up, jbleed, jmarks, Pdfjob.JbSheetOf(job, 1), 1);
                 int chosen = 0;
                 // The cell is the largest page, as `ip-plan-folded` made it.
                 if (Pdfjob.JbSheetOf(job, 0) > 0) {
@@ -4612,11 +4640,16 @@ public static class Pdfdl {
         // BAND (`ip-sheet-open`), so its links and destinations move with
         // it -- the n-up mapping's shape, a sheet side a page -- and it
         // writes its BleedBox and TrimBox. No sheeted page, no mapping.
+        // D1438: AND A TURNED PAGE (css-page-3 7.1.2) is shown turned:
+        // its row's flags carry `/Rotate` (`ip-turn-flag`).
         nome.Port.Cells mapping = nome.Port.NewCells();
         nome.Port.Cells pboxes = nome.Port.NewCells();
         int any = 0;
+        int turned = 0;
         int lp = 0;
         while (lp < PdPages(index)) {
+            int row = nome.Port.CellsLen(pboxes);
+            int turn = Sheetplan.IpTurnFlag(Sheetplan.IpOrient(psheet, lp));
             if (Sheetplan.IpSheeted(psheet, lp) == 1) {
                 int at = lp * Sheetplan.IpSheetStride();
                 int spw = nome.Port.CellsAt(psheet, at);
@@ -4641,10 +4674,16 @@ public static class Pdfdl {
                     z += 1;
                 }
             }
+            if (turn > 0) {
+                turned = 1;
+                nome.Port.CellsSet(pboxes, row, nome.Port.CellsAt(pboxes, row) + turn);
+            }
             lp += 1;
         }
         if (any == 0) {
             nome.Port.CellsDrop(mapping, 0);
+        }
+        if ((any == 0) && (turned == 0)) {
             nome.Port.CellsDrop(pboxes, 0);
         }
         return PdPagesOf(streams, index, sizes, fonts, states, xobjects, buf, @out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes, tags, metadata, meta, preferences, mapping, fields, job, pboxes, 0);

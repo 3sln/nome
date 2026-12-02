@@ -114,8 +114,9 @@
     (while (< r n)
       (let [^:mut ^I32 pg r ^I32 at (* r stride)]
         (if (>= page 0) (set pg (cells-at rows (+ at page))))
-        (if (and (>= pg 0) (< (* pg 2) (cells-len psheet)))
-          (let [^I32 b (pz-used-bleed (cells-at psheet (+ (* pg 2) 1)) (cells-at psheet (* pg 2)))]
+        (if (and (>= pg 0) (< (* pg (pcx-page-sheet-stride)) (cells-len psheet)))
+          (let [^I32 b (pz-used-bleed (cells-at psheet (+ (* pg (pcx-page-sheet-stride)) 1))
+                                      (cells-at psheet (* pg (pcx-page-sheet-stride))))]
             (cells-set rows (+ at rect) (- (cells-at rows (+ at rect)) b))
             (cells-set rows (+ at (+ rect 1)) (- (cells-at rows (+ at (+ rect 1))) b))
             (cells-set rows (+ at (+ rect 2)) (+ (cells-at rows (+ at (+ rect 2))) (* 2 b)))

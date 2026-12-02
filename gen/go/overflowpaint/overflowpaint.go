@@ -16,6 +16,7 @@ import (
 	"nome/stacking"
 	"nome/tags"
 	"nome/usedtext"
+	"nome/wm"
 )
 
 func OvMagic() int32 {
@@ -209,7 +210,34 @@ func OvClampBits(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cell
 	return 0
 }
 
-func OvBuild(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, placed *port.Cells, images *port.Cells) int32 {
+func ovCollapseClip(boxes *port.Cells, t []byte, rows *port.Cells, clipped *port.Cells, box int32, flags int32) int32 {
+	clippedV := clipped.V
+	// D1438 (css-tables-3 5.4.1): a cell spanning a collapsed column
+	// (`clipped`, `tp-paint-inputs`) clips its content to its box along
+	// the table's inline axis -- x, or y in a vertical table.
+	var i int32 = 0
+	var n int32 = int32(len(clippedV))
+	for i < n {
+		if clippedV[i] == box {
+			var el int32 = boxtree.BxAt(boxes, box, boxtree.BfEl())
+			var axis int32 = 1
+			if el >= 0 {
+				if wm.WmVertical(usedtext.UtWritingMode(t, rows, el)) == 1 {
+					axis = 2
+				}
+			}
+			if ((flags / axis) % 2) == 0 {
+				return flags + axis
+			}
+			return flags
+		}
+		i += 1
+	}
+	return flags
+}
+
+func OvBuild(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, placed *port.Cells, images *port.Cells, clipped *port.Cells) int32 {
+	clippedV := clipped.V
 	var n int32 = boxtree.BxCount(boxes)
 	var transforms int32 = htmltransform.HtAny(t, rows)
 	var clips int32 = usedtext.UtAnyClip(t, rows)
@@ -220,6 +248,9 @@ func OvBuild(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte, r
 	var later int32 = stacking.SkAny(t, rows)
 	if usedtext.UtSparseCount(rows, usedtext.UsContinue()) != 0 {
 		clamps = 1
+	}
+	if int32(len(clippedV)) > 0 {
+		enabled = 1
 	}
 	for b < n {
 		if (ovBoxFlags(boxes, nodes, t, rows, b, later) > 0) || (((transforms == 1) || (clips == 1)) || (masks == 1)) {
@@ -247,6 +278,9 @@ func OvBuild(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte, r
 		var pos int32 = -1
 		if clamps == 1 {
 			flags += OvClampBits(boxes, nodes, t, rows, b)
+		}
+		if int32(len(clippedV)) > 0 {
+			flags = ovCollapseClip(boxes, t, rows, clipped, b, flags)
 		}
 		if el >= 0 {
 			if dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement() {

@@ -44,7 +44,7 @@
             [nome.tabledata :refer [td-model-stride td-slot td-at td-base
                                     td-head td-foot td-grid td-row td-col td-rs td-cs td-group
                                     td-align td-collapse td-sx td-sy td-nrows td-ncols
-                                    td-rows td-cols]]
+                                    td-rows td-cols td-vcollapse td-visible-span]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set cells-fill cells-append]]
             [nome.lu :refer [lu-add lu-sub lu-mul lu-clamp lu-none lu-scale lu-max lu-one]]
@@ -9144,8 +9144,18 @@
                                    (bm-at model cell (bm-grid-w))))
                       (bl-table-shift frags links f delta))
                     (cells-set frags (+ (* f (fr-stride)) (ff-block-size)) full)
-                    (bl-buffer kidbuf f (- (bm-at model cell (bm-grid-x)) tsx) 0)
-                    (set ncell (+ ncell 1))))))
+                    (comment "D1438: A CELL IN COLLAPSED COLUMNS ONLY is not drawn")
+                    (comment "(css-tables-3 5.4): it sized its row and is not")
+                    (comment "placed. One spanning a collapsed column is as wide")
+                    (comment "as its visible ones (`tl-place-cell`), its content")
+                    (comment "laid out across all of them and clipped at paint.")
+                    (if (> (td-at model box (td-vcollapse)) 0)
+                      (if (< (bm-ortho-mode model cell) 0)
+                        (cells-set frags (+ (* f (fr-stride)) (ff-inline-size))
+                                   (bm-at model cell (bm-grid-w)))))
+                    (if (!= (td-visible-span model cell) 0)
+                      (do (bl-buffer kidbuf f (- (bm-at model cell (bm-grid-x)) tsx) 0)
+                          (set ncell (+ ncell 1))))))))
               (set ci (+ ci 1))))
           (let [^I32 span (bl-flush links kidbuf mark frags facts rb roww)
                 ^I32 rf (bl-fragment model facts frags rb roww rheight mode span ncell

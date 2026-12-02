@@ -1,0 +1,12 @@
+M1 a collapsed column takes its spacing with it no longer: RED -- rc=1; D1438 table: a collapsed column's border-spacing leaves with it
+M2 a cell in collapsed columns only is drawn: RED -- rc=1; D1438 table: a collapsed column takes no room and its cells are not drawn | D1438 table: a collapsed column's border-spacing leaves with it | D1438 table: a cell spanning a collapsed column shrinks and clips its content
+M3 a visible column in a collapsed group is a visible track: RED -- rc=1; D1438 table: a collapsed column group collapses its columns, a visible column in it too
+M4 a spanning cell's content is not clipped: RED -- rc=1; D1438 table: a cell spanning a collapsed column shrinks and clips its content
+M5 a spanning cell keeps its full width: RED -- rc=1; D1438 table: a cell spanning a collapsed column shrinks and clips its content
+M6 the boxes after a collapsed column do not move up: RED -- rc=1; D1438 table: a collapsed column takes no room and its cells are not drawn | D1438 table: a collapsed column's border-spacing leaves with it | D1438 table: a cell spanning a collapsed column shrinks and clips its content
+M7 rotate-left and rotate-right are swapped one-up: RED -- rc=1; D1438 orient: one-up pages carry /Rotate 270 and 90, the media box unturned
+M8 a left-turned page is not moved by its placed width: RED -- rc=1; D1438 orient: two-up places turned Forms in a cell of the placed size
+M9 page-orientation falls in the dead bucket: RED -- rc=1; D1438 orient: one-up pages carry /Rotate 270 and 90, the media box unturned | D1438 orient: beside `size`, and an invalid value is upright | D1438 orient: two-up places turned Forms in a cell of the placed size
+M10 the quarter-turn matrix is written the wrong way round: RED -- rc=1; D1438 orient: two-up places turned Forms in a cell of the placed size
+M11 the cell is the unturned page's: RED -- rc=1; D1438 orient: two-up places turned Forms in a cell of the placed size
+M12 an invalid orientation word is taken as rotate-right: RED -- rc=1; D1438 orient: beside `size`, and an invalid value is upright

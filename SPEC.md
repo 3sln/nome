@@ -1719,8 +1719,27 @@ This stage owns:
   honour `empty-cells`. An authored table height is a minimum; surplus is
   shared equally between rows with start-side integer remainders (D1129;
   §17.5.3 leaves its distribution unspecified). A collapsed row is removed
-  (D1394); a collapsed column is not yet. `docs/research/tables.md` records
-  bounds and comparisons.
+  (D1394). `docs/research/tables.md` records bounds and comparisons.
+
+  **A collapsed column (D1438; css-tables-3 3.11 and 5.4, CSS 2.1 17.5.5).**
+  A column is not a visible track when its `<col>` or the `<colgroup>` it is
+  in is `visibility: collapse` -- a `visible` column in a collapsed group
+  included (3.11 asks the track and its group). The columns are sized with
+  every track visible ("the suppression ... does not otherwise affect the
+  layout of the table"; rows and their heights too); then each collapsed
+  column and one horizontal `border-spacing` leave the table's width (3.11
+  counts spacing by visible tracks), the boxes after it move up, a cell
+  spanning only collapsed columns is not drawn (it still sized its row), and a
+  cell spanning a collapsed column and a visible one is as wide as its
+  visible columns and their spacing, its content laid out as wide as all of
+  them and clipped to its box along the table's inline axis (5.4.1; the
+  clip is the padding box, the overflow clip nome has, where 5.4.1 names the
+  border box -- content never reaches the border). A collapsed column's own
+  box is zero wide, so its background is not drawn. Where css-tables-3 is
+  silent nome keeps CSS 2.1: a table whose `width` is a length still loses
+  the collapsed columns (the width is recomputed without them, as for an
+  automatic one), and in the collapsing border model a collapsed column's two
+  grid lines coincide, the edges resolved as though it were visible.
 
   **A table in a vertical writing mode (D1434)** is laid out in its own mode
   (css-tables-3 lays out the grid in the table's writing mode). The grid's
@@ -2151,6 +2170,21 @@ a medium `currentcolor` border.
   one refuses `imposition-sheet-too-small` rather than taking §7.4's scaling
   or cropping, because a press sheet that cannot hold the job is a job
   error. One-up pages ignore `sheet-size` (left: SPEC/ROADMAP P6.6).
+
+  **`page-orientation` turns the page on its sheet (D1438, css-page-3
+  7.1.2).** The descriptor cascades per page context like `marks` and
+  `bleed` and changes nothing in layout: the page is "displayed rotated a
+  quarter turn" after it is laid out. One-up, that is the page object's
+  `/Rotate` (ISO 32000-1 Table 30, degrees clockwise when shown):
+  `rotate-left` 270 and `rotate-right` 90, the `MediaBox` (and a sheeted
+  page's boxes) unturned -- the viewer turns the whole sheet, marks
+  included. Under n-up and folding the page's Form is placed turned (`0 1 -1
+  0` for `rotate-left`, `0 -1 1 0` for `rotate-right`, composed with a
+  verso's or a turned row's half turn), and its cell, alignment and marks
+  take its size as placed: the cell is the largest page as placed, so a job
+  mixing turned and upright pages of one size has square cells. Links and
+  destinations follow the turn. An invalid value is `upright`. PNG and SVG
+  pages are the page box, unturned.
 
 Output is the **box model IR**: a fragment tree of absolutely positioned,
 absolutely sized boxes, with resolved colours, resolved fonts, resolved glyph

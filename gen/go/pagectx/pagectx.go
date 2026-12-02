@@ -356,6 +356,145 @@ func pcxWordByte(which int32, k int32) int32 {
 		}
 		return 101
 	}
+	// D1438: css-page-3 7.1.2's descriptor and its three values.
+	if which == 17 {
+		if k == 0 {
+			return 112
+		}
+		if k == 1 {
+			return 97
+		}
+		if k == 2 {
+			return 103
+		}
+		if k == 3 {
+			return 101
+		}
+		if k == 4 {
+			return 45
+		}
+		if k == 5 {
+			return 111
+		}
+		if k == 6 {
+			return 114
+		}
+		if k == 7 {
+			return 105
+		}
+		if k == 8 {
+			return 101
+		}
+		if k == 9 {
+			return 110
+		}
+		if k == 10 {
+			return 116
+		}
+		if k == 11 {
+			return 97
+		}
+		if k == 12 {
+			return 116
+		}
+		if k == 13 {
+			return 105
+		}
+		if k == 14 {
+			return 111
+		}
+		return 110
+	}
+	if which == 18 {
+		if k == 0 {
+			return 117
+		}
+		if k == 1 {
+			return 112
+		}
+		if k == 2 {
+			return 114
+		}
+		if k == 3 {
+			return 105
+		}
+		if k == 4 {
+			return 103
+		}
+		if k == 5 {
+			return 104
+		}
+		return 116
+	}
+	if which == 19 {
+		if k == 0 {
+			return 114
+		}
+		if k == 1 {
+			return 111
+		}
+		if k == 2 {
+			return 116
+		}
+		if k == 3 {
+			return 97
+		}
+		if k == 4 {
+			return 116
+		}
+		if k == 5 {
+			return 101
+		}
+		if k == 6 {
+			return 45
+		}
+		if k == 7 {
+			return 108
+		}
+		if k == 8 {
+			return 101
+		}
+		if k == 9 {
+			return 102
+		}
+		return 116
+	}
+	if which == 20 {
+		if k == 0 {
+			return 114
+		}
+		if k == 1 {
+			return 111
+		}
+		if k == 2 {
+			return 116
+		}
+		if k == 3 {
+			return 97
+		}
+		if k == 4 {
+			return 116
+		}
+		if k == 5 {
+			return 101
+		}
+		if k == 6 {
+			return 45
+		}
+		if k == 7 {
+			return 114
+		}
+		if k == 8 {
+			return 105
+		}
+		if k == 9 {
+			return 103
+		}
+		if k == 10 {
+			return 104
+		}
+		return 116
+	}
 	if which == 10 {
 		if k == 0 {
 			return 115
@@ -381,6 +520,18 @@ func pcxWordByte(which int32, k int32) int32 {
 }
 
 func pcxWordSize(which int32) int32 {
+	if which == 17 {
+		return 16
+	}
+	if which == 18 {
+		return 7
+	}
+	if which == 19 {
+		return 11
+	}
+	if which == 20 {
+		return 12
+	}
 	if which == 12 {
 		return 5
 	}
@@ -1025,6 +1176,46 @@ func PcxBleedProp() int32 {
 	return -4
 }
 
+func PcxOrientProp() int32 {
+	return -5
+}
+
+func PcxOrientValue(b []byte, toks *port.Cells, from int32, to int32) int32 {
+	toksV := toks.V
+	// `upright | rotate-left | rotate-right` as `nome.pagesize`'s
+	// `pz-upright`/`pz-rotate-left`/`pz-rotate-right`, or -1 when the
+	// value is not exactly one of the three words.
+	var i int32 = from
+	var got int32 = -1
+	for i < to {
+		var k int32 = toksV[i]
+		if k == csstokens.CtIdent() {
+			var at int32 = toksV[i+1]
+			var end int32 = toksV[i+1] + toksV[i+2]
+			if got >= 0 {
+				return -1
+			}
+			got = -2
+			if PcxWordIs(b, at, end, 18) == 1 {
+				got = pagesize.PzUpright()
+			}
+			if PcxWordIs(b, at, end, 19) == 1 {
+				got = pagesize.PzRotateLeft()
+			}
+			if PcxWordIs(b, at, end, 20) == 1 {
+				got = pagesize.PzRotateRight()
+			}
+			if got < 0 {
+				return -1
+			}
+		} else if (k != csstokens.CtWhitespace()) && (k != csstokens.CtComment()) {
+			return -1
+		}
+		i += 3
+	}
+	return got
+}
+
 func PcxMarksValue(b []byte, toks *port.Cells, from int32, to int32) int32 {
 	toksV := toks.V
 	// §7.2's `none | [ crop || cross ]` as `nome.pagesize`'s two bits
@@ -1098,6 +1289,9 @@ func PcxOnlySize(cand *port.Cells, decls *port.Cells, b []byte, toks *port.Cells
 				if PcxWordIs(b, at, end, 13) == 1 {
 					code = PcxBleedProp()
 				}
+				if PcxWordIs(b, at, end, 17) == 1 {
+					code = PcxOrientProp()
+				}
 				candV[(i*cascade.CandStride())+cascade.CfProp()] = code
 				moved += 1
 			}
@@ -1136,7 +1330,7 @@ func PcxPageSheetMarker() int32 {
 }
 
 func PcxPageSheetStride() int32 {
-	return 2
+	return 3
 }
 
 func PcxPageCountMarker() int32 {

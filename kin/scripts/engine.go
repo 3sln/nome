@@ -20947,6 +20947,151 @@ func main() {
         "#ff0000 0..6400,0..3200 | #ff0000 0..6400,0..3200 | #ff0000 0..6400,0..12800 | #ff0000 0..6400,0..6400")
     }
 
+    // D1438: COLLAPSED TABLE COLUMNS (css-tables-3 3.11 and 5.4; CSS 2.1
+    // 17.5.5). A column whose `<col>` or `<colgroup>` is `visibility:
+    // collapse` is not a visible track: the columns are sized with it (the
+    // suppression "does not otherwise affect the layout of the table"), then
+    // it and one `border-spacing` leave the table, its cells are not drawn,
+    // a cell spanning it is as wide as its visible columns and its content
+    // is clipped to it. Cells are 100px (6400 LU) by 50px (3200) and fills
+    // print as #rrggbb x0..x1,y0..y1, clips as `clip x0..x1` (an inline-axis
+    // clip leaves the block axis open). At HEAD the collapsed column kept
+    // its width and its cells were drawn.
+    if filter == "" || strings.Contains("D1438 table", filter) {
+      cfont, err := os.ReadFile(filepath.Join(os.Args[1], "..", "fonts", "NotoSansCJKjpVertical.otf"))
+      if err != nil { panic(err) }
+      ccfg := nomeapi.NewConfig()
+      ccfg.BaseURL = "https://collapse.test/"
+      ccfg.Resolver("https", func(string) resources.Outcome { return resources.Outcome{Kind: resources.Found, Bytes: cfont} })
+      ceng := nomeapi.New(ccfg)
+      cdoc := func(mode, css, body string) string {
+        return `<style>@font-face{font-family:V;src:url(v.otf)}html{writing-mode:` + mode + `}body{margin:0;font:20px/20px V}td{padding:0;inline-size:100px;block-size:50px}` + css + `</style><body>` + body
+      }
+      cfills := func(html string, m nomeapi.Medium) string {
+        d := ceng.Expand(html)
+        d.Resolve(ceng)
+        pr := ceng.Project(d, m)
+        tape := port.NewCells()
+        pr.DisplayList(ceng, d, 0, tape)
+        var out []string
+        box := func(first int32) (int64, int64, int64, int64) {
+          var x0, y0, x1, y1 int64 = 1 << 40, 1 << 40, -(1 << 40), -(1 << 40)
+          for k := int32(0); k < port.CellsAt(tape, first+1); k++ {
+            x, y := int64(port.CellsAt(tape, first+2+2*k)), int64(port.CellsAt(tape, first+3+2*k))
+            x0, y0, x1, y1 = min(x0, x), min(y0, y), max(x1, x), max(y1, y)
+          }
+          return x0, x1, y0, y1
+        }
+        for at := int32(0); at < port.CellsLen(tape); at = displaylist.DlNext(tape, at) {
+          op := displaylist.DlOp(tape, at)
+          if op == displaylist.DlClipPush() {
+            x0, x1, y0, y1 := box(displaylist.DlClipPathAt(tape, at))
+            if y1-y0 > 1<<26 {
+              out = append(out, fmt.Sprintf("clip %d..%d", x0, x1))
+            } else if x1-x0 > 1<<26 {
+              out = append(out, fmt.Sprintf("clip ,%d..%d", y0, y1))
+            } else {
+              out = append(out, fmt.Sprintf("clip %d..%d,%d..%d", x0, x1, y0, y1))
+            }
+            continue
+          }
+          if op != displaylist.DlFill() { continue }
+          x0, x1, y0, y1 := box(displaylist.DlFillPathAt(tape, at))
+          colour := int64(displaylist.DlFillColour(tape, at))
+          if colour < 0 { colour += 1 << 24 }
+          out = append(out, fmt.Sprintf("#%06x %d..%d,%d..%d", colour, x0, x1, y0, y1))
+        }
+        return strings.Join(out, " ")
+      }
+      hpage := nomeapi.Medium{Inline: 600 * 64, FirstRoom: 4000 * 64, NextRoom: 4000 * 64}
+      rgb := `<tr><td style="background:#f00"><td style="background:#0f0"><td style="background:#00f">`
+      // THE COLUMN TAKES NO INLINE SPACE AND ITS CELL IS NOT DRAWN: the
+      // yellow table is two columns wide (12800), red then blue.
+      check("D1438 table: a collapsed column takes no room and its cells are not drawn",
+        cfills(cdoc("horizontal-tb", `table{border-spacing:0;background:#ff0}`, `<table><col><col style="visibility:collapse"><col>`+rgb+`</table>`), hpage),
+        "#ffff00 0..12800,0..3200 #ff0000 0..6400,0..3200 #0000ff 6400..12800,0..3200")
+      // AND ITS SPACING GOES WITH IT (3.11: the spacing counts visible
+      // columns): 10px (640) three times, not four, around two cells --
+      // 640 + 6400 + 640 + 6400 + 640 = 14720 across.
+      check("D1438 table: a collapsed column's border-spacing leaves with it",
+        cfills(cdoc("horizontal-tb", `table{border-spacing:10px;background:#ff0}`, `<table><col><col style="visibility:collapse"><col>`+rgb+`</table>`), hpage),
+        "#ffff00 0..14720,0..4480 #ff0000 640..7040,640..3840 #0000ff 7680..14080,640..3840")
+      // A CELL SPANNING IT IS AS WIDE AS ITS VISIBLE COLUMNS (0..12800) and
+      // its content is clipped there (5.4.1): its glyph is drawn inside a
+      // clip of its padding box's inline extent.
+      check("D1438 table: a cell spanning a collapsed column shrinks and clips its content",
+        cfills(cdoc("horizontal-tb", `table{border-spacing:0;background:#ff0}`, `<table><col><col style="visibility:collapse"><col>`+rgb+`<tr><td colspan=3 style="background:#0ff">&#x3042;</table>`), hpage),
+        "#ffff00 0..12800,0..6400 #ff0000 0..6400,0..3200 #0000ff 6400..12800,0..3200 #00ffff 0..12800,3200..6400 clip 0..12800")
+      // A COLLAPSED GROUP COLLAPSES EVERY COLUMN IN IT, and a `visible`
+      // column inside one is still not a visible track (3.11's definition
+      // asks the track and its group).
+      check("D1438 table: a collapsed column group collapses its columns, a visible column in it too",
+        cfills(cdoc("horizontal-tb", `table{border-spacing:0;background:#ff0}`, `<table><colgroup style="visibility:collapse"><col><col></colgroup><col>`+rgb+`</table>`), hpage)+" | "+
+          cfills(cdoc("horizontal-tb", `table{border-spacing:0;background:#ff0}`, `<table><colgroup style="visibility:collapse"><col style="visibility:visible"></colgroup><col><col>`+rgb+`</table>`), hpage),
+        "#ffff00 0..6400,0..3200 #0000ff 0..6400,0..3200 | #ffff00 0..12800,0..3200 #00ff00 0..6400,0..3200 #0000ff 6400..12800,0..3200")
+      // A FIXED-LAYOUT TABLE 300px wide is 200px once a column collapses:
+      // the columns are 100px each before it does.
+      check("D1438 table: a fixed table's width loses the collapsed column",
+        cfills(cdoc("horizontal-tb", `table{table-layout:fixed;width:300px;border-spacing:0;background:#ff0}`, `<table><col><col style="visibility:collapse"><col>`+rgb+`</table>`), hpage),
+        "#ffff00 0..12800,0..3200 #ff0000 0..6400,0..3200 #0000ff 6400..12800,0..3200")
+      // IN A VERTICAL TABLE the column is a band down the page: the 50px
+      // (3200) row at the right edge, red at the top and blue below it.
+      check("D1438 table: a collapsed column of a vertical table takes no room down the page",
+        cfills(cdoc("vertical-rl", `table{border-spacing:0;background:#ff0}`, `<table><col><col style="visibility:collapse"><col>`+rgb+`</table>`),
+          nomeapi.Medium{Inline: 4000 * 64, FirstRoom: 600 * 64, NextRoom: 600 * 64, Mode: wm.WmVerticalRl(), Dir: wm.WmLtr()}),
+        "#ffff00 35200..38400,0..12800 #ff0000 35200..38400,0..6400 #0000ff 35200..38400,6400..12800")
+    }
+
+    // D1438 (P6.6): `page-orientation` (css-page-3 7.1.2) turns a page "in the
+    // output medium" after layout. One-up that is the page's `/Rotate`
+    // (ISO 32000-1 Table 30, degrees clockwise when shown): `rotate-left`, a
+    // quarter turn counter-clockwise, is 270 and `rotate-right` 90; the
+    // MediaBox stays the page box. On an n-up sheet the page's Form is placed
+    // turned: `0 1 -1 0` (left) or `0 -1 1 0` (right), in a cell as large as
+    // the largest page AS PLACED. Five 100px by 80px (75pt by 60pt) pages, the
+    // first `rotate-left` and the third (page `r`) `rotate-right`. Two-up: the
+    // cell is 75pt square, so a sheet is 150 by 75; page 1 turned left sits at
+    // the cell's left, 60pt wide, its Form moved right by that width (60 0);
+    // page 2, upright, at (75, 75 - 60 = 15); page 3 turned right is moved up
+    // by its placed height (0 75). At HEAD the descriptor was dropped: no
+    // `/Rotate`, every page placed upright in a 75 by 60 cell.
+    if filter == "" || strings.Contains("D1438 orient", filter) {
+        var src strings.Builder
+        src.WriteString(`<!doctype html><html lang=en><head><title>Turns</title><style>@page{size:100px 80px;margin:0}@page:first{page-orientation:rotate-left}@page r{page-orientation:rotate-right}body{margin:0;font:12px sans-serif}section{height:60px}section+section{break-before:page}.r{page:r}</style></head><body>`)
+        for i := 0; i < 5; i++ {
+            cls := ""
+            if i == 2 { cls = ` class=r` }
+            fmt.Fprintf(&src, `<section%s><a href="https://example.org/t%d">link</a></section>`, cls, i)
+        }
+        src.WriteString(`</body></html>`)
+        omedium := nomeapi.Medium{Inline: 6400, FirstRoom: 5120, NextRoom: 5120}
+        ocfg := func(mode, up string) *nomeapi.Engine {
+            return nomeapi.New(nomeapi.NewConfig().Setting("extensions", "off").Setting("conformance", "none").Setting("pdf-ua", "no").Setting("imposition", mode).Setting("n-up", up).Setting("duplex", "simplex"))
+        }
+        one := ocfg("cut", "1").Render(src.String(), omedium)
+        check("D1438 orient: one-up pages carry /Rotate 270 and 90, the media box unturned",
+            fmt.Sprint(bytes.Count(one, []byte("/Rotate 270")), bytes.Count(one, []byte("/Rotate 90")), bytes.Count(one, []byte("/MediaBox [0 0 75 60]"))),
+            "1 1 5")
+        // `size` and `page-orientation` in one rule: the orientation is not a
+        // size (its own bucket), and an invalid value is `upright`.
+        both := ocfg("cut", "1").Render(`<style>@page{size:100px 80px;margin:0;page-orientation:rotate-right}</style><p>x`, omedium)
+        bad := ocfg("cut", "1").Render(`<style>@page{size:100px 80px;margin:0;page-orientation:sideways}</style><p>x`, omedium)
+        check("D1438 orient: beside `size`, and an invalid value is upright",
+            fmt.Sprint(bytes.Count(both, []byte("/Rotate 90")), bytes.Count(both, []byte("/MediaBox [0 0 75 60]")), bytes.Count(bad, []byte("/Rotate"))),
+            "1 1 0")
+        cms := func(pdf []byte) string {
+            var got []string
+            for _, m := range regexp.MustCompile(`(-?[\d.]+ -?[\d.]+ -?[\d.]+ -?[\d.]+ -?[\d.]+ -?[\d.]+) cm\s*/[A-Za-z0-9]+ Do`).FindAllSubmatch(inflated(pdf), -1) {
+                got = append(got, string(m[1]))
+            }
+            return strings.Join(got, " | ")
+        }
+        two := ocfg("cut", "2").Render(src.String(), omedium)
+        check("D1438 orient: two-up places turned Forms in a cell of the placed size",
+            fmt.Sprint(bytes.Count(two, []byte("/MediaBox [0 0 150 75]")), bytes.Count(two, []byte("/Rotate")))+" "+cms(two),
+            "3 0 0 1 -1 0 60 0 | 1 0 0 1 75 15 | 0 -1 1 0 0 75 | 1 0 0 1 75 15 | 1 0 0 1 0 15")
+    }
+
     // B14 CJK spacing (css-text-4 8.4 text-autospace, 8.5 text-spacing-trim)
     // and line breaking (css-text-3 5.1/5.2). NotoSansCJKjpVertical.otf at
     // 125px is 8 LU a font unit, so an ideograph or a fullwidth mark is 8000

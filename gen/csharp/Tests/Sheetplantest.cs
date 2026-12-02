@@ -187,10 +187,18 @@ public static class Sheetplantest {
         nome.Port.CellsPush(psheet, 200);
         nome.Port.CellsPush(psheet, Pagesize.PzBleedAuto());
         nome.Port.CellsPush(psheet, 0);
+        nome.Port.CellsPush(psheet, Pagesize.PzUpright());
         nome.Port.CellsPush(psheet, 100);
         nome.Port.CellsPush(psheet, 200);
         nome.Port.CellsPush(psheet, Pagesize.PzBleedAuto());
         nome.Port.CellsPush(psheet, 1);
+        nome.Port.CellsPush(psheet, Pagesize.PzRotateRight());
+        nome.Port.AssertEq(Sheetplan.IpOrient(psheet, 1), Pagesize.PzRotateRight(), "D1438: the fifth cell is the page's orientation");
+        nome.Port.AssertEq(Sheetplan.IpOrient(psheet, 2), Pagesize.PzUpright(), "and upright past the rows");
+        nome.Port.AssertEq(Sheetplan.IpAnySheeting(psheet), 1, "a crop mark is sheeting");
+        nome.Port.AssertEq(Sheetplan.IpTurnFlag(Pagesize.PzRotateLeft()), 16, "rotate-left writes /Rotate 270");
+        nome.Port.AssertEq(Sheetplan.IpTurnFlag(Pagesize.PzRotateRight()), 32, "rotate-right writes /Rotate 90");
+        nome.Port.AssertEq(Sheetplan.IpTurnFlag(Pagesize.PzUpright()), 0, "upright writes none");
         nome.Port.AssertEq(Sheetplan.IpSheeted(psheet, 0), 0, "none and auto: the page as it was");
         nome.Port.AssertEq(Sheetplan.IpSheeted(psheet, 1), 1, "crop: a sheet");
         nome.Port.AssertEq(Sheetplan.IpSheeted(psheet, 2), 0, "past the rows: none");
@@ -281,5 +289,36 @@ public static class Sheetplantest {
         nome.Port.CellsPush(c, 101);
         nome.Port.AssertEq(Pdfjob.JbSheetDim(c, 13, 12, 0), 287607, "A0 landscape is 1189 mm across");
         nome.Port.AssertEq(Pdfjob.JbSheetDim(c, 13, 12, 1), Pdfjob.JbSheetDim(c, 13, 2, 0), "and its portrait width down");
+    }
+    [Xunit.Fact]
+    public static void TestTurnedPagesOnATwoUpSheet() {
+        nome.Port.Cells sizes = nome.Port.NewCells();
+        nome.Port.Cells turns = nome.Port.NewCells();
+        nome.Port.Cells mapping = nome.Port.NewCells();
+        nome.Port.Cells sheets = nome.Port.NewCells();
+        nome.Port.CellsPush(sizes, 200);
+        nome.Port.CellsPush(sizes, 100);
+        nome.Port.CellsPush(turns, Pagesize.PzRotateLeft());
+        nome.Port.CellsPush(sizes, 100);
+        nome.Port.CellsPush(sizes, 200);
+        nome.Port.CellsPush(turns, Pagesize.PzUpright());
+        nome.Port.CellsPush(sizes, 200);
+        nome.Port.CellsPush(sizes, 100);
+        nome.Port.CellsPush(turns, Pagesize.PzRotateRight());
+        nome.Port.AssertEq(Sheetplan.IpPlanTurned(sizes, turns, Impose.ImCut(), 2, Impose.ImFlipLong(), 0, 0, 0, 0, 0, 0, mapping, sheets), 2, "two sides");
+        nome.Port.AssertEq(nome.Port.CellsAt(sheets, 0), 400, "two 200-wide cells");
+        nome.Port.AssertEq(nome.Port.CellsAt(sheets, 1), 200, "a 200-high cell");
+        nome.Port.AssertEq(nome.Port.CellsAt(mapping, 1), 2, "rotate-left: a quarter turn counter-clockwise");
+        nome.Port.AssertEq(nome.Port.CellsAt(mapping, 2), 200, "moved right by its placed width");
+        nome.Port.AssertEq(nome.Port.CellsAt(mapping, 3), 100, "and aligned at the cell's top");
+        nome.Port.AssertEq(Sheetplan.IpPx(mapping, 0, 10, 20), 180, "x' = -y + 200");
+        nome.Port.AssertEq(Sheetplan.IpPy(mapping, 0, 10, 20), 110, "y' = x + 100");
+        nome.Port.AssertEq(nome.Port.CellsAt(mapping, 5), 1, "upright stays a sign");
+        nome.Port.AssertEq(Sheetplan.IpPx(mapping, 1, 10, 20), 210, "and translates");
+        nome.Port.AssertEq(nome.Port.CellsAt(mapping, 9), -2, "rotate-right: clockwise");
+        nome.Port.AssertEq(nome.Port.CellsAt(mapping, 10), 0, "at the cell's left");
+        nome.Port.AssertEq(nome.Port.CellsAt(mapping, 11), 200, "moved up by its placed height");
+        nome.Port.AssertEq(Sheetplan.IpPx(mapping, 2, 10, 20), 20, "x' = y");
+        nome.Port.AssertEq(Sheetplan.IpPy(mapping, 2, 10, 20), 190, "y' = -x + 200");
     }
 }

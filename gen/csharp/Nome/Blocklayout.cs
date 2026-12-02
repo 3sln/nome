@@ -9009,8 +9009,20 @@ public static class Blocklayout {
                             BlTableShift(frags, links, f, delta);
                         }
                         nome.Port.CellsSet(frags, (f * Fragment.FrStride()) + Fragment.FfBlockSize(), full);
-                        BlBuffer(kidbuf, f, BmAt(model, cell, BmGridX()) - tsx, 0);
-                        ncell += 1;
+                        // D1438: A CELL IN COLLAPSED COLUMNS ONLY is not drawn
+                        // (css-tables-3 5.4): it sized its row and is not
+                        // placed. One spanning a collapsed column is as wide
+                        // as its visible ones (`tl-place-cell`), its content
+                        // laid out across all of them and clipped at paint.
+                        if (Tabledata.TdAt(model, box, Tabledata.TdVcollapse()) > 0) {
+                            if (BmOrthoMode(model, cell) < 0) {
+                                nome.Port.CellsSet(frags, (f * Fragment.FrStride()) + Fragment.FfInlineSize(), BmAt(model, cell, BmGridW()));
+                            }
+                        }
+                        if (Tabledata.TdVisibleSpan(model, cell) != 0) {
+                            BlBuffer(kidbuf, f, BmAt(model, cell, BmGridX()) - tsx, 0);
+                            ncell += 1;
+                        }
                     }
                     ci += 1;
                 }

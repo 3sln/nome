@@ -206,12 +206,13 @@ public static class Emitloop {
         int vw = Cssvalues.VpWidth(vp, cvw);
         int vh = Cssvalues.VpHeight(vp, cvh);
         EpTaggedPaintInputs(boxes, kids, nodes, t, rows, sizes, lens, imgs, bgx, bgl, placed, texts, steps, colours, borders, radii, images, lattice, index, root, vw, vh, attrs, text, tags, faces, fdesc, fspan, assets);
-        if (Tablepaint.TpPaintInputs(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, placed, frags, imgs, root, vw, vh, steps, colours, borders, tags, lattice) > 0) {
+        nome.Port.Cells clipped = nome.Port.NewCells();
+        if (Tablepaint.TpPaintInputs(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, placed, frags, imgs, root, vw, vh, steps, colours, borders, tags, lattice, clipped) > 0) {
             EpOutlineSteps(radii, steps);
             Dlbuild.DbIndex(steps, placed, texts, index);
         }
         Dlbuild.DbResolvedEdges(frags, colours);
-        Overflowpaint.OvBuild(boxes, kids, nodes, t, rows, placed, images);
+        Overflowpaint.OvBuild(boxes, kids, nodes, t, rows, placed, images, clipped);
         Transformpaint.HpBuild(boxes, nodes, t, rows, sizes, lens, placed, frags, root, vw, vh, images);
         Htmlmask.HmBuild(boxes, nodes, attrs, text, t, rows, lens, placed, frags, radii, lattice, vw, vh, images);
         Htmlclip.HcBuild(boxes, nodes, attrs, text, t, rows, sizes, lens, placed, frags, radii, root, vw, vh, images);
@@ -1064,6 +1065,7 @@ public static class Emitloop {
                 nome.Port.CellsPush(psheet, bh);
                 nome.Port.CellsPush(psheet, sbleed);
                 nome.Port.CellsPush(psheet, smarks);
+                nome.Port.CellsPush(psheet, Pagectx.PcxPageSheet(geo, pg, 2));
             }
             if ((wrap == 1) && (Sheetplan.IpSheeted(psheet, pg) == 1)) {
                 nome.Port.Cells pre = nome.Port.NewCells();

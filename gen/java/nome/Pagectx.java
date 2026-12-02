@@ -340,6 +340,145 @@ public final class Pagectx {
             }
             return 101;
         }
+        // D1438: css-page-3 7.1.2's descriptor and its three values.
+        if (which == 17) {
+            if (k == 0) {
+                return 112;
+            }
+            if (k == 1) {
+                return 97;
+            }
+            if (k == 2) {
+                return 103;
+            }
+            if (k == 3) {
+                return 101;
+            }
+            if (k == 4) {
+                return 45;
+            }
+            if (k == 5) {
+                return 111;
+            }
+            if (k == 6) {
+                return 114;
+            }
+            if (k == 7) {
+                return 105;
+            }
+            if (k == 8) {
+                return 101;
+            }
+            if (k == 9) {
+                return 110;
+            }
+            if (k == 10) {
+                return 116;
+            }
+            if (k == 11) {
+                return 97;
+            }
+            if (k == 12) {
+                return 116;
+            }
+            if (k == 13) {
+                return 105;
+            }
+            if (k == 14) {
+                return 111;
+            }
+            return 110;
+        }
+        if (which == 18) {
+            if (k == 0) {
+                return 117;
+            }
+            if (k == 1) {
+                return 112;
+            }
+            if (k == 2) {
+                return 114;
+            }
+            if (k == 3) {
+                return 105;
+            }
+            if (k == 4) {
+                return 103;
+            }
+            if (k == 5) {
+                return 104;
+            }
+            return 116;
+        }
+        if (which == 19) {
+            if (k == 0) {
+                return 114;
+            }
+            if (k == 1) {
+                return 111;
+            }
+            if (k == 2) {
+                return 116;
+            }
+            if (k == 3) {
+                return 97;
+            }
+            if (k == 4) {
+                return 116;
+            }
+            if (k == 5) {
+                return 101;
+            }
+            if (k == 6) {
+                return 45;
+            }
+            if (k == 7) {
+                return 108;
+            }
+            if (k == 8) {
+                return 101;
+            }
+            if (k == 9) {
+                return 102;
+            }
+            return 116;
+        }
+        if (which == 20) {
+            if (k == 0) {
+                return 114;
+            }
+            if (k == 1) {
+                return 111;
+            }
+            if (k == 2) {
+                return 116;
+            }
+            if (k == 3) {
+                return 97;
+            }
+            if (k == 4) {
+                return 116;
+            }
+            if (k == 5) {
+                return 101;
+            }
+            if (k == 6) {
+                return 45;
+            }
+            if (k == 7) {
+                return 114;
+            }
+            if (k == 8) {
+                return 105;
+            }
+            if (k == 9) {
+                return 103;
+            }
+            if (k == 10) {
+                return 104;
+            }
+            return 116;
+        }
         if (which == 10) {
             if (k == 0) {
                 return 115;
@@ -364,6 +503,18 @@ public final class Pagectx {
         return 111;
     }
     public static int pcxWordSize(int which) {
+        if (which == 17) {
+            return 16;
+        }
+        if (which == 18) {
+            return 7;
+        }
+        if (which == 19) {
+            return 11;
+        }
+        if (which == 20) {
+            return 12;
+        }
         if (which == 12) {
             return 5;
         }
@@ -970,6 +1121,43 @@ public final class Pagectx {
     public static int pcxBleedProp() {
         return -4;
     }
+    public static int pcxOrientProp() {
+        return -5;
+    }
+    public static int pcxOrientValue(byte[] b, nome.Port.Cells toks, int from, int to) {
+        // `upright | rotate-left | rotate-right` as `nome.pagesize`'s
+        // `pz-upright`/`pz-rotate-left`/`pz-rotate-right`, or -1 when the
+        // value is not exactly one of the three words.
+        int i = from;
+        int got = -1;
+        while (i < to) {
+            int k = nome.Port.cellsAt(toks, i);
+            if (k == Csstokens.ctIdent()) {
+                int at = nome.Port.cellsAt(toks, i + 1);
+                int end = nome.Port.cellsAt(toks, i + 1) + nome.Port.cellsAt(toks, i + 2);
+                if (got >= 0) {
+                    return -1;
+                }
+                got = -2;
+                if (pcxWordIs(b, at, end, 18) == 1) {
+                    got = Pagesize.pzUpright();
+                }
+                if (pcxWordIs(b, at, end, 19) == 1) {
+                    got = Pagesize.pzRotateLeft();
+                }
+                if (pcxWordIs(b, at, end, 20) == 1) {
+                    got = Pagesize.pzRotateRight();
+                }
+                if (got < 0) {
+                    return -1;
+                }
+            } else if ((k != Csstokens.ctWhitespace()) && (k != Csstokens.ctComment())) {
+                return -1;
+            }
+            i += 3;
+        }
+        return got;
+    }
     public static int pcxMarksValue(byte[] b, nome.Port.Cells toks, int from, int to) {
         // §7.2's `none | [ crop || cross ]` as `nome.pagesize`'s two bits
         // (`pz-marks-*`), or -1 when the value is not in the grammar: an
@@ -1039,6 +1227,9 @@ public final class Pagectx {
                     if (pcxWordIs(b, at, end, 13) == 1) {
                         code = pcxBleedProp();
                     }
+                    if (pcxWordIs(b, at, end, 17) == 1) {
+                        code = pcxOrientProp();
+                    }
                     nome.Port.cellsSet(cand, (i * Cascade.candStride()) + Cascade.cfProp(), code);
                     moved += 1;
                 }
@@ -1069,7 +1260,7 @@ public final class Pagectx {
         return -1147;
     }
     public static int pcxPageSheetStride() {
-        return 2;
+        return 3;
     }
     public static int pcxPageCountMarker() {
         return -1148;

@@ -59,8 +59,8 @@ pub(crate) fn pj_bleed_rects(mut rows: &mut crate::port::Cells, psheet: &mut cra
         if page >= 0 {
             pg = crate::port::cells_at(rows, at + page);
         }
-        if (pg >= 0) && ((pg * 2) < crate::port::cells_len(psheet)) {
-            let b: i32 = pz_used_bleed(crate::port::cells_at(psheet, (pg * 2) + 1), crate::port::cells_at(psheet, pg * 2));
+        if (pg >= 0) && ((pg * pcx_page_sheet_stride()) < crate::port::cells_len(psheet)) {
+            let b: i32 = pz_used_bleed(crate::port::cells_at(psheet, (pg * pcx_page_sheet_stride()) + 1), crate::port::cells_at(psheet, pg * pcx_page_sheet_stride()));
             crate::port::cells_set(rows, at + rect, crate::port::cells_at(rows, at + rect) - b);
             crate::port::cells_set(rows, at + (rect + 1), crate::port::cells_at(rows, at + (rect + 1)) - b);
             crate::port::cells_set(rows, at + (rect + 2), crate::port::cells_at(rows, at + (rect + 2)) + (2 * b));

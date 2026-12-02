@@ -11,7 +11,8 @@
            [nome.tableedges :refer [te-build-objects te-grid-index te-object-list te-mode]]
            [nome.tabledata :refer [td-at td-base td-grid td-row td-col td-rs td-cs
                                    td-group td-collapse td-sx td-sy td-fixed td-nrows td-ncols
-                                   td-rows td-cols td-want td-pct td-wrapper td-edges td-nedges]]
+                                   td-rows td-cols td-want td-pct td-wrapper td-edges td-nedges
+                                   td-vcollapse td-col-visible]]
            [nome.tableborder :refer [bc-half-start bc-half-end]]
            [nome.tableauto :refer [ta-browser ta-auto]]
            [nome.tablefix :refer [tf-layout]]
@@ -195,17 +196,27 @@
               (set q (+ q 1)))))
         (set r (+ r 1)))))
   (return 0))
-(defn ^I32 tl-place-cell [^Cells result ^I32 cell ^I32 sx ^:mut ^Cells model]
+(defn ^I32 tl-place-cell [^Cells result ^I32 cell ^I32 sx ^:mut ^Cells model ^I32 grid]
+  (comment "D1438: a collapsed column (css-tables-3 3.11) is not a visible")
+  (comment "track: the box starts after the VISIBLE columns before it and their")
+  (comment "spacing and is as wide as the visible columns it spans and the")
+  (comment "spacing between them -- nought when it spans none. Its content")
+  (comment "box is still laid out as wide as all of them (CSS 2.1 17.5.5: the")
+  (comment "suppression does not otherwise affect the layout), and clipped.")
   (let [^I32 col (td-at model cell (td-col))
         ^I32 span (td-at model cell (td-cs)) ^:mut ^I32 j 0
-        ^:mut ^I32 x sx ^:mut ^I32 w (* sx (- span 1))]
+        ^:mut ^I32 x sx ^:mut ^I32 full (* sx (- span 1)) ^:mut ^I32 w 0 ^:mut ^I32 shown 0]
     (while (< j (+ col span))
-      (do (if (< j col)
-            (set x (+ x (+ (cells-at result j) sx)))
-            (set w (+ w (cells-at result j))))
+      (do (let [^I32 seen (td-col-visible model grid j)]
+            (if (< j col)
+              (if (== seen 1) (set x (+ x (+ (cells-at result j) sx))))
+              (do (set full (+ full (cells-at result j)))
+                  (if (== seen 1)
+                    (do (set w (+ w (cells-at result j))) (set shown (+ shown 1)))))))
           (set j (+ j 1))))
-    (let [^:mut ^I32 content (- w (+ (bm-at model cell (bm-edges-inline-start))
-                                    (bm-at model cell (bm-edges-inline-end))))]
+    (if (> shown 0) (set w (+ w (* sx (- shown 1)))))
+    (let [^:mut ^I32 content (- full (+ (bm-at model cell (bm-edges-inline-start))
+                                       (bm-at model cell (bm-edges-inline-end))))]
       (if (< content 0) (set content 0))
       (comment "D1359: NOT AN ORTHOGONAL CELL's, whose inline size is its own")
       (comment "axis -- the table's block axis -- and 7.3.2's (`rd-ortho-widths`).")
@@ -214,6 +225,18 @@
     (tl-set model cell (bm-inline-pct) (sz-auto))
     (tl-set model cell (bm-grid-x) x) (tl-set model cell (bm-grid-w) w))
   (return 0))
+(defn ^I32 tl-collapsed-width [^Cells model ^I32 grid ^Cells result ^I32 sx ^I32 used]
+  (comment "D1438: the table's width without its collapsed columns, each")
+  (comment "with the one `border-spacing` it brought (3.11 counts spacing by")
+  (comment "visible tracks). The columns keep the widths the solver gave")
+  (comment "them with every track visible.")
+  (let [^I32 n (td-at model grid (td-ncols)) ^:mut ^I32 c 0 ^:mut ^I32 w used]
+    (while (< c n)
+      (do (if (== (td-col-visible model grid c) 0)
+            (set w (- w (+ (cells-at result c) sx))))
+          (set c (+ c 1))))
+    (if (< w 0) (return 0))
+    (return w)))
 (defn ^I32 tl-place-widths [^Cells boxes ^Cells kids ^Cells result ^I32 grid
                              ^I32 used ^:mut ^Cells model]
   (let [^I32 nr (td-at model grid (td-nrows)) ^I32 rp (td-at model grid (td-rows))
@@ -225,7 +248,7 @@
           (tl-set model rb (bm-inline-size) used)
           (while (< q nn)
             (do (let [^I32 cell (bx-kid boxes kids rb q)]
-                  (tl-place-cell result cell sx model))
+                  (tl-place-cell result cell sx model grid))
                 (set q (+ q 1)))))
         (set r (+ r 1)))))
   (return 0))
@@ -303,6 +326,8 @@
       (let [^Cells pcts (new-cells) ^Cells kinds (new-cells)]
         (tl-auto-hints boxes objects model grid cols pcts kinds)
         (set used (ta-browser cols cells pcts kinds sx want capmin inner-room result))))
+    (if (> (td-at model grid (td-vcollapse)) 0)
+      (set used (tl-collapsed-width model grid result sx used)))
     (tl-set model grid (bm-inline-size) used)
     (tl-set model grid (bm-inline-pct) (sz-auto))
     (if (>= wrap 0)
@@ -317,7 +342,7 @@
               (if (== (td-at model b (td-grid)) grid)
                 (if (or (== (bx-at boxes b (bf-inner)) (it-table-column))
                         (== (bx-at boxes b (bf-inner)) (it-table-column-group)))
-                  (tl-place-cell result b sx model))))
+                  (tl-place-cell result b sx model grid))))
             (set object (+ object 1))))))
   (return 0))
 (defn ^I32 tl-settle-cells [^:mut ^Cells model ^Cells boxes ^Cells kids

@@ -9030,8 +9030,20 @@ pub(crate) fn bl_table(mut frags: &mut crate::port::Cells, mut links: &mut crate
                         bl_table_shift(frags, links, f, delta);
                     }
                     crate::port::cells_set(frags, (f * fr_stride()) + ff_block_size(), full);
-                    bl_buffer(kidbuf, f, bm_at(model, cell, bm_grid_x()) - tsx, 0);
-                    ncell += 1;
+                    // D1438: A CELL IN COLLAPSED COLUMNS ONLY is not drawn
+                    // (css-tables-3 5.4): it sized its row and is not
+                    // placed. One spanning a collapsed column is as wide
+                    // as its visible ones (`tl-place-cell`), its content
+                    // laid out across all of them and clipped at paint.
+                    if td_at(model, r#box, td_vcollapse()) > 0 {
+                        if bm_ortho_mode(model, cell) < 0 {
+                            crate::port::cells_set(frags, (f * fr_stride()) + ff_inline_size(), bm_at(model, cell, bm_grid_w()));
+                        }
+                    }
+                    if td_visible_span(model, cell) != 0 {
+                        bl_buffer(kidbuf, f, bm_at(model, cell, bm_grid_x()) - tsx, 0);
+                        ncell += 1;
+                    }
                 }
                 ci += 1;
             }

@@ -1,0 +1,35 @@
+{
+ "base": "7b265ed2 (main), four-host drivers",
+ "after": "D1438 tree rebased on it",
+ "cohorts": {
+  "0": {
+   "inputs": 448,
+   "identical": 448
+  },
+  "1": {
+   "inputs": 448,
+   "identical": 447
+  },
+  "2": {
+   "inputs": 448,
+   "identical": 447
+  },
+  "3": {
+   "inputs": 448,
+   "identical": 448
+  }
+ },
+ "changed": {
+  "test/wpt/css/css-tables/visibility-collapse-colspan-003-ref.html": {
+   "before": "8f13f9fdcc293e2c3d38840bc4192cc45f3a0aa5970200e7bd68e4fb87845ee7",
+   "after": "09d07b1a8f6f0ea960bda9fecf12d8ad2af6e450368071aaeb796ed7bb4234cd"
+  },
+  "test/wpt/css/css-tables/visibility-collapse-colspan-003.html": {
+   "before": "17eaa6425ece83f18a4fd914f1a0d5bd32e1f47970816a0fd15636d6e8762a55",
+   "after": "9fc608b00580bf4d2775d369e913999343bb67f50a226cc81ab5ce7fcfe052ad"
+  }
+ },
+ "inputs": 1792,
+ "identical": 1790,
+ "earlier_base": "7c4cc244: 1590 inputs, 1588 identical, the same two changes"
+}

@@ -269,21 +269,39 @@ public static class Tablelayout {
         }
         return 0;
     }
-    internal static int TlPlaceCell(nome.Port.Cells result, int cell, int sx, nome.Port.Cells model) {
+    internal static int TlPlaceCell(nome.Port.Cells result, int cell, int sx, nome.Port.Cells model, int grid) {
+        // D1438: a collapsed column (css-tables-3 3.11) is not a visible
+        // track: the box starts after the VISIBLE columns before it and their
+        // spacing and is as wide as the visible columns it spans and the
+        // spacing between them -- nought when it spans none. Its content
+        // box is still laid out as wide as all of them (CSS 2.1 17.5.5: the
+        // suppression does not otherwise affect the layout), and clipped.
         int col = Tabledata.TdAt(model, cell, Tabledata.TdCol());
         int span = Tabledata.TdAt(model, cell, Tabledata.TdCs());
         int j = 0;
         int x = sx;
-        int w = sx * (span - 1);
+        int full = sx * (span - 1);
+        int w = 0;
+        int shown = 0;
         while (j < (col + span)) {
+            int seen = Tabledata.TdColVisible(model, grid, j);
             if (j < col) {
-                x += nome.Port.CellsAt(result, j) + sx;
+                if (seen == 1) {
+                    x += nome.Port.CellsAt(result, j) + sx;
+                }
             } else {
-                w += nome.Port.CellsAt(result, j);
+                full += nome.Port.CellsAt(result, j);
+                if (seen == 1) {
+                    w += nome.Port.CellsAt(result, j);
+                    shown += 1;
+                }
             }
             j += 1;
         }
-        int content = w - (Blocklayout.BmAt(model, cell, Blocklayout.BmEdgesInlineStart()) + Blocklayout.BmAt(model, cell, Blocklayout.BmEdgesInlineEnd()));
+        if (shown > 0) {
+            w += sx * (shown - 1);
+        }
+        int content = full - (Blocklayout.BmAt(model, cell, Blocklayout.BmEdgesInlineStart()) + Blocklayout.BmAt(model, cell, Blocklayout.BmEdgesInlineEnd()));
         if (content < 0) {
             content = 0;
         }
@@ -297,6 +315,25 @@ public static class Tablelayout {
         TlSet(model, cell, Blocklayout.BmGridW(), w);
         return 0;
     }
+    internal static int TlCollapsedWidth(nome.Port.Cells model, int grid, nome.Port.Cells result, int sx, int used) {
+        // D1438: the table's width without its collapsed columns, each
+        // with the one `border-spacing` it brought (3.11 counts spacing by
+        // visible tracks). The columns keep the widths the solver gave
+        // them with every track visible.
+        int n = Tabledata.TdAt(model, grid, Tabledata.TdNcols());
+        int c = 0;
+        int w = used;
+        while (c < n) {
+            if (Tabledata.TdColVisible(model, grid, c) == 0) {
+                w -= nome.Port.CellsAt(result, c) + sx;
+            }
+            c += 1;
+        }
+        if (w < 0) {
+            return 0;
+        }
+        return w;
+    }
     internal static int TlPlaceWidths(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells result, int grid, int used, nome.Port.Cells model) {
         int nr = Tabledata.TdAt(model, grid, Tabledata.TdNrows());
         int rp = Tabledata.TdAt(model, grid, Tabledata.TdRows());
@@ -309,7 +346,7 @@ public static class Tablelayout {
             TlSet(model, rb, Blocklayout.BmInlineSize(), used);
             while (q < nn) {
                 int cell = Boxtree.BxKid(boxes, kids, rb, q);
-                TlPlaceCell(result, cell, sx, model);
+                TlPlaceCell(result, cell, sx, model, grid);
                 q += 1;
             }
             r += 1;
@@ -431,6 +468,9 @@ public static class Tablelayout {
             TlAutoHints(boxes, objects, model, grid, cols, pcts, kinds);
             used = Tableauto.TaBrowser(cols, cells, pcts, kinds, sx, want, capmin, innerRoom, result);
         }
+        if (Tabledata.TdAt(model, grid, Tabledata.TdVcollapse()) > 0) {
+            used = TlCollapsedWidth(model, grid, result, sx, used);
+        }
         TlSet(model, grid, Blocklayout.BmInlineSize(), used);
         TlSet(model, grid, Blocklayout.BmInlinePct(), Sizing.SzAuto());
         if (wrap >= 0) {
@@ -447,7 +487,7 @@ public static class Tablelayout {
             if (Tabledata.TdBase(model, b) >= 0) {
                 if (Tabledata.TdAt(model, b, Tabledata.TdGrid()) == grid) {
                     if ((Boxtree.BxAt(boxes, b, Boxtree.BfInner()) == Display.ItTableColumn()) || (Boxtree.BxAt(boxes, b, Boxtree.BfInner()) == Display.ItTableColumnGroup())) {
-                        TlPlaceCell(result, b, sx, model);
+                        TlPlaceCell(result, b, sx, model, grid);
                     }
                 }
             }

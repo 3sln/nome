@@ -109,15 +109,29 @@ func tgAddRow(boxes *port.Cells, b int32, grid int32, group int32, model *port.C
 	return 0
 }
 
-func tgAddCols(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, b int32, grid int32, group int32, model *port.Cells, cols *port.Cells) int32 {
+func tgAddCols(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, b int32, grid int32, group int32, model *port.Cells, cols *port.Cells) int32 {
 	tgObject(model, b, grid, group)
 	tabledata.TdSet(model, b, tabledata.TdCol(), port.CellsLen(cols))
+	// D1438: css-tables-3 3.11 -- a track is visible if NEITHER it nor
+	// its group is `visibility: collapse`, so a `visible` column in a
+	// collapsed group is not.
+	var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+	if group >= 0 {
+		if tabledata.TdAt(model, group, tabledata.TdVcollapse()) == 1 {
+			tabledata.TdSet(model, b, tabledata.TdVcollapse(), 1)
+		}
+	}
+	if el >= 0 {
+		if usedtext.UtWord(t, rows, el, usedtext.UsVisibility(), kwtable.KwtVisibility()) == 1 {
+			tabledata.TdSet(model, b, tabledata.TdVcollapse(), 1)
+		}
+	}
 	var n int32 = boxtree.BxAt(boxes, b, boxtree.BfCount())
 	var k int32 = 0
 	if n > 0 {
 		for k < n {
 			var child int32 = boxtree.BxKid(boxes, kids, b, k)
-			tgAddCols(boxes, kids, nodes, attrs, text, child, grid, b, model, cols)
+			tgAddCols(boxes, kids, nodes, attrs, text, t, rows, child, grid, b, model, cols)
 			k += 1
 		}
 	} else {
@@ -160,7 +174,7 @@ func tgOne(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 			footer = b
 		}
 		if (kind == display.ItTableColumn()) || (kind == display.ItTableColumnGroup()) {
-			tgAddCols(boxes, kids, nodes, attrs, text, b, grid, -1, model, cols)
+			tgAddCols(boxes, kids, nodes, attrs, text, t, rows, b, grid, -1, model, cols)
 		}
 		k += 1
 	}
@@ -291,6 +305,13 @@ func tgOne(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	k = 0
 	for k < port.CellsLen(cols) {
 		port.CellsPush(model, port.CellsAt(cols, k))
+		var cb int32 = port.CellsAt(cols, k)
+		if cb >= 0 {
+			if tabledata.TdAt(model, cb, tabledata.TdVcollapse()) == 1 {
+				var had int32 = tabledata.TdAt(model, grid, tabledata.TdVcollapse())
+				tabledata.TdSet(model, grid, tabledata.TdVcollapse(), had+1)
+			}
+		}
 		k += 1
 	}
 	if tabledata.TdAt(model, grid, tabledata.TdCollapse()) == 0 {

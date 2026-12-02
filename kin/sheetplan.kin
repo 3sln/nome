@@ -9,7 +9,7 @@
                                  im-cut im-fold im-marks im-bleed-box im-trim-box im-band
                                  im-slot-col im-slot-row im-cols im-rows
                                  im-blocks im-block-x im-block-y im-block-width im-block-height]]
-           [nome.pagesize :refer [pz-used-bleed pz-marks-none pz-has-crop pz-has-cross]]
+           [nome.pagesize :refer [pz-used-bleed pz-marks-none pz-has-crop pz-has-cross pz-rotate-left pz-rotate-right]]
            [nome.pdfwrite :refer [pw-lu pw-int pw-space pw-array-open pw-array-close]]
            [nome.lu :refer [lu-add lu-sub lu-mul lu-min lu-max]]
            [kin.lang :refer [defn return let set while if do comment + - * quot rem < > <= >= == != and or panic]]))
@@ -53,7 +53,21 @@
   (if (< chosen s) (panic "imposition-sheet-too-small"))
   (return (quot (- chosen s) 2))))
 
-(defn ^:pub ^I32 ip-plan-folded [^Cells sizes ^I32 mode ^I32 up ^I32 flip
+;; D1438: AND A TURNED PAGE (css-page-3 7.1.2's `page-orientation`, which
+;; turns the page "in the output medium"): `turns` holds each logical page's
+;; orientation (`pz-*`; empty, none turned) and `sizes` its size AS PLACED --
+;; a turned page's width and height exchanged, so its cell, alignment and
+;; marks are the turned box's. Its mapping's sign cell is then 2 (a quarter
+;; turn counter-clockwise, `rotate-left`, the matrix 0 1 -1 0) or -2 (clockwise,
+;; 0 -1 1 0), a verso's or a turned row's half turn added to the page's own.
+(defn ^:pub ^I32 ip-quarter [^Cells turns ^I32 page]
+  (comment "A logical page's own counter-clockwise quarter turns: 0, 1 or 3.")
+  (if (>= page (cells-len turns)) (return 0))
+  (if (== (cells-at turns page) (pz-rotate-left)) (return 1))
+  (if (== (cells-at turns page) (pz-rotate-right)) (return 3))
+  (return 0))
+
+(defn ^:pub ^I32 ip-plan-turned [^Cells sizes ^Cells turns ^I32 mode ^I32 up ^I32 flip
                           ^I32 bleed ^I32 marks ^I32 sig ^I32 creep ^I32 fw ^I32 fh
                           ^:mut ^Cells mapping ^:mut ^Cells sheets]
  (ip-check mode up 0)
@@ -106,6 +120,20 @@
                     (set x (+ x dx))
                     (set x (- x dx)))))
                  (set x (+ x ox)) (set y (+ y oy))
+                 (comment "D1438: a page's own quarter turn. (x, y) is the")
+                 (comment "placed box's lower-left corner -- its upper-right")
+                 (comment "under a half turn -- and the turn's translation")
+                 (comment "carries the unturned page there: 0 1 -1 0 moves it")
+                 (comment "right by its placed width, 0 -1 1 0 up by its height.")
+                 (let [^I32 q (ip-quarter turns logical)]
+                  (if (> q 0)
+                   (let [^I32 w (cells-at sizes (* logical 2))
+                         ^:mut ^I32 lx x ^:mut ^I32 ly y ^:mut ^I32 r q]
+                    (if (== sign -1)
+                     (do (set lx (lu-sub x w)) (set ly (lu-sub y h)) (set r (rem (+ q 2) 4))))
+                    (if (== r 1)
+                     (do (set sign 2) (set x (lu-add lx w)) (set y ly))
+                     (do (set sign -2) (set x lx) (set y (lu-add ly h)))))))
                  (cells-set mapping (* logical 4) side)
                  (cells-set mapping (+ (* logical 4) 1) sign)
                  (cells-set mapping (+ (* logical 4) 2) x)
@@ -113,6 +141,11 @@
               (set slot (+ slot 1)))))
         (set side (+ side 1)))))
   (return count)))
+
+(defn ^:pub ^I32 ip-plan-folded [^Cells sizes ^I32 mode ^I32 up ^I32 flip
+                          ^I32 bleed ^I32 marks ^I32 sig ^I32 creep ^I32 fw ^I32 fh
+                          ^:mut ^Cells mapping ^:mut ^Cells sheets]
+ (return (ip-plan-turned sizes (new-cells) mode up flip bleed marks sig creep fw fh mapping sheets)))
 
 (defn ^:pub ^I32 ip-plan-marked [^Cells sizes ^I32 mode ^I32 up ^I32 flip
                           ^I32 bleed ^I32 marks
@@ -137,6 +170,22 @@
  (return (lu-add (lu-mul y (cells-at mapping (+ (* page 4) 1)))
                  (cells-at mapping (+ (* page 4) 3)))))
 
+(defn ^:pub ^I32 ip-px [^Cells mapping ^I32 page ^I32 x ^I32 y]
+ (comment "D1438: a point's x on the sheet, under a quarter turn too.")
+ (if (== (cells-len mapping) 0) (return x))
+ (let [^I32 code (cells-at mapping (+ (* page 4) 1)) ^I32 tx (cells-at mapping (+ (* page 4) 2))]
+  (if (== code 2) (return (lu-add (lu-mul y -1) tx)))
+  (if (== code -2) (return (lu-add y tx)))
+  (return (lu-add (lu-mul x code) tx))))
+
+(defn ^:pub ^I32 ip-py [^Cells mapping ^I32 page ^I32 x ^I32 y]
+ (comment "D1438: and its y.")
+ (if (== (cells-len mapping) 0) (return y))
+ (let [^I32 code (cells-at mapping (+ (* page 4) 1)) ^I32 ty (cells-at mapping (+ (* page 4) 3))]
+  (if (== code 2) (return (lu-add x ty)))
+  (if (== code -2) (return (lu-add (lu-mul x -1) ty)))
+  (return (lu-add (lu-mul y code) ty))))
+
 (defn ^:pub ^I32 ip-rect [^Cells mapping ^I32 page ^Cells rect ^:mut ^Cells out]
  (cells-drop out 0)
  (if (== (cells-len mapping) 0)
@@ -144,22 +193,39 @@
    (while (< field 4)
     (do (cells-push out (cells-at rect field)) (set field (+ field 1))))
    (return 0)))
- (let [^I32 ax (ip-x mapping page (cells-at rect 0))
-       ^I32 ay (ip-y mapping page (cells-at rect 1))
-       ^I32 bx (ip-x mapping page (cells-at rect 2))
-       ^I32 by (ip-y mapping page (cells-at rect 3))]
+ (let [^I32 ax (ip-px mapping page (cells-at rect 0) (cells-at rect 1))
+       ^I32 ay (ip-py mapping page (cells-at rect 0) (cells-at rect 1))
+       ^I32 bx (ip-px mapping page (cells-at rect 2) (cells-at rect 3))
+       ^I32 by (ip-py mapping page (cells-at rect 2) (cells-at rect 3))]
   (cells-push out (lu-min ax bx)) (cells-push out (lu-min ay by))
   (cells-push out (lu-max ax bx)) (cells-push out (lu-max ay by)))
  (return 0))
 
 ;; ------------------------------------------------- P6.6: marks and boxes
 ;;
-;; `psheet` is four cells a logical page -- its page box width and height and
-;; its declared `bleed` and `marks` (`pcx-page-sheet`) -- or empty when no page
-;; has marks or a used bleed, which is every document before P6.6 and keeps
-;; its bytes.
+;; `psheet` is five cells a logical page -- its page box width and height,
+;; its declared `bleed` and `marks` (`pcx-page-sheet`) and (D1438) its
+;; `page-orientation` -- or empty when no page has marks, a used bleed or a
+;; turn, which is every document before P6.6 and keeps its bytes.
 
-(defn ^:pub ^I32 ip-sheet-stride [] (return 4))
+(defn ^:pub ^I32 ip-sheet-stride [] (return 5))
+
+(defn ^:pub ^I32 ip-any-sheeting [^Cells psheet]
+  (comment "D1438: 1 when some page has marks or a used bleed -- what a")
+  (comment "non-empty `psheet` meant before a turn alone could fill it.")
+  (let [^:mut ^I32 at 0]
+    (while (< at (cells-len psheet))
+      (do (if (!= (cells-at psheet (+ at 3)) (pz-marks-none)) (return 1))
+          (if (!= (pz-used-bleed (cells-at psheet (+ at 2)) (cells-at psheet (+ at 3))) 0) (return 1))
+          (set at (+ at (ip-sheet-stride)))))
+    (return 0)))
+
+(defn ^:pub ^I32 ip-orient [^Cells psheet ^I32 page]
+  (comment "D1438: logical `page`'s `page-orientation` (`pz-upright` when")
+  (comment "`psheet` has no row for it).")
+  (let [^I32 at (* page (ip-sheet-stride))]
+    (if (or (< page 0) (> (+ at (ip-sheet-stride)) (cells-len psheet))) (return 0))
+    (return (cells-at psheet (+ at 4)))))
 
 (defn ^:pub ^I32 ip-sheeted [^Cells psheet ^I32 page]
   (comment "Whether one-up `page` is on a sheet of its own: it has marks or")
@@ -373,7 +439,21 @@
                     (set k (+ k 1))))
               (pw-array-close out) (pw-space out)))
           (set which (+ which 1))))
+    (comment "D1438: a one-up page's `page-orientation` (css-page-3 7.1.2) is")
+    (comment "ISO 32000-1 Table 30's `/Rotate`, degrees CLOCKWISE when shown:")
+    (comment "flag 16 `rotate-left` (a quarter turn counter-clockwise) is 270,")
+    (comment "flag 32 `rotate-right` 90.")
+    (if (or (== (rem (quot flags 16) 2) 1) (== (rem (quot flags 32) 2) 1))
+      (do (cells-push out 47) (ip-ascii out 82 111 116 97) (ip-ascii out 116 101 32 0)
+          (if (== (rem (quot flags 16) 2) 1) (pw-int out 270) (pw-int out 90))
+          (pw-space out)))
     (return flags)))
+
+(defn ^:pub ^I32 ip-turn-flag [^I32 orient]
+  (comment "D1438: the `ip-write-boxes` flag for a one-up page's orientation.")
+  (if (== orient (pz-rotate-left)) (return 16))
+  (if (== orient (pz-rotate-right)) (return 32))
+  (return 0))
 
 (defn ^:pub ^I32 ip-cell [^Cells sizes ^I32 n ^I32 axis]
   (comment "An n-up cell's width (axis 0) or height (1): the largest page's.")

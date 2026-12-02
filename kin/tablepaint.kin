@@ -15,7 +15,8 @@
            [nome.tableindex :refer [ti-index ti-lo ti-hi]]
            [nome.tabledata :refer [td-set td-at td-base td-grid td-row td-col td-rs td-cs
                                    td-group td-collapse td-hide td-nrows td-ncols
-                                   td-rows td-edges td-nedges td-stride]]
+                                   td-rows td-edges td-nedges td-stride
+                                   td-vcollapse td-visible-span]]
            [nome.blocklayout :refer [bm-push]]
            [nome.sizing :refer [sz-auto]]
            [nome.usedtext :refer [ut-word us-direction ut-writing-mode ut-text-orientation]]
@@ -365,7 +366,10 @@
 (defn ^:pub ^I32 tp-paint-inputs [^Cells boxes ^Cells kids ^Cells nodes ^Cells attrs
                                    ^Cells text ^Blob t ^Cells rows ^Cells sizes ^Cells lens
                                    ^Cells placed ^Cells frags ^Cells imgs ^I32 root ^I32 vw ^I32 vh
-                                   ^:mut ^Cells steps ^:mut ^Cells colours ^:mut ^Cells borders ^:mut ^Cells tags ^:mut ^Cells lattice]
+                                   ^:mut ^Cells steps ^:mut ^Cells colours ^:mut ^Cells borders ^:mut ^Cells tags ^:mut ^Cells lattice
+                                   ^:mut ^Cells clipped]
+  (comment "D1438: `clipped` gets each cell that spans a collapsed column and")
+  (comment "a visible one (css-tables-3 5.4.1), whose content `ov-build` clips.")
   (let [^I32 n (bx-count boxes) ^:mut ^I32 b 0 ^:mut ^I32 has 0]
     (while (< b n)
       (do (if (== (bx-at boxes b (bf-inner)) (it-table)) (set has 1)) (set b (+ b 1))))
@@ -393,6 +397,10 @@
                           (and (== kind (it-table-cell))
                                (and (== (td-at model b (td-hide)) 1) (== (tp-empty boxes kids nodes text imgs b) 1))))
                     (cells-set lattice (+ image 1) -1))))
+              (if (and (== kind (it-table-cell)) (> (td-at model grid (td-vcollapse)) 0))
+                (let [^I32 shown (td-visible-span model b)]
+                  (if (and (> shown 0) (< shown (td-at model b (td-cs))))
+                    (cells-push clipped b))))
               (if (== kind (it-table-cell))
                 (let [^I32 cel (bx-at boxes b (bf-el))
                       ^I32 row-group (td-at model b (td-group))

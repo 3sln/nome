@@ -94,15 +94,29 @@ public final class Tablegrid {
         nome.Port.cellsPush(out, b);
         return 0;
     }
-    public static int tgAddCols(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int b, int grid, int group, nome.Port.Cells model, nome.Port.Cells cols) {
+    public static int tgAddCols(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, int b, int grid, int group, nome.Port.Cells model, nome.Port.Cells cols) {
         tgObject(model, b, grid, group);
         Tabledata.tdSet(model, b, Tabledata.tdCol(), nome.Port.cellsLen(cols));
+        // D1438: css-tables-3 3.11 -- a track is visible if NEITHER it nor
+        // its group is `visibility: collapse`, so a `visible` column in a
+        // collapsed group is not.
+        int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
+        if (group >= 0) {
+            if (Tabledata.tdAt(model, group, Tabledata.tdVcollapse()) == 1) {
+                Tabledata.tdSet(model, b, Tabledata.tdVcollapse(), 1);
+            }
+        }
+        if (el >= 0) {
+            if (Usedtext.utWord(t, rows, el, Usedtext.usVisibility(), Kwtable.kwtVisibility()) == 1) {
+                Tabledata.tdSet(model, b, Tabledata.tdVcollapse(), 1);
+            }
+        }
         int n = Boxtree.bxAt(boxes, b, Boxtree.bfCount());
         int k = 0;
         if (n > 0) {
             while (k < n) {
                 int child = Boxtree.bxKid(boxes, kids, b, k);
-                tgAddCols(boxes, kids, nodes, attrs, text, child, grid, b, model, cols);
+                tgAddCols(boxes, kids, nodes, attrs, text, t, rows, child, grid, b, model, cols);
                 k += 1;
             }
         } else {
@@ -144,7 +158,7 @@ public final class Tablegrid {
                 footer = b;
             }
             if ((kind == Display.itTableColumn()) || (kind == Display.itTableColumnGroup())) {
-                tgAddCols(boxes, kids, nodes, attrs, text, b, grid, -1, model, cols);
+                tgAddCols(boxes, kids, nodes, attrs, text, t, rows, b, grid, -1, model, cols);
             }
             k += 1;
         }
@@ -275,6 +289,13 @@ public final class Tablegrid {
         k = 0;
         while (k < nome.Port.cellsLen(cols)) {
             nome.Port.cellsPush(model, nome.Port.cellsAt(cols, k));
+            int cb = nome.Port.cellsAt(cols, k);
+            if (cb >= 0) {
+                if (Tabledata.tdAt(model, cb, Tabledata.tdVcollapse()) == 1) {
+                    int had = Tabledata.tdAt(model, grid, Tabledata.tdVcollapse());
+                    Tabledata.tdSet(model, grid, Tabledata.tdVcollapse(), had + 1);
+                }
+            }
             k += 1;
         }
         if (Tabledata.tdAt(model, grid, Tabledata.tdCollapse()) == 0) {

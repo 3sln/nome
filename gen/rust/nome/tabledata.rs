@@ -81,6 +81,9 @@ pub fn td_head() -> i32 {
 pub fn td_foot() -> i32 {
     return 22;
 }
+pub fn td_vcollapse() -> i32 {
+    return 23;
+}
 pub fn td_edge_stride() -> i32 {
     return 7;
 }
@@ -117,6 +120,34 @@ pub fn td_set(mut model: &mut crate::port::Cells, r#box: i32, f: i32, v: i32) ->
         crate::port::cells_set(model, p + f, v);
     }
     return v;
+}
+pub fn td_col_visible(model: &mut crate::port::Cells, grid: i32, c: i32) -> i32 {
+    // D1438: 1 when column `c` of `grid` is a visible track.
+    if td_at(model, grid, td_vcollapse()) == 0 {
+        return 1;
+    }
+    let cols: i32 = td_at(model, grid, td_cols());
+    let col: i32 = crate::port::cells_at(model, cols + c);
+    if col < 0 {
+        return 1;
+    }
+    return 1 - td_at(model, col, td_vcollapse());
+}
+pub fn td_visible_span(model: &mut crate::port::Cells, cell: i32) -> i32 {
+    // D1438: how many of the columns `cell` spans are visible tracks.
+    let grid: i32 = td_at(model, cell, td_grid());
+    let c: i32 = td_at(model, cell, td_col());
+    let cs: i32 = td_at(model, cell, td_cs());
+    if td_at(model, grid, td_vcollapse()) == 0 {
+        return cs;
+    }
+    let mut j: i32 = 0;
+    let mut n: i32 = 0;
+    while j < cs {
+        n += td_col_visible(model, grid, c + j);
+        j += 1;
+    }
+    return n;
 }
 pub fn td_new(mut model: &mut crate::port::Cells, r#box: i32, grid: i32) -> i32 {
     let p: i32 = crate::port::cells_len(model);

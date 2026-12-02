@@ -94,15 +94,29 @@ public static class Tablegrid {
         nome.Port.CellsPush(@out, b);
         return 0;
     }
-    internal static int TgAddCols(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int b, int grid, int group, nome.Port.Cells model, nome.Port.Cells cols) {
+    internal static int TgAddCols(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, int b, int grid, int group, nome.Port.Cells model, nome.Port.Cells cols) {
         TgObject(model, b, grid, group);
         Tabledata.TdSet(model, b, Tabledata.TdCol(), nome.Port.CellsLen(cols));
+        // D1438: css-tables-3 3.11 -- a track is visible if NEITHER it nor
+        // its group is `visibility: collapse`, so a `visible` column in a
+        // collapsed group is not.
+        int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
+        if (group >= 0) {
+            if (Tabledata.TdAt(model, group, Tabledata.TdVcollapse()) == 1) {
+                Tabledata.TdSet(model, b, Tabledata.TdVcollapse(), 1);
+            }
+        }
+        if (el >= 0) {
+            if (Usedtext.UtWord(t, rows, el, Usedtext.UsVisibility(), Kwtable.KwtVisibility()) == 1) {
+                Tabledata.TdSet(model, b, Tabledata.TdVcollapse(), 1);
+            }
+        }
         int n = Boxtree.BxAt(boxes, b, Boxtree.BfCount());
         int k = 0;
         if (n > 0) {
             while (k < n) {
                 int child = Boxtree.BxKid(boxes, kids, b, k);
-                TgAddCols(boxes, kids, nodes, attrs, text, child, grid, b, model, cols);
+                TgAddCols(boxes, kids, nodes, attrs, text, t, rows, child, grid, b, model, cols);
                 k += 1;
             }
         } else {
@@ -144,7 +158,7 @@ public static class Tablegrid {
                 footer = b;
             }
             if ((kind == Display.ItTableColumn()) || (kind == Display.ItTableColumnGroup())) {
-                TgAddCols(boxes, kids, nodes, attrs, text, b, grid, -1, model, cols);
+                TgAddCols(boxes, kids, nodes, attrs, text, t, rows, b, grid, -1, model, cols);
             }
             k += 1;
         }
@@ -275,6 +289,13 @@ public static class Tablegrid {
         k = 0;
         while (k < nome.Port.CellsLen(cols)) {
             nome.Port.CellsPush(model, nome.Port.CellsAt(cols, k));
+            int cb = nome.Port.CellsAt(cols, k);
+            if (cb >= 0) {
+                if (Tabledata.TdAt(model, cb, Tabledata.TdVcollapse()) == 1) {
+                    int had = Tabledata.TdAt(model, grid, Tabledata.TdVcollapse());
+                    Tabledata.TdSet(model, grid, Tabledata.TdVcollapse(), had + 1);
+                }
+            }
             k += 1;
         }
         if (Tabledata.TdAt(model, grid, Tabledata.TdCollapse()) == 0) {

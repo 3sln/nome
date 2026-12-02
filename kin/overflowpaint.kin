@@ -11,11 +11,12 @@
             [nome.display :refer [ot-inline it-flow]]
             [nome.dom :refer [node-at nf-kind nf-tag nf-parent nk-element]]
             [nome.usedtext :refer [ut-mask-active ut-any-mask ut-any-clip ut-blank ut-word us-overflow-x us-overflow-y us-position us-box-decoration-break ut-box-decoration-break
-                                   ut-clamp-continue us-float ut-sparse-count us-continue]]
+                                   ut-clamp-continue us-float ut-sparse-count us-continue ut-writing-mode]]
             [nome.kwtable :refer [kwt-overflow kwt-positioned kwt-float-side]]
             [nome.round :refer [rd-fp-count rd-fp-at rd-fp-box rd-fp-page rd-fp-inline rd-fp-block rd-fp-frag]]
             [nome.fragment :refer [fr-at ff-inline-size ff-block-size ff-mode]]
             [nome.geom :refer [gm-width gm-height]]
+            [nome.wm :refer [wm-vertical]]
             [kin.lang :refer [defn return let set while if do comment + - * < > <= >= == != and or quot rem]]))
 
 (defn ^:pub ^I32 ov-magic [] (return -1172001))
@@ -106,10 +107,25 @@
     (if (and (== (bx-at boxes box (bf-outer)) (ot-inline)) (== (bx-at boxes box (bf-inner)) (it-flow))) (return 0))
     (if (== (ut-clamp-continue t rows el) 1) (return 4))
     (return 0)))
-(defn ^:pub ^I32 ov-build [^Cells boxes ^Cells kids ^Cells nodes ^Blob t ^Cells rows ^Cells placed ^:mut ^Cells images]
+(defn ^I32 ov-collapse-clip [^Cells boxes ^Blob t ^Cells rows ^Cells clipped ^I32 box ^I32 flags]
+  (comment "D1438 (css-tables-3 5.4.1): a cell spanning a collapsed column")
+  (comment "(`clipped`, `tp-paint-inputs`) clips its content to its box along")
+  (comment "the table's inline axis -- x, or y in a vertical table.")
+  (let [^:mut ^I32 i 0 ^I32 n (cells-len clipped)]
+    (while (< i n)
+      (do (if (== (cells-at clipped i) box)
+            (let [^I32 el (bx-at boxes box (bf-el)) ^:mut ^I32 axis 1]
+              (if (>= el 0)
+                (if (== (wm-vertical (ut-writing-mode t rows el)) 1) (set axis 2)))
+              (if (== (rem (quot flags axis) 2) 0) (return (+ flags axis)))
+              (return flags)))
+          (set i (+ i 1)))))
+  (return flags))
+(defn ^:pub ^I32 ov-build [^Cells boxes ^Cells kids ^Cells nodes ^Blob t ^Cells rows ^Cells placed ^:mut ^Cells images ^Cells clipped]
   (let [^I32 n (bx-count boxes) ^I32 transforms (ht-any t rows) ^I32 clips (ut-any-clip t rows) ^I32 masks (ut-any-mask t rows) ^:mut ^I32 b 0 ^:mut ^I32 enabled 0
         ^:mut ^I32 clamps 0 ^I32 later (sk-any t rows)]
     (if (!= (ut-sparse-count rows (us-continue)) 0) (set clamps 1))
+    (if (> (cells-len clipped) 0) (set enabled 1))
     (while (< b n)
       (do (if (or (> (ov-box-flags boxes nodes t rows b later) 0) (or (or (== transforms 1) (== clips 1)) (== masks 1))) (set enabled 1))
           (if (== clamps 1) (if (== (ov-clamp-bits boxes nodes t rows b) 4) (set enabled 1)))
@@ -120,6 +136,7 @@
       (while (< b n)
         (let [^I32 el (bx-at boxes b (bf-el)) ^:mut ^I32 flags (ov-box-flags boxes nodes t rows b later) ^:mut ^I32 pos -1]
           (if (== clamps 1) (set flags (+ flags (ov-clamp-bits boxes nodes t rows b))))
+          (if (> (cells-len clipped) 0) (set flags (ov-collapse-clip boxes t rows clipped b flags)))
           (if (>= el 0)
             (if (== (node-at nodes el (nf-kind)) (nk-element))
               (set pos (ut-word t rows el (us-position) (kwt-positioned)))))

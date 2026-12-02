@@ -269,21 +269,39 @@ public final class Tablelayout {
         }
         return 0;
     }
-    public static int tlPlaceCell(nome.Port.Cells result, int cell, int sx, nome.Port.Cells model) {
+    public static int tlPlaceCell(nome.Port.Cells result, int cell, int sx, nome.Port.Cells model, int grid) {
+        // D1438: a collapsed column (css-tables-3 3.11) is not a visible
+        // track: the box starts after the VISIBLE columns before it and their
+        // spacing and is as wide as the visible columns it spans and the
+        // spacing between them -- nought when it spans none. Its content
+        // box is still laid out as wide as all of them (CSS 2.1 17.5.5: the
+        // suppression does not otherwise affect the layout), and clipped.
         int col = Tabledata.tdAt(model, cell, Tabledata.tdCol());
         int span = Tabledata.tdAt(model, cell, Tabledata.tdCs());
         int j = 0;
         int x = sx;
-        int w = sx * (span - 1);
+        int full = sx * (span - 1);
+        int w = 0;
+        int shown = 0;
         while (j < (col + span)) {
+            int seen = Tabledata.tdColVisible(model, grid, j);
             if (j < col) {
-                x += nome.Port.cellsAt(result, j) + sx;
+                if (seen == 1) {
+                    x += nome.Port.cellsAt(result, j) + sx;
+                }
             } else {
-                w += nome.Port.cellsAt(result, j);
+                full += nome.Port.cellsAt(result, j);
+                if (seen == 1) {
+                    w += nome.Port.cellsAt(result, j);
+                    shown += 1;
+                }
             }
             j += 1;
         }
-        int content = w - (Blocklayout.bmAt(model, cell, Blocklayout.bmEdgesInlineStart()) + Blocklayout.bmAt(model, cell, Blocklayout.bmEdgesInlineEnd()));
+        if (shown > 0) {
+            w += sx * (shown - 1);
+        }
+        int content = full - (Blocklayout.bmAt(model, cell, Blocklayout.bmEdgesInlineStart()) + Blocklayout.bmAt(model, cell, Blocklayout.bmEdgesInlineEnd()));
         if (content < 0) {
             content = 0;
         }
@@ -297,6 +315,25 @@ public final class Tablelayout {
         tlSet(model, cell, Blocklayout.bmGridW(), w);
         return 0;
     }
+    public static int tlCollapsedWidth(nome.Port.Cells model, int grid, nome.Port.Cells result, int sx, int used) {
+        // D1438: the table's width without its collapsed columns, each
+        // with the one `border-spacing` it brought (3.11 counts spacing by
+        // visible tracks). The columns keep the widths the solver gave
+        // them with every track visible.
+        int n = Tabledata.tdAt(model, grid, Tabledata.tdNcols());
+        int c = 0;
+        int w = used;
+        while (c < n) {
+            if (Tabledata.tdColVisible(model, grid, c) == 0) {
+                w -= nome.Port.cellsAt(result, c) + sx;
+            }
+            c += 1;
+        }
+        if (w < 0) {
+            return 0;
+        }
+        return w;
+    }
     public static int tlPlaceWidths(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells result, int grid, int used, nome.Port.Cells model) {
         int nr = Tabledata.tdAt(model, grid, Tabledata.tdNrows());
         int rp = Tabledata.tdAt(model, grid, Tabledata.tdRows());
@@ -309,7 +346,7 @@ public final class Tablelayout {
             tlSet(model, rb, Blocklayout.bmInlineSize(), used);
             while (q < nn) {
                 int cell = Boxtree.bxKid(boxes, kids, rb, q);
-                tlPlaceCell(result, cell, sx, model);
+                tlPlaceCell(result, cell, sx, model, grid);
                 q += 1;
             }
             r += 1;
@@ -431,6 +468,9 @@ public final class Tablelayout {
             tlAutoHints(boxes, objects, model, grid, cols, pcts, kinds);
             used = Tableauto.taBrowser(cols, cells, pcts, kinds, sx, want, capmin, innerRoom, result);
         }
+        if (Tabledata.tdAt(model, grid, Tabledata.tdVcollapse()) > 0) {
+            used = tlCollapsedWidth(model, grid, result, sx, used);
+        }
         tlSet(model, grid, Blocklayout.bmInlineSize(), used);
         tlSet(model, grid, Blocklayout.bmInlinePct(), Sizing.szAuto());
         if (wrap >= 0) {
@@ -447,7 +487,7 @@ public final class Tablelayout {
             if (Tabledata.tdBase(model, b) >= 0) {
                 if (Tabledata.tdAt(model, b, Tabledata.tdGrid()) == grid) {
                     if ((Boxtree.bxAt(boxes, b, Boxtree.bfInner()) == Display.itTableColumn()) || (Boxtree.bxAt(boxes, b, Boxtree.bfInner()) == Display.itTableColumnGroup())) {
-                        tlPlaceCell(result, b, sx, model);
+                        tlPlaceCell(result, b, sx, model, grid);
                     }
                 }
             }

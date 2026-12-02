@@ -83,6 +83,9 @@ public final class Tabledata {
     public static int tdFoot() {
         return 22;
     }
+    public static int tdVcollapse() {
+        return 23;
+    }
     public static int tdEdgeStride() {
         return 7;
     }
@@ -119,6 +122,34 @@ public final class Tabledata {
             nome.Port.cellsSet(model, p + f, v);
         }
         return v;
+    }
+    public static int tdColVisible(nome.Port.Cells model, int grid, int c) {
+        // D1438: 1 when column `c` of `grid` is a visible track.
+        if (tdAt(model, grid, tdVcollapse()) == 0) {
+            return 1;
+        }
+        int cols = tdAt(model, grid, tdCols());
+        int col = nome.Port.cellsAt(model, cols + c);
+        if (col < 0) {
+            return 1;
+        }
+        return 1 - tdAt(model, col, tdVcollapse());
+    }
+    public static int tdVisibleSpan(nome.Port.Cells model, int cell) {
+        // D1438: how many of the columns `cell` spans are visible tracks.
+        int grid = tdAt(model, cell, tdGrid());
+        int c = tdAt(model, cell, tdCol());
+        int cs = tdAt(model, cell, tdCs());
+        if (tdAt(model, grid, tdVcollapse()) == 0) {
+            return cs;
+        }
+        int j = 0;
+        int n = 0;
+        while (j < cs) {
+            n += tdColVisible(model, grid, c + j);
+            j += 1;
+        }
+        return n;
     }
     public static int tdNew(nome.Port.Cells model, int box, int grid) {
         int p = nome.Port.cellsLen(model);

@@ -2709,7 +2709,7 @@ public static class Margin {
         int seen = 0;
         while (((r * 7) + 1) < nome.Port.CellsLen(cpg)) {
             int prop = nome.Port.CellsAt(cpg, (r * 7) + 1);
-            if ((prop == Pagectx.PcxMarksProp()) || (prop == Pagectx.PcxBleedProp())) {
+            if ((prop == Pagectx.PcxMarksProp()) || ((prop == Pagectx.PcxBleedProp()) || (prop == Pagectx.PcxOrientProp()))) {
                 seen = 1;
             }
             r += 1;
@@ -2727,6 +2727,7 @@ public static class Margin {
         while (p < pages) {
             int marks = Pagesize.PzMarksNone();
             int bleed = Pagesize.PzBleedAuto();
+            int orient = Pagesize.PzUpright();
             MgFrameCands(cpg, geo, p, MgContext(p, prog), pcand);
             if (MgText(pcand, Pagectx.PcxMarksProp(), cdt, cdx, cdb, v) == 1) {
                 nome.Port.CellsDrop(toks, 0);
@@ -2744,11 +2745,23 @@ public static class Margin {
                     bleed = b;
                 }
             }
+            if (MgText(pcand, Pagectx.PcxOrientProp(), cdt, cdx, cdb, v) == 1) {
+                nome.Port.CellsDrop(toks, 0);
+                Csstokens.CssTokenize(toks, nome.Port.BytesBlob(v));
+                int o = Pagectx.PcxOrientValue(nome.Port.BytesBlob(v), toks, 0, nome.Port.CellsLen(toks));
+                if (o >= 0) {
+                    orient = o;
+                }
+            }
             if ((marks != Pagesize.PzMarksNone()) || (Pagesize.PzUsedBleed(bleed, marks) != 0)) {
+                any = 1;
+            }
+            if (orient != Pagesize.PzUpright()) {
                 any = 1;
             }
             nome.Port.CellsPush(@out, marks);
             nome.Port.CellsPush(@out, bleed);
+            nome.Port.CellsPush(@out, orient);
             p += 1;
         }
         if (any == 0) {

@@ -244,11 +244,12 @@
    (ep-tagged-paint-inputs boxes kids nodes t rows sizes lens imgs bgx bgl placed texts
                          steps colours borders radii images lattice index root vw vh attrs text tags
                          faces fdesc fspan assets)
-  (if (> (tp-paint-inputs boxes kids nodes attrs text t rows sizes lens placed frags imgs
-                         root vw vh steps colours borders tags lattice) 0)
-    (do (ep-outline-steps radii steps) (db-index steps placed texts index)))
-  (db-resolved-edges frags colours)
-  (ov-build boxes kids nodes t rows placed images)
+  (let [^Cells clipped (new-cells)]
+    (if (> (tp-paint-inputs boxes kids nodes attrs text t rows sizes lens placed frags imgs
+                           root vw vh steps colours borders tags lattice clipped) 0)
+      (do (ep-outline-steps radii steps) (db-index steps placed texts index)))
+    (db-resolved-edges frags colours)
+    (ov-build boxes kids nodes t rows placed images clipped))
   (hp-build boxes nodes t rows sizes lens placed frags root vw vh images)
   (hm-build boxes nodes attrs text t rows lens placed frags radii lattice vw vh images)
   (hc-build boxes nodes attrs text t rows sizes lens placed frags radii root vw vh images))
@@ -934,7 +935,8 @@
               ^I32 smarks (pcx-page-sheet geo pg 0) ^I32 sbleed (pcx-page-sheet geo pg 1)]
           (if (>= smarks 0)
             (do (cells-push psheet bw) (cells-push psheet bh)
-                (cells-push psheet sbleed) (cells-push psheet smarks)))
+                (cells-push psheet sbleed) (cells-push psheet smarks)
+                (cells-push psheet (pcx-page-sheet geo pg 2))))
           (if (and (== wrap 1) (== (ip-sheeted psheet pg) 1))
             (let [^Cells pre (new-cells)]
               (ip-sheet-open pre bw bh sbleed smarks)
