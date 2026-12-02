@@ -111,6 +111,18 @@
    "reason": "a cell taller than its row: a row-spanning cell belongs to every row it spans (CSS 2.1 17.5), or a cell broken across pages keeps its full height."
   }
  },
+ "test/paint/css-contain-3.html": {
+  "outside-parent": {
+   "count": 2,
+   "reason": "a wide table box (the property index) wider than the auto-sized wrapper div holding it: a table is at least its min-content width (CSS 2.1 17.5.2.2) and the wrapper is overflow: visible (11.1). Input added by D1436 without a fragassert run; the D1414 engine gives the same count, so not a regression (D1445)."
+  }
+ },
+ "test/paint/css-position-3.html": {
+  "outside-parent": {
+   "count": 11,
+   "reason": "8 are row-spanning cells taller than their first row (a row-spanning cell belongs to every row it spans, CSS 2.1 17.5) and 3 are a wide table box wider than the auto-sized wrapper div holding it (a table is at least its min-content width, CSS 2.1 17.5.2.2; overflow: visible, 11.1). Input added by D1436 without a fragassert run; the D1414 engine gives the same count, so not a regression (D1445)."
+  }
+ },
  "test/png/png-3.html": {
   "outside-parent": {
    "count": 2,
