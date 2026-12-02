@@ -5,13 +5,16 @@ package transformlayout
 
 import (
 	"nome/boxtree"
+	"nome/display"
 	"nome/dom"
 	"nome/filtervalue"
 	"nome/htmltransform"
+	"nome/kwtable"
 	"nome/port"
 	"nome/positioned"
 	"nome/round"
 	"nome/stacking"
+	"nome/usedtext"
 )
 
 func tlFilter(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, box int32) int32 {
@@ -24,6 +27,27 @@ func tlFilter(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, 
 		return 0
 	}
 	return filtervalue.FvActive(t, rows, el)
+}
+
+func tlSortAbs(abs *port.Cells) int32 {
+	absV := abs.V
+	var i int32 = round.RdFxStride()
+	for i < int32(len(absV)) {
+		var j int32 = i
+		for (j > 0) && (absV[j-round.RdFxStride()] > absV[j]) {
+			var k2 int32 = 0
+			for k2 < round.RdFxStride() {
+				var v int32 = absV[j+k2]
+				var prev int32 = (j - round.RdFxStride()) + k2
+				absV[j+k2] = absV[prev]
+				absV[prev] = v
+				k2 += 1
+			}
+			j -= round.RdFxStride()
+		}
+		i += round.RdFxStride()
+	}
+	return 0
 }
 
 func TlPosition(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, fixed *port.Cells, abs *port.Cells, posn *port.Cells, rel *port.Cells) int32 {
@@ -73,21 +97,131 @@ func TlPosition(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte
 		i += round.RdFxStride()
 	}
 	port.CellsDrop(fixed, kept)
-	i = round.RdFxStride()
-	for i < port.CellsLen(abs) {
-		var j int32 = i
-		for (j > 0) && (port.CellsAt(abs, j-round.RdFxStride()) > port.CellsAt(abs, j)) {
-			var k2 int32 = 0
-			for k2 < round.RdFxStride() {
-				var v int32 = port.CellsAt(abs, j+k2)
-				var prev int32 = (j - round.RdFxStride()) + k2
-				port.CellsSet(abs, j+k2, port.CellsAt(abs, prev))
-				port.CellsSet(abs, prev, v)
-				k2 += 1
+	tlSortAbs(abs)
+	return 0
+}
+
+func tlEstablishes(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, b int32, el int32, fixed int32) int32 {
+	// Does element `el` (box `b`) establish the containing block of an
+	// absolute box (`fixed` 0) or a fixed one (1)?
+	if (htmltransform.HtActive(boxes, nodes, t, rows, b) == 1) || (tlFilter(boxes, nodes, t, rows, b) == 1) {
+		return 1
+	}
+	if fixed == 1 {
+		return stacking.SkContainsFixed(boxes, nodes, t, rows, b)
+	}
+	if usedtext.UtWord(t, rows, el, usedtext.UsPosition(), kwtable.KwtPositioned()) >= 0 {
+		return 1
+	}
+	return stacking.SkContainsAbsolute(boxes, nodes, t, rows, b)
+}
+
+func tlSplitCb(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, parents *port.Cells, elbox *port.Cells, box int32, fixed int32) int32 {
+	parentsV := parents.V
+	elboxV := elbox.V
+	// The box of the inline that is `box`'s containing block when the
+	// box tree split it off, else -1.
+	var el int32 = boxtree.BxAt(boxes, box, boxtree.BfEl())
+	if el < 0 {
+		return -1
+	}
+	var a int32 = dom.NodeAt(nodes, el, dom.NfParent())
+	for a >= 0 {
+		if dom.NodeAt(nodes, a, dom.NfKind()) != dom.NkElement() {
+			return -1
+		}
+		var ab int32 = elboxV[a]
+		if ab >= 0 {
+			if tlEstablishes(boxes, kids, nodes, t, rows, ab, a, fixed) == 1 {
+				if boxtree.BxAt(boxes, ab, boxtree.BfOuter()) != display.OtInline() {
+					return -1
+				}
+				if boxtree.BxAt(boxes, ab, boxtree.BfInner()) != display.ItFlow() {
+					return -1
+				}
+				// Not split off: a box of that element is a box
+				// ancestor, and the tree's answer stands.
+				var up int32 = parentsV[box]
+				for up >= 0 {
+					if boxtree.BxAt(boxes, up, boxtree.BfEl()) == a {
+						return -1
+					}
+					up = parentsV[up]
+				}
+				return ab
 			}
-			j -= round.RdFxStride()
+		}
+		a = dom.NodeAt(nodes, a, dom.NfParent())
+	}
+	return -1
+}
+
+func TlInlineCb(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, fixed *port.Cells, abs *port.Cells, posn *port.Cells, rel *port.Cells) int32 {
+	posnV := posn.V
+	relV := rel.V
+	// Every out-of-flow box whose containing block is an inline the box
+	// tree split off, pointed at it (fixed ones moved to `abs`, as
+	// `tl-position` moves them). Answers how many.
+	if (port.CellsLen(abs) == 0) && (port.CellsLen(fixed) == 0) {
+		return 0
+	}
+	var parents *port.Cells = port.NewCells()
+	var elbox *port.Cells = port.NewCells()
+	var b int32 = boxtree.BxCount(boxes) - 1
+	var i int32 = 0
+	var kept int32 = 0
+	var moved int32 = 0
+	positioned.PoParents(boxes, kids, parents)
+	for i < dom.NodeCount(nodes) {
+		port.CellsPush(elbox, -1)
+		i += 1
+	}
+	// An element's FIRST box (the lowest number), so walked down.
+	for b >= 0 {
+		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+		if (el >= 0) && (el < port.CellsLen(elbox)) {
+			port.CellsSet(elbox, el, b)
+		}
+		b -= 1
+	}
+	i = 0
+	for i < port.CellsLen(abs) {
+		var box int32 = port.CellsAt(abs, i)
+		if posnV[box] >= -1 {
+			var cb int32 = tlSplitCb(boxes, kids, nodes, t, rows, parents, elbox, box, 0)
+			if cb >= 0 {
+				posnV[box] = (-2 - cb)
+				relV[(box*3)+2] = (-2 - cb)
+				moved += 1
+			}
 		}
 		i += round.RdFxStride()
 	}
-	return 0
+	i = 0
+	for i < port.CellsLen(fixed) {
+		var box int32 = port.CellsAt(fixed, i)
+		var cb int32 = tlSplitCb(boxes, kids, nodes, t, rows, parents, elbox, box, 1)
+		var k int32 = 0
+		for k < round.RdFxStride() {
+			if cb >= 0 {
+				port.CellsPush(abs, port.CellsAt(fixed, i+k))
+			} else {
+				port.CellsSet(fixed, kept+k, port.CellsAt(fixed, i+k))
+			}
+			k += 1
+		}
+		if cb >= 0 {
+			posnV[box] = (-2 - cb)
+			relV[(box*3)+2] = (-2 - cb)
+			moved += 1
+		} else {
+			kept += round.RdFxStride()
+		}
+		i += round.RdFxStride()
+	}
+	port.CellsDrop(fixed, kept)
+	if moved > 0 {
+		tlSortAbs(abs)
+	}
+	return moved
 }

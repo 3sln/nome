@@ -374,14 +374,33 @@ public static class Layoutfill {
         // and a percentage, which layout resolves.
         return Usedlen.UlSize(t, rows, lens, el, Usedlen.UlTop() + px);
     }
-    public static int LoRelShift(byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, int el, int axis, int flip) {
+    internal static int LoRelInset(byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, int el, int px, int size) {
+        // D1447: an inset as `lo-inset` reads it, but a percentage of `size`
+        // -- the containing block's extent on that axis -- where that is
+        // definite (not negative); `auto` where it is not.
+        int v = LoInset(t, rows, lens, el, px);
+        if (Sizing.SzIsAuto(v) == 0) {
+            return v;
+        }
+        if (size < 0) {
+            return v;
+        }
+        int pct = Usedlen.UlInsetPctOf(t, rows, el, Usedlen.UlTop() + px);
+        if (Sizing.SzIsAuto(pct) == 1) {
+            return v;
+        }
+        return Lu.LuScale(size, pct, 6400);
+    }
+    public static int LoRelShift(byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, int el, int axis, int flip, int cw, int ch) {
         // D1439: `el`'s CSS 2.1 9.4.3 offset on one PHYSICAL axis (0 x, 1 y)
         // when it is `position: relative`, else nought -- what
         // `lo-positioned-rows` writes into `rel` for a box with a placement,
         // asked here for an INLINE box, which has none: the text pass moves
         // the glyphs it owns instead. `flip` is a right-to-left element's
-        // horizontal axis. A percentage reads as `auto`: an inline's is of
-        // its containing block, which the text pass does not know.
+        // horizontal axis. D1447: a percentage is of the containing block's
+        // physical width `cw` (`left`, `right`) or height `ch` (`top`,
+        // `bottom`), and reads as `auto` where that is -1, indefinite (CSS 2.1
+        // 9.3.2), as `rd-rel-percent` reads a block's.
         if (el < 0) {
             return 0;
         }
@@ -389,9 +408,9 @@ public static class Layoutfill {
             return 0;
         }
         if (axis == 0) {
-            return Round.RdRelOffset(LoInset(t, rows, lens, el, Wm.PxLeft()), LoInset(t, rows, lens, el, Wm.PxRight()), flip);
+            return Round.RdRelOffset(LoRelInset(t, rows, lens, el, Wm.PxLeft(), cw), LoRelInset(t, rows, lens, el, Wm.PxRight(), cw), flip);
         }
-        return Round.RdRelOffset(LoInset(t, rows, lens, el, Wm.PxTop()), LoInset(t, rows, lens, el, Wm.PxBottom()), 0);
+        return Round.RdRelOffset(LoRelInset(t, rows, lens, el, Wm.PxTop(), ch), LoRelInset(t, rows, lens, el, Wm.PxBottom(), ch), 0);
     }
     internal static int LoOutRow(byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, nome.Port.Cells wmd, int b, int el, nome.Port.Cells into) {
         // One out-of-flow box's row: the box, its four insets in the
@@ -412,10 +431,10 @@ public static class Layoutfill {
         nome.Port.CellsPush(into, LoInset(t, rows, lens, el, s3));
         nome.Port.CellsPush(into, 0);
         nome.Port.CellsPush(into, 0);
-        nome.Port.CellsPush(into, Usedlen.UlPctOf(t, rows, el, Usedlen.UlTop() + s0));
-        nome.Port.CellsPush(into, Usedlen.UlPctOf(t, rows, el, Usedlen.UlTop() + s1));
-        nome.Port.CellsPush(into, Usedlen.UlPctOf(t, rows, el, Usedlen.UlTop() + s2));
-        nome.Port.CellsPush(into, Usedlen.UlPctOf(t, rows, el, Usedlen.UlTop() + s3));
+        nome.Port.CellsPush(into, Usedlen.UlInsetPctOf(t, rows, el, Usedlen.UlTop() + s0));
+        nome.Port.CellsPush(into, Usedlen.UlInsetPctOf(t, rows, el, Usedlen.UlTop() + s1));
+        nome.Port.CellsPush(into, Usedlen.UlInsetPctOf(t, rows, el, Usedlen.UlTop() + s2));
+        nome.Port.CellsPush(into, Usedlen.UlInsetPctOf(t, rows, el, Usedlen.UlTop() + s3));
         nome.Port.CellsPush(into, Wm.WmLtr());
         return 0;
     }
@@ -465,10 +484,10 @@ public static class Layoutfill {
                 nome.Port.CellsPush(relpct, ir);
                 nome.Port.CellsPush(relpct, it);
                 nome.Port.CellsPush(relpct, ib);
-                nome.Port.CellsPush(relpct, Usedlen.UlPctOf(t, rows, el, Usedlen.UlTop() + Wm.PxLeft()));
-                nome.Port.CellsPush(relpct, Usedlen.UlPctOf(t, rows, el, Usedlen.UlTop() + Wm.PxRight()));
-                nome.Port.CellsPush(relpct, Usedlen.UlPctOf(t, rows, el, Usedlen.UlTop() + Wm.PxTop()));
-                nome.Port.CellsPush(relpct, Usedlen.UlPctOf(t, rows, el, Usedlen.UlTop() + Wm.PxBottom()));
+                nome.Port.CellsPush(relpct, Usedlen.UlInsetPctOf(t, rows, el, Usedlen.UlTop() + Wm.PxLeft()));
+                nome.Port.CellsPush(relpct, Usedlen.UlInsetPctOf(t, rows, el, Usedlen.UlTop() + Wm.PxRight()));
+                nome.Port.CellsPush(relpct, Usedlen.UlInsetPctOf(t, rows, el, Usedlen.UlTop() + Wm.PxTop()));
+                nome.Port.CellsPush(relpct, Usedlen.UlInsetPctOf(t, rows, el, Usedlen.UlTop() + Wm.PxBottom()));
             } else {
                 int k = 0;
                 nome.Port.CellsPush(relpct, 0);

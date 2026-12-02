@@ -1033,6 +1033,7 @@ public static class Projloop {
             // THE OUT-OF-FLOW ROWS EARLY TOO (D1240), for `pj-abs-widths`.
             Layoutfill.LoPositionedRows(boxes, t, rows, lens, wmd, pfixed, pabs, pposn, prel, nome.Port.NewCells());
             Transformlayout.TlPosition(boxes, kids, nodes, t, rows, pfixed, pabs, pposn, prel);
+            Transformlayout.TlInlineCb(boxes, kids, nodes, t, rows, pfixed, pabs, pposn, prel);
             // THE INTRINSIC SIZES FOLDED UP THE TREE (D938); a `width:
             // auto` inline-block shrinks to fit (D944), a flex row's items
             // take their widths (D946), a grid's are placed and sized
@@ -1285,6 +1286,7 @@ public static class Projloop {
         nome.Port.Cells relpct = nome.Port.NewCells();
         Layoutfill.LoPositionedRows(boxes, t, rows, lens, wmd, @fixed, abs, posn, rel, relpct);
         Transformlayout.TlPosition(boxes, kids, nodes, t, rows, @fixed, abs, posn, rel);
+        Transformlayout.TlInlineCb(boxes, kids, nodes, t, rows, @fixed, abs, posn, rel);
         if ((nome.Port.CellsLen(@fixed) > 0) || (nome.Port.CellsLen(abs) > 0)) {
             nome.Port.Cells oof = nome.Port.NewCells();
             nome.Port.Cells oftok = nome.Port.NewCells();
@@ -1296,7 +1298,14 @@ public static class Projloop {
             Round.RdFixed(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, @fixed, psizes, used, inline, nextRoom, mode, dir);
             Round.RdPlaceOut(frags, links, oof, placed);
             Round.RdStatics(frags, links, boxes, kids, model, posn, lines, heights, facts, nome.Port.NewCells(), abs, 1, mode);
-            Round.RdAbsolute(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, nome.Port.NewCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, @out, placed, inline, firstRoom, mode, dir);
+            // D1447: AN INLINE'S RECTANGLE for the boxes whose containing
+            // block it is (css-position-3 2.1), from the text pass's line
+            // pieces and the flow's placements.
+            nome.Port.Cells icb = nome.Port.NewCells();
+            if (nome.Port.CellsLen(abs) > 0) {
+                Inlinerect.IrCbRects(tstat, boxes, t, rows, model, frags, placed, windows, mode, Geom.GmWidth(inline, firstRoom, mode), icb);
+            }
+            Round.RdAbsolute(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, nome.Port.NewCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, @out, placed, icb, inline, firstRoom, mode, dir);
             // B2 (D1298): AND THE PAGES AN ABSOLUTE BOX OF THE INITIAL
             // CONTAINING BLOCK REACHES, made blank after the flow's, with the
             // fixed boxes on them. D1430: on the named-page and footnote path

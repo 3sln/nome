@@ -6305,7 +6305,27 @@ pub(crate) fn rd_abs_move(frags: &mut crate::port::Cells, links: &mut crate::por
     rd_pl_set_block(frags, placed, row, mode, pw, lorigin + (off - lc));
     return 1;
 }
-pub fn rd_absolute(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut abstokens: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut poi: &mut crate::port::Cells, mut pob: &mut crate::port::Cells, mut parents: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, abs: &mut crate::port::Cells, posn: &mut crate::port::Cells, state: &mut crate::port::Cells, flow: &mut crate::port::Cells, avail: i32, room: i32, mode: i32, dir: i32) -> i32 {
+pub(crate) fn rd_icb_row(boxes: &mut crate::port::Cells, icb: &mut crate::port::Cells, cb: i32) -> i32 {
+    // D1447: where containing block `cb`'s row in `icb` (`ir-cb-rects`,
+    // six cells, keyed by element) starts, or -1: a box that has a
+    // fragment of its own is never looked up.
+    if cb < 0 {
+        return -1;
+    }
+    let el: i32 = bx_at(boxes, cb, bf_el());
+    let mut at: i32 = 0;
+    if el < 0 {
+        return -1;
+    }
+    while (at + 5) < crate::port::cells_len(icb) {
+        if crate::port::cells_at(icb, at) == el {
+            return at;
+        }
+        at += 6;
+    }
+    return -1;
+}
+pub fn rd_absolute(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut abstokens: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut poi: &mut crate::port::Cells, mut pob: &mut crate::port::Cells, mut parents: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, abs: &mut crate::port::Cells, posn: &mut crate::port::Cells, state: &mut crate::port::Cells, flow: &mut crate::port::Cells, icb: &mut crate::port::Cells, avail: i32, room: i32, mode: i32, dir: i32) -> i32 {
     // Every absolutely positioned box, placed once. Answers how many
     // placements there are, which is one per box -- where `rd-fixed`
     // answers one per (page, box).
@@ -6344,9 +6364,49 @@ pub fn rd_absolute(mut frags: &mut crate::port::Cells, mut links: &mut crate::po
             // the padding box and `rd-fx-one` drew it from the page
             // area's corner, so every absolute box sat as if its
             // containing block were at the top of the page.
-            let page: i32 = rd_abs_page(placed, state, cb);
-            let oi: i32 = rd_cb_origin(frags, links, model, facts, placed, cb, 0);
-            let ob: i32 = rd_cb_origin(frags, links, model, facts, placed, cb, 1);
+            let mut page: i32 = rd_abs_page(placed, state, cb);
+            let mut oi: i32 = rd_cb_origin(frags, links, model, facts, placed, cb, 0);
+            let mut ob: i32 = rd_cb_origin(frags, links, model, facts, placed, cb, 1);
+            let irow: i32 = rd_icb_row(boxes, icb, cb);
+            // D1447: AN INLINE CONTAINING BLOCK has no fragment, and
+            // `ir-cb-rects` made its rectangle from its line pieces
+            // (css-position-3 2.1): page, origin and size are its.
+            if irow >= 0 {
+                page = crate::port::cells_at(icb, irow + 1);
+                oi = crate::port::cells_at(icb, irow + 2);
+                ob = crate::port::cells_at(icb, irow + 3);
+                wide = crate::port::cells_at(icb, irow + 4);
+                tall = crate::port::cells_at(icb, irow + 5);
+            }
+            // D1447: AN ATOMIC INLINE (an inline-block, a
+            // `contain: paint` one in WPT contain-paint-022) is a root
+            // fragment the flow placed on its line, not a link of its
+            // paragraph's, so `rd-cb-origin` carried it to nought and
+            // `rd-abs-page` found no page: its flow placement is both.
+            if (irow < 0) && (cb >= 0) {
+                if bx_at(boxes, cb, bf_outer()) == ot_inline() {
+                    let cf: i32 = fr_first_of(frags, cb);
+                    if (cf >= 0) && (rd_parent_frag(frags, links, cf) < 0) {
+                        if rd_first_placement(placed, cb) < 0 {
+                            let frow: i32 = rd_first_placement(flow, cb);
+                            if frow >= 0 {
+                                let pw: i32 = gm_width(avail, room, mode);
+                                let mut iedge: i32 = bm_at(model, cb, bm_border_inline_start());
+                                if af_at(facts, cb, af_dir()) != wm_ltr() {
+                                    iedge = bm_at(model, cb, bm_border_inline_end());
+                                }
+                                page = rd_fp_at(flow, frow, rd_fp_page());
+                                if wm_vertical(mode) == 0 {
+                                    oi = rd_fp_at(flow, frow, rd_fp_inline()) + iedge;
+                                } else {
+                                    oi = rd_fp_at(flow, frow, rd_fp_block()) + iedge;
+                                }
+                                ob = rd_pl_block(frags, flow, frow, mode, pw) + bm_at(model, cb, bm_border_block_start());
+                            }
+                        }
+                    }
+                }
+            }
             rd_fx_one(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, page, i, wide, tall, mode, dir, oi, ob, avail, room);
             let last: i32 = rd_fp_count(placed) - 1;
             rd_abs_move(frags, links, model, flow, placed, last, cb, ob, mode, gm_width(avail, room, mode));
@@ -6536,6 +6596,36 @@ pub fn rd_place_shift(boxes: &mut crate::port::Cells, kids: &mut crate::port::Ce
 pub fn rd_relpct_stride() -> i32 {
     return 9;
 }
+pub(crate) fn rd_rel_cb(boxes: &mut crate::port::Cells, parents: &mut crate::port::Cells, b: i32) -> i32 {
+    // D1447: a relatively positioned box's containing block, the nearest
+    // BLOCK CONTAINER ancestor (CSS 2.1 10.1 item 2): its parent, past
+    // any non-atomic inline -- a percentage on a span in a span was of
+    // the outer span's piece, when it had one.
+    let mut p: i32 = crate::port::cells_at(parents, b);
+    let mut hops: i32 = 0;
+    while (p >= 0) && (hops < 4096) {
+        if (bx_at(boxes, p, bf_outer()) != ot_inline()) || (bx_at(boxes, p, bf_inner()) != it_flow()) {
+            return p;
+        }
+        p = crate::port::cells_at(parents, p);
+        hops += 1;
+    }
+    return p;
+}
+pub(crate) fn rd_rel_definite(model: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // D1447: 1 when `box`'s content block size is definite: specified,
+    // not `auto` and not the line total the text pass wrote for an
+    // `auto` one (`bm-content-block`) -- which read as definite, so
+    // `top: 100%` on a span moved its background by its paragraph's
+    // height and its text not at all.
+    if sz_is_auto(bm_at(model, r#box, bm_block_size())) == 1 {
+        return 0;
+    }
+    if bm_content_block(model, r#box) == 1 {
+        return 0;
+    }
+    return 1;
+}
 pub fn rd_rel_percent(mut rel: &mut crate::port::Cells, relpct: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, frags: &mut crate::port::Cells, model: &mut crate::port::Cells, placed: &mut crate::port::Cells, mut parents: &mut crate::port::Cells) -> i32 {
     // Resolve each row with a percentage into `rel`. Answers how many.
     po_parents(boxes, kids, parents);
@@ -6562,23 +6652,42 @@ pub fn rd_rel_percent(mut rel: &mut crate::port::Cells, relpct: &mut crate::port
         }
         if any == 1 {
             if b < np {
-                let parent: i32 = crate::port::cells_at(parents, b);
+                let parent: i32 = rd_rel_cb(boxes, parents, b);
                 if parent >= 0 {
                     let q: i32 = rd_first_placement(placed, parent);
                     if q >= 0 {
                         let f: i32 = rd_fp_at(placed, q, rd_fp_frag());
-                        let cw: i32 = fr_at(frags, f, ff_inline_size()) - (bm_at(model, parent, bm_edges_inline_start()) + bm_at(model, parent, bm_edges_inline_end()));
-                        let ch: i32 = fr_at(frags, f, ff_block_size()) - (bm_at(model, parent, bm_edges_block_start()) + bm_at(model, parent, bm_edges_block_end()));
-                        let hdef: i32 = 1 - sz_is_auto(bm_at(model, parent, bm_block_size()));
+                        let ci: i32 = fr_at(frags, f, ff_inline_size()) - (bm_at(model, parent, bm_edges_inline_start()) + bm_at(model, parent, bm_edges_inline_end()));
+                        let cb: i32 = fr_at(frags, f, ff_block_size()) - (bm_at(model, parent, bm_edges_block_start()) + bm_at(model, parent, bm_edges_block_end()));
+                        let bdef: i32 = rd_rel_definite(model, parent);
+                        let vert: i32 = wm_vertical(fr_at(frags, f, ff_mode()));
+                        let mut cw: i32 = ci;
+                        let mut ch: i32 = cb;
+                        let mut wdef: i32 = 1;
+                        let mut hdef: i32 = bdef;
                         let mut l: i32 = crate::port::cells_at(relpct, at + 1);
                         let mut r: i32 = crate::port::cells_at(relpct, at + 2);
                         let mut t: i32 = crate::port::cells_at(relpct, at + 3);
                         let mut bt: i32 = crate::port::cells_at(relpct, at + 4);
+                        // D1447: PHYSICAL. `left`/`right` are of the
+                        // width, which a vertical containing block's
+                        // block size is, definite only when specified;
+                        // `top`/`bottom` of its height, its inline size.
+                        if vert == 1 {
+                            cw = cb;
+                            ch = ci;
+                            wdef = bdef;
+                            hdef = 1;
+                        }
                         if sz_is_auto(crate::port::cells_at(relpct, at + 5)) == 0 {
-                            l = lu_scale(cw, crate::port::cells_at(relpct, at + 5), 6400);
+                            if wdef == 1 {
+                                l = lu_scale(cw, crate::port::cells_at(relpct, at + 5), 6400);
+                            }
                         }
                         if sz_is_auto(crate::port::cells_at(relpct, at + 6)) == 0 {
-                            r = lu_scale(cw, crate::port::cells_at(relpct, at + 6), 6400);
+                            if wdef == 1 {
+                                r = lu_scale(cw, crate::port::cells_at(relpct, at + 6), 6400);
+                            }
                         }
                         if sz_is_auto(crate::port::cells_at(relpct, at + 7)) == 0 {
                             if hdef == 1 {
@@ -6590,8 +6699,10 @@ pub fn rd_rel_percent(mut rel: &mut crate::port::Cells, relpct: &mut crate::port
                                 bt = lu_scale(ch, crate::port::cells_at(relpct, at + 8), 6400);
                             }
                         }
-                        l = mp_eval(model, b, 102, cw, l);
-                        r = mp_eval(model, b, 103, cw, r);
+                        if wdef == 1 {
+                            l = mp_eval(model, b, 102, cw, l);
+                            r = mp_eval(model, b, 103, cw, r);
+                        }
                         if hdef == 1 {
                             t = mp_eval(model, b, 100, ch, t);
                             bt = mp_eval(model, b, 101, ch, bt);

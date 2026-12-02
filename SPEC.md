@@ -1211,6 +1211,37 @@ This stage owns:
   constant homogeneous w is normalized. See `docs/research/css-transforms.md`
   for the explicit flattening/pagination policy and independent Chrome evidence.
 
+  **Inline containing blocks and relative inlines (D1447):** an absolutely
+  positioned (or contained fixed) box whose nearest containing-block ancestor
+  is a non-atomic inline takes css-position-3 2.1's rectangle, in the line's
+  writing mode and the inline's direction: the start-most CONTENT edges of
+  its first fragment (the start-most on the first line) and, per axis, the
+  end-most content edges of its fragments (the WG's 2023 resolution of
+  csswg-drafts 8284; CSS 2.1 10.1's padding boxes and browsers' padding edges
+  differ, and nome follows the pinned text). A fragment's block edges are on
+  every fragment, its inline-start edge on the first, its inline-end on the
+  last (every one with `box-decoration-break: clone`). The fragments are the
+  text pass's line pieces (`ir-cb-rects`); an inline kept only as a containing
+  block makes rows that paint nothing. The box is drawn on the page of the
+  inline's first fragment, against that page's fragments only (the box is not
+  fragmented, P8.2; the specification is silent on an inline broken across
+  pages). An out-of-flow block inside an inline, which the box tree breaks
+  the inline around, still takes the inline as its containing block (the
+  DOM's nearest establishing ancestor, `tl-inline-cb`); its static position
+  is the box tree's. An ATOMIC inline (an inline-block) is solved against its
+  flow placement. A relatively positioned inline's glyphs, decorations and
+  background move in every writing mode (`left` across the line, `top` along
+  it), and a percentage offset -- negative too, on any box -- is of the
+  nearest block container's physical width or height, `auto` where that is
+  indefinite (CSS 2.1 9.3.2: an `auto` height, including one the text pass
+  measured); a `calc()` mixing a percentage on an inline is still read as
+  `auto`. A formatting-context root narrowed beside floats is laid out again
+  at its own fragmentainer's width on a later page (css-break-3 5.1: each
+  fragmentainer `recalculat[es] sizes ... using its own size`; browsers keep
+  the first width), and its border box never lies over a float's margin box
+  even with a negative margin (CSS 2.1 9.5 says the border box, which no
+  margin moves past).
+
   **HTML overflow and ellipsis (D1172):** `hidden`, `clip`, `scroll` and
   `auto` clip descendant paint to resolved padding edges. Both-axis clips
   follow border-radius; independent clip/visible axes remain square.

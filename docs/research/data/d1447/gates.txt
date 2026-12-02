@@ -1,0 +1,35 @@
+# D1447 gates on the tree rebased on main 0bd21def (D1449) (NOME_REQUIRE_TOOLS=1, GOCACHE=.cache/go-build). Green = exit 0 and no FAIL.
+# local (every one exited 0): gate, FAIL lines, last line of output
+api-diff: FAIL-lines=0 :: ok embedder declarations and host/api-differences agree
+seams: FAIL-lines=0 ::   12 host files, 9432 kin entry points, 0 seams -- none handed an empty arena
+release-check: FAIL-lines=0 :: ok release laws 32
+docs_--lint: FAIL-lines=0 :: ok adopter links and every fenced block classified; nine snippets match displayed code
+gen_kin_hello.kin: FAIL-lines=0 :: }
+tables: FAIL-lines=0 ::   ok   every generated table matches its source data
+research-index: FAIL-lines=0 ::   ok   research-index: 84 notes indexed with descriptions
+engine: FAIL-lines=0 ::   engine: 5640 of 5640 (100.0%)
+positioned: FAIL-lines=0 ::   positioned: 173 of 173 (100.0%)
+absolute: FAIL-lines=0 ::   absolute: 122 of 122 (100.0%)
+floats: FAIL-lines=0 ::   floats: 519 of 519 (100.0%)
+linebox: FAIL-lines=0 ::   linebox: 264 of 264 (100.0%)
+fragmentainer: FAIL-lines=0 ::   fragmentainer: 98 of 98 (100.0%)
+breakprop: FAIL-lines=0 ::   breakprop: 64 of 64 (100.0%)
+paint: FAIL-lines=0 ::   paint: 105 of 105 (100.0%)
+fragassert: FAIL-lines=0 :: fragassert PASS (0 improved)
+textcomplete: FAIL-lines=0 :: textcomplete: 1688 inputs, 280902 source words, 835 missing (144 listed inputs); 0 failing
+driverboxtree: FAIL-lines=0 ::   cost        129.7s for 114 cases over 2 arm(s)
+driverrows: FAIL-lines=0 ::   driverrows: 26 of 26 kinds answer as they should, every arm byte-identical
+settings: FAIL-lines=0 ::     13 setting kinds, including B26's prince-compat, B2 source priorities, D1294 fillable forms and the P6 sheeting/profile/extension items, and D1300's six job
+docs_--check: FAIL-lines=0 :: ok nine compiled/executed quickstarts against bb package artifacts; invoice bytes agree
+package-check: FAIL-lines=0 :: ok clean consumer invoice PDFs byte-identical: {'rust': 'e801ac8f44da1399e23e5e217e940c13e9c930eeedfcab5ce63ed6370241f62c', 'go': 'e801ac8f44da1399e23e5e217e940
+# remote (GitHub Linux runners, run 46996145027, kin/scripts/remote-gates):
+check: FAIL-lines=0 ::   ok   one source, four languages, one answer
+driver: FAIL-lines=0 ::   ok   one CLI, built twice, answers the same bytes where the hosts agree
+engine: FAIL-lines=0 ::   engine: 5621 of 5621 (100.0%)
+harnesses: FAIL-lines=0 ::   ok   every program on a foreign runtime is capped
+identity: FAIL-lines=0 ::   ok   rust and go agree on a 20138656 byte Document
+limits: FAIL-lines=0 ::   ok   an oversized tree grant still refuses before host recursion -- the tree depth limit is 256 and this document reached 257. Raise it with NOME_LIMIT_TREE_D
+reftest: FAIL-lines=0 :: reftest PASS
+unit: FAIL-lines=0 ::   ok   one law, three languages
+wpt: FAIL-lines=0 :: wpt PASS
+# settings: first run on the final tree hit its 1800 s cap beside the inventory (timeout only); the line above is the rerun at 3600 s.

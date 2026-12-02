@@ -32,7 +32,7 @@
                                cn-interface cn-text rp-resource rp-nothing
                                rp-unsaid rp-text]]
             [nome.paintfill :refer [pf-image-width pf-image-height pf-natural]]
-            [nome.lu :refer [lu-from-px]]
+            [nome.lu :refer [lu-from-px lu-scale]]
             [nome.geom :refer [gm-block-size gm-inline-size]]
             [nome.adjoin :refer [af-push af-set af-at af-dir af-bfc af-flow aj-new-bfc af-height-auto af-height-zero]]
             [nome.usedtext :refer [ut-text-orientation ut-clamp-continue us-visibility ut-legacy-flexbox ut-container-type ut-word ut-from ut-to ut-blank ut-has-byte
@@ -55,7 +55,7 @@
                                    us-list-style-position
                                    us-content-visibility us-caption-side
                                    ut-at ut-floats ut-footnote ut-out-of-flow ut-ruby-position]]
-            [nome.usedlen :refer [ul-length ul-pct-of ul-font-size
+            [nome.usedlen :refer [ul-length ul-pct-of ul-inset-pct-of ul-font-size
                                   ul-flex-basis ul-row-gap ul-column-gap
                                   ul-column-width ul-size ul-top ul-edge
                                   ul-margin ul-border-width ul-padding
@@ -444,22 +444,36 @@
   (comment "and a percentage, which layout resolves.")
   (return (ul-size t rows lens el (+ (ul-top) px))))
 
+(defn ^I32 lo-rel-inset [^Blob t ^Cells rows ^Cells lens ^I32 el ^I32 px
+                         ^I32 size]
+  (comment "D1447: an inset as `lo-inset` reads it, but a percentage of `size`")
+  (comment "-- the containing block's extent on that axis -- where that is")
+  (comment "definite (not negative); `auto` where it is not.")
+  (let [^I32 v (lo-inset t rows lens el px)]
+    (if (== (sz-is-auto v) 0) (return v))
+    (if (< size 0) (return v))
+    (let [^I32 pct (ul-inset-pct-of t rows el (+ (ul-top) px))]
+      (if (== (sz-is-auto pct) 1) (return v))
+      (return (lu-scale size pct 6400)))))
+
 (defn ^:pub ^I32 lo-rel-shift [^Blob t ^Cells rows ^Cells lens ^I32 el ^I32 axis
-                               ^I32 flip]
+                               ^I32 flip ^I32 cw ^I32 ch]
   (comment "D1439: `el`'s CSS 2.1 9.4.3 offset on one PHYSICAL axis (0 x, 1 y)")
   (comment "when it is `position: relative`, else nought -- what")
   (comment "`lo-positioned-rows` writes into `rel` for a box with a placement,")
   (comment "asked here for an INLINE box, which has none: the text pass moves")
   (comment "the glyphs it owns instead. `flip` is a right-to-left element's")
-  (comment "horizontal axis. A percentage reads as `auto`: an inline's is of")
-  (comment "its containing block, which the text pass does not know.")
+  (comment "horizontal axis. D1447: a percentage is of the containing block's")
+  (comment "physical width `cw` (`left`, `right`) or height `ch` (`top`,")
+  (comment "`bottom`), and reads as `auto` where that is -1, indefinite (CSS 2.1")
+  (comment "9.3.2), as `rd-rel-percent` reads a block's.")
   (if (< el 0) (return 0))
   (if (!= (ut-word t rows el (us-position) (kwt-positioned)) 0) (return 0))
   (if (== axis 0)
-    (return (rd-rel-offset (lo-inset t rows lens el (px-left))
-                           (lo-inset t rows lens el (px-right)) flip)))
-  (return (rd-rel-offset (lo-inset t rows lens el (px-top))
-                         (lo-inset t rows lens el (px-bottom)) 0)))
+    (return (rd-rel-offset (lo-rel-inset t rows lens el (px-left) cw)
+                           (lo-rel-inset t rows lens el (px-right) cw) flip)))
+  (return (rd-rel-offset (lo-rel-inset t rows lens el (px-top) ch)
+                         (lo-rel-inset t rows lens el (px-bottom) ch) 0)))
 
 (defn ^I32 lo-out-row [^Blob t ^Cells rows ^Cells lens ^Cells wmd ^I32 b
                        ^I32 el ^:mut ^Cells into]
@@ -481,10 +495,10 @@
     (cells-push into (lo-inset t rows lens el s3))
     (cells-push into 0)
     (cells-push into 0)
-    (cells-push into (ul-pct-of t rows el (+ (ul-top) s0)))
-    (cells-push into (ul-pct-of t rows el (+ (ul-top) s1)))
-    (cells-push into (ul-pct-of t rows el (+ (ul-top) s2)))
-    (cells-push into (ul-pct-of t rows el (+ (ul-top) s3)))
+    (cells-push into (ul-inset-pct-of t rows el (+ (ul-top) s0)))
+    (cells-push into (ul-inset-pct-of t rows el (+ (ul-top) s1)))
+    (cells-push into (ul-inset-pct-of t rows el (+ (ul-top) s2)))
+    (cells-push into (ul-inset-pct-of t rows el (+ (ul-top) s3)))
     (cells-push into (wm-ltr)))
   (return 0))
 
@@ -534,10 +548,10 @@
                 (cells-push relpct ir)
                 (cells-push relpct it)
                 (cells-push relpct ib)
-                (cells-push relpct (ul-pct-of t rows el (+ (ul-top) (px-left))))
-                (cells-push relpct (ul-pct-of t rows el (+ (ul-top) (px-right))))
-                (cells-push relpct (ul-pct-of t rows el (+ (ul-top) (px-top))))
-                (cells-push relpct (ul-pct-of t rows el
+                (cells-push relpct (ul-inset-pct-of t rows el (+ (ul-top) (px-left))))
+                (cells-push relpct (ul-inset-pct-of t rows el (+ (ul-top) (px-right))))
+                (cells-push relpct (ul-inset-pct-of t rows el (+ (ul-top) (px-top))))
+                (cells-push relpct (ul-inset-pct-of t rows el
                                               (+ (ul-top) (px-bottom)))))
               (let [^:mut ^I32 k 0]
                 (cells-push relpct 0)

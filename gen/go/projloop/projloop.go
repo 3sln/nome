@@ -20,6 +20,7 @@ import (
 	"nome/footpayload"
 	"nome/formlayout"
 	"nome/fragment"
+	"nome/geom"
 	"nome/imagecodec"
 	"nome/inlinerect"
 	"nome/intrinsic"
@@ -1143,6 +1144,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		// THE OUT-OF-FLOW ROWS EARLY TOO (D1240), for `pj-abs-widths`.
 		layoutfill.LoPositionedRows(boxes, t, rows, lens, wmd, pfixed, pabs, pposn, prel, port.NewCells())
 		transformlayout.TlPosition(boxes, kids, nodes, t, rows, pfixed, pabs, pposn, prel)
+		transformlayout.TlInlineCb(boxes, kids, nodes, t, rows, pfixed, pabs, pposn, prel)
 		// THE INTRINSIC SIZES FOLDED UP THE TREE (D938); a `width:
 		// auto` inline-block shrinks to fit (D944), a flex row's items
 		// take their widths (D946), a grid's are placed and sized
@@ -1395,6 +1397,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	var relpct *port.Cells = port.NewCells()
 	layoutfill.LoPositionedRows(boxes, t, rows, lens, wmd, fixed, abs, posn, rel, relpct)
 	transformlayout.TlPosition(boxes, kids, nodes, t, rows, fixed, abs, posn, rel)
+	transformlayout.TlInlineCb(boxes, kids, nodes, t, rows, fixed, abs, posn, rel)
 	if (port.CellsLen(fixed) > 0) || (port.CellsLen(abs) > 0) {
 		var oof *port.Cells = port.NewCells()
 		var oftok *port.Cells = port.NewCells()
@@ -1406,7 +1409,14 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		round.RdFixed(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, psizes, used, inline, nextRoom, mode, dir)
 		round.RdPlaceOut(frags, links, oof, placed)
 		round.RdStatics(frags, links, boxes, kids, model, posn, lines, heights, facts, port.NewCells(), abs, 1, mode)
-		round.RdAbsolute(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, port.NewCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, out, placed, inline, firstRoom, mode, dir)
+		// D1447: AN INLINE'S RECTANGLE for the boxes whose containing
+		// block it is (css-position-3 2.1), from the text pass's line
+		// pieces and the flow's placements.
+		var icb *port.Cells = port.NewCells()
+		if port.CellsLen(abs) > 0 {
+			inlinerect.IrCbRects(tstat, boxes, t, rows, model, frags, placed, windows, mode, geom.GmWidth(inline, firstRoom, mode), icb)
+		}
+		round.RdAbsolute(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, port.NewCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, out, placed, icb, inline, firstRoom, mode, dir)
 		// B2 (D1298): AND THE PAGES AN ABSOLUTE BOX OF THE INITIAL
 		// CONTAINING BLOCK REACHES, made blank after the flow's, with the
 		// fixed boxes on them. D1430: on the named-page and footnote path

@@ -196,13 +196,17 @@ public static class Inlinerect {
             int lo = nome.Port.CellsAt(clo, ci);
             int hi = nome.Port.CellsAt(chi, ci);
             if ((el >= 0) && (Boxtree.BxAt(boxes, b, Boxtree.BfOuter()) == Display.OtInline())) {
-                if (((Dom.NodeAt(nodes, el, Dom.NfKind()) == Dom.NkElement()) && (Para.PaAtomicBox(boxes, b) == 0)) && ((onlyPainted == 0) || (IrBoxNeeded(boxes, nodes, t, rows, lens, model, b, shadows, filters, scratch) == 1))) {
+                if (((Dom.NodeAt(nodes, el, Dom.NfKind()) == Dom.NkElement()) && (Para.PaAtomicBox(boxes, b) == 0)) && (((onlyPainted == 0) || (IrBoxNeeded(boxes, nodes, t, rows, lens, model, b, shadows, filters, scratch) == 1)) || (IrBoxCb(boxes, nodes, t, rows, b) == 1))) {
                     int j = lo;
                     int ln = 0;
+                    int tag = b;
                     int asc = Para.PaMetricAt(metrics, b, 0);
                     int desc = Para.PaMetricAt(metrics, b, 1);
                     int before = Blocklayout.BmAt(model, b, Blocklayout.BmEdgesBlockStart());
                     int after = Blocklayout.BmAt(model, b, Blocklayout.BmEdgesBlockEnd());
+                    if ((onlyPainted == 1) && (IrBoxNeeded(boxes, nodes, t, rows, lens, model, b, shadows, filters, scratch) == 0)) {
+                        tag = -2 - b;
+                    }
                     while (j <= hi) {
                         int ob = nome.Port.CellsAt(owner, j);
                         int cp = nome.Port.CellsAt(cps, j);
@@ -239,7 +243,7 @@ public static class Inlinerect {
                                     int plo = nome.Port.CellsAt(pieces, piece * 2);
                                     int phi = nome.Port.CellsAt(pieces, (piece * 2) + 1);
                                     if ((phi >= plo) && (h > 0)) {
-                                        nome.Port.CellsPush(rects, b);
+                                        nome.Port.CellsPush(rects, tag);
                                         nome.Port.CellsPush(rects, paragraph);
                                         nome.Port.CellsPush(rects, ln);
                                         nome.Port.CellsPush(rects, plo);
@@ -302,7 +306,9 @@ public static class Inlinerect {
         at = 0;
         while (at < nome.Port.CellsLen(rects)) {
             int box = nome.Port.CellsAt(rects, at);
-            nome.Port.CellsSet(totals, box, nome.Port.CellsAt(totals, box) + nome.Port.CellsAt(rects, at + 5));
+            if (box >= 0) {
+                nome.Port.CellsSet(totals, box, nome.Port.CellsAt(totals, box) + nome.Port.CellsAt(rects, at + 5));
+            }
             at += 7;
         }
         at = 0;
@@ -311,6 +317,10 @@ public static class Inlinerect {
             int paragraph = nome.Port.CellsAt(rects, at + 1);
             int line = nome.Port.CellsAt(rects, at + 2);
             int p = nome.Port.CellsAt(heads, paragraph);
+            // D1447: a containing block's row (`-2 - box`) paints nothing.
+            if (box < 0) {
+                p = -1;
+            }
             while (p >= 0) {
                 if ((line >= Round.RdLwAt(windows, p, Round.RdLwFrom())) && ((Round.RdLwAt(windows, p, Round.RdLwTo()) < 0) || (line < Round.RdLwAt(windows, p, Round.RdLwTo())))) {
                     int parent = Round.RdFpAt(placed, p, Round.RdFpFrag());
@@ -341,7 +351,9 @@ public static class Inlinerect {
                 }
                 p = nome.Port.CellsAt(next, p);
             }
-            nome.Port.CellsSet(offsets, box, nome.Port.CellsAt(offsets, box) + nome.Port.CellsAt(rects, at + 5));
+            if (box >= 0) {
+                nome.Port.CellsSet(offsets, box, nome.Port.CellsAt(offsets, box) + nome.Port.CellsAt(rects, at + 5));
+            }
             at += 7;
         }
         return Round.RdFpCount(placed);
@@ -398,6 +410,9 @@ public static class Inlinerect {
         int filters = Filtervalue.FvEnabled(rows);
         while (b < Boxtree.BxCount(boxes)) {
             if (IrBoxNeeded(boxes, nodes, t, rows, lens, model, b, shadows, filters, scratch) == 1) {
+                return 1;
+            }
+            if (IrBoxCb(boxes, nodes, t, rows, b) == 1) {
                 return 1;
             }
             b += 1;
@@ -458,5 +473,349 @@ public static class Inlinerect {
             }
         }
         return 0;
+    }
+    internal static int IrOofUnder(nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, int el) {
+        // Is there an absolutely positioned or fixed element in `el`'s
+        // subtree? A walk of the DOM below it, stopping at the first.
+        int n = Dom.NodeAt(nodes, el, Dom.NfFirst());
+        while ((n >= 0) && (n != el)) {
+            if (Dom.NodeAt(nodes, n, Dom.NfKind()) == Dom.NkElement()) {
+                int w = Usedtext.UtWord(t, rows, n, Usedtext.UsPosition(), Kwtable.KwtPositioned());
+                if ((w == 1) || (w == 2)) {
+                    return 1;
+                }
+            }
+            if (Dom.NodeAt(nodes, n, Dom.NfFirst()) >= 0) {
+                n = Dom.NodeAt(nodes, n, Dom.NfFirst());
+            } else {
+                while ((n >= 0) && ((n != el) && (Dom.NodeAt(nodes, n, Dom.NfNext()) < 0))) {
+                    n = Dom.NodeAt(nodes, n, Dom.NfParent());
+                }
+                if ((n >= 0) && (n != el)) {
+                    n = Dom.NodeAt(nodes, n, Dom.NfNext());
+                }
+            }
+        }
+        return 0;
+    }
+    public static int IrBoxCb(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, int b) {
+        // Whether inline box `b` may be the containing block of an
+        // out-of-flow box in it: a non-atomic inline that is positioned,
+        // filtered or otherwise contains absolute boxes (`sk-contains-absolute`)
+        // and holds an absolute or fixed element. A superset of the boxes
+        // `po-container` answers (a fixed box in a merely relative span is
+        // counted), which costs rows and changes nothing drawn.
+        int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
+        if (el < 0) {
+            return 0;
+        }
+        if (Boxtree.BxAt(boxes, b, Boxtree.BfOuter()) != Display.OtInline()) {
+            return 0;
+        }
+        if (Dom.NodeAt(nodes, el, Dom.NfKind()) != Dom.NkElement()) {
+            return 0;
+        }
+        if (Para.PaAtomicBox(boxes, b) != 0) {
+            return 0;
+        }
+        if ((Usedtext.UtWord(t, rows, el, Usedtext.UsPosition(), Kwtable.KwtPositioned()) < 0) && ((Filtervalue.FvActive(t, rows, el) == 0) && (Stacking.SkContainsAbsolute(boxes, nodes, t, rows, b) == 0))) {
+            return 0;
+        }
+        return IrOofUnder(nodes, t, rows, el);
+    }
+    internal static int IrSidePos(nome.Port.Cells r, int at, int side) {
+        // Where fragment row `at` of `r` ([el page x0 y0 x1 y1]) is on
+        // `side`, signed so that the START-most along it is the least.
+        if (side == Wm.PxTop()) {
+            return nome.Port.CellsAt(r, at + 3);
+        }
+        if (side == Wm.PxBottom()) {
+            return 0 - nome.Port.CellsAt(r, at + 5);
+        }
+        if (side == Wm.PxLeft()) {
+            return nome.Port.CellsAt(r, at + 2);
+        }
+        return 0 - nome.Port.CellsAt(r, at + 4);
+    }
+    internal static int IrSideCell(int side) {
+        // Which cell of a fragment row holds that side's coordinate.
+        if (side == Wm.PxTop()) {
+            return 3;
+        }
+        if (side == Wm.PxBottom()) {
+            return 5;
+        }
+        if (side == Wm.PxLeft()) {
+            return 2;
+        }
+        return 4;
+    }
+    internal static int IrShrink(nome.Port.Cells r, int at, int side, int by) {
+        // Move fragment row `at`'s `side` inward by `by`.
+        int c = at + IrSideCell(side);
+        if ((side == Wm.PxTop()) || (side == Wm.PxLeft())) {
+            nome.Port.CellsSet(r, c, nome.Port.CellsAt(r, c) + by);
+        } else {
+            nome.Port.CellsSet(r, c, nome.Port.CellsAt(r, c) - by);
+        }
+        return 0;
+    }
+    internal static int IrBefore(nome.Port.Cells r, int a, int b, int bs, int @is) {
+        // Does fragment row `a` come before row `b`: an earlier page, then
+        // block-start-most, then inline-start-most.
+        if (nome.Port.CellsAt(r, a + 1) != nome.Port.CellsAt(r, b + 1)) {
+            if (nome.Port.CellsAt(r, a + 1) < nome.Port.CellsAt(r, b + 1)) {
+                return 1;
+            } else {
+                return 0;
+            }
+        }
+        if (IrSidePos(r, a, bs) != IrSidePos(r, b, bs)) {
+            if (IrSidePos(r, a, bs) < IrSidePos(r, b, bs)) {
+                return 1;
+            } else {
+                return 0;
+            }
+        }
+        if (IrSidePos(r, a, @is) < IrSidePos(r, b, @is)) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int IrCbStride() {
+        return 6;
+    }
+    internal static int IrCbFrags(nome.Port.Cells stats, nome.Port.Cells boxes, nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells fr, nome.Port.Cells eds) {
+        // Each `ir-build` row's border box, physical in its page area, as
+        // `ir-place` puts it: [el page x0 y0 x1 y1] in `fr`, and beside it in
+        // `eds` the box. Answers how many.
+        int n = nome.Port.CellsLen(stats);
+        int np = Round.RdFpCount(placed);
+        nome.Port.Cells heads = nome.Port.NewCells();
+        nome.Port.Cells next = nome.Port.NewCells();
+        int limit = 0;
+        int at = 4;
+        while (at < (n - 1)) {
+            if (nome.Port.CellsAt(stats, at + 1) >= limit) {
+                limit = nome.Port.CellsAt(stats, at + 1) + 1;
+            }
+            at += 7;
+        }
+        at = 0;
+        while (at < limit) {
+            nome.Port.CellsPush(heads, -1);
+            at += 1;
+        }
+        at = 0;
+        while (at < np) {
+            int box = Round.RdFpAt(placed, at, Round.RdFpBox());
+            int prior = -1;
+            if ((box >= 0) && (box < limit)) {
+                prior = nome.Port.CellsAt(heads, box);
+                nome.Port.CellsSet(heads, box, at);
+            }
+            nome.Port.CellsPush(next, prior);
+            at += 1;
+        }
+        at = 4;
+        while (at < (n - 1)) {
+            int raw = nome.Port.CellsAt(stats, at);
+            int box = raw;
+            int paragraph = nome.Port.CellsAt(stats, at + 1);
+            int line = nome.Port.CellsAt(stats, at + 2);
+            int p = -1;
+            if (raw < 0) {
+                box = -2 - raw;
+            }
+            if ((paragraph >= 0) && (paragraph < limit)) {
+                p = nome.Port.CellsAt(heads, paragraph);
+            }
+            while (p >= 0) {
+                if ((line >= Round.RdLwAt(windows, p, Round.RdLwFrom())) && ((Round.RdLwAt(windows, p, Round.RdLwTo()) < 0) || (line < Round.RdLwAt(windows, p, Round.RdLwTo())))) {
+                    int parent = Round.RdFpAt(placed, p, Round.RdFpFrag());
+                    int smode = Fragment.FrAt(frags, parent, Fragment.FfMode());
+                    int pmode = Fragment.FrAt(frags, parent, Fragment.FfFlow());
+                    int ppw = Geom.GmWidth(Fragment.FrAt(frags, parent, Fragment.FfInlineSize()), Fragment.FrAt(frags, parent, Fragment.FfBlockSize()), smode);
+                    int pph = Geom.GmHeight(Fragment.FrAt(frags, parent, Fragment.FfInlineSize()), Fragment.FrAt(frags, parent, Fragment.FfBlockSize()), smode);
+                    int cw = Geom.GmWidth(nome.Port.CellsAt(stats, at + 5), nome.Port.CellsAt(stats, at + 6), pmode);
+                    int ch = Geom.GmHeight(nome.Port.CellsAt(stats, at + 5), nome.Port.CellsAt(stats, at + 6), pmode);
+                    int ri = nome.Port.CellsAt(stats, at + 3);
+                    int rb = nome.Port.CellsAt(stats, at + 4) + Round.RdLwAt(windows, p, Round.RdLwShift());
+                    int x = Round.RdFpAt(placed, p, Round.RdFpInline()) + Geom.GmX(ri, rb, pmode, 0, ppw, pph, cw, ch);
+                    int y = Round.RdFpAt(placed, p, Round.RdFpBlock()) + Geom.GmY(ri, rb, pmode, 0, ppw, pph, cw, ch);
+                    nome.Port.CellsPush(fr, Boxtree.BxAt(boxes, box, Boxtree.BfEl()));
+                    nome.Port.CellsPush(fr, Round.RdFpAt(placed, p, Round.RdFpPage()));
+                    nome.Port.CellsPush(fr, x);
+                    nome.Port.CellsPush(fr, y);
+                    nome.Port.CellsPush(fr, x + cw);
+                    nome.Port.CellsPush(fr, y + ch);
+                    nome.Port.CellsPush(eds, box);
+                    nome.Port.CellsPush(eds, pmode);
+                    p = -1;
+                } else {
+                    p = nome.Port.CellsAt(next, p);
+                }
+            }
+            at += 7;
+        }
+        return nome.Port.CellsLen(fr) / 6;
+    }
+    internal static int IrCbOne(nome.Port.Cells fr, nome.Port.Cells eds, byte[] t, nome.Port.Cells rows, nome.Port.Cells model, int i, int mode, int pw, nome.Port.Cells @out) {
+        // Element `fr`[i]'s rectangle, from every fragment row of it: the
+        // first and last fragments, the start sides from the first (its
+        // content edges), the end sides the extremes over the fragments on
+        // the first one's page, all in the writing mode of the line.
+        int nf = nome.Port.CellsLen(fr) / 6;
+        int el = nome.Port.CellsAt(fr, i * 6);
+        int fmode = nome.Port.CellsAt(eds, (i * 2) + 1);
+        int dir = Wm.WmLtr();
+        if (Usedtext.UtRtl(t, rows, el) == 1) {
+            dir = Wm.WmRtl();
+        }
+        int bs = Wm.WmPhysical(Wm.LgBlockStart(), fmode, dir);
+        int be = Wm.WmPhysical(Wm.LgBlockEnd(), fmode, dir);
+        int @is = Wm.WmPhysical(Wm.LgInlineStart(), fmode, dir);
+        int ie = Wm.WmPhysical(Wm.LgInlineEnd(), fmode, dir);
+        int clone = Usedtext.UtBoxDecorationBreak(t, rows, el);
+        int first = i;
+        int last = i;
+        int j = i;
+        while (j < nf) {
+            if (nome.Port.CellsAt(fr, j * 6) == el) {
+                if (IrBefore(fr, j * 6, first * 6, bs, @is) == 1) {
+                    first = j;
+                }
+                if (IrBefore(fr, last * 6, j * 6, bs, @is) == 1) {
+                    last = j;
+                }
+            }
+            j += 1;
+        }
+        // A fragment's block edges are on every fragment; its inline-start
+        // edge on the first and its inline-end on the last (on every one
+        // with `box-decoration-break: clone`).
+        int pg = nome.Port.CellsAt(fr, (first * 6) + 1);
+        nome.Port.Cells r = nome.Port.NewCells();
+        int f0 = 0;
+        int q = 0;
+        while (q < nf) {
+            if ((nome.Port.CellsAt(fr, q * 6) == el) && (nome.Port.CellsAt(fr, (q * 6) + 1) == pg)) {
+                int qb = nome.Port.CellsAt(eds, q * 2);
+                int o = nome.Port.CellsLen(r);
+                int c = 0;
+                while (c < 6) {
+                    nome.Port.CellsPush(r, nome.Port.CellsAt(fr, (q * 6) + c));
+                    c += 1;
+                }
+                IrShrink(r, o, bs, Blocklayout.BmAt(model, qb, Blocklayout.BmEdgesBlockStart()));
+                IrShrink(r, o, be, Blocklayout.BmAt(model, qb, Blocklayout.BmEdgesBlockEnd()));
+                if ((q == first) || (clone == 1)) {
+                    IrShrink(r, o, @is, Blocklayout.BmAt(model, qb, Blocklayout.BmEdgesInlineStart()));
+                }
+                if ((q == last) || (clone == 1)) {
+                    IrShrink(r, o, ie, Blocklayout.BmAt(model, qb, Blocklayout.BmEdgesInlineEnd()));
+                }
+                if (q == first) {
+                    f0 = o;
+                }
+            }
+            q += 1;
+        }
+        int m = nome.Port.CellsLen(r) / 6;
+        int x0 = nome.Port.CellsAt(r, f0 + 2);
+        int y0 = nome.Port.CellsAt(r, f0 + 3);
+        int x1 = nome.Port.CellsAt(r, f0 + 4);
+        int y1 = nome.Port.CellsAt(r, f0 + 5);
+        int g = 0;
+        // Each END side pushed out to the farthest fragment's.
+        while (g < m) {
+            int o = g * 6;
+            if ((be == Wm.PxLeft()) || (ie == Wm.PxLeft())) {
+                if (nome.Port.CellsAt(r, o + 2) < x0) {
+                    x0 = nome.Port.CellsAt(r, o + 2);
+                }
+            }
+            if ((be == Wm.PxTop()) || (ie == Wm.PxTop())) {
+                if (nome.Port.CellsAt(r, o + 3) < y0) {
+                    y0 = nome.Port.CellsAt(r, o + 3);
+                }
+            }
+            if ((be == Wm.PxRight()) || (ie == Wm.PxRight())) {
+                if (nome.Port.CellsAt(r, o + 4) > x1) {
+                    x1 = nome.Port.CellsAt(r, o + 4);
+                }
+            }
+            if ((be == Wm.PxBottom()) || (ie == Wm.PxBottom())) {
+                if (nome.Port.CellsAt(r, o + 5) > y1) {
+                    y1 = nome.Port.CellsAt(r, o + 5);
+                }
+            }
+            g += 1;
+        }
+        int w = x1 - x0;
+        int h = y1 - y0;
+        if (w < 0) {
+            w = 0;
+        }
+        if (h < 0) {
+            h = 0;
+        }
+        nome.Port.CellsPush(@out, el);
+        nome.Port.CellsPush(@out, pg);
+        if (Wm.WmVertical(mode) == 0) {
+            nome.Port.CellsPush(@out, x0);
+            nome.Port.CellsPush(@out, y0);
+            nome.Port.CellsPush(@out, w);
+            nome.Port.CellsPush(@out, h);
+        } else {
+            nome.Port.CellsPush(@out, y0);
+            if (Wm.WmPhysical(Wm.LgBlockStart(), mode, Wm.WmLtr()) == Wm.PxRight()) {
+                nome.Port.CellsPush(@out, (pw - x0) - w);
+            } else {
+                nome.Port.CellsPush(@out, x0);
+            }
+            nome.Port.CellsPush(@out, h);
+            nome.Port.CellsPush(@out, w);
+        }
+        return 0;
+    }
+    public static int IrCbRects(nome.Port.Cells stats, nome.Port.Cells boxes, byte[] t, nome.Port.Cells rows, nome.Port.Cells model, nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells windows, int mode, int pw, nome.Port.Cells @out) {
+        // Every inline element's containing-block rectangle, one row each
+        // in `out`: the element, the page, and the rectangle as `rd-absolute`
+        // takes a containing block -- its inline and block start in the page
+        // area and its inline and block size, logical in the page's `mode`
+        // (`pw` the page area's width). Keyed by ELEMENT, because an inline
+        // broken around a block (CSS 2.1 9.2.1.1) is several boxes and one
+        // containing block. `placed` and `windows` are the flow's, before
+        // the relative shift (the positioned box moves with its inline).
+        // `stats` is the text pass's (`ir-image-finish`). Answers how many.
+        nome.Port.CellsDrop(@out, 0);
+        int n = nome.Port.CellsLen(stats);
+        if (n <= 4) {
+            return 0;
+        }
+        if (nome.Port.CellsAt(stats, n - 1) != IrImageMarker()) {
+            return 0;
+        }
+        nome.Port.Cells fr = nome.Port.NewCells();
+        nome.Port.Cells eds = nome.Port.NewCells();
+        int nf = IrCbFrags(stats, boxes, frags, placed, windows, fr, eds);
+        int i = 0;
+        while (i < nf) {
+            int el = nome.Port.CellsAt(fr, i * 6);
+            int seen = 0;
+            int k = 0;
+            while ((k < i) && (seen == 0)) {
+                if (nome.Port.CellsAt(fr, k * 6) == el) {
+                    seen = 1;
+                }
+                k += 1;
+            }
+            if (seen == 0) {
+                IrCbOne(fr, eds, t, rows, model, i, mode, pw, @out);
+            }
+            i += 1;
+        }
+        return nome.Port.CellsLen(@out) / IrCbStride();
     }
 }

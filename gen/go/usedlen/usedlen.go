@@ -1712,6 +1712,15 @@ func UlPctOf(t []byte, rows *port.Cells, el int32, k int32) int32 {
 	return sizing.SzPctOfRange(t, ulFrom(t, rows, i), ulTo(t, rows, i))
 }
 
+func UlInsetPctOf(t []byte, rows *port.Cells, el int32, k int32) int32 {
+	// D1447: `ul-pct-of` for an inset, which may be negative.
+	var i int32 = usedtext.UtAt(rows, el, UlSlot(k))
+	if i < 0 {
+		return sizing.SzAuto()
+	}
+	return sizing.SzSignedPctOfRange(t, ulFrom(t, rows, i), ulTo(t, rows, i))
+}
+
 func UlPct(t []byte, rows *port.Cells, lens *port.Cells, el int32, k int32) int32 {
 	// The percentage of a bare percentage or a linear `calc()` with
 	// one in it (D907), in 64ths of a percent, or `sz-auto` for

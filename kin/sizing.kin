@@ -642,6 +642,19 @@
       (return (sz-auto)))
     (return (+ (* whole 64) (quot (+ (* frac 64) (quot scale 2)) scale)))))
 
+(defn ^:pub ^I32 sz-signed-pct-of-range [^Blob b ^I32 from ^I32 n]
+  (comment "D1447: `sz-pct-of-range` for a value that may be NEGATIVE -- an")
+  (comment "inset (`left: -25%`), which the unsigned reader answered `auto`")
+  (comment "for, so a negative percentage offset did not move its box.")
+  (let [^:mut ^I32 i from]
+    (while (and (< i n) (== (blob-u8 b i) 32))
+      (set i (+ i 1)))
+    (if (and (< i n) (== (blob-u8 b i) 45))
+      (let [^I32 v (sz-pct-of-range b (+ i 1) n)]
+        (if (== v (sz-auto)) (return v))
+        (return (- 0 v))))
+    (return (sz-pct-of-range b from n))))
+
 (defn ^:pub ^I32 sz-pct-of [^Blob b]
   (comment "`sz-pct-of-range` over the whole of `b`.")
   (return (sz-pct-of-range b 0 (blob-len b))))

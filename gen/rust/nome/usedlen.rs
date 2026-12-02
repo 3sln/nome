@@ -1595,6 +1595,14 @@ pub fn ul_pct_of(t: &[u8], rows: &mut crate::port::Cells, el: i32, k: i32) -> i3
     }
     return sz_pct_of_range(t, ul_from(t, rows, i), ul_to(t, rows, i));
 }
+pub fn ul_inset_pct_of(t: &[u8], rows: &mut crate::port::Cells, el: i32, k: i32) -> i32 {
+    // D1447: `ul-pct-of` for an inset, which may be negative.
+    let i: i32 = ut_at(rows, el, ul_slot(k));
+    if i < 0 {
+        return sz_auto();
+    }
+    return sz_signed_pct_of_range(t, ul_from(t, rows, i), ul_to(t, rows, i));
+}
 pub fn ul_pct(t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, el: i32, k: i32) -> i32 {
     // The percentage of a bare percentage or a linear `calc()` with
     // one in it (D907), in 64ths of a percent, or `sz-auto` for

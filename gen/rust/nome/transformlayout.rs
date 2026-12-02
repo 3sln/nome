@@ -2,12 +2,15 @@
 // source: nome.transformlayout
 
 use crate::nome::boxtree::*;
+use crate::nome::display::*;
 use crate::nome::dom::*;
 use crate::nome::filtervalue::*;
 use crate::nome::htmltransform::*;
+use crate::nome::kwtable::*;
 use crate::nome::positioned::*;
 use crate::nome::round::*;
 use crate::nome::stacking::*;
+use crate::nome::usedtext::*;
 
 pub(crate) fn tl_filter(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, r#box: i32) -> i32 {
     let el: i32 = bx_at(boxes, r#box, bf_el());
@@ -19,6 +22,25 @@ pub(crate) fn tl_filter(boxes: &mut crate::port::Cells, nodes: &mut crate::port:
         return 0;
     }
     return fv_active(t, rows, el);
+}
+pub(crate) fn tl_sort_abs(mut abs: &mut crate::port::Cells) -> i32 {
+    let mut i: i32 = rd_fx_stride();
+    while i < crate::port::cells_len(abs) {
+        let mut j: i32 = i;
+        while (j > 0) && (crate::port::cells_at(abs, j - rd_fx_stride()) > crate::port::cells_at(abs, j)) {
+            let mut k2: i32 = 0;
+            while k2 < rd_fx_stride() {
+                let v: i32 = crate::port::cells_at(abs, j + k2);
+                let prev: i32 = (j - rd_fx_stride()) + k2;
+                crate::port::cells_set(abs, j + k2, crate::port::cells_at(abs, prev));
+                crate::port::cells_set(abs, prev, v);
+                k2 += 1;
+            }
+            j -= rd_fx_stride();
+        }
+        i += rd_fx_stride();
+    }
+    return 0;
 }
 pub fn tl_position(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, mut fixed: &mut crate::port::Cells, mut abs: &mut crate::port::Cells, mut posn: &mut crate::port::Cells, mut rel: &mut crate::port::Cells) -> i32 {
     let later: i32 = sk_any(t, rows);
@@ -65,21 +87,124 @@ pub fn tl_position(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells
         i += rd_fx_stride();
     }
     crate::port::cells_drop(fixed, kept);
-    i = rd_fx_stride();
-    while i < crate::port::cells_len(abs) {
-        let mut j: i32 = i;
-        while (j > 0) && (crate::port::cells_at(abs, j - rd_fx_stride()) > crate::port::cells_at(abs, j)) {
-            let mut k2: i32 = 0;
-            while k2 < rd_fx_stride() {
-                let v: i32 = crate::port::cells_at(abs, j + k2);
-                let prev: i32 = (j - rd_fx_stride()) + k2;
-                crate::port::cells_set(abs, j + k2, crate::port::cells_at(abs, prev));
-                crate::port::cells_set(abs, prev, v);
-                k2 += 1;
+    tl_sort_abs(abs);
+    return 0;
+}
+pub(crate) fn tl_establishes(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, b: i32, el: i32, fixed: i32) -> i32 {
+    // Does element `el` (box `b`) establish the containing block of an
+    // absolute box (`fixed` 0) or a fixed one (1)?
+    if (ht_active(boxes, nodes, t, rows, b) == 1) || (tl_filter(boxes, nodes, t, rows, b) == 1) {
+        return 1;
+    }
+    if fixed == 1 {
+        return sk_contains_fixed(boxes, nodes, t, rows, b);
+    }
+    if ut_word(t, rows, el, us_position(), kwt_positioned()) >= 0 {
+        return 1;
+    }
+    return sk_contains_absolute(boxes, nodes, t, rows, b);
+}
+pub(crate) fn tl_split_cb(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, parents: &mut crate::port::Cells, elbox: &mut crate::port::Cells, r#box: i32, fixed: i32) -> i32 {
+    // The box of the inline that is `box`'s containing block when the
+    // box tree split it off, else -1.
+    let el: i32 = bx_at(boxes, r#box, bf_el());
+    if el < 0 {
+        return -1;
+    }
+    let mut a: i32 = node_at(nodes, el, nf_parent());
+    while a >= 0 {
+        if node_at(nodes, a, nf_kind()) != nk_element() {
+            return -1;
+        }
+        let ab: i32 = crate::port::cells_at(elbox, a);
+        if ab >= 0 {
+            if tl_establishes(boxes, kids, nodes, t, rows, ab, a, fixed) == 1 {
+                if bx_at(boxes, ab, bf_outer()) != ot_inline() {
+                    return -1;
+                }
+                if bx_at(boxes, ab, bf_inner()) != it_flow() {
+                    return -1;
+                }
+                // Not split off: a box of that element is a box
+                // ancestor, and the tree's answer stands.
+                let mut up: i32 = crate::port::cells_at(parents, r#box);
+                while up >= 0 {
+                    if bx_at(boxes, up, bf_el()) == a {
+                        return -1;
+                    }
+                    up = crate::port::cells_at(parents, up);
+                }
+                return ab;
             }
-            j -= rd_fx_stride();
+        }
+        a = node_at(nodes, a, nf_parent());
+    }
+    return -1;
+}
+pub fn tl_inline_cb(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, mut fixed: &mut crate::port::Cells, mut abs: &mut crate::port::Cells, mut posn: &mut crate::port::Cells, mut rel: &mut crate::port::Cells) -> i32 {
+    // Every out-of-flow box whose containing block is an inline the box
+    // tree split off, pointed at it (fixed ones moved to `abs`, as
+    // `tl-position` moves them). Answers how many.
+    if (crate::port::cells_len(abs) == 0) && (crate::port::cells_len(fixed) == 0) {
+        return 0;
+    }
+    let parents: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let elbox: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut b: i32 = bx_count(boxes) - 1;
+    let mut i: i32 = 0;
+    let mut kept: i32 = 0;
+    let mut moved: i32 = 0;
+    po_parents(boxes, kids, parents);
+    while i < node_count(nodes) {
+        crate::port::cells_push(elbox, -1);
+        i += 1;
+    }
+    // An element's FIRST box (the lowest number), so walked down.
+    while b >= 0 {
+        let el: i32 = bx_at(boxes, b, bf_el());
+        if (el >= 0) && (el < crate::port::cells_len(elbox)) {
+            crate::port::cells_set(elbox, el, b);
+        }
+        b -= 1;
+    }
+    i = 0;
+    while i < crate::port::cells_len(abs) {
+        let r#box: i32 = crate::port::cells_at(abs, i);
+        if crate::port::cells_at(posn, r#box) >= -1 {
+            let cb: i32 = tl_split_cb(boxes, kids, nodes, t, rows, parents, elbox, r#box, 0);
+            if cb >= 0 {
+                crate::port::cells_set(posn, r#box, -2 - cb);
+                crate::port::cells_set(rel, (r#box * 3) + 2, -2 - cb);
+                moved += 1;
+            }
         }
         i += rd_fx_stride();
     }
-    return 0;
+    i = 0;
+    while i < crate::port::cells_len(fixed) {
+        let r#box: i32 = crate::port::cells_at(fixed, i);
+        let cb: i32 = tl_split_cb(boxes, kids, nodes, t, rows, parents, elbox, r#box, 1);
+        let mut k: i32 = 0;
+        while k < rd_fx_stride() {
+            if cb >= 0 {
+                crate::port::cells_push(abs, crate::port::cells_at(fixed, i + k));
+            } else {
+                crate::port::cells_set(fixed, kept + k, crate::port::cells_at(fixed, i + k));
+            }
+            k += 1;
+        }
+        if cb >= 0 {
+            crate::port::cells_set(posn, r#box, -2 - cb);
+            crate::port::cells_set(rel, (r#box * 3) + 2, -2 - cb);
+            moved += 1;
+        } else {
+            kept += rd_fx_stride();
+        }
+        i += rd_fx_stride();
+    }
+    crate::port::cells_drop(fixed, kept);
+    if moved > 0 {
+        tl_sort_abs(abs);
+    }
+    return moved;
 }

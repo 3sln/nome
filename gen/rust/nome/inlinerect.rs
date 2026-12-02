@@ -8,6 +8,7 @@ use crate::nome::dom::*;
 use crate::nome::filtervalue::*;
 use crate::nome::fragment::*;
 use crate::nome::geom::*;
+use crate::nome::kwtable::*;
 use crate::nome::linebox::*;
 use crate::nome::lines::*;
 use crate::nome::lu::*;
@@ -16,8 +17,10 @@ use crate::nome::para::*;
 use crate::nome::round::*;
 use crate::nome::shadowvalue::*;
 use crate::nome::shape::*;
+use crate::nome::stacking::*;
 use crate::nome::usedlen::*;
 use crate::nome::usedtext::*;
+use crate::nome::wm::*;
 
 pub(crate) fn ir_under(up: &mut crate::port::Cells, r#box: i32, ancestor: i32) -> i32 {
     let mut b: i32 = r#box;
@@ -210,13 +213,17 @@ pub fn ir_build(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, 
         let lo: i32 = crate::port::cells_at(clo, ci);
         let hi: i32 = crate::port::cells_at(chi, ci);
         if (el >= 0) && (bx_at(boxes, b, bf_outer()) == ot_inline()) {
-            if ((node_at(nodes, el, nf_kind()) == nk_element()) && (pa_atomic_box(boxes, b) == 0)) && ((only_painted == 0) || (ir_box_needed(boxes, nodes, t, rows, lens, model, b, shadows, filters, scratch) == 1)) {
+            if ((node_at(nodes, el, nf_kind()) == nk_element()) && (pa_atomic_box(boxes, b) == 0)) && (((only_painted == 0) || (ir_box_needed(boxes, nodes, t, rows, lens, model, b, shadows, filters, scratch) == 1)) || (ir_box_cb(boxes, nodes, t, rows, b) == 1)) {
                 let mut j: i32 = lo;
                 let mut ln: i32 = 0;
+                let mut tag: i32 = b;
                 let asc: i32 = pa_metric_at(metrics, b, 0);
                 let desc: i32 = pa_metric_at(metrics, b, 1);
                 let before: i32 = bm_at(model, b, bm_edges_block_start());
                 let after: i32 = bm_at(model, b, bm_edges_block_end());
+                if (only_painted == 1) && (ir_box_needed(boxes, nodes, t, rows, lens, model, b, shadows, filters, scratch) == 0) {
+                    tag = -2 - b;
+                }
                 while j <= hi {
                     let ob: i32 = crate::port::cells_at(owner, j);
                     let cp: i32 = crate::port::cells_at(cps, j);
@@ -253,7 +260,7 @@ pub fn ir_build(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, 
                                 let plo: i32 = crate::port::cells_at(pieces, piece * 2);
                                 let phi: i32 = crate::port::cells_at(pieces, (piece * 2) + 1);
                                 if (phi >= plo) && (h > 0) {
-                                    crate::port::cells_push(rects, b);
+                                    crate::port::cells_push(rects, tag);
                                     crate::port::cells_push(rects, paragraph);
                                     crate::port::cells_push(rects, ln);
                                     crate::port::cells_push(rects, plo);
@@ -316,7 +323,9 @@ pub fn ir_place(rects: &mut crate::port::Cells, mut frags: &mut crate::port::Cel
     at = 0;
     while at < crate::port::cells_len(rects) {
         let r#box: i32 = crate::port::cells_at(rects, at);
-        crate::port::cells_set(totals, r#box, crate::port::cells_at(totals, r#box) + crate::port::cells_at(rects, at + 5));
+        if r#box >= 0 {
+            crate::port::cells_set(totals, r#box, crate::port::cells_at(totals, r#box) + crate::port::cells_at(rects, at + 5));
+        }
         at += 7;
     }
     at = 0;
@@ -325,6 +334,10 @@ pub fn ir_place(rects: &mut crate::port::Cells, mut frags: &mut crate::port::Cel
         let paragraph: i32 = crate::port::cells_at(rects, at + 1);
         let line: i32 = crate::port::cells_at(rects, at + 2);
         let mut p: i32 = crate::port::cells_at(heads, paragraph);
+        // D1447: a containing block's row (`-2 - box`) paints nothing.
+        if r#box < 0 {
+            p = -1;
+        }
         while p >= 0 {
             if (line >= rd_lw_at(windows, p, rd_lw_from())) && ((rd_lw_at(windows, p, rd_lw_to()) < 0) || (line < rd_lw_at(windows, p, rd_lw_to()))) {
                 let parent: i32 = rd_fp_at(placed, p, rd_fp_frag());
@@ -355,7 +368,9 @@ pub fn ir_place(rects: &mut crate::port::Cells, mut frags: &mut crate::port::Cel
             }
             p = crate::port::cells_at(next, p);
         }
-        crate::port::cells_set(offsets, r#box, crate::port::cells_at(offsets, r#box) + crate::port::cells_at(rects, at + 5));
+        if r#box >= 0 {
+            crate::port::cells_set(offsets, r#box, crate::port::cells_at(offsets, r#box) + crate::port::cells_at(rects, at + 5));
+        }
         at += 7;
     }
     return rd_fp_count(placed);
@@ -412,6 +427,9 @@ pub fn ir_image_needed(boxes: &mut crate::port::Cells, nodes: &mut crate::port::
     let filters: i32 = fv_enabled(rows);
     while b < bx_count(boxes) {
         if ir_box_needed(boxes, nodes, t, rows, lens, model, b, shadows, filters, scratch) == 1 {
+            return 1;
+        }
+        if ir_box_cb(boxes, nodes, t, rows, b) == 1 {
             return 1;
         }
         b += 1;
@@ -472,4 +490,348 @@ pub fn ir_image_place(stats: &mut crate::port::Cells, boxes: &mut crate::port::C
         }
     }
     return 0;
+}
+pub(crate) fn ir_oof_under(nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
+    // Is there an absolutely positioned or fixed element in `el`'s
+    // subtree? A walk of the DOM below it, stopping at the first.
+    let mut n: i32 = node_at(nodes, el, nf_first());
+    while (n >= 0) && (n != el) {
+        if node_at(nodes, n, nf_kind()) == nk_element() {
+            let w: i32 = ut_word(t, rows, n, us_position(), kwt_positioned());
+            if (w == 1) || (w == 2) {
+                return 1;
+            }
+        }
+        if node_at(nodes, n, nf_first()) >= 0 {
+            n = node_at(nodes, n, nf_first());
+        } else {
+            while (n >= 0) && ((n != el) && (node_at(nodes, n, nf_next()) < 0)) {
+                n = node_at(nodes, n, nf_parent());
+            }
+            if (n >= 0) && (n != el) {
+                n = node_at(nodes, n, nf_next());
+            }
+        }
+    }
+    return 0;
+}
+pub fn ir_box_cb(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, b: i32) -> i32 {
+    // Whether inline box `b` may be the containing block of an
+    // out-of-flow box in it: a non-atomic inline that is positioned,
+    // filtered or otherwise contains absolute boxes (`sk-contains-absolute`)
+    // and holds an absolute or fixed element. A superset of the boxes
+    // `po-container` answers (a fixed box in a merely relative span is
+    // counted), which costs rows and changes nothing drawn.
+    let el: i32 = bx_at(boxes, b, bf_el());
+    if el < 0 {
+        return 0;
+    }
+    if bx_at(boxes, b, bf_outer()) != ot_inline() {
+        return 0;
+    }
+    if node_at(nodes, el, nf_kind()) != nk_element() {
+        return 0;
+    }
+    if pa_atomic_box(boxes, b) != 0 {
+        return 0;
+    }
+    if (ut_word(t, rows, el, us_position(), kwt_positioned()) < 0) && ((fv_active(t, rows, el) == 0) && (sk_contains_absolute(boxes, nodes, t, rows, b) == 0)) {
+        return 0;
+    }
+    return ir_oof_under(nodes, t, rows, el);
+}
+pub(crate) fn ir_side_pos(r: &mut crate::port::Cells, at: i32, side: i32) -> i32 {
+    // Where fragment row `at` of `r` ([el page x0 y0 x1 y1]) is on
+    // `side`, signed so that the START-most along it is the least.
+    if side == px_top() {
+        return crate::port::cells_at(r, at + 3);
+    }
+    if side == px_bottom() {
+        return 0 - crate::port::cells_at(r, at + 5);
+    }
+    if side == px_left() {
+        return crate::port::cells_at(r, at + 2);
+    }
+    return 0 - crate::port::cells_at(r, at + 4);
+}
+pub(crate) fn ir_side_cell(side: i32) -> i32 {
+    // Which cell of a fragment row holds that side's coordinate.
+    if side == px_top() {
+        return 3;
+    }
+    if side == px_bottom() {
+        return 5;
+    }
+    if side == px_left() {
+        return 2;
+    }
+    return 4;
+}
+pub(crate) fn ir_shrink(mut r: &mut crate::port::Cells, at: i32, side: i32, by: i32) -> i32 {
+    // Move fragment row `at`'s `side` inward by `by`.
+    let c: i32 = at + ir_side_cell(side);
+    if (side == px_top()) || (side == px_left()) {
+        crate::port::cells_set(r, c, crate::port::cells_at(r, c) + by);
+    } else {
+        crate::port::cells_set(r, c, crate::port::cells_at(r, c) - by);
+    }
+    return 0;
+}
+pub(crate) fn ir_before(r: &mut crate::port::Cells, a: i32, b: i32, bs: i32, is: i32) -> i32 {
+    // Does fragment row `a` come before row `b`: an earlier page, then
+    // block-start-most, then inline-start-most.
+    if crate::port::cells_at(r, a + 1) != crate::port::cells_at(r, b + 1) {
+        if crate::port::cells_at(r, a + 1) < crate::port::cells_at(r, b + 1) {
+            return 1;
+        } else {
+            return 0;
+        }
+    }
+    if ir_side_pos(r, a, bs) != ir_side_pos(r, b, bs) {
+        if ir_side_pos(r, a, bs) < ir_side_pos(r, b, bs) {
+            return 1;
+        } else {
+            return 0;
+        }
+    }
+    if ir_side_pos(r, a, is) < ir_side_pos(r, b, is) {
+        return 1;
+    }
+    return 0;
+}
+pub fn ir_cb_stride() -> i32 {
+    return 6;
+}
+pub(crate) fn ir_cb_frags(stats: &mut crate::port::Cells, boxes: &mut crate::port::Cells, frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, mut fr: &mut crate::port::Cells, mut eds: &mut crate::port::Cells) -> i32 {
+    // Each `ir-build` row's border box, physical in its page area, as
+    // `ir-place` puts it: [el page x0 y0 x1 y1] in `fr`, and beside it in
+    // `eds` the box. Answers how many.
+    let n: i32 = crate::port::cells_len(stats);
+    let np: i32 = rd_fp_count(placed);
+    let heads: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let next: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut limit: i32 = 0;
+    let mut at: i32 = 4;
+    while at < (n - 1) {
+        if crate::port::cells_at(stats, at + 1) >= limit {
+            limit = crate::port::cells_at(stats, at + 1) + 1;
+        }
+        at += 7;
+    }
+    at = 0;
+    while at < limit {
+        crate::port::cells_push(heads, -1);
+        at += 1;
+    }
+    at = 0;
+    while at < np {
+        let r#box: i32 = rd_fp_at(placed, at, rd_fp_box());
+        let mut prior: i32 = -1;
+        if (r#box >= 0) && (r#box < limit) {
+            prior = crate::port::cells_at(heads, r#box);
+            crate::port::cells_set(heads, r#box, at);
+        }
+        crate::port::cells_push(next, prior);
+        at += 1;
+    }
+    at = 4;
+    while at < (n - 1) {
+        let raw: i32 = crate::port::cells_at(stats, at);
+        let mut r#box: i32 = raw;
+        let paragraph: i32 = crate::port::cells_at(stats, at + 1);
+        let line: i32 = crate::port::cells_at(stats, at + 2);
+        let mut p: i32 = -1;
+        if raw < 0 {
+            r#box = -2 - raw;
+        }
+        if (paragraph >= 0) && (paragraph < limit) {
+            p = crate::port::cells_at(heads, paragraph);
+        }
+        while p >= 0 {
+            if (line >= rd_lw_at(windows, p, rd_lw_from())) && ((rd_lw_at(windows, p, rd_lw_to()) < 0) || (line < rd_lw_at(windows, p, rd_lw_to()))) {
+                let parent: i32 = rd_fp_at(placed, p, rd_fp_frag());
+                let smode: i32 = fr_at(frags, parent, ff_mode());
+                let pmode: i32 = fr_at(frags, parent, ff_flow());
+                let ppw: i32 = gm_width(fr_at(frags, parent, ff_inline_size()), fr_at(frags, parent, ff_block_size()), smode);
+                let pph: i32 = gm_height(fr_at(frags, parent, ff_inline_size()), fr_at(frags, parent, ff_block_size()), smode);
+                let cw: i32 = gm_width(crate::port::cells_at(stats, at + 5), crate::port::cells_at(stats, at + 6), pmode);
+                let ch: i32 = gm_height(crate::port::cells_at(stats, at + 5), crate::port::cells_at(stats, at + 6), pmode);
+                let ri: i32 = crate::port::cells_at(stats, at + 3);
+                let rb: i32 = crate::port::cells_at(stats, at + 4) + rd_lw_at(windows, p, rd_lw_shift());
+                let x: i32 = rd_fp_at(placed, p, rd_fp_inline()) + gm_x(ri, rb, pmode, 0, ppw, pph, cw, ch);
+                let y: i32 = rd_fp_at(placed, p, rd_fp_block()) + gm_y(ri, rb, pmode, 0, ppw, pph, cw, ch);
+                crate::port::cells_push(fr, bx_at(boxes, r#box, bf_el()));
+                crate::port::cells_push(fr, rd_fp_at(placed, p, rd_fp_page()));
+                crate::port::cells_push(fr, x);
+                crate::port::cells_push(fr, y);
+                crate::port::cells_push(fr, x + cw);
+                crate::port::cells_push(fr, y + ch);
+                crate::port::cells_push(eds, r#box);
+                crate::port::cells_push(eds, pmode);
+                p = -1;
+            } else {
+                p = crate::port::cells_at(next, p);
+            }
+        }
+        at += 7;
+    }
+    return crate::port::cells_len(fr) / 6;
+}
+pub(crate) fn ir_cb_one(fr: &mut crate::port::Cells, eds: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, model: &mut crate::port::Cells, i: i32, mode: i32, pw: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // Element `fr`[i]'s rectangle, from every fragment row of it: the
+    // first and last fragments, the start sides from the first (its
+    // content edges), the end sides the extremes over the fragments on
+    // the first one's page, all in the writing mode of the line.
+    let nf: i32 = crate::port::cells_len(fr) / 6;
+    let el: i32 = crate::port::cells_at(fr, i * 6);
+    let fmode: i32 = crate::port::cells_at(eds, (i * 2) + 1);
+    let mut dir: i32 = wm_ltr();
+    if ut_rtl(t, rows, el) == 1 {
+        dir = wm_rtl();
+    }
+    let bs: i32 = wm_physical(lg_block_start(), fmode, dir);
+    let be: i32 = wm_physical(lg_block_end(), fmode, dir);
+    let is: i32 = wm_physical(lg_inline_start(), fmode, dir);
+    let ie: i32 = wm_physical(lg_inline_end(), fmode, dir);
+    let clone: i32 = ut_box_decoration_break(t, rows, el);
+    let mut first: i32 = i;
+    let mut last: i32 = i;
+    let mut j: i32 = i;
+    while j < nf {
+        if crate::port::cells_at(fr, j * 6) == el {
+            if ir_before(fr, j * 6, first * 6, bs, is) == 1 {
+                first = j;
+            }
+            if ir_before(fr, last * 6, j * 6, bs, is) == 1 {
+                last = j;
+            }
+        }
+        j += 1;
+    }
+    // A fragment's block edges are on every fragment; its inline-start
+    // edge on the first and its inline-end on the last (on every one
+    // with `box-decoration-break: clone`).
+    let pg: i32 = crate::port::cells_at(fr, (first * 6) + 1);
+    let r: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut f0: i32 = 0;
+    let mut q: i32 = 0;
+    while q < nf {
+        if (crate::port::cells_at(fr, q * 6) == el) && (crate::port::cells_at(fr, (q * 6) + 1) == pg) {
+            let qb: i32 = crate::port::cells_at(eds, q * 2);
+            let o: i32 = crate::port::cells_len(r);
+            let mut c: i32 = 0;
+            while c < 6 {
+                crate::port::cells_push(r, crate::port::cells_at(fr, (q * 6) + c));
+                c += 1;
+            }
+            ir_shrink(r, o, bs, bm_at(model, qb, bm_edges_block_start()));
+            ir_shrink(r, o, be, bm_at(model, qb, bm_edges_block_end()));
+            if (q == first) || (clone == 1) {
+                ir_shrink(r, o, is, bm_at(model, qb, bm_edges_inline_start()));
+            }
+            if (q == last) || (clone == 1) {
+                ir_shrink(r, o, ie, bm_at(model, qb, bm_edges_inline_end()));
+            }
+            if q == first {
+                f0 = o;
+            }
+        }
+        q += 1;
+    }
+    let m: i32 = crate::port::cells_len(r) / 6;
+    let mut x0: i32 = crate::port::cells_at(r, f0 + 2);
+    let mut y0: i32 = crate::port::cells_at(r, f0 + 3);
+    let mut x1: i32 = crate::port::cells_at(r, f0 + 4);
+    let mut y1: i32 = crate::port::cells_at(r, f0 + 5);
+    let mut g: i32 = 0;
+    // Each END side pushed out to the farthest fragment's.
+    while g < m {
+        let o: i32 = g * 6;
+        if (be == px_left()) || (ie == px_left()) {
+            if crate::port::cells_at(r, o + 2) < x0 {
+                x0 = crate::port::cells_at(r, o + 2);
+            }
+        }
+        if (be == px_top()) || (ie == px_top()) {
+            if crate::port::cells_at(r, o + 3) < y0 {
+                y0 = crate::port::cells_at(r, o + 3);
+            }
+        }
+        if (be == px_right()) || (ie == px_right()) {
+            if crate::port::cells_at(r, o + 4) > x1 {
+                x1 = crate::port::cells_at(r, o + 4);
+            }
+        }
+        if (be == px_bottom()) || (ie == px_bottom()) {
+            if crate::port::cells_at(r, o + 5) > y1 {
+                y1 = crate::port::cells_at(r, o + 5);
+            }
+        }
+        g += 1;
+    }
+    let mut w: i32 = x1 - x0;
+    let mut h: i32 = y1 - y0;
+    if w < 0 {
+        w = 0;
+    }
+    if h < 0 {
+        h = 0;
+    }
+    crate::port::cells_push(out, el);
+    crate::port::cells_push(out, pg);
+    if wm_vertical(mode) == 0 {
+        crate::port::cells_push(out, x0);
+        crate::port::cells_push(out, y0);
+        crate::port::cells_push(out, w);
+        crate::port::cells_push(out, h);
+    } else {
+        crate::port::cells_push(out, y0);
+        if wm_physical(lg_block_start(), mode, wm_ltr()) == px_right() {
+            crate::port::cells_push(out, (pw - x0) - w);
+        } else {
+            crate::port::cells_push(out, x0);
+        }
+        crate::port::cells_push(out, h);
+        crate::port::cells_push(out, w);
+    }
+    return 0;
+}
+pub fn ir_cb_rects(stats: &mut crate::port::Cells, boxes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, model: &mut crate::port::Cells, frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, mode: i32, pw: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // Every inline element's containing-block rectangle, one row each
+    // in `out`: the element, the page, and the rectangle as `rd-absolute`
+    // takes a containing block -- its inline and block start in the page
+    // area and its inline and block size, logical in the page's `mode`
+    // (`pw` the page area's width). Keyed by ELEMENT, because an inline
+    // broken around a block (CSS 2.1 9.2.1.1) is several boxes and one
+    // containing block. `placed` and `windows` are the flow's, before
+    // the relative shift (the positioned box moves with its inline).
+    // `stats` is the text pass's (`ir-image-finish`). Answers how many.
+    crate::port::cells_drop(out, 0);
+    let n: i32 = crate::port::cells_len(stats);
+    if n <= 4 {
+        return 0;
+    }
+    if crate::port::cells_at(stats, n - 1) != ir_image_marker() {
+        return 0;
+    }
+    let fr: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let eds: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let nf: i32 = ir_cb_frags(stats, boxes, frags, placed, windows, fr, eds);
+    let mut i: i32 = 0;
+    while i < nf {
+        let el: i32 = crate::port::cells_at(fr, i * 6);
+        let mut seen: i32 = 0;
+        let mut k: i32 = 0;
+        while (k < i) && (seen == 0) {
+            if crate::port::cells_at(fr, k * 6) == el {
+                seen = 1;
+            }
+            k += 1;
+        }
+        if seen == 0 {
+            ir_cb_one(fr, eds, t, rows, model, i, mode, pw, out);
+        }
+        i += 1;
+    }
+    return crate::port::cells_len(out) / ir_cb_stride();
 }

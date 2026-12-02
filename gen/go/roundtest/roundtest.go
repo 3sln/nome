@@ -1205,7 +1205,7 @@ func TestAnAbsoluteBoxIsPlacedOnceInItsContainingBlock(t *testing.T) {
 	var pages int32 = round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
 	port.AssertEq(t, pages, 2, "three 50px blocks fill two 100px pages")
 	fragment.FrBoxState(frags, pagefrags, boxtree.BxCount(boxes), state)
-	var many int32 = round.RdAbsolute(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, parents, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, state, port.NewCells(), 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
+	var many int32 = round.RdAbsolute(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, parents, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, state, port.NewCells(), port.NewCells(), 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
 	port.AssertEq(t, many, 1, "ONE placement, whatever the page count")
 	port.AssertEq(t, round.RdFpAt(placed, 0, round.RdFpBox()), 4, "and it is the out-of-flow box")
 	// ON THE CONTAINING BLOCK'S PAGE, which is the root's --
@@ -1275,7 +1275,7 @@ func TestAnAbsoluteBoxIsPlacedAgainstThePaddingBox(t *testing.T) {
 	var pages int32 = round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
 	port.AssertThat(t, pages > 0, "the flow filled at least one page")
 	fragment.FrBoxState(frags, pagefrags, boxtree.BxCount(boxes), state)
-	round.RdAbsolute(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, parents, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, state, port.NewCells(), 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
+	round.RdAbsolute(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, parents, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, state, port.NewCells(), port.NewCells(), 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
 	// The root's border box is the page area, 12800; its padding
 	// box is that less two borders of 640, which is 11520 starting
 	// at 640. A 1600 box at `right: 0` starts 11520 - 1600 = 9920
@@ -1287,7 +1287,7 @@ func TestAnAbsoluteBoxIsPlacedAgainstThePaddingBox(t *testing.T) {
 	// 1600 is 11200, and the difference between the two answers is
 	// exactly the root's far border.
 	var nothing *port.Cells = port.NewCells()
-	round.RdAbsolute(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, parents, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, nothing, state, port.NewCells(), 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
+	round.RdAbsolute(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, parents, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, nothing, state, port.NewCells(), port.NewCells(), 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
 	port.AssertEq(t, round.RdFpAt(placed, 0, round.RdFpInline()), 11200, "against the page area it is 1280 further out")
 	port.AssertEq(t, round.RdFpAt(placed, 0, round.RdFpPage()), 0, "and the initial containing block is the FIRST page")
 }
@@ -1340,7 +1340,7 @@ func TestAnAbsoluteBoxTakesThePaddingBoxOnTheBlockAxis(t *testing.T) {
 	port.CellsSet(posn, rootbox, 1)
 	round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
 	fragment.FrBoxState(frags, pagefrags, boxtree.BxCount(boxes), state)
-	round.RdAbsolute(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, parents, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, state, port.NewCells(), 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
+	round.RdAbsolute(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, parents, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, state, port.NewCells(), port.NewCells(), 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
 	// The root's first fragment is a page tall, 6400; its padding
 	// box is that less the 3200 of block-start border, which is
 	// 3200 starting at 3200. A 6400-tall box at `bottom: 0` starts
@@ -1355,7 +1355,7 @@ func TestAnAbsoluteBoxTakesThePaddingBoxOnTheBlockAxis(t *testing.T) {
 	// less the 6400 box: the border is only at the start, so the
 	// two containing blocks end at the same line.
 	var nothing *port.Cells = port.NewCells()
-	round.RdAbsolute(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, parents, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, nothing, state, port.NewCells(), 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
+	round.RdAbsolute(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, parents, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, nothing, state, port.NewCells(), port.NewCells(), 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
 	port.AssertEq(t, round.RdFpAt(placed, 0, round.RdFpBlock()), 0, "against the page area the box ends where the area does")
 }
 

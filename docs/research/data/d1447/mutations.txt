@@ -1,0 +1,15 @@
+# D1447 mutants (kin/scripts/d1447-mutations.py). M1-M8, M5 again, M10 again and M14 on GitHub's Linux runners (kin/scripts/remote-gates engine, tree before the rebase on 92f4d5b0; the remote gate prints counts, not row names); M9-M13 locally with `kin/scripts/engine D1447 -v`, which names the rows.
+M1 no inline rectangle reaches rd-absolute: RED (remote engine, run 46969204230) -- engine: 5588 of 5600; the twelve inline-containing-block rows that are not controls or atomic
+M2 the start edge is the padding edge: RED (remote engine, run 46969221181) -- engine: 5599 of 5600 (the content-edges row)
+M3 the block end is the first fragment's: RED (remote engine, run 46969245444) -- engine: 5598 of 5600 (split across lines; split across pages)
+M4 the box goes on the last fragment's page: RED (remote engine, run 46969270159) -- engine: 5599 of 5600 (split across pages)
+M5 an rtl inline starts on the left: SURVIVED first (run 46969858160, 5600 of 5600: the first fragment spanned both extremes, so start and end sides gave one rectangle); RED after the row `rtl: the left edge is a later, longer fragment's` was added (run 46982914927) -- engine: 5603 of 5604
+M6 a split-off inline is no containing block: RED (remote engine, run 46969877933) -- engine: 5598 of 5600 (the will-change:filter fixed div; the relative span's absolute div)
+M7 an atomic inline keeps the page-area origin: RED (remote engine, run 46969887661) -- engine: 5598 of 5600 (positioned inline-block; contain:paint inline-block)
+M8 vertical-rl moves the glyphs the wrong way across: RED (remote engine, run 46969907013) -- engine: 5597 of 5600 (vertical-rl glyphs, vertical-lr glyphs and both fragments)
+M9 an inline percentage reads as auto: RED -- rc=1; D1447 relative inline: a percentage of the paragraph's width and height | D1447 relative inline: a span in a span: of the block container, not the outer span
+M10 a nested span resolves against its parent span: SURVIVED first (local engine D1447, 28 of 28: the row read the glyph, which the text pass places); RED after the row `a span in a span: its background moves with its glyphs` was added (remote run 46983860385) -- engine: 5603 of 5604
+M11 a measured auto height is definite: RED -- rc=1; D1447 relative inline: a vertical percentage of an auto height is auto: so does the background
+M12 a negative percentage reads as auto: RED -- rc=1; D1447 relative inline: a vertical-rl page: top is of the height (the inline size), left of the width | D1447 relative inline: a negative percentage on a relative block | D1447 relative inline: a negative percentage on an absolute box
+M13 the text pass reads a measured height as definite: RED -- rc=1; D1447 relative inline: a vertical percentage of an auto height is auto: glyphs stay
+M14 a vertical page reads top as of its block size: RED (remote engine, run 46984026841) -- engine: 5603 of 5604 (the vertical-rl page row)

@@ -16,6 +16,25 @@ public static class Transformlayout {
         }
         return Filtervalue.FvActive(t, rows, el);
     }
+    internal static int TlSortAbs(nome.Port.Cells abs) {
+        int i = Round.RdFxStride();
+        while (i < nome.Port.CellsLen(abs)) {
+            int j = i;
+            while ((j > 0) && (nome.Port.CellsAt(abs, j - Round.RdFxStride()) > nome.Port.CellsAt(abs, j))) {
+                int k2 = 0;
+                while (k2 < Round.RdFxStride()) {
+                    int v = nome.Port.CellsAt(abs, j + k2);
+                    int prev = (j - Round.RdFxStride()) + k2;
+                    nome.Port.CellsSet(abs, j + k2, nome.Port.CellsAt(abs, prev));
+                    nome.Port.CellsSet(abs, prev, v);
+                    k2 += 1;
+                }
+                j -= Round.RdFxStride();
+            }
+            i += Round.RdFxStride();
+        }
+        return 0;
+    }
     public static int TlPosition(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells @fixed, nome.Port.Cells abs, nome.Port.Cells posn, nome.Port.Cells rel) {
         int later = Stacking.SkAny(t, rows);
         if (((Htmltransform.HtAny(t, rows) == 0) && (Filtervalue.FvEnabled(rows) == 0)) && (later == 0)) {
@@ -61,22 +80,125 @@ public static class Transformlayout {
             i += Round.RdFxStride();
         }
         nome.Port.CellsDrop(@fixed, kept);
-        i = Round.RdFxStride();
-        while (i < nome.Port.CellsLen(abs)) {
-            int j = i;
-            while ((j > 0) && (nome.Port.CellsAt(abs, j - Round.RdFxStride()) > nome.Port.CellsAt(abs, j))) {
-                int k2 = 0;
-                while (k2 < Round.RdFxStride()) {
-                    int v = nome.Port.CellsAt(abs, j + k2);
-                    int prev = (j - Round.RdFxStride()) + k2;
-                    nome.Port.CellsSet(abs, j + k2, nome.Port.CellsAt(abs, prev));
-                    nome.Port.CellsSet(abs, prev, v);
-                    k2 += 1;
+        TlSortAbs(abs);
+        return 0;
+    }
+    internal static int TlEstablishes(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, int b, int el, int @fixed) {
+        // Does element `el` (box `b`) establish the containing block of an
+        // absolute box (`fixed` 0) or a fixed one (1)?
+        if ((Htmltransform.HtActive(boxes, nodes, t, rows, b) == 1) || (TlFilter(boxes, nodes, t, rows, b) == 1)) {
+            return 1;
+        }
+        if (@fixed == 1) {
+            return Stacking.SkContainsFixed(boxes, nodes, t, rows, b);
+        }
+        if (Usedtext.UtWord(t, rows, el, Usedtext.UsPosition(), Kwtable.KwtPositioned()) >= 0) {
+            return 1;
+        }
+        return Stacking.SkContainsAbsolute(boxes, nodes, t, rows, b);
+    }
+    internal static int TlSplitCb(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells parents, nome.Port.Cells elbox, int box, int @fixed) {
+        // The box of the inline that is `box`'s containing block when the
+        // box tree split it off, else -1.
+        int el = Boxtree.BxAt(boxes, box, Boxtree.BfEl());
+        if (el < 0) {
+            return -1;
+        }
+        int a = Dom.NodeAt(nodes, el, Dom.NfParent());
+        while (a >= 0) {
+            if (Dom.NodeAt(nodes, a, Dom.NfKind()) != Dom.NkElement()) {
+                return -1;
+            }
+            int ab = nome.Port.CellsAt(elbox, a);
+            if (ab >= 0) {
+                if (TlEstablishes(boxes, kids, nodes, t, rows, ab, a, @fixed) == 1) {
+                    if (Boxtree.BxAt(boxes, ab, Boxtree.BfOuter()) != Display.OtInline()) {
+                        return -1;
+                    }
+                    if (Boxtree.BxAt(boxes, ab, Boxtree.BfInner()) != Display.ItFlow()) {
+                        return -1;
+                    }
+                    // Not split off: a box of that element is a box
+                    // ancestor, and the tree's answer stands.
+                    int up = nome.Port.CellsAt(parents, box);
+                    while (up >= 0) {
+                        if (Boxtree.BxAt(boxes, up, Boxtree.BfEl()) == a) {
+                            return -1;
+                        }
+                        up = nome.Port.CellsAt(parents, up);
+                    }
+                    return ab;
                 }
-                j -= Round.RdFxStride();
+            }
+            a = Dom.NodeAt(nodes, a, Dom.NfParent());
+        }
+        return -1;
+    }
+    public static int TlInlineCb(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells @fixed, nome.Port.Cells abs, nome.Port.Cells posn, nome.Port.Cells rel) {
+        // Every out-of-flow box whose containing block is an inline the box
+        // tree split off, pointed at it (fixed ones moved to `abs`, as
+        // `tl-position` moves them). Answers how many.
+        if ((nome.Port.CellsLen(abs) == 0) && (nome.Port.CellsLen(@fixed) == 0)) {
+            return 0;
+        }
+        nome.Port.Cells parents = nome.Port.NewCells();
+        nome.Port.Cells elbox = nome.Port.NewCells();
+        int b = Boxtree.BxCount(boxes) - 1;
+        int i = 0;
+        int kept = 0;
+        int moved = 0;
+        Positioned.PoParents(boxes, kids, parents);
+        while (i < Dom.NodeCount(nodes)) {
+            nome.Port.CellsPush(elbox, -1);
+            i += 1;
+        }
+        // An element's FIRST box (the lowest number), so walked down.
+        while (b >= 0) {
+            int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
+            if ((el >= 0) && (el < nome.Port.CellsLen(elbox))) {
+                nome.Port.CellsSet(elbox, el, b);
+            }
+            b -= 1;
+        }
+        i = 0;
+        while (i < nome.Port.CellsLen(abs)) {
+            int box = nome.Port.CellsAt(abs, i);
+            if (nome.Port.CellsAt(posn, box) >= -1) {
+                int cb = TlSplitCb(boxes, kids, nodes, t, rows, parents, elbox, box, 0);
+                if (cb >= 0) {
+                    nome.Port.CellsSet(posn, box, -2 - cb);
+                    nome.Port.CellsSet(rel, (box * 3) + 2, -2 - cb);
+                    moved += 1;
+                }
             }
             i += Round.RdFxStride();
         }
-        return 0;
+        i = 0;
+        while (i < nome.Port.CellsLen(@fixed)) {
+            int box = nome.Port.CellsAt(@fixed, i);
+            int cb = TlSplitCb(boxes, kids, nodes, t, rows, parents, elbox, box, 1);
+            int k = 0;
+            while (k < Round.RdFxStride()) {
+                if (cb >= 0) {
+                    nome.Port.CellsPush(abs, nome.Port.CellsAt(@fixed, i + k));
+                } else {
+                    nome.Port.CellsSet(@fixed, kept + k, nome.Port.CellsAt(@fixed, i + k));
+                }
+                k += 1;
+            }
+            if (cb >= 0) {
+                nome.Port.CellsSet(posn, box, -2 - cb);
+                nome.Port.CellsSet(rel, (box * 3) + 2, -2 - cb);
+                moved += 1;
+            } else {
+                kept += Round.RdFxStride();
+            }
+            i += Round.RdFxStride();
+        }
+        nome.Port.CellsDrop(@fixed, kept);
+        if (moved > 0) {
+            TlSortAbs(abs);
+        }
+        return moved;
     }
 }

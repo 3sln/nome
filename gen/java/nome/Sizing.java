@@ -482,6 +482,23 @@ public final class Sizing {
         }
         return (whole * 64) + (((frac * 64) + (scale / 2)) / scale);
     }
+    public static int szSignedPctOfRange(byte[] b, int from, int n) {
+        // D1447: `sz-pct-of-range` for a value that may be NEGATIVE -- an
+        // inset (`left: -25%`), which the unsigned reader answered `auto`
+        // for, so a negative percentage offset did not move its box.
+        int i = from;
+        while ((i < n) && (nome.Port.blobU8(b, i) == 32)) {
+            i += 1;
+        }
+        if ((i < n) && (nome.Port.blobU8(b, i) == 45)) {
+            int v = szPctOfRange(b, i + 1, n);
+            if (v == szAuto()) {
+                return v;
+            }
+            return 0 - v;
+        }
+        return szPctOfRange(b, from, n);
+    }
     public static int szPctOf(byte[] b) {
         // `sz-pct-of-range` over the whole of `b`.
         return szPctOfRange(b, 0, nome.Port.blobLen(b));

@@ -6657,7 +6657,30 @@ func rdAbsMove(frags *port.Cells, links *port.Cells, model *port.Cells, flow *po
 	return 1
 }
 
-func RdAbsolute(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, placed *port.Cells, abstokens *port.Cells, cands *port.Cells, poi *port.Cells, pob *port.Cells, parents *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, abs *port.Cells, posn *port.Cells, state *port.Cells, flow *port.Cells, avail int32, room int32, mode int32, dir int32) int32 {
+func rdIcbRow(boxes *port.Cells, icb *port.Cells, cb int32) int32 {
+	icbV := icb.V
+	// D1447: where containing block `cb`'s row in `icb` (`ir-cb-rects`,
+	// six cells, keyed by element) starts, or -1: a box that has a
+	// fragment of its own is never looked up.
+	if cb < 0 {
+		return -1
+	}
+	var el int32 = boxtree.BxAt(boxes, cb, boxtree.BfEl())
+	var at int32 = 0
+	if el < 0 {
+		return -1
+	}
+	for (at + 5) < int32(len(icbV)) {
+		if icbV[at] == el {
+			return at
+		}
+		at += 6
+	}
+	return -1
+}
+
+func RdAbsolute(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, placed *port.Cells, abstokens *port.Cells, cands *port.Cells, poi *port.Cells, pob *port.Cells, parents *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, abs *port.Cells, posn *port.Cells, state *port.Cells, flow *port.Cells, icb *port.Cells, avail int32, room int32, mode int32, dir int32) int32 {
+	icbV := icb.V
 	// Every absolutely positioned box, placed once. Answers how many
 	// placements there are, which is one per box -- where `rd-fixed`
 	// answers one per (page, box).
@@ -6699,6 +6722,46 @@ func RdAbsolute(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 			var page int32 = rdAbsPage(placed, state, cb)
 			var oi int32 = rdCbOrigin(frags, links, model, facts, placed, cb, 0)
 			var ob int32 = rdCbOrigin(frags, links, model, facts, placed, cb, 1)
+			var irow int32 = rdIcbRow(boxes, icb, cb)
+			// D1447: AN INLINE CONTAINING BLOCK has no fragment, and
+			// `ir-cb-rects` made its rectangle from its line pieces
+			// (css-position-3 2.1): page, origin and size are its.
+			if irow >= 0 {
+				page = icbV[irow+1]
+				oi = icbV[irow+2]
+				ob = icbV[irow+3]
+				wide = icbV[irow+4]
+				tall = icbV[irow+5]
+			}
+			// D1447: AN ATOMIC INLINE (an inline-block, a
+			// `contain: paint` one in WPT contain-paint-022) is a root
+			// fragment the flow placed on its line, not a link of its
+			// paragraph's, so `rd-cb-origin` carried it to nought and
+			// `rd-abs-page` found no page: its flow placement is both.
+			if (irow < 0) && (cb >= 0) {
+				if boxtree.BxAt(boxes, cb, boxtree.BfOuter()) == display.OtInline() {
+					var cf int32 = fragment.FrFirstOf(frags, cb)
+					if (cf >= 0) && (rdParentFrag(frags, links, cf) < 0) {
+						if RdFirstPlacement(placed, cb) < 0 {
+							var frow int32 = RdFirstPlacement(flow, cb)
+							if frow >= 0 {
+								var pw int32 = geom.GmWidth(avail, room, mode)
+								var iedge int32 = blocklayout.BmAt(model, cb, blocklayout.BmBorderInlineStart())
+								if adjoin.AfAt(facts, cb, adjoin.AfDir()) != wm.WmLtr() {
+									iedge = blocklayout.BmAt(model, cb, blocklayout.BmBorderInlineEnd())
+								}
+								page = RdFpAt(flow, frow, RdFpPage())
+								if wm.WmVertical(mode) == 0 {
+									oi = RdFpAt(flow, frow, RdFpInline()) + iedge
+								} else {
+									oi = RdFpAt(flow, frow, RdFpBlock()) + iedge
+								}
+								ob = rdPlBlock(frags, flow, frow, mode, pw) + blocklayout.BmAt(model, cb, blocklayout.BmBorderBlockStart())
+							}
+						}
+					}
+				}
+			}
 			rdFxOne(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, page, i, wide, tall, mode, dir, oi, ob, avail, room)
 			var last int32 = RdFpCount(placed) - 1
 			rdAbsMove(frags, links, model, flow, placed, last, cb, ob, mode, geom.GmWidth(avail, room, mode))
@@ -6903,6 +6966,39 @@ func RdRelpctStride() int32 {
 	return 9
 }
 
+func rdRelCb(boxes *port.Cells, parents *port.Cells, b int32) int32 {
+	parentsV := parents.V
+	// D1447: a relatively positioned box's containing block, the nearest
+	// BLOCK CONTAINER ancestor (CSS 2.1 10.1 item 2): its parent, past
+	// any non-atomic inline -- a percentage on a span in a span was of
+	// the outer span's piece, when it had one.
+	var p int32 = parentsV[b]
+	var hops int32 = 0
+	for (p >= 0) && (hops < 4096) {
+		if (boxtree.BxAt(boxes, p, boxtree.BfOuter()) != display.OtInline()) || (boxtree.BxAt(boxes, p, boxtree.BfInner()) != display.ItFlow()) {
+			return p
+		}
+		p = parentsV[p]
+		hops += 1
+	}
+	return p
+}
+
+func rdRelDefinite(model *port.Cells, box int32) int32 {
+	// D1447: 1 when `box`'s content block size is definite: specified,
+	// not `auto` and not the line total the text pass wrote for an
+	// `auto` one (`bm-content-block`) -- which read as definite, so
+	// `top: 100%` on a span moved its background by its paragraph's
+	// height and its text not at all.
+	if sizing.SzIsAuto(blocklayout.BmAt(model, box, blocklayout.BmBlockSize())) == 1 {
+		return 0
+	}
+	if blocklayout.BmContentBlock(model, box) == 1 {
+		return 0
+	}
+	return 1
+}
+
 func RdRelPercent(rel *port.Cells, relpct *port.Cells, boxes *port.Cells, kids *port.Cells, frags *port.Cells, model *port.Cells, placed *port.Cells, parents *port.Cells) int32 {
 	relV := rel.V
 	relpctV := relpct.V
@@ -6931,23 +7027,42 @@ func RdRelPercent(rel *port.Cells, relpct *port.Cells, boxes *port.Cells, kids *
 		}
 		if any == 1 {
 			if b < np {
-				var parent int32 = port.CellsAt(parents, b)
+				var parent int32 = rdRelCb(boxes, parents, b)
 				if parent >= 0 {
 					var q int32 = RdFirstPlacement(placed, parent)
 					if q >= 0 {
 						var f int32 = RdFpAt(placed, q, RdFpFrag())
-						var cw int32 = fragment.FrAt(frags, f, fragment.FfInlineSize()) - (blocklayout.BmAt(model, parent, blocklayout.BmEdgesInlineStart()) + blocklayout.BmAt(model, parent, blocklayout.BmEdgesInlineEnd()))
-						var ch int32 = fragment.FrAt(frags, f, fragment.FfBlockSize()) - (blocklayout.BmAt(model, parent, blocklayout.BmEdgesBlockStart()) + blocklayout.BmAt(model, parent, blocklayout.BmEdgesBlockEnd()))
-						var hdef int32 = 1 - sizing.SzIsAuto(blocklayout.BmAt(model, parent, blocklayout.BmBlockSize()))
+						var ci int32 = fragment.FrAt(frags, f, fragment.FfInlineSize()) - (blocklayout.BmAt(model, parent, blocklayout.BmEdgesInlineStart()) + blocklayout.BmAt(model, parent, blocklayout.BmEdgesInlineEnd()))
+						var cb int32 = fragment.FrAt(frags, f, fragment.FfBlockSize()) - (blocklayout.BmAt(model, parent, blocklayout.BmEdgesBlockStart()) + blocklayout.BmAt(model, parent, blocklayout.BmEdgesBlockEnd()))
+						var bdef int32 = rdRelDefinite(model, parent)
+						var vert int32 = wm.WmVertical(fragment.FrAt(frags, f, fragment.FfMode()))
+						var cw int32 = ci
+						var ch int32 = cb
+						var wdef int32 = 1
+						var hdef int32 = bdef
 						var l int32 = relpctV[at+1]
 						var r int32 = relpctV[at+2]
 						var t int32 = relpctV[at+3]
 						var bt int32 = relpctV[at+4]
+						// D1447: PHYSICAL. `left`/`right` are of the
+						// width, which a vertical containing block's
+						// block size is, definite only when specified;
+						// `top`/`bottom` of its height, its inline size.
+						if vert == 1 {
+							cw = cb
+							ch = ci
+							wdef = bdef
+							hdef = 1
+						}
 						if sizing.SzIsAuto(relpctV[at+5]) == 0 {
-							l = lu.LuScale(cw, relpctV[at+5], 6400)
+							if wdef == 1 {
+								l = lu.LuScale(cw, relpctV[at+5], 6400)
+							}
 						}
 						if sizing.SzIsAuto(relpctV[at+6]) == 0 {
-							r = lu.LuScale(cw, relpctV[at+6], 6400)
+							if wdef == 1 {
+								r = lu.LuScale(cw, relpctV[at+6], 6400)
+							}
 						}
 						if sizing.SzIsAuto(relpctV[at+7]) == 0 {
 							if hdef == 1 {
@@ -6959,8 +7074,10 @@ func RdRelPercent(rel *port.Cells, relpct *port.Cells, boxes *port.Cells, kids *
 								bt = lu.LuScale(ch, relpctV[at+8], 6400)
 							}
 						}
-						l = layoutplans.MpEval(model, b, 102, cw, l)
-						r = layoutplans.MpEval(model, b, 103, cw, r)
+						if wdef == 1 {
+							l = layoutplans.MpEval(model, b, 102, cw, l)
+							r = layoutplans.MpEval(model, b, 103, cw, r)
+						}
 						if hdef == 1 {
 							t = layoutplans.MpEval(model, b, 100, ch, t)
 							bt = layoutplans.MpEval(model, b, 101, ch, bt)

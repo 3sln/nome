@@ -482,6 +482,23 @@ public static class Sizing {
         }
         return (whole * 64) + (((frac * 64) + (scale / 2)) / scale);
     }
+    public static int SzSignedPctOfRange(byte[] b, int from, int n) {
+        // D1447: `sz-pct-of-range` for a value that may be NEGATIVE -- an
+        // inset (`left: -25%`), which the unsigned reader answered `auto`
+        // for, so a negative percentage offset did not move its box.
+        int i = from;
+        while ((i < n) && (nome.Port.BlobU8(b, i) == 32)) {
+            i += 1;
+        }
+        if ((i < n) && (nome.Port.BlobU8(b, i) == 45)) {
+            int v = SzPctOfRange(b, i + 1, n);
+            if (v == SzAuto()) {
+                return v;
+            }
+            return 0 - v;
+        }
+        return SzPctOfRange(b, from, n);
+    }
     public static int SzPctOf(byte[] b) {
         // `sz-pct-of-range` over the whole of `b`.
         return SzPctOfRange(b, 0, nome.Port.BlobLen(b));

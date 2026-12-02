@@ -6275,7 +6275,27 @@ public static class Round {
         RdPlSetBlock(frags, placed, row, mode, pw, lorigin + (off - lc));
         return 1;
     }
-    public static int RdAbsolute(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells placed, nome.Port.Cells abstokens, nome.Port.Cells cands, nome.Port.Cells poi, nome.Port.Cells pob, nome.Port.Cells parents, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells abs, nome.Port.Cells posn, nome.Port.Cells state, nome.Port.Cells flow, int avail, int room, int mode, int dir) {
+    internal static int RdIcbRow(nome.Port.Cells boxes, nome.Port.Cells icb, int cb) {
+        // D1447: where containing block `cb`'s row in `icb` (`ir-cb-rects`,
+        // six cells, keyed by element) starts, or -1: a box that has a
+        // fragment of its own is never looked up.
+        if (cb < 0) {
+            return -1;
+        }
+        int el = Boxtree.BxAt(boxes, cb, Boxtree.BfEl());
+        int at = 0;
+        if (el < 0) {
+            return -1;
+        }
+        while ((at + 5) < nome.Port.CellsLen(icb)) {
+            if (nome.Port.CellsAt(icb, at) == el) {
+                return at;
+            }
+            at += 6;
+        }
+        return -1;
+    }
+    public static int RdAbsolute(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells placed, nome.Port.Cells abstokens, nome.Port.Cells cands, nome.Port.Cells poi, nome.Port.Cells pob, nome.Port.Cells parents, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells abs, nome.Port.Cells posn, nome.Port.Cells state, nome.Port.Cells flow, nome.Port.Cells icb, int avail, int room, int mode, int dir) {
         // Every absolutely positioned box, placed once. Answers how many
         // placements there are, which is one per box -- where `rd-fixed`
         // answers one per (page, box).
@@ -6317,6 +6337,46 @@ public static class Round {
                 int page = RdAbsPage(placed, state, cb);
                 int oi = RdCbOrigin(frags, links, model, facts, placed, cb, 0);
                 int ob = RdCbOrigin(frags, links, model, facts, placed, cb, 1);
+                int irow = RdIcbRow(boxes, icb, cb);
+                // D1447: AN INLINE CONTAINING BLOCK has no fragment, and
+                // `ir-cb-rects` made its rectangle from its line pieces
+                // (css-position-3 2.1): page, origin and size are its.
+                if (irow >= 0) {
+                    page = nome.Port.CellsAt(icb, irow + 1);
+                    oi = nome.Port.CellsAt(icb, irow + 2);
+                    ob = nome.Port.CellsAt(icb, irow + 3);
+                    wide = nome.Port.CellsAt(icb, irow + 4);
+                    tall = nome.Port.CellsAt(icb, irow + 5);
+                }
+                // D1447: AN ATOMIC INLINE (an inline-block, a
+                // `contain: paint` one in WPT contain-paint-022) is a root
+                // fragment the flow placed on its line, not a link of its
+                // paragraph's, so `rd-cb-origin` carried it to nought and
+                // `rd-abs-page` found no page: its flow placement is both.
+                if ((irow < 0) && (cb >= 0)) {
+                    if (Boxtree.BxAt(boxes, cb, Boxtree.BfOuter()) == Display.OtInline()) {
+                        int cf = Fragment.FrFirstOf(frags, cb);
+                        if ((cf >= 0) && (RdParentFrag(frags, links, cf) < 0)) {
+                            if (RdFirstPlacement(placed, cb) < 0) {
+                                int frow = RdFirstPlacement(flow, cb);
+                                if (frow >= 0) {
+                                    int pw = Geom.GmWidth(avail, room, mode);
+                                    int iedge = Blocklayout.BmAt(model, cb, Blocklayout.BmBorderInlineStart());
+                                    if (Adjoin.AfAt(facts, cb, Adjoin.AfDir()) != Wm.WmLtr()) {
+                                        iedge = Blocklayout.BmAt(model, cb, Blocklayout.BmBorderInlineEnd());
+                                    }
+                                    page = RdFpAt(flow, frow, RdFpPage());
+                                    if (Wm.WmVertical(mode) == 0) {
+                                        oi = RdFpAt(flow, frow, RdFpInline()) + iedge;
+                                    } else {
+                                        oi = RdFpAt(flow, frow, RdFpBlock()) + iedge;
+                                    }
+                                    ob = RdPlBlock(frags, flow, frow, mode, pw) + Blocklayout.BmAt(model, cb, Blocklayout.BmBorderBlockStart());
+                                }
+                            }
+                        }
+                    }
+                }
                 RdFxOne(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, page, i, wide, tall, mode, dir, oi, ob, avail, room);
                 int last = RdFpCount(placed) - 1;
                 RdAbsMove(frags, links, model, flow, placed, last, cb, ob, mode, Geom.GmWidth(avail, room, mode));
@@ -6506,6 +6566,36 @@ public static class Round {
     public static int RdRelpctStride() {
         return 9;
     }
+    internal static int RdRelCb(nome.Port.Cells boxes, nome.Port.Cells parents, int b) {
+        // D1447: a relatively positioned box's containing block, the nearest
+        // BLOCK CONTAINER ancestor (CSS 2.1 10.1 item 2): its parent, past
+        // any non-atomic inline -- a percentage on a span in a span was of
+        // the outer span's piece, when it had one.
+        int p = nome.Port.CellsAt(parents, b);
+        int hops = 0;
+        while ((p >= 0) && (hops < 4096)) {
+            if ((Boxtree.BxAt(boxes, p, Boxtree.BfOuter()) != Display.OtInline()) || (Boxtree.BxAt(boxes, p, Boxtree.BfInner()) != Display.ItFlow())) {
+                return p;
+            }
+            p = nome.Port.CellsAt(parents, p);
+            hops += 1;
+        }
+        return p;
+    }
+    internal static int RdRelDefinite(nome.Port.Cells model, int box) {
+        // D1447: 1 when `box`'s content block size is definite: specified,
+        // not `auto` and not the line total the text pass wrote for an
+        // `auto` one (`bm-content-block`) -- which read as definite, so
+        // `top: 100%` on a span moved its background by its paragraph's
+        // height and its text not at all.
+        if (Sizing.SzIsAuto(Blocklayout.BmAt(model, box, Blocklayout.BmBlockSize())) == 1) {
+            return 0;
+        }
+        if (Blocklayout.BmContentBlock(model, box) == 1) {
+            return 0;
+        }
+        return 1;
+    }
     public static int RdRelPercent(nome.Port.Cells rel, nome.Port.Cells relpct, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells frags, nome.Port.Cells model, nome.Port.Cells placed, nome.Port.Cells parents) {
         // Resolve each row with a percentage into `rel`. Answers how many.
         Positioned.PoParents(boxes, kids, parents);
@@ -6532,23 +6622,42 @@ public static class Round {
             }
             if (any == 1) {
                 if (b < np) {
-                    int parent = nome.Port.CellsAt(parents, b);
+                    int parent = RdRelCb(boxes, parents, b);
                     if (parent >= 0) {
                         int q = RdFirstPlacement(placed, parent);
                         if (q >= 0) {
                             int f = RdFpAt(placed, q, RdFpFrag());
-                            int cw = Fragment.FrAt(frags, f, Fragment.FfInlineSize()) - (Blocklayout.BmAt(model, parent, Blocklayout.BmEdgesInlineStart()) + Blocklayout.BmAt(model, parent, Blocklayout.BmEdgesInlineEnd()));
-                            int ch = Fragment.FrAt(frags, f, Fragment.FfBlockSize()) - (Blocklayout.BmAt(model, parent, Blocklayout.BmEdgesBlockStart()) + Blocklayout.BmAt(model, parent, Blocklayout.BmEdgesBlockEnd()));
-                            int hdef = 1 - Sizing.SzIsAuto(Blocklayout.BmAt(model, parent, Blocklayout.BmBlockSize()));
+                            int ci = Fragment.FrAt(frags, f, Fragment.FfInlineSize()) - (Blocklayout.BmAt(model, parent, Blocklayout.BmEdgesInlineStart()) + Blocklayout.BmAt(model, parent, Blocklayout.BmEdgesInlineEnd()));
+                            int cb = Fragment.FrAt(frags, f, Fragment.FfBlockSize()) - (Blocklayout.BmAt(model, parent, Blocklayout.BmEdgesBlockStart()) + Blocklayout.BmAt(model, parent, Blocklayout.BmEdgesBlockEnd()));
+                            int bdef = RdRelDefinite(model, parent);
+                            int vert = Wm.WmVertical(Fragment.FrAt(frags, f, Fragment.FfMode()));
+                            int cw = ci;
+                            int ch = cb;
+                            int wdef = 1;
+                            int hdef = bdef;
                             int l = nome.Port.CellsAt(relpct, at + 1);
                             int r = nome.Port.CellsAt(relpct, at + 2);
                             int t = nome.Port.CellsAt(relpct, at + 3);
                             int bt = nome.Port.CellsAt(relpct, at + 4);
+                            // D1447: PHYSICAL. `left`/`right` are of the
+                            // width, which a vertical containing block's
+                            // block size is, definite only when specified;
+                            // `top`/`bottom` of its height, its inline size.
+                            if (vert == 1) {
+                                cw = cb;
+                                ch = ci;
+                                wdef = bdef;
+                                hdef = 1;
+                            }
                             if (Sizing.SzIsAuto(nome.Port.CellsAt(relpct, at + 5)) == 0) {
-                                l = Lu.LuScale(cw, nome.Port.CellsAt(relpct, at + 5), 6400);
+                                if (wdef == 1) {
+                                    l = Lu.LuScale(cw, nome.Port.CellsAt(relpct, at + 5), 6400);
+                                }
                             }
                             if (Sizing.SzIsAuto(nome.Port.CellsAt(relpct, at + 6)) == 0) {
-                                r = Lu.LuScale(cw, nome.Port.CellsAt(relpct, at + 6), 6400);
+                                if (wdef == 1) {
+                                    r = Lu.LuScale(cw, nome.Port.CellsAt(relpct, at + 6), 6400);
+                                }
                             }
                             if (Sizing.SzIsAuto(nome.Port.CellsAt(relpct, at + 7)) == 0) {
                                 if (hdef == 1) {
@@ -6560,8 +6669,10 @@ public static class Round {
                                     bt = Lu.LuScale(ch, nome.Port.CellsAt(relpct, at + 8), 6400);
                                 }
                             }
-                            l = Layoutplans.MpEval(model, b, 102, cw, l);
-                            r = Layoutplans.MpEval(model, b, 103, cw, r);
+                            if (wdef == 1) {
+                                l = Layoutplans.MpEval(model, b, 102, cw, l);
+                                r = Layoutplans.MpEval(model, b, 103, cw, r);
+                            }
                             if (hdef == 1) {
                                 t = Layoutplans.MpEval(model, b, 100, ch, t);
                                 bt = Layoutplans.MpEval(model, b, 101, ch, bt);

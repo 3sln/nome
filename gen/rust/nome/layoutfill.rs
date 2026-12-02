@@ -19,6 +19,7 @@ use crate::nome::geom::*;
 use crate::nome::gridtemplate::*;
 use crate::nome::kwtable::*;
 use crate::nome::lengthattach::*;
+use crate::nome::lu::*;
 use crate::nome::mathdata::*;
 use crate::nome::modelmeta::*;
 use crate::nome::multicol::*;
@@ -407,14 +408,33 @@ pub(crate) fn lo_inset(t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate
     // and a percentage, which layout resolves.
     return ul_size(t, rows, lens, el, ul_top() + px);
 }
-pub fn lo_rel_shift(t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, el: i32, axis: i32, flip: i32) -> i32 {
+pub(crate) fn lo_rel_inset(t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, el: i32, px: i32, size: i32) -> i32 {
+    // D1447: an inset as `lo-inset` reads it, but a percentage of `size`
+    // -- the containing block's extent on that axis -- where that is
+    // definite (not negative); `auto` where it is not.
+    let v: i32 = lo_inset(t, rows, lens, el, px);
+    if sz_is_auto(v) == 0 {
+        return v;
+    }
+    if size < 0 {
+        return v;
+    }
+    let pct: i32 = ul_inset_pct_of(t, rows, el, ul_top() + px);
+    if sz_is_auto(pct) == 1 {
+        return v;
+    }
+    return lu_scale(size, pct, 6400);
+}
+pub fn lo_rel_shift(t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, el: i32, axis: i32, flip: i32, cw: i32, ch: i32) -> i32 {
     // D1439: `el`'s CSS 2.1 9.4.3 offset on one PHYSICAL axis (0 x, 1 y)
     // when it is `position: relative`, else nought -- what
     // `lo-positioned-rows` writes into `rel` for a box with a placement,
     // asked here for an INLINE box, which has none: the text pass moves
     // the glyphs it owns instead. `flip` is a right-to-left element's
-    // horizontal axis. A percentage reads as `auto`: an inline's is of
-    // its containing block, which the text pass does not know.
+    // horizontal axis. D1447: a percentage is of the containing block's
+    // physical width `cw` (`left`, `right`) or height `ch` (`top`,
+    // `bottom`), and reads as `auto` where that is -1, indefinite (CSS 2.1
+    // 9.3.2), as `rd-rel-percent` reads a block's.
     if el < 0 {
         return 0;
     }
@@ -422,9 +442,9 @@ pub fn lo_rel_shift(t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::p
         return 0;
     }
     if axis == 0 {
-        return rd_rel_offset(lo_inset(t, rows, lens, el, px_left()), lo_inset(t, rows, lens, el, px_right()), flip);
+        return rd_rel_offset(lo_rel_inset(t, rows, lens, el, px_left(), cw), lo_rel_inset(t, rows, lens, el, px_right(), cw), flip);
     }
-    return rd_rel_offset(lo_inset(t, rows, lens, el, px_top()), lo_inset(t, rows, lens, el, px_bottom()), 0);
+    return rd_rel_offset(lo_rel_inset(t, rows, lens, el, px_top(), ch), lo_rel_inset(t, rows, lens, el, px_bottom(), ch), 0);
 }
 pub(crate) fn lo_out_row(t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, b: i32, el: i32, mut into: &mut crate::port::Cells) -> i32 {
     // One out-of-flow box's row: the box, its four insets in the
@@ -445,10 +465,10 @@ pub(crate) fn lo_out_row(t: &[u8], rows: &mut crate::port::Cells, lens: &mut cra
     crate::port::cells_push(into, lo_inset(t, rows, lens, el, s3));
     crate::port::cells_push(into, 0);
     crate::port::cells_push(into, 0);
-    crate::port::cells_push(into, ul_pct_of(t, rows, el, ul_top() + s0));
-    crate::port::cells_push(into, ul_pct_of(t, rows, el, ul_top() + s1));
-    crate::port::cells_push(into, ul_pct_of(t, rows, el, ul_top() + s2));
-    crate::port::cells_push(into, ul_pct_of(t, rows, el, ul_top() + s3));
+    crate::port::cells_push(into, ul_inset_pct_of(t, rows, el, ul_top() + s0));
+    crate::port::cells_push(into, ul_inset_pct_of(t, rows, el, ul_top() + s1));
+    crate::port::cells_push(into, ul_inset_pct_of(t, rows, el, ul_top() + s2));
+    crate::port::cells_push(into, ul_inset_pct_of(t, rows, el, ul_top() + s3));
     crate::port::cells_push(into, wm_ltr());
     return 0;
 }
@@ -498,10 +518,10 @@ pub fn lo_positioned_rows(boxes: &mut crate::port::Cells, t: &[u8], rows: &mut c
             crate::port::cells_push(relpct, ir);
             crate::port::cells_push(relpct, it);
             crate::port::cells_push(relpct, ib);
-            crate::port::cells_push(relpct, ul_pct_of(t, rows, el, ul_top() + px_left()));
-            crate::port::cells_push(relpct, ul_pct_of(t, rows, el, ul_top() + px_right()));
-            crate::port::cells_push(relpct, ul_pct_of(t, rows, el, ul_top() + px_top()));
-            crate::port::cells_push(relpct, ul_pct_of(t, rows, el, ul_top() + px_bottom()));
+            crate::port::cells_push(relpct, ul_inset_pct_of(t, rows, el, ul_top() + px_left()));
+            crate::port::cells_push(relpct, ul_inset_pct_of(t, rows, el, ul_top() + px_right()));
+            crate::port::cells_push(relpct, ul_inset_pct_of(t, rows, el, ul_top() + px_top()));
+            crate::port::cells_push(relpct, ul_inset_pct_of(t, rows, el, ul_top() + px_bottom()));
         } else {
             let mut k: i32 = 0;
             crate::port::cells_push(relpct, 0);

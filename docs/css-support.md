@@ -22,7 +22,7 @@ The counts below derive from committed expectations, not a new WPT run.
 | css-backgrounds | 1 / 2 | 0 |
 | css-break | 13 / 16 | 0 |
 | css-color | 2 / 2 | 0 |
-| css-contain | 40 / 61 | 0 |
+| css-contain | 41 / 61 | 0 |
 | css-counter-styles | 2 / 2 | 0 |
 | css-flexbox | 0 / 1 | 0 |
 | css-fonts | 1 / 1 | 2 |
@@ -35,7 +35,7 @@ The counts below derive from committed expectations, not a new WPT run.
 | css-tables | 4 / 4 | 0 |
 | css-text | 16 / 17 | 0 |
 | css-values | 1 / 2 | 0 |
-| css-will-change | 26 / 38 | 0 |
+| css-will-change | 28 / 38 | 0 |
 | css-writing-modes | 9 / 14 | 0 |
 | mathml | 10 / 16 | 0 |
 
@@ -70,7 +70,7 @@ The counts below derive from committed expectations, not a new WPT run.
 | Mask borders | partial | css-masking-1 §8: alpha or luminance nine-slice masks with border-image's geometry, multiplied into the mask-image layers, sliced or cloned across fragments; PDF, PNG and SVG output. | [D1406](../ROADMAP.md#decisions-log), [docs/research/css-html-masks.md](../docs/research/css-html-masks.md) |
 | Blending and image sampling | partial | Sixteen native PDF blend modes and sampling metadata; PDF viewers choose reconstruction kernels. | [D1183](../ROADMAP.md#decisions-log), [D1184](../ROADMAP.md#decisions-log), [docs/research/css-blending.md](../docs/research/css-blending.md) |
 | Containment and stacking-context triggers | partial | Every CSS stacking-context trigger makes one (CSS 2.1 Appendix E plus opacity, transform, perspective, transform-style: preserve-3d, filter, backdrop-filter, clip-path, mask, mix-blend-mode, isolation, position: fixed/sticky, contain: layout/paint/strict/content, container-type: size/inline-size, will-change naming a triggering property); z-index orders flex and grid items without position. Layout and paint containment, perspective, preserve-3d, backdrop-filter and the matching will-change names contain fixed and absolute descendants; layout and paint containment establish an independent formatting context; paint containment clips each visible axis at the padding box (PDF, PNG, SVG). Size, inline-size and strict containment size the box as if empty (block, paragraph, flex and grid heights; shrink-to-fit widths), like container-type (D1439). Not done: contain-intrinsic-size (read as none), style containment of counters and quotes, layout containment's baseline suppression and forced-break confinement, 3D perspective rendering, offset-path and view-transition-name triggers. | [D1436](../ROADMAP.md#decisions-log), [SPEC.md](../SPEC.md), [test/paint/README.md](../test/paint/README.md) |
-| Sticky print positioning | partial | Unscrolled print scrollport constraints; varying named-page and vertical fragmented coverage remains bounded. Relative offsets move block boxes and, since D1439, inline boxes and ::before/::after with their text across line fragments (horizontal lines; a percentage on an inline reads as auto). An inline is not yet the containing block of positioned descendants (they use the next block ancestor's or the page area). | [D1185](../ROADMAP.md#decisions-log), [docs/research/css-sticky-print.md](../docs/research/css-sticky-print.md) |
+| Sticky print positioning | partial | Unscrolled print scrollport constraints; varying named-page and vertical fragmented coverage remains bounded. Relative offsets move block boxes and, since D1439, inline boxes and ::before/::after with their text across line fragments, in every writing mode since D1447, where a percentage offset (negative too) is of the nearest block container (auto against an indefinite height; a calc() with a percentage on an inline still reads as auto). Since D1447 a positioned or containing inline is the containing block of its absolute and fixed descendants (css-position-3 2.1: its first fragment's start-most content edges to its fragments' end-most ones, on the first fragment's page), block-level ones the box tree splits it around included, and an inline-block is solved against its own placement. | [D1185](../ROADMAP.md#decisions-log), [docs/research/css-sticky-print.md](../docs/research/css-sticky-print.md) |
 | Filters | partial | Color functions, opacity, drop-shadow and CSS blur(); SVG URL filter graphs remain open. | [D1186](../ROADMAP.md#decisions-log), [D1343](../ROADMAP.md#decisions-log), [docs/research/css-filters.md](../docs/research/css-filters.md) |
 | Backdrop filters | partial | CSS functions over a bounded backdrop at 96 dpi, clipped to the rounded border box. | [D1343](../ROADMAP.md#decisions-log), [SPEC.md](../SPEC.md) |
 | Animation and transitions | unsupported | Static document engine: no animation timeline or script execution. | [SPEC.md#4-no-script-stated-as-a-boundary](../SPEC.md#4-no-script-stated-as-a-boundary) |

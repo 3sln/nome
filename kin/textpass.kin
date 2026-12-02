@@ -154,7 +154,7 @@
                                   cap-height hhea-ascender x-height]]
             [nome.lu :refer [lu-scale lu-add]]
             [nome.sizing :refer [sz-auto sz-is-auto]]
-            [nome.wm :refer [wm-horizontal-tb wm-ltr wm-vertical-lr wm-vertical-rl]]
+            [nome.wm :refer [wm-horizontal-tb wm-ltr wm-vertical-lr wm-vertical-rl wm-sideways-lr]]
             [nome.vertical :refer [vt-active vt-orientations vt-shape vt-origin vt-marker vt-marker-upright]]
             [nome.emphasis :refer [em-mark-of em-marked em-half-ascent em-half-descent]]
             [nome.cjkspace :refer [cj-engaged cj-prepare cj-lines cj-index]]
@@ -1831,7 +1831,7 @@
     (return n)))
 
 (defn ^I32 tp-inline-rel [^Cells nodes ^Blob t ^Cells rows ^Cells lens ^I32 tel
-                          ^I32 el ^I32 axis]
+                          ^I32 el ^I32 axis ^I32 cw ^I32 ch]
   (comment "D1439: how far CSS 2.1 9.4.3 moves text node `tel`'s glyphs on one")
   (comment "physical axis: the relative offsets of every element between it and")
   (comment "`el`, the element whose box holds the lines (`lo-rel-shift`). `the")
@@ -1840,16 +1840,27 @@
   (comment "so the line was laid out as before and only the runs shift. An")
   (comment "inline has no placement for `rd-place-shift` to move; before D1439")
   (comment "its offsets were read and dropped. An atomic inline is a placement")
-  (comment "and moves there, through the same ancestors.")
+  (comment "and moves there, through the same ancestors. D1447: `cw` and `ch`")
+  (comment "are the containing block's physical content width and height (-1")
+  (comment "indefinite) a percentage is of: the box holding the lines, the")
+  (comment "nearest block container (CSS 2.1 10.1 item 2).")
   (let [^:mut ^I32 at (node-at nodes tel (nf-parent)) ^:mut ^I32 sum 0 ^:mut ^I32 hops 0]
     (while (and (>= at 0) (and (!= at el) (< hops 4096)))
       (do (if (== (node-at nodes at (nf-kind)) (nk-element))
             (let [^I32 flip (ut-rtl t rows at)]
-              (set sum (+ sum (lo-rel-shift t rows lens at axis flip)))))
+              (set sum (+ sum (lo-rel-shift t rows lens at axis flip cw ch)))))
           (set at (node-at nodes at (nf-parent)))
           (set hops (+ hops 1))))
     (if (< at 0) (return 0))
     (return sum)))
+
+(defn ^I32 tp-definite-block [^Cells model ^Cells auto ^I32 b]
+  (comment "D1447: box `b`'s content block size where it is definite -- a")
+  (comment "height the text pass did not write (`auto`) -- else -1.")
+  (if (and (< b (cells-len auto)) (== (cells-at auto b) 1)) (return -1))
+  (let [^I32 v (bm-at model b (bm-block-size))]
+    (if (== (sz-is-auto v) 1) (return -1))
+    (return v)))
 
 (defn ^:pub ^I32 tp-para-runs [^Cells boxes ^Cells nodes ^Cells attrs
                                ^Cells text ^Blob t ^Cells rows ^Cells sizes
@@ -1864,7 +1875,7 @@
                                ^:mut ^Cells texts ^:mut ^Cells runs
                                ^:mut ^Cells links ^:mut ^Cells wrote ^I32 feature-mode
                                ^I32 clamped ^Cells initial ^Cells orient ^Cells up
-                               ^Cells emph]
+                               ^Cells emph ^I32 cbi ^I32 cbb]
   (comment "THE GLYPH RUNS, ONE ROW PER TEXT BOX (D893): each row holds, per")
   (comment "line, only the glyphs whose characters that box owns, in VISUAL")
   (comment "order (bidi S3), positioned in the paragraph's border box from")
@@ -2066,11 +2077,27 @@
                           ^:mut ^I32 ecolour colour
                           ^:mut ^I32 bmeta meta-mode
                           ^:mut ^I32 i 0]
-                      (comment "D1439: a relatively positioned inline's glyphs move")
-                      (comment "(horizontal lines; a vertical one's frame is turned).")
-                      (if (and (>= pe 0) (== (ut-writing-mode t rows el) (wm-horizontal-tb)))
-                        (do (set tdx (tp-inline-rel nodes t rows lens tel el 0))
-                            (set tdy (tp-inline-rel nodes t rows lens tel el 1))))
+                      (comment "D1439: a relatively positioned inline's glyphs move.")
+                      (comment "D1447: IN EVERY WRITING MODE. The offsets are physical")
+                      (comment "and the frame is the line's: `lx` runs line-left to")
+                      (comment "line-right (down a `vertical-*` line, up a `sideways-lr`")
+                      (comment "one) and `ly` leftward across it -- in `vertical-lr` too,")
+                      (comment "whose lines painting turns one by one (B9) -- but in")
+                      (comment "`sideways-lr`, rightward. So `top` moves along the line")
+                      (comment "and `left` across it.")
+                      (if (>= pe 0)
+                        (let [^I32 wmode (ut-writing-mode t rows el)]
+                          (if (== wmode (wm-horizontal-tb))
+                            (do (set tdx (tp-inline-rel nodes t rows lens tel el 0 cbi cbb))
+                                (set tdy (tp-inline-rel nodes t rows lens tel el 1 cbi cbb)))
+                            (let [^I32 px (tp-inline-rel nodes t rows lens tel el 0 cbb cbi)
+                                  ^I32 py (tp-inline-rel nodes t rows lens tel el 1 cbb cbi)]
+                              (if (== wmode (wm-sideways-lr))
+                                (set tdx (- 0 py))
+                                (set tdx py))
+                              (if (== wmode (wm-sideways-lr))
+                                (set tdy px)
+                                (set tdy (- 0 px)))))))
                       (if (>= pe 0)
                         (let [^I32 pv (ul-font-size sizes pe root)]
                           (if (== (pf-colour t rows toks prog ops stack ctx
@@ -3104,11 +3131,12 @@
       ;; Transparent foreground still needs shaped paint geometry for shadows.
       ;; Per-text rows retain bg-none so ordinary foreground emission stays off.
       (if (== has-colour 1)
-        (tp-para-runs boxes nodes attrs text t rows sizes lens faces memo
-                      cps owner buf out levels lmetrics lbs model b el root
-                      colour count bstart bavail cum indent hflags hmarks hglyphs hadvances hglyph
-                      hyw pface bface seen texts runs links wrote feature-mode
-                      clamped initial orient up emph)))
+        (let [^I32 cbb (tp-definite-block model auto b)]
+          (tp-para-runs boxes nodes attrs text t rows sizes lens faces memo
+                        cps owner buf out levels lmetrics lbs model b el root
+                        colour count bstart bavail cum indent hflags hmarks hglyphs hadvances hglyph
+                        hyw pface bface seen texts runs links wrote feature-mode
+                        clamped initial orient up emph avail cbb))))
     (return 1)))
 
 ;; ------------------------------------- the incremental pass (CP P6c, D1071)

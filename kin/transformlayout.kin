@@ -6,20 +6,37 @@
 (ns nome.transformlayout
   (:require [nome.lang :refer [I32 Blob Cells new-cells]]
             [nome.port :refer [cells-at cells-len cells-set cells-push cells-drop]]
-            [nome.boxtree :refer [bx-count bx-at bf-el]]
+            [nome.boxtree :refer [bx-count bx-at bf-el bf-outer bf-inner]]
+            [nome.display :refer [ot-inline it-flow]]
+            [nome.usedtext :refer [ut-word us-position]]
+            [nome.kwtable :refer [kwt-positioned]]
             [nome.htmltransform :refer [ht-active ht-any]]
             [nome.filtervalue :refer [fv-enabled fv-active]]
             [nome.stacking :refer [sk-any sk-contains-fixed sk-contains-absolute]]
             [nome.positioned :refer [po-parents]]
-            [nome.dom :refer [node-at nf-parent nf-kind nk-document]]
+            [nome.dom :refer [node-at nf-parent nf-kind nk-document nk-element node-count]]
             [nome.round :refer [rd-fx-stride]]
-            [kin.lang :refer [defn return let set while if do + - * < > >= == and or]]))
+            [kin.lang :refer [defn return let set while if do comment + - * < > >= == != and or]]))
 (defn ^I32 tl-filter [^Cells boxes ^Cells nodes ^Blob t ^Cells rows ^I32 box]
  (let [^I32 el (bx-at boxes box (bf-el))]
   (if (< el 0) (return 0))
   (let [^I32 parent (node-at nodes el (nf-parent))]
    (if (and (>= parent 0) (== (node-at nodes parent (nf-kind)) (nk-document))) (return 0)))
   (return (fv-active t rows el))))
+(defn ^I32 tl-sort-abs [^:mut ^Cells abs]
+  ;; Absolute placement consumes parent-before-child source order.
+  (let [^:mut ^I32 i (rd-fx-stride)]
+    (while (< i (cells-len abs))
+      (let [^:mut ^I32 j i]
+        (while (and (> j 0) (> (cells-at abs (- j (rd-fx-stride))) (cells-at abs j)))
+          (let [^:mut ^I32 k2 0]
+            (while (< k2 (rd-fx-stride))
+              (let [^I32 v (cells-at abs (+ j k2)) ^I32 prev (+ (- j (rd-fx-stride)) k2)]
+                (cells-set abs (+ j k2) (cells-at abs prev)) (cells-set abs prev v) (set k2 (+ k2 1)))))
+            (set j (- j (rd-fx-stride)))))
+        (set i (+ i (rd-fx-stride)))))
+  (return 0))
+
 (defn ^:pub ^I32 tl-position [^Cells boxes ^Cells kids ^Cells nodes ^Blob t ^Cells rows
                               ^:mut ^Cells fixed ^:mut ^Cells abs ^:mut ^Cells posn ^:mut ^Cells rel]
   (let [^I32 later (sk-any t rows)]
@@ -46,15 +63,99 @@
           (set kept (+ kept (rd-fx-stride))))
         (set i (+ i (rd-fx-stride)))))
     (cells-drop fixed kept)
-    ;; Absolute placement consumes parent-before-child source order.
-    (set i (rd-fx-stride))
-    (while (< i (cells-len abs))
-      (let [^:mut ^I32 j i]
-        (while (and (> j 0) (> (cells-at abs (- j (rd-fx-stride))) (cells-at abs j)))
-          (let [^:mut ^I32 k2 0]
-            (while (< k2 (rd-fx-stride))
-              (let [^I32 v (cells-at abs (+ j k2)) ^I32 prev (+ (- j (rd-fx-stride)) k2)]
-                (cells-set abs (+ j k2) (cells-at abs prev)) (cells-set abs prev v) (set k2 (+ k2 1)))))
-            (set j (- j (rd-fx-stride)))))
-        (set i (+ i (rd-fx-stride))))))
+    (tl-sort-abs abs)))
   (return 0))
+
+;; D1447: AN OUT-OF-FLOW BLOCK INSIDE AN INLINE. The box tree breaks an inline
+;; around a block-level child (CSS 2.1 9.2.1.1), and an absolutely positioned
+;; `div` is block-level there, so it becomes the inline's SIBLING and the
+;; walk up its box parents (`po-container`, `tl-position`) never meets the
+;; inline -- `will-change: filter` on a span, or `position: relative`, made
+;; nothing a containing block for a `div` inside it (WPT
+;; will-change-fixedpos-cb-002/005). css-position-3 2.1 takes `the nearest
+;; ancestor box that establishes an absolute positioning containing block`,
+;; and the ancestor is the element's: so the DOM's ancestors are walked, and
+;; when the nearest that establishes one is an inline the box tree split off,
+;; the box's containing block is set to it as `tl-position` sets a transformed
+;; one (`posn` `-2 - cb`, and `rel`'s stop, so the inline's relative shift
+;; moves it). The box tree, and so the static position, is untouched.
+
+(defn ^I32 tl-establishes [^Cells boxes ^Cells kids ^Cells nodes ^Blob t ^Cells rows
+                           ^I32 b ^I32 el ^I32 fixed]
+  (comment "Does element `el` (box `b`) establish the containing block of an")
+  (comment "absolute box (`fixed` 0) or a fixed one (1)?")
+  (if (or (== (ht-active boxes nodes t rows b) 1) (== (tl-filter boxes nodes t rows b) 1))
+    (return 1))
+  (if (== fixed 1)
+    (return (sk-contains-fixed boxes nodes t rows b)))
+  (if (>= (ut-word t rows el (us-position) (kwt-positioned)) 0) (return 1))
+  (return (sk-contains-absolute boxes nodes t rows b)))
+
+(defn ^I32 tl-split-cb [^Cells boxes ^Cells kids ^Cells nodes ^Blob t ^Cells rows
+                        ^Cells parents ^Cells elbox ^I32 box ^I32 fixed]
+  (comment "The box of the inline that is `box`'s containing block when the")
+  (comment "box tree split it off, else -1.")
+  (let [^I32 el (bx-at boxes box (bf-el))]
+    (if (< el 0) (return -1))
+    (let [^:mut ^I32 a (node-at nodes el (nf-parent))]
+      (while (>= a 0)
+        (do (if (!= (node-at nodes a (nf-kind)) (nk-element)) (return -1))
+            (let [^I32 ab (cells-at elbox a)]
+              (if (>= ab 0)
+                (if (== (tl-establishes boxes kids nodes t rows ab a fixed) 1)
+                  (do (if (!= (bx-at boxes ab (bf-outer)) (ot-inline)) (return -1))
+                      (if (!= (bx-at boxes ab (bf-inner)) (it-flow)) (return -1))
+                      (comment "Not split off: a box of that element is a box")
+                      (comment "ancestor, and the tree's answer stands.")
+                      (let [^:mut ^I32 up (cells-at parents box)]
+                        (while (>= up 0)
+                          (do (if (== (bx-at boxes up (bf-el)) a) (return -1))
+                              (set up (cells-at parents up)))))
+                      (return ab)))))
+            (set a (node-at nodes a (nf-parent)))))))
+  (return -1))
+
+(defn ^:pub ^I32 tl-inline-cb [^Cells boxes ^Cells kids ^Cells nodes ^Blob t ^Cells rows
+                               ^:mut ^Cells fixed ^:mut ^Cells abs ^:mut ^Cells posn
+                               ^:mut ^Cells rel]
+  (comment "Every out-of-flow box whose containing block is an inline the box")
+  (comment "tree split off, pointed at it (fixed ones moved to `abs`, as")
+  (comment "`tl-position` moves them). Answers how many.")
+  (if (and (== (cells-len abs) 0) (== (cells-len fixed) 0)) (return 0))
+  (let [^Cells parents (new-cells) ^Cells elbox (new-cells)
+        ^:mut ^I32 b (- (bx-count boxes) 1) ^:mut ^I32 i 0 ^:mut ^I32 kept 0
+        ^:mut ^I32 moved 0]
+    (po-parents boxes kids parents)
+    (while (< i (node-count nodes)) (do (cells-push elbox -1) (set i (+ i 1))))
+    (comment "An element's FIRST box (the lowest number), so walked down.")
+    (while (>= b 0)
+      (do (let [^I32 el (bx-at boxes b (bf-el))]
+            (if (and (>= el 0) (< el (cells-len elbox))) (cells-set elbox el b)))
+          (set b (- b 1))))
+    (set i 0)
+    (while (< i (cells-len abs))
+      (do (let [^I32 box (cells-at abs i)]
+            (if (>= (cells-at posn box) -1)
+              (let [^I32 cb (tl-split-cb boxes kids nodes t rows parents elbox box 0)]
+                (if (>= cb 0)
+                  (do (cells-set posn box (- -2 cb))
+                      (cells-set rel (+ (* box 3) 2) (- -2 cb))
+                      (set moved (+ moved 1)))))))
+          (set i (+ i (rd-fx-stride)))))
+    (set i 0)
+    (while (< i (cells-len fixed))
+      (let [^I32 box (cells-at fixed i)
+            ^I32 cb (tl-split-cb boxes kids nodes t rows parents elbox box 1)]
+        (let [^:mut ^I32 k 0]
+          (while (< k (rd-fx-stride))
+            (do (if (>= cb 0) (cells-push abs (cells-at fixed (+ i k)))
+                    (cells-set fixed (+ kept k) (cells-at fixed (+ i k))))
+                (set k (+ k 1)))))
+        (if (>= cb 0)
+          (do (cells-set posn box (- -2 cb)) (cells-set rel (+ (* box 3) 2) (- -2 cb))
+              (set moved (+ moved 1)))
+          (set kept (+ kept (rd-fx-stride))))
+        (set i (+ i (rd-fx-stride)))))
+    (cells-drop fixed kept)
+    (if (> moved 0) (tl-sort-abs abs))
+    (return moved)))

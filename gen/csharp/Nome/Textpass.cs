@@ -1881,7 +1881,7 @@ public static class Textpass {
         }
         return n;
     }
-    internal static int TpInlineRel(nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, int tel, int el, int axis) {
+    internal static int TpInlineRel(nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, int tel, int el, int axis, int cw, int ch) {
         // D1439: how far CSS 2.1 9.4.3 moves text node `tel`'s glyphs on one
         // physical axis: the relative offsets of every element between it and
         // `el`, the element whose box holds the lines (`lo-rel-shift`). `the
@@ -1890,14 +1890,17 @@ public static class Textpass {
         // so the line was laid out as before and only the runs shift. An
         // inline has no placement for `rd-place-shift` to move; before D1439
         // its offsets were read and dropped. An atomic inline is a placement
-        // and moves there, through the same ancestors.
+        // and moves there, through the same ancestors. D1447: `cw` and `ch`
+        // are the containing block's physical content width and height (-1
+        // indefinite) a percentage is of: the box holding the lines, the
+        // nearest block container (CSS 2.1 10.1 item 2).
         int at = Dom.NodeAt(nodes, tel, Dom.NfParent());
         int sum = 0;
         int hops = 0;
         while ((at >= 0) && ((at != el) && (hops < 4096))) {
             if (Dom.NodeAt(nodes, at, Dom.NfKind()) == Dom.NkElement()) {
                 int flip = Usedtext.UtRtl(t, rows, at);
-                sum += Layoutfill.LoRelShift(t, rows, lens, at, axis, flip);
+                sum += Layoutfill.LoRelShift(t, rows, lens, at, axis, flip, cw, ch);
             }
             at = Dom.NodeAt(nodes, at, Dom.NfParent());
             hops += 1;
@@ -1907,7 +1910,19 @@ public static class Textpass {
         }
         return sum;
     }
-    public static int TpParaRuns(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, byte[][] faces, nome.Port.Cells memo, nome.Port.Cells cps, nome.Port.Cells owner, nome.Port.Cells buf, nome.Port.Cells @out, nome.Port.Cells levels, nome.Port.Cells lmetrics, nome.Port.Cells lbs, nome.Port.Cells model, int b, int el, int root, int colour, int count, nome.Port.Cells bstart, nome.Port.Cells bavail, nome.Port.Cells cum, int indent, nome.Port.Cells hflags, nome.Port.Cells hmarks, nome.Port.Cells hglyphs, nome.Port.Cells hadvances, int hglyph, int hyw, int pface, nome.Port.Cells bface, nome.Port.Cells seen, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells links, nome.Port.Cells wrote, int featureMode, int clamped, nome.Port.Cells initial, nome.Port.Cells orient, nome.Port.Cells up, nome.Port.Cells emph) {
+    internal static int TpDefiniteBlock(nome.Port.Cells model, nome.Port.Cells auto, int b) {
+        // D1447: box `b`'s content block size where it is definite -- a
+        // height the text pass did not write (`auto`) -- else -1.
+        if ((b < nome.Port.CellsLen(auto)) && (nome.Port.CellsAt(auto, b) == 1)) {
+            return -1;
+        }
+        int v = Blocklayout.BmAt(model, b, Blocklayout.BmBlockSize());
+        if (Sizing.SzIsAuto(v) == 1) {
+            return -1;
+        }
+        return v;
+    }
+    public static int TpParaRuns(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, byte[][] faces, nome.Port.Cells memo, nome.Port.Cells cps, nome.Port.Cells owner, nome.Port.Cells buf, nome.Port.Cells @out, nome.Port.Cells levels, nome.Port.Cells lmetrics, nome.Port.Cells lbs, nome.Port.Cells model, int b, int el, int root, int colour, int count, nome.Port.Cells bstart, nome.Port.Cells bavail, nome.Port.Cells cum, int indent, nome.Port.Cells hflags, nome.Port.Cells hmarks, nome.Port.Cells hglyphs, nome.Port.Cells hadvances, int hglyph, int hyw, int pface, nome.Port.Cells bface, nome.Port.Cells seen, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells links, nome.Port.Cells wrote, int featureMode, int clamped, nome.Port.Cells initial, nome.Port.Cells orient, nome.Port.Cells up, nome.Port.Cells emph, int cbi, int cbb) {
         // THE GLYPH RUNS, ONE ROW PER TEXT BOX (D893): each row holds, per
         // line, only the glyphs whose characters that box owns, in VISUAL
         // order (bidi S3), positioned in the paragraph's border box from
@@ -2146,11 +2161,33 @@ public static class Textpass {
                     int ecolour = colour;
                     int bmeta = metaMode;
                     int i = 0;
-                    // D1439: a relatively positioned inline's glyphs move
-                    // (horizontal lines; a vertical one's frame is turned).
-                    if ((pe >= 0) && (Usedtext.UtWritingMode(t, rows, el) == Wm.WmHorizontalTb())) {
-                        tdx = TpInlineRel(nodes, t, rows, lens, tel, el, 0);
-                        tdy = TpInlineRel(nodes, t, rows, lens, tel, el, 1);
+                    // D1439: a relatively positioned inline's glyphs move.
+                    // D1447: IN EVERY WRITING MODE. The offsets are physical
+                    // and the frame is the line's: `lx` runs line-left to
+                    // line-right (down a `vertical-*` line, up a `sideways-lr`
+                    // one) and `ly` leftward across it -- in `vertical-lr` too,
+                    // whose lines painting turns one by one (B9) -- but in
+                    // `sideways-lr`, rightward. So `top` moves along the line
+                    // and `left` across it.
+                    if (pe >= 0) {
+                        int wmode = Usedtext.UtWritingMode(t, rows, el);
+                        if (wmode == Wm.WmHorizontalTb()) {
+                            tdx = TpInlineRel(nodes, t, rows, lens, tel, el, 0, cbi, cbb);
+                            tdy = TpInlineRel(nodes, t, rows, lens, tel, el, 1, cbi, cbb);
+                        } else {
+                            int px = TpInlineRel(nodes, t, rows, lens, tel, el, 0, cbb, cbi);
+                            int py = TpInlineRel(nodes, t, rows, lens, tel, el, 1, cbb, cbi);
+                            if (wmode == Wm.WmSidewaysLr()) {
+                                tdx = 0 - py;
+                            } else {
+                                tdx = py;
+                            }
+                            if (wmode == Wm.WmSidewaysLr()) {
+                                tdy = px;
+                            } else {
+                                tdy = 0 - px;
+                            }
+                        }
                     }
                     if (pe >= 0) {
                         int pv = Usedlen.UlFontSize(sizes, pe, root);
@@ -3359,7 +3396,8 @@ public static class Textpass {
             hasColour = 1;
         }
         if (hasColour == 1) {
-            TpParaRuns(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, cps, owner, buf, @out, levels, lmetrics, lbs, model, b, el, root, colour, count, bstart, bavail, cum, indent, hflags, hmarks, hglyphs, hadvances, hglyph, hyw, pface, bface, seen, texts, runs, links, wrote, featureMode, clamped, initial, orient, up, emph);
+            int cbb = TpDefiniteBlock(model, auto, b);
+            TpParaRuns(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, cps, owner, buf, @out, levels, lmetrics, lbs, model, b, el, root, colour, count, bstart, bavail, cum, indent, hflags, hmarks, hglyphs, hadvances, hglyph, hyw, pface, bface, seen, texts, runs, links, wrote, featureMode, clamped, initial, orient, up, emph, avail, cbb);
         }
         return 1;
     }

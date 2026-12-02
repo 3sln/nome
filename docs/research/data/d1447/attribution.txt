@@ -1,0 +1,13 @@
+# D1447: each changed PDF of the inventory with one fix alone reverted (Go driver built from this tree with that mutant baked; compared with main's and D1447's Go drivers)
+M7 reverted (M7 an atomic inline keeps the page-area origin): test/wpt/css/css-contain/contain-paint-022.html as main
+M7 reverted (M7 an atomic inline keeps the page-area origin): test/wpt/css/css-will-change/will-change-fixedpos-cb-002.html as D1447
+M7 reverted (M7 an atomic inline keeps the page-area origin): test/wpt/css/css-will-change/will-change-fixedpos-cb-005.html as D1447
+M7 reverted (M7 an atomic inline keeps the page-area origin): test/wspace/css-text-3.html as main
+M6 reverted (M6 a split-off inline is no containing block): test/wpt/css/css-contain/contain-paint-022.html as D1447
+M6 reverted (M6 a split-off inline is no containing block): test/wpt/css/css-will-change/will-change-fixedpos-cb-002.html as main
+M6 reverted (M6 a split-off inline is no containing block): test/wpt/css/css-will-change/will-change-fixedpos-cb-005.html as main
+M6 reverted (M6 a split-off inline is no containing block): test/wspace/css-text-3.html as D1447
+M1 reverted (M1 no inline rectangle reaches rd-absolute): test/wpt/css/css-contain/contain-paint-022.html as D1447
+M1 reverted (M1 no inline rectangle reaches rd-absolute): test/wpt/css/css-will-change/will-change-fixedpos-cb-002.html as main
+M1 reverted (M1 no inline rectangle reaches rd-absolute): test/wpt/css/css-will-change/will-change-fixedpos-cb-005.html as main
+M1 reverted (M1 no inline rectangle reaches rd-absolute): test/wspace/css-text-3.html as D1447

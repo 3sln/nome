@@ -1286,7 +1286,7 @@
           (let [^I32 many (rd-absolute frags links results struts kidbuf placed
                                        abstokens cands poi pob parents boxes
                                        kids facts model flts brk lines intr
-                                       heights abs posn state (new-cells) 12800 6400
+                                       heights abs posn state (new-cells) (new-cells) 12800 6400
                                        (wm-horizontal-tb) (wm-ltr))]
             (assert-eq many 1 "ONE placement, whatever the page count")
             (assert-eq (rd-fp-at placed 0 (rd-fp-box)) 4
@@ -1358,7 +1358,7 @@
           (fr-box-state frags pagefrags (bx-count boxes) state)
           (rd-absolute frags links results struts kidbuf placed abstokens cands
                        poi pob parents boxes kids facts model flts brk lines
-                       intr heights abs posn state (new-cells) 12800 6400
+                       intr heights abs posn state (new-cells) (new-cells) 12800 6400
                        (wm-horizontal-tb) (wm-ltr))
           (comment "The root's border box is the page area, 12800; its padding")
           (comment "box is that less two borders of 640, which is 11520 starting")
@@ -1374,7 +1374,7 @@
           (let [^Cells nothing (new-cells)]
             (rd-absolute frags links results struts kidbuf placed abstokens
                          cands poi pob parents boxes kids facts model flts brk
-                         lines intr heights abs nothing state (new-cells) 12800 6400
+                         lines intr heights abs nothing state (new-cells) (new-cells) 12800 6400
                          (wm-horizontal-tb) (wm-ltr))
             (assert-eq (rd-fp-at placed 0 (rd-fp-inline)) 11200
                        "against the page area it is 1280 further out")
@@ -1424,7 +1424,7 @@
         (fr-box-state frags pagefrags (bx-count boxes) state)
         (rd-absolute frags links results struts kidbuf placed abstokens cands
                      poi pob parents boxes kids facts model flts brk lines intr
-                     heights abs posn state (new-cells) 12800 6400 (wm-horizontal-tb)
+                     heights abs posn state (new-cells) (new-cells) 12800 6400 (wm-horizontal-tb)
                      (wm-ltr))
         (comment "The root's first fragment is a page tall, 6400; its padding")
         (comment "box is that less the 3200 of block-start border, which is")
@@ -1443,7 +1443,7 @@
         (let [^Cells nothing (new-cells)]
           (rd-absolute frags links results struts kidbuf placed abstokens cands
                        poi pob parents boxes kids facts model flts brk lines
-                       intr heights abs nothing state (new-cells) 12800 6400
+                       intr heights abs nothing state (new-cells) (new-cells) 12800 6400
                        (wm-horizontal-tb) (wm-ltr))
           (assert-eq (rd-fp-at placed 0 (rd-fp-block)) 0
                      "against the page area the box ends where the area does"))))))

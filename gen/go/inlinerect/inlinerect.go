@@ -11,6 +11,7 @@ import (
 	"nome/filtervalue"
 	"nome/fragment"
 	"nome/geom"
+	"nome/kwtable"
 	"nome/linebox"
 	"nome/lines"
 	"nome/lu"
@@ -20,8 +21,10 @@ import (
 	"nome/round"
 	"nome/shadowvalue"
 	"nome/shape"
+	"nome/stacking"
 	"nome/usedlen"
 	"nome/usedtext"
+	"nome/wm"
 )
 
 func irUnder(up *port.Cells, box int32, ancestor int32) int32 {
@@ -229,13 +232,17 @@ func IrBuild(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, l
 		var lo int32 = port.CellsAt(clo, ci)
 		var hi int32 = port.CellsAt(chi, ci)
 		if (el >= 0) && (boxtree.BxAt(boxes, b, boxtree.BfOuter()) == display.OtInline()) {
-			if ((dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement()) && (para.PaAtomicBox(boxes, b) == 0)) && ((onlyPainted == 0) || (irBoxNeeded(boxes, nodes, t, rows, lens, model, b, shadows, filters, scratch) == 1)) {
+			if ((dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement()) && (para.PaAtomicBox(boxes, b) == 0)) && (((onlyPainted == 0) || (irBoxNeeded(boxes, nodes, t, rows, lens, model, b, shadows, filters, scratch) == 1)) || (IrBoxCb(boxes, nodes, t, rows, b) == 1)) {
 				var j int32 = lo
 				var ln int32 = 0
+				var tag int32 = b
 				var asc int32 = para.PaMetricAt(metrics, b, 0)
 				var desc int32 = para.PaMetricAt(metrics, b, 1)
 				var before int32 = blocklayout.BmAt(model, b, blocklayout.BmEdgesBlockStart())
 				var after int32 = blocklayout.BmAt(model, b, blocklayout.BmEdgesBlockEnd())
+				if (onlyPainted == 1) && (irBoxNeeded(boxes, nodes, t, rows, lens, model, b, shadows, filters, scratch) == 0) {
+					tag = -2 - b
+				}
 				for j <= hi {
 					var ob int32 = ownerV[j]
 					var cp int32 = port.CellsAt(cps, j)
@@ -272,7 +279,7 @@ func IrBuild(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, l
 								var plo int32 = port.CellsAt(pieces, piece*2)
 								var phi int32 = port.CellsAt(pieces, (piece*2)+1)
 								if (phi >= plo) && (h > 0) {
-									port.CellsPush(rects, b)
+									port.CellsPush(rects, tag)
 									port.CellsPush(rects, paragraph)
 									port.CellsPush(rects, ln)
 									port.CellsPush(rects, plo)
@@ -337,7 +344,9 @@ func IrPlace(rects *port.Cells, frags *port.Cells, placed *port.Cells, windows *
 	at = 0
 	for at < int32(len(rectsV)) {
 		var box int32 = rectsV[at]
-		port.CellsSet(totals, box, port.CellsAt(totals, box)+rectsV[at+5])
+		if box >= 0 {
+			port.CellsSet(totals, box, port.CellsAt(totals, box)+rectsV[at+5])
+		}
 		at += 7
 	}
 	at = 0
@@ -346,6 +355,10 @@ func IrPlace(rects *port.Cells, frags *port.Cells, placed *port.Cells, windows *
 		var paragraph int32 = rectsV[at+1]
 		var line int32 = rectsV[at+2]
 		var p int32 = port.CellsAt(heads, paragraph)
+		// D1447: a containing block's row (`-2 - box`) paints nothing.
+		if box < 0 {
+			p = -1
+		}
 		for p >= 0 {
 			if (line >= round.RdLwAt(windows, p, round.RdLwFrom())) && ((round.RdLwAt(windows, p, round.RdLwTo()) < 0) || (line < round.RdLwAt(windows, p, round.RdLwTo()))) {
 				var parent int32 = round.RdFpAt(placed, p, round.RdFpFrag())
@@ -376,7 +389,9 @@ func IrPlace(rects *port.Cells, frags *port.Cells, placed *port.Cells, windows *
 			}
 			p = port.CellsAt(next, p)
 		}
-		port.CellsSet(offsets, box, port.CellsAt(offsets, box)+rectsV[at+5])
+		if box >= 0 {
+			port.CellsSet(offsets, box, port.CellsAt(offsets, box)+rectsV[at+5])
+		}
 		at += 7
 	}
 	return round.RdFpCount(placed)
@@ -435,6 +450,9 @@ func IrImageNeeded(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Ce
 	var filters int32 = filtervalue.FvEnabled(rows)
 	for b < boxtree.BxCount(boxes) {
 		if irBoxNeeded(boxes, nodes, t, rows, lens, model, b, shadows, filters, scratch) == 1 {
+			return 1
+		}
+		if IrBoxCb(boxes, nodes, t, rows, b) == 1 {
 			return 1
 		}
 		b += 1
@@ -500,4 +518,365 @@ func IrImagePlace(stats *port.Cells, boxes *port.Cells, t []byte, rows *port.Cel
 		}
 	}
 	return 0
+}
+
+func irOofUnder(nodes *port.Cells, t []byte, rows *port.Cells, el int32) int32 {
+	// Is there an absolutely positioned or fixed element in `el`'s
+	// subtree? A walk of the DOM below it, stopping at the first.
+	var n int32 = dom.NodeAt(nodes, el, dom.NfFirst())
+	for (n >= 0) && (n != el) {
+		if dom.NodeAt(nodes, n, dom.NfKind()) == dom.NkElement() {
+			var w int32 = usedtext.UtWord(t, rows, n, usedtext.UsPosition(), kwtable.KwtPositioned())
+			if (w == 1) || (w == 2) {
+				return 1
+			}
+		}
+		if dom.NodeAt(nodes, n, dom.NfFirst()) >= 0 {
+			n = dom.NodeAt(nodes, n, dom.NfFirst())
+		} else {
+			for (n >= 0) && ((n != el) && (dom.NodeAt(nodes, n, dom.NfNext()) < 0)) {
+				n = dom.NodeAt(nodes, n, dom.NfParent())
+			}
+			if (n >= 0) && (n != el) {
+				n = dom.NodeAt(nodes, n, dom.NfNext())
+			}
+		}
+	}
+	return 0
+}
+
+func IrBoxCb(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, b int32) int32 {
+	// Whether inline box `b` may be the containing block of an
+	// out-of-flow box in it: a non-atomic inline that is positioned,
+	// filtered or otherwise contains absolute boxes (`sk-contains-absolute`)
+	// and holds an absolute or fixed element. A superset of the boxes
+	// `po-container` answers (a fixed box in a merely relative span is
+	// counted), which costs rows and changes nothing drawn.
+	var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+	if el < 0 {
+		return 0
+	}
+	if boxtree.BxAt(boxes, b, boxtree.BfOuter()) != display.OtInline() {
+		return 0
+	}
+	if dom.NodeAt(nodes, el, dom.NfKind()) != dom.NkElement() {
+		return 0
+	}
+	if para.PaAtomicBox(boxes, b) != 0 {
+		return 0
+	}
+	if (usedtext.UtWord(t, rows, el, usedtext.UsPosition(), kwtable.KwtPositioned()) < 0) && ((filtervalue.FvActive(t, rows, el) == 0) && (stacking.SkContainsAbsolute(boxes, nodes, t, rows, b) == 0)) {
+		return 0
+	}
+	return irOofUnder(nodes, t, rows, el)
+}
+
+func irSidePos(r *port.Cells, at int32, side int32) int32 {
+	rV := r.V
+	// Where fragment row `at` of `r` ([el page x0 y0 x1 y1]) is on
+	// `side`, signed so that the START-most along it is the least.
+	if side == wm.PxTop() {
+		return rV[at+3]
+	}
+	if side == wm.PxBottom() {
+		return 0 - rV[at+5]
+	}
+	if side == wm.PxLeft() {
+		return rV[at+2]
+	}
+	return 0 - rV[at+4]
+}
+
+func irSideCell(side int32) int32 {
+	// Which cell of a fragment row holds that side's coordinate.
+	if side == wm.PxTop() {
+		return 3
+	}
+	if side == wm.PxBottom() {
+		return 5
+	}
+	if side == wm.PxLeft() {
+		return 2
+	}
+	return 4
+}
+
+func irShrink(r *port.Cells, at int32, side int32, by int32) int32 {
+	rV := r.V
+	// Move fragment row `at`'s `side` inward by `by`.
+	var c int32 = at + irSideCell(side)
+	if (side == wm.PxTop()) || (side == wm.PxLeft()) {
+		rV[c] = (rV[c] + by)
+	} else {
+		rV[c] = (rV[c] - by)
+	}
+	return 0
+}
+
+func irBefore(r *port.Cells, a int32, b int32, bs int32, is int32) int32 {
+	rV := r.V
+	// Does fragment row `a` come before row `b`: an earlier page, then
+	// block-start-most, then inline-start-most.
+	if rV[a+1] != rV[b+1] {
+		if rV[a+1] < rV[b+1] {
+			return 1
+		} else {
+			return 0
+		}
+	}
+	if irSidePos(r, a, bs) != irSidePos(r, b, bs) {
+		if irSidePos(r, a, bs) < irSidePos(r, b, bs) {
+			return 1
+		} else {
+			return 0
+		}
+	}
+	if irSidePos(r, a, is) < irSidePos(r, b, is) {
+		return 1
+	}
+	return 0
+}
+
+func IrCbStride() int32 {
+	return 6
+}
+
+func irCbFrags(stats *port.Cells, boxes *port.Cells, frags *port.Cells, placed *port.Cells, windows *port.Cells, fr *port.Cells, eds *port.Cells) int32 {
+	statsV := stats.V
+	// Each `ir-build` row's border box, physical in its page area, as
+	// `ir-place` puts it: [el page x0 y0 x1 y1] in `fr`, and beside it in
+	// `eds` the box. Answers how many.
+	var n int32 = int32(len(statsV))
+	var np int32 = round.RdFpCount(placed)
+	var heads *port.Cells = port.NewCells()
+	var next *port.Cells = port.NewCells()
+	var limit int32 = 0
+	var at int32 = 4
+	for at < (n - 1) {
+		if statsV[at+1] >= limit {
+			limit = statsV[at+1] + 1
+		}
+		at += 7
+	}
+	at = 0
+	for at < limit {
+		port.CellsPush(heads, -1)
+		at += 1
+	}
+	at = 0
+	for at < np {
+		var box int32 = round.RdFpAt(placed, at, round.RdFpBox())
+		var prior int32 = -1
+		if (box >= 0) && (box < limit) {
+			prior = port.CellsAt(heads, box)
+			port.CellsSet(heads, box, at)
+		}
+		port.CellsPush(next, prior)
+		at += 1
+	}
+	at = 4
+	for at < (n - 1) {
+		var raw int32 = statsV[at]
+		var box int32 = raw
+		var paragraph int32 = statsV[at+1]
+		var line int32 = statsV[at+2]
+		var p int32 = -1
+		if raw < 0 {
+			box = -2 - raw
+		}
+		if (paragraph >= 0) && (paragraph < limit) {
+			p = port.CellsAt(heads, paragraph)
+		}
+		for p >= 0 {
+			if (line >= round.RdLwAt(windows, p, round.RdLwFrom())) && ((round.RdLwAt(windows, p, round.RdLwTo()) < 0) || (line < round.RdLwAt(windows, p, round.RdLwTo()))) {
+				var parent int32 = round.RdFpAt(placed, p, round.RdFpFrag())
+				var smode int32 = fragment.FrAt(frags, parent, fragment.FfMode())
+				var pmode int32 = fragment.FrAt(frags, parent, fragment.FfFlow())
+				var ppw int32 = geom.GmWidth(fragment.FrAt(frags, parent, fragment.FfInlineSize()), fragment.FrAt(frags, parent, fragment.FfBlockSize()), smode)
+				var pph int32 = geom.GmHeight(fragment.FrAt(frags, parent, fragment.FfInlineSize()), fragment.FrAt(frags, parent, fragment.FfBlockSize()), smode)
+				var cw int32 = geom.GmWidth(statsV[at+5], statsV[at+6], pmode)
+				var ch int32 = geom.GmHeight(statsV[at+5], statsV[at+6], pmode)
+				var ri int32 = statsV[at+3]
+				var rb int32 = statsV[at+4] + round.RdLwAt(windows, p, round.RdLwShift())
+				var x int32 = round.RdFpAt(placed, p, round.RdFpInline()) + geom.GmX(ri, rb, pmode, 0, ppw, pph, cw, ch)
+				var y int32 = round.RdFpAt(placed, p, round.RdFpBlock()) + geom.GmY(ri, rb, pmode, 0, ppw, pph, cw, ch)
+				port.CellsPush(fr, boxtree.BxAt(boxes, box, boxtree.BfEl()))
+				port.CellsPush(fr, round.RdFpAt(placed, p, round.RdFpPage()))
+				port.CellsPush(fr, x)
+				port.CellsPush(fr, y)
+				port.CellsPush(fr, x+cw)
+				port.CellsPush(fr, y+ch)
+				port.CellsPush(eds, box)
+				port.CellsPush(eds, pmode)
+				p = -1
+			} else {
+				p = port.CellsAt(next, p)
+			}
+		}
+		at += 7
+	}
+	return port.CellsLen(fr) / 6
+}
+
+func irCbOne(fr *port.Cells, eds *port.Cells, t []byte, rows *port.Cells, model *port.Cells, i int32, mode int32, pw int32, out *port.Cells) int32 {
+	frV := fr.V
+	edsV := eds.V
+	// Element `fr`[i]'s rectangle, from every fragment row of it: the
+	// first and last fragments, the start sides from the first (its
+	// content edges), the end sides the extremes over the fragments on
+	// the first one's page, all in the writing mode of the line.
+	var nf int32 = int32(len(frV)) / 6
+	var el int32 = frV[i*6]
+	var fmode int32 = edsV[(i*2)+1]
+	var dir int32 = wm.WmLtr()
+	if usedtext.UtRtl(t, rows, el) == 1 {
+		dir = wm.WmRtl()
+	}
+	var bs int32 = wm.WmPhysical(wm.LgBlockStart(), fmode, dir)
+	var be int32 = wm.WmPhysical(wm.LgBlockEnd(), fmode, dir)
+	var is int32 = wm.WmPhysical(wm.LgInlineStart(), fmode, dir)
+	var ie int32 = wm.WmPhysical(wm.LgInlineEnd(), fmode, dir)
+	var clone int32 = usedtext.UtBoxDecorationBreak(t, rows, el)
+	var first int32 = i
+	var last int32 = i
+	var j int32 = i
+	for j < nf {
+		if frV[j*6] == el {
+			if irBefore(fr, j*6, first*6, bs, is) == 1 {
+				first = j
+			}
+			if irBefore(fr, last*6, j*6, bs, is) == 1 {
+				last = j
+			}
+		}
+		j += 1
+	}
+	// A fragment's block edges are on every fragment; its inline-start
+	// edge on the first and its inline-end on the last (on every one
+	// with `box-decoration-break: clone`).
+	var pg int32 = frV[(first*6)+1]
+	var r *port.Cells = port.NewCells()
+	var f0 int32 = 0
+	var q int32 = 0
+	for q < nf {
+		if (frV[q*6] == el) && (frV[(q*6)+1] == pg) {
+			var qb int32 = edsV[q*2]
+			var o int32 = port.CellsLen(r)
+			var c int32 = 0
+			for c < 6 {
+				port.CellsPush(r, frV[(q*6)+c])
+				c += 1
+			}
+			irShrink(r, o, bs, blocklayout.BmAt(model, qb, blocklayout.BmEdgesBlockStart()))
+			irShrink(r, o, be, blocklayout.BmAt(model, qb, blocklayout.BmEdgesBlockEnd()))
+			if (q == first) || (clone == 1) {
+				irShrink(r, o, is, blocklayout.BmAt(model, qb, blocklayout.BmEdgesInlineStart()))
+			}
+			if (q == last) || (clone == 1) {
+				irShrink(r, o, ie, blocklayout.BmAt(model, qb, blocklayout.BmEdgesInlineEnd()))
+			}
+			if q == first {
+				f0 = o
+			}
+		}
+		q += 1
+	}
+	var m int32 = port.CellsLen(r) / 6
+	var x0 int32 = port.CellsAt(r, f0+2)
+	var y0 int32 = port.CellsAt(r, f0+3)
+	var x1 int32 = port.CellsAt(r, f0+4)
+	var y1 int32 = port.CellsAt(r, f0+5)
+	var g int32 = 0
+	// Each END side pushed out to the farthest fragment's.
+	for g < m {
+		var o int32 = g * 6
+		if (be == wm.PxLeft()) || (ie == wm.PxLeft()) {
+			if port.CellsAt(r, o+2) < x0 {
+				x0 = port.CellsAt(r, o+2)
+			}
+		}
+		if (be == wm.PxTop()) || (ie == wm.PxTop()) {
+			if port.CellsAt(r, o+3) < y0 {
+				y0 = port.CellsAt(r, o+3)
+			}
+		}
+		if (be == wm.PxRight()) || (ie == wm.PxRight()) {
+			if port.CellsAt(r, o+4) > x1 {
+				x1 = port.CellsAt(r, o+4)
+			}
+		}
+		if (be == wm.PxBottom()) || (ie == wm.PxBottom()) {
+			if port.CellsAt(r, o+5) > y1 {
+				y1 = port.CellsAt(r, o+5)
+			}
+		}
+		g += 1
+	}
+	var w int32 = x1 - x0
+	var h int32 = y1 - y0
+	if w < 0 {
+		w = 0
+	}
+	if h < 0 {
+		h = 0
+	}
+	port.CellsPush(out, el)
+	port.CellsPush(out, pg)
+	if wm.WmVertical(mode) == 0 {
+		port.CellsPush(out, x0)
+		port.CellsPush(out, y0)
+		port.CellsPush(out, w)
+		port.CellsPush(out, h)
+	} else {
+		port.CellsPush(out, y0)
+		if wm.WmPhysical(wm.LgBlockStart(), mode, wm.WmLtr()) == wm.PxRight() {
+			port.CellsPush(out, (pw-x0)-w)
+		} else {
+			port.CellsPush(out, x0)
+		}
+		port.CellsPush(out, h)
+		port.CellsPush(out, w)
+	}
+	return 0
+}
+
+func IrCbRects(stats *port.Cells, boxes *port.Cells, t []byte, rows *port.Cells, model *port.Cells, frags *port.Cells, placed *port.Cells, windows *port.Cells, mode int32, pw int32, out *port.Cells) int32 {
+	statsV := stats.V
+	// Every inline element's containing-block rectangle, one row each
+	// in `out`: the element, the page, and the rectangle as `rd-absolute`
+	// takes a containing block -- its inline and block start in the page
+	// area and its inline and block size, logical in the page's `mode`
+	// (`pw` the page area's width). Keyed by ELEMENT, because an inline
+	// broken around a block (CSS 2.1 9.2.1.1) is several boxes and one
+	// containing block. `placed` and `windows` are the flow's, before
+	// the relative shift (the positioned box moves with its inline).
+	// `stats` is the text pass's (`ir-image-finish`). Answers how many.
+	port.CellsDrop(out, 0)
+	var n int32 = int32(len(statsV))
+	if n <= 4 {
+		return 0
+	}
+	if statsV[n-1] != IrImageMarker() {
+		return 0
+	}
+	var fr *port.Cells = port.NewCells()
+	var eds *port.Cells = port.NewCells()
+	var nf int32 = irCbFrags(stats, boxes, frags, placed, windows, fr, eds)
+	var i int32 = 0
+	for i < nf {
+		var el int32 = port.CellsAt(fr, i*6)
+		var seen int32 = 0
+		var k int32 = 0
+		for (k < i) && (seen == 0) {
+			if port.CellsAt(fr, k*6) == el {
+				seen = 1
+			}
+			k += 1
+		}
+		if seen == 0 {
+			irCbOne(fr, eds, t, rows, model, i, mode, pw, out)
+		}
+		i += 1
+	}
+	return port.CellsLen(out) / IrCbStride()
 }

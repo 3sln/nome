@@ -374,14 +374,33 @@ public final class Layoutfill {
         // and a percentage, which layout resolves.
         return Usedlen.ulSize(t, rows, lens, el, Usedlen.ulTop() + px);
     }
-    public static int loRelShift(byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, int el, int axis, int flip) {
+    public static int loRelInset(byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, int el, int px, int size) {
+        // D1447: an inset as `lo-inset` reads it, but a percentage of `size`
+        // -- the containing block's extent on that axis -- where that is
+        // definite (not negative); `auto` where it is not.
+        int v = loInset(t, rows, lens, el, px);
+        if (Sizing.szIsAuto(v) == 0) {
+            return v;
+        }
+        if (size < 0) {
+            return v;
+        }
+        int pct = Usedlen.ulInsetPctOf(t, rows, el, Usedlen.ulTop() + px);
+        if (Sizing.szIsAuto(pct) == 1) {
+            return v;
+        }
+        return Lu.luScale(size, pct, 6400);
+    }
+    public static int loRelShift(byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, int el, int axis, int flip, int cw, int ch) {
         // D1439: `el`'s CSS 2.1 9.4.3 offset on one PHYSICAL axis (0 x, 1 y)
         // when it is `position: relative`, else nought -- what
         // `lo-positioned-rows` writes into `rel` for a box with a placement,
         // asked here for an INLINE box, which has none: the text pass moves
         // the glyphs it owns instead. `flip` is a right-to-left element's
-        // horizontal axis. A percentage reads as `auto`: an inline's is of
-        // its containing block, which the text pass does not know.
+        // horizontal axis. D1447: a percentage is of the containing block's
+        // physical width `cw` (`left`, `right`) or height `ch` (`top`,
+        // `bottom`), and reads as `auto` where that is -1, indefinite (CSS 2.1
+        // 9.3.2), as `rd-rel-percent` reads a block's.
         if (el < 0) {
             return 0;
         }
@@ -389,9 +408,9 @@ public final class Layoutfill {
             return 0;
         }
         if (axis == 0) {
-            return Round.rdRelOffset(loInset(t, rows, lens, el, Wm.pxLeft()), loInset(t, rows, lens, el, Wm.pxRight()), flip);
+            return Round.rdRelOffset(loRelInset(t, rows, lens, el, Wm.pxLeft(), cw), loRelInset(t, rows, lens, el, Wm.pxRight(), cw), flip);
         }
-        return Round.rdRelOffset(loInset(t, rows, lens, el, Wm.pxTop()), loInset(t, rows, lens, el, Wm.pxBottom()), 0);
+        return Round.rdRelOffset(loRelInset(t, rows, lens, el, Wm.pxTop(), ch), loRelInset(t, rows, lens, el, Wm.pxBottom(), ch), 0);
     }
     public static int loOutRow(byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, nome.Port.Cells wmd, int b, int el, nome.Port.Cells into) {
         // One out-of-flow box's row: the box, its four insets in the
@@ -412,10 +431,10 @@ public final class Layoutfill {
         nome.Port.cellsPush(into, loInset(t, rows, lens, el, s3));
         nome.Port.cellsPush(into, 0);
         nome.Port.cellsPush(into, 0);
-        nome.Port.cellsPush(into, Usedlen.ulPctOf(t, rows, el, Usedlen.ulTop() + s0));
-        nome.Port.cellsPush(into, Usedlen.ulPctOf(t, rows, el, Usedlen.ulTop() + s1));
-        nome.Port.cellsPush(into, Usedlen.ulPctOf(t, rows, el, Usedlen.ulTop() + s2));
-        nome.Port.cellsPush(into, Usedlen.ulPctOf(t, rows, el, Usedlen.ulTop() + s3));
+        nome.Port.cellsPush(into, Usedlen.ulInsetPctOf(t, rows, el, Usedlen.ulTop() + s0));
+        nome.Port.cellsPush(into, Usedlen.ulInsetPctOf(t, rows, el, Usedlen.ulTop() + s1));
+        nome.Port.cellsPush(into, Usedlen.ulInsetPctOf(t, rows, el, Usedlen.ulTop() + s2));
+        nome.Port.cellsPush(into, Usedlen.ulInsetPctOf(t, rows, el, Usedlen.ulTop() + s3));
         nome.Port.cellsPush(into, Wm.wmLtr());
         return 0;
     }
@@ -465,10 +484,10 @@ public final class Layoutfill {
                 nome.Port.cellsPush(relpct, ir);
                 nome.Port.cellsPush(relpct, it);
                 nome.Port.cellsPush(relpct, ib);
-                nome.Port.cellsPush(relpct, Usedlen.ulPctOf(t, rows, el, Usedlen.ulTop() + Wm.pxLeft()));
-                nome.Port.cellsPush(relpct, Usedlen.ulPctOf(t, rows, el, Usedlen.ulTop() + Wm.pxRight()));
-                nome.Port.cellsPush(relpct, Usedlen.ulPctOf(t, rows, el, Usedlen.ulTop() + Wm.pxTop()));
-                nome.Port.cellsPush(relpct, Usedlen.ulPctOf(t, rows, el, Usedlen.ulTop() + Wm.pxBottom()));
+                nome.Port.cellsPush(relpct, Usedlen.ulInsetPctOf(t, rows, el, Usedlen.ulTop() + Wm.pxLeft()));
+                nome.Port.cellsPush(relpct, Usedlen.ulInsetPctOf(t, rows, el, Usedlen.ulTop() + Wm.pxRight()));
+                nome.Port.cellsPush(relpct, Usedlen.ulInsetPctOf(t, rows, el, Usedlen.ulTop() + Wm.pxTop()));
+                nome.Port.cellsPush(relpct, Usedlen.ulInsetPctOf(t, rows, el, Usedlen.ulTop() + Wm.pxBottom()));
             } else {
                 int k = 0;
                 nome.Port.cellsPush(relpct, 0);

@@ -4,11 +4,15 @@
   (:require [nome.filtervalue :refer [fv-enabled fv-active]] [nome.shadowvalue :refer [sv-active sv-enabled sv-outline-style]]
             [nome.lang :refer [I32 Blob Cells new-cells]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set cells-append]]
-            [nome.usedtext :refer [ut-has-byte ut-box-decoration-break ut-rtl us-box-shadow us-background-image us-background-color us-border-image-source]]
+            [nome.usedtext :refer [ut-has-byte ut-box-decoration-break ut-rtl us-box-shadow us-background-image us-background-color us-border-image-source ut-word us-position]]
             [nome.usedlen :refer [ul-alpha]]
             [nome.paintfill :refer [pf-colour]]
             [nome.boxtree :refer [bx-count bx-at bf-el bf-outer]]
-            [nome.dom :refer [node-at nf-kind nk-element nk-text]]
+            [nome.dom :refer [node-at nf-kind nk-element nk-text nf-first nf-next nf-parent]]
+            [nome.kwtable :refer [kwt-positioned]]
+            [nome.stacking :refer [sk-contains-absolute]]
+            [nome.wm :refer [wm-physical wm-vertical wm-ltr wm-rtl lg-block-start lg-block-end
+                             lg-inline-start lg-inline-end px-top px-right px-bottom px-left]]
             [nome.display :refer [ot-inline]]
             [nome.geom :refer [gm-x gm-y gm-width gm-height]]
             [nome.para :refer [pa-atomic-box pa-line-boxes pa-chain-len pa-visual-glyphs pa-inline-pieces-v
@@ -119,6 +123,7 @@
     (return runs)))
 
 (declarefn ir-box-needed)
+(declarefn ir-box-cb)
 
 (defn ^:pub ^I32 ir-build [^Cells boxes ^Cells nodes ^Blob t ^Cells rows ^Cells lens ^Cells model ^Cells up
                              ^Cells cps ^Cells owner ^Cells buf ^Cells out
@@ -176,13 +181,21 @@
                 (if (and (>= el 0) (== (bx-at boxes b (bf-outer)) (ot-inline)))
                   (if (and (and (== (node-at nodes el (nf-kind)) (nk-element))
                                 (== (pa-atomic-box boxes b) 0))
-                           (or (== only-painted 0)
-                               (== (ir-box-needed boxes nodes t rows lens model b shadows filters scratch) 1)))
+                           (or (or (== only-painted 0)
+                                   (== (ir-box-needed boxes nodes t rows lens model b shadows filters scratch) 1))
+                               (== (ir-box-cb boxes nodes t rows b) 1)))
                     (let [^:mut ^I32 j lo ^:mut ^I32 ln 0
+                          ^:mut ^I32 tag b
                           ^I32 asc (pa-metric-at metrics b 0)
                           ^I32 desc (pa-metric-at metrics b 1)
                           ^I32 before (bm-at model b (bm-edges-block-start))
                           ^I32 after (bm-at model b (bm-edges-block-end))]
+                      ;; D1447: A BOX KEPT ONLY AS A CONTAINING BLOCK (`ir-box-cb`)
+                      ;; is tagged `-2 - b`, so `ir-place` makes it no fragment
+                      ;; and paints nothing, and `ir-cb-rects` still finds it.
+                      (if (and (== only-painted 1)
+                               (== (ir-box-needed boxes nodes t rows lens model b shadows filters scratch) 0))
+                        (set tag (- -2 b)))
                       ;; Each paragraph can contain only part of a split inline.
                       ;; Outside its first and last character no owner is under it.
                       (while (<= j hi)
@@ -214,7 +227,7 @@
                                               (let [^I32 plo (cells-at pieces (* piece 2))
                                                     ^I32 phi (cells-at pieces (+ (* piece 2) 1))]
                                               (if (and (>= phi plo) (> h 0))
-                                                (do (cells-push rects b) (cells-push rects paragraph)
+                                                (do (cells-push rects tag) (cells-push rects paragraph)
                                                     (cells-push rects ln) (cells-push rects plo)
                                                     (cells-push rects y) (cells-push rects (- phi plo))
                                                     (cells-push rects h)))))
@@ -248,12 +261,15 @@
     (set at 0)
     (while (< at (cells-len rects))
       (let [^I32 box (cells-at rects at)]
-        (cells-set totals box (+ (cells-at totals box) (cells-at rects (+ at 5))))
+        (if (>= box 0)
+          (cells-set totals box (+ (cells-at totals box) (cells-at rects (+ at 5)))))
         (set at (+ at 7))))
     (set at 0)
     (while (< at (cells-len rects))
       (do (let [^I32 box (cells-at rects at) ^I32 paragraph (cells-at rects (+ at 1))
                 ^I32 line (cells-at rects (+ at 2)) ^:mut ^I32 p (cells-at heads paragraph)]
+            (comment "D1447: a containing block's row (`-2 - box`) paints nothing.")
+            (if (< box 0) (set p -1))
             (while (>= p 0)
               (do (if (and (>= line (rd-lw-at windows p (rd-lw-from)))
                              (or (< (rd-lw-at windows p (rd-lw-to)) 0)
@@ -281,7 +297,8 @@
                           (cells-push placed pg) (cells-push placed box) (cells-push placed f)
                           (cells-push placed x) (cells-push placed y))))
                   (set p (cells-at next p))))
-            (cells-set offsets box (+ (cells-at offsets box) (cells-at rects (+ at 5)))))
+            (if (>= box 0)
+              (cells-set offsets box (+ (cells-at offsets box) (cells-at rects (+ at 5))))))
           (set at (+ at 7))))
     (return (rd-fp-count placed))))
 
@@ -310,6 +327,7 @@
         ^I32 filters (fv-enabled rows)]
     (while (< b (bx-count boxes))
       (do (if (== (ir-box-needed boxes nodes t rows lens model b shadows filters scratch) 1) (return 1))
+          (if (== (ir-box-cb boxes nodes t rows b) 1) (return 1))
           (set b (+ b 1)))))
   (return 0))
 
@@ -348,3 +366,251 @@
           (ir-place rects frags placed windows mode)
           (ir-style boxes t rows frags from)))))
   (return 0))
+
+;; ------------------------------- an inline as a containing block (D1447)
+;;
+;; css-position-3 2.1: `If the ancestor is an inline box, using the writing
+;; mode of that box, the containing block is formed by forming a rectangle
+;; from the start-most content edges (in both axes) of the first box fragment
+;; of the ancestor, and the end-most content edges of the end-most box
+;; fragment(s) of the ancestor in each axis. If there are multiple fragments
+;; on the same line (e.g. due to bidi reordering), take the start-most
+;; fragment as the first fragment.` (CSS 2.1 10.1 item 4 said the padding
+;; boxes of the first and last fragments and left a split inline undefined;
+;; the text above is the WG's March 2023 resolution of csswg-drafts 8284.)
+;;
+;; An inline has no fragment of its own -- the text pass draws it as line
+;; pieces -- so before D1447 `rd-absolute` found none and solved against the
+;; page area. The pieces are `ir-build`'s rows, which the pass already makes
+;; for an inline that paints; a box that is only a containing block keeps
+;; rows tagged `-2 - box` that `ir-place` skips, so nothing more is drawn.
+;;
+;; A FRAGMENTED ONE: the positioned box is not fragmented (P8.2) and goes on
+;; the page of the inline's first fragment, and the rectangle's end edges are
+;; the extremes of the fragments on that page -- the ones after it are on a
+;; page the box is not drawn on. This is nome's decision; the specification
+;; is silent on an inline broken across pages.
+
+(defn ^I32 ir-oof-under [^Cells nodes ^Blob t ^Cells rows ^I32 el]
+  (comment "Is there an absolutely positioned or fixed element in `el`'s")
+  (comment "subtree? A walk of the DOM below it, stopping at the first.")
+  (let [^:mut ^I32 n (node-at nodes el (nf-first))]
+    (while (and (>= n 0) (!= n el))
+      (do (if (== (node-at nodes n (nf-kind)) (nk-element))
+            (let [^I32 w (ut-word t rows n (us-position) (kwt-positioned))]
+              (if (or (== w 1) (== w 2)) (return 1))))
+          (if (>= (node-at nodes n (nf-first)) 0)
+            (set n (node-at nodes n (nf-first)))
+            (do (while (and (>= n 0) (and (!= n el) (< (node-at nodes n (nf-next)) 0)))
+                  (set n (node-at nodes n (nf-parent))))
+                (if (and (>= n 0) (!= n el))
+                  (set n (node-at nodes n (nf-next)))))))))
+  (return 0))
+
+(defn ^:pub ^I32 ir-box-cb [^Cells boxes ^Cells nodes ^Blob t ^Cells rows ^I32 b]
+  (comment "Whether inline box `b` may be the containing block of an")
+  (comment "out-of-flow box in it: a non-atomic inline that is positioned,")
+  (comment "filtered or otherwise contains absolute boxes (`sk-contains-absolute`)")
+  (comment "and holds an absolute or fixed element. A superset of the boxes")
+  (comment "`po-container` answers (a fixed box in a merely relative span is")
+  (comment "counted), which costs rows and changes nothing drawn.")
+  (let [^I32 el (bx-at boxes b (bf-el))]
+    (if (< el 0) (return 0))
+    (if (!= (bx-at boxes b (bf-outer)) (ot-inline)) (return 0))
+    (if (!= (node-at nodes el (nf-kind)) (nk-element)) (return 0))
+    (if (!= (pa-atomic-box boxes b) 0) (return 0))
+    (if (and (< (ut-word t rows el (us-position) (kwt-positioned)) 0)
+             (and (== (fv-active t rows el) 0)
+                  (== (sk-contains-absolute boxes nodes t rows b) 0)))
+      (return 0))
+    (return (ir-oof-under nodes t rows el))))
+
+(defn ^I32 ir-side-pos [^Cells r ^I32 at ^I32 side]
+  (comment "Where fragment row `at` of `r` ([el page x0 y0 x1 y1]) is on")
+  (comment "`side`, signed so that the START-most along it is the least.")
+  (if (== side (px-top)) (return (cells-at r (+ at 3))))
+  (if (== side (px-bottom)) (return (- 0 (cells-at r (+ at 5)))))
+  (if (== side (px-left)) (return (cells-at r (+ at 2))))
+  (return (- 0 (cells-at r (+ at 4)))))
+
+(defn ^I32 ir-side-cell [^I32 side]
+  (comment "Which cell of a fragment row holds that side's coordinate.")
+  (if (== side (px-top)) (return 3))
+  (if (== side (px-bottom)) (return 5))
+  (if (== side (px-left)) (return 2))
+  (return 4))
+
+(defn ^I32 ir-shrink [^:mut ^Cells r ^I32 at ^I32 side ^I32 by]
+  (comment "Move fragment row `at`'s `side` inward by `by`.")
+  (let [^I32 c (+ at (ir-side-cell side))]
+    (if (or (== side (px-top)) (== side (px-left)))
+      (cells-set r c (+ (cells-at r c) by))
+      (cells-set r c (- (cells-at r c) by))))
+  (return 0))
+
+(defn ^I32 ir-before [^Cells r ^I32 a ^I32 b ^I32 bs ^I32 is]
+  (comment "Does fragment row `a` come before row `b`: an earlier page, then")
+  (comment "block-start-most, then inline-start-most.")
+  (if (!= (cells-at r (+ a 1)) (cells-at r (+ b 1)))
+    (if (< (cells-at r (+ a 1)) (cells-at r (+ b 1))) (return 1) (return 0)))
+  (if (!= (ir-side-pos r a bs) (ir-side-pos r b bs))
+    (if (< (ir-side-pos r a bs) (ir-side-pos r b bs)) (return 1) (return 0)))
+  (if (< (ir-side-pos r a is) (ir-side-pos r b is)) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 ir-cb-stride [] (return 6))
+
+(defn ^I32 ir-cb-frags [^Cells stats ^Cells boxes ^Cells frags ^Cells placed ^Cells windows
+                        ^:mut ^Cells fr ^:mut ^Cells eds]
+  (comment "Each `ir-build` row's border box, physical in its page area, as")
+  (comment "`ir-place` puts it: [el page x0 y0 x1 y1] in `fr`, and beside it in")
+  (comment "`eds` the box. Answers how many.")
+  (let [^I32 n (cells-len stats)
+        ^I32 np (rd-fp-count placed)
+        ^Cells heads (new-cells) ^Cells next (new-cells)
+        ^:mut ^I32 limit 0 ^:mut ^I32 at 4]
+    (while (< at (- n 1))
+      (do (if (>= (cells-at stats (+ at 1)) limit) (set limit (+ (cells-at stats (+ at 1)) 1)))
+          (set at (+ at 7))))
+    (set at 0)
+    (while (< at limit) (do (cells-push heads -1) (set at (+ at 1))))
+    (set at 0)
+    (while (< at np)
+      (let [^I32 box (rd-fp-at placed at (rd-fp-box)) ^:mut ^I32 prior -1]
+        (if (and (>= box 0) (< box limit))
+          (do (set prior (cells-at heads box)) (cells-set heads box at)))
+        (cells-push next prior) (set at (+ at 1))))
+    (set at 4)
+    (while (< at (- n 1))
+      (do (let [^I32 raw (cells-at stats at)
+                ^:mut ^I32 box raw
+                ^I32 paragraph (cells-at stats (+ at 1))
+                ^I32 line (cells-at stats (+ at 2))
+                ^:mut ^I32 p -1]
+            (if (< raw 0) (set box (- -2 raw)))
+            (if (and (>= paragraph 0) (< paragraph limit)) (set p (cells-at heads paragraph)))
+            (while (>= p 0)
+              (if (and (>= line (rd-lw-at windows p (rd-lw-from)))
+                       (or (< (rd-lw-at windows p (rd-lw-to)) 0)
+                           (< line (rd-lw-at windows p (rd-lw-to)))))
+                (let [^I32 parent (rd-fp-at placed p (rd-fp-frag))
+                      ^I32 smode (fr-at frags parent (ff-mode))
+                      ^I32 pmode (fr-at frags parent (ff-flow))
+                      ^I32 ppw (gm-width (fr-at frags parent (ff-inline-size)) (fr-at frags parent (ff-block-size)) smode)
+                      ^I32 pph (gm-height (fr-at frags parent (ff-inline-size)) (fr-at frags parent (ff-block-size)) smode)
+                      ^I32 cw (gm-width (cells-at stats (+ at 5)) (cells-at stats (+ at 6)) pmode)
+                      ^I32 ch (gm-height (cells-at stats (+ at 5)) (cells-at stats (+ at 6)) pmode)
+                      ^I32 ri (cells-at stats (+ at 3))
+                      ^I32 rb (+ (cells-at stats (+ at 4)) (rd-lw-at windows p (rd-lw-shift)))
+                      ^I32 x (+ (rd-fp-at placed p (rd-fp-inline)) (gm-x ri rb pmode 0 ppw pph cw ch))
+                      ^I32 y (+ (rd-fp-at placed p (rd-fp-block)) (gm-y ri rb pmode 0 ppw pph cw ch))]
+                  (cells-push fr (bx-at boxes box (bf-el)))
+                  (cells-push fr (rd-fp-at placed p (rd-fp-page)))
+                  (cells-push fr x) (cells-push fr y)
+                  (cells-push fr (+ x cw)) (cells-push fr (+ y ch))
+                  (cells-push eds box) (cells-push eds pmode)
+                  (set p -1))
+                (set p (cells-at next p)))))
+          (set at (+ at 7))))
+    (return (quot (cells-len fr) 6))))
+
+(defn ^I32 ir-cb-one [^Cells fr ^Cells eds ^Blob t ^Cells rows ^Cells model ^I32 i
+                      ^I32 mode ^I32 pw ^:mut ^Cells out]
+  (comment "Element `fr`[i]'s rectangle, from every fragment row of it: the")
+  (comment "first and last fragments, the start sides from the first (its")
+  (comment "content edges), the end sides the extremes over the fragments on")
+  (comment "the first one's page, all in the writing mode of the line.")
+  (let [^I32 nf (quot (cells-len fr) 6)
+        ^I32 el (cells-at fr (* i 6))
+        ^I32 fmode (cells-at eds (+ (* i 2) 1))
+        ^:mut ^I32 dir (wm-ltr)]
+    (if (== (ut-rtl t rows el) 1) (set dir (wm-rtl)))
+    (let [^I32 bs (wm-physical (lg-block-start) fmode dir)
+          ^I32 be (wm-physical (lg-block-end) fmode dir)
+          ^I32 is (wm-physical (lg-inline-start) fmode dir)
+          ^I32 ie (wm-physical (lg-inline-end) fmode dir)
+          ^I32 clone (ut-box-decoration-break t rows el)
+          ^:mut ^I32 first i ^:mut ^I32 last i ^:mut ^I32 j i]
+      (while (< j nf)
+        (do (if (== (cells-at fr (* j 6)) el)
+              (do (if (== (ir-before fr (* j 6) (* first 6) bs is) 1) (set first j))
+                  (if (== (ir-before fr (* last 6) (* j 6) bs is) 1) (set last j))))
+            (set j (+ j 1))))
+      (comment "A fragment's block edges are on every fragment; its inline-start")
+      (comment "edge on the first and its inline-end on the last (on every one")
+      (comment "with `box-decoration-break: clone`).")
+      (let [^I32 pg (cells-at fr (+ (* first 6) 1))
+            ^Cells r (new-cells)
+            ^:mut ^I32 f0 0
+            ^:mut ^I32 q 0]
+        (while (< q nf)
+          (do (if (and (== (cells-at fr (* q 6)) el) (== (cells-at fr (+ (* q 6) 1)) pg))
+                (let [^I32 qb (cells-at eds (* q 2)) ^I32 o (cells-len r)
+                      ^:mut ^I32 c 0]
+                  (while (< c 6) (do (cells-push r (cells-at fr (+ (* q 6) c))) (set c (+ c 1))))
+                  (ir-shrink r o bs (bm-at model qb (bm-edges-block-start)))
+                  (ir-shrink r o be (bm-at model qb (bm-edges-block-end)))
+                  (if (or (== q first) (== clone 1))
+                    (ir-shrink r o is (bm-at model qb (bm-edges-inline-start))))
+                  (if (or (== q last) (== clone 1))
+                    (ir-shrink r o ie (bm-at model qb (bm-edges-inline-end))))
+                  (if (== q first) (set f0 o))))
+              (set q (+ q 1))))
+        (let [^I32 m (quot (cells-len r) 6)
+              ^:mut ^I32 x0 (cells-at r (+ f0 2)) ^:mut ^I32 y0 (cells-at r (+ f0 3))
+              ^:mut ^I32 x1 (cells-at r (+ f0 4)) ^:mut ^I32 y1 (cells-at r (+ f0 5))
+              ^:mut ^I32 g 0]
+          (comment "Each END side pushed out to the farthest fragment's.")
+          (while (< g m)
+            (do (let [^I32 o (* g 6)]
+                  (if (or (== be (px-left)) (== ie (px-left)))
+                    (if (< (cells-at r (+ o 2)) x0) (set x0 (cells-at r (+ o 2)))))
+                  (if (or (== be (px-top)) (== ie (px-top)))
+                    (if (< (cells-at r (+ o 3)) y0) (set y0 (cells-at r (+ o 3)))))
+                  (if (or (== be (px-right)) (== ie (px-right)))
+                    (if (> (cells-at r (+ o 4)) x1) (set x1 (cells-at r (+ o 4)))))
+                  (if (or (== be (px-bottom)) (== ie (px-bottom)))
+                    (if (> (cells-at r (+ o 5)) y1) (set y1 (cells-at r (+ o 5))))))
+                (set g (+ g 1))))
+          (let [^:mut ^I32 w (- x1 x0) ^:mut ^I32 h (- y1 y0)]
+            (if (< w 0) (set w 0))
+            (if (< h 0) (set h 0))
+            (cells-push out el) (cells-push out pg)
+            (if (== (wm-vertical mode) 0)
+              (do (cells-push out x0) (cells-push out y0)
+                  (cells-push out w) (cells-push out h))
+              (do (cells-push out y0)
+                  (if (== (wm-physical (lg-block-start) mode (wm-ltr)) (px-right))
+                    (cells-push out (- (- pw x0) w))
+                    (cells-push out x0))
+                  (cells-push out h) (cells-push out w)))))))
+    (return 0)))
+
+(defn ^:pub ^I32 ir-cb-rects [^Cells stats ^Cells boxes ^Blob t ^Cells rows ^Cells model
+                              ^Cells frags ^Cells placed ^Cells windows ^I32 mode ^I32 pw
+                              ^:mut ^Cells out]
+  (comment "Every inline element's containing-block rectangle, one row each")
+  (comment "in `out`: the element, the page, and the rectangle as `rd-absolute`")
+  (comment "takes a containing block -- its inline and block start in the page")
+  (comment "area and its inline and block size, logical in the page's `mode`")
+  (comment "(`pw` the page area's width). Keyed by ELEMENT, because an inline")
+  (comment "broken around a block (CSS 2.1 9.2.1.1) is several boxes and one")
+  (comment "containing block. `placed` and `windows` are the flow's, before")
+  (comment "the relative shift (the positioned box moves with its inline).")
+  (comment "`stats` is the text pass's (`ir-image-finish`). Answers how many.")
+  (cells-drop out 0)
+  (let [^I32 n (cells-len stats)]
+    (if (<= n 4) (return 0))
+    (if (!= (cells-at stats (- n 1)) (ir-image-marker)) (return 0))
+    (let [^Cells fr (new-cells) ^Cells eds (new-cells)
+          ^I32 nf (ir-cb-frags stats boxes frags placed windows fr eds)
+          ^:mut ^I32 i 0]
+      (while (< i nf)
+        (do (let [^I32 el (cells-at fr (* i 6)) ^:mut ^I32 seen 0 ^:mut ^I32 k 0]
+              (while (and (< k i) (== seen 0))
+                (do (if (== (cells-at fr (* k 6)) el) (set seen 1))
+                    (set k (+ k 1))))
+              (if (== seen 0)
+                (ir-cb-one fr eds t rows model i mode pw out)))
+            (set i (+ i 1))))))
+  (return (quot (cells-len out) (ir-cb-stride))))

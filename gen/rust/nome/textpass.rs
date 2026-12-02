@@ -1937,7 +1937,7 @@ pub(crate) fn tp_emphasis_marks(cps: &mut crate::port::Cells, buf: &mut crate::p
     }
     return n;
 }
-pub(crate) fn tp_inline_rel(nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, tel: i32, el: i32, axis: i32) -> i32 {
+pub(crate) fn tp_inline_rel(nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, tel: i32, el: i32, axis: i32, cw: i32, ch: i32) -> i32 {
     // D1439: how far CSS 2.1 9.4.3 moves text node `tel`'s glyphs on one
     // physical axis: the relative offsets of every element between it and
     // `el`, the element whose box holds the lines (`lo-rel-shift`). `the
@@ -1946,14 +1946,17 @@ pub(crate) fn tp_inline_rel(nodes: &mut crate::port::Cells, t: &[u8], rows: &mut
     // so the line was laid out as before and only the runs shift. An
     // inline has no placement for `rd-place-shift` to move; before D1439
     // its offsets were read and dropped. An atomic inline is a placement
-    // and moves there, through the same ancestors.
+    // and moves there, through the same ancestors. D1447: `cw` and `ch`
+    // are the containing block's physical content width and height (-1
+    // indefinite) a percentage is of: the box holding the lines, the
+    // nearest block container (CSS 2.1 10.1 item 2).
     let mut at: i32 = node_at(nodes, tel, nf_parent());
     let mut sum: i32 = 0;
     let mut hops: i32 = 0;
     while (at >= 0) && ((at != el) && (hops < 4096)) {
         if node_at(nodes, at, nf_kind()) == nk_element() {
             let flip: i32 = ut_rtl(t, rows, at);
-            sum += lo_rel_shift(t, rows, lens, at, axis, flip);
+            sum += lo_rel_shift(t, rows, lens, at, axis, flip, cw, ch);
         }
         at = node_at(nodes, at, nf_parent());
         hops += 1;
@@ -1963,7 +1966,19 @@ pub(crate) fn tp_inline_rel(nodes: &mut crate::port::Cells, t: &[u8], rows: &mut
     }
     return sum;
 }
-pub fn tp_para_runs(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, faces: &[&[u8]], memo: &mut crate::port::Cells, cps: &mut crate::port::Cells, owner: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, out: &mut crate::port::Cells, levels: &mut crate::port::Cells, lmetrics: &mut crate::port::Cells, mut lbs: &mut crate::port::Cells, model: &mut crate::port::Cells, b: i32, el: i32, root: i32, colour: i32, count: i32, bstart: &mut crate::port::Cells, bavail: &mut crate::port::Cells, cum: &mut crate::port::Cells, indent: i32, hflags: &mut crate::port::Cells, hmarks: &mut crate::port::Cells, hglyphs: &mut crate::port::Cells, hadvances: &mut crate::port::Cells, hglyph: i32, hyw: i32, pface: i32, bface: &mut crate::port::Cells, mut seen: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut wrote: &mut crate::port::Cells, feature_mode: i32, clamped: i32, initial: &mut crate::port::Cells, orient: &mut crate::port::Cells, up: &mut crate::port::Cells, emph: &mut crate::port::Cells) -> i32 {
+pub(crate) fn tp_definite_block(model: &mut crate::port::Cells, auto: &mut crate::port::Cells, b: i32) -> i32 {
+    // D1447: box `b`'s content block size where it is definite -- a
+    // height the text pass did not write (`auto`) -- else -1.
+    if (b < crate::port::cells_len(auto)) && (crate::port::cells_at(auto, b) == 1) {
+        return -1;
+    }
+    let v: i32 = bm_at(model, b, bm_block_size());
+    if sz_is_auto(v) == 1 {
+        return -1;
+    }
+    return v;
+}
+pub fn tp_para_runs(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, faces: &[&[u8]], memo: &mut crate::port::Cells, cps: &mut crate::port::Cells, owner: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, out: &mut crate::port::Cells, levels: &mut crate::port::Cells, lmetrics: &mut crate::port::Cells, mut lbs: &mut crate::port::Cells, model: &mut crate::port::Cells, b: i32, el: i32, root: i32, colour: i32, count: i32, bstart: &mut crate::port::Cells, bavail: &mut crate::port::Cells, cum: &mut crate::port::Cells, indent: i32, hflags: &mut crate::port::Cells, hmarks: &mut crate::port::Cells, hglyphs: &mut crate::port::Cells, hadvances: &mut crate::port::Cells, hglyph: i32, hyw: i32, pface: i32, bface: &mut crate::port::Cells, mut seen: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut wrote: &mut crate::port::Cells, feature_mode: i32, clamped: i32, initial: &mut crate::port::Cells, orient: &mut crate::port::Cells, up: &mut crate::port::Cells, emph: &mut crate::port::Cells, cbi: i32, cbb: i32) -> i32 {
     // THE GLYPH RUNS, ONE ROW PER TEXT BOX (D893): each row holds, per
     // line, only the glyphs whose characters that box owns, in VISUAL
     // order (bidi S3), positioned in the paragraph's border box from
@@ -2202,11 +2217,33 @@ pub fn tp_para_runs(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cel
                 let mut ecolour: i32 = colour;
                 let mut bmeta: i32 = meta_mode;
                 let mut i: i32 = 0;
-                // D1439: a relatively positioned inline's glyphs move
-                // (horizontal lines; a vertical one's frame is turned).
-                if (pe >= 0) && (ut_writing_mode(t, rows, el) == wm_horizontal_tb()) {
-                    tdx = tp_inline_rel(nodes, t, rows, lens, tel, el, 0);
-                    tdy = tp_inline_rel(nodes, t, rows, lens, tel, el, 1);
+                // D1439: a relatively positioned inline's glyphs move.
+                // D1447: IN EVERY WRITING MODE. The offsets are physical
+                // and the frame is the line's: `lx` runs line-left to
+                // line-right (down a `vertical-*` line, up a `sideways-lr`
+                // one) and `ly` leftward across it -- in `vertical-lr` too,
+                // whose lines painting turns one by one (B9) -- but in
+                // `sideways-lr`, rightward. So `top` moves along the line
+                // and `left` across it.
+                if pe >= 0 {
+                    let wmode: i32 = ut_writing_mode(t, rows, el);
+                    if wmode == wm_horizontal_tb() {
+                        tdx = tp_inline_rel(nodes, t, rows, lens, tel, el, 0, cbi, cbb);
+                        tdy = tp_inline_rel(nodes, t, rows, lens, tel, el, 1, cbi, cbb);
+                    } else {
+                        let px: i32 = tp_inline_rel(nodes, t, rows, lens, tel, el, 0, cbb, cbi);
+                        let py: i32 = tp_inline_rel(nodes, t, rows, lens, tel, el, 1, cbb, cbi);
+                        if wmode == wm_sideways_lr() {
+                            tdx = 0 - py;
+                        } else {
+                            tdx = py;
+                        }
+                        if wmode == wm_sideways_lr() {
+                            tdy = px;
+                        } else {
+                            tdy = 0 - px;
+                        }
+                    }
                 }
                 if pe >= 0 {
                     let pv: i32 = ul_font_size(sizes, pe, root);
@@ -3415,7 +3452,8 @@ pub fn tp_para_lines(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Ce
         has_colour = 1;
     }
     if has_colour == 1 {
-        tp_para_runs(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, cps, owner, buf, out, levels, lmetrics, lbs, model, b, el, root, colour, count, bstart, bavail, cum, indent, hflags, hmarks, hglyphs, hadvances, hglyph, hyw, pface, bface, seen, texts, runs, links, wrote, feature_mode, clamped, initial, orient, up, emph);
+        let cbb: i32 = tp_definite_block(model, auto, b);
+        tp_para_runs(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, cps, owner, buf, out, levels, lmetrics, lbs, model, b, el, root, colour, count, bstart, bavail, cum, indent, hflags, hmarks, hglyphs, hadvances, hglyph, hyw, pface, bface, seen, texts, runs, links, wrote, feature_mode, clamped, initial, orient, up, emph, avail, cbb);
     }
     return 1;
 }

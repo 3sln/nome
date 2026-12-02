@@ -57,7 +57,7 @@
             [nome.kwtable :refer [kw-index kw-space kwt-vertical-align
                                   kwt-box-length kwt-bg-size kw-trim-left
                                   kw-word-end kwt-position-keyword]]
-            [nome.sizing :refer [sz-auto sz-no-max sz-pct-of-range]]
+            [nome.sizing :refer [sz-auto sz-no-max sz-pct-of-range sz-signed-pct-of-range]]
             [nome.wm :refer [wm-physical]]
             [nome.border :refer [bd-computed-width]]
             [nome.lu :refer [lu-one lu-scale]]
@@ -1460,6 +1460,13 @@
     (if (< i 0)
       (return (sz-auto)))
     (return (sz-pct-of-range t (ul-from t rows i) (ul-to t rows i)))))
+
+(defn ^:pub ^I32 ul-inset-pct-of [^Blob t ^Cells rows ^I32 el ^I32 k]
+  (comment "D1447: `ul-pct-of` for an inset, which may be negative.")
+  (let [^I32 i (ut-at rows el (ul-slot k))]
+    (if (< i 0)
+      (return (sz-auto)))
+    (return (sz-signed-pct-of-range t (ul-from t rows i) (ul-to t rows i)))))
 
 (defn ^:pub ^I32 ul-pct [^Blob t ^Cells rows ^Cells lens ^I32 el ^I32 k]
   (comment "The percentage of a bare percentage or a linear `calc()` with")

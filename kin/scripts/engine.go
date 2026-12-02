@@ -19871,6 +19871,81 @@ func main() {
         png96(`<style>div{color:transparent;font-size:16px;padding:8px}</style><div style="background:#00ff00;float:left;margin:8px;width:6em">Some text in a blue rectangle.</div><div style="background:#0000ff;width:12em;contain:content">Some text in an orange rectangle. Some text in an orange rectangle.</div>`,at(20,20),at(126,20),at(140,20),at(340,20)),"G w B w")
     }
 
+    // D1447: css-position-3 2.1 -- `If the ancestor is an inline box, using
+    // the writing mode of that box, the containing block is formed by
+    // forming a rectangle from the start-most content edges (in both axes)
+    // of the first box fragment of the ancestor, and the end-most content
+    // edges of the end-most box fragment(s) of the ancestor in each axis`.
+    // Before D1447 an inline had no fragment and the box was solved against
+    // the page area (an atomic inline's flow placement was not read either),
+    // and a block-level out-of-flow child split its inline off the chain.
+    // `bb` answers, per page, the bounding box of the pixels of one colour
+    // at 96 dpi on 400x300 pages; monospace 20px/30px puts a character at
+    // 12px and a line's content area at y 4..27.
+    {
+      bb:=func(body,colour string)string{
+        page:=`<html lang=en><style>@page{size:400px 300px;margin:0}body{margin:0}</style>`+body
+        raw:=nomeapi.New(nomeapi.NewConfig().Setting("output-format","png")).Render(page,nomeapi.Medium{Inline:400*64,FirstRoom:300*64,NextRoom:300*64})
+        rd:=bytes.NewReader(raw);got:=[]string{}
+        for p:=1;rd.Len()>0&&p<10;p++{
+          img,err:=png.Decode(rd);if err!=nil{return "no png"}
+          x0,y0,x1,y1:=1<<30,1<<30,-1,-1;bd:=img.Bounds()
+          for y:=bd.Min.Y;y<bd.Max.Y;y++{for x:=bd.Min.X;x<bd.Max.X;x++{
+            r,g,b,a:=img.At(x,y).RGBA();w:=255-a>>8;r,g,b=r>>8+w,g>>8+w,b>>8+w
+            hit:=false
+            switch colour{
+            case "blue":hit=r<100&&g<100&&b>=180
+            case "green":hit=r<100&&g>=100&&b<100
+            case "red":hit=r>=180&&g<100&&b<100
+            case "yellow":hit=r>=180&&g>=180&&b<100}
+            if hit{if x<x0{x0=x};if y<y0{y0=y};if x>x1{x1=x};if y>y1{y1=y}}}}
+          if x1<0{got=append(got,fmt.Sprintf("p%d:-",p))}else{got=append(got,fmt.Sprintf("p%d:%d,%d..%d,%d",p,x0,y0,x1+1,y1+1))}
+        }
+        return strings.Join(got," ")
+      }
+      mono:=`<p style="margin:0;font:20px/30px monospace">xxxxx`
+      abs:=func(css string)string{return `<span style="position:absolute;`+css+`;background:#0000ff"></span>`}
+      for _,r:=range []struct{name,body,colour,want string}{
+        {"an absolute box in a relative span is at the span's content start",mono+`<span style="position:relative">yy`+abs("left:0;top:0;width:20px;height:20px")+`</span></p>`,"blue","p1:60,4..80,24"},
+        {"a static span is no containing block (control)",mono+`<span>yy`+abs("left:0;top:0;width:20px;height:20px")+`</span></p>`,"blue","p1:0,0..20,20"},
+        {"the content edges, inside padding and border (not CSS 2.1's padding box)",mono+`<span style="position:relative;padding:10px;border:2px solid #ff0000">yy`+abs("left:0;top:0;width:20px;height:20px")+`</span></p>`,"blue","p1:72,4..92,24"},
+        {"split across lines: the end edges are the farthest fragment's",`<p style="margin:0;font:20px/30px monospace;width:200px">xxxxx <span style="position:relative;background:#ffff00;padding:5px">yyyy zzzz wwww`+abs("right:0;bottom:0;width:20px;height:20px")+`</span></p>`,"blue","p1:165,36..185,56"},
+        {"rtl: the start edge is the first fragment's right, the end the leftmost",`<p dir="rtl" style="margin:0;font:20px/30px monospace;width:200px">xxxxx <span style="position:relative;background:#ffff00">yyyy zzzz wwww`+abs("left:0;top:0;width:20px;height:20px")+`<span style="position:absolute;right:0;bottom:0;width:10px;height:10px;background:#ff0000"></span></span></p>`,"blue","p1:92,4..112,24"},
+        {"rtl: right/bottom",`<p dir="rtl" style="margin:0;font:20px/30px monospace;width:200px">xxxxx <span style="position:relative;background:#ffff00">yyyy zzzz wwww`+abs("left:0;top:0;width:20px;height:20px")+`<span style="position:absolute;right:0;bottom:0;width:10px;height:10px;background:#ff0000"></span></span></p>`,"red","p1:190,46..200,56"},
+        {"rtl: the left edge is a later, longer fragment's",`<p dir="rtl" style="margin:0;font:20px/30px monospace;width:200px">xxxxxxxxxx <span style="position:relative">yy zzzzzzzzzzzz`+abs("left:0;top:0;width:20px;height:20px")+`</span></p>`,"blue","p1:56,4..76,24"},
+        {"vertical-rl: top-left",`<div style="writing-mode:vertical-rl;height:200px;font:20px/30px monospace">xxxxx <span style="position:relative;background:#ffff00">yyyy zzzz wwww`+abs("left:0;top:0;width:20px;height:20px")+`<span style="position:absolute;right:0;bottom:0;width:10px;height:10px;background:#ff0000"></span></span></div>`,"blue","p1:4,72..24,92"},
+        {"vertical-rl: right/bottom",`<div style="writing-mode:vertical-rl;height:200px;font:20px/30px monospace">xxxxx <span style="position:relative;background:#ffff00">yyyy zzzz wwww`+abs("left:0;top:0;width:20px;height:20px")+`<span style="position:absolute;right:0;bottom:0;width:10px;height:10px;background:#ff0000"></span></span></div>`,"red","p1:46,170..56,180"},
+        {"the span's relative offset moves the box with it",mono+`<span style="position:relative;left:40px;top:50px">yy`+abs("left:0;top:0;width:20px;height:20px")+`</span></p>`,"blue","p1:100,54..120,74"},
+        {"on the page the span is on",`<div style="height:290px"></div>`+mono+`<span style="position:relative">yy`+abs("left:0;top:0;width:20px;height:20px")+`</span></p>`,"blue","p1:- p2:60,4..80,24"},
+        {"split across pages: the first fragment's page and its fragments there",`<div style="height:260px"></div><p style="margin:0;font:20px/30px monospace;width:200px;orphans:1;widows:1">xxxxx <span style="position:relative">yyyy zzzz wwww`+abs("right:0;bottom:0;width:10px;height:10px")+`</span></p>`,"blue","p1:170,276..180,286 p2:-"},
+        {"a block-level fixed box in a will-change:filter span (will-change-fixedpos-cb-002)",`<span style="margin-left:100px;will-change:filter">FAIL<div style="position:fixed;top:0;left:0;width:100px;height:100px;background:#00ff00"></div></span>`,"green","p1:100,0..200,100"},
+        {"a block-level absolute box in a relative span",`<div style="margin-left:100px">aaa <span style="position:relative;margin-left:100px;background:#ffff00">FAIL<div style="position:absolute;top:0;left:0;width:50px;height:50px;background:#00ff00"></div></span></div>`,"green","p1:225,0..275,50"},
+        {"a positioned inline-block",`<p style="margin:50px 0 0 0;font:20px/30px monospace">xxxxx<span style="display:inline-block;position:relative;width:60px;height:40px;border:5px solid #ff0000">i`+abs("left:0;top:0;width:20px;height:20px")+`</span></p>`,"blue","p1:65,55..85,75"},
+        {"a contain:paint inline-block (contain-paint-022's shape)",`<div style="position:relative;font:100px/1 monospace;color:transparent;width:300px;height:200px">AB<div style="display:inline-block;contain:paint;width:100px;height:100px;background:#ff0000"><div style="position:absolute;left:0;top:0;width:100px;height:100px;background:#00ff00"></div></div></div>`,"red","p1:-"},
+      }{check("D1447 inline containing block: "+r.name,bb(r.body,r.colour),r.want)}
+      // CSS 2.1 9.4.3 on an inline in VERTICAL text (D1439 did horizontal):
+      // `left` moves it across the line, `top` along it, glyphs and
+      // background together; and a percentage offset is of the containing
+      // block, the nearest block container (CSS 2.1 10.1 item 2).
+      vt:=func(mode,css string)string{return `<div style="margin-left:150px;writing-mode:`+mode+`;height:200px;font:20px/30px monospace">xx<span style="position:relative;`+css+`;color:#0000ff;background:#ffff00">SP</span>yy</div>`}
+      for _,r:=range []struct{name,body,colour,want string}{
+        {"vertical-rl glyphs",vt("vertical-rl","left:-40px;top:40px"),"blue","p1:120,65..133,87"},
+        {"vertical-rl background with them",vt("vertical-rl","left:-40px;top:40px"),"yellow","p1:114,64..136,88"},
+        {"vertical-lr glyphs",vt("vertical-lr","left:40px;top:40px"),"blue","p1:200,65..213,87"},
+        {"sideways-lr glyphs",vt("sideways-lr","left:40px;top:-40px"),"blue","p1:197,113..210,135"},
+        {"vertical-lr, both line fragments",`<div style="margin-left:150px;writing-mode:vertical-lr;height:100px;font:20px/30px monospace">xx <span style="position:relative;left:40px;color:#0000ff;background:#ffff00">SPAN TWO</span> yy</div>`,"blue","p1:200,1..243,82"},
+        {"a percentage of the paragraph's width and height",`<div style="width:200px;height:100px;font:20px/30px monospace">xx<span style="position:relative;left:25%;top:50%;color:#0000ff;background:#ffff00">SP</span>yy</div>`,"blue","p1:75,57..97,70"},
+        {"a vertical percentage of an auto height is auto: glyphs stay",`<div style="width:200px;font:20px/30px monospace">xx<span style="position:relative;top:100%;color:#0000ff;background:#ffff00">SP</span>yy<br>a<br>b</div>`,"blue","p1:25,7..47,20"},
+        {"a vertical percentage of an auto height is auto: so does the background",`<div style="width:200px;font:20px/30px monospace">xx<span style="position:relative;top:100%;color:#0000ff;background:#ffff00">SP</span>yy<br>a<br>b</div>`,"yellow","p1:24,4..48,26"},
+        {"a span in a span: of the block container, not the outer span",`<p style="margin:0;width:200px;font:20px/30px monospace">x<span style="background:#ffff00">yy<span style="position:relative;left:50%;color:#0000ff">S</span></span></p>`,"blue","p1:137,7..147,20"},
+        {"a span in a span: its background moves with its glyphs",`<p style="margin:0;width:200px;font:20px/30px monospace">x<span style="background:#ffff00">yy<span style="position:relative;left:50%;color:#0000ff;background:#ff0000">S</span></span></p>`,"red","p1:136,4..148,26"},
+        {"a vertical-rl page: top is of the height (the inline size), left of the width",`<style>html{writing-mode:vertical-rl}</style><div style="height:200px;width:100px"><div style="position:relative;top:25%;left:-50%;width:20px;height:20px;background:#0000ff"></div></div>`,"blue","p1:330,50..350,70"},
+        {"a negative percentage on a relative block",`<div style="margin-left:150px;width:200px;height:100px"><div style="position:relative;left:-25%;width:20px;height:20px;background:#0000ff"></div></div>`,"blue","p1:100,0..120,20"},
+        {"a negative percentage on an absolute box",`<div style="position:relative;margin-left:200px;width:100px;height:100px"><div style="position:absolute;left:-50%;top:0;width:20px;height:20px;background:#0000ff"></div></div>`,"blue","p1:150,0..170,20"},
+        {"a positive percentage on a relative block (control)",`<div style="margin-left:150px;width:200px;height:100px"><div style="position:relative;left:25%;width:20px;height:20px;background:#0000ff"></div></div>`,"blue","p1:200,0..220,20"},
+      }{check("D1447 relative inline: "+r.name,bb(r.body,r.colour),r.want)}
+    }
+
     // D1174: Backgrounds3 6.1: border-box offsets/spread, padding-box inset,
     // first shadow on top. Lengths below are CSS pixels * 64 LayoutUnits.
     {

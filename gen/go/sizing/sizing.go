@@ -508,6 +508,24 @@ func SzPctOfRange(b []byte, from int32, n int32) int32 {
 	return (whole * 64) + (((frac * 64) + (scale / 2)) / scale)
 }
 
+func SzSignedPctOfRange(b []byte, from int32, n int32) int32 {
+	// D1447: `sz-pct-of-range` for a value that may be NEGATIVE -- an
+	// inset (`left: -25%`), which the unsigned reader answered `auto`
+	// for, so a negative percentage offset did not move its box.
+	var i int32 = from
+	for (i < n) && (port.BlobU8(b, i) == 32) {
+		i += 1
+	}
+	if (i < n) && (port.BlobU8(b, i) == 45) {
+		var v int32 = SzPctOfRange(b, i+1, n)
+		if v == SzAuto() {
+			return v
+		}
+		return 0 - v
+	}
+	return SzPctOfRange(b, from, n)
+}
+
 func SzPctOf(b []byte) int32 {
 	// `sz-pct-of-range` over the whole of `b`.
 	return SzPctOfRange(b, 0, port.BlobLen(b))

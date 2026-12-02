@@ -1,0 +1,88 @@
+# D1447 engine rows run against main 7b6f3807's gen/go + host/go (kin/scripts/engine.go of this tree, filter D1447)
+    D1447 inline containing block: an absolute box in a relative span is at the span's content start
+      want "p1:60,4..80,24"
+      got  "p1:0,0..20,20"
+    D1447 inline containing block: the content edges, inside padding and border (not CSS 2.1's padding box)
+      want "p1:72,4..92,24"
+      got  "p1:0,0..20,20"
+    D1447 inline containing block: split across lines: the end edges are the farthest fragment's
+      want "p1:165,36..185,56"
+      got  "p1:380,280..400,300"
+    D1447 inline containing block: rtl: the start edge is the first fragment's right, the end the leftmost
+      want "p1:92,4..112,24"
+      got  "p1:0,0..20,20"
+    D1447 inline containing block: rtl: right/bottom
+      want "p1:190,46..200,56"
+      got  "p1:390,290..400,300"
+    D1447 inline containing block: vertical-rl: top-left
+      want "p1:4,72..24,92"
+      got  "p1:0,0..20,20"
+    D1447 inline containing block: vertical-rl: right/bottom
+      want "p1:46,170..56,180"
+      got  "p1:390,290..400,300"
+    D1447 inline containing block: the span's relative offset moves the box with it
+      want "p1:100,54..120,74"
+      got  "p1:40,50..60,70"
+    D1447 inline containing block: on the page the span is on
+      want "p1:- p2:60,4..80,24"
+      got  "p1:0,0..20,20 p2:-"
+    D1447 inline containing block: split across pages: the first fragment's page and its fragments there
+      want "p1:170,276..180,286 p2:-"
+      got  "p1:390,290..400,300 p2:-"
+    D1447 inline containing block: a block-level fixed box in a will-change:filter span (will-change-fixedpos-cb-002)
+      want "p1:100,0..200,100"
+      got  "p1:0,0..100,100"
+    D1447 inline containing block: a block-level absolute box in a relative span
+      want "p1:225,0..275,50"
+      got  "p1:0,0..50,50"
+    D1447 inline containing block: a positioned inline-block
+      want "p1:65,55..85,75"
+      got  "p1:5,5..25,25"
+    D1447 inline containing block: a contain:paint inline-block (contain-paint-022's shape)
+      want "p1:-"
+      got  "p1:120,0..220,100"
+    D1447 relative inline: vertical-rl glyphs
+      want "p1:120,65..133,87"
+      got  "p1:160,25..173,47"
+    D1447 relative inline: vertical-lr glyphs
+      want "p1:200,65..213,87"
+      got  "p1:160,25..173,47"
+    D1447 relative inline: sideways-lr glyphs
+      want "p1:197,113..210,135"
+      got  "p1:157,153..170,175"
+    D1447 relative inline: vertical-lr, both line fragments
+      want "p1:200,1..243,82"
+      got  "p1:160,1..203,82"
+    D1447 relative inline: a percentage of the paragraph's width and height
+      want "p1:75,57..97,70"
+      got  "p1:25,7..47,20"
+    D1447 relative inline: a vertical percentage of an auto height is auto: so does the background
+      want "p1:24,4..48,26"
+      got  "p1:24,94..48,116"
+    D1447 relative inline: a span in a span: of the block container, not the outer span
+      want "p1:137,7..147,20"
+      got  "p1:37,7..47,20"
+    D1447 relative inline: a negative percentage on a relative block
+      want "p1:100,0..120,20"
+      got  "p1:150,0..170,20"
+    D1447 relative inline: a negative percentage on an absolute box
+      want "p1:150,0..170,20"
+      got  "p1:200,0..220,20"
+  engine: 4 of 27 (14.8%)
+exit status 1
+rc=1
+# Three rows added after the mutation runs (M5, M10 survived a first run; M14's row), checked against
+# main 7b6f3807's Go host with the same page setup (a probe printing each colour's bounding box):
+    D1447 inline containing block: rtl: the left edge is a later, longer fragment's
+      want "p1:56,4..76,24"
+      got  "p1:0,0..20,20"
+    D1447 relative inline: a span in a span: its background moves with its glyphs
+      want "p1:136,4..148,26"
+      got  "p1:54,4..66,26"
+    D1447 relative inline: a vertical-rl page: top is of the height (the inline size), left of the width
+      want "p1:330,50..350,70"
+      got  "p1:380,25..400,45"
+# So 26 of the 30 D1447 rows are RED at main; the 4 that hold either way are controls (a static span is no
+# containing block; a vertical-rl relative span's background, which rd-place-shift already moved -- its
+# glyphs did not; a vertical percentage of an auto height leaves the glyphs where they are; a positive
+# percentage on a relative block).

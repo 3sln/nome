@@ -1033,6 +1033,7 @@ public final class Projloop {
             // THE OUT-OF-FLOW ROWS EARLY TOO (D1240), for `pj-abs-widths`.
             Layoutfill.loPositionedRows(boxes, t, rows, lens, wmd, pfixed, pabs, pposn, prel, nome.Port.newCells());
             Transformlayout.tlPosition(boxes, kids, nodes, t, rows, pfixed, pabs, pposn, prel);
+            Transformlayout.tlInlineCb(boxes, kids, nodes, t, rows, pfixed, pabs, pposn, prel);
             // THE INTRINSIC SIZES FOLDED UP THE TREE (D938); a `width:
             // auto` inline-block shrinks to fit (D944), a flex row's items
             // take their widths (D946), a grid's are placed and sized
@@ -1285,6 +1286,7 @@ public final class Projloop {
         nome.Port.Cells relpct = nome.Port.newCells();
         Layoutfill.loPositionedRows(boxes, t, rows, lens, wmd, fixed, abs, posn, rel, relpct);
         Transformlayout.tlPosition(boxes, kids, nodes, t, rows, fixed, abs, posn, rel);
+        Transformlayout.tlInlineCb(boxes, kids, nodes, t, rows, fixed, abs, posn, rel);
         if ((nome.Port.cellsLen(fixed) > 0) || (nome.Port.cellsLen(abs) > 0)) {
             nome.Port.Cells oof = nome.Port.newCells();
             nome.Port.Cells oftok = nome.Port.newCells();
@@ -1296,7 +1298,14 @@ public final class Projloop {
             Round.rdFixed(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, psizes, used, inline, nextRoom, mode, dir);
             Round.rdPlaceOut(frags, links, oof, placed);
             Round.rdStatics(frags, links, boxes, kids, model, posn, lines, heights, facts, nome.Port.newCells(), abs, 1, mode);
-            Round.rdAbsolute(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, nome.Port.newCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, out, placed, inline, firstRoom, mode, dir);
+            // D1447: AN INLINE'S RECTANGLE for the boxes whose containing
+            // block it is (css-position-3 2.1), from the text pass's line
+            // pieces and the flow's placements.
+            nome.Port.Cells icb = nome.Port.newCells();
+            if (nome.Port.cellsLen(abs) > 0) {
+                Inlinerect.irCbRects(tstat, boxes, t, rows, model, frags, placed, windows, mode, Geom.gmWidth(inline, firstRoom, mode), icb);
+            }
+            Round.rdAbsolute(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, nome.Port.newCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, out, placed, icb, inline, firstRoom, mode, dir);
             // B2 (D1298): AND THE PAGES AN ABSOLUTE BOX OF THE INITIAL
             // CONTAINING BLOCK REACHES, made blank after the flow's, with the
             // fixed boxes on them. D1430: on the named-page and footnote path

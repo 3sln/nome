@@ -6398,6 +6398,19 @@
     (rd-pl-set-block frags placed row mode pw (+ lorigin (- off lc)))
     (return 1)))
 
+(defn ^I32 rd-icb-row [^Cells boxes ^Cells icb ^I32 cb]
+  (comment "D1447: where containing block `cb`'s row in `icb` (`ir-cb-rects`,")
+  (comment "six cells, keyed by element) starts, or -1: a box that has a")
+  (comment "fragment of its own is never looked up.")
+  (if (< cb 0) (return -1))
+  (let [^I32 el (bx-at boxes cb (bf-el))
+        ^:mut ^I32 at 0]
+    (if (< el 0) (return -1))
+    (while (< (+ at 5) (cells-len icb))
+      (do (if (== (cells-at icb at) el) (return at))
+          (set at (+ at 6)))))
+  (return -1))
+
 (defn ^:pub ^I32 rd-absolute [^:mut ^Cells frags ^:mut ^Cells links
                               ^:mut ^Cells results ^:mut ^Cells struts
                               ^:mut ^Cells kidbuf ^:mut ^Cells placed
@@ -6407,7 +6420,7 @@
                               ^Cells boxes ^Cells kids ^Cells facts
                               ^Cells model ^:mut ^Cells flts ^Cells brk ^Cells lines
                               ^Cells intr ^Cells heights ^Cells abs
-                              ^Cells posn ^Cells state ^Cells flow
+                              ^Cells posn ^Cells state ^Cells flow ^Cells icb
                               ^I32 avail ^I32 room ^I32 mode ^I32 dir]
   (comment "Every absolutely positioned box, placed once. Answers how many")
   (comment "placements there are, which is one per box -- where `rd-fixed`")
@@ -6446,9 +6459,41 @@
             (comment "the padding box and `rd-fx-one` drew it from the page")
             (comment "area's corner, so every absolute box sat as if its")
             (comment "containing block were at the top of the page.")
-            (let [^I32 page (rd-abs-page placed state cb)
-                  ^I32 oi (rd-cb-origin frags links model facts placed cb 0)
-                  ^I32 ob (rd-cb-origin frags links model facts placed cb 1)]
+            (let [^:mut ^I32 page (rd-abs-page placed state cb)
+                  ^:mut ^I32 oi (rd-cb-origin frags links model facts placed cb 0)
+                  ^:mut ^I32 ob (rd-cb-origin frags links model facts placed cb 1)
+                  ^I32 irow (rd-icb-row boxes icb cb)]
+              (comment "D1447: AN INLINE CONTAINING BLOCK has no fragment, and")
+              (comment "`ir-cb-rects` made its rectangle from its line pieces")
+              (comment "(css-position-3 2.1): page, origin and size are its.")
+              (if (>= irow 0)
+                (do (set page (cells-at icb (+ irow 1)))
+                    (set oi (cells-at icb (+ irow 2)))
+                    (set ob (cells-at icb (+ irow 3)))
+                    (set wide (cells-at icb (+ irow 4)))
+                    (set tall (cells-at icb (+ irow 5)))))
+              (comment "D1447: AN ATOMIC INLINE (an inline-block, a")
+              (comment "`contain: paint` one in WPT contain-paint-022) is a root")
+              (comment "fragment the flow placed on its line, not a link of its")
+              (comment "paragraph's, so `rd-cb-origin` carried it to nought and")
+              (comment "`rd-abs-page` found no page: its flow placement is both.")
+              (if (and (< irow 0) (>= cb 0))
+                (if (== (bx-at boxes cb (bf-outer)) (ot-inline))
+                  (let [^I32 cf (fr-first-of frags cb)]
+                    (if (and (>= cf 0) (< (rd-parent-frag frags links cf) 0))
+                      (if (< (rd-first-placement placed cb) 0)
+                        (let [^I32 frow (rd-first-placement flow cb)]
+                          (if (>= frow 0)
+                            (let [^I32 pw (gm-width avail room mode)
+                                  ^:mut ^I32 iedge (bm-at model cb (bm-border-inline-start))]
+                              (if (!= (af-at facts cb (af-dir)) (wm-ltr))
+                                (set iedge (bm-at model cb (bm-border-inline-end))))
+                              (set page (rd-fp-at flow frow (rd-fp-page)))
+                              (if (== (wm-vertical mode) 0)
+                                (set oi (+ (rd-fp-at flow frow (rd-fp-inline)) iedge))
+                                (set oi (+ (rd-fp-at flow frow (rd-fp-block)) iedge)))
+                              (set ob (+ (rd-pl-block frags flow frow mode pw)
+                                         (bm-at model cb (bm-border-block-start))))))))))))
               (rd-fx-one frags links results struts kidbuf placed abstokens
                          cands poi pob boxes kids facts model flts brk lines
                          intr heights abs page i wide tall mode dir oi ob avail
@@ -6679,6 +6724,30 @@
 
 (defn ^:pub ^I32 rd-relpct-stride [] (return 9))
 
+(defn ^I32 rd-rel-cb [^Cells boxes ^Cells parents ^I32 b]
+  (comment "D1447: a relatively positioned box's containing block, the nearest")
+  (comment "BLOCK CONTAINER ancestor (CSS 2.1 10.1 item 2): its parent, past")
+  (comment "any non-atomic inline -- a percentage on a span in a span was of")
+  (comment "the outer span's piece, when it had one.")
+  (let [^:mut ^I32 p (cells-at parents b) ^:mut ^I32 hops 0]
+    (while (and (>= p 0) (< hops 4096))
+      (do (if (or (!= (bx-at boxes p (bf-outer)) (ot-inline))
+                  (!= (bx-at boxes p (bf-inner)) (it-flow)))
+            (return p))
+          (set p (cells-at parents p))
+          (set hops (+ hops 1))))
+    (return p)))
+
+(defn ^I32 rd-rel-definite [^Cells model ^I32 box]
+  (comment "D1447: 1 when `box`'s content block size is definite: specified,")
+  (comment "not `auto` and not the line total the text pass wrote for an")
+  (comment "`auto` one (`bm-content-block`) -- which read as definite, so")
+  (comment "`top: 100%` on a span moved its background by its paragraph's")
+  (comment "height and its text not at all.")
+  (if (== (sz-is-auto (bm-at model box (bm-block-size))) 1) (return 0))
+  (if (== (bm-content-block model box) 1) (return 0))
+  (return 1))
+
 (defn ^:pub ^I32 rd-rel-percent [^:mut ^Cells rel ^Cells relpct ^Cells boxes
                                  ^Cells kids ^Cells frags ^Cells model
                                  ^Cells placed ^:mut ^Cells parents]
@@ -6700,35 +6769,45 @@
               (while (< pk 104) (do (if (and (== (bit-and (mp-flags model b) 512) 512) (== (mp-has model b pk) 1)) (set any 1)) (set pk (+ pk 1)))))
             (if (== any 1)
               (if (< b np)
-                (let [^I32 parent (cells-at parents b)]
+                (let [^I32 parent (rd-rel-cb boxes parents b)]
                   (if (>= parent 0)
                     (let [^I32 q (rd-first-placement placed parent)]
                       (if (>= q 0)
                         (let [^I32 f (rd-fp-at placed q (rd-fp-frag))
-                              ^I32 cw (- (fr-at frags f (ff-inline-size))
+                              ^I32 ci (- (fr-at frags f (ff-inline-size))
                                          (+ (bm-at model parent (bm-edges-inline-start))
                                             (bm-at model parent (bm-edges-inline-end))))
-                              ^I32 ch (- (fr-at frags f (ff-block-size))
+                              ^I32 cb (- (fr-at frags f (ff-block-size))
                                          (+ (bm-at model parent (bm-edges-block-start))
                                             (bm-at model parent (bm-edges-block-end))))
-                              ^I32 hdef (- 1 (sz-is-auto (bm-at model parent
-                                                                (bm-block-size))))
+                              ^I32 bdef (rd-rel-definite model parent)
+                              ^I32 vert (wm-vertical (fr-at frags f (ff-mode)))
+                              ^:mut ^I32 cw ci ^:mut ^I32 ch cb
+                              ^:mut ^I32 wdef 1 ^:mut ^I32 hdef bdef
                               ^:mut ^I32 l (cells-at relpct (+ at 1))
                               ^:mut ^I32 r (cells-at relpct (+ at 2))
                               ^:mut ^I32 t (cells-at relpct (+ at 3))
                               ^:mut ^I32 bt (cells-at relpct (+ at 4))]
+                          (comment "D1447: PHYSICAL. `left`/`right` are of the")
+                          (comment "width, which a vertical containing block's")
+                          (comment "block size is, definite only when specified;")
+                          (comment "`top`/`bottom` of its height, its inline size.")
+                          (if (== vert 1)
+                            (do (set cw cb) (set ch ci) (set wdef bdef) (set hdef 1)))
                           (if (== (sz-is-auto (cells-at relpct (+ at 5))) 0)
-                            (set l (lu-scale cw (cells-at relpct (+ at 5)) 6400)))
+                            (if (== wdef 1)
+                              (set l (lu-scale cw (cells-at relpct (+ at 5)) 6400))))
                           (if (== (sz-is-auto (cells-at relpct (+ at 6))) 0)
-                            (set r (lu-scale cw (cells-at relpct (+ at 6)) 6400)))
+                            (if (== wdef 1)
+                              (set r (lu-scale cw (cells-at relpct (+ at 6)) 6400))))
                           (if (== (sz-is-auto (cells-at relpct (+ at 7))) 0)
                             (if (== hdef 1)
                               (set t (lu-scale ch (cells-at relpct (+ at 7)) 6400))))
                           (if (== (sz-is-auto (cells-at relpct (+ at 8))) 0)
                             (if (== hdef 1)
                               (set bt (lu-scale ch (cells-at relpct (+ at 8)) 6400))))
-                          (set l (mp-eval model b 102 cw l))
-                          (set r (mp-eval model b 103 cw r))
+                          (if (== wdef 1)
+                            (do (set l (mp-eval model b 102 cw l)) (set r (mp-eval model b 103 cw r))))
                           (if (== hdef 1)
                             (do (set t (mp-eval model b 100 ch t)) (set bt (mp-eval model b 101 ch bt))))
                           (cells-set rel (+ (* b (rd-rel-stride)) (rd-rel-x))

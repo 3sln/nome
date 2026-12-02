@@ -17,6 +17,7 @@ use crate::nome::footpara::*;
 use crate::nome::footpayload::*;
 use crate::nome::formlayout::*;
 use crate::nome::fragment::*;
+use crate::nome::geom::*;
 use crate::nome::imagecodec::*;
 use crate::nome::inlinerect::*;
 use crate::nome::intrinsic::*;
@@ -1075,6 +1076,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         // THE OUT-OF-FLOW ROWS EARLY TOO (D1240), for `pj-abs-widths`.
         lo_positioned_rows(boxes, t, rows, lens, wmd, pfixed, pabs, pposn, prel, &mut crate::port::Cells::new());
         tl_position(boxes, kids, nodes, t, rows, pfixed, pabs, pposn, prel);
+        tl_inline_cb(boxes, kids, nodes, t, rows, pfixed, pabs, pposn, prel);
         // THE INTRINSIC SIZES FOLDED UP THE TREE (D938); a `width:
         // auto` inline-block shrinks to fit (D944), a flex row's items
         // take their widths (D946), a grid's are placed and sized
@@ -1327,6 +1329,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     let relpct: &mut crate::port::Cells = &mut crate::port::Cells::new();
     lo_positioned_rows(boxes, t, rows, lens, wmd, fixed, abs, posn, rel, relpct);
     tl_position(boxes, kids, nodes, t, rows, fixed, abs, posn, rel);
+    tl_inline_cb(boxes, kids, nodes, t, rows, fixed, abs, posn, rel);
     if (crate::port::cells_len(fixed) > 0) || (crate::port::cells_len(abs) > 0) {
         let oof: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let oftok: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -1338,7 +1341,14 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         rd_fixed(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, psizes, used, inline, next_room, mode, dir);
         rd_place_out(frags, links, oof, placed);
         rd_statics(frags, links, boxes, kids, model, posn, lines, heights, facts, &mut crate::port::Cells::new(), abs, 1, mode);
-        rd_absolute(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, &mut crate::port::Cells::new(), boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, out, placed, inline, first_room, mode, dir);
+        // D1447: AN INLINE'S RECTANGLE for the boxes whose containing
+        // block it is (css-position-3 2.1), from the text pass's line
+        // pieces and the flow's placements.
+        let icb: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        if crate::port::cells_len(abs) > 0 {
+            ir_cb_rects(tstat, boxes, t, rows, model, frags, placed, windows, mode, gm_width(inline, first_room, mode), icb);
+        }
+        rd_absolute(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, &mut crate::port::Cells::new(), boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, out, placed, icb, inline, first_room, mode, dir);
         // B2 (D1298): AND THE PAGES AN ABSOLUTE BOX OF THE INITIAL
         // CONTAINING BLOCK REACHES, made blank after the flow's, with the
         // fixed boxes on them. D1430: on the named-page and footnote path

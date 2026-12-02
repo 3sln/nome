@@ -16,6 +16,25 @@ public final class Transformlayout {
         }
         return Filtervalue.fvActive(t, rows, el);
     }
+    public static int tlSortAbs(nome.Port.Cells abs) {
+        int i = Round.rdFxStride();
+        while (i < nome.Port.cellsLen(abs)) {
+            int j = i;
+            while ((j > 0) && (nome.Port.cellsAt(abs, j - Round.rdFxStride()) > nome.Port.cellsAt(abs, j))) {
+                int k2 = 0;
+                while (k2 < Round.rdFxStride()) {
+                    int v = nome.Port.cellsAt(abs, j + k2);
+                    int prev = (j - Round.rdFxStride()) + k2;
+                    nome.Port.cellsSet(abs, j + k2, nome.Port.cellsAt(abs, prev));
+                    nome.Port.cellsSet(abs, prev, v);
+                    k2 += 1;
+                }
+                j -= Round.rdFxStride();
+            }
+            i += Round.rdFxStride();
+        }
+        return 0;
+    }
     public static int tlPosition(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells fixed, nome.Port.Cells abs, nome.Port.Cells posn, nome.Port.Cells rel) {
         int later = Stacking.skAny(t, rows);
         if (((Htmltransform.htAny(t, rows) == 0) && (Filtervalue.fvEnabled(rows) == 0)) && (later == 0)) {
@@ -61,22 +80,125 @@ public final class Transformlayout {
             i += Round.rdFxStride();
         }
         nome.Port.cellsDrop(fixed, kept);
-        i = Round.rdFxStride();
-        while (i < nome.Port.cellsLen(abs)) {
-            int j = i;
-            while ((j > 0) && (nome.Port.cellsAt(abs, j - Round.rdFxStride()) > nome.Port.cellsAt(abs, j))) {
-                int k2 = 0;
-                while (k2 < Round.rdFxStride()) {
-                    int v = nome.Port.cellsAt(abs, j + k2);
-                    int prev = (j - Round.rdFxStride()) + k2;
-                    nome.Port.cellsSet(abs, j + k2, nome.Port.cellsAt(abs, prev));
-                    nome.Port.cellsSet(abs, prev, v);
-                    k2 += 1;
+        tlSortAbs(abs);
+        return 0;
+    }
+    public static int tlEstablishes(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, int b, int el, int fixed) {
+        // Does element `el` (box `b`) establish the containing block of an
+        // absolute box (`fixed` 0) or a fixed one (1)?
+        if ((Htmltransform.htActive(boxes, nodes, t, rows, b) == 1) || (tlFilter(boxes, nodes, t, rows, b) == 1)) {
+            return 1;
+        }
+        if (fixed == 1) {
+            return Stacking.skContainsFixed(boxes, nodes, t, rows, b);
+        }
+        if (Usedtext.utWord(t, rows, el, Usedtext.usPosition(), Kwtable.kwtPositioned()) >= 0) {
+            return 1;
+        }
+        return Stacking.skContainsAbsolute(boxes, nodes, t, rows, b);
+    }
+    public static int tlSplitCb(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells parents, nome.Port.Cells elbox, int box, int fixed) {
+        // The box of the inline that is `box`'s containing block when the
+        // box tree split it off, else -1.
+        int el = Boxtree.bxAt(boxes, box, Boxtree.bfEl());
+        if (el < 0) {
+            return -1;
+        }
+        int a = Dom.nodeAt(nodes, el, Dom.nfParent());
+        while (a >= 0) {
+            if (Dom.nodeAt(nodes, a, Dom.nfKind()) != Dom.nkElement()) {
+                return -1;
+            }
+            int ab = nome.Port.cellsAt(elbox, a);
+            if (ab >= 0) {
+                if (tlEstablishes(boxes, kids, nodes, t, rows, ab, a, fixed) == 1) {
+                    if (Boxtree.bxAt(boxes, ab, Boxtree.bfOuter()) != Display.otInline()) {
+                        return -1;
+                    }
+                    if (Boxtree.bxAt(boxes, ab, Boxtree.bfInner()) != Display.itFlow()) {
+                        return -1;
+                    }
+                    // Not split off: a box of that element is a box
+                    // ancestor, and the tree's answer stands.
+                    int up = nome.Port.cellsAt(parents, box);
+                    while (up >= 0) {
+                        if (Boxtree.bxAt(boxes, up, Boxtree.bfEl()) == a) {
+                            return -1;
+                        }
+                        up = nome.Port.cellsAt(parents, up);
+                    }
+                    return ab;
                 }
-                j -= Round.rdFxStride();
+            }
+            a = Dom.nodeAt(nodes, a, Dom.nfParent());
+        }
+        return -1;
+    }
+    public static int tlInlineCb(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells fixed, nome.Port.Cells abs, nome.Port.Cells posn, nome.Port.Cells rel) {
+        // Every out-of-flow box whose containing block is an inline the box
+        // tree split off, pointed at it (fixed ones moved to `abs`, as
+        // `tl-position` moves them). Answers how many.
+        if ((nome.Port.cellsLen(abs) == 0) && (nome.Port.cellsLen(fixed) == 0)) {
+            return 0;
+        }
+        nome.Port.Cells parents = nome.Port.newCells();
+        nome.Port.Cells elbox = nome.Port.newCells();
+        int b = Boxtree.bxCount(boxes) - 1;
+        int i = 0;
+        int kept = 0;
+        int moved = 0;
+        Positioned.poParents(boxes, kids, parents);
+        while (i < Dom.nodeCount(nodes)) {
+            nome.Port.cellsPush(elbox, -1);
+            i += 1;
+        }
+        // An element's FIRST box (the lowest number), so walked down.
+        while (b >= 0) {
+            int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
+            if ((el >= 0) && (el < nome.Port.cellsLen(elbox))) {
+                nome.Port.cellsSet(elbox, el, b);
+            }
+            b -= 1;
+        }
+        i = 0;
+        while (i < nome.Port.cellsLen(abs)) {
+            int box = nome.Port.cellsAt(abs, i);
+            if (nome.Port.cellsAt(posn, box) >= -1) {
+                int cb = tlSplitCb(boxes, kids, nodes, t, rows, parents, elbox, box, 0);
+                if (cb >= 0) {
+                    nome.Port.cellsSet(posn, box, -2 - cb);
+                    nome.Port.cellsSet(rel, (box * 3) + 2, -2 - cb);
+                    moved += 1;
+                }
             }
             i += Round.rdFxStride();
         }
-        return 0;
+        i = 0;
+        while (i < nome.Port.cellsLen(fixed)) {
+            int box = nome.Port.cellsAt(fixed, i);
+            int cb = tlSplitCb(boxes, kids, nodes, t, rows, parents, elbox, box, 1);
+            int k = 0;
+            while (k < Round.rdFxStride()) {
+                if (cb >= 0) {
+                    nome.Port.cellsPush(abs, nome.Port.cellsAt(fixed, i + k));
+                } else {
+                    nome.Port.cellsSet(fixed, kept + k, nome.Port.cellsAt(fixed, i + k));
+                }
+                k += 1;
+            }
+            if (cb >= 0) {
+                nome.Port.cellsSet(posn, box, -2 - cb);
+                nome.Port.cellsSet(rel, (box * 3) + 2, -2 - cb);
+                moved += 1;
+            } else {
+                kept += Round.rdFxStride();
+            }
+            i += Round.rdFxStride();
+        }
+        nome.Port.cellsDrop(fixed, kept);
+        if (moved > 0) {
+            tlSortAbs(abs);
+        }
+        return moved;
     }
 }

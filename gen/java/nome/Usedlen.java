@@ -1583,6 +1583,14 @@ public final class Usedlen {
         }
         return Sizing.szPctOfRange(t, ulFrom(t, rows, i), ulTo(t, rows, i));
     }
+    public static int ulInsetPctOf(byte[] t, nome.Port.Cells rows, int el, int k) {
+        // D1447: `ul-pct-of` for an inset, which may be negative.
+        int i = Usedtext.utAt(rows, el, ulSlot(k));
+        if (i < 0) {
+            return Sizing.szAuto();
+        }
+        return Sizing.szSignedPctOfRange(t, ulFrom(t, rows, i), ulTo(t, rows, i));
+    }
     public static int ulPct(byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, int el, int k) {
         // The percentage of a bare percentage or a linear `calc()` with
         // one in it (D907), in 64ths of a percent, or `sz-auto` for

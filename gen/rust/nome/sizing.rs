@@ -481,6 +481,23 @@ pub fn sz_pct_of_range(b: &[u8], from: i32, n: i32) -> i32 {
     }
     return (whole * 64) + (((frac * 64) + (scale / 2)) / scale);
 }
+pub fn sz_signed_pct_of_range(b: &[u8], from: i32, n: i32) -> i32 {
+    // D1447: `sz-pct-of-range` for a value that may be NEGATIVE -- an
+    // inset (`left: -25%`), which the unsigned reader answered `auto`
+    // for, so a negative percentage offset did not move its box.
+    let mut i: i32 = from;
+    while (i < n) && (crate::port::blob_u8(b, i) == 32) {
+        i += 1;
+    }
+    if (i < n) && (crate::port::blob_u8(b, i) == 45) {
+        let v: i32 = sz_pct_of_range(b, i + 1, n);
+        if v == sz_auto() {
+            return v;
+        }
+        return 0 - v;
+    }
+    return sz_pct_of_range(b, from, n);
+}
 pub fn sz_pct_of(b: &[u8]) -> i32 {
     // `sz-pct-of-range` over the whole of `b`.
     return sz_pct_of_range(b, 0, crate::port::blob_len(b));

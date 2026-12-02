@@ -22,6 +22,7 @@ import (
 	"nome/gridtemplate"
 	"nome/kwtable"
 	"nome/lengthattach"
+	"nome/lu"
 	"nome/mathdata"
 	"nome/modelmeta"
 	"nome/multicol"
@@ -429,14 +430,34 @@ func loInset(t []byte, rows *port.Cells, lens *port.Cells, el int32, px int32) i
 	return usedlen.UlSize(t, rows, lens, el, usedlen.UlTop()+px)
 }
 
-func LoRelShift(t []byte, rows *port.Cells, lens *port.Cells, el int32, axis int32, flip int32) int32 {
+func loRelInset(t []byte, rows *port.Cells, lens *port.Cells, el int32, px int32, size int32) int32 {
+	// D1447: an inset as `lo-inset` reads it, but a percentage of `size`
+	// -- the containing block's extent on that axis -- where that is
+	// definite (not negative); `auto` where it is not.
+	var v int32 = loInset(t, rows, lens, el, px)
+	if sizing.SzIsAuto(v) == 0 {
+		return v
+	}
+	if size < 0 {
+		return v
+	}
+	var pct int32 = usedlen.UlInsetPctOf(t, rows, el, usedlen.UlTop()+px)
+	if sizing.SzIsAuto(pct) == 1 {
+		return v
+	}
+	return lu.LuScale(size, pct, 6400)
+}
+
+func LoRelShift(t []byte, rows *port.Cells, lens *port.Cells, el int32, axis int32, flip int32, cw int32, ch int32) int32 {
 	// D1439: `el`'s CSS 2.1 9.4.3 offset on one PHYSICAL axis (0 x, 1 y)
 	// when it is `position: relative`, else nought -- what
 	// `lo-positioned-rows` writes into `rel` for a box with a placement,
 	// asked here for an INLINE box, which has none: the text pass moves
 	// the glyphs it owns instead. `flip` is a right-to-left element's
-	// horizontal axis. A percentage reads as `auto`: an inline's is of
-	// its containing block, which the text pass does not know.
+	// horizontal axis. D1447: a percentage is of the containing block's
+	// physical width `cw` (`left`, `right`) or height `ch` (`top`,
+	// `bottom`), and reads as `auto` where that is -1, indefinite (CSS 2.1
+	// 9.3.2), as `rd-rel-percent` reads a block's.
 	if el < 0 {
 		return 0
 	}
@@ -444,9 +465,9 @@ func LoRelShift(t []byte, rows *port.Cells, lens *port.Cells, el int32, axis int
 		return 0
 	}
 	if axis == 0 {
-		return round.RdRelOffset(loInset(t, rows, lens, el, wm.PxLeft()), loInset(t, rows, lens, el, wm.PxRight()), flip)
+		return round.RdRelOffset(loRelInset(t, rows, lens, el, wm.PxLeft(), cw), loRelInset(t, rows, lens, el, wm.PxRight(), cw), flip)
 	}
-	return round.RdRelOffset(loInset(t, rows, lens, el, wm.PxTop()), loInset(t, rows, lens, el, wm.PxBottom()), 0)
+	return round.RdRelOffset(loRelInset(t, rows, lens, el, wm.PxTop(), ch), loRelInset(t, rows, lens, el, wm.PxBottom(), ch), 0)
 }
 
 func loOutRow(t []byte, rows *port.Cells, lens *port.Cells, wmd *port.Cells, b int32, el int32, into *port.Cells) int32 {
@@ -468,10 +489,10 @@ func loOutRow(t []byte, rows *port.Cells, lens *port.Cells, wmd *port.Cells, b i
 	port.CellsPush(into, loInset(t, rows, lens, el, s3))
 	port.CellsPush(into, 0)
 	port.CellsPush(into, 0)
-	port.CellsPush(into, usedlen.UlPctOf(t, rows, el, usedlen.UlTop()+s0))
-	port.CellsPush(into, usedlen.UlPctOf(t, rows, el, usedlen.UlTop()+s1))
-	port.CellsPush(into, usedlen.UlPctOf(t, rows, el, usedlen.UlTop()+s2))
-	port.CellsPush(into, usedlen.UlPctOf(t, rows, el, usedlen.UlTop()+s3))
+	port.CellsPush(into, usedlen.UlInsetPctOf(t, rows, el, usedlen.UlTop()+s0))
+	port.CellsPush(into, usedlen.UlInsetPctOf(t, rows, el, usedlen.UlTop()+s1))
+	port.CellsPush(into, usedlen.UlInsetPctOf(t, rows, el, usedlen.UlTop()+s2))
+	port.CellsPush(into, usedlen.UlInsetPctOf(t, rows, el, usedlen.UlTop()+s3))
 	port.CellsPush(into, wm.WmLtr())
 	return 0
 }
@@ -522,10 +543,10 @@ func LoPositionedRows(boxes *port.Cells, t []byte, rows *port.Cells, lens *port.
 			port.CellsPush(relpct, ir)
 			port.CellsPush(relpct, it)
 			port.CellsPush(relpct, ib)
-			port.CellsPush(relpct, usedlen.UlPctOf(t, rows, el, usedlen.UlTop()+wm.PxLeft()))
-			port.CellsPush(relpct, usedlen.UlPctOf(t, rows, el, usedlen.UlTop()+wm.PxRight()))
-			port.CellsPush(relpct, usedlen.UlPctOf(t, rows, el, usedlen.UlTop()+wm.PxTop()))
-			port.CellsPush(relpct, usedlen.UlPctOf(t, rows, el, usedlen.UlTop()+wm.PxBottom()))
+			port.CellsPush(relpct, usedlen.UlInsetPctOf(t, rows, el, usedlen.UlTop()+wm.PxLeft()))
+			port.CellsPush(relpct, usedlen.UlInsetPctOf(t, rows, el, usedlen.UlTop()+wm.PxRight()))
+			port.CellsPush(relpct, usedlen.UlInsetPctOf(t, rows, el, usedlen.UlTop()+wm.PxTop()))
+			port.CellsPush(relpct, usedlen.UlInsetPctOf(t, rows, el, usedlen.UlTop()+wm.PxBottom()))
 		} else {
 			var k int32 = 0
 			port.CellsPush(relpct, 0)

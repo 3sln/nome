@@ -691,9 +691,7 @@
    "ruby annotation edge (D1436): 32 pixels at the annotation box edge, maximum difference 104, identical before and after D1436; containment on the ruby text box is ignored as css-contain-2 3.4 says."}
   {:test "css/css-contain/contain-paint-022.html",
    :suite "css-contain",
-   :expect "fail",
-   :reason
-   "inline containing block (D1436): an inline box that contains positioned descendants (here an inline-block with contain: paint holding an absolute box) is not their containing block in nome -- the same document with position: relative on the inline fails the same way -- so the positioned box lands against the next block ancestor. Pre-existing; parked under P3 absolute positioning."}
+   :expect "pass"}
   {:test "css/css-contain/contain-paint-025.html",
    :suite "css-contain",
    :expect "fail",
@@ -821,9 +819,7 @@
    "rasterizer artefact (D1436): the pixels differ only on antialiased edges (4 pixels, maximum channel difference 34); geometry and order match."}
   {:test "css/css-will-change/will-change-fixedpos-cb-002.html",
    :suite "css-will-change",
-   :expect "fail",
-   :reason
-   "inline containing block (D1436): an inline box that contains positioned descendants (here a fixed box inside an inline with will-change: filter) is not their containing block in nome -- the same document with position: relative on the inline fails the same way -- so the positioned box lands against the next block ancestor. Pre-existing; parked under P3 absolute positioning."}
+   :expect "pass"}
   {:test "css/css-will-change/will-change-fixedpos-cb-004.html",
    :suite "css-will-change",
    :expect "fail",
@@ -831,9 +827,7 @@
    "rasterizer artefact (D1436): the pixels differ only on antialiased edges (4 pixels, maximum channel difference 34); geometry and order match."}
   {:test "css/css-will-change/will-change-fixedpos-cb-005.html",
    :suite "css-will-change",
-   :expect "fail",
-   :reason
-   "inline containing block (D1436): an inline box that contains positioned descendants (here a fixed box inside an inline with will-change: backdrop-filter) is not their containing block in nome -- the same document with position: relative on the inline fails the same way -- so the positioned box lands against the next block ancestor. Pre-existing; parked under P3 absolute positioning."}
+   :expect "pass"}
   {:test "css/css-will-change/will-change-fixpos-cb-contain-1.html",
    :suite "css-will-change",
    :expect "pass"}
