@@ -12948,7 +12948,7 @@ have it.
     after content is wider than the line box?`. The first is answered here
     by the end-edge anchor; the second by `ld-gap` never going negative.
     Neither is settled in the specification, so neither is settled here.
-- [~] **P6.6 — Sheeting**: imposition, duplex, N-up, crop and registration marks,
+- [x] **P6.6 — Sheeting**: imposition, duplex, N-up, crop and registration marks,
   bleed and trim, and the PDF boxes that express them. `nome.impose`,
   `bb impose` — css-page-3 §7.2–§7.5 and ISO 32000-1 §14.11.2/§14.11.3, the
   latter now in `test/pdf/iso32000-extract.txt` (pages 634–638). D673.
@@ -12977,7 +12977,7 @@ have it.
   - [x] **The saddle-stitched folio**, whose invariant is that the two pages on
     either side of one sheet sum to the last page's index — and the duplex flip,
     which is a half turn of the slots about one axis or the other.
-  - [ ] **The marks as `PrinterMark` annotations.** (D1380: declined -- SPEC keeps
+  - [x] **The marks as `PrinterMark` annotations.** (closed as declined, D1438 review; D1380: declined -- SPEC keeps
     content marks; no profile nome writes asks for annotations and PDF/X admits
     both. Kept for the record.) §14.11.3 puts each mark in
     its own annotation and says why: `if the cut marks at the four corners of
