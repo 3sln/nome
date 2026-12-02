@@ -2689,7 +2689,7 @@ func blShortColumn(tokens *port.Cells, boxes *port.Cells) int32 {
 	return 0
 }
 
-func blAvoidRelaxed(brk *port.Cells, kid int32, room int32, left int32, kind int32, pageroom int32, shortcol int32) int32 {
+func blAvoidRelaxed(brk *port.Cells, kid int32, room int32, left int32, kind int32, pageroom int32, shortcol int32, attop int32) int32 {
 	// Whether `break-inside: avoid` is RELAXED for this child (css-break-3
 	// 4.4, D1402): it starts at the top of a whole fragmentainer -- its
 	// room left is the page's (or the column's, which is the page's
@@ -2709,13 +2709,38 @@ func blAvoidRelaxed(brk *port.Cells, kid int32, room int32, left int32, kind int
 	if left <= 0 {
 		return 0
 	}
+	// D1449: OR BELOW ITS PARENT'S START EDGE AT THAT TOP (`attop`: the
+	// parent has the whole fragmentainer's room and nothing in flow
+	// before the child): the parent cannot move on without leaving the
+	// fragmentainer empty either, and on the next one its edge is there
+	// again, so no deferral helps.
 	if left < pageroom {
-		return 0
+		if attop == 0 {
+			return 0
+		}
 	}
 	if BlBreakAt(brk, kid, BlInside()) <= -1173001 {
 		return 0
 	}
 	if breaks.BkAvoids(BlBreakAt(brk, kid, BlInside()), kind) == 0 {
+		return 0
+	}
+	return 1
+}
+
+func blWalkAtTop(room int32, prev int32, pageroom int32) int32 {
+	// D1449: whether a walk's next child is the first thing in flow at
+	// a fragmentainer's top -- below its parent's start edge only.
+	if room == lu.LuNone() {
+		return 0
+	}
+	if pageroom == lu.LuNone() {
+		return 0
+	}
+	if prev >= 0 {
+		return 0
+	}
+	if room < pageroom {
 		return 0
 	}
 	return 1
@@ -3950,7 +3975,7 @@ func blFlexNaturals(kidbuf *port.Cells, frags *port.Cells, kmark int32, count in
 	return count
 }
 
-func blFlexLineSplit(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, kmark int32, count int32, lbase int32, nlines int32, line int32, ebs int32, top0 int32, rowroom int32, inner int32, inside int32, mode int32, dir int32) int32 {
+func blFlexLineSplit(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, kmark int32, count int32, lbase int32, nlines int32, line int32, ebs int32, top0 int32, rowroom int32, inner int32, inside int32, mode int32, dir int32, fonly int32) int32 {
 	// Line `line`'s items, buffered from `kmark` (fragment, x, y) with
 	// the lines' (top, cross) from `lbase`, laid out against what is
 	// left of `rowroom` -- the room below the window's top `top0` --
@@ -4010,8 +4035,12 @@ func blFlexLineSplit(frags *port.Cells, links *port.Cells, results *port.Cells, 
 	}
 	port.CellsDrop(kidbuf, scbase)
 	part = stall
+	// D1449: not where only a forced break inside an item that fits
+	// split the line (`fonly`): no item reached the room.
 	if sstop == 1 {
-		part = rowroom - lt
+		if fonly == 0 {
+			part = rowroom - lt
+		}
 	}
 	// AND STRETCHED ITEMS FILL THE LINE'S PART HERE; the lines after
 	// it move up by what it no longer takes.
@@ -4404,7 +4433,9 @@ func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 				var frowroom int32 = blRowRoom(model, brk, box, room, ebs)
 				var fframe int32 = room - frowroom
 				if (frowroom == lu.LuNone()) || (frowroom > 0) {
-					if (finside + BlSplitWants(cursor, room, pageroom, fframe)) >= 1 {
+					var fwants int32 = BlSplitWants(cursor, room, pageroom, fframe)
+					var fonly int32 = blRowForcedWants(boxes, kids, facts, brk, model, frags, kidbuf, kmark, count, -1, room, pageroom, finside, fwants)
+					if ((finside + fwants) + fonly) >= 1 {
 						var fsave int32 = port.CellsLen(kidbuf)
 						var fj int32 = 0
 						var ftall int32 = 0
@@ -4436,8 +4467,13 @@ func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 							}
 							fj += 1
 						}
+						// D1449: a row split only for a forced break inside an
+						// item that fits ends with its tallest item's part here
+						// (no item reached the room), as a column's does.
 						if fstopped == 1 {
-							ftall = frowroom
+							if fonly == 0 {
+								ftall = frowroom
+							}
 						}
 						// AND STRETCHED ITEMS FILL THE LINE'S PART HERE.
 						fj = 0
@@ -4477,9 +4513,11 @@ func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 					var mrowroom int32 = blRowRoom(model, brk, box, room, ebs)
 					var mframe int32 = room - mrowroom
 					if (mrowroom == lu.LuNone()) || (mrowroom > 0) {
-						if (finside + BlSplitWants(port.CellsAt(kidbuf, (lbase+(l0*2))+1), room, pageroom, mframe)) >= 1 {
+						var mwants int32 = BlSplitWants(port.CellsAt(kidbuf, (lbase+(l0*2))+1), room, pageroom, mframe)
+						var monly int32 = blRowForcedWants(boxes, kids, facts, brk, model, frags, kidbuf, kmark, count, l0, room, pageroom, finside, mwants)
+						if ((finside + mwants) + monly) >= 1 {
 							var mtop0 int32 = port.CellsAt(kidbuf, lbase+(l0*2))
-							var mans int32 = blFlexLineSplit(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kmark, count, lbase, nlines, l0, ebs, mtop0, mrowroom, inner, finside, mode, dir)
+							var mans int32 = blFlexLineSplit(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kmark, count, lbase, nlines, l0, ebs, mtop0, mrowroom, inner, finside, mode, dir, monly)
 							fstopped = mans % 2
 							fsl = l0
 							fsin = finside
@@ -4529,6 +4567,28 @@ func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 			// lines that fit, as a grid's row does (D1296) -- where
 			// nothing forced the break before it -- after a first
 			// line this fragment finished inside, too.
+			// D1449: AND A LINE BELOW THE FIRST WITH A FORCED BREAK
+			// INSIDE AN ITEM that fits is split there, the window
+			// ending with it -- the first such line above the stop.
+			if (fstopped == 0) && (fsl < 0) {
+				if own == flexcross.CaNone() {
+					var fl int32 = l0 + 1
+					for fl < stop {
+						if blRowForcedWants(boxes, kids, facts, brk, model, frags, kidbuf, kmark, count, fl, room, pageroom, 0, 0) == 1 {
+							var ftop0 int32 = port.CellsAt(kidbuf, lbase+(l0*2))
+							var fans int32 = blFlexLineSplit(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kmark, count, lbase, nlines, fl, ebs, ftop0, rowroom, inner, 0, mode, dir, 1)
+							fstopped = fans % 2
+							if fstopped == 1 {
+								fsl2 = fl
+								stop = fl + 1
+							}
+							fl = stop
+						} else {
+							fl += 1
+						}
+					}
+				}
+			}
 			if fstopped == 0 {
 				if stop == fnatural {
 					if stop > l0 {
@@ -4539,7 +4599,7 @@ func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 										var ltop0 int32 = port.CellsAt(kidbuf, lbase+(l0*2))
 										var moff int32 = port.CellsAt(kidbuf, lbase+(stop*2)) - ltop0
 										if (rowroom - moff) > 0 {
-											var cans int32 = blFlexLineSplit(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kmark, count, lbase, nlines, stop, ebs, ltop0, rowroom, inner, 0, mode, dir)
+											var cans int32 = blFlexLineSplit(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kmark, count, lbase, nlines, stop, ebs, ltop0, rowroom, inner, 0, mode, dir, 0)
 											fstopped = cans % 2
 											fsl2 = stop
 											stop += 1
@@ -4912,7 +4972,34 @@ func blColStruts(cands *port.Cells, frags *port.Cells, model *port.Cells, facts 
 	return 1
 }
 
-func blColLine(frags *port.Cells, kidbuf *port.Cells, model *port.Cells, facts *port.Cells, cands *port.Cells, box int32, kmark int32, ls int32, le int32, gap int32, justify int32, definite int32, content int32, inner int32, eis int32, ebs int32, reverse int32, wrap int32, xoff int32) int32 {
+func blColLinesShare(total int32, nlines int32, inner int32, align int32, which int32, offset int32) int32 {
+	// Line `which`'s widening (`offset` 0) or the space before it
+	// (1), once the lines' `total` is known; nought before.
+	if total < 0 {
+		return 0
+	}
+	if offset == 1 {
+		return flexcross.CaContentOffset(nlines, total, inner, align, which)
+	}
+	return flexcross.CaStretchLines(nlines, total, inner, align, which)
+}
+
+func blColLinesMoved(total int32, nlines int32, inner int32, align int32) int32 {
+	// 1 where `align-content` widens or moves some line.
+	var i int32 = 0
+	for i < nlines {
+		if flexcross.CaStretchLines(nlines, total, inner, align, i) != 0 {
+			return 1
+		}
+		if flexcross.CaContentOffset(nlines, total, inner, align, i) != 0 {
+			return 1
+		}
+		i += 1
+	}
+	return 0
+}
+
+func blColLine(frags *port.Cells, kidbuf *port.Cells, model *port.Cells, facts *port.Cells, cands *port.Cells, box int32, kmark int32, ls int32, le int32, gap int32, justify int32, definite int32, content int32, inner int32, eis int32, ebs int32, reverse int32, wrap int32, xoff int32, lplus int32) int32 {
 	fragsV := frags.V
 	// One line of a column, items `ls` to `le`: §9.7 along the block
 	// axis (D961), placed down it by `justify-content`, and across it
@@ -5011,8 +5098,9 @@ func blColLine(frags *port.Cells, kidbuf *port.Cells, model *port.Cells, facts *
 	}
 	var lw int32 = inner
 	var q int32 = ls
+	// D1449: and `lplus` wider, its share of `align-content: stretch`.
 	if wrap != 0 {
-		lw = flexcross.CaLineCross(cands, 0, flexcross.CaNone())
+		lw = flexcross.CaLineCross(cands, 0, flexcross.CaNone()) + lplus
 	}
 	for q < le {
 		var fq int32 = port.CellsAt(kidbuf, kmark+(q*3))
@@ -5292,6 +5380,36 @@ func blColAnyInner(boxes *port.Cells, kids *port.Cells, facts *port.Cells, brk *
 	for (i < count) && (kidbufV[(kmark+(i*3))+2] < room) {
 		if blInnerForced(boxes, kids, facts, brk, fragment.FrAt(frags, kidbufV[kmark+(i*3)], fragment.FfBox()), 0) == 1 {
 			return 1
+		}
+		i += 1
+	}
+	return 0
+}
+
+func blRowForcedWants(boxes *port.Cells, kids *port.Cells, facts *port.Cells, brk *port.Cells, model *port.Cells, frags *port.Cells, kidbuf *port.Cells, kmark int32, count int32, line int32, room int32, pageroom int32, inside int32, wants int32) int32 {
+	kidbufV := kidbuf.V
+	// 1 where a row's line `line` (-1: every item, a single line), on
+	// a fragment that does not continue inside it and is not split for
+	// its size, holds an item with a forced break inside it.
+	if inside == 1 {
+		return 0
+	}
+	if wants == 1 {
+		return 0
+	}
+	if room == lu.LuNone() {
+		return 0
+	}
+	if pageroom == lu.LuNone() {
+		return 0
+	}
+	var i int32 = 0
+	for i < count {
+		var ib int32 = fragment.FrAt(frags, kidbufV[kmark+(i*3)], fragment.FfBox())
+		if (line < 0) || (BmAt(model, ib, BmFlexLine()) == line) {
+			if blInnerForced(boxes, kids, facts, brk, ib, 0) == 1 {
+				return 1
+			}
 		}
 		i += 1
 	}
@@ -5702,6 +5820,9 @@ func blFlexColRun(frags *port.Cells, links *port.Cells, results *port.Cells, str
 	var wfirst int32 = -1
 	var wcarried int32 = BlSizeCarried(tokens, boxes, box)
 	var cpass int32 = 0
+	var ctotal int32 = -1
+	var cnl int32 = 0
+	var cacontent int32 = BmAt(model, box, BmAlignContent())
 	var bclamp int32 = 0
 	if sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 0 {
 		if adjoin.AfAt(facts, box, adjoin.AfHeightAuto()) == 0 {
@@ -5813,7 +5934,8 @@ func blFlexColRun(frags *port.Cells, links *port.Cells, results *port.Cells, str
 		for ls < count {
 			var le int32 = blColLineEnd(cands, frags, model, facts, box, kidbuf, kmark, count, ls, gap, wrap, definite, content, 0)
 			var ldef int32 = blColLineDefinite(cands, frags, model, facts, box, kidbuf, kmark, ls, le, wroom, definite, content)
-			var lw int32 = blColLine(frags, kidbuf, model, facts, cands, box, kmark, ls, le, gap, justify, ldef, content, inner, eis, ebs, reverse, wrap, xoff)
+			var lplus int32 = blColLinesShare(ctotal, cnl, inner, cacontent, nl, 0)
+			var lw int32 = blColLine(frags, kidbuf, model, facts, cands, box, kmark, ls, le, gap, justify, ldef, content, inner, eis, ebs, reverse, wrap, xoff+blColLinesShare(ctotal, cnl, inner, cacontent, nl, 1), lplus)
 			var lh int32 = blColLineHeight(frags, model, kidbuf, kmark, ls, le, gap)
 			if lh > tallest {
 				tallest = lh
@@ -5847,6 +5969,23 @@ func blFlexColRun(frags *port.Cells, links *port.Cells, results *port.Cells, str
 			ls = le
 		}
 		cpass = 2
+		// D1449: `align-content` across a wrapping column's lines
+		// (css-flexbox-1 9.4 step 15, 9.6 step 4; `normal` is
+		// `stretch`): the lines are laid out again with their shares
+		// of the content box's width once their sum is known. Not a
+		// column split into stacks of lines across pages (`wroom`: a
+		// first fragment that splits, or a continuation), whose
+		// stacks keep the widths the earlier pages gave them.
+		if ((wrap != 0) && (wroom == 0)) && (ctotal < 0) {
+			if nl > 0 {
+				var csum int32 = xoff - cgap
+				if blColLinesMoved(csum, nl, inner, cacontent) == 1 {
+					ctotal = csum
+					cnl = nl
+					cpass = 1
+				}
+			}
+		}
 		if ((definite == 0) && (wrap == 0)) && (cresumed == 0) {
 			var cmain int32 = blFlexAutoMain(model, box, tallest)
 			if cmain != tallest {
@@ -8105,7 +8244,7 @@ func blCnPlace(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 	return at
 }
 
-func blMcRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, h int32, ncol int32, pitch int32, ebs int32, lastfree int32, outer int32, retryRoom int32, mode int32, dir int32) int32 {
+func blMcRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, h int32, ncol int32, pitch int32, ebs int32, lastfree int32, outer int32, retryRoom int32, mode int32, dir int32, hown int32) int32 {
 	// Up to `ncol` columns of `h`, from the overlay's state: each
 	// column the container's block walk, its children pushed onto
 	// `kidbuf` as rows (fragment, logical inline offset in the
@@ -8148,10 +8287,14 @@ func blMcRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 	// flags cell, undone with the overlay), so `break-inside: avoid`
 	// is not relaxed at its top (`bl-avoid-relaxed`): a taller column
 	// may yet hold the box. So is one with no page behind it.
+	// D1449: but not a column the author's `height` made shorter
+	// (`hown`): that is the fragmentainer, and no taller one comes.
 	if h != lu.LuNone() {
 		if (nb + 2) < port.CellsLen(tokens) {
 			if (port.CellsAt(tokens, nb) == lu.LuNone()) || (h < port.CellsAt(tokens, nb)) {
-				BlTokSet(tokens, nb+2, port.CellsAt(tokens, nb+2)|64)
+				if h != hown {
+					BlTokSet(tokens, nb+2, port.CellsAt(tokens, nb+2)|64)
+				}
 			}
 		}
 	}
@@ -8364,6 +8507,7 @@ func BlMulticol(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 	var kbase int32 = kmark
 	var h int32 = 0
 	var hcap int32 = -1
+	var hown int32 = -1
 	var hbind int32 = -1
 	var floatRoom int32 = 0
 	var carried int32 = BlSizeCarried(tokens, boxes, box)
@@ -8422,7 +8566,7 @@ func BlMulticol(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 			}
 		}
 		if attop == 0 {
-			blMcRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, colroom, 1, pitch, ebs, 0, -1, colroom, mode, dir)
+			blMcRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, colroom, 1, pitch, ebs, 0, -1, colroom, mode, dir, hown)
 			fits = 1 - blMcStat(kidbuf, 1)
 			blMcReset(frags, links, results, kidbuf, tokens, emarkF, emarkL, emarkR, kbase, tbase)
 			if fits == 0 {
@@ -8442,13 +8586,14 @@ func BlMulticol(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 	if hbind > 0 {
 		if (colroom == lu.LuNone()) || (hbind <= colroom) {
 			colroom = BlFragmentRoom(hbind)
+			hown = colroom
 			lastfree = 0
 			ocol = BlMcOverflowCols()
 		}
 	}
 	// NO ROOM AT ALL: one column's worth of everything, balanced.
 	if colroom == lu.LuNone() {
-		blMcRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, lu.LuNone(), 1, pitch, ebs, 1, -1, lu.LuNone(), mode, dir)
+		blMcRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, lu.LuNone(), 1, pitch, ebs, 1, -1, lu.LuNone(), mode, dir, hown)
 		colroom = blMcStat(kidbuf, 3)
 		blMcReset(frags, links, results, kidbuf, tokens, emarkF, emarkL, emarkR, kbase, tbase)
 		if fill == pagecol.PcAuto() {
@@ -8470,7 +8615,7 @@ func BlMulticol(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 			}
 		}
 	}
-	blMcRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, h, ocol, pitch, ebs, lastfree, outer, floatRoom, mode, dir)
+	blMcRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, h, ocol, pitch, ebs, lastfree, outer, floatRoom, mode, dir, hown)
 	if blMcStat(kidbuf, 0) == 1 {
 		if blMcStat(kidbuf, 2) == 0 {
 			last = 1
@@ -8516,7 +8661,7 @@ func BlMulticol(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 			for (hi - lo) > 1 {
 				var mid int32 = lo + ((hi - lo) / 2)
 				var ok int32 = 0
-				blMcRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, mid, ncol, pitch, ebs, 0, outer, floatRoom, mode, dir)
+				blMcRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, mid, ncol, pitch, ebs, 0, outer, floatRoom, mode, dir, hown)
 				if (blMcStat(kidbuf, 1) + blMcStat(kidbuf, 4)) == 0 {
 					if blMcStat(kidbuf, 2) == 0 {
 						if last == 1 {
@@ -8540,7 +8685,7 @@ func BlMulticol(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 	}
 	// THE FRAGMENT: the columns at that height, for real.
 	port.CellsDrop(kidbuf, kmark)
-	blMcRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, h, ocol, pitch, ebs, lastfree, outer, floatRoom, mode, dir)
+	blMcRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, h, ocol, pitch, ebs, lastfree, outer, floatRoom, mode, dir, hown)
 	tallest = blMcStat(kidbuf, 3)
 	port.CellsDrop(kidbuf, port.CellsLen(kidbuf)-5)
 	out = BlTokenAt(tokens, box)
@@ -10793,7 +10938,7 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 					if again == 1 {
 						var left0 int32 = blRoomLeft(struts, inner, kidroom, content, escaping, cleared, kstart)
 						var left int32 = blInsideLeft(upto, k, ksize, left0)
-						if (blAgainOk(brk, kid, kidroom, left, kind, floatsonly) == 1) || (blAvoidRelaxed(brk, kid, kidroom, left, kind, BlPageRoom(tokens, boxes), blShortColumn(tokens, boxes)) == 1) {
+						if (blAgainOk(brk, kid, kidroom, left, kind, floatsonly) == 1) || (blAvoidRelaxed(brk, kid, kidroom, left, kind, BlPageRoom(tokens, boxes), blShortColumn(tokens, boxes), blWalkAtTop(room, prev, BlPageRoom(tokens, boxes))) == 1) {
 							port.CellsDrop(frags, fmark)
 							port.CellsDrop(results, rmark)
 							port.CellsDrop(links, lmark)

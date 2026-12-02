@@ -1504,7 +1504,10 @@ func main() {
         m11:=`<p style="height:20px"></p><div style="display:flex;flex-direction:column-reverse"><div class=g style="height:40px"></div><div class=r style="height:150px"></div><div class=b style="height:100px"></div></div>`
         check("D1433 capped column: a column-reverse is measured whole",all(m11),"2 p0[b 0,1280,25600,6400][r ][g ] p1[b ][r 0,0,25600,9600][g 0,9600,25600,2560] sliced 0")
         m12:=`<p style="height:20px"></p><div style="display:flex;flex-direction:column;flex-wrap:wrap"><div class=g style="height:40px"></div><div class=r style="height:150px"></div><div class=b style="height:100px"></div></div>`
-        check("D1433 capped column: a wrapping column is measured whole",all(m12),"3 p0[b ][r ][g 0,1280,0,2560] p1[b ][r 0,0,0,9600][g ] p2[b 0,0,0,6400][r ][g ] sliced 0")
+        // D1449: its one line is stretched to the container's width
+        // (`align-content: normal`, css-flexbox-1 9.4 step 15), so its auto
+        // items are 400px wide (they were 0); the pages are as before.
+        check("D1433 capped column: a wrapping column is measured whole",all(m12),"3 p0[b ][r ][g 0,1280,25600,2560] p1[b ][r 0,0,25600,9600][g ] p2[b 0,0,25600,6400][r ][g ] sliced 0")
         // A continuation after a slice (`bl-col-yin`): the measure counts the
         // resumed item from the slice's end, so it is not cut.
         m13:=`<div style="display:flex;flex-direction:column"><div class=b style="height:300px;overflow:hidden"></div><div class=r style="height:50px"></div><div class=g style="height:150px"></div></div>`
@@ -2074,6 +2077,74 @@ func main() {
         check("D1414 flex break propagation: a single-line row's item's",pblue(`<div class=g><div style="height:20px"></div><div style="display:flex"><div style="height:20px;width:20px"></div><div style="height:20px;width:20px;break-before:page"></div></div></div>`),"p0 [0,0,25600,1280] p1 [0,0,25600,1280]")
         check("D1414 flex break propagation: through a block around the row",pblue(`<div class=g><div style="height:20px"></div><div><div style="display:flex"><div style="height:20px;width:20px;break-before:page"></div></div></div><div style="height:20px"></div></div>`),"p0 [0,0,25600,1280] p1 [0,0,25600,1280 0,1280,25600,1280]")
         check("D1414 flex break propagation: a column's last item's break-after",pblue(`<div class=g><div style="height:20px"></div><div style="display:flex;flex-direction:column"><div style="height:20px"></div><div style="height:20px;break-after:page"></div></div><div style="height:20px"></div></div>`),"p0 [0,0,25600,1280 0,1280,25600,2560] p1 [0,0,25600,1280]")
+    }
+
+    // D1449 (B25): four layout gaps (parking lots "What B25 slice 2/3 leave").
+    // (1) A FORCED BREAK INSIDE AN ITEM OF A FLEX ROW THAT FITS (css-flexbox-1
+    // 10, css-break-3 2.1): the row's items were laid out unbounded and split
+    // only where no page held the row, so a nested wrapping row's, a block's
+    // or a nested column's forced break inside an item was never taken. 200px
+    // pages; a 20px spacer, so the item starts 20px down (1280 LU) and its
+    // second half starts page two. The other item is a parallel flow. In a
+    // wrapping outer row, the line holding the item is split, first or later.
+    // (2) A WRAPPING COLUMN'S `align-content` (9.4 step 15, 9.6 step 4;
+    // `normal` is `stretch`, css-align-3 5.3.3): two 70px items in a 100px
+    // column make two lines; `stretch` shares the 200px width's slack (two
+    // auto-width items 100px each; a 20px one beside an auto one: lines of
+    // 110px and 90px, the definite one keeps 20px), `center` moves both lines
+    // 80px across. They sat at their widest items' widths, an auto item 0.
+    // (3) `break-inside: avoid` RELAXED BELOW ITS PARENT'S TOP EDGE at a page
+    // top (css-break-3 4.4): a 300px avoid box under 20px of padding breaks
+    // inside instead of being sliced; with a sibling above it, it is deferred
+    // whole (control). And in a multicol whose author `height` makes its
+    // columns shorter than the page: the 120px avoid box breaks across two
+    // 100px columns; with no height, balancing grows the column (control).
+    // (4) AN INLINE-BLOCK WITH NO LINE in a vertical-rl line is centred on the
+    // central baseline (css-inline-3 4.2), as an empty one already was: the
+    // 10px box at 24000 LU across the 40px line at 23040 (its bottom edge sat
+    // on the alphabetic baseline at 23888).
+    {
+        e:=nomeapi.New(nomeapi.NewConfig())
+        shot:=func(body string, room int32) string {
+            med:=nomeapi.Medium{Inline:25600,FirstRoom:room,NextRoom:room,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
+            d:=e.Expand(`<!doctype html><style>body{margin:0}.g>div{background:blue}</style>`+body);d.Resolve(e)
+            pr:=e.Project(d,med);var all []string
+            for pg:=int32(0);pg<pr.Pages();pg++ {
+                t:=port.NewCells();pr.DisplayList(e,d,pg,t);var out []string
+                for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
+                    if displaylist.DlOp(t,a)!=displaylist.DlFill() || displaylist.DlFillColour(t,a)!=-16776961 {continue}
+                    p:=displaylist.DlFillPathAt(t,a);x0,y0:=port.CellsAt(t,p+2),port.CellsAt(t,p+3);x1,y1:=x0,y0
+                    for k:=int32(1);k<4;k++ {x,y:=port.CellsAt(t,p+2+k*2),port.CellsAt(t,p+3+k*2);if x<x0 {x0=x};if y<y0 {y0=y};if x>x1 {x1=x};if y>y1 {y1=y}}
+                    out=append(out,fmt.Sprint(x0,",",y0,",",x1-x0,",",y1-y0))
+                }
+                all=append(all,fmt.Sprint("p",pg," [",strings.Join(out," "),"]"))
+            }
+            return strings.Join(all," ")
+        }
+        pg:=func(body string) string {return shot(body,12800)}
+        one:=func(body string) string {return shot(body,25600)}
+        sp:=`<div style="height:20px"></div>`
+        halves:=`<div style="height:20px"></div><div style="height:20px;break-before:page"></div>`
+        check("D1449 row forced break: inside a nested wrapping row in a row that fits",pg(sp+`<div style="display:flex"><div class=g style="display:flex;flex-wrap:wrap;width:100px"><div style="height:20px;width:100%"></div><div style="height:20px;width:100%;break-before:page"></div></div><div style="width:50px;height:20px"></div></div>`),"p0 [0,1280,6400,1280] p1 [0,0,6400,1280]")
+        check("D1449 row forced break: inside a block item",pg(sp+`<div style="display:flex"><div class=g style="width:100px">`+halves+`</div><div style="width:50px;height:20px"></div></div>`),"p0 [0,1280,6400,1280] p1 [0,0,6400,1280]")
+        check("D1449 row forced break: inside a nested column item",pg(sp+`<div style="display:flex"><div class=g style="display:flex;flex-direction:column;width:100px">`+halves+`</div><div style="width:50px;height:20px"></div></div>`),"p0 [0,1280,6400,1280] p1 [0,0,6400,1280]")
+        check("D1449 row forced break: the other item is a parallel flow",pg(sp+`<div class=g style="display:flex"><div style="width:100px">`+halves+`</div><div style="width:50px"></div></div>`),"p0 [0,1280,6400,1280 6400,1280,3200,1280] p1 [0,0,6400,1280 6400,0,3200,1280]")
+        check("D1449 row forced break: in a wrapping row's first line",pg(sp+`<div style="display:flex;flex-wrap:wrap;width:100px"><div class=g style="width:100px">`+halves+`</div><div style="width:100px;height:20px;background:blue"></div></div>`),"p0 [0,1280,6400,1280] p1 [0,0,6400,1280 0,1280,6400,1280]")
+        check("D1449 row forced break: in a wrapping row's later line",pg(sp+`<div style="display:flex;flex-wrap:wrap;width:100px"><div style="width:100px;height:20px;background:blue"></div><div class=g style="width:100px">`+halves+`</div><div style="width:100px;height:20px;background:blue"></div></div>`),"p0 [0,1280,6400,1280 0,2560,6400,1280] p1 [0,0,6400,1280 0,1280,6400,1280]")
+        check("D1449 row forced break: (control) none inside, one page",pg(sp+`<div style="display:flex"><div class=g style="width:100px"><div style="height:20px"></div><div style="height:20px"></div></div><div style="width:50px;height:20px"></div></div>`),"p0 [0,1280,6400,1280 0,2560,6400,1280]")
+        wc:=func(style, kids string) string {return `<div class=g style="display:flex;flex-direction:column;flex-wrap:wrap;height:100px;width:200px;`+style+`">`+kids+`</div>`}
+        check("D1449 column align-content: normal stretches the lines",one(wc("",`<div style="height:70px"></div><div style="height:70px"></div>`)),"p0 [0,0,6400,4480 6400,0,6400,4480]")
+        check("D1449 column align-content: an equal share, a definite width kept",one(wc("",`<div style="height:70px;width:20px"></div><div style="height:70px"></div>`)),"p0 [0,0,1280,4480 7040,0,5760,4480]")
+        check("D1449 column align-content: center moves the lines",one(wc("align-content:center",`<div style="height:70px;width:20px"></div><div style="height:70px;width:20px"></div>`)),"p0 [5120,0,1280,4480 6400,0,1280,4480]")
+        check("D1449 column align-content: (control) flex-start keeps them",one(wc("align-content:flex-start",`<div style="height:70px"></div><div style="height:70px;width:20px"></div>`)),"p0 [0,0,0,4480 0,0,1280,4480]")
+        avoid:=func(h string) string {return `<div style="break-inside:avoid"><div style="height:`+h+`"></div><div style="height:`+h+`"></div></div>`}
+        check("D1449 avoid relaxed: below the parent's top padding at a page top",pg(`<div style="padding-top:20px" class=g>`+avoid("150px")+`</div>`),"p0 [0,1280,25600,11520] p1 [0,0,25600,7680]")
+        check("D1449 avoid relaxed: (control) not with a sibling above it",pg(`<div style="padding-top:20px" class=g><div style="height:120px"></div>`+avoid("50px")+`</div>`),"p0 [0,1280,25600,7680] p1 [0,0,25600,6400]")
+        check("D1449 avoid relaxed: in a multicol column an author height shortened",one(`<div style="columns:2;column-gap:0;width:200px;height:100px;column-fill:auto" class=g>`+avoid("60px")+`</div>`),"p0 [0,0,6400,6400 6400,0,6400,1280]")
+        check("D1449 avoid relaxed: (control) a balanced column grows instead",one(`<div style="columns:2;column-gap:0;width:200px" class=g>`+avoid("60px")+`</div>`),"p0 [0,0,6400,7680]")
+        vl:=`<style>html{writing-mode:vertical-rl}</style><div style="font:20px/40px serif">x`
+        check("D1449 vertical line: an inline-block with no line is on the central baseline",one(vl+`<span style="display:inline-block;background:blue"><span style="display:block;width:10px;height:10px"></span></span>x</div>`),"p0 [24000,640,640,640]")
+        check("D1449 vertical line: (control) an empty one already was",one(vl+`<span style="display:inline-block;width:10px;height:10px;background:blue"></span>x</div>`),"p0 [24000,640,640,640]")
     }
 
     // D1323 (B7): container queries, css-conditional-5 9. A rule under
@@ -11005,6 +11076,8 @@ func main() {
 		// 50px column, so the third starts a second line at the top, as far
 		// across as the first line is wide -- 14.015625pt, its widest item --
 		// and a 10px column gap more with one; without `wrap` it stays below.
+		// `align-content: flex-start` (D1449): under `normal` the lines are
+		// stretched across the container (9.4 step 15).
 		wcol := func(style string) string {
 			out := `<div style="display:flex;flex-direction:column;height:50px;` + style + `">`
 			for _, t := range []string{"ab", "cd", "ef"} {
@@ -11013,12 +11086,12 @@ func main() {
 			return at(out+`</div>`, 4)
 		}
 		check("a wrapping column starts a new line across",
-			wcol("flex-wrap:wrap")+" / "+wcol("flex-wrap:wrap;column-gap:10px")+" / "+wcol(""),
+			wcol("flex-wrap:wrap;align-content:flex-start")+" / "+wcol("flex-wrap:wrap;align-content:flex-start;column-gap:10px")+" / "+wcol(""),
 			"14.015625 607.08984375 / 21.515625 607.08984375 / 0 577.08984375")
 		// AND A STRETCHED ITEM IS AS WIDE AS ITS LINE, not the container: a
 		// one-letter item beside a six-letter one is drawn as wide as it.
 		{
-			pdf := string(dtDoc(`<div style="display:flex;flex-direction:column;flex-wrap:wrap;height:50px">` +
+			pdf := string(dtDoc(`<div style="display:flex;flex-direction:column;flex-wrap:wrap;align-content:flex-start;height:50px">` +
 				item("background-color:#00ff00", "a") + item("background-color:#0000ff", "abcdef") + item("", "x") + `</div>`))
 			var ws []float64
 			for _, m := range regexp.MustCompile(`([0-9.]+) [0-9.]+ m\n([0-9.]+) [0-9.]+ l`).FindAllStringSubmatch(pdf, -1) {

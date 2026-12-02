@@ -2580,7 +2580,7 @@
     (return 0)))
 
 (defn ^I32 bl-avoid-relaxed [^Cells brk ^I32 kid ^I32 room ^I32 left ^I32 kind
-                             ^I32 pageroom ^I32 shortcol]
+                             ^I32 pageroom ^I32 shortcol ^I32 attop]
   (comment "Whether `break-inside: avoid` is RELAXED for this child (css-break-3")
   (comment "4.4, D1402): it starts at the top of a whole fragmentainer -- its")
   (comment "room left is the page's (or the column's, which is the page's")
@@ -2592,9 +2592,24 @@
   (if (== pageroom (lu-none)) (return 0))
   (if (== shortcol 1) (return 0))
   (if (<= left 0) (return 0))
-  (if (< left pageroom) (return 0))
+  (comment "D1449: OR BELOW ITS PARENT'S START EDGE AT THAT TOP (`attop`: the")
+  (comment "parent has the whole fragmentainer's room and nothing in flow")
+  (comment "before the child): the parent cannot move on without leaving the")
+  (comment "fragmentainer empty either, and on the next one its edge is there")
+  (comment "again, so no deferral helps.")
+  (if (< left pageroom)
+    (if (== attop 0) (return 0)))
   (if (<= (bl-break-at brk kid (bl-inside)) -1173001) (return 0))
   (if (== (bk-avoids (bl-break-at brk kid (bl-inside)) kind) 0) (return 0))
+  (return 1))
+
+(defn ^I32 bl-walk-at-top [^I32 room ^I32 prev ^I32 pageroom]
+  (comment "D1449: whether a walk's next child is the first thing in flow at")
+  (comment "a fragmentainer's top -- below its parent's start edge only.")
+  (if (== room (lu-none)) (return 0))
+  (if (== pageroom (lu-none)) (return 0))
+  (if (>= prev 0) (return 0))
+  (if (< room pageroom) (return 0))
   (return 1))
 
 (defn ^I32 bl-again-ok [^Cells brk ^I32 kid ^I32 room ^I32 left ^I32 kind
@@ -2725,6 +2740,7 @@
 (declarefn bl-row-finished)
 (declarefn bl-split-base)
 (declarefn bl-split-wants)
+(declarefn bl-row-forced-wants)
 (declarefn bl-room-less)
 (declarefn bl-row-room)
 
@@ -3934,7 +3950,8 @@
                                ^Cells heights
                                ^I32 kmark ^I32 count ^I32 lbase ^I32 nlines
                                ^I32 line ^I32 ebs ^I32 top0 ^I32 rowroom
-                               ^I32 inner ^I32 inside ^I32 mode ^I32 dir]
+                               ^I32 inner ^I32 inside ^I32 mode ^I32 dir
+                               ^I32 fonly]
   (comment "Line `line`'s items, buffered from `kmark` (fragment, x, y) with")
   (comment "the lines' (top, cross) from `lbase`, laid out against what is")
   (comment "left of `rowroom` -- the room below the window's top `top0` --")
@@ -3990,8 +4007,11 @@
           (set sc (+ sc 1))))
     (cells-drop kidbuf scbase)
     (set part stall)
+    (comment "D1449: not where only a forced break inside an item that fits")
+    (comment "split the line (`fonly`): no item reached the room.")
     (if (== sstop 1)
-      (set part (- rowroom lt)))
+      (if (== fonly 0)
+        (set part (- rowroom lt))))
     (comment "AND STRETCHED ITEMS FILL THE LINE'S PART HERE; the lines after")
     (comment "it move up by what it no longer takes.")
     (set sj 0)
@@ -4349,7 +4369,11 @@
                 (let [^I32 frowroom (bl-row-room model brk box room ebs)
                       ^I32 fframe (- room frowroom)]
                   (if (or (== frowroom (lu-none)) (> frowroom 0))
-                    (if (>= (+ finside (bl-split-wants cursor room pageroom fframe)) 1)
+                    (let [^I32 fwants (bl-split-wants cursor room pageroom fframe)
+                          ^I32 fonly (bl-row-forced-wants boxes kids facts brk model frags
+                                                          kidbuf kmark count -1 room pageroom
+                                                          finside fwants)]
+                    (if (>= (+ (+ finside fwants) fonly) 1)
                       (let [^I32 fsave (cells-len kidbuf)
                             ^:mut ^I32 fj 0
                             ^:mut ^I32 ftall 0]
@@ -4379,7 +4403,11 @@
                               (set fstopped 1))
                             (if (> fend ftall) (set ftall fend))
                             (set fj (+ fj 1))))
-                        (if (== fstopped 1) (set ftall frowroom))
+                        (comment "D1449: a row split only for a forced break inside an")
+                        (comment "item that fits ends with its tallest item's part here")
+                        (comment "(no item reached the room), as a column's does.")
+                        (if (== fstopped 1)
+                          (if (== fonly 0) (set ftall frowroom)))
                         (comment "AND STRETCHED ITEMS FILL THE LINE'S PART HERE.")
                         (set fj 0)
                         (while (< fj count)
@@ -4397,7 +4425,7 @@
                         (set content ftall)
                         (set fsplit 0)
                         (if (== fstopped 1)
-                          (set lout (bl-split-base))))))))))
+                          (set lout (bl-split-base)))))))))))
         (comment "D1350: AND SO IS A LINE OF A MULTI-LINE ROW, inside the window")
         (comment "(`bl-flex-line-split`): the window's first line where no page")
         (comment "holds it or the fragment continues inside it -- here, the")
@@ -4409,17 +4437,22 @@
                 (let [^I32 mrowroom (bl-row-room model brk box room ebs)
                       ^I32 mframe (- room mrowroom)]
                   (if (or (== mrowroom (lu-none)) (> mrowroom 0))
-                    (if (>= (+ finside (bl-split-wants (cells-at kidbuf (+ (+ lbase (* l0 2)) 1))
-                                                       room pageroom mframe)) 1)
+                    (let [^I32 mwants (bl-split-wants (cells-at kidbuf (+ (+ lbase (* l0 2)) 1))
+                                                      room pageroom mframe)
+                          ^I32 monly (bl-row-forced-wants boxes kids facts brk model frags
+                                                          kidbuf kmark count l0 room pageroom
+                                                          finside mwants)]
+                    (if (>= (+ (+ finside mwants) monly) 1)
                       (let [^I32 mtop0 (cells-at kidbuf (+ lbase (* l0 2)))
                             ^I32 mans (bl-flex-line-split frags links results struts kidbuf
                                                           boxes kids facts cands model flts
                                                           brk lines tokens intr heights kmark
                                                           count lbase nlines l0 ebs mtop0
-                                                          mrowroom inner finside mode dir)]
+                                                          mrowroom inner finside mode dir
+                                                          monly)]
                         (set fstopped (rem mans 2))
                         (set fsl l0)
-                        (set fsin finside)))))))))
+                        (set fsin finside))))))))))
         (if (!= room (lu-none))
           (if (!= (bm-at model box (bm-flex-wrap)) 0)
             (let [^I32 rowroom (- (bl-clone-room model brk box room) ebs)
@@ -4460,6 +4493,30 @@
                   (comment "lines that fit, as a grid's row does (D1296) -- where")
                   (comment "nothing forced the break before it -- after a first")
                   (comment "line this fragment finished inside, too.")
+                  (comment "D1449: AND A LINE BELOW THE FIRST WITH A FORCED BREAK")
+                  (comment "INSIDE AN ITEM that fits is split there, the window")
+                  (comment "ending with it -- the first such line above the stop.")
+                  (if (and (== fstopped 0) (< fsl 0))
+                    (if (== own (ca-none))
+                      (let [^:mut ^I32 fl (+ l0 1)]
+                        (while (< fl stop)
+                          (if (== (bl-row-forced-wants boxes kids facts brk model frags
+                                                       kidbuf kmark count fl room pageroom
+                                                       0 0) 1)
+                            (let [^I32 ftop0 (cells-at kidbuf (+ lbase (* l0 2)))
+                                  ^I32 fans (bl-flex-line-split frags links results
+                                                                struts kidbuf boxes kids
+                                                                facts cands model flts brk
+                                                                lines tokens intr heights
+                                                                kmark count lbase nlines
+                                                                fl ebs ftop0 rowroom
+                                                                inner 0 mode dir 1)]
+                              (set fstopped (rem fans 2))
+                              (if (== fstopped 1)
+                                (do (set fsl2 fl)
+                                    (set stop (+ fl 1))))
+                              (set fl stop))
+                            (set fl (+ fl 1)))))))
                   (if (== fstopped 0)
                     (if (== stop fnatural)
                       (if (> stop l0)
@@ -4477,7 +4534,7 @@
                                                                         lines tokens intr heights
                                                                         kmark count lbase nlines
                                                                         stop ebs ltop0 rowroom
-                                                                        inner 0 mode dir)]
+                                                                        inner 0 mode dir 0)]
                                       (set fstopped (rem cans 2))
                                       (set fsl2 stop)
                                       (set stop (+ stop 1)))))))))))))))))
@@ -4829,11 +4886,37 @@
             (set i (+ i 1)))))
     (return 1)))
 
+;; D1449: A WRAPPING COLUMN'S `align-content` (css-flexbox-1 9.4 step 15 and
+;; 9.6 step 4, `nome.flexcross` as a row's lines use it). The column's cross
+;; size is its content box's width, which is definite, so `stretch` -- and
+;; `normal`, which is `stretch` in a flex container (css-align-3 5.3.3) --
+;; widens each line by an equal share of what the lines leave, and the other
+;; values move them. Before D1449 the lines sat at their widest items'
+;; widths from the start edge, so an `auto`-width item alone in a line was
+;; nought wide.
+(defn ^I32 bl-col-lines-share [^I32 total ^I32 nlines ^I32 inner ^I32 align
+                               ^I32 which ^I32 offset]
+  (comment "Line `which`'s widening (`offset` 0) or the space before it")
+  (comment "(1), once the lines' `total` is known; nought before.")
+  (if (< total 0) (return 0))
+  (if (== offset 1)
+    (return (ca-content-offset nlines total inner align which)))
+  (return (ca-stretch-lines nlines total inner align which)))
+
+(defn ^I32 bl-col-lines-moved [^I32 total ^I32 nlines ^I32 inner ^I32 align]
+  (comment "1 where `align-content` widens or moves some line.")
+  (let [^:mut ^I32 i 0]
+    (while (< i nlines)
+      (do (if (!= (ca-stretch-lines nlines total inner align i) 0) (return 1))
+          (if (!= (ca-content-offset nlines total inner align i) 0) (return 1))
+          (set i (+ i 1))))
+    (return 0)))
+
 (defn ^I32 bl-col-line [^:mut ^Cells frags ^:mut ^Cells kidbuf ^Cells model
                         ^Cells facts ^:mut ^Cells cands ^I32 box ^I32 kmark
                         ^I32 ls ^I32 le ^I32 gap ^I32 justify ^I32 definite
                         ^I32 content ^I32 inner ^I32 eis ^I32 ebs ^I32 reverse
-                        ^I32 wrap ^I32 xoff]
+                        ^I32 wrap ^I32 xoff ^I32 lplus]
   (comment "One line of a column, items `ls` to `le`: §9.7 along the block")
   (comment "axis (D961), placed down it by `justify-content`, and across it")
   (comment "at `xoff`. Answers the line's cross size: the content width for")
@@ -4925,8 +5008,9 @@
             (set c (+ c 1)))))
     (let [^:mut ^I32 lw inner
           ^:mut ^I32 q ls]
+      (comment "D1449: and `lplus` wider, its share of `align-content: stretch`.")
       (if (!= wrap 0)
-        (set lw (ca-line-cross cands 0 (ca-none))))
+        (set lw (+ (ca-line-cross cands 0 (ca-none)) lplus)))
       (while (< q le)
         (do (let [^I32 fq (cells-at kidbuf (+ kmark (* q 3)))
                   ^I32 kq (fr-at frags fq (ff-box))
@@ -5197,6 +5281,34 @@
       (do (if (== (bl-inner-forced boxes kids facts brk
                                    (fr-at frags (cells-at kidbuf (+ kmark (* i 3))) (ff-box)) 0) 1)
             (return 1))
+          (set i (+ i 1))))
+    (return 0)))
+
+;; D1449: A FORCED BREAK INSIDE AN ITEM OF A ROW THAT FITS (css-flexbox-1 10,
+;; css-break-3 2.1). A row's items are laid out unbounded, and the row is
+;; split into parallel flows only where no page holds it (`bl-split-wants`),
+;; so an item that fits never met the room and a forced break inside it -- a
+;; nested wrapping row's, a block's, a nested column's -- was never taken. A
+;; row whose item holds one (`bl-inner-forced`) is split as one too tall is:
+;; every item laid out against the room below its own top, each stopping
+;; where it breaks.
+(defn ^I32 bl-row-forced-wants [^Cells boxes ^Cells kids ^Cells facts ^Cells brk
+                                ^Cells model ^Cells frags ^Cells kidbuf ^I32 kmark
+                                ^I32 count ^I32 line ^I32 room ^I32 pageroom
+                                ^I32 inside ^I32 wants]
+  (comment "1 where a row's line `line` (-1: every item, a single line), on")
+  (comment "a fragment that does not continue inside it and is not split for")
+  (comment "its size, holds an item with a forced break inside it.")
+  (if (== inside 1) (return 0))
+  (if (== wants 1) (return 0))
+  (if (== room (lu-none)) (return 0))
+  (if (== pageroom (lu-none)) (return 0))
+  (let [^:mut ^I32 i 0]
+    (while (< i count)
+      (do (let [^I32 ib (fr-at frags (cells-at kidbuf (+ kmark (* i 3))) (ff-box))]
+            (if (or (< line 0) (== (bm-at model ib (bm-flex-line)) line))
+              (if (== (bl-inner-forced boxes kids facts brk ib 0) 1)
+                (return 1))))
           (set i (+ i 1))))
     (return 0)))
 
@@ -5598,6 +5710,9 @@
           ^:mut ^I32 wfirst -1
           ^I32 wcarried (bl-size-carried tokens boxes box)
           ^:mut ^I32 cpass 0
+          ^:mut ^I32 ctotal -1
+          ^:mut ^I32 cnl 0
+          ^I32 cacontent (bm-at model box (bm-align-content))
           ^:mut ^I32 bclamp 0]
       (if (== (sz-is-auto (bm-at model box (bm-block-size))) 0)
         (if (== (af-at facts box (af-height-auto)) 0)
@@ -5691,9 +5806,13 @@
                     ^I32 ldef (bl-col-line-definite cands frags model facts box
                                                     kidbuf kmark ls le wroom
                                                     definite content)
+                    ^I32 lplus (bl-col-lines-share ctotal cnl inner cacontent nl 0)
                     ^I32 lw (bl-col-line frags kidbuf model facts cands box kmark ls
                                          le gap justify ldef content inner eis
-                                         ebs reverse wrap xoff)
+                                         ebs reverse wrap
+                                         (+ xoff (bl-col-lines-share ctotal cnl inner
+                                                                     cacontent nl 1))
+                                         lplus)
                     ^I32 lh (bl-col-line-height frags model kidbuf kmark ls le gap)]
                 (if (> lh tallest)
                   (set tallest lh))
@@ -5716,6 +5835,20 @@
                 (set nl (+ nl 1))
                 (set ls le)))
             (set cpass 2)
+            (comment "D1449: `align-content` across a wrapping column's lines")
+            (comment "(css-flexbox-1 9.4 step 15, 9.6 step 4; `normal` is")
+            (comment "`stretch`): the lines are laid out again with their shares")
+            (comment "of the content box's width once their sum is known. Not a")
+            (comment "column split into stacks of lines across pages (`wroom`: a")
+            (comment "first fragment that splits, or a continuation), whose")
+            (comment "stacks keep the widths the earlier pages gave them.")
+            (if (and (and (!= wrap 0) (== wroom 0)) (< ctotal 0))
+              (if (> nl 0)
+                (let [^I32 csum (- xoff cgap)]
+                  (if (== (bl-col-lines-moved csum nl inner cacontent) 1)
+                    (do (set ctotal csum)
+                        (set cnl nl)
+                        (set cpass 1))))))
             (if (and (and (== definite 0) (== wrap 0)) (== cresumed 0))
               (let [^I32 cmain (bl-flex-auto-main model box tallest)]
                 (if (!= cmain tallest)
@@ -7926,7 +8059,7 @@
                       ^Cells heights
                       ^I32 box ^I32 avail ^I32 h ^I32 ncol ^I32 pitch
                       ^I32 ebs ^I32 lastfree ^I32 outer ^I32 retry-room
-                      ^I32 mode ^I32 dir]
+                      ^I32 mode ^I32 dir ^I32 hown]
   (comment "Up to `ncol` columns of `h`, from the overlay's state: each")
   (comment "column the container's block walk, its children pushed onto")
   (comment "`kidbuf` as rows (fragment, logical inline offset in the")
@@ -7966,10 +8099,13 @@
     (comment "flags cell, undone with the overlay), so `break-inside: avoid`")
     (comment "is not relaxed at its top (`bl-avoid-relaxed`): a taller column")
     (comment "may yet hold the box. So is one with no page behind it.")
+    (comment "D1449: but not a column the author's `height` made shorter")
+    (comment "(`hown`): that is the fragmentainer, and no taller one comes.")
     (if (!= h (lu-none))
       (if (< (+ nb 2) (cells-len tokens))
         (if (or (== (cells-at tokens nb) (lu-none)) (< h (cells-at tokens nb)))
-          (bl-tok-set tokens (+ nb 2) (bit-or (cells-at tokens (+ nb 2)) 64)))))
+          (if (!= h hown)
+            (bl-tok-set tokens (+ nb 2) (bit-or (cells-at tokens (+ nb 2)) 64))))))
     (if (!= h (lu-none))
       (bl-tok-set tokens nb h)
       ;; This one unbounded pass measures the natural height before
@@ -8161,6 +8297,7 @@
         ^:mut ^I32 kbase kmark
         ^:mut ^I32 h 0
         ^:mut ^I32 hcap -1
+        ^:mut ^I32 hown -1
         ;; THE HEIGHT THAT BINDS THE COLUMNS (B8): `height` or `max-height`,
         ;; less what earlier fragments consumed, and `ocol` the columns a
         ;; bound container may use -- css-multicol-1 8.2's overflow columns.
@@ -8211,7 +8348,7 @@
           (if (== attop 0)
             (do (bl-mc-run frags links results struts kidbuf boxes kids facts
                            cands model flts brk lines tokens intr heights box
-                           avail colroom 1 pitch ebs 0 -1 colroom mode dir)
+                           avail colroom 1 pitch ebs 0 -1 colroom mode dir hown)
                 (set fits (- 1 (bl-mc-stat kidbuf 1)))
                 (bl-mc-reset frags links results kidbuf tokens emark-f emark-l
                              emark-r kbase tbase)
@@ -8228,13 +8365,14 @@
     (if (> hbind 0)
       (if (or (== colroom (lu-none)) (<= hbind colroom))
         (do (set colroom (bl-fragment-room hbind))
+            (set hown colroom)
             (set lastfree 0)
             (set ocol (bl-mc-overflow-cols)))))
     (comment "NO ROOM AT ALL: one column's worth of everything, balanced.")
     (if (== colroom (lu-none))
       (do (bl-mc-run frags links results struts kidbuf boxes kids facts cands
                      model flts brk lines tokens intr heights box avail
-                     (lu-none) 1 pitch ebs 1 -1 (lu-none) mode dir)
+                     (lu-none) 1 pitch ebs 1 -1 (lu-none) mode dir hown)
           (set colroom (bl-mc-stat kidbuf 3))
           (bl-mc-reset frags links results kidbuf tokens emark-f emark-l
                        emark-r kbase tbase)
@@ -8254,7 +8392,7 @@
               (if (< hbind float-room) (set float-room hbind))))))
     (bl-mc-run frags links results struts kidbuf boxes kids facts cands model
                flts brk lines tokens intr heights box avail h ocol pitch ebs
-               lastfree outer float-room mode dir)
+               lastfree outer float-room mode dir hown)
     (if (== (bl-mc-stat kidbuf 0) 1)
       (if (== (bl-mc-stat kidbuf 2) 0)
         (set last 1)))
@@ -8292,7 +8430,7 @@
                     ^:mut ^I32 ok 0]
                 (bl-mc-run frags links results struts kidbuf boxes kids facts
                            cands model flts brk lines tokens intr heights box
-                           avail mid ncol pitch ebs 0 outer float-room mode dir)
+                           avail mid ncol pitch ebs 0 outer float-room mode dir hown)
                 (if (== (+ (bl-mc-stat kidbuf 1) (bl-mc-stat kidbuf 4)) 0)
                   (if (== (bl-mc-stat kidbuf 2) 0)
                     (if (== last 1)
@@ -8312,7 +8450,7 @@
     (cells-drop kidbuf kmark)
     (bl-mc-run frags links results struts kidbuf boxes kids facts cands model
                flts brk lines tokens intr heights box avail h ocol pitch ebs
-               lastfree outer float-room mode dir)
+               lastfree outer float-room mode dir hown)
     (set tallest (bl-mc-stat kidbuf 3))
     (cells-drop kidbuf (- (cells-len kidbuf) 5))
     (set out (bl-token-at tokens box))
@@ -10556,7 +10694,9 @@
                                                    floatsonly) 1)
                                   (== (bl-avoid-relaxed brk kid kidroom left kind
                                                         (bl-page-room tokens boxes)
-                                                        (bl-short-column tokens boxes)) 1))
+                                                        (bl-short-column tokens boxes)
+                                                        (bl-walk-at-top room prev
+                                                                        (bl-page-room tokens boxes))) 1))
                             (do (cells-drop frags fmark)
                                 (cells-drop results rmark)
                                 (cells-drop links lmark)

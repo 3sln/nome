@@ -310,8 +310,25 @@ pub fn tp_inline_block_metrics(boxes: &mut crate::port::Cells, kids: &mut crate:
         }
     }
     let at: i32 = b * pa_metric_stride();
-    crate::port::cells_set(lmetrics, at, lb_atomic_ascent(hgt, base, has, visible));
-    crate::port::cells_set(lmetrics, at + 1, lb_atomic_descent(hgt, base, has, visible));
+    let mut iasc: i32 = lb_atomic_ascent(hgt, base, has, visible);
+    let mut idesc: i32 = lb_atomic_descent(hgt, base, has, visible);
+    // D1449: ONE WITH NO LINE IN A VERTICAL LINE IS CENTRED on the
+    // central baseline (css-inline-3 4.2, css-writing-modes-4 4.2:
+    // vertical typographic mode's dominant baseline is `central`;
+    // css-align-3 9.1 synthesizes a box's central baseline halfway
+    // across it), as `nome.textfaces` centres a picture and an
+    // inline-block with no children (D1402): (ascent - descent) / 2
+    // of its own font, still in this pass's row, above the
+    // alphabetic. It sat its bottom margin edge there. Not a scroll
+    // container, which keeps its edge (css-align-3 9.1).
+    if ((has == 0) && (visible == 1)) && (((crate::port::cells_at(lmetrics, at + 3) == lb_baseline()) && (crate::port::cells_at(lmetrics, at + 4) == 0)) && (((mode == wm_vertical_rl()) || (mode == wm_vertical_lr())) && (el >= 0))) {
+        if ut_text_orientation(t, rows, el) != 2 {
+            iasc = (hgt / 2) + ((crate::port::cells_at(lmetrics, at) - crate::port::cells_at(lmetrics, at + 1)) / 2);
+            idesc = hgt - iasc;
+        }
+    }
+    crate::port::cells_set(lmetrics, at, iasc);
+    crate::port::cells_set(lmetrics, at + 1, idesc);
     crate::port::cells_set(lmetrics, at + 2, hgt);
     return 1;
 }

@@ -254,8 +254,25 @@ public static class Textpass {
             }
         }
         int at = b * Para.PaMetricStride();
-        nome.Port.CellsSet(lmetrics, at, Linebox.LbAtomicAscent(hgt, @base, has, visible));
-        nome.Port.CellsSet(lmetrics, at + 1, Linebox.LbAtomicDescent(hgt, @base, has, visible));
+        int iasc = Linebox.LbAtomicAscent(hgt, @base, has, visible);
+        int idesc = Linebox.LbAtomicDescent(hgt, @base, has, visible);
+        // D1449: ONE WITH NO LINE IN A VERTICAL LINE IS CENTRED on the
+        // central baseline (css-inline-3 4.2, css-writing-modes-4 4.2:
+        // vertical typographic mode's dominant baseline is `central`;
+        // css-align-3 9.1 synthesizes a box's central baseline halfway
+        // across it), as `nome.textfaces` centres a picture and an
+        // inline-block with no children (D1402): (ascent - descent) / 2
+        // of its own font, still in this pass's row, above the
+        // alphabetic. It sat its bottom margin edge there. Not a scroll
+        // container, which keeps its edge (css-align-3 9.1).
+        if (((has == 0) && (visible == 1)) && (((nome.Port.CellsAt(lmetrics, at + 3) == Linebox.LbBaseline()) && (nome.Port.CellsAt(lmetrics, at + 4) == 0)) && (((mode == Wm.WmVerticalRl()) || (mode == Wm.WmVerticalLr())) && (el >= 0)))) {
+            if (Usedtext.UtTextOrientation(t, rows, el) != 2) {
+                iasc = (hgt / 2) + ((nome.Port.CellsAt(lmetrics, at) - nome.Port.CellsAt(lmetrics, at + 1)) / 2);
+                idesc = hgt - iasc;
+            }
+        }
+        nome.Port.CellsSet(lmetrics, at, iasc);
+        nome.Port.CellsSet(lmetrics, at + 1, idesc);
         nome.Port.CellsSet(lmetrics, at + 2, hgt);
         return 1;
     }

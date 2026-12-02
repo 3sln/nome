@@ -323,8 +323,25 @@ func TpInlineBlockMetrics(boxes *port.Cells, kids *port.Cells, t []byte, rows *p
 		}
 	}
 	var at int32 = b * para.PaMetricStride()
-	lmetricsV[at] = linebox.LbAtomicAscent(hgt, base, has, visible)
-	lmetricsV[at+1] = linebox.LbAtomicDescent(hgt, base, has, visible)
+	var iasc int32 = linebox.LbAtomicAscent(hgt, base, has, visible)
+	var idesc int32 = linebox.LbAtomicDescent(hgt, base, has, visible)
+	// D1449: ONE WITH NO LINE IN A VERTICAL LINE IS CENTRED on the
+	// central baseline (css-inline-3 4.2, css-writing-modes-4 4.2:
+	// vertical typographic mode's dominant baseline is `central`;
+	// css-align-3 9.1 synthesizes a box's central baseline halfway
+	// across it), as `nome.textfaces` centres a picture and an
+	// inline-block with no children (D1402): (ascent - descent) / 2
+	// of its own font, still in this pass's row, above the
+	// alphabetic. It sat its bottom margin edge there. Not a scroll
+	// container, which keeps its edge (css-align-3 9.1).
+	if ((has == 0) && (visible == 1)) && (((lmetricsV[at+3] == linebox.LbBaseline()) && (lmetricsV[at+4] == 0)) && (((mode == wm.WmVerticalRl()) || (mode == wm.WmVerticalLr())) && (el >= 0))) {
+		if usedtext.UtTextOrientation(t, rows, el) != 2 {
+			iasc = (hgt / 2) + ((lmetricsV[at] - lmetricsV[at+1]) / 2)
+			idesc = hgt - iasc
+		}
+	}
+	lmetricsV[at] = iasc
+	lmetricsV[at+1] = idesc
 	lmetricsV[at+2] = hgt
 	return 1
 }

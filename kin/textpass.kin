@@ -52,7 +52,7 @@
             [nome.cssvalues :refer [one]]
             [nome.floats :refer [fl-band-start fl-side-start]]
             [nome.wspace :refer [ws-collapses]]
-            [nome.usedtext :refer [ut-line-clamp ut-nowrap us-text-overflow ut-writing-mode ut-at ut-word ut-blank ut-white-space
+            [nome.usedtext :refer [ut-text-orientation ut-line-clamp ut-nowrap us-text-overflow ut-writing-mode ut-at ut-word ut-blank ut-white-space
                                    us-initial-letter ut-initial-letter ut-initial-pseudo ut-sparse-count
                                    ut-text-transform ut-line-alignment ut-text-justify ut-rtl
                                    ut-unicode-bidi ut-hyphens ut-hyphen-limits ut-hyphen-language ut-ot-language us-text-emphasis-color us-text-emphasis-style
@@ -146,7 +146,7 @@
                                       bm-set-baselines bl-content-inline
                                       bl-lines-stride bl-line-count bl-line-first bl-line-height-at]]
             [nome.linebox :refer [lb-stride lb-above lb-atomic-ascent
-                                  lb-atomic-descent lb-height
+                                  lb-atomic-descent lb-height lb-baseline
                                   lb-baseline-from-top
                                   lb-row-baseline-from-top]]
             [nome.metrics :refer [advance units-per-em underline-thickness underline-position
@@ -154,7 +154,7 @@
                                   cap-height hhea-ascender x-height]]
             [nome.lu :refer [lu-scale lu-add]]
             [nome.sizing :refer [sz-auto sz-is-auto]]
-            [nome.wm :refer [wm-horizontal-tb wm-ltr wm-vertical-lr]]
+            [nome.wm :refer [wm-horizontal-tb wm-ltr wm-vertical-lr wm-vertical-rl]]
             [nome.vertical :refer [vt-active vt-orientations vt-shape vt-origin vt-marker vt-marker-upright]]
             [nome.emphasis :refer [em-mark-of em-marked em-half-ascent em-half-descent]]
             [nome.cjkspace :refer [cj-engaged cj-prepare cj-lines cj-index]]
@@ -364,9 +364,29 @@
               (if (== (ut-blank t rows el (us-overflow-y)) 0)
                 (if (< (ut-word t rows el (us-overflow-y) (kwt-overflow)) 0)
                   (set visible 0)))))
-        (let [^I32 at (* b (pa-metric-stride))]
-          (cells-set lmetrics at (lb-atomic-ascent hgt base has visible))
-          (cells-set lmetrics (+ at 1) (lb-atomic-descent hgt base has visible))
+        (let [^I32 at (* b (pa-metric-stride))
+              ^:mut ^I32 iasc (lb-atomic-ascent hgt base has visible)
+              ^:mut ^I32 idesc (lb-atomic-descent hgt base has visible)]
+          (comment "D1449: ONE WITH NO LINE IN A VERTICAL LINE IS CENTRED on the")
+          (comment "central baseline (css-inline-3 4.2, css-writing-modes-4 4.2:")
+          (comment "vertical typographic mode's dominant baseline is `central`;")
+          (comment "css-align-3 9.1 synthesizes a box's central baseline halfway")
+          (comment "across it), as `nome.textfaces` centres a picture and an")
+          (comment "inline-block with no children (D1402): (ascent - descent) / 2")
+          (comment "of its own font, still in this pass's row, above the")
+          (comment "alphabetic. It sat its bottom margin edge there. Not a scroll")
+          (comment "container, which keeps its edge (css-align-3 9.1).")
+          (if (and (and (== has 0) (== visible 1))
+                   (and (and (== (cells-at lmetrics (+ at 3)) (lb-baseline))
+                             (== (cells-at lmetrics (+ at 4)) 0))
+                        (and (or (== mode (wm-vertical-rl)) (== mode (wm-vertical-lr)))
+                             (>= el 0))))
+            (if (!= (ut-text-orientation t rows el) 2)
+              (do (set iasc (+ (quot hgt 2)
+                               (quot (- (cells-at lmetrics at) (cells-at lmetrics (+ at 1))) 2)))
+                  (set idesc (- hgt iasc)))))
+          (cells-set lmetrics at iasc)
+          (cells-set lmetrics (+ at 1) idesc)
           (cells-set lmetrics (+ at 2) hgt))
         (return 1)))))
 

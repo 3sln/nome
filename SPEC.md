@@ -993,7 +993,13 @@ This stage owns:
   row's is not either. **In a wrapping column only an item whose width is
   `auto` is widened to its line (§9.4 step 11, D1414)**: one with a definite
   or percentage width keeps it (the line's start, `stretch` acting as
-  `flex-start`). **A grid item's `auto` margins (css-grid-2 §11.2, D1414)**
+  `flex-start`). **A wrapping column's lines take `align-content` (§9.4 step
+  15, §9.6 step 4, D1449)**: its content box's width is definite, so
+  `stretch` -- and `normal`, which is `stretch` in a flex container -- widens
+  every line by an equal share of what the lines and gaps leave (the
+  remainder to the first lines, as a row's), its stretched items with it, and
+  the other values move the lines as they move a row's; a column split into
+  stacks of lines across pages keeps its lines at their own widths. **A grid item's `auto` margins (css-grid-2 §11.2, D1414)**
   take its area's room before `justify-self`/`align-self` do, in both axes:
   an item with one is not stretched (its `auto` width is fit-content), two
   centre it, one alone pushes it from that side, and where the area is too
@@ -1062,7 +1068,10 @@ This stage owns:
   above the alphabetic one, and it is drawn unturned. A picture whose own
   mode is vertical keeps its physical sides on a vertical line (its row's
   inline size is its height) and centres its margin box on that central
-  baseline (css-inline-3 4.2); a `vertical-lr` line's atomic rows and
+  baseline (css-inline-3 4.2), and so does an inline-block with no line box
+  of its own -- empty or holding only blocks -- that is not a scroll
+  container (D1449; its bottom margin edge sat on the alphabetic baseline);
+  a `vertical-lr` line's atomic rows and
   baselines are mirrored within its band, its over side being its right
   (D1402). Each stretch of one
   face and orientation is one display-list command in run order, so a PDF
@@ -2426,7 +2435,13 @@ first or last items' included) -- cuts it there whether it fits or not
 block-end edge only under `box-decoration-break: clone`, and items before
 the break that pass the room are cut at the room as above; a continuation
 carries no block-start edge unless cloned (css-break-3 §5.4, as a block
-does). BREAK PROPAGATION INTO A FLEX CONTAINER (§10, D1414): an unreversed
+does). A ROW'S ITEM THAT FITS BUT HOLDS A FORCED BREAK INSIDE (between two of
+its in-flow descendants at any depth: a nested wrapping row's lines, a
+nested column's items, a block's children; D1449) splits its row there: a
+single-line row, or the line of a wrapping row that holds it, is laid out
+as the parallel flows a row no page holds is (css-break-3 §2.1), every item
+against the room below its own top, and the line's part on this page ends
+at its tallest item's part rather than filling the room. BREAK PROPAGATION INTO A FLEX CONTAINER (§10, D1414): an unreversed
 column's first item's `break-before` and last item's `break-after`, every
 item's of a single-line row (all are on its first and last line), and a
 wrapping row's first item's `break-before` and last item's `break-after`
@@ -6026,7 +6041,12 @@ Carried into `ROADMAP.md` rather than guessed at here.
    breaking it, as for any block; on a child it keeps the child in one
    column, unless the child starts at the top of a whole fragmentainer (its
    room is the page's) and still does not fit, where the avoid is relaxed
-   and it breaks inside (css-break-3 4.4, D1402). `avoid` values BETWEEN children are the block walk's class A
+   and it breaks inside (css-break-3 4.4, D1402) -- or starts there below
+   only its parent's block-start edge (the parent has the whole page's room
+   and nothing in flow before the child), or in a column the multicol's own
+   `height` made shorter than the page, which is that fragmentainer's whole
+   height (D1449). A column shorter only by balancing is not relaxed: a
+   taller balanced column may hold the child. `avoid` values BETWEEN children are the block walk's class A
    retreat, as at a page, and a retreat first tries the latest break INSIDE
    the child before the refused point (B8, css-break-3 3.2's class B points:
    a `break-after: avoid` paragraph at a column's or page's foot leaves its

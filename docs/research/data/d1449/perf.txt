@@ -1,0 +1,5 @@
+colbook12 | go 12.046->12.061 G (+0.1%) cpu 1.083->1.070 pages 96/96 | rust 6.880->6.890 G (+0.2%) cpu 0.582->0.606 pages 96/96 | load 31-31
+book12 | go 8.270->8.222 G (-0.6%) cpu 0.809->0.762 pages 96/96 | rust 4.882->4.916 G (+0.7%) cpu 0.475->0.509 pages 96/96 | load 29-30
+mixed | go 21.310->21.239 G (-0.3%) cpu 2.172->2.172 pages 208/208 | rust 12.597->12.600 G (+0.0%) cpu 1.403->1.371 pages 208/208 | load 29-32
+invoices | go 14.056->14.086 G (+0.2%) cpu 1.400->1.421 pages 108/108 | rust 8.305->8.315 G (+0.1%) cpu 0.875->0.883 pages 108/108 | load 28-29
+# Above: main e89bed9e (git archive, kin/scripts/driver build) -> D1449, bench/path10x/compare.py native arms (Go, Rust), a warm-up and three alternating rounds, median retired instructions in G; same pages in every pair.

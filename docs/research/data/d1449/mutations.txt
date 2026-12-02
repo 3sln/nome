@@ -1,0 +1,66 @@
+# D1449 mutants, baked into kin in two groups with disjoint target rows (mutations.py); the probe
+# (the engine rows' own helper over the generated Go) runs every D1449 case.
+# Lines are 'case<TAB>pages'; '<' = the change, '>' = the mutant. Every mutant turns its rows RED.
+## group A: M1 no forced split in a row, M3 column lines never moved, M5 never at top below an edge, M7 no central baseline
+1,6c1,6
+< r1-nested-wrap-row	p0 [0,1280,6400,1280] p1 [0,0,6400,1280]
+< r1-block-item	p0 [0,1280,6400,1280] p1 [0,0,6400,1280]
+< r1-nested-col	p0 [0,1280,6400,1280] p1 [0,0,6400,1280]
+< r1-sibling	p0 [0,1280,6400,1280 6400,1280,3200,1280] p1 [0,0,6400,1280 6400,0,3200,1280]
+< r1-sibling-tall	p0 [0,1280,6400,3840 6400,1280,3200,3840] p1 [0,0,6400,3840 6400,0,3200,3840]
+< r1-wrapouter	p0 [0,1280,6400,1280] p1 [0,0,6400,1280 0,1280,6400,1280]
+---
+> r1-nested-wrap-row	p0 [0,1280,6400,1280 0,2560,6400,1280]
+> r1-block-item	p0 [0,1280,6400,1280 0,2560,6400,1280]
+> r1-nested-col	p0 [0,1280,6400,1280 0,2560,6400,1280]
+> r1-sibling	p0 [0,1280,6400,2560 6400,1280,3200,1280]
+> r1-sibling-tall	p0 [0,1280,6400,3840 6400,1280,3200,3840]
+> r1-wrapouter	p0 [0,1280,6400,1280 0,2560,6400,1280 0,3840,6400,1280]
+8,10c8,10
+< r2-col-stretch	p0 [0,0,6400,4480 6400,0,6400,4480]
+< r2-col-stretch-def	p0 [0,0,1280,4480 7040,0,5760,4480]
+< r2-col-center	p0 [5120,0,1280,4480 6400,0,1280,4480]
+---
+> r2-col-stretch	p0 [0,0,0,4480 0,0,0,4480]
+> r2-col-stretch-def	p0 [0,0,1280,4480 1280,0,0,4480]
+> r2-col-center	p0 [0,0,1280,4480 1280,0,1280,4480]
+14,15c14,15
+< r1-wrapouter-l1	p0 [0,1280,6400,1280 0,2560,6400,1280] p1 [0,0,6400,1280 0,1280,6400,1280]
+< r1-sib-auto	p0 [0,1280,6400,1280 6400,1280,3200,1280] p1 [0,0,6400,1280 6400,0,3200,1280]
+---
+> r1-wrapouter-l1	p0 [0,1280,6400,1280 0,2560,6400,1280 0,3840,6400,1280 0,5120,6400,1280]
+> r1-sib-auto	p0 [0,1280,6400,2560 6400,1280,3200,2560]
+17c17
+< avoid-pad	p0 [0,1280,25600,11520] p1 [0,0,25600,7680]
+---
+> avoid-pad	p0 [0,1280,25600,19200] p1 [0,-11520,25600,19200]
+24c24
+< v-blockkid	p0 [24000,640,640,640]
+---
+> v-blockkid	p0 [23888,640,640,640]
+## group B: M2 no split of a later line, M4 no align-content offset, M6 author-height column still short, M8 a forced-only split fills the room
+4,5c4,5
+< r1-sibling	p0 [0,1280,6400,1280 6400,1280,3200,1280] p1 [0,0,6400,1280 6400,0,3200,1280]
+< r1-sibling-tall	p0 [0,1280,6400,3840 6400,1280,3200,3840] p1 [0,0,6400,3840 6400,0,3200,3840]
+---
+> r1-sibling	p0 [0,1280,6400,11520 6400,1280,3200,1280] p1 [0,0,6400,1280 6400,0,3200,1280]
+> r1-sibling-tall	p0 [0,1280,6400,11520 6400,1280,3200,3840] p1 [0,0,6400,3840 6400,0,3200,3840]
+10c10
+< r2-col-center	p0 [5120,0,1280,4480 6400,0,1280,4480]
+---
+> r2-col-center	p0 [0,0,1280,4480 1280,0,1280,4480]
+14,15c14,15
+< r1-wrapouter-l1	p0 [0,1280,6400,1280 0,2560,6400,1280] p1 [0,0,6400,1280 0,1280,6400,1280]
+< r1-sib-auto	p0 [0,1280,6400,1280 6400,1280,3200,1280] p1 [0,0,6400,1280 6400,0,3200,1280]
+---
+> r1-wrapouter-l1	p0 [0,1280,6400,1280 0,2560,6400,1280 0,3840,6400,1280 0,5120,6400,1280]
+> r1-sib-auto	p0 [0,1280,6400,11520 6400,1280,3200,11520] p1 [0,0,6400,1280 6400,0,3200,1280]
+19,20c19,20
+< mc-author	p0 [0,0,6400,6400 6400,0,6400,1280]
+< mc-author-bal	p0 [0,0,6400,6400 6400,0,6400,1280]
+---
+> mc-author	p0 [0,0,6400,7680]
+> mc-author-bal	p0 [0,0,6400,7680]
+## M9 (bb engine, before the fix): a fragmenting wrapping column's lines stretched (no 'wroom' test): 3 rows RED --
+## 'wrapping column split: an item taller than the room breaks in its own line (D1351)', '... an item outlasting the column's height still breaks (D1351)',
+## 'column-reverse: a wrapping column's tall item breaks in its own line (B16)' (the continuation's line moved 100px across).

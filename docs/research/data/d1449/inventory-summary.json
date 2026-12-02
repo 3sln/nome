@@ -1,0 +1,45 @@
+{
+ "baseline": "main 477aaa93",
+ "after": "D1449 rebased on 477aaa93",
+ "hosts": [
+  "go",
+  "rust",
+  "java",
+  "csharp"
+ ],
+ "cohorts": {
+  "0": {
+   "inputs": 448,
+   "identical": 448
+  },
+  "1": {
+   "inputs": 448,
+   "identical": 448
+  },
+  "2": {
+   "inputs": 448,
+   "identical": 448
+  },
+  "3": {
+   "inputs": 448,
+   "identical": 447
+  }
+ },
+ "inputs": 1792,
+ "renders": 14336,
+ "changed": {
+  "test/driver/render/doc.html": {
+   "before": "d4c503488917da5fabfb7751e74136b3ff948b6cf4e19dc3d132f8cba585eb24",
+   "after": "eb4931d18dff247a6c82aa923fe61ce3cf67214c55015396485fba1bf16360c7"
+  }
+ },
+ "attribution": {
+  "test/driver/render/doc.html": {
+   "fix1-row-forced": "d1449",
+   "fix2-col-align": "main",
+   "fix3-avoid": "d1449",
+   "fix4-central": "d1449"
+  }
+ },
+ "attribution_note": "each fix reverted alone (mutations.py M1; M3; M5+M6; M7), Go driver, render compared: main = the revert gives main bytes back"
+}

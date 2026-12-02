@@ -2420,7 +2420,7 @@ pub(crate) fn bl_short_column(tokens: &mut crate::port::Cells, boxes: &mut crate
     }
     return 0;
 }
-pub(crate) fn bl_avoid_relaxed(brk: &mut crate::port::Cells, kid: i32, room: i32, left: i32, kind: i32, pageroom: i32, shortcol: i32) -> i32 {
+pub(crate) fn bl_avoid_relaxed(brk: &mut crate::port::Cells, kid: i32, room: i32, left: i32, kind: i32, pageroom: i32, shortcol: i32, attop: i32) -> i32 {
     // Whether `break-inside: avoid` is RELAXED for this child (css-break-3
     // 4.4, D1402): it starts at the top of a whole fragmentainer -- its
     // room left is the page's (or the column's, which is the page's
@@ -2440,13 +2440,37 @@ pub(crate) fn bl_avoid_relaxed(brk: &mut crate::port::Cells, kid: i32, room: i32
     if left <= 0 {
         return 0;
     }
+    // D1449: OR BELOW ITS PARENT'S START EDGE AT THAT TOP (`attop`: the
+    // parent has the whole fragmentainer's room and nothing in flow
+    // before the child): the parent cannot move on without leaving the
+    // fragmentainer empty either, and on the next one its edge is there
+    // again, so no deferral helps.
     if left < pageroom {
-        return 0;
+        if attop == 0 {
+            return 0;
+        }
     }
     if bl_break_at(brk, kid, bl_inside()) <= -1173001 {
         return 0;
     }
     if bk_avoids(bl_break_at(brk, kid, bl_inside()), kind) == 0 {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn bl_walk_at_top(room: i32, prev: i32, pageroom: i32) -> i32 {
+    // D1449: whether a walk's next child is the first thing in flow at
+    // a fragmentainer's top -- below its parent's start edge only.
+    if room == lu_none() {
+        return 0;
+    }
+    if pageroom == lu_none() {
+        return 0;
+    }
+    if prev >= 0 {
+        return 0;
+    }
+    if room < pageroom {
         return 0;
     }
     return 1;
@@ -3615,7 +3639,7 @@ pub(crate) fn bl_flex_naturals(mut kidbuf: &mut crate::port::Cells, frags: &mut 
     }
     return count;
 }
-pub(crate) fn bl_flex_line_split(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, kmark: i32, count: i32, lbase: i32, nlines: i32, line: i32, ebs: i32, top0: i32, rowroom: i32, inner: i32, inside: i32, mode: i32, dir: i32) -> i32 {
+pub(crate) fn bl_flex_line_split(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, kmark: i32, count: i32, lbase: i32, nlines: i32, line: i32, ebs: i32, top0: i32, rowroom: i32, inner: i32, inside: i32, mode: i32, dir: i32, fonly: i32) -> i32 {
     // Line `line`'s items, buffered from `kmark` (fragment, x, y) with
     // the lines' (top, cross) from `lbase`, laid out against what is
     // left of `rowroom` -- the room below the window's top `top0` --
@@ -3675,8 +3699,12 @@ pub(crate) fn bl_flex_line_split(mut frags: &mut crate::port::Cells, mut links: 
     }
     crate::port::cells_drop(kidbuf, scbase);
     part = stall;
+    // D1449: not where only a forced break inside an item that fits
+    // split the line (`fonly`): no item reached the room.
     if sstop == 1 {
-        part = rowroom - lt;
+        if fonly == 0 {
+            part = rowroom - lt;
+        }
     }
     // AND STRETCHED ITEMS FILL THE LINE'S PART HERE; the lines after
     // it move up by what it no longer takes.
@@ -4062,7 +4090,9 @@ pub(crate) fn bl_flex_row(mut frags: &mut crate::port::Cells, mut links: &mut cr
                 let frowroom: i32 = bl_row_room(model, brk, r#box, room, ebs);
                 let fframe: i32 = room - frowroom;
                 if (frowroom == lu_none()) || (frowroom > 0) {
-                    if (finside + bl_split_wants(cursor, room, pageroom, fframe)) >= 1 {
+                    let fwants: i32 = bl_split_wants(cursor, room, pageroom, fframe);
+                    let fonly: i32 = bl_row_forced_wants(boxes, kids, facts, brk, model, frags, kidbuf, kmark, count, -1, room, pageroom, finside, fwants);
+                    if ((finside + fwants) + fonly) >= 1 {
                         let fsave: i32 = crate::port::cells_len(kidbuf);
                         let mut fj: i32 = 0;
                         let mut ftall: i32 = 0;
@@ -4094,8 +4124,13 @@ pub(crate) fn bl_flex_row(mut frags: &mut crate::port::Cells, mut links: &mut cr
                             }
                             fj += 1;
                         }
+                        // D1449: a row split only for a forced break inside an
+                        // item that fits ends with its tallest item's part here
+                        // (no item reached the room), as a column's does.
                         if fstopped == 1 {
-                            ftall = frowroom;
+                            if fonly == 0 {
+                                ftall = frowroom;
+                            }
                         }
                         // AND STRETCHED ITEMS FILL THE LINE'S PART HERE.
                         fj = 0;
@@ -4135,9 +4170,11 @@ pub(crate) fn bl_flex_row(mut frags: &mut crate::port::Cells, mut links: &mut cr
                     let mrowroom: i32 = bl_row_room(model, brk, r#box, room, ebs);
                     let mframe: i32 = room - mrowroom;
                     if (mrowroom == lu_none()) || (mrowroom > 0) {
-                        if (finside + bl_split_wants(crate::port::cells_at(kidbuf, (lbase + (l0 * 2)) + 1), room, pageroom, mframe)) >= 1 {
+                        let mwants: i32 = bl_split_wants(crate::port::cells_at(kidbuf, (lbase + (l0 * 2)) + 1), room, pageroom, mframe);
+                        let monly: i32 = bl_row_forced_wants(boxes, kids, facts, brk, model, frags, kidbuf, kmark, count, l0, room, pageroom, finside, mwants);
+                        if ((finside + mwants) + monly) >= 1 {
                             let mtop0: i32 = crate::port::cells_at(kidbuf, lbase + (l0 * 2));
-                            let mans: i32 = bl_flex_line_split(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kmark, count, lbase, nlines, l0, ebs, mtop0, mrowroom, inner, finside, mode, dir);
+                            let mans: i32 = bl_flex_line_split(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kmark, count, lbase, nlines, l0, ebs, mtop0, mrowroom, inner, finside, mode, dir, monly);
                             fstopped = mans % 2;
                             fsl = l0;
                             fsin = finside;
@@ -4187,6 +4224,28 @@ pub(crate) fn bl_flex_row(mut frags: &mut crate::port::Cells, mut links: &mut cr
             // lines that fit, as a grid's row does (D1296) -- where
             // nothing forced the break before it -- after a first
             // line this fragment finished inside, too.
+            // D1449: AND A LINE BELOW THE FIRST WITH A FORCED BREAK
+            // INSIDE AN ITEM that fits is split there, the window
+            // ending with it -- the first such line above the stop.
+            if (fstopped == 0) && (fsl < 0) {
+                if own == ca_none() {
+                    let mut fl: i32 = l0 + 1;
+                    while fl < stop {
+                        if bl_row_forced_wants(boxes, kids, facts, brk, model, frags, kidbuf, kmark, count, fl, room, pageroom, 0, 0) == 1 {
+                            let ftop0: i32 = crate::port::cells_at(kidbuf, lbase + (l0 * 2));
+                            let fans: i32 = bl_flex_line_split(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kmark, count, lbase, nlines, fl, ebs, ftop0, rowroom, inner, 0, mode, dir, 1);
+                            fstopped = fans % 2;
+                            if fstopped == 1 {
+                                fsl2 = fl;
+                                stop = fl + 1;
+                            }
+                            fl = stop;
+                        } else {
+                            fl += 1;
+                        }
+                    }
+                }
+            }
             if fstopped == 0 {
                 if stop == fnatural {
                     if stop > l0 {
@@ -4197,7 +4256,7 @@ pub(crate) fn bl_flex_row(mut frags: &mut crate::port::Cells, mut links: &mut cr
                                         let ltop0: i32 = crate::port::cells_at(kidbuf, lbase + (l0 * 2));
                                         let moff: i32 = crate::port::cells_at(kidbuf, lbase + (stop * 2)) - ltop0;
                                         if (rowroom - moff) > 0 {
-                                            let cans: i32 = bl_flex_line_split(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kmark, count, lbase, nlines, stop, ebs, ltop0, rowroom, inner, 0, mode, dir);
+                                            let cans: i32 = bl_flex_line_split(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kmark, count, lbase, nlines, stop, ebs, ltop0, rowroom, inner, 0, mode, dir, 0);
                                             fstopped = cans % 2;
                                             fsl2 = stop;
                                             stop += 1;
@@ -4558,7 +4617,32 @@ pub(crate) fn bl_col_struts(mut cands: &mut crate::port::Cells, mut frags: &mut 
     }
     return 1;
 }
-pub(crate) fn bl_col_line(mut frags: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, model: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, r#box: i32, kmark: i32, ls: i32, le: i32, gap: i32, justify: i32, definite: i32, content: i32, inner: i32, eis: i32, ebs: i32, reverse: i32, wrap: i32, xoff: i32) -> i32 {
+pub(crate) fn bl_col_lines_share(total: i32, nlines: i32, inner: i32, align: i32, which: i32, offset: i32) -> i32 {
+    // Line `which`'s widening (`offset` 0) or the space before it
+    // (1), once the lines' `total` is known; nought before.
+    if total < 0 {
+        return 0;
+    }
+    if offset == 1 {
+        return ca_content_offset(nlines, total, inner, align, which);
+    }
+    return ca_stretch_lines(nlines, total, inner, align, which);
+}
+pub(crate) fn bl_col_lines_moved(total: i32, nlines: i32, inner: i32, align: i32) -> i32 {
+    // 1 where `align-content` widens or moves some line.
+    let mut i: i32 = 0;
+    while i < nlines {
+        if ca_stretch_lines(nlines, total, inner, align, i) != 0 {
+            return 1;
+        }
+        if ca_content_offset(nlines, total, inner, align, i) != 0 {
+            return 1;
+        }
+        i += 1;
+    }
+    return 0;
+}
+pub(crate) fn bl_col_line(mut frags: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, model: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, r#box: i32, kmark: i32, ls: i32, le: i32, gap: i32, justify: i32, definite: i32, content: i32, inner: i32, eis: i32, ebs: i32, reverse: i32, wrap: i32, xoff: i32, lplus: i32) -> i32 {
     // One line of a column, items `ls` to `le`: §9.7 along the block
     // axis (D961), placed down it by `justify-content`, and across it
     // at `xoff`. Answers the line's cross size: the content width for
@@ -4656,8 +4740,9 @@ pub(crate) fn bl_col_line(mut frags: &mut crate::port::Cells, mut kidbuf: &mut c
     }
     let mut lw: i32 = inner;
     let mut q: i32 = ls;
+    // D1449: and `lplus` wider, its share of `align-content: stretch`.
     if wrap != 0 {
-        lw = ca_line_cross(cands, 0, ca_none());
+        lw = ca_line_cross(cands, 0, ca_none()) + lplus;
     }
     while q < le {
         let fq: i32 = crate::port::cells_at(kidbuf, kmark + (q * 3));
@@ -4920,6 +5005,34 @@ pub(crate) fn bl_col_any_inner(boxes: &mut crate::port::Cells, kids: &mut crate:
     while (i < count) && (crate::port::cells_at(kidbuf, (kmark + (i * 3)) + 2) < room) {
         if bl_inner_forced(boxes, kids, facts, brk, fr_at(frags, crate::port::cells_at(kidbuf, kmark + (i * 3)), ff_box()), 0) == 1 {
             return 1;
+        }
+        i += 1;
+    }
+    return 0;
+}
+pub(crate) fn bl_row_forced_wants(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, brk: &mut crate::port::Cells, model: &mut crate::port::Cells, frags: &mut crate::port::Cells, kidbuf: &mut crate::port::Cells, kmark: i32, count: i32, line: i32, room: i32, pageroom: i32, inside: i32, wants: i32) -> i32 {
+    // 1 where a row's line `line` (-1: every item, a single line), on
+    // a fragment that does not continue inside it and is not split for
+    // its size, holds an item with a forced break inside it.
+    if inside == 1 {
+        return 0;
+    }
+    if wants == 1 {
+        return 0;
+    }
+    if room == lu_none() {
+        return 0;
+    }
+    if pageroom == lu_none() {
+        return 0;
+    }
+    let mut i: i32 = 0;
+    while i < count {
+        let ib: i32 = fr_at(frags, crate::port::cells_at(kidbuf, kmark + (i * 3)), ff_box());
+        if (line < 0) || (bm_at(model, ib, bm_flex_line()) == line) {
+            if bl_inner_forced(boxes, kids, facts, brk, ib, 0) == 1 {
+                return 1;
+            }
         }
         i += 1;
     }
@@ -5322,6 +5435,9 @@ pub(crate) fn bl_flex_col_run(mut frags: &mut crate::port::Cells, mut links: &mu
     let mut wfirst: i32 = -1;
     let wcarried: i32 = bl_size_carried(tokens, boxes, r#box);
     let mut cpass: i32 = 0;
+    let mut ctotal: i32 = -1;
+    let mut cnl: i32 = 0;
+    let cacontent: i32 = bm_at(model, r#box, bm_align_content());
     let mut bclamp: i32 = 0;
     if sz_is_auto(bm_at(model, r#box, bm_block_size())) == 0 {
         if af_at(facts, r#box, af_height_auto()) == 0 {
@@ -5433,7 +5549,8 @@ pub(crate) fn bl_flex_col_run(mut frags: &mut crate::port::Cells, mut links: &mu
         while ls < count {
             let le: i32 = bl_col_line_end(cands, frags, model, facts, r#box, kidbuf, kmark, count, ls, gap, wrap, definite, content, 0);
             let ldef: i32 = bl_col_line_definite(cands, frags, model, facts, r#box, kidbuf, kmark, ls, le, wroom, definite, content);
-            let lw: i32 = bl_col_line(frags, kidbuf, model, facts, cands, r#box, kmark, ls, le, gap, justify, ldef, content, inner, eis, ebs, reverse, wrap, xoff);
+            let lplus: i32 = bl_col_lines_share(ctotal, cnl, inner, cacontent, nl, 0);
+            let lw: i32 = bl_col_line(frags, kidbuf, model, facts, cands, r#box, kmark, ls, le, gap, justify, ldef, content, inner, eis, ebs, reverse, wrap, xoff + bl_col_lines_share(ctotal, cnl, inner, cacontent, nl, 1), lplus);
             let lh: i32 = bl_col_line_height(frags, model, kidbuf, kmark, ls, le, gap);
             if lh > tallest {
                 tallest = lh;
@@ -5467,6 +5584,23 @@ pub(crate) fn bl_flex_col_run(mut frags: &mut crate::port::Cells, mut links: &mu
             ls = le;
         }
         cpass = 2;
+        // D1449: `align-content` across a wrapping column's lines
+        // (css-flexbox-1 9.4 step 15, 9.6 step 4; `normal` is
+        // `stretch`): the lines are laid out again with their shares
+        // of the content box's width once their sum is known. Not a
+        // column split into stacks of lines across pages (`wroom`: a
+        // first fragment that splits, or a continuation), whose
+        // stacks keep the widths the earlier pages gave them.
+        if ((wrap != 0) && (wroom == 0)) && (ctotal < 0) {
+            if nl > 0 {
+                let csum: i32 = xoff - cgap;
+                if bl_col_lines_moved(csum, nl, inner, cacontent) == 1 {
+                    ctotal = csum;
+                    cnl = nl;
+                    cpass = 1;
+                }
+            }
+        }
         if ((definite == 0) && (wrap == 0)) && (cresumed == 0) {
             let cmain: i32 = bl_flex_auto_main(model, r#box, tallest);
             if cmain != tallest {
@@ -7632,7 +7766,7 @@ pub(crate) fn bl_cn_place(mut frags: &mut crate::port::Cells, mut links: &mut cr
     }
     return at;
 }
-pub(crate) fn bl_mc_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, avail: i32, h: i32, ncol: i32, pitch: i32, ebs: i32, lastfree: i32, outer: i32, retry_room: i32, mode: i32, dir: i32) -> i32 {
+pub(crate) fn bl_mc_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, avail: i32, h: i32, ncol: i32, pitch: i32, ebs: i32, lastfree: i32, outer: i32, retry_room: i32, mode: i32, dir: i32, hown: i32) -> i32 {
     // Up to `ncol` columns of `h`, from the overlay's state: each
     // column the container's block walk, its children pushed onto
     // `kidbuf` as rows (fragment, logical inline offset in the
@@ -7675,10 +7809,14 @@ pub(crate) fn bl_mc_run(mut frags: &mut crate::port::Cells, mut links: &mut crat
     // flags cell, undone with the overlay), so `break-inside: avoid`
     // is not relaxed at its top (`bl-avoid-relaxed`): a taller column
     // may yet hold the box. So is one with no page behind it.
+    // D1449: but not a column the author's `height` made shorter
+    // (`hown`): that is the fragmentainer, and no taller one comes.
     if h != lu_none() {
         if (nb + 2) < crate::port::cells_len(tokens) {
             if (crate::port::cells_at(tokens, nb) == lu_none()) || (h < crate::port::cells_at(tokens, nb)) {
-                bl_tok_set(tokens, nb + 2, crate::port::cells_at(tokens, nb + 2) | 64);
+                if h != hown {
+                    bl_tok_set(tokens, nb + 2, crate::port::cells_at(tokens, nb + 2) | 64);
+                }
             }
         }
     }
@@ -7885,6 +8023,7 @@ pub fn bl_multicol(mut frags: &mut crate::port::Cells, mut links: &mut crate::po
     let mut kbase: i32 = kmark;
     let mut h: i32 = 0;
     let mut hcap: i32 = -1;
+    let mut hown: i32 = -1;
     let mut hbind: i32 = -1;
     let mut float_room: i32 = 0;
     let carried: i32 = bl_size_carried(tokens, boxes, r#box);
@@ -7943,7 +8082,7 @@ pub fn bl_multicol(mut frags: &mut crate::port::Cells, mut links: &mut crate::po
             }
         }
         if attop == 0 {
-            bl_mc_run(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, colroom, 1, pitch, ebs, 0, -1, colroom, mode, dir);
+            bl_mc_run(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, colroom, 1, pitch, ebs, 0, -1, colroom, mode, dir, hown);
             fits = 1 - bl_mc_stat(kidbuf, 1);
             bl_mc_reset(frags, links, results, kidbuf, tokens, emark_f, emark_l, emark_r, kbase, tbase);
             if fits == 0 {
@@ -7963,13 +8102,14 @@ pub fn bl_multicol(mut frags: &mut crate::port::Cells, mut links: &mut crate::po
     if hbind > 0 {
         if (colroom == lu_none()) || (hbind <= colroom) {
             colroom = bl_fragment_room(hbind);
+            hown = colroom;
             lastfree = 0;
             ocol = bl_mc_overflow_cols();
         }
     }
     // NO ROOM AT ALL: one column's worth of everything, balanced.
     if colroom == lu_none() {
-        bl_mc_run(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, lu_none(), 1, pitch, ebs, 1, -1, lu_none(), mode, dir);
+        bl_mc_run(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, lu_none(), 1, pitch, ebs, 1, -1, lu_none(), mode, dir, hown);
         colroom = bl_mc_stat(kidbuf, 3);
         bl_mc_reset(frags, links, results, kidbuf, tokens, emark_f, emark_l, emark_r, kbase, tbase);
         if fill == pc_auto() {
@@ -7991,7 +8131,7 @@ pub fn bl_multicol(mut frags: &mut crate::port::Cells, mut links: &mut crate::po
             }
         }
     }
-    bl_mc_run(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, h, ocol, pitch, ebs, lastfree, outer, float_room, mode, dir);
+    bl_mc_run(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, h, ocol, pitch, ebs, lastfree, outer, float_room, mode, dir, hown);
     if bl_mc_stat(kidbuf, 0) == 1 {
         if bl_mc_stat(kidbuf, 2) == 0 {
             last = 1;
@@ -8037,7 +8177,7 @@ pub fn bl_multicol(mut frags: &mut crate::port::Cells, mut links: &mut crate::po
             while (hi - lo) > 1 {
                 let mid: i32 = lo + ((hi - lo) / 2);
                 let mut ok: i32 = 0;
-                bl_mc_run(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, mid, ncol, pitch, ebs, 0, outer, float_room, mode, dir);
+                bl_mc_run(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, mid, ncol, pitch, ebs, 0, outer, float_room, mode, dir, hown);
                 if (bl_mc_stat(kidbuf, 1) + bl_mc_stat(kidbuf, 4)) == 0 {
                     if bl_mc_stat(kidbuf, 2) == 0 {
                         if last == 1 {
@@ -8061,7 +8201,7 @@ pub fn bl_multicol(mut frags: &mut crate::port::Cells, mut links: &mut crate::po
     }
     // THE FRAGMENT: the columns at that height, for real.
     crate::port::cells_drop(kidbuf, kmark);
-    bl_mc_run(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, h, ocol, pitch, ebs, lastfree, outer, float_room, mode, dir);
+    bl_mc_run(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, h, ocol, pitch, ebs, lastfree, outer, float_room, mode, dir, hown);
     tallest = bl_mc_stat(kidbuf, 3);
     crate::port::cells_drop(kidbuf, crate::port::cells_len(kidbuf) - 5);
     out = bl_token_at(tokens, r#box);
@@ -10225,7 +10365,7 @@ pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate:
                     if again == 1 {
                         let left0: i32 = bl_room_left(struts, inner, kidroom, content, escaping, cleared, kstart);
                         let left: i32 = bl_inside_left(upto, k, ksize, left0);
-                        if (bl_again_ok(brk, kid, kidroom, left, kind, floatsonly) == 1) || (bl_avoid_relaxed(brk, kid, kidroom, left, kind, bl_page_room(tokens, boxes), bl_short_column(tokens, boxes)) == 1) {
+                        if (bl_again_ok(brk, kid, kidroom, left, kind, floatsonly) == 1) || (bl_avoid_relaxed(brk, kid, kidroom, left, kind, bl_page_room(tokens, boxes), bl_short_column(tokens, boxes), bl_walk_at_top(room, prev, bl_page_room(tokens, boxes))) == 1) {
                             crate::port::cells_drop(frags, fmark);
                             crate::port::cells_drop(results, rmark);
                             crate::port::cells_drop(links, lmark);
