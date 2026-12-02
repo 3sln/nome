@@ -157,8 +157,20 @@ pub fn pa_tr_opacity() -> i32 {
 pub fn pa_tr_isolation() -> i32 {
     return 32;
 }
+pub fn pa_tr_blend() -> i32 {
+    return 64;
+}
+pub fn pa_tr_contain() -> i32 {
+    return 128;
+}
+pub fn pa_tr_will_change() -> i32 {
+    return 256;
+}
+pub fn pa_tr_position() -> i32 {
+    return 512;
+}
 pub fn pa_tr_all() -> i32 {
-    return 63;
+    return 1023;
 }
 pub fn pa_later(bits: i32) -> i32 {
     // Does any later specification's trigger fire? The caller reports

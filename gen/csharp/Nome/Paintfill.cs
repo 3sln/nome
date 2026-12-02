@@ -1029,13 +1029,42 @@ public static class Paintfill {
         nome.Port.CellsDrop(@out, 0);
         // B21 (D1403): `position` and `float` are read once a box, through
         // `ut-word-memo`; `ut-floats` is the float word then eligibility.
+        // 
+        // D1436: EVERY LATER TRIGGER IS ONE BIT of `nome.paint`'s set, and
+        // the set is applied once through `pa-as-*` -- `fixed` and `sticky`
+        // (css-position-3 2.2), the blend mode, and `nome.stacking`'s
+        // containment, `will-change`, `perspective` and `backdrop-filter`
+        // among them. `z-index` APPLIES ONLY TO A POSITIONED BOX OR A FLEX
+        // OR GRID ITEM (CSS 2.1 9.9.1, css-flexbox-1 9, css-grid-2 9), so
+        // a static box's declared value is dropped before the set is
+        // applied, and a flex or grid item's is kept and makes it
+        // positioned `exactly as if position were relative`.
         int n = Boxtree.BxCount(boxes);
         int transforms = Htmltransform.HtAny(t, rows);
         int filters = Filtervalue.FvEnabled(rows);
         int masks = Usedtext.UtAnyMask(t, rows);
+        int later = Stacking.SkAny(t, rows);
         long auto = ((long) 65536) * ((long) 65536);
         nome.Port.Cells words = nome.Port.NewCells();
+        nome.Port.Cells parents = nome.Port.NewCells();
         int b = 0;
+        while (b < n) {
+            nome.Port.CellsPush(parents, -1);
+            b += 1;
+        }
+        b = 0;
+        while (b < n) {
+            int k = 0;
+            while (k < Boxtree.BxAt(boxes, b, Boxtree.BfCount())) {
+                int kid = Boxtree.BxKid(boxes, kids, b, k);
+                if ((kid >= 0) && (kid < n)) {
+                    nome.Port.CellsSet(parents, kid, b);
+                }
+                k += 1;
+            }
+            b += 1;
+        }
+        b = 0;
         while (b < n) {
             int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
             int position = Usedtext.UtWordMemo(t, rows, el, Usedtext.UsPosition(), Kwtable.KwtPositioned(), words);
@@ -1045,6 +1074,8 @@ public static class Paintfill {
             int zauto = 1;
             int z = 0;
             int floats = 0;
+            int item = 0;
+            int bits = 0;
             if (Boxtree.BxAt(boxes, b, Boxtree.BfOuter()) == Display.OtInline()) {
                 if ((side < 0) || (Usedtext.UtFloatEligible(t, rows, nodes, el) == 0)) {
                     kind = Paint.PaInline();
@@ -1072,22 +1103,52 @@ public static class Paintfill {
                     zauto = 0;
                     z = (int) zi;
                 }
-                if (Usedlen.UlAlpha(lens, nodes, el) < 255) {
-                    int bits = Paint.PaTrOpacity();
-                    posed = Paint.PaAsPositioned(posed, bits);
-                    z = Paint.PaAsZ(z, zauto, bits);
-                    zauto = Paint.PaAsZAuto(zauto, bits);
+                int parent = nome.Port.CellsAt(parents, b);
+                if (parent >= 0) {
+                    int pinner = Boxtree.BxAt(boxes, parent, Boxtree.BfInner());
+                    if ((pinner == Display.ItFlex()) || (pinner == Display.ItGrid())) {
+                        item = 1;
+                    }
                 }
-            }
-            if (((filters == 1) && (Filtervalue.FvActive(t, rows, el) == 1)) || ((position == 3) || (((transforms == 1) && (Htmltransform.HtActive(boxes, nodes, t, rows, b) == 1)) || (((Usedtext.UtBlendMode(t, rows, el) > 0) || (Usedtext.UtIsolation(t, rows, el) == 1)) || ((Usedtext.UtClipActive(t, rows, el) == 1) || ((masks == 1) && (Usedtext.UtMaskActive(t, rows, el) == 1))))))) {
                 if (position < 0) {
-                    z = 0;
-                    zauto = 1;
+                    if (item == 0) {
+                        zauto = 1;
+                        z = 0;
+                    } else if (zauto == 0) {
+                        posed = 1;
+                    }
                 }
-                posed = 1;
-                z = Paint.PaAsZ(z, zauto, Paint.PaTrOpacity());
-                zauto = 0;
+                if (Usedlen.UlAlpha(lens, nodes, el) < 255) {
+                    bits = Paint.PaTrOpacity();
+                }
             }
+            if ((filters == 1) && (Filtervalue.FvActive(t, rows, el) == 1)) {
+                bits |= Paint.PaTrFilter();
+            }
+            if ((position == 2) || (position == 3)) {
+                bits |= Paint.PaTrPosition();
+            }
+            if ((transforms == 1) && (Htmltransform.HtActive(boxes, nodes, t, rows, b) == 1)) {
+                bits |= Paint.PaTrTransform();
+            }
+            if (Usedtext.UtBlendMode(t, rows, el) > 0) {
+                bits |= Paint.PaTrBlend();
+            }
+            if (Usedtext.UtIsolation(t, rows, el) == 1) {
+                bits |= Paint.PaTrIsolation();
+            }
+            if (Usedtext.UtClipActive(t, rows, el) == 1) {
+                bits |= Paint.PaTrClipPath();
+            }
+            if ((masks == 1) && (Usedtext.UtMaskActive(t, rows, el) == 1)) {
+                bits |= Paint.PaTrMask();
+            }
+            if (later == 1) {
+                bits |= Stacking.SkContext(boxes, nodes, t, rows, b, posed | item);
+            }
+            posed = Paint.PaAsPositioned(posed, bits);
+            z = Paint.PaAsZ(z, zauto, bits);
+            zauto = Paint.PaAsZAuto(zauto, bits);
             nome.Port.CellsPush(@out, -1);
             nome.Port.CellsPush(@out, kind);
             nome.Port.CellsPush(@out, posed);

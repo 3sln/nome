@@ -80,6 +80,9 @@
   {:name "Blending and image sampling" :properties "mix-blend-mode|isolation|image-rendering"
    :status "partial" :note "Sixteen native PDF blend modes and sampling metadata; PDF viewers choose reconstruction kernels."
    :refs ["D1183" "D1184" "docs/research/css-blending.md"]}
+  {:name "Containment and stacking-context triggers" :properties "contain|will-change|z-index|perspective|transform-style"
+   :status "partial" :note "Every CSS stacking-context trigger makes one (CSS 2.1 Appendix E plus opacity, transform, perspective, transform-style: preserve-3d, filter, backdrop-filter, clip-path, mask, mix-blend-mode, isolation, position: fixed/sticky, contain: layout/paint/strict/content, container-type: size/inline-size, will-change naming a triggering property); z-index orders flex and grid items without position. Layout and paint containment, perspective, preserve-3d, backdrop-filter and the matching will-change names contain fixed and absolute descendants; layout and paint containment establish an independent formatting context; paint containment clips each visible axis at the padding box (PDF, PNG, SVG). Not done: size and inline-size containment from contain itself (container-type's is), style containment of counters and quotes, layout containment's baseline suppression and forced-break confinement, 3D perspective rendering, offset-path and view-transition-name triggers."
+   :refs ["D1436" "SPEC.md" "test/paint/README.md"]}
   {:name "Sticky print positioning" :properties "position"
    :status "partial" :note "Unscrolled print scrollport constraints; varying named-page and vertical fragmented coverage remains bounded."
    :refs ["D1185" "docs/research/css-sticky-print.md"]}

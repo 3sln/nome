@@ -13,6 +13,7 @@ import (
 	"nome/kwtable"
 	"nome/port"
 	"nome/round"
+	"nome/stacking"
 	"nome/tags"
 	"nome/usedtext"
 )
@@ -124,8 +125,13 @@ func ovPropagated(nodes *port.Cells, t []byte, rows *port.Cells, el int32) int32
 	return 0
 }
 
-func ovBoxFlags(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, box int32) int32 {
+func ovBoxFlags(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, box int32, later int32) int32 {
+	// D1436: A PAINT CONTAINMENT BOX clips as if each `visible` axis
+	// were `clip` (css-contain-2 3.4), and it does so on the root too,
+	// whose own `overflow` went to the viewport. `later` is
+	// `sk-any`'s answer, asked once.
 	var el int32 = boxtree.BxAt(boxes, box, boxtree.BfEl())
+	var contained int32 = 0
 	if el < 0 {
 		return 0
 	}
@@ -135,10 +141,43 @@ func ovBoxFlags(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells
 	if (boxtree.BxAt(boxes, box, boxtree.BfOuter()) == display.OtInline()) && (boxtree.BxAt(boxes, box, boxtree.BfInner()) == display.ItFlow()) {
 		return 0
 	}
+	if later == 1 {
+		contained = stacking.SkPaintClips(boxes, nodes, t, rows, box)
+	}
 	if ovPropagated(nodes, t, rows, el) == 1 {
+		if contained == 1 {
+			return 3
+		} else {
+			return 0
+		}
+	}
+	var x int32 = OvAxis(t, rows, el, usedtext.UsOverflowX())
+	var y int32 = OvAxis(t, rows, el, usedtext.UsOverflowY())
+	if contained == 1 {
+		if x == 0 {
+			x = 1
+		}
+		if y == 0 {
+			y = 1
+		}
+	}
+	return OvFlags(x, y)
+}
+
+func ovContains(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, box int32, later int32, fixed int32) int32 {
+	// Whether `box` is the containing block the clip chain of a fixed
+	// (`fixed` 1) or absolute descendant stops at, other than by
+	// `position`: a transform, and `nome.stacking`'s triggers.
+	if htmltransform.HtActive(boxes, nodes, t, rows, box) == 1 {
+		return 1
+	}
+	if later == 0 {
 		return 0
 	}
-	return OvFlags(OvAxis(t, rows, el, usedtext.UsOverflowX()), OvAxis(t, rows, el, usedtext.UsOverflowY()))
+	if fixed == 1 {
+		return stacking.SkContainsFixed(boxes, nodes, t, rows, box)
+	}
+	return stacking.SkContainsAbsolute(boxes, nodes, t, rows, box)
 }
 
 func OvClipFlags(flags int32) int32 {
@@ -178,11 +217,12 @@ func OvBuild(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte, r
 	var b int32 = 0
 	var enabled int32 = 0
 	var clamps int32 = 0
+	var later int32 = stacking.SkAny(t, rows)
 	if usedtext.UtSparseCount(rows, usedtext.UsContinue()) != 0 {
 		clamps = 1
 	}
 	for b < n {
-		if (ovBoxFlags(boxes, nodes, t, rows, b) > 0) || (((transforms == 1) || (clips == 1)) || (masks == 1)) {
+		if (ovBoxFlags(boxes, nodes, t, rows, b, later) > 0) || (((transforms == 1) || (clips == 1)) || (masks == 1)) {
 			enabled = 1
 		}
 		if clamps == 1 {
@@ -203,7 +243,7 @@ func OvBuild(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte, r
 	b = 0
 	for b < n {
 		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
-		var flags int32 = ovBoxFlags(boxes, nodes, t, rows, b)
+		var flags int32 = ovBoxFlags(boxes, nodes, t, rows, b, later)
 		var pos int32 = -1
 		if clamps == 1 {
 			flags += OvClampBits(boxes, nodes, t, rows, b)
@@ -237,7 +277,7 @@ func OvBuild(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte, r
 		var depth int32 = 0
 		if pos == 2 {
 			for (parent >= 0) && (depth < n) {
-				if htmltransform.HtActive(boxes, nodes, t, rows, parent) == 1 {
+				if ovContains(boxes, nodes, t, rows, parent, later, 1) == 1 {
 					depth = n
 				} else {
 					parent = port.CellsAt(images, (start+2)+(parent*5))
@@ -248,7 +288,7 @@ func OvBuild(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte, r
 		}
 		if pos == 1 {
 			for (parent >= 0) && (depth < n) {
-				if (port.CellsAt(images, (start+4)+(parent*5)) >= 0) || (htmltransform.HtActive(boxes, nodes, t, rows, parent) == 1) {
+				if (port.CellsAt(images, (start+4)+(parent*5)) >= 0) || (ovContains(boxes, nodes, t, rows, parent, later, 0) == 1) {
 					depth = n
 				} else {
 					parent = port.CellsAt(images, (start+2)+(parent*5))

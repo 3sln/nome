@@ -84,26 +84,40 @@ public final class Htmltransform {
         }
         return el;
     }
-    public static int htActive(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, int b) {
+    public static int htTransformable(nome.Port.Cells boxes, nome.Port.Cells nodes, int b) {
+        // Box `b`'s element when it is a TRANSFORMABLE ELEMENT (css-transforms-1
+        // 3: not a non-atomic inline, not a table column or column group), or
+        // -1. D1436: `perspective`, `transform-style` and `will-change:
+        // transform` ask the same question `transform` does.
         int el = htElement(boxes, b);
         int inner = Boxtree.bxAt(boxes, b, Boxtree.bfInner());
+        if (el < 0) {
+            return -1;
+        }
+        if (Dom.nodeAt(nodes, el, Dom.nfKind()) != Dom.nkElement()) {
+            return -1;
+        }
+        if ((inner == Display.itTableColumn()) || (inner == Display.itTableColumnGroup())) {
+            return -1;
+        }
+        if ((Boxtree.bxAt(boxes, b, Boxtree.bfOuter()) == Display.otInline()) && (inner == Display.itFlow())) {
+            int tag = Dom.nodeAt(nodes, el, Dom.nfTag());
+            if ((tag != Tags.tagImg()) && ((tag != Tags.tagSvg()) && ((tag != Tags.tagMath()) && ((tag != Tags.tagObject()) && (tag != Tags.tagIframe()))))) {
+                return -1;
+            }
+        }
+        return el;
+    }
+    public static int htActive(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, int b) {
+        int el = htElement(boxes, b);
         if (el < 0) {
             return 0;
         }
         if (Usedtext.utAt(rows, el, Usedtext.usTransform()) < 0) {
             return 0;
         }
-        if (Dom.nodeAt(nodes, el, Dom.nfKind()) != Dom.nkElement()) {
+        if (htTransformable(boxes, nodes, b) < 0) {
             return 0;
-        }
-        if ((inner == Display.itTableColumn()) || (inner == Display.itTableColumnGroup())) {
-            return 0;
-        }
-        if ((Boxtree.bxAt(boxes, b, Boxtree.bfOuter()) == Display.otInline()) && (inner == Display.itFlow())) {
-            int tag = Dom.nodeAt(nodes, el, Dom.nfTag());
-            if ((tag != Tags.tagImg()) && ((tag != Tags.tagSvg()) && ((tag != Tags.tagMath()) && ((tag != Tags.tagObject()) && (tag != Tags.tagIframe()))))) {
-                return 0;
-            }
         }
         int from = Usedtext.utFrom(t, rows, el, Usedtext.usTransform());
         int to = Usedtext.utTo(t, rows, el, Usedtext.usTransform());

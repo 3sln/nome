@@ -1,0 +1,33 @@
+api-diff rc=0 FAIL=0 secs=0
+seams rc=0 FAIL=0 secs=1
+release-check rc=0 FAIL=0 secs=3
+tables rc=0 FAIL=0 secs=49
+research-index rc=0 FAIL=0 secs=1
+paint rc=0 FAIL=0 secs=2
+positioned rc=0 FAIL=0 secs=2
+absolute rc=0 FAIL=0 secs=14
+svgout rc=0 FAIL=0 secs=656
+conformsweep rc=0 FAIL=0 secs=134
+blend rc=0 FAIL=0 secs=5
+clip rc=0 FAIL=0 secs=2
+transform rc=0 FAIL=0 secs=2
+ua rc=0 FAIL=0 secs=15
+computed rc=0 FAIL=0 secs=12
+props rc=0 FAIL=0 secs=2
+cascade rc=0 FAIL=0 secs=10
+values rc=0 FAIL=0 secs=3
+settings rc=0 FAIL=0 secs=1531
+docs --lint rc=0 FAIL=0 (rerun alone)
+gen kin/hello.kin rc=0 FAIL=0 (rerun alone)
+engine NOME_REQUIRE_TOOLS=1 rc=0 FAIL=0 5491 of 5491
+  gate            result   duration
+  engine          PASS     435s     
+  unit            PASS     378s     
+  limits          PASS     431s     
+  identity        PASS     368s     
+  driver          PASS     538s     
+  check           PASS     284s     
+  harnesses       PASS     402s     
+  wpt             PASS     603s     
+  reftest         PASS     442s     
+

@@ -323,7 +323,7 @@ fn test_z_index() {
 }
 #[test]
 fn test_paint_boxes() {
-    let txt: &[u8] = &crate::port::text_blob("hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px -12 +799999999999auto")[..];
+    let txt: &[u8] = &crate::port::text_blob("hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px -12 +799999999999autorelative")[..];
     let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -332,6 +332,10 @@ fn test_paint_boxes() {
     let imgs: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
     fixture(nodes, rows, boxes);
+    // D1436: `z-index` applies only to a positioned box (or a flex or
+    // grid item), so the two boxes that declare one are `relative`.
+    put(rows, 3, us_position(), 101, 8);
+    put(rows, 0, us_position(), 101, 8);
     images(imgs, 0);
     // The anonymous box 2 holds boxes 0 and 3.
     crate::port::cells_set(boxes, (2 * box_stride()) + 4, 0);
@@ -341,6 +345,7 @@ fn test_paint_boxes() {
     crate::port::assert_eq(pf_paint_boxes(boxes, kids, nodes, txt, rows, lens, imgs, out), 4, "four boxes");
     crate::port::assert_eq(crate::port::cells_at(out, 0), 2, "box 0's parent is the anonymous box");
     crate::port::assert_eq(crate::port::cells_at(out, 1), pa_replaced(), "and it shows a picture");
+    crate::port::assert_eq(crate::port::cells_at(out, 2), 1, "it is positioned");
     crate::port::assert_eq(crate::port::cells_at(out, 3), 0, "its z-index is not auto");
     crate::port::assert_eq(crate::port::cells_at(out, 4), -12, "but -12");
     crate::port::assert_eq(crate::port::cells_at(out, 6), -1, "box 1 has no parent");

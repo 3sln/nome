@@ -17,7 +17,8 @@ public static class Transformlayout {
         return Filtervalue.FvActive(t, rows, el);
     }
     public static int TlPosition(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells @fixed, nome.Port.Cells abs, nome.Port.Cells posn, nome.Port.Cells rel) {
-        if ((Htmltransform.HtAny(t, rows) == 0) && (Filtervalue.FvEnabled(rows) == 0)) {
+        int later = Stacking.SkAny(t, rows);
+        if (((Htmltransform.HtAny(t, rows) == 0) && (Filtervalue.FvEnabled(rows) == 0)) && (later == 0)) {
             return 0;
         }
         nome.Port.Cells parents = nome.Port.NewCells();
@@ -26,7 +27,7 @@ public static class Transformlayout {
         int kept = 0;
         Positioned.PoParents(boxes, kids, parents);
         while (b < Boxtree.BxCount(boxes)) {
-            if ((Htmltransform.HtActive(boxes, nodes, t, rows, b) == 1) || (TlFilter(boxes, nodes, t, rows, b) == 1)) {
+            if (((Htmltransform.HtActive(boxes, nodes, t, rows, b) == 1) || (TlFilter(boxes, nodes, t, rows, b) == 1)) || ((later == 1) && (Stacking.SkContainsAbsolute(boxes, nodes, t, rows, b) == 1))) {
                 nome.Port.CellsSet(posn, b, 1);
             }
             b += 1;
@@ -36,7 +37,7 @@ public static class Transformlayout {
             int cb = nome.Port.CellsAt(parents, box);
             int found = -1;
             while ((cb >= 0) && (found < 0)) {
-                if ((Htmltransform.HtActive(boxes, nodes, t, rows, cb) == 1) || (TlFilter(boxes, nodes, t, rows, cb) == 1)) {
+                if (((Htmltransform.HtActive(boxes, nodes, t, rows, cb) == 1) || (TlFilter(boxes, nodes, t, rows, cb) == 1)) || ((later == 1) && (Stacking.SkContainsFixed(boxes, nodes, t, rows, cb) == 1))) {
                     found = cb;
                 } else {
                     cb = nome.Port.CellsAt(parents, cb);

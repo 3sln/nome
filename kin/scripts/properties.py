@@ -1637,6 +1637,10 @@ WELL_KNOWN += ["mask", "mask-border-source", "mask-border-slice", "mask-border-w
 WELL_KNOWN += ["shape-image-threshold"]
 # D1419: css-page-floats 7, read by `nome.projloop` for a page float.
 WELL_KNOWN += ["float-offset"]
+# D1436: the later stacking-context triggers `nome.stacking` reads --
+# css-contain-2's `contain`, css-will-change-1's `will-change`, and
+# css-transforms-2's `perspective` and `transform-style`.
+WELL_KNOWN += ["contain", "will-change", "perspective", "transform-style"]
 for n in WELL_KNOWN:
     assert n in index, n
 known = "\n".join(

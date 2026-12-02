@@ -22,6 +22,7 @@ The counts below derive from committed expectations, not a new WPT run.
 | css-backgrounds | 1 / 2 | 0 |
 | css-break | 13 / 16 | 0 |
 | css-color | 2 / 2 | 0 |
+| css-contain | 38 / 61 | 0 |
 | css-counter-styles | 2 / 2 | 0 |
 | css-flexbox | 0 / 1 | 0 |
 | css-fonts | 1 / 1 | 2 |
@@ -34,6 +35,7 @@ The counts below derive from committed expectations, not a new WPT run.
 | css-tables | 3 / 3 | 0 |
 | css-text | 16 / 17 | 0 |
 | css-values | 1 / 2 | 0 |
+| css-will-change | 26 / 38 | 0 |
 | css-writing-modes | 9 / 14 | 0 |
 | mathml | 10 / 16 | 0 |
 
@@ -67,6 +69,7 @@ The counts below derive from committed expectations, not a new WPT run.
 | HTML clips and masks | partial | Native clip paths and layered masks; bounded source admission and JPEG luminance limitations. | [D1166](../ROADMAP.md#decisions-log), [D1181](../ROADMAP.md#decisions-log), [D1182](../ROADMAP.md#decisions-log), [docs/research/css-html-masks.md](../docs/research/css-html-masks.md) |
 | Mask borders | partial | css-masking-1 §8: alpha or luminance nine-slice masks with border-image's geometry, multiplied into the mask-image layers, sliced or cloned across fragments; PDF, PNG and SVG output. | [D1406](../ROADMAP.md#decisions-log), [docs/research/css-html-masks.md](../docs/research/css-html-masks.md) |
 | Blending and image sampling | partial | Sixteen native PDF blend modes and sampling metadata; PDF viewers choose reconstruction kernels. | [D1183](../ROADMAP.md#decisions-log), [D1184](../ROADMAP.md#decisions-log), [docs/research/css-blending.md](../docs/research/css-blending.md) |
+| Containment and stacking-context triggers | partial | Every CSS stacking-context trigger makes one (CSS 2.1 Appendix E plus opacity, transform, perspective, transform-style: preserve-3d, filter, backdrop-filter, clip-path, mask, mix-blend-mode, isolation, position: fixed/sticky, contain: layout/paint/strict/content, container-type: size/inline-size, will-change naming a triggering property); z-index orders flex and grid items without position. Layout and paint containment, perspective, preserve-3d, backdrop-filter and the matching will-change names contain fixed and absolute descendants; layout and paint containment establish an independent formatting context; paint containment clips each visible axis at the padding box (PDF, PNG, SVG). Not done: size and inline-size containment from contain itself (container-type's is), style containment of counters and quotes, layout containment's baseline suppression and forced-break confinement, 3D perspective rendering, offset-path and view-transition-name triggers. | [D1436](../ROADMAP.md#decisions-log), [SPEC.md](../SPEC.md), [test/paint/README.md](../test/paint/README.md) |
 | Sticky print positioning | partial | Unscrolled print scrollport constraints; varying named-page and vertical fragmented coverage remains bounded. | [D1185](../ROADMAP.md#decisions-log), [docs/research/css-sticky-print.md](../docs/research/css-sticky-print.md) |
 | Filters | partial | Color functions, opacity, drop-shadow and CSS blur(); SVG URL filter graphs remain open. | [D1186](../ROADMAP.md#decisions-log), [D1343](../ROADMAP.md#decisions-log), [docs/research/css-filters.md](../docs/research/css-filters.md) |
 | Backdrop filters | partial | CSS functions over a bounded backdrop at 96 dpi, clipped to the rounded border box. | [D1343](../ROADMAP.md#decisions-log), [SPEC.md](../SPEC.md) |
@@ -228,7 +231,7 @@ their normal cascade rules. Feature status is attached by docs/support.edn.
 | 130 | `column-width` | no | no | auto | partial; [SPEC.md](../SPEC.md), [D1205](../ROADMAP.md#decisions-log), [ROADMAP.md#phase-8--conformance-performance-parallelism](../ROADMAP.md#phase-8--conformance-performance-parallelism) |
 | 131 | `column-wrap` | no | no | auto | recognized; rendering unverified; [ROADMAP.md#phase-3--projection-text-block-fragmentation](../ROADMAP.md#phase-3--projection-text-block-fragmentation), [docs/conformance.md](../docs/conformance.md) |
 | 132 | `columns` | no | yes | — | recognized; rendering unverified; [ROADMAP.md#phase-3--projection-text-block-fragmentation](../ROADMAP.md#phase-3--projection-text-block-fragmentation), [docs/conformance.md](../docs/conformance.md) |
-| 133 | `contain` | no | no | none | recognized; rendering unverified; [ROADMAP.md#phase-3--projection-text-block-fragmentation](../ROADMAP.md#phase-3--projection-text-block-fragmentation), [docs/conformance.md](../docs/conformance.md) |
+| 133 | `contain` | no | no | none | partial; [D1436](../ROADMAP.md#decisions-log), [SPEC.md](../SPEC.md), [test/paint/README.md](../test/paint/README.md) |
 | 134 | `contain-intrinsic-block-size` | no | no | none | recognized; rendering unverified; [ROADMAP.md#phase-3--projection-text-block-fragmentation](../ROADMAP.md#phase-3--projection-text-block-fragmentation), [docs/conformance.md](../docs/conformance.md) |
 | 135 | `contain-intrinsic-height` | no | no | none | recognized; rendering unverified; [ROADMAP.md#phase-3--projection-text-block-fragmentation](../ROADMAP.md#phase-3--projection-text-block-fragmentation), [docs/conformance.md](../docs/conformance.md) |
 | 136 | `contain-intrinsic-inline-size` | no | no | none | recognized; rendering unverified; [ROADMAP.md#phase-3--projection-text-block-fragmentation](../ROADMAP.md#phase-3--projection-text-block-fragmentation), [docs/conformance.md](../docs/conformance.md) |
@@ -461,7 +464,7 @@ their normal cascade rules. Feature status is attached by docs/support.edn.
 | 363 | `page-break-inside` | no | yes | auto | recognized; rendering unverified; [ROADMAP.md#phase-3--projection-text-block-fragmentation](../ROADMAP.md#phase-3--projection-text-block-fragmentation), [docs/conformance.md](../docs/conformance.md) |
 | 364 | `paint-order` | yes | no | normal | recognized; rendering unverified; [ROADMAP.md#phase-3--projection-text-block-fragmentation](../ROADMAP.md#phase-3--projection-text-block-fragmentation), [docs/conformance.md](../docs/conformance.md) |
 | 365 | `path-length` | no | no | none | recognized; rendering unverified; [ROADMAP.md#phase-3--projection-text-block-fragmentation](../ROADMAP.md#phase-3--projection-text-block-fragmentation), [docs/conformance.md](../docs/conformance.md) |
-| 366 | `perspective` | no | no | none | recognized; rendering unverified; [ROADMAP.md#phase-3--projection-text-block-fragmentation](../ROADMAP.md#phase-3--projection-text-block-fragmentation), [docs/conformance.md](../docs/conformance.md) |
+| 366 | `perspective` | no | no | none | partial; [D1436](../ROADMAP.md#decisions-log), [SPEC.md](../SPEC.md), [test/paint/README.md](../test/paint/README.md) |
 | 367 | `perspective-origin` | no | no | 50% 50% | recognized; rendering unverified; [ROADMAP.md#phase-3--projection-text-block-fragmentation](../ROADMAP.md#phase-3--projection-text-block-fragmentation), [docs/conformance.md](../docs/conformance.md) |
 | 368 | `place-content` | no | yes | — | recognized; rendering unverified; [ROADMAP.md#phase-3--projection-text-block-fragmentation](../ROADMAP.md#phase-3--projection-text-block-fragmentation), [docs/conformance.md](../docs/conformance.md) |
 | 369 | `place-items` | no | yes | — | recognized; rendering unverified; [ROADMAP.md#phase-3--projection-text-block-fragmentation](../ROADMAP.md#phase-3--projection-text-block-fragmentation), [docs/conformance.md](../docs/conformance.md) |
@@ -580,7 +583,7 @@ their normal cascade rules. Feature status is attached by docs/support.edn.
 | 482 | `transform` | no | no | none | partial; [D1173](../ROADMAP.md#decisions-log), [docs/research/css-transforms.md](../docs/research/css-transforms.md) |
 | 483 | `transform-box` | no | no | view-box | partial; [D1173](../ROADMAP.md#decisions-log), [docs/research/css-transforms.md](../docs/research/css-transforms.md) |
 | 484 | `transform-origin` | no | no | 50% 50% 0 | partial; [D1173](../ROADMAP.md#decisions-log), [docs/research/css-transforms.md](../docs/research/css-transforms.md) |
-| 485 | `transform-style` | no | no | flat | recognized; rendering unverified; [ROADMAP.md#phase-3--projection-text-block-fragmentation](../ROADMAP.md#phase-3--projection-text-block-fragmentation), [docs/conformance.md](../docs/conformance.md) |
+| 485 | `transform-style` | no | no | flat | partial; [D1436](../ROADMAP.md#decisions-log), [SPEC.md](../SPEC.md), [test/paint/README.md](../test/paint/README.md) |
 | 486 | `transition` | no | yes | — | unsupported; [SPEC.md#4-no-script-stated-as-a-boundary](../SPEC.md#4-no-script-stated-as-a-boundary) |
 | 487 | `transition-behavior` | no | no | normal | unsupported; [SPEC.md#4-no-script-stated-as-a-boundary](../SPEC.md#4-no-script-stated-as-a-boundary) |
 | 488 | `transition-delay` | no | no | 0s | unsupported; [SPEC.md#4-no-script-stated-as-a-boundary](../SPEC.md#4-no-script-stated-as-a-boundary) |
@@ -601,14 +604,14 @@ their normal cascade rules. Feature status is attached by docs/support.edn.
 | 503 | `white-space-collapse` | yes | no | collapse | partial; [D1169](../ROADMAP.md#decisions-log), [D1170](../ROADMAP.md#decisions-log), [D1203](../ROADMAP.md#decisions-log), [D1365](../ROADMAP.md#decisions-log), [D1394](../ROADMAP.md#decisions-log), [docs/research/css-text-controls.md](../docs/research/css-text-controls.md) |
 | 504 | `widows` | yes | no | 2 | recognized; rendering unverified; [ROADMAP.md#phase-3--projection-text-block-fragmentation](../ROADMAP.md#phase-3--projection-text-block-fragmentation), [docs/conformance.md](../docs/conformance.md) |
 | 505 | `width` | no | no | auto | partial; [SPEC.md](../SPEC.md), [D1205](../ROADMAP.md#decisions-log), [ROADMAP.md#phase-8--conformance-performance-parallelism](../ROADMAP.md#phase-8--conformance-performance-parallelism) |
-| 506 | `will-change` | no | no | auto | recognized; rendering unverified; [ROADMAP.md#phase-3--projection-text-block-fragmentation](../ROADMAP.md#phase-3--projection-text-block-fragmentation), [docs/conformance.md](../docs/conformance.md) |
+| 506 | `will-change` | no | no | auto | partial; [D1436](../ROADMAP.md#decisions-log), [SPEC.md](../SPEC.md), [test/paint/README.md](../test/paint/README.md) |
 | 507 | `word-break` | yes | no | normal | partial; [D1169](../ROADMAP.md#decisions-log), [D1170](../ROADMAP.md#decisions-log), [D1203](../ROADMAP.md#decisions-log), [D1365](../ROADMAP.md#decisions-log), [D1394](../ROADMAP.md#decisions-log), [docs/research/css-text-controls.md](../docs/research/css-text-controls.md) |
 | 508 | `word-spacing` | yes | no | normal | recognized; rendering unverified; [ROADMAP.md#phase-3--projection-text-block-fragmentation](../ROADMAP.md#phase-3--projection-text-block-fragmentation), [docs/conformance.md](../docs/conformance.md) |
 | 509 | `word-wrap` | yes | no | normal | recognized; rendering unverified; [ROADMAP.md#phase-3--projection-text-block-fragmentation](../ROADMAP.md#phase-3--projection-text-block-fragmentation), [docs/conformance.md](../docs/conformance.md) |
 | 510 | `writing-mode` | yes | no | horizontal-tb | recognized; rendering unverified; [ROADMAP.md#phase-3--projection-text-block-fragmentation](../ROADMAP.md#phase-3--projection-text-block-fragmentation), [docs/conformance.md](../docs/conformance.md) |
 | 511 | `x` | no | no | 0 | recognized; rendering unverified; [ROADMAP.md#phase-3--projection-text-block-fragmentation](../ROADMAP.md#phase-3--projection-text-block-fragmentation), [docs/conformance.md](../docs/conformance.md) |
 | 512 | `y` | no | no | 0 | recognized; rendering unverified; [ROADMAP.md#phase-3--projection-text-block-fragmentation](../ROADMAP.md#phase-3--projection-text-block-fragmentation), [docs/conformance.md](../docs/conformance.md) |
-| 513 | `z-index` | no | no | auto | recognized; rendering unverified; [ROADMAP.md#phase-3--projection-text-block-fragmentation](../ROADMAP.md#phase-3--projection-text-block-fragmentation), [docs/conformance.md](../docs/conformance.md) |
+| 513 | `z-index` | no | no | auto | partial; [D1436](../ROADMAP.md#decisions-log), [SPEC.md](../SPEC.md), [test/paint/README.md](../test/paint/README.md) |
 | 514 | `zoom` | no | no | 1 | recognized; rendering unverified; [ROADMAP.md#phase-3--projection-text-block-fragmentation](../ROADMAP.md#phase-3--projection-text-block-fragmentation), [docs/conformance.md](../docs/conformance.md) |
 | 515 | `-nome-caption-page` | no | no | auto | partial; [D1362](../ROADMAP.md#decisions-log), [SPEC.md](../SPEC.md) |
 | 516 | `-nome-hyphenate-patterns` | no | no | none | admission only; [D1198](../ROADMAP.md#decisions-log), [D1412](../ROADMAP.md#decisions-log), [ROADMAP.md#phase-6--what-print-adds](../ROADMAP.md#phase-6--what-print-adds), [docs/settings.md](../docs/settings.md) |

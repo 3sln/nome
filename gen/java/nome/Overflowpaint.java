@@ -101,8 +101,13 @@ public final class Overflowpaint {
         }
         return 0;
     }
-    public static int ovBoxFlags(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, int box) {
+    public static int ovBoxFlags(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, int box, int later) {
+        // D1436: A PAINT CONTAINMENT BOX clips as if each `visible` axis
+        // were `clip` (css-contain-2 3.4), and it does so on the root too,
+        // whose own `overflow` went to the viewport. `later` is
+        // `sk-any`'s answer, asked once.
         int el = Boxtree.bxAt(boxes, box, Boxtree.bfEl());
+        int contained = 0;
         if (el < 0) {
             return 0;
         }
@@ -112,10 +117,42 @@ public final class Overflowpaint {
         if ((Boxtree.bxAt(boxes, box, Boxtree.bfOuter()) == Display.otInline()) && (Boxtree.bxAt(boxes, box, Boxtree.bfInner()) == Display.itFlow())) {
             return 0;
         }
+        if (later == 1) {
+            contained = Stacking.skPaintClips(boxes, nodes, t, rows, box);
+        }
         if (ovPropagated(nodes, t, rows, el) == 1) {
+            if (contained == 1) {
+                return 3;
+            } else {
+                return 0;
+            }
+        }
+        int x = ovAxis(t, rows, el, Usedtext.usOverflowX());
+        int y = ovAxis(t, rows, el, Usedtext.usOverflowY());
+        if (contained == 1) {
+            if (x == 0) {
+                x = 1;
+            }
+            if (y == 0) {
+                y = 1;
+            }
+        }
+        return ovFlags(x, y);
+    }
+    public static int ovContains(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, int box, int later, int fixed) {
+        // Whether `box` is the containing block the clip chain of a fixed
+        // (`fixed` 1) or absolute descendant stops at, other than by
+        // `position`: a transform, and `nome.stacking`'s triggers.
+        if (Htmltransform.htActive(boxes, nodes, t, rows, box) == 1) {
+            return 1;
+        }
+        if (later == 0) {
             return 0;
         }
-        return ovFlags(ovAxis(t, rows, el, Usedtext.usOverflowX()), ovAxis(t, rows, el, Usedtext.usOverflowY()));
+        if (fixed == 1) {
+            return Stacking.skContainsFixed(boxes, nodes, t, rows, box);
+        }
+        return Stacking.skContainsAbsolute(boxes, nodes, t, rows, box);
     }
     public static int ovClipFlags(int flags) {
         // The overflow clip's axes (bits 1 and 2) of a box's flags cell.
@@ -152,11 +189,12 @@ public final class Overflowpaint {
         int b = 0;
         int enabled = 0;
         int clamps = 0;
+        int later = Stacking.skAny(t, rows);
         if (Usedtext.utSparseCount(rows, Usedtext.usContinue()) != 0) {
             clamps = 1;
         }
         while (b < n) {
-            if ((ovBoxFlags(boxes, nodes, t, rows, b) > 0) || (((transforms == 1) || (clips == 1)) || (masks == 1))) {
+            if ((ovBoxFlags(boxes, nodes, t, rows, b, later) > 0) || (((transforms == 1) || (clips == 1)) || (masks == 1))) {
                 enabled = 1;
             }
             if (clamps == 1) {
@@ -177,7 +215,7 @@ public final class Overflowpaint {
         b = 0;
         while (b < n) {
             int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
-            int flags = ovBoxFlags(boxes, nodes, t, rows, b);
+            int flags = ovBoxFlags(boxes, nodes, t, rows, b, later);
             int pos = -1;
             if (clamps == 1) {
                 flags += ovClampBits(boxes, nodes, t, rows, b);
@@ -211,7 +249,7 @@ public final class Overflowpaint {
             int depth = 0;
             if (pos == 2) {
                 while ((parent >= 0) && (depth < n)) {
-                    if (Htmltransform.htActive(boxes, nodes, t, rows, parent) == 1) {
+                    if (ovContains(boxes, nodes, t, rows, parent, later, 1) == 1) {
                         depth = n;
                     } else {
                         parent = nome.Port.cellsAt(images, (start + 2) + (parent * 5));
@@ -222,7 +260,7 @@ public final class Overflowpaint {
             }
             if (pos == 1) {
                 while ((parent >= 0) && (depth < n)) {
-                    if ((nome.Port.cellsAt(images, (start + 4) + (parent * 5)) >= 0) || (Htmltransform.htActive(boxes, nodes, t, rows, parent) == 1)) {
+                    if ((nome.Port.cellsAt(images, (start + 4) + (parent * 5)) >= 0) || (ovContains(boxes, nodes, t, rows, parent, later, 0) == 1)) {
                         depth = n;
                     } else {
                         parent = nome.Port.cellsAt(images, (start + 2) + (parent * 5));

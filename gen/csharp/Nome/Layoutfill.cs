@@ -1571,6 +1571,18 @@ public static class Layoutfill {
                 nome.Port.CellsSet(disp, @base + Display.DpInner(), Display.ItFlex());
             }
         }
+        // D1436: LAYOUT AND PAINT CONTAINMENT each establish an independent
+        // formatting context (css-contain-2 3.2, 3.4), and a size container
+        // is a layout containment box (css-contain-3), so a block container
+        // that asks for either is a flow root. A non-atomic inline is not a
+        // containment box and keeps its `flow`.
+        if (nome.Port.CellsAt(disp, @base + Display.DpInner()) == Display.ItFlow()) {
+            if (nome.Port.CellsAt(disp, @base) == Display.OtBlock()) {
+                if (Stacking.SkIndependent(t, rows, el) == 1) {
+                    nome.Port.CellsSet(disp, @base + Display.DpInner(), Display.ItFlowRoot());
+                }
+            }
+        }
         // WHICH KIND OF UNUSUAL ELEMENT, and whether it represents what
         // makes it one (D745); 15.4.1's one prose override, `display`
         // computing to `none` irrespective of CSS rules, written after

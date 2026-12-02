@@ -2130,6 +2130,22 @@ func PropFloatOffset() int32 {
 	return 188
 }
 
+func PropContain() int32 {
+	return 133
+}
+
+func PropWillChange() int32 {
+	return 506
+}
+
+func PropPerspective() int32 {
+	return 366
+}
+
+func PropTransformStyle() int32 {
+	return 485
+}
+
 func PropExtensionStart() int32 {
 	return 515
 }

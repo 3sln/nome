@@ -60,9 +60,12 @@
             [nome.kwtable :refer [kwt-visibility kwt-positioned kwt-float-side
                                   kwt-object-fit kw-space]]
             [nome.paint :refer [pa-block pa-inline pa-inline-replaced
-                                pa-replaced pa-text pa-tr-opacity
+                                pa-replaced pa-text pa-tr-opacity pa-tr-filter
+                                pa-tr-transform pa-tr-clip-path pa-tr-mask
+                                pa-tr-isolation pa-tr-blend pa-tr-position
                                 pa-as-positioned pa-as-z pa-as-z-auto]]
-            [nome.display :refer [ot-inline ot-block it-flow]]
+            [nome.stacking :refer [sk-any sk-context]]
+            [nome.display :refer [ot-inline ot-block it-flow it-flex it-grid]]
             [nome.objectfit :refer [of-fill of-contain of-cover of-none
                                     of-scale-down]]
             [nome.lu :refer [lu-from-px]]
@@ -915,10 +918,32 @@
   (cells-drop out 0)
   (comment "B21 (D1403): `position` and `float` are read once a box, through")
   (comment "`ut-word-memo`; `ut-floats` is the float word then eligibility.")
+  (comment "")
+  (comment "D1436: EVERY LATER TRIGGER IS ONE BIT of `nome.paint`'s set, and")
+  (comment "the set is applied once through `pa-as-*` -- `fixed` and `sticky`")
+  (comment "(css-position-3 2.2), the blend mode, and `nome.stacking`'s")
+  (comment "containment, `will-change`, `perspective` and `backdrop-filter`")
+  (comment "among them. `z-index` APPLIES ONLY TO A POSITIONED BOX OR A FLEX")
+  (comment "OR GRID ITEM (CSS 2.1 9.9.1, css-flexbox-1 9, css-grid-2 9), so")
+  (comment "a static box's declared value is dropped before the set is")
+  (comment "applied, and a flex or grid item's is kept and makes it")
+  (comment "positioned `exactly as if position were relative`.")
   (let [^I32 n (bx-count boxes) ^I32 transforms (ht-any t rows) ^I32 filters (fv-enabled rows) ^I32 masks (ut-any-mask t rows)
+        ^I32 later (sk-any t rows)
         ^I64 auto (* (i64 65536) (i64 65536))
         ^Cells words (new-cells)
+        ^Cells parents (new-cells)
         ^:mut ^I32 b 0]
+    (while (< b n) (do (cells-push parents -1) (set b (+ b 1))))
+    (set b 0)
+    (while (< b n)
+      (do (let [^:mut ^I32 k 0]
+            (while (< k (bx-at boxes b (bf-count)))
+              (do (let [^I32 kid (bx-kid boxes kids b k)]
+                    (if (and (>= kid 0) (< kid n)) (cells-set parents kid b)))
+                  (set k (+ k 1)))))
+          (set b (+ b 1))))
+    (set b 0)
     (while (< b n)
       (do (let [^I32 el (bx-at boxes b (bf-el))
                 ^I32 position (ut-word-memo t rows el (us-position) (kwt-positioned) words)
@@ -927,7 +952,9 @@
                 ^:mut ^I32 posed 0
                 ^:mut ^I32 zauto 1
                 ^:mut ^I32 z 0
-                ^:mut ^I32 floats 0]
+                ^:mut ^I32 floats 0
+                ^:mut ^I32 item 0
+                ^:mut ^I32 bits 0]
             (if (== (bx-at boxes b (bf-outer)) (ot-inline))
               (if (or (< side 0) (== (ut-float-eligible t rows nodes el) 0))
                 (set kind (pa-inline))))
@@ -946,18 +973,28 @@
                     (if (!= zi auto)
                       (do (set zauto 0)
                           (set z (i32 zi)))))
+                  (let [^I32 parent (cells-at parents b)]
+                    (if (>= parent 0)
+                      (let [^I32 pinner (bx-at boxes parent (bf-inner))]
+                        (if (or (== pinner (it-flex)) (== pinner (it-grid))) (set item 1)))))
+                  (if (< position 0)
+                    (if (== item 0)
+                      (do (set zauto 1) (set z 0))
+                      (if (== zauto 0) (set posed 1))))
                   (if (< (ul-alpha lens nodes el) 255)
-                    (let [^I32 bits (pa-tr-opacity)]
-                      (set posed (pa-as-positioned posed bits))
-                      (set z (pa-as-z z zauto bits))
-                      (set zauto (pa-as-z-auto zauto bits))))))
-            (if (or (and (== filters 1) (== (fv-active t rows el) 1))
-                    (or (== position 3)
-                    (or (and (== transforms 1) (== (ht-active boxes nodes t rows b) 1))
-                    (or (or (> (ut-blend-mode t rows el) 0) (== (ut-isolation t rows el) 1))
-                        (or (== (ut-clip-active t rows el) 1) (and (== masks 1) (== (ut-mask-active t rows el) 1)))))))
-              (do (if (< position 0) (do (set z 0) (set zauto 1)))
-                  (set posed 1) (set z (pa-as-z z zauto (pa-tr-opacity))) (set zauto 0)))
+                    (set bits (pa-tr-opacity)))))
+            (if (and (== filters 1) (== (fv-active t rows el) 1)) (set bits (bit-or bits (pa-tr-filter))))
+            (if (or (== position 2) (== position 3)) (set bits (bit-or bits (pa-tr-position))))
+            (if (and (== transforms 1) (== (ht-active boxes nodes t rows b) 1)) (set bits (bit-or bits (pa-tr-transform))))
+            (if (> (ut-blend-mode t rows el) 0) (set bits (bit-or bits (pa-tr-blend))))
+            (if (== (ut-isolation t rows el) 1) (set bits (bit-or bits (pa-tr-isolation))))
+            (if (== (ut-clip-active t rows el) 1) (set bits (bit-or bits (pa-tr-clip-path))))
+            (if (and (== masks 1) (== (ut-mask-active t rows el) 1)) (set bits (bit-or bits (pa-tr-mask))))
+            (if (== later 1)
+              (set bits (bit-or bits (sk-context boxes nodes t rows b (bit-or posed item)))))
+            (set posed (pa-as-positioned posed bits))
+            (set z (pa-as-z z zauto bits))
+            (set zauto (pa-as-z-auto zauto bits))
             (cells-push out -1)
             (cells-push out kind)
             (cells-push out posed)

@@ -207,18 +207,41 @@
 ;; weaker evidence than a sentence and is worth saying out loud. `bb paint`
 ;; asserts the four that are vendored against their own files.
 ;;
-;; WHAT IS NOT HERE: `mix-blend-mode`, because compositing-1 says only that
-;; `everything in CSS that creates a stacking context must be considered an
-;; isolated group` and never that a blend mode creates one; and `contain:
-;; paint`, `will-change` and `perspective`, whose specifications this checkout
-;; does not carry. A bit for each would be a guess with a name on it.
+;; D1436 ADDS FOUR MORE, each now vendored and read back by `bb paint`, and
+;; corrects what this comment said before it: compositing-1 DOES say of
+;; `mix-blend-mode` that `Applying a blendmode other than normal to the element
+;; must establish a new stacking context` (3.2), in the file this checkout has
+;; carried since D384 -- the search had been for the isolation sentence.
+;;
+;;   compositing-1: a blend mode other than `normal` (`pa-tr-blend`).
+;;
+;;   css-contain-2 3.2 and 3.4: `The layout containment box creates a stacking
+;;   context`, and so does the paint containment box; css-contain-3 makes a
+;;   size container a layout containment box (`pa-tr-contain`).
+;;
+;;   css-will-change-1: `If any non-initial value of a property would create a
+;;   stacking context on the element, specifying that property in will-change
+;;   must create a stacking context on the element` (`pa-tr-will-change`).
+;;
+;;   css-position-3 2.2: `Fixed and sticky positioned boxes nonetheless form a
+;;   stacking context` when `z-index` is `auto` (`pa-tr-position`).
+;;
+;; css-transforms-2's `perspective` and `preserve-3d` are the transform bit, and
+;; filter-effects-2's `backdrop-filter` has been the filter one since D1343:
+;; each says its stacking context is the one its sibling property makes. Which element each fires on
+;; is `nome.stacking`'s question; that it is one more `z-index: 0` positioned
+;; box is this one's, and the same for all of them.
 (defn ^:pub ^I32 pa-tr-transform [] (return 1))
 (defn ^:pub ^I32 pa-tr-filter [] (return 2))
 (defn ^:pub ^I32 pa-tr-clip-path [] (return 4))
 (defn ^:pub ^I32 pa-tr-mask [] (return 8))
 (defn ^:pub ^I32 pa-tr-opacity [] (return 16))
 (defn ^:pub ^I32 pa-tr-isolation [] (return 32))
-(defn ^:pub ^I32 pa-tr-all [] (return 63))
+(defn ^:pub ^I32 pa-tr-blend [] (return 64))
+(defn ^:pub ^I32 pa-tr-contain [] (return 128))
+(defn ^:pub ^I32 pa-tr-will-change [] (return 256))
+(defn ^:pub ^I32 pa-tr-position [] (return 512))
+(defn ^:pub ^I32 pa-tr-all [] (return 1023))
 
 (defn ^:pub ^I32 pa-later [^I32 bits]
   (comment "Does any later specification's trigger fire? The caller reports")

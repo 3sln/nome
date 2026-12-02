@@ -30,6 +30,7 @@ use crate::nome::props::*;
 use crate::nome::replacedsize::*;
 use crate::nome::round::*;
 use crate::nome::sizing::*;
+use crate::nome::stacking::*;
 use crate::nome::svginline::*;
 use crate::nome::tabledata::*;
 use crate::nome::tags::*;
@@ -1601,6 +1602,18 @@ pub(crate) fn lo_display_one(nodes: &mut crate::port::Cells, attrs: &mut crate::
     if crate::port::cells_at(disp, base + dp_inner()) == it_flow_root() {
         if ut_legacy_flexbox(t, rows, el) == 1 {
             crate::port::cells_set(disp, base + dp_inner(), it_flex());
+        }
+    }
+    // D1436: LAYOUT AND PAINT CONTAINMENT each establish an independent
+    // formatting context (css-contain-2 3.2, 3.4), and a size container
+    // is a layout containment box (css-contain-3), so a block container
+    // that asks for either is a flow root. A non-atomic inline is not a
+    // containment box and keeps its `flow`.
+    if crate::port::cells_at(disp, base + dp_inner()) == it_flow() {
+        if crate::port::cells_at(disp, base) == ot_block() {
+            if sk_independent(t, rows, el) == 1 {
+                crate::port::cells_set(disp, base + dp_inner(), it_flow_root());
+            }
         }
     }
     // WHICH KIND OF UNUSUAL ELEMENT, and whether it represents what

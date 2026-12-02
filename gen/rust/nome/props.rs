@@ -1885,6 +1885,18 @@ pub fn prop_shape_image_threshold() -> i32 {
 pub fn prop_float_offset() -> i32 {
     return 188;
 }
+pub fn prop_contain() -> i32 {
+    return 133;
+}
+pub fn prop_will_change() -> i32 {
+    return 506;
+}
+pub fn prop_perspective() -> i32 {
+    return 366;
+}
+pub fn prop_transform_style() -> i32 {
+    return 485;
+}
 pub fn prop_extension_start() -> i32 {
     return 515;
 }

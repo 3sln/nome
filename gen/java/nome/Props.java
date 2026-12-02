@@ -2676,6 +2676,18 @@ public final class Props {
     public static int propFloatOffset() {
         return 188;
     }
+    public static int propContain() {
+        return 133;
+    }
+    public static int propWillChange() {
+        return 506;
+    }
+    public static int propPerspective() {
+        return 366;
+    }
+    public static int propTransformStyle() {
+        return 485;
+    }
     public static int propExtensionStart() {
         return 515;
     }

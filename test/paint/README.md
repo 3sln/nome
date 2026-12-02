@@ -124,3 +124,22 @@ never as an ordinary background; a stacking context is painted **contiguously**,
 nothing from outside it appearing between its first phase and its last; and
 negative `z-index` contexts precede everything their parent puts down while
 positive ones follow it. The sweep runs them over 2,187 trees.
+
+## The later triggers' specifications (D1436)
+
+Fetched 2026-12-02 from the W3C's dated `/TR/` pages, byte for byte, so that
+`kin/stacking.kin` and `kin/paint.kin` quote sentences `bb paint` can read
+back. Each is the version `/TR/<shortname>/` served that day:
+
+| File | Source | Status | SHA-256 |
+| --- | --- | --- | --- |
+| `css-contain-2.html` | https://www.w3.org/TR/css-contain-2/ | WD (Bikeshed 2022-01-14) | `d26c8b725efe73df0f4ec215f44903d5128b3d61e74654f92f0d37be3631bfb9` |
+| `css-contain-3.html` | https://www.w3.org/TR/css-contain-3/ | WD (Bikeshed 2022-07-29) | `7e6b410172bfecf8b5fcccca2c5d6862ea87b81f20c34cd508934199f5373ec7` |
+| `css-will-change-1.html` | https://www.w3.org/TR/css-will-change-1/ | CRD (Bikeshed 2022-03-01) | `66d3e479cd2b49c5998afa78cb8a571235c04fa42c3a47a053494d296b1bd9f4` |
+| `css-position-3.html` | https://www.w3.org/TR/css-position-3/ | WD, revision `01d6cc6f` | `3c8a8120af2c32d9259eb2feb80506cadffb29c716dbf571b9c1154ab06079a6` |
+| `filter-effects-2.html` | https://www.w3.org/TR/filter-effects-2/ | FPWD, revision `3562dab0` | `17a3725256a76e6c24e55d98e9d1b5592eed6c95d2942fbaa0e022f2c3745691` |
+
+`compositing-1` (P5.2's, `test/surface/`) already said that a blend mode
+other than `normal` `must establish a new stacking context`; the ROADMAP leaf
+that called it unreadable had searched for the isolation sentence only.
+css-transforms-2 (`perspective`, `preserve-3d`) is `test/transform/`'s.

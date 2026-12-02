@@ -1,0 +1,163 @@
+    D1436 stacking: <div id=s style="contain:paint"></div>
+      want "1 0 0"
+      got  "0 1 0"
+    D1436 stacking: <div id=s style="contain:layout"></div>
+      want "1 0 0"
+      got  "0 1 0"
+    D1436 stacking: <div id=s style="contain:strict"></div>
+      want "1 0 0"
+      got  "0 1 0"
+    D1436 stacking: <div id=s style="contain:content"></div>
+      want "1 0 0"
+      got  "0 1 0"
+    D1436 stacking: <div id=s style="contain:paint;z-index:4"></div>
+      want "1 0 0"
+      got  "0 0 4"
+    D1436 stacking: <span id=s style="contain:layout;display:inline-block">a</span>
+      want "1 0 0"
+      got  "0 1 0"
+    D1436 stacking: <div id=s style="container-type:inline-size"></div>
+      want "1 0 0"
+      got  "0 1 0"
+    D1436 stacking: <div id=s style="container-type:size"></div>
+      want "1 0 0"
+      got  "0 1 0"
+    D1436 stacking: <div id=s style="will-change:opacity"></div>
+      want "1 0 0"
+      got  "0 1 0"
+    D1436 stacking: <div id=s style="will-change:height, transform"></div>
+      want "1 0 0"
+      got  "0 1 0"
+    D1436 stacking: <span id=s style="will-change:opacity">a</span>
+      want "1 0 0"
+      got  "0 1 0"
+    D1436 stacking: <div id=s style="will-change:position"></div>
+      want "1 0 0"
+      got  "0 1 0"
+    D1436 stacking: <div id=s style="will-change:z-index;position:relative"></div>
+      want "1 0 0"
+      got  "1 1 0"
+    D1436 stacking: <div style="display:flex"><div id=s style="will-change:z-index"></div></div>
+      want "1 0 0"
+      got  "0 1 0"
+    D1436 stacking: <div id=s style="will-change:mix-blend-mode"></div>
+      want "1 0 0"
+      got  "0 1 0"
+    D1436 stacking: <div id=s style="will-change:contain"></div>
+      want "1 0 0"
+      got  "0 1 0"
+    D1436 stacking: <div id=s style="perspective:100px"></div>
+      want "1 0 0"
+      got  "0 1 0"
+    D1436 stacking: <div id=s style="transform-style:preserve-3d"></div>
+      want "1 0 0"
+      got  "0 1 0"
+    D1436 stacking: <div id=s style="position:fixed"></div>
+      want "1 0 0"
+      got  "1 1 0"
+    D1436 stacking: <div style="display:flex"><div id=s style="z-index:2"></div></div>
+      want "1 0 2"
+      got  "0 0 2"
+    D1436 stacking: <div style="display:grid"><div id=s style="z-index:-1"></div></div>
+      want "1 0 -1"
+      got  "0 0 -1"
+    D1436 stacking: <div id=s style="z-index:3"></div>
+      want "0 1 0"
+      got  "0 0 3"
+    D1436 stacking: <div id=s style="z-index:3;opacity:.5"></div>
+      want "1 0 0"
+      got  "1 0 3"
+    D1436 stacking paints: z-index:-1 child of contain:paint
+      want "0 255 0"
+      got  "255 0 0"
+    D1436 stacking paints: z-index:-1 child of contain:layout
+      want "0 255 0"
+      got  "255 0 0"
+    D1436 stacking paints: z-index:-1 child of contain:strict
+      want "0 255 0"
+      got  "255 0 0"
+    D1436 stacking paints: z-index:-1 child of container-type:inline-size
+      want "0 255 0"
+      got  "255 0 0"
+    D1436 stacking paints: z-index:-1 child of will-change:opacity
+      want "0 255 0"
+      got  "255 0 0"
+    D1436 stacking paints: z-index:-1 child of will-change:position
+      want "0 255 0"
+      got  "255 0 0"
+    D1436 stacking paints: z-index:-1 child of perspective:500px
+      want "0 255 0"
+      got  "255 0 0"
+    D1436 stacking paints: z-index:-1 child of position:fixed;top:0;left:0
+      want "0 255 0"
+      got  "255 0 0"
+    D1436 stacking paints: a flex item's z-index orders it without position
+      want "0 255 0"
+      got  "255 0 0"
+    D1436 stacking paints: a static block's z-index does not apply
+      want "0 255 0"
+      got  "252 3 0"
+    D1436 containing block: fixed in contain:paint
+      want "0 255 0|255 255 255"
+      got  "255 255 255|0 255 0"
+    D1436 containing block: fixed in contain:layout
+      want "0 255 0|255 255 255"
+      got  "255 255 255|0 255 0"
+    D1436 containing block: absolute in contain:paint
+      want "0 255 0|255 255 255"
+      got  "255 255 255|0 255 0"
+    D1436 containing block: fixed in container-type:inline-size
+      want "0 255 0|255 255 255"
+      got  "255 255 255|0 255 0"
+    D1436 containing block: fixed in will-change:transform
+      want "0 255 0|255 255 255"
+      got  "255 255 255|0 255 0"
+    D1436 containing block: fixed in will-change:filter
+      want "0 255 0|255 255 255"
+      got  "255 255 255|0 255 0"
+    D1436 containing block: fixed in will-change:contain
+      want "0 255 0|255 255 255"
+      got  "255 255 255|0 255 0"
+    D1436 containing block: fixed in perspective:500px
+      want "0 255 0|255 255 255"
+      got  "255 255 255|0 255 0"
+    D1436 containing block: fixed in transform-style:preserve-3d
+      want "0 255 0|255 255 255"
+      got  "255 255 255|0 255 0"
+    D1436 containing block: absolute in will-change:position
+      want "0 255 0|255 255 255"
+      got  "255 255 255|0 255 0"
+    D1436 paint containment: clipped to the padding box
+      want "255 0 0|0 0 255|255 255 255|255 255 255"
+      got  "255 0 0|255 0 0|255 0 0|255 0 0"
+    D1436 paint containment: content alone does
+      want "255 0 0|0 0 255|255 255 255|255 255 255"
+      got  "255 0 0|255 0 0|255 0 0|255 0 0"
+    D1436 paint containment: an explicit overflow-x keeps its own value, the visible axis clips
+      want "255 255 255|255 255 255"
+      got  "255 0 0|255 0 0"
+    D1436 paint containment: a fixed descendant is clipped too
+      want "255 0 0|255 255 255"
+      got  "255 255 255|255 255 255"
+    D1436 paint containment: on the root it clips at the root's padding box
+      want "255 0 0|255 255 255"
+      got  "255 0 0|255 0 0"
+    D1436 paint containment: SVG output clips
+      want "true"
+      got  "false"
+    D1436 formatting context: paint containment keeps a child's margin
+      want "0 0 255"
+      got  "255 255 255"
+    D1436 formatting context: layout containment keeps a child's margin
+      want "0 0 255"
+      got  "255 255 255"
+    D1436 formatting context: a size container keeps a child's margin
+      want "0 0 255"
+      got  "255 255 255"
+    D1436 formatting context: a float is contained
+      want "0 0 255"
+      got  "255 255 255"
+    D1436 blend: multiply inside a contain:paint context blends with nothing outside it
+      want "255 0 0"
+      got  "0 0 0"
+  engine: 35 of 89 (39.3%)

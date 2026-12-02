@@ -1,10 +1,15 @@
 ;; D1173: transformed padding boxes contain absolute AND fixed descendants.
+;; D1436: and so do `nome.stacking`'s -- layout and paint containment, a size
+;; container, `perspective`, `preserve-3d`, `backdrop-filter` and the
+;; `will-change` names that would; `will-change: position` contains only the
+;; absolute ones.
 (ns nome.transformlayout
   (:require [nome.lang :refer [I32 Blob Cells new-cells]]
             [nome.port :refer [cells-at cells-len cells-set cells-push cells-drop]]
             [nome.boxtree :refer [bx-count bx-at bf-el]]
             [nome.htmltransform :refer [ht-active ht-any]]
             [nome.filtervalue :refer [fv-enabled fv-active]]
+            [nome.stacking :refer [sk-any sk-contains-fixed sk-contains-absolute]]
             [nome.positioned :refer [po-parents]]
             [nome.dom :refer [node-at nf-parent nf-kind nk-document]]
             [nome.round :refer [rd-fx-stride]]
@@ -17,15 +22,20 @@
   (return (fv-active t rows el))))
 (defn ^:pub ^I32 tl-position [^Cells boxes ^Cells kids ^Cells nodes ^Blob t ^Cells rows
                               ^:mut ^Cells fixed ^:mut ^Cells abs ^:mut ^Cells posn ^:mut ^Cells rel]
-  (if (and (== (ht-any t rows) 0) (== (fv-enabled rows) 0)) (return 0))
+  (let [^I32 later (sk-any t rows)]
+  (if (and (and (== (ht-any t rows) 0) (== (fv-enabled rows) 0)) (== later 0)) (return 0))
   (let [^Cells parents (new-cells) ^:mut ^I32 b 0 ^:mut ^I32 i 0 ^:mut ^I32 kept 0]
     (po-parents boxes kids parents)
     (while (< b (bx-count boxes))
-      (do (if (or (== (ht-active boxes nodes t rows b) 1) (== (tl-filter boxes nodes t rows b) 1)) (cells-set posn b 1)) (set b (+ b 1))))
+      (do (if (or (or (== (ht-active boxes nodes t rows b) 1) (== (tl-filter boxes nodes t rows b) 1))
+                  (and (== later 1) (== (sk-contains-absolute boxes nodes t rows b) 1)))
+            (cells-set posn b 1)) (set b (+ b 1))))
     (while (< i (cells-len fixed))
       (let [^I32 box (cells-at fixed i) ^:mut ^I32 cb (cells-at parents box) ^:mut ^I32 found -1]
         (while (and (>= cb 0) (< found 0))
-          (if (or (== (ht-active boxes nodes t rows cb) 1) (== (tl-filter boxes nodes t rows cb) 1)) (set found cb) (set cb (cells-at parents cb))))
+          (if (or (or (== (ht-active boxes nodes t rows cb) 1) (== (tl-filter boxes nodes t rows cb) 1))
+                  (and (== later 1) (== (sk-contains-fixed boxes nodes t rows cb) 1)))
+            (set found cb) (set cb (cells-at parents cb))))
         (let [^:mut ^I32 k 0]
           (while (< k (rd-fx-stride))
             (do (if (>= found 0) (cells-push abs (cells-at fixed (+ i k)))
@@ -46,5 +56,5 @@
               (let [^I32 v (cells-at abs (+ j k2)) ^I32 prev (+ (- j (rd-fx-stride)) k2)]
                 (cells-set abs (+ j k2) (cells-at abs prev)) (cells-set abs prev v) (set k2 (+ k2 1)))))
             (set j (- j (rd-fx-stride)))))
-        (set i (+ i (rd-fx-stride)))))
+        (set i (+ i (rd-fx-stride))))))
   (return 0))

@@ -1,0 +1,8 @@
+go small60 before 1.459/1.656 after 1.535/1.672
+go book12 before 0.637/0.667 after 0.659/0.683
+rust small60 before 0.930/1.060 after 0.925/1.021
+rust book12 before 0.382/0.447 after 0.393/0.467
+go small60 before 1.414/1.575 after 1.415/1.515
+go book12 before 0.605/0.642 after 0.624/0.650
+rust small60 before 0.937/0.960 after 0.926/0.955
+rust book12 before 0.377/0.388 after 0.375/0.391

@@ -160,8 +160,20 @@ public final class Paint {
     public static int paTrIsolation() {
         return 32;
     }
+    public static int paTrBlend() {
+        return 64;
+    }
+    public static int paTrContain() {
+        return 128;
+    }
+    public static int paTrWillChange() {
+        return 256;
+    }
+    public static int paTrPosition() {
+        return 512;
+    }
     public static int paTrAll() {
-        return 63;
+        return 1023;
     }
     public static int paLater(int bits) {
         // Does any later specification's trigger fire? The caller reports

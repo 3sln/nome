@@ -649,10 +649,34 @@ pub fn us_nome_pdf_role() -> i32 {
 pub fn us_block_ellipsis() -> i32 {
     return 216;
 }
+pub fn us_contain() -> i32 {
+    return 217;
+}
+pub fn us_will_change() -> i32 {
+    return 218;
+}
+pub fn us_perspective() -> i32 {
+    return 219;
+}
+pub fn us_transform_style() -> i32 {
+    return 220;
+}
 pub fn ut_extra_count() -> i32 {
-    return 84;
+    return 88;
 }
 pub fn ut_extra_prop(field: i32) -> i32 {
+    if field >= 84 {
+        if field == 84 {
+            return prop_contain();
+        }
+        if field == 85 {
+            return prop_will_change();
+        }
+        if field == 86 {
+            return prop_perspective();
+        }
+        return prop_transform_style();
+    }
     if field >= 80 {
         if field == 80 {
             return prop_nome_inset_inside();
@@ -905,6 +929,18 @@ pub fn ut_extra_prop(field: i32) -> i32 {
     return prop_column_span();
 }
 pub fn ut_extra_field(prop: i32) -> i32 {
+    if prop == prop_contain() {
+        return 84;
+    }
+    if prop == prop_will_change() {
+        return 85;
+    }
+    if prop == prop_perspective() {
+        return 86;
+    }
+    if prop == prop_transform_style() {
+        return 87;
+    }
     if (prop >= prop_ruby_align()) && (prop <= prop_ruby_position()) {
         if prop == prop_ruby_position() {
             return 64;

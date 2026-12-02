@@ -32,7 +32,7 @@
             [nome.paintcolor :refer [pc-parse]]
             [nome.lang :refer [I32 I64 Blob Cells i64 i32 new-cells]]
             [nome.port :refer [cells-at cells-len cells-drop cells-push cells-set cells-fill blob-u8 blob-len]]
-            [nome.props :refer [prop-extension-start prop-nome-inset-inside prop-nome-inset-outside prop-nome-pdf-role prop-container-type prop-container-name prop-max-lines prop-continue prop-block-ellipsis prop-webkit-box-orient prop-background-attachment prop-font-synthesis prop-font-variation-settings prop-font-optical-sizing prop-font-synthesis-weight prop-font-synthesis-style prop-column-span prop-appearance prop-accent-color prop-filter prop-backdrop-filter prop-text-orientation prop-text-combine-upright prop-text-autospace prop-text-spacing-trim prop-ruby-position prop-ruby-align prop-ruby-overhang prop-text-emphasis-style prop-text-emphasis-color prop-text-emphasis-position prop-hanging-punctuation prop-hyphenate-limit-last prop-float-defer prop-image-orientation prop-mask-border-source prop-mask-border-slice prop-mask-border-width prop-mask-border-outset prop-mask-border-repeat prop-mask-border-mode prop-image-rendering prop-mix-blend-mode prop-isolation prop-mask-image prop-mask-mode prop-mask-size prop-mask-position prop-mask-repeat prop-mask-origin prop-mask-clip prop-mask-composite prop-text-align-last prop-text-justify prop-aspect-ratio prop-outline-style prop-outline-width prop-outline-color prop-outline-offset prop-text-shadow prop-box-shadow prop-transform prop-transform-origin prop-transform-box prop-text-overflow prop-font-kerning prop-font-variant-numeric prop-font-variant-ligatures prop-font-variant-caps prop-font-variant-position prop-font-feature-settings prop-font-variant-east-asian prop-font-variant-alternates prop-word-break prop-overflow-wrap prop-line-break
+            [nome.props :refer [prop-contain prop-will-change prop-perspective prop-transform-style prop-extension-start prop-nome-inset-inside prop-nome-inset-outside prop-nome-pdf-role prop-container-type prop-container-name prop-max-lines prop-continue prop-block-ellipsis prop-webkit-box-orient prop-background-attachment prop-font-synthesis prop-font-variation-settings prop-font-optical-sizing prop-font-synthesis-weight prop-font-synthesis-style prop-column-span prop-appearance prop-accent-color prop-filter prop-backdrop-filter prop-text-orientation prop-text-combine-upright prop-text-autospace prop-text-spacing-trim prop-ruby-position prop-ruby-align prop-ruby-overhang prop-text-emphasis-style prop-text-emphasis-color prop-text-emphasis-position prop-hanging-punctuation prop-hyphenate-limit-last prop-float-defer prop-image-orientation prop-mask-border-source prop-mask-border-slice prop-mask-border-width prop-mask-border-outset prop-mask-border-repeat prop-mask-border-mode prop-image-rendering prop-mix-blend-mode prop-isolation prop-mask-image prop-mask-mode prop-mask-size prop-mask-position prop-mask-repeat prop-mask-origin prop-mask-clip prop-mask-composite prop-text-align-last prop-text-justify prop-aspect-ratio prop-outline-style prop-outline-width prop-outline-color prop-outline-offset prop-text-shadow prop-box-shadow prop-transform prop-transform-origin prop-transform-box prop-text-overflow prop-font-kerning prop-font-variant-numeric prop-font-variant-ligatures prop-font-variant-caps prop-font-variant-position prop-font-feature-settings prop-font-variant-east-asian prop-font-variant-alternates prop-word-break prop-overflow-wrap prop-line-break
                                 prop-border-collapse prop-border-spacing prop-table-layout prop-empty-cells
                                 prop-white-space-collapse prop-text-wrap-mode
                                 prop-text-align prop-direction prop-hyphens prop-hyphenate-limit-chars prop-initial-letter
@@ -434,8 +434,18 @@
 ;; D1435: css-overflow-4 4.2's `block-ellipsis` (inherited), what the last line
 ;; before a clamp point ends in (`ut-block-ellipsis`).
 (defn ^:pub ^I32 us-block-ellipsis [] (return 216))
-(defn ^:pub ^I32 ut-extra-count [] (return 84))
+;; D1436: the later stacking-context triggers `nome.stacking` reads.
+(defn ^:pub ^I32 us-contain [] (return 217))
+(defn ^:pub ^I32 us-will-change [] (return 218))
+(defn ^:pub ^I32 us-perspective [] (return 219))
+(defn ^:pub ^I32 us-transform-style [] (return 220))
+(defn ^:pub ^I32 ut-extra-count [] (return 88))
 (defn ^:pub ^I32 ut-extra-prop [^I32 field]
+  (if (>= field 84)
+    (do (if (== field 84) (return (prop-contain)))
+        (if (== field 85) (return (prop-will-change)))
+        (if (== field 86) (return (prop-perspective)))
+        (return (prop-transform-style))))
   (if (>= field 80)
     (do (if (== field 80) (return (prop-nome-inset-inside)))
         (if (== field 81) (return (prop-nome-inset-outside)))
@@ -526,6 +536,10 @@
 ;; Sparse admission examines every style row. A balanced dispatch keeps
 ;; absent optional properties cheap as this extension grows.
 (defn ^:pub ^I32 ut-extra-field [^I32 prop]
+  (if (== prop (prop-contain)) (return 84))
+  (if (== prop (prop-will-change)) (return 85))
+  (if (== prop (prop-perspective)) (return 86))
+  (if (== prop (prop-transform-style)) (return 87))
   (if (and (>= prop (prop-ruby-align)) (<= prop (prop-ruby-position)))
     (do (if (== prop (prop-ruby-position)) (return 64))
         (if (== prop (prop-ruby-align)) (return 65))

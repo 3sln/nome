@@ -632,10 +632,34 @@ public final class Usedtext {
     public static int usBlockEllipsis() {
         return 216;
     }
+    public static int usContain() {
+        return 217;
+    }
+    public static int usWillChange() {
+        return 218;
+    }
+    public static int usPerspective() {
+        return 219;
+    }
+    public static int usTransformStyle() {
+        return 220;
+    }
     public static int utExtraCount() {
-        return 84;
+        return 88;
     }
     public static int utExtraProp(int field) {
+        if (field >= 84) {
+            if (field == 84) {
+                return Props.propContain();
+            }
+            if (field == 85) {
+                return Props.propWillChange();
+            }
+            if (field == 86) {
+                return Props.propPerspective();
+            }
+            return Props.propTransformStyle();
+        }
         if (field >= 80) {
             if (field == 80) {
                 return Props.propNomeInsetInside();
@@ -888,6 +912,18 @@ public final class Usedtext {
         return Props.propColumnSpan();
     }
     public static int utExtraField(int prop) {
+        if (prop == Props.propContain()) {
+            return 84;
+        }
+        if (prop == Props.propWillChange()) {
+            return 85;
+        }
+        if (prop == Props.propPerspective()) {
+            return 86;
+        }
+        if (prop == Props.propTransformStyle()) {
+            return 87;
+        }
         if ((prop >= Props.propRubyAlign()) && (prop <= Props.propRubyPosition())) {
             if (prop == Props.propRubyPosition()) {
                 return 64;

@@ -101,8 +101,13 @@ public static class Overflowpaint {
         }
         return 0;
     }
-    internal static int OvBoxFlags(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, int box) {
+    internal static int OvBoxFlags(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, int box, int later) {
+        // D1436: A PAINT CONTAINMENT BOX clips as if each `visible` axis
+        // were `clip` (css-contain-2 3.4), and it does so on the root too,
+        // whose own `overflow` went to the viewport. `later` is
+        // `sk-any`'s answer, asked once.
         int el = Boxtree.BxAt(boxes, box, Boxtree.BfEl());
+        int contained = 0;
         if (el < 0) {
             return 0;
         }
@@ -112,10 +117,42 @@ public static class Overflowpaint {
         if ((Boxtree.BxAt(boxes, box, Boxtree.BfOuter()) == Display.OtInline()) && (Boxtree.BxAt(boxes, box, Boxtree.BfInner()) == Display.ItFlow())) {
             return 0;
         }
+        if (later == 1) {
+            contained = Stacking.SkPaintClips(boxes, nodes, t, rows, box);
+        }
         if (OvPropagated(nodes, t, rows, el) == 1) {
+            if (contained == 1) {
+                return 3;
+            } else {
+                return 0;
+            }
+        }
+        int x = OvAxis(t, rows, el, Usedtext.UsOverflowX());
+        int y = OvAxis(t, rows, el, Usedtext.UsOverflowY());
+        if (contained == 1) {
+            if (x == 0) {
+                x = 1;
+            }
+            if (y == 0) {
+                y = 1;
+            }
+        }
+        return OvFlags(x, y);
+    }
+    internal static int OvContains(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, int box, int later, int @fixed) {
+        // Whether `box` is the containing block the clip chain of a fixed
+        // (`fixed` 1) or absolute descendant stops at, other than by
+        // `position`: a transform, and `nome.stacking`'s triggers.
+        if (Htmltransform.HtActive(boxes, nodes, t, rows, box) == 1) {
+            return 1;
+        }
+        if (later == 0) {
             return 0;
         }
-        return OvFlags(OvAxis(t, rows, el, Usedtext.UsOverflowX()), OvAxis(t, rows, el, Usedtext.UsOverflowY()));
+        if (@fixed == 1) {
+            return Stacking.SkContainsFixed(boxes, nodes, t, rows, box);
+        }
+        return Stacking.SkContainsAbsolute(boxes, nodes, t, rows, box);
     }
     public static int OvClipFlags(int flags) {
         // The overflow clip's axes (bits 1 and 2) of a box's flags cell.
@@ -152,11 +189,12 @@ public static class Overflowpaint {
         int b = 0;
         int enabled = 0;
         int clamps = 0;
+        int later = Stacking.SkAny(t, rows);
         if (Usedtext.UtSparseCount(rows, Usedtext.UsContinue()) != 0) {
             clamps = 1;
         }
         while (b < n) {
-            if ((OvBoxFlags(boxes, nodes, t, rows, b) > 0) || (((transforms == 1) || (clips == 1)) || (masks == 1))) {
+            if ((OvBoxFlags(boxes, nodes, t, rows, b, later) > 0) || (((transforms == 1) || (clips == 1)) || (masks == 1))) {
                 enabled = 1;
             }
             if (clamps == 1) {
@@ -177,7 +215,7 @@ public static class Overflowpaint {
         b = 0;
         while (b < n) {
             int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
-            int flags = OvBoxFlags(boxes, nodes, t, rows, b);
+            int flags = OvBoxFlags(boxes, nodes, t, rows, b, later);
             int pos = -1;
             if (clamps == 1) {
                 flags += OvClampBits(boxes, nodes, t, rows, b);
@@ -211,7 +249,7 @@ public static class Overflowpaint {
             int depth = 0;
             if (pos == 2) {
                 while ((parent >= 0) && (depth < n)) {
-                    if (Htmltransform.HtActive(boxes, nodes, t, rows, parent) == 1) {
+                    if (OvContains(boxes, nodes, t, rows, parent, later, 1) == 1) {
                         depth = n;
                     } else {
                         parent = nome.Port.CellsAt(images, (start + 2) + (parent * 5));
@@ -222,7 +260,7 @@ public static class Overflowpaint {
             }
             if (pos == 1) {
                 while ((parent >= 0) && (depth < n)) {
-                    if ((nome.Port.CellsAt(images, (start + 4) + (parent * 5)) >= 0) || (Htmltransform.HtActive(boxes, nodes, t, rows, parent) == 1)) {
+                    if ((nome.Port.CellsAt(images, (start + 4) + (parent * 5)) >= 0) || (OvContains(boxes, nodes, t, rows, parent, later, 0) == 1)) {
                         depth = n;
                     } else {
                         parent = nome.Port.CellsAt(images, (start + 2) + (parent * 5));

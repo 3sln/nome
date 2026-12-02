@@ -51,16 +51,26 @@
           (return (bx-at boxes (+ b 1) (bf-el))))))
     (return el)))
 
-(defn ^:pub ^I32 ht-active [^Cells boxes ^Cells nodes ^Blob t ^Cells rows ^I32 b]
+(defn ^:pub ^I32 ht-transformable [^Cells boxes ^Cells nodes ^I32 b]
+  (comment "Box `b`'s element when it is a TRANSFORMABLE ELEMENT (css-transforms-1")
+  (comment "3: not a non-atomic inline, not a table column or column group), or")
+  (comment "-1. D1436: `perspective`, `transform-style` and `will-change:")
+  (comment "transform` ask the same question `transform` does.")
   (let [^I32 el (ht-element boxes b) ^I32 inner (bx-at boxes b (bf-inner))]
-    (if (< el 0) (return 0))
-    (if (< (ut-at rows el (us-transform)) 0) (return 0))
-    (if (!= (node-at nodes el (nf-kind)) (nk-element)) (return 0))
-    (if (or (== inner (it-table-column)) (== inner (it-table-column-group))) (return 0))
+    (if (< el 0) (return -1))
+    (if (!= (node-at nodes el (nf-kind)) (nk-element)) (return -1))
+    (if (or (== inner (it-table-column)) (== inner (it-table-column-group))) (return -1))
     (if (and (== (bx-at boxes b (bf-outer)) (ot-inline)) (== inner (it-flow)))
       (let [^I32 tag (node-at nodes el (nf-tag))]
         (if (and (!= tag (tag-img)) (and (!= tag (tag-svg)) (and (!= tag (tag-math))
-                 (and (!= tag (tag-object)) (!= tag (tag-iframe)))))) (return 0))))
+                 (and (!= tag (tag-object)) (!= tag (tag-iframe)))))) (return -1))))
+    (return el)))
+
+(defn ^:pub ^I32 ht-active [^Cells boxes ^Cells nodes ^Blob t ^Cells rows ^I32 b]
+  (let [^I32 el (ht-element boxes b)]
+    (if (< el 0) (return 0))
+    (if (< (ut-at rows el (us-transform)) 0) (return 0))
+    (if (< (ht-transformable boxes nodes b) 0) (return 0))
     (let [^I32 from (ut-from t rows el (us-transform)) ^I32 to (ut-to t rows el (us-transform))]
       (if (>= from to) (return 0))
       (if (== (ht-is t from to 0) 1) (return 0))))

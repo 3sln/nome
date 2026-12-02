@@ -1,0 +1,310 @@
+;; D1436: THE LATER STACKING-CONTEXT TRIGGERS NOBODY READ, and the containing
+;; blocks and the clip that come with them. P5.1's open leaf.
+;;
+;; `nome.paint` takes CSS 2.1 Appendix E's two triggers and D761's rewrite of
+;; the input (`pa-as-*`); `nome.paintfill` asks opacity, transforms, filters,
+;; blends, isolation, clips and masks. What it did not ask, because four
+;; specifications were not vendored, is answered here -- each sentence now in
+;; `test/paint/` and read back by `bb paint`:
+;;
+;;   css-contain-2 3.2 and 3.4: `The layout containment box establishes an
+;;   absolute positioning containing block and a fixed positioning containing
+;;   block. The layout containment box creates a stacking context.` -- and the
+;;   same two sentences of the paint containment box, which also `establishes
+;;   an independent formatting context` and clips: `equivalent to changing
+;;   overflow-x: visible into overflow-x: clip and overflow-y: visible into
+;;   overflow-y: clip at used value time`. NEITHER APPLIES to a box with no
+;;   principal box, an internal table box other than a cell, an internal ruby
+;;   box or a non-atomic inline: `sk-applies`.
+;;
+;;   css-contain-3, of `container-type: size` and `inline-size`: `Applies
+;;   layout containment, style containment, and size containment` -- so a size
+;;   container is a layout containment box and everything above follows.
+;;
+;;   css-will-change-1: `If any non-initial value of a property would create a
+;;   stacking context on the element, specifying that property in will-change
+;;   must create a stacking context on the element`, and the same of a
+;;   containing block for fixed and for absolute descendants. SO WHAT A NAME
+;;   DOES DEPENDS ON THE ELEMENT: `z-index` makes one only where `z-index`
+;;   applies (a positioned box or a flex or grid item), `transform` only on a
+;;   transformable element, `contain` only where containment applies, and
+;;   `position` makes a containing block for ABSOLUTE descendants only,
+;;   because `relative` does and nothing does for fixed ones.
+;;
+;;   css-transforms-2, of `perspective` and of `transform-style: preserve-3d`:
+;;   a stacking context and a containing block for all descendants.
+;;
+;;   filter-effects-2, of `backdrop-filter`: `both a stacking context and a
+;;   Containing Block for absolute and fixed position descendants, unless the
+;;   element it applies to is a document root element` -- which D1343 already
+;;   did, `nome.filtervalue`'s `fv-active` answering for both filters; here it
+;;   is only a name `will-change` can give.
+;;
+;; `position: fixed` and `sticky` (css-position-3 2.2) and a flex or grid
+;; item's `z-index` (css-flexbox-1 9, css-grid-2 9) are read where `position`
+;; and `z-index` already are, in `nome.paintfill`.
+(ns nome.stacking
+  (:require [nome.lang :refer [I32 Blob Cells]]
+            [nome.port :refer [cells-at blob-u8]]
+            [nome.boxtree :refer [bx-at bf-el bf-outer bf-inner]]
+            [nome.display :refer [ot-none ot-contents ot-inline it-flow
+                                  it-table-row it-table-row-group
+                                  it-table-header-group it-table-footer-group
+                                  it-table-column it-table-column-group
+                                  it-ruby-base it-ruby-segment]]
+            [nome.dom :refer [node-at nf-parent nf-kind nk-element nk-document]]
+            [nome.csstokens :refer [name-cp name-next]]
+            [nome.kwtable :refer [kw-fold kw-trim-left kw-trim-right kw-space]]
+            [nome.htmltransform :refer [ht-element ht-transformable]]
+            [nome.usedtext :refer [ut-at ut-from ut-to ut-sparse-any ut-sparse-count
+                                   ut-container-type us-container-type
+                                   us-contain us-will-change us-perspective
+                                   us-transform-style us-display]]
+            [nome.paint :refer [pa-tr-transform pa-tr-contain pa-tr-will-change]]
+            [kin.lang :refer [defn defdata return let set while if do comment
+                              + - * < > <= >= == != and or bit-and bit-or]]))
+
+(defdata sk-bytes :emitter kin.lang/flat-array :data [110 111 110 101 115 116 114 105 99 116 99 111 110 116 101 110 116 115 105 122 101 105 110 108 105 110 101 45 115 105 122 101 108 97 121 111 117 116 115 116 121 108 101 112 97 105 110 116 111 112 97 99 105 116 121 116 114 97 110 115 102 111 114 109 116 114 97 110 115 108 97 116 101 114 111 116 97 116 101 115 99 97 108 101 112 101 114 115 112 101 99 116 105 118 101 116 114 97 110 115 102 111 114 109 45 115 116 121 108 101 102 105 108 116 101 114 98 97 99 107 100 114 111 112 45 102 105 108 116 101 114 99 108 105 112 45 112 97 116 104 109 97 115 107 109 97 115 107 45 105 109 97 103 101 109 97 115 107 45 98 111 114 100 101 114 109 97 115 107 45 98 111 114 100 101 114 45 115 111 117 114 99 101 109 105 120 45 98 108 101 110 100 45 109 111 100 101 105 115 111 108 97 116 105 111 110 99 111 110 116 97 105 110 99 111 110 116 97 105 110 101 114 45 116 121 112 101 112 111 115 105 116 105 111 110 122 45 105 110 100 101 120 112 114 101 115 101 114 118 101 45 51 100] :accessors {^I32 sk-byte [^I32 ignored ^I32 at]})
+;; [offset length] a word: `none strict content size inline-size layout style
+;; paint` (0-7), then the property names `will-change` acts on (8-27), then
+;; `preserve-3d` (28).
+(defdata sk-rows :emitter kin.lang/flat-array :data [0 4 4 6 10 7 17 4 21 11 32 6 38 5 43 5 48 7 55 9 64 9 73 6 79 5 84 11 95 15 110 6 116 15 131 9 140 4 144 10 154 11 165 18 183 14 197 9 206 7 213 14 227 8 235 7 242 11] :accessors {^I32 sk-row [^I32 ignored ^I32 at]})
+
+(defn ^:pub ^I32 sk-is [^Blob t ^I32 from ^I32 to ^I32 word]
+  (comment "Whether the bytes `from` to `to`, trimmed, ARE word `word` of the")
+  (comment "table, ASCII case folded: a keyword and a property name are both.")
+  (let [^:mut ^I32 at (kw-trim-left t from to) ^I32 end (kw-trim-right t from to)
+        ^I32 count (sk-row 0 (+ (* word 2) 1)) ^:mut ^I32 k 0]
+    (while (< at end)
+      (do (if (>= k count) (return 0))
+          (if (!= (kw-fold (name-cp t at end)) (sk-byte 0 (+ (sk-row 0 (* word 2)) k))) (return 0))
+          (set at (name-next t at end)) (set k (+ k 1))))
+    (if (== k count) (return 1)))
+  (return 0))
+
+;; ------------------------------------------------------------ containment
+
+(defn ^:pub ^I32 sk-size [] (return 1))
+(defn ^:pub ^I32 sk-inline-size [] (return 2))
+(defn ^:pub ^I32 sk-layout [] (return 4))
+(defn ^:pub ^I32 sk-style [] (return 8))
+(defn ^:pub ^I32 sk-paint [] (return 16))
+
+(defn ^:pub ^I32 sk-contain-value [^Blob t ^I32 from ^I32 to]
+  (comment "`contain` as bits: `strict` is size layout paint style and")
+  (comment "`content` layout paint style (css-contain-2 2). `none`, nothing")
+  (comment "and a word the grammar does not have are nought -- a value the")
+  (comment "cascade let through that this cannot read contains nothing.")
+  (let [^:mut ^I32 at from ^:mut ^I32 bits 0]
+    (while (< at to)
+      (if (== (kw-space (blob-u8 t at)) 1)
+        (set at (+ at 1))
+        (let [^:mut ^I32 end at ^:mut ^I32 hit -1 ^:mut ^I32 w 0]
+          (while (and (< end to) (== (kw-space (blob-u8 t end)) 0)) (set end (+ end 1)))
+          (while (and (< w 8) (< hit 0))
+            (do (if (== (sk-is t at end w) 1) (set hit w)) (set w (+ w 1))))
+          (if (< hit 0) (return 0))
+          (if (== hit 1) (set bits (bit-or bits 29)))
+          (if (== hit 2) (set bits (bit-or bits 28)))
+          (if (== hit 3) (set bits (bit-or bits (sk-size))))
+          (if (== hit 4) (set bits (bit-or bits (sk-inline-size))))
+          (if (== hit 5) (set bits (bit-or bits (sk-layout))))
+          (if (== hit 6) (set bits (bit-or bits (sk-style))))
+          (if (== hit 7) (set bits (bit-or bits (sk-paint))))
+          (set at end))))
+    (return bits)))
+
+(defn ^:pub ^I32 sk-contain [^Blob t ^Cells rows ^I32 el]
+  (comment "The containment `el` asks for: its own `contain`, and what")
+  (comment "css-contain-3 says a size container applies -- layout and style")
+  (comment "with size (`size`) or inline-size (`inline-size`) containment.")
+  (if (< el 0) (return 0))
+  (let [^:mut ^I32 bits 0 ^I32 kind (ut-container-type t rows el)]
+    (if (>= (ut-at rows el (us-contain)) 0)
+      (set bits (sk-contain-value t (ut-from t rows el (us-contain)) (ut-to t rows el (us-contain)))))
+    (if (== kind 2) (set bits (bit-or bits 13)))
+    (if (== kind 1) (set bits (bit-or bits 14)))
+    (return bits)))
+
+(defn ^:pub ^I32 sk-applies [^I32 outer ^I32 inner]
+  (comment "Whether layout and paint containment can apply to a box of this")
+  (comment "display (css-contain-2 3.2, 3.4, `has no effect if`): not without")
+  (comment "a principal box, not an internal table box other than a cell, not")
+  (comment "an internal ruby box, and not a non-atomic inline. A table cell,")
+  (comment "a table's own box and an atomic inline are all containment boxes.")
+  (if (or (== outer (ot-none)) (== outer (ot-contents))) (return 0))
+  (if (or (== inner (it-table-row)) (or (== inner (it-table-row-group))
+      (or (== inner (it-table-header-group)) (or (== inner (it-table-footer-group))
+      (or (== inner (it-table-column)) (== inner (it-table-column-group))))))) (return 0))
+  (if (and (>= inner (it-ruby-base)) (<= inner (it-ruby-segment))) (return 0))
+  (if (and (== outer (ot-inline)) (== inner (it-flow))) (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 sk-ruby-internal [^Blob t ^Cells rows ^I32 el]
+  (comment "Whether `el`'s computed `display` is an internal ruby type")
+  (comment "(`ruby-base`, `ruby-text` and their containers): the box tree lays")
+  (comment "those out as `flow` (`nome.boxtree`), so the box cannot say it.")
+  (if (< (ut-at rows el (us-display)) 0) (return 0))
+  (let [^I32 from (ut-from t rows el (us-display)) ^I32 to (ut-to t rows el (us-display))]
+    (if (< (- to from) 6) (return 0))
+    (if (!= (kw-fold (blob-u8 t from)) 114) (return 0))
+    (if (!= (kw-fold (blob-u8 t (+ from 1))) 117) (return 0))
+    (if (!= (kw-fold (blob-u8 t (+ from 2))) 98) (return 0))
+    (if (!= (kw-fold (blob-u8 t (+ from 3))) 121) (return 0))
+    (if (!= (blob-u8 t (+ from 4)) 45) (return 0)))
+  (return 1))
+
+(defn ^:pub ^I32 sk-box-contain [^Cells boxes ^Blob t ^Cells rows ^I32 b]
+  (comment "Box `b`'s containment where it applies, else nought. A table's")
+  (comment "wrapper box answers for the table (`ht-element`).")
+  (let [^I32 el (ht-element boxes b)]
+    (if (< el 0) (return 0))
+    (if (== (sk-applies (bx-at boxes b (bf-outer)) (bx-at boxes b (bf-inner))) 0) (return 0))
+    (let [^I32 bits (sk-contain t rows el)]
+      (if (== bits 0) (return 0))
+      (if (== (sk-ruby-internal t rows el) 1) (return 0))
+      (return bits))))
+
+;; ------------------------------------------------------------ will-change
+
+(defn ^:pub ^I32 sk-wc-context [] (return 1))
+(defn ^:pub ^I32 sk-wc-transform [] (return 2))
+(defn ^:pub ^I32 sk-wc-filter [] (return 4))
+(defn ^:pub ^I32 sk-wc-contain [] (return 8))
+(defn ^:pub ^I32 sk-wc-position [] (return 16))
+(defn ^:pub ^I32 sk-wc-z [] (return 32))
+
+(defn ^:pub ^I32 sk-will-value [^Blob t ^I32 from ^I32 to]
+  (comment "`will-change`'s list as bits, one per KIND of consequence a name")
+  (comment "has: a stacking context whatever the element (`opacity`, the clip")
+  (comment "and mask properties, `mix-blend-mode`, `isolation`); the transform")
+  (comment "properties; the filters; containment; `position`; `z-index`.")
+  (comment "`auto`, `scroll-position`, `contents` and a name with no stacking")
+  (comment "consequence (`height`, a custom ident) add nothing.")
+  (let [^:mut ^I32 at from ^:mut ^I32 bits 0]
+    (while (< at to)
+      (let [^:mut ^I32 end at ^:mut ^I32 hit -1 ^:mut ^I32 w 8]
+        (while (and (< end to) (!= (blob-u8 t end) 44)) (set end (+ end 1)))
+        (while (and (< w 28) (< hit 0))
+          (do (if (== (sk-is t at end w) 1) (set hit w)) (set w (+ w 1))))
+        (if (== hit 8) (set bits (bit-or bits (sk-wc-context))))
+        (if (and (>= hit 9) (<= hit 14)) (set bits (bit-or bits (sk-wc-transform))))
+        (if (or (== hit 15) (== hit 16)) (set bits (bit-or bits (sk-wc-filter))))
+        (if (and (>= hit 17) (<= hit 23)) (set bits (bit-or bits (sk-wc-context))))
+        (if (or (== hit 24) (== hit 25)) (set bits (bit-or bits (sk-wc-contain))))
+        (if (== hit 26) (set bits (bit-or bits (sk-wc-position))))
+        (if (== hit 27) (set bits (bit-or bits (sk-wc-z))))
+        (set at (+ end 1))))
+    (return bits)))
+
+(defn ^:pub ^I32 sk-will [^Blob t ^Cells rows ^I32 el]
+  (if (< el 0) (return 0))
+  (if (< (ut-at rows el (us-will-change)) 0) (return 0))
+  (return (sk-will-value t (ut-from t rows el (us-will-change)) (ut-to t rows el (us-will-change)))))
+
+;; --------------------------------------------------- the triggers per box
+
+(defn ^:pub ^I32 sk-any [^Blob t ^Cells rows]
+  (comment "Whether any element can fire a trigger this module reads. Asked")
+  (comment "once a pass, so a document that names none of these properties")
+  (comment "walks no box and reads no row.")
+  (if (!= (ut-sparse-count rows (us-container-type)) 0) (return 1))
+  (if (== (ut-sparse-any rows (us-contain)) 1) (return 1))
+  (if (== (ut-sparse-any rows (us-will-change)) 1) (return 1))
+  (if (== (ut-sparse-any rows (us-perspective)) 1) (return 1))
+  (if (== (ut-sparse-any rows (us-transform-style)) 1) (return 1))
+  (return 0))
+
+(defn ^I32 sk-not-none [^Blob t ^Cells rows ^I32 el ^I32 slot]
+  (if (< (ut-at rows el slot) 0) (return 0))
+  (let [^I32 from (ut-from t rows el slot) ^I32 to (ut-to t rows el slot)]
+    (if (>= from to) (return 0))
+    (if (== (sk-is t from to 0) 1) (return 0)))
+  (return 1))
+
+(defn ^I32 sk-root [^Cells nodes ^I32 el]
+  (let [^I32 parent (node-at nodes el (nf-parent))]
+    (if (and (>= parent 0) (== (node-at nodes parent (nf-kind)) (nk-document))) (return 1)))
+  (return 0))
+
+(defn ^I32 sk-3d [^Cells boxes ^Cells nodes ^Blob t ^Cells rows ^I32 b]
+  (comment "css-transforms-2: `perspective` other than `none`, or")
+  (comment "`transform-style: preserve-3d`, on a transformable element.")
+  (let [^I32 el (ht-transformable boxes nodes b)]
+    (if (< el 0) (return 0))
+    (if (== (sk-not-none t rows el (us-perspective)) 1) (return 1))
+    (if (>= (ut-at rows el (us-transform-style)) 0)
+      (if (== (sk-is t (ut-from t rows el (us-transform-style)) (ut-to t rows el (us-transform-style)) 28) 1)
+        (return 1))))
+  (return 0))
+
+(defn ^:pub ^I32 sk-context [^Cells boxes ^Cells nodes ^Blob t ^Cells rows ^I32 b ^I32 z-applies]
+  (comment "`nome.paint`'s trigger bits for box `b` from this module's")
+  (comment "triggers, nought for none: containment, the transform bit for")
+  (comment "`perspective` and `preserve-3d`, and `will-change`. `z-applies` is whether")
+  (comment "`z-index` applies to the box (positioned, or a flex or grid")
+  (comment "item), the one fact `will-change: z-index` needs from the caller.")
+  (let [^I32 el (ht-element boxes b) ^:mut ^I32 bits 0]
+    (if (< el 0) (return 0))
+    (if (!= (node-at nodes el (nf-kind)) (nk-element)) (return 0))
+    (if (!= (bit-and (sk-box-contain boxes t rows b) 20) 0) (set bits (bit-or bits (pa-tr-contain))))
+    (if (== (sk-3d boxes nodes t rows b) 1) (set bits (bit-or bits (pa-tr-transform))))
+    (let [^I32 will (sk-will t rows el) ^:mut ^I32 fires 0]
+      (if (!= (bit-and will (+ (sk-wc-context) (+ (sk-wc-filter) (sk-wc-position)))) 0) (set fires 1))
+      (if (!= (bit-and will (sk-wc-transform)) 0)
+        (if (>= (ht-transformable boxes nodes b) 0) (set fires 1)))
+      (if (!= (bit-and will (sk-wc-contain)) 0)
+        (if (== (sk-applies (bx-at boxes b (bf-outer)) (bx-at boxes b (bf-inner))) 1)
+          (if (== (sk-ruby-internal t rows el) 0) (set fires 1))))
+      (if (!= (bit-and will (sk-wc-z)) 0)
+        (if (== z-applies 1) (set fires 1)))
+      (if (== fires 1) (set bits (bit-or bits (pa-tr-will-change)))))
+    (return bits)))
+
+(defn ^:pub ^I32 sk-contains-fixed [^Cells boxes ^Cells nodes ^Blob t ^Cells rows ^I32 b]
+  (comment "Whether box `b` is the containing block of its FIXED (and so")
+  (comment "also its absolute) descendants by one of this module's triggers:")
+  (comment "layout or paint containment, `perspective` or `preserve-3d`, or")
+  (comment "`will-change` naming a property")
+  (comment "that would do one of those or what `transform` and `filter` do.")
+  (let [^I32 el (ht-element boxes b)]
+    (if (< el 0) (return 0))
+    (if (!= (node-at nodes el (nf-kind)) (nk-element)) (return 0))
+    (if (!= (bit-and (sk-box-contain boxes t rows b) 20) 0) (return 1))
+    (if (== (sk-3d boxes nodes t rows b) 1) (return 1))
+    (let [^I32 will (sk-will t rows el)]
+      (if (== will 0) (return 0))
+      (if (!= (bit-and will (sk-wc-transform)) 0)
+        (if (>= (ht-transformable boxes nodes b) 0) (return 1)))
+      (if (!= (bit-and will (sk-wc-filter)) 0)
+        (if (== (sk-root nodes el) 0) (return 1)))
+      (if (!= (bit-and will (sk-wc-contain)) 0)
+        (if (== (sk-applies (bx-at boxes b (bf-outer)) (bx-at boxes b (bf-inner))) 1)
+          (if (== (sk-ruby-internal t rows el) 0) (return 1))))))
+  (return 0))
+
+(defn ^:pub ^I32 sk-contains-absolute [^Cells boxes ^Cells nodes ^Blob t ^Cells rows ^I32 b]
+  (comment "And of its ABSOLUTE descendants: everything above, and")
+  (comment "`will-change: position`, because `position: relative` would be.")
+  (if (== (sk-contains-fixed boxes nodes t rows b) 1) (return 1))
+  (let [^I32 el (ht-element boxes b)]
+    (if (< el 0) (return 0))
+    (if (!= (node-at nodes el (nf-kind)) (nk-element)) (return 0))
+    (if (!= (bit-and (sk-will t rows el) (sk-wc-position)) 0) (return 1)))
+  (return 0))
+
+(defn ^:pub ^I32 sk-paint-clips [^Cells boxes ^Cells nodes ^Blob t ^Cells rows ^I32 b]
+  (comment "Whether box `b` is a paint containment box, whose visible")
+  (comment "overflow is clipped as `clip` (css-contain-2 3.4).")
+  (let [^I32 el (ht-element boxes b)]
+    (if (< el 0) (return 0))
+    (if (!= (node-at nodes el (nf-kind)) (nk-element)) (return 0)))
+  (if (!= (bit-and (sk-box-contain boxes t rows b) (sk-paint)) 0) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 sk-independent [^Blob t ^Cells rows ^I32 el]
+  (comment "Whether `el` asks for layout or paint containment, either of")
+  (comment "which establishes an independent formatting context: the caller")
+  (comment "knows the display and makes a block container a flow root.")
+  (if (!= (bit-and (sk-contain t rows el) 20) 0) (return 1))
+  (return 0))

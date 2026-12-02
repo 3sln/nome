@@ -19379,6 +19379,141 @@ func main() {
     }
 
 
+    // D1436: P5.1's later stacking-context triggers, now each read from its
+    // vendored sentence (test/paint/): css-contain-2 3.2/3.4 and css-contain-3
+    // (layout and paint containment, size containers), css-will-change-1,
+    // css-transforms-2 (perspective, preserve-3d), filter-effects-2
+    // (backdrop-filter), css-position-3 2.2 (fixed and sticky), css-flexbox-1 9
+    // and css-grid-2 9 (an item's z-index). The cells are nome.paint's
+    // `positioned z-auto z`; the pixels are PNG output at 96 dpi, which reads
+    // the same display list the PDF and SVG backends do.
+    {
+      eng:=nomeapi.New(nomeapi.NewConfig())
+      cells:=func(body string)string{
+        d:=eng.Expand(`<html lang=en><style>body{margin:0}</style>`+body);pb:=port.NewCells();d.PaintBoxes(eng,pb);box:=int32(-1)
+        for b:=int32(0);b<d.BoxCount(eng);b++{if d.BoxAt(eng,b,boxtree.BfEl())==byID(d,"s"){box=b;break}}
+        if box<0{return "no box"};return fmt.Sprint(port.CellsAt(pb,box*6+2),port.CellsAt(pb,box*6+3),port.CellsAt(pb,box*6+4))
+      }
+      for _,r:=range []struct{body,want string}{
+        {`<div id=s style="contain:paint"></div>`,"1 0 0"},
+        {`<div id=s style="contain:layout"></div>`,"1 0 0"},
+        {`<div id=s style="contain:strict"></div>`,"1 0 0"},
+        {`<div id=s style="contain:content"></div>`,"1 0 0"},
+        {`<div id=s style="contain:size style"></div>`,"0 1 0"},
+        {`<div id=s style="contain:inline-size"></div>`,"0 1 0"},
+        {`<div id=s style="contain:none"></div>`,"0 1 0"},
+        {`<div id=s style="contain:paint;position:relative;z-index:4"></div>`,"1 0 4"},
+        {`<div id=s style="contain:paint;z-index:4"></div>`,"1 0 0"},
+        {`<span id=s style="contain:paint">a</span>`,"0 1 0"},
+        {`<span id=s style="contain:layout;display:inline-block">a</span>`,"1 0 0"},
+        {`<table><tr id=s style="contain:paint"><td>a</td></tr></table>`,"0 1 0"},
+        {`<ruby>a<rtc id=s style="contain:paint">b</rtc></ruby>`,"0 1 0"},
+        {`<ruby>a<rt id=s style="will-change:contain">b</rt></ruby>`,"0 1 0"},
+        {`<div id=s style="container-type:inline-size"></div>`,"1 0 0"},
+        {`<div id=s style="container-type:size"></div>`,"1 0 0"},
+        {`<div id=s style="container-type:normal"></div>`,"0 1 0"},
+        {`<div id=s style="will-change:opacity"></div>`,"1 0 0"},
+        {`<div id=s style="will-change:height, transform"></div>`,"1 0 0"},
+        {`<span id=s style="will-change:transform">a</span>`,"0 1 0"},
+        {`<span id=s style="will-change:opacity">a</span>`,"1 0 0"},
+        {`<div id=s style="will-change:height"></div>`,"0 1 0"},
+        {`<div id=s style="will-change:auto"></div>`,"0 1 0"},
+        {`<div id=s style="will-change:scroll-position, contents"></div>`,"0 1 0"},
+        {`<div id=s style="will-change:position"></div>`,"1 0 0"},
+        {`<div id=s style="will-change:z-index"></div>`,"0 1 0"},
+        {`<div id=s style="will-change:z-index;position:relative"></div>`,"1 0 0"},
+        {`<div style="display:flex"><div id=s style="will-change:z-index"></div></div>`,"1 0 0"},
+        {`<div id=s style="will-change:mix-blend-mode"></div>`,"1 0 0"},
+        {`<div id=s style="will-change:contain"></div>`,"1 0 0"},
+        {`<span id=s style="will-change:contain">a</span>`,"0 1 0"},
+        {`<div id=s style="perspective:100px"></div>`,"1 0 0"},
+        {`<div id=s style="perspective:none"></div>`,"0 1 0"},
+        {`<div id=s style="transform-style:preserve-3d"></div>`,"1 0 0"},
+        {`<div id=s style="transform-style:flat"></div>`,"0 1 0"},
+        {`<span id=s style="perspective:100px">a</span>`,"0 1 0"},
+        {`<div id=s style="backdrop-filter:blur(2px)"></div>`,"1 0 0"},
+        {`<div id=s style="backdrop-filter:none"></div>`,"0 1 0"},
+        {`<div id=s style="mix-blend-mode:multiply"></div>`,"1 0 0"},
+        {`<div id=s style="position:fixed"></div>`,"1 0 0"},
+        {`<div id=s style="position:fixed;z-index:-2"></div>`,"1 0 -2"},
+        {`<div id=s style="position:absolute"></div>`,"1 1 0"},
+        {`<div style="display:flex"><div id=s style="z-index:2"></div></div>`,"1 0 2"},
+        {`<div style="display:grid"><div id=s style="z-index:-1"></div></div>`,"1 0 -1"},
+        {`<div style="display:flex"><div id=s></div></div>`,"0 1 0"},
+        {`<div id=s style="z-index:3"></div>`,"0 1 0"},
+        {`<div id=s style="z-index:3;opacity:.5"></div>`,"1 0 0"},
+      }{check("D1436 stacking: "+r.body,cells(r.body),r.want)}
+
+      png96:=func(body string,points ...[2]int)string{
+        page:=`<html lang=en><style>@page{size:300px 300px;margin:0}body{margin:0}</style>`+body
+        out:=nomeapi.New(nomeapi.NewConfig().Setting("output-format","png")).Render(page,nomeapi.Medium{Inline:300*64,FirstRoom:300*64,NextRoom:300*64})
+        img,err:=png.Decode(bytes.NewReader(out));if err!=nil{return "no png"}
+        got:=[]string{}
+        for _,p:=range points{r,g,b,a:=img.At(p[0],p[1]).RGBA();w:=255-a>>8;got=append(got,fmt.Sprint(r>>8+w," ",g>>8+w," ",b>>8+w))}
+        return strings.Join(got,"|")
+      }
+      at:=func(x,y int)[2]int{return [2]int{x,y}}
+      // A z-index:-1 child paints over its parent's background only when the
+      // parent is a stacking context (Appendix E steps 2 and 3).
+      under:=func(css string)string{return png96(`<div style="width:100px;height:100px;background:#ff0000;`+css+`"><div style="position:absolute;top:0;left:0;width:100px;height:100px;z-index:-1;background:#00ff00"></div></div>`,at(50,50))}
+      for _,r:=range []struct{css,want string}{
+        {"contain:paint","0 255 0"},{"contain:layout","0 255 0"},{"contain:strict","0 255 0"},{"container-type:inline-size","0 255 0"},
+        {"will-change:opacity","0 255 0"},{"will-change:position","0 255 0"},{"perspective:500px","0 255 0"},{"position:fixed;top:0;left:0","0 255 0"},
+        {"contain:style","255 0 0"},{"will-change:height","255 0 0"},{"","255 0 0"},
+      }{check("D1436 stacking paints: z-index:-1 child of "+r.css,under(r.css),r.want)}
+      check("D1436 stacking paints: a flex item's z-index orders it without position",
+        png96(`<div style="display:flex"><div style="z-index:1;width:100px;height:100px;margin-right:-100px;background:#00ff00"></div><div style="width:100px;height:100px;background:#ff0000"></div></div>`,at(50,50)),"0 255 0")
+      check("D1436 stacking paints: a static block's z-index does not apply",
+        png96(`<div style="z-index:1;opacity:.99;height:100px;margin-bottom:-100px;background:#ff0000"></div><div style="position:relative;height:100px;background:#00ff00"></div>`,at(50,50)),"0 255 0")
+
+      // Containing blocks: the fixed and absolute boxes land in the padding
+      // box of a containment box at (100,100), 100px square, or the page.
+      cb:=func(css,pos string)string{return png96(`<div style="margin:100px 0 0 100px;width:100px;height:100px;`+css+`"><div style="position:`+pos+`;top:0;left:0;width:50px;height:50px;background:#00ff00"></div></div>`,at(110,110),at(10,10))}
+      for _,r:=range []struct{css,pos,want string}{
+        {"contain:paint","fixed","0 255 0|255 255 255"},{"contain:layout","fixed","0 255 0|255 255 255"},{"contain:paint","absolute","0 255 0|255 255 255"},
+        {"container-type:inline-size","fixed","0 255 0|255 255 255"},{"will-change:transform","fixed","0 255 0|255 255 255"},{"will-change:filter","fixed","0 255 0|255 255 255"},
+        {"will-change:contain","fixed","0 255 0|255 255 255"},{"perspective:500px","fixed","0 255 0|255 255 255"},{"transform-style:preserve-3d","fixed","0 255 0|255 255 255"},
+        {"backdrop-filter:blur(1px)","fixed","0 255 0|255 255 255"},
+        {"will-change:position","absolute","0 255 0|255 255 255"},{"will-change:position","fixed","255 255 255|0 255 0"},
+        {"will-change:opacity","fixed","255 255 255|0 255 0"},{"contain:style","fixed","255 255 255|0 255 0"},{"contain:size","absolute","255 255 255|0 255 0"},
+      }{check("D1436 containing block: "+r.pos+" in "+r.css,cb(r.css,r.pos),r.want)}
+      check("D1436 containing block: a non-atomic inline's contain:paint is ignored",
+        png96(`<div style="margin:100px 0 0 100px"><span style="contain:paint">a<span style="position:fixed;top:0;left:0;width:50px;height:50px;background:#00ff00;display:block"></span></span></div>`,at(10,10)),"0 255 0")
+
+      // css-contain-2 3.4: overflow is clipped at the padding box, as clip.
+      clipped:=func(css string)string{return png96(`<div style="margin:50px;width:50px;height:50px;padding:10px;border:10px solid #0000ff;`+css+`"><div style="width:150px;height:150px;background:#ff0000"></div></div>`,at(100,100),at(135,100),at(200,80),at(80,200))}
+      check("D1436 paint containment: clipped to the padding box",clipped("contain:paint"),"255 0 0|0 0 255|255 255 255|255 255 255")
+      check("D1436 paint containment: content alone does",clipped("contain:content"),"255 0 0|0 0 255|255 255 255|255 255 255")
+      check("D1436 paint containment: layout does not clip",clipped("contain:layout"),"255 0 0|255 0 0|255 0 0|255 0 0")
+      check("D1436 paint containment: an explicit overflow-x keeps its own value, the visible axis clips",
+        png96(`<div style="width:50px;height:50px;contain:paint;overflow-x:visible"><div style="width:150px;height:150px;background:#ff0000"></div></div>`,at(100,25),at(25,100)),"255 255 255|255 255 255")
+      check("D1436 paint containment: a fixed descendant is clipped too",
+        png96(`<div style="margin:100px;width:50px;height:50px;contain:paint"><div style="position:fixed;top:0;left:0;width:100px;height:100px;background:#ff0000"></div></div>`,at(120,120),at(170,170)),"255 0 0|255 255 255")
+      check("D1436 paint containment: on the root it clips at the root's padding box",
+        png96(`<style>html{contain:paint;height:100px}</style><div style="height:200px;background:#ff0000"></div>`,at(50,50),at(50,150)),"255 0 0|255 255 255")
+      svgOut:=string(nomeapi.New(nomeapi.NewConfig().Setting("output-format","svg")).Render(`<html lang=en><style>@page{size:300px 300px;margin:0}body{margin:0}</style><div style="width:50px;height:50px;contain:paint"><div style="width:150px;height:150px;background:#ff0000"></div></div>`,nomeapi.Medium{Inline:300*64,FirstRoom:300*64,NextRoom:300*64}))
+      check("D1436 paint containment: SVG output clips",fmt.Sprint(strings.Contains(svgOut,"clip-path")||strings.Contains(svgOut,"clipPath")),"true")
+
+      // Independent formatting context: a child's margin stays inside and a
+      // float is contained.
+      ifc:=func(css string)string{return png96(`<div style="background:#0000ff;`+css+`"><div style="margin-top:50px;height:50px"></div></div>`,at(25,25))}
+      check("D1436 formatting context: paint containment keeps a child's margin",ifc("contain:paint"),"0 0 255")
+      check("D1436 formatting context: layout containment keeps a child's margin",ifc("contain:layout"),"0 0 255")
+      check("D1436 formatting context: a size container keeps a child's margin",ifc("container-type:inline-size"),"0 0 255")
+      check("D1436 formatting context: style containment does not",ifc("contain:style"),"255 255 255")
+      check("D1436 formatting context: a float is contained",
+        png96(`<div style="contain:layout;background:#0000ff"><div style="float:left;width:50px;height:50px"></div></div>`,at(25,25)),"0 0 255")
+
+      // compositing-1 3.2: a blend mode isolates the group it creates; PDF
+      // draws it as a Form with /BM and the page stays the backdrop.
+      iso:=`<div style="background:#00ff00;width:50px;height:50px"><div style="contain:paint;width:50px;height:50px"><div style="mix-blend-mode:multiply;width:50px;height:50px;background:#ff0000"></div></div></div>`
+      pdf:=readable(eng.Render(`<html lang=en>`+iso,nomeapi.Medium{Inline:15360,FirstRoom:12800,NextRoom:12800}))
+      check("D1436 blend: a contain:paint context is the blend's isolated group in PDF",fmt.Sprint(bytes.Contains(pdf,[]byte("/BM /Multiply")),bytes.Count(pdf,[]byte("/I true"))>=1),"true true")
+      check("D1436 blend: multiply inside a contain:paint context blends with nothing outside it",png96(iso,at(25,25)),"255 0 0")
+      check("D1436 blend: without the context it blends with the green behind",
+        png96(`<div style="background:#00ff00;width:50px;height:50px"><div style="width:50px;height:50px"><div style="mix-blend-mode:multiply;width:50px;height:50px;background:#ff0000"></div></div></div>`,at(25,25)),"0 0 0")
+    }
+
     // D1174: Backgrounds3 6.1: border-box offsets/spread, padding-box inset,
     // first shadow on top. Lengths below are CSS pixels * 64 LayoutUnits.
     {

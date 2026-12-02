@@ -28,6 +28,7 @@ import (
 	"nome/paint"
 	"nome/port"
 	"nome/props"
+	"nome/stacking"
 	"nome/tags"
 	"nome/usedlen"
 	"nome/usedtext"
@@ -1116,13 +1117,42 @@ func PfPaintBoxes(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []by
 	port.CellsDrop(out, 0)
 	// B21 (D1403): `position` and `float` are read once a box, through
 	// `ut-word-memo`; `ut-floats` is the float word then eligibility.
+	//
+	// D1436: EVERY LATER TRIGGER IS ONE BIT of `nome.paint`'s set, and
+	// the set is applied once through `pa-as-*` -- `fixed` and `sticky`
+	// (css-position-3 2.2), the blend mode, and `nome.stacking`'s
+	// containment, `will-change`, `perspective` and `backdrop-filter`
+	// among them. `z-index` APPLIES ONLY TO A POSITIONED BOX OR A FLEX
+	// OR GRID ITEM (CSS 2.1 9.9.1, css-flexbox-1 9, css-grid-2 9), so
+	// a static box's declared value is dropped before the set is
+	// applied, and a flex or grid item's is kept and makes it
+	// positioned `exactly as if position were relative`.
 	var n int32 = boxtree.BxCount(boxes)
 	var transforms int32 = htmltransform.HtAny(t, rows)
 	var filters int32 = filtervalue.FvEnabled(rows)
 	var masks int32 = usedtext.UtAnyMask(t, rows)
+	var later int32 = stacking.SkAny(t, rows)
 	var auto int64 = int64(65536) * int64(65536)
 	var words *port.Cells = port.NewCells()
+	var parents *port.Cells = port.NewCells()
 	var b int32 = 0
+	for b < n {
+		port.CellsPush(parents, -1)
+		b += 1
+	}
+	b = 0
+	for b < n {
+		var k int32 = 0
+		for k < boxtree.BxAt(boxes, b, boxtree.BfCount()) {
+			var kid int32 = boxtree.BxKid(boxes, kids, b, k)
+			if (kid >= 0) && (kid < n) {
+				port.CellsSet(parents, kid, b)
+			}
+			k += 1
+		}
+		b += 1
+	}
+	b = 0
 	for b < n {
 		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
 		var position int32 = usedtext.UtWordMemo(t, rows, el, usedtext.UsPosition(), kwtable.KwtPositioned(), words)
@@ -1132,6 +1162,8 @@ func PfPaintBoxes(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []by
 		var zauto int32 = 1
 		var z int32 = 0
 		var floats int32 = 0
+		var item int32 = 0
+		var bits int32 = 0
 		if boxtree.BxAt(boxes, b, boxtree.BfOuter()) == display.OtInline() {
 			if (side < 0) || (usedtext.UtFloatEligible(t, rows, nodes, el) == 0) {
 				kind = paint.PaInline()
@@ -1159,22 +1191,52 @@ func PfPaintBoxes(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []by
 				zauto = 0
 				z = int32(zi)
 			}
-			if usedlen.UlAlpha(lens, nodes, el) < 255 {
-				var bits int32 = paint.PaTrOpacity()
-				posed = paint.PaAsPositioned(posed, bits)
-				z = paint.PaAsZ(z, zauto, bits)
-				zauto = paint.PaAsZAuto(zauto, bits)
+			var parent int32 = port.CellsAt(parents, b)
+			if parent >= 0 {
+				var pinner int32 = boxtree.BxAt(boxes, parent, boxtree.BfInner())
+				if (pinner == display.ItFlex()) || (pinner == display.ItGrid()) {
+					item = 1
+				}
 			}
-		}
-		if ((filters == 1) && (filtervalue.FvActive(t, rows, el) == 1)) || ((position == 3) || (((transforms == 1) && (htmltransform.HtActive(boxes, nodes, t, rows, b) == 1)) || (((usedtext.UtBlendMode(t, rows, el) > 0) || (usedtext.UtIsolation(t, rows, el) == 1)) || ((usedtext.UtClipActive(t, rows, el) == 1) || ((masks == 1) && (usedtext.UtMaskActive(t, rows, el) == 1)))))) {
 			if position < 0 {
-				z = 0
-				zauto = 1
+				if item == 0 {
+					zauto = 1
+					z = 0
+				} else if zauto == 0 {
+					posed = 1
+				}
 			}
-			posed = 1
-			z = paint.PaAsZ(z, zauto, paint.PaTrOpacity())
-			zauto = 0
+			if usedlen.UlAlpha(lens, nodes, el) < 255 {
+				bits = paint.PaTrOpacity()
+			}
 		}
+		if (filters == 1) && (filtervalue.FvActive(t, rows, el) == 1) {
+			bits |= paint.PaTrFilter()
+		}
+		if (position == 2) || (position == 3) {
+			bits |= paint.PaTrPosition()
+		}
+		if (transforms == 1) && (htmltransform.HtActive(boxes, nodes, t, rows, b) == 1) {
+			bits |= paint.PaTrTransform()
+		}
+		if usedtext.UtBlendMode(t, rows, el) > 0 {
+			bits |= paint.PaTrBlend()
+		}
+		if usedtext.UtIsolation(t, rows, el) == 1 {
+			bits |= paint.PaTrIsolation()
+		}
+		if usedtext.UtClipActive(t, rows, el) == 1 {
+			bits |= paint.PaTrClipPath()
+		}
+		if (masks == 1) && (usedtext.UtMaskActive(t, rows, el) == 1) {
+			bits |= paint.PaTrMask()
+		}
+		if later == 1 {
+			bits |= stacking.SkContext(boxes, nodes, t, rows, b, posed|item)
+		}
+		posed = paint.PaAsPositioned(posed, bits)
+		z = paint.PaAsZ(z, zauto, bits)
+		zauto = paint.PaAsZAuto(zauto, bits)
 		port.CellsPush(out, -1)
 		port.CellsPush(out, kind)
 		port.CellsPush(out, posed)

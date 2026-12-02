@@ -7,6 +7,7 @@ use crate::nome::filtervalue::*;
 use crate::nome::htmltransform::*;
 use crate::nome::positioned::*;
 use crate::nome::round::*;
+use crate::nome::stacking::*;
 
 pub(crate) fn tl_filter(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, r#box: i32) -> i32 {
     let el: i32 = bx_at(boxes, r#box, bf_el());
@@ -20,7 +21,8 @@ pub(crate) fn tl_filter(boxes: &mut crate::port::Cells, nodes: &mut crate::port:
     return fv_active(t, rows, el);
 }
 pub fn tl_position(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, mut fixed: &mut crate::port::Cells, mut abs: &mut crate::port::Cells, mut posn: &mut crate::port::Cells, mut rel: &mut crate::port::Cells) -> i32 {
-    if (ht_any(t, rows) == 0) && (fv_enabled(rows) == 0) {
+    let later: i32 = sk_any(t, rows);
+    if ((ht_any(t, rows) == 0) && (fv_enabled(rows) == 0)) && (later == 0) {
         return 0;
     }
     let parents: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -29,7 +31,7 @@ pub fn tl_position(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells
     let mut kept: i32 = 0;
     po_parents(boxes, kids, parents);
     while b < bx_count(boxes) {
-        if (ht_active(boxes, nodes, t, rows, b) == 1) || (tl_filter(boxes, nodes, t, rows, b) == 1) {
+        if ((ht_active(boxes, nodes, t, rows, b) == 1) || (tl_filter(boxes, nodes, t, rows, b) == 1)) || ((later == 1) && (sk_contains_absolute(boxes, nodes, t, rows, b) == 1)) {
             crate::port::cells_set(posn, b, 1);
         }
         b += 1;
@@ -39,7 +41,7 @@ pub fn tl_position(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells
         let mut cb: i32 = crate::port::cells_at(parents, r#box);
         let mut found: i32 = -1;
         while (cb >= 0) && (found < 0) {
-            if (ht_active(boxes, nodes, t, rows, cb) == 1) || (tl_filter(boxes, nodes, t, rows, cb) == 1) {
+            if ((ht_active(boxes, nodes, t, rows, cb) == 1) || (tl_filter(boxes, nodes, t, rows, cb) == 1)) || ((later == 1) && (sk_contains_fixed(boxes, nodes, t, rows, cb) == 1)) {
                 found = cb;
             } else {
                 cb = crate::port::cells_at(parents, cb);

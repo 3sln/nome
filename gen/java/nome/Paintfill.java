@@ -1029,13 +1029,42 @@ public final class Paintfill {
         nome.Port.cellsDrop(out, 0);
         // B21 (D1403): `position` and `float` are read once a box, through
         // `ut-word-memo`; `ut-floats` is the float word then eligibility.
+        // 
+        // D1436: EVERY LATER TRIGGER IS ONE BIT of `nome.paint`'s set, and
+        // the set is applied once through `pa-as-*` -- `fixed` and `sticky`
+        // (css-position-3 2.2), the blend mode, and `nome.stacking`'s
+        // containment, `will-change`, `perspective` and `backdrop-filter`
+        // among them. `z-index` APPLIES ONLY TO A POSITIONED BOX OR A FLEX
+        // OR GRID ITEM (CSS 2.1 9.9.1, css-flexbox-1 9, css-grid-2 9), so
+        // a static box's declared value is dropped before the set is
+        // applied, and a flex or grid item's is kept and makes it
+        // positioned `exactly as if position were relative`.
         int n = Boxtree.bxCount(boxes);
         int transforms = Htmltransform.htAny(t, rows);
         int filters = Filtervalue.fvEnabled(rows);
         int masks = Usedtext.utAnyMask(t, rows);
+        int later = Stacking.skAny(t, rows);
         long auto = ((long) 65536) * ((long) 65536);
         nome.Port.Cells words = nome.Port.newCells();
+        nome.Port.Cells parents = nome.Port.newCells();
         int b = 0;
+        while (b < n) {
+            nome.Port.cellsPush(parents, -1);
+            b += 1;
+        }
+        b = 0;
+        while (b < n) {
+            int k = 0;
+            while (k < Boxtree.bxAt(boxes, b, Boxtree.bfCount())) {
+                int kid = Boxtree.bxKid(boxes, kids, b, k);
+                if ((kid >= 0) && (kid < n)) {
+                    nome.Port.cellsSet(parents, kid, b);
+                }
+                k += 1;
+            }
+            b += 1;
+        }
+        b = 0;
         while (b < n) {
             int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
             int position = Usedtext.utWordMemo(t, rows, el, Usedtext.usPosition(), Kwtable.kwtPositioned(), words);
@@ -1045,6 +1074,8 @@ public final class Paintfill {
             int zauto = 1;
             int z = 0;
             int floats = 0;
+            int item = 0;
+            int bits = 0;
             if (Boxtree.bxAt(boxes, b, Boxtree.bfOuter()) == Display.otInline()) {
                 if ((side < 0) || (Usedtext.utFloatEligible(t, rows, nodes, el) == 0)) {
                     kind = Paint.paInline();
@@ -1072,22 +1103,52 @@ public final class Paintfill {
                     zauto = 0;
                     z = (int) zi;
                 }
-                if (Usedlen.ulAlpha(lens, nodes, el) < 255) {
-                    int bits = Paint.paTrOpacity();
-                    posed = Paint.paAsPositioned(posed, bits);
-                    z = Paint.paAsZ(z, zauto, bits);
-                    zauto = Paint.paAsZAuto(zauto, bits);
+                int parent = nome.Port.cellsAt(parents, b);
+                if (parent >= 0) {
+                    int pinner = Boxtree.bxAt(boxes, parent, Boxtree.bfInner());
+                    if ((pinner == Display.itFlex()) || (pinner == Display.itGrid())) {
+                        item = 1;
+                    }
                 }
-            }
-            if (((filters == 1) && (Filtervalue.fvActive(t, rows, el) == 1)) || ((position == 3) || (((transforms == 1) && (Htmltransform.htActive(boxes, nodes, t, rows, b) == 1)) || (((Usedtext.utBlendMode(t, rows, el) > 0) || (Usedtext.utIsolation(t, rows, el) == 1)) || ((Usedtext.utClipActive(t, rows, el) == 1) || ((masks == 1) && (Usedtext.utMaskActive(t, rows, el) == 1))))))) {
                 if (position < 0) {
-                    z = 0;
-                    zauto = 1;
+                    if (item == 0) {
+                        zauto = 1;
+                        z = 0;
+                    } else if (zauto == 0) {
+                        posed = 1;
+                    }
                 }
-                posed = 1;
-                z = Paint.paAsZ(z, zauto, Paint.paTrOpacity());
-                zauto = 0;
+                if (Usedlen.ulAlpha(lens, nodes, el) < 255) {
+                    bits = Paint.paTrOpacity();
+                }
             }
+            if ((filters == 1) && (Filtervalue.fvActive(t, rows, el) == 1)) {
+                bits |= Paint.paTrFilter();
+            }
+            if ((position == 2) || (position == 3)) {
+                bits |= Paint.paTrPosition();
+            }
+            if ((transforms == 1) && (Htmltransform.htActive(boxes, nodes, t, rows, b) == 1)) {
+                bits |= Paint.paTrTransform();
+            }
+            if (Usedtext.utBlendMode(t, rows, el) > 0) {
+                bits |= Paint.paTrBlend();
+            }
+            if (Usedtext.utIsolation(t, rows, el) == 1) {
+                bits |= Paint.paTrIsolation();
+            }
+            if (Usedtext.utClipActive(t, rows, el) == 1) {
+                bits |= Paint.paTrClipPath();
+            }
+            if ((masks == 1) && (Usedtext.utMaskActive(t, rows, el) == 1)) {
+                bits |= Paint.paTrMask();
+            }
+            if (later == 1) {
+                bits |= Stacking.skContext(boxes, nodes, t, rows, b, posed | item);
+            }
+            posed = Paint.paAsPositioned(posed, bits);
+            z = Paint.paAsZ(z, zauto, bits);
+            zauto = Paint.paAsZAuto(zauto, bits);
             nome.Port.cellsPush(out, -1);
             nome.Port.cellsPush(out, kind);
             nome.Port.cellsPush(out, posed);

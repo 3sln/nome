@@ -1,0 +1,10 @@
+M1 a non-atomic inline is a containment box: RED -- rc=1; D1436 stacking: <span id=s style="contain:paint">a</span> | D1436 stacking: <span id=s style="will-change:contain">a</span>
+M2 paint containment does not clip: RED -- rc=1; D1436 paint containment: clipped to the padding box | D1436 paint containment: content alone does | D1436 paint containment: an explicit overflow-x keeps its own value, the visible axis clips
+M3 nothing is a flex or grid item: RED -- rc=1; D1436 stacking: <div style="display:flex"><div id=s style="will-change:z-index"></div></div> | D1436 stacking: <div style="display:flex"><div id=s style="z-index:2"></div></div> | D1436 stacking: <div style="display:grid"><div id=s style="z-index:-1"></div></div>
+M4 will-change: z-index fires where z-index does not apply: RED -- rc=1; D1436 stacking: <div id=s style="will-change:z-index"></div>
+M5 will-change: position contains no absolute box: RED -- rc=1; D1436 containing block: absolute in will-change:position
+M6 containment makes no flow root: RED -- rc=1; D1436 formatting context: paint containment keeps a child's margin | D1436 formatting context: layout containment keeps a child's margin | D1436 formatting context: a size container keeps a child's margin
+M7 a static box keeps its z-index: RED -- rc=1; D1436 stacking: <div id=s style="contain:paint;z-index:4"></div> | D1436 stacking: <div id=s style="z-index:3"></div> | D1436 stacking: <div id=s style="z-index:3;opacity:.5"></div>
+M8 the later triggers never fire in layout: RED -- rc=1; D1436 containing block: fixed in contain:paint | D1436 containing block: fixed in contain:layout | D1436 containing block: fixed in container-type:inline-size
+M9 fixed is not a stacking context: RED -- rc=1; D1436 stacking: <div id=s style="position:fixed"></div> | D1436 stacking paints: z-index:-1 child of position:fixed;top:0;left:0
+M10 a size container is no layout containment box: RED -- rc=1; D1436 stacking: <div id=s style="container-type:inline-size"></div> | D1436 stacking paints: z-index:-1 child of container-type:inline-size | D1436 containing block: fixed in container-type:inline-size

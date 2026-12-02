@@ -9,6 +9,7 @@ use crate::nome::geom::*;
 use crate::nome::htmltransform::*;
 use crate::nome::kwtable::*;
 use crate::nome::round::*;
+use crate::nome::stacking::*;
 use crate::nome::tags::*;
 use crate::nome::usedtext::*;
 
@@ -108,8 +109,13 @@ pub(crate) fn ov_propagated(nodes: &mut crate::port::Cells, t: &[u8], rows: &mut
     }
     return 0;
 }
-pub(crate) fn ov_box_flags(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, r#box: i32) -> i32 {
+pub(crate) fn ov_box_flags(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, r#box: i32, later: i32) -> i32 {
+    // D1436: A PAINT CONTAINMENT BOX clips as if each `visible` axis
+    // were `clip` (css-contain-2 3.4), and it does so on the root too,
+    // whose own `overflow` went to the viewport. `later` is
+    // `sk-any`'s answer, asked once.
     let el: i32 = bx_at(boxes, r#box, bf_el());
+    let mut contained: i32 = 0;
     if el < 0 {
         return 0;
     }
@@ -119,10 +125,42 @@ pub(crate) fn ov_box_flags(boxes: &mut crate::port::Cells, nodes: &mut crate::po
     if (bx_at(boxes, r#box, bf_outer()) == ot_inline()) && (bx_at(boxes, r#box, bf_inner()) == it_flow()) {
         return 0;
     }
+    if later == 1 {
+        contained = sk_paint_clips(boxes, nodes, t, rows, r#box);
+    }
     if ov_propagated(nodes, t, rows, el) == 1 {
+        if contained == 1 {
+            return 3;
+        } else {
+            return 0;
+        }
+    }
+    let mut x: i32 = ov_axis(t, rows, el, us_overflow_x());
+    let mut y: i32 = ov_axis(t, rows, el, us_overflow_y());
+    if contained == 1 {
+        if x == 0 {
+            x = 1;
+        }
+        if y == 0 {
+            y = 1;
+        }
+    }
+    return ov_flags(x, y);
+}
+pub(crate) fn ov_contains(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, r#box: i32, later: i32, fixed: i32) -> i32 {
+    // Whether `box` is the containing block the clip chain of a fixed
+    // (`fixed` 1) or absolute descendant stops at, other than by
+    // `position`: a transform, and `nome.stacking`'s triggers.
+    if ht_active(boxes, nodes, t, rows, r#box) == 1 {
+        return 1;
+    }
+    if later == 0 {
         return 0;
     }
-    return ov_flags(ov_axis(t, rows, el, us_overflow_x()), ov_axis(t, rows, el, us_overflow_y()));
+    if fixed == 1 {
+        return sk_contains_fixed(boxes, nodes, t, rows, r#box);
+    }
+    return sk_contains_absolute(boxes, nodes, t, rows, r#box);
 }
 pub fn ov_clip_flags(flags: i32) -> i32 {
     // The overflow clip's axes (bits 1 and 2) of a box's flags cell.
@@ -159,11 +197,12 @@ pub fn ov_build(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, n
     let mut b: i32 = 0;
     let mut enabled: i32 = 0;
     let mut clamps: i32 = 0;
+    let later: i32 = sk_any(t, rows);
     if ut_sparse_count(rows, us_continue()) != 0 {
         clamps = 1;
     }
     while b < n {
-        if (ov_box_flags(boxes, nodes, t, rows, b) > 0) || (((transforms == 1) || (clips == 1)) || (masks == 1)) {
+        if (ov_box_flags(boxes, nodes, t, rows, b, later) > 0) || (((transforms == 1) || (clips == 1)) || (masks == 1)) {
             enabled = 1;
         }
         if clamps == 1 {
@@ -184,7 +223,7 @@ pub fn ov_build(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, n
     b = 0;
     while b < n {
         let el: i32 = bx_at(boxes, b, bf_el());
-        let mut flags: i32 = ov_box_flags(boxes, nodes, t, rows, b);
+        let mut flags: i32 = ov_box_flags(boxes, nodes, t, rows, b, later);
         let mut pos: i32 = -1;
         if clamps == 1 {
             flags += ov_clamp_bits(boxes, nodes, t, rows, b);
@@ -218,7 +257,7 @@ pub fn ov_build(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, n
         let mut depth: i32 = 0;
         if pos == 2 {
             while (parent >= 0) && (depth < n) {
-                if ht_active(boxes, nodes, t, rows, parent) == 1 {
+                if ov_contains(boxes, nodes, t, rows, parent, later, 1) == 1 {
                     depth = n;
                 } else {
                     parent = crate::port::cells_at(images, (start + 2) + (parent * 5));
@@ -229,7 +268,7 @@ pub fn ov_build(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, n
         }
         if pos == 1 {
             while (parent >= 0) && (depth < n) {
-                if (crate::port::cells_at(images, (start + 4) + (parent * 5)) >= 0) || (ht_active(boxes, nodes, t, rows, parent) == 1) {
+                if (crate::port::cells_at(images, (start + 4) + (parent * 5)) >= 0) || (ov_contains(boxes, nodes, t, rows, parent, later, 0) == 1) {
                     depth = n;
                 } else {
                     parent = crate::port::cells_at(images, (start + 2) + (parent * 5));

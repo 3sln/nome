@@ -11,6 +11,7 @@ import (
 	"nome/port"
 	"nome/positioned"
 	"nome/round"
+	"nome/stacking"
 )
 
 func tlFilter(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, box int32) int32 {
@@ -28,7 +29,8 @@ func tlFilter(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, 
 func TlPosition(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, fixed *port.Cells, abs *port.Cells, posn *port.Cells, rel *port.Cells) int32 {
 	posnV := posn.V
 	relV := rel.V
-	if (htmltransform.HtAny(t, rows) == 0) && (filtervalue.FvEnabled(rows) == 0) {
+	var later int32 = stacking.SkAny(t, rows)
+	if ((htmltransform.HtAny(t, rows) == 0) && (filtervalue.FvEnabled(rows) == 0)) && (later == 0) {
 		return 0
 	}
 	var parents *port.Cells = port.NewCells()
@@ -37,7 +39,7 @@ func TlPosition(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte
 	var kept int32 = 0
 	positioned.PoParents(boxes, kids, parents)
 	for b < boxtree.BxCount(boxes) {
-		if (htmltransform.HtActive(boxes, nodes, t, rows, b) == 1) || (tlFilter(boxes, nodes, t, rows, b) == 1) {
+		if ((htmltransform.HtActive(boxes, nodes, t, rows, b) == 1) || (tlFilter(boxes, nodes, t, rows, b) == 1)) || ((later == 1) && (stacking.SkContainsAbsolute(boxes, nodes, t, rows, b) == 1)) {
 			posnV[b] = 1
 		}
 		b += 1
@@ -47,7 +49,7 @@ func TlPosition(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte
 		var cb int32 = port.CellsAt(parents, box)
 		var found int32 = -1
 		for (cb >= 0) && (found < 0) {
-			if (htmltransform.HtActive(boxes, nodes, t, rows, cb) == 1) || (tlFilter(boxes, nodes, t, rows, cb) == 1) {
+			if ((htmltransform.HtActive(boxes, nodes, t, rows, cb) == 1) || (tlFilter(boxes, nodes, t, rows, cb) == 1)) || ((later == 1) && (stacking.SkContainsFixed(boxes, nodes, t, rows, cb) == 1)) {
 				found = cb
 			} else {
 				cb = port.CellsAt(parents, cb)

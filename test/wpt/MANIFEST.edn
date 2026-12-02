@@ -17,7 +17,9 @@
   "css-gcpm"
   "css-writing-modes"
   "mathml"
-  "css-overflow"],
+  "css-overflow"
+  "css-contain"
+  "css-will-change"],
  :suite-skips
  {:css-gcpm
   "All 20 upstream HTML files are manual tests without rel=match at this pin; excluded by reftests-only policy. Local GCPM coverage is in test/reftests."},
@@ -570,6 +572,373 @@
    :expect "pass"}
   {:test "css/css-overflow/line-clamp/webkit-line-clamp-024.html",
    :suite "css-overflow",
+   :expect "pass"}
+  {:test "css/css-contain/contain-content-001.html",
+   :suite "css-contain",
+   :expect "fail",
+   :reason
+   "formatting context beside a float (D1436): the contained block is now an independent formatting context, but nome does not narrow a formatting-context root beside a float (CSS 2.1 9.5); display: flow-root and overflow: hidden fail the same way. It is also a stacking context now, so it paints over the float, which is correct."}
+  {:test "css/css-contain/contain-content-002.html",
+   :suite "css-contain",
+   :expect "fail",
+   :reason
+   "formatting context beside a float (D1436): the contained block is now an independent formatting context, but nome does not narrow a formatting-context root beside a float (CSS 2.1 9.5); display: flow-root and overflow: hidden fail the same way. It is also a stacking context now, so it paints over the float, which is correct."}
+  {:test "css/css-contain/contain-content-004.html",
+   :suite "css-contain",
+   :expect "pass"}
+  {:test "css/css-contain/contain-content-011.html",
+   :suite "css-contain",
+   :expect "fail",
+   :reason
+   "rasterizer seam (D1436): the stacking order matches; one pixel row where the following line's glyph boxes start differs, because the test's z-index box covers that sub-pixel overlap and the reference's in-flow box does not (96 pixels, one row)."}
+  {:test "css/css-contain/contain-layout-containing-block-absolute-001.html",
+   :suite "css-contain",
+   :expect "pass"}
+  {:test "css/css-contain/contain-layout-containing-block-fixed-001.html",
+   :suite "css-contain",
+   :expect "pass"}
+  {:test "css/css-contain/contain-layout-formatting-context-float-001.html",
+   :suite "css-contain",
+   :expect "pass"}
+  {:test "css/css-contain/contain-layout-formatting-context-margin-001.html",
+   :suite "css-contain",
+   :expect "pass"}
+  {:test "css/css-contain/contain-layout-ignored-cases-ib-split-001.html",
+   :suite "css-contain",
+   :expect "pass"}
+  {:test "css/css-contain/contain-layout-ignored-cases-no-principal-box-001.html",
+   :suite "css-contain",
+   :expect "pass"}
+  {:test "css/css-contain/contain-layout-ignored-cases-no-principal-box-002.html",
+   :suite "css-contain",
+   :expect "pass"}
+  {:test "css/css-contain/contain-layout-ignored-cases-no-principal-box-003.html",
+   :suite "css-contain",
+   :expect "pass"}
+  {:test "css/css-contain/contain-layout-independent-formatting-context-001.html",
+   :suite "css-contain",
+   :expect "pass"}
+  {:test "css/css-contain/contain-layout-independent-formatting-context-002.html",
+   :suite "css-contain",
+   :expect "pass"}
+  {:test "css/css-contain/contain-layout-independent-formatting-context-003.html",
+   :suite "css-contain",
+   :expect "pass"}
+  {:test "css/css-contain/contain-layout-stacking-context-001.html",
+   :suite "css-contain",
+   :expect "fail",
+   :reason
+   "rasterizer seam (D1436): the stacking order matches; one pixel row where the following line's glyph boxes start differs, because the test's z-index box covers that sub-pixel overlap and the reference's in-flow box does not (84 pixels, one row)."}
+  {:test "css/css-contain/contain-paint-001.html",
+   :suite "css-contain",
+   :expect "pass"}
+  {:test "css/css-contain/contain-paint-002.html",
+   :suite "css-contain",
+   :expect "fail",
+   :reason
+   "absolutely positioned generated content inside an inline (D1436): the ::after's static position and the paragraph's lines differ from the reference before and after D1436 (2,112 pixels both times); the test's containment assertion itself holds (the inline is not a containment box)."}
+  {:test "css/css-contain/contain-paint-004.html",
+   :suite "css-contain",
+   :expect "pass"}
+  {:test "css/css-contain/contain-paint-005.html",
+   :suite "css-contain",
+   :expect "fail",
+   :reason
+   "absolutely positioned generated content inside an inline (D1436): the ::after's static position and the paragraph's lines differ from the reference before and after D1436 (2,112 pixels both times); the test's containment assertion itself holds (the inline is not a containment box)."}
+  {:test "css/css-contain/contain-paint-006.html",
+   :suite "css-contain",
+   :expect "fail",
+   :reason
+   "absolutely positioned generated content inside an inline (D1436): the ::after's static position and the paragraph's lines differ from the reference before and after D1436 (2,112 pixels both times); the test's containment assertion itself holds (the inline is not a containment box)."}
+  {:test "css/css-contain/contain-paint-007.html",
+   :suite "css-contain",
+   :expect "pass"}
+  {:test "css/css-contain/contain-paint-008.html",
+   :suite "css-contain",
+   :expect "fail",
+   :reason
+   "absolutely positioned generated content inside an inline (D1436): the ::after's static position and the paragraph's lines differ from the reference before and after D1436 (510 pixels both times); the test's containment assertion itself holds (the inline is not a containment box)."}
+  {:test "css/css-contain/contain-paint-014.html",
+   :suite "css-contain",
+   :expect "fail",
+   :reason
+   "rasterizer artefact (D1436): the pixels differ only on antialiased edges (1 pixels, maximum channel difference 255); geometry and order match."}
+  {:test "css/css-contain/contain-paint-015.html",
+   :suite "css-contain",
+   :expect "pass"}
+  {:test "css/css-contain/contain-paint-016.html",
+   :suite "css-contain",
+   :expect "pass"}
+  {:test "css/css-contain/contain-paint-017.html",
+   :suite "css-contain",
+   :expect "pass"}
+  {:test "css/css-contain/contain-paint-018.html",
+   :suite "css-contain",
+   :expect "pass"}
+  {:test "css/css-contain/contain-paint-019.html",
+   :suite "css-contain",
+   :expect "fail",
+   :reason
+   "rasterizer artefact (D1436): the pixels differ only on antialiased edges (1 pixels, maximum channel difference 255); geometry and order match."}
+  {:test "css/css-contain/contain-paint-020.html",
+   :suite "css-contain",
+   :expect "fail",
+   :reason
+   "rasterizer artefact (D1436): the pixels differ only on antialiased edges (64 pixels, maximum channel difference 204); geometry and order match."}
+  {:test "css/css-contain/contain-paint-021.html",
+   :suite "css-contain",
+   :expect "fail",
+   :reason
+   "ruby annotation edge (D1436): 32 pixels at the annotation box edge, maximum difference 104, identical before and after D1436; containment on the ruby text box is ignored as css-contain-2 3.4 says."}
+  {:test "css/css-contain/contain-paint-022.html",
+   :suite "css-contain",
+   :expect "fail",
+   :reason
+   "inline containing block (D1436): an inline box that contains positioned descendants (here an inline-block with contain: paint holding an absolute box) is not their containing block in nome -- the same document with position: relative on the inline fails the same way -- so the positioned box lands against the next block ancestor. Pre-existing; parked under P3 absolute positioning."}
+  {:test "css/css-contain/contain-paint-025.html",
+   :suite "css-contain",
+   :expect "fail",
+   :reason
+   "rasterizer artefact (D1436): the pixels differ only on antialiased edges (64 pixels, maximum channel difference 204); geometry and order match."}
+  {:test "css/css-contain/contain-paint-047.html",
+   :suite "css-contain",
+   :expect "fail",
+   :reason
+   "rasterizer artefact (D1436): the pixels differ only on antialiased edges (113 pixels, maximum channel difference 32); geometry and order match."}
+  {:test "css/css-contain/contain-paint-048.html",
+   :suite "css-contain",
+   :expect "pass"}
+  {:test "css/css-contain/contain-paint-clip-001.html",
+   :suite "css-contain",
+   :expect "fail",
+   :reason
+   "rasterizer artefact (D1436): the pixels differ only on antialiased edges (449 pixels, maximum channel difference 59); geometry and order match."}
+  {:test "css/css-contain/contain-paint-clip-002.html",
+   :suite "css-contain",
+   :expect "pass"}
+  {:test "css/css-contain/contain-paint-clip-003.html",
+   :suite "css-contain",
+   :expect "pass"}
+  {:test "css/css-contain/contain-paint-clip-004.html",
+   :suite "css-contain",
+   :expect "pass"}
+  {:test "css/css-contain/contain-paint-clip-005.html",
+   :suite "css-contain",
+   :expect "fail",
+   :reason
+   "list item text (D1436): the same list item with overflow-x: scroll instead of contain: paint differs from the reference div identically (7,318 pixels): its lines lay out differently, not the clip."}
+  {:test "css/css-contain/contain-paint-clip-006.html",
+   :suite "css-contain",
+   :expect "pass"}
+  {:test "css/css-contain/contain-paint-clip-015.html",
+   :suite "css-contain",
+   :expect "fail",
+   :reason
+   "rasterizer artefact (D1436): the pixels differ only on antialiased edges (256 pixels, maximum channel difference 97); geometry and order match."}
+  {:test "css/css-contain/contain-paint-clip-016.html",
+   :suite "css-contain",
+   :expect "fail",
+   :reason
+   "rasterizer artefact (D1436): the pixels differ only on antialiased edges (256 pixels, maximum channel difference 97); geometry and order match."}
+  {:test "css/css-contain/contain-paint-clip-017.html",
+   :suite "css-contain",
+   :expect "pass"}
+  {:test "css/css-contain/contain-paint-clip-018.html",
+   :suite "css-contain",
+   :expect "pass"}
+  {:test "css/css-contain/contain-paint-clip-019.html",
+   :suite "css-contain",
+   :expect "pass"}
+  {:test "css/css-contain/contain-paint-containing-block-absolute-001.html",
+   :suite "css-contain",
+   :expect "pass"}
+  {:test "css/css-contain/contain-paint-containing-block-fixed-001.html",
+   :suite "css-contain",
+   :expect "pass"}
+  {:test "css/css-contain/contain-paint-formatting-context-float-001.html",
+   :suite "css-contain",
+   :expect "pass"}
+  {:test "css/css-contain/contain-paint-formatting-context-margin-001.html",
+   :suite "css-contain",
+   :expect "pass"}
+  {:test "css/css-contain/contain-paint-ignored-cases-ib-split-001.html",
+   :suite "css-contain",
+   :expect "pass"}
+  {:test "css/css-contain/contain-paint-ignored-cases-internal-table-001a.html",
+   :suite "css-contain",
+   :expect "pass"}
+  {:test "css/css-contain/contain-paint-ignored-cases-internal-table-001b.html",
+   :suite "css-contain",
+   :expect "pass"}
+  {:test "css/css-contain/contain-paint-ignored-cases-no-principal-box-001.html",
+   :suite "css-contain",
+   :expect "pass"}
+  {:test "css/css-contain/contain-paint-ignored-cases-ruby-containing-block-001.html",
+   :suite "css-contain",
+   :expect "pass"}
+  {:test "css/css-contain/contain-paint-ignored-cases-ruby-stacking-and-clipping-001.html",
+   :suite "css-contain",
+   :expect "fail",
+   :reason
+   "ruby annotation placement (D1436): the annotation sits differently from the reference (230 pixels) before and after D1436; containment on the internal ruby box is ignored as css-contain-2 3.4 says."}
+  {:test "css/css-contain/contain-paint-independent-formatting-context-001.html",
+   :suite "css-contain",
+   :expect "pass"}
+  {:test "css/css-contain/contain-paint-independent-formatting-context-002.html",
+   :suite "css-contain",
+   :expect "fail",
+   :reason
+   "text placement (D1436): the result row's text differs from the reference by antialiasing along one line (4,226 pixels in rows 181-189), before and after D1436."}
+  {:test "css/css-contain/contain-paint-independent-formatting-context-003.html",
+   :suite "css-contain",
+   :expect "pass"}
+  {:test "css/css-contain/contain-paint-stacking-context-001a.html",
+   :suite "css-contain",
+   :expect "fail",
+   :reason
+   "rasterizer seam (D1436): the stacking order matches; one pixel row where the following line's glyph boxes start differs, because the test's z-index box covers that sub-pixel overlap and the reference's in-flow box does not (84 pixels, one row)."}
+  {:test "css/css-contain/contain-paint-stacking-context-001b.html",
+   :suite "css-contain",
+   :expect "fail",
+   :reason
+   "rasterizer seam (D1436): the stacking order matches; one pixel row where the following line's glyph boxes start differs, because the test's z-index box covers that sub-pixel overlap and the reference's in-flow box does not (84 pixels, one row)."}
+  {:test "css/css-will-change/will-change-abspos-cb-001.html",
+   :suite "css-will-change",
+   :expect "pass"}
+  {:test "css/css-will-change/will-change-abspos-cb-002.html",
+   :suite "css-will-change",
+   :expect "fail",
+   :reason
+   "rasterizer artefact (D1436): the pixels differ only on antialiased edges (4 pixels, maximum channel difference 34); geometry and order match."}
+  {:test "css/css-will-change/will-change-abspos-cb-003.html",
+   :suite "css-will-change",
+   :expect "fail",
+   :reason
+   "rasterizer artefact (D1436): the pixels differ only on antialiased edges (4 pixels, maximum channel difference 34); geometry and order match."}
+  {:test "css/css-will-change/will-change-fixedpos-cb-001.html",
+   :suite "css-will-change",
+   :expect "fail",
+   :reason
+   "rasterizer artefact (D1436): the pixels differ only on antialiased edges (4 pixels, maximum channel difference 34); geometry and order match."}
+  {:test "css/css-will-change/will-change-fixedpos-cb-002.html",
+   :suite "css-will-change",
+   :expect "fail",
+   :reason
+   "inline containing block (D1436): an inline box that contains positioned descendants (here a fixed box inside an inline with will-change: filter) is not their containing block in nome -- the same document with position: relative on the inline fails the same way -- so the positioned box lands against the next block ancestor. Pre-existing; parked under P3 absolute positioning."}
+  {:test "css/css-will-change/will-change-fixedpos-cb-004.html",
+   :suite "css-will-change",
+   :expect "fail",
+   :reason
+   "rasterizer artefact (D1436): the pixels differ only on antialiased edges (4 pixels, maximum channel difference 34); geometry and order match."}
+  {:test "css/css-will-change/will-change-fixedpos-cb-005.html",
+   :suite "css-will-change",
+   :expect "fail",
+   :reason
+   "inline containing block (D1436): an inline box that contains positioned descendants (here a fixed box inside an inline with will-change: backdrop-filter) is not their containing block in nome -- the same document with position: relative on the inline fails the same way -- so the positioned box lands against the next block ancestor. Pre-existing; parked under P3 absolute positioning."}
+  {:test "css/css-will-change/will-change-fixpos-cb-contain-1.html",
+   :suite "css-will-change",
+   :expect "pass"}
+  {:test "css/css-will-change/will-change-fixpos-cb-filter-1.html",
+   :suite "css-will-change",
+   :expect "pass"}
+  {:test "css/css-will-change/will-change-fixpos-cb-height-1.html",
+   :suite "css-will-change",
+   :expect "pass"}
+  {:test "css/css-will-change/will-change-fixpos-cb-offset-path-1.html",
+   :suite "css-will-change",
+   :expect "fail",
+   :reason
+   "offset-path is not implemented (D1436, parking lot): will-change: offset-path names nothing nome acts on."}
+  {:test "css/css-will-change/will-change-fixpos-cb-perspective-1.html",
+   :suite "css-will-change",
+   :expect "pass"}
+  {:test "css/css-will-change/will-change-fixpos-cb-position-1.html",
+   :suite "css-will-change",
+   :expect "pass"}
+  {:test "css/css-will-change/will-change-fixpos-cb-transform-1.html",
+   :suite "css-will-change",
+   :expect "pass"}
+  {:test "css/css-will-change/will-change-fixpos-cb-transform-style-1.html",
+   :suite "css-will-change",
+   :expect "pass"}
+  {:test "css/css-will-change/will-change-fixpos-cb-translate-1.html",
+   :suite "css-will-change",
+   :expect "pass"}
+  {:test "css/css-will-change/will-change-fixpos-cb-webkit-perspective-1.html",
+   :suite "css-will-change",
+   :expect "fail",
+   :reason
+   "-webkit-perspective is not an alias nome knows (D1436): will-change names the legacy property, which the property table does not carry."}
+  {:test "css/css-will-change/will-change-stacking-context-backdrop-filter-1.html",
+   :suite "css-will-change",
+   :expect "pass"}
+  {:test "css/css-will-change/will-change-stacking-context-clip-path-1.html",
+   :suite "css-will-change",
+   :expect "pass"}
+  {:test "css/css-will-change/will-change-stacking-context-filter-1.html",
+   :suite "css-will-change",
+   :expect "pass"}
+  {:test "css/css-will-change/will-change-stacking-context-height-1.html",
+   :suite "css-will-change",
+   :expect "pass"}
+  {:test "css/css-will-change/will-change-stacking-context-isolation-1.html",
+   :suite "css-will-change",
+   :expect "pass"}
+  {:test "css/css-will-change/will-change-stacking-context-mask-1.html",
+   :suite "css-will-change",
+   :expect "pass"}
+  {:test "css/css-will-change/will-change-stacking-context-mask-image-1.html",
+   :suite "css-will-change",
+   :expect "pass"}
+  {:test "css/css-will-change/will-change-stacking-context-mix-blend-mode-1.html",
+   :suite "css-will-change",
+   :expect "pass"}
+  {:test "css/css-will-change/will-change-stacking-context-offset-path-1.html",
+   :suite "css-will-change",
+   :expect "fail",
+   :reason
+   "offset-path is not implemented (D1436, parking lot): will-change: offset-path names nothing nome acts on."}
+  {:test "css/css-will-change/will-change-stacking-context-opacity-1.html",
+   :suite "css-will-change",
+   :expect "pass"}
+  {:test "css/css-will-change/will-change-stacking-context-opacity-2.html",
+   :suite "css-will-change",
+   :expect "fail",
+   :reason
+   "stacking context on an inline holding a block (D1436): the inline is a stacking context, but the absolutely positioned block inside it escapes to the root's context; opacity: 0.99 and isolation: isolate on the inline fail the same way. Pre-existing."}
+  {:test "css/css-will-change/will-change-stacking-context-perspective-1.html",
+   :suite "css-will-change",
+   :expect "pass"}
+  {:test "css/css-will-change/will-change-stacking-context-position-1.html",
+   :suite "css-will-change",
+   :expect "pass"}
+  {:test "css/css-will-change/will-change-stacking-context-transform-1.html",
+   :suite "css-will-change",
+   :expect "pass"}
+  {:test "css/css-will-change/will-change-stacking-context-transform-style-1.html",
+   :suite "css-will-change",
+   :expect "pass"}
+  {:test "css/css-will-change/will-change-stacking-context-translate-1.html",
+   :suite "css-will-change",
+   :expect "pass"}
+  {:test "css/css-will-change/will-change-stacking-context-view-transition-name-1.html",
+   :suite "css-will-change",
+   :expect "fail",
+   :reason
+   "view-transition-name is not implemented (D1436, parking lot); a printed document has no view transitions."}
+  {:test "css/css-will-change/will-change-stacking-context-z-index-1.html",
+   :suite "css-will-change",
+   :expect "pass"}
+  {:test "css/css-will-change/will-change-transform-image.html",
+   :suite "css-will-change",
+   :expect "fail",
+   :reason
+   "image placement (D1436): the transformed image's area differs from the reference by its edge (513 pixels) before and after D1436."}
+  {:test "css/css-will-change/will-change-transform-inline.html",
+   :suite "css-will-change",
+   :expect "pass"}
+  {:test "css/css-will-change/will-change-transform-zero-size-child-overflow-visible.html",
+   :suite "css-will-change",
    :expect "pass"}],
  :files
  {
@@ -1177,7 +1546,303 @@
   "css/css-lists/counter-001.html"
   "3d262a785a5376adf1794ed426ba90f0b6ff769f1b8588d26a58521a59164992",
   "css/css-flexbox/align-content-001.htm"
-  "1f963e97946979503fdb87ae6a9ec8ecdab37d2b993438dcf9ba928582a39a0c"},
+  "1f963e97946979503fdb87ae6a9ec8ecdab37d2b993438dcf9ba928582a39a0c",
+  "css/css-contain/contain-content-001.html"
+  "cc3204ed9b3cc0ea2c795924d6688e61f19295e7514e967fd9cae7ffd2057c8d",
+  "css/css-contain/contain-content-002.html"
+  "df2141ed2fac334f517ad985804b72d045c1dc8e9ac2fe4a0484ccea20a3b160",
+  "css/css-contain/contain-content-004.html"
+  "06d5d0c5139c1b102d8845ea3579b51caf6daa90481bf81bb2456f56fb2e59e1",
+  "css/css-contain/contain-content-011.html"
+  "9dfca018aa954743b1460a444df07bc4aad0aa3ed88da9beef7c34dfe25cce40",
+  "css/css-contain/contain-layout-containing-block-absolute-001.html"
+  "8effff63a76592b123277dd633fe359e022e00e676a6b8c1917d9e120d7526a3",
+  "css/css-contain/contain-layout-containing-block-fixed-001.html"
+  "20476fde2d9514504da281c71212949af7b75eb7ab08b3e1a6bcd5bcdff0a78a",
+  "css/css-contain/contain-layout-formatting-context-float-001.html"
+  "9052d9644ebc804e5af4552007d0a3b7f4181ccf82e913fb3272ed398a45b1b0",
+  "css/css-contain/contain-layout-formatting-context-margin-001-ref.html"
+  "0268a5f5549aa753408e8cbdcbdd70d68c8badd5a3ec1d3dde4491bdd0e149e2",
+  "css/css-contain/contain-layout-formatting-context-margin-001.html"
+  "f12409dbdb01149802fe74f48d84102a4e7d1d803f282ca6c46f2358de40daff",
+  "css/css-contain/contain-layout-ignored-cases-ib-split-001-ref.html"
+  "35af1f3a4f093aea8b5f9c386bfc965ac992415c71ac722223b1de07c39417a3",
+  "css/css-contain/contain-layout-ignored-cases-ib-split-001.html"
+  "44c903c49ff1aba02ad674bd012706a6d5b8ffa4c055291d3aa5c5c8f3024a96",
+  "css/css-contain/contain-layout-ignored-cases-no-principal-box-001.html"
+  "c916f378c07dcc634f0e54e10b244a5078b0e91781e90ee8600833b14d6908bb",
+  "css/css-contain/contain-layout-ignored-cases-no-principal-box-002-ref.html"
+  "d796df3c1f706e24e0d54e0bcdd84421d23ff9613c06400cf4071d8132d281cb",
+  "css/css-contain/contain-layout-ignored-cases-no-principal-box-002.html"
+  "a33b7cfb96172291ca1eefd24755358a2843621483bf6985087a124f46152dad",
+  "css/css-contain/contain-layout-ignored-cases-no-principal-box-003-ref.html"
+  "d333b2c7da223cdcc7e98b7c7af8e0a417affc53338cfe810a371d8be0940088",
+  "css/css-contain/contain-layout-ignored-cases-no-principal-box-003.html"
+  "aa6b00b7ff6a12b848aa591dd499db908cd6afc68f2579bd261225e1c0a0d1ef",
+  "css/css-contain/contain-layout-independent-formatting-context-001.html"
+  "459e3df4e8fa45d242f12015d2338917572e71c9ff18b11e850bfc4bc00ce4e5",
+  "css/css-contain/contain-layout-independent-formatting-context-002.html"
+  "b79f75b2310a316c80af4771129302c4380cb64348915d92955e189246c87da7",
+  "css/css-contain/contain-layout-independent-formatting-context-003.html"
+  "b60e310bae2a862296b8d4ebbe2e99add1542dd43b408e22adf10d0f1233e34f",
+  "css/css-contain/contain-layout-stacking-context-001.html"
+  "b1806efba3120da4d44410f623dc3116cfb0caf6f7d7f71e83f477ee8cbab024",
+  "css/css-contain/contain-paint-001.html"
+  "47aff10053efb3fbc3864db27cb64da951cc89c00ef522684339a2948e897093",
+  "css/css-contain/contain-paint-002.html"
+  "f884b6acfc93468c926ca1ecc5e1bbc44a7678908dc38dbecc683f1284c2411a",
+  "css/css-contain/contain-paint-004.html"
+  "d665d19a29806e0da2f742b3f7c45b5f9876a945704289f2b299d7d0168dfd03",
+  "css/css-contain/contain-paint-005.html"
+  "7599a8ad8cbd39bc36143211fa7db8df660af5aa9621b26f045499fb7d851f53",
+  "css/css-contain/contain-paint-006.html"
+  "4d863f438e816966df1a4cf90a489b82456c09832e07340cad87cbdf1b98c37a",
+  "css/css-contain/contain-paint-007.html"
+  "a902e51314c05a1dbe0fccfb748473e911ae37419ff19f484ec73c6e7e179498",
+  "css/css-contain/contain-paint-008.html"
+  "2fa80a732cd7ee834b3c2670bf2c2066b752262146e696007f50ef882560aa4a",
+  "css/css-contain/contain-paint-014.html"
+  "2640609bb767eebf4c0d425c45cfd7df985ccd64cc183fa3358f0bc69c58b9e6",
+  "css/css-contain/contain-paint-015.html"
+  "ccf1c8feec85027e1abc56c13fbae055d62ac41242edec7ed774a2f4273201c3",
+  "css/css-contain/contain-paint-016.html"
+  "078117126a096761cb38d7c3fb97b7f80a3b96271ebcff208d0b8190cf6170b2",
+  "css/css-contain/contain-paint-017.html"
+  "2418c689f3ac734ab726c25f3f0afb22f2a38d097a999942add1432b21e0b9be",
+  "css/css-contain/contain-paint-018.html"
+  "bbe482af8157d1e96f8f04804c6dc5db775294b67fc63458446336ca8672e16a",
+  "css/css-contain/contain-paint-019.html"
+  "d1e4d69708bcd7fc827ad2f491563f013d7bfc26de5b240d7b64dc9589bee429",
+  "css/css-contain/contain-paint-020.html"
+  "fabe295a36a114dc46e0dd509034281dcb3aaa2d4a30de92ad06fe3208f6aed1",
+  "css/css-contain/contain-paint-021.html"
+  "9f74917476320336d71011fe4c38884377dd34f7544bae9ede2830021da10faf",
+  "css/css-contain/contain-paint-022.html"
+  "00ea11daa8be8294f478d638f1c5c02ccd390a29b6464e212d22849705165283",
+  "css/css-contain/contain-paint-025.html"
+  "df783b4925b2823ba1541e9c96b024938a675a6f0385745f46c354973012722d",
+  "css/css-contain/contain-paint-047.html"
+  "fd4212ad6cfe31ebb9a844dad7720fd655325c7db2de1b5116c864f16b81a7ee",
+  "css/css-contain/contain-paint-048.html"
+  "00f4d8d080fdf0916fa3031772940e58ac48e0d02c164dad33615765813a788b",
+  "css/css-contain/contain-paint-clip-001-ref.html"
+  "cada0bb494764c3f7f432daddce6d4c66bd5f91d274fa638c4cd99cc2cf3e4b6",
+  "css/css-contain/contain-paint-clip-001.html"
+  "bde0db7182cea5886c8acac29c1a4ad971bd79feced7e60f8d1198a0c19295e5",
+  "css/css-contain/contain-paint-clip-002-ref.html"
+  "0ade78ebfc4bac8338b5f379449087c9e6b1e622cd8f27c35953bff7b640ece2",
+  "css/css-contain/contain-paint-clip-002.html"
+  "58cd72cd0c8465145bbabd178791af78deae888792b3bcd0406775e66ccfd2e2",
+  "css/css-contain/contain-paint-clip-003-ref.html"
+  "bd4125c9b91b6cf09142f948613cdf910a9995e58d94019237989dcb7237f19c",
+  "css/css-contain/contain-paint-clip-003.html"
+  "a94f1fd9f4cae24cf1d5b8669d03e3f15bf0928ed986448765a12782799cbd17",
+  "css/css-contain/contain-paint-clip-004-ref.html"
+  "85dd96ee421f25e05a5c0fa5300cb069cde4df90ae0c676f231041b924b5bdc9",
+  "css/css-contain/contain-paint-clip-004.html"
+  "ce3db08aa62764ab808b0639d7fc449c4e03efa6a1039a63a9096214fb34cca8",
+  "css/css-contain/contain-paint-clip-005.html"
+  "2892d3d2251b2352e3e75fe740d85f48d03b9c6c234753f01b7d24ccaa28eb8e",
+  "css/css-contain/contain-paint-clip-006-ref.html"
+  "42b5b17861a5a321e810d9f1d0c2e651c85e5c77aa04d8ae1f1d23d3fcb0b7d5",
+  "css/css-contain/contain-paint-clip-006.html"
+  "bda5e9791ba57b8fc31ccac0f2d597aa9342dd90cf782d60f5c4611de0bb0928",
+  "css/css-contain/contain-paint-clip-015.html"
+  "c03bf74dad37408821521268076acca0ee9f4bff1a7ee4c83b760afda5bfb591",
+  "css/css-contain/contain-paint-clip-016.html"
+  "a3e9c7f51552aefbd183d415f893686ae9a2524b42216effc946f2e311dacea6",
+  "css/css-contain/contain-paint-clip-017.html"
+  "37f558e43e2e12e06878b99476160aa43e5c39c8f3339a3967ecdd8958010f44",
+  "css/css-contain/contain-paint-clip-018.html"
+  "75c609b42a479f3c4c0f562f129cfd2731ab2477f43d3966fe90f30ecddd98db",
+  "css/css-contain/contain-paint-clip-019.html"
+  "ab7b5817b3d0f00a8dcd220870620823dfb621306c5dd2e224a5139ab0ea3159",
+  "css/css-contain/contain-paint-containing-block-absolute-001-ref.html"
+  "87bdc920de373a950ee70c6ca7bf6cb3bdf45f40abf6db8a8e85b18f740bfcfb",
+  "css/css-contain/contain-paint-containing-block-absolute-001.html"
+  "5d63f8c2df8e8c8fc2e9393e0a0b4547d96530bc9030ef06d70e7759df0b41c1",
+  "css/css-contain/contain-paint-containing-block-fixed-001-ref.html"
+  "87bdc920de373a950ee70c6ca7bf6cb3bdf45f40abf6db8a8e85b18f740bfcfb",
+  "css/css-contain/contain-paint-containing-block-fixed-001.html"
+  "9d2f404b179604e0d0eac9c91fd0a1850ce3d53217fe56baf1647e37a95cae8a",
+  "css/css-contain/contain-paint-formatting-context-float-001-ref.html"
+  "dee91084012a10a0c059715f6bfcf01bf51eb8994a9a190e9079b14cd6b268c8",
+  "css/css-contain/contain-paint-formatting-context-float-001.html"
+  "71cc55f6da81c9d29ce2b3bc2499149cc51575a36b13983c5ff72afa000a3c5e",
+  "css/css-contain/contain-paint-formatting-context-margin-001-ref.html"
+  "962fcfa13320ff55030e749b9c8a30aa5b8b98cee659548b6f308ab7fe005eb2",
+  "css/css-contain/contain-paint-formatting-context-margin-001.html"
+  "a2c672b0c2ee3bcee65ce12ad54e2bd411151fcc30b467f2891bebb9df1ed7b6",
+  "css/css-contain/contain-paint-ignored-cases-ib-split-001-ref.html"
+  "7b1e75a98830eab2262815eb48a32661ea641b1872503ba8e34238d76c3beeb0",
+  "css/css-contain/contain-paint-ignored-cases-ib-split-001.html"
+  "c456583415e1b857a64681a4ff8b62c0e5921a2545d3bb9d02b19a3e2ea370f9",
+  "css/css-contain/contain-paint-ignored-cases-internal-table-001-ref.html"
+  "af7978fa66846bd892c861a31de066e00efc5d4089edf5d000f32d9ec375280e",
+  "css/css-contain/contain-paint-ignored-cases-internal-table-001a.html"
+  "923da65beb3d2a6773f3a15bfa76725c3e805205a4ab4a5e6ba153abc76a6760",
+  "css/css-contain/contain-paint-ignored-cases-internal-table-001b.html"
+  "daf062776b3a14d53dcab2fa93fa8f82996ecc34571d65bb61e3694e77f78386",
+  "css/css-contain/contain-paint-ignored-cases-no-principal-box-001-ref.html"
+  "e6c5be80e3d95d108c01a1c0a929f152116120d03d38252ca337779f4a84f2d2",
+  "css/css-contain/contain-paint-ignored-cases-no-principal-box-001.html"
+  "1959677a7d2367cffd3437af39a48c2109c775ba90d8b95838bb41c0f7a8ea19",
+  "css/css-contain/contain-paint-ignored-cases-ruby-containing-block-001-ref.html"
+  "a109908c52aa8aab90c5585fa13292f909c957d9e8f33f55a4a568eb8d3379dc",
+  "css/css-contain/contain-paint-ignored-cases-ruby-containing-block-001.html"
+  "a144df10527e44779af7986d1f113f697944b82002d7e4267d891d437eb6b3e0",
+  "css/css-contain/contain-paint-ignored-cases-ruby-stacking-and-clipping-001-ref.html"
+  "ce085062243016c1ab310c5a0fa70591809e67735e5b3824bf1f615cf4dc2fae",
+  "css/css-contain/contain-paint-ignored-cases-ruby-stacking-and-clipping-001.html"
+  "7a03c2ab57435a1da883ab38deb65c422e07dbcd4be8b193dd8fecfedecf64d1",
+  "css/css-contain/contain-paint-independent-formatting-context-001.html"
+  "1e01d4001b3d1e10da4b3818024ac963da9daa330fc429f0e668f6c43889b42d",
+  "css/css-contain/contain-paint-independent-formatting-context-002.html"
+  "fa8b36205ee43063366cfe5a8711f2b67434c093525c7cfcfe3e7d9b06034958",
+  "css/css-contain/contain-paint-independent-formatting-context-003.html"
+  "7b10d65aaafaec8437b19b8ebb07a3b6fc710b47940d11b95a1df9b5a5aa4b04",
+  "css/css-contain/contain-paint-stacking-context-001-ref.html"
+  "e82e57abc0b8281ed6839747b2c7bc521be7e6150d767b5ce81a310ce48a39e9",
+  "css/css-contain/contain-paint-stacking-context-001a.html"
+  "69021d4c257e5064f519240ab589b15da87de4ded0fc635e0588c94d07b12d0e",
+  "css/css-contain/contain-paint-stacking-context-001b.html"
+  "f28e5bdb36cc2430a3f29fb803ea055c1b26b211f2e8bf2f6c8eafbda00180d5",
+  "css/css-contain/reference/contain-content-011-ref.html"
+  "558183a7570f7031b91c8f121fea09df24c08f129a1ea20b2403f0a8e24e7a87",
+  "css/css-contain/reference/contain-layout-cell-001-ref.html"
+  "6547900bec6360d524e48ced48f9efba5669f7491a311f2231b8094ddde49846",
+  "css/css-contain/reference/contain-layout-ifc-022-ref.html"
+  "2aecd68a4cc2bd5362b81e5d5c437089bfb1cade5e767f6354095a383e873546",
+  "css/css-contain/reference/contain-paint-001-ref.html"
+  "814925002124ccf26b33539c650ff2e4dab4e1e6d34c5a6cf19a0d7e447ca076",
+  "css/css-contain/reference/contain-paint-007-ref.html"
+  "1c582fe1d81644f24b5b79388ef3bac4da73fb97cfbefc6740afe44317fd5708",
+  "css/css-contain/reference/contain-paint-008-ref.html"
+  "4ac01cf152fc6c9c6853731c066a088209aacef1e7b88e673cfbf57212b36758",
+  "css/css-contain/reference/contain-paint-022-ref.html"
+  "82d9db96869825ea22101b40533335076e330c96058c4097cb8fce6607860022",
+  "css/css-contain/reference/contain-paint-047-ref.html"
+  "9f6e2eeb1422a603cf61ea2521390ca752fdbf5261dc0d33ce5e8ba2025f79d2",
+  "css/css-contain/reference/contain-paint-clip-015-ref.html"
+  "5e88ce0791bfbf6275156b1d08949f7a3c50139bdaccaef713de4cb1d60281f0",
+  "css/css-contain/reference/contain-paint-clip-019-ref.html"
+  "75fb2e002128b0b547ed9167692ddbf8f0c8632078797d859cee04194e9d2b94",
+  "css/css-contain/reference/contain-paint-ifc-011-ref.html"
+  "e26778988f4dbff1a86944ae951cbacd0cf268d89114d5f853db1598dd732243",
+  "css/css-contain/reference/contain-paint-independent-formatting-context-001-ref.html"
+  "6cd1484328eeca9787caf239d07b84ab8d97fb2108cecdcf608818f441028d1b",
+  "css/css-contain/reference/contain-paint-independent-formatting-context-003-ref.html"
+  "1740868d6db70c66e8eaaa628e9ace45421381c417cf4c1d1ea136204d8584da",
+  "css/css-contain/reference/ref-if-there-is-no-red.xht"
+  "ceb49218754d1072a8f989d0566cc63eb0e048660c658f632d821780940cf655",
+  "css/css-contain/support/swatch-red.png"
+  "e42df70647347f5eedb984a611549d962ee362fb73f2135c9af05875b7681784",
+  "css/css-will-change/green-square-100-by-100-offset-ref.html"
+  "6d98b14ec2f394f7f3f7f22a9d856889d2ea6376fb9a11f628a7044881f0e3ff",
+  "css/css-will-change/green-square-100-by-100-ref.html"
+  "f52856aed920f5c233a45e2d73e90be533b900cfc510617e2edba155f7a4040a",
+  "css/css-will-change/will-change-abspos-cb-001-ref.html"
+  "839dafdc7accca800bf45463fdfb09e8db360068c046423baa12abceae7bfb45",
+  "css/css-will-change/will-change-abspos-cb-001.html"
+  "78ba134f307ace7d2ca664d4ab9439fc5d0ffd581d21446bdb9521e9c88e3900",
+  "css/css-will-change/will-change-abspos-cb-002-ref.html"
+  "b8d7103e93db772ec64c624a15c3397ab4f7ba915f549db07524a27b77912057",
+  "css/css-will-change/will-change-abspos-cb-002.html"
+  "91766c81a2118dc5696327bad1ed8d03ca10dc6987d4d2b018794c8386494b38",
+  "css/css-will-change/will-change-abspos-cb-003-ref.html"
+  "b8d7103e93db772ec64c624a15c3397ab4f7ba915f549db07524a27b77912057",
+  "css/css-will-change/will-change-abspos-cb-003.html"
+  "8b10f4b9f7346e5181e9235cc175c5b7e8afc9242e3698b79c8790281ae7f61c",
+  "css/css-will-change/will-change-fixedpos-cb-001-ref.html"
+  "b8d7103e93db772ec64c624a15c3397ab4f7ba915f549db07524a27b77912057",
+  "css/css-will-change/will-change-fixedpos-cb-001.html"
+  "7eb6dd577e42857b7ae9004aec016fa3fa2a64dd7acc73b5b402b6ca5477d716",
+  "css/css-will-change/will-change-fixedpos-cb-002-ref.html"
+  "329ae4162a55abc7d32aa956f92e31130dc912065483be9e75e6685f9ff67ff7",
+  "css/css-will-change/will-change-fixedpos-cb-002.html"
+  "33c5dd57544cabf12f4ff5bbebb33e2f958307f1eae47492652507584a715df3",
+  "css/css-will-change/will-change-fixedpos-cb-004-ref.html"
+  "b8d7103e93db772ec64c624a15c3397ab4f7ba915f549db07524a27b77912057",
+  "css/css-will-change/will-change-fixedpos-cb-004.html"
+  "79e391e39e0dcc0223a4a9b001c886c104c35c8a16d3180f9a7d3e348b73f464",
+  "css/css-will-change/will-change-fixedpos-cb-005-ref.html"
+  "329ae4162a55abc7d32aa956f92e31130dc912065483be9e75e6685f9ff67ff7",
+  "css/css-will-change/will-change-fixedpos-cb-005.html"
+  "3cf68e3fcaef411768491bdf370a0f12e0811f324f3a33b0afba439fc1d7df21",
+  "css/css-will-change/will-change-fixpos-cb-contain-1.html"
+  "a646ea353eb69006830e58dabb85a5a3fa52b63d724a81572ad1e16c34fed084",
+  "css/css-will-change/will-change-fixpos-cb-filter-1.html"
+  "5f6eafc1270228071f59e817db2cd1fb78a435472e0a0ae43ef1c770b30f56cf",
+  "css/css-will-change/will-change-fixpos-cb-height-1.html"
+  "2f70df1e6008a4a0f94adcb988c91148487cd901df01a5a24c7d7201baaa433a",
+  "css/css-will-change/will-change-fixpos-cb-offset-path-1.html"
+  "1c4b3368d7899874b36ab473fd9ca225091956332ea2b848c7508a4e5bcfc68d",
+  "css/css-will-change/will-change-fixpos-cb-perspective-1.html"
+  "e8014b5a5e0dc411cb6fa0019381e958a1ef1faaf13bf427ca724a75caa4973c",
+  "css/css-will-change/will-change-fixpos-cb-position-1.html"
+  "65444baf166dd161b9ef3aa9fd646e5b3258ff0269d6c55b0c9b8eff6cc4be46",
+  "css/css-will-change/will-change-fixpos-cb-transform-1.html"
+  "35c9f09fbbeaa6729b58770186c9c4ed96f1f504ad8950fe336c84a1472da3bc",
+  "css/css-will-change/will-change-fixpos-cb-transform-style-1.html"
+  "0376cbac6639bf2b56768fa002da507ce0035577971734c7239bb25ae70854b2",
+  "css/css-will-change/will-change-fixpos-cb-translate-1.html"
+  "17e7a6ac0aae38451f0441eefac241a7d9dc4448c7a6f4912b48e7ef9aafdf85",
+  "css/css-will-change/will-change-fixpos-cb-webkit-perspective-1.html"
+  "da35edb2be8dc4afa944c8572f77f0d4fe98f08f90afefeaccca65b9f8e7349c",
+  "css/css-will-change/will-change-stacking-context-backdrop-filter-1.html"
+  "266d7765d294327ffc3319836a15f74908a003eb0eda3e9991489182e20ebc99",
+  "css/css-will-change/will-change-stacking-context-clip-path-1.html"
+  "41d3f71264352e69424f3cea3fd958fe96858a674718ab3e4c624f92532c804d",
+  "css/css-will-change/will-change-stacking-context-filter-1.html"
+  "306ffbab5297ed1feff4bf5d044c221a3452c3dcc18480a8fb6dbf62a698866a",
+  "css/css-will-change/will-change-stacking-context-height-1.html"
+  "313d0f62d9c2b21f16921b380a9e923e604304ea3571be2372a874d3d8ed7127",
+  "css/css-will-change/will-change-stacking-context-isolation-1.html"
+  "aa5587f1c6021edcb7d5eac7ac0fcd216e89493e23d37cf69f9d2af9a9ab0ddb",
+  "css/css-will-change/will-change-stacking-context-mask-1.html"
+  "af3bd4a20b6544fce18b3bb1027e8791fe6d6078c1819d17f6f3d7a1bf49ba26",
+  "css/css-will-change/will-change-stacking-context-mask-image-1.html"
+  "3374149e86fc6f29e0a49f5b7bf8efccf0cdbef0ab5d4811f8fceeceb2f4e50c",
+  "css/css-will-change/will-change-stacking-context-mix-blend-mode-1.html"
+  "f0bb72f3682b8450418adfb5626cc5bb6c1566dafe66bf5763921f6925e81418",
+  "css/css-will-change/will-change-stacking-context-offset-path-1.html"
+  "27dc55a2f799bba1548c08589738f9a28eb835ee76a564e2837868850e65bb56",
+  "css/css-will-change/will-change-stacking-context-opacity-1.html"
+  "675008baed4342b3c50d0a9b8151426b0551febd3636c7c56a36a1bca9e86331",
+  "css/css-will-change/will-change-stacking-context-opacity-2.html"
+  "8ccd1e2e09415373e53657dac2b9e9a86f9f71e1f4e1096fce0f6d59dbcdaee6",
+  "css/css-will-change/will-change-stacking-context-perspective-1.html"
+  "0d659cc444485900aa96ece5a4785de8a62d748c89f524c500a544ba2bbc7bb7",
+  "css/css-will-change/will-change-stacking-context-position-1.html"
+  "02b6f1ffd3096d16df46bba11fdcb6a687ca4a98b42336930a433ec0ea0f8c06",
+  "css/css-will-change/will-change-stacking-context-transform-1.html"
+  "1e2a4a05394f7a2f38c0eba9b42386dc69f74345f5ff7967b24164997842a949",
+  "css/css-will-change/will-change-stacking-context-transform-style-1.html"
+  "ba9e6d6bfffc09d80f51024706e2f8ff0b90259a5ec4e5dac1abd4e1b45de8a3",
+  "css/css-will-change/will-change-stacking-context-translate-1.html"
+  "2f51d3fc13e1c0a2c3ed93b08e0bba9eda7566a29cfc297ef07b99413f626489",
+  "css/css-will-change/will-change-stacking-context-view-transition-name-1.html"
+  "095946fe8eea8fe25bdce7c0d2d840b7fa532758f3c115ad3e7b2fd9cb94078f",
+  "css/css-will-change/will-change-stacking-context-z-index-1.html"
+  "443ba404c27d17a381708c4ef9ee527c4c5bab651effee1d2500974f499bd84a",
+  "css/css-will-change/will-change-transform-image-ref.html"
+  "2c5e5e4f265c894500924728bb9baac5d7fb71c4e79de7ce9d33414e295d04e5",
+  "css/css-will-change/will-change-transform-image.html"
+  "04731e86a6a06678d658307fd77f7035da3ed5893e3998770ca4431625125096",
+  "css/css-will-change/will-change-transform-inline-ref.html"
+  "43b2cc7a35ae40af093c99680630e754966655bdfd86a72c93475b753822e645",
+  "css/css-will-change/will-change-transform-inline.html"
+  "d0ca08060a42c01a0200af659b18e13fb6841b01cde3242d6130dc8d90395619",
+  "css/css-will-change/will-change-transform-zero-size-child-overflow-visible-ref.html"
+  "d42664a0a1021309a1dca05859bfe990d0159a2d6c35e22f4d26889f52bf048a",
+  "css/css-will-change/will-change-transform-zero-size-child-overflow-visible.html"
+  "d5eb06be3e2ccc2f7f4340a7f9958b333af631202ab6c92239dd18f633601391",
+  "css/reference/nothing.html"
+  "9a9cc13d4d262f60940604d9c6268e32a0e9a02a016554d79cbd4dea0a1ec23c",
+  "css/reference/pass_if_pass_below.html"
+  "6a777051156b63f43e5819452056fbbca8e3c1e1f5ebabb5e23ceacfe6dd2dd9",
+  "images/green-256x256.png"
+  "eecab77770d57a583096613a720379c5b4e6cadc85a2ab67d68db233732ef20e"},
  :source-mapping
  {:LICENSE "LICENSE.md",
   :fonts/Ahem-COPYING "https://dev.w3.org/CSS/fonts/ahem/COPYING",

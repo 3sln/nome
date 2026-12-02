@@ -337,7 +337,7 @@ func TestZIndex(t *testing.T) {
 }
 
 func TestPaintBoxes(t *testing.T) {
-	var txt []byte = port.TextBlob("hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px -12 +799999999999auto")
+	var txt []byte = port.TextBlob("hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px -12 +799999999999autorelative")
 	var nodes *port.Cells = port.NewCells()
 	var rows *port.Cells = port.NewCells()
 	var boxes *port.Cells = port.NewCells()
@@ -346,6 +346,10 @@ func TestPaintBoxes(t *testing.T) {
 	var imgs *port.Cells = port.NewCells()
 	var out *port.Cells = port.NewCells()
 	fixture(nodes, rows, boxes)
+	// D1436: `z-index` applies only to a positioned box (or a flex or
+	// grid item), so the two boxes that declare one are `relative`.
+	put(rows, 3, usedtext.UsPosition(), 101, 8)
+	put(rows, 0, usedtext.UsPosition(), 101, 8)
 	images(imgs, 0)
 	// The anonymous box 2 holds boxes 0 and 3.
 	port.CellsSet(boxes, (2*boxtree.BoxStride())+4, 0)
@@ -355,6 +359,7 @@ func TestPaintBoxes(t *testing.T) {
 	port.AssertEq(t, paintfill.PfPaintBoxes(boxes, kids, nodes, txt, rows, lens, imgs, out), 4, "four boxes")
 	port.AssertEq(t, port.CellsAt(out, 0), 2, "box 0's parent is the anonymous box")
 	port.AssertEq(t, port.CellsAt(out, 1), paint.PaReplaced(), "and it shows a picture")
+	port.AssertEq(t, port.CellsAt(out, 2), 1, "it is positioned")
 	port.AssertEq(t, port.CellsAt(out, 3), 0, "its z-index is not auto")
 	port.AssertEq(t, port.CellsAt(out, 4), -12, "but -12")
 	port.AssertEq(t, port.CellsAt(out, 6), -1, "box 1 has no parent")

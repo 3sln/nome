@@ -101,26 +101,41 @@ func HtElement(boxes *port.Cells, b int32) int32 {
 	return el
 }
 
-func HtActive(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, b int32) int32 {
+func HtTransformable(boxes *port.Cells, nodes *port.Cells, b int32) int32 {
+	// Box `b`'s element when it is a TRANSFORMABLE ELEMENT (css-transforms-1
+	// 3: not a non-atomic inline, not a table column or column group), or
+	// -1. D1436: `perspective`, `transform-style` and `will-change:
+	// transform` ask the same question `transform` does.
 	var el int32 = HtElement(boxes, b)
 	var inner int32 = boxtree.BxAt(boxes, b, boxtree.BfInner())
+	if el < 0 {
+		return -1
+	}
+	if dom.NodeAt(nodes, el, dom.NfKind()) != dom.NkElement() {
+		return -1
+	}
+	if (inner == display.ItTableColumn()) || (inner == display.ItTableColumnGroup()) {
+		return -1
+	}
+	if (boxtree.BxAt(boxes, b, boxtree.BfOuter()) == display.OtInline()) && (inner == display.ItFlow()) {
+		var tag int32 = dom.NodeAt(nodes, el, dom.NfTag())
+		if (tag != tags.TagImg()) && ((tag != tags.TagSvg()) && ((tag != tags.TagMath()) && ((tag != tags.TagObject()) && (tag != tags.TagIframe())))) {
+			return -1
+		}
+	}
+	return el
+}
+
+func HtActive(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, b int32) int32 {
+	var el int32 = HtElement(boxes, b)
 	if el < 0 {
 		return 0
 	}
 	if usedtext.UtAt(rows, el, usedtext.UsTransform()) < 0 {
 		return 0
 	}
-	if dom.NodeAt(nodes, el, dom.NfKind()) != dom.NkElement() {
+	if HtTransformable(boxes, nodes, b) < 0 {
 		return 0
-	}
-	if (inner == display.ItTableColumn()) || (inner == display.ItTableColumnGroup()) {
-		return 0
-	}
-	if (boxtree.BxAt(boxes, b, boxtree.BfOuter()) == display.OtInline()) && (inner == display.ItFlow()) {
-		var tag int32 = dom.NodeAt(nodes, el, dom.NfTag())
-		if (tag != tags.TagImg()) && ((tag != tags.TagSvg()) && ((tag != tags.TagMath()) && ((tag != tags.TagObject()) && (tag != tags.TagIframe())))) {
-			return 0
-		}
 	}
 	var from int32 = usedtext.UtFrom(t, rows, el, usedtext.UsTransform())
 	var to int32 = usedtext.UtTo(t, rows, el, usedtext.UsTransform())

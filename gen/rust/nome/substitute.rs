@@ -723,6 +723,44 @@ pub(crate) fn su_extra_default(v: &mut Vec<u8>, field: i32) -> i32 {
         }
         return 1;
     }
+    // D1436: `contain` and `perspective` start `none` and
+    // `transform-style` `flat`; `will-change` starts `auto`, below.
+    if (field == 84) || (field == 86) {
+        if n != 4 {
+            return 0;
+        }
+        if (((v)[(0) as usize] as i32) | 32) != 110 {
+            return 0;
+        }
+        if (((v)[(1) as usize] as i32) | 32) != 111 {
+            return 0;
+        }
+        if (((v)[(2) as usize] as i32) | 32) != 110 {
+            return 0;
+        }
+        if (((v)[(3) as usize] as i32) | 32) != 101 {
+            return 0;
+        }
+        return 1;
+    }
+    if field == 87 {
+        if n != 4 {
+            return 0;
+        }
+        if (((v)[(0) as usize] as i32) | 32) != 102 {
+            return 0;
+        }
+        if (((v)[(1) as usize] as i32) | 32) != 108 {
+            return 0;
+        }
+        if (((v)[(2) as usize] as i32) | 32) != 97 {
+            return 0;
+        }
+        if (((v)[(3) as usize] as i32) | 32) != 116 {
+            return 0;
+        }
+        return 1;
+    }
     if (field == 3) || ((field >= 21) && (field != 52)) {
         if n != 4 {
             return 0;

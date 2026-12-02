@@ -315,7 +315,7 @@ public static class Paintfilltest {
     }
     [Xunit.Fact]
     public static void TestPaintBoxes() {
-        byte[] txt = nome.Port.TextBlob("hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px -12 +799999999999auto");
+        byte[] txt = nome.Port.TextBlob("hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px -12 +799999999999autorelative");
         nome.Port.Cells nodes = nome.Port.NewCells();
         nome.Port.Cells rows = nome.Port.NewCells();
         nome.Port.Cells boxes = nome.Port.NewCells();
@@ -324,6 +324,10 @@ public static class Paintfilltest {
         nome.Port.Cells imgs = nome.Port.NewCells();
         nome.Port.Cells @out = nome.Port.NewCells();
         Fixture(nodes, rows, boxes);
+        // D1436: `z-index` applies only to a positioned box (or a flex or
+        // grid item), so the two boxes that declare one are `relative`.
+        Put(rows, 3, Usedtext.UsPosition(), 101, 8);
+        Put(rows, 0, Usedtext.UsPosition(), 101, 8);
         Images(imgs, 0);
         // The anonymous box 2 holds boxes 0 and 3.
         nome.Port.CellsSet(boxes, (2 * Boxtree.BoxStride()) + 4, 0);
@@ -333,6 +337,7 @@ public static class Paintfilltest {
         nome.Port.AssertEq(Paintfill.PfPaintBoxes(boxes, kids, nodes, txt, rows, lens, imgs, @out), 4, "four boxes");
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 2, "box 0's parent is the anonymous box");
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 1), Paint.PaReplaced(), "and it shows a picture");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 2), 1, "it is positioned");
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 3), 0, "its z-index is not auto");
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 4), -12, "but -12");
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 6), -1, "box 1 has no parent");

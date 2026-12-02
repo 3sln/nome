@@ -24,6 +24,7 @@ use crate::nome::mathdata::*;
 use crate::nome::objectfit::*;
 use crate::nome::paint::*;
 use crate::nome::props::*;
+use crate::nome::stacking::*;
 use crate::nome::tags::*;
 use crate::nome::usedlen::*;
 use crate::nome::usedtext::*;
@@ -1053,13 +1054,42 @@ pub fn pf_paint_boxes(boxes: &mut crate::port::Cells, kids: &mut crate::port::Ce
     crate::port::cells_drop(out, 0);
     // B21 (D1403): `position` and `float` are read once a box, through
     // `ut-word-memo`; `ut-floats` is the float word then eligibility.
+    // 
+    // D1436: EVERY LATER TRIGGER IS ONE BIT of `nome.paint`'s set, and
+    // the set is applied once through `pa-as-*` -- `fixed` and `sticky`
+    // (css-position-3 2.2), the blend mode, and `nome.stacking`'s
+    // containment, `will-change`, `perspective` and `backdrop-filter`
+    // among them. `z-index` APPLIES ONLY TO A POSITIONED BOX OR A FLEX
+    // OR GRID ITEM (CSS 2.1 9.9.1, css-flexbox-1 9, css-grid-2 9), so
+    // a static box's declared value is dropped before the set is
+    // applied, and a flex or grid item's is kept and makes it
+    // positioned `exactly as if position were relative`.
     let n: i32 = bx_count(boxes);
     let transforms: i32 = ht_any(t, rows);
     let filters: i32 = fv_enabled(rows);
     let masks: i32 = ut_any_mask(t, rows);
+    let later: i32 = sk_any(t, rows);
     let auto: i64 = (65536 as i64) * (65536 as i64);
     let words: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let parents: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut b: i32 = 0;
+    while b < n {
+        crate::port::cells_push(parents, -1);
+        b += 1;
+    }
+    b = 0;
+    while b < n {
+        let mut k: i32 = 0;
+        while k < bx_at(boxes, b, bf_count()) {
+            let kid: i32 = bx_kid(boxes, kids, b, k);
+            if (kid >= 0) && (kid < n) {
+                crate::port::cells_set(parents, kid, b);
+            }
+            k += 1;
+        }
+        b += 1;
+    }
+    b = 0;
     while b < n {
         let el: i32 = bx_at(boxes, b, bf_el());
         let position: i32 = ut_word_memo(t, rows, el, us_position(), kwt_positioned(), words);
@@ -1069,6 +1099,8 @@ pub fn pf_paint_boxes(boxes: &mut crate::port::Cells, kids: &mut crate::port::Ce
         let mut zauto: i32 = 1;
         let mut z: i32 = 0;
         let mut floats: i32 = 0;
+        let mut item: i32 = 0;
+        let mut bits: i32 = 0;
         if bx_at(boxes, b, bf_outer()) == ot_inline() {
             if (side < 0) || (ut_float_eligible(t, rows, nodes, el) == 0) {
                 kind = pa_inline();
@@ -1096,22 +1128,52 @@ pub fn pf_paint_boxes(boxes: &mut crate::port::Cells, kids: &mut crate::port::Ce
                 zauto = 0;
                 z = zi as i32;
             }
-            if ul_alpha(lens, nodes, el) < 255 {
-                let bits: i32 = pa_tr_opacity();
-                posed = pa_as_positioned(posed, bits);
-                z = pa_as_z(z, zauto, bits);
-                zauto = pa_as_z_auto(zauto, bits);
+            let parent: i32 = crate::port::cells_at(parents, b);
+            if parent >= 0 {
+                let pinner: i32 = bx_at(boxes, parent, bf_inner());
+                if (pinner == it_flex()) || (pinner == it_grid()) {
+                    item = 1;
+                }
             }
-        }
-        if ((filters == 1) && (fv_active(t, rows, el) == 1)) || ((position == 3) || (((transforms == 1) && (ht_active(boxes, nodes, t, rows, b) == 1)) || (((ut_blend_mode(t, rows, el) > 0) || (ut_isolation(t, rows, el) == 1)) || ((ut_clip_active(t, rows, el) == 1) || ((masks == 1) && (ut_mask_active(t, rows, el) == 1)))))) {
             if position < 0 {
-                z = 0;
-                zauto = 1;
+                if item == 0 {
+                    zauto = 1;
+                    z = 0;
+                } else if zauto == 0 {
+                    posed = 1;
+                }
             }
-            posed = 1;
-            z = pa_as_z(z, zauto, pa_tr_opacity());
-            zauto = 0;
+            if ul_alpha(lens, nodes, el) < 255 {
+                bits = pa_tr_opacity();
+            }
         }
+        if (filters == 1) && (fv_active(t, rows, el) == 1) {
+            bits |= pa_tr_filter();
+        }
+        if (position == 2) || (position == 3) {
+            bits |= pa_tr_position();
+        }
+        if (transforms == 1) && (ht_active(boxes, nodes, t, rows, b) == 1) {
+            bits |= pa_tr_transform();
+        }
+        if ut_blend_mode(t, rows, el) > 0 {
+            bits |= pa_tr_blend();
+        }
+        if ut_isolation(t, rows, el) == 1 {
+            bits |= pa_tr_isolation();
+        }
+        if ut_clip_active(t, rows, el) == 1 {
+            bits |= pa_tr_clip_path();
+        }
+        if (masks == 1) && (ut_mask_active(t, rows, el) == 1) {
+            bits |= pa_tr_mask();
+        }
+        if later == 1 {
+            bits |= sk_context(boxes, nodes, t, rows, b, posed | item);
+        }
+        posed = pa_as_positioned(posed, bits);
+        z = pa_as_z(z, zauto, bits);
+        zauto = pa_as_z_auto(zauto, bits);
         crate::port::cells_push(out, -1);
         crate::port::cells_push(out, kind);
         crate::port::cells_push(out, posed);

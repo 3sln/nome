@@ -90,26 +90,40 @@ pub fn ht_element(boxes: &mut crate::port::Cells, b: i32) -> i32 {
     }
     return el;
 }
-pub fn ht_active(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, b: i32) -> i32 {
+pub fn ht_transformable(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, b: i32) -> i32 {
+    // Box `b`'s element when it is a TRANSFORMABLE ELEMENT (css-transforms-1
+    // 3: not a non-atomic inline, not a table column or column group), or
+    // -1. D1436: `perspective`, `transform-style` and `will-change:
+    // transform` ask the same question `transform` does.
     let el: i32 = ht_element(boxes, b);
     let inner: i32 = bx_at(boxes, b, bf_inner());
+    if el < 0 {
+        return -1;
+    }
+    if node_at(nodes, el, nf_kind()) != nk_element() {
+        return -1;
+    }
+    if (inner == it_table_column()) || (inner == it_table_column_group()) {
+        return -1;
+    }
+    if (bx_at(boxes, b, bf_outer()) == ot_inline()) && (inner == it_flow()) {
+        let tag: i32 = node_at(nodes, el, nf_tag());
+        if (tag != tag_img()) && ((tag != tag_svg()) && ((tag != tag_math()) && ((tag != tag_object()) && (tag != tag_iframe())))) {
+            return -1;
+        }
+    }
+    return el;
+}
+pub fn ht_active(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, b: i32) -> i32 {
+    let el: i32 = ht_element(boxes, b);
     if el < 0 {
         return 0;
     }
     if ut_at(rows, el, us_transform()) < 0 {
         return 0;
     }
-    if node_at(nodes, el, nf_kind()) != nk_element() {
+    if ht_transformable(boxes, nodes, b) < 0 {
         return 0;
-    }
-    if (inner == it_table_column()) || (inner == it_table_column_group()) {
-        return 0;
-    }
-    if (bx_at(boxes, b, bf_outer()) == ot_inline()) && (inner == it_flow()) {
-        let tag: i32 = node_at(nodes, el, nf_tag());
-        if (tag != tag_img()) && ((tag != tag_svg()) && ((tag != tag_math()) && ((tag != tag_object()) && (tag != tag_iframe())))) {
-            return 0;
-        }
     }
     let from: i32 = ut_from(t, rows, el, us_transform());
     let to: i32 = ut_to(t, rows, el, us_transform());

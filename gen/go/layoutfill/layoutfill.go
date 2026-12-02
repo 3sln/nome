@@ -34,6 +34,7 @@ import (
 	"nome/replacedsize"
 	"nome/round"
 	"nome/sizing"
+	"nome/stacking"
 	"nome/svginline"
 	"nome/tabledata"
 	"nome/tags"
@@ -1656,6 +1657,18 @@ func loDisplayOne(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []by
 	if dispV[base+display.DpInner()] == display.ItFlowRoot() {
 		if usedtext.UtLegacyFlexbox(t, rows, el) == 1 {
 			dispV[base+display.DpInner()] = display.ItFlex()
+		}
+	}
+	// D1436: LAYOUT AND PAINT CONTAINMENT each establish an independent
+	// formatting context (css-contain-2 3.2, 3.4), and a size container
+	// is a layout containment box (css-contain-3), so a block container
+	// that asks for either is a flow root. A non-atomic inline is not a
+	// containment box and keeps its `flow`.
+	if dispV[base+display.DpInner()] == display.ItFlow() {
+		if dispV[base] == display.OtBlock() {
+			if stacking.SkIndependent(t, rows, el) == 1 {
+				dispV[base+display.DpInner()] = display.ItFlowRoot()
+			}
 		}
 	}
 	// WHICH KIND OF UNUSUAL ELEMENT, and whether it represents what

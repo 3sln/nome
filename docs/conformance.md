@@ -132,8 +132,9 @@ relative and root-relative resources without network I/O. The HTML input path
 is used; the two installed-CSSTest-font XHTML cases are skipped, and a flex
 XHTML case requiring XML self-closing semantics was excluded during selection.
 
-The manifest names all 17 requested suites (B18 added css-writing-modes and
-mathml, whose tests live under `mathml/`; D1428 added css-overflow). At this pin `css-gcpm` has 20 manual
+The manifest names all 19 requested suites (B18 added css-writing-modes and
+mathml, whose tests live under `mathml/`; D1428 added css-overflow; D1436
+css-contain and css-will-change). At this pin `css-gcpm` has 20 manual
 HTML tests and no `rel=match` tests. Its suite-level skip records that constraint;
 manual tests are not vendored or counted as passing. Two css-fonts cases have
 individual skip reasons because they require installed CSSTest fonts. The
@@ -236,7 +237,9 @@ show its gaps.
 | css-writing-modes | 9 / 14 | 64.3% | 0 |
 | mathml | 10 / 16 | 62.5% | 0 |
 | css-overflow | 48 / 49 | 98.0% | 0 |
-| **Total** | **131 / 159** | **82.4%** | **2 cases + 1 suite** |
+| css-contain | 38 / 61 | 62.3% | 0 |
+| css-will-change | 26 / 38 | 68.4% | 0 |
+| **Total** | **195 / 258** | **75.6%** | **2 cases + 1 suite** |
 
 D1428 added 33 `css/css-overflow/line-clamp` cases and their 18 references
 from the same pin, chosen from a Go-only pre-run of the 120 static
@@ -263,6 +266,21 @@ height scroll container in an auto-height cell is 0px, css-tables-3 3.10.2;
 it failed before) and css-writing-modes' table-progression-vrl-002 (a
 vertical-rl table's column order; it passed before and guards the orthogonal
 table and the table's direction on its columns).
+
+D1436 added 61 `css/css-contain` and 38 `css/css-will-change` cases (and 49
+references and support files) from the same pin: every static match reftest
+there about stacking contexts, containing blocks, paint-containment clipping,
+formatting contexts, the ignored cases and the general `contain-paint-0xx`
+and `contain-content-*` set, and every static `will-change` stacking-context
+and containing-block case; scripted and dynamic cases are out, and so are
+cases whose reference is the XHTML green square (see angle-units-001). With
+the D1435 drivers 23 of the 99 matched; with D1436's, 64, and none that
+matched before stops matching. The 35 documented failures are pre-existing
+gaps the containment rows only expose -- an inline as the containing block
+of positioned boxes, a formatting-context root beside a float, absolutely
+positioned generated content inside an inline, `offset-path`,
+`view-transition-name` and `-webkit-perspective` -- and one-row or
+antialiased-edge rasterizer differences.
 
 The 84 added files total 170,673 bytes, pinned by SHA-256 like the rest. The
 whole gate runs in about 3.5 minutes locally (four 50-second shards). The

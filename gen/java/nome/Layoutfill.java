@@ -1571,6 +1571,18 @@ public final class Layoutfill {
                 nome.Port.cellsSet(disp, base + Display.dpInner(), Display.itFlex());
             }
         }
+        // D1436: LAYOUT AND PAINT CONTAINMENT each establish an independent
+        // formatting context (css-contain-2 3.2, 3.4), and a size container
+        // is a layout containment box (css-contain-3), so a block container
+        // that asks for either is a flow root. A non-atomic inline is not a
+        // containment box and keeps its `flow`.
+        if (nome.Port.cellsAt(disp, base + Display.dpInner()) == Display.itFlow()) {
+            if (nome.Port.cellsAt(disp, base) == Display.otBlock()) {
+                if (Stacking.skIndependent(t, rows, el) == 1) {
+                    nome.Port.cellsSet(disp, base + Display.dpInner(), Display.itFlowRoot());
+                }
+            }
+        }
         // WHICH KIND OF UNUSUAL ELEMENT, and whether it represents what
         // makes it one (D745); 15.4.1's one prose override, `display`
         // computing to `none` irrespective of CSS rules, written after

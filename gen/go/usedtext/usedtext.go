@@ -863,11 +863,39 @@ func UsBlockEllipsis() int32 {
 	return 216
 }
 
+func UsContain() int32 {
+	return 217
+}
+
+func UsWillChange() int32 {
+	return 218
+}
+
+func UsPerspective() int32 {
+	return 219
+}
+
+func UsTransformStyle() int32 {
+	return 220
+}
+
 func UtExtraCount() int32 {
-	return 84
+	return 88
 }
 
 func UtExtraProp(field int32) int32 {
+	if field >= 84 {
+		if field == 84 {
+			return props.PropContain()
+		}
+		if field == 85 {
+			return props.PropWillChange()
+		}
+		if field == 86 {
+			return props.PropPerspective()
+		}
+		return props.PropTransformStyle()
+	}
 	if field >= 80 {
 		if field == 80 {
 			return props.PropNomeInsetInside()
@@ -1121,6 +1149,18 @@ func UtExtraProp(field int32) int32 {
 }
 
 func UtExtraField(prop int32) int32 {
+	if prop == props.PropContain() {
+		return 84
+	}
+	if prop == props.PropWillChange() {
+		return 85
+	}
+	if prop == props.PropPerspective() {
+		return 86
+	}
+	if prop == props.PropTransformStyle() {
+		return 87
+	}
 	if (prop >= props.PropRubyAlign()) && (prop <= props.PropRubyPosition()) {
 		if prop == props.PropRubyPosition() {
 			return 64

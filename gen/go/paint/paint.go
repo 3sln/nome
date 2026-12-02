@@ -203,8 +203,24 @@ func PaTrIsolation() int32 {
 	return 32
 }
 
+func PaTrBlend() int32 {
+	return 64
+}
+
+func PaTrContain() int32 {
+	return 128
+}
+
+func PaTrWillChange() int32 {
+	return 256
+}
+
+func PaTrPosition() int32 {
+	return 512
+}
+
 func PaTrAll() int32 {
-	return 63
+	return 1023
 }
 
 func PaLater(bits int32) int32 {

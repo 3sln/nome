@@ -21,7 +21,7 @@
                                    us-border-top-color us-border-right-color
                                    us-column-rule-color us-color
                                    us-background-color us-background-clip
-                                   us-border-top-left-radius us-z-index
+                                   us-border-top-left-radius us-z-index us-position
                                    us-background-image]]
             [nome.dom :refer [node-stride nk-element nk-text]]
             [nome.boxtree :refer [box-stride]]
@@ -352,7 +352,7 @@
 
 (deftest test-paint-boxes
   (let [^Blob txt (text-blob
-                   "hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px -12 +799999999999auto")
+                   "hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px -12 +799999999999autorelative")
         ^Cells nodes (new-cells)
         ^Cells rows (new-cells)
         ^Cells boxes (new-cells)
@@ -361,6 +361,10 @@
         ^Cells imgs (new-cells)
         ^Cells out (new-cells)]
     (fixture nodes rows boxes)
+    (comment "D1436: `z-index` applies only to a positioned box (or a flex or")
+    (comment "grid item), so the two boxes that declare one are `relative`.")
+    (put rows 3 (us-position) 101 8)
+    (put rows 0 (us-position) 101 8)
     (images imgs 0)
     (comment "The anonymous box 2 holds boxes 0 and 3.")
     (cells-set boxes (+ (* 2 (box-stride)) 4) 0)
@@ -371,6 +375,7 @@
                "four boxes")
     (assert-eq (cells-at out 0) 2 "box 0's parent is the anonymous box")
     (assert-eq (cells-at out 1) (pa-replaced) "and it shows a picture")
+    (assert-eq (cells-at out 2) 1 "it is positioned")
     (assert-eq (cells-at out 3) 0 "its z-index is not auto")
     (assert-eq (cells-at out 4) -12 "but -12")
     (assert-eq (cells-at out 6) -1 "box 1 has no parent")

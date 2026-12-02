@@ -523,7 +523,8 @@ func main() {
 	seen := map[int32]bool{}
 	for _, bit := range []int32{paint.PaTrTransform(), paint.PaTrFilter(),
 		paint.PaTrClipPath(), paint.PaTrMask(), paint.PaTrOpacity(),
-		paint.PaTrIsolation()} {
+		paint.PaTrIsolation(), paint.PaTrBlend(), paint.PaTrContain(),
+		paint.PaTrWillChange(), paint.PaTrPosition()} {
 		says(paint.PaLater(bit) == 1, "a trigger did not fire")
 		says(paint.PaAsPositioned(0, bit) == 1,
 			"a triggered box is not treated as positioned")
@@ -604,6 +605,41 @@ func main() {
 				"context"},
 		{"test/surface/compositing-1.html",
 			"settingisolationtoisolatewillturntheelementintoastackingcontext"},
+		// D1436: the later triggers, each vendored in test/paint/ except
+		// the blend mode's, which compositing-1 always said.
+		{"test/surface/compositing-1.html",
+			"Applyingablendmodeotherthannormaltotheelementmustestablishanew" +
+				"stackingcontext"},
+		{"test/paint/css-contain-2.html",
+			"Thelayoutcontainmentboxcreatesastackingcontext"},
+		{"test/paint/css-contain-2.html",
+			"Thepaintcontainmentboxcreatesastackingcontext"},
+		{"test/paint/css-contain-2.html",
+			"Thepaintcontainmentboxestablishesanabsolutepositioning" +
+				"containingblockandafixedpositioningcontainingblock"},
+		{"test/paint/css-contain-2.html",
+			"equivalenttochangingoverflow-x:visibleintooverflow-x:clip"},
+		{"test/paint/css-contain-3.html",
+			"Applieslayoutcontainment,stylecontainment,andinline-size" +
+				"containment"},
+		{"test/paint/css-will-change-1.html",
+			"Ifanynon-initialvalueofapropertywouldcreateastackingcontext" +
+				"ontheelement,specifyingthatpropertyinwill-changemustcreate" +
+				"astackingcontextontheelement"},
+		{"test/paint/css-position-3.html",
+			"Fixedandstickypositionedboxesnonethelessformastackingcontext"},
+		{"test/paint/filter-effects-2.html",
+			"Acomputedvalueofotherthannoneresultsinthecreationofboth" +
+				"astackingcontext"},
+		{"test/transform/css-transforms-2.html",
+			"establishesastackingcontext.Italsoestablishesacontainingblock" +
+				"foralldescendants"},
+		{"test/flex/css-flexbox-1.html",
+			"z-indexvaluesotherthanautocreateastackingcontextevenifposition" +
+				"isstatic"},
+		{"test/grid/css-grid-2.html",
+			"z-indexvaluesotherthanautocreateastackingcontextevenifposition" +
+				"isstatic"},
 	} {
 		raw, err := os.ReadFile(filepath.Join(repo, c.file))
 		if err != nil {

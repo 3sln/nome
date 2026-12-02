@@ -2610,6 +2610,27 @@ are additions rather than rewrites.
   Appendix E's step 8, an inline picture's background, border and picture
   together, never part of its line at step 7 (D1169, D1374); so an opacity
   group holds exactly that element and its descendants.
+  The stacking-context triggers are CSS 2.1's two (the root; a positioned box
+  whose `z-index` is not `auto`) and every later one, each fed to Appendix E
+  as a positioned box with `z-index: 0` where `z-index` was `auto` (D761):
+  `opacity` below one, `transform`, `perspective`, `transform-style:
+  preserve-3d`, `filter`, `backdrop-filter`, `clip-path`, `mask`,
+  `mix-blend-mode` other than `normal`, `isolation: isolate`, `position:
+  fixed` and `sticky`, layout or paint containment (`contain: layout`,
+  `paint`, `strict`, `content`, and `container-type: size`/`inline-size`,
+  which applies layout containment), and `will-change` naming a property
+  any non-initial value of which would make one on that element (so
+  `will-change: z-index` only where `z-index` applies, `transform` only on a
+  transformable element). `z-index` applies to positioned boxes and to flex
+  and grid items, which it makes positioned `as if position were relative`;
+  on any other box a declared value is dropped. Layout and paint containment,
+  `perspective`, `preserve-3d`, a non-root `backdrop-filter` and the
+  `will-change` names that would do the same contain fixed and absolute
+  descendants (`will-change: position` only absolute ones); layout and paint
+  containment make a block container a flow root; paint containment clips
+  each `visible` axis as `clip`, the root's too. Containment does nothing on
+  a non-atomic inline, an internal table box other than a cell, or an
+  internal ruby box (css-contain-2 3.2, 3.4; `nome.stacking`, D1436).
 * **PDF writer**: object graph, cross-reference table, content streams, page
   tree, resource dictionaries. A background tile is a tiling pattern whose
   `/Matrix` is the tile's CTM relative to its parent stream's default space

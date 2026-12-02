@@ -84,26 +84,40 @@ public static class Htmltransform {
         }
         return el;
     }
-    public static int HtActive(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, int b) {
+    public static int HtTransformable(nome.Port.Cells boxes, nome.Port.Cells nodes, int b) {
+        // Box `b`'s element when it is a TRANSFORMABLE ELEMENT (css-transforms-1
+        // 3: not a non-atomic inline, not a table column or column group), or
+        // -1. D1436: `perspective`, `transform-style` and `will-change:
+        // transform` ask the same question `transform` does.
         int el = HtElement(boxes, b);
         int inner = Boxtree.BxAt(boxes, b, Boxtree.BfInner());
+        if (el < 0) {
+            return -1;
+        }
+        if (Dom.NodeAt(nodes, el, Dom.NfKind()) != Dom.NkElement()) {
+            return -1;
+        }
+        if ((inner == Display.ItTableColumn()) || (inner == Display.ItTableColumnGroup())) {
+            return -1;
+        }
+        if ((Boxtree.BxAt(boxes, b, Boxtree.BfOuter()) == Display.OtInline()) && (inner == Display.ItFlow())) {
+            int tag = Dom.NodeAt(nodes, el, Dom.NfTag());
+            if ((tag != Tags.TagImg()) && ((tag != Tags.TagSvg()) && ((tag != Tags.TagMath()) && ((tag != Tags.TagObject()) && (tag != Tags.TagIframe()))))) {
+                return -1;
+            }
+        }
+        return el;
+    }
+    public static int HtActive(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, int b) {
+        int el = HtElement(boxes, b);
         if (el < 0) {
             return 0;
         }
         if (Usedtext.UtAt(rows, el, Usedtext.UsTransform()) < 0) {
             return 0;
         }
-        if (Dom.NodeAt(nodes, el, Dom.NfKind()) != Dom.NkElement()) {
+        if (HtTransformable(boxes, nodes, b) < 0) {
             return 0;
-        }
-        if ((inner == Display.ItTableColumn()) || (inner == Display.ItTableColumnGroup())) {
-            return 0;
-        }
-        if ((Boxtree.BxAt(boxes, b, Boxtree.BfOuter()) == Display.OtInline()) && (inner == Display.ItFlow())) {
-            int tag = Dom.NodeAt(nodes, el, Dom.NfTag());
-            if ((tag != Tags.TagImg()) && ((tag != Tags.TagSvg()) && ((tag != Tags.TagMath()) && ((tag != Tags.TagObject()) && (tag != Tags.TagIframe()))))) {
-                return 0;
-            }
         }
         int from = Usedtext.UtFrom(t, rows, el, Usedtext.UsTransform());
         int to = Usedtext.UtTo(t, rows, el, Usedtext.UsTransform());

@@ -99,6 +99,7 @@
                                     ca-stretch ca-space-between
                                     ca-space-around ca-space-evenly]]
             [nome.multicol :refer [mu-auto mu-is-multicol]]
+            [nome.stacking :refer [sk-independent]]
             [nome.pagecol :refer [pc-balance-last pc-auto pc-balance-all]]
             [nome.display :refer [ot-contents it-flow it-flow-root it-flex it-grid it-table ot-inline it-table-row it-table-column-group it-table-cell it-table-caption
                                   ot-block ot-none dp-parse dp-inner dp-size
@@ -1400,6 +1401,15 @@
     (if (== (cells-at disp (+ base (dp-inner))) (it-flow-root))
       (if (== (ut-legacy-flexbox t rows el) 1)
         (cells-set disp (+ base (dp-inner)) (it-flex))))
+    (comment "D1436: LAYOUT AND PAINT CONTAINMENT each establish an independent")
+    (comment "formatting context (css-contain-2 3.2, 3.4), and a size container")
+    (comment "is a layout containment box (css-contain-3), so a block container")
+    (comment "that asks for either is a flow root. A non-atomic inline is not a")
+    (comment "containment box and keeps its `flow`.")
+    (if (== (cells-at disp (+ base (dp-inner))) (it-flow))
+      (if (== (cells-at disp base) (ot-block))
+        (if (== (sk-independent t rows el) 1)
+          (cells-set disp (+ base (dp-inner)) (it-flow-root)))))
     (comment "WHICH KIND OF UNUSUAL ELEMENT, and whether it represents what")
     (comment "makes it one (D745); 15.4.1's one prose override, `display`")
     (comment "computing to `none` irrespective of CSS rules, written after")
