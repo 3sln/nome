@@ -371,6 +371,117 @@
    "overflow"
   ]
  },
+ "test/wpt/css/css-contain/contain-content-001.html": {
+  "missing": 20,
+  "reason": "hidden on purpose: color:transparent on the blue and orange divs, which only size the two boxes (the 20 of their 24 words that extract as no word)",
+  "sample": [
+   "in",
+   "some",
+   "text",
+   "an",
+   "orange",
+   "rectangle",
+   "a"
+  ]
+ },
+ "test/wpt/css/css-contain/contain-paint-021.html": {
+  "missing": 1,
+  "reason": "reader: the ruby annotation (the test's \"FAIL\", which the test says must not show) extracts as nothing (docs/css-support.md Ruby, D1369)",
+  "sample": [
+   "fail"
+  ]
+ },
+ "test/wpt/css/css-contain/contain-paint-022.html": {
+  "missing": 2,
+  "reason": "hidden on purpose: color:transparent on the Ahem \"AB C\" that only sizes the box; the drawn square is the box",
+  "sample": [
+   "ab",
+   "c"
+  ]
+ },
+ "test/wpt/css/css-contain/contain-paint-clip-002-ref.html": {
+  "missing": 1,
+  "reason": "clipped on purpose: the 56-letter word overflows the box, and contain:paint (or overflow:hidden in the reference) clips it, so only its first letters are drawn and extract as no word",
+  "sample": [
+   "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  ]
+ },
+ "test/wpt/css/css-contain/contain-paint-clip-002.html": {
+  "missing": 1,
+  "reason": "clipped on purpose: the 56-letter word overflows the box, and contain:paint (or overflow:hidden in the reference) clips it, so only its first letters are drawn and extract as no word",
+  "sample": [
+   "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  ]
+ },
+ "test/wpt/css/css-contain/contain-paint-clip-003-ref.html": {
+  "missing": 1,
+  "reason": "clipped on purpose: the 56-letter word overflows the box, and contain:paint (or overflow:hidden in the reference) clips it, so only its first letters are drawn and extract as no word",
+  "sample": [
+   "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  ]
+ },
+ "test/wpt/css/css-contain/contain-paint-clip-003.html": {
+  "missing": 1,
+  "reason": "clipped on purpose: the 56-letter word overflows the box, and contain:paint (or overflow:hidden in the reference) clips it, so only its first letters are drawn and extract as no word",
+  "sample": [
+   "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  ]
+ },
+ "test/wpt/css/css-contain/contain-paint-clip-004-ref.html": {
+  "missing": 1,
+  "reason": "clipped on purpose: the 56-letter word overflows the box, and contain:paint (or overflow:hidden in the reference) clips it, so only its first letters are drawn and extract as no word",
+  "sample": [
+   "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  ]
+ },
+ "test/wpt/css/css-contain/contain-paint-clip-004.html": {
+  "missing": 1,
+  "reason": "clipped on purpose: the 56-letter word overflows the box, and contain:paint (or overflow:hidden in the reference) clips it, so only its first letters are drawn and extract as no word",
+  "sample": [
+   "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  ]
+ },
+ "test/wpt/css/css-contain/contain-paint-clip-005.html": {
+  "missing": 1,
+  "reason": "clipped on purpose: the 56-letter word overflows the box, and contain:paint (or overflow:hidden in the reference) clips it, so only its first letters are drawn and extract as no word",
+  "sample": [
+   "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  ]
+ },
+ "test/wpt/css/css-contain/contain-paint-clip-006-ref.html": {
+  "missing": 1,
+  "reason": "clipped on purpose: the 56-letter word overflows the box, and contain:paint (or overflow:hidden in the reference) clips it, so only its first letters are drawn and extract as no word",
+  "sample": [
+   "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  ]
+ },
+ "test/wpt/css/css-contain/contain-paint-clip-006.html": {
+  "missing": 1,
+  "reason": "clipped on purpose: the 56-letter word overflows the box, and contain:paint (or overflow:hidden in the reference) clips it, so only its first letters are drawn and extract as no word",
+  "sample": [
+   "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  ]
+ },
+ "test/wpt/css/css-contain/reference/contain-layout-ifc-022-ref.html": {
+  "missing": 20,
+  "reason": "hidden on purpose: color:transparent on the blue and orange divs, which only size the two boxes (the 20 of their 24 words that extract as no word)",
+  "sample": [
+   "in",
+   "some",
+   "text",
+   "an",
+   "orange",
+   "rectangle",
+   "a"
+  ]
+ },
+ "test/wpt/css/css-contain/reference/contain-paint-008-ref.html": {
+  "missing": 1,
+  "reason": "reader: the ruby annotation \"PASS\" is drawn and extracts as nothing (docs/css-support.md Ruby, D1369)",
+  "sample": [
+   "pass"
+  ]
+ },
  "test/wpt/css/css-multicol/multicol-span-all-004-ref.html": {
   "missing": 1,
   "reason": "reader: a word hyphen-broken across lines (\"non-\" / \"spanner\") extracts as two pieces that the source token does not match; every word is drawn",
