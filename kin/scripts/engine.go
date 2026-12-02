@@ -13331,6 +13331,18 @@ func main() {
 	check("and a two-times option is half the size it measures",
 		fmt.Sprintf("%d %d %v", w, h, ok), "8 12 true")
 
+	// AND A `calc()` RESOLUTION IS A RESOLUTION (D1446): `calc(2x * 2)` is
+	// four times, so on a two-times device it is the option that reaches
+	// the device, and its sixteen-by-twenty-four picture is a quarter of
+	// that across. Refusing the option would leave `one.png` at 8 12.
+	d = engP2.Expand(`<html><head><style>` +
+		`p { background-image: image-set(url(one.png) 1x, url(two.png) calc(2x * 2)) }` +
+		`</style></head><body><p id=t>hi</p></body></html>`)
+	d.Resolve(engP2)
+	w, h, ok = d.ImageIn(byID(d, "t"), "background-image", 0)
+	check("a `calc()` resolution in an `image-set()` is the density it computes to",
+		fmt.Sprintf("%d %d %v", w, h, ok), "4 6 true")
+
 	// A `type()` THIS BUILD CANNOT READ IS DROPPED BEFORE CHOOSING, so a
 	// page that offers an AVIF first and a PNG second gets the PNG rather
 	// than nothing -- and the AVIF is never asked for.

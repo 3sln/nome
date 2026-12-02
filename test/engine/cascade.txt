@@ -375,6 +375,12 @@ resource-bytes https://example.org/d/pic.png 89504e470d0a1a0a0000000d49484452000
 case an-image-set-at-two-times
 <style>p { background-image: image-set(url(pic.png) 2x) }</style><p>hi</p>
 
+# AND A `calc()` RESOLUTION IS THE SAME DENSITY (D1446): the math layer answers
+# it, so every host divides by the same two.
+resource-bytes https://example.org/d/pic.png 89504e470d0a1a0a0000000d49484452000000070000000b080000000096fbc874
+case an-image-set-at-a-calc-resolution
+<style>p { background-image: image-set(url(pic.png) calc(1x * 2)) }</style><p>hi</p>
+
 # AND THE OPTION THIS BUILD CANNOT READ IS DROPPED BEFORE THE CHOICE, so a page
 # that offers an AVIF first and a PNG second gets the PNG rather than nothing.
 resource-bytes https://example.org/d/pic.png 89504e470d0a1a0a0000000d49484452000000070000000b080000000096fbc874

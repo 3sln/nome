@@ -1,0 +1,7 @@
+# kin/imageset.kin mutants, bb imageset, run under .mutation-lock before the rebase onto 587fd9cc.
+# negative-kept: a second < 0 guard inside res-math; unreachable (one-option's own < 0 test refuses the same values), so the guard was removed rather than kept; caller-negative mutates that one test.
+no-calc: RED rc=1 ['  imageset: 28 of 32 (87.5%)']
+negative-kept: SURVIVED rc=0 ['  imageset: 32 of 32 (100.0%)']
+any-sort: RED rc=1 ['  imageset: 31 of 32 (96.9%)']
+comma-at-depth: RED rc=1 ['  imageset: 31 of 32 (96.9%)']
+caller-negative: RED rc=1 ['  imageset: 29 of 32 (90.6%)']

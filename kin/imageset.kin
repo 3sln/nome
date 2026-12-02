@@ -21,14 +21,15 @@
 ;; before choosing, which is the same division `<source type>` already makes.
 (ns nome.imageset
   (:require [nome.gradientname :refer [cg-kind]]
-            [nome.lang :refer [I32 Blob Cells]]
+            [nome.lang :refer [I32 Blob Cells new-cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop]]
             [nome.csstokens :refer [ct-function ct-lparen ct-rparen ct-comma
                                     ct-whitespace ct-comment ct-string ct-url
                                     ct-dimension ct-unit name-cp name-next]]
             [nome.sheet :refer [ref-at ref-span url-here]]
             [nome.srcset :refer [ss-one ss-density ss-stride]]
-            [nome.cssvalues :refer [number-value mul-div]]
+            [nome.cssvalues :refer [number-value mul-div abs-length
+                                    math-value ev-resolution ctx-fill]]
             [kin.lang :refer [defn declarefn return let set while if comment do
                               + - * < > <= >= == != quot]]))
 
@@ -43,6 +44,7 @@
 (declarefn type-byte)
 (declarefn is-at)
 (declarefn res-density)
+(declarefn res-math)
 (declarefn first-string)
 (declarefn one-option)
 (declarefn is-end)
@@ -233,6 +235,36 @@
           (return -1)))
     (return -1)))
 
+(defn ^I32 res-math [^Blob b ^Cells toks ^I32 p ^I32 fe]
+  (comment "A `<resolution>` written as a math function -- `calc(1x * 2)`,")
+  (comment "`max(1x, 2x)` -- as a density at `ss-one`, or -1 for a function")
+  (comment "that is not one (D1446).")
+  (comment "")
+  (comment "THE MATH LAYER ANSWERS IT, not a second reader here: `abs-length`")
+  (comment "already compiles every math function and answers a resolution in")
+  (comment "dots per pixel at `one`, which is `ss-one` -- the same scale")
+  (comment "`res-density` answers a literal at. A context with no metrics is")
+  (comment "enough, because a resolution needs none; a sum that names one")
+  (comment "(`calc(1x + 1em)`) is a mixture of sorts and is refused anyway --")
+  (comment "the context is FILLED, with zeros, so it is refused rather than")
+  (comment "read past the end of.")
+  (comment "")
+  (comment "A NEGATIVE ANSWER IS REFUSED BY THE CALLER, whose test is `< 0`:")
+  (comment "the refusal and a negative density are one test, which is the")
+  (comment "rule `res-density` applies to a literal, so `calc(1x - 2x)` and")
+  (comment "`-1x` cost their option alike (a guard here was mutated away and")
+  (comment "nothing could tell). And anything that is not a math function --")
+  (comment "a nested `image-set()`, which css-images-4 2.4 forbids outright")
+  (comment "-- answers `ev-invalid` here and is refused the same way.")
+  (let [^Cells prog (new-cells)
+        ^Cells ops (new-cells)
+        ^Cells stack (new-cells)
+        ^:mut ^Cells ctx (new-cells)]
+    (ctx-fill ctx 0 0 0 0 0 0 0 0 0)
+    (if (!= (abs-length prog ops stack ctx b toks p fe) (ev-resolution))
+      (return -1))
+    (return (math-value stack))))
+
 ;; ------------------------------------------------------------ the options
 
 (defn ^I32 first-string [^Cells toks ^I32 from ^I32 to]
@@ -311,7 +343,11 @@
                                     (if (>= st 0)
                                       (do (set tat (ref-at b toks st))
                                           (set tspan (ref-span b toks st))))))
-                              (set bad 1)))))))))
+                              (do (let [^I32 d (res-math b toks p fe)]
+                                    (if (< d 0)
+                                      (set bad 1))
+                                    (if (>= d 0)
+                                      (set den d))))))))))))
             (comment "AND ANYTHING ELSE MAKES THE OPTION UNREADABLE -- but")
             (comment "kind 25 and up is not a token of the value at all. It")
             (comment "is a NOTE the tokenizer left about the one in front of")
@@ -393,7 +429,8 @@
             (comment "option may hold a function with arguments -- a nested")
             (comment "gradient, a `src()` -- and a guard that has to be")
             (comment "REMEMBERED when the grammar grows is a guard that will")
-            (comment "not be.")
+            (comment "not be. D1446 is that moment: `max(1x, 2x)` is a")
+            (comment "resolution now, and its row is the one that kills it.")
             (if (== k (ct-comma))
               (if (== depth 0)
                 (set cut 1)))

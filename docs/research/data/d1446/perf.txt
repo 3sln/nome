@@ -1,0 +1,4 @@
+go small60: before min/median 1.721/1.783 s -> after 1.734/1.824 s (5 rounds)
+go book12: before min/median 0.729/0.776 s -> after 0.747/0.794 s (5 rounds)
+rust small60: before min/median 1.096/1.163 s -> after 1.133/1.140 s (5 rounds)
+rust book12: before min/median 0.450/0.479 s -> after 0.429/0.473 s (5 rounds)

@@ -1,0 +1,16 @@
+api-diff rc=0 FAIL=0 0s
+seams rc=0 FAIL=0 1s
+release-check rc=0 FAIL=0 3s
+docs --lint rc=0 FAIL=0 10s
+gen kin/hello.kin rc=0 FAIL=0 1s
+tables rc=0 FAIL=0 40s
+research-index rc=0 FAIL=0 1s
+imageset rc=0 FAIL=0 158s
+embedders rc=0 FAIL=0 511s
+values rc=0 FAIL=0 2s
+computed rc=0 FAIL=0 10s
+cascade rc=0 FAIL=0 10s
+settings rc=0 FAIL=0 1128s
+textcomplete rc=0 FAIL=0 114s
+engine rc=0 FAIL=0 388s
+DONE

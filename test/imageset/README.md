@@ -4,7 +4,7 @@
     background-image: image-set(url(a.avif) type("image/avif"),
                                 url(a.png)  type("image/png"));
 
-`bb imageset` exits non-zero on any failure. 24 cases, in `imageset.json`.
+`bb imageset` exits non-zero on any failure. 32 cases, in `imageset.json`.
 
 ## The same choice and a different syntax
 
@@ -61,12 +61,19 @@ is what a decade of pages wrote, browsers still read it as the same thing,
 and an engine that did not would fetch the one-times picture on a
 three-hundred-dot printer and call that correct.
 
-## Not done
+## Two things that were once listed as not done
 
-**A nested `image-set()`** inside an option. `<image>` includes one, so it is
-legal; here it makes the option unreadable and the option is dropped. Nothing
-writes it.
+**A nested `image-set()`** inside an option is **not legal**, and this file
+used to say it was. `<image>` does include `image-set()`, but css-images-4 2.4
+says in so many words that *the `image-set()` function can not be nested
+inside of itself, either directly or indirectly*. So dropping the option is
+not a gap: it is D175's rule applied to an option the grammar refuses. The
+case `a nested image-set is refused and the option after it is not` holds it.
 
-**`calc()` in a resolution.** `image-set("a.png" calc(1x * 2))` is a valid
-resolution and is refused, for the same reason: the dimension reader is a
-unit and a number, not the math layer.
+**`calc()` in a resolution** is read (D1446). `image-set("a.png" calc(1x * 2))`
+is two times: a math function in an option goes to the math layer
+(`abs-length`), which already answers a resolution in dots per pixel at the
+scale `ss-one` is, so there is no second reader of `calc()` here. A negative
+answer costs the option the way a negative literal does, and a math function
+that is not a resolution (`calc(2px * 1)`, `calc(1x + 1em)`) or is not a math
+function at all (a nested `image-set()`) is refused. Seven cases.

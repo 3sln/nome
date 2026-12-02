@@ -1546,7 +1546,7 @@ live with it.
   >> 16` shifts a small index out, so `entropy(0)` and `entropy(1)` were equal
   and all four agreed on a checksum of 0. Four languages agreeing on a wrong
   answer is what the checksum is for.
-- [~] **P2.5 — Limits** (SPEC §5.5). Every bound configurable, every breach a
+- [x] **P2.5 — Limits** (SPEC §5.5). Every bound configurable, every breach a
   named error. Port landed in four languages with four kinds (rounds, depth,
   nodes, bytes), each overridable by `NOME_LIMIT_*`, and **`limit-breach` does
   not return** — so kin writes the test in one line and nothing downstream can
@@ -1591,7 +1591,20 @@ live with it.
     whose expanders each answer two more elements at the same depth, and a
     budget alone does not bound one that nests forever while the tree stays
     small.
-  - [!] **One bound still counts nothing**, and the gate prints that on every
+  - [x] **The wall-clock budget per stage** (D1446: ticked, the note below
+    was stale). D1194 (PR.C2) built it after all three reasons went away:
+    P7.1/P7.2 gave Java and C# stages, so `lk-stage-ms` and `lk-stage` in
+    `kin/limits.kin` hold the bound and the threshold sentence (`limit + 1`)
+    while each host measures monotonic nanoseconds at its completed public
+    stage boundaries (Go `document.go`, Rust's `StageClock`, Java's
+    `Document.resolve`/`Engine.expand|project|emit`, C#'s `Document.Resolve`
+    and peers; wasm through `nome_stage_check`) -- host timing, kin
+    judgement, never output. `bb limits` runs `prod-stage-ms STAGE_MS 0`
+    and requires the four targets to breach with one sentence and to stay
+    quiet at the 300,000 ms default; SPEC §5.5 and docs/limits.md say so.
+    The table above names the first seven bounds; there are thirteen now.
+    What follows was the BLOCKED note, kept as the record of why it waited.
+    Was: **One bound still counts nothing**, and the gate prints that on every
     run rather than reporting only the seven: the **wall-clock budget per
     stage**. Marked BLOCKED rather than open: the three reasons below are
     reasons, not a backlog. P2.20 gave it the stage boundaries it was waiting for, so the
@@ -2416,7 +2429,7 @@ live with it.
     with `createElementNS` and nome does not run script, so those four rows
     are excluded and the bug sat under them. The evidence here is the
     identity gate, which now carries `*|r, |s`.
-- [~] **P2.11 — Value parsing** per property grammar.
+- [x] **P2.11 — Value parsing** per property grammar.
   - [x] Numbers as fixed point. `number-value` reads a CSS number at a scale of
     a million, accumulating the fraction *at scale* so `0.1` is exactly 100000,
     and clamping the whole part so no document can overflow an i32.
@@ -2443,7 +2456,7 @@ live with it.
     `sign()`. The strategy rides in the opcode, which keeps the operator
     stack two cells wide and keeps the argument count counting arguments.
     Gate: `bb lengths` — 340 of 340 over five vendored WPT files.
-  - [~] **New sorts in the math layer.** It had two, `ev-number` and
+  - [x] **New sorts in the math layer.** It had two, `ev-number` and
     `ev-length`, and a CSS value is not always one of those. Adding two
     brought 32 vendored colour rows back — `bb color` 5185 → 5217 — and left
     no deferral category about a math function's type.
@@ -2548,11 +2561,21 @@ live with it.
       - The angle's own ceiling is now the stack's: a thousand million
         degrees, so **two and three quarter million turns** is the largest
         angle nome can tell apart, and a row says so.
-    - [!] **A percentage MIXED with a length**, which CSS allows
+    - [x] **A percentage MIXED with a length**, which CSS allows
       (`<length-percentage>`) and resolves at used-value time by carrying a
-      length and a percentage side by side. nome refuses the mixture, which
-      is a narrowing rather than a wrong answer, and P2.20's stage boundary
-      is where it would be paid for. BLOCKED on that boundary, not open.
+      length and a percentage side by side. (D1446: ticked, superseded.)
+      This line said the math layer refused the mixture and was BLOCKED on
+      P2.20's boundary; the boundary came and the mixture is carried exactly
+      as the sentence asks, beside the math layer rather than as a new sort
+      in it: `abs-length-split` (`kin/cssvalues.kin`, D906) asks the value at
+      three bases and answers the percentage and the length it adds, the
+      box model holds both (D906 widths, D907 edges and clamps, D908 the
+      block axis), `nome.usedlen` stores the pair for every length slot
+      (D1039), and D1179 keeps `min()`/`max()`/`clamp()` across the basis as
+      a program evaluated at layout. `width: calc(50% + 10px)` is
+      `0,0,7040,…` in `bb engine`'s inline-block row and a registered
+      `<length-percentage>` stays the reader's (D1407). A sort that HOLDS
+      both would be a second representation of the same pair.
   - [x] `sqrt()`, `pow()`, `hypot()`, `exp()`, `log()` and the
     trigonometric functions. `kin/mathfn.kin`, `bb mathfn` — **30 of 30**,
     nineteen mutations. THIS LINE SAID IT WAS `NOT INTEGER WORK` AND IT WAS
@@ -5064,10 +5087,10 @@ live with it.
       the spec put it.
     - The harness still hard-codes its own medium, which is right — a
       gate supplies the medium it is asking about.
-- [~] **P2.20 — The resolve phase.** Every referenced URL fetched; every image's
+- [x] **P2.20 — The resolve phase.** Every referenced URL fetched; every image's
   intrinsic metadata; **the font set closure** (SPEC §2.1) so stage 2 never needs
   a font it does not hold. The registry it fetches through is P2.2's.
-  - [~] **THE PHASE EXISTS**, `Document.Resolve`, and the first thing it
+  - [x] **THE PHASE EXISTS**, `Document.Resolve`, and the first thing it
     resolves is a `<link rel=stylesheet>`. `bb engine` — **24 of 24**,
     twelve new rows. See D488.
     - [x] **`Expand` STILL DOES NO I/O**, which SPEC §2.1 requires — but the
@@ -5159,7 +5182,7 @@ live with it.
         reference and the URL Standard then encodes whatever it is
         handed, so `url(a\25 b)` yields `a%b` and a `%` the URL Standard
         cannot read comes back as `%25`, which is right. D556.
-    - [~] **Images.** Every `<img src>` fetched and its header read —
+    - [x] **Images.** Every `<img src>` fetched and its header read —
       `Document.ImageOf` answers an intrinsic size. `bb engine` —
       **60 of 60**, eighteen rows.
       - **THE HEADER AND NOT THE PIXELS**, which is what SPEC §2.1 asks
@@ -5193,7 +5216,7 @@ live with it.
           (css-values §4.2), which the `@import`s had been getting wrong
           too. See D495.
         - **`url("a.png")` HAD NEVER BEEN A `<url>`.** See D496.
-      - [~] **`srcset`, `<picture>` and an image's resolution**, which
+      - [x] **`srcset`, `<picture>` and an image's resolution**, which
         decide WHICH image before any of this starts. `nome.srcset`,
         `bb srcset` — **37 of 37**, eight mutations; and `bb engine` —
         **70 of 70**, ten new rows. In both hosts, and `bb identity`
@@ -5242,9 +5265,22 @@ live with it.
             can be read is a property of the BUILD. The host drops
             what it cannot read before choosing.
           - [x] **AND `-webkit-image-set` IS THE SAME FUNCTION.**
-          - [!] **A nested `image-set()`** and **`calc()` in a
-            resolution**, both named in `test/imageset/README.md`:
-            legal, unwritten, and refused rather than guessed at.
+          - [x] **A nested `image-set()`** and **`calc()` in a
+            resolution**, both named in `test/imageset/README.md` as
+            legal, unwritten, and refused rather than guessed at. D1446.
+            **ONLY ONE OF THEM WAS LEGAL.** css-images-4 2.4: *the
+            `image-set()` function can not be nested inside of itself,
+            either directly or indirectly*, so dropping that option is
+            the grammar's answer and the existing case holds it. **`calc()`
+            in a resolution is read now**: `one-option` hands a math
+            function to `abs-length`, which already answers `ev-resolution`
+            in dots per pixel at `ss-one`'s scale, so `nome.imageset` has no
+            second `calc()` reader; a negative answer costs the option as a
+            negative literal does. `bb imageset` — **32 of 32**, seven new
+            cases (one kills the top-level-comma guard no row killed); a
+            `bb engine` row (`calc(2x * 2)` on a two-times device takes the
+            sixteen-pixel picture at four times: `4 6 true`) and an
+            `embedders` case.
     - [x] **Fonts**, which is the rest of the phase: the font set closure
       (SPEC §2.1) so stage 2 never needs a face it does not hold.
       `Document.FaceCount` / `FaceAt` / `FaceBytes`. `bb engine` —
@@ -5296,7 +5332,7 @@ live with it.
     - [x] **Anything actually resolving against the answer**, which is now
       a `<link rel=stylesheet href>`: `Document.Resolve` asks
       `docurl/document-base` for the base and the registry for the bytes.
-- [~] **P2.21 — Font parsing in kin.** `sfnt`, `cmap`, `glyf`, `CFF`, metrics.
+- [x] **P2.21 — Font parsing in kin.** `sfnt`, `cmap`, `glyf`, `CFF`, metrics.
   Produces the portable `Font` the resource table carries.
   - [x] **`sfnt` table directory and `cmap` format 4**, from P1.3b.
   - [x] **`GSUB` LigatureSubst and `GPOS` PairPos**, from P1.3c and P1.3d.
@@ -5330,17 +5366,24 @@ live with it.
         point-matched, nothing nested. The code for those forms had no
         corpus, so `kin/scripts/compositefont.py` builds one — and it found
         a bug on its first run (D373).
-      - [!] **Scaled, sheared and point-matched components** are refused
+      - [x] **Scaled, sheared and point-matched components** (D1446: the
+        scaled and sheared forms are D1383's, B16 -- a scale, an x and y
+        scale or a two-by-two, composed down the nesting and checked against
+        fontTools on `Composites.ttf`'s `scaled`, `xyscaled`, `sheared`,
+        `scaledoff` and `nestscaled`; POINT-MATCHED components still answer
+        `og-unsupported` and are parked, "What P2.21 leaves"). Was: refused
         with a named code rather than implemented. Scaling means choosing a
         rounding for an F2Dot14 multiply and SPEC §7 says rounding happens
         in one named place; naming it against no real font would be
         inventing an answer. The synthetic font pins the refusal so the
         decision is visible.
-      - [!] **Curve expansion** — two consecutive off-curve points imply an
+      - [x] **Curve expansion** — two consecutive off-curve points imply an
         on-curve point halfway between them, and nothing here expands that.
         It belongs to whatever draws the outline (P5.2's rasteriser), and
         doing it here would be a second thing to be wrong about on top of a
-        first.
+        first. (D1446: ticked, it is there. `kin/glyphpath.kin` expands the
+        implied points -- its header's "two off-curve points in a row" --
+        and `bb glyphpath` checks the result against fontTools' pens.)
     - [x] **`CFF`**, the other outline format. `kin/cff.kin`, `bb cff` —
       **204 of 204** over 155 glyphs and 1,897 segments, forty-four
       mutations and one surviving, which is unreachable and recorded as
@@ -5354,7 +5397,8 @@ live with it.
       - [x] **`test/cff/Operators.otf` is written as charstrings rather
         than outlines** — every operator, the odd forms included, because
         a CFF a tool writes uses about half the language (D373 again).
-      - [!] **`seac` and 16.16 operands** are refused with a named code.
+      - [x] **`seac` and 16.16 operands** are refused with a named code (D1446:
+        a decision, recorded, and parked as "What P2.21 leaves").
         `seac` is deprecated and needs a StandardEncoding table this does
         not read; a 16.16 operand is a fraction and SPEC §7 has no room
         for one.
@@ -5363,9 +5407,11 @@ live with it.
         Private DICT and its subroutines are chosen per glyph. No font in
         the corpus is one, and the branch would be written against
         nothing.
-      - [!] **The arithmetic and storage operators** (`add`, `random`,
+      - [x] **The arithmetic and storage operators** (`add`, `random`,
         `put`, `get` and the rest), which would make this an interpreter
-        rather than a reader and which no font here uses.
+        rather than a reader and which no font here uses. (D1446: still
+        refused by name, `cz-unsupported`; parked as
+        "What P2.21 leaves".)
     - [x] **Vertical metrics** (`vhea`, `vmtx`). In `kin/metrics.kin`
       rather than a module of its own, because they are the same two
       tables turned ninety degrees and the specification kept them the
@@ -9534,7 +9580,7 @@ is worth looking at.
       - **AND IT IS ASKED BETWEEN PAGES**, not after them — the arena holds the
         resume points that produced the page being laid out, which is the same
         discipline `rd-tokens` is already under.
-- [~] **P3.18 — The projection fixpoint** (from P1.2) with specified iteration
+- [x] **P3.18 — The projection fixpoint** (from P1.2) with specified iteration
   order, a cap that errors, and a documented tie-break.
   - [x] **The specified iteration ORDER, which SPEC promised and did not
     contain.** §2.2's list of consequences read `the iteration order is
@@ -9566,7 +9612,11 @@ is worth looking at.
     and the winner is the smallest state in the cycle under a stated order,
     because the one property a tie-break must have is that THE ANSWER DOES
     NOT DEPEND ON WHERE THE CYCLE WAS NOTICED. See D317.
-  - [~] **The projection itself**, which is the loop this drives:
+  - [x] **The projection itself**, which is the loop this drives (D1446:
+    ticked; every leaf below is `[x]` -- the host-side driver, D828's loop in
+    all four hosts behind `Engine.project`, TEXT as the fifth stage, block
+    breaking across pages -- and the settle loop itself is kin's now,
+    `kin/projloop.kin` calling `se-push`):
     `project(document) -> document` over the whole pipeline. **A ROUND EXISTS
     NOW** — `kin/round.kin`, laws in `kin/roundtest.kin`, `bb unit`
     **226 → 232** on three arms, eight mutations and none surviving. D680.
@@ -17083,6 +17133,15 @@ issues if nome ever needs them.
 
 ## Parking lot
 
+- **What P2.21 leaves (D1446).** Recorded refusals, each answering a named code rather
+  than a guess, moved here so P2.21's parsing item can close: (a) a `glyf` composite
+  component positioned by MATCHING one of its points to the parent's (`og-unsupported`;
+  no font in the corpus has one; scaled and sheared components are D1383's); (b) CFF
+  `seac` (deprecated, needs StandardEncoding) and 16.16 fixed-point operands (SPEC §7
+  has no room for a fraction there); (c) the CFF arithmetic and storage operators
+  (`add`, `random`, `put`, `get`, ...), which would make the reader an interpreter. Each
+  needs a real font that uses it before it is written.
+
 - **What P5.1 leaves (D1436).** (a) Size containment from `contain` itself --
   done in D1439 (`sk-size-contained`), but `contain-intrinsic-size` is still read
   as `none` and a table cell's own size containment is not applied. (b) Style
@@ -19313,3 +19372,4 @@ Ideas raised and deliberately not scheduled. Kept so they are not re-derived.
 | [x] | D1439 | A FORMATTING-CONTEXT ROOT, TABLE OR BLOCK-LEVEL REPLACED ELEMENT KEEPS ITS BORDER BOX OFF THE FLOATS OVER ITS WHOLE HEIGHT, NARROWING OR MOVING DOWN UNTIL IT FITS AND KEEPING THE BAND WHEN IT BREAKS; `contain: size`/`inline-size`/`strict` SIZE THE BOX AS IF EMPTY; A RELATIVELY POSITIONED INLINE MOVES ITS TEXT | Items 1, 3 and (from D1440's parked repro) the relative-offset half of 2 of "What P5.1 leaves"; the inline as a containing block is parked ("What D1439 leaves" (a)). FLOATS (CSS 2.1 9.5: `The border box of a table, a block-level replaced element, or an element in the normal flow that establishes a new block formatting context [...] must not overlap the margin box of any floats [...] If necessary, implementations should clear the said element by placing it below any preceding floats, but may place it adjacent to such floats if there is sufficient space`). D1436's WPT rows read as `a formatting-context root does not narrow`; minimal cases showed an AUTO-width root already narrowed (D697) and every other case was wrong: a SIZED root (flow-root, overflow, flex, grid, table, containment, block svg/img) that fitted the band stayed at the container's start under the float, a table went below a float it fitted beside (its anonymous wrapper was no formatting context, so the wrapper took the container's width), the band was read over the root's first line only (a short float above a wide one let it run into the wide one), an auto root whose min-content did not fit went below EVERY float instead of the first bottom where it fits, and a narrowed root that broke across a page was laid out at the container's width again for the room pass. `bl-layout`'s BFC branch is now one search down the float bottoms (`fl-next-bottom`): the band over the whole border box; an auto width relaid at the band until the two agree (bounded at 8 tries an offset), a sized one taking its border box only -- its margins may lie over a float as an ordinary block's do (WPT contain-layout/paint-formatting-context-float-001 caught the first draft, which counted them) -- kept at 10.3.3's place unless that overlaps and then moved just clear (`bl-bfc-offset`: `margin-left: auto` meets an end float, a negative margin cannot pull it over a start one); `kavail`, the width it was laid out at, reaches the cut and room passes. `lo-table-wrapper` makes a table's anonymous wrapper a formatting context (css-tables-3 2.2.1). `fl-fit`, `bl-narrows` gone. The spec page css-contain-3 moves for exactly this reason: its own example (an `aspect-ratio` article beside three floats) now `shifts below that one as well, forming a 200px square below all the floated boxes`, as its text says. SIZE CONTAINMENT (css-contain-2 3.1, `the intrinsic sizes of the size containment box are determined as if the element had no content`): `sk-size-contained` (kin, `nome.stacking`) -- 2 for `size`/`strict`, 1 for `inline-size`, none where 3.1 says it has no effect (no principal box, an internal table or ruby box, a non-atomic inline; a table's own box needs no test, since table layout reads neither the intrinsic arena nor the block-size bit, which a row pins) -- feeds the B24 bit (`ar-set-size-contained`, block axis) and `in-fill-row` (inline axis) that only `container-type` reached before; and three paths neither had reached: a box holding its own lines (the text pass wrote the lines' height, `tp` now writes nought), a box `rd-shrink-inline-blocks` already shrank (its width cell is no longer `auto`, so the zeroing stopped after round one: a `container-type: inline-size` float holding text was its text's width too), a flex row/column and a grid (`bl-flex-auto-main` of nought, min/max still apply). `contain-intrinsic-size` (css-sizing-4, a WD at the pin) is read as `none` and parked. RELATIVE INLINES (CSS 2.1 9.4.3; D1440's repro): an inline has no placement for `rd-place-shift`, so its offsets were read and dropped -- its background moved and its text did not. `tp-inline-rel` sums `lo-rel-shift` (kin, `nome.layoutfill`) over the elements between a text node and its paragraph's element and the text pass adds it to each line's origin, so glyphs, decorations, link rectangles and emphasis move with the box on every line fragment; atomic inlines already moved through their placements. Horizontal lines only, a percentage read as `auto` (parked (b)). No host change (all three are kin; the text pass is kin). ENGINE: 54 new `D1439` rows, 40 RED at main 7b265ed2 (D1440) (docs/research/data/d1439/engine-red-at-main.txt; the 14 that hold either way are controls: an auto width narrowing, an ordinary block overlapping, too-wide roots going below, size containment not applying to a table or a non-atomic inline, `contain: inline-size` keeping its height, an explicit height, the line laid out as before); `bb engine` 5,573 of 5,573 (NOME_REQUIRE_TOOLS=1). Unit: `test-a-sized-bfc-box-sits-beside-the-float` (five laws). MUTANTS 14 of 14 RED (kin/scripts/d1439-mutations.py, docs/research/data/d1439/mutations.txt, run before the last rebase, M13 again after it). Two survived a first run and took code with them, not the mutants: size containment on a table's own box (table layout reads neither the intrinsic arena nor the block-size bit) and a text-pass zeroing that `in-fill-row` already did. WPT (remote Linux, canonical Poppler): css-contain 38 -> 40 of 61 -- contain-content-001 (the float case) and contain-paint-008 (the relative ::after) pass and are marked so; css-will-change 26 of 38; nothing lost. contain-content-002's reason was wrong (no float in it): it is an empty child's collapsed-through margins inside a flow root (10.6.7), now said so; contain-paint-008's reason corrected the same way, and D1440's parked entry is removed. INVENTORY (kin/scripts/overflow-inventory, four cohorts, four hosts an arm, drivers built from main d5fdcaf3 (D1445) against this tree rebased there; the same three changes and nothing else at 7b265ed2 before two rebases): 1,792 inputs (all tracked test/ HTML with D1436's and D1440's sets, 200 small docs, books 3..192, 100 SVG invoices), 1,789 byte-identical, the hosts agreeing on every PDF; the 3 changes, each tied to its fix by a probe with that fix alone reverted: contain-content-001 (floats; identical with the float search off), contain-paint-008 (relative inline; identical with `tp-inline-rel` off), test/paint/css-contain-3.html (floats: the spec example above moves below the floats, so pages 5-30 shift; identical with the float search off) (docs/research/data/d1439/inventory-*.json). `bb fragassert` holds at known.json's counts: css-contain-3's two (its property-index table wider than its wrapper) and css-position-3's eleven are D1445's entries, the same with and without D1439 (D1439 first listed them itself before D1445 landed). PERF (Go and Rust drivers, main 506aa079 against this tree on 7b265ed2, interleaved rounds, CPU seconds, min/median, docs/research/data/d1439/perf.txt): two runs (5 rounds beside the inventory, then 7): Go small60 1.553/1.752 -> 1.556/1.809 and 1.752/1.805 -> 1.711/1.802, book12 0.727/0.736 -> 0.662/0.726 and 0.801/0.816 -> 0.772/0.796; Rust small60 1.069/1.086 -> 1.052/1.132 and 1.105/1.161 -> 1.126/1.185, book12 0.381/0.449 -> 0.379/0.452 and 0.479/0.487 -> 0.468/0.491 -- flat within this machine's noise; a document with no float pays nothing new (the search runs only with a float in the arena), one with floats one band per BFC child, and the text pass one parent walk per text box in a horizontal paragraph. GATES (NOME_REQUIRE_TOOLS=1, GOCACHE in the worktree, on the tree rebased on d5fdcaf3/D1445, docs/research/data/d1439/gates.txt): local api-diff, seams, release-check, docs --lint, gen kin/hello.kin, tables, research-index, engine, settings, floats, positioned, absolute, linebox, fragmentainer, breakprop, fragassert, paint, textcomplete; remote (Linux) engine, unit, limits, identity, driver, check, harnesses, wpt, reftest. Two remote runs failed first on Rust's borrow checker (`bx-kid` and `ut-rtl` inside calls that also take the arena) and were green once each was bound to a local. |
 | [x] | D1444 | THE GO PORT'S SETTING READS MEASURED: ABOUT 1.3% OF BOOK48, NOT 12% -- THE 12% WAS A DARWIN PROFILER ARTIFACT ON SYSTEM CALLS; AN ASSEMBLY FAST PATH WAS BUILT AND NOT LANDED, AND A CONCURRENT-FRAME ISOLATION STRESS TEST LANDED | B21, D1443's §10.4 finding (docs/research/perf-checkpoint-2026-12.md §11, data/d1444). CAUSE: every `SettingOf`/`LimitOf` finds D1200's frame by OS thread (`currentFrame`), and on Darwin that id is `syscall.RawSyscall(SYS_THREAD_SELFID)`, 222 ns against a 5 ns pinned lookup, about 155,000 times a book48 (dom's node and tree-depth bounds about three quarters; `sk-claim` through `st-enabled`; font sources). REAL COST: 155,000 reads at about 0.28 us is about 1.3% of book48; Darwin's profiler over-weights system calls (D1393), and instruction counts do not see the call at all. BUILT, NOT LANDED (data/d1444/darwin-thread-pointer.diff): `executionThreadID` as `pthread_self` read from the thread register (arm64 `MRS TPIDRRO_EL0`, amd64 `GS:0`); a read in a frame 220-311 -> 20-33 ns, one falling back to the environment 336-399 -> 76-96 ns, Go pprof book48 settings/limits 11.2% -> 0.8% of samples. Whole documents, Go batch harness, alternating rounds, median CPU s [min] main -> assembly: book12 0.733 [0.666] -> 0.747 [0.714], book48 3.251 [2.881] -> 3.220 [2.919], book192 13.08 -> 15.06 in one 4-round series and 15.84 -> 14.61 in a later 6-round one, realistic48 6.567 [6.111] -> 6.766 [5.674], mixed 2.020 -> 2.051, invoices 1.419 -> 1.379; instructions -0.9% to +1.9%; all inside the spread (load 23-39). It was byte-identical (four-host inventory, 1,792 inputs on main d5fdcaf3, data/d1444/inventory-summary.json) and green in every gate. It is not landed because it gives no gain that any end-to-end measurement can see, and it would add permanent hand-written Darwin-ABI assembly plus `.s` copying in 135 gate scripts and the Go package. Also not built: reading settings once a job in kin (the hot readers are `dom`'s per-node and per-link bounds) and handing the frame down (a port form takes only the kind; Go has no goroutine-local storage). Rust, Java and C# have no thread-id call; a `sample` of Rust's book192 puts `limit_of`/`setting_of` and their `getenv` at about 1.2%, under the 2% bar, so they are unchanged. LANDED: NEW `TestConcurrentFramesNeverShareAThread` (test/contexts/context_test.go, under -race in `bb go-context`): 24 concurrent executions with their own setting and limit, 4,000 reads each across yields, nested entries and task workers, beside 4 unscoped readers of the process defaults. MUTANTS 3 of 3 RED in `bb go-context` against the landed `thread_selfid` identity (and again against the assembly build): one identity for every thread, the identity's low half dropped, `currentFrame` returning any live frame -- each fails the new test and D1200's `TestConcurrentEngineExecutionContexts`; sources restored byte for byte. GATES (this tree, rebased on D1439): go-context, api-diff, seams, release-check, tables, research-index, gen kin/hello.kin, docs --lint; nothing outside docs and tests changes. |
 | [x] | D1448 | SECOND GATE HEALTH SWEEP: ALL 188 GATES GREEN ON 587fd9cc | Repeat of D1423's whole-registry run after D1440 (textcomplete), D1445 (fragassert) and the settings fix. Every registry task once with `NOME_REQUIRE_TOOLS=1`: 176 local at 2-way parallelism under `kin/scripts/cap 1200` (7936 s serial, load about 20), the twelve heavy ones (engine unit limits driver check harnesses wpt identity repeat reftest fuzz-replay acceptance-check) in one `kin/scripts/remote-gates` batch (run 46951126977, 312-906 s each), `.cache/release-tools` linked so package-check and docs --check ran. Result: 188 run, 188 green, 0 red (exit 0 and no `FAIL` line, checked mechanically); only `cli` and `hyphen` print SKIP (unbuilt catalogue and regional packs, as in D1423). Nothing to fix and no engine bug found. docs/research/gate-health-2026-12.md gained a second-sweep section; docs/agent-brief.md gained a table of which gates a change of each kind reaches (new inputs -> textcomplete+fragassert; box moves -> fragassert+module gate; fonts/SVG/PDF output -> fuzz-replay+svgprofile; surface changes -> settings/cli/wasm/pod; Go port types -> go-context), distilled from the three patterns behind every silent red so far. GATES: the cheap sweep (api-diff, seams, release-check, docs --lint, gen kin/hello.kin, tables, research-index); nothing outside docs changes. |
+| [x] | D1446 | `calc()` IN AN `image-set()` RESOLUTION IS READ THROUGH THE MATH LAYER; A NESTED `image-set()` WAS NEVER LEGAL; P2.5, P2.11, P2.20, P2.21 AND P3.18 TICKED WITH EVIDENCE, P2.21'S RECORDED REFUSALS PARKED | D1411's verify-only list, item by item. (1) P2.20's `[!]` (`test/imageset/README.md`'s two "not done" entries): a NESTED `image-set()` is NOT legal -- css-images-4 2.4 (vendored in test/gradient/css-images-4.html): "the image-set() function can not be nested inside of itself, either directly or indirectly" -- so dropping that option is the grammar's answer and the existing case holds it; the README said legal and now quotes the spec. `calc()` IN A RESOLUTION was real: `image-set("a.png" calc(1x * 2))` dropped the option. NEW `res-math` (kin/imageset.kin): a function in an option that is not a gradient, a url or `type()` goes to `abs-length` with a zero-filled context and counts only if it answers `ev-resolution`, whose value is dots per pixel at a million, `ss-one`'s scale -- no second `calc()` reader, all in kin, no host change (`nome.resolveplan`'s `rp-image-set` is the one caller in every host). A negative answer is refused by `one-option`'s own `< 0` test, which is the literal's rule; a non-resolution (`calc(2px * 1)`, `calc(1x + 1em)`) or a non-math function (a nested `image-set()`) is refused. RED FIRST: seven new imageset cases; at HEAD the first six left 27 passing out of 31 (the four positive ones failed); now 32 of 32. One of them (`max(1x, 2x)` with a comma inside) is the first row that kills the top-level-comma depth guard, which the file had recorded as unkilled. New `bb engine` row: `image-set(url(one.png) 1x, url(two.png) calc(2x * 2))` on a two-times device takes two.png (16x24) at four times, `4 6 true` (dropping the option gives one.png's `8 12 true`); new `embedders` case `an-image-set-at-a-calc-resolution`. MUTATIONS (kin/imageset.kin, under .mutation-lock): res-math always refusing RED (imageset 28 of 32); accepting any valid sort RED (31 of 32); comma split at any depth RED (31 of 32); `one-option` not refusing a negative/refused density RED (29 of 32). One SURVIVOR, a second `< 0` guard inside `res-math`: unreachable because the caller's test already covers it, so it was removed and the comment says why. (2) P2.11's `[!]` (a percentage MIXED with a length in the math layer, "BLOCKED on P2.20's boundary"): SUPERSEDED, ticked -- the boundary came and the pair is carried at used-value time beside the math layer: `abs-length-split` (D906 widths, D907 edges/clamps, D908 block axis), `nome.usedlen`'s per-slot pair (D1039), D1179's min/max/clamp programs across the basis; `bb engine` rows `inline-block size: a percentage width…` (`calc(50% + 10px)`) and D1407's registered `<length-percentage>`. Its parents ticked. (3) P2.5's `[!]` wall-clock budget per stage: STALE, ticked -- D1194 (PR.C2) built it once P7.1/P7.2 gave Java and C# stages: `lk-stage-ms`/`lk-stage` in kin/limits.kin, monotonic host clocks at completed stage boundaries in Go, Rust (`StageClock`), Java and C#, wasm `nome_stage_check`; `bb limits` runs `prod-stage-ms STAGE_MS 0` in four targets plus the quiet-at-default half; SPEC 5.5, docs/limits.md. The old note is kept as the record; P2.5 ticked. (4) P2.21: curve expansion is in kin/glyphpath.kin (P5.2, `bb glyphpath`), scaled and sheared composites are D1383's (B16); point-matched components, CFF `seac`/16.16 operands and the arithmetic/storage operators are named refusals and MOVED to the parking lot ("What P2.21 leaves"); P2.21 ticked. (5) P3.18: `The projection itself` had only `[x]` leaves (D828's loop in four hosts, TEXT, page breaking; the settle loop is kin/projloop.kin's) -- ticked with P3.18. P2.17's similar `[!]` ("a percentage that STAYS a percentage" at computed-value time) is outside this list and left as it was. PERF (no expectation of a cost -- the new path runs only for a function inside an `image-set()` option -- measured anyway because it is the resolve plan): Go and Rust drivers built from 587fd9cc against this tree, interleaved, 5 rounds, CPU seconds min/median: Go small60 1.721/1.783 -> 1.734/1.824, book12 0.729/0.776 -> 0.747/0.794; Rust small60 1.096/1.163 -> 1.133/1.140, book12 0.450/0.479 -> 0.429/0.473 -- noise at load ~30 (docs/research/data/d1446/perf.txt). INVENTORY (kin/scripts/overflow-inventory, four cohorts, four hosts an arm, drivers from main 587fd9cc against this tree rebased there): 1,792 inputs (every tracked test/ HTML, 200 small docs, books 3..192, 100 SVG invoices), 1,792 byte-identical and the hosts agreeing on every PDF -- no input writes a `calc()` resolution (docs/research/data/d1446/inventory-*.json). GATES (GOCACHE in the worktree; on the tree rebased on 587fd9cc/D1444, then rebased again onto e89bed9e/D1448, which changes only docs and ROADMAP): local, one at a time, NOME_REQUIRE_TOOLS=1: api-diff, seams, release-check, docs --lint, gen kin/hello.kin, tables, research-index, imageset (32 of 32), embedders, values, computed, cascade, settings, textcomplete (0 failing), engine (5,593 of 5,593, no SKIP); remote (Linux): engine, unit, limits, identity, driver, check, harnesses, wpt, reftest all PASS (docs/research/data/d1446/gates-*.txt); after the final rebase the cheap sweep again and drift. |

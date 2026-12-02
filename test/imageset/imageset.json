@@ -189,6 +189,60 @@
    ],
    "dpr": 1000000,
    "pick": 0
+  },
+  {
+   "name": "a calc() in a resolution is the resolution it computes to",
+   "value": "image-set(\"a.png\" 1x, \"b.png\" calc(1x * 2))",
+   "want": [
+    "a.png 1000000",
+    "b.png 2000000"
+   ]
+  },
+  {
+   "name": "and a calc() in another resolution unit converts the same way",
+   "value": "image-set(\"a.png\" calc(96dpi * 3))",
+   "want": [
+    "a.png 3000000"
+   ]
+  },
+  {
+   "name": "a comma inside a resolution's max() separates nothing",
+   "value": "image-set(\"a.png\" max(1x, 2x), \"b.png\" 3x)",
+   "want": [
+    "a.png 2000000",
+    "b.png 3000000"
+   ]
+  },
+  {
+   "name": "a calc() that is not a resolution is not one",
+   "value": "image-set(\"a.png\" calc(2px * 1), \"c.png\" 2x)",
+   "want": [
+    "c.png 2000000"
+   ]
+  },
+  {
+   "name": "a negative calc() resolution is refused like a negative literal",
+   "value": "image-set(\"a.png\" calc(1x - 2x), \"c.png\" 2x)",
+   "want": [
+    "c.png 2000000"
+   ]
+  },
+  {
+   "name": "a calc() resolution is chosen like a literal one",
+   "value": "image-set(\"a.png\" 1x, \"b.png\" calc(3x / 1.5))",
+   "want": [
+    "a.png 1000000",
+    "b.png 2000000"
+   ],
+   "dpr": 2000000,
+   "pick": 1
+  },
+  {
+   "name": "a resolution mixed with a font-relative length is refused",
+   "value": "image-set(\"a.png\" calc(1x + 1em), \"c.png\" 2x)",
+   "want": [
+    "c.png 2000000"
+   ]
   }
  ]
 }

@@ -266,6 +266,37 @@ public final class Imageset {
         }
         return -1;
     }
+    public static int resMath(byte[] b, nome.Port.Cells toks, int p, int fe) {
+        // A `<resolution>` written as a math function -- `calc(1x * 2)`,
+        // `max(1x, 2x)` -- as a density at `ss-one`, or -1 for a function
+        // that is not one (D1446).
+        // 
+        // THE MATH LAYER ANSWERS IT, not a second reader here: `abs-length`
+        // already compiles every math function and answers a resolution in
+        // dots per pixel at `one`, which is `ss-one` -- the same scale
+        // `res-density` answers a literal at. A context with no metrics is
+        // enough, because a resolution needs none; a sum that names one
+        // (`calc(1x + 1em)`) is a mixture of sorts and is refused anyway --
+        // the context is FILLED, with zeros, so it is refused rather than
+        // read past the end of.
+        // 
+        // A NEGATIVE ANSWER IS REFUSED BY THE CALLER, whose test is `< 0`:
+        // the refusal and a negative density are one test, which is the
+        // rule `res-density` applies to a literal, so `calc(1x - 2x)` and
+        // `-1x` cost their option alike (a guard here was mutated away and
+        // nothing could tell). And anything that is not a math function --
+        // a nested `image-set()`, which css-images-4 2.4 forbids outright
+        // -- answers `ev-invalid` here and is refused the same way.
+        nome.Port.Cells prog = nome.Port.newCells();
+        nome.Port.Cells ops = nome.Port.newCells();
+        nome.Port.Cells stack = nome.Port.newCells();
+        nome.Port.Cells ctx = nome.Port.newCells();
+        Cssvalues.ctxFill(ctx, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        if (Cssvalues.absLength(prog, ops, stack, ctx, b, toks, p, fe) != Cssvalues.evResolution()) {
+            return -1;
+        }
+        return Cssvalues.mathValue(stack);
+    }
     public static int firstString(nome.Port.Cells toks, int from, int to) {
         // The first string token in a range, for `type("…")`.
         int i = from;
@@ -361,7 +392,13 @@ public final class Imageset {
                             tspan = Sheet.refSpan(b, toks, st);
                         }
                     } else {
-                        bad = 1;
+                        int d = resMath(b, toks, p, fe);
+                        if (d < 0) {
+                            bad = 1;
+                        }
+                        if (d >= 0) {
+                            den = d;
+                        }
                     }
                 }
             }
@@ -465,7 +502,8 @@ public final class Imageset {
             // option may hold a function with arguments -- a nested
             // gradient, a `src()` -- and a guard that has to be
             // REMEMBERED when the grammar grows is a guard that will
-            // not be.
+            // not be. D1446 is that moment: `max(1x, 2x)` is a
+            // resolution now, and its row is the one that kills it.
             if (k == Csstokens.ctComma()) {
                 if (depth == 0) {
                     cut = 1;

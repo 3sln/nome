@@ -289,6 +289,38 @@ func resDensity(b []byte, toks *port.Cells, p int32, to int32) int32 {
 	return -1
 }
 
+func resMath(b []byte, toks *port.Cells, p int32, fe int32) int32 {
+	// A `<resolution>` written as a math function -- `calc(1x * 2)`,
+	// `max(1x, 2x)` -- as a density at `ss-one`, or -1 for a function
+	// that is not one (D1446).
+	//
+	// THE MATH LAYER ANSWERS IT, not a second reader here: `abs-length`
+	// already compiles every math function and answers a resolution in
+	// dots per pixel at `one`, which is `ss-one` -- the same scale
+	// `res-density` answers a literal at. A context with no metrics is
+	// enough, because a resolution needs none; a sum that names one
+	// (`calc(1x + 1em)`) is a mixture of sorts and is refused anyway --
+	// the context is FILLED, with zeros, so it is refused rather than
+	// read past the end of.
+	//
+	// A NEGATIVE ANSWER IS REFUSED BY THE CALLER, whose test is `< 0`:
+	// the refusal and a negative density are one test, which is the
+	// rule `res-density` applies to a literal, so `calc(1x - 2x)` and
+	// `-1x` cost their option alike (a guard here was mutated away and
+	// nothing could tell). And anything that is not a math function --
+	// a nested `image-set()`, which css-images-4 2.4 forbids outright
+	// -- answers `ev-invalid` here and is refused the same way.
+	var prog *port.Cells = port.NewCells()
+	var ops *port.Cells = port.NewCells()
+	var stack *port.Cells = port.NewCells()
+	var ctx *port.Cells = port.NewCells()
+	cssvalues.CtxFill(ctx, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+	if cssvalues.AbsLength(prog, ops, stack, ctx, b, toks, p, fe) != cssvalues.EvResolution() {
+		return -1
+	}
+	return cssvalues.MathValue(stack)
+}
+
 func firstString(toks *port.Cells, from int32, to int32) int32 {
 	toksV := toks.V
 	// The first string token in a range, for `type("…")`.
@@ -386,7 +418,13 @@ func oneOption(out *port.Cells, types *port.Cells, b []byte, toks *port.Cells, f
 						tspan = sheet.RefSpan(b, toks, st)
 					}
 				} else {
-					bad = 1
+					var d int32 = resMath(b, toks, p, fe)
+					if d < 0 {
+						bad = 1
+					}
+					if d >= 0 {
+						den = d
+					}
 				}
 			}
 		}
@@ -494,7 +532,8 @@ func IsParse(out *port.Cells, types *port.Cells, b []byte, toks *port.Cells, i i
 		// option may hold a function with arguments -- a nested
 		// gradient, a `src()` -- and a guard that has to be
 		// REMEMBERED when the grammar grows is a guard that will
-		// not be.
+		// not be. D1446 is that moment: `max(1x, 2x)` is a
+		// resolution now, and its row is the one that kills it.
 		if k == csstokens.CtComma() {
 			if depth == 0 {
 				cut = 1
