@@ -45,7 +45,7 @@ are historical checkpoints; they no longer describe the frontier.
 
 Checked against the tree on 2026-12-02 (D1450); each still blocks the work named.
 
-- **PR.F publication** (first release, repo public, registry and tag publish): "user go-ahead required".
+- **PR.F publication** (first release, registry and tag publish): "user go-ahead required". The repo itself was made public by the owner on 2026-12-01 to reopen GitHub Actions; local main is not pushed.
 - **BA10** (B21: text breaking inside layout): changes every cycling book's bytes; only BA10a and BA10b are byte-identical.
 - **`<foreignObject>`** (B17): inert today, or HTML laid out inside the SVG's Form; nothing is built until decided ("What B17 leaves of SVG input" (a)).
 - **PDF 2.0 / PDF/UA-2 MathML associated files on `Formula`** (B20, SPEC).
@@ -53,6 +53,8 @@ Checked against the tree on 2026-12-02 (D1450); each still blocks the work named
 - **A learned phrase model for `word-break: auto-phrase`** (B24: vendoring BudouX's data and its Apache-2.0 licence).
 - **The orthographic-3D print policy** (P5.9): `preserve-3d`, `perspective` properties and backface culling are flattened by decision (D1173); changing it reopens those leaves.
 - **The UA `body { margin: 8px }`** (HTML rendering default, absent from nome's UA sheet; found by root-margin-001, "What B25 slice 3 leaves" (g)): adding it changes every document's bytes.
+- **XHTML input** (raised 2026-12-02 after D1434): nome parses `.xhtml` / `application/xhtml+xml` as HTML (no XML parser); WPT references written as XHTML can't pass, and EPUB content documents are XHTML. Whether to add an XML parse path is a scope decision.
+- **`--source-root` for spool** (`.mcp.json`): without it spool submits from worktrees fail ("source resolves outside the configured source roots"), so heavy gates run locally or on GitHub instead.
 
 ## Next feature batches
 
