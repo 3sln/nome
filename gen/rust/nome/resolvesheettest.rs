@@ -42,7 +42,7 @@ fn test_resolve_sheet_registers_before_pruning_and_expands_after_keying() {
     crate::port::assert_eq(cn_inherits(names, key), 0, "registration survives descriptor prune");
     crate::port::assert_eq(rule_count(rules), 3, "synthetic root, registration and style positions remain");
     crate::port::assert_eq(rbt_chain(rules, decls, 2), 3, "three flex longhands, invalid colour dropped");
-    crate::port::assert_eq((out).len() as i32, crate::port::blob_len(src) + 84, "lexicon appended once");
+    crate::port::assert_eq((out).len() as i32, crate::port::blob_len(src) + 99, "lexicon appended once");
     crate::port::assert_eq(syn_base(&(out)[..]), crate::port::blob_len(src), "synthetic token bytes stay in range");
 }
 #[test]
@@ -69,7 +69,7 @@ fn test_a_style_attribute_is_a_sheet_kin_builds() {
     let at: i32 = rb_style_attr(src, out, rules, decls, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
     crate::port::assert_eq(at, 0, "the rule build-style answers");
     crate::port::assert_eq(rbt_chain(rules, decls, at), 7, "three flex and four margin longhands; colour and width dropped");
-    crate::port::assert_eq((out).len() as i32, crate::port::blob_len(src) + 84, "the lexicon appended");
+    crate::port::assert_eq((out).len() as i32, crate::port::blob_len(src) + 99, "the lexicon appended");
     crate::port::assert_eq(syn_base(&(out)[..]), crate::port::blob_len(src), "after the attribute's own bytes");
     let ws: &mut Vec<u8> = &mut Vec::<u8>::new();
     let vt: &mut Vec<u8> = &mut Vec::<u8>::new();

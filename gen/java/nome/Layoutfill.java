@@ -990,7 +990,7 @@ public final class Layoutfill {
         // D1428: A LINE-CLAMP CONTAINER establishes an independent
         // formatting context (css-overflow-4 5.3, `continue: collapse`).
         if ((plain == 1) && (Boxtree.bxAt(boxes, b, Boxtree.bfOuter()) != Display.otInline())) {
-            if (Usedtext.utLineClamp(t, rows, el) > 0) {
+            if (Usedtext.utClampContinue(t, rows, el) == 1) {
                 bfc = 1;
             }
         }

@@ -141,6 +141,35 @@ func ovBoxFlags(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells
 	return OvFlags(OvAxis(t, rows, el, usedtext.UsOverflowX()), OvAxis(t, rows, el, usedtext.UsOverflowY()))
 }
 
+func OvClipFlags(flags int32) int32 {
+	// The overflow clip's axes (bits 1 and 2) of a box's flags cell.
+	return flags % 4
+}
+
+func OvClampBits(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, box int32) int32 {
+	// D1435 (css-overflow-4 5.3.1): bit 4 for a LINE-CLAMP CONTAINER, whose
+	// floats are clipped at its block-end content edge, and bit 8 for a
+	// floating box, which is what that clip is for.
+	var el int32 = boxtree.BxAt(boxes, box, boxtree.BfEl())
+	if el < 0 {
+		return 0
+	}
+	if dom.NodeAt(nodes, el, dom.NfKind()) != dom.NkElement() {
+		return 0
+	}
+	var side int32 = usedtext.UtWord(t, rows, el, usedtext.UsFloat(), kwtable.KwtFloatSide())
+	if (side == 0) || (side == 1) {
+		return 8
+	}
+	if (boxtree.BxAt(boxes, box, boxtree.BfOuter()) == display.OtInline()) && (boxtree.BxAt(boxes, box, boxtree.BfInner()) == display.ItFlow()) {
+		return 0
+	}
+	if usedtext.UtClampContinue(t, rows, el) == 1 {
+		return 4
+	}
+	return 0
+}
+
 func OvBuild(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, placed *port.Cells, images *port.Cells) int32 {
 	var n int32 = boxtree.BxCount(boxes)
 	var transforms int32 = htmltransform.HtAny(t, rows)
@@ -148,9 +177,18 @@ func OvBuild(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte, r
 	var masks int32 = usedtext.UtAnyMask(t, rows)
 	var b int32 = 0
 	var enabled int32 = 0
+	var clamps int32 = 0
+	if usedtext.UtSparseCount(rows, usedtext.UsContinue()) != 0 {
+		clamps = 1
+	}
 	for b < n {
 		if (ovBoxFlags(boxes, nodes, t, rows, b) > 0) || (((transforms == 1) || (clips == 1)) || (masks == 1)) {
 			enabled = 1
+		}
+		if clamps == 1 {
+			if OvClampBits(boxes, nodes, t, rows, b) == 4 {
+				enabled = 1
+			}
 		}
 		b += 1
 	}
@@ -167,6 +205,9 @@ func OvBuild(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte, r
 		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
 		var flags int32 = ovBoxFlags(boxes, nodes, t, rows, b)
 		var pos int32 = -1
+		if clamps == 1 {
+			flags += OvClampBits(boxes, nodes, t, rows, b)
+		}
 		if el >= 0 {
 			if dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement() {
 				pos = usedtext.UtWord(t, rows, el, usedtext.UsPosition(), kwtable.KwtPositioned())

@@ -1,0 +1,1322 @@
+{
+"block-ellipsis-001.html": {
+"before": "fail",
+"after": "pass"
+},
+"block-ellipsis-002.html": {
+"before": "pass",
+"after": "pass"
+},
+"block-ellipsis-003.html": {
+"before": "pass",
+"after": "pass"
+},
+"block-ellipsis-004.html": {
+"before": "fail",
+"after": "fail"
+},
+"block-ellipsis-005.html": {
+"before": "fail",
+"after": "fail"
+},
+"block-ellipsis-006.html": {
+"before": "fail",
+"after": "fail"
+},
+"block-ellipsis-007.html": {
+"before": "pass",
+"after": "pass"
+},
+"block-ellipsis-008.html": {
+"before": "pass",
+"after": "pass"
+},
+"block-ellipsis-009.html": {
+"before": "pass",
+"after": "pass"
+},
+"block-ellipsis-010.html": {
+"before": "pass",
+"after": "pass"
+},
+"block-ellipsis-011.html": {
+"before": "pass",
+"after": "pass"
+},
+"block-ellipsis-012.html": {
+"before": "fail",
+"after": "pass"
+},
+"block-ellipsis-013.html": {
+"before": "fail",
+"after": "pass"
+},
+"block-ellipsis-014.html": {
+"before": "fail",
+"after": "pass"
+},
+"block-ellipsis-015.tentative.html": {
+"before": "fail",
+"after": "pass"
+},
+"block-ellipsis-016.html": {
+"before": "fail",
+"after": "pass"
+},
+"block-ellipsis-017.html": {
+"before": "fail",
+"after": "pass"
+},
+"block-ellipsis-018.html": {
+"before": "fail",
+"after": "fail"
+},
+"block-ellipsis-019.html": {
+"before": "fail",
+"after": "fail"
+},
+"block-ellipsis-020.html": {
+"before": "fail",
+"after": "fail"
+},
+"block-ellipsis-021.html": {
+"before": "fail",
+"after": "fail"
+},
+"block-ellipsis-022.html": {
+"before": "pass",
+"after": "pass"
+},
+"block-ellipsis-023.html": {
+"before": "fail",
+"after": "pass"
+},
+"block-ellipsis-024.html": {
+"before": "fail",
+"after": "pass"
+},
+"block-ellipsis-025.html": {
+"before": "fail",
+"after": "fail"
+},
+"block-ellipsis-026.html": {
+"before": "pass",
+"after": "pass"
+},
+"block-ellipsis-027.html": {
+"before": "fail",
+"after": "fail"
+},
+"block-ellipsis-028.html": {
+"before": "fail",
+"after": "fail"
+},
+"block-ellipsis-029.html": {
+"before": "fail",
+"after": "pass"
+},
+"block-ellipsis-030.html": {
+"before": "fail",
+"after": "fail"
+},
+"block-ellipsis-031.html": {
+"before": "pass",
+"after": "pass"
+},
+"block-ellipsis-032.html": {
+"before": "fail",
+"after": "fail"
+},
+"block-ellipsis-033.html": {
+"before": "fail",
+"after": "fail"
+},
+"block-ellipsis-034.html": {
+"before": "fail",
+"after": "pass"
+},
+"block-ellipsis-035.html": {
+"before": "fail",
+"after": "fail"
+},
+"block-ellipsis-036.html": {
+"before": "fail",
+"after": "fail"
+},
+"block-ellipsis-037.html": {
+"before": "fail",
+"after": "fail"
+},
+"block-ellipsis-038.html": {
+"before": "fail",
+"after": "pass"
+},
+"block-ellipsis-039.html": {
+"before": "fail",
+"after": "fail"
+},
+"block-ellipsis-040.html": {
+"before": "fail",
+"after": "fail"
+},
+"block-ellipsis-041.html": {
+"before": "fail",
+"after": "fail"
+},
+"block-ellipsis-bidi-001.html": {
+"before": "pass",
+"after": "pass"
+},
+"block-ellipsis-bidi-002.html": {
+"before": "fail",
+"after": "fail"
+},
+"block-ellipsis-bidi-003.html": {
+"before": "fail",
+"after": "fail"
+},
+"block-ellipsis-bidi-004.html": {
+"before": "fail",
+"after": "fail"
+},
+"block-ellipsis-crash-001.html": {
+"before": "skip",
+"after": "skip"
+},
+"block-ellipsis-quirk-001.html": {
+"before": "fail",
+"after": "fail"
+},
+"block-ellipsis-quirk-002.html": {
+"before": "fail",
+"after": "fail"
+},
+"block-ellipsis-repaint-001.html": {
+"before": "skip",
+"after": "skip"
+},
+"block-ellipsis-repaint-002.html": {
+"before": "skip",
+"after": "skip"
+},
+"block-ellipsis-repaint-003.html": {
+"before": "skip",
+"after": "skip"
+},
+"block-ellipsis-repaint-004.html": {
+"before": "skip",
+"after": "skip"
+},
+"continue-001.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-001.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-002.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-003.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-004.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-005.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-006.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-007.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-008.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-009.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-010.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-011.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-012.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-013.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-014.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-015.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-016.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-017.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-018.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-019.html": {
+"before": "fail",
+"after": "pass"
+},
+"line-clamp-020.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-021.html": {
+"before": "skip",
+"after": "skip"
+},
+"line-clamp-022.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-023.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-024.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-025.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-026.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-027.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-028.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-029.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-030.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-031.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-032.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-033.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-034.html": {
+"before": "fail",
+"after": "pass"
+},
+"line-clamp-035.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-036.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-037.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-038.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-039.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-040-crash.html": {
+"before": "skip",
+"after": "skip"
+},
+"line-clamp-041.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-042.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-043-crash.html": {
+"before": "skip",
+"after": "skip"
+},
+"line-clamp-043.html": {
+"before": "skip",
+"after": "skip"
+},
+"line-clamp-atomic-inline-after-clamp-point-crash.html": {
+"before": "skip",
+"after": "skip"
+},
+"line-clamp-auto-001-crash.html": {
+"before": "skip",
+"after": "skip"
+},
+"line-clamp-auto-001.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-auto-002-crash.html": {
+"before": "skip",
+"after": "skip"
+},
+"line-clamp-auto-002.tentative.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-auto-003.tentative.html": {
+"before": "fail",
+"after": "pass"
+},
+"line-clamp-auto-004.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-auto-005.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-auto-006.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-auto-007.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-auto-008.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-auto-009.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-auto-010.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-auto-011.html": {
+"before": "fail",
+"after": "pass"
+},
+"line-clamp-auto-012.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-auto-013.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-auto-014.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-auto-015.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-auto-016.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-auto-017.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-auto-018.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-auto-019.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-auto-020.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-auto-021.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-auto-022.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-auto-023.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-auto-024.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-auto-025.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-auto-027.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-auto-028.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-auto-029.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-auto-030.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-auto-031.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-auto-032.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-auto-033.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-auto-034.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-auto-035.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-auto-036.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-auto-037.html": {
+"before": "fail",
+"after": "pass"
+},
+"line-clamp-auto-038.html": {
+"before": "skip",
+"after": "skip"
+},
+"line-clamp-auto-039.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-auto-040.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-auto-041.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-auto-042.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-auto-043.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-auto-044.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-auto-045.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-auto-046.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-auto-047.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-auto-048.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-auto-049.html": {
+"before": "skip",
+"after": "skip"
+},
+"line-clamp-auto-050.html": {
+"before": "skip",
+"after": "skip"
+},
+"line-clamp-auto-051.html": {
+"before": "skip",
+"after": "skip"
+},
+"line-clamp-auto-052.html": {
+"before": "skip",
+"after": "skip"
+},
+"line-clamp-auto-053.html": {
+"before": "skip",
+"after": "skip"
+},
+"line-clamp-auto-054.html": {
+"before": "skip",
+"after": "skip"
+},
+"line-clamp-auto-055.html": {
+"before": "skip",
+"after": "skip"
+},
+"line-clamp-auto-056.html": {
+"before": "skip",
+"after": "skip"
+},
+"line-clamp-auto-057.html": {
+"before": "skip",
+"after": "skip"
+},
+"line-clamp-auto-058.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-auto-059.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-auto-060.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-auto-061.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-auto-062.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-auto-063.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-auto-with-ruby-001.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-auto-with-ruby-002.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-auto-with-ruby-003.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-auto-with-ruby-004.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-auto-with-ruby-005.tentative.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-balance-001.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-balance-002.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-balance-003.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-balance-004.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-balance-005.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-balance-006.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-balance-007.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-balance-008.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-balance-009.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-balance-010.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-balance-011.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-balance-012.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-baseline-001.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-bfc-ref.html": {
+"before": "skip",
+"after": "skip"
+},
+"line-clamp-bfc.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-content-height-with-dynamic-change-ref.html": {
+"before": "skip",
+"after": "skip"
+},
+"line-clamp-content-height-with-dynamic-change.html": {
+"before": "skip",
+"after": "skip"
+},
+"line-clamp-dynamic-change-after-clean-content.html": {
+"before": "skip",
+"after": "skip"
+},
+"line-clamp-dynamic-removal.html": {
+"before": "skip",
+"after": "skip"
+},
+"line-clamp-dynamic-width-change.html": {
+"before": "skip",
+"after": "skip"
+},
+"line-clamp-fragmentation-001.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-intrinsic-size-001.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-intrinsic-size-002.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-intrinsic-size-003.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-intrinsic-size-004.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-invalidation-001-ref.html": {
+"before": "skip",
+"after": "skip"
+},
+"line-clamp-invalidation-001.html": {
+"before": "skip",
+"after": "skip"
+},
+"line-clamp-invalidation-002-ref.html": {
+"before": "skip",
+"after": "skip"
+},
+"line-clamp-invalidation-002.html": {
+"before": "skip",
+"after": "skip"
+},
+"line-clamp-preserves-dom-content.html": {
+"before": "skip",
+"after": "skip"
+},
+"line-clamp-preserves-tabbing.html": {
+"before": "skip",
+"after": "skip"
+},
+"line-clamp-text-overflow-001.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-with-abspos-001.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-with-abspos-002.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-with-abspos-003.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-with-abspos-004.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-with-abspos-005.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-with-abspos-006.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-with-abspos-007.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-with-abspos-008.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-with-abspos-009.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-with-abspos-010.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-with-abspos-011.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-with-abspos-012.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-with-abspos-013.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-with-abspos-014.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-with-abspos-015.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-with-abspos-016.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-with-abspos-017.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-with-abspos-018.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-with-abspos-019.html": {
+"before": "skip",
+"after": "skip"
+},
+"line-clamp-with-abspos-020.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-with-abspos-021.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-with-abspos-022.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-with-abspos-023.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-with-abspos-024.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-with-abspos-025.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-with-abspos-026.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-with-block-in-inline-001.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-with-fixed-pos-001.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-with-fixed-pos-002.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-with-fixed-pos-003.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-with-fixed-pos-004.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-with-fixed-pos-005.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-with-fixed-pos-006.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-with-fixed-pos-007.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-with-fixed-pos-008.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-with-fixed-pos-009.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-with-fixed-pos-010.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-with-fixed-pos-011.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-with-fixed-pos-012.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-with-fixed-pos-013.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-with-fixed-pos-014.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-with-fixed-pos-015.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-with-fixed-pos-016.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-with-fixed-pos-017.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-with-floats-001.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-with-floats-002.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-with-floats-003.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-with-floats-004.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-with-floats-005.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-with-floats-006.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-with-floats-007.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-with-floats-008.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-with-floats-009.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-with-floats-010.html": {
+"before": "skip",
+"after": "skip"
+},
+"line-clamp-with-floats-011.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-with-floats-012.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-with-floats-013.html": {
+"before": "skip",
+"after": "skip"
+},
+"line-clamp-with-floats-014.html": {
+"before": "skip",
+"after": "skip"
+},
+"line-clamp-with-floats-015.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-with-floats-016.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-with-floats-017.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-with-popover-001.html": {
+"before": "skip",
+"after": "skip"
+},
+"line-clamp-with-text-overflow-string-001.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-with-text-overflow-string-002.html": {
+"before": "pass",
+"after": "pass"
+},
+"line-clamp-with-text-overflow-string-003.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-with-text-overflow-string-004.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-with-text-overflow-string-005.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-with-text-overflow-string-006.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-with-text-overflow-string-007.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-with-text-overflow-string-008.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-with-text-overflow-string-009.html": {
+"before": "fail",
+"after": "fail"
+},
+"line-clamp-with-text-overflow-string-010-crash.html": {
+"before": "skip",
+"after": "skip"
+},
+"webkit-line-clamp-001.html": {
+"before": "pass",
+"after": "pass"
+},
+"webkit-line-clamp-002.html": {
+"before": "pass",
+"after": "pass"
+},
+"webkit-line-clamp-003.html": {
+"before": "pass",
+"after": "pass"
+},
+"webkit-line-clamp-004.html": {
+"before": "pass",
+"after": "pass"
+},
+"webkit-line-clamp-005.html": {
+"before": "pass",
+"after": "pass"
+},
+"webkit-line-clamp-006.html": {
+"before": "pass",
+"after": "pass"
+},
+"webkit-line-clamp-007.html": {
+"before": "pass",
+"after": "pass"
+},
+"webkit-line-clamp-008.html": {
+"before": "pass",
+"after": "pass"
+},
+"webkit-line-clamp-009.html": {
+"before": "pass",
+"after": "pass"
+},
+"webkit-line-clamp-010.html": {
+"before": "pass",
+"after": "pass"
+},
+"webkit-line-clamp-011.html": {
+"before": "pass",
+"after": "pass"
+},
+"webkit-line-clamp-012.html": {
+"before": "pass",
+"after": "pass"
+},
+"webkit-line-clamp-013.html": {
+"before": "pass",
+"after": "pass"
+},
+"webkit-line-clamp-014.html": {
+"before": "pass",
+"after": "pass"
+},
+"webkit-line-clamp-015.html": {
+"before": "pass",
+"after": "pass"
+},
+"webkit-line-clamp-016.html": {
+"before": "pass",
+"after": "pass"
+},
+"webkit-line-clamp-017.html": {
+"before": "skip",
+"after": "skip"
+},
+"webkit-line-clamp-018.html": {
+"before": "skip",
+"after": "skip"
+},
+"webkit-line-clamp-019.html": {
+"before": "skip",
+"after": "skip"
+},
+"webkit-line-clamp-020.html": {
+"before": "skip",
+"after": "skip"
+},
+"webkit-line-clamp-021.html": {
+"before": "skip",
+"after": "skip"
+},
+"webkit-line-clamp-022.html": {
+"before": "skip",
+"after": "skip"
+},
+"webkit-line-clamp-023.html": {
+"before": "skip",
+"after": "skip"
+},
+"webkit-line-clamp-024.html": {
+"before": "fail",
+"after": "pass"
+},
+"webkit-line-clamp-025.html": {
+"before": "pass",
+"after": "pass"
+},
+"webkit-line-clamp-026.html": {
+"before": "skip",
+"after": "skip"
+},
+"webkit-line-clamp-027.html": {
+"before": "pass",
+"after": "pass"
+},
+"webkit-line-clamp-029.html": {
+"before": "pass",
+"after": "pass"
+},
+"webkit-line-clamp-030.html": {
+"before": "pass",
+"after": "pass"
+},
+"webkit-line-clamp-031.html": {
+"before": "pass",
+"after": "pass"
+},
+"webkit-line-clamp-032.html": {
+"before": "pass",
+"after": "pass"
+},
+"webkit-line-clamp-033.html": {
+"before": "fail",
+"after": "fail"
+},
+"webkit-line-clamp-034.html": {
+"before": "pass",
+"after": "pass"
+},
+"webkit-line-clamp-035.html": {
+"before": "fail",
+"after": "fail"
+},
+"webkit-line-clamp-036.html": {
+"before": "fail",
+"after": "fail"
+},
+"webkit-line-clamp-037.html": {
+"before": "fail",
+"after": "fail"
+},
+"webkit-line-clamp-038.html": {
+"before": "pass",
+"after": "pass"
+},
+"webkit-line-clamp-039.html": {
+"before": "pass",
+"after": "pass"
+},
+"webkit-line-clamp-040.html": {
+"before": "pass",
+"after": "pass"
+},
+"webkit-line-clamp-041-crash.html": {
+"before": "skip",
+"after": "skip"
+},
+"webkit-line-clamp-042-crash.html": {
+"before": "skip",
+"after": "skip"
+},
+"webkit-line-clamp-043.html": {
+"before": "fail",
+"after": "fail"
+},
+"webkit-line-clamp-045.html": {
+"before": "pass",
+"after": "pass"
+},
+"webkit-line-clamp-046.html": {
+"before": "pass",
+"after": "pass"
+},
+"webkit-line-clamp-048.html": {
+"before": "skip",
+"after": "skip"
+},
+"webkit-line-clamp-049.html": {
+"before": "pass",
+"after": "pass"
+},
+"webkit-line-clamp-050.html": {
+"before": "fail",
+"after": "fail"
+},
+"webkit-line-clamp-051.html": {
+"before": "fail",
+"after": "fail"
+},
+"webkit-line-clamp-052.html": {
+"before": "fail",
+"after": "fail"
+},
+"webkit-line-clamp-053.html": {
+"before": "fail",
+"after": "fail"
+},
+"webkit-line-clamp-054-crash.html": {
+"before": "skip",
+"after": "skip"
+},
+"webkit-line-clamp-abspos-001.html": {
+"before": "error",
+"after": "error"
+},
+"webkit-line-clamp-abspos-scrollbar-change.html": {
+"before": "skip",
+"after": "skip"
+},
+"webkit-line-clamp-block-in-inline-001.html": {
+"before": "pass",
+"after": "pass"
+},
+"webkit-line-clamp-bug-1926732-crash.html": {
+"before": "skip",
+"after": "skip"
+},
+"webkit-line-clamp-bug-2063759-crash.html": {
+"before": "skip",
+"after": "skip"
+},
+"webkit-line-clamp-dynamic-001.html": {
+"before": "skip",
+"after": "skip"
+},
+"webkit-line-clamp-with-line-height.html": {
+"before": "pass",
+"after": "pass"
+},
+"webkit-line-clamp-with-max-height.html": {
+"before": "fail",
+"after": "fail"
+}
+}

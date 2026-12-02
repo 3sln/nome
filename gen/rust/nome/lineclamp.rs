@@ -4,23 +4,138 @@
 use crate::nome::adjoin::*;
 use crate::nome::blocklayout::*;
 use crate::nome::boxtree::*;
+use crate::nome::csstokens::*;
 use crate::nome::display::*;
 use crate::nome::dom::*;
+use crate::nome::kwtable::*;
 use crate::nome::multicol::*;
 use crate::nome::para::*;
+use crate::nome::sheet::*;
+use crate::nome::sizing::*;
 use crate::nome::tags::*;
 use crate::nome::usedtext::*;
 
 pub fn lc_any(rows: &mut crate::port::Cells) -> i32 {
     // Whether any element may name a clamp: no sparse row for either
     // property (the common document) means none, and no plan is made.
-    if ut_sparse_count(rows, us_line_clamp()) != 0 {
+    if ut_sparse_count(rows, us_max_lines()) != 0 {
         return 1;
     }
-    if ut_sparse_count(rows, us_webkit_line_clamp()) != 0 {
+    if ut_sparse_count(rows, us_continue()) != 0 {
         return 1;
     }
     return 0;
+}
+pub fn lc_auto_n() -> i32 {
+    // The count a plan with an AUTO clamp point carries: more lines than
+    // any document has, so only the block size cuts (D1435).
+    return 1073741824;
+}
+pub fn lc_auto_is(n: i32) -> i32 {
+    if n == lc_auto_n() {
+        return 1;
+    }
+    return 0;
+}
+pub fn lc_auto_limit(model: &mut crate::port::Cells, b: i32) -> i32 {
+    // D1435: the block size box `b` would have were its automatic block
+    // size infinite (5.2's `auto`), as a content size: its `height`, else
+    // its `max-height` (the smaller of the two when both are set), or -1
+    // when neither is: then the block size is infinite and there is no auto
+    // clamp point.
+    let size: i32 = bm_at(model, b, bm_block_size());
+    let bound: i32 = bm_at(model, b, bm_max_block());
+    let mut got: i32 = -1;
+    if (size != sz_auto()) && (size >= 0) {
+        got = size;
+    }
+    if (bound != sz_auto()) && (bound >= 0) {
+        if (got < 0) || (bound < got) {
+            got = bound;
+        }
+    }
+    return got;
+}
+pub(crate) fn lc_margin(v: i32) -> i32 {
+    if v == sz_auto() {
+        return 0;
+    }
+    return v;
+}
+pub fn lc_walk_to(model: &mut crate::port::Cells, up: &mut crate::port::Cells, c: i32, prev: i32, p: i32, mut acc: &mut crate::port::Cells) -> i32 {
+    // D1435: the block offset in container `c`'s content box where
+    // paragraph `p`'s first line starts, carried in `acc` -- [offset,
+    // pending margin] -- from the end of paragraph `prev` (-1: the start).
+    // The boxes `prev` closes add their block-end border, padding and
+    // margin, the ones `p` opens their block-start ones: an edge flushes
+    // the pending margin, and adjoining margins collapse to the largest
+    // (CSS 2.1 8.3.1, positive margins). In-flow boxes between that hold
+    // no paragraph are not counted.
+    let chain: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut a: i32 = p;
+    let mut steps: i32 = 0;
+    let mut lca: i32 = c;
+    while ((a >= 0) && (a != c)) && (steps < crate::port::cells_len(up)) {
+        crate::port::cells_push(chain, a);
+        a = crate::port::cells_at(up, a);
+        steps += 1;
+    }
+    // Up from `prev` to the first box `p`'s chain holds.
+    let mut x: i32 = prev;
+    let mut guard: i32 = 0;
+    while ((x >= 0) && (x != c)) && (guard < crate::port::cells_len(up)) {
+        let mut k: i32 = 0;
+        let mut hit: i32 = 0;
+        while k < crate::port::cells_len(chain) {
+            if crate::port::cells_at(chain, k) == x {
+                hit = 1;
+            }
+            k += 1;
+        }
+        if hit == 1 {
+            lca = x;
+            guard = crate::port::cells_len(up);
+        } else {
+            let eb: i32 = bm_at(model, x, bm_edges_block_end());
+            let mb: i32 = lc_margin(bm_at(model, x, bm_margin_block_end()));
+            if eb > 0 {
+                crate::port::cells_set(acc, 0, (crate::port::cells_at(acc, 0) + crate::port::cells_at(acc, 1)) + eb);
+                crate::port::cells_set(acc, 1, 0);
+            }
+            if mb > crate::port::cells_at(acc, 1) {
+                crate::port::cells_set(acc, 1, mb);
+            }
+            x = crate::port::cells_at(up, x);
+            guard += 1;
+        }
+    }
+    // Down from below that box to `p`.
+    let mut i: i32 = crate::port::cells_len(chain) - 1;
+    let mut below: i32 = 0;
+    if lca == c {
+        below = 1;
+    }
+    while i >= 0 {
+        let y: i32 = crate::port::cells_at(chain, i);
+        if below == 1 {
+            let eb2: i32 = bm_at(model, y, bm_edges_block_start());
+            let mt: i32 = lc_margin(bm_at(model, y, bm_margin_block_start()));
+            if mt > crate::port::cells_at(acc, 1) {
+                crate::port::cells_set(acc, 1, mt);
+            }
+            if eb2 > 0 {
+                crate::port::cells_set(acc, 0, (crate::port::cells_at(acc, 0) + crate::port::cells_at(acc, 1)) + eb2);
+                crate::port::cells_set(acc, 1, 0);
+            }
+        }
+        if y == lca {
+            below = 1;
+        }
+        i -= 1;
+    }
+    crate::port::cells_set(acc, 0, crate::port::cells_at(acc, 0) + crate::port::cells_at(acc, 1));
+    crate::port::cells_set(acc, 1, 0);
+    return crate::port::cells_at(acc, 0);
 }
 pub fn lc_container(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, b: i32) -> i32 {
     // N when box `b` is a line-clamp container whose N lines are counted
@@ -44,10 +159,19 @@ pub fn lc_container(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     if mu_is_multicol(bm_at(model, b, bm_mc_width()), bm_at(model, b, bm_mc_count())) == 1 {
         return 0;
     }
+    let lines: i32 = ut_line_clamp(t, rows, el);
+    // D1435: AN AUTO CLAMP POINT (5.2's `max-lines: auto`, here `none`)
+    // where no count is given and the block size is limited: the
+    // paragraph container too, which is then its own one paragraph.
+    if (lines == 0) && (ut_clamp_continue(t, rows, el) == 1) {
+        if lc_auto_limit(model, b) >= 0 {
+            return lc_auto_n();
+        }
+    }
     if pa_context(boxes, kids, facts, b) == 1 {
         return 0;
     }
-    return ut_line_clamp(t, rows, el);
+    return lines;
 }
 pub fn lc_independent(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, facts: &mut crate::port::Cells, x: i32) -> i32 {
     // Whether in-flow block-level box `x` establishes an independent
@@ -77,6 +201,11 @@ pub fn lc_collect(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
     // formatting contexts, every paragraph (`pa-context`) one entry.
     // Floats and absolutely positioned boxes are out of the flow and
     // hold no line of it. Answers how many it pushed.
+    if pa_context(boxes, kids, facts, c) == 1 {
+        // D1435: an auto container that is a paragraph is its own one.
+        crate::port::cells_push(out, c);
+        return 1;
+    }
     let stack: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut got: i32 = 0;
     let mut k: i32 = bx_at(boxes, c, bf_count()) - 1;
@@ -308,6 +437,109 @@ pub fn lc_suppress_after(boxes: &mut crate::port::Cells, kids: &mut crate::port:
         }
         a = par;
         steps += 1;
+    }
+    return got;
+}
+pub fn lc_ellipsis_text(t: &[u8], rows: &mut crate::port::Cells, el: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // D1435: the BLOCK OVERFLOW ELLIPSIS of a line in `el`'s block
+    // container (css-overflow-4 4.2) as code points onto `out`: none for
+    // `no-ellipsis` or an empty string, U+2026 for `auto`, else the
+    // `<string>`'s text, its forced line breaks collapsed to spaces (4.2:
+    // as collapsible segment breaks) and absurd lengths cut at 64.
+    // Answers how many.
+    crate::port::cells_drop(out, 0);
+    let kind: i32 = ut_block_ellipsis(t, rows, el);
+    if kind == 0 {
+        return 0;
+    }
+    if kind == 1 {
+        crate::port::cells_push(out, 8230);
+        return 1;
+    }
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut j: i32 = 0;
+    css_tokenize_range(toks, t, ut_from(t, rows, el, us_block_ellipsis()), ut_to(t, rows, el, us_block_ellipsis()));
+    while j < crate::port::cells_len(toks) {
+        if crate::port::cells_at(toks, j) == ct_string() {
+            ref_decode(t, toks, j, out);
+            j = crate::port::cells_len(toks);
+        }
+        j += 3;
+    }
+    if crate::port::cells_len(out) > 64 {
+        crate::port::cells_drop(out, 64);
+    }
+    let mut k: i32 = 0;
+    while k < crate::port::cells_len(out) {
+        if (crate::port::cells_at(out, k) == 10) || (crate::port::cells_at(out, k) == 13) {
+            crate::port::cells_set(out, k, 32);
+        }
+        k += 1;
+    }
+    return crate::port::cells_len(out);
+}
+pub(crate) fn lc_under(up: &mut crate::port::Cells, x: i32, top: i32, stop: i32) -> i32 {
+    // Whether box `x` is `top` or below it, walking no higher than `stop`.
+    let mut a: i32 = x;
+    let mut steps: i32 = 0;
+    while (a >= 0) && (steps < crate::port::cells_len(up)) {
+        if a == top {
+            return 1;
+        }
+        if a == stop {
+            return 0;
+        }
+        a = crate::port::cells_at(up, a);
+        steps += 1;
+    }
+    return 0;
+}
+pub fn lc_clamp_abspos(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, cps: &mut crate::port::Cells, owner: &mut crate::port::Cells, up: &mut crate::port::Cells, b: i32, from: i32) -> i32 {
+    // D1435: an absolutely positioned box placed on a line paragraph `b`
+    // cut (text position `from` on) whose CONTAINING BLOCK is an inline
+    // box of the paragraph that starts on a cut line is visually
+    // suppressed: a suppressed box is in its containing block chain
+    // (css-overflow-4 5.3.1; WPT line-clamp-with-abspos-015). One whose
+    // containing block holds the clamp point, or is outside the
+    // paragraph, stays. Answers how many it suppressed.
+    let mut i: i32 = from;
+    let mut got: i32 = 0;
+    while i < crate::port::cells_len(cps) {
+        if crate::port::cells_at(cps, i) == pa_object() {
+            let ab: i32 = crate::port::cells_at(owner, i);
+            if pa_abs_box(facts, model, ab) == 1 {
+                let mut a: i32 = crate::port::cells_at(up, ab);
+                let mut cb: i32 = -1;
+                let mut steps: i32 = 0;
+                while ((a >= 0) && (a != b)) && ((cb < 0) && (steps < crate::port::cells_len(up))) {
+                    let el: i32 = bx_at(boxes, a, bf_el());
+                    if el >= 0 {
+                        if node_at(nodes, el, nf_kind()) == nk_element() {
+                            if ut_word(t, rows, el, us_position(), kwt_positioned()) >= 0 {
+                                cb = a;
+                            }
+                        }
+                    }
+                    a = crate::port::cells_at(up, a);
+                    steps += 1;
+                }
+                if cb >= 0 {
+                    let mut j: i32 = 0;
+                    let mut first: i32 = -1;
+                    while (j < crate::port::cells_len(cps)) && (first < 0) {
+                        if lc_under(up, crate::port::cells_at(owner, j), cb, b) == 1 {
+                            first = j;
+                        }
+                        j += 1;
+                    }
+                    if first >= from {
+                        bm_set_clamped(model, ab, 1);
+                        got += 1;
+                    }
+                }
+            }
+        }
+        i += 1;
     }
     return got;
 }

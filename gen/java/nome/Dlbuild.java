@@ -1288,8 +1288,27 @@ public final class Dlbuild {
         if (textClip == 1) {
             if ((nome.Port.cellsAt(runs, paintRecord + 1) >= 0) && (nome.Port.cellsAt(runs, paintRecord + 9) == 0)) {
                 nome.Port.Cells markerText = nome.Port.newCells();
-                nome.Port.cellsPush(markerText, 8230);
-                Displaylist.dlPutTextGlyph(tape, nome.Port.cellsAt(runs, paintRecord + 2), nome.Port.cellsAt(runs, paintRecord + 3), nome.Port.cellsAt(runs, paintRecord + 4), nome.Port.cellsAt(runs, paintRecord + 1), x + nome.Port.cellsAt(runs, paintRecord + 5), y + nome.Port.cellsAt(runs, paintRecord + 6), markerText);
+                // D1435: a `block-ellipsis` STRING (`up` 2): its glyphs at
+                // their offsets from the marker, one run carrying its text.
+                if (((paintRecord + 11) < nome.Port.cellsLen(runs)) && (nome.Port.cellsAt(runs, paintRecord + 10) == 2)) {
+                    int mn = nome.Port.cellsAt(runs, paintRecord + 11);
+                    int mtext = (paintRecord + 12) + (mn * 2);
+                    int mx = x + nome.Port.cellsAt(runs, paintRecord + 5);
+                    int my = y + nome.Port.cellsAt(runs, paintRecord + 6);
+                    nome.Port.Cells mglyphs = nome.Port.newCells();
+                    int mk = 0;
+                    while (mk < mn) {
+                        nome.Port.cellsPush(mglyphs, nome.Port.cellsAt(runs, (paintRecord + 12) + (mk * 2)));
+                        nome.Port.cellsPush(mglyphs, mx + nome.Port.cellsAt(runs, (paintRecord + 13) + (mk * 2)));
+                        nome.Port.cellsPush(mglyphs, my);
+                        mk += 1;
+                    }
+                    nome.Port.cellsAppend(markerText, runs, mtext + 1, nome.Port.cellsAt(runs, mtext));
+                    Displaylist.dlPutTextRun(tape, nome.Port.cellsAt(runs, paintRecord + 2), nome.Port.cellsAt(runs, paintRecord + 3), nome.Port.cellsAt(runs, paintRecord + 4), mglyphs, markerText);
+                } else {
+                    nome.Port.cellsPush(markerText, 8230);
+                    Displaylist.dlPutTextGlyph(tape, nome.Port.cellsAt(runs, paintRecord + 2), nome.Port.cellsAt(runs, paintRecord + 3), nome.Port.cellsAt(runs, paintRecord + 4), nome.Port.cellsAt(runs, paintRecord + 1), x + nome.Port.cellsAt(runs, paintRecord + 5), y + nome.Port.cellsAt(runs, paintRecord + 6), markerText);
+                }
                 wrote += 1;
             }
             Displaylist.dlPutUnclip(tape);
@@ -3070,6 +3089,36 @@ public final class Dlbuild {
         }
         return wrote;
     }
+    public static int dbClampClip(nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells borders, int box, int q, nome.Port.Cells path, nome.Port.Cells tape) {
+        int f = Round.rdFpAt(placed, q, Round.rdFpFrag());
+        int mode = Fragment.frAt(frags, f, Fragment.ffMode());
+        int ax = Round.rdFpAt(placed, q, Round.rdFpInline());
+        int ay = Round.rdFpAt(placed, q, Round.rdFpBlock());
+        int aw = Geom.gmWidth(Fragment.frAt(frags, f, Fragment.ffInlineSize()), Fragment.frAt(frags, f, Fragment.ffBlockSize()), mode);
+        int ah = Geom.gmHeight(Fragment.frAt(frags, f, Fragment.ffInlineSize()), Fragment.frAt(frags, f, Fragment.ffBlockSize()), mode);
+        int bottom = bsWidth(borders, box, Border.bdBottom());
+        int left = bsWidth(borders, box, Border.bdLeft());
+        int right = bsWidth(borders, box, Border.bdRight());
+        if (Fragment.frAt(frags, f, Fragment.ffBorder()) >= 0) {
+            right = Fragment.frAt(frags, f, Fragment.ffBorder() + 1);
+            bottom = Fragment.frAt(frags, f, Fragment.ffBorder() + 2);
+            left = Fragment.frAt(frags, f, Fragment.ffBorder() + 3);
+        }
+        if (Fragment.frAt(frags, f, Fragment.ffPadding()) >= 0) {
+            right += Fragment.frAt(frags, f, Fragment.ffPadding() + 1);
+            bottom += Fragment.frAt(frags, f, Fragment.ffPadding() + 2);
+            left += Fragment.frAt(frags, f, Fragment.ffPadding() + 3);
+        }
+        if (mode == Wm.wmHorizontalTb()) {
+            dbRect(path, -134217728, -134217728, 268435455, 134217728 + ((ay + ah) - bottom));
+        } else if (mode == Wm.wmVerticalRl()) {
+            dbRect(path, ax + left, -134217728, 268435455, 268435455);
+        } else {
+            dbRect(path, -134217728, -134217728, 134217728 + ((ax + aw) - right), 268435455);
+        }
+        Displaylist.dlPutClip(tape, Raster.raNonzero(), path);
+        return 1;
+    }
     public static int dbBandClip(nome.Port.Cells frags, int f, int x, int y, int w, int h, nome.Port.Cells path, nome.Port.Cells tape) {
         int size = Fragment.frAt(frags, f, Fragment.ffBandSize());
         int start = Fragment.frAt(frags, f, Fragment.ffBandStart());
@@ -3097,11 +3146,22 @@ public final class Dlbuild {
         int ancestor = box;
         int count = 0;
         int depth = 0;
+        int floaty = Overflowpaint.ovCell(images, start, box, 1) / 8;
         if (phase != Paint.paContent()) {
             ancestor = Overflowpaint.ovCell(images, start, box, 4);
         }
         while ((ancestor >= 0) && (depth < nome.Port.cellsAt(images, start))) {
-            int flags = Overflowpaint.ovCell(images, start, ancestor, 1);
+            int all = Overflowpaint.ovCell(images, start, ancestor, 1);
+            int flags = Overflowpaint.ovClipFlags(all);
+            if ((floaty == 1) && ((ancestor != box) && (((all / 4) % 2) == 1))) {
+                int cq = Overflowpaint.ovPick(images, start, placed, frags, ancestor, p);
+                if (cq >= 0) {
+                    count += dbClampClip(placed, frags, borders, ancestor, cq, path, tape);
+                }
+            }
+            if (all >= 8) {
+                floaty = 1;
+            }
             if (flags > 0) {
                 int q = Overflowpaint.ovPick(images, start, placed, frags, ancestor, p);
                 if (q < 0) {
@@ -3140,7 +3200,24 @@ public final class Dlbuild {
         while (i >= 0) {
             int owner = nome.Port.cellsAt(chain, i);
             int q = Overflowpaint.ovPick(images, start, placed, frags, owner, p);
-            int flags = Overflowpaint.ovCell(images, start, owner, 1);
+            int all = Overflowpaint.ovCell(images, start, owner, 1);
+            int flags = Overflowpaint.ovClipFlags(all);
+            // D1435: a clamp container's clip, for a float below it.
+            if ((q >= 0) && ((i > 0) && (((all / 4) % 2) == 1))) {
+                int j = 0;
+                int below = 0;
+                while (j < i) {
+                    if (Overflowpaint.ovCell(images, start, nome.Port.cellsAt(chain, j), 1) >= 8) {
+                        below = 1;
+                    }
+                    j += 1;
+                }
+                if (below == 1) {
+                    dbClampClip(placed, frags, borders, owner, q, path, tape);
+                    nome.Port.cellsPush(scopes, 0);
+                    count += 1;
+                }
+            }
             if (q >= 0) {
                 int at = Transformpaint.hpAt(images, start, q);
                 if (nome.Port.cellsAt(images, at) == 2) {

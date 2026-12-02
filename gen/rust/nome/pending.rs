@@ -30,7 +30,7 @@ pub fn ps_longhand(src: &mut Vec<u8>, origin: i32, prop: i32, mut out: &mut Vec<
     crate::port::cells_drop(toks, 0);
     css_tokenize(toks, &(source)[..]);
     i = 0;
-    while i < 84 {
+    while i < 99 {
         crate::port::bytes_push(source, SYN_TEXT[(i) as usize]);
         i += 1;
     }

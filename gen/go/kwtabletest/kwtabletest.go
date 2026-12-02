@@ -99,6 +99,10 @@ func TestEachTableIsTheOneItsNameSays(t *testing.T) {
 	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("always"), 0, 6, kwtable.KwtHyphenateLimitLast()), 1, "hyphenate-limit-last has always second")
 	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("spread"), 0, 6, kwtable.KwtHyphenateLimitLast()), 4, "hyphenate-limit-last ends at spread")
 	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("last"), 0, 4, kwtable.KwtFloatDefer()), 1, "float-defer has last second")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("collapse"), 0, 8, kwtable.KwtContinue()), 2, "continue has collapse third")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("-webkit-legacy"), 0, 14, kwtable.KwtContinue()), 3, "continue has -webkit-legacy fourth")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("no-ellipsis"), 0, 11, kwtable.KwtBlockEllipsis()), 0, "block-ellipsis starts at no-ellipsis")
+	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("auto"), 0, 4, kwtable.KwtBlockEllipsis()), 1, "block-ellipsis has auto second")
 }
 
 func TestTheLayoutSaysItsOwnCounts(t *testing.T) {

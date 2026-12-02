@@ -1,0 +1,26 @@
+{
+ "baseline_main": "3d1dc510",
+ "inputs": 1585,
+ "identical": 1567,
+ "hosts_agree": true,
+ "changed": [
+  "test/wpt/css/css-overflow/line-clamp/block-ellipsis-001.html",
+  "test/wpt/css/css-overflow/line-clamp/block-ellipsis-012.html",
+  "test/wpt/css/css-overflow/line-clamp/block-ellipsis-013.html",
+  "test/wpt/css/css-overflow/line-clamp/block-ellipsis-014.html",
+  "test/wpt/css/css-overflow/line-clamp/block-ellipsis-016.html",
+  "test/wpt/css/css-overflow/line-clamp/block-ellipsis-017.html",
+  "test/wpt/css/css-overflow/line-clamp/block-ellipsis-023.html",
+  "test/wpt/css/css-overflow/line-clamp/block-ellipsis-024.html",
+  "test/wpt/css/css-overflow/line-clamp/block-ellipsis-029.html",
+  "test/wpt/css/css-overflow/line-clamp/block-ellipsis-034.html",
+  "test/wpt/css/css-overflow/line-clamp/block-ellipsis-038.html",
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-019.html",
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-034.html",
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-011.html",
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-037.html",
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-with-floats-002.html",
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-with-floats-006.html",
+  "test/wpt/css/css-overflow/line-clamp/webkit-line-clamp-024.html"
+ ]
+}

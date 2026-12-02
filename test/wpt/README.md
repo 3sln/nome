@@ -3,9 +3,9 @@
 Upstream: https://github.com/web-platform-tests/wpt
 Commit: `7a1a52c0470d69eb825d5f07808fc36118563a48`.
 
-`MANIFEST.edn` selects 143 static match reftests (26 from D1205, 84 from B18,
-33 css-overflow line-clamp cases from D1428): 141 executed, two installed-font
-skips. It records all 17 requested suites (14 CSS suites, css-writing-modes,
+`MANIFEST.edn` selects 159 static match reftests (26 from D1205, 84 from B18,
+33 css-overflow line-clamp cases from D1428, 16 from D1435): 157 executed, two
+installed-font skips. It records all 17 requested suites (14 CSS suites, css-writing-modes,
 mathml and css-overflow), the css-gcpm manual-only suite skip,
 per-case expectations/reasons, and SHA-256 pins for every vendored file.
 `LICENSE` is upstream `LICENSE.md` (BSD-3-Clause). Ahem is CC0/public domain;

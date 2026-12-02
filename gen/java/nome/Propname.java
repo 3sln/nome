@@ -105,7 +105,7 @@ public final class Propname {
         if (at < end) {
             if (Csstokens.nameCp(b, at, end) == 45) {
                 int legacyRow = Props.propLegacyStart();
-                while (legacyRow < 519) {
+                while (legacyRow < 522) {
                     if (nameCmp(b, at, end, legacyRow) == 0) {
                         return legacyRow;
                     }
@@ -244,6 +244,9 @@ public final class Propname {
     public static int shLegacyBreak() {
         return 15;
     }
+    public static int shLineClamp() {
+        return 16;
+    }
     public static int shAll() {
         return 7;
     }
@@ -336,7 +339,7 @@ public final class Propname {
         // was visible before, because `expand` answers a SET and the
         // properties the other probes ask about happened to be ones mdn
         // already had in value order.
-        int n = 519;
+        int n = 522;
         int acc = 19;
         int r = 0;
         while (r < n) {

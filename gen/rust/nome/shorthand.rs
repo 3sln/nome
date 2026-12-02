@@ -788,15 +788,16 @@ pub(crate) fn copy_tokens(mut toks: &mut crate::port::Cells, from: i32, to: i32)
     }
     return 0;
 }
-pub static SYN_TEXT: [i32; 84] = [
+pub static SYN_TEXT: [i32; 99] = [
     110, 111, 110, 101, 32, 97, 117, 116, 111, 32, 48, 37, 32, 48, 32, 49,
     32, 114, 111, 119, 32, 99, 111, 108, 117, 109, 110, 32, 100, 101, 110, 115,
     101, 32, 99, 111, 108, 108, 97, 112, 115, 101, 32, 112, 114, 101, 115, 101,
     114, 118, 101, 32, 112, 114, 101, 115, 101, 114, 118, 101, 45, 98, 114, 101,
     97, 107, 115, 32, 119, 114, 97, 112, 32, 110, 111, 119, 114, 97, 112, 32,
-    112, 97, 103, 101
+    112, 97, 103, 101, 32, 45, 119, 101, 98, 107, 105, 116, 45, 108, 101, 103,
+    97, 99, 121
 ];
-pub static SYN_SLOTS: [i32; 42] = [
+pub static SYN_SLOTS: [i32; 45] = [
     0, 0, 4,
     0, 5, 4,
     10, 10, 2,
@@ -810,7 +811,8 @@ pub static SYN_SLOTS: [i32; 42] = [
     0, 52, 15,
     0, 68, 4,
     0, 73, 6,
-    0, 80, 4
+    0, 80, 4,
+    0, 85, 14
 ];
 pub fn syn_none() -> i32 {
     return 0;
@@ -854,6 +856,9 @@ pub fn syn_nowrap() -> i32 {
 pub fn syn_page() -> i32 {
     return 13;
 }
+pub fn syn_webkit_legacy() -> i32 {
+    return 14;
+}
 pub fn syn_base(b: &[u8]) -> i32 {
     // Where the lexicon starts in this blob, or -1 when the blob does
     // not end with it.
@@ -866,7 +871,7 @@ pub fn syn_base(b: &[u8]) -> i32 {
     // lexicon only to a blob that does not already end with it, so a
     // sheet rebuilt from a bundle -- whose bytes came back WITH the
     // lexicon -- does not grow a second copy each time it is read.
-    let n: i32 = 84;
+    let n: i32 = 99;
     let at: i32 = crate::port::blob_len(b) - n;
     let mut i: i32 = 0;
     if at < 0 {
@@ -1604,6 +1609,9 @@ pub(crate) fn one_decl(mut rules: &mut crate::port::Cells, mut decls: &mut crate
     if shape == sh_legacy_break() {
         return expand_legacy_break(rules, decls, vals, toks, b, d, prop, count);
     }
+    if shape == sh_line_clamp() {
+        return expand_line_clamp(rules, decls, vals, toks, b, got, d, prop, n, count);
+    }
     if shape == sh_white_space() {
         return expand_white_space(rules, decls, vals, toks, b, work, accs, flags, mprog, mops, mstack, mctx, got, d, prop, n, count);
     }
@@ -1954,6 +1962,118 @@ pub(crate) fn expand_legacy_break(mut rules: &mut crate::port::Cells, mut decls:
     let name: i32 = decl_at(decls, d, df_name());
     let imp: i32 = decl_at(decls, d, df_important());
     let head: i32 = insert_decl(rules, decls, d, name, vs, ve, imp, longhand_at(prop, 0));
+    drop_decl(rules, decls, d);
+    return head;
+}
+pub(crate) fn lc_legacy_word(b: &[u8], toks: &mut crate::port::Cells, at: i32) -> i32 {
+    // Whether the ident at token `at` is `-webkit-legacy`, ASCII
+    // case-insensitively: fourteen bytes, a hyphen, a `w` and a `y`.
+    if crate::port::cells_at(toks, at) != ct_ident() {
+        return 0;
+    }
+    if crate::port::cells_at(toks, at + 2) != 14 {
+        return 0;
+    }
+    if ws_byte(b, toks, at, 0) != 45 {
+        return 0;
+    }
+    if ws_byte(b, toks, at, 1) != 119 {
+        return 0;
+    }
+    if ws_byte(b, toks, at, 13) != 121 {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn expand_line_clamp(mut rules: &mut crate::port::Cells, mut decls: &mut crate::port::Cells, mut vals: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, b: &[u8], mut got: &mut crate::port::Cells, d: i32, prop: i32, n: i32, count: i32) -> i32 {
+    // `line-clamp` or `-webkit-line-clamp`, expanded. Answers the first
+    // declaration spliced in, or -1 when it was left alone.
+    if n != 3 {
+        return -1;
+    }
+    if count > 3 {
+        return -1;
+    }
+    let base: i32 = syn_base(b);
+    if base < 0 {
+        return -1;
+    }
+    // `none`: one ident of four bytes beginning `n` (the only other
+    // ident of four, `auto`, begins `a`).
+    let first: i32 = value_start(vals, 0);
+    if count == 1 {
+        if crate::port::cells_at(toks, first) == ct_ident() {
+            if crate::port::cells_at(toks, first + 2) == 4 {
+                if ws_byte(b, toks, first, 0) == 110 {
+                    return spread_empty(rules, decls, d, prop, n);
+                }
+            }
+        }
+    }
+    // `got`: the component each longhand takes, or -1.
+    crate::port::cells_drop(got, 0);
+    crate::port::cells_push(got, -1);
+    crate::port::cells_push(got, -1);
+    crate::port::cells_push(got, -1);
+    let mut ci: i32 = 0;
+    while ci < count {
+        let at: i32 = value_start(vals, ci);
+        let kind: i32 = crate::port::cells_at(toks, at);
+        let mut slot: i32 = 0;
+        if kind == ct_string() {
+            slot = 1;
+        }
+        if kind == ct_ident() {
+            if lc_legacy_word(b, toks, at) == 1 {
+                slot = 2;
+            } else {
+                slot = 1;
+            }
+        }
+        if crate::port::cells_at(got, slot) >= 0 {
+            return -1;
+        }
+        crate::port::cells_set(got, slot, ci);
+        ci += 1;
+    }
+    let name: i32 = decl_at(decls, d, df_name());
+    let imp: i32 = decl_at(decls, d, df_important());
+    let legacy: i32 = prop_webkit_line_clamp();
+    let mut k: i32 = 2;
+    let mut head: i32 = -1;
+    while k >= 0 {
+        let c: i32 = crate::port::cells_at(got, k);
+        let mut vs: i32 = crate::port::cells_len(toks);
+        let mut ve: i32 = crate::port::cells_len(toks);
+        let mut lex: i32 = -1;
+        if c >= 0 {
+            vs = value_start(vals, c);
+            ve = value_end(vals, c);
+        }
+        // `-webkit-line-clamp` writes neither of the other two.
+        if prop == legacy {
+            if k == 1 {
+                lex = syn_auto();
+            }
+            if k == 2 {
+                lex = syn_webkit_legacy();
+            }
+        } else if c < 0 {
+            if k == 1 {
+                lex = syn_auto();
+            }
+            if k == 2 {
+                lex = syn_collapse();
+            }
+        }
+        if lex >= 0 {
+            vs = crate::port::cells_len(toks);
+            syn_push(toks, base, lex);
+            ve = crate::port::cells_len(toks);
+        }
+        head = insert_decl(rules, decls, d, name, vs, ve, imp, longhand_at(prop, k));
+        k -= 1;
+    }
     drop_decl(rules, decls, d);
     return head;
 }

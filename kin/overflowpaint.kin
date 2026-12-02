@@ -9,8 +9,9 @@
             [nome.tags :refer [tag-html tag-body]]
             [nome.display :refer [ot-inline it-flow]]
             [nome.dom :refer [node-at nf-kind nf-tag nf-parent nk-element]]
-            [nome.usedtext :refer [ut-mask-active ut-any-mask ut-any-clip ut-blank ut-word us-overflow-x us-overflow-y us-position us-box-decoration-break ut-box-decoration-break]]
-            [nome.kwtable :refer [kwt-overflow kwt-positioned]]
+            [nome.usedtext :refer [ut-mask-active ut-any-mask ut-any-clip ut-blank ut-word us-overflow-x us-overflow-y us-position us-box-decoration-break ut-box-decoration-break
+                                   ut-clamp-continue us-float ut-sparse-count us-continue]]
+            [nome.kwtable :refer [kwt-overflow kwt-positioned kwt-float-side]]
             [nome.round :refer [rd-fp-count rd-fp-at rd-fp-box rd-fp-page rd-fp-inline rd-fp-block rd-fp-frag]]
             [nome.fragment :refer [fr-at ff-inline-size ff-block-size ff-mode]]
             [nome.geom :refer [gm-width gm-height]]
@@ -71,15 +72,35 @@
     (if (and (== (bx-at boxes box (bf-outer)) (ot-inline)) (== (bx-at boxes box (bf-inner)) (it-flow))) (return 0))
     (if (== (ov-propagated nodes t rows el) 1) (return 0))
     (return (ov-flags (ov-axis t rows el (us-overflow-x)) (ov-axis t rows el (us-overflow-y))))))
+(defn ^:pub ^I32 ov-clip-flags [^I32 flags]
+  (comment "The overflow clip's axes (bits 1 and 2) of a box's flags cell.")
+  (return (rem flags 4)))
+(defn ^:pub ^I32 ov-clamp-bits [^Cells boxes ^Cells nodes ^Blob t ^Cells rows ^I32 box]
+  (comment "D1435 (css-overflow-4 5.3.1): bit 4 for a LINE-CLAMP CONTAINER, whose")
+  (comment "floats are clipped at its block-end content edge, and bit 8 for a")
+  (comment "floating box, which is what that clip is for.")
+  (let [^I32 el (bx-at boxes box (bf-el))]
+    (if (< el 0) (return 0))
+    (if (!= (node-at nodes el (nf-kind)) (nk-element)) (return 0))
+    (let [^I32 side (ut-word t rows el (us-float) (kwt-float-side))]
+      (if (or (== side 0) (== side 1)) (return 8)))
+    (if (and (== (bx-at boxes box (bf-outer)) (ot-inline)) (== (bx-at boxes box (bf-inner)) (it-flow))) (return 0))
+    (if (== (ut-clamp-continue t rows el) 1) (return 4))
+    (return 0)))
 (defn ^:pub ^I32 ov-build [^Cells boxes ^Cells kids ^Cells nodes ^Blob t ^Cells rows ^Cells placed ^:mut ^Cells images]
-  (let [^I32 n (bx-count boxes) ^I32 transforms (ht-any t rows) ^I32 clips (ut-any-clip t rows) ^I32 masks (ut-any-mask t rows) ^:mut ^I32 b 0 ^:mut ^I32 enabled 0]
+  (let [^I32 n (bx-count boxes) ^I32 transforms (ht-any t rows) ^I32 clips (ut-any-clip t rows) ^I32 masks (ut-any-mask t rows) ^:mut ^I32 b 0 ^:mut ^I32 enabled 0
+        ^:mut ^I32 clamps 0]
+    (if (!= (ut-sparse-count rows (us-continue)) 0) (set clamps 1))
     (while (< b n)
-      (do (if (or (> (ov-box-flags boxes nodes t rows b) 0) (or (or (== transforms 1) (== clips 1)) (== masks 1))) (set enabled 1)) (set b (+ b 1))))
+      (do (if (or (> (ov-box-flags boxes nodes t rows b) 0) (or (or (== transforms 1) (== clips 1)) (== masks 1))) (set enabled 1))
+          (if (== clamps 1) (if (== (ov-clamp-bits boxes nodes t rows b) 4) (set enabled 1)))
+          (set b (+ b 1))))
     (if (== enabled 0) (return 0))
     (let [^I32 start (cells-len images) ^I32 np (rd-fp-count placed) ^:mut ^I32 p 0]
       (cells-push images n) (cells-push images np) (set b 0)
       (while (< b n)
-        (let [^I32 el (bx-at boxes b (bf-el)) ^I32 flags (ov-box-flags boxes nodes t rows b) ^:mut ^I32 pos -1]
+        (let [^I32 el (bx-at boxes b (bf-el)) ^:mut ^I32 flags (ov-box-flags boxes nodes t rows b) ^:mut ^I32 pos -1]
+          (if (== clamps 1) (set flags (+ flags (ov-clamp-bits boxes nodes t rows b))))
           (if (>= el 0)
             (if (== (node-at nodes el (nf-kind)) (nk-element))
               (set pos (ut-word t rows el (us-position) (kwt-positioned)))))

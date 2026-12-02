@@ -8,13 +8,124 @@ public final class Lineclamp {
     public static int lcAny(nome.Port.Cells rows) {
         // Whether any element may name a clamp: no sparse row for either
         // property (the common document) means none, and no plan is made.
-        if (Usedtext.utSparseCount(rows, Usedtext.usLineClamp()) != 0) {
+        if (Usedtext.utSparseCount(rows, Usedtext.usMaxLines()) != 0) {
             return 1;
         }
-        if (Usedtext.utSparseCount(rows, Usedtext.usWebkitLineClamp()) != 0) {
+        if (Usedtext.utSparseCount(rows, Usedtext.usContinue()) != 0) {
             return 1;
         }
         return 0;
+    }
+    public static int lcAutoN() {
+        // The count a plan with an AUTO clamp point carries: more lines than
+        // any document has, so only the block size cuts (D1435).
+        return 1073741824;
+    }
+    public static int lcAutoIs(int n) {
+        if (n == lcAutoN()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int lcAutoLimit(nome.Port.Cells model, int b) {
+        // D1435: the block size box `b` would have were its automatic block
+        // size infinite (5.2's `auto`), as a content size: its `height`, else
+        // its `max-height` (the smaller of the two when both are set), or -1
+        // when neither is: then the block size is infinite and there is no auto
+        // clamp point.
+        int size = Blocklayout.bmAt(model, b, Blocklayout.bmBlockSize());
+        int bound = Blocklayout.bmAt(model, b, Blocklayout.bmMaxBlock());
+        int got = -1;
+        if ((size != Sizing.szAuto()) && (size >= 0)) {
+            got = size;
+        }
+        if ((bound != Sizing.szAuto()) && (bound >= 0)) {
+            if ((got < 0) || (bound < got)) {
+                got = bound;
+            }
+        }
+        return got;
+    }
+    public static int lcMargin(int v) {
+        if (v == Sizing.szAuto()) {
+            return 0;
+        }
+        return v;
+    }
+    public static int lcWalkTo(nome.Port.Cells model, nome.Port.Cells up, int c, int prev, int p, nome.Port.Cells acc) {
+        // D1435: the block offset in container `c`'s content box where
+        // paragraph `p`'s first line starts, carried in `acc` -- [offset,
+        // pending margin] -- from the end of paragraph `prev` (-1: the start).
+        // The boxes `prev` closes add their block-end border, padding and
+        // margin, the ones `p` opens their block-start ones: an edge flushes
+        // the pending margin, and adjoining margins collapse to the largest
+        // (CSS 2.1 8.3.1, positive margins). In-flow boxes between that hold
+        // no paragraph are not counted.
+        nome.Port.Cells chain = nome.Port.newCells();
+        int a = p;
+        int steps = 0;
+        int lca = c;
+        while (((a >= 0) && (a != c)) && (steps < nome.Port.cellsLen(up))) {
+            nome.Port.cellsPush(chain, a);
+            a = nome.Port.cellsAt(up, a);
+            steps += 1;
+        }
+        // Up from `prev` to the first box `p`'s chain holds.
+        int x = prev;
+        int guard = 0;
+        while (((x >= 0) && (x != c)) && (guard < nome.Port.cellsLen(up))) {
+            int k = 0;
+            int hit = 0;
+            while (k < nome.Port.cellsLen(chain)) {
+                if (nome.Port.cellsAt(chain, k) == x) {
+                    hit = 1;
+                }
+                k += 1;
+            }
+            if (hit == 1) {
+                lca = x;
+                guard = nome.Port.cellsLen(up);
+            } else {
+                int eb = Blocklayout.bmAt(model, x, Blocklayout.bmEdgesBlockEnd());
+                int mb = lcMargin(Blocklayout.bmAt(model, x, Blocklayout.bmMarginBlockEnd()));
+                if (eb > 0) {
+                    nome.Port.cellsSet(acc, 0, (nome.Port.cellsAt(acc, 0) + nome.Port.cellsAt(acc, 1)) + eb);
+                    nome.Port.cellsSet(acc, 1, 0);
+                }
+                if (mb > nome.Port.cellsAt(acc, 1)) {
+                    nome.Port.cellsSet(acc, 1, mb);
+                }
+                x = nome.Port.cellsAt(up, x);
+                guard += 1;
+            }
+        }
+        // Down from below that box to `p`.
+        int i = nome.Port.cellsLen(chain) - 1;
+        int below = 0;
+        if (lca == c) {
+            below = 1;
+        }
+        while (i >= 0) {
+            int y = nome.Port.cellsAt(chain, i);
+            if (below == 1) {
+                int eb2 = Blocklayout.bmAt(model, y, Blocklayout.bmEdgesBlockStart());
+                int mt = lcMargin(Blocklayout.bmAt(model, y, Blocklayout.bmMarginBlockStart()));
+                if (mt > nome.Port.cellsAt(acc, 1)) {
+                    nome.Port.cellsSet(acc, 1, mt);
+                }
+                if (eb2 > 0) {
+                    nome.Port.cellsSet(acc, 0, (nome.Port.cellsAt(acc, 0) + nome.Port.cellsAt(acc, 1)) + eb2);
+                    nome.Port.cellsSet(acc, 1, 0);
+                }
+            }
+            if (y == lca) {
+                below = 1;
+            }
+            i -= 1;
+        }
+        nome.Port.cellsSet(acc, 0, nome.Port.cellsAt(acc, 0) + nome.Port.cellsAt(acc, 1));
+        nome.Port.cellsSet(acc, 1, 0);
+        return nome.Port.cellsAt(acc, 0);
     }
     public static int lcContainer(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, byte[] t, nome.Port.Cells rows, int b) {
         // N when box `b` is a line-clamp container whose N lines are counted
@@ -38,10 +149,19 @@ public final class Lineclamp {
         if (Multicol.muIsMulticol(Blocklayout.bmAt(model, b, Blocklayout.bmMcWidth()), Blocklayout.bmAt(model, b, Blocklayout.bmMcCount())) == 1) {
             return 0;
         }
+        int lines = Usedtext.utLineClamp(t, rows, el);
+        // D1435: AN AUTO CLAMP POINT (5.2's `max-lines: auto`, here `none`)
+        // where no count is given and the block size is limited: the
+        // paragraph container too, which is then its own one paragraph.
+        if ((lines == 0) && (Usedtext.utClampContinue(t, rows, el) == 1)) {
+            if (lcAutoLimit(model, b) >= 0) {
+                return lcAutoN();
+            }
+        }
         if (Para.paContext(boxes, kids, facts, b) == 1) {
             return 0;
         }
-        return Usedtext.utLineClamp(t, rows, el);
+        return lines;
     }
     public static int lcIndependent(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells facts, int x) {
         // Whether in-flow block-level box `x` establishes an independent
@@ -71,6 +191,11 @@ public final class Lineclamp {
         // formatting contexts, every paragraph (`pa-context`) one entry.
         // Floats and absolutely positioned boxes are out of the flow and
         // hold no line of it. Answers how many it pushed.
+        if (Para.paContext(boxes, kids, facts, c) == 1) {
+            // D1435: an auto container that is a paragraph is its own one.
+            nome.Port.cellsPush(out, c);
+            return 1;
+        }
         nome.Port.Cells stack = nome.Port.newCells();
         int got = 0;
         int k = Boxtree.bxAt(boxes, c, Boxtree.bfCount()) - 1;
@@ -302,6 +427,109 @@ public final class Lineclamp {
             }
             a = par;
             steps += 1;
+        }
+        return got;
+    }
+    public static int lcEllipsisText(byte[] t, nome.Port.Cells rows, int el, nome.Port.Cells out) {
+        // D1435: the BLOCK OVERFLOW ELLIPSIS of a line in `el`'s block
+        // container (css-overflow-4 4.2) as code points onto `out`: none for
+        // `no-ellipsis` or an empty string, U+2026 for `auto`, else the
+        // `<string>`'s text, its forced line breaks collapsed to spaces (4.2:
+        // as collapsible segment breaks) and absurd lengths cut at 64.
+        // Answers how many.
+        nome.Port.cellsDrop(out, 0);
+        int kind = Usedtext.utBlockEllipsis(t, rows, el);
+        if (kind == 0) {
+            return 0;
+        }
+        if (kind == 1) {
+            nome.Port.cellsPush(out, 8230);
+            return 1;
+        }
+        nome.Port.Cells toks = nome.Port.newCells();
+        int j = 0;
+        Csstokens.cssTokenizeRange(toks, t, Usedtext.utFrom(t, rows, el, Usedtext.usBlockEllipsis()), Usedtext.utTo(t, rows, el, Usedtext.usBlockEllipsis()));
+        while (j < nome.Port.cellsLen(toks)) {
+            if (nome.Port.cellsAt(toks, j) == Csstokens.ctString()) {
+                Sheet.refDecode(t, toks, j, out);
+                j = nome.Port.cellsLen(toks);
+            }
+            j += 3;
+        }
+        if (nome.Port.cellsLen(out) > 64) {
+            nome.Port.cellsDrop(out, 64);
+        }
+        int k = 0;
+        while (k < nome.Port.cellsLen(out)) {
+            if ((nome.Port.cellsAt(out, k) == 10) || (nome.Port.cellsAt(out, k) == 13)) {
+                nome.Port.cellsSet(out, k, 32);
+            }
+            k += 1;
+        }
+        return nome.Port.cellsLen(out);
+    }
+    public static int lcUnder(nome.Port.Cells up, int x, int top, int stop) {
+        // Whether box `x` is `top` or below it, walking no higher than `stop`.
+        int a = x;
+        int steps = 0;
+        while ((a >= 0) && (steps < nome.Port.cellsLen(up))) {
+            if (a == top) {
+                return 1;
+            }
+            if (a == stop) {
+                return 0;
+            }
+            a = nome.Port.cellsAt(up, a);
+            steps += 1;
+        }
+        return 0;
+    }
+    public static int lcClampAbspos(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells cps, nome.Port.Cells owner, nome.Port.Cells up, int b, int from) {
+        // D1435: an absolutely positioned box placed on a line paragraph `b`
+        // cut (text position `from` on) whose CONTAINING BLOCK is an inline
+        // box of the paragraph that starts on a cut line is visually
+        // suppressed: a suppressed box is in its containing block chain
+        // (css-overflow-4 5.3.1; WPT line-clamp-with-abspos-015). One whose
+        // containing block holds the clamp point, or is outside the
+        // paragraph, stays. Answers how many it suppressed.
+        int i = from;
+        int got = 0;
+        while (i < nome.Port.cellsLen(cps)) {
+            if (nome.Port.cellsAt(cps, i) == Para.paObject()) {
+                int ab = nome.Port.cellsAt(owner, i);
+                if (Para.paAbsBox(facts, model, ab) == 1) {
+                    int a = nome.Port.cellsAt(up, ab);
+                    int cb = -1;
+                    int steps = 0;
+                    while (((a >= 0) && (a != b)) && ((cb < 0) && (steps < nome.Port.cellsLen(up)))) {
+                        int el = Boxtree.bxAt(boxes, a, Boxtree.bfEl());
+                        if (el >= 0) {
+                            if (Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkElement()) {
+                                if (Usedtext.utWord(t, rows, el, Usedtext.usPosition(), Kwtable.kwtPositioned()) >= 0) {
+                                    cb = a;
+                                }
+                            }
+                        }
+                        a = nome.Port.cellsAt(up, a);
+                        steps += 1;
+                    }
+                    if (cb >= 0) {
+                        int j = 0;
+                        int first = -1;
+                        while ((j < nome.Port.cellsLen(cps)) && (first < 0)) {
+                            if (lcUnder(up, nome.Port.cellsAt(owner, j), cb, b) == 1) {
+                                first = j;
+                            }
+                            j += 1;
+                        }
+                        if (first >= from) {
+                            Blocklayout.bmSetClamped(model, ab, 1);
+                            got += 1;
+                        }
+                    }
+                }
+            }
+            i += 1;
         }
         return got;
     }

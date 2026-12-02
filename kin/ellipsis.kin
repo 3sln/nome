@@ -50,6 +50,48 @@
       ;; First cell is patched after all retained groups have been visited.
       (cells-push plan marker-x)))
   (return 1))
+(defn ^I32 el-space [^I32 c]
+  (if (or (== c 32) (== c 9)) (return 1))
+  (if (or (== c 12288) (== c 8203)) (return 1))
+  (return 0))
+(defn ^:pub ^I32 el-plan-block [^Cells text ^:mut ^Cells buf ^Cells visual ^I32 origin
+                                ^I32 left ^I32 right ^I32 rtl ^I32 marker ^I32 wrap
+                                ^:mut ^Cells plan]
+  ;; D1435: css-overflow-4 4.2's FIT of the block overflow ellipsis. The force
+  ;; plan hides the clusters the marker overflows; content is then displaced
+  ;; as if wrapping, back to the last soft wrap opportunity (after white
+  ;; space) before the first hidden cluster, and the white space that would
+  ;; have hung there goes too, so the marker follows the last word kept.
+  ;; With no opportunity -- or none allowed, `text-wrap-mode: nowrap` (`wrap`
+  ;; 0) -- the whole line is displaced and the marker starts it. Left to
+  ;; right only; a right-to-left line keeps the cluster plan.
+  (if (== (el-plan-at text buf visual origin left right rtl marker 1 plan) 0) (return 0))
+  (if (== rtl 1) (return 1))
+  (if (<= (cells-len plan) 2) (return 1))
+  (let [^I32 n (cells-len visual) ^I32 hidden-glyph (cells-at plan 1)
+        ^:mut ^I32 fh 0 ^:mut ^I32 s -1 ^:mut ^I32 j 0 ^:mut ^I32 pen origin]
+    (while (and (< fh n) (!= (cells-at visual fh) hidden-glyph)) (set fh (+ fh 1)))
+    (if (>= fh n) (return 1))
+    (if (== wrap 1)
+      (let [^:mut ^I32 q (- fh 1)]
+        (while (and (>= q 0) (< s 0))
+          (do (if (== (el-space (cells-at text (sh-cluster-at buf (cells-at visual q)))) 1)
+                (set s q))
+              (set q (- q 1))))
+        (if (>= s 0)
+          (while (and (> s 0) (== (el-space (cells-at text (sh-cluster-at buf (cells-at visual (- s 1))))) 1))
+            (set s (- s 1))))))
+    (if (< s 0) (set s 0))
+    (cells-drop plan (- (cells-len plan) 1))
+    (set j s)
+    (while (< j fh)
+      (let [^I32 glyph (cells-at visual j)]
+        (cells-push plan glyph) (cells-push plan (sh-hidden-at buf glyph))
+        (sh-set-hidden buf glyph 1) (set j (+ j 1))))
+    (set j 0)
+    (while (< j s) (do (set pen (+ pen (sh-advance-at buf (cells-at visual j)))) (set j (+ j 1))))
+    (cells-push plan pen))
+  (return 1))
 (defn ^:pub ^I32 el-plan [^Cells text ^:mut ^Cells buf ^Cells visual ^I32 origin
                           ^I32 left ^I32 right ^I32 rtl ^I32 marker ^:mut ^Cells plan]
   (return (el-plan-at text buf visual origin left right rtl marker 0 plan)))

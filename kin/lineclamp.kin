@@ -29,18 +29,94 @@
             [nome.tags :refer [tag-fieldset]]
             [nome.display :refer [ot-inline it-flow it-flow-root]]
             [nome.adjoin :refer [af-at af-flow af-bfc]]
-            [nome.para :refer [pa-context pa-atomic-box pa-abs-box]]
-            [nome.usedtext :refer [ut-line-clamp ut-sparse-count us-line-clamp us-webkit-line-clamp]]
+            [nome.para :refer [pa-context pa-atomic-box pa-abs-box pa-object]]
+            [nome.kwtable :refer [kwt-positioned]]
+            [nome.usedtext :refer [ut-line-clamp ut-clamp-continue ut-sparse-count us-max-lines us-continue
+                                   ut-block-ellipsis ut-from ut-to us-block-ellipsis
+                                   ut-word us-position]]
+            [nome.csstokens :refer [css-tokenize-range ct-string]]
+            [nome.sheet :refer [ref-decode]]
             [nome.multicol :refer [mu-is-multicol]]
-            [nome.blocklayout :refer [bm-at bm-mc-width bm-mc-count bm-set-clamped]]
+            [nome.blocklayout :refer [bm-at bm-mc-width bm-mc-count bm-set-clamped bm-block-size bm-max-block
+                                      bm-margin-block-start bm-margin-block-end
+                                      bm-edges-block-start bm-edges-block-end]]
+            [nome.sizing :refer [sz-auto]]
             [kin.lang :refer [defn return let set while if do comment + - * < > <= >= == != and or]]))
 
 (defn ^:pub ^I32 lc-any [^Cells rows]
   (comment "Whether any element may name a clamp: no sparse row for either")
   (comment "property (the common document) means none, and no plan is made.")
-  (if (!= (ut-sparse-count rows (us-line-clamp)) 0) (return 1))
-  (if (!= (ut-sparse-count rows (us-webkit-line-clamp)) 0) (return 1))
+  (if (!= (ut-sparse-count rows (us-max-lines)) 0) (return 1))
+  (if (!= (ut-sparse-count rows (us-continue)) 0) (return 1))
   (return 0))
+
+(defn ^:pub ^I32 lc-auto-n []
+  (comment "The count a plan with an AUTO clamp point carries: more lines than")
+  (comment "any document has, so only the block size cuts (D1435).")
+  (return 1073741824))
+
+(defn ^:pub ^I32 lc-auto-is [^I32 n]
+  (if (== n (lc-auto-n)) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 lc-auto-limit [^Cells model ^I32 b]
+  (comment "D1435: the block size box `b` would have were its automatic block")
+  (comment "size infinite (5.2's `auto`), as a content size: its `height`, else")
+  (comment "its `max-height` (the smaller of the two when both are set), or -1")
+  (comment "when neither is: then the block size is infinite and there is no auto")
+  (comment "clamp point.")
+  (let [^I32 size (bm-at model b (bm-block-size)) ^I32 bound (bm-at model b (bm-max-block))
+        ^:mut ^I32 got -1]
+    (if (and (!= size (sz-auto)) (>= size 0)) (set got size))
+    (if (and (!= bound (sz-auto)) (>= bound 0))
+      (if (or (< got 0) (< bound got)) (set got bound)))
+    (return got)))
+
+(defn ^I32 lc-margin [^I32 v]
+  (if (== v (sz-auto)) (return 0))
+  (return v))
+
+(defn ^:pub ^I32 lc-walk-to [^Cells model ^Cells up ^I32 c ^I32 prev ^I32 p ^:mut ^Cells acc]
+  (comment "D1435: the block offset in container `c`'s content box where")
+  (comment "paragraph `p`'s first line starts, carried in `acc` -- [offset,")
+  (comment "pending margin] -- from the end of paragraph `prev` (-1: the start).")
+  (comment "The boxes `prev` closes add their block-end border, padding and")
+  (comment "margin, the ones `p` opens their block-start ones: an edge flushes")
+  (comment "the pending margin, and adjoining margins collapse to the largest")
+  (comment "(CSS 2.1 8.3.1, positive margins). In-flow boxes between that hold")
+  (comment "no paragraph are not counted.")
+  (let [^Cells chain (new-cells) ^:mut ^I32 a p ^:mut ^I32 steps 0 ^:mut ^I32 lca c]
+    (while (and (and (>= a 0) (!= a c)) (< steps (cells-len up)))
+      (do (cells-push chain a) (set a (cells-at up a)) (set steps (+ steps 1))))
+    (comment "Up from `prev` to the first box `p`'s chain holds.")
+    (let [^:mut ^I32 x prev ^:mut ^I32 guard 0]
+      (while (and (and (>= x 0) (!= x c)) (< guard (cells-len up)))
+        (let [^:mut ^I32 k 0 ^:mut ^I32 hit 0]
+          (while (< k (cells-len chain))
+            (do (if (== (cells-at chain k) x) (set hit 1)) (set k (+ k 1))))
+          (if (== hit 1)
+            (do (set lca x) (set guard (cells-len up)))
+            (let [^I32 eb (bm-at model x (bm-edges-block-end)) ^I32 mb (lc-margin (bm-at model x (bm-margin-block-end)))]
+              (if (> eb 0)
+                (do (cells-set acc 0 (+ (+ (cells-at acc 0) (cells-at acc 1)) eb)) (cells-set acc 1 0)))
+              (if (> mb (cells-at acc 1)) (cells-set acc 1 mb))
+              (set x (cells-at up x))
+              (set guard (+ guard 1)))))))
+    (comment "Down from below that box to `p`.")
+    (let [^:mut ^I32 i (- (cells-len chain) 1) ^:mut ^I32 below 0]
+      (if (== lca c) (set below 1))
+      (while (>= i 0)
+        (let [^I32 y (cells-at chain i)]
+          (if (== below 1)
+            (let [^I32 eb2 (bm-at model y (bm-edges-block-start)) ^I32 mt (lc-margin (bm-at model y (bm-margin-block-start)))]
+              (if (> mt (cells-at acc 1)) (cells-set acc 1 mt))
+              (if (> eb2 0)
+                (do (cells-set acc 0 (+ (+ (cells-at acc 0) (cells-at acc 1)) eb2)) (cells-set acc 1 0)))))
+          (if (== y lca) (set below 1))
+          (set i (- i 1)))))
+    (cells-set acc 0 (+ (cells-at acc 0) (cells-at acc 1)))
+    (cells-set acc 1 0)
+    (return (cells-at acc 0))))
 
 (defn ^:pub ^I32 lc-container [^Cells boxes ^Cells kids ^Cells facts ^Cells model
                                ^Blob t ^Cells rows ^I32 b]
@@ -58,8 +134,15 @@
     (if (and (== (bx-at boxes b (bf-outer)) (ot-inline)) (== inner (it-flow))) (return 0))
     (if (== (mu-is-multicol (bm-at model b (bm-mc-width)) (bm-at model b (bm-mc-count))) 1)
       (return 0))
-    (if (== (pa-context boxes kids facts b) 1) (return 0))
-    (return (ut-line-clamp t rows el))))
+    (let [^I32 lines (ut-line-clamp t rows el)]
+      (comment "D1435: AN AUTO CLAMP POINT (5.2's `max-lines: auto`, here `none`)")
+      (comment "where no count is given and the block size is limited: the")
+      (comment "paragraph container too, which is then its own one paragraph.")
+      (if (and (== lines 0) (== (ut-clamp-continue t rows el) 1))
+        (if (>= (lc-auto-limit model b) 0)
+          (return (lc-auto-n))))
+      (if (== (pa-context boxes kids facts b) 1) (return 0))
+      (return lines))))
 
 (defn ^:pub ^I32 lc-independent [^Cells boxes ^Cells nodes ^Cells facts ^I32 x]
   (comment "Whether in-flow block-level box `x` establishes an independent")
@@ -82,6 +165,10 @@
   (comment "formatting contexts, every paragraph (`pa-context`) one entry.")
   (comment "Floats and absolutely positioned boxes are out of the flow and")
   (comment "hold no line of it. Answers how many it pushed.")
+  (if (== (pa-context boxes kids facts c) 1)
+    (do (comment "D1435: an auto container that is a paragraph is its own one.")
+        (cells-push out c)
+        (return 1)))
   (let [^Cells stack (new-cells) ^:mut ^I32 got 0 ^:mut ^I32 k (- (bx-at boxes c (bf-count)) 1)]
     (while (>= k 0)
       (do (cells-push stack (bx-kid boxes kids c k)) (set k (- k 1))))
@@ -245,4 +332,75 @@
               (set k (+ k 1)))))
         (set a par)
         (set steps (+ steps 1))))
+    (return got)))
+
+(defn ^:pub ^I32 lc-ellipsis-text [^Blob t ^Cells rows ^I32 el ^:mut ^Cells out]
+  (comment "D1435: the BLOCK OVERFLOW ELLIPSIS of a line in `el`'s block")
+  (comment "container (css-overflow-4 4.2) as code points onto `out`: none for")
+  (comment "`no-ellipsis` or an empty string, U+2026 for `auto`, else the")
+  (comment "`<string>`'s text, its forced line breaks collapsed to spaces (4.2:")
+  (comment "as collapsible segment breaks) and absurd lengths cut at 64.")
+  (comment "Answers how many.")
+  (cells-drop out 0)
+  (let [^I32 kind (ut-block-ellipsis t rows el)]
+    (if (== kind 0) (return 0))
+    (if (== kind 1)
+      (do (cells-push out 8230) (return 1)))
+    (let [^Cells toks (new-cells) ^:mut ^I32 j 0]
+      (css-tokenize-range toks t (ut-from t rows el (us-block-ellipsis)) (ut-to t rows el (us-block-ellipsis)))
+      (while (< j (cells-len toks))
+        (do (if (== (cells-at toks j) (ct-string))
+              (do (ref-decode t toks j out)
+                  (set j (cells-len toks))))
+            (set j (+ j 3))))
+      (if (> (cells-len out) 64) (cells-drop out 64))
+      (let [^:mut ^I32 k 0]
+        (while (< k (cells-len out))
+          (do (if (or (== (cells-at out k) 10) (== (cells-at out k) 13))
+                (cells-set out k 32))
+              (set k (+ k 1)))))
+      (return (cells-len out)))))
+
+(defn ^I32 lc-under [^Cells up ^I32 x ^I32 top ^I32 stop]
+  (comment "Whether box `x` is `top` or below it, walking no higher than `stop`.")
+  (let [^:mut ^I32 a x ^:mut ^I32 steps 0]
+    (while (and (>= a 0) (< steps (cells-len up)))
+      (do (if (== a top) (return 1))
+          (if (== a stop) (return 0))
+          (set a (cells-at up a))
+          (set steps (+ steps 1))))
+    (return 0)))
+
+(defn ^:pub ^I32 lc-clamp-abspos [^Cells boxes ^Cells nodes ^Blob t ^Cells rows ^Cells facts
+                                  ^:mut ^Cells model ^Cells cps ^Cells owner ^Cells up
+                                  ^I32 b ^I32 from]
+  (comment "D1435: an absolutely positioned box placed on a line paragraph `b`")
+  (comment "cut (text position `from` on) whose CONTAINING BLOCK is an inline")
+  (comment "box of the paragraph that starts on a cut line is visually")
+  (comment "suppressed: a suppressed box is in its containing block chain")
+  (comment "(css-overflow-4 5.3.1; WPT line-clamp-with-abspos-015). One whose")
+  (comment "containing block holds the clamp point, or is outside the")
+  (comment "paragraph, stays. Answers how many it suppressed.")
+  (let [^:mut ^I32 i from ^:mut ^I32 got 0]
+    (while (< i (cells-len cps))
+      (do (if (== (cells-at cps i) (pa-object))
+            (let [^I32 ab (cells-at owner i)]
+              (if (== (pa-abs-box facts model ab) 1)
+                (let [^:mut ^I32 a (cells-at up ab) ^:mut ^I32 cb -1 ^:mut ^I32 steps 0]
+                  (while (and (and (>= a 0) (!= a b)) (and (< cb 0) (< steps (cells-len up))))
+                    (do (let [^I32 el (bx-at boxes a (bf-el))]
+                          (if (>= el 0)
+                            (if (== (node-at nodes el (nf-kind)) (nk-element))
+                              (if (>= (ut-word t rows el (us-position) (kwt-positioned)) 0)
+                                (set cb a)))))
+                        (set a (cells-at up a))
+                        (set steps (+ steps 1))))
+                  (if (>= cb 0)
+                    (let [^:mut ^I32 j 0 ^:mut ^I32 first -1]
+                      (while (and (< j (cells-len cps)) (< first 0))
+                        (do (if (== (lc-under up (cells-at owner j) cb b) 1) (set first j))
+                            (set j (+ j 1))))
+                      (if (>= first from)
+                        (do (bm-set-clamped model ab 1) (set got (+ got 1))))))))))
+          (set i (+ i 1))))
     (return got)))

@@ -817,16 +817,17 @@ func copyTokens(toks *port.Cells, from int32, to int32) int32 {
 	return 0
 }
 
-var SynText [84]int32 = [84]int32{
+var SynText [99]int32 = [99]int32{
 	110, 111, 110, 101, 32, 97, 117, 116, 111, 32, 48, 37, 32, 48, 32, 49,
 	32, 114, 111, 119, 32, 99, 111, 108, 117, 109, 110, 32, 100, 101, 110, 115,
 	101, 32, 99, 111, 108, 108, 97, 112, 115, 101, 32, 112, 114, 101, 115, 101,
 	114, 118, 101, 32, 112, 114, 101, 115, 101, 114, 118, 101, 45, 98, 114, 101,
 	97, 107, 115, 32, 119, 114, 97, 112, 32, 110, 111, 119, 114, 97, 112, 32,
-	112, 97, 103, 101,
+	112, 97, 103, 101, 32, 45, 119, 101, 98, 107, 105, 116, 45, 108, 101, 103,
+	97, 99, 121,
 }
 
-var SynSlots [42]int32 = [42]int32{
+var SynSlots [45]int32 = [45]int32{
 	0, 0, 4,
 	0, 5, 4,
 	10, 10, 2,
@@ -841,6 +842,7 @@ var SynSlots [42]int32 = [42]int32{
 	0, 68, 4,
 	0, 73, 6,
 	0, 80, 4,
+	0, 85, 14,
 }
 
 func SynNone() int32 {
@@ -899,6 +901,10 @@ func SynPage() int32 {
 	return 13
 }
 
+func SynWebkitLegacy() int32 {
+	return 14
+}
+
 func SynBase(b []byte) int32 {
 	// Where the lexicon starts in this blob, or -1 when the blob does
 	// not end with it.
@@ -911,7 +917,7 @@ func SynBase(b []byte) int32 {
 	// lexicon only to a blob that does not already end with it, so a
 	// sheet rebuilt from a bundle -- whose bytes came back WITH the
 	// lexicon -- does not grow a second copy each time it is read.
-	var n int32 = 84
+	var n int32 = 99
 	var at int32 = port.BlobLen(b) - n
 	var i int32 = 0
 	if at < 0 {
@@ -1669,6 +1675,9 @@ func oneDecl(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *port.
 	if shape == propname.ShLegacyBreak() {
 		return expandLegacyBreak(rules, decls, vals, toks, b, d, prop, count)
 	}
+	if shape == propname.ShLineClamp() {
+		return expandLineClamp(rules, decls, vals, toks, b, got, d, prop, n, count)
+	}
 	if shape == propname.ShWhiteSpace() {
 		return expandWhiteSpace(rules, decls, vals, toks, b, work, accs, flags, mprog, mops, mstack, mctx, got, d, prop, n, count)
 	}
@@ -2026,6 +2035,121 @@ func expandLegacyBreak(rules *port.Cells, decls *port.Cells, vals *port.Cells, t
 	var name int32 = sheet.DeclAt(decls, d, sheet.DfName())
 	var imp int32 = sheet.DeclAt(decls, d, sheet.DfImportant())
 	var head int32 = sheet.InsertDecl(rules, decls, d, name, vs, ve, imp, propname.LonghandAt(prop, 0))
+	sheet.DropDecl(rules, decls, d)
+	return head
+}
+
+func lcLegacyWord(b []byte, toks *port.Cells, at int32) int32 {
+	toksV := toks.V
+	// Whether the ident at token `at` is `-webkit-legacy`, ASCII
+	// case-insensitively: fourteen bytes, a hyphen, a `w` and a `y`.
+	if toksV[at] != csstokens.CtIdent() {
+		return 0
+	}
+	if toksV[at+2] != 14 {
+		return 0
+	}
+	if wsByte(b, toks, at, 0) != 45 {
+		return 0
+	}
+	if wsByte(b, toks, at, 1) != 119 {
+		return 0
+	}
+	if wsByte(b, toks, at, 13) != 121 {
+		return 0
+	}
+	return 1
+}
+
+func expandLineClamp(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *port.Cells, b []byte, got *port.Cells, d int32, prop int32, n int32, count int32) int32 {
+	// `line-clamp` or `-webkit-line-clamp`, expanded. Answers the first
+	// declaration spliced in, or -1 when it was left alone.
+	if n != 3 {
+		return -1
+	}
+	if count > 3 {
+		return -1
+	}
+	var base int32 = SynBase(b)
+	if base < 0 {
+		return -1
+	}
+	// `none`: one ident of four bytes beginning `n` (the only other
+	// ident of four, `auto`, begins `a`).
+	var first int32 = values.ValueStart(vals, 0)
+	if count == 1 {
+		if port.CellsAt(toks, first) == csstokens.CtIdent() {
+			if port.CellsAt(toks, first+2) == 4 {
+				if wsByte(b, toks, first, 0) == 110 {
+					return spreadEmpty(rules, decls, d, prop, n)
+				}
+			}
+		}
+	}
+	// `got`: the component each longhand takes, or -1.
+	port.CellsDrop(got, 0)
+	port.CellsPush(got, -1)
+	port.CellsPush(got, -1)
+	port.CellsPush(got, -1)
+	var ci int32 = 0
+	for ci < count {
+		var at int32 = values.ValueStart(vals, ci)
+		var kind int32 = port.CellsAt(toks, at)
+		var slot int32 = 0
+		if kind == csstokens.CtString() {
+			slot = 1
+		}
+		if kind == csstokens.CtIdent() {
+			if lcLegacyWord(b, toks, at) == 1 {
+				slot = 2
+			} else {
+				slot = 1
+			}
+		}
+		if port.CellsAt(got, slot) >= 0 {
+			return -1
+		}
+		port.CellsSet(got, slot, ci)
+		ci += 1
+	}
+	var name int32 = sheet.DeclAt(decls, d, sheet.DfName())
+	var imp int32 = sheet.DeclAt(decls, d, sheet.DfImportant())
+	var legacy int32 = props.PropWebkitLineClamp()
+	var k int32 = 2
+	var head int32 = -1
+	for k >= 0 {
+		var c int32 = port.CellsAt(got, k)
+		var vs int32 = port.CellsLen(toks)
+		var ve int32 = port.CellsLen(toks)
+		var lex int32 = -1
+		if c >= 0 {
+			vs = values.ValueStart(vals, c)
+			ve = values.ValueEnd(vals, c)
+		}
+		// `-webkit-line-clamp` writes neither of the other two.
+		if prop == legacy {
+			if k == 1 {
+				lex = SynAuto()
+			}
+			if k == 2 {
+				lex = SynWebkitLegacy()
+			}
+		} else if c < 0 {
+			if k == 1 {
+				lex = SynAuto()
+			}
+			if k == 2 {
+				lex = SynCollapse()
+			}
+		}
+		if lex >= 0 {
+			vs = port.CellsLen(toks)
+			synPush(toks, base, lex)
+			ve = port.CellsLen(toks)
+		}
+		head = sheet.InsertDecl(rules, decls, d, name, vs, ve, imp, propname.LonghandAt(prop, k))
+		k -= 1
+	}
 	sheet.DropDecl(rules, decls, d)
 	return head
 }

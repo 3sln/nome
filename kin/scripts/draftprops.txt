@@ -40,4 +40,7 @@ page-break-inside     mdn                host BreakValues -- the legacy break-in
 hyphenate-limit-lines css-text-4         nome.lines -- successive hyphenated lines, §6.3.5
 hyphenate-limit-zone  css-text-4         nome.lines -- room before justification, §6.3.3
 hyphenate-limit-last  css-text-4         nome.lines -- the last full line unhyphenated, §6.3.6 (B12)
-text-spacing-trim     css-text-4         nome.cjkspace -- fullwidth punctuation trimming, §8.5 (B14)
+max-lines             css-overflow-4     nome.usedtext ut-line-clamp -- the clamp count, longhand of line-clamp (D1435)
+block-ellipsis        css-overflow-4     nome.usedtext ut-block-ellipsis -- the clamped line's marker (D1435)
+continue              css-overflow-4     nome.usedtext ut-line-clamp -- collapse or -webkit-legacy (D1435)
+text-spacing-trim     css-text-4        nome.cjkspace -- fullwidth punctuation trimming, §8.5 (B14)

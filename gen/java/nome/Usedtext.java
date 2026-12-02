@@ -518,10 +518,10 @@ public final class Usedtext {
     public static int usBackgroundAttachment() {
         return 178;
     }
-    public static int usLineClamp() {
+    public static int usMaxLines() {
         return 179;
     }
-    public static int usWebkitLineClamp() {
+    public static int usContinue() {
         return 180;
     }
     public static int usWebkitBoxOrient() {
@@ -629,8 +629,11 @@ public final class Usedtext {
     public static int usNomePdfRole() {
         return 215;
     }
+    public static int usBlockEllipsis() {
+        return 216;
+    }
     public static int utExtraCount() {
-        return 83;
+        return 84;
     }
     public static int utExtraProp(int field) {
         if (field >= 80) {
@@ -639,6 +642,9 @@ public final class Usedtext {
             }
             if (field == 81) {
                 return Props.propNomeInsetOutside();
+            }
+            if (field == 83) {
+                return Props.propBlockEllipsis();
             }
             return Props.propNomePdfRole();
         }
@@ -856,10 +862,10 @@ public final class Usedtext {
             return Props.propBackgroundAttachment();
         }
         if (field == 46) {
-            return Props.propLineClamp();
+            return Props.propMaxLines();
         }
         if (field == 47) {
-            return Props.propWebkitLineClamp();
+            return Props.propContinue();
         }
         if (field == 48) {
             return Props.propWebkitBoxOrient();
@@ -980,11 +986,14 @@ public final class Usedtext {
         if (prop == Props.propBackgroundAttachment()) {
             return 45;
         }
-        if (prop == Props.propLineClamp()) {
+        if (prop == Props.propMaxLines()) {
             return 46;
         }
-        if (prop == Props.propWebkitLineClamp()) {
+        if (prop == Props.propContinue()) {
             return 47;
+        }
+        if (prop == Props.propBlockEllipsis()) {
+            return 83;
         }
         if (prop == Props.propWebkitBoxOrient()) {
             return 48;
@@ -2082,6 +2091,14 @@ public final class Usedtext {
             wrap = 1;
         }
         return Para.paWsMode(collapse, wrap);
+    }
+    public static int utNowrap(byte[] t, nome.Port.Cells rows, int el) {
+        // D1435: 1 when `text-wrap-mode` is `nowrap` (no soft wrap
+        // opportunity for the block overflow ellipsis to displace to).
+        if (utWord(t, rows, el, usTextWrapMode(), Kwtable.kwtTextWrapMode()) == 1) {
+            return 1;
+        }
+        return 0;
     }
     public static int utRtl(byte[] t, nome.Port.Cells rows, int el) {
         // 1 when `direction` is `rtl`.
@@ -3582,19 +3599,17 @@ public final class Usedtext {
         }
         return kind;
     }
-    public static int utLineClamp(byte[] t, nome.Port.Cells rows, int el) {
-        // B7 (D1321): how many lines `el`'s own lines stop at, or 0 for
-        // none. `line-clamp: N` (css-overflow-4 13.1, its `max-lines`),
-        // else the legacy `-webkit-line-clamp: N` -- which 13.2 makes
-        // `continue: -webkit-legacy`, a clamp ONLY on a `-webkit-box` or
-        // `-webkit-inline-box` whose `-webkit-box-orient` is `vertical`.
-        long own = utInteger(t, rows, el, usLineClamp());
-        if (own >= ((long) 1)) {
-            if (own <= ((long) 2147483647)) {
-                return (int) own;
-            }
+    public static int utClampContinue(byte[] t, nome.Port.Cells rows, int el) {
+        // D1435: 1 when `el`'s `continue` makes it a line-clamp container
+        // (css-overflow-4 5.3): `collapse`, or `-webkit-legacy` -- which acts
+        // ONLY on a `-webkit-box` or `-webkit-inline-box` whose
+        // `-webkit-box-orient` is `vertical` (5.1.1). `line-clamp` and
+        // `-webkit-line-clamp` are its shorthands, so the later one wins.
+        int c = utWord(t, rows, el, usContinue(), Kwtable.kwtContinue());
+        if (c == 2) {
+            return 1;
         }
-        if (utAt(rows, el, usWebkitLineClamp()) < 0) {
+        if (c != 3) {
             return 0;
         }
         if (utWord(t, rows, el, usDisplay(), Kwtable.kwtLegacyBox()) < 0) {
@@ -3603,13 +3618,44 @@ public final class Usedtext {
         if (utWord(t, rows, el, usWebkitBoxOrient(), Kwtable.kwtBoxOrient()) != 1) {
             return 0;
         }
-        long legacy = utInteger(t, rows, el, usWebkitLineClamp());
-        if (legacy >= ((long) 1)) {
-            if (legacy <= ((long) 2147483647)) {
-                return (int) legacy;
+        return 1;
+    }
+    public static int utLineClamp(byte[] t, nome.Port.Cells rows, int el) {
+        // B7 (D1321): how many lines `el`'s own lines stop at, or 0 for
+        // none: its `max-lines` N (css-overflow-4 5.2) when it is a
+        // line-clamp container (`ut-clamp-continue`). D1435: read off the
+        // longhands, which `line-clamp` and `-webkit-line-clamp` both set.
+        if (utClampContinue(t, rows, el) == 0) {
+            return 0;
+        }
+        long own = utInteger(t, rows, el, usMaxLines());
+        if (own >= ((long) 1)) {
+            if (own <= ((long) 2147483647)) {
+                return (int) own;
             }
         }
         return 0;
+    }
+    public static int utBlockEllipsis(byte[] t, nome.Port.Cells rows, int el) {
+        // D1435: what `el`'s `block-ellipsis` (css-overflow-4 4.2) puts at
+        // the end of the last line before a clamp point: 0 nothing
+        // (`no-ellipsis`, the initial value), 1 U+2026 (`auto`, the pinned
+        // draft's `ellipsis`), 2 a `<string>` -- the computed text from
+        // `ut-from` to `ut-to`, which the caller decodes.
+        if (utAt(rows, el, usBlockEllipsis()) < 0) {
+            return 0;
+        }
+        int w = utWord(t, rows, el, usBlockEllipsis(), Kwtable.kwtBlockEllipsis());
+        if (w == 0) {
+            return 0;
+        }
+        if (w > 0) {
+            return 1;
+        }
+        if (utFrom(t, rows, el, usBlockEllipsis()) >= utTo(t, rows, el, usBlockEllipsis())) {
+            return 0;
+        }
+        return 2;
     }
     public static int utLegacyFlexbox(byte[] t, nome.Port.Cells rows, int el) {
         // B24: is `el` the Compatibility Standard's LEGACY HORIZONTAL

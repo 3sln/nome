@@ -11,7 +11,7 @@ public final class Resolvesheet {
         Resolveplan.rpCopy(out, src, 0, nome.Port.blobLen(src));
         if (Shorthand.synBase(src) < 0) {
             int i = 0;
-            while (i < 84) {
+            while (i < 99) {
                 nome.Port.bytesPush(out, Shorthand.SYN_TEXT[i]);
                 i += 1;
             }
@@ -43,7 +43,7 @@ public final class Resolvesheet {
         Resolveplan.rpCopy(out, attr, 0, nome.Port.blobLen(attr));
         if (Shorthand.synBase(attr) < 0) {
             int i = 0;
-            while (i < 84) {
+            while (i < 99) {
                 nome.Port.bytesPush(out, Shorthand.SYN_TEXT[i]);
                 i += 1;
             }

@@ -35,7 +35,7 @@ func PsLonghand(src *port.Bytes, origin int32, prop int32, out *port.Bytes) int3
 	port.CellsDrop(toks, 0)
 	csstokens.CssTokenize(toks, port.BytesBlob(source))
 	i = 0
-	for i < 84 {
+	for i < 99 {
 		port.BytesPush(source, shorthand.SynText[i])
 		i += 1
 	}

@@ -1923,6 +1923,8 @@ public static class Textpass {
         nome.Port.Cells emarker = nome.Port.NewCells();
         int markerUp = 0;
         int markerCentre = 0;
+        nome.Port.Cells estr = nome.Port.NewCells();
+        nome.Port.Cells etextcp = nome.Port.NewCells();
         int li = 0;
         TpLineTable(@out, owner, lmetrics, b, count, lbs, lheight, lbase, lbat, lbw, lbv);
         // EACH LINE'S TOP ONCE (D1098), `pa-line-top-of`'s sum of the
@@ -2013,24 +2015,50 @@ public static class Textpass {
         // css-overflow-4 13.4's `block-ellipsis: auto`: after the line's
         // content (a wrapped line's trailing space hangs and is not in it),
         // hiding what it then overflows.
+        // D1435: ITS `block-ellipsis` (css-overflow-4 4.2, inherited from the
+        // clamp container): none, U+2026, or a string shaped in the
+        // paragraph's face (a horizontal line's: a vertical one keeps
+        // U+2026), each glyph's offset from the marker in `estr`. It is fitted
+        // by displacing content to the last soft wrap opportunity
+        // (`el-plan-block`).
         if ((clamped == 1) && (ellipsisGlyph < 0)) {
-            int last = count - 1;
-            int left = x0 + nome.Port.CellsAt(bstart, last);
-            int room = nome.Port.CellsAt(bavail, last);
-            int lineOrigin = left + Para.PaLineOffset(cps, buf, @out, last, align, rtl, room, indent);
-            int font = Vertical.VtMarker((faces)[pface], Cmap.GlyphFor((faces)[pface], 8230), size, markerCentre, markerUp, emarker);
-            int markWidth = nome.Port.CellsAt(emarker, 1);
-            int vfrom = nome.Port.CellsAt(vstart, last);
-            int vto = nome.Port.CellsAt(vstart, last + 1);
-            nome.Port.Cells lastvis = nome.Port.NewCells();
-            if (vto > vfrom) {
-                nome.Port.CellsAppend(lastvis, visall, vfrom, vto - vfrom);
-            }
-            if (Ellipsis.ElPlanAt(cps, buf, lastvis, lineOrigin, left, left + room, rtl, markWidth, 1, ellipsisPlan) == 1) {
-                ellipsisGlyph = font;
-                ellipsisLine = last;
-                clipText = 1;
-                ellipsisX = nome.Port.CellsAt(ellipsisPlan, nome.Port.CellsLen(ellipsisPlan) - 1);
+            nome.Port.Cells etext = nome.Port.NewCells();
+            int en = Lineclamp.LcEllipsisText(t, rows, el, etext);
+            if (en > 0) {
+                int last = count - 1;
+                int left = x0 + nome.Port.CellsAt(bstart, last);
+                int room = nome.Port.CellsAt(bavail, last);
+                int lineOrigin = left + Para.PaLineOffset(cps, buf, @out, last, align, rtl, room, indent);
+                byte[] mface = (faces)[pface];
+                int font = Vertical.VtMarker(mface, Cmap.GlyphFor(mface, 8230), size, markerCentre, markerUp, emarker);
+                int markWidth = nome.Port.CellsAt(emarker, 1);
+                int vfrom = nome.Port.CellsAt(vstart, last);
+                int vto = nome.Port.CellsAt(vstart, last + 1);
+                nome.Port.Cells lastvis = nome.Port.NewCells();
+                if ((nome.Port.CellsLen(orient) == 0) && ((en > 1) || (nome.Port.CellsAt(etext, 0) != 8230))) {
+                    int mupem = Metrics.UnitsPerEm(mface);
+                    int ek = 0;
+                    int epen = 0;
+                    while (ek < en) {
+                        int eg = Cmap.GlyphFor(mface, nome.Port.CellsAt(etext, ek));
+                        nome.Port.CellsPush(estr, eg);
+                        nome.Port.CellsPush(estr, epen);
+                        epen += Lu.LuScale(Metrics.Advance(mface, eg), size, mupem);
+                        ek += 1;
+                    }
+                    font = nome.Port.CellsAt(estr, 0);
+                    markWidth = epen;
+                    nome.Port.CellsDrop(emarker, 0);
+                }
+                if (vto > vfrom) {
+                    nome.Port.CellsAppend(lastvis, visall, vfrom, vto - vfrom);
+                }
+                if (Ellipsis.ElPlanBlock(cps, buf, lastvis, lineOrigin, left, left + room, rtl, markWidth, 1 - Usedtext.UtNowrap(t, rows, el), ellipsisPlan) == 1) {
+                    ellipsisGlyph = font;
+                    ellipsisLine = last;
+                    clipText = 1;
+                    ellipsisX = nome.Port.CellsAt(ellipsisPlan, nome.Port.CellsLen(ellipsisPlan) - 1);
+                }
             }
         }
         int hidden = 1;
@@ -2285,7 +2313,18 @@ public static class Textpass {
                         nome.Port.CellsPush(runs, x0 + nome.Port.CellsAt(bavail, 0));
                         nome.Port.CellsPush(runs, ellipsisOnce);
                         ellipsisOnce = 1;
-                        nome.Port.CellsPush(runs, markerUp);
+                        // D1435: A STRING MARKER's record goes on: `up` 2, then its
+                        // glyph count, each glyph and its offset, and its text.
+                        if (nome.Port.CellsLen(estr) > 0) {
+                            nome.Port.CellsPush(runs, 2);
+                            nome.Port.CellsPush(runs, nome.Port.CellsLen(estr) / 2);
+                            nome.Port.CellsAppend(runs, estr, 0, nome.Port.CellsLen(estr));
+                            Lineclamp.LcEllipsisText(t, rows, el, etextcp);
+                            nome.Port.CellsPush(runs, nome.Port.CellsLen(etextcp));
+                            nome.Port.CellsAppend(runs, etextcp, 0, nome.Port.CellsLen(etextcp));
+                        } else {
+                            nome.Port.CellsPush(runs, markerUp);
+                        }
                     }
                     if (ks > 0) {
                         int sat = nome.Port.CellsLen(runs);
@@ -3019,6 +3058,13 @@ public static class Textpass {
         // and `lc-follow`, whether a clamp opportunity follows it,
         // which puts the ellipsis on a last line nothing cut.
         int clampAt = lcLimit;
+        // D1435: -2 is an auto clamp point at the container's start:
+        // no line of it shows.
+        if (lcLimit == -2) {
+            nome.Port.CellsSet(lns, b * Blocklayout.BlLinesStride(), 0);
+            Blocklayout.BmSetClampPoint(model, b, 1);
+            return 0;
+        }
         if (clampAt < 0) {
             if (Boxtree.BxAt(boxes, b, Boxtree.BfEl()) >= 0) {
                 clampAt = Usedtext.UtLineClamp(t, rows, el);
@@ -3035,6 +3081,9 @@ public static class Textpass {
                 clamped = 1;
             }
             TpClampFloats(facts, model, cps, owner, Lines.LnLineEnd(@out, count - 1));
+            if (clamped == 1) {
+                Lineclamp.LcClampAbspos(boxes, nodes, t, rows, facts, model, cps, owner, up, b, Lines.LnLineEnd(@out, count - 1));
+            }
         }
         Blocklayout.BmSetClampPoint(model, b, clamped);
         Lines.LnRenderLines(cps, controls, @out);
@@ -3832,6 +3881,62 @@ public static class Textpass {
         TcTaint(up, tdirty, b);
         return got;
     }
+    internal static int TpDropTo(nome.Port.Cells marks, int at, nome.Port.Cells heights, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells atomics, nome.Port.Cells links, nome.Port.Cells rects) {
+        // D1435: drop what was appended since `marks` from `at` (the six
+        // arenas' lengths before a paragraph's first breaking), so breaking
+        // it again does not leave a second copy -- duplicate links, atomics.
+        nome.Port.CellsDrop(heights, nome.Port.CellsAt(marks, at));
+        nome.Port.CellsDrop(runs, nome.Port.CellsAt(marks, at + 1));
+        nome.Port.CellsDrop(uni, nome.Port.CellsAt(marks, at + 2));
+        nome.Port.CellsDrop(atomics, nome.Port.CellsAt(marks, at + 3));
+        nome.Port.CellsDrop(links, nome.Port.CellsAt(marks, at + 4));
+        nome.Port.CellsDrop(rects, nome.Port.CellsAt(marks, at + 5));
+        return 0;
+    }
+    internal static int TpUnsee(nome.Port.Cells seen, int p, nome.Port.Cells texts) {
+        // D1435: forget that paragraph `p` wrote its text boxes' rows this
+        // pass (`seen`), so breaking it again writes them again; a row that
+        // pointed into what `tp-drop-to` dropped is reset to nothing.
+        int k = 0;
+        while (k < nome.Port.CellsLen(seen)) {
+            if (nome.Port.CellsAt(seen, k) == p) {
+                int row = k * Dlbuild.TxStride();
+                nome.Port.CellsSet(seen, k, -1);
+                // And its row as `tp-init-texts` writes it: nothing.
+                if ((row + Dlbuild.TxStride()) <= nome.Port.CellsLen(texts)) {
+                    nome.Port.CellsSet(texts, row, -1);
+                    nome.Port.CellsSet(texts, row + 1, 0);
+                    nome.Port.CellsSet(texts, row + 2, -1);
+                    nome.Port.CellsSet(texts, row + 3, 0);
+                    nome.Port.CellsSet(texts, row + 4, Dlbuild.BgNone());
+                    nome.Port.CellsSet(texts, row + 5, 0);
+                    nome.Port.CellsSet(texts, row + 6, -1);
+                    nome.Port.CellsSet(texts, row + 7, -1);
+                    nome.Port.CellsSet(texts, row + 8, 0);
+                    nome.Port.CellsSet(texts, row + 9, 0);
+                    nome.Port.CellsSet(texts, row + 10, 0);
+                    nome.Port.CellsSet(texts, row + 11, 0);
+                }
+            }
+            k += 1;
+        }
+        return 0;
+    }
+    internal static int TpClampBreak(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, byte[][] faces, nome.Port.Cells ff, nome.Port.Cells fnm, nome.Port.Cells ftx, nome.Port.Cells cover, nome.Port.Cells ranges, nome.Port.Cells memo, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lns, nome.Port.Cells heights, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells atomics, nome.Port.Cells intr, nome.Port.Cells bands, nome.Port.Cells auto, nome.Port.Cells links, nome.Port.Cells widths, nome.Port.Cells lmetrics, nome.Port.Cells lbs, nome.Port.Cells lastBase, nome.Port.Cells up, nome.Port.Cells bparents, nome.Port.Cells ubidi, nome.Port.Cells bface, nome.Port.Cells seen, nome.Port.Cells owidths, nome.Port.Cells wrote, nome.Port.Cells tc, nome.Port.Cells tdata, nome.Port.Cells tdirty, nome.Port.Cells tstat, nome.Port.Cells bix, nome.Port.Cells blist, int root, nome.Port.Cells pd, nome.Port.Cells wc, nome.Port.Cells consumed, nome.Port.Cells trace, nome.Port.Cells rects, int keep, int reuse, nome.Port.Cells changes, nome.Port.Cells lcmap, nome.Port.Cells lcplan, int p, int limit, int follow) {
+        // One paragraph `p` of a line-clamp container broken with its share
+        // `limit` and `follow` (D1428), fresh or through the kept tables.
+        // `lcmap`/`lcplan` are unused here: the parameter list is
+        // `tp-clamp-run`'s. Answers how many it measured.
+        if (keep == -1) {
+            return TpParagraph(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, p, root, pd, wc, consumed, trace, rects, -1, -1, -1, limit, follow);
+        }
+        if (reuse >= 2) {
+            nome.Port.CellsPush(changes, p);
+            nome.Port.CellsSet(lns, p * Blocklayout.BlLinesStride(), 0);
+            nome.Port.CellsSet(lns, (p * Blocklayout.BlLinesStride()) + 1, 0);
+        }
+        return TpParagraphKept(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, tc, tdata, tdirty, tstat, bix, blist, p, root, pd, wc, consumed, trace, rects, limit, follow);
+    }
     internal static int TpClampRun(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, byte[][] faces, nome.Port.Cells ff, nome.Port.Cells fnm, nome.Port.Cells ftx, nome.Port.Cells cover, nome.Port.Cells ranges, nome.Port.Cells memo, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lns, nome.Port.Cells heights, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells atomics, nome.Port.Cells intr, nome.Port.Cells bands, nome.Port.Cells auto, nome.Port.Cells links, nome.Port.Cells widths, nome.Port.Cells lmetrics, nome.Port.Cells lbs, nome.Port.Cells lastBase, nome.Port.Cells up, nome.Port.Cells bparents, nome.Port.Cells ubidi, nome.Port.Cells bface, nome.Port.Cells seen, nome.Port.Cells owidths, nome.Port.Cells wrote, nome.Port.Cells tc, nome.Port.Cells tdata, nome.Port.Cells tdirty, nome.Port.Cells tstat, nome.Port.Cells bix, nome.Port.Cells blist, int root, nome.Port.Cells pd, nome.Port.Cells wc, nome.Port.Cells consumed, nome.Port.Cells trace, nome.Port.Cells rects, int keep, int reuse, nome.Port.Cells changes, nome.Port.Cells lcmap, nome.Port.Cells lcplan, int c) {
         // LINE-CLAMP CONTAINER `c`'s paragraphs (D1428, `nome.lineclamp`),
         // broken in tree order once the walk reaches `c` -- after every box
@@ -3841,14 +3946,28 @@ public static class Textpass {
         // `c` after it is marked suppressed. The ones after it are broken
         // whole (their intrinsic sizes still count) and laid out as absent.
         // Never replayed from the cache: a paragraph's share is its
-        // predecessors' line counts, which its own key does not see. Answers
+        // predecessors' line counts, which its own key does not see.
+        // D1435: AN AUTO CLAMP POINT (`lc-auto-n`): each paragraph is broken
+        // whole, its lines laid down from where it starts (`lc-walk-to`), and
+        // the first line that would end past the block size `room` is the
+        // cut -- that paragraph is broken again with the lines before it, or,
+        // when none fit, the paragraph before takes the ellipsis (a clamp
+        // point between blocks) or, with none before, nothing shows. Answers
         // how many it measured.
         int start = Lineclamp.LcStart(lcmap, c);
         int many = nome.Port.CellsAt(lcplan, start + 1);
+        int autoOn = Lineclamp.LcAutoIs(nome.Port.CellsAt(lcplan, start));
+        int room = Lineclamp.LcAutoLimit(model, c);
+        nome.Port.Cells acc = nome.Port.NewCells();
+        nome.Port.Cells marks = nome.Port.NewCells();
         int remaining = nome.Port.CellsAt(lcplan, start);
         int measured = 0;
         int point = 0;
+        int prev = -1;
         int i = 0;
+        nome.Port.CellsPush(acc, 0);
+        nome.Port.CellsPush(acc, 0);
+        nome.Port.CellsFill(marks, 12, 0);
         Lineclamp.LcMark(boxes, kids, model, c, 0, 0);
         while (i < many) {
             int p = nome.Port.CellsAt(lcplan, (start + 2) + i);
@@ -3858,15 +3977,62 @@ public static class Textpass {
                 limit = remaining;
                 follow = Lineclamp.LcFollows(boxes, kids, nodes, text, facts, up, c, p);
             }
-            if (keep == -1) {
-                measured += TpParagraph(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, p, root, pd, wc, consumed, trace, rects, -1, -1, -1, limit, follow);
-            } else {
-                if (reuse >= 2) {
-                    nome.Port.CellsPush(changes, p);
-                    nome.Port.CellsSet(lns, p * Blocklayout.BlLinesStride(), 0);
-                    nome.Port.CellsSet(lns, (p * Blocklayout.BlLinesStride()) + 1, 0);
+            // The arenas' lengths before `p` (cells 6-11), the previous
+            // paragraph's moved to cells 0-5.
+            int mk = 0;
+            while (mk < 6) {
+                nome.Port.CellsSet(marks, mk, nome.Port.CellsAt(marks, mk + 6));
+                mk += 1;
+            }
+            nome.Port.CellsSet(marks, 6, nome.Port.CellsLen(heights));
+            nome.Port.CellsSet(marks, 7, nome.Port.CellsLen(runs));
+            nome.Port.CellsSet(marks, 8, nome.Port.CellsLen(uni));
+            nome.Port.CellsSet(marks, 9, nome.Port.CellsLen(atomics));
+            nome.Port.CellsSet(marks, 10, nome.Port.CellsLen(links));
+            nome.Port.CellsSet(marks, 11, nome.Port.CellsLen(rects));
+            measured += TpClampBreak(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, tc, tdata, tdirty, tstat, bix, blist, root, pd, wc, consumed, trace, rects, keep, reuse, changes, lcmap, lcplan, p, limit, follow);
+            if ((autoOn == 1) && (remaining > 0)) {
+                int lines = Blocklayout.BlLineCount(lns, p);
+                int first = Blocklayout.BlLineFirst(lns, p);
+                int fit = 0;
+                int going = 1;
+                Lineclamp.LcWalkTo(model, up, c, prev, p, acc);
+                while ((fit < lines) && (going == 1)) {
+                    int lh = Blocklayout.BlLineHeightAt(heights, first, fit);
+                    if ((nome.Port.CellsAt(acc, 0) + lh) > room) {
+                        going = 0;
+                    } else {
+                        nome.Port.CellsSet(acc, 0, nome.Port.CellsAt(acc, 0) + lh);
+                        fit += 1;
+                    }
                 }
-                measured += TpParagraphKept(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, tc, tdata, tdirty, tstat, bix, blist, p, root, pd, wc, consumed, trace, rects, limit, follow);
+                if (fit < lines) {
+                    remaining = -1;
+                    if (fit > 0) {
+                        TpUnsee(seen, p, texts);
+                        TpDropTo(marks, 6, heights, runs, uni, atomics, links, rects);
+                        measured += TpClampBreak(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, tc, tdata, tdirty, tstat, bix, blist, root, pd, wc, consumed, trace, rects, keep, reuse, changes, lcmap, lcplan, p, fit, 1);
+                        point = Blocklayout.BmClampPoint(model, p);
+                        Lineclamp.LcSuppressAfter(boxes, kids, facts, model, up, c, p);
+                    } else if (prev >= 0) {
+                        int plines = Blocklayout.BlLineCount(lns, prev);
+                        TpUnsee(seen, prev, texts);
+                        TpUnsee(seen, p, texts);
+                        TpDropTo(marks, 0, heights, runs, uni, atomics, links, rects);
+                        measured += TpClampBreak(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, tc, tdata, tdirty, tstat, bix, blist, root, pd, wc, consumed, trace, rects, keep, reuse, changes, lcmap, lcplan, prev, plines, 1);
+                        point = Blocklayout.BmClampPoint(model, prev);
+                        Lineclamp.LcSuppressAfter(boxes, kids, facts, model, up, c, prev);
+                    } else {
+                        if (p == c) {
+                            TpUnsee(seen, p, texts);
+                            TpDropTo(marks, 6, heights, runs, uni, atomics, links, rects);
+                            measured += TpClampBreak(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, tc, tdata, tdirty, tstat, bix, blist, root, pd, wc, consumed, trace, rects, keep, reuse, changes, lcmap, lcplan, p, -2, 0);
+                        } else {
+                            Lineclamp.LcMark(boxes, kids, model, c, 1, 0);
+                        }
+                        point = 1;
+                    }
+                }
             }
             if (remaining > 0) {
                 remaining -= Blocklayout.BlLineCount(lns, p);
@@ -3876,6 +4042,10 @@ public static class Textpass {
                     Lineclamp.LcSuppressAfter(boxes, kids, facts, model, up, c, p);
                 }
             }
+            if (remaining < 0) {
+                remaining = 0;
+            }
+            prev = p;
             i += 1;
         }
         Blocklayout.BmSetClampPoint(model, c, point);

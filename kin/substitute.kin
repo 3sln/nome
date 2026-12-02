@@ -694,6 +694,9 @@
   (if (and (>= field 12) (< field 21)) (return 0))
   (let [^I32 n (bytes-len v)]
     (if (== n 0) (return 1))
+    (comment "D1435: `block-ellipsis`'s initial value is `no-ellipsis`; its")
+    (comment "`auto` is the U+2026 a clamp draws, so every value is kept.")
+    (if (== field 83) (return 0))
     (if (== field 11)
       (do (if (!= n 4) (return 0))
           (if (!= (bit-or (bytes-at v 0) 32) 99) (return 0))

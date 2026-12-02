@@ -117,6 +117,33 @@ public static class Overflowpaint {
         }
         return OvFlags(OvAxis(t, rows, el, Usedtext.UsOverflowX()), OvAxis(t, rows, el, Usedtext.UsOverflowY()));
     }
+    public static int OvClipFlags(int flags) {
+        // The overflow clip's axes (bits 1 and 2) of a box's flags cell.
+        return flags % 4;
+    }
+    public static int OvClampBits(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, int box) {
+        // D1435 (css-overflow-4 5.3.1): bit 4 for a LINE-CLAMP CONTAINER, whose
+        // floats are clipped at its block-end content edge, and bit 8 for a
+        // floating box, which is what that clip is for.
+        int el = Boxtree.BxAt(boxes, box, Boxtree.BfEl());
+        if (el < 0) {
+            return 0;
+        }
+        if (Dom.NodeAt(nodes, el, Dom.NfKind()) != Dom.NkElement()) {
+            return 0;
+        }
+        int side = Usedtext.UtWord(t, rows, el, Usedtext.UsFloat(), Kwtable.KwtFloatSide());
+        if ((side == 0) || (side == 1)) {
+            return 8;
+        }
+        if ((Boxtree.BxAt(boxes, box, Boxtree.BfOuter()) == Display.OtInline()) && (Boxtree.BxAt(boxes, box, Boxtree.BfInner()) == Display.ItFlow())) {
+            return 0;
+        }
+        if (Usedtext.UtClampContinue(t, rows, el) == 1) {
+            return 4;
+        }
+        return 0;
+    }
     public static int OvBuild(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells placed, nome.Port.Cells images) {
         int n = Boxtree.BxCount(boxes);
         int transforms = Htmltransform.HtAny(t, rows);
@@ -124,9 +151,18 @@ public static class Overflowpaint {
         int masks = Usedtext.UtAnyMask(t, rows);
         int b = 0;
         int enabled = 0;
+        int clamps = 0;
+        if (Usedtext.UtSparseCount(rows, Usedtext.UsContinue()) != 0) {
+            clamps = 1;
+        }
         while (b < n) {
             if ((OvBoxFlags(boxes, nodes, t, rows, b) > 0) || (((transforms == 1) || (clips == 1)) || (masks == 1))) {
                 enabled = 1;
+            }
+            if (clamps == 1) {
+                if (OvClampBits(boxes, nodes, t, rows, b) == 4) {
+                    enabled = 1;
+                }
             }
             b += 1;
         }
@@ -143,6 +179,9 @@ public static class Overflowpaint {
             int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
             int flags = OvBoxFlags(boxes, nodes, t, rows, b);
             int pos = -1;
+            if (clamps == 1) {
+                flags += OvClampBits(boxes, nodes, t, rows, b);
+            }
             if (el >= 0) {
                 if (Dom.NodeAt(nodes, el, Dom.NfKind()) == Dom.NkElement()) {
                     pos = Usedtext.UtWord(t, rows, el, Usedtext.UsPosition(), Kwtable.KwtPositioned());

@@ -106,7 +106,7 @@ pub fn property_row(b: &[u8], at: i32, end: i32) -> i32 {
     if at < end {
         if name_cp(b, at, end) == 45 {
             let mut legacy_row: i32 = prop_legacy_start();
-            while legacy_row < 519 {
+            while legacy_row < 522 {
                 if name_cmp(b, at, end, legacy_row) == 0 {
                     return legacy_row;
                 }
@@ -245,6 +245,9 @@ pub fn sh_white_space() -> i32 {
 pub fn sh_legacy_break() -> i32 {
     return 15;
 }
+pub fn sh_line_clamp() -> i32 {
+    return 16;
+}
 pub fn sh_all() -> i32 {
     return 7;
 }
@@ -337,7 +340,7 @@ pub fn shape_probe() -> i32 {
     // was visible before, because `expand` answers a SET and the
     // properties the other probes ask about happened to be ones mdn
     // already had in value order.
-    let n: i32 = 519;
+    let n: i32 = 522;
     let mut acc: i32 = 19;
     let mut r: i32 = 0;
     while r < n {

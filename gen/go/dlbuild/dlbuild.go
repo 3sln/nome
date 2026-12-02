@@ -1321,7 +1321,6 @@ func dbVerticalText(texts *port.Cells, runs *port.Cells, windows *port.Cells, p 
 }
 
 func dbGlyphs(texts *port.Cells, runs *port.Cells, windows *port.Cells, p int32, box int32, x int32, y0 int32, quad *port.Cells, tape *port.Cells) int32 {
-	runsV := runs.V
 	x += round.RdLwInline(windows, p)
 	// One box's text, as one glyph run per line. Answers how many
 	// commands it wrote.
@@ -1360,9 +1359,9 @@ func dbGlyphs(texts *port.Cells, runs *port.Cells, windows *port.Cells, p int32,
 	var wrote int32 = 0
 	var paintRecord int32 = txCell(texts, box, 9, 0) - 1
 	var textClip int32 = 0
-	if (paintRecord >= 0) && ((paintRecord + 9) < int32(len(runsV))) {
-		if runsV[paintRecord] == ellipsis.ElMagic() {
-			dbRect(quad, x+runsV[paintRecord+7], -134217728, runsV[paintRecord+8]-runsV[paintRecord+7], 268435455)
+	if (paintRecord >= 0) && ((paintRecord + 9) < port.CellsLen(runs)) {
+		if port.CellsAt(runs, paintRecord) == ellipsis.ElMagic() {
+			dbRect(quad, x+port.CellsAt(runs, paintRecord+7), -134217728, port.CellsAt(runs, paintRecord+8)-port.CellsAt(runs, paintRecord+7), 268435455)
 			displaylist.DlPutClip(tape, raster.RaNonzero(), quad)
 			textClip = 1
 		}
@@ -1382,7 +1381,7 @@ func dbGlyphs(texts *port.Cells, runs *port.Cells, windows *port.Cells, p int32,
 		wrote += dbFeatureText(runs, lines, at, metadataAt-1, font, size, space, colour, x, y, from, to, quad, tape)
 	} else {
 		for li < lines {
-			var count int32 = runsV[at]
+			var count int32 = port.CellsAt(runs, at)
 			var g int32 = 0
 			if to >= 0 {
 				if li < from {
@@ -1395,10 +1394,10 @@ func dbGlyphs(texts *port.Cells, runs *port.Cells, windows *port.Cells, p int32,
 				}
 			}
 			for g < count {
-				var code int32 = runsV[(at+1)+(g*3)] / 65536
+				var code int32 = port.CellsAt(runs, (at+1)+(g*3)) / 65536
 				var e int32 = g + 1
 				var gfont int32 = font
-				for (e < count) && ((runsV[(at+1)+(e*3)] / 65536) == code) {
+				for (e < count) && ((port.CellsAt(runs, (at+1)+(e*3)) / 65536) == code) {
 					e += 1
 				}
 				if code > 0 {
@@ -1415,10 +1414,29 @@ func dbGlyphs(texts *port.Cells, runs *port.Cells, windows *port.Cells, p int32,
 	}
 	wrote += dbStrokes(texts, runs, windows, p, box, x, y, DkThrough(), quad, tape)
 	if textClip == 1 {
-		if (runsV[paintRecord+1] >= 0) && (runsV[paintRecord+9] == 0) {
+		if (port.CellsAt(runs, paintRecord+1) >= 0) && (port.CellsAt(runs, paintRecord+9) == 0) {
 			var markerText *port.Cells = port.NewCells()
-			port.CellsPush(markerText, 8230)
-			displaylist.DlPutTextGlyph(tape, runsV[paintRecord+2], runsV[paintRecord+3], runsV[paintRecord+4], runsV[paintRecord+1], x+runsV[paintRecord+5], y+runsV[paintRecord+6], markerText)
+			// D1435: a `block-ellipsis` STRING (`up` 2): its glyphs at
+			// their offsets from the marker, one run carrying its text.
+			if ((paintRecord + 11) < port.CellsLen(runs)) && (port.CellsAt(runs, paintRecord+10) == 2) {
+				var mn int32 = port.CellsAt(runs, paintRecord+11)
+				var mtext int32 = (paintRecord + 12) + (mn * 2)
+				var mx int32 = x + port.CellsAt(runs, paintRecord+5)
+				var my int32 = y + port.CellsAt(runs, paintRecord+6)
+				var mglyphs *port.Cells = port.NewCells()
+				var mk int32 = 0
+				for mk < mn {
+					port.CellsPush(mglyphs, port.CellsAt(runs, (paintRecord+12)+(mk*2)))
+					port.CellsPush(mglyphs, mx+port.CellsAt(runs, (paintRecord+13)+(mk*2)))
+					port.CellsPush(mglyphs, my)
+					mk += 1
+				}
+				port.CellsAppend(markerText, runs, mtext+1, port.CellsAt(runs, mtext))
+				displaylist.DlPutTextRun(tape, port.CellsAt(runs, paintRecord+2), port.CellsAt(runs, paintRecord+3), port.CellsAt(runs, paintRecord+4), mglyphs, markerText)
+			} else {
+				port.CellsPush(markerText, 8230)
+				displaylist.DlPutTextGlyph(tape, port.CellsAt(runs, paintRecord+2), port.CellsAt(runs, paintRecord+3), port.CellsAt(runs, paintRecord+4), port.CellsAt(runs, paintRecord+1), x+port.CellsAt(runs, paintRecord+5), y+port.CellsAt(runs, paintRecord+6), markerText)
+			}
 			wrote += 1
 		}
 		displaylist.DlPutUnclip(tape)
@@ -3277,6 +3295,37 @@ func dbOverflowShape(images *port.Cells, start int32, placed *port.Cells, frags 
 	return wrote
 }
 
+func dbClampClip(placed *port.Cells, frags *port.Cells, borders *port.Cells, box int32, q int32, path *port.Cells, tape *port.Cells) int32 {
+	var f int32 = round.RdFpAt(placed, q, round.RdFpFrag())
+	var mode int32 = fragment.FrAt(frags, f, fragment.FfMode())
+	var ax int32 = round.RdFpAt(placed, q, round.RdFpInline())
+	var ay int32 = round.RdFpAt(placed, q, round.RdFpBlock())
+	var aw int32 = geom.GmWidth(fragment.FrAt(frags, f, fragment.FfInlineSize()), fragment.FrAt(frags, f, fragment.FfBlockSize()), mode)
+	var ah int32 = geom.GmHeight(fragment.FrAt(frags, f, fragment.FfInlineSize()), fragment.FrAt(frags, f, fragment.FfBlockSize()), mode)
+	var bottom int32 = BsWidth(borders, box, border.BdBottom())
+	var left int32 = BsWidth(borders, box, border.BdLeft())
+	var right int32 = BsWidth(borders, box, border.BdRight())
+	if fragment.FrAt(frags, f, fragment.FfBorder()) >= 0 {
+		right = fragment.FrAt(frags, f, fragment.FfBorder()+1)
+		bottom = fragment.FrAt(frags, f, fragment.FfBorder()+2)
+		left = fragment.FrAt(frags, f, fragment.FfBorder()+3)
+	}
+	if fragment.FrAt(frags, f, fragment.FfPadding()) >= 0 {
+		right += fragment.FrAt(frags, f, fragment.FfPadding()+1)
+		bottom += fragment.FrAt(frags, f, fragment.FfPadding()+2)
+		left += fragment.FrAt(frags, f, fragment.FfPadding()+3)
+	}
+	if mode == wm.WmHorizontalTb() {
+		dbRect(path, -134217728, -134217728, 268435455, 134217728+((ay+ah)-bottom))
+	} else if mode == wm.WmVerticalRl() {
+		dbRect(path, ax+left, -134217728, 268435455, 268435455)
+	} else {
+		dbRect(path, -134217728, -134217728, 134217728+((ax+aw)-right), 268435455)
+	}
+	displaylist.DlPutClip(tape, raster.RaNonzero(), path)
+	return 1
+}
+
 func dbBandClip(frags *port.Cells, f int32, x int32, y int32, w int32, h int32, path *port.Cells, tape *port.Cells) int32 {
 	var size int32 = fragment.FrAt(frags, f, fragment.FfBandSize())
 	var start int32 = fragment.FrAt(frags, f, fragment.FfBandStart())
@@ -3306,11 +3355,22 @@ func dbOverflowOld(images *port.Cells, start int32, placed *port.Cells, frags *p
 	var ancestor int32 = box
 	var count int32 = 0
 	var depth int32 = 0
+	var floaty int32 = overflowpaint.OvCell(images, start, box, 1) / 8
 	if phase != paint.PaContent() {
 		ancestor = overflowpaint.OvCell(images, start, box, 4)
 	}
 	for (ancestor >= 0) && (depth < imagesV[start]) {
-		var flags int32 = overflowpaint.OvCell(images, start, ancestor, 1)
+		var all int32 = overflowpaint.OvCell(images, start, ancestor, 1)
+		var flags int32 = overflowpaint.OvClipFlags(all)
+		if (floaty == 1) && ((ancestor != box) && (((all / 4) % 2) == 1)) {
+			var cq int32 = overflowpaint.OvPick(images, start, placed, frags, ancestor, p)
+			if cq >= 0 {
+				count += dbClampClip(placed, frags, borders, ancestor, cq, path, tape)
+			}
+		}
+		if all >= 8 {
+			floaty = 1
+		}
 		if flags > 0 {
 			var q int32 = overflowpaint.OvPick(images, start, placed, frags, ancestor, p)
 			if q < 0 {
@@ -3351,7 +3411,24 @@ func dbOverflow(images *port.Cells, start int32, placed *port.Cells, frags *port
 	for i >= 0 {
 		var owner int32 = port.CellsAt(chain, i)
 		var q int32 = overflowpaint.OvPick(images, start, placed, frags, owner, p)
-		var flags int32 = overflowpaint.OvCell(images, start, owner, 1)
+		var all int32 = overflowpaint.OvCell(images, start, owner, 1)
+		var flags int32 = overflowpaint.OvClipFlags(all)
+		// D1435: a clamp container's clip, for a float below it.
+		if (q >= 0) && ((i > 0) && (((all / 4) % 2) == 1)) {
+			var j int32 = 0
+			var below int32 = 0
+			for j < i {
+				if overflowpaint.OvCell(images, start, port.CellsAt(chain, j), 1) >= 8 {
+					below = 1
+				}
+				j += 1
+			}
+			if below == 1 {
+				dbClampClip(placed, frags, borders, owner, q, path, tape)
+				port.CellsPush(scopes, 0)
+				count += 1
+			}
+		}
 		if q >= 0 {
 			var at int32 = transformpaint.HpAt(images, start, q)
 			if imagesV[at] == 2 {

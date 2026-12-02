@@ -880,7 +880,7 @@ pub(crate) fn ss_decls(rules: &mut crate::port::Cells, decls: &mut crate::port::
 pub(crate) fn ss_expand(mut source: &mut Vec<u8>, mut rules: &mut crate::port::Cells, mut decls: &mut crate::port::Cells, mut toks: &mut crate::port::Cells) -> i32 {
     if syn_base(&(source)[..]) < 0 {
         let mut i: i32 = 0;
-        while i < 84 {
+        while i < 99 {
             crate::port::bytes_push(source, SYN_TEXT[(i) as usize]);
             i += 1;
         }

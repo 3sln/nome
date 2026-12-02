@@ -34,14 +34,14 @@
             [nome.borderimage :refer [be-find be-paint be-paint-sized be-used]]
             [nome.lang :refer [I32 I64 Cells i64 i32 new-cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
-                               cells-set]]
+                               cells-set cells-append]]
             [nome.cmyk :refer [cy-keep]]
             [nome.displaylist :refer [dl-transform dl-untransform dl-backdrop-root dl-unbackdrop-root dl-put-text-mode dl-put-untext-mode dl-fill-colour dl-glyph-space dl-actual-at dl-actual-count dl-glyphs dl-fill dl-clip-push dl-clip-pop dl-fill-path-at dl-fill-path-len dl-clip-path-at dl-fill-rule dl-clip-rule dl-glyph-font dl-glyph-size dl-glyph-count dl-glyph-id dl-glyph-x dl-glyph-y dl-put-blur dl-put-unblur dl-put-untransform dl-put-transform dl-op dl-tile dl-next dl-put-fill dl-put-glyphs dl-put-text-glyph dl-put-text-run
                                       dl-put-image dl-put-tile dl-put-group
                                       dl-put-ungroup dl-put-clip
                                       dl-put-unclip dl-put-owner dl-put-stroke]]
             [nome.vectorpath :refer [vp-move vp-line vp-cubic vp-close]]
-            [nome.overflowpaint :refer [ov-start ov-cell ov-pick ov-next]]
+            [nome.overflowpaint :refer [ov-start ov-cell ov-pick ov-next ov-clip-flags]]
             [nome.imagemeta :refer [im-clip-magic im-prefix im-find]]
             [nome.tagged :refer [st-enabled]]
             [nome.paint :refer [pa-steps pa-box-at pa-phase-at pa-bg-color pa-canvas-bg-image
@@ -1210,10 +1210,26 @@
       (if (== text-clip 1)
         (do (if (and (>= (cells-at runs (+ paint-record 1)) 0) (== (cells-at runs (+ paint-record 9)) 0))
               (let [^Cells marker-text (new-cells)]
-                (cells-push marker-text 8230)
-                (dl-put-text-glyph tape (cells-at runs (+ paint-record 2)) (cells-at runs (+ paint-record 3))
-                                   (cells-at runs (+ paint-record 4)) (cells-at runs (+ paint-record 1))
-                                   (+ x (cells-at runs (+ paint-record 5))) (+ y (cells-at runs (+ paint-record 6))) marker-text)
+                (comment "D1435: a `block-ellipsis` STRING (`up` 2): its glyphs at")
+                (comment "their offsets from the marker, one run carrying its text.")
+                (if (and (< (+ paint-record 11) (cells-len runs)) (== (cells-at runs (+ paint-record 10)) 2))
+                  (let [^I32 mn (cells-at runs (+ paint-record 11))
+                        ^I32 mtext (+ (+ paint-record 12) (* mn 2))
+                        ^I32 mx (+ x (cells-at runs (+ paint-record 5)))
+                        ^I32 my (+ y (cells-at runs (+ paint-record 6)))
+                        ^Cells mglyphs (new-cells) ^:mut ^I32 mk 0]
+                    (while (< mk mn)
+                      (do (cells-push mglyphs (cells-at runs (+ (+ paint-record 12) (* mk 2))))
+                          (cells-push mglyphs (+ mx (cells-at runs (+ (+ paint-record 13) (* mk 2)))))
+                          (cells-push mglyphs my)
+                          (set mk (+ mk 1))))
+                    (cells-append marker-text runs (+ mtext 1) (cells-at runs mtext))
+                    (dl-put-text-run tape (cells-at runs (+ paint-record 2)) (cells-at runs (+ paint-record 3))
+                                     (cells-at runs (+ paint-record 4)) mglyphs marker-text))
+                  (do (cells-push marker-text 8230)
+                      (dl-put-text-glyph tape (cells-at runs (+ paint-record 2)) (cells-at runs (+ paint-record 3))
+                                         (cells-at runs (+ paint-record 4)) (cells-at runs (+ paint-record 1))
+                                         (+ x (cells-at runs (+ paint-record 5))) (+ y (cells-at runs (+ paint-record 6))) marker-text)))
                 (set wrote (+ wrote 1))))
             (dl-put-unclip tape)))
       (return wrote))))
@@ -2548,6 +2564,33 @@
           (do (dl-put-clip tape (ra-nonzero) path) (set wrote (+ wrote 1))))))
     (return wrote)))
 
+;; D1435: A LINE-CLAMP CONTAINER CLIPS ITS FLOATS at its unshaped block-end
+;; content edge (css-overflow-4 5.3.1), and at nothing else: the clip is the
+;; half-plane before that edge, so a float before the clamp point that would
+;; have stuck out below the container shows only what is inside it.
+(defn ^I32 db-clamp-clip [^Cells placed ^Cells frags ^Cells borders ^I32 box ^I32 q
+                          ^:mut ^Cells path ^:mut ^Cells tape]
+  (let [^I32 f (rd-fp-at placed q (rd-fp-frag)) ^I32 mode (fr-at frags f (ff-mode))
+        ^I32 ax (rd-fp-at placed q (rd-fp-inline)) ^I32 ay (rd-fp-at placed q (rd-fp-block))
+        ^I32 aw (gm-width (fr-at frags f (ff-inline-size)) (fr-at frags f (ff-block-size)) mode)
+        ^I32 ah (gm-height (fr-at frags f (ff-inline-size)) (fr-at frags f (ff-block-size)) mode)
+        ^:mut ^I32 bottom (bs-width borders box (bd-bottom)) ^:mut ^I32 left (bs-width borders box (bd-left))
+        ^:mut ^I32 right (bs-width borders box (bd-right))]
+    (if (>= (fr-at frags f (ff-border)) 0)
+      (do (set right (fr-at frags f (+ (ff-border) 1)))
+          (set bottom (fr-at frags f (+ (ff-border) 2))) (set left (fr-at frags f (+ (ff-border) 3)))))
+    (if (>= (fr-at frags f (ff-padding)) 0)
+      (do (set right (+ right (fr-at frags f (+ (ff-padding) 1))))
+          (set bottom (+ bottom (fr-at frags f (+ (ff-padding) 2))))
+          (set left (+ left (fr-at frags f (+ (ff-padding) 3))))))
+    (if (== mode (wm-horizontal-tb))
+      (db-rect path -134217728 -134217728 268435455 (+ 134217728 (- (+ ay ah) bottom)))
+      (if (== mode (wm-vertical-rl))
+        (db-rect path (+ ax left) -134217728 268435455 268435455)
+        (db-rect path -134217728 -134217728 (+ 134217728 (- (+ ax aw) right)) 268435455)))
+    (dl-put-clip tape (ra-nonzero) path)
+    (return 1)))
+
 ;; B1 (D1296): A SLICED FRAGMENT SHOWS ITS VISIBLE BAND ONLY (css-break-3
 ;; 4.4). Layout gave the slice and every descendant the band of its own block
 ;; axis the page shows (`ff-band-start`/`ff-band-size`); the clip is that band
@@ -2573,10 +2616,16 @@
                         ^:mut ^Cells path ^:mut ^Cells quad ^:mut ^Cells tape]
   (if (< start 0) (return 0))
   (if (or (== phase (pa-group-begin)) (== phase (pa-group-end))) (return 0))
-  (let [^:mut ^I32 ancestor box ^:mut ^I32 count 0 ^:mut ^I32 depth 0]
+  (let [^:mut ^I32 ancestor box ^:mut ^I32 count 0 ^:mut ^I32 depth 0
+        ^:mut ^I32 floaty (quot (ov-cell images start box 1) 8)]
     (if (!= phase (pa-content)) (set ancestor (ov-cell images start box 4)))
     (while (and (>= ancestor 0) (< depth (cells-at images start)))
-      (let [^I32 flags (ov-cell images start ancestor 1)]
+      (let [^I32 all (ov-cell images start ancestor 1) ^I32 flags (ov-clip-flags all)]
+        (if (and (== floaty 1) (and (!= ancestor box) (== (rem (quot all 4) 2) 1)))
+          (let [^I32 cq (ov-pick images start placed frags ancestor p)]
+            (if (>= cq 0)
+              (set count (+ count (db-clamp-clip placed frags borders ancestor cq path tape))))))
+        (if (>= all 8) (set floaty 1))
         (if (> flags 0)
           (let [^I32 q (ov-pick images start placed frags ancestor p)]
             (if (< q 0)
@@ -2600,7 +2649,16 @@
     (let [^:mut ^I32 i (- (cells-len chain) 1)]
       (while (>= i 0)
         (let [^I32 owner (cells-at chain i) ^I32 q (ov-pick images start placed frags owner p)
-              ^I32 flags (ov-cell images start owner 1)]
+              ^I32 all (ov-cell images start owner 1) ^I32 flags (ov-clip-flags all)]
+          (comment "D1435: a clamp container's clip, for a float below it.")
+          (if (and (>= q 0) (and (> i 0) (== (rem (quot all 4) 2) 1)))
+            (let [^:mut ^I32 j 0 ^:mut ^I32 below 0]
+              (while (< j i)
+                (do (if (>= (ov-cell images start (cells-at chain j) 1) 8) (set below 1))
+                    (set j (+ j 1))))
+              (if (== below 1)
+                (do (db-clamp-clip placed frags borders owner q path tape)
+                    (cells-push scopes 0) (set count (+ count 1))))))
           (if (>= q 0)
             (let [^I32 at (hp-at images start q)]
               (if (== (cells-at images at) 2)

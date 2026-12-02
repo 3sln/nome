@@ -11,7 +11,7 @@ public static class Resolvesheet {
         Resolveplan.RpCopy(@out, src, 0, nome.Port.BlobLen(src));
         if (Shorthand.SynBase(src) < 0) {
             int i = 0;
-            while (i < 84) {
+            while (i < 99) {
                 nome.Port.BytesPush(@out, Shorthand.SynText[i]);
                 i += 1;
             }
@@ -43,7 +43,7 @@ public static class Resolvesheet {
         Resolveplan.RpCopy(@out, attr, 0, nome.Port.BlobLen(attr));
         if (Shorthand.SynBase(attr) < 0) {
             int i = 0;
-            while (i < 84) {
+            while (i < 99) {
                 nome.Port.BytesPush(@out, Shorthand.SynText[i]);
                 i += 1;
             }

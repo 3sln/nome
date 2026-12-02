@@ -28,7 +28,7 @@ public static class Pending {
         nome.Port.CellsDrop(toks, 0);
         Csstokens.CssTokenize(toks, nome.Port.BytesBlob(source));
         i = 0;
-        while (i < 84) {
+        while (i < 99) {
             nome.Port.BytesPush(source, Shorthand.SynText[i]);
             i += 1;
         }

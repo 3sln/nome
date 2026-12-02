@@ -117,6 +117,33 @@ public final class Overflowpaint {
         }
         return ovFlags(ovAxis(t, rows, el, Usedtext.usOverflowX()), ovAxis(t, rows, el, Usedtext.usOverflowY()));
     }
+    public static int ovClipFlags(int flags) {
+        // The overflow clip's axes (bits 1 and 2) of a box's flags cell.
+        return flags % 4;
+    }
+    public static int ovClampBits(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, int box) {
+        // D1435 (css-overflow-4 5.3.1): bit 4 for a LINE-CLAMP CONTAINER, whose
+        // floats are clipped at its block-end content edge, and bit 8 for a
+        // floating box, which is what that clip is for.
+        int el = Boxtree.bxAt(boxes, box, Boxtree.bfEl());
+        if (el < 0) {
+            return 0;
+        }
+        if (Dom.nodeAt(nodes, el, Dom.nfKind()) != Dom.nkElement()) {
+            return 0;
+        }
+        int side = Usedtext.utWord(t, rows, el, Usedtext.usFloat(), Kwtable.kwtFloatSide());
+        if ((side == 0) || (side == 1)) {
+            return 8;
+        }
+        if ((Boxtree.bxAt(boxes, box, Boxtree.bfOuter()) == Display.otInline()) && (Boxtree.bxAt(boxes, box, Boxtree.bfInner()) == Display.itFlow())) {
+            return 0;
+        }
+        if (Usedtext.utClampContinue(t, rows, el) == 1) {
+            return 4;
+        }
+        return 0;
+    }
     public static int ovBuild(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells placed, nome.Port.Cells images) {
         int n = Boxtree.bxCount(boxes);
         int transforms = Htmltransform.htAny(t, rows);
@@ -124,9 +151,18 @@ public final class Overflowpaint {
         int masks = Usedtext.utAnyMask(t, rows);
         int b = 0;
         int enabled = 0;
+        int clamps = 0;
+        if (Usedtext.utSparseCount(rows, Usedtext.usContinue()) != 0) {
+            clamps = 1;
+        }
         while (b < n) {
             if ((ovBoxFlags(boxes, nodes, t, rows, b) > 0) || (((transforms == 1) || (clips == 1)) || (masks == 1))) {
                 enabled = 1;
+            }
+            if (clamps == 1) {
+                if (ovClampBits(boxes, nodes, t, rows, b) == 4) {
+                    enabled = 1;
+                }
             }
             b += 1;
         }
@@ -143,6 +179,9 @@ public final class Overflowpaint {
             int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
             int flags = ovBoxFlags(boxes, nodes, t, rows, b);
             int pos = -1;
+            if (clamps == 1) {
+                flags += ovClampBits(boxes, nodes, t, rows, b);
+            }
             if (el >= 0) {
                 if (Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkElement()) {
                     pos = Usedtext.utWord(t, rows, el, Usedtext.usPosition(), Kwtable.kwtPositioned());

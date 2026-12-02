@@ -32,7 +32,7 @@
             [nome.paintcolor :refer [pc-parse]]
             [nome.lang :refer [I32 I64 Blob Cells i64 i32 new-cells]]
             [nome.port :refer [cells-at cells-len cells-drop cells-push cells-set cells-fill blob-u8 blob-len]]
-            [nome.props :refer [prop-extension-start prop-nome-inset-inside prop-nome-inset-outside prop-nome-pdf-role prop-container-type prop-container-name prop-line-clamp prop-webkit-line-clamp prop-webkit-box-orient prop-background-attachment prop-font-synthesis prop-font-variation-settings prop-font-optical-sizing prop-font-synthesis-weight prop-font-synthesis-style prop-column-span prop-appearance prop-accent-color prop-filter prop-backdrop-filter prop-text-orientation prop-text-combine-upright prop-text-autospace prop-text-spacing-trim prop-ruby-position prop-ruby-align prop-ruby-overhang prop-text-emphasis-style prop-text-emphasis-color prop-text-emphasis-position prop-hanging-punctuation prop-hyphenate-limit-last prop-float-defer prop-image-orientation prop-mask-border-source prop-mask-border-slice prop-mask-border-width prop-mask-border-outset prop-mask-border-repeat prop-mask-border-mode prop-image-rendering prop-mix-blend-mode prop-isolation prop-mask-image prop-mask-mode prop-mask-size prop-mask-position prop-mask-repeat prop-mask-origin prop-mask-clip prop-mask-composite prop-text-align-last prop-text-justify prop-aspect-ratio prop-outline-style prop-outline-width prop-outline-color prop-outline-offset prop-text-shadow prop-box-shadow prop-transform prop-transform-origin prop-transform-box prop-text-overflow prop-font-kerning prop-font-variant-numeric prop-font-variant-ligatures prop-font-variant-caps prop-font-variant-position prop-font-feature-settings prop-font-variant-east-asian prop-font-variant-alternates prop-word-break prop-overflow-wrap prop-line-break
+            [nome.props :refer [prop-extension-start prop-nome-inset-inside prop-nome-inset-outside prop-nome-pdf-role prop-container-type prop-container-name prop-max-lines prop-continue prop-block-ellipsis prop-webkit-box-orient prop-background-attachment prop-font-synthesis prop-font-variation-settings prop-font-optical-sizing prop-font-synthesis-weight prop-font-synthesis-style prop-column-span prop-appearance prop-accent-color prop-filter prop-backdrop-filter prop-text-orientation prop-text-combine-upright prop-text-autospace prop-text-spacing-trim prop-ruby-position prop-ruby-align prop-ruby-overhang prop-text-emphasis-style prop-text-emphasis-color prop-text-emphasis-position prop-hanging-punctuation prop-hyphenate-limit-last prop-float-defer prop-image-orientation prop-mask-border-source prop-mask-border-slice prop-mask-border-width prop-mask-border-outset prop-mask-border-repeat prop-mask-border-mode prop-image-rendering prop-mix-blend-mode prop-isolation prop-mask-image prop-mask-mode prop-mask-size prop-mask-position prop-mask-repeat prop-mask-origin prop-mask-clip prop-mask-composite prop-text-align-last prop-text-justify prop-aspect-ratio prop-outline-style prop-outline-width prop-outline-color prop-outline-offset prop-text-shadow prop-box-shadow prop-transform prop-transform-origin prop-transform-box prop-text-overflow prop-font-kerning prop-font-variant-numeric prop-font-variant-ligatures prop-font-variant-caps prop-font-variant-position prop-font-feature-settings prop-font-variant-east-asian prop-font-variant-alternates prop-word-break prop-overflow-wrap prop-line-break
                                 prop-border-collapse prop-border-spacing prop-table-layout prop-empty-cells
                                 prop-white-space-collapse prop-text-wrap-mode
                                 prop-text-align prop-direction prop-hyphens prop-hyphenate-limit-chars prop-initial-letter
@@ -104,7 +104,7 @@
                                   kwt-border-style kwt-flex-align
                                   kwt-writing-mode
                                   kwt-box-decoration-break kwt-bg-repeat kwt-bg-attachment
-                                  kwt-legacy-box kwt-box-orient
+                                  kwt-legacy-box kwt-box-orient kwt-continue kwt-block-ellipsis
                                   kwt-visual-box]]
             [nome.dom :refer [node-at nf-parent nf-kind nk-element nf-attrs nf-start utf8-cp
                               attr-at af-next af-name af-name-span af-value
@@ -374,10 +374,12 @@
 (defn ^:pub ^I32 us-font-synthesis [] (return 177))
 ;; B6: `background-attachment`, read only where a layer is `fixed`.
 (defn ^:pub ^I32 us-background-attachment [] (return 178))
-;; B7 (D1321): `line-clamp`, and the legacy pair the `line-clamp-N` utility
-;; writes with `display: -webkit-box` (css-overflow-4 13.2).
-(defn ^:pub ^I32 us-line-clamp [] (return 179))
-(defn ^:pub ^I32 us-webkit-line-clamp [] (return 180))
+;; B7 (D1321), D1435: `max-lines` and `continue`, two of the three longhands
+;; `line-clamp` and the legacy `-webkit-line-clamp` expand into (css-overflow-4
+;; 5.1, 5.1.1); the third, `block-ellipsis`, is `us-block-ellipsis`. Then
+;; `-webkit-box-orient`, which `continue: -webkit-legacy` reads.
+(defn ^:pub ^I32 us-max-lines [] (return 179))
+(defn ^:pub ^I32 us-continue [] (return 180))
 (defn ^:pub ^I32 us-webkit-box-orient [] (return 181))
 ;; B7 (D1323): what makes an element a query container.
 (defn ^:pub ^I32 us-container-type [] (return 182))
@@ -429,11 +431,15 @@
 (defn ^:pub ^I32 us-nome-inset-inside [] (return 213))
 (defn ^:pub ^I32 us-nome-inset-outside [] (return 214))
 (defn ^:pub ^I32 us-nome-pdf-role [] (return 215))
-(defn ^:pub ^I32 ut-extra-count [] (return 83))
+;; D1435: css-overflow-4 4.2's `block-ellipsis` (inherited), what the last line
+;; before a clamp point ends in (`ut-block-ellipsis`).
+(defn ^:pub ^I32 us-block-ellipsis [] (return 216))
+(defn ^:pub ^I32 ut-extra-count [] (return 84))
 (defn ^:pub ^I32 ut-extra-prop [^I32 field]
   (if (>= field 80)
     (do (if (== field 80) (return (prop-nome-inset-inside)))
         (if (== field 81) (return (prop-nome-inset-outside)))
+        (if (== field 83) (return (prop-block-ellipsis)))
         (return (prop-nome-pdf-role))))
   (if (>= field 74)
     (do (if (== field 74) (return (prop-mask-border-source)))
@@ -507,8 +513,8 @@
   (if (== field 43) (return (prop-font-synthesis-style)))
   (if (== field 44) (return (prop-font-synthesis)))
   (if (== field 45) (return (prop-background-attachment)))
-  (if (== field 46) (return (prop-line-clamp)))
-  (if (== field 47) (return (prop-webkit-line-clamp)))
+  (if (== field 46) (return (prop-max-lines)))
+  (if (== field 47) (return (prop-continue)))
   (if (== field 48) (return (prop-webkit-box-orient)))
   (if (== field 49) (return (prop-container-type)))
   (if (== field 50) (return (prop-container-name)))
@@ -556,8 +562,9 @@
   (if (== prop (prop-font-synthesis-style)) (return 43))
   (if (== prop (prop-font-synthesis)) (return 44))
   (if (== prop (prop-background-attachment)) (return 45))
-  (if (== prop (prop-line-clamp)) (return 46))
-  (if (== prop (prop-webkit-line-clamp)) (return 47))
+  (if (== prop (prop-max-lines)) (return 46))
+  (if (== prop (prop-continue)) (return 47))
+  (if (== prop (prop-block-ellipsis)) (return 83))
   (if (== prop (prop-webkit-box-orient)) (return 48))
   (if (== prop (prop-container-type)) (return 49))
   (if (== prop (prop-container-name)) (return 50))
@@ -1132,6 +1139,13 @@
     (if (== (ut-word t rows el (us-text-wrap-mode) (kwt-text-wrap-mode)) 1)
       (set wrap 1))
     (return (pa-ws-mode collapse wrap))))
+
+(defn ^:pub ^I32 ut-nowrap [^Blob t ^Cells rows ^I32 el]
+  (comment "D1435: 1 when `text-wrap-mode` is `nowrap` (no soft wrap")
+  (comment "opportunity for the block overflow ellipsis to displace to).")
+  (if (== (ut-word t rows el (us-text-wrap-mode) (kwt-text-wrap-mode)) 1)
+    (return 1))
+  (return 0))
 
 (defn ^:pub ^I32 ut-rtl [^Blob t ^Cells rows ^I32 el]
   (comment "1 when `direction` is `rtl`.")
@@ -2239,27 +2253,48 @@
             (set j e))))
       (return kind))))
 
-(defn ^:pub ^I32 ut-line-clamp [^Blob t ^Cells rows ^I32 el]
-  (comment "B7 (D1321): how many lines `el`'s own lines stop at, or 0 for")
-  (comment "none. `line-clamp: N` (css-overflow-4 13.1, its `max-lines`),")
-  (comment "else the legacy `-webkit-line-clamp: N` -- which 13.2 makes")
-  (comment "`continue: -webkit-legacy`, a clamp ONLY on a `-webkit-box` or")
-  (comment "`-webkit-inline-box` whose `-webkit-box-orient` is `vertical`.")
-  (let [^I64 own (ut-integer t rows el (us-line-clamp))]
-    (if (>= own (i64 1))
-      (if (<= own (i64 2147483647))
-        (return (i32 own))))
-    (if (< (ut-at rows el (us-webkit-line-clamp)) 0)
-      (return 0))
+(defn ^:pub ^I32 ut-clamp-continue [^Blob t ^Cells rows ^I32 el]
+  (comment "D1435: 1 when `el`'s `continue` makes it a line-clamp container")
+  (comment "(css-overflow-4 5.3): `collapse`, or `-webkit-legacy` -- which acts")
+  (comment "ONLY on a `-webkit-box` or `-webkit-inline-box` whose")
+  (comment "`-webkit-box-orient` is `vertical` (5.1.1). `line-clamp` and")
+  (comment "`-webkit-line-clamp` are its shorthands, so the later one wins.")
+  (let [^I32 c (ut-word t rows el (us-continue) (kwt-continue))]
+    (if (== c 2) (return 1))
+    (if (!= c 3) (return 0))
     (if (< (ut-word t rows el (us-display) (kwt-legacy-box)) 0)
       (return 0))
     (if (!= (ut-word t rows el (us-webkit-box-orient) (kwt-box-orient)) 1)
       (return 0))
-    (let [^I64 legacy (ut-integer t rows el (us-webkit-line-clamp))]
-      (if (>= legacy (i64 1))
-        (if (<= legacy (i64 2147483647))
-          (return (i32 legacy))))
-      (return 0))))
+    (return 1)))
+
+(defn ^:pub ^I32 ut-line-clamp [^Blob t ^Cells rows ^I32 el]
+  (comment "B7 (D1321): how many lines `el`'s own lines stop at, or 0 for")
+  (comment "none: its `max-lines` N (css-overflow-4 5.2) when it is a")
+  (comment "line-clamp container (`ut-clamp-continue`). D1435: read off the")
+  (comment "longhands, which `line-clamp` and `-webkit-line-clamp` both set.")
+  (if (== (ut-clamp-continue t rows el) 0)
+    (return 0))
+  (let [^I64 own (ut-integer t rows el (us-max-lines))]
+    (if (>= own (i64 1))
+      (if (<= own (i64 2147483647))
+        (return (i32 own))))
+    (return 0)))
+
+(defn ^:pub ^I32 ut-block-ellipsis [^Blob t ^Cells rows ^I32 el]
+  (comment "D1435: what `el`'s `block-ellipsis` (css-overflow-4 4.2) puts at")
+  (comment "the end of the last line before a clamp point: 0 nothing")
+  (comment "(`no-ellipsis`, the initial value), 1 U+2026 (`auto`, the pinned")
+  (comment "draft's `ellipsis`), 2 a `<string>` -- the computed text from")
+  (comment "`ut-from` to `ut-to`, which the caller decodes.")
+  (if (< (ut-at rows el (us-block-ellipsis)) 0)
+    (return 0))
+  (let [^I32 w (ut-word t rows el (us-block-ellipsis) (kwt-block-ellipsis))]
+    (if (== w 0) (return 0))
+    (if (> w 0) (return 1))
+    (if (>= (ut-from t rows el (us-block-ellipsis)) (ut-to t rows el (us-block-ellipsis)))
+      (return 0))
+    (return 2)))
 
 (defn ^:pub ^I32 ut-legacy-flexbox [^Blob t ^Cells rows ^I32 el]
   (comment "B24: is `el` the Compatibility Standard's LEGACY HORIZONTAL")

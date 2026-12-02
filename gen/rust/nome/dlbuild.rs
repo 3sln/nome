@@ -1315,8 +1315,27 @@ pub(crate) fn db_glyphs(texts: &mut crate::port::Cells, runs: &mut crate::port::
     if text_clip == 1 {
         if (crate::port::cells_at(runs, paint_record + 1) >= 0) && (crate::port::cells_at(runs, paint_record + 9) == 0) {
             let marker_text: &mut crate::port::Cells = &mut crate::port::Cells::new();
-            crate::port::cells_push(marker_text, 8230);
-            dl_put_text_glyph(tape, crate::port::cells_at(runs, paint_record + 2), crate::port::cells_at(runs, paint_record + 3), crate::port::cells_at(runs, paint_record + 4), crate::port::cells_at(runs, paint_record + 1), x + crate::port::cells_at(runs, paint_record + 5), y + crate::port::cells_at(runs, paint_record + 6), marker_text);
+            // D1435: a `block-ellipsis` STRING (`up` 2): its glyphs at
+            // their offsets from the marker, one run carrying its text.
+            if ((paint_record + 11) < crate::port::cells_len(runs)) && (crate::port::cells_at(runs, paint_record + 10) == 2) {
+                let mn: i32 = crate::port::cells_at(runs, paint_record + 11);
+                let mtext: i32 = (paint_record + 12) + (mn * 2);
+                let mx: i32 = x + crate::port::cells_at(runs, paint_record + 5);
+                let my: i32 = y + crate::port::cells_at(runs, paint_record + 6);
+                let mglyphs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                let mut mk: i32 = 0;
+                while mk < mn {
+                    crate::port::cells_push(mglyphs, crate::port::cells_at(runs, (paint_record + 12) + (mk * 2)));
+                    crate::port::cells_push(mglyphs, mx + crate::port::cells_at(runs, (paint_record + 13) + (mk * 2)));
+                    crate::port::cells_push(mglyphs, my);
+                    mk += 1;
+                }
+                crate::port::cells_append(marker_text, runs, mtext + 1, crate::port::cells_at(runs, mtext));
+                dl_put_text_run(tape, crate::port::cells_at(runs, paint_record + 2), crate::port::cells_at(runs, paint_record + 3), crate::port::cells_at(runs, paint_record + 4), mglyphs, marker_text);
+            } else {
+                crate::port::cells_push(marker_text, 8230);
+                dl_put_text_glyph(tape, crate::port::cells_at(runs, paint_record + 2), crate::port::cells_at(runs, paint_record + 3), crate::port::cells_at(runs, paint_record + 4), crate::port::cells_at(runs, paint_record + 1), x + crate::port::cells_at(runs, paint_record + 5), y + crate::port::cells_at(runs, paint_record + 6), marker_text);
+            }
             wrote += 1;
         }
         dl_put_unclip(tape);
@@ -3097,6 +3116,36 @@ pub(crate) fn db_overflow_shape(images: &mut crate::port::Cells, start: i32, pla
     }
     return wrote;
 }
+pub(crate) fn db_clamp_clip(placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, borders: &mut crate::port::Cells, r#box: i32, q: i32, mut path: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+    let f: i32 = rd_fp_at(placed, q, rd_fp_frag());
+    let mode: i32 = fr_at(frags, f, ff_mode());
+    let ax: i32 = rd_fp_at(placed, q, rd_fp_inline());
+    let ay: i32 = rd_fp_at(placed, q, rd_fp_block());
+    let aw: i32 = gm_width(fr_at(frags, f, ff_inline_size()), fr_at(frags, f, ff_block_size()), mode);
+    let ah: i32 = gm_height(fr_at(frags, f, ff_inline_size()), fr_at(frags, f, ff_block_size()), mode);
+    let mut bottom: i32 = bs_width(borders, r#box, bd_bottom());
+    let mut left: i32 = bs_width(borders, r#box, bd_left());
+    let mut right: i32 = bs_width(borders, r#box, bd_right());
+    if fr_at(frags, f, ff_border()) >= 0 {
+        right = fr_at(frags, f, ff_border() + 1);
+        bottom = fr_at(frags, f, ff_border() + 2);
+        left = fr_at(frags, f, ff_border() + 3);
+    }
+    if fr_at(frags, f, ff_padding()) >= 0 {
+        right += fr_at(frags, f, ff_padding() + 1);
+        bottom += fr_at(frags, f, ff_padding() + 2);
+        left += fr_at(frags, f, ff_padding() + 3);
+    }
+    if mode == wm_horizontal_tb() {
+        db_rect(path, -134217728, -134217728, 268435455, 134217728 + ((ay + ah) - bottom));
+    } else if mode == wm_vertical_rl() {
+        db_rect(path, ax + left, -134217728, 268435455, 268435455);
+    } else {
+        db_rect(path, -134217728, -134217728, 134217728 + ((ax + aw) - right), 268435455);
+    }
+    dl_put_clip(tape, ra_nonzero(), path);
+    return 1;
+}
 pub(crate) fn db_band_clip(frags: &mut crate::port::Cells, f: i32, x: i32, y: i32, w: i32, h: i32, mut path: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
     let size: i32 = fr_at(frags, f, ff_band_size());
     let start: i32 = fr_at(frags, f, ff_band_start());
@@ -3124,11 +3173,22 @@ pub(crate) fn db_overflow_old(images: &mut crate::port::Cells, start: i32, place
     let mut ancestor: i32 = r#box;
     let mut count: i32 = 0;
     let mut depth: i32 = 0;
+    let mut floaty: i32 = ov_cell(images, start, r#box, 1) / 8;
     if phase != pa_content() {
         ancestor = ov_cell(images, start, r#box, 4);
     }
     while (ancestor >= 0) && (depth < crate::port::cells_at(images, start)) {
-        let flags: i32 = ov_cell(images, start, ancestor, 1);
+        let all: i32 = ov_cell(images, start, ancestor, 1);
+        let flags: i32 = ov_clip_flags(all);
+        if (floaty == 1) && ((ancestor != r#box) && (((all / 4) % 2) == 1)) {
+            let cq: i32 = ov_pick(images, start, placed, frags, ancestor, p);
+            if cq >= 0 {
+                count += db_clamp_clip(placed, frags, borders, ancestor, cq, path, tape);
+            }
+        }
+        if all >= 8 {
+            floaty = 1;
+        }
         if flags > 0 {
             let q: i32 = ov_pick(images, start, placed, frags, ancestor, p);
             if q < 0 {
@@ -3167,7 +3227,24 @@ pub(crate) fn db_overflow(images: &mut crate::port::Cells, start: i32, placed: &
     while i >= 0 {
         let owner: i32 = crate::port::cells_at(chain, i);
         let q: i32 = ov_pick(images, start, placed, frags, owner, p);
-        let flags: i32 = ov_cell(images, start, owner, 1);
+        let all: i32 = ov_cell(images, start, owner, 1);
+        let flags: i32 = ov_clip_flags(all);
+        // D1435: a clamp container's clip, for a float below it.
+        if (q >= 0) && ((i > 0) && (((all / 4) % 2) == 1)) {
+            let mut j: i32 = 0;
+            let mut below: i32 = 0;
+            while j < i {
+                if ov_cell(images, start, crate::port::cells_at(chain, j), 1) >= 8 {
+                    below = 1;
+                }
+                j += 1;
+            }
+            if below == 1 {
+                db_clamp_clip(placed, frags, borders, owner, q, path, tape);
+                crate::port::cells_push(scopes, 0);
+                count += 1;
+            }
+        }
         if q >= 0 {
             let at: i32 = hp_at(images, start, q);
             if crate::port::cells_at(images, at) == 2 {

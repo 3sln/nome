@@ -96,6 +96,10 @@ public static class Kwtabletest {
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("always"), 0, 6, Kwtable.KwtHyphenateLimitLast()), 1, "hyphenate-limit-last has always second");
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("spread"), 0, 6, Kwtable.KwtHyphenateLimitLast()), 4, "hyphenate-limit-last ends at spread");
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("last"), 0, 4, Kwtable.KwtFloatDefer()), 1, "float-defer has last second");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("collapse"), 0, 8, Kwtable.KwtContinue()), 2, "continue has collapse third");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("-webkit-legacy"), 0, 14, Kwtable.KwtContinue()), 3, "continue has -webkit-legacy fourth");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("no-ellipsis"), 0, 11, Kwtable.KwtBlockEllipsis()), 0, "block-ellipsis starts at no-ellipsis");
+        nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("auto"), 0, 4, Kwtable.KwtBlockEllipsis()), 1, "block-ellipsis has auto second");
     }
     [Xunit.Fact]
     public static void TestTheLayoutSaysItsOwnCounts() {

@@ -28,7 +28,7 @@ public final class Pending {
         nome.Port.cellsDrop(toks, 0);
         Csstokens.cssTokenize(toks, nome.Port.bytesBlob(source));
         i = 0;
-        while (i < 84) {
+        while (i < 99) {
             nome.Port.bytesPush(source, Shorthand.SYN_TEXT[i]);
             i += 1;
         }

@@ -385,6 +385,150 @@
    "spanner"
   ]
  },
+ "test/wpt/css/css-overflow/line-clamp/block-ellipsis-001.html": {
+  "missing": 10,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point, and block-ellipsis displaces the words its fit needs (D1435)",
+  "sample": [
+   "a",
+   "as",
+   "barely",
+   "chair",
+   "he",
+   "into",
+   "quietly",
+   "settled",
+   "speaking",
+   "uncharacteristically"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/block-ellipsis-012.html": {
+  "missing": 14,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point, and block-ellipsis displaces the words its fit needs (D1435)",
+  "sample": [
+   "line",
+   "the",
+   "after",
+   "all",
+   "clamp",
+   "container",
+   "here",
+   "in",
+   "is",
+   "it",
+   "last",
+   "not"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/block-ellipsis-013.html": {
+  "missing": 31,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point, and block-ellipsis displaces the words its fit needs (D1435)",
+  "sample": [
+   "he",
+   "fine",
+   "into",
+   "when",
+   "a",
+   "any",
+   "as",
+   "asked",
+   "barely",
+   "chair",
+   "gathering",
+   "quietly"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/block-ellipsis-014.html": {
+  "missing": 31,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point, and block-ellipsis displaces the words its fit needs (D1435)",
+  "sample": [
+   "he",
+   "fine",
+   "into",
+   "when",
+   "a",
+   "any",
+   "as",
+   "asked",
+   "barely",
+   "chair",
+   "gathering",
+   "quietly"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/block-ellipsis-016.html": {
+  "missing": 2,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point, and block-ellipsis displaces the words its fit needs (D1435)",
+  "sample": [
+   "quietly",
+   "uncharacteristically"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/block-ellipsis-017.html": {
+  "missing": 31,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point, and block-ellipsis displaces the words its fit needs (D1435)",
+  "sample": [
+   "he",
+   "fine",
+   "into",
+   "when",
+   "a",
+   "any",
+   "as",
+   "asked",
+   "barely",
+   "chair",
+   "gathering",
+   "quietly"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/block-ellipsis-023.html": {
+  "missing": 7,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point, and block-ellipsis displaces the words its fit needs (D1435)",
+  "sample": [
+   "be",
+   "fails",
+   "not",
+   "should",
+   "test",
+   "this",
+   "visible"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/block-ellipsis-024.html": {
+  "missing": 7,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point, and block-ellipsis displaces the words its fit needs (D1435)",
+  "sample": [
+   "be",
+   "fails",
+   "not",
+   "should",
+   "test",
+   "this",
+   "visible"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/block-ellipsis-029.html": {
+  "missing": 2,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point, and block-ellipsis displaces the words its fit needs (D1435)",
+  "sample": [
+   "5",
+   "789"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/block-ellipsis-034.html": {
+  "missing": 13,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point, and block-ellipsis displaces the words its fit needs (D1435)",
+  "sample": [
+   "fail"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/block-ellipsis-038.html": {
+  "missing": 1,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point, and block-ellipsis displaces the words its fit needs (D1435)",
+  "sample": [
+   "fail"
+  ]
+ },
  "test/wpt/css/css-overflow/line-clamp/line-clamp-001.html": {
   "missing": 2,
   "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point (D1428)",
@@ -461,6 +605,14 @@
    "line"
   ]
  },
+ "test/wpt/css/css-overflow/line-clamp/line-clamp-019.html": {
+  "missing": 2,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point, and block-ellipsis displaces the words its fit needs (D1435)",
+  "sample": [
+   "5",
+   "line"
+  ]
+ },
  "test/wpt/css/css-overflow/line-clamp/line-clamp-022.html": {
   "missing": 4,
   "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point (D1428)",
@@ -512,6 +664,28 @@
   "sample": [
    "5",
    "line"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-011.html": {
+  "missing": 8,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point, and block-ellipsis displaces the words its fit needs (D1435)",
+  "sample": [
+   "line",
+   "1",
+   "2",
+   "3",
+   "4"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-037.html": {
+  "missing": 8,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point, and block-ellipsis displaces the words its fit needs (D1435)",
+  "sample": [
+   "line",
+   "1",
+   "2",
+   "3",
+   "4"
   ]
  },
  "test/wpt/css/css-overflow/line-clamp/line-clamp-with-abspos-002.html": {
@@ -627,6 +801,16 @@
    "line",
    "3",
    "4"
+  ]
+ },
+ "test/wpt/css/css-overflow/line-clamp/webkit-line-clamp-024.html": {
+  "missing": 5,
+  "reason": "clipped on purpose: line-clamp suppresses the lines and boxes after the clamp point, and block-ellipsis displaces the words its fit needs (D1435)",
+  "sample": [
+   "line",
+   "3",
+   "4",
+   "5"
   ]
  },
  "test/wpt/css/css-overflow/line-clamp/webkit-line-clamp-027.html": {

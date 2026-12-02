@@ -235,8 +235,8 @@ show its gaps.
 | css-multicol | 9 / 15 | 60% | 0 |
 | css-writing-modes | 8 / 13 | 61.5% | 0 |
 | mathml | 10 / 16 | 62.5% | 0 |
-| css-overflow | 32 / 33 | 97.0% | 0 |
-| **Total** | **113 / 141** | **80.1%** | **2 cases + 1 suite** |
+| css-overflow | 48 / 49 | 98.0% | 0 |
+| **Total** | **129 / 157** | **82.2%** | **2 cases + 1 suite** |
 
 D1428 added 33 `css/css-overflow/line-clamp` cases and their 18 references
 from the same pin, chosen from a Go-only pre-run of the 120 static
@@ -246,6 +246,17 @@ three that passed before (one paragraph; two phantom lines), and one documented
 failure (a float before the clamp point is not clipped at the container's
 edge). Cases whose reference is the XHTML green square were left out (the
 transport renders it blank, see angle-units-001).
+
+D1435 added 16 more from a Go-only pre-run of all 274 static cases in the
+pinned `css/css-overflow/line-clamp` directory (120 pass before, 138 after, no
+pass lost): the 16 non-tentative ones that turned from fail to pass --
+`line-clamp`/`-webkit-line-clamp` as shorthands of one set of longhands
+(line-clamp-019, 034), `block-ellipsis` strings, `no-ellipsis` and the
+word-level fit (eleven block-ellipsis cases), and auto clamp points
+(line-clamp-auto-011, 037) -- with their 10 references. with-floats-006 stays
+a documented failure, now for its reference's float placement. 76 of the
+still-failing cases size in `lh`, which nome resolves as `line-height:
+normal`'s.
 
 The 84 added files total 170,673 bytes, pinned by SHA-256 like the rest. The
 whole gate runs in about 3.5 minutes locally (four 50-second shards). The

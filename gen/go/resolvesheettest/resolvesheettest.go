@@ -49,7 +49,7 @@ func TestResolveSheetRegistersBeforePruningAndExpandsAfterKeying(t *testing.T) {
 	port.AssertEq(t, custom.CnInherits(names, key), 0, "registration survives descriptor prune")
 	port.AssertEq(t, sheet.RuleCount(rules), 3, "synthetic root, registration and style positions remain")
 	port.AssertEq(t, rbtChain(rules, decls, 2), 3, "three flex longhands, invalid colour dropped")
-	port.AssertEq(t, port.BytesLen(out), port.BlobLen(src)+84, "lexicon appended once")
+	port.AssertEq(t, port.BytesLen(out), port.BlobLen(src)+99, "lexicon appended once")
 	port.AssertEq(t, shorthand.SynBase(port.BytesBlob(out)), port.BlobLen(src), "synthetic token bytes stay in range")
 }
 
@@ -76,7 +76,7 @@ func TestAStyleAttributeIsASheetKinBuilds(t *testing.T) {
 	var at int32 = resolvesheet.RbStyleAttr(src, out, rules, decls, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
 	port.AssertEq(t, at, 0, "the rule build-style answers")
 	port.AssertEq(t, rbtChain(rules, decls, at), 7, "three flex and four margin longhands; colour and width dropped")
-	port.AssertEq(t, port.BytesLen(out), port.BlobLen(src)+84, "the lexicon appended")
+	port.AssertEq(t, port.BytesLen(out), port.BlobLen(src)+99, "the lexicon appended")
 	port.AssertEq(t, shorthand.SynBase(port.BytesBlob(out)), port.BlobLen(src), "after the attribute's own bytes")
 	var ws *port.Bytes = port.NewBytes()
 	var vt *port.Bytes = port.NewBytes()

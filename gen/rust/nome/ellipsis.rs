@@ -84,6 +84,71 @@ pub fn el_plan_at(text: &mut crate::port::Cells, mut buf: &mut crate::port::Cell
     crate::port::cells_push(plan, marker_x);
     return 1;
 }
+pub(crate) fn el_space(c: i32) -> i32 {
+    if (c == 32) || (c == 9) {
+        return 1;
+    }
+    if (c == 12288) || (c == 8203) {
+        return 1;
+    }
+    return 0;
+}
+pub fn el_plan_block(text: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, visual: &mut crate::port::Cells, origin: i32, left: i32, right: i32, rtl: i32, marker: i32, wrap: i32, mut plan: &mut crate::port::Cells) -> i32 {
+    if el_plan_at(text, buf, visual, origin, left, right, rtl, marker, 1, plan) == 0 {
+        return 0;
+    }
+    if rtl == 1 {
+        return 1;
+    }
+    if crate::port::cells_len(plan) <= 2 {
+        return 1;
+    }
+    let n: i32 = crate::port::cells_len(visual);
+    let hidden_glyph: i32 = crate::port::cells_at(plan, 1);
+    let mut fh: i32 = 0;
+    let mut s: i32 = -1;
+    let mut j: i32 = 0;
+    let mut pen: i32 = origin;
+    while (fh < n) && (crate::port::cells_at(visual, fh) != hidden_glyph) {
+        fh += 1;
+    }
+    if fh >= n {
+        return 1;
+    }
+    if wrap == 1 {
+        let mut q: i32 = fh - 1;
+        while (q >= 0) && (s < 0) {
+            if el_space(crate::port::cells_at(text, sh_cluster_at(buf, crate::port::cells_at(visual, q)))) == 1 {
+                s = q;
+            }
+            q -= 1;
+        }
+        if s >= 0 {
+            while (s > 0) && (el_space(crate::port::cells_at(text, sh_cluster_at(buf, crate::port::cells_at(visual, s - 1)))) == 1) {
+                s -= 1;
+            }
+        }
+    }
+    if s < 0 {
+        s = 0;
+    }
+    crate::port::cells_drop(plan, crate::port::cells_len(plan) - 1);
+    j = s;
+    while j < fh {
+        let glyph: i32 = crate::port::cells_at(visual, j);
+        crate::port::cells_push(plan, glyph);
+        crate::port::cells_push(plan, sh_hidden_at(buf, glyph));
+        sh_set_hidden(buf, glyph, 1);
+        j += 1;
+    }
+    j = 0;
+    while j < s {
+        pen += sh_advance_at(buf, crate::port::cells_at(visual, j));
+        j += 1;
+    }
+    crate::port::cells_push(plan, pen);
+    return 1;
+}
 pub fn el_plan(text: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, visual: &mut crate::port::Cells, origin: i32, left: i32, right: i32, rtl: i32, marker: i32, mut plan: &mut crate::port::Cells) -> i32 {
     return el_plan_at(text, buf, visual, origin, left, right, rtl, marker, 0, plan);
 }

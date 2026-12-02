@@ -1288,8 +1288,27 @@ public static class Dlbuild {
         if (textClip == 1) {
             if ((nome.Port.CellsAt(runs, paintRecord + 1) >= 0) && (nome.Port.CellsAt(runs, paintRecord + 9) == 0)) {
                 nome.Port.Cells markerText = nome.Port.NewCells();
-                nome.Port.CellsPush(markerText, 8230);
-                Displaylist.DlPutTextGlyph(tape, nome.Port.CellsAt(runs, paintRecord + 2), nome.Port.CellsAt(runs, paintRecord + 3), nome.Port.CellsAt(runs, paintRecord + 4), nome.Port.CellsAt(runs, paintRecord + 1), x + nome.Port.CellsAt(runs, paintRecord + 5), y + nome.Port.CellsAt(runs, paintRecord + 6), markerText);
+                // D1435: a `block-ellipsis` STRING (`up` 2): its glyphs at
+                // their offsets from the marker, one run carrying its text.
+                if (((paintRecord + 11) < nome.Port.CellsLen(runs)) && (nome.Port.CellsAt(runs, paintRecord + 10) == 2)) {
+                    int mn = nome.Port.CellsAt(runs, paintRecord + 11);
+                    int mtext = (paintRecord + 12) + (mn * 2);
+                    int mx = x + nome.Port.CellsAt(runs, paintRecord + 5);
+                    int my = y + nome.Port.CellsAt(runs, paintRecord + 6);
+                    nome.Port.Cells mglyphs = nome.Port.NewCells();
+                    int mk = 0;
+                    while (mk < mn) {
+                        nome.Port.CellsPush(mglyphs, nome.Port.CellsAt(runs, (paintRecord + 12) + (mk * 2)));
+                        nome.Port.CellsPush(mglyphs, mx + nome.Port.CellsAt(runs, (paintRecord + 13) + (mk * 2)));
+                        nome.Port.CellsPush(mglyphs, my);
+                        mk += 1;
+                    }
+                    nome.Port.CellsAppend(markerText, runs, mtext + 1, nome.Port.CellsAt(runs, mtext));
+                    Displaylist.DlPutTextRun(tape, nome.Port.CellsAt(runs, paintRecord + 2), nome.Port.CellsAt(runs, paintRecord + 3), nome.Port.CellsAt(runs, paintRecord + 4), mglyphs, markerText);
+                } else {
+                    nome.Port.CellsPush(markerText, 8230);
+                    Displaylist.DlPutTextGlyph(tape, nome.Port.CellsAt(runs, paintRecord + 2), nome.Port.CellsAt(runs, paintRecord + 3), nome.Port.CellsAt(runs, paintRecord + 4), nome.Port.CellsAt(runs, paintRecord + 1), x + nome.Port.CellsAt(runs, paintRecord + 5), y + nome.Port.CellsAt(runs, paintRecord + 6), markerText);
+                }
                 wrote += 1;
             }
             Displaylist.DlPutUnclip(tape);
@@ -3070,6 +3089,36 @@ public static class Dlbuild {
         }
         return wrote;
     }
+    internal static int DbClampClip(nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells borders, int box, int q, nome.Port.Cells path, nome.Port.Cells tape) {
+        int f = Round.RdFpAt(placed, q, Round.RdFpFrag());
+        int mode = Fragment.FrAt(frags, f, Fragment.FfMode());
+        int ax = Round.RdFpAt(placed, q, Round.RdFpInline());
+        int ay = Round.RdFpAt(placed, q, Round.RdFpBlock());
+        int aw = Geom.GmWidth(Fragment.FrAt(frags, f, Fragment.FfInlineSize()), Fragment.FrAt(frags, f, Fragment.FfBlockSize()), mode);
+        int ah = Geom.GmHeight(Fragment.FrAt(frags, f, Fragment.FfInlineSize()), Fragment.FrAt(frags, f, Fragment.FfBlockSize()), mode);
+        int bottom = BsWidth(borders, box, Border.BdBottom());
+        int left = BsWidth(borders, box, Border.BdLeft());
+        int right = BsWidth(borders, box, Border.BdRight());
+        if (Fragment.FrAt(frags, f, Fragment.FfBorder()) >= 0) {
+            right = Fragment.FrAt(frags, f, Fragment.FfBorder() + 1);
+            bottom = Fragment.FrAt(frags, f, Fragment.FfBorder() + 2);
+            left = Fragment.FrAt(frags, f, Fragment.FfBorder() + 3);
+        }
+        if (Fragment.FrAt(frags, f, Fragment.FfPadding()) >= 0) {
+            right += Fragment.FrAt(frags, f, Fragment.FfPadding() + 1);
+            bottom += Fragment.FrAt(frags, f, Fragment.FfPadding() + 2);
+            left += Fragment.FrAt(frags, f, Fragment.FfPadding() + 3);
+        }
+        if (mode == Wm.WmHorizontalTb()) {
+            DbRect(path, -134217728, -134217728, 268435455, 134217728 + ((ay + ah) - bottom));
+        } else if (mode == Wm.WmVerticalRl()) {
+            DbRect(path, ax + left, -134217728, 268435455, 268435455);
+        } else {
+            DbRect(path, -134217728, -134217728, 134217728 + ((ax + aw) - right), 268435455);
+        }
+        Displaylist.DlPutClip(tape, Raster.RaNonzero(), path);
+        return 1;
+    }
     internal static int DbBandClip(nome.Port.Cells frags, int f, int x, int y, int w, int h, nome.Port.Cells path, nome.Port.Cells tape) {
         int size = Fragment.FrAt(frags, f, Fragment.FfBandSize());
         int start = Fragment.FrAt(frags, f, Fragment.FfBandStart());
@@ -3097,11 +3146,22 @@ public static class Dlbuild {
         int ancestor = box;
         int count = 0;
         int depth = 0;
+        int floaty = Overflowpaint.OvCell(images, start, box, 1) / 8;
         if (phase != Paint.PaContent()) {
             ancestor = Overflowpaint.OvCell(images, start, box, 4);
         }
         while ((ancestor >= 0) && (depth < nome.Port.CellsAt(images, start))) {
-            int flags = Overflowpaint.OvCell(images, start, ancestor, 1);
+            int all = Overflowpaint.OvCell(images, start, ancestor, 1);
+            int flags = Overflowpaint.OvClipFlags(all);
+            if ((floaty == 1) && ((ancestor != box) && (((all / 4) % 2) == 1))) {
+                int cq = Overflowpaint.OvPick(images, start, placed, frags, ancestor, p);
+                if (cq >= 0) {
+                    count += DbClampClip(placed, frags, borders, ancestor, cq, path, tape);
+                }
+            }
+            if (all >= 8) {
+                floaty = 1;
+            }
             if (flags > 0) {
                 int q = Overflowpaint.OvPick(images, start, placed, frags, ancestor, p);
                 if (q < 0) {
@@ -3140,7 +3200,24 @@ public static class Dlbuild {
         while (i >= 0) {
             int owner = nome.Port.CellsAt(chain, i);
             int q = Overflowpaint.OvPick(images, start, placed, frags, owner, p);
-            int flags = Overflowpaint.OvCell(images, start, owner, 1);
+            int all = Overflowpaint.OvCell(images, start, owner, 1);
+            int flags = Overflowpaint.OvClipFlags(all);
+            // D1435: a clamp container's clip, for a float below it.
+            if ((q >= 0) && ((i > 0) && (((all / 4) % 2) == 1))) {
+                int j = 0;
+                int below = 0;
+                while (j < i) {
+                    if (Overflowpaint.OvCell(images, start, nome.Port.CellsAt(chain, j), 1) >= 8) {
+                        below = 1;
+                    }
+                    j += 1;
+                }
+                if (below == 1) {
+                    DbClampClip(placed, frags, borders, owner, q, path, tape);
+                    nome.Port.CellsPush(scopes, 0);
+                    count += 1;
+                }
+            }
             if (q >= 0) {
                 int at = Transformpaint.HpAt(images, start, q);
                 if (nome.Port.CellsAt(images, at) == 2) {

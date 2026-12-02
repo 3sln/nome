@@ -736,6 +736,11 @@ func suExtraDefault(v *port.Bytes, field int32) int32 {
 	if n == 0 {
 		return 1
 	}
+	// D1435: `block-ellipsis`'s initial value is `no-ellipsis`; its
+	// `auto` is the U+2026 a clamp draws, so every value is kept.
+	if field == 83 {
+		return 0
+	}
 	if field == 11 {
 		if n != 4 {
 			return 0

@@ -94,6 +94,10 @@ fn test_each_table_is_the_one_its_name_says() {
     crate::port::assert_eq(kw_index(&crate::port::text_blob("always")[..], 0, 6, kwt_hyphenate_limit_last()), 1, "hyphenate-limit-last has always second");
     crate::port::assert_eq(kw_index(&crate::port::text_blob("spread")[..], 0, 6, kwt_hyphenate_limit_last()), 4, "hyphenate-limit-last ends at spread");
     crate::port::assert_eq(kw_index(&crate::port::text_blob("last")[..], 0, 4, kwt_float_defer()), 1, "float-defer has last second");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("collapse")[..], 0, 8, kwt_continue()), 2, "continue has collapse third");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("-webkit-legacy")[..], 0, 14, kwt_continue()), 3, "continue has -webkit-legacy fourth");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("no-ellipsis")[..], 0, 11, kwt_block_ellipsis()), 0, "block-ellipsis starts at no-ellipsis");
+    crate::port::assert_eq(kw_index(&crate::port::text_blob("auto")[..], 0, 4, kwt_block_ellipsis()), 1, "block-ellipsis has auto second");
 }
 #[test]
 fn test_the_layout_says_its_own_counts() {

@@ -31,7 +31,7 @@
 (ns nome.shorthand
   (:require [nome.featuretags :refer [ft-keyword]]
             [nome.custom :refer [var-at]]
-            [nome.props :refer [prop-outline prop-outline-style prop-outline-color prop-font prop-font-variant prop-font-kerning prop-font-feature-settings prop-font-size-adjust prop-font-language-override prop-border prop-border-image-source prop-border-image-slice prop-border-image-width prop-border-image-outset prop-border-image-repeat prop-mask prop-mask-border-source prop-mask-border-slice prop-mask-border-width prop-mask-border-outset prop-mask-border-repeat prop-mask-border-mode]]
+            [nome.props :refer [prop-outline prop-outline-style prop-outline-color prop-font prop-font-variant prop-font-kerning prop-font-feature-settings prop-font-size-adjust prop-font-language-override prop-border prop-border-image-source prop-border-image-slice prop-border-image-width prop-border-image-outset prop-border-image-repeat prop-mask prop-mask-border-source prop-mask-border-slice prop-mask-border-width prop-mask-border-outset prop-mask-border-repeat prop-mask-border-mode prop-webkit-line-clamp]]
             [nome.lang :refer [I32 Blob Cells]]
             [nome.port :refer [cells-len cells-at cells-drop cells-push
                                cells-set blob-u8 blob-len]]
@@ -43,7 +43,7 @@
                                    sh-pair sh-any sh-slash-box sh-slash-refs
                                    sh-grid-lines sh-all sh-reps sh-clist
                                    sh-clany sh-flex sh-grid-template
-                                   sh-white-space sh-legacy-break
+                                   sh-white-space sh-legacy-break sh-line-clamp
                                    sh-grid row-grid-template
                                    slash-slot-of must-mask-of
                                    row-list-style row-list-style-image
@@ -87,6 +87,7 @@
 (declarefn expand-flex)
 (declarefn expand-white-space)
 (declarefn expand-legacy-break)
+(declarefn expand-line-clamp)
 (declarefn expand-grid-template)
 (declarefn expand-grid)
 (declarefn is-word)
@@ -919,7 +920,7 @@
 ;; a rule enforced; the enforcement is a function at the boundary (D602).
 
 ;; `none auto 0% 0 1 row column dense collapse preserve preserve-breaks wrap
-;; nowrap page`, one space between entries. The
+;; nowrap page -webkit-legacy`, one space between entries. The
 ;; separators are not decoration: they keep each entry's span from running
 ;; into the next if an offset is ever wrong, so a mistake reads as `0%` and
 ;; not as `0% 0 1`.
@@ -935,13 +936,16 @@
 ;; keywords each set BOTH longhands -- `pre` is `preserve nowrap` -- and a
 ;; sheet that wrote `pre` need contain neither word. AND `page` WITH THE LEGACY
 ;; `page-break-*` (D937), whose `always` is `break-*: page`.
+;; AND `-webkit-legacy` WITH `-webkit-line-clamp` (D1435), whose integer sets
+;; `continue` to it.
 (defdata ^:pub syn-text
   :emitter kin.lang/flat-array
   :data [110 111 110 101 32 97 117 116 111 32 48 37 32 48 32 49 32 114 111
          119 32 99 111 108 117 109 110 32 100 101 110 115 101 32 99 111 108
          108 97 112 115 101 32 112 114 101 115 101 114 118 101 32 112 114 101
          115 101 114 118 101 45 98 114 101 97 107 115 32 119 114 97 112 32
-         110 111 119 114 97 112 32 112 97 103 101]
+         110 111 119 114 97 112 32 112 97 103 101 32 45 119 101 98 107 105
+         116 45 108 101 103 97 99 121]
   :accessors {^I32 syn-text-len [^I32 ignored]
               ^I32 syn-byte-at [^I32 ignored ^I32 i]})
 
@@ -965,7 +969,8 @@
          0 52 15
          0 68 4
          0 73 6
-         0 80 4]
+         0 80 4
+         0 85 14]
   :accessors {^I32 syn-count [^I32 ignored]
               ^I32 syn-slot-at [^I32 ignored ^I32 k ^I32 field]})
 
@@ -983,6 +988,7 @@
 (defn ^:pub ^I32 syn-wrap [] (return 11))
 (defn ^:pub ^I32 syn-nowrap [] (return 12))
 (defn ^:pub ^I32 syn-page [] (return 13))
+(defn ^:pub ^I32 syn-webkit-legacy [] (return 14))
 
 (defn ^:pub ^I32 syn-base [^Blob b]
   (comment "Where the lexicon starts in this blob, or -1 when the blob does")
@@ -1697,6 +1703,9 @@
           (if (== shape (sh-legacy-break))
             (return (expand-legacy-break rules decls vals toks b d prop
                                          count)))
+          (if (== shape (sh-line-clamp))
+            (return (expand-line-clamp rules decls vals toks b got d prop n
+                                       count)))
           (if (== shape (sh-white-space))
             (return (expand-white-space rules decls vals toks b work accs
                                         flags mprog mops mstack mctx got d
@@ -2107,6 +2116,98 @@
                                    (longhand-at prop 0))]
         (drop-decl rules decls d)
         (return head)))))
+
+;; ------------------------------------------------------------- line-clamp
+;;
+;; css-overflow-4 5.1: `line-clamp` is a SHORTHAND of `max-lines`,
+;; `block-ellipsis` and `continue`, and 5.1.1 makes the legacy
+;; `-webkit-line-clamp` another shorthand of the same three -- so whichever of
+;; the two is later in the cascade wins, which two properties of their own
+;; could not say (WPT line-clamp-019, 034; D1435). The rules are prose:
+;;
+;;   none                 all three take their initial values
+;;   N || <ellipsis>      `max-lines` N (initial when omitted),
+;;                        `block-ellipsis` the value (`auto` when omitted),
+;;                        `continue: collapse` -- or `-webkit-legacy` when the
+;;                        keyword is written
+;;   -webkit-line-clamp N `max-lines` N, `block-ellipsis: auto`,
+;;                        `continue: -webkit-legacy`
+;;
+;; WHICH COMPONENT IS WHOSE IS ITS TOKEN, because the three grammars share no
+;; token kind: a string or an ident other than `-webkit-legacy` is the
+;; ellipsis (`auto`, `no-ellipsis`), the keyword is `continue`'s, and anything
+;; else -- a number, a `calc()` -- is the count. The declaration has already
+;; matched the shorthand's grammar (D175), so there is nothing else it can be.
+(defn ^I32 lc-legacy-word [^Blob b ^Cells toks ^I32 at]
+  (comment "Whether the ident at token `at` is `-webkit-legacy`, ASCII")
+  (comment "case-insensitively: fourteen bytes, a hyphen, a `w` and a `y`.")
+  (if (!= (cells-at toks at) (ct-ident)) (return 0))
+  (if (!= (cells-at toks (+ at 2)) 14) (return 0))
+  (if (!= (ws-byte b toks at 0) 45) (return 0))
+  (if (!= (ws-byte b toks at 1) 119) (return 0))
+  (if (!= (ws-byte b toks at 13) 121) (return 0))
+  (return 1))
+
+(defn ^I32 expand-line-clamp [^:mut ^Cells rules ^:mut ^Cells decls
+                              ^:mut ^Cells vals ^:mut ^Cells toks ^Blob b
+                              ^:mut ^Cells got ^I32 d ^I32 prop ^I32 n
+                              ^I32 count]
+  (comment "`line-clamp` or `-webkit-line-clamp`, expanded. Answers the first")
+  (comment "declaration spliced in, or -1 when it was left alone.")
+  (if (!= n 3) (return -1))
+  (if (> count 3) (return -1))
+  (let [^I32 base (syn-base b)]
+    (if (< base 0) (return -1))
+    (comment "`none`: one ident of four bytes beginning `n` (the only other")
+    (comment "ident of four, `auto`, begins `a`).")
+    (let [^I32 first (value-start vals 0)]
+      (if (== count 1)
+        (if (== (cells-at toks first) (ct-ident))
+          (if (== (cells-at toks (+ first 2)) 4)
+            (if (== (ws-byte b toks first 0) 110)
+              (return (spread-empty rules decls d prop n)))))))
+    (comment "`got`: the component each longhand takes, or -1.")
+    (cells-drop got 0)
+    (cells-push got -1)
+    (cells-push got -1)
+    (cells-push got -1)
+    (let [^:mut ^I32 ci 0]
+      (while (< ci count)
+        (let [^I32 at (value-start vals ci) ^I32 kind (cells-at toks at) ^:mut ^I32 slot 0]
+          (if (== kind (ct-string)) (set slot 1))
+          (if (== kind (ct-ident))
+            (if (== (lc-legacy-word b toks at) 1) (set slot 2) (set slot 1)))
+          (if (>= (cells-at got slot) 0) (return -1))
+          (cells-set got slot ci)
+          (set ci (+ ci 1)))))
+    (let [^I32 name (decl-at decls d (df-name))
+          ^I32 imp (decl-at decls d (df-important))
+          ^I32 legacy (prop-webkit-line-clamp)
+          ^:mut ^I32 k 2
+          ^:mut ^I32 head -1]
+      (while (>= k 0)
+        (let [^I32 c (cells-at got k)
+              ^:mut ^I32 vs (cells-len toks)
+              ^:mut ^I32 ve (cells-len toks)
+              ^:mut ^I32 lex -1]
+          (if (>= c 0)
+            (do (set vs (value-start vals c))
+                (set ve (value-end vals c))))
+          (comment "`-webkit-line-clamp` writes neither of the other two.")
+          (if (== prop legacy)
+            (do (if (== k 1) (set lex (syn-auto)))
+                (if (== k 2) (set lex (syn-webkit-legacy))))
+            (if (< c 0)
+              (do (if (== k 1) (set lex (syn-auto)))
+                  (if (== k 2) (set lex (syn-collapse))))))
+          (if (>= lex 0)
+            (do (set vs (cells-len toks))
+                (syn-push toks base lex)
+                (set ve (cells-len toks))))
+          (set head (insert-decl rules decls d name vs ve imp (longhand-at prop k)))
+          (set k (- k 1))))
+      (drop-decl rules decls d)
+      (return head))))
 
 ;; ------------------------------------------------------------ grid-template
 ;;

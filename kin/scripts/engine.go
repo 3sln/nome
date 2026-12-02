@@ -5477,9 +5477,11 @@ func main() {
 		check("line-clamp: 2 lines tall, the rest not drawn, one ellipsis",two,"h=2288 A=4 dots=1 lastA=2071 dot=1442,2071")
 		check("line-clamp: and a paragraph that fits keeps every line and no ellipsis",clampProbe("line-clamp:6",six),full)
 		check("line-clamp: -webkit-line-clamp on a vertical -webkit-box is line-clamp",clampProbe("display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden",six),"h=2288 A=4 dots=1 lastA=2071 dot=1442,2071")
-		// A full line makes room for the marker by hiding its last letters
-		// (13.4: the ellipsis "replaces" content at the line's end).
-		check("line-clamp: a full last line gives up letters to the ellipsis",clampProbe("line-clamp:1",`AAA AAA`),"h=1144 A=2 dots=1 lastA=927 dot=1480,927")
+		// A full line makes room for the marker by displacing its content
+		// (13.4). D1435: as if wrapping, to the last soft wrap opportunity
+		// (css-overflow-4 4.2) -- "AAA" has none, so the whole line goes and
+		// the marker starts it (was: its last letter hidden, A=2 dot=1480).
+		check("line-clamp: a full last line gives up letters to the ellipsis",clampProbe("line-clamp:1",`AAA AAA`),"h=1144 A=0 dots=1 lastA=0 dot=0,927")
 		// `-webkit-box` makes a span a block of its own (a flow-root), so its
 		// lines are its own and clamp: the paragraph around it is two lines.
 		check("line-clamp: a -webkit-box span is a block whose lines clamp",clampProbe("",`<span style="display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2">`+six+`</span>`),"h=2288 A=4 dots=1 lastA=2071 dot=1442,2071")
@@ -5524,12 +5526,95 @@ func main() {
 		check("line-clamp tree: nested blocks count",treeProbe("line-clamp:2",`<div><div><p>AA AA AA</p></div></div>`,tall),"pages=1 | h=2288 A=4 dots=1 dot=1442,2071 blue=0 lime=2288")
 		check("line-clamp tree: a float after the clamp point is not drawn",treeProbe("line-clamp:1",`<p>AA</p><p>AA<span style="float:left;width:5px;height:5px;background:blue"></span></p>`,tall),"pages=1 | h=1144 A=2 dots=1 dot=1480,927 blue=0 lime=1144")
 		check("line-clamp tree: nor one on a line the clamp cut",treeProbe("line-clamp:1",`AA AA<span style="float:left;width:5px;height:5px;background:blue"></span>`,tall),"pages=1 | h=1144 A=2 dots=1 dot=1442,927 blue=0 lime=1144")
-		check("line-clamp tree: a float before the clamp point does not make the container taller",treeProbe("line-clamp:1",`<div style="float:left;width:5px;height:50px;background:blue"></div><p>AA AA</p>`,tall),"pages=1 | h=1144 A=1 dots=1 dot=1060,927 blue=1 lime=1144")
+		// D1435: "AA" beside the float has no soft wrap opportunity before
+		// the marker's room runs out, so the whole line is displaced (4.2) --
+		// was A=1 dot=1060, its last letter hidden.
+		check("line-clamp tree: a float before the clamp point does not make the container taller",treeProbe("line-clamp:1",`<div style="float:left;width:5px;height:50px;background:blue"></div><p>AA AA</p>`,tall),"pages=1 | h=1144 A=0 dots=1 dot=320,927 blue=1 lime=1144")
 		check("line-clamp tree: an absolutely positioned sibling after it is drawn",treeProbe("line-clamp:1;position:relative",`<p>AA AA</p><div style="position:absolute;top:0;left:0;width:5px;height:5px;background:blue"></div>`,tall),"pages=1 | h=1144 A=2 dots=1 dot=1442,927 blue=1 lime=1144")
 		// A clamped container across a page break: two lines on the first
 		// page, the third and its ellipsis on the second, and nothing after it
 		// takes a page.
 		check("line-clamp tree: a clamped container across a page break",treeProbe("line-clamp:3",`<p>AA AA</p><p>AA AA</p>`,2400),"pages=2 | h=2288 A=4 dots=0 dot=0,0 blue=0 lime=-1 | h=1144 A=2 dots=1 dot=1442,927 blue=0 lime=1144")
+	}
+
+	// D1435: css-overflow-4 5.1/5.1.1, 4.2 and 5.3.1. `line-clamp` and
+	// `-webkit-line-clamp` are shorthands of ONE set of longhands (`max-lines`,
+	// `block-ellipsis`, `continue`), so the later declaration wins; the
+	// ellipsis is `block-ellipsis` -- none, U+2026 or a string in the line's
+	// face -- fitted by displacing content to the last soft wrap opportunity;
+	// floats before the clamp point are clipped at the container's block-end
+	// content edge. Probe: as `treeProbe`, plus the X glyphs drawn and the
+	// clip rectangles' heights.
+	{
+		lcProbe:=func(css,body string) string {
+			cfg:=nomeapi.NewConfig();cfg.Resolver("https",func(u string) resources.Outcome {return resources.Outcome{Kind:resources.Found,Bytes:realFont}});cfg.BaseURL="https://example.org/f/"
+			g:=nomeapi.New(cfg);d:=g.Expand(`<style>`+fontCSS+`html,body{margin:0}body{font:16px A}p{margin:0}.c{width:40px;background:red;`+css+`}</style><div class=c>`+body+`</div><div style="height:5px;background:lime"></div>`);d.Resolve(g)
+			pr:=g.Project(d,nomeapi.Medium{Inline:25600,FirstRoom:51200,NextRoom:51200,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()})
+			t:=port.NewCells();pr.DisplayList(g,d,0,t);h,gy:=int32(-1),int32(-1);a2,xs,dots,blue,clips:=0,0,0,0,0;var dotX,dotY,lastX int32
+			for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {op:=displaylist.DlOp(t,a)
+				if op==displaylist.DlFill() {c:=displaylist.DlFillColour(t,a);p:=displaylist.DlFillPathAt(t,a);y0,y1:=port.CellsAt(t,p+3),port.CellsAt(t,p+3);for k:=int32(1);k<4;k++ {y:=port.CellsAt(t,p+3+k*2);if y<y0 {y0=y};if y>y1 {y1=y}}
+					if c==-65536 {h=y1-y0};if c==-16711936 {gy=y0};if c==-16776961 {blue++}}
+				if op==displaylist.DlClipPush() {clips++}
+				if op==displaylist.DlGlyphs() || op==29 {for j:=int32(0);j<displaylist.DlGlyphCount(t,a);j++ {id:=displaylist.DlGlyphId(t,a,j);if id==cmap.GlyphFor(realFont,8230) {dots++;dotX,dotY=displaylist.DlGlyphX(t,a,j),displaylist.DlGlyphY(t,a,j)} else if id==cmap.GlyphFor(realFont,65) {a2++} else if id==cmap.GlyphFor(realFont,88) {xs++;lastX=displaylist.DlGlyphX(t,a,j)}}}
+			}
+			return fmt.Sprintf("pages=%d h=%d A=%d X=%d lastX=%d dots=%d dot=%d,%d blue=%d lime=%d clips=%d",pr.Pages(),h,a2,xs,lastX,dots,dotX,dotY,blue,gy,clips)
+		}
+		six:=`<p>AA AA AA AA AA AA</p>`
+		// Two lines clamped: h 2288, lime at 2288; six unclamped: 6864.
+		check("line-clamp D1435: probe -- two lines",lcProbe("line-clamp:2",six),"pages=1 h=2288 A=4 X=0 lastX=0 dots=1 dot=1442,2071 blue=0 lime=2288 clips=1")
+		check("line-clamp D1435: probe -- no clamp",lcProbe("",six),"pages=1 h=6864 A=12 X=0 lastX=0 dots=0 dot=0,0 blue=0 lime=6864 clips=0")
+		// WPT line-clamp-034: a later `-webkit-line-clamp` sets `continue:
+		// -webkit-legacy`, which does nothing off a vertical -webkit-box.
+		check("line-clamp D1435: a later -webkit-line-clamp wins and, off a -webkit-box, clamps nothing",lcProbe("line-clamp:2;-webkit-line-clamp:2",six),"pages=1 h=6864 A=12 X=0 lastX=0 dots=0 dot=0,0 blue=0 lime=6864 clips=0")
+		// WPT line-clamp-019: and on one it clamps at ITS count.
+		check("line-clamp D1435: a later -webkit-line-clamp's count wins on a vertical -webkit-box",lcProbe("line-clamp:2;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3",six),"pages=1 h=3432 A=6 X=0 lastX=0 dots=1 dot=1442,3215 blue=0 lime=3432 clips=1")
+		check("line-clamp D1435: and a later line-clamp wins over it",lcProbe("display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-clamp:2",six),"pages=1 h=2288 A=4 X=0 lastX=0 dots=1 dot=1442,2071 blue=0 lime=2288 clips=1")
+		// `continue: collapse` alone has no line-based clamp point; the
+		// longhands spelled out clamp as the shorthand does.
+		check("line-clamp D1435: the longhands clamp as the shorthand does",lcProbe("max-lines:2;continue:collapse;block-ellipsis:auto",six),"pages=1 h=2288 A=4 X=0 lastX=0 dots=1 dot=1442,2071 blue=0 lime=2288 clips=1")
+		check("line-clamp D1435: max-lines without continue clamps nothing",lcProbe("max-lines:2",six),"pages=1 h=6864 A=12 X=0 lastX=0 dots=0 dot=0,0 blue=0 lime=6864 clips=0")
+		// block-ellipsis (4.2): `no-ellipsis` clamps with no marker, and it
+		// is inherited, so a paragraph inside reads the container's.
+		check("line-clamp D1435: line-clamp: 2 no-ellipsis has no marker",lcProbe("line-clamp:2 no-ellipsis",six),"pages=1 h=2288 A=4 X=0 lastX=0 dots=0 dot=0,0 blue=0 lime=2288 clips=0")
+		check("line-clamp D1435: a paragraph's own block-ellipsis wins",lcProbe("line-clamp:2",`<p style="block-ellipsis:no-ellipsis">AA AA AA</p>`),"pages=1 h=2288 A=4 X=0 lastX=0 dots=0 dot=0,0 blue=0 lime=2288 clips=0")
+		// A string is drawn in the line's face after the content. 60px is
+		// 3840: "AA AA" (3168) a line; "XX" (two 683 advances) after it would
+		// end at 4534, so the second "AA" is displaced and the X's sit at 1442
+		// and 2125.
+		check("line-clamp D1435: a string ellipsis is drawn after the line",lcProbe(`line-clamp:2 "XX";width:60px`,six),"pages=1 h=2288 A=6 X=2 lastX=2125 dots=0 dot=0,0 blue=0 lime=2288 clips=1")
+		// The fit (4.2): content is displaced to the last soft wrap
+		// opportunity, the space before the last word, and the marker follows
+		// the word kept -- not the letters that would have fitted.
+		// 50px is 3200: "AA AA" (3168) is the line, and U+2026 (1024) after it
+		// does not fit -- the second word goes, where hiding clusters would
+		// have kept "AA A".
+		check("line-clamp D1435: the ellipsis displaces a whole word",lcProbe(`line-clamp:1;width:50px`,`<p>AA AA AA</p>`),"pages=1 h=1144 A=2 X=0 lastX=0 dots=1 dot=1442,927 blue=0 lime=1144 clips=1")
+		// And with no opportunity on the line, under `nowrap`, all of it.
+		check("line-clamp D1435: with no soft wrap opportunity the whole line is displaced",lcProbe(`line-clamp:1;white-space:pre;width:60px`,"<p>AA AAA\nAA</p>"),"pages=1 h=1144 A=0 X=0 lastX=0 dots=1 dot=0,927 blue=0 lime=1144 clips=1")
+		// AN AUTO CLAMP POINT (5.2): `line-clamp: auto` clamps at the last line
+		// that ends within the block size -- max-height 40px is 2560: two
+		// lines (2288) fit, the third (3432) does not.
+		check("line-clamp D1435: line-clamp: auto clamps at max-height",lcProbe("line-clamp:auto;max-height:40px",six),"pages=1 h=2288 A=4 X=0 lastX=0 dots=1 dot=1442,2071 blue=0 lime=2288 clips=1")
+		check("line-clamp D1435: and at height, the box keeping its height",lcProbe("line-clamp:auto;height:40px",six),"pages=1 h=2560 A=4 X=0 lastX=0 dots=1 dot=1442,2071 blue=0 lime=2560 clips=1")
+		// WPT line-clamp-011: a count is the only clamp point; the box keeps
+		// its size and the lines overflow it.
+		check("line-clamp D1435: a count ignores the block size",lcProbe("line-clamp:3;height:20px",six),"pages=1 h=1280 A=6 X=0 lastX=0 dots=1 dot=1442,3215 blue=0 lime=1280 clips=1")
+		// Across paragraphs: the second's margin (640) puts its first line's
+		// end at 2288+640+1144 = 4072, past 60px (3840; without the margin it
+		// would end at 3432, within) -- the clamp point is between the two,
+		// and the first's last line takes the ellipsis.
+		// (Its marker sits at 1480, as D1428's "an Nth line before a block"
+		// does: a paragraph's own last line, not one a cut ended.)
+		check("line-clamp D1435: an auto clamp point between paragraphs ellipsizes the one before",lcProbe("line-clamp:auto;max-height:60px",`<p>AA AA</p><p style="margin-top:10px">AA AA</p>`),"pages=1 h=2288 A=4 X=0 lastX=0 dots=1 dot=1480,2071 blue=0 lime=2288 clips=1")
+		check("line-clamp D1435: and with room for the margin, the second paragraph's first line",lcProbe("line-clamp:auto;max-height:70px",`<p>AA AA</p><p style="margin-top:10px">AA AA</p>`),"pages=1 h=4072 A=6 X=0 lastX=0 dots=1 dot=1442,3855 blue=0 lime=4072 clips=1")
+		// Floats (5.3.1): one before the clamp point is clipped at the
+		// container's block-end content edge -- a clip more than the ellipsis'.
+		check("line-clamp D1435: a float before the clamp point is clipped at the container's end",lcProbe("line-clamp:1",`<div style="float:left;width:5px;height:50px;background:blue"></div><p>AA AA</p>`),"pages=1 h=1144 A=0 X=0 lastX=0 dots=1 dot=320,927 blue=1 lime=1144 clips=4")
+		// An abspos whose containing block is an inline that starts on a cut
+		// line is suppressed (WPT line-clamp-with-abspos-015); one whose
+		// inline starts before the clamp point is not.
+		check("line-clamp D1435: an abspos in an inline after the clamp point is not drawn",lcProbe("line-clamp:1",`<p>AA <span style="position:relative">AA<b style="position:absolute;top:0;left:0;width:5px;height:5px;background:blue"></b></span></p>`),"pages=1 h=1144 A=2 X=0 lastX=0 dots=1 dot=1442,927 blue=0 lime=1144 clips=2")
+		check("line-clamp D1435: one in an inline holding the clamp point is",lcProbe("line-clamp:1",`<p><span style="position:relative">AA AA<b style="position:absolute;top:0;left:0;width:5px;height:5px;background:blue"></b></span></p>`),"pages=1 h=1144 A=2 X=0 lastX=0 dots=1 dot=1442,927 blue=1 lime=1144 clips=1")
 	}
 
 	{

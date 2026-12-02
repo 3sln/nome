@@ -183,7 +183,7 @@ def longhands(name):
 (SH_NONE, SH_BOX, SH_PAIR, SH_ANY, SH_SLASH, SH_SREFS,
  SH_GRID, SH_ALL, SH_REPS, SH_CLIST,
  SH_CLANY, SH_FLEX, SH_GTMPL,
- SH_GRIDSH, SH_WS, SH_LEGACY) = 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15
+ SH_GRIDSH, SH_WS, SH_LEGACY, SH_CLAMP) = 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16
 # css-break-3 §3.4's three legacy shorthands and the longhand each maps to.
 LEGACY_BREAK = {"page-break-before": "break-before",
                 "page-break-after": "break-after",
@@ -195,7 +195,15 @@ LEGACY_BREAK = {"page-break-before": "break-before",
 # the vendored mdn row gives `overflow` the plain initial `visible`, so the
 # cascade kept it as a property of its own: `overflow: hidden` set nothing, and
 # every reader of `overflow-x` or `overflow-y` saw `visible`.
-SPEC_SHORTHANDS = {"overflow": ["overflow-x", "overflow-y"],
+# css-overflow-4 5.1/5.1.1 (D1435): `line-clamp` and the legacy
+# `-webkit-line-clamp` are BOTH shorthands of `max-lines`, `block-ellipsis` and
+# `continue`, so whichever is later in the cascade wins (WPT line-clamp-019,
+# 034). mdn's rows call each a plain property; the order here is the order
+# `expand-line-clamp` writes them in.
+CLAMP_LONGHANDS = ["max-lines", "block-ellipsis", "continue"]
+SPEC_SHORTHANDS = {"line-clamp": CLAMP_LONGHANDS,
+                   "-webkit-line-clamp": CLAMP_LONGHANDS,
+                   "overflow": ["overflow-x", "overflow-y"],
                    "font-variant": ['font-variant-ligatures', 'font-variant-caps', 'font-variant-alternates', 'font-variant-numeric', 'font-variant-east-asian', 'font-variant-position', 'font-variant-emoji']}
 SIDES = ["top", "right", "bottom", "left"]
 # CLOCKWISE FROM TOP-LEFT, which is the order CSS states for a corner list and
@@ -1273,6 +1281,8 @@ def shape_of(name):
         return SH_NONE, kids
     if name in LEGACY_BREAK:
         return SH_LEGACY, kids
+    if kids == CLAMP_LONGHANDS:
+        return SH_CLAMP, kids
     o = ws_order(name)
     if o:
         return SH_WS, o
@@ -1392,7 +1402,7 @@ blob, initials, rows, lh = [], [], [], []
 shapes = {SH_NONE: 0, SH_BOX: 0, SH_PAIR: 0, SH_ANY: 0, SH_SLASH: 0,
           SH_SREFS: 0, SH_GRID: 0, SH_ALL: 0, SH_REPS: 0, SH_CLIST: 0,
           SH_CLANY: 0, SH_FLEX: 0, SH_GTMPL: 0, SH_GRIDSH: 0,
-          SH_WS: 0, SH_LEGACY: 0}
+          SH_WS: 0, SH_LEGACY: 0, SH_CLAMP: 0}
 for n in order:
     v = raw[n]
     shape, kids = shape_of(n)
@@ -1600,6 +1610,8 @@ WELL_KNOWN += [n for n in ['font-variation-settings', 'font-optical-sizing', 'fo
 WELL_KNOWN += [n for n in ['background-attachment'] if n not in WELL_KNOWN]
 # B7 (D1321): `line-clamp`, which a paragraph's lines stop at.
 WELL_KNOWN += [n for n in ['line-clamp'] if n not in WELL_KNOWN]
+# D1435: the three longhands `line-clamp` and `-webkit-line-clamp` expand into.
+WELL_KNOWN += ["max-lines", "block-ellipsis", "continue"]
 # B7 (D1323): the two a query container is made of.
 WELL_KNOWN += [n for n in ['container-type', 'container-name'] if n not in WELL_KNOWN]
 WELL_KNOWN += ["backdrop-filter"]
@@ -1705,7 +1717,7 @@ print(f''';; The CSS properties -- all {len(order)} of them, {shorthands} of whi
 ;;      initial value. WHICH run is which is decided by the longhands' own
 ;;      grammars, so the order here is only what a tie is broken by.
 ;;
-;; {shapes[SH_BOX]} properties are box shorthands, {shapes[SH_PAIR]} are pairs, {shapes[SH_ANY]} are `||`, {shapes[SH_SLASH]} is a slash-box, {shapes[SH_SREFS]} are a head with a slashed tail and {shapes[SH_GRID]} are grid-line slots, {shapes[SH_ALL]} is one value to every longhand {shapes[SH_REPS]} is a grammar-found repetition {shapes[SH_CLIST]} are comma lists of pairs {shapes[SH_CLANY]} are comma lists of `||` {shapes[SH_FLEX]} is `flex`, whose omitted longhands take a default that is not their initial value, {shapes[SH_GTMPL]} is `grid-template`, three grammars in one, {shapes[SH_GRIDSH]} is `grid`, whose longhands are derived because mdn's list for it is a level out of date, {shapes[SH_WS]} is `white-space`, whose four keywords are prose, and {shapes[SH_LEGACY]} are the legacy `page-break-*`, each one longhand by a keyword map. mdn's own array
+;; {shapes[SH_BOX]} properties are box shorthands, {shapes[SH_PAIR]} are pairs, {shapes[SH_ANY]} are `||`, {shapes[SH_SLASH]} is a slash-box, {shapes[SH_SREFS]} are a head with a slashed tail and {shapes[SH_GRID]} are grid-line slots, {shapes[SH_ALL]} is one value to every longhand {shapes[SH_REPS]} is a grammar-found repetition {shapes[SH_CLIST]} are comma lists of pairs {shapes[SH_CLANY]} are comma lists of `||` {shapes[SH_FLEX]} is `flex`, whose omitted longhands take a default that is not their initial value, {shapes[SH_GTMPL]} is `grid-template`, three grammars in one, {shapes[SH_GRIDSH]} is `grid`, whose longhands are derived because mdn's list for it is a level out of date, {shapes[SH_WS]} is `white-space`, whose four keywords are prose, {shapes[SH_LEGACY]} are the legacy `page-break-*`, each one longhand by a keyword map, and {shapes[SH_CLAMP]} are `line-clamp` and `-webkit-line-clamp`, each the three longhands by css-overflow-4 5.1's prose. mdn's own array
 ;; is NOT the value order -- `margin` comes back alphabetical and `inset`
 ;; comes back neither -- so the order is derived by a rule the generator
 ;; states and asserts. See `kin/scripts/properties.py`.

@@ -7,11 +7,15 @@ import (
 	"nome/adjoin"
 	"nome/blocklayout"
 	"nome/boxtree"
+	"nome/csstokens"
 	"nome/display"
 	"nome/dom"
+	"nome/kwtable"
 	"nome/multicol"
 	"nome/para"
 	"nome/port"
+	"nome/sheet"
+	"nome/sizing"
 	"nome/tags"
 	"nome/usedtext"
 )
@@ -19,13 +23,131 @@ import (
 func LcAny(rows *port.Cells) int32 {
 	// Whether any element may name a clamp: no sparse row for either
 	// property (the common document) means none, and no plan is made.
-	if usedtext.UtSparseCount(rows, usedtext.UsLineClamp()) != 0 {
+	if usedtext.UtSparseCount(rows, usedtext.UsMaxLines()) != 0 {
 		return 1
 	}
-	if usedtext.UtSparseCount(rows, usedtext.UsWebkitLineClamp()) != 0 {
+	if usedtext.UtSparseCount(rows, usedtext.UsContinue()) != 0 {
 		return 1
 	}
 	return 0
+}
+
+func LcAutoN() int32 {
+	// The count a plan with an AUTO clamp point carries: more lines than
+	// any document has, so only the block size cuts (D1435).
+	return 1073741824
+}
+
+func LcAutoIs(n int32) int32 {
+	if n == LcAutoN() {
+		return 1
+	}
+	return 0
+}
+
+func LcAutoLimit(model *port.Cells, b int32) int32 {
+	// D1435: the block size box `b` would have were its automatic block
+	// size infinite (5.2's `auto`), as a content size: its `height`, else
+	// its `max-height` (the smaller of the two when both are set), or -1
+	// when neither is: then the block size is infinite and there is no auto
+	// clamp point.
+	var size int32 = blocklayout.BmAt(model, b, blocklayout.BmBlockSize())
+	var bound int32 = blocklayout.BmAt(model, b, blocklayout.BmMaxBlock())
+	var got int32 = -1
+	if (size != sizing.SzAuto()) && (size >= 0) {
+		got = size
+	}
+	if (bound != sizing.SzAuto()) && (bound >= 0) {
+		if (got < 0) || (bound < got) {
+			got = bound
+		}
+	}
+	return got
+}
+
+func lcMargin(v int32) int32 {
+	if v == sizing.SzAuto() {
+		return 0
+	}
+	return v
+}
+
+func LcWalkTo(model *port.Cells, up *port.Cells, c int32, prev int32, p int32, acc *port.Cells) int32 {
+	upV := up.V
+	accV := acc.V
+	// D1435: the block offset in container `c`'s content box where
+	// paragraph `p`'s first line starts, carried in `acc` -- [offset,
+	// pending margin] -- from the end of paragraph `prev` (-1: the start).
+	// The boxes `prev` closes add their block-end border, padding and
+	// margin, the ones `p` opens their block-start ones: an edge flushes
+	// the pending margin, and adjoining margins collapse to the largest
+	// (CSS 2.1 8.3.1, positive margins). In-flow boxes between that hold
+	// no paragraph are not counted.
+	var chain *port.Cells = port.NewCells()
+	var a int32 = p
+	var steps int32 = 0
+	var lca int32 = c
+	for ((a >= 0) && (a != c)) && (steps < int32(len(upV))) {
+		port.CellsPush(chain, a)
+		a = upV[a]
+		steps += 1
+	}
+	// Up from `prev` to the first box `p`'s chain holds.
+	var x int32 = prev
+	var guard int32 = 0
+	for ((x >= 0) && (x != c)) && (guard < int32(len(upV))) {
+		var k int32 = 0
+		var hit int32 = 0
+		for k < port.CellsLen(chain) {
+			if port.CellsAt(chain, k) == x {
+				hit = 1
+			}
+			k += 1
+		}
+		if hit == 1 {
+			lca = x
+			guard = int32(len(upV))
+		} else {
+			var eb int32 = blocklayout.BmAt(model, x, blocklayout.BmEdgesBlockEnd())
+			var mb int32 = lcMargin(blocklayout.BmAt(model, x, blocklayout.BmMarginBlockEnd()))
+			if eb > 0 {
+				accV[0] = ((accV[0] + accV[1]) + eb)
+				accV[1] = 0
+			}
+			if mb > accV[1] {
+				accV[1] = mb
+			}
+			x = upV[x]
+			guard += 1
+		}
+	}
+	// Down from below that box to `p`.
+	var i int32 = port.CellsLen(chain) - 1
+	var below int32 = 0
+	if lca == c {
+		below = 1
+	}
+	for i >= 0 {
+		var y int32 = port.CellsAt(chain, i)
+		if below == 1 {
+			var eb2 int32 = blocklayout.BmAt(model, y, blocklayout.BmEdgesBlockStart())
+			var mt int32 = lcMargin(blocklayout.BmAt(model, y, blocklayout.BmMarginBlockStart()))
+			if mt > accV[1] {
+				accV[1] = mt
+			}
+			if eb2 > 0 {
+				accV[0] = ((accV[0] + accV[1]) + eb2)
+				accV[1] = 0
+			}
+		}
+		if y == lca {
+			below = 1
+		}
+		i -= 1
+	}
+	accV[0] = (accV[0] + accV[1])
+	accV[1] = 0
+	return accV[0]
 }
 
 func LcContainer(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, t []byte, rows *port.Cells, b int32) int32 {
@@ -50,10 +172,19 @@ func LcContainer(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *
 	if multicol.MuIsMulticol(blocklayout.BmAt(model, b, blocklayout.BmMcWidth()), blocklayout.BmAt(model, b, blocklayout.BmMcCount())) == 1 {
 		return 0
 	}
+	var lines int32 = usedtext.UtLineClamp(t, rows, el)
+	// D1435: AN AUTO CLAMP POINT (5.2's `max-lines: auto`, here `none`)
+	// where no count is given and the block size is limited: the
+	// paragraph container too, which is then its own one paragraph.
+	if (lines == 0) && (usedtext.UtClampContinue(t, rows, el) == 1) {
+		if LcAutoLimit(model, b) >= 0 {
+			return LcAutoN()
+		}
+	}
 	if para.PaContext(boxes, kids, facts, b) == 1 {
 		return 0
 	}
-	return usedtext.UtLineClamp(t, rows, el)
+	return lines
 }
 
 func LcIndependent(boxes *port.Cells, nodes *port.Cells, facts *port.Cells, x int32) int32 {
@@ -85,6 +216,11 @@ func LcCollect(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, facts *po
 	// formatting contexts, every paragraph (`pa-context`) one entry.
 	// Floats and absolutely positioned boxes are out of the flow and
 	// hold no line of it. Answers how many it pushed.
+	if para.PaContext(boxes, kids, facts, c) == 1 {
+		// D1435: an auto container that is a paragraph is its own one.
+		port.CellsPush(out, c)
+		return 1
+	}
 	var stack *port.Cells = port.NewCells()
 	var got int32 = 0
 	var k int32 = boxtree.BxAt(boxes, c, boxtree.BfCount()) - 1
@@ -330,6 +466,116 @@ func LcSuppressAfter(boxes *port.Cells, kids *port.Cells, facts *port.Cells, mod
 		}
 		a = par
 		steps += 1
+	}
+	return got
+}
+
+func LcEllipsisText(t []byte, rows *port.Cells, el int32, out *port.Cells) int32 {
+	// D1435: the BLOCK OVERFLOW ELLIPSIS of a line in `el`'s block
+	// container (css-overflow-4 4.2) as code points onto `out`: none for
+	// `no-ellipsis` or an empty string, U+2026 for `auto`, else the
+	// `<string>`'s text, its forced line breaks collapsed to spaces (4.2:
+	// as collapsible segment breaks) and absurd lengths cut at 64.
+	// Answers how many.
+	port.CellsDrop(out, 0)
+	var kind int32 = usedtext.UtBlockEllipsis(t, rows, el)
+	if kind == 0 {
+		return 0
+	}
+	if kind == 1 {
+		port.CellsPush(out, 8230)
+		return 1
+	}
+	var toks *port.Cells = port.NewCells()
+	var j int32 = 0
+	csstokens.CssTokenizeRange(toks, t, usedtext.UtFrom(t, rows, el, usedtext.UsBlockEllipsis()), usedtext.UtTo(t, rows, el, usedtext.UsBlockEllipsis()))
+	for j < port.CellsLen(toks) {
+		if port.CellsAt(toks, j) == csstokens.CtString() {
+			sheet.RefDecode(t, toks, j, out)
+			j = port.CellsLen(toks)
+		}
+		j += 3
+	}
+	if port.CellsLen(out) > 64 {
+		port.CellsDrop(out, 64)
+	}
+	var k int32 = 0
+	for k < port.CellsLen(out) {
+		if (port.CellsAt(out, k) == 10) || (port.CellsAt(out, k) == 13) {
+			port.CellsSet(out, k, 32)
+		}
+		k += 1
+	}
+	return port.CellsLen(out)
+}
+
+func lcUnder(up *port.Cells, x int32, top int32, stop int32) int32 {
+	upV := up.V
+	// Whether box `x` is `top` or below it, walking no higher than `stop`.
+	var a int32 = x
+	var steps int32 = 0
+	for (a >= 0) && (steps < int32(len(upV))) {
+		if a == top {
+			return 1
+		}
+		if a == stop {
+			return 0
+		}
+		a = upV[a]
+		steps += 1
+	}
+	return 0
+}
+
+func LcClampAbspos(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, facts *port.Cells, model *port.Cells, cps *port.Cells, owner *port.Cells, up *port.Cells, b int32, from int32) int32 {
+	cpsV := cps.V
+	ownerV := owner.V
+	upV := up.V
+	// D1435: an absolutely positioned box placed on a line paragraph `b`
+	// cut (text position `from` on) whose CONTAINING BLOCK is an inline
+	// box of the paragraph that starts on a cut line is visually
+	// suppressed: a suppressed box is in its containing block chain
+	// (css-overflow-4 5.3.1; WPT line-clamp-with-abspos-015). One whose
+	// containing block holds the clamp point, or is outside the
+	// paragraph, stays. Answers how many it suppressed.
+	var i int32 = from
+	var got int32 = 0
+	for i < int32(len(cpsV)) {
+		if cpsV[i] == para.PaObject() {
+			var ab int32 = ownerV[i]
+			if para.PaAbsBox(facts, model, ab) == 1 {
+				var a int32 = upV[ab]
+				var cb int32 = -1
+				var steps int32 = 0
+				for ((a >= 0) && (a != b)) && ((cb < 0) && (steps < int32(len(upV)))) {
+					var el int32 = boxtree.BxAt(boxes, a, boxtree.BfEl())
+					if el >= 0 {
+						if dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement() {
+							if usedtext.UtWord(t, rows, el, usedtext.UsPosition(), kwtable.KwtPositioned()) >= 0 {
+								cb = a
+							}
+						}
+					}
+					a = upV[a]
+					steps += 1
+				}
+				if cb >= 0 {
+					var j int32 = 0
+					var first int32 = -1
+					for (j < int32(len(cpsV))) && (first < 0) {
+						if lcUnder(up, ownerV[j], cb, b) == 1 {
+							first = j
+						}
+						j += 1
+					}
+					if first >= from {
+						blocklayout.BmSetClamped(model, ab, 1)
+						got += 1
+					}
+				}
+			}
+		}
+		i += 1
 	}
 	return got
 }

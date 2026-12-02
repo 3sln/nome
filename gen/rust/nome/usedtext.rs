@@ -535,10 +535,10 @@ pub fn us_font_synthesis() -> i32 {
 pub fn us_background_attachment() -> i32 {
     return 178;
 }
-pub fn us_line_clamp() -> i32 {
+pub fn us_max_lines() -> i32 {
     return 179;
 }
-pub fn us_webkit_line_clamp() -> i32 {
+pub fn us_continue() -> i32 {
     return 180;
 }
 pub fn us_webkit_box_orient() -> i32 {
@@ -646,8 +646,11 @@ pub fn us_nome_inset_outside() -> i32 {
 pub fn us_nome_pdf_role() -> i32 {
     return 215;
 }
+pub fn us_block_ellipsis() -> i32 {
+    return 216;
+}
 pub fn ut_extra_count() -> i32 {
-    return 83;
+    return 84;
 }
 pub fn ut_extra_prop(field: i32) -> i32 {
     if field >= 80 {
@@ -656,6 +659,9 @@ pub fn ut_extra_prop(field: i32) -> i32 {
         }
         if field == 81 {
             return prop_nome_inset_outside();
+        }
+        if field == 83 {
+            return prop_block_ellipsis();
         }
         return prop_nome_pdf_role();
     }
@@ -873,10 +879,10 @@ pub fn ut_extra_prop(field: i32) -> i32 {
         return prop_background_attachment();
     }
     if field == 46 {
-        return prop_line_clamp();
+        return prop_max_lines();
     }
     if field == 47 {
-        return prop_webkit_line_clamp();
+        return prop_continue();
     }
     if field == 48 {
         return prop_webkit_box_orient();
@@ -997,11 +1003,14 @@ pub fn ut_extra_field(prop: i32) -> i32 {
     if prop == prop_background_attachment() {
         return 45;
     }
-    if prop == prop_line_clamp() {
+    if prop == prop_max_lines() {
         return 46;
     }
-    if prop == prop_webkit_line_clamp() {
+    if prop == prop_continue() {
         return 47;
+    }
+    if prop == prop_block_ellipsis() {
+        return 83;
     }
     if prop == prop_webkit_box_orient() {
         return 48;
@@ -2099,6 +2108,14 @@ pub fn ut_white_space(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
         wrap = 1;
     }
     return pa_ws_mode(collapse, wrap);
+}
+pub fn ut_nowrap(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
+    // D1435: 1 when `text-wrap-mode` is `nowrap` (no soft wrap
+    // opportunity for the block overflow ellipsis to displace to).
+    if ut_word(t, rows, el, us_text_wrap_mode(), kwt_text_wrap_mode()) == 1 {
+        return 1;
+    }
+    return 0;
 }
 pub fn ut_rtl(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
     // 1 when `direction` is `rtl`.
@@ -3599,19 +3616,17 @@ pub fn ut_container_type(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i3
     }
     return kind;
 }
-pub fn ut_line_clamp(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
-    // B7 (D1321): how many lines `el`'s own lines stop at, or 0 for
-    // none. `line-clamp: N` (css-overflow-4 13.1, its `max-lines`),
-    // else the legacy `-webkit-line-clamp: N` -- which 13.2 makes
-    // `continue: -webkit-legacy`, a clamp ONLY on a `-webkit-box` or
-    // `-webkit-inline-box` whose `-webkit-box-orient` is `vertical`.
-    let own: i64 = ut_integer(t, rows, el, us_line_clamp());
-    if own >= (1 as i64) {
-        if own <= (2147483647 as i64) {
-            return own as i32;
-        }
+pub fn ut_clamp_continue(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
+    // D1435: 1 when `el`'s `continue` makes it a line-clamp container
+    // (css-overflow-4 5.3): `collapse`, or `-webkit-legacy` -- which acts
+    // ONLY on a `-webkit-box` or `-webkit-inline-box` whose
+    // `-webkit-box-orient` is `vertical` (5.1.1). `line-clamp` and
+    // `-webkit-line-clamp` are its shorthands, so the later one wins.
+    let c: i32 = ut_word(t, rows, el, us_continue(), kwt_continue());
+    if c == 2 {
+        return 1;
     }
-    if ut_at(rows, el, us_webkit_line_clamp()) < 0 {
+    if c != 3 {
         return 0;
     }
     if ut_word(t, rows, el, us_display(), kwt_legacy_box()) < 0 {
@@ -3620,13 +3635,44 @@ pub fn ut_line_clamp(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
     if ut_word(t, rows, el, us_webkit_box_orient(), kwt_box_orient()) != 1 {
         return 0;
     }
-    let legacy: i64 = ut_integer(t, rows, el, us_webkit_line_clamp());
-    if legacy >= (1 as i64) {
-        if legacy <= (2147483647 as i64) {
-            return legacy as i32;
+    return 1;
+}
+pub fn ut_line_clamp(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
+    // B7 (D1321): how many lines `el`'s own lines stop at, or 0 for
+    // none: its `max-lines` N (css-overflow-4 5.2) when it is a
+    // line-clamp container (`ut-clamp-continue`). D1435: read off the
+    // longhands, which `line-clamp` and `-webkit-line-clamp` both set.
+    if ut_clamp_continue(t, rows, el) == 0 {
+        return 0;
+    }
+    let own: i64 = ut_integer(t, rows, el, us_max_lines());
+    if own >= (1 as i64) {
+        if own <= (2147483647 as i64) {
+            return own as i32;
         }
     }
     return 0;
+}
+pub fn ut_block_ellipsis(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
+    // D1435: what `el`'s `block-ellipsis` (css-overflow-4 4.2) puts at
+    // the end of the last line before a clamp point: 0 nothing
+    // (`no-ellipsis`, the initial value), 1 U+2026 (`auto`, the pinned
+    // draft's `ellipsis`), 2 a `<string>` -- the computed text from
+    // `ut-from` to `ut-to`, which the caller decodes.
+    if ut_at(rows, el, us_block_ellipsis()) < 0 {
+        return 0;
+    }
+    let w: i32 = ut_word(t, rows, el, us_block_ellipsis(), kwt_block_ellipsis());
+    if w == 0 {
+        return 0;
+    }
+    if w > 0 {
+        return 1;
+    }
+    if ut_from(t, rows, el, us_block_ellipsis()) >= ut_to(t, rows, el, us_block_ellipsis()) {
+        return 0;
+    }
+    return 2;
 }
 pub fn ut_legacy_flexbox(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
     // B24: is `el` the Compatibility Standard's LEGACY HORIZONTAL

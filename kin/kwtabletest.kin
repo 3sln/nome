@@ -35,7 +35,8 @@
                                   kwt-text-autospace kwt-text-spacing-trim
                                   kwt-ruby-position kwt-ruby-align kwt-ruby-overhang
                                   kwt-text-emphasis-style kwt-text-emphasis-position
-                                  kwt-hanging-punctuation kwt-hyphenate-limit-last kwt-float-defer]]
+                                  kwt-hanging-punctuation kwt-hyphenate-limit-last kwt-float-defer
+                                  kwt-continue kwt-block-ellipsis]]
             [kin.lang :refer [defn return let set while if do comment + <]]))
 
 (deftest test-each-table-is-the-one-its-name-says
@@ -209,7 +210,15 @@
   (assert-eq (kw-index (text-blob "spread") 0 6 (kwt-hyphenate-limit-last)) 4
              "hyphenate-limit-last ends at spread")
   (assert-eq (kw-index (text-blob "last") 0 4 (kwt-float-defer)) 1
-             "float-defer has last second"))
+             "float-defer has last second")
+  (assert-eq (kw-index (text-blob "collapse") 0 8 (kwt-continue)) 2
+             "continue has collapse third")
+  (assert-eq (kw-index (text-blob "-webkit-legacy") 0 14 (kwt-continue)) 3
+             "continue has -webkit-legacy fourth")
+  (assert-eq (kw-index (text-blob "no-ellipsis") 0 11 (kwt-block-ellipsis)) 0
+             "block-ellipsis starts at no-ellipsis")
+  (assert-eq (kw-index (text-blob "auto") 0 4 (kwt-block-ellipsis)) 1
+             "block-ellipsis has auto second"))
 
 (deftest test-the-layout-says-its-own-counts
   (assert-eq (kw-count (kwt-text-align)) 7 "text-align includes match-parent")

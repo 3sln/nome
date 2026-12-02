@@ -124,6 +124,33 @@ pub(crate) fn ov_box_flags(boxes: &mut crate::port::Cells, nodes: &mut crate::po
     }
     return ov_flags(ov_axis(t, rows, el, us_overflow_x()), ov_axis(t, rows, el, us_overflow_y()));
 }
+pub fn ov_clip_flags(flags: i32) -> i32 {
+    // The overflow clip's axes (bits 1 and 2) of a box's flags cell.
+    return flags % 4;
+}
+pub fn ov_clamp_bits(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // D1435 (css-overflow-4 5.3.1): bit 4 for a LINE-CLAMP CONTAINER, whose
+    // floats are clipped at its block-end content edge, and bit 8 for a
+    // floating box, which is what that clip is for.
+    let el: i32 = bx_at(boxes, r#box, bf_el());
+    if el < 0 {
+        return 0;
+    }
+    if node_at(nodes, el, nf_kind()) != nk_element() {
+        return 0;
+    }
+    let side: i32 = ut_word(t, rows, el, us_float(), kwt_float_side());
+    if (side == 0) || (side == 1) {
+        return 8;
+    }
+    if (bx_at(boxes, r#box, bf_outer()) == ot_inline()) && (bx_at(boxes, r#box, bf_inner()) == it_flow()) {
+        return 0;
+    }
+    if ut_clamp_continue(t, rows, el) == 1 {
+        return 4;
+    }
+    return 0;
+}
 pub fn ov_build(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, placed: &mut crate::port::Cells, mut images: &mut crate::port::Cells) -> i32 {
     let n: i32 = bx_count(boxes);
     let transforms: i32 = ht_any(t, rows);
@@ -131,9 +158,18 @@ pub fn ov_build(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, n
     let masks: i32 = ut_any_mask(t, rows);
     let mut b: i32 = 0;
     let mut enabled: i32 = 0;
+    let mut clamps: i32 = 0;
+    if ut_sparse_count(rows, us_continue()) != 0 {
+        clamps = 1;
+    }
     while b < n {
         if (ov_box_flags(boxes, nodes, t, rows, b) > 0) || (((transforms == 1) || (clips == 1)) || (masks == 1)) {
             enabled = 1;
+        }
+        if clamps == 1 {
+            if ov_clamp_bits(boxes, nodes, t, rows, b) == 4 {
+                enabled = 1;
+            }
         }
         b += 1;
     }
@@ -148,8 +184,11 @@ pub fn ov_build(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, n
     b = 0;
     while b < n {
         let el: i32 = bx_at(boxes, b, bf_el());
-        let flags: i32 = ov_box_flags(boxes, nodes, t, rows, b);
+        let mut flags: i32 = ov_box_flags(boxes, nodes, t, rows, b);
         let mut pos: i32 = -1;
+        if clamps == 1 {
+            flags += ov_clamp_bits(boxes, nodes, t, rows, b);
+        }
         if el >= 0 {
             if node_at(nodes, el, nf_kind()) == nk_element() {
                 pos = ut_word(t, rows, el, us_position(), kwt_positioned());

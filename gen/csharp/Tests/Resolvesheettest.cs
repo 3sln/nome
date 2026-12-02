@@ -38,7 +38,7 @@ public static class Resolvesheettest {
         nome.Port.AssertEq(Custom.CnInherits(names, key), 0, "registration survives descriptor prune");
         nome.Port.AssertEq(Sheet.RuleCount(rules), 3, "synthetic root, registration and style positions remain");
         nome.Port.AssertEq(RbtChain(rules, decls, 2), 3, "three flex longhands, invalid colour dropped");
-        nome.Port.AssertEq(nome.Port.BytesLen(@out), nome.Port.BlobLen(src) + 84, "lexicon appended once");
+        nome.Port.AssertEq(nome.Port.BytesLen(@out), nome.Port.BlobLen(src) + 99, "lexicon appended once");
         nome.Port.AssertEq(Shorthand.SynBase(nome.Port.BytesBlob(@out)), nome.Port.BlobLen(src), "synthetic token bytes stay in range");
     }
     [Xunit.Fact]
@@ -65,7 +65,7 @@ public static class Resolvesheettest {
         int at = Resolvesheet.RbStyleAttr(src, @out, rules, decls, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
         nome.Port.AssertEq(at, 0, "the rule build-style answers");
         nome.Port.AssertEq(RbtChain(rules, decls, at), 7, "three flex and four margin longhands; colour and width dropped");
-        nome.Port.AssertEq(nome.Port.BytesLen(@out), nome.Port.BlobLen(src) + 84, "the lexicon appended");
+        nome.Port.AssertEq(nome.Port.BytesLen(@out), nome.Port.BlobLen(src) + 99, "the lexicon appended");
         nome.Port.AssertEq(Shorthand.SynBase(nome.Port.BytesBlob(@out)), nome.Port.BlobLen(src), "after the attribute's own bytes");
         nome.Port.Bytes ws = nome.Port.NewBytes();
         nome.Port.Bytes vt = nome.Port.NewBytes();

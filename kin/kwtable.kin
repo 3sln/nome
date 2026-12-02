@@ -113,7 +113,9 @@
          [hanging-punctuation "none" "first" "force-end" "allow-end" "last"]
          [hyphenate-limit-last "none" "always" "column" "page" "spread"]
          [float-defer "none" "last"]
-         [image-orientation "from-image" "none"]]
+         [image-orientation "from-image" "none"]
+         [continue "auto" "discard" "collapse" "-webkit-legacy" "normal"]
+         [block-ellipsis "no-ellipsis" "auto" "ellipsis"]]
   :accessors {^I32 kw-words-at [^I32 rt ^I32 i]})
 
 (defn ^:pub ^I32 kwt-white-space-collapse [] (return 0))
@@ -241,6 +243,12 @@
 ;; B23: css-images-3 `image-orientation`'s two keywords (an `<angle>` and
 ;; `flip` are not read: they are `from-image` here, parking lot).
 (defn ^:pub ^I32 kwt-image-orientation [] (return 74))
+;; D1435: css-overflow-4 5.3's `continue` (`collapse` and `-webkit-legacy`
+;; make a line-clamp container; `normal` is the pinned draft's name for
+;; `auto`) and 4.2's `block-ellipsis` keywords (`ellipsis` is the pinned
+;; draft's name for `auto`; any other value is a `<string>`).
+(defn ^:pub ^I32 kwt-continue [] (return 75))
+(defn ^:pub ^I32 kwt-block-ellipsis [] (return 76))
 
 (defn ^I32 kw-head [^I32 table]
   (return (kw-words-at 0 (+ 1 table))))

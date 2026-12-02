@@ -1,0 +1,9 @@
+legacy-continue-collapse RED
+no-ellipsis-draws RED
+fit-clusters-only RED
+float-clip-never SURVIVED
+auto-no-limit RED
+abspos-kept RED
+walk-no-margin RED
+float-bit-none RED
+float-clip-new-path SURVIVED

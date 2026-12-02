@@ -1923,6 +1923,8 @@ public final class Textpass {
         nome.Port.Cells emarker = nome.Port.newCells();
         int markerUp = 0;
         int markerCentre = 0;
+        nome.Port.Cells estr = nome.Port.newCells();
+        nome.Port.Cells etextcp = nome.Port.newCells();
         int li = 0;
         tpLineTable(out, owner, lmetrics, b, count, lbs, lheight, lbase, lbat, lbw, lbv);
         // EACH LINE'S TOP ONCE (D1098), `pa-line-top-of`'s sum of the
@@ -2013,24 +2015,50 @@ public final class Textpass {
         // css-overflow-4 13.4's `block-ellipsis: auto`: after the line's
         // content (a wrapped line's trailing space hangs and is not in it),
         // hiding what it then overflows.
+        // D1435: ITS `block-ellipsis` (css-overflow-4 4.2, inherited from the
+        // clamp container): none, U+2026, or a string shaped in the
+        // paragraph's face (a horizontal line's: a vertical one keeps
+        // U+2026), each glyph's offset from the marker in `estr`. It is fitted
+        // by displacing content to the last soft wrap opportunity
+        // (`el-plan-block`).
         if ((clamped == 1) && (ellipsisGlyph < 0)) {
-            int last = count - 1;
-            int left = x0 + nome.Port.cellsAt(bstart, last);
-            int room = nome.Port.cellsAt(bavail, last);
-            int lineOrigin = left + Para.paLineOffset(cps, buf, out, last, align, rtl, room, indent);
-            int font = Vertical.vtMarker((faces)[pface], Cmap.glyphFor((faces)[pface], 8230), size, markerCentre, markerUp, emarker);
-            int markWidth = nome.Port.cellsAt(emarker, 1);
-            int vfrom = nome.Port.cellsAt(vstart, last);
-            int vto = nome.Port.cellsAt(vstart, last + 1);
-            nome.Port.Cells lastvis = nome.Port.newCells();
-            if (vto > vfrom) {
-                nome.Port.cellsAppend(lastvis, visall, vfrom, vto - vfrom);
-            }
-            if (Ellipsis.elPlanAt(cps, buf, lastvis, lineOrigin, left, left + room, rtl, markWidth, 1, ellipsisPlan) == 1) {
-                ellipsisGlyph = font;
-                ellipsisLine = last;
-                clipText = 1;
-                ellipsisX = nome.Port.cellsAt(ellipsisPlan, nome.Port.cellsLen(ellipsisPlan) - 1);
+            nome.Port.Cells etext = nome.Port.newCells();
+            int en = Lineclamp.lcEllipsisText(t, rows, el, etext);
+            if (en > 0) {
+                int last = count - 1;
+                int left = x0 + nome.Port.cellsAt(bstart, last);
+                int room = nome.Port.cellsAt(bavail, last);
+                int lineOrigin = left + Para.paLineOffset(cps, buf, out, last, align, rtl, room, indent);
+                byte[] mface = (faces)[pface];
+                int font = Vertical.vtMarker(mface, Cmap.glyphFor(mface, 8230), size, markerCentre, markerUp, emarker);
+                int markWidth = nome.Port.cellsAt(emarker, 1);
+                int vfrom = nome.Port.cellsAt(vstart, last);
+                int vto = nome.Port.cellsAt(vstart, last + 1);
+                nome.Port.Cells lastvis = nome.Port.newCells();
+                if ((nome.Port.cellsLen(orient) == 0) && ((en > 1) || (nome.Port.cellsAt(etext, 0) != 8230))) {
+                    int mupem = Metrics.unitsPerEm(mface);
+                    int ek = 0;
+                    int epen = 0;
+                    while (ek < en) {
+                        int eg = Cmap.glyphFor(mface, nome.Port.cellsAt(etext, ek));
+                        nome.Port.cellsPush(estr, eg);
+                        nome.Port.cellsPush(estr, epen);
+                        epen += Lu.luScale(Metrics.advance(mface, eg), size, mupem);
+                        ek += 1;
+                    }
+                    font = nome.Port.cellsAt(estr, 0);
+                    markWidth = epen;
+                    nome.Port.cellsDrop(emarker, 0);
+                }
+                if (vto > vfrom) {
+                    nome.Port.cellsAppend(lastvis, visall, vfrom, vto - vfrom);
+                }
+                if (Ellipsis.elPlanBlock(cps, buf, lastvis, lineOrigin, left, left + room, rtl, markWidth, 1 - Usedtext.utNowrap(t, rows, el), ellipsisPlan) == 1) {
+                    ellipsisGlyph = font;
+                    ellipsisLine = last;
+                    clipText = 1;
+                    ellipsisX = nome.Port.cellsAt(ellipsisPlan, nome.Port.cellsLen(ellipsisPlan) - 1);
+                }
             }
         }
         int hidden = 1;
@@ -2285,7 +2313,18 @@ public final class Textpass {
                         nome.Port.cellsPush(runs, x0 + nome.Port.cellsAt(bavail, 0));
                         nome.Port.cellsPush(runs, ellipsisOnce);
                         ellipsisOnce = 1;
-                        nome.Port.cellsPush(runs, markerUp);
+                        // D1435: A STRING MARKER's record goes on: `up` 2, then its
+                        // glyph count, each glyph and its offset, and its text.
+                        if (nome.Port.cellsLen(estr) > 0) {
+                            nome.Port.cellsPush(runs, 2);
+                            nome.Port.cellsPush(runs, nome.Port.cellsLen(estr) / 2);
+                            nome.Port.cellsAppend(runs, estr, 0, nome.Port.cellsLen(estr));
+                            Lineclamp.lcEllipsisText(t, rows, el, etextcp);
+                            nome.Port.cellsPush(runs, nome.Port.cellsLen(etextcp));
+                            nome.Port.cellsAppend(runs, etextcp, 0, nome.Port.cellsLen(etextcp));
+                        } else {
+                            nome.Port.cellsPush(runs, markerUp);
+                        }
                     }
                     if (ks > 0) {
                         int sat = nome.Port.cellsLen(runs);
@@ -3019,6 +3058,13 @@ public final class Textpass {
         // and `lc-follow`, whether a clamp opportunity follows it,
         // which puts the ellipsis on a last line nothing cut.
         int clampAt = lcLimit;
+        // D1435: -2 is an auto clamp point at the container's start:
+        // no line of it shows.
+        if (lcLimit == -2) {
+            nome.Port.cellsSet(lns, b * Blocklayout.blLinesStride(), 0);
+            Blocklayout.bmSetClampPoint(model, b, 1);
+            return 0;
+        }
         if (clampAt < 0) {
             if (Boxtree.bxAt(boxes, b, Boxtree.bfEl()) >= 0) {
                 clampAt = Usedtext.utLineClamp(t, rows, el);
@@ -3035,6 +3081,9 @@ public final class Textpass {
                 clamped = 1;
             }
             tpClampFloats(facts, model, cps, owner, Lines.lnLineEnd(out, count - 1));
+            if (clamped == 1) {
+                Lineclamp.lcClampAbspos(boxes, nodes, t, rows, facts, model, cps, owner, up, b, Lines.lnLineEnd(out, count - 1));
+            }
         }
         Blocklayout.bmSetClampPoint(model, b, clamped);
         Lines.lnRenderLines(cps, controls, out);
@@ -3832,6 +3881,62 @@ public final class Textpass {
         tcTaint(up, tdirty, b);
         return got;
     }
+    public static int tpDropTo(nome.Port.Cells marks, int at, nome.Port.Cells heights, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells atomics, nome.Port.Cells links, nome.Port.Cells rects) {
+        // D1435: drop what was appended since `marks` from `at` (the six
+        // arenas' lengths before a paragraph's first breaking), so breaking
+        // it again does not leave a second copy -- duplicate links, atomics.
+        nome.Port.cellsDrop(heights, nome.Port.cellsAt(marks, at));
+        nome.Port.cellsDrop(runs, nome.Port.cellsAt(marks, at + 1));
+        nome.Port.cellsDrop(uni, nome.Port.cellsAt(marks, at + 2));
+        nome.Port.cellsDrop(atomics, nome.Port.cellsAt(marks, at + 3));
+        nome.Port.cellsDrop(links, nome.Port.cellsAt(marks, at + 4));
+        nome.Port.cellsDrop(rects, nome.Port.cellsAt(marks, at + 5));
+        return 0;
+    }
+    public static int tpUnsee(nome.Port.Cells seen, int p, nome.Port.Cells texts) {
+        // D1435: forget that paragraph `p` wrote its text boxes' rows this
+        // pass (`seen`), so breaking it again writes them again; a row that
+        // pointed into what `tp-drop-to` dropped is reset to nothing.
+        int k = 0;
+        while (k < nome.Port.cellsLen(seen)) {
+            if (nome.Port.cellsAt(seen, k) == p) {
+                int row = k * Dlbuild.txStride();
+                nome.Port.cellsSet(seen, k, -1);
+                // And its row as `tp-init-texts` writes it: nothing.
+                if ((row + Dlbuild.txStride()) <= nome.Port.cellsLen(texts)) {
+                    nome.Port.cellsSet(texts, row, -1);
+                    nome.Port.cellsSet(texts, row + 1, 0);
+                    nome.Port.cellsSet(texts, row + 2, -1);
+                    nome.Port.cellsSet(texts, row + 3, 0);
+                    nome.Port.cellsSet(texts, row + 4, Dlbuild.bgNone());
+                    nome.Port.cellsSet(texts, row + 5, 0);
+                    nome.Port.cellsSet(texts, row + 6, -1);
+                    nome.Port.cellsSet(texts, row + 7, -1);
+                    nome.Port.cellsSet(texts, row + 8, 0);
+                    nome.Port.cellsSet(texts, row + 9, 0);
+                    nome.Port.cellsSet(texts, row + 10, 0);
+                    nome.Port.cellsSet(texts, row + 11, 0);
+                }
+            }
+            k += 1;
+        }
+        return 0;
+    }
+    public static int tpClampBreak(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, byte[][] faces, nome.Port.Cells ff, nome.Port.Cells fnm, nome.Port.Cells ftx, nome.Port.Cells cover, nome.Port.Cells ranges, nome.Port.Cells memo, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lns, nome.Port.Cells heights, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells atomics, nome.Port.Cells intr, nome.Port.Cells bands, nome.Port.Cells auto, nome.Port.Cells links, nome.Port.Cells widths, nome.Port.Cells lmetrics, nome.Port.Cells lbs, nome.Port.Cells lastBase, nome.Port.Cells up, nome.Port.Cells bparents, nome.Port.Cells ubidi, nome.Port.Cells bface, nome.Port.Cells seen, nome.Port.Cells owidths, nome.Port.Cells wrote, nome.Port.Cells tc, nome.Port.Cells tdata, nome.Port.Cells tdirty, nome.Port.Cells tstat, nome.Port.Cells bix, nome.Port.Cells blist, int root, nome.Port.Cells pd, nome.Port.Cells wc, nome.Port.Cells consumed, nome.Port.Cells trace, nome.Port.Cells rects, int keep, int reuse, nome.Port.Cells changes, nome.Port.Cells lcmap, nome.Port.Cells lcplan, int p, int limit, int follow) {
+        // One paragraph `p` of a line-clamp container broken with its share
+        // `limit` and `follow` (D1428), fresh or through the kept tables.
+        // `lcmap`/`lcplan` are unused here: the parameter list is
+        // `tp-clamp-run`'s. Answers how many it measured.
+        if (keep == -1) {
+            return tpParagraph(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, p, root, pd, wc, consumed, trace, rects, -1, -1, -1, limit, follow);
+        }
+        if (reuse >= 2) {
+            nome.Port.cellsPush(changes, p);
+            nome.Port.cellsSet(lns, p * Blocklayout.blLinesStride(), 0);
+            nome.Port.cellsSet(lns, (p * Blocklayout.blLinesStride()) + 1, 0);
+        }
+        return tpParagraphKept(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, tc, tdata, tdirty, tstat, bix, blist, p, root, pd, wc, consumed, trace, rects, limit, follow);
+    }
     public static int tpClampRun(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, byte[][] faces, nome.Port.Cells ff, nome.Port.Cells fnm, nome.Port.Cells ftx, nome.Port.Cells cover, nome.Port.Cells ranges, nome.Port.Cells memo, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lns, nome.Port.Cells heights, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells atomics, nome.Port.Cells intr, nome.Port.Cells bands, nome.Port.Cells auto, nome.Port.Cells links, nome.Port.Cells widths, nome.Port.Cells lmetrics, nome.Port.Cells lbs, nome.Port.Cells lastBase, nome.Port.Cells up, nome.Port.Cells bparents, nome.Port.Cells ubidi, nome.Port.Cells bface, nome.Port.Cells seen, nome.Port.Cells owidths, nome.Port.Cells wrote, nome.Port.Cells tc, nome.Port.Cells tdata, nome.Port.Cells tdirty, nome.Port.Cells tstat, nome.Port.Cells bix, nome.Port.Cells blist, int root, nome.Port.Cells pd, nome.Port.Cells wc, nome.Port.Cells consumed, nome.Port.Cells trace, nome.Port.Cells rects, int keep, int reuse, nome.Port.Cells changes, nome.Port.Cells lcmap, nome.Port.Cells lcplan, int c) {
         // LINE-CLAMP CONTAINER `c`'s paragraphs (D1428, `nome.lineclamp`),
         // broken in tree order once the walk reaches `c` -- after every box
@@ -3841,14 +3946,28 @@ public final class Textpass {
         // `c` after it is marked suppressed. The ones after it are broken
         // whole (their intrinsic sizes still count) and laid out as absent.
         // Never replayed from the cache: a paragraph's share is its
-        // predecessors' line counts, which its own key does not see. Answers
+        // predecessors' line counts, which its own key does not see.
+        // D1435: AN AUTO CLAMP POINT (`lc-auto-n`): each paragraph is broken
+        // whole, its lines laid down from where it starts (`lc-walk-to`), and
+        // the first line that would end past the block size `room` is the
+        // cut -- that paragraph is broken again with the lines before it, or,
+        // when none fit, the paragraph before takes the ellipsis (a clamp
+        // point between blocks) or, with none before, nothing shows. Answers
         // how many it measured.
         int start = Lineclamp.lcStart(lcmap, c);
         int many = nome.Port.cellsAt(lcplan, start + 1);
+        int autoOn = Lineclamp.lcAutoIs(nome.Port.cellsAt(lcplan, start));
+        int room = Lineclamp.lcAutoLimit(model, c);
+        nome.Port.Cells acc = nome.Port.newCells();
+        nome.Port.Cells marks = nome.Port.newCells();
         int remaining = nome.Port.cellsAt(lcplan, start);
         int measured = 0;
         int point = 0;
+        int prev = -1;
         int i = 0;
+        nome.Port.cellsPush(acc, 0);
+        nome.Port.cellsPush(acc, 0);
+        nome.Port.cellsFill(marks, 12, 0);
         Lineclamp.lcMark(boxes, kids, model, c, 0, 0);
         while (i < many) {
             int p = nome.Port.cellsAt(lcplan, (start + 2) + i);
@@ -3858,15 +3977,62 @@ public final class Textpass {
                 limit = remaining;
                 follow = Lineclamp.lcFollows(boxes, kids, nodes, text, facts, up, c, p);
             }
-            if (keep == -1) {
-                measured += tpParagraph(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, p, root, pd, wc, consumed, trace, rects, -1, -1, -1, limit, follow);
-            } else {
-                if (reuse >= 2) {
-                    nome.Port.cellsPush(changes, p);
-                    nome.Port.cellsSet(lns, p * Blocklayout.blLinesStride(), 0);
-                    nome.Port.cellsSet(lns, (p * Blocklayout.blLinesStride()) + 1, 0);
+            // The arenas' lengths before `p` (cells 6-11), the previous
+            // paragraph's moved to cells 0-5.
+            int mk = 0;
+            while (mk < 6) {
+                nome.Port.cellsSet(marks, mk, nome.Port.cellsAt(marks, mk + 6));
+                mk += 1;
+            }
+            nome.Port.cellsSet(marks, 6, nome.Port.cellsLen(heights));
+            nome.Port.cellsSet(marks, 7, nome.Port.cellsLen(runs));
+            nome.Port.cellsSet(marks, 8, nome.Port.cellsLen(uni));
+            nome.Port.cellsSet(marks, 9, nome.Port.cellsLen(atomics));
+            nome.Port.cellsSet(marks, 10, nome.Port.cellsLen(links));
+            nome.Port.cellsSet(marks, 11, nome.Port.cellsLen(rects));
+            measured += tpClampBreak(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, tc, tdata, tdirty, tstat, bix, blist, root, pd, wc, consumed, trace, rects, keep, reuse, changes, lcmap, lcplan, p, limit, follow);
+            if ((autoOn == 1) && (remaining > 0)) {
+                int lines = Blocklayout.blLineCount(lns, p);
+                int first = Blocklayout.blLineFirst(lns, p);
+                int fit = 0;
+                int going = 1;
+                Lineclamp.lcWalkTo(model, up, c, prev, p, acc);
+                while ((fit < lines) && (going == 1)) {
+                    int lh = Blocklayout.blLineHeightAt(heights, first, fit);
+                    if ((nome.Port.cellsAt(acc, 0) + lh) > room) {
+                        going = 0;
+                    } else {
+                        nome.Port.cellsSet(acc, 0, nome.Port.cellsAt(acc, 0) + lh);
+                        fit += 1;
+                    }
                 }
-                measured += tpParagraphKept(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, tc, tdata, tdirty, tstat, bix, blist, p, root, pd, wc, consumed, trace, rects, limit, follow);
+                if (fit < lines) {
+                    remaining = -1;
+                    if (fit > 0) {
+                        tpUnsee(seen, p, texts);
+                        tpDropTo(marks, 6, heights, runs, uni, atomics, links, rects);
+                        measured += tpClampBreak(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, tc, tdata, tdirty, tstat, bix, blist, root, pd, wc, consumed, trace, rects, keep, reuse, changes, lcmap, lcplan, p, fit, 1);
+                        point = Blocklayout.bmClampPoint(model, p);
+                        Lineclamp.lcSuppressAfter(boxes, kids, facts, model, up, c, p);
+                    } else if (prev >= 0) {
+                        int plines = Blocklayout.blLineCount(lns, prev);
+                        tpUnsee(seen, prev, texts);
+                        tpUnsee(seen, p, texts);
+                        tpDropTo(marks, 0, heights, runs, uni, atomics, links, rects);
+                        measured += tpClampBreak(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, tc, tdata, tdirty, tstat, bix, blist, root, pd, wc, consumed, trace, rects, keep, reuse, changes, lcmap, lcplan, prev, plines, 1);
+                        point = Blocklayout.bmClampPoint(model, prev);
+                        Lineclamp.lcSuppressAfter(boxes, kids, facts, model, up, c, prev);
+                    } else {
+                        if (p == c) {
+                            tpUnsee(seen, p, texts);
+                            tpDropTo(marks, 6, heights, runs, uni, atomics, links, rects);
+                            measured += tpClampBreak(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, tc, tdata, tdirty, tstat, bix, blist, root, pd, wc, consumed, trace, rects, keep, reuse, changes, lcmap, lcplan, p, -2, 0);
+                        } else {
+                            Lineclamp.lcMark(boxes, kids, model, c, 1, 0);
+                        }
+                        point = 1;
+                    }
+                }
             }
             if (remaining > 0) {
                 remaining -= Blocklayout.blLineCount(lns, p);
@@ -3876,6 +4042,10 @@ public final class Textpass {
                     Lineclamp.lcSuppressAfter(boxes, kids, facts, model, up, c, p);
                 }
             }
+            if (remaining < 0) {
+                remaining = 0;
+            }
+            prev = p;
             i += 1;
         }
         Blocklayout.bmSetClampPoint(model, c, point);

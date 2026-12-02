@@ -711,11 +711,11 @@ func UsBackgroundAttachment() int32 {
 	return 178
 }
 
-func UsLineClamp() int32 {
+func UsMaxLines() int32 {
 	return 179
 }
 
-func UsWebkitLineClamp() int32 {
+func UsContinue() int32 {
 	return 180
 }
 
@@ -859,8 +859,12 @@ func UsNomePdfRole() int32 {
 	return 215
 }
 
+func UsBlockEllipsis() int32 {
+	return 216
+}
+
 func UtExtraCount() int32 {
-	return 83
+	return 84
 }
 
 func UtExtraProp(field int32) int32 {
@@ -870,6 +874,9 @@ func UtExtraProp(field int32) int32 {
 		}
 		if field == 81 {
 			return props.PropNomeInsetOutside()
+		}
+		if field == 83 {
+			return props.PropBlockEllipsis()
 		}
 		return props.PropNomePdfRole()
 	}
@@ -1087,10 +1094,10 @@ func UtExtraProp(field int32) int32 {
 		return props.PropBackgroundAttachment()
 	}
 	if field == 46 {
-		return props.PropLineClamp()
+		return props.PropMaxLines()
 	}
 	if field == 47 {
-		return props.PropWebkitLineClamp()
+		return props.PropContinue()
 	}
 	if field == 48 {
 		return props.PropWebkitBoxOrient()
@@ -1212,11 +1219,14 @@ func UtExtraField(prop int32) int32 {
 	if prop == props.PropBackgroundAttachment() {
 		return 45
 	}
-	if prop == props.PropLineClamp() {
+	if prop == props.PropMaxLines() {
 		return 46
 	}
-	if prop == props.PropWebkitLineClamp() {
+	if prop == props.PropContinue() {
 		return 47
+	}
+	if prop == props.PropBlockEllipsis() {
+		return 83
 	}
 	if prop == props.PropWebkitBoxOrient() {
 		return 48
@@ -2357,6 +2367,15 @@ func UtWhiteSpace(t []byte, rows *port.Cells, el int32) int32 {
 		wrap = 1
 	}
 	return para.PaWsMode(collapse, wrap)
+}
+
+func UtNowrap(t []byte, rows *port.Cells, el int32) int32 {
+	// D1435: 1 when `text-wrap-mode` is `nowrap` (no soft wrap
+	// opportunity for the block overflow ellipsis to displace to).
+	if UtWord(t, rows, el, UsTextWrapMode(), kwtable.KwtTextWrapMode()) == 1 {
+		return 1
+	}
+	return 0
 }
 
 func UtRtl(t []byte, rows *port.Cells, el int32) int32 {
@@ -3952,19 +3971,17 @@ func UtContainerType(t []byte, rows *port.Cells, el int32) int32 {
 	return kind
 }
 
-func UtLineClamp(t []byte, rows *port.Cells, el int32) int32 {
-	// B7 (D1321): how many lines `el`'s own lines stop at, or 0 for
-	// none. `line-clamp: N` (css-overflow-4 13.1, its `max-lines`),
-	// else the legacy `-webkit-line-clamp: N` -- which 13.2 makes
-	// `continue: -webkit-legacy`, a clamp ONLY on a `-webkit-box` or
-	// `-webkit-inline-box` whose `-webkit-box-orient` is `vertical`.
-	var own int64 = UtInteger(t, rows, el, UsLineClamp())
-	if own >= int64(1) {
-		if own <= int64(2147483647) {
-			return int32(own)
-		}
+func UtClampContinue(t []byte, rows *port.Cells, el int32) int32 {
+	// D1435: 1 when `el`'s `continue` makes it a line-clamp container
+	// (css-overflow-4 5.3): `collapse`, or `-webkit-legacy` -- which acts
+	// ONLY on a `-webkit-box` or `-webkit-inline-box` whose
+	// `-webkit-box-orient` is `vertical` (5.1.1). `line-clamp` and
+	// `-webkit-line-clamp` are its shorthands, so the later one wins.
+	var c int32 = UtWord(t, rows, el, UsContinue(), kwtable.KwtContinue())
+	if c == 2 {
+		return 1
 	}
-	if UtAt(rows, el, UsWebkitLineClamp()) < 0 {
+	if c != 3 {
 		return 0
 	}
 	if UtWord(t, rows, el, UsDisplay(), kwtable.KwtLegacyBox()) < 0 {
@@ -3973,13 +3990,46 @@ func UtLineClamp(t []byte, rows *port.Cells, el int32) int32 {
 	if UtWord(t, rows, el, UsWebkitBoxOrient(), kwtable.KwtBoxOrient()) != 1 {
 		return 0
 	}
-	var legacy int64 = UtInteger(t, rows, el, UsWebkitLineClamp())
-	if legacy >= int64(1) {
-		if legacy <= int64(2147483647) {
-			return int32(legacy)
+	return 1
+}
+
+func UtLineClamp(t []byte, rows *port.Cells, el int32) int32 {
+	// B7 (D1321): how many lines `el`'s own lines stop at, or 0 for
+	// none: its `max-lines` N (css-overflow-4 5.2) when it is a
+	// line-clamp container (`ut-clamp-continue`). D1435: read off the
+	// longhands, which `line-clamp` and `-webkit-line-clamp` both set.
+	if UtClampContinue(t, rows, el) == 0 {
+		return 0
+	}
+	var own int64 = UtInteger(t, rows, el, UsMaxLines())
+	if own >= int64(1) {
+		if own <= int64(2147483647) {
+			return int32(own)
 		}
 	}
 	return 0
+}
+
+func UtBlockEllipsis(t []byte, rows *port.Cells, el int32) int32 {
+	// D1435: what `el`'s `block-ellipsis` (css-overflow-4 4.2) puts at
+	// the end of the last line before a clamp point: 0 nothing
+	// (`no-ellipsis`, the initial value), 1 U+2026 (`auto`, the pinned
+	// draft's `ellipsis`), 2 a `<string>` -- the computed text from
+	// `ut-from` to `ut-to`, which the caller decodes.
+	if UtAt(rows, el, UsBlockEllipsis()) < 0 {
+		return 0
+	}
+	var w int32 = UtWord(t, rows, el, UsBlockEllipsis(), kwtable.KwtBlockEllipsis())
+	if w == 0 {
+		return 0
+	}
+	if w > 0 {
+		return 1
+	}
+	if UtFrom(t, rows, el, UsBlockEllipsis()) >= UtTo(t, rows, el, UsBlockEllipsis()) {
+		return 0
+	}
+	return 2
 }
 
 func UtLegacyFlexbox(t []byte, rows *port.Cells, el int32) int32 {

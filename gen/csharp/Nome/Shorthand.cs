@@ -789,7 +789,8 @@ public static class Shorthand {
         101, 32, 99, 111, 108, 108, 97, 112, 115, 101, 32, 112, 114, 101, 115, 101,
         114, 118, 101, 32, 112, 114, 101, 115, 101, 114, 118, 101, 45, 98, 114, 101,
         97, 107, 115, 32, 119, 114, 97, 112, 32, 110, 111, 119, 114, 97, 112, 32,
-        112, 97, 103, 101
+        112, 97, 103, 101, 32, 45, 119, 101, 98, 107, 105, 116, 45, 108, 101, 103,
+        97, 99, 121
     };
     public static readonly int[] SynSlots = new int[] {
         0, 0, 4,
@@ -805,7 +806,8 @@ public static class Shorthand {
         0, 52, 15,
         0, 68, 4,
         0, 73, 6,
-        0, 80, 4
+        0, 80, 4,
+        0, 85, 14
     };
     public static int SynNone() {
         return 0;
@@ -849,6 +851,9 @@ public static class Shorthand {
     public static int SynPage() {
         return 13;
     }
+    public static int SynWebkitLegacy() {
+        return 14;
+    }
     public static int SynBase(byte[] b) {
         // Where the lexicon starts in this blob, or -1 when the blob does
         // not end with it.
@@ -861,7 +866,7 @@ public static class Shorthand {
         // lexicon only to a blob that does not already end with it, so a
         // sheet rebuilt from a bundle -- whose bytes came back WITH the
         // lexicon -- does not grow a second copy each time it is read.
-        int n = 84;
+        int n = 99;
         int at = nome.Port.BlobLen(b) - n;
         int i = 0;
         if (at < 0) {
@@ -1599,6 +1604,9 @@ public static class Shorthand {
         if (shape == Propname.ShLegacyBreak()) {
             return ExpandLegacyBreak(rules, decls, vals, toks, b, d, prop, count);
         }
+        if (shape == Propname.ShLineClamp()) {
+            return ExpandLineClamp(rules, decls, vals, toks, b, got, d, prop, n, count);
+        }
         if (shape == Propname.ShWhiteSpace()) {
             return ExpandWhiteSpace(rules, decls, vals, toks, b, work, accs, flags, mprog, mops, mstack, mctx, got, d, prop, n, count);
         }
@@ -1949,6 +1957,118 @@ public static class Shorthand {
         int name = Sheet.DeclAt(decls, d, Sheet.DfName());
         int imp = Sheet.DeclAt(decls, d, Sheet.DfImportant());
         int head = Sheet.InsertDecl(rules, decls, d, name, vs, ve, imp, Propname.LonghandAt(prop, 0));
+        Sheet.DropDecl(rules, decls, d);
+        return head;
+    }
+    internal static int LcLegacyWord(byte[] b, nome.Port.Cells toks, int at) {
+        // Whether the ident at token `at` is `-webkit-legacy`, ASCII
+        // case-insensitively: fourteen bytes, a hyphen, a `w` and a `y`.
+        if (nome.Port.CellsAt(toks, at) != Csstokens.CtIdent()) {
+            return 0;
+        }
+        if (nome.Port.CellsAt(toks, at + 2) != 14) {
+            return 0;
+        }
+        if (WsByte(b, toks, at, 0) != 45) {
+            return 0;
+        }
+        if (WsByte(b, toks, at, 1) != 119) {
+            return 0;
+        }
+        if (WsByte(b, toks, at, 13) != 121) {
+            return 0;
+        }
+        return 1;
+    }
+    internal static int ExpandLineClamp(nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells vals, nome.Port.Cells toks, byte[] b, nome.Port.Cells got, int d, int prop, int n, int count) {
+        // `line-clamp` or `-webkit-line-clamp`, expanded. Answers the first
+        // declaration spliced in, or -1 when it was left alone.
+        if (n != 3) {
+            return -1;
+        }
+        if (count > 3) {
+            return -1;
+        }
+        int @base = SynBase(b);
+        if (@base < 0) {
+            return -1;
+        }
+        // `none`: one ident of four bytes beginning `n` (the only other
+        // ident of four, `auto`, begins `a`).
+        int first = Values.ValueStart(vals, 0);
+        if (count == 1) {
+            if (nome.Port.CellsAt(toks, first) == Csstokens.CtIdent()) {
+                if (nome.Port.CellsAt(toks, first + 2) == 4) {
+                    if (WsByte(b, toks, first, 0) == 110) {
+                        return SpreadEmpty(rules, decls, d, prop, n);
+                    }
+                }
+            }
+        }
+        // `got`: the component each longhand takes, or -1.
+        nome.Port.CellsDrop(got, 0);
+        nome.Port.CellsPush(got, -1);
+        nome.Port.CellsPush(got, -1);
+        nome.Port.CellsPush(got, -1);
+        int ci = 0;
+        while (ci < count) {
+            int at = Values.ValueStart(vals, ci);
+            int kind = nome.Port.CellsAt(toks, at);
+            int slot = 0;
+            if (kind == Csstokens.CtString()) {
+                slot = 1;
+            }
+            if (kind == Csstokens.CtIdent()) {
+                if (LcLegacyWord(b, toks, at) == 1) {
+                    slot = 2;
+                } else {
+                    slot = 1;
+                }
+            }
+            if (nome.Port.CellsAt(got, slot) >= 0) {
+                return -1;
+            }
+            nome.Port.CellsSet(got, slot, ci);
+            ci += 1;
+        }
+        int name = Sheet.DeclAt(decls, d, Sheet.DfName());
+        int imp = Sheet.DeclAt(decls, d, Sheet.DfImportant());
+        int legacy = Props.PropWebkitLineClamp();
+        int k = 2;
+        int head = -1;
+        while (k >= 0) {
+            int c = nome.Port.CellsAt(got, k);
+            int vs = nome.Port.CellsLen(toks);
+            int ve = nome.Port.CellsLen(toks);
+            int lex = -1;
+            if (c >= 0) {
+                vs = Values.ValueStart(vals, c);
+                ve = Values.ValueEnd(vals, c);
+            }
+            // `-webkit-line-clamp` writes neither of the other two.
+            if (prop == legacy) {
+                if (k == 1) {
+                    lex = SynAuto();
+                }
+                if (k == 2) {
+                    lex = SynWebkitLegacy();
+                }
+            } else if (c < 0) {
+                if (k == 1) {
+                    lex = SynAuto();
+                }
+                if (k == 2) {
+                    lex = SynCollapse();
+                }
+            }
+            if (lex >= 0) {
+                vs = nome.Port.CellsLen(toks);
+                SynPush(toks, @base, lex);
+                ve = nome.Port.CellsLen(toks);
+            }
+            head = Sheet.InsertDecl(rules, decls, d, name, vs, ve, imp, Propname.LonghandAt(prop, k));
+            k -= 1;
+        }
         Sheet.DropDecl(rules, decls, d);
         return head;
     }

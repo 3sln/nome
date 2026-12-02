@@ -1054,7 +1054,7 @@ func loFactsRow(boxes *port.Cells, nodes *port.Cells, source *port.Cells, presen
 	// D1428: A LINE-CLAMP CONTAINER establishes an independent
 	// formatting context (css-overflow-4 5.3, `continue: collapse`).
 	if (plain == 1) && (boxtree.BxAt(boxes, b, boxtree.BfOuter()) != display.OtInline()) {
-		if usedtext.UtLineClamp(t, rows, el) > 0 {
+		if usedtext.UtClampContinue(t, rows, el) == 1 {
 			bfc = 1
 		}
 	}

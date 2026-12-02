@@ -85,6 +85,71 @@ public static class Ellipsis {
         nome.Port.CellsPush(plan, markerX);
         return 1;
     }
+    internal static int ElSpace(int c) {
+        if ((c == 32) || (c == 9)) {
+            return 1;
+        }
+        if ((c == 12288) || (c == 8203)) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int ElPlanBlock(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells visual, int origin, int left, int right, int rtl, int marker, int wrap, nome.Port.Cells plan) {
+        if (ElPlanAt(text, buf, visual, origin, left, right, rtl, marker, 1, plan) == 0) {
+            return 0;
+        }
+        if (rtl == 1) {
+            return 1;
+        }
+        if (nome.Port.CellsLen(plan) <= 2) {
+            return 1;
+        }
+        int n = nome.Port.CellsLen(visual);
+        int hiddenGlyph = nome.Port.CellsAt(plan, 1);
+        int fh = 0;
+        int s = -1;
+        int j = 0;
+        int pen = origin;
+        while ((fh < n) && (nome.Port.CellsAt(visual, fh) != hiddenGlyph)) {
+            fh += 1;
+        }
+        if (fh >= n) {
+            return 1;
+        }
+        if (wrap == 1) {
+            int q = fh - 1;
+            while ((q >= 0) && (s < 0)) {
+                if (ElSpace(nome.Port.CellsAt(text, Shape.ShClusterAt(buf, nome.Port.CellsAt(visual, q)))) == 1) {
+                    s = q;
+                }
+                q -= 1;
+            }
+            if (s >= 0) {
+                while ((s > 0) && (ElSpace(nome.Port.CellsAt(text, Shape.ShClusterAt(buf, nome.Port.CellsAt(visual, s - 1)))) == 1)) {
+                    s -= 1;
+                }
+            }
+        }
+        if (s < 0) {
+            s = 0;
+        }
+        nome.Port.CellsDrop(plan, nome.Port.CellsLen(plan) - 1);
+        j = s;
+        while (j < fh) {
+            int glyph = nome.Port.CellsAt(visual, j);
+            nome.Port.CellsPush(plan, glyph);
+            nome.Port.CellsPush(plan, Shape.ShHiddenAt(buf, glyph));
+            Shape.ShSetHidden(buf, glyph, 1);
+            j += 1;
+        }
+        j = 0;
+        while (j < s) {
+            pen += Shape.ShAdvanceAt(buf, nome.Port.CellsAt(visual, j));
+            j += 1;
+        }
+        nome.Port.CellsPush(plan, pen);
+        return 1;
+    }
     public static int ElPlan(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells visual, int origin, int left, int right, int rtl, int marker, nome.Port.Cells plan) {
         return ElPlanAt(text, buf, visual, origin, left, right, rtl, marker, 0, plan);
     }

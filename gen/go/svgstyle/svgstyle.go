@@ -906,7 +906,7 @@ func ssDecls(rules *port.Cells, decls *port.Cells, toks *port.Cells, source []by
 func ssExpand(source *port.Bytes, rules *port.Cells, decls *port.Cells, toks *port.Cells) int32 {
 	if shorthand.SynBase(port.BytesBlob(source)) < 0 {
 		var i int32 = 0
-		for i < 84 {
+		for i < 99 {
 			port.BytesPush(source, shorthand.SynText[i])
 			i += 1
 		}

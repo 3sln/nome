@@ -1249,8 +1249,11 @@ This stage owns:
   cut line is suppressed; an absolutely positioned box is drawn unless it is
   inside a suppressed box (5.3.1 says: unless a suppressed box is in its
   containing block chain -- nome suppresses it with its static parent instead,
-  css-overflow-4 issue 2971). Floats before the clamp point do not make the
-  container taller, but are not yet clipped at its block-end content edge. A
+  css-overflow-4 issue 2971) -- or its containing block is an inline box of
+  the clamped paragraph that starts on a cut line, which is wholly after the
+  clamp point (D1435). Floats before the clamp point do not make the
+  container taller and are clipped at its unshaped block-end content edge
+  (D1435: the half-plane before that edge, `db-clamp-clip`). A
   clamped container fragments like any other: its kept lines break across
   pages and the suppressed content takes none. Implementation: the text pass
   breaks a container's paragraphs together, in tree order, when its walk
@@ -1261,11 +1264,48 @@ This stage owns:
   `line-clamp: N` is `continue: collapse` (suppressed content stays in the
   accessibility tree and focus order), which nome renders as `discard` would
   -- a PDF has no focus or scrolling, and a suppressed box has no fragment, so
-  no tagged structure either. The pinned WPT css-overflow cases (33) are
-  the draft's, `-webkit-line-clamp`'s idiom included. Not done: `line-clamp: auto` and
-  `max-height`-driven clamp points, `block-ellipsis` strings, the cascade
-  between `line-clamp` and `-webkit-line-clamp` as shorthands of one set of
-  longhands (WPT line-clamp-019/034).
+  no tagged structure either. The pinned WPT css-overflow cases are
+  the draft's, `-webkit-line-clamp`'s idiom included.
+  **The longhands (D1435)**, css-overflow-4 5.1/5.1.1: `line-clamp` and
+  `-webkit-line-clamp` are both SHORTHANDS of `max-lines`, `block-ellipsis`
+  and `continue`, so the later of the two in the cascade wins.
+  `line-clamp: none` sets the three to their initial values; `line-clamp: N
+  || <block-ellipsis>` sets `max-lines` (`none` when omitted),
+  `block-ellipsis` (`auto` when omitted) and `continue: collapse` (or
+  `-webkit-legacy` when that keyword is written); `-webkit-line-clamp: N`
+  sets `max-lines: N`, `block-ellipsis: auto` and `continue: -webkit-legacy`,
+  which acts only on a `-webkit-box`/`-webkit-inline-box` whose
+  `-webkit-box-orient` is `vertical`. A block container is a line-clamp
+  container when its `continue` is `collapse` (or an effective
+  `-webkit-legacy`); `max-lines` alone does nothing. The grammars are the
+  vendored webref snapshot's (`max-lines: none | <integer>`, `block-ellipsis:
+  no-ellipsis | auto | <string>`, `continue: auto | discard | collapse |
+  -webkit-legacy`); the draft at the WPT pin renames `none` to `auto`,
+  `auto` to `ellipsis` and `auto` to `normal`, and nome reads `ellipsis` and
+  `normal` as those where a value reaches it. `continue: discard` is not
+  implemented. **`block-ellipsis`** (4.2, inherited) is what the last line
+  before a clamp point ends in: nothing (`no-ellipsis`, or an empty string),
+  U+2026 (`auto`), or the `<string>` (its forced breaks collapsed, at most 64
+  code points) shaped in the paragraph's face, one glyph per code point (no
+  kerning, ligatures or bidi isolation; a vertical line keeps U+2026). It is
+  FITTED by displacing content from the end of the line as if wrapping: back to
+  the last soft wrap opportunity (after white space) that leaves room for it,
+  dropping the white space that would have hung there; with none -- or under
+  `text-wrap-mode: nowrap` -- the whole line is displaced and the ellipsis
+  starts it. Right-to-left lines still hide whole clusters.
+  **Auto clamp points (D1435)**, 5.2's `max-lines: auto` (here `none`): a
+  line-clamp container with no count and a definite `height` or a
+  `max-height` (the smaller when both) clamps after the last line whose end
+  is within that block size. The text pass lays the container's paragraphs
+  down in order -- the block-start and block-end border, padding and margins
+  of the boxes between them, adjoining margins collapsed to the largest
+  (positive margins only) -- and the first line that would end past the limit
+  is the cut: its paragraph keeps the lines before it, or, when none fit, the
+  paragraph before it takes the ellipsis (a clamp point between blocks), or,
+  with none before, nothing shows. A container that is itself one paragraph is
+  its own plan. In-flow boxes between paragraphs that hold no line (a
+  fixed-height `div`) are not counted, and a count (`line-clamp: N`) ignores the
+  block size, whose lines then overflow it (WPT line-clamp-011).
   See `docs/research/css-overflow.md` for spec/browser differences and proofs.
 
 

@@ -1979,6 +1979,8 @@ pub fn tp_para_runs(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cel
     let emarker: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut marker_up: i32 = 0;
     let mut marker_centre: i32 = 0;
+    let estr: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let etextcp: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut li: i32 = 0;
     tp_line_table(out, owner, lmetrics, b, count, lbs, lheight, lbase, lbat, lbw, lbv);
     // EACH LINE'S TOP ONCE (D1098), `pa-line-top-of`'s sum of the
@@ -2069,24 +2071,50 @@ pub fn tp_para_runs(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cel
     // css-overflow-4 13.4's `block-ellipsis: auto`: after the line's
     // content (a wrapped line's trailing space hangs and is not in it),
     // hiding what it then overflows.
+    // D1435: ITS `block-ellipsis` (css-overflow-4 4.2, inherited from the
+    // clamp container): none, U+2026, or a string shaped in the
+    // paragraph's face (a horizontal line's: a vertical one keeps
+    // U+2026), each glyph's offset from the marker in `estr`. It is fitted
+    // by displacing content to the last soft wrap opportunity
+    // (`el-plan-block`).
     if (clamped == 1) && (ellipsis_glyph < 0) {
-        let last: i32 = count - 1;
-        let left: i32 = x0 + crate::port::cells_at(bstart, last);
-        let room: i32 = crate::port::cells_at(bavail, last);
-        let line_origin: i32 = left + pa_line_offset(cps, buf, out, last, align, rtl, room, indent);
-        let font: i32 = vt_marker((faces)[(pface) as usize], glyph_for((faces)[(pface) as usize], 8230), size, marker_centre, marker_up, emarker);
-        let mark_width: i32 = crate::port::cells_at(emarker, 1);
-        let vfrom: i32 = crate::port::cells_at(vstart, last);
-        let vto: i32 = crate::port::cells_at(vstart, last + 1);
-        let lastvis: &mut crate::port::Cells = &mut crate::port::Cells::new();
-        if vto > vfrom {
-            crate::port::cells_append(lastvis, visall, vfrom, vto - vfrom);
-        }
-        if el_plan_at(cps, buf, lastvis, line_origin, left, left + room, rtl, mark_width, 1, ellipsis_plan) == 1 {
-            ellipsis_glyph = font;
-            ellipsis_line = last;
-            clip_text = 1;
-            ellipsis_x = crate::port::cells_at(ellipsis_plan, crate::port::cells_len(ellipsis_plan) - 1);
+        let etext: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let en: i32 = lc_ellipsis_text(t, rows, el, etext);
+        if en > 0 {
+            let last: i32 = count - 1;
+            let left: i32 = x0 + crate::port::cells_at(bstart, last);
+            let room: i32 = crate::port::cells_at(bavail, last);
+            let line_origin: i32 = left + pa_line_offset(cps, buf, out, last, align, rtl, room, indent);
+            let mface: &[u8] = (faces)[(pface) as usize];
+            let mut font: i32 = vt_marker(mface, glyph_for(mface, 8230), size, marker_centre, marker_up, emarker);
+            let mut mark_width: i32 = crate::port::cells_at(emarker, 1);
+            let vfrom: i32 = crate::port::cells_at(vstart, last);
+            let vto: i32 = crate::port::cells_at(vstart, last + 1);
+            let lastvis: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            if (crate::port::cells_len(orient) == 0) && ((en > 1) || (crate::port::cells_at(etext, 0) != 8230)) {
+                let mupem: i32 = units_per_em(mface);
+                let mut ek: i32 = 0;
+                let mut epen: i32 = 0;
+                while ek < en {
+                    let eg: i32 = glyph_for(mface, crate::port::cells_at(etext, ek));
+                    crate::port::cells_push(estr, eg);
+                    crate::port::cells_push(estr, epen);
+                    epen += lu_scale(advance(mface, eg), size, mupem);
+                    ek += 1;
+                }
+                font = crate::port::cells_at(estr, 0);
+                mark_width = epen;
+                crate::port::cells_drop(emarker, 0);
+            }
+            if vto > vfrom {
+                crate::port::cells_append(lastvis, visall, vfrom, vto - vfrom);
+            }
+            if el_plan_block(cps, buf, lastvis, line_origin, left, left + room, rtl, mark_width, 1 - ut_nowrap(t, rows, el), ellipsis_plan) == 1 {
+                ellipsis_glyph = font;
+                ellipsis_line = last;
+                clip_text = 1;
+                ellipsis_x = crate::port::cells_at(ellipsis_plan, crate::port::cells_len(ellipsis_plan) - 1);
+            }
         }
     }
     let mut hidden: i32 = 1;
@@ -2341,7 +2369,18 @@ pub fn tp_para_runs(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cel
                     crate::port::cells_push(runs, x0 + crate::port::cells_at(bavail, 0));
                     crate::port::cells_push(runs, ellipsis_once);
                     ellipsis_once = 1;
-                    crate::port::cells_push(runs, marker_up);
+                    // D1435: A STRING MARKER's record goes on: `up` 2, then its
+                    // glyph count, each glyph and its offset, and its text.
+                    if crate::port::cells_len(estr) > 0 {
+                        crate::port::cells_push(runs, 2);
+                        crate::port::cells_push(runs, crate::port::cells_len(estr) / 2);
+                        crate::port::cells_append(runs, estr, 0, crate::port::cells_len(estr));
+                        lc_ellipsis_text(t, rows, el, etextcp);
+                        crate::port::cells_push(runs, crate::port::cells_len(etextcp));
+                        crate::port::cells_append(runs, etextcp, 0, crate::port::cells_len(etextcp));
+                    } else {
+                        crate::port::cells_push(runs, marker_up);
+                    }
                 }
                 if ks > 0 {
                     let sat: i32 = crate::port::cells_len(runs);
@@ -3075,6 +3114,13 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     // and `lc-follow`, whether a clamp opportunity follows it,
     // which puts the ellipsis on a last line nothing cut.
     let mut clamp_at: i32 = lc_limit;
+    // D1435: -2 is an auto clamp point at the container's start:
+    // no line of it shows.
+    if lc_limit == -2 {
+        crate::port::cells_set(lns, b * bl_lines_stride(), 0);
+        bm_set_clamp_point(model, b, 1);
+        return 0;
+    }
     if clamp_at < 0 {
         if bx_at(boxes, b, bf_el()) >= 0 {
             clamp_at = ut_line_clamp(t, rows, el);
@@ -3091,6 +3137,9 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
             clamped = 1;
         }
         tp_clamp_floats(facts, model, cps, owner, ln_line_end(out, count - 1));
+        if clamped == 1 {
+            lc_clamp_abspos(boxes, nodes, t, rows, facts, model, cps, owner, up, b, ln_line_end(out, count - 1));
+        }
     }
     bm_set_clamp_point(model, b, clamped);
     ln_render_lines(cps, controls, out);
@@ -3888,6 +3937,62 @@ pub(crate) fn tp_paragraph_kept(boxes: &mut crate::port::Cells, kids: &mut crate
     tc_taint(up, tdirty, b);
     return got;
 }
+pub(crate) fn tp_drop_to(marks: &mut crate::port::Cells, at: i32, mut heights: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut atomics: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut rects: &mut crate::port::Cells) -> i32 {
+    // D1435: drop what was appended since `marks` from `at` (the six
+    // arenas' lengths before a paragraph's first breaking), so breaking
+    // it again does not leave a second copy -- duplicate links, atomics.
+    crate::port::cells_drop(heights, crate::port::cells_at(marks, at));
+    crate::port::cells_drop(runs, crate::port::cells_at(marks, at + 1));
+    crate::port::cells_drop(uni, crate::port::cells_at(marks, at + 2));
+    crate::port::cells_drop(atomics, crate::port::cells_at(marks, at + 3));
+    crate::port::cells_drop(links, crate::port::cells_at(marks, at + 4));
+    crate::port::cells_drop(rects, crate::port::cells_at(marks, at + 5));
+    return 0;
+}
+pub(crate) fn tp_unsee(mut seen: &mut crate::port::Cells, p: i32, mut texts: &mut crate::port::Cells) -> i32 {
+    // D1435: forget that paragraph `p` wrote its text boxes' rows this
+    // pass (`seen`), so breaking it again writes them again; a row that
+    // pointed into what `tp-drop-to` dropped is reset to nothing.
+    let mut k: i32 = 0;
+    while k < crate::port::cells_len(seen) {
+        if crate::port::cells_at(seen, k) == p {
+            let row: i32 = k * tx_stride();
+            crate::port::cells_set(seen, k, -1);
+            // And its row as `tp-init-texts` writes it: nothing.
+            if (row + tx_stride()) <= crate::port::cells_len(texts) {
+                crate::port::cells_set(texts, row, -1);
+                crate::port::cells_set(texts, row + 1, 0);
+                crate::port::cells_set(texts, row + 2, -1);
+                crate::port::cells_set(texts, row + 3, 0);
+                crate::port::cells_set(texts, row + 4, bg_none());
+                crate::port::cells_set(texts, row + 5, 0);
+                crate::port::cells_set(texts, row + 6, -1);
+                crate::port::cells_set(texts, row + 7, -1);
+                crate::port::cells_set(texts, row + 8, 0);
+                crate::port::cells_set(texts, row + 9, 0);
+                crate::port::cells_set(texts, row + 10, 0);
+                crate::port::cells_set(texts, row + 11, 0);
+            }
+        }
+        k += 1;
+    }
+    return 0;
+}
+pub(crate) fn tp_clamp_break(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, faces: &[&[u8]], ff: &mut crate::port::Cells, fnm: &mut crate::port::Cells, ftx: &mut crate::port::Cells, cover: &mut crate::port::Cells, ranges: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut lns: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut atomics: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, bands: &mut crate::port::Cells, mut auto: &mut crate::port::Cells, mut links: &mut crate::port::Cells, widths: &mut crate::port::Cells, lmetrics: &mut crate::port::Cells, mut lbs: &mut crate::port::Cells, mut last_base: &mut crate::port::Cells, up: &mut crate::port::Cells, bparents: &mut crate::port::Cells, ubidi: &mut crate::port::Cells, mut bface: &mut crate::port::Cells, mut seen: &mut crate::port::Cells, mut owidths: &mut crate::port::Cells, mut wrote: &mut crate::port::Cells, mut tc: &mut crate::port::Cells, mut tdata: &mut crate::port::Cells, mut tdirty: &mut crate::port::Cells, mut tstat: &mut crate::port::Cells, bix: &mut crate::port::Cells, blist: &mut crate::port::Cells, root: i32, mut pd: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, consumed: &mut crate::port::Cells, mut trace: &mut crate::port::Cells, mut rects: &mut crate::port::Cells, keep: i32, reuse: i32, mut changes: &mut crate::port::Cells, lcmap: &mut crate::port::Cells, lcplan: &mut crate::port::Cells, p: i32, limit: i32, follow: i32) -> i32 {
+    // One paragraph `p` of a line-clamp container broken with its share
+    // `limit` and `follow` (D1428), fresh or through the kept tables.
+    // `lcmap`/`lcplan` are unused here: the parameter list is
+    // `tp-clamp-run`'s. Answers how many it measured.
+    if keep == -1 {
+        return tp_paragraph(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, last_base, up, bparents, ubidi, bface, seen, owidths, wrote, p, root, pd, wc, consumed, trace, rects, -1, -1, -1, limit, follow);
+    }
+    if reuse >= 2 {
+        crate::port::cells_push(changes, p);
+        crate::port::cells_set(lns, p * bl_lines_stride(), 0);
+        crate::port::cells_set(lns, (p * bl_lines_stride()) + 1, 0);
+    }
+    return tp_paragraph_kept(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, last_base, up, bparents, ubidi, bface, seen, owidths, wrote, tc, tdata, tdirty, tstat, bix, blist, p, root, pd, wc, consumed, trace, rects, limit, follow);
+}
 pub(crate) fn tp_clamp_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, faces: &[&[u8]], ff: &mut crate::port::Cells, fnm: &mut crate::port::Cells, ftx: &mut crate::port::Cells, cover: &mut crate::port::Cells, ranges: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut lns: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut atomics: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, bands: &mut crate::port::Cells, mut auto: &mut crate::port::Cells, mut links: &mut crate::port::Cells, widths: &mut crate::port::Cells, lmetrics: &mut crate::port::Cells, mut lbs: &mut crate::port::Cells, mut last_base: &mut crate::port::Cells, up: &mut crate::port::Cells, bparents: &mut crate::port::Cells, ubidi: &mut crate::port::Cells, mut bface: &mut crate::port::Cells, mut seen: &mut crate::port::Cells, mut owidths: &mut crate::port::Cells, mut wrote: &mut crate::port::Cells, mut tc: &mut crate::port::Cells, mut tdata: &mut crate::port::Cells, mut tdirty: &mut crate::port::Cells, mut tstat: &mut crate::port::Cells, bix: &mut crate::port::Cells, blist: &mut crate::port::Cells, root: i32, mut pd: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, consumed: &mut crate::port::Cells, mut trace: &mut crate::port::Cells, mut rects: &mut crate::port::Cells, keep: i32, reuse: i32, mut changes: &mut crate::port::Cells, lcmap: &mut crate::port::Cells, lcplan: &mut crate::port::Cells, c: i32) -> i32 {
     // LINE-CLAMP CONTAINER `c`'s paragraphs (D1428, `nome.lineclamp`),
     // broken in tree order once the walk reaches `c` -- after every box
@@ -3897,14 +4002,28 @@ pub(crate) fn tp_clamp_run(boxes: &mut crate::port::Cells, kids: &mut crate::por
     // `c` after it is marked suppressed. The ones after it are broken
     // whole (their intrinsic sizes still count) and laid out as absent.
     // Never replayed from the cache: a paragraph's share is its
-    // predecessors' line counts, which its own key does not see. Answers
+    // predecessors' line counts, which its own key does not see.
+    // D1435: AN AUTO CLAMP POINT (`lc-auto-n`): each paragraph is broken
+    // whole, its lines laid down from where it starts (`lc-walk-to`), and
+    // the first line that would end past the block size `room` is the
+    // cut -- that paragraph is broken again with the lines before it, or,
+    // when none fit, the paragraph before takes the ellipsis (a clamp
+    // point between blocks) or, with none before, nothing shows. Answers
     // how many it measured.
     let start: i32 = lc_start(lcmap, c);
     let many: i32 = crate::port::cells_at(lcplan, start + 1);
+    let auto_on: i32 = lc_auto_is(crate::port::cells_at(lcplan, start));
+    let room: i32 = lc_auto_limit(model, c);
+    let acc: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let marks: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut remaining: i32 = crate::port::cells_at(lcplan, start);
     let mut measured: i32 = 0;
     let mut point: i32 = 0;
+    let mut prev: i32 = -1;
     let mut i: i32 = 0;
+    crate::port::cells_push(acc, 0);
+    crate::port::cells_push(acc, 0);
+    crate::port::cells_fill(marks, 12, 0);
     lc_mark(boxes, kids, model, c, 0, 0);
     while i < many {
         let p: i32 = crate::port::cells_at(lcplan, (start + 2) + i);
@@ -3914,15 +4033,62 @@ pub(crate) fn tp_clamp_run(boxes: &mut crate::port::Cells, kids: &mut crate::por
             limit = remaining;
             follow = lc_follows(boxes, kids, nodes, text, facts, up, c, p);
         }
-        if keep == -1 {
-            measured += tp_paragraph(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, last_base, up, bparents, ubidi, bface, seen, owidths, wrote, p, root, pd, wc, consumed, trace, rects, -1, -1, -1, limit, follow);
-        } else {
-            if reuse >= 2 {
-                crate::port::cells_push(changes, p);
-                crate::port::cells_set(lns, p * bl_lines_stride(), 0);
-                crate::port::cells_set(lns, (p * bl_lines_stride()) + 1, 0);
+        // The arenas' lengths before `p` (cells 6-11), the previous
+        // paragraph's moved to cells 0-5.
+        let mut mk: i32 = 0;
+        while mk < 6 {
+            crate::port::cells_set(marks, mk, crate::port::cells_at(marks, mk + 6));
+            mk += 1;
+        }
+        crate::port::cells_set(marks, 6, crate::port::cells_len(heights));
+        crate::port::cells_set(marks, 7, crate::port::cells_len(runs));
+        crate::port::cells_set(marks, 8, crate::port::cells_len(uni));
+        crate::port::cells_set(marks, 9, crate::port::cells_len(atomics));
+        crate::port::cells_set(marks, 10, crate::port::cells_len(links));
+        crate::port::cells_set(marks, 11, crate::port::cells_len(rects));
+        measured += tp_clamp_break(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, last_base, up, bparents, ubidi, bface, seen, owidths, wrote, tc, tdata, tdirty, tstat, bix, blist, root, pd, wc, consumed, trace, rects, keep, reuse, changes, lcmap, lcplan, p, limit, follow);
+        if (auto_on == 1) && (remaining > 0) {
+            let lines: i32 = bl_line_count(lns, p);
+            let first: i32 = bl_line_first(lns, p);
+            let mut fit: i32 = 0;
+            let mut going: i32 = 1;
+            lc_walk_to(model, up, c, prev, p, acc);
+            while (fit < lines) && (going == 1) {
+                let lh: i32 = bl_line_height_at(heights, first, fit);
+                if (crate::port::cells_at(acc, 0) + lh) > room {
+                    going = 0;
+                } else {
+                    crate::port::cells_set(acc, 0, crate::port::cells_at(acc, 0) + lh);
+                    fit += 1;
+                }
             }
-            measured += tp_paragraph_kept(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, last_base, up, bparents, ubidi, bface, seen, owidths, wrote, tc, tdata, tdirty, tstat, bix, blist, p, root, pd, wc, consumed, trace, rects, limit, follow);
+            if fit < lines {
+                remaining = -1;
+                if fit > 0 {
+                    tp_unsee(seen, p, texts);
+                    tp_drop_to(marks, 6, heights, runs, uni, atomics, links, rects);
+                    measured += tp_clamp_break(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, last_base, up, bparents, ubidi, bface, seen, owidths, wrote, tc, tdata, tdirty, tstat, bix, blist, root, pd, wc, consumed, trace, rects, keep, reuse, changes, lcmap, lcplan, p, fit, 1);
+                    point = bm_clamp_point(model, p);
+                    lc_suppress_after(boxes, kids, facts, model, up, c, p);
+                } else if prev >= 0 {
+                    let plines: i32 = bl_line_count(lns, prev);
+                    tp_unsee(seen, prev, texts);
+                    tp_unsee(seen, p, texts);
+                    tp_drop_to(marks, 0, heights, runs, uni, atomics, links, rects);
+                    measured += tp_clamp_break(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, last_base, up, bparents, ubidi, bface, seen, owidths, wrote, tc, tdata, tdirty, tstat, bix, blist, root, pd, wc, consumed, trace, rects, keep, reuse, changes, lcmap, lcplan, prev, plines, 1);
+                    point = bm_clamp_point(model, prev);
+                    lc_suppress_after(boxes, kids, facts, model, up, c, prev);
+                } else {
+                    if p == c {
+                        tp_unsee(seen, p, texts);
+                        tp_drop_to(marks, 6, heights, runs, uni, atomics, links, rects);
+                        measured += tp_clamp_break(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, last_base, up, bparents, ubidi, bface, seen, owidths, wrote, tc, tdata, tdirty, tstat, bix, blist, root, pd, wc, consumed, trace, rects, keep, reuse, changes, lcmap, lcplan, p, -2, 0);
+                    } else {
+                        lc_mark(boxes, kids, model, c, 1, 0);
+                    }
+                    point = 1;
+                }
+            }
         }
         if remaining > 0 {
             remaining -= bl_line_count(lns, p);
@@ -3932,6 +4098,10 @@ pub(crate) fn tp_clamp_run(boxes: &mut crate::port::Cells, kids: &mut crate::por
                 lc_suppress_after(boxes, kids, facts, model, up, c, p);
             }
         }
+        if remaining < 0 {
+            remaining = 0;
+        }
+        prev = p;
         i += 1;
     }
     bm_set_clamp_point(model, c, point);

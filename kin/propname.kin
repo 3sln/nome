@@ -286,6 +286,12 @@
 ;; say so, so the generator names them (D937).
 (defn ^:pub ^I32 sh-legacy-break [] (return 15))
 
+;; `line-clamp` and `-webkit-line-clamp`: css-overflow-4 5.1/5.1.1 make each a
+;; shorthand of `max-lines`, `block-ellipsis` and `continue`, by prose -- an
+;; omitted `block-ellipsis` is `auto` and `continue` is `collapse`, or
+;; `-webkit-legacy` for the legacy one. mdn's arrays do not say so (D1435).
+(defn ^:pub ^I32 sh-line-clamp [] (return 16))
+
 ;; ONE VALUE TO EVERY LONGHAND, which is `marker`'s whole sentence in
 ;; css-markers: it sets `marker-start`, `marker-mid` and `marker-end` to
 ;; the same value. THE GENERATOR DOES NOT TAKE THAT ON TRUST -- it claims

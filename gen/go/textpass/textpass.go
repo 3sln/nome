@@ -2084,7 +2084,7 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 	// a VISUAL PIECE, as is each link's rectangle (D956, bidi S5). A
 	// hidden text box files no row (D889). A hyphenated line draws its
 	// hyphen in the paragraph's face where the line ends (D894).
-	__scratchParagraphRuns := port.BorrowScratch("nome.textpass/paragraph-runs", 32)
+	__scratchParagraphRuns := port.BorrowScratch("nome.textpass/paragraph-runs", 34)
 	defer __scratchParagraphRuns.Release()
 	var size int32 = usedlen.UlFontSize(sizes, el, root)
 	var align int32 = ruby.RbLineAlignment(t, rows, nodes, boxes, up, b, el)
@@ -2133,6 +2133,8 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 	var emarker *port.Cells = &__scratchParagraphRuns.Cells[31]
 	var markerUp int32 = 0
 	var markerCentre int32 = 0
+	var estr *port.Cells = &__scratchParagraphRuns.Cells[32]
+	var etextcp *port.Cells = &__scratchParagraphRuns.Cells[33]
 	var li int32 = 0
 	TpLineTable(out, owner, lmetrics, b, count, lbs, lheight, lbase, lbat, lbw, lbv)
 	// EACH LINE'S TOP ONCE (D1098), `pa-line-top-of`'s sum of the
@@ -2223,24 +2225,50 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 	// css-overflow-4 13.4's `block-ellipsis: auto`: after the line's
 	// content (a wrapped line's trailing space hangs and is not in it),
 	// hiding what it then overflows.
+	// D1435: ITS `block-ellipsis` (css-overflow-4 4.2, inherited from the
+	// clamp container): none, U+2026, or a string shaped in the
+	// paragraph's face (a horizontal line's: a vertical one keeps
+	// U+2026), each glyph's offset from the marker in `estr`. It is fitted
+	// by displacing content to the last soft wrap opportunity
+	// (`el-plan-block`).
 	if (clamped == 1) && (ellipsisGlyph < 0) {
-		var last int32 = count - 1
-		var left int32 = x0 + bstartV[last]
-		var room int32 = bavailV[last]
-		var lineOrigin int32 = left + para.PaLineOffset(cps, buf, out, last, align, rtl, room, indent)
-		var font int32 = vertical.VtMarker((faces)[pface], cmap.GlyphFor((faces)[pface], 8230), size, markerCentre, markerUp, emarker)
-		var markWidth int32 = port.CellsAt(emarker, 1)
-		var vfrom int32 = port.CellsAt(vstart, last)
-		var vto int32 = port.CellsAt(vstart, last+1)
-		var lastvis *port.Cells = port.NewCells()
-		if vto > vfrom {
-			port.CellsAppend(lastvis, visall, vfrom, vto-vfrom)
-		}
-		if ellipsis.ElPlanAt(cps, buf, lastvis, lineOrigin, left, left+room, rtl, markWidth, 1, ellipsisPlan) == 1 {
-			ellipsisGlyph = font
-			ellipsisLine = last
-			clipText = 1
-			ellipsisX = port.CellsAt(ellipsisPlan, port.CellsLen(ellipsisPlan)-1)
+		var etext *port.Cells = port.NewCells()
+		var en int32 = lineclamp.LcEllipsisText(t, rows, el, etext)
+		if en > 0 {
+			var last int32 = count - 1
+			var left int32 = x0 + bstartV[last]
+			var room int32 = bavailV[last]
+			var lineOrigin int32 = left + para.PaLineOffset(cps, buf, out, last, align, rtl, room, indent)
+			var mface []byte = (faces)[pface]
+			var font int32 = vertical.VtMarker(mface, cmap.GlyphFor(mface, 8230), size, markerCentre, markerUp, emarker)
+			var markWidth int32 = port.CellsAt(emarker, 1)
+			var vfrom int32 = port.CellsAt(vstart, last)
+			var vto int32 = port.CellsAt(vstart, last+1)
+			var lastvis *port.Cells = port.NewCells()
+			if (int32(len(orientV)) == 0) && ((en > 1) || (port.CellsAt(etext, 0) != 8230)) {
+				var mupem int32 = metrics.UnitsPerEm(mface)
+				var ek int32 = 0
+				var epen int32 = 0
+				for ek < en {
+					var eg int32 = cmap.GlyphFor(mface, port.CellsAt(etext, ek))
+					port.CellsPush(estr, eg)
+					port.CellsPush(estr, epen)
+					epen += lu.LuScale(metrics.Advance(mface, eg), size, mupem)
+					ek += 1
+				}
+				font = port.CellsAt(estr, 0)
+				markWidth = epen
+				port.CellsDrop(emarker, 0)
+			}
+			if vto > vfrom {
+				port.CellsAppend(lastvis, visall, vfrom, vto-vfrom)
+			}
+			if ellipsis.ElPlanBlock(cps, buf, lastvis, lineOrigin, left, left+room, rtl, markWidth, 1-usedtext.UtNowrap(t, rows, el), ellipsisPlan) == 1 {
+				ellipsisGlyph = font
+				ellipsisLine = last
+				clipText = 1
+				ellipsisX = port.CellsAt(ellipsisPlan, port.CellsLen(ellipsisPlan)-1)
+			}
 		}
 	}
 	var hidden int32 = 1
@@ -2495,7 +2523,18 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 					port.CellsPush(runs, x0+bavailV[0])
 					port.CellsPush(runs, ellipsisOnce)
 					ellipsisOnce = 1
-					port.CellsPush(runs, markerUp)
+					// D1435: A STRING MARKER's record goes on: `up` 2, then its
+					// glyph count, each glyph and its offset, and its text.
+					if port.CellsLen(estr) > 0 {
+						port.CellsPush(runs, 2)
+						port.CellsPush(runs, port.CellsLen(estr)/2)
+						port.CellsAppend(runs, estr, 0, port.CellsLen(estr))
+						lineclamp.LcEllipsisText(t, rows, el, etextcp)
+						port.CellsPush(runs, port.CellsLen(etextcp))
+						port.CellsAppend(runs, etextcp, 0, port.CellsLen(etextcp))
+					} else {
+						port.CellsPush(runs, markerUp)
+					}
 				}
 				if ks > 0 {
 					var sat int32 = port.CellsLen(runs)
@@ -3259,6 +3298,13 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	// and `lc-follow`, whether a clamp opportunity follows it,
 	// which puts the ellipsis on a last line nothing cut.
 	var clampAt int32 = lcLimit
+	// D1435: -2 is an auto clamp point at the container's start:
+	// no line of it shows.
+	if lcLimit == -2 {
+		port.CellsSet(lns, b*blocklayout.BlLinesStride(), 0)
+		blocklayout.BmSetClampPoint(model, b, 1)
+		return 0
+	}
 	if clampAt < 0 {
 		if boxtree.BxAt(boxes, b, boxtree.BfEl()) >= 0 {
 			clampAt = usedtext.UtLineClamp(t, rows, el)
@@ -3275,6 +3321,9 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 			clamped = 1
 		}
 		tpClampFloats(facts, model, cps, owner, lines.LnLineEnd(out, count-1))
+		if clamped == 1 {
+			lineclamp.LcClampAbspos(boxes, nodes, t, rows, facts, model, cps, owner, up, b, lines.LnLineEnd(out, count-1))
+		}
 	}
 	blocklayout.BmSetClampPoint(model, b, clamped)
 	lines.LnRenderLines(cps, controls, out)
@@ -4160,6 +4209,68 @@ func tpParagraphKept(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, att
 	return got
 }
 
+func tpDropTo(marks *port.Cells, at int32, heights *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells, links *port.Cells, rects *port.Cells) int32 {
+	marksV := marks.V
+	// D1435: drop what was appended since `marks` from `at` (the six
+	// arenas' lengths before a paragraph's first breaking), so breaking
+	// it again does not leave a second copy -- duplicate links, atomics.
+	port.CellsDrop(heights, marksV[at])
+	port.CellsDrop(runs, marksV[at+1])
+	port.CellsDrop(uni, marksV[at+2])
+	port.CellsDrop(atomics, marksV[at+3])
+	port.CellsDrop(links, marksV[at+4])
+	port.CellsDrop(rects, marksV[at+5])
+	return 0
+}
+
+func tpUnsee(seen *port.Cells, p int32, texts *port.Cells) int32 {
+	seenV := seen.V
+	textsV := texts.V
+	// D1435: forget that paragraph `p` wrote its text boxes' rows this
+	// pass (`seen`), so breaking it again writes them again; a row that
+	// pointed into what `tp-drop-to` dropped is reset to nothing.
+	var k int32 = 0
+	for k < int32(len(seenV)) {
+		if seenV[k] == p {
+			var row int32 = k * dlbuild.TxStride()
+			seenV[k] = -1
+			// And its row as `tp-init-texts` writes it: nothing.
+			if (row + dlbuild.TxStride()) <= int32(len(textsV)) {
+				textsV[row] = -1
+				textsV[row+1] = 0
+				textsV[row+2] = -1
+				textsV[row+3] = 0
+				textsV[row+4] = dlbuild.BgNone()
+				textsV[row+5] = 0
+				textsV[row+6] = -1
+				textsV[row+7] = -1
+				textsV[row+8] = 0
+				textsV[row+9] = 0
+				textsV[row+10] = 0
+				textsV[row+11] = 0
+			}
+		}
+		k += 1
+	}
+	return 0
+}
+
+func tpClampBreak(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, faces [][]byte, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells, intr *port.Cells, bands *port.Cells, auto *port.Cells, links *port.Cells, widths *port.Cells, lmetrics *port.Cells, lbs *port.Cells, lastBase *port.Cells, up *port.Cells, bparents *port.Cells, ubidi *port.Cells, bface *port.Cells, seen *port.Cells, owidths *port.Cells, wrote *port.Cells, tc *port.Cells, tdata *port.Cells, tdirty *port.Cells, tstat *port.Cells, bix *port.Cells, blist *port.Cells, root int32, pd *port.Cells, wc *port.Cells, consumed *port.Cells, trace *port.Cells, rects *port.Cells, keep int32, reuse int32, changes *port.Cells, lcmap *port.Cells, lcplan *port.Cells, p int32, limit int32, follow int32) int32 {
+	// One paragraph `p` of a line-clamp container broken with its share
+	// `limit` and `follow` (D1428), fresh or through the kept tables.
+	// `lcmap`/`lcplan` are unused here: the parameter list is
+	// `tp-clamp-run`'s. Answers how many it measured.
+	if keep == -1 {
+		return TpParagraph(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, p, root, pd, wc, consumed, trace, rects, -1, -1, -1, limit, follow)
+	}
+	if reuse >= 2 {
+		port.CellsPush(changes, p)
+		port.CellsSet(lns, p*blocklayout.BlLinesStride(), 0)
+		port.CellsSet(lns, (p*blocklayout.BlLinesStride())+1, 0)
+	}
+	return tpParagraphKept(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, tc, tdata, tdirty, tstat, bix, blist, p, root, pd, wc, consumed, trace, rects, limit, follow)
+}
+
 func tpClampRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, faces [][]byte, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells, intr *port.Cells, bands *port.Cells, auto *port.Cells, links *port.Cells, widths *port.Cells, lmetrics *port.Cells, lbs *port.Cells, lastBase *port.Cells, up *port.Cells, bparents *port.Cells, ubidi *port.Cells, bface *port.Cells, seen *port.Cells, owidths *port.Cells, wrote *port.Cells, tc *port.Cells, tdata *port.Cells, tdirty *port.Cells, tstat *port.Cells, bix *port.Cells, blist *port.Cells, root int32, pd *port.Cells, wc *port.Cells, consumed *port.Cells, trace *port.Cells, rects *port.Cells, keep int32, reuse int32, changes *port.Cells, lcmap *port.Cells, lcplan *port.Cells, c int32) int32 {
 	lcplanV := lcplan.V
 	// LINE-CLAMP CONTAINER `c`'s paragraphs (D1428, `nome.lineclamp`),
@@ -4170,14 +4281,28 @@ func tpClampRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *p
 	// `c` after it is marked suppressed. The ones after it are broken
 	// whole (their intrinsic sizes still count) and laid out as absent.
 	// Never replayed from the cache: a paragraph's share is its
-	// predecessors' line counts, which its own key does not see. Answers
+	// predecessors' line counts, which its own key does not see.
+	// D1435: AN AUTO CLAMP POINT (`lc-auto-n`): each paragraph is broken
+	// whole, its lines laid down from where it starts (`lc-walk-to`), and
+	// the first line that would end past the block size `room` is the
+	// cut -- that paragraph is broken again with the lines before it, or,
+	// when none fit, the paragraph before takes the ellipsis (a clamp
+	// point between blocks) or, with none before, nothing shows. Answers
 	// how many it measured.
 	var start int32 = lineclamp.LcStart(lcmap, c)
 	var many int32 = lcplanV[start+1]
+	var autoOn int32 = lineclamp.LcAutoIs(lcplanV[start])
+	var room int32 = lineclamp.LcAutoLimit(model, c)
+	var acc *port.Cells = port.NewCells()
+	var marks *port.Cells = port.NewCells()
 	var remaining int32 = lcplanV[start]
 	var measured int32 = 0
 	var point int32 = 0
+	var prev int32 = -1
 	var i int32 = 0
+	port.CellsPush(acc, 0)
+	port.CellsPush(acc, 0)
+	port.CellsFill(marks, 12, 0)
 	lineclamp.LcMark(boxes, kids, model, c, 0, 0)
 	for i < many {
 		var p int32 = lcplanV[(start+2)+i]
@@ -4187,15 +4312,62 @@ func tpClampRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *p
 			limit = remaining
 			follow = lineclamp.LcFollows(boxes, kids, nodes, text, facts, up, c, p)
 		}
-		if keep == -1 {
-			measured += TpParagraph(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, p, root, pd, wc, consumed, trace, rects, -1, -1, -1, limit, follow)
-		} else {
-			if reuse >= 2 {
-				port.CellsPush(changes, p)
-				port.CellsSet(lns, p*blocklayout.BlLinesStride(), 0)
-				port.CellsSet(lns, (p*blocklayout.BlLinesStride())+1, 0)
+		// The arenas' lengths before `p` (cells 6-11), the previous
+		// paragraph's moved to cells 0-5.
+		var mk int32 = 0
+		for mk < 6 {
+			port.CellsSet(marks, mk, port.CellsAt(marks, mk+6))
+			mk += 1
+		}
+		port.CellsSet(marks, 6, port.CellsLen(heights))
+		port.CellsSet(marks, 7, port.CellsLen(runs))
+		port.CellsSet(marks, 8, port.CellsLen(uni))
+		port.CellsSet(marks, 9, port.CellsLen(atomics))
+		port.CellsSet(marks, 10, port.CellsLen(links))
+		port.CellsSet(marks, 11, port.CellsLen(rects))
+		measured += tpClampBreak(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, tc, tdata, tdirty, tstat, bix, blist, root, pd, wc, consumed, trace, rects, keep, reuse, changes, lcmap, lcplan, p, limit, follow)
+		if (autoOn == 1) && (remaining > 0) {
+			var lines int32 = blocklayout.BlLineCount(lns, p)
+			var first int32 = blocklayout.BlLineFirst(lns, p)
+			var fit int32 = 0
+			var going int32 = 1
+			lineclamp.LcWalkTo(model, up, c, prev, p, acc)
+			for (fit < lines) && (going == 1) {
+				var lh int32 = blocklayout.BlLineHeightAt(heights, first, fit)
+				if (port.CellsAt(acc, 0) + lh) > room {
+					going = 0
+				} else {
+					port.CellsSet(acc, 0, port.CellsAt(acc, 0)+lh)
+					fit += 1
+				}
 			}
-			measured += tpParagraphKept(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, tc, tdata, tdirty, tstat, bix, blist, p, root, pd, wc, consumed, trace, rects, limit, follow)
+			if fit < lines {
+				remaining = -1
+				if fit > 0 {
+					tpUnsee(seen, p, texts)
+					tpDropTo(marks, 6, heights, runs, uni, atomics, links, rects)
+					measured += tpClampBreak(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, tc, tdata, tdirty, tstat, bix, blist, root, pd, wc, consumed, trace, rects, keep, reuse, changes, lcmap, lcplan, p, fit, 1)
+					point = blocklayout.BmClampPoint(model, p)
+					lineclamp.LcSuppressAfter(boxes, kids, facts, model, up, c, p)
+				} else if prev >= 0 {
+					var plines int32 = blocklayout.BlLineCount(lns, prev)
+					tpUnsee(seen, prev, texts)
+					tpUnsee(seen, p, texts)
+					tpDropTo(marks, 0, heights, runs, uni, atomics, links, rects)
+					measured += tpClampBreak(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, tc, tdata, tdirty, tstat, bix, blist, root, pd, wc, consumed, trace, rects, keep, reuse, changes, lcmap, lcplan, prev, plines, 1)
+					point = blocklayout.BmClampPoint(model, prev)
+					lineclamp.LcSuppressAfter(boxes, kids, facts, model, up, c, prev)
+				} else {
+					if p == c {
+						tpUnsee(seen, p, texts)
+						tpDropTo(marks, 6, heights, runs, uni, atomics, links, rects)
+						measured += tpClampBreak(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, tc, tdata, tdirty, tstat, bix, blist, root, pd, wc, consumed, trace, rects, keep, reuse, changes, lcmap, lcplan, p, -2, 0)
+					} else {
+						lineclamp.LcMark(boxes, kids, model, c, 1, 0)
+					}
+					point = 1
+				}
+			}
 		}
 		if remaining > 0 {
 			remaining -= blocklayout.BlLineCount(lns, p)
@@ -4205,6 +4377,10 @@ func tpClampRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *p
 				lineclamp.LcSuppressAfter(boxes, kids, facts, model, up, c, p)
 			}
 		}
+		if remaining < 0 {
+			remaining = 0
+		}
+		prev = p
 		i += 1
 	}
 	blocklayout.BmSetClampPoint(model, c, point)

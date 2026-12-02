@@ -1,0 +1,30 @@
+api-diff rc=0 FAILlines=0 secs=0
+seams rc=0 FAILlines=0 secs=0
+release-check rc=0 FAILlines=0 secs=2
+docs --lint rc=0 FAILlines=0 secs=16
+gen kin/hello.kin rc=0 FAILlines=0 secs=1
+tables rc=0 FAILlines=0 secs=30
+research-index rc=0 FAILlines=0 secs=0
+props rc=0 FAILlines=0 secs=2
+values rc=0 FAILlines=0 secs=3
+cascade rc=0 FAILlines=0 secs=14
+computed rc=0 FAILlines=0 secs=11
+ua rc=0 FAILlines=0 secs=14
+linebox rc=0 FAILlines=0 secs=1
+fragmentainer rc=0 FAILlines=0 secs=1
+fragassert rc=0 FAILlines=0 secs=59
+textcomplete rc=0 FAILlines=0 secs=140
+settings rc=0 FAILlines=0 secs=1418
+ALLDONE
+  pushed ci-tmp/620f5612-77fa6b1d (620f561201fa50ab12824e7cc7eb0cccb5aca0f6) -- gates: engine unit limits identity driver check harnesses wpt reftest; kin 312beab8b6a4234ef5f7cb1dd00b5c9ff5b3a815
+  gate            result   duration
+  engine          PASS     404s     
+  unit            PASS     448s     
+  limits          PASS     481s     
+  identity        PASS     362s     
+  driver          PASS     492s     
+  check           PASS     314s     
+  harnesses       PASS     374s     
+  wpt             PASS     611s     
+  reftest         PASS     390s     
+local engine NOME_REQUIRE_TOOLS=1: 5392 of 5392

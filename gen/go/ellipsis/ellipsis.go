@@ -95,6 +95,75 @@ func ElPlanAt(text *port.Cells, buf *port.Cells, visual *port.Cells, origin int3
 	return 1
 }
 
+func elSpace(c int32) int32 {
+	if (c == 32) || (c == 9) {
+		return 1
+	}
+	if (c == 12288) || (c == 8203) {
+		return 1
+	}
+	return 0
+}
+
+func ElPlanBlock(text *port.Cells, buf *port.Cells, visual *port.Cells, origin int32, left int32, right int32, rtl int32, marker int32, wrap int32, plan *port.Cells) int32 {
+	textV := text.V
+	visualV := visual.V
+	if ElPlanAt(text, buf, visual, origin, left, right, rtl, marker, 1, plan) == 0 {
+		return 0
+	}
+	if rtl == 1 {
+		return 1
+	}
+	if port.CellsLen(plan) <= 2 {
+		return 1
+	}
+	var n int32 = int32(len(visualV))
+	var hiddenGlyph int32 = port.CellsAt(plan, 1)
+	var fh int32 = 0
+	var s int32 = -1
+	var j int32 = 0
+	var pen int32 = origin
+	for (fh < n) && (visualV[fh] != hiddenGlyph) {
+		fh += 1
+	}
+	if fh >= n {
+		return 1
+	}
+	if wrap == 1 {
+		var q int32 = fh - 1
+		for (q >= 0) && (s < 0) {
+			if elSpace(textV[shape.ShClusterAt(buf, visualV[q])]) == 1 {
+				s = q
+			}
+			q -= 1
+		}
+		if s >= 0 {
+			for (s > 0) && (elSpace(textV[shape.ShClusterAt(buf, visualV[s-1])]) == 1) {
+				s -= 1
+			}
+		}
+	}
+	if s < 0 {
+		s = 0
+	}
+	port.CellsDrop(plan, port.CellsLen(plan)-1)
+	j = s
+	for j < fh {
+		var glyph int32 = visualV[j]
+		port.CellsPush(plan, glyph)
+		port.CellsPush(plan, shape.ShHiddenAt(buf, glyph))
+		shape.ShSetHidden(buf, glyph, 1)
+		j += 1
+	}
+	j = 0
+	for j < s {
+		pen += shape.ShAdvanceAt(buf, visualV[j])
+		j += 1
+	}
+	port.CellsPush(plan, pen)
+	return 1
+}
+
 func ElPlan(text *port.Cells, buf *port.Cells, visual *port.Cells, origin int32, left int32, right int32, rtl int32, marker int32, plan *port.Cells) int32 {
 	return ElPlanAt(text, buf, visual, origin, left, right, rtl, marker, 0, plan)
 }

@@ -990,7 +990,7 @@ public static class Layoutfill {
         // D1428: A LINE-CLAMP CONTAINER establishes an independent
         // formatting context (css-overflow-4 5.3, `continue: collapse`).
         if ((plain == 1) && (Boxtree.BxAt(boxes, b, Boxtree.BfOuter()) != Display.OtInline())) {
-            if (Usedtext.UtLineClamp(t, rows, el) > 0) {
+            if (Usedtext.UtClampContinue(t, rows, el) == 1) {
                 bfc = 1;
             }
         }
