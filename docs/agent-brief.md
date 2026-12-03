@@ -30,6 +30,7 @@ Repo: /Users/raystubbs/Projects/@3sln/nome. Kin sources `kin/*.kin` emit to `gen
   - New `test/**/*.html` or vendored WPT directory: `textcomplete`, `fragassert`, then `wpt`/`reftest`/`check` (remote).
   - Moves or splits a box (positioning, containment, floats, tables, fragmentation, page boxes): `fragassert`, the module gate (`floats`, `tables`, `positioned`, `multicol`, `pagecol`, `fragmentainer`...), `driverboxtree`, `driverrows`.
   - Fonts, shaping, CFF/GSUB/GPOS, SVG paint, PDF colour or tagging output: `fuzz-replay` (every moved hash attributed to an intended change before `--record`), `svgprofile`, `svgmask`, `svgout`, `conform`, `pdffont`, `fontsubset`.
+  - UA sheet or default-style change (`kin/ua.kin`, `kin/uasheet.kin`, a UA `body`/`html` margin, an element's default display or font, presentational-attribute hints): `ua`, `identity`, and `fuzz-replay` (its `Render`/`FontRender` seeds render with UA defaults, so a UA change moves their hashes; D1464's `body { margin: 8px }` moved `FontRender/empty.bin` and sat red until D1477). Prove each moved hash is the intended change, then `--record`.
   - Setting, option, CLI or binding surface (`host/*`, `bb.edn` tasks, `kin/scripts/driver`): `settings`, `cli`, `capi`, `wasm`, `pod`, `embedders`, `api-diff`; a Go `port` type change: `go-context`.
   - PDF byte change: `docs --check` and `package-check` as well (need `.cache/release-tools`).
   - Any `kin/*.kin` change: the "usual set" below, plus the kind rows above.
