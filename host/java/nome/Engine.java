@@ -18,6 +18,8 @@ package nome;
 /// arrived.
 public final class Engine {
     static {
+        // PP1 (D1479): the page-deflate jobs' unit.
+        nome.Port.zlib = nome.Deflate::dzZlib;
         // B15: the port merges an engine's registry with the bundled one.
         nome.Port.hyphenationMerge = (a, b) -> {
             nome.Port.Bytes out = nome.Port.newBytes();

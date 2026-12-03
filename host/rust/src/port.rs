@@ -709,6 +709,53 @@ pub fn par_for(n: usize, job: &(dyn Fn(usize) + Sync)) {
     }
 }
 
+/// `nome.deflate`'s `dz-zlib` (PP1, D1479), registered by the engine layer:
+/// the port reaches no generated module. Unset, `zlib_each` answers 0 and
+/// kin deflates the window itself.
+pub type ZlibFn = fn(&mut Cells, &mut Cells, &mut Cells, &mut Cells, &mut Cells, &mut Cells, &mut Cells, &mut Cells) -> i32;
+static ZLIB: std::sync::OnceLock<ZlibFn> = std::sync::OnceLock::new();
+
+pub fn set_zlib(f: ZlibFn) {
+    let _ = ZLIB.set(f);
+}
+
+thread_local! {
+    /// One worker's deflate arenas, reused unit after unit (D1465 H8/H9):
+    /// `dz-zlib` resets every one it writes.
+    static ZLIB_SCRATCH: std::cell::RefCell<Vec<Cells>> =
+        std::cell::RefCell::new((0..8).map(|_| Cells::new()).collect());
+}
+
+// @kin:link:form:zlib-each: {:template "crate::port::zlib_each({0}, {1}, {2}, {3})" :arity 4}
+//
+// PP1's job form (D1479): the (start, length) spans of `raw`, each deflated by
+// `dz-zlib` as an independent unit through the running executor (`par_for`),
+// appended to `streams` IN SPAN ORDER with each stream's length pushed to
+// `lens`. Answers 1, or 0 when no deflater is registered.
+pub fn zlib_each(raw: &Cells, spans: &Cells, streams: &mut Cells, lens: &mut Cells) -> i32 {
+    let Some(zlib) = ZLIB.get().copied() else { return 0 };
+    let n = spans.v.len() / 2;
+    let outs: Vec<std::sync::Mutex<Vec<i32>>> = (0..n).map(|_| std::sync::Mutex::new(Vec::new())).collect();
+    par_for(n, &|i| {
+        let (at, len) = (spans.v[2 * i] as usize, spans.v[2 * i + 1] as usize);
+        let out = ZLIB_SCRATCH.with(|s| {
+            let mut s = s.borrow_mut();
+            let [src, out, tmp, st, head, prev, best, toks] = &mut s[..] else { unreachable!() };
+            src.v.clear();
+            src.v.extend_from_slice(&raw.v[at..at + len]);
+            zlib(src, out, tmp, st, head, prev, best, toks);
+            out.v.clone()
+        });
+        *outs[i].lock().unwrap_or_else(|p| p.into_inner()) = out;
+    });
+    for o in outs {
+        let o = o.into_inner().unwrap_or_else(|p| p.into_inner());
+        lens.v.push(o.len() as i32);
+        streams.v.extend_from_slice(&o);
+    }
+    1
+}
+
 /// Runs `n` independent units through `par_for` and answers their results IN
 /// SUBMISSION ORDER.
 ///

@@ -720,6 +720,59 @@ public static class Emitloop {
         EpCopy(zout, streams);
         return nome.Port.CellsLen(zout);
     }
+    public static int EpWindowPages() {
+        // PP1 (D1479): how many finished pages wait, raw, before their
+        // streams are deflated as independent jobs (`ep-flush-window`). A
+        // CONSTANT, never the thread count, so the partition is the
+        // document's (SPEC 6). 64 pages of a book's operators is about 25 MB
+        // of raw cells (D1465 H8), which keeps D1230's memory bound.
+        return 64;
+    }
+    public static int EpPageWindow(nome.Port.Cells shift, nome.Port.Cells ops, nome.Port.Cells win, nome.Port.Cells wspans) {
+        // One finished page's raw stream -- `shift` then the operators, the
+        // bytes `ep-page-stream` deflates -- appended to the window `win`,
+        // and its (start, length) to `wspans`. Answers the pages waiting.
+        int start = nome.Port.CellsLen(win);
+        EpCopy(shift, win);
+        EpCopy(ops, win);
+        nome.Port.CellsPush(wspans, start);
+        nome.Port.CellsPush(wspans, nome.Port.CellsLen(win) - start);
+        return nome.Port.CellsLen(wspans) / 2;
+    }
+    public static int EpFlushWindow(nome.Port.Cells win, nome.Port.Cells wspans, nome.Port.Cells streams, nome.Port.Cells pindex, nome.Port.Cells whole, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks) {
+        // PP1 (D1479): the window's pages, each deflated by `dz-zlib` AS AN
+        // INDEPENDENT JOB, appended to `streams` IN PAGE ORDER, with `pindex`
+        // as `ep-page-stream` writes it. The jobs run through the host's
+        // executor (`zlib-each`, PP0): every page's stream is a pure function
+        // of its own bytes, and the merge reads the lengths in index order,
+        // so any thread count gives the bytes the serial loop gives. A host
+        // with no deflater registered answers 0 and the loop below runs
+        // here, page by page, exactly as `ep-page-stream` did.
+        int n = nome.Port.CellsLen(wspans) / 2;
+        nome.Port.Cells olens = nome.Port.NewCells();
+        int pos = nome.Port.CellsLen(streams);
+        int i = 0;
+        if (nome.Port.ZlibEach(win, wspans, streams, olens) == 0) {
+            while (i < n) {
+                nome.Port.CellsDrop(whole, 0);
+                nome.Port.CellsAppend(whole, win, nome.Port.CellsAt(wspans, i * 2), nome.Port.CellsAt(wspans, (i * 2) + 1));
+                Deflate.DzZlib(whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+                nome.Port.CellsPush(olens, nome.Port.CellsLen(zout));
+                EpCopy(zout, streams);
+                i += 1;
+            }
+        }
+        i = 0;
+        while (i < n) {
+            nome.Port.CellsPush(pindex, pos);
+            nome.Port.CellsPush(pindex, Pdfdl.PdIndexZlib(nome.Port.CellsAt(olens, i)));
+            pos += nome.Port.CellsAt(olens, i);
+            i += 1;
+        }
+        nome.Port.CellsDrop(win, 0);
+        nome.Port.CellsDrop(wspans, 0);
+        return n;
+    }
     internal static int EpFormScope(int op) {
         // 1 for a command that opens a clip or a transform, 2 for one that
         // closes one, else 0.
@@ -949,7 +1002,8 @@ public static class Emitloop {
         // that already said whether the glyph was seen -- so the tape is read
         // BEFORE `pd-ops` and not after it, in the same order.
         // 
-        // EACH PAGE IS DEFLATED AS IT IS FINISHED (D1230, `ep-page-stream`).
+        // EACH PAGE IS DEFLATED IN A WINDOW OF `ep-window-pages` (D1230's
+        // bound, PP1/D1479's jobs; `ep-page-window`, `ep-flush-window`).
         int nfaces = (faces).Length;
         int svg = Svgimage.SiNeeded(imgrows);
         nome.Port.Cells whole = nome.Port.NewCells();
@@ -960,6 +1014,8 @@ public static class Emitloop {
         nome.Port.Cells zprev = nome.Port.NewCells();
         nome.Port.Cells zbest = nome.Port.NewCells();
         nome.Port.Cells ztoks = nome.Port.NewCells();
+        nome.Port.Cells win = nome.Port.NewCells();
+        nome.Port.Cells wspans = nome.Port.NewCells();
         nome.Port.Cells ops = nome.Port.NewCells();
         nome.Port.Cells tape = nome.Port.NewCells();
         nome.Port.Cells shift = nome.Port.NewCells();
@@ -1072,15 +1128,22 @@ public static class Emitloop {
                 Sheetplan.IpSheetOpen(pre, bw, bh, sbleed, smarks);
                 EpCopy(shift, pre);
                 Sheetplan.IpSheetClose(ops, bw, bh, sbleed, smarks);
-                EpPageStream(pre, ops, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+                if (EpPageWindow(pre, ops, win, wspans) >= EpWindowPages()) {
+                    EpFlushWindow(win, wspans, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+                }
                 nome.Port.CellsPush(psizes, Impose.ImSheetWidth(Impose.ImCut(), 1, bw, sbleed, smarks));
                 nome.Port.CellsPush(psizes, Impose.ImSheetHeight(Impose.ImCut(), 1, bh, sbleed, smarks));
             } else {
-                EpPageStream(shift, ops, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+                if (EpPageWindow(shift, ops, win, wspans) >= EpWindowPages()) {
+                    EpFlushWindow(win, wspans, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+                }
                 nome.Port.CellsPush(psizes, bw);
                 nome.Port.CellsPush(psizes, bh);
             }
             pg += 1;
+        }
+        if (nome.Port.CellsLen(wspans) > 0) {
+            EpFlushWindow(win, wspans, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
         }
         if (svg == 1) {
             Svgimage.SiDropUnused(imgrows, imgbytes, bgbase, live, patterns, Pdfdl.PdPatternStride());

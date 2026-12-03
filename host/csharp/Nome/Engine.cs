@@ -11,6 +11,8 @@ namespace nome;
 
 public sealed class Engine {
     static Engine() {
+        // PP1 (D1479): the page-deflate jobs' unit.
+        nome.Port.Zlib = nome.Deflate.DzZlib;
         // B15: the port merges an engine's registry with the bundled one.
         nome.Port.HyphenationMerge = (a, b) => {
             var output = nome.Port.NewBytes();

@@ -332,6 +332,49 @@ public final class Port {
         rethrowFirst(failures);
     }
 
+    /** `nome.deflate`'s `dz-zlib` (PP1, D1479), registered by the engine layer. */
+    @FunctionalInterface
+    public interface Zlib {
+        int run(Cells src, Cells out, Cells tmp, Cells st, Cells head, Cells prev, Cells best, Cells toks);
+    }
+
+    /** The registered deflater; null leaves zlibEach answering 0. */
+    public static volatile Zlib zlib;
+
+    /** One worker's deflate arenas, reused unit after unit (D1465 H8/H9). */
+    private static final ThreadLocal<Cells[]> zlibScratch = ThreadLocal.withInitial(() -> {
+        Cells[] s = new Cells[8];
+        for (int i = 0; i < 8; i++) s[i] = new Cells();
+        return s;
+    });
+
+    // @kin:link:form:zlib-each: {:template "nome.Port.zlibEach({0}, {1}, {2}, {3})" :arity 4}
+    /**
+     * PP1's job form (D1479): the (start, length) spans of `raw`, each deflated
+     * by `dz-zlib` as an independent unit through the running executor
+     * (parFor), appended to `streams` IN SPAN ORDER with each stream's length
+     * pushed to `lens`. Answers 1, or 0 when no deflater is registered.
+     */
+    public static int zlibEach(Cells raw, Cells spans, Cells streams, Cells lens) {
+        Zlib z = zlib;
+        if (z == null) return 0;
+        int n = spans.n / 2;
+        int[][] outs = new int[n][];
+        parFor(n, i -> {
+            Cells[] s = zlibScratch.get();
+            int at = spans.v[2 * i], len = spans.v[2 * i + 1];
+            s[0].n = 0;
+            for (int k = 0; k < len; k++) cellsPush(s[0], raw.v[at + k]);
+            z.run(s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7]);
+            outs[i] = java.util.Arrays.copyOf(s[1].v, s[1].n);
+        });
+        for (int[] o : outs) {
+            cellsPush(lens, o.length);
+            for (int b : o) cellsPush(streams, b);
+        }
+        return 1;
+    }
+
     /**
      * Runs `n` independent units through parFor and answers their results IN
      * SUBMISSION ORDER: each unit writes its own slot, which is rule 3

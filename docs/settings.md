@@ -586,9 +586,9 @@ staged and task-worker tests under Go's race detector.
 
 ## Threads (the executor)
 
-A render's independent units -- today a resolve's image decodes; with B21's
-next slices the page deflate, the page jobs and the text pass by paragraph
--- run where the config's **executor** puts them (PP0, D1472; SPEC §6). An
+A render's independent units -- today a resolve's image decodes and the
+page streams' deflate, 64 pages at a time (PP1, D1479); with B21's next
+slices the page jobs and the text pass by paragraph -- run where the config's **executor** puts them (PP0, D1472; SPEC §6). An
 executor is a fixed parallel-for: `run(n, job)` calls `job(i)` exactly once
 for every `i` in `[0, n)`, on any threads and in any order, and returns when
 every call has returned. **The default is serial**, one unit after another on

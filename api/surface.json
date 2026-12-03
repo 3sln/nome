@@ -245,6 +245,7 @@
     "public string Summary() => Report(0)"
   ],
   "host/csharp/Nome/Port.cs": [
+    "public delegate int ZlibFn(Cells src, Cells @out, Cells tmp, Cells st, Cells head, Cells prev, Cells best, Cells toks)",
     "public sealed class Bytes",
     "public sealed class Cells",
     "public static Bytes NewBytes()",
@@ -292,6 +293,7 @@
     "public static int SettingOf(int kind)",
     "public static int SettingRefused(int kind, int actual)",
     "public static int Utf8Len(string s)",
+    "public static int ZlibEach(Cells raw, Cells spans, Cells streams, Cells lens)",
     "public static long FaceWants()",
     "public static nome.Executor InstallExecutor(nome.Executor e)",
     "public static void CellsDrop(Cells c, int n)",
@@ -300,7 +302,8 @@
     "public static void InstallLimit(int kind, int value, bool on)",
     "public static void InstallSetting(int kind, int value, bool on)",
     "public static void ParFor(int n, System.Action<int> job)",
-    "public static void SinkI32(System.Text.StringBuilder s, int v)"
+    "public static void SinkI32(System.Text.StringBuilder s, int v)",
+    "public static volatile ZlibFn Zlib"
   ],
   "host/csharp/Nome/Projection.cs": [
     "public bool Settled()",
@@ -697,13 +700,15 @@
     "func TasksParallel() bool",
     "func Utf8Len(s string) int32",
     "func Workers(k int) Executor",
+    "func ZlibEach(raw, spans, streams, lens *Cells) int32",
     "type Bytes struct { V []byte }",
     "type Cells struct { V []int32 }",
     "type ExecutionContext struct { settings map[int32]int32 limits map[int32]int32 hyph *Hyphenation executor Executor }",
     "type Executor func(n int, job func(i int))",
     "type Hyphenation struct { once sync.Once user []byte blob []byte }",
     "var HyphenationBundled func() []byte",
-    "var HyphenationMerge func(first, then []byte) []byte"
+    "var HyphenationMerge func(first, then []byte) []byte",
+    "var Zlib func(src, out, tmp, st, head, prev, best, toks *Cells) int32"
   ],
   "host/go/port/scratch.go": [
     "func (frame *ScratchFrame) Release()",
@@ -952,6 +957,8 @@
   ],
   "host/java/nome/Port.java": [
     "public final class Port",
+    "public interface Zlib",
+    "public interface Zlib { int run(Cells src, Cells out, Cells tmp, Cells st, Cells head, Cells prev, Cells best, Cells toks); }",
     "public java.nio.file.FileVisitResult preVisitDirectory(java.nio.file.Path p,java.nio.file.attribute.BasicFileAttributes a)",
     "public java.nio.file.FileVisitResult visitFile(java.nio.file.Path p,java.nio.file.attribute.BasicFileAttributes a)",
     "public java.nio.file.FileVisitResult visitFileFailed(java.nio.file.Path p,java.io.IOException e)",
@@ -988,6 +995,7 @@
     "public static int settingOf(int kind)",
     "public static int settingRefused(int kind, int actual)",
     "public static int utf8Len(String s)",
+    "public static int zlibEach(Cells raw, Cells spans, Cells streams, Cells lens)",
     "public static java.util.List<Object> taskRun( int n, java.util.function.IntFunction<Object> f)",
     "public static long faceWants()",
     "public static void cellsDrop(Cells c, int n)",
@@ -997,6 +1005,7 @@
     "public static void installSetting(int kind, int value, boolean on)",
     "public static void parFor(int n, java.util.function.IntConsumer job)",
     "public static void sinkI32(StringBuilder s, int v)",
+    "public static volatile Zlib zlib",
     "public static volatile java.util.function.BinaryOperator<byte[]> hyphenationMerge"
   ],
   "host/java/nome/Projection.java": [
@@ -1595,6 +1604,7 @@
     "pub fn par_for(n: usize, job: &(dyn Fn(usize) + Sync))",
     "pub fn resource_get(url: &str) -> Result<Vec<u8>, String>",
     "pub fn set_hyphenation_hooks(hooks: HyphenationHooks)",
+    "pub fn set_zlib(f: ZlibFn)",
     "pub fn setting_of(kind: i32) -> i32",
     "pub fn setting_refused(kind: i32, actual: i32) -> i32",
     "pub fn sink_cells(s: &mut String) -> Cells",
@@ -1606,6 +1616,7 @@
     "pub fn text_cells(s: &str) -> Cells",
     "pub fn utf8_len(s: &str) -> i32",
     "pub fn want_bundled_hyphenation()",
+    "pub fn zlib_each(raw: &Cells, spans: &Cells, streams: &mut Cells, lens: &mut Cells) -> i32",
     "pub merge: fn(&[u8]",
     "pub struct Cells",
     "pub struct Cells { v: Vec<i32>, }",
@@ -1616,7 +1627,8 @@
     "pub struct ThreadsExecutor { pub threads: usize, }",
     "pub threads: usize",
     "pub trait Executor: Send + Sync",
-    "pub trait Executor: Send + Sync { fn run(&self, n: usize, job: &(dyn Fn(usize) + Sync)); }"
+    "pub trait Executor: Send + Sync { fn run(&self, n: usize, job: &(dyn Fn(usize) + Sync)); }",
+    "pub type ZlibFn = fn(&mut Cells, &mut Cells, &mut Cells, &mut Cells, &mut Cells, &mut Cells, &mut Cells, &mut Cells) -> i32"
   ],
   "host/rust/src/resources.rs": [
     "pub allow_hosts: Vec<String>",

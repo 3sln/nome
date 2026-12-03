@@ -46,7 +46,7 @@
             [nome.lang :refer [I32 Blob Blobs Cells new-cells blobs-len new-blobs new-bytes bytes-blob
                               blobs-at]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop cells-fill cells-append
-                               cells-set]]
+                               cells-set zlib-each]]
             [nome.tablepaint :refer [tp-paint-inputs]]
             [nome.paint :refer [pa-parent pa-makes-context pa-count pa-order pa-group-marks pa-steps pa-box-at pa-phase-at pa-outline pa-canvas-bg-color]]
             [nome.paintfill :refer [pf-paint-boxes pf-backgrounds pf-borders pf-set-rules pf-canvas-fixed
@@ -631,6 +631,59 @@
   (ep-copy zout streams)
   (return (cells-len zout)))
 
+(defn ^:pub ^I32 ep-window-pages []
+  (comment "PP1 (D1479): how many finished pages wait, raw, before their")
+  (comment "streams are deflated as independent jobs (`ep-flush-window`). A")
+  (comment "CONSTANT, never the thread count, so the partition is the")
+  (comment "document's (SPEC 6). 64 pages of a book's operators is about 25 MB")
+  (comment "of raw cells (D1465 H8), which keeps D1230's memory bound.")
+  (return 64))
+
+(defn ^:pub ^I32 ep-page-window [^Cells shift ^Cells ops ^:mut ^Cells win
+                                 ^:mut ^Cells wspans]
+  (comment "One finished page's raw stream -- `shift` then the operators, the")
+  (comment "bytes `ep-page-stream` deflates -- appended to the window `win`,")
+  (comment "and its (start, length) to `wspans`. Answers the pages waiting.")
+  (let [^I32 start (cells-len win)]
+    (ep-copy shift win)
+    (ep-copy ops win)
+    (cells-push wspans start)
+    (cells-push wspans (- (cells-len win) start))
+    (return (quot (cells-len wspans) 2))))
+
+(defn ^:pub ^I32 ep-flush-window [^:mut ^Cells win ^:mut ^Cells wspans
+                                  ^:mut ^Cells streams ^:mut ^Cells pindex
+                                  ^:mut ^Cells whole ^:mut ^Cells zout ^:mut ^Cells ztmp
+                                  ^:mut ^Cells zst ^:mut ^Cells zhead ^:mut ^Cells zprev
+                                  ^:mut ^Cells zbest ^:mut ^Cells ztoks]
+  (comment "PP1 (D1479): the window's pages, each deflated by `dz-zlib` AS AN")
+  (comment "INDEPENDENT JOB, appended to `streams` IN PAGE ORDER, with `pindex`")
+  (comment "as `ep-page-stream` writes it. The jobs run through the host's")
+  (comment "executor (`zlib-each`, PP0): every page's stream is a pure function")
+  (comment "of its own bytes, and the merge reads the lengths in index order,")
+  (comment "so any thread count gives the bytes the serial loop gives. A host")
+  (comment "with no deflater registered answers 0 and the loop below runs")
+  (comment "here, page by page, exactly as `ep-page-stream` did.")
+  (let [^I32 n (quot (cells-len wspans) 2) ^Cells olens (new-cells)
+        ^:mut ^I32 pos (cells-len streams) ^:mut ^I32 i 0]
+    (if (== (zlib-each win wspans streams olens) 0)
+      (while (< i n)
+        (do (cells-drop whole 0)
+            (cells-append whole win (cells-at wspans (* i 2)) (cells-at wspans (+ (* i 2) 1)))
+            (dz-zlib whole zout ztmp zst zhead zprev zbest ztoks)
+            (cells-push olens (cells-len zout))
+            (ep-copy zout streams)
+            (set i (+ i 1)))))
+    (set i 0)
+    (while (< i n)
+      (do (cells-push pindex pos)
+          (cells-push pindex (pd-index-zlib (cells-at olens i)))
+          (set pos (+ pos (cells-at olens i)))
+          (set i (+ i 1))))
+    (cells-drop win 0)
+    (cells-drop wspans 0)
+    (return n)))
+
 ;; FILLABLE FORMS (`nome.acroform`). A field's widget takes the paint its
 ;; control drew on its page: the value glyphs of a text, choice or push
 ;; button (the shell stays on the page), every command of a checkbox or radio
@@ -846,11 +899,13 @@
   (comment "that already said whether the glyph was seen -- so the tape is read")
   (comment "BEFORE `pd-ops` and not after it, in the same order.")
   (comment "")
-  (comment "EACH PAGE IS DEFLATED AS IT IS FINISHED (D1230, `ep-page-stream`).")
+  (comment "EACH PAGE IS DEFLATED IN A WINDOW OF `ep-window-pages` (D1230's")
+  (comment "bound, PP1/D1479's jobs; `ep-page-window`, `ep-flush-window`).")
   (let [^I32 nfaces (blobs-len faces) ^:mut ^I32 svg (si-needed imgrows)
         ^Cells whole (new-cells) ^Cells zout (new-cells) ^Cells ztmp (new-cells)
         ^Cells zst (new-cells) ^Cells zhead (new-cells) ^Cells zprev (new-cells)
         ^Cells zbest (new-cells) ^Cells ztoks (new-cells)
+        ^Cells win (new-cells) ^Cells wspans (new-cells)
         ^Cells ops (new-cells)
         ^Cells tape (new-cells)
         ^Cells shift (new-cells)
@@ -942,13 +997,17 @@
               (ip-sheet-open pre bw bh sbleed smarks)
               (ep-copy shift pre)
               (ip-sheet-close ops bw bh sbleed smarks)
-              (ep-page-stream pre ops streams pindex whole zout ztmp zst zhead zprev zbest ztoks)
+              (if (>= (ep-page-window pre ops win wspans) (ep-window-pages))
+                (ep-flush-window win wspans streams pindex whole zout ztmp zst zhead zprev zbest ztoks))
               (cells-push psizes (im-sheet-width (im-cut) 1 bw sbleed smarks))
               (cells-push psizes (im-sheet-height (im-cut) 1 bh sbleed smarks)))
-            (do (ep-page-stream shift ops streams pindex whole zout ztmp zst zhead zprev zbest ztoks)
+            (do (if (>= (ep-page-window shift ops win wspans) (ep-window-pages))
+                  (ep-flush-window win wspans streams pindex whole zout ztmp zst zhead zprev zbest ztoks))
                 (cells-push psizes bw)
                 (cells-push psizes bh))))
         (set pg (+ pg 1))))
+    (if (> (cells-len wspans) 0)
+      (ep-flush-window win wspans streams pindex whole zout ztmp zst zhead zprev zbest ztoks))
     ;; D1401: a picture only a filter scope reaches is not written.
     (if (== svg 1) (si-drop-unused imgrows imgbytes bgbase live patterns (pd-pattern-stride)))
     ;; SVG Forms are prepared before emission and can be the only users of a

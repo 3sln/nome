@@ -309,6 +309,45 @@ public static class Port {
         foreach (var failure in failures) failure?.Throw();
     }
 
+    /// `nome.deflate`'s `dz-zlib` (PP1, D1479), registered by the engine layer.
+    public delegate int ZlibFn(Cells src, Cells @out, Cells tmp, Cells st, Cells head, Cells prev, Cells best, Cells toks);
+
+    /// The registered deflater; null leaves ZlibEach answering 0.
+    public static volatile ZlibFn Zlib;
+
+    /// One worker's deflate arenas, reused unit after unit (D1465 H8/H9).
+    private static readonly System.Threading.ThreadLocal<Cells[]> zlibScratch = new(() => {
+        var s = new Cells[8];
+        for (int i = 0; i < 8; i++) s[i] = new Cells();
+        return s;
+    });
+
+    // @kin:link:form:zlib-each: {:template "nome.Port.ZlibEach({0}, {1}, {2}, {3})" :arity 4}
+    /// PP1's job form (D1479): the (start, length) spans of `raw`, each
+    /// deflated by `dz-zlib` as an independent unit through the running
+    /// executor (ParFor), appended to `streams` IN SPAN ORDER with each
+    /// stream's length pushed to `lens`. Answers 1, or 0 when no deflater is
+    /// registered.
+    public static int ZlibEach(Cells raw, Cells spans, Cells streams, Cells lens) {
+        var z = Zlib;
+        if (z == null) return 0;
+        int n = spans.N / 2;
+        var outs = new int[n][];
+        ParFor(n, i => {
+            var s = zlibScratch.Value;
+            int at = spans.V[2 * i], len = spans.V[2 * i + 1];
+            s[0].N = 0;
+            for (int k = 0; k < len; k++) CellsPush(s[0], raw.V[at + k]);
+            z(s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7]);
+            outs[i] = new int[s[1].N]; System.Array.Copy(s[1].V, outs[i], s[1].N);
+        });
+        foreach (var o in outs) {
+            CellsPush(lens, o.Length);
+            foreach (int b in o) CellsPush(streams, b);
+        }
+        return 1;
+    }
+
     /// Runs `n` independent units through ParFor and answers their results IN
     /// SUBMISSION ORDER: each unit writes its own slot, which is rule 3.
     public static System.Collections.Generic.IList<object> TaskRun(

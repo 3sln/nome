@@ -39,6 +39,7 @@ import (
 	"nome/annot"
 	"nome/bundledfonts"
 	"nome/conform"
+	"nome/deflate"
 	"nome/dom"
 	"nome/expand"
 	"nome/extension"
@@ -628,6 +629,8 @@ func (c *Config) withEntropy(job *port.Cells) *port.Cells {
 // answers is hyphenated by hand only, and `Projection.MissingHyphenation`
 // says so.
 func init() {
+	// PP1 (D1479): the page-deflate jobs' unit, which the port cannot import.
+	port.Zlib = deflate.DzZlib
 	port.HyphenationMerge = func(first, then []byte) []byte {
 		out := port.NewBytes()
 		hyphenreg.HrMerge(first, then, out)

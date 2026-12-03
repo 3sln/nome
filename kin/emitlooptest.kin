@@ -7,12 +7,13 @@
             [nome.test :refer [deftest assert-eq assert-that new-cells]]
             [nome.port :refer [cells-push cells-len cells-at]]
             [nome.emitloop :refer [ep-group-keeps ep-keep-face ep-keep-count
-                                   ep-note-alpha ep-page-geo ep-page-stream]]
+                                   ep-note-alpha ep-page-geo ep-page-stream
+                                   ep-page-window ep-flush-window ep-window-pages]]
             [nome.deflate :refer [dz-zlib]]
             [nome.pdfdl :refer [pd-index-zlib pd-index-zlib-len]]
             [nome.pagectx :refer [pcx-geo-stride pcx-geo-box-width]]
             [kin.lang :refer [defn return let set while if do comment + - *
-                              < rem]]))
+                              < > rem]]))
 
 (defn ^I32 eg-pair [^:mut ^Cells pairs ^I32 face ^I32 id]
   (cells-push pairs face)
@@ -101,3 +102,38 @@
     (assert-eq (+ (cells-at pindex 2) (pd-index-zlib-len (cells-at pindex 3))) (cells-len streams)
                "and ends the arena")
     (assert-eq (cells-at streams (cells-at pindex 2)) 120 "a zlib stream of its own, CMF first")))
+
+(deftest test-a-window-of-pages-is-the-pages-deflated-one-by-one
+  (comment "PP1 (D1479): pages held raw in a window and flushed as independent")
+  (comment "jobs give the streams and index `ep-page-stream` gives page by page,")
+  (comment "and the window empties.")
+  (let [^Cells shift (new-cells) ^Cells ops (new-cells) ^Cells ops2 (new-cells) ^Cells ops3 (new-cells)
+        ^Cells streams (new-cells) ^Cells pindex (new-cells)
+        ^Cells wstreams (new-cells) ^Cells wpindex (new-cells) ^Cells win (new-cells) ^Cells wspans (new-cells)
+        ^Cells whole (new-cells) ^Cells zout (new-cells) ^Cells ztmp (new-cells) ^Cells zst (new-cells)
+        ^Cells zhead (new-cells) ^Cells zprev (new-cells) ^Cells zbest (new-cells) ^Cells ztoks (new-cells)
+        ^:mut ^I32 i 0]
+    (eg-run shift 48 12)
+    (eg-run ops 65 600)
+    (eg-run ops2 97 500)
+    (eg-run ops3 40 7)
+    (ep-page-stream shift ops streams pindex whole zout ztmp zst zhead zprev zbest ztoks)
+    (ep-page-stream shift ops2 streams pindex whole zout ztmp zst zhead zprev zbest ztoks)
+    (ep-page-stream shift ops3 streams pindex whole zout ztmp zst zhead zprev zbest ztoks)
+    (assert-eq (ep-page-window shift ops win wspans) 1 "one page waits")
+    (assert-eq (ep-page-window shift ops2 win wspans) 2 "two pages wait")
+    (assert-eq (ep-flush-window win wspans wstreams wpindex whole zout ztmp zst zhead zprev zbest ztoks) 2
+               "the flush deflates both")
+    (assert-eq (ep-page-window shift ops3 win wspans) 1 "the window starts again")
+    (ep-flush-window win wspans wstreams wpindex whole zout ztmp zst zhead zprev zbest ztoks)
+    (assert-eq (cells-len win) 0 "and is empty after a flush")
+    (assert-eq (cells-len wpindex) (cells-len pindex) "an index entry pair a page")
+    (while (< i (cells-len pindex))
+      (do (assert-eq (cells-at wpindex i) (cells-at pindex i) "the index, entry for entry")
+          (set i (+ i 1))))
+    (assert-eq (cells-len wstreams) (cells-len streams) "the streams' length")
+    (set i 0)
+    (while (< i (cells-len streams))
+      (do (assert-eq (cells-at wstreams i) (cells-at streams i) "the streams, byte for byte")
+          (set i (+ i 1))))
+    (assert-that (> (ep-window-pages) 1) "a window holds more than one page")))

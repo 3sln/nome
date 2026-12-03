@@ -798,7 +798,10 @@ done
 # settings' serial bytes (`--stage=stress`; Go's same question under the race
 # detector is `bb go-context`).
 python3 "$repo/kin/scripts/threads-doc.py" > "$out/threads.html"
-for sdoc in "$out/threads.html" "$doc"; do
+# AND 150 PAGES (PP1, D1479): more than two 64-page windows, so the page
+# deflate runs as many units on every executor.
+python3 "$repo/kin/scripts/threads-doc.py" --pages 150 > "$out/pages.html"
+for sdoc in "$out/threads.html" "$out/pages.html" "$doc"; do
   for a in $arms; do
     bin="$out/driver-$a"; [ "$a" != java ] || bin="$out/render-java"
     if said=$("$nome_cap" 900 "$bin" --stage=stress --base="$base" --root="$root" "$sdoc" 2>&1) && printf '%s' "$said" | grep -q '^stress ok'; then

@@ -808,6 +808,62 @@ func EpPageStream(shift *port.Cells, ops *port.Cells, streams *port.Cells, pinde
 	return port.CellsLen(zout)
 }
 
+func EpWindowPages() int32 {
+	// PP1 (D1479): how many finished pages wait, raw, before their
+	// streams are deflated as independent jobs (`ep-flush-window`). A
+	// CONSTANT, never the thread count, so the partition is the
+	// document's (SPEC 6). 64 pages of a book's operators is about 25 MB
+	// of raw cells (D1465 H8), which keeps D1230's memory bound.
+	return 64
+}
+
+func EpPageWindow(shift *port.Cells, ops *port.Cells, win *port.Cells, wspans *port.Cells) int32 {
+	// One finished page's raw stream -- `shift` then the operators, the
+	// bytes `ep-page-stream` deflates -- appended to the window `win`,
+	// and its (start, length) to `wspans`. Answers the pages waiting.
+	var start int32 = port.CellsLen(win)
+	EpCopy(shift, win)
+	EpCopy(ops, win)
+	port.CellsPush(wspans, start)
+	port.CellsPush(wspans, port.CellsLen(win)-start)
+	return port.CellsLen(wspans) / 2
+}
+
+func EpFlushWindow(win *port.Cells, wspans *port.Cells, streams *port.Cells, pindex *port.Cells, whole *port.Cells, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells) int32 {
+	// PP1 (D1479): the window's pages, each deflated by `dz-zlib` AS AN
+	// INDEPENDENT JOB, appended to `streams` IN PAGE ORDER, with `pindex`
+	// as `ep-page-stream` writes it. The jobs run through the host's
+	// executor (`zlib-each`, PP0): every page's stream is a pure function
+	// of its own bytes, and the merge reads the lengths in index order,
+	// so any thread count gives the bytes the serial loop gives. A host
+	// with no deflater registered answers 0 and the loop below runs
+	// here, page by page, exactly as `ep-page-stream` did.
+	var n int32 = port.CellsLen(wspans) / 2
+	var olens *port.Cells = port.NewCells()
+	var pos int32 = port.CellsLen(streams)
+	var i int32 = 0
+	if port.ZlibEach(win, wspans, streams, olens) == 0 {
+		for i < n {
+			port.CellsDrop(whole, 0)
+			port.CellsAppend(whole, win, port.CellsAt(wspans, i*2), port.CellsAt(wspans, (i*2)+1))
+			deflate.DzZlib(whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
+			port.CellsPush(olens, port.CellsLen(zout))
+			EpCopy(zout, streams)
+			i += 1
+		}
+	}
+	i = 0
+	for i < n {
+		port.CellsPush(pindex, pos)
+		port.CellsPush(pindex, pdfdl.PdIndexZlib(port.CellsAt(olens, i)))
+		pos += port.CellsAt(olens, i)
+		i += 1
+	}
+	port.CellsDrop(win, 0)
+	port.CellsDrop(wspans, 0)
+	return n
+}
+
 func epFormScope(op int32) int32 {
 	// 1 for a command that opens a clip or a transform, 2 for one that
 	// closes one, else 0.
@@ -1050,7 +1106,8 @@ func EpPagesColour(steps *port.Cells, colours *port.Cells, borders *port.Cells, 
 	// that already said whether the glyph was seen -- so the tape is read
 	// BEFORE `pd-ops` and not after it, in the same order.
 	//
-	// EACH PAGE IS DEFLATED AS IT IS FINISHED (D1230, `ep-page-stream`).
+	// EACH PAGE IS DEFLATED IN A WINDOW OF `ep-window-pages` (D1230's
+	// bound, PP1/D1479's jobs; `ep-page-window`, `ep-flush-window`).
 	var nfaces int32 = int32(len(faces))
 	var svg int32 = svgimage.SiNeeded(imgrows)
 	var whole *port.Cells = port.NewCells()
@@ -1061,6 +1118,8 @@ func EpPagesColour(steps *port.Cells, colours *port.Cells, borders *port.Cells, 
 	var zprev *port.Cells = port.NewCells()
 	var zbest *port.Cells = port.NewCells()
 	var ztoks *port.Cells = port.NewCells()
+	var win *port.Cells = port.NewCells()
+	var wspans *port.Cells = port.NewCells()
 	var ops *port.Cells = port.NewCells()
 	var tape *port.Cells = port.NewCells()
 	var shift *port.Cells = port.NewCells()
@@ -1173,15 +1232,22 @@ func EpPagesColour(steps *port.Cells, colours *port.Cells, borders *port.Cells, 
 			sheetplan.IpSheetOpen(pre, bw, bh, sbleed, smarks)
 			EpCopy(shift, pre)
 			sheetplan.IpSheetClose(ops, bw, bh, sbleed, smarks)
-			EpPageStream(pre, ops, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
+			if EpPageWindow(pre, ops, win, wspans) >= EpWindowPages() {
+				EpFlushWindow(win, wspans, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
+			}
 			port.CellsPush(psizes, impose.ImSheetWidth(impose.ImCut(), 1, bw, sbleed, smarks))
 			port.CellsPush(psizes, impose.ImSheetHeight(impose.ImCut(), 1, bh, sbleed, smarks))
 		} else {
-			EpPageStream(shift, ops, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
+			if EpPageWindow(shift, ops, win, wspans) >= EpWindowPages() {
+				EpFlushWindow(win, wspans, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
+			}
 			port.CellsPush(psizes, bw)
 			port.CellsPush(psizes, bh)
 		}
 		pg += 1
+	}
+	if port.CellsLen(wspans) > 0 {
+		EpFlushWindow(win, wspans, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
 	}
 	if svg == 1 {
 		svgimage.SiDropUnused(imgrows, imgbytes, bgbase, live, patterns, pdfdl.PdPatternStride())

@@ -106,3 +106,53 @@ fn test_a_finished_page_is_held_deflated() {
     crate::port::assert_eq(crate::port::cells_at(pindex, 2) + pd_index_zlib_len(crate::port::cells_at(pindex, 3)), crate::port::cells_len(streams), "and ends the arena");
     crate::port::assert_eq(crate::port::cells_at(streams, crate::port::cells_at(pindex, 2)), 120, "a zlib stream of its own, CMF first");
 }
+#[test]
+fn test_a_window_of_pages_is_the_pages_deflated_one_by_one() {
+    // PP1 (D1479): pages held raw in a window and flushed as independent
+    // jobs give the streams and index `ep-page-stream` gives page by page,
+    // and the window empties.
+    let shift: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ops: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ops2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ops3: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let streams: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pindex: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let wstreams: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let wpindex: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let win: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let wspans: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let whole: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let zout: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ztmp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let zst: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let zhead: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let zprev: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let zbest: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ztoks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    eg_run(shift, 48, 12);
+    eg_run(ops, 65, 600);
+    eg_run(ops2, 97, 500);
+    eg_run(ops3, 40, 7);
+    ep_page_stream(shift, ops, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+    ep_page_stream(shift, ops2, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+    ep_page_stream(shift, ops3, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+    crate::port::assert_eq(ep_page_window(shift, ops, win, wspans), 1, "one page waits");
+    crate::port::assert_eq(ep_page_window(shift, ops2, win, wspans), 2, "two pages wait");
+    crate::port::assert_eq(ep_flush_window(win, wspans, wstreams, wpindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks), 2, "the flush deflates both");
+    crate::port::assert_eq(ep_page_window(shift, ops3, win, wspans), 1, "the window starts again");
+    ep_flush_window(win, wspans, wstreams, wpindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+    crate::port::assert_eq(crate::port::cells_len(win), 0, "and is empty after a flush");
+    crate::port::assert_eq(crate::port::cells_len(wpindex), crate::port::cells_len(pindex), "an index entry pair a page");
+    while i < crate::port::cells_len(pindex) {
+        crate::port::assert_eq(crate::port::cells_at(wpindex, i), crate::port::cells_at(pindex, i), "the index, entry for entry");
+        i += 1;
+    }
+    crate::port::assert_eq(crate::port::cells_len(wstreams), crate::port::cells_len(streams), "the streams' length");
+    i = 0;
+    while i < crate::port::cells_len(streams) {
+        crate::port::assert_eq(crate::port::cells_at(wstreams, i), crate::port::cells_at(streams, i), "the streams, byte for byte");
+        i += 1;
+    }
+    crate::port::assert_that(ep_window_pages() > 1, "a window holds more than one page");
+}

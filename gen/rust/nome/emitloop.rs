@@ -758,6 +758,59 @@ pub fn ep_page_stream(shift: &mut crate::port::Cells, ops: &mut crate::port::Cel
     ep_copy(zout, streams);
     return crate::port::cells_len(zout);
 }
+pub fn ep_window_pages() -> i32 {
+    // PP1 (D1479): how many finished pages wait, raw, before their
+    // streams are deflated as independent jobs (`ep-flush-window`). A
+    // CONSTANT, never the thread count, so the partition is the
+    // document's (SPEC 6). 64 pages of a book's operators is about 25 MB
+    // of raw cells (D1465 H8), which keeps D1230's memory bound.
+    return 64;
+}
+pub fn ep_page_window(shift: &mut crate::port::Cells, ops: &mut crate::port::Cells, mut win: &mut crate::port::Cells, mut wspans: &mut crate::port::Cells) -> i32 {
+    // One finished page's raw stream -- `shift` then the operators, the
+    // bytes `ep-page-stream` deflates -- appended to the window `win`,
+    // and its (start, length) to `wspans`. Answers the pages waiting.
+    let start: i32 = crate::port::cells_len(win);
+    ep_copy(shift, win);
+    ep_copy(ops, win);
+    crate::port::cells_push(wspans, start);
+    crate::port::cells_push(wspans, crate::port::cells_len(win) - start);
+    return crate::port::cells_len(wspans) / 2;
+}
+pub fn ep_flush_window(mut win: &mut crate::port::Cells, mut wspans: &mut crate::port::Cells, mut streams: &mut crate::port::Cells, mut pindex: &mut crate::port::Cells, mut whole: &mut crate::port::Cells, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells) -> i32 {
+    // PP1 (D1479): the window's pages, each deflated by `dz-zlib` AS AN
+    // INDEPENDENT JOB, appended to `streams` IN PAGE ORDER, with `pindex`
+    // as `ep-page-stream` writes it. The jobs run through the host's
+    // executor (`zlib-each`, PP0): every page's stream is a pure function
+    // of its own bytes, and the merge reads the lengths in index order,
+    // so any thread count gives the bytes the serial loop gives. A host
+    // with no deflater registered answers 0 and the loop below runs
+    // here, page by page, exactly as `ep-page-stream` did.
+    let n: i32 = crate::port::cells_len(wspans) / 2;
+    let olens: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut pos: i32 = crate::port::cells_len(streams);
+    let mut i: i32 = 0;
+    if crate::port::zlib_each(win, wspans, streams, olens) == 0 {
+        while i < n {
+            crate::port::cells_drop(whole, 0);
+            crate::port::cells_append(whole, win, crate::port::cells_at(wspans, i * 2), crate::port::cells_at(wspans, (i * 2) + 1));
+            dz_zlib(whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+            crate::port::cells_push(olens, crate::port::cells_len(zout));
+            ep_copy(zout, streams);
+            i += 1;
+        }
+    }
+    i = 0;
+    while i < n {
+        crate::port::cells_push(pindex, pos);
+        crate::port::cells_push(pindex, pd_index_zlib(crate::port::cells_at(olens, i)));
+        pos += crate::port::cells_at(olens, i);
+        i += 1;
+    }
+    crate::port::cells_drop(win, 0);
+    crate::port::cells_drop(wspans, 0);
+    return n;
+}
 pub(crate) fn ep_form_scope(op: i32) -> i32 {
     // 1 for a command that opens a clip or a transform, 2 for one that
     // closes one, else 0.
@@ -987,7 +1040,8 @@ pub fn ep_pages_colour(steps: &mut crate::port::Cells, colours: &mut crate::port
     // that already said whether the glyph was seen -- so the tape is read
     // BEFORE `pd-ops` and not after it, in the same order.
     // 
-    // EACH PAGE IS DEFLATED AS IT IS FINISHED (D1230, `ep-page-stream`).
+    // EACH PAGE IS DEFLATED IN A WINDOW OF `ep-window-pages` (D1230's
+    // bound, PP1/D1479's jobs; `ep-page-window`, `ep-flush-window`).
     let nfaces: i32 = (faces).len() as i32;
     let mut svg: i32 = si_needed(imgrows);
     let whole: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -998,6 +1052,8 @@ pub fn ep_pages_colour(steps: &mut crate::port::Cells, colours: &mut crate::port
     let zprev: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let zbest: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let ztoks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let win: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let wspans: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let ops: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let shift: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -1110,15 +1166,22 @@ pub fn ep_pages_colour(steps: &mut crate::port::Cells, colours: &mut crate::port
             ip_sheet_open(pre, bw, bh, sbleed, smarks);
             ep_copy(shift, pre);
             ip_sheet_close(ops, bw, bh, sbleed, smarks);
-            ep_page_stream(pre, ops, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+            if ep_page_window(pre, ops, win, wspans) >= ep_window_pages() {
+                ep_flush_window(win, wspans, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+            }
             crate::port::cells_push(psizes, im_sheet_width(im_cut(), 1, bw, sbleed, smarks));
             crate::port::cells_push(psizes, im_sheet_height(im_cut(), 1, bh, sbleed, smarks));
         } else {
-            ep_page_stream(shift, ops, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+            if ep_page_window(shift, ops, win, wspans) >= ep_window_pages() {
+                ep_flush_window(win, wspans, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+            }
             crate::port::cells_push(psizes, bw);
             crate::port::cells_push(psizes, bh);
         }
         pg += 1;
+    }
+    if crate::port::cells_len(wspans) > 0 {
+        ep_flush_window(win, wspans, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
     }
     if svg == 1 {
         si_drop_unused(imgrows, imgbytes, bgbase, live, patterns, pd_pattern_stride());

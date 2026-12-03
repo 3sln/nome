@@ -62,7 +62,7 @@ const nome = await load("nome.wasm", { threads: 8 }); // accepted; serial today
 
 The module is `wasm32-unknown-unknown`, which has no threads, so `threads` is accepted and every unit runs on the calling thread; a threaded module (docs/research/parallel-pages.md §3.3) will honour it.
 
-The default is serial and is the byte reference; **any thread count gives the same bytes**. nome wraps each unit: it runs under the engine's settings on whatever thread runs it, its failure is caught, the lowest-index one is re-raised after the join, and an executor that skips, repeats or abandons a unit is refused with `executor-contract`. Today the units are a resolve's image decodes; B21's page and paragraph jobs join as they land ([threads](../settings.md#threads-the-executor)).
+The default is serial and is the byte reference; **any thread count gives the same bytes**. nome wraps each unit: it runs under the engine's settings on whatever thread runs it, its failure is caught, the lowest-index one is re-raised after the join, and an executor that skips, repeats or abandons a unit is refused with `executor-contract`. Today the units are a resolve's image decodes and a document's page streams, deflated in 64-page windows (PP1); B21's page and paragraph jobs join as they land ([threads](../settings.md#threads-the-executor)).
 
 ## Pack requests
 

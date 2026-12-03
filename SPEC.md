@@ -5356,8 +5356,14 @@ cache only if a hit and a miss give the same bytes; anything sequential
 gate is the four-host inventory with the serial executor on one side and
 `NOME_THREADS=8` on the other (`kin/scripts/remote-gates --inventory
 --after-threads 8`), `bb repeat`'s parallel arm and `bb tasks`' contract
-scenarios. Today the units are a resolve's image decodes; B21's per-page and
-per-paragraph jobs (PP1-PP6) join one slice at a time.
+scenarios. Today the units are a resolve's image decodes and the page streams'
+deflate (PP1, D1479): finished pages wait raw in a window of a fixed 64
+(`ep-window-pages`, a constant, never the thread count), each page's stream is
+deflated as an independent job through the host's `zlib-each` port form, and
+the streams are appended and indexed in page order -- a host that registers no
+deflater leaves kin to deflate the window itself, page by page, with the same
+bytes. B21's later per-page and per-paragraph jobs (PP2-PP6) join one slice at
+a time.
 
 ---
 

@@ -113,3 +113,53 @@ func TestAFinishedPageIsHeldDeflated(t *testing.T) {
 	port.AssertEq(t, port.CellsAt(pindex, 2)+pdfdl.PdIndexZlibLen(port.CellsAt(pindex, 3)), port.CellsLen(streams), "and ends the arena")
 	port.AssertEq(t, port.CellsAt(streams, port.CellsAt(pindex, 2)), 120, "a zlib stream of its own, CMF first")
 }
+
+func TestAWindowOfPagesIsThePagesDeflatedOneByOne(t *testing.T) {
+	// PP1 (D1479): pages held raw in a window and flushed as independent
+	// jobs give the streams and index `ep-page-stream` gives page by page,
+	// and the window empties.
+	var shift *port.Cells = port.NewCells()
+	var ops *port.Cells = port.NewCells()
+	var ops2 *port.Cells = port.NewCells()
+	var ops3 *port.Cells = port.NewCells()
+	var streams *port.Cells = port.NewCells()
+	var pindex *port.Cells = port.NewCells()
+	var wstreams *port.Cells = port.NewCells()
+	var wpindex *port.Cells = port.NewCells()
+	var win *port.Cells = port.NewCells()
+	var wspans *port.Cells = port.NewCells()
+	var whole *port.Cells = port.NewCells()
+	var zout *port.Cells = port.NewCells()
+	var ztmp *port.Cells = port.NewCells()
+	var zst *port.Cells = port.NewCells()
+	var zhead *port.Cells = port.NewCells()
+	var zprev *port.Cells = port.NewCells()
+	var zbest *port.Cells = port.NewCells()
+	var ztoks *port.Cells = port.NewCells()
+	var i int32 = 0
+	egRun(shift, 48, 12)
+	egRun(ops, 65, 600)
+	egRun(ops2, 97, 500)
+	egRun(ops3, 40, 7)
+	emitloop.EpPageStream(shift, ops, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
+	emitloop.EpPageStream(shift, ops2, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
+	emitloop.EpPageStream(shift, ops3, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
+	port.AssertEq(t, emitloop.EpPageWindow(shift, ops, win, wspans), 1, "one page waits")
+	port.AssertEq(t, emitloop.EpPageWindow(shift, ops2, win, wspans), 2, "two pages wait")
+	port.AssertEq(t, emitloop.EpFlushWindow(win, wspans, wstreams, wpindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks), 2, "the flush deflates both")
+	port.AssertEq(t, emitloop.EpPageWindow(shift, ops3, win, wspans), 1, "the window starts again")
+	emitloop.EpFlushWindow(win, wspans, wstreams, wpindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
+	port.AssertEq(t, port.CellsLen(win), 0, "and is empty after a flush")
+	port.AssertEq(t, port.CellsLen(wpindex), port.CellsLen(pindex), "an index entry pair a page")
+	for i < port.CellsLen(pindex) {
+		port.AssertEq(t, port.CellsAt(wpindex, i), port.CellsAt(pindex, i), "the index, entry for entry")
+		i += 1
+	}
+	port.AssertEq(t, port.CellsLen(wstreams), port.CellsLen(streams), "the streams' length")
+	i = 0
+	for i < port.CellsLen(streams) {
+		port.AssertEq(t, port.CellsAt(wstreams, i), port.CellsAt(streams, i), "the streams, byte for byte")
+		i += 1
+	}
+	port.AssertThat(t, emitloop.EpWindowPages() > 1, "a window holds more than one page")
+}

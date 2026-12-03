@@ -105,4 +105,54 @@ public static class Emitlooptest {
         nome.Port.AssertEq(nome.Port.CellsAt(pindex, 2) + Pdfdl.PdIndexZlibLen(nome.Port.CellsAt(pindex, 3)), nome.Port.CellsLen(streams), "and ends the arena");
         nome.Port.AssertEq(nome.Port.CellsAt(streams, nome.Port.CellsAt(pindex, 2)), 120, "a zlib stream of its own, CMF first");
     }
+    [Xunit.Fact]
+    public static void TestAWindowOfPagesIsThePagesDeflatedOneByOne() {
+        // PP1 (D1479): pages held raw in a window and flushed as independent
+        // jobs give the streams and index `ep-page-stream` gives page by page,
+        // and the window empties.
+        nome.Port.Cells shift = nome.Port.NewCells();
+        nome.Port.Cells ops = nome.Port.NewCells();
+        nome.Port.Cells ops2 = nome.Port.NewCells();
+        nome.Port.Cells ops3 = nome.Port.NewCells();
+        nome.Port.Cells streams = nome.Port.NewCells();
+        nome.Port.Cells pindex = nome.Port.NewCells();
+        nome.Port.Cells wstreams = nome.Port.NewCells();
+        nome.Port.Cells wpindex = nome.Port.NewCells();
+        nome.Port.Cells win = nome.Port.NewCells();
+        nome.Port.Cells wspans = nome.Port.NewCells();
+        nome.Port.Cells whole = nome.Port.NewCells();
+        nome.Port.Cells zout = nome.Port.NewCells();
+        nome.Port.Cells ztmp = nome.Port.NewCells();
+        nome.Port.Cells zst = nome.Port.NewCells();
+        nome.Port.Cells zhead = nome.Port.NewCells();
+        nome.Port.Cells zprev = nome.Port.NewCells();
+        nome.Port.Cells zbest = nome.Port.NewCells();
+        nome.Port.Cells ztoks = nome.Port.NewCells();
+        int i = 0;
+        EgRun(shift, 48, 12);
+        EgRun(ops, 65, 600);
+        EgRun(ops2, 97, 500);
+        EgRun(ops3, 40, 7);
+        Emitloop.EpPageStream(shift, ops, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+        Emitloop.EpPageStream(shift, ops2, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+        Emitloop.EpPageStream(shift, ops3, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+        nome.Port.AssertEq(Emitloop.EpPageWindow(shift, ops, win, wspans), 1, "one page waits");
+        nome.Port.AssertEq(Emitloop.EpPageWindow(shift, ops2, win, wspans), 2, "two pages wait");
+        nome.Port.AssertEq(Emitloop.EpFlushWindow(win, wspans, wstreams, wpindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks), 2, "the flush deflates both");
+        nome.Port.AssertEq(Emitloop.EpPageWindow(shift, ops3, win, wspans), 1, "the window starts again");
+        Emitloop.EpFlushWindow(win, wspans, wstreams, wpindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+        nome.Port.AssertEq(nome.Port.CellsLen(win), 0, "and is empty after a flush");
+        nome.Port.AssertEq(nome.Port.CellsLen(wpindex), nome.Port.CellsLen(pindex), "an index entry pair a page");
+        while (i < nome.Port.CellsLen(pindex)) {
+            nome.Port.AssertEq(nome.Port.CellsAt(wpindex, i), nome.Port.CellsAt(pindex, i), "the index, entry for entry");
+            i += 1;
+        }
+        nome.Port.AssertEq(nome.Port.CellsLen(wstreams), nome.Port.CellsLen(streams), "the streams' length");
+        i = 0;
+        while (i < nome.Port.CellsLen(streams)) {
+            nome.Port.AssertEq(nome.Port.CellsAt(wstreams, i), nome.Port.CellsAt(streams, i), "the streams, byte for byte");
+            i += 1;
+        }
+        nome.Port.AssertThat(Emitloop.EpWindowPages() > 1, "a window holds more than one page");
+    }
 }

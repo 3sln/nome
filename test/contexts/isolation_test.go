@@ -12,6 +12,7 @@ import (
 	"nome/port"
 	"nome/settings"
 	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -346,5 +347,56 @@ func TestThreadCountNeverChangesBytes(t *testing.T) {
 	}
 	if parallelRuns.Load() == 0 {
 		t.Fatal("no render sent more than one unit to its executor; the document no longer reaches the task runner")
+	}
+}
+
+// PP1 (D1479): the page-deflate jobs give kin's own bytes. A 150-page
+// document (two full 64-page windows and a remainder) rendered with no
+// deflater registered -- kin deflates the window itself, page by page -- is
+// the reference; the registered jobs, serially, on the stock workers and on
+// a goroutine-a-unit pool, must print it exactly, and a window must reach the
+// executor as more than one unit.
+func TestPageDeflateJobsGiveKinsBytes(t *testing.T) {
+	src := `<!doctype html><html lang=en><title>Pages</title><style>@page{size:200px 120px;margin:10px}body{margin:0}section{break-before:page}</style>`
+	for i := 0; i < 150; i++ {
+		src += fmt.Sprintf("<section>page %d %s</section>", i, strings.Repeat("words ", i%9))
+	}
+	src += `</html>`
+	medium := nome.Medium{Inline: 12800, FirstRoom: 7680, NextRoom: 7680}
+	saved := port.Zlib
+	port.Zlib = nil
+	want := sha256.Sum256(nome.New(scopeConfig("1", "off", "simplex", 20000)).Render(src, medium))
+	port.Zlib = saved
+	if saved == nil {
+		t.Fatal("the engine layer registered no deflater")
+	}
+	var units atomic.Int64
+	counting := func(e nome.Executor) nome.Executor {
+		return func(n int, job func(int)) {
+			if n > 1 {
+				units.Add(int64(n))
+			}
+			e(n, job)
+		}
+	}
+	goroutineEach := func(n int, job func(int)) {
+		var wg sync.WaitGroup
+		wg.Add(n)
+		for i := 0; i < n; i++ {
+			go func(i int) { defer wg.Done(); job(i) }(i)
+		}
+		wg.Wait()
+	}
+	for name, e := range map[string]nome.Executor{"serial": nil, "workers": counting(nome.Workers(8)), "goroutines": counting(goroutineEach)} {
+		cfg := scopeConfig("1", "off", "simplex", 20000)
+		if e != nil {
+			cfg.Executor(e)
+		}
+		if got := sha256.Sum256(nome.New(cfg).Render(src, medium)); got != want {
+			t.Errorf("%s: the page-deflate jobs changed the PDF", name)
+		}
+	}
+	if units.Load() < 64 {
+		t.Fatalf("only %d units reached a parallel executor; a full window is 64", units.Load())
 	}
 }

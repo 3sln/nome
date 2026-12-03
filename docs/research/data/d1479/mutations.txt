@@ -1,0 +1,3 @@
+P1 go: the jobs' streams appended in reverse [kin/scripts/go-context TestPageDeflate]: RED (rc 1) --- FAIL: TestPageDeflateJobsGiveKinsBytes (1.18s) | FAIL | FAIL	nome/nome	1.737s
+P2 kin: the flush never advances the index offset [bb unit]: RED (rc 1) FAIL go | --- FAIL: TestAWindowOfPagesIsThePagesDeflatedOneByOne (0.00s) | FAIL
+P3 rust: a job deflates the window's first page every time [bb driver]: RED (rc 1) FAIL --stage=render doc.html: the two differ | FAIL --stage=render woff1.html: the two differ | FAIL --stage=render invoice.html: the two differ

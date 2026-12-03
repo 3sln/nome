@@ -430,6 +430,48 @@ func ParallelFor(n int, job func(i int)) {
 	}
 }
 
+// Zlib is `nome.deflate`'s `dz-zlib`, which the port cannot import: the
+// engine layer sets it (PP1, D1479). Nil leaves `ZlibEach` answering 0, and
+// kin deflates the window itself.
+var Zlib func(src, out, tmp, st, head, prev, best, toks *Cells) int32
+
+// zlibScratch is one worker's deflate arenas, reused unit after unit (D1465
+// H8/H9): `dz-zlib` resets every one it writes, so a reused arena gives the
+// bytes a fresh one does.
+type zlibScratch struct{ src, out, tmp, st, head, prev, best, toks *Cells }
+
+var zlibScratchPool = sync.Pool{New: func() any {
+	return &zlibScratch{NewCells(), NewCells(), NewCells(), NewCells(), NewCells(), NewCells(), NewCells(), NewCells()}
+}}
+
+// @kin:link:form:zlib-each: {:template "port.ZlibEach({0}, {1}, {2}, {3})" :import "nome/port" :arity 4}
+//
+// ZlibEach is PP1's job form (D1479): the (start, length) spans of `raw`,
+// each deflated by `dz-zlib` as an independent unit through the running
+// executor (`ParallelFor`), appended to `streams` IN SPAN ORDER with each
+// stream's length pushed to `lens`. Answers 1, or 0 when no deflater is
+// registered and nothing was done.
+func ZlibEach(raw, spans, streams, lens *Cells) int32 {
+	if Zlib == nil {
+		return 0
+	}
+	n := len(spans.V) / 2
+	outs := make([][]int32, n)
+	ParallelFor(n, func(i int) {
+		s := zlibScratchPool.Get().(*zlibScratch)
+		defer zlibScratchPool.Put(s)
+		at, length := spans.V[2*i], spans.V[2*i+1]
+		s.src.V = append(s.src.V[:0], raw.V[at:at+length]...)
+		Zlib(s.src, s.out, s.tmp, s.st, s.head, s.prev, s.best, s.toks)
+		outs[i] = append([]int32(nil), s.out.V...)
+	})
+	for _, o := range outs {
+		streams.V = append(streams.V, o...)
+		lens.V = append(lens.V, int32(len(o)))
+	}
+	return 1
+}
+
 // TaskRun runs n independent units through `ParallelFor` and answers their
 // results IN SUBMISSION ORDER.
 //
