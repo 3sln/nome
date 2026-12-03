@@ -559,6 +559,36 @@ func FontEach(faces [][]byte, keeps, kspan, uni *Cells, flate int32, recs, rspan
 	return 1
 }
 
+// RowsJob is `nome.paintfill`'s `pf-rows-job`, set by the engine layer (PP3,
+// D1487). Nil leaves `RowsEach` answering 0, and kin runs the units itself.
+var RowsJob func(boxes, nodes *Cells, t []byte, rows, sizes, lens, dims *Cells, i int32, rec *Cells) int32
+
+// @kin:link:form:rows-each: {:template "port.RowsEach({0}, {1}, {2}, {3}, {4}, {5}, {6}, {7}, {8}, {9})" :import "nome/port" :arity 10}
+//
+// RowsEach is PP3's paint-row job form (D1487): `units` runs of boxes, each
+// one's background, border and radii rows made by `pf-rows-job` as an
+// independent unit through the running executor (`ParallelFor`), appended
+// to `recs` IN UNIT ORDER with each record's (start, length) pushed to
+// `rspans`. Every input is shared and only read; a unit's record is its own.
+// Answers 1, or 0 when no row job is registered.
+func RowsEach(boxes, nodes *Cells, t []byte, rows, sizes, lens, dims *Cells, units int32, recs, rspans *Cells) int32 {
+	if RowsJob == nil {
+		return 0
+	}
+	n := int(units)
+	outs := make([][]int32, n)
+	ParallelFor(n, func(i int) {
+		rec := NewCells()
+		RowsJob(boxes, nodes, t, rows, sizes, lens, dims, int32(i), rec)
+		outs[i] = rec.V
+	})
+	for _, o := range outs {
+		rspans.V = append(rspans.V, int32(len(recs.V)), int32(len(o)))
+		recs.V = append(recs.V, o...)
+	}
+	return 1
+}
+
 // TaskRun runs n independent units through `ParallelFor` and answers their
 // results IN SUBMISSION ORDER.
 //

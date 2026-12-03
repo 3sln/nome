@@ -128,7 +128,11 @@ public final class Emitloop {
         // THE ORDER ARENA IS NOT THE BOX ARENA: `pa-order` reads six
         // cells a box and writes two a step.
         Paint.paOrder(order, steps);
-        Paintfill.pfBackgrounds(boxes, nodes, t, rows, lens, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), colours);
+        // PP3 (D1487): the background, border and radii rows at once, a
+        // fixed run of boxes an independent job (`pf-box-rows`). The border
+        // and radii rows are made here, before the groups below, which read
+        // neither.
+        Paintfill.pfBoxRows(boxes, nodes, t, rows, sizes, lens, root, vw, vh, colours, borders, radii);
         int nb = Paint.paCount(order);
         int blendActive = Usedtext.utAnyBlend(t, rows);
         int filterActive = Filtervalue.fvEnabled(rows);
@@ -160,9 +164,7 @@ public final class Emitloop {
             }
             g += 1;
         }
-        Paintfill.pfBorders(boxes, nodes, t, rows, lens, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), borders);
         Paintfill.pfSetRules(boxes, kids, borders);
-        Paintfill.pfRadii(boxes, nodes, t, rows, sizes, lens, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), root, vw, vh, radii);
         if (Shadowvalue.svEnabled(rows) == 1) {
             nome.Port.Cells hidden = nome.Port.newCells();
             int hb = 0;

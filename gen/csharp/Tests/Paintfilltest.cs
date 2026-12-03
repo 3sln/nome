@@ -562,4 +562,72 @@ public static class Paintfilltest {
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 3), 0, "picture 0");
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 5), 3, "then picture 3");
     }
+    internal static int PftSame(nome.Port.Cells a, nome.Port.Cells b) {
+        // 1 when `a` and `b` hold the same cells.
+        if (nome.Port.CellsLen(a) != nome.Port.CellsLen(b)) {
+            return 0;
+        }
+        int i = 0;
+        while (i < nome.Port.CellsLen(a)) {
+            if (nome.Port.CellsAt(a, i) != nome.Port.CellsAt(b, i)) {
+                return 0;
+            }
+            i += 1;
+        }
+        return 1;
+    }
+    [Xunit.Fact]
+    public static void TestBoxRowsByRangeAreTheWholePass() {
+        // PP3 (D1487): the background, border and radii rows of box ranges,
+        // appended in box order, are each builder's whole pass cell for cell
+        // (three ranges over the fixture's four boxes, each with its own
+        // memos), and `pf-box-rows`, the jobs and their join, gives all three
+        // arenas at once, the canvas propagation included.
+        byte[] txt = nome.Port.TextBlob("hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px -12 +799999999999auto");
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        nome.Port.Cells rows = nome.Port.NewCells();
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells lens = nome.Port.NewCells();
+        nome.Port.Cells sizes = nome.Port.NewCells();
+        nome.Port.Cells toks = nome.Port.NewCells();
+        nome.Port.Cells prog = nome.Port.NewCells();
+        nome.Port.Cells ops = nome.Port.NewCells();
+        nome.Port.Cells stack = nome.Port.NewCells();
+        nome.Port.Cells ctx = nome.Port.NewCells();
+        nome.Port.Cells col = nome.Port.NewCells();
+        nome.Port.Cells item = nome.Port.NewCells();
+        nome.Port.Cells rout = nome.Port.NewCells();
+        nome.Port.Cells bg = nome.Port.NewCells();
+        nome.Port.Cells bd = nome.Port.NewCells();
+        nome.Port.Cells ra = nome.Port.NewCells();
+        nome.Port.Cells bg2 = nome.Port.NewCells();
+        nome.Port.Cells bd2 = nome.Port.NewCells();
+        nome.Port.Cells ra2 = nome.Port.NewCells();
+        nome.Port.Cells bg3 = nome.Port.NewCells();
+        nome.Port.Cells bd3 = nome.Port.NewCells();
+        nome.Port.Cells ra3 = nome.Port.NewCells();
+        Fixture(nodes, rows, boxes);
+        Paintfill.PfBackgrounds(boxes, nodes, txt, rows, lens, toks, prog, ops, stack, ctx, col, item, bg);
+        Paintfill.PfBorders(boxes, nodes, txt, rows, lens, toks, prog, ops, stack, ctx, col, bd);
+        Paintfill.PfRadii(boxes, nodes, txt, rows, sizes, lens, toks, prog, ops, stack, ctx, rout, 1024, 51200, 38400, ra);
+        nome.Port.AssertEq(Paintfill.PfBackgroundsRange(boxes, nodes, txt, rows, lens, 0, 1, toks, prog, ops, stack, ctx, col, item, bg2), 1, "one box");
+        nome.Port.AssertEq(Paintfill.PfBackgroundsRange(boxes, nodes, txt, rows, lens, 1, 3, toks, prog, ops, stack, ctx, col, item, bg2), 2, "two boxes");
+        Paintfill.PfBackgroundsRange(boxes, nodes, txt, rows, lens, 3, 4, toks, prog, ops, stack, ctx, col, item, bg2);
+        Paintfill.PfBordersRange(boxes, nodes, txt, rows, lens, 0, 1, toks, prog, ops, stack, ctx, col, bd2);
+        Paintfill.PfBordersRange(boxes, nodes, txt, rows, lens, 1, 3, toks, prog, ops, stack, ctx, col, bd2);
+        Paintfill.PfBordersRange(boxes, nodes, txt, rows, lens, 3, 4, toks, prog, ops, stack, ctx, col, bd2);
+        Paintfill.PfRadiiRange(boxes, nodes, txt, rows, sizes, lens, 0, 1, toks, prog, ops, stack, ctx, rout, 1024, 51200, 38400, ra2);
+        Paintfill.PfRadiiRange(boxes, nodes, txt, rows, sizes, lens, 1, 3, toks, prog, ops, stack, ctx, rout, 1024, 51200, 38400, ra2);
+        Paintfill.PfRadiiRange(boxes, nodes, txt, rows, sizes, lens, 3, 4, toks, prog, ops, stack, ctx, rout, 1024, 51200, 38400, ra2);
+        nome.Port.AssertEq(nome.Port.CellsLen(bg), 32, "four background rows");
+        nome.Port.AssertEq(PftSame(bg, bg2), 1, "the background ranges are the whole pass");
+        nome.Port.AssertEq(nome.Port.CellsLen(bd), 80, "four border rows");
+        nome.Port.AssertEq(PftSame(bd, bd2), 1, "the border ranges are the whole pass");
+        nome.Port.AssertEq(nome.Port.CellsLen(ra), 64, "four radii rows");
+        nome.Port.AssertEq(PftSame(ra, ra2), 1, "the radii ranges are the whole pass");
+        nome.Port.AssertEq(Paintfill.PfBoxRows(boxes, nodes, txt, rows, sizes, lens, 1024, 51200, 38400, bg3, bd3, ra3), 4, "four boxes");
+        nome.Port.AssertEq(PftSame(bg, bg3), 1, "the jobs' backgrounds");
+        nome.Port.AssertEq(PftSame(bd, bd3), 1, "the jobs' borders");
+        nome.Port.AssertEq(PftSame(ra, ra3), 1, "the jobs' radii");
+    }
 }

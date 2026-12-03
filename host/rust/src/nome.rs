@@ -42,6 +42,8 @@ fn install_hyphenation_hooks() {
     port::set_tape(crate::nome::emitloop::ep_tagged_page_tape);
     // PP3 (D1481): the font-preparation jobs' unit.
     port::set_font_job(crate::nome::emitloop::ep_font_job);
+    // PP3 (D1487): the paint-row jobs' unit.
+    port::set_rows_job(crate::nome::paintfill::pf_rows_job);
     #[cfg(not(feature = "slim"))]
     let bundled: Option<fn() -> Vec<u8>> = Some(bundled_hyphenation_blob);
     #[cfg(feature = "slim")]

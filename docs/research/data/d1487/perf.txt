@@ -1,0 +1,190 @@
+# D1487 perf (Rust, bench/path10x/threads.rs over kin/scripts/driver build trees)
+# 'base' = D1481's tree, 'after' = D1487's; both at 1/2/4/8 threads, 6 interleaved rounds, load 10-20 on 10 cores
+book48 hashes agree
+book192 hashes agree
+realistic48 hashes agree
+book192      after  t1 n6 emit-wall 1.650 [1.506]  emit-cpu 1.534 [1.494]  total-wall 6.691 [5.963]  total-cpu 6.118 [5.905]
+book192      after  t2 n6 emit-wall 1.208 [1.101]  emit-cpu 1.607 [1.563]  total-wall 7.043 [5.633]  total-cpu 6.223 [6.030]
+book192      after  t4 n6 emit-wall 0.883 [0.765]  emit-cpu 1.649 [1.480]  total-wall 5.690 [5.149]  total-cpu 6.226 [5.836]
+book192      after  t8 n6 emit-wall 0.939 [0.734]  emit-cpu 1.735 [1.700]  total-wall 5.657 [5.240]  total-cpu 6.260 [6.151]
+book192      base   t1 n6 emit-wall 2.584 [1.520]  emit-cpu 1.626 [1.504]  total-wall 8.779 [6.419]  total-cpu 6.311 [6.136]
+book192      base   t2 n6 emit-wall 1.394 [1.124]  emit-cpu 1.674 [1.524]  total-wall 8.889 [5.494]  total-cpu 6.353 [5.870]
+book192      base   t4 n6 emit-wall 1.028 [0.976]  emit-cpu 1.679 [1.557]  total-wall 6.816 [5.407]  total-cpu 6.377 [5.929]
+book192      base   t8 n6 emit-wall 1.126 [0.918]  emit-cpu 1.745 [1.727]  total-wall 6.667 [5.407]  total-cpu 6.377 [6.145]
+book48       after  t1 n6 emit-wall 0.419 [0.371]  emit-cpu 0.393 [0.369]  total-wall 1.655 [1.486]  total-cpu 1.538 [1.464]
+book48       after  t2 n6 emit-wall 0.311 [0.276]  emit-cpu 0.417 [0.387]  total-wall 1.553 [1.375]  total-cpu 1.542 [1.484]
+book48       after  t4 n6 emit-wall 0.287 [0.223]  emit-cpu 0.433 [0.421]  total-wall 1.838 [1.316]  total-cpu 1.524 [1.511]
+book48       after  t8 n6 emit-wall 0.248 [0.204]  emit-cpu 0.451 [0.427]  total-wall 1.460 [1.320]  total-cpu 1.601 [1.548]
+book48       base   t1 n6 emit-wall 0.465 [0.379]  emit-cpu 0.406 [0.376]  total-wall 2.017 [1.501]  total-cpu 1.575 [1.475]
+book48       base   t2 n6 emit-wall 0.342 [0.278]  emit-cpu 0.411 [0.379]  total-wall 1.533 [1.394]  total-cpu 1.554 [1.479]
+book48       base   t4 n6 emit-wall 0.281 [0.238]  emit-cpu 0.442 [0.404]  total-wall 1.514 [1.374]  total-cpu 1.573 [1.502]
+book48       base   t8 n6 emit-wall 0.290 [0.255]  emit-cpu 0.439 [0.427]  total-wall 1.450 [1.369]  total-cpu 1.565 [1.505]
+realistic48  after  t1 n6 emit-wall 0.755 [0.627]  emit-cpu 0.463 [0.443]  total-wall 5.796 [3.873]  total-cpu 3.058 [3.014]
+realistic48  after  t2 n6 emit-wall 0.540 [0.325]  emit-cpu 0.476 [0.467]  total-wall 5.497 [4.458]  total-cpu 3.054 [3.029]
+realistic48  after  t4 n6 emit-wall 0.448 [0.244]  emit-cpu 0.483 [0.458]  total-wall 5.795 [3.270]  total-cpu 3.055 [3.037]
+realistic48  after  t8 n6 emit-wall 0.422 [0.377]  emit-cpu 0.492 [0.483]  total-wall 6.018 [3.920]  total-cpu 3.059 [2.958]
+realistic48  base   t1 n6 emit-wall 1.352 [0.574]  emit-cpu 0.474 [0.456]  total-wall 7.811 [4.813]  total-cpu 3.125 [2.985]
+realistic48  base   t2 n6 emit-wall 0.721 [0.357]  emit-cpu 0.490 [0.462]  total-wall 8.797 [3.176]  total-cpu 3.128 [2.978]
+realistic48  base   t4 n6 emit-wall 0.503 [0.283]  emit-cpu 0.497 [0.480]  total-wall 6.086 [3.206]  total-cpu 3.059 [2.941]
+realistic48  base   t8 n6 emit-wall 0.585 [0.328]  emit-cpu 0.509 [0.486]  total-wall 4.633 [3.197]  total-cpu 3.058 [2.928]
+
+# the paint-input builders, Rust thread CPU seconds (scratch timers around each call in ep_tagged_paint_inputs / ep_table_paint_inputs,
+# bench/path10x/stages.rs; book48 and realistic48 the last of 3 reps, book192 reps 0 and 1). ep_tagged_paint_inputs is inclusive.
+== book48
+PROF pf_paint_boxes 0.0130 | pa_order 0.0036 | pf_backgrounds 0.0133 | pf_borders 0.0214 | pf_set_rules 0.0003 | pf_radii 0.0118 | fv_build 0.0000 | hl_build 0.0000 | fp_build 0.0003 | fp_shells 0.0000 | pf_images 0.0006 | pf_lattices 0.0010 | pf_canvas_fixed 0.0000 | st_build 0.0000 | ep_ellipsis_steps 0.0001 | ep_outline_steps 0.0003 | db_index 0.0021 | ep_tagged_paint_inputs 0.0713 | tp_paint_inputs 0.0182 | db_resolved_edges 0.0001 | ov_build 0.0016 | hp_build 0.0000 | hm_build 0.0000 | hc_build 0.0000
+rep 2 pages 384 rounds 7 bytes 3355911 | engine 0.000 expand 0.058 resolve 0.012 project 1.060 emit 0.404 total 1.535 cpu-s  pages/cpu-s 250.2
+== realistic48
+PROF pf_paint_boxes 0.0142 | pa_order 0.0042 | pf_backgrounds 0.0163 | pf_borders 0.0250 | pf_set_rules 0.0004 | pf_radii 0.0181 | fv_build 0.0001 | hl_build 0.0001 | fp_build 0.0005 | fp_shells 0.0001 | pf_images 0.0008 | pf_lattices 0.0013 | pf_canvas_fixed 0.0001 | ep_ellipsis_steps 0.0001 | ep_outline_steps 0.0004 | db_index 0.0029 | st_build 0.0000 | ep_tagged_paint_inputs 0.0836 | tp_paint_inputs 0.0224 | db_resolved_edges 0.0001 | ov_build 0.0019 | hp_build 0.0000 | hm_build 0.0000 | hc_build 0.0000
+rep 2 pages 394 rounds 5 bytes 4240281 | engine 0.000 expand 0.080 resolve 0.014 project 2.374 emit 0.463 total 2.930 cpu-s  pages/cpu-s 134.5
+== book192
+PROF pf_paint_boxes 0.0559 | pa_order 0.0164 | pf_backgrounds 0.0578 | pf_borders 0.1034 | pf_set_rules 0.0016 | pf_radii 0.0543 | fv_build 0.0000 | hl_build 0.0000 | fp_build 0.0012 | fp_shells 0.0000 | pf_images 0.0033 | pf_lattices 0.0051 | pf_canvas_fixed 0.0000 | st_build 0.0000 | ep_ellipsis_steps 0.0002 | ep_outline_steps 0.0013 | db_index 0.0106 | ep_tagged_paint_inputs 0.3275 | tp_paint_inputs 0.0824 | db_resolved_edges 0.0005 | ov_build 0.0066 | hp_build 0.0000 | hm_build 0.0000 | hc_build 0.0000
+rep 0 pages 1536 rounds 8 bytes 13204158 | engine 0.000 expand 0.318 resolve 0.062 project 4.818 emit 1.685 total 6.883 cpu-s  pages/cpu-s 223.2
+PROF pf_paint_boxes 0.0483 | pa_order 0.0161 | pf_backgrounds 0.0542 | pf_borders 0.0865 | pf_set_rules 0.0033 | pf_radii 0.0499 | fv_build 0.0000 | hl_build 0.0000 | fp_build 0.0012 | fp_shells 0.0000 | pf_images 0.0045 | pf_lattices 0.0040 | pf_canvas_fixed 0.0000 | st_build 0.0000 | ep_ellipsis_steps 0.0002 | ep_outline_steps 0.0015 | db_index 0.0087 | ep_tagged_paint_inputs 0.2951 | tp_paint_inputs 0.0877 | db_resolved_edges 0.0004 | ov_build 0.0065 | hp_build 0.0000 | hm_build 0.0000 | hc_build 0.0000
+rep 1 pages 1536 rounds 8 bytes 13204158 | engine 0.000 expand 0.338 resolve 0.054 project 4.277 emit 1.524 total 6.193 cpu-s  pages/cpu-s 248.0
+
+# raw lines
+book48 base round 0 threads 1 pages 384 emit-wall 0.727 emit-cpu 0.425 total-wall 2.795 total-cpu 1.654 hash c6acff7b69bf630e
+book48 base round 0 threads 2 pages 384 emit-wall 0.643 emit-cpu 0.450 total-wall 2.802 total-cpu 1.679 hash c6acff7b69bf630e
+book48 base round 0 threads 4 pages 384 emit-wall 0.392 emit-cpu 0.446 total-wall 2.533 total-cpu 1.639 hash c6acff7b69bf630e
+book48 base round 0 threads 8 pages 384 emit-wall 0.326 emit-cpu 0.463 total-wall 2.100 total-cpu 1.660 hash c6acff7b69bf630e
+book48 after round 0 threads 1 pages 384 emit-wall 0.698 emit-cpu 0.405 total-wall 2.821 total-cpu 1.604 hash c6acff7b69bf630e
+book48 after round 0 threads 2 pages 384 emit-wall 0.623 emit-cpu 0.413 total-wall 2.573 total-cpu 1.546 hash c6acff7b69bf630e
+book48 after round 0 threads 4 pages 384 emit-wall 0.345 emit-cpu 0.421 total-wall 2.325 total-cpu 1.528 hash c6acff7b69bf630e
+book48 after round 0 threads 8 pages 384 emit-wall 0.250 emit-cpu 0.495 total-wall 1.486 total-cpu 1.628 hash c6acff7b69bf630e
+book48 base round 0 threads 1 pages 384 emit-wall 0.415 emit-cpu 0.408 total-wall 1.603 total-cpu 1.573 hash c6acff7b69bf630e
+book48 base round 0 threads 2 pages 384 emit-wall 0.278 emit-cpu 0.379 total-wall 1.394 total-cpu 1.479 hash c6acff7b69bf630e
+book48 base round 0 threads 4 pages 384 emit-wall 0.300 emit-cpu 0.437 total-wall 1.374 total-cpu 1.502 hash c6acff7b69bf630e
+book48 base round 0 threads 8 pages 384 emit-wall 0.306 emit-cpu 0.430 total-wall 1.436 total-cpu 1.505 hash c6acff7b69bf630e
+book48 after round 0 threads 1 pages 384 emit-wall 0.401 emit-cpu 0.389 total-wall 1.597 total-cpu 1.524 hash c6acff7b69bf630e
+book48 after round 0 threads 2 pages 384 emit-wall 0.276 emit-cpu 0.387 total-wall 1.480 total-cpu 1.511 hash c6acff7b69bf630e
+book48 after round 0 threads 4 pages 384 emit-wall 0.223 emit-cpu 0.439 total-wall 1.324 total-cpu 1.520 hash c6acff7b69bf630e
+book48 after round 0 threads 8 pages 384 emit-wall 0.204 emit-cpu 0.454 total-wall 1.320 total-cpu 1.565 hash c6acff7b69bf630e
+book48 base round 0 threads 1 pages 384 emit-wall 0.415 emit-cpu 0.396 total-wall 1.549 total-cpu 1.514 hash c6acff7b69bf630e
+book48 base round 0 threads 2 pages 384 emit-wall 0.294 emit-cpu 0.395 total-wall 1.431 total-cpu 1.527 hash c6acff7b69bf630e
+book48 base round 0 threads 4 pages 384 emit-wall 0.262 emit-cpu 0.455 total-wall 1.381 total-cpu 1.558 hash c6acff7b69bf630e
+book48 base round 0 threads 8 pages 384 emit-wall 0.255 emit-cpu 0.445 total-wall 1.369 total-cpu 1.550 hash c6acff7b69bf630e
+book48 after round 0 threads 1 pages 384 emit-wall 0.379 emit-cpu 0.370 total-wall 1.534 total-cpu 1.489 hash c6acff7b69bf630e
+book48 after round 0 threads 2 pages 384 emit-wall 0.303 emit-cpu 0.421 total-wall 1.433 total-cpu 1.537 hash c6acff7b69bf630e
+book48 after round 0 threads 4 pages 384 emit-wall 0.402 emit-cpu 0.483 total-wall 2.965 total-cpu 1.666 hash c6acff7b69bf630e
+book48 after round 0 threads 8 pages 384 emit-wall 0.504 emit-cpu 0.446 total-wall 2.908 total-cpu 1.606 hash c6acff7b69bf630e
+book48 base round 0 threads 1 pages 384 emit-wall 0.976 emit-cpu 0.419 total-wall 4.042 total-cpu 1.621 hash c6acff7b69bf630e
+book48 base round 0 threads 2 pages 384 emit-wall 0.494 emit-cpu 0.413 total-wall 2.671 total-cpu 1.588 hash c6acff7b69bf630e
+book48 base round 0 threads 4 pages 384 emit-wall 0.238 emit-cpu 0.404 total-wall 1.710 total-cpu 1.539 hash c6acff7b69bf630e
+book48 base round 0 threads 8 pages 384 emit-wall 0.353 emit-cpu 0.427 total-wall 2.522 total-cpu 1.566 hash c6acff7b69bf630e
+book48 after round 0 threads 1 pages 384 emit-wall 1.136 emit-cpu 0.397 total-wall 5.814 total-cpu 1.601 hash c6acff7b69bf630e
+book48 after round 0 threads 2 pages 384 emit-wall 1.167 emit-cpu 0.437 total-wall 4.880 total-cpu 1.615 hash c6acff7b69bf630e
+book48 after round 0 threads 4 pages 384 emit-wall 0.466 emit-cpu 0.437 total-wall 3.610 total-cpu 1.617 hash c6acff7b69bf630e
+book48 after round 0 threads 8 pages 384 emit-wall 0.212 emit-cpu 0.427 total-wall 1.757 total-cpu 1.622 hash c6acff7b69bf630e
+book48 base round 0 threads 1 pages 384 emit-wall 0.379 emit-cpu 0.376 total-wall 1.501 total-cpu 1.475 hash c6acff7b69bf630e
+book48 base round 0 threads 2 pages 384 emit-wall 0.336 emit-cpu 0.425 total-wall 1.547 total-cpu 1.572 hash c6acff7b69bf630e
+book48 base round 0 threads 4 pages 384 emit-wall 0.241 emit-cpu 0.407 total-wall 1.492 total-cpu 1.587 hash c6acff7b69bf630e
+book48 base round 0 threads 8 pages 384 emit-wall 0.274 emit-cpu 0.448 total-wall 1.465 total-cpu 1.579 hash c6acff7b69bf630e
+book48 after round 0 threads 1 pages 384 emit-wall 0.437 emit-cpu 0.396 total-wall 1.714 total-cpu 1.553 hash c6acff7b69bf630e
+book48 after round 0 threads 2 pages 384 emit-wall 0.320 emit-cpu 0.436 total-wall 1.626 total-cpu 1.581 hash c6acff7b69bf630e
+book48 after round 0 threads 4 pages 384 emit-wall 0.224 emit-cpu 0.421 total-wall 1.350 total-cpu 1.511 hash c6acff7b69bf630e
+book48 after round 0 threads 8 pages 384 emit-wall 0.252 emit-cpu 0.448 total-wall 1.433 total-cpu 1.548 hash c6acff7b69bf630e
+book48 base round 0 threads 1 pages 384 emit-wall 0.515 emit-cpu 0.405 total-wall 2.431 total-cpu 1.578 hash c6acff7b69bf630e
+book48 base round 0 threads 2 pages 384 emit-wall 0.348 emit-cpu 0.409 total-wall 1.519 total-cpu 1.535 hash c6acff7b69bf630e
+book48 base round 0 threads 4 pages 384 emit-wall 0.323 emit-cpu 0.470 total-wall 1.536 total-cpu 1.618 hash c6acff7b69bf630e
+book48 base round 0 threads 8 pages 384 emit-wall 0.255 emit-cpu 0.432 total-wall 1.434 total-cpu 1.564 hash c6acff7b69bf630e
+book48 after round 0 threads 1 pages 384 emit-wall 0.371 emit-cpu 0.369 total-wall 1.486 total-cpu 1.464 hash c6acff7b69bf630e
+book48 after round 0 threads 2 pages 384 emit-wall 0.277 emit-cpu 0.404 total-wall 1.375 total-cpu 1.484 hash c6acff7b69bf630e
+book48 after round 0 threads 4 pages 384 emit-wall 0.230 emit-cpu 0.430 total-wall 1.316 total-cpu 1.511 hash c6acff7b69bf630e
+book48 after round 0 threads 8 pages 384 emit-wall 0.247 emit-cpu 0.461 total-wall 1.422 total-cpu 1.596 hash c6acff7b69bf630e
+book192 base round 0 threads 1 pages 1536 emit-wall 4.443 emit-cpu 1.647 total-wall 10.625 total-cpu 6.345 hash 69fa5e9c920afec6
+book192 base round 0 threads 2 pages 1536 emit-wall 1.523 emit-cpu 1.697 total-wall 9.940 total-cpu 6.420 hash 69fa5e9c920afec6
+book192 base round 0 threads 4 pages 1536 emit-wall 1.155 emit-cpu 1.757 total-wall 5.843 total-cpu 6.272 hash 69fa5e9c920afec6
+book192 base round 0 threads 8 pages 1536 emit-wall 1.172 emit-cpu 1.752 total-wall 7.783 total-cpu 6.608 hash 69fa5e9c920afec6
+book192 after round 0 threads 1 pages 1536 emit-wall 1.929 emit-cpu 1.665 total-wall 7.520 total-cpu 6.477 hash 69fa5e9c920afec6
+book192 after round 0 threads 2 pages 1536 emit-wall 1.224 emit-cpu 1.656 total-wall 6.392 total-cpu 6.427 hash 69fa5e9c920afec6
+book192 after round 0 threads 4 pages 1536 emit-wall 0.907 emit-cpu 1.682 total-wall 6.005 total-cpu 6.354 hash 69fa5e9c920afec6
+book192 after round 0 threads 8 pages 1536 emit-wall 0.821 emit-cpu 1.743 total-wall 5.375 total-cpu 6.233 hash 69fa5e9c920afec6
+book192 base round 0 threads 1 pages 1536 emit-wall 1.684 emit-cpu 1.606 total-wall 6.419 total-cpu 6.136 hash 69fa5e9c920afec6
+book192 base round 0 threads 2 pages 1536 emit-wall 3.054 emit-cpu 1.830 total-wall 9.895 total-cpu 6.475 hash 69fa5e9c920afec6
+book192 base round 0 threads 4 pages 1536 emit-wall 0.976 emit-cpu 1.645 total-wall 9.084 total-cpu 6.414 hash 69fa5e9c920afec6
+book192 base round 0 threads 8 pages 1536 emit-wall 1.125 emit-cpu 1.738 total-wall 5.801 total-cpu 6.259 hash 69fa5e9c920afec6
+book192 after round 0 threads 1 pages 1536 emit-wall 4.674 emit-cpu 1.588 total-wall 9.783 total-cpu 6.148 hash 69fa5e9c920afec6
+book192 after round 0 threads 2 pages 1536 emit-wall 1.785 emit-cpu 1.779 total-wall 13.068 total-cpu 6.818 hash 69fa5e9c920afec6
+book192 after round 0 threads 4 pages 1536 emit-wall 0.965 emit-cpu 1.742 total-wall 6.337 total-cpu 6.519 hash 69fa5e9c920afec6
+book192 after round 0 threads 8 pages 1536 emit-wall 2.172 emit-cpu 1.799 total-wall 11.511 total-cpu 6.666 hash 69fa5e9c920afec6
+book192 base round 0 threads 1 pages 1536 emit-wall 1.674 emit-cpu 1.574 total-wall 7.524 total-cpu 6.278 hash 69fa5e9c920afec6
+book192 base round 0 threads 2 pages 1536 emit-wall 2.405 emit-cpu 1.709 total-wall 7.882 total-cpu 6.286 hash 69fa5e9c920afec6
+book192 base round 0 threads 4 pages 1536 emit-wall 0.992 emit-cpu 1.628 total-wall 6.624 total-cpu 6.370 hash 69fa5e9c920afec6
+book192 base round 0 threads 8 pages 1536 emit-wall 1.478 emit-cpu 1.776 total-wall 8.055 total-cpu 6.320 hash 69fa5e9c920afec6
+book192 after round 0 threads 1 pages 1536 emit-wall 1.506 emit-cpu 1.494 total-wall 6.129 total-cpu 5.955 hash 69fa5e9c920afec6
+book192 after round 0 threads 2 pages 1536 emit-wall 1.101 emit-cpu 1.563 total-wall 5.633 total-cpu 6.030 hash 69fa5e9c920afec6
+book192 after round 0 threads 4 pages 1536 emit-wall 0.843 emit-cpu 1.582 total-wall 5.292 total-cpu 5.968 hash 69fa5e9c920afec6
+book192 after round 0 threads 8 pages 1536 emit-wall 1.057 emit-cpu 1.726 total-wall 5.939 total-cpu 6.287 hash 69fa5e9c920afec6
+book192 base round 0 threads 1 pages 1536 emit-wall 3.562 emit-cpu 1.646 total-wall 14.836 total-cpu 6.389 hash 69fa5e9c920afec6
+book192 base round 0 threads 2 pages 1536 emit-wall 1.245 emit-cpu 1.585 total-wall 6.136 total-cpu 6.062 hash 69fa5e9c920afec6
+book192 base round 0 threads 4 pages 1536 emit-wall 1.065 emit-cpu 1.713 total-wall 7.930 total-cpu 6.524 hash 69fa5e9c920afec6
+book192 base round 0 threads 8 pages 1536 emit-wall 1.014 emit-cpu 1.738 total-wall 6.760 total-cpu 6.435 hash 69fa5e9c920afec6
+book192 after round 0 threads 1 pages 1536 emit-wall 1.643 emit-cpu 1.497 total-wall 6.596 total-cpu 6.088 hash 69fa5e9c920afec6
+book192 after round 0 threads 2 pages 1536 emit-wall 1.173 emit-cpu 1.597 total-wall 7.709 total-cpu 6.153 hash 69fa5e9c920afec6
+book192 after round 0 threads 4 pages 1536 emit-wall 0.765 emit-cpu 1.480 total-wall 5.149 total-cpu 5.836 hash 69fa5e9c920afec6
+book192 after round 0 threads 8 pages 1536 emit-wall 0.734 emit-cpu 1.700 total-wall 5.241 total-cpu 6.170 hash 69fa5e9c920afec6
+book192 base round 0 threads 1 pages 1536 emit-wall 1.520 emit-cpu 1.504 total-wall 8.229 total-cpu 6.592 hash 69fa5e9c920afec6
+book192 base round 0 threads 2 pages 1536 emit-wall 1.124 emit-cpu 1.524 total-wall 5.494 total-cpu 5.870 hash 69fa5e9c920afec6
+book192 base round 0 threads 4 pages 1536 emit-wall 0.985 emit-cpu 1.557 total-wall 5.407 total-cpu 5.929 hash 69fa5e9c920afec6
+book192 base round 0 threads 8 pages 1536 emit-wall 0.918 emit-cpu 1.727 total-wall 5.407 total-cpu 6.145 hash 69fa5e9c920afec6
+book192 after round 0 threads 1 pages 1536 emit-wall 1.513 emit-cpu 1.497 total-wall 5.963 total-cpu 5.905 hash 69fa5e9c920afec6
+book192 after round 0 threads 2 pages 1536 emit-wall 1.192 emit-cpu 1.606 total-wall 5.698 total-cpu 6.069 hash 69fa5e9c920afec6
+book192 after round 0 threads 4 pages 1536 emit-wall 0.859 emit-cpu 1.617 total-wall 5.375 total-cpu 6.099 hash 69fa5e9c920afec6
+book192 after round 0 threads 8 pages 1536 emit-wall 0.764 emit-cpu 1.720 total-wall 5.240 total-cpu 6.151 hash 69fa5e9c920afec6
+book192 base round 0 threads 1 pages 1536 emit-wall 3.485 emit-cpu 1.647 total-wall 9.330 total-cpu 6.210 hash 69fa5e9c920afec6
+book192 base round 0 threads 2 pages 1536 emit-wall 1.265 emit-cpu 1.651 total-wall 10.739 total-cpu 6.559 hash 69fa5e9c920afec6
+book192 base round 0 threads 4 pages 1536 emit-wall 1.085 emit-cpu 1.718 total-wall 7.009 total-cpu 6.384 hash 69fa5e9c920afec6
+book192 base round 0 threads 8 pages 1536 emit-wall 1.127 emit-cpu 1.803 total-wall 6.573 total-cpu 6.607 hash 69fa5e9c920afec6
+book192 after round 0 threads 1 pages 1536 emit-wall 1.657 emit-cpu 1.570 total-wall 6.787 total-cpu 6.227 hash 69fa5e9c920afec6
+book192 after round 0 threads 2 pages 1536 emit-wall 1.968 emit-cpu 1.607 total-wall 7.693 total-cpu 6.294 hash 69fa5e9c920afec6
+book192 after round 0 threads 4 pages 1536 emit-wall 1.006 emit-cpu 1.707 total-wall 8.879 total-cpu 6.416 hash 69fa5e9c920afec6
+book192 after round 0 threads 8 pages 1536 emit-wall 2.027 emit-cpu 1.805 total-wall 10.866 total-cpu 6.796 hash 69fa5e9c920afec6
+realistic48 base round 0 threads 1 pages 394 emit-wall 1.114 emit-cpu 0.468 total-wall 7.249 total-cpu 3.148 hash a62fbbe0a7544a71
+realistic48 base round 0 threads 2 pages 394 emit-wall 0.506 emit-cpu 0.462 total-wall 5.344 total-cpu 3.028 hash a62fbbe0a7544a71
+realistic48 base round 0 threads 4 pages 394 emit-wall 0.283 emit-cpu 0.480 total-wall 3.553 total-cpu 2.941 hash a62fbbe0a7544a71
+realistic48 base round 0 threads 8 pages 394 emit-wall 0.328 emit-cpu 0.506 total-wall 3.197 total-cpu 2.928 hash a62fbbe0a7544a71
+realistic48 after round 0 threads 1 pages 394 emit-wall 0.952 emit-cpu 0.443 total-wall 7.598 total-cpu 3.014 hash a62fbbe0a7544a71
+realistic48 after round 0 threads 2 pages 394 emit-wall 0.325 emit-cpu 0.467 total-wall 5.077 total-cpu 3.062 hash a62fbbe0a7544a71
+realistic48 after round 0 threads 4 pages 394 emit-wall 0.244 emit-cpu 0.458 total-wall 3.270 total-cpu 3.049 hash a62fbbe0a7544a71
+realistic48 after round 0 threads 8 pages 394 emit-wall 0.377 emit-cpu 0.487 total-wall 3.920 total-cpu 2.979 hash a62fbbe0a7544a71
+realistic48 base round 0 threads 1 pages 394 emit-wall 0.574 emit-cpu 0.470 total-wall 4.813 total-cpu 3.066 hash a62fbbe0a7544a71
+realistic48 base round 0 threads 2 pages 394 emit-wall 0.357 emit-cpu 0.471 total-wall 3.176 total-cpu 2.978 hash a62fbbe0a7544a71
+realistic48 base round 0 threads 4 pages 394 emit-wall 0.335 emit-cpu 0.483 total-wall 3.206 total-cpu 3.052 hash a62fbbe0a7544a71
+realistic48 base round 0 threads 8 pages 394 emit-wall 0.712 emit-cpu 0.525 total-wall 3.836 total-cpu 3.102 hash a62fbbe0a7544a71
+realistic48 after round 0 threads 1 pages 394 emit-wall 0.656 emit-cpu 0.471 total-wall 3.873 total-cpu 3.087 hash a62fbbe0a7544a71
+realistic48 after round 0 threads 2 pages 394 emit-wall 0.579 emit-cpu 0.477 total-wall 4.458 total-cpu 3.040 hash a62fbbe0a7544a71
+realistic48 after round 0 threads 4 pages 394 emit-wall 0.387 emit-cpu 0.495 total-wall 6.855 total-cpu 3.201 hash a62fbbe0a7544a71
+realistic48 after round 0 threads 8 pages 394 emit-wall 1.215 emit-cpu 0.492 total-wall 11.460 total-cpu 3.167 hash a62fbbe0a7544a71
+realistic48 base round 0 threads 1 pages 394 emit-wall 1.731 emit-cpu 0.478 total-wall 10.250 total-cpu 3.121 hash a62fbbe0a7544a71
+realistic48 base round 0 threads 2 pages 394 emit-wall 0.719 emit-cpu 0.496 total-wall 8.911 total-cpu 3.170 hash a62fbbe0a7544a71
+realistic48 base round 0 threads 4 pages 394 emit-wall 0.514 emit-cpu 0.506 total-wall 6.715 total-cpu 3.166 hash a62fbbe0a7544a71
+realistic48 base round 0 threads 8 pages 394 emit-wall 0.470 emit-cpu 0.506 total-wall 4.884 total-cpu 3.147 hash a62fbbe0a7544a71
+realistic48 after round 0 threads 1 pages 394 emit-wall 0.627 emit-cpu 0.467 total-wall 4.850 total-cpu 3.024 hash a62fbbe0a7544a71
+realistic48 after round 0 threads 2 pages 394 emit-wall 0.479 emit-cpu 0.480 total-wall 6.028 total-cpu 3.078 hash a62fbbe0a7544a71
+realistic48 after round 0 threads 4 pages 394 emit-wall 0.451 emit-cpu 0.490 total-wall 3.940 total-cpu 3.062 hash a62fbbe0a7544a71
+realistic48 after round 0 threads 8 pages 394 emit-wall 0.399 emit-cpu 0.527 total-wall 4.610 total-cpu 3.020 hash a62fbbe0a7544a71
+realistic48 base round 0 threads 1 pages 394 emit-wall 1.614 emit-cpu 0.498 total-wall 8.899 total-cpu 3.188 hash a62fbbe0a7544a71
+realistic48 base round 0 threads 2 pages 394 emit-wall 0.723 emit-cpu 0.495 total-wall 8.917 total-cpu 3.163 hash a62fbbe0a7544a71
+realistic48 base round 0 threads 4 pages 394 emit-wall 0.492 emit-cpu 0.527 total-wall 5.457 total-cpu 3.051 hash a62fbbe0a7544a71
+realistic48 base round 0 threads 8 pages 394 emit-wall 0.699 emit-cpu 0.486 total-wall 6.023 total-cpu 3.013 hash a62fbbe0a7544a71
+realistic48 after round 0 threads 1 pages 394 emit-wall 0.854 emit-cpu 0.462 total-wall 7.162 total-cpu 3.061 hash a62fbbe0a7544a71
+realistic48 after round 0 threads 2 pages 394 emit-wall 0.531 emit-cpu 0.482 total-wall 5.916 total-cpu 3.029 hash a62fbbe0a7544a71
+realistic48 after round 0 threads 4 pages 394 emit-wall 0.445 emit-cpu 0.501 total-wall 4.734 total-cpu 3.037 hash a62fbbe0a7544a71
+realistic48 after round 0 threads 8 pages 394 emit-wall 0.431 emit-cpu 0.492 total-wall 5.174 total-cpu 2.958 hash a62fbbe0a7544a71
+realistic48 base round 0 threads 1 pages 394 emit-wall 0.996 emit-cpu 0.456 total-wall 5.306 total-cpu 2.985 hash a62fbbe0a7544a71
+realistic48 base round 0 threads 2 pages 394 emit-wall 1.001 emit-cpu 0.486 total-wall 8.683 total-cpu 3.094 hash a62fbbe0a7544a71
+realistic48 base round 0 threads 4 pages 394 emit-wall 0.674 emit-cpu 0.491 total-wall 7.701 total-cpu 3.067 hash a62fbbe0a7544a71
+realistic48 base round 0 threads 8 pages 394 emit-wall 0.444 emit-cpu 0.537 total-wall 4.382 total-cpu 2.954 hash a62fbbe0a7544a71
+realistic48 after round 0 threads 1 pages 394 emit-wall 0.644 emit-cpu 0.464 total-wall 4.786 total-cpu 3.054 hash a62fbbe0a7544a71
+realistic48 after round 0 threads 2 pages 394 emit-wall 0.550 emit-cpu 0.470 total-wall 4.720 total-cpu 3.046 hash a62fbbe0a7544a71
+realistic48 after round 0 threads 4 pages 394 emit-wall 0.661 emit-cpu 0.477 total-wall 7.600 total-cpu 3.166 hash a62fbbe0a7544a71
+realistic48 after round 0 threads 8 pages 394 emit-wall 0.444 emit-cpu 0.512 total-wall 10.853 total-cpu 3.098 hash a62fbbe0a7544a71
+realistic48 base round 0 threads 1 pages 394 emit-wall 1.590 emit-cpu 0.484 total-wall 8.373 total-cpu 3.128 hash a62fbbe0a7544a71
+realistic48 base round 0 threads 2 pages 394 emit-wall 1.068 emit-cpu 0.502 total-wall 9.255 total-cpu 3.201 hash a62fbbe0a7544a71
+realistic48 base round 0 threads 4 pages 394 emit-wall 1.023 emit-cpu 0.504 total-wall 9.095 total-cpu 3.191 hash a62fbbe0a7544a71
+realistic48 base round 0 threads 8 pages 394 emit-wall 0.886 emit-cpu 0.512 total-wall 8.190 total-cpu 3.148 hash a62fbbe0a7544a71
+realistic48 after round 0 threads 1 pages 394 emit-wall 1.329 emit-cpu 0.456 total-wall 6.743 total-cpu 3.115 hash a62fbbe0a7544a71
+realistic48 after round 0 threads 2 pages 394 emit-wall 1.223 emit-cpu 0.475 total-wall 11.513 total-cpu 3.063 hash a62fbbe0a7544a71
+realistic48 after round 0 threads 4 pages 394 emit-wall 0.550 emit-cpu 0.469 total-wall 8.907 total-cpu 3.038 hash a62fbbe0a7544a71
+realistic48 after round 0 threads 8 pages 394 emit-wall 0.413 emit-cpu 0.483 total-wall 6.861 total-cpu 3.158 hash a62fbbe0a7544a71
+DONE

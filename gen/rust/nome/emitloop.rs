@@ -166,7 +166,11 @@ pub fn ep_tagged_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::
     // THE ORDER ARENA IS NOT THE BOX ARENA: `pa-order` reads six
     // cells a box and writes two a step.
     pa_order(order, steps);
-    pf_backgrounds(boxes, nodes, t, rows, lens, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), colours);
+    // PP3 (D1487): the background, border and radii rows at once, a
+    // fixed run of boxes an independent job (`pf-box-rows`). The border
+    // and radii rows are made here, before the groups below, which read
+    // neither.
+    pf_box_rows(boxes, nodes, t, rows, sizes, lens, root, vw, vh, colours, borders, radii);
     let nb: i32 = pa_count(order);
     let blend_active: i32 = ut_any_blend(t, rows);
     let filter_active: i32 = fv_enabled(rows);
@@ -198,9 +202,7 @@ pub fn ep_tagged_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::
         }
         g += 1;
     }
-    pf_borders(boxes, nodes, t, rows, lens, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), borders);
     pf_set_rules(boxes, kids, borders);
-    pf_radii(boxes, nodes, t, rows, sizes, lens, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), root, vw, vh, radii);
     if sv_enabled(rows) == 1 {
         let hidden: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let mut hb: i32 = 0;

@@ -949,6 +949,45 @@ pub fn font_each(faces: &[&[u8]], keeps: &Cells, kspan: &Cells, uni: &Cells, fla
     1
 }
 
+/// `nome.paintfill`'s `pf-rows-job` (PP3, D1487), registered by the engine
+/// layer. Unset, `rows_each` answers 0 and kin runs the units itself.
+pub type RowsJobFn = fn(&mut Cells, &mut Cells, &[u8], &mut Cells, &mut Cells, &mut Cells, &mut Cells, i32, &mut Cells) -> i32;
+static ROWS_JOB: std::sync::OnceLock<RowsJobFn> = std::sync::OnceLock::new();
+
+pub fn set_rows_job(f: RowsJobFn) {
+    let _ = ROWS_JOB.set(f);
+}
+
+// @kin:link:form:rows-each: {:template "crate::port::rows_each({0}, {1}, {2}, {3}, {4}, {5}, {6}, {7}, {8}, {9})" :arity 10}
+//
+// PP3's paint-row job form (D1487): `units` runs of boxes, each one's
+// background, border and radii rows made by `pf-rows-job` as an independent
+// unit through the running executor (`par_for`), appended to `recs` IN UNIT
+// ORDER with each record's (start, length) pushed to `rspans`. The inputs are
+// shared and only read (`shared_view`, D1480); a unit's record is its own.
+// Answers 1, or 0 when no row job is registered.
+#[allow(clippy::too_many_arguments)]
+pub fn rows_each(boxes: &Cells, nodes: &Cells, t: &[u8], rows: &Cells, sizes: &Cells, lens: &Cells, dims: &Cells,
+                 units: i32, recs: &mut Cells, rspans: &mut Cells) -> i32 {
+    let Some(job) = ROWS_JOB.get().copied() else { return 0 };
+    let n = units.max(0) as usize;
+    let outs: Vec<std::sync::Mutex<Vec<i32>>> = (0..n).map(|_| std::sync::Mutex::new(Vec::new())).collect();
+    par_for(n, &|i| {
+        let (mut bo, mut no, mut ro) = (shared_view(boxes), shared_view(nodes), shared_view(rows));
+        let (mut si, mut le, mut di) = (shared_view(sizes), shared_view(lens), shared_view(dims));
+        let mut rec = Cells::new();
+        job(&mut bo, &mut no, t, &mut ro, &mut si, &mut le, &mut di, i as i32, &mut rec);
+        *outs[i].lock().unwrap_or_else(|p| p.into_inner()) = std::mem::take(&mut rec.v);
+    });
+    for o in outs {
+        let o = o.into_inner().unwrap_or_else(|p| p.into_inner());
+        rspans.v.push(recs.v.len() as i32);
+        rspans.v.push(o.len() as i32);
+        recs.v.extend_from_slice(&o);
+    }
+    1
+}
+
 /// Runs `n` independent units through `par_for` and answers their results IN
 /// SUBMISSION ORDER.
 ///

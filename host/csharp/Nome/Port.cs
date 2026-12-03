@@ -400,6 +400,39 @@ public static class Port {
         return 1;
     }
 
+    /// `nome.paintfill`'s `pf-rows-job` (PP3, D1487), registered by the engine layer.
+    public delegate int RowsJobFn(Cells boxes, Cells nodes, byte[] t, Cells rows, Cells sizes, Cells lens, Cells dims, int i, Cells rec);
+
+    /// The registered row job; null leaves RowsEach answering 0.
+    public static volatile RowsJobFn RowsJob;
+
+    // @kin:link:form:rows-each: {:template "nome.Port.RowsEach({0}, {1}, {2}, {3}, {4}, {5}, {6}, {7}, {8}, {9})" :arity 10}
+    /// PP3's paint-row job form (D1487): `units` runs of boxes, each one's
+    /// background, border and radii rows made by `pf-rows-job` as an
+    /// independent unit through the running executor (ParFor), appended to
+    /// `recs` IN UNIT ORDER with each record's (start, length) pushed to
+    /// `rspans`. The inputs are shared and only read. Answers 1, or 0 when no
+    /// row job is registered.
+    public static int RowsEach(Cells boxes, Cells nodes, byte[] t, Cells rows, Cells sizes, Cells lens, Cells dims,
+                               int units, Cells recs, Cells rspans) {
+        var j = RowsJob;
+        if (j == null) return 0;
+        int n = System.Math.Max(0, units);
+        var outs = new int[n][];
+        ParFor(n, i => {
+            var rec = new Cells();
+            j(boxes, nodes, t, rows, sizes, lens, dims, i, rec);
+            outs[i] = new int[rec.N];
+            System.Array.Copy(rec.V, outs[i], rec.N);
+        });
+        foreach (var o in outs) {
+            CellsPush(rspans, recs.N);
+            CellsPush(rspans, o.Length);
+            foreach (int b in o) CellsPush(recs, b);
+        }
+        return 1;
+    }
+
     /// `nome.emitloop`'s `ep-font-job` (PP3, D1481), registered by the engine layer.
     public delegate int FontJobFn(byte[][] faces, Cells keeps, Cells kspan, Cells uni, int flate, int f, Cells rec);
 

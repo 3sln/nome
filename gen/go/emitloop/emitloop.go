@@ -179,7 +179,11 @@ func EpTaggedPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells,
 	// THE ORDER ARENA IS NOT THE BOX ARENA: `pa-order` reads six
 	// cells a box and writes two a step.
 	paint.PaOrder(order, steps)
-	paintfill.PfBackgrounds(boxes, nodes, t, rows, lens, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), colours)
+	// PP3 (D1487): the background, border and radii rows at once, a
+	// fixed run of boxes an independent job (`pf-box-rows`). The border
+	// and radii rows are made here, before the groups below, which read
+	// neither.
+	paintfill.PfBoxRows(boxes, nodes, t, rows, sizes, lens, root, vw, vh, colours, borders, radii)
 	var nb int32 = paint.PaCount(order)
 	var blendActive int32 = usedtext.UtAnyBlend(t, rows)
 	var filterActive int32 = filtervalue.FvEnabled(rows)
@@ -211,9 +215,7 @@ func EpTaggedPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells,
 		}
 		g += 1
 	}
-	paintfill.PfBorders(boxes, nodes, t, rows, lens, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), borders)
 	paintfill.PfSetRules(boxes, kids, borders)
-	paintfill.PfRadii(boxes, nodes, t, rows, sizes, lens, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), root, vw, vh, radii)
 	if shadowvalue.SvEnabled(rows) == 1 {
 		var hidden *port.Cells = port.NewCells()
 		var hb int32 = 0

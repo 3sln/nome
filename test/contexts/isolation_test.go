@@ -458,3 +458,51 @@ func TestFontJobsGiveKinsBytes(t *testing.T) {
 		t.Fatalf("only %d face records were made by jobs; three renders of at least four faces want 12", jobs.Load())
 	}
 }
+
+// PP3 (D1487): the background, border and radii rows of every run of
+// `pf-row-boxes` boxes are made as an independent job (`pf-rows-job` through
+// `RowsEach`) and joined in box order; any executor gives the bytes kin's own
+// unit-by-unit loop gives, the body's background propagated to the canvas
+// after the join, and the race detector sees the jobs share only what they
+// read.
+func TestRowJobsGiveKinsBytes(t *testing.T) {
+	src := `<!doctype html><html lang=en><title>Rows</title><style>@page{size:600px 800px;margin:10px}body{margin:0;background:#fe9}` +
+		`span{border:1px solid #c00;background:#eef;border-radius:3px}span:nth-child(3n){border-style:dashed;border-radius:0 6px}</style><body><p>`
+	for i := 0; i < 1100; i++ {
+		src += fmt.Sprintf("<span>w%d</span> ", i)
+	}
+	src += `</p></body></html>`
+	medium := nome.Medium{Inline: 38400, FirstRoom: 49920, NextRoom: 49920}
+	saved := port.RowsJob
+	if saved == nil {
+		t.Fatal("the engine layer registered no row job")
+	}
+	port.RowsJob = nil
+	want := sha256.Sum256(mustNome(mustNome(nome.New(scopeConfig("1", "off", "simplex", 200000))).Render(src, medium)))
+	var jobs atomic.Int64
+	port.RowsJob = func(boxes, nodes *port.Cells, text []byte, rows, sizes, lens, dims *port.Cells, i int32, rec *port.Cells) int32 {
+		jobs.Add(1)
+		return saved(boxes, nodes, text, rows, sizes, lens, dims, i, rec)
+	}
+	defer func() { port.RowsJob = saved }()
+	goroutineEach := func(n int, job func(int)) {
+		var wg sync.WaitGroup
+		wg.Add(n)
+		for i := 0; i < n; i++ {
+			go func(i int) { defer wg.Done(); job(i) }(i)
+		}
+		wg.Wait()
+	}
+	for name, e := range map[string]nome.Executor{"serial": nil, "workers": nome.Workers(8), "goroutines": goroutineEach} {
+		cfg := scopeConfig("1", "off", "simplex", 200000)
+		if e != nil {
+			cfg.Executor(e)
+		}
+		if got := sha256.Sum256(mustNome(mustNome(nome.New(cfg)).Render(src, medium))); got != want {
+			t.Errorf("%s: the row jobs changed the PDF", name)
+		}
+	}
+	if jobs.Load() < 3*2 {
+		t.Fatalf("only %d row units ran; three renders of at least two units (over 2,048 boxes) want 6", jobs.Load())
+	}
+}

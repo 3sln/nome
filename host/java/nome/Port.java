@@ -431,6 +431,43 @@ public final class Port {
         return 1;
     }
 
+    /** `nome.paintfill`'s `pf-rows-job` (PP3, D1487), registered by the engine layer. */
+    @FunctionalInterface
+    public interface RowsJob {
+        int run(Cells boxes, Cells nodes, byte[] t, Cells rows, Cells sizes, Cells lens, Cells dims, int i, Cells rec);
+    }
+
+    /** The registered row job; null leaves rowsEach answering 0. */
+    public static volatile RowsJob rowsJob;
+
+    // @kin:link:form:rows-each: {:template "nome.Port.rowsEach({0}, {1}, {2}, {3}, {4}, {5}, {6}, {7}, {8}, {9})" :arity 10}
+    /**
+     * PP3's paint-row job form (D1487): `units` runs of boxes, each one's
+     * background, border and radii rows made by `pf-rows-job` as an
+     * independent unit through the running executor (parFor), appended to
+     * `recs` IN UNIT ORDER with each record's (start, length) pushed to
+     * `rspans`. The inputs are shared and only read. Answers 1, or 0 when no
+     * row job is registered.
+     */
+    public static int rowsEach(Cells boxes, Cells nodes, byte[] t, Cells rows, Cells sizes, Cells lens, Cells dims,
+                               int units, Cells recs, Cells rspans) {
+        RowsJob j = rowsJob;
+        if (j == null) return 0;
+        int n = Math.max(0, units);
+        int[][] outs = new int[n][];
+        parFor(n, i -> {
+            Cells rec = new Cells();
+            j.run(boxes, nodes, t, rows, sizes, lens, dims, i, rec);
+            outs[i] = java.util.Arrays.copyOf(rec.v, rec.n);
+        });
+        for (int[] o : outs) {
+            cellsPush(rspans, recs.n);
+            cellsPush(rspans, o.length);
+            for (int b : o) cellsPush(recs, b);
+        }
+        return 1;
+    }
+
     /** `nome.emitloop`'s `ep-font-job` (PP3, D1481), registered by the engine layer. */
     @FunctionalInterface
     public interface FontJob {

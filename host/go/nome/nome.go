@@ -46,6 +46,7 @@ import (
 	"nome/hyphenreg"
 	"nome/impose"
 	"nome/limits"
+	"nome/paintfill"
 	"nome/pdfjob"
 	"nome/port"
 	"nome/registry"
@@ -676,6 +677,8 @@ func init() {
 	port.Tape = emitloop.EpTaggedPageTape
 	// PP3 (D1481): the font-preparation jobs' unit.
 	port.FontJob = emitloop.EpFontJob
+	// PP3 (D1487): the paint-row jobs' unit.
+	port.RowsJob = paintfill.PfRowsJob
 	port.HyphenationMerge = func(first, then []byte) []byte {
 		out := port.NewBytes()
 		hyphenreg.HrMerge(first, then, out)

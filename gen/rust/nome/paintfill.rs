@@ -380,12 +380,25 @@ pub fn pf_backgrounds(boxes: &mut crate::port::Cells, nodes: &mut crate::port::C
     // WITH NO BACKGROUND IS `bg-none` AND NOT A TRANSPARENT ONE:
     // `transparent` is the initial value, so a hundred transparent
     // boxes would otherwise be a hundred commands. Answers how many
-    // boxes it wrote.
+    // boxes it wrote. The rows are `pf-backgrounds-range`'s over every
+    // box, then the canvas propagation, which reads the whole arena.
     crate::port::cells_drop(out, 0);
+    // The count bound first: Rust refuses `boxes` borrowed twice in one
+    // call (kin #2).
     let n: i32 = bx_count(boxes);
+    pf_backgrounds_range(boxes, nodes, t, rows, lens, 0, n, toks, prog, ops, stack, ctx, col, item, out);
+    pf_canvas_propagate(boxes, nodes, t, rows, out);
+    return n;
+}
+pub fn pf_backgrounds_range(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, b0: i32, b1: i32, mut toks: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, mut col: &mut crate::port::Cells, mut item: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // `pf-backgrounds`' rows of boxes `b0` to `b1`, APPENDED to `out`:
+    // a box's row reads only the box and its element, so a range is an
+    // independent unit (PP3, D1487). Its memos are its own; a hit and a
+    // miss give the same row. Answers how many boxes it wrote.
+    let n: i32 = b1;
     let memo: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let words: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let mut b: i32 = 0;
+    let mut b: i32 = b0;
     while b < n {
         let el: i32 = bx_at(boxes, b, bf_el());
         let mut space: i32 = bg_none();
@@ -427,8 +440,7 @@ pub fn pf_backgrounds(boxes: &mut crate::port::Cells, nodes: &mut crate::port::C
         }
         b += 1;
     }
-    pf_canvas_propagate(boxes, nodes, t, rows, out);
-    return n;
+    return b1 - b0;
 }
 pub fn pf_set_rules(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // A COLUMN SET'S RULE IS ITS CONTAINER'S (D1259): the column sets of
@@ -479,9 +491,15 @@ pub fn pf_borders(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells
     // many boxes it wrote.
     crate::port::cells_drop(out, 0);
     let n: i32 = bx_count(boxes);
+    return pf_borders_range(boxes, nodes, t, rows, lens, 0, n, toks, prog, ops, stack, ctx, col, out);
+}
+pub fn pf_borders_range(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, b0: i32, b1: i32, mut toks: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, mut col: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // `pf-borders`' rows of boxes `b0` to `b1`, APPENDED to `out` (PP3,
+    // D1487: a range is an independent unit, its memos its own).
+    let n: i32 = b1;
     let memo: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let words: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let mut b: i32 = 0;
+    let mut b: i32 = b0;
     while b < n {
         let el: i32 = bx_at(boxes, b, bf_el());
         let mut shown: i32 = 0;
@@ -520,7 +538,7 @@ pub fn pf_borders(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells
         }
         b += 1;
     }
-    return n;
+    return b1 - b0;
 }
 pub(crate) fn pf_radius_slot(corner: i32) -> i32 {
     // `border-radius`'s clockwise order: top-left, top-right,
@@ -545,8 +563,14 @@ pub fn pf_radii(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, 
     // wrote.
     crate::port::cells_drop(out, 0);
     let n: i32 = bx_count(boxes);
+    return pf_radii_range(boxes, nodes, t, rows, sizes, lens, 0, n, toks, prog, ops, stack, ctx, rout, root, vw, vh, out);
+}
+pub fn pf_radii_range(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, b0: i32, b1: i32, mut toks: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, mut rout: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // `pf-radii`' rows of boxes `b0` to `b1`, APPENDED to `out` (PP3,
+    // D1487: a range is an independent unit, its memo its own).
+    let n: i32 = b1;
     let words: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let mut b: i32 = 0;
+    let mut b: i32 = b0;
     while b < n {
         let mut el: i32 = bx_at(boxes, b, bf_el());
         let mut corner: i32 = 0;
@@ -565,6 +589,86 @@ pub fn pf_radii(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, 
         }
         b += 1;
     }
+    return b1 - b0;
+}
+pub fn pf_row_boxes() -> i32 {
+    return 2048;
+}
+pub fn pf_rows_job(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, dims: &mut crate::port::Cells, i: i32, mut rec: &mut crate::port::Cells) -> i32 {
+    // Unit `i`: boxes `i * pf-row-boxes` up to the next unit's first,
+    // their background, border and radii rows, as `[n rows...]` three
+    // times in `rec`. `dims` is the root font size and the viewport's
+    // width and height. Its scratch and memos are its own.
+    crate::port::cells_drop(rec, 0);
+    let b0: i32 = i * pf_row_boxes();
+    let mut b1: i32 = (i * pf_row_boxes()) + pf_row_boxes();
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let prog: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ops: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let stack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ctx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let col: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let item: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rout: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let part: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    if b1 > bx_count(boxes) {
+        b1 = bx_count(boxes);
+    }
+    pf_backgrounds_range(boxes, nodes, t, rows, lens, b0, b1, toks, prog, ops, stack, ctx, col, item, part);
+    crate::port::cells_push(rec, crate::port::cells_len(part));
+    crate::port::cells_append(rec, part, 0, crate::port::cells_len(part));
+    crate::port::cells_drop(part, 0);
+    pf_borders_range(boxes, nodes, t, rows, lens, b0, b1, toks, prog, ops, stack, ctx, col, part);
+    crate::port::cells_push(rec, crate::port::cells_len(part));
+    crate::port::cells_append(rec, part, 0, crate::port::cells_len(part));
+    crate::port::cells_drop(part, 0);
+    pf_radii_range(boxes, nodes, t, rows, sizes, lens, b0, b1, toks, prog, ops, stack, ctx, rout, crate::port::cells_at(dims, 0), crate::port::cells_at(dims, 1), crate::port::cells_at(dims, 2), part);
+    crate::port::cells_push(rec, crate::port::cells_len(part));
+    crate::port::cells_append(rec, part, 0, crate::port::cells_len(part));
+    return 0;
+}
+pub fn pf_box_rows(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, mut colours: &mut crate::port::Cells, mut borders: &mut crate::port::Cells, mut radii: &mut crate::port::Cells) -> i32 {
+    // `pf-backgrounds`, `pf-borders` and `pf-radii` at once, cell for
+    // cell, with every `pf-row-boxes` boxes AN INDEPENDENT JOB through
+    // the host's executor (`rows-each`, PP0); a host with none
+    // registered answers 0 and the units run here, one after another.
+    // Answers the box count.
+    let n: i32 = bx_count(boxes);
+    let units: i32 = (bx_count(boxes) + (pf_row_boxes() - 1)) / pf_row_boxes();
+    let dims: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let recs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rspans: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rec: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(dims, root);
+    crate::port::cells_push(dims, vw);
+    crate::port::cells_push(dims, vh);
+    crate::port::cells_drop(colours, 0);
+    crate::port::cells_drop(borders, 0);
+    crate::port::cells_drop(radii, 0);
+    if crate::port::rows_each(boxes, nodes, t, rows, sizes, lens, dims, units, recs, rspans) == 0 {
+        let mut u: i32 = 0;
+        while u < units {
+            pf_rows_job(boxes, nodes, t, rows, sizes, lens, dims, u, rec);
+            crate::port::cells_push(rspans, crate::port::cells_len(recs));
+            crate::port::cells_push(rspans, crate::port::cells_len(rec));
+            crate::port::cells_append(recs, rec, 0, crate::port::cells_len(rec));
+            u += 1;
+        }
+    }
+    let mut j: i32 = 0;
+    while j < units {
+        let at: i32 = crate::port::cells_at(rspans, 2 * j);
+        let nbg: i32 = crate::port::cells_at(recs, at);
+        let bd: i32 = (at + 1) + nbg;
+        let nbd: i32 = crate::port::cells_at(recs, bd);
+        let ra: i32 = (bd + 1) + nbd;
+        let nra: i32 = crate::port::cells_at(recs, ra);
+        crate::port::cells_append(colours, recs, at + 1, nbg);
+        crate::port::cells_append(borders, recs, bd + 1, nbd);
+        crate::port::cells_append(radii, recs, ra + 1, nra);
+        j += 1;
+    }
+    pf_canvas_propagate(boxes, nodes, t, rows, colours);
     return n;
 }
 pub fn pf_has_vector(imgs: &mut crate::port::Cells) -> i32 {

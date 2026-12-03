@@ -24,6 +24,8 @@ public final class Engine {
         nome.Port.tape = nome.Emitloop::epTaggedPageTape;
         // PP3 (D1481): the font-preparation jobs' unit.
         nome.Port.fontJob = nome.Emitloop::epFontJob;
+        // PP3 (D1487): the paint-row jobs' unit.
+        nome.Port.rowsJob = nome.Paintfill::pfRowsJob;
         // B15: the port merges an engine's registry with the bundled one.
         nome.Port.hyphenationMerge = (a, b) -> {
             nome.Port.Bytes out = nome.Port.newBytes();

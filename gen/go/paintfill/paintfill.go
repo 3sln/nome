@@ -402,12 +402,26 @@ func PfBackgrounds(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Ce
 	// WITH NO BACKGROUND IS `bg-none` AND NOT A TRANSPARENT ONE:
 	// `transparent` is the initial value, so a hundred transparent
 	// boxes would otherwise be a hundred commands. Answers how many
-	// boxes it wrote.
+	// boxes it wrote. The rows are `pf-backgrounds-range`'s over every
+	// box, then the canvas propagation, which reads the whole arena.
 	port.CellsDrop(out, 0)
+	// The count bound first: Rust refuses `boxes` borrowed twice in one
+	// call (kin #2).
 	var n int32 = boxtree.BxCount(boxes)
+	PfBackgroundsRange(boxes, nodes, t, rows, lens, 0, n, toks, prog, ops, stack, ctx, col, item, out)
+	PfCanvasPropagate(boxes, nodes, t, rows, out)
+	return n
+}
+
+func PfBackgroundsRange(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, b0 int32, b1 int32, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, col *port.Cells, item *port.Cells, out *port.Cells) int32 {
+	// `pf-backgrounds`' rows of boxes `b0` to `b1`, APPENDED to `out`:
+	// a box's row reads only the box and its element, so a range is an
+	// independent unit (PP3, D1487). Its memos are its own; a hit and a
+	// miss give the same row. Answers how many boxes it wrote.
+	var n int32 = b1
 	var memo *port.Cells = port.NewCells()
 	var words *port.Cells = port.NewCells()
-	var b int32 = 0
+	var b int32 = b0
 	for b < n {
 		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
 		var space int32 = dlbuild.BgNone()
@@ -449,8 +463,7 @@ func PfBackgrounds(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Ce
 		}
 		b += 1
 	}
-	PfCanvasPropagate(boxes, nodes, t, rows, out)
-	return n
+	return b1 - b0
 }
 
 func PfSetRules(boxes *port.Cells, kids *port.Cells, out *port.Cells) int32 {
@@ -504,9 +517,16 @@ func PfBorders(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells,
 	// many boxes it wrote.
 	port.CellsDrop(out, 0)
 	var n int32 = boxtree.BxCount(boxes)
+	return PfBordersRange(boxes, nodes, t, rows, lens, 0, n, toks, prog, ops, stack, ctx, col, out)
+}
+
+func PfBordersRange(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, b0 int32, b1 int32, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, col *port.Cells, out *port.Cells) int32 {
+	// `pf-borders`' rows of boxes `b0` to `b1`, APPENDED to `out` (PP3,
+	// D1487: a range is an independent unit, its memos its own).
+	var n int32 = b1
 	var memo *port.Cells = port.NewCells()
 	var words *port.Cells = port.NewCells()
-	var b int32 = 0
+	var b int32 = b0
 	for b < n {
 		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
 		var shown int32 = 0
@@ -545,7 +565,7 @@ func PfBorders(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells,
 		}
 		b += 1
 	}
-	return n
+	return b1 - b0
 }
 
 func pfRadiusSlot(corner int32) int32 {
@@ -572,8 +592,15 @@ func PfRadii(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, s
 	// wrote.
 	port.CellsDrop(out, 0)
 	var n int32 = boxtree.BxCount(boxes)
+	return PfRadiiRange(boxes, nodes, t, rows, sizes, lens, 0, n, toks, prog, ops, stack, ctx, rout, root, vw, vh, out)
+}
+
+func PfRadiiRange(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, b0 int32, b1 int32, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, rout *port.Cells, root int32, vw int32, vh int32, out *port.Cells) int32 {
+	// `pf-radii`' rows of boxes `b0` to `b1`, APPENDED to `out` (PP3,
+	// D1487: a range is an independent unit, its memo its own).
+	var n int32 = b1
 	var words *port.Cells = port.NewCells()
-	var b int32 = 0
+	var b int32 = b0
 	for b < n {
 		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
 		var corner int32 = 0
@@ -592,6 +619,90 @@ func PfRadii(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, s
 		}
 		b += 1
 	}
+	return b1 - b0
+}
+
+func PfRowBoxes() int32 {
+	return 2048
+}
+
+func PfRowsJob(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, dims *port.Cells, i int32, rec *port.Cells) int32 {
+	dimsV := dims.V
+	// Unit `i`: boxes `i * pf-row-boxes` up to the next unit's first,
+	// their background, border and radii rows, as `[n rows...]` three
+	// times in `rec`. `dims` is the root font size and the viewport's
+	// width and height. Its scratch and memos are its own.
+	port.CellsDrop(rec, 0)
+	var b0 int32 = i * PfRowBoxes()
+	var b1 int32 = (i * PfRowBoxes()) + PfRowBoxes()
+	var toks *port.Cells = port.NewCells()
+	var prog *port.Cells = port.NewCells()
+	var ops *port.Cells = port.NewCells()
+	var stack *port.Cells = port.NewCells()
+	var ctx *port.Cells = port.NewCells()
+	var col *port.Cells = port.NewCells()
+	var item *port.Cells = port.NewCells()
+	var rout *port.Cells = port.NewCells()
+	var part *port.Cells = port.NewCells()
+	if b1 > boxtree.BxCount(boxes) {
+		b1 = boxtree.BxCount(boxes)
+	}
+	PfBackgroundsRange(boxes, nodes, t, rows, lens, b0, b1, toks, prog, ops, stack, ctx, col, item, part)
+	port.CellsPush(rec, port.CellsLen(part))
+	port.CellsAppend(rec, part, 0, port.CellsLen(part))
+	port.CellsDrop(part, 0)
+	PfBordersRange(boxes, nodes, t, rows, lens, b0, b1, toks, prog, ops, stack, ctx, col, part)
+	port.CellsPush(rec, port.CellsLen(part))
+	port.CellsAppend(rec, part, 0, port.CellsLen(part))
+	port.CellsDrop(part, 0)
+	PfRadiiRange(boxes, nodes, t, rows, sizes, lens, b0, b1, toks, prog, ops, stack, ctx, rout, dimsV[0], dimsV[1], dimsV[2], part)
+	port.CellsPush(rec, port.CellsLen(part))
+	port.CellsAppend(rec, part, 0, port.CellsLen(part))
+	return 0
+}
+
+func PfBoxRows(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, root int32, vw int32, vh int32, colours *port.Cells, borders *port.Cells, radii *port.Cells) int32 {
+	// `pf-backgrounds`, `pf-borders` and `pf-radii` at once, cell for
+	// cell, with every `pf-row-boxes` boxes AN INDEPENDENT JOB through
+	// the host's executor (`rows-each`, PP0); a host with none
+	// registered answers 0 and the units run here, one after another.
+	// Answers the box count.
+	var n int32 = boxtree.BxCount(boxes)
+	var units int32 = (boxtree.BxCount(boxes) + (PfRowBoxes() - 1)) / PfRowBoxes()
+	var dims *port.Cells = port.NewCells()
+	var recs *port.Cells = port.NewCells()
+	var rspans *port.Cells = port.NewCells()
+	var rec *port.Cells = port.NewCells()
+	port.CellsPush(dims, root)
+	port.CellsPush(dims, vw)
+	port.CellsPush(dims, vh)
+	port.CellsDrop(colours, 0)
+	port.CellsDrop(borders, 0)
+	port.CellsDrop(radii, 0)
+	if port.RowsEach(boxes, nodes, t, rows, sizes, lens, dims, units, recs, rspans) == 0 {
+		var u int32 = 0
+		for u < units {
+			PfRowsJob(boxes, nodes, t, rows, sizes, lens, dims, u, rec)
+			port.CellsPush(rspans, port.CellsLen(recs))
+			port.CellsPush(rspans, port.CellsLen(rec))
+			port.CellsAppend(recs, rec, 0, port.CellsLen(rec))
+			u += 1
+		}
+	}
+	var j int32 = 0
+	for j < units {
+		var at int32 = port.CellsAt(rspans, 2*j)
+		var nbg int32 = port.CellsAt(recs, at)
+		var bd int32 = (at + 1) + nbg
+		var nbd int32 = port.CellsAt(recs, bd)
+		var ra int32 = (bd + 1) + nbd
+		var nra int32 = port.CellsAt(recs, ra)
+		port.CellsAppend(colours, recs, at+1, nbg)
+		port.CellsAppend(borders, recs, bd+1, nbd)
+		port.CellsAppend(radii, recs, ra+1, nra)
+		j += 1
+	}
+	PfCanvasPropagate(boxes, nodes, t, rows, colours)
 	return n
 }
 

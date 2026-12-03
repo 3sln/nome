@@ -570,3 +570,71 @@ fn test_bg_pictures() {
     crate::port::assert_eq(crate::port::cells_at(out, 3), 0, "picture 0");
     crate::port::assert_eq(crate::port::cells_at(out, 5), 3, "then picture 3");
 }
+pub(crate) fn pft_same(a: &mut crate::port::Cells, b: &mut crate::port::Cells) -> i32 {
+    // 1 when `a` and `b` hold the same cells.
+    if crate::port::cells_len(a) != crate::port::cells_len(b) {
+        return 0;
+    }
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(a) {
+        if crate::port::cells_at(a, i) != crate::port::cells_at(b, i) {
+            return 0;
+        }
+        i += 1;
+    }
+    return 1;
+}
+#[test]
+fn test_box_rows_by_range_are_the_whole_pass() {
+    // PP3 (D1487): the background, border and radii rows of box ranges,
+    // appended in box order, are each builder's whole pass cell for cell
+    // (three ranges over the fixture's four boxes, each with its own
+    // memos), and `pf-box-rows`, the jobs and their join, gives all three
+    // arenas at once, the canvas propagation included.
+    let txt: &[u8] = &crate::port::text_blob("hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px -12 +799999999999auto")[..];
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lens: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sizes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let prog: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ops: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let stack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ctx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let col: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let item: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rout: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let bg: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let bd: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ra: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let bg2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let bd2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ra2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let bg3: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let bd3: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ra3: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    fixture(nodes, rows, boxes);
+    pf_backgrounds(boxes, nodes, txt, rows, lens, toks, prog, ops, stack, ctx, col, item, bg);
+    pf_borders(boxes, nodes, txt, rows, lens, toks, prog, ops, stack, ctx, col, bd);
+    pf_radii(boxes, nodes, txt, rows, sizes, lens, toks, prog, ops, stack, ctx, rout, 1024, 51200, 38400, ra);
+    crate::port::assert_eq(pf_backgrounds_range(boxes, nodes, txt, rows, lens, 0, 1, toks, prog, ops, stack, ctx, col, item, bg2), 1, "one box");
+    crate::port::assert_eq(pf_backgrounds_range(boxes, nodes, txt, rows, lens, 1, 3, toks, prog, ops, stack, ctx, col, item, bg2), 2, "two boxes");
+    pf_backgrounds_range(boxes, nodes, txt, rows, lens, 3, 4, toks, prog, ops, stack, ctx, col, item, bg2);
+    pf_borders_range(boxes, nodes, txt, rows, lens, 0, 1, toks, prog, ops, stack, ctx, col, bd2);
+    pf_borders_range(boxes, nodes, txt, rows, lens, 1, 3, toks, prog, ops, stack, ctx, col, bd2);
+    pf_borders_range(boxes, nodes, txt, rows, lens, 3, 4, toks, prog, ops, stack, ctx, col, bd2);
+    pf_radii_range(boxes, nodes, txt, rows, sizes, lens, 0, 1, toks, prog, ops, stack, ctx, rout, 1024, 51200, 38400, ra2);
+    pf_radii_range(boxes, nodes, txt, rows, sizes, lens, 1, 3, toks, prog, ops, stack, ctx, rout, 1024, 51200, 38400, ra2);
+    pf_radii_range(boxes, nodes, txt, rows, sizes, lens, 3, 4, toks, prog, ops, stack, ctx, rout, 1024, 51200, 38400, ra2);
+    crate::port::assert_eq(crate::port::cells_len(bg), 32, "four background rows");
+    crate::port::assert_eq(pft_same(bg, bg2), 1, "the background ranges are the whole pass");
+    crate::port::assert_eq(crate::port::cells_len(bd), 80, "four border rows");
+    crate::port::assert_eq(pft_same(bd, bd2), 1, "the border ranges are the whole pass");
+    crate::port::assert_eq(crate::port::cells_len(ra), 64, "four radii rows");
+    crate::port::assert_eq(pft_same(ra, ra2), 1, "the radii ranges are the whole pass");
+    crate::port::assert_eq(pf_box_rows(boxes, nodes, txt, rows, sizes, lens, 1024, 51200, 38400, bg3, bd3, ra3), 4, "four boxes");
+    crate::port::assert_eq(pft_same(bg, bg3), 1, "the jobs' backgrounds");
+    crate::port::assert_eq(pft_same(bd, bd3), 1, "the jobs' borders");
+    crate::port::assert_eq(pft_same(ra, ra3), 1, "the jobs' radii");
+}

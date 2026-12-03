@@ -1,0 +1,7 @@
+D1487 mutants (each applied to the tree, the gate run, the source restored byte for byte; gen re-emitted after the kin mutant)
+1. kin/paintfill.kin pf-box-rows: (cells-append radii recs (+ ra 1) nra) -> (cells-append radii recs ra nra), the join reading the radii one cell early
+   kin/scripts/unit go: RED -- TestBoxRowsByRangeAreTheWholePass FAIL (nome/paintfilltest)
+2. host/go/port/port.go RowsEach: records appended in reverse unit order
+   bb go-context: RED -- TestRowJobsGiveKinsBytes FAIL
+3. host/rust/src/port.rs rows_each: every unit runs pf_rows_job for unit 0
+   remote run 47132566282: driver FAIL; inventory VERDICT FAIL, the hosts disagree on 50 inputs (every book 3-192, css-backgrounds-3, css2-tables, ...)

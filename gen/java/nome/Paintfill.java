@@ -355,12 +355,25 @@ public final class Paintfill {
         // WITH NO BACKGROUND IS `bg-none` AND NOT A TRANSPARENT ONE:
         // `transparent` is the initial value, so a hundred transparent
         // boxes would otherwise be a hundred commands. Answers how many
-        // boxes it wrote.
+        // boxes it wrote. The rows are `pf-backgrounds-range`'s over every
+        // box, then the canvas propagation, which reads the whole arena.
         nome.Port.cellsDrop(out, 0);
+        // The count bound first: Rust refuses `boxes` borrowed twice in one
+        // call (kin #2).
         int n = Boxtree.bxCount(boxes);
+        pfBackgroundsRange(boxes, nodes, t, rows, lens, 0, n, toks, prog, ops, stack, ctx, col, item, out);
+        pfCanvasPropagate(boxes, nodes, t, rows, out);
+        return n;
+    }
+    public static int pfBackgroundsRange(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, int b0, int b1, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, nome.Port.Cells col, nome.Port.Cells item, nome.Port.Cells out) {
+        // `pf-backgrounds`' rows of boxes `b0` to `b1`, APPENDED to `out`:
+        // a box's row reads only the box and its element, so a range is an
+        // independent unit (PP3, D1487). Its memos are its own; a hit and a
+        // miss give the same row. Answers how many boxes it wrote.
+        int n = b1;
         nome.Port.Cells memo = nome.Port.newCells();
         nome.Port.Cells words = nome.Port.newCells();
-        int b = 0;
+        int b = b0;
         while (b < n) {
             int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
             int space = Dlbuild.bgNone();
@@ -402,8 +415,7 @@ public final class Paintfill {
             }
             b += 1;
         }
-        pfCanvasPropagate(boxes, nodes, t, rows, out);
-        return n;
+        return b1 - b0;
     }
     public static int pfSetRules(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells out) {
         // A COLUMN SET'S RULE IS ITS CONTAINER'S (D1259): the column sets of
@@ -454,9 +466,15 @@ public final class Paintfill {
         // many boxes it wrote.
         nome.Port.cellsDrop(out, 0);
         int n = Boxtree.bxCount(boxes);
+        return pfBordersRange(boxes, nodes, t, rows, lens, 0, n, toks, prog, ops, stack, ctx, col, out);
+    }
+    public static int pfBordersRange(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, int b0, int b1, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, nome.Port.Cells col, nome.Port.Cells out) {
+        // `pf-borders`' rows of boxes `b0` to `b1`, APPENDED to `out` (PP3,
+        // D1487: a range is an independent unit, its memos its own).
+        int n = b1;
         nome.Port.Cells memo = nome.Port.newCells();
         nome.Port.Cells words = nome.Port.newCells();
-        int b = 0;
+        int b = b0;
         while (b < n) {
             int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
             int shown = 0;
@@ -495,7 +513,7 @@ public final class Paintfill {
             }
             b += 1;
         }
-        return n;
+        return b1 - b0;
     }
     public static int pfRadiusSlot(int corner) {
         // `border-radius`'s clockwise order: top-left, top-right,
@@ -520,8 +538,14 @@ public final class Paintfill {
         // wrote.
         nome.Port.cellsDrop(out, 0);
         int n = Boxtree.bxCount(boxes);
+        return pfRadiiRange(boxes, nodes, t, rows, sizes, lens, 0, n, toks, prog, ops, stack, ctx, rout, root, vw, vh, out);
+    }
+    public static int pfRadiiRange(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, int b0, int b1, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, nome.Port.Cells rout, int root, int vw, int vh, nome.Port.Cells out) {
+        // `pf-radii`' rows of boxes `b0` to `b1`, APPENDED to `out` (PP3,
+        // D1487: a range is an independent unit, its memo its own).
+        int n = b1;
         nome.Port.Cells words = nome.Port.newCells();
-        int b = 0;
+        int b = b0;
         while (b < n) {
             int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
             int corner = 0;
@@ -540,6 +564,86 @@ public final class Paintfill {
             }
             b += 1;
         }
+        return b1 - b0;
+    }
+    public static int pfRowBoxes() {
+        return 2048;
+    }
+    public static int pfRowsJob(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells dims, int i, nome.Port.Cells rec) {
+        // Unit `i`: boxes `i * pf-row-boxes` up to the next unit's first,
+        // their background, border and radii rows, as `[n rows...]` three
+        // times in `rec`. `dims` is the root font size and the viewport's
+        // width and height. Its scratch and memos are its own.
+        nome.Port.cellsDrop(rec, 0);
+        int b0 = i * pfRowBoxes();
+        int b1 = (i * pfRowBoxes()) + pfRowBoxes();
+        nome.Port.Cells toks = nome.Port.newCells();
+        nome.Port.Cells prog = nome.Port.newCells();
+        nome.Port.Cells ops = nome.Port.newCells();
+        nome.Port.Cells stack = nome.Port.newCells();
+        nome.Port.Cells ctx = nome.Port.newCells();
+        nome.Port.Cells col = nome.Port.newCells();
+        nome.Port.Cells item = nome.Port.newCells();
+        nome.Port.Cells rout = nome.Port.newCells();
+        nome.Port.Cells part = nome.Port.newCells();
+        if (b1 > Boxtree.bxCount(boxes)) {
+            b1 = Boxtree.bxCount(boxes);
+        }
+        pfBackgroundsRange(boxes, nodes, t, rows, lens, b0, b1, toks, prog, ops, stack, ctx, col, item, part);
+        nome.Port.cellsPush(rec, nome.Port.cellsLen(part));
+        nome.Port.cellsAppend(rec, part, 0, nome.Port.cellsLen(part));
+        nome.Port.cellsDrop(part, 0);
+        pfBordersRange(boxes, nodes, t, rows, lens, b0, b1, toks, prog, ops, stack, ctx, col, part);
+        nome.Port.cellsPush(rec, nome.Port.cellsLen(part));
+        nome.Port.cellsAppend(rec, part, 0, nome.Port.cellsLen(part));
+        nome.Port.cellsDrop(part, 0);
+        pfRadiiRange(boxes, nodes, t, rows, sizes, lens, b0, b1, toks, prog, ops, stack, ctx, rout, nome.Port.cellsAt(dims, 0), nome.Port.cellsAt(dims, 1), nome.Port.cellsAt(dims, 2), part);
+        nome.Port.cellsPush(rec, nome.Port.cellsLen(part));
+        nome.Port.cellsAppend(rec, part, 0, nome.Port.cellsLen(part));
+        return 0;
+    }
+    public static int pfBoxRows(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, int root, int vw, int vh, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii) {
+        // `pf-backgrounds`, `pf-borders` and `pf-radii` at once, cell for
+        // cell, with every `pf-row-boxes` boxes AN INDEPENDENT JOB through
+        // the host's executor (`rows-each`, PP0); a host with none
+        // registered answers 0 and the units run here, one after another.
+        // Answers the box count.
+        int n = Boxtree.bxCount(boxes);
+        int units = (Boxtree.bxCount(boxes) + (pfRowBoxes() - 1)) / pfRowBoxes();
+        nome.Port.Cells dims = nome.Port.newCells();
+        nome.Port.Cells recs = nome.Port.newCells();
+        nome.Port.Cells rspans = nome.Port.newCells();
+        nome.Port.Cells rec = nome.Port.newCells();
+        nome.Port.cellsPush(dims, root);
+        nome.Port.cellsPush(dims, vw);
+        nome.Port.cellsPush(dims, vh);
+        nome.Port.cellsDrop(colours, 0);
+        nome.Port.cellsDrop(borders, 0);
+        nome.Port.cellsDrop(radii, 0);
+        if (nome.Port.rowsEach(boxes, nodes, t, rows, sizes, lens, dims, units, recs, rspans) == 0) {
+            int u = 0;
+            while (u < units) {
+                pfRowsJob(boxes, nodes, t, rows, sizes, lens, dims, u, rec);
+                nome.Port.cellsPush(rspans, nome.Port.cellsLen(recs));
+                nome.Port.cellsPush(rspans, nome.Port.cellsLen(rec));
+                nome.Port.cellsAppend(recs, rec, 0, nome.Port.cellsLen(rec));
+                u += 1;
+            }
+        }
+        int j = 0;
+        while (j < units) {
+            int at = nome.Port.cellsAt(rspans, 2 * j);
+            int nbg = nome.Port.cellsAt(recs, at);
+            int bd = (at + 1) + nbg;
+            int nbd = nome.Port.cellsAt(recs, bd);
+            int ra = (bd + 1) + nbd;
+            int nra = nome.Port.cellsAt(recs, ra);
+            nome.Port.cellsAppend(colours, recs, at + 1, nbg);
+            nome.Port.cellsAppend(borders, recs, bd + 1, nbd);
+            nome.Port.cellsAppend(radii, recs, ra + 1, nra);
+            j += 1;
+        }
+        pfCanvasPropagate(boxes, nodes, t, rows, colours);
         return n;
     }
     public static int pfHasVector(nome.Port.Cells imgs) {

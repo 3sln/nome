@@ -5405,8 +5405,11 @@ an independent job before the file is written (PP3, D1481, `font-each`): its
 checks, kept-glyph flags, subset and zlib streams go into one record, and its
 five objects are written afterwards in face order, so every object number is
 the serial loop's; a refusal the checks find is recorded and raised by the write,
-in face order. B21's later jobs (PP3's paint inputs, PP4-PP6) join one slice at
-a time.
+in face order. Before any page, the paint inputs' background, border and radii
+rows -- fixed-stride, one a box, each reading only its own box -- are made a
+fixed run of boxes at a time, each run an independent job (PP3, D1487,
+`rows-each`), joined in box order; the body's background moves to the canvas
+after the join. B21's later jobs (PP4-PP6) join one slice at a time.
 
 ---
 

@@ -62,7 +62,7 @@ const nome = await load("nome.wasm", { threads: 8 }); // accepted; serial today
 
 The module is `wasm32-unknown-unknown`, which has no threads, so `threads` is accepted and every unit runs on the calling thread; a threaded module (docs/research/parallel-pages.md §3.3) will honour it.
 
-The default is serial and is the byte reference; **any thread count gives the same bytes**. nome wraps each unit: it runs under the engine's settings on whatever thread runs it, its failure is caught, the lowest-index one is re-raised after the join, and an executor that skips, repeats or abandons a unit is refused with `executor-contract`. Today the units are a resolve's image decodes and, 64 pages at a time, the pages' display lists and their deflated streams (PP1, PP2), and each embedded face's subset and streams (PP3); B21's later jobs join as they land ([threads](../settings.md#threads-the-executor)).
+The default is serial and is the byte reference; **any thread count gives the same bytes**. nome wraps each unit: it runs under the engine's settings on whatever thread runs it, its failure is caught, the lowest-index one is re-raised after the join, and an executor that skips, repeats or abandons a unit is refused with `executor-contract`. Today the units are a resolve's image decodes and, 64 pages at a time, the pages' display lists and their deflated streams (PP1, PP2), each embedded face's subset and streams, and the paint inputs' box rows, 2,048 boxes at a time (PP3); B21's later jobs join as they land ([threads](../settings.md#threads-the-executor)).
 
 ## Pack requests
 

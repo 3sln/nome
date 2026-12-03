@@ -586,3 +586,74 @@ func TestBgPictures(t *testing.T) {
 	port.AssertEq(t, port.CellsAt(out, 3), 0, "picture 0")
 	port.AssertEq(t, port.CellsAt(out, 5), 3, "then picture 3")
 }
+
+func pftSame(a *port.Cells, b *port.Cells) int32 {
+	aV := a.V
+	bV := b.V
+	// 1 when `a` and `b` hold the same cells.
+	if int32(len(aV)) != int32(len(bV)) {
+		return 0
+	}
+	var i int32 = 0
+	for i < int32(len(aV)) {
+		if aV[i] != bV[i] {
+			return 0
+		}
+		i += 1
+	}
+	return 1
+}
+
+func TestBoxRowsByRangeAreTheWholePass(t *testing.T) {
+	// PP3 (D1487): the background, border and radii rows of box ranges,
+	// appended in box order, are each builder's whole pass cell for cell
+	// (three ranges over the fixture's four boxes, each with its own
+	// memos), and `pf-box-rows`, the jobs and their join, gives all three
+	// arenas at once, the canvas propagation included.
+	var txt []byte = port.TextBlob("hiddenCOLLAPSEsolid#336699thick#00ff00currentcolorredpadding-boxtransparent10px -12 +799999999999auto")
+	var nodes *port.Cells = port.NewCells()
+	var rows *port.Cells = port.NewCells()
+	var boxes *port.Cells = port.NewCells()
+	var lens *port.Cells = port.NewCells()
+	var sizes *port.Cells = port.NewCells()
+	var toks *port.Cells = port.NewCells()
+	var prog *port.Cells = port.NewCells()
+	var ops *port.Cells = port.NewCells()
+	var stack *port.Cells = port.NewCells()
+	var ctx *port.Cells = port.NewCells()
+	var col *port.Cells = port.NewCells()
+	var item *port.Cells = port.NewCells()
+	var rout *port.Cells = port.NewCells()
+	var bg *port.Cells = port.NewCells()
+	var bd *port.Cells = port.NewCells()
+	var ra *port.Cells = port.NewCells()
+	var bg2 *port.Cells = port.NewCells()
+	var bd2 *port.Cells = port.NewCells()
+	var ra2 *port.Cells = port.NewCells()
+	var bg3 *port.Cells = port.NewCells()
+	var bd3 *port.Cells = port.NewCells()
+	var ra3 *port.Cells = port.NewCells()
+	fixture(nodes, rows, boxes)
+	paintfill.PfBackgrounds(boxes, nodes, txt, rows, lens, toks, prog, ops, stack, ctx, col, item, bg)
+	paintfill.PfBorders(boxes, nodes, txt, rows, lens, toks, prog, ops, stack, ctx, col, bd)
+	paintfill.PfRadii(boxes, nodes, txt, rows, sizes, lens, toks, prog, ops, stack, ctx, rout, 1024, 51200, 38400, ra)
+	port.AssertEq(t, paintfill.PfBackgroundsRange(boxes, nodes, txt, rows, lens, 0, 1, toks, prog, ops, stack, ctx, col, item, bg2), 1, "one box")
+	port.AssertEq(t, paintfill.PfBackgroundsRange(boxes, nodes, txt, rows, lens, 1, 3, toks, prog, ops, stack, ctx, col, item, bg2), 2, "two boxes")
+	paintfill.PfBackgroundsRange(boxes, nodes, txt, rows, lens, 3, 4, toks, prog, ops, stack, ctx, col, item, bg2)
+	paintfill.PfBordersRange(boxes, nodes, txt, rows, lens, 0, 1, toks, prog, ops, stack, ctx, col, bd2)
+	paintfill.PfBordersRange(boxes, nodes, txt, rows, lens, 1, 3, toks, prog, ops, stack, ctx, col, bd2)
+	paintfill.PfBordersRange(boxes, nodes, txt, rows, lens, 3, 4, toks, prog, ops, stack, ctx, col, bd2)
+	paintfill.PfRadiiRange(boxes, nodes, txt, rows, sizes, lens, 0, 1, toks, prog, ops, stack, ctx, rout, 1024, 51200, 38400, ra2)
+	paintfill.PfRadiiRange(boxes, nodes, txt, rows, sizes, lens, 1, 3, toks, prog, ops, stack, ctx, rout, 1024, 51200, 38400, ra2)
+	paintfill.PfRadiiRange(boxes, nodes, txt, rows, sizes, lens, 3, 4, toks, prog, ops, stack, ctx, rout, 1024, 51200, 38400, ra2)
+	port.AssertEq(t, port.CellsLen(bg), 32, "four background rows")
+	port.AssertEq(t, pftSame(bg, bg2), 1, "the background ranges are the whole pass")
+	port.AssertEq(t, port.CellsLen(bd), 80, "four border rows")
+	port.AssertEq(t, pftSame(bd, bd2), 1, "the border ranges are the whole pass")
+	port.AssertEq(t, port.CellsLen(ra), 64, "four radii rows")
+	port.AssertEq(t, pftSame(ra, ra2), 1, "the radii ranges are the whole pass")
+	port.AssertEq(t, paintfill.PfBoxRows(boxes, nodes, txt, rows, sizes, lens, 1024, 51200, 38400, bg3, bd3, ra3), 4, "four boxes")
+	port.AssertEq(t, pftSame(bg, bg3), 1, "the jobs' backgrounds")
+	port.AssertEq(t, pftSame(bd, bd3), 1, "the jobs' borders")
+	port.AssertEq(t, pftSame(ra, ra3), 1, "the jobs' radii")
+}

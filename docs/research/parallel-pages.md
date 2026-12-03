@@ -530,3 +530,65 @@ the document body. The bundled faces subset quickly. So the slice is in
 the wall-clock spread, and it lands because the split is the shape a
 CJK-heavy document needs (a face of 10,000 kept glyphs subsets for tens of
 milliseconds) and because it costs nothing at one thread.
+
+## 10. PP3: the paint inputs by box range (D1487)
+
+*Landed after D1481. Raw numbers: [data/d1487/](data/d1487/).*
+
+**Measured first.** Rust thread-CPU timers around each builder in
+`ep-table-paint-inputs` (scratch instrumentation of the generated code,
+nothing landed; one repetition after two warm ones, the render's total from
+`bench/path10x/stages.rs`):
+
+| Builder | book48 | book192 | realistic48 |
+|---|---:|---:|---:|
+| `pf-paint-boxes` + `pa-order` (tree order) | 0.017 | 0.064 | 0.018 |
+| `pf-backgrounds` | 0.013 | 0.054 | 0.016 |
+| `pf-borders` | 0.021 | 0.087 | 0.025 |
+| `pf-radii` | 0.012 | 0.050 | 0.018 |
+| the rest of `ep-tagged-paint-inputs` (groups, images, lattices, `db-index`) | 0.008 | 0.040 | 0.006 |
+| `tp-paint-inputs` (tables) | 0.018 | 0.088 | 0.022 |
+| `ov-build`, `hp`/`hm`/`hc-build` | 0.002 | 0.007 | 0.002 |
+| **all paint inputs** | **0.091 (5.9%)** | **0.389 (6.3%)** | **0.108 (3.7%)** |
+| render | 1.54 | 6.19 | 2.93 |
+
+CPU seconds. Together they are over 5% of a stock book, so the slice was
+built. Half of it is three builders that need no rebase at all:
+`pf-backgrounds`, `pf-borders` and `pf-radii` write FIXED-STRIDE rows, one a
+box (8, 20 and 16 cells), and a box's row reads only the box, its element
+and the read-only tables. No row names another by index. They are 3.0–3.1%
+of the stock books and 2.0% of realistic48. The cross-referencing builders
+the D1480 report named (`tp-paint-inputs`, `ov-build`, `hp`/`hm`/`hc-build`)
+are 1.3–1.5% of the books and 0.8% of realistic48, and the tree-order pair
+(`pf-paint-boxes`, `pa-order`) about 1%. Per-range arenas and a rebase
+across them would buy at most about 2% at unlimited threads, so the rebase
+pass was not built. The measurement is the reason; it is recorded here so
+the question is not re-opened without a new profile.
+
+**The split.** Each of the three builders has a `-range` form that appends
+the rows of boxes `b0` to `b1` with its own memos (`pf-backgrounds-range`,
+`pf-borders-range`, `pf-radii-range`; the whole-pass names are wrappers over
+them). `pf-rows-job` is one unit: the three row sets of `pf-row-boxes`
+(2,048) boxes as one record. `pf-box-rows` runs the units through the
+`rows-each` port form (or kin's own loop when no host registered the job),
+joins the records in box order into the three arenas, and then propagates
+the body's background to the canvas, which reads two rows at once and so
+runs after the join. `ep-tagged-paint-inputs` calls it where it called
+`pf-backgrounds`; the border and radii rows move up past the opacity-group
+loop, which reads neither. The partition is the box count's, never the
+thread count's.
+
+**The law.** `test-box-rows-by-range-are-the-whole-pass`
+(`kin/paintfilltest.kin`): over the paint fixture's four boxes, three ranges
+appended give each builder's whole pass cell for cell, and `pf-box-rows`
+gives all three arenas.
+
+**What it is worth** (Rust, `bench/path10x/threads.rs`, D1481 and this both
+at 1/2/4/8 threads, six interleaved rounds, medians [min]): the emit stage's
+wall time at 8 threads goes from 0.290 [0.255] to 0.248 [0.204] s on book48
+and from 1.126 [0.918] to 0.939 [0.734] s on book192, and from 0.585 [0.328]
+to 0.422 [0.377] s on realistic48 (whose spread is larger than the gain).
+At one thread the emit CPU is unchanged (0.406 → 0.393 s book48, 1.626 →
+1.534 s book192). That is the 3% the three builders were, run on the
+workers; the whole render moves by about that much, inside the load's
+spread.

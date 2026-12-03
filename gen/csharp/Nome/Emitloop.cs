@@ -128,7 +128,11 @@ public static class Emitloop {
         // THE ORDER ARENA IS NOT THE BOX ARENA: `pa-order` reads six
         // cells a box and writes two a step.
         Paint.PaOrder(order, steps);
-        Paintfill.PfBackgrounds(boxes, nodes, t, rows, lens, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), colours);
+        // PP3 (D1487): the background, border and radii rows at once, a
+        // fixed run of boxes an independent job (`pf-box-rows`). The border
+        // and radii rows are made here, before the groups below, which read
+        // neither.
+        Paintfill.PfBoxRows(boxes, nodes, t, rows, sizes, lens, root, vw, vh, colours, borders, radii);
         int nb = Paint.PaCount(order);
         int blendActive = Usedtext.UtAnyBlend(t, rows);
         int filterActive = Filtervalue.FvEnabled(rows);
@@ -160,9 +164,7 @@ public static class Emitloop {
             }
             g += 1;
         }
-        Paintfill.PfBorders(boxes, nodes, t, rows, lens, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), borders);
         Paintfill.PfSetRules(boxes, kids, borders);
-        Paintfill.PfRadii(boxes, nodes, t, rows, sizes, lens, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), root, vw, vh, radii);
         if (Shadowvalue.SvEnabled(rows) == 1) {
             nome.Port.Cells hidden = nome.Port.NewCells();
             int hb = 0;
