@@ -17,6 +17,13 @@ registered gives -- and the same hook calls, statuses, events and notes (a
 note's free-text detail aside). A config in mode NEVER renders the bytes a
 config without packs does.
 
+D1473: a REQUIRED Packs (NOME_PACK_REQUIRED=1) fails the render, in every
+host, with `pack-required: NOTE | NOTE` when a request ends without its
+bytes, and renders as before when every request is answered; and a CJK
+character asks for the pack the fallback would draw it in, by its element's
+`lang` (zh-Hant and zh-HK: cjk-tc, ja: cjk-jp, ko: cjk-kr), Han no language
+places asking for nothing beside another CJK pack and for cjk-sc alone.
+
   kin/scripts/packs [DRIVERS_DIR]
 """
 from pathlib import Path
@@ -90,15 +97,17 @@ def driver(host):
     return drivers / ('render-java' if host == 'java' else 'driver-' + host)
 
 
-def render(host, env):
+def render(host, env, page=None, cat=True):
+    page = page or fixture
     log = work / f'log-{host}.txt'
     if log.exists(): log.unlink()
     full = {k: v for k, v in os.environ.items() if not k.startswith('NOME_PACK')}
-    full.update(env, NOME_PACK_LOG=str(log), NOME_PACK_CATALOGUE=str(catalogue))
-    r = subprocess.run([str(driver(host)), '--stage=render', '--base=https://packs.test/', f'--root={fixture.parent}', str(fixture)],
+    full.update(env, NOME_PACK_LOG=str(log))
+    if cat: full['NOME_PACK_CATALOGUE'] = str(catalogue)
+    r = subprocess.run([str(driver(host)), '--stage=render', '--base=https://packs.test/', f'--root={page.parent}', str(page)],
                        capture_output=True, env=full, timeout=900)
     if r.returncode:
-        return None, ['ERROR ' + r.stderr.decode(errors='replace')[-1500:]]
+        return None, ['ERROR ' + r.stderr.decode(errors='replace')[:8000]]
     n = list(map(int, r.stdout.split()))
     lines = log.read_text().splitlines() if log.exists() else []
     return bytes(n[1:]), [normal(l) for l in lines if l.strip()]
@@ -111,14 +120,17 @@ def normal(line):
     return f'note {m[1]}{m[2]}' if m else line.rstrip()
 
 
-def wasm_render(env):
+def wasm_render(env, page=None, cat=True):
+    page = page or fixture
     log = work / 'log-wasm.txt'
     if log.exists(): log.unlink()
-    full = dict(os.environ, **env, NOME_PACK_LOG=str(log), NOME_PACK_CATALOGUE=str(catalogue))
-    r = subprocess.run(['node', str(ROOT / 'test/wasm/packs-requests.mjs'), str(wasm_sdk), str(wasm_module), str(fixture)],
+    full = {k: v for k, v in os.environ.items() if not k.startswith('NOME_PACK')}
+    full.update(env, NOME_PACK_LOG=str(log))
+    if cat: full['NOME_PACK_CATALOGUE'] = str(catalogue)
+    r = subprocess.run(['node', str(ROOT / 'test/wasm/packs-requests.mjs'), str(wasm_sdk), str(wasm_module), str(page)],
                        capture_output=True, env=full, timeout=900)
     if r.returncode:
-        return None, ['ERROR ' + r.stderr.decode(errors='replace')[-1500:]]
+        return None, ['ERROR ' + r.stderr.decode(errors='replace')[:8000]]
     pdf = r.stdout
     lines = log.read_text().splitlines() if log.exists() else []
     return pdf, [normal(l) for l in lines if l.strip()]
@@ -267,9 +279,44 @@ try:
             check(hits == before, f'{name}: no host asked the server', str({k: hits[k] - before.get(k, 0) for k in hits}))
         if 'refuses' in name:
             check(not any('invalid' in k or 'ftp' in k for k in hits), f'{name}: only loopback was asked')
+    # D1473: REQUIRED. A request left without its bytes fails the render by
+    # name, with each failed request's note; one answered renders as before.
+    REQ = f'pack-required: pack-declined:{PL}{FB_PL} | pack-declined:{DV}{FB_DV}'
+    NEVER_REQ = f'pack-required: pack-fetch-unavailable:{PL}: the mode is never{FB_PL} | pack-fetch-unavailable:{DV}: the mode is never{FB_DV}'
+    for host in hosts:
+        run = (lambda e: wasm_render(e)) if host == 'wasm' else (lambda e, h=host: render(h, e))
+        pdf, log = run({'NOME_PACK_MODE': 'auto', 'NOME_PACK_HOOK': 'decline', 'NOME_PACK_CACHE': '', 'NOME_PACK_REQUIRED': '1'})
+        check(pdf is None and REQ in (log or [''])[0], f'{host}: required: a declined pack fails the render with pack-required and the notes', (log or [''])[0][:900])
+        pdf, log = run({'NOME_PACK_MODE': 'never', 'NOME_PACK_HOOK': 'fetch', 'NOME_PACK_CACHE': '', 'NOME_PACK_REQUIRED': '1'})
+        check(pdf is None and NEVER_REQ in (log or [''])[0], f'{host}: required in mode never asks nothing and fails', (log or [''])[0][:900])
+        pdf, log = run({'NOME_PACK_MODE': 'auto', 'NOME_PACK_HOOK': f'provide:{files}', 'NOME_PACK_CACHE': '', 'NOME_PACK_REQUIRED': '1'})
+        check(pdf == pdfs['go']['registered'], f'{host}: required with every pack provided prints the registered PDF', '\n'.join(log[:4]))
+    # D1473: the CJK pack a character asks for is the one the fallback would
+    # draw it in: its element's `lang` names the region (`ut-cjk-region`).
+    pages = {
+        'by-lang': ('<p lang="zh-Hant">\u6f22</p><p lang="ja">\u5b57</p><p lang="ko">\u6587</p>'
+                    '<p lang="zh-HK">\u66f8</p><p>\u4e2d</p>', ['font/cjk-tc', 'font/cjk-jp', 'font/cjk-kr']),
+        'zh-hans': ('<p lang="zh-Hans-TW">\u6f22</p>', ['font/cjk-sc']),
+        'no-lang': ('<p>\u6f22\u5b57</p>', ['font/cjk-sc']),
+        'kana': ('<p lang="zh-Hant">\u3042</p>', ['font/cjk-jp']),
+        'hangul-and-han': ('<p>\u6f22 \uac00</p>', ['font/cjk-kr']),
+    }
+    for key, (body, want) in pages.items():
+        page = work / f'cjk-{key}.html'
+        page.write_text(f'<!doctype html><html><body>{body}</body></html>', encoding='utf-8')
+        plain = None
+        for host in hosts:
+            run = (lambda e: wasm_render(e, page, False)) if host == 'wasm' else (lambda e, h=host: render(h, e, page, False))
+            pdf, log = run({'NOME_PACK_MODE': 'auto', 'NOME_PACK_HOOK': 'decline', 'NOME_PACK_CACHE': ''})
+            asked = [l.split()[1] for l in log if l.startswith('hook ')]
+            # the set, in the order the text pass met the characters (not document order)
+            check(sorted(asked) == sorted(want), f'{host}: cjk {key}: asks for {", ".join(want)}', str(log[:8]))
+            plain = plain or pdf
+            check(pdf is not None and pdf == plain, f'{host}: cjk {key}: declined, the PDF every host prints')
 finally:
     server.shutdown(); server.server_close()
     shutil.rmtree(work, ignore_errors=True)
 
-print(f'  {"FAIL" if bad else "ok  "} packs: {len(SCENARIOS)} scenarios in {len(hosts)} hosts' + (f', {len(bad)} failed' if bad else ''))
+print(f'  {"FAIL" if bad else "ok  "} packs: {len(SCENARIOS)} scenarios, 3 required and 5 CJK-language cases in {len(hosts)} hosts'
+      + (f', {len(bad)} failed' if bad else ''))
 sys.exit(1 if bad else 0)

@@ -955,9 +955,11 @@ pub unsafe extern "C" fn nome_config_packs(cfg: *mut nome_api::Config, mode: i32
     let (dir, list) = (text(cache_dir, cache_len), text(mirrors, mirrors_len));
     let default_dir = cache_dir.is_null();
     guard(-1, || {
-        let mode = match mode { 1 => Mode::Never, 2 => Mode::Cache, 3 => Mode::Auto,
-            _ => { LAST_ERROR.with(|e| *e.borrow_mut() = "mode is 1 (never), 2 (cache) or 3 (auto)".into()); return -1; } };
-        let mut p = Packs::new().mode(mode).fetcher(curl_fetcher());
+        // D1473: NOME_PACKS_REQUIRED (16) or'd in makes a failed request fail the render.
+        let required = mode & 16 != 0;
+        let mode = match mode & !16 { 1 => Mode::Never, 2 => Mode::Cache, 3 => Mode::Auto,
+            _ => { LAST_ERROR.with(|e| *e.borrow_mut() = "mode is 1 (never), 2 (cache) or 3 (auto), with 16 (required) or'd in or not".into()); return -1; } };
+        let mut p = Packs::new().mode(mode).required(required).fetcher(curl_fetcher());
         if !default_dir { p = p.cache_dir(if dir.is_empty() { None } else { Some(dir.into()) }); }
         let names: Vec<&str> = list.lines().filter(|l| !l.is_empty()).collect();
         if !names.is_empty() { p = p.mirrors(&names, replace != 0); }

@@ -4,6 +4,7 @@
 use crate::nome::adjoin::*;
 use crate::nome::blocklayout::*;
 use crate::nome::boxtree::*;
+use crate::nome::bundledfonts::*;
 use crate::nome::cascadeloop::*;
 use crate::nome::csstokens::*;
 use crate::nome::cssvalues::*;
@@ -295,6 +296,35 @@ pub fn pj_missing_text(info: &mut crate::port::Cells, t: &[u8], rows: &mut crate
         crate::port::bytes_push(out, 111);
         crate::port::bytes_push(out, 114);
         crate::port::bytes_push(out, 101);
+    }
+    return n;
+}
+pub fn pj_missing_wants(info: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, mut out: &mut Vec<u8>) -> i32 {
+    // D1473: the missing characters as a pack request reads them
+    // (`pq-font-packs`): `U+XXXX` in the order they were met, a CJK one
+    // followed by `/R`, the CJK region its element's content language
+    // names (`ut-cjk-region`, the fallback's own reading of `lang`,
+    // D1360), where one does. Space-separated; empty when none.
+    if crate::port::cells_len(info) <= pj_info_missing_list() {
+        return 0;
+    }
+    let n: i32 = crate::port::cells_at(info, pj_info_missing());
+    let mut i: i32 = 0;
+    while i < n {
+        let cp: i32 = crate::port::cells_at(info, pj_info_missing_list() + (i * 2));
+        let el: i32 = crate::port::cells_at(info, (pj_info_missing_list() + (i * 2)) + 1);
+        if i > 0 {
+            crate::port::bytes_push(out, 32);
+        }
+        pj_hex(out, cp);
+        if bf_pack_script(cp) >= bs_han() {
+            let region: i32 = ut_cjk_region(nodes, attrs, text, el);
+            if region >= 0 {
+                crate::port::bytes_push(out, 47);
+                crate::port::bytes_push(out, 48 + region);
+            }
+        }
+        i += 1;
     }
     return n;
 }

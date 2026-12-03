@@ -424,6 +424,8 @@ export declare class Packs {
   static stateName(state: number): string;
   mode(m: 1 | 2 | 3 | "never" | "cache" | "auto"): this;
   onPackNeeded(f: (r: PackRequest) => PackDecision | Promise<PackDecision>): this;
+  /** D1473: a request that ends without its bytes fails the render (`pack-required: NOTE | NOTE`) instead of falling back. Off by default. */
+  required(on?: boolean): this;
   fetcher(f: PackFetcher | null): this;
   cache(c: PackCache | null): this;
   mirrors(list: string[], replace?: boolean): this;

@@ -936,7 +936,7 @@ public sealed class Engine {
             nome.Port.CellsAt(info, nome.Projloop.PjInfoProgression()));
         p.Medium = m;
         p.Missing = nome.Port.CellsAt(info, nome.Projloop.PjInfoMissing());
-        if (p.Missing > 0) p.MissingText = d.MissingText(info);
+        if (p.Missing > 0) { p.MissingText = d.MissingText(info); p.MissingWants = d.MissingWants(info); }
         p.MissingHyphenationText = d.MissingHyphenation();
         p.MissingSegmentationText = d.MissingSegmentation();
         p.PrinceCompatText = d.PrinceCompat();
@@ -976,7 +976,7 @@ public sealed class Engine {
         // warnings, registered on a copy and rendered again; with none, or
         // nothing missing, this is the render it always was.
         var ps = cfg.PacksAnswer;
-        if (ps != null && ps.Mode() != nome.Packs.Never) {
+        if (ps != null && (ps.Mode() != nome.Packs.Never || ps.Required())) {
             var next = cfg.Copy();
             next.PacksAnswer = null;
             if (ps.Answer(next, p) > 0) return new Engine(next).Render(source, m);

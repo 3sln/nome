@@ -1266,6 +1266,9 @@ pub struct Projection {
     /// and the same in words. See `missing_glyphs`.
     missing: i32,
     missing_text: String,
+    /// The same characters as a pack request reads them, each CJK one with
+    /// its content language's region (D1473).
+    missing_wants: String,
     missing_hyphenation: String,
     missing_segmentation: String,
     prince_compat: String,
@@ -1310,6 +1313,10 @@ impl Projection {
     /// The same warning in words: each character or run and the
     /// `font-family` list its elements tried. Empty when none.
     pub fn missing_glyph_text(&self) -> String { self.missing_text.clone() }
+    #[doc(hidden)]
+    /// The missing characters as a pack request reads them (D1473); the
+    /// Wasm module's `nome_pack_requests` reads it.
+    pub fn missing_glyph_wants(&self) -> String { self.missing_wants.clone() }
     /// The missing-dictionary warning (B15): the `lang` tags whose text asks
     /// `hyphens: auto` and that no registered or built-in dictionary answers,
     /// e.g. `pl, cy`; that text breaks only where the document says. Empty
@@ -2079,7 +2086,7 @@ impl Engine {
         // warnings, registered on a copy and rendered again; with none, or
         // nothing missing, this is the render it always was.
         if let Some(ps) = self.cfg.packs_answer.clone() {
-            if ps.get_mode() != packs::Mode::Never {
+            if ps.get_mode() != packs::Mode::Never || ps.get_required() {
                 let mut next = self.cfg.clone();
                 next.packs_answer = None;
                 if ps.answer(&mut next, &p) > 0 {
@@ -2216,6 +2223,7 @@ impl Engine {
             medium: m,
             missing: port::cells_at(&info, projloop::pj_info_missing()),
             missing_text: String::new(),
+            missing_wants: String::new(),
             missing_hyphenation: String::new(),
             missing_segmentation: String::new(),
             prince_compat: String::new(),
@@ -2247,6 +2255,9 @@ impl Engine {
             let mut msg = Vec::new();
             projloop::pj_missing_text(&mut info, &d.ut_text, &mut d.ut_rows, &mut msg);
             projection.missing_text = String::from_utf8_lossy(&msg).to_string();
+            let mut wants = Vec::new();
+            projloop::pj_missing_wants(&mut info, &mut d.nodes, &mut d.attrs, &mut d.text, &mut wants);
+            projection.missing_wants = String::from_utf8_lossy(&wants).to_string();
         }
         let mut cimg=d.css_image_table(); if emitfile::ef_svg_request(&mut imgs,&mut cimg)==1 { projection.prepare_svg(self,d); }
         projection
@@ -4504,6 +4515,7 @@ pub mod packs {
         catalogue: Option<Vec<u8>>,
         on_event: Option<Box<dyn Fn(&PackEvent) -> bool>>,
         on_status: Option<Box<dyn Fn(&PackStatus)>>,
+        required: bool,
         inner: RefCell<Inner>,
     }
 
@@ -4575,7 +4587,7 @@ pub mod packs {
         /// `Mode::Never`, the default cache directory, no fetcher.
         pub fn new() -> Packs {
             Packs { mode: Mode::Never, hook: None, fetcher: None, cache_dir: default_cache_dir(), mirrors: String::new(),
-                    replace: false, catalogue: None, on_event: None, on_status: None,
+                    replace: false, catalogue: None, on_event: None, on_status: None, required: false,
                     inner: RefCell::new(Inner { notes: Vec::new(), memory: HashMap::new() }) }
         }
         /// The turnkey set: `Mode::Auto`, `curl_fetcher` and the default cache.
@@ -4594,13 +4606,19 @@ pub mod packs {
         pub fn on_pack_event<F: Fn(&PackEvent) -> bool + 'static>(mut self, f: F) -> Packs { self.on_event = Some(Box::new(f)); self }
         pub fn on_pack_status<F: Fn(&PackStatus) + 'static>(mut self, f: F) -> Packs { self.on_status = Some(Box::new(f)); self }
         pub fn get_mode(&self) -> Mode { self.mode }
+        /// D1473: a request that ends without its bytes fails the render (a
+        /// panic, `pack-required: NOTE | NOTE`) instead of falling back. Off by
+        /// default. Under `Mode::Never` a required `Packs` asks nothing and
+        /// fails any render that needs a pack.
+        pub fn required(mut self, on: bool) -> Packs { self.required = on; self }
+        pub fn get_required(&self) -> bool { self.required }
 
         /// Drains the diagnostics: `pack-WHAT:ID[: DETAIL]; fallback: ...`.
         pub fn take_notes(&self) -> Vec<String> { std::mem::take(&mut self.inner.borrow_mut().notes) }
 
         /// What `proj` needs that `cfg` has not registered.
         pub fn requests(&self, cfg: &super::Config, proj: &super::Projection) -> Vec<PackRequest> {
-            if proj.missing_hyphenation.is_empty() && proj.missing_segmentation.is_empty() && proj.missing_text.is_empty() {
+            if proj.missing_hyphenation.is_empty() && proj.missing_segmentation.is_empty() && proj.missing_wants.is_empty() {
                 return Vec::new();
             }
             let mut have = String::new();
@@ -4611,7 +4629,7 @@ pub mod packs {
             let builtin;
             let cat: &[u8] = match &self.catalogue { Some(c) => c, None => { builtin = builtin_catalogue(); &builtin } };
             let mut out = Vec::new();
-            pq::pq_requests(proj.missing_hyphenation.as_bytes(), proj.missing_segmentation.as_bytes(), proj.missing_text.as_bytes(),
+            pq::pq_requests(proj.missing_hyphenation.as_bytes(), proj.missing_segmentation.as_bytes(), proj.missing_wants.as_bytes(),
                             have.as_bytes(), cat, self.mirrors.as_bytes(), if self.replace { 1 } else { 0 }, &mut out);
             parse(&out)
         }
@@ -4619,9 +4637,10 @@ pub mod packs {
         /// Answers what `proj` needs and registers each pack it obtains on `cfg`;
         /// answers how many. A request that ends without bytes leaves a note.
         pub fn answer(&self, cfg: &mut super::Config, proj: &super::Projection) -> usize {
-            if self.mode == Mode::Never { return 0; }
-            let mut n = 0;
+            if self.mode == Mode::Never && !self.required { return 0; }
+            let (mut n, before) = (0, self.inner.borrow().notes.len());
             for r in self.requests(cfg, proj) {
+                if self.mode == Mode::Never { self.note(pq::pq_note_unavailable(), &r, "the mode is never"); continue; }
                 let Some(data) = self.obtain(&r) else { continue };
                 let done = match r.kind.as_str() {
                     "hyphenation" => cfg.hyphenation(&r.tag, &r.format, &data),
@@ -4639,6 +4658,14 @@ pub mod packs {
                         self.status(&r, PackState::Failed, 0, "", &e, "");
                         self.note(pq::pq_note_register_failed(), &r, &e);
                     }
+                }
+            }
+            if self.required {
+                let failed = self.inner.borrow().notes.get(before..).map(|s| s.join("\n")).unwrap_or_default();
+                if !failed.is_empty() {
+                    let mut out = Vec::new();
+                    pq::pq_required(failed.as_bytes(), &mut out);
+                    panic!("{}", String::from_utf8_lossy(&out));
                 }
             }
             n

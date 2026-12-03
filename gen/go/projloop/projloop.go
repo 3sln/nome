@@ -7,6 +7,7 @@ import (
 	"nome/adjoin"
 	"nome/blocklayout"
 	"nome/boxtree"
+	"nome/bundledfonts"
 	"nome/cascadeloop"
 	"nome/csstokens"
 	"nome/cssvalues"
@@ -323,6 +324,37 @@ func PjMissingText(info *port.Cells, t []byte, rows *port.Cells, out *port.Bytes
 		port.BytesPush(out, 111)
 		port.BytesPush(out, 114)
 		port.BytesPush(out, 101)
+	}
+	return n
+}
+
+func PjMissingWants(info *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, out *port.Bytes) int32 {
+	infoV := info.V
+	// D1473: the missing characters as a pack request reads them
+	// (`pq-font-packs`): `U+XXXX` in the order they were met, a CJK one
+	// followed by `/R`, the CJK region its element's content language
+	// names (`ut-cjk-region`, the fallback's own reading of `lang`,
+	// D1360), where one does. Space-separated; empty when none.
+	if int32(len(infoV)) <= PjInfoMissingList() {
+		return 0
+	}
+	var n int32 = infoV[PjInfoMissing()]
+	var i int32 = 0
+	for i < n {
+		var cp int32 = infoV[PjInfoMissingList()+(i*2)]
+		var el int32 = infoV[(PjInfoMissingList()+(i*2))+1]
+		if i > 0 {
+			port.BytesPush(out, 32)
+		}
+		pjHex(out, cp)
+		if bundledfonts.BfPackScript(cp) >= bundledfonts.BsHan() {
+			var region int32 = usedtext.UtCjkRegion(nodes, attrs, text, el)
+			if region >= 0 {
+				port.BytesPush(out, 47)
+				port.BytesPush(out, 48+region)
+			}
+		}
+		i += 1
 	}
 	return n
 }

@@ -88,6 +88,8 @@ public final class Projection {
     /// counted. The Go host's `MissingGlyphs` has the rest.
     int missing;
     String missingText = "";
+    /// The same characters as a pack request reads them (D1473).
+    String missingWants = "";
     public int missingGlyphs() { return missing; }
     /// The same warning in words: each character or run and the
     /// `font-family` list its elements tried. "" when none.

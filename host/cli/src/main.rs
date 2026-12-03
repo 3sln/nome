@@ -7,13 +7,13 @@ use nome::{Config, Engine, Medium, resources, migrate_prince, packs};
 use std::{env, fs, path::PathBuf};
 use store::{Kind, Store};
 const VERSION: &str = "0.1.0";
-const USAGE: &str = "nome input.html -o out.pdf|out.png|out.svg [--format pdf|png|svg] [--setting NAME=VALUE] [--impose booklet|nup=N|none] [--limit NAME=INTEGER] [--root DIR] [--allow-host HOST] [--attach FILE[,RELATIONSHIP[,MIME[,DESCRIPTION]]]] [--output-intent PROFILE.icc] [--hyphenation TAG=PATH[:FORMAT]] [--segmentation TAG=PATH] [--font-pack NAME[=PATH]] [--pack NAME|PATH] [--offline|--no-fetch] [--accept-licences] [--fetch-fonts] [--lockfile PATH] [--catalogue PATH] [--prince-compat]\n       nome resources list|fetch|verify|pin|prune [ID|TAG...] [--all] [--offline] [--lockfile PATH] [--catalogue PATH]\n       nome migrate --from prince input.css [-o output.css]";
+const USAGE: &str = "nome input.html -o out.pdf|out.png|out.svg [--format pdf|png|svg] [--setting NAME=VALUE] [--impose booklet|nup=N|none] [--limit NAME=INTEGER] [--root DIR] [--allow-host HOST] [--attach FILE[,RELATIONSHIP[,MIME[,DESCRIPTION]]]] [--output-intent PROFILE.icc] [--hyphenation TAG=PATH[:FORMAT]] [--segmentation TAG=PATH] [--font-pack NAME[=PATH]] [--pack NAME|PATH] [--offline|--no-fetch] [--accept-licences] [--fetch-fonts] [--require-packs] [--mirror URL] [--lockfile PATH] [--catalogue PATH] [--prince-compat]\n       nome resources list|fetch|verify|pin|prune [ID|TAG...] [--all] [--offline] [--mirror URL] [--lockfile PATH] [--catalogue PATH]\n       nome migrate --from prince input.css [-o output.css]";
 const RESOURCES_USAGE: &str = "nome resources list                 the catalogue, what is cached and what is locked
 nome resources fetch ID|TAG|PACK... download into the cache (a pack: its members; none named: the lockfile's; --all: every entry)
 nome resources verify [ID|TAG...]   re-check cached files' size and SHA-256, and that locked ones are cached
 nome resources pin ID|TAG|PACK...   lock exactly these resources (a pack: its members) in ./nome-resources.lock (or --lockfile)
 nome resources prune [--all]        delete cached files no catalogue entry or lock names (--all: not locked)
-options: --offline (never use the network), --lockfile PATH, --catalogue PATH
+options: --offline (never use the network), --mirror URL (after the catalogue's URLs; a base, asked as BASE/sha256/HEX, or a template with {sha}, {id}, {name}), --lockfile PATH, --catalogue PATH
 cache: NOME_CACHE_DIR, else $XDG_CACHE_HOME/nome, ~/Library/Caches/nome (macOS), %LOCALAPPDATA%\\nome\\cache (Windows), ~/.cache/nome";
 
 /// `--hyphenation TAG=PATH[:FORMAT]`; the format defaults to the file's
@@ -75,10 +75,11 @@ fn render_once(cfg: &mut Config, source: &str, packs: Option<&packs::Packs>) -> 
 /// terminal, declined otherwise -- and its licence and URL are shown either
 /// way. Font packs are fetched only with `--fetch-fonts` (a cached one is
 /// used). Downloads and cache repairs are reported on standard error.
-fn cli_packs(offline: bool, accept: bool, fonts: bool, catalogue: Option<Vec<u8>>, root: PathBuf) -> packs::Packs {
+fn cli_packs(offline: bool, accept: bool, fonts: bool, catalogue: Option<Vec<u8>>, root: PathBuf, mirrors: &[String]) -> packs::Packs {
     use packs::*;
     use std::cell::RefCell;
     let mut p = Packs::new().mode(if offline { Mode::Cache } else { Mode::Auto }).fetcher(curl_fetcher()).cache_dir(Some(root));
+    if !mirrors.is_empty() { p = p.mirrors(&mirrors.iter().map(String::as_str).collect::<Vec<_>>(), false); }
     if let Some(c) = catalogue { p = p.catalogue(c); }
     p = p.on_pack_needed(move |r: &PackRequest| {
         if r.kind == "font" && !fonts { return PackDecision::Decline; }
@@ -179,10 +180,14 @@ fn run() -> Result<(), String> {
     let (mut hyphenation, mut packs, mut resource_packs) = (Vec::new(), Vec::new(), Vec::new());
     let mut segmentation: Vec<(String, PathBuf)> = Vec::new();
     let (mut offline, mut lockfile, mut catalogue) = (false, None, None);
-    let (mut accept_licences, mut fetch_fonts) = (false, false);
+    let (mut accept_licences, mut fetch_fonts, mut require_packs) = (false, false, false);
+    let mut mirrors: Vec<String> = Vec::new();
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--version" => { println!("nome {VERSION}"); return Ok(()); }
+            // D1473: a request that ends without its bytes fails the render.
+            "--require-packs" => require_packs = true,
+            "--mirror" => mirrors.push(args.next().ok_or_else(|| format!("{arg} requires a value"))?.clone()),
             // D1462: copyleft-only resources are fetched only with consent.
             "--accept-licences" | "--accept-licence" => accept_licences = true,
             "--fetch-fonts" => fetch_fonts = true,
@@ -341,7 +346,7 @@ fn run() -> Result<(), String> {
     // already says what this render may use -- and the render again.
     let packs = if store.lock.is_none() {
         let text = match &catalogue { Some(p) => Some(fs::read(p).map_err(|e| format!("{}: {e}", p.display()))?), None => None };
-        Some(cli_packs(offline, accept_licences, fetch_fonts, text, store::cache_root()?))
+        Some(cli_packs(offline, accept_licences, fetch_fonts, text, store::cache_root()?, &mirrors))
     } else { None };
     let (mut bytes, mut glyphs, mut missing, prince, answered) = render_once(&mut cfg, &source, packs.as_ref());
     if answered > 0 {
@@ -387,6 +392,14 @@ fn run() -> Result<(), String> {
         eprintln!("nome: warning: missing-segmentation: no word list for {} (those runs break only where UAX #14 or overflow-wrap lets them)", missing.1);
         for hint in &hint_seg { eprintln!("nome: hint: {hint}"); }
     }
+    // D1473: with --require-packs a request that ended without its bytes is
+    // an error and nothing is written (the library's `required`, worded by
+    // kin's `pq-required`; the CLI answers itself so its hints still print).
+    if require_packs && !notes.is_empty() {
+        let mut out = Vec::new();
+        nome::nome::packreq::pq_required(notes.join("\n").as_bytes(), &mut out);
+        return Err(String::from_utf8_lossy(&out).into_owned());
+    }
     let (pages, extension) = if bytes.starts_with(PNG_SIGNATURE) {
         (png_pages(&bytes)?, "png")
     } else if bytes.starts_with(SVG_START) {
@@ -420,9 +433,11 @@ fn resources_command(argv: &[String]) -> Result<(), String> {
     let sub = args.next().map(String::as_str).unwrap_or("--help");
     if ["--help", "-h", "help"].contains(&sub) { println!("{RESOURCES_USAGE}"); return Ok(()); }
     let (mut offline, mut all, mut lockfile, mut catalogue, mut queries) = (false, false, None, None, Vec::new());
+    let mut mirrors: Vec<String> = Vec::new();
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--offline" | "--no-fetch" => offline = true,
+            "--mirror" => mirrors.push(args.next().ok_or_else(|| format!("{arg} requires a value"))?.clone()),
             "--all" => all = true,
             "--lockfile" | "--catalogue" => {
                 let value = PathBuf::from(args.next().ok_or_else(|| format!("{arg} requires a value"))?);
@@ -432,7 +447,8 @@ fn resources_command(argv: &[String]) -> Result<(), String> {
             _ => queries.push(arg.clone()),
         }
     }
-    let store = Store::open(&catalogue, &lockfile, offline, sub == "pin")?;
+    let mut store = Store::open(&catalogue, &lockfile, offline, sub == "pin")?;
+    store.mirrors = mirrors;
     let locked = |id: &str| store.lock.as_ref().map_or(false, |(_, l)| l.entries.iter().any(|e| e.id == id));
     let row = |id: &str, kind: &str, tags: &str, format: &str, bytes: String, licence: &str, use_: &str, state: &str| {
         println!("{id:<28} {kind:<11} {tags:<22} {format:<6} {bytes:>9}  {licence:<40} {use_:<10} {state}");

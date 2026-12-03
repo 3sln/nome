@@ -177,6 +177,9 @@ ROUTES['/lo.txt'] = (200, {}, lo)
 # D1462: a copyleft-only dictionary is the user's choice.
 eo = 'a1 o1\n'.encode()
 ROUTES['/eo.pat'] = (200, {}, eo)
+# D1473: a row whose pinned URL is gone, answered by an app mirror.
+mi = 'a1 i1\n'.encode()
+ROUTES[f'/m/sha256/{hashlib.sha256(mi).hexdigest()}'] = (200, {}, mi)
 def row(kind, id_, tags, fmt, data, path, use='ship', size=None):
     return '\t'.join([kind, id_, tags, fmt, str(size or len(data)), sha(data), 'MIT', use, '1', base + path])
 catalogue = work / 'catalogue.tsv'
@@ -194,6 +197,7 @@ catalogue.write_text('# test catalogue\n' + '\n'.join([
     row('hyphenation', 'test/de-1996', 'de-1996', 'tex', de, '/de.tex'),
     row('segmentation', 'test/lo', 'lo', 'icu', lo, '/lo.txt'),
     '\t'.join(['hyphenation', 'test/eo', 'eo', 'pat', str(len(eo)), sha(eo), 'GPL-2.0-only', 'fetch-only', '1', base + '/eo.pat']),
+    row('hyphenation', 'test/mi', 'mi', 'pat', mi, '/gone.pat'),
     '\t'.join(['pack', 'pack/test-lao', 'lo', 'nomepack', '100', sha(b'lao'), 'MIT', 'ship', '1', 'pack:lo=test/lo'])]) + '\n')
 check(cat['font/devanagari'][5] == sha(dev), 'the vendored Devanagari face is the catalogue\'s pack')
 plain = work / 'plain.tsv'; plain.write_text(row('hyphenation', 'test/pl', 'pl', 'pat', pl, '/pl.pat').replace('https://', 'http://') + '\n')
@@ -304,6 +308,24 @@ try:
     check(r.returncode == 0 and LOG.count('/dev.ttf') == 1 and devyes != devnone and 'missing-glyphs' not in r.stderr and cached(dev),
           '--fetch-fonts fetches the pack and the text is drawn', f'{LOG} {r.stderr}')
     (cache / 'resources/sha256' / sha(dev)).unlink()  # later checks start without the face cached
+    # D1473: --require-packs fails the render, writing nothing, when a
+    # request ends without its bytes; the hints still print.
+    r, devreq = render(devdoc, '--require-packs')
+    check(r.returncode != 0 and devreq == b'' and 'pack-required: pack-declined:font/devanagari' in r.stderr
+          and '`--font-pack devanagari`' in r.stderr, '--require-packs: a declined font pack is an error and no PDF', r.stderr)
+    r, devreq2 = render(devdoc, '--require-packs', '--fetch-fonts')
+    check(r.returncode == 0 and devreq2 == devyes, '--require-packs with every pack obtained renders as before', r.stderr)
+    (cache / 'resources/sha256' / sha(dev)).unlink()
+    # D1473: `resources fetch` asks the library's URL list -- the pinned
+    # URL, then (for a GitHub raw URL) jsDelivr, then --mirror -- in order.
+    LOG.clear()
+    r = nome('resources', 'fetch', 'test/mi')
+    check(r.returncode != 0 and 'HTTP 404' in r.stderr and LOG == ['/gone.pat'] and not cached(mi),
+          'a pinned URL that is gone and no mirror: an error', f'{LOG} {r.stderr}')
+    LOG.clear()
+    r = nome('resources', 'fetch', 'test/mi', '--mirror', base + '/m/')
+    check(r.returncode == 0 and LOG == ['/gone.pat', f'/m/sha256/{sha(mi)}'] and cached(mi),
+          '`resources fetch --mirror BASE` falls back to BASE/sha256/HEX after the pinned URL', f'{LOG} {r.stdout} {r.stderr}')
     r = nome('resources', 'fetch', 'lo')
     check(r.returncode == 0, '`nome resources fetch lo` finds the word list by its tag', r.stdout + r.stderr)
 

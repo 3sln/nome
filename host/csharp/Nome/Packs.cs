@@ -69,6 +69,7 @@ public sealed class Packs {
     readonly System.Collections.Generic.List<string> notes = new();
     readonly System.Collections.Generic.Dictionary<string, byte[]> memory = new();
     readonly object gate = new();
+    bool required;
 
     // Mode Never, the default cache directory, no fetcher.
     public Packs() { }
@@ -78,6 +79,12 @@ public sealed class Packs {
 
     public Packs Mode(int m) { mode = m; return this; }
     public int Mode() => mode;
+    // D1473: a request that ends without its bytes fails the render (an
+    // exception, `pack-required: NOTE | NOTE`) instead of falling back. Off by
+    // default. In mode Never a required Packs asks nothing and fails any
+    // render that needs a pack.
+    public Packs Required(bool on) { required = on; return this; }
+    public bool Required() => required;
     // The hook, asked for every request that is not present (unless Never). One that throws declines.
     public Packs OnPackNeeded(System.Func<PackRequest, PackDecision> f) { hook = f; return this; }
     public Packs Fetcher(PackFetcher f) { fetcher = f; return this; }
@@ -136,12 +143,12 @@ public sealed class Packs {
     // What `proj` needs that `cfg` has not registered.
     public System.Collections.Generic.List<PackRequest> Requests(Engine.Config cfg, Projection proj) {
         var reqs = new System.Collections.Generic.List<PackRequest>();
-        if (proj.MissingHyphenationText.Length == 0 && proj.MissingSegmentationText.Length == 0 && proj.MissingText.Length == 0) return reqs;
+        if (proj.MissingHyphenationText.Length == 0 && proj.MissingSegmentationText.Length == 0 && proj.MissingWants.Length == 0) return reqs;
         var have = new System.Text.StringBuilder();
         foreach (var name in FontPacks)
             if (cfg.FontPackBytes.ContainsKey(nome.Bundledfonts.BfPackId(U(name)))) have.Append("font/").Append(name).Append('\n');
         var b = nome.Port.NewBytes();
-        nome.Packreq.PqRequests(U(proj.MissingHyphenationText), U(proj.MissingSegmentationText), U(proj.MissingText),
+        nome.Packreq.PqRequests(U(proj.MissingHyphenationText), U(proj.MissingSegmentationText), U(proj.MissingWants),
             U(have.ToString()), catalogue ?? BuiltinCatalogue(), U(mirrors), replace ? 1 : 0, b);
         foreach (var line in System.Text.Encoding.UTF8.GetString(nome.Port.BytesBlob(b)).Split('\n')) {
             var f = line.Split('\t');
@@ -153,10 +160,11 @@ public sealed class Packs {
     // Answers what `proj` needs and registers each pack it obtains on `cfg`;
     // answers how many. A request that ends without bytes leaves a note.
     public int Answer(Engine.Config cfg, Projection proj) {
-        if (mode == Never) return 0;
+        if (mode == Never && !required) return 0;
         lock (gate) {
-            int n = 0;
+            int n = 0, before = notes.Count;
             foreach (var r in Requests(cfg, proj)) {
+                if (mode == Never) { Note(nome.Packreq.PqNoteUnavailable(), r, "the mode is never"); continue; }
                 var data = Obtain(r);
                 if (data == null) continue;
                 try {
@@ -171,6 +179,11 @@ public sealed class Packs {
                     Status(r, Failed, 0, "", e.Message, "");
                     Note(nome.Packreq.PqNoteRegisterFailed(), r, e.Message);
                 }
+            }
+            if (required && notes.Count > before) {
+                var b = nome.Port.NewBytes();
+                nome.Packreq.PqRequired(U(string.Join("\n", notes.GetRange(before, notes.Count - before))), b);
+                throw new System.Exception(System.Text.Encoding.UTF8.GetString(nome.Port.BytesBlob(b)));
             }
             return n;
         }

@@ -297,7 +297,9 @@ public:
     /// under PacksMode AUTO); `status` and `event` see its progress (an event
     /// answering true cancels the download). The closures live here, so this
     /// config must outlive every engine built from it, as an expander's does.
-    /// `cache_dir` nullptr is the `nome` command's cache, "" none.
+    /// `cache_dir` nullptr is the `nome` command's cache, "" none. D1473:
+    /// `mode | NOME_PACKS_REQUIRED` makes a request that ends without its bytes
+    /// fail the render (nome::Error, `pack-required: ...`) instead of falling back.
     Config &packs(int32_t mode, std::function<PackDecision(const nome_pack_request &)> hook = {},
                   std::function<void(const nome_pack_status &)> status = {},
                   std::function<bool(const nome_pack_event &)> event = {},

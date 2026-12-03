@@ -3011,6 +3011,8 @@ func packsFromEnv() *nomeapi.Packs {
 		return nil
 	}
 	p := nomeapi.NewPacks().SetMode(mode).SetFetcher(nomeapi.HTTPPackFetcher()).SetCacheDir(os.Getenv("NOME_PACK_CACHE"))
+	// D1473: NOME_PACK_REQUIRED=1 fails the render on a request left unanswered.
+	p.SetRequired(os.Getenv("NOME_PACK_REQUIRED") == "1")
 	if m := os.Getenv("NOME_PACK_MIRRORS"); m != "" {
 		p.SetMirrors(strings.Split(m, ","), true)
 	}

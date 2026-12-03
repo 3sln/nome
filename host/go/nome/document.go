@@ -2749,6 +2749,9 @@ type Projection struct {
 	// missing and missingText are the missing-glyph warning (D1299).
 	missing     int32
 	missingText string
+	// missingWants is the same characters as a pack request reads them,
+	// each CJK one with its content language's region (D1473).
+	missingWants string
 	// missingHyphenation is the missing-dictionary warning (B15).
 	missingHyphenation string
 	// missingSegmentation is the same warning for word lists (B14/B15).
@@ -3221,6 +3224,9 @@ func (e *Engine) projectOnce(d *Document, m Medium) *Projection {
 		msg := port.NewBytes()
 		projloop.PjMissingText(info, t, r, msg)
 		p.missingText = string(msg.V)
+		wants := port.NewBytes()
+		projloop.PjMissingWants(info, d.Nodes, d.Attrs, d.Text, wants)
+		p.missingWants = string(wants.V)
 	}
 	words := port.NewBytes()
 	if hyphenreg.HrMissing(d.Nodes, d.Attrs, d.Text, t, r, 0, words) > 0 {

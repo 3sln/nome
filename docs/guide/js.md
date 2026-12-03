@@ -64,6 +64,11 @@ is not falls back with a note. A request whose `redistributable` is false is
 copyleft-only and the end user's choice: show its licence and URL. See
 [settings](../settings.md#pack-requests).
 
+To fail instead of falling back (D1473), make the handler required with
+`.required(true)`: a render with a request that ended without its bytes rejects with
+`pack-required: NOTE | NOTE`. A character's font request follows its
+element's `lang` as the fallback does (`zh-Hant` Han asks for cjk-tc).
+
 ```js unverified: a sketch of the calls; bb packs drives them in every binding
 import {Packs, httpPackFetcher, detectPackCache} from "@3sln/nome";
 const packs = Packs.defaults() // auto, fetch(), Cache Storage / IndexedDB / the node cache

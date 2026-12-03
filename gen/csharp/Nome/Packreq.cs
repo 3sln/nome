@@ -6,48 +6,49 @@ namespace nome;
 
 public static class Packreq {
     internal static readonly int[] PqPhrases = new int[] {
-        43, 87, 19, 106, 20, 126, 14, 140, 11, 151, 12, 163, 4, 167, 34, 201,
-        28, 229, 8, 237, 19, 256, 43, 299, 17, 316, 62, 378, 12, 390, 45, 435,
-        5, 440, 8, 448, 8, 456, 17, 473, 12, 485, 13, 498, 14, 512, 15, 527,
-        9, 536, 12, 548, 2, 550, 6, 556, 6, 562, 10, 572, 7, 579, 4, 583,
-        6, 589, 6, 595, 6, 601, 6, 607, 5, 612, 4, 616, 6, 622, 8, 630,
-        7, 637, 9, 646, 9, 655, 5, 109, 105, 115, 115, 105, 110, 103, 45, 104,
-        121, 112, 104, 101, 110, 97, 116, 105, 111, 110, 109, 105, 115, 115, 105, 110,
-        103, 45, 115, 101, 103, 109, 101, 110, 116, 97, 116, 105, 111, 110, 109, 105,
-        115, 115, 105, 110, 103, 45, 103, 108, 121, 112, 104, 115, 104, 121, 112, 104,
-        101, 110, 97, 116, 105, 111, 110, 115, 101, 103, 109, 101, 110, 116, 97, 116,
-        105, 111, 110, 102, 111, 110, 116, 104, 116, 116, 112, 115, 58, 47, 47, 114,
-        97, 119, 46, 103, 105, 116, 104, 117, 98, 117, 115, 101, 114, 99, 111, 110,
-        116, 101, 110, 116, 46, 99, 111, 109, 47, 104, 116, 116, 112, 115, 58, 47,
-        47, 99, 100, 110, 46, 106, 115, 100, 101, 108, 105, 118, 114, 46, 110, 101,
-        116, 47, 103, 104, 47, 47, 115, 104, 97, 50, 53, 54, 47, 110, 111, 32,
-        104, 121, 112, 104, 101, 110, 97, 116, 105, 111, 110, 32, 102, 111, 114, 32,
-        58, 32, 104, 121, 112, 104, 101, 110, 115, 58, 32, 97, 117, 116, 111, 32,
-        98, 114, 101, 97, 107, 115, 32, 111, 110, 108, 121, 32, 97, 116, 32, 115,
-        111, 102, 116, 32, 104, 121, 112, 104, 101, 110, 115, 110, 111, 32, 119, 111,
-        114, 100, 32, 108, 105, 115, 116, 32, 102, 111, 114, 32, 58, 32, 105, 116,
-        115, 32, 114, 117, 110, 115, 32, 98, 114, 101, 97, 107, 32, 111, 110, 108,
-        121, 32, 119, 104, 101, 114, 101, 32, 85, 65, 88, 32, 35, 49, 52, 32,
-        111, 114, 32, 111, 118, 101, 114, 102, 108, 111, 119, 45, 119, 114, 97, 112,
-        32, 108, 101, 116, 115, 32, 116, 104, 101, 109, 110, 111, 32, 102, 111, 110,
-        116, 32, 102, 111, 114, 32, 32, 116, 101, 120, 116, 58, 32, 105, 116, 115,
-        32, 99, 104, 97, 114, 97, 99, 116, 101, 114, 115, 32, 112, 114, 105, 110,
-        116, 32, 97, 115, 32, 109, 105, 115, 115, 105, 110, 103, 32, 103, 108, 121,
-        112, 104, 115, 112, 97, 99, 107, 45, 100, 101, 102, 101, 114, 114, 101, 100,
-        100, 101, 99, 108, 105, 110, 101, 100, 102, 101, 116, 99, 104, 45, 117, 110,
-        97, 118, 97, 105, 108, 97, 98, 108, 101, 102, 101, 116, 99, 104, 45, 102,
-        97, 105, 108, 101, 100, 104, 97, 115, 104, 45, 109, 105, 115, 109, 97, 116,
-        99, 104, 112, 114, 111, 118, 105, 100, 101, 45, 102, 97, 105, 108, 101, 100,
-        114, 101, 103, 105, 115, 116, 101, 114, 45, 102, 97, 105, 108, 101, 100, 99,
-        97, 110, 99, 101, 108, 108, 101, 100, 59, 32, 102, 97, 108, 108, 98, 97,
-        99, 107, 58, 32, 58, 32, 97, 114, 97, 98, 105, 99, 104, 101, 98, 114,
-        101, 119, 100, 101, 118, 97, 110, 97, 103, 97, 114, 105, 98, 101, 110, 103,
-        97, 108, 105, 116, 104, 97, 105, 99, 106, 107, 45, 106, 112, 99, 106, 107,
-        45, 107, 114, 99, 106, 107, 45, 115, 99, 99, 106, 107, 45, 116, 99, 123,
-        115, 104, 97, 125, 123, 105, 100, 125, 123, 110, 97, 109, 101, 125, 104, 116,
-        116, 112, 115, 58, 47, 47, 104, 116, 116, 112, 58, 47, 47, 49, 50, 55,
-        46, 48, 46, 48, 46, 49, 108, 111, 99, 97, 108, 104, 111, 115, 116, 91,
-        58, 58, 49, 93
+        45, 91, 19, 110, 20, 130, 14, 144, 11, 155, 12, 167, 4, 171, 34, 205,
+        28, 233, 8, 241, 19, 260, 43, 303, 17, 320, 62, 382, 12, 394, 45, 439,
+        5, 444, 8, 452, 8, 460, 17, 477, 12, 489, 13, 502, 14, 516, 15, 531,
+        9, 540, 12, 552, 2, 554, 6, 560, 6, 566, 10, 576, 7, 583, 4, 587,
+        6, 593, 6, 599, 6, 605, 6, 611, 5, 616, 4, 620, 6, 626, 8, 634,
+        7, 641, 9, 650, 9, 659, 5, 664, 15, 679, 3, 109, 105, 115, 115, 105,
+        110, 103, 45, 104, 121, 112, 104, 101, 110, 97, 116, 105, 111, 110, 109, 105,
+        115, 115, 105, 110, 103, 45, 115, 101, 103, 109, 101, 110, 116, 97, 116, 105,
+        111, 110, 109, 105, 115, 115, 105, 110, 103, 45, 103, 108, 121, 112, 104, 115,
+        104, 121, 112, 104, 101, 110, 97, 116, 105, 111, 110, 115, 101, 103, 109, 101,
+        110, 116, 97, 116, 105, 111, 110, 102, 111, 110, 116, 104, 116, 116, 112, 115,
+        58, 47, 47, 114, 97, 119, 46, 103, 105, 116, 104, 117, 98, 117, 115, 101,
+        114, 99, 111, 110, 116, 101, 110, 116, 46, 99, 111, 109, 47, 104, 116, 116,
+        112, 115, 58, 47, 47, 99, 100, 110, 46, 106, 115, 100, 101, 108, 105, 118,
+        114, 46, 110, 101, 116, 47, 103, 104, 47, 47, 115, 104, 97, 50, 53, 54,
+        47, 110, 111, 32, 104, 121, 112, 104, 101, 110, 97, 116, 105, 111, 110, 32,
+        102, 111, 114, 32, 58, 32, 104, 121, 112, 104, 101, 110, 115, 58, 32, 97,
+        117, 116, 111, 32, 98, 114, 101, 97, 107, 115, 32, 111, 110, 108, 121, 32,
+        97, 116, 32, 115, 111, 102, 116, 32, 104, 121, 112, 104, 101, 110, 115, 110,
+        111, 32, 119, 111, 114, 100, 32, 108, 105, 115, 116, 32, 102, 111, 114, 32,
+        58, 32, 105, 116, 115, 32, 114, 117, 110, 115, 32, 98, 114, 101, 97, 107,
+        32, 111, 110, 108, 121, 32, 119, 104, 101, 114, 101, 32, 85, 65, 88, 32,
+        35, 49, 52, 32, 111, 114, 32, 111, 118, 101, 114, 102, 108, 111, 119, 45,
+        119, 114, 97, 112, 32, 108, 101, 116, 115, 32, 116, 104, 101, 109, 110, 111,
+        32, 102, 111, 110, 116, 32, 102, 111, 114, 32, 32, 116, 101, 120, 116, 58,
+        32, 105, 116, 115, 32, 99, 104, 97, 114, 97, 99, 116, 101, 114, 115, 32,
+        112, 114, 105, 110, 116, 32, 97, 115, 32, 109, 105, 115, 115, 105, 110, 103,
+        32, 103, 108, 121, 112, 104, 115, 112, 97, 99, 107, 45, 100, 101, 102, 101,
+        114, 114, 101, 100, 100, 101, 99, 108, 105, 110, 101, 100, 102, 101, 116, 99,
+        104, 45, 117, 110, 97, 118, 97, 105, 108, 97, 98, 108, 101, 102, 101, 116,
+        99, 104, 45, 102, 97, 105, 108, 101, 100, 104, 97, 115, 104, 45, 109, 105,
+        115, 109, 97, 116, 99, 104, 112, 114, 111, 118, 105, 100, 101, 45, 102, 97,
+        105, 108, 101, 100, 114, 101, 103, 105, 115, 116, 101, 114, 45, 102, 97, 105,
+        108, 101, 100, 99, 97, 110, 99, 101, 108, 108, 101, 100, 59, 32, 102, 97,
+        108, 108, 98, 97, 99, 107, 58, 32, 58, 32, 97, 114, 97, 98, 105, 99,
+        104, 101, 98, 114, 101, 119, 100, 101, 118, 97, 110, 97, 103, 97, 114, 105,
+        98, 101, 110, 103, 97, 108, 105, 116, 104, 97, 105, 99, 106, 107, 45, 106,
+        112, 99, 106, 107, 45, 107, 114, 99, 106, 107, 45, 115, 99, 99, 106, 107,
+        45, 116, 99, 123, 115, 104, 97, 125, 123, 105, 100, 125, 123, 110, 97, 109,
+        101, 125, 104, 116, 116, 112, 115, 58, 47, 47, 104, 116, 116, 112, 58, 47,
+        47, 49, 50, 55, 46, 48, 46, 48, 46, 49, 108, 111, 99, 97, 108, 104,
+        111, 115, 116, 91, 58, 58, 49, 93, 112, 97, 99, 107, 45, 114, 101, 113,
+        117, 105, 114, 101, 100, 58, 32, 32, 124, 32
     };
     internal static int PqPReason() {
         return 0;
@@ -99,6 +100,12 @@ public static class Packreq {
     }
     internal static int PqPLoop() {
         return 40;
+    }
+    internal static int PqPRequired() {
+        return 43;
+    }
+    internal static int PqPBar() {
+        return 44;
     }
     internal static int PqSay(nome.Port.Bytes @out, int k) {
         int start = PqPhrases[1 + (k * 2)];
@@ -355,37 +362,6 @@ public static class Packreq {
         }
         return 0;
     }
-    public static int PqScriptPack(int c) {
-        // Which font pack draws code point `c`: 0 arabic, 1 hebrew, 2
-        // devanagari, 3 bengali, 4 thai, 10 kana, 11 hangul, 12 han (the
-        // CJK classes `pq-requests` turns into cjk-jp, cjk-kr or cjk-sc),
-        // -1 none.
-        if (((c >= 1536) && (c <= 1791)) || (((c >= 1872) && (c <= 1919)) || (((c >= 2208) && (c <= 2303)) || (((c >= 64336) && (c <= 65023)) || ((c >= 65136) && (c <= 65279)))))) {
-            return 0;
-        }
-        if (((c >= 1424) && (c <= 1535)) || ((c >= 64285) && (c <= 64335))) {
-            return 1;
-        }
-        if (((c >= 2304) && (c <= 2431)) || ((c >= 43232) && (c <= 43263))) {
-            return 2;
-        }
-        if ((c >= 2432) && (c <= 2559)) {
-            return 3;
-        }
-        if ((c >= 3584) && (c <= 3711)) {
-            return 4;
-        }
-        if (((c >= 12352) && (c <= 12543)) || ((c >= 12784) && (c <= 12799))) {
-            return 10;
-        }
-        if (((c >= 4352) && (c <= 4607)) || (((c >= 12592) && (c <= 12687)) || ((c >= 44032) && (c <= 55215)))) {
-            return 11;
-        }
-        if (((c >= 19968) && (c <= 40959)) || (((c >= 13312) && (c <= 19903)) || ((c >= 131072) && (c <= 205743)))) {
-            return 12;
-        }
-        return -1;
-    }
     internal static int PqHex(int c) {
         if ((c >= 48) && (c <= 57)) {
             return c - 48;
@@ -399,24 +375,61 @@ public static class Packreq {
         return -1;
     }
     public static int PqFontPacks(byte[] glyphs, nome.Port.Cells @out) {
-        // The font packs the missing-glyph warning's `U+XXXX` code points
-        // need, as phrase offsets from `arabic` (0 to 8), in the order the
-        // text first needs them: CJK text wants cjk-jp when it has kana,
-        // cjk-kr for hangul and cjk-sc for han without kana. Answers how many.
+        // The font packs the missing characters need, as phrase offsets
+        // from `arabic` (0 to 8), in the order the text first needs them.
+        // `glyphs` is `U+XXXX` code points, each optionally followed by
+        // `/R`, the CJK region its element's content language names
+        // (`ut-cjk-region`'s 0 jp, 1 kr, 2 sc, 3 tc; `pj-missing-wants`
+        // writes it) -- the missing-glyph warning's text has none. D1473:
+        // the pack is the one the fallback would draw the character in
+        // (`bf-pack-script`, `bf-pack-rank`, D1360): kana is cjk-jp's,
+        // Hangul cjk-kr's, Bopomofo cjk-tc's, Han the region's pack. Han
+        // no language places is drawn by whichever CJK pack is there, so
+        // it asks for none when another CJK pack is asked for, and for
+        // cjk-sc otherwise (the script heuristic). Answers how many.
         int n = nome.Port.BlobLen(glyphs);
         nome.Port.Cells rank = nome.Port.NewCells();
         int at = 0;
         int next = 1;
-        nome.Port.CellsFill(rank, 13, 0);
+        int han = 0;
+        nome.Port.CellsFill(rank, 9, 0);
         while ((at + 2) < n) {
             if ((nome.Port.BlobU8(glyphs, at) == 85) && (nome.Port.BlobU8(glyphs, at + 1) == 43)) {
                 int j = at + 2;
                 int c = 0;
+                int region = -1;
+                int p = -1;
                 while ((j < n) && ((PqHex(nome.Port.BlobU8(glyphs, j)) >= 0) && (c < 1114112))) {
                     c = (c * 16) + PqHex(nome.Port.BlobU8(glyphs, j));
                     j += 1;
                 }
-                int p = PqScriptPack(c);
+                if ((j + 1) < n) {
+                    if ((nome.Port.BlobU8(glyphs, j) == 47) && ((nome.Port.BlobU8(glyphs, j + 1) >= 48) && (nome.Port.BlobU8(glyphs, j + 1) <= 51))) {
+                        region = nome.Port.BlobU8(glyphs, j + 1) - 48;
+                        j += 2;
+                    }
+                }
+                int s = Bundledfonts.BfPackScript(c);
+                if ((s >= 1) && (s < Bundledfonts.BsHan())) {
+                    p = s - 1;
+                }
+                if (s == Bundledfonts.BsKana()) {
+                    p = 5;
+                }
+                if (s == Bundledfonts.BsHangul()) {
+                    p = 6;
+                }
+                if (s == Bundledfonts.BsBopomofo()) {
+                    p = 8;
+                }
+                if (s == Bundledfonts.BsHan()) {
+                    if (region >= 0) {
+                        p = 5 + region;
+                    } else if (han == 0) {
+                        han = next;
+                        next += 1;
+                    }
+                }
                 if (p >= 0) {
                     if (nome.Port.CellsAt(rank, p) == 0) {
                         nome.Port.CellsSet(rank, p, next);
@@ -428,41 +441,21 @@ public static class Packreq {
                 at += 1;
             }
         }
-        // One slot for the CJK group, at its first class's rank.
-        int cjk = 0;
-        int k = 10;
-        while (k <= 12) {
-            if (nome.Port.CellsAt(rank, k) > 0) {
-                if ((cjk == 0) || (nome.Port.CellsAt(rank, k) < cjk)) {
-                    cjk = nome.Port.CellsAt(rank, k);
-                }
+        if (han > 0) {
+            if ((nome.Port.CellsAt(rank, 5) == 0) && ((nome.Port.CellsAt(rank, 6) == 0) && ((nome.Port.CellsAt(rank, 7) == 0) && (nome.Port.CellsAt(rank, 8) == 0)))) {
+                nome.Port.CellsSet(rank, 7, han);
             }
-            k += 1;
         }
         int r = 1;
         int count = 0;
         while (r < next) {
             int p2 = 0;
-            while (p2 <= 4) {
+            while (p2 < 9) {
                 if (nome.Port.CellsAt(rank, p2) == r) {
                     nome.Port.CellsPush(@out, p2);
                     count += 1;
                 }
                 p2 += 1;
-            }
-            if (r == cjk) {
-                if (nome.Port.CellsAt(rank, 10) > 0) {
-                    nome.Port.CellsPush(@out, 5);
-                    count += 1;
-                }
-                if (nome.Port.CellsAt(rank, 11) > 0) {
-                    nome.Port.CellsPush(@out, 6);
-                    count += 1;
-                }
-                if ((nome.Port.CellsAt(rank, 12) > 0) && (nome.Port.CellsAt(rank, 10) == 0)) {
-                    nome.Port.CellsPush(@out, 7);
-                    count += 1;
-                }
             }
             r += 1;
         }
@@ -708,7 +701,8 @@ public static class Packreq {
     public static int PqRequests(byte[] hyph, byte[] seg, byte[] glyphs, byte[] have, byte[] cat, byte[] mirrors, int replace, nome.Port.Bytes @out) {
         // The requests a render's warnings come to: `hyph` and `seg` the
         // projection's missing-dictionary lists (`pl, cy`), `glyphs` its
-        // missing-glyph text, `have` the ids already registered or already
+        // missing characters (`pj-missing-wants`, or the warning's text;
+        // see `pq-font-packs`), `have` the ids already registered or already
         // answered, one a line (asked for again they would change nothing),
         // `cat` the catalogue (`pq-builtin`'s or a replacement), `mirrors`
         // and `replace` the app's mirrors. Hyphenation first, then
@@ -883,5 +877,31 @@ public static class Packreq {
         PqSay(@out, PqPThen());
         PqCopy(@out, fallback, 0, nome.Port.BlobLen(fallback));
         return 0;
+    }
+    public static int PqRequired(byte[] notes, nome.Port.Bytes @out) {
+        // D1473: a STRICT `Packs` (`SetRequired`) fails the render instead
+        // of falling back. Its error, `pack-required: NOTE | NOTE`, from the
+        // notes (one a line) of the requests that ended without their bytes;
+        // nothing when there are none. Answers how many notes it named.
+        int n = nome.Port.BlobLen(notes);
+        int s = 0;
+        int j = 0;
+        int count = 0;
+        while (j <= n) {
+            if ((j == n) || (nome.Port.BlobU8(notes, j) == 10)) {
+                if (j > s) {
+                    if (count == 0) {
+                        PqSay(@out, PqPRequired());
+                    } else {
+                        PqSay(@out, PqPBar());
+                    }
+                    PqCopy(@out, notes, s, j - s);
+                    count += 1;
+                }
+                s = j + 1;
+            }
+            j += 1;
+        }
+        return count;
     }
 }

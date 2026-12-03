@@ -781,6 +781,13 @@ public sealed class Document {
         return System.Text.Encoding.UTF8.GetString(nome.Port.BytesBlob(msg));
     }
 
+    /// <summary>The missing characters as a pack request reads them (D1473, `pj-missing-wants`).</summary>
+    internal string MissingWants(nome.Port.Cells info) {
+        var msg = nome.Port.NewBytes();
+        nome.Projloop.PjMissingWants(info, Nodes, Attrs, Text, msg);
+        return System.Text.Encoding.UTF8.GetString(nome.Port.BytesBlob(msg));
+    }
+
     /// <summary>The missing-dictionary warning (B15, `hr-missing`).</summary>
     internal string MissingHyphenation() {
         var msg = nome.Port.NewBytes();

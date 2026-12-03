@@ -178,14 +178,57 @@ a document that needs nothing, and for any document without `Packs`.
   download.
 - **Font requests** come from the missing-glyph warning's code points:
   Arabic, Hebrew, Devanagari, Bengali, Thai; CJK text wants `cjk-jp` when it
-  has kana, `cjk-kr` for hangul and `cjk-sc` for han without kana.
+  has kana, `cjk-kr` for hangul and `cjk-sc` for han without kana. D1473
+  replaced the CJK half: see section 7.
 
 ## 6. Left
 
-- A strict setting that fails a render whose required pack could not be had
-  (today a request never fails a render).
-- `nome resources fetch` still uses the store's own curl call (one URL);
-  the catalogue's jsDelivr fallback reaches it only through renders.
+- ~~A strict setting~~ (D1473, section 7).
+- ~~`nome resources fetch` asks one URL~~ (D1473, section 7).
 - Status summaries and a JSON snapshot (emon's `PackSummary`, `status_json`).
 - Cache eviction (emon has none either) and an mtime memo for re-verifying
-  large cached faces.
+  large cached faces: not done in D1473. The memo's trade-off, for whoever
+  takes it: a `HEX.ok` sidecar holding the file's size and mtime would let a
+  host skip the SHA-256 of a 16 MB CJK face on every process start (a pure
+  kin digest of 16 MB is the cost), at the price of trusting a file whose
+  size and mtime an attacker kept while changing its bytes -- the cache is
+  the user's own directory, so that is a local attacker who could equally
+  replace the binary. Eviction wants a size cap and a least-recently-used
+  order (atime is unreliable; touch on use), shared with the CLI's `prune`.
+
+## 7. D1473: the language's pack, a required mode, the CLI's URLs
+
+- **The CJK pack is the one the fallback would use.** The heuristic above
+  asked for `cjk-sc` for any Han without kana and ignored `lang`, so a
+  `zh-Hant` or `ja` document fetched a face the fallback would not have
+  chosen first once the right one was registered (D1360's
+  `bf-pack-rank`: kana JP, Hangul KR, Bopomofo TC, then the pack the content
+  language names, then catalogue order). Now the projection writes the
+  missing characters for the request with their element's region
+  (`pj-missing-wants`: `U+6F22/3`, `ut-cjk-region`'s reading of the nearest
+  `lang` -- the same function the fallback, emphasis marks and line breaking
+  read, so `zh-HK`/`zh-TW`/`zh-MO`/`yue` are TC, `zh-Hans-*`/`zh-CN`/`SG`/`MY`
+  SC, `ja` JP, `ko` KR) and `pq-font-packs` asks per character for the pack
+  `bf-pack-script` and the rank give: kana JP, Hangul KR, Bopomofo TC, Han
+  its region's. Han that no language places is drawn by the first CJK pack
+  registered in catalogue order, so it asks for nothing when another CJK
+  pack is asked for, and for `cjk-sc` (the old heuristic) only alone. The
+  script ranges are now `bf-pack-script`'s, the fallback's own (Arabic
+  Extended-B, CJK symbols and full-width forms were missed). A character is
+  listed once (the projection lists DISTINCT characters, D1299), at its
+  first element: the same Han in a `ja` and a `zh-Hant` paragraph asks for
+  the first one's pack only. The warning text the hosts print is unchanged.
+- **Required.** `SetRequired(true)` and its kin in every binding: a request
+  that ends without its bytes fails the render with `pack-required: NOTE |
+  NOTE` (`pq-required` words it from the failed requests' notes) instead of
+  falling back; in mode NEVER a required `Packs` asks nothing and fails any
+  render that needs a pack. Off by default. C and C++ or
+  `NOME_PACKS_REQUIRED` (16) into the mode rather than growing
+  `nome_config_packs`' signature; the pod takes a seventh argument; the CLI's
+  `--require-packs` answers from its notes (its hints still print, nothing is
+  written).
+- **`nome resources fetch` asks the library's URLs.** The store builds the
+  entry's catalogue row and asks kin's `pq-urls` for it -- the pinned URL,
+  jsDelivr for a GitHub raw URL, then `--mirror` bases or templates -- and
+  tries them in order (HTTPS only, as the store always was), a 404, transport
+  error or wrong byte moving to the next.

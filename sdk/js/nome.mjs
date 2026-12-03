@@ -1393,6 +1393,7 @@ export class Packs {
     this._notes = [];
     this._memory = new Map();
     this._turn = Promise.resolve();
+    this._required = false;
   }
 
   // The turnkey set: `auto`, `httpPackFetcher` and the platform's cache.
@@ -1407,6 +1408,11 @@ export class Packs {
   // answers `{action: "fetch" | "provide" | "decline" | "defer", data?}`, or a
   // promise of one. One that throws declines.
   onPackNeeded(f) { this._hook = f; return this; }
+  // D1473: a request that ends without its bytes fails the render (it
+  // rejects with `pack-required: NOTE | NOTE`) instead of falling back. Off
+  // by default. In mode `never` a required Packs asks nothing and fails any
+  // render that needs a pack.
+  required(on = true) { this._required = !!on; return this; }
   fetcher(f) { this._fetcher = f; return this; }
   // `{get(sha), put(sha, bytes), delete?(sha)}`, or null for none.
   cache(c) { this._cache = c; return this; }
@@ -1467,13 +1473,15 @@ export class Packs {
   // engine's config; answers the copy, or null when nothing was registered.
   // One render's requests at a time, as emon serialises its fetches.
   async _answer(engine, projection) {
-    if (this._mode === 1) return null;
+    if (this._mode === 1 && !this._required) return null;
     const reqs = this._requests(engine, projection);
     if (reqs.length === 0) return null;
     const turn = this._turn.then(async () => {
-      if (this._cache === undefined) this._cache = await detectPackCache();
+      if (this._cache === undefined && this._mode !== 1) this._cache = await detectPackCache();
       let next = null;
+      const before = this._notes.length;
       for (const r of reqs) {
+        if (this._mode === 1) { this._note(engine._nome, engine._x, 2, r, "the mode is never"); continue; }
         const data = await this._obtain(engine, r);
         if (!data) continue;
         const copy = next ?? engine._config._copy();
@@ -1487,6 +1495,12 @@ export class Packs {
           this._status(r, 5, 0, "", error.message, "");
           this._note(engine._nome, engine._x, 6, r, error.message);
         }
+      }
+      if (this._required && this._notes.length > before) {
+        const nome = engine._nome, [p, n] = nome._send(this._notes.slice(before).join("\n"));
+        let message;
+        try { message = nome._said(engine._x.nome_pack_required(p, n)); } finally { nome._free(p, n); }
+        throw new Error(message);
       }
       return next;
     });

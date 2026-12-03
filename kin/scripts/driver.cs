@@ -1467,7 +1467,8 @@ static class Driver {
         int mode = m == "never" ? nome.Packs.Never : m == "cache" ? nome.Packs.Cache : m == "auto" ? nome.Packs.Auto : 0;
         if (mode == 0) return null;
         var cache = System.Environment.GetEnvironmentVariable("NOME_PACK_CACHE");
-        var p = new nome.Packs().Mode(mode).Fetcher(nome.Packs.HttpFetcher()).CacheDir(string.IsNullOrEmpty(cache) ? null : cache);
+        var p = new nome.Packs().Mode(mode).Fetcher(nome.Packs.HttpFetcher()).CacheDir(string.IsNullOrEmpty(cache) ? null : cache)
+            .Required(System.Environment.GetEnvironmentVariable("NOME_PACK_REQUIRED") == "1");
         var mirrors = System.Environment.GetEnvironmentVariable("NOME_PACK_MIRRORS");
         if (!string.IsNullOrEmpty(mirrors)) p.Mirrors(mirrors.Split(','), true);
         var cat = System.Environment.GetEnvironmentVariable("NOME_PACK_CATALOGUE");

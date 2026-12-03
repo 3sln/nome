@@ -80,6 +80,45 @@ public static class Packreqtest {
         nome.Port.AssertEq(nome.Port.CellsAt(q, 1), 6, "hangul is cjk-kr");
     }
     [Xunit.Fact]
+    public static void TestPackFontLanguages() {
+        // D1473: the pack a character asks for is the one the fallback draws it in.
+        nome.Port.Cells a = nome.Port.NewCells();
+        nome.Port.AssertEq(Packreq.PqFontPacks(nome.Port.TextBlob("U+4E2D/3"), a), 1, "zh-Hant han");
+        nome.Port.AssertEq(nome.Port.CellsAt(a, 0), 8, "is cjk-tc, not cjk-sc");
+        nome.Port.Cells b = nome.Port.NewCells();
+        nome.Port.AssertEq(Packreq.PqFontPacks(nome.Port.TextBlob("U+4E2D/0 U+6587/1"), b), 2, "ja and ko han");
+        nome.Port.AssertEq(nome.Port.CellsAt(b, 0), 5, "ja is cjk-jp");
+        nome.Port.AssertEq(nome.Port.CellsAt(b, 1), 6, "ko is cjk-kr");
+        nome.Port.Cells c = nome.Port.NewCells();
+        nome.Port.AssertEq(Packreq.PqFontPacks(nome.Port.TextBlob("U+4E2D/2 U+3042/3"), c), 2, "zh han, kana in a zh-Hant element");
+        nome.Port.AssertEq(nome.Port.CellsAt(c, 0), 7, "zh is cjk-sc");
+        nome.Port.AssertEq(nome.Port.CellsAt(c, 1), 5, "kana is cjk-jp whatever the language");
+        nome.Port.Cells d = nome.Port.NewCells();
+        nome.Port.AssertEq(Packreq.PqFontPacks(nome.Port.TextBlob("U+4E2D U+AC00"), d), 1, "han no language places, beside hangul");
+        nome.Port.AssertEq(nome.Port.CellsAt(d, 0), 6, "is drawn by cjk-kr, so asks for no cjk-sc");
+        nome.Port.Cells e = nome.Port.NewCells();
+        nome.Port.AssertEq(Packreq.PqFontPacks(nome.Port.TextBlob("U+4E2D U+6587/3"), e), 1, "han without a language beside zh-Hant han");
+        nome.Port.AssertEq(nome.Port.CellsAt(e, 0), 8, "is cjk-tc's too");
+        nome.Port.Cells f = nome.Port.NewCells();
+        nome.Port.AssertEq(Packreq.PqFontPacks(nome.Port.TextBlob("U+3105 U+0870"), f), 2, "bopomofo, arabic extended-b");
+        nome.Port.AssertEq(nome.Port.CellsAt(f, 0), 8, "bopomofo is cjk-tc");
+        nome.Port.AssertEq(nome.Port.CellsAt(f, 1), 0, "arabic extended-b is arabic, as the fallback has it");
+        nome.Port.Bytes cat = nome.Port.NewBytes();
+        nome.Port.Bytes @out = nome.Port.NewBytes();
+        Packreq.PqBuiltin(cat);
+        nome.Port.AssertEq(Packreq.PqRequests(nome.Port.TextBlob(""), nome.Port.TextBlob(""), nome.Port.TextBlob("U+6F22/3"), nome.Port.TextBlob(""), nome.Port.BytesBlob(cat), nome.Port.TextBlob(""), 0, @out), 1, "one request");
+        nome.Port.AssertEq(Has(nome.Port.BytesBlob(@out), nome.Port.TextBlob("missing-glyphs\tcjk-tc\tfont\tfont/cjk-tc\t")), 1, "for cjk-tc");
+    }
+    [Xunit.Fact]
+    public static void TestPackRequired() {
+        nome.Port.Bytes @out = nome.Port.NewBytes();
+        nome.Port.AssertEq(Packreq.PqRequired(nome.Port.TextBlob(""), @out), 0, "nothing failed, no error");
+        nome.Port.AssertEq(nome.Port.BytesLen(@out), 0, "and no text");
+        nome.Port.Bytes out2 = nome.Port.NewBytes();
+        nome.Port.AssertEq(Packreq.PqRequired(nome.Port.TextBlob("pack-declined:font/thai; fallback: f\npack-deferred:hyph-utf8/pl; fallback: g\n"), out2), 2, "two notes");
+        nome.Port.AssertEq(Has(nome.Port.BytesBlob(out2), nome.Port.TextBlob("pack-required: pack-declined:font/thai; fallback: f | pack-deferred:hyph-utf8/pl; fallback: g")), 1, "named, each note");
+    }
+    [Xunit.Fact]
     public static void TestPackRequestsFromTheCatalogue() {
         nome.Port.Bytes cat = nome.Port.NewBytes();
         nome.Port.Bytes @out = nome.Port.NewBytes();

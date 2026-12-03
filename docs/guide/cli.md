@@ -67,7 +67,12 @@ registered and the document rendered again. A `fetch-only` dictionary
 (GPL, LGPL: nome never ships it) is your choice: the CLI shows its licence and
 URL and fetches it only with `--accept-licences` or a yes at its prompt on a
 terminal. A script no font draws names its font pack in a hint; `--fetch-fonts`
-downloads it (a cached one is always used). `--offline` (or `--no-fetch`)
+downloads it (a cached one is always used). `--mirror URL` (repeatable; a
+base, asked as `BASE/sha256/HEX`, or a template with `{sha}`, `{id}`,
+`{name}`) is tried after those, by renders and by `nome resources fetch`
+alike (D1473). `--require-packs` makes a render whose request ended without
+its bytes an error that writes nothing (`pack-required: NOTE | NOTE`), its
+hints still printed. `--offline` (or `--no-fetch`)
 never uses the network; the warning then names the command that would fetch
 it:
 

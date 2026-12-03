@@ -614,8 +614,10 @@ fn invoke(var: &str, a: &[Json]) -> Json {
         // "decline", "defer", or "ship" (fetch what nome may redistribute,
         // decline the rest: the CLI's policy without a prompt) -- cache
         // directory (null: the `nome` command's, "": none), mirrors (a list)
-        // and replace. A pod cannot call back, so the hook is a policy and
-        // the statuses, events and notes are a log (`config-pack-log`).
+        // and replace, then (D1473) required: true makes a request that ends
+        // without its bytes fail the render (`pack-required: ...`). A pod
+        // cannot call back, so the hook is a policy and the statuses, events
+        // and notes are a log (`config-pack-log`).
         "config-packs" => {
             use nome_api::packs::*;
             let mode = match arg(1).text().as_str() { "never" => Mode::Never, "cache" => Mode::Cache, "auto" => Mode::Auto,
@@ -624,7 +626,7 @@ fn invoke(var: &str, a: &[Json]) -> Json {
             if !["fetch", "decline", "defer", "ship"].contains(&policy.as_str()) {
                 panic!("nome: pack policy `{policy}`: fetch, decline, defer or ship");
             }
-            let mut p = Packs::new().mode(mode).fetcher(curl_fetcher());
+            let mut p = Packs::new().mode(mode).required(matches!(arg(6), Json::Bool(true))).fetcher(curl_fetcher());
             if let Json::Str(d) = arg(3) { p = p.cache_dir(if d.is_empty() { None } else { Some(d.into()) }); }
             if let Json::Arr(list) = arg(4) {
                 let names: Vec<String> = list.iter().map(|m| m.text()).collect();

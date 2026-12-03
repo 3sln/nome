@@ -2644,7 +2644,8 @@ fn packs_from_env(log: std::rc::Rc<std::cell::RefCell<Vec<String>>>) -> Option<s
         Ok("never") => Mode::Never, Ok("cache") => Mode::Cache, Ok("auto") => Mode::Auto, _ => return None,
     };
     let cache = std::env::var("NOME_PACK_CACHE").ok().filter(|c| !c.is_empty()).map(std::path::PathBuf::from);
-    let mut p = Packs::new().mode(mode).fetcher(curl_fetcher()).cache_dir(cache);
+    let mut p = Packs::new().mode(mode).fetcher(curl_fetcher()).cache_dir(cache)
+        .required(std::env::var("NOME_PACK_REQUIRED").as_deref() == Ok("1"));
     if let Ok(m) = std::env::var("NOME_PACK_MIRRORS") {
         if !m.is_empty() { let list: Vec<&str> = m.split(',').collect(); p = p.mirrors(&list, true); }
     }

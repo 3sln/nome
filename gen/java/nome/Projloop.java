@@ -254,6 +254,35 @@ public final class Projloop {
         }
         return n;
     }
+    public static int pjMissingWants(nome.Port.Cells info, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Bytes out) {
+        // D1473: the missing characters as a pack request reads them
+        // (`pq-font-packs`): `U+XXXX` in the order they were met, a CJK one
+        // followed by `/R`, the CJK region its element's content language
+        // names (`ut-cjk-region`, the fallback's own reading of `lang`,
+        // D1360), where one does. Space-separated; empty when none.
+        if (nome.Port.cellsLen(info) <= pjInfoMissingList()) {
+            return 0;
+        }
+        int n = nome.Port.cellsAt(info, pjInfoMissing());
+        int i = 0;
+        while (i < n) {
+            int cp = nome.Port.cellsAt(info, pjInfoMissingList() + (i * 2));
+            int el = nome.Port.cellsAt(info, (pjInfoMissingList() + (i * 2)) + 1);
+            if (i > 0) {
+                nome.Port.bytesPush(out, 32);
+            }
+            pjHex(out, cp);
+            if (Bundledfonts.bfPackScript(cp) >= Bundledfonts.bsHan()) {
+                int region = Usedtext.utCjkRegion(nodes, attrs, text, el);
+                if (region >= 0) {
+                    nome.Port.bytesPush(out, 47);
+                    nome.Port.bytesPush(out, 48 + region);
+                }
+            }
+            i += 1;
+        }
+        return n;
+    }
     public static int pjAbsWidths(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells intr, nome.Port.Cells pfixed, nome.Port.Cells pabs, nome.Port.Cells pposn, int broot, int inline, int dir) {
         // Every absolutely positioned and fixed box's width before its
         // lines are broken (D1240, `rd-abs-widths`); how many moved.

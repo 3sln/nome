@@ -8,7 +8,7 @@
             [nome.packreq :refer [pq-builtin pq-requests pq-action pq-verify pq-url-ok pq-note pq-font-packs
                                   pq-never pq-cache pq-auto pq-defer pq-fetch pq-provide pq-decline
                                   pq-go-unread pq-go-use pq-go-fetch pq-go-install pq-go-declined pq-go-unavailable
-                                  pq-note-declined pq-note-hash-mismatch]]
+                                  pq-note-declined pq-note-hash-mismatch pq-required]]
             [kin.lang :refer [defn return let set while if do comment + - * < >= == !=]]))
 
 (defn ^I32 has [^Blob hay ^Blob needle]
@@ -69,6 +69,42 @@
     (assert-eq (pq-font-packs (text-blob "U+4E2D U+3042 U+AC00") q) 2 "kana and hangul")
     (assert-eq (cells-at q 0) 5 "kana makes it cjk-jp")
     (assert-eq (cells-at q 1) 6 "hangul is cjk-kr")))
+
+(deftest test-pack-font-languages
+  (comment "D1473: the pack a character asks for is the one the fallback draws it in.")
+  (let [^Cells a (new-cells)]
+    (assert-eq (pq-font-packs (text-blob "U+4E2D/3") a) 1 "zh-Hant han")
+    (assert-eq (cells-at a 0) 8 "is cjk-tc, not cjk-sc"))
+  (let [^Cells b (new-cells)]
+    (assert-eq (pq-font-packs (text-blob "U+4E2D/0 U+6587/1") b) 2 "ja and ko han")
+    (assert-eq (cells-at b 0) 5 "ja is cjk-jp")
+    (assert-eq (cells-at b 1) 6 "ko is cjk-kr"))
+  (let [^Cells c (new-cells)]
+    (assert-eq (pq-font-packs (text-blob "U+4E2D/2 U+3042/3") c) 2 "zh han, kana in a zh-Hant element")
+    (assert-eq (cells-at c 0) 7 "zh is cjk-sc")
+    (assert-eq (cells-at c 1) 5 "kana is cjk-jp whatever the language"))
+  (let [^Cells d (new-cells)]
+    (assert-eq (pq-font-packs (text-blob "U+4E2D U+AC00") d) 1 "han no language places, beside hangul")
+    (assert-eq (cells-at d 0) 6 "is drawn by cjk-kr, so asks for no cjk-sc"))
+  (let [^Cells e (new-cells)]
+    (assert-eq (pq-font-packs (text-blob "U+4E2D U+6587/3") e) 1 "han without a language beside zh-Hant han")
+    (assert-eq (cells-at e 0) 8 "is cjk-tc's too"))
+  (let [^Cells f (new-cells)]
+    (assert-eq (pq-font-packs (text-blob "U+3105 U+0870") f) 2 "bopomofo, arabic extended-b")
+    (assert-eq (cells-at f 0) 8 "bopomofo is cjk-tc")
+    (assert-eq (cells-at f 1) 0 "arabic extended-b is arabic, as the fallback has it"))
+  (let [^Bytes cat (new-bytes) ^Bytes out (new-bytes)]
+    (pq-builtin cat)
+    (assert-eq (pq-requests (text-blob "") (text-blob "") (text-blob "U+6F22/3") (text-blob "") (bytes-blob cat) (text-blob "") 0 out) 1 "one request")
+    (assert-eq (has (bytes-blob out) (text-blob "missing-glyphs\tcjk-tc\tfont\tfont/cjk-tc\t")) 1 "for cjk-tc")))
+
+(deftest test-pack-required
+  (let [^Bytes out (new-bytes)]
+    (assert-eq (pq-required (text-blob "") out) 0 "nothing failed, no error")
+    (assert-eq (bytes-len out) 0 "and no text"))
+  (let [^Bytes out2 (new-bytes)]
+    (assert-eq (pq-required (text-blob "pack-declined:font/thai; fallback: f\npack-deferred:hyph-utf8/pl; fallback: g\n") out2) 2 "two notes")
+    (assert-eq (has (bytes-blob out2) (text-blob "pack-required: pack-declined:font/thai; fallback: f | pack-deferred:hyph-utf8/pl; fallback: g")) 1 "named, each note")))
 
 (deftest test-pack-requests-from-the-catalogue
   (let [^Bytes cat (new-bytes) ^Bytes out (new-bytes)]

@@ -4629,13 +4629,26 @@ it, as TeX's lccode makes it, except `.`, `-` and `‐`. The rules:
      bytes it always did. CACHE uses memory and the cache and asks the hook;
      only AUTO with a fetcher reaches the network. The handler answers each
      request FETCH, PROVIDE (bytes), DECLINE or DEFER.
-   - **A render never fails for a pack.** What is obtained is registered on
-     a copy of the configuration (as rule 1 and §5.3's font packs register)
-     and the document is rendered again by an engine built from it; what is
-     not leaves a note (`pack-declined:ID; fallback: ...`) and the first
-     render stands: no hyphenation for that language, UAX #14 breaking, the
-     configured fonts. Determinism (rule 4) holds per answer: the same
+   - **A render does not fail for a pack unless asked to.** What is obtained
+     is registered on a copy of the configuration (as rule 1 and §5.3's font
+     packs register) and the document is rendered again by an engine built
+     from it; what is not leaves a note (`pack-declined:ID; fallback: ...`)
+     and the first render stands: no hyphenation for that language, UAX #14
+     breaking, the configured fonts. A REQUIRED handler (D1473: `SetRequired`
+     / `required` / `Required`, `NOME_PACKS_REQUIRED` in C, `--require-packs`
+     in the CLI; off by default) instead fails the render with
+     `pack-required: NOTE | NOTE` (kin's `pq-required`), naming each request
+     that ended without its bytes; in mode NEVER it asks nothing and fails any
+     render that needs a pack. Determinism (rule 4) holds per answer: the same
      document, settings and obtained bytes print the same PDF in every host.
+   - **A font request names the face the fallback would use (D1473).** A
+     character no face drew asks for the pack §5.3's fallback draws it in
+     (`bf-pack-script`, `bf-pack-rank`): kana cjk-jp, Hangul cjk-kr, Bopomofo
+     cjk-tc, Han the pack its element's content language names
+     (`ut-cjk-region`: `ja`, `ko`, `zh-Hant`/`TW`/`HK`/`MO`/`yue`,
+     `zh-Hans`/`CN`/`SG`/`MY`/`zh`); Han no language places asks for nothing
+     when another CJK pack is asked for (that pack draws it) and for cjk-sc
+     otherwise.
    - **Licences are the end user's choice.** A `fetch-only` resource
      (copyleft-only: GPL, LGPL, CC BY-SA) is never in a nome package; a
      request for one carries its licence and URL, and the handler decides.

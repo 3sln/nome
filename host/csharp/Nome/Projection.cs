@@ -92,6 +92,8 @@ public sealed class Projection {
     // counted. The Go host's `MissingGlyphs` has the rest.
     internal int Missing;
     internal string MissingText = "";
+    // The same characters as a pack request reads them (D1473).
+    internal string MissingWants = "";
     public int MissingGlyphs() { return Missing; }
     // The same warning in words: each character or run and the
     // `font-family` list its elements tried. "" when none.

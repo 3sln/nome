@@ -138,7 +138,10 @@ int32_t nome_config_pack(nome_config *cfg, const uint8_t *data, int32_t data_len
  * The callbacks run inline on the rendering thread; any may be NULL; every
  * string they see is NUL-terminated and borrowed for the call. An event
  * callback answering nonzero cancels the download. */
-enum { NOME_PACKS_NEVER = 1, NOME_PACKS_CACHE = 2, NOME_PACKS_AUTO = 3 };
+/* D1473: NOME_PACKS_REQUIRED or'd into the mode makes a request that ends
+ * without its bytes fail the render (its error `pack-required: NOTE | NOTE`)
+ * instead of falling back; with NOME_PACKS_NEVER, any render that needs a pack. */
+enum { NOME_PACKS_NEVER = 1, NOME_PACKS_CACHE = 2, NOME_PACKS_AUTO = 3, NOME_PACKS_REQUIRED = 16 };
 enum { NOME_PACK_DEFER = 0, NOME_PACK_FETCH = 1, NOME_PACK_PROVIDE = 2, NOME_PACK_DECLINE = 3 };
 enum { NOME_PACK_MISSING = 0, NOME_PACK_QUEUED = 1, NOME_PACK_DOWNLOADING = 2, NOME_PACK_VERIFYING = 3,
        NOME_PACK_READY = 4, NOME_PACK_FAILED = 5, NOME_PACK_DECLINED = 6 };

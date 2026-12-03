@@ -48,7 +48,8 @@
             [nome.cssvalues :refer [number-value]]
             [nome.usedlen :refer [ul-font-size ul-lh-ctx ul-pct-add ul-length ul-shape-margin
                                   ul-radius-half-lh]]
-            [nome.usedtext :refer [ut-writer us-shape-outside ut-from ut-to us-font-family
+            [nome.bundledfonts :refer [bf-pack-script bs-han]]
+            [nome.usedtext :refer [ut-writer us-shape-outside ut-from ut-to us-font-family ut-cjk-region
                                    us-border-top-left-radius us-border-top-right-radius
                                    us-border-bottom-right-radius
                                    us-border-bottom-left-radius]]
@@ -235,6 +236,25 @@
       (do (bytes-push out 59) (bytes-push out 32)
           (bytes-push out 97) (bytes-push out 110) (bytes-push out 100) (bytes-push out 32)
           (bytes-push out 109) (bytes-push out 111) (bytes-push out 114) (bytes-push out 101)))
+    (return n)))
+
+(defn ^:pub ^I32 pj-missing-wants [^Cells info ^Cells nodes ^Cells attrs ^Cells text ^:mut ^Bytes out]
+  (comment "D1473: the missing characters as a pack request reads them")
+  (comment "(`pq-font-packs`): `U+XXXX` in the order they were met, a CJK one")
+  (comment "followed by `/R`, the CJK region its element's content language")
+  (comment "names (`ut-cjk-region`, the fallback's own reading of `lang`,")
+  (comment "D1360), where one does. Space-separated; empty when none.")
+  (if (<= (cells-len info) (pj-info-missing-list)) (return 0))
+  (let [^I32 n (cells-at info (pj-info-missing)) ^:mut ^I32 i 0]
+    (while (< i n)
+      (let [^I32 cp (cells-at info (+ (pj-info-missing-list) (* i 2)))
+            ^I32 el (cells-at info (+ (+ (pj-info-missing-list) (* i 2)) 1))]
+        (if (> i 0) (bytes-push out 32))
+        (pj-hex out cp)
+        (if (>= (bf-pack-script cp) (bs-han))
+          (let [^I32 region (ut-cjk-region nodes attrs text el)]
+            (if (>= region 0) (do (bytes-push out 47) (bytes-push out (+ 48 region))))))
+        (set i (+ i 1))))
     (return n)))
 
 (defn ^I32 pj-abs-widths [^:mut ^Cells model ^Cells boxes ^Cells kids ^Cells intr

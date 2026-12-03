@@ -277,6 +277,19 @@ pub fn cache_root() -> Result<PathBuf, String> {
     Ok(if cfg!(target_os = "macos") { home.join("Library/Caches/nome") } else { home.join(".cache/nome") })
 }
 
+/// An entry's URLs, best first, as the library asks them (kin's `pq-urls`
+/// over the entry's own catalogue row).
+pub fn entry_urls(entry: &Entry, mirrors: &[String], replace: bool) -> Vec<String> {
+    use nome::nome::packreq;
+    let row = [entry.kind.name(), &entry.id, &entry.tags.join(","), &entry.format, &entry.bytes.to_string(), &entry.sha256,
+               &entry.licence, if entry.fetch_only { "fetch-only" } else { "ship" }, &entry.version, &entry.url].join("\t");
+    let mut rows = Cells::new();
+    if packreq::pq_rows(row.as_bytes(), &mut rows) != 1 { return vec![entry.url.clone()]; }
+    let mut out = Vec::new();
+    packreq::pq_urls(row.as_bytes(), &mut rows, 0, mirrors.join("\n").as_bytes(), replace as i32, &mut out);
+    String::from_utf8_lossy(&out).split(' ').filter(|u| !u.is_empty()).map(String::from).collect()
+}
+
 pub struct Cache { pub dir: PathBuf }
 
 impl Cache {
@@ -303,13 +316,30 @@ impl Cache {
         }
     }
 
-    /// Downloads `entry` over HTTPS with curl (transport only: no redirects,
-    /// no .curlrc, HTTPS to the end), into a temporary file in the cache,
+    /// Downloads `entry` from the first of its URLs that answers with its
+    /// bytes (D1473: the library's list, kin's `pq-urls` -- the pinned URL,
+    /// the same commit on jsDelivr, then `mirrors`, or with `replace` only
+    /// them); a URL that is not HTTPS is skipped, and a failure or a wrong
+    /// byte moves to the next one.
+    pub fn fetch(&self, entry: &Entry, mirrors: &[String], replace: bool) -> Result<Vec<u8>, String> {
+        let urls = entry_urls(entry, mirrors, replace);
+        let mut errors = Vec::new();
+        for url in &urls {
+            match check_url(url).and_then(|()| self.fetch_url(entry, url)) {
+                Ok(d) => return Ok(d),
+                Err(e) => errors.push(e),
+            }
+        }
+        if errors.is_empty() { return Err(format!("fetching {}: no URL", entry.id)); }
+        Err(errors.join("; "))
+    }
+
+    /// One URL over HTTPS with curl (transport only: no redirects, no
+    /// .curlrc, HTTPS to the end), into a temporary file in the cache,
     /// verifies size and digest, and renames it into place, so the cache only
     /// ever holds whole, verified files. Downloaded bytes are data: nothing
     /// is executed or made executable.
-    pub fn fetch(&self, entry: &Entry) -> Result<Vec<u8>, String> {
-        check_url(&entry.url)?;
+    fn fetch_url(&self, entry: &Entry, url: &str) -> Result<Vec<u8>, String> {
         let tmp = self.tmp();
         fs::create_dir_all(&tmp).map_err(|e| format!("{}: {e}", tmp.display()))?;
         fs::create_dir_all(self.dir.join("sha256")).map_err(|e| format!("{}: {e}", self.dir.display()))?;
@@ -324,17 +354,17 @@ impl Cache {
             .args(["--disable", "--silent", "--show-error", "--proto", "=https", "--proto-redir", "=https",
                 "--max-redirs", "0", "--max-time", "600", "--max-filesize", &entry.bytes.to_string(),
                 "--write-out", "%{http_code}", "--output"])
-            .arg(&part).arg("--").arg(&entry.url)
+            .arg(&part).arg("--").arg(url)
             .output().map_err(|e| format!("fetching {}: cannot run curl: {e}", entry.id))?;
         let code = String::from_utf8_lossy(&out.stdout).trim().to_string();
         if !out.status.success() {
-            return Err(format!("fetching {} from {}: {}", entry.id, entry.url, String::from_utf8_lossy(&out.stderr).trim()));
+            return Err(format!("fetching {} from {}: {}", entry.id, url, String::from_utf8_lossy(&out.stderr).trim()));
         }
         if code != "200" {
-            return Err(format!("fetching {} from {}: HTTP {code} (redirects are not followed)", entry.id, entry.url));
+            return Err(format!("fetching {} from {}: HTTP {code} (redirects are not followed)", entry.id, url));
         }
         let data = fs::read(&part).map_err(|e| format!("{}: {e}", part.display()))?;
-        verify(&data, entry.bytes, &entry.sha256).map_err(|e| format!("fetching {} from {}: {e}", entry.id, entry.url))?;
+        verify(&data, entry.bytes, &entry.sha256).map_err(|e| format!("fetching {} from {}: {e}", entry.id, url))?;
         let dst = self.path(&entry.sha256);
         if let Err(e) = fs::rename(&part, &dst) {
             if !dst.is_file() { return Err(format!("{}: {e}", dst.display())); }
@@ -458,6 +488,8 @@ pub struct Store {
     pub cache: Cache,
     pub lock: Option<(PathBuf, Lock)>,
     pub offline: bool,
+    /// The app's mirrors (`--mirror`, D1473), after the catalogue's URLs.
+    pub mirrors: Vec<String>,
 }
 
 impl Store {
@@ -473,7 +505,7 @@ impl Store {
             Some(p) => { let l = if create && !p.exists() { Lock::default() } else { read_lock(&p)? }; Some((p, l)) }
             None => None,
         };
-        Ok(Store { catalogue, cache: Cache::new(cache_root()?), lock, offline })
+        Ok(Store { catalogue, cache: Cache::new(cache_root()?), lock, offline, mirrors: Vec::new() })
     }
 
     /// A catalogue entry's verified bytes: the cache, else the network when
@@ -486,7 +518,7 @@ impl Store {
         if self.offline {
             return Err(format!("{} is not cached and the network is off", entry.id));
         }
-        let d = self.cache.fetch(entry)?;
+        let d = self.cache.fetch(entry, &self.mirrors, false)?;
         eprintln!("nome: fetched {} ({}, {} bytes, {}) into {}", entry.id, entry.tags.join(","), entry.bytes, entry.licence, self.cache.dir.display());
         Ok(d)
     }

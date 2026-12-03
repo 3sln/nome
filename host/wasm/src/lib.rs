@@ -1304,7 +1304,7 @@ pub extern "C" fn nome_config_clone(cfg: i32) -> i32 {
 pub unsafe extern "C" fn nome_pack_requests(projection: i32, hp: *const u8, hn: i32, cp: *const u8, cn: i32,
                                             mp: *const u8, mn: i32, replace: i32) -> i32 {
     let (hyph, seg, glyphs) = PROJECTIONS.with(|ps| match ps.borrow().get(projection as usize) {
-        Some(Some((_, _, p))) => (p.missing_hyphenation(), p.missing_segmentation(), p.missing_glyph_text()),
+        Some(Some((_, _, p))) => (p.missing_hyphenation(), p.missing_segmentation(), p.missing_glyph_wants()),
         _ => (String::new(), String::new(), String::new()),
     });
     let mut cat = bytes(cp, cn);
@@ -1312,6 +1312,15 @@ pub unsafe extern "C" fn nome_pack_requests(projection: i32, hp: *const u8, hn: 
     let mut out = Vec::new();
     nome::packreq::pq_requests(hyph.as_bytes(), seg.as_bytes(), glyphs.as_bytes(), &bytes(hp, hn), &cat,
                                &bytes(mp, mn), replace, &mut out);
+    said(String::from_utf8_lossy(&out).into_owned())
+}
+
+// D1473: a required `Packs`'s error from the failed requests' notes, one a
+// line (`pq-required`); "" when there are none.
+#[no_mangle]
+pub unsafe extern "C" fn nome_pack_required(np: *const u8, nn: i32) -> i32 {
+    let mut out = Vec::new();
+    nome::packreq::pq_required(&bytes(np, nn), &mut out);
     said(String::from_utf8_lossy(&out).into_owned())
 }
 

@@ -85,6 +85,45 @@ func TestPackFontClasses(t *testing.T) {
 	port.AssertEq(t, port.CellsAt(q, 1), 6, "hangul is cjk-kr")
 }
 
+func TestPackFontLanguages(t *testing.T) {
+	// D1473: the pack a character asks for is the one the fallback draws it in.
+	var a *port.Cells = port.NewCells()
+	port.AssertEq(t, packreq.PqFontPacks(port.TextBlob("U+4E2D/3"), a), 1, "zh-Hant han")
+	port.AssertEq(t, port.CellsAt(a, 0), 8, "is cjk-tc, not cjk-sc")
+	var b *port.Cells = port.NewCells()
+	port.AssertEq(t, packreq.PqFontPacks(port.TextBlob("U+4E2D/0 U+6587/1"), b), 2, "ja and ko han")
+	port.AssertEq(t, port.CellsAt(b, 0), 5, "ja is cjk-jp")
+	port.AssertEq(t, port.CellsAt(b, 1), 6, "ko is cjk-kr")
+	var c *port.Cells = port.NewCells()
+	port.AssertEq(t, packreq.PqFontPacks(port.TextBlob("U+4E2D/2 U+3042/3"), c), 2, "zh han, kana in a zh-Hant element")
+	port.AssertEq(t, port.CellsAt(c, 0), 7, "zh is cjk-sc")
+	port.AssertEq(t, port.CellsAt(c, 1), 5, "kana is cjk-jp whatever the language")
+	var d *port.Cells = port.NewCells()
+	port.AssertEq(t, packreq.PqFontPacks(port.TextBlob("U+4E2D U+AC00"), d), 1, "han no language places, beside hangul")
+	port.AssertEq(t, port.CellsAt(d, 0), 6, "is drawn by cjk-kr, so asks for no cjk-sc")
+	var e *port.Cells = port.NewCells()
+	port.AssertEq(t, packreq.PqFontPacks(port.TextBlob("U+4E2D U+6587/3"), e), 1, "han without a language beside zh-Hant han")
+	port.AssertEq(t, port.CellsAt(e, 0), 8, "is cjk-tc's too")
+	var f *port.Cells = port.NewCells()
+	port.AssertEq(t, packreq.PqFontPacks(port.TextBlob("U+3105 U+0870"), f), 2, "bopomofo, arabic extended-b")
+	port.AssertEq(t, port.CellsAt(f, 0), 8, "bopomofo is cjk-tc")
+	port.AssertEq(t, port.CellsAt(f, 1), 0, "arabic extended-b is arabic, as the fallback has it")
+	var cat *port.Bytes = port.NewBytes()
+	var out *port.Bytes = port.NewBytes()
+	packreq.PqBuiltin(cat)
+	port.AssertEq(t, packreq.PqRequests(port.TextBlob(""), port.TextBlob(""), port.TextBlob("U+6F22/3"), port.TextBlob(""), port.BytesBlob(cat), port.TextBlob(""), 0, out), 1, "one request")
+	port.AssertEq(t, has(port.BytesBlob(out), port.TextBlob("missing-glyphs\tcjk-tc\tfont\tfont/cjk-tc\t")), 1, "for cjk-tc")
+}
+
+func TestPackRequired(t *testing.T) {
+	var out *port.Bytes = port.NewBytes()
+	port.AssertEq(t, packreq.PqRequired(port.TextBlob(""), out), 0, "nothing failed, no error")
+	port.AssertEq(t, port.BytesLen(out), 0, "and no text")
+	var out2 *port.Bytes = port.NewBytes()
+	port.AssertEq(t, packreq.PqRequired(port.TextBlob("pack-declined:font/thai; fallback: f\npack-deferred:hyph-utf8/pl; fallback: g\n"), out2), 2, "two notes")
+	port.AssertEq(t, has(port.BytesBlob(out2), port.TextBlob("pack-required: pack-declined:font/thai; fallback: f | pack-deferred:hyph-utf8/pl; fallback: g")), 1, "named, each note")
+}
+
 func TestPackRequestsFromTheCatalogue(t *testing.T) {
 	var cat *port.Bytes = port.NewBytes()
 	var out *port.Bytes = port.NewBytes()

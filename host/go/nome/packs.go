@@ -11,7 +11,9 @@ package nome
 // integrity check (`pq-verify`) before it is cached or registered. What is
 // answered is registered on a copy of the config and the document rendered
 // again; what is not falls back (no hyphenation for that language, UAX #14
-// breaking, the configured fonts) with a note, and the render never fails.
+// breaking, the configured fonts) with a note, and the render goes on --
+// unless the `Packs` is REQUIRED (SetRequired, D1473), when it fails with
+// `pack-required: NOTE | NOTE`.
 //
 // THE LIBRARY DEFAULT IS emon's: a config without `Packs`, or a `Packs` in
 // mode NEVER (NewPacks's), asks nothing and fetches nothing, so it renders as
@@ -165,6 +167,7 @@ type Packs struct {
 	onStatus  func(PackStatus)
 	notes     []string
 	memory    map[string][]byte
+	required  bool
 }
 
 // NewPacks is mode NEVER with the default cache directory and no fetcher.
@@ -178,6 +181,12 @@ func DefaultPacks() *Packs {
 }
 
 func (p *Packs) SetMode(m PacksMode) *Packs { p.mode = m; return p }
+
+// SetRequired makes a request that ends without its bytes fail the render
+// (a panic, `pack-required: NOTE | NOTE`, the notes those requests left)
+// instead of falling back (D1473). Off by default. In mode NEVER a required
+// Packs asks nothing and fails any render that needs a pack.
+func (p *Packs) SetRequired(on bool) *Packs { p.required = on; return p }
 
 // OnPackNeeded sets the hook, asked for every request that is not present
 // (unless the mode is NEVER). A hook that panics declines.
@@ -224,7 +233,7 @@ var fontPackNames = []string{"arabic", "hebrew", "devanagari", "bengali", "thai"
 
 // Requests is what `proj` needs that `cfg` has not registered.
 func (p *Packs) Requests(cfg *Config, proj *Projection) []PackRequest {
-	if proj == nil || (proj.missingHyphenation == "" && proj.missingSegmentation == "" && proj.missingText == "") {
+	if proj == nil || (proj.missingHyphenation == "" && proj.missingSegmentation == "" && proj.missingWants == "") {
 		return nil
 	}
 	var have strings.Builder
@@ -242,7 +251,7 @@ func (p *Packs) Requests(cfg *Config, proj *Projection) []PackRequest {
 		replace = 1
 	}
 	out := port.NewBytes()
-	packreq.PqRequests([]byte(proj.missingHyphenation), []byte(proj.missingSegmentation), []byte(proj.missingText),
+	packreq.PqRequests([]byte(proj.missingHyphenation), []byte(proj.missingSegmentation), []byte(proj.missingWants),
 		[]byte(have.String()), cat, []byte(p.mirrors), replace, out)
 	return parsePackRequests(string(out.V))
 }
@@ -266,13 +275,17 @@ func parsePackRequests(text string) []PackRequest {
 // `cfg` (which a later engine reads); it answers how many it registered. A
 // request that ends without bytes leaves a note and its fallback.
 func (p *Packs) Answer(cfg *Config, proj *Projection) int {
-	if p == nil || p.mode == PacksNever {
+	if p == nil || (p.mode == PacksNever && !p.required) {
 		return 0
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	registered := 0
+	registered, before := 0, len(p.notes)
 	for _, r := range p.Requests(cfg, proj) {
+		if p.mode == PacksNever {
+			p.note(packreq.PqNoteUnavailable(), r, "the mode is never")
+			continue
+		}
 		data, ok := p.obtain(r)
 		if !ok {
 			continue
@@ -283,6 +296,11 @@ func (p *Packs) Answer(cfg *Config, proj *Projection) int {
 			continue
 		}
 		registered++
+	}
+	if p.required && len(p.notes) > before {
+		out := port.NewBytes()
+		packreq.PqRequired([]byte(strings.Join(p.notes[before:], "\n")), out)
+		panic(string(out.V))
 	}
 	return registered
 }
@@ -564,10 +582,10 @@ func HTTPPackFetcher() PackFetcher {
 // The copy has no `Packs`, so it asks nothing again.
 func (e *Engine) packed(proj *Projection) *Engine {
 	ps := e.cfg.answer
-	if ps == nil || ps.mode == PacksNever {
+	if ps == nil || (ps.mode == PacksNever && !ps.required) {
 		return nil
 	}
-	if proj.missingHyphenation == "" && proj.missingSegmentation == "" && proj.missingText == "" {
+	if proj.missingHyphenation == "" && proj.missingSegmentation == "" && proj.missingWants == "" {
 		return nil
 	}
 	next := e.cfg.clone()

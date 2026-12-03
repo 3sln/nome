@@ -27,6 +27,7 @@
             [nome.port :refer [cells-len cells-at cells-push cells-set cells-fill cells-drop blob-len blob-u8]]
             [nome.packcat :refer [pq-cat-size pq-cat-at]]
             [nome.digest :refer [dg-sha256]]
+            [nome.bundledfonts :refer [bf-pack-script bs-han bs-kana bs-hangul bs-bopomofo]]
             [kin.lang :refer [defdata defn return let set while if comment do
                               and or + - * < > <= >= == != quot rem]]))
 
@@ -44,7 +45,8 @@
          "; fallback: " ": "
          "arabic" "hebrew" "devanagari" "bengali" "thai" "cjk-jp" "cjk-kr" "cjk-sc" "cjk-tc"
          "{sha}" "{id}" "{name}"
-         "https://" "http://" "127.0.0.1" "localhost" "[::1]"]
+         "https://" "http://" "127.0.0.1" "localhost" "[::1]"
+         "pack-required: " " | "]
   :accessors {^I32 pq-phrase-at [^I32 ignored ^I32 i]})
 
 (defn ^I32 pq-p-reason [] (return 0))
@@ -64,6 +66,8 @@
 (defn ^I32 pq-p-https [] (return 38))
 (defn ^I32 pq-p-http [] (return 39))
 (defn ^I32 pq-p-loop [] (return 40))
+(defn ^I32 pq-p-required [] (return 43))
+(defn ^I32 pq-p-bar [] (return 44))
 
 (defn ^I32 pq-say [^:mut ^Bytes out ^I32 k]
   (let [^I32 start (pq-phrase-at 0 (+ 1 (* k 2)))
@@ -232,22 +236,6 @@
 
 ;; ------------------------------------------------------------- font packs
 
-(defn ^:pub ^I32 pq-script-pack [^I32 c]
-  (comment "Which font pack draws code point `c`: 0 arabic, 1 hebrew, 2")
-  (comment "devanagari, 3 bengali, 4 thai, 10 kana, 11 hangul, 12 han (the")
-  (comment "CJK classes `pq-requests` turns into cjk-jp, cjk-kr or cjk-sc),")
-  (comment "-1 none.")
-  (if (or (and (>= c 1536) (<= c 1791)) (or (and (>= c 1872) (<= c 1919)) (or (and (>= c 2208) (<= c 2303))
-          (or (and (>= c 64336) (<= c 65023)) (and (>= c 65136) (<= c 65279)))))) (return 0))
-  (if (or (and (>= c 1424) (<= c 1535)) (and (>= c 64285) (<= c 64335))) (return 1))
-  (if (or (and (>= c 2304) (<= c 2431)) (and (>= c 43232) (<= c 43263))) (return 2))
-  (if (and (>= c 2432) (<= c 2559)) (return 3))
-  (if (and (>= c 3584) (<= c 3711)) (return 4))
-  (if (or (and (>= c 12352) (<= c 12543)) (and (>= c 12784) (<= c 12799))) (return 10))
-  (if (or (and (>= c 4352) (<= c 4607)) (or (and (>= c 12592) (<= c 12687)) (and (>= c 44032) (<= c 55215)))) (return 11))
-  (if (or (and (>= c 19968) (<= c 40959)) (or (and (>= c 13312) (<= c 19903)) (and (>= c 131072) (<= c 205743)))) (return 12))
-  (return -1))
-
 (defn ^I32 pq-hex [^I32 c]
   (if (and (>= c 48) (<= c 57)) (return (- c 48)))
   (if (and (>= c 65) (<= c 70)) (return (- c 55)))
@@ -255,42 +243,56 @@
   (return -1))
 
 (defn ^:pub ^I32 pq-font-packs [^Blob glyphs ^:mut ^Cells out]
-  (comment "The font packs the missing-glyph warning's `U+XXXX` code points")
-  (comment "need, as phrase offsets from `arabic` (0 to 8), in the order the")
-  (comment "text first needs them: CJK text wants cjk-jp when it has kana,")
-  (comment "cjk-kr for hangul and cjk-sc for han without kana. Answers how many.")
-  (let [^I32 n (blob-len glyphs) ^Cells rank (new-cells) ^:mut ^I32 at 0 ^:mut ^I32 next 1]
-    (cells-fill rank 13 0)
+  (comment "The font packs the missing characters need, as phrase offsets")
+  (comment "from `arabic` (0 to 8), in the order the text first needs them.")
+  (comment "`glyphs` is `U+XXXX` code points, each optionally followed by")
+  (comment "`/R`, the CJK region its element's content language names")
+  (comment "(`ut-cjk-region`'s 0 jp, 1 kr, 2 sc, 3 tc; `pj-missing-wants`")
+  (comment "writes it) -- the missing-glyph warning's text has none. D1473:")
+  (comment "the pack is the one the fallback would draw the character in")
+  (comment "(`bf-pack-script`, `bf-pack-rank`, D1360): kana is cjk-jp's,")
+  (comment "Hangul cjk-kr's, Bopomofo cjk-tc's, Han the region's pack. Han")
+  (comment "no language places is drawn by whichever CJK pack is there, so")
+  (comment "it asks for none when another CJK pack is asked for, and for")
+  (comment "cjk-sc otherwise (the script heuristic). Answers how many.")
+  (let [^I32 n (blob-len glyphs) ^Cells rank (new-cells) ^:mut ^I32 at 0 ^:mut ^I32 next 1
+        ^:mut ^I32 han 0]
+    (cells-fill rank 9 0)
     (while (< (+ at 2) n)
       (do (if (and (== (blob-u8 glyphs at) 85) (== (blob-u8 glyphs (+ at 1)) 43))
-            (let [^:mut ^I32 j (+ at 2) ^:mut ^I32 c 0]
+            (let [^:mut ^I32 j (+ at 2) ^:mut ^I32 c 0 ^:mut ^I32 region -1 ^:mut ^I32 p -1]
               (while (and (< j n) (and (>= (pq-hex (blob-u8 glyphs j)) 0) (< c 1114112)))
                 (do (set c (+ (* c 16) (pq-hex (blob-u8 glyphs j)))) (set j (+ j 1))))
-              (let [^I32 p (pq-script-pack c)]
-                (if (>= p 0)
-                  (if (== (cells-at rank p) 0)
-                    (do (cells-set rank p next) (set next (+ next 1))))))
+              (if (< (+ j 1) n)
+                (if (and (== (blob-u8 glyphs j) 47)
+                         (and (>= (blob-u8 glyphs (+ j 1)) 48) (<= (blob-u8 glyphs (+ j 1)) 51)))
+                  (do (set region (- (blob-u8 glyphs (+ j 1)) 48)) (set j (+ j 2)))))
+              (let [^I32 s (bf-pack-script c)]
+                (if (and (>= s 1) (< s (bs-han))) (set p (- s 1)))
+                (if (== s (bs-kana)) (set p 5))
+                (if (== s (bs-hangul)) (set p 6))
+                (if (== s (bs-bopomofo)) (set p 8))
+                (if (== s (bs-han))
+                  (if (>= region 0)
+                    (set p (+ 5 region))
+                    (if (== han 0) (do (set han next) (set next (+ next 1)))))))
+              (if (>= p 0)
+                (if (== (cells-at rank p) 0)
+                  (do (cells-set rank p next) (set next (+ next 1)))))
               (set at j))
             (set at (+ at 1)))))
-    (comment "One slot for the CJK group, at its first class's rank.")
-    (let [^:mut ^I32 cjk 0 ^:mut ^I32 k 10]
-      (while (<= k 12)
-        (do (if (> (cells-at rank k) 0)
-              (if (or (== cjk 0) (< (cells-at rank k) cjk)) (set cjk (cells-at rank k))))
-            (set k (+ k 1))))
-      (let [^:mut ^I32 r 1 ^:mut ^I32 count 0]
-        (while (< r next)
-          (do (let [^:mut ^I32 p2 0]
-                (while (<= p2 4)
-                  (do (if (== (cells-at rank p2) r) (do (cells-push out p2) (set count (+ count 1))))
-                      (set p2 (+ p2 1)))))
-              (if (== r cjk)
-                (do (if (> (cells-at rank 10) 0) (do (cells-push out 5) (set count (+ count 1))))
-                    (if (> (cells-at rank 11) 0) (do (cells-push out 6) (set count (+ count 1))))
-                    (if (and (> (cells-at rank 12) 0) (== (cells-at rank 10) 0))
-                      (do (cells-push out 7) (set count (+ count 1))))))
-              (set r (+ r 1))))
-        (return count)))))
+    (if (> han 0)
+      (if (and (== (cells-at rank 5) 0) (and (== (cells-at rank 6) 0)
+                                             (and (== (cells-at rank 7) 0) (== (cells-at rank 8) 0))))
+        (cells-set rank 7 han)))
+    (let [^:mut ^I32 r 1 ^:mut ^I32 count 0]
+      (while (< r next)
+        (do (let [^:mut ^I32 p2 0]
+              (while (< p2 9)
+                (do (if (== (cells-at rank p2) r) (do (cells-push out p2) (set count (+ count 1))))
+                    (set p2 (+ p2 1)))))
+            (set r (+ r 1))))
+      (return count))))
 
 ;; ------------------------------------------------------------------- URLs
 
@@ -449,7 +451,8 @@
                               ^Blob mirrors ^I32 replace ^:mut ^Bytes out]
   (comment "The requests a render's warnings come to: `hyph` and `seg` the")
   (comment "projection's missing-dictionary lists (`pl, cy`), `glyphs` its")
-  (comment "missing-glyph text, `have` the ids already registered or already")
+  (comment "missing characters (`pj-missing-wants`, or the warning's text;")
+  (comment "see `pq-font-packs`), `have` the ids already registered or already")
   (comment "answered, one a line (asked for again they would change nothing),")
   (comment "`cat` the catalogue (`pq-builtin`'s or a replacement), `mirrors`")
   (comment "and `replace` the app's mirrors. Hyphenation first, then")
@@ -552,3 +555,20 @@
   (pq-say out (pq-p-then))
   (pq-copy out fallback 0 (blob-len fallback))
   (return 0))
+
+
+(defn ^:pub ^I32 pq-required [^Blob notes ^:mut ^Bytes out]
+  (comment "D1473: a STRICT `Packs` (`SetRequired`) fails the render instead")
+  (comment "of falling back. Its error, `pack-required: NOTE | NOTE`, from the")
+  (comment "notes (one a line) of the requests that ended without their bytes;")
+  (comment "nothing when there are none. Answers how many notes it named.")
+  (let [^I32 n (blob-len notes) ^:mut ^I32 s 0 ^:mut ^I32 j 0 ^:mut ^I32 count 0]
+    (while (<= j n)
+      (do (if (or (== j n) (== (blob-u8 notes j) 10))
+            (do (if (> j s)
+                  (do (if (== count 0) (pq-say out (pq-p-required)) (pq-say out (pq-p-bar)))
+                      (pq-copy out notes s (- j s))
+                      (set count (+ count 1))))
+                (set s (+ j 1))))
+          (set j (+ j 1))))
+    (return count)))

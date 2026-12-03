@@ -693,6 +693,13 @@ public final class Document {
         return new String(nome.Port.bytesBlob(msg), java.nio.charset.StandardCharsets.UTF_8);
     }
 
+    /** The missing characters as a pack request reads them (D1473, {@code pj-missing-wants}). */
+    String missingWants(nome.Port.Cells info) {
+        nome.Port.Bytes msg = nome.Port.newBytes();
+        nome.Projloop.pjMissingWants(info, nodes, attrs, text, msg);
+        return new String(nome.Port.bytesBlob(msg), java.nio.charset.StandardCharsets.UTF_8);
+    }
+
     /** The missing-dictionary warning (B15, {@code hr-missing}). */
     String missingHyphenation() {
         nome.Port.Bytes msg = nome.Port.newBytes();

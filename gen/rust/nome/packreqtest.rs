@@ -78,6 +78,45 @@ fn test_pack_font_classes() {
     crate::port::assert_eq(crate::port::cells_at(q, 1), 6, "hangul is cjk-kr");
 }
 #[test]
+fn test_pack_font_languages() {
+    // D1473: the pack a character asks for is the one the fallback draws it in.
+    let a: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::assert_eq(pq_font_packs(&crate::port::text_blob("U+4E2D/3")[..], a), 1, "zh-Hant han");
+    crate::port::assert_eq(crate::port::cells_at(a, 0), 8, "is cjk-tc, not cjk-sc");
+    let b: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::assert_eq(pq_font_packs(&crate::port::text_blob("U+4E2D/0 U+6587/1")[..], b), 2, "ja and ko han");
+    crate::port::assert_eq(crate::port::cells_at(b, 0), 5, "ja is cjk-jp");
+    crate::port::assert_eq(crate::port::cells_at(b, 1), 6, "ko is cjk-kr");
+    let c: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::assert_eq(pq_font_packs(&crate::port::text_blob("U+4E2D/2 U+3042/3")[..], c), 2, "zh han, kana in a zh-Hant element");
+    crate::port::assert_eq(crate::port::cells_at(c, 0), 7, "zh is cjk-sc");
+    crate::port::assert_eq(crate::port::cells_at(c, 1), 5, "kana is cjk-jp whatever the language");
+    let d: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::assert_eq(pq_font_packs(&crate::port::text_blob("U+4E2D U+AC00")[..], d), 1, "han no language places, beside hangul");
+    crate::port::assert_eq(crate::port::cells_at(d, 0), 6, "is drawn by cjk-kr, so asks for no cjk-sc");
+    let e: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::assert_eq(pq_font_packs(&crate::port::text_blob("U+4E2D U+6587/3")[..], e), 1, "han without a language beside zh-Hant han");
+    crate::port::assert_eq(crate::port::cells_at(e, 0), 8, "is cjk-tc's too");
+    let f: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::assert_eq(pq_font_packs(&crate::port::text_blob("U+3105 U+0870")[..], f), 2, "bopomofo, arabic extended-b");
+    crate::port::assert_eq(crate::port::cells_at(f, 0), 8, "bopomofo is cjk-tc");
+    crate::port::assert_eq(crate::port::cells_at(f, 1), 0, "arabic extended-b is arabic, as the fallback has it");
+    let cat: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let out: &mut Vec<u8> = &mut Vec::<u8>::new();
+    pq_builtin(cat);
+    crate::port::assert_eq(pq_requests(&crate::port::text_blob("")[..], &crate::port::text_blob("")[..], &crate::port::text_blob("U+6F22/3")[..], &crate::port::text_blob("")[..], &(cat)[..], &crate::port::text_blob("")[..], 0, out), 1, "one request");
+    crate::port::assert_eq(has(&(out)[..], &crate::port::text_blob("missing-glyphs\tcjk-tc\tfont\tfont/cjk-tc\t")[..]), 1, "for cjk-tc");
+}
+#[test]
+fn test_pack_required() {
+    let out: &mut Vec<u8> = &mut Vec::<u8>::new();
+    crate::port::assert_eq(pq_required(&crate::port::text_blob("")[..], out), 0, "nothing failed, no error");
+    crate::port::assert_eq((out).len() as i32, 0, "and no text");
+    let out2: &mut Vec<u8> = &mut Vec::<u8>::new();
+    crate::port::assert_eq(pq_required(&crate::port::text_blob("pack-declined:font/thai; fallback: f\npack-deferred:hyph-utf8/pl; fallback: g\n")[..], out2), 2, "two notes");
+    crate::port::assert_eq(has(&(out2)[..], &crate::port::text_blob("pack-required: pack-declined:font/thai; fallback: f | pack-deferred:hyph-utf8/pl; fallback: g")[..]), 1, "named, each note");
+}
+#[test]
 fn test_pack_requests_from_the_catalogue() {
     let cat: &mut Vec<u8> = &mut Vec::<u8>::new();
     let out: &mut Vec<u8> = &mut Vec::<u8>::new();

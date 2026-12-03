@@ -96,6 +96,7 @@ public final class Packs {
     private java.util.function.Consumer<PackStatus> onStatus;
     private final java.util.List<String> notes = new java.util.ArrayList<>();
     private final java.util.Map<String, byte[]> memory = new java.util.HashMap<>();
+    private boolean required;
 
     /** Mode NEVER, the default cache directory, no fetcher. */
     public Packs() { }
@@ -105,6 +106,12 @@ public final class Packs {
 
     public Packs mode(int m) { this.mode = m; return this; }
     public int mode() { return mode; }
+    /** D1473: a request that ends without its bytes fails the render (a
+     *  RuntimeException, {@code pack-required: NOTE | NOTE}) instead of falling
+     *  back. Off by default. In mode NEVER a required Packs asks nothing and
+     *  fails any render that needs a pack. */
+    public Packs required(boolean on) { this.required = on; return this; }
+    public boolean required() { return required; }
     /** The hook, asked for every request that is not present (unless NEVER). One that throws declines. */
     public Packs onPackNeeded(java.util.function.Function<PackRequest, PackDecision> f) { this.hook = f; return this; }
     public Packs fetcher(Fetcher f) { this.fetcher = f; return this; }
@@ -161,13 +168,13 @@ public final class Packs {
     /** What {@code proj} needs that {@code cfg} has not registered. */
     public java.util.List<PackRequest> requests(Engine.Config cfg, Projection proj) {
         java.util.List<PackRequest> out = new java.util.ArrayList<>();
-        if (proj.missingHyphenation.isEmpty() && proj.missingSegmentation.isEmpty() && proj.missingText.isEmpty()) return out;
+        if (proj.missingHyphenation.isEmpty() && proj.missingSegmentation.isEmpty() && proj.missingWants.isEmpty()) return out;
         StringBuilder have = new StringBuilder();
         for (String name : FONT_PACKS)
             if (cfg.packs.containsKey(nome.Bundledfonts.bfPackId(name.getBytes(UTF8)))) have.append("font/").append(name).append('\n');
         nome.Port.Bytes b = nome.Port.newBytes();
         nome.Packreq.pqRequests(proj.missingHyphenation.getBytes(UTF8), proj.missingSegmentation.getBytes(UTF8),
-            proj.missingText.getBytes(UTF8), have.toString().getBytes(UTF8), catalogue != null ? catalogue : builtinCatalogue(),
+            proj.missingWants.getBytes(UTF8), have.toString().getBytes(UTF8), catalogue != null ? catalogue : builtinCatalogue(),
             mirrors.getBytes(UTF8), replace ? 1 : 0, b);
         for (String line : new String(nome.Port.bytesBlob(b), UTF8).split("\n")) {
             String[] f = line.split("\t", -1);
@@ -180,9 +187,10 @@ public final class Packs {
      *  {@code cfg}; answers how many. A request that ends without bytes
      *  leaves a note and its fallback. */
     public synchronized int answer(Engine.Config cfg, Projection proj) {
-        if (mode == NEVER) return 0;
-        int n = 0;
+        if (mode == NEVER && !required) return 0;
+        int n = 0, before = notes.size();
         for (PackRequest r : requests(cfg, proj)) {
+            if (mode == NEVER) { note(nome.Packreq.pqNoteUnavailable(), r, "the mode is never"); continue; }
             byte[] data = obtain(r);
             if (data == null) continue;
             try {
@@ -197,6 +205,11 @@ public final class Packs {
                 status(r, FAILED, 0, "", String.valueOf(e.getMessage()), "");
                 note(nome.Packreq.pqNoteRegisterFailed(), r, String.valueOf(e.getMessage()));
             }
+        }
+        if (required && notes.size() > before) {
+            nome.Port.Bytes b = nome.Port.newBytes();
+            nome.Packreq.pqRequired(String.join("\n", notes.subList(before, notes.size())).getBytes(UTF8), b);
+            throw new RuntimeException(new String(nome.Port.bytesBlob(b), UTF8));
         }
         return n;
     }

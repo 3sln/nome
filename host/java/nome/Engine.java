@@ -817,7 +817,7 @@ public final class Engine {
             nome.Port.cellsAt(info, nome.Projloop.pjInfoProgression()));
         p.medium = m;
         p.missing = nome.Port.cellsAt(info, nome.Projloop.pjInfoMissing());
-        if (p.missing > 0) p.missingText = d.missingText(info);
+        if (p.missing > 0) { p.missingText = d.missingText(info); p.missingWants = d.missingWants(info); }
         p.missingHyphenation = d.missingHyphenation();
         p.missingSegmentation = d.missingSegmentation();
         p.princeCompat = d.princeCompat();
@@ -861,7 +861,7 @@ public final class Engine {
         // warnings, registered on a copy and rendered again; with none, or
         // nothing missing, this is the render it always was.
         Packs ps = cfg.packsAnswer;
-        if (ps != null && ps.mode() != Packs.NEVER) {
+        if (ps != null && (ps.mode() != Packs.NEVER || ps.required())) {
             Config next = cfg.copy();
             next.packsAnswer = null;
             if (ps.answer(next, p) > 0) return new Engine(next).render(source, m);

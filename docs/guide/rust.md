@@ -71,6 +71,11 @@ is not falls back with a note. A request whose `redistributable` is false is
 copyleft-only and the end user's choice: show its licence and URL. See
 [settings](../settings.md#pack-requests).
 
+To fail instead of falling back (D1473), make the handler required with
+`.required(true)`: a render with a request that ended without its bytes panics with
+`pack-required: NOTE | NOTE`. A character's font request follows its
+element's `lang` as the fallback does (`zh-Hant` Han asks for cjk-tc).
+
 ```rust unverified: a sketch of the calls; bb packs drives them in every binding
 use nome::packs::{Packs, PackDecision};
 let pk = std::rc::Rc::new(Packs::defaults()

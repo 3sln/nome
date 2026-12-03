@@ -1,0 +1,28 @@
+RED region ignored (unit, rc=1)
+      FAIL go
+        --- FAIL: TestPackFontLanguages (0.00s)
+        FAIL	nome/packreqtest	1.772s
+        FAIL
+RED unplaced han always cjk-sc (unit, rc=1)
+      FAIL go
+        --- FAIL: TestPackFontClasses (0.00s)
+        --- FAIL: TestPackFontLanguages (0.00s)
+        FAIL
+        FAIL	nome/packreqtest	0.240s
+        FAIL
+RED pq-required names nothing (unit, rc=1)
+      FAIL go
+        --- FAIL: TestPackRequired (0.00s)
+        FAIL
+        FAIL	nome/packreqtest	1.157s
+        FAIL
+RED wants without the region (packs, rc=1)
+      FAIL go: cjk by-lang: asks for font/cjk-tc, font/cjk-jp, font/cjk-kr
+      FAIL rust: cjk by-lang: asks for font/cjk-tc, font/cjk-jp, font/cjk-kr
+      FAIL java: cjk by-lang: asks for font/cjk-tc, font/cjk-jp, font/cjk-kr
+      FAIL csharp: cjk by-lang: asks for font/cjk-tc, font/cjk-jp, font/cjk-kr
+      FAIL packs: 15 scenarios, 3 required and 5 CJK-language cases in 4 hosts, 4 failed
+RED go: required ignored (packs, rc=1)
+      FAIL go: required: a declined pack fails the render with pack-required and the notes
+      FAIL go: required in mode never asks nothing and fails
+      FAIL packs: 15 scenarios, 3 required and 5 CJK-language cases in 4 hosts, 2 failed

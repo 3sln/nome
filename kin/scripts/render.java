@@ -156,7 +156,8 @@ public class Render {
         if (mode == 0) return null;
         String cache = System.getenv("NOME_PACK_CACHE");
         nome.Packs p = new nome.Packs().mode(mode).fetcher(nome.Packs.httpFetcher())
-            .cacheDir(cache == null || cache.isEmpty() ? null : Path.of(cache));
+            .cacheDir(cache == null || cache.isEmpty() ? null : Path.of(cache))
+            .required("1".equals(System.getenv("NOME_PACK_REQUIRED")));
         String mirrors = System.getenv("NOME_PACK_MIRRORS");
         if (mirrors != null && !mirrors.isEmpty()) p.mirrors(java.util.Arrays.asList(mirrors.split(",")), true);
         String cat = System.getenv("NOME_PACK_CATALOGUE");

@@ -615,7 +615,9 @@ them, emon's pack SDK in nome's names:
   that throws or panics declines.
 - **Integrity.** Every byte -- cached, provided or downloaded -- must be the
   request's exact size and SHA-256 before it is cached or registered; a
-  cached file that is not is removed. A fetcher asks only HTTPS URLs, or
+  cached file that is not is removed. `nome resources fetch` asks the same
+  URLs in the same order (the pinned one, jsDelivr, then `--mirror`s; HTTPS
+  only). A fetcher asks only HTTPS URLs, or
   HTTP to a loopback host, follows no redirect and stops past the pinned
   size; the next URL is tried after a failure or a mismatch.
 - **Cache.** `ROOT/resources/sha256/HEX`, the `nome` command's layout and
@@ -627,13 +629,29 @@ them, emon's pack SDK in nome's names:
   ready 4 (with `source` memory, cache, provided or download), failed 5,
   declined 6. **Events** (`PackEvent`, downloads): start 1, progress 2, done
   3, failed 4, cancelled 5; answering true cancels.
-- **Fallback, never failure.** What is not obtained leaves a note --
+- **Fallback, unless required.** What is not obtained leaves a note --
   `pack-declined:hyph-utf8/cs; fallback: no hyphenation for cs: ...` (also
   `pack-deferred`, `pack-fetch-unavailable`, `pack-fetch-failed`,
   `pack-hash-mismatch`, `pack-provide-failed`, `pack-register-failed`,
   `pack-cancelled`) -- and the render prints what it printed before. What is
   obtained is registered on a copy of the config and the document rendered
   again; the embedder's config is unchanged.
+- **Required (D1473).** `SetRequired(true)` (Go), `.required(true)` (Rust,
+  Java, JS), `Required(true)` (C#), `mode | NOME_PACKS_REQUIRED` (C, C++),
+  `config-packs`' seventh argument `true` (pod) or `--require-packs` (the
+  `nome` command) makes a request that ends without its bytes FAIL the render
+  instead: `pack-required: NOTE | NOTE`, each failed request's note (a Go
+  panic, a Rust panic, a Java `RuntimeException`, a C# `Exception`, a
+  rejected promise, the C API's error). Off by default. In mode NEVER a
+  required `Packs` asks nothing and fails any render that needs a pack -- a
+  check that a document needs nothing beyond what is registered.
+- **Which font pack.** A character no face drew asks for the pack the
+  fallback would draw it in: Arabic, Hebrew, Devanagari, Bengali and Thai
+  their own; kana cjk-jp, Hangul cjk-kr, Bopomofo cjk-tc; Han by its
+  element's `lang` -- `ja` cjk-jp, `ko` cjk-kr, `zh-Hant`, `zh-TW`, `zh-HK`,
+  `zh-MO` and `yue` cjk-tc, `zh`, `zh-Hans`, `zh-CN`, `zh-SG` cjk-sc -- and
+  Han no `lang` places is drawn by whichever CJK pack the rest asks for, or
+  cjk-sc when none (D1473).
 - **Licences.** A `fetch-only` resource (`Redistributable` false: GPL, LGPL,
   CC BY-SA) is never shipped by nome; fetching it is the end user's choice,
   so a hook shows its licence and URL. The `nome` command fetches it only
