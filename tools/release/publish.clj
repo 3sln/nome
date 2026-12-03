@@ -11,9 +11,10 @@
 ;; Each prints the outcome as `outcome=...` and appends it to $GITHUB_OUTPUT. Credentials come from the environment only and are never printed.
 ;;
 ;;   crates  CARGO_REGISTRY_TOKEN             cargo publish --locked, from dist/stage/rust (the tree `cargo package` verified)
-;;   npm     NPM_TOKEN                        npm publish dist/fonts/3sln-nome-fonts-V.tgz and dist/js/3sln-nome-V.tgz (both, the peer first; each skipped when npm has it)
-;;                                            --access public [--provenance in Actions]; prerelease versions get --tag next
-;;   nuget   NUGET_API_KEY (short-lived, from NuGet/login via Trusted Publishing; real publish only, a dry run needs none)   dotnet nuget push dist/csharp/Nome.V.nupkg (and .snupkg) --skip-duplicate
+;;   npm     (none: Trusted Publishing, OIDC; NPM_TOKEN only if set, for a package's first hand-free publish)
+;;                                            npm publish the twelve tarballs of `npm-packages` (the optional peers first, @3sln/nome last; each skipped when npm has it)
+;;                                            --access public [--provenance in Actions]; prerelease versions get --tag next (D1459)
+;;   nuget   NUGET_API_KEY (short-lived, from NuGet/login via Trusted Publishing; real publish only, a dry run needs none)   dotnet nuget push Nome and Nome.Slim (.nupkg and .snupkg) --skip-duplicate
 ;;   maven   MAVEN_CENTRAL_USERNAME, MAVEN_CENTRAL_PASSWORD, MAVEN_GPG_PRIVATE_KEY, MAVEN_GPG_PASSPHRASE
 ;;           sign the four files of dist/java/maven/com/3sln/nome/V with the key, re-zip the bundle, upload it to the Central Portal
 ;;           (https://central.sonatype.com/api/v1/publisher, publishingType AUTOMATIC) and wait for PUBLISHED or FAILED
@@ -35,7 +36,8 @@
 ;; ---------------------------------------------------------------------------------------------------- pure parts
 (def needs
   {"crates" ["CARGO_REGISTRY_TOKEN"]
-   "npm" ["NPM_TOKEN"]
+   ;; D1459, as emon: npm Trusted Publishing (OIDC) needs no stored token; NPM_TOKEN is used only when it is set.
+   "npm" []
    ;; NUGET_API_KEY is a short-lived key (about an hour) that NuGet/login mints from nuget.org Trusted Publishing (OIDC) in the publish job; it is not a stored secret.
    "nuget" ["NUGET_API_KEY"]
    ;; MAVEN_GPG_PASSPHRASE is optional: the maintainer's signing key has no passphrase (2026-10-14).
@@ -53,7 +55,8 @@
   (vec (remove #(not (str/blank? (get env %))) names)))
 
 (defn crates-url [v] (str "https://crates.io/api/v1/crates/nome/" v))
-(defn nuget-index-url [] "https://api.nuget.org/v3-flatcontainer/nome/index.json")
+(defn nuget-index-url ([] (nuget-index-url "Nome")) ([id] (str "https://api.nuget.org/v3-flatcontainer/" (str/lower-case id) "/index.json")))
+(def nuget-ids "The NuGet packages, in publishing order (B15: Nome.Slim is the same sources without the bundled dictionaries)." ["Nome" "Nome.Slim"])
 (defn maven-pom-url [v] (str "https://repo1.maven.org/maven2/com/3sln/nome/" v "/nome-" v ".pom"))
 (def central "https://central.sonatype.com/api/v1/publisher")
 
@@ -131,7 +134,7 @@
         miss (missing-env names (System/getenv))]
     (doseq [n names] (say "  " (if (some #{n} miss) "MISSING" "set    ") " " n))
     (when (and (seq miss) (not dry?))
-      (rl/die 1 (str "bb publish " registry ": " (str/join ", " miss) " is not set. Create it as a secret of the `release` environment (docs/releasing.md)"
+      (rl/die 1 (str "bb publish " registry ": " (str/join ", " miss) " is not set. Grant the organization secret to 3sln/nome or create a repository secret (docs/releasing.md)"
                      (when dry? " -- the dry run fails on it so you find out before a release does"))))))
 
 (defn- http-get [url] (try (http/get url {:throw false :headers ua :timeout 30000}) (catch Exception e {:status nil :body (ex-message e)})))
@@ -162,11 +165,15 @@
                       :else (rl/die 1 "cargo publish failed")))))))
 
 ;; ---------------------------------------------------------------------------------------------------- npm
-;; TWO PACKAGES (D553): @3sln/nome and its optional peer @3sln/nome-fonts (the pinned font payload), both at version.edn's version, each built by
-;; `bb package --host js` into dist/js/. The peer goes first, so that @3sln/nome never names a version that is not there; each is skipped when its version
-;; is already on npm, so a rerun publishes what is missing.
+;; TWELVE PACKAGES (D1459): @3sln/nome and every optional peer its package.json names, all at version.edn's version: @3sln/nome-fonts (`bb package --host fonts`),
+;; @3sln/nome-hyphenation (`--host hyphenation`) and the nine Noto packs @3sln/nome-fonts-NAME (`--host font-packs`). The peers go first, so that @3sln/nome
+;; never names a version that is not there; each is skipped when its version is already on npm, so a rerun publishes what is missing.
+(def font-packs ["arabic" "hebrew" "devanagari" "bengali" "thai" "cjk-jp" "cjk-kr" "cjk-sc" "cjk-tc"])
 (defn npm-packages "[[package-name tarball] ...] for version v, in publishing order." [v]
-  [["@3sln/nome-fonts" (str "dist/fonts/3sln-nome-fonts-" v ".tgz")] ["@3sln/nome" (str "dist/js/3sln-nome-" v ".tgz")]])
+  (vec (concat [["@3sln/nome-fonts" (str "dist/fonts/3sln-nome-fonts-" v ".tgz")]
+                ["@3sln/nome-hyphenation" (str "dist/hyphenation/3sln-nome-hyphenation-" v ".tgz")]]
+               (for [p font-packs] [(str "@3sln/nome-fonts-" p) (str "dist/font-packs/3sln-nome-fonts-" p "-" v ".tgz")])
+               [["@3sln/nome" (str "dist/js/3sln-nome-" v ".tgz")]])))
 
 (defn npm-outcome "One outcome for the packages' (published / already-published / dry-run): published if any was." [outcomes]
   (cond (some #{"published"} outcomes) "published"
@@ -181,7 +188,7 @@
     (if (npm-has? (:out view) v)
       (do (say pkg "@" v " is already on npm: skipped") "already-published")
       (let [rc (str (fs/path (fs/create-temp-dir {:prefix "nome-npm-"}) "npmrc"))
-            _ (spit rc (if dry? "registry=https://registry.npmjs.org/\n" "//registry.npmjs.org/:_authToken=${NPM_TOKEN}\nregistry=https://registry.npmjs.org/\n"))
+            _ (spit rc (if (or dry? (str/blank? (System/getenv "NPM_TOKEN"))) "registry=https://registry.npmjs.org/\n" "//registry.npmjs.org/:_authToken=${NPM_TOKEN}\nregistry=https://registry.npmjs.org/\n"))
             prov? (and (not dry?) (= "true" (System/getenv "GITHUB_ACTIONS")) (not (str/blank? (System/getenv "ACTIONS_ID_TOKEN_REQUEST_URL"))))
             args (cond-> (npm-args tgz v prov? rc) dry? (conj "--dry-run"))]
         (say "npm " (str/join " " (map #(if (= % (str "--userconfig=" rc)) "--userconfig=<private npmrc>" %) args)) (when-not prov? "   (no OIDC token: published WITHOUT provenance)"))
@@ -197,22 +204,28 @@
     (outcome! (npm-outcome (doall (for [[pkg tgz] pkgs] (npm-one pkg tgz v dry?)))))))
 
 ;; ---------------------------------------------------------------------------------------------------- NuGet
+(defn nuget-files "The package files of NuGet id `id` at version v." [id v] [(str "dist/csharp/" id "." v ".nupkg") (str "dist/csharp/" id "." v ".snupkg")])
+
+(defn- nuget-one "Push one NuGet id unless its index lists v; returns the outcome string." [id v dry?]
+  (let [pkgs (nuget-files id v)
+        r (http-get (nuget-index-url id))
+        st (:status r)]
+    (cond
+      (and (= 200 st) (nuget-has? (:body r) v)) (do (say id " " v " is already on NuGet: skipped") "already-published")
+      (not (#{200 404} st)) (rl/die 1 "NuGet answered HTTP" st "when asked about" id)
+      dry? (do (say "[dry run] would: dotnet nuget push " (str/join " and " pkgs) " --skip-duplicate") "dry-run")
+      :else (do (doseq [p pkgs]
+                  (let [r (run-live! {:extra-env {"DOTNET_CLI_TELEMETRY_OPTOUT" "1" "DOTNET_NOLOGO" "1"}}
+                                     "dotnet" "nuget" "push" p "--api-key" (System/getenv "NUGET_API_KEY") "--source" "https://api.nuget.org/v3/index.json" "--skip-duplicate")]
+                    (when-not (zero? (:exit r)) (rl/die 1 "dotnet nuget push failed for" p))))
+                (say "pushed " id " " v " to NuGet (it appears in the index in a few minutes)")
+                "published"))))
+
 (defn nuget [dry?]
-  (let [v (version) pkgs [(str "dist/csharp/Nome." v ".nupkg") (str "dist/csharp/Nome." v ".snupkg")]]
+  (let [v (version)]
     (check-env! "nuget" dry?)
-    (doseq [p pkgs] (must-exist p "the NuGet package"))
-    (let [r (http-get (nuget-index-url))
-          st (:status r)]
-      (cond
-        (and (= 200 st) (nuget-has? (:body r) v)) (do (say "Nome " v " is already on NuGet: skipped") (outcome! "already-published"))
-        (not (#{200 404} st)) (rl/die 1 "NuGet answered HTTP" st "when asked about Nome")
-        dry? (do (rl/run! "bb" "package" "--host" "csharp") (say "[dry run] would: dotnet nuget push " (str/join " and " pkgs) " --skip-duplicate") (outcome! "dry-run"))
-        :else (do (doseq [p pkgs]
-                    (let [r (run-live! {:extra-env {"DOTNET_CLI_TELEMETRY_OPTOUT" "1" "DOTNET_NOLOGO" "1"}}
-                                       "dotnet" "nuget" "push" p "--api-key" (System/getenv "NUGET_API_KEY") "--source" "https://api.nuget.org/v3/index.json" "--skip-duplicate")]
-                      (when-not (zero? (:exit r)) (rl/die 1 "dotnet nuget push failed for" p))))
-                  (say "pushed Nome " v " to NuGet (it appears in the index in a few minutes)")
-                  (outcome! "published"))))))
+    (doseq [id nuget-ids p (nuget-files id v)] (must-exist p "the NuGet package"))
+    (outcome! (npm-outcome (doall (for [id nuget-ids] (nuget-one id v dry?)))))))
 
 ;; ---------------------------------------------------------------------------------------------------- Maven Central
 (defn- sign-and-bundle!
@@ -337,7 +350,17 @@
     (t! "npm view: another version is not this one" (not (npm-has? "0.1.1" "0.1.0")))
     (t! "npm args: public access, a private userconfig, no provenance outside Actions"
         (= ["publish" "a.tgz" "--access" "public" "--userconfig=rc"] (npm-args "a.tgz" "0.1.0" false "rc")))
-    (t! "npm packages: fonts first, both tarballs named by version" (= [["@3sln/nome-fonts" "dist/fonts/3sln-nome-fonts-0.1.0.tgz"] ["@3sln/nome" "dist/js/3sln-nome-0.1.0.tgz"]] (npm-packages "0.1.0")))
+    (t! "npm packages: twelve, every peer before @3sln/nome, tarballs named by version"
+        (let [ps (npm-packages "0.1.0")]
+          (and (= 12 (count ps)) (= ["@3sln/nome" "dist/js/3sln-nome-0.1.0.tgz"] (last ps))
+               (= ["@3sln/nome-fonts" "dist/fonts/3sln-nome-fonts-0.1.0.tgz"] (first ps))
+               (some #{["@3sln/nome-fonts-cjk-tc" "dist/font-packs/3sln-nome-fonts-cjk-tc-0.1.0.tgz"]} ps))))
+    (t! "npm packages: exactly the peers sdk/js/package.json names"
+        (= (set (keys (:peerDependencies (json/parse-string (slurp "sdk/js/package.json") true))))
+           (set (map (comp keyword first) (butlast (npm-packages "0.1.0"))))))
+    (t! "npm needs no stored token (Trusted Publishing)" (empty? (needs "npm")))
+    (t! "nuget: Nome then Nome.Slim, each with its symbols" (and (= ["Nome" "Nome.Slim"] nuget-ids) (= ["dist/csharp/Nome.Slim.0.1.0.nupkg" "dist/csharp/Nome.Slim.0.1.0.snupkg"] (nuget-files "Nome.Slim" "0.1.0"))
+                                                                (= "https://api.nuget.org/v3-flatcontainer/nome.slim/index.json" (nuget-index-url "Nome.Slim"))))
     (t! "npm outcome: published when any package was, dry-run, else already-published"
         (and (= "published" (npm-outcome ["already-published" "published"])) (= "dry-run" (npm-outcome ["dry-run" "already-published"]))
              (= "already-published" (npm-outcome ["already-published" "already-published"]))))

@@ -1,0 +1,77 @@
+# D1459 (emon D886): changing version.edn on main releases the verified commit end to end.
+#
+#   push      a push to main that changes version.edn starts a REAL release, but only once the owner
+#             sets the repository variable NOME_RELEASE_ON_PUSH to exactly 'true' (the go-ahead; emon
+#             has no such switch). Until then a push plans nothing.
+#   dispatch  `gh workflow run release.yml -f version=X.Y.Z` is a DRY RUN by default: the same
+#             verification, builds and registry checks, with no tag, release, upload or publish.
+#             `-f dry_run=false` publishes; `-f only=npm,nuget` retries registries of an existing
+#             release (see docs/releasing.md).
+#
+# prepare validates the selected commit (on main, version.edn = input, tag absent or at the same
+# commit) and release-run.yml does the rest: verify.yml in full, the native archives and resource
+# packs, the tag and published release with SHA256SUMS, then crates.io, npm, NuGet, Maven Central
+# and the Go module tag, each idempotent, and a summary that fails on a partial release.
+name: release
+on:
+  push:
+    branches: [main]
+    paths: [version.edn]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Must equal version.edn at the selected ref (blank reads that file)'
+        type: string
+        default: ''
+      only:
+        description: 'Comma list: assets,crates,npm,nuget,maven,go; blank selects all'
+        type: string
+        default: ''
+      dry_run:
+        description: 'Run release checks and builds; publish nothing'
+        type: boolean
+        default: true
+permissions:
+  contents: read
+jobs:
+  prepare:
+    if: github.event_name != 'push' || vars.NOME_RELEASE_ON_PUSH == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      statuses: read
+    outputs:
+      version: ${{ steps.prepare.outputs.version }}
+      sha: ${{ steps.prepare.outputs.sha }}
+      run: ${{ steps.prepare.outputs.run }}
+      retry: ${{ steps.prepare.outputs.retry }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: DeLaGuardo/setup-clojure@13.4
+        with:
+          bb: '1.3.190'
+      - id: prepare
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          ONLY: ${{ inputs.only }}
+          EVENT: ${{ github.event_name }}
+        run: bb release-ops prepare --version "$VERSION" --only "$ONLY" --event "$EVENT"
+  pipeline:
+    needs: prepare
+    if: needs.prepare.outputs.run == 'true'
+    uses: ./.github/workflows/release-run.yml
+    with:
+      sha: ${{ needs.prepare.outputs.sha }}
+      version: ${{ needs.prepare.outputs.version }}
+      only: ${{ inputs.only || '' }}
+      retry: ${{ needs.prepare.outputs.retry == 'true' }}
+      dry_run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || false }}
+    secrets: inherit
+    permissions:
+      contents: write
+      statuses: write
+      actions: read
+      id-token: write

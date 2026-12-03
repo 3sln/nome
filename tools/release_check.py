@@ -48,12 +48,51 @@ def main():
     workflows=ROOT/'.github/workflows'
     for path in [*workflows.glob('*.yml'), ROOT/'.github/actions/setup/action.yml']:
         subprocess.run(['bb','-e','(require (quote [clj-yaml.core :as y])) (do (y/parse-string (slurp (first *command-line-args*))) nil)',str(path)],check=True)
-    publish=(workflows/'publish.yml').read_text()
-    law('manual publication always passes dry-run',"github.event_name == 'release' && ' ' || '--dry-run'" in publish)
-    law('NuGet login is release-only',"if: github.event_name == 'release'\n        uses: NuGet/login" in publish)
-    law('asset attachment is release-only',"if: github.event_name == 'release'\n    environment: release" in publish)
-    law('push verification opt-in',"vars.NOME_VERIFY_ON_PUSH == 'true'" in (workflows/'verify.yml').read_text())
-    law('draft has no push trigger','\n  push:' not in (workflows/'draft.yml').read_text())
+    # D1459: the emon-shaped release flow. Nothing publishes without the owner's switch or dry_run=false.
+    wf={p.name:p.read_text() for p in workflows.glob('*.yml')}
+    law('the retired bump/draft/publish workflows are gone',not {'bump.yml','draft.yml','publish.yml'}&set(wf))
+    law('a version.edn push releases only once NOME_RELEASE_ON_PUSH is true',"paths: [version.edn]" in wf['release.yml'] and "if: github.event_name != 'push' || vars.NOME_RELEASE_ON_PUSH == 'true'" in wf['release.yml'])
+    law('a dispatched release is a dry run by default',"dry_run:\n        description: 'Run release checks and builds; publish nothing'\n        type: boolean\n        default: true" in wf['release.yml'])
+    law('only a dispatch can ask for a dry run; a push never does',"dry_run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || false }}" in wf['release.yml'])
+    run_wf=wf['release-run.yml']
+    law('the pipeline derives one dry-run flag',"DRY_FLAG: ${{ inputs.dry_run && '--dry-run' || '' }}" in run_wf)
+    pubs=re.findall(r'(?m)^ +(?:run: )?bb (?:publish \w+|release-ops release) .*',run_wf)
+    law('five registries and the release step, each passing the flag',len(pubs)==6 and all(x.endswith('${DRY_FLAG:+"$DRY_FLAG"}') for x in pubs))
+    law('no other workflow publishes or creates a release',all(not re.search(r'bb (publish \w|release-ops release)',t) for n,t in wf.items() if n!='release-run.yml'))
+    law('NuGet login only on a real release',"if: ${{ !inputs.dry_run }}\n        uses: NuGet/login" in run_wf)
+    law('the release verifies in full first','uses: ./.github/workflows/verify.yml\n    with:\n      sha: ${{ inputs.sha }}\n      mode: full' in run_wf)
+    law('emon secret names',all(k in run_wf for k in ['secrets.CARGO_REGISTRY_TOKEN','secrets.MAVEN_CENTRAL_USERNAME','secrets.MAVEN_CENTRAL_PASSWORD','secrets.MAVEN_GPG_PRIVATE_KEY','secrets.MAVEN_GPG_PASSPHRASE','vars.NUGET_USER']) and 'NPM_TOKEN' not in run_wf)
+    law('push verification opt-in',"vars.NOME_VERIFY_ON_PUSH == 'true'" in wf['verify.yml'])
+    law('a Pages push deploys only once NOME_PAGES_ON_PUSH is true',"if: github.event_name != 'push' || vars.NOME_PAGES_ON_PUSH == 'true'\n    runs-on: ubuntu-24.04\n    permissions:\n      pages: write" in wf['pages.yml'])
+    law('pull requests run the cheap sweep and call gates.yml for the heavy gates','bb ci cheap' in wf['pr.yml'] and 'uses: ./.github/workflows/gates.yml' in wf['pr.yml'])
+    law('remote-gates still pushes ci-tmp branches to gates.yml','- "ci-tmp/**"' in wf['gates.yml'] and '.ci-gates' in wf['gates.yml'])
+    law('no workflow but gates.yml runs on a ci-tmp push',all('ci-tmp' not in t for n,t in wf.items() if n!='gates.yml'))
+    v='0.1.0'
+    law('release assets: fifteen native archives and every resource pack',len(ops.native_assets(v))==15 and len(ops.pack_assets(v))==len(json.loads((ROOT/'release/packs.json').read_text())['packs']) and len(ops.expected_assets(v))==len(set(ops.expected_assets(v))))
+    d=ops.prepare_decision
+    law('prepare: a fresh version runs',d('0.1.0','','','push',None,'a')=={'run':True,'version':'0.1.0','sha':'a','retry':False})
+    law('prepare: a push whose tag exists at the same commit plans nothing',d('0.1.0','','','push','a','a')['run'] is False)
+    law('prepare: the input version must equal version.edn','error' in d('0.1.0','0.2.0','','workflow_dispatch',None,'a'))
+    law('prepare: unknown registries and whitespace are refused','error' in d('0.1.0','','npm,pub','workflow_dispatch',None,'a') and 'error' in d('0.1.0','','npm, go','workflow_dispatch',None,'a'))
+    law('prepare: a tag elsewhere is never retargeted','error' in d('0.1.0','','','workflow_dispatch','b','a'))
+    law('prepare: a registry-only dispatch retries the tagged commit',d('0.1.0','','npm,nuget','workflow_dispatch','b','a')=={'run':True,'version':'0.1.0','sha':'b','retry':True})
+    r=ops.release_decision
+    law('release: create, reuse at the same commit, refuse a moved tag or a retargeted release',r(None,None,'a')['action']=='create' and r({'target_commitish':'a'},'a','a')['action']=='reuse'
+        and r(None,'b','a')['action']=='refuse' and r({'target_commitish':'b'},None,'a')['action']=='refuse')
+    md,ok=ops.summary_md('v0.1.0',ops.parse_results('verify=success,assets=success:dry-run,npm=failure:,go=skipped:'),True)
+    law('summary: a failed registry fails the release and is named',not ok and 'Failed: npm' in md and 'DRY RUN' in md)
+    law('summary: success and skipped pass',ops.summary_md('v0.1.0',ops.parse_results('verify=success,go=skipped'))[1])
+    with tempfile.TemporaryDirectory() as tmp:
+        t=Path(tmp)
+        for name in ops.expected_assets(v):(t/name).write_bytes(name.encode())
+        law('asset check: a complete set without SHA256SUMS is refused',ops.check_dir(t,v)==['missing SHA256SUMS'])
+        (t/'SHA256SUMS').write_text(ops.sums_text(t,ops.expected_assets(v)))
+        law('asset check: the complete hashed set passes',ops.check_dir(t,v)==[])
+        (t/ops.pack_assets(v)[0]).write_bytes(b'changed')
+        law('asset check: a changed file no longer matches SHA256SUMS',ops.check_dir(t,v)==['SHA256SUMS does not match the files'])
+        (t/ops.pack_assets(v)[0]).unlink()
+        law('asset check: a missing pack is named',ops.check_dir(t,v)==['missing '+ops.pack_assets(v)[0]])
+    subprocess.run(['bb','ci','--self-test'],cwd=ROOT,check=True)
     subprocess.run(['bb','ci','coverage'],cwd=ROOT,check=True)
     plan=json.loads(subprocess.check_output(['bb','ci','plan'],cwd=ROOT))
     law('docs plan forwards --check', [row['args'] for row in plan['include'] if row['gate']=='docs']==['--check'])

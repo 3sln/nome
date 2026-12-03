@@ -1,0 +1,93 @@
+# D1459 (emon pr.yml, P11.8/D528): the pull request checks, on the cheap/heavy split of
+# docs/agent-brief.md.
+#   plan     `bb ci pr-plan` maps `git diff --name-only BASE...HEAD` through ci/gate-map.edn `:pr :rules`:
+#            a docs/notes/workflow path requests no heavy gate, a WPT/reftest/acceptance case its own gate,
+#            host/gen/sdk code the usual remote set, and any other path (kin/*.kin first) every heavy gate.
+#   cheap    `bb ci cheap`: the always-cheap sweep (api-diff, seams, release-check, docs --lint,
+#            gen kin/hello.kin, tables, research-index), every pull request, one job.
+#   heavy    gates.yml (workflow_call), one matrix job per planned gate, the same jobs remote-gates uses.
+#   verdict  the one check to require: every job succeeded or was skipped.
+# NOT here: the whole gate map. verify.yml runs it on main after the merge (when NOME_VERIFY_ON_PUSH is
+# 'true') and in full for every release. A fork's pull request has no secrets, and needs none.
+name: pr
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      gates: ${{ steps.plan.outputs.gates }}
+      has_heavy: ${{ steps.plan.outputs.has_heavy }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: nome
+          fetch-depth: 0
+      - uses: DeLaGuardo/setup-clojure@13.4
+        with:
+          bb: '1.3.190'
+      - name: Plan the heavy gates this change calls for
+        id: plan
+        working-directory: nome
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          plan=$(bb ci pr-plan --base "origin/$BASE_REF" --head HEAD)
+          echo "$plan"
+          echo "gates=$(jq -r .gates <<< "$plan")" >> "$GITHUB_OUTPUT"
+          echo "has_heavy=$(jq -r .has_heavy <<< "$plan")" >> "$GITHUB_OUTPUT"
+
+  cheap:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: nome
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          repository: 3sln/kin
+          path: kin
+      - uses: ./nome/.github/actions/setup
+      - name: bb ci cheap (the always-cheap sweep)
+        working-directory: nome
+        env:
+          NOME_JDK: ${{ env.JAVA_HOME }}
+          LANG: en_US.UTF-8
+          LC_ALL: en_US.UTF-8
+        run: bb ci cheap
+
+  heavy:
+    needs: plan
+    if: needs.plan.outputs.has_heavy == 'true'
+    uses: ./.github/workflows/gates.yml
+    with:
+      gates: ${{ needs.plan.outputs.gates }}
+      ref: ${{ github.sha }}
+
+  verdict:
+    if: always()
+    needs: [plan, cheap, heavy]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Verdict
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "plan=${{ needs.plan.result }} cheap=${{ needs.cheap.result }} heavy=${{ needs.heavy.result }}"
+          for r in $RESULTS; do
+            case "$r" in success|skipped) ;; *) echo "::error::a job ended $r"; exit 1 ;; esac
+          done
+          echo "ok: the plan, the cheap sweep and every planned heavy gate passed (verify.yml runs the whole map on main)"

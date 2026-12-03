@@ -3,9 +3,13 @@
 No registry writes. Staging trees are disposable, manifests are committed inputs.
 """
 from pathlib import Path
-import argparse, hashlib, json, os, re, shutil, subprocess, tarfile, tempfile, zipfile
+import argparse, hashlib, json, os, re, shutil, subprocess, sys, tarfile, tempfile, zipfile
 ROOT = Path(__file__).resolve().parents[1]
-HOSTS = ['rust','go','java','csharp','js','fonts','c','pod','cli','packs']
+HOSTS = ['rust','go','java','csharp','js','fonts','hyphenation','font-packs','c','pod','cli','packs']
+# D1459: font-packs downloads its nine pinned Noto faces (about 66 MB) unless
+# .cache/font-packs-src holds them, so a host list left to default omits it;
+# the release's npm job names it.
+DEFAULT_HOSTS = [h for h in HOSTS if h!='font-packs']
 MODULE = 'github.com/3sln/nome/go'
 ENV = dict(os.environ, DOTNET_CLI_TELEMETRY_OPTOUT='1', DOTNET_NOLOGO='1',
            npm_config_audit='false', npm_config_fund='false', npm_config_update_notifier='false')
@@ -176,6 +180,32 @@ def build(host, dist, target=None):
     if host=='fonts':
         put(ROOT/'sdk/fonts/package.json',stage/'package.json');put(ROOT/'sdk/fonts/index.mjs',stage/'index.mjs');fonts(stage/'fonts')
         return npm_pack(stage,out)
+    if host=='hyphenation':
+        # D1459: @3sln/nome-hyphenation, the bundled dictionaries' registry blob
+        # for WebAssembly (sdk/hyphenation/prepare.py packs it).
+        run(sys.executable,ROOT/'sdk/hyphenation/prepare.py',stage)
+        made=sorted(stage.glob('3sln-nome-hyphenation-*.tgz'));assert [p.name for p in made]==[f'3sln-nome-hyphenation-{v}.tgz'],made
+        put(made[0],out/made[0].name);return [out/made[0].name]
+    if host=='font-packs':
+        # D1459: the nine optional Noto packages @3sln/nome-fonts-NAME, each
+        # from its pinned upstream face and licence (sdk/font-packs/prepare.py
+        # checks length and SHA-256). Downloads land in .cache/font-packs-src.
+        manifest=json.loads((ROOT/'release/font-packs.json').read_text());cache=ROOT/'.cache/font-packs-src';cache.mkdir(parents=True,exist_ok=True)
+        def fetch(pin,name):
+            dst=cache/name
+            if dst.exists() and dst.stat().st_size==pin['bytes'] and hashlib.sha256(dst.read_bytes()).hexdigest()==pin['sha256']:return
+            from urllib.request import urlopen
+            print('fetch',pin['url'],flush=True)
+            with urlopen(pin['url'],timeout=120) as r:data=r.read(pin['bytes']+1)
+            assert len(data)==pin['bytes'] and hashlib.sha256(data).hexdigest()==pin['sha256'],('pinned length/SHA-256',name)
+            dst.write_bytes(data)
+        made=[]
+        for name,row in manifest['packs'].items():
+            fetch(row['source'],row['file']);fetch(manifest['licenses'][row['license']],row['license']+'-LICENSE')
+            run(sys.executable,ROOT/'sdk/font-packs/prepare.py',name,stage,'--cache',cache)
+            made+=npm_pack(stage/('nome-fonts-'+name),out)
+        assert [p.name for p in made]==[f'3sln-nome-fonts-{n}-{v}.tgz' for n in manifest['packs']],made
+        return made
     if host=='packs':
         # B15: the resource packs, each its own artifact. Members come from
         # the vendored copies or .cache/resource-packs (tools/resource_packs.py
@@ -190,6 +220,10 @@ def build(host, dist, target=None):
             assert len(data)==int(pinned['bytes']) and hashlib.sha256(data).hexdigest()==pinned['sha256'],('pack differs from release/resources.tsv',name)
             dst=out/f'nome-pack-{name}-{v}.nomepack';dst.write_bytes(data);made.append(dst)
         assert any('hyphenation-bundled' in p.name for p in made),'the bundled pack is vendored and always built'
+        # D1459: the release (packs.yml) fetches every member first and needs every pack.
+        if os.environ.get('NOME_PACKS_REQUIRE_ALL')=='1':
+            assert len(made)==len(resource_packs.definitions()['packs']),'NOME_PACKS_REQUIRE_ALL: a pack was skipped'
+        return made
         return made
     if host=='js':
         for name in ['package.json','nome.mjs','nome.d.ts']:put(ROOT/'sdk/js'/name,stage/name)
@@ -280,9 +314,11 @@ def consume(host, files, dist, snippets=None, example='invoice'):
             text(app/'Program.cs',code('Program.cs',CS));text(app/'NuGet.Config',f'<configuration><packageSources><clear/><add key="local" value="{dist}/csharp"/></packageSources></configuration>')
             run('dotnet','add','package','Nome','--version',v,cwd=app,env={'NUGET_PACKAGES':str(app/'packages')})
             run('dotnet','run','-c','Release','--no-restore',cwd=app,env={'NUGET_PACKAGES':str(app/'packages')})
-        elif host in ['js','fonts']:
+        elif host in ['js','fonts','hyphenation','font-packs']:
+            # D1459: an optional peer installs beside @3sln/nome and the fonts.
             text(app/'package.json','{"name":"consumer","version":"0.0.0","type":"module","private":true}')
-            run('npm','install','--offline','--ignore-scripts',dist/f'fonts/3sln-nome-fonts-{v}.tgz',dist/f'js/3sln-nome-{v}.tgz',cwd=app)
+            extra=[] if host in ['js','fonts'] else files
+            run('npm','install','--offline','--ignore-scripts',dist/f'fonts/3sln-nome-fonts-{v}.tgz',dist/f'js/3sln-nome-{v}.tgz',*extra,cwd=app)
             text(app/'consumer.mjs',code('js.mjs',JS));run('node','consumer.mjs',cwd=app)
         elif host in ['c','pod','cli']:
             tree=unpack(files[0],app/'artifact')
@@ -374,8 +410,8 @@ def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--host',choices=HOSTS,action='append');p.add_argument('--out',type=Path,default=ROOT/'dist');p.add_argument('--target');p.add_argument('--check',action='store_true');p.add_argument('--no-build',action='store_true');p.add_argument('--list',action='store_true');a=p.parse_args()
     if a.list:print('\n'.join(HOSTS));return
     run('bb','version','--check',version())
-    dist=a.out.resolve();dist.mkdir(parents=True,exist_ok=True);hosts=a.host or HOSTS
-    if a.check and any(h in hosts for h in ['js','fonts']):hosts=list(dict.fromkeys(hosts+['js','fonts']))
+    dist=a.out.resolve();dist.mkdir(parents=True,exist_ok=True);hosts=a.host or DEFAULT_HOSTS
+    if a.check and any(h in hosts for h in ['js','fonts','hyphenation','font-packs']):hosts=list(dict.fromkeys(hosts+['js','fonts']))
     built={}
     for host in hosts:
         if a.no_build:

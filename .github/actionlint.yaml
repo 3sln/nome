@@ -2,3 +2,11 @@
 # https://github.com/actions/runner-images/issues/13045
 self-hosted-runner:
   labels: [macos-15-intel]
+# D1459: gates.yml's matrix step splits the gate list on purpose (`printf '%s\n' $gates`) and
+# appends its outputs one line at a time; these two shellcheck notes predate D1459 and the file's
+# remote-gates behaviour is kept as it is.
+paths:
+  .github/workflows/gates.yml:
+    ignore:
+      - 'SC2086:info'
+      - 'SC2129:style'

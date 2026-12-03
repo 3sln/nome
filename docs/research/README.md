@@ -62,6 +62,7 @@ notes and evidence directories.
 - [feature-backlog.md](feature-backlog.md) — Ranked feature and correctness backlog after D1293: batches B1–B13 (D1295).
 - [prince-compat.md](prince-compat.md) — B26's mapping table: Prince's CSS surface (568 names from princexml.com/doc) classified exact, differs, refused or unsupported against nome, with the findings that change B26's later leaves (D1417).
 - [production-readiness.md](production-readiness.md) — User-approved production slices, release constraints and dated package-name checks (D1191).
+- [release-ci.md](release-ci.md) — Gap table: emon's versioning, release pipeline, registry jobs, PR checks, Pages, native builds and packs against nome's, and what D1459 adopted, adapted or left out.
 - [resource-catalogue.md](resource-catalogue.md) — Generated licence decisions for the CLI's pinned hyphenation and font-pack catalogue: ship, fetch-only and excluded upstream files (B15, D1366).
 - [resolved-padding.md](resolved-padding.md) — Resolved percentage padding, layout snapshots and paint geometry (D1164).
 - [scaling.md](scaling.md) — Historical superlinear stages, measured fixes and the original track CP targets.

@@ -1,11 +1,25 @@
-# Prepared only. No workflow was dispatched for D1197. Push execution is opt-in.
+# VERIFY MAIN (D1197; D1459 adds emon's modes, D550). Every push to main (opt-in: the repository
+# variable NOME_VERIFY_ON_PUSH = 'true') runs the gates its change calls for, and the result is the
+# commit status `nome/verified`, which the release reads and nothing else.
+#   scoped  `bb ci verify-plan`: the base is the newest first-parent ancestor with a green nome/verified
+#           status; a diff of only `:pr :none` paths (notes, workflows) since then plans no gate, any
+#           other diff (or no base) plans the whole gate map. The release core always runs.
+#   full    the whole gate map: release-run.yml calls this with mode=full on the release commit.
+# A push that only changes version.edn is the release's (release.yml verifies it in full).
 name: verify
 on:
   push:
     branches: [main]
+    paths-ignore: [version.edn]
   workflow_dispatch:
     inputs:
+      mode:
+        description: "scoped = the gates since the newest verified ancestor; full = every gate"
+        type: choice
+        options: [scoped, full]
+        default: scoped
       sha:
+        description: "a commit of main (default: the tip of the branch this runs on)"
         type: string
         default: ''
   workflow_call:
@@ -13,6 +27,9 @@ on:
       sha:
         type: string
         required: true
+      mode:
+        type: string
+        default: scoped
 permissions:
   contents: read
 concurrency:
@@ -20,10 +37,15 @@ concurrency:
   cancel-in-progress: false
 jobs:
   plan:
-    if: github.event_name != 'push' || vars.NOME_VERIFY_ON_PUSH == 'true'
+    if: inputs.sha != '' || github.event_name != 'push' || vars.NOME_VERIFY_ON_PUSH == 'true'
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      statuses: read
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
+      has_gates: ${{ steps.plan.outputs.has_gates }}
+      base: ${{ steps.plan.outputs.base }}
       sha: ${{ steps.plan.outputs.sha }}
     steps:
       - uses: actions/checkout@v4
@@ -34,12 +56,22 @@ jobs:
         with:
           bb: '1.3.190'
       - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MODE: ${{ inputs.mode || 'scoped' }}
         run: |
           git merge-base --is-ancestor HEAD origin/main
-          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          echo "matrix=$(bb ci plan)" >> "$GITHUB_OUTPUT"
+          plan=$(bb ci verify-plan --head HEAD --mode "$MODE")
+          echo "$plan" | jq -c '{has_gates, base, mode, paths}'
+          {
+            echo "sha=$(git rev-parse HEAD)"
+            echo "matrix=$(jq -c '{include}' <<< "$plan")"
+            echo "has_gates=$(jq -r .has_gates <<< "$plan")"
+            echo "base=$(jq -r '.base // "none"' <<< "$plan")"
+          } >> "$GITHUB_OUTPUT"
   gate:
     needs: plan
+    if: needs.plan.outputs.has_gates == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -69,7 +101,7 @@ jobs:
             for arm in go rust java csharp; do
               kin/scripts/cap 900 bb repeat "$arm" > "$RUNNER_TEMP/repeat-$arm.log" 2>&1
               cat "$RUNNER_TEMP/repeat-$arm.log"
-              ! grep -q FAIL "$RUNNER_TEMP/repeat-$arm.log"
+              if grep -q FAIL "$RUNNER_TEMP/repeat-$arm.log"; then exit 1; fi
             done
             bb repeat --compare "$RUNNER_TEMP"/repeat-{go,rust,java,csharp}.log
           elif [[ " fontfeatures-proof cssbreak-proof overflow-proof transforms-proof formprint-proof " == *" $GATE "* ]]; then
@@ -77,18 +109,18 @@ jobs:
             drivers=$(sed -n 's/.* into //p;s/.* in //p' "$RUNNER_TEMP/drivers.log" | tail -1)
             kin/scripts/cap 900 bb "$GATE" --drivers "$drivers" --output "$RUNNER_TEMP/proof.json" > "$RUNNER_TEMP/gate.log" 2>&1
             cat "$RUNNER_TEMP/gate.log"
-            ! grep -q FAIL "$RUNNER_TEMP/gate.log"
+            if grep -q FAIL "$RUNNER_TEMP/gate.log"; then exit 1; fi
           elif [[ "$GATE" == driverdocs ]]; then
             for kind in cascade computed; do
               kin/scripts/cap 900 bb driverdocs "$kind" > "$RUNNER_TEMP/gate.log" 2>&1
               cat "$RUNNER_TEMP/gate.log"
-              ! grep -q FAIL "$RUNNER_TEMP/gate.log"
+              if grep -q FAIL "$RUNNER_TEMP/gate.log"; then exit 1; fi
             done
           else
             read -r -a gate_args <<< "$GATE_ARGS"
             kin/scripts/cap 900 bb "$GATE" "${gate_args[@]}" > "$RUNNER_TEMP/gate.log" 2>&1
             cat "$RUNNER_TEMP/gate.log"
-            ! grep -q FAIL "$RUNNER_TEMP/gate.log"
+            if grep -q FAIL "$RUNNER_TEMP/gate.log"; then exit 1; fi
           fi
   core:
     needs: plan
@@ -112,10 +144,10 @@ jobs:
           set -euo pipefail
           bb ci core > "$RUNNER_TEMP/core.log" 2>&1
           cat "$RUNNER_TEMP/core.log"
-          ! grep -q FAIL "$RUNNER_TEMP/core.log"
+          if grep -q FAIL "$RUNNER_TEMP/core.log"; then exit 1; fi
           kin/scripts/cap 900 bb acceptance --verify > "$RUNNER_TEMP/acceptance.log" 2>&1
           cat "$RUNNER_TEMP/acceptance.log"
-          ! grep -q FAIL "$RUNNER_TEMP/acceptance.log"
+          if grep -q FAIL "$RUNNER_TEMP/acceptance.log"; then exit 1; fi
   verdict:
     if: always() && needs.plan.result == 'success'
     needs: [plan, gate, core]
@@ -128,8 +160,11 @@ jobs:
           SHA: ${{ needs.plan.outputs.sha }}
           GATES: ${{ needs.gate.result }}
           CORE: ${{ needs.core.result }}
+          HAS_GATES: ${{ needs.plan.outputs.has_gates }}
+          BASE: ${{ needs.plan.outputs.base }}
         run: |
           state=failure
-          if [[ "$GATES" == success && "$CORE" == success ]]; then state=success; fi
-          gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state="$state" -f context=nome/verified -f description="verified: full gate map" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          if [[ ( "$GATES" == success || ( "$GATES" == skipped && "$HAS_GATES" == false ) ) && "$CORE" == success ]]; then state=success; fi
+          if [[ "$HAS_GATES" == true ]]; then what="full gate map"; else what="core only, no gate since ${BASE:0:7}"; fi
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state="$state" -f context=nome/verified -f description="verified: $what" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           test "$state" = success

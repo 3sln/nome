@@ -1,5 +1,7 @@
 # Production readiness
 
+> **Superseded by D1459** ([release-ci.md](release-ci.md)), for the "emon model" paragraph and slice F's workflows: emon's release now starts from a `version.edn` change on main, with no `release` environment and npm Trusted Publishing; nome's bump/draft/publish workflows were replaced by release.yml and release-run.yml to match. The plan and decisions below remain the record of D1191.
+
 Plan recorded 2026-10-28 (Opus planning spike; user decisions retained), adopted
 as ROADMAP track PR at D1191. This is a staged plan, not a claim that the
 remaining slices have shipped. All engine policy and algorithms stay in kin;

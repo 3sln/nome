@@ -57,6 +57,18 @@ on:
   push:
     branches:
       - "ci-tmp/**"
+  # D1459: pr.yml calls this file for the heavy gates its plan names
+  # (`bb ci pr-plan`); the push and dispatch paths are unchanged.
+  workflow_call:
+    inputs:
+      gates:
+        description: "Space-separated bb gate task names"
+        type: string
+        required: true
+      ref:
+        description: "nome ref/sha to check out"
+        type: string
+        default: ""
 
 concurrency:
   group: gates-${{ github.ref }}
@@ -87,7 +99,7 @@ jobs:
         uses: actions/checkout@v5
         with:
           path: nome
-          ref: ${{ github.event.inputs.ref }}
+          ref: ${{ inputs.ref || github.event.inputs.ref }}
 
       - id: set
         working-directory: nome
@@ -117,7 +129,7 @@ jobs:
               echo "inv_expect=${inv_expect:-0}" >> "$GITHUB_OUTPUT"
             fi
           else
-            gates='${{ github.event.inputs.gates }}'
+            gates='${{ inputs.gates || github.event.inputs.gates }}'
             if [ -z "$gates" ]; then
               gates="driver identity limits check harnesses engine unit"
             fi
@@ -145,7 +157,7 @@ jobs:
         uses: actions/checkout@v5
         with:
           path: nome
-          ref: ${{ github.event.inputs.ref }}
+          ref: ${{ inputs.ref || github.event.inputs.ref }}
 
       # kin_sha is empty on workflow_dispatch (checkout's default: kin's
       # default branch, as before); a push run pins the sha `.ci-gates`

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Draft notes from ROADMAP decision rows since the previous reachable v* tag."""
+"""Release notes from ROADMAP decision rows since the previous reachable v* tag."""
 import argparse, re, subprocess
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
@@ -15,7 +15,7 @@ def main():
     old=decisions(git('show',base+':ROADMAP.md')) if base else {}
     new=decisions(git('show',a.until+':ROADMAP.md'))
     v=a.version or re.search(r':version "([^"]+)"',(ROOT/'version.edn').read_text())[1]
-    body=f'# nome v{v}\n\n'+(f'Changes since `{base}`.' if base else 'First release.')+' Draft generated from ROADMAP.md; review before release.\n\n'
+    body=f'# nome v{v}\n\n'+(f'Changes since `{base}`.' if base else 'First release.')+' Generated from the ROADMAP.md decision rows (D1459: the release publishes these notes).\n\n'
     body+=''.join(f'- {d}: {title.strip()}\n' for d,title in new.items() if d not in old)
     if a.out:a.out.write_text(body)
     else:print(body,end='')

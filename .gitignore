@@ -20,3 +20,6 @@ __pycache__/
 
 # Local release artifacts and staging trees.
 /dist/
+# D1459: pages.yml assembles and renders the site here (`bb site --out _site-src`).
+/_site-src/
+/_site/
