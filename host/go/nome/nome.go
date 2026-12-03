@@ -41,6 +41,7 @@ import (
 	"nome/conform"
 	"nome/deflate"
 	"nome/dom"
+	"nome/emitloop"
 	"nome/expand"
 	"nome/extension"
 	"nome/hyphenreg"
@@ -631,6 +632,8 @@ func (c *Config) withEntropy(job *port.Cells) *port.Cells {
 func init() {
 	// PP1 (D1479): the page-deflate jobs' unit, which the port cannot import.
 	port.Zlib = deflate.DzZlib
+	// PP2 (D1480): the page-tape jobs' unit.
+	port.Tape = emitloop.EpTaggedPageTape
 	port.HyphenationMerge = func(first, then []byte) []byte {
 		out := port.NewBytes()
 		hyphenreg.HrMerge(first, then, out)

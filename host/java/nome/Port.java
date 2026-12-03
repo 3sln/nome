@@ -375,6 +375,62 @@ public final class Port {
         return 1;
     }
 
+    /** `nome.emitloop`'s `ep-tagged-page-tape` (PP2, D1480), registered by the engine layer. */
+    @FunctionalInterface
+    public interface Tape {
+        int run(Cells steps, Cells placed, Cells windows, Cells frags, Cells colours, Cells borders, Cells radii,
+                Cells texts, Cells runs, Cells images, Cells lattice, int page, int mode, Cells path, Cells quad,
+                Cells tape, Cells index, Cells geo, Cells tags);
+    }
+
+    /** The registered tape builder; null leaves tapeEach answering 0. */
+    public static volatile Tape tape;
+
+    /** One worker's tape arenas (path, quad, tape), reused unit after unit. */
+    private static final ThreadLocal<Cells[]> tapeScratch = ThreadLocal.withInitial(() -> new Cells[] {new Cells(), new Cells(), new Cells()});
+
+    /** tapeInputs' hand-over to the next tapeEach on this thread. */
+    private static final ThreadLocal<Cells[]> tapeInputs = new ThreadLocal<>();
+
+    // @kin:link:form:tape-inputs: {:template "nome.Port.tapeInputs({0}, {1}, {2}, {3}, {4}, {5}, {6}, {7}, {8}, {9})" :arity 10}
+    /** Hands tapeEach its first ten read-only inputs (a form takes at most ten arguments). */
+    public static int tapeInputs(Cells steps, Cells placed, Cells windows, Cells frags, Cells colours, Cells borders,
+                                 Cells radii, Cells texts, Cells runs, Cells images) {
+        tapeInputs.set(new Cells[] {steps, placed, windows, frags, colours, borders, radii, texts, runs, images});
+        return 0;
+    }
+
+    // @kin:link:form:tape-each: {:template "nome.Port.tapeEach({0}, {1}, {2}, {3}, {4}, {5}, {6}, {7}, {8})" :arity 9}
+    /**
+     * PP2's job form (D1480): pages `first` to `end`, each one's display list
+     * built by `ep-tagged-page-tape` as an independent unit through the running
+     * executor (parFor), appended to `tapes` IN PAGE ORDER with each tape's
+     * (start, length) pushed to `spans`. The first ten inputs came from
+     * tapeInputs. Answers 1, or 0 when no tape builder is registered.
+     */
+    public static int tapeEach(Cells lattice, int first, int end, int mode, Cells index, Cells geo, Cells tags,
+                               Cells tapes, Cells spans) {
+        Cells[] in = tapeInputs.get();
+        tapeInputs.remove();
+        Tape t = tape;
+        if (t == null || in == null) return 0;
+        int n = Math.max(0, end - first);
+        int[][] outs = new int[n][];
+        parFor(n, i -> {
+            Cells[] s = tapeScratch.get();
+            s[2].n = 0;
+            t.run(in[0], in[1], in[2], in[3], in[4], in[5], in[6], in[7], in[8], in[9], lattice, first + i, mode,
+                  s[0], s[1], s[2], index, geo, tags);
+            outs[i] = java.util.Arrays.copyOf(s[2].v, s[2].n);
+        });
+        for (int[] o : outs) {
+            cellsPush(spans, tapes.n);
+            cellsPush(spans, o.length);
+            for (int b : o) cellsPush(tapes, b);
+        }
+        return 1;
+    }
+
     /**
      * Runs `n` independent units through parFor and answers their results IN
      * SUBMISSION ORDER: each unit writes its own slot, which is rule 3

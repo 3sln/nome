@@ -98,7 +98,7 @@ nome_config_threads(cfg, 8);
 nome_config_executor(cfg, run, pool);
 ```
 
-The default is serial and is the byte reference; **any thread count gives the same bytes**. nome wraps each unit: it runs under the engine's settings on whatever thread runs it, its failure is caught, the lowest-index one is re-raised after the join, and an executor that skips, repeats or abandons a unit is refused with `executor-contract`. Today the units are a resolve's image decodes and a document's page streams, deflated in 64-page windows (PP1); B21's page and paragraph jobs join as they land ([threads](../settings.md#threads-the-executor)).
+The default is serial and is the byte reference; **any thread count gives the same bytes**. nome wraps each unit: it runs under the engine's settings on whatever thread runs it, its failure is caught, the lowest-index one is re-raised after the join, and an executor that skips, repeats or abandons a unit is refused with `executor-contract`. Today the units are a resolve's image decodes and, 64 pages at a time, the pages' display lists and their deflated streams (PP1, PP2); B21's later jobs join as they land ([threads](../settings.md#threads-the-executor)).
 
 ## Pack requests
 

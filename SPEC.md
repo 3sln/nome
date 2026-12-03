@@ -5362,8 +5362,14 @@ deflate (PP1, D1479): finished pages wait raw in a window of a fixed 64
 deflated as an independent job through the host's `zlib-each` port form, and
 the streams are appended and indexed in page order -- a host that registers no
 deflater leaves kin to deflate the window itself, page by page, with the same
-bytes. B21's later per-page and per-paragraph jobs (PP2-PP6) join one slice at
-a time.
+bytes. The same window's DISPLAY LISTS are built first, each page's as an
+independent job (PP2, D1480, `tape-inputs`/`tape-each`): a page's tape reads the
+projection, the paint inputs and the structure tree's box owners and writes
+nothing shared, so it is the job, while everything after it -- alphas, glyphs,
+SVG lowering, the operators with their document-wide pattern and form numbers,
+the structure tree's content references, form widgets -- stays the serial loop's
+in page order, and no resource is renumbered. B21's later jobs (PP3-PP6) join
+one slice at a time.
 
 ---
 

@@ -245,6 +245,7 @@
     "public string Summary() => Report(0)"
   ],
   "host/csharp/Nome/Port.cs": [
+    "public delegate int TapeFn(Cells steps, Cells placed, Cells windows, Cells frags, Cells colours, Cells borders, Cells radii, Cells texts, Cells runs, Cells images, Cells lattice, int page, int mode, Cells path, Cells quad, Cells tape, Cells index, Cells geo, Cells tags)",
     "public delegate int ZlibFn(Cells src, Cells @out, Cells tmp, Cells st, Cells head, Cells prev, Cells best, Cells toks)",
     "public sealed class Bytes",
     "public sealed class Cells",
@@ -292,6 +293,8 @@
     "public static int LimitOf(int kind)",
     "public static int SettingOf(int kind)",
     "public static int SettingRefused(int kind, int actual)",
+    "public static int TapeEach(Cells lattice, int first, int end, int mode, Cells index, Cells geo, Cells tags, Cells tapes, Cells spans)",
+    "public static int TapeInputs(Cells steps, Cells placed, Cells windows, Cells frags, Cells colours, Cells borders, Cells radii, Cells texts, Cells runs, Cells images)",
     "public static int Utf8Len(string s)",
     "public static int ZlibEach(Cells raw, Cells spans, Cells streams, Cells lens)",
     "public static long FaceWants()",
@@ -303,6 +306,7 @@
     "public static void InstallSetting(int kind, int value, bool on)",
     "public static void ParFor(int n, System.Action<int> job)",
     "public static void SinkI32(System.Text.StringBuilder s, int v)",
+    "public static volatile TapeFn Tape",
     "public static volatile ZlibFn Zlib"
   ],
   "host/csharp/Nome/Projection.cs": [
@@ -696,6 +700,8 @@
     "func SettingOf(kind int32) int32",
     "func SettingRefused(kind int32, actual int32) int32",
     "func SinkI32(s *strings.Builder, v int32)",
+    "func TapeEach(lattice *Cells, first, end, mode int32, index, geo, tags, tapes, spans *Cells) int32",
+    "func TapeInputs(steps, placed, windows, frags, colours, borders, radii, texts, runs, images *Cells) int32",
     "func TaskRun(n int, f func(int) any) []any",
     "func TasksParallel() bool",
     "func Utf8Len(s string) int32",
@@ -708,6 +714,7 @@
     "type Hyphenation struct { once sync.Once user []byte blob []byte }",
     "var HyphenationBundled func() []byte",
     "var HyphenationMerge func(first, then []byte) []byte",
+    "var Tape func(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice *Cells, page, mode int32, path, quad, tape, index, geo, tags *Cells) int32",
     "var Zlib func(src, out, tmp, st, head, prev, best, toks *Cells) int32"
   ],
   "host/go/port/scratch.go": [
@@ -957,6 +964,8 @@
   ],
   "host/java/nome/Port.java": [
     "public final class Port",
+    "public interface Tape",
+    "public interface Tape { int run(Cells steps, Cells placed, Cells windows, Cells frags, Cells colours, Cells borders, Cells radii, Cells texts, Cells runs, Cells images, Cells lattice, int page, int mode, Cells path, Cells quad, Cells tape, Cells index, Cells geo, Cells tags); }",
     "public interface Zlib",
     "public interface Zlib { int run(Cells src, Cells out, Cells tmp, Cells st, Cells head, Cells prev, Cells best, Cells toks); }",
     "public java.nio.file.FileVisitResult preVisitDirectory(java.nio.file.Path p,java.nio.file.attribute.BasicFileAttributes a)",
@@ -994,6 +1003,8 @@
     "public static int limitOf(int kind)",
     "public static int settingOf(int kind)",
     "public static int settingRefused(int kind, int actual)",
+    "public static int tapeEach(Cells lattice, int first, int end, int mode, Cells index, Cells geo, Cells tags, Cells tapes, Cells spans)",
+    "public static int tapeInputs(Cells steps, Cells placed, Cells windows, Cells frags, Cells colours, Cells borders, Cells radii, Cells texts, Cells runs, Cells images)",
     "public static int utf8Len(String s)",
     "public static int zlibEach(Cells raw, Cells spans, Cells streams, Cells lens)",
     "public static java.util.List<Object> taskRun( int n, java.util.function.IntFunction<Object> f)",
@@ -1005,6 +1016,7 @@
     "public static void installSetting(int kind, int value, boolean on)",
     "public static void parFor(int n, java.util.function.IntConsumer job)",
     "public static void sinkI32(StringBuilder s, int v)",
+    "public static volatile Tape tape",
     "public static volatile Zlib zlib",
     "public static volatile java.util.function.BinaryOperator<byte[]> hyphenationMerge"
   ],
@@ -1604,12 +1616,15 @@
     "pub fn par_for(n: usize, job: &(dyn Fn(usize) + Sync))",
     "pub fn resource_get(url: &str) -> Result<Vec<u8>, String>",
     "pub fn set_hyphenation_hooks(hooks: HyphenationHooks)",
+    "pub fn set_tape(f: TapeFn)",
     "pub fn set_zlib(f: ZlibFn)",
     "pub fn setting_of(kind: i32) -> i32",
     "pub fn setting_refused(kind: i32, actual: i32) -> i32",
     "pub fn sink_cells(s: &mut String) -> Cells",
     "pub fn sink_i32(s: &mut String, v: i32)",
     "pub fn supply_bundled_hyphenation(blob: &[u8]) -> bool",
+    "pub fn tape_each(lattice: &Cells, first: i32, end: i32, mode: i32, index: &Cells, geo: &Cells, tags: &Cells, tapes: &mut Cells, spans: &mut Cells) -> i32",
+    "pub fn tape_inputs(steps: &Cells, placed: &Cells, windows: &Cells, frags: &Cells, colours: &Cells, borders: &Cells, radii: &Cells, texts: &Cells, runs: &Cells, images: &Cells) -> i32",
     "pub fn task_run<T, F>(n: usize, f: F) -> Vec<T> where T: Send, F: Fn(usize) -> T + Sync,",
     "pub fn tasks_parallel() -> bool",
     "pub fn text_blob(s: &str) -> Vec<u8>",
@@ -1628,6 +1643,7 @@
     "pub threads: usize",
     "pub trait Executor: Send + Sync",
     "pub trait Executor: Send + Sync { fn run(&self, n: usize, job: &(dyn Fn(usize) + Sync)); }",
+    "pub type TapeFn = fn(&mut Cells, &mut Cells, &mut Cells, &mut Cells, &mut Cells, &mut Cells, &mut Cells, &mut Cells, &mut Cells, &mut Cells, &mut Cells, i32, i32, &mut Cells, &mut Cells, &mut Cells, &mut Cells, &mut Cells, &mut Cells) -> i32",
     "pub type ZlibFn = fn(&mut Cells, &mut Cells, &mut Cells, &mut Cells, &mut Cells, &mut Cells, &mut Cells, &mut Cells) -> i32"
   ],
   "host/rust/src/resources.rs": [

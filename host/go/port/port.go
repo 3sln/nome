@@ -472,6 +472,63 @@ func ZlibEach(raw, spans, streams, lens *Cells) int32 {
 	return 1
 }
 
+// Tape is `nome.emitloop`'s `ep-tagged-page-tape`, set by the engine layer
+// (PP2, D1480). Nil leaves `TapeEach` answering 0, and kin builds the tapes.
+var Tape func(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice *Cells, page, mode int32, path, quad, tape, index, geo, tags *Cells) int32
+
+// tapeScratch is one worker's tape arenas, reused unit after unit.
+type tapeScratch struct{ path, quad, tape *Cells }
+
+var tapeScratchPool = sync.Pool{New: func() any {
+	return &tapeScratch{NewCells(), NewCells(), NewCells()}
+}}
+
+// tapeInputs is what `TapeInputs` handed over for the `TapeEach` that
+// follows on the same thread: the calling thread's execution frame carries it.
+
+// @kin:link:form:tape-inputs: {:template "port.TapeInputs({0}, {1}, {2}, {3}, {4}, {5}, {6}, {7}, {8}, {9})" :import "nome/port" :arity 10}
+//
+// TapeInputs hands `TapeEach` its first ten read-only inputs (a form takes at
+// most ten arguments). Kept on the calling thread's execution frame; outside
+// one it keeps nothing, and `TapeEach` answers 0.
+func TapeInputs(steps, placed, windows, frags, colours, borders, radii, texts, runs, images *Cells) int32 {
+	if frame := currentFrame(); frame != nil {
+		frame.tapeInputs = []*Cells{steps, placed, windows, frags, colours, borders, radii, texts, runs, images}
+	}
+	return 0
+}
+
+// @kin:link:form:tape-each: {:template "port.TapeEach({0}, {1}, {2}, {3}, {4}, {5}, {6}, {7}, {8})" :import "nome/port" :arity 9}
+//
+// TapeEach is PP2's job form (D1480): pages `first` to `end`, each one's
+// display list built by `ep-tagged-page-tape` as an independent unit through
+// the running executor (`ParallelFor`), appended to `tapes` IN PAGE ORDER
+// with each tape's (start, length) pushed to `spans`. Its first ten inputs
+// came from `TapeInputs`; all are shared and only read. Answers 1, or 0 when
+// no tape builder is registered or no inputs were handed over.
+func TapeEach(lattice *Cells, first, end, mode int32, index, geo, tags, tapes, spans *Cells) int32 {
+	frame := currentFrame()
+	if Tape == nil || frame == nil || len(frame.tapeInputs) != 10 {
+		return 0
+	}
+	in := frame.tapeInputs
+	frame.tapeInputs = nil
+	n := int(end - first)
+	outs := make([][]int32, n)
+	ParallelFor(n, func(i int) {
+		s := tapeScratchPool.Get().(*tapeScratch)
+		defer tapeScratchPool.Put(s)
+		s.tape.V = s.tape.V[:0]
+		Tape(in[0], in[1], in[2], in[3], in[4], in[5], in[6], in[7], in[8], in[9], lattice, first+int32(i), mode, s.path, s.quad, s.tape, index, geo, tags)
+		outs[i] = append([]int32(nil), s.tape.V...)
+	})
+	for _, o := range outs {
+		spans.V = append(spans.V, int32(len(tapes.V)), int32(len(o)))
+		tapes.V = append(tapes.V, o...)
+	}
+	return 1
+}
+
 // TaskRun runs n independent units through `ParallelFor` and answers their
 // results IN SUBMISSION ORDER.
 //
@@ -513,6 +570,8 @@ type executionFrame struct {
 	limits   map[int32]int32
 	hyph     *Hyphenation
 	executor Executor
+	// tapeInputs is `TapeInputs`' hand-over to the next `TapeEach` (PP2).
+	tapeInputs []*Cells
 }
 
 // Hyphenation is an engine's registry blob (B15), built when a paragraph
@@ -697,7 +756,7 @@ func (c *ExecutionContext) Enter() func() {
 		entered = true
 		return runtime.UnlockOSThread
 	}
-	frame := &executionFrame{c, copyInputs(c.settings), copyInputs(c.limits), c.hyph, c.executor}
+	frame := &executionFrame{owner: c, settings: copyInputs(c.settings), limits: copyInputs(c.limits), hyph: c.hyph, executor: c.executor}
 	if !had {
 		executionFrameCount.Add(1)
 	}

@@ -38,6 +38,8 @@ fn bundled_hyphenation_blob() -> Vec<u8> {
 fn install_hyphenation_hooks() {
     // PP1 (D1479): the page-deflate jobs' unit, which the port cannot reach.
     port::set_zlib(crate::nome::deflate::dz_zlib);
+    // PP2 (D1480): the page-tape jobs' unit.
+    port::set_tape(crate::nome::emitloop::ep_tagged_page_tape);
     #[cfg(not(feature = "slim"))]
     let bundled: Option<fn() -> Vec<u8>> = Some(bundled_hyphenation_blob);
     #[cfg(feature = "slim")]

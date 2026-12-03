@@ -756,6 +756,91 @@ pub fn zlib_each(raw: &Cells, spans: &Cells, streams: &mut Cells, lens: &mut Cel
     1
 }
 
+/// `nome.emitloop`'s `ep-tagged-page-tape` (PP2, D1480), registered by the
+/// engine layer. Unset, `tape_each` answers 0 and kin builds the tapes.
+pub type TapeFn = fn(&mut Cells, &mut Cells, &mut Cells, &mut Cells, &mut Cells, &mut Cells, &mut Cells, &mut Cells, &mut Cells, &mut Cells, &mut Cells, i32, i32, &mut Cells, &mut Cells, &mut Cells, &mut Cells, &mut Cells, &mut Cells) -> i32;
+static TAPE: std::sync::OnceLock<TapeFn> = std::sync::OnceLock::new();
+
+pub fn set_tape(f: TapeFn) {
+    let _ = TAPE.set(f);
+}
+
+thread_local! {
+    /// One worker's tape arenas (path, quad, tape), reused unit after unit.
+    static TAPE_SCRATCH: std::cell::RefCell<Vec<Cells>> =
+        std::cell::RefCell::new((0..3).map(|_| Cells::new()).collect());
+}
+
+/// A READ-ONLY VIEW of an arena for one unit, as an owned `Cells` the
+/// generated job can take by `&mut` -- generated Rust passes every `Cells`
+/// as `&mut`, a job's read-only inputs included, so each unit gets its own
+/// header over the SHARED buffer and nothing frees or grows it. Sound only
+/// because kin never writes a parameter not marked `^:mut` (the job's inputs
+/// are not), which Go's race detector checks on the same jobs
+/// (`TestPageTapeJobsGiveKinsBytes`). K-PAR (parallel-pages.md §7) would let
+/// the generated job take `&Cells` and retire this.
+fn shared_view(c: &Cells) -> std::mem::ManuallyDrop<Cells> {
+    std::mem::ManuallyDrop::new(Cells { v: unsafe { Vec::from_raw_parts(c.v.as_ptr() as *mut i32, c.v.len(), c.v.capacity()) } })
+}
+
+thread_local! {
+    /// `tape_inputs`' hand-over to the next `tape_each` on this thread.
+    static TAPE_INPUTS: std::cell::RefCell<Vec<*const Cells>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+// @kin:link:form:tape-inputs: {:template "crate::port::tape_inputs({0}, {1}, {2}, {3}, {4}, {5}, {6}, {7}, {8}, {9})" :arity 10}
+//
+// Hands `tape_each` its first ten read-only inputs (a form takes at most ten
+// arguments), for the call that follows on this thread, inside the same kin
+// function, while every one of them is still borrowed there.
+#[allow(clippy::too_many_arguments)]
+pub fn tape_inputs(steps: &Cells, placed: &Cells, windows: &Cells, frags: &Cells, colours: &Cells, borders: &Cells,
+                   radii: &Cells, texts: &Cells, runs: &Cells, images: &Cells) -> i32 {
+    TAPE_INPUTS.with(|t| *t.borrow_mut() = vec![steps as *const Cells, placed, windows, frags, colours, borders, radii, texts, runs, images]);
+    0
+}
+
+// @kin:link:form:tape-each: {:template "crate::port::tape_each({0}, {1}, {2}, {3}, {4}, {5}, {6}, {7}, {8})" :arity 9}
+//
+// PP2's job form (D1480): pages `first` to `end`, each one's display list built
+// by `ep-tagged-page-tape` as an independent unit through the running executor
+// (`par_for`), appended to `tapes` IN PAGE ORDER with each tape's (start,
+// length) pushed to `spans`. The first ten inputs came from `tape_inputs`.
+// Answers 1, or 0 when no tape builder is registered or nothing was handed over.
+#[allow(clippy::too_many_arguments)]
+pub fn tape_each(lattice: &Cells, first: i32, end: i32, mode: i32, index: &Cells, geo: &Cells, tags: &Cells,
+                 tapes: &mut Cells, spans: &mut Cells) -> i32 {
+    let inputs = TAPE_INPUTS.with(|t| std::mem::take(&mut *t.borrow_mut()));
+    let Some(tape) = TAPE.get().copied() else { return 0 };
+    if inputs.len() != 10 { return 0; }
+    // SAFETY: `tape_inputs` took these from the same kin function's live
+    // borrows, immediately before this call; nothing writes them.
+    let inp: Vec<&Cells> = inputs.iter().map(|p| unsafe { &**p }).collect();
+    let n = (end - first).max(0) as usize;
+    let outs: Vec<std::sync::Mutex<Vec<i32>>> = (0..n).map(|_| std::sync::Mutex::new(Vec::new())).collect();
+    par_for(n, &|i| {
+        let mut v: Vec<std::mem::ManuallyDrop<Cells>> = inp.iter().map(|c| shared_view(c)).collect();
+        let (mut la, mut ix, mut ge, mut ta) = (shared_view(lattice), shared_view(index), shared_view(geo), shared_view(tags));
+        let out = TAPE_SCRATCH.with(|s| {
+            let mut s = s.borrow_mut();
+            let [path, quad, one] = &mut s[..] else { unreachable!() };
+            one.v.clear();
+            let [st, pl, wi, fr, co, bo, ra, te, ru, im] = &mut v[..] else { unreachable!() };
+            tape(st, pl, wi, fr, co, bo, ra, te, ru, im, &mut la,
+                 first + i as i32, mode, path, quad, one, &mut ix, &mut ge, &mut ta);
+            one.v.clone()
+        });
+        *outs[i].lock().unwrap_or_else(|p| p.into_inner()) = out;
+    });
+    for o in outs {
+        let o = o.into_inner().unwrap_or_else(|p| p.into_inner());
+        spans.v.push(tapes.v.len() as i32);
+        spans.v.push(o.len() as i32);
+        tapes.v.extend_from_slice(&o);
+    }
+    1
+}
+
 /// Runs `n` independent units through `par_for` and answers their results IN
 /// SUBMISSION ORDER.
 ///

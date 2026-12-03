@@ -348,6 +348,58 @@ public static class Port {
         return 1;
     }
 
+    /// `nome.emitloop`'s `ep-tagged-page-tape` (PP2, D1480), registered by the engine layer.
+    public delegate int TapeFn(Cells steps, Cells placed, Cells windows, Cells frags, Cells colours, Cells borders, Cells radii,
+                               Cells texts, Cells runs, Cells images, Cells lattice, int page, int mode, Cells path, Cells quad,
+                               Cells tape, Cells index, Cells geo, Cells tags);
+
+    /// The registered tape builder; null leaves TapeEach answering 0.
+    public static volatile TapeFn Tape;
+
+    /// One worker's tape arenas (path, quad, tape), reused unit after unit.
+    private static readonly System.Threading.ThreadLocal<Cells[]> tapeScratch = new(() => new[] { new Cells(), new Cells(), new Cells() });
+
+    /// TapeInputs' hand-over to the next TapeEach on this thread.
+    [System.ThreadStatic] private static Cells[] tapeInputs;
+
+    // @kin:link:form:tape-inputs: {:template "nome.Port.TapeInputs({0}, {1}, {2}, {3}, {4}, {5}, {6}, {7}, {8}, {9})" :arity 10}
+    /// Hands TapeEach its first ten read-only inputs (a form takes at most ten arguments).
+    public static int TapeInputs(Cells steps, Cells placed, Cells windows, Cells frags, Cells colours, Cells borders,
+                                 Cells radii, Cells texts, Cells runs, Cells images) {
+        tapeInputs = new[] { steps, placed, windows, frags, colours, borders, radii, texts, runs, images };
+        return 0;
+    }
+
+    // @kin:link:form:tape-each: {:template "nome.Port.TapeEach({0}, {1}, {2}, {3}, {4}, {5}, {6}, {7}, {8})" :arity 9}
+    /// PP2's job form (D1480): pages `first` to `end`, each one's display list
+    /// built by `ep-tagged-page-tape` as an independent unit through the
+    /// running executor (ParFor), appended to `tapes` IN PAGE ORDER with each
+    /// tape's (start, length) pushed to `spans`. The first ten inputs came from
+    /// TapeInputs. Answers 1, or 0 when no tape builder is registered.
+    public static int TapeEach(Cells lattice, int first, int end, int mode, Cells index, Cells geo, Cells tags,
+                               Cells tapes, Cells spans) {
+        var inp = tapeInputs;
+        tapeInputs = null;
+        var t = Tape;
+        if (t == null || inp == null) return 0;
+        int n = System.Math.Max(0, end - first);
+        var outs = new int[n][];
+        ParFor(n, i => {
+            var s = tapeScratch.Value;
+            s[2].N = 0;
+            t(inp[0], inp[1], inp[2], inp[3], inp[4], inp[5], inp[6], inp[7], inp[8], inp[9], lattice, first + i, mode,
+              s[0], s[1], s[2], index, geo, tags);
+            outs[i] = new int[s[2].N];
+            System.Array.Copy(s[2].V, outs[i], s[2].N);
+        });
+        foreach (var o in outs) {
+            CellsPush(spans, tapes.N);
+            CellsPush(spans, o.Length);
+            foreach (int b in o) CellsPush(tapes, b);
+        }
+        return 1;
+    }
+
     /// Runs `n` independent units through ParFor and answers their results IN
     /// SUBMISSION ORDER: each unit writes its own slot, which is rule 3.
     public static System.Collections.Generic.IList<object> TaskRun(

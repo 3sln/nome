@@ -350,25 +350,27 @@ func TestThreadCountNeverChangesBytes(t *testing.T) {
 	}
 }
 
-// PP1 (D1479): the page-deflate jobs give kin's own bytes. A 150-page
-// document (two full 64-page windows and a remainder) rendered with no
-// deflater registered -- kin deflates the window itself, page by page -- is
-// the reference; the registered jobs, serially, on the stock workers and on
-// a goroutine-a-unit pool, must print it exactly, and a window must reach the
+// PP1 (D1479) and PP2 (D1480): the page-deflate and page-tape jobs give
+// kin's own bytes. A 150-page document (two full 64-page windows and a
+// remainder) rendered with no deflater and no tape builder registered -- kin
+// builds each tape and deflates each page itself, one after another -- is the
+// reference; the registered jobs, serially, on the stock workers and on a
+// goroutine-a-unit pool, must print it exactly (and the race detector sees
+// any write a job makes to the inputs it shares), and a window must reach the
 // executor as more than one unit.
-func TestPageDeflateJobsGiveKinsBytes(t *testing.T) {
+func TestPageJobsGiveKinsBytes(t *testing.T) {
 	src := `<!doctype html><html lang=en><title>Pages</title><style>@page{size:200px 120px;margin:10px}body{margin:0}section{break-before:page}</style>`
 	for i := 0; i < 150; i++ {
 		src += fmt.Sprintf("<section>page %d %s</section>", i, strings.Repeat("words ", i%9))
 	}
 	src += `</html>`
 	medium := nome.Medium{Inline: 12800, FirstRoom: 7680, NextRoom: 7680}
-	saved := port.Zlib
-	port.Zlib = nil
+	saved, savedTape := port.Zlib, port.Tape
+	port.Zlib, port.Tape = nil, nil
 	want := sha256.Sum256(nome.New(scopeConfig("1", "off", "simplex", 20000)).Render(src, medium))
-	port.Zlib = saved
-	if saved == nil {
-		t.Fatal("the engine layer registered no deflater")
+	port.Zlib, port.Tape = saved, savedTape
+	if saved == nil || savedTape == nil {
+		t.Fatal("the engine layer registered no deflater or tape builder")
 	}
 	var units atomic.Int64
 	counting := func(e nome.Executor) nome.Executor {
@@ -393,7 +395,7 @@ func TestPageDeflateJobsGiveKinsBytes(t *testing.T) {
 			cfg.Executor(e)
 		}
 		if got := sha256.Sum256(nome.New(cfg).Render(src, medium)); got != want {
-			t.Errorf("%s: the page-deflate jobs changed the PDF", name)
+			t.Errorf("%s: the page jobs changed the PDF", name)
 		}
 	}
 	if units.Load() < 64 {

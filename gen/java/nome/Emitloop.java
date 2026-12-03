@@ -773,6 +773,37 @@ public final class Emitloop {
         nome.Port.cellsDrop(wspans, 0);
         return n;
     }
+    public static int epTapeWindow(nome.Port.Cells steps, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, int first, int end, int mode, nome.Port.Cells index, nome.Port.Cells geo, nome.Port.Cells tags, nome.Port.Cells tapes, nome.Port.Cells tspans, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells one) {
+        // PP2 (D1480): the display lists of pages `first` to `end`, each built
+        // by `ep-tagged-page-tape` AS AN INDEPENDENT JOB, into `tapes` in page
+        // order with each page's (start, length) in `tspans`. A page's tape
+        // is a function of the projection, the paint inputs and the page
+        // alone -- it reads `tags`' box owners and writes nothing shared --
+        // so the jobs run through the host's executor (`tape-each`, PP0) and
+        // any thread count gives the serial tapes. Everything after the tape
+        // (alphas, glyphs, SVG lowering, operators and their resource
+        // numbers, tags, forms) stays the serial loop's, in page order. A host
+        // with no tape builder registered answers 0 and the pages are built
+        // here, one after another. Answers the page count.
+        // TWO FORMS, because a form takes at most ten arguments (a template
+        // names `{0}` to `{9}`): `tape-inputs` hands the host the first ten
+        // read-only inputs for the `tape-each` that follows on this thread.
+        nome.Port.cellsDrop(tapes, 0);
+        nome.Port.cellsDrop(tspans, 0);
+        nome.Port.tapeInputs(steps, placed, windows, frags, colours, borders, radii, texts, runs, images);
+        if (nome.Port.tapeEach(lattice, first, end, mode, index, geo, tags, tapes, tspans) == 0) {
+            int pg = first;
+            while (pg < end) {
+                nome.Port.cellsDrop(one, 0);
+                epTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, pg, mode, path, quad, one, index, geo, tags);
+                nome.Port.cellsPush(tspans, nome.Port.cellsLen(tapes));
+                nome.Port.cellsPush(tspans, nome.Port.cellsLen(one));
+                epCopy(one, tapes);
+                pg += 1;
+            }
+        }
+        return end - first;
+    }
     public static int epFormScope(int op) {
         // 1 for a command that opens a clip or a transform, 2 for one that
         // closes one, else 0.
@@ -1003,7 +1034,9 @@ public final class Emitloop {
         // BEFORE `pd-ops` and not after it, in the same order.
         // 
         // EACH PAGE IS DEFLATED IN A WINDOW OF `ep-window-pages` (D1230's
-        // bound, PP1/D1479's jobs; `ep-page-window`, `ep-flush-window`).
+        // bound, PP1/D1479's jobs; `ep-page-window`, `ep-flush-window`), and
+        // the same window's tapes are built first as jobs (PP2/D1480,
+        // `ep-tape-window`).
         int nfaces = (faces).length;
         int svg = Svgimage.siNeeded(imgrows);
         nome.Port.Cells whole = nome.Port.newCells();
@@ -1016,6 +1049,8 @@ public final class Emitloop {
         nome.Port.Cells ztoks = nome.Port.newCells();
         nome.Port.Cells win = nome.Port.newCells();
         nome.Port.Cells wspans = nome.Port.newCells();
+        nome.Port.Cells tapes = nome.Port.newCells();
+        nome.Port.Cells tspans = nome.Port.newCells();
         nome.Port.Cells ops = nome.Port.newCells();
         nome.Port.Cells tape = nome.Port.newCells();
         nome.Port.Cells shift = nome.Port.newCells();
@@ -1037,8 +1072,16 @@ public final class Emitloop {
         nome.Port.cellsFill(kseen, nfaces * gspan, 0);
         while (pg < pages) {
             int at = 0;
+            if ((pg % epWindowPages()) == 0) {
+                int wend = pg + epWindowPages();
+                if (wend > pages) {
+                    wend = pages;
+                }
+                epTapeWindow(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, pg, wend, mode, index, geo, tags, tapes, tspans, path, quad, tape);
+            }
+            int wi = 2 * (pg % epWindowPages());
             nome.Port.cellsDrop(tape, 0);
-            epTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, pg, mode, path, quad, tape, index, geo, tags);
+            nome.Port.cellsAppend(tape, tapes, nome.Port.cellsAt(tspans, wi), nome.Port.cellsAt(tspans, wi + 1));
             svg = epLowerPage(tape, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, svg, imgrows, imgbytes, limitBudget);
             Svgimage.siPictureRefs(tape, 0, nome.Port.cellsLen(tape), bgbase, live);
             while (at < nome.Port.cellsLen(tape)) {

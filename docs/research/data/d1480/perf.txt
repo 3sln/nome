@@ -1,0 +1,78 @@
+== pp2-book48
+round 0 threads 1 pages 384 emit-wall 1.152 emit-cpu 0.426 total-wall 3.487 total-cpu 1.633 hash c6acff7b69bf630e
+round 0 threads 2 pages 384 emit-wall 0.284 emit-cpu 0.383 total-wall 1.885 total-cpu 1.557 hash c6acff7b69bf630e
+round 0 threads 4 pages 384 emit-wall 0.232 emit-cpu 0.379 total-wall 1.305 total-cpu 1.443 hash c6acff7b69bf630e
+round 0 threads 8 pages 384 emit-wall 0.230 emit-cpu 0.418 total-wall 1.302 total-cpu 1.485 hash c6acff7b69bf630e
+round 1 threads 1 pages 384 emit-wall 0.373 emit-cpu 0.370 total-wall 1.448 total-cpu 1.436 hash c6acff7b69bf630e
+round 1 threads 2 pages 384 emit-wall 0.272 emit-cpu 0.370 total-wall 1.355 total-cpu 1.439 hash c6acff7b69bf630e
+round 1 threads 4 pages 384 emit-wall 0.225 emit-cpu 0.375 total-wall 1.272 total-cpu 1.417 hash c6acff7b69bf630e
+round 1 threads 8 pages 384 emit-wall 0.214 emit-cpu 0.414 total-wall 1.279 total-cpu 1.472 hash c6acff7b69bf630e
+round 2 threads 1 pages 384 emit-wall 0.371 emit-cpu 0.367 total-wall 1.426 total-cpu 1.417 hash c6acff7b69bf630e
+round 2 threads 2 pages 384 emit-wall 0.275 emit-cpu 0.374 total-wall 1.406 total-cpu 1.468 hash c6acff7b69bf630e
+round 2 threads 4 pages 384 emit-wall 0.235 emit-cpu 0.388 total-wall 1.301 total-cpu 1.448 hash c6acff7b69bf630e
+round 2 threads 8 pages 384 emit-wall 0.217 emit-cpu 0.422 total-wall 1.289 total-cpu 1.485 hash c6acff7b69bf630e
+hashes agree
+threads 1: emit-wall median 0.373 min 0.371, emit-cpu median 0.370 min 0.367, total-wall median 1.448 min 1.426, total-cpu median 1.436 min 1.417
+threads 2: emit-wall median 0.275 min 0.272, emit-cpu median 0.374 min 0.370, total-wall median 1.406 min 1.355, total-cpu median 1.468 min 1.439
+threads 4: emit-wall median 0.232 min 0.225, emit-cpu median 0.379 min 0.375, total-wall median 1.301 min 1.272, total-cpu median 1.443 min 1.417
+threads 8: emit-wall median 0.217 min 0.214, emit-cpu median 0.418 min 0.414, total-wall median 1.289 min 1.279, total-cpu median 1.485 min 1.472
+== pp1again-book48
+round 0 threads 1 pages 384 emit-wall 0.369 emit-cpu 0.368 total-wall 1.434 total-cpu 1.423 hash c6acff7b69bf630e
+round 0 threads 8 pages 384 emit-wall 0.267 emit-cpu 0.406 total-wall 1.334 total-cpu 1.467 hash c6acff7b69bf630e
+round 1 threads 1 pages 384 emit-wall 0.441 emit-cpu 0.407 total-wall 1.582 total-cpu 1.508 hash c6acff7b69bf630e
+round 1 threads 8 pages 384 emit-wall 0.243 emit-cpu 0.406 total-wall 1.378 total-cpu 1.514 hash c6acff7b69bf630e
+round 2 threads 1 pages 384 emit-wall 0.681 emit-cpu 0.418 total-wall 3.135 total-cpu 1.613 hash c6acff7b69bf630e
+round 2 threads 8 pages 384 emit-wall 0.611 emit-cpu 0.427 total-wall 3.612 total-cpu 1.623 hash c6acff7b69bf630e
+hashes agree
+threads 1: emit-wall median 0.441 min 0.369, emit-cpu median 0.407 min 0.368, total-wall median 1.582 min 1.434, total-cpu median 1.508 min 1.423
+threads 8: emit-wall median 0.267 min 0.243, emit-cpu median 0.406 min 0.406, total-wall median 1.378 min 1.334, total-cpu median 1.514 min 1.467
+== pp2-realistic48
+round 0 threads 1 pages 394 emit-wall 0.893 emit-cpu 0.479 total-wall 5.468 total-cpu 3.125 hash a62fbbe0a7544a71
+round 0 threads 2 pages 394 emit-wall 0.425 emit-cpu 0.497 total-wall 4.253 total-cpu 3.146 hash a62fbbe0a7544a71
+round 0 threads 4 pages 394 emit-wall 0.703 emit-cpu 0.488 total-wall 3.923 total-cpu 2.995 hash a62fbbe0a7544a71
+round 0 threads 8 pages 394 emit-wall 0.679 emit-cpu 0.503 total-wall 6.750 total-cpu 3.191 hash a62fbbe0a7544a71
+round 1 threads 1 pages 394 emit-wall 0.435 emit-cpu 0.431 total-wall 5.056 total-cpu 3.056 hash a62fbbe0a7544a71
+round 1 threads 2 pages 394 emit-wall 0.327 emit-cpu 0.434 total-wall 2.758 total-cpu 2.806 hash a62fbbe0a7544a71
+round 1 threads 4 pages 394 emit-wall 0.294 emit-cpu 0.441 total-wall 2.650 total-cpu 2.776 hash a62fbbe0a7544a71
+round 1 threads 8 pages 394 emit-wall 0.464 emit-cpu 0.495 total-wall 3.171 total-cpu 2.922 hash a62fbbe0a7544a71
+round 2 threads 1 pages 394 emit-wall 0.870 emit-cpu 0.478 total-wall 5.655 total-cpu 3.122 hash a62fbbe0a7544a71
+round 2 threads 2 pages 394 emit-wall 0.596 emit-cpu 0.525 total-wall 5.584 total-cpu 3.170 hash a62fbbe0a7544a71
+round 2 threads 4 pages 394 emit-wall 0.331 emit-cpu 0.486 total-wall 3.553 total-cpu 3.129 hash a62fbbe0a7544a71
+round 2 threads 8 pages 394 emit-wall 0.257 emit-cpu 0.479 total-wall 2.712 total-cpu 2.877 hash a62fbbe0a7544a71
+hashes agree
+threads 1: emit-wall median 0.870 min 0.435, emit-cpu median 0.478 min 0.431, total-wall median 5.468 min 5.056, total-cpu median 3.122 min 3.056
+threads 2: emit-wall median 0.425 min 0.327, emit-cpu median 0.497 min 0.434, total-wall median 4.253 min 2.758, total-cpu median 3.146 min 2.806
+threads 4: emit-wall median 0.331 min 0.294, emit-cpu median 0.486 min 0.441, total-wall median 3.553 min 2.650, total-cpu median 2.995 min 2.776
+threads 8: emit-wall median 0.464 min 0.257, emit-cpu median 0.495 min 0.479, total-wall median 3.171 min 2.712, total-cpu median 2.922 min 2.877
+== pp1again-realistic48
+round 0 threads 1 pages 394 emit-wall 0.451 emit-cpu 0.437 total-wall 3.566 total-cpu 2.844 hash a62fbbe0a7544a71
+round 0 threads 8 pages 394 emit-wall 0.294 emit-cpu 0.473 total-wall 2.695 total-cpu 2.819 hash a62fbbe0a7544a71
+round 1 threads 1 pages 394 emit-wall 0.473 emit-cpu 0.451 total-wall 2.995 total-cpu 2.873 hash a62fbbe0a7544a71
+round 1 threads 8 pages 394 emit-wall 0.259 emit-cpu 0.451 total-wall 2.661 total-cpu 2.782 hash a62fbbe0a7544a71
+round 2 threads 1 pages 394 emit-wall 1.223 emit-cpu 0.477 total-wall 3.895 total-cpu 2.860 hash a62fbbe0a7544a71
+round 2 threads 8 pages 394 emit-wall 0.702 emit-cpu 0.504 total-wall 6.378 total-cpu 3.143 hash a62fbbe0a7544a71
+hashes agree
+threads 1: emit-wall median 0.473 min 0.451, emit-cpu median 0.451 min 0.437, total-wall median 3.566 min 2.995, total-cpu median 2.860 min 2.844
+threads 8: emit-wall median 0.294 min 0.259, emit-cpu median 0.473 min 0.451, total-wall median 2.695 min 2.661, total-cpu median 2.819 min 2.782
+== pp2-book192
+round 0 threads 1 pages 1536 emit-wall 2.915 emit-cpu 1.709 total-wall 12.421 total-cpu 6.542 hash 69fa5e9c920afec6
+round 0 threads 2 pages 1536 emit-wall 1.149 emit-cpu 1.538 total-wall 5.761 total-cpu 6.025 hash 69fa5e9c920afec6
+round 0 threads 4 pages 1536 emit-wall 0.934 emit-cpu 1.536 total-wall 6.406 total-cpu 6.199 hash 69fa5e9c920afec6
+round 0 threads 8 pages 1536 emit-wall 0.967 emit-cpu 1.756 total-wall 8.984 total-cpu 6.479 hash 69fa5e9c920afec6
+round 1 threads 1 pages 1536 emit-wall 1.551 emit-cpu 1.537 total-wall 6.139 total-cpu 5.984 hash 69fa5e9c920afec6
+round 1 threads 2 pages 1536 emit-wall 1.207 emit-cpu 1.581 total-wall 5.704 total-cpu 5.995 hash 69fa5e9c920afec6
+round 1 threads 4 pages 1536 emit-wall 0.946 emit-cpu 1.560 total-wall 5.296 total-cpu 5.885 hash 69fa5e9c920afec6
+round 1 threads 8 pages 1536 emit-wall 1.824 emit-cpu 1.847 total-wall 11.931 total-cpu 6.784 hash 69fa5e9c920afec6
+hashes agree
+threads 1: emit-wall median 2.233 min 1.551, emit-cpu median 1.623 min 1.537, total-wall median 9.280 min 6.139, total-cpu median 6.263 min 5.984
+threads 2: emit-wall median 1.178 min 1.149, emit-cpu median 1.559 min 1.538, total-wall median 5.732 min 5.704, total-cpu median 6.010 min 5.995
+threads 4: emit-wall median 0.940 min 0.934, emit-cpu median 1.548 min 1.536, total-wall median 5.851 min 5.296, total-cpu median 6.042 min 5.885
+threads 8: emit-wall median 1.395 min 0.967, emit-cpu median 1.801 min 1.756, total-wall median 10.457 min 8.984, total-cpu median 6.631 min 6.479
+== pp1again-book192
+round 0 threads 1 pages 1536 emit-wall 1.829 emit-cpu 1.611 total-wall 6.368 total-cpu 6.049 hash 69fa5e9c920afec6
+round 0 threads 8 pages 1536 emit-wall 1.521 emit-cpu 1.678 total-wall 6.419 total-cpu 6.262 hash 69fa5e9c920afec6
+round 1 threads 1 pages 1536 emit-wall 1.956 emit-cpu 1.619 total-wall 9.410 total-cpu 6.387 hash 69fa5e9c920afec6
+round 1 threads 8 pages 1536 emit-wall 1.224 emit-cpu 1.668 total-wall 6.434 total-cpu 6.278 hash 69fa5e9c920afec6
+hashes agree
+threads 1: emit-wall median 1.893 min 1.829, emit-cpu median 1.615 min 1.611, total-wall median 7.889 min 6.368, total-cpu median 6.218 min 6.049
+threads 8: emit-wall median 1.373 min 1.224, emit-cpu median 1.673 min 1.668, total-wall median 6.426 min 6.419, total-cpu median 6.270 min 6.262

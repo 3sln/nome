@@ -20,6 +20,8 @@ public final class Engine {
     static {
         // PP1 (D1479): the page-deflate jobs' unit.
         nome.Port.zlib = nome.Deflate::dzZlib;
+        // PP2 (D1480): the page-tape jobs' unit.
+        nome.Port.tape = nome.Emitloop::epTaggedPageTape;
         // B15: the port merges an engine's registry with the bundled one.
         nome.Port.hyphenationMerge = (a, b) -> {
             nome.Port.Bytes out = nome.Port.newBytes();

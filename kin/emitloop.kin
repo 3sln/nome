@@ -46,7 +46,7 @@
             [nome.lang :refer [I32 Blob Blobs Cells new-cells blobs-len new-blobs new-bytes bytes-blob
                               blobs-at]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop cells-fill cells-append
-                               cells-set zlib-each]]
+                               cells-set zlib-each tape-inputs tape-each]]
             [nome.tablepaint :refer [tp-paint-inputs]]
             [nome.paint :refer [pa-parent pa-makes-context pa-count pa-order pa-group-marks pa-steps pa-box-at pa-phase-at pa-outline pa-canvas-bg-color]]
             [nome.paintfill :refer [pf-paint-boxes pf-backgrounds pf-borders pf-set-rules pf-canvas-fixed
@@ -684,6 +684,42 @@
     (cells-drop wspans 0)
     (return n)))
 
+(defn ^:pub ^I32 ep-tape-window [^Cells steps ^Cells placed ^Cells windows
+                                 ^Cells frags ^Cells colours ^Cells borders
+                                 ^Cells radii ^Cells texts ^Cells runs
+                                 ^Cells images ^Cells lattice ^I32 first ^I32 end
+                                 ^I32 mode ^Cells index ^Cells geo ^Cells tags
+                                 ^:mut ^Cells tapes ^:mut ^Cells tspans
+                                 ^:mut ^Cells path ^:mut ^Cells quad ^:mut ^Cells one]
+  (comment "PP2 (D1480): the display lists of pages `first` to `end`, each built")
+  (comment "by `ep-tagged-page-tape` AS AN INDEPENDENT JOB, into `tapes` in page")
+  (comment "order with each page's (start, length) in `tspans`. A page's tape")
+  (comment "is a function of the projection, the paint inputs and the page")
+  (comment "alone -- it reads `tags`' box owners and writes nothing shared --")
+  (comment "so the jobs run through the host's executor (`tape-each`, PP0) and")
+  (comment "any thread count gives the serial tapes. Everything after the tape")
+  (comment "(alphas, glyphs, SVG lowering, operators and their resource")
+  (comment "numbers, tags, forms) stays the serial loop's, in page order. A host")
+  (comment "with no tape builder registered answers 0 and the pages are built")
+  (comment "here, one after another. Answers the page count.")
+  (comment "TWO FORMS, because a form takes at most ten arguments (a template")
+  (comment "names `{0}` to `{9}`): `tape-inputs` hands the host the first ten")
+  (comment "read-only inputs for the `tape-each` that follows on this thread.")
+  (cells-drop tapes 0)
+  (cells-drop tspans 0)
+  (tape-inputs steps placed windows frags colours borders radii texts runs images)
+  (if (== (tape-each lattice first end mode index geo tags tapes tspans) 0)
+    (let [^:mut ^I32 pg first]
+      (while (< pg end)
+        (do (cells-drop one 0)
+            (ep-tagged-page-tape steps placed windows frags colours borders radii texts
+                                 runs images lattice pg mode path quad one index geo tags)
+            (cells-push tspans (cells-len tapes))
+            (cells-push tspans (cells-len one))
+            (ep-copy one tapes)
+            (set pg (+ pg 1))))))
+  (return (- end first)))
+
 ;; FILLABLE FORMS (`nome.acroform`). A field's widget takes the paint its
 ;; control drew on its page: the value glyphs of a text, choice or push
 ;; button (the shell stays on the page), every command of a checkbox or radio
@@ -900,12 +936,15 @@
   (comment "BEFORE `pd-ops` and not after it, in the same order.")
   (comment "")
   (comment "EACH PAGE IS DEFLATED IN A WINDOW OF `ep-window-pages` (D1230's")
-  (comment "bound, PP1/D1479's jobs; `ep-page-window`, `ep-flush-window`).")
+  (comment "bound, PP1/D1479's jobs; `ep-page-window`, `ep-flush-window`), and")
+  (comment "the same window's tapes are built first as jobs (PP2/D1480,")
+  (comment "`ep-tape-window`).")
   (let [^I32 nfaces (blobs-len faces) ^:mut ^I32 svg (si-needed imgrows)
         ^Cells whole (new-cells) ^Cells zout (new-cells) ^Cells ztmp (new-cells)
         ^Cells zst (new-cells) ^Cells zhead (new-cells) ^Cells zprev (new-cells)
         ^Cells zbest (new-cells) ^Cells ztoks (new-cells)
         ^Cells win (new-cells) ^Cells wspans (new-cells)
+        ^Cells tapes (new-cells) ^Cells tspans (new-cells)
         ^Cells ops (new-cells)
         ^Cells tape (new-cells)
         ^Cells shift (new-cells)
@@ -926,9 +965,14 @@
     (cells-fill kseen (* nfaces gspan) 0)
     (while (< pg pages)
       (let [^:mut ^I32 at 0]
-        (cells-drop tape 0)
-        (ep-tagged-page-tape steps placed windows frags colours borders radii texts
-                      runs images lattice pg mode path quad tape index geo tags)
+        (if (== (rem pg (ep-window-pages)) 0)
+          (let [^:mut ^I32 wend (+ pg (ep-window-pages))]
+            (if (> wend pages) (set wend pages))
+            (ep-tape-window steps placed windows frags colours borders radii texts runs images
+                            lattice pg wend mode index geo tags tapes tspans path quad tape)))
+        (let [^I32 wi (* 2 (rem pg (ep-window-pages)))]
+          (cells-drop tape 0)
+          (cells-append tape tapes (cells-at tspans wi) (cells-at tspans (+ wi 1))))
         (set svg (ep-lower-page tape radii images geo prog pg pidbase bgbase faces
                                 svgprepared svg imgrows imgbytes limit-budget))
         (si-picture-refs tape 0 (cells-len tape) bgbase live)

@@ -864,6 +864,38 @@ func EpFlushWindow(win *port.Cells, wspans *port.Cells, streams *port.Cells, pin
 	return n
 }
 
+func EpTapeWindow(steps *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, texts *port.Cells, runs *port.Cells, images *port.Cells, lattice *port.Cells, first int32, end int32, mode int32, index *port.Cells, geo *port.Cells, tags *port.Cells, tapes *port.Cells, tspans *port.Cells, path *port.Cells, quad *port.Cells, one *port.Cells) int32 {
+	// PP2 (D1480): the display lists of pages `first` to `end`, each built
+	// by `ep-tagged-page-tape` AS AN INDEPENDENT JOB, into `tapes` in page
+	// order with each page's (start, length) in `tspans`. A page's tape
+	// is a function of the projection, the paint inputs and the page
+	// alone -- it reads `tags`' box owners and writes nothing shared --
+	// so the jobs run through the host's executor (`tape-each`, PP0) and
+	// any thread count gives the serial tapes. Everything after the tape
+	// (alphas, glyphs, SVG lowering, operators and their resource
+	// numbers, tags, forms) stays the serial loop's, in page order. A host
+	// with no tape builder registered answers 0 and the pages are built
+	// here, one after another. Answers the page count.
+	// TWO FORMS, because a form takes at most ten arguments (a template
+	// names `{0}` to `{9}`): `tape-inputs` hands the host the first ten
+	// read-only inputs for the `tape-each` that follows on this thread.
+	port.CellsDrop(tapes, 0)
+	port.CellsDrop(tspans, 0)
+	port.TapeInputs(steps, placed, windows, frags, colours, borders, radii, texts, runs, images)
+	if port.TapeEach(lattice, first, end, mode, index, geo, tags, tapes, tspans) == 0 {
+		var pg int32 = first
+		for pg < end {
+			port.CellsDrop(one, 0)
+			EpTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, pg, mode, path, quad, one, index, geo, tags)
+			port.CellsPush(tspans, port.CellsLen(tapes))
+			port.CellsPush(tspans, port.CellsLen(one))
+			EpCopy(one, tapes)
+			pg += 1
+		}
+	}
+	return end - first
+}
+
 func epFormScope(op int32) int32 {
 	// 1 for a command that opens a clip or a transform, 2 for one that
 	// closes one, else 0.
@@ -1107,7 +1139,9 @@ func EpPagesColour(steps *port.Cells, colours *port.Cells, borders *port.Cells, 
 	// BEFORE `pd-ops` and not after it, in the same order.
 	//
 	// EACH PAGE IS DEFLATED IN A WINDOW OF `ep-window-pages` (D1230's
-	// bound, PP1/D1479's jobs; `ep-page-window`, `ep-flush-window`).
+	// bound, PP1/D1479's jobs; `ep-page-window`, `ep-flush-window`), and
+	// the same window's tapes are built first as jobs (PP2/D1480,
+	// `ep-tape-window`).
 	var nfaces int32 = int32(len(faces))
 	var svg int32 = svgimage.SiNeeded(imgrows)
 	var whole *port.Cells = port.NewCells()
@@ -1120,6 +1154,8 @@ func EpPagesColour(steps *port.Cells, colours *port.Cells, borders *port.Cells, 
 	var ztoks *port.Cells = port.NewCells()
 	var win *port.Cells = port.NewCells()
 	var wspans *port.Cells = port.NewCells()
+	var tapes *port.Cells = port.NewCells()
+	var tspans *port.Cells = port.NewCells()
 	var ops *port.Cells = port.NewCells()
 	var tape *port.Cells = port.NewCells()
 	var shift *port.Cells = port.NewCells()
@@ -1141,8 +1177,16 @@ func EpPagesColour(steps *port.Cells, colours *port.Cells, borders *port.Cells, 
 	port.CellsFill(kseen, nfaces*gspan, 0)
 	for pg < pages {
 		var at int32 = 0
+		if (pg % EpWindowPages()) == 0 {
+			var wend int32 = pg + EpWindowPages()
+			if wend > pages {
+				wend = pages
+			}
+			EpTapeWindow(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, pg, wend, mode, index, geo, tags, tapes, tspans, path, quad, tape)
+		}
+		var wi int32 = 2 * (pg % EpWindowPages())
 		port.CellsDrop(tape, 0)
-		EpTaggedPageTape(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, pg, mode, path, quad, tape, index, geo, tags)
+		port.CellsAppend(tape, tapes, port.CellsAt(tspans, wi), port.CellsAt(tspans, wi+1))
 		svg = EpLowerPage(tape, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, svg, imgrows, imgbytes, limitBudget)
 		svgimage.SiPictureRefs(tape, 0, port.CellsLen(tape), bgbase, live)
 		for at < port.CellsLen(tape) {

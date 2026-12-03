@@ -811,6 +811,37 @@ pub fn ep_flush_window(mut win: &mut crate::port::Cells, mut wspans: &mut crate:
     crate::port::cells_drop(wspans, 0);
     return n;
 }
+pub fn ep_tape_window(steps: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, images: &mut crate::port::Cells, lattice: &mut crate::port::Cells, first: i32, end: i32, mode: i32, index: &mut crate::port::Cells, geo: &mut crate::port::Cells, tags: &mut crate::port::Cells, mut tapes: &mut crate::port::Cells, mut tspans: &mut crate::port::Cells, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut one: &mut crate::port::Cells) -> i32 {
+    // PP2 (D1480): the display lists of pages `first` to `end`, each built
+    // by `ep-tagged-page-tape` AS AN INDEPENDENT JOB, into `tapes` in page
+    // order with each page's (start, length) in `tspans`. A page's tape
+    // is a function of the projection, the paint inputs and the page
+    // alone -- it reads `tags`' box owners and writes nothing shared --
+    // so the jobs run through the host's executor (`tape-each`, PP0) and
+    // any thread count gives the serial tapes. Everything after the tape
+    // (alphas, glyphs, SVG lowering, operators and their resource
+    // numbers, tags, forms) stays the serial loop's, in page order. A host
+    // with no tape builder registered answers 0 and the pages are built
+    // here, one after another. Answers the page count.
+    // TWO FORMS, because a form takes at most ten arguments (a template
+    // names `{0}` to `{9}`): `tape-inputs` hands the host the first ten
+    // read-only inputs for the `tape-each` that follows on this thread.
+    crate::port::cells_drop(tapes, 0);
+    crate::port::cells_drop(tspans, 0);
+    crate::port::tape_inputs(steps, placed, windows, frags, colours, borders, radii, texts, runs, images);
+    if crate::port::tape_each(lattice, first, end, mode, index, geo, tags, tapes, tspans) == 0 {
+        let mut pg: i32 = first;
+        while pg < end {
+            crate::port::cells_drop(one, 0);
+            ep_tagged_page_tape(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, pg, mode, path, quad, one, index, geo, tags);
+            crate::port::cells_push(tspans, crate::port::cells_len(tapes));
+            crate::port::cells_push(tspans, crate::port::cells_len(one));
+            ep_copy(one, tapes);
+            pg += 1;
+        }
+    }
+    return end - first;
+}
 pub(crate) fn ep_form_scope(op: i32) -> i32 {
     // 1 for a command that opens a clip or a transform, 2 for one that
     // closes one, else 0.
@@ -1041,7 +1072,9 @@ pub fn ep_pages_colour(steps: &mut crate::port::Cells, colours: &mut crate::port
     // BEFORE `pd-ops` and not after it, in the same order.
     // 
     // EACH PAGE IS DEFLATED IN A WINDOW OF `ep-window-pages` (D1230's
-    // bound, PP1/D1479's jobs; `ep-page-window`, `ep-flush-window`).
+    // bound, PP1/D1479's jobs; `ep-page-window`, `ep-flush-window`), and
+    // the same window's tapes are built first as jobs (PP2/D1480,
+    // `ep-tape-window`).
     let nfaces: i32 = (faces).len() as i32;
     let mut svg: i32 = si_needed(imgrows);
     let whole: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -1054,6 +1087,8 @@ pub fn ep_pages_colour(steps: &mut crate::port::Cells, colours: &mut crate::port
     let ztoks: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let win: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let wspans: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tapes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tspans: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let ops: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let shift: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -1075,8 +1110,16 @@ pub fn ep_pages_colour(steps: &mut crate::port::Cells, colours: &mut crate::port
     crate::port::cells_fill(kseen, nfaces * gspan, 0);
     while pg < pages {
         let mut at: i32 = 0;
+        if (pg % ep_window_pages()) == 0 {
+            let mut wend: i32 = pg + ep_window_pages();
+            if wend > pages {
+                wend = pages;
+            }
+            ep_tape_window(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, pg, wend, mode, index, geo, tags, tapes, tspans, path, quad, tape);
+        }
+        let wi: i32 = 2 * (pg % ep_window_pages());
         crate::port::cells_drop(tape, 0);
-        ep_tagged_page_tape(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, pg, mode, path, quad, tape, index, geo, tags);
+        crate::port::cells_append(tape, tapes, crate::port::cells_at(tspans, wi), crate::port::cells_at(tspans, wi + 1));
         svg = ep_lower_page(tape, radii, images, geo, prog, pg, pidbase, bgbase, faces, svgprepared, svg, imgrows, imgbytes, limit_budget);
         si_picture_refs(tape, 0, crate::port::cells_len(tape), bgbase, live);
         while at < crate::port::cells_len(tape) {
