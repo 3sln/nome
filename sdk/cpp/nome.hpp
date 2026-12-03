@@ -332,7 +332,7 @@ public:
         if (nome_config_packs(raw_, mode, cache_dir ? cache_dir->data() : nullptr,
                               cache_dir ? static_cast<int32_t>(cache_dir->size()) : 0,
                               mirrors.data(), static_cast<int32_t>(mirrors.size()), replace ? 1 : 0,
-                              packs_->hook ? [](void *user, const nome_pack_request *req, nome_pack_decision *out) {
+                              packs_->hook ? +[](void *user, const nome_pack_request *req, nome_pack_decision *out) {
                                   auto *h = static_cast<PackHandlers *>(user);
                                   PackDecision d = h->hook(*req);
                                   h->provided = std::move(d.data);
@@ -340,10 +340,10 @@ public:
                                   out->data = h->provided.data();
                                   out->len = static_cast<int32_t>(h->provided.size());
                               } : nullptr,
-                              packs_->status ? [](void *user, const nome_pack_status *st) {
+                              packs_->status ? +[](void *user, const nome_pack_status *st) {
                                   static_cast<PackHandlers *>(user)->status(*st);
                               } : nullptr,
-                              packs_->event ? [](void *user, const nome_pack_event *ev) -> int32_t {
+                              packs_->event ? +[](void *user, const nome_pack_event *ev) -> int32_t {
                                   return static_cast<PackHandlers *>(user)->event(*ev) ? 1 : 0;
                               } : nullptr,
                               packs_.get()) < 0)

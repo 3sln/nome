@@ -148,6 +148,10 @@ cat > "$work/carm/arm.c" <<'CARM'
  * reachable from a document with no custom elements in it. The cascade corpus asks
  * more about the cascade and less about the seam this gate is for.
  */
+/* D1489: `strdup` is POSIX, not C11. Under glibc's -std=c11 it is undeclared, GCC then
+ * assumes it returns `int` and truncates every pointer it hands back (Clang on macOS
+ * declares it regardless). */
+#define _POSIX_C_SOURCE 200809L
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -308,6 +312,15 @@ static void ask_of(nome_context *ctx, const char *tag, char *out, size_t cap) {
     nome_str_free(st);
 }
 
+#define MAXKEEP 4096
+static char *keep[MAXKEEP];
+static int nkeep;
+static const char *stash(const char *in) {
+    char *c = strdup(in);
+    if (nkeep < MAXKEEP) keep[nkeep++] = c;
+    return c;
+}
+
 static void c_expander(nome_context *ctx, nome_answer *out, void *user) {
     reg *r = (reg *)user;
     /* ON THE STACK AND NOT `static`, WHICH COST A GREEN GATE TO LEARN. An expander
@@ -396,9 +409,13 @@ static void c_expander(nome_context *ctx, nome_answer *out, void *user) {
         escape_into(esc, sizeof esc, tmp);
         snprintf(kids, sizeof kids, "<b>%s</b>", esc);
     }
-    out->shadow = shadow;
+    /* HEAP COPIES, NOT THE STACK BUFFERS (D1489): nome reads the answer after this
+     * frame has returned, so a pointer into `shadow`/`kids` dangles. Clang's stack
+     * happened to keep the bytes; GCC's did not (stack-use-after-return, SIGSEGV).
+     * They are freed with the case. */
+    out->shadow = stash(shadow);
     out->shadow_len = (int32_t)strlen(shadow);
-    out->children = kids;
+    out->children = stash(kids);
     out->children_len = (int32_t)strlen(kids);
     out->state = r->state;
     out->state_len = (int32_t)strlen(r->state);
@@ -411,6 +428,8 @@ static int nprops;
 
 static void reset_case(void) {
     for (int i = 0; i < nress; i++) free(ress[i].bytes);
+    for (int i = 0; i < nkeep; i++) free(keep[i]);
+    nkeep = 0;
     nregs = nress = nprovs = 0;
 }
 
@@ -606,7 +625,7 @@ int main(int argc, char **argv) {
     return 0;
 }
 CARM
-if "$CC" -std=c11 -O1 -I"$repo/host/c" -o "$work/carm/arm" \
+if "$CC" -std=c11 -O1 -Werror=implicit-function-declaration -I"$repo/host/c" -o "$work/carm/arm" \
      "$work/carm/arm.c" "$work/c/libnome.a" \
      > "$work/cc.err" 2>&1; then
   echo "  ok   the C arm compiles and links against the library"
@@ -622,6 +641,13 @@ if guarded 120 "$work/exp.c.txt" "$work/exp.c.err" \
 else
   echo "  FAIL the C arm does not run the expander fixtures:"
   sed 's/^/    /' < "$work/exp.c.err" | head -20
+  # A crash leaves no stderr: say how it ended, and rerun it under the sanitizers.
+  rerc=0; "$work/carm/arm" "$repo/test/engine/expanders.txt" > /dev/null 2>&1 || rerc=$?
+  echo "    exit status $rerc on a plain rerun"
+  if "$CC" -std=c11 -O1 -g -fsanitize=address,undefined -I"$repo/host/c" -o "$work/carm/arm-asan" \
+       "$work/carm/arm.c" "$work/c/libnome.a" > /dev/null 2>&1; then
+    "$work/carm/arm-asan" "$repo/test/engine/expanders.txt" 2>&1 > /dev/null | head -30 | sed 's/^/    asan: /' || true
+  fi
   bad=1
 fi
 
@@ -985,6 +1011,21 @@ CXXARM
     sed 's/^/    /' < "$work/cxx.err" | head -25
     bad=1
   fi
+  # D1489: the header must compile under every compiler CI uses. GCC rejects what Clang
+  # accepts (a `?:` over a lambda and nullptr), so also syntax-check it with a real GCC
+  # when one is installed, and under -pedantic with whatever $CXX is.
+  printf '#include "nome.hpp"\nint main() { return 0; }\n' > "$work/carm/hdr.cpp"
+  for cxx in "$CXX" g++; do
+    command -v "$cxx" > /dev/null || continue
+    "$cxx" --version 2>&1 | grep -qi clang && [ "$cxx" = g++ ] && continue
+    if "$cxx" -std=c++17 -pedantic -fsyntax-only -I"$repo/host/c" -I"$repo/sdk/cpp" "$work/carm/hdr.cpp" > "$work/hdr.err" 2>&1; then
+      echo "  ok   the C++ header is clean under $cxx -std=c++17 -pedantic"
+    else
+      echo "  FAIL the C++ header does not compile under $cxx:"
+      sed 's/^/    /' < "$work/hdr.err" | head -25
+      bad=1
+    fi
+  done
   if [ -z "$bad" ]; then
     if guarded 120 "$work/exp.cc.txt" "$work/exp.cc.err" \
          "$work/carm/armxx" "$repo/test/engine/expanders.txt"; then

@@ -244,7 +244,8 @@ def build(host, dist, target=None):
             def has_wasm(t):
                 result=subprocess.run(['rustup','target','list','--installed','--toolchain',t],text=True,capture_output=True)
                 return result.returncode==0 and 'wasm32-unknown-unknown' in result.stdout.splitlines()
-            tc=next((t for t in ['nightly','stable'] if has_wasm(t)),None)
+            active=subprocess.run(['rustup','show','active-toolchain'],text=True,capture_output=True).stdout.split()
+            tc=next((t for t in ['nightly','stable']+active[:1] if has_wasm(t)),None)
         assert tc,'install wasm32-unknown-unknown for a rustup toolchain'
         run('rustup','run',tc,'rustc','--target','wasm32-unknown-unknown','--crate-type','cdylib','--edition','2021','-O','-A','warnings','--cfg','feature="slim"','-o',stage/'nome.wasm',stage/'wasm/src/lib.rs')
         return npm_pack(stage,out)
