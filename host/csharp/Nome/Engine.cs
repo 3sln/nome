@@ -494,6 +494,26 @@ public sealed class Engine {
         // Who answers this config's pack requests (D1462); null asks nothing.
         internal nome.Packs PacksAnswer;
 
+        // Where a render's independent units run (PP0, D1472); null is serial.
+        internal nome.Executor ExecutorRun;
+
+        /// Where this config's renders run their independent units (PP0,
+        /// D1472; SPEC 6): see `nome.Executor`, and `nome.Executors` for the
+        /// stock ones. Null, the default, runs them one after another on the
+        /// rendering thread -- the byte reference -- and any executor gives the
+        /// same bytes. Today the units are a resolve's image decodes; B21's
+        /// per-page and per-paragraph jobs (PP1-PP6) join as they land.
+        public Config Executor(nome.Executor e) {
+            ExecutorRun = e;
+            return this;
+        }
+
+        /// The stock executor at `k` workers (`Executors.Workers`); 0 and 1 are serial.
+        public Config Threads(int k) {
+            ExecutorRun = k > 1 ? nome.Executors.Workers(k) : null;
+            return this;
+        }
+
         // The pack requests' answerer (D1462): what a render's warnings need
         // from nome's catalogue, obtained, registered on a copy of the config
         // and rendered again by `Render`. Null (the default) asks nothing.
@@ -509,6 +529,7 @@ public sealed class Engine {
             foreach (var kv in Limits) n.Limits[kv.Key] = kv.Value;
             nome.Port.CellsAppend(n.Job, Job, 0, nome.Port.CellsLen(Job));
             n.EntropySource = EntropySource;
+            n.ExecutorRun = ExecutorRun;
             n.ViewportWidth = ViewportWidth;
             n.ViewportHeight = ViewportHeight;
             n.RootFontSize = RootFontSize;
@@ -583,8 +604,12 @@ public sealed class Engine {
         Hyph = (byte[])nome.Port.BytesBlob(pack).Clone();
         nome.Port.InstallHyphenation(Hyph);
         entropy = cfg.EntropySource ?? (b => System.Security.Cryptography.RandomNumberGenerator.Fill(b));
+        Executor = cfg.ExecutorRun;
         this.cfg = cfg;
     }
+
+    /// Where this engine's stages run their independent units (PP0, D1472); null is serial.
+    internal readonly nome.Executor Executor;
 
     /// The config's random source as it was when this engine was built (D1415).
     private readonly System.Action<byte[]> entropy;
@@ -880,7 +905,7 @@ public sealed class Engine {
     /// bands, pins and settle check, and every placement after them. This builds
     /// its inputs -- the page geometry, the layout facts, the break values, the
     /// floats' shapes -- and reads the arenas a `Projection` keeps.
-    public nome.Projection Project(nome.Document d, nome.Medium given) { long started=System.Diagnostics.Stopwatch.GetTimestamp(); nome.Projection result=ProjectFaces(d,given);nome.Limits.LkStage(System.Diagnostics.Stopwatch.GetElapsedTime(started).Ticks*100); return result; }
+    public nome.Projection Project(nome.Document d, nome.Medium given) { var was=nome.Port.InstallExecutor(Executor); try { long started=System.Diagnostics.Stopwatch.GetTimestamp(); nome.Projection result=ProjectFaces(d,given);nome.Limits.LkStage(System.Diagnostics.Stopwatch.GetElapsedTime(started).Ticks*100); return result; } finally { nome.Port.InstallExecutor(was); } }
     // R1: a stage that asked for a pending face runs again once filled.
     private nome.Projection ProjectFaces(nome.Document d, nome.Medium given) {
         if (d.PendingFaces()==0) return ProjectStage(d,given);
@@ -947,7 +972,7 @@ public sealed class Engine {
     /// <summary>SPEC 8's `emit(projection) -> bytes`, the configured PDF or page PNGs.</summary>
     ///
     /// Kin owns emission (HK.4); this binds pictures and the existing tables.
-    public byte[] Emit(nome.Projection p, nome.Document d) { long started=System.Diagnostics.Stopwatch.GetTimestamp(); byte[] result=EmitFaces(p,d);nome.Limits.LkStage(System.Diagnostics.Stopwatch.GetElapsedTime(started).Ticks*100); return result; }
+    public byte[] Emit(nome.Projection p, nome.Document d) { var was=nome.Port.InstallExecutor(Executor); try { long started=System.Diagnostics.Stopwatch.GetTimestamp(); byte[] result=EmitFaces(p,d);nome.Limits.LkStage(System.Diagnostics.Stopwatch.GetElapsedTime(started).Ticks*100); return result; } finally { nome.Port.InstallExecutor(was); } }
     private byte[] EmitFaces(nome.Projection p, nome.Document d) {
         if (d.PendingFaces()==0) return EmitStage(p,d);
         while (true) {

@@ -503,64 +503,231 @@ pub fn installed_hyphenation() -> &'static [u8] {
 // independent of scheduling, and is the whole reason `--serial` and `--parallel` can
 // be required to produce the same bytes.
 
-/// Which runner `task_run` uses. `NOME_TASKS=parallel` selects the parallel one.
+// THE EXECUTOR (PP0, D1472; docs/research/parallel-pages.md §2). WHERE a unit
+// runs is the embedder's, through the config: a fixed parallel-for that calls
+// `job(i)` exactly once for every i in [0, n), on any threads, and returns when
+// all have returned. None is the serial default, the byte reference.
+// `par_for` wraps the job before handing it over, so an executor never sees
+// settings, failures or results: on a thread other than the caller's the
+// wrapper installs the caller's settings, limits and hyphenation for the unit
+// and restores the thread's own after it (H5), it catches the unit's panic into
+// the unit's own slot, and it counts the unit. After the executor returns, a
+// unit that ran zero or two times, or had not finished, is a broken executor
+// (`executor-contract`); otherwise the LOWEST-INDEX panic is resumed, the one
+// the serial loop would have reached first. The thread count never reaches
+// kin: the units are a function of the document, and every merge reads the
+// slots in index order.
+
+/// Where a render's independent units run (PP0, D1472): `run` calls `job(i)`
+/// exactly once for every `i` in `0..n`, on any threads and in any order, and
+/// returns when every call has returned. nome catches each unit's panic before
+/// the executor sees it, so `job` never unwinds.
 ///
-/// SERIAL IS THE DEFAULT AND STAYS THE DEFAULT until a benchmark on a real document
-/// says otherwise (SPEC §6). The environment is the poke, as it is for a limit and a
-/// setting.
-pub fn tasks_parallel() -> bool {
-    matches!(std::env::var("NOME_TASKS").as_deref(), Ok("parallel"))
+/// Adapting a pool is a few lines in the embedder's code, e.g. rayon:
+/// `pool.install(|| (0..n).into_par_iter().for_each(|i| job(i)))`. nome
+/// depends on no pool crate.
+pub trait Executor: Send + Sync {
+    fn run(&self, n: usize, job: &(dyn Fn(usize) + Sync));
 }
 
-/// Runs `n` independent units and answers their results IN SUBMISSION ORDER.
+/// The default: every unit in index order on the calling thread.
+pub struct SerialExecutor;
+
+impl Executor for SerialExecutor {
+    fn run(&self, n: usize, job: &(dyn Fn(usize) + Sync)) {
+        for i in 0..n { job(i); }
+    }
+}
+
+/// The stock executor: `threads` workers, the calling thread among them, pull
+/// unit indices from one `AtomicUsize` inside `std::thread::scope`, so no
+/// worker outlives the run. NO CRATE. Fewer than two threads is the serial
+/// loop, and so is `wasm32-unknown-unknown`, whose `std::thread::spawn` panics
+/// (H7): the import-free module never runs a unit off its one thread. A unit's
+/// panic is caught, every other unit still runs, and the lowest-index panic is
+/// resumed after the join.
+pub struct ThreadsExecutor {
+    pub threads: usize,
+}
+
+impl ThreadsExecutor {
+    pub fn new(threads: usize) -> ThreadsExecutor { ThreadsExecutor { threads } }
+}
+
+/// Whether this target can start a thread at all.
+pub const THREADS_AVAILABLE: bool = !cfg!(all(target_arch = "wasm32", target_os = "unknown"));
+
+impl Executor for ThreadsExecutor {
+    fn run(&self, n: usize, job: &(dyn Fn(usize) + Sync)) {
+        let workers = self.threads.min(n);
+        if workers < 2 || !THREADS_AVAILABLE {
+            let mut first = None;
+            for i in 0..n {
+                if let Err(e) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| job(i))) {
+                    if first.is_none() { first = Some(e); }
+                }
+            }
+            if let Some(e) = first { std::panic::resume_unwind(e); }
+            return;
+        }
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let failures: Vec<std::sync::Mutex<Option<Box<dyn std::any::Any + Send>>>> =
+            (0..n).map(|_| std::sync::Mutex::new(None)).collect();
+        let pull = || loop {
+            let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            if i >= n { return; }
+            if let Err(e) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| job(i))) {
+                *failures[i].lock().unwrap_or_else(|p| p.into_inner()) = Some(e);
+            }
+        };
+        std::thread::scope(|scope| {
+            for _ in 1..workers {
+                // A thread the system refuses is one worker fewer; the caller's
+                // own thread still drains the counter.
+                let _ = std::thread::Builder::new().spawn_scoped(scope, &pull);
+            }
+            pull();
+        });
+        for slot in failures {
+            if let Some(e) = slot.into_inner().unwrap_or_else(|p| p.into_inner()) {
+                std::panic::resume_unwind(e);
+            }
+        }
+    }
+}
+
+thread_local! {
+    /// The running engine's executor, installed by its stages (`install_executor`).
+    static EXECUTOR: std::cell::RefCell<Option<std::sync::Arc<dyn Executor>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Puts an engine's executor in force on this thread; `None` is serial.
+/// Answers the one it replaced, for a scope to restore.
+pub fn install_executor(e: Option<std::sync::Arc<dyn Executor>>) -> Option<std::sync::Arc<dyn Executor>> {
+    EXECUTOR.with(|x| std::mem::replace(&mut *x.borrow_mut(), e))
+}
+
+/// Whether `NOME_TASKS=parallel` asks for the stock workers where no executor
+/// is installed: `bb repeat`'s and `bb tasks`'s poke from outside. SERIAL IS THE
+/// DEFAULT AND STAYS THE DEFAULT until a benchmark on a real document says
+/// otherwise (SPEC §6). Never on `wasm32-unknown-unknown` (H7).
+pub fn tasks_parallel() -> bool {
+    THREADS_AVAILABLE && matches!(std::env::var("NOME_TASKS").as_deref(), Ok("parallel"))
+}
+
+/// One thread's installs: what a unit on another thread runs under.
+struct Seed {
+    settings: std::collections::HashMap<i32, i32>,
+    limits: std::collections::HashMap<i32, i32>,
+    hyphenation: &'static [u8],
+}
+
+impl Seed {
+    fn take() -> Seed {
+        Seed {
+            settings: INSTALLED.with(|m| m.borrow().clone()),
+            limits: INSTALLED_LIMITS.with(|m| m.borrow().clone()),
+            hyphenation: installed_hyphenation(),
+        }
+    }
+    /// Installs this seed on the current thread and answers what was there.
+    fn swap_in(&self) -> Seed {
+        let settings = INSTALLED.with(|m| std::mem::replace(&mut *m.borrow_mut(), self.settings.clone()));
+        let limits = INSTALLED_LIMITS.with(|m| std::mem::replace(&mut *m.borrow_mut(), self.limits.clone()));
+        let hyphenation = installed_hyphenation();
+        install_hyphenation(self.hyphenation);
+        Seed { settings, limits, hyphenation }
+    }
+    fn restore(self) {
+        let Seed { settings, limits, hyphenation } = self;
+        INSTALLED.with(|m| *m.borrow_mut() = settings);
+        INSTALLED_LIMITS.with(|m| *m.borrow_mut() = limits);
+        install_hyphenation(hyphenation);
+    }
+}
+
+/// Restores a thread's installs when a unit ends, by return or by panic.
+struct Unseed(Option<Seed>, Option<std::sync::Arc<dyn Executor>>);
+impl Drop for Unseed {
+    fn drop(&mut self) {
+        if let Some(s) = self.0.take() { s.restore(); }
+        install_executor(self.1.take());
+    }
+}
+
+/// Runs `job(i)` for every `i` in `0..n` through this thread's executor: the
+/// installed one; else, under `NOME_TASKS=parallel`, the stock workers at the
+/// machine's parallelism; else serially. A unit sees the caller's settings,
+/// limits and hyphenation on whatever thread runs it, and runs any nested
+/// `par_for` serially (no nested parallelism).
+pub fn par_for(n: usize, job: &(dyn Fn(usize) + Sync)) {
+    if n == 0 { return; }
+    let installed = EXECUTOR.with(|x| x.borrow().clone());
+    let executor: std::sync::Arc<dyn Executor> = match installed {
+        // ONE UNIT IS NOT WORTH A THREAD, and saying so here rather than at
+        // every call site is the point of having one runner.
+        _ if n == 1 => std::sync::Arc::new(SerialExecutor),
+        Some(e) => e,
+        None if tasks_parallel() => std::sync::Arc::new(ThreadsExecutor::new(
+            std::thread::available_parallelism().map(|p| p.get()).unwrap_or(1))),
+        None => std::sync::Arc::new(SerialExecutor),
+    };
+    let seed = Seed::take();
+    let caller = std::thread::current().id();
+    let failures: Vec<std::sync::Mutex<Option<Box<dyn std::any::Any + Send>>>> =
+        (0..n).map(|_| std::sync::Mutex::new(None)).collect();
+    let ran: Vec<std::sync::atomic::AtomicU32> = (0..n).map(|_| std::sync::atomic::AtomicU32::new(0)).collect();
+    // The caller's own units run its nested loops serially as well.
+    let _serial_inside = Unseed(None, install_executor(None));
+    let wrapped = |i: usize| {
+        if i >= n { panic!("executor-contract: the executor asked for unit {} of {}", i, n); }
+        let got = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            if std::thread::current().id() == caller {
+                job(i);
+            } else {
+                let _restore = Unseed(Some(seed.swap_in()), install_executor(None));
+                job(i);
+            }
+        }));
+        if let Err(e) = got {
+            *failures[i].lock().unwrap_or_else(|p| p.into_inner()) = Some(e);
+        }
+        ran[i].fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    };
+    executor.run(n, &wrapped);
+    for (i, count) in ran.iter().enumerate() {
+        let got = count.load(std::sync::atomic::Ordering::SeqCst);
+        if got != 1 {
+            panic!("executor-contract: unit {} of {} had run {} times when the executor returned; an executor runs every unit exactly once and returns after all have finished", i, n, got);
+        }
+    }
+    for slot in failures {
+        if let Some(e) = slot.into_inner().unwrap_or_else(|p| p.into_inner()) {
+            std::panic::resume_unwind(e);
+        }
+    }
+}
+
+/// Runs `n` independent units through `par_for` and answers their results IN
+/// SUBMISSION ORDER.
 ///
 /// `f` MUST BE A PURE FUNCTION OF `i`, which the type says as far as Rust can: it is
 /// `Fn` and `Sync`, so it cannot mutate what it captures and the compiler checks that
 /// two threads may read it at once. Rules 1 and 2 are not fully expressible -- a
 /// caller can still capture an `AtomicUsize` -- so they remain the caller's, and rule
-/// 3 is this function's.
-///
-/// NO CRATE. `std::thread::scope` IS structured fork/join: the scope cannot close
-/// before its threads have joined, which is the shape the port asks for and the same
-/// shape `errgroup`, `StructuredTaskScope` and the TPL give the other three.
+/// 3 is this function's: each unit writes its own slot.
 pub fn task_run<T, F>(n: usize, f: F) -> Vec<T>
 where
     T: Send,
     F: Fn(usize) -> T + Sync,
 {
-    if n == 0 {
-        return Vec::new();
-    }
-    // ONE UNIT IS NOT WORTH A THREAD, and saying so here rather than at every call
-    // site is the point of having one runner.
-    if n == 1 || !tasks_parallel() {
-        return (0..n).map(&f).collect();
-    }
-    let mut out: Vec<Option<T>> = (0..n).map(|_| None).collect();
-    let settings=INSTALLED.with(|m|m.borrow().clone());
-    let limits=INSTALLED_LIMITS.with(|m|m.borrow().clone());
-    let hyphenation=installed_hyphenation();
-    std::thread::scope(|scope| {
-        let mut handles = Vec::with_capacity(n);
-        for i in 0..n {
-            let g = &f;
-            let settings=settings.clone();let limits=limits.clone();
-            handles.push(scope.spawn(move || {
-                INSTALLED.with(|m|*m.borrow_mut()=settings);INSTALLED_LIMITS.with(|m|*m.borrow_mut()=limits);
-                install_hyphenation(hyphenation);
-                g(i)
-            }));
-        }
-        // JOINED IN SUBMISSION ORDER, which is rule 3 and is not merely how this
-        // happens to be written: a `join` in completion order would need a channel,
-        // and a channel is the thing that would let scheduling reach the answer.
-        let mut failure=None;
-        for (i,h) in handles.into_iter().enumerate(){
-            match h.join(){Ok(value)=>out[i]=Some(value),Err(error)=>if failure.is_none(){failure=Some(error)}}
-        }
-        if let Some(error)=failure{std::panic::resume_unwind(error);}
+    let out: Vec<std::sync::Mutex<Option<T>>> = (0..n).map(|_| std::sync::Mutex::new(None)).collect();
+    par_for(n, &|i| {
+        let value = f(i);
+        *out[i].lock().unwrap_or_else(|p| p.into_inner()) = Some(value);
     });
-    out.into_iter().map(|x| x.expect("every task answered")).collect()
+    out.into_iter().map(|x| x.into_inner().unwrap_or_else(|p| p.into_inner()).expect("every task answered")).collect()
 }
 
 /// Installs a configured bound for this thread, or clears it with `None`.

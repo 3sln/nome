@@ -523,6 +523,28 @@ public final class Engine {
         /// Who answers this config's pack requests (D1462); null asks nothing.
         Packs packsAnswer;
 
+        /// Where a render's independent units run (PP0, D1472); null is serial.
+        nome.Executor executor;
+
+        /**
+         * Where this config's renders run their independent units (PP0, D1472;
+         * SPEC 6): see {@link nome.Executor}. Null, the default, runs them one
+         * after another on the rendering thread -- the byte reference -- and
+         * any executor gives the same bytes. Today the units are a resolve's
+         * image decodes; B21's per-page and per-paragraph jobs (PP1-PP6) join
+         * as they land.
+         */
+        public Config executor(nome.Executor e) {
+            this.executor = e;
+            return this;
+        }
+
+        /** The stock executor at {@code k} workers ({@link nome.Executor#workers}); 0 and 1 are serial. */
+        public Config threads(int k) {
+            this.executor = k > 1 ? nome.Executor.workers(k) : null;
+            return this;
+        }
+
         /// The pack requests' answerer (D1462): what a render's warnings need
         /// from nome's catalogue, obtained, registered on a copy of the config
         /// and rendered again by `render`. Null (the default) asks nothing.
@@ -538,6 +560,7 @@ public final class Engine {
             n.limits.putAll(limits);
             nome.Port.cellsAppend(n.job, job, 0, nome.Port.cellsLen(job));
             n.entropy = entropy;
+            n.executor = executor;
             n.viewportWidth = viewportWidth;
             n.viewportHeight = viewportHeight;
             n.rootFontSize = rootFontSize;
@@ -631,8 +654,12 @@ public final class Engine {
         this.hyph = nome.Port.bytesBlob(pack).clone();
         nome.Port.installHyphenation(hyph);
         this.entropy = cfg.entropy != null ? cfg.entropy : PLATFORM_ENTROPY::nextBytes;
+        this.executor = cfg.executor;
         this.cfg = cfg;
     }
+
+    /** Where this engine's stages run their independent units (PP0, D1472); null is serial. */
+    final nome.Executor executor;
 
     /** The Entropy port's default: the platform's CSPRNG (D1300). */
     private static final java.security.SecureRandom PLATFORM_ENTROPY = new java.security.SecureRandom();
@@ -761,7 +788,7 @@ public final class Engine {
      * builds its inputs -- the page geometry, the layout facts, the break values,
      * the floats' shapes -- and reads the arenas a `Projection` keeps.
      */
-    public nome.Projection project(nome.Document d, nome.Medium given) { long started=System.nanoTime(); nome.Projection result=projectFaces(d,given);nome.Limits.lkStage(System.nanoTime()-started); return result; }
+    public nome.Projection project(nome.Document d, nome.Medium given) { nome.Executor was=nome.Port.installExecutor(executor); try { long started=System.nanoTime(); nome.Projection result=projectFaces(d,given);nome.Limits.lkStage(System.nanoTime()-started); return result; } finally { nome.Port.installExecutor(was); } }
     // R1: a stage that asked for a pending face runs again once filled.
     private nome.Projection projectFaces(nome.Document d, nome.Medium given) {
         if (d.pendingFaces()==0) return projectStage(d,given);
@@ -830,7 +857,7 @@ public final class Engine {
      *
      * Kin owns emission (HK.4); this binds pictures and the existing tables.
      */
-    public byte[] emit(nome.Projection p, nome.Document d) { long started=System.nanoTime(); byte[] result=emitFaces(p,d);nome.Limits.lkStage(System.nanoTime()-started); return result; }
+    public byte[] emit(nome.Projection p, nome.Document d) { nome.Executor was=nome.Port.installExecutor(executor); try { long started=System.nanoTime(); byte[] result=emitFaces(p,d);nome.Limits.lkStage(System.nanoTime()-started); return result; } finally { nome.Port.installExecutor(was); } }
     private byte[] emitFaces(nome.Projection p, nome.Document d) {
         if (d.pendingFaces()==0) return emitStage(p,d);
         while (true) {

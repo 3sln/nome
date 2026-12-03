@@ -28,11 +28,49 @@ public class Main {
         } else if (arg.equals("failure")) {
             try {nome.Port.taskRun(2,i->{if(i==0)try{Thread.sleep(20);}catch(InterruptedException err){throw new RuntimeException(err);}return nome.Port.limitBreachAt(7+i,1,0);});System.out.println("no breach");}
             catch(RuntimeException err){System.out.println(err.getMessage());}
+        } else if (arg.equals("skip") || arg.equals("twice") || arg.equals("early")) {
+            // THE EXECUTOR'S CONTRACT (PP0, D1472) -- see the Go arm.
+            nome.Executor e = arg.equals("skip") ? (n, job) -> { for (int i = 0; i < n - 1; i++) job.accept(i); }
+                : arg.equals("twice") ? (n, job) -> { job.accept(0); for (int i = 0; i < n; i++) job.accept(i); }
+                : (n, job) -> { for (int i = 0; i < n - 1; i++) job.accept(i); Thread t = new Thread(() -> job.accept(n - 1)); t.setDaemon(true); t.start(); };
+            nome.Executor was = nome.Port.installExecutor(e);
+            String why;
+            try {
+                nome.Port.taskRun(4, i -> { if (i == 3) sleep(200); return Integer.valueOf(i); });
+                why = "no refusal";
+            } catch (RuntimeException err) { why = err.getMessage(); }
+            nome.Port.installExecutor(was);
+            System.out.println(why.split(";")[0]);
+        } else if (arg.equals("lowest")) {
+            nome.Executor was = nome.Port.installExecutor((n, job) -> { for (int i = n - 1; i >= 0; i--) job.accept(i); });
+            String why;
+            try {
+                nome.Port.taskRun(4, i -> { if (i % 2 == 1) throw new RuntimeException("unit" + i); return Integer.valueOf(i); });
+                why = "no refusal";
+            } catch (RuntimeException err) { why = err.getMessage(); }
+            nome.Port.installExecutor(was);
+            System.out.println(why);
+        } else if (arg.equals("stock")) {
+            nome.Port.installSetting(1, 3, true);
+            nome.Executor was = nome.Port.installExecutor(nome.Executor.workers(3));
+            int[] live = new int[2];
+            java.util.List<Object> got = nome.Port.taskRun(8, i -> {
+                synchronized (live) { live[0]++; live[1] = Math.max(live[1], live[0]); }
+                sleep((8 - i) * 6L);
+                synchronized (live) { live[0]--; }
+                return i + ":" + nome.Port.settingOf(1);
+            });
+            nome.Port.installExecutor(was);
+            System.out.println(join(got) + "|" + (live[1] > 3 ? live[1] + " at once" : "bounded"));
         } else if (arg.equals("empty")) {
             System.out.println(nome.Port.taskRun(0, i -> null).size());
         } else {
             System.out.println("?");
         }
+    }
+
+    static void sleep(long ms) {
+        try { Thread.sleep(ms); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
     }
 
     static String join(java.util.List<Object> xs) {

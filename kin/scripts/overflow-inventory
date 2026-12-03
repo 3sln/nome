@@ -11,17 +11,25 @@ assertion on the first one) and `--save-changed DIR` (the PDFs of every
 changed or disagreeing input, DIR/before/<name>.pdf and DIR/after/<name>.pdf,
 one file per host under DIR/<arm>-<host>/ when the hosts disagree).
 `kin/scripts/inventory-summary` merges the per-shard files into one summary
-and verdict, locally or remotely."""
+and verdict, locally or remotely.
+
+D1472 added `--after-threads N`: the after arm's drivers render with
+`NOME_THREADS=N` (the stock executor at N workers, PP0), so the inventory
+compares the serial executor against N threads -- with `--before` and
+`--after` the same drivers, it is the serial/parallel byte-identity proof."""
 from pathlib import Path
-import argparse,subprocess,hashlib,json,tempfile,shutil,sys
+import argparse,subprocess,hashlib,json,tempfile,shutil,sys,os
 repo=Path(__file__).resolve().parents[2]
-p=argparse.ArgumentParser(description=__doc__,formatter_class=argparse.RawDescriptionHelpFormatter);p.add_argument('--before',type=Path,required=True);p.add_argument('--after',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--baseline',default='HEAD');p.add_argument('--cohort',type=int,choices=range(4));p.add_argument('--shards',type=int);p.add_argument('--shard',type=int);p.add_argument('--inputs-root',type=Path,default=repo);p.add_argument('--keep-going',action='store_true');p.add_argument('--save-changed',type=Path);p.add_argument('--reuse-from',type=Path);p.add_argument('--reuse-arm',choices=['before','after'],default='after');p.add_argument('--expect-after-identical',action='store_true');p.add_argument('--render-timeout',type=int,default=180,help='seconds per render; D1214 raised it for the 1536-page book under load');p.add_argument('--listing',help='commit whose test/ tree lists the inputs (default: --baseline); it must list every baseline input (D1297), so it can only add inputs the baseline removed');a=p.parse_args()
+p=argparse.ArgumentParser(description=__doc__,formatter_class=argparse.RawDescriptionHelpFormatter);p.add_argument('--before',type=Path,required=True);p.add_argument('--after',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--baseline',default='HEAD');p.add_argument('--cohort',type=int,choices=range(4));p.add_argument('--shards',type=int);p.add_argument('--shard',type=int);p.add_argument('--inputs-root',type=Path,default=repo);p.add_argument('--keep-going',action='store_true');p.add_argument('--save-changed',type=Path);p.add_argument('--reuse-from',type=Path);p.add_argument('--reuse-arm',choices=['before','after'],default='after');p.add_argument('--expect-after-identical',action='store_true');p.add_argument('--render-timeout',type=int,default=180,help='seconds per render; D1214 raised it for the 1536-page book under load');p.add_argument('--after-threads',type=int,default=0,help='NOME_THREADS for the after arm (D1472); 0 renders it serially');p.add_argument('--listing',help='commit whose test/ tree lists the inputs (default: --baseline); it must list every baseline input (D1297), so it can only add inputs the baseline removed');a=p.parse_args()
 if a.cohort is not None:
  assert a.shards is None and a.shard is None,'--cohort is --shards 4 --shard K; give one or the other';a.shards,a.shard=4,a.cohort
 assert (a.shards is None)==(a.shard is None),'--shards and --shard go together'
 if a.shards is not None:assert a.shards>=1 and 0<=a.shard<a.shards,'--shard must be in [0, --shards)'
 root_dir=a.inputs_root.resolve()
-def run(args,cwd=None):return subprocess.run([str(x) for x in args],check=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=a.render_timeout,cwd=cwd).stdout
+def run(args,cwd=None,env=None):return subprocess.run([str(x) for x in args],check=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=a.render_timeout,cwd=cwd,env=env).stdout
+# The arms' environments (D1472): the after arm may run the stock executor.
+arm_env={'before':{k:v for k,v in os.environ.items() if k!='NOME_THREADS'}}
+arm_env['after']=dict(arm_env['before'],NOME_THREADS=str(a.after_threads)) if a.after_threads>1 else arm_env['before']
 def git(*args):return run(['git',*args],cwd=root_dir)
 def disk():assert shutil.disk_usage(root_dir).free>=10*1024**3,'STOP disk floor'
 baseline=git('rev-parse',a.baseline).decode().strip()
@@ -74,7 +82,7 @@ with tempfile.TemporaryDirectory(prefix='nome-overflow-inventory-') as tmp:
  if a.shards is not None:cases=[x for i,x in enumerate(cases) if i%a.shards==a.shard]
  disagreed=[]
  def write():
-  out=dict(baseline=baseline,implementation_sha256=runtime.hexdigest(),before_evidence=evidence,expect_after_identical=a.expect_after_identical,inputs=len(results),pdfs=results)
+  out=dict(baseline=baseline,implementation_sha256=runtime.hexdigest(),before_evidence=evidence,expect_after_identical=a.expect_after_identical,after_threads=a.after_threads,inputs=len(results),pdfs=results)
   if a.shards is not None:out.update(shards=a.shards,shard=a.shard,shard_inputs=len(cases),total_inputs=total)
   a.output.write_text(json.dumps(out,indent=2)+'\n')
  for i,(name,path,root) in enumerate(cases):
@@ -90,7 +98,7 @@ with tempfile.TemporaryDirectory(prefix='nome-overflow-inventory-') as tmp:
    hashes={};pdfs[arm]={}
    for host in ['go','rust','java','csharp']:
     binary=drivers/('render-java' if host=='java' else 'driver-'+host)
-    data=run([binary,'--stage=render','--base=https://example.org/d/','--root='+str(root),path]);cells=data.split();pdf=bytes(map(int,cells[1:]));assert int(cells[0])==len(pdf) and pdf.startswith(b'%PDF-'),name
+    data=run([binary,'--stage=render','--base=https://example.org/d/','--root='+str(root),path],env=arm_env[arm]);cells=data.split();pdf=bytes(map(int,cells[1:]));assert int(cells[0])==len(pdf) and pdf.startswith(b'%PDF-'),name
     hashes[host]=hashlib.sha256(pdf).hexdigest();pdfs[arm][host]=pdf
    if len(set(hashes.values()))!=1:
     assert a.keep_going,(name,arm,hashes)

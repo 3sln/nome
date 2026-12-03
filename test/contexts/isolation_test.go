@@ -3,7 +3,10 @@ package nome_test
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/base64"
 	"fmt"
+	"image"
+	pngenc "image/png"
 	"nome/limits"
 	"nome/nome"
 	"nome/port"
@@ -253,5 +256,95 @@ func TestUnspecifiedInputsUseDefaultsAndEnvironment(t *testing.T) {
 	explicit := nome.New(scopeConfig("2", "off", "simplex", 20000))
 	if !bytes.Contains(explicit.Render("<p>configured context</p>", scopeMedium), []byte("/Subtype /Form")) {
 		t.Fatal("environment replaced configured n-up")
+	}
+}
+
+// PP0 (D1472): THE THREAD COUNT NEVER CHANGES A BYTE, under the race
+// detector, with many renders at once. A document with several PNGs sends
+// its image decodes through the executor (the one job that ran on the task
+// runner before PP0); every render, at every thread count, with the stock
+// workers or an embedder's goroutine-per-unit pool, and concurrently with
+// renders of other settings, must give its settings' serial bytes. The
+// counting wrapper proves the units really reached a parallel executor.
+func TestThreadCountNeverChangesBytes(t *testing.T) {
+	var png bytes.Buffer
+	pngs := ""
+	for i := 0; i < 6; i++ {
+		img := image.NewRGBA(image.Rect(0, 0, 3+i, 2+i))
+		for p := range img.Pix {
+			img.Pix[p] = uint8(37*i + p)
+		}
+		png.Reset()
+		if err := pngenc.Encode(&png, img); err != nil {
+			t.Fatal(err)
+		}
+		pngs += `<img src="data:image/png;base64,` + base64.StdEncoding.EncodeToString(png.Bytes()) + `">`
+	}
+	source := `<!doctype html><html lang=en><title>Threads</title><style>@page{size:200px 160px;margin:0}body{margin:0}img{width:20px}</style><p>` + pngs + `</p><p>two</p></html>`
+	type arm struct {
+		up      string
+		threads int
+	}
+	var parallelRuns atomic.Int64
+	counting := func(e nome.Executor) nome.Executor {
+		return func(n int, job func(int)) {
+			if n > 1 {
+				parallelRuns.Add(1)
+			}
+			e(n, job)
+		}
+	}
+	goroutineEach := func(n int, job func(int)) {
+		var wg sync.WaitGroup
+		wg.Add(n)
+		for i := 0; i < n; i++ {
+			go func(i int) { defer wg.Done(); job(i) }(i)
+		}
+		wg.Wait()
+	}
+	build := func(a arm) *nome.Engine {
+		cfg := scopeConfig(a.up, "off", "simplex", 20000)
+		switch {
+		case a.threads < 0:
+			cfg.Executor(counting(goroutineEach))
+		case a.threads > 1:
+			cfg.Executor(counting(nome.Workers(a.threads)))
+		}
+		return nome.New(cfg)
+	}
+	want := map[string][32]byte{}
+	for _, up := range []string{"1", "2", "4"} {
+		want[up] = sha256.Sum256(build(arm{up, 0}).Render(source, scopeMedium))
+	}
+	if want["1"] == want["2"] || want["2"] == want["4"] {
+		t.Fatal("the n-up arms must differ, or the compare cannot see a crossed setting")
+	}
+	var wg sync.WaitGroup
+	problems := make(chan string, 64)
+	for r := 0; r < 24; r++ {
+		a := arm{[]string{"1", "2", "4"}[r%3], []int{0, 2, 3, 8, -1}[r%5]}
+		wg.Add(1)
+		go func(r int, a arm) {
+			defer wg.Done()
+			e := build(a)
+			for k := 0; k < 2; k++ {
+				var got []byte
+				if why := refusal(func() { got = e.Render(source, scopeMedium) }); why != "" {
+					problems <- fmt.Sprintf("render %d (%+v): %s", r, a, why)
+					return
+				}
+				if sha256.Sum256(got) != want[a.up] {
+					problems <- fmt.Sprintf("render %d (%+v) changed bytes", r, a)
+				}
+			}
+		}(r, a)
+	}
+	wg.Wait()
+	close(problems)
+	for why := range problems {
+		t.Error(why)
+	}
+	if parallelRuns.Load() == 0 {
+		t.Fatal("no render sent more than one unit to its executor; the document no longer reaches the task runner")
 	}
 }

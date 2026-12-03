@@ -421,7 +421,7 @@ public final class Document {
     }
 
     // Native bindings for kin's suspended resolve program (SPEC 5.6).
-    public int resolve(nome.Engine e) { long started=System.nanoTime(); int result=resolveStage(e);nome.Limits.lkStage(System.nanoTime()-started); return result; }
+    public int resolve(nome.Engine e) { nome.Executor was=nome.Port.installExecutor(e.executor); try { long started=System.nanoTime(); int result=resolveStage(e);nome.Limits.lkStage(System.nanoTime()-started); return result; } finally { nome.Port.installExecutor(was); } }
     private int resolveStage(nome.Engine e) {
         nome.Resources res = expandResources();
         res.chargeFrom(resBytes);

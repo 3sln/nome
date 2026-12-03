@@ -86,6 +86,7 @@ jobs:
       inv_jobs: ${{ steps.set.outputs.inv_jobs }}
       inv_shards: ${{ steps.set.outputs.inv_shards }}
       inv_expect: ${{ steps.set.outputs.inv_expect }}
+      inv_threads: ${{ steps.set.outputs.inv_threads }}
     steps:
       # Needed on BOTH triggers now: a push event has no `inputs` to read
       # the gate list from, so it is read from `.ci-gates` in the pushed
@@ -115,6 +116,7 @@ jobs:
             inv_after=$(sed -n 's/^inventory-after: *//p' .ci-gates | head -1)
             inv_jobs=$(sed -n 's/^inventory-jobs: *//p' .ci-gates | head -1)
             inv_expect=$(sed -n 's/^inventory-expect-identical: *//p' .ci-gates | head -1)
+            inv_threads=$(sed -n 's/^inventory-after-threads: *//p' .ci-gates | head -1)
             if { [ -z "$gates" ] && [ -z "$inv_base" ]; } || [ -z "$kin_sha" ]; then
               echo "::error::.ci-gates must have a 'gates: ...' or 'inventory-base: <sha>' line and a 'kin: <sha>' line" >&2
               exit 1
@@ -127,6 +129,7 @@ jobs:
               echo "inv_jobs=$inv_jobs" >> "$GITHUB_OUTPUT"
               echo "inv_shards=$(seq 0 $((inv_jobs - 1)) | jq -sc .)" >> "$GITHUB_OUTPUT"
               echo "inv_expect=${inv_expect:-0}" >> "$GITHUB_OUTPUT"
+              echo "inv_threads=${inv_threads:-0}" >> "$GITHUB_OUTPUT"
             fi
           else
             gates='${{ inputs.gates || github.event.inputs.gates }}'
@@ -425,6 +428,7 @@ jobs:
               --baseline '${{ needs.matrix.outputs.inv_base }}' \
               --inputs-root tree --shards "$n" --shard "$k" \
               --keep-going --save-changed out/pdfs --render-timeout 1200 \
+              --after-threads '${{ needs.matrix.outputs.inv_threads }}' \
               --output out/inventory-$k.json > out/log-$k.txt 2>&1 &
             pids="$pids $!"
           done

@@ -512,7 +512,7 @@ const VARS: &[&str] = &[
     "config-expander", "config-resolver", "config-provider",
     "engine", "expand", "parse", "settle", "resolve",
     "config-setting", "config-limit", "config-attach", "config-output-intent", "config-files", "config-http", "medium", "render", "emit",
-    "config-hyphenation", "config-segmentation", "config-pack", "config-fixed-entropy",
+    "config-hyphenation", "config-segmentation", "config-pack", "config-fixed-entropy", "config-threads",
     "config-packs", "config-pack-log",
     "driver", "driver-next", "driver-apply", "driver-drop",
     "driver-force", "driver-pending", "driver-has-expander", "driver-path",
@@ -570,6 +570,17 @@ fn invoke(var: &str, a: &[Json]) -> Json {
             };
             CONFIGS.with(|c| {
                 if let Some(k) = c.borrow_mut().get_mut(arg(0).i32() as usize) { k.fixed_entropy(seed); }
+            });
+            Json::Null
+        }
+        // WHERE A RENDER'S INDEPENDENT UNITS RUN (PP0, D1472): config, a
+        // worker count for the stock pool; 0 or 1 is the serial default. The
+        // bytes are the same at any count.
+        "config-threads" => {
+            let k = arg(1).i32();
+            if k < 0 { panic!("config-threads: {k} is not 0 (serial) or more"); }
+            CONFIGS.with(|c| {
+                if let Some(cfg) = c.borrow_mut().get_mut(arg(0).i32() as usize) { cfg.threads(k as usize); }
             });
             Json::Null
         }

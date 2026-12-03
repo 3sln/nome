@@ -87,6 +87,20 @@ int32_t nome_config_limit(nome_config *cfg, const char *name, int32_t name_len,
  * seed's eight bytes little-endian, repeated -- FOR TESTS: a file encrypted
  * from a known seed opens without its password (D1415). */
 int32_t nome_config_fixed_entropy(nome_config *cfg, int64_t seed);
+/* WHERE A RENDER'S INDEPENDENT UNITS RUN (PP0, D1472; SPEC 6). An executor
+ * calls job(job_ctx, i) exactly once for every i in [0, n), on any threads and
+ * in any order, and returns only when every call has returned. nome catches a
+ * unit's failure inside job (no Rust panic reaches the executor's frames),
+ * re-raises the lowest-index one on the rendering thread after the join, and
+ * refuses an executor that skips, repeats or abandons a unit
+ * (`executor-contract`). The function and user must be safe to call from any
+ * thread that renders. THE THREAD COUNT NEVER CHANGES A BYTE; NULL is the
+ * serial default, the byte reference. nome_config_threads is the stock pool
+ * (threads 0 or 1: serial). Each returns 0, or -1 with nome_last_error. */
+typedef void (*nome_job)(void *job_ctx, int32_t i);
+typedef void (*nome_executor)(void *user, int32_t n, nome_job job, void *job_ctx);
+int32_t nome_config_executor(nome_config *cfg, nome_executor fn, void *user);
+int32_t nome_config_threads(nome_config *cfg, int32_t threads);
 /* A file the PDF embeds (D1300). mime "" is application/octet-stream;
  * relationship "" is Unspecified (else Source, Data, Alternative, Supplement,
  * EncryptedPayload, FormData, Schema); modified is "" or YYYY-MM-DDTHH:MM:SSZ.

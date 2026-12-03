@@ -143,7 +143,7 @@ case "$arms" in *csharp*)
     mkdir -p "$work/cs"
     cp gen/csharp/Nome/*.cs "$work/cs/"
     cp gen/csharp/Tests/*.cs "$work/cs/"
-    cp host/csharp/Nome/Port.cs "$work/cs/"
+    cp host/csharp/Nome/Port.cs host/csharp/Nome/Executor.cs "$work/cs/"
     cat > "$work/cs/cs.csproj" <<'PROJ'
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>

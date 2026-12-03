@@ -553,6 +553,9 @@ type Config struct {
 	// answer is the pack requests' answerer (D1462, `Config.Packs`); nil
 	// asks nothing.
 	answer *Packs
+	// executor is where a render's independent units run (PP0, D1472,
+	// `Config.Executor`); nil is the serial default.
+	executor Executor
 }
 
 // Entropy replaces the random source an encrypting emit reads (SPEC §8's
@@ -701,6 +704,23 @@ func (c *Config) Pack(pack []byte) error {
 // copy of the config and rendered again by `Render`. Nil (the default) asks
 // nothing.
 func (c *Config) Packs(p *Packs) *Config { c.answer = p; return c }
+
+// Executor sets where this config's renders run their independent units
+// (PP0, D1472). Nil, the default, runs them one after another on the
+// rendering goroutine -- the byte reference -- and any executor gives the same
+// bytes. Today the units are a resolve's image decodes; the per-page and
+// per-paragraph jobs (B21's PP1-PP6) join as they land.
+func (c *Config) Executor(e Executor) *Config { c.executor = e; return c }
+
+// Threads sets the stock executor at k workers (`Workers(k)`); 0 and 1 are
+// the serial default. Any k gives the same bytes.
+func (c *Config) Threads(k int) *Config {
+	c.executor = nil
+	if k > 1 {
+		c.executor = Workers(k)
+	}
+	return c
+}
 
 // Provider registers where an expander's `acquire` goes -- SPEC §2.0.2.
 // Nothing is registered by default, and with none an `acquire` answers nil
@@ -1173,7 +1193,7 @@ func New(cfg *Config) *Engine {
 		copied.hyph = port.NewCells()
 		port.CellsAppend(copied.hyph, cfg.hyph, 0, port.CellsLen(cfg.hyph))
 	}
-	copied.execution = port.NewExecutionContext(copied.settings, copied.limits).WithHyphenation(pack.V)
+	copied.execution = port.NewExecutionContext(copied.settings, copied.limits).WithHyphenation(pack.V).WithExecutor(copied.executor)
 	copied.execution.PublishDefaults()
 	copied.expanders = append([]registration(nil), cfg.expanders...)
 	copied.resolvers = append([]schemeResolver(nil), cfg.resolvers...)

@@ -34,6 +34,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 
 	"nome/annot"
 	"nome/bidi"
@@ -334,6 +335,61 @@ func trim(c *port.Cells) {
 	port.CellsDrop(c, n-lead)
 }
 
+// THE EXECUTOR UNDER STRESS (PP0, D1472): `--stage=stress` renders the
+// document twelve times AT ONCE, each on an engine of its own with one of four
+// executors (serial, the stock pool at 2, 3 and 8 workers) and one of two n-up
+// settings, twice each, and every PDF must be its settings' serial bytes. The
+// two references must differ, or a crossed setting would not show.
+func stress(src string, o opts) {
+	medium := nomeapi.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800, Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()}
+	build := func(threads int, up string) *nomeapi.Engine {
+		cfg := nomeapi.NewConfig()
+		cfg.ViewportWidth, cfg.ViewportHeight = o.vw, o.vh
+		cfg.BaseURL = o.base
+		cfg.Setting("imposition", "cut").Setting("n-up", up)
+		if o.root != "" {
+			cfg.Resolver(schemeOf(o.base), rootResolver(o.base, o.root))
+		}
+		if threads > 1 {
+			cfg.Executor(nomeapi.Workers(threads))
+		}
+		return nomeapi.New(cfg)
+	}
+	want := map[string][]byte{"1": build(0, "1").Render(src, medium), "2": build(0, "2").Render(src, medium)}
+	if bytes.Equal(want["1"], want["2"]) {
+		die("stress: n-up 1 and 2 print the same bytes, so a crossed setting would not show")
+	}
+	const renders = 12
+	fails := make([]string, renders)
+	var wg sync.WaitGroup
+	for j := 0; j < renders; j++ {
+		wg.Add(1)
+		go func(j int) {
+			defer wg.Done()
+			threads, up := []int{0, 2, 3, 8}[j%4], []string{"1", "2"}[j/4%2]
+			defer func() {
+				if r := recover(); r != nil {
+					fails[j] = fmt.Sprintf("render %d (threads %d, n-up %s): %v", j, threads, up, r)
+				}
+			}()
+			e := build(threads, up)
+			for k := 0; k < 2; k++ {
+				if !bytes.Equal(e.Render(src, medium), want[up]) {
+					fails[j] = fmt.Sprintf("render %d (threads %d, n-up %s) changed bytes", j, threads, up)
+					return
+				}
+			}
+		}(j)
+	}
+	wg.Wait()
+	for _, f := range fails {
+		if f != "" {
+			die("stress: " + f)
+		}
+	}
+	fmt.Printf("stress ok: %d renders at once, serial and 2/3/8 workers, n-up 1 and 2, each its settings' serial bytes\n", renders)
+}
+
 func isSpace(v int32) bool {
 	return v == ' ' || v == '\t' || v == '\n' || v == '\r' || v == '\f'
 }
@@ -396,6 +452,11 @@ func main() {
 		return
 	}
 
+	if o.stage == "stress" {
+		stress(string(src), o)
+		return
+	}
+
 	var cfg *nomeapi.Config
 	if o.ua {
 		cfg = nomeapi.NewConfig()
@@ -412,6 +473,15 @@ func main() {
 		cfg.Setting(kv[0], kv[1])
 	}
 	cfg.BaseURL = o.base
+	// NOME_THREADS=N (PP0, D1472): the stock executor at N workers for the
+	// render's independent units, the drivers' poke for the serial/parallel
+	// compare (the same four lines in every driver); the library reads no
+	// environment variable for it. Unset, 0 and 1 are serial.
+	if v, ok := os.LookupEnv("NOME_THREADS"); ok {
+		if k, err := strconv.Atoi(v); err == nil && k > 1 {
+			cfg.Executor(nomeapi.Workers(k))
+		}
+	}
 	// NOME_FIXED_ENTROPY=seed (D1415): the config's fixed random source, which
 	// the drivers set and the library itself never reads from the environment.
 	if v, ok := os.LookupEnv("NOME_FIXED_ENTROPY"); ok {

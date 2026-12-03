@@ -5235,8 +5235,8 @@ pass, projection, generated content, substitution and the resolve phase.
 The kin-generated core is **pure and single-threaded**. It never spawns
 anything. Where work is parallelizable, nome expresses it through the `Task`
 port, and each target's hand-written layer implements that port with its own
-primitives — `rayon`, `errgroup`, `StructuredTaskScope`, the TPL, and a serial
-runner for WASM.
+primitives — an embedder's pool through the config's executor (below), the
+stock bounded workers, and a serial runner for WASM.
 
 The port is **structured fork/join**, not a general dependency-graph scheduler:
 submit work within a scope, join it before the scope closes, and let the caller's
@@ -5290,7 +5290,8 @@ kin-side form.
 
 Candidate units, to be confirmed by measurement and not before: per-page
 emission, intrinsic sizing of independent formatting contexts, ~~image
-decoding~~, font parsing and subsetting.
+decoding~~, font parsing and subsetting -- and, by D1465's measurement, the
+text pass by paragraph, the one that changes the picture (B21's PP slices).
 
 **And "image decoding" is struck off that list by measurement**, not deleted, so
 nobody reads the list and tries it again. The resolve task does not decompress
@@ -5310,6 +5311,51 @@ granularity is therefore the CALLER's, not the port's: a caller with many cheap
 units must group them itself before submitting, and a caller whose units are
 each already substantial (a page) need not. This is why the surviving candidates
 are the coarse ones.
+
+**WHERE A UNIT RUNS IS THE EMBEDDER'S: an executor on the config (PP0, D1472;
+docs/research/parallel-pages.md).** Every binding's config takes a fixed
+parallel-for, `run(n, job)`, which calls `job(i)` exactly once for every `i` in
+`[0, n)`, on any threads and in any order, and returns when every call has
+returned: Go `Config.Executor(func(n int, job func(i int)))`, `Config.Threads(k)` and the stock
+`nome.Workers(k)`; Rust `Config::executor(Option<Arc<dyn Executor>>)`,
+`Config::threads(k)` and `ThreadsExecutor` (on `std::thread::scope`, no crate);
+Java `Config.executor(nome.Executor)`/`threads(k)` with `Executor.workers(k)` and
+`Executor.of(ExecutorService)`; C# `Config.Executor(nome.Executor)`/`Threads(k)` with
+`Executors.Workers(k)` (`Parallel.For` at `MaxDegreeOfParallelism` k) and
+`Executors.Of(ParallelOptions)`; C `nome_config_executor(cfg, fn, user)` with
+`fn(user, n, job, job_ctx)` and `nome_config_threads(cfg, k)`; C++
+`Config::executor(fn)`/`threads(k)`; pod `config-threads`; the CLI's
+`--threads N`; JavaScript `load(path, {threads})`, accepted and serial until a
+threaded module exists (the module is `wasm32-unknown-unknown`, which has no
+threads). **The default is serial, and the serial loop is the byte reference.**
+
+The executor never sees settings, failures or results, because the host wraps
+the job before handing it over: a unit runs under the engine's settings,
+limits and dictionaries on whatever thread runs it, in copies of its own (what
+one unit installs, no other unit and not the caller sees); its failure is
+caught into its own slot (a Rust panic never crosses the C ABI); and after the
+join the **lowest-index failure** is re-raised, the one the serial loop would
+have met first. An executor that skips, repeats or abandons a unit is refused
+with `executor-contract`. A unit that asks for parallel work again runs it
+serially. The stock executors are bounded (k workers pulling indices from one
+atomic counter, the caller among them), and Go's enter the engine's execution
+frame (§5.5) once per worker per run, not once a unit. `NOME_TASKS=parallel`
+still selects the stock workers at the machine's parallelism where no executor
+is configured -- `bb repeat`'s and `bb tasks`' poke -- and the test drivers read
+`NOME_THREADS=N` to configure the stock executor, the serial/parallel compare's
+knob; the library reads neither for a configured engine. On
+`wasm32-unknown-unknown` nothing selects parallel work.
+
+**The thread count is never an input.** The units are a function of the
+document (pages, paragraphs, fixed box ranges, faces), never of the worker
+count; every merge reads the slots in index order; a job may keep a private
+cache only if a hit and a miss give the same bytes; anything sequential
+(resource numbering, first-seen orders, limit budgets) is in the merge. The
+gate is the four-host inventory with the serial executor on one side and
+`NOME_THREADS=8` on the other (`kin/scripts/remote-gates --inventory
+--after-threads 8`), `bb repeat`'s parallel arm and `bb tasks`' contract
+scenarios. Today the units are a resolve's image decodes; B21's per-page and
+per-paragraph jobs (PP1-PP6) join one slice at a time.
 
 ---
 

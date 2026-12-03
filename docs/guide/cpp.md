@@ -61,6 +61,17 @@ the local packaged artifact and compares its PDF with the checked-in invoice.
 Platform-specific install commands above are instructions, not a claim of
 executed Windows/Linux validation.
 
+## Threads
+
+A long document's independent units run on the config's executor (PP0, D1472):
+
+```cpp unverified: a fragment of a config; bb driver's --stage=stress and bb capi drive the executor in every binding
+cfg.threads(8); // or cfg.executor([](int32_t n, const std::function<void(int32_t)> &job) {
+                //     tbb::parallel_for(0, n, job); });
+```
+
+The default is serial and is the byte reference; **any thread count gives the same bytes**. nome wraps each unit: it runs under the engine's settings on whatever thread runs it, its failure is caught, the lowest-index one is re-raised after the join, and an executor that skips, repeats or abandons a unit is refused with `executor-contract`. Today the units are a resolve's image decodes; B21's page and paragraph jobs join as they land ([threads](../settings.md#threads-the-executor)).
+
 ## Pack requests
 
 A render whose warnings name a missing hyphenation dictionary, word list or

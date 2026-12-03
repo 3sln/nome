@@ -1494,9 +1494,53 @@ static class Driver {
         return p;
     }
 
-    static nome.Engine Make(string baseUrl, string root) {
+    // THE EXECUTOR UNDER STRESS (PP0, D1472): `--stage=stress` renders the
+    // document twelve times AT ONCE, each on an engine of its own with one of four
+    // executors (serial, the stock pool at 2, 3 and 8 workers) and one of two n-up
+    // settings, twice each, and every PDF must be its settings' serial bytes. The
+    // two references must differ, or a crossed setting would not show.
+    static int Stress(string file, string baseUrl, string root) {
+        string html = Source(file);
+        var medium = new nome.Medium(40800, 52800, 52800, nome.Wm.WmHorizontalTb(), nome.Wm.WmLtr());
+        byte[] one = Make(baseUrl, root, 0, "1").Render(html, medium);
+        byte[] two = Make(baseUrl, root, 0, "2").Render(html, medium);
+        if (System.Linq.Enumerable.SequenceEqual(one, two)) Die("stress: n-up 1 and 2 print the same bytes, so a crossed setting would not show");
+        const int renders = 12;
+        var fails = new string[renders];
+        var ts = new System.Threading.Thread[renders];
+        for (int j = 0; j < renders; j++) {
+            int k = j;
+            ts[j] = new System.Threading.Thread(() => {
+                int threads = new[] { 0, 2, 3, 8 }[k % 4];
+                string up = new[] { "1", "2" }[k / 4 % 2];
+                try {
+                    var e = Make(baseUrl, root, threads, up);
+                    for (int r = 0; r < 2; r++)
+                        if (!System.Linq.Enumerable.SequenceEqual(e.Render(html, medium), up == "1" ? one : two)) {
+                            fails[k] = "render " + k + " (threads " + threads + ", n-up " + up + ") changed bytes";
+                            return;
+                        }
+                } catch (Exception err) {
+                    fails[k] = "render " + k + " (threads " + threads + ", n-up " + up + "): " + err.Message;
+                }
+            });
+            ts[j].Start();
+        }
+        foreach (var t in ts) t.Join();
+        foreach (var f in fails) if (f != null) Die("stress: " + f);
+        Console.WriteLine("stress ok: " + renders + " renders at once, serial and 2/3/8 workers, n-up 1 and 2, each its settings' serial bytes");
+        return 0;
+    }
+
+    static nome.Engine Make(string baseUrl, string root, int stressThreads = -1, string stressUp = null) {
         var cfg = nome.Engine.NewConfig();
         cfg.BaseURL = baseUrl;
+        if (stressUp != null) cfg.Setting("imposition", "cut").Setting("n-up", stressUp);
+        // NOME_THREADS=N (PP0, D1472): see the Go driver.
+        int threads = stressThreads;
+        if (threads < 0 && !int.TryParse(System.Environment.GetEnvironmentVariable("NOME_THREADS"), out threads)) threads = 0;
+        if (threads > 1)
+            cfg.Executor(nome.Executors.Workers(threads));
         // NOME_FIXED_ENTROPY=seed (D1415): see the Go driver.
         string fixedSeed = System.Environment.GetEnvironmentVariable("NOME_FIXED_ENTROPY");
         if (fixedSeed != null) cfg.FixedEntropy(long.Parse(fixedSeed, System.Globalization.CultureInfo.InvariantCulture));
@@ -1614,6 +1658,9 @@ static class Driver {
         }
         if (stage == "bundle") {
             return Bundle(file, baseUrl, root);
+        }
+        if (stage == "stress") {
+            return Stress(file, baseUrl, root);
         }
         if (stage != "rows") {
             // A STAGE THIS ARM CANNOT ANSWER IS REFUSED, not answered empty.

@@ -1,6 +1,17 @@
 // The Rust arm of `bb tasks`. See `kin/scripts/tasks`.
 mod port;
 
+fn refused<F: FnOnce()>(f: F) -> String {
+    let hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(|_| {}));
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
+    std::panic::set_hook(hook);
+    match result {
+        Ok(()) => "no refusal".to_string(),
+        Err(e) => e.downcast_ref::<String>().cloned().unwrap_or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string()).unwrap_or_default()),
+    }
+}
+
 fn main() {
     let arg = std::env::args().nth(1).unwrap_or_default();
     match arg.as_str() {
@@ -50,6 +61,41 @@ fn main() {
                 let msg=e.downcast_ref::<String>().cloned().unwrap_or_else(||e.downcast_ref::<&str>().unwrap().to_string());println!("{}",msg);
             }}
         },
+        // THE EXECUTOR'S CONTRACT (PP0, D1472) -- see the Go arm. "early" is
+        // the one Rust cannot write: `job` is borrowed for `run`, so the borrow
+        // checker makes an executor join. Its nearest safe failure is never
+        // running the unit, which the count refuses with the same words.
+        "skip" | "twice" | "early" => {
+            struct Skip; struct Twice;
+            impl port::Executor for Skip { fn run(&self, n: usize, job: &(dyn Fn(usize) + Sync)) { for i in 0..n - 1 { job(i); } } }
+            impl port::Executor for Twice { fn run(&self, n: usize, job: &(dyn Fn(usize) + Sync)) { job(0); for i in 0..n { job(i); } } }
+            let e: std::sync::Arc<dyn port::Executor> = if arg == "twice" { std::sync::Arc::new(Twice) } else { std::sync::Arc::new(Skip) };
+            let was = port::install_executor(Some(e));
+            let why = refused(|| { port::task_run(4, |i| { if i == 3 { std::thread::sleep(std::time::Duration::from_millis(200)); } i }); });
+            port::install_executor(was);
+            println!("{}", why.split(';').next().unwrap_or(""));
+        }
+        "lowest" => {
+            struct Backwards;
+            impl port::Executor for Backwards { fn run(&self, n: usize, job: &(dyn Fn(usize) + Sync)) { for i in (0..n).rev() { job(i); } } }
+            let was = port::install_executor(Some(std::sync::Arc::new(Backwards)));
+            println!("{}", refused(|| { port::task_run(4, |i| { if i % 2 == 1 { panic!("unit{}", i); } i }); }));
+            port::install_executor(was);
+        }
+        "stock" => {
+            port::install_setting(1, Some(3));
+            let was = port::install_executor(Some(std::sync::Arc::new(port::ThreadsExecutor::new(3))));
+            let live = std::sync::Mutex::new((0usize, 0usize));
+            let got = port::task_run(8, |i| {
+                { let mut l = live.lock().unwrap(); l.0 += 1; l.1 = l.1.max(l.0); }
+                std::thread::sleep(std::time::Duration::from_millis(((8 - i) * 6) as u64));
+                live.lock().unwrap().0 -= 1;
+                format!("{}:{}", i, port::setting_of(1))
+            });
+            port::install_executor(was);
+            let most = live.lock().unwrap().1;
+            println!("{}|{}", got.join(","), if most > 3 { format!("{} at once", most) } else { "bounded".to_string() });
+        }
         "empty" => {
             let got: Vec<i32> = port::task_run(0, |_| 0);
             println!("{}", got.len());

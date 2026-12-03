@@ -211,7 +211,7 @@ public:
     ~Config() { nome_config_free(raw_); }
     Config(const Config &) = delete;
     Config &operator=(const Config &) = delete;
-    Config(Config &&o) noexcept : raw_(o.raw_), packs_(std::move(o.packs_)) { o.raw_ = nullptr; }
+    Config(Config &&o) noexcept : raw_(o.raw_), packs_(std::move(o.packs_)), exec_(std::move(o.exec_)) { o.raw_ = nullptr; }
 
     Config &setting(std::string_view name, std::string_view value) {
         if (nome_config_setting(raw_, name.data(), static_cast<int32_t>(name.size()),
@@ -273,6 +273,30 @@ public:
     /// `seed`'s eight bytes, little-endian, repeated: FOR TESTS (D1415).
     Config &fixed_entropy(int64_t seed) {
         if (nome_config_fixed_entropy(raw_, seed) < 0)
+            throw Error(detail::last_error());
+        return *this;
+    }
+
+    /// WHERE A RENDER'S INDEPENDENT UNITS RUN (PP0, D1472): `fn(n, job)` calls
+    /// `job(i)` once for every i in [0, n) on any threads and returns when all
+    /// have returned -- e.g. TBB's `parallel_for`. nome catches each unit's
+    /// failure inside `job`. The function lives here, so this config must
+    /// outlive every engine built from it. An empty function is serial.
+    Config &executor(std::function<void(int32_t, const std::function<void(int32_t)> &)> fn) {
+        exec_ = fn ? std::make_unique<std::function<void(int32_t, const std::function<void(int32_t)> &)>>(std::move(fn)) : nullptr;
+        nome_executor run = nullptr;
+        if (exec_)
+            run = [](void *user, int32_t n, nome_job job, void *job_ctx) {
+                auto *f = static_cast<std::function<void(int32_t, const std::function<void(int32_t)> &)> *>(user);
+                (*f)(n, [job, job_ctx](int32_t i) { job(job_ctx, i); });
+            };
+        if (nome_config_executor(raw_, run, exec_.get()) < 0)
+            throw Error(detail::last_error());
+        return *this;
+    }
+    /// The stock pool at `threads` workers; 0 or 1 is serial.
+    Config &threads(int32_t threads) {
+        if (nome_config_threads(raw_, threads) < 0)
             throw Error(detail::last_error());
         return *this;
     }
@@ -457,6 +481,7 @@ private:
         std::vector<uint8_t> provided;
     };
     std::unique_ptr<PackHandlers> packs_;
+    std::unique_ptr<std::function<void(int32_t, const std::function<void(int32_t)> &)>> exec_;
     /// A `unique_ptr` PER EXPANDER AND NOT A `vector` OF THEM BY VALUE, because the
     /// address of each `std::function` is handed to C and must never move: a
     /// `vector<std::function>` reallocates on the second `push_back` and every

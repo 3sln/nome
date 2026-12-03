@@ -138,3 +138,7 @@ a render registers every locked resource first and uses nothing else -- no
 auto-fetch, no other cached dictionary -- and a locked resource it cannot get
 with exactly that hash is an error, not a different PDF. Commit the lockfile;
 `nome resources fetch` with no names restores its resources into a fresh cache.
+
+## Threads
+
+`--threads N` runs a long document's independent units on N workers (PP0, D1472); 0, the default, and 1 are serial. **Any N gives the same bytes** ([threads](../settings.md#threads-the-executor)).

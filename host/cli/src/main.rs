@@ -7,7 +7,7 @@ use nome::{Config, Engine, Medium, resources, migrate_prince, packs, compiler_fo
 use std::{env, fs, path::PathBuf};
 use store::{Kind, Store};
 const VERSION: &str = "0.1.0";
-const USAGE: &str = "nome input.html|input.xhtml -o out.pdf|out.png|out.svg [--format pdf|png|svg] [--input-format html|xhtml] [--setting NAME=VALUE] [--impose booklet|nup=N|none] [--limit NAME=INTEGER] [--root DIR] [--allow-host HOST] [--attach FILE[,RELATIONSHIP[,MIME[,DESCRIPTION]]]] [--output-intent PROFILE.icc] [--hyphenation TAG=PATH[:FORMAT]] [--segmentation TAG=PATH] [--font-pack NAME[=PATH]] [--pack NAME|PATH] [--offline|--no-fetch] [--accept-licences] [--fetch-fonts] [--require-packs] [--mirror URL] [--lockfile PATH] [--catalogue PATH] [--prince-compat]\n       nome resources list|fetch|verify|pin|prune [ID|TAG...] [--all] [--offline] [--mirror URL] [--lockfile PATH] [--catalogue PATH]\n       nome migrate --from prince input.css [-o output.css]";
+const USAGE: &str = "nome input.html|input.xhtml -o out.pdf|out.png|out.svg [--format pdf|png|svg] [--input-format html|xhtml] [--setting NAME=VALUE] [--impose booklet|nup=N|none] [--limit NAME=INTEGER] [--root DIR] [--allow-host HOST] [--attach FILE[,RELATIONSHIP[,MIME[,DESCRIPTION]]]] [--output-intent PROFILE.icc] [--hyphenation TAG=PATH[:FORMAT]] [--segmentation TAG=PATH] [--font-pack NAME[=PATH]] [--pack NAME|PATH] [--offline|--no-fetch] [--accept-licences] [--fetch-fonts] [--require-packs] [--mirror URL] [--lockfile PATH] [--catalogue PATH] [--prince-compat] [--threads N]\n       nome resources list|fetch|verify|pin|prune [ID|TAG...] [--all] [--offline] [--mirror URL] [--lockfile PATH] [--catalogue PATH]\n       nome migrate --from prince input.css [-o output.css]";
 const RESOURCES_USAGE: &str = "nome resources list                 the catalogue, what is cached and what is locked
 nome resources fetch ID|TAG|PACK... download into the cache (a pack: its members; none named: the lockfile's; --all: every entry)
 nome resources verify [ID|TAG...]   re-check cached files' size and SHA-256, and that locked ones are cached
@@ -227,7 +227,7 @@ fn run() -> Result<(), String> {
                 let name = path.file_name().and_then(|n| n.to_str()).ok_or("--attach needs a file name")?;
                 cfg.attach(name, &data, mime, rel, desc, "");
             }
-            "-o" | "--output" | "--format" | "--impose" | "--root" | "--setting" | "--limit" | "--allow-host" | "--hyphenation" | "--segmentation" | "--font-pack" | "--pack" | "--lockfile" | "--catalogue" => {
+            "-o" | "--output" | "--format" | "--impose" | "--root" | "--setting" | "--limit" | "--allow-host" | "--hyphenation" | "--segmentation" | "--font-pack" | "--pack" | "--lockfile" | "--catalogue" | "--threads" => {
                 let value = args.next().ok_or_else(|| format!("{arg} requires a value"))?;
                 match arg.as_str() {
                     "-o" | "--output" => output = Some(PathBuf::from(value)),
@@ -261,6 +261,10 @@ fn run() -> Result<(), String> {
                     "--pack" => resource_packs.push(value),
                     "--lockfile" => lockfile = Some(PathBuf::from(value)),
                     "--catalogue" => catalogue = Some(PathBuf::from(value)),
+                    // PP0 (D1472): the stock pool at N workers for the render's
+                    // independent units; 0 (the default) and 1 are serial. The
+                    // bytes are the same at any N.
+                    "--threads" => cfg.threads(value.parse().map_err(|_| format!("--threads {value}: a worker count, 0 or more"))?),
                     _ => {
                         let (name, val) = value.split_once('=').ok_or_else(|| format!("{arg} requires NAME=VALUE"))?;
                         if arg == "--setting" { cfg.setting(name, val); }

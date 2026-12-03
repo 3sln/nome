@@ -310,6 +310,63 @@ fn header_of(text: &str) -> usize {
     n
 }
 
+// THE EXECUTOR UNDER STRESS (PP0, D1472): `--stage=stress` renders the
+// document twelve times AT ONCE, each on an engine of its own with one of four
+// executors (serial, the stock pool at 2, 3 and 8 workers) and one of two n-up
+// settings, twice each, and every PDF must be its settings' serial bytes. The
+// two references must differ, or a crossed setting would not show.
+fn stress(src: &str, o: &Opts) {
+    let medium = nome_api::Medium {
+        inline: 40800, first_room: 52800, next_room: 52800,
+        mode: nome::wm::wm_horizontal_tb(), dir: nome::wm::wm_ltr(),
+    };
+    let build = |threads: usize, up: &str| {
+        let mut cfg = nome_api::Config::new();
+        cfg.viewport_width = o.vw;
+        cfg.viewport_height = o.vh;
+        cfg.base_url = o.base.clone();
+        cfg.setting("imposition", "cut");
+        cfg.setting("n-up", up);
+        if !o.root.is_empty() {
+            let (base, root) = (o.base.clone(), o.root.clone());
+            cfg.resolver(&scheme_of(&o.base), move |u: &str| {
+                match u.strip_prefix(base.as_str()) {
+                    Some(r) if !r.is_empty() && !r.contains("..") => match std::fs::read(std::path::Path::new(&root).join(r)) {
+                        Ok(b) => Outcome::Found(b),
+                        Err(_) => Outcome::Absent,
+                    },
+                    _ => Outcome::Absent,
+                }
+            });
+        }
+        cfg.threads(threads);
+        nome_api::Engine::new(&cfg)
+    };
+    let one = build(0, "1").render(src, medium);
+    let two = build(0, "2").render(src, medium);
+    if one == two { die("stress: n-up 1 and 2 print the same bytes, so a crossed setting would not show"); }
+    const RENDERS: usize = 12;
+    let fails: Vec<String> = std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..RENDERS).map(|j| {
+            let (build, one, two) = (&build, &one, &two);
+            scope.spawn(move || {
+                let (threads, up) = ([0, 2, 3, 8][j % 4], ["1", "2"][j / 4 % 2]);
+                let want = if up == "1" { one } else { two };
+                let e = build(threads, up);
+                for _ in 0..2 {
+                    if &e.render(src, medium) != want {
+                        return format!("render {} (threads {}, n-up {}) changed bytes", j, threads, up);
+                    }
+                }
+                String::new()
+            })
+        }).collect();
+        handles.into_iter().map(|h| h.join().unwrap_or_else(|_| "a render panicked".to_string())).collect()
+    });
+    for f in fails { if !f.is_empty() { die(&format!("stress: {}", f)); } }
+    println!("stress ok: {} renders at once, serial and 2/3/8 workers, n-up 1 and 2, each its settings' serial bytes", RENDERS);
+}
+
 // ------------------------------------------------------------------ main
 
 fn main() {
@@ -341,6 +398,11 @@ fn main() {
         Err(e) => die(&format!("{}", e)),
     };
 
+    if o.stage == "stress" {
+        stress(&src, &o);
+        return;
+    }
+
     if o.stage == "vector" {
         let mut out = port::Cells::new();
         if nome::vectorref::vr_pdf(src.as_bytes(), &mut out) != 1 { die("vector fixture refused"); }
@@ -360,6 +422,10 @@ fn main() {
     cfg.viewport_width = o.vw;
     cfg.viewport_height = o.vh;
     cfg.base_url = o.base.clone();
+    // NOME_THREADS=N (PP0, D1472): see the Go driver.
+    if let Ok(v) = std::env::var("NOME_THREADS") {
+        cfg.threads(v.parse::<usize>().unwrap_or(0));
+    }
     // NOME_FIXED_ENTROPY=seed (D1415): see the Go driver.
     if let Ok(v) = std::env::var("NOME_FIXED_ENTROPY") {
         cfg.fixed_entropy(v.parse::<i64>().unwrap_or(0));

@@ -68,6 +68,16 @@ command that renders one document and exits spends much of its time compiling
 run with `-XX:TieredStopAtLevel=1`, which cut CPU on that input from about 45 s
 to 16 s. Output is the same either way.
 
+## Threads
+
+A long document's independent units run on the config's executor (PP0, D1472):
+
+```java unverified: a fragment of a config; bb driver's --stage=stress and bb capi drive the executor in every binding
+cfg.executor(nome.Executor.workers(8)); // or nome.Executor.of(myExecutorService)
+```
+
+The default is serial and is the byte reference; **any thread count gives the same bytes**. nome wraps each unit: it runs under the engine's settings on whatever thread runs it, its failure is caught, the lowest-index one is re-raised after the join, and an executor that skips, repeats or abandons a unit is refused with `executor-contract`. Today the units are a resolve's image decodes; B21's page and paragraph jobs join as they land ([threads](../settings.md#threads-the-executor)).
+
 ## Pack requests
 
 A render whose warnings name a missing hyphenation dictionary, word list or

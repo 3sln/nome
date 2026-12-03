@@ -790,5 +790,25 @@ for b in "$repo"/test/driver/bundles/*.bundle; do
   compare "consume $(printf '%-8s' "$name")" assert
 done
 
+# --- the executor under stress (PP0, D1472) ---------------------------------
+#
+# A document with six PNGs (its image decodes are the executor's units) and
+# the identity document, rendered twelve at once in every host: serial and the
+# stock pool at 2, 3 and 8 workers, n-up 1 and 2. Every PDF must be its
+# settings' serial bytes (`--stage=stress`; Go's same question under the race
+# detector is `bb go-context`).
+python3 "$repo/kin/scripts/threads-doc.py" > "$out/threads.html"
+for sdoc in "$out/threads.html" "$doc"; do
+  for a in $arms; do
+    bin="$out/driver-$a"; [ "$a" != java ] || bin="$out/render-java"
+    if said=$("$nome_cap" 900 "$bin" --stage=stress --base="$base" --root="$root" "$sdoc" 2>&1) && printf '%s' "$said" | grep -q '^stress ok'; then
+      echo "  ok   $a $(basename "$sdoc"): $said"
+    else
+      echo "  FAIL $a $(basename "$sdoc") under stress:"; printf '%s\n' "$said" | sed 's/^/    /' | head -8
+      fails=$((fails+1))
+    fi
+  done
+done
+
 [ "$fails" -eq 0 ] || exit 1
 echo "  ok   one CLI, built twice, answers the same bytes where the hosts agree"

@@ -435,6 +435,61 @@ pub unsafe extern "C" fn nome_config_fixed_entropy(cfg: *mut nome_api::Config, s
     guard(-1, || { k.fixed_entropy(seed); 0 })
 }
 
+// THE EXECUTOR (PP0, D1472): where a render's independent units run. The
+// embedder's pool calls `job(job_ctx, i)` once for every i in [0, n), on any
+// threads, and returns when all have returned. A RUST PANIC NEVER REACHES THE
+// EMBEDDER'S FRAMES: each unit's panic is caught inside `job` (rule 1), kept
+// in the unit's slot, and resumed on the rendering thread after the join, where
+// the entry point's own guard turns it into an error. NULL is the serial default.
+pub type NomeJob = unsafe extern "C" fn(*mut std::ffi::c_void, i32);
+pub type NomeExecutorFn = Option<unsafe extern "C" fn(*mut std::ffi::c_void, i32, NomeJob, *mut std::ffi::c_void)>;
+
+/// A C executor and its `user` pointer. SEND AND SYNC BY THE EMBEDDER'S
+/// PROMISE, which `nome.h` states: the function may be called from any
+/// thread that renders, and `user` is its to make safe.
+struct CExecutor(unsafe extern "C" fn(*mut std::ffi::c_void, i32, NomeJob, *mut std::ffi::c_void), *mut std::ffi::c_void);
+unsafe impl Send for CExecutor {}
+unsafe impl Sync for CExecutor {}
+
+unsafe extern "C" fn nome_job_trampoline(ctx: *mut std::ffi::c_void, i: i32) {
+    if ctx.is_null() || i < 0 { return; }
+    let job = &*(ctx as *const &(dyn Fn(usize) + Sync));
+    // `par_for` already catches a unit's panic; this is the backstop for the
+    // one it raises itself (an index past `n`), which the count then reports.
+    let _ = catch_unwind(AssertUnwindSafe(|| job(i as usize)));
+}
+
+impl nome_api::Executor for CExecutor {
+    fn run(&self, n: usize, job: &(dyn Fn(usize) + Sync)) {
+        let at: &(dyn Fn(usize) + Sync) = job;
+        let ctx = &at as *const &(dyn Fn(usize) + Sync) as *mut std::ffi::c_void;
+        unsafe { (self.0)(self.1, n as i32, nome_job_trampoline, ctx) }
+    }
+}
+
+/// Sets the config's executor; `f` NULL restores the serial default.
+#[no_mangle]
+pub unsafe extern "C" fn nome_config_executor(cfg: *mut nome_api::Config, f: NomeExecutorFn,
+    user: *mut std::ffi::c_void) -> i32 {
+    let Some(k) = cfg.as_mut() else { return -1 };
+    guard(-1, || {
+        k.executor(f.map(|f| std::sync::Arc::new(CExecutor(f, user)) as std::sync::Arc<dyn nome_api::Executor>));
+        0
+    })
+}
+
+/// The stock executor at `threads` workers (Rust's `ThreadsExecutor`); 0 or 1
+/// is the serial default. Negative is refused.
+#[no_mangle]
+pub unsafe extern "C" fn nome_config_threads(cfg: *mut nome_api::Config, threads: i32) -> i32 {
+    let Some(k) = cfg.as_mut() else { return -1 };
+    if threads < 0 {
+        LAST_ERROR.with(|e| *e.borrow_mut() = "threads is 0 (serial) or more".into());
+        return -1;
+    }
+    guard(-1, || { k.threads(threads as usize); 0 })
+}
+
 // --- the engine and the document ---------------------------------------------
 
 #[no_mangle]

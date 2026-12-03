@@ -584,6 +584,59 @@ retain synchronized process defaults for diagnostic compatibility; SDK renders
 use their engine contexts. `bb go-context` runs overlap, snapshot, nested/panic,
 staged and task-worker tests under Go's race detector.
 
+## Threads (the executor)
+
+A render's independent units -- today a resolve's image decodes; with B21's
+next slices the page deflate, the page jobs and the text pass by paragraph
+-- run where the config's **executor** puts them (PP0, D1472; SPEC §6). An
+executor is a fixed parallel-for: `run(n, job)` calls `job(i)` exactly once
+for every `i` in `[0, n)`, on any threads and in any order, and returns when
+every call has returned. **The default is serial**, one unit after another on
+the rendering thread, and it is the byte reference: **the thread count never
+changes a byte**, because the units are a function of the document and every
+merge reads them in index order.
+
+| Binding | Your pool | Stock pool at `k` workers |
+|---|---|---|
+| Go | `cfg.Executor(func(n int, job func(i int)))` | `cfg.Threads(k)` (`nome.Workers(k)`) |
+| Rust | `cfg.executor(Some(Arc<dyn Executor>))` | `cfg.threads(k)` (`ThreadsExecutor`) |
+| Java | `cfg.executor(nome.Executor)`, `Executor.of(ExecutorService)` | `cfg.threads(k)` (`Executor.workers(k)`) |
+| C# | `cfg.Executor(nome.Executor)`, `Executors.Of(ParallelOptions)` | `cfg.Threads(k)` (`Executors.Workers(k)`) |
+| C | `nome_config_executor(cfg, fn, user)` | `nome_config_threads(cfg, k)` |
+| C++ | `cfg.executor(fn)` | `cfg.threads(k)` |
+| pod | -- | `config-threads cfg k` |
+| CLI | -- | `--threads N` |
+| JavaScript | -- | `load(path, {threads})`: accepted, serial today |
+
+nome wraps every job before an executor sees it. A unit runs under the
+engine's settings, limits and hyphenation dictionaries on whatever thread runs
+it, in copies of its own; its failure is caught into its own slot (in the C
+ABI a Rust panic never reaches the embedder's frames, which is the
+`job(job_ctx, i)` callback's promise); and after the join the
+**lowest-index** failure is re-raised, the one the serial loop would have met
+first. An executor that skips a unit, runs one twice or returns before every
+unit has finished is refused with `executor-contract`. A unit that asks for
+parallel work again runs it serially, so an executor never re-enters itself.
+The stock pools are bounded: `k` workers, the calling thread among them,
+pulling indices from one atomic counter; Go's enter the engine's execution
+context once per worker per run, not once a unit. Adapting a pool is a few
+lines in your code -- rayon `pool.install(|| (0..n).into_par_iter().for_each(|i|
+job(i)))`, an `errgroup` with `SetLimit`, TBB `parallel_for` -- and nome depends
+on none of them.
+
+The JavaScript module is `wasm32-unknown-unknown`, which has no threads, so
+`threads` is accepted and every unit runs on the calling thread with the same
+bytes. A threaded module (`wasm32-wasip1-threads`, one shared memory, a Worker
+a thread, cross-origin isolation in a browser) is designed in
+docs/research/parallel-pages.md §3.3 and will fall back to today's.
+
+Small documents have nothing to split: for them a service runs N documents on
+N threads, which engines already allow (no global render lock). The executor is
+for long documents. Two environment pokes are for gates, not for embedders:
+`NOME_TASKS=parallel` selects the stock pool where no executor is configured
+(`bb repeat`, `bb tasks`), and the test drivers read `NOME_THREADS=N` (the
+inventory's `--after-threads N`).
+
 ## Pack requests
 
 A render whose warnings name a missing hyphenation dictionary, a missing

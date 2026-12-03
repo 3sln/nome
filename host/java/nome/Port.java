@@ -251,59 +251,98 @@ public final class Port {
     // completion order even if it wanted to. That is what makes the output
     // independent of scheduling.
 
-    /** Which runner taskRun uses. SERIAL IS THE DEFAULT (SPEC 6). */
+    // THE EXECUTOR (PP0, D1472; see nome.Executor and the Go port's note):
+    // where a unit runs is the embedder's, through the config; parFor wraps
+    // the job so an executor never sees settings, failures or results.
+
+    /** Whether NOME_TASKS=parallel asks for the stock workers where no executor
+     *  is installed: `bb repeat`'s and `bb tasks`'s poke. SERIAL IS THE DEFAULT (SPEC 6). */
     public static boolean tasksParallel() {
         return "parallel".equals(System.getenv("NOME_TASKS"));
     }
 
+    /** The running engine's executor, installed by its stages; null is serial. */
+    private static final ThreadLocal<Executor> installedExecutor = new ThreadLocal<>();
+
+    /** Puts an engine's executor in force on this thread and answers the one it replaced. */
+    public static Executor installExecutor(Executor e) {
+        Executor was = installedExecutor.get();
+        if (e == null) installedExecutor.remove(); else installedExecutor.set(e);
+        return was;
+    }
+
+    /** Rethrows the lowest-index failure, if any. */
+    static void rethrowFirst(Throwable[] failures) {
+        for (Throwable err : failures) if (err != null) {
+            if (err instanceof RuntimeException) throw (RuntimeException) err;
+            if (err instanceof Error) throw (Error) err;
+            throw new RuntimeException(err);
+        }
+    }
+
     /**
-     * Runs `n` independent units and answers their results IN SUBMISSION ORDER.
-     *
-     * PLAIN THREADS AND A JOIN PER UNIT, not an executor: an executor is a pool with
-     * a lifetime, and a pool outliving a scope is the thing structured fork/join
-     * exists to rule out. `StructuredTaskScope` is the right primitive and is still
-     * a preview API, so this is the shape it will become rather than a dependency on
-     * a flag.
+     * Runs job(i) for every i in [0, n) through this thread's executor: the
+     * installed one; else, under NOME_TASKS=parallel, the stock workers at the
+     * machine's processor count; else serially. A unit sees the caller's
+     * settings, limits and hyphenation on whatever thread runs it, in copies of
+     * its own, and runs any nested parFor serially.
+     */
+    public static void parFor(int n, java.util.function.IntConsumer job) {
+        if (n <= 0) return;
+        Executor executor = installedExecutor.get();
+        // ONE UNIT IS NOT WORTH A THREAD.
+        if (n == 1) executor = Executor.serial();
+        else if (executor == null)
+            executor = tasksParallel() ? Executor.workers(Runtime.getRuntime().availableProcessors()) : Executor.serial();
+        java.util.Map<Integer, Integer> settings = new java.util.HashMap<>(installed.get());
+        java.util.Map<Integer, Integer> limits = new java.util.HashMap<>(installedLimits.get());
+        byte[] hyphenation = installedHyphenation.get();
+        Throwable[] failures = new Throwable[n];
+        java.util.concurrent.atomic.AtomicIntegerArray ran = new java.util.concurrent.atomic.AtomicIntegerArray(n);
+        Executor outer = installExecutor(null);
+        try {
+            executor.run(n, i -> {
+                if (i < 0 || i >= n) throw new IllegalStateException("executor-contract: the executor asked for unit " + i + " of " + n);
+                java.util.Map<Integer, Integer> was = installed.get(), wasLimits = installedLimits.get();
+                byte[] wasHyphenation = installedHyphenation.get();
+                Executor wasExecutor = installExecutor(null);
+                installed.set(new java.util.HashMap<>(settings));
+                installedLimits.set(new java.util.HashMap<>(limits));
+                installedHyphenation.set(hyphenation);
+                try {
+                    job.accept(i);
+                } catch (Throwable err) {
+                    failures[i] = err;
+                } finally {
+                    installed.set(was);
+                    installedLimits.set(wasLimits);
+                    installedHyphenation.set(wasHyphenation);
+                    installExecutor(wasExecutor);
+                    ran.incrementAndGet(i);
+                }
+            });
+        } finally {
+            installExecutor(outer);
+        }
+        for (int i = 0; i < n; i++) {
+            int got = ran.get(i);
+            if (got != 1) throw new IllegalStateException("executor-contract: unit " + i + " of " + n + " had run " + got
+                + " times when the executor returned; an executor runs every unit exactly once and returns after all have finished");
+        }
+        rethrowFirst(failures);
+    }
+
+    /**
+     * Runs `n` independent units through parFor and answers their results IN
+     * SUBMISSION ORDER: each unit writes its own slot, which is rule 3
+     * structurally.
      */
     public static java.util.List<Object> taskRun(
             int n, java.util.function.IntFunction<Object> f) {
-        java.util.List<Object> out = new java.util.ArrayList<>(
-            java.util.Collections.nCopies(n, null));
-        if (n == 0) return out;
-        // ONE UNIT IS NOT WORTH A THREAD.
-        if (n == 1 || !tasksParallel()) {
-            for (int i = 0; i < n; i++) out.set(i, f.apply(i));
-            return out;
-        }
-        var settings=new java.util.HashMap<>(installed.get());var limits=new java.util.HashMap<>(installedLimits.get());byte[] hyphenation=installedHyphenation.get();
-        Throwable[] failures=new Throwable[n];
-        Thread[] ts = new Thread[n];
         Object[] got = new Object[n];
-        for (int i = 0; i < n; i++) {
-            final int k = i;
-            ts[k] = new Thread(() -> {
-                installed.set(new java.util.HashMap<>(settings));installedLimits.set(new java.util.HashMap<>(limits));installedHyphenation.set(hyphenation);
-                try{got[k]=f.apply(k);}catch(Throwable err){failures[k]=err;}
-                finally{installed.remove();installedLimits.remove();installedHyphenation.remove();}
-            });
-            ts[k].start();
-        }
-        // JOINED IN SUBMISSION ORDER, which is rule 3 structurally: each task writes
-        // its own slot and nothing reads another's.
-        for (int i = 0; i < n; i++) {
-            try {
-                ts[i].join();
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new RuntimeException("a task was interrupted", e);
-            }
-        }
-        for(Throwable err:failures)if(err!=null){
-            if(err instanceof RuntimeException)throw (RuntimeException)err;
-            if(err instanceof Error)throw (Error)err;
-            throw new RuntimeException(err);
-        }
-        for (int i = 0; i < n; i++) out.set(i, got[i]);
+        parFor(n, i -> got[i] = f.apply(i));
+        java.util.List<Object> out = new java.util.ArrayList<>(n);
+        for (int i = 0; i < n; i++) out.add(got[i]);
         return out;
     }
 

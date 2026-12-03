@@ -21,7 +21,9 @@
 # named in the same call; they run alongside the inventory.
 #
 # HOW THE BASE GETS THERE. Local main is not pushed, so the base (and an
-# `--after` commit) may exist only here. Each one that is not already an
+# `--after` commit) may exist only here. `--after-threads N` (D1472) renders
+# the after arm with NOME_THREADS=N, the stock executor at N workers: with
+# `--after` equal to `--base` it is the serial/parallel byte-identity proof. Each one that is not already an
 # ancestor of HEAD becomes an extra PARENT of the snapshot commit, so the
 # one push of the transient branch carries its objects; the runner then
 # fetches it by sha (GitHub serves any sha reachable from a ref). Nothing
@@ -62,7 +64,7 @@ repo=$(pwd)
 kin_dir="$HOME/Projects/@3sln/kin"
 
 usage() {
-  echo "usage: kin/scripts/remote-gates [gate...] [--inventory --base <ref> [--after <ref>] [--expect-identical] [--jobs N] [--pdfs]] [--keep]" >&2
+  echo "usage: kin/scripts/remote-gates [gate...] [--inventory --base <ref> [--after <ref>] [--after-threads N] [--expect-identical] [--jobs N] [--pdfs]] [--keep]" >&2
   exit 2
 }
 keep=0
@@ -73,6 +75,7 @@ inv_after=""
 inv_expect=0
 inv_jobs=8
 inv_pdfs=0
+inv_threads=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --keep) keep=1 ;;
@@ -81,6 +84,7 @@ while [ $# -gt 0 ]; do
     --after) [ $# -ge 2 ] || usage; inv_after=$2; shift ;;
     --expect-identical|--expect-after-identical) inv_expect=1 ;;
     --jobs) [ $# -ge 2 ] || usage; inv_jobs=$2; shift ;;
+    --after-threads) [ $# -ge 2 ] || usage; inv_threads=$2; shift ;;
     --pdfs) inv_pdfs=1 ;;
     -*) usage ;;
     *) gates="${gates:+$gates }$1" ;;
@@ -96,6 +100,7 @@ if [ "$inventory" = 0 ] && { [ -n "$inv_base" ] || [ -n "$inv_after" ] || [ "$in
   exit 2
 fi
 case "$inv_jobs" in ''|*[!0-9]*|0) echo "FAIL --jobs takes a positive integer" >&2; exit 2 ;; esac
+case "$inv_threads" in ''|*[!0-9]*) echo "FAIL --after-threads takes a worker count" >&2; exit 2 ;; esac
 if [ -z "$gates" ] && [ "$inventory" = 0 ]; then
   usage
 fi
@@ -147,6 +152,7 @@ if [ "$inventory" = 1 ]; then
   ci_gates_content="${ci_gates_content}inventory-base: $inv_base
 inventory-jobs: $inv_jobs
 inventory-expect-identical: $inv_expect
+inventory-after-threads: $inv_threads
 "
   [ -n "$inv_after" ] && ci_gates_content="${ci_gates_content}inventory-after: $inv_after
 "
@@ -212,7 +218,7 @@ git push -q origin "$snapshot:refs/heads/$branch"
 branch_pushed=1
 pushed_at=$(date +%s)
 echo "  pushed $branch ($snapshot) -- $what; kin $kin_sha"
-[ "$inventory" = 1 ] && echo "  inventory: base $inv_base, after ${inv_after:-the snapshot}, $inv_jobs jobs x 4 shards$([ "$inv_expect" = 1 ] && echo ', expect identical')"
+[ "$inventory" = 1 ] && echo "  inventory: base $inv_base, after ${inv_after:-the snapshot}, $inv_jobs jobs x 4 shards$([ "$inv_expect" = 1 ] && echo ', expect identical')$([ "$inv_threads" -gt 1 ] && echo ", after at NOME_THREADS=$inv_threads")"
 
 # --- find the run this push triggered -------------------------------------
 # SPARSE POLLING (D1453). The GitHub API rate limit is shared by every agent

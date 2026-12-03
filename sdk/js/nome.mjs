@@ -136,7 +136,16 @@ export async function load(wasmPath, options) {
 // native config's fixed entropy does (D1415): an encrypted PDF is then a pure function
 // of the document and the seed, byte-identical to the native hosts'. Never in
 // production.
+//
+// `options.threads` (PP0, D1472) is ACCEPTED AND SERIAL FOR NOW: the module
+// is `wasm32-unknown-unknown`, which has no threads, so every render's
+// independent units run one after another on the calling thread -- the same
+// bytes any thread count gives. A threaded module (`wasm32-wasip1-threads`,
+// one shared memory, a Worker a thread; docs/research/parallel-pages.md §3.3)
+// will honour it where `crossOriginIsolated` allows, and fall back to this one.
 export async function loadFrom(bytes, options) {
+  const threads = options?.threads ?? 0;
+  if (!Number.isInteger(threads) || threads < 0) throw new TypeError(`threads: ${threads} is not a worker count (0 or more)`);
   const { instance } = await WebAssembly.instantiate(bytes, {});
   return new Nome(instance, options);
 }

@@ -257,53 +257,189 @@ func SettingOf(kind int32) int32 {
 // submission, so a caller cannot see completion order even if it wanted to -- which
 // is what makes the output independent of scheduling.
 //
-// TasksParallel is which runner TaskRun uses. SERIAL IS THE DEFAULT AND STAYS THE
-// DEFAULT until a benchmark on a real document says otherwise (SPEC 6).
+// THE EXECUTOR (PP0, D1472; docs/research/parallel-pages.md §2). WHERE a
+// unit runs is the embedder's, through the config: a fixed parallel-for that
+// calls `job(i)` exactly once for every i in [0, n), on any goroutines, and
+// returns when all have returned. Nil is the serial default, which is the
+// byte reference. `ParallelFor` wraps the job before handing it over, so an
+// executor never sees settings, failures or results: the wrapper enters the
+// caller's execution context on whatever thread runs a unit, catches the
+// unit's failure into the unit's own slot and counts the unit. After the
+// executor returns, a unit that ran zero or two times, or had not finished,
+// is a broken executor (`executor-contract`); otherwise the LOWEST-INDEX
+// failure is re-raised, the one the serial loop would have reached first.
+// The thread count never reaches kin: the units are a function of the
+// document, and every merge reads the slots in index order.
+
+// Executor runs job(i) once for every i in [0, n) and returns when all have
+// returned. It may run them on any goroutines, in any order, at once.
+type Executor func(n int, job func(i int))
+
+// TasksParallel is whether `NOME_TASKS=parallel` asks for the stock workers
+// where no executor is configured: `bb repeat`'s and `bb tasks`'s poke from
+// outside. SERIAL IS THE DEFAULT AND STAYS THE DEFAULT until a benchmark on a
+// real document says otherwise (SPEC 6).
 func TasksParallel() bool {
 	return os.Getenv("NOME_TASKS") == "parallel"
 }
 
-// TaskRun runs n independent units and answers their results IN SUBMISSION ORDER.
-//
-// A `WaitGroup` AND NOT A CHANNEL, which is rule 3 made structural: a channel would
-// deliver in completion order and the merge would have to sort it back, and a merge
-// that CAN see completion order is a merge that can be got wrong. Each task writes
-// its own slot and nothing reads another's.
-func TaskRun(n int, f func(int) any) []any {
-	out := make([]any, n)
-	if n == 0 {
-		return out
+// Workers is the stock executor: k goroutines, the caller's among them, pull
+// indices from one atomic counter; k < 2 is the serial loop. A unit's panic
+// is caught, every other unit still runs, and the lowest-index panic is
+// re-raised after the join. Under `ParallelFor` each worker enters the
+// caller's execution frame ONCE PER RUN, not once a unit (H3): the frame is
+// read on the calling thread before the workers start.
+func Workers(k int) Executor {
+	if k < 2 {
+		return serialExecutor
+	}
+	return func(n int, job func(int)) {
+		workers := k
+		if n < workers {
+			workers = n
+		}
+		if workers < 2 {
+			serialExecutor(n, job)
+			return
+		}
+		var context *ExecutionContext
+		if frame := currentFrame(); frame != nil {
+			context = frame.owner
+		}
+		failures := make([]any, n)
+		var next atomic.Int64
+		pull := func() {
+			for {
+				i := int(next.Add(1) - 1)
+				if i >= n {
+					return
+				}
+				func() {
+					defer func() {
+						if r := recover(); r != nil {
+							failures[i] = r
+						}
+					}()
+					job(i)
+				}()
+			}
+		}
+		var wg sync.WaitGroup
+		wg.Add(workers - 1)
+		for w := 1; w < workers; w++ {
+			go func() {
+				defer wg.Done()
+				if context != nil {
+					leave := context.Enter()
+					defer leave()
+				}
+				pull()
+			}()
+		}
+		pull()
+		wg.Wait()
+		for _, failure := range failures {
+			if failure != nil {
+				panic(failure)
+			}
+		}
+	}
+}
+
+// serialExecutor is the default: every unit, in index order, on the caller's
+// thread; the first failure is re-raised after the last unit.
+func serialExecutor(n int, job func(int)) {
+	var first any
+	for i := 0; i < n; i++ {
+		func() {
+			defer func() {
+				if r := recover(); r != nil && first == nil {
+					first = r
+				}
+			}()
+			job(i)
+		}()
+	}
+	if first != nil {
+		panic(first)
+	}
+}
+
+// ParallelFor runs job(i) for every i in [0, n) through the running
+// execution's executor: the config's; else, under `NOME_TASKS=parallel`, the
+// stock workers at GOMAXPROCS; else serially. Every unit sees the caller's
+// settings, limits and hyphenation in a frame of its own, so what one unit
+// installs neither another unit nor the caller sees. A unit that calls
+// `ParallelFor` again runs the inner loop serially (no nested parallelism).
+func ParallelFor(n int, job func(i int)) {
+	if n <= 0 {
+		return
+	}
+	var executor Executor
+	if frame := currentFrame(); frame != nil {
+		executor = frame.executor
+	}
+	// ONE UNIT IS NOT WORTH A GOROUTINE, and saying so here rather than at
+	// every call site is the point of having one runner.
+	if n == 1 {
+		executor = serialExecutor
+	} else if executor == nil {
+		executor = serialExecutor
+		if TasksParallel() {
+			executor = Workers(runtime.GOMAXPROCS(0))
+		}
 	}
 	context := snapshotExecution()
-	run := func(i int) {
+	context.executor = nil
+	// The caller's thread runs in the units' context too, so the serial loop
+	// and a pool that uses the caller's thread take the wrapper's fast path.
+	leave := context.Enter()
+	defer leave()
+	failures := make([]any, n)
+	ran := make([]atomic.Int32, n)
+	executor(n, func(i int) {
+		if i < 0 || i >= n {
+			panic(fmt.Sprintf("executor-contract: the executor asked for unit %d of %d", i, n))
+		}
+		defer ran[i].Add(1)
+		defer func() {
+			if r := recover(); r != nil {
+				failures[i] = r
+			}
+		}()
+		if frame := currentFrame(); frame != nil && frame.owner == context {
+			// A FRESH COPY A UNIT, so no unit sees another's installs.
+			frame.settings = copyInputs(context.settings)
+			frame.limits = copyInputs(context.limits)
+			job(i)
+			return
+		}
 		leave := context.Enter()
 		defer leave()
-		out[i] = f(i)
-	}
-	// ONE UNIT IS NOT WORTH A GOROUTINE, and saying so here rather than at every
-	// call site is the point of having one runner.
-	if n == 1 || !TasksParallel() {
-		for i := 0; i < n; i++ {
-			run(i)
+		job(i)
+	})
+	for i := range ran {
+		if got := ran[i].Load(); got != 1 {
+			panic(fmt.Sprintf("executor-contract: unit %d of %d had run %d times when the executor returned; an executor runs every unit exactly once and returns after all have finished", i, n, got))
 		}
-		return out
 	}
-	failures := make([]any, n)
-	var wg sync.WaitGroup
-	wg.Add(n)
-	for i := 0; i < n; i++ {
-		go func(i int) {
-			defer wg.Done()
-			defer func() { failures[i] = recover() }()
-			run(i)
-		}(i)
-	}
-	wg.Wait()
 	for _, failure := range failures {
 		if failure != nil {
 			panic(failure)
 		}
 	}
+}
+
+// TaskRun runs n independent units through `ParallelFor` and answers their
+// results IN SUBMISSION ORDER.
+//
+// SLOTS AND NOT A CHANNEL, which is rule 3 made structural: a channel would
+// deliver in completion order and the merge would have to sort it back, and a
+// merge that CAN see completion order is a merge that can be got wrong. Each
+// task writes its own slot and nothing reads another's.
+func TaskRun(n int, f func(int) any) []any {
+	out := make([]any, n)
+	ParallelFor(n, func(i int) { out[i] = f(i) })
 	return out
 }
 
@@ -325,12 +461,16 @@ type ExecutionContext struct {
 	// registered, and the bundled ones after them; read-only once the context
 	// exists.
 	hyph *Hyphenation
+	// executor is where `ParallelFor`'s units run (PP0, D1472): the
+	// engine's config's, nil for the serial default.
+	executor Executor
 }
 type executionFrame struct {
 	owner    *ExecutionContext
 	settings map[int32]int32
 	limits   map[int32]int32
 	hyph     *Hyphenation
+	executor Executor
 }
 
 // Hyphenation is an engine's registry blob (B15), built when a paragraph
@@ -431,11 +571,17 @@ func (c *ExecutionContext) WithHyphenation(pack []byte) *ExecutionContext {
 }
 
 func (c *ExecutionContext) withHyphenation(h *Hyphenation) *ExecutionContext {
-	out := &ExecutionContext{settings: c.settings, limits: c.limits, hyph: h}
+	out := &ExecutionContext{settings: c.settings, limits: c.limits, hyph: h, executor: c.executor}
 	if h != nil && (len(h.user) > 0 || HyphenationBundled != nil) {
 		hyphenationEver.Store(true)
 	}
 	return out
+}
+
+// WithExecutor is the same context with an engine's executor (PP0, D1472):
+// where `ParallelFor`'s units run; nil is the serial default.
+func (c *ExecutionContext) WithExecutor(e Executor) *ExecutionContext {
+	return &ExecutionContext{settings: c.settings, limits: c.limits, hyph: c.hyph, executor: e}
 }
 
 // hyphenationEver is whether any context has carried a registered or
@@ -509,7 +655,7 @@ func (c *ExecutionContext) Enter() func() {
 		entered = true
 		return runtime.UnlockOSThread
 	}
-	frame := &executionFrame{c, copyInputs(c.settings), copyInputs(c.limits), c.hyph}
+	frame := &executionFrame{c, copyInputs(c.settings), copyInputs(c.limits), c.hyph, c.executor}
 	if !had {
 		executionFrameCount.Add(1)
 	}
@@ -527,7 +673,7 @@ func (c *ExecutionContext) Enter() func() {
 }
 func snapshotExecution() *ExecutionContext {
 	if frame := currentFrame(); frame != nil {
-		return NewExecutionContext(frame.settings, frame.limits).withHyphenation(frame.hyph)
+		return NewExecutionContext(frame.settings, frame.limits).withHyphenation(frame.hyph).WithExecutor(frame.executor)
 	}
 	installedMu.RLock()
 	defer installedMu.RUnlock()

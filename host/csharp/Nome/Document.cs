@@ -427,7 +427,7 @@ public sealed class Document {
     internal readonly nome.Port.Cells LimitCounters=nome.Port.NewCells();
 
     // Native bindings for kin's suspended Resolve program (SPEC 5.6).
-    public int Resolve(nome.Engine e) { long started=System.Diagnostics.Stopwatch.GetTimestamp(); int result=ResolveStage(e);nome.Limits.LkStage(System.Diagnostics.Stopwatch.GetElapsedTime(started).Ticks*100); return result; }
+    public int Resolve(nome.Engine e) { var was=nome.Port.InstallExecutor(e.Executor); try { long started=System.Diagnostics.Stopwatch.GetTimestamp(); int result=ResolveStage(e);nome.Limits.LkStage(System.Diagnostics.Stopwatch.GetElapsedTime(started).Ticks*100); return result; } finally { nome.Port.InstallExecutor(was); } }
     private int ResolveStage(nome.Engine e) {
         nome.Resources res = ExpandResources();
         res.ChargeFrom(resBytes);

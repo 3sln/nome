@@ -246,41 +246,75 @@ public static class Port {
     // THREE RULES, AND THE THIRD IS WHAT THIS SIGNATURE ENFORCES: results are merged IN
     // SUBMISSION ORDER and not completion order.
 
-    /// Which runner TaskRun uses. SERIAL IS THE DEFAULT (SPEC 6).
+    // THE EXECUTOR (PP0, D1472; see nome.Executor and the Go port's note):
+    // where a unit runs is the embedder's, through the config; ParFor wraps the
+    // job so an executor never sees settings, failures or results.
+
+    /// Whether NOME_TASKS=parallel asks for the stock workers where no executor
+    /// is installed: `bb repeat`'s and `bb tasks`'s poke. SERIAL IS THE DEFAULT (SPEC 6).
     public static bool TasksParallel() {
         return System.Environment.GetEnvironmentVariable("NOME_TASKS") == "parallel";
     }
 
-    /// Runs `n` independent units and answers their results IN SUBMISSION ORDER.
-    ///
-    /// `Parallel.For` AND NOT `Task.WhenAll`, because the port is fork/JOIN: this
-    /// returns when every unit has finished and there is no continuation to schedule.
-    /// Each unit writes its own slot, which is rule 2, and the slot index IS the
-    /// submission index, which is rule 3.
+    /// The running engine's executor, installed by its stages; null is serial.
+    [System.ThreadStatic] private static nome.Executor installedExecutor;
+
+    /// Puts an engine's executor in force on this thread and answers the one it replaced.
+    public static nome.Executor InstallExecutor(nome.Executor e) {
+        var was = installedExecutor;
+        installedExecutor = e;
+        return was;
+    }
+
+    /// Runs job(i) for every i in [0, n) through this thread's executor: the
+    /// installed one; else, under NOME_TASKS=parallel, the stock workers at the
+    /// machine's processor count; else serially. A unit sees the caller's
+    /// settings, limits and hyphenation on whatever thread runs it, in copies of
+    /// its own, and runs any nested ParFor serially.
+    public static void ParFor(int n, System.Action<int> job) {
+        if (n <= 0) return;
+        var executor = installedExecutor;
+        // ONE UNIT IS NOT WORTH A THREAD.
+        if (n == 1) executor = nome.Executors.Serial();
+        else if (executor == null)
+            executor = TasksParallel() ? nome.Executors.Workers(System.Environment.ProcessorCount) : nome.Executors.Serial();
+        var settings = new System.Collections.Generic.Dictionary<int, int>(installed.Value);
+        var limits = new System.Collections.Generic.Dictionary<int, int>(installedLimits.Value);
+        var hyphenation = installedHyphenation.Value;
+        var failures = new System.Runtime.ExceptionServices.ExceptionDispatchInfo[n];
+        var ran = new int[n];
+        var outer = InstallExecutor(null);
+        try {
+            executor(n, i => {
+                if (i < 0 || i >= n) throw new System.InvalidOperationException("executor-contract: the executor asked for unit " + i + " of " + n);
+                var was = installed.Value; var wasLimits = installedLimits.Value; var wasHyphenation = installedHyphenation.Value;
+                var wasExecutor = InstallExecutor(null);
+                installed.Value = new(settings); installedLimits.Value = new(limits); installedHyphenation.Value = hyphenation;
+                try { job(i); }
+                catch (System.Exception err) { failures[i] = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(err); }
+                finally {
+                    installed.Value = was; installedLimits.Value = wasLimits; installedHyphenation.Value = wasHyphenation;
+                    InstallExecutor(wasExecutor);
+                    System.Threading.Interlocked.Increment(ref ran[i]);
+                }
+            });
+        } finally {
+            InstallExecutor(outer);
+        }
+        for (int i = 0; i < n; i++) {
+            int got = System.Threading.Volatile.Read(ref ran[i]);
+            if (got != 1) throw new System.InvalidOperationException("executor-contract: unit " + i + " of " + n + " had run " + got
+                + " times when the executor returned; an executor runs every unit exactly once and returns after all have finished");
+        }
+        foreach (var failure in failures) failure?.Throw();
+    }
+
+    /// Runs `n` independent units through ParFor and answers their results IN
+    /// SUBMISSION ORDER: each unit writes its own slot, which is rule 3.
     public static System.Collections.Generic.IList<object> TaskRun(
             int n, System.Func<int, object> f) {
         var outp = new object[n];
-        if (n == 0) {
-            return outp;
-        }
-        // ONE UNIT IS NOT WORTH A THREAD.
-        if (n == 1 || !TasksParallel()) {
-            for (int i = 0; i < n; i++) {
-                outp[i] = f(i);
-            }
-            return outp;
-        }
-        var settings=new System.Collections.Generic.Dictionary<int,int>(installed.Value);
-        var limits=new System.Collections.Generic.Dictionary<int,int>(installedLimits.Value);
-        var hyphenation=installedHyphenation.Value;
-        var failures=new System.Runtime.ExceptionServices.ExceptionDispatchInfo[n];
-        System.Threading.Tasks.Parallel.For(0,n,i=>{
-            var previous=installed.Value;var previousLimits=installedLimits.Value;var previousHyphenation=installedHyphenation.Value;
-            installed.Value=new(settings);installedLimits.Value=new(limits);installedHyphenation.Value=hyphenation;
-            try{outp[i]=f(i);}catch(System.Exception err){failures[i]=System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(err);}
-            finally{installed.Value=previous;installedLimits.Value=previousLimits;installedHyphenation.Value=previousHyphenation;}
-        });
-        foreach(var failure in failures)if(failure!=null)failure.Throw();
+        ParFor(n, i => outp[i] = f(i));
         return outp;
     }
 

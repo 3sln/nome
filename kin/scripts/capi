@@ -1252,6 +1252,119 @@ CXXTREE
   fi
 fi
 
+# --- the executor (PP0, D1472) ---------------------------------------------------
+#
+# A document with six PNGs sends its image decodes through the config's
+# executor. The C arm renders it serially, with the stock pool
+# (`nome_config_threads`), with an embedder's pthread pool (one thread a unit,
+# joined) and with C++'s `Config::executor`: the same bytes each time, and the
+# pool really ran more than one unit. An executor that skips a unit is refused
+# with `executor-contract` -- no PDF, the reason in `nome_last_error` -- and the
+# process lives (a Rust panic never crosses into the pool's frames).
+if [ -z "$bad" ]; then
+python3 "$repo/kin/scripts/threads-doc.py" > "$work/carm/threads.html"
+cat > "$work/carm/threads.c" <<'CTHREADS'
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "nome.h"
+
+static int units_run, multi;
+static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+typedef struct { nome_job job; void *ctx; int32_t i; } unit;
+static void *one(void *u) { unit *x = u; x->job(x->ctx, x->i); return NULL; }
+static void pool(void *user, int32_t n, nome_job job, void *job_ctx) {
+    (void) user;
+    pthread_t *ts = malloc(sizeof *ts * (n ? n : 1)); unit *us = malloc(sizeof *us * (n ? n : 1));
+    pthread_mutex_lock(&lock); if (n > 1) multi++; units_run += n; pthread_mutex_unlock(&lock);
+    for (int32_t i = 0; i < n; i++) { us[i] = (unit){job, job_ctx, i}; pthread_create(&ts[i], NULL, one, &us[i]); }
+    for (int32_t i = 0; i < n; i++) pthread_join(ts[i], NULL);
+    free(ts); free(us);
+}
+static void skip(void *user, int32_t n, nome_job job, void *job_ctx) {
+    (void) user;
+    for (int32_t i = 1; i < n; i++) job(job_ctx, i);
+}
+static const uint8_t *render(const char *html, int32_t n, int how, int32_t *len) {
+    nome_config *cfg = nome_config_new();
+    if (how == 1 && nome_config_threads(cfg, 4) != 0) { fprintf(stderr, "threads refused\n"); exit(1); }
+    if (how == 2 && nome_config_executor(cfg, pool, NULL) != 0) { fprintf(stderr, "executor refused\n"); exit(1); }
+    if (how == 3 && nome_config_executor(cfg, skip, NULL) != 0) { fprintf(stderr, "executor refused\n"); exit(1); }
+    nome_engine *e = nome_engine_new(cfg);
+    const uint8_t *b = nome_render(e, html, n, nome_medium_new(12800, 10240, 10240, 0, 0), len);
+    nome_engine_free(e); nome_config_free(cfg);
+    return b;
+}
+static char *slurp(const char *p, long *n) {
+    FILE *f = fopen(p, "rb"); if (!f) { perror(p); exit(1); }
+    fseek(f, 0, SEEK_END); *n = ftell(f); rewind(f);
+    char *b = malloc(*n + 1); fread(b, 1, *n, f); fclose(f); b[*n] = 0; return b;
+}
+int main(int argc, char **argv) {
+    (void) argc;
+    long hn; char *html = slurp(argv[1], &hn);
+    int32_t a = 0, b = 0, c = 0, d = -1;
+    const uint8_t *serial = render(html, (int32_t) hn, 0, &a);
+    const uint8_t *stock = render(html, (int32_t) hn, 1, &b);
+    const uint8_t *mine = render(html, (int32_t) hn, 2, &c);
+    int fails = 0;
+    #define CHECK(ok, what) do { if (ok) printf("  ok   C: %s\n", what); else { printf("  FAIL C: %s\n", what); fails++; } } while (0)
+    CHECK(serial && stock && a == b && !memcmp(serial, stock, a), "the stock pool prints the serial bytes");
+    CHECK(serial && mine && a == c && !memcmp(serial, mine, a) && multi > 0, "an embedder's pthread pool runs the units and prints the serial bytes");
+    const uint8_t *none = render(html, (int32_t) hn, 3, &d);
+    nome_str why = nome_last_error();
+    CHECK(!none && strstr(why.ptr, "executor-contract: unit 0 of"), "an executor that skips a unit is refused, and the process lives");
+    if (!none) {} else nome_str_free(why);
+    CHECK(nome_config_threads(nome_config_new(), -1) == -1, "a negative thread count is refused");
+    return fails ? 1 : 0;
+}
+CTHREADS
+  if "$CC" -std=c11 -O1 -I"$repo/host/c" -o "$work/carm/threads" "$work/carm/threads.c" "$work/c/libnome.a" -lpthread > "$work/threads.err" 2>&1; then
+    if ! "$work/carm/threads" "$work/carm/threads.html"; then bad=1; fi
+  else
+    echo "  FAIL the C executor program does not build:"; sed 's/^/    /' < "$work/threads.err" | head -20; bad=1
+  fi
+  if [ -n "${CXX:-}" ] || command -v c++ > /dev/null; then
+    CXX=${CXX:-c++}
+    cat > "$work/carm/threads.cpp" <<'CXXTHREADS'
+#include <cstdio>
+#include <fstream>
+#include <iterator>
+#include <string>
+#include <thread>
+#include <vector>
+#include "nome.hpp"
+int main(int argc, char **argv) {
+    std::ifstream hf(argv[1]);
+    std::string html((std::istreambuf_iterator<char>(hf)), {});
+    int multi = 0;
+    auto render = [&](int how) {
+        nome::Config cfg;
+        if (how == 1) cfg.threads(3);
+        if (how == 2) cfg.executor([&](int32_t n, const std::function<void(int32_t)> &job) {
+            if (n > 1) multi++;
+            std::vector<std::thread> ts;
+            for (int32_t i = 0; i < n; i++) ts.emplace_back([&job, i] { job(i); });
+            for (auto &t : ts) t.join();
+        });
+        nome::Engine e(cfg);
+        return e.render(html, nome::Medium{12800, 10240, 10240, 0, 0});
+    };
+    auto serial = render(0), stock = render(1), mine = render(2);
+    bool ok = serial == stock && serial == mine && multi > 0;
+    std::printf("  %s C++: Config::threads and Config::executor print the serial bytes\n", ok ? "ok  " : "FAIL");
+    return ok ? 0 : 1;
+}
+CXXTHREADS
+    if "$CXX" -std=c++17 -O1 -I"$repo/host/c" -I"$repo/sdk/cpp" -o "$work/carm/threadsxx" "$work/carm/threads.cpp" "$work/c/libnome.a" -lpthread > "$work/threadsxx.err" 2>&1; then
+      if ! "$work/carm/threadsxx" "$work/carm/threads.html"; then bad=1; fi
+    else
+      echo "  FAIL the C++ executor program does not build:"; sed 's/^/    /' < "$work/threadsxx.err" | head -20; bad=1
+    fi
+  fi
+fi
+
 if ! "$repo/kin/scripts/binding-render" capi "$work"; then bad=1; fi
 
 [ -n "$bad" ] && exit 1

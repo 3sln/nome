@@ -1,0 +1,5 @@
+M1 go: the contract count is never checked: RED (rc 1)   FAIL an executor that skips a unit is refused: go says a different thing |   FAIL an executor that runs a unit twice is refused: go says a different thing |   FAIL an executor that returns before a unit finishes is refused: go says a different thing
+M2 rust: the last failure, not the lowest, is resumed: RED (rc 1)   FAIL named failures preserve submission order under serial: go says a different thing |   FAIL named failures preserve submission order under parallel: go says a different thing |   FAIL the lowest-index failure wins though the executor ran backwards: go says a different thing
+M3 go: the stock workers do not join: RED (rc 2) 
+M4 csharp: a unit is never counted: RED (rc 124)   FAIL stopped by signal 6: dotnet out/tk.dll order
+restored

@@ -15,6 +15,62 @@ public class Render {
     static String source(String file) throws java.io.IOException {
         return new String(Files.readAllBytes(Path.of(file)), java.nio.charset.StandardCharsets.UTF_8);
     }
+    // THE EXECUTOR UNDER STRESS (PP0, D1472): `--stage=stress` renders the
+    // document twelve times AT ONCE, each on an engine of its own with one of four
+    // executors (serial, the stock pool at 2, 3 and 8 workers) and one of two n-up
+    // settings, twice each, and every PDF must be its settings' serial bytes. The
+    // two references must differ, or a crossed setting would not show.
+    static nome.Engine stressEngine(String base, String root, int threads, String up) {
+        nome.Engine.Config cfg = nome.Engine.newConfig();
+        cfg.baseURL = base;
+        cfg.setting("imposition", "cut").setting("n-up", up);
+        int colon = base.indexOf(':');
+        cfg.resolver(colon < 0 ? "" : base.substring(0, colon), u -> {
+            if (!u.startsWith(base)) return nome.Resources.Outcome.absent();
+            String rel = u.substring(base.length());
+            if (rel.isEmpty() || rel.contains("..")) return nome.Resources.Outcome.absent();
+            Path p = Path.of(root, rel.split("/"));
+            try {
+                return Files.isRegularFile(p) ? nome.Resources.Outcome.found(Files.readAllBytes(p)) : nome.Resources.Outcome.absent();
+            } catch (java.io.IOException e) {
+                return nome.Resources.Outcome.absent();
+            }
+        });
+        if (threads > 1) cfg.executor(nome.Executor.workers(threads));
+        return new nome.Engine(cfg);
+    }
+
+    static void stress(String html, String base, String root) throws Exception {
+        nome.Medium medium = new nome.Medium(40800, 52800, 52800, nome.Wm.wmHorizontalTb(), nome.Wm.wmLtr());
+        byte[] one = stressEngine(base, root, 0, "1").render(html, medium);
+        byte[] two = stressEngine(base, root, 0, "2").render(html, medium);
+        if (java.util.Arrays.equals(one, two)) throw new IllegalStateException("stress: n-up 1 and 2 print the same bytes, so a crossed setting would not show");
+        final int renders = 12;
+        String[] fails = new String[renders];
+        Thread[] ts = new Thread[renders];
+        for (int j = 0; j < renders; j++) {
+            final int k = j;
+            ts[j] = new Thread(() -> {
+                int threads = new int[]{0, 2, 3, 8}[k % 4];
+                String up = new String[]{"1", "2"}[k / 4 % 2];
+                try {
+                    nome.Engine e = stressEngine(base, root, threads, up);
+                    for (int r = 0; r < 2; r++)
+                        if (!java.util.Arrays.equals(e.render(html, medium), up.equals("1") ? one : two)) {
+                            fails[k] = "render " + k + " (threads " + threads + ", n-up " + up + ") changed bytes";
+                            return;
+                        }
+                } catch (Throwable err) {
+                    fails[k] = "render " + k + " (threads " + threads + ", n-up " + up + "): " + err;
+                }
+            });
+            ts[j].start();
+        }
+        for (Thread t : ts) t.join();
+        for (String f : fails) if (f != null) throw new IllegalStateException("stress: " + f);
+        System.out.println("stress ok: " + renders + " renders at once, serial and 2/3/8 workers, n-up 1 and 2, each its settings' serial bytes");
+    }
+
     public static void main(String[] argv) throws Exception {
         java.util.Locale.setDefault(java.util.Locale.ROOT);
         System.setOut(new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.out), true, java.nio.charset.StandardCharsets.UTF_8));
@@ -36,13 +92,21 @@ public class Render {
             System.out.print(text);
             return;
         }
+        if (stage.equals("stress")) {
+            stress(source(file), base, root);
+            return;
+        }
         if (!stage.equals("render") && !stage.equals("bundle")) {
-            System.err.println("render: this arm has only --stage=render and --stage=bundle");
+            System.err.println("render: this arm has only --stage=render, --stage=bundle and --stage=stress");
             System.exit(2);
         }
         final String b = base, r = root;
         nome.Engine.Config cfg = nome.Engine.newConfig();
         cfg.baseURL = base;
+        // NOME_THREADS=N (PP0, D1472): see the Go driver.
+        String threads = System.getenv("NOME_THREADS");
+        if (threads != null && threads.matches("[0-9]+") && Integer.parseInt(threads) > 1)
+            cfg.executor(nome.Executor.workers(Integer.parseInt(threads)));
         // NOME_FIXED_ENTROPY=seed (D1415): see the Go driver.
         String fixedSeed = System.getenv("NOME_FIXED_ENTROPY");
         if (fixedSeed != null) cfg.fixedEntropy(Long.parseLong(fixedSeed));

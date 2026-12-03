@@ -16,8 +16,13 @@ export function load(wasmPath: string, options?: LoadOptions): Promise<Nome>;
  * `fixedEntropy` fixes the random source an encrypted PDF's key, salts and IVs
  * come from, as a native config's fixed entropy does -- for tests only. Without it
  * the SDK supplies `crypto.getRandomValues` bytes before each emission.
+ *
+ * `threads` (PP0, D1472) is the worker count for a render's independent units.
+ * It is ACCEPTED AND SERIAL TODAY: the module is `wasm32-unknown-unknown`,
+ * which has no threads, so units run one after another on the calling thread,
+ * with the same bytes any count gives. A threaded module will honour it.
  */
-export interface LoadOptions { fixedEntropy?: bigint | number | string; }
+export interface LoadOptions { fixedEntropy?: bigint | number | string; threads?: number; }
 
 /** Opt-in stock resolvers, registered with Config.resolver. Timeouts are ms. */
 export interface StockResolver { readonly stock: "files" | "http"; }

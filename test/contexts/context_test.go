@@ -1,9 +1,13 @@
 package port
 
 import (
+	"fmt"
 	"runtime"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // D1444: a frame is found by the reading thread's identity. Many
@@ -103,5 +107,112 @@ func TestExecutionFramesLeaveNoThreadState(t *testing.T) {
 		for key := range *m {
 			t.Errorf("retained thread frame: %v", key)
 		}
+	}
+}
+
+// PP0 (D1472): the stock workers enter the caller's frame ONCE PER WORKER,
+// not once a unit (H3), and every unit still sees the caller's inputs in a
+// frame of its own: 64 units on 4 workers find at most 4 distinct frames
+// (a per-unit `Enter` would make 64), read the caller's setting, and what a
+// unit installs reaches neither a later unit nor the caller.
+func TestWorkersEnterOncePerRun(t *testing.T) {
+	context := NewExecutionContext(map[int32]int32{9: 5}, nil).WithExecutor(Workers(4))
+	leave := context.Enter()
+	defer leave()
+	var mu sync.Mutex
+	frames := map[*executionFrame]bool{}
+	bad := 0
+	ParallelFor(64, func(i int) {
+		f := currentFrame()
+		mu.Lock()
+		frames[f] = true
+		if SettingOf(9) != 5 {
+			bad++
+		}
+		mu.Unlock()
+		InstallSetting(9, int32(100+i), true)
+	})
+	if len(frames) > 4 {
+		t.Errorf("64 units entered %d frames on 4 workers", len(frames))
+	}
+	if bad != 0 {
+		t.Errorf("%d units saw another unit's install", bad)
+	}
+	if SettingOf(9) != 5 {
+		t.Errorf("a unit's install reached the caller: %d", SettingOf(9))
+	}
+}
+
+// PP0 (D1472): the executor contract -- every unit exactly once, all done
+// before it returns, the lowest-index failure re-raised whatever the order --
+// and a nested `ParallelFor` runs serially inside a unit.
+func TestExecutorContract(t *testing.T) {
+	refused := func(e Executor, n int, job func(int)) (why string) {
+		leave := NewExecutionContext(nil, nil).WithExecutor(e).Enter()
+		defer leave()
+		defer func() {
+			if r := recover(); r != nil {
+				why = fmt.Sprint(r)
+			}
+		}()
+		ParallelFor(n, job)
+		return ""
+	}
+	nothing := func(int) {}
+	skip := func(n int, job func(int)) {
+		for i := 1; i < n; i++ {
+			job(i)
+		}
+	}
+	twice := func(n int, job func(int)) {
+		for i := 0; i < n; i++ {
+			job(i)
+		}
+		job(n - 1)
+	}
+	var stray sync.WaitGroup
+	early := func(n int, job func(int)) {
+		stray.Add(n)
+		for i := 0; i < n; i++ {
+			go func(i int) { defer stray.Done(); time.Sleep(50 * time.Millisecond); job(i) }(i)
+		}
+	}
+	backwards := func(n int, job func(int)) {
+		for i := n - 1; i >= 0; i-- {
+			job(i)
+		}
+	}
+	for name, e := range map[string]Executor{"skip": skip, "twice": twice, "early": early} {
+		if why := refused(e, 3, nothing); !strings.HasPrefix(why, "executor-contract: unit ") {
+			t.Errorf("%s executor: %q", name, why)
+		}
+	}
+	stray.Wait()
+	if why := refused(backwards, 5, func(i int) {
+		if i%2 == 1 {
+			panic(fmt.Sprint("unit", i))
+		}
+	}); why != "unit1" {
+		t.Errorf("lowest failure: %q", why)
+	}
+	if why := refused(Workers(3), 9, func(i int) {
+		if i >= 4 {
+			panic(fmt.Sprint("unit", i))
+		}
+	}); why != "unit4" {
+		t.Errorf("stock workers' lowest failure: %q", why)
+	}
+	// A unit's own ParallelFor runs serially: no executor is in its frame.
+	var inner atomic.Int32
+	if why := refused(Workers(3), 4, func(int) {
+		if currentFrame().executor != nil {
+			panic("a unit inherited the executor")
+		}
+		ParallelFor(3, func(int) { inner.Add(1) })
+	}); why != "" || inner.Load() != 12 {
+		t.Errorf("nested: %q, %d inner units", why, inner.Load())
+	}
+	if got := executionFrameCount.Load(); got != 0 {
+		t.Fatalf("retained %d active thread frames", got)
 	}
 }

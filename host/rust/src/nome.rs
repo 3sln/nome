@@ -516,6 +516,23 @@ pub struct Config {
     entropy: Option<Rc<dyn Fn(&mut [u8]) -> std::result::Result<(), String>>>,
     /// The pack requests' answerer (D1462, `packs`); `None` asks nothing.
     packs_answer: Option<Rc<packs::Packs>>,
+    /// Where a render's independent units run (PP0, D1472, `executor`);
+    /// `None` is the serial default.
+    executor: Option<std::sync::Arc<dyn Executor>>,
+}
+
+pub use crate::port::{Executor, SerialExecutor, ThreadsExecutor};
+
+/// Puts an engine's executor in force on this thread for one stage and
+/// restores the thread's previous one when the stage ends.
+struct ExecutorScope(Option<std::sync::Arc<dyn Executor>>);
+impl ExecutorScope {
+    fn enter(e: &Option<std::sync::Arc<dyn Executor>>) -> ExecutorScope {
+        ExecutorScope(port::install_executor(e.clone()))
+    }
+}
+impl Drop for ExecutorScope {
+    fn drop(&mut self) { port::install_executor(self.0.take()); }
 }
 
 /// THE PLATFORM'S CSPRNG, the Entropy port's default (D1300, D1415):
@@ -748,6 +765,7 @@ impl Default for Config {
             hyph: port::Cells::new(),
             entropy: None,
             packs_answer: None,
+            executor: None,
             expanders: Vec::new(),
             viewport_width: 800 * 64,
             viewport_height: 600 * 64,
@@ -777,6 +795,29 @@ impl Config {
         let mut c = Config::default();
         c.sheet(&user_agent_sheet(), cascade::or_ua());
         c
+    }
+
+    /// Where this config's renders run their independent units (PP0, D1472;
+    /// SPEC §6): a fixed parallel-for, `Executor::run(n, job)`, that calls
+    /// `job(i)` exactly once for every `i` in `0..n` on any threads and returns
+    /// when all have returned. `None`, the default, runs them one after another
+    /// on the rendering thread -- the byte reference -- and any executor gives
+    /// the same bytes: the units are a function of the document and every
+    /// merge reads them in index order. nome wraps each job first: the unit
+    /// runs under this engine's settings, limits and dictionaries on whatever
+    /// thread runs it, its panic is caught into its own slot, the lowest-index
+    /// panic is resumed after the join, and an executor that skips, repeats or
+    /// abandons a unit is refused with `executor-contract`. Today the units are
+    /// a resolve's image decodes; B21's per-page and per-paragraph jobs
+    /// (PP1-PP6) join as they land.
+    pub fn executor(&mut self, e: Option<std::sync::Arc<dyn Executor>>) {
+        self.executor = e;
+    }
+
+    /// The stock executor at `threads` workers (`ThreadsExecutor`), or the
+    /// serial default for 0 or 1. Serial on `wasm32-unknown-unknown`.
+    pub fn threads(&mut self, threads: usize) {
+        self.executor = if threads < 2 { None } else { Some(std::sync::Arc::new(ThreadsExecutor::new(threads))) };
     }
 
     /// Replaces the random source an encrypting emit reads (SPEC §8's
@@ -2040,6 +2081,7 @@ impl Engine {
     /// Kin emission; bind the requested immutable pictures and the existing tables.
     pub fn emit(&self, p: &mut Projection, d: &mut Document) -> Vec<u8> {
         let _stage_clock=StageClock::start();
+        let _executor=ExecutorScope::enter(&self.cfg.executor);
         // R1: a stage that asked for a pending face runs again once filled.
         if d.pending_faces()==0 { return self.emit_stage(p, d); }
         loop {
@@ -2102,6 +2144,7 @@ impl Engine {
     /// reads the arenas a `Projection` keeps. The Go host's comment has the rest.
     pub fn project(&self, d: &mut Document, m: Medium) -> Projection {
         let _stage_clock=StageClock::start();
+        let _executor=ExecutorScope::enter(&self.cfg.executor);
         port::install_hyphenation(self.hyph);
         // R1: a stage that asked for a pending face runs again once filled.
         if d.pending_faces()==0 { return self.project_stage(d, m); }
@@ -2963,6 +3006,7 @@ impl Document {
     /// Native storage and I/O bindings for kin's suspended resolve program.
     pub fn resolve(&mut self, e: &Engine) -> i32 {
         let _stage_clock=StageClock::start();
+        let _executor=ExecutorScope::enter(&e.cfg.executor);
         self.ensure_resources();
         let mut res=self.res.take().unwrap();
         let base=self.base_url().into_bytes();
