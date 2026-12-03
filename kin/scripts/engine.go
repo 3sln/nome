@@ -445,6 +445,32 @@ func main() {
         check("unit metrics: font-size in ch is the parent's",red(`#p{font:32px monospace}#r{font-family:serif;font-size:2ch;width:1em}`,`<div id=p>`+box+`</div>`),"0:2458")
         check("unit metrics: a percentage sum keeps the font's ch",red(`#r{font:32px monospace;width:calc(50% + 2ch)}`,box),"0:28058")
         check("unit metrics: a late branch keeps the font's ch",red(`#r{font:32px monospace;width:10px;margin-left:max(1%,4ch)}`,box),"4916:640")
+        // D1476: a line's ascent and descent are its face's, each scaled to
+        // the font size and rounded to the NEAREST LayoutUnit (SPEC 7 rule
+        // 4, `lu-scale`) -- not floored, and not rounded up. Ahem's 0.8em at
+        // 16px is 819.2 units, so the baseline sits 819 (9.59765625pt) under
+        // the line's top and the glyph's top 0.2 of a unit above it; 0.2em
+        // is 204.8, 205, so `normal` lines are 1024 units (12pt) apart. At
+        // 13px 665.6 rounds up to 666 (7.8046875pt), and `line-height:20px`
+        // adds half of 1280 - 1024: 947 units, 11.09765625pt. D1464 blamed
+        // the 0.2 unit for the dark pixel row over WPT
+        // will-change-fixedpos-cb-002/-005's green box; it is Poppler, which
+        // draws a glyph from its baseline FLOORED to a whole device pixel
+        // (a baseline at 20.97px draws as at 20, the Ahem top at 7.2px), so
+        // a rounded-up ascent (820) darkens the same row: rows that keep the
+        // rule against a "fix" that would not be one.
+        base:=func(css string) string {
+            pdf:=readable(g.Render(`<style>@font-face{font-family:Ahem;src:url(wpt/fonts/Ahem.ttf)}body{margin:0}p{margin:0;font-family:Ahem}`+css+`</style><p>X<br>X</p>`,nomeapi.Medium{Inline:51200,FirstRoom:51200,NextRoom:51200,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}))
+            box:=regexp.MustCompile(`/MediaBox \[0 0 [0-9.]+ ([0-9.]+)\]`).FindSubmatch(pdf)
+            ms:=regexp.MustCompile(`1 0 0 1 [0-9.]+ ([0-9.]+) Tm`).FindAllSubmatch(pdf,-1)
+            if box==nil || len(ms)<2 { return "no text" }
+            h,_:=strconv.ParseFloat(string(box[1]),64)
+            y0,_:=strconv.ParseFloat(string(ms[0][1]),64); y1,_:=strconv.ParseFloat(string(ms[1][1]),64)
+            return strconv.FormatFloat(h-y0,'f',-1,64)+" "+strconv.FormatFloat(y0-y1,'f',-1,64)
+        }
+        check("D1476: Ahem 16px's ascent 819.2 rounds to 819, lines 12pt apart",base(`p{font-size:16px}`),"9.59765625 12")
+        check("D1476: and at 13px 665.6 rounds to 666",base(`p{font-size:13px}`),"7.8046875 9.75")
+        check("D1476: half the leading goes over the rounded ascent",base(`p{font-size:16px;line-height:20px}`),"11.09765625 15")
     }
 
     // D1214: css-break-3 4.4 -- a definite block size is consumed across
