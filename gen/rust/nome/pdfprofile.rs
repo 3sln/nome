@@ -6,6 +6,7 @@ use crate::nome::conform::*;
 use crate::nome::deflate::*;
 use crate::nome::dom::*;
 use crate::nome::extensionpdf::*;
+use crate::nome::genalt::*;
 use crate::nome::pdfattach::*;
 use crate::nome::pdfjob::*;
 use crate::nome::pdfwrite::*;
@@ -177,6 +178,43 @@ pub fn pm_date(meta: &mut crate::port::Cells, field: i32) -> i32 {
     }
     return 1;
 }
+pub fn pm_figure_unnamed(structure: &mut crate::port::Cells) -> i32 {
+    if crate::port::cells_len(structure) == 0 {
+        return -1;
+    }
+    let mut el: i32 = 0;
+    while el < crate::port::cells_at(structure, 0) {
+        if st_at(structure, el, 1) == ro_figure() {
+            if (st_at(structure, el, 9) <= 0) && (st_at(structure, el, 11) <= 0) {
+                return el;
+            }
+        }
+        el += 1;
+    }
+    return -1;
+}
+pub fn pm_figure_issue(nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, structure: &mut crate::port::Cells) -> i32 {
+    let el: i32 = pm_figure_unnamed(structure);
+    if el < 0 {
+        return 0;
+    }
+    if el >= node_count(nodes) {
+        return 6;
+    }
+    if node_at(nodes, el, nf_kind()) != nk_element() {
+        return 6;
+    }
+    if ga_image(nodes, text, el) == 1 {
+        return 16;
+    }
+    if node_at(nodes, el, nf_tag()) == tag_svg() {
+        return 14;
+    }
+    if node_at(nodes, el, nf_tag()) == tag_img() {
+        return 15;
+    }
+    return 6;
+}
 pub fn pm_issue(claim: i32, meta: &mut crate::port::Cells, tags: &mut crate::port::Cells, transparency: i32, cmyk: i32) -> i32 {
     if claim == 0 {
         return 0;
@@ -209,14 +247,8 @@ pub fn pm_issue(claim: i32, meta: &mut crate::port::Cells, tags: &mut crate::por
         }
     }
     if cn_requires(claim, cn_req_alt_text()) == 1 {
-        let mut el: i32 = 0;
-        while el < crate::port::cells_at(tags, 0) {
-            if st_at(tags, el, 1) == ro_figure() {
-                if (st_at(tags, el, 9) <= 0) && (st_at(tags, el, 11) <= 0) {
-                    return 6;
-                }
-            }
-            el += 1;
+        if pm_figure_unnamed(tags) >= 0 {
+            return 6;
         }
     }
     if (pm_date(meta, 3) == 0) || (pm_date(meta, 4) == 0) {
@@ -249,7 +281,7 @@ pub fn pm_refuse(issue: i32) -> i32 {
         panic!("{}", "PDF/UA requires a document title");
     }
     if issue == 6 {
-        panic!("{}", "PDF/UA Figure requires alternative text");
+        panic!("{}", "pdf-ua-figure-alt: PDF/UA Figure requires alternative text");
     }
     if issue == 7 {
         panic!("{}", "PDF metadata date must be a valid UTC YYYY-MM-DDTHH:mm:ssZ");
@@ -271,6 +303,15 @@ pub fn pm_refuse(issue: i32) -> i32 {
     }
     if issue == 13 {
         panic!("{}", "pdfa-notdef: PDF/A forbids drawing .notdef; a character no face draws");
+    }
+    if issue == 14 {
+        panic!("{}", "pdf-ua-figure-alt: PDF/UA Figure requires alternative text, and an inline svg has none: give it a title element or an aria-label, or aria-hidden=true if it is decorative");
+    }
+    if issue == 15 {
+        panic!("{}", "pdf-ua-figure-alt: PDF/UA Figure requires alternative text, and an img has no alt and its picture names none: give it alt text, or an empty alt if it is decorative");
+    }
+    if issue == 16 {
+        panic!("{}", "pdf-ua-figure-alt: PDF/UA Figure requires alternative text, and a CSS content image has none: write its text after a slash in content, or an empty string if it is decorative");
     }
     return 0;
 }

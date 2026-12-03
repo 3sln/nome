@@ -4855,7 +4855,12 @@ pub fn pd_forms_document_body(streams: &mut crate::port::Cells, index: &mut crat
             }
             im += 1;
         }
-        pm_refuse(pm_issue(sk_claim(), meta, tags, transparency, cmyk));
+        let issue: i32 = pm_issue(sk_claim(), meta, tags, transparency, cmyk);
+        if issue == 6 {
+            pm_refuse(pm_figure_issue(nodes, text, tags));
+        } else {
+            pm_refuse(issue);
+        }
     }
     let metadata: i32 = pm_write(out, xref, meta, zout, ztmp, zst, zhead, zprev, zbest, ztoks, job);
     let kept: &mut crate::port::Cells = &mut crate::port::Cells::new();

@@ -2,7 +2,7 @@
   (:require [nome.lang :refer [I32 Cells Blob]]
             [nome.test :refer [deftest assert-eq assert-that new-cells text-blob]]
             [nome.port :refer [cells-push cells-len cells-at cells-set blob-len blob-u8]]
-            [nome.pdfprofile :refer [pm-date pm-issue pm-xmp pm-id pm-unicode]]
+            [nome.pdfprofile :refer [pm-date pm-issue pm-figure-unnamed pm-figure-issue pm-xmp pm-id pm-unicode]]
             [nome.roles :refer [ro-document ro-figure]]
             [nome.tagged :refer [st-stride]]
             [nome.settings :refer [sk-profile-part]]
@@ -66,6 +66,12 @@
     (assert-eq (pm-issue 16 meta tree 0 0) 5 "missing title")
     (cells-set meta 1 5) (cells-set tree 6 (ro-figure))
     (assert-eq (pm-issue 16 meta tree 0 0) 6 "missing Figure alternative")
+    (assert-eq (pm-figure-unnamed tree) 0 "D1474: the unnamed Figure is the row the refusal names")
+    (assert-eq (pm-figure-unnamed (new-cells)) -1 "D1474: no structure, no unnamed Figure")
+    (assert-eq (pm-figure-issue (new-cells) (new-cells) (new-cells)) 0 "D1474: nothing to name")
+    (cells-set tree 14 3)
+    (assert-eq (pm-figure-unnamed tree) -1 "D1474: an Alt names it")
+    (assert-eq (pm-issue 16 meta tree 0 0) 0 "a Figure with Alt is answered")
     (assert-eq (pm-issue 0 (new-cells) (new-cells) 1 1) 0 "no claim has no profile restrictions")))
 
 (deftest test-xmp-is-escaped-and-identifies-both-claims

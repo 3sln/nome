@@ -9,6 +9,7 @@ import (
 	"nome/deflate"
 	"nome/dom"
 	"nome/extensionpdf"
+	"nome/genalt"
 	"nome/pdfattach"
 	"nome/pdfjob"
 	"nome/pdfwrite"
@@ -195,6 +196,46 @@ func PmDate(meta *port.Cells, field int32) int32 {
 	return 1
 }
 
+func PmFigureUnnamed(structure *port.Cells) int32 {
+	structureV := structure.V
+	if int32(len(structureV)) == 0 {
+		return -1
+	}
+	var el int32 = 0
+	for el < structureV[0] {
+		if tagged.StAt(structure, el, 1) == roles.RoFigure() {
+			if (tagged.StAt(structure, el, 9) <= 0) && (tagged.StAt(structure, el, 11) <= 0) {
+				return el
+			}
+		}
+		el += 1
+	}
+	return -1
+}
+
+func PmFigureIssue(nodes *port.Cells, text *port.Cells, structure *port.Cells) int32 {
+	var el int32 = PmFigureUnnamed(structure)
+	if el < 0 {
+		return 0
+	}
+	if el >= dom.NodeCount(nodes) {
+		return 6
+	}
+	if dom.NodeAt(nodes, el, dom.NfKind()) != dom.NkElement() {
+		return 6
+	}
+	if genalt.GaImage(nodes, text, el) == 1 {
+		return 16
+	}
+	if dom.NodeAt(nodes, el, dom.NfTag()) == tags.TagSvg() {
+		return 14
+	}
+	if dom.NodeAt(nodes, el, dom.NfTag()) == tags.TagImg() {
+		return 15
+	}
+	return 6
+}
+
 func PmIssue(claim int32, meta *port.Cells, tags *port.Cells, transparency int32, cmyk int32) int32 {
 	metaV := meta.V
 	tagsV := tags.V
@@ -229,14 +270,8 @@ func PmIssue(claim int32, meta *port.Cells, tags *port.Cells, transparency int32
 		}
 	}
 	if conform.CnRequires(claim, conform.CnReqAltText()) == 1 {
-		var el int32 = 0
-		for el < tagsV[0] {
-			if tagged.StAt(tags, el, 1) == roles.RoFigure() {
-				if (tagged.StAt(tags, el, 9) <= 0) && (tagged.StAt(tags, el, 11) <= 0) {
-					return 6
-				}
-			}
-			el += 1
+		if PmFigureUnnamed(tags) >= 0 {
+			return 6
 		}
 	}
 	if (PmDate(meta, 3) == 0) || (PmDate(meta, 4) == 0) {
@@ -270,7 +305,7 @@ func PmRefuse(issue int32) int32 {
 		panic("PDF/UA requires a document title")
 	}
 	if issue == 6 {
-		panic("PDF/UA Figure requires alternative text")
+		panic("pdf-ua-figure-alt: PDF/UA Figure requires alternative text")
 	}
 	if issue == 7 {
 		panic("PDF metadata date must be a valid UTC YYYY-MM-DDTHH:mm:ssZ")
@@ -292,6 +327,15 @@ func PmRefuse(issue int32) int32 {
 	}
 	if issue == 13 {
 		panic("pdfa-notdef: PDF/A forbids drawing .notdef; a character no face draws")
+	}
+	if issue == 14 {
+		panic("pdf-ua-figure-alt: PDF/UA Figure requires alternative text, and an inline svg has none: give it a title element or an aria-label, or aria-hidden=true if it is decorative")
+	}
+	if issue == 15 {
+		panic("pdf-ua-figure-alt: PDF/UA Figure requires alternative text, and an img has no alt and its picture names none: give it alt text, or an empty alt if it is decorative")
+	}
+	if issue == 16 {
+		panic("pdf-ua-figure-alt: PDF/UA Figure requires alternative text, and a CSS content image has none: write its text after a slash in content, or an empty string if it is decorative")
 	}
 	return 0
 }

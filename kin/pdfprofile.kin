@@ -6,7 +6,8 @@
             [nome.dom :refer [node-count node-at nf-kind nf-tag nf-start nf-span
                               nf-parent nf-attrs nk-element nk-text attr-at
                               af-name af-name-span af-value af-value-span af-next]]
-            [nome.tags :refer [tag-html tag-title tag-meta]]
+            [nome.tags :refer [tag-html tag-title tag-meta tag-svg tag-img]]
+            [nome.genalt :refer [ga-image]]
             [nome.profilewords :refer [px-byte px-start px-size px-write px-match
                                       px-icc-len px-icc-byte
                                       px-packet-start px-packet-end
@@ -145,6 +146,34 @@
       (if (or (< second 0) (> second 59)) (return 0))))
   (return 1))
 
+;; The first `Figure` row with neither `Alt` nor `ActualText`, or -1.
+(defn ^:pub ^I32 pm-figure-unnamed [^Cells structure]
+  (if (== (cells-len structure) 0) (return -1))
+  (let [^:mut ^I32 el 0]
+    (while (< el (cells-at structure 0))
+      (do (if (== (st-at structure el 1) (ro-figure))
+            (if (and (<= (st-at structure el 9) 0) (<= (st-at structure el 11) 0)) (return el)))
+          (set el (+ el 1)))))
+  (return -1))
+
+;; D1474: issue 6 NAMED BY ITS ELEMENT. PDF/UA-1 7.3's refusal is the one an
+;; author meets most, and "a Figure" names nothing they wrote: the picture is an
+;; inline `<svg>` (14), an `<img>` (15) or a CSS `content` image (16). Any other
+;; row keeps the plain sentence (6): a box's wrapper past the DOM's rows, or an
+;; element `-nome-pdf-role` made a Figure, which `st-author-roles` allows only
+;; with an alternative of its own, so none reaches here today. The refusal stays a refusal (SPEC "Conformance
+;; profiles": a violation is a named error, never a silent repair); only its
+;; words change, and no file is written either way.
+(defn ^:pub ^I32 pm-figure-issue [^Cells nodes ^Cells text ^Cells structure]
+  (let [^I32 el (pm-figure-unnamed structure)]
+    (if (< el 0) (return 0))
+    (if (>= el (node-count nodes)) (return 6))
+    (if (!= (node-at nodes el (nf-kind)) (nk-element)) (return 6))
+    (if (== (ga-image nodes text el) 1) (return 16))
+    (if (== (node-at nodes el (nf-tag)) (tag-svg)) (return 14))
+    (if (== (node-at nodes el (nf-tag)) (tag-img)) (return 15))
+    (return 6)))
+
 (defn ^:pub ^I32 pm-issue [^I32 claim ^Cells meta ^Cells tags ^I32 transparency ^I32 cmyk]
   (if (== claim 0) (return 0))
   (if (and (== (cn-part claim) 1) (== (cn-level claim) 1)) (return 1))
@@ -160,11 +189,7 @@
   (if (== (cn-requires claim (cn-req-structure)) 1)
     (if (== (cells-len tags) 0) (return 9)))
   (if (== (cn-requires claim (cn-req-alt-text)) 1)
-    (let [^:mut ^I32 el 0]
-      (while (< el (cells-at tags 0))
-        (do (if (== (st-at tags el 1) (ro-figure))
-              (if (and (<= (st-at tags el 9) 0) (<= (st-at tags el 11) 0)) (return 6)))
-            (set el (+ el 1))))))
+    (if (>= (pm-figure-unnamed tags) 0) (return 6)))
   (if (or (== (pm-date meta 3) 0) (== (pm-date meta 4) 0)) (return 7))
   (let [^:mut ^I32 i 10]
     (while (< i (cells-len meta))
@@ -181,7 +206,7 @@
   (if (== issue 3) (panic "PDF/A sRGB OutputIntent cannot characterize DeviceCMYK"))
   (if (== issue 4) (panic "PDF profile requires a document language"))
   (if (== issue 5) (panic "PDF/UA requires a document title"))
-  (if (== issue 6) (panic "PDF/UA Figure requires alternative text"))
+  (if (== issue 6) (panic "pdf-ua-figure-alt: PDF/UA Figure requires alternative text"))
   (if (== issue 7) (panic "PDF metadata date must be a valid UTC YYYY-MM-DDTHH:mm:ssZ"))
   (if (== issue 8) (panic "PDF metadata contains a character XML 1.0 cannot represent"))
   (if (== issue 9) (panic "PDF profile requires a structure tree"))
@@ -189,6 +214,9 @@
   (if (== issue 11) (panic "PDF profile requires a Unicode mapping for every drawn glyph"))
   (if (== issue 12) (panic "PDF/A-1 writer requires CIDSet inventory for embedded font subsets"))
   (if (== issue 13) (panic "pdfa-notdef: PDF/A forbids drawing .notdef; a character no face draws"))
+  (if (== issue 14) (panic "pdf-ua-figure-alt: PDF/UA Figure requires alternative text, and an inline svg has none: give it a title element or an aria-label, or aria-hidden=true if it is decorative"))
+  (if (== issue 15) (panic "pdf-ua-figure-alt: PDF/UA Figure requires alternative text, and an img has no alt and its picture names none: give it alt text, or an empty alt if it is decorative"))
+  (if (== issue 16) (panic "pdf-ua-figure-alt: PDF/UA Figure requires alternative text, and a CSS content image has none: write its text after a slash in content, or an empty string if it is decorative"))
   (return 0))
 
 (defn ^I32 pm-xml [^:mut ^Cells out ^Cells meta ^I32 field]

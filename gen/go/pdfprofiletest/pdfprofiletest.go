@@ -104,6 +104,12 @@ func TestProfileRefusalIdentifiesTheUnmetObligation(t *testing.T) {
 	port.CellsSet(meta, 1, 5)
 	port.CellsSet(tree, 6, roles.RoFigure())
 	port.AssertEq(t, pdfprofile.PmIssue(16, meta, tree, 0, 0), 6, "missing Figure alternative")
+	port.AssertEq(t, pdfprofile.PmFigureUnnamed(tree), 0, "D1474: the unnamed Figure is the row the refusal names")
+	port.AssertEq(t, pdfprofile.PmFigureUnnamed(port.NewCells()), -1, "D1474: no structure, no unnamed Figure")
+	port.AssertEq(t, pdfprofile.PmFigureIssue(port.NewCells(), port.NewCells(), port.NewCells()), 0, "D1474: nothing to name")
+	port.CellsSet(tree, 14, 3)
+	port.AssertEq(t, pdfprofile.PmFigureUnnamed(tree), -1, "D1474: an Alt names it")
+	port.AssertEq(t, pdfprofile.PmIssue(16, meta, tree, 0, 0), 0, "a Figure with Alt is answered")
 	port.AssertEq(t, pdfprofile.PmIssue(0, port.NewCells(), port.NewCells(), 1, 1), 0, "no claim has no profile restrictions")
 }
 

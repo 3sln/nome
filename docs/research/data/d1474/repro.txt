@@ -1,0 +1,64 @@
+D1474: an inline SVG with no accessible name under a PDF/UA-1 claim. Drivers: NOME_JOB_SETTINGS=pdf-ua=yes,
+--stage=render --root=<inputs> --base=https://t.test/ (with --root the driver resolves, as Engine.Render does).
+Inputs: bare = <svg><rect/></svg>; img = <img> of a data: SVG, no alt; gen = <p style="content:url(data: SVG)">;
+hidden = aria-hidden="true"; none / pres = role none / presentation; titled = <title>Box</title>; label = aria-label.
+
+== main afbe6daa, four hosts (refused or written; first message)
+go bare: refused PDF/UA Figure requires alternative text
+go gen: refused PDF/UA Figure requires alternative text
+go hidden: written
+go titled: written
+rust bare: refused panicked at nome/pdfprofile.rs:252:9:
+rust gen: refused panicked at nome/pdfprofile.rs:252:9:
+rust hidden: written
+rust titled: written
+csharp bare: refused PDF/UA Figure requires alternative text
+csharp gen: refused PDF/UA Figure requires alternative text
+csharp hidden: written
+csharp titled: written
+java bare: refused PDF/UA Figure requires alternative text
+java gen: refused PDF/UA Figure requires alternative text
+java hidden: written
+java titled: written
+go img rc=2 PDF/UA Figure requires alternative text
+rust img rc=101 PDF/UA Figure requires alternative text
+(Rust: panicked at nome/pdfprofile.rs with "PDF/UA Figure requires alternative text".)
+
+== D1474, four hosts (exit code; message)
+go bare rc=2 pdf-ua-figure-alt: PDF/UA Figure requires alternative text, and an inline svg has none: give it a title element or an aria-label, or aria-hi
+go img rc=2 pdf-ua-figure-alt: PDF/UA Figure requires alternative text, and an img has no alt and its picture names none: give it alt text, or an empty 
+go gen rc=2 pdf-ua-figure-alt: PDF/UA Figure requires alternative text, and a CSS content image has none: write its text after a slash in content, or an
+go hidden rc=0 
+go none rc=0 
+go pres rc=0 
+go titled rc=0 
+go label rc=0 
+rust bare rc=101 pdf-ua-figure-alt: PDF/UA Figure requires alternative text, and an inline svg has none: give it a title element or an aria-label, or aria-hi
+rust img rc=101 pdf-ua-figure-alt: PDF/UA Figure requires alternative text, and an img has no alt and its picture names none: give it alt text, or an empty 
+rust gen rc=101 pdf-ua-figure-alt: PDF/UA Figure requires alternative text, and a CSS content image has none: write its text after a slash in content, or an
+rust hidden rc=0 
+rust none rc=0 
+rust pres rc=0 
+rust titled rc=0 
+rust label rc=0 
+csharp bare rc=1 pdf-ua-figure-alt: PDF/UA Figure requires alternative text, and an inline svg has none: give it a title element or an aria-label, or aria-hi
+csharp img rc=1 pdf-ua-figure-alt: PDF/UA Figure requires alternative text, and an img has no alt and its picture names none: give it alt text, or an empty 
+csharp gen rc=1 pdf-ua-figure-alt: PDF/UA Figure requires alternative text, and a CSS content image has none: write its text after a slash in content, or an
+csharp hidden rc=0 
+csharp none rc=0 
+csharp pres rc=0 
+csharp titled rc=0 
+csharp label rc=0 
+java bare rc=1 pdf-ua-figure-alt: PDF/UA Figure requires alternative text, and an inline svg has none: give it a title element or an aria-label, or aria-hi
+java img rc=1 pdf-ua-figure-alt: PDF/UA Figure requires alternative text, and an img has no alt and its picture names none: give it alt text, or an empty 
+java gen rc=1 pdf-ua-figure-alt: PDF/UA Figure requires alternative text, and a CSS content image has none: write its text after a slash in content, or an
+java hidden rc=0 
+java none rc=0 
+java pres rc=0 
+java titled rc=0 
+java label rc=0 
+
+Every refusal is the host's ordinary error path (Go and Rust: a panic carrying the diagnostic, which the CLI's
+catch_unwind prints as "nome: ..."; Java IllegalArgumentException; C# ArgumentException); nothing else failed.
+Decorative ones are Artifacts (qpdf: hidden and none 0 Figure, 1 Artifact; titled 1 Figure, /Alt <feff0042006f0078>);
+veraPDF 1.30.4 --flavour ua1: PASS on hidden, none and titled.

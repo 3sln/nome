@@ -167,6 +167,43 @@ public final class Pdfprofile {
         }
         return 1;
     }
+    public static int pmFigureUnnamed(nome.Port.Cells structure) {
+        if (nome.Port.cellsLen(structure) == 0) {
+            return -1;
+        }
+        int el = 0;
+        while (el < nome.Port.cellsAt(structure, 0)) {
+            if (Tagged.stAt(structure, el, 1) == Roles.roFigure()) {
+                if ((Tagged.stAt(structure, el, 9) <= 0) && (Tagged.stAt(structure, el, 11) <= 0)) {
+                    return el;
+                }
+            }
+            el += 1;
+        }
+        return -1;
+    }
+    public static int pmFigureIssue(nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells structure) {
+        int el = pmFigureUnnamed(structure);
+        if (el < 0) {
+            return 0;
+        }
+        if (el >= Dom.nodeCount(nodes)) {
+            return 6;
+        }
+        if (Dom.nodeAt(nodes, el, Dom.nfKind()) != Dom.nkElement()) {
+            return 6;
+        }
+        if (Genalt.gaImage(nodes, text, el) == 1) {
+            return 16;
+        }
+        if (Dom.nodeAt(nodes, el, Dom.nfTag()) == Tags.tagSvg()) {
+            return 14;
+        }
+        if (Dom.nodeAt(nodes, el, Dom.nfTag()) == Tags.tagImg()) {
+            return 15;
+        }
+        return 6;
+    }
     public static int pmIssue(int claim, nome.Port.Cells meta, nome.Port.Cells tags, int transparency, int cmyk) {
         if (claim == 0) {
             return 0;
@@ -199,14 +236,8 @@ public final class Pdfprofile {
             }
         }
         if (Conform.cnRequires(claim, Conform.cnReqAltText()) == 1) {
-            int el = 0;
-            while (el < nome.Port.cellsAt(tags, 0)) {
-                if (Tagged.stAt(tags, el, 1) == Roles.roFigure()) {
-                    if ((Tagged.stAt(tags, el, 9) <= 0) && (Tagged.stAt(tags, el, 11) <= 0)) {
-                        return 6;
-                    }
-                }
-                el += 1;
+            if (pmFigureUnnamed(tags) >= 0) {
+                return 6;
             }
         }
         if ((pmDate(meta, 3) == 0) || (pmDate(meta, 4) == 0)) {
@@ -239,7 +270,7 @@ public final class Pdfprofile {
             throw new IllegalArgumentException("PDF/UA requires a document title");
         }
         if (issue == 6) {
-            throw new IllegalArgumentException("PDF/UA Figure requires alternative text");
+            throw new IllegalArgumentException("pdf-ua-figure-alt: PDF/UA Figure requires alternative text");
         }
         if (issue == 7) {
             throw new IllegalArgumentException("PDF metadata date must be a valid UTC YYYY-MM-DDTHH:mm:ssZ");
@@ -261,6 +292,15 @@ public final class Pdfprofile {
         }
         if (issue == 13) {
             throw new IllegalArgumentException("pdfa-notdef: PDF/A forbids drawing .notdef; a character no face draws");
+        }
+        if (issue == 14) {
+            throw new IllegalArgumentException("pdf-ua-figure-alt: PDF/UA Figure requires alternative text, and an inline svg has none: give it a title element or an aria-label, or aria-hidden=true if it is decorative");
+        }
+        if (issue == 15) {
+            throw new IllegalArgumentException("pdf-ua-figure-alt: PDF/UA Figure requires alternative text, and an img has no alt and its picture names none: give it alt text, or an empty alt if it is decorative");
+        }
+        if (issue == 16) {
+            throw new IllegalArgumentException("pdf-ua-figure-alt: PDF/UA Figure requires alternative text, and a CSS content image has none: write its text after a slash in content, or an empty string if it is decorative");
         }
         return 0;
     }

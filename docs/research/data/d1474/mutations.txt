@@ -1,0 +1,12 @@
+D1474 mutants, each baked into the tree and pushed alone with `kin/scripts/remote-gates engine unit`
+(Linux runners; external-tool rows skip there, so the engine counts 5726 rows), then restored.
+
+M1 the naming never used (pdfdl refuses the plain issue 6)    run 47059490296  engine RED 5722 of 5726 (the four named-refusal rows)   unit green
+M2 svg and img answers swapped in pm-figure-issue              run 47059530424  engine RED 5723 of 5726 (svg, img, PDF/A-2a+UA svg)     unit green
+M3 the CSS content image check dropped (named as an img)       run 47059566412  engine RED 5725 of 5726 (css content image row)         unit green
+M4 pm-figure-unnamed ignores Alt (only ActualText names one)   run 47059610690  engine RED (an alt-carrying PDF/UA row refused:
+                                                                                 panic pdf-ua-figure-alt at the first unguarded render)
+                                                                                 unit RED (TestProfileRefusalIdentifiesTheUnmetObligation)
+
+4 of 4 RED. Tree restored from HEAD after each push (git checkout of the one mutated file); re-emitted and
+engine/unit re-run on the committed tree.

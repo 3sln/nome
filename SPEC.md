@@ -3072,8 +3072,17 @@ are additions rather than rewrites.
   encryption under any PDF/A claim is refused (`encryption-pdfa`), and
   embedded files under PDF/A-1 and PDF/A-2 (`attachments-pdfa-part`). Missing
   document language, PDF/UA title or Figure alternative is a named refusal
-  rather than invented author metadata. An HTML `figure` is a GROUP, not a
-  picture (B6): HTML-AAM maps it to ARIA `figure`, whose content keeps its
+  rather than invented author metadata. The Figure refusal,
+  `pdf-ua-figure-alt` (PDF/UA-1 7.3, D1474), names the element that has no
+  alternative -- an inline `svg` (none of `aria-label` or `title`), an `img`
+  (no `alt`, and an SVG source naming none) or a CSS `content` image (no text
+  after its slash) -- and how to give it one. A decorative picture
+  (`aria-hidden="true"`, `role="none"` or `"presentation"`, `alt=""`, an
+  empty `content` alternative) is an Artifact and is never refused. Like
+  every refusal it is the host's error, not a crash: a panic carrying the
+  named diagnostic in Go and Rust, an `IllegalArgumentException` /
+  `ArgumentException` in Java and C#, an error message from the CLI and C
+  (§8, docs/guide). An HTML `figure` is a GROUP, not a picture (B6): HTML-AAM maps it to ARIA `figure`, whose content keeps its
   own roles, so a `figure` with no alternative of its own is tagged `Div`
   around its picture's `Figure` (with the `img`'s `Alt`) and its
   `figcaption`'s `Caption`; only a `figure` with a non-empty `aria-label` is a

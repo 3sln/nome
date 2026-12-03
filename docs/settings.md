@@ -171,6 +171,13 @@ PDF/UA requires the title to be displayed. A conflicting explicit false value
 refuses emission with `extensions-pdf-ua-title-hidden`; other viewer preferences
 share the single title-bearing `ViewerPreferences` dictionary.
 
+PDF/UA requires alternative text on every picture (ISO 14289-1 7.3). A picture
+without any refuses emission with `pdf-ua-figure-alt`, naming what it is: an
+inline `svg` (give it a `title` or `aria-label`), an `img` (an `alt`) or a CSS
+`content` image (text after its slash). A decorative one -- `aria-hidden="true"`,
+`role="none"` or `"presentation"`, `alt=""` -- is written as an Artifact and
+needs none.
+
 `bb settings` verifies real render byte changes through Go, Rust, Java, C#,
 C/C++, wasm/JS and pod. Source-keyed binding receipts are regenerated when
 runtime inputs change; each arm must match the Rust PDF, and qpdf checks the

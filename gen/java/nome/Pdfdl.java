@@ -4817,7 +4817,12 @@ public final class Pdfdl {
                 }
                 im += 1;
             }
-            Pdfprofile.pmRefuse(Pdfprofile.pmIssue(Settings.skClaim(), meta, tags, transparency, cmyk));
+            int issue = Pdfprofile.pmIssue(Settings.skClaim(), meta, tags, transparency, cmyk);
+            if (issue == 6) {
+                Pdfprofile.pmRefuse(Pdfprofile.pmFigureIssue(nodes, text, tags));
+            } else {
+                Pdfprofile.pmRefuse(issue);
+            }
         }
         int metadata = Pdfprofile.pmWrite(out, xref, meta, zout, ztmp, zst, zhead, zprev, zbest, ztoks, job);
         nome.Port.Cells kept = nome.Port.newCells();

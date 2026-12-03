@@ -9276,6 +9276,17 @@ func main() {
 			// refusal is pinned with a picture that has no alternative.
 			{"alternative", strings.Replace(plain, `<p>Body</p>`, `<svg width="10" height="10"><rect width="10" height="10"/></svg>`, 1), "none", "alternative text", true},
 			{"figure of text is a group, not refused", strings.Replace(plain, `<p>Body</p>`, `<figure><p>Caption</p></figure>`, 1), "none", "", true},
+			// D1474: the refusal names the element that has no alternative and
+			// what would give it one (PDF/UA-1 7.3), under one name; a decorative
+			// inline svg (aria-hidden, role none or presentation) is an Artifact
+			// and is not refused.
+			{"d1474 inline svg is named", strings.Replace(plain, `<p>Body</p>`, `<svg width="10" height="10"><rect width="10" height="10"/></svg>`, 1), "none", "pdf-ua-figure-alt: PDF/UA Figure requires alternative text, and an inline svg has none", true},
+			{"d1474 img is named", strings.Replace(plain, `<p>Body</p>`, `<img width="10" height="10" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/%3E">`, 1), "none", "pdf-ua-figure-alt: PDF/UA Figure requires alternative text, and an img has no alt", true},
+			{"d1474 css content image is named", strings.Replace(plain, `<p>Body</p>`, `<p style="content:url('data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%224%22 height=%224%22/%3E')">x</p>`, 1), "none", "pdf-ua-figure-alt: PDF/UA Figure requires alternative text, and a CSS content image has none", true},
+			{"d1474 the svg is named under PDF/A-2a with PDF/UA too", strings.Replace(plain, `<p>Body</p>`, `<svg width="10" height="10"><rect width="10" height="10"/></svg>`, 1), "PDF/A-2a", "and an inline svg has none", true},
+			{"d1474 aria-hidden svg is not refused", strings.Replace(plain, `<p>Body</p>`, `<svg aria-hidden="true" width="10" height="10"><rect width="10" height="10"/></svg>`, 1), "none", "", true},
+			{"d1474 role none svg is not refused", strings.Replace(plain, `<p>Body</p>`, `<svg role="none" width="10" height="10"><rect width="10" height="10"/></svg>`, 1), "none", "", true},
+			{"d1474 titled svg is not refused", strings.Replace(plain, `<p>Body</p>`, `<svg width="10" height="10"><title>Box</title><rect width="10" height="10"/></svg>`, 1), "none", "", true},
 			{"transparency", strings.Replace(plain, `<p>`, `<p style="opacity:.5">`, 1), "PDF/A-1b", "forbids transparency", false},
 			{"date", strings.Replace(plain, `<title>`, `<meta name="dcterms.created" content="2023-02-29T00:00:00Z"><title>`, 1), "PDF/A-2b", "metadata date", false},
 		} {

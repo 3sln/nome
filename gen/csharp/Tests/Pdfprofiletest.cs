@@ -93,6 +93,12 @@ public static class Pdfprofiletest {
         nome.Port.CellsSet(meta, 1, 5);
         nome.Port.CellsSet(tree, 6, Roles.RoFigure());
         nome.Port.AssertEq(Pdfprofile.PmIssue(16, meta, tree, 0, 0), 6, "missing Figure alternative");
+        nome.Port.AssertEq(Pdfprofile.PmFigureUnnamed(tree), 0, "D1474: the unnamed Figure is the row the refusal names");
+        nome.Port.AssertEq(Pdfprofile.PmFigureUnnamed(nome.Port.NewCells()), -1, "D1474: no structure, no unnamed Figure");
+        nome.Port.AssertEq(Pdfprofile.PmFigureIssue(nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells()), 0, "D1474: nothing to name");
+        nome.Port.CellsSet(tree, 14, 3);
+        nome.Port.AssertEq(Pdfprofile.PmFigureUnnamed(tree), -1, "D1474: an Alt names it");
+        nome.Port.AssertEq(Pdfprofile.PmIssue(16, meta, tree, 0, 0), 0, "a Figure with Alt is answered");
         nome.Port.AssertEq(Pdfprofile.PmIssue(0, nome.Port.NewCells(), nome.Port.NewCells(), 1, 1), 0, "no claim has no profile restrictions");
     }
     [Xunit.Fact]

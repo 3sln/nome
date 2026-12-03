@@ -4817,7 +4817,12 @@ public static class Pdfdl {
                 }
                 im += 1;
             }
-            Pdfprofile.PmRefuse(Pdfprofile.PmIssue(Settings.SkClaim(), meta, tags, transparency, cmyk));
+            int issue = Pdfprofile.PmIssue(Settings.SkClaim(), meta, tags, transparency, cmyk);
+            if (issue == 6) {
+                Pdfprofile.PmRefuse(Pdfprofile.PmFigureIssue(nodes, text, tags));
+            } else {
+                Pdfprofile.PmRefuse(issue);
+            }
         }
         int metadata = Pdfprofile.PmWrite(@out, xref, meta, zout, ztmp, zst, zhead, zprev, zbest, ztoks, job);
         nome.Port.Cells kept = nome.Port.NewCells();

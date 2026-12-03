@@ -5099,7 +5099,12 @@ func PdFormsDocumentBody(streams *port.Cells, index *port.Cells, sizes *port.Cel
 			}
 			im += 1
 		}
-		pdfprofile.PmRefuse(pdfprofile.PmIssue(settings.SkClaim(), meta, tags, transparency, cmyk))
+		var issue int32 = pdfprofile.PmIssue(settings.SkClaim(), meta, tags, transparency, cmyk)
+		if issue == 6 {
+			pdfprofile.PmRefuse(pdfprofile.PmFigureIssue(nodes, text, tags))
+		} else {
+			pdfprofile.PmRefuse(issue)
+		}
 	}
 	var metadata int32 = pdfprofile.PmWrite(out, xref, meta, zout, ztmp, zst, zhead, zprev, zbest, ztoks, job)
 	var kept *port.Cells = port.NewCells()

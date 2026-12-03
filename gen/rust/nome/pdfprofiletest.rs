@@ -95,6 +95,12 @@ fn test_profile_refusal_identifies_the_unmet_obligation() {
     crate::port::cells_set(meta, 1, 5);
     crate::port::cells_set(tree, 6, ro_figure());
     crate::port::assert_eq(pm_issue(16, meta, tree, 0, 0), 6, "missing Figure alternative");
+    crate::port::assert_eq(pm_figure_unnamed(tree), 0, "D1474: the unnamed Figure is the row the refusal names");
+    crate::port::assert_eq(pm_figure_unnamed(&mut crate::port::Cells::new()), -1, "D1474: no structure, no unnamed Figure");
+    crate::port::assert_eq(pm_figure_issue(&mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new()), 0, "D1474: nothing to name");
+    crate::port::cells_set(tree, 14, 3);
+    crate::port::assert_eq(pm_figure_unnamed(tree), -1, "D1474: an Alt names it");
+    crate::port::assert_eq(pm_issue(16, meta, tree, 0, 0), 0, "a Figure with Alt is answered");
     crate::port::assert_eq(pm_issue(0, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 1, 1), 0, "no claim has no profile restrictions");
 }
 #[test]
