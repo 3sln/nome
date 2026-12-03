@@ -48,8 +48,8 @@ can exit nonzero: saving Chrome's answer does not make nome's failures pass.
 A Chrome bump captures first with `--regenerate --reference-out <scratch file>`
 (no pin check, committed file untouched), diffs every record, and only then
 replaces the reference and the `chrome` pin; the procedure is in
-`docs/research/acceptance.md` (D1456). `supplementary_chrome` pins the separate
-manual, `svginput` and `vectorpath` oracles.
+`docs/research/acceptance.md` (D1456). `supplementary_chrome` (158 since D1458) pins the separate
+manual, `svginput` and `vectorpath` oracles; its procedure is in the same note.
 
 Comparison uses Poppler for both PDFs, grayscale at 96 dpi, aligned at the
 physical page origin. Each page reports mean absolute difference between ink

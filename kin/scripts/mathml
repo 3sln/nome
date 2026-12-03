@@ -59,15 +59,7 @@ try:
         assert reference['proof']['operator_data_sha256']==hashlib.sha256((api['REPO']/'test/math/operators.json').read_bytes()).hexdigest(),'stale operator data for font oracle'
         assert reference['proof']['font_sha256']==hashlib.sha256((api['REPO']/'test/fonts/STIXTwoMath-Regular.ttf').read_bytes()).hexdigest(),'stale math font oracle'
         if document_id in ('report-math-formulas','report-math-matrices'):
-            observer=(api['REPO']/'kin/scripts/acceptance-chrome.mjs').read_text()
-            # D1167/D1169/D1171 added a separate optional CSS observer. Strip
-            # only that argument/branch: every original math/CDP byte stays pinned.
-            observer=observer.replace(', cssMetricsOutput] =', '] =', 1)
-            if '  if (cssMetricsOutput) {' in observer:
-                begin=observer.index('  if (cssMetricsOutput) {')
-                end=observer.index("  const pdf=await",begin)
-                observer=observer[:begin]+observer[end:]
-            assert reference['proof']['chrome_metric_observer_sha256']==hashlib.sha256(observer.encode()).hexdigest(),'stale Chrome math metric observer'
+            assert reference['proof']['chrome_metric_observer_sha256']==api['math_observer_sha256'](api['REPO']),'stale Chrome math metric observer'
         result=subprocess.run(['kin/scripts/acceptance','--verify','--doc',document_id,'--drivers',str(drivers),'--output',str(work/document_id)],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=180)
         print(result.stdout.decode().strip(),flush=True);assert result.returncode==0,'MathML differs from pinned Chrome/STIX reference'
         document=next(d for d in manifest['documents'] if d['id']==document_id)

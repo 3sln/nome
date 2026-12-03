@@ -1,26 +1,35 @@
 #!/usr/bin/env python3
-"""Explicitly regenerate only independently authored manual Chrome references.
-The original Chrome corpus and its inline footnote fallback are preserved.
+"""Explicitly recapture the plain independently authored manual Chrome references.
+The original Chrome corpus and its inline footnote fallback are preserved, and so is
+every hand-added field of an entry (`proof`, `normalizer_*`, `source_chrome`/`renderer`
+labels, `source_sha256`): only `expected` (and the version label, where the entry has
+one) is replaced. Entries with their own regenerator (the MathML and SVG-pattern ones,
+which also capture Chrome-side metrics) are left to it.
 """
 from pathlib import Path
 import argparse, hashlib, json, runpy, tempfile
 api=runpy.run_path(str(Path(__file__).with_name('acceptance')),run_name='manual_reference_api')
 p=argparse.ArgumentParser();p.add_argument('--regenerate',action='store_true',required=True);p.parse_args()
 api['disk_check']();corpus=api['CORPUS'];manifest=json.loads((corpus/'manifest.json').read_text())
-output={'schema':1,'chrome':manifest['supplementary_chrome'],'raster':manifest['raster'],'documents':{}}
+DEDICATED={'report-math-inline','report-math-formulas','report-math-matrices','svg-patterns-diagram'}
+output=json.loads(api['MANUAL_REFERENCE'].read_text());output.update(chrome=manifest['supplementary_chrome'],raster=manifest['raster'])
 with tempfile.TemporaryDirectory(prefix='nome-manual-reference-') as temp:
     work=Path(temp);chrome=api['Chrome'](work)
     try:
         assert chrome.version==manifest['supplementary_chrome'],'Chrome version differs from manifest'
         for doc in manifest['documents']:
-            if 'manual_reference' not in doc:continue
+            if 'manual_reference' not in doc or doc['id'] in DEDICATED:continue
             source=corpus/doc['manual_reference'];html=source.read_text()
             assert source.is_relative_to(corpus/'manual') and '<script' not in html.lower()
             # The independent oracle must not ask Chrome to implement GCPM.
             assert 'float:footnote' not in html and '::footnote-' not in html
             pdf=work/(doc['id']+'.pdf');chrome.render({'id':doc['manual_reference'][:-5]},pdf)
-            output['documents'][doc['id']]={'source':doc['manual_reference'],'sha256':hashlib.sha256(source.read_bytes()).hexdigest(),
-                'expected':{'pages':api['page_count'](pdf),'words':api['pdf_words'](pdf),'rasters':api['raster'](pdf,work/doc['id'],manifest['raster'])}}
+            entry=output['documents'][doc['id']];assert entry['source']==doc['manual_reference'] and entry['sha256']==hashlib.sha256(source.read_bytes()).hexdigest(),'manual source changed: '+doc['id']
+            expected={'pages':api['page_count'](pdf),'words':api['pdf_words'](pdf),'rasters':api['raster'](pdf,work/doc['id'],manifest['raster'])}
+            if 'regions' in entry['expected']:expected['regions']=api['regions'](pdf,work/doc['id'],doc)
+            entry['expected']=expected
+            for label in ('renderer','source_chrome'):
+                if label in entry:entry[label]=chrome.version
     finally:chrome.close()
 api['MANUAL_REFERENCE'].write_text(json.dumps(output,sort_keys=True,separators=(',',':'))+'\n')
-print('Saved',len(output['documents']),'independently authored manual Chrome references')
+print('Recaptured',sum(1 for d in manifest['documents'] if 'manual_reference' in d and d['id'] not in DEDICATED),'plain manual Chrome references')

@@ -20,7 +20,7 @@ with tempfile.TemporaryDirectory(prefix='nome-math-formula-reference-') as folde
   chrome.render({'id':doc['manual_reference'][:-5]},pdf);chrome.render({'id':doc['manual_word_source'][:-5]},word_pdf)
   api['run'](['node','kin/scripts/acceptance-chrome.mjs',chrome.endpoint,server.origin+'/'+doc['id']+'.html',work/'original.pdf',work/'metrics.json'])
   proof['chrome_metrics']=json.loads((work/'metrics.json').read_text())
-  proof['chrome_metric_observer_sha256']=hashlib.sha256((repo/'kin/scripts/acceptance-chrome.mjs').read_bytes()).hexdigest()
+  proof['chrome_metric_observer_sha256']=api['math_observer_sha256'](repo)
   expected={'pages':api['page_count'](pdf),'words':api['pdf_words'](word_pdf),'rasters':api['raster'](pdf,work/'math',manifest['raster']),'regions':api['regions'](pdf,work/'math',doc)}
   manual['documents'][doc['id']]={'source':doc['manual_reference'],'sha256':hashlib.sha256(source.read_bytes()).hexdigest(),
    'word_source':doc['manual_word_source'],'word_source_sha256':hashlib.sha256(word_source.read_bytes()).hexdigest(),

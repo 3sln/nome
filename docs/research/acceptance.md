@@ -870,15 +870,8 @@ D1420). No allowance changes: nothing loosens, and since the scores did not
 move there is no new headroom to take (every raster exception is still within
 0.03 of its measured value, the corpus's measured-plus-0.02 convention).
 
-The supplementary oracles are separate captures and stay where they were,
-under their own pin `supplementary_chrome` (155.0.8059.85):
-`manual-reference.json` (nine independently authored or normalized
-references, several not produced by Chrome at all), the seven
-`svginput/*-reference.json` layouts and `test/vectorpath/chrome-reference.json`.
-Their gates (`acceptance`'s manual check, `svginput`, `vectorpath`) and their
-regenerators (`manual-reference`, `svginput-reference.py`, `vectorpath
---regenerate`, `mathml*-reference`, `svgpattern-reference`) check that pin;
-re-pinning them is a separate, per-oracle step with the same review.
+The supplementary oracles are separate captures; D1456 left them at 155 under
+their own pin `supplementary_chrome`, and D1458 re-pinned them (below).
 
 ### Procedure for the next Chrome bump
 
@@ -902,3 +895,64 @@ re-pinning them is a separate, per-oracle step with the same review.
    `bb acceptance --verify` and `bb acceptance-check`. Compare per-document
    scores with step 2; tighten an exception with headroom, and loosen one
    only for an explained Chrome-side cause, listed for review.
+
+### Procedure for supplementary references (D1458)
+
+The supplementary references are the oracles that are not the 72-document
+reference: `manual-reference.json` (nine entries, several not plain Chrome
+output), the seven `svginput/*-reference.json` layouts,
+`test/vectorpath/chrome-reference.json`. Their pin is `manifest.json`
+`supplementary_chrome`; each gate and regenerator asserts it. To bump:
+
+1. Set `supplementary_chrome` to the installed Chrome (the regenerators refuse
+   any other version), after copying the current reference files to a scratch
+   directory.
+2. Recapture with each file's own regenerator, never by hand: `svginput-reference.py
+   --record --fixture F` (six fixtures), `svgpattern-reference` (the
+   `patterns-markers` layout and the `svg-patterns-diagram` manual entry),
+   `vectorpath --regenerate`, `mathml-reference`, `mathml-formulas-reference`,
+   `mathml-matrices-reference` (these need fontTools 4.55.3, e.g. in a scratch
+   venv), and `manual-reference --regenerate` for the remaining plain entries.
+   `manual-reference` keeps every hand-added field of an entry (`proof`,
+   `normalizer_*`, `source_sha256`, the `renderer`/`source_chrome` label) and
+   replaces only `expected` and the label; before D1458 it rewrote every entry
+   from scratch and would have dropped them. The one-shot `moderncolor-`,
+   `svgmask-` and `borderimage-reference` scripts assert their own capture
+   version and are not re-run.
+3. `python3 docs/research/data/d1458/refdiff.py <old-dir>` lists every
+   differing leaf per file (labels separately). Classify each as a Chrome-side
+   change (cite the release note) or environment/tooling; stop and write up
+   anything unexplained.
+4. Keep the replaced files, rerun `bb svginput`, `bb vectorpath`, `bb acceptance
+   --verify` (its manual-reference check), `mathml*`/`svgpattern` checks.
+
+## D1458: supplementary references re-pinned to Chrome 158 (2026-12-02)
+
+`supplementary_chrome` is now **Google Chrome 158.0.8127.107**, the same
+version as `chrome`. The key stays: the separately regenerated oracles keep
+their own pin so the next bump can be reviewed per oracle. Results of the
+capture against the 155 files (`docs/research/data/d1458/refdiff.txt`):
+
+- `manual-reference.json`: all nine entries' `expected` (pages, words, 4x4 ink
+  rasters, 288-dpi regions) reproduce exactly; only version labels change
+  (`chrome` 155 -> 158; `renderer`/`source_chrome` of eight entries, which were
+  155 "for Testing" or 156). Nothing else differs, `proof` fields included
+  (the recorded `chrome_metrics` are equal). One tooling bug surfaced: the two
+  math regenerators stored the raw sha256 of `acceptance-chrome.mjs` as
+  `chrome_metric_observer_sha256`, while the `mathml` gate hashes the observer
+  with its optional CSS-metrics branch stripped, so a regeneration made the
+  gate fail ("stale Chrome math metric observer"). Both now call the shared
+  `math_observer_sha256` (kin/scripts/acceptance), which the gate uses too;
+  the regenerated value equals the committed one.
+- `svginput/{inline-layout,consumer-layout,nested-images,gradients,compositing,
+  text}-reference.json`: identical apart from the `chrome` label.
+- `svginput/patterns-markers-reference.json`: identical apart from the label
+  and two informational `proof.screen` MAEs (the Chrome-vs-oracle comparison
+  of the normalized sheet, entries 2 and 3) moving by 1e-8 and 1.4e-7 on
+  values near 0.006 and 0.0016: float-level rasterization noise of the Chrome
+  158 build/Poppler pairing, far below any threshold, and not used by a gate.
+- `test/vectorpath/chrome-reference.json`: identical apart from the `chrome` label (pages, words, 4x4 ink grid and the 288-dpi region all equal; `bb vectorpath --regenerate` scores 0.00067 MAE page, 0.00037 region, text exact).
+- Sources (`manual/*.html`, the normalized math sheets) regenerated
+  byte-identically.
+
+No allowance was changed, loosened or tightened. No nome bug found.

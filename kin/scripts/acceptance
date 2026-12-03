@@ -41,6 +41,14 @@ def run(args, timeout=180, **kwargs):
         raise RuntimeError(str(error)+'\n'+error.stderr.decode(errors='replace')[-2000:]) from error
 
 
+def math_observer_sha256(repo):
+    """sha256 of the math/CDP core of kin/scripts/acceptance-chrome.mjs: the optional CSS-metrics argument and branch (D1167/D1169/D1171) are stripped, so every original math/CDP byte stays pinned. The mathml gate and the math regenerators share it."""
+    observer=(repo/'kin/scripts/acceptance-chrome.mjs').read_text()
+    observer=observer.replace(', cssMetricsOutput] =', '] =', 1)
+    if '  if (cssMetricsOutput) {' in observer:
+        begin=observer.index('  if (cssMetricsOutput) {');end=observer.index("  const pdf=await",begin)
+        observer=observer[:begin]+observer[end:]
+    return hashlib.sha256(observer.encode()).hexdigest()
 def disk_check():
     free = shutil.disk_usage(REPO).free
     if free < 10 * 1024**3:

@@ -1,0 +1,28 @@
+== test/acceptance/manual-reference.json IDENTICAL (labels only)
+   label /chrome Google Chrome 155.0.8059.85 -> Google Chrome 158.0.8127.107
+   label /documents/borderimage-gradients/source_chrome Google Chrome 156.0.8078.48 -> Google Chrome 158.0.8127.107
+   label /documents/dispatch-color-palette/renderer Google Chrome 156.0.8078.48 -> Google Chrome 158.0.8127.107
+   label /documents/leaders-dispatch/renderer Google Chrome 156.0.8078.48 -> Google Chrome 158.0.8127.107
+   label /documents/report-math-formulas/renderer Google Chrome for Testing 155.0.8059.85 -> Google Chrome 158.0.8127.107
+   label /documents/report-math-inline/renderer Google Chrome for Testing 155.0.8059.85 -> Google Chrome 158.0.8127.107
+   label /documents/report-math-matrices/renderer Google Chrome for Testing 155.0.8059.85 -> Google Chrome 158.0.8127.107
+   label /documents/svg-masks/renderer Google Chrome 156.0.8078.48 -> Google Chrome 158.0.8127.107
+   label /documents/svg-patterns-diagram/renderer Google Chrome for Testing 155.0.8059.85 -> Google Chrome 158.0.8127.107
+== test/vectorpath/chrome-reference.json IDENTICAL (labels only)
+   label /chrome Google Chrome 155.0.8059.85 -> Google Chrome 158.0.8127.107
+== test/acceptance/svginput/compositing-reference.json IDENTICAL (labels only)
+   label /chrome Google Chrome 155.0.8059.85 -> Google Chrome 158.0.8127.107
+== test/acceptance/svginput/consumer-layout-reference.json IDENTICAL (labels only)
+   label /chrome Google Chrome 155.0.8059.85 -> Google Chrome 158.0.8127.107
+== test/acceptance/svginput/gradients-reference.json IDENTICAL (labels only)
+   label /chrome Google Chrome 155.0.8059.85 -> Google Chrome 158.0.8127.107
+== test/acceptance/svginput/inline-layout-reference.json IDENTICAL (labels only)
+   label /chrome Google Chrome 155.0.8059.85 -> Google Chrome 158.0.8127.107
+== test/acceptance/svginput/nested-images-reference.json IDENTICAL (labels only)
+   label /chrome Google Chrome 155.0.8059.85 -> Google Chrome 158.0.8127.107
+== test/acceptance/svginput/patterns-markers-reference.json 2 changed leaves
+   label /chrome Google Chrome for Testing 155.0.8059.85 -> Google Chrome 158.0.8127.107
+    /proof/screen[2]/mae 0.0061866451827644635 -> 0.0061866563074031355
+    /proof/screen[3]/mae 0.0016358391804434191 -> 0.0016357001224600225
+== test/acceptance/svginput/text-reference.json IDENTICAL (labels only)
+   label /chrome Google Chrome 155.0.8059.85 -> Google Chrome 158.0.8127.107
