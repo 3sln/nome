@@ -20283,6 +20283,16 @@ func main() {
         {"forced rtl Devanagari reph keeps Indic shaping", "NotoSansDevanagari-Regular.ttf", "<bdo dir=rtl>र्का</bdo>", "25@0 66@762 52@1021 81@1407"},
         {"forced rtl Devanagari half form keeps Indic shaping", "NotoSansDevanagari-Regular.ttf", "<bdo dir=rtl>क्ति</bdo>", "607@0 40@259 25@829 81@1370"},
         {"forced rtl Javanese keeps USE", "NotoSansJavaneseSubset.ttf", "<bdo dir=rtl>ꦏꦾ ꦏꦺ</bdo>", "90@0 22@677 1@1898 22@2158 98@3379"},
+        // D1455: Syriac through the Arabic shaper -- an alaph after waw is
+        // `fin2`, after dalath `fin3`, after beth `fina` (and `calt`'s wide
+        // form) -- and plain context positioning by glyph and by class
+        // (`hb-shape`; Liberation's 2048 units at 1000px).
+        {"Syriac alaph after waw is fin2", "NotoSansSyriacSubset.ttf", "\u0718\u0710", "11@0 77@842"},
+        {"Syriac alaph after dalath is fin3", "NotoSansSyriacSubset.ttf", "\u0715\u0710", "8@0 59@930"},
+        {"Syriac alaph after beth is final", "NotoSansSyriacSubset.ttf", "\u0712\u0710", "550@0 32@911"},
+        {"GPOS 7.1 glyph context", "ContextPosLatin.ttf", "uvw", "48@0 49@610 50@1240"},
+        {"GPOS 7.2 class context", "ContextPosLatin.ttf", "aba", "28@0 29@517 28@1147"},
+        {"GPOS 7.1 context across a space", "ContextPosLatin.ttf", "l lu", "39@0 1@277 39@555 48@906"},
       } {
         check("B9 complex scripts: "+r.name, b9Glyphs(r.font, r.body), r.want)
       }

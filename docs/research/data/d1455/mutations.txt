@@ -1,0 +1,7 @@
+D1455 mutants, each one edit to kin/shape.kin, `bb shape` on the whole gate, restored in finally (.mutation-lock):
+M1 sh-sub-primary drops GPOS 7.1/7.2 again (digests)      RED  shape 1183293 of 1183312
+M2 sh-cut-sub answers 0 for GPOS 7.1/7.2 (cut verdict)    RED  shape 1183324 of 1183326
+M3 sh-joining-shaper sends syrc to the default shaper     RED  shape 1183252 of 1183278
+M4 state 1 ALAPH back to (none, isol, 1)                  RED  shape 1183318 of 1183321
+A7 the seven joining features share stage 3               RED  shape 1183320 of 1183322 (JoinStageSyriac rows)
+Engine "B9 complex scripts" with main's kin/shape.kin: 45 of 51, the six D1455 rows RED; with D1455: 51 of 51.

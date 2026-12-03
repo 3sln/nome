@@ -2096,3 +2096,84 @@ Hebr dflt - 05D0 002F 003E 0028 05D1
 Latn:rtl dflt - 003C 2264 0061
 # and left to right none of it: `rtlm` is a right-to-left feature
 Latn dflt - 003C 2264 2211 002F
+# ---- D1455: plain context positioning by glyph and by class (GPOS 7.1, 7.2) --
+# ContextPosLatin.ttf (kin/scripts/contextposfont.py) reaches four single
+# adjustments only through two context lookups: 7.1 under `kern` with
+# IgnoreMarks (`u v w`, then `u v`, and `l space l`), 7.2 under `dist` with
+# classes (`a e o`, `b c d`, space, `y`). The longer glyph rule wins and the
+# shorter is the fallback; a mark is skipped inside the match; two records
+# apply in their own order; a class-0 glyph is an input; a class set whose
+# first class is not in the coverage is never reached.
+@font ContextPosLatin.ttf
+Latn dflt - 0075 0076 0077
+Latn dflt - 0075 0076
+Latn dflt - 0075 0076 0078
+Latn dflt - 0075 0077
+Latn dflt - 0075 0301 0076 0077
+Latn dflt - 0075 0076 0301 0077
+Latn dflt - 0075 0076 0077 0075 0076
+Latn dflt - 006C 0020 006C
+Latn dflt - 006C 0020 0020 006C
+Latn dflt - 006C 0020 006C 0020 006C
+Latn dflt - 006C 0075 006C
+Latn dflt - 0061 0062 0061
+Latn dflt - 0065 0062 006F
+Latn dflt - 0061 0020 0079
+Latn dflt - 006F 0020 0079 0065
+Latn dflt - 0061 007A 0061
+Latn dflt - 0061 0078 0061
+Latn dflt - 006F 006C 0065
+Latn dflt - 0062 0062 0062
+Latn dflt - 0062 0061 0062 0061
+Latn dflt - 0061 0062 0301 0061
+Latn dflt - 0061 0062 006F 0062 0061
+Latn dflt - 0074 0068 0065 0020 0079 0065 0061 0072 0020 006C 0020 006C 0075 0076 0077
+Latn:rtl dflt - 0075 0076 0077
+Latn:rtl dflt - 0061 0062 0061
+# ---- D1455: Syriac through the Arabic shaper -----------------------------
+# NotoSansSyriacSubset.ttf names `syrc`, so HarfBuzz's Arabic shaper takes
+# the text: the joining state machine's ALAPH and DALATH RISH columns pick
+# `fin2` (an alaph after a letter that does not join it), `fin3` (after
+# dalath or rish) and `med2`, which no Arabic font has.
+@font NotoSansSyriacSubset.ttf
+Syrc dflt - 0710
+Syrc dflt - 0712 0710
+Syrc dflt - 0715 0710
+Syrc dflt - 072A 0710
+Syrc dflt - 0718 0710
+Syrc dflt - 0710 0710
+Syrc dflt - 0712 0715 0710
+Syrc dflt - 0712 072A 0710
+Syrc dflt - 0712 0710 0712
+Syrc dflt - 0710 0712 0710
+Syrc dflt - 0712 0712 0712
+Syrc dflt - 0721 0720 071F 0710
+Syrc dflt - 0710 0720 0717 0710
+Syrc dflt - 072B 0720 0721 0710
+Syrc dflt - 0712 0710 0020 0712 0715 0710
+Syrc dflt - 0715 072A 0710
+Syrc dflt - 0710 0715 0710 072A
+Syrc dflt - 0712 0640 0710
+Syrc dflt - 0712 200C 0710
+# (A zero-width joiner between them is parked: HarfBuzz's `calt` context
+# walks past it and nome's GSUB context matcher does not. ROADMAP, D1455.)
+# marks: vowels above and below, seyame, and a mark between two letters
+Syrc dflt - 0712 0730 0710
+Syrc dflt - 0721 0308 0720 0733 071F 0710
+Syrc dflt - 0712 0735 0741 0710
+Syrc dflt - 0712 0711 0710
+# the Malayalam extension letters
+Syrc dflt - 0860 0861 0710
+# (The abbreviation mark U+070F, which `stch` multiplies and HarfBuzz's
+# `apply_stch` then tiles over the word, is parked: ROADMAP P3.9d, D1455.)
+# a word
+Syrc dflt - 0720 072B 0722 0710 0020 0723 0718 072A 071D 071D 0710
+# JoinStageSyriac.ttf (kin/scripts/joinstage.py) appends to `fina` a chained
+# context that would make a final alaph `fin3` after an INITIAL beth: since
+# `fina`'s stage runs before `init`'s, the beth is not initial yet and the
+# alaph stays final. One stage for all seven features would see it (A7).
+@font JoinStageSyriac.ttf
+Syrc dflt - 0712 0710
+Syrc dflt - 0712 0712 0710
+Syrc dflt - 0715 0710
+Syrc dflt - 0718 0712 0710

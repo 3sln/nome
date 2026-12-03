@@ -498,10 +498,10 @@ public static class Shape {
             return 7;
         }
         if (i == 31) {
-            return 0;
+            return 2;
         }
         if (i == 32) {
-            return 1;
+            return 5;
         }
         if (i == 33) {
             return 7;
@@ -1172,6 +1172,32 @@ public static class Shape {
     public static int ShTagArab() {
         return 1634885986;
     }
+    public static int ShTagSyrc() {
+        return 1937338979;
+    }
+    public static int ShJoiningShaper(byte[] b, int tbl, int script) {
+        // 1 when the Arabic shaper takes this run (`hb-ot-shaper.hh`'s
+        // `hb_ot_shaper_categorize`): Arabic always, and Syriac (D1455)
+        // unless the script HarfBuzz settles on in GSUB is `DFLT` -- a face
+        // naming `syrc` gets the joining forms, one designed only for `DFLT`
+        // gets the default shaper. A face with no GSUB settles on none.
+        if (script == ShTagArab()) {
+            return 1;
+        }
+        if (script != ShTagSyrc()) {
+            return 0;
+        }
+        if (tbl < 0) {
+            return 1;
+        }
+        if (ShScriptTableWithFallback(b, tbl, script, 0) >= 0) {
+            return 1;
+        }
+        if (ShScriptRecord(b, tbl, ShTagDfltScript()) >= 0) {
+            return 0;
+        }
+        return 1;
+    }
     internal static int ShAddCommon(byte[] b, int tbl, int ls, int tag, int stage, nome.Port.Cells want, nome.Port.Cells @out, nome.Port.Cells where) {
         // A feature the CALLER asked for, at the last stage. The joining
         // features are the shaper's own and go in whatever the caller
@@ -1200,7 +1226,7 @@ public static class Shape {
         }
         return 0;
     }
-    internal static int ShPlanArabicW(byte[] b, int tbl, int lang, nome.Port.Cells want, nome.Port.Cells @out, nome.Port.Cells where) {
+    internal static int ShPlanArabicW(byte[] b, int tbl, int script, int lang, nome.Port.Cells want, nome.Port.Cells @out, nome.Port.Cells where) {
         // The GSUB plan for a joining script, which is not the default
         // shaper's plan with extra features in it -- it is the same
         // features in a different SHAPE.
@@ -1220,7 +1246,7 @@ public static class Shape {
         if (tbl < 0) {
             return 0;
         }
-        int st = ShScriptTable(b, tbl, ShTagArab());
+        int st = ShScriptTable(b, tbl, script);
         if (st < 0) {
             return 0;
         }
@@ -1275,10 +1301,10 @@ public static class Shape {
         ShSortPlan(@out);
         return 0;
     }
-    public static int ShPlanArabic(byte[] b, int tbl, int lang, nome.Port.Cells want, nome.Port.Cells @out) {
+    public static int ShPlanArabic(byte[] b, int tbl, int script, int lang, nome.Port.Cells want, nome.Port.Cells @out) {
         nome.Port.Cells where = nome.Port.NewCells();
         ShWhereStart(where);
-        return ShPlanArabicW(b, tbl, lang, want, @out, where);
+        return ShPlanArabicW(b, tbl, script, lang, want, @out, where);
     }
     public static int ShBufferLen(nome.Port.Cells buf) {
         return nome.Port.CellsLen(buf) / 12;
@@ -3424,6 +3450,9 @@ public static class Shape {
             }
         }
         if (ty == 7) {
+            if ((Fontbytes.FbU16(b, st) == 1) || (Fontbytes.FbU16(b, st) == 2)) {
+                return st + Fontbytes.FbU16(b, st + 2);
+            }
             if (Fontbytes.FbU16(b, st) == 3) {
                 if (Fontbytes.FbU16(b, st + 2) == 0) {
                     return -2;
@@ -7171,7 +7200,7 @@ public static class Shape {
             nome.Port.CellsPush(buf, 0);
             i += 1;
         }
-        if (script == ShTagArab()) {
+        if (ShJoiningShaper(b, gsub, script) == 1) {
             ShArabicJoining(cps, work);
             int jn = ShBufferLen(buf);
             int ji = 0;
@@ -7201,8 +7230,8 @@ public static class Shape {
                 mi += 1;
             }
         }
-        if (script == ShTagArab()) {
-            ShPlanArabic(b, gsub, lang, want, plan);
+        if (ShJoiningShaper(b, gsub, script) == 1) {
+            ShPlanArabic(b, gsub, script, lang, want, plan);
         } else {
             ShPlanMirror(b, gsub, script, lang, want, plan, mir);
         }
@@ -7884,6 +7913,9 @@ public static class Shape {
             }
         }
         if (ty == 7) {
+            if ((fmt == 1) || (fmt == 2)) {
+                return 1;
+            }
             if (fmt == 3) {
                 return ShCutContext3(b, st, g, todo);
             }
@@ -8038,7 +8070,7 @@ public static class Shape {
         if (g <= 0) {
             return 0;
         }
-        if ((script == ShTagArab()) || (ShIndicModernTag(script) >= 0)) {
+        if ((script == ShTagArab()) || ((script == ShTagSyrc()) || (ShIndicModernTag(script) >= 0))) {
             return 0;
         }
         if ((script == 1802005874) || ((script == 1952997737) || (script == 1818324768))) {

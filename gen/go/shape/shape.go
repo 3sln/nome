@@ -550,10 +550,10 @@ func shJoinEntry(state int32, col int32, field int32) int32 {
 		return 7
 	}
 	if i == 31 {
-		return 0
+		return 2
 	}
 	if i == 32 {
-		return 1
+		return 5
 	}
 	if i == 33 {
 		return 7
@@ -1252,6 +1252,34 @@ func ShTagArab() int32 {
 	return 1634885986
 }
 
+func ShTagSyrc() int32 {
+	return 1937338979
+}
+
+func ShJoiningShaper(b []byte, tbl int32, script int32) int32 {
+	// 1 when the Arabic shaper takes this run (`hb-ot-shaper.hh`'s
+	// `hb_ot_shaper_categorize`): Arabic always, and Syriac (D1455)
+	// unless the script HarfBuzz settles on in GSUB is `DFLT` -- a face
+	// naming `syrc` gets the joining forms, one designed only for `DFLT`
+	// gets the default shaper. A face with no GSUB settles on none.
+	if script == ShTagArab() {
+		return 1
+	}
+	if script != ShTagSyrc() {
+		return 0
+	}
+	if tbl < 0 {
+		return 1
+	}
+	if shScriptTableWithFallback(b, tbl, script, 0) >= 0 {
+		return 1
+	}
+	if shScriptRecord(b, tbl, ShTagDfltScript()) >= 0 {
+		return 0
+	}
+	return 1
+}
+
 func shAddCommon(b []byte, tbl int32, ls int32, tag int32, stage int32, want *port.Cells, out *port.Cells, where *port.Cells) int32 {
 	// A feature the CALLER asked for, at the last stage. The joining
 	// features are the shaper's own and go in whatever the caller
@@ -1283,7 +1311,7 @@ func shAddForced(b []byte, tbl int32, ls int32, tag int32, stage int32, mask int
 	return 0
 }
 
-func shPlanArabicW(b []byte, tbl int32, lang int32, want *port.Cells, out *port.Cells, where *port.Cells) int32 {
+func shPlanArabicW(b []byte, tbl int32, script int32, lang int32, want *port.Cells, out *port.Cells, where *port.Cells) int32 {
 	wantV := want.V
 	// The GSUB plan for a joining script, which is not the default
 	// shaper's plan with extra features in it -- it is the same
@@ -1304,7 +1332,7 @@ func shPlanArabicW(b []byte, tbl int32, lang int32, want *port.Cells, out *port.
 	if tbl < 0 {
 		return 0
 	}
-	var st int32 = shScriptTable(b, tbl, ShTagArab())
+	var st int32 = shScriptTable(b, tbl, script)
 	if st < 0 {
 		return 0
 	}
@@ -1360,10 +1388,10 @@ func shPlanArabicW(b []byte, tbl int32, lang int32, want *port.Cells, out *port.
 	return 0
 }
 
-func ShPlanArabic(b []byte, tbl int32, lang int32, want *port.Cells, out *port.Cells) int32 {
+func ShPlanArabic(b []byte, tbl int32, script int32, lang int32, want *port.Cells, out *port.Cells) int32 {
 	var where *port.Cells = port.NewCells()
 	shWhereStart(where)
-	return shPlanArabicW(b, tbl, lang, want, out, where)
+	return shPlanArabicW(b, tbl, script, lang, want, out, where)
 }
 
 func ShBufferLen(buf *port.Cells) int32 {
@@ -3642,6 +3670,9 @@ func shSubPrimary(b []byte, lk int32, j int32) int32 {
 		}
 	}
 	if ty == 7 {
+		if (fontbytes.FbU16(b, st) == 1) || (fontbytes.FbU16(b, st) == 2) {
+			return st + fontbytes.FbU16(b, st+2)
+		}
 		if fontbytes.FbU16(b, st) == 3 {
 			if fontbytes.FbU16(b, st+2) == 0 {
 				return -2
@@ -7537,7 +7568,7 @@ func shGenericGsub(b []byte, gsub int32, cps *port.Cells, norm *port.Cells, scri
 		port.CellsPush(buf, 0)
 		i += 1
 	}
-	if script == ShTagArab() {
+	if ShJoiningShaper(b, gsub, script) == 1 {
 		ShArabicJoining(cps, work)
 		var jn int32 = ShBufferLen(buf)
 		var ji int32 = 0
@@ -7567,8 +7598,8 @@ func shGenericGsub(b []byte, gsub int32, cps *port.Cells, norm *port.Cells, scri
 			mi += 1
 		}
 	}
-	if script == ShTagArab() {
-		ShPlanArabic(b, gsub, lang, want, plan)
+	if ShJoiningShaper(b, gsub, script) == 1 {
+		ShPlanArabic(b, gsub, script, lang, want, plan)
 	} else {
 		shPlanMirror(b, gsub, script, lang, want, plan, mir)
 	}
@@ -8276,6 +8307,9 @@ func shCutSub(b []byte, ty int32, st int32, g int32, pos int32, todo *port.Cells
 		}
 	}
 	if ty == 7 {
+		if (fmt == 1) || (fmt == 2) {
+			return 1
+		}
 		if fmt == 3 {
 			return shCutContext3(b, st, g, todo)
 		}
@@ -8434,7 +8468,7 @@ func ShCutFree(b []byte, script int32, lang int32, want *port.Cells, g int32) in
 	if g <= 0 {
 		return 0
 	}
-	if (script == ShTagArab()) || (ShIndicModernTag(script) >= 0) {
+	if (script == ShTagArab()) || ((script == ShTagSyrc()) || (ShIndicModernTag(script) >= 0)) {
 		return 0
 	}
 	if (script == 1802005874) || ((script == 1952997737) || (script == 1818324768)) {

@@ -565,7 +565,7 @@ func main() {
 		"GSUB8.1": true,
 		"GPOS1.1": true, "GPOS1.2": true, "GPOS2.1": true, "GPOS2.2": true,
 		"GPOS3.1": true, "GPOS4.1": true, "GPOS5.1": true, "GPOS6.1": true,
-		"GPOS7.3": true, "GPOS8.1": true, "GPOS8.2": true, "GPOS8.3": true,
+		"GPOS7.1": true, "GPOS7.2": true, "GPOS7.3": true, "GPOS8.1": true, "GPOS8.2": true, "GPOS8.3": true,
 	}
 	kinds := map[string]bool{}
 	for name := range fonts {
@@ -649,7 +649,7 @@ func main() {
 		for i, row := range batch {
 			wanted(row.features, want)
 			rtl := int32(0)
-			if row.script == "Hebr" || row.script == "Arab" || row.dir == "rtl" {
+			if shape.ShScriptDirection(otScript(row.script)) == 1 || row.dir == "rtl" {
 				rtl = 1
 			}
 			// L4 IS THE SHAPER'S, AS IT IS HARFBUZZ'S (B16): a right-to-left
@@ -737,6 +737,18 @@ func main() {
 			// what the flag MEANS, and it is checked rather than assumed.
 			for k := int32(1); k < int32(len(src)); k++ {
 				if shape.ShCutSafe(buf, k) != 1 {
+					held++
+					continue
+				}
+				// D1455: A SYRIAC ALAPH TAKES ITS FORM FROM A LETTER THAT DOES
+				// NOT JOIN IT -- `fin2` after waw, `fin3` after dalath -- and
+				// HarfBuzz still calls the cut in front of it safe, because
+				// it reshapes a piece WITH its pre-context
+				// (`hb_buffer_set_pre_context`), which these halves do not
+				// have. A slice keeps the whole's glyphs, so nome agrees with
+				// HarfBuzz on the flag and on the slice; only the context-free
+				// reshape differs.
+				if row.script == "Syrc" && src[k] == 0x710 {
 					held++
 					continue
 				}
@@ -834,6 +846,8 @@ func main() {
 			{"LiberationSansBold.ttf", "grek", 0x20, 1},
 			{"LiberationSansBold.ttf", "arab", 0x20, 0}, // a joining script is never cut
 			{"SubsetLatin.ttf", "latn", 0x20, 1},
+			{"ContextPosLatin.ttf", "latn", 0x20, 0}, // a glyph of a GPOS 7.1 rule, `l space l`
+			{"ContextPosLatin.ttf", "latn", 0x71, 0}, // `q`: a GPOS 7.2 class rule may name any glyph
 			{"VerticalLatin.ttf", "latn", 0x20, 1},
 			{"LookupsLatin.ttf", "latn", 0x20, 1},
 			{"LookupsLatin.ttf", "latn", 0x61, 0},         // a chained rule's glyph (GSUB 3)
@@ -893,7 +907,7 @@ func main() {
 			blob := load(row.font)
 			wanted(row.features, want)
 			rtl := int32(0)
-			if row.script == "Hebr" || row.script == "Arab" || row.dir == "rtl" {
+			if shape.ShScriptDirection(otScript(row.script)) == 1 || row.dir == "rtl" {
 				rtl = 1
 			}
 			for _, cut := range []int32{0x20, 0x2E9, 0x41, 0x69} {

@@ -22,6 +22,9 @@ corpus to bundle its fonts, and the corpus switches between them with an
 | `LookupsLatin.ttf` | the lookup **types** no Latin font uses |
 | `NotoSansArabicSubset.ttf` | a **joining** script, which no Latin font can be |
 | `JoinOrderArabic.ttf` | the same font with its lookups **out of feature order** |
+| `ContextPosLatin.ttf` | plain contextual **positioning by glyph and by class** (GPOS 7.1, 7.2) |
+| `NotoSansSyriacSubset.ttf` | **Syriac** joining: ALAPH and DALATH RISH, `fin2`, `fin3`, `med2` |
+| `JoinStageSyriac.ttf` | a joining lookup that would read **another joining feature's output** |
 
 The oracle is `hb-shape` 14.3.1.
 
@@ -98,9 +101,13 @@ implements. The second matters more than it sounds: a chaining lookup runs
 other lookups the plan never names, and an unimplemented format would be a
 silent wrong answer rather than a failure.
 
-The class-based context formats (GSUB 5.1, 5.2, 6.2 and GPOS 7.1, 7.2, 8.2)
-are not implemented, and no corpus font has one. The assertion is what will
-say so when one arrives.
+The glyph- and class-based context formats (GSUB 5.1, 5.2, 6.2 and GPOS 7.1,
+7.2, 8.2) are implemented by one matcher (D1326, D1358). The Indic Noto faces
+reach the GSUB and chained ones; `ContextPosLatin.ttf`, built by
+`kin/scripts/contextposfont.py`, is the only font with GPOS 7.1 and 7.2
+(D1455) -- and its first run found both missing from the lookup digests
+(D1086), so through a digest neither ever ran, and the word cache's cut
+verdict calling them free.
 
 ## A font built for the lookup types nobody's Latin font uses
 
@@ -194,7 +201,7 @@ sharper statement of the limits than prose.
 | M20 | an extension subtable is taken at face value | the font has no type 7 lookup |
 | M29 | the mark attachment class filter is ignored | the lookups' own coverages already exclude the other class |
 | M37 | a class pair table is indexed by the wrong stride | the font kerns by glyph pairs, never by classes |
-| A7 | the seven joining features share one stage | no corpus font makes one joining feature's output the input of another's — that is what Syriac's `fin2` and `fin3` are for |
+| ~~A7~~ | the seven joining features share one stage | CLOSED by D1455: `JoinStageSyriac.ttf` appends to `fina` a context reading `init`'s output, and its rows redden. Noto Syriac alone does not: its joining lookups are single substitutions under disjoint masks, which commute whatever the stages |
 | ~~M45~~ | `sh-ccc`'s Telugu, Thai and Tibetan rows are deleted | CLOSED by D1356: the Telugu, Thai and Tibetan mark rows below redden it |
 
 **M45 was found by deleting rather than by mutating a rule.** The Arabic rows

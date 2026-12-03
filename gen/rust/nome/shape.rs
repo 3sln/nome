@@ -506,10 +506,10 @@ pub(crate) fn sh_join_entry(state: i32, col: i32, field: i32) -> i32 {
         return 7;
     }
     if i == 31 {
-        return 0;
+        return 2;
     }
     if i == 32 {
-        return 1;
+        return 5;
     }
     if i == 33 {
         return 7;
@@ -1180,6 +1180,32 @@ pub(crate) fn sh_plan_mirror(b: &[u8], tbl: i32, script: i32, lang: i32, want: &
 pub fn sh_tag_arab() -> i32 {
     return 1634885986;
 }
+pub fn sh_tag_syrc() -> i32 {
+    return 1937338979;
+}
+pub fn sh_joining_shaper(b: &[u8], tbl: i32, script: i32) -> i32 {
+    // 1 when the Arabic shaper takes this run (`hb-ot-shaper.hh`'s
+    // `hb_ot_shaper_categorize`): Arabic always, and Syriac (D1455)
+    // unless the script HarfBuzz settles on in GSUB is `DFLT` -- a face
+    // naming `syrc` gets the joining forms, one designed only for `DFLT`
+    // gets the default shaper. A face with no GSUB settles on none.
+    if script == sh_tag_arab() {
+        return 1;
+    }
+    if script != sh_tag_syrc() {
+        return 0;
+    }
+    if tbl < 0 {
+        return 1;
+    }
+    if sh_script_table_with_fallback(b, tbl, script, 0) >= 0 {
+        return 1;
+    }
+    if sh_script_record(b, tbl, sh_tag_dflt_script()) >= 0 {
+        return 0;
+    }
+    return 1;
+}
 pub(crate) fn sh_add_common(b: &[u8], tbl: i32, ls: i32, tag: i32, stage: i32, want: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut r#where: &mut crate::port::Cells) -> i32 {
     // A feature the CALLER asked for, at the last stage. The joining
     // features are the shaper's own and go in whatever the caller
@@ -1208,7 +1234,7 @@ pub(crate) fn sh_add_forced(b: &[u8], tbl: i32, ls: i32, tag: i32, stage: i32, m
     }
     return 0;
 }
-pub(crate) fn sh_plan_arabic_w(b: &[u8], tbl: i32, lang: i32, want: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut r#where: &mut crate::port::Cells) -> i32 {
+pub(crate) fn sh_plan_arabic_w(b: &[u8], tbl: i32, script: i32, lang: i32, want: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut r#where: &mut crate::port::Cells) -> i32 {
     // The GSUB plan for a joining script, which is not the default
     // shaper's plan with extra features in it -- it is the same
     // features in a different SHAPE.
@@ -1228,7 +1254,7 @@ pub(crate) fn sh_plan_arabic_w(b: &[u8], tbl: i32, lang: i32, want: &mut crate::
     if tbl < 0 {
         return 0;
     }
-    let st: i32 = sh_script_table(b, tbl, sh_tag_arab());
+    let st: i32 = sh_script_table(b, tbl, script);
     if st < 0 {
         return 0;
     }
@@ -1283,10 +1309,10 @@ pub(crate) fn sh_plan_arabic_w(b: &[u8], tbl: i32, lang: i32, want: &mut crate::
     sh_sort_plan(out);
     return 0;
 }
-pub fn sh_plan_arabic(b: &[u8], tbl: i32, lang: i32, want: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+pub fn sh_plan_arabic(b: &[u8], tbl: i32, script: i32, lang: i32, want: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     let r#where: &mut crate::port::Cells = &mut crate::port::Cells::new();
     sh_where_start(r#where);
-    return sh_plan_arabic_w(b, tbl, lang, want, out, r#where);
+    return sh_plan_arabic_w(b, tbl, script, lang, want, out, r#where);
 }
 pub fn sh_buffer_len(buf: &mut crate::port::Cells) -> i32 {
     return crate::port::cells_len(buf) / 12;
@@ -3432,6 +3458,9 @@ pub(crate) fn sh_sub_primary(b: &[u8], lk: i32, j: i32) -> i32 {
         }
     }
     if ty == 7 {
+        if (fb_u16(b, st) == 1) || (fb_u16(b, st) == 2) {
+            return st + fb_u16(b, st + 2);
+        }
         if fb_u16(b, st) == 3 {
             if fb_u16(b, st + 2) == 0 {
                 return -2;
@@ -7179,7 +7208,7 @@ pub(crate) fn sh_generic_gsub(b: &[u8], gsub: i32, cps: &mut crate::port::Cells,
         crate::port::cells_push(buf, 0);
         i += 1;
     }
-    if script == sh_tag_arab() {
+    if sh_joining_shaper(b, gsub, script) == 1 {
         sh_arabic_joining(cps, work);
         let jn: i32 = sh_buffer_len(buf);
         let mut ji: i32 = 0;
@@ -7209,8 +7238,8 @@ pub(crate) fn sh_generic_gsub(b: &[u8], gsub: i32, cps: &mut crate::port::Cells,
             mi += 1;
         }
     }
-    if script == sh_tag_arab() {
-        sh_plan_arabic(b, gsub, lang, want, plan);
+    if sh_joining_shaper(b, gsub, script) == 1 {
+        sh_plan_arabic(b, gsub, script, lang, want, plan);
     } else {
         sh_plan_mirror(b, gsub, script, lang, want, plan, mir);
     }
@@ -7892,6 +7921,9 @@ pub(crate) fn sh_cut_sub(b: &[u8], ty: i32, st: i32, g: i32, pos: i32, mut todo:
         }
     }
     if ty == 7 {
+        if (fmt == 1) || (fmt == 2) {
+            return 1;
+        }
         if fmt == 3 {
             return sh_cut_context3(b, st, g, todo);
         }
@@ -8046,7 +8078,7 @@ pub fn sh_cut_free(b: &[u8], script: i32, lang: i32, want: &mut crate::port::Cel
     if g <= 0 {
         return 0;
     }
-    if (script == sh_tag_arab()) || (sh_indic_modern_tag(script) >= 0) {
+    if (script == sh_tag_arab()) || ((script == sh_tag_syrc()) || (sh_indic_modern_tag(script) >= 0)) {
         return 0;
     }
     if (script == 1802005874) || ((script == 1952997737) || (script == 1818324768)) {

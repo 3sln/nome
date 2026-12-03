@@ -332,6 +332,42 @@ face's own shifted and descender-less glyphs, as pre-OpenType Thai fonts did.
 | `NotoSansMalayalamLegacy.ttf` | `NotoSansMalayalamSubset.ttf` | `661cda9ee5c2c496de8a26d3c71fff309fbe29b4cb61afe849f39fdd353f348d` |
 | `NotoSansThaiPUA.ttf` | `NotoSansThaiSubset.ttf` | `ffa92813a33023ae152a308c48aa6c031bd6dc4f13e2839ba69a5c26ff7a2424` |
 
+### Syriac and the context positioning formats (D1455)
+
+`NotoSansSyriacSubset.ttf` is the unmodified `NotoSansSyriac-Regular.ttf`
+from the same `noto-fonts` revision (`ffebf8c1…`, `hinted/ttf/`, SHA-256
+`7e05622602dd5333006807f61b30452a94cca0a0791047a120edff00cf189082`; SIL Open
+Font License 1.1, copyright Google Inc. in its own `name` table, the licence
+text in `NotoSansIndic-OFL.txt`), made with HarfBuzz 14.3.1's
+
+    hb-subset --layout-features='*' \
+      --unicodes="0020,00A0,0300-036F,0640,0700-074F,0860-086A,200B-200D,2060,25CC" \
+      --output-file=test/fonts/NotoSansSyriacSubset.ttf NotoSansSyriac-Regular.ttf
+
+It names `syrc`, so HarfBuzz's Arabic shaper takes its text, and it has the
+three features no Arabic face has -- `fin2` (an alaph after a letter that
+does not join it), `fin3` (after dalath or rish) and `med2`. It is a test
+fixture only; nothing in the default build or the packs bundles it.
+
+Two more are BUILT, with fontTools 4.55.3 as above, deterministically:
+
+    venv/bin/python -I kin/scripts/contextposfont.py
+    venv/bin/python -I kin/scripts/joinstage.py
+
+`ContextPosLatin.ttf` is Liberation Sans Bold's ASCII letters with nothing
+but GPOS 7.1 and 7.2 lookups (and four single adjustments only they reach),
+because no shipped face has plain contextual positioning by glyph or class.
+`JoinStageSyriac.ttf` keeps six characters of the Syriac subset and appends
+to `fina` a chained context reading `init`'s output, which HarfBuzz's pause
+between the two features keeps from matching (`bb shape` survivor A7). Both
+are under the SIL OFL 1.1 of their sources.
+
+| File | Source | SHA-256 |
+| --- | --- | --- |
+| `NotoSansSyriacSubset.ttf` | `NotoSansSyriac-Regular.ttf` | `0493918859f89cb234eb4248ea6a22f16727d56d0a71b7f728f01e0fa81bbd66` |
+| `ContextPosLatin.ttf` | `LiberationSansBold.ttf` | `61611db54a17a1ce97c1d55ace446007665ee9b391b3ee371eb4a35df716fffa` |
+| `JoinStageSyriac.ttf` | `NotoSansSyriacSubset.ttf` | `c1fb54fa03420ddd294f3caed4c57a6aa19f94841698088a1621fb68ea0671af` |
+
 ### NotoSansCJKjpVertical.otf (B9)
 
 A subset of the D1324 font pack's pinned Noto Sans CJK JP Regular

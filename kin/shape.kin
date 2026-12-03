@@ -376,7 +376,7 @@
     (if (== i 21) (return 7)) (if (== i 22) (return 0)) (if (== i 23) (return 2))
     (if (== i 24) (return 7)) (if (== i 25) (return 0)) (if (== i 26) (return 1))
     (if (== i 27) (return 7)) (if (== i 28) (return 0)) (if (== i 29) (return 2))
-    (if (== i 30) (return 7)) (if (== i 31) (return 0)) (if (== i 32) (return 1))
+    (if (== i 30) (return 7)) (if (== i 31) (return 2)) (if (== i 32) (return 5))
     (if (== i 33) (return 7)) (if (== i 34) (return 0)) (if (== i 35) (return 6))
     ;; state 2
     (if (== i 36) (return 7)) (if (== i 37) (return 7)) (if (== i 38) (return 0))
@@ -708,6 +708,23 @@
 
 (defn ^:pub ^I32 sh-tag-arab [] (return 1634885986))
 
+(defn ^:pub ^I32 sh-tag-syrc [] (return 1937338979))
+
+(declarefn sh-script-record)
+
+(defn ^:pub ^I32 sh-joining-shaper [^Blob b ^I32 tbl ^I32 script]
+  (comment "1 when the Arabic shaper takes this run (`hb-ot-shaper.hh`'s")
+  (comment "`hb_ot_shaper_categorize`): Arabic always, and Syriac (D1455)")
+  (comment "unless the script HarfBuzz settles on in GSUB is `DFLT` -- a face")
+  (comment "naming `syrc` gets the joining forms, one designed only for `DFLT`")
+  (comment "gets the default shaper. A face with no GSUB settles on none.")
+  (if (== script (sh-tag-arab)) (return 1))
+  (if (!= script (sh-tag-syrc)) (return 0))
+  (if (< tbl 0) (return 1))
+  (if (>= (sh-script-table-with-fallback b tbl script 0) 0) (return 1))
+  (if (>= (sh-script-record b tbl (sh-tag-dflt-script)) 0) (return 0))
+  (return 1))
+
 (defn ^I32 sh-add-common [^Blob b ^I32 tbl ^I32 ls ^I32 tag ^I32 stage
                           ^Cells want ^:mut ^Cells out ^:mut ^Cells where]
   (comment "A feature the CALLER asked for, at the last stage. The joining")
@@ -728,7 +745,7 @@
     (if (> value 0) (sh-add-staged b tbl ls tag stage (sh-feature-mask mask value) out where)))
   (return 0))
 
-(defn ^I32 sh-plan-arabic-w [^Blob b ^I32 tbl ^I32 lang ^Cells want
+(defn ^I32 sh-plan-arabic-w [^Blob b ^I32 tbl ^I32 script ^I32 lang ^Cells want
                                  ^:mut ^Cells out ^:mut ^Cells where]
   (comment "The GSUB plan for a joining script, which is not the default")
   (comment "shaper's plan with extra features in it -- it is the same")
@@ -748,7 +765,7 @@
   (cells-drop out 0)
   (if (< tbl 0)
     (return 0))
-  (let [^I32 st (sh-script-table b tbl (sh-tag-arab))]
+  (let [^I32 st (sh-script-table b tbl script)]
     (if (< st 0)
       (return 0))
     (let [^I32 ls (sh-langsys b st lang)]
@@ -814,10 +831,10 @@
 ;; belongs to and where in it, which features may touch it, and whether the
 ;; text may be split in front of it.
 
-(defn ^:pub ^I32 sh-plan-arabic [^Blob b ^I32 tbl ^I32 lang ^Cells want ^:mut ^Cells out]
+(defn ^:pub ^I32 sh-plan-arabic [^Blob b ^I32 tbl ^I32 script ^I32 lang ^Cells want ^:mut ^Cells out]
   (let [^Cells where (new-cells)]
     (sh-where-start where)
-    (return (sh-plan-arabic-w b tbl lang want out where))))
+    (return (sh-plan-arabic-w b tbl script lang want out where))))
 
 (defn ^:pub ^I32 sh-buffer-len [^Cells buf]
   (return (quot (cells-len buf) 12)))
@@ -2670,9 +2687,11 @@
 ;; every subtable looked the glyph up in its coverage table -- eleven
 ;; `sh-pos-at`s a glyph over a book. But each subtable `sh-pos-at` reads
 ;; answers 0 at once unless the glyph at `at` is in its PRIMARY coverage (a
-;; single, pair, cursive or chained-format-1 subtable's coverage, a mark
-;; attachment's first-mark coverage, a context's or chained context's FIRST
-;; input coverage), so a glyph in none of a lookup's primary coverages is a
+;; single, pair, cursive, or format-1 or -2 context or chained context
+;; subtable's coverage -- D1455: the plain context's formats 1 and 2 were
+;; left out, so no GPOS 7.1 or 7.2 lookup ever ran through a digest -- a mark
+;; attachment's first-mark coverage, a format-3 context's FIRST input
+;; coverage), so a glyph in none of a lookup's primary coverages is a
 ;; glyph the lookup leaves alone, and the cursor moves on by one either way.
 ;; The DIGEST is that union, a cell a glyph, built once a face and lookup a
 ;; projection into the caller's arena `pd`; a subtable whose primary coverage
@@ -2696,10 +2715,12 @@
       (if (<= ty 6)
         (return (+ st (fb-u16 b (+ st 2))))))
     (if (== ty 7)
-      (if (== (fb-u16 b st) 3)
-        (if (== (fb-u16 b (+ st 2)) 0)
-          (return -2)
-          (return (+ st (fb-u16 b (+ st 6)))))))
+      (do (if (or (== (fb-u16 b st) 1) (== (fb-u16 b st) 2))
+            (return (+ st (fb-u16 b (+ st 2)))))
+          (if (== (fb-u16 b st) 3)
+            (if (== (fb-u16 b (+ st 2)) 0)
+              (return -2)
+              (return (+ st (fb-u16 b (+ st 6))))))))
     (if (== ty 8)
       (do (if (or (== (fb-u16 b st) 1) (== (fb-u16 b st) 2))
             (return (+ st (fb-u16 b (+ st 2)))))
@@ -5461,7 +5482,7 @@
   ;; joining actions are computed over the CHARACTERS, before any
   ;; substitution, because that is what the state machine is about -- and the
   ;; buffer still matches them one for one at this point.
-  (if (== script (sh-tag-arab))
+  (if (== (sh-joining-shaper b gsub script) 1)
     (do (sh-arabic-joining cps work)
         (let [^I32 jn (sh-buffer-len buf)
               ^:mut ^I32 ji 0]
@@ -5484,8 +5505,8 @@
                   (let [^I32 mold (sh-mask-at buf mi)]
                     (sh-set-mask buf mi (+ mold (sh-mask-rtlm)))))))
             (set mi (+ mi 1))))))
-  (if (== script (sh-tag-arab))
-    (sh-plan-arabic b gsub lang want plan)
+  (if (== (sh-joining-shaper b gsub script) 1)
+    (sh-plan-arabic b gsub script lang want plan)
     (sh-plan-mirror b gsub script lang want plan mir))
   (sh-apply b gsub plan buf)
   (sh-reverse-subst b gsub plan buf)
@@ -5789,6 +5810,11 @@
 ;; What is left crossing a cut is the unsafe flag a pair `(x, g)` sets on `g`
 ;; and on what shares `g`'s cluster, which the caller carries across.
 ;;
+;; A PLAIN CONTEXT BY GLYPH OR CLASS (GSUB 5.1, 5.2, GPOS 7.1, 7.2) and a
+;; chained one by class (GSUB 6.2, GPOS 8.2) are not read rule by rule: each
+;; answers 1, the cost of a cache miss. D1455 found GPOS 7.1 and 7.2 answering
+;; 0, from before D1358 applied them, so a `l space l` rule was cut in two.
+;;
 ;; A SUBTABLE THE LOOKUPS ABOVE NEVER APPLY (a format they do not read) is
 ;; not read here either: it does nothing on either side of a cut. A table
 ;; this cannot read within the blob, or a lookup index past the list, is NOT
@@ -6082,8 +6108,9 @@
               (return 1))
             (return (sh-cut-cov-at b st (+ st 4) g)))))
     (if (== ty 7)
-      (if (== fmt 3)
-        (return (sh-cut-context3 b st g todo))))
+      (do (if (or (== fmt 1) (== fmt 2)) (return 1))
+          (if (== fmt 3)
+            (return (sh-cut-context3 b st g todo)))))
     (if (== ty 8)
       (do (if (== fmt 2) (return 1))
           (if (== fmt 1)
@@ -6200,7 +6227,7 @@
       (if (>= (sh-table b 1801810542) 0) (return 0))))
   (if (<= g 0)
     (return 0))
-  (if (or (== script (sh-tag-arab)) (>= (sh-indic-modern-tag script) 0))
+  (if (or (== script (sh-tag-arab)) (or (== script (sh-tag-syrc)) (>= (sh-indic-modern-tag script) 0)))
     (return 0))
   (if (or (== script 1802005874) (or (== script 1952997737) (== script 1818324768)))
     (return 0))                                        ; khmr thai lao
