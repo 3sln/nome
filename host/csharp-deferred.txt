@@ -153,3 +153,5 @@
 #
 # THERE IS NOTHING LEFT ON THIS LIST. C# has every name Go has, and every one of
 # them is compared against the Go arm over `test/engine/cascade.txt`.
+
+err  not deferred but different by design (D1484): Go keeps a refused setter on the chained config for New to return; this binding throws NomeException at the call.

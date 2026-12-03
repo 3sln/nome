@@ -541,6 +541,12 @@ fn describe() -> Ben {
     ])
 }
 
+/// An engine `Result` in the pod: the value, or the error carried to the
+/// reply (D1484) -- `ex-message` its sentence, `ex-data` its kind and name.
+fn ok<T>(r: Result<T, nome_api::Error>) -> T {
+    r.unwrap_or_else(|e| std::panic::panic_any(e))
+}
+
 fn invoke(var: &str, a: &[Json]) -> Json {
     let arg = |i: usize| -> &Json { a.get(i).unwrap_or(&Json::Null) };
     match var {
@@ -553,8 +559,8 @@ fn invoke(var: &str, a: &[Json]) -> Json {
         "config-setting" | "config-limit" => {
             CONFIGS.with(|c| {
                 if let Some(k) = c.borrow_mut().get_mut(arg(0).i32() as usize) {
-                    if var == "config-setting" { k.setting(&arg(1).text(), &arg(2).text()); }
-                    else { k.limit(&arg(1).text(), arg(2).i32()); }
+                    if var == "config-setting" { ok(k.setting(&arg(1).text(), &arg(2).text())); }
+                    else { ok(k.limit(&arg(1).text(), arg(2).i32())); }
                 }
             });
             Json::Null
@@ -588,7 +594,7 @@ fn invoke(var: &str, a: &[Json]) -> Json {
         "config-output-intent" => {
             CONFIGS.with(|c| {
                 if let Some(k) = c.borrow_mut().get_mut(arg(0).i32() as usize) {
-                    k.output_intent(arg(1).text().as_bytes());
+                    ok(k.output_intent(arg(1).text().as_bytes()));
                 }
             });
             Json::Null
@@ -598,8 +604,8 @@ fn invoke(var: &str, a: &[Json]) -> Json {
         "config-attach" => {
             CONFIGS.with(|c| {
                 if let Some(k) = c.borrow_mut().get_mut(arg(0).i32() as usize) {
-                    k.attach(&arg(1).text(), arg(2).text().as_bytes(), &arg(3).text(), &arg(4).text(),
-                             &arg(5).text(), &arg(6).text());
+                    ok(k.attach(&arg(1).text(), arg(2).text().as_bytes(), &arg(3).text(), &arg(4).text(),
+                             &arg(5).text(), &arg(6).text()));
                 }
             });
             Json::Null
@@ -615,9 +621,9 @@ fn invoke(var: &str, a: &[Json]) -> Json {
                     "config-segmentation" => k.segmentation(&arg(1).text(), &arg(2).text(), &unhex(&arg(3).text())),
                     _ => k.pack(&unhex(&arg(1).text())),
                 },
-                None => Err("nome: no such config".to_string()),
+                None => Err(nome_api::Error::config("nome: no such config")),
             });
-            if let Err(why) = outcome { panic!("{}", why); }
+            ok(outcome);
             Json::Null
         }
         // PACK REQUESTS (B15, D1462): config, mode ("never", "cache",
@@ -700,10 +706,10 @@ fn invoke(var: &str, a: &[Json]) -> Json {
             match (es.borrow().get(arg(0).i32() as usize),
                    ms.borrow().get(arg(2).i32() as usize)) {
                 (Some(e), Some(m)) => {
-                    let bytes = if var == "render" { e.render(&arg(1).text(), *m) }
+                    let bytes = if var == "render" { ok(e.render(&arg(1).text(), *m)) }
                         else { with_doc(arg(1).i32(), Vec::new(), |d| {
-                            let mut projection = e.project(d, *m);
-                            e.emit(&mut projection, d)
+                            let mut projection = ok(e.project(d, *m));
+                            ok(e.emit(&mut projection, d))
                         }) };
                     Json::Str(bytes.iter().map(|b| format!("{:02x}", b)).collect())
                 }
@@ -835,8 +841,8 @@ fn invoke(var: &str, a: &[Json]) -> Json {
             let d = ENGINES.with(|e| {
                 let e = e.borrow();
                 e.get(eng as usize).map(|engine| {
-                    if var == "expand" { engine.expand(&src) }
-                    else { engine.parse(&src) }
+                    if var == "expand" { ok(engine.expand(&src)) }
+                    else { ok(engine.parse(&src)) }
                 })
             });
             match d {
@@ -852,7 +858,7 @@ fn invoke(var: &str, a: &[Json]) -> Json {
             let (eng, h) = (arg(0).i32(), arg(1).i32());
             ENGINES.with(|e| {
                 if let Some(engine) = e.borrow().get(eng as usize) {
-                    with_doc(h, (), |d| engine.settle(d));
+                    with_doc(h, (), |d| ok(engine.settle(d)));
                 }
             });
             Json::Null
@@ -864,7 +870,7 @@ fn invoke(var: &str, a: &[Json]) -> Json {
                 let e = e.borrow();
                 match e.get(eng as usize) {
                     None => -1,
-                    Some(engine) => with_doc(h, -1, |d| d.resolve(engine)),
+                    Some(engine) => with_doc(h, -1, |d| ok(d.resolve(engine))),
                 }
             });
             RESOLVING.with(|c| c.set(-1));
@@ -1122,17 +1128,25 @@ fn main() {
                         (b"status".to_vec(), Ben::List(vec![bstr("done")])),
                     ]),
                     Err(p) => {
-                        let why = match p.downcast_ref::<&str>() {
-                            Some(s) => (*s).to_string(),
-                            None => match p.downcast_ref::<String>() {
-                                Some(s) => s.clone(),
-                                None => "nome stopped and said nothing".to_string(),
-                            },
+                        // nome's own error (D1484) carries its kind and name;
+                        // a panic of the pod's own is worded by kin's table.
+                        let err = match p.downcast_ref::<nome_api::Error>() {
+                            Some(e) => e.clone(),
+                            None => nome_api::Error::diagnosed(&match p.downcast_ref::<&str>() {
+                                Some(s) => (*s).to_string(),
+                                None => match p.downcast_ref::<String>() {
+                                    Some(s) => s.clone(),
+                                    None => "nome stopped and said nothing".to_string(),
+                                },
+                            }),
                         };
+                        let data = json_text(&Json::Obj(vec![
+                            ("kind".into(), Json::Str(err.kind().name().into())),
+                            ("name".into(), Json::Str(err.name().into()))]));
                         Ben::Dict(vec![
                             (b"id".to_vec(), bstr(&id)),
-                            (b"ex-message".to_vec(), bstr(&why)),
-                            (b"ex-data".to_vec(), bstr("{}")),
+                            (b"ex-message".to_vec(), bstr(err.message())),
+                            (b"ex-data".to_vec(), bstr(&data)),
                             (b"status".to_vec(), Ben::List(vec![
                                 bstr("done"), bstr("error")])),
                         ])

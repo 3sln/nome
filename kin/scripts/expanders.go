@@ -114,7 +114,7 @@ func tryExpand(eng *nome.Engine, src string) (d *nome.Document, why string) {
 			why = fmt.Sprintf("%v", r)
 		}
 	}()
-	return eng.Expand(src), ""
+	return mustNome(eng.Expand(src)), ""
 }
 
 func thingText(t any) string {
@@ -335,7 +335,7 @@ func main() {
 		// lifecycle is at its most interesting exactly then: the provider's log
 		// is what says the sweep ran, and there is no document left to ask
 		// anything else of.
-		doc, why := tryExpand(nome.New(cfg), t)
+		doc, why := tryExpand(mustNome(nome.New(cfg)), t)
 		if why != "" {
 			// AND WHAT IT SAID, because a failed run's MESSAGE is the only
 			// thing either host answers about it -- and when the reason is the
@@ -384,4 +384,14 @@ func main() {
 		}
 	}
 	fmt.Printf("ran %d\n", cases)
+}
+
+
+// mustNome is the old panicking call over nome's error-returning entry
+// points (D1484), for a harness whose checks recover a refusal.
+func mustNome[T any](v T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return v
 }

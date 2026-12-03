@@ -27,8 +27,11 @@
  * length of the call and copied if nome keeps it. There is no third rule.
  *
  * ERRORS. nome reports a breached limit (SPEC §5.5) and a refused document (SPEC
- * §2.0.1) by name. A Rust panic may not cross this boundary, so every entry point
- * catches it: the call answers NULL or -1 and `nome_last_error` has the sentence.
+ * §2.0.1) by name. The library answers every failure as an error, never a panic
+ * (D1484): the call answers NULL or -1, `nome_last_error` has the sentence and
+ * `nome_last_error_kind` its kind -- `limit`, `refused`, `tree`, `config`,
+ * `executor` or `internal` (a bug in nome), the words every SDK uses. An
+ * embedder callback's panic is caught too and never crosses this boundary.
  * An embedder that ignores the return value gets no crash and no silence -- it
  * gets a document that is not there.
  */
@@ -56,6 +59,9 @@ const char *nome_version(void); /* borrowed static UTF-8, never free */
 
 /* What the last failing call said, or a zero-length string. Owned by the caller. */
 nome_str nome_last_error(void);
+/* The last failing call's kind (D1484): limit, refused, tree, config, executor
+ * or internal; a zero-length string after a success. Owned by the caller. */
+nome_str nome_last_error_kind(void);
 
 typedef struct nome_config nome_config;
 typedef struct nome_engine nome_engine;

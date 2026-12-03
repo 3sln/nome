@@ -161,14 +161,14 @@ func prelude(src []byte, toks, rules *port.Cells, r int32) string {
 // What a document made from a default config comes out saying.
 
 func cascaded(c *corpus, filter, verbose string) int {
-	eng := nomeapi.New(nomeapi.NewConfig())
+	eng := mustNome(nomeapi.New(nomeapi.NewConfig()))
 	pass, fail := 0, 0
 	for _, cs := range c.Cases {
 		if filter != "" && !strings.Contains(cs.Name, filter) {
 			continue
 		}
-		d := eng.Expand("<html><head><style>" + cs.CSS +
-			"</style></head><body>" + cs.HTML + "</body></html>")
+		d := mustNome(eng.Expand("<html><head><style>" + cs.CSS +
+			"</style></head><body>" + cs.HTML + "</body></html>"))
 		prop := cs.Prop
 		if prop == "" {
 			prop = "display"
@@ -201,4 +201,14 @@ func cascaded(c *corpus, filter, verbose string) int {
 	fmt.Printf("  ua: %d of %d (%.1f%%)\n", pass, total,
 		100*float64(pass)/float64(total))
 	return fail
+}
+
+
+// mustNome is the old panicking call over nome's error-returning entry
+// points (D1484), for a harness whose checks recover a refusal.
+func mustNome[T any](v T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return v
 }

@@ -76,7 +76,8 @@ public sealed class Engine {
         /// Supplement, EncryptedPayload, FormData, Schema, Unspecified) empty is
         /// Unspecified; modified is UTC `YYYY-MM-DDTHH:MM:SSZ` or empty.
         public Config Attach(string name, byte[] data, string mime = "", string relationship = "",
-                             string description = "", string modified = "") {
+                             string description = "", string modified = "") => NomeException.Configured(() => AttachUnguarded(name, data, mime, relationship, description, modified));
+        private Config AttachUnguarded(string name, byte[] data, string mime, string relationship, string description, string modified) {
             var u = System.Text.Encoding.UTF8;
             nome.Pdfjob.JbAttach(Job, u.GetBytes(name), data, u.GetBytes(mime), u.GetBytes(relationship),
                 u.GetBytes(description), u.GetBytes(modified));
@@ -87,13 +88,15 @@ public sealed class Engine {
         /// profile the file embeds as its PDF/X output intent and converts sRGB
         /// colour to, with Setting("pdf-x", "PDF/X-4") or
         /// Setting("color-conversion", "cmyk"). nome ships no press profile.
-        public Config OutputIntent(byte[] profile) {
+        public Config OutputIntent(byte[] profile) => NomeException.Configured(() => OutputIntentUnguarded(profile));
+        private Config OutputIntentUnguarded(byte[] profile) {
             nome.Pdfjob.JbIntent(Job, profile);
             return this;
         }
 
         /// Configured bound; takes precedence over NOME_LIMIT_*.
-        public Config Limit(string name, int value) {
+        public Config Limit(string name, int value) => NomeException.Configured(() => LimitUnguarded(name, value));
+        private Config LimitUnguarded(string name, int value) {
             int kind=nome.Limits.LkFind(System.Text.Encoding.UTF8.GetBytes(name));
             if(kind<0)throw new System.ArgumentException("`"+name+"` is not a limit nome has.");
             Limits[kind] = value;
@@ -106,7 +109,8 @@ public sealed class Engine {
         ///
         /// ONE WORD MAY BE TWO SETTINGS: `PDF/A-2a` is a part AND a level, because
         /// that is how a conformance claim is written down.
-        public Config Setting(string name, string value) {
+        public Config Setting(string name, string value) => NomeException.Configured(() => SettingUnguarded(name, value));
+        private Config SettingUnguarded(string name, string value) {
             // A JOB SETTING THAT IS NOT A NUMBER (D1300) goes to `nome.pdfjob`.
             int jobKind = nome.Pdfjob.JbFind(System.Text.Encoding.UTF8.GetBytes(name));
             if (jobKind >= 0) {
@@ -365,11 +369,12 @@ public sealed class Engine {
         /// later registration for the same tag replaces it. The library never
         /// fetches one: the projection's missing-hyphenation warning names a
         /// language no dictionary answered.
-        public Config Hyphenation(string tag, string format, byte[] dictionary) {
+        public Config Hyphenation(string tag, string format, byte[] dictionary) => NomeException.Configured(() => HyphenationUnguarded(tag, format, dictionary));
+        private Config HyphenationUnguarded(string tag, string format, byte[] dictionary) {
             var msg = nome.Port.NewBytes();
             var utf8 = System.Text.Encoding.UTF8;
             if (nome.Hyphenreg.HrRegister(Hyph, utf8.GetBytes(tag), utf8.GetBytes(format), dictionary, msg) != 1) {
-                throw new System.ArgumentException(utf8.GetString(nome.Port.BytesBlob(msg)));
+                throw NomeException.ConfigError(utf8.GetString(nome.Port.BytesBlob(msg)));
             }
             return this;
         }
@@ -385,11 +390,12 @@ public sealed class Engine {
         /// the same tag replaces it. The library never fetches one: the
         /// projection's missing-segmentation warning names a language no
         /// dictionary answered.
-        public Config Segmentation(string tag, string format, byte[] words) {
+        public Config Segmentation(string tag, string format, byte[] words) => NomeException.Configured(() => SegmentationUnguarded(tag, format, words));
+        private Config SegmentationUnguarded(string tag, string format, byte[] words) {
             var msg = nome.Port.NewBytes();
             var utf8 = System.Text.Encoding.UTF8;
             if (nome.Segreg.SrRegister(Hyph, utf8.GetBytes(tag), utf8.GetBytes(format), words, msg) != 1) {
-                throw new System.ArgumentException(utf8.GetString(nome.Port.BytesBlob(msg)));
+                throw NomeException.ConfigError(utf8.GetString(nome.Port.BytesBlob(msg)));
             }
             return this;
         }
@@ -404,7 +410,8 @@ public sealed class Engine {
         // a mismatch throws. The pack's family joins the `nome-font:`
         // catalogue, so `font-family: "Noto Sans Arabic"` loads it on demand;
         // a config without the call behaves as it always did.
-        public Config FontPack(string pack, byte[] font) {
+        public Config FontPack(string pack, byte[] font) => NomeException.Configured(() => FontPackUnguarded(pack, font));
+        private Config FontPackUnguarded(string pack, byte[] font) {
             int id = nome.Bundledfonts.BfPackId(System.Text.Encoding.UTF8.GetBytes(pack));
             if (id < 0) {
                 throw new System.ArgumentException("`" + pack + "` is not a font pack nome has: arabic, hebrew, devanagari, bengali, thai, cjk-jp, cjk-kr, cjk-sc, cjk-tc.");
@@ -425,11 +432,12 @@ public sealed class Engine {
         /// dictionary nome cannot read or a face that is not the pinned one
         /// throws, naming it, and the config is then unchanged. Nothing is
         /// fetched.
-        public Config Pack(byte[] pack) {
+        public Config Pack(byte[] pack) => NomeException.Configured(() => PackUnguarded(pack));
+        private Config PackUnguarded(byte[] pack) {
             var entries = nome.Port.NewCells();
             var msg = nome.Port.NewBytes();
             if (nome.Respack.RpRegister(pack, Hyph, entries, msg) != 1) {
-                throw new System.ArgumentException(System.Text.Encoding.UTF8.GetString(nome.Port.BytesBlob(msg)));
+                throw NomeException.ConfigError(System.Text.Encoding.UTF8.GetString(nome.Port.BytesBlob(msg)));
             }
             int stride = nome.Respack.RpStride();
             for (int e = 0; e + stride <= nome.Port.CellsLen(entries); e += stride) {
@@ -909,7 +917,8 @@ public sealed class Engine {
     /// bands, pins and settle check, and every placement after them. This builds
     /// its inputs -- the page geometry, the layout facts, the break values, the
     /// floats' shapes -- and reads the arenas a `Projection` keeps.
-    public nome.Projection Project(nome.Document d, nome.Medium given) { var was=nome.Port.InstallExecutor(Executor); try { long started=System.Diagnostics.Stopwatch.GetTimestamp(); nome.Projection result=ProjectFaces(d,given);nome.Limits.LkStage(System.Diagnostics.Stopwatch.GetElapsedTime(started).Ticks*100); return result; } finally { nome.Port.InstallExecutor(was); } }
+    public nome.Projection Project(nome.Document d, nome.Medium given) => NomeException.Guard(() => ProjectTimed(d, given));
+    private nome.Projection ProjectTimed(nome.Document d, nome.Medium given) { var was=nome.Port.InstallExecutor(Executor); try { long started=System.Diagnostics.Stopwatch.GetTimestamp(); nome.Projection result=ProjectFaces(d,given);nome.Limits.LkStage(System.Diagnostics.Stopwatch.GetElapsedTime(started).Ticks*100); return result; } finally { nome.Port.InstallExecutor(was); } }
     // R1: a stage that asked for a pending face runs again once filled.
     private nome.Projection ProjectFaces(nome.Document d, nome.Medium given) {
         if (d.PendingFaces()==0) return ProjectStage(d,given);
@@ -976,7 +985,8 @@ public sealed class Engine {
     /// <summary>SPEC 8's `emit(projection) -> bytes`, the configured PDF or page PNGs.</summary>
     ///
     /// Kin owns emission (HK.4); this binds pictures and the existing tables.
-    public byte[] Emit(nome.Projection p, nome.Document d) { var was=nome.Port.InstallExecutor(Executor); try { long started=System.Diagnostics.Stopwatch.GetTimestamp(); byte[] result=EmitFaces(p,d);nome.Limits.LkStage(System.Diagnostics.Stopwatch.GetElapsedTime(started).Ticks*100); return result; } finally { nome.Port.InstallExecutor(was); } }
+    public byte[] Emit(nome.Projection p, nome.Document d) => NomeException.Guard(() => EmitTimed(p, d));
+    private byte[] EmitTimed(nome.Projection p, nome.Document d) { var was=nome.Port.InstallExecutor(Executor); try { long started=System.Diagnostics.Stopwatch.GetTimestamp(); byte[] result=EmitFaces(p,d);nome.Limits.LkStage(System.Diagnostics.Stopwatch.GetElapsedTime(started).Ticks*100); return result; } finally { nome.Port.InstallExecutor(was); } }
     private byte[] EmitFaces(nome.Projection p, nome.Document d) {
         if (d.PendingFaces()==0) return EmitStage(p,d);
         while (true) {
@@ -996,8 +1006,11 @@ public sealed class Engine {
     }
 
     /// <summary>SPEC 8's `render(source, medium) -> bytes`: the whole engine in
-    /// one call. A CONVENIENCE AND NOT A FIFTH STAGE.</summary>
-    public byte[] Render(string source, nome.Medium m) {
+    /// one call. A CONVENIENCE AND NOT A FIFTH STAGE. A refusal, a limit breach, a
+    /// broken executor or a bug in nome is a <see cref="NomeException"/>, whose
+    /// kind and name say which (D1484); the engine is reusable after one.</summary>
+    public byte[] Render(string source, nome.Medium m) => NomeException.Guard(() => RenderStage(source, m));
+    private byte[] RenderStage(string source, nome.Medium m) {
         nome.Document d = Expand(source);
         d.Resolve(this);
         nome.Projection p = Project(d, m);
@@ -1013,7 +1026,8 @@ public sealed class Engine {
         return Emit(p, d);
     }
 
-    public Document Expand(string source) { long started=System.Diagnostics.Stopwatch.GetTimestamp(); Document result=ExpandStage(source);nome.Limits.LkStage(System.Diagnostics.Stopwatch.GetElapsedTime(started).Ticks*100); return result; }
+    public Document Expand(string source) => NomeException.Guard(() => ExpandTimed(source));
+    private Document ExpandTimed(string source) { long started=System.Diagnostics.Stopwatch.GetTimestamp(); Document result=ExpandStage(source);nome.Limits.LkStage(System.Diagnostics.Stopwatch.GetElapsedTime(started).Ticks*100); return result; }
     private Document ExpandStage(string source) {
         // THE REGISTRY COMMENT IS PREPENDED TO THE SOURCE rather than spliced into
         // the tree, because a comment is a NODE and building one by hand is DOM
@@ -1039,7 +1053,8 @@ public sealed class Engine {
 
     /// <summary>Stage 0 and stage 1 (SPEC 8) on a built tree: what <c>Expand</c>
     /// does once its HTML is parsed. A TreeBuilder is expanded once.</summary>
-    public Document ExpandTree(TreeBuilder t) {
+    public Document ExpandTree(TreeBuilder t) => NomeException.Guard(() => ExpandTreeTimed(t));
+    private Document ExpandTreeTimed(TreeBuilder t) {
         long started = System.Diagnostics.Stopwatch.GetTimestamp();
         t.Finish();
         Document result = ExpandBuilt(t, false, true);

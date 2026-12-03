@@ -9,7 +9,7 @@ public interface Compiler {
     TreeBuilder compile(byte[] source);
 
     /** nome's WHATWG HTML parser. It never fails: HTML has no fatal errors. */
-    Compiler HTML = TreeBuilder::compileHtml;
+    Compiler HTML = source -> NomeException.guard(() -> TreeBuilder.compileHtml(source));
 
 }
 

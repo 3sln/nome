@@ -134,13 +134,13 @@ fn answer(props: &[String], k: &Kase) -> String {
     let eng = nome_api::Engine::new(&cfg);
     let mut out = String::new();
     let d = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        eng.expand(&k.html)
+        ok(eng.expand(&k.html))
     }));
     let mut doc = match d {
         Err(_) => return "  expand refused\n".to_string(),
         Ok(doc) => doc,
     };
-    out.push_str(&format!("  resolved {}\n", doc.resolve(&eng)));
+    out.push_str(&format!("  resolved {}\n", ok(doc.resolve(&eng))));
     out.push_str(&format!("  quirks {}\n", doc.quirks()));
     out.push_str(&format!("  doc-element {}\n", doc.document_element()));
     out.push_str(&format!("  registry-comment {:?}\n", doc.registry_comment()));
@@ -219,4 +219,11 @@ fn main() {
     }
     println!("dump {}", hash(&all));
     println!("ran {}", cases.len());
+}
+
+/// nome's entry points answer `Result`s (D1484); a harness raises the error as
+/// the panic it used to be, with the same sentence.
+#[allow(dead_code)]
+fn ok<T>(r: Result<T, nome_api::Error>) -> T {
+    r.unwrap_or_else(|e| panic!("{}", e))
 }

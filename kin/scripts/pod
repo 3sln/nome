@@ -177,7 +177,7 @@ CLJ
 if guarded 60 "$work/refuse.out" "$work/refuse.err" bb "$work/refuse.clj"; then
   got=$(cat "$work/refuse.out")
   case "$got" in
-    "p | this document carries 2 registry comments"*"refuses"*)
+    "p | registry-comments: this document carries 2 registry comments"*"refuses"*)
       echo "  ok   a refusal is an error the client catches, and the pod lives on" ;;
     *)
       echo "  FAIL a refusal did not arrive as a recoverable named error:"

@@ -1,0 +1,67 @@
+;; D1484: the error kinds every SDK reports, from the diagnostics' own words.
+(ns nome.diagtest
+  (:require [nome.lang :refer [I32 Blob Bytes new-bytes bytes-len bytes-at]]
+            [nome.port :refer [blob-len blob-u8]]
+            [nome.test :refer [deftest assert-eq text-blob]]
+            [nome.diag :refer [dg-kind dg-name dg-token dg-kind-word dg-limit-end
+                               dg-internal dg-limit dg-refused dg-tree dg-config dg-executor]]
+            [kin.lang :refer [defn return let set while if do comment + < == !=]]))
+
+(defn ^I32 named [^Blob m ^Blob want]
+  (comment "1 when `m`'s name is exactly `want`.")
+  (let [^Bytes out (new-bytes) ^I32 n (dg-name m out) ^:mut ^I32 i 0]
+    (if (!= n (bytes-len out)) (return 0))
+    (if (!= n (blob-len want)) (return 0))
+    (while (< i n)
+      (do (if (!= (bytes-at out i) (blob-u8 want i)) (return 0))
+          (set i (+ i 1)))))
+  (return 1))
+
+(deftest test-a-breach-is-a-limit-named-by-its-bound
+  (let [^Blob m (text-blob "the pixels total limit is 13 and this document reached 14. Raise it with NOME_LIMIT_PIXELS_TOTAL, or find out why.")]
+    (assert-eq (dg-kind m) (dg-limit) "a breach is a limit")
+    (assert-eq (dg-limit-end m) 16 "the name ends before ` limit is `")
+    (assert-eq (named m (text-blob "pixels-total")) 1 "the limit's own hyphenated spelling"))
+  (assert-eq (dg-kind (text-blob "the depth limit is 1 and this document reached 2.")) (dg-limit) "one word")
+  (assert-eq (dg-kind (text-blob "the Depth limit is 1 and this document reached 2.")) (dg-internal) "a name is lower case")
+  (assert-eq (dg-kind (text-blob "the depth limit is 1.")) (dg-internal) "no reached count, no breach"))
+
+(deftest test-a-named-refusal-is-refused-and-keeps-its-name
+  (let [^Blob m (text-blob "pdf-ua-figure-alt: PDF/UA Figure requires alternative text")]
+    (assert-eq (dg-kind m) (dg-refused) "a named conformance refusal")
+    (assert-eq (dg-token m) 17 "the name before the colon")
+    (assert-eq (named m (text-blob "pdf-ua-figure-alt")) 1 "named"))
+  (assert-eq (dg-kind (text-blob "pdfa-1-transparency: PDF/A-1 forbids transparency")) (dg-refused) "D1484's names for pm-refuse")
+  (assert-eq (dg-kind (text-blob "forms-tagged-pdf")) (dg-refused) "a bare name is a name")
+  (assert-eq (named (text-blob "forms-tagged-pdf") (text-blob "forms-tagged-pdf")) 1 "the whole message")
+  (assert-eq (dg-kind (text-blob "pack-required: no font for Thai | x")) (dg-refused) "a required pack")
+  (assert-eq (dg-kind (text-blob "expansion-cycle: expanding <x-a> would re-enter")) (dg-refused) "a cycle"))
+
+(deftest test-an-unnamed-sentence-or-a-platform-panic-is-internal
+  (assert-eq (dg-kind (text-blob "kin rasterisation failed for this page")) (dg-internal) "an invariant kin asserts")
+  (assert-eq (dg-kind (text-blob "index out of bounds: the len is 3 but the index is 7")) (dg-internal) "Rust's bounds check")
+  (assert-eq (dg-kind (text-blob "runtime error: index out of range [7] with length 3")) (dg-internal) "Go's")
+  (assert-eq (dg-kind (text-blob "already borrowed: BorrowMutError")) (dg-internal) "one piece is not a name")
+  (assert-eq (dg-kind (text-blob "Index 7 out of bounds for length 3")) (dg-internal) "Java's")
+  (assert-eq (dg-kind (text-blob "")) (dg-internal) "nothing said")
+  (assert-eq (dg-kind (text-blob "pdf-: x")) (dg-internal) "an empty piece")
+  (assert-eq (dg-kind (text-blob "pdf-ua x")) (dg-internal) "a name ends at a colon or the end")
+  (assert-eq (named (text-blob "boom") (text-blob "")) 1 "no name"))
+
+(deftest test-tree-config-and-executor-kinds
+  (assert-eq (dg-kind (text-blob "nome: tree: line 1, column 4: not well-formed")) (dg-tree) "an XML error")
+  (assert-eq (dg-kind (text-blob "`encryption` takes none or aes-256")) (dg-config) "a job setting's value")
+  (assert-eq (dg-kind (text-blob "`frobnicate` is not a setting nome has.")) (dg-config) "an unknown setting")
+  (assert-eq (dg-kind (text-blob "7 is not a value of the duplex setting. Set NOME_SETTING_DUPLEX")) (dg-config) "setting-refused")
+  (assert-eq (dg-kind (text-blob "-1 is not a value of the duplex setting.")) (dg-config) "a negative value")
+  (assert-eq (dg-kind (text-blob "job-setting-unknown")) (dg-config) "kin's unknown job setting")
+  (assert-eq (dg-kind (text-blob "font-pack-integrity: `thai` is not the pinned face")) (dg-config) "a pack face")
+  (assert-eq (dg-kind (text-blob "executor-contract: unit 1 of 2 had run 0 times")) (dg-executor) "a broken executor"))
+
+(deftest test-kind-words-are-the-sdks-spellings
+  (let [^Bytes w (new-bytes)]
+    (assert-eq (dg-kind-word (dg-refused) w) 7 "refused")
+    (assert-eq (bytes-at w 0) 114 "r"))
+  (let [^Bytes v (new-bytes)]
+    (assert-eq (dg-kind-word 99 v) 8 "out of range is internal")
+    (assert-eq (bytes-at v 0) 105 "i")))

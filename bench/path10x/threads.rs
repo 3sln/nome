@@ -42,11 +42,11 @@ fn main() {
             cfg.threads(k);
             let (w0, c0) = (Instant::now(), cpu());
             let eng = nome_api::Engine::new(&cfg);
-            let mut d = eng.expand(&src);
-            d.resolve(&eng);
-            let mut p = eng.project(&mut d, medium);
+            let mut d = ok(eng.expand(&src));
+            ok(d.resolve(&eng));
+            let mut p = ok(eng.project(&mut d, medium));
             let (w1, c1) = (Instant::now(), cpu());
-            let pdf = eng.emit(&mut p, &mut d);
+            let pdf = ok(eng.emit(&mut p, &mut d));
             let (w2, c2) = (Instant::now(), cpu());
             let mut h: u64 = 1469598103934665603;
             for b in &pdf { h = (h ^ *b as u64).wrapping_mul(1099511628211); }
@@ -54,4 +54,11 @@ fn main() {
                 round, k, p.pages(), (w2 - w1).as_secs_f64(), c2 - c1, (w2 - w0).as_secs_f64(), c2 - c0, h);
         }
     }
+}
+
+/// nome's entry points answer `Result`s (D1484); a harness raises the error as
+/// the panic it used to be, with the same sentence.
+#[allow(dead_code)]
+fn ok<T>(r: Result<T, nome_api::Error>) -> T {
+    r.unwrap_or_else(|e| panic!("{}", e))
 }

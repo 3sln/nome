@@ -353,9 +353,9 @@ func stress(src string, o opts) {
 		if threads > 1 {
 			cfg.Executor(nomeapi.Workers(threads))
 		}
-		return nomeapi.New(cfg)
+		return mustNome(nomeapi.New(cfg))
 	}
-	want := map[string][]byte{"1": build(0, "1").Render(src, medium), "2": build(0, "2").Render(src, medium)}
+	want := map[string][]byte{"1": mustNome(build(0, "1").Render(src, medium)), "2": mustNome(build(0, "2").Render(src, medium))}
 	if bytes.Equal(want["1"], want["2"]) {
 		die("stress: n-up 1 and 2 print the same bytes, so a crossed setting would not show")
 	}
@@ -374,7 +374,7 @@ func stress(src string, o opts) {
 			}()
 			e := build(threads, up)
 			for k := 0; k < 2; k++ {
-				if !bytes.Equal(e.Render(src, medium), want[up]) {
+				if !bytes.Equal(mustNome(e.Render(src, medium)), want[up]) {
 					fails[j] = fmt.Sprintf("render %d (threads %d, n-up %s) changed bytes", j, threads, up)
 					return
 				}
@@ -566,16 +566,16 @@ func main() {
 		cfg.Resolver(schemeOf(o.base), rootResolver(o.base, o.root))
 	}
 
-	eng := nomeapi.New(cfg)
+	eng := mustNome(nomeapi.New(cfg))
 	var d *nomeapi.Document
 	if os.Getenv("NOME_DRIVER_TREE") == "1" {
-		d = eng.ExpandTree(replayTree(src))
+		d = mustNome(eng.ExpandTree(replayTree(src)))
 	} else {
-		d = eng.Expand(string(src))
+		d = mustNome(eng.Expand(string(src)))
 	}
 	resolved := int32(0)
 	if o.root != "" {
-		resolved = int32(d.Resolve(eng))
+		resolved = int32(mustNome(d.Resolve(eng)))
 	}
 	// THE WHOLE PIPELINE, LAST (D952): `--stage=render` is the document
 	// projected and emitted on one fixed medium, its PDF printed as its length
@@ -586,20 +586,20 @@ func main() {
 	if o.stage == "render" {
 		var pdf []byte
 		if packs != nil {
-			pdf = eng.Render(string(src), nomeapi.Medium{Inline: 40800, FirstRoom: 52800,
-				NextRoom: 52800, Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()})
+			pdf = mustNome(eng.Render(string(src), nomeapi.Medium{Inline: 40800, FirstRoom: 52800,
+				NextRoom: 52800, Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()}))
 			packLog(packs)
 		} else {
-			pdf = eng.Emit(eng.Project(d, nomeapi.Medium{Inline: 40800, FirstRoom: 52800,
-				NextRoom: 52800, Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()}), d)
+			pdf = mustNome(eng.Emit(mustNome(eng.Project(d, nomeapi.Medium{Inline: 40800, FirstRoom: 52800,
+				NextRoom: 52800, Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()})), d))
 		}
 		if os.Getenv("NOME_SVG_CACHE_TEST") == "1" {
 			medium := nomeapi.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800, Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()}
-			if !bytes.Equal(pdf, eng.Render(string(src), medium)) {
+			if !bytes.Equal(pdf, mustNome(eng.Render(string(src), medium))) {
 				die("warm SVG cache changed PDF")
 			}
-			eng.Render(string(src)+`<svg width="8" height="8"><rect width="8" height="8" fill="red"/></svg>`, medium)
-			if !bytes.Equal(pdf, eng.Render(string(src), medium)) {
+			mustNome(eng.Render(string(src)+`<svg width="8" height="8"><rect width="8" height="8" fill="red"/></svg>`, medium))
+			if !bytes.Equal(pdf, mustNome(eng.Render(string(src), medium))) {
 				die("reordered SVG documents changed PDF")
 			}
 		}
@@ -3214,4 +3214,14 @@ func replayTree(src []byte) *nomeapi.TreeBuilder {
 	}
 	walk(doc, t.Document())
 	return t
+}
+
+
+// mustNome is the old panicking call over nome's error-returning entry
+// points (D1484), for a harness whose checks recover a refusal.
+func mustNome[T any](v T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return v
 }

@@ -14,13 +14,15 @@ package nome;
  */
 public final class XhtmlCompiler implements Compiler {
     @Override
-    public TreeBuilder compile(byte[] source) {
+    public TreeBuilder compile(byte[] source) { return NomeException.guard(() -> read(source)); }
+
+    private static TreeBuilder read(byte[] source) {
         TreeBuilder t = TreeBuilder.forXml();
         nome.Port.Cells err = nome.Port.newCells();
         if (nome.Xmlread.xrDocument(source, t.nodes, t.attrs, t.text, err) < 0) {
             nome.Port.Bytes text = nome.Port.newBytes();
             nome.Xmlread.xrErrorText(err, text);
-            throw new IllegalArgumentException("nome: tree: "
+            throw NomeException.tree(""
                 + new String(nome.Port.bytesBlob(text), java.nio.charset.StandardCharsets.UTF_8));
         }
         return t;

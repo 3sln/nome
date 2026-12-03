@@ -3124,10 +3124,16 @@ are additions rather than rewrites.
   after its slash) -- and how to give it one. A decorative picture
   (`aria-hidden="true"`, `role="none"` or `"presentation"`, `alt=""`, an
   empty `content` alternative) is an Artifact and is never refused. Like
-  every refusal it is the host's error, not a crash: a panic carrying the
-  named diagnostic in Go and Rust, an `IllegalArgumentException` /
-  `ArgumentException` in Java and C#, an error message from the CLI and C
-  (§8, docs/guide). An HTML `figure` is a GROUP, not a picture (B6): HTML-AAM maps it to ARIA `figure`, whose content keeps its
+  every refusal it is the host's error, not a crash (D1484, "A library never
+  panics" in §8): a `*nome.Error` in Go and a `nome::Error` in Rust, of kind
+  `refused` and named `pdf-ua-figure-alt`, a `NomeException` in Java and C#,
+  an error message from the CLI and C (§8, docs/guide). Every conformance
+  refusal has a name now: `pm-refuse`'s older sentences gained theirs
+  (`pdfa-1-level-u`, `pdfa-1-transparency`, `pdfa-srgb-cmyk`,
+  `pdf-profile-lang`, `pdf-ua-title`, `pdf-metadata-date`,
+  `pdf-metadata-char`, `pdf-profile-structure`, `pdf-profile-fonts`,
+  `pdf-profile-unicode`, `pdfa-1-cidset`, and `pdfa-1-jpx` for a JPX image),
+  each in front of its unchanged sentence. An HTML `figure` is a GROUP, not a picture (B6): HTML-AAM maps it to ARIA `figure`, whose content keeps its
   own roles, so a `figure` with no alternative of its own is tagged `Div`
   around its picture's `Figure` (with the `img`'s `Alt`) and its
   `figcaption`'s `Caption`; only a `figure` with a non-empty `aria-label` is a
@@ -5567,6 +5573,49 @@ An engine is a value and its registry does not change after construction —
 which is what lets the registry comment describe a whole run, and what keeps
 expansion a pure function of (source, config).
 
+#### A library never panics (D1484)
+
+Every failure a public entry point meets is an error VALUE its caller
+receives, never a panic or a crash (owner decision, 2026-12-03; D1474's
+parked item). Inside the engine a refusal, a limit breach or a broken
+contract still never returns -- kin's `panic`, the port's `limit-breach` and
+`setting-refused`, the executor's `executor-contract` -- because that is what
+lets kin carry on after a check. Each SDK catches it at its boundary: Go
+returns `error` (`([]byte, error)` from `Render`, `(*Engine, error)` from
+`New`, the stages likewise), Rust `Result<_, nome::Error>` (through
+`catch_unwind`; a `panic = "abort"` build cannot unwind and still aborts),
+Java and C# throw `NomeException` and nothing else, C returns NULL or -1 with
+`nome_last_error` and `nome_last_error_kind`, C++ throws `nome::Error`, the
+pod answers an error reply, and the wasm module keeps its fatal-instance
+trap (§8.2). The error carries:
+
+* its KIND, one of six words that are the same in every SDK: `limit` (a
+  bound of §5.5; its name is the limit's, `pixels-total`), `refused` (a named
+  refusal: a conformance profile, a combination of settings, a required pack,
+  an expansion cycle), `tree` (a document that is not a tree), `config` (a
+  setting, limit or pack nome does not have, or a value a setting does not
+  take -- what a `Config` setter refuses), `executor` (`executor-contract`)
+  and `internal`;
+* its NAME, the diagnostic's own (`pdf-ua-figure-alt`), or none;
+* its MESSAGE, the sentence every host prints for it, unchanged.
+
+Which kind a diagnostic is, and its name, is kin's (`nome.diag`), read from
+its words: a NAME is lower-case letters and digits in two or more pieces
+joined by `-`, first in the message and followed by `:` or the end, so every
+named refusal is written `name: sentence` or as the bare name. A message with
+no name -- an invariant kin asserts, or the platform's own panic (an index out
+of range, a borrow) -- is `internal`: a bug in nome, or a panic in an embedder's own callback (an
+expander, a resolver); its message is unchanged, its kind says so, and it keeps
+the stack (Go's `Stack`, Rust's `backtrace()`, the
+JVM's and the CLR's cause). The engine is reusable after any of them: every
+thread-local a stage installs is restored as the failure unwinds. A
+`Document` a failed stage was working on is not; build another. The
+inspection accessors that take or answer `port.Cells` (`Display`, `BoxTree`,
+`PaintBoxes` and their siblings) are the gates' and are outside this promise.
+`bb limits` provokes one failure of each kind through each host's public API
+and requires the same kind and name in all four, no panic, and the failed
+engines' next render byte-identical to their first.
+
 ### 8.1 What a `Document` answers
 
 The list above is the STAGES, and a `Document` is the value stage 1 produces;
@@ -5712,7 +5761,8 @@ Author `@page` rules retain their existing precedence over the supplied fallback
 
 C returns caller-owned bytes freed by `nome_bytes_free(ptr, length)`. A failed
 render returns NULL, clears the output length and exposes the named error through
-`nome_last_error`; setting/limit configuration returns 0 or -1. C++ owns the same
+`nome_last_error`, and its kind (§8, "A library never panics") through
+`nome_last_error_kind`; setting/limit configuration returns 0 or -1. C++ owns the same
 bytes and throws `nome::Error`. JS awaits its existing expander and resource loops
 before project/emit, copies the output out of wasm memory, and drops the temporary
 document and medium. A wasm panic retains the existing fatal-instance semantics.

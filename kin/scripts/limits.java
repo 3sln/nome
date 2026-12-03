@@ -5,6 +5,52 @@ import nome.Resources.Outcome;
 public class Main {
     interface Body { void run(); }
 
+    interface Call { Object run() throws Exception; }
+
+    static void say(java.util.List<String> out, Call c) throws Exception {
+        try {
+            c.run();
+            out.add("no-error");
+        } catch (nome.NomeException x) {
+            String w = x.kind() + ":" + x.name();
+            if (x.kind().equals("internal") && x.getCause() != null) w += "+stack";
+            out.add(w);
+        }
+    }
+
+    /** One failure of each kind through the public API, then renders again
+     *  on the engines that failed (D1484). */
+    static String errors(String root) {
+      try { return errorsThrowing(root); } catch (java.io.IOException x) { return "io: " + x; } catch (Exception x) { if (x instanceof RuntimeException r) throw r; return "checked: " + x; }
+    }
+
+    static String errorsThrowing(String root) throws Exception {
+        var m = new nome.Medium(19200, 12800, 16000, 0, 0);
+        var out = new java.util.ArrayList<String>();
+        String doc = "<!doctype html><html lang=\"en\"><title>Errors</title><p>reuse</p></html>";
+        var e = new nome.Engine(nome.Engine.newConfig().setting("pdf-ua", "no").expander("x-bug", ctx -> {
+            int[] none = new int[0];
+            return new nome.Answer().withShadow("" + none[root.length()]);
+        }));
+        byte[] first = e.render(doc, m);
+        var lim = new nome.Engine(nome.Engine.newConfig().setting("pdf-ua", "no").limit("nodes", 30));
+        say(out, () -> lim.render("<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a", m));
+        say(out, () -> new nome.Engine(nome.Engine.newConfig().setting("pdf-ua", "yes")).render("<!doctype html><html lang=\"en\"><p>untitled</p></html>", m));
+        var t = new nome.TreeBuilder(true);
+        int el = t.element("", "a");
+        t.attr(el, "", "x", "1");
+        say(out, () -> { t.attr(el, "", "x", "2"); return null; });
+        say(out, () -> nome.Engine.newConfig().setting("duplex", "sideways"));
+        var skip = new nome.Engine(nome.Engine.newConfig().setting("pdf-ua", "no").executor((n, job) -> { for (int i = 1; i < n; i++) job.accept(i); }));
+        String images = java.nio.file.Files.readString(java.nio.file.Path.of(root, "errors-images.html"));
+        say(out, () -> skip.render(images, m));
+        say(out, () -> e.render("<x-bug></x-bug>", m));
+        byte[] again = e.render(doc, m);
+        lim.render("<p>a", m);
+        out.add(java.util.Arrays.equals(first, again) ? "reused" : "not-reused");
+        return String.join(" ", out);
+    }
+
     static String caught(Body b) {
         try {
             b.run();
@@ -164,6 +210,11 @@ public class Main {
                     applyOne(nome.Expand.xdNext(xState, xReg,
                         nome.Port.newCells(), xNodes, xText));
                 });
+                break;
+            // D1484: every kind of failure is a NomeException; nothing else
+            // is caught here, so any other exception would end the program.
+            case "errors":
+                msg = errors(args[1]);
                 break;
             default:
                 msg=caught(()->{

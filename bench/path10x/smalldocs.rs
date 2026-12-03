@@ -34,10 +34,10 @@ fn main() {
             match std::fs::read(std::path::Path::new(&r2).join(rel)) { Ok(b) => Outcome::Found(b), Err(_) => Outcome::Absent }
         });
         let eng = nome_api::Engine::new(&cfg);
-        let mut d = eng.expand(&src);
-        d.resolve(&eng);
-        let mut p = eng.project(&mut d, nome_api::Medium { inline: 40800, first_room: 52800, next_room: 52800, mode: nome::wm::wm_horizontal_tb(), dir: nome::wm::wm_ltr() });
-        let pdf = eng.emit(&mut p, &mut d);
+        let mut d = ok(eng.expand(&src));
+        ok(d.resolve(&eng));
+        let mut p = ok(eng.project(&mut d, nome_api::Medium { inline: 40800, first_room: 52800, next_room: 52800, mode: nome::wm::wm_horizontal_tb(), dir: nome::wm::wm_ltr() }));
+        let pdf = ok(eng.emit(&mut p, &mut d));
         total_pages += p.pages() as i64;
         total_bytes += pdf.len() as i64;
     }
@@ -45,4 +45,11 @@ fn main() {
     let elapsed = t1 - t0;
     eprintln!("rust-oneprocess docs {} pages {} bytes {} cpu-s {:.4} docs/cpu-s {:.1} pages/cpu-s {:.1}",
       n, total_pages, total_bytes, elapsed, n as f64/elapsed, total_pages as f64/elapsed);
+}
+
+/// nome's entry points answer `Result`s (D1484); a harness raises the error as
+/// the panic it used to be, with the same sentence.
+#[allow(dead_code)]
+fn ok<T>(r: Result<T, nome_api::Error>) -> T {
+    r.unwrap_or_else(|e| panic!("{}", e))
 }

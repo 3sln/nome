@@ -65,16 +65,16 @@ func main() {
 			}
 			return resources.Outcome{Kind: resources.Found, Bytes: b}
 		})
-		eng := nomeapi.New(cfg)
+		eng := mustNome(nomeapi.New(cfg))
 		t0 := time.Now()
-		d := eng.Expand(string(src))
+		d := mustNome(eng.Expand(string(src)))
 		t1 := time.Now()
-		d.Resolve(eng)
+		mustNome(d.Resolve(eng))
 		t2 := time.Now()
-		p := eng.Project(d, nomeapi.Medium{Inline: 40800, FirstRoom: 52800,
-			NextRoom: 52800, Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()})
+		p := mustNome(eng.Project(d, nomeapi.Medium{Inline: 40800, FirstRoom: 52800,
+			NextRoom: 52800, Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()}))
 		t3 := time.Now()
-		pdf := eng.Emit(p, d)
+		pdf := mustNome(eng.Emit(p, d))
 		t4 := time.Now()
 		pdfLen = len(pdf)
 		for k, v := range map[string]time.Duration{"expand": t1.Sub(t0),
@@ -86,8 +86,18 @@ func main() {
 		}
 	}
 	fmt.Printf("go  elements %d  pdf %d bytes  best of %d\n",
-		len(nomeapi.New(nomeapi.NewConfig()).Expand(string(src)).Elements()), pdfLen, runs)
+		len(mustNome(mustNome(nomeapi.New(nomeapi.NewConfig())).Expand(string(src))).Elements()), pdfLen, runs)
 	for _, k := range order {
 		fmt.Printf("  %-8s %9.1f ms\n", k, float64(best[k].Microseconds())/1000)
 	}
+}
+
+
+// mustNome is the old panicking call over nome's error-returning entry
+// points (D1484), for a harness whose checks recover a refusal.
+func mustNome[T any](v T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return v
 }

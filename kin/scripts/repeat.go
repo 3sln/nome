@@ -169,14 +169,14 @@ func answer(props []string, k kase) string {
 			return resources.Outcome{Kind: resources.Absent}
 		})
 	}
-	eng := nome.New(cfg)
+	eng := mustNome(nome.New(cfg))
 	var b strings.Builder
 	doc, refused := tryExpand(eng, k.html)
 	if refused {
 		fmt.Fprintf(&b, "  expand refused\n")
 		return b.String()
 	}
-	fmt.Fprintf(&b, "  resolved %d\n", doc.Resolve(eng))
+	fmt.Fprintf(&b, "  resolved %d\n", mustNome(doc.Resolve(eng)))
 	fmt.Fprintf(&b, "  quirks %v\n", doc.Quirks())
 	fmt.Fprintf(&b, "  doc-element %d\n", doc.DocumentElement())
 	fmt.Fprintf(&b, "  registry-comment %q\n", doc.RegistryComment())
@@ -214,7 +214,7 @@ func tryExpand(eng *nome.Engine, src string) (d *nome.Document, refused bool) {
 			refused = true
 		}
 	}()
-	return eng.Expand(src), false
+	return mustNome(eng.Expand(src)), false
 }
 
 func main() {
@@ -288,4 +288,14 @@ func main() {
 	}
 	fmt.Printf("dump %d\n", hash(all.String()))
 	fmt.Printf("ran %d\n", len(cases))
+}
+
+
+// mustNome is the old panicking call over nome's error-returning entry
+// points (D1484), for a harness whose checks recover a refusal.
+func mustNome[T any](v T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return v
 }

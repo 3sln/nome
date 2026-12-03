@@ -119,7 +119,7 @@ public final class Context {
     /// wording lives too -- a sentence is not something four languages should
     /// have to agree about character for character.
     private String cycleMessage(int want) {
-        StringBuilder sb = new StringBuilder("expanding <");
+        StringBuilder sb = new StringBuilder("expansion-cycle: expanding <");
         sb.append(doc.tagName(want)).append("> would re-enter an expansion")
           .append(" already running. The path is: ");
         int n = nome.Expand.xdDepth(run.state);

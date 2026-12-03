@@ -28,7 +28,8 @@ fn main() -> std::io::Result<()> {
         inline: 794 * 64, first_room: 1123 * 64, next_room: 1123 * 64,
         mode: 0, dir: 0,
     };
-    std::fs::write("out.pdf", engine.render(&source, medium))
+    let pdf = engine.render(&source, medium).map_err(std::io::Error::other)?;
+    std::fs::write("out.pdf", pdf)
 }
 ```
 
@@ -36,8 +37,25 @@ Medium dimensions are **LayoutUnits (1/64 CSS pixel)**. This example supplies
 794×1123 CSS pixels, horizontal writing mode and LTR direction as the fallback.
 Author `@page` rules can replace that geometry.
 
-Engine failures use Rust panics with named diagnostics; file I/O errors in this
-example propagate through Result. Engine owns a cloned configuration; configure
+**nome never panics at its caller** (D1484): `render`, the stages (`expand`,
+`expand_tree`, `parse`, `parse_tree`, `settle`, `step`, `resolve`, `project`,
+`emit`), the compilers, `Packs::answer` and the validating `Config` setters
+(`setting`, `limit`, `font_pack`, `attach`, `output_intent`, `hyphenation`,
+`segmentation`, `pack`) return `Result<_, nome::Error>`. `Error::kind()` is a
+`nome::ErrorKind` -- `Limit` (a [generated limit](../limits.md) reached;
+`name()` is the limit, `pixels-total`), `Refused` (a named refusal such as
+`pdf-ua-figure-alt` or `pack-required`), `Tree` (a document that is not a tree;
+a `TreeBuilder`'s `TreeError` converts with `?`), `Config`, `Executor`
+(`executor-contract`) or `Internal` (a bug in nome, or a panic in your own
+callback: the kind says so and `backtrace()` says where) -- and `message()` is the sentence every host prints
+for that diagnostic. Inside, the engine still unwinds to its boundary, where
+`catch_unwind` turns it into the `Err` and every thread-local the stage
+installed (executor, settings, limits, dictionaries) is restored, so the
+engine renders again; while it runs, nome's panic hook keeps a caught panic off
+stderr and chains to yours otherwise. **A `panic = "abort"` build cannot
+unwind**, so there a refusal still aborts the process: keep the default
+`panic = "unwind"` to get the errors. File I/O errors in this example
+propagate through Result. Engine owns a cloned configuration; configure
 it before construction. Native settings/limits installation still follows the
 execution-thread lifetime described in [settings](../settings.md).
 
@@ -84,7 +102,7 @@ copyleft-only and the end user's choice: show its licence and URL. See
 [settings](../settings.md#pack-requests).
 
 To fail instead of falling back (D1473), make the handler required with
-`.required(true)`: a render with a request that ended without its bytes panics with
+`.required(true)`: a render with a request that ended without its bytes returns the `Err` (kind `Refused`)
 `pack-required: NOTE | NOTE`. A character's font request follows its
 element's `lang` as the fallback does (`zh-Hant` Han asks for cjk-tc).
 
@@ -95,7 +113,7 @@ let pk = std::rc::Rc::new(Packs::defaults()
     .on_pack_status(|s| eprintln!("{} {}", s.pack, s.state.name())));
 let mut cfg = nome::Config::new();
 cfg.packs(Some(pk.clone()));
-let pdf = nome::Engine::new(&cfg).render(&source, medium);
+let pdf = nome::Engine::new(&cfg).render(&source, medium)?; // pack-required is an Err
 for n in pk.take_notes() { eprintln!("{n}"); }
 ```
 The document input is a built DOM; `Expand(html)` is the HTML compiler and `ExpandTree`. To feed a DOM from a parser you bring, see [Bring your own parser](dom-input.md).

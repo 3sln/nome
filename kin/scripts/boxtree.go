@@ -222,7 +222,7 @@ func main() {
 	// p { display: block }` and `head { display: none }`, and HTML's sheet
 	// says both of those among four hundred other things. A row that moved
 	// would have meant the stand-in was wrong, not that the sheet is.
-	eng := nomeapi.New(nomeapi.NewConfig())
+	eng := mustNome(nomeapi.New(nomeapi.NewConfig()))
 	pass, fail := replacedPass(filter, verbose)
 	for _, cs := range c.Cases {
 		if filter != "" && !strings.Contains(cs.Name, filter) {
@@ -230,7 +230,7 @@ func main() {
 		}
 		src := "<html><head><style>" + cs.CSS + "</style></head><body>" +
 			cs.HTML + "</body></html>"
-		d := eng.Expand(src)
+		d := mustNome(eng.Expand(src))
 
 		// THE DISPLAY ARENA IS THE HOST'S, and since D777 it is the host's
 		// FUNCTION: `Display` is the forty lines this gate used to carry, and
@@ -597,4 +597,14 @@ func show(d *nomeapi.Document, boxes, kids *port.Cells, b int32) string {
 		}
 	}
 	return name + "[" + strings.Join(parts, "|") + "]"
+}
+
+
+// mustNome is the old panicking call over nome's error-returning entry
+// points (D1484), for a harness whose checks recover a refusal.
+func mustNome[T any](v T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return v
 }

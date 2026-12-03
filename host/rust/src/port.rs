@@ -616,11 +616,77 @@ pub fn tasks_parallel() -> bool {
     THREADS_AVAILABLE && matches!(std::env::var("NOME_TASKS").as_deref(), Ok("parallel"))
 }
 
+
+// ----------------------------------------------- quiet panics (D1484)
+//
+// A REFUSAL IS THE CALLER'S TO REPORT. The SDK's entry points catch a stage's
+// panic and answer an error (`crate::nome::Error`); without this, Rust's
+// default hook would still print `thread 'main' panicked at ...` for every
+// refused document. While a thread is inside an entry point (`Quiet`), nome's
+// hook records where the panic was raised -- an internal error's backtrace --
+// and prints nothing; outside one it hands the panic to the hook it replaced.
+// A worker thread running a unit inherits its caller's quiet through `Seed`.
+// Under `panic = "abort"` nothing unwinds, so nothing is installed and the
+// process's own hook reports the abort.
+
+thread_local! {
+    static QUIET: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    static QUIET_PLACE: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// A thread inside an SDK entry point, for as long as it lives.
+pub struct Quiet(());
+impl Quiet {
+    pub fn enter() -> Quiet {
+        QUIET.with(|q| q.set(q.get() + 1));
+        Quiet(())
+    }
+}
+impl Drop for Quiet {
+    fn drop(&mut self) { QUIET.with(|q| q.set(q.get().saturating_sub(1))); }
+}
+
+fn quiet_depth() -> u32 { QUIET.with(|q| q.get()) }
+fn set_quiet_depth(d: u32) { QUIET.with(|q| q.set(d)); }
+
+/// Where the last panic caught on this thread was raised, once.
+pub fn quiet_take() -> Option<String> { QUIET_PLACE.with(|p| p.borrow_mut().take()) }
+
+static QUIET_HOOK: std::sync::Once = std::sync::Once::new();
+
+/// Installs nome's panic hook once, in front of whatever hook was there.
+pub fn install_quiet_hook() {
+    #[cfg(panic = "unwind")]
+    QUIET_HOOK.call_once(|| {
+        let prev = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            if quiet_depth() > 0 {
+                let place = match info.location() {
+                    Some(l) => format!("at {}:{}:{}", l.file(), l.line(), l.column()),
+                    None => "at an unknown location".to_string(),
+                };
+                let trace = std::backtrace::Backtrace::capture();
+                let text = if trace.status() == std::backtrace::BacktraceStatus::Captured {
+                    format!("{}\n{}", place, trace)
+                } else {
+                    format!("{} (RUST_BACKTRACE=1 for a backtrace)", place)
+                };
+                QUIET_PLACE.with(|p| *p.borrow_mut() = Some(text));
+            } else {
+                prev(info);
+            }
+        }));
+    });
+    #[cfg(not(panic = "unwind"))]
+    let _ = &QUIET_HOOK;
+}
+
 /// One thread's installs: what a unit on another thread runs under.
 struct Seed {
     settings: std::collections::HashMap<i32, i32>,
     limits: std::collections::HashMap<i32, i32>,
     hyphenation: &'static [u8],
+    quiet: u32,
 }
 
 impl Seed {
@@ -629,6 +695,7 @@ impl Seed {
             settings: INSTALLED.with(|m| m.borrow().clone()),
             limits: INSTALLED_LIMITS.with(|m| m.borrow().clone()),
             hyphenation: installed_hyphenation(),
+            quiet: quiet_depth(),
         }
     }
     /// Installs this seed on the current thread and answers what was there.
@@ -637,13 +704,16 @@ impl Seed {
         let limits = INSTALLED_LIMITS.with(|m| std::mem::replace(&mut *m.borrow_mut(), self.limits.clone()));
         let hyphenation = installed_hyphenation();
         install_hyphenation(self.hyphenation);
-        Seed { settings, limits, hyphenation }
+        let quiet = quiet_depth();
+        set_quiet_depth(self.quiet);
+        Seed { settings, limits, hyphenation, quiet }
     }
     fn restore(self) {
-        let Seed { settings, limits, hyphenation } = self;
+        let Seed { settings, limits, hyphenation, quiet } = self;
         INSTALLED.with(|m| *m.borrow_mut() = settings);
         INSTALLED_LIMITS.with(|m| *m.borrow_mut() = limits);
         install_hyphenation(hyphenation);
+        set_quiet_depth(quiet);
     }
 }
 

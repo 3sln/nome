@@ -153,14 +153,14 @@ func main() {
 			Another sentence repeats this document's shaping and line fitting work.</p>`
 		html := `<style>body,p{margin:0}span{font-variant:small-caps}</style>` +
 			strings.Repeat(para, paragraphs)
-		e := nomeapi.New(nomeapi.NewConfig())
-		d := e.Expand(html)
-		d.Resolve(e)
+		e := mustNome(nomeapi.New(nomeapi.NewConfig()))
+		d := mustNome(e.Expand(html))
+		mustNome(d.Resolve(e))
 		medium := nomeapi.Medium{Inline: 320 * 64, FirstRoom: 480 * 64, NextRoom: 480 * 64}
-		e.Project(d, medium)
+		mustNome(e.Project(d, medium))
 		var before, after runtime.MemStats
 		runtime.ReadMemStats(&before)
-		p := e.Project(d, medium)
+		p := mustNome(e.Project(d, medium))
 		runtime.ReadMemStats(&after)
 		check("BA9 scratch: the fixture occupies eleven pages", fmt.Sprint(p.Pages()), "11")
 		mallocs := (after.Mallocs - before.Mallocs) / paragraphs
@@ -222,10 +222,10 @@ func main() {
 		html := css + "<article><aside></aside>" + strings.Repeat(para, 6) +
 			"</article>" + strings.Repeat(chapter, 5)
 		cfg := nomeapi.NewConfig()
-		renderer := nomeapi.New(cfg)
-		d := renderer.Expand(html)
-		d.Resolve(renderer)
-		p := renderer.Project(d, nomeapi.Medium{Inline: 25600, FirstRoom: 25600, NextRoom: 25600})
+		renderer := mustNome(nomeapi.New(cfg))
+		d := mustNome(renderer.Expand(html))
+		mustNome(d.Resolve(renderer))
+		p := mustNome(renderer.Project(d, nomeapi.Medium{Inline: 25600, FirstRoom: 25600, NextRoom: 25600}))
 		laid, reused := p.LayoutWork()
 		// D1475 (BA10d'): THE PAGE-LOCAL FIT SETTLES THIS BOOK IN ROUND 1.
 		// The first chapter's rebanded paragraph is fitted again on its own
@@ -242,7 +242,7 @@ func main() {
 		check("BA5 incremental: every page round is accounted for",
 			fmt.Sprint(laid+reused >= p.Pages()*(p.Rounds()-1)), "true")
 		// The repeated words have fourteen distinct letters plus the space.
-		cmap := inflated(renderer.Emit(p, d))
+		cmap := inflated(mustNome(renderer.Emit(p, d)))
 		check("BA5 incremental: earlier clean paragraphs keep their Unicode mappings",
 			fmt.Sprint(bytes.Contains(cmap, []byte("\n15 beginbfchar\n"))), "true")
 	}
@@ -251,10 +251,10 @@ func main() {
     // D1207: css-syntax-3 4.3.2 consumes and discards comments, so a comment
     // inside a declaration value separates tokens and contributes no bytes.
     {
-        e:=nomeapi.New(nomeapi.NewConfig())
-        d:=e.Expand(`<style>#c1{background-color:rgb(10/* comment */175/* comment */10/100%)}`+
+        e:=mustNome(nomeapi.New(nomeapi.NewConfig()))
+        d:=mustNome(e.Expand(`<style>#c1{background-color:rgb(10/* comment */175/* comment */10/100%)}`+
             `#c2{color:/*x*/red}</style><p id=c1>a</p><p id=c2>b</p>`+
-            `<p id=c3 style="margin-top:4px /* reset */">c</p>`)
+            `<p id=c3 style="margin-top:4px /* reset */">c</p>`))
         check("comments: a comment between colour channels is a separator",d.Value(byID(d,"c1"),"background-color"),"rgb(10 175 10/100%)")
         check("comments: a leading comment leaves the keyword",d.Value(byID(d,"c2"),"color"),"red")
         check("comments: a trailing inline comment is not part of the length",d.Value(byID(d,"c3"),"margin-top"),"4px")
@@ -263,13 +263,13 @@ func main() {
 	// Four sample rows make the half-pixel clip's coverage 127. At group
 	// opacity 128 the blue child supplies 64 and occludes the red child.
 	if filter == "" || strings.Contains("raster tape: clip at group boundary", filter) {
-		e := nomeapi.New(nomeapi.NewConfig())
-		d := e.Expand(`<style>body{margin:0}.clip{overflow:hidden;width:2.5px;height:4px}
+		e := mustNome(nomeapi.New(nomeapi.NewConfig()))
+		d := mustNome(e.Expand(`<style>body{margin:0}.clip{overflow:hidden;width:2.5px;height:4px}
 			.group{opacity:.5;position:relative;width:4px;height:4px;background:red}
 			.child{position:absolute;inset:0;background:blue}</style>
-			<div class=clip><div class=group><div class=child></div></div></div>`)
-		d.Resolve(e)
-		p := e.Project(d, nomeapi.Medium{Inline: 4*64, FirstRoom: 4*64, NextRoom: 4*64})
+			<div class=clip><div class=group><div class=child></div></div></div>`))
+		mustNome(d.Resolve(e))
+		p := mustNome(e.Project(d, nomeapi.Medium{Inline: 4*64, FirstRoom: 4*64, NextRoom: 4*64}))
 		tape, pixels := port.NewCells(), port.NewCells()
 		p.DisplayList(e, d, 0, tape)
 		code := rasterdl.RdlRender(tape, nil, port.NewCells(), port.NewCells(), 0, 96, 4, 4, 0, 0, pixels, port.NewCells())
@@ -291,14 +291,14 @@ func main() {
 					os.Unsetenv(key)
 				}
 			}()
-			e := nomeapi.New(nomeapi.NewConfig())
-			raw := e.Render(`<!doctype html><style>
+			e := mustNome(nomeapi.New(nomeapi.NewConfig()))
+			raw := mustNome(e.Render(`<!doctype html><style>
 				@page { size: 8px 5px; margin: 1px }
 				html, body { margin: 0 }
 				div { width: 2px; height: 2px; background: red }
 				div + div { break-before: page; background: blue }
 				</style><div></div><div></div>`,
-				nomeapi.Medium{Inline: 8*64, FirstRoom: 5*64, NextRoom: 5*64})
+				nomeapi.Medium{Inline: 8*64, FirstRoom: 5*64, NextRoom: 5*64}))
 			reader := bytes.NewReader(raw)
 			var got []string
 			for reader.Len() > 0 {
@@ -324,14 +324,14 @@ func main() {
 					result = fmt.Sprint(refused)
 				}
 			}()
-			engine := nomeapi.New(nomeapi.NewConfig().Setting("output-format", "svg"))
-			raw := string(engine.Render(`<!doctype html><style>
+			engine := mustNome(nomeapi.New(nomeapi.NewConfig().Setting("output-format", "svg")))
+			raw := string(mustNome(engine.Render(`<!doctype html><style>
 				@page { size: 8px 5px; margin: 1px }
 				html, body { margin: 0 }
 				div { width: 2px; height: 2px; background: red }
 				div + div { break-before: page; background: rgba(0, 0, 255, .5) }
 				</style><div></div><div></div>`,
-				nomeapi.Medium{Inline: 8 * 64, FirstRoom: 5 * 64, NextRoom: 5 * 64}))
+				nomeapi.Medium{Inline: 8 * 64, FirstRoom: 5 * 64, NextRoom: 5 * 64})))
 			pages := strings.Split(raw, "<?xml ")
 			var out []string
 			for _, page := range pages[1:] {
@@ -357,13 +357,13 @@ func main() {
 				}
 			}()
 			configuration := nomeapi.NewConfig().Setting("output-format", "png").Setting("raster-dpi", "192")
-			engine := nomeapi.New(configuration)
-			raw := engine.Render(`<!doctype html><style>
+			engine := mustNome(nomeapi.New(configuration))
+			raw := mustNome(engine.Render(`<!doctype html><style>
 				@page { size: 8.25px 5.25px; margin: 0 }
 				html, body { margin: 0 }
 				div { width: 2px; height: 2px; background: red }
 				</style><div></div>`,
-				nomeapi.Medium{Inline: 528, FirstRoom: 336, NextRoom: 336})
+				nomeapi.Medium{Inline: 528, FirstRoom: 336, NextRoom: 336}))
 			img, err := png.Decode(bytes.NewReader(raw))
 			if err != nil {
 				return err.Error()
@@ -379,10 +379,10 @@ func main() {
     // D1209: white space that collapses away generates no anonymous block
     // (CSS 2.1 9.2.2.1), so it is no sibling for css-break-3 3.1.1.
     {
-        e:=nomeapi.New(nomeapi.NewConfig())
+        e:=mustNome(nomeapi.New(nomeapi.NewConfig()))
         pages:=func(html string) string {
-            d:=e.Expand(`<html><head><style>body{margin:0}</style></head><body>`+html+`</body></html>`)
-            return fmt.Sprint(e.Project(d,nomeapi.Medium{Inline:6400,FirstRoom:6400,NextRoom:6400}).Pages())
+            d:=mustNome(e.Expand(`<html><head><style>body{margin:0}</style></head><body>`+html+`</body></html>`))
+            return fmt.Sprint(mustNome(e.Project(d,nomeapi.Medium{Inline:6400,FirstRoom:6400,NextRoom:6400})).Pages())
         }
         check("blank blocks: a last child's page break before trailing white space adds no page",pages("<div style='break-after:page'>Page</div>\n"),"1")
         check("blank blocks: the value still travels out to the container",pages("<div><div style='break-after:page'>a</div> </div><p>b</p>"),"2")
@@ -394,8 +394,8 @@ func main() {
     // background, or body's when the root's is transparent with no image,
     // paints the page box's border box (the page area) under everything.
     {
-        e:=nomeapi.New(nomeapi.NewConfig())
-        page:=func(html string) string { return string(readable(e.Render(html,nomeapi.Medium{Inline:6400,FirstRoom:6400,NextRoom:6400}))) }
+        e:=mustNome(nomeapi.New(nomeapi.NewConfig()))
+        page:=func(html string) string { return string(readable(mustNome(e.Render(html,nomeapi.Medium{Inline:6400,FirstRoom:6400,NextRoom:6400})))) }
         fill:=func(rgb string) string { return rgb+" rg\n0 75 m\n75 75 l\n75 0 l\n0 0 l\nh\nf" }
         green:=page(`<style>body{margin:0;background:green}</style><p>x</p>`)
         check("canvas: body's background propagates to the page",fmt.Sprint(strings.Contains(green,fill("0 0.502 0"))),"true")
@@ -409,8 +409,8 @@ func main() {
     // D1211: css-values-4 6.1 -- a unitless zero is a <length>, so
     // `font-size: 0` is a zero size (WPT font-size-zero-1) and not the parent's.
     {
-        e:=nomeapi.New(nomeapi.NewConfig())
-        page:=func(html string) string { return string(readable(e.Render(html,nomeapi.Medium{Inline:38400,FirstRoom:38400,NextRoom:38400}))) }
+        e:=mustNome(nomeapi.New(nomeapi.NewConfig()))
+        page:=func(html string) string { return string(readable(mustNome(e.Render(html,nomeapi.Medium{Inline:38400,FirstRoom:38400,NextRoom:38400})))) }
         lines:=func(html string) string {
             ys:=map[string]bool{};for _,m:=range regexp.MustCompile(`1 0 0 1 [0-9.]+ ([0-9.]+) Tm`).FindAllStringSubmatch(page(html),-1) {ys[m[1]]=true}
             out:=[]string{};for y:=range ys {out=append(out,y)};sort.Strings(out);return strings.Join(out," ")
@@ -431,10 +431,10 @@ func main() {
         cfg.Resolver("https",func(u string) resources.Outcome {
             b,err:=os.ReadFile(filepath.Join(os.Args[1],"..",strings.TrimPrefix(u,"https://example.org/f/")));if err!=nil {return resources.Outcome{}}
             return resources.Outcome{Kind:resources.Found,Bytes:b}})
-        g:=nomeapi.New(cfg)
+        g:=mustNome(nomeapi.New(cfg))
         red:=func(css, body string) string {
-            d:=g.Expand(`<style>@font-face{font-family:Ahem;src:url(wpt/fonts/Ahem.ttf)}@font-face{font-family:NoZero;src:url(fonts/LookupsLatin.ttf)}body{margin:0}#r{height:4px;background:red}`+css+`</style>`+body);d.Resolve(g)
-            pr:=g.Project(d,nomeapi.Medium{Inline:51200,FirstRoom:51200,NextRoom:51200,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()})
+            d:=mustNome(g.Expand(`<style>@font-face{font-family:Ahem;src:url(wpt/fonts/Ahem.ttf)}@font-face{font-family:NoZero;src:url(fonts/LookupsLatin.ttf)}body{margin:0}#r{height:4px;background:red}`+css+`</style>`+body));mustNome(d.Resolve(g))
+            pr:=mustNome(g.Project(d,nomeapi.Medium{Inline:51200,FirstRoom:51200,NextRoom:51200,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}))
             t:=port.NewCells();pr.DisplayList(g,d,0,t);var out []string
             for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
                 if displaylist.DlOp(t,a)!=displaylist.DlFill() || displaylist.DlFillColour(t,a)!=-65536 {continue}
@@ -467,7 +467,7 @@ func main() {
         // a rounded-up ascent (820) darkens the same row: rows that keep the
         // rule against a "fix" that would not be one.
         base:=func(css string) string {
-            pdf:=readable(g.Render(`<style>@font-face{font-family:Ahem;src:url(wpt/fonts/Ahem.ttf)}body{margin:0}p{margin:0;font-family:Ahem}`+css+`</style><p>X<br>X</p>`,nomeapi.Medium{Inline:51200,FirstRoom:51200,NextRoom:51200,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}))
+            pdf:=readable(mustNome(g.Render(`<style>@font-face{font-family:Ahem;src:url(wpt/fonts/Ahem.ttf)}body{margin:0}p{margin:0;font-family:Ahem}`+css+`</style><p>X<br>X</p>`,nomeapi.Medium{Inline:51200,FirstRoom:51200,NextRoom:51200,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()})))
             box:=regexp.MustCompile(`/MediaBox \[0 0 [0-9.]+ ([0-9.]+)\]`).FindSubmatch(pdf)
             ms:=regexp.MustCompile(`1 0 0 1 [0-9.]+ ([0-9.]+) Tm`).FindAllSubmatch(pdf,-1)
             if box==nil || len(ms)<2 { return "no text" }
@@ -487,12 +487,12 @@ func main() {
     // against its whole fragmented containing block and drawn on the page its
     // offset falls in. Blue fills as x,y,w,h on one page.
     {
-        e:=nomeapi.New(nomeapi.NewConfig())
+        e:=mustNome(nomeapi.New(nomeapi.NewConfig()))
         med:=nomeapi.Medium{Inline:25600,FirstRoom:12800,NextRoom:12800,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
-        doc:=func(body string) *nomeapi.Document { return e.Expand(`<style>body{margin:0}p{margin:0}.b{background:blue}</style>`+body) }
-        pages:=func(body string) string { return fmt.Sprint(e.Project(doc(body),med).Pages()) }
+        doc:=func(body string) *nomeapi.Document { return mustNome(e.Expand(`<style>body{margin:0}p{margin:0}.b{background:blue}</style>`+body)) }
+        pages:=func(body string) string { return fmt.Sprint(mustNome(e.Project(doc(body),med)).Pages()) }
         blue:=func(body string, page int32) string {
-            d:=doc(body);pr:=e.Project(d,med);t:=port.NewCells();pr.DisplayList(e,d,page,t);var out []string
+            d:=doc(body);pr:=mustNome(e.Project(d,med));t:=port.NewCells();pr.DisplayList(e,d,page,t);var out []string
             for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
                 if displaylist.DlOp(t,a)!=displaylist.DlFill() || displaylist.DlFillColour(t,a)!=-16776961 {continue}
                 p:=displaylist.DlFillPathAt(t,a);x0,y0:=port.CellsAt(t,p+2),port.CellsAt(t,p+3);x1,y1:=x0,y0
@@ -525,13 +525,13 @@ func main() {
         // other box does (css-break-3 4.4). Until D1385 a paginated
         // paragraph was as tall as its lines, so `height:300vh` with text
         // printed one page (B18 finding B16.1); the same box empty, three.
-        glyphs:=func(body string, page int32) int { d:=doc(body);d.Resolve(e);pr:=e.Project(d,med);t:=port.NewCells();pr.DisplayList(e,d,page,t);n:=0
+        glyphs:=func(body string, page int32) int { d:=doc(body);mustNome(d.Resolve(e));pr:=mustNome(e.Project(d,med));t:=port.NewCells();pr.DisplayList(e,d,page,t);n:=0
             for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) { if displaylist.DlOp(t,a)==displaylist.DlGlyphs() || displaylist.DlOp(t,a)==29 {n++} };return n }
         // RESOLVED, so the text pass runs and the paragraph has line boxes:
         // unresolved, these boxes hold no lines and pass either way.
-        rpages:=func(body string) string { d:=doc(body);d.Resolve(e);return fmt.Sprint(e.Project(d,med).Pages()) }
+        rpages:=func(body string) string { d:=doc(body);mustNome(d.Resolve(e));return fmt.Sprint(mustNome(e.Project(d,med)).Pages()) }
         rfill:=func(body string, page int32) string {
-            d:=doc(body);d.Resolve(e);pr:=e.Project(d,med);t:=port.NewCells();pr.DisplayList(e,d,page,t);var out []string
+            d:=doc(body);mustNome(d.Resolve(e));pr:=mustNome(e.Project(d,med));t:=port.NewCells();pr.DisplayList(e,d,page,t);var out []string
             for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
                 if displaylist.DlOp(t,a)!=displaylist.DlFill() || displaylist.DlFillColour(t,a)!=-16776961 {continue}
                 p:=displaylist.DlFillPathAt(t,a);x0,y0:=port.CellsAt(t,p+2),port.CellsAt(t,p+3);x1,y1:=x0,y0
@@ -547,7 +547,7 @@ func main() {
         check("carried size: and not again on the next",fmt.Sprint(glyphs(para,1)),"0")
         check("carried size: a paragraph's minimum height carries too",rpages(`<div style="min-height:400px">x</div><div style="height:50px"></div>`),"3")
         rblue:=func(body string, page int32) string {
-            d:=doc(body);d.Resolve(e);pr:=e.Project(d,med);t:=port.NewCells();pr.DisplayList(e,d,page,t);var out []string
+            d:=doc(body);mustNome(d.Resolve(e));pr:=mustNome(e.Project(d,med));t:=port.NewCells();pr.DisplayList(e,d,page,t);var out []string
             for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
                 if displaylist.DlOp(t,a)!=displaylist.DlFill() || displaylist.DlFillColour(t,a)!=-16776961 {continue}
                 p:=displaylist.DlFillPathAt(t,a);y0,y1:=port.CellsAt(t,p+3),port.CellsAt(t,p+3)
@@ -573,7 +573,7 @@ func main() {
         // A table cell is laid out once to be MEASURED, in no page tree,
         // and that row came first, so PageOf answered -1 for every cell (B18
         // finding B16.4: 6,054 placed boxes in `bb fragassert`).
-        pageOfTag:=func(body, tag string) string { d:=doc(body);d.Resolve(e);pr:=e.Project(d,med);var out []string
+        pageOfTag:=func(body, tag string) string { d:=doc(body);mustNome(d.Resolve(e));pr:=mustNome(e.Project(d,med));var out []string
             for b:=int32(0);b<d.BoxCount(e);b++ { if el:=d.BoxAt(e,b,boxtree.BfEl());el>=0&&d.TagName(el)==tag {out=append(out,fmt.Sprint(pr.PageOf(b)))} };return strings.Join(out," ") }
         check("page of: a table cell is on the page its row is drawn on",pageOfTag(`<div style="height:150px"></div><table><tr><td style="height:100px">a</td></tr><tr><td>b</td></tr></table>`,"td"),"1 1")
         check("page of: and a cell on the first page answers it",pageOfTag(`<table><tr><td>a</td></tr></table>`,"td"),"0")
@@ -588,12 +588,12 @@ func main() {
     // up to what is left of its size, and the next fragment takes only the
     // rest (pages 200px = 12800 LU). Blue fills as x,y,w,h on one page.
     {
-        e:=nomeapi.New(nomeapi.NewConfig())
+        e:=mustNome(nomeapi.New(nomeapi.NewConfig()))
         med:=nomeapi.Medium{Inline:25600,FirstRoom:12800,NextRoom:12800,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
-        doc:=func(body string) *nomeapi.Document { return e.Expand(`<style>body{margin:0}p{margin:0}.b{background:blue}</style>`+body) }
-        pages:=func(body string) string { return fmt.Sprint(e.Project(doc(body),med).Pages()) }
+        doc:=func(body string) *nomeapi.Document { return mustNome(e.Expand(`<style>body{margin:0}p{margin:0}.b{background:blue}</style>`+body)) }
+        pages:=func(body string) string { return fmt.Sprint(mustNome(e.Project(doc(body),med)).Pages()) }
         blue:=func(body string, page int32) string {
-            d:=doc(body);pr:=e.Project(d,med);t:=port.NewCells();pr.DisplayList(e,d,page,t);var out []string
+            d:=doc(body);pr:=mustNome(e.Project(d,med));t:=port.NewCells();pr.DisplayList(e,d,page,t);var out []string
             for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
                 if displaylist.DlOp(t,a)!=displaylist.DlFill() || displaylist.DlFillColour(t,a)!=-16776961 {continue}
                 p:=displaylist.DlFillPathAt(t,a);x0,y0:=port.CellsAt(t,p+2),port.CellsAt(t,p+3);x1,y1:=x0,y0
@@ -619,11 +619,11 @@ func main() {
     // its class C point like any other: it fills the rest of this page and
     // its rest heads the next (pages 200px = 12800 LU; fills x,y,w,h).
     {
-        e:=nomeapi.New(nomeapi.NewConfig())
+        e:=mustNome(nomeapi.New(nomeapi.NewConfig()))
         med:=nomeapi.Medium{Inline:25600,FirstRoom:12800,NextRoom:12800,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
-        doc:=func(body string) *nomeapi.Document { return e.Expand(`<style>body{margin:0}p{margin:0}.b{background:blue}.r{background:red}</style>`+body) }
+        doc:=func(body string) *nomeapi.Document { return mustNome(e.Expand(`<style>body{margin:0}p{margin:0}.b{background:blue}.r{background:red}</style>`+body)) }
         fills:=func(body string, page int32, colour int32) string {
-            d:=doc(body);pr:=e.Project(d,med);t:=port.NewCells();pr.DisplayList(e,d,page,t);var out []string
+            d:=doc(body);pr:=mustNome(e.Project(d,med));t:=port.NewCells();pr.DisplayList(e,d,page,t);var out []string
             for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
                 if displaylist.DlOp(t,a)!=displaylist.DlFill() || displaylist.DlFillColour(t,a)!=colour {continue}
                 p:=displaylist.DlFillPathAt(t,a);x0,y0:=port.CellsAt(t,p+2),port.CellsAt(t,p+3);x1,y1:=x0,y0
@@ -645,11 +645,11 @@ func main() {
     // definite size is consumed across columns as across pages (200px pages;
     // two 100px columns, no gap; fills x,y,w,h).
     {
-        e:=nomeapi.New(nomeapi.NewConfig())
+        e:=mustNome(nomeapi.New(nomeapi.NewConfig()))
         med:=nomeapi.Medium{Inline:25600,FirstRoom:12800,NextRoom:12800,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
-        doc:=func(body string) *nomeapi.Document { return e.Expand(`<style>body{margin:0}p{margin:0}.b{background:blue}</style>`+body) }
+        doc:=func(body string) *nomeapi.Document { return mustNome(e.Expand(`<style>body{margin:0}p{margin:0}.b{background:blue}</style>`+body)) }
         blue:=func(body string, page int32) string {
-            d:=doc(body);pr:=e.Project(d,med);t:=port.NewCells();pr.DisplayList(e,d,page,t);var out []string
+            d:=doc(body);pr:=mustNome(e.Project(d,med));t:=port.NewCells();pr.DisplayList(e,d,page,t);var out []string
             for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
                 if displaylist.DlOp(t,a)!=displaylist.DlFill() || displaylist.DlFillColour(t,a)!=-16776961 {continue}
                 p:=displaylist.DlFillPathAt(t,a);x0,y0:=port.CellsAt(t,p+2),port.CellsAt(t,p+3);x1,y1:=x0,y0
@@ -667,11 +667,11 @@ func main() {
     // B8: multicol leftovers. Pages 200px = 12800 LU, 400px wide; two
     // columns with no gap are 200px (12800) each. Fills x,y,w,h on one page.
     {
-        e:=nomeapi.New(nomeapi.NewConfig())
+        e:=mustNome(nomeapi.New(nomeapi.NewConfig()))
         med:=nomeapi.Medium{Inline:25600,FirstRoom:12800,NextRoom:12800,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
-        doc:=func(body string) *nomeapi.Document { d:=e.Expand(`<style>body{margin:0}p{margin:0;line-height:20px;orphans:1;widows:1}.b{background:blue}.r{background:red}</style>`+body);d.Resolve(e);return d }
+        doc:=func(body string) *nomeapi.Document { d:=mustNome(e.Expand(`<style>body{margin:0}p{margin:0;line-height:20px;orphans:1;widows:1}.b{background:blue}.r{background:red}</style>`+body));mustNome(d.Resolve(e));return d }
         fills:=func(body string, page int32, colour int32) string {
-            d:=doc(body);pr:=e.Project(d,med);t:=port.NewCells();pr.DisplayList(e,d,page,t);var out []string
+            d:=doc(body);pr:=mustNome(e.Project(d,med));t:=port.NewCells();pr.DisplayList(e,d,page,t);var out []string
             for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
                 if displaylist.DlOp(t,a)!=displaylist.DlFill() || displaylist.DlFillColour(t,a)!=colour {continue}
                 p:=displaylist.DlFillPathAt(t,a);x0,y0:=port.CellsAt(t,p+2),port.CellsAt(t,p+3);x1,y1:=x0,y0
@@ -681,7 +681,7 @@ func main() {
         }
         blue:=func(body string, page int32) string { return fills(body,page,-16776961) }
         red:=func(body string, page int32) string { return fills(body,page,-65536) }
-        pages:=func(body string) string { return fmt.Sprint(e.Project(doc(body),med).Pages()) }
+        pages:=func(body string) string { return fmt.Sprint(mustNome(e.Project(doc(body),med)).Pages()) }
         // css-break-3 3.2/4.4: a class A break the rules refuse (the
         // `break-after: avoid` paragraph's, at a column's foot) is not
         // answered by moving that paragraph whole when a class B point
@@ -766,12 +766,12 @@ func main() {
     // 20px, a calling line 1542 LU (its superscript call); notes blue,
     // paragraphs red. Fills x,y,w,h.
     {
-        cfg:=nomeapi.NewConfig();cfg.Setting("extensions","on");e:=nomeapi.New(cfg)
-        off:=nomeapi.New(nomeapi.NewConfig())
+        cfg:=nomeapi.NewConfig();cfg.Setting("extensions","on");e:=mustNome(nomeapi.New(cfg))
+        off:=mustNome(nomeapi.New(nomeapi.NewConfig()))
         med:=nomeapi.Medium{Inline:25600,FirstRoom:12800,NextRoom:12800,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
         sheet:=`<style>body{margin:0}p{margin:0;line-height:20px;orphans:1;widows:1}.r{background:red}.n{float:-nome-column-footnote;display:block;background:blue;line-height:20px}</style>`
         fills:=func(eng *nomeapi.Engine, body string, page int32, colour int32) string {
-            d:=eng.Expand(sheet+body);d.Resolve(eng);pr:=eng.Project(d,med);t:=port.NewCells();pr.DisplayList(eng,d,page,t);var out []string
+            d:=mustNome(eng.Expand(sheet+body));mustNome(d.Resolve(eng));pr:=mustNome(eng.Project(d,med));t:=port.NewCells();pr.DisplayList(eng,d,page,t);var out []string
             for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
                 if displaylist.DlOp(t,a)!=displaylist.DlFill() || displaylist.DlFillColour(t,a)!=colour {continue}
                 p:=displaylist.DlFillPathAt(t,a);x0,y0:=port.CellsAt(t,p+2),port.CellsAt(t,p+3);x1,y1:=x0,y0
@@ -781,7 +781,7 @@ func main() {
         }
         blue:=func(body string, page int32) string { return fills(e,body,page,-16776961) }
         red:=func(body string, page int32) string { return fills(e,body,page,-65536) }
-        pages:=func(body string) string { d:=e.Expand(sheet+body);d.Resolve(e);return fmt.Sprint(e.Project(d,med).Pages()) }
+        pages:=func(body string) string { d:=mustNome(e.Expand(sheet+body));mustNome(d.Resolve(e));return fmt.Sprint(mustNome(e.Project(d,med)).Pages()) }
         mc:=func(body string) string { return `<div style="columns:2;column-gap:0;column-fill:auto;height:100px">`+body+`</div>` }
         // A 20px body at the foot of a 100px column, as wide as the column.
         check("B8 colnote: a body goes to its column's foot",blue(mc(`<p>a<span class=n>n</span></p><p>b</p>`),0),"0,5120,12800,1280")
@@ -819,7 +819,7 @@ func main() {
         // With the flag off the value is dropped (SPEC 12.2's two locks):
         // the body is an ordinary block in the flow, below a's line.
         check("B8 colnote: with extensions off the value is dropped",fills(off,mc(`<p>a<span class=n>n</span></p><p>b</p>`),0,-16776961),"0,1280,12800,1280")
-        check("B8 colnote: and float keeps its earlier value",func() string { d:=off.Expand(`<p><span id=x style="float:left;float:-nome-column-footnote">n</span></p>`);return d.Value(byID(d,"x"),"float") }()+" "+func() string { d:=e.Expand(`<p><span id=x style="float:left;float:-NOME-column-footnote">n</span></p>`);return d.Value(byID(d,"x"),"float") }()+" "+func() string { d:=e.Expand(`<p><span id=x style="float:left;float:-nome-column-footnote x">n</span></p>`);return d.Value(byID(d,"x"),"float") }(),"left -NOME-column-footnote left")
+        check("B8 colnote: and float keeps its earlier value",func() string { d:=mustNome(off.Expand(`<p><span id=x style="float:left;float:-nome-column-footnote">n</span></p>`));return d.Value(byID(d,"x"),"float") }()+" "+func() string { d:=mustNome(e.Expand(`<p><span id=x style="float:left;float:-NOME-column-footnote">n</span></p>`));return d.Value(byID(d,"x"),"float") }()+" "+func() string { d:=mustNome(e.Expand(`<p><span id=x style="float:left;float:-nome-column-footnote x">n</span></p>`));return d.Value(byID(d,"x"),"float") }(),"left -NOME-column-footnote left")
     }
 
     // B12 `-nome-caption-page` (SPEC 12.2, the `extensions` flag on): which
@@ -827,12 +827,12 @@ func main() {
     // 400px wide; the table is 200px wide with no spacing, its rows 40px
     // (red); captions 20px (blue). Fills x,y,w,h per page.
     {
-        cfg:=nomeapi.NewConfig();cfg.Setting("extensions","on");e:=nomeapi.New(cfg)
-        off:=nomeapi.New(nomeapi.NewConfig())
+        cfg:=nomeapi.NewConfig();cfg.Setting("extensions","on");e:=mustNome(nomeapi.New(cfg))
+        off:=mustNome(nomeapi.New(nomeapi.NewConfig()))
         med:=nomeapi.Medium{Inline:25600,FirstRoom:6400,NextRoom:6400,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
         sheet:=`<style>body{margin:0}table{width:200px;border-spacing:0}td{padding:0;height:40px;background:red}caption{line-height:20px;background:blue}</style>`
         fills:=func(eng *nomeapi.Engine, body string, page int32, colour int32) string {
-            d:=eng.Expand(sheet+body);d.Resolve(eng);pr:=eng.Project(d,med);if page>=pr.Pages() {return "none"};t:=port.NewCells();pr.DisplayList(eng,d,page,t);var out []string
+            d:=mustNome(eng.Expand(sheet+body));mustNome(d.Resolve(eng));pr:=mustNome(eng.Project(d,med));if page>=pr.Pages() {return "none"};t:=port.NewCells();pr.DisplayList(eng,d,page,t);var out []string
             for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
                 if displaylist.DlOp(t,a)!=displaylist.DlFill() || displaylist.DlFillColour(t,a)!=colour {continue}
                 p:=displaylist.DlFillPathAt(t,a);x0,y0:=port.CellsAt(t,p+2),port.CellsAt(t,p+3);x1,y1:=x0,y0
@@ -842,7 +842,7 @@ func main() {
         }
         blue:=func(body string, page int32) string { return fills(e,body,page,-16776961) }
         red:=func(body string, page int32) string { return fills(e,body,page,-65536) }
-        pages:=func(body string) string { d:=e.Expand(sheet+body);d.Resolve(e);return fmt.Sprint(e.Project(d,med).Pages()) }
+        pages:=func(body string) string { d:=mustNome(e.Expand(sheet+body));mustNome(d.Resolve(e));return fmt.Sprint(mustNome(e.Project(d,med)).Pages()) }
         rows:=strings.Repeat(`<tr><td></td></tr>`,4)
         top:=func(v string) string { return `<table><caption style="-nome-caption-page:`+v+`">c</caption>`+rows+`</table>` }
         bot:=func(v string) string { return `<table><caption style="caption-side:bottom;-nome-caption-page:`+v+`">c</caption>`+rows+`</table>` }
@@ -871,7 +871,7 @@ func main() {
         check("B12 capage: an all bottom caption is reserved on every page",blue(thin,0)+" | "+blue(thin,1)+" | "+pages(thin),"0,3840,12800,1280 | 0,3840,12800,1280 | 2")
         // A repeated caption draws its text too: the copy takes the first
         // copy's line window (`rd-table-repeat-windows`), one glyph run a page.
-        glyphs:=func(body string, page int32) int { d:=e.Expand(sheet+body);d.Resolve(e);pr:=e.Project(d,med);t:=port.NewCells();pr.DisplayList(e,d,page,t);n:=0
+        glyphs:=func(body string, page int32) int { d:=mustNome(e.Expand(sheet+body));mustNome(d.Resolve(e));pr:=mustNome(e.Project(d,med));t:=port.NewCells();pr.DisplayList(e,d,page,t);n:=0
             for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) { if displaylist.DlOp(t,a)==displaylist.DlGlyphs() {n++} };return n }
         check("B12 capage: a repeated caption draws its text on every page",fmt.Sprint(glyphs(thin,0)," ",glyphs(thin,1)),"1 1")
         // A table that fits one page is its first and only fragment.
@@ -892,11 +892,11 @@ func main() {
     // same parts turned. Logical sizes, so the sheet says what the
     // horizontal one does.
     {
-        cfg:=nomeapi.NewConfig();cfg.Setting("extensions","on");e:=nomeapi.New(cfg)
+        cfg:=nomeapi.NewConfig();cfg.Setting("extensions","on");e:=mustNome(nomeapi.New(cfg))
         med:=nomeapi.Medium{Inline:25600,FirstRoom:6400,NextRoom:6400,Mode:wm.WmVerticalRl(),Dir:wm.WmLtr()}
         sheet:=`<style>html{writing-mode:vertical-rl}body{margin:0}table{inline-size:200px;border-spacing:0}td{padding:0;block-size:40px;background:red}caption{line-height:20px;background:blue}</style>`
         fills:=func(body string, page int32, colour int32) string {
-            d:=e.Expand(sheet+body);d.Resolve(e);pr:=e.Project(d,med);if page>=pr.Pages() {return "none"};t:=port.NewCells();pr.DisplayList(e,d,page,t);var out []string
+            d:=mustNome(e.Expand(sheet+body));mustNome(d.Resolve(e));pr:=mustNome(e.Project(d,med));if page>=pr.Pages() {return "none"};t:=port.NewCells();pr.DisplayList(e,d,page,t);var out []string
             for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
                 if displaylist.DlOp(t,a)!=displaylist.DlFill() || displaylist.DlFillColour(t,a)!=colour {continue}
                 p:=displaylist.DlFillPathAt(t,a);x0,y0:=port.CellsAt(t,p+2),port.CellsAt(t,p+3);x1,y1:=x0,y0
@@ -929,7 +929,7 @@ func main() {
         check("B12 capage vertical: an all bottom caption is reserved on every page",
             blue(bot("all"),0)+" | "+blue(bot("all"),1)+" | "+red(bot("all"),1),
             "0,0,1280,12800 | 0,0,1280,12800 | 3840,0,2560,12800 1280,0,2560,12800")
-        glyphs:=func(body string, page int32) int { d:=e.Expand(sheet+body);d.Resolve(e);pr:=e.Project(d,med);t:=port.NewCells();pr.DisplayList(e,d,page,t);n:=0
+        glyphs:=func(body string, page int32) int { d:=mustNome(e.Expand(sheet+body));mustNome(d.Resolve(e));pr:=mustNome(e.Project(d,med));t:=port.NewCells();pr.DisplayList(e,d,page,t);n:=0
             for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) { if displaylist.DlOp(t,a)==displaylist.DlGlyphs() {n++} };return n }
         check("B12 capage vertical: a repeated caption draws its text on every page",
             fmt.Sprint(glyphs(top("all"),0)," ",glyphs(top("all"),1)," ",glyphs(top("first"),1)),"1 1 0")
@@ -940,12 +940,12 @@ func main() {
     // the next one's top, while the box ends where its size does and what
     // follows it keeps its place. Pages 200px = 12800 LU; fills x,y,w,h.
     {
-        e:=nomeapi.New(nomeapi.NewConfig())
+        e:=mustNome(nomeapi.New(nomeapi.NewConfig()))
         med:=nomeapi.Medium{Inline:25600,FirstRoom:12800,NextRoom:12800,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
-        doc:=func(body string) *nomeapi.Document { return e.Expand(`<style>body{margin:0}p{margin:0}.b{background:blue}.r{background:red}</style>`+body) }
-        pages:=func(body string) string { return fmt.Sprint(e.Project(doc(body),med).Pages()) }
+        doc:=func(body string) *nomeapi.Document { return mustNome(e.Expand(`<style>body{margin:0}p{margin:0}.b{background:blue}.r{background:red}</style>`+body)) }
+        pages:=func(body string) string { return fmt.Sprint(mustNome(e.Project(doc(body),med)).Pages()) }
         fills:=func(body string, page int32, colour int32) string {
-            d:=doc(body);pr:=e.Project(d,med);t:=port.NewCells();pr.DisplayList(e,d,page,t);var out []string
+            d:=doc(body);pr:=mustNome(e.Project(d,med));t:=port.NewCells();pr.DisplayList(e,d,page,t);var out []string
             for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
                 if displaylist.DlOp(t,a)!=displaylist.DlFill() || displaylist.DlFillColour(t,a)!=colour {continue}
                 p:=displaylist.DlFillPathAt(t,a);x0,y0:=port.CellsAt(t,p+2),port.CellsAt(t,p+3);x1,y1:=x0,y0
@@ -985,13 +985,13 @@ func main() {
     // page are parallel flows, each broken at its own break opportunities.
     // Pages 200px = 12800 LU; fills x,y,w,h.
     {
-        e:=nomeapi.New(nomeapi.NewConfig())
+        e:=mustNome(nomeapi.New(nomeapi.NewConfig()))
         med:=nomeapi.Medium{Inline:25600,FirstRoom:12800,NextRoom:12800,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
-        doc:=func(body string) *nomeapi.Document { return e.Expand(`<style>body{margin:0}p{margin:0}.b{background:blue}.r{background:red}td{padding:0}table{border-spacing:0}</style>`+body) }
-        pages:=func(body string) string { return fmt.Sprint(e.Project(doc(body),med).Pages()) }
-        sliced:=func(body string) string { return fmt.Sprint(e.Project(doc(body),med).Sliced()) }
+        doc:=func(body string) *nomeapi.Document { return mustNome(e.Expand(`<style>body{margin:0}p{margin:0}.b{background:blue}.r{background:red}td{padding:0}table{border-spacing:0}</style>`+body)) }
+        pages:=func(body string) string { return fmt.Sprint(mustNome(e.Project(doc(body),med)).Pages()) }
+        sliced:=func(body string) string { return fmt.Sprint(mustNome(e.Project(doc(body),med)).Sliced()) }
         fills:=func(body string, page int32, colour int32) string {
-            d:=doc(body);pr:=e.Project(d,med);t:=port.NewCells();pr.DisplayList(e,d,page,t);var out []string
+            d:=doc(body);pr:=mustNome(e.Project(d,med));t:=port.NewCells();pr.DisplayList(e,d,page,t);var out []string
             for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
                 if displaylist.DlOp(t,a)!=displaylist.DlFill() || displaylist.DlFillColour(t,a)!=colour {continue}
                 p:=displaylist.DlFillPathAt(t,a);x0,y0:=port.CellsAt(t,p+2),port.CellsAt(t,p+3);x1,y1:=x0,y0
@@ -1000,7 +1000,7 @@ func main() {
             };return strings.Join(out," ")
         }
         clips:=func(body string, page int32) string {
-            d:=doc(body);pr:=e.Project(d,med);t:=port.NewCells();pr.DisplayList(e,d,page,t);var out []string
+            d:=doc(body);pr:=mustNome(e.Project(d,med));t:=port.NewCells();pr.DisplayList(e,d,page,t);var out []string
             for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
                 if displaylist.DlOp(t,a)!=displaylist.DlClipPush() {continue}
                 p:=displaylist.DlClipPathAt(t,a);y0:=port.CellsAt(t,p+3);y1:=y0
@@ -1040,13 +1040,13 @@ func main() {
     // D1298 (B2): content crossing a page is never lost, the flows. Same
     // pages (200px = 12800 LU, 400px wide) and fills x,y,w,h as D1296's.
     {
-        e:=nomeapi.New(nomeapi.NewConfig())
+        e:=mustNome(nomeapi.New(nomeapi.NewConfig()))
         med:=nomeapi.Medium{Inline:25600,FirstRoom:12800,NextRoom:12800,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
-        doc:=func(body string) *nomeapi.Document { return e.Expand(`<style>body{margin:0}p{margin:0}.b{background:blue}.r{background:red}</style>`+body) }
-        pages:=func(body string) string { return fmt.Sprint(e.Project(doc(body),med).Pages()) }
-        sliced:=func(body string) string { return fmt.Sprint(e.Project(doc(body),med).Sliced()) }
+        doc:=func(body string) *nomeapi.Document { return mustNome(e.Expand(`<style>body{margin:0}p{margin:0}.b{background:blue}.r{background:red}</style>`+body)) }
+        pages:=func(body string) string { return fmt.Sprint(mustNome(e.Project(doc(body),med)).Pages()) }
+        sliced:=func(body string) string { return fmt.Sprint(mustNome(e.Project(doc(body),med)).Sliced()) }
         fills:=func(body string, page int32, colour int32) string {
-            d:=doc(body);pr:=e.Project(d,med);t:=port.NewCells();pr.DisplayList(e,d,page,t);var out []string
+            d:=doc(body);pr:=mustNome(e.Project(d,med));t:=port.NewCells();pr.DisplayList(e,d,page,t);var out []string
             for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
                 if displaylist.DlOp(t,a)!=displaylist.DlFill() || displaylist.DlFillColour(t,a)!=colour {continue}
                 p:=displaylist.DlFillPathAt(t,a);x0,y0:=port.CellsAt(t,p+2),port.CellsAt(t,p+3);x1,y1:=x0,y0
@@ -1086,12 +1086,12 @@ func main() {
         // css-gcpm-3 2: an inline-block in an inline footnote shrinks to
         // fit and the note completes; it was never complete, and the flow
         // re-placed it on every page up to the page limit.
-        fe:=nomeapi.New(nomeapi.NewConfig().Limit("pages",40))
-        fd:=fe.Expand(`<style>body{margin:0}.n{float:footnote;footnote-display:inline}</style><p>Body<span class=n>Note <span style="display:inline-block">IB</span> end</span> more.</p>`)
-        fd.Resolve(fe)
+        fe:=mustNome(nomeapi.New(nomeapi.NewConfig().Limit("pages",40)))
+        fd:=mustNome(fe.Expand(`<style>body{margin:0}.n{float:footnote;footnote-display:inline}</style><p>Body<span class=n>Note <span style="display:inline-block">IB</span> end</span> more.</p>`))
+        mustNome(fd.Resolve(fe))
         notePages:=func() (got string) {
             defer func(){ if r:=recover(); r!=nil { got="page limit breached" } }()
-            return fmt.Sprint(fe.Project(fd,med).Pages())
+            return fmt.Sprint(mustNome(fe.Project(fd,med)).Pages())
         }
         check("inline footnote: an inline-block in an inline note completes on one page (D1298)",notePages(),"1")
     }
@@ -1100,13 +1100,13 @@ func main() {
     // than slice (css-flexbox-1 10). Same pages (200px = 12800 LU, 400px
     // wide) and fills x,y,w,h as D1298's; green is a third colour.
     {
-        e:=nomeapi.New(nomeapi.NewConfig())
+        e:=mustNome(nomeapi.New(nomeapi.NewConfig()))
         med:=nomeapi.Medium{Inline:25600,FirstRoom:12800,NextRoom:12800,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
-        doc:=func(body string) *nomeapi.Document { return e.Expand(`<style>body{margin:0}p{margin:0}.b{background:blue}.r{background:red}.g{background:lime}</style>`+body) }
-        pages:=func(body string) string { return fmt.Sprint(e.Project(doc(body),med).Pages()) }
-        sliced:=func(body string) string { return fmt.Sprint(e.Project(doc(body),med).Sliced()) }
+        doc:=func(body string) *nomeapi.Document { return mustNome(e.Expand(`<style>body{margin:0}p{margin:0}.b{background:blue}.r{background:red}.g{background:lime}</style>`+body)) }
+        pages:=func(body string) string { return fmt.Sprint(mustNome(e.Project(doc(body),med)).Pages()) }
+        sliced:=func(body string) string { return fmt.Sprint(mustNome(e.Project(doc(body),med)).Sliced()) }
         fills:=func(body string, page int32, colour int32) string {
-            d:=doc(body);pr:=e.Project(d,med);t:=port.NewCells();pr.DisplayList(e,d,page,t);var out []string
+            d:=doc(body);pr:=mustNome(e.Project(d,med));t:=port.NewCells();pr.DisplayList(e,d,page,t);var out []string
             for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
                 if displaylist.DlOp(t,a)!=displaylist.DlFill() || displaylist.DlFillColour(t,a)!=colour {continue}
                 p:=displaylist.DlFillPathAt(t,a);x0,y0:=port.CellsAt(t,p+2),port.CellsAt(t,p+3);x1,y1:=x0,y0
@@ -1219,13 +1219,13 @@ func main() {
     // every continuation page and a split one drew page one's lines again
     // above page two's. Glyphs counted per page; 200px pages as D1296's.
     {
-        e:=nomeapi.New(nomeapi.NewConfig())
+        e:=mustNome(nomeapi.New(nomeapi.NewConfig()))
         med:=nomeapi.Medium{Inline:25600,FirstRoom:12800,NextRoom:12800,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
         tallmed:=nomeapi.Medium{Inline:25600,FirstRoom:1280000,NextRoom:1280000,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
-        doc:=func(body string) *nomeapi.Document { d:=e.Expand(`<style>body{margin:0}p{margin:0}table{border-spacing:0}td{padding:0;vertical-align:top;line-height:20px;orphans:1;widows:1}</style>`+body);d.Resolve(e);return d }
+        doc:=func(body string) *nomeapi.Document { d:=mustNome(e.Expand(`<style>body{margin:0}p{margin:0}table{border-spacing:0}td{padding:0;vertical-align:top;line-height:20px;orphans:1;widows:1}</style>`+body));mustNome(d.Resolve(e));return d }
         // Glyphs each page draws, and the lowest glyph y on each (LU).
         glyphs:=func(body string, m nomeapi.Medium) (string,string,int) {
-            d:=doc(body);pr:=e.Project(d,m);var counts,tops []string;sum:=0
+            d:=doc(body);pr:=mustNome(e.Project(d,m));var counts,tops []string;sum:=0
             for pg:=int32(0);pg<int32(pr.Pages());pg++ {
                 t:=port.NewCells();pr.DisplayList(e,d,pg,t);n:=0;top:=int32(1<<30)
                 for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
@@ -1249,13 +1249,13 @@ func main() {
         check("split cell text: a split text-only cell draws each line once over its pages, none above a page (D1351)",fmt.Sprint(strings.Count(c2,",")+1," | ",t2," | ",s2==whole," | ",whole>1000),"3 | true,true,true | true | true")
     }
     {
-        e:=nomeapi.New(nomeapi.NewConfig())
+        e:=mustNome(nomeapi.New(nomeapi.NewConfig()))
         med:=nomeapi.Medium{Inline:25600,FirstRoom:12800,NextRoom:12800,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
-        doc:=func(body string) *nomeapi.Document { return e.Expand(`<style>body{margin:0}p{margin:0}.b{background:blue}.r{background:red}.g{background:lime}</style>`+body) }
-        pages:=func(body string) string { return fmt.Sprint(e.Project(doc(body),med).Pages()) }
-        sliced:=func(body string) string { return fmt.Sprint(e.Project(doc(body),med).Sliced()) }
+        doc:=func(body string) *nomeapi.Document { return mustNome(e.Expand(`<style>body{margin:0}p{margin:0}.b{background:blue}.r{background:red}.g{background:lime}</style>`+body)) }
+        pages:=func(body string) string { return fmt.Sprint(mustNome(e.Project(doc(body),med)).Pages()) }
+        sliced:=func(body string) string { return fmt.Sprint(mustNome(e.Project(doc(body),med)).Sliced()) }
         fills:=func(body string, page int32, colour int32) string {
-            d:=doc(body);pr:=e.Project(d,med);t:=port.NewCells();pr.DisplayList(e,d,page,t);var out []string
+            d:=doc(body);pr:=mustNome(e.Project(d,med));t:=port.NewCells();pr.DisplayList(e,d,page,t);var out []string
             for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
                 if displaylist.DlOp(t,a)!=displaylist.DlFill() || displaylist.DlFillColour(t,a)!=colour {continue}
                 p:=displaylist.DlFillPathAt(t,a);x0,y0:=port.CellsAt(t,p+2),port.CellsAt(t,p+3);x1,y1:=x0,y0
@@ -1565,10 +1565,10 @@ func main() {
     // no drop-down arrow, its selected rows filled #cecece. Boxes are the
     // bounding boxes of fills of one colour (LU, 64 a px).
     {
-        e:=nomeapi.New(nomeapi.NewConfig())
+        e:=mustNome(nomeapi.New(nomeapi.NewConfig()))
         med:=nomeapi.Medium{Inline:25600,FirstRoom:1280000,NextRoom:1280000,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
         boxes:=func(body string, colour int32) string {
-            d:=e.Expand(`<style>body{margin:0}p{margin:0}</style>`+body);d.Resolve(e);pr:=e.Project(d,med);t:=port.NewCells();pr.DisplayList(e,d,0,t);var out []string
+            d:=mustNome(e.Expand(`<style>body{margin:0}p{margin:0}</style>`+body));mustNome(d.Resolve(e));pr:=mustNome(e.Project(d,med));t:=port.NewCells();pr.DisplayList(e,d,0,t);var out []string
             for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
                 if displaylist.DlOp(t,a)!=displaylist.DlFill() || displaylist.DlFillColour(t,a)!=colour {continue}
                 p:=displaylist.DlFillPathAt(t,a);n:=port.CellsAt(t,p+1);x0,y0:=port.CellsAt(t,p+2),port.CellsAt(t,p+3);x1,y1:=x0,y0
@@ -1593,7 +1593,7 @@ func main() {
         check("and a size=1 select stays a drop-down with its arrow and no row (B16)",
             fmt.Sprint(boxes(dd,-3223858)=="",strings.Count(boxes(dd,-16777216),"x")),"true 1")
         glyphs:=func(body string) int32 {
-            d:=e.Expand(`<style>body{margin:0}</style>`+body);d.Resolve(e);pr:=e.Project(d,med);t:=port.NewCells();pr.DisplayList(e,d,0,t);n:=int32(0)
+            d:=mustNome(e.Expand(`<style>body{margin:0}</style>`+body));mustNome(d.Resolve(e));pr:=mustNome(e.Project(d,med));t:=port.NewCells();pr.DisplayList(e,d,0,t);n:=int32(0)
             for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) { if op:=displaylist.DlOp(t,a);op==displaylist.DlGlyphs()||op==29 {n+=displaylist.DlGlyphCount(t,a)} }
             return n
         }
@@ -1605,10 +1605,10 @@ func main() {
     // glyph runs `size@y` (px, the run's baseline); boxes are the bounding
     // boxes of one fill colour (px). Derivations beside each row.
     {
-        e:=nomeapi.New(nomeapi.NewConfig())
+        e:=mustNome(nomeapi.New(nomeapi.NewConfig()))
         med:=nomeapi.Medium{Inline:25600,FirstRoom:1280000,NextRoom:1280000,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
         tape:=func(body string, m nomeapi.Medium, page int32) *port.Cells {
-            d:=e.Expand(`<!doctype html><style>body{margin:0}p{margin:0}</style>`+body);d.Resolve(e);pr:=e.Project(d,m);t:=port.NewCells();pr.DisplayList(e,d,page,t);return t
+            d:=mustNome(e.Expand(`<!doctype html><style>body{margin:0}p{margin:0}</style>`+body));mustNome(d.Resolve(e));pr:=mustNome(e.Project(d,m));t:=port.NewCells();pr.DisplayList(e,d,page,t);return t
         }
         runs:=func(body string) string {
             t:=tape(body,med,0);var out []string
@@ -1679,11 +1679,11 @@ func main() {
     // containing block, and its children's against its own height. LU
     // (px*64); fills x,y,w,h; containers 200px wide.
     {
-        e:=nomeapi.New(nomeapi.NewConfig())
+        e:=mustNome(nomeapi.New(nomeapi.NewConfig()))
         med:=nomeapi.Medium{Inline:25600,FirstRoom:12800,NextRoom:12800,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
         fills:=func(body string, colour int32) string {
-            d:=e.Expand(`<style>body{margin:0}p{margin:0}.b{background:blue}.r{background:red}</style>`+body);d.Resolve(e)
-            pr:=e.Project(d,med);t:=port.NewCells();pr.DisplayList(e,d,0,t);var out []string
+            d:=mustNome(e.Expand(`<style>body{margin:0}p{margin:0}.b{background:blue}.r{background:red}</style>`+body));mustNome(d.Resolve(e))
+            pr:=mustNome(e.Project(d,med));t:=port.NewCells();pr.DisplayList(e,d,0,t);var out []string
             for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
                 if displaylist.DlOp(t,a)!=displaylist.DlFill() || displaylist.DlFillColour(t,a)!=colour {continue}
                 p:=displaylist.DlFillPathAt(t,a);x0,y0:=port.CellsAt(t,p+2),port.CellsAt(t,p+3);x1,y1:=x0,y0
@@ -1729,11 +1729,11 @@ func main() {
             if strings.HasSuffix(u,"big.png") {return resources.Outcome{Kind:resources.Found,Bytes:onePNG(800,400)}}
             return resources.Outcome{Kind:resources.Found,Bytes:onePNG(40,20)}
         })
-        g:=nomeapi.New(cfg)
+        g:=mustNome(nomeapi.New(cfg))
         med:=nomeapi.Medium{Inline:25600,FirstRoom:25600,NextRoom:25600,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
         pics:=func(body string) string {
-            d:=g.Expand(`<style>body{margin:0}</style>`+body);d.Resolve(g)
-            pr:=g.Project(d,med);t:=port.NewCells();pr.DisplayList(g,d,0,t);var out []string
+            d:=mustNome(g.Expand(`<style>body{margin:0}</style>`+body));mustNome(d.Resolve(g))
+            pr:=mustNome(g.Project(d,med));t:=port.NewCells();pr.DisplayList(g,d,0,t);var out []string
             for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
                 if displaylist.DlOp(t,a)!=displaylist.DlImage() {continue}
                 out=append(out,fmt.Sprint(displaylist.DlImageX(t,a),",",displaylist.DlImageY(t,a),",",displaylist.DlImageW(t,a),",",displaylist.DlImageH(t,a)))
@@ -1791,11 +1791,11 @@ func main() {
             if strings.HasSuffix(u,".svg") {return resources.Outcome{Kind:resources.Found,Bytes:[]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20" viewBox="0 0 40 20"><rect width="40" height="20" fill="red"/></svg>`)}}
             return resources.Outcome{Kind:resources.Found,Bytes:onePNG(40,20)}
         })
-        g:=nomeapi.New(cfg)
+        g:=mustNome(nomeapi.New(cfg))
         med:=nomeapi.Medium{Inline:25600,FirstRoom:25600,NextRoom:25600,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
         tape:=func(body string) (int,int,string) {
-            d:=g.Expand(`<style>body{margin:0}</style>`+body);d.Resolve(g)
-            pr:=g.Project(d,med);t:=port.NewCells();pr.DisplayList(g,d,0,t);var out []string;fills,glyphs:=0,0
+            d:=mustNome(g.Expand(`<style>body{margin:0}</style>`+body));mustNome(d.Resolve(g))
+            pr:=mustNome(g.Project(d,med));t:=port.NewCells();pr.DisplayList(g,d,0,t);var out []string;fills,glyphs:=0,0
             for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
                 switch displaylist.DlOp(t,a) {
                 case displaylist.DlFill(): fills++
@@ -1841,13 +1841,13 @@ func main() {
     {
         cfg:=nomeapi.NewConfig();cfg.BaseURL="https://example.org/i/"
         cfg.Resolver("https",func(u string) resources.Outcome { return resources.Outcome{Kind:resources.Found,Bytes:onePNG(40,20)} })
-        g:=nomeapi.New(cfg)
+        g:=mustNome(nomeapi.New(cfg))
         med:=nomeapi.Medium{Inline:25600,FirstRoom:25600,NextRoom:25600,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
         ink:=func(bodies ...string) string {
             var all []string
             for _,body:=range bodies {
-                d:=g.Expand(`<style>body{margin:0}</style>`+body);d.Resolve(g)
-                pr:=g.Project(d,med);t:=port.NewCells();pr.DisplayList(g,d,0,t);var out []string
+                d:=mustNome(g.Expand(`<style>body{margin:0}</style>`+body));mustNome(d.Resolve(g))
+                pr:=mustNome(g.Project(d,med));t:=port.NewCells();pr.DisplayList(g,d,0,t);var out []string
                 for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
                     switch displaylist.DlOp(t,a) {
                     case displaylist.DlGlyphs(), 29:
@@ -1883,13 +1883,13 @@ func main() {
     // here, not of the grid container it was frozen against before the grid
     // was sized. LU; fills x,y,w,h; a line 1135; the medium 400px.
     {
-        e:=nomeapi.New(nomeapi.NewConfig())
+        e:=mustNome(nomeapi.New(nomeapi.NewConfig()))
         med:=nomeapi.Medium{Inline:25600,FirstRoom:25600,NextRoom:25600,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
         blue:=func(bodies ...string) string {
             var all []string
             for _,body:=range bodies {
-                d:=e.Expand(`<!doctype html><style>body{margin:0}p{margin:0}.b{background:blue}*{box-sizing:border-box}</style>`+body);d.Resolve(e)
-                pr:=e.Project(d,med);t:=port.NewCells();pr.DisplayList(e,d,0,t);var out []string
+                d:=mustNome(e.Expand(`<!doctype html><style>body{margin:0}p{margin:0}.b{background:blue}*{box-sizing:border-box}</style>`+body));mustNome(d.Resolve(e))
+                pr:=mustNome(e.Project(d,med));t:=port.NewCells();pr.DisplayList(e,d,0,t);var out []string
                 for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
                     if displaylist.DlOp(t,a)!=displaylist.DlFill() || displaylist.DlFillColour(t,a)!=-16776961 {continue}
                     p:=displaylist.DlFillPathAt(t,a);x0,y0:=port.CellsAt(t,p+2),port.CellsAt(t,p+3);x1,y1:=x0,y0
@@ -1914,13 +1914,13 @@ func main() {
     // The zero was read as a <number>, refused, and with it the whole list:
     // one column. LU; fills x,y,w,h; a line 1135; the medium 400px; gap 8px.
     {
-        e:=nomeapi.New(nomeapi.NewConfig())
+        e:=mustNome(nomeapi.New(nomeapi.NewConfig()))
         med:=nomeapi.Medium{Inline:25600,FirstRoom:25600,NextRoom:25600,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
         blue:=func(bodies ...string) string {
             var all []string
             for _,body:=range bodies {
-                d:=e.Expand(`<!doctype html><style>body{margin:0}.g>div{background:blue}</style>`+body);d.Resolve(e)
-                pr:=e.Project(d,med);t:=port.NewCells();pr.DisplayList(e,d,0,t);var out []string
+                d:=mustNome(e.Expand(`<!doctype html><style>body{margin:0}.g>div{background:blue}</style>`+body));mustNome(d.Resolve(e))
+                pr:=mustNome(e.Project(d,med));t:=port.NewCells();pr.DisplayList(e,d,0,t);var out []string
                 for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
                     if displaylist.DlOp(t,a)!=displaylist.DlFill() || displaylist.DlFillColour(t,a)!=-16776961 {continue}
                     p:=displaylist.DlFillPathAt(t,a);x0,y0:=port.CellsAt(t,p+2),port.CellsAt(t,p+3);x1,y1:=x0,y0
@@ -1946,13 +1946,13 @@ func main() {
     // size"); and after it the pattern is cycled FORWARDS. Same helper and
     // units as above (LU, fills x,y,w,h; a line 1135).
     {
-        e:=nomeapi.New(nomeapi.NewConfig())
+        e:=mustNome(nomeapi.New(nomeapi.NewConfig()))
         med:=nomeapi.Medium{Inline:25600,FirstRoom:25600,NextRoom:25600,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
         blue:=func(bodies ...string) string {
             var all []string
             for _,body:=range bodies {
-                d:=e.Expand(`<!doctype html><style>body{margin:0}.g>div{background:blue}</style>`+body);d.Resolve(e)
-                pr:=e.Project(d,med);t:=port.NewCells();pr.DisplayList(e,d,0,t);var out []string
+                d:=mustNome(e.Expand(`<!doctype html><style>body{margin:0}.g>div{background:blue}</style>`+body));mustNome(d.Resolve(e))
+                pr:=mustNome(e.Project(d,med));t:=port.NewCells();pr.DisplayList(e,d,0,t);var out []string
                 for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
                     if displaylist.DlOp(t,a)!=displaylist.DlFill() || displaylist.DlFillColour(t,a)!=-16776961 {continue}
                     p:=displaylist.DlFillPathAt(t,a);x0,y0:=port.CellsAt(t,p+2),port.CellsAt(t,p+3);x1,y1:=x0,y0
@@ -2094,11 +2094,11 @@ func main() {
     // container's own, so the container (a blue child of `.g`) starts or
     // ends a page; they did not move it.
     {
-        e:=nomeapi.New(nomeapi.NewConfig())
+        e:=mustNome(nomeapi.New(nomeapi.NewConfig()))
         med:=nomeapi.Medium{Inline:25600,FirstRoom:12800,NextRoom:12800,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
         pblue:=func(body string) string {
-            d:=e.Expand(`<!doctype html><style>body{margin:0}.g>div{background:blue}</style>`+body);d.Resolve(e)
-            pr:=e.Project(d,med);var all []string
+            d:=mustNome(e.Expand(`<!doctype html><style>body{margin:0}.g>div{background:blue}</style>`+body));mustNome(d.Resolve(e))
+            pr:=mustNome(e.Project(d,med));var all []string
             for pg:=int32(0);pg<pr.Pages();pg++ {
                 t:=port.NewCells();pr.DisplayList(e,d,pg,t);var out []string
                 for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
@@ -2149,11 +2149,11 @@ func main() {
     // 10px box at 24000 LU across the 40px line at 23040 (its bottom edge sat
     // on the alphabetic baseline at 23888).
     {
-        e:=nomeapi.New(nomeapi.NewConfig())
+        e:=mustNome(nomeapi.New(nomeapi.NewConfig()))
         shot:=func(body string, room int32) string {
             med:=nomeapi.Medium{Inline:25600,FirstRoom:room,NextRoom:room,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
-            d:=e.Expand(`<!doctype html><style>body{margin:0}.g>div{background:blue}</style>`+body);d.Resolve(e)
-            pr:=e.Project(d,med);var all []string
+            d:=mustNome(e.Expand(`<!doctype html><style>body{margin:0}.g>div{background:blue}</style>`+body));mustNome(d.Resolve(e))
+            pr:=mustNome(e.Project(d,med));var all []string
             for pg:=int32(0);pg<pr.Pages();pg++ {
                 t:=port.NewCells();pr.DisplayList(e,d,pg,t);var out []string
                 for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
@@ -2208,11 +2208,11 @@ func main() {
     // boxes, not their border boxes: a 20px item with a 10px top margin in a
     // 100px row's first (foot) line sits at 80px, not 70px. LU, 64 a px.
     {
-        e:=nomeapi.New(nomeapi.NewConfig())
+        e:=mustNome(nomeapi.New(nomeapi.NewConfig()))
         shot:=func(body string, room int32) string {
             med:=nomeapi.Medium{Inline:25600,FirstRoom:room,NextRoom:room,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
-            d:=e.Expand(`<!doctype html><style>body{margin:0}.g>div{background:blue}</style>`+body);d.Resolve(e)
-            pr:=e.Project(d,med);var all []string
+            d:=mustNome(e.Expand(`<!doctype html><style>body{margin:0}.g>div{background:blue}</style>`+body));mustNome(d.Resolve(e))
+            pr:=mustNome(e.Project(d,med));var all []string
             for pg:=int32(0);pg<pr.Pages();pg++ {
                 t:=port.NewCells();pr.DisplayList(e,d,pg,t);var out []string
                 for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
@@ -2281,11 +2281,11 @@ func main() {
     // of arrow room and two 64 LU borders; `appearance: none` drops the inset
     // and the room. A list box and a sized one are unchanged. LU, 64 a px.
     {
-        e:=nomeapi.New(nomeapi.NewConfig())
+        e:=mustNome(nomeapi.New(nomeapi.NewConfig()))
         shot:=func(body string, room int32) string {
             med:=nomeapi.Medium{Inline:25600,FirstRoom:room,NextRoom:room,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
-            d:=e.Expand(`<!doctype html><style>body{margin:0}.g>div{background:blue}</style>`+body);d.Resolve(e)
-            pr:=e.Project(d,med);var all []string
+            d:=mustNome(e.Expand(`<!doctype html><style>body{margin:0}.g>div{background:blue}</style>`+body));mustNome(d.Resolve(e))
+            pr:=mustNome(e.Project(d,med));var all []string
             for pg:=int32(0);pg<pr.Pages();pg++ {
                 t:=port.NewCells();pr.DisplayList(e,d,pg,t);var out []string
                 for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
@@ -2330,11 +2330,11 @@ func main() {
         check("D1457 select: (control) a sized one",sel("width:100px"),"p0 [0,42,6400,1152]")
     }
     {
-        e:=nomeapi.New(nomeapi.NewConfig())
+        e:=mustNome(nomeapi.New(nomeapi.NewConfig()))
         med:=nomeapi.Medium{Inline:25600,FirstRoom:12800,NextRoom:12800,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
-        doc:=func(body string) *nomeapi.Document { return e.Expand(`<style>body{margin:0}p{margin:0}.b{background:blue}.r{background:red}.g{background:lime}</style>`+body) }
+        doc:=func(body string) *nomeapi.Document { return mustNome(e.Expand(`<style>body{margin:0}p{margin:0}.b{background:blue}.r{background:red}.g{background:lime}</style>`+body)) }
         all:=func(body string) string {
-            d:=doc(body);pr:=e.Project(d,med);var r []string
+            d:=doc(body);pr:=mustNome(e.Project(d,med));var r []string
             for pg:=int32(0);pg<pr.Pages();pg++ {
                 t:=port.NewCells();pr.DisplayList(e,d,pg,t)
                 fills:=func(colour int32) string {
@@ -2370,11 +2370,11 @@ func main() {
     // one, inside the 1px border and the widget's 4px (`fl-text-inset`); it
     // was 2px, 7px in. Glyph runs: colour, count, first glyph's origin (LU).
     {
-        e:=nomeapi.New(nomeapi.NewConfig())
+        e:=mustNome(nomeapi.New(nomeapi.NewConfig()))
         runs:=func(body string) string {
             med:=nomeapi.Medium{Inline:25600,FirstRoom:51200,NextRoom:51200,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
-            d:=e.Expand(`<!doctype html><style>body{margin:0}</style>`+body);d.Resolve(e)
-            pr:=e.Project(d,med);t:=port.NewCells();pr.DisplayList(e,d,0,t);var out []string
+            d:=mustNome(e.Expand(`<!doctype html><style>body{margin:0}</style>`+body));mustNome(d.Resolve(e))
+            pr:=mustNome(e.Project(d,med));t:=port.NewCells();pr.DisplayList(e,d,0,t);var out []string
             for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
                 if displaylist.DlOp(t,a)!=displaylist.DlGlyphs() || displaylist.DlGlyphCount(t,a)==0 {continue}
                 out=append(out,fmt.Sprintf("%06x:%d@%d,%d",uint32(displaylist.DlGlyphColour(t,a))&0xffffff,displaylist.DlGlyphCount(t,a),displaylist.DlGlyphX(t,a,0),displaylist.DlGlyphY(t,a,0)))
@@ -2405,11 +2405,11 @@ func main() {
     // projection runs again where the containers moved (`cq-measure`). Fills
     // of `.t` boxes (10px tall) that a container rule painted blue; LU.
     {
-        e:=nomeapi.New(nomeapi.NewConfig())
+        e:=mustNome(nomeapi.New(nomeapi.NewConfig()))
         med:=nomeapi.Medium{Inline:25600,FirstRoom:51200,NextRoom:51200,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
         cqFills:=func(css, body string) string {
-            d:=e.Expand(`<!doctype html><style>body{margin:0}.t{height:10px}`+css+`</style>`+body);d.Resolve(e)
-            pr:=e.Project(d,med);t:=port.NewCells();pr.DisplayList(e,d,0,t);var out []string
+            d:=mustNome(e.Expand(`<!doctype html><style>body{margin:0}.t{height:10px}`+css+`</style>`+body));mustNome(d.Resolve(e))
+            pr:=mustNome(e.Project(d,med));t:=port.NewCells();pr.DisplayList(e,d,0,t);var out []string
             for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
                 if displaylist.DlOp(t,a)!=displaylist.DlFill() || displaylist.DlFillColour(t,a)!=-16776961 {continue}
                 p:=displaylist.DlFillPathAt(t,a);x0,y0:=port.CellsAt(t,p+2),port.CellsAt(t,p+3);x1,y1:=x0,y0
@@ -2524,7 +2524,7 @@ func main() {
         check("D1451 @property: a box-shadow spread beside the reader's em",cqFills(preg+sh("calc(var(--w) + 1em)"),`<div id=a><div id=c></div></div>`),"[-2560,-2560,5760,5440]")
         check("D1451 @property: (control) unregistered",cqFills(sh("calc(var(--w) + 1em)"),`<div id=a><div id=c></div></div>`),"[-3840,-3840,8320,8000]")
         // (4) Document.Value: the registered part is its writer's px.
-        val:=func(css, id, prop string) string {d:=e.Expand(`<!doctype html><style>`+css+`</style><div id=a><div id=c></div></div>`);d.Resolve(e);return d.Value(byID(d,id),prop)}
+        val:=func(css, id, prop string) string {d:=mustNome(e.Expand(`<!doctype html><style>`+css+`</style><div id=a><div id=c></div></div>`));mustNome(d.Resolve(e));return d.Value(byID(d,id),prop)}
         vcss:=`#a{font-size:10px;--w:2em} #c{font-size:20px;width:var(--w);margin-left:calc(var(--w) + 1em)}`
         check("D1451 Value: a registered length's var() is its writer's px",val(preg+vcss,"c","width"),"20px")
         check("D1451 Value: beside the reader's em",val(preg+vcss,"c","margin-left"),"calc(20px + 1em)")
@@ -2594,13 +2594,13 @@ func main() {
     {
         cfg:=nomeapi.NewConfig();cfg.BaseURL="https://example.org/i/"
         cfg.Resolver("https",func(u string) resources.Outcome { return resources.Outcome{Kind:resources.Found,Bytes:onePNG(400,200)} })
-        g:=nomeapi.New(cfg)
+        g:=mustNome(nomeapi.New(cfg))
         med:=nomeapi.Medium{Inline:25600,FirstRoom:51200,NextRoom:51200,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
         ink:=func(bodies ...string) string {
             var all []string
             for _,body:=range bodies {
-                d:=g.Expand(`<!doctype html><style>body{margin:0}.b{background:blue}</style>`+body);d.Resolve(g)
-                pr:=g.Project(d,med);var out []string
+                d:=mustNome(g.Expand(`<!doctype html><style>body{margin:0}.b{background:blue}</style>`+body));mustNome(d.Resolve(g))
+                pr:=mustNome(g.Project(d,med));var out []string
                 for pg:=int32(0);pg<pr.Pages();pg++ {
                     t:=port.NewCells();pr.DisplayList(g,d,pg,t)
                     if pg>0 {out=append(out,fmt.Sprint("p",pg))}
@@ -2652,13 +2652,13 @@ func main() {
     // every drawn rule vanished. Blue and red fills `x,y,w,h` and glyphs
     // `id@x,y`, LU; the medium 400px; default 16px serif, a line 1135.
     {
-        e:=nomeapi.New(nomeapi.NewConfig())
+        e:=mustNome(nomeapi.New(nomeapi.NewConfig()))
         med:=nomeapi.Medium{Inline:25600,FirstRoom:25600,NextRoom:25600,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
         ink:=func(css string, bodies ...string) string {
             var all []string
             for _,body:=range bodies {
-                d:=e.Expand(`<!doctype html><style>body{margin:0}p{margin:0}`+css+`</style>`+body);d.Resolve(e)
-                pr:=e.Project(d,med);t:=port.NewCells();pr.DisplayList(e,d,0,t);var out []string
+                d:=mustNome(e.Expand(`<!doctype html><style>body{margin:0}p{margin:0}`+css+`</style>`+body));mustNome(d.Resolve(e))
+                pr:=mustNome(e.Project(d,med));t:=port.NewCells();pr.DisplayList(e,d,0,t);var out []string
                 for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
                     switch displaylist.DlOp(t,a) {
                     case displaylist.DlFill():
@@ -2694,13 +2694,13 @@ func main() {
     // which D1232 stopped. Red fills `x,y,w,h` in LU; the containing block
     // 400x100px; padding 10px each side.
     {
-        e:=nomeapi.New(nomeapi.NewConfig())
+        e:=mustNome(nomeapi.New(nomeapi.NewConfig()))
         med:=nomeapi.Medium{Inline:25600,FirstRoom:25600,NextRoom:25600,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
         red:=func(bodies ...string) string {
             var all []string
             for _,body:=range bodies {
-                d:=e.Expand(`<!doctype html><style>body{margin:0}.p{position:relative;width:400px;height:100px}.r{position:absolute;top:0;height:50%;background:red;padding:0 10px}</style>`+body);d.Resolve(e)
-                pr:=e.Project(d,med);t:=port.NewCells();pr.DisplayList(e,d,0,t);var out []string
+                d:=mustNome(e.Expand(`<!doctype html><style>body{margin:0}.p{position:relative;width:400px;height:100px}.r{position:absolute;top:0;height:50%;background:red;padding:0 10px}</style>`+body));mustNome(d.Resolve(e))
+                pr:=mustNome(e.Project(d,med));t:=port.NewCells();pr.DisplayList(e,d,0,t);var out []string
                 for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
                     if displaylist.DlOp(t,a)!=displaylist.DlFill() || displaylist.DlFillColour(t,a)!=-65536 {continue}
                     p:=displaylist.DlFillPathAt(t,a);x0,y0:=port.CellsAt(t,p+2),port.CellsAt(t,p+3);x1,y1:=x0,y0
@@ -2724,13 +2724,13 @@ func main() {
     // wide; `a` advances 455, so centred is 64+(25472-455)/2 = 12572 and
     // end is 64+25472-455 = 25081.
     {
-        e:=nomeapi.New(nomeapi.NewConfig())
+        e:=mustNome(nomeapi.New(nomeapi.NewConfig()))
         med:=nomeapi.Medium{Inline:25600,FirstRoom:25600,NextRoom:25600,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
         xs:=func(bodies ...string) string {
             var all []string
             for _,body:=range bodies {
-                d:=e.Expand(`<!doctype html><style>body{margin:0}table{width:400px;border-spacing:0}</style>`+body);d.Resolve(e)
-                pr:=e.Project(d,med);t:=port.NewCells();pr.DisplayList(e,d,0,t);var out []string
+                d:=mustNome(e.Expand(`<!doctype html><style>body{margin:0}table{width:400px;border-spacing:0}</style>`+body));mustNome(d.Resolve(e))
+                pr:=mustNome(e.Project(d,med));t:=port.NewCells();pr.DisplayList(e,d,0,t);var out []string
                 for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
                     switch displaylist.DlOp(t,a) {
                     case displaylist.DlGlyphs(), 29:
@@ -2761,13 +2761,13 @@ func main() {
     // advanced by the shrunk width alone. A float is the same width. Red fills
     // `x,y,w,h` and glyphs `id@x`, LU; the medium 400px; 16px serif, `a` 455.
     {
-        e:=nomeapi.New(nomeapi.NewConfig())
+        e:=mustNome(nomeapi.New(nomeapi.NewConfig()))
         med:=nomeapi.Medium{Inline:25600,FirstRoom:25600,NextRoom:25600,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
         ink:=func(css string, bodies ...string) string {
             var all []string
             for _,body:=range bodies {
-                d:=e.Expand(`<!doctype html><style>body{margin:0}p{margin:0}.r{background:red}`+css+`</style>`+body);d.Resolve(e)
-                pr:=e.Project(d,med);t:=port.NewCells();pr.DisplayList(e,d,0,t);var out []string
+                d:=mustNome(e.Expand(`<!doctype html><style>body{margin:0}p{margin:0}.r{background:red}`+css+`</style>`+body));mustNome(d.Resolve(e))
+                pr:=mustNome(e.Project(d,med));t:=port.NewCells();pr.DisplayList(e,d,0,t);var out []string
                 for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
                     switch displaylist.DlOp(t,a) {
                     case displaylist.DlFill():
@@ -2800,13 +2800,13 @@ func main() {
     // D1252-D1254: P8.9 CD16, CD17 and CD26. Red fills `Rx,y,w,h` and glyphs
     // `id@x,baseline`, LU, the medium 400px, 16px serif: a line 1135, `a` 455.
     {
-        e:=nomeapi.New(nomeapi.NewConfig())
+        e:=mustNome(nomeapi.New(nomeapi.NewConfig()))
         med:=nomeapi.Medium{Inline:25600,FirstRoom:25600,NextRoom:25600,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
         inkxy:=func(css string, bodies ...string) string {
             var all []string
             for _,body:=range bodies {
-                d:=e.Expand(`<!doctype html><style>body{margin:0}p{margin:0}.r{background:red}.i{display:inline-block}`+css+`</style>`+body);d.Resolve(e)
-                pr:=e.Project(d,med);t:=port.NewCells();pr.DisplayList(e,d,0,t);var out []string
+                d:=mustNome(e.Expand(`<!doctype html><style>body{margin:0}p{margin:0}.r{background:red}.i{display:inline-block}`+css+`</style>`+body));mustNome(d.Resolve(e))
+                pr:=mustNome(e.Project(d,med));t:=port.NewCells();pr.DisplayList(e,d,0,t);var out []string
                 for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
                     switch displaylist.DlOp(t,a) {
                     case displaylist.DlFill():
@@ -2861,13 +2861,13 @@ func main() {
     // Red fills `x,y,w,h` and glyphs `id@x,y`, LU; the containing block
     // 400x200px; 16px serif, `a` 455, a line 1135.
     {
-        e:=nomeapi.New(nomeapi.NewConfig())
+        e:=mustNome(nomeapi.New(nomeapi.NewConfig()))
         med:=nomeapi.Medium{Inline:25600,FirstRoom:25600,NextRoom:25600,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
         ink:=func(bodies ...string) string {
             var all []string
             for _,body:=range bodies {
-                d:=e.Expand(`<!doctype html><style>body{margin:0}.cb{position:relative;width:400px;height:200px}.r{position:absolute;background:red}</style><div class=cb>`+body+`</div>`);d.Resolve(e)
-                pr:=e.Project(d,med);t:=port.NewCells();pr.DisplayList(e,d,0,t);var out []string
+                d:=mustNome(e.Expand(`<!doctype html><style>body{margin:0}.cb{position:relative;width:400px;height:200px}.r{position:absolute;background:red}</style><div class=cb>`+body+`</div>`));mustNome(d.Resolve(e))
+                pr:=mustNome(e.Project(d,med));t:=port.NewCells();pr.DisplayList(e,d,0,t);var out []string
                 for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
                     switch displaylist.DlOp(t,a) {
                     case displaylist.DlFill():
@@ -2897,13 +2897,13 @@ func main() {
     // stayed a plain inline box, and its text vanished. Red fills `x,y,w,h`
     // and glyphs `id@x,y`, LU; the containing block 400x100px.
     {
-        e:=nomeapi.New(nomeapi.NewConfig())
+        e:=mustNome(nomeapi.New(nomeapi.NewConfig()))
         med:=nomeapi.Medium{Inline:25600,FirstRoom:25600,NextRoom:25600,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
         ink:=func(css string, bodies ...string) string {
             var all []string
             for _,body:=range bodies {
-                d:=e.Expand(`<!doctype html><style>body{margin:0}.c{position:relative;width:400px;height:100px}`+css+`</style>`+body);d.Resolve(e)
-                pr:=e.Project(d,med);t:=port.NewCells();pr.DisplayList(e,d,0,t);var out []string
+                d:=mustNome(e.Expand(`<!doctype html><style>body{margin:0}.c{position:relative;width:400px;height:100px}`+css+`</style>`+body));mustNome(d.Resolve(e))
+                pr:=mustNome(e.Project(d,med));t:=port.NewCells();pr.DisplayList(e,d,0,t);var out []string
                 for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
                     switch displaylist.DlOp(t,a) {
                     case displaylist.DlFill():
@@ -2931,13 +2931,13 @@ func main() {
     // of its own above it. Glyphs `id@x,y`, LU; 16px serif, a line 1135; a
     // list's padding 40px (2560).
     {
-        e:=nomeapi.New(nomeapi.NewConfig())
+        e:=mustNome(nomeapi.New(nomeapi.NewConfig()))
         med:=nomeapi.Medium{Inline:25600,FirstRoom:25600,NextRoom:25600,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
         gl:=func(bodies ...string) string {
             var all []string
             for _,body:=range bodies {
-                d:=e.Expand(`<!doctype html><style>body{margin:0}ol,ul{margin:0}</style>`+body);d.Resolve(e)
-                pr:=e.Project(d,med);t:=port.NewCells();pr.DisplayList(e,d,0,t);var out []string
+                d:=mustNome(e.Expand(`<!doctype html><style>body{margin:0}ol,ul{margin:0}</style>`+body));mustNome(d.Resolve(e))
+                pr:=mustNome(e.Project(d,med));t:=port.NewCells();pr.DisplayList(e,d,0,t);var out []string
                 for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
                     switch displaylist.DlOp(t,a) {
                     case displaylist.DlGlyphs(), 29:
@@ -2965,13 +2965,13 @@ func main() {
     {
         cfg:=nomeapi.NewConfig();cfg.BaseURL="https://example.org/i/"
         cfg.Resolver("https",func(u string) resources.Outcome { return resources.Outcome{Kind:resources.Found,Bytes:onePNG(40,20)} })
-        g:=nomeapi.New(cfg)
+        g:=mustNome(nomeapi.New(cfg))
         med:=nomeapi.Medium{Inline:25600,FirstRoom:25600,NextRoom:25600,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
         ink:=func(bodies ...string) string {
             var all []string
             for _,body:=range bodies {
-                d:=g.Expand(`<style>body{margin:0}</style>`+body);d.Resolve(g)
-                pr:=g.Project(d,med);t:=port.NewCells();pr.DisplayList(g,d,0,t);var out []string
+                d:=mustNome(g.Expand(`<style>body{margin:0}</style>`+body));mustNome(d.Resolve(g))
+                pr:=mustNome(g.Project(d,med));t:=port.NewCells();pr.DisplayList(g,d,0,t);var out []string
                 for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
                     switch displaylist.DlOp(t,a) {
                     case displaylist.DlGlyphs(), 29:
@@ -2995,7 +2995,7 @@ func main() {
         paged:=func(bodies ...string) string {
             var all []string
             for _,body:=range bodies {
-                d:=g.Expand(`<style>body{margin:0}</style>`+body);d.Resolve(g);pr:=g.Project(d,med);var out []string
+                d:=mustNome(g.Expand(`<style>body{margin:0}</style>`+body));mustNome(d.Resolve(g));pr:=mustNome(g.Project(d,med));var out []string
                 for pg:=int32(0);pg<pr.Pages();pg++ {
                     t:=port.NewCells();pr.DisplayList(g,d,pg,t);out=append(out,fmt.Sprint("p",pg))
                     for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) { if displaylist.DlOp(t,a)==displaylist.DlImage() { out=append(out,fmt.Sprint("I",displaylist.DlImageX(t,a),",",displaylist.DlImageY(t,a),",",displaylist.DlImageW(t,a),",",displaylist.DlImageH(t,a))) } }
@@ -3022,12 +3022,12 @@ func main() {
     {
         cfg:=nomeapi.NewConfig();cfg.BaseURL="https://example.org/i/"
         cfg.Resolver("https",func(u string) resources.Outcome { return resources.Outcome{Kind:resources.Found,Bytes:onePNG(40,20)} })
-        g:=nomeapi.New(cfg)
+        g:=mustNome(nomeapi.New(cfg))
         med:=nomeapi.Medium{Inline:25600,FirstRoom:25600,NextRoom:25600,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
         on:=func(m nomeapi.Medium, bodies ...string) string {
             var all []string
             for _,body:=range bodies {
-                d:=g.Expand(`<style>body{margin:0}</style>`+body);d.Resolve(g);pr:=g.Project(d,m);var out []string
+                d:=mustNome(g.Expand(`<style>body{margin:0}</style>`+body));mustNome(d.Resolve(g));pr:=mustNome(g.Project(d,m));var out []string
                 for pg:=int32(0);pg<pr.Pages();pg++ {
                     t:=port.NewCells();pr.DisplayList(g,d,pg,t);out=append(out,fmt.Sprint("p",pg,":"))
                     for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
@@ -3067,8 +3067,8 @@ func main() {
         // 300px area is 75px, so a 200px float's `inset(0 25vw 0 0)` shape is
         // 125px wide and the text starts at 125px (8000 LU), not at 100px.
         early:=func(body string) string {
-            d:=g.Expand(`<style>body{margin:0}</style>`+body);d.Resolve(g);d.BoxTree(g)
-            pr:=g.Project(d,med);t:=port.NewCells();pr.DisplayList(g,d,0,t)
+            d:=mustNome(g.Expand(`<style>body{margin:0}</style>`+body));mustNome(d.Resolve(g));d.BoxTree(g)
+            pr:=mustNome(g.Project(d,med));t:=port.NewCells();pr.DisplayList(g,d,0,t)
             for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) { if displaylist.DlOp(t,a)==displaylist.DlImage() { return fmt.Sprint("I",displaylist.DlImageW(t,a),",",displaylist.DlImageH(t,a)) } }
             return "none"
         }
@@ -3076,10 +3076,10 @@ func main() {
         {
             // Paint resolves a radius when it builds its inputs, so 10vw is
             // the emitting projection's 40px, not the later one's 20px.
-            d:=g.Expand(`<style>body{margin:0}</style><div style="width:100px;height:100px;background:red;border-radius:10vw"></div>`);d.Resolve(g)
+            d:=mustNome(g.Expand(`<style>body{margin:0}</style><div style="width:100px;height:100px;background:red;border-radius:10vw"></div>`));mustNome(d.Resolve(g))
             tape:=func(p *nomeapi.Projection) string { t:=port.NewCells();p.DisplayList(g,d,0,t);return fmt.Sprint(t.V) }
-            pa:=g.Project(d,med);first:=tape(pa)
-            pb:=g.Project(d,nomeapi.Medium{Inline:12800,FirstRoom:12800,NextRoom:12800,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()});other:=tape(pb)
+            pa:=mustNome(g.Project(d,med));first:=tape(pa)
+            pb:=mustNome(g.Project(d,nomeapi.Medium{Inline:12800,FirstRoom:12800,NextRoom:12800,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}));other:=tape(pb)
             check("page viewport: an earlier projection emitted after another paints at its own",fmt.Sprint(tape(pa)==first,first==other),"true false")
         }
         shaped:=strings.Fields(at(`<style>@page cover{margin:0 0 0 100px}</style><div style="page:cover"><div style="float:left;width:200px;height:40px;shape-outside:inset(0 25vw 0 0)"></div>ab</div><div>x<span style="float:footnote">n</span></div>`))
@@ -3109,10 +3109,10 @@ func main() {
             // Paint reads the cascade when it builds its inputs: a medium as
             // wide but taller answers `max-height` the other way, so painting
             // the first projection after it needs the first's cascade back.
-            d:=g.Expand(`<style>body{margin:0} .a{height:20px;background:red} @media (max-height:500px){.a{background:green}}</style><div class=a></div>`);d.Resolve(g)
+            d:=mustNome(g.Expand(`<style>body{margin:0} .a{height:20px;background:red} @media (max-height:500px){.a{background:green}}</style><div class=a></div>`));mustNome(d.Resolve(g))
             tape:=func(p *nomeapi.Projection) string { t:=port.NewCells();p.DisplayList(g,d,0,t);return fmt.Sprint(t.V) }
-            pa:=g.Project(d,med);first:=tape(pa)
-            pb:=g.Project(d,nomeapi.Medium{Inline:25600,FirstRoom:51200,NextRoom:51200,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()});other:=tape(pb)
+            pa:=mustNome(g.Project(d,med));first:=tape(pa)
+            pb:=mustNome(g.Project(d,nomeapi.Medium{Inline:25600,FirstRoom:51200,NextRoom:51200,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}));other:=tape(pb)
             check("page media: each projection paints its own medium's cascade",fmt.Sprint(tape(pa)==first,first==other),"true false")
         }
     }
@@ -3146,37 +3146,37 @@ func main() {
             #ext{-nome-inset-inside:17px;-nome-pdf-role:BlockQuote}
             @media print {@-nome-pdf {page-mode:use-outlines}}
             @media screen {@-nome-pdf {page-layout:single-page}}</style><p id=ext>extensions</p>`
-        cfg:=nomeapi.NewConfig();cfg.Setting("extensions","off");e:=nomeapi.New(cfg);d:=e.Expand(source)
+        cfg:=nomeapi.NewConfig();cfg.Setting("extensions","off");e:=mustNome(nomeapi.New(cfg));d:=mustNome(e.Expand(source))
         check("extensions off: property is unknown",d.Value(byID(d,"ext"),"-nome-inset-inside"),"")
-        off:=e.Render(source,nomeapi.Medium{Inline:12800,FirstRoom:12800,NextRoom:12800})
+        off:=mustNome(e.Render(source,nomeapi.Medium{Inline:12800,FirstRoom:12800,NextRoom:12800}))
         check("extensions off: no viewer descriptor",fmt.Sprint(bytes.Contains(off,[]byte("/HideToolbar"))),"false")
-        cfg.Setting("extensions","on");e=nomeapi.New(cfg);d=e.Expand(source)
+        cfg.Setting("extensions","on");e=mustNome(nomeapi.New(cfg));d=mustNome(e.Expand(source))
         check("extensions on: authored property resolves",d.Value(byID(d,"ext"),"-nome-inset-inside"),"17px")
-        check("extensions on: inline property resolves",func() string { idoc:=e.Expand(`<p id=ext style='-NOME-inset-inside:19px'>x</p>`);return idoc.Value(byID(idoc,"ext"),"-nome-inset-inside") }(),"19px")
-        on:=e.Render(source,nomeapi.Medium{Inline:12800,FirstRoom:12800,NextRoom:12800})
+        check("extensions on: inline property resolves",func() string { idoc:=mustNome(e.Expand(`<p id=ext style='-NOME-inset-inside:19px'>x</p>`));return idoc.Value(byID(idoc,"ext"),"-nome-inset-inside") }(),"19px")
+        on:=mustNome(e.Render(source,nomeapi.Medium{Inline:12800,FirstRoom:12800,NextRoom:12800}))
         check("extensions on: catalog descriptor",fmt.Sprint(bytes.Contains(on,[]byte("/PageLayout /TwoPageRight"))),"true")
         check("extensions on: viewer descriptor",fmt.Sprint(bytes.Contains(on,[]byte("/HideToolbar true"))),"true")
         check("extensions on: integer descriptor",fmt.Sprint(bytes.Contains(on,[]byte("/NumCopies 3"))),"true")
         check("extensions on: conditional descriptor",fmt.Sprint(bytes.Contains(on,[]byte("/PageMode /UseOutlines"))),"true")
-        invalid:=e.Render(`<style>@-NOME-pdf{page-layout:two-page-right;page-layout:single-page extra;hide-toolbar:false;hide-toolbar:true!important;num-copies:3;num-copies:0;unknown:1}</style><p>x</p>`,nomeapi.Medium{Inline:12800,FirstRoom:12800,NextRoom:12800})
+        invalid:=mustNome(e.Render(`<style>@-NOME-pdf{page-layout:two-page-right;page-layout:single-page extra;hide-toolbar:false;hide-toolbar:true!important;num-copies:3;num-copies:0;unknown:1}</style><p>x</p>`,nomeapi.Medium{Inline:12800,FirstRoom:12800,NextRoom:12800}))
         check("extensions on: invalid later descriptor leaves valid layout",fmt.Sprint(bytes.Contains(invalid,[]byte("/PageLayout /TwoPageRight"))),"true")
         check("extensions on: important descriptor is ignored",fmt.Sprint(bytes.Contains(invalid,[]byte("/HideToolbar false"))),"true")
         check("extensions on: invalid later copy count leaves valid count",fmt.Sprint(bytes.Contains(invalid,[]byte("/NumCopies 3"))),"true")
         cfg.Resolver("mem",func(u string) resources.Outcome {return resources.Outcome{Kind:resources.Found,Bytes:[]byte(`@-nome-pdf{page-mode:use-thumbs}#ext{-nome-inset-inside:23px}`)}})
         linked:=`<link rel=stylesheet href="mem:extensions"><p id=ext>x</p>`
-        e=nomeapi.New(cfg);d=e.Expand(linked);d.Resolve(e)
+        e=mustNome(nomeapi.New(cfg));d=mustNome(e.Expand(linked));mustNome(d.Resolve(e))
         check("extensions on: fetched property resolves",d.Value(byID(d,"ext"),"-nome-inset-inside"),"23px")
-        check("extensions on: fetched PDF descriptors reach emission",fmt.Sprint(bytes.Contains(e.Render(linked,nomeapi.Medium{Inline:12800,FirstRoom:12800,NextRoom:12800}),[]byte("/PageMode /UseThumbs"))),"true")
-        cfg.Setting("extensions","off");e=nomeapi.New(cfg);d=e.Expand(linked);d.Resolve(e)
+        check("extensions on: fetched PDF descriptors reach emission",fmt.Sprint(bytes.Contains(mustNome(e.Render(linked,nomeapi.Medium{Inline:12800,FirstRoom:12800,NextRoom:12800})),[]byte("/PageMode /UseThumbs"))),"true")
+        cfg.Setting("extensions","off");e=mustNome(nomeapi.New(cfg));d=mustNome(e.Expand(linked));mustNome(d.Resolve(e))
         check("extensions off: fetched property is unknown",d.Value(byID(d,"ext"),"-nome-inset-inside"),"")
-        check("extensions off: fetched descriptor is absent",fmt.Sprint(bytes.Contains(e.Render(linked,nomeapi.Medium{Inline:12800,FirstRoom:12800,NextRoom:12800}),[]byte("/PageMode"))),"false")
-        cfg.Setting("extensions","on").Setting("pdf-ua","yes");e=nomeapi.New(cfg)
+        check("extensions off: fetched descriptor is absent",fmt.Sprint(bytes.Contains(mustNome(e.Render(linked,nomeapi.Medium{Inline:12800,FirstRoom:12800,NextRoom:12800})),[]byte("/PageMode"))),"false")
+        cfg.Setting("extensions","on").Setting("pdf-ua","yes");e=mustNome(nomeapi.New(cfg))
         uaSource:=`<!doctype html><html lang=en><title>Preferences</title><style>@-nome-pdf{hide-toolbar:true;display-doc-title:true}</style><p>x</p></html>`
-        ua:=e.Render(uaSource,nomeapi.Medium{Inline:12800,FirstRoom:12800,NextRoom:12800})
+        ua:=mustNome(e.Render(uaSource,nomeapi.Medium{Inline:12800,FirstRoom:12800,NextRoom:12800}))
         check("extensions PDF/UA: one viewer preferences dictionary",fmt.Sprint(bytes.Count(ua,[]byte("/ViewerPreferences"))),"1")
-        why:=func()(msg string){defer func(){if r:=recover();r!=nil{msg=fmt.Sprint(r)}}();e.Render(strings.Replace(uaSource,"display-doc-title:true","display-doc-title:false",1),nomeapi.Medium{Inline:12800,FirstRoom:12800,NextRoom:12800});return}()
+        why:=func()(msg string){defer func(){if r:=recover();r!=nil{msg=fmt.Sprint(r)}}();mustNome(e.Render(strings.Replace(uaSource,"display-doc-title:true","display-doc-title:false",1),nomeapi.Medium{Inline:12800,FirstRoom:12800,NextRoom:12800}));return}()
         check("extensions PDF/UA: hidden title refuses by name",why,"extensions-pdf-ua-title-hidden")
-        cfg.Setting("extensions","off").Setting("pdf-ua","no");nomeapi.New(cfg)
+        cfg.Setting("extensions","off").Setting("pdf-ua","no");mustNome(nomeapi.New(cfg))
     }
 
     // B26 (D1418, SPEC 12.4): the Prince compatibility bridge. With
@@ -3188,28 +3188,28 @@ func main() {
     {
         on:=func() (eng *nomeapi.Engine, why string) {
             defer func(){if r:=recover();r!=nil{why=fmt.Sprint(r)}}()
-            cfg:=nomeapi.NewConfig();cfg.Setting("prince-compat","on");return nomeapi.New(cfg),""
+            cfg:=nomeapi.NewConfig();cfg.Setting("prince-compat","on");return mustNome(nomeapi.New(cfg)),""
         }
         e,why:=on()
         check("B26 prince-compat: the setting exists",why,"")
         if e!=nil {
-            off:=nomeapi.New(nomeapi.NewConfig())
+            off:=mustNome(nomeapi.New(nomeapi.NewConfig()))
             med:=nomeapi.Medium{Inline:12800,FirstRoom:12800,NextRoom:12800}
             src:=`<style>@prince-pdf{-prince-pdf-page-mode:show-bookmarks;-prince-pdf-duplex:duplex-flip-long-edge;-prince-pdf-role-map:aside Note, x Custom}
                 table{caption-page:following}#x{margin-inside:17px;-prince-float-policy:in-order}#y{inset-inside:3px;-prince-float-policy:normal}
                 .fr{float-reference:column;float-placement:footnote}.p13{float:prince-column-footnote}.split{float-placement:footnote}</style>
                 <table id=t><caption>c</caption></table><p id=x>x</p><p id=y>y</p><aside id=a>a</aside>
                 <p>a<span id=fr class=fr>n</span><span id=p13 class=p13>m</span><span id=s class=split>o</span><span id=st style="margin-outside:5px">q</span></p>`
-            value:=func(eng *nomeapi.Engine, id, prop string) string { d:=eng.Expand(src);d.Resolve(eng);return d.Value(byID(d,id),prop) }
+            value:=func(eng *nomeapi.Engine, id, prop string) string { d:=mustNome(eng.Expand(src));mustNome(d.Resolve(eng));return d.Value(byID(d,id),prop) }
             check("B26 prince-compat: margin-inside is -nome-inset-inside",value(e,"x","-nome-inset-inside")+" | "+value(off,"x","-nome-inset-inside"),"17px | ")
             check("B26 prince-compat: caption-page is -nome-caption-page",value(e,"t","-nome-caption-page")+" | "+value(off,"t","-nome-caption-page"),"following | ")
             check("B26 prince-compat: a style attribute is rewritten",value(e,"st","-nome-inset-outside"),"5px")
             check("B26 prince-compat: Prince 17's column footnote pair and Prince 13's keyword",value(e,"fr","float")+" "+value(e,"p13","float")+" "+value(e,"s","float")+" | "+value(off,"p13","float"),"-nome-column-footnote -nome-column-footnote none | none")
             check("B26 prince-compat: the role map is per-element -nome-pdf-role",value(e,"a","-nome-pdf-role")+" | "+value(off,"a","-nome-pdf-role"),"Note | ")
-            check("B26 prince-compat: implies extensions",func() string { d:=e.Expand(`<p id=n style="-nome-inset-inside:9px">n</p>`);return d.Value(byID(d,"n"),"-nome-inset-inside") }(),"9px")
-            pdf:=e.Render(src,med);plain:=off.Render(src,med)
+            check("B26 prince-compat: implies extensions",func() string { d:=mustNome(e.Expand(`<p id=n style="-nome-inset-inside:9px">n</p>`));return d.Value(byID(d,"n"),"-nome-inset-inside") }(),"9px")
+            pdf:=mustNome(e.Render(src,med));plain:=mustNome(off.Render(src,med))
             check("B26 prince-compat: @prince-pdf reaches the catalog",fmt.Sprint(bytes.Contains(pdf,[]byte("/PageMode /UseOutlines")),bytes.Contains(pdf,[]byte("/Duplex /DuplexFlipLongEdge")))+" | "+fmt.Sprint(bytes.Contains(plain,[]byte("/PageMode")),bytes.Contains(plain,[]byte("/Duplex"))),"true true | false false")
-            report:=func(eng *nomeapi.Engine, s string) string { d:=eng.Expand(s);d.Resolve(eng);return eng.Project(d,med).PrinceCompat() }
+            report:=func(eng *nomeapi.Engine, s string) string { d:=mustNome(eng.Expand(s));mustNome(d.Resolve(eng));return mustNome(eng.Project(d,med)).PrinceCompat() }
             names:=func(text string) string { var out []string;for _,l:=range strings.Split(text,"\n") {if l!="" {out=append(out,strings.SplitN(l,":",2)[0])}};return strings.Join(out,",") }
             // Once each in the order met: the role map's custom type, the
             // float policy twice, Prince's positioned inset, and the lone
@@ -3220,8 +3220,8 @@ func main() {
             check("B26 prince-compat: a fetched sheet is rewritten and reported",func() string {
                 cfg:=nomeapi.NewConfig();cfg.Setting("prince-compat","on")
                 cfg.Resolver("mem",func(u string) resources.Outcome {return resources.Outcome{Kind:resources.Found,Bytes:[]byte(`#f{margin-inside:23px;-prince-text-replace:"a" "b"}`)}})
-                eng:=nomeapi.New(cfg);linked:=`<link rel=stylesheet href="mem:prince"><p id=f>x</p>`;d:=eng.Expand(linked);d.Resolve(eng)
-                return d.Value(byID(d,"f"),"-nome-inset-inside")+" "+names(eng.Project(d,med).PrinceCompat())
+                eng:=mustNome(nomeapi.New(cfg));linked:=`<link rel=stylesheet href="mem:prince"><p id=f>x</p>`;d:=mustNome(eng.Expand(linked));mustNome(d.Resolve(eng))
+                return d.Value(byID(d,"f"),"-nome-inset-inside")+" "+names(mustNome(eng.Project(d,med)).PrinceCompat())
             }(),"23px -prince-text-replace")
         }
     }
@@ -3234,12 +3234,12 @@ func main() {
     // `.b` (blue) insets 40px inside and 10px outside, so it is 350px wide,
     // at 40px on a right page and 10px on a left one. Fills x,y,w,h.
     {
-        cfg:=nomeapi.NewConfig();cfg.Setting("extensions","on");e:=nomeapi.New(cfg)
-        off:=nomeapi.New(nomeapi.NewConfig())
+        cfg:=nomeapi.NewConfig();cfg.Setting("extensions","on");e:=mustNome(nomeapi.New(cfg))
+        off:=mustNome(nomeapi.New(nomeapi.NewConfig()))
         med:=nomeapi.Medium{Inline:25600,FirstRoom:6400,NextRoom:6400,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
         sheet:=`<style>body{margin:0}p{margin:0;line-height:20px}.b{background:blue;-nome-inset-inside:40px;-nome-inset-outside:10px}.r{background:red}</style>`
         fills:=func(eng *nomeapi.Engine, body string, page int32, colour int32) string {
-            d:=eng.Expand(sheet+body);d.Resolve(eng);pr:=eng.Project(d,med);t:=port.NewCells();pr.DisplayList(eng,d,page,t);var out []string
+            d:=mustNome(eng.Expand(sheet+body));mustNome(d.Resolve(eng));pr:=mustNome(eng.Project(d,med));t:=port.NewCells();pr.DisplayList(eng,d,page,t);var out []string
             for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
                 if displaylist.DlOp(t,a)!=displaylist.DlFill() || displaylist.DlFillColour(t,a)!=colour {continue}
                 p:=displaylist.DlFillPathAt(t,a);x0,y0:=port.CellsAt(t,p+2),port.CellsAt(t,p+3);x1,y1:=x0,y0
@@ -3248,7 +3248,7 @@ func main() {
             };return strings.Join(out," ")
         }
         blue:=func(eng *nomeapi.Engine, body string) string { return fills(eng,body,0,-16776961)+" | "+fills(eng,body,1,-16776961) }
-        pages:=func(eng *nomeapi.Engine, body string) string { d:=eng.Expand(sheet+body);d.Resolve(eng);return fmt.Sprint(eng.Project(d,med).Pages()) }
+        pages:=func(eng *nomeapi.Engine, body string) string { d:=mustNome(eng.Expand(sheet+body));mustNome(d.Resolve(eng));return fmt.Sprint(mustNome(eng.Project(d,med)).Pages()) }
         tall:=`<div class=b style="height:150px"></div>`
         check("D1412 insets: a right page binds on its left and a left page on its right",blue(e,tall),"2560,0,22400,6400 | 640,0,22400,3200")
         // A right-to-left document's first page is a left page (css-page-3
@@ -3289,12 +3289,12 @@ func main() {
     // element becomes Document, Link, Form, Annot or H; Figure and Formula
     // need the element's own alternative text.
     {
-        ua:=func(ext string) *nomeapi.Engine { c:=nomeapi.NewConfig();c.Setting("extensions",ext).Setting("pdf-ua","yes");return nomeapi.New(c) }
+        ua:=func(ext string) *nomeapi.Engine { c:=nomeapi.NewConfig();c.Setting("extensions",ext).Setting("pdf-ua","yes");return mustNome(nomeapi.New(c)) }
         on,off:=ua("on"),ua("off")
         med:=nomeapi.Medium{Inline:25600,FirstRoom:12800,NextRoom:12800,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
         doc:=func(body string) string { return `<!doctype html><html lang=en><title>Roles</title><body>`+body+`</body></html>` }
         tags:=func(eng *nomeapi.Engine, body string, types ...string) string {
-            s:=string(inflated(eng.Render(doc(body),med)));var out []string
+            s:=string(inflated(mustNome(eng.Render(doc(body),med))));var out []string
             for _,ty:=range types {out=append(out,fmt.Sprint(strings.Count(s,"/S /"+ty+" ")))};return strings.Join(out," ")
         }
         quote:=`<my-quote style="display:block;-nome-pdf-role:BlockQuote">quoted</my-quote>`
@@ -3309,7 +3309,7 @@ func main() {
         check("D1412 roles: the html element stays the Document",tags(on,`<style>html{-nome-pdf-role:Sect}</style><p>a</p>`,"Document","Sect"),"1 0")
         check("D1412 roles: with extensions off the property is unknown",tags(off,quote,"BlockQuote"),"0")
         if need("verapdf","D1412 roles: veraPDF PDF/UA-1") {
-            f,_:=os.CreateTemp("","nome-roles-*.pdf");f.Write(on.Render(doc(quote+`<p style="-nome-pdf-role:H1">Heading</p><div aria-label="A chart" style="-nome-pdf-role:Figure">b</div><p style="-nome-pdf-role:Document">c</p><ol><li style="-nome-pdf-role:Note">n</li></ol><a href="https://example.org/" style="-nome-pdf-role:P">link</a>`),med));f.Close();defer os.Remove(f.Name())
+            f,_:=os.CreateTemp("","nome-roles-*.pdf");f.Write(mustNome(on.Render(doc(quote+`<p style="-nome-pdf-role:H1">Heading</p><div aria-label="A chart" style="-nome-pdf-role:Figure">b</div><p style="-nome-pdf-role:Document">c</p><ol><li style="-nome-pdf-role:Note">n</li></ol><a href="https://example.org/" style="-nome-pdf-role:P">link</a>`),med)));f.Close();defer os.Remove(f.Name())
             out,_:=exec.Command("verapdf","--flavour","ua1",f.Name()).CombinedOutput();m:=regexp.MustCompile(`isCompliant="(\w+)"`).FindSubmatch(out);got:="no report";if m!=nil {got=string(m[1])}
             check("D1412 roles: veraPDF PDF/UA-1",got,"true")
         }
@@ -3322,7 +3322,7 @@ func main() {
             for _,c:=range [][2]string{{"PDF/A-1b","1b"},{"PDF/A-2b","2b"},{"ua","ua1"}} {
                 cc:=nomeapi.NewConfig();cc.Setting("extensions","on")
                 if c[0]=="ua" {cc.Setting("pdf-ua","yes")} else {cc.Setting("conformance",c[0])}
-                pdf:=nomeapi.New(cc).Render(prefs,med)
+                pdf:=mustNome(mustNome(nomeapi.New(cc)).Render(prefs,med))
                 f,_:=os.CreateTemp("","nome-prefs-*.pdf");f.Write(pdf);f.Close();defer os.Remove(f.Name())
                 out,_:=exec.Command("verapdf","--flavour",c[1],f.Name()).CombinedOutput();m:=regexp.MustCompile(`isCompliant="(\w+)"`).FindSubmatch(out);v:="no report";if m!=nil {v=string(m[1])}
                 got=append(got,v+fmt.Sprint(bytes.Contains(pdf,[]byte("/CenterWindow true")) && bytes.Contains(pdf,[]byte("/PageLayout /TwoPageRight"))))
@@ -3343,10 +3343,10 @@ func main() {
     // outside a `dl` is a Div; a table head or foot with no body is the
     // body; ruby base text is its RB (14.8.4.3.4).
     {
-        c:=nomeapi.NewConfig();c.Setting("pdf-ua","yes");ua:=nomeapi.New(c)
+        c:=nomeapi.NewConfig();c.Setting("pdf-ua","yes");ua:=mustNome(nomeapi.New(c))
         med:=nomeapi.Medium{Inline:25600,FirstRoom:12800,NextRoom:12800,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
         doc:=func(body string) string { return `<!doctype html><html lang=en><title>Lists</title><body>`+body+`</body></html>` }
-        tree:=func(body string) string { return structOutline(ua.Render(doc(body),med)) }
+        tree:=func(body string) string { return structOutline(mustNome(ua.Render(doc(body),med))) }
         check("D1416 lists: a custom element in a list is its item",tree(`<ul><my-item>one</my-item><li>two</li></ul>`),"Document(L(LI(LBody(Span)) LI(Lbl(Span) LBody(Span))))")
         check("D1416 lists: a custom list-item element keeps its marker in its item",tree(`<ul><my-item style="display:list-item">one</my-item><li>two</li></ul>`),"Document(L(LI(Lbl(Span) LBody(Span)) LI(Lbl(Span) LBody(Span))))")
         check("D1416 lists: a paragraph or text in a list is wrapped in an item",tree(`<ul><p>para</p>loose<li>two</li></ul>`),"Document(L(LI(LBody(P(Span))) LI(LBody(Span)) LI(Lbl(Span) LBody(Span))))")
@@ -3360,7 +3360,7 @@ func main() {
         check("D1416 tables: a head with a body stays a head",tree(`<table><thead><tr><th>h</th></tr></thead><tbody><tr><td>b</td></tr></tbody></table>`),"Document(Table(THead(TR(TH(Span))) TBody(TR(TD(Span)))))")
         check("D1416 ruby: base text is its RB",tree(`<ruby>base<rt>kan</rt><rb>more</rb><rp>(</rp><rt>ji</rt><rp>)</rp></ruby>`),"Document(Ruby(RB RT(Span) RB(Span) RT(Span)))")
         if need("verapdf","D1416 lists, tables and ruby: veraPDF PDF/UA-1") {
-            f,_:=os.CreateTemp("","nome-d1416-*.pdf");f.Write(ua.Render(doc(`<ul><my-item>one</my-item><my-item style="display:list-item">i</my-item><p>para</p>loose<li>two</li></ul><dl><div><dt>t</dt><dd>d</dd></div><my-x>x</my-x></dl><li>orphan</li><menu><li>m</li></menu><dd>loose</dd><table><thead><tr><th>h</th></tr></thead></table><ruby>base<rt>kan</rt></ruby>`),med));f.Close();defer os.Remove(f.Name())
+            f,_:=os.CreateTemp("","nome-d1416-*.pdf");f.Write(mustNome(ua.Render(doc(`<ul><my-item>one</my-item><my-item style="display:list-item">i</my-item><p>para</p>loose<li>two</li></ul><dl><div><dt>t</dt><dd>d</dd></div><my-x>x</my-x></dl><li>orphan</li><menu><li>m</li></menu><dd>loose</dd><table><thead><tr><th>h</th></tr></thead></table><ruby>base<rt>kan</rt></ruby>`),med)));f.Close();defer os.Remove(f.Name())
             out,_:=exec.Command("verapdf","--flavour","ua1",f.Name()).CombinedOutput();m:=regexp.MustCompile(`isCompliant="(\w+)"`).FindSubmatch(out);got:="no report"
             if m!=nil {got=string(m[1]);for _,r:=range regexp.MustCompile(`clause="([0-9.]+)" testNumber="(\d+)" status="failed"`).FindAllSubmatch(out,-1){got+=" "+string(r[1])+"-"+string(r[2])}}
             check("D1416 lists, tables and ruby: veraPDF PDF/UA-1",got,"true")
@@ -3377,11 +3377,11 @@ func main() {
         for i:=0;i<5;i++ {fmt.Fprintf(&source,`<section><h1 id="ip%d">Page%d</h1><a href="#ip4">target</a> <a href="https://example.org/u%d">URI</a></section>`,i,i,i)}
         source.WriteString(`</body></html>`)
         cfg:=nomeapi.NewConfig().Setting("extensions","off").Setting("conformance","none").Setting("pdf-ua","no").Setting("imposition","cut").Setting("n-up","1").Setting("duplex","simplex")
-        e:=nomeapi.New(cfg);d:=e.Expand(source.String());d.Resolve(e)
+        e:=mustNome(nomeapi.New(cfg));d:=mustNome(e.Expand(source.String()));mustNome(d.Resolve(e))
         medium:=nomeapi.Medium{Inline:6400,FirstRoom:5120,NextRoom:5120}
-        logical:=e.Project(d,medium)
+        logical:=mustNome(e.Project(d,medium))
         check("imposition: source has five logical pages",fmt.Sprint(logical.Pages()),"5")
-        base:=e.Emit(logical,d)
+        base:=mustNome(e.Emit(logical,d))
         pageCount:=func(pdf []byte)int{return len(regexp.MustCompile(`/Type\s*/Page(?:\s|/)`).FindAllIndex(pdf,-1))}
         for _,row:=range []struct{name,mode,up,duplex,box string;pages,forms int}{
             {"one-up","cut","1","simplex","/MediaBox [0 0 75 60]",5,0},
@@ -3390,8 +3390,8 @@ func main() {
             {"fold","fold","2","flip-long-edge","/MediaBox [0 0 150 60]",4,5},
             {"fold-short","fold","2","flip-short-edge","/MediaBox [0 0 150 60]",4,5},
         } {
-            cfg.Setting("imposition",row.mode).Setting("n-up",row.up).Setting("duplex",row.duplex);e=nomeapi.New(cfg)
-            pdf:=e.Render(source.String(),medium)
+            cfg.Setting("imposition",row.mode).Setting("n-up",row.up).Setting("duplex",row.duplex);e=mustNome(nomeapi.New(cfg))
+            pdf:=mustNome(e.Render(source.String(),medium))
             check("imposition "+row.name+": physical page count",fmt.Sprint(pageCount(pdf)),fmt.Sprint(row.pages))
             check("imposition "+row.name+": media boxes",fmt.Sprint(bytes.Count(pdf,[]byte(row.box))),fmt.Sprint(row.pages))
             check("imposition "+row.name+": each logical page is a Form",fmt.Sprint(bytes.Count(pdf,[]byte("/Subtype /Form"))),fmt.Sprint(row.forms))
@@ -3401,21 +3401,21 @@ func main() {
             if need("qpdf","imposition "+row.name+": qpdf --check"){_,err=exec.Command("qpdf","--check",tmp.Name()).CombinedOutput();check("imposition "+row.name+": qpdf --check",fmt.Sprint(err),"<nil>")}
             os.Remove(tmp.Name())
         }
-        cfg.Setting("imposition","cut").Setting("n-up","1").Setting("duplex","flip-long-edge");e=nomeapi.New(cfg)
-        long:=e.Render(source.String(),medium)
+        cfg.Setting("imposition","cut").Setting("n-up","1").Setting("duplex","flip-long-edge");e=mustNome(nomeapi.New(cfg))
+        long:=mustNome(e.Render(source.String(),medium))
         check("imposition duplex long: viewer preference",fmt.Sprint(bytes.Contains(long,[]byte("/Duplex /DuplexFlipLongEdge"))),"true")
         check("imposition duplex long: moves the bytes",fmt.Sprint(!bytes.Equal(base,long)),"true")
-        cfg.Setting("duplex","flip-short-edge");e=nomeapi.New(cfg);short:=e.Render(source.String(),medium)
+        cfg.Setting("duplex","flip-short-edge");e=mustNome(nomeapi.New(cfg));short:=mustNome(e.Render(source.String(),medium))
         check("imposition duplex short: viewer preference",fmt.Sprint(bytes.Contains(short,[]byte("/Duplex /DuplexFlipShortEdge"))),"true")
         check("imposition duplex short: differs from long",fmt.Sprint(!bytes.Equal(long,short)),"true")
         refused:=func(f func())(why string){defer func(){if r:=recover();r!=nil{why=fmt.Sprint(r)}}();f();return "no refusal"}
-        cfg.Setting("n-up","2").Setting("pdf-ua","yes");e=nomeapi.New(cfg)
-        check("imposition tagged: named refusal",refused(func(){e.Render(source.String(),medium)}),"imposition-tagged-pdf")
+        cfg.Setting("n-up","2").Setting("pdf-ua","yes");e=mustNome(nomeapi.New(cfg))
+        check("imposition tagged: named refusal",refused(func(){mustNome(e.Render(source.String(),medium))}),"imposition-tagged-pdf")
         // B13: four-up and eight-up folds are the quarto and the octavo now;
         // six-up (3x2) folds in no way nome.impose defines.
-        cfg.Setting("pdf-ua","no").Setting("n-up","6").Setting("imposition","fold");e=nomeapi.New(cfg)
-        check("imposition fold six-up: named refusal",refused(func(){e.Render(source.String(),medium)}),"imposition-unsupported-fold")
-        cfg.Setting("imposition","cut").Setting("n-up","1").Setting("duplex","simplex").Setting("pdf-ua","no");nomeapi.New(cfg)
+        cfg.Setting("pdf-ua","no").Setting("n-up","6").Setting("imposition","fold");e=mustNome(nomeapi.New(cfg))
+        check("imposition fold six-up: named refusal",refused(func(){mustNome(e.Render(source.String(),medium))}),"imposition-unsupported-fold")
+        cfg.Setting("imposition","cut").Setting("n-up","1").Setting("duplex","simplex").Setting("pdf-ua","no");mustNome(nomeapi.New(cfg))
     }
 
     // P6.6, css-page-3 7.2/7.3 and ISO 32000-1 14.11.2: `marks` and `bleed`.
@@ -3440,9 +3440,9 @@ func main() {
             defer func(){if r:=recover();r!=nil{why=fmt.Sprint(r)}}()
             cfg:=nomeapi.NewConfig()
             for i:=0;i+1<len(kv);i+=2 {cfg.Setting(kv[i],kv[i+1])}
-            return nomeapi.New(cfg).Render(src,medium),""
+            return mustNome(mustNome(nomeapi.New(cfg)).Render(src,medium)),""
         }
-        reset:=func(){nomeapi.New(nomeapi.NewConfig().Setting("imposition","cut").Setting("n-up","1").Setting("duplex","simplex").Setting("pdf-ua","no").Setting("conformance","none"))}
+        reset:=func(){mustNome(nomeapi.New(nomeapi.NewConfig().Setting("imposition","cut").Setting("n-up","1").Setting("duplex","simplex").Setting("pdf-ua","no").Setting("conformance","none")))}
         inStreams:=func(pdf []byte, needle string) int {
             n:=0
             for _,s:=range regexp.MustCompile(`(?s)stream\r?\n(.*?)endstream`).FindAllSubmatch(pdf,-1) {
@@ -3674,13 +3674,13 @@ func main() {
             `<p><input name="dup" value="one"> <input name="dup" value="two"> <input disabled value="off"></p></form></body></html>`
         medium:=nomeapi.Medium{Inline:51200,FirstRoom:64000,NextRoom:64000}
         refused:=func(f func())(why string){defer func(){if r:=recover();r!=nil{why=fmt.Sprint(r)}}();f();return "no refusal"}
-        base:=nomeapi.New(nomeapi.NewConfig()).Render(src,medium)
-        static:=nomeapi.New(nomeapi.NewConfig().Setting("forms","static")).Render(src,medium)
+        base:=mustNome(mustNome(nomeapi.New(nomeapi.NewConfig())).Render(src,medium))
+        static:=mustNome(mustNome(nomeapi.New(nomeapi.NewConfig().Setting("forms","static"))).Render(src,medium))
         check("forms static: explicit static is the default's bytes",fmt.Sprint(bytes.Equal(base,static)),"true")
         check("forms static: no interactive form",fmt.Sprint(bytes.Contains(base,[]byte("/AcroForm")),bytes.Contains(base,[]byte("/Widget"))),"false false")
         plain:=`<!doctype html><html lang=en><head><title>P</title></head><body><p>No controls</p></body></html>`
-        check("forms: a document without controls is unchanged",fmt.Sprint(bytes.Equal(nomeapi.New(nomeapi.NewConfig()).Render(plain,medium),nomeapi.New(nomeapi.NewConfig().Setting("forms","interactive")).Render(plain,medium))),"true")
-        pdf:=nomeapi.New(nomeapi.NewConfig().Setting("forms","interactive")).Render(src,medium)
+        check("forms: a document without controls is unchanged",fmt.Sprint(bytes.Equal(mustNome(mustNome(nomeapi.New(nomeapi.NewConfig())).Render(plain,medium)),mustNome(mustNome(nomeapi.New(nomeapi.NewConfig().Setting("forms","interactive"))).Render(plain,medium)))),"true")
+        pdf:=mustNome(mustNome(nomeapi.New(nomeapi.NewConfig().Setting("forms","interactive"))).Render(src,medium))
         s:=string(pdf)
         has:=func(x string)string{return fmt.Sprint(strings.Contains(s,x))}
         check("forms: one AcroForm in the catalog",fmt.Sprint(strings.Count(s," /AcroForm ")),"1")
@@ -3707,7 +3707,7 @@ func main() {
         check("forms: default appearance from the value glyphs",has("/DA (/Helv 12 Tf 0 0 0 rg)"),"true")
         // D1408: the /DA colour is the value glyphs' bytes over 255 --
         // #ff8001 is `1 0.502 0.0039`, not `0.99609375 0.5 0.00390625`.
-        tinted:=string(nomeapi.New(nomeapi.NewConfig().Setting("forms","interactive")).Render(`<!doctype html><html lang=en><head><title>F</title></head><body><form><p><input name="t" value="Tint" style="color:#ff8001"></p></form></body></html>`,medium))
+        tinted:=string(mustNome(mustNome(nomeapi.New(nomeapi.NewConfig().Setting("forms","interactive"))).Render(`<!doctype html><html lang=en><head><title>F</title></head><body><form><p><input name="t" value="Tint" style="color:#ff8001"></p></form></body></html>`,medium)))
         check("D1408: a field's /DA colour is over 255",fmt.Sprint(regexp.MustCompile(`/DA \([^)]*\)`).FindAllString(tinted,-1)),"[/DA (/Helv 0 Tf 0 g) /DA (/Helv 9.99609375 Tf 1 0.502 0.0039 rg)]")
         tmp,err:=os.CreateTemp("","nome-engine-forms-*.pdf");if err!=nil{panic(err)}
         if _,err=tmp.Write(pdf);err!=nil{panic(err)};tmp.Close();defer os.Remove(tmp.Name())
@@ -3718,17 +3718,17 @@ func main() {
             raster:=func(p string)[]byte{os.Remove(p+".png");if err:=exec.Command("pdftocairo","-r","96","-gray","-png","-singlefile",p,p).Run();err!=nil{panic(err)};out,err:=os.ReadFile(p+".png");if err!=nil{panic(err)};os.Remove(p+".png");return out}
             check("forms: the printed page is the static one",fmt.Sprint(bytes.Equal(raster(st.Name()),raster(tmp.Name()))),"true")
         }
-        a2b:=string(nomeapi.New(nomeapi.NewConfig().Setting("forms","interactive").Setting("conformance","PDF/A-2b")).Render(src,medium))
+        a2b:=string(mustNome(mustNome(nomeapi.New(nomeapi.NewConfig().Setting("forms","interactive").Setting("conformance","PDF/A-2b"))).Render(src,medium)))
         check("forms PDF/A-2b: no unembedded font",fmt.Sprint(strings.Contains(a2b,"/Helvetica"),regexp.MustCompile(`/DR << /Font << /F\d+ \d+ 0 R >> >> /DA \(/F\d+ 0 Tf 0 g\)`).MatchString(a2b)),"false true")
         check("forms PDF/A-2b: a push button's appearance is a state",fmt.Sprint(strings.Count(a2b,"/AS /Off")),"5")
         check("forms PDF/A-2b: DA names an embedded face",fmt.Sprint(regexp.MustCompile(`/DA \(/F\d+ 12 Tf 0 0 0 rg\)`).MatchString(a2b)),"true")
-        check("forms tagged: named refusal",refused(func(){nomeapi.New(nomeapi.NewConfig().Setting("forms","interactive").Setting("pdf-ua","yes")).Render(src,medium)}),"forms-tagged-pdf")
-        check("forms n-up: named refusal",refused(func(){nomeapi.New(nomeapi.NewConfig().Setting("forms","interactive").Setting("n-up","2")).Render(src,medium)}),"forms-imposition")
-        two:=string(nomeapi.New(nomeapi.NewConfig().Setting("forms","interactive")).Render(`<!doctype html><html lang=en><head><title>Two</title><style>@page{size:300px 200px;margin:20px}body{font:14px sans-serif;margin:0}</style></head><body><p>One <input name=a value=first></p><p style="break-before:page">Two <input name=b value=second> <input type=checkbox name=c checked></p></body></html>`,medium))
+        check("forms tagged: named refusal",refused(func(){mustNome(mustNome(nomeapi.New(nomeapi.NewConfig().Setting("forms","interactive").Setting("pdf-ua","yes"))).Render(src,medium))}),"forms-tagged-pdf")
+        check("forms n-up: named refusal",refused(func(){mustNome(mustNome(nomeapi.New(nomeapi.NewConfig().Setting("forms","interactive").Setting("n-up","2"))).Render(src,medium))}),"forms-imposition")
+        two:=string(mustNome(mustNome(nomeapi.New(nomeapi.NewConfig().Setting("forms","interactive"))).Render(`<!doctype html><html lang=en><head><title>Two</title><style>@page{size:300px 200px;margin:20px}body{font:14px sans-serif;margin:0}</style></head><body><p>One <input name=a value=first></p><p style="break-before:page">Two <input name=b value=second> <input type=checkbox name=c checked></p></body></html>`,medium)))
         annots:=regexp.MustCompile(`/Annots \[([^\]]*)\]`).FindAllStringSubmatch(two,-1)
         counts:=[]string{};for _,m:=range annots{counts=append(counts,fmt.Sprint(len(strings.Fields(m[1]))/3))}
         check("forms: each page's widgets are its own annotations",strings.Join(counts," "),"1 2")
-        check("forms: an unknown value is refused",fmt.Sprint(strings.Contains(refused(func(){nomeapi.NewConfig().Setting("forms","fillable")}),"is not a forms setting nome knows")),"true")
+        check("forms: an unknown value is refused",fmt.Sprint(strings.Contains(refused(func(){mustNome(nomeapi.New(nomeapi.NewConfig().Setting("forms","fillable")))}),"is not a forms setting nome knows")),"true")
     }
 
     // B13: CMYK and PDF/X (SPEC "CMYK and PDF/X"). css-color-5's device-cmyk()
@@ -3756,46 +3756,46 @@ func main() {
         doc:=func(head,body string)string{return `<!doctype html><html lang=en><head><title>Sheet</title>`+head+`<style>@page{size:A6;margin:10mm}body{font:10pt sans-serif}</style></head><body>`+body+`</body></html>`}
         plain:=doc(dated,`<h1 style="color:#336699">Title</h1><p>text</p>`)
         // device-cmyk(): the ink, exactly, and the naive sRGB elsewhere.
-        k:=ops(nomeapi.New(nomeapi.NewConfig()).Render(doc("",`<p style="color:device-cmyk(0 0 0 1);background:device-cmyk(10% 50% 0 0)">ink</p>`),medium))
+        k:=ops(mustNome(mustNome(nomeapi.New(nomeapi.NewConfig())).Render(doc("",`<p style="color:device-cmyk(0 0 0 1);background:device-cmyk(10% 50% 0 0)">ink</p>`),medium)))
         check("B13: device-cmyk() text is K-only ink",fmt.Sprint(strings.Contains(k,"0 0 0 1 k\nBT")),"true")
         check("B13: device-cmyk() percentages are exact",fmt.Sprint(strings.Contains(k,"0.1 0.5 0 0 k\n")),"true")
         check("B13: no ink is written as RGB",fmt.Sprint(strings.Contains(k," rg\n")),"false")
-        legacy:=ops(nomeapi.New(nomeapi.NewConfig()).Render(doc("",`<p style="color:device-cmyk(0.2, 0.3, 0.4, 0.5)">a</p><p style="color:device-cmyk(0.2, 0.3 0.4, 0.5)">b</p>`),medium))
-        border:=ops(nomeapi.New(nomeapi.NewConfig()).Render(doc("",`<p style="border:2px solid device-cmyk(0 0.6 1 0.1)">a</p>`),medium))
+        legacy:=ops(mustNome(mustNome(nomeapi.New(nomeapi.NewConfig())).Render(doc("",`<p style="color:device-cmyk(0.2, 0.3, 0.4, 0.5)">a</p><p style="color:device-cmyk(0.2, 0.3 0.4, 0.5)">b</p>`),medium)))
+        border:=ops(mustNome(mustNome(nomeapi.New(nomeapi.NewConfig())).Render(doc("",`<p style="border:2px solid device-cmyk(0 0.6 1 0.1)">a</p>`),medium)))
         check("B13: four border sides, three of them from the colour memo, are one ink",fmt.Sprint(strings.Count(border,"0 0.6 1 0.1 k\n")),"4")
         check("B13: the legacy comma form",fmt.Sprint(strings.Contains(legacy,"0.2 0.3 0.4 0.5 k\n")),"true")
         check("B13: mixed separators are not a colour",fmt.Sprint(strings.Count(legacy,"0.2 0.3 0.4 0.5 k\n")),"1")
-        under:=ops(nomeapi.New(nomeapi.NewConfig()).Render(doc("",`<p style="color:device-cmyk(0 0 0 1);text-decoration:underline">u</p><p style="color:device-cmyk(0 0 0 1);text-decoration:underline #ff0000">v</p>`),medium))
+        under:=ops(mustNome(mustNome(nomeapi.New(nomeapi.NewConfig())).Render(doc("",`<p style="color:device-cmyk(0 0 0 1);text-decoration:underline">u</p><p style="color:device-cmyk(0 0 0 1);text-decoration:underline #ff0000">v</p>`),medium)))
         check("B13: an underline in currentcolor is the text's ink",fmt.Sprint(strings.Count(under,"0 0 0 1 k\n")),"3")
         check("B13: an underline in its own colour stays sRGB",fmt.Sprint(strings.Contains(under,"1 0 0 rg\n")),"true")
         // B13 (P5.7 leaf): a decoration given its OWN device-cmyk() is that
         // ink, over sRGB text and over another ink; a line-through too.
-        own:=ops(nomeapi.New(nomeapi.NewConfig()).Render(doc("",`<p style="color:#000;text-decoration:underline device-cmyk(1 0 0 0)">w</p><p style="color:device-cmyk(0 0 0 1);text-decoration:line-through device-cmyk(0 0.5 0 0)">x</p>`),medium))
+        own:=ops(mustNome(mustNome(nomeapi.New(nomeapi.NewConfig())).Render(doc("",`<p style="color:#000;text-decoration:underline device-cmyk(1 0 0 0)">w</p><p style="color:device-cmyk(0 0 0 1);text-decoration:line-through device-cmyk(0 0.5 0 0)">x</p>`),medium)))
         check("B13: an underline in its own device-cmyk() is its ink",fmt.Sprint(strings.Count(own,"1 0 0 0 k\n"),strings.Count(own,"0 0.5 0 0 k\n")),"1 1")
         check("B13: its naive sRGB is not written",fmt.Sprint(strings.Contains(own,"0 1 1 rg\n")),"false")
-        png:=nomeapi.New(nomeapi.NewConfig().Setting("output-format","png")).Render(doc("",`<p style="background:device-cmyk(0 1 1 0)">x</p>`),medium)
+        png:=mustNome(mustNome(nomeapi.New(nomeapi.NewConfig().Setting("output-format","png"))).Render(doc("",`<p style="background:device-cmyk(0 1 1 0)">x</p>`),medium))
         check("B13: PNG output draws device-cmyk() as css-color-5's naive red",fmt.Sprint(len(png)>0),"true")
         // Conversion.
-        conv:=ops(nomeapi.New(nomeapi.NewConfig().Setting("color-conversion","cmyk").OutputIntent(icc("cmyk-lut16.icc"))).Render(plain,medium))
+        conv:=ops(mustNome(mustNome(nomeapi.New(nomeapi.NewConfig().Setting("color-conversion","cmyk").OutputIntent(icc("cmyk-lut16.icc")))).Render(plain,medium)))
         check("B13: #336699 through cmyk-lut16 (lcms 67.84 38.90 9.79 34.25)",fmt.Sprint(strings.Contains(conv,"0.678 0.389 0.098 0.342 k\n")),"true")
         check("B13: a converted page has no RGB operator",fmt.Sprint(regexp.MustCompile(`(?m) (rg|RG)$`).MatchString(conv)),"false")
-        def:=nomeapi.New(nomeapi.NewConfig()).Render(plain,medium)
-        none:=nomeapi.New(nomeapi.NewConfig().Setting("color-conversion","none").Setting("pdf-x","none").OutputIntent(icc("cmyk-lut16.icc"))).Render(plain,medium)
+        def:=mustNome(mustNome(nomeapi.New(nomeapi.NewConfig())).Render(plain,medium))
+        none:=mustNome(mustNome(nomeapi.New(nomeapi.NewConfig().Setting("color-conversion","none").Setting("pdf-x","none").OutputIntent(icc("cmyk-lut16.icc")))).Render(plain,medium))
         check("B13: an intent alone, conversion none and pdf-x none are the default's bytes",fmt.Sprint(bytes.Equal(def,none)),"true")
-        grad:=nomeapi.New(nomeapi.NewConfig().Setting("color-conversion","cmyk").OutputIntent(icc("cmyk-mab.icc"))).Render(doc("",`<div style="height:20px;background:linear-gradient(red,blue)"></div><div style="height:20px;width:20px;background:conic-gradient(red,blue)"></div>`),medium)
+        grad:=mustNome(mustNome(nomeapi.New(nomeapi.NewConfig().Setting("color-conversion","cmyk").OutputIntent(icc("cmyk-mab.icc")))).Render(doc("",`<div style="height:20px;background:linear-gradient(red,blue)"></div><div style="height:20px;width:20px;background:conic-gradient(red,blue)"></div>`),medium))
         check("B13: gradients are shaded in DeviceCMYK",fmt.Sprint(bytes.Contains(grad,[]byte("/ColorSpace /DeviceCMYK")),bytes.Contains(grad,[]byte("/DeviceRGB"))),"true false")
-        check("B13: conversion needs a profile",refused(func(){nomeapi.New(nomeapi.NewConfig().Setting("color-conversion","cmyk")).Render(plain,medium)}),"color-conversion-needs-output-intent: cmyk conversion needs Config.OutputIntent, the press's ICC profile")
-        check("B13: an RGB profile is not a CMYK intent",refused(func(){nomeapi.New(nomeapi.NewConfig().Setting("color-conversion","cmyk").OutputIntent(icc("rgb.icc"))).Render(plain,medium)}),"output-intent-not-cmyk: the output intent's data colour space is not CMYK")
-        check("B13: a CMYK profile with no B2A table",refused(func(){nomeapi.New(nomeapi.NewConfig().Setting("color-conversion","cmyk").OutputIntent(icc("cmyk.icc"))).Render(plain,medium)}),"output-intent-no-b2a: the output intent has no B2A0 or B2A1 table")
-        check("B13: bytes that are not a profile",refused(func(){nomeapi.New(nomeapi.NewConfig().Setting("color-conversion","cmyk").OutputIntent([]byte("not an icc profile at all"))).Render(plain,medium)}),"output-intent-not-icc: the output intent is not an ICC profile")
-        check("B13: color-conversion's words",refused(func(){nomeapi.NewConfig().Setting("color-conversion","rgb")}),"`color-conversion` takes none or cmyk")
-        check("B13: pdf-x's words",refused(func(){nomeapi.NewConfig().Setting("pdf-x","PDF/X-5")}),"`pdf-x` takes none, PDF/X-1a, PDF/X-3 or PDF/X-4")
-        check("B13: output-condition is printable ASCII",refused(func(){nomeapi.NewConfig().Setting("output-condition","FOGRA\t39")}),"`output-condition` takes 1 to 127 printable ASCII characters")
+        check("B13: conversion needs a profile",refused(func(){mustNome(mustNome(nomeapi.New(nomeapi.NewConfig().Setting("color-conversion","cmyk"))).Render(plain,medium))}),"color-conversion-needs-output-intent: cmyk conversion needs Config.OutputIntent, the press's ICC profile")
+        check("B13: an RGB profile is not a CMYK intent",refused(func(){mustNome(mustNome(nomeapi.New(nomeapi.NewConfig().Setting("color-conversion","cmyk").OutputIntent(icc("rgb.icc")))).Render(plain,medium))}),"output-intent-not-cmyk: the output intent's data colour space is not CMYK")
+        check("B13: a CMYK profile with no B2A table",refused(func(){mustNome(mustNome(nomeapi.New(nomeapi.NewConfig().Setting("color-conversion","cmyk").OutputIntent(icc("cmyk.icc")))).Render(plain,medium))}),"output-intent-no-b2a: the output intent has no B2A0 or B2A1 table")
+        check("B13: bytes that are not a profile",refused(func(){mustNome(mustNome(nomeapi.New(nomeapi.NewConfig().Setting("color-conversion","cmyk").OutputIntent([]byte("not an icc profile at all")))).Render(plain,medium))}),"output-intent-not-icc: the output intent is not an ICC profile")
+        check("B13: color-conversion's words",refused(func(){mustNome(nomeapi.New(nomeapi.NewConfig().Setting("color-conversion","rgb")))}),"`color-conversion` takes none or cmyk")
+        check("B13: pdf-x's words",refused(func(){mustNome(nomeapi.New(nomeapi.NewConfig().Setting("pdf-x","PDF/X-5")))}),"`pdf-x` takes none, PDF/X-1a, PDF/X-3 or PDF/X-4")
+        check("B13: output-condition is printable ASCII",refused(func(){mustNome(nomeapi.New(nomeapi.NewConfig().Setting("output-condition","FOGRA\t39")))}),"`output-condition` takes 1 to 127 printable ASCII characters")
         // PDF/X.
         xcfg:=func(x string)*nomeapi.Config{return nomeapi.NewConfig().Setting("pdf-x",x).Setting("output-condition","FOGRA39").OutputIntent(icc("cmyk-lut16.icc"))}
         page:=doc(dated,`<h1 style="color:device-cmyk(0 0 0 1)">Title</h1><p style="background:#ffeecc;border:1px solid #336699">Read <a href="https://example.org">this</a></p><div style="height:10px;background:linear-gradient(90deg,red,blue)"></div><svg width=30 height=20><rect width=20 height=10 fill="#ff8000" stroke="green"/></svg>`)
         for _,x:=range []string{"1a","3","4"}{
-            pdf:=nomeapi.New(xcfg("PDF/X-"+x)).Render(page,medium)
+            pdf:=mustNome(mustNome(nomeapi.New(xcfg("PDF/X-"+x))).Render(page,medium))
             head:=map[string]string{"1a":"%PDF-1.4","3":"%PDF-1.4","4":"%PDF-1.6"}[x]
             check("B13: PDF/X-"+x+"'s header",string(pdf[:8]),head)
             check("B13: PDF/X-"+x+" drops the link annotation",fmt.Sprint(bytes.Contains(pdf,[]byte("/Annots"))),"false")
@@ -3812,7 +3812,7 @@ func main() {
             out,_:=exec.Command("python3",filepath.Join(os.Args[1],"..","..","kin","scripts","pdfxcheck.py"),tmpPDF(def),"4").CombinedOutput()
             check("B13: the checklist fails a file that is not PDF/X",fmt.Sprint(strings.HasPrefix(string(out),"FAIL")),"true")
         }
-        x4:=nomeapi.New(xcfg("PDF/X-4")).Render(page,medium)
+        x4:=mustNome(mustNome(nomeapi.New(xcfg("PDF/X-4"))).Render(page,medium))
         check("B13: PDF/X-4's XMP names it",fmt.Sprint(bytes.Contains(x4,[]byte("<pdfxid:GTS_PDFXVersion>PDF/X-4</pdfxid:GTS_PDFXVersion>")),bytes.Contains(x4,[]byte("<xmpMM:RenditionClass>default"))),"true true")
         // D1405 (P5.7): css-color-5's @color-profile and color(--name ...).
         // A profile is fetched like any resource (data: here); its colours
@@ -3824,7 +3824,7 @@ func main() {
         {
             dataURL:=func(name string)string{return "data:application/vnd.iccprofile;base64,"+base64pkg.StdEncoding.EncodeToString(icc(name))}
             rules:=`<style>@color-profile --p3{src:url(`+dataURL("rgb-para.icc")+`)}@color-profile --press{src:url(`+dataURL("cmyk-input.icc")+`)}@color-profile --press-p{src:url(`+dataURL("cmyk-input.icc")+`);rendering-intent:perceptual}</style>`
-            render:=func(cfg *nomeapi.Config,head,body string)[]byte{return nomeapi.New(cfg).Render(doc(rules+head,body),medium)}
+            render:=func(cfg *nomeapi.Config,head,body string)[]byte{return mustNome(mustNome(nomeapi.New(cfg)).Render(doc(rules+head,body),medium))}
             xcfg1405:=func(x string,prof []byte)*nomeapi.Config{return nomeapi.NewConfig().Setting("pdf-x",x).Setting("output-condition","FOGRA39").OutputIntent(prof)}
             p1:=render(nomeapi.NewConfig(),"",`<p style="color:color(--p3 1 0 0)">a</p><p style="background:color(--press 0% 70% 20% 0%)">b</p>`)
             o1:=ops(p1)
@@ -3839,7 +3839,7 @@ func main() {
             // is 136.3658 68.2218 210.0661, cmyk-input 0 45% 20% 50% is
             // 194.9533 158.6615 172.0078 -- and the perceptual descriptor
             // reads A2B0, which differs.
-            svg:=func(head,body string)string{return string(nomeapi.New(nomeapi.NewConfig().Setting("output-format","svg")).Render(doc(rules+head,body),medium))}
+            svg:=func(head,body string)string{return string(mustNome(mustNome(nomeapi.New(nomeapi.NewConfig().Setting("output-format","svg"))).Render(doc(rules+head,body),medium)))}
             fills:=func(s string)string{return strings.Join(regexp.MustCompile(`#[0-9a-f]{6}`).FindAllString(s,-1)," ")}
             check("D1405: the display list's word is the profile's sRGB",fills(svg("",`<p style="color:color(--p3 0.5 0.25 0.75)">a</p>`)),"#8844d2")
             check("D1405: rendering-intent chooses the table",fmt.Sprint(fills(svg("",`<p style="color:color(--press 0 0.45 0.2 0.5)">a</p>`))!=fills(svg("",`<p style="color:color(--press-p 0 0.45 0.2 0.5)">a</p>`))),"true")
@@ -3849,14 +3849,14 @@ func main() {
             check("D1405: an unknown profile name is invalid, so color inherits",fmt.Sprint(green("color(--nope 1 0 0)")),"true")
             check("D1405: a channel count that is not the profile's",fmt.Sprint(green("color(--p3 1 0)"),green("color(--press 1 0 0)")),"true true")
             check("D1405: a known one is not",fmt.Sprint(green("color(--p3 1 0 0)")),"false")
-            check("D1405: with no @color-profile at all, color(--x) is invalid and inherits",fmt.Sprint(strings.Contains(ops(nomeapi.New(nomeapi.NewConfig()).Render(doc("",`<div style="color:#008000"><p style="color:color(--x 1 0 0)">c</p></div>`),medium)),"0 0.502 0 rg\n")),"true")
+            check("D1405: with no @color-profile at all, color(--x) is invalid and inherits",fmt.Sprint(strings.Contains(ops(mustNome(mustNome(nomeapi.New(nomeapi.NewConfig())).Render(doc("",`<div style="color:#008000"><p style="color:color(--x 1 0 0)">c</p></div>`),medium))),"0 0.502 0 rg\n")),"true")
             check("D1405: a calc() channel is not read",fmt.Sprint(green("color(--p3 calc(0.5) 0 0)")),"true")
             bad:=render(nomeapi.NewConfig(),`<style>@color-profile --bad{src:url(data:text/plain,not%20a%20profile)}</style>`,`<div style="color:#008000"><p style="color:color(--bad 1 0 0)">c</p></div>`)
             check("D1405: bytes that are not a profile make the colour invalid",fmt.Sprint(strings.Contains(ops(bad),"0 0.502 0 rg\n"),bytes.Contains(bad,[]byte("ICCBased"))),"true false")
             last:=ops(render(nomeapi.NewConfig(),`<style>@color-profile --x{src:url(`+dataURL("rgb-para.icc")+`)}@color-profile --x{src:url(`+dataURL("rgb-curv.icc")+`)}</style>`,`<p style="color:color(--x 0 1 0)">x</p>`))
             check("D1405: the last @color-profile of a name wins",fmt.Sprint(strings.Contains(last,string(icc("rgb-curv.icc"))),strings.Contains(last,string(icc("rgb-para.icc")))),"true false")
             // A rule no declaration names is not fetched.
-            fetched:=func(head string)int64{e:=nomeapi.New(nomeapi.NewConfig());d:=e.Expand(doc(head,`<p>x</p>`));d.Resolve(e);return d.ResourceBytes()}
+            fetched:=func(head string)int64{e:=mustNome(nomeapi.New(nomeapi.NewConfig()));d:=mustNome(e.Expand(doc(head,`<p>x</p>`)));mustNome(d.Resolve(e));return d.ResourceBytes()}
             check("D1405: an unused profile is not fetched",fmt.Sprint(fetched(`<style>@color-profile --unused{src:url(`+dataURL("cmyk-input.icc")+`)}</style>`)==fetched("")),"true")
             check("D1405: a used one is",fmt.Sprint(fetched(`<style>@color-profile --used{src:url(`+dataURL("cmyk-input.icc")+`)}p{color:color(--used 0 0 0 1)}</style>`)>fetched("")),"true")
             // Alpha, decorations in currentcolor, a shadow in another colour.
@@ -3868,7 +3868,7 @@ func main() {
             check("D1405: a decoration in its own sRGB colour is that colour, not the profile's",fmt.Sprint(strings.Contains(own,"0 0 1 rg\n"),strings.Count(own,"/ICC0 cs 1 0 0 scn\n")),"true 1")
             check("D1405: a shadow in another colour stays sRGB",fmt.Sprint(strings.Contains(deco,"0 0 1 rg\n")),"true")
             check("D1405: a profile colour's alpha is a state",fmt.Sprint(strings.Contains(deco,"/A127 gs\n/ICC1 cs 0 0 0 1 scn\n")),"true")
-            png:=nomeapi.New(nomeapi.NewConfig().Setting("output-format","png")).Render(doc(rules,`<p style="background:color(--press 0 1 1 0)">x</p>`),medium)
+            png:=mustNome(mustNome(nomeapi.New(nomeapi.NewConfig().Setting("output-format","png"))).Render(doc(rules,`<p style="background:color(--press 0 1 1 0)">x</p>`),medium))
             check("D1405: PNG output draws the profile's sRGB",fmt.Sprint(len(png)>0),"true")
             // Converting: through the profile to the output intent's CMYK.
             conv:=func(intent string,body string)string{return ops(render(nomeapi.NewConfig().Setting("color-conversion","cmyk").OutputIntent(icc(intent)),`<style>@color-profile --lut16{src:url(`+dataURL("cmyk-lut16.icc")+`)}</style>`,body))}
@@ -3891,12 +3891,12 @@ func main() {
                 a1:=render(nomeapi.NewConfig().Setting("conformance","PDF/A-1b"),`<style>@color-profile --v2{src:url(`+dataURL("rgb-curv.icc")+`)}</style>`,`<p style="color:color(--v2 1 0.5 0)">a</p>`)
                 check("D1405: veraPDF PDF/A-1b passes a version 2 profile's colour",vera("1b",a1)+" "+fmt.Sprint(bytes.Contains(a1,[]byte("/ICCBased"))),"true true")
             }
-            nomeapi.New(nomeapi.NewConfig().Setting("conformance","none"))
+            mustNome(nomeapi.New(nomeapi.NewConfig().Setting("conformance","none")))
         }
         // D1378 (P6.6): a page with marks and a bleed writes its own
         // TrimBox -- the page box, 12pt in on a 96x72 sheet -- and PDF/X adds
         // no second one; the marks are DeviceGray, which PDF/X admits.
-        marked:=nomeapi.New(xcfg("PDF/X-4")).Render(doc(dated,`<style>@page{size:96px 64px;margin:0;marks:crop cross;bleed:6pt}</style><p>x</p>`),medium)
+        marked:=mustNome(mustNome(nomeapi.New(xcfg("PDF/X-4"))).Render(doc(dated,`<style>@page{size:96px 64px;margin:0;marks:crop cross;bleed:6pt}</style><p>x</p>`),medium))
         check("D1378: PDF/X-4 with marks: one TrimBox, the page box",fmt.Sprint(bytes.Count(marked,[]byte("/TrimBox")),bytes.Count(marked,[]byte("/TrimBox [12 12 84 60]")),bytes.Count(marked,[]byte("/BleedBox [6 6 90 66]"))),"1 1 1")
         if need("qpdf","D1378 PDF/X with marks"){
             out,_:=exec.Command("python3",filepath.Join(os.Args[1],"..","..","kin","scripts","pdfxcheck.py"),tmpPDF(marked),"4").CombinedOutput()
@@ -3912,11 +3912,11 @@ func main() {
         fdoc:=func(rule string,n int)string{var b strings.Builder;for i:=1;i<=n;i++{fmt.Fprintf(&b,"<p style=\"margin:0;break-after:page;color:#336699\">%d</p>",i)};return doc(dated,`<style>@page{size:96px 64px;margin:0;`+rule+`}body{margin:0}</style>`)+b.String()}
         xjob:=func(x string,kv ...string)*nomeapi.Config{c:=xcfg(x);for i:=0;i+1<len(kv);i+=2{c.Setting(kv[i],kv[i+1])};return c}
         var folio,cut4,quarto []byte
-        why:=refused(func(){folio=nomeapi.New(xjob("PDF/X-4","imposition","fold","n-up","2")).Render(fdoc("marks:crop cross;bleed:6pt",4),medium)})
+        why:=refused(func(){folio=mustNome(mustNome(nomeapi.New(xjob("PDF/X-4","imposition","fold","n-up","2"))).Render(fdoc("marks:crop cross;bleed:6pt",4),medium))})
         check("B13: PDF/X-4 folio with marks: boxes",why+fmt.Sprint(bytes.Count(folio,[]byte("/TrimBox")),bytes.Count(folio,[]byte("/TrimBox [12 12 156 60]")),bytes.Count(folio,[]byte("/BleedBox [6 6 162 66]")),bytes.Count(folio,[]byte("/ArtBox"))),"no refusal2 2 2 0")
-        why=refused(func(){cut4=nomeapi.New(xjob("PDF/X-1a","imposition","cut","n-up","4")).Render(fdoc("",8),medium)})
+        why=refused(func(){cut4=mustNome(mustNome(nomeapi.New(xjob("PDF/X-1a","imposition","cut","n-up","4"))).Render(fdoc("",8),medium))})
         check("B13: PDF/X-1a cut four-up: an ArtBox, no TrimBox",why+fmt.Sprint(bytes.Count(cut4,[]byte("/ArtBox [0 0 144 96]")),bytes.Count(cut4,[]byte("/TrimBox"))),"no refusal2 0")
-        why=refused(func(){quarto=nomeapi.New(xjob("PDF/X-1a","imposition","fold","n-up","4","sheet-size","A4 landscape")).Render(fdoc("marks:crop",8),medium)})
+        why=refused(func(){quarto=mustNome(mustNome(nomeapi.New(xjob("PDF/X-1a","imposition","fold","n-up","4","sheet-size","A4 landscape"))).Render(fdoc("marks:crop",8),medium))})
         check("B13: PDF/X-1a quarto on a named sheet: one TrimBox a side",why+fmt.Sprint(bytes.Count(quarto,[]byte("/TrimBox")),bytes.Count(quarto,[]byte("/MediaBox [0 0 841.88671875 595.27734375]"))),"no refusal2 2")
         if need("qpdf","B13 PDF/X imposed"){
             for _,c:=range []struct{name,x string;pdf []byte}{{"folio","4",folio},{"cut four-up","1a",cut4},{"quarto","1a",quarto}}{
@@ -3924,7 +3924,7 @@ func main() {
                 check("B13: the PDF/X checklist passes an imposed "+c.name,strings.TrimSpace(string(out)),"ok")
             }
         }
-        nomeapi.New(nomeapi.NewConfig().Setting("imposition","cut").Setting("n-up","1").Setting("duplex","simplex"))
+        mustNome(nomeapi.New(nomeapi.NewConfig().Setting("imposition","cut").Setting("n-up","1").Setting("duplex","simplex")))
         // B13: THE RENDERING INTENT of the conversion (`rendering-intent`):
         // test/icc/cmyk-intents.icc's three B2A tables differ, and lcms2's
         // `transicc -t0/-t1/-t2` says rgb(128,64,200) is 33.6889 61.1734
@@ -3941,10 +3941,10 @@ func main() {
             c:=nomeapi.NewConfig().Setting("color-conversion","cmyk").OutputIntent(icc("cmyk-intents.icc"))
             if row.intent!="" {c.Setting("rendering-intent",row.intent)}
             var pdf []byte
-            why:=refused(func(){pdf=nomeapi.New(c).Render(ri,medium)})
+            why:=refused(func(){pdf=mustNome(mustNome(nomeapi.New(c)).Render(ri,medium))})
             check("B13: rendering-intent "+row.intent+": the ink",why+fmt.Sprint(strings.Contains(ops(pdf),row.want)),"no refusaltrue")
         }
-        check("B13: rendering-intent absolute-colorimetric is refused by name",refused(func(){nomeapi.NewConfig().Setting("rendering-intent","absolute-colorimetric")}),"`rendering-intent` takes perceptual, relative-colorimetric or saturation")
+        check("B13: rendering-intent absolute-colorimetric is refused by name",refused(func(){mustNome(nomeapi.New(nomeapi.NewConfig().Setting("rendering-intent","absolute-colorimetric")))}),"`rendering-intent` takes perceptual, relative-colorimetric or saturation")
         // D1454: BLACK POINT COMPENSATION ASKED FOR (`black-point-compensation:
         // on`, lcms2's `-b`). test/icc/cmyk-toe.icc's darkest ink is L* 16 and
         // its relative B2A1 reaches it by a soft toe, so Adobe's detection fits
@@ -3961,34 +3961,34 @@ func main() {
             c:=nomeapi.NewConfig().Setting("color-conversion","cmyk").OutputIntent(icc("cmyk-toe.icc"))
             if row.bpc!="" {c.Setting("black-point-compensation",row.bpc)}
             var pdf []byte
-            why:=refused(func(){pdf=nomeapi.New(c).Render(bp,medium)})
+            why:=refused(func(){pdf=mustNome(mustNome(nomeapi.New(c)).Render(bp,medium))})
             check("D1454: black-point-compensation "+row.bpc+": the ink",why+fmt.Sprint(strings.Contains(ops(pdf),row.want)),"no refusaltrue")
             // D1454: nome writes no transfer function (SPEC, by decision).
             check("D1454: no /TR or /TR2 with black-point-compensation "+row.bpc,fmt.Sprint(regexp.MustCompile(`/TR2?\s*[/\[<0-9]`).Match(pdf)),"false")
         }
-        nob:=nomeapi.New(nomeapi.NewConfig().Setting("black-point-compensation","on")).Render(bp,medium)
-        check("D1454: black-point-compensation without conversion: the sRGB",fmt.Sprint(bytes.Equal(nob,nomeapi.New(nomeapi.NewConfig()).Render(bp,medium))),"true")
-        check("D1454: black-point-compensation yes is refused by name",refused(func(){nomeapi.NewConfig().Setting("black-point-compensation","yes")}),"`black-point-compensation` takes on or off")
-        x1:=nomeapi.New(xcfg("PDF/X-1a")).Render(page,medium)
+        nob:=mustNome(mustNome(nomeapi.New(nomeapi.NewConfig().Setting("black-point-compensation","on"))).Render(bp,medium))
+        check("D1454: black-point-compensation without conversion: the sRGB",fmt.Sprint(bytes.Equal(nob,mustNome(mustNome(nomeapi.New(nomeapi.NewConfig())).Render(bp,medium)))),"true")
+        check("D1454: black-point-compensation yes is refused by name",refused(func(){mustNome(nomeapi.New(nomeapi.NewConfig().Setting("black-point-compensation","yes")))}),"`black-point-compensation` takes on or off")
+        x1:=mustNome(mustNome(nomeapi.New(xcfg("PDF/X-1a"))).Render(page,medium))
         check("B13: PDF/X-1a's Info names it twice",fmt.Sprint(bytes.Contains(x1,[]byte("/GTS_PDFXVersion (PDF/X-1a:2003) /GTS_PDFXConformance (PDF/X-1a:2003) /Trapped /False"))),"true")
         check("B13: PDF/X-1a is a classic cross-reference table",fmt.Sprint(bytes.Contains(x1,[]byte("\nxref\n")),bytes.Contains(x1,[]byte("/XRef"))),"true false")
         rgbimg:=doc(dated,`<img alt=r src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR42mMwaPgPRAwQCgAr9ga9LaFYIgAAAABJRU5ErkJggg==">`)
-        check("B13: PDF/X-1a refuses an RGB image",refused(func(){nomeapi.New(xcfg("PDF/X-1a")).Render(rgbimg,medium)}),"pdfx-1a-rgb-image: PDF/X-1a forbids RGB images; give it as CMYK or grey, or claim PDF/X-4")
-        x4img:=nomeapi.New(xcfg("PDF/X-4")).Render(rgbimg,medium)
+        check("B13: PDF/X-1a refuses an RGB image",refused(func(){mustNome(mustNome(nomeapi.New(xcfg("PDF/X-1a"))).Render(rgbimg,medium))}),"pdfx-1a-rgb-image: PDF/X-1a forbids RGB images; give it as CMYK or grey, or claim PDF/X-4")
+        x4img:=mustNome(mustNome(nomeapi.New(xcfg("PDF/X-4"))).Render(rgbimg,medium))
         check("B13: PDF/X-4 says an RGB image is sRGB",fmt.Sprint(bytes.Contains(x4img,[]byte("/ICCBased")),bytes.Contains(x4img,[]byte("/Alternate /DeviceRGB"))),"true true")
         cmykjpg:=doc(dated,`<img alt=c src="data:image/jpeg;base64,/9j/7gAOQWRvYmUAZAAAAAAC/9sAQwADAgIDAgIDAwMDBAMDBAUIBQUEBAUKBwcGCAwKDAwLCgsLDQ4SEA0OEQ4LCxAWEBETFBUVFQwPFxgWFBgSFBUU/9sAQwEDBAQFBAUJBQUJFA0LDRQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQU/8AAFAgABAAEBAERAAIRAQMRAQQRAP/EABUAAQEAAAAAAAAAAAAAAAAAAAcJ/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/EABQBAQAAAAAAAAAAAAAAAAAAAAj/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADgQBAAIRAxEEAAA/AD84w6VTf//Z">`)
-        x1j:=nomeapi.New(xcfg("PDF/X-1a")).Render(cmykjpg,medium)
+        x1j:=mustNome(mustNome(nomeapi.New(xcfg("PDF/X-1a"))).Render(cmykjpg,medium))
         check("B13: an Adobe CMYK JPEG passes through PDF/X-1a in its own space, inverted",fmt.Sprint(bytes.Contains(x1j,[]byte("/DeviceCMYK")),bytes.Contains(x1j,[]byte("/Decode [ 1 0 1 0 1 0 1 0 ]"))),"true true")
         translucent:=doc(dated,`<p style="opacity:.5">half</p>`)
-        check("B13: PDF/X-1a refuses transparency",refused(func(){nomeapi.New(xcfg("PDF/X-1a")).Render(translucent,medium)}),"pdfx-transparency: PDF/X-1a and PDF/X-3 forbid transparency; claim PDF/X-4")
-        check("B13: PDF/X-3 refuses transparency",refused(func(){nomeapi.New(xcfg("PDF/X-3")).Render(translucent,medium)}),"pdfx-transparency: PDF/X-1a and PDF/X-3 forbid transparency; claim PDF/X-4")
-        check("B13: PDF/X-4 keeps transparency",refused(func(){nomeapi.New(xcfg("PDF/X-4")).Render(translucent,medium)}),"no refusal")
-        check("B13: PDF/X needs dates, and nome reads no clock",refused(func(){nomeapi.New(xcfg("PDF/X-4")).Render(doc("",`<p>x</p>`),medium)}),"pdfx-needs-dates: PDF/X needs CreationDate and ModDate; give meta dcterms.created and dcterms.modified")
-        check("B13: PDF/X needs an output intent",refused(func(){nomeapi.New(nomeapi.NewConfig().Setting("pdf-x","PDF/X-4")).Render(plain,medium)}),"pdfx-needs-output-intent: PDF/X needs Config.OutputIntent, the press's ICC profile")
-        check("B13: PDF/X refuses encryption",refused(func(){nomeapi.New(xcfg("PDF/X-4").Setting("encryption","aes-256")).Render(plain,medium)}),"encryption-pdfx: PDF/X forbids encryption")
-        check("B13: PDF/X refuses attachments",refused(func(){nomeapi.New(xcfg("PDF/X-4").Attach(nomeapi.Attachment{Name:"a.txt",Data:[]byte("a")})).Render(plain,medium)}),"attachments-pdfx: PDF/X cannot carry embedded files")
-        check("B13: PDF/X alone",refused(func(){nomeapi.New(xcfg("PDF/X-4").Setting("conformance","PDF/A-2b")).Render(plain,medium)}),"pdfx-combined-claim: nome writes PDF/X alone, without PDF/A or PDF/UA")
-        check("B13: PDF/X-1a and object streams",refused(func(){nomeapi.New(xcfg("PDF/X-1a").Setting("object-streams","on")).Render(plain,medium)}),"object-streams-pdfx: PDF/X-1a and PDF/X-3 are PDF 1.4, which has no object streams")
+        check("B13: PDF/X-1a refuses transparency",refused(func(){mustNome(mustNome(nomeapi.New(xcfg("PDF/X-1a"))).Render(translucent,medium))}),"pdfx-transparency: PDF/X-1a and PDF/X-3 forbid transparency; claim PDF/X-4")
+        check("B13: PDF/X-3 refuses transparency",refused(func(){mustNome(mustNome(nomeapi.New(xcfg("PDF/X-3"))).Render(translucent,medium))}),"pdfx-transparency: PDF/X-1a and PDF/X-3 forbid transparency; claim PDF/X-4")
+        check("B13: PDF/X-4 keeps transparency",refused(func(){mustNome(mustNome(nomeapi.New(xcfg("PDF/X-4"))).Render(translucent,medium))}),"no refusal")
+        check("B13: PDF/X needs dates, and nome reads no clock",refused(func(){mustNome(mustNome(nomeapi.New(xcfg("PDF/X-4"))).Render(doc("",`<p>x</p>`),medium))}),"pdfx-needs-dates: PDF/X needs CreationDate and ModDate; give meta dcterms.created and dcterms.modified")
+        check("B13: PDF/X needs an output intent",refused(func(){mustNome(mustNome(nomeapi.New(nomeapi.NewConfig().Setting("pdf-x","PDF/X-4"))).Render(plain,medium))}),"pdfx-needs-output-intent: PDF/X needs Config.OutputIntent, the press's ICC profile")
+        check("B13: PDF/X refuses encryption",refused(func(){mustNome(mustNome(nomeapi.New(xcfg("PDF/X-4").Setting("encryption","aes-256"))).Render(plain,medium))}),"encryption-pdfx: PDF/X forbids encryption")
+        check("B13: PDF/X refuses attachments",refused(func(){mustNome(mustNome(nomeapi.New(xcfg("PDF/X-4").Attach(nomeapi.Attachment{Name:"a.txt",Data:[]byte("a")}))).Render(plain,medium))}),"attachments-pdfx: PDF/X cannot carry embedded files")
+        check("B13: PDF/X alone",refused(func(){mustNome(mustNome(nomeapi.New(xcfg("PDF/X-4").Setting("conformance","PDF/A-2b"))).Render(plain,medium))}),"pdfx-combined-claim: nome writes PDF/X alone, without PDF/A or PDF/UA")
+        check("B13: PDF/X-1a and object streams",refused(func(){mustNome(mustNome(nomeapi.New(xcfg("PDF/X-1a").Setting("object-streams","on"))).Render(plain,medium))}),"object-streams-pdfx: PDF/X-1a and PDF/X-3 are PDF 1.4, which has no object streams")
     }
 
     // D1300: B4 -- the job's non-numeric inputs. AES-256 encryption (ISO 32000-2
@@ -4006,17 +4006,17 @@ func main() {
         qpdf:=func(args ...string)(string,error){if !need("qpdf"){return "",nil};out,err:=exec.Command("qpdf",args...).CombinedOutput();return string(out),err}
         qpdfOut:=func(args ...string)([]byte,error){if !need("qpdf"){return nil,nil};return exec.Command("qpdf",args...).Output()}
         fixedCfg:=func()*nomeapi.Config{return nomeapi.NewConfig().FixedEntropy(4242)} // D1415: the seed is the config's, not the process's
-        base:=nomeapi.New(fixedCfg()).Render(src,medium)
-        none:=nomeapi.New(fixedCfg().Setting("encryption","none").Setting("object-streams","off")).Render(src,medium)
+        base:=mustNome(mustNome(nomeapi.New(fixedCfg())).Render(src,medium))
+        none:=mustNome(mustNome(nomeapi.New(fixedCfg().Setting("encryption","none").Setting("object-streams","off"))).Render(src,medium))
         check("B4: encryption none and object streams off are the default's bytes",fmt.Sprint(bytes.Equal(base,none)),"true")
         check("B4: the default writes no security handler, files or object streams",fmt.Sprint(bytes.Contains(base,[]byte("/Encrypt")),bytes.Contains(base,[]byte("/EmbeddedFiles")),bytes.Contains(base,[]byte("/ObjStm"))),"false false false")
         encCfg:=func()*nomeapi.Config{return fixedCfg().Setting("encryption","aes-256").Setting("user-password","user").Setting("owner-password","owner").Setting("permissions","print, copy")}
-        enc:=nomeapi.New(encCfg()).Render(src,medium)
+        enc:=mustNome(mustNome(nomeapi.New(encCfg())).Render(src,medium))
         check("B4: a revision 6 handler, AESV3",fmt.Sprint(bytes.Contains(enc,[]byte("/Filter /Standard /V 5 /R 6 /Length 256 /CF << /StdCF << /AuthEvent /DocOpen /CFM /AESV3 /Length 32 >> >> /StmF /StdCF /StrF /StdCF")),bytes.Count(enc,[]byte(" /Encrypt "))),"true 1")
         check("B4: P is print and copy over the reserved bits",fmt.Sprint(bytes.Contains(enc,[]byte(" /P -3884 /Perms <"))),"true")
         check("B4: an encrypted file has an /ID and declares ADBE level 8",fmt.Sprint(bytes.Contains(enc,[]byte(" /ID [<")),bytes.Contains(enc,[]byte("/ExtensionLevel 8"))),"true true")
         check("B4: no string is left in the clear",fmt.Sprint(bytes.Contains(enc,[]byte("Invoice 42")),bytes.Contains(enc,[]byte("example.org")),bytes.Contains(enc,[]byte("(ACME)"))),"false false false")
-        check("B4: a fixed seed gives the same file",fmt.Sprint(bytes.Equal(enc,nomeapi.New(encCfg()).Render(src,medium))),"true")
+        check("B4: a fixed seed gives the same file",fmt.Sprint(bytes.Equal(enc,mustNome(mustNome(nomeapi.New(encCfg())).Render(src,medium)))),"true")
         ep:=tmpPDF(enc)
         _,err:=qpdf("--check","--password=user",ep);check("B4: qpdf opens it with the user password",fmt.Sprint(err),"<nil>")
         _,err=qpdf("--check","--password=owner",ep);check("B4: and with the owner password",fmt.Sprint(err),"<nil>")
@@ -4029,37 +4029,37 @@ func main() {
             check("B4: decrypted, the text is the plain file's",fmt.Sprint(len(plain)>0&&bytes.Equal(plain,got)),"true")
         }
         freshCfg:=func()*nomeapi.Config{return nomeapi.NewConfig().Setting("encryption","aes-256").Setting("user-password","user").Setting("owner-password","owner").Setting("permissions","print, copy")}
-        check("B4: with no fixed seed every file has fresh keys",fmt.Sprint(bytes.Equal(nomeapi.New(freshCfg()).Render(src,medium),nomeapi.New(freshCfg()).Render(src,medium))),"false")
+        check("B4: with no fixed seed every file has fresh keys",fmt.Sprint(bytes.Equal(mustNome(mustNome(nomeapi.New(freshCfg())).Render(src,medium)),mustNome(mustNome(nomeapi.New(freshCfg())).Render(src,medium)))),"false")
         {
-            one,two:=nomeapi.New(freshCfg().FixedEntropy(1)),nomeapi.New(freshCfg().FixedEntropy(2))
-            o1,t1,o2:=one.Render(src,medium),two.Render(src,medium),one.Render(src,medium)
+            one,two:=mustNome(nomeapi.New(freshCfg().FixedEntropy(1))),mustNome(nomeapi.New(freshCfg().FixedEntropy(2)))
+            o1,t1,o2:=mustNome(one.Render(src,medium)),mustNome(two.Render(src,medium)),mustNome(one.Render(src,medium))
             check("D1415: two engines in one process, two fixed sources: two files, each the same twice",fmt.Sprint(bytes.Equal(o1,o2),bytes.Equal(o1,t1)),"true false")
         }
-        check("D1415: an entropy source that runs dry refuses by name",fmt.Sprint(strings.HasPrefix(refused(func(){nomeapi.New(freshCfg().Entropy(bytes.NewReader([]byte{1,2,3}))).Render(src,medium)}),"entropy-unavailable: ")),"true")
-        check("D1415: an unencrypted job never reads the source",refused(func(){nomeapi.New(nomeapi.NewConfig().Entropy(bytes.NewReader(nil))).Render(src,medium)}),"no refusal")
-        open:=nomeapi.New(fixedCfg().Setting("encryption","aes-256")).Render(src,medium)
+        check("D1415: an entropy source that runs dry refuses by name",fmt.Sprint(strings.HasPrefix(refused(func(){mustNome(mustNome(nomeapi.New(freshCfg().Entropy(bytes.NewReader([]byte{1,2,3})))).Render(src,medium))}),"entropy-unavailable: ")),"true")
+        check("D1415: an unencrypted job never reads the source",refused(func(){mustNome(mustNome(nomeapi.New(nomeapi.NewConfig().Entropy(bytes.NewReader(nil)))).Render(src,medium))}),"no refusal")
+        open:=mustNome(mustNome(nomeapi.New(fixedCfg().Setting("encryption","aes-256"))).Render(src,medium))
         op:=tmpPDF(open)
         _,err=qpdf("--check",op);check("B4: no user password opens without one",fmt.Sprint(err),"<nil>")
         out,_=qpdf("--show-encryption",op);check("B4: every permission by default",fmt.Sprint(strings.Contains(out,"P = -4")),"true")
-        check("B4: PDF/A refuses encryption",refused(func(){nomeapi.New(fixedCfg().Setting("conformance","PDF/A-2b").Setting("encryption","aes-256")).Render(src,medium)}),"encryption-pdfa: PDF/A forbids encryption")
-        check("B4: PDF/UA needs the accessibility bit",refused(func(){nomeapi.New(fixedCfg().Setting("pdf-ua","yes").Setting("encryption","aes-256").Setting("permissions","print")).Render(src,medium)}),"encryption-pdf-ua-accessibility: PDF/UA needs the accessibility permission")
-        check("B4: PDF/UA with accessibility encrypts",refused(func(){nomeapi.New(fixedCfg().Setting("pdf-ua","yes").Setting("encryption","aes-256").Setting("permissions","print,accessibility")).Render(src,medium)}),"no refusal")
-        check("B4: a password without encryption is refused",refused(func(){nomeapi.New(fixedCfg().Setting("user-password","x")).Render(src,medium)}),"encryption-not-enabled: passwords and permissions need encryption aes-256")
-        check("B4: an unknown permission is refused",fmt.Sprint(strings.Contains(refused(func(){fixedCfg().Setting("permissions","print,fly")}),"`permissions` takes")),"true")
-        check("B4: an unknown encryption is refused",refused(func(){fixedCfg().Setting("encryption","rc4")}),"`encryption` takes none or aes-256")
+        check("B4: PDF/A refuses encryption",refused(func(){mustNome(mustNome(nomeapi.New(fixedCfg().Setting("conformance","PDF/A-2b").Setting("encryption","aes-256"))).Render(src,medium))}),"encryption-pdfa: PDF/A forbids encryption")
+        check("B4: PDF/UA needs the accessibility bit",refused(func(){mustNome(mustNome(nomeapi.New(fixedCfg().Setting("pdf-ua","yes").Setting("encryption","aes-256").Setting("permissions","print"))).Render(src,medium))}),"encryption-pdf-ua-accessibility: PDF/UA needs the accessibility permission")
+        check("B4: PDF/UA with accessibility encrypts",refused(func(){mustNome(mustNome(nomeapi.New(fixedCfg().Setting("pdf-ua","yes").Setting("encryption","aes-256").Setting("permissions","print,accessibility"))).Render(src,medium))}),"no refusal")
+        check("B4: a password without encryption is refused",refused(func(){mustNome(mustNome(nomeapi.New(fixedCfg().Setting("user-password","x"))).Render(src,medium))}),"encryption-not-enabled: passwords and permissions need encryption aes-256")
+        check("B4: an unknown permission is refused",fmt.Sprint(strings.Contains(refused(func(){mustNome(nomeapi.New(fixedCfg().Setting("permissions","print,fly")))}),"`permissions` takes")),"true")
+        check("B4: an unknown encryption is refused",refused(func(){mustNome(nomeapi.New(fixedCfg().Setting("encryption","rc4")))}),"`encryption` takes none or aes-256")
         // B22: SASLprep (RFC 4013) before the hash, as ISO 32000-2 7.6.4.3.3 asks.
         prepCfg:=func(upw string)*nomeapi.Config{return fixedCfg().Setting("encryption","aes-256").Setting("user-password",upw).Setting("owner-password","owner")}
-        roman:=nomeapi.New(prepCfg("\u2168\u00ad\u00a0x")).Render(src,medium)
-        check("B22: SASLprep: U+2168, a soft hyphen and a no-break space prepare to IX and a space",fmt.Sprint(bytes.Equal(roman,nomeapi.New(prepCfg("IX x")).Render(src,medium))),"true")
-        check("B22: and the plain spelling is not the same password",fmt.Sprint(bytes.Equal(roman,nomeapi.New(prepCfg("\u2168x")).Render(src,medium))),"false")
+        roman:=mustNome(mustNome(nomeapi.New(prepCfg("\u2168\u00ad\u00a0x"))).Render(src,medium))
+        check("B22: SASLprep: U+2168, a soft hyphen and a no-break space prepare to IX and a space",fmt.Sprint(bytes.Equal(roman,mustNome(mustNome(nomeapi.New(prepCfg("IX x"))).Render(src,medium)))),"true")
+        check("B22: and the plain spelling is not the same password",fmt.Sprint(bytes.Equal(roman,mustNome(mustNome(nomeapi.New(prepCfg("\u2168x"))).Render(src,medium)))),"false")
         _,err=qpdf("--check","--password=IX x",tmpPDF(roman));check("B22: qpdf opens it with the prepared password",fmt.Sprint(err),"<nil>")
-        check("B22: SASLprep refuses a control character",fmt.Sprint(strings.HasPrefix(refused(func(){fixedCfg().Setting("user-password","a\u0007")}),"password-saslprep: a password holds a character")),"true")
-        check("B22: and private use in the owner password",fmt.Sprint(strings.HasPrefix(refused(func(){fixedCfg().Setting("owner-password","\ue000")}),"password-saslprep: a password holds a character")),"true")
-        check("B22: and right-to-left text mixed with left-to-right",fmt.Sprint(strings.HasPrefix(refused(func(){fixedCfg().Setting("user-password","\u0627a\u0628")}),"password-saslprep: a password breaks SASLprep's bidi rule")),"true")
-        check("B22: right-to-left throughout is a password",refused(func(){fixedCfg().Setting("user-password","\u0627\u0628")}),"no refusal")
+        check("B22: SASLprep refuses a control character",fmt.Sprint(strings.HasPrefix(refused(func(){mustNome(nomeapi.New(fixedCfg().Setting("user-password","a\u0007")))}),"password-saslprep: a password holds a character")),"true")
+        check("B22: and private use in the owner password",fmt.Sprint(strings.HasPrefix(refused(func(){mustNome(nomeapi.New(fixedCfg().Setting("owner-password","\ue000")))}),"password-saslprep: a password holds a character")),"true")
+        check("B22: and right-to-left text mixed with left-to-right",fmt.Sprint(strings.HasPrefix(refused(func(){mustNome(nomeapi.New(fixedCfg().Setting("user-password","\u0627a\u0628")))}),"password-saslprep: a password breaks SASLprep's bidi rule")),"true")
+        check("B22: right-to-left throughout is a password",refused(func(){mustNome(nomeapi.New(fixedCfg().Setting("user-password","\u0627\u0628")))}),"no refusal")
         // Attachments.
         csv:=[]byte("id,total\n42,100.00\n")
-        att:=nomeapi.New(fixedCfg().Attach(nomeapi.Attachment{Name:"totals.csv",Data:csv,MIME:"text/csv",Description:"Totals"}).Attach(nomeapi.Attachment{Name:"notes.txt",Data:[]byte("hello"),Relationship:"Supplement"})).Render(src,medium)
+        att:=mustNome(mustNome(nomeapi.New(fixedCfg().Attach(nomeapi.Attachment{Name:"totals.csv",Data:csv,MIME:"text/csv",Description:"Totals"}).Attach(nomeapi.Attachment{Name:"notes.txt",Data:[]byte("hello"),Relationship:"Supplement"}))).Render(src,medium))
         check("B4: two embedded files, by name, and their associated-files array",fmt.Sprint(bytes.Contains(att,[]byte(" /Names << /EmbeddedFiles << /Names [ (notes.txt) ")),bytes.Contains(att,[]byte(" /AF [ "))),"true true")
         check("B4: an embedded file's MIME type, size and default MIME",fmt.Sprint(bytes.Contains(att,[]byte("/Subtype /text#2Fcsv /Params << /Size 19 /CheckSum <")),bytes.Contains(att,[]byte("/Subtype /application#2Foctet-stream /Params << /Size 5 "))),"true true")
         check("B4: relationships, Unspecified by default",fmt.Sprint(bytes.Contains(att,[]byte("/AFRelationship /Unspecified")),bytes.Contains(att,[]byte("/AFRelationship /Supplement"))),"true true")
@@ -4070,18 +4070,18 @@ func main() {
         got,_:=qpdfOut("--show-attachment=totals.csv",ap)
         check("B4: the attachment's bytes come back",fmt.Sprint(bytes.Equal(got,csv)),"true")
         _,err=qpdf("--check",ap);check("B4: qpdf --check, attachments",fmt.Sprint(err),"<nil>")
-        check("B4: a name given twice is refused",refused(func(){nomeapi.New(fixedCfg().Attach(nomeapi.Attachment{Name:"a.txt"}).Attach(nomeapi.Attachment{Name:"a.txt"})).Render(src,medium)}),"attachment-duplicate-name")
-        check("B4: PDF/A-2 cannot carry them",refused(func(){nomeapi.New(fixedCfg().Setting("conformance","PDF/A-2b").Attach(nomeapi.Attachment{Name:"a.txt"})).Render(src,medium)}),"attachments-pdfa-part: PDF/A-1 and PDF/A-2 cannot carry these files; claim PDF/A-3")
-        check("B4: an unknown relationship is refused",fmt.Sprint(strings.HasPrefix(refused(func(){fixedCfg().Attach(nomeapi.Attachment{Name:"a",Relationship:"Other"})}),"attachment-relationship")),"true")
-        check("B4: a malformed date is refused",fmt.Sprint(strings.HasPrefix(refused(func(){fixedCfg().Attach(nomeapi.Attachment{Name:"a",Modified:"2025-13-01T00:00:00Z"})}),"attachment-modified-date")),"true")
-        encAtt:=nomeapi.New(encCfg().Attach(nomeapi.Attachment{Name:"totals.csv",Data:csv,MIME:"text/csv"})).Render(src,medium)
+        check("B4: a name given twice is refused",refused(func(){mustNome(mustNome(nomeapi.New(fixedCfg().Attach(nomeapi.Attachment{Name:"a.txt"}).Attach(nomeapi.Attachment{Name:"a.txt"}))).Render(src,medium))}),"attachment-duplicate-name")
+        check("B4: PDF/A-2 cannot carry them",refused(func(){mustNome(mustNome(nomeapi.New(fixedCfg().Setting("conformance","PDF/A-2b").Attach(nomeapi.Attachment{Name:"a.txt"}))).Render(src,medium))}),"attachments-pdfa-part: PDF/A-1 and PDF/A-2 cannot carry these files; claim PDF/A-3")
+        check("B4: an unknown relationship is refused",fmt.Sprint(strings.HasPrefix(refused(func(){mustNome(nomeapi.New(fixedCfg().Attach(nomeapi.Attachment{Name:"a",Relationship:"Other"})))}),"attachment-relationship")),"true")
+        check("B4: a malformed date is refused",fmt.Sprint(strings.HasPrefix(refused(func(){mustNome(nomeapi.New(fixedCfg().Attach(nomeapi.Attachment{Name:"a",Modified:"2025-13-01T00:00:00Z"})))}),"attachment-modified-date")),"true")
+        encAtt:=mustNome(mustNome(nomeapi.New(encCfg().Attach(nomeapi.Attachment{Name:"totals.csv",Data:csv,MIME:"text/csv"}))).Render(src,medium))
         eap:=tmpPDF(encAtt)
         got,_=qpdfOut("--password=user","--show-attachment=totals.csv",eap)
         check("B4: an encrypted file's attachment decrypts",fmt.Sprint(bytes.Equal(got,csv),bytes.Contains(encAtt,[]byte("totals.csv"))),"true false")
         // Factur-X.
         xml:=[]byte(`<?xml version="1.0" encoding="UTF-8"?><rsm:CrossIndustryInvoice xmlns:rsm="urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100"/>`)
         fxCfg:=func(level,claim string)*nomeapi.Config{return fixedCfg().Setting("conformance",claim).Setting("factur-x",level).Attach(nomeapi.Attachment{Name:"factur-x.xml",Data:xml,MIME:"text/xml",Relationship:"Alternative",Description:"Factur-X invoice"})}
-        fx:=nomeapi.New(fxCfg("EN 16931","PDF/A-3b")).Render(src,medium)
+        fx:=mustNome(mustNome(nomeapi.New(fxCfg("EN 16931","PDF/A-3b"))).Render(src,medium))
         fp:=tmpPDF(fx)
         meta,_:=qpdfOut("--qdf","--object-streams=disable",fp,"-")
         packet:=regexp.MustCompile(`(?s)<\?xpacket begin.*?<\?xpacket end="w"\?>`).Find(meta)
@@ -4092,28 +4092,28 @@ func main() {
         need("qpdf");check("B4: the fx extension schema, beside pdfaid part 3",fmt.Sprint(bytes.Contains(packet,[]byte(`<pdfaSchema:namespaceURI>urn:factur-x:pdfa:CrossIndustryDocument:invoice:1p0#</pdfaSchema:namespaceURI><pdfaSchema:prefix>fx</pdfaSchema:prefix>`)),bytes.Contains(packet,[]byte("<pdfaid:part>3</pdfaid:part>"))),"true true")
         check("B4: the invoice is an Alternative, dated from the document",fmt.Sprint(bytes.Contains(fx,[]byte("/AFRelationship /Alternative")),bytes.Contains(fx,[]byte("/ModDate (D:20250131093000Z) >> /Length "))),"true true")
         _,err=qpdf("--check",fp);check("B4: qpdf --check, Factur-X",fmt.Sprint(err),"<nil>")
-        ua:=nomeapi.New(fxCfg("BASIC WL","PDF/A-3a").Setting("pdf-ua","yes")).Render(src,medium)
+        ua:=mustNome(mustNome(nomeapi.New(fxCfg("BASIC WL","PDF/A-3a").Setting("pdf-ua","yes"))).Render(src,medium))
         uameta,_:=qpdfOut("--qdf","--object-streams=disable",tmpPDF(ua),"-")
         check("B4: with PDF/UA the two schemas share one bag",fmt.Sprint(bytes.Count(uameta,[]byte("<pdfaExtension:schemas ")),bytes.Count(uameta,[]byte("<pdfaSchema:schema>")),bytes.Contains(uameta,[]byte("<fx:ConformanceLevel>BASIC WL</fx:ConformanceLevel>"))),"1 2 true")
-        check("B4: Factur-X needs PDF/A-3",refused(func(){nomeapi.New(fxCfg("BASIC","PDF/A-2b")).Render(src,medium)}),"attachments-pdfa-part: PDF/A-1 and PDF/A-2 cannot carry these files; claim PDF/A-3")
-        check("B4: Factur-X without a claim",refused(func(){nomeapi.New(fxCfg("BASIC","none")).Render(src,medium)}),"factur-x-needs-pdfa-3")
-        check("B4: Factur-X needs its XML",refused(func(){nomeapi.New(fixedCfg().Setting("conformance","PDF/A-3b").Setting("factur-x","MINIMUM").Attach(nomeapi.Attachment{Name:"invoice.xml"})).Render(src,medium)}),"factur-x-needs-invoice-xml")
+        check("B4: Factur-X needs PDF/A-3",refused(func(){mustNome(mustNome(nomeapi.New(fxCfg("BASIC","PDF/A-2b"))).Render(src,medium))}),"attachments-pdfa-part: PDF/A-1 and PDF/A-2 cannot carry these files; claim PDF/A-3")
+        check("B4: Factur-X without a claim",refused(func(){mustNome(mustNome(nomeapi.New(fxCfg("BASIC","none"))).Render(src,medium))}),"factur-x-needs-pdfa-3")
+        check("B4: Factur-X needs its XML",refused(func(){mustNome(mustNome(nomeapi.New(fixedCfg().Setting("conformance","PDF/A-3b").Setting("factur-x","MINIMUM").Attach(nomeapi.Attachment{Name:"invoice.xml"}))).Render(src,medium))}),"factur-x-needs-invoice-xml")
         // D1300: the reference validators, when this machine has them. veraPDF
         // (PDF/A, PDF/UA) and Mustang (Factur-X: veraPDF plus the EN 16931
         // schematron), with a realistic CII invoice.
         cii,cerr:=os.ReadFile(filepath.Join(filepath.Dir(os.Args[1]),"facturx","factur-x.xml"))
         if cerr!=nil{panic(cerr)}
         realCfg:=func(claim string)*nomeapi.Config{return fixedCfg().Setting("conformance",claim).Setting("factur-x","EN 16931").Attach(nomeapi.Attachment{Name:"factur-x.xml",Data:cii,MIME:"text/xml",Relationship:"Alternative",Description:"Factur-X invoice"})}
-        real3b:=tmpPDF(nomeapi.New(realCfg("PDF/A-3b")).Render(src,medium))
+        real3b:=tmpPDF(mustNome(mustNome(nomeapi.New(realCfg("PDF/A-3b"))).Render(src,medium)))
         // With its link: D1302 gives the annotation its /Contents.
-        real3a:=tmpPDF(nomeapi.New(realCfg("PDF/A-3a").Setting("pdf-ua","yes")).Render(src,medium))
+        real3a:=tmpPDF(mustNome(mustNome(nomeapi.New(realCfg("PDF/A-3a").Setting("pdf-ua","yes"))).Render(src,medium)))
         if need("verapdf","B4 veraPDF rows"){
             vera:=func(flavour,path string)string{out,_:=exec.Command("verapdf","--flavour",flavour,path).CombinedOutput();m:=regexp.MustCompile(`isCompliant="(\w+)"`).FindSubmatch(out);if m==nil{return "no report"};return string(m[1])}
             check("B4: veraPDF PDF/A-3b, Factur-X",vera("3b",real3b),"true")
             check("B4: veraPDF PDF/A-3a, Factur-X",vera("3a",real3a),"true")
             check("B4: veraPDF PDF/UA-1, Factur-X",vera("ua1",real3a),"true")
             for _,c:=range []struct{flavour,claim string;ua bool}{{"1b","PDF/A-1b",false},{"1a","PDF/A-1a",false}}{
-                a1:=nomeapi.New(fixedCfg().Setting("conformance",c.claim)).Render(`<!doctype html><html lang=en><head><title>T</title></head><body><h1>Table</h1><table><thead><tr><th>A</th></tr></thead><tbody><tr><td>1</td></tr></tbody></table></body></html>`,medium)
+                a1:=mustNome(mustNome(nomeapi.New(fixedCfg().Setting("conformance",c.claim))).Render(`<!doctype html><html lang=en><head><title>T</title></head><body><h1>Table</h1><table><thead><tr><th>A</th></tr></thead><tbody><tr><td>1</td></tr></tbody></table></body></html>`,medium))
                 check("B4: veraPDF "+c.claim+", a table",vera(c.flavour,tmpPDF(a1)),"true")
             }
         }
@@ -4124,7 +4124,7 @@ func main() {
             check("B4: Mustang validates the Factur-X invoice (PDF, XML, EN 16931)",fmt.Sprint(last," ",strings.Contains(string(out),"Parsed PDF:valid XML:valid")),"valid true")
         }
         // Object streams.
-        packed:=nomeapi.New(fixedCfg().Setting("object-streams","on")).Render(src,medium)
+        packed:=mustNome(mustNome(nomeapi.New(fixedCfg().Setting("object-streams","on"))).Render(src,medium))
         pp:=tmpPDF(packed)
         _,err=qpdf("--check",pp);check("B4: qpdf --check, object streams",fmt.Sprint(err),"<nil>")
         check("B4: dictionaries in an object stream, a cross-reference stream, smaller",fmt.Sprint(bytes.Contains(packed,[]byte("/Type /ObjStm")),bytes.Contains(packed,[]byte("/Type /XRef")),len(packed)<len(base)),"true true true")
@@ -4132,7 +4132,7 @@ func main() {
             a,_:=exec.Command("pdftotext",tmpPDF(base),"-").Output();b,_:=exec.Command("pdftotext",pp,"-").Output()
             check("B4: a packed file reads the same",fmt.Sprint(len(a)>0&&bytes.Equal(a,b)),"true")
         }
-        both:=nomeapi.New(encCfg().Setting("object-streams","on")).Render(src,medium)
+        both:=mustNome(mustNome(nomeapi.New(encCfg().Setting("object-streams","on"))).Render(src,medium))
         bp:=tmpPDF(both)
         _,err=qpdf("--check","--password=user",bp);check("B4: packed then encrypted",fmt.Sprint(err,bytes.Contains(both,[]byte("/Type /ObjStm"))),"<nil> true")
     }
@@ -4160,16 +4160,16 @@ func main() {
             }
             return got
         }
-        tagged:=nomeapi.New(nomeapi.NewConfig().Setting("pdf-ua","yes")).Render(links,medium)
+        tagged:=mustNome(mustNome(nomeapi.New(nomeapi.NewConfig().Setting("pdf-ua","yes"))).Render(links,medium))
         got:=names(tagged);sort.Strings(got)
         check("D1302: every Link annotation's /Contents is its accessible name",strings.Join(got,"|"),"Logo home|Pay invoice|Titled|https://example.org/e|the manual now|to target")
         check("D1302: one /Contents per Link annotation",fmt.Sprint(bytes.Count(tagged,[]byte("/Subtype /Link ")),len(names(tagged))),"6 6")
-        plain:=nomeapi.New(nomeapi.NewConfig().Setting("pdf-ua","no")).Render(links,medium)
+        plain:=mustNome(mustNome(nomeapi.New(nomeapi.NewConfig().Setting("pdf-ua","no"))).Render(links,medium))
         check("D1302: an untagged file's links carry no /Contents",fmt.Sprint(bytes.Count(plain,[]byte("/Subtype /Link ")),regexp.MustCompile(`/Subtype /Link [^>]*?/Contents`).Match(plain)),"6 false")
         // A link broken across lines is one Link with several annotations,
         // each with the same description.
         wrap:=`<!doctype html><html lang=en><head><title>Wrap</title></head><body><p style="width:60px"><a href="https://example.org/w">one two three four</a></p></body></html>`
-        wrapped:=names(nomeapi.New(nomeapi.NewConfig().Setting("pdf-ua","yes")).Render(wrap,medium))
+        wrapped:=names(mustNome(mustNome(nomeapi.New(nomeapi.NewConfig().Setting("pdf-ua","yes"))).Render(wrap,medium)))
         check("D1302: each fragment of a wrapped link says the whole name",fmt.Sprint(len(wrapped)>1,strings.Count(strings.Join(wrapped,"|"),"one two three four")==len(wrapped)),"true true")
         if need("verapdf","D1302 veraPDF row"){
             f,err:=os.CreateTemp("","nome-engine-d1302-*.pdf");if err!=nil{panic(err)};f.Write(tagged);f.Close();defer os.Remove(f.Name())
@@ -4186,13 +4186,13 @@ func main() {
 	 if err=os.WriteFile(filepath.Join(root,"theme.css"),[]byte("#stock{color:purple}"),0600);err!=nil {panic(err)}
 	 cfg:=nomeapi.NewConfig();cfg.BaseURL="file://"+root+"/doc.html"
 	 cfg.Resolver("file",resources.Files(root,resources.FileOptions{Extensions:[]string{".css"}}))
-	 engine:=nomeapi.New(cfg);doc:=engine.Expand(`<style>#stock{color:green}</style><link rel=stylesheet href=theme.css><p id=stock>ok</p>`)
+	 engine:=mustNome(nomeapi.New(cfg));doc:=mustNome(engine.Expand(`<style>#stock{color:green}</style><link rel=stylesheet href=theme.css><p id=stock>ok</p>`))
 	 check("stock resolver: before resolve keeps inline sheet",doc.Value(byID(doc,"stock"),"color"),"green")
-	 doc.Resolve(engine)
+	 mustNome(doc.Resolve(engine))
 	 check("stock resolver: confined file reaches cascade",doc.Value(byID(doc,"stock"),"color"),"purple")
-	 check("stock resolver: repeat resolve keeps parsed bytes",fmt.Sprint(doc.Resolve(engine)),"0")
+	 check("stock resolver: repeat resolve keeps parsed bytes",fmt.Sprint(mustNome(doc.Resolve(engine))),"0")
 	 cfg2:=nomeapi.NewConfig();cfg2.BaseURL=cfg.BaseURL
-	 engine2:=nomeapi.New(cfg2);doc2:=engine2.Expand(`<style>#stock{color:green}</style><link rel=stylesheet href=theme.css><p id=stock>ok</p>`);doc2.Resolve(engine2)
+	 engine2:=mustNome(nomeapi.New(cfg2));doc2:=mustNome(engine2.Expand(`<style>#stock{color:green}</style><link rel=stylesheet href=theme.css><p id=stock>ok</p>`));mustNome(doc2.Resolve(engine2))
 	 check("stock resolver: default config grants no file access",doc2.Value(byID(doc2,"stock"),"color"),"green")
 	}
 
@@ -4222,7 +4222,7 @@ func main() {
 			return
 		}
         for i,source:=range []string{`<!DOCTYPE html PUBLIC "long-public-identifier" "long-system-identifier"><p>x</p>`,`<?target long-processing-instruction-data?><p>x</p>`}{
-            reset();e:=nomeapi.New(nomeapi.NewConfig());why:=caught(func(){e.Expand(source)})
+            reset();e:=mustNome(nomeapi.New(nomeapi.NewConfig()));why:=caught(func(){mustNome(e.Expand(source))})
             check(fmt.Sprintf("production limit: noncontainer payload is not a child link %d",i),why,"")
         }
 		for _, name := range []string{"pixels", "pixels-total", "fetches", "tree-depth", "import-depth", "stage-ms"} {
@@ -4235,8 +4235,8 @@ func main() {
 			c.Limit(name, 0)
 			c.Setting("pdf-ua", "no")
 			c.Resolver("file", resources.Files(root, resources.FileOptions{}))
-			e := nomeapi.New(c)
-			why := caught(func() { e.Render(string(input), nomeapi.Medium{Inline: 19200, FirstRoom: 12800, NextRoom: 16000}) })
+			e := mustNome(nomeapi.New(c))
+			why := caught(func() { mustNome(e.Render(string(input), nomeapi.Medium{Inline: 19200, FirstRoom: 12800, NextRoom: 16000})) })
 			check("production limit: named "+name, fmt.Sprint(strings.Contains(why, "NOME_LIMIT_"+strings.ToUpper(strings.ReplaceAll(name, "-", "_")))), "true")
 		}
 		for _, name := range []string{"tree-100k", "template-100k"} {
@@ -4245,8 +4245,8 @@ func main() {
 			if err != nil {
 				panic(err)
 			}
-			e := nomeapi.New(nomeapi.NewConfig())
-			why := caught(func() { e.Expand(string(input)) })
+			e := mustNome(nomeapi.New(nomeapi.NewConfig()))
+			why := caught(func() { mustNome(e.Expand(string(input))) })
 			check("production limit: default refuses "+name, fmt.Sprint(strings.Contains(why, "NOME_LIMIT_TREE_DEPTH")), "true")
 		}
 		reset()
@@ -4258,9 +4258,9 @@ func main() {
 			return resources.Outcome{Kind: resources.Failed, Message: "resolver-timeout"}
 		})
 		c.Expander("x-cache", func(ctx *nomeapi.Context) nomeapi.Answer { ctx.Resource("memo:once"); return nomeapi.Answer{} })
-		e := nomeapi.New(c)
-		d := e.Expand(`<x-cache></x-cache><img src="memo:once">`)
-		why := caught(func() { d.Resolve(e); d.Resolve(e) })
+		e := mustNome(nomeapi.New(c))
+		d := mustNome(e.Expand(`<x-cache></x-cache><img src="memo:once">`))
+		why := caught(func() { mustNome(d.Resolve(e)); mustNome(d.Resolve(e)) })
 		check("production limit: cached failure survives context and resolve rounds", why, "")
 		check("production limit: cached failure charges one fetch", fmt.Sprint(calls), "1")
 		reset()
@@ -4269,8 +4269,8 @@ func main() {
 	// GCPM 3 2.6/2.7: distinct generated pseudos, with originating-element
 	// selectors and inheritance. Parsing/cascade is preparation, not placement.
 	{
-		fe := nomeapi.New(nil)
-		fd := fe.Expand(`<style>.note{float:footnote;color:green}.note::footnote-call{content:counter(footnote);vertical-align:super;color:red}.note::footnote-marker{content:counter(footnote) ". ";color:blue}#n::footnote-call{color:purple}</style><p><span class=note id=n>Note</span></p>`)
+		fe := mustNome(nomeapi.New(nil))
+		fd := mustNome(fe.Expand(`<style>.note{float:footnote;color:green}.note::footnote-call{content:counter(footnote);vertical-align:super;color:red}.note::footnote-marker{content:counter(footnote) ". ";color:blue}#n::footnote-call{color:purple}</style><p><span class=note id=n>Note</span></p>`))
 		fn := byID(fd, "n")
 		check("footnote cascade: call content", fd.PseudoWinner(fe, fn, "footnote-call", "content"), "counter(footnote)")
 		check("footnote cascade: marker content", fd.PseudoWinner(fe, fn, "footnote-marker", "content"), `counter(footnote) ". "`)
@@ -4283,8 +4283,8 @@ func main() {
 
 	// D1167: CSS Variables 1 §3.2, pending substitution is a whole shorthand.
 	{
-		ve := nomeapi.New(nil)
-		vd := ve.Expand(`<style>body{color:green}#v{--c:teal;--bg:#336699;--a:1px 2px;--b:3px 4px;border:1px solid var(--c);background:var(--bg);margin:var(--a) var(--b);padding:var(--missing,var(--also,5px 6px));border-left-width:7px}#bad{margin:9px;margin:var(--absent);border:2px solid var(--wrong,12px);color:var(--none)}#n{--x:var(--y);--y:8px 10px;margin:var(--x)}#i{--a:inherit;margin:var(--a)}#v::before{--p:11px 12px;margin:var(--p);border:3px solid var(--c)}</style><body><div id=v></div><div id=bad></div><div id=n></div><div id=i></div></body>`)
+		ve := mustNome(nomeapi.New(nil))
+		vd := mustNome(ve.Expand(`<style>body{color:green}#v{--c:teal;--bg:#336699;--a:1px 2px;--b:3px 4px;border:1px solid var(--c);background:var(--bg);margin:var(--a) var(--b);padding:var(--missing,var(--also,5px 6px));border-left-width:7px}#bad{margin:9px;margin:var(--absent);border:2px solid var(--wrong,12px);color:var(--none)}#n{--x:var(--y);--y:8px 10px;margin:var(--x)}#i{--a:inherit;margin:var(--a)}#v::before{--p:11px 12px;margin:var(--p);border:3px solid var(--c)}</style><body><div id=v></div><div id=bad></div><div id=n></div><div id=i></div></body>`))
 		for _, tc := range []struct{id,prop,want string}{
 			{"v","border-top-width","1px"},{"v","border-top-style","solid"},{"v","border-top-color","teal"},{"v","border-left-width","7px"},
 			{"v","background-color","#336699"},{"v","background-image","none"},
@@ -4295,14 +4295,14 @@ func main() {
 		}{check("pending shorthand: "+tc.id+" "+tc.prop,vd.Value(byID(vd,tc.id),tc.prop),tc.want)}
 		check("pending shorthand: pseudo margin",vd.PseudoValue(ve,byID(vd,"v"),"before","margin-right"),"12px")
 		check("pending shorthand: pseudo border",vd.PseudoValue(ve,byID(vd,"v"),"before","border-top-color"),"teal")
-		wd := ve.Expand(`<style>body{margin:13px 17px;color:green;border-image-source:url(x.svg)}#w{margin:var(--absent,inherit);border:var(--absent,inherit)}#w::before{margin:var(--absent,inherit)}#adj{--a:1px;--b:2px;margin:var(--a)var(--b)}#unit{--n:12;margin:7px;margin:var(--n)px}#over{--v:5px 6px;margin-top:99px;margin:var(--v)!important;margin-left:12px}</style><body><div id=w></div><div id=adj></div><div id=unit></div><div id=over></div></body>`)
+		wd := mustNome(ve.Expand(`<style>body{margin:13px 17px;color:green;border-image-source:url(x.svg)}#w{margin:var(--absent,inherit);border:var(--absent,inherit)}#w::before{margin:var(--absent,inherit)}#adj{--a:1px;--b:2px;margin:var(--a)var(--b)}#unit{--n:12;margin:7px;margin:var(--n)px}#over{--v:5px 6px;margin-top:99px;margin:var(--v)!important;margin-left:12px}</style><body><div id=w></div><div id=adj></div><div id=unit></div><div id=over></div></body>`))
 		for _, tc := range []struct{id,prop,want string}{
 			{"w","margin-top","13px"},{"w","margin-left","17px"},{"w","border-image-source","url(x.svg)"},
 			{"adj","margin-top","1px"},{"adj","margin-right","2px"},{"unit","margin-top","0"},
 			{"over","margin-top","5px"},{"over","margin-left","6px"},
 		}{check("pending shorthand: boundary "+tc.id+" "+tc.prop,wd.Value(byID(wd,tc.id),tc.prop),tc.want)}
 		check("pending shorthand: substituted inherit pseudo",wd.PseudoValue(ve,byID(wd,"w"),"before","margin-right"),"17px")
-		ed := ve.Expand(`<style>body{color:purple}#pct{--n:12;margin:var(--n)%}#fn{--f:rgb;background:var(--f)(10 20 30)}#empty{--e:;margin:var(--e,8px) 4px;padding:var(--missing,)5px}#blank{--e:;margin:var(--e,8px);color:var(--e,green)}#comment{--s:/;background-image:var(--s)*comment*/url(x.svg)}</style><body><div id=pct></div><div id=fn></div><div id=empty></div><div id=blank></div><div id=comment></div></body>`)
+		ed := mustNome(ve.Expand(`<style>body{color:purple}#pct{--n:12;margin:var(--n)%}#fn{--f:rgb;background:var(--f)(10 20 30)}#empty{--e:;margin:var(--e,8px) 4px;padding:var(--missing,)5px}#blank{--e:;margin:var(--e,8px);color:var(--e,green)}#comment{--s:/;background-image:var(--s)*comment*/url(x.svg)}</style><body><div id=pct></div><div id=fn></div><div id=empty></div><div id=blank></div><div id=comment></div></body>`))
 		for _,tc:=range []struct{id,prop,want string}{
 			{"pct","margin-top","0"},{"fn","background-color","transparent"},{"empty","margin-top","4px"},{"empty","margin-right","4px"},{"empty","padding-top","5px"},{"blank","margin-top","0"},{"blank","color","purple"},{"comment","background-image","none"},
 		}{check("pending shorthand: token law "+tc.id+" "+tc.prop,ed.Value(byID(ed,tc.id),tc.prop),tc.want)}
@@ -4315,15 +4315,15 @@ func main() {
 	{
 		tm := nomeapi.Medium{Inline: 300 * 64, FirstRoom: 400 * 64, NextRoom: 400 * 64}
 		pdfOf := func(e *nomeapi.Engine, d *nomeapi.Document) []byte {
-			d.Resolve(e)
-			return e.Emit(e.Project(d, tm), d)
+			mustNome(d.Resolve(e))
+			return mustNome(e.Emit(mustNome(e.Project(d, tm)), d))
 		}
 		const page = `<!doctype html><html><head><style>p{color:green}</style></head><body><p id=a>Hello <b>world</b></p><svg width="20" height="10"><rect width="20" height="10" fill="red"/></svg><math><mi>x</mi></math></body></html>`
-		te := nomeapi.New(nil)
+		te := mustNome(nomeapi.New(nil))
 		tb, err := nomeapi.HTMLCompiler{}.Compile([]byte(page))
 		check("D1467 tree: the HTML compiler never fails", fmt.Sprint(err), "<nil>")
 		check("D1467 tree: Expand is the HTML compiler and ExpandTree, byte for byte",
-			fmt.Sprint(bytes.Equal(pdfOf(te, te.Expand(page)), pdfOf(te, te.ExpandTree(tb)))), "true")
+			fmt.Sprint(bytes.Equal(pdfOf(te, mustNome(te.Expand(page))), pdfOf(te, mustNome(te.ExpandTree(tb))))), "true")
 		check("D1467 tree: text/html; charset=utf-8 is HTML",
 			fmt.Sprintf("%T", nomeapi.CompilerFor("Text/HTML; charset=utf-8")), "nome.HTMLCompiler")
 		check("D1467 tree: an unknown content type has no compiler",
@@ -4333,13 +4333,13 @@ func main() {
 		// expanded once.
 		xc := nomeapi.NewConfig()
 		xc.Expander("x-hi", func(c *nomeapi.Context) nomeapi.Answer { return nomeapi.Answer{Children: "<i>hi</i>"} })
-		xe := nomeapi.New(xc)
+		xe := mustNome(nomeapi.New(xc))
 		xt, _ := nomeapi.HTMLCompiler{}.Compile([]byte(`<p><x-hi id=h></x-hi></p>`))
-		xd := xe.ExpandTree(xt)
+		xd := mustNome(xe.ExpandTree(xt))
 		check("D1467 tree: a built tree carries one registry comment", fmt.Sprint(xd.RegistryCount()), "1")
 		check("D1467 tree: and is expanded like a parsed one", xd.ChildText(byID(xd, "h")), "hi")
 		check("D1467 tree: expanded output matches Expand's",
-			fmt.Sprint(bytes.Equal(pdfOf(xe, xe.Expand(`<p><x-hi id=h></x-hi></p>`)), pdfOf(xe, xd))), "true")
+			fmt.Sprint(bytes.Equal(pdfOf(xe, mustNome(xe.Expand(`<p><x-hi id=h></x-hi></p>`))), pdfOf(xe, xd))), "true")
 
 		// A TREE BUILT BY HAND, as a third-party XHTML parser would build it.
 		build := func(xml bool) (*nomeapi.TreeBuilder, map[string]int32) {
@@ -4383,7 +4383,7 @@ func main() {
 			return t, ids
 		}
 		xt2, _ := build(true)
-		xd2 := te.ExpandTree(xt2)
+		xd2 := mustNome(te.ExpandTree(xt2))
 		check("D1467 XML: div{} does not match <DIV>", xd2.Value(byID(xd2, "up"), "color"), "green")
 		check("D1467 XML: DIV{} does not match <div>", xd2.Value(byID(xd2, "lo"), "color"), "red")
 		check("D1467 XML: [class] does not find CLASS", xd2.Value(byID(xd2, "up"), "background-color"), "lime")
@@ -4395,13 +4395,13 @@ func main() {
 		check("D1467 XML: a template's children are its inert contents", fmt.Sprint(xd2.ChildText(byID(xd2, "tpl")), "|", xd2.ChildText(byID(xd2, "inert"))), "|hidden")
 		check("D1467 XML: an SVG element by URI", xd2.TagName(byID(xd2, "r")), "rect")
 		ht2, _ := build(false)
-		hd2 := te.ExpandTree(ht2)
+		hd2 := mustNome(te.ExpandTree(ht2))
 		check("D1467 HTML tree: <DIV> folds and the later rule wins", hd2.Value(byID(hd2, "up"), "color"), "green")
 		check("D1467 HTML tree: <div> folds too", hd2.Value(byID(hd2, "lo"), "color"), "green")
 		check("D1467 HTML tree: [class] finds CLASS", hd2.Value(byID(hd2, "up"), "background-color"), "red")
 		check("D1467 HTML tree: xml:lang wins here too", hd2.Value(byID(hd2, "p"), "color"), "blue")
 		check("D1467 HTML tree: not quirks without a doctype", fmt.Sprint(hd2.Quirks()), "false")
-		check("D1467 XML: the document renders", fmt.Sprint(len(pdfOf(te, te.ExpandTree(func() *nomeapi.TreeBuilder { t, _ := build(true); return t }()))) > 1000), "true")
+		check("D1467 XML: the document renders", fmt.Sprint(len(pdfOf(te, mustNome(te.ExpandTree(func() *nomeapi.TreeBuilder { t, _ := build(true); return t }())))) > 1000), "true")
 
 		// AND THE BUILDER REFUSES WHAT WOULD NOT BE A TREE.
 		bt := nomeapi.NewTreeBuilder(true)
@@ -4426,7 +4426,7 @@ func main() {
 		xm := nomeapi.Medium{Inline: 300 * 64, FirstRoom: 400 * 64, NextRoom: 400 * 64}
 		xc := nomeapi.CompilerFor("application/xhtml+xml")
 		check("D1468 xhtml: application/xhtml+xml has nome's compiler", fmt.Sprintf("%T", xc), "nome.XHTMLCompiler")
-		xe := nomeapi.New(nil)
+		xe := mustNome(nomeapi.New(nil))
 		const page = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE html>
 <html xmlns="http://www.w3.org/1999/xhtml" xmlns:s="http://www.w3.org/2000/svg" xml:lang="en"><head><style>div{color:red} DIV{color:green} :lang(fr){color:blue}</style></head>
@@ -4435,17 +4435,17 @@ func main() {
 		tb, err := xc.Compile([]byte(page))
 		check("D1468 xhtml: a well-formed page compiles", fmt.Sprint(err), "<nil>")
 		if err == nil {
-			d := xe.ExpandTree(tb)
+			d := mustNome(xe.ExpandTree(tb))
 			check("D1468 xhtml: DIV{} matches <DIV>", d.Value(byID(d, "up"), "color"), "green")
 			check("D1468 xhtml: and not <div>", d.Value(byID(d, "lo"), "color"), "red")
 			check("D1468 xhtml: xml:lang", d.Value(byID(d, "p"), "color"), "blue")
 			check("D1468 xhtml: a prefixed SVG element", d.TagName(byID(d, "r")), "rect")
 			check("D1468 xhtml: never quirks", fmt.Sprint(d.Quirks()), "false")
 			check("D1468 xhtml: a template is inert", d.ChildText(byID(d, "tpl")), "")
-			d.Resolve(xe)
-			check("D1468 xhtml: it renders", fmt.Sprint(len(xe.Emit(xe.Project(d, xm), d)) > 1000), "true")
+			mustNome(d.Resolve(xe))
+			check("D1468 xhtml: it renders", fmt.Sprint(len(mustNome(xe.Emit(mustNome(xe.Project(d, xm)), d))) > 1000), "true")
 		}
-		hd := xe.Expand(page)
+		hd := mustNome(xe.Expand(page))
 		check("D1468 xhtml: the same bytes as HTML fold <div> into DIV{}", hd.Value(byID(hd, "lo"), "color"), "green")
 		xmlErr := func(src string) string {
 			_, e := xc.Compile([]byte(src))
@@ -4469,10 +4469,18 @@ func main() {
 		// defaults a compiler outside any engine reads, and rows before this
 		// one (the fuzz harness's lowered grants among them) leave theirs.
 		port.InstallLimit(limits.LkEntities(), 0, false)
+		// D1484: the breach is the error Compile returns, of kind limit.
 		laughed := func() (msg string) {
-			defer func() { msg = fmt.Sprint(recover()) }()
-			xc.Compile([]byte(laughs))
-			return
+			defer func() {
+				if r := recover(); r != nil {
+					msg = "panicked: " + fmt.Sprint(r)
+				}
+			}()
+			_, err := xc.Compile([]byte(laughs))
+			if !errors.Is(err, nomeapi.ErrLimit) {
+				return fmt.Sprint("not a limit error: ", err)
+			}
+			return err.Error()
 		}()
 		check("D1478 xhtml: a billion laughs breaches the entities limit, by name",
 			laughed, "the entities limit is 1048576 and this document reached 1048577. Raise it with NOME_LIMIT_ENTITIES, "+
@@ -4491,9 +4499,9 @@ func main() {
 	}
 
 	// --- the shape SPEC 8 names
-	eng := nomeapi.New(nil)
-	d := eng.Expand(`<html><head><style>p{color:red}</style></head>` +
-		`<body><p id=t>hi</p></body></html>`)
+	eng := mustNome(nomeapi.New(nil))
+	d := mustNome(eng.Expand(`<html><head><style>p{color:red}</style></head>` +
+		`<body><p id=t>hi</p></body></html>`))
 	el := byID(d, "t")
 	check("a document cascades an inline style sheet",
 		d.Value(el, "color"), "red")
@@ -4507,24 +4515,24 @@ func main() {
 		d.Value(el, "visibility"), "visible")
 	// AND A LEGACY `page-break-*` IS ITS `break-*` (D937), css-break-3 §3.4's
 	// map: `always` is `page`, and the rest are themselves.
-	d = eng.Expand(`<html><head><style>p{page-break-before:always;page-break-inside:avoid}</style></head>` +
-		`<body><p id=t>hi</p></body></html>`)
+	d = mustNome(eng.Expand(`<html><head><style>p{page-break-before:always;page-break-inside:avoid}</style></head>` +
+		`<body><p id=t>hi</p></body></html>`))
 	check("a legacy page-break-before: always computes break-before: page",
 		d.Value(byID(d, "t"), "break-before")+" "+d.Value(byID(d, "t"), "break-inside"),
 		"page avoid")
 	// AND `overflow` IS A SHORTHAND OF `overflow-x` AND `overflow-y` (D945),
 	// css-overflow-3 §3.1, which the vendored mdn row does not say: one value
 	// sets both and two set them in that order.
-	d = eng.Expand(`<html><head><style>#t{overflow:hidden}#u{overflow:clip auto}</style></head>` +
-		`<body><p id=t>hi</p><p id=u>hi</p></body></html>`)
+	d = mustNome(eng.Expand(`<html><head><style>#t{overflow:hidden}#u{overflow:clip auto}</style></head>` +
+		`<body><p id=t>hi</p><p id=u>hi</p></body></html>`))
 	check("overflow sets overflow-x and overflow-y",
 		d.Value(byID(d, "t"), "overflow-x")+" "+d.Value(byID(d, "t"), "overflow-y")+" "+
 			d.Value(byID(d, "u"), "overflow-x")+" "+d.Value(byID(d, "u"), "overflow-y"),
 		"hidden hidden clip auto")
 
 	// --- inheritance across the tree
-	d = eng.Expand(`<html><head><style>body{color:blue}</style></head>` +
-		`<body><div><p id=t>hi</p></div></body></html>`)
+	d = mustNome(eng.Expand(`<html><head><style>body{color:blue}</style></head>` +
+		`<body><div><p id=t>hi</p></div></body></html>`))
 	check("an inherited property reaches down the tree",
 		d.Value(byID(d, "t"), "color"), "blue")
 
@@ -4537,8 +4545,8 @@ func main() {
 			State:    `{"v":1}`,
 		}
 	})
-	eng2 := nomeapi.New(cfg)
-	d = eng2.Expand(`<html><body><x-card id=t label=Hello></x-card></body></html>`)
+	eng2 := mustNome(nomeapi.New(cfg))
+	d = mustNome(eng2.Expand(`<html><body><x-card id=t label=Hello></x-card></body></html>`))
 	check("an expander is reached and sees its attributes",
 		shadowText(d, byID(d, "t")), "Hello")
 
@@ -4549,14 +4557,14 @@ func main() {
 		seen++
 		return nomeapi.Answer{Declined: true}
 	})
-	d = nomeapi.New(cfg2).Expand(
-		`<html><body><x-icon></x-icon></body></html>`)
+	d = mustNome(mustNome(nomeapi.New(cfg2)).Expand(
+		`<html><body><x-icon></x-icon></body></html>`))
 	check("a declining expander runs exactly once",
 		fmt.Sprint(seen), "1")
 
 	// --- a user sheet, which no document names
-	d = eng.Expand(`<html><head><style>p{color:red}</style></head>` +
-		`<body><p id=t>hi</p></body></html>`)
+	d = mustNome(eng.Expand(`<html><head><style>p{color:red}</style></head>` +
+		`<body><p id=t>hi</p></body></html>`))
 	d.AddSheet(eng, "p{color:green !important}", 1 /* user */)
 	// The sheet arrived after the cascade ran, so it changes nothing until
 	// the document is cascaded again -- which is the honest behaviour for a
@@ -4565,8 +4573,8 @@ func main() {
 		d.Value(byID(d, "t"), "color"), "red")
 
 	// --- the bundle round trip, through the public API
-	d = eng.Expand(`<html><head><style>p{color:red}</style></head>` +
-		`<body><p id=t>hi</p></body></html>`)
+	d = mustNome(eng.Expand(`<html><head><style>p{color:red}</style></head>` +
+		`<body><p id=t>hi</p></body></html>`))
 	text := d.Marshal()
 	back, err := nomeapi.Unmarshal(text)
 	if err != nil {
@@ -4597,14 +4605,14 @@ func main() {
 		}
 		return resources.Outcome{Kind: resources.Absent}
 	})
-	engR := nomeapi.New(cfgR)
-	d = engR.Expand(`<html><head><link rel=stylesheet href=one.css>` +
-		`<style>p{color:green}</style></head><body><p id=t>hi</p></body></html>`)
+	engR := mustNome(nomeapi.New(cfgR))
+	d = mustNome(engR.Expand(`<html><head><link rel=stylesheet href=one.css>` +
+		`<style>p{color:green}</style></head><body><p id=t>hi</p></body></html>`))
 	check("Expand does not fetch, so a linked sheet is not there yet",
 		d.Value(byID(d, "t"), "width"), "auto")
 	check("and the inline sheet still applies",
 		d.Value(byID(d, "t"), "color"), "green")
-	check("the resolve phase loads it", fmt.Sprint(d.Resolve(engR)), "1")
+	check("the resolve phase loads it", fmt.Sprint(mustNome(d.Resolve(engR))), "1")
 	check("and what it declared is in the cascade",
 		d.Value(byID(d, "t"), "width"), "1px")
 	// THE ORDER IS THE DOCUMENT'S, not the order things were fetched in:
@@ -4613,37 +4621,37 @@ func main() {
 	check("and the `<style>` after it still wins on order",
 		d.Value(byID(d, "t"), "color"), "green")
 
-	d = engR.Expand(`<html><head><style>p{color:green}</style>` +
-		`<link rel=stylesheet href=one.css></head><body><p id=t>hi</p></body></html>`)
-	d.Resolve(engR)
+	d = mustNome(engR.Expand(`<html><head><style>p{color:green}</style>` +
+		`<link rel=stylesheet href=one.css></head><body><p id=t>hi</p></body></html>`))
+	mustNome(d.Resolve(engR))
 	check("and a `<link>` after a `<style>` wins for the same reason",
 		d.Value(byID(d, "t"), "color"), "red")
 
 	// SPEC 5.3 RULE 7: the PARSED form is cached, not only the bytes.
 	calls = 0
-	d = engR.Expand(`<html><head><link rel=stylesheet href=one.css>` +
-		`<link rel=stylesheet href=one.css></head><body><p id=t>hi</p></body></html>`)
-	check("two links to one URL are two sheets", fmt.Sprint(d.Resolve(engR)), "2")
+	d = mustNome(engR.Expand(`<html><head><link rel=stylesheet href=one.css>` +
+		`<link rel=stylesheet href=one.css></head><body><p id=t>hi</p></body></html>`))
+	check("two links to one URL are two sheets", fmt.Sprint(mustNome(d.Resolve(engR))), "2")
 	check("and the resolver was called once", fmt.Sprint(calls), "1")
 
-	d = engR.Expand(`<html><head><link rel=stylesheet href=gone.css>` +
-		`</head><body><p id=t>hi</p></body></html>`)
+	d = mustNome(engR.Expand(`<html><head><link rel=stylesheet href=gone.css>` +
+		`</head><body><p id=t>hi</p></body></html>`))
 	check("a link that does not resolve loads nothing",
-		fmt.Sprint(d.Resolve(engR)), "0")
+		fmt.Sprint(mustNome(d.Resolve(engR))), "0")
 	check("and the document renders without it",
 		d.Value(byID(d, "t"), "color"), "canvastext")
 
-	d = engR.Expand(`<html><head><base href="https://example.org/b/">` +
+	d = mustNome(engR.Expand(`<html><head><base href="https://example.org/b/">` +
 		`<link rel=stylesheet href=../a/two.css></head>` +
-		`<body><p id=t>hi</p></body></html>`)
-	d.Resolve(engR)
+		`<body><p id=t>hi</p></body></html>`))
+	mustNome(d.Resolve(engR))
 	check("a `<base href>` is what a link resolves against",
 		d.Value(byID(d, "t"), "color"), "blue")
 
-	d = engR.Expand(`<html><head><link rel=alternate href=one.css>` +
-		`</head><body><p id=t>hi</p></body></html>`)
+	d = mustNome(engR.Expand(`<html><head><link rel=alternate href=one.css>` +
+		`</head><body><p id=t>hi</p></body></html>`))
 	check("a link that is not a stylesheet is not one",
-		fmt.Sprint(d.Resolve(engR)), "0")
+		fmt.Sprint(mustNome(d.Resolve(engR))), "0")
 
 	// --- `@import`, which is the other way a sheet names a sheet
 	cfgI := nomeapi.NewConfig()
@@ -4674,15 +4682,15 @@ func main() {
 		}
 		return resources.Outcome{Kind: resources.Absent}
 	})
-	engI := nomeapi.New(cfgI)
-	d = engI.Expand(`<html><head><link rel=stylesheet href=top.css>` +
-		`</head><body><p id=t>hi</p></body></html>`)
-	check("an @import is followed", fmt.Sprint(d.Resolve(engI)), "3")
+	engI := mustNome(nomeapi.New(cfgI))
+	d = mustNome(engI.Expand(`<html><head><link rel=stylesheet href=top.css>` +
+		`</head><body><p id=t>hi</p></body></html>`))
+	check("an @import is followed", fmt.Sprint(mustNome(d.Resolve(engI))), "3")
 	// D556: the escape is decoded before the reference is resolved.
-	dEsc := engI.Expand(`<html><head><style>@import url(esc\2e css);</style>` +
-		`</head><body><p id=t>hi</p></body></html>`)
+	dEsc := mustNome(engI.Expand(`<html><head><style>@import url(esc\2e css);</style>` +
+		`</head><body><p id=t>hi</p></body></html>`))
 	check("a CSS escape in an @import url is decoded",
-		fmt.Sprint(dEsc.Resolve(engI)), "1")
+		fmt.Sprint(mustNome(dEsc.Resolve(engI))), "1")
 	// THE IMPORTED RULES COME FIRST, which CSS says of an `@import`: its
 	// rules act as though written where it is, and it may only precede the
 	// sheet's own -- so the importing sheet wins the tie.
@@ -4708,41 +4716,41 @@ func main() {
 		}
 		return resources.Outcome{Kind: resources.Absent}
 	})
-	engL := nomeapi.New(cfgL)
+	engL := mustNome(nomeapi.New(cfgL))
 	// A LAYER LOSES TO THE UNLAYERED, which is what puts the imported
 	// sheet's `red` behind the importing sheet's `blue` even though the
 	// import comes first.
-	d = engL.Expand(`<html><head><style>` +
+	d = mustNome(engL.Expand(`<html><head><style>` +
 		`@import url(base.css) layer(theme); p{color:blue}` +
-		`</style></head><body><p id=t>hi</p></body></html>`)
-	d.Resolve(engL)
+		`</style></head><body><p id=t>hi</p></body></html>`))
+	mustNome(d.Resolve(engL))
 	check("an import into a layer loses to the unlayered sheet that named it",
 		d.Value(byID(d, "t"), "color"), "blue")
 
-	d = engL.Expand(`<html><head><style>` +
+	d = mustNome(engL.Expand(`<html><head><style>` +
 		`@layer theme { p{color:lime} } @import url(base.css) layer(theme);` +
-		`</style></head><body><p id=t>hi</p></body></html>`)
-	d.Resolve(engL)
+		`</style></head><body><p id=t>hi</p></body></html>`))
+	mustNome(d.Resolve(engL))
 	// ONE LAYER, TWO PLACES: the `@layer theme` block and the import name
 	// the same layer, so the later of the two wins -- and the import's
 	// rules come BEFORE the sheet that named it, so `lime` is later.
 	check("and the import names the same layer a @layer block does",
 		d.Value(byID(d, "t"), "color"), "lime")
 
-	d = engL.Expand(`<html><head><style>` +
+	d = mustNome(engL.Expand(`<html><head><style>` +
 		`@import url(nest.css) layer(outer); @layer outer.inner { p{color:navy} }` +
-		`</style></head><body><p id=t>hi</p></body></html>`)
-	d.Resolve(engL)
+		`</style></head><body><p id=t>hi</p></body></html>`))
+	mustNome(d.Resolve(engL))
 	check("a layer inside an imported sheet is a sub-layer of it",
 		d.Value(byID(d, "t"), "color"), "navy")
 	check("and the rest of the imported sheet is still there",
 		d.Value(byID(d, "t"), "width"), "9px")
 
-	d = engL.Expand(`<html><head><style>` +
+	d = mustNome(engL.Expand(`<html><head><style>` +
 		`@import url(base.css) layer();` +
-		`</style></head><body><p id=t>hi</p></body></html>`)
+		`</style></head><body><p id=t>hi</p></body></html>`))
 	check("layer() with no name is a malformed import and is dropped",
-		fmt.Sprint(d.Resolve(engL)), "0")
+		fmt.Sprint(mustNome(d.Resolve(engL))), "0")
 
 	// --- `supports()` and a media query list on an `@import`
 	cfgC := nomeapi.NewConfig()
@@ -4756,20 +4764,20 @@ func main() {
 		}
 		return resources.Outcome{Kind: resources.Absent}
 	})
-	engC := nomeapi.New(cfgC)
-	d = engC.Expand(`<html><head><style>` +
+	engC := mustNome(nomeapi.New(cfgC))
+	d = mustNome(engC.Expand(`<html><head><style>` +
 		`@import url(cond.css) supports(display: flex);` +
-		`</style></head><body><p id=t>hi</p></body></html>`)
-	d.Resolve(engC)
+		`</style></head><body><p id=t>hi</p></body></html>`))
+	mustNome(d.Resolve(engC))
 	check("a supports() an engine satisfies performs the import",
 		d.Value(byID(d, "t"), "color"), "olive")
 
 	ccalls = 0
-	d = engC.Expand(`<html><head><style>` +
+	d = mustNome(engC.Expand(`<html><head><style>` +
 		`@import url(cond.css) supports(display: zonk);` +
-		`</style></head><body><p id=t>hi</p></body></html>`)
+		`</style></head><body><p id=t>hi</p></body></html>`))
 	check("one it does not is never performed",
-		fmt.Sprint(d.Resolve(engC)), "0")
+		fmt.Sprint(mustNome(d.Resolve(engC))), "0")
 	// AND NOTHING WAS FETCHED, which is the difference between a
 	// `supports()` and a media list: a static condition means there is
 	// nothing to fetch, not a sheet that applies nothing.
@@ -4778,18 +4786,18 @@ func main() {
 	// PRINT IS THE MEDIUM, because nome is a print engine and its config
 	// says so -- which is what makes this pair the right way round and is
 	// worth stating, because the obvious guess is the other one.
-	d = engC.Expand(`<html><head><style>` +
+	d = mustNome(engC.Expand(`<html><head><style>` +
 		`@import url(cond.css) print;` +
-		`</style></head><body><p id=t>hi</p></body></html>`)
-	d.Resolve(engC)
+		`</style></head><body><p id=t>hi</p></body></html>`))
+	mustNome(d.Resolve(engC))
 	check("a media list that matches lets the import apply",
 		d.Value(byID(d, "t"), "color"), "olive")
 
 	ccalls = 0
-	d = engC.Expand(`<html><head><style>` +
+	d = mustNome(engC.Expand(`<html><head><style>` +
 		`@import url(cond.css) screen;` +
-		`</style></head><body><p id=t>hi</p></body></html>`)
-	check("one that does not is still LOADED", fmt.Sprint(d.Resolve(engC)), "1")
+		`</style></head><body><p id=t>hi</p></body></html>`))
+	check("one that does not is still LOADED", fmt.Sprint(mustNome(d.Resolve(engC))), "1")
 	check("and applies nothing", d.Value(byID(d, "t"), "color"), "canvastext")
 	// A MARK AND NOT A PRUNE (D216): the sheet was fetched and parsed, and
 	// what did not happen is its rules applying. The medium is not a
@@ -4798,9 +4806,9 @@ func main() {
 		fmt.Sprint(ccalls), "1")
 
 	icalls = 0
-	d = engI.Expand(`<html><head><link rel=stylesheet href=loop.css>` +
-		`</head><body><p id=t>hi</p></body></html>`)
-	d.Resolve(engI)
+	d = mustNome(engI.Expand(`<html><head><link rel=stylesheet href=loop.css>` +
+		`</head><body><p id=t>hi</p></body></html>`))
+	mustNome(d.Resolve(engI))
 	check("a cycle of imports terminates",
 		d.Value(byID(d, "t"), "width"), "5px")
 	check("and the resolver saw the URL once", fmt.Sprint(icalls), "1")
@@ -4822,11 +4830,11 @@ func main() {
 		}
 		return resources.Outcome{Kind: resources.Absent}
 	})
-	engM := nomeapi.New(cfgM)
-	d = engM.Expand(`<html><body><img id=t src=a.png><img id=u src=b.jpg>` +
-		`</body></html>`)
+	engM := mustNome(nomeapi.New(cfgM))
+	d = mustNome(engM.Expand(`<html><body><img id=t src=a.png><img id=u src=b.jpg>` +
+		`</body></html>`))
 	check("the resolve phase reads an image's header",
-		fmt.Sprint(d.Resolve(engM)), "2")
+		fmt.Sprint(mustNome(d.Resolve(engM))), "2")
 	w, h, ok := d.ImageOf(byID(d, "t"))
 	check("a PNG's intrinsic size", fmt.Sprintf("%d %d %v", w, h, ok),
 		"7 11 true")
@@ -4836,22 +4844,22 @@ func main() {
 	check("and a JPEG's", fmt.Sprintf("%d %d %v", w, h, ok), "64 32 true")
 
 	mcalls = 0
-	d = engM.Expand(`<html><body><img id=t src=a.png><img id=u src=a.png>` +
-		`</body></html>`)
-	d.Resolve(engM)
+	d = mustNome(engM.Expand(`<html><body><img id=t src=a.png><img id=u src=a.png>` +
+		`</body></html>`))
+	mustNome(d.Resolve(engM))
 	check("two images at one URL are read once", fmt.Sprint(mcalls), "1")
 	w, h, _ = d.ImageOf(byID(d, "u"))
 	check("and both know their size", fmt.Sprintf("%d %d", w, h), "7 11")
 
-	d = engM.Expand(`<html><body><img id=t src=notanimage></body></html>`)
-	d.Resolve(engM)
+	d = mustNome(engM.Expand(`<html><body><img id=t src=notanimage></body></html>`))
+	mustNome(d.Resolve(engM))
 	_, _, ok = d.ImageOf(byID(d, "t"))
 	check("bytes that are not an image are not a size",
 		fmt.Sprint(ok), "false")
 
-	d = engM.Expand(`<html><body><img id=t src=gone.png></body></html>`)
+	d = mustNome(engM.Expand(`<html><body><img id=t src=gone.png></body></html>`))
 	check("and an image that does not resolve is not fetched twice",
-		fmt.Sprint(d.Resolve(engM)), "0")
+		fmt.Sprint(mustNome(d.Resolve(engM))), "0")
 
 	// WHAT AN ELEMENT REPRESENTS -- HTML 15.4, and the part of it a NAME cannot
 	// answer. 15.4 says eight elements `can be replaced elements` and for four of
@@ -4881,9 +4889,9 @@ func main() {
 	// AND `irrespective of CSS rules` IS WHY THIS CANNOT BE A SHEET: the second
 	// row writes `display: block` in an author sheet, which beats every UA rule
 	// there is, and the answer is still none.
-	d = engM.Expand(`<html><body><audio id=t></audio><audio id=u controls></audio>` +
-		`</body></html>`)
-	d.Resolve(engM)
+	d = mustNome(engM.Expand(`<html><body><audio id=t></audio><audio id=u controls></audio>` +
+		`</body></html>`))
+	mustNome(d.Resolve(engM))
 	check("an audio with no controls is forced to display none",
 		shape(d, engM, "t"), "ordinary none")
 	check("and an audio with controls is a replaced element",
@@ -4895,9 +4903,9 @@ func main() {
 	cfgN.Resolver("https", func(u string) resources.Outcome {
 		return resources.Outcome{Kind: resources.Absent}
 	})
-	engN := nomeapi.New(cfgN)
-	d = engN.Expand(`<html><body><audio id=t></audio></body></html>`)
-	d.Resolve(engN)
+	engN := mustNome(nomeapi.New(cfgN))
+	d = mustNome(engN.Expand(`<html><body><audio id=t></audio></body></html>`))
+	mustNome(d.Resolve(engN))
 	check("and an author sheet cannot say otherwise",
 		shape(d, engN, "t"), "ordinary none")
 
@@ -4905,8 +4913,8 @@ func main() {
 	// `HasAttr` exists beside `Attr`: `controls` is one of HTML's BOOLEAN
 	// attributes, so `<audio controls>` carries a `controls` whose value is the
 	// empty string. A host testing the value would force none on both rows.
-	d = engM.Expand(`<html><body><audio id=t controls=""></audio></body></html>`)
-	d.Resolve(engM)
+	d = mustNome(engM.Expand(`<html><body><audio id=t controls=""></audio></body></html>`))
+	mustNome(d.Resolve(engM))
 	check("a boolean attribute is present though its value is empty",
 		shape(d, engM, "t"), "replaced")
 
@@ -4918,8 +4926,8 @@ func main() {
 	// (D824): it has been right since D235 and nothing in a host had ever asked
 	// it for a tree, which is why the projection loop had nowhere to start.
 	cfgBT := nomeapi.NewConfig()
-	engBT := nomeapi.New(cfgBT)
-	dBT := engBT.Expand(`<html><body><div id=a><p>x</p><p>y</p></div></body></html>`)
+	engBT := mustNome(nomeapi.New(cfgBT))
+	dBT := mustNome(engBT.Expand(`<html><body><div id=a><p>x</p><p>y</p></div></body></html>`))
 	check("a document has a box tree with a root",
 		fmt.Sprint(dBT.BoxTree(engBT) >= 0), "true")
 	// THE ROOT IS A BLOCK, which CSS Display 3 2.8 forces whatever the root
@@ -4935,8 +4943,8 @@ func main() {
 		fmt.Sprint(dBT.BoxAt(engBT, divBox, boxtree.BfCount())), "2")
 	// AND `display: none` MAKES NO BOX AT ALL, which is the one answer a box
 	// tree gives that the element tree cannot.
-	dBT2 := engBT.Expand(`<html><head><style>p{display:none}</style></head>` +
-		`<body><div id=a><p>x</p><p>y</p></div></body></html>`)
+	dBT2 := mustNome(engBT.Expand(`<html><head><style>p{display:none}</style></head>` +
+		`<body><div id=a><p>x</p><p>y</p></div></body></html>`))
 	bodyBox2 := dBT2.BoxKid(engBT, dBT2.BoxTree(engBT), 0)
 	divBox2 := dBT2.BoxKid(engBT, bodyBox2, 0)
 	check("and a display:none child makes no box",
@@ -4953,13 +4961,13 @@ func main() {
 	// did not arrive becomes an ordinary element, and an ordinary element's
 	// children are VISITED where a replaced element's are not. So this row is
 	// also where `<object>`'s fallback content reaches the box tree at last.
-	dFB := engM.Expand(`<html><body><object id=t data=gone.png>` +
-		`<p>fallback</p></object></body></html>`)
+	dFB := mustNome(engM.Expand(`<html><body><object id=t data=gone.png>` +
+		`<p>fallback</p></object></body></html>`))
 	fbBody := dFB.BoxKid(engM, dFB.BoxTree(engM), 0)
 	fbObj := dFB.BoxKid(engM, fbBody, 0)
 	check("before the resolve phase an object is replaced, so its fallback makes no box",
 		fmt.Sprint(dFB.BoxAt(engM, fbObj, boxtree.BfCount())), "0")
-	dFB.Resolve(engM)
+	mustNome(dFB.Resolve(engM))
 	fbBody2 := dFB.BoxKid(engM, dFB.BoxTree(engM), 0)
 	fbObj2 := dFB.BoxKid(engM, fbBody2, 0)
 	check("and after it the fallback is a box, which is the whole point of a fallback",
@@ -4980,8 +4988,8 @@ func main() {
 	// nought. A row that asks about a box has to say WHICH box.
 	lf := func(html string) (*port.Cells, *port.Cells, int32) {
 		cfg := nomeapi.NewConfig()
-		g := nomeapi.New(cfg)
-		doc := g.Expand(html)
+		g := mustNome(nomeapi.New(cfg))
+		doc := mustNome(g.Expand(html))
 		facts, model := port.NewCells(), port.NewCells()
 		doc.LayoutFacts(g, facts, model)
 		// html > body > p
@@ -5094,8 +5102,8 @@ func main() {
 		fmt.Sprint(adjoin.AfAt(facts7, p7, adjoin.AfHeightAuto())), "1")
 	// AND THE ROOT BOX IS THE ONE `af-root` NAMES, which block layout needs
 	// because the root's margins do not collapse out of the document.
-	gR := nomeapi.New(nomeapi.NewConfig())
-	dR := gR.Expand(`<html><body><p>x</p></body></html>`)
+	gR := mustNome(nomeapi.New(nomeapi.NewConfig()))
+	dR := mustNome(gR.Expand(`<html><body><p>x</p></body></html>`))
 	factsR := port.NewCells()
 	dR.LayoutFacts(gR, factsR, port.NewCells())
 	check("and exactly the root box is marked as the root",
@@ -5112,12 +5120,12 @@ func main() {
 	// SPEC 2.2's stage 2. THE LOOP IS THE HOST'S (D824), and these rows are the
 	// first time it has run outside a law.
 	pj := func(html string, first, next int32) *nomeapi.Projection {
-		g := nomeapi.New(nomeapi.NewConfig())
-		doc := g.Expand(html)
-		return g.Project(doc, nomeapi.Medium{
+		g := mustNome(nomeapi.New(nomeapi.NewConfig()))
+		doc := mustNome(g.Expand(html))
+		return mustNome(g.Project(doc, nomeapi.Medium{
 			Inline: 12800, FirstRoom: first, NextRoom: next,
 			Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr(),
-		})
+		}))
 	}
 	// TWO ROUNDS IS THE FLOOR AND NOT ONE, because settling is a cycle of length
 	// one: it takes two states to see it. A loop that stopped after round 0 would
@@ -5202,12 +5210,12 @@ func main() {
 	// facts meeting: the medium's mode is the PAGE's and `wm-of` is each
 	// ELEMENT's.
 	pv := func(html string) *nomeapi.Projection {
-		g := nomeapi.New(nomeapi.NewConfig())
-		doc := g.Expand(html)
-		return g.Project(doc, nomeapi.Medium{
+		g := mustNome(nomeapi.New(nomeapi.NewConfig()))
+		doc := mustNome(g.Expand(html))
+		return mustNome(g.Project(doc, nomeapi.Medium{
 			Inline: 12800, FirstRoom: 6400, NextRoom: 6400,
 			Mode: wm.WmVerticalRl(), Dir: wm.WmLtr(),
-		})
+		}))
 	}
 	check("and a vertical document paginates by its width",
 		fmt.Sprint(pv(`<html><head><style>html{writing-mode:vertical-rl}`+
@@ -5234,12 +5242,12 @@ func main() {
 	// builds is indexed the same way as the placement record and the colour
 	// arena, and that the colours come from the cascade.
 	dl := func(html string, page int32) (*port.Cells, *nomeapi.Projection) {
-		g := nomeapi.New(nomeapi.NewConfig())
-		doc := g.Expand(html)
-		pr := g.Project(doc, nomeapi.Medium{
+		g := mustNome(nomeapi.New(nomeapi.NewConfig()))
+		doc := mustNome(g.Expand(html))
+		pr := mustNome(g.Project(doc, nomeapi.Medium{
 			Inline: 12800, FirstRoom: 6400, NextRoom: 6400,
 			Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr(),
-		})
+		}))
 		tape := port.NewCells()
 		pr.DisplayList(g, doc, page, tape)
 		return tape, pr
@@ -5249,13 +5257,13 @@ func main() {
 	// `vertical-rl` page's second block sits to the LEFT of its first, where it
 	// was drawn underneath it -- the block sum taken for a y.
 	{
-		g := nomeapi.New(nomeapi.NewConfig())
-		doc := g.Expand(`<html><head><style>html{writing-mode:vertical-rl}` +
+		g := mustNome(nomeapi.New(nomeapi.NewConfig()))
+		doc := mustNome(g.Expand(`<html><head><style>html{writing-mode:vertical-rl}` +
 			`body{margin:0;display:contents}p{margin:0;width:20px;height:50px;background:#f00}` +
 			`q{display:block;width:30px;height:60px;background:#00f}</style></head>` +
-			`<body><p></p><q></q></body></html>`)
-		pr := g.Project(doc, nomeapi.Medium{Inline: 12800, FirstRoom: 6400, NextRoom: 6400,
-			Mode: wm.WmVerticalRl(), Dir: wm.WmLtr()})
+			`<body><p></p><q></q></body></html>`))
+		pr := mustNome(g.Project(doc, nomeapi.Medium{Inline: 12800, FirstRoom: 6400, NextRoom: 6400,
+			Mode: wm.WmVerticalRl(), Dir: wm.WmLtr()}))
 		tape := port.NewCells()
 		pr.DisplayList(g, doc, 0, tape)
 		var spots []string
@@ -5366,9 +5374,9 @@ func main() {
 		"-65536:0,0,6400,3840 -16776961:6400,0,6400,1920 -16776961:6400,1920,6400,1920 -16711936:0,3840,12800,1280")
 	// CSS Break 3 class-A row boundaries, D325's atomic progress rule.
 	pagedTableGeometry := func(css, body string) string {
-		g := nomeapi.New(nomeapi.NewConfig())
-		doc := g.Expand(`<html><head><style>body{margin:0;display:contents}table{margin:0;width:200px;table-layout:fixed;border-spacing:0}td{height:40px;padding:0}tr{break-inside:avoid}` + css + `</style></head><body>` + body + `</body></html>`)
-		pr := g.Project(doc, nomeapi.Medium{Inline: 12800, FirstRoom: 6400, NextRoom: 6400, Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()})
+		g := mustNome(nomeapi.New(nomeapi.NewConfig()))
+		doc := mustNome(g.Expand(`<html><head><style>body{margin:0;display:contents}table{margin:0;width:200px;table-layout:fixed;border-spacing:0}td{height:40px;padding:0}tr{break-inside:avoid}` + css + `</style></head><body>` + body + `</body></html>`))
+		pr := mustNome(g.Project(doc, nomeapi.Medium{Inline: 12800, FirstRoom: 6400, NextRoom: 6400, Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()}))
 		out := []string{fmt.Sprint(pr.Pages())}
 		for page := int32(0); page < pr.Pages(); page++ {
 			tape := port.NewCells()
@@ -5501,8 +5509,8 @@ func main() {
 			{"SVG alpha fill",`fill="color(srgb .2 .4 .6 / .25)"`,`fill="rgb(51 102 153 / .25)"`},
 		}{
 			svgFrame:=func(paint string)string{return `<html><style>body{margin:0}svg{display:block}</style><body><svg xmlns="http://www.w3.org/2000/svg" width="100" height="80"><rect x="4" y="4" width="90" height="70" `+paint+`/></svg></body></html>`}
-			se:=nomeapi.New(nomeapi.NewConfig())
-			modernPDF,legacyPDF:=se.Render(svgFrame(tc.modern),modernMedium),se.Render(svgFrame(tc.legacy),modernMedium)
+			se:=mustNome(nomeapi.New(nomeapi.NewConfig()))
+			modernPDF,legacyPDF:=mustNome(se.Render(svgFrame(tc.modern),modernMedium)),mustNome(se.Render(svgFrame(tc.legacy),modernMedium))
 			check("modern paint: nonempty "+tc.name,fmt.Sprint(bytes.HasPrefix(legacyPDF,[]byte("%PDF-")) && bytes.Contains(legacyPDF,[]byte("/Subtype /Form"))),"true")
 			check("modern paint: "+tc.name,fmt.Sprint(bytes.Equal(modernPDF,legacyPDF)),"true")
 		}
@@ -5590,15 +5598,15 @@ func main() {
 	// does and which `horizontal-tb` cannot discriminate -- the same finding
 	// D834's law recorded, here against a real document. The same 200 by 100
 	// paragraph in `vertical-rl` is 100 wide and 200 tall.
-	gv := nomeapi.New(nomeapi.NewConfig())
-	dv := gv.Expand(`<html><head><style>html{writing-mode:vertical-rl}` +
+	gv := mustNome(nomeapi.New(nomeapi.NewConfig()))
+	dv := mustNome(gv.Expand(`<html><head><style>html{writing-mode:vertical-rl}` +
 		`body{margin:0;display:contents}` +
 		`p{height:100px;width:200px;margin:0;background-color:#ff0000}` +
-		`</style></head><body><p>a</p></body></html>`)
-	pv2 := gv.Project(dv, nomeapi.Medium{
+		`</style></head><body><p>a</p></body></html>`))
+	pv2 := mustNome(gv.Project(dv, nomeapi.Medium{
 		Inline: 12800, FirstRoom: 25600, NextRoom: 25600,
 		Mode: wm.WmVerticalRl(), Dir: wm.WmLtr(),
-	})
+	}))
 	tapeV := port.NewCells()
 	pv2.DisplayList(gv, dv, 0, tapeV)
 	check("and a vertical document's fill swaps its axes",
@@ -5820,19 +5828,19 @@ func main() {
       }}
       os.WriteFile(filepath.Join(fixture,"fixture.ttf"),font,0600)
       medium:=nomeapi.Medium{Inline:240*64,FirstRoom:180*64,NextRoom:180*64}
-      document:=func(mode,css string)(*nomeapi.Document,*nomeapi.Engine){c:=nomeapi.NewConfig();c.Setting("font-sources",mode);c.Resolver("https",func(u string)resources.Outcome{return resources.Outcome{Kind:resources.Found,Bytes:realFont}});c.BaseURL="https://system.test/";g:=nomeapi.New(c);d:=g.Expand(`<style>body{font:16px Arimo}`+css+`</style><p>AV Bold</p>`);d.Resolve(g);return d,g}
+      document:=func(mode,css string)(*nomeapi.Document,*nomeapi.Engine){c:=nomeapi.NewConfig();c.Setting("font-sources",mode);c.Resolver("https",func(u string)resources.Outcome{return resources.Outcome{Kind:resources.Found,Bytes:realFont}});c.BaseURL="https://system.test/";g:=mustNome(nomeapi.New(c));d:=mustNome(g.Expand(`<style>body{font:16px Arimo}`+css+`</style><p>AV Bold</p>`));mustNome(d.Resolve(g));return d,g}
       hasFixture:=func(d *nomeapi.Document)bool{for i:=0;i<d.FaceCount();i++{if bytes.Equal(d.FaceBytes(i),font){return true}};return false}
-      for _,mode:=range []string{"bundled","bundled+system","system+bundled"}{d,g:=document(mode,"");check("system fonts: opted-in inventory "+mode,fmt.Sprint(hasFixture(d)),fmt.Sprint(mode!="bundled"));_ = g.Emit(g.Project(d,medium),d)}
+      for _,mode:=range []string{"bundled","bundled+system","system+bundled"}{d,g:=document(mode,"");check("system fonts: opted-in inventory "+mode,fmt.Sprint(hasFixture(d)),fmt.Sprint(mode!="bundled"));_ = mustNome(g.Emit(mustNome(g.Project(d,medium)),d))}
       // Both sources supply Arimo, with observably different programs.
-      d0,g0:=document("bundled","");p0:=g0.Emit(g0.Project(d0,medium),d0)
-      d1,g1:=document("bundled+system","");p1:=g1.Emit(g1.Project(d1,medium),d1)
-      d2,g2:=document("system+bundled","");p2:=g2.Emit(g2.Project(d2,medium),d2)
+      d0,g0:=document("bundled","");p0:=mustNome(g0.Emit(mustNome(g0.Project(d0,medium)),d0))
+      d1,g1:=document("bundled+system","");p1:=mustNome(g1.Emit(mustNome(g1.Project(d1,medium)),d1))
+      d2,g2:=document("system+bundled","");p2:=mustNome(g2.Emit(mustNome(g2.Project(d2,medium)),d2))
       check("system fonts: bundled-first preserves selected PDF",fmt.Sprint(bytes.Equal(p0,p1)),"true")
       check("system fonts: system-first changes selected PDF",fmt.Sprint(bytes.Equal(p0,p2)),"false")
       authorCSS:=`@font-face{font-family:Arimo;src:url(author.ttf)}`
       authorDoc,authorEngine:=document("bundled",authorCSS)
-      authorPDF:=authorEngine.Emit(authorEngine.Project(authorDoc,medium),authorDoc)
-      for _,mode:=range []string{"bundled+system","system+bundled"}{for _,family:=range []string{"Arial","sans-serif"}{d,g:=document(mode,authorCSS+`body{font-family:`+family+`}`);check("system fonts: authored mapped family "+mode+" "+family,fmt.Sprint(bytes.Equal(g.Emit(g.Project(d,medium),d),authorPDF)),"true")}}
+      authorPDF:=mustNome(authorEngine.Emit(mustNome(authorEngine.Project(authorDoc,medium)),authorDoc))
+      for _,mode:=range []string{"bundled+system","system+bundled"}{for _,family:=range []string{"Arial","sans-serif"}{d,g:=document(mode,authorCSS+`body{font-family:`+family+`}`);check("system fonts: authored mapped family "+mode+" "+family,fmt.Sprint(bytes.Equal(mustNome(g.Emit(mustNome(g.Project(d,medium)),d)),authorPDF)),"true")}}
       for _,name:=range []string{"Nome System Bold","NomeSystemBold"}{d,_:=document("bundled+system",`@font-face{font-family:Local;src:local("`+name+`")}body{font-family:Local}`);family,_,_:=d.FaceAt(0);check("system fonts: local full or PostScript "+name,family,"Local")}
       d,_:=document("bundled",`@font-face{font-family:Local;src:local("Nome System Bold"),url(fallback.ttf)}body{font-family:Local}`)
       check("system fonts: bundled skips local and fetches fallback",fmt.Sprint(bytes.Equal(d.FaceBytes(0),realFont)),"true")
@@ -5856,10 +5864,10 @@ func main() {
 		cfg := nomeapi.NewConfig()
 		cfg.BaseURL = "https://example.org/f/"
 		cfg.Resolver("https", func(u string) resources.Outcome { return resources.Outcome{Kind: resources.Found, Bytes: realFont} })
-		g := nomeapi.New(cfg)
-		doc := g.Expand(html)
-		doc.Resolve(g)
-		pr := g.Project(doc, nomeapi.Medium{Inline: 38400, FirstRoom: 48640, NextRoom: 48640, Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()})
+		g := mustNome(nomeapi.New(cfg))
+		doc := mustNome(g.Expand(html))
+		mustNome(doc.Resolve(g))
+		pr := mustNome(g.Project(doc, nomeapi.Medium{Inline: 38400, FirstRoom: 48640, NextRoom: 48640, Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()}))
 		var rects []string
 		for page := int32(0); page < pr.Pages(); page++ {
 			tape := port.NewCells()
@@ -5888,9 +5896,9 @@ func main() {
 		cfg.Resolver("https", func(u string) resources.Outcome {
 			return resources.Outcome{Kind: resources.Found, Bytes: realFont}
 		})
-		g := nomeapi.New(cfg)
-		doc := g.Expand(html)
-		doc.Resolve(g)
+		g := mustNome(nomeapi.New(cfg))
+		doc := mustNome(g.Expand(html))
+		mustNome(doc.Resolve(g))
 		facts, model := port.NewCells(), port.NewCells()
 		doc.LayoutFacts(g, facts, model)
 		lines, heights := port.NewCells(), port.NewCells()
@@ -5917,8 +5925,8 @@ func main() {
             if strings.HasSuffix(u,".svg") {return resources.Outcome{Kind:resources.Found,Bytes:[]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="160" height="40"><rect width="160" height="40" fill="red"/></svg>`)}}
             if strings.HasSuffix(u,".png") {b,e:=os.ReadFile(filepath.Join(os.Args[1],"..","acceptance","assets","logo.png"));if e==nil {return resources.Outcome{Kind:resources.Found,Bytes:b}}}
             return resources.Outcome{Kind:resources.Found,Bytes:realFont}})
-		g:=nomeapi.New(cfg);d:=g.Expand(`<style>`+fontCSS+`html,body{margin:0;padding:0}body{font:16px A}div{margin:0}#box{width:100px;height:20px;padding:5px;border:2px solid blue}`+css+`</style>`+body);d.Resolve(g)
-		pr:=g.Project(d,nomeapi.Medium{Inline:25600,FirstRoom:room,NextRoom:room,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()})
+		g:=mustNome(nomeapi.New(cfg));d:=mustNome(g.Expand(`<style>`+fontCSS+`html,body{margin:0;padding:0}body{font:16px A}div{margin:0}#box{width:100px;height:20px;padding:5px;border:2px solid blue}`+css+`</style>`+body));mustNome(d.Resolve(g))
+		pr:=mustNome(g.Project(d,nomeapi.Medium{Inline:25600,FirstRoom:room,NextRoom:room,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}))
 		var scopes []string;var glyphs []int32
 		for pg:=int32(0);pg<pr.Pages();pg++ {t:=port.NewCells();pr.DisplayList(g,d,pg,t);var clips []string
 			for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {op:=displaylist.DlOp(t,a)
@@ -5982,8 +5990,8 @@ func main() {
 		glyphClips:=func(css,body string) string {
 			cfg:=nomeapi.NewConfig();cfg.BaseURL="https://example.org/f/"
 			cfg.Resolver("https",func(u string) resources.Outcome {return resources.Outcome{Kind:resources.Found,Bytes:realFont}})
-			g:=nomeapi.New(cfg);d:=g.Expand(`<style>`+fontCSS+`html,body{margin:0;padding:0}body{font:16px A}div{margin:0}#box{width:100px;height:20px;padding:5px;border:2px solid blue}`+css+`</style>`+body);d.Resolve(g)
-			pr:=g.Project(d,nomeapi.Medium{Inline:25600,FirstRoom:19200,NextRoom:19200,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()})
+			g:=mustNome(nomeapi.New(cfg));d:=mustNome(g.Expand(`<style>`+fontCSS+`html,body{margin:0;padding:0}body{font:16px A}div{margin:0}#box{width:100px;height:20px;padding:5px;border:2px solid blue}`+css+`</style>`+body));mustNome(d.Resolve(g))
+			pr:=mustNome(g.Project(d,nomeapi.Medium{Inline:25600,FirstRoom:19200,NextRoom:19200,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}))
 			var out []string
 			for pg:=int32(0);pg<pr.Pages();pg++ {t:=port.NewCells();pr.DisplayList(g,d,pg,t);var clips []string
 				for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {op:=displaylist.DlOp(t,a)
@@ -6031,8 +6039,8 @@ func main() {
 	{
 		clampProbe:=func(css,text string) string {
 			cfg:=nomeapi.NewConfig();cfg.Resolver("https",func(u string) resources.Outcome {return resources.Outcome{Kind:resources.Found,Bytes:realFont}});cfg.BaseURL="https://example.org/f/"
-			g:=nomeapi.New(cfg);d:=g.Expand(`<style>`+fontCSS+`html,body{margin:0}body{font:16px A}p{margin:0;width:40px;background:red;`+css+`}</style><p>`+text+`</p>`);d.Resolve(g)
-			pr:=g.Project(d,nomeapi.Medium{Inline:25600,FirstRoom:51200,NextRoom:51200,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()})
+			g:=mustNome(nomeapi.New(cfg));d:=mustNome(g.Expand(`<style>`+fontCSS+`html,body{margin:0}body{font:16px A}p{margin:0;width:40px;background:red;`+css+`}</style><p>`+text+`</p>`));mustNome(d.Resolve(g))
+			pr:=mustNome(g.Project(d,nomeapi.Medium{Inline:25600,FirstRoom:51200,NextRoom:51200,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}))
 			t:=port.NewCells();pr.DisplayList(g,d,0,t);h:=int32(-1);a2,dots:=0,0;var lastA,dotX,dotY int32
 			for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {op:=displaylist.DlOp(t,a)
 				if op==displaylist.DlFill() && displaylist.DlFillColour(t,a)==-65536 {p:=displaylist.DlFillPathAt(t,a);y0,y1:=port.CellsAt(t,p+3),port.CellsAt(t,p+3);for k:=int32(1);k<4;k++ {y:=port.CellsAt(t,p+3+k*2);if y<y0 {y0=y};if y>y1 {y1=y}};h=y1-y0}
@@ -6074,8 +6082,8 @@ func main() {
 	{
 		treeProbe:=func(css,body string,room int32) string {
 			cfg:=nomeapi.NewConfig();cfg.Resolver("https",func(u string) resources.Outcome {return resources.Outcome{Kind:resources.Found,Bytes:realFont}});cfg.BaseURL="https://example.org/f/"
-			g:=nomeapi.New(cfg);d:=g.Expand(`<style>`+fontCSS+`html,body{margin:0}body{font:16px A}p{margin:0}.c{width:40px;background:red;`+css+`}</style><div class=c>`+body+`</div><div style="height:5px;background:lime"></div>`);d.Resolve(g)
-			pr:=g.Project(d,nomeapi.Medium{Inline:25600,FirstRoom:room,NextRoom:room,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()})
+			g:=mustNome(nomeapi.New(cfg));d:=mustNome(g.Expand(`<style>`+fontCSS+`html,body{margin:0}body{font:16px A}p{margin:0}.c{width:40px;background:red;`+css+`}</style><div class=c>`+body+`</div><div style="height:5px;background:lime"></div>`));mustNome(d.Resolve(g))
+			pr:=mustNome(g.Project(d,nomeapi.Medium{Inline:25600,FirstRoom:room,NextRoom:room,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}))
 			out:=fmt.Sprintf("pages=%d",pr.Pages())
 			for pg:=int32(0);pg<pr.Pages();pg++ {
 				t:=port.NewCells();pr.DisplayList(g,d,pg,t);h,gy:=int32(-1),int32(-1);a2,dots,blue:=0,0,0;var dotX,dotY int32
@@ -6120,8 +6128,8 @@ func main() {
 	{
 		lcProbe:=func(css,body string) string {
 			cfg:=nomeapi.NewConfig();cfg.Resolver("https",func(u string) resources.Outcome {return resources.Outcome{Kind:resources.Found,Bytes:realFont}});cfg.BaseURL="https://example.org/f/"
-			g:=nomeapi.New(cfg);d:=g.Expand(`<style>`+fontCSS+`html,body{margin:0}body{font:16px A}p{margin:0}.c{width:40px;background:red;`+css+`}</style><div class=c>`+body+`</div><div style="height:5px;background:lime"></div>`);d.Resolve(g)
-			pr:=g.Project(d,nomeapi.Medium{Inline:25600,FirstRoom:51200,NextRoom:51200,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()})
+			g:=mustNome(nomeapi.New(cfg));d:=mustNome(g.Expand(`<style>`+fontCSS+`html,body{margin:0}body{font:16px A}p{margin:0}.c{width:40px;background:red;`+css+`}</style><div class=c>`+body+`</div><div style="height:5px;background:lime"></div>`));mustNome(d.Resolve(g))
+			pr:=mustNome(g.Project(d,nomeapi.Medium{Inline:25600,FirstRoom:51200,NextRoom:51200,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}))
 			t:=port.NewCells();pr.DisplayList(g,d,0,t);h,gy:=int32(-1),int32(-1);a2,xs,dots,blue,clips:=0,0,0,0,0;var dotX,dotY,lastX int32
 			for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {op:=displaylist.DlOp(t,a)
 				if op==displaylist.DlFill() {c:=displaylist.DlFillColour(t,a);p:=displaylist.DlFillPathAt(t,a);y0,y1:=port.CellsAt(t,p+3),port.CellsAt(t,p+3);for k:=int32(1);k<4;k++ {y:=port.CellsAt(t,p+3+k*2);if y<y0 {y0=y};if y>y1 {y1=y}}
@@ -6218,8 +6226,8 @@ func main() {
 		// is 10 + 2 x 24 = 58px (3712) tall.
 		{
 			cfg:=nomeapi.NewConfig();cfg.Resolver("https",func(u string) resources.Outcome {return resources.Outcome{Kind:resources.Found,Bytes:realFont}});cfg.BaseURL="https://example.org/f/"
-			g:=nomeapi.New(cfg);d:=g.Expand(`<style>`+fontCSS+`html,body{margin:0}body{font:16px A}</style><div style="margin:100px;height:10px;width:10px;line-height:1.5;box-shadow:0 0 0 1lh blue"></div>`);d.Resolve(g)
-			pr:=g.Project(d,nomeapi.Medium{Inline:25600,FirstRoom:51200,NextRoom:51200,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()})
+			g:=mustNome(nomeapi.New(cfg));d:=mustNome(g.Expand(`<style>`+fontCSS+`html,body{margin:0}body{font:16px A}</style><div style="margin:100px;height:10px;width:10px;line-height:1.5;box-shadow:0 0 0 1lh blue"></div>`));mustNome(d.Resolve(g))
+			pr:=mustNome(g.Project(d,nomeapi.Medium{Inline:25600,FirstRoom:51200,NextRoom:51200,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}))
 			t:=port.NewCells();pr.DisplayList(g,d,0,t);bh:=int32(-1)
 			for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {if displaylist.DlOp(t,a)==displaylist.DlFill() && displaylist.DlFillColour(t,a)==-16776961 {p:=displaylist.DlFillPathAt(t,a);y0,y1:=port.CellsAt(t,p+3),port.CellsAt(t,p+3);for k:=int32(1);k<4;k++ {y:=port.CellsAt(t,p+3+k*2);if y<y0 {y0=y};if y>y1 {y1=y}};if y1-y0>bh {bh=y1-y0}}}
 			check("lh D1437: a box-shadow spread in lh is the element's",fmt.Sprintf("shadow=%d",bh),"shadow=3712")
@@ -6279,7 +6287,7 @@ func main() {
 	controlWidths := func(css, text string) string {
 		cfg:=nomeapi.NewConfig();cfg.BaseURL="https://example.org/f/"
 		cfg.Resolver("https",func(u string)resources.Outcome{return resources.Outcome{Kind:resources.Found,Bytes:realFont}})
-		eng:=nomeapi.New(cfg);d:=eng.Expand(`<style>`+fontCSS+`body{margin:0}p{font:16px A;line-height:20px;`+css+`}</style><p>`+text+`</p>`);d.Resolve(eng)
+		eng:=mustNome(nomeapi.New(cfg));d:=mustNome(eng.Expand(`<style>`+fontCSS+`body{margin:0}p{font:16px A;line-height:20px;`+css+`}</style><p>`+text+`</p>`));mustNome(d.Resolve(eng))
 		facts,model,lines,intr:=port.NewCells(),port.NewCells(),port.NewCells(),port.NewCells();d.LayoutFacts(eng,facts,model)
 		d.TextPass(eng,facts,model,lines,port.NewCells(),port.NewCells(),port.NewCells(),port.NewCells(),port.NewCells(),intr,25600,wm.WmLtr())
 		for b:=int32(0);b<d.BoxCount(eng);b++ {if blocklayout.BlLineCount(lines,b)>0{return fmt.Sprintf("%d:%d",port.CellsAt(intr,b*blocklayout.BlInStride()+blocklayout.BlInMin()),port.CellsAt(intr,b*blocklayout.BlInStride()+blocklayout.BlInMax()))}}
@@ -6330,11 +6338,11 @@ func main() {
 	// CSS Page Floats 3 §3 and §8. A 100px-high reference has 6400 units
 	// of room, so a 20px bottom float starts at (100−20)*64 = 5120.
 	{
-		engine := nomeapi.New(nomeapi.NewConfig())
+		engine := mustNome(nomeapi.New(nomeapi.NewConfig()))
 		medium := nomeapi.Medium{Inline: 25600, FirstRoom: 6400, NextRoom: 6400, Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()}
 		bands := func(body string, page, colour int32) string {
-			doc := engine.Expand(`<style>body,figure{margin:0}.flow{background:red}.edge{background:blue}</style>` + body)
-			projection := engine.Project(doc, medium)
+			doc := mustNome(engine.Expand(`<style>body,figure{margin:0}.flow{background:red}.edge{background:blue}</style>` + body))
+			projection := mustNome(engine.Project(doc, medium))
 			if page >= projection.Pages() {
 				return ""
 			}
@@ -6476,11 +6484,11 @@ func main() {
             if strings.HasSuffix(u,"/note.png") {b,err:=os.ReadFile(filepath.Join(os.Args[1],"..","acceptance","assets","logo.png"));if err!=nil {panic(err)};return resources.Outcome{Kind:resources.Found,Bytes:b}}
             return resources.Outcome{Kind: resources.Found, Bytes: realFont}
         })
-		g := nomeapi.New(cfg)
-		d := g.Expand(`<style>`+fontCSS+`html{font:10px A;line-height:20px}body,p,div{margin:0}.note{float:footnote;font:10px A;line-height:10px;background:blue;height:20px}.tail{height:20px;background:red}.note::footnote-call{content:counter(footnote);vertical-align:baseline}.note::footnote-marker{content:counter(footnote) ". "}`+css+`</style>`+body)
-		d.Resolve(g)
+		g := mustNome(nomeapi.New(cfg))
+		d := mustNome(g.Expand(`<style>`+fontCSS+`html{font:10px A;line-height:20px}body,p,div{margin:0}.note{float:footnote;font:10px A;line-height:10px;background:blue;height:20px}.tail{height:20px;background:red}.note::footnote-call{content:counter(footnote);vertical-align:baseline}.note::footnote-marker{content:counter(footnote) ". "}`+css+`</style>`+body))
+		mustNome(d.Resolve(g))
 
-		pr := g.Project(d, nomeapi.Medium{Inline:12800, FirstRoom:first, NextRoom:next, Mode:wm.WmHorizontalTb(), Dir:wm.WmLtr()})
+		pr := mustNome(g.Project(d, nomeapi.Medium{Inline:12800, FirstRoom:first, NextRoom:next, Mode:wm.WmHorizontalTb(), Dir:wm.WmLtr()}))
 		fills := map[int32][]string{}
 		digits := map[int32]int{}
 		imageCount:=0
@@ -6515,7 +6523,7 @@ func main() {
 				}
 			}
 		}
-		linkCount:=0; uri:=false; gotoPage:=-1; if strings.Contains(body,"href=") {pdf:=string(g.Emit(pr,d));linkCount=strings.Count(pdf,"/Subtype /Link");uri=strings.Contains(pdf,"/URI (https://example.org/f/source)");dest:=regexp.MustCompile(`/Dest \[([0-9]+) 0 R /XYZ`).FindStringSubmatch(pdf);pageObjs:=regexp.MustCompile(`([0-9]+) 0 obj\s*<</Type /Page `).FindAllStringSubmatch(pdf,-1);if dest!=nil {for k,p:=range pageObjs {if p[1]==dest[1] {gotoPage=k}}}}
+		linkCount:=0; uri:=false; gotoPage:=-1; if strings.Contains(body,"href=") {pdf:=string(mustNome(g.Emit(pr,d)));linkCount=strings.Count(pdf,"/Subtype /Link");uri=strings.Contains(pdf,"/URI (https://example.org/f/source)");dest:=regexp.MustCompile(`/Dest \[([0-9]+) 0 R /XYZ`).FindStringSubmatch(pdf);pageObjs:=regexp.MustCompile(`([0-9]+) 0 obj\s*<</Type /Page `).FindAllStringSubmatch(pdf,-1);if dest!=nil {for k,p:=range pageObjs {if p[1]==dest[1] {gotoPage=k}}}}
 		var nLines []string; for pg:=int32(0);pg<pr.Pages();pg++ {if len(nLineYs[pg])>0 {nLines=append(nLines,fmt.Sprintf("%d:%d",pg,len(nLineYs[pg])))}}
 		var nMinXs,nMinYs,nMaxRs []string
         for pg:=int32(0);pg<pr.Pages();pg++ {mx,my,mr:=int32(1<<30),int32(1<<30),int32(-1);for _,g:=range noteGlyphs {if g[0]==pg&&g[3]==49 {if g[1]<mx {mx=g[1]};if g[2]<my {my=g[2]};if g[1]+462>mr {mr=g[1]+462}}};if mr>=0 {nMinXs=append(nMinXs,fmt.Sprintf("%d:%d",pg,mx));nMinYs=append(nMinYs,fmt.Sprintf("%d:%d",pg,my));nMaxRs=append(nMaxRs,fmt.Sprintf("%d:%d",pg,mr))}}
@@ -6527,14 +6535,14 @@ func main() {
 	// TotalAlloc counts bytes requested from the allocator, irrespective of load.
 	{
 		noteWork := func(n int) (int32, uint64) {
-			e := nomeapi.New(nomeapi.NewConfig())
-			d := e.Expand(`<style>body,p{margin:0}p{break-after:page}
+			e := mustNome(nomeapi.New(nomeapi.NewConfig()))
+			d := mustNome(e.Expand(`<style>body,p{margin:0}p{break-after:page}
 				.note{float:footnote;display:block;height:20px}</style>` +
-				strings.Repeat(`<p>Line<span class=note>One short note</span></p>`, n))
-			d.Resolve(e)
+				strings.Repeat(`<p>Line<span class=note>One short note</span></p>`, n)))
+			mustNome(d.Resolve(e))
 			var start, finish runtime.MemStats
 			runtime.ReadMemStats(&start)
-			p := e.Project(d, nomeapi.Medium{Inline:12800, FirstRoom:6400, NextRoom:6400})
+			p := mustNome(e.Project(d, nomeapi.Medium{Inline:12800, FirstRoom:6400, NextRoom:6400}))
 			runtime.ReadMemStats(&finish)
 			return p.Pages(), finish.TotalAlloc - start.TotalAlloc
 		}
@@ -7045,8 +7053,8 @@ func main() {
             if strings.HasSuffix(u,".png") { return resources.Outcome{Kind:resources.Found,Bytes:tinyPNG(40,20,2)} }
             return resources.Outcome{Kind:resources.Found,Bytes:realFont}
         })
-        g:=nomeapi.New(cfg)
-        return string(inflated(g.Render(`<html><head><style>`+fontCSS+`body{margin:0;font:12px A}.b{break-before:page}`+css+`</style></head><body>`+body+`</body></html>`,nomeapi.Medium{Inline:12800,FirstRoom:6400,NextRoom:6400,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()})))
+        g:=mustNome(nomeapi.New(cfg))
+        return string(inflated(mustNome(g.Render(`<html><head><style>`+fontCSS+`body{margin:0;font:12px A}.b{break-before:page}`+css+`</style></head><body>`+body+`</body></html>`,nomeapi.Medium{Inline:12800,FirstRoom:6400,NextRoom:6400,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}))))
     }
     pbiCSS:=`@page{size:200px 100px;margin:10px 20px 30px 40px;background:#00ff00 url(a.png) no-repeat 10px 5px}html{background:white}`
     pbi:=pbiDoc(pbiCSS,`<p>a</p>`)
@@ -7111,7 +7119,7 @@ func main() {
             for k,v:=range b6Pics {if strings.HasSuffix(u,"/"+k) {return resources.Outcome{Kind:resources.Found,Bytes:v}}}
             return resources.Outcome{Kind:resources.Found,Bytes:realFont}
         })
-        return nomeapi.New(cfg).Render(`<!doctype html><html lang=en><head><title>B6</title><style>`+fontCSS+`@page{size:200px 100px;margin:0}html{background:#00ff00}body{margin:0;font:12px A}img{display:block}`+css+`</style></head><body>`+body+`</body></html>`,nomeapi.Medium{Inline:12800,FirstRoom:6400,NextRoom:6400,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()})
+        return mustNome(mustNome(nomeapi.New(cfg)).Render(`<!doctype html><html lang=en><head><title>B6</title><style>`+fontCSS+`@page{size:200px 100px;margin:0}html{background:#00ff00}body{margin:0;font:12px A}img{display:block}`+css+`</style></head><body>`+body+`</body></html>`,nomeapi.Medium{Inline:12800,FirstRoom:6400,NextRoom:6400,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}))
     }
     b6PixelsOfPPM:=func(raw []byte, pts ...[2]int) string {
         fs:=strings.Fields(string(raw[:20]));w,_:=strconv.Atoi(fs[1])
@@ -7257,7 +7265,7 @@ func main() {
         svgOut:=string(b6Render("",mbBox("mask-border:url(mb.svg) 10"),nomeapi.NewConfig().Setting("output-format","svg")))
         check("b19 mask-border: SVG output masks with the nine pieces",fmt.Sprint(strings.Count(svgOut,"<mask id="),strings.Contains(svgOut,`style="mask-type:alpha"`)),"2 true")
         // The computed values (§8.1-§8.7) and the reset.
-        md:=nomeapi.New(nil).Expand(`<style>#a{mask-border:url(m.svg) 30% fill / 10px / 2px round space luminance}#b{mask-border-slice:10 20;mask-border-mode:luminance;mask:none}#c{mask:none;mask-border-width:3}</style><div id=a></div><div id=b></div><div id=c></div>`)
+        md:=mustNome(mustNome(nomeapi.New(nil)).Expand(`<style>#a{mask-border:url(m.svg) 30% fill / 10px / 2px round space luminance}#b{mask-border-slice:10 20;mask-border-mode:luminance;mask:none}#c{mask:none;mask-border-width:3}</style><div id=a></div><div id=b></div><div id=c></div>`))
         for _,tc:=range []struct{id,prop,want string}{
             {"a","mask-border-source","url(m.svg)"},{"a","mask-border-slice","30% fill"},{"a","mask-border-width","10px"},
             {"a","mask-border-outset","2px"},{"a","mask-border-repeat","round space"},{"a","mask-border-mode","luminance"},
@@ -7544,7 +7552,7 @@ func main() {
         // page border paint as in a horizontal one. 200x100 page, 10px margin,
         // a 2px blue border; the first page's layer is a 20x10 red gradient at
         // the page area's top-left corner (12,12).
-        vpg:=nomeapi.New(nomeapi.NewConfig()).Render(`<!doctype html><html lang=en><head><title>B23</title><style>`+fontCSS+`:root{writing-mode:vertical-rl}body{margin:0;font:12px A}@page{size:200px 100px;margin:10px;background:#00ff00;border:2px solid blue}@page:first{background:#00ff00 linear-gradient(red,red) no-repeat 0 0 / 20px 10px}</style></head><body><p>a</p></body></html>`,nomeapi.Medium{Inline:6400,FirstRoom:12800,NextRoom:12800,Mode:wm.WmVerticalRl(),Dir:wm.WmLtr()})
+        vpg:=mustNome(mustNome(nomeapi.New(nomeapi.NewConfig())).Render(`<!doctype html><html lang=en><head><title>B23</title><style>`+fontCSS+`:root{writing-mode:vertical-rl}body{margin:0;font:12px A}@page{size:200px 100px;margin:10px;background:#00ff00;border:2px solid blue}@page:first{background:#00ff00 linear-gradient(red,red) no-repeat 0 0 / 20px 10px}</style></head><body><p>a</p></body></html>`,nomeapi.Medium{Inline:6400,FirstRoom:12800,NextRoom:12800,Mode:wm.WmVerticalRl(),Dir:wm.WmLtr()}))
         check("b23 vertical page: background colour, layer and border paint",b6Pixels(vpg,[2]int{5,50},[2]int{11,50},[2]int{15,15},[2]int{60,50}),"lime blue red lime")
         // B25: MARGIN-BOX WIDTHS (css-page-3 5.3.2.2: a box that is not
         // generated has width nought, not `auto`). A 200x100 page, 20px
@@ -7575,16 +7583,16 @@ func main() {
         // (the page's width, 200) they make two pages (80+80, then 80);
         // along a horizontal one (the height, 100) three.
         {
-            b25e:=nomeapi.New(nomeapi.NewConfig())
+            b25e:=mustNome(nomeapi.New(nomeapi.NewConfig()))
             hm:=nomeapi.Medium{Inline:12800,FirstRoom:6400,NextRoom:6400}
             vm:=nomeapi.Medium{Inline:6400,FirstRoom:12800,NextRoom:12800,Mode:wm.WmVerticalRl(),Dir:wm.WmLtr()}
             b25doc:=func(html, body, extra string) string {
                 return `<!doctype html><html lang=en`+html+`><head><title>B25</title><style>body{margin:0}div{width:80px;height:80px;background:blue}`+extra+`</style></head><body`+body+`><div></div><div></div><div></div></body></html>`
             }
             b25proj:=func(src string, m nomeapi.Medium) *nomeapi.Projection {
-                d:=b25e.Expand(src)
-                d.Resolve(b25e)
-                return b25e.Project(d,m)
+                d:=mustNome(b25e.Expand(src))
+                mustNome(d.Resolve(b25e))
+                return mustNome(b25e.Project(d,m))
             }
             b25pages:=func(src string, m nomeapi.Medium) string {
                 p:=b25proj(src,m)
@@ -7592,7 +7600,7 @@ func main() {
             }
             vrl:=b25doc(` style="writing-mode:vertical-rl"`,"","")
             check("B25 principal mode: a vertical-rl root paginates along its block axis",b25pages(vrl,hm),"2 200x100")
-            check("B25 principal mode: the same bytes as on a vertical-rl medium of that page",fmt.Sprint(bytes.Equal(b25e.Render(vrl,hm),b25e.Render(vrl,vm))),"true")
+            check("B25 principal mode: the same bytes as on a vertical-rl medium of that page",fmt.Sprint(bytes.Equal(mustNome(b25e.Render(vrl,hm)),mustNome(b25e.Render(vrl,vm)))),"true")
             check("B25 principal mode: a horizontal root keeps the horizontal page",b25pages(b25doc("","",""),hm),"3 200x100")
             check("B25 principal mode: body's writing mode is the root's and the page's",b25pages(b25doc("",` style="writing-mode:vertical-rl"`,""),hm),"2 200x100")
             check("B25 principal mode: body's beats the root's own",b25pages(b25doc(` style="writing-mode:vertical-rl"`,` style="writing-mode:horizontal-tb"`,""),hm),"3 200x100")
@@ -7600,7 +7608,7 @@ func main() {
             // An embedder's mode stands: on a vertical-lr medium the
             // vertical-rl document lays out as its vertical-lr twin would.
             vlr:=nomeapi.Medium{Inline:6400,FirstRoom:12800,NextRoom:12800,Mode:wm.WmVerticalLr(),Dir:wm.WmLtr()}
-            check("B25 principal mode: an embedder's mode is not overridden",fmt.Sprint(bytes.Equal(b25e.Render(vrl,vlr),b25e.Render(vrl,vm))),"false")
+            check("B25 principal mode: an embedder's mode is not overridden",fmt.Sprint(bytes.Equal(mustNome(b25e.Render(vrl,vlr)),mustNome(b25e.Render(vrl,vm)))),"false")
             // Rooms that differ keep the medium's own mode: its later pages
             // keep their own height (110px), which a turned medium cannot say.
             uneven:=nomeapi.Medium{Inline:12800,FirstRoom:6400,NextRoom:7040}
@@ -7616,7 +7624,7 @@ func main() {
             // page area's right edge, where its children are measured from.
             // A 4px border round a 50px block: x 142..200, its left border
             // at x 142..146; it was drawn at the left edge (x 0..4).
-            rb:=b25e.Render(`<!doctype html><html lang=en style="writing-mode:vertical-rl;border:4px solid red"><head><title>B25</title><style>@page{size:200px 100px;margin:0}body{margin:0}div{width:50px;height:50px;background:blue}</style></head><body><div></div></body></html>`,hm)
+            rb:=mustNome(b25e.Render(`<!doctype html><html lang=en style="writing-mode:vertical-rl;border:4px solid red"><head><title>B25</title><style>@page{size:200px 100px;margin:0}body{margin:0}div{width:50px;height:50px;background:blue}</style></head><body><div></div></body></html>`,hm))
             check("B25 principal mode: a vertical-rl root's fragment sits at the page's right",b6Pixels(rb,[2]int{144,50},[2]int{170,25},[2]int{2,50}),"red blue white")
         }
         // B25 (D1402): VERTICAL LINES, TABLE SLICING AND NESTED FLEX BREAKS.
@@ -7633,12 +7641,12 @@ func main() {
                 return `<!doctype html><html lang=en><head><title>B25</title><style>`+fontCSS+`@page{size:200px 100px;margin:0}html{background:#00ff00}body{margin:0;font:12px A}`+css+`</style></head><body>`+body+`</body></html>`
             }
             hm:=nomeapi.Medium{Inline:12800,FirstRoom:6400,NextRoom:6400,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
-            b25b:=nomeapi.New(b25cfg())
+            b25b:=mustNome(nomeapi.New(b25cfg()))
             pages:=func(css, body string) int32 {
-                d:=b25b.Expand(b25src(css,body));d.Resolve(b25b);return b25b.Project(d,hm).Pages()
+                d:=mustNome(b25b.Expand(b25src(css,body)));mustNome(d.Resolve(b25b));return mustNome(b25b.Project(d,hm)).Pages()
             }
             turns:=func(css, body string) int {
-                d:=b25b.Expand(b25src(css,body));d.Resolve(b25b);pr:=b25b.Project(d,hm)
+                d:=mustNome(b25b.Expand(b25src(css,body)));mustNome(d.Resolve(b25b));pr:=mustNome(b25b.Project(d,hm))
                 t:=port.NewCells();pr.DisplayList(b25b,d,0,t);n:=0
                 for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {if displaylist.DlOp(t,a)==displaylist.DlTransform() {n++}}
                 return n
@@ -7822,9 +7830,9 @@ func main() {
                 for k,v:=range b6Pics {if strings.HasSuffix(u,"/"+k) {return resources.Outcome{Kind:resources.Found,Bytes:v}}}
                 return resources.Outcome{Kind:resources.Found,Bytes:realFont}
             })
-            g:=nomeapi.New(cfg)
-            d:=g.Expand(`<!doctype html><html lang=en><head><title>B23</title><style>`+fontCSS+`@page{size:200px 100px;margin:0}body{margin:0;font:12px A}`+css+`</style></head><body>`+body+`</body></html>`);d.Resolve(g)
-            pr:=g.Project(d,nomeapi.Medium{Inline:12800,FirstRoom:6400,NextRoom:6400,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()})
+            g:=mustNome(nomeapi.New(cfg))
+            d:=mustNome(g.Expand(`<!doctype html><html lang=en><head><title>B23</title><style>`+fontCSS+`@page{size:200px 100px;margin:0}body{margin:0;font:12px A}`+css+`</style></head><body>`+body+`</body></html>`));mustNome(d.Resolve(g))
+            pr:=mustNome(g.Project(d,nomeapi.Medium{Inline:12800,FirstRoom:6400,NextRoom:6400,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}))
             t:=port.NewCells();pr.DisplayList(g,d,0,t);var ids []string
             for at:=int32(0);at<port.CellsLen(t);at=displaylist.DlNext(t,at) {if displaylist.DlOp(t,at)==displaylist.DlTile() {ids=append(ids,fmt.Sprint(displaylist.DlTileId(t,at)))}}
             return strings.Join(ids," ")
@@ -7910,10 +7918,10 @@ func main() {
 		cfg := nomeapi.NewConfig()
 		cfg.BaseURL = "https://example.org/f/"
 		cfg.Resolver("https", func(u string) resources.Outcome { return resources.Outcome{Kind: resources.Found, Bytes: realFont} })
-		g := nomeapi.New(cfg)
-		d := g.Expand(`<style>`+fontCSS+`body{margin:0}ol,ul{margin:0;padding-left:24px}li{font:12px A;line-height:16px;margin:0}`+css+`</style>`+body)
-		d.Resolve(g)
-		pr := g.Project(d, nomeapi.Medium{Inline:38400,FirstRoom:48640,NextRoom:48640,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()})
+		g := mustNome(nomeapi.New(cfg))
+		d := mustNome(g.Expand(`<style>`+fontCSS+`body{margin:0}ol,ul{margin:0;padding-left:24px}li{font:12px A;line-height:16px;margin:0}`+css+`</style>`+body))
+		mustNome(d.Resolve(g))
+		pr := mustNome(g.Project(d, nomeapi.Medium{Inline:38400,FirstRoom:48640,NextRoom:48640,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}))
 		tape := port.NewCells(); pr.DisplayList(g,d,0,tape)
 		var spots, marks []string
 		for at:=int32(0);at<port.CellsLen(tape);at=displaylist.DlNext(tape,at) {
@@ -7932,10 +7940,10 @@ func main() {
 		cfg := nomeapi.NewConfig()
 		cfg.BaseURL = "https://example.org/f/"
 		cfg.Resolver("https", func(u string) resources.Outcome { return resources.Outcome{Kind: resources.Found, Bytes: realFont} })
-		g := nomeapi.New(cfg)
-		d := g.Expand(`<style>`+fontCSS+`body{margin:0}p{font:12px A;line-height:16px;margin:0}`+css+`</style>`+body)
-		d.Resolve(g)
-		pr := g.Project(d, nomeapi.Medium{Inline:38400,FirstRoom:48640,NextRoom:48640,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()})
+		g := mustNome(nomeapi.New(cfg))
+		d := mustNome(g.Expand(`<style>`+fontCSS+`body{margin:0}p{font:12px A;line-height:16px;margin:0}`+css+`</style>`+body))
+		mustNome(d.Resolve(g))
+		pr := mustNome(g.Project(d, nomeapi.Medium{Inline:38400,FirstRoom:48640,NextRoom:48640,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}))
 		tape := port.NewCells(); pr.DisplayList(g,d,0,tape)
 		starts := map[int32]int32{}
 		for at:=int32(0);at<port.CellsLen(tape);at=displaylist.DlNext(tape,at) {
@@ -7968,10 +7976,10 @@ func main() {
 		cfg := nomeapi.NewConfig()
 		cfg.BaseURL = "https://example.org/f/"
 		cfg.Resolver("https", func(u string) resources.Outcome { return resources.Outcome{Kind: resources.Found, Bytes: realFont} })
-		g := nomeapi.New(cfg)
-		d := g.Expand(`<style>` + fontCSS + `html{font:32px A;line-height:40px}body,p,section,div{margin:0}.heading{margin-top:16px}</style>` + body)
-		d.Resolve(g)
-		pr := g.Project(d, nomeapi.Medium{Inline: 12800, FirstRoom: 6400, NextRoom: 6400, Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()})
+		g := mustNome(nomeapi.New(cfg))
+		d := mustNome(g.Expand(`<style>` + fontCSS + `html{font:32px A;line-height:40px}body,p,section,div{margin:0}.heading{margin-top:16px}</style>` + body))
+		mustNome(d.Resolve(g))
+		pr := mustNome(g.Project(d, nomeapi.Medium{Inline: 12800, FirstRoom: 6400, NextRoom: 6400, Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()}))
 		spots := []string{fmt.Sprint(pr.Pages())}
 		for page := int32(0); page < pr.Pages(); page++ {
 			tape := port.NewCells()
@@ -8033,12 +8041,12 @@ func main() {
 		cfg := nomeapi.NewConfig()
 		cfg.BaseURL = "https://example.org/f/"
 		cfg.Resolver("https", func(u string) resources.Outcome { return resources.Outcome{Kind: resources.Found, Bytes: realFont} })
-		g := nomeapi.New(cfg)
+		g := mustNome(nomeapi.New(cfg))
 		med := nomeapi.Medium{Inline: 51200, FirstRoom: 51200, NextRoom: 51200, Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()}
 		blue := func(body string) string {
-			d := g.Expand(`<style>` + fontCSS + `body{margin:0}p{margin:0;font:12px A;line-height:16px}.b{background:blue}</style>` + body)
-			d.Resolve(g)
-			pr := g.Project(d, med)
+			d := mustNome(g.Expand(`<style>` + fontCSS + `body{margin:0}p{margin:0;font:12px A;line-height:16px}.b{background:blue}</style>` + body))
+			mustNome(d.Resolve(g))
+			pr := mustNome(g.Project(d, med))
 			t := port.NewCells()
 			pr.DisplayList(g, d, 0, t)
 			var out []string
@@ -8069,10 +8077,10 @@ func main() {
 		cfg.Resolver("https", func(u string) resources.Outcome {
 			return resources.Outcome{Kind: resources.Found, Bytes: realFont}
 		})
-		g := nomeapi.New(cfg)
-		doc := g.Expand(`<html><head><style>` + fontCSS +
-			`p{font:16px A;line-height:20px;width:400px}</style></head><body><p>hello world</p></body></html>`)
-		doc.Resolve(g)
+		g := mustNome(nomeapi.New(cfg))
+		doc := mustNome(g.Expand(`<html><head><style>` + fontCSS +
+			`p{font:16px A;line-height:20px;width:400px}</style></head><body><p>hello world</p></body></html>`))
+		mustNome(doc.Resolve(g))
 		facts, model := port.NewCells(), port.NewCells()
 		doc.LayoutFacts(g, facts, model)
 		lines, heights, intr := port.NewCells(), port.NewCells(), port.NewCells()
@@ -8150,11 +8158,11 @@ func main() {
 		cfg.Resolver("https", func(u string) resources.Outcome {
 			return resources.Outcome{Kind: resources.Found, Bytes: realFont}
 		})
-		g := nomeapi.New(cfg)
-		doc := g.Expand(html)
-		doc.Resolve(g)
-		return g.Project(doc, nomeapi.Medium{Inline: 25600, FirstRoom: room,
-			NextRoom: room, Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()}).Pages()
+		g := mustNome(nomeapi.New(cfg))
+		doc := mustNome(g.Expand(html))
+		mustNome(doc.Resolve(g))
+		return mustNome(g.Project(doc, nomeapi.Medium{Inline: 25600, FirstRoom: room,
+			NextRoom: room, Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()})).Pages()
 	}
 	//
 	// AND IT DOES: eight lines of 20px in a room 40px tall is TWO LINES A PAGE and
@@ -8229,13 +8237,13 @@ func main() {
 		cfg.Resolver("https", func(u string) resources.Outcome {
 			return resources.Outcome{Kind: resources.Found, Bytes: realFont}
 		})
-		g := nomeapi.New(cfg)
-		doc := g.Expand(html)
-		doc.Resolve(g)
-		pr := g.Project(doc, nomeapi.Medium{
+		g := mustNome(nomeapi.New(cfg))
+		doc := mustNome(g.Expand(html))
+		mustNome(doc.Resolve(g))
+		pr := mustNome(g.Project(doc, nomeapi.Medium{
 			Inline: 25600, FirstRoom: 25600, NextRoom: 25600,
 			Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr(),
-		})
+		}))
 		tape := port.NewCells()
 		pr.DisplayList(g, doc, page, tape)
 		return tape
@@ -8325,20 +8333,20 @@ func main() {
 	// AND A PARAGRAPH WITH NO FONT PAINTS NO TEXT, which is the same boundary the
 	// TEXT stage states: nome has no system font source, so a document that
 	// resolved no face has no glyphs to place. Not one guessed glyph.
-	g2 := nomeapi.New(nomeapi.NewConfig())
-	d2 := g2.Expand(`<html><head><style>body{margin:0;display:contents}` +
+	g2 := mustNome(nomeapi.New(nomeapi.NewConfig()))
+	d2 := mustNome(g2.Expand(`<html><head><style>body{margin:0;display:contents}` +
 		`p{line-height:20px;width:400px;margin:0;color:#ff0000}` +
-		`</style></head><body><p>hello</p></body></html>`)
-	pr2 := g2.Project(d2, nomeapi.Medium{
+		`</style></head><body><p>hello</p></body></html>`))
+	pr2 := mustNome(g2.Project(d2, nomeapi.Medium{
 		Inline: 25600, FirstRoom: 25600, NextRoom: 25600,
 		Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr(),
-	})
+	}))
 	tapeNoFont := port.NewCells()
 	pr2.DisplayList(g2, d2, 0, tapeNoFont)
 	check("and an unresolved paragraph paints no text",
 		fmt.Sprint(displaylist.DlCount(tapeNoFont)), "0")
-	d2.Resolve(g2)
-	bundledProjection := g2.Project(d2, nomeapi.Medium{Inline: 25600, FirstRoom: 25600, NextRoom: 25600, Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()})
+	mustNome(d2.Resolve(g2))
+	bundledProjection := mustNome(g2.Project(d2, nomeapi.Medium{Inline: 25600, FirstRoom: 25600, NextRoom: 25600, Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()}))
 	bundledTape := port.NewCells()
 	bundledProjection.DisplayList(g2, d2, 0, bundledTape)
 	hasBundledGlyphs := false
@@ -8371,13 +8379,13 @@ func main() {
 		cfg.Resolver("https", func(u string) resources.Outcome {
 			return resources.Outcome{Kind: resources.Found, Bytes: onePNG(40, 20)}
 		})
-		g := nomeapi.New(cfg)
-		doc := g.Expand(html)
-		doc.Resolve(g)
-		pr := g.Project(doc, nomeapi.Medium{
+		g := mustNome(nomeapi.New(cfg))
+		doc := mustNome(g.Expand(html))
+		mustNome(doc.Resolve(g))
+		pr := mustNome(g.Project(doc, nomeapi.Medium{
 			Inline: 25600, FirstRoom: 25600, NextRoom: 25600,
 			Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr(),
-		})
+		}))
 		tape := port.NewCells()
 		pr.DisplayList(g, doc, page, tape)
 		return tape
@@ -8708,10 +8716,10 @@ func main() {
 	check("image hints: percentages remain percentages",imageHint(`width="50%" height="30"`,``),"12800 1920")
 	check("image hints: invalid signed dimensions leave natural dimensions",imageHint(`width="+80" height="-40"`,``),"2560 1280")
 	{
-		g:=nomeapi.New(nomeapi.NewConfig())
-		d:=g.Expand(`<img id=t width="80" height="40">`)
+		g:=mustNome(nomeapi.New(nomeapi.NewConfig()))
+		d:=mustNome(g.Expand(`<img id=t width="80" height="40">`))
 		check("image hints: dimension pairs map to auto aspect ratio",d.Value(byID(d,"t"),"aspect-ratio"),"auto 80 / 40")
-		d=g.Expand(`<img id=t width="50%" height="40">`)
+		d=mustNome(g.Expand(`<img id=t width="50%" height="40">`))
 		check("image hints: percent dimensions do not supply an aspect ratio",d.Value(byID(d,"t"),"aspect-ratio"),"auto")
 	}
 	tallImg := imgOnly(`height:40px`)
@@ -8733,13 +8741,13 @@ func main() {
 			}
 			return resources.Outcome{Kind: resources.Found, Bytes: onePNG(40, 20)}
 		})
-		g := nomeapi.New(cfg)
-		doc := g.Expand(`<html><head><style>@font-face{font-family:A;src:url(a.ttf)}` +
+		g := mustNome(nomeapi.New(cfg))
+		doc := mustNome(g.Expand(`<html><head><style>@font-face{font-family:A;src:url(a.ttf)}` +
 			`body{margin:0;display:contents}p{margin:0;font:16px A;line-height:20px}` +
-			`</style></head><body>` + body + `</body></html>`)
-		doc.Resolve(g)
-		pr := g.Project(doc, nomeapi.Medium{Inline: 25600, FirstRoom: 25600,
-			NextRoom: 25600, Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()})
+			`</style></head><body>` + body + `</body></html>`))
+		mustNome(doc.Resolve(g))
+		pr := mustNome(g.Project(doc, nomeapi.Medium{Inline: 25600, FirstRoom: 25600,
+			NextRoom: 25600, Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()}))
 		tape := port.NewCells()
 		pr.DisplayList(g, doc, 0, tape)
 		return tape
@@ -8800,11 +8808,11 @@ func main() {
 		cfg.Resolver("https", func(u string) resources.Outcome {
 			return resources.Outcome{Kind: resources.Found, Bytes: onePNG(40, 20)}
 		})
-		g := nomeapi.New(cfg)
-		return readable(g.Render(html, nomeapi.Medium{
+		g := mustNome(nomeapi.New(cfg))
+		return readable(mustNome(g.Render(html, nomeapi.Medium{
 			Inline: 40800, FirstRoom: 52800, NextRoom: 52800,
 			Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr(),
-		}))
+		})))
 	}
 	pdf := render(`<html><head><style>body{margin:0;display:contents}` +
 		`p{height:100px;width:200px;margin:0;background-color:#ff0000}` +
@@ -9018,14 +9026,14 @@ func main() {
 	// 3.3 suppresses the empty prefix at the root and preserves its physical
 	// side. :first, counters and destinations use printed page zero.
 	rootGeometry := func(value string, dir int32) string {
-		g := nomeapi.New(nomeapi.NewConfig())
+		g := mustNome(nomeapi.New(nomeapi.NewConfig()))
 		html := `<html style="break-before:` + value + `"><head><style>` +
 			`@page{size:200px 200px;margin:0}` +
 			`@page:first:left{size:300px 200px}` +
 			`@page:first:right{size:400px 200px}` +
 			`body,p{margin:0}p{height:20px}</style></head><body><p>a</p></body></html>`
-		pdf := string(readable(g.Render(html, nomeapi.Medium{
-			Inline: 40800, FirstRoom: 52800, NextRoom: 52800, Mode: wm.WmHorizontalTb(), Dir: dir})))
+		pdf := string(readable(mustNome(g.Render(html, nomeapi.Medium{
+			Inline: 40800, FirstRoom: 52800, NextRoom: 52800, Mode: wm.WmHorizontalTb(), Dir: dir}))))
 		return fmt.Sprint(strings.Count(pdf, "/Type /Page "), " ", mediaBox.FindString(pdf))
 	}
 	for _, tc := range []struct {
@@ -9075,11 +9083,11 @@ func main() {
 		cfg.Resolver("https", func(u string) resources.Outcome {
 			return resources.Outcome{Kind: resources.Found, Bytes: realFont}
 		})
-		g := nomeapi.New(cfg)
-		return g.Render(html, nomeapi.Medium{
+		g := mustNome(nomeapi.New(cfg))
+		return mustNome(g.Render(html, nomeapi.Medium{
 			Inline: 40800, FirstRoom: 52800, NextRoom: 52800,
 			Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr(),
-		})
+		}))
 	}
 	// THE ROWS READ OPERATORS, and since D853 the streams that hold them are
 	// compressed -- so every row below reads the file with its FlateDecode
@@ -9089,10 +9097,10 @@ func main() {
 	{
 		// css-values-4 4.2: a <custom-ident> claims a keyword only when no
 		// other unfulfilled production can. `inside` is the position.
-		e := nomeapi.New(nomeapi.NewConfig())
-		d := e.Expand(`<style>#a{list-style:inside}#b{list-style:square inside}` +
+		e := mustNome(nomeapi.New(nomeapi.NewConfig()))
+		d := mustNome(e.Expand(`<style>#a{list-style:inside}#b{list-style:square inside}` +
 			`#c{list-style:inside foo}#d{list-style:foo}#e{list-style:none outside}</style>` +
-			`<ul><li id=a>x<li id=b>x<li id=c>x<li id=d>x<li id=e>x</ul>`)
+			`<ul><li id=a>x<li id=b>x<li id=c>x<li id=d>x<li id=e>x</ul>`))
 		ls := func(id string) string {
 			return d.Value(byID(d, id), "list-style-position") + " " + d.Value(byID(d, id), "list-style-type")
 		}
@@ -9172,8 +9180,8 @@ func main() {
 			if user != "" {
 				cfg.Sheet(user, 1)
 			}
-			g := nomeapi.New(cfg)
-			dd := g.Expand(`<style>` + author + `</style><p id=p>x</p>`)
+			g := mustNome(nomeapi.New(cfg))
+			dd := mustNome(g.Expand(`<style>` + author + `</style><p id=p>x</p>`))
 			return dd.PseudoValue(g, byID(dd, "p"), "before", "color")
 		}
 		check("revert on a pseudo-element: rolls back to the user origin",
@@ -9192,19 +9200,19 @@ func main() {
 		cfg.Resolver("https", func(u string) resources.Outcome {
 			return resources.Outcome{Kind: resources.Found, Bytes: realFont}
 		})
-		g := nomeapi.New(cfg)
-		repeatedTagged := string(inflated(g.Render(repeatHTML, nomeapi.Medium{Inline: 25600, FirstRoom: 25600, NextRoom: 25600})))
+		g := mustNome(nomeapi.New(cfg))
+		repeatedTagged := string(inflated(mustNome(g.Render(repeatHTML, nomeapi.Medium{Inline: 25600, FirstRoom: 25600, NextRoom: 25600}))))
 		check("production tables: repeated groups retain one logical TH", fmt.Sprint(strings.Count(repeatedTagged, "/S /TH ")), "1")
 		check("production tables: effective column span and header scope reach PDF", fmt.Sprint(strings.Contains(repeatedTagged, "/A << /O /Table /RowSpan 1 /ColSpan 2 /Scope /Column >>")), "true")
 		check("production tables: later repeated text is marked as an artifact", fmt.Sprint(strings.Count(repeatedTagged, "/Artifact BMC") >= 6), "true")
-		packedRaw := g.Render(`<html lang="en"><head><title>Tagged fixture</title><style>`+fontCSS+`</style></head><body><p>Pack this structure</p></body></html>`, nomeapi.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800})
+		packedRaw := mustNome(g.Render(`<html lang="en"><head><title>Tagged fixture</title><style>`+fontCSS+`</style></head><body><p>Pack this structure</p></body></html>`, nomeapi.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800}))
 		check("tagged storage: compressed object stream", fmt.Sprint(bytes.Contains(packedRaw, []byte("/Type /ObjStm /N "))), "true")
 		check("tagged storage: cross-reference stream", fmt.Sprint(bytes.Contains(packedRaw, []byte("/Type /XRef /W [1 4 4]"))), "true")
-		tagged := string(inflated(g.Render(`<html lang="en"><head><title>Tagged fixture</title><style>`+fontCSS+
+		tagged := string(inflated(mustNome(g.Render(`<html lang="en"><head><title>Tagged fixture</title><style>`+fontCSS+
 			`body{margin:0}p,h1{font:16px A;line-height:20px;color:#000} .ghost{display:none}</style></head><body>`+
 			`<h1>Title</h1><p lang="es">uno <span>dos</span></p>`+
 			`<p style="opacity:.5">group</p><p class="ghost">hidden</p>`+
-			`</body></html>`, nomeapi.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800})))
+			`</body></html>`, nomeapi.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800}))))
 		for _, want := range []string{"/Type /StructTreeRoot", "/ParentTree ",
 			"/MarkInfo << /Marked true >>", "/S /Document", "/S /H1", "/S /P",
 			"/S /Span", "/StructParents 0", "/Lang <FEFF0065006E>",
@@ -9213,14 +9221,14 @@ func main() {
 		}
 		check("tagged PDF: marks surround line-level TJ arrays",
 			fmt.Sprint(strings.Contains(tagged, "]TJ") && strings.Count(tagged, "BDC\n") == strings.Count(tagged, "EMC\n")), "true")
-		g = nomeapi.New(cfg)
-		artifact := string(inflated(g.Render(`<html lang="en"><head><title>Tagged fixture</title><style>`+fontCSS+
+		g = mustNome(nomeapi.New(cfg))
+		artifact := string(inflated(mustNome(g.Render(`<html lang="en"><head><title>Tagged fixture</title><style>`+fontCSS+
 			`html{font:12px A;line-height:16px;color:#000}body{margin:0;display:contents}div,p{font:12px A;line-height:16px;color:#000}p{background:#eee;`+
 			`border-bottom:1px solid red;text-decoration:underline}.hd{position:running(hd)}`+
 			`@page{font:12px A;line-height:16px;color:#000;size:200px 160px;margin:24px;@top-left{content:element(hd)}`+
 			`@bottom-center{content:"Page " counter(page)}}`+
 			`</style></head><body><div class="hd">Running brand</div><p>Body text</p>`+
-			`</body></html>`, nomeapi.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800})))
+			`</body></html>`, nomeapi.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800}))))
 		for _, want := range []string{"/Artifact BMC\n",
 			"/Artifact << /Type /Pagination /Subtype /Header >> BDC\n",
 			"/Artifact << /Type /Pagination /Subtype /Footer >> BDC\n"} {
@@ -9241,8 +9249,8 @@ func main() {
 			}
 			return resources.Outcome{Kind: resources.Found, Bytes: realFont}
 		})
-		g = nomeapi.New(cfg)
-		alternative := string(inflated(g.Render(`<html lang="en"><head><title>Tagged fixture</title><style>`+fontCSS+
+		g = mustNome(nomeapi.New(cfg))
+		alternative := string(inflated(mustNome(g.Render(`<html lang="en"><head><title>Tagged fixture</title><style>`+fontCSS+
 			`html{font:16px A;line-height:20px;color:#000}body{margin:0}p{margin:0}`+
 			`img{width:20px;height:10px}.gen::before{content:url(x.png)/"Generated café"}`+
 			`.text::before{content:"visible"/"Spoken replacement"}`+
@@ -9253,7 +9261,7 @@ func main() {
 			`<img src="x.png" alt=""><p class="gen">body</p><p class="text">body</p>`+
 			`<p class="counter" data-name="Alpha">body</p><x-language lang="de">Guten</x-language>`+
 			`<dl><dt>Code</dt><dd>Value</dd><dt>Other</dt><dd>Definition</dd></dl>`+
-			`</body></html>`, nomeapi.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800})))
+			`</body></html>`, nomeapi.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800}))))
 		for _, text := range []string{"Café", "Readable", "The emblem", "Logo", "Generated café", "Spoken replacement", "Label Alpha 7"} {
 			check("tagged alternatives: "+text, fmt.Sprint(strings.Contains(alternative, "/Alt "+pdfWideText(text))), "true")
 		}
@@ -9266,8 +9274,8 @@ func main() {
 		}
 		check("tagged alternatives: decorative image paints as an artifact",
 			fmt.Sprint(regexp.MustCompile(`(?s)/Artifact BMC.*?/Im[0-9]+ Do.*?EMC`).MatchString(alternative)), "true")
-		g = nomeapi.New(cfg)
-		linked := string(inflated(g.Render(`<html lang="en"><head><title>Tagged fixture</title><style>`+fontCSS+
+		g = mustNome(nomeapi.New(cfg))
+		linked := string(inflated(mustNome(g.Render(`<html lang="en"><head><title>Tagged fixture</title><style>`+fontCSS+
 			`html{font:16px A;line-height:20px;color:#000}body{margin:0}p{width:100px;margin:0}`+
 			`@page{size:200px 160px;margin:24px}</style></head><body>`+
 			`<p><a href="https://example.org/">one two three four five six seven eight nine ten eleven twelve</a></p>`+
@@ -9275,7 +9283,7 @@ func main() {
 			`<p id="destination" style="break-before:page">Destination</p>`+
 			"<ul>\n <li>One</li>\n <li>Two<ul>\n <li>Nested</li>\n </ul></li>\n</ul>"+
 			"<dl>\n <dt>A</dt>\n <dt>B</dt>\n <dd>One</dd>\n <dd>Two</dd>\n <dt>C</dt>\n <dd>Three</dd>\n</dl></body></html>",
-			nomeapi.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800})))
+			nomeapi.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800}))))
 		objects := map[string]string{}
 		for _, m := range regexp.MustCompile(`(?s)(\d+) 0 obj\n(.*?)\nendobj`).FindAllStringSubmatch(linked, -1) {
 			objects[m[1]] = m[2]
@@ -9322,8 +9330,8 @@ func main() {
 		}
 		check("tagged lists: formatting whitespace is not a list child, including nested and multi-term lists", fmt.Sprint(listChildren && listCount == 3), "true")
 		cfg.Setting("conformance", "PDF/A-2a")
-		g = nomeapi.New(cfg)
-		profileRaw := g.Render(`<html lang="en"><head><title>Archive</title><style>`+fontCSS+`</style></head><body><p>Archive</p></body></html>`, nomeapi.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800})
+		g = mustNome(nomeapi.New(cfg))
+		profileRaw := mustNome(g.Render(`<html lang="en"><head><title>Archive</title><style>`+fontCSS+`</style></head><body><p>Archive</p></body></html>`, nomeapi.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800}))
 		check("profile writer: metadata packet", fmt.Sprint(bytes.Contains(profileRaw, []byte("/Type /Metadata"))), "true")
 		check("profile writer: output intent", fmt.Sprint(bytes.Contains(profileRaw, []byte("/Type /OutputIntent"))), "true")
 		cfg.Setting("conformance", "none")
@@ -9348,7 +9356,7 @@ func main() {
 			if ua {
 				cfg.Setting("pdf-ua", "yes")
 			}
-			raw = nomeapi.New(cfg).Render(src, nomeapi.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800})
+			raw = mustNome(mustNome(nomeapi.New(cfg)).Render(src, nomeapi.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800}))
 			return
 		}
 		source := `<html lang="en"><head><title>A &amp; B &lt;שלום&gt; 📘</title><meta name="author" content="Ana &amp; Ben">` +
@@ -9570,13 +9578,13 @@ func main() {
 	cffCfg.Resolver("https", func(u string) resources.Outcome {
 		return resources.Outcome{Kind: resources.Found, Bytes: cffFace}
 	})
-	cffPDF := readable(nomeapi.New(cffCfg).Render(`<html><head><style>`+
+	cffPDF := readable(mustNome(mustNome(nomeapi.New(cffCfg)).Render(`<html><head><style>`+
 		fontCSS+`body{margin:0;display:contents}`+
 		`p{font:16px A;line-height:20px;width:400px;margin:0}`+
 		`</style></head><body><p>hello</p></body></html>`, nomeapi.Medium{
 		Inline: 40800, FirstRoom: 52800, NextRoom: 52800,
 		Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr(),
-	}))
+	})))
 	check("a CFF face's text is drawn",
 		fmt.Sprint(bytes.Count(cffPDF, []byte(" Tj\n"))), "5")
 	program3 := regexp.MustCompile(
@@ -9722,10 +9730,10 @@ func main() {
 	// styled every shadow tree, and `:host` never matched -- which is what left
 	// `<details>`' default summary a plain block.
 	{
-		g := nomeapi.New(nomeapi.NewConfig())
+		g := mustNome(nomeapi.New(nomeapi.NewConfig()))
 		colourIn := func(html, id string) string {
-			dd := g.Expand(`<html><body>` + html + `</body></html>`)
-			dd.Resolve(g)
+			dd := mustNome(g.Expand(`<html><body>` + html + `</body></html>`))
+			mustNome(dd.Resolve(g))
 			for _, el := range dd.Elements() {
 				if dd.Attr(el, "id") == id {
 					return dd.Value(el, "color")
@@ -9755,9 +9763,9 @@ func main() {
 				`</style><p id=t>x</p></template></div>`, "t"), "canvastext")
 		// AND THE USER-AGENT SHEET STILL REACHES EVERY TREE, which is what the
 		// cascade's origin rule is for: a `<p>` in a shadow tree is a block.
-		dd := g.Expand(`<html><body><div><template shadowrootmode=open><p id=t>x</p>` +
-			`</template></div></body></html>`)
-		dd.Resolve(g)
+		dd := mustNome(g.Expand(`<html><body><div><template shadowrootmode=open><p id=t>x</p>` +
+			`</template></div></body></html>`))
+		mustNome(dd.Resolve(g))
 		for _, el := range dd.Elements() {
 			if dd.Attr(el, "id") == "t" {
 				check("and the user-agent sheet reaches inside", dd.Value(el, "display"),
@@ -9766,8 +9774,8 @@ func main() {
 		}
 		// SO `<details>`' DEFAULT SUMMARY IS A LIST ITEM, by §15.5.5's own
 		// `:host summary` rule.
-		dd = g.Expand(`<html><body><details><p>x</p></details></body></html>`)
-		dd.Resolve(g)
+		dd = mustNome(g.Expand(`<html><body><details><p>x</p></details></body></html>`))
+		mustNome(dd.Resolve(g))
 		for _, el := range dd.Elements() {
 			if dd.TagName(el) == "summary" {
 				check("and a details' default summary is a closed disclosure list item",
@@ -10327,13 +10335,13 @@ func main() {
 			}
 			return resources.Outcome{Kind: resources.Found, Bytes: realFont}
 		})
-		g := nomeapi.New(cfg)
-		return readable(g.Render(`<html><head><style>`+faces+
+		g := mustNome(nomeapi.New(cfg))
+		return readable(mustNome(g.Render(`<html><head><style>`+faces+
 			`body{margin:0;display:contents}p{font:16px A;line-height:20px;margin:0}`+
 			`</style></head><body>`+body+`</body></html>`, nomeapi.Medium{
 			Inline: 40800, FirstRoom: 52800, NextRoom: 52800,
 			Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr(),
-		}))
+		})))
 	}
 	twoFonts := func(body string) []byte {
 		return twoFontsIn(fontCSS+`@font-face{font-family:B;src:url(ar.ttf)}`, body)
@@ -10391,14 +10399,14 @@ func main() {
 			}
 			return resources.Outcome{Kind: resources.Found, Bytes: realFont}
 		})
-		g := nomeapi.New(cfg)
-		d := g.Expand(`<html><head><style>` + faces +
+		g := mustNome(nomeapi.New(cfg))
+		d := mustNome(g.Expand(`<html><head><style>` + faces +
 			`body{margin:0;display:contents}p{font-size:16px;line-height:20px;margin:0}` +
-			`</style></head><body>` + body + `</body></html>`)
-		d.Resolve(g)
-		pr := g.Project(d, nomeapi.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800,
-			Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()})
-		return pr, readable(g.Emit(pr, d))
+			`</style></head><body>` + body + `</body></html>`))
+		mustNome(d.Resolve(g))
+		pr := mustNome(g.Project(d, nomeapi.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800,
+			Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()}))
+		return pr, readable(mustNome(g.Emit(pr, d)))
 	}
 	// widthsOf is every font's /W entry for glyph `g`, ascending, joined.
 	widthsOf := func(pdf []byte, g int32) string {
@@ -10657,12 +10665,12 @@ func main() {
 			cfg.Resolver("https", func(u string) resources.Outcome {
 				return resources.Outcome{Kind: resources.Found, Bytes: realFont}
 			})
-			pdf := readable(nomeapi.New(cfg).Render(`<html><head><style>`+fontCSS+
+			pdf := readable(mustNome(mustNome(nomeapi.New(cfg)).Render(`<html><head><style>`+fontCSS+
 				`body{margin:0;display:contents}p{font:16px A;line-height:20px;margin:0}`+
 				`</style></head><body><p style="break-after:page">a</p><p>b</p>`+
 				`<div style="position:fixed;bottom:0;left:0"><p>y</p></div></body></html>`,
 				nomeapi.Medium{Inline: 40800, FirstRoom: 52800 - 6144, NextRoom: 52800,
-					Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()}))
+					Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()})))
 			var feet []string
 			for _, m := range regexp.MustCompile(`1 0 0 1 -?[0-9.]+ (-?[0-9.]+) Tm`).FindAllSubmatch(pdf, -1) {
 				feet = append(feet, string(m[1]))
@@ -10800,11 +10808,11 @@ func main() {
 			cfg.Resolver("https", func(u string) resources.Outcome {
 				return resources.Outcome{Kind: resources.Found, Bytes: realFont}
 			})
-			pdf := readable(nomeapi.New(cfg).Render(`<html><head><style>`+fontCSS+
+			pdf := readable(mustNome(mustNome(nomeapi.New(cfg)).Render(`<html><head><style>`+fontCSS+
 				`body{margin:0;display:contents}p{font:16px A;line-height:20px}`+
 				`</style></head><body>`+body+`</body></html>`,
 				nomeapi.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800,
-					Mode: wm.WmHorizontalTb(), Dir: wm.WmRtl()}))
+					Mode: wm.WmHorizontalTb(), Dir: wm.WmRtl()})))
 			m := regexp.MustCompile(`1 0 0 1 ([0-9.]+) [0-9.]+ Tm`).FindSubmatch(pdf)
 			if m == nil {
 				return "none"
@@ -12615,13 +12623,13 @@ func main() {
 					return nil, nil, err
 				}
 			}
-			g := nomeapi.New(cfg)
-			d := g.Expand(`<html><head><style>body{margin:0}p{font:16px monospace;width:40px;margin:0}</style></head><body>` +
-				body + `</body></html>`)
-			d.Resolve(g)
-			pr := g.Project(d, nomeapi.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800,
-				Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()})
-			return pr, readable(g.Emit(pr, d)), nil
+			g := mustNome(nomeapi.New(cfg))
+			d := mustNome(g.Expand(`<html><head><style>body{margin:0}p{font:16px monospace;width:40px;margin:0}</style></head><body>` +
+				body + `</body></html>`))
+			mustNome(d.Resolve(g))
+			pr := mustNome(g.Project(d, nomeapi.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800,
+				Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()}))
+			return pr, readable(mustNome(g.Emit(pr, d))), nil
 		}
 		regLines := func(regs [][3]string, lang, word string) string {
 			_, pdf, err := regRender(regs, `<p lang="`+lang+`" style="hyphens:auto">`+word+`</p>`)
@@ -12695,12 +12703,12 @@ func main() {
 		check("registered hyphenation: an unclosed block is refused",
 			regLines([][3]string{{"pl", "tex", "\\patterns{ a1"}}, "pl", "bababa"),
 			"refused: hyphenation dictionary `pl`: a \\patterns or \\hyphenation block has no closing }")
-		e := nomeapi.New(cfg)
-		d := e.Expand(`<p lang="pl" style="width:40px;font:16px monospace;hyphens:auto">bababa</p>`)
-		d.Resolve(e)
-		pr := e.Project(d, nomeapi.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800,
-			Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()})
-		_ = e.Emit(pr, d)
+		e := mustNome(nomeapi.New(cfg))
+		d := mustNome(e.Expand(`<p lang="pl" style="width:40px;font:16px monospace;hyphens:auto">bababa</p>`))
+		mustNome(d.Resolve(e))
+		pr := mustNome(e.Project(d, nomeapi.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800,
+			Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()}))
+		_ = mustNome(e.Emit(pr, d))
 		check("registered hyphenation: the refused registration did not replace the good one",
 			fmt.Sprint(pr.MissingHyphenation() == ""), "true")
 		// THE LIBRARY NEVER FETCHES: a language neither a registration nor a
@@ -12753,13 +12761,13 @@ func main() {
 					return "refused: " + err.Error()
 				}
 			}
-			g := nomeapi.New(cfg)
-			d := g.Expand(`<html><head><style>body{margin:0}p{font:16px monospace;width:40px;margin:0}</style></head><body><p lang="` +
-				lang + `" style="hyphens:auto">` + word + `</p></body></html>`)
-			d.Resolve(g)
-			pr := g.Project(d, nomeapi.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800,
-				Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()})
-			m := regexp.MustCompile(`1 0 0 1 [0-9.]+ ([0-9.]+) Tm`).FindAllSubmatch(readable(g.Emit(pr, d)), -1)
+			g := mustNome(nomeapi.New(cfg))
+			d := mustNome(g.Expand(`<html><head><style>body{margin:0}p{font:16px monospace;width:40px;margin:0}</style></head><body><p lang="` +
+				lang + `" style="hyphens:auto">` + word + `</p></body></html>`))
+			mustNome(d.Resolve(g))
+			pr := mustNome(g.Project(d, nomeapi.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800,
+				Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()}))
+			m := regexp.MustCompile(`1 0 0 1 [0-9.]+ ([0-9.]+) Tm`).FindAllSubmatch(readable(mustNome(g.Emit(pr, d))), -1)
 			seen := map[string]bool{}
 			for _, x := range m {
 				seen[string(x[1])] = true
@@ -12790,12 +12798,12 @@ func main() {
 			cfg := nomeapi.NewConfig()
 			good := cfg.Pack(polishPack)
 			bad := cfg.Pack(mkpack("bad", entry(1, "pl", "pat", never), entry(2, "klingon", "", []byte("x"))))
-			g := nomeapi.New(cfg)
-			d := g.Expand(`<p lang="pl" style="width:40px;font:16px monospace;hyphens:auto">bababa</p>`)
-			d.Resolve(g)
-			pr := g.Project(d, nomeapi.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800,
-				Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()})
-			out := readable(g.Emit(pr, d))
+			g := mustNome(nomeapi.New(cfg))
+			d := mustNome(g.Expand(`<p lang="pl" style="width:40px;font:16px monospace;hyphens:auto">bababa</p>`))
+			mustNome(d.Resolve(g))
+			pr := mustNome(g.Project(d, nomeapi.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800,
+				Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()}))
+			out := readable(mustNome(g.Emit(pr, d)))
 			lines := len(regexp.MustCompile(`1 0 0 1 [0-9.]+ ([0-9.]+) Tm`).FindAllSubmatch(out, -1))
 			check("resource packs: a refused pack leaves the config as it was",
 				fmt.Sprint(good == nil, bad != nil && strings.Contains(bad.Error(), "not one of nome's pack faces"), lines > 1), "true true true")
@@ -12827,14 +12835,14 @@ func main() {
 		cfg.Resolver("https", func(u string) resources.Outcome {
 			return resources.Outcome{Kind: resources.Found, Bytes: realFont}
 		})
-		engine := nomeapi.New(cfg)
+		engine := mustNome(nomeapi.New(cfg))
 		medium := nomeapi.Medium{Inline: 25600, FirstRoom: 25600, NextRoom: 25600, Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()}
 		marks := func(css, body string, cp int32) int {
-			doc := engine.Expand(`<!doctype html><style>` + fontCSS +
+			doc := mustNome(engine.Expand(`<!doctype html><style>` + fontCSS +
 				`body{margin:0}p{font:16px/20px A;margin:0;width:65px}</style><p lang=en style="` +
-				css + `">` + body + `</p>`)
-			doc.Resolve(engine)
-			projection := engine.Project(doc, medium)
+				css + `">` + body + `</p>`))
+			mustNome(doc.Resolve(engine))
+			projection := mustNome(engine.Project(doc, medium))
 			tape := port.NewCells()
 			projection.DisplayList(engine, doc, 0, tape)
 			want := cmap.GlyphFor(realFont, cp)
@@ -13126,13 +13134,13 @@ func main() {
 	ligCfg.Resolver("https", func(u string) resources.Outcome {
 		return resources.Outcome{Kind: resources.Found, Bytes: ligFace}
 	})
-	ligPDF := readable(nomeapi.New(ligCfg).Render(`<html><head><style>`+
+	ligPDF := readable(mustNome(mustNome(nomeapi.New(ligCfg)).Render(`<html><head><style>`+
 		fontCSS+`body{margin:0;display:contents}`+
 		`p{font:16px A;line-height:20px;width:400px;margin:0}`+
 		`</style></head><body><p>fix</p></body></html>`, nomeapi.Medium{
 		Inline: 40800, FirstRoom: 52800, NextRoom: 52800,
 		Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr(),
-	}))
+	})))
 	check("a ligature is one glyph drawn",
 		fmt.Sprint(bytes.Count(ligPDF, []byte(" Tj\n"))), "2")
 	check("and copies as both of its characters",
@@ -13151,11 +13159,11 @@ func main() {
 		cfg.Resolver("https", func(u string) resources.Outcome {
 			return resources.Outcome{Kind: resources.Found, Bytes: pic}
 		})
-		g := nomeapi.New(cfg)
-		return readable(g.Render(html, nomeapi.Medium{
+		g := mustNome(nomeapi.New(cfg))
+		return readable(mustNome(g.Render(html, nomeapi.Medium{
 			Inline: 40800, FirstRoom: 52800, NextRoom: 52800,
 			Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr(),
-		}))
+		})))
 	}
 	imgHTML := `<html><head><style>body{margin:0;display:contents}` +
 		`img{display:block;margin:0;width:80px;height:40px}` +
@@ -13379,13 +13387,13 @@ func main() {
 			}
 			return resources.Outcome{Kind: resources.Found, Bytes: tinyPNG(4, 2, 0)}
 		})
-		g := nomeapi.New(cfg)
-		twoPDF := readable(g.Render(`<html><head><style>body{margin:0;display:contents}`+
+		g := mustNome(nomeapi.New(cfg))
+		twoPDF := readable(mustNome(g.Render(`<html><head><style>body{margin:0;display:contents}`+
 			`img{display:block;margin:0;width:8px;height:4px}`+
 			`div{margin:0;width:8px;height:4px;background-image:url(t.png)}`+
 			`</style></head><body><img src=a.png><img src=b.png><div></div></body></html>`,
 			nomeapi.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800,
-				Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()}))
+				Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()})))
 		check("and two different pictures are two, however many elements show them",
 			fmt.Sprint(bytes.Count(twoPDF, []byte("/Subtype /Image"))), "2")
 	}
@@ -13433,11 +13441,11 @@ func main() {
 	// be treated as ordinary elements` -- which is to say they show their
 	// FALLBACK CONTENT. So the question is whether the resource ARRIVED, and not
 	// what it turned out to be.
-	d = engM.Expand(`<html><body><object id=t data=a.png></object>` +
+	d = mustNome(engM.Expand(`<html><body><object id=t data=a.png></object>` +
 		`<object id=u data=gone.png></object>` +
 		`<object id=v></object>` +
-		`<object id=w data=notanimage></object></body></html>`)
-	d.Resolve(engM)
+		`<object id=w data=notanimage></object></body></html>`))
+	mustNome(d.Resolve(engM))
 	check("an object whose data arrived is a replaced element",
 		shape(d, engM, "t"), "replaced")
 	check("and one whose data did not is an ordinary element, so its fallback shows",
@@ -13456,10 +13464,10 @@ func main() {
 	// AND BEFORE THE PHASE HAS RUN AN OBJECT SAYS NOTHING, so it stays the
 	// replaced element it was before there was a question -- the same
 	// distinction 15.4.2's second branch needs for an `<img>`.
-	dObj := engM.Expand(`<html><body><object id=t data=gone.png></object></body></html>`)
+	dObj := mustNome(engM.Expand(`<html><body><object id=t data=gone.png></object></body></html>`))
 	check("an object whose fetch was never attempted is still replaced",
 		shape(dObj, engM, "t"), "replaced")
-	dObj.Resolve(engM)
+	mustNome(dObj.Resolve(engM))
 	check("and the same document says otherwise once the phase has run",
 		shape(dObj, engM, "t"), "ordinary")
 
@@ -13473,10 +13481,10 @@ func main() {
 	cfgDef.Resolver("https", func(u string) resources.Outcome {
 		return resources.Outcome{Kind: resources.Deferred}
 	})
-	engDef := nomeapi.New(cfgDef)
-	dDef := engDef.Expand(
-		`<html><body><object id=t data=a.png></object></body></html>`)
-	dDef.Resolve(engDef)
+	engDef := mustNome(nomeapi.New(cfgDef))
+	dDef := mustNome(engDef.Expand(
+		`<html><body><object id=t data=a.png></object></body></html>`))
+	mustNome(dDef.Resolve(engDef))
 	check("an object whose data is deferred is still replaced",
 		shape(dDef, engDef, "t"), "replaced")
 	check("and the deferral is counted, so a later round asks again",
@@ -13493,11 +13501,11 @@ func main() {
 	cfgAll.Resolver("https", func(u string) resources.Outcome {
 		return resources.Outcome{Kind: resources.Found, Bytes: []byte("anything")}
 	})
-	engAll := nomeapi.New(cfgAll)
-	dAll := engAll.Expand(
+	engAll := mustNome(nomeapi.New(cfgAll))
+	dAll := mustNome(engAll.Expand(
 		`<html><body><object id=t></object><object id=u data=x></object>` +
-			`</body></html>`)
-	dAll.Resolve(engAll)
+			`</body></html>`))
+	mustNome(dAll.Resolve(engAll))
 	check("an object with no data is ordinary even when every URL resolves",
 		shape(dAll, engAll, "t"), "ordinary")
 	check("and one that names something is replaced, so the resolver is answering",
@@ -13507,10 +13515,10 @@ func main() {
 	// exception: `an img element that represents some text and the user agent
 	// does not expect this to change` is `a NON-REPLACED phrasing element whose
 	// content is the text`.
-	d = engM.Expand(`<html><body><img id=t src=a.png alt=hello>` +
+	d = mustNome(engM.Expand(`<html><body><img id=t src=a.png alt=hello>` +
 		`<img id=u src=gone.png alt=hello><img id=v src=gone.png>` +
-		`<img id=w src=gone.png alt=""></body></html>`)
-	d.Resolve(engM)
+		`<img id=w src=gone.png alt=""></body></html>`))
+	mustNome(d.Resolve(engM))
 	check("an img that resolved is a replaced element though it has alt text",
 		shape(d, engM, "t"), "replaced")
 	check("and an img that did not resolve and has alt text is not replaced",
@@ -13531,10 +13539,10 @@ func main() {
 	// is not available` is still REPLACED. Same markup as the `u` row above and a
 	// different answer, and what separates them is whether the phase has RUN --
 	// which is why a `Document` carries the fact and not just the images.
-	d = engM.Expand(`<html><body><img id=t src=gone.png alt=hello></body></html>`)
+	d = mustNome(engM.Expand(`<html><body><img id=t src=gone.png alt=hello></body></html>`))
 	check("an img whose fetch was never attempted is still replaced",
 		shape(d, engM, "t"), "replaced")
-	d.Resolve(engM)
+	mustNome(d.Resolve(engM))
 	check("and the same document says otherwise once the phase has run",
 		shape(d, engM, "t"), "ordinary")
 
@@ -13542,8 +13550,8 @@ func main() {
 	// way: its contents are `the element's bitmap`, a bitmap's only source is
 	// script, and nome runs none. So every canvas is an ordinary element however
 	// much resolving happened.
-	d = engM.Expand(`<html><body><canvas id=t></canvas></body></html>`)
-	d.Resolve(engM)
+	d = mustNome(engM.Expand(`<html><body><canvas id=t></canvas></body></html>`))
+	mustNome(d.Resolve(engM))
 	check("a canvas is an ordinary element whatever resolved",
 		shape(d, engM, "t"), "ordinary")
 
@@ -13555,11 +13563,11 @@ func main() {
 	// TWO ELEMENTS AT ONE URL AND A VALUE AT ANOTHER, so the round trip
 	// is asked about both maps and about the sharing at once.
 	mcalls = 0
-	d = engM.Expand(`<html><head><style>` +
+	d = mustNome(engM.Expand(`<html><head><style>` +
 		`p{background-image:url(b.jpg)}</style></head>` +
 		`<body><p id=p><img id=t src=a.png><img id=u src=a.png>` +
-		`</p></body></html>`)
-	d.Resolve(engM)
+		`</p></body></html>`))
+	mustNome(d.Resolve(engM))
 	iText := d.Marshal()
 	iBack, iErr := nomeapi.Unmarshal(iText)
 	if iErr != nil {
@@ -13613,7 +13621,7 @@ func main() {
 		}
 		return resources.Outcome{Kind: resources.Absent}
 	})
-	engP := nomeapi.New(cfgP)
+	engP := mustNome(nomeapi.New(cfgP))
 	cfgP2 := nomeapi.NewConfig()
 	cfgP2.BaseURL = cfgP.BaseURL
 	cfgP2.DevicePixelRatio = 2 * srcset.SsOne()
@@ -13627,13 +13635,13 @@ func main() {
 		}
 		return resources.Outcome{Kind: resources.Absent}
 	})
-	engP2 := nomeapi.New(cfgP2)
+	engP2 := mustNome(nomeapi.New(cfgP2))
 
 	srcsetDoc := `<html><body>` +
 		`<img id=t srcset="one.png 1x, two.png 2x"></body></html>`
 	pcalls = map[string]int{}
-	d = engP.Expand(srcsetDoc)
-	d.Resolve(engP)
+	d = mustNome(engP.Expand(srcsetDoc))
+	mustNome(d.Resolve(engP))
 	check("a one-times device takes the one-times candidate",
 		fmt.Sprint(pcalls["https://example.org/i/one.png"]), "1")
 	w, h, _ = d.ImageOf(byID(d, "t"))
@@ -13643,8 +13651,8 @@ func main() {
 	// the descriptor MEANS: sizing a box from the header alone would draw
 	// every high-density image at twice the width the page asked for.
 	pcalls = map[string]int{}
-	d = engP2.Expand(srcsetDoc)
-	d.Resolve(engP2)
+	d = mustNome(engP2.Expand(srcsetDoc))
+	mustNome(d.Resolve(engP2))
 	check("a two-times device takes the two-times candidate",
 		fmt.Sprint(pcalls["https://example.org/i/two.png"]), "1")
 	w, h, _ = d.ImageOf(byID(d, "t"))
@@ -13655,29 +13663,29 @@ func main() {
 	// is what stops `srcset="two.png 2x"` preferring the big picture on a
 	// device that wants the small one.
 	pcalls = map[string]int{}
-	d = engP.Expand(`<html><body>` +
-		`<img id=t src=one.png srcset="two.png 2x"></body></html>`)
-	d.Resolve(engP)
+	d = mustNome(engP.Expand(`<html><body>` +
+		`<img id=t src=one.png srcset="two.png 2x"></body></html>`))
+	mustNome(d.Resolve(engP))
 	check("the `src` is a candidate at one times",
 		fmt.Sprint(pcalls["https://example.org/i/one.png"]), "1")
 
 	// AND NOT WHEN THE SET ALREADY HAS ONE, which is the other half of the
 	// rule: `src` is the fallback and not a second entry.
 	pcalls = map[string]int{}
-	d = engP.Expand(`<html><body>` +
+	d = mustNome(engP.Expand(`<html><body>` +
 		`<img id=t src=wide.png srcset="one.png 1x, two.png 2x">` +
-		`</body></html>`)
-	d.Resolve(engP)
+		`</body></html>`))
+	mustNome(d.Resolve(engP))
 	check("and not when the set already has one",
 		fmt.Sprint(pcalls["https://example.org/i/wide.png"]), "0")
 
 	// `<picture>`: THE `<source>`s COME FIRST AND THE `<img>` IS THE
 	// FALLBACK, which is the whole of what the element is for.
 	pcalls = map[string]int{}
-	d = engP.Expand(`<html><body><picture>` +
+	d = mustNome(engP.Expand(`<html><body><picture>` +
 		`<source srcset="wide.png">` +
-		`<img id=t src=one.png></picture></body></html>`)
-	d.Resolve(engP)
+		`<img id=t src=one.png></picture></body></html>`))
+	mustNome(d.Resolve(engP))
 	check("a `<source>` beats the `<img>` it sits before",
 		fmt.Sprint(pcalls["https://example.org/i/wide.png"]), "1")
 
@@ -13685,10 +13693,10 @@ func main() {
 	// is decided WITHOUT fetching -- the attribute is the page's own
 	// statement about the file.
 	pcalls = map[string]int{}
-	d = engP.Expand(`<html><body><picture>` +
+	d = mustNome(engP.Expand(`<html><body><picture>` +
 		`<source type="image/avif" srcset="wide.png">` +
-		`<img id=t src=one.png></picture></body></html>`)
-	d.Resolve(engP)
+		`<img id=t src=one.png></picture></body></html>`))
+	mustNome(d.Resolve(engP))
 	check("a type this build cannot read is skipped, and not fetched",
 		fmt.Sprintf("%d %d", pcalls["https://example.org/i/wide.png"],
 			pcalls["https://example.org/i/one.png"]), "0 1")
@@ -13696,11 +13704,11 @@ func main() {
 	// AND A `media` THAT DOES NOT MATCH IS SKIPPED TOO -- against the
 	// document's medium, which for nome is `print`.
 	pcalls = map[string]int{}
-	d = engP.Expand(`<html><body><picture>` +
+	d = mustNome(engP.Expand(`<html><body><picture>` +
 		`<source media="(min-width: 5000px)" srcset="wide.png">` +
 		`<source media="(min-width: 100px)" srcset="two.png">` +
-		`<img id=t src=one.png></picture></body></html>`)
-	d.Resolve(engP)
+		`<img id=t src=one.png></picture></body></html>`))
+	mustNome(d.Resolve(engP))
 	check("the first `<source>` whose media matches is the one",
 		fmt.Sprintf("%d %d", pcalls["https://example.org/i/wide.png"],
 			pcalls["https://example.org/i/two.png"]), "0 1")
@@ -13708,10 +13716,10 @@ func main() {
 	// A `<source>` AFTER THE `<img>` IS NOT ONE, which is what "before"
 	// means: `<picture>` is read in order and the `<img>` ends it.
 	pcalls = map[string]int{}
-	d = engP.Expand(`<html><body><picture>` +
+	d = mustNome(engP.Expand(`<html><body><picture>` +
 		`<img id=t src=one.png><source srcset="wide.png">` +
-		`</picture></body></html>`)
-	d.Resolve(engP)
+		`</picture></body></html>`))
+	mustNome(d.Resolve(engP))
 	check("a `<source>` after the `<img>` is not one",
 		fmt.Sprint(pcalls["https://example.org/i/wide.png"]), "0")
 
@@ -13728,16 +13736,16 @@ func main() {
 		scalls2[u]++
 		return resources.Outcome{Kind: resources.Found, Bytes: onePNG(4, 4)}
 	})
-	engZ := nomeapi.New(cfgZ)
+	engZ := mustNome(nomeapi.New(cfgZ))
 	sized := func(sizes string) string {
 		scalls2 = map[string]int{}
 		attr := ""
 		if sizes != "" {
 			attr = ` sizes="` + sizes + `"`
 		}
-		dd := engZ.Expand(`<html><body><img id=t` + attr +
-			` srcset="small.png 400w, big.png 800w"></body></html>`)
-		dd.Resolve(engZ)
+		dd := mustNome(engZ.Expand(`<html><body><img id=t` + attr +
+			` srcset="small.png 400w, big.png 800w"></body></html>`))
+		mustNome(dd.Resolve(engZ))
 		for _, u := range []string{"small.png", "big.png"} {
 			if scalls2["https://example.org/i/"+u] > 0 {
 				return u
@@ -13780,10 +13788,10 @@ func main() {
 	// VALUE, so the walk that finds it is over the cascade's answers and
 	// not over the elements -- which is why the cascade has to have run
 	// before it, and why a linked sheet's images are reached at all.
-	d = engM.Expand(`<html><head><style>` +
+	d = mustNome(engM.Expand(`<html><head><style>` +
 		`p { background-image: url(a.png) }` +
-		`</style></head><body><p id=t>hi</p></body></html>`)
-	d.Resolve(engM)
+		`</style></head><body><p id=t>hi</p></body></html>`))
+	mustNome(d.Resolve(engM))
 	w, h, ok = d.ImageIn(byID(d, "t"), "background-image", 0)
 	check("a CSS image is fetched and read",
 		fmt.Sprintf("%d %d %v", w, h, ok), "7 11 true")
@@ -13791,10 +13799,10 @@ func main() {
 	// A LIST, because `background-image` takes one and each layer is its
 	// own image -- a walk that stopped at the first `url()` would size the
 	// second layer from the first.
-	d = engM.Expand(`<html><head><style>` +
+	d = mustNome(engM.Expand(`<html><head><style>` +
 		`p { background-image: url(a.png), url("b.jpg") }` +
-		`</style></head><body><p id=t>hi</p></body></html>`)
-	d.Resolve(engM)
+		`</style></head><body><p id=t>hi</p></body></html>`))
+	mustNome(d.Resolve(engM))
 	w, h, _ = d.ImageIn(byID(d, "t"), "background-image", 1)
 	check("and the second layer is the second image",
 		fmt.Sprintf("%d %d", w, h), "64 32")
@@ -13808,20 +13816,20 @@ func main() {
 		scalls++
 		return resources.Outcome{Kind: resources.Found, Bytes: onePNG(3, 4)}
 	})
-	engS := nomeapi.New(cfgS)
-	d = engS.Expand(`<html><head><style>` +
+	engS := mustNome(nomeapi.New(cfgS))
+	d = mustNome(engS.Expand(`<html><head><style>` +
 		`p { content: "a.png" }` +
-		`</style></head><body><p id=t>hi</p></body></html>`)
-	d.Resolve(engS)
+		`</style></head><body><p id=t>hi</p></body></html>`))
+	mustNome(d.Resolve(engS))
 	check("a bare string in a value is not a URL", fmt.Sprint(scalls), "0")
 
 	// AND A `var()` DELIVERS ONE, which is why the walk asks the resolver
 	// rather than reading the declaration: `url(a.png)` is nowhere in the
 	// text of the declaration that names the image.
-	d = engM.Expand(`<html><head><style>` +
+	d = mustNome(engM.Expand(`<html><head><style>` +
 		`p { --bg: url(a.png); background-image: var(--bg) }` +
-		`</style></head><body><p id=t>hi</p></body></html>`)
-	d.Resolve(engM)
+		`</style></head><body><p id=t>hi</p></body></html>`))
+	mustNome(d.Resolve(engM))
 	w, h, ok = d.ImageIn(byID(d, "t"), "background-image", 0)
 	check("a `var()` delivers an image too",
 		fmt.Sprintf("%d %d %v", w, h, ok), "7 11 true")
@@ -13829,10 +13837,10 @@ func main() {
 	// AN INHERITED ONE COUNTS. `list-style-image` inherits, so the child
 	// has the image although no declaration on it names one -- which is
 	// what the second pass over every element is for.
-	d = engM.Expand(`<html><head><style>` +
+	d = mustNome(engM.Expand(`<html><head><style>` +
 		`ul { list-style-image: url(a.png) }` +
-		`</style></head><body><ul><li id=t>hi</li></ul></body></html>`)
-	d.Resolve(engM)
+		`</style></head><body><ul><li id=t>hi</li></ul></body></html>`))
+	mustNome(d.Resolve(engM))
 	w, h, ok = d.ImageIn(byID(d, "t"), "list-style-image", 0)
 	check("an inherited image is the child's image too",
 		fmt.Sprintf("%d %d %v", w, h, ok), "7 11 true")
@@ -13842,19 +13850,19 @@ func main() {
 	// terminal matcher refused anything that was not a single token -- so
 	// `values/url-function` was written for this case and could not be
 	// reached. css-values §4.2 writes `<url> = <url-token> | url(<string>)`.
-	d = engM.Expand(`<html><head><style>` +
+	d = mustNome(engM.Expand(`<html><head><style>` +
 		`p { background-image: url("a.png") }` +
-		`</style></head><body><p id=t>hi</p></body></html>`)
-	d.Resolve(engM)
+		`</style></head><body><p id=t>hi</p></body></html>`))
+	mustNome(d.Resolve(engM))
 	w, h, ok = d.ImageIn(byID(d, "t"), "background-image", 0)
 	check("a quoted `url(\"…\")` is an image",
 		fmt.Sprintf("%d %d %v", w, h, ok), "7 11 true")
 	// AND ITS BODY IS ONE STRING. nome has no url modifiers, so a body
 	// that is anything else is refused rather than kept and unresolvable.
-	d = engM.Expand(`<html><head><style>` +
+	d = mustNome(engM.Expand(`<html><head><style>` +
 		`p { background-image: url("a.png" x) }` +
-		`</style></head><body><p id=t>hi</p></body></html>`)
-	d.Resolve(engM)
+		`</style></head><body><p id=t>hi</p></body></html>`))
+	mustNome(d.Resolve(engM))
 	check("and a body that is not one string is not a url",
 		d.Value(byID(d, "t"), "background-image"), "none")
 
@@ -13884,11 +13892,11 @@ func main() {
 		}
 		return resources.Outcome{Kind: resources.Absent}
 	})
-	engB := nomeapi.New(cfgB)
-	d = engB.Expand(`<html><head>` +
+	engB := mustNome(nomeapi.New(cfgB))
+	d = mustNome(engB.Expand(`<html><head>` +
 		`<link rel=stylesheet href=css/theme.css>` +
-		`</head><body><p id=t>hi</p></body></html>`)
-	d.Resolve(engB)
+		`</head><body><p id=t>hi</p></body></html>`))
+	mustNome(d.Resolve(engB))
 	w, h, ok = d.ImageIn(byID(d, "t"), "background-image", 0)
 	check("a sheet's image is relative to the sheet",
 		fmt.Sprintf("%d %d %v", w, h, ok), "5 6 true")
@@ -13908,10 +13916,10 @@ func main() {
 	// not take are never fetched -- which is the whole reason a page
 	// writes one instead of listing them.
 	mcalls = 0
-	d = engM.Expand(`<html><head><style>` +
+	d = mustNome(engM.Expand(`<html><head><style>` +
 		`p { background-image: image-set("a.png" 1x, "b.jpg" 2x) }` +
-		`</style></head><body><p id=t>hi</p></body></html>`)
-	d.Resolve(engM)
+		`</style></head><body><p id=t>hi</p></body></html>`))
+	mustNome(d.Resolve(engM))
 	check("an `image-set()` fetches only the option it takes",
 		fmt.Sprintf("%d %d", mcalls,
 			pngOrJpeg(d, byID(d, "t"), "background-image")), "1 7")
@@ -13921,30 +13929,30 @@ func main() {
 	// `a.png`. The option is a STRING here rather than a url token, so
 	// this is the other spelling of the same reference.
 	mcalls = 0
-	d = engM.Expand(`<html><head><style>` +
+	d = mustNome(engM.Expand(`<html><head><style>` +
 		`p { background-image: image-set("a\2e png" 1x, "b.jpg" 2x) }` +
-		`</style></head><body><p id=t>hi</p></body></html>`)
-	d.Resolve(engM)
+		`</style></head><body><p id=t>hi</p></body></html>`))
+	mustNome(d.Resolve(engM))
 	check("a CSS escape in an `image-set()` option is decoded",
 		fmt.Sprintf("%d %d", mcalls,
 			pngOrJpeg(d, byID(d, "t"), "background-image")), "1 7")
 
 	// AND IT IS ONE LAYER, not one per option: `image-set(…), url(…)` is
 	// two images, and the second is the second.
-	d = engM.Expand(`<html><head><style>` +
+	d = mustNome(engM.Expand(`<html><head><style>` +
 		`p { background-image: image-set("a.png" 1x), url(b.jpg) }` +
-		`</style></head><body><p id=t>hi</p></body></html>`)
-	d.Resolve(engM)
+		`</style></head><body><p id=t>hi</p></body></html>`))
+	mustNome(d.Resolve(engM))
 	w, h, _ = d.ImageIn(byID(d, "t"), "background-image", 1)
 	check("an `image-set()` counts as one image and not as its options",
 		fmt.Sprintf("%d %d", w, h), "64 32")
 
 	// A TWO-TIMES OPTION IS HALF THE SIZE IT MEASURES, for the reason a
 	// `2x` descriptor is: the density is what the number means.
-	d = engP2.Expand(`<html><head><style>` +
+	d = mustNome(engP2.Expand(`<html><head><style>` +
 		`p { background-image: image-set(url(one.png) 1x, url(two.png) 2x) }` +
-		`</style></head><body><p id=t>hi</p></body></html>`)
-	d.Resolve(engP2)
+		`</style></head><body><p id=t>hi</p></body></html>`))
+	mustNome(d.Resolve(engP2))
 	w, h, ok = d.ImageIn(byID(d, "t"), "background-image", 0)
 	check("and a two-times option is half the size it measures",
 		fmt.Sprintf("%d %d %v", w, h, ok), "8 12 true")
@@ -13953,10 +13961,10 @@ func main() {
 	// four times, so on a two-times device it is the option that reaches
 	// the device, and its sixteen-by-twenty-four picture is a quarter of
 	// that across. Refusing the option would leave `one.png` at 8 12.
-	d = engP2.Expand(`<html><head><style>` +
+	d = mustNome(engP2.Expand(`<html><head><style>` +
 		`p { background-image: image-set(url(one.png) 1x, url(two.png) calc(2x * 2)) }` +
-		`</style></head><body><p id=t>hi</p></body></html>`)
-	d.Resolve(engP2)
+		`</style></head><body><p id=t>hi</p></body></html>`))
+	mustNome(d.Resolve(engP2))
 	w, h, ok = d.ImageIn(byID(d, "t"), "background-image", 0)
 	check("a `calc()` resolution in an `image-set()` is the density it computes to",
 		fmt.Sprintf("%d %d %v", w, h, ok), "4 6 true")
@@ -13965,11 +13973,11 @@ func main() {
 	// page that offers an AVIF first and a PNG second gets the PNG rather
 	// than nothing -- and the AVIF is never asked for.
 	mcalls = 0
-	d = engM.Expand(`<html><head><style>` +
+	d = mustNome(engM.Expand(`<html><head><style>` +
 		`p { background-image: image-set(url(nope.avif) type("image/avif"),` +
 		` url(a.png) type("image/png")) }` +
-		`</style></head><body><p id=t>hi</p></body></html>`)
-	d.Resolve(engM)
+		`</style></head><body><p id=t>hi</p></body></html>`))
+	mustNome(d.Resolve(engM))
 	w, h, ok = d.ImageIn(byID(d, "t"), "background-image", 0)
 	check("a type this build cannot read is dropped before choosing",
 		fmt.Sprintf("%d %d %v %d", w, h, ok, mcalls), "7 11 true 1")
@@ -13977,10 +13985,10 @@ func main() {
 	// AND AN `image-set()` OF BARE STRINGS HOLDS NO `url()` ANYWHERE, so
 	// the pass that decides which properties are worth walking has to know
 	// about the function as well.
-	d = engM.Expand(`<html><head><style>` +
+	d = mustNome(engM.Expand(`<html><head><style>` +
 		`p { border-image-source: image-set("a.png" 1x) }` +
-		`</style></head><body><p id=t>hi</p></body></html>`)
-	d.Resolve(engM)
+		`</style></head><body><p id=t>hi</p></body></html>`))
+	mustNome(d.Resolve(engM))
 	w, h, ok = d.ImageIn(byID(d, "t"), "border-image-source", 0)
 	check("a property whose only image is an `image-set()` is still walked",
 		fmt.Sprintf("%d %d %v", w, h, ok), "7 11 true")
@@ -13989,10 +13997,10 @@ func main() {
 	// at one URL are one fetch, because the cache is by resolved URL and
 	// not by which walk asked.
 	mcalls = 0
-	d = engM.Expand(`<html><head><style>` +
+	d = mustNome(engM.Expand(`<html><head><style>` +
 		`p { background-image: url(a.png) }` +
-		`</style></head><body><img src=a.png><p id=t>hi</p></body></html>`)
-	d.Resolve(engM)
+		`</style></head><body><img src=a.png><p id=t>hi</p></body></html>`))
+	mustNome(d.Resolve(engM))
 	check("an `<img>` and a CSS image at one URL are one fetch",
 		fmt.Sprint(mcalls), "1")
 
@@ -14028,7 +14036,7 @@ func main() {
 		}
 		return resources.Outcome{Kind: resources.Absent}
 	})
-	engF := nomeapi.New(cfgF)
+	engF := mustNome(nomeapi.New(cfgF))
 
 	faces := func(doc *nomeapi.Document) string {
 		var out []string
@@ -14052,24 +14060,24 @@ func main() {
 		}
 		return n
 	}
-	bundledDoc := engF.Expand(`<p>Deterministic bundled text</p>`)
-	bundledDoc.Resolve(engF)
+	bundledDoc := mustNome(engF.Expand(`<p>Deterministic bundled text</p>`))
+	mustNome(bundledDoc.Resolve(engF))
 	check("bundled fonts: complete UA suite without an author face", fmt.Sprint(bundledDoc.FaceCount()), "14")
 	check("bundled fonts: authored set is empty without an author face", fmt.Sprint(authoredCount(bundledDoc)), "0")
 
 	fcalls = map[string]int{}
-	d = engF.Expand(`<html><head><style>` +
+	d = mustNome(engF.Expand(`<html><head><style>` +
 		`@font-face { font-family: Acme; src: url(a.ttf) }` +
-		`</style></head><body><p id=t>hi</p></body></html>`)
-	d.Resolve(engF)
+		`</style></head><body><p id=t>hi</p></body></html>`))
+	mustNome(d.Resolve(engF))
 	check("the resolve phase fills the font set", faces(d), "Acme 1000 sfnt")
 
-	d = engF.Expand(`<style>@font-face{font-family:Web;src:url(subset.woff2) format("woff2")}</style><p style="font-family:Web">AV café</p>`)
-	d.Resolve(engF)
+	d = mustNome(engF.Expand(`<style>@font-face{font-family:Web;src:url(subset.woff2) format("woff2")}</style><p style="font-family:Web">AV café</p>`))
+	mustNome(d.Resolve(engF))
 	check("WOFF2 format hint reaches the kin font pipeline", faces(d), "Web 2048 woff2")
 	{
 		webHTML := `<html lang="en"><head><title>Web fonts</title><style>@font-face{font-family:Web;src:url(subset.woff2) format("woff2")}body{font:16px Web}</style></head><body><p>AV café</p></body></html>`
-		webPDF := inflated(engF.Render(webHTML, nomeapi.Medium{Inline: 25600, FirstRoom: 25600, NextRoom: 25600}))
+		webPDF := inflated(mustNome(engF.Render(webHTML, nomeapi.Medium{Inline: 25600, FirstRoom: 25600, NextRoom: 25600})))
 		for _, marker := range []string{"/FontFile2", "/ToUnicode", "/CIDToGIDMap /Identity"} {
 			check("WOFF2 rendered font carries "+marker, fmt.Sprint(bytes.Contains(webPDF, []byte(marker))), "true")
 		}
@@ -14081,32 +14089,32 @@ func main() {
 		check("WOFF2 program is subset after decoding", fmt.Sprint(size > 0 && size < 26524), "true")
 		cfgF.Setting("conformance", "PDF/A-2a")
 		cfgF.Setting("pdf-ua", "yes")
-		profiled := nomeapi.New(cfgF).Render(webHTML, nomeapi.Medium{Inline: 25600, FirstRoom: 25600, NextRoom: 25600})
+		profiled := mustNome(mustNome(nomeapi.New(cfgF)).Render(webHTML, nomeapi.Medium{Inline: 25600, FirstRoom: 25600, NextRoom: 25600}))
 		p := inflated(profiled)
 		check("WOFF2 participates in tagged/profile output", fmt.Sprint(bytes.Contains(p, []byte("/StructTreeRoot")) && bytes.Contains(p, []byte("/ToUnicode")) && bytes.Contains(p, []byte("/OutputIntent"))), "true")
 		cfgF.Setting("conformance", "none")
 		cfgF.Setting("pdf-ua", "no")
-		nomeapi.New(cfgF)
+		mustNome(nomeapi.New(cfgF))
 	}
 
-	d = engF.Expand(`<style>@font-face{font-family:Collection;src:url(LatinCollection.woff2) format("woff2")}</style><p>AV</p>`)
-	d.Resolve(engF)
+	d = mustNome(engF.Expand(`<style>@font-face{font-family:Collection;src:url(LatinCollection.woff2) format("woff2")}</style><p>AV</p>`))
+	mustNome(d.Resolve(engF))
 	check("WOFF2 collection first member enters the face table", faces(d), "Collection 2048 woff2")
-	d = engF.Expand(`<style>@font-face{font-family:Sniffed;src:url(subset.woff2)}</style><p>AV</p>`)
-	d.Resolve(engF)
+	d = mustNome(engF.Expand(`<style>@font-face{font-family:Sniffed;src:url(subset.woff2)}</style><p>AV</p>`))
+	mustNome(d.Resolve(engF))
 	check("WOFF2 without a format hint is sniffed", faces(d), "Sniffed 2048 woff2")
-	d = engF.Expand(`<style>@font-face{font-family:Fallback;src:url(notafont) format("woff2"),url(subset.woff2) format("woff2")}</style><p>AV</p>`)
-	d.Resolve(engF)
+	d = mustNome(engF.Expand(`<style>@font-face{font-family:Fallback;src:url(notafont) format("woff2"),url(subset.woff2) format("woff2")}</style><p>AV</p>`))
+	mustNome(d.Resolve(engF))
 	check("WOFF2 invalid bytes fall through to the next source", faces(d), "Fallback 2048 woff2")
 
 	// THE `format()` HINT PRUNES BEFORE THE FETCH, which is the whole of
 	// what it is for -- and an unknown format is pruned before I/O.
 	fcalls = map[string]int{}
-	d = engF.Expand(`<html><head><style>` +
+	d = mustNome(engF.Expand(`<html><head><style>` +
 		`@font-face { font-family: Acme;` +
 		` src: url(gone.font) format("unknown"), url(a.ttf) format("truetype") }` +
-		`</style></head><body><p id=t>hi</p></body></html>`)
-	d.Resolve(engF)
+		`</style></head><body><p id=t>hi</p></body></html>`))
+	mustNome(d.Resolve(engF))
 	check("a format this build cannot decode is skipped without fetching",
 		fmt.Sprintf("%d %s", fcalls["https://example.org/f/gone.font"],
 			faces(d)), "0 Acme 1000 sfnt")
@@ -14114,48 +14122,48 @@ func main() {
 	// THE FIRST SOURCE THAT WORKS WINS AND THE REST ARE NOT FETCHED, which
 	// is what a `src` LIST is: a preference order.
 	fcalls = map[string]int{}
-	d = engF.Expand(`<html><head><style>` +
+	d = mustNome(engF.Expand(`<html><head><style>` +
 		`@font-face { font-family: Acme; src: url(a.ttf), url(b.ttf) }` +
-		`</style></head><body><p id=t>hi</p></body></html>`)
-	d.Resolve(engF)
+		`</style></head><body><p id=t>hi</p></body></html>`))
+	mustNome(d.Resolve(engF))
 	check("the first source that works wins, and the rest are not fetched",
 		fmt.Sprint(fcalls["https://example.org/f/b.ttf"]), "0")
 
 	// AND ONE THAT FAILS DOES NOT END THE LIST -- neither a fetch that
 	// does not resolve nor bytes that are not a font.
-	d = engF.Expand(`<html><head><style>` +
+	d = mustNome(engF.Expand(`<html><head><style>` +
 		`@font-face { font-family: Acme;` +
 		` src: url(gone.ttf), url(notafont), url(half.ttf) }` +
-		`</style></head><body><p id=t>hi</p></body></html>`)
-	d.Resolve(engF)
+		`</style></head><body><p id=t>hi</p></body></html>`))
+	mustNome(d.Resolve(engF))
 	check("a source that fails does not end the list",
 		faces(d), "Acme 2048 sfnt")
 
 	// A `local()` IS SKIPPED, which is a stated gap and not a silent one:
 	// it names a face the SYSTEM has, and nome has no system font source.
-	d = engF.Expand(`<html><head><style>` +
+	d = mustNome(engF.Expand(`<html><head><style>` +
 		`@font-face { font-family: Acme; src: local(Whatever), url(a.ttf) }` +
-		`</style></head><body><p id=t>hi</p></body></html>`)
-	d.Resolve(engF)
+		`</style></head><body><p id=t>hi</p></body></html>`))
+	mustNome(d.Resolve(engF))
 	check("a `local()` is skipped and the url after it is used",
 		faces(d), "Acme 1000 sfnt")
 
 	// A FACE WHOSE EVERY SOURCE FAILS IS NOT A FACE, which is a different
 	// answer from one that was never declared.
-	d = engF.Expand(`<html><head><style>` +
+	d = mustNome(engF.Expand(`<html><head><style>` +
 		`@font-face { font-family: Acme; src: url(gone.ttf) }` +
-		`</style></head><body><p id=t>hi</p></body></html>`)
-	d.Resolve(engF)
+		`</style></head><body><p id=t>hi</p></body></html>`))
+	mustNome(d.Resolve(engF))
 	check("a face whose every source fails is not a face",
 		fmt.Sprint(authoredCount(d)), "0")
 
 	// AND RULE 7: two faces at one URL unwrap it once.
 	fcalls = map[string]int{}
-	d = engF.Expand(`<html><head><style>` +
+	d = mustNome(engF.Expand(`<html><head><style>` +
 		`@font-face { font-family: One; src: url(a.ttf) }` +
 		`@font-face { font-family: Two; src: url(a.ttf) }` +
-		`</style></head><body><p id=t>hi</p></body></html>`)
-	d.Resolve(engF)
+		`</style></head><body><p id=t>hi</p></body></html>`))
+	mustNome(d.Resolve(engF))
 	check("two faces at one URL are one fetch",
 		fmt.Sprintf("%d %s", fcalls["https://example.org/f/a.ttf"], faces(d)),
 		"1 One 1000 sfnt | Two 1000 sfnt")
@@ -14176,11 +14184,11 @@ func main() {
 		}
 		return fmt.Sprintf("%d/%d", len(b), sum)
 	}
-	d = engF.Expand(`<html><head><style>` +
+	d = mustNome(engF.Expand(`<html><head><style>` +
 		`@font-face { font-family: One; src: url(a.ttf) }` +
 		`@font-face { font-family: Two; src: url(half.ttf) }` +
-		`</style></head><body><p id=t>hi</p></body></html>`)
-	d.Resolve(engF)
+		`</style></head><body><p id=t>hi</p></body></html>`))
+	mustNome(d.Resolve(engF))
 	fText := d.Marshal()
 	fBack, fErr := nomeapi.Unmarshal(fText)
 	if fErr != nil {
@@ -14212,9 +14220,9 @@ func main() {
 	// know would lose the `src` that came after.
 	unread := func(rule string) string {
 		fcalls = map[string]int{}
-		d := engF.Expand(`<html><head><style>` + rule +
-			`</style></head><body><p id=t>hi</p></body></html>`)
-		d.Resolve(engF)
+		d := mustNome(engF.Expand(`<html><head><style>` + rule +
+			`</style></head><body><p id=t>hi</p></body></html>`))
+		mustNome(d.Resolve(engF))
 		return fmt.Sprintf("%d %s",
 			fcalls["https://example.org/f/a.ttf"], faces(d))
 	}
@@ -14234,11 +14242,11 @@ func main() {
 	// same claim as inert against every other spelling.
 	five := ""
 	for _, v := range []string{"auto", "block", "swap", "fallback", "optional"} {
-		d = engF.Expand(`<html><head><style>` +
+		d = mustNome(engF.Expand(`<html><head><style>` +
 			`@font-face { font-family: Acme; src: url(a.ttf);` +
 			` font-display: ` + v + ` }` +
-			`</style></head><body><p id=t>hi</p></body></html>`)
-		d.Resolve(engF)
+			`</style></head><body><p id=t>hi</p></body></html>`))
+		mustNome(d.Resolve(engF))
 		five += faces(d) + ";"
 	}
 	check("the five `font-display` values are one answer", five,
@@ -14251,17 +14259,17 @@ func main() {
 	// `optional` describes, not what `block` does.
 	// Both halves, because "no face" alone is what an engine that made
 	// no faces at all would also say.
-	d = engF.Expand(`<html><head><style>` +
+	d = mustNome(engF.Expand(`<html><head><style>` +
 		`@font-face { font-family: Acme; src: url(gone.ttf);` +
 		` font-display: block }` +
-		`</style></head><body><p id=t>hi</p></body></html>`)
-	d.Resolve(engF)
+		`</style></head><body><p id=t>hi</p></body></html>`))
+	mustNome(d.Resolve(engF))
 	gone := authoredCount(d)
-	d = engF.Expand(`<html><head><style>` +
+	d = mustNome(engF.Expand(`<html><head><style>` +
 		`@font-face { font-family: Acme; src: url(a.ttf);` +
 		` font-display: block }` +
-		`</style></head><body><p id=t>hi</p></body></html>`)
-	d.Resolve(engF)
+		`</style></head><body><p id=t>hi</p></body></html>`))
+	mustNome(d.Resolve(engF))
 	check("a `block` face that never arrives still falls back",
 		fmt.Sprintf("%d | %s", gone, faces(d)), "0 | Acme 1000 sfnt")
 
@@ -14270,7 +14278,7 @@ func main() {
 	cfg3.Expander("x-a", func(c *nomeapi.Context) nomeapi.Answer {
 		return nomeapi.Answer{Children: "<i>one</i>"}
 	})
-	eng3 := nomeapi.New(cfg3)
+	eng3 := mustNome(nomeapi.New(cfg3))
 	// REPLACING one and ADDING one, because they fail differently: the
 	// replacement is caught by `byName` being snapshotted, and the addition
 	// only by the expander SLICE being copied -- which is what the registry
@@ -14282,7 +14290,7 @@ func main() {
 	cfg3.Expander("x-b", func(c *nomeapi.Context) nomeapi.Answer {
 		return nomeapi.Answer{Children: "<i>bee</i>"}
 	})
-	d = eng3.Expand(`<html><body><x-a id=t></x-a><x-b id=u></x-b></body></html>`)
+	d = mustNome(eng3.Expand(`<html><body><x-a id=t></x-a><x-b id=u></x-b></body></html>`))
 	check("an engine holds the config it was built from",
 		firstText(d, byID(d, "t")), "one")
 	check("and an expander added after it is not in it",
@@ -14293,7 +14301,7 @@ func main() {
 	cfg4.Expander("x-v", func(c *nomeapi.Context) nomeapi.Answer {
 		return nomeapi.Answer{Children: "<i>v</i>"}
 	}, "v1")
-	eng4 := nomeapi.New(cfg4)
+	eng4 := mustNome(nomeapi.New(cfg4))
 	// REPLACING the same name in the config after the engine was built. The
 	// func is shielded by the engine's own map; the TOKEN is not, and it
 	// reaches the document through the registry comment -- which is what
@@ -14301,7 +14309,7 @@ func main() {
 	cfg4.Expander("x-v", func(c *nomeapi.Context) nomeapi.Answer {
 		return nomeapi.Answer{Children: "<i>v</i>"}
 	}, "v2")
-	d = eng4.Expand(`<html><body><x-v></x-v></body></html>`)
+	d = mustNome(eng4.Expand(`<html><body><x-v></x-v></body></html>`))
 	check("the recorded token is the one the engine was built with",
 		d.RegistryComment(), "nome:registry x-v@v1")
 
@@ -14316,8 +14324,8 @@ func main() {
 		got := c.Acquire("greeting", 7)
 		return nomeapi.Answer{Children: fmt.Sprint(got)}
 	})
-	engAq1 := nomeapi.New(cfgAq1)
-	d = engAq1.Expand(`<html><body><x-one></x-one></body></html>`)
+	engAq1 := mustNome(nomeapi.New(cfgAq1))
+	d = mustNome(engAq1.Expand(`<html><body><x-one></x-one></body></html>`))
 	check("an expander reaches the provider",
 		strings.TrimSpace(d.ChildText(byID2(d, "x-one"))), "greeting/7")
 	// THE OPTIONS ARE OPAQUE AND ARRIVE UNCHANGED, which is the line SPEC
@@ -14336,8 +14344,8 @@ func main() {
 		c.Acquire("b", nil)
 		return nomeapi.Answer{Children: "ok"}
 	})
-	engAq2 := nomeapi.New(cfgAq2)
-	engAq2.Expand(`<html><body><x-two></x-two></body></html>`)
+	engAq2 := mustNome(nomeapi.New(cfgAq2))
+	mustNome(engAq2.Expand(`<html><body><x-two></x-two></body></html>`))
 	check("every acquisition is released in reverse order",
 		strings.Join(log, " "),
 		"acquire a <nil> acquire b <nil> release b/<nil> release a/<nil>")
@@ -14353,8 +14361,8 @@ func main() {
 		c.Release(t)
 		return nomeapi.Answer{Children: "ok"}
 	})
-	engAq3 := nomeapi.New(cfgAq3)
-	engAq3.Expand(`<html><body><x-three></x-three></body></html>`)
+	engAq3 := mustNome(nomeapi.New(cfgAq3))
+	mustNome(engAq3.Expand(`<html><body><x-three></x-three></body></html>`))
 	check("a released thing is not released again by the sweep",
 		strings.Join(log, " "), "acquire a <nil> release a/<nil>")
 
@@ -14371,8 +14379,8 @@ func main() {
 		}
 		return nomeapi.Answer{Children: "something"}
 	})
-	engAq4 := nomeapi.New(cfgAq4)
-	d = engAq4.Expand(`<html><body><x-four></x-four></body></html>`)
+	engAq4 := mustNome(nomeapi.New(cfgAq4))
+	d = mustNome(engAq4.Expand(`<html><body><x-four></x-four></body></html>`))
 	check("with no provider an acquire answers nothing, and is not an error",
 		strings.TrimSpace(d.ChildText(byID2(d, "x-four"))), "none")
 
@@ -14386,10 +14394,10 @@ func main() {
 		c.Acquire("a", nil)
 		panic("an expander that fails")
 	})
-	engAq5 := nomeapi.New(cfgAq5)
+	engAq5 := mustNome(nomeapi.New(cfgAq5))
 	func() {
 		defer func() { recover() }()
-		engAq5.Expand(`<html><body><x-five></x-five></body></html>`)
+		mustNome(engAq5.Expand(`<html><body><x-five></x-five></body></html>`))
 	}()
 	check("a run that ends in an error still releases",
 		strings.Join(log, " "), "acquire a <nil> release a/<nil>")
@@ -14412,9 +14420,9 @@ func main() {
 	cfgX1.Expander("x-sib", func(c *nomeapi.Context) nomeapi.Answer {
 		return nomeapi.Answer{Children: "sib", State: "SS"}
 	})
-	engX1 := nomeapi.New(cfgX1)
-	d = engX1.Expand(`<html><body><x-inner></x-inner>` +
-		`<x-sib></x-sib></body></html>`)
+	engX1 := mustNome(nomeapi.New(cfgX1))
+	d = mustNome(engX1.Expand(`<html><body><x-inner></x-inner>` +
+		`<x-sib></x-sib></body></html>`))
 	check("`ctx.expand` forces a sibling and answers its state",
 		strings.TrimSpace(d.ChildText(find(d, "x-inner"))),
 		`expanded/"SS"/true/true`)
@@ -14433,9 +14441,9 @@ func main() {
 	cfgX2.Expander("x-done", func(c *nomeapi.Context) nomeapi.Answer {
 		return nomeapi.Answer{Children: "done"}
 	})
-	engX2 := nomeapi.New(cfgX2)
-	engX2.Expand(`<html><body><x-done></x-done><x-ask></x-ask>` +
-		`<x-none></x-none><div id=d></div></body></html>`)
+	engX2 := mustNome(nomeapi.New(cfgX2))
+	mustNome(engX2.Expand(`<html><body><x-done></x-done><x-ask></x-ask>` +
+		`<x-none></x-none><div id=d></div></body></html>`))
 	check("the outcomes tell already-expanded, no-expander and not-custom apart",
 		strings.Join(outcomes, " "),
 		"already-expanded no-expander not-custom")
@@ -14458,9 +14466,9 @@ func main() {
 		ran++
 		return nomeapi.Answer{Children: "SHOULD NOT BE HERE"}
 	})
-	engX3 := nomeapi.New(cfgX3)
-	d = engX3.Expand(`<html><body><x-parent><x-child></x-child>` +
-		`</x-parent></body></html>`)
+	engX3 := mustNome(nomeapi.New(cfgX3))
+	d = mustNome(engX3.Expand(`<html><body><x-parent><x-child></x-child>` +
+		`</x-parent></body></html>`))
 	check("an element its parent orphaned never runs",
 		fmt.Sprintf("%d %s", ran,
 			strings.TrimSpace(d.ChildText(find(d, "x-parent")))),
@@ -14476,9 +14484,9 @@ func main() {
 		ran++
 		return nomeapi.Answer{Children: "here"}
 	})
-	engX3b := nomeapi.New(cfgX3b)
-	engX3b.Expand(`<html><body><x-parent><x-child></x-child>` +
-		`</x-parent></body></html>`)
+	engX3b := mustNome(nomeapi.New(cfgX3b))
+	mustNome(engX3b.Expand(`<html><body><x-parent><x-child></x-child>` +
+		`</x-parent></body></html>`))
 	check("and one the parent kept does run", fmt.Sprint(ran), "1")
 
 	// `ctx.live()` ON AN ELEMENT THAT IS STILL THERE, so that the row
@@ -14489,8 +14497,8 @@ func main() {
 		sawLive = fmt.Sprint(c.Live())
 		return nomeapi.Answer{Children: "ok"}
 	})
-	engX4 := nomeapi.New(cfgX4)
-	engX4.Expand(`<html><body><x-alive></x-alive></body></html>`)
+	engX4 := mustNome(nomeapi.New(cfgX4))
+	mustNome(engX4.Expand(`<html><body><x-alive></x-alive></body></html>`))
 	check("`ctx.live` is true for an element still in the tree", sawLive, "true")
 
 	// A CYCLE IS REFUSED AND NAMES THE PATH -- an error rather than an
@@ -14501,7 +14509,7 @@ func main() {
 		c.Expand(c.Element())
 		return nomeapi.Answer{Children: "unreachable"}
 	})
-	engX5 := nomeapi.New(cfgX5)
+	engX5 := mustNome(nomeapi.New(cfgX5))
 	cycleSaid := ""
 	func() {
 		defer func() {
@@ -14509,7 +14517,7 @@ func main() {
 				cycleSaid = fmt.Sprint(v)
 			}
 		}()
-		engX5.Expand(`<html><body><x-loop></x-loop></body></html>`)
+		mustNome(engX5.Expand(`<html><body><x-loop></x-loop></body></html>`))
 	}()
 	check("a cycle is refused and names the path",
 		fmt.Sprint(strings.Contains(cycleSaid, "<x-loop> -> <x-loop>"),
@@ -14532,9 +14540,9 @@ func main() {
 	cfgSt1.Expander("x-holds", func(c *nomeapi.Context) nomeapi.Answer {
 		return nomeapi.Answer{Children: "held", State: "DECIDED"}
 	})
-	engSt1 := nomeapi.New(cfgSt1)
-	d = engSt1.Expand(`<html><body><x-asks></x-asks>` +
-		`<x-holds></x-holds></body></html>`)
+	engSt1 := mustNome(nomeapi.New(cfgSt1))
+	d = mustNome(engSt1.Expand(`<html><body><x-asks></x-asks>` +
+		`<x-holds></x-holds></body></html>`))
 	check("`ctx.state` forces the callee and answers what it recorded",
 		strings.TrimSpace(d.ChildText(find(d, "x-asks"))), `"DECIDED"/true`)
 
@@ -14549,9 +14557,9 @@ func main() {
 	cfgSt1t2.Expander("x-holds", func(c *nomeapi.Context) nomeapi.Answer {
 		return nomeapi.Answer{Children: "held"}
 	})
-	engSt1t2 := nomeapi.New(cfgSt1t2)
-	d = engSt1t2.Expand(`<html><body><x-asks></x-asks>` +
-		`<x-holds></x-holds></body></html>`)
+	engSt1t2 := mustNome(nomeapi.New(cfgSt1t2))
+	d = mustNome(engSt1t2.Expand(`<html><body><x-asks></x-asks>` +
+		`<x-holds></x-holds></body></html>`))
 	check("and a callee that recorded nothing is not one that recorded \"\"",
 		strings.TrimSpace(d.ChildText(find(d, "x-asks"))), `""/false`)
 
@@ -14577,8 +14585,8 @@ func main() {
 		return nomeapi.Answer{Children: fmt.Sprintf("%s/%v/%v",
 			string(b), ok, gone)}
 	})
-	engRs := nomeapi.New(cfgRs)
-	d = engRs.Expand(`<html><body><x-reads></x-reads></body></html>`)
+	engRs := mustNome(nomeapi.New(cfgRs))
+	d = mustNome(engRs.Expand(`<html><body><x-reads></x-reads></body></html>`))
 	check("`ctx.resource` resolves against the document's base",
 		strings.TrimSpace(d.ChildText(find(d, "x-reads"))),
 		"hello/true/false")
@@ -14598,10 +14606,10 @@ func main() {
 	cfgD1.Expander("x-card", func(c *nomeapi.Context) nomeapi.Answer {
 		return nomeapi.Answer{Children: "card"}
 	})
-	engD1 := nomeapi.New(cfgD1)
-	d = engD1.Expand(`<html><head>` + defSheet + `</head><body>` +
+	engD1 := mustNome(nomeapi.New(cfgD1))
+	d = mustNome(engD1.Expand(`<html><head>` + defSheet + `</head><body>` +
 		`<x-card id=c></x-card><x-other id=o></x-other>` +
-		`<p id=p>hi</p></body></html>`)
+		`<p id=p>hi</p></body></html>`))
 	check("a registered custom element is `:defined`",
 		d.Value(byID(d, "c"), "color"), "green")
 
@@ -14609,9 +14617,9 @@ func main() {
 	cfgD2.Expander("x-nothing", func(c *nomeapi.Context) nomeapi.Answer {
 		return nomeapi.Answer{Children: "n"}
 	})
-	engD2 := nomeapi.New(cfgD2)
-	d = engD2.Expand(`<html><head>` + defSheet + `</head><body>` +
-		`<x-card id=c></x-card><p id=p>hi</p></body></html>`)
+	engD2 := mustNome(nomeapi.New(cfgD2))
+	d = mustNome(engD2.Expand(`<html><head>` + defSheet + `</head><body>` +
+		`<x-card id=c></x-card><p id=p>hi</p></body></html>`))
 	check("and one nothing registered is not",
 		d.Value(byID(d, "c"), "color"), "red")
 	// ABSENCE IS MEANINGFUL ONLY IF PRESENCE IS: an ordinary element is
@@ -14625,10 +14633,10 @@ func main() {
 	// and a second engine with no expander for the tag must still see it
 	// as defined -- absence is meaningful, so losing the record is a
 	// visible change in rendering.
-	engD3 := nomeapi.New(nomeapi.NewConfig())
-	d = engD3.Expand(`<!--nome:registry x-card--><html><head>` + defSheet +
+	engD3 := mustNome(nomeapi.New(nomeapi.NewConfig()))
+	d = mustNome(engD3.Expand(`<!--nome:registry x-card--><html><head>` + defSheet +
 		`</head><body><x-card id=c></x-card>` +
-		`<x-other id=o></x-other></body></html>`)
+		`<x-other id=o></x-other></body></html>`))
 	check("a tag the document records is `:defined` to an engine that has none",
 		d.Value(byID(d, "c"), "color"), "green")
 	check("and one neither of them names is still not",
@@ -14644,8 +14652,8 @@ func main() {
 				twoSaid = fmt.Sprint(v)
 			}
 		}()
-		engD3.Expand(`<!--nome:registry x-card-->` +
-			`<!--nome:registry x-tabs--><html><body>hi</body></html>`)
+		mustNome(engD3.Expand(`<!--nome:registry x-card-->` +
+			`<!--nome:registry x-tabs--><html><body>hi</body></html>`))
 	}()
 	check("two registry comments are refused, naming both",
 		fmt.Sprint(strings.Contains(twoSaid, "x-card"),
@@ -14673,7 +14681,7 @@ func main() {
 		} else {
 			cfg.Expander("x-card", fn, registered)
 		}
-		doc := nomeapi.New(cfg).Expand(preExpanded(recorded))
+		doc := mustNome(mustNome(nomeapi.New(cfg)).Expand(preExpanded(recorded)))
 		return strings.TrimSpace(doc.ChildText(byID(doc, "c")))
 	}
 	check("a document whose recorded token matches is not re-expanded",
@@ -14695,7 +14703,7 @@ func main() {
 	cfgRec.Expander("x-card", func(c *nomeapi.Context) nomeapi.Answer {
 		return nomeapi.Answer{Children: "NEW"}
 	}, "v2")
-	dRec := nomeapi.New(cfgRec).Expand(preExpanded("@v1"))
+	dRec := mustNome(mustNome(nomeapi.New(cfgRec)).Expand(preExpanded("@v1")))
 	check("the engine's record replaces the document's, and there is one",
 		fmt.Sprintf("%d %s", dRec.RegistryCount(), dRec.RegistryComment()),
 		"1 nome:registry x-card@v2")
@@ -14707,10 +14715,10 @@ func main() {
 		cfg := nomeapi.NewConfig()
 		cfg.ViewportWidth, cfg.ViewportHeight = 800*64, 600*64
 		cfg.DevicePixelRatio = 2 * srcset.SsOne()
-		doc := nomeapi.New(cfg).Expand(
+		doc := mustNome(mustNome(nomeapi.New(cfg)).Expand(
 			`<html><head><style>p{color:red}@media ` + query +
 				`{p{color:green}}</style></head>` +
-				`<body><p id=t>hi</p></body></html>`)
+				`<body><p id=t>hi</p></body></html>`))
 		return doc.Value(byID(doc, "t"), "color")
 	}
 	check("the medium's width and height are the config's",
@@ -14756,7 +14764,7 @@ func main() {
 	// --- CSS conditional on -- and which `nome.tree` had been deciding
 	// --- into a parser state cell every caller threw away.
 	quirksOf := func(src, id, prop string) string {
-		doc := nomeapi.New(nomeapi.NewConfig()).Expand(src)
+		doc := mustNome(mustNome(nomeapi.New(nomeapi.NewConfig())).Expand(src))
 		return doc.Value(byID(doc, id), prop)
 	}
 	const qBody = `<body><li id=bare>x</li><form id=f></form>` +
@@ -14764,8 +14772,8 @@ func main() {
 	std := `<!DOCTYPE html><html>` + qBody + `</html>`
 	qks := `<html>` + qBody + `</html>`
 	check("a doctype-less document is in quirks mode and a doctype is not",
-		fmt.Sprint(nomeapi.New(nomeapi.NewConfig()).Expand(qks).Quirks(),
-			nomeapi.New(nomeapi.NewConfig()).Expand(std).Quirks()),
+		fmt.Sprint(mustNome(mustNome(nomeapi.New(nomeapi.NewConfig())).Expand(qks)).Quirks(),
+			mustNome(mustNome(nomeapi.New(nomeapi.NewConfig())).Expand(std)).Quirks()),
 		"true false")
 	// A LEADING BYTE ORDER MARK IS THE ENCODING'S, NOT THE DOCUMENT'S
 	// (Encoding "decode", HTML 13.2.3.2): it is not text before the
@@ -14773,8 +14781,8 @@ func main() {
 	// stripped it and the other three hosts parsed it as content, which put
 	// wpt css-lists counter-001/002 in quirks mode in three hosts only.
 	check("a leading byte order mark is not content: a doctype after it is no-quirks",
-		fmt.Sprint(nomeapi.New(nomeapi.NewConfig()).Expand("\ufeff"+std).Quirks(),
-			nomeapi.New(nomeapi.NewConfig()).Expand("x"+std).Quirks()),
+		fmt.Sprint(mustNome(mustNome(nomeapi.New(nomeapi.NewConfig())).Expand("\ufeff"+std)).Quirks(),
+			mustNome(mustNome(nomeapi.New(nomeapi.NewConfig())).Expand("x"+std)).Quirks()),
 		"false true")
 	// --- CSS Logical: the ENGINE resolves a logical name to a physical one
 	//
@@ -14782,9 +14790,9 @@ func main() {
 	// engine. This asks `Document.Value`, which is the engine's own answer.
 	// D561.
 	logicalOf := func(css, prop string) string {
-		doc := nomeapi.New(nomeapi.NewConfig()).Expand(
+		doc := mustNome(mustNome(nomeapi.New(nomeapi.NewConfig())).Expand(
 			`<html><head><style>` + css + `</style></head>` +
-				`<body><div id=a><p id=c>t</p></div></body></html>`)
+				`<body><div id=a><p id=c>t</p></div></body></html>`))
 		return doc.Value(byID(doc, "c"), prop)
 	}
 	check("the engine resolves a logical property to a physical one",
@@ -14808,9 +14816,9 @@ func main() {
 	// `test/cascade`, and called by NO host until D569. These ask the
 	// engine through `Document.Value`.
 	inlineOf := func(body, prop string) string {
-		doc := nomeapi.New(nomeapi.NewConfig()).Expand(
+		doc := mustNome(mustNome(nomeapi.New(nomeapi.NewConfig())).Expand(
 			`<html><head><style>#c { color: green }</style></head><body>` +
-				body + `</body></html>`)
+				body + `</body></html>`))
 		return doc.Value(byID(doc, "c"), prop)
 	}
 	check("a style attribute applies",
@@ -14822,9 +14830,9 @@ func main() {
 		inlineOf(`<p id=c style="color: red">t</p>`, "color"), "red")
 	// BUT LOSES TO AN IMPORTANT ONE, because importance reverses the tier.
 	inlineWith := func(head, body, prop string) string {
-		doc := nomeapi.New(nomeapi.NewConfig()).Expand(
+		doc := mustNome(mustNome(nomeapi.New(nomeapi.NewConfig())).Expand(
 			`<html><head><style>` + head + `</style></head><body>` +
-				body + `</body></html>`)
+				body + `</body></html>`))
 		return doc.Value(byID(doc, "c"), prop)
 	}
 	check("but loses to an important rule",
@@ -14872,7 +14880,7 @@ func main() {
 			`<br id=b clear=all></body></html>`
 	}
 	hintOf := func(author, id, prop string) string {
-		doc := nomeapi.New(nomeapi.NewConfig()).Expand(hintDoc(author))
+		doc := mustNome(mustNome(nomeapi.New(nomeapi.NewConfig())).Expand(hintDoc(author)))
 		return doc.Value(byID(doc, id), prop)
 	}
 	check("an attribute that is a presentational hint applies",
@@ -14884,9 +14892,9 @@ func main() {
 	// its four keywords each set both longhands, per css-text-4 §3's table,
 	// and the rest is a `||` of the two.
 	wsOf := func(css string) string {
-		doc := nomeapi.New(nomeapi.NewConfig()).Expand(
+		doc := mustNome(mustNome(nomeapi.New(nomeapi.NewConfig())).Expand(
 			`<!DOCTYPE html><html><body><div style="white-space:pre"><p id=p style="` +
-				css + `">x</p></div></body></html>`)
+				css + `">x</p></div></body></html>`))
 		el := byID(doc, "p")
 		return doc.Value(el, "white-space-collapse") + " " + doc.Value(el, "text-wrap-mode")
 	}
@@ -14924,13 +14932,13 @@ func main() {
 	// beats normal user, and normal user beats normal UA.
 	cfgH := nomeapi.NewConfig()
 	cfgH.Sheet("img{float:right}", 1)
-	dH := nomeapi.New(cfgH).Expand(hintDoc(""))
+	dH := mustNome(mustNome(nomeapi.New(cfgH)).Expand(hintDoc("")))
 	check("a hint outranks a user sheet, which a UA-origin one would not",
 		dH.Value(byID(dH, "i"), "float"), "left")
 	// AND AN ELEMENT WITHOUT THE ATTRIBUTE GETS NOTHING, so the rows
 	// above are not passing on a sheet that styles every image.
-	dN := nomeapi.New(nomeapi.NewConfig()).Expand(
-		`<!DOCTYPE html><html><body><img id=i></body></html>`)
+	dN := mustNome(mustNome(nomeapi.New(nomeapi.NewConfig())).Expand(
+		`<!DOCTYPE html><html><body><img id=i></body></html>`))
 	check("and an element without the attribute is untouched",
 		dN.Value(byID(dN, "i"), "float"), "none")
 
@@ -14942,9 +14950,9 @@ func main() {
 	bidiOf := func(enc, id string) string {
 		cfg := nomeapi.NewConfig()
 		cfg.Encoding = enc
-		doc := nomeapi.New(cfg).Expand(
+		doc := mustNome(mustNome(nomeapi.New(cfg)).Expand(
 			`<!DOCTYPE html><html><body><p id=p>x</p>` +
-				`<textarea id=t></textarea></body></html>`)
+				`<textarea id=t></textarea></body></html>`))
 		return doc.Value(byID(doc, id), "unicode-bidi")
 	}
 	check("an ISO-8859-8 document overrides the bidi algorithm",
@@ -14977,9 +14985,9 @@ func main() {
 	// that is how every text box finds its characters (D735).
 	gen := func(css, id, which string) string {
 		cfg := nomeapi.NewConfig().Sheet(css, cascade.OrAuthor())
-		g := nomeapi.New(cfg)
-		doc := g.Expand(`<html><body><div id=outer><p id=p>t</p>` +
-			`</div></body></html>`)
+		g := mustNome(nomeapi.New(cfg))
+		doc := mustNome(g.Expand(`<html><body><div id=outer><p id=p>t</p>` +
+			`</div></body></html>`))
 		el := byID(doc, id)
 		pgen := doc.Generated(g)
 		slot := boxtree.PgBefore()
@@ -15053,8 +15061,8 @@ func main() {
 	// `which` is `before`, `after`, `self` or `marker`.
 	gtext := func(css, body string, asks ...string) string {
 		cfgG := nomeapi.NewConfig().Sheet(css, cascade.OrAuthor())
-		g := nomeapi.New(cfgG)
-		doc := g.Expand(`<html><body>` + body + `</body></html>`)
+		g := mustNome(nomeapi.New(cfgG))
+		doc := mustNome(g.Expand(`<html><body>` + body + `</body></html>`))
 		pgen := doc.Generated(g)
 		var out []string
 		for _, ask := range asks {
@@ -15209,9 +15217,9 @@ func main() {
 			return resources.Outcome{Kind: resources.Absent}
 		})
 		cfgG.Sheet(css, cascade.OrAuthor())
-		g := nomeapi.New(cfgG)
-		doc := g.Expand(html)
-		doc.Resolve(g)
+		g := mustNome(nomeapi.New(cfgG))
+		doc := mustNome(g.Expand(html))
+		mustNome(doc.Resolve(g))
 		return slotRow(g, doc, which)
 	}
 	oneDiv := `<html><body><div id=d>x</div></body></html>`
@@ -15297,8 +15305,8 @@ func main() {
 	// resolve: it contributes nothing and stops nothing.
 	claim := func(css string) string {
 		cfgG := nomeapi.NewConfig().Sheet(css, cascade.OrAuthor())
-		g := nomeapi.New(cfgG)
-		doc := g.Expand(`<html><body><div id=d>x</div></body></html>`)
+		g := mustNome(nomeapi.New(cfgG))
+		doc := mustNome(g.Expand(`<html><body><div id=d>x</div></body></html>`))
 		el := byID(doc, "d")
 		pgen := doc.Generated(g)
 		out := ""
@@ -15424,11 +15432,11 @@ func main() {
 			}
 			return resources.Outcome{Kind: resources.Absent}
 		})
-		g := nomeapi.New(cfgG)
-		doc := g.Expand(`<html><head>` +
+		g := mustNome(nomeapi.New(cfgG))
+		doc := mustNome(g.Expand(`<html><head>` +
 			`<link rel=stylesheet href=css/s.css></head>` +
-			`<body><div id=d>x</div></body></html>`)
-		doc.Resolve(g)
+			`<body><div id=d>x</div></body></html>`))
+		mustNome(doc.Resolve(g))
 		return slotRow(g, doc, boxtree.PgBefore())
 	}
 	check("a ::before's image resolves against the sheet it was written in",
@@ -15448,13 +15456,13 @@ func main() {
 			}
 			return resources.Outcome{Kind: resources.Absent}
 		})
-		g := nomeapi.New(cfgG)
-		doc := g.Expand(`<html><head>` +
+		g := mustNome(nomeapi.New(cfgG))
+		doc := mustNome(g.Expand(`<html><head>` +
 			`<link rel=stylesheet href=s.css></head>` +
-			`<body><div id=d>t</div></body></html>`)
+			`<body><div id=d>t</div></body></html>`))
 		el := byID(doc, "d")
 		was := doc.PseudoWinner(g, el, "before", "content")
-		doc.Resolve(g)
+		mustNome(doc.Resolve(g))
 		return fmt.Sprintf("%q then %q", was,
 			doc.PseudoWinner(g, el, "before", "content"))
 	}
@@ -15476,9 +15484,9 @@ func main() {
 	// of the behaviour. Without it `::selection` would quietly answer about the
 	// `p`, which is a wrong answer dressed as a right one.
 	cfgNP := nomeapi.NewConfig()
-	engNP := nomeapi.New(cfgNP)
-	dNP := engNP.Expand(
-		`<html><body><p id=t style="content: 'e'">t</p></body></html>`)
+	engNP := mustNome(nomeapi.New(cfgNP))
+	dNP := mustNome(engNP.Expand(
+		`<html><body><p id=t style="content: 'e'">t</p></body></html>`))
 	elNP := byID(dNP, "t")
 	check("a pseudo-element this build does not have answers nothing",
 		dNP.PseudoValue(engNP, elNP, "selection", "content"), "")
@@ -15489,10 +15497,10 @@ func main() {
 		dNP.PseudoValue(engNP, elNP, "zznotathing", "content"), "")
 	// AND `::before` STILL ANSWERS, so the two rows above are not passing
 	// because the whole call answers nothing.
-	engNQ := nomeapi.New(nomeapi.NewConfig())
-	dNQ := engNQ.Expand(
+	engNQ := mustNome(nomeapi.New(nomeapi.NewConfig()))
+	dNQ := mustNome(engNQ.Expand(
 		`<html><head><style>p::before{content:"x"}</style></head>` +
-			`<body><p id=t>t</p></body></html>`)
+			`<body><p id=t>t</p></body></html>`))
 	// WHERE A LIST ITEM'S MARKER SITS -- css-lists-3 3.5, and the reason these
 	// rows exist is that NOTHING READ THE PROPERTY AT ALL until now. HTML's
 	// quirks-mode sheet has said `li { list-style-position: inside }` since D519
@@ -15505,8 +15513,8 @@ func main() {
 	// so the quirk only bites an `li` that is not in a list, which is what it is
 	// for.
 	lsp := func(doctype, html, id string) string {
-		e := nomeapi.New(nomeapi.NewConfig())
-		doc := e.Expand(doctype + html)
+		e := mustNome(nomeapi.New(nomeapi.NewConfig()))
+		doc := mustNome(e.Expand(doctype + html))
 		return doc.Value(byID(doc, id), "list-style-position")
 	}
 	check("a quirks-mode li outside a list is inside",
@@ -15686,15 +15694,15 @@ func main() {
 			cfg.Resolver("https", func(u string) resources.Outcome {
 				return resources.Outcome{Kind: resources.Found, Bytes: realFont}
 			})
-			g := nomeapi.New(cfg)
-			d := g.Expand(`<html><head><style>` + fontCSS +
+			g := mustNome(nomeapi.New(cfg))
+			d := mustNome(g.Expand(`<html><head><style>` + fontCSS +
 				`body{margin:0;display:contents}p{font:16px A;line-height:20px;width:400px;margin:0}` +
-				`</style></head><body>` + fl + `<p>` + long + `</p></body></html>`)
-			d.Resolve(g)
-			pr := g.Project(d, nomeapi.Medium{
+				`</style></head><body>` + fl + `<p>` + long + `</p></body></html>`))
+			mustNome(d.Resolve(g))
+			pr := mustNome(g.Project(d, nomeapi.Medium{
 				Inline: 40800, FirstRoom: 52800, NextRoom: 52800,
 				Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr(),
-			})
+			}))
 			check("and a document with a float settles in at most three rounds",
 				fmt.Sprint(pr.Settled(), pr.Rounds() <= 3), "true true")
 		}
@@ -15711,19 +15719,19 @@ func main() {
 				cfg.Resolver("https", func(u string) resources.Outcome {
 					return resources.Outcome{Kind: resources.Found, Bytes: realFont}
 				})
-				g := nomeapi.New(cfg)
+				g := mustNome(nomeapi.New(cfg))
 				body := fl
 				for i := 0; i < 6; i++ {
 					body += `<p>ab <code>cd</code> ` + long + `</p>`
 				}
-				d := g.Expand(`<html><head><style>` + fontCSS +
+				d := mustNome(g.Expand(`<html><head><style>` + fontCSS +
 					`body{margin:0;display:contents}p{font:16px A;line-height:20px;width:400px;margin:0}` +
-					css + `</style></head><body>` + body + `</body></html>`)
-				d.Resolve(g)
-				pr := g.Project(d, nomeapi.Medium{
+					css + `</style></head><body>` + body + `</body></html>`))
+				mustNome(d.Resolve(g))
+				pr := mustNome(g.Project(d, nomeapi.Medium{
 					Inline: 40800, FirstRoom: 528000, NextRoom: 528000,
 					Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr(),
-				})
+				}))
 				broken, replayed := pr.TextCache()
 				return fmt.Sprint("rounds ", pr.Rounds(), " broken ", broken, " replayed ", replayed)
 			}
@@ -15752,20 +15760,20 @@ func main() {
 			cfg.Resolver("https", func(u string) resources.Outcome {
 				return resources.Outcome{Kind: resources.Found, Bytes: realFont}
 			})
-			g := nomeapi.New(cfg)
-			d := g.Expand(`<html><head><style>` + fontCSS +
+			g := mustNome(nomeapi.New(cfg))
+			d := mustNome(g.Expand(`<html><head><style>` + fontCSS +
 				`body{margin:0;display:contents}p{font:16px A;line-height:20px;width:400px;margin:0}` +
 				`#fill{height:735px}#f{float:left;width:100px;height:65px}` +
 				`#after{height:5px;position:relative;background-color:#ff0000}` +
 				`#abs{position:absolute;top:0;left:0;width:10px;height:10px;background-color:#00ff00}` +
 				`</style></head><body><div id=fill></div><div id=f></div><p>` +
 				strings.Repeat("ab cd ef gh ij kl mn op qr st uv wx yz ", 4) + `ab cd</p>` +
-				`<div id=after><div id=abs></div></div><p>tail</p></body></html>`)
-			d.Resolve(g)
-			pr := g.Project(d, nomeapi.Medium{
+				`<div id=after><div id=abs></div></div><p>tail</p></body></html>`))
+			mustNome(d.Resolve(g))
+			pr := mustNome(g.Project(d, nomeapi.Medium{
 				Inline: 40800, FirstRoom: 52800, NextRoom: 52800,
 				Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr(),
-			})
+			}))
 			// EACH FILL'S PAGE AND TOP, told apart by width: the block is the
 			// page's width, the absolute box 10px.
 			where := map[int32]string{}
@@ -16091,15 +16099,15 @@ func main() {
 			cfg.Resolver("https", func(u string) resources.Outcome {
 				return resources.Outcome{Kind: resources.Found, Bytes: realFont}
 			})
-			g := nomeapi.New(cfg)
-			d := g.Expand(`<html><head><style>` + fontCSS +
+			g := mustNome(nomeapi.New(cfg))
+			d := mustNome(g.Expand(`<html><head><style>` + fontCSS +
 				`body{margin:0;display:contents}p{font:16px A;line-height:20px;width:400px;margin:0}` +
-				`</style></head><body><p>ab ` + ifl + long + `</p></body></html>`)
-			d.Resolve(g)
-			pr := g.Project(d, nomeapi.Medium{
+				`</style></head><body><p>ab ` + ifl + long + `</p></body></html>`))
+			mustNome(d.Resolve(g))
+			pr := mustNome(g.Project(d, nomeapi.Medium{
 				Inline: 40800, FirstRoom: 52800, NextRoom: 52800,
 				Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr(),
-			})
+			}))
 			check("and a document with an inline float settles in at most three rounds",
 				fmt.Sprint(pr.Settled(), pr.Rounds() <= 3), "true true")
 		}
@@ -16118,17 +16126,17 @@ func main() {
 			cfg.Resolver("https", func(u string) resources.Outcome {
 				return resources.Outcome{Kind: resources.Found, Bytes: realFont}
 			})
-			g := nomeapi.New(cfg)
+			g := mustNome(nomeapi.New(cfg))
 			glyphsAt := func(body string) string {
-				d := g.Expand(`<html><head><style>` + fontCSS +
+				d := mustNome(g.Expand(`<html><head><style>` + fontCSS +
 					`body{margin:0;display:contents}` +
 					`p{font:32px A;line-height:40px;width:400px;margin:0}` +
-					`</style></head><body>` + body + `</body></html>`)
-				d.Resolve(g)
-				pr := g.Project(d, nomeapi.Medium{
+					`</style></head><body>` + body + `</body></html>`))
+				mustNome(d.Resolve(g))
+				pr := mustNome(g.Project(d, nomeapi.Medium{
 					Inline: 40800, FirstRoom: 52800, NextRoom: 52800,
 					Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr(),
-				})
+				}))
 				if pr.Pages() == 0 {
 					return "no pages"
 				}
@@ -16391,18 +16399,18 @@ func main() {
 				}
 				return resources.Outcome{Kind: resources.Found, Bytes: realFont}
 			})
-			g := nomeapi.New(cfg)
+			g := mustNome(nomeapi.New(cfg))
 			arGlyphs := func(css, text string) string {
-				d := g.Expand(`<html><head><style>` + fontCSS +
+				d := mustNome(g.Expand(`<html><head><style>` + fontCSS +
 					`@font-face{font-family:B;src:url(ar.ttf)}` +
 					`body{margin:0;display:contents}` +
 					`p{font:32px B;line-height:40px;width:400px;margin:0;text-align:left}` +
-					`</style></head><body><p style="` + css + `">` + text + `</p></body></html>`)
-				d.Resolve(g)
-				pr := g.Project(d, nomeapi.Medium{
+					`</style></head><body><p style="` + css + `">` + text + `</p></body></html>`))
+				mustNome(d.Resolve(g))
+				pr := mustNome(g.Project(d, nomeapi.Medium{
 					Inline: 40800, FirstRoom: 52800, NextRoom: 52800,
 					Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr(),
-				})
+				}))
 				if pr.Pages() == 0 {
 					return "no pages"
 				}
@@ -16505,17 +16513,17 @@ func main() {
 			cfg.Resolver("https", func(u string) resources.Outcome {
 				return resources.Outcome{Kind: resources.Found, Bytes: realFont}
 			})
-			g := nomeapi.New(cfg)
+			g := mustNome(nomeapi.New(cfg))
 			paged := func(body string) string {
-				d := g.Expand(`<html><head><style>` + fontCSS +
+				d := mustNome(g.Expand(`<html><head><style>` + fontCSS +
 					`body{margin:0;display:contents}div{margin:0}` +
 					`p{font:16px A;line-height:20px;width:400px;margin:0}` +
-					`</style></head><body>` + body + `</body></html>`)
-				d.Resolve(g)
-				pr := g.Project(d, nomeapi.Medium{
+					`</style></head><body>` + body + `</body></html>`))
+				mustNome(d.Resolve(g))
+				pr := mustNome(g.Project(d, nomeapi.Medium{
 					Inline: 40800, FirstRoom: 6400, NextRoom: 6400,
 					Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr(),
-				})
+				}))
 				var pages []string
 				for pg := int32(0); pg < pr.Pages(); pg++ {
 					tape := port.NewCells()
@@ -16919,14 +16927,14 @@ func main() {
 			// its own: six children fill page one's 100px columns, and page
 			// two's last two are balanced to 40px. `R x,y,w,h` per fill.
 			rects := func(body string) string {
-				d := g.Expand(`<html><head><style>` + fontCSS +
+				d := mustNome(g.Expand(`<html><head><style>` + fontCSS +
 					`body{margin:0;display:contents}div{margin:0}` +
-					`</style></head><body>` + body + `</body></html>`)
-				d.Resolve(g)
-				pr := g.Project(d, nomeapi.Medium{
+					`</style></head><body>` + body + `</body></html>`))
+				mustNome(d.Resolve(g))
+				pr := mustNome(g.Project(d, nomeapi.Medium{
 					Inline: 40800, FirstRoom: 6400, NextRoom: 6400,
 					Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr(),
-				})
+				}))
 				var pages []string
 				for pg := int32(0); pg < pr.Pages(); pg++ {
 					tape := port.NewCells()
@@ -17364,16 +17372,16 @@ func main() {
 					}
 					return resources.Outcome{Kind: resources.Found, Bytes: realFont}
 				})
-				gi := nomeapi.New(icfg)
+				gi := mustNome(nomeapi.New(icfg))
 				ipaged := func(body string) string {
-					d := gi.Expand(`<html><head><style>` + fontCSS +
+					d := mustNome(gi.Expand(`<html><head><style>` + fontCSS +
 						`body{margin:0;display:contents}div{margin:0}` +
-						`</style></head><body>` + body + `</body></html>`)
-					d.Resolve(gi)
-					pr := gi.Project(d, nomeapi.Medium{
+						`</style></head><body>` + body + `</body></html>`))
+					mustNome(d.Resolve(gi))
+					pr := mustNome(gi.Project(d, nomeapi.Medium{
 						Inline: 40800, FirstRoom: 6400, NextRoom: 6400,
 						Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr(),
-					})
+					}))
 					tape := port.NewCells()
 					pr.DisplayList(gi, d, 0, tape)
 					var ops []string
@@ -17647,16 +17655,16 @@ func main() {
 				"G0,995 G0,2275 G0,3555 G0,4835 G0,6115 | G0,995 G0,2275 F0,2628")
 			// AND A LINK IS A RECTANGLE A LINE, EIGHT, and not eight on each page.
 			{
-				d := g.Expand(`<html><head><style>` + fontCSS +
+				d := mustNome(g.Expand(`<html><head><style>` + fontCSS +
 					`body{margin:0;display:contents}` +
 					`p{font:16px A;line-height:20px;width:20px;margin:0}` +
-					`</style></head><body><p><a href="https://example.com/">aa bb cc dd ee ff gg hh</a></p></body></html>`)
-				d.Resolve(g)
-				pr := g.Project(d, nomeapi.Medium{
+					`</style></head><body><p><a href="https://example.com/">aa bb cc dd ee ff gg hh</a></p></body></html>`))
+				mustNome(d.Resolve(g))
+				pr := mustNome(g.Project(d, nomeapi.Medium{
 					Inline: 40800, FirstRoom: 6400, NextRoom: 6400,
 					Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr(),
-				})
-				pdf := string(readable(g.Emit(pr, d)))
+				}))
+				pdf := string(readable(mustNome(g.Emit(pr, d))))
 				check("and a link across a split paragraph is one rectangle a line in all",
 					fmt.Sprint(pr.Pages(), strings.Count(pdf, "/Subtype /Link")), "2 8")
 			}
@@ -17685,17 +17693,17 @@ func main() {
 			}
 			return resources.Outcome{Kind: resources.Found, Bytes: realFont}
 		})
-		g := nomeapi.New(cfg)
+		g := mustNome(nomeapi.New(cfg))
 		projectBody := func(css, body string) (*nomeapi.Document, *nomeapi.Projection) {
-			d := g.Expand(`<html><head><style>` + fontCSS +
+			d := mustNome(g.Expand(`<html><head><style>` + fontCSS +
 				`html{font:32px A;line-height:40px}body{margin:0}p,div{margin:0}` +
 				`@page{size:400px 300px;margin:50px}` + css +
-				`</style></head><body>` + body + `</body></html>`)
-			d.Resolve(g)
-			return d, g.Project(d, nomeapi.Medium{
+				`</style></head><body>` + body + `</body></html>`))
+			mustNome(d.Resolve(g))
+			return d, mustNome(g.Project(d, nomeapi.Medium{
 				Inline: 40800, FirstRoom: 52800, NextRoom: 52800,
 				Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr(),
-			})
+			}))
 		}
 		project := func(css string, paras int) (*nomeapi.Document, *nomeapi.Projection) {
 			return projectBody(css, strings.Repeat(`<p>c</p>`, paras))
@@ -17940,7 +17948,7 @@ func main() {
 					out = append(out, fmt.Sprint(displaylist.DlImageId(tape, at), ":", displaylist.DlImageW(tape, at), "x", displaylist.DlImageH(tape, at)))
 				}
 			}
-			pdf := g.Emit(pr, d)
+			pdf := mustNome(g.Emit(pr, d))
 			return strings.Join(out, " ") + fmt.Sprintf(" /objects=%d", len(imagesOf(pdf)))
 		}
 		check("running: an image in the subtree keeps its image and natural size",
@@ -18128,13 +18136,13 @@ func main() {
 			cfg.Resolver("https", func(string) resources.Outcome {
 				return resources.Outcome{Kind: resources.Found, Bytes: realFont}
 			})
-			e := nomeapi.New(cfg)
-			d := e.Expand(`<style>@font-face{font-family:B;src:url(font.ttf)}body{font-family:B,serif}`+
+			e := mustNome(nomeapi.New(cfg))
+			d := mustNome(e.Expand(`<style>@font-face{font-family:B;src:url(font.ttf)}body{font-family:B,serif}`+
 				`a::after{font-weight:700;content:`+test.content+
-				`}</style><p><a href="#t">reference</a></p><p id="t">target</p>`)
-			d.Resolve(e)
+				`}</style><p><a href="#t">reference</a></p><p id="t">target</p>`))
+			mustNome(d.Resolve(e))
 			before, wants := d.PendingFaces(), port.FaceWants()
-			e.Project(d, nomeapi.Medium{Inline:40800, FirstRoom:52800, NextRoom:52800})
+			mustNome(e.Project(d, nomeapi.Medium{Inline:40800, FirstRoom:52800, NextRoom:52800}))
 			got := fmt.Sprint(before > 0, d.PendingFaces() == before, port.FaceWants()-wants)
 			check("pageref BA1: projection does not request a fallback for "+test.name, got, "true true 0")
 		}
@@ -18182,7 +18190,7 @@ func main() {
     // CSS luminance coefficients (2126/7152/722), never PDF RGB luminosity.
     {
         maskPDF := func(defs,body string) []byte {
-            return nomeapi.New(nomeapi.NewConfig()).Render(`<style>@page{size:200px 100px;margin:0}body{margin:0}svg{display:block}</style><svg width="200" height="100"><defs>`+defs+`</defs>`+body+`</svg>`,nomeapi.Medium{Inline:12800,FirstRoom:6400,NextRoom:6400})
+            return mustNome(mustNome(nomeapi.New(nomeapi.NewConfig())).Render(`<style>@page{size:200px 100px;margin:0}body{margin:0}svg{display:block}</style><svg width="200" height="100"><defs>`+defs+`</defs>`+body+`</svg>`,nomeapi.Medium{Inline:12800,FirstRoom:6400,NextRoom:6400}))
         }
         shape:=`<rect x="10" y="20" width="80" height="40" fill="blue" mask="url(#m)"/>`
         for _,tc:=range []struct{name,attrs,paint,kind string}{
@@ -18207,7 +18215,7 @@ func main() {
         check("svg-mask: degenerate object bounds ignore the mask effect",fmt.Sprint(bytes.Contains(degenerate,[]byte("/S /Luminosity"))),"false")
         override:=maskPDF(`<mask id="m" mask-type="alpha"><rect width="200" height="100" fill="red"/></mask>`,strings.Replace(shape,`mask=`,`style="mask-mode:luminance" mask=`,1))
         check("svg-mask: mask-mode overrides source type",fmt.Sprint(bytes.Contains(override,[]byte("/S /Luminosity"))),"true")
-        rootMask:=nomeapi.New(nomeapi.NewConfig()).Render(`<style>@page{size:200px 100px;margin:0}body{margin:0}svg{display:block}</style><svg width="200" height="100" mask="url(#m)"><defs><mask id="m"><rect width="200" height="100" fill="white"/></mask></defs><rect width="200" height="100" fill="blue"/></svg>`,nomeapi.Medium{Inline:12800,FirstRoom:6400,NextRoom:6400})
+        rootMask:=mustNome(mustNome(nomeapi.New(nomeapi.NewConfig())).Render(`<style>@page{size:200px 100px;margin:0}body{margin:0}svg{display:block}</style><svg width="200" height="100" mask="url(#m)"><defs><mask id="m"><rect width="200" height="100" fill="white"/></mask></defs><rect width="200" height="100" fill="blue"/></svg>`,nomeapi.Medium{Inline:12800,FirstRoom:6400,NextRoom:6400}))
         check("svg-mask: root masks its complete vector occurrence",fmt.Sprint(bytes.Contains(readable(rootMask),[]byte("1 1 1 rg"))&&bytes.Contains(rootMask,[]byte("/S /Luminosity"))),"true")
         group:=maskPDF(`<mask id="m" maskContentUnits="objectBoundingBox"><rect width="1" height="1" fill="white"/></mask>`,`<g mask="url(#m)"><rect x="10" y="20" width="80" height="40" fill="blue"/></g>`)
         check("svg-mask: container object bounds retain mask paint",fmt.Sprint(bytes.Contains(readable(group),[]byte("1 1 1 rg"))),"true")
@@ -18216,7 +18224,7 @@ func main() {
             cfg.Resolver("https",func(u string)resources.Outcome{
                 data,err:=os.ReadFile(filepath.Join(os.Args[1],"..","acceptance","assets",strings.TrimPrefix(u,cfg.BaseURL)));if err!=nil{return resources.Outcome{Kind:resources.Absent}};return resources.Outcome{Kind:resources.Found,Bytes:data}
             })
-            raster:=nomeapi.New(cfg).Render(`<style>@page{size:200px 100px;margin:0}body{margin:0}svg{display:block}</style><svg width="200" height="100"><defs><mask id="m"><image href="`+name+`" width="200" height="100"/></mask></defs><rect width="200" height="100" fill="blue" mask="url(#m)"/></svg>`,nomeapi.Medium{Inline:12800,FirstRoom:6400,NextRoom:6400})
+            raster:=mustNome(mustNome(nomeapi.New(cfg)).Render(`<style>@page{size:200px 100px;margin:0}body{margin:0}svg{display:block}</style><svg width="200" height="100"><defs><mask id="m"><image href="`+name+`" width="200" height="100"/></mask></defs><rect width="200" height="100" fill="blue" mask="url(#m)"/></svg>`,nomeapi.Medium{Inline:12800,FirstRoom:6400,NextRoom:6400}))
             gray:=true;found:=false
             for _,im:=range imagesOf(raster){if strings.Contains(im.dict,"/DeviceRGB"){found=true;for px:=0;px+2<len(im.plain);px+=3{if im.plain[px]!=im.plain[px+1]||im.plain[px]!=im.plain[px+2]{gray=false}}}}
             check("svg-mask: luminance raster gray planes "+name,fmt.Sprint(found&&gray),"true")
@@ -18232,7 +18240,7 @@ func main() {
 	{
 		b21 := func(body string) string {
 			page := `<style>@page{size:300px 300px;margin:0}body{margin:0}svg{display:block}.x{fill:url(#cg)}</style>` + body
-			return string(readable(nomeapi.New(nomeapi.NewConfig()).Render(page, nomeapi.Medium{Inline: 300 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64})))
+			return string(readable(mustNome(mustNome(nomeapi.New(nomeapi.NewConfig())).Render(page, nomeapi.Medium{Inline: 300 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64}))))
 		}
 		defs := `<svg width="0" height="0"><symbol id="ic" viewBox="0 0 10 10"><rect width="10" height="10" fill="#00ff00"/></symbol>` +
 			`<symbol id="chain" viewBox="0 0 10 10"><rect width="10" height="10" fill="url(#far)"/></symbol></svg>`
@@ -18256,7 +18264,7 @@ func main() {
 	{
 		b17 := func(width, height, body string) string {
 			page := `<style>@page{size:300px 300px;margin:0}body{margin:0}svg{display:block}</style><svg width="` + width + `" height="` + height + `"` + body + `</svg>`
-			return string(readable(nomeapi.New(nomeapi.NewConfig()).Render(page, nomeapi.Medium{Inline: 300 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64})))
+			return string(readable(mustNome(mustNome(nomeapi.New(nomeapi.NewConfig())).Render(page, nomeapi.Medium{Inline: 300 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64}))))
 		}
 		ops := func(s string) string {
 			var out []string
@@ -18354,7 +18362,7 @@ func main() {
 	{
 		linkPage := func(cfg *nomeapi.Config, body string) string {
 			page := `<!doctype html><html lang=en><head><title>L</title><style>@page{size:300px 300px;margin:0}body{margin:0}svg,img{display:block}</style></head><body>` + body + `</body></html>`
-			return string(readable(nomeapi.New(cfg).Render(page, nomeapi.Medium{Inline: 300 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64})))
+			return string(readable(mustNome(mustNome(nomeapi.New(cfg)).Render(page, nomeapi.Medium{Inline: 300 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64}))))
 		}
 		annots := func(s string) string {
 			var out []string
@@ -18384,7 +18392,7 @@ func main() {
 			fmt.Sprint(regexp.MustCompile(`/S /Link /P [0-9]+ 0 R +/K \[<</Type /OBJR /Obj [0-9]+ 0 R`).MatchString(tagged),
 				regexp.MustCompile(`/S /Figure /P [0-9]+ 0 R +/Alt <FEFF005000690063> /K \[[0-9]+ 0 R <</Type /MCR`).MatchString(tagged),
 				strings.Contains(tagged, "/StructParent 1  /Contents <FEFF0048006F006D0065>")), "true true true")
-		svgout := string(nomeapi.New(nomeapi.NewConfig().Setting("output-format", "svg")).Render(`<style>@page{size:300px 300px;margin:0}body{margin:0}svg{display:block}</style>`+sprite, nomeapi.Medium{Inline: 300 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64}))
+		svgout := string(mustNome(mustNome(nomeapi.New(nomeapi.NewConfig().Setting("output-format", "svg"))).Render(`<style>@page{size:300px 300px;margin:0}body{margin:0}svg{display:block}</style>`+sprite, nomeapi.Medium{Inline: 300 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64})))
 		check("svg b17: SVG output wraps an SVG link's box in an <a>",
 			fmt.Sprint(strings.Contains(svgout, `<a xlink:href="https://e.test/plain"><rect x="41.96875" y="3.96875" width="10.0625" height="10.0625"`)), "true")
 	}
@@ -18397,7 +18405,7 @@ func main() {
 	{
 		foPage := func(cfg *nomeapi.Config, body string) []byte {
 			page := `<!doctype html><html lang=en><head><title>F</title><style>@page{size:300px 300px;margin:0}body{margin:0}svg,img{display:block}</style></head><body>` + body + `</body></html>`
-			return nomeapi.New(cfg).Render(page, nomeapi.Medium{Inline: 300 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64})
+			return mustNome(mustNome(nomeapi.New(cfg)).Render(page, nomeapi.Medium{Inline: 300 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64}))
 		}
 		foCms := func(s string) string {
 			var out []string
@@ -18473,7 +18481,7 @@ func main() {
 	// off the Tm and cm operators (px x 0.75 = pt, y measured up from 225pt).
 	{
 		page := func(body string) string {
-			return string(inflated(nomeapi.New(nomeapi.NewConfig()).Render(`<style>@page{size:300px 300px;margin:0}body{margin:0}svg{display:block}</style><svg width="300" height="300">`+body+`</svg>`, nomeapi.Medium{Inline: 300 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64})))
+			return string(inflated(mustNome(mustNome(nomeapi.New(nomeapi.NewConfig())).Render(`<style>@page{size:300px 300px;margin:0}body{margin:0}svg{display:block}</style><svg width="300" height="300">`+body+`</svg>`, nomeapi.Medium{Inline: 300 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64}))))
 		}
 		tms := func(s string) string {
 			var out []string
@@ -18513,7 +18521,7 @@ func main() {
 	{
 		pixel := func(defs, body string, x, y int) string {
 			page := `<style>@page{size:300px 300px;margin:0}body{margin:0}svg{display:block}</style><svg width="200" height="200"><defs>` + defs + `</defs>` + body + `</svg>`
-			out := nomeapi.New(nomeapi.NewConfig().Setting("output-format", "png")).Render(page, nomeapi.Medium{Inline: 300 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64})
+			out := mustNome(mustNome(nomeapi.New(nomeapi.NewConfig().Setting("output-format", "png"))).Render(page, nomeapi.Medium{Inline: 300 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64}))
 			img, err := png.Decode(bytes.NewReader(out))
 			if err != nil {
 				return "no png"
@@ -18544,7 +18552,7 @@ func main() {
 	{
 		pixel := func(defs, body string, x, y int) string {
 			page := `<style>@page{size:300px 300px;margin:0}body{margin:0}svg{display:block}</style><svg width="200" height="200"><defs>` + defs + `</defs>` + body + `</svg>`
-			out := nomeapi.New(nomeapi.NewConfig().Setting("output-format", "png")).Render(page, nomeapi.Medium{Inline: 300 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64})
+			out := mustNome(mustNome(nomeapi.New(nomeapi.NewConfig().Setting("output-format", "png"))).Render(page, nomeapi.Medium{Inline: 300 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64}))
 			img, err := png.Decode(bytes.NewReader(out))
 			if err != nil {
 				return "no png"
@@ -18553,7 +18561,7 @@ func main() {
 			return fmt.Sprint(r>>8, " ", g>>8, " ", b>>8, " a", a>>8)
 		}
 		htmlPixel := func(html string, x, y int) string {
-			out := nomeapi.New(nomeapi.NewConfig().Setting("output-format", "png")).Render(`<style>@page{size:300px 300px;margin:0}body{margin:0}</style>`+html, nomeapi.Medium{Inline: 300 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64})
+			out := mustNome(mustNome(nomeapi.New(nomeapi.NewConfig().Setting("output-format", "png"))).Render(`<style>@page{size:300px 300px;margin:0}body{margin:0}</style>`+html, nomeapi.Medium{Inline: 300 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64}))
 			img, err := png.Decode(bytes.NewReader(out))
 			if err != nil {
 				return "no png"
@@ -18595,7 +18603,7 @@ func main() {
 			htmlPixel(`<svg width="0" height="0" style="position:absolute"><filter id="f" color-interpolation-filters="sRGB"><feColorMatrix values="0 0 1 0 0  0 1 0 0 0  1 0 0 0 0  0 0 0 1 0"/></filter></svg><div style="width:200px;height:200px;background:#ff0000"><div style="width:100px;height:100px;backdrop-filter:url(#f)"></div></div>`, 50, 50),
 			"0 0 255 a255")
 		forms := func(svg string) int {
-			pdf := nomeapi.New(nomeapi.NewConfig()).Render(`<style>@page{size:300px 300px;margin:0}body{margin:0}svg{display:block}</style>`+svg, nomeapi.Medium{Inline: 300 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64})
+			pdf := mustNome(mustNome(nomeapi.New(nomeapi.NewConfig())).Render(`<style>@page{size:300px 300px;margin:0}body{margin:0}svg{display:block}</style>`+svg, nomeapi.Medium{Inline: 300 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64}))
 			return strings.Count(string(readable(pdf)), "/Subtype /Form")
 		}
 		check("svg b19: a filtered SVG writes its lowered Form and the filtered group's, not the unfiltered pair beside them (4 before D1401)",
@@ -18616,7 +18624,7 @@ func main() {
 	{
 		pixel := func(defs, body string, x, y int) string {
 			page := `<style>@page{size:300px 300px;margin:0}body{margin:0}svg{display:block}</style><svg width="200" height="200"><defs>` + defs + `</defs>` + body + `</svg>`
-			out := nomeapi.New(nomeapi.NewConfig().Setting("output-format", "png")).Render(page, nomeapi.Medium{Inline: 300 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64})
+			out := mustNome(mustNome(nomeapi.New(nomeapi.NewConfig().Setting("output-format", "png"))).Render(page, nomeapi.Medium{Inline: 300 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64}))
 			img, err := png.Decode(bytes.NewReader(out))
 			if err != nil {
 				return "no png"
@@ -18625,7 +18633,7 @@ func main() {
 			return fmt.Sprint(r>>8, " ", g>>8, " ", b>>8, " a", a>>8)
 		}
 		htmlPixels := func(html string, xy ...int) string {
-			out := nomeapi.New(nomeapi.NewConfig().Setting("output-format", "png")).Render(`<style>@page{size:300px 300px;margin:0}body{margin:0}</style>`+html, nomeapi.Medium{Inline: 300 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64})
+			out := mustNome(mustNome(nomeapi.New(nomeapi.NewConfig().Setting("output-format", "png"))).Render(`<style>@page{size:300px 300px;margin:0}body{margin:0}</style>`+html, nomeapi.Medium{Inline: 300 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64}))
 			img, err := png.Decode(bytes.NewReader(out))
 			if err != nil {
 				return "no png"
@@ -18725,7 +18733,7 @@ func main() {
 	// and stop-color. Pixels from PNG output at 96 dpi, premultiplied.
 	{
 		png1432 := func(cfg *nomeapi.Config, html string) image.Image {
-			out := nomeapi.New(cfg.Setting("output-format", "png")).Render(`<style>@page{size:300px 300px;margin:0}body{margin:0}svg{display:block}</style>`+html, nomeapi.Medium{Inline: 300 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64})
+			out := mustNome(mustNome(nomeapi.New(cfg.Setting("output-format", "png"))).Render(`<style>@page{size:300px 300px;margin:0}body{margin:0}svg{display:block}</style>`+html, nomeapi.Medium{Inline: 300 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64}))
 			img, err := png.Decode(bytes.NewReader(out))
 			if err != nil {
 				return nil
@@ -18823,7 +18831,7 @@ func main() {
 		medium1432 := nomeapi.Medium{Inline: 300 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64}
 		// rgb-para 0.5 0.25 0.75 is lcms's 136.3658 68.2218 210.0661 (D1405).
 		fills := func(body string) string {
-			svg := string(nomeapi.New(nomeapi.NewConfig().Setting("output-format", "svg")).Render(profiled+`<svg width="200" height="200">`+body+`</svg>`, medium1432))
+			svg := string(mustNome(mustNome(nomeapi.New(nomeapi.NewConfig().Setting("output-format", "svg"))).Render(profiled+`<svg width="200" height="200">`+body+`</svg>`, medium1432)))
 			return strings.Join(regexp.MustCompile(`#[0-9a-f]{6}`).FindAllString(svg, -1), " ")
 		}
 		check("svg b19: color(--name) in an SVG fill attribute is the profile's colour (its sRGB in SVG output)",
@@ -18840,11 +18848,11 @@ func main() {
 		// <style> is its own cascade's, which a mutant keeping the attribute
 		// over the computed value did not reach).
 		check("svg b19: a document rule's stop-color still overrides the attribute's profile colour",
-			strings.Join(regexp.MustCompile(`#[0-9a-f]{6}`).FindAllString(string(nomeapi.New(nomeapi.NewConfig().Setting("output-format", "svg")).Render(profiled+`<style>stop.k{stop-color:#00ff00}</style><svg width="200" height="200"><linearGradient id="g"><stop class="k" offset="0" stop-color="color(--p3 0.5 0.25 0.75)"/><stop offset="1" stop-color="#000000"/></linearGradient><rect width="50" height="50" fill="url(#g)"/></svg>`, medium1432)), -1), " "),
+			strings.Join(regexp.MustCompile(`#[0-9a-f]{6}`).FindAllString(string(mustNome(mustNome(nomeapi.New(nomeapi.NewConfig().Setting("output-format", "svg"))).Render(profiled+`<style>stop.k{stop-color:#00ff00}</style><svg width="200" height="200"><linearGradient id="g"><stop class="k" offset="0" stop-color="color(--p3 0.5 0.25 0.75)"/><stop offset="1" stop-color="#000000"/></linearGradient><rect width="50" height="50" fill="url(#g)"/></svg>`, medium1432))), -1), " "),
 			"#00ff00 #00ff00 #000000 #000000")
 		check("svg b19: an unknown profile is invalid at computed-value time: unset, so the fill inherits black",
 			fills(`<rect width="50" height="50" fill="color(--nope 0.5 0.25 0.75)"/>`), "#000000")
-		pdf1432 := readable(nomeapi.New(nomeapi.NewConfig()).Render(profiled+`<svg width="200" height="200"><rect width="50" height="50" fill="color(--p3 0.5 0.25 0.75)"/></svg>`, medium1432))
+		pdf1432 := readable(mustNome(mustNome(nomeapi.New(nomeapi.NewConfig())).Render(profiled+`<svg width="200" height="200"><rect width="50" height="50" fill="color(--p3 0.5 0.25 0.75)"/></svg>`, medium1432)))
 		check("svg b19: the PDF paints the SVG fill in the profile's own space, fetched for the attribute alone",
 			fmt.Sprint(bytes.Contains(pdf1432, []byte("/ICC0 cs 0.5 0.25 0.75 scn")), " ", bytes.Count(pdf1432, []byte("/ICCBased"))), "true 1")
 	}
@@ -18856,7 +18864,7 @@ func main() {
 	{
 		b19raw := func(defs, body string) []byte {
 			page := `<style>@page{size:300px 300px;margin:0}body{margin:0}svg{display:block}</style><svg width="200" height="200"><defs>` + defs + `</defs>` + body + `</svg>`
-			return nomeapi.New(nomeapi.NewConfig()).Render(page, nomeapi.Medium{Inline: 300 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64})
+			return mustNome(mustNome(nomeapi.New(nomeapi.NewConfig())).Render(page, nomeapi.Medium{Inline: 300 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64}))
 		}
 		ops := func(s string) string {
 			var out []string
@@ -18891,7 +18899,7 @@ func main() {
 		// unfiltered picture's form beside its variant, so its streams cannot say).
 		pixel := func(defs, body string, x, y int) string {
 			page := `<style>@page{size:300px 300px;margin:0}body{margin:0}svg{display:block}</style><svg width="200" height="200"><defs>` + defs + `</defs>` + body + `</svg>`
-			out := nomeapi.New(nomeapi.NewConfig().Setting("output-format", "png")).Render(page, nomeapi.Medium{Inline: 300 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64})
+			out := mustNome(mustNome(nomeapi.New(nomeapi.NewConfig().Setting("output-format", "png"))).Render(page, nomeapi.Medium{Inline: 300 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64}))
 			img, err := png.Decode(bytes.NewReader(out))
 			if err != nil {
 				return "no png"
@@ -18947,7 +18955,7 @@ func main() {
 		t1, t2 := b19raw(turb, rect), b19raw(turb, rect)
 		check("svg b19: feTurbulence is deterministic and not empty (§9.21)",
 			fmt.Sprint(bytes.Equal(t1, t2), island(t1, 10, 10) != "none" && island(t1, 10, 10) != "0 0 0 a0"), "true true")
-		html := nomeapi.New(nomeapi.NewConfig()).Render(`<style>@page{size:300px 300px;margin:0}body{margin:0}div{width:100px;height:100px;background:#ff0000;filter:url(#f)}</style><svg width="0" height="0" style="position:absolute"><filter id="f"><feFlood flood-color="#00ff00"/></filter></svg><div></div>`, nomeapi.Medium{Inline: 300 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64})
+		html := mustNome(mustNome(nomeapi.New(nomeapi.NewConfig())).Render(`<style>@page{size:300px 300px;margin:0}body{margin:0}div{width:100px;height:100px;background:#ff0000;filter:url(#f)}</style><svg width="0" height="0" style="position:absolute"><filter id="f"><feFlood flood-color="#00ff00"/></filter></svg><div></div>`, nomeapi.Medium{Inline: 300 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64}))
 		check("svg b19: an HTML element's filter: url(#f) runs the graph on its border box",
 			ops(string(readable(html))), "0 1 0 rg|f")
 	}
@@ -18972,20 +18980,20 @@ func main() {
 			if found { return resources.Outcome{Kind:resources.Found,Bytes:[]byte(v)} }
 			return resources.Outcome{Kind:resources.Absent}
 		})
-		svgEngine := nomeapi.New(cfg)
+		svgEngine := mustNome(nomeapi.New(cfg))
 		for _, tc := range []struct{url,want string}{
 			{"logo.svg","80 40 true"}, {"ratio.svg","-1 -1 true"},
 			{"width.svg","80 -1 true"}, {"height.svg","-1 40 true"},
 			{"bare.svg","-1 -1 true"}, {"bad.svg","0 0 false"},
 		} {
-			doc := svgEngine.Expand(`<img id=t src="`+tc.url+`">`); doc.Resolve(svgEngine)
+			doc := mustNome(svgEngine.Expand(`<img id=t src="`+tc.url+`">`)); mustNome(doc.Resolve(svgEngine))
 			w,h,ok := doc.ImageOf(byID(doc,"t"))
 			check("svg: independent intrinsic metadata "+tc.url,fmt.Sprintf("%d %d %v",w,h,ok),tc.want)
 		}
 		markup := `<style>@page{size:300px 200px;margin:0}body{margin:0;color:red}img{display:block;width:80px;height:40px}</style><img src=logo.svg><img src=logo.svg>`
 		calls=0
-		doc := svgEngine.Expand(markup); doc.Resolve(svgEngine)
-		pdf := svgEngine.Emit(svgEngine.Project(doc,nomeapi.Medium{Inline:300*64,FirstRoom:200*64,NextRoom:200*64}),doc)
+		doc := mustNome(svgEngine.Expand(markup)); mustNome(doc.Resolve(svgEngine))
+		pdf := mustNome(svgEngine.Emit(mustNome(svgEngine.Project(doc,nomeapi.Medium{Inline:300*64,FirstRoom:200*64,NextRoom:200*64})),doc))
 		plain := readable(pdf)
 		check("svg: repeated logo is one fetch",fmt.Sprint(calls),"1")
 		check("svg: native PDF contains curves",fmt.Sprint(bytes.Contains(plain,[]byte(" c\n"))),"true")
@@ -18999,7 +19007,7 @@ func main() {
             check("svg: bundle round trip retains encoded parsed assets",fmt.Sprint(back.Marshal()==doc.Marshal()),"true")
         }
 
-        positioned := svgEngine.Render(`<style>`+fontCSS+`body{font:16px A}@page{size:300px 200px;margin:0}body{margin:0}.graphic{position:absolute;left:20px;top:30px;width:80px;height:40px}</style><div class=graphic><img width=80 height=40 src=logo.svg></div>`,nomeapi.Medium{Inline:300*64,FirstRoom:200*64,NextRoom:200*64})
+        positioned := mustNome(svgEngine.Render(`<style>`+fontCSS+`body{font:16px A}@page{size:300px 200px;margin:0}body{margin:0}.graphic{position:absolute;left:20px;top:30px;width:80px;height:40px}</style><div class=graphic><img width=80 height=40 src=logo.svg></div>`,nomeapi.Medium{Inline:300*64,FirstRoom:200*64,NextRoom:200*64}))
         check("svg: an inline logo inside a positioned container has a placement",fmt.Sprint(bytes.Count(positioned,[]byte("/Subtype /Form"))),"1")
 
 		for _,tc := range []struct{url,css,want string}{
@@ -19009,8 +19017,8 @@ func main() {
 			{"height.svg","width:auto;height:auto","19200 2560"},
 			{"bare.svg","width:auto;height:auto","19200 9600"},
 		} {
-			doc := svgEngine.Expand(`<style>body{margin:0}img{display:block;`+tc.css+`}</style><img src="`+tc.url+`">`);doc.Resolve(svgEngine)
-			pr:=svgEngine.Project(doc,nomeapi.Medium{Inline:400*64,FirstRoom:300*64,NextRoom:300*64});tape:=port.NewCells();pr.DisplayList(svgEngine,doc,0,tape)
+			doc := mustNome(svgEngine.Expand(`<style>body{margin:0}img{display:block;`+tc.css+`}</style><img src="`+tc.url+`">`));mustNome(doc.Resolve(svgEngine))
+			pr:=mustNome(svgEngine.Project(doc,nomeapi.Medium{Inline:400*64,FirstRoom:300*64,NextRoom:300*64}));tape:=port.NewCells();pr.DisplayList(svgEngine,doc,0,tape)
 			got:="none"
 			for at:=int32(0);at<port.CellsLen(tape);at=displaylist.DlNext(tape,at){if displaylist.DlOp(tape,at)==displaylist.DlImage(){got=fmt.Sprint(displaylist.DlImageW(tape,at)," ",displaylist.DlImageH(tape,at));break}}
 			check("svg: replaced sizing "+tc.url,got,tc.want)
@@ -19033,61 +19041,61 @@ func main() {
 			if b,ok:=assets[key];ok{return resources.Outcome{Kind:resources.Found,Bytes:[]byte(b)}}
 			return resources.Outcome{Kind:resources.Absent}
 		})
-		eng:=nomeapi.New(cfg);medium:=nomeapi.Medium{Inline:400*64,FirstRoom:200*64,NextRoom:200*64}
+		eng:=mustNome(nomeapi.New(cfg));medium:=nomeapi.Medium{Inline:400*64,FirstRoom:200*64,NextRoom:200*64}
 		frame:=`<style>body{margin:0}svg,img{display:block}@page{size:400px 200px;margin:0}</style>`
 		markup:=frame+`<svg id="s" xmlns:xlink="http://www.w3.org/1999/xlink" width="300" height="120" viewBox="0 0 300 120" color="blue"><use href="assets/sprite.svg#p" width="90" height="100"/><use xlink:href="assets/sprite.svg#p" x="100" width="90" height="100"/><use href="assets/sprite.svg#p" x="200" width="90" height="100"/></svg>`
-		doc:=eng.Expand(markup);doc.Resolve(eng)
+		doc:=mustNome(eng.Expand(markup));mustNome(doc.Resolve(eng))
 		w,h,ok:=doc.ImageOf(byID(doc,"s"));check("svg3: inline root has intrinsic metadata",fmt.Sprintf("%d %d %v",w,h,ok),"300 120 true")
 		check("svg3: one canonical external fetch without fragments",fmt.Sprint(calls),"map[assets/sprite.svg:1]")
 		beforeProjection:=fmt.Sprint(calls)
-        pdf:=eng.Emit(eng.Project(doc,medium),doc);plain:=readable(pdf)
+        pdf:=mustNome(eng.Emit(mustNome(eng.Project(doc,medium)),doc));plain:=readable(pdf)
         check("svg3: projection and emission perform no resource fetch",fmt.Sprint(fmt.Sprint(calls)==beforeProjection),"true")
 		check("svg3: one outer Form and one equivalent symbol Form",fmt.Sprint(bytes.Count(pdf,[]byte("/Subtype /Form"))),"2")
 		check("svg3: outer occurrence plus three symbol invocations",fmt.Sprint(bytes.Count(plain,[]byte(" Do\n"))),"4")
 		check("svg3: instances remain vector",fmt.Sprint(len(imagesOf(pdf))),"0")
-		warm:=eng.Render(markup,medium);check("svg3: a warm engine produces identical document-local resources",fmt.Sprint(bytes.Equal(pdf,warm)),"true")
+		warm:=mustNome(eng.Render(markup,medium));check("svg3: a warm engine produces identical document-local resources",fmt.Sprint(bytes.Equal(pdf,warm)),"true")
 		// Existing PDF RGB channels are Q8: channel 255 is 255/256.
-		red:=eng.Render(strings.Replace(markup,`color="blue"`,`color="red"`,1),medium)
+		red:=mustNome(eng.Render(strings.Replace(markup,`color="blue"`,`color="red"`,1),medium))
 		check("svg3: inherited context paint changes the symbol variant",fmt.Sprint(bytes.Contains(readable(red),[]byte("1 0 0 rg"))),"true")
-		check("svg3: reordered documents cannot poison parsed sources",fmt.Sprint(bytes.Equal(pdf,eng.Render(markup,medium))),"true")
+		check("svg3: reordered documents cannot poison parsed sources",fmt.Sprint(bytes.Equal(pdf,mustNome(eng.Render(markup,medium)))),"true")
 
         saved:=assets["assets/sprite.svg"]
         assets["assets/sprite.svg"]=strings.Replace(saved,"currentColor","yellow",1)
-        revised:=eng.Render(markup,medium)
+        revised:=mustNome(eng.Render(markup,medium))
         check("svg3: changed bytes invalidate a cached resource version",fmt.Sprint(bytes.Contains(readable(revised),[]byte("1 1 0 rg"))),"true")
         assets["assets/sprite.svg"]=saved
-        check("svg3: an earlier version remains an immutable cache entry",fmt.Sprint(bytes.Equal(pdf,eng.Render(markup,medium))),"true")
+        check("svg3: an earlier version remains an immutable cache entry",fmt.Sprint(bytes.Equal(pdf,mustNome(eng.Render(markup,medium)))),"true")
         pendingSVG=true
-        suspended:=eng.Expand(markup);suspended.Resolve(eng)
+        suspended:=mustNome(eng.Expand(markup));mustNome(suspended.Resolve(eng))
         check("svg3: deferred external use remains retryable",fmt.Sprint(suspended.Deferred()),"1")
-        pendingSVG=false;suspended.Resolve(eng)
+        pendingSVG=false;mustNome(suspended.Resolve(eng))
         check("svg3: completed closure clears deferral",fmt.Sprint(suspended.Deferred()),"0")
-        retried:=eng.Emit(eng.Project(suspended,medium),suspended)
+        retried:=mustNome(eng.Emit(mustNome(eng.Project(suspended,medium)),suspended))
         check("svg3: retry closes the same immutable graph",fmt.Sprint(bytes.Equal(pdf,retried)),"true")
 
-		local:=eng.Render(frame+`<svg width="200" height="100"><defs fill="green"><symbol id="p" viewBox="0 0 10 10"><rect width="10" height="10"/></symbol></defs><use href="#p" width="100" height="100" fill="red"/><use href="#p" x="100" width="100" height="100" fill="blue"/></svg>`,medium)
+		local:=mustNome(eng.Render(frame+`<svg width="200" height="100"><defs fill="green"><symbol id="p" viewBox="0 0 10 10"><rect width="10" height="10"/></symbol></defs><use href="#p" width="100" height="100" fill="red"/><use href="#p" x="100" width="100" height="100" fill="blue"/></svg>`,medium))
 		check("svg3: different inherited paints need separate symbol Forms",fmt.Sprint(bytes.Count(local,[]byte("/Subtype /Form"))),"3")
 		lp:=readable(local)
 		check("svg3: instances inherit use paint rather than defs ancestors",fmt.Sprint(bytes.Contains(lp,[]byte("1 0 0 rg"))&&bytes.Contains(lp,[]byte("0 0 1 rg"))),"true")
-		cycle:=eng.Render(frame+`<svg width="100" height="100"><defs><g id="a"><use href="#b"/><rect width="10" height="10"/></g><g id="b"><use href="#a"/></g></defs><use href="#a"/></svg>`,medium)
+		cycle:=mustNome(eng.Render(frame+`<svg width="100" height="100"><defs><g id="a"><use href="#b"/><rect width="10" height="10"/></g><g id="b"><use href="#a"/></g></defs><use href="#a"/></svg>`,medium))
 		check("svg3: cyclic branches terminate and preserve valid siblings",fmt.Sprint(bytes.Count(readable(cycle),[]byte("\nf\n"))),"1")
-		ancestor:=eng.Render(frame+`<svg width="100" height="100"><g id="a"><rect width="10" height="10"/><use href="#a"/></g></svg>`,medium)
+		ancestor:=mustNome(eng.Render(frame+`<svg width="100" height="100"><g id="a"><rect width="10" height="10"/><use href="#a"/></g></svg>`,medium))
 		check("svg3: an ancestor reference paints no duplicate prefix",fmt.Sprint(bytes.Count(readable(ancestor),[]byte("\nf\n"))),"1")
 		calls=map[string]int{}
-		private:=eng.Render(frame+`<img src="assets/private.svg">`,medium)
+		private:=mustNome(eng.Render(frame+`<img src="assets/private.svg">`,medium))
 		check("svg3: SVG-as-image cannot fetch external use sources",fmt.Sprint(calls),"map[assets/private.svg:1]")
 		check("svg3: local image references remain usable in secure static mode",fmt.Sprint(bytes.Count(readable(private),[]byte("\nf\n"))),"1")
 
         calls=map[string]int{}
-        mixed:=eng.Render(frame+`<img src="assets/private.svg"><svg width="100" height="100" color="blue"><use href="assets/private.svg"/></svg>`,medium)
+        mixed:=mustNome(eng.Render(frame+`<img src="assets/private.svg"><svg width="100" height="100" color="blue"><use href="assets/private.svg"/></svg>`,medium))
         check("svg3: one URL can serve image and external use processing modes",fmt.Sprint(calls),"map[assets/private.svg:1 assets/sprite.svg:1]")
         check("svg3: instance loading cannot broaden image processing mode",fmt.Sprint(bytes.Count(readable(mixed),[]byte("\nf\n"))),"3")
         assets["assets/clone.svg"]=assets["assets/private.svg"]
-        aliases:=eng.Render(frame+`<img src="assets/private.svg"><img src="assets/clone.svg">`,medium)
+        aliases:=mustNome(eng.Render(frame+`<img src="assets/private.svg"><img src="assets/clone.svg">`,medium))
         check("svg3: equivalent closed image variants share a Form across aliases",fmt.Sprint(bytes.Count(aliases,[]byte("/Subtype /Form"))),"1")
 
 		calls=map[string]int{}
-		deep:=eng.Render(frame+`<svg width="100" height="100"><use href="assets/nested/deep.svg#relay"/></svg>`,medium)
+		deep:=mustNome(eng.Render(frame+`<svg width="100" height="100"><use href="assets/nested/deep.svg#relay"/></svg>`,medium))
 		check("svg3: external closure uses the originating asset base",fmt.Sprint(calls),"map[assets/nested/deep.svg:1 assets/sprite.svg:1]")
 		check("svg3: external references are closed before painting",fmt.Sprint(bytes.Count(deep,[]byte("/Subtype /Form"))),"2")
 	}
@@ -19099,7 +19107,7 @@ func main() {
         cfg.Resolver("https",func(u string) resources.Outcome {
             if strings.HasSuffix(u,"theme.css") {return resources.Outcome{Kind:resources.Found,Bytes:[]byte(`@namespace s "http://www.w3.org/2000/svg"; body .sheet s|rect{fill:#00ff00}`)}};return resources.Outcome{Kind:resources.Absent}
         })
-        eng:=nomeapi.New(cfg);medium:=nomeapi.Medium{Inline:300*64,FirstRoom:200*64,NextRoom:200*64}
+        eng:=mustNome(nomeapi.New(cfg));medium:=nomeapi.Medium{Inline:300*64,FirstRoom:200*64,NextRoom:200*64}
         frame:=`<style>body{margin:0}svg{display:block}@page{size:300px 200px;margin:0}</style>`
         for _,tc:=range []struct{name,css,markup,colour string}{
             {"HTML ancestry","body .icon rect{fill:#ff0000}",`<svg class=icon width=80 height=40><rect width=80 height=40 fill=blue /></svg>`,"1 0 0 rg"},
@@ -19117,23 +19125,23 @@ func main() {
             {"attribute namespace",`@namespace x "http://www.w3.org/1999/xlink"; [href]{fill:red}[x|href]{fill:#00ff00}`,`<svg width=80 height=40><rect xlink:href="#r" width=80 height=40 /></svg>`,"0 1 0 rg"},
             {"any attribute namespace",`[*|href]{fill:#00ff00}`,`<svg width=80 height=40><rect xlink:href="#r" width=80 height=40 /></svg>`,"0 1 0 rg"},
         } {
-            pdf:=eng.Render(frame+`<style>`+tc.css+`</style>`+tc.markup,medium)
+            pdf:=mustNome(eng.Render(frame+`<style>`+tc.css+`</style>`+tc.markup,medium))
             check("svg4: "+tc.name,fmt.Sprint(bytes.Contains(readable(pdf),[]byte(tc.colour))),"true")
         }
-        overflow:=eng.Render(frame+`<svg width=80 height=40 style="overflow:visible"><rect x=-10 y=-10 width=100 height=60 fill=blue /></svg>`,medium)
+        overflow:=mustNome(eng.Render(frame+`<svg width=80 height=40 style="overflow:visible"><rect x=-10 y=-10 width=100 height=60 fill=blue /></svg>`,medium))
         // Conservative path bounds add one path unit, then outward-round to LU.
         bounds:=regexp.MustCompile(`/BBox\s*\[([^]]+)\]`).FindAllSubmatch(readable(overflow),-1)
         expandedBounds:=false
         for _,b:=range bounds {if strings.Join(strings.Fields(string(b[1]))," ")=="-7.51171875 -7.51171875 67.51171875 37.51171875" {expandedBounds=true}}
         check("svg4: inline overflow keeps its conservative Form bounds",fmt.Sprint(expandedBounds),"true")
-        linked:=eng.Render(frame+`<link rel=stylesheet href=theme.css><svg class=sheet width=80 height=40><rect width=80 height=40 /></svg>`,medium)
+        linked:=mustNome(eng.Render(frame+`<link rel=stylesheet href=theme.css><svg class=sheet width=80 height=40><rect width=80 height=40 /></svg>`,medium))
         check("svg4: linked author sheet",fmt.Sprint(bytes.Contains(readable(linked),[]byte("0 1 0 rg"))),"true")
-        d:=eng.Expand(frame+`<style>svg{width:120px;height:auto}rect{width:100%;height:100%;fill:blue}</style><svg id=t width=80 height=40 viewBox="0 0 2 1"><rect id="shape4" /></svg>`);d.Resolve(eng)
-        pr:=eng.Project(d,medium);tp:=port.NewCells();pr.DisplayList(eng,d,0,tp)
+        d:=mustNome(eng.Expand(frame+`<style>svg{width:120px;height:auto}rect{width:100%;height:100%;fill:blue}</style><svg id=t width=80 height=40 viewBox="0 0 2 1"><rect id="shape4" /></svg>`));mustNome(d.Resolve(eng))
+        pr:=mustNome(eng.Project(d,medium));tp:=port.NewCells();pr.DisplayList(eng,d,0,tp)
         dimensions:="";for i:=int32(0);i<port.CellsLen(tp);i=displaylist.DlNext(tp,i){if displaylist.DlOp(tp,i)==displaylist.DlImage(){dimensions=fmt.Sprintf("%d %d",displaylist.DlImageW(tp,i),displaylist.DlImageH(tp,i))}}
         check("svg4: CSS width with viewBox auto height",dimensions,"7680 3840")
         check("svg4: CSS geometry declaration", d.Value(byID(d,"shape4"),"width")+" "+d.Value(byID(d,"shape4"),"height")+" "+d.Value(byID(d,"shape4"),"fill"),"100% 100% blue")
-        check("svg4: CSS geometry reaches paint",fmt.Sprint(bytes.Contains(readable(eng.Emit(pr,d)),[]byte("0 0 1 rg"))),"true")
+        check("svg4: CSS geometry reaches paint",fmt.Sprint(bytes.Contains(readable(mustNome(eng.Emit(pr,d))),[]byte("0 0 1 rg"))),"true")
     }
 
     // SVG Slice 5: every consumer uses the same resolved vector asset contract.
@@ -19155,64 +19163,64 @@ func main() {
             if b,ok:=assets[key];ok {return resources.Outcome{Kind:resources.Found,Bytes:b}}
             return resources.Outcome{Kind:resources.Absent}
         })
-        eng:=nomeapi.New(cfg);medium:=nomeapi.Medium{Inline:300*64,FirstRoom:200*64,NextRoom:200*64}
+        eng:=mustNome(nomeapi.New(cfg));medium:=nomeapi.Medium{Inline:300*64,FirstRoom:200*64,NextRoom:200*64}
         frame:=`<style>`+fontCSS+`@page{size:300px 200px;margin:0}body{margin:0;font:16px A}</style>`
         countForms:=func(pdf []byte)int{return bytes.Count(pdf,[]byte("/Subtype /Form"))}
-        background:=eng.Render(frame+`<div style="width:160px;height:80px;background:url(logo.svg) repeat"></div>`,medium)
+        background:=mustNome(eng.Render(frame+`<div style="width:160px;height:80px;background:url(logo.svg) repeat"></div>`,medium))
         check("svg5: background-only SVG is a Form",fmt.Sprint(countForms(background)),"1")
         check("svg5: repeated background keeps a PDF tiling pattern",fmt.Sprint(bytes.Contains(background,[]byte("/PatternType 1"))),"true")
         check("svg5: vector background has no Image XObjects",fmt.Sprint(len(imagesOf(background))),"0")
-        twin:=eng.Render(frame+`<div style="width:160px;height:80px;background:url(logo.svg)"></div><div style="width:160px;height:80px;background:url(logo.svg)"></div>`,medium)
+        twin:=mustNome(eng.Render(frame+`<div style="width:160px;height:80px;background:url(logo.svg)"></div><div style="width:160px;height:80px;background:url(logo.svg)"></div>`,medium))
         check("svg5: equivalent background sizes reuse a Form",fmt.Sprint(countForms(twin)),"1")
         for _,tc:=range []struct{source,size string;w,h int32}{
             {"ratio.svg","auto",6400,3200}, // 100x50 default object size constrained by its 2:1 ratio.
             {"ratio.svg","50px auto",3200,1600},
             {"bare.svg","auto",6400,3200},
         }{
-            d:=eng.Expand(frame+`<div style="width:100px;height:50px;background:url(`+tc.source+`) 0 0/`+tc.size+` no-repeat"></div>`);d.Resolve(eng);pr:=eng.Project(d,medium)
+            d:=mustNome(eng.Expand(frame+`<div style="width:100px;height:50px;background:url(`+tc.source+`) 0 0/`+tc.size+` no-repeat"></div>`));mustNome(d.Resolve(eng));pr:=mustNome(eng.Project(d,medium))
             tape:=port.NewCells();pr.DisplayList(eng,d,0,tape);dims:=""
             for i:=int32(0);i<port.CellsLen(tape);i=displaylist.DlNext(tape,i){if displaylist.DlOp(tape,i)==displaylist.DlTile(){dims=fmt.Sprintf("%d %d",displaylist.DlTileTw(tape,i),displaylist.DlTileTh(tape,i))}}
             check("svg5: independent background intrinsics "+tc.source+" "+tc.size,dims,fmt.Sprintf("%d %d",tc.w,tc.h))
-            check("svg5: ratio/bare background paint "+tc.source+" "+tc.size,fmt.Sprint(countForms(eng.Emit(pr,d))),"1")
+            check("svg5: ratio/bare background paint "+tc.source+" "+tc.size,fmt.Sprint(countForms(mustNome(eng.Emit(pr,d)))),"1")
         }
         for _,tc:=range []struct{name,html string}{
             {"list image",`<ul style="list-style-image:url(logo.svg)"><li>parcel</li></ul>`},
             {"generated url",`<style>p::before{content:url(logo.svg)}</style><p>parcel</p>`},
-        }{pdf:=eng.Render(frame+tc.html,medium);check("svg5: "+tc.name+" is vector",fmt.Sprint(countForms(pdf)),"1");check("svg5: "+tc.name+" has no raster",fmt.Sprint(len(imagesOf(pdf))),"0")}
+        }{pdf:=mustNome(eng.Render(frame+tc.html,medium));check("svg5: "+tc.name+" is vector",fmt.Sprint(countForms(pdf)),"1");check("svg5: "+tc.name+" has no raster",fmt.Sprint(len(imagesOf(pdf))),"0")}
         for _,tc:=range []struct{fit string;x,y,w,h int32}{
             {"contain",0,3200,6400,3200},{"cover",-6400,0,12800,6400},{"none",1280,3840,5120,2560},
         }{
-            d:=eng.Expand(frame+`<img src=logo.svg style="display:block;width:100px;height:100px;object-fit:`+tc.fit+`;object-position:right bottom">`);d.Resolve(eng);pr:=eng.Project(d,medium);tape:=port.NewCells();pr.DisplayList(eng,d,0,tape);dims:=""
+            d:=mustNome(eng.Expand(frame+`<img src=logo.svg style="display:block;width:100px;height:100px;object-fit:`+tc.fit+`;object-position:right bottom">`));mustNome(d.Resolve(eng));pr:=mustNome(eng.Project(d,medium));tape:=port.NewCells();pr.DisplayList(eng,d,0,tape);dims:=""
             for i:=int32(0);i<port.CellsLen(tape);i=displaylist.DlNext(tape,i){if displaylist.DlOp(tape,i)==displaylist.DlImage(){dims=fmt.Sprintf("%d %d %d %d",displaylist.DlImageX(tape,i),displaylist.DlImageY(tape,i),displaylist.DlImageW(tape,i),displaylist.DlImageH(tape,i))}}
             check("svg5: object-fit and bottom-right position "+tc.fit,dims,fmt.Sprintf("%d %d %d %d",tc.x,tc.y,tc.w,tc.h))
         }
         inline:=func(children string)string{return frame+`<svg width=160 height=80>`+children+`</svg>`}
         calls=map[string]int{}
-        vector:=eng.Render(inline(`<image href=logo.svg width=80 height=40 /><image href=logo.svg x=80 y=40 width=80 height=40 />`),medium)
+        vector:=mustNome(eng.Render(inline(`<image href=logo.svg width=80 height=40 /><image href=logo.svg x=80 y=40 width=80 height=40 />`),medium))
         check("svg5: repeated nested SVG is outer plus shared child Form",fmt.Sprint(countForms(vector)),"2")
         check("svg5: nested SVG stays vector",fmt.Sprint(len(imagesOf(vector))),"0")
         check("svg5: nested SVG is resolved once",fmt.Sprint(calls["logo.svg"]),"1")
         for _,tc:=range []struct{name,url string}{{"PNG","r.png"},{"JPEG","r.jpg"}}{
-            pdf:=eng.Render(inline(`<image href="`+tc.url+`" width=80 height=40 /><image href="`+tc.url+`" x=80 width=80 height=40 />`),medium)
+            pdf:=mustNome(eng.Render(inline(`<image href="`+tc.url+`" width=80 height=40 /><image href="`+tc.url+`" x=80 width=80 height=40 />`),medium))
             check("svg5: nested "+tc.name+" has one shared image XObject",fmt.Sprint(len(imagesOf(pdf))),"1")
             check("svg5: nested "+tc.name+" retains vector parent",fmt.Sprint(countForms(pdf)),"1")
         }
-        precedence:=eng.Render(inline(`<image href=logo.svg xlink:href=missing.svg width=80 height=40 />`),medium)
+        precedence:=mustNome(eng.Render(inline(`<image href=logo.svg xlink:href=missing.svg width=80 height=40 />`),medium))
         check("svg5: image href precedes xlink href",fmt.Sprint(countForms(precedence)),"2")
-        fallback:=eng.Render(inline(`<image href=missing.svg width=80 height=40 /><image href=logo.svg x=80 width=80 height=40 />`),medium)
+        fallback:=mustNome(eng.Render(inline(`<image href=missing.svg width=80 height=40 /><image href=logo.svg x=80 width=80 height=40 />`),medium))
         check("svg5: missing image does not suppress its sibling",fmt.Sprint(countForms(fallback)),"2")
         calls=map[string]int{}
-        static:=eng.Render(frame+`<img src=nested.svg>`,medium)
+        static:=mustNome(eng.Render(frame+`<img src=nested.svg>`,medium))
         check("svg5: external SVG image refuses external child fetch",fmt.Sprint(calls["logo.svg"]),"0")
         check("svg5: secure-static source keeps its own vector shapes",fmt.Sprint(countForms(static)),"1")
         dataSVG:=`data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2280%22 height=%2240%22%3E%3Crect width=%2280%22 height=%2240%22 fill=%22blue%22/%3E%3C/svg%3E`
         assets["data.svg"]=[]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="80" height="40"><image href="`+dataSVG+`" width="80" height="40" /></svg>`)
-        dataChild:=eng.Render(frame+`<img src=data.svg>`,medium)
+        dataChild:=mustNome(eng.Render(frame+`<img src=data.svg>`,medium))
         check("svg5: secure-static SVG admits embedded data SVG",fmt.Sprint(countForms(dataChild)),"2")
         check("svg5: embedded data SVG stays vector",fmt.Sprint(len(imagesOf(dataChild))),"0")
-        cssData:=eng.Render(frame+`<div style="width:80px;height:40px;background:url(data.svg) no-repeat"></div>`,medium)
+        cssData:=mustNome(eng.Render(frame+`<div style="width:80px;height:40px;background:url(data.svg) no-repeat"></div>`,medium))
         check("svg5: CSS-only SVG closes data-image dependencies",fmt.Sprint(countForms(cssData)),"2")
-        cssLocal:=eng.Render(frame+`<div style="width:80px;height:40px;background:url(local.svg) no-repeat"></div>`,medium)
+        cssLocal:=mustNome(eng.Render(frame+`<div style="width:80px;height:40px;background:url(local.svg) no-repeat"></div>`,medium))
         check("svg5: CSS-only SVG closes local symbol references",fmt.Sprint(countForms(cssLocal)),"2")
         pending:=true
         delayedCfg:=nomeapi.NewConfig();delayedCfg.BaseURL="https://svg5.test/"
@@ -19221,11 +19229,11 @@ func main() {
             if pending {return resources.Outcome{Kind:resources.Deferred}}
             return resources.Outcome{Kind:resources.Found,Bytes:assets["logo.svg"]}
         })
-        delayed:=nomeapi.New(delayedCfg);doc:=delayed.Expand(inline(`<image href=logo.svg width=80 height=40 />`));doc.Resolve(delayed)
+        delayed:=mustNome(nomeapi.New(delayedCfg));doc:=mustNome(delayed.Expand(inline(`<image href=logo.svg width=80 height=40 />`)));mustNome(doc.Resolve(delayed))
         check("svg5: nested image deferral stays visible",fmt.Sprint(doc.Deferred()),"1")
-        pending=false;doc.Resolve(delayed)
+        pending=false;mustNome(doc.Resolve(delayed))
         check("svg5: completed nested image clears deferral",fmt.Sprint(doc.Deferred()),"0")
-        check("svg5: retried nested image paints",fmt.Sprint(countForms(delayed.Emit(delayed.Project(doc,medium),doc))),"2")
+        check("svg5: retried nested image paints",fmt.Sprint(countForms(mustNome(delayed.Emit(mustNome(delayed.Project(doc,medium)),doc)))),"2")
         // SVG2 embedded content 12.3: the referencing image owns aspect fitting;
         // 100px = 75pt, and its 2:1 source fits 100x50 / 100x100 / 200x100.
         for _,tc:=range []struct{name,attrs string;w,h float64}{
@@ -19236,7 +19244,7 @@ func main() {
             {"width only",`width=100`,75,37.5},
             {"height only",`height=100`,150,75},
         } {
-            pdf:=eng.Render(inline(`<image href=logo.svg `+tc.attrs+` />`),medium)
+            pdf:=mustNome(eng.Render(inline(`<image href=logo.svg `+tc.attrs+` />`),medium))
             found:=false
             // Conservative bounds may expand by one LU per side: 2 * .75/64 pt.
             for _,b:=range regexp.MustCompile(`/BBox\s*\[([^]]+)\]`).FindAllSubmatch(readable(pdf),-1) {
@@ -19248,14 +19256,14 @@ func main() {
             check("svg5: nested SVG aspect/auto "+tc.name,fmt.Sprint(found),"true")
         }
 
-        markerDoc:=eng.Expand(frame+`<ul style="list-style-image:url(logo.svg)"><li>parcel</li></ul>`);markerDoc.Resolve(eng)
-        markerPr:=eng.Project(markerDoc,medium);markerTape:=port.NewCells();markerPr.DisplayList(eng,markerDoc,0,markerTape)
+        markerDoc:=mustNome(eng.Expand(frame+`<ul style="list-style-image:url(logo.svg)"><li>parcel</li></ul>`));mustNome(markerDoc.Resolve(eng))
+        markerPr:=mustNome(eng.Project(markerDoc,medium));markerTape:=port.NewCells();markerPr.DisplayList(eng,markerDoc,0,markerTape)
         markerCount:=0;hanging:=false
         for at:=int32(0);at<port.CellsLen(markerTape);at=displaylist.DlNext(markerTape,at) {if displaylist.DlOp(markerTape,at)==displaylist.DlImage(){markerCount++;if displaylist.DlImageX(markerTape,at)<0 {hanging=true}}}
         check("svg5: outside image marker has one occurrence",fmt.Sprint(markerCount),"1")
         check("svg5: outside image marker keeps its hanging glyph offset",fmt.Sprint(hanging),"true")
-        clipDoc:=eng.Expand(frame+`<style>.clip5{position:absolute;left:0;top:0;width:40px;height:20px;overflow:hidden}.clip5::before{content:url(logo.svg)}</style><span class=clip5></span>`);clipDoc.Resolve(eng)
-        clipPr:=eng.Project(clipDoc,medium);clipTape:=port.NewCells();clipPr.DisplayList(eng,clipDoc,0,clipTape);clipped:=false
+        clipDoc:=mustNome(eng.Expand(frame+`<style>.clip5{position:absolute;left:0;top:0;width:40px;height:20px;overflow:hidden}.clip5::before{content:url(logo.svg)}</style><span class=clip5></span>`));mustNome(clipDoc.Resolve(eng))
+        clipPr:=mustNome(eng.Project(clipDoc,medium));clipTape:=port.NewCells();clipPr.DisplayList(eng,clipDoc,0,clipTape);clipped:=false
         for at:=int32(0);at<port.CellsLen(clipTape);at=displaylist.DlNext(clipTape,at){if displaylist.DlOp(clipTape,at)==displaylist.DlClipPush(){start:=displaylist.DlClipPathAt(clipTape,at);if port.CellsAt(clipTape,start+2)==0 && port.CellsAt(clipTape,start+3)==0 && port.CellsAt(clipTape,start+4)==2560 && port.CellsAt(clipTape,start+7)==1280 {clipped=true}}}
         check("svg5: generated SVG keeps its ancestor overflow clip",fmt.Sprint(clipped),"true")
     }
@@ -19263,16 +19271,16 @@ func main() {
     {
         cfg:=nomeapi.NewConfig();cfg.BaseURL="https://svg6.test/"
         cfg.Resolver("https",func(u string)resources.Outcome{if strings.HasSuffix(u,"ar.ttf"){return resources.Outcome{Kind:resources.Found,Bytes:arabic}};if strings.HasSuffix(u,"a.ttf"){return resources.Outcome{Kind:resources.Found,Bytes:realFont}};return resources.Outcome{Kind:resources.Absent}})
-        eng:=nomeapi.New(cfg); medium:=nomeapi.Medium{Inline:120*64,FirstRoom:80*64,NextRoom:80*64}
+        eng:=mustNome(nomeapi.New(cfg)); medium:=nomeapi.Medium{Inline:120*64,FirstRoom:80*64,NextRoom:80*64}
         frame:=`<style>`+fontCSS+`@page{size:120px 80px;margin:0}body{margin:0;font:16px A}</style>`
         svg:=func(defs,body string)string{return frame+`<svg width="120" height="80" viewBox="0 0 120 80"><defs>`+defs+`</defs>`+body+`</svg>`}
-        linear:=eng.Render(svg(`<linearGradient id="g"><stop stop-color="red"/><stop offset=".4" stop-color="green"/><stop offset="1" stop-color="blue"/></linearGradient>`,`<rect id="gradrect" width="120" height="80" fill="url(#g)"/>`),medium)
+        linear:=mustNome(eng.Render(svg(`<linearGradient id="g"><stop stop-color="red"/><stop offset=".4" stop-color="green"/><stop offset="1" stop-color="blue"/></linearGradient>`,`<rect id="gradrect" width="120" height="80" fill="url(#g)"/>`),medium))
         check("svg6: axial PDF shading",fmt.Sprint(bytes.Contains(linear,[]byte("/ShadingType 2"))),"true")
         check("svg6: multistop stitching",fmt.Sprint(bytes.Contains(linear,[]byte("/FunctionType 3"))),"true")
         check("svg6: pad extends",fmt.Sprint(bytes.Contains(linear,[]byte("/Extend [true true]"))),"true")
-        radial:=eng.Render(svg(`<radialGradient id="g" fx=".2"><stop stop-color="white"/><stop offset="1" stop-color="blue"/></radialGradient>`,`<rect id="gradrect" width="120" height="80" fill="url(#g)"/>`),medium)
+        radial:=mustNome(eng.Render(svg(`<radialGradient id="g" fx=".2"><stop stop-color="white"/><stop offset="1" stop-color="blue"/></radialGradient>`,`<rect id="gradrect" width="120" height="80" fill="url(#g)"/>`),medium))
         check("svg6: radial PDF shading",fmt.Sprint(bytes.Contains(radial,[]byte("/ShadingType 3"))),"true")
-        alpha:=eng.Render(svg(`<linearGradient id="g"><stop stop-color="red" stop-opacity="0"/><stop offset="1" stop-color="blue"/></linearGradient>`,`<rect id="gradrect" width="120" height="80" fill="url(#g)"/>`),medium)
+        alpha:=mustNome(eng.Render(svg(`<linearGradient id="g"><stop stop-color="red" stop-opacity="0"/><stop offset="1" stop-color="blue"/></linearGradient>`,`<rect id="gradrect" width="120" height="80" fill="url(#g)"/>`),medium))
         check("svg6: alpha shading soft mask",fmt.Sprint(bytes.Contains(alpha,[]byte("/SMask"))),"true")
         check("svg6: gradient stays vector",fmt.Sprint(len(imagesOf(alpha))),"0")
     }
@@ -19284,7 +19292,7 @@ func main() {
             cfg:=nomeapi.NewConfig();cfg.BaseURL="https://svg7.test/"
             cfg.Resolver("https",func(u string)resources.Outcome{if strings.HasSuffix(u,"ar.ttf"){return resources.Outcome{Kind:resources.Found,Bytes:arabic}};if strings.HasSuffix(u,"a.ttf"){return resources.Outcome{Kind:resources.Found,Bytes:realFont}};return resources.Outcome{Kind:resources.Absent}})
             cfg.Setting("conformance",profile);if ua {cfg.Setting("pdf-ua","yes")}else{cfg.Setting("pdf-ua","no")}
-            pdf=nomeapi.New(cfg).Render(frame+body+`</body></html>`,nomeapi.Medium{Inline:640*64,FirstRoom:480*64,NextRoom:480*64});return
+            pdf=mustNome(mustNome(nomeapi.New(cfg)).Render(frame+body+`</body></html>`,nomeapi.Medium{Inline:640*64,FirstRoom:480*64,NextRoom:480*64}));return
         }
         graphic:=func(inner string)string{return `<svg width="120" height="80">`+inner+`</svg>`}
         group:=graphic(`<g opacity=".5"><rect width="80" height="80" fill="red"/><rect x="40" width="80" height="80" fill="blue"/></g>`)
@@ -19326,17 +19334,17 @@ func main() {
     {
         cfg:=nomeapi.NewConfig();cfg.BaseURL="https://svg8.test/"
         cfg.Resolver("https",func(u string)resources.Outcome{if strings.HasSuffix(u,"ar.ttf"){return resources.Outcome{Kind:resources.Found,Bytes:arabic}};if strings.HasSuffix(u,"a.ttf"){return resources.Outcome{Kind:resources.Found,Bytes:realFont}};return resources.Outcome{Kind:resources.Absent}})
-        eng:=nomeapi.New(cfg)
+        eng:=mustNome(nomeapi.New(cfg))
         frame:=`<style>`+fontCSS+`@page{size:300px 120px;margin:0}body{margin:0;font:16px A}svg{vertical-align:top}</style>`
         source:=frame+`<svg width="300" height="120" aria-label="Chart"><g font-family="A" font-size="20"><text x="20" y="40">Jan</text><text x="120" y="40">Jun</text><text x="220" y="40">Dec</text></g></svg>`
-        pdf:=eng.Render(source,nomeapi.Medium{Inline:300*64,FirstRoom:120*64,NextRoom:120*64})
+        pdf:=mustNome(eng.Render(source,nomeapi.Medium{Inline:300*64,FirstRoom:120*64,NextRoom:120*64}))
         plain:=inflated(pdf)
         check("svg8: chart labels emitted as text",fmt.Sprint(bytes.Count(plain,[]byte(" Tf"))>=3),"true")
         check("svg8: fonts used only by SVG are embedded",fmt.Sprint(bytes.Contains(plain,[]byte("/FontFile2"))),"true")
         check("svg8: SVG text has ToUnicode",fmt.Sprint(bytes.Contains(plain,[]byte("/ToUnicode"))),"true")
         check("svg8: SVG Form names fonts",fmt.Sprint(bytes.Contains(plain,[]byte("/Font <<"))),"true")
         check("svg8: text stays vector",fmt.Sprint(len(imagesOf(pdf))),"0")
-        render8:=func(body string)[]byte{return inflated(eng.Render(frame+`<svg width="300" height="120" font-family="A" font-size="20" aria-label="Labels">`+body+`</svg>`,nomeapi.Medium{Inline:300*64,FirstRoom:120*64,NextRoom:120*64}))}
+        render8:=func(body string)[]byte{return inflated(mustNome(eng.Render(frame+`<svg width="300" height="120" font-family="A" font-size="20" aria-label="Labels">`+body+`</svg>`,nomeapi.Medium{Inline:300*64,FirstRoom:120*64,NextRoom:120*64})))}
         origins8:=func(raw []byte)[][2]float64{var points [][2]float64;for _,m:=range regexp.MustCompile(`1 0 0 1 ([0-9.-]+) ([0-9.-]+) Tm`).FindAllSubmatch(raw,-1){x,_:=strconv.ParseFloat(string(m[1]),64);y,_:=strconv.ParseFloat(string(m[2]),64);points=append(points,[2]float64{x,y})};return points}
         coords8:=func(raw []byte)string{return fmt.Sprint(origins8(raw))}
         check("svg8: x y positioning list starts independent chunks",coords8(render8(`<text x="10 40" y="40">II</text>`)),"[[7.5 60] [30 60]]")
@@ -19374,7 +19382,7 @@ func main() {
         check("svg8: hidden glyphs contribute full advance cells to gradient bounds",fmt.Sprint(regexp.MustCompile(`(?m)^`+regexp.QuoteMeta(cellWidth8)+` 0 0 [0-9.-]+ [0-9.-]+ [0-9.-]+ cm$`).Match(hidden8)),"true")
         check("svg8: hidden glyphs do not paint searchable text",actual8(hidden8),"I")
         foreignSource8:=`<svg xmlns="http://www.w3.org/2000/svg" width="300" height="120"><text font-family="A" font-size="20" x="20" y="40">I<tspan xmlns="urn:other">X</tspan>I</text></svg>`
-        foreign8:=inflated(eng.Render(frame+`<style>img{display:block}</style><img width="300" height="120" src="data:image/svg+xml,`+neturl.PathEscape(foreignSource8)+`">`,nomeapi.Medium{Inline:300*64,FirstRoom:120*64,NextRoom:120*64}))
+        foreign8:=inflated(mustNome(eng.Render(frame+`<style>img{display:block}</style><img width="300" height="120" src="data:image/svg+xml,`+neturl.PathEscape(foreignSource8)+`">`,nomeapi.Medium{Inline:300*64,FirstRoom:120*64,NextRoom:120*64})))
         check("svg8: foreign namespace tspan is not SVG text",actual8(foreign8),"II")
         tabPoints8:=origins8(render8(`<text x="20" y="40" style="white-space:pre">I&#9;I</text>`))
         space8:=float64((int64(metrics.Advance(realFont,cmap.GlyphFor(realFont,' ')))*20*64+em/2)/em)*8*3/256
@@ -19392,9 +19400,9 @@ func main() {
     {
         cfg:=nomeapi.NewConfig();cfg.BaseURL="https://svg9.test/"
         cfg.Resolver("https",func(u string)resources.Outcome{if strings.HasSuffix(u,"a.ttf"){return resources.Outcome{Kind:resources.Found,Bytes:realFont}};return resources.Outcome{Kind:resources.Absent}})
-        eng:=nomeapi.New(cfg)
+        eng:=mustNome(nomeapi.New(cfg))
         frame9:=`<style>`+fontCSS+`@page{size:240px 160px;margin:0}body{margin:0;font:16px A}svg{vertical-align:top}</style>`
-        render9:=func(defs,body string)[]byte{return inflated(eng.Render(frame9+`<svg width="240" height="160"><defs>`+defs+`</defs>`+body+`</svg>`,nomeapi.Medium{Inline:240*64,FirstRoom:160*64,NextRoom:160*64}))}
+        render9:=func(defs,body string)[]byte{return inflated(mustNome(eng.Render(frame9+`<svg width="240" height="160"><defs>`+defs+`</defs>`+body+`</svg>`,nomeapi.Medium{Inline:240*64,FirstRoom:160*64,NextRoom:160*64})))}
         pattern9:=`<pattern id="p" width="20" height="20" patternUnits="userSpaceOnUse"><rect width="10" height="10" fill="blue"/></pattern>`
         patterned9:=render9(pattern9,`<rect width="240" height="160" fill="url(#p)"/>`)
         check("svg9: SVG paint uses native tiling patterns",fmt.Sprint(bytes.Contains(patterned9,[]byte("/PatternType 1"))),"true")
@@ -19451,24 +19459,24 @@ func main() {
             if strings.HasSuffix(u,"a.ttf"){return resources.Outcome{Kind:resources.Found,Bytes:realFont}}
             b,e:=os.ReadFile(filepath.Join(os.Args[1],"..","webp",filepath.Base(u)));if e!=nil{return resources.Outcome{Kind:resources.Absent}};return resources.Outcome{Kind:resources.Found,Bytes:b}
         })
-        eng:=nomeapi.New(cfg)
+        eng:=mustNome(nomeapi.New(cfg))
         for _,name:=range []string{"lossless","lossless-fast","lossy"}{
-            d:=eng.Expand(`<img id=w src="`+name+`.webp" alt="WebP sample">`);d.Resolve(eng)
+            d:=mustNome(eng.Expand(`<img id=w src="`+name+`.webp" alt="WebP sample">`));mustNome(d.Resolve(eng))
             w,h,ok:=d.ImageOf(byID(d,"w"));check("webp: intrinsic dimensions "+name,fmt.Sprintf("%d %d %v",w,h,ok),"17 11 true")
-            pdf:=inflated(eng.Render(`<style>@page{size:200px 200px;margin:0}body{margin:0}</style><img src="`+name+`.webp">`,nomeapi.Medium{Inline:200*64,FirstRoom:200*64,NextRoom:200*64}))
+            pdf:=inflated(mustNome(eng.Render(`<style>@page{size:200px 200px;margin:0}body{margin:0}</style><img src="`+name+`.webp">`,nomeapi.Medium{Inline:200*64,FirstRoom:200*64,NextRoom:200*64})))
             check("webp: image XObject "+name,fmt.Sprint(bytes.Contains(pdf,[]byte("/Subtype /Image"))),"true")
             check("webp: alpha soft mask "+name,fmt.Sprint(bytes.Contains(pdf,[]byte("/SMask"))),"true")
         }
         for _,name:=range []string{"animated-offset-blend0","animated-offset-blend2"}{
-            d:=eng.Expand(`<img id=w src="`+name+`.webp">`);d.Resolve(eng)
+            d:=mustNome(eng.Expand(`<img id=w src="`+name+`.webp">`));mustNome(d.Resolve(eng))
             w,h,ok:=d.ImageOf(byID(d,"w"));check("webp: animated first canvas "+name,fmt.Sprintf("%d %d %v",w,h,ok),"23 19 true")
         }
-        renderWebp:=func(css,body string)[]byte{return inflated(eng.Render(`<html lang=en><title>WebP</title><style>`+fontCSS+`body{font:16px A;margin:0}`+css+`</style>`+body,nomeapi.Medium{Inline:240*64,FirstRoom:200*64,NextRoom:200*64}))}
+        renderWebp:=func(css,body string)[]byte{return inflated(mustNome(eng.Render(`<html lang=en><title>WebP</title><style>`+fontCSS+`body{font:16px A;margin:0}`+css+`</style>`+body,nomeapi.Medium{Inline:240*64,FirstRoom:200*64,NextRoom:200*64})))}
         check("webp: background uses the common image painter",fmt.Sprint(bytes.Contains(renderWebp(`div{width:100px;height:100px;background:url(lossless.webp) no-repeat}`,`<div></div>`),[]byte("/Subtype /Image"))),"true")
-        typed:=eng.Expand(`<style>div{width:100px;height:100px;background-image:image-set("lossless.webp" type("image/webp") 1x)}</style><div></div>`);typed.Resolve(eng)
-        check("webp: image-set MIME type is admitted",fmt.Sprint(bytes.Contains(inflated(eng.Emit(eng.Project(typed,nomeapi.Medium{Inline:240*64,FirstRoom:200*64,NextRoom:200*64}),typed)),[]byte("/Subtype /Image"))),"true")
-        geometry:=eng.Expand(`<style>body{margin:0}img{display:block;width:100px;height:100px;object-fit:contain;object-position:right bottom}</style><img src=lossless.webp>`);geometry.Resolve(eng)
-        projected:=eng.Project(geometry,nomeapi.Medium{Inline:240*64,FirstRoom:200*64,NextRoom:200*64});tape:=port.NewCells();projected.DisplayList(eng,geometry,0,tape)
+        typed:=mustNome(eng.Expand(`<style>div{width:100px;height:100px;background-image:image-set("lossless.webp" type("image/webp") 1x)}</style><div></div>`));mustNome(typed.Resolve(eng))
+        check("webp: image-set MIME type is admitted",fmt.Sprint(bytes.Contains(inflated(mustNome(eng.Emit(mustNome(eng.Project(typed,nomeapi.Medium{Inline:240*64,FirstRoom:200*64,NextRoom:200*64})),typed))),[]byte("/Subtype /Image"))),"true")
+        geometry:=mustNome(eng.Expand(`<style>body{margin:0}img{display:block;width:100px;height:100px;object-fit:contain;object-position:right bottom}</style><img src=lossless.webp>`));mustNome(geometry.Resolve(eng))
+        projected:=mustNome(eng.Project(geometry,nomeapi.Medium{Inline:240*64,FirstRoom:200*64,NextRoom:200*64}));tape:=port.NewCells();projected.DisplayList(eng,geometry,0,tape)
         dims:="missing";for at:=int32(0);at<port.CellsLen(tape);at=displaylist.DlNext(tape,at){if displaylist.DlOp(tape,at)==displaylist.DlImage(){dims=fmt.Sprintf("%d %d %d %d",displaylist.DlImageX(tape,at),displaylist.DlImageY(tape,at),displaylist.DlImageW(tape,at),displaylist.DlImageH(tape,at))}}
         check("webp: contain keeps 17:11 ratio and bottom alignment",dims,"0 2259 6400 4141")
 
@@ -19481,10 +19489,10 @@ func main() {
             check("webp: background page offset "+source,got,"48")
         }
         check("webp: opaque pixels need no soft mask",fmt.Sprint(bytes.Contains(renderWebp(``, `<img src=lossless-opaque-m6.webp>`),[]byte("/SMask"))),"false")
-        cfg.Setting("pdf-ua","yes");taggedEng:=nomeapi.New(cfg)
-        taggedWebp:=inflated(taggedEng.Render(`<html lang=en><title>WebP alternatives</title><style>`+fontCSS+`body{font:16px A}</style><img src=lossless.webp alt="WebP proof">`,nomeapi.Medium{Inline:240*64,FirstRoom:200*64,NextRoom:200*64}))
+        cfg.Setting("pdf-ua","yes");taggedEng:=mustNome(nomeapi.New(cfg))
+        taggedWebp:=inflated(mustNome(taggedEng.Render(`<html lang=en><title>WebP alternatives</title><style>`+fontCSS+`body{font:16px A}</style><img src=lossless.webp alt="WebP proof">`,nomeapi.Medium{Inline:240*64,FirstRoom:200*64,NextRoom:200*64})))
         check("webp: tagged Figure retains its authored alternative",fmt.Sprint(bytes.Contains(taggedWebp,[]byte("/S /Figure"))&&bytes.Contains(taggedWebp,[]byte("/Alt "+pdfWideText("WebP proof")))),"true")
-        cfg.Setting("pdf-ua","no");nomeapi.New(cfg)
+        cfg.Setting("pdf-ua","no");mustNome(nomeapi.New(cfg))
 
     }
 
@@ -19493,9 +19501,9 @@ func main() {
         mathFont,err:=os.ReadFile(filepath.Join(os.Args[1],"..","fonts","STIXTwoMath-Regular.ttf"));if err!=nil{panic(err)}
         cfg:=nomeapi.NewConfig();cfg.BaseURL="https://math10.test/"
         cfg.Resolver("https",func(u string)resources.Outcome{if strings.HasSuffix(u,"math.ttf"){return resources.Outcome{Kind:resources.Found,Bytes:mathFont}};return resources.Outcome{Kind:resources.Found,Bytes:realFont}})
-        eng:=nomeapi.New(cfg)
+        eng:=mustNome(nomeapi.New(cfg))
         frame:=`<style>`+fontCSS+`@font-face{font-family:M;src:url(math.ttf)}body{margin:0;font:16px A}math{font:32px M}</style>`
-        render:=func(body string)[]byte{return inflated(eng.Render(frame+body,nomeapi.Medium{Inline:400*64,FirstRoom:240*64,NextRoom:240*64}))}
+        render:=func(body string)[]byte{return inflated(mustNome(eng.Render(frame+body,nomeapi.Medium{Inline:400*64,FirstRoom:240*64,NextRoom:240*64})))}
         check("math10: a single mi automatically selects mathematical italic",fmt.Sprint(bytes.Contains(render(`<math><mi>x</mi></math>`),[]byte("D835DC65"))),"true")
         check("math10: explicit normal suppresses automatic italic",fmt.Sprint(bytes.Contains(render(`<math><mi mathvariant=normal>x</mi></math>`),[]byte("D835DC65"))),"false")
         check("math10: mspace changes geometry",fmt.Sprint(!bytes.Equal(render(`<math><mi>x</mi><mi>y</mi></math>`),render(`<math><mi>x</mi><mspace width="1em"/><mi>y</mi></math>`))),"true")
@@ -19503,7 +19511,7 @@ func main() {
         // Thirty MathML elements add >375 sparse cells: enough to look like
         // another node if used lengths count the footer as dense style rows.
         check("math10: many sparse math styles never invent DOM nodes",fmt.Sprint(bytes.Contains(render(`<math>`+strings.Repeat(`<mi>x</mi>`,30)+`</math>`),[]byte("D835DC65"))),"true")
-        displayDoc:=eng.Expand(frame+`<math id=dm display=block><mi>x</mi></math>`)
+        displayDoc:=mustNome(eng.Expand(frame+`<math id=dm display=block><mi>x</mi></math>`))
         check("math10: block attribute has block computed display",displayDoc.Value(byID(displayDoc,"dm"),"display"),"block")
         check("math10: display block changes placement",fmt.Sprint(!bytes.Equal(render(`<p>before<math><mi>x</mi></math>after</p>`),render(`<p>before<math display=block><mi>x</mi></math>after</p>`))),"true")
         // The independent STIX fixture has UPEM=1000. At 32px (2048 LU),
@@ -19513,7 +19521,7 @@ func main() {
         // round(10*2048/1000)=20 before upright plus, and y correction 31
         // at the outer row end: width 4574+20+31=4625.
         meta:=func(e *nomeapi.Engine,prefix,body string)[]int32{
-            d:=e.Expand(prefix+body);d.Resolve(e);facts,model:=port.NewCells(),port.NewCells();d.LayoutFacts(e,facts,model)
+            d:=mustNome(e.Expand(prefix+body));mustNome(d.Resolve(e));facts,model:=port.NewCells(),port.NewCells();d.LayoutFacts(e,facts,model)
             texts:=port.NewCells();d.TextPass(e,facts,model,port.NewCells(),port.NewCells(),texts,port.NewCells(),port.NewCells(),port.NewCells(),port.NewCells(),400*64,wm.WmLtr())
             for b:=int32(0);b<d.BoxCount(e);b++{if d.BoxAt(e,b,boxtree.BfEl())==byID(d,"q"){return []int32{mathpass.MpMode(texts,b),bmAt(model,b,blocklayout.BmInlineSize()),bmAt(model,b,blocklayout.BmBlockSize()),bmAt(model,b,blocklayout.BmBaseFirst())}}};return nil
         }
@@ -19522,7 +19530,7 @@ func main() {
         check("math10: ex lengths use the MATH face x-height",fmt.Sprint(meta(eng,frame,`<math id=q><mspace width="1ex" height="1em"/></math>`)),"[0 969 2048 2048]")
         check("math10: explicit mrow equals inferred row metrics",fmt.Sprint(meta(eng,frame,`<math id=q><mrow><mi>x</mi><mo>+</mo><mi>y</mi></mrow></math>`)),"[0 4625 1594 1143]")
         points:=func(body string)map[int32][][3]int32{
-            d:=eng.Expand(frame+body);d.Resolve(eng);pr:=eng.Project(d,nomeapi.Medium{Inline:400*64,FirstRoom:240*64,NextRoom:240*64});tape:=port.NewCells();pr.DisplayList(eng,d,0,tape)
+            d:=mustNome(eng.Expand(frame+body));mustNome(d.Resolve(eng));pr:=mustNome(eng.Project(d,nomeapi.Medium{Inline:400*64,FirstRoom:240*64,NextRoom:240*64}));tape:=port.NewCells();pr.DisplayList(eng,d,0,tape)
             out:=map[int32][][3]int32{};for at:=int32(0);at<port.CellsLen(tape);at=displaylist.DlNext(tape,at){if displaylist.DlOp(tape,at)==displaylist.DlGlyphs()||displaylist.DlOp(tape,at)==29{for i:=int32(0);i<displaylist.DlGlyphCount(tape,at);i++{g:=displaylist.DlGlyphId(tape,at,i);out[g]=append(out[g],[3]int32{displaylist.DlGlyphX(tape,at,i),displaylist.DlGlyphY(tape,at,i),displaylist.DlGlyphSize(tape,at)})}}};return out
         }
         row:=points(`<math><mi>x</mi><mo>+</mo><mi>y</mi></math>`)
@@ -19540,7 +19548,7 @@ func main() {
         normal:=points(`<math><mi style="text-transform:none">x</mi></math>`)
         check("math10: text-transform none selects upright glyph",fmt.Sprint(len(normal[279])==1&&len(normal[3354])==0),"true")
         check("math10: MATH face is preferred over an ordinary first face",fmt.Sprint(meta(eng,frame+`<style>math{font-family:A}</style>`,`<math id=q><mi>x</mi></math>`)),"[0 1165 1001 981]")
-        fallbackCfg:=nomeapi.NewConfig();fallbackCfg.BaseURL="https://math10.test/";fallbackCfg.Resolver("https",func(u string)resources.Outcome{return resources.Outcome{Kind:resources.Found,Bytes:realFont}});fallbackEng:=nomeapi.New(fallbackCfg)
+        fallbackCfg:=nomeapi.NewConfig();fallbackCfg.BaseURL="https://math10.test/";fallbackCfg.Resolver("https",func(u string)resources.Outcome{return resources.Outcome{Kind:resources.Found,Bytes:realFont}});fallbackEng:=mustNome(nomeapi.New(fallbackCfg))
         fallback:=meta(fallbackEng,`<style>`+fontCSS+`body{margin:0;font:16px A}math{font:32px A}</style>`,`<math id=q><mi>x</mi></math>`)
         check("bundled fonts: STIX supplies MATH absent from authored faces",fmt.Sprint(len(fallback)==4&&fallback[0]&1==0),"true")
         refused:=meta(eng,frame,`<math id=q><mtext>`+strings.Repeat("x",16385)+`</mtext></math>`)
@@ -19677,11 +19685,11 @@ func main() {
         check("math12: malformed duplicate tensor markers fall back safely",fmt.Sprint(meta(eng,frame,`<math id=q><mmultiscripts><mi>x</mi><mprescripts/><mprescripts/></mmultiscripts></math>`)[0]),"0")
         check("math12: empty tables have zero content width",fmt.Sprint(meta(eng,frame,`<math id=q><mtable/></math>`)[1]),"0")
         check("math12: table aggregate overflow refuses atomically",fmt.Sprint(meta(eng,frame,`<math id=q><mtable><mtr>`+strings.Repeat(`<mtd style="padding:100000px"><mn>1</mn></mtd>`,100)+`</mtr></mtable></math>`)[:2]),"[8 0]")
-        cfg.Setting("pdf-ua","yes");tagEng:=nomeapi.New(cfg)
-        tagged:=inflated(tagEng.Render(`<html lang=en><title>Math</title>`+frame+`<math aria-label="calibration" alttext="ignored"><mi>x</mi></math>`,nomeapi.Medium{Inline:400*64,FirstRoom:240*64,NextRoom:240*64}))
+        cfg.Setting("pdf-ua","yes");tagEng:=mustNome(nomeapi.New(cfg))
+        tagged:=inflated(mustNome(tagEng.Render(`<html lang=en><title>Math</title>`+frame+`<math aria-label="calibration" alttext="ignored"><mi>x</mi></math>`,nomeapi.Medium{Inline:400*64,FirstRoom:240*64,NextRoom:240*64})))
         check("math10: math owns a Formula structure",fmt.Sprint(bytes.Contains(tagged,[]byte("/S /Formula"))),"true")
         check("math10: authored formula alternative reaches PDF",fmt.Sprint(bytes.Contains(tagged,[]byte("/Alt "+pdfWideText("calibration")))),"true")
-        altOnly:=inflated(tagEng.Render(`<html lang=en><title>Math</title>`+frame+`<math alttext="fallback label"><mi>x</mi></math>`,nomeapi.Medium{Inline:400*64,FirstRoom:240*64,NextRoom:240*64}))
+        altOnly:=inflated(mustNome(tagEng.Render(`<html lang=en><title>Math</title>`+frame+`<math alttext="fallback label"><mi>x</mi></math>`,nomeapi.Medium{Inline:400*64,FirstRoom:240*64,NextRoom:240*64})))
         check("math10: alttext is used without aria-label",fmt.Sprint(bytes.Contains(altOnly,[]byte("/Alt "+pdfWideText("fallback label")))),"true")
         // B20: MathML 3 Full beyond Core, display breaking and spoken
         // alternatives. Written before the implementation: RED on e86624f7.
@@ -19707,7 +19715,7 @@ func main() {
             check("b20: menclose phasorangle slants up the left",enc("phasorangle"),fmt.Sprint(slant+2*p,line,0))
             check("b20: menclose radical is msqrt",fmt.Sprint(meta(eng,frame,`<math id=q><menclose notation="radical"><mi>x</mi></menclose></math>`)),fmt.Sprint(meta(eng,frame,`<math id=q><msqrt><mi>x</mi></msqrt></math>`)))
             check("b20: menclose notations combine",enc("box  circle"),fmt.Sprint(2*ex,2*ey,ey))
-            mops:=func(body string)string{d:=eng.Expand(frame+body);d.Resolve(eng);pr:=eng.Project(d,nomeapi.Medium{Inline:400*64,FirstRoom:240*64,NextRoom:240*64});tape:=port.NewCells();pr.DisplayList(eng,d,0,tape);f,s:=0,0;for at:=int32(0);at<port.CellsLen(tape);at=displaylist.DlNext(tape,at){if displaylist.DlOp(tape,at)==displaylist.DlFill(){f++};if displaylist.DlOp(tape,at)==displaylist.DlStroke(){s++}};return fmt.Sprint(f,s)}
+            mops:=func(body string)string{d:=mustNome(eng.Expand(frame+body));mustNome(d.Resolve(eng));pr:=mustNome(eng.Project(d,nomeapi.Medium{Inline:400*64,FirstRoom:240*64,NextRoom:240*64}));tape:=port.NewCells();pr.DisplayList(eng,d,0,tape);f,s:=0,0;for at:=int32(0);at<port.CellsLen(tape);at=displaylist.DlNext(tape,at){if displaylist.DlOp(tape,at)==displaylist.DlFill(){f++};if displaylist.DlOp(tape,at)==displaylist.DlStroke(){s++}};return fmt.Sprint(f,s)}
             for _,tc:=range []struct{n,want string}{{"box","4 0"},{"circle","0 1"},{"roundedbox","0 1"},{"longdiv","1 1"},{"updiagonalstrike","0 1"},{"downdiagonalstrike","0 1"},{"verticalstrike","1 0"},{"horizontalstrike","1 0"},{"phasorangle","1 1"},{"box circle updiagonalstrike","4 2"},{"","0 0"}}{
                 check("b20: menclose "+tc.n+" paints native rules and strokes",mops(`<math><menclose notation="`+tc.n+`"><mi>x</mi></menclose></math>`),tc.want)
             }
@@ -19748,7 +19756,7 @@ func main() {
             check("b20: mglyph sizes by width height and valign, reporting its unfetched image",fmt.Sprint(meta(eng,frame,`<math id=q><mglyph src="star.png" alt="star" width="1em" height="1em" valign="-.25em"/></math>`)),"[4 2048 2048 1536]")
             star:=points(`<math><mglyph alt="*" width="1em" height="1em"/></math>`)
             check("b20: mglyph draws its alt text while its image is not fetched",fmt.Sprint(len(star[cmap.GlyphFor(mathFont,'*')])),"1")
-            speak:=func(body,want string)string{pdf:=inflated(tagEng.Render(`<html lang=en><title>Math</title>`+frame+`<math>`+body+`</math>`,nomeapi.Medium{Inline:400*64,FirstRoom:240*64,NextRoom:240*64}));return fmt.Sprint(bytes.Contains(pdf,[]byte("/Alt "+pdfWideText(want))))}
+            speak:=func(body,want string)string{pdf:=inflated(mustNome(tagEng.Render(`<html lang=en><title>Math</title>`+frame+`<math>`+body+`</math>`,nomeapi.Medium{Inline:400*64,FirstRoom:240*64,NextRoom:240*64})));return fmt.Sprint(bytes.Contains(pdf,[]byte("/Alt "+pdfWideText(want))))}
             check("b20: a Formula without alttext reads its fraction",speak(`<mfrac><mi>a</mi><mi>b</mi></mfrac>`,"StartFraction a Over b EndFraction"),"true")
             check("b20: scripts roots and named operators are spoken",speak(`<msup><mi>x</mi><mn>2</mn></msup><mo>+</mo><msqrt><mi>y</mi></msqrt>`,"x Superscript 2 Baseline plus StartRoot y EndRoot"),"true")
             check("b20: mfenced is spoken with its implied fences",speak(`<mfenced><mi>a</mi><mi>b</mi></mfenced>`,"left-parenthesis a comma b right-parenthesis"),"true")
@@ -19761,8 +19769,8 @@ func main() {
     {
         cfg:=nomeapi.NewConfig();cfg.BaseURL="https://cssgradient.test/";cfg.Setting("pdf-ua","no");cfg.Setting("conformance","none")
         cfg.Resolver("https",func(u string)resources.Outcome{return resources.Outcome{Kind:resources.Found,Bytes:realFont}})
-        eng:=nomeapi.New(cfg)
-        renderGradient:=func(css string)[]byte{return inflated(eng.Render(`<html lang=en><title>Gradients</title><style>`+fontCSS+`body{margin:0;font:16px A}div{width:200px;height:100px;`+css+`}</style><div>Gradient</div>`,nomeapi.Medium{Inline:240*64,FirstRoom:160*64,NextRoom:160*64}))}
+        eng:=mustNome(nomeapi.New(cfg))
+        renderGradient:=func(css string)[]byte{return inflated(mustNome(eng.Render(`<html lang=en><title>Gradients</title><style>`+fontCSS+`body{margin:0;font:16px A}div{width:200px;height:100px;`+css+`}</style><div>Gradient</div>`,nomeapi.Medium{Inline:240*64,FirstRoom:160*64,NextRoom:160*64})))}
         check("cssgradient: linear background is a native shading",fmt.Sprint(bytes.Contains(renderGradient(`background-image:linear-gradient(to right,red,blue)`),[]byte("/ShadingType 2"))),"true")
         check("cssgradient: radial background is a native shading",fmt.Sprint(bytes.Contains(renderGradient(`background-image:radial-gradient(circle at 25% 75%,red,blue)`),[]byte("/ShadingType 3"))),"true")
 
@@ -19784,7 +19792,7 @@ func main() {
         check("cssgradient: transparent endpoint has red chroma",fmt.Sprint(!bytes.Contains(alpha,[]byte("/C1 [0 0 0 "))),"true")
         layers:=renderGradient("background-image:linear-gradient(red,transparent),radial-gradient(blue,white);background-size:40px 30px,100% 100%;background-position:right 5px bottom 10px,center;background-repeat:repeat,no-repeat;background-origin:content-box;background-clip:padding-box;border:4px solid black;padding:8px")
         check("cssgradient: layers share lattice tiling",fmt.Sprint(bytes.Contains(layers,[]byte("/PatternType 1"))&&bytes.Contains(layers,[]byte("/ShadingType 2"))&&bytes.Contains(layers,[]byte("/ShadingType 3"))),"true")
-        contentGradient:=func(body string)[]byte{return inflated(eng.Render(`<html lang=en><title>Images</title><style>`+fontCSS+`body{font:16px A;margin:0}`+body,nomeapi.Medium{Inline:400*64,FirstRoom:300*64,NextRoom:300*64}))}
+        contentGradient:=func(body string)[]byte{return inflated(mustNome(eng.Render(`<html lang=en><title>Images</title><style>`+fontCSS+`body{font:16px A;margin:0}`+body,nomeapi.Medium{Inline:400*64,FirstRoom:300*64,NextRoom:300*64})))}
         generated:=contentGradient(`p::before{content:linear-gradient(red,blue)}p::after{content:radial-gradient(white,blue)}</style><p>Generated images</p>`)
         check("cssgradient: before and after images",fmt.Sprint(bytes.Contains(generated,[]byte("/ShadingType 2"))&&bytes.Contains(generated,[]byte("/ShadingType 3"))),"true")
         marker:=contentGradient(`ul{list-style-image:linear-gradient(to right,red,blue);margin:0 0 0 30px}</style><ul><li>Gradient marker</li></ul>`)
@@ -19796,8 +19804,8 @@ func main() {
         check("cssgradient: sRGB method retains Images 3 output",fmt.Sprint(bytes.Equal(right,renderGradient("background-image:linear-gradient(to right in srgb,red,blue)"))),"true")
 
         imageSizes:=func(css,body string)string{
-          d:=eng.Expand(`<html lang=en><title>Images</title><style>`+fontCSS+`body{font:16px A;margin:0}`+css+`</style>`+body);d.Resolve(eng)
-          pr:=eng.Project(d,nomeapi.Medium{Inline:400*64,FirstRoom:300*64,NextRoom:300*64});tape:=port.NewCells();pr.DisplayList(eng,d,0,tape);sizes:=[][2]int32{}
+          d:=mustNome(eng.Expand(`<html lang=en><title>Images</title><style>`+fontCSS+`body{font:16px A;margin:0}`+css+`</style>`+body));mustNome(d.Resolve(eng))
+          pr:=mustNome(eng.Project(d,nomeapi.Medium{Inline:400*64,FirstRoom:300*64,NextRoom:300*64}));tape:=port.NewCells();pr.DisplayList(eng,d,0,tape);sizes:=[][2]int32{}
           for at:=int32(0);at<port.CellsLen(tape);at=displaylist.DlNext(tape,at){if displaylist.DlOp(tape,at)==displaylist.DlImage(){sizes=append(sizes,[2]int32{displaylist.DlImageW(tape,at),displaylist.DlImageH(tape,at)})}};return fmt.Sprint(sizes)
         }
         check("cssgradient: dimensionless marker uses CSS2 one em default",imageSizes(`ul{list-style-image:linear-gradient(red,blue)}`,`<ul><li>Marker</li></ul>`),"[[1024 1024]]")
@@ -19824,10 +19832,10 @@ func main() {
     {
         cfg:=nomeapi.NewConfig();cfg.BaseURL="https://inline.test/";cfg.Setting("pdf-ua","no");cfg.Setting("conformance","none")
         cfg.Resolver("https",func(u string)resources.Outcome{return resources.Outcome{Kind:resources.Found,Bytes:realFont}})
-        eng:=nomeapi.New(cfg)
+        eng:=mustNome(nomeapi.New(cfg))
         tapes:=func(css,body string,width,room int32)[]*port.Cells{
-          d:=eng.Expand(`<html lang=en><title>Inline boxes</title><style>`+fontCSS+`body{margin:0;font:16px/32px A}p{margin:0;orphans:1;widows:1}span{`+css+`}</style>`+body);d.Resolve(eng)
-          pr:=eng.Project(d,nomeapi.Medium{Inline:width*64,FirstRoom:room*64,NextRoom:room*64});out:=[]*port.Cells{}
+          d:=mustNome(eng.Expand(`<html lang=en><title>Inline boxes</title><style>`+fontCSS+`body{margin:0;font:16px/32px A}p{margin:0;orphans:1;widows:1}span{`+css+`}</style>`+body));mustNome(d.Resolve(eng))
+          pr:=mustNome(eng.Project(d,nomeapi.Medium{Inline:width*64,FirstRoom:room*64,NextRoom:room*64}));out:=[]*port.Cells{}
           for pg:=int32(0);pg<pr.Pages();pg++{t:=port.NewCells();pr.DisplayList(eng,d,pg,t);out=append(out,t)};return out
         }
         ops:=func(ts []*port.Cells,op int32)int{n:=0;for _,t:=range ts{for at:=int32(0);at<port.CellsLen(t);at=displaylist.DlNext(t,at){if displaylist.DlOp(t,at)==op{n++}}};return n}
@@ -19893,8 +19901,8 @@ func main() {
           if strings.HasSuffix(u,"frame.png"){b,e:=os.ReadFile(filepath.Join(os.Args[1],"..","acceptance","assets","borderimage","frame.png"));if e==nil{return resources.Outcome{Kind:resources.Found,Bytes:b}}}
           return resources.Outcome{Kind:resources.Absent}
         })
-        eng:=nomeapi.New(cfg)
-        borderPDF:=func(css string)[]byte{return inflated(eng.Render(`<html lang=en><title>Border images</title><style>`+fontCSS+`body{margin:0;font:16px A}div{width:120px;height:60px;border:10px solid black;`+css+`}</style><div></div>`,nomeapi.Medium{Inline:240*64,FirstRoom:200*64,NextRoom:200*64}))}
+        eng:=mustNome(nomeapi.New(cfg))
+        borderPDF:=func(css string)[]byte{return inflated(mustNome(eng.Render(`<html lang=en><title>Border images</title><style>`+fontCSS+`body{margin:0;font:16px A}div{width:120px;height:60px;border:10px solid black;`+css+`}</style><div></div>`,nomeapi.Medium{Inline:240*64,FirstRoom:200*64,NextRoom:200*64})))}
         for _,source:=range []string{"url(frame.svg)","linear-gradient(to right,red,blue)","radial-gradient(red,blue)","conic-gradient(red,blue)"}{
           pdf:=borderPDF("border-image-source:"+source+";border-image-slice:20")
           check("borderimage: vector source "+source,fmt.Sprint(bytes.Contains(pdf,[]byte("/Subtype /Form"))&&bytes.Contains(pdf,[]byte("/PatternType 1"))),"true")
@@ -19911,8 +19919,8 @@ func main() {
         // §5.2/5.3: 60px source, cuts20, 120x60 content +10px
         // borders => 140x80 border area, 120x60 middle region.
         borderTiles:=func(css,body string,room int32)[][][]int32{
-          d:=eng.Expand(`<html lang=en><title>Border geometry</title><style>`+fontCSS+`body{margin:0;font:16px A}div{width:120px;border:10px solid black;`+css+`}</style>`+body);d.Resolve(eng)
-          pr:=eng.Project(d,nomeapi.Medium{Inline:240*64,FirstRoom:room,NextRoom:room});pages:=[][][]int32{}
+          d:=mustNome(eng.Expand(`<html lang=en><title>Border geometry</title><style>`+fontCSS+`body{margin:0;font:16px A}div{width:120px;border:10px solid black;`+css+`}</style>`+body));mustNome(d.Resolve(eng))
+          pr:=mustNome(eng.Project(d,nomeapi.Medium{Inline:240*64,FirstRoom:room,NextRoom:room}));pages:=[][][]int32{}
           for pg:=int32(0);pg<pr.Pages();pg++{tape:=port.NewCells();pr.DisplayList(eng,d,pg,tape);tiles:=[][]int32{}
             for at:=int32(0);at<port.CellsLen(tape);at=displaylist.DlNext(tape,at){if displaylist.DlOp(tape,at)==displaylist.DlCropTile(){args:=[]int32{};for k:=int32(0);k<17;k++{args=append(args,displaylist.DlArg(tape,at,k))};tiles=append(tiles,args)}};pages=append(pages,tiles)
           };return pages
@@ -19931,7 +19939,7 @@ func main() {
         check("borderimage: raster slicing creates no vector Form",fmt.Sprint(bytes.Count(borderPDF("border-image:url(frame.png) 20"),[]byte("/Subtype /Form"))),"0")
         check("borderimage: gradient auto width falls back to border",fmt.Sprint(borderTiles("height:60px;border-image:linear-gradient(red,blue) 25% / auto",`<div></div>`,200*64)[0][0][3:5]),"[640 640]")
         check("borderimage: border shorthand resets image",fmt.Sprint(bytes.Equal(borderPDF(base+"border:10px solid black"),borderPDF(""))),"true")
-        inheritedBorder:=eng.Expand(`<style>.parent{border-image:url(frame.svg) 20}.child{border:inherit}</style><div class=parent id=parent><div class=child id=child></div></div>`);inheritedBorder.Resolve(eng)
+        inheritedBorder:=mustNome(eng.Expand(`<style>.parent{border-image:url(frame.svg) 20}.child{border:inherit}</style><div class=parent id=parent><div class=child id=child></div></div>`));mustNome(inheritedBorder.Resolve(eng))
         check("borderimage: inherited border preserves computed source",inheritedBorder.Value(byID(inheritedBorder,"parent"),"border-image-source")+" | "+inheritedBorder.Value(byID(inheritedBorder,"child"),"border-image-source"),"url(frame.svg) | url(frame.svg)")
         inheritedWidth,inheritedHeight,inheritedOK:=inheritedBorder.ImageIn(byID(inheritedBorder,"child"),"border-image-source",0)
         check("borderimage: CSS-wide border includes reset-only image source",fmt.Sprintf("%d %d %v",inheritedWidth,inheritedHeight,inheritedOK),"60 60 true")
@@ -19940,7 +19948,7 @@ func main() {
         check("borderimage: alpha gradient retains vector mask",fmt.Sprint(bytes.Contains(borderPDF("border-image:linear-gradient(red,transparent) 25%"),[]byte("/SMask"))),"true")
         check("borderimage: image-set candidate reaches slices",fmt.Sprint(bytes.Count(borderPDF("border-image-source:image-set(url(frame.svg) 1x);border-image-slice:20"),[]byte("/PatternType 1"))),"8")
         check("borderimage: wrapping inline has slice placements",fmt.Sprint(len(borderTiles("",`<p style="margin:0;width:120px"><span style="border:4px solid;border-image:linear-gradient(red,blue) 25%;line-height:30px">Border image inline wraps across three text lines</span></p>`,200*64)[0])>0),"true")
-        tableBorderPDF:=func(mode,cellstyle,content string)[]byte{return inflated(eng.Render(`<html lang=en><title>Table border images</title><style>`+fontCSS+`body{font:16px A;margin:0}table{border-collapse:`+mode+`}td{width:80px;height:40px;border:10px solid black;border-image:url(frame.svg) 20 / 12px;`+cellstyle+`}</style><table><tr><td>`+content+`</td></tr></table>`,nomeapi.Medium{Inline:240*64,FirstRoom:200*64,NextRoom:200*64}))}
+        tableBorderPDF:=func(mode,cellstyle,content string)[]byte{return inflated(mustNome(eng.Render(`<html lang=en><title>Table border images</title><style>`+fontCSS+`body{font:16px A;margin:0}table{border-collapse:`+mode+`}td{width:80px;height:40px;border:10px solid black;border-image:url(frame.svg) 20 / 12px;`+cellstyle+`}</style><table><tr><td>`+content+`</td></tr></table>`,nomeapi.Medium{Inline:240*64,FirstRoom:200*64,NextRoom:200*64})))}
         check("borderimage: separated table cell uses image",fmt.Sprint(bytes.Count(tableBorderPDF("separate","","Frame"),[]byte("/PatternType 1"))),"8")
         check("borderimage: collapsed table cell retains conflict edges",fmt.Sprint(bytes.Count(tableBorderPDF("collapse","","Frame"),[]byte("/PatternType 1"))),"0")
         check("borderimage: collapse applicability follows owning table",fmt.Sprint(bytes.Count(tableBorderPDF("separate","border-collapse:collapse","Frame"),[]byte("/PatternType 1"))),"8")
@@ -19958,7 +19966,7 @@ func main() {
           check("borderimage: page decoration "+decoration,fmt.Sprint(viewports),want)
         }
         tagCfg:=nomeapi.NewConfig();tagCfg.BaseURL="https://borderimage.test/";tagCfg.Setting("pdf-ua","yes");tagCfg.Resolver("https",func(u string)resources.Outcome{return resources.Outcome{Kind:resources.Found,Bytes:realFont}})
-        tagPDF:=inflated(nomeapi.New(tagCfg).Render(`<html lang=en><title>Artifact frames</title><style>`+fontCSS+`body{font:16px A}div{width:100px;height:60px;border:10px solid;border-image:linear-gradient(red,blue) 25%}</style><div></div>`,nomeapi.Medium{Inline:240*64,FirstRoom:200*64,NextRoom:200*64}))
+        tagPDF:=inflated(mustNome(mustNome(nomeapi.New(tagCfg)).Render(`<html lang=en><title>Artifact frames</title><style>`+fontCSS+`body{font:16px A}div{width:100px;height:60px;border:10px solid;border-image:linear-gradient(red,blue) 25%}</style><div></div>`,nomeapi.Medium{Inline:240*64,FirstRoom:200*64,NextRoom:200*64})))
         check("borderimage: decorative tiles are tagged artifacts",fmt.Sprint(bytes.Count(tagPDF,[]byte("/Artifact BMC"))>=8&&!bytes.Contains(tagPDF,[]byte("/S /Figure"))),"true")
     }
 
@@ -19973,10 +19981,10 @@ func main() {
 		for _,name:=range []string{"InvoiceSerif.ttf","FeatureControls.ttf","LegacyControls.ttf","LegacyClassControls.ttf","NotoSansArabicSubset.ttf","LiberationSansBold.ttf"}{fonts[name],err=os.ReadFile(filepath.Join(os.Args[1],"..","fonts",name));if err!=nil{panic(err)}}
 		cfg:=nomeapi.NewConfig();cfg.BaseURL="https://features.example/"
 		cfg.Resolver("https",func(u string)resources.Outcome{for name,data:=range fonts{if strings.HasSuffix(u,"/"+name){return resources.Outcome{Kind:resources.Found,Bytes:data}}};return resources.Outcome{Kind:resources.Absent}})
-		eng:=nomeapi.New(cfg)
+		eng:=mustNome(nomeapi.New(cfg))
 		plan:=func(font,css,body,faceExtra string)[][4]int32{
-			d:=eng.Expand(`<html lang=en><style>@font-face{font-family:F;src:url(`+font+`);`+faceExtra+`}body{margin:0;font:16px/32px F}p{margin:0;`+css+`}</style><p>`+body+`</p>`);d.Resolve(eng)
-			pr:=eng.Project(d,nomeapi.Medium{Inline:600*64,FirstRoom:200*64,NextRoom:200*64});t:=port.NewCells();pr.DisplayList(eng,d,0,t);out:=[][4]int32{}
+			d:=mustNome(eng.Expand(`<html lang=en><style>@font-face{font-family:F;src:url(`+font+`);`+faceExtra+`}body{margin:0;font:16px/32px F}p{margin:0;`+css+`}</style><p>`+body+`</p>`));mustNome(d.Resolve(eng))
+			pr:=mustNome(eng.Project(d,nomeapi.Medium{Inline:600*64,FirstRoom:200*64,NextRoom:200*64}));t:=port.NewCells();pr.DisplayList(eng,d,0,t);out:=[][4]int32{}
 			for at:=int32(0);at<port.CellsLen(t);at=displaylist.DlNext(t,at){if (displaylist.DlOp(t,at)==displaylist.DlGlyphs() || displaylist.DlOp(t,at)==29){for i:=int32(0);i<displaylist.DlGlyphCount(t,at);i++{out=append(out,[4]int32{displaylist.DlGlyphId(t,at,i),displaylist.DlGlyphSize(t,at),displaylist.DlGlyphX(t,at,i),displaylist.DlGlyphY(t,at,i)})}}};return out
 		}
 		baseY:=map[string]int32{}
@@ -19985,8 +19993,8 @@ func main() {
 			got:=plan(tc.Font,tc.CSS,tc.Text,"");for i:=range got{got[i][3]-=baseY[tc.Font]}
 			check("CSS font features: "+tc.Name,fmt.Sprint(got),fmt.Sprint(tc.Expected))
 		}
-        clusterDoc:=eng.Expand(`<html lang=en><style>@font-face{font-family:F;src:url(FeatureControls.ttf)}body{margin:0;font:16px/32px F}p{margin:0;font-variant-caps:small-caps}</style><p>straße</p>`);clusterDoc.Resolve(eng)
-        clusterProjection:=eng.Project(clusterDoc,nomeapi.Medium{Inline:600*64,FirstRoom:200*64,NextRoom:200*64});clusterTape:=port.NewCells();clusterProjection.DisplayList(eng,clusterDoc,0,clusterTape)
+        clusterDoc:=mustNome(eng.Expand(`<html lang=en><style>@font-face{font-family:F;src:url(FeatureControls.ttf)}body{margin:0;font:16px/32px F}p{margin:0;font-variant-caps:small-caps}</style><p>straße</p>`));mustNome(clusterDoc.Resolve(eng))
+        clusterProjection:=mustNome(eng.Project(clusterDoc,nomeapi.Medium{Inline:600*64,FirstRoom:200*64,NextRoom:200*64}));clusterTape:=port.NewCells();clusterProjection.DisplayList(eng,clusterDoc,0,clusterTape)
         clusterGroups:=[]int32{}
         for clusterAt:=int32(0);clusterAt<port.CellsLen(clusterTape);clusterAt=displaylist.DlNext(clusterTape,clusterAt){if displaylist.DlOp(clusterTape,clusterAt)==29{actual:=[]rune{};for ci:=int32(0);ci<displaylist.DlActualCount(clusterTape,clusterAt);ci++{actual=append(actual,rune(port.CellsAt(clusterTape,displaylist.DlActualAt(clusterTape,clusterAt)+ci)))};if strings.ContainsRune(string(actual),223){clusterGroups=append(clusterGroups,displaylist.DlGlyphCount(clusterTape,clusterAt),int32(len(actual)))}}}
         // R3: the word is one span now; its six characters cover seven glyphs,
@@ -19997,7 +20005,7 @@ func main() {
 		// capitals of "term" (LiberationSansBold has no smcp) are one text
 		// run under one ActualText. D1171 wrote ten spans, one a cluster.
 		{
-			synthPDF := inflated(eng.Render(`<html lang=en><style>@font-face{font-family:F;src:url(LiberationSansBold.ttf)}body{margin:0;font:16px/32px F}p{margin:0}</style><p>Ab <span style="font-variant:small-caps">term</span> cd</p>`, nomeapi.Medium{Inline: 600 * 64, FirstRoom: 200 * 64, NextRoom: 200 * 64}))
+			synthPDF := inflated(mustNome(eng.Render(`<html lang=en><style>@font-face{font-family:F;src:url(LiberationSansBold.ttf)}body{margin:0;font:16px/32px F}p{margin:0}</style><p>Ab <span style="font-variant:small-caps">term</span> cd</p>`, nomeapi.Medium{Inline: 600 * 64, FirstRoom: 200 * 64, NextRoom: 200 * 64})))
 			spans := []string{}
 			for _, m := range regexp.MustCompile(`/ActualText <([0-9A-Fa-f]*)>`).FindAllSubmatch(synthPDF, -1) {
 				wide, _ := hex.DecodeString(string(m[1]))
@@ -20010,7 +20018,7 @@ func main() {
 			check("R3: synthesized small capitals are one run under one span", fmt.Sprint(spans), "[term]")
 			// AND A DECORATED RUN KEEPS ITS SPAN: the decoration strokes and
 			// the feature text's source are both stored with the box's row.
-			underPDF := inflated(eng.Render(`<html lang=en><style>@font-face{font-family:F;src:url(LiberationSansBold.ttf)}body{margin:0;font:16px/32px F}p{margin:0}</style><p>Ab <span style="font-variant:small-caps;text-decoration:underline">term</span> cd</p>`, nomeapi.Medium{Inline: 600 * 64, FirstRoom: 200 * 64, NextRoom: 200 * 64}))
+			underPDF := inflated(mustNome(eng.Render(`<html lang=en><style>@font-face{font-family:F;src:url(LiberationSansBold.ttf)}body{margin:0;font:16px/32px F}p{margin:0}</style><p>Ab <span style="font-variant:small-caps;text-decoration:underline">term</span> cd</p>`, nomeapi.Medium{Inline: 600 * 64, FirstRoom: 200 * 64, NextRoom: 200 * 64})))
 			underSpans := []string{}
 			for _, m := range regexp.MustCompile(`/ActualText <([0-9A-Fa-f]*)>`).FindAllSubmatch(underPDF, -1) {
 				wide, _ := hex.DecodeString(string(m[1]))
@@ -20024,7 +20032,7 @@ func main() {
 			if need("pdftotext", "R3: an underlined feature run extracts as its source") {
 				tmp, err := os.CreateTemp("", "nome-underfeature-*.pdf")
 				if err != nil { panic(err) }
-				tmp.Write(eng.Render(`<html lang=en><style>@font-face{font-family:F;src:url(LiberationSansBold.ttf)}body{margin:0;font:16px/32px F}p{margin:0}</style><p>Ab <span style="font-variant:small-caps;text-decoration:underline">term</span> cd</p>`, nomeapi.Medium{Inline: 600 * 64, FirstRoom: 200 * 64, NextRoom: 200 * 64}))
+				tmp.Write(mustNome(eng.Render(`<html lang=en><style>@font-face{font-family:F;src:url(LiberationSansBold.ttf)}body{margin:0;font:16px/32px F}p{margin:0}</style><p>Ab <span style="font-variant:small-caps;text-decoration:underline">term</span> cd</p>`, nomeapi.Medium{Inline: 600 * 64, FirstRoom: 200 * 64, NextRoom: 200 * 64})))
 				tmp.Close()
 				out, err := exec.Command("pdftotext", tmp.Name(), "-").Output()
 				os.Remove(tmp.Name())
@@ -20068,10 +20076,10 @@ func main() {
         check("CSS font features: last valid descriptor value wins",idsOf("InvoiceSerif.ttf","","1188",`font-feature-settings:"tnum";font-feature-settings:"tnum" off`),"[440 440 447 447]")
         check("CSS font features: normal property retains face defaults",idsOf("InvoiceSerif.ttf",`font-feature-settings:normal`,"1188",`font-feature-settings:"tnum"`),"[429 429 436 436]")
 
-		reset:=eng.Expand(`<style>p{font-kerning:none;font-feature-settings:"tnum";font:16px F}</style><p id=features>Reset</p>`)
+		reset:=mustNome(eng.Expand(`<style>p{font-kerning:none;font-feature-settings:"tnum";font:16px F}</style><p id=features>Reset</p>`))
 		check("CSS font features: font shorthand resets kerning",reset.Value(byID(reset,"features"),"font-kerning"),"auto")
 		check("CSS font features: font shorthand resets feature settings",reset.Value(byID(reset,"features"),"font-feature-settings"),"normal")
-		invalid:=eng.Expand(`<style>p{font-feature-settings:"tnum";font-feature-settings:"silly" off}</style><p id=features>Invalid</p>`)
+		invalid:=mustNome(eng.Expand(`<style>p{font-feature-settings:"tnum";font-feature-settings:"silly" off}</style><p id=features>Invalid</p>`))
 		check("CSS font features: invalid tags preserve previous valid declaration",invalid.Value(byID(invalid,"features"),"font-feature-settings"),`"tnum"`)
 	}
 
@@ -20081,11 +20089,11 @@ func main() {
     {
       cfg:=nomeapi.NewConfig();cfg.BaseURL="https://transforms.test/"
       cfg.Resolver("https",func(u string)resources.Outcome{if strings.HasSuffix(u,"a.ttf"){return resources.Outcome{Kind:resources.Found,Bytes:realFont}};return resources.Outcome{Kind:resources.Absent}})
-      eng:=nomeapi.New(cfg)
+      eng:=mustNome(nomeapi.New(cfg))
       frame:=`<html lang=en><title>Transforms</title><style>@font-face{font-family:A;src:url(a.ttf)}body{margin:0;font:16px A}p{margin:0}</style>`
       matrices:=func(css,tag string)string{
-        d:=eng.Expand(frame+`<`+tag+` style="display:block;width:100px;height:40px;background:red;`+css+`"></`+tag+`>`);d.Resolve(eng)
-        pr:=eng.Project(d,nomeapi.Medium{Inline:240*64,FirstRoom:200*64,NextRoom:200*64});t:=port.NewCells();pr.DisplayList(eng,d,0,t)
+        d:=mustNome(eng.Expand(frame+`<`+tag+` style="display:block;width:100px;height:40px;background:red;`+css+`"></`+tag+`>`));mustNome(d.Resolve(eng))
+        pr:=mustNome(eng.Project(d,nomeapi.Medium{Inline:240*64,FirstRoom:200*64,NextRoom:200*64}));t:=port.NewCells();pr.DisplayList(eng,d,0,t)
         seen:=map[string]bool{};v:=[]string{};for at:=int32(0);at<port.CellsLen(t);at=displaylist.DlNext(t,at){if displaylist.DlOp(t,at)==displaylist.DlTransform(){m:=[]int32{};for k:=int32(0);k<6;k++{v:=displaylist.DlArg(t,at,k);if k>=4{v/=16};m=append(m,v)};key:=fmt.Sprint(m);if !seen[key]{v=append(v,key);seen[key]=true}}};return strings.Join(v," | ")
       }
       for _,r:=range []struct{name,css,want string}{
@@ -20122,7 +20130,7 @@ func main() {
       }{check("HTML transforms: "+r.name,matrices(r.css,"div"),r.want)}
       for _,tag:=range []string{"span","img","svg","table"}{check("HTML transforms: layout box "+tag,matrices("transform:translate(12px,7px)",tag),"[65536 0 0 65536 768 448]")}
       painted:=func(css,body string,room int32)string{
-        d:=eng.Expand(frame+`<style>`+css+`</style>`+body);d.Resolve(eng);pr:=eng.Project(d,nomeapi.Medium{Inline:240*64,FirstRoom:room,NextRoom:room})
+        d:=mustNome(eng.Expand(frame+`<style>`+css+`</style>`+body));mustNome(d.Resolve(eng));pr:=mustNome(eng.Project(d,nomeapi.Medium{Inline:240*64,FirstRoom:room,NextRoom:room}))
         out:=[]string{}
         for pg:=int32(0);pg<pr.Pages();pg++{t:=port.NewCells();pr.DisplayList(eng,d,pg,t);ctm:=[6]float64{1,0,0,1,0,0};stack:=[][6]float64{}
           for at:=int32(0);at<port.CellsLen(t);at=displaylist.DlNext(t,at){op:=displaylist.DlOp(t,at)
@@ -20154,7 +20162,7 @@ func main() {
         {"transform:none",0,1,0},{"transform:translate(0)",1,0,0},{"transform:translate(0);z-index:5",1,0,0},
         {"transform:translate(0);position:relative;z-index:5",1,0,5},{"transform:translate(0);opacity:.5;z-index:5",1,0,0},
       }{
-        d:=eng.Expand(frame+`<div id=stack style="`+row.css+`"></div>`);pb:=port.NewCells();d.PaintBoxes(eng,pb);box:=int32(-1);for b:=int32(0);b<d.BoxCount(eng);b++{if d.BoxAt(eng,b,boxtree.BfEl())==byID(d,"stack"){box=b}}
+        d:=mustNome(eng.Expand(frame+`<div id=stack style="`+row.css+`"></div>`));pb:=port.NewCells();d.PaintBoxes(eng,pb);box:=int32(-1);for b:=int32(0);b<d.BoxCount(eng);b++{if d.BoxAt(eng,b,boxtree.BfEl())==byID(d,"stack"){box=b}}
         check("HTML transforms: stacking context "+row.css,fmt.Sprint(port.CellsAt(pb,box*6+2),port.CellsAt(pb,box*6+3),port.CellsAt(pb,box*6+4)),fmt.Sprint(row.posed,row.zauto,row.z))
       }
       check("HTML transforms: monolithic paragraph preserves line height",painted("body{line-height:20px}div{box-sizing:border-box}",`<div style="transform:translate(0);width:100px;padding:12px;background:red">A</div><div style="height:10px;background:red"></div>`,12800),"[0:0,2816 0:0,0]")
@@ -20163,11 +20171,11 @@ func main() {
       check("HTML transforms: constant homogeneous divisor",matrices("transform:matrix3d(2,0,0,0,0,4,0,0,0,0,1,0,10,20,0,2);transform-origin:0 0","div"),"[65536 0 0 131072 320 640]")
       check("HTML transforms: singular matrices hide without singular PDF CTM",matrices("transform:scale(0)","div"),"")
       check("HTML transforms: monolithic ignores descendant forced breaks",painted("",`<div style="transform:translate(0)"><div style="height:30px;background:red"></div><div style="height:30px;background:red;break-before:page"></div></div>`,6400),"[0:0,0 0:0,1920]")
-      pdf:=inflated(eng.Render(frame+`<p style="transform:rotate(5deg)">Text remains text</p>`,nomeapi.Medium{Inline:15360,FirstRoom:12800,NextRoom:12800}))
+      pdf:=inflated(mustNome(eng.Render(frame+`<p style="transform:rotate(5deg)">Text remains text</p>`,nomeapi.Medium{Inline:15360,FirstRoom:12800,NextRoom:12800})))
       check("HTML transforms: PDF retains text operators",fmt.Sprint(bytes.Contains(pdf,[]byte(" Tf"))&&bytes.Contains(pdf,[]byte(" cm"))&&len(imagesOf(pdf))==0),"true")
 
       typedScopes:=func(body string)string{
-        d:=eng.Expand(frame+body);d.Resolve(eng);pr:=eng.Project(d,nomeapi.Medium{Inline:15360,FirstRoom:12800,NextRoom:12800});t:=port.NewCells();pr.DisplayList(eng,d,0,t)
+        d:=mustNome(eng.Expand(frame+body));mustNome(d.Resolve(eng));pr:=mustNome(eng.Project(d,nomeapi.Medium{Inline:15360,FirstRoom:12800,NextRoom:12800}));t:=port.NewCells();pr.DisplayList(eng,d,0,t)
         stack:=[]int32{};valid:=true
         for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a){op:=displaylist.DlOp(t,a)
           if op==displaylist.DlTransform()||op==displaylist.DlClipPush()||op==displaylist.DlCurveClip(){stack=append(stack,op)}
@@ -20176,11 +20184,11 @@ func main() {
       }
       check("HTML transforms: display-list transform scopes pair by type",typedScopes(`<div style="transform:translate(10px);width:100px;height:40px;background:red">A</div>`),"0 true")
       check("HTML transforms: mixed transform and clip scopes pair by type",typedScopes(`<div style="transform:translate(10px);overflow:hidden;border-radius:10px;width:100px;height:40px"><p style="transform:rotate(10deg)">A</p></div>`),"0 true")
-      cfg.Setting("pdf-ua","yes");tagEng:=nomeapi.New(cfg)
-      tagRender:=func(css string)[]byte{return tagEng.Render(frame+`<p style="`+css+`">AB</p>`,nomeapi.Medium{Inline:15360,FirstRoom:12800,NextRoom:12800})}
+      cfg.Setting("pdf-ua","yes");tagEng:=mustNome(nomeapi.New(cfg))
+      tagRender:=func(css string)[]byte{return mustNome(tagEng.Render(frame+`<p style="`+css+`">AB</p>`,nomeapi.Medium{Inline:15360,FirstRoom:12800,NextRoom:12800}))}
       tagControl:=tagRender("")
       for _,css:=range []string{"transform:none","transform-origin:0 0","transform-box:content-box"}{check("HTML transforms: inactive declaration preserves tagged bytes "+css,fmt.Sprint(bytes.Equal(tagControl,tagRender(css))),"true")}
-      cfg.Setting("pdf-ua","no");nomeapi.New(cfg)
+      cfg.Setting("pdf-ua","no");mustNome(nomeapi.New(cfg))
 
 
     }
@@ -20195,9 +20203,9 @@ func main() {
     // `positioned z-auto z`; the pixels are PNG output at 96 dpi, which reads
     // the same display list the PDF and SVG backends do.
     {
-      eng:=nomeapi.New(nomeapi.NewConfig())
+      eng:=mustNome(nomeapi.New(nomeapi.NewConfig()))
       cells:=func(body string)string{
-        d:=eng.Expand(`<html lang=en><style>body{margin:0}</style>`+body);pb:=port.NewCells();d.PaintBoxes(eng,pb);box:=int32(-1)
+        d:=mustNome(eng.Expand(`<html lang=en><style>body{margin:0}</style>`+body));pb:=port.NewCells();d.PaintBoxes(eng,pb);box:=int32(-1)
         for b:=int32(0);b<d.BoxCount(eng);b++{if d.BoxAt(eng,b,boxtree.BfEl())==byID(d,"s"){box=b;break}}
         if box<0{return "no box"};return fmt.Sprint(port.CellsAt(pb,box*6+2),port.CellsAt(pb,box*6+3),port.CellsAt(pb,box*6+4))
       }
@@ -20253,7 +20261,7 @@ func main() {
 
       png96:=func(body string,points ...[2]int)string{
         page:=`<html lang=en><style>@page{size:300px 300px;margin:0}body{margin:0}</style>`+body
-        out:=nomeapi.New(nomeapi.NewConfig().Setting("output-format","png")).Render(page,nomeapi.Medium{Inline:300*64,FirstRoom:300*64,NextRoom:300*64})
+        out:=mustNome(mustNome(nomeapi.New(nomeapi.NewConfig().Setting("output-format","png"))).Render(page,nomeapi.Medium{Inline:300*64,FirstRoom:300*64,NextRoom:300*64}))
         img,err:=png.Decode(bytes.NewReader(out));if err!=nil{return "no png"}
         got:=[]string{}
         for _,p:=range points{r,g,b,a:=img.At(p[0],p[1]).RGBA();w:=255-a>>8;got=append(got,fmt.Sprint(r>>8+w," ",g>>8+w," ",b>>8+w))}
@@ -20298,7 +20306,7 @@ func main() {
         png96(`<div style="margin:100px;width:50px;height:50px;contain:paint"><div style="position:fixed;top:0;left:0;width:100px;height:100px;background:#ff0000"></div></div>`,at(120,120),at(170,170)),"255 0 0|255 255 255")
       check("D1436 paint containment: on the root it clips at the root's padding box",
         png96(`<style>html{contain:paint;height:100px}</style><div style="height:200px;background:#ff0000"></div>`,at(50,50),at(50,150)),"255 0 0|255 255 255")
-      svgOut:=string(nomeapi.New(nomeapi.NewConfig().Setting("output-format","svg")).Render(`<html lang=en><style>@page{size:300px 300px;margin:0}body{margin:0}</style><div style="width:50px;height:50px;contain:paint"><div style="width:150px;height:150px;background:#ff0000"></div></div>`,nomeapi.Medium{Inline:300*64,FirstRoom:300*64,NextRoom:300*64}))
+      svgOut:=string(mustNome(mustNome(nomeapi.New(nomeapi.NewConfig().Setting("output-format","svg"))).Render(`<html lang=en><style>@page{size:300px 300px;margin:0}body{margin:0}</style><div style="width:50px;height:50px;contain:paint"><div style="width:150px;height:150px;background:#ff0000"></div></div>`,nomeapi.Medium{Inline:300*64,FirstRoom:300*64,NextRoom:300*64})))
       check("D1436 paint containment: SVG output clips",fmt.Sprint(strings.Contains(svgOut,"clip-path")||strings.Contains(svgOut,"clipPath")),"true")
 
       // Independent formatting context: a child's margin stays inside and a
@@ -20314,7 +20322,7 @@ func main() {
       // compositing-1 3.2: a blend mode isolates the group it creates; PDF
       // draws it as a Form with /BM and the page stays the backdrop.
       iso:=`<div style="background:#00ff00;width:50px;height:50px"><div style="contain:paint;width:50px;height:50px"><div style="mix-blend-mode:multiply;width:50px;height:50px;background:#ff0000"></div></div></div>`
-      pdf:=readable(eng.Render(`<html lang=en>`+iso,nomeapi.Medium{Inline:15360,FirstRoom:12800,NextRoom:12800}))
+      pdf:=readable(mustNome(eng.Render(`<html lang=en>`+iso,nomeapi.Medium{Inline:15360,FirstRoom:12800,NextRoom:12800})))
       check("D1436 blend: a contain:paint context is the blend's isolated group in PDF",fmt.Sprint(bytes.Contains(pdf,[]byte("/BM /Multiply")),bytes.Count(pdf,[]byte("/I true"))>=1),"true true")
       check("D1436 blend: multiply inside a contain:paint context blends with nothing outside it",png96(iso,at(25,25)),"255 0 0")
       check("D1436 blend: without the context it blends with the green behind",
@@ -20332,7 +20340,7 @@ func main() {
     {
       png96:=func(body string,points ...[2]int)string{
         page:=`<html lang=en><style>@page{size:400px 300px;margin:0}body{margin:0}</style>`+body
-        out:=nomeapi.New(nomeapi.NewConfig().Setting("output-format","png")).Render(page,nomeapi.Medium{Inline:400*64,FirstRoom:300*64,NextRoom:300*64})
+        out:=mustNome(mustNome(nomeapi.New(nomeapi.NewConfig().Setting("output-format","png"))).Render(page,nomeapi.Medium{Inline:400*64,FirstRoom:300*64,NextRoom:300*64}))
         img,err:=png.Decode(bytes.NewReader(out));if err!=nil{return "no png"}
         got:=[]string{}
         for _,p:=range points{r,g,b,a:=img.At(p[0],p[1]).RGBA();w:=255-a>>8;v:="w";if r>>8+w<128&&g>>8+w<128&&b>>8+w>=128{v="B"};if r>>8+w<128&&g>>8+w>=128&&b>>8+w<128{v="G"};got=append(got,v)}
@@ -20429,7 +20437,7 @@ func main() {
       // pixel lies in the box [x0,x1) x [y0,y1).
       blue:=func(body string,boxes ...[4]int)string{
         page:=`<html lang=en><style>@page{size:400px 300px;margin:0}body{margin:0}</style>`+body
-        out:=nomeapi.New(nomeapi.NewConfig().Setting("output-format","png")).Render(page,nomeapi.Medium{Inline:400*64,FirstRoom:300*64,NextRoom:300*64})
+        out:=mustNome(mustNome(nomeapi.New(nomeapi.NewConfig().Setting("output-format","png"))).Render(page,nomeapi.Medium{Inline:400*64,FirstRoom:300*64,NextRoom:300*64}))
         img,err:=png.Decode(bytes.NewReader(out));if err!=nil{return "no png"}
         got:=[]string{}
         for _,bx:=range boxes{
@@ -20473,7 +20481,7 @@ func main() {
     {
       bb:=func(body,colour string)string{
         page:=`<html lang=en><style>@page{size:400px 300px;margin:0}body{margin:0}</style>`+body
-        raw:=nomeapi.New(nomeapi.NewConfig().Setting("output-format","png")).Render(page,nomeapi.Medium{Inline:400*64,FirstRoom:300*64,NextRoom:300*64})
+        raw:=mustNome(mustNome(nomeapi.New(nomeapi.NewConfig().Setting("output-format","png"))).Render(page,nomeapi.Medium{Inline:400*64,FirstRoom:300*64,NextRoom:300*64}))
         rd:=bytes.NewReader(raw);got:=[]string{}
         for p:=1;rd.Len()>0&&p<10;p++{
           img,err:=png.Decode(rd);if err!=nil{return "no png"}
@@ -20537,10 +20545,10 @@ func main() {
     // D1174: Backgrounds3 6.1: border-box offsets/spread, padding-box inset,
     // first shadow on top. Lengths below are CSS pixels * 64 LayoutUnits.
     {
-      cfg:=nomeapi.NewConfig();cfg.BaseURL="https://boxshadows.test/";cfg.Resolver("https",func(u string)resources.Outcome{return resources.Outcome{Kind:resources.Found,Bytes:realFont}});eng:=nomeapi.New(cfg)
+      cfg:=nomeapi.NewConfig();cfg.BaseURL="https://boxshadows.test/";cfg.Resolver("https",func(u string)resources.Outcome{return resources.Outcome{Kind:resources.Found,Bytes:realFont}});eng:=mustNome(nomeapi.New(cfg))
       trace:=func(css string)string{
-        d:=eng.Expand(`<style>body{margin:0}div{width:100px;height:40px;`+css+`}</style><div></div>`);d.Resolve(eng)
-        pr:=eng.Project(d,nomeapi.Medium{Inline:240*64,FirstRoom:200*64,NextRoom:200*64});t:=port.NewCells();pr.DisplayList(eng,d,0,t)
+        d:=mustNome(eng.Expand(`<style>body{margin:0}div{width:100px;height:40px;`+css+`}</style><div></div>`));mustNome(d.Resolve(eng))
+        pr:=mustNome(eng.Project(d,nomeapi.Medium{Inline:240*64,FirstRoom:200*64,NextRoom:200*64}));t:=port.NewCells();pr.DisplayList(eng,d,0,t)
         parts:=[]string{}
         for at:=int32(0);at<port.CellsLen(t);at=displaylist.DlNext(t,at){
           if displaylist.DlOp(t,at)==37 { parts=append(parts,fmt.Sprintf("blur:%d:%d,%d,%d,%d",displaylist.DlArg(t,at,0),displaylist.DlArg(t,at,2),displaylist.DlArg(t,at,3),displaylist.DlArg(t,at,4),displaylist.DlArg(t,at,5)));continue }
@@ -20594,8 +20602,8 @@ func main() {
       // Break3 5.4: slice clips only at broken inline edges. Top/bottom
       // outer shadows remain visible on each visual fragment.
       visibleInlineShadow:=func(mode string)string{
-        d:=eng.Expand(`<style>@font-face{font-family:A;src:url(a.ttf)}body{margin:0;font:20px/24px A}p{width:50px;margin:0}span{box-shadow:0 4px red;box-decoration-break:`+mode+`}</style><p><span>AB AB AB</span></p>`);d.Resolve(eng)
-        pr:=eng.Project(d,nomeapi.Medium{Inline:15360,FirstRoom:12800,NextRoom:12800});t:=port.NewCells();pr.DisplayList(eng,d,0,t)
+        d:=mustNome(eng.Expand(`<style>@font-face{font-family:A;src:url(a.ttf)}body{margin:0;font:20px/24px A}p{width:50px;margin:0}span{box-shadow:0 4px red;box-decoration-break:`+mode+`}</style><p><span>AB AB AB</span></p>`));mustNome(d.Resolve(eng))
+        pr:=mustNome(eng.Project(d,nomeapi.Medium{Inline:15360,FirstRoom:12800,NextRoom:12800}));t:=port.NewCells();pr.DisplayList(eng,d,0,t)
         inPath:=func(first int32,x,y float64)bool{
           parity:=false;at:=first+1;rings:=port.CellsAt(t,first)
           for r:=int32(0);r<rings;r++{n:=port.CellsAt(t,at);at++;for j:=int32(0);j<n;j++{k:=(j+1)%n;ax,ay:=float64(port.CellsAt(t,at+2*j)),float64(port.CellsAt(t,at+2*j+1));bx,by:=float64(port.CellsAt(t,at+2*k)),float64(port.CellsAt(t,at+2*k+1));if (ay>y)!=(by>y)&&x<(bx-ax)*(y-ay)/(by-ay)+ax{parity=!parity}};at+=2*n};return parity
@@ -20615,7 +20623,7 @@ func main() {
         {"blur creates only bounded mask","box-shadow:8px 6px 8px red",2,1},
         {"inset blur creates bounded mask","box-shadow:inset 8px 6px 8px red",2,1},
       }{
-        pdf:=eng.Render(`<style>body{margin:0}div{width:100px;height:40px;`+r.css+`}</style><div></div>`,nomeapi.Medium{Inline:15360,FirstRoom:12800,NextRoom:12800})
+        pdf:=mustNome(eng.Render(`<style>body{margin:0}div{width:100px;height:40px;`+r.css+`}</style><div></div>`,nomeapi.Medium{Inline:15360,FirstRoom:12800,NextRoom:12800}))
         check("CSS box shadows: "+r.name,fmt.Sprint(len(imagesOf(pdf)),bytes.Count(pdf,[]byte("/SMask"))),fmt.Sprint(r.images,r.masks))
       }
     }
@@ -20661,14 +20669,14 @@ func main() {
         cfg.Resolver("https", func(string) resources.Outcome {
             return resources.Outcome{Kind: resources.Found, Bytes: font}
         })
-        e := nomeapi.New(cfg)
+        e := mustNome(nomeapi.New(cfg))
         for _, row := range script.rows {
             html := `<style>@font-face{font-family:Indic;src:url(dev.ttf)}
                 body{margin:0;font:1000px/1000px Indic}</style><body lang=` + script.lang + `>` + row.input
             medium := nomeapi.Medium{Inline: 4000*64, FirstRoom: 2000*64, NextRoom: 2000*64}
-            d := e.Expand(html)
-            d.Resolve(e)
-            pr := e.Project(d, medium)
+            d := mustNome(e.Expand(html))
+            mustNome(d.Resolve(e))
+            pr := mustNome(e.Project(d, medium))
             tape := port.NewCells()
             pr.DisplayList(e, d, 0, tape)
             var glyphs []string
@@ -20684,7 +20692,7 @@ func main() {
             check(label+": "+row.name, strings.Join(glyphs, " "), row.want)
             switch row.name {
             case "half form and matra", "reph before right matra", "long split vowel":
-                operations := inflated(e.Render(html, medium))
+                operations := inflated(mustNome(e.Render(html, medium)))
                 actual := []byte("/ActualText " + pdfWideText(row.input))
                 check(label+": PDF retains logical source", fmt.Sprint(bytes.Contains(operations, actual)), "true")
             }
@@ -20706,13 +20714,13 @@ func main() {
         cfg.Resolver("https", func(string) resources.Outcome {
           return resources.Outcome{Kind: resources.Found, Bytes: bytesOf}
         })
-        e := nomeapi.New(cfg)
+        e := mustNome(nomeapi.New(cfg))
         html := `<style>@font-face{font-family:F;src:url(f.ttf)}
             body{margin:0;font:1000px/1000px F}</style>` + body
         medium := nomeapi.Medium{Inline: 8000 * 64, FirstRoom: 2000 * 64, NextRoom: 2000 * 64}
-        d := e.Expand(html)
-        d.Resolve(e)
-        pr := e.Project(d, medium)
+        d := mustNome(e.Expand(html))
+        mustNome(d.Resolve(e))
+        pr := mustNome(e.Project(d, medium))
         tape := port.NewCells()
         pr.DisplayList(e, d, 0, tape)
         var glyphs []string
@@ -20794,11 +20802,11 @@ func main() {
         cfg.Resolver("https", func(string) resources.Outcome {
           return resources.Outcome{Kind: resources.Found, Bytes: font}
         })
-        e := nomeapi.New(cfg)
+        e := mustNome(nomeapi.New(cfg))
         shown := regexp.MustCompile(`<([0-9A-Fa-f]+)>\]?\s*T[jJ]`)
         svgGlyphs := func(body string) string {
           html := `<style>@font-face{font-family:F;src:url(f.otf)}body{margin:0}</style>` + body
-          operations := inflated(e.Render(html, nomeapi.Medium{Inline: 8000 * 64, FirstRoom: 2000 * 64, NextRoom: 2000 * 64}))
+          operations := inflated(mustNome(e.Render(html, nomeapi.Medium{Inline: 8000 * 64, FirstRoom: 2000 * 64, NextRoom: 2000 * 64})))
           var ids []string
           for _, m := range shown.FindAllSubmatch(operations, -1) {
             v, _ := strconv.ParseUint(string(m[1]), 16, 32)
@@ -20852,10 +20860,10 @@ func main() {
         cfg.Resolver("https", func(string) resources.Outcome {
           return resources.Outcome{Kind: resources.Found, Bytes: latin}
         })
-        e := nomeapi.New(cfg)
+        e := mustNome(nomeapi.New(cfg))
         actual := func(text string) string {
           html := `<style>@font-face{font-family:F;src:url(f.ttf)}body{margin:0;font:100px F}</style>` + text
-          ops := inflated(e.Render(html, nomeapi.Medium{Inline: 8000 * 64, FirstRoom: 2000 * 64, NextRoom: 2000 * 64}))
+          ops := inflated(mustNome(e.Render(html, nomeapi.Medium{Inline: 8000 * 64, FirstRoom: 2000 * 64, NextRoom: 2000 * 64})))
           var got []string
           for _, m := range regexp.MustCompile(`/ActualText <([0-9A-Fa-f]*)>`).FindAllSubmatch(ops, -1) {
             wide, _ := hex.DecodeString(string(m[1]))
@@ -20879,10 +20887,10 @@ func main() {
         cfg.Resolver("https", func(string) resources.Outcome {
           return resources.Outcome{Kind: resources.Found, Bytes: bytesOf}
         })
-        e := nomeapi.New(cfg)
+        e := mustNome(nomeapi.New(cfg))
         text := "ꦏꦺꦴ"
         html := `<style>@font-face{font-family:F;src:url(f.ttf)}body{margin:0;font:100px F}</style>` + text
-        operations := inflated(e.Render(html, nomeapi.Medium{Inline: 8000 * 64, FirstRoom: 2000 * 64, NextRoom: 2000 * 64}))
+        operations := inflated(mustNome(e.Render(html, nomeapi.Medium{Inline: 8000 * 64, FirstRoom: 2000 * 64, NextRoom: 2000 * 64})))
         check("B9 complex scripts: USE Javanese PDF retains logical source",
           fmt.Sprint(bytes.Contains(operations, []byte("/ActualText "+pdfWideText(text)))), "true")
       }
@@ -20895,10 +20903,10 @@ func main() {
         cfg.Resolver("https", func(string) resources.Outcome {
           return resources.Outcome{Kind: resources.Found, Bytes: khmer}
         })
-        e := nomeapi.New(cfg)
+        e := mustNome(nomeapi.New(cfg))
         text := "\u1780\u17D2\u179A"
         html := `<style>@font-face{font-family:F;src:url(f.ttf)}body{margin:0;font:100px F}</style>` + text
-        operations := inflated(e.Render(html, nomeapi.Medium{Inline: 8000 * 64, FirstRoom: 2000 * 64, NextRoom: 2000 * 64}))
+        operations := inflated(mustNome(e.Render(html, nomeapi.Medium{Inline: 8000 * 64, FirstRoom: 2000 * 64, NextRoom: 2000 * 64})))
         check("B9 complex scripts: Khmer PDF retains logical source",
           fmt.Sprint(bytes.Contains(operations, []byte("/ActualText "+pdfWideText(text)))), "true")
       }
@@ -20923,7 +20931,7 @@ func main() {
       }
       cidHTML := `<!doctype html><html lang="ja"><head><title>CJK</title><style>@font-face{font-family:J;src:url(j.otf)}@page{size:400px 120px;margin:10px}body{font-family:J;font-size:40px}</style></head><body><p>日本「語」テスト</p></body></html>`
       cidMedium := nomeapi.Medium{Inline: 400 * 64, FirstRoom: 120 * 64, NextRoom: 120 * 64}
-      cidPDF := nomeapi.New(cidCfg("")).Render(cidHTML, cidMedium)
+      cidPDF := mustNome(mustNome(nomeapi.New(cidCfg(""))).Render(cidHTML, cidMedium))
       check("B9 CID-keyed CFF: embedded as a CIDFontType0C subset a third the font's size or less",
         fmt.Sprint(bytes.Contains(cidPDF, []byte("/CIDFontType0C")), len(cidPDF)*3 < len(font)), "true true")
       cidFile := func(b []byte) string {
@@ -20962,7 +20970,7 @@ func main() {
         check("B9 CID-keyed CFF: the glyphs are drawn (dark pixels at 36 dpi)", fmt.Sprint(ink > 100), "true")
       }
       if need("verapdf", "B9 CID-keyed CFF: veraPDF PDF/A-2b") {
-        a2b := cidFile(nomeapi.New(cidCfg("PDF/A-2b")).Render(cidHTML, cidMedium))
+        a2b := cidFile(mustNome(mustNome(nomeapi.New(cidCfg("PDF/A-2b"))).Render(cidHTML, cidMedium)))
         defer os.Remove(a2b)
         out, _ := exec.Command("verapdf", "--flavour", "2b", a2b).CombinedOutput()
         m := regexp.MustCompile(`isCompliant="(\w+)"`).FindSubmatch(out)
@@ -20982,12 +20990,12 @@ func main() {
     // in the page's: `top:0;left:0` in `vertical-rl` drew a 10x20 box at the
     // bottom left.
     if filter == "" || strings.Contains("D1424 positioned", filter) {
-      eng := nomeapi.New(nomeapi.NewConfig())
+      eng := mustNome(nomeapi.New(nomeapi.NewConfig()))
       med := nomeapi.Medium{Inline: 600 * 64, FirstRoom: 800 * 64, NextRoom: 800 * 64}
       at := func(html string) string {
-        d := eng.Expand(`<style>body{margin:0}.cb{position:relative;width:300px;height:200px}.s{width:30px;height:30px}.a{position:absolute;width:20px;height:10px;background:blue}</style>` + html)
-        d.Resolve(eng)
-        pr := eng.Project(d, med)
+        d := mustNome(eng.Expand(`<style>body{margin:0}.cb{position:relative;width:300px;height:200px}.s{width:30px;height:30px}.a{position:absolute;width:20px;height:10px;background:blue}</style>` + html))
+        mustNome(d.Resolve(eng))
+        pr := mustNome(eng.Project(d, med))
         t := port.NewCells()
         pr.DisplayList(eng, d, 0, t)
         var out []string
@@ -21084,12 +21092,12 @@ func main() {
     // BLOCK'S FIRST PAGE on a vertical page, and the STATIC POSITION in every
     // perpendicular frame. Fills in px on a 600px by 800px page, `p:x0..x1,y0..y1`.
     if filter == "" || strings.Contains("D1430 orthogonal", filter) {
-      eng := nomeapi.New(nomeapi.NewConfig())
+      eng := mustNome(nomeapi.New(nomeapi.NewConfig()))
       med := nomeapi.Medium{Inline: 600 * 64, FirstRoom: 800 * 64, NextRoom: 800 * 64}
       rects := func(html string, colour int32) []string {
-        d := eng.Expand(html)
-        d.Resolve(eng)
-        pr := eng.Project(d, med)
+        d := mustNome(eng.Expand(html))
+        mustNome(d.Resolve(eng))
+        pr := mustNome(eng.Project(d, med))
         var out []string
         for pg := int32(0); pg < pr.Pages(); pg++ {
           t := port.NewCells()
@@ -21210,7 +21218,7 @@ func main() {
         cfg := nomeapi.NewConfig()
         cfg.BaseURL = "https://vertical.test/"
         cfg.Resolver("https", func(string) resources.Outcome { return resources.Outcome{Kind: resources.Found, Bytes: font} })
-        return nomeapi.New(cfg)
+        return mustNome(nomeapi.New(cfg))
       }
       ecjk, elatin := vengine(cjk), vengine(latin)
       mediaBoxesOf := func(pdf []byte) string {
@@ -21220,9 +21228,9 @@ func main() {
         return `<style>@font-face{font-family:V;src:url(v.otf)}html{writing-mode:vertical-rl}body{margin:0;font:125px/125px V}` + css + `</style><body>` + body
       }
       vpaint := func(e *nomeapi.Engine, html string, m nomeapi.Medium, fills bool, page int32) string {
-        d := e.Expand(html)
-        d.Resolve(e)
-        pr := e.Project(d, m)
+        d := mustNome(e.Expand(html))
+        mustNome(d.Resolve(e))
+        pr := mustNome(e.Project(d, m))
         tape := port.NewCells()
         pr.DisplayList(e, d, page, tape)
         var out []string
@@ -21594,9 +21602,9 @@ func main() {
       // paragraph's 0..19200 down the page, unbounded across it -- inside
       // the box's own overflow clip (its 125px column at 30400).
       {
-        d := ecjk.Expand(vdoc(toe, `<div class=e>日本語日本語</div>`))
-        d.Resolve(ecjk)
-        pr := ecjk.Project(d, nomeapi.Medium{Inline: 4000 * 64, FirstRoom: 600 * 64, NextRoom: 600 * 64, Mode: wm.WmVerticalRl(), Dir: wm.WmLtr()})
+        d := mustNome(ecjk.Expand(vdoc(toe, `<div class=e>日本語日本語</div>`)))
+        mustNome(d.Resolve(ecjk))
+        pr := mustNome(ecjk.Project(d, nomeapi.Medium{Inline: 4000 * 64, FirstRoom: 600 * 64, NextRoom: 600 * 64, Mode: wm.WmVerticalRl(), Dir: wm.WmLtr()}))
         tape := port.NewCells()
         pr.DisplayList(ecjk, d, 0, tape)
         var clips []string
@@ -21689,7 +21697,7 @@ func main() {
         vpaint(ecjk, `<style>@font-face{font-family:V;src:url(v.otf)}html{writing-mode:vertical-lr}body{margin:0;font:125px/125px V;height:250px}i{float:left;width:100px;height:250px}</style><body>日本<i></i>語A`, lrmedium, true, 0),
         "82@6400,7040 85@6400,15040 92@14400,7040 18r@14912,8000")
       check("B9 vertical: vertical-lr's page box is the medium's physical size",
-        mediaBoxesOf(ecjk.Render(lrdoc("vertical-lr"), lrmedium)), "/MediaBox [0 0 450 3000]")
+        mediaBoxesOf(mustNome(ecjk.Render(lrdoc("vertical-lr"), lrmedium))), "/MediaBox [0 0 450 3000]")
       // THE ORACLE, RUN: every glyph of an upright run where HarfBuzz puts it.
       if need("hb-shape", "B9 vertical: hb-shape --direction=ttb agrees") {
         for _, o := range []struct {
@@ -21733,9 +21741,9 @@ func main() {
       // it does in a horizontal document (css-page-3 7.1: `size` is the page
       // box's width then height whatever the writing mode).
       check("B9 vertical: a vertical medium's page box is its physical size",
-        mediaBoxesOf(ecjk.Render(vdoc("", "日本"), vmedium)), "/MediaBox [0 0 225 3000]")
+        mediaBoxesOf(mustNome(ecjk.Render(vdoc("", "日本"), vmedium))), "/MediaBox [0 0 225 3000]")
       check("B9 vertical: @page size is the page box's width then height in a vertical document",
-        mediaBoxesOf(ecjk.Render(strings.Replace(vdoc("", "日本"), `<style>`, `<style>@page{size:400px 600px;margin:0}`, 1), vmedium)), "/MediaBox [0 0 300 450]")
+        mediaBoxesOf(mustNome(ecjk.Render(strings.Replace(vdoc("", "日本"), `<style>`, `<style>@page{size:400px 600px;margin:0}`, 1), vmedium))), "/MediaBox [0 0 300 450]")
       // THE PDF KEEPS THE LOGICAL ORDER: each stretch is one command in run
       // order, upright and turned alike, so the content stream reads as the
       // source does (`-raw`; Poppler breaks the column into lines, which the
@@ -21745,7 +21753,7 @@ func main() {
       // AND THE CUT LINE EXTRACTS AS WHAT IT SHOWS: the visible 日 and the
       // marker's U+2026 (its glyph carries the character).
       if need("pdftotext", "B9 vertical: a vertical text-overflow line extracts as its visible text and U+2026") {
-        pdf := ecjk.Render(vdoc(".e{height:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}", `<div class=e>日本語日本語</div>`), vmedium)
+        pdf := mustNome(ecjk.Render(vdoc(".e{height:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}", `<div class=e>日本語日本語</div>`), vmedium))
         tmp, err := os.CreateTemp("", "nome-vertical-*.pdf")
         if err != nil { panic(err) }
         tmp.Write(pdf)
@@ -21757,7 +21765,7 @@ func main() {
       }
       if need("pdftotext", "B9 vertical: the PDF's text is in logical order") {
         long := strings.Repeat("日本語", 30)
-        pdf := ecjk.Render(vdoc("", "日本AB語"+long+"END"), vmedium)
+        pdf := mustNome(ecjk.Render(vdoc("", "日本AB語"+long+"END"), vmedium))
         tmp, err := os.CreateTemp("", "nome-vertical-*.pdf")
         if err != nil { panic(err) }
         tmp.Write(pdf)
@@ -21767,8 +21775,8 @@ func main() {
         if err != nil { panic(err) }
         check("B9 vertical: the PDF's text is in logical order", strings.Join(strings.Fields(string(out)), ""), "日本AB語"+long+"END")
         for _, lr := range []struct{ mode string; wmode int32 }{{"vertical-lr", wm.WmVerticalLr()}, {"sideways-lr", wm.WmSidewaysLr()}} {
-          pdf := ecjk.Render(strings.Replace(vdoc("", "日本AB語"+long+"END"), "vertical-rl", lr.mode, 1),
-            nomeapi.Medium{Inline: 4000 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64, Mode: lr.wmode, Dir: wm.WmLtr()})
+          pdf := mustNome(ecjk.Render(strings.Replace(vdoc("", "日本AB語"+long+"END"), "vertical-rl", lr.mode, 1),
+            nomeapi.Medium{Inline: 4000 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64, Mode: lr.wmode, Dir: wm.WmLtr()}))
           tmp, err := os.CreateTemp("", "nome-vertical-*.pdf")
           if err != nil { panic(err) }
           tmp.Write(pdf)
@@ -21780,7 +21788,7 @@ func main() {
         }
         // AN ORTHOGONAL FLOW TOO (D1357): a vertical paragraph of several
         // columns in a horizontal document, then a horizontal one.
-        opdf := ecjk.Render(hdoc("", "<p>日本AB語"+long+"END</p><div>XYZ</div>"), nomeapi.Medium{Inline: 4000 * 64, FirstRoom: 600 * 64, NextRoom: 600 * 64})
+        opdf := mustNome(ecjk.Render(hdoc("", "<p>日本AB語"+long+"END</p><div>XYZ</div>"), nomeapi.Medium{Inline: 4000 * 64, FirstRoom: 600 * 64, NextRoom: 600 * 64}))
         otmp, err := os.CreateTemp("", "nome-vertical-*.pdf")
         if err != nil { panic(err) }
         otmp.Write(opdf)
@@ -21803,7 +21811,7 @@ func main() {
       tcfg := nomeapi.NewConfig()
       tcfg.BaseURL = "https://vertical.test/"
       tcfg.Resolver("https", func(string) resources.Outcome { return resources.Outcome{Kind: resources.Found, Bytes: tfont} })
-      teng := nomeapi.New(tcfg)
+      teng := mustNome(nomeapi.New(tcfg))
       tmedium := func(mode int32) nomeapi.Medium {
         return nomeapi.Medium{Inline: 4000 * 64, FirstRoom: 600 * 64, NextRoom: 600 * 64, Mode: mode, Dir: wm.WmLtr()}
       }
@@ -21811,9 +21819,9 @@ func main() {
         return `<style>@font-face{font-family:V;src:url(v.otf)}html{writing-mode:` + mode + `}body{margin:0;font:20px/20px V}td{padding:0;inline-size:100px;block-size:50px}` + css + `</style><body>` + body
       }
       tfills := func(html string, m nomeapi.Medium) string {
-        d := teng.Expand(html)
-        d.Resolve(teng)
-        pr := teng.Project(d, m)
+        d := mustNome(teng.Expand(html))
+        mustNome(d.Resolve(teng))
+        pr := mustNome(teng.Project(d, m))
         tape := port.NewCells()
         pr.DisplayList(teng, d, 0, tape)
         var out []string
@@ -21948,14 +21956,14 @@ func main() {
       ccfg := nomeapi.NewConfig()
       ccfg.BaseURL = "https://collapse.test/"
       ccfg.Resolver("https", func(string) resources.Outcome { return resources.Outcome{Kind: resources.Found, Bytes: cfont} })
-      ceng := nomeapi.New(ccfg)
+      ceng := mustNome(nomeapi.New(ccfg))
       cdoc := func(mode, css, body string) string {
         return `<style>@font-face{font-family:V;src:url(v.otf)}html{writing-mode:` + mode + `}body{margin:0;font:20px/20px V}td{padding:0;inline-size:100px;block-size:50px}` + css + `</style><body>` + body
       }
       cfills := func(html string, m nomeapi.Medium) string {
-        d := ceng.Expand(html)
-        d.Resolve(ceng)
-        pr := ceng.Project(d, m)
+        d := mustNome(ceng.Expand(html))
+        mustNome(d.Resolve(ceng))
+        pr := mustNome(ceng.Project(d, m))
         tape := port.NewCells()
         pr.DisplayList(ceng, d, 0, tape)
         var out []string
@@ -22042,13 +22050,13 @@ func main() {
       scfg := nomeapi.NewConfig()
       scfg.BaseURL = "https://span.test/"
       scfg.Resolver("https", func(string) resources.Outcome { return resources.Outcome{Kind: resources.Found, Bytes: sfont} })
-      seng := nomeapi.New(scfg)
+      seng := mustNome(nomeapi.New(scfg))
       spage := nomeapi.Medium{Inline: 600 * 64, FirstRoom: 4000 * 64, NextRoom: 4000 * 64}
       // Each filled rectangle's colour and inline extent, in paint order.
       sfills := func(css, body string) string {
-        d := seng.Expand(`<style>@font-face{font-family:V;src:url(v.otf)}body{margin:0;font:20px/20px V}table{border-spacing:0}td{padding:0}.n{white-space:nowrap}` + css + `</style><body>` + body)
-        d.Resolve(seng)
-        pr := seng.Project(d, spage)
+        d := mustNome(seng.Expand(`<style>@font-face{font-family:V;src:url(v.otf)}body{margin:0;font:20px/20px V}table{border-spacing:0}td{padding:0}.n{white-space:nowrap}` + css + `</style><body>` + body))
+        mustNome(d.Resolve(seng))
+        pr := mustNome(seng.Project(d, spage))
         tape := port.NewCells()
         pr.DisplayList(seng, d, 0, tape)
         var out []string
@@ -22163,16 +22171,16 @@ func main() {
         src.WriteString(`</body></html>`)
         omedium := nomeapi.Medium{Inline: 6400, FirstRoom: 5120, NextRoom: 5120}
         ocfg := func(mode, up string) *nomeapi.Engine {
-            return nomeapi.New(nomeapi.NewConfig().Setting("extensions", "off").Setting("conformance", "none").Setting("pdf-ua", "no").Setting("imposition", mode).Setting("n-up", up).Setting("duplex", "simplex"))
+            return mustNome(nomeapi.New(nomeapi.NewConfig().Setting("extensions", "off").Setting("conformance", "none").Setting("pdf-ua", "no").Setting("imposition", mode).Setting("n-up", up).Setting("duplex", "simplex")))
         }
-        one := ocfg("cut", "1").Render(src.String(), omedium)
+        one := mustNome(ocfg("cut", "1").Render(src.String(), omedium))
         check("D1438 orient: one-up pages carry /Rotate 270 and 90, the media box unturned",
             fmt.Sprint(bytes.Count(one, []byte("/Rotate 270")), bytes.Count(one, []byte("/Rotate 90")), bytes.Count(one, []byte("/MediaBox [0 0 75 60]"))),
             "1 1 5")
         // `size` and `page-orientation` in one rule: the orientation is not a
         // size (its own bucket), and an invalid value is `upright`.
-        both := ocfg("cut", "1").Render(`<style>@page{size:100px 80px;margin:0;page-orientation:rotate-right}</style><p>x`, omedium)
-        bad := ocfg("cut", "1").Render(`<style>@page{size:100px 80px;margin:0;page-orientation:sideways}</style><p>x`, omedium)
+        both := mustNome(ocfg("cut", "1").Render(`<style>@page{size:100px 80px;margin:0;page-orientation:rotate-right}</style><p>x`, omedium))
+        bad := mustNome(ocfg("cut", "1").Render(`<style>@page{size:100px 80px;margin:0;page-orientation:sideways}</style><p>x`, omedium))
         check("D1438 orient: beside `size`, and an invalid value is upright",
             fmt.Sprint(bytes.Count(both, []byte("/Rotate 90")), bytes.Count(both, []byte("/MediaBox [0 0 75 60]")), bytes.Count(bad, []byte("/Rotate"))),
             "1 1 0")
@@ -22183,7 +22191,7 @@ func main() {
             }
             return strings.Join(got, " | ")
         }
-        two := ocfg("cut", "2").Render(src.String(), omedium)
+        two := mustNome(ocfg("cut", "2").Render(src.String(), omedium))
         check("D1438 orient: two-up places turned Forms in a cell of the placed size",
             fmt.Sprint(bytes.Count(two, []byte("/MediaBox [0 0 150 75]")), bytes.Count(two, []byte("/Rotate")))+" "+cms(two),
             "3 0 0 1 -1 0 60 0 | 1 0 0 1 75 15 | 0 -1 1 0 0 75 | 1 0 0 1 75 15 | 1 0 0 1 0 15")
@@ -22208,11 +22216,11 @@ func main() {
       ccfg := nomeapi.NewConfig()
       ccfg.BaseURL = "https://cjk.test/"
       ccfg.Resolver("https", func(string) resources.Outcome { return resources.Outcome{Kind: resources.Found, Bytes: cfont} })
-      ceng := nomeapi.New(ccfg)
+      ceng := mustNome(nomeapi.New(ccfg))
       ctape := func(width int32, css, lang, body string) string {
-        d := ceng.Expand(`<style>@font-face{font-family:V;src:url(v.otf)}body{margin:0;font:125px/125px V}` + css + `</style><body lang=` + lang + `>` + body)
-        d.Resolve(ceng)
-        pr := ceng.Project(d, nomeapi.Medium{Inline: width, FirstRoom: 2000 * 64, NextRoom: 2000 * 64})
+        d := mustNome(ceng.Expand(`<style>@font-face{font-family:V;src:url(v.otf)}body{margin:0;font:125px/125px V}` + css + `</style><body lang=` + lang + `>` + body))
+        mustNome(d.Resolve(ceng))
+        pr := mustNome(ceng.Project(d, nomeapi.Medium{Inline: width, FirstRoom: 2000 * 64, NextRoom: 2000 * 64}))
         tape := port.NewCells()
         pr.DisplayList(ceng, d, 0, tape)
         var out []string
@@ -22347,14 +22355,14 @@ func main() {
       rcfg := nomeapi.NewConfig()
       rcfg.BaseURL = "https://ruby.test/"
       rcfg.Resolver("https", func(string) resources.Outcome { return resources.Outcome{Kind: resources.Found, Bytes: rfont} })
-      reng := nomeapi.New(rcfg)
+      reng := mustNome(nomeapi.New(rcfg))
       rdoc := func(css, lang, body string) string {
         return `<style>@font-face{font-family:V;src:url(v.otf)}body{margin:0;font:125px/125px V}` + css + `</style><body lang=` + lang + `>` + body
       }
       rtape := func(m nomeapi.Medium, html string) string {
-        d := reng.Expand(html)
-        d.Resolve(reng)
-        pr := reng.Project(d, m)
+        d := mustNome(reng.Expand(html))
+        mustNome(d.Resolve(reng))
+        pr := mustNome(reng.Project(d, m))
         tape := port.NewCells()
         pr.DisplayList(reng, d, 0, tape)
         var out []string
@@ -22443,7 +22451,7 @@ func main() {
       // EXTRACTION: an annotation's glyphs carry an empty ActualText, so the
       // text extracted is the bases in order.
       if need("pdftotext", "B14 ruby: the PDF's text is the bases in order") {
-        pdf := reng.Render(rdoc("", "ja", "語<ruby>日<rt>語</rt>本<rt>語語</rt></ruby>語"), hm(wide))
+        pdf := mustNome(reng.Render(rdoc("", "ja", "語<ruby>日<rt>語</rt>本<rt>語語</rt></ruby>語"), hm(wide)))
         tmp, err := os.CreateTemp("", "nome-ruby-*.pdf")
         if err != nil { panic(err) }
         tmp.Write(pdf)
@@ -22472,14 +22480,14 @@ func main() {
       ecfg := nomeapi.NewConfig()
       ecfg.BaseURL = "https://emphasis.test/"
       ecfg.Resolver("https", func(string) resources.Outcome { return resources.Outcome{Kind: resources.Found, Bytes: efont} })
-      eeng := nomeapi.New(ecfg)
+      eeng := mustNome(nomeapi.New(ecfg))
       edoc := func(css, lang, body string) string {
         return `<style>@font-face{font-family:E;src:url(e.otf)}body{margin:0;font:125px/125px E}` + css + `</style><body lang=` + lang + `>` + body
       }
       etape := func(m nomeapi.Medium, html string) string {
-        d := eeng.Expand(html)
-        d.Resolve(eeng)
-        pr := eeng.Project(d, m)
+        d := mustNome(eeng.Expand(html))
+        mustNome(d.Resolve(eeng))
+        pr := mustNome(eeng.Project(d, m))
         tape := port.NewCells()
         pr.DisplayList(eeng, d, 0, tape)
         var out []string
@@ -22592,7 +22600,7 @@ func main() {
       check("B14 hanging: only the element's own value counts",
         hw(24000, "b{hanging-punctuation:force-end}", "語語<b>語、</b>語"), "113@0,7488 113@8000,7488 | 113@16000,7488 48@24000,7488 | 113@0,15488")
       if need("pdftotext", "B14 emphasis: the PDF's text has no marks in it") {
-        pdf := eeng.Render(edoc("body{text-emphasis-style:filled}", "ja", "語語"), ehm)
+        pdf := mustNome(eeng.Render(edoc("body{text-emphasis-style:filled}", "ja", "語語"), ehm))
         tmp, err := os.CreateTemp("", "nome-emphasis-*.pdf")
         if err != nil { panic(err) }
         tmp.Write(pdf)
@@ -22618,9 +22626,9 @@ func main() {
         tcfg := nomeapi.NewConfig()
         tcfg.BaseURL = "https://thai.test/"
         tcfg.Resolver("https", func(string) resources.Outcome { return resources.Outcome{Kind: resources.Found, Bytes: tfont} })
-        teng := nomeapi.New(tcfg)
+        teng := mustNome(nomeapi.New(tcfg))
         tlines := func(w int32, css, body string) string {
-          pdf := teng.Render(`<style>@font-face{font-family:T;src:url(t.ttf)}body{margin:0;font:40px/60px T}`+css+`</style><body lang=th>`+body, nomeapi.Medium{Inline: w, FirstRoom: 2000 * 64, NextRoom: 2000 * 64})
+          pdf := mustNome(teng.Render(`<style>@font-face{font-family:T;src:url(t.ttf)}body{margin:0;font:40px/60px T}`+css+`</style><body lang=th>`+body, nomeapi.Medium{Inline: w, FirstRoom: 2000 * 64, NextRoom: 2000 * 64}))
           tmp, err := os.CreateTemp("", "nome-thai-*.pdf")
           if err != nil { panic(err) }
           tmp.Write(pdf)
@@ -22670,12 +22678,12 @@ func main() {
           if setup != nil {
             if err := setup(cfg); err != nil { return "refused: " + err.Error(), "" }
           }
-          eng := nomeapi.New(cfg)
-          d := eng.Expand(`<style>@font-face{font-family:T;src:url(t.ttf)}body{margin:0;font:40px/60px T;width:1px}</style><body lang=` + lang + `>` + body)
-          d.Resolve(eng)
-          pr := eng.Project(d, nomeapi.Medium{Inline: 2000 * 64, FirstRoom: 4000 * 64, NextRoom: 4000 * 64,
-            Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()})
-          pdf := eng.Emit(pr, d)
+          eng := mustNome(nomeapi.New(cfg))
+          d := mustNome(eng.Expand(`<style>@font-face{font-family:T;src:url(t.ttf)}body{margin:0;font:40px/60px T;width:1px}</style><body lang=` + lang + `>` + body))
+          mustNome(d.Resolve(eng))
+          pr := mustNome(eng.Project(d, nomeapi.Medium{Inline: 2000 * 64, FirstRoom: 4000 * 64, NextRoom: 4000 * 64,
+            Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()}))
+          pdf := mustNome(eng.Emit(pr, d))
           tmp, err := os.CreateTemp("", "nome-sea-*.pdf")
           if err != nil { panic(err) }
           tmp.Write(pdf)
@@ -22804,9 +22812,9 @@ func main() {
         cfg := nomeapi.NewConfig()
         cfg.BaseURL = "https://thai.test/"
         cfg.Resolver("https", func(string) resources.Outcome { return resources.Outcome{Kind: resources.Found, Bytes: tfont} })
-        eng := nomeapi.New(cfg)
+        eng := mustNome(nomeapi.New(cfg))
         lines := func(w int32, css, body string) string {
-          pdf := eng.Render(`<style>@font-face{font-family:T;src:url(t.ttf)}body{margin:0;font:40px/60px T;width:`+fmt.Sprint(w/64)+`px}`+css+`</style><body lang=th>`+body, nomeapi.Medium{Inline: 2000 * 64, FirstRoom: 2000 * 64, NextRoom: 2000 * 64})
+          pdf := mustNome(eng.Render(`<style>@font-face{font-family:T;src:url(t.ttf)}body{margin:0;font:40px/60px T;width:`+fmt.Sprint(w/64)+`px}`+css+`</style><body lang=th>`+body, nomeapi.Medium{Inline: 2000 * 64, FirstRoom: 2000 * 64, NextRoom: 2000 * 64}))
           tmp, err := os.CreateTemp("", "nome-thai-*.pdf")
           if err != nil { panic(err) }
           tmp.Write(pdf)
@@ -22824,10 +22832,10 @@ func main() {
     // D1175: Text Decoration3 4/5.1. Shadow copies retain original glyph ids;
     // independent unshadowed origins let CSS px*64 predict their displacement.
     {
-      cfg:=nomeapi.NewConfig();cfg.BaseURL="https://textshadows.test/";cfg.Resolver("https",func(u string)resources.Outcome{return resources.Outcome{Kind:resources.Found,Bytes:realFont}});eng:=nomeapi.New(cfg)
+      cfg:=nomeapi.NewConfig();cfg.BaseURL="https://textshadows.test/";cfg.Resolver("https",func(u string)resources.Outcome{return resources.Outcome{Kind:resources.Found,Bytes:realFont}});eng:=mustNome(nomeapi.New(cfg))
       tapeOf:=func(css,html,override string)*port.Cells{
-        d:=eng.Expand(`<style>@font-face{font-family:A;src:url(a.ttf)}body{margin:0}p{margin:0;font:20px/24px A;`+css+`}`+override+`</style><p>`+html+`</p>`);d.Resolve(eng)
-        pr:=eng.Project(d,nomeapi.Medium{Inline:300*64,FirstRoom:200*64,NextRoom:200*64});t:=port.NewCells();pr.DisplayList(eng,d,0,t);return t
+        d:=mustNome(eng.Expand(`<style>@font-face{font-family:A;src:url(a.ttf)}body{margin:0}p{margin:0;font:20px/24px A;`+css+`}`+override+`</style><p>`+html+`</p>`));mustNome(d.Resolve(eng))
+        pr:=mustNome(eng.Project(d,nomeapi.Medium{Inline:300*64,FirstRoom:200*64,NextRoom:200*64}));t:=port.NewCells();pr.DisplayList(eng,d,0,t);return t
       }
       trace:=func(css,html string)string{
         base:=tapeOf(css,html,`*{text-shadow:none!important;color:black!important}`);orig:=map[int32][2]int32{}
@@ -22872,19 +22880,19 @@ func main() {
         {"sharp shadows remain native text","text-shadow:8px 6px red",0,0},
         {"blur leaves main text native","text-shadow:8px 6px 8px red",2,1},
       }{
-        pdf:=eng.Render(`<style>@font-face{font-family:A;src:url(a.ttf)}body{margin:0;font:20px A;`+r.css+`}</style>AB`,nomeapi.Medium{Inline:15360,FirstRoom:12800,NextRoom:12800})
+        pdf:=mustNome(eng.Render(`<style>@font-face{font-family:A;src:url(a.ttf)}body{margin:0;font:20px A;`+r.css+`}</style>AB`,nomeapi.Medium{Inline:15360,FirstRoom:12800,NextRoom:12800}))
         check("CSS text shadows: "+r.name,fmt.Sprint(len(imagesOf(pdf)),bytes.Count(pdf,[]byte("/SMask"))),fmt.Sprint(r.images,r.masks))
       }
       // A nonempty finite glyph blurred by a positive Gaussian has positive,
       // partial coverage. The actual encoded planes are inflated independently.
       for _,f:=range []struct{name string;data []byte}{{"TrueType",realFont},{"CFF",cffFace}}{
-        fc:=nomeapi.NewConfig();fc.BaseURL="https://textshadows-font.test/";fontBytes:=f.data;fc.Resolver("https",func(u string)resources.Outcome{return resources.Outcome{Kind:resources.Found,Bytes:fontBytes}});fe:=nomeapi.New(fc)
-        pdf:=fe.Render(`<style>@font-face{font-family:A;src:url(a.font)}body{margin:0;font:20px A;text-shadow:8px 6px 8px red}</style>AB`,nomeapi.Medium{Inline:15360,FirstRoom:12800,NextRoom:12800});maxAlpha:=byte(0)
+        fc:=nomeapi.NewConfig();fc.BaseURL="https://textshadows-font.test/";fontBytes:=f.data;fc.Resolver("https",func(u string)resources.Outcome{return resources.Outcome{Kind:resources.Found,Bytes:fontBytes}});fe:=mustNome(nomeapi.New(fc))
+        pdf:=mustNome(fe.Render(`<style>@font-face{font-family:A;src:url(a.font)}body{margin:0;font:20px A;text-shadow:8px 6px 8px red}</style>AB`,nomeapi.Medium{Inline:15360,FirstRoom:12800,NextRoom:12800}));maxAlpha:=byte(0)
         for _,im:=range imagesOf(pdf){if strings.Contains(im.dict,"/DeviceGray"){for _,v:=range im.plain{if v>maxAlpha{maxAlpha=v}}}}
         check("CSS text shadows: "+f.name+" encoded blur retains glyph ink",fmt.Sprint(maxAlpha>0,maxAlpha<255,bytes.Contains(pdf,[]byte("/ToUnicode"))),"true true true")
       }
       for _,margin:=range []int{0,100}{
-        pdf:=eng.Render(fmt.Sprintf(`<style>@font-face{font-family:A;src:url(a.ttf)}body{margin:0}p{margin:%dpx 0 0;width:48px;height:24px;font:20px/24px A;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 0 4px red}</style><p>ABABAB</p>`,margin),nomeapi.Medium{Inline:300*64,FirstRoom:240*64,NextRoom:240*64});maxAlpha:=byte(0)
+        pdf:=mustNome(eng.Render(fmt.Sprintf(`<style>@font-face{font-family:A;src:url(a.ttf)}body{margin:0}p{margin:%dpx 0 0;width:48px;height:24px;font:20px/24px A;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 0 4px red}</style><p>ABABAB</p>`,margin),nomeapi.Medium{Inline:300*64,FirstRoom:240*64,NextRoom:240*64}));maxAlpha:=byte(0)
         for _,im:=range imagesOf(pdf){if strings.Contains(im.dict,"/DeviceGray"){for _,v:=range im.plain{if v>maxAlpha{maxAlpha=v}}}}
         check(fmt.Sprintf("CSS text shadows: ellipsis mask retains ink at margin %d",margin),fmt.Sprint(maxAlpha>0),"true")
       }
@@ -22894,7 +22902,7 @@ func main() {
         check("CSS text shadows: transparent foreground retains native logical glyphs",fmt.Sprint(native),"2")
       }
       for _,color:=range []string{"black","transparent"}{
-        pdf:=eng.Render(`<style>@font-face{font-family:A;src:url(a.ttf)}body{margin:0;font:20px A;color:`+color+`;text-shadow:60px 6px 8px red}</style>AB`,nomeapi.Medium{Inline:300*64,FirstRoom:200*64,NextRoom:200*64})
+        pdf:=mustNome(eng.Render(`<style>@font-face{font-family:A;src:url(a.ttf)}body{margin:0;font:20px A;color:`+color+`;text-shadow:60px 6px 8px red}</style>AB`,nomeapi.Medium{Inline:300*64,FirstRoom:200*64,NextRoom:200*64}))
         packets:=regexp.MustCompile(`(?m)^BT\n/F[0-9]+ `).FindAll(inflated(pdf),-1)
         check("CSS text shadows: blurred copies retain native text packets "+color,fmt.Sprint(len(packets)),"2")
       }
@@ -22905,12 +22913,12 @@ func main() {
     // D1177: Sizing4 4.1-4.4: spec sizes in CSS pixels, observed by
     // aspectratio-chrome through the acceptance CDP harness before fixing.
     {
-      ratioConfig:=nomeapi.NewConfig();ratioConfig.BaseURL="https://ratio.test/";ratioConfig.Resolver("https",func(u string)resources.Outcome{return resources.Outcome{Kind:resources.Found,Bytes:realFont}});eng:=nomeapi.New(ratioConfig)
+      ratioConfig:=nomeapi.NewConfig();ratioConfig.BaseURL="https://ratio.test/";ratioConfig.Resolver("https",func(u string)resources.Outcome{return resources.Outcome{Kind:resources.Found,Bytes:realFont}});eng:=mustNome(nomeapi.New(ratioConfig))
       var ratioCases []struct{Name,CSS,Markup string; Width,Height,Child int32; ParentCSS string `json:"parent_css"`}
       ratioBytes,ratioError:=os.ReadFile(filepath.Join(filepath.Dir(os.Args[1]),"acceptance/aspectinput/cases.json"));if ratioError!=nil{panic(ratioError)};if err:=json.Unmarshal(ratioBytes,&ratioCases);err!=nil{panic(err)}
       for _,r:=range ratioCases {
         child:="";if r.Child>0{child=`<div style="height:100px"></div>`};markup:=`<div id=probe>`+child+`</div>`;if r.Markup!=""{markup=strings.ReplaceAll(r.Markup,"{id}","probe")};if r.ParentCSS!=""{markup=`<section style="`+r.ParentCSS+`">`+markup+`</section>`}
-        d:=eng.Expand(`<!doctype html><style>@font-face{font-family:Ratio;src:url(a.ttf)}body{margin:0;width:200px;font-family:Ratio}#probe{background:red;`+r.CSS+`}</style>`+markup);d.Resolve(eng);pr:=eng.Project(d,nomeapi.Medium{Inline:200*64,FirstRoom:400*64,NextRoom:400*64});t:=port.NewCells();pr.DisplayList(eng,d,0,t);got:="0,0"
+        d:=mustNome(eng.Expand(`<!doctype html><style>@font-face{font-family:Ratio;src:url(a.ttf)}body{margin:0;width:200px;font-family:Ratio}#probe{background:red;`+r.CSS+`}</style>`+markup));mustNome(d.Resolve(eng));pr:=mustNome(eng.Project(d,nomeapi.Medium{Inline:200*64,FirstRoom:400*64,NextRoom:400*64}));t:=port.NewCells();pr.DisplayList(eng,d,0,t);got:="0,0"
         for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a){if displaylist.DlOp(t,a)==displaylist.DlFill()&&displaylist.DlFillColour(t,a)==-65536 {f:=displaylist.DlFillPathAt(t,a);n:=port.CellsAt(t,f+1);var x,y int32;for i:=int32(0);i<n;i++{xx,yy:=port.CellsAt(t,f+2+i*2),port.CellsAt(t,f+3+i*2);if xx>x{x=xx};if yy>y{y=yy}};got=fmt.Sprintf("%d,%d",x,y)}}
         check("aspect ratio: "+r.Name,got,fmt.Sprintf("%d,%d",r.Width*64,r.Height*64))
       }
@@ -22920,45 +22928,45 @@ func main() {
     // Cases are authored independently and printed by formprint-chrome.
     {
       var cases []struct{Name,HTML,Text string};raw,err:=os.ReadFile(filepath.Join(os.Args[1],"../acceptance/forminput/cases.json"));if err!=nil{panic(err)};if err=json.Unmarshal(raw,&cases);err!=nil{panic(err)}
-      c:=nomeapi.NewConfig();c.BaseURL="https://forms.test/";c.Resolver("https",func(u string)resources.Outcome{return resources.Outcome{Kind:resources.Found,Bytes:realFont}});eng:=nomeapi.New(c)
+      c:=nomeapi.NewConfig();c.BaseURL="https://forms.test/";c.Resolver("https",func(u string)resources.Outcome{return resources.Outcome{Kind:resources.Found,Bytes:realFont}});eng:=mustNome(nomeapi.New(c))
       frame:=`<!doctype html><style>@font-face{font-family:A;src:url(a.ttf)}body{margin:0;font:16px A}input,select,textarea,button,label{font:16px A}#probe{display:block;width:240px}textarea{height:64px}</style>`
-      glyphs:=func(markup string)string{d:=eng.Expand(frame+markup);d.Resolve(eng);pr:=eng.Project(d,nomeapi.Medium{Inline:320*64,FirstRoom:200*64,NextRoom:200*64});var ids []int32;for page:=int32(0);page<pr.Pages();page++{t:=port.NewCells();pr.DisplayList(eng,d,page,t);for at:=int32(0);at<port.CellsLen(t);at=displaylist.DlNext(t,at){if displaylist.DlOp(t,at)==displaylist.DlGlyphs()||displaylist.DlOp(t,at)==29{for j:=int32(0);j<displaylist.DlGlyphCount(t,at);j++{id:=displaylist.DlGlyphId(t,at,j);if id!=3{ids=append(ids,id)}}}}};return fmt.Sprint(ids)}
+      glyphs:=func(markup string)string{d:=mustNome(eng.Expand(frame+markup));mustNome(d.Resolve(eng));pr:=mustNome(eng.Project(d,nomeapi.Medium{Inline:320*64,FirstRoom:200*64,NextRoom:200*64}));var ids []int32;for page:=int32(0);page<pr.Pages();page++{t:=port.NewCells();pr.DisplayList(eng,d,page,t);for at:=int32(0);at<port.CellsLen(t);at=displaylist.DlNext(t,at){if displaylist.DlOp(t,at)==displaylist.DlGlyphs()||displaylist.DlOp(t,at)==29{for j:=int32(0);j<displaylist.DlGlyphCount(t,at);j++{id:=displaylist.DlGlyphId(t,at,j);if id!=3{ids=append(ids,id)}}}}};return fmt.Sprint(ids)}
       for _,r:=range cases {check("static forms: "+r.Name,glyphs(r.HTML),glyphs(`<span id=probe>`+html.EscapeString(r.Text)+`</span>`))}
       // Chrome native date segments have one CSS px on each side of
       // each slash; compare relative pens to independently shaped text.
       {
-        pens:=func(markup string)[]int32{d:=eng.Expand(frame+markup);d.Resolve(eng);pr:=eng.Project(d,nomeapi.Medium{Inline:320*64,FirstRoom:200*64,NextRoom:200*64});t:=port.NewCells();pr.DisplayList(eng,d,0,t);var xs []int32;for at:=int32(0);at<port.CellsLen(t);at=displaylist.DlNext(t,at){if displaylist.DlOp(t,at)==displaylist.DlGlyphs(){for j:=int32(0);j<displaylist.DlGlyphCount(t,at);j++{xs=append(xs,displaylist.DlGlyphX(t,at,j))}}};return xs}
+        pens:=func(markup string)[]int32{d:=mustNome(eng.Expand(frame+markup));mustNome(d.Resolve(eng));pr:=mustNome(eng.Project(d,nomeapi.Medium{Inline:320*64,FirstRoom:200*64,NextRoom:200*64}));t:=port.NewCells();pr.DisplayList(eng,d,0,t);var xs []int32;for at:=int32(0);at<port.CellsLen(t);at=displaylist.DlNext(t,at){if displaylist.DlOp(t,at)==displaylist.DlGlyphs(){for j:=int32(0);j<displaylist.DlGlyphCount(t,at);j++{xs=append(xs,displaylist.DlGlyphX(t,at,j))}}};return xs}
         native,plain:=pens(`<input id=probe type=date value=2026-10-27>`),pens(`<span id=probe>10/27/2026</span>`);var delta []int32;if len(native)==10&&len(plain)==10{for j:=range native{delta=append(delta,native[j]-native[0]-plain[j]+plain[0])}};check("static forms: date segment spacing",fmt.Sprint(delta),"[0 0 64 128 128 192 256 256 256 256]")
       }
       // HTML 15.3.12: 200 content + 16 padding + 4 border = 220;
       // 20 legend + 8 top padding + 20 body + 10 bottom edge = 58.
-      for _,r:=range cases {if r.Name!="fieldset caption"&&r.Name!="fieldset automatic caption"{continue};captionWidth:="4096";if r.Name=="fieldset automatic caption"{captionWidth="1622"};d:=eng.Expand(frame+r.HTML);d.Resolve(eng);pr:=eng.Project(d,nomeapi.Medium{Inline:320*64,FirstRoom:200*64,NextRoom:200*64});t:=port.NewCells();pr.DisplayList(eng,d,0,t)
+      for _,r:=range cases {if r.Name!="fieldset caption"&&r.Name!="fieldset automatic caption"{continue};captionWidth:="4096";if r.Name=="fieldset automatic caption"{captionWidth="1622"};d:=mustNome(eng.Expand(frame+r.HTML));mustNome(d.Resolve(eng));pr:=mustNome(eng.Project(d,nomeapi.Medium{Inline:320*64,FirstRoom:200*64,NextRoom:200*64}));t:=port.NewCells();pr.DisplayList(eng,d,0,t)
         for _,row:=range []struct{name,want string;color int32}{{"fieldset","0,576,14080,3136",-986896},{"legend","640,0,"+captionWidth+",1280",-65536},{"body","640,1792,12800,1280",-16776961}}{got:="missing";for at:=int32(0);at<port.CellsLen(t);at=displaylist.DlNext(t,at){if displaylist.DlOp(t,at)==displaylist.DlFill()&&displaylist.DlFillColour(t,at)==row.color{p:=displaylist.DlFillPathAt(t,at);n:=port.CellsAt(t,p+1);x0,y0,x1,y1:=int32(1<<30),int32(1<<30),int32(-1<<30),int32(-1<<30);for j:=int32(0);j<n;j++{x,y:=port.CellsAt(t,p+2+j*2),port.CellsAt(t,p+3+j*2);if x<x0{x0=x};if x>x1{x1=x};if y<y0{y0=y};if y>y1{y1=y}};got=fmt.Sprintf("%d,%d,%d,%d",x0,y0,x1-x0,y1-y0)}};check("static forms: geometry "+row.name,got,row.want)}
       }
-      for _,r:=range []struct{markup string;width int32}{{`<progress id=probe max=10 value=4></progress>`,96*64},{`<meter id=probe max=10 value=6></meter>`,144*64}}{d:=eng.Expand(frame+r.markup);d.Resolve(eng);pr:=eng.Project(d,nomeapi.Medium{Inline:320*64,FirstRoom:200*64,NextRoom:200*64});t:=port.NewCells();pr.DisplayList(eng,d,0,t);got:=int32(-1);for at:=int32(0);at<port.CellsLen(t);at=displaylist.DlNext(t,at){if displaylist.DlOp(t,at)==displaylist.DlFill(){color:=displaylist.DlFillColour(t,at);if color==-16747009||color==-15696880{p:=displaylist.DlFillPathAt(t,at);got=port.CellsAt(t,p+4)-port.CellsAt(t,p+2)}}};check("static forms: native fractional bar "+r.markup,fmt.Sprint(got),fmt.Sprint(r.width))}
-      for _,typ:=range []string{"checkbox","radio"}{for _,state:=range []string{""," checked"}{d:=eng.Expand(frame+`<input id=probe type=`+typ+state+`>`);d.Resolve(eng);pr:=eng.Project(d,nomeapi.Medium{Inline:320*64,FirstRoom:200*64,NextRoom:200*64});t:=port.NewCells();pr.DisplayList(eng,d,0,t);blue:=false;for at:=int32(0);at<port.CellsLen(t);at=displaylist.DlNext(t,at){if displaylist.DlOp(t,at)==displaylist.DlFill()&&displaylist.DlFillColour(t,at)==-16747009{blue=true}};check("static forms: native checked mark "+typ+state,fmt.Sprint(blue),fmt.Sprint(state!=""))}}
+      for _,r:=range []struct{markup string;width int32}{{`<progress id=probe max=10 value=4></progress>`,96*64},{`<meter id=probe max=10 value=6></meter>`,144*64}}{d:=mustNome(eng.Expand(frame+r.markup));mustNome(d.Resolve(eng));pr:=mustNome(eng.Project(d,nomeapi.Medium{Inline:320*64,FirstRoom:200*64,NextRoom:200*64}));t:=port.NewCells();pr.DisplayList(eng,d,0,t);got:=int32(-1);for at:=int32(0);at<port.CellsLen(t);at=displaylist.DlNext(t,at){if displaylist.DlOp(t,at)==displaylist.DlFill(){color:=displaylist.DlFillColour(t,at);if color==-16747009||color==-15696880{p:=displaylist.DlFillPathAt(t,at);got=port.CellsAt(t,p+4)-port.CellsAt(t,p+2)}}};check("static forms: native fractional bar "+r.markup,fmt.Sprint(got),fmt.Sprint(r.width))}
+      for _,typ:=range []string{"checkbox","radio"}{for _,state:=range []string{""," checked"}{d:=mustNome(eng.Expand(frame+`<input id=probe type=`+typ+state+`>`));mustNome(d.Resolve(eng));pr:=mustNome(eng.Project(d,nomeapi.Medium{Inline:320*64,FirstRoom:200*64,NextRoom:200*64}));t:=port.NewCells();pr.DisplayList(eng,d,0,t);blue:=false;for at:=int32(0);at<port.CellsLen(t);at=displaylist.DlNext(t,at){if displaylist.DlOp(t,at)==displaylist.DlFill()&&displaylist.DlFillColour(t,at)==-16747009{blue=true}};check("static forms: native checked mark "+typ+state,fmt.Sprint(blue),fmt.Sprint(state!=""))}}
       {
-        d:=eng.Expand(frame+`<form><input id=probe type=radio name=pay checked><input type=radio name=pay checked></form>`);d.Resolve(eng);pr:=eng.Project(d,nomeapi.Medium{Inline:320*64,FirstRoom:200*64,NextRoom:200*64});t:=port.NewCells();pr.DisplayList(eng,d,0,t);blue:=0;for at:=int32(0);at<port.CellsLen(t);at=displaylist.DlNext(t,at){if displaylist.DlOp(t,at)==displaylist.DlFill()&&displaylist.DlFillColour(t,at)==-16747009{blue++}};check("static forms: radio group last checked wins",fmt.Sprint(blue),"2")
+        d:=mustNome(eng.Expand(frame+`<form><input id=probe type=radio name=pay checked><input type=radio name=pay checked></form>`));mustNome(d.Resolve(eng));pr:=mustNome(eng.Project(d,nomeapi.Medium{Inline:320*64,FirstRoom:200*64,NextRoom:200*64}));t:=port.NewCells();pr.DisplayList(eng,d,0,t);blue:=0;for at:=int32(0);at<port.CellsLen(t);at=displaylist.DlNext(t,at){if displaylist.DlOp(t,at)==displaylist.DlFill()&&displaylist.DlFillColour(t,at)==-16747009{blue++}};check("static forms: radio group last checked wins",fmt.Sprint(blue),"2")
       }
       // SPEC 2.3: the returned display-list command count agrees with
       // the actual tape. Native paths and caption clips count as commands.
       for _,markup:=range []string{`<input type=checkbox>`,`<input type=checkbox checked>`,`<input type=radio>`,`<input type=radio checked>`,`<select><option>Paid</option></select>`,`<progress value=.4></progress>`,`<meter value=.6></meter>`,`<input type=date value=2026-10-27>`,`<fieldset><legend>Billing</legend>Body</fieldset>`}{
-        d:=eng.Expand(frame+markup);d.Resolve(eng);pr:=eng.Project(d,nomeapi.Medium{Inline:320*64,FirstRoom:200*64,NextRoom:200*64});t:=port.NewCells();reported:=pr.DisplayList(eng,d,0,t);actual:=int32(0);for at:=int32(0);at<port.CellsLen(t);at=displaylist.DlNext(t,at){actual++};check("static forms: command count "+markup,fmt.Sprint(reported),fmt.Sprint(actual))
+        d:=mustNome(eng.Expand(frame+markup));mustNome(d.Resolve(eng));pr:=mustNome(eng.Project(d,nomeapi.Medium{Inline:320*64,FirstRoom:200*64,NextRoom:200*64}));t:=port.NewCells();reported:=pr.DisplayList(eng,d,0,t);actual:=int32(0);for at:=int32(0);at<port.CellsLen(t);at=displaylist.DlNext(t,at){actual++};check("static forms: command count "+markup,fmt.Sprint(reported),fmt.Sprint(actual))
       }
-      c.Setting("pdf-ua","yes");tageng:=nomeapi.New(c);tagged:=string(inflated(tageng.Render(`<html lang=en><title>Static forms</title>`+frame+`<label for=x>Customer</label><input id=x value=ABC><input type=checkbox checked aria-label=Paid><input type=radio aria-label=Transfer><button>Approve</button><progress aria-hidden=true value=.4></progress><meter aria-hidden=true value=.6></meter></html>`,nomeapi.Medium{Inline:320*64,FirstRoom:200*64,NextRoom:200*64})))
+      c.Setting("pdf-ua","yes");tageng:=mustNome(nomeapi.New(c));tagged:=string(inflated(mustNome(tageng.Render(`<html lang=en><title>Static forms</title>`+frame+`<label for=x>Customer</label><input id=x value=ABC><input type=checkbox checked aria-label=Paid><input type=radio aria-label=Transfer><button>Approve</button><progress aria-hidden=true value=.4></progress><meter aria-hidden=true value=.6></meter></html>`,nomeapi.Medium{Inline:320*64,FirstRoom:200*64,NextRoom:200*64}))))
       for _,token:=range []string{"/Role /tv /checked /off","/Role /cb /checked /on","/Role /rb /checked /off","/Role /pb /checked /off","/Desc "+pdfWideText("Customer")} {check("static forms: tagged "+token,fmt.Sprint(strings.Contains(tagged,token)),"true")}
       check("static forms: four semantic controls",fmt.Sprint(strings.Count(tagged,"/S /Form ")),"4")
       check("static forms: no interactive fields",fmt.Sprint(strings.Contains(tagged,"/AcroForm")||strings.Contains(tagged,"/Subtype /Widget")),"false")
-      c.Setting("pdf-ua","no");nomeapi.New(c)
+      c.Setting("pdf-ua","no");mustNome(nomeapi.New(c))
 
     }
 
     if filter == "" || strings.Contains("raster filter: source halo, backdrop and zero", filter) {
-        eng := nomeapi.New(nomeapi.NewConfig())
+        eng := mustNome(nomeapi.New(nomeapi.NewConfig()))
         frame := `<!doctype html><style>html,body{margin:0}div{position:absolute}</style>`
         medium := nomeapi.Medium{Inline:40*64, FirstRoom:32*64, NextRoom:32*64}
         render := func(markup string) (*pdfImage, *pdfImage) {
-            return splitImages(imagesOf(eng.Render(frame+markup,medium)))
+            return splitImages(imagesOf(mustNome(eng.Render(frame+markup,medium))))
         }
         _, shape := render(`<div style="left:12px;top:12px;width:16px;height:12px;background:red;filter:blur(2px)"></div>`)
         halo := shape != nil && strings.Contains(shape.dict,"/Width 34") &&
@@ -22995,7 +23003,7 @@ func main() {
     {
       var cases []struct{Name,CSS,HTML string;RGB []int32}
       raw,e:=os.ReadFile(filepath.Join(os.Args[1],"../acceptance/filterinput/cases.json"));if e!=nil{panic(e)};if e=json.Unmarshal(raw,&cases);e!=nil{panic(e)}
-      c:=nomeapi.NewConfig();c.BaseURL="https://filter.test/";c.Resolver("https",func(u string)resources.Outcome{return resources.Outcome{Kind:resources.Found,Bytes:realFont}});eng:=nomeapi.New(c)
+      c:=nomeapi.NewConfig();c.BaseURL="https://filter.test/";c.Resolver("https",func(u string)resources.Outcome{return resources.Outcome{Kind:resources.Found,Bytes:realFont}});eng:=mustNome(nomeapi.New(c))
       nativeColors:=func(pdf []byte)[][]int32 {
         var colors [][]int32;var current []int32
         for _,line:=range strings.Split(string(inflated(pdf)),"\n"){
@@ -23006,12 +23014,12 @@ func main() {
       frame:=`<style>@font-face{font-family:A;src:url(a.ttf)}body{margin:0;font:12px A}</style>`
       for index,r:=range cases{
         if index>=53&&r.Name!="per-function clamping"&&r.Name!="native inline glyph"&&r.Name!="native SVG glyph"&&r.Name!="long matrix chain"{continue}
-        pdf:=eng.Render(frame+r.HTML,nomeapi.Medium{Inline:240*64,FirstRoom:180*64,NextRoom:180*64});colors:=nativeColors(pdf);found:=false
+        pdf:=mustNome(eng.Render(frame+r.HTML,nomeapi.Medium{Inline:240*64,FirstRoom:180*64,NextRoom:180*64}));colors:=nativeColors(pdf);found:=false
         for _,color:=range colors{good:=true;for j,v:=range r.RGB{d:=color[j]-v;if d<0{d=-d};if d>2{good=false}};if good{found=true}}
         check("CSS filters: native color "+r.Name,fmt.Sprint(found),"true")
       }
       for _,r:=range []struct{css,token string}{{"opacity(.5)","/ca 0.502"},{"drop-shadow(20px 20px black)","/SMask"}}{
-        pdf:=inflated(eng.Render(frame+`<div style="width:80px;height:40px;background:rgb(200,80,40);filter:`+r.css+`">Native foreground</div>`,nomeapi.Medium{Inline:240*64,FirstRoom:180*64,NextRoom:180*64}));check("CSS filters: effect reaches PDF "+r.css,fmt.Sprint(bytes.Contains(pdf,[]byte(r.token))),"true")
+        pdf:=inflated(mustNome(eng.Render(frame+`<div style="width:80px;height:40px;background:rgb(200,80,40);filter:`+r.css+`">Native foreground</div>`,nomeapi.Medium{Inline:240*64,FirstRoom:180*64,NextRoom:180*64})));check("CSS filters: effect reaches PDF "+r.css,fmt.Sprint(bytes.Contains(pdf,[]byte(r.token))),"true")
       }
     }
 
@@ -23023,15 +23031,15 @@ func main() {
       c:=nomeapi.NewConfig();c.BaseURL="https://filter.test/";c.Resolver("https",func(u string)resources.Outcome{
         path:=strings.TrimPrefix(u,"https://filter.test/");if strings.HasSuffix(path,".ttf"){return resources.Outcome{Kind:resources.Found,Bytes:realFont}}
         b,e:=os.ReadFile(filepath.Join(os.Args[1],"../acceptance",path));if e!=nil{return resources.Outcome{Kind:resources.Absent}};return resources.Outcome{Kind:resources.Found,Bytes:b}
-      });eng:=nomeapi.New(c)
+      });eng:=mustNome(nomeapi.New(c))
       for i,r:=range cases {
         input,e:=os.ReadFile(filepath.Join(os.Args[1],fmt.Sprintf("../acceptance/filterinput/case-%02d.html",i)));if e!=nil{panic(e)}
-        pdf:=eng.Render(string(input),nomeapi.Medium{Inline:240*64,FirstRoom:180*64,NextRoom:180*64})
+        pdf:=mustNome(eng.Render(string(input),nomeapi.Medium{Inline:240*64,FirstRoom:180*64,NextRoom:180*64}))
         check("CSS filters: source admission "+r.Name,fmt.Sprint(bytes.Contains(pdf,[]byte("/Subtype /Image"))),fmt.Sprint(r.Raster||r.AuthoredBitmap))
         if r.AuthoredBitmap && strings.Contains(r.Name,"native PNG") {check("CSS filters: source compression retained "+r.Name,fmt.Sprint(bytes.Contains(pdf,[]byte("/DeviceN"))),"true")}
 
         if i>=80&&i<=84 {
-          d:=eng.Expand(string(input));d.Resolve(eng);pr:=eng.Project(d,nomeapi.Medium{Inline:240*64,FirstRoom:180*64,NextRoom:180*64});t:=port.NewCells();pr.DisplayList(eng,d,0,t);got:="missing"
+          d:=mustNome(eng.Expand(string(input)));mustNome(d.Resolve(eng));pr:=mustNome(eng.Project(d,nomeapi.Medium{Inline:240*64,FirstRoom:180*64,NextRoom:180*64}));t:=port.NewCells();pr.DisplayList(eng,d,0,t);got:="missing"
           for at:=int32(0);at<port.CellsLen(t);at=displaylist.DlNext(t,at){if displaylist.DlOp(t,at)==displaylist.DlFill()&&displaylist.DlFillColour(t,at)==-65536{q:=displaylist.DlFillPathAt(t,at);got=fmt.Sprintf("%d,%d",port.CellsAt(t,q+2),port.CellsAt(t,q+3))}}
           want:="640,640";if i==80||i==82{want="2560,1920"};check("CSS filters: containing block "+r.Name,got,want)
         }
@@ -23041,7 +23049,7 @@ func main() {
     // D1185: Position3 3.4, unscrolled sticky constraints retain normal flow.
     {
       for _,r:=range []struct{name,position string;spacer,want int32}{{"first sticky","sticky",0,20},{"later sticky","sticky",60,60},{"first relative control","relative",0,20},{"later relative control","relative",60,80}}{
-        c:=nomeapi.NewConfig();c.BaseURL="https://sticky.test/";c.Resolver("https",func(u string)resources.Outcome{return resources.Outcome{Kind:resources.Found,Bytes:realFont}});eng:=nomeapi.New(c);d:=eng.Expand(fmt.Sprintf(`<style>@font-face{font-family:A;src:url(a.ttf)}body{margin:0;font:12px A}section{height:180px}#probe{position:%s;top:20px;height:20px;width:80px;background:red}</style><section><div style="height:%dpx"></div><div id=probe></div></section>`,r.position,r.spacer));d.Resolve(eng);pr:=eng.Project(d,nomeapi.Medium{Inline:240*64,FirstRoom:180*64,NextRoom:180*64});t:=port.NewCells();pr.DisplayList(eng,d,0,t);got:=int32(-1)
+        c:=nomeapi.NewConfig();c.BaseURL="https://sticky.test/";c.Resolver("https",func(u string)resources.Outcome{return resources.Outcome{Kind:resources.Found,Bytes:realFont}});eng:=mustNome(nomeapi.New(c));d:=mustNome(eng.Expand(fmt.Sprintf(`<style>@font-face{font-family:A;src:url(a.ttf)}body{margin:0;font:12px A}section{height:180px}#probe{position:%s;top:20px;height:20px;width:80px;background:red}</style><section><div style="height:%dpx"></div><div id=probe></div></section>`,r.position,r.spacer)));mustNome(d.Resolve(eng));pr:=mustNome(eng.Project(d,nomeapi.Medium{Inline:240*64,FirstRoom:180*64,NextRoom:180*64}));t:=port.NewCells();pr.DisplayList(eng,d,0,t);got:=int32(-1)
         for at:=int32(0);at<port.CellsLen(t);at=displaylist.DlNext(t,at){if displaylist.DlOp(t,at)==displaylist.DlFill()&&displaylist.DlFillColour(t,at)==-65536{q:=displaylist.DlFillPathAt(t,at);got=port.CellsAt(t,q+3)}}
         check("sticky print: "+r.name,fmt.Sprint(got),fmt.Sprint(r.want*64))
       }
@@ -23049,19 +23057,19 @@ func main() {
 
     {
       var cases []struct{Name,HTML string;Rect []int32};raw,e:=os.ReadFile(filepath.Join(os.Args[1],"../acceptance/stickyinput/cases.json"));if e!=nil{panic(e)};if e=json.Unmarshal(raw,&cases);e!=nil{panic(e)}
-      c:=nomeapi.NewConfig();c.BaseURL="https://sticky-cases.test/";c.Resolver("https",func(u string)resources.Outcome{return resources.Outcome{Kind:resources.Found,Bytes:realFont}});eng:=nomeapi.New(c)
-      for _,r:=range []struct{css string;want string}{{"position:sticky","1 0 0"},{"position:sticky;z-index:5","1 0 5"},{"position:relative","1 1 0"},{"position:static","0 1 0"}}{d:=eng.Expand(`<div id=stack style="`+r.css+`"></div>`);pb:=port.NewCells();d.PaintBoxes(eng,pb);box:=int32(-1);for b:=int32(0);b<d.BoxCount(eng);b++{if d.BoxAt(eng,b,boxtree.BfEl())==byID(d,"stack"){box=b}};check("sticky print: stacking "+r.css,fmt.Sprint(port.CellsAt(pb,box*6+2),port.CellsAt(pb,box*6+3),port.CellsAt(pb,box*6+4)),r.want)}
+      c:=nomeapi.NewConfig();c.BaseURL="https://sticky-cases.test/";c.Resolver("https",func(u string)resources.Outcome{return resources.Outcome{Kind:resources.Found,Bytes:realFont}});eng:=mustNome(nomeapi.New(c))
+      for _,r:=range []struct{css string;want string}{{"position:sticky","1 0 0"},{"position:sticky;z-index:5","1 0 5"},{"position:relative","1 1 0"},{"position:static","0 1 0"}}{d:=mustNome(eng.Expand(`<div id=stack style="`+r.css+`"></div>`));pb:=port.NewCells();d.PaintBoxes(eng,pb);box:=int32(-1);for b:=int32(0);b<d.BoxCount(eng);b++{if d.BoxAt(eng,b,boxtree.BfEl())==byID(d,"stack"){box=b}};check("sticky print: stacking "+r.css,fmt.Sprint(port.CellsAt(pb,box*6+2),port.CellsAt(pb,box*6+3),port.CellsAt(pb,box*6+4)),r.want)}
       for _,r:=range cases{
-        d:=eng.Expand(`<style>@font-face{font-family:A;src:url(a.ttf)}body{margin:0;font:12px A}.case{height:180px}</style><section class=case>`+r.HTML+`</section>`);d.Resolve(eng);pr:=eng.Project(d,nomeapi.Medium{Inline:240*64,FirstRoom:180*64,NextRoom:180*64});t:=port.NewCells();pr.DisplayList(eng,d,0,t);var got []int32
+        d:=mustNome(eng.Expand(`<style>@font-face{font-family:A;src:url(a.ttf)}body{margin:0;font:12px A}.case{height:180px}</style><section class=case>`+r.HTML+`</section>`));mustNome(d.Resolve(eng));pr:=mustNome(eng.Project(d,nomeapi.Medium{Inline:240*64,FirstRoom:180*64,NextRoom:180*64}));t:=port.NewCells();pr.DisplayList(eng,d,0,t);var got []int32
         for at:=int32(0);at<port.CellsLen(t);at=displaylist.DlNext(t,at){if displaylist.DlOp(t,at)==displaylist.DlFill()&&displaylist.DlFillColour(t,at)==int32(-1043416){f:=displaylist.DlFillPathAt(t,at);n:=port.CellsAt(t,f+1);x0,y0,x1,y1:=int32(1<<30),int32(1<<30),int32(-1<<30),int32(-1<<30);for j:=int32(0);j<n;j++{x,y:=port.CellsAt(t,f+2+j*2),port.CellsAt(t,f+3+j*2);if x<x0{x0=x};if x>x1{x1=x};if y<y0{y0=y};if y>y1{y1=y}};got=[]int32{x0,y0,x1-x0,y1-y0}}}
         want:=make([]int32,4);for i,v:=range r.Rect{want[i]=v*64};check("sticky print: geometry "+r.Name,fmt.Sprint(got),fmt.Sprint(want))
       }
     }
 
     {
-      c:=nomeapi.NewConfig();c.BaseURL="https://sticky-pages.test/";c.Resolver("https",func(u string)resources.Outcome{return resources.Outcome{Kind:resources.Found,Bytes:realFont}});eng:=nomeapi.New(c)
+      c:=nomeapi.NewConfig();c.BaseURL="https://sticky-pages.test/";c.Resolver("https",func(u string)resources.Outcome{return resources.Outcome{Kind:resources.Found,Bytes:realFont}});eng:=mustNome(nomeapi.New(c))
       for _,r:=range []struct{name string;rects [][]int32}{{"two-top",[][]int32{{0,20,80,20},{0,0,80,20}}},{"bottom-before-next",[][]int32{{0,140,80,20},{}}},{"bottom-after-first",[][]int32{{},{0,0,80,20}}}}{
-        raw,e:=os.ReadFile(filepath.Join(os.Args[1],"../acceptance/stickyinput/"+r.name+".html"));if e!=nil{panic(e)};d:=eng.Expand(string(raw));d.Resolve(eng);pr:=eng.Project(d,nomeapi.Medium{Inline:240*64,FirstRoom:180*64,NextRoom:180*64});check("sticky print: pages "+r.name,fmt.Sprint(pr.Pages()),"2")
+        raw,e:=os.ReadFile(filepath.Join(os.Args[1],"../acceptance/stickyinput/"+r.name+".html"));if e!=nil{panic(e)};d:=mustNome(eng.Expand(string(raw)));mustNome(d.Resolve(eng));pr:=mustNome(eng.Project(d,nomeapi.Medium{Inline:240*64,FirstRoom:180*64,NextRoom:180*64}));check("sticky print: pages "+r.name,fmt.Sprint(pr.Pages()),"2")
         for page,want:=range r.rects{t:=port.NewCells();pr.DisplayList(eng,d,int32(page),t);var got []int32;x0,y0,x1,y1:=int32(1<<30),int32(1<<30),int32(-1<<30),int32(-1<<30)
          for at:=int32(0);at<port.CellsLen(t);at=displaylist.DlNext(t,at){if displaylist.DlOp(t,at)==displaylist.DlFill()&&displaylist.DlFillColour(t,at)==int32(-1043416){f:=displaylist.DlFillPathAt(t,at);n:=port.CellsAt(t,f+1);for j:=int32(0);j<n;j++{x,y:=port.CellsAt(t,f+2+j*2),port.CellsAt(t,f+3+j*2);if x<x0{x0=x};if x>x1{x1=x};if y<y0{y0=y};if y>y1{y1=y}}}}
          if y0<0{y0=0};if y1>180*64{y1=180*64};if y1>y0&&x1>x0{got=[]int32{x0,y0,x1-x0,y1-y0}};expected:=make([]int32,len(want));for i,v:=range want{expected[i]=v*64};check(fmt.Sprintf("sticky print: pagination %s page%d",r.name,page),fmt.Sprint(got),fmt.Sprint(expected))
@@ -23071,20 +23079,20 @@ func main() {
 
     // D1184: Images3 5.2 and SVG1.1 11.7.5, image dictionaries are per use.
     {
-      pngBytes:=buildPNG(2,1,2,false,nil,nil,func(x,y,c int)byte {if c==x {return 255};return 0});c:=nomeapi.NewConfig();c.BaseURL="https://interpolate.test/";c.Resolver("https",func(u string)resources.Outcome{if strings.HasSuffix(u,"a.ttf"){return resources.Outcome{Kind:resources.Found,Bytes:realFont}};return resources.Outcome{Kind:resources.Found,Bytes:pngBytes}});eng:=nomeapi.New(c)
+      pngBytes:=buildPNG(2,1,2,false,nil,nil,func(x,y,c int)byte {if c==x {return 255};return 0});c:=nomeapi.NewConfig();c.BaseURL="https://interpolate.test/";c.Resolver("https",func(u string)resources.Outcome{if strings.HasSuffix(u,"a.ttf"){return resources.Outcome{Kind:resources.Found,Bytes:realFont}};return resources.Outcome{Kind:resources.Found,Bytes:pngBytes}});eng:=mustNome(nomeapi.New(c))
       for _,r:=range []struct{css,want string}{{"auto",""},{"pixelated","false"},{"crisp-edges","false"},{"smooth","true"}}{
-        pdf:=readable(eng.Render(`<style>@font-face{font-family:A;src:url(a.ttf)}body{margin:0;font:12px A;image-rendering:`+r.css+`}</style><img src="x.png" width=80 height=40>`,nomeapi.Medium{Inline:200*64,FirstRoom:120*64,NextRoom:120*64}))
+        pdf:=readable(mustNome(eng.Render(`<style>@font-face{font-family:A;src:url(a.ttf)}body{margin:0;font:12px A;image-rendering:`+r.css+`}</style><img src="x.png" width=80 height=40>`,nomeapi.Medium{Inline:200*64,FirstRoom:120*64,NextRoom:120*64})))
         value:="";if bytes.Contains(pdf,[]byte("/Interpolate false")){value="false"};if bytes.Contains(pdf,[]byte("/Interpolate true")){value="true"};check("image rendering: inherited "+r.css,value,r.want)
       }
     }
 
     {
       var cases []struct{Name,HTML string;Mode int32};raw,e:=os.ReadFile(filepath.Join(os.Args[1],"../acceptance/renderinput/cases.json"));if e!=nil{panic(e)};if e=json.Unmarshal(raw,&cases);e!=nil{panic(e)}
-      pngBytes:=buildPNG(2,1,2,false,nil,nil,func(x,y,c int)byte {if c==x{return 255};return 0});c:=nomeapi.NewConfig();c.BaseURL="https://sampling.test/";c.Resolver("https",func(u string)resources.Outcome{if strings.HasSuffix(u,"a.ttf"){return resources.Outcome{Kind:resources.Found,Bytes:realFont}};return resources.Outcome{Kind:resources.Found,Bytes:pngBytes}});eng:=nomeapi.New(c)
+      pngBytes:=buildPNG(2,1,2,false,nil,nil,func(x,y,c int)byte {if c==x{return 255};return 0});c:=nomeapi.NewConfig();c.BaseURL="https://sampling.test/";c.Resolver("https",func(u string)resources.Outcome{if strings.HasSuffix(u,"a.ttf"){return resources.Outcome{Kind:resources.Found,Bytes:realFont}};return resources.Outcome{Kind:resources.Found,Bytes:pngBytes}});eng:=mustNome(nomeapi.New(c))
       for _,r:=range cases{
-        pdf:=readable(eng.Render(`<style>@font-face{font-family:A;src:url(a.ttf)}body{margin:0;font:12px A}</style>`+r.HTML,nomeapi.Medium{Inline:200*64,FirstRoom:120*64,NextRoom:120*64}));value:="auto";if bytes.Contains(pdf,[]byte("/Interpolate false")){value="nearest"};if bytes.Contains(pdf,[]byte("/Interpolate true")){value="smooth"};check("image rendering: "+r.Name,value,[]string{"auto","nearest","smooth"}[r.Mode])
+        pdf:=readable(mustNome(eng.Render(`<style>@font-face{font-family:A;src:url(a.ttf)}body{margin:0;font:12px A}</style>`+r.HTML,nomeapi.Medium{Inline:200*64,FirstRoom:120*64,NextRoom:120*64})));value:="auto";if bytes.Contains(pdf,[]byte("/Interpolate false")){value="nearest"};if bytes.Contains(pdf,[]byte("/Interpolate true")){value="smooth"};check("image rendering: "+r.Name,value,[]string{"auto","nearest","smooth"}[r.Mode])
       }
-      pdf:=readable(eng.Render(`<style>@font-face{font-family:A;src:url(a.ttf)}body{font:12px A}</style><img src=x.png style="image-rendering:pixelated" width=40 height=20><img src=x.png style="image-rendering:smooth" width=40 height=20>`,nomeapi.Medium{Inline:200*64,FirstRoom:120*64,NextRoom:120*64}));check("image rendering: same asset independent uses",fmt.Sprint(bytes.Contains(pdf,[]byte("/Interpolate true"))&&bytes.Contains(pdf,[]byte("/Interpolate false"))),"true")
+      pdf:=readable(mustNome(eng.Render(`<style>@font-face{font-family:A;src:url(a.ttf)}body{font:12px A}</style><img src=x.png style="image-rendering:pixelated" width=40 height=20><img src=x.png style="image-rendering:smooth" width=40 height=20>`,nomeapi.Medium{Inline:200*64,FirstRoom:120*64,NextRoom:120*64})));check("image rendering: same asset independent uses",fmt.Sprint(bytes.Contains(pdf,[]byte("/Interpolate true"))&&bytes.Contains(pdf,[]byte("/Interpolate false"))),"true")
     }
 
     // D1183: Compositing1 3.2-3.4 and 10; independent float arithmetic
@@ -23093,16 +23101,16 @@ func main() {
       var cases []struct{Name,HTML string;Mode int32;SVG bool}
       b,e:=os.ReadFile(filepath.Join(os.Args[1],"../acceptance/blendinput/cases.json"));if e!=nil{panic(e)};if e=json.Unmarshal(b,&cases);e!=nil{panic(e)}
       names:=[]string{"Normal","Multiply","Screen","Overlay","Darken","Lighten","ColorDodge","ColorBurn","HardLight","SoftLight","Difference","Exclusion","Hue","Saturation","Color","Luminosity"}
-      blendConfig:=nomeapi.NewConfig();blendConfig.BaseURL="https://blend.test/";blendConfig.Resolver("https",func(u string) resources.Outcome{if strings.HasSuffix(u,"a.ttf"){return resources.Outcome{Kind:resources.Found,Bytes:realFont}};return resources.Outcome{Kind:resources.Absent}});eng:=nomeapi.New(blendConfig)
+      blendConfig:=nomeapi.NewConfig();blendConfig.BaseURL="https://blend.test/";blendConfig.Resolver("https",func(u string) resources.Outcome{if strings.HasSuffix(u,"a.ttf"){return resources.Outcome{Kind:resources.Found,Bytes:realFont}};return resources.Outcome{Kind:resources.Absent}});eng:=mustNome(nomeapi.New(blendConfig))
       for _,r:=range cases{
-        d:=eng.Expand(`<style>@font-face{font-family:A;src:url(a.ttf)}body{margin:0;font:12px A}.sheet{position:relative;width:200px;height:120px;overflow:hidden}.backdrop,.wrap{position:absolute;left:20px;top:20px;width:80px;height:40px}.backdrop{background:rgb(64,128,192)}.source{width:80px;height:40px;background:rgb(192,96,32)}</style><section class=sheet>`+r.HTML+`</section>`);d.Resolve(eng);pr:=eng.Project(d,nomeapi.Medium{Inline:200*64,FirstRoom:120*64,NextRoom:120*64});t:=port.NewCells();pr.DisplayList(eng,d,0,t)
+        d:=mustNome(eng.Expand(`<style>@font-face{font-family:A;src:url(a.ttf)}body{margin:0;font:12px A}.sheet{position:relative;width:200px;height:120px;overflow:hidden}.backdrop,.wrap{position:absolute;left:20px;top:20px;width:80px;height:40px}.backdrop{background:rgb(64,128,192)}.source{width:80px;height:40px;background:rgb(192,96,32)}</style><section class=sheet>`+r.HTML+`</section>`));mustNome(d.Resolve(eng));pr:=mustNome(eng.Project(d,nomeapi.Medium{Inline:200*64,FirstRoom:120*64,NextRoom:120*64}));t:=port.NewCells();pr.DisplayList(eng,d,0,t)
         if !r.SVG {
           var groups []int32;var walk func(int32,int32);walk=func(from,end int32){for a:=from;a<end;a=displaylist.DlNext(t,a){op:=displaylist.DlOp(t,a);if op==33||op==20{header:=int32(3);count:=displaylist.DlArg(t,a,2);if op==33{header=4;count=displaylist.DlArg(t,a,3)};walk(a+2+header+count,displaylist.DlNext(t,a))}else if op==displaylist.DlGroup(){groups=append(groups,displaylist.DlArg(t,a,0))}}};walk(0,port.CellsLen(t))
           var want []int32;if r.Mode>0{want=[]int32{255+256*r.Mode+4096}}
           switch r.Name{case "backdrop explicit isolate","backdrop z-index zero","backdrop transform context","backdrop clip context","backdrop mask context":want=[]int32{4351,4607};case "opacity isolates child blend":want=[]int32{4224,4607};case "group blend and opacity applied once":want=[]int32{4480}}
           check("CSS blend: native context "+r.Name,fmt.Sprint(groups),fmt.Sprint(want))
         }
-        pdf:=readable(eng.Emit(pr,d));found:=bytes.Contains(pdf,[]byte("/BM /"+names[r.Mode]));check("CSS blend: PDF mode "+r.Name,fmt.Sprint(found),fmt.Sprint(r.Mode>0))
+        pdf:=readable(mustNome(eng.Emit(pr,d)));found:=bytes.Contains(pdf,[]byte("/BM /"+names[r.Mode]));check("CSS blend: PDF mode "+r.Name,fmt.Sprint(found),fmt.Sprint(r.Mode>0))
       }
     }
 
@@ -23111,9 +23119,9 @@ func main() {
     {
       var cases []struct{Name,CSS string;ExpectedMask bool `json:"expected_mask"`;ExpectedTile []int32 `json:"expected_tile"`;ExpectedBlends []int32 `json:"expected_blends"`;ExpectedModes []int32 `json:"expected_modes"`}
       b,e:=os.ReadFile(filepath.Join(os.Args[1],"../acceptance/maskinput/cases.json"));if e!=nil{panic(e)};if e=json.Unmarshal(b,&cases);e!=nil{panic(e)}
-      eng:=nomeapi.New(nomeapi.NewConfig())
+      eng:=mustNome(nomeapi.New(nomeapi.NewConfig()))
       for _,r:=range cases{
-        d:=eng.Expand(`<style>body{margin:0}#probe{position:absolute;left:20px;top:20px;width:80px;height:40px;box-sizing:border-box;background:red;`+r.CSS+`}</style><svg width="0" height="0" style="position:absolute"><defs><mask id="m" maskUnits="objectBoundingBox" maskContentUnits="objectBoundingBox"><rect width=".5" height="1" fill="red"/></mask></defs></svg><div id=probe></div>`);d.Resolve(eng);pr:=eng.Project(d,nomeapi.Medium{Inline:200*64,FirstRoom:120*64,NextRoom:120*64});t:=port.NewCells();pr.DisplayList(eng,d,0,t);found:=false
+        d:=mustNome(eng.Expand(`<style>body{margin:0}#probe{position:absolute;left:20px;top:20px;width:80px;height:40px;box-sizing:border-box;background:red;`+r.CSS+`}</style><svg width="0" height="0" style="position:absolute"><defs><mask id="m" maskUnits="objectBoundingBox" maskContentUnits="objectBoundingBox"><rect width=".5" height="1" fill="red"/></mask></defs></svg><div id=probe></div>`));mustNome(d.Resolve(eng));pr:=mustNome(eng.Project(d,nomeapi.Medium{Inline:200*64,FirstRoom:120*64,NextRoom:120*64}));t:=port.NewCells();pr.DisplayList(eng,d,0,t);found:=false
         for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a){if displaylist.DlOp(t,a)==33{found=true}};check("HTML mask: context "+r.Name,fmt.Sprint(found),fmt.Sprint(r.ExpectedMask))
         if len(r.ExpectedTile)>0{
           var first []int32;var find func(int32,int32);find=func(from,end int32){for a:=from;a<end&&first==nil;a=displaylist.DlNext(t,a){op:=displaylist.DlOp(t,a);if op==33||op==20{header:=int32(3);count:=displaylist.DlArg(t,a,2);if op==33{header=4;count=displaylist.DlArg(t,a,3)};find(a+2+header,a+2+header+count);find(a+2+header+count,displaylist.DlNext(t,a))}else if op==displaylist.DlTile(){for j:=int32(5);j<11;j++{first=append(first,displaylist.DlArg(t,a,j))}}}};find(0,port.CellsLen(t));check("HTML mask: tile "+r.Name,fmt.Sprint(first),fmt.Sprint(r.ExpectedTile))
@@ -23121,14 +23129,14 @@ func main() {
         if len(r.ExpectedBlends)>0||len(r.ExpectedModes)>0{
           var blends,modes []int32;var walk func(int32,int32);walk=func(from,end int32){for a:=from;a<end;a=displaylist.DlNext(t,a){op:=displaylist.DlOp(t,a);if op==33||op==20{header:=int32(3);count:=displaylist.DlArg(t,a,2);if op==33{header=4;count=displaylist.DlArg(t,a,3);modes=append(modes,displaylist.DlArg(t,a,2))};walk(a+2+header,a+2+header+count);walk(a+2+header+count,displaylist.DlNext(t,a))}else if op==displaylist.DlGroup(){if b:=displaylist.DlArg(t,a,0)/256;b>0{blends=append(blends,b)}}}};walk(0,port.CellsLen(t));if len(r.ExpectedBlends)>0{check("HTML mask: composite "+r.Name,fmt.Sprint(blends),fmt.Sprint(r.ExpectedBlends))};if len(r.ExpectedModes)>0{check("HTML mask: interpretation "+r.Name,fmt.Sprint(modes),fmt.Sprint(r.ExpectedModes))}
         }
-        pdf:=eng.Emit(pr,d);check("HTML mask: PDF "+r.Name,fmt.Sprint(bytes.Contains(readable(pdf),[]byte("/SMask"))),fmt.Sprint(r.ExpectedMask))
+        pdf:=mustNome(eng.Emit(pr,d));check("HTML mask: PDF "+r.Name,fmt.Sprint(bytes.Contains(readable(pdf),[]byte("/SMask"))),fmt.Sprint(r.ExpectedMask))
       }
     }
 
     // D1182: a PDF page can exceed the configured CSS viewport. Opaque
     // mask coverage belongs to page paint space, including transformed no-clip.
     {
-      b,e:=os.ReadFile(filepath.Join(os.Args[1],"../acceptance/maskinput/page-geometry.html"));if e!=nil{panic(e)};eng:=nomeapi.New(nomeapi.NewConfig());d:=eng.Expand(string(b));d.Resolve(eng);pr:=eng.Project(d,nomeapi.Medium{Inline:1200*64,FirstRoom:1000*64,NextRoom:1000*64});pdf:=readable(eng.Emit(pr,d));check("HTML mask: actual page media",fmt.Sprint(bytes.Contains(pdf,[]byte("/MediaBox [0 0 900 750]"))),"true");check("HTML mask: page coverage is not the configured viewport",fmt.Sprint(bytes.Contains(pdf,[]byte("/BBox [0 0 600 450]"))),"false")
+      b,e:=os.ReadFile(filepath.Join(os.Args[1],"../acceptance/maskinput/page-geometry.html"));if e!=nil{panic(e)};eng:=mustNome(nomeapi.New(nomeapi.NewConfig()));d:=mustNome(eng.Expand(string(b)));mustNome(d.Resolve(eng));pr:=mustNome(eng.Project(d,nomeapi.Medium{Inline:1200*64,FirstRoom:1000*64,NextRoom:1000*64}));pdf:=readable(mustNome(eng.Emit(pr,d)));check("HTML mask: actual page media",fmt.Sprint(bytes.Contains(pdf,[]byte("/MediaBox [0 0 900 750]"))),"true");check("HTML mask: page coverage is not the configured viewport",fmt.Sprint(bytes.Contains(pdf,[]byte("/BBox [0 0 600 450]"))),"false")
     }
 
     // D1181: Masking1 5.1 and Shapes1 3.1, independently derived in
@@ -23136,9 +23144,9 @@ func main() {
     {
       var clipCases []struct{Name,CSS,Expected string}
       data,err:=os.ReadFile(filepath.Join(os.Args[1],"../acceptance/htmlclipinput/cases.json"));if err!=nil{panic(err)};if err=json.Unmarshal(data,&clipCases);err!=nil{panic(err)}
-      eng:=nomeapi.New(nomeapi.NewConfig())
+      eng:=mustNome(nomeapi.New(nomeapi.NewConfig()))
       for _,r:=range clipCases{
-        d:=eng.Expand(`<style>body{margin:0}#probe{position:absolute;left:20px;top:20px;width:80px;height:40px;box-sizing:border-box;background:red;`+r.CSS+`}</style><div id=probe></div>`);d.Resolve(eng);pr:=eng.Project(d,nomeapi.Medium{Inline:300*64,FirstRoom:200*64,NextRoom:200*64});t:=port.NewCells();pr.DisplayList(eng,d,0,t);got:=""
+        d:=mustNome(eng.Expand(`<style>body{margin:0}#probe{position:absolute;left:20px;top:20px;width:80px;height:40px;box-sizing:border-box;background:red;`+r.CSS+`}</style><div id=probe></div>`));mustNome(d.Resolve(eng));pr:=mustNome(eng.Project(d,nomeapi.Medium{Inline:300*64,FirstRoom:200*64,NextRoom:200*64}));t:=port.NewCells();pr.DisplayList(eng,d,0,t);got:=""
         for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a){if displaylist.DlOp(t,a)!=12{continue};first:=a+3;end:=a+2+displaylist.DlLen(t,a);lx,ly,hx,hy:=int32(1<<30),int32(1<<30),int32(-1<<30),int32(-1<<30);found:=false
           for first<end{n:=port.CellsAt(t,first+1);for j:=int32(0);j<n;j+=2{x,y:=port.CellsAt(t,first+2+j)/16,port.CellsAt(t,first+3+j)/16;found=true;if x<lx{lx=x};if y<ly{ly=y};if x>hx{hx=x};if y>hy{hy=y}};first+=2+n};if !found{got=fmt.Sprintf("empty:%d",port.CellsAt(t,a+2))}else{got=fmt.Sprintf("%d,%d,%d,%d:%d",lx,ly,hx-lx,hy-ly,port.CellsAt(t,a+2))}
         };check("HTML clip-path: "+r.Name,got,r.Expected)
@@ -23148,7 +23156,7 @@ func main() {
       // command of the first clip path on the tape, op:x,y ... in page
       // LayoutUnits, then the winding rule.
       clipPts:=func(css string) string{
-        d:=eng.Expand(`<style>body{margin:0}#probe{position:absolute;left:20px;top:20px;width:80px;height:40px;box-sizing:border-box;background:red;`+css+`}</style><div id=probe></div>`);d.Resolve(eng);pr:=eng.Project(d,nomeapi.Medium{Inline:300*64,FirstRoom:200*64,NextRoom:200*64});t:=port.NewCells();pr.DisplayList(eng,d,0,t)
+        d:=mustNome(eng.Expand(`<style>body{margin:0}#probe{position:absolute;left:20px;top:20px;width:80px;height:40px;box-sizing:border-box;background:red;`+css+`}</style><div id=probe></div>`));mustNome(d.Resolve(eng));pr:=mustNome(eng.Project(d,nomeapi.Medium{Inline:300*64,FirstRoom:200*64,NextRoom:200*64}));t:=port.NewCells();pr.DisplayList(eng,d,0,t)
         for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a){if displaylist.DlOp(t,a)!=12{continue};first:=a+3;end:=a+2+displaylist.DlLen(t,a);var out []string
           for first<end{op:=port.CellsAt(t,first);n:=port.CellsAt(t,first+1);var pts []string;for j:=int32(0);j<n;j+=2{pts=append(pts,fmt.Sprintf("%d,%d",port.CellsAt(t,first+2+j)/16,port.CellsAt(t,first+3+j)/16))};out=append(out,fmt.Sprint(op,":",strings.Join(pts," ")));first+=2+n}
           return strings.Join(out,"; ")+fmt.Sprintf(" /%d",port.CellsAt(t,a+2))}
@@ -23194,26 +23202,26 @@ func main() {
         {"SVG reference wrong type control",`<rect id="c" width="30" height="40"/>`,"clip-path:url(#c)","0"},
         {"SVG zero geometry ignores normalized clip",`<clipPath id="c" clipPathUnits="objectBoundingBox"><rect width=".5" height="1"/></clipPath>`,"width:0;clip-path:url(#c)","0"},
       }{
-        d:=eng.Expand(`<style>body{margin:0}#probe{position:absolute;left:20px;top:20px;width:80px;height:40px;background:red;`+r.css+`}</style><svg width="0" height="0" style="position:absolute"><defs>`+r.defs+`</defs></svg><div id=probe></div>`);d.Resolve(eng);pr:=eng.Project(d,nomeapi.Medium{Inline:300*64,FirstRoom:200*64,NextRoom:200*64});t:=port.NewCells();pr.DisplayList(eng,d,0,t);count:=0;for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a){if displaylist.DlOp(t,a)==20{count++}};check("HTML clip-path: "+r.name,fmt.Sprint(count),r.want)
-        if r.want=="1"{pdf:=eng.Emit(pr,d);check("HTML clip-path: PDF soft mask "+r.name,fmt.Sprint(bytes.Contains(readable(pdf),[]byte("/SMask"))),"true")}
+        d:=mustNome(eng.Expand(`<style>body{margin:0}#probe{position:absolute;left:20px;top:20px;width:80px;height:40px;background:red;`+r.css+`}</style><svg width="0" height="0" style="position:absolute"><defs>`+r.defs+`</defs></svg><div id=probe></div>`));mustNome(d.Resolve(eng));pr:=mustNome(eng.Project(d,nomeapi.Medium{Inline:300*64,FirstRoom:200*64,NextRoom:200*64}));t:=port.NewCells();pr.DisplayList(eng,d,0,t);count:=0;for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a){if displaylist.DlOp(t,a)==20{count++}};check("HTML clip-path: "+r.name,fmt.Sprint(count),r.want)
+        if r.want=="1"{pdf:=mustNome(eng.Emit(pr,d));check("HTML clip-path: PDF soft mask "+r.name,fmt.Sprint(bytes.Contains(readable(pdf),[]byte("/SMask"))),"true")}
       }
       for _,r:=range []struct{css,want string}{{"clip-path:inset(5px)","0"},{"clip-path:inset(5px);opacity:.5","1"}}{
-        d:=eng.Expand(`<style>body{margin:0}div{width:80px;height:40px;background:red;`+r.css+`}</style><div></div>`);d.Resolve(eng);pr:=eng.Project(d,nomeapi.Medium{Inline:300*64,FirstRoom:200*64,NextRoom:200*64});t:=port.NewCells();pr.DisplayList(eng,d,0,t);count:=0;for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a){if displaylist.DlOp(t,a)==displaylist.DlGroup(){count++}};check("HTML clip-path: native opacity scope "+r.css,fmt.Sprint(count),r.want)
+        d:=mustNome(eng.Expand(`<style>body{margin:0}div{width:80px;height:40px;background:red;`+r.css+`}</style><div></div>`));mustNome(d.Resolve(eng));pr:=mustNome(eng.Project(d,nomeapi.Medium{Inline:300*64,FirstRoom:200*64,NextRoom:200*64}));t:=port.NewCells();pr.DisplayList(eng,d,0,t);count:=0;for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a){if displaylist.DlOp(t,a)==displaylist.DlGroup(){count++}};check("HTML clip-path: native opacity scope "+r.css,fmt.Sprint(count),r.want)
       }
     }
 
     // D1176: UI3 4.2/4.5; 26.6 LU, snapped line widths and independent
     // negative-offset clamps. Chrome computed values are checked separately.
     {
-      cfg:=nomeapi.NewConfig();cfg.BaseURL="https://outlines.test/";cfg.Resolver("https",func(u string)resources.Outcome{return resources.Outcome{Kind:resources.Found,Bytes:realFont}});eng:=nomeapi.New(cfg)
+      cfg:=nomeapi.NewConfig();cfg.BaseURL="https://outlines.test/";cfg.Resolver("https",func(u string)resources.Outcome{return resources.Outcome{Kind:resources.Found,Bytes:realFont}});eng:=mustNome(nomeapi.New(cfg))
       tapeOf:=func(css,html,extra string)*port.Cells{
-        d:=eng.Expand(`<style>@font-face{font-family:A;src:url(a.ttf)}body{margin:0;font-family:A}#probe{position:absolute;left:20px;top:20px;width:40px;height:30px;font-size:20px;`+css+`}`+extra+`</style>`+html);d.Resolve(eng);pr:=eng.Project(d,nomeapi.Medium{Inline:300*64,FirstRoom:200*64,NextRoom:200*64});t:=port.NewCells();pr.DisplayList(eng,d,0,t);return t
+        d:=mustNome(eng.Expand(`<style>@font-face{font-family:A;src:url(a.ttf)}body{margin:0;font-family:A}#probe{position:absolute;left:20px;top:20px;width:40px;height:30px;font-size:20px;`+css+`}`+extra+`</style>`+html));mustNome(d.Resolve(eng));pr:=mustNome(eng.Project(d,nomeapi.Medium{Inline:300*64,FirstRoom:200*64,NextRoom:200*64}));t:=port.NewCells();pr.DisplayList(eng,d,0,t);return t
       }
-      ad:=eng.Expand(`<style>#a{outline:auto;color:red}</style><div id=a></div>`);check("CSS outlines: auto expands style",ad.Value(byID(ad,"a"),"outline-style"),"auto")
+      ad:=mustNome(eng.Expand(`<style>#a{outline:auto;color:red}</style><div id=a></div>`));check("CSS outlines: auto expands style",ad.Value(byID(ad,"a"),"outline-style"),"auto")
       for _,form:=range []struct{css,style,color string}{
         {"outline:auto","auto","auto"},{"outline:4px auto","auto","auto"},
         {"outline:auto red","auto","red"},{"outline:solid auto","solid","auto"},
-      }{d:=eng.Expand(`<style>#a{`+form.css+`}</style><div id=a></div>`);check("CSS outlines: shorthand style "+form.css,d.Value(byID(d,"a"),"outline-style"),form.style);check("CSS outlines: shorthand color "+form.css,d.Value(byID(d,"a"),"outline-color"),form.color)}
+      }{d:=mustNome(eng.Expand(`<style>#a{`+form.css+`}</style><div id=a></div>`));check("CSS outlines: shorthand style "+form.css,d.Value(byID(d,"a"),"outline-style"),form.style);check("CSS outlines: shorthand color "+form.css,d.Value(byID(d,"a"),"outline-color"),form.color)}
       bounds:=func(t *port.Cells,color int32)string{
         loX,loY,hiX,hiY:=int32(1<<30),int32(1<<30),int32(-1<<30),int32(-1<<30);found:=false
         for at:=int32(0);at<port.CellsLen(t);at=displaylist.DlNext(t,at){if displaylist.DlOp(t,at)!=displaylist.DlFill()||displaylist.DlFillColour(t,at)!=color{continue};first:=displaylist.DlFillPathAt(t,at);k:=first+1
@@ -23274,7 +23282,7 @@ func main() {
       }
       check("CSS outlines: no layout contribution",bounds(tapeOf("outline:20px solid red;outline-offset:30px",`<div id=probe></div><div style="height:7px;width:11px;background:blue"></div>`,"#probe{position:static}"),-16776961),"-16776961:0,1920,704,448")
       check("CSS outlines: color parsing retains em offset",bounds(tapeOf("outline:3px solid red;outline-offset:.25em",`<div id=probe></div>`,""),-65536),"-65536:768,768,3584,2944")
-      {d:=eng.Expand(`<style>#probe{outline:inherit;outline-color:red;outline-offset:inherit}</style><section style="font-size:40px;outline:.25em solid blue;outline-offset:.25em"><div id=probe></div></section>`);for _,r:=range []struct{prop,want string}{{"outline-style","solid"},{"outline-width",".25em"},{"outline-offset",".25em"}}{check("CSS outlines: inherited computed "+r.prop,d.Value(byID(d,"probe"),r.prop),r.want)}}
+      {d:=mustNome(eng.Expand(`<style>#probe{outline:inherit;outline-color:red;outline-offset:inherit}</style><section style="font-size:40px;outline:.25em solid blue;outline-offset:.25em"><div id=probe></div></section>`));for _,r:=range []struct{prop,want string}{{"outline-style","solid"},{"outline-width",".25em"},{"outline-offset",".25em"}}{check("CSS outlines: inherited computed "+r.prop,d.Value(byID(d,"probe"),r.prop),r.want)}}
       check("CSS outlines: inherited relative lengths use declaring writers",bounds(tapeOf("outline:inherit;outline-color:red;outline-offset:inherit",`<section style="font-size:40px;outline:.25em solid blue;outline-offset:.25em"><div id=probe></div></section>`,""),-65536),"-65536:0,0,5120,4480")
       for _,mode:=range []string{"slice","clone"}{
         t:=tapeOf("",`<p><span style="outline:2px solid red;box-decoration-break:`+mode+`">AB AB AB</span></p>`,"p{margin:0;width:25px;font:10px/12px A}");n:=0
@@ -23295,8 +23303,8 @@ func main() {
         alignGlyphs:=func(font,css,content,parent string)[][]int32{
             if font==""{font="LiberationSansBold.ttf"};latestIDs=nil
 			cfg:=nomeapi.NewConfig();cfg.BaseURL="https://example.org/alignment/";cfg.Resolver("https",func(u string)resources.Outcome{return resources.Outcome{Kind:resources.Found,Bytes:alignmentFonts[font]}})
-			e:=nomeapi.New(cfg);doc:=e.Expand(`<html><head><style>@font-face{font-family:Alignment;src:url(`+font+`)}html,body{margin:0;font:16px/20px Alignment;font-kerning:none;color:#000}body{display:contents}p{width:200px;margin:0}</style></head><body><div style="`+alignmentEscape.Replace(parent)+`"><p style="`+alignmentEscape.Replace(css)+`">`+content+`</p></div></body></html>`)
-			doc.Resolve(e);p:=e.Project(doc,nomeapi.Medium{Inline:12800,FirstRoom:64000,NextRoom:64000});t:=port.NewCells();p.DisplayList(e,doc,0,t);rows:=map[int32][]int32{};ys:=[]int32{}
+			e:=mustNome(nomeapi.New(cfg));doc:=mustNome(e.Expand(`<html><head><style>@font-face{font-family:Alignment;src:url(`+font+`)}html,body{margin:0;font:16px/20px Alignment;font-kerning:none;color:#000}body{display:contents}p{width:200px;margin:0}</style></head><body><div style="`+alignmentEscape.Replace(parent)+`"><p style="`+alignmentEscape.Replace(css)+`">`+content+`</p></div></body></html>`))
+			mustNome(doc.Resolve(e));p:=mustNome(e.Project(doc,nomeapi.Medium{Inline:12800,FirstRoom:64000,NextRoom:64000}));t:=port.NewCells();p.DisplayList(e,doc,0,t);rows:=map[int32][]int32{};ys:=[]int32{}
 			for at:=int32(0);at<port.CellsLen(t);at=displaylist.DlNext(t,at){if displaylist.DlOp(t,at)!=displaylist.DlGlyphs()&&displaylist.DlOp(t,at)!=29{continue};for k:=int32(0);k<displaylist.DlGlyphCount(t,at);k++{latestIDs=append(latestIDs,displaylist.DlGlyphId(t,at,k));y:=displaylist.DlGlyphY(t,at,k);if _,ok:=rows[y];!ok{ys=append(ys,y)};rows[y]=append(rows[y],displaylist.DlGlyphX(t,at,k))}}
 			sort.Slice(ys,func(i,j int)bool{return ys[i]<ys[j]});out:=[][]int32{};for _,y:=range ys{xs:=rows[y];sort.Slice(xs,func(i,j int)bool{return xs[i]<xs[j]});out=append(out,xs)};return out
 		}
@@ -23324,7 +23332,7 @@ func main() {
     {
         var layoutMathCases []struct{Name string `json:"name"`; CSS string `json:"css"`;ParentCSS string `json:"parent_css"`;Markup string `json:"markup"`;Rect [4]int32 `json:"rect"`;Blue [][4]int32 `json:"blue"`}
         data,err:=os.ReadFile(filepath.Dir(os.Args[1])+"/acceptance/layoutmathinput/cases.json");if err!=nil{panic(err)};if err=json.Unmarshal(data,&layoutMathCases);err!=nil{panic(err)}
-        cfg:=nomeapi.NewConfig();cfg.BaseURL="https://layout-math.test/";cfg.Resolver("https",func(u string)resources.Outcome{return resources.Outcome{Kind:resources.Found,Bytes:realFont}});eng:=nomeapi.New(cfg)
+        cfg:=nomeapi.NewConfig();cfg.BaseURL="https://layout-math.test/";cfg.Resolver("https",func(u string)resources.Outcome{return resources.Outcome{Kind:resources.Found,Bytes:realFont}});eng:=mustNome(nomeapi.New(cfg))
         escape:=strings.NewReplacer("&","&amp;",`"`,"&quot;","<","&lt;",">","&gt;")
         rects:=func(t *port.Cells,color int32)[]string{out:=[]string{}
             for at:=int32(0);at<port.CellsLen(t);at=displaylist.DlNext(t,at){if displaylist.DlOp(t,at)!=displaylist.DlFill()||displaylist.DlFillColour(t,at)!=color{continue};first:=displaylist.DlFillPathAt(t,at);k:=first+1;loX,loY,hiX,hiY:=int32(1<<30),int32(1<<30),int32(-1<<30),int32(-1<<30)
@@ -23335,7 +23343,7 @@ func main() {
         wanted:=func(box [4]int32)string{return fmt.Sprintf("%d,%d,%d,%d",box[0]*64,box[1]*64,box[2]*64,box[3]*64)}
         for _,c:=range layoutMathCases{
             attrs:=`class="probe" style="`+escape.Replace(c.CSS)+`"`;markup:=c.Markup;if markup==""{markup=`<div {probe}></div>`};markup=strings.ReplaceAll(markup,"{probe}",attrs)
-            d:=eng.Expand(`<html><head><style>@font-face{font-family:LayoutMath;src:url(a.ttf)}html,body{margin:0;width:4000px;font:16px/20px LayoutMath;font-kerning:none}section{margin:0}.probe{background:red}</style></head><body><section style="`+escape.Replace(c.ParentCSS)+`">`+markup+`</section></body></html>`);d.Resolve(eng);pr:=eng.Project(d,nomeapi.Medium{Inline:4000*64,FirstRoom:4000*64,NextRoom:4000*64});t:=port.NewCells();pr.DisplayList(eng,d,0,t)
+            d:=mustNome(eng.Expand(`<html><head><style>@font-face{font-family:LayoutMath;src:url(a.ttf)}html,body{margin:0;width:4000px;font:16px/20px LayoutMath;font-kerning:none}section{margin:0}.probe{background:red}</style></head><body><section style="`+escape.Replace(c.ParentCSS)+`">`+markup+`</section></body></html>`));mustNome(d.Resolve(eng));pr:=mustNome(eng.Project(d,nomeapi.Medium{Inline:4000*64,FirstRoom:4000*64,NextRoom:4000*64}));t:=port.NewCells();pr.DisplayList(eng,d,0,t)
             want:=[]string{};if c.Rect[2]>0&&c.Rect[3]>0{want=append(want,wanted(c.Rect))};check("layout math: "+c.Name+" box",fmt.Sprint(rects(t,-65536)),fmt.Sprint(want))
             if c.Blue!=nil{blue:=[]string{};for _,box:=range c.Blue{blue=append(blue,wanted(box))};check("layout math: "+c.Name+" children",fmt.Sprint(rects(t,-16776961)),fmt.Sprint(blue))}
         }
@@ -23348,7 +23356,7 @@ func main() {
         var namedCases []struct{Name string `json:"name"`;CSS string `json:"css"`;Body string `json:"body"`;Asks []string `json:"asks"`;Expected []string `json:"expected"`}
         data,err:=os.ReadFile(filepath.Dir(os.Args[1])+"/acceptance/counterinput/cases.json");if err!=nil{panic(err)};if err=json.Unmarshal(data,&namedCases);err!=nil{panic(err)}
         for _,c:=range namedCases{
-            eng:=nomeapi.New(nil);doc:=eng.Expand(`<html><head><style>`+c.CSS+`</style></head><body>`+c.Body+`</body></html>`);pgen,pan:=func()(p *port.Cells,pan string){defer func(){if r:=recover();r!=nil{pan="panic: "+fmt.Sprint(r)}}();p=doc.Generated(eng);return}()
+            eng:=mustNome(nomeapi.New(nil));doc:=mustNome(eng.Expand(`<html><head><style>`+c.CSS+`</style></head><body>`+c.Body+`</body></html>`));pgen,pan:=func()(p *port.Cells,pan string){defer func(){if r:=recover();r!=nil{pan="panic: "+fmt.Sprint(r)}}();p=doc.Generated(eng);return}()
             for i,ask:=range c.Asks{
                 pair:=strings.Split(ask,":");el:=byID(doc,pair[0]);slot:=boxtree.PgBefore();if pair[1]=="marker"{slot=boxtree.PgMarker()};if pair[1]=="after"{slot=boxtree.PgAfter()}
                 base:=el*boxtree.PgStride()+slot*boxtree.PgSize();got:=pan;if pan==""&&el>=0{if nd:=port.CellsAt(pgen,base+2)-1;nd>=0{start:=dom.NodeAt(doc.Nodes,nd,dom.NfStart());span:=dom.NodeAt(doc.Nodes,nd,dom.NfSpan());for k:=int32(0);k<span;k++{got+=string(rune(port.CellsAt(doc.Text,start+k)))}}}
@@ -23362,11 +23370,11 @@ func main() {
         source:=`<!doctype html><html lang=en><title>Context</title><style>@page{size:100px 80px;margin:0}#ctx{-nome-inset-inside:23px}</style><p id=ctx>context</p></html>`
         medium:=nomeapi.Medium{Inline:19200,FirstRoom:12800,NextRoom:16000}
         config:=func(up,ext string,bound int32)*nomeapi.Config{return nomeapi.NewConfig().Setting("conformance","none").Setting("pdf-ua","no").Setting("imposition","cut").Setting("n-up",up).Setting("extensions",ext).Setting("duplex","simplex").Setting("font-sources","bundled").Limit("stage-ms",300000).Limit("pages",1000).Limit("nodes",bound)}
-        first:=nomeapi.New(config("4","on",20000));document:=first.Expand(source)
-        before:=first.Render(source,medium)
-        nomeapi.New(config("1","off",0))
+        first:=mustNome(nomeapi.New(config("4","on",20000)));document:=mustNome(first.Expand(source))
+        before:=mustNome(first.Render(source,medium))
+        mustNome(nomeapi.New(config("1","off",0)))
         check("Go execution context: document keeps extension lookup",document.Value(byID(document,"ctx"),"-nome-inset-inside"),"23px")
-        actual:=func()(result string){defer func(){if r:=recover();r!=nil{result=fmt.Sprint(r)}}();return fmt.Sprint(bytes.Equal(before,first.Render(source,medium)))}()
+        actual:=func()(result string){defer func(){if r:=recover();r!=nil{result=fmt.Sprint(r)}}();return fmt.Sprint(bytes.Equal(before,mustNome(first.Render(source,medium))))}()
         check("Go execution context: render keeps settings and limits",actual,"true")
     }
 
@@ -23947,4 +23955,14 @@ func structOutline(pdf []byte) string {
 		}
 	}
 	return "no structure tree"
+}
+
+
+// mustNome is the old panicking call over nome's error-returning entry
+// points (D1484), for a harness whose checks recover a refusal.
+func mustNome[T any](v T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return v
 }

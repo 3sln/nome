@@ -176,7 +176,7 @@ fn main() {
         }),
         // D1478: the XHTML compiler's entity budget, a limit.
         "entities" => caught(|| {
-            let _ = nome_api::compiler_for("application/xhtml+xml").unwrap().compile(b"<!DOCTYPE a [<!ENTITY x '0123456789ABCDEF'>]><a>&x;</a>");
+            let _ = ok(nome_api::compiler_for("application/xhtml+xml").unwrap().compile(b"<!DOCTYPE a [<!ENTITY x '0123456789ABCDEF'>]><a>&x;</a>"));
         }),
         "expansions" => caught(|| {
             let (mut nodes, mut text, mut state, mut reg, el) = expand_setup();
@@ -186,12 +186,77 @@ fn main() {
                                              &mut nodes, &mut text);
             apply_one(&mut state, &mut nodes, &mut text, next);
         }),
+        // D1484: every kind of failure is an Err the SDK returns; nothing
+        // here catches a panic, so one that escaped would end the program.
+        "errors" => errors_scenario(&std::env::args().nth(2).unwrap()),
         _ => caught(|| {
           let root=std::env::args().nth(2).unwrap();let which=std::env::args().nth(1).unwrap();
           let src=std::fs::read_to_string(format!("{root}/{which}.html")).unwrap();
-          let mut c=nome_api::Config::new();c.setting("pdf-ua","no");c.resolver("file",resources::files(&root,&[]));let e=nome_api::Engine::new(&c);
-          e.render(&src,nome_api::Medium{inline:19200,first_room:12800,next_room:16000,mode:0,dir:0});
+          let mut c=nome_api::Config::new();ok(c.setting("pdf-ua","no"));c.resolver("file",resources::files(&root,&[]));let e=nome_api::Engine::new(&c);
+          ok(e.render(&src,nome_api::Medium{inline:19200,first_room:12800,next_room:16000,mode:0,dir:0}));
         }),
     };
     println!("{}", msg);
+}
+
+struct Skip;
+impl nome_api::Executor for Skip {
+    fn run(&self, n: usize, job: &(dyn Fn(usize) + Sync)) { for i in 1..n { job(i); } }
+}
+
+/// One failure of each kind through the public API, `kind:name` each, then
+/// renders again on the engines that failed (D1484).
+fn errors_scenario(root: &str) -> String {
+    use nome_api::{Config, Engine, Medium, ErrorKind, TreeBuilder};
+    let m = || Medium { inline: 19200, first_room: 12800, next_room: 16000, mode: 0, dir: 0 };
+    let mut out: Vec<String> = Vec::new();
+    fn say<T>(out: &mut Vec<String>, r: Result<T, nome_api::Error>) {
+        match r {
+            Ok(_) => out.push("no-error".to_string()),
+            Err(e) => {
+                let mut w = format!("{}:{}", e.kind().name(), e.name());
+                if e.kind() == ErrorKind::Internal && e.backtrace().is_some() { w.push_str("+stack"); }
+                out.push(w);
+            }
+        }
+    }
+    let doc = "<!doctype html><html lang=\"en\"><title>Errors</title><p>reuse</p></html>";
+    let mut bug = Config::new();
+    bug.setting("pdf-ua", "no").unwrap();
+    let n = root.len();
+    bug.expander("x-bug", move |_c: &mut nome_api::Context| {
+        let none: Vec<i32> = Vec::new();
+        nome_api::Answer { shadow: none[n].to_string(), ..Default::default() }
+    }, None);
+    let e = Engine::new(&bug);
+    let first = match e.render(doc, m()) { Ok(b) => b, Err(x) => return format!("first: {}", x) };
+    let mut lc = Config::new(); lc.setting("pdf-ua", "no").unwrap(); lc.limit("nodes", 30).unwrap();
+    let lim = Engine::new(&lc);
+    say(&mut out, lim.render("<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a", m()));
+    let mut uc = Config::new(); uc.setting("pdf-ua", "yes").unwrap();
+    say(&mut out, Engine::new(&uc).render("<!doctype html><html lang=\"en\"><p>untitled</p></html>", m()));
+    let mut t = TreeBuilder::new(true);
+    let el = t.element("", "a").unwrap();
+    t.attr(el, "", "x", "1").unwrap();
+    say(&mut out, t.attr(el, "", "x", "2").map_err(nome_api::Error::from));
+    say(&mut out, Config::new().setting("duplex", "sideways"));
+    let mut sc = Config::new(); sc.setting("pdf-ua", "no").unwrap();
+    sc.executor(Some(std::sync::Arc::new(Skip)));
+    let images = std::fs::read_to_string(format!("{root}/errors-images.html")).unwrap();
+    say(&mut out, Engine::new(&sc).render(&images, m()));
+    say(&mut out, e.render("<x-bug></x-bug>", m()));
+    let again = e.render(doc, m());
+    let small = lim.render("<p>a", m());
+    match (again, small) {
+        (Ok(a), Ok(_)) if a == first => out.push("reused".to_string()),
+        (a, s) => out.push(format!("not-reused({:?} {:?})", a.err(), s.err())),
+    }
+    out.join(" ")
+}
+
+/// nome's entry points answer `Result`s (D1484); a harness raises the error as
+/// the panic it used to be, with the same sentence.
+#[allow(dead_code)]
+fn ok<T>(r: Result<T, nome_api::Error>) -> T {
+    r.unwrap_or_else(|e| panic!("{}", e))
 }

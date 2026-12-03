@@ -28,9 +28,11 @@ import (
 func main() {
     source, err := os.ReadFile("invoice.html")
     if err != nil { panic(err) }
-    engine := nome.New(nome.NewConfig())
+    engine, err := nome.New(nome.NewConfig())
+    if err != nil { panic(err) }
     medium := nome.Medium{Inline: 794 * 64, FirstRoom: 1123 * 64, NextRoom: 1123 * 64}
-    pdf := engine.Render(string(source), medium)
+    pdf, err := engine.Render(string(source), medium)
+    if err != nil { panic(err) }
     if err := os.WriteFile("out.pdf", pdf, 0600); err != nil { panic(err) }
 }
 ```
@@ -39,7 +41,36 @@ Medium dimensions are **LayoutUnits (1/64 CSS pixel)**. This example supplies
 794×1123 CSS pixels, horizontal writing mode and LTR direction as the fallback.
 Author `@page` rules can replace that geometry.
 
-Engine failures panic with named diagnostics. Engines snapshot configuration and support overlapping renders; each mutable Document needs exclusive access during stages and lazy queries. See [Go execution contexts](../settings.md#concurrent-go-execution).
+**nome never panics at its caller** (D1484). `New`, `Render`, the stages
+(`Expand`, `ExpandTree`, `Resolve`, `Project`, `Emit`), the compilers, the
+`TreeBuilder`'s refusals and `Packs.Answer` return an `error`, which is a
+`*nome.Error`: `Kind` says what failed and `Name` names the diagnostic, and
+`errors.Is` matches one sentinel per kind -- `nome.ErrLimit` (a bound of the
+[generated limits](../limits.md) reached; `Name` is the limit, `pixels-total`),
+`nome.ErrRefused` (a named refusal: a conformance profile the document cannot
+meet, `pdf-ua-figure-alt`; a pack the render required, `pack-required`),
+`nome.ErrTree` (a document that is not a tree; the XHTML compiler's
+well-formedness errors are `*nome.XMLError`, which matches it too),
+`nome.ErrConfig` (a setting, limit or pack nome does not have),
+`nome.ErrExecutor` (`executor-contract`) and `nome.ErrInternal` (a bug in nome:
+or a panic in your own expander or resolver; the kind says so and `Stack` holds the stack). `Message` is the sentence
+every host prints for that diagnostic. The `Config` setters chain, so a
+refused setting is kept on the config (`cfg.Err()`) and returned by `New`. The
+engine renders again after any of them.
+
+```go unverified: a fragment; bb limits' errors scenario drives every kind in four hosts
+pdf, err := engine.Render(source, medium)
+var ne *nome.Error
+if errors.As(err, &ne) && ne.Kind == nome.KindRefused {
+    log.Printf("refused (%s): %s", ne.Name, ne.Message)
+}
+```
+
+The inspection accessors the gates read (`Document.Display`, `BoxTree`,
+`PaintBoxes` and the others that take `*port.Cells`) are not part of this
+promise: they run after the stages succeeded and are for tests.
+
+Engines snapshot configuration and support overlapping renders; each mutable Document needs exclusive access during stages and lazy queries. See [Go execution contexts](../settings.md#concurrent-go-execution).
 
 The first `nome.New` installs a 32 MiB **Go heap floor**: a never-written,
 pointer-free allocation the collector counts as live, so a process rendering
@@ -92,8 +123,8 @@ copyleft-only and the end user's choice: show its licence and URL. See
 [settings](../settings.md#pack-requests).
 
 To fail instead of falling back (D1473), make the handler required with
-`pk.SetRequired(true)`: a render with a request that ended without its bytes panics with
-`pack-required: NOTE | NOTE`. A character's font request follows its
+`pk.SetRequired(true)`: a render with a request that ended without its bytes returns the
+error `pack-required: NOTE | NOTE` (`ErrRefused`). A character's font request follows its
 element's `lang` as the fallback does (`zh-Hant` Han asks for cjk-tc).
 
 ```go unverified: a sketch of the calls; bb packs drives them in every binding
@@ -106,7 +137,7 @@ pk.OnPackNeeded(func(r nome.PackRequest) nome.PackDecision {
 })
 pk.OnPackStatus(func(s nome.PackStatus) { log.Println(s.Pack, s.State, s.Source) })
 cfg := nome.NewConfig().Packs(pk)
-pdf := nome.New(cfg).Render(source, medium)
+engine, err := nome.New(cfg) // and pdf, err := engine.Render(source, medium)
 for _, n := range pk.TakeNotes() { log.Println(n) } // pack-declined:...; fallback: ...
 ```
 The document input is a built DOM; `Expand(html)` is the HTML compiler and `ExpandTree`. To feed a DOM from a parser you bring, see [Bring your own parser](dom-input.md).

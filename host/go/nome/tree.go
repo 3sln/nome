@@ -54,10 +54,15 @@ func NewTreeBuilder(xml bool) *TreeBuilder {
 	return t
 }
 
-// ErrTree is what every TreeBuilder refusal wraps.
+// ErrTree is what every TreeBuilder refusal and every *XMLError matches
+// (errors.Is); a TreeBuilder refusal is an *Error of KindTree.
 var ErrTree = errors.New("nome: tree")
 
-func treeErr(what string) error { return errors.Join(ErrTree, errors.New(what)) }
+const usedTree = "this TreeBuilder has been expanded; build another"
+
+func treeErr(what string) error {
+	return &Error{Kind: KindTree, Message: "nome: tree: " + what}
+}
 
 // Document is the document node, the parent of the root element.
 func (t *TreeBuilder) Document() int32 { return t.doc }
@@ -69,7 +74,9 @@ func (t *TreeBuilder) XML() bool { return t.xml }
 // no namespace). Names are case-sensitive: nome's HTML compiler lowercases
 // HTML names before it calls this, an XML parser does not.
 func (t *TreeBuilder) Element(namespace, name string) (int32, error) {
-	t.live()
+	if t.used {
+		return -1, treeErr(usedTree)
+	}
 	el := dombuild.DbElement(t.nodes, t.text, []byte(name), dombuild.DbNsElement([]byte(namespace)))
 	if el < 0 {
 		return -1, treeErr("not an element name: " + quoteName(name))
@@ -80,7 +87,9 @@ func (t *TreeBuilder) Element(namespace, name string) (int32, error) {
 // Attr sets an attribute on element el. An attribute of the same name in
 // the same namespace is refused, as DOM and XML refuse it.
 func (t *TreeBuilder) Attr(el int32, namespace, name, value string) error {
-	t.live()
+	if t.used {
+		return treeErr(usedTree)
+	}
 	switch dombuild.DbAttr(t.nodes, t.attrs, t.text, el, []byte(name),
 		dombuild.DbNsAttr([]byte(namespace)), []byte(value)) {
 	case -1:
@@ -91,21 +100,29 @@ func (t *TreeBuilder) Attr(el int32, namespace, name, value string) error {
 	return nil
 }
 
-// Text makes a detached text node. Adjacent text nodes become one.
+// Text makes a detached text node. Adjacent text nodes become one. On a
+// builder already expanded it makes nothing and answers -1, which Append
+// refuses.
 func (t *TreeBuilder) Text(data string) int32 {
-	t.live()
+	if t.used {
+		return -1
+	}
 	return dombuild.DbText(t.nodes, t.text, []byte(data))
 }
 
 // Comment makes a detached comment.
 func (t *TreeBuilder) Comment(data string) int32 {
-	t.live()
+	if t.used {
+		return -1
+	}
 	return dombuild.DbComment(t.nodes, t.text, []byte(data))
 }
 
 // ProcessingInstruction makes a detached processing instruction.
 func (t *TreeBuilder) ProcessingInstruction(target, data string) (int32, error) {
-	t.live()
+	if t.used {
+		return -1, treeErr(usedTree)
+	}
 	n := dombuild.DbPi(t.nodes, t.text, []byte(target), []byte(data))
 	if n < 0 {
 		return -1, treeErr("not a processing-instruction target: " + quoteName(target))
@@ -115,23 +132,21 @@ func (t *TreeBuilder) ProcessingInstruction(target, data string) (int32, error) 
 
 // Doctype makes a detached doctype; an empty identifier is a missing one.
 func (t *TreeBuilder) Doctype(name, publicID, systemID string) int32 {
-	t.live()
+	if t.used {
+		return -1
+	}
 	return dombuild.DbDoctype(t.nodes, t.text, []byte(name), []byte(publicID), []byte(systemID))
 }
 
 // Append attaches a detached child as parent's last child.
 func (t *TreeBuilder) Append(parent, child int32) error {
-	t.live()
+	if t.used {
+		return treeErr(usedTree)
+	}
 	if dombuild.DbAppend(t.nodes, parent, child) < 0 {
 		return treeErr("cannot append node " + itoa(child) + " to node " + itoa(parent))
 	}
 	return nil
-}
-
-func (t *TreeBuilder) live() {
-	if t.used {
-		panic("nome: this TreeBuilder has been expanded; build another")
-	}
 }
 
 // finish is `db-finish`, once.
@@ -152,8 +167,10 @@ type Compiler interface {
 // HTML document whose quirks mode is the parser's decision.
 type HTMLCompiler struct{}
 
-// Compile parses source as HTML. It never fails: HTML has no fatal errors.
-func (HTMLCompiler) Compile(source []byte) (*TreeBuilder, error) {
+// Compile parses source as HTML. HTML has no fatal errors; a limit the
+// parse reaches (the tree depth) is the error.
+func (HTMLCompiler) Compile(source []byte) (t *TreeBuilder, err error) {
+	defer recovered(&err)
 	return compileHTML(source), nil
 }
 

@@ -25,16 +25,23 @@ fn main() {
         });
         let eng = nome_api::Engine::new(&cfg);
         let t1 = cpu();
-        let mut d = eng.expand(&src);
+        let mut d = ok(eng.expand(&src));
         let t2 = cpu();
-        d.resolve(&eng);
+        ok(d.resolve(&eng));
         let t3 = cpu();
-        let mut p = eng.project(&mut d, nome_api::Medium { inline: 40800, first_room: 52800, next_room: 52800, mode: nome::wm::wm_horizontal_tb(), dir: nome::wm::wm_ltr() });
+        let mut p = ok(eng.project(&mut d, nome_api::Medium { inline: 40800, first_room: 52800, next_room: 52800, mode: nome::wm::wm_horizontal_tb(), dir: nome::wm::wm_ltr() }));
         let t4 = cpu();
-        let pdf = eng.emit(&mut p, &mut d);
+        let pdf = ok(eng.emit(&mut p, &mut d));
         let t5 = cpu();
         eprintln!("rep {} pages {} rounds {} bytes {} | engine {:.3} expand {:.3} resolve {:.3} project {:.3} emit {:.3} total {:.3} cpu-s  pages/cpu-s {:.1}",
           rep, p.pages(), p.rounds(), pdf.len(), t1-t0, t2-t1, t3-t2, t4-t3, t5-t4, t5-t0, p.pages() as f64/(t5-t0));
         if rep == reps-1 { if let Some(o) = a.get(4) { std::fs::write(o, &pdf).unwrap(); } }
     }
+}
+
+/// nome's entry points answer `Result`s (D1484); a harness raises the error as
+/// the panic it used to be, with the same sentence.
+#[allow(dead_code)]
+fn ok<T>(r: Result<T, nome_api::Error>) -> T {
+    r.unwrap_or_else(|e| panic!("{}", e))
 }

@@ -229,7 +229,7 @@ impl<'a> Context<'a> {
         while self.dr.pending(self.d, node) == 1 {
             let want = self.dr.force(self.d, node);
             if want == expand::xd_cycle() {
-                panic!("`{}` is already being expanded, and a cycle is refused \
+                panic!("expansion-cycle: `{}` is already being expanded, and a cycle is refused \
                         rather than broken: which element a traversal reached \
                         first would otherwise decide the document.",
                        self.d.tag_name(node));
@@ -237,7 +237,7 @@ impl<'a> Context<'a> {
             if want < 0 {
                 break;
             }
-            self.e.step(self.d, self.dr, want);
+            self.e.step_unguarded(self.d, self.dr, want);
         }
         r.live = self.live();
         let (st, has) = self.state(node);
@@ -526,6 +526,158 @@ pub struct Config {
 }
 
 pub use crate::port::{Executor, SerialExecutor, ThreadsExecutor};
+
+// ------------------------------------------------------------ errors (D1484)
+//
+// A LIBRARY NEVER PANICS AT ITS CALLER (D1474 (b); owner decision 2026-12-03).
+// Inside the engine a refusal, a limit breach or a broken executor contract
+// still never returns -- kin's `panic!`, the port's `limit_breach` -- because
+// that is what lets kin carry on after a check. Every public entry point runs
+// its stage under `guarded`, which catches the unwind and answers an `Error`
+// with the same sentence. Which kind a diagnostic is, and its name, is kin's
+// (`nome.diag`), so the four SDKs agree. A `panic = "abort"` build cannot
+// unwind, so there a refusal still aborts the process: build with the default
+// `panic = "unwind"` to get the errors.
+
+/// What sort of failure an [`Error`] is. The words ([`ErrorKind::name`]) are
+/// the same in every SDK: Go's `nome.Kind`, Java's and C#'s
+/// `NomeException.kind()`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ErrorKind {
+    /// A bound of SPEC 5.5 reached; the name is the limit's (`pixels-total`).
+    Limit,
+    /// A named refusal: a conformance profile the document cannot meet, a
+    /// combination of settings nome will not write, a pack the render
+    /// required, an expansion cycle.
+    Refused,
+    /// A document that is not a tree: an XML error, a `TreeBuilder` refusal.
+    Tree,
+    /// A setting, limit or pack nome does not have, or a value a setting
+    /// does not take.
+    Config,
+    /// An executor that broke the parallel-for contract.
+    Executor,
+    /// No diagnostic nome names: a bug in nome (an invariant that failed, a
+    /// Rust panic such as an index out of bounds) or a panic in an embedder's
+    /// callback; `Error::backtrace` says where.
+    Internal,
+}
+
+impl ErrorKind {
+    /// The kind's word: `limit`, `refused`, `tree`, `config`, `executor`, `internal`.
+    pub fn name(&self) -> &'static str {
+        match self {
+            ErrorKind::Limit => "limit",
+            ErrorKind::Refused => "refused",
+            ErrorKind::Tree => "tree",
+            ErrorKind::Config => "config",
+            ErrorKind::Executor => "executor",
+            ErrorKind::Internal => "internal",
+        }
+    }
+
+    fn of(word: &[u8]) -> ErrorKind {
+        match word {
+            b"limit" => ErrorKind::Limit,
+            b"refused" => ErrorKind::Refused,
+            b"tree" => ErrorKind::Tree,
+            b"config" => ErrorKind::Config,
+            b"executor" => ErrorKind::Executor,
+            _ => ErrorKind::Internal,
+        }
+    }
+}
+
+/// Every failure a public entry point answers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Error {
+    kind: ErrorKind,
+    name: String,
+    message: String,
+    backtrace: Option<String>,
+}
+
+
+impl Error {
+    /// The error for a diagnostic's sentence, by kin's table (`nome.diag`).
+    pub fn diagnosed(message: &str) -> Error {
+        let mut word = Vec::new();
+        crate::nome::diag::dg_kind_word(crate::nome::diag::dg_kind(message.as_bytes()), &mut word);
+        let mut name = Vec::new();
+        crate::nome::diag::dg_name(message.as_bytes(), &mut name);
+        Error { kind: ErrorKind::of(&word), name: String::from_utf8_lossy(&name).into_owned(),
+                message: message.to_string(), backtrace: None }
+    }
+    /// A configuration refusal: what a setter of `Config` answers.
+    pub fn config(message: &str) -> Error {
+        let mut e = Error::diagnosed(message);
+        e.kind = ErrorKind::Config;
+        e
+    }
+    /// A tree refusal, worded `nome: tree: WHAT` as every host words one.
+    pub fn tree(what: &str) -> Error {
+        Error { kind: ErrorKind::Tree, name: String::new(),
+                message: format!("nome: tree: {}", what), backtrace: None }
+    }
+    pub fn kind(&self) -> ErrorKind { self.kind }
+    /// The named diagnostic (`pdf-ua-figure-alt`, `pixels-total`,
+    /// `executor-contract`), or "" for one with no name.
+    pub fn name(&self) -> &str { &self.name }
+    /// The diagnostic's sentence, as nome words it in every host, unchanged
+    /// from the panic that carried it.
+    pub fn message(&self) -> &str { &self.message }
+    /// Where an internal error was raised (the panic's location, and a
+    /// backtrace), or `None`.
+    pub fn backtrace(&self) -> Option<&str> { self.backtrace.as_deref() }
+
+    fn from_panic(payload: Box<dyn std::any::Any + Send>) -> Error {
+        let msg = if let Some(s) = payload.downcast_ref::<String>() { s.clone() }
+                  else if let Some(s) = payload.downcast_ref::<&'static str>() { s.to_string() }
+                  else if let Some(e) = payload.downcast_ref::<Error>() { return e.clone(); }
+                  else { "a panic with no message".to_string() };
+        let mut e = Error::diagnosed(&msg);
+        let place = port::quiet_take();
+        if e.kind == ErrorKind::Internal {
+            e.backtrace = Some(place.unwrap_or_else(|| "(no location recorded)".to_string()));
+        }
+        e
+    }
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str(&self.message) }
+}
+impl std::error::Error for Error {}
+impl From<TreeError> for Error {
+    fn from(e: TreeError) -> Error { Error::tree(&e.0) }
+}
+
+/// Runs one entry point's work and answers its panic as an `Error`.
+///
+/// THE ENGINE IS LEFT REUSABLE: every thread-local a stage installs is put back
+/// by a guard's `Drop` (the executor by `ExecutorScope`, a worker's settings,
+/// limits and dictionaries by `par_for`'s `Unseed`, acquisitions by
+/// `ReleaseGuard`), each of which runs while the panic unwinds, and the parsed
+/// image cache's mutex is read through its poison. WHILE IT RUNS, nome's panic
+/// hook keeps the panic off stderr (an error is the caller's to report) and
+/// records where an internal one was raised.
+/// `guarded` for a `Config` setter: what it refuses is the configuration, so
+/// the kind is `Config` unless it was a bug.
+fn configured<T>(f: impl FnOnce() -> T) -> std::result::Result<T, Error> {
+    guarded(f).map_err(|mut e| {
+        if e.kind != ErrorKind::Internal { e.kind = ErrorKind::Config; }
+        e
+    })
+}
+
+fn guarded<T>(f: impl FnOnce() -> T) -> std::result::Result<T, Error> {
+    port::install_quiet_hook();
+    let _quiet = port::Quiet::enter();
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
+        Ok(v) => Ok(v),
+        Err(payload) => Err(Error::from_panic(payload)),
+    }
+}
 
 /// Puts an engine's executor in force on this thread for one stage and
 /// restores the thread's previous one when the stage ends.
@@ -889,12 +1041,14 @@ impl Config {
 
     /// A configured bound, installed with settings when the engine is built.
     /// Names match NOME_LIMIT_* in lowercase; config takes precedence over env.
-    pub fn limit(&mut self, name: &str, value: i32) {
+    /// A name nome does not have is an `Err` of kind `Config` (D1484).
+    pub fn limit(&mut self, name: &str, value: i32) -> std::result::Result<(), Error> {
         use crate::nome::limits as lk;
         let kind = lk::lk_find(name.as_bytes());
-        assert!(kind>=0,"`{}` is not a limit nome has.",name);
+        if kind < 0 { return Err(Error::config(&format!("`{}` is not a limit nome has.", name))); }
         self.limits.retain(|(k, _)| *k != kind);
         self.limits.push((kind, value));
+        Ok(())
     }
 
     /// A job setting, BY THE NAME AN EMBEDDER WOULD USE -- SPEC §2.2, §2.3, §12.2.
@@ -905,7 +1059,14 @@ impl Config {
     ///
     /// ONE WORD MAY BE TWO SETTINGS: `PDF/A-2a` is a part AND a level, because that
     /// is how a conformance claim is written down.
-    pub fn setting(&mut self, name: &str, value: &str) {
+    ///
+    /// The refusal is an `Err` of kind `Config` and the config is unchanged
+    /// (D1484).
+    pub fn setting(&mut self, name: &str, value: &str) -> std::result::Result<(), Error> {
+        configured(|| self.setting_unchecked(name, value))
+    }
+
+    fn setting_unchecked(&mut self, name: &str, value: &str) {
         // A JOB SETTING THAT IS NOT A NUMBER (D1300) goes to `nome.pdfjob`,
         // which checks the value and refuses a misspelling by name.
         let job_kind = crate::nome::pdfjob::jb_find(name.as_bytes());
@@ -927,17 +1088,17 @@ impl Config {
     /// `setting("factur-x", "EN 16931")` under PDF/A-3, `factur-x.xml` makes a
     /// Factur-X / ZUGFeRD invoice.
     pub fn attach(&mut self, name: &str, data: &[u8], mime: &str, relationship: &str,
-                  description: &str, modified: &str) {
-        crate::nome::pdfjob::jb_attach(&mut self.job, name.as_bytes(), data, mime.as_bytes(),
-            relationship.as_bytes(), description.as_bytes(), modified.as_bytes());
+                  description: &str, modified: &str) -> std::result::Result<(), Error> {
+        configured(|| crate::nome::pdfjob::jb_attach(&mut self.job, name.as_bytes(), data, mime.as_bytes(),
+            relationship.as_bytes(), description.as_bytes(), modified.as_bytes())).map(|_| ())
     }
 
     /// The ICC profile of the press the PDF is for (B13): a CMYK output profile
     /// the file embeds as its PDF/X output intent and converts sRGB colour to,
     /// with `setting("pdf-x", "PDF/X-4")` or `setting("color-conversion",
     /// "cmyk")`. nome ships no press profile; see docs/settings.md.
-    pub fn output_intent(&mut self, profile: &[u8]) {
-        crate::nome::pdfjob::jb_intent(&mut self.job, profile);
+    pub fn output_intent(&mut self, profile: &[u8]) -> std::result::Result<(), Error> {
+        configured(|| { crate::nome::pdfjob::jb_intent(&mut self.job, profile); })
     }
 
     /// What this config says a setting is, or the port's answer when it says
@@ -955,7 +1116,7 @@ impl Config {
     /// `bengali`, `thai`, `cjk-jp`, `cjk-kr`, `cjk-sc` or `cjk-tc` (SPEC 5.3).
     /// `font` is the pack's unmodified regular face, checked here against the
     /// catalogue's pinned length and CRC-32; an unknown pack or a mismatch
-    /// panics. The pack's family joins the `nome-font:` catalogue, so
+    /// is an `Err` of kind `Config`. The pack's family joins the `nome-font:` catalogue, so
     /// `font-family: "Noto Sans Arabic"` loads it on demand; a config without
     /// the call behaves as it always did.
     /// Puts a pack's face in the `nome-font:` catalogue WITHOUT its bytes, for a
@@ -973,15 +1134,15 @@ impl Config {
         id
     }
 
-    pub fn font_pack(&mut self, pack: &str, font: Vec<u8>) {
+    pub fn font_pack(&mut self, pack: &str, font: Vec<u8>) -> std::result::Result<(), Error> {
         let id = bundledfonts::bf_pack_id(pack.as_bytes());
         if id < 0 {
-            panic!("`{}` is not a font pack nome has: arabic, hebrew, devanagari, bengali, thai, cjk-jp, cjk-kr, cjk-sc, cjk-tc.", pack);
+            return Err(Error::config(&format!("`{}` is not a font pack nome has: arabic, hebrew, devanagari, bengali, thai, cjk-jp, cjk-kr, cjk-sc, cjk-tc.", pack)));
         }
         if bundledfonts::bf_check(id, &font) != 1 {
-            panic!("font-pack-integrity: `{}` is not the pinned face", pack);
+            return Err(Error::config(&format!("font-pack-integrity: `{}` is not the pinned face", pack)));
         }
-        self.font_pack_checked(id, pack, font);
+        configured(|| self.font_pack_checked(id, pack, font))
     }
 
     fn font_pack_checked(&mut self, id: i32, pack: &str, font: Vec<u8>) {
@@ -1010,10 +1171,10 @@ impl Config {
     /// outranks the built-in dictionary; a later registration for the same tag
     /// replaces it. The library never fetches one: `missing_hyphenation` names
     /// a language no dictionary answered.
-    pub fn hyphenation(&mut self, tag: &str, format: &str, dictionary: &[u8]) -> std::result::Result<(), String> {
+    pub fn hyphenation(&mut self, tag: &str, format: &str, dictionary: &[u8]) -> std::result::Result<(), Error> {
         let mut msg = Vec::new();
-        if hyphenreg::hr_register(&mut self.hyph, tag.as_bytes(), format.as_bytes(), dictionary, &mut msg) != 1 {
-            return Err(String::from_utf8_lossy(&msg).to_string());
+        if configured(|| hyphenreg::hr_register(&mut self.hyph, tag.as_bytes(), format.as_bytes(), dictionary, &mut msg))? != 1 {
+            return Err(Error::config(&String::from_utf8_lossy(&msg)));
         }
         Ok(())
     }
@@ -1028,10 +1189,10 @@ impl Config {
     /// answers its runs, a Thai one before the built-in one; a later
     /// registration for the same tag replaces it. The library never fetches
     /// one: `missing_segmentation` names a language no dictionary answered.
-    pub fn segmentation(&mut self, tag: &str, format: &str, words: &[u8]) -> std::result::Result<(), String> {
+    pub fn segmentation(&mut self, tag: &str, format: &str, words: &[u8]) -> std::result::Result<(), Error> {
         let mut msg = Vec::new();
-        if segreg::sr_register(&mut self.hyph, tag.as_bytes(), format.as_bytes(), words, &mut msg) != 1 {
-            return Err(String::from_utf8_lossy(&msg).to_string());
+        if configured(|| segreg::sr_register(&mut self.hyph, tag.as_bytes(), format.as_bytes(), words, &mut msg))? != 1 {
+            return Err(Error::config(&String::from_utf8_lossy(&msg)));
         }
         Ok(())
     }
@@ -1045,10 +1206,10 @@ impl Config {
     /// malformed pack, a dictionary nome cannot read or a face that is not the
     /// pinned one is an `Err` naming it, and the config is then unchanged.
     /// Nothing is fetched.
-    pub fn pack(&mut self, pack: &[u8]) -> std::result::Result<(), String> {
+    pub fn pack(&mut self, pack: &[u8]) -> std::result::Result<(), Error> {
         for (name, from, to) in self.pack_dictionaries(pack)? {
             let id = bundledfonts::bf_pack_id(name.as_bytes());
-            self.font_pack_checked(id, &name, pack[from..to].to_vec());
+            configured(|| self.font_pack_checked(id, &name, pack[from..to].to_vec()))?;
         }
         Ok(())
     }
@@ -1056,11 +1217,11 @@ impl Config {
     /// `pack`'s registration less its fonts, which it answers -- name and
     /// byte range, already checked -- for a binding that keeps fonts itself
     /// (the WebAssembly SDK).
-    pub(crate) fn pack_dictionaries(&mut self, pack: &[u8]) -> std::result::Result<Vec<(String, usize, usize)>, String> {
+    pub(crate) fn pack_dictionaries(&mut self, pack: &[u8]) -> std::result::Result<Vec<(String, usize, usize)>, Error> {
         let mut entries = port::Cells::new();
         let mut msg = Vec::new();
-        if respack::rp_register(pack, &mut self.hyph, &mut entries, &mut msg) != 1 {
-            return Err(String::from_utf8_lossy(&msg).to_string());
+        if configured(|| respack::rp_register(pack, &mut self.hyph, &mut entries, &mut msg))? != 1 {
+            return Err(Error::config(&String::from_utf8_lossy(&msg)));
         }
         let stride = respack::rp_stride();
         let mut fonts = Vec::new();
@@ -2083,7 +2244,13 @@ impl Engine {
     /// SPEC §8's `emit(projection) → bytes`: the configured PDF or page PNGs.
     ///
     /// Kin emission; bind the requested immutable pictures and the existing tables.
-    pub fn emit(&self, p: &mut Projection, d: &mut Document) -> Vec<u8> {
+    ///
+    /// A refusal, a breach or a bug is the `Err`, never a panic (D1484).
+    pub fn emit(&self, p: &mut Projection, d: &mut Document) -> std::result::Result<Vec<u8>, Error> {
+        guarded(|| self.emit_unguarded(p, d))
+    }
+
+    fn emit_unguarded(&self, p: &mut Projection, d: &mut Document) -> Vec<u8> {
         let _stage_clock=StageClock::start();
         let _executor=ExecutorScope::enter(&self.cfg.executor);
         // R1: a stage that asked for a pending face runs again once filled.
@@ -2124,10 +2291,18 @@ impl Engine {
 
     /// SPEC §8's `render(source, medium) → bytes`: the whole engine in one call.
     /// A CONVENIENCE AND NOT A FIFTH STAGE.
-    pub fn render(&self, source: &str, m: Medium) -> Vec<u8> {
-        let mut d = self.expand(source);
-        d.resolve(self);
-        let mut p = self.project(&mut d, m);
+    ///
+    /// IT NEVER PANICS (D1484): a refusal, a limit breach, a broken executor
+    /// or a bug in nome is the `Err`, whose `kind()` and `name()` say which and
+    /// whose `message()` is the diagnostic. The engine is reusable after one.
+    pub fn render(&self, source: &str, m: Medium) -> std::result::Result<Vec<u8>, Error> {
+        guarded(|| self.render_unguarded(source, m))
+    }
+
+    fn render_unguarded(&self, source: &str, m: Medium) -> Vec<u8> {
+        let mut d = self.expand_unguarded(source);
+        d.resolve_unguarded(self);
+        let mut p = self.project_unguarded(&mut d, m);
         // D1462: what the config's `Packs` obtained for this render's
         // warnings, registered on a copy and rendered again; with none, or
         // nothing missing, this is the render it always was.
@@ -2135,18 +2310,24 @@ impl Engine {
             if ps.get_mode() != packs::Mode::Never || ps.get_required() {
                 let mut next = self.cfg.clone();
                 next.packs_answer = None;
-                if ps.answer(&mut next, &p) > 0 {
-                    return Engine::new(&next).render(source, m);
+                if ps.answer_unguarded(&mut next, &p) > 0 {
+                    return Engine::new(&next).render_unguarded(source, m);
                 }
             }
         }
-        self.emit(&mut p, &mut d)
+        self.emit_unguarded(&mut p, &mut d)
     }
 
     /// SPEC 2.2's loop, `pj_project` (HK.4): this builds its inputs -- §5.6's
     /// tables, the page geometry, the break values, the floats' shapes -- and
     /// reads the arenas a `Projection` keeps. The Go host's comment has the rest.
-    pub fn project(&self, d: &mut Document, m: Medium) -> Projection {
+    ///
+    /// A refusal, a breach or a bug is the `Err`, never a panic (D1484).
+    pub fn project(&self, d: &mut Document, m: Medium) -> std::result::Result<Projection, Error> {
+        guarded(|| self.project_unguarded(d, m))
+    }
+
+    fn project_unguarded(&self, d: &mut Document, m: Medium) -> Projection {
         let _stage_clock=StageClock::start();
         let _executor=ExecutorScope::enter(&self.cfg.executor);
         port::install_hyphenation(self.hyph);
@@ -2310,8 +2491,14 @@ impl Engine {
         projection
     }
 
-    pub fn expand(&self, source: &str) -> Document {
-        let mut d = self.parse(source);
+    /// SPEC §8's stages 0 and 1: the source parsed and expanded to a fixpoint,
+    /// then settled. A refusal, a breach or a bug is the `Err` (D1484).
+    pub fn expand(&self, source: &str) -> std::result::Result<Document, Error> {
+        guarded(|| self.expand_unguarded(source))
+    }
+
+    fn expand_unguarded(&self, source: &str) -> Document {
+        let mut d = self.parse_unguarded(source);
         // EVERY ACQUISITION RELEASED WHEN THE RUN ENDS, INCLUDING WHEN IT ENDS IN AN
         // ERROR -- SPEC §2.0.2. Rust has no `defer`, so the sweep is a Drop: a panic
         // inside an expander unwinds through this and the provider still gets its
@@ -2322,13 +2509,17 @@ impl Engine {
             let mut guard = ReleaseGuard { d: &mut d };
             self.run_fixpoint(guard.d);
         }
-        self.settle(&mut d);
+        self.settle_unguarded(&mut d);
         d
     }
 
     /// SPEC §8's stage 0 alone: the source parsed, with the registry comment
     /// prepended and the quirks bit kept.
-    pub fn parse(&self, source: &str) -> Document {
+    pub fn parse(&self, source: &str) -> std::result::Result<Document, Error> {
+        guarded(|| self.parse_unguarded(source))
+    }
+
+    fn parse_unguarded(&self, source: &str) -> Document {
         let _stage_clock=StageClock::start();
         // THE REGISTRY COMMENT GOES INTO THE DOCUMENT — D225. Without it
         // every element the engine annotates reads as stale and is offered
@@ -2342,7 +2533,11 @@ impl Engine {
 
     /// Stage 0 on a built tree: what `expand_tree` does before its fixpoint,
     /// for a host that runs the expansion loop itself (`parse`'s twin).
-    pub fn parse_tree(&self, mut t: TreeBuilder) -> Document {
+    pub fn parse_tree(&self, t: TreeBuilder) -> std::result::Result<Document, Error> {
+        guarded(|| self.parse_tree_unguarded(t))
+    }
+
+    fn parse_tree_unguarded(&self, mut t: TreeBuilder) -> Document {
         let _stage_clock=StageClock::start();
         t.finish();
         self.parse_built(t, false, true)
@@ -2350,14 +2545,16 @@ impl Engine {
 
     /// Stage 0 and stage 1 (SPEC §8) on a built tree: what `expand` does once
     /// its HTML is parsed.
-    pub fn expand_tree(&self, t: TreeBuilder) -> Document {
-        let mut d = self.parse_tree(t);
-        {
-            let mut guard = ReleaseGuard { d: &mut d };
-            self.run_fixpoint(guard.d);
-        }
-        self.settle(&mut d);
-        d
+    pub fn expand_tree(&self, t: TreeBuilder) -> std::result::Result<Document, Error> {
+        guarded(|| {
+            let mut d = self.parse_tree_unguarded(t);
+            {
+                let mut guard = ReleaseGuard { d: &mut d };
+                self.run_fixpoint(guard.d);
+            }
+            self.settle_unguarded(&mut d);
+            d
+        })
     }
 
     /// A Document around a built tree. `insert` puts the engine's registry
@@ -2392,7 +2589,11 @@ impl Engine {
     ///
     /// SEPARATE FROM `parse` FOR ONE REASON: the expansion loop runs between
     /// them, and a host that cannot block has to be able to stand in the gap.
-    pub fn settle(&self, d: &mut Document) {
+    pub fn settle(&self, d: &mut Document) -> std::result::Result<(), Error> {
+        guarded(|| self.settle_unguarded(d))
+    }
+
+    fn settle_unguarded(&self, d: &mut Document) {
         // THE USER-AGENT SHADOW TREES FIRST (D859): `<details>`' §15.5.5.
         slots::ua_shadows(&mut d.nodes, &mut d.attrs, &mut d.text);
         slots::assign(&mut d.slot_of, &mut d.nodes, &mut d.attrs, &mut d.text);
@@ -2438,7 +2639,7 @@ impl Engine {
             if el < 0 {
                 return;
             }
-            self.step(d, &mut dr, el);
+            self.step_unguarded(d, &mut dr, el);
         }
     }
 
@@ -2451,7 +2652,11 @@ impl Engine {
     /// AND THE CONTEXT BORROWS BOTH FOR THE LENGTH OF THE CALL. It is built here and
     /// dropped here, which is what lets an expander reach the document without
     /// anything holding that borrow afterwards.
-    pub fn step(&self, d: &mut Document, dr: &mut Driver, el: i32) {
+    pub fn step(&self, d: &mut Document, dr: &mut Driver, el: i32) -> std::result::Result<(), Error> {
+        guarded(|| self.step_unguarded(d, dr, el))
+    }
+
+    fn step_unguarded(&self, d: &mut Document, dr: &mut Driver, el: i32) {
         let tag = d.tag_name(el);
         let a = match self.by_name.get(&tag) {
             Some(f) => {
@@ -2536,7 +2741,7 @@ fn take_record(d: &mut Document, prepended: bool) {
             let span = annot::comment_len(&mut d.nodes, c);
             texts.push(format!("<!--{}-->", d.str_at(at, span)));
         }
-        panic!("this document carries {} registry comments and a document may \
+        panic!("registry-comments: this document carries {} registry comments and a document may \
                 carry one: {}. Two of them is two engines disagreeing about \
                 what the document was expanded under, and nome refuses rather \
                 than taking whichever was written first.",
@@ -3008,7 +3213,13 @@ impl Document {
     }
 
     /// Native storage and I/O bindings for kin's suspended resolve program.
-    pub fn resolve(&mut self, e: &Engine) -> i32 {
+    ///
+    /// A refusal, a breach or a bug is the `Err`, never a panic (D1484).
+    pub fn resolve(&mut self, e: &Engine) -> std::result::Result<i32, Error> {
+        guarded(|| self.resolve_unguarded(e))
+    }
+
+    fn resolve_unguarded(&mut self, e: &Engine) -> i32 {
         let _stage_clock=StageClock::start();
         let _executor=ExecutorScope::enter(&e.cfg.executor);
         self.ensure_resources();
@@ -4738,18 +4949,25 @@ pub mod packs {
 
         /// Answers what `proj` needs and registers each pack it obtains on `cfg`;
         /// answers how many. A request that ends without bytes leaves a note.
-        pub fn answer(&self, cfg: &mut super::Config, proj: &super::Projection) -> usize {
+        ///
+        /// A required request that ended without its bytes is the `Err`
+        /// (`pack-required`, kind `Refused`), not a panic (D1484).
+        pub fn answer(&self, cfg: &mut super::Config, proj: &super::Projection) -> std::result::Result<usize, super::Error> {
+            super::guarded(|| self.answer_unguarded(cfg, proj))
+        }
+
+        pub(crate) fn answer_unguarded(&self, cfg: &mut super::Config, proj: &super::Projection) -> usize {
             if self.mode == Mode::Never && !self.required { return 0; }
             let (mut n, before) = (0, self.inner.borrow().notes.len());
             for r in self.requests(cfg, proj) {
                 if self.mode == Mode::Never { self.note(pq::pq_note_unavailable(), &r, "the mode is never"); continue; }
                 let Some(data) = self.obtain(&r) else { continue };
                 let done = match r.kind.as_str() {
-                    "hyphenation" => cfg.hyphenation(&r.tag, &r.format, &data),
-                    "segmentation" => cfg.segmentation(&r.tag, &r.format, &data),
+                    "hyphenation" => cfg.hyphenation(&r.tag, &r.format, &data).map_err(|e| e.message().to_string()),
+                    "segmentation" => cfg.segmentation(&r.tag, &r.format, &data).map_err(|e| e.message().to_string()),
                     "font" => {
                         let id = bundledfonts::bf_pack_id(r.tag.as_bytes());
-                        if id >= 0 && bundledfonts::bf_check(id, &data) == 1 { cfg.font_pack(&r.tag, data.as_ref().clone()); Ok(()) }
+                        if id >= 0 && bundledfonts::bf_check(id, &data) == 1 { cfg.font_pack(&r.tag, data.as_ref().clone()).map_err(|e| e.message().to_string()) }
                         else { Err(format!("`{}` is not the pinned face", r.tag)) }
                     }
                     k => Err(format!("a {k} cannot be registered")),
@@ -5083,15 +5301,19 @@ impl TreeBuilder {
 }
 
 /// A front end: a document's bytes, in the format it reads, into a built DOM.
+///
+/// A compiler's failure is an `Error` (D1484): `Error::tree` for a document
+/// that is not a tree (a `TreeError` converts with `?`), and a limit the
+/// compile reaches is an `Error` of kind `Limit`.
 pub trait Compiler {
-    fn compile(&self, source: &[u8]) -> std::result::Result<TreeBuilder, TreeError>;
+    fn compile(&self, source: &[u8]) -> std::result::Result<TreeBuilder, Error>;
 }
 
 /// nome's WHATWG HTML parser as a `Compiler`. Its tree is an HTML document
 /// whose quirks mode is the parser's decision; it never fails.
 pub struct HtmlCompiler;
 impl Compiler for HtmlCompiler {
-    fn compile(&self, source: &[u8]) -> std::result::Result<TreeBuilder, TreeError> { Ok(compile_html(source)) }
+    fn compile(&self, source: &[u8]) -> std::result::Result<TreeBuilder, Error> { guarded(|| compile_html(source)) }
 }
 
 fn compile_html(b: &[u8]) -> TreeBuilder {
@@ -5126,14 +5348,21 @@ pub fn compiler_for(content_type: &str) -> Option<Box<dyn Compiler>> {
 // rustc build) leaves it out, and `compiler_for("application/xhtml+xml")`
 // answers `None`. No DTD is loaded, no external entity fetched, and entity
 // expansion is bounded by the `entities` limit (D1478, NOME_LIMIT_ENTITIES; a
-// breach panics, as every limit's does); the first error is fatal, worded by
+// breach is an `Error` of kind `Limit`, D1484); the first error is fatal, worded by
 // kin (`xr-error-text`) so every host says the same sentence.
 #[cfg(not(feature = "noxhtml"))]
 pub struct XhtmlCompiler;
 
 #[cfg(not(feature = "noxhtml"))]
 impl Compiler for XhtmlCompiler {
-    fn compile(&self, source: &[u8]) -> std::result::Result<TreeBuilder, TreeError> {
+    fn compile(&self, source: &[u8]) -> std::result::Result<TreeBuilder, Error> {
+        guarded(|| xhtml_compile(source))?.map_err(Error::from)
+    }
+}
+
+#[cfg(not(feature = "noxhtml"))]
+fn xhtml_compile(source: &[u8]) -> std::result::Result<TreeBuilder, TreeError> {
+    {
         let mut t = TreeBuilder { nodes: port::Cells::new(), attrs: port::Cells::new(), text: port::Cells::new(),
                                   doc: 0, xml: true, quirks: false, finished: true };
         let mut err = port::Cells::new();

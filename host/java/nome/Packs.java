@@ -209,7 +209,8 @@ public final class Packs {
     /** Answers what {@code proj} needs and registers each pack it obtains on
      *  {@code cfg}; answers how many. A request that ends without bytes
      *  leaves a note and its fallback. */
-    public synchronized int answer(Engine.Config cfg, Projection proj) {
+    public synchronized int answer(Engine.Config cfg, Projection proj) { return NomeException.guard(() -> answerUnguarded(cfg, proj)); }
+    private int answerUnguarded(Engine.Config cfg, Projection proj) {
         if (mode == NEVER && !required) return 0;
         int n = 0, before = notes.size();
         for (PackRequest r : requests(cfg, proj)) {

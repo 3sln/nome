@@ -421,7 +421,8 @@ public final class Document {
     }
 
     // Native bindings for kin's suspended resolve program (SPEC 5.6).
-    public int resolve(nome.Engine e) { nome.Executor was=nome.Port.installExecutor(e.executor); try { long started=System.nanoTime(); int result=resolveStage(e);nome.Limits.lkStage(System.nanoTime()-started); return result; } finally { nome.Port.installExecutor(was); } }
+    public int resolve(nome.Engine e) { return NomeException.guard(() -> resolveTimed(e)); }
+    private int resolveTimed(nome.Engine e) { nome.Executor was=nome.Port.installExecutor(e.executor); try { long started=System.nanoTime(); int result=resolveStage(e);nome.Limits.lkStage(System.nanoTime()-started); return result; } finally { nome.Port.installExecutor(was); } }
     private int resolveStage(nome.Engine e) {
         nome.Resources res = expandResources();
         res.chargeFrom(resBytes);
@@ -1551,7 +1552,7 @@ public final class Document {
                                     nome.Annot.commentLen(nodes, c)))
                      .append("-->");
             }
-            throw new IllegalStateException("this document carries "
+            throw new IllegalStateException("registry-comments: this document carries "
                 + own.size() + " registry comments and a document may carry"
                 + " one: " + found + ". Two of them is two engines disagreeing"
                 + " about what the document was expanded under, and nome"

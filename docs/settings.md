@@ -735,9 +735,9 @@ them, emon's pack SDK in nome's names:
   Java, JS), `Required(true)` (C#), `mode | NOME_PACKS_REQUIRED` (C, C++),
   `config-packs`' seventh argument `true` (pod) or `--require-packs` (the
   `nome` command) makes a request that ends without its bytes FAIL the render
-  instead: `pack-required: NOTE | NOTE`, each failed request's note (a Go
-  panic, a Rust panic, a Java `RuntimeException`, a C# `Exception`, a
-  rejected promise, the C API's error). Off by default. In mode NEVER a
+  instead: `pack-required: NOTE | NOTE`, each failed request's note (an
+  error of kind `refused` -- Go's `*nome.Error`, Rust's `nome::Error`, a Java
+  or C# `NomeException` -- a rejected promise, the C API's error; D1484). Off by default. In mode NEVER a
   required `Packs` asks nothing and fails any render that needs a pack -- a
   check that a document needs nothing beyond what is registered.
 - **Which font pack.** A character no face drew asks for the pack the

@@ -5004,7 +5004,7 @@ func pdXPreflight(nodes *port.Cells, attrs *port.Cells, text *port.Cells, meta *
 		panic("pdfx-needs-dates: PDF/X needs CreationDate and ModDate; give meta dcterms.created and dcterms.modified")
 	}
 	if (pdfprofile.PmDate(meta, 3) == 0) || (pdfprofile.PmDate(meta, 4) == 0) {
-		panic("PDF metadata date must be a valid UTC YYYY-MM-DDTHH:mm:ssZ")
+		panic("pdf-metadata-date: PDF metadata date must be a valid UTC YYYY-MM-DDTHH:mm:ssZ")
 	}
 	for a < int32(len(alphasV)) {
 		if alphasV[a] < 255 {
@@ -5091,7 +5091,7 @@ func PdFormsDocumentBody(streams *port.Cells, index *port.Cells, sizes *port.Cel
 			}
 			if pdImageCell(images, im, 6) == PdKindJpx() {
 				if conform.CnAllows(settings.SkClaim(), conform.CnJpx()) == 0 {
-					panic("PDF/A-1 forbids JPXDecode")
+					panic("pdfa-1-jpx: PDF/A-1 forbids JPXDecode")
 				}
 				if pdImageCell(images, im, 12) == 1 {
 					transparency = 1

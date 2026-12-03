@@ -26,7 +26,6 @@ package nome
 
 import (
 	"crypto/rand"
-	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -234,7 +233,7 @@ func (c *Context) Expand(node int32) Result {
 // agree about character for character.
 func cycleMessage(d *Document, rn *run, want int32) string {
 	var sb strings.Builder
-	sb.WriteString("expanding <")
+	sb.WriteString("expansion-cycle: expanding <")
 	sb.WriteString(d.TagName(want))
 	sb.WriteString("> would re-enter an expansion already running. The path is: ")
 	n := expand.XdDepth(rn.state)
@@ -558,6 +557,47 @@ type Config struct {
 	// executor is where a render's independent units run (PP0, D1472,
 	// `Config.Executor`); nil is the serial default.
 	executor Executor
+	// err is the first setter call this config refused (D1484): `Err`
+	// answers it and `New` returns it.
+	err error
+}
+
+// Err is the first refusal a setter of this config met -- an unknown
+// setting, limit or font pack, a value a setting does not take -- or nil.
+// The setters chain, so they keep the refusal here rather than returning it;
+// `New` returns it and builds no engine (D1484).
+func (c *Config) Err() error { return c.err }
+
+// guard runs one setter's work and keeps its refusal as the config's error.
+// What a setter refuses is the configuration, so its kind is KindConfig
+// unless it was a bug.
+// The result is named and set first: a recovered call answers its named
+// results, and the chain must go on with this config.
+func (c *Config) guard(f func()) (same *Config) {
+	same = c
+	defer func() {
+		if r := recover(); r != nil {
+			e := asError(r)
+			if e.Kind != KindInternal {
+				e.Kind = KindConfig
+			}
+			if c.err == nil {
+				c.err = e
+			}
+		}
+	}()
+	f()
+	return c
+}
+
+// registered runs a registration that answers its refusal as an error, and
+// turns a panic in it into one too.
+func registered(f func() error) (err error) {
+	defer recovered(&err)
+	if e := f(); e != nil {
+		return e
+	}
+	return nil
 }
 
 // Entropy replaces the random source an encrypting emit reads (SPEC §8's
@@ -642,12 +682,16 @@ func init() {
 }
 
 func (c *Config) Hyphenation(tag, format string, dictionary []byte) error {
+	return registered(func() error { return c.hyphenation(tag, format, dictionary) })
+}
+
+func (c *Config) hyphenation(tag, format string, dictionary []byte) error {
 	if c.hyph == nil {
 		c.hyph = port.NewCells()
 	}
 	msg := port.NewBytes()
 	if hyphenreg.HrRegister(c.hyph, []byte(tag), []byte(format), dictionary, msg) != 1 {
-		return errors.New(string(msg.V))
+		return configError(string(msg.V))
 	}
 	return nil
 }
@@ -664,12 +708,16 @@ func (c *Config) Hyphenation(tag, format string, dictionary []byte) error {
 // library never fetches one: a run no dictionary answers is not divided, and
 // `Projection.MissingSegmentation` says so.
 func (c *Config) Segmentation(tag, format string, words []byte) error {
+	return registered(func() error { return c.segmentation(tag, format, words) })
+}
+
+func (c *Config) segmentation(tag, format string, words []byte) error {
 	if c.hyph == nil {
 		c.hyph = port.NewCells()
 	}
 	msg := port.NewBytes()
 	if segreg.SrRegister(c.hyph, []byte(tag), []byte(format), words, msg) != 1 {
-		return errors.New(string(msg.V))
+		return configError(string(msg.V))
 	}
 	return nil
 }
@@ -685,12 +733,16 @@ func (c *Config) Segmentation(tag, format string, words []byte) error {
 // later registration for a tag replaces an earlier one, whichever call made
 // it. Nothing is fetched.
 func (c *Config) Pack(pack []byte) error {
+	return registered(func() error { return c.pack(pack) })
+}
+
+func (c *Config) pack(pack []byte) error {
 	if c.hyph == nil {
 		c.hyph = port.NewCells()
 	}
 	entries, msg := port.NewCells(), port.NewBytes()
 	if respack.RpRegister(pack, c.hyph, entries, msg) != 1 {
-		return errors.New(string(msg.V))
+		return configError(string(msg.V))
 	}
 	stride := respack.RpStride()
 	for e := int32(0); e+stride <= port.CellsLen(entries); e += stride {
@@ -754,11 +806,15 @@ func (c *Config) Resolver(scheme string, f resources.Resolver) {
 // `devanagari`, `bengali`, `thai`, `cjk-jp`, `cjk-kr`, `cjk-sc` or `cjk-tc`
 // (SPEC 5.3). `font` is the pack's unmodified regular face, checked here
 // against the catalogue's pinned length and CRC-32; a mismatch or an unknown
-// pack name panics. The pack's family joins the `nome-font:` catalogue, so
+// pack name is the config's error (`Err`, and `New` returns it). The pack's family joins the `nome-font:` catalogue, so
 // `font-family: "Noto Sans Arabic"` loads it on demand; a config without the
 // call behaves as it always did. The bytes consume resource byte grants and
 // no external-fetch grant.
 func (c *Config) FontPack(pack string, font []byte) *Config {
+	return c.guard(func() { c.checkedFontPack(pack, font) })
+}
+
+func (c *Config) checkedFontPack(pack string, font []byte) *Config {
 	id := bundledfonts.BfPackId([]byte(pack))
 	if id < 0 {
 		panic(fmt.Sprintf("`%s` is not a font pack nome has: arabic, hebrew, devanagari, bengali, thai, cjk-jp, cjk-kr, cjk-sc, cjk-tc.", pack))
@@ -1089,7 +1145,14 @@ func settingNamed(name, value string) map[int32]int32 {
 // `Setting("duplex", "flip-long-edge")`, `Setting("n-up", "4")`.
 //
 // ONE WORD MAY BE TWO SETTINGS: `PDF/A-2a` is a part AND a level.
+//
+// A name or value nome does not have is the config's error (`Err`; `New`
+// returns it), not a panic (D1484).
 func (c *Config) Setting(name, value string) *Config {
+	return c.guard(func() { c.setting(name, value) })
+}
+
+func (c *Config) setting(name, value string) {
 	// A JOB SETTING THAT IS NOT A NUMBER (D1300) goes to `nome.pdfjob`, which
 	// checks the value and refuses a misspelling by name.
 	if kind := pdfjob.JbFind([]byte(name)); kind >= 0 {
@@ -1097,7 +1160,7 @@ func (c *Config) Setting(name, value string) *Config {
 			c.job = port.NewCells()
 		}
 		pdfjob.JbSet(c.job, kind, []byte(value))
-		return c
+		return
 	}
 	if c.settings == nil {
 		c.settings = map[int32]int32{}
@@ -1105,7 +1168,6 @@ func (c *Config) Setting(name, value string) *Config {
 	for k, v := range settingNamed(name, value) {
 		c.settings[k] = v
 	}
-	return c
 }
 
 // Attachment is a file the PDF carries (D1300): an embedded file, and an
@@ -1126,12 +1188,13 @@ type Attachment struct {
 // `Setting("conformance", "PDF/A-3b")`, an attachment named `factur-x.xml`
 // makes a Factur-X / ZUGFeRD invoice.
 func (c *Config) Attach(a Attachment) *Config {
-	if c.job == nil {
-		c.job = port.NewCells()
-	}
-	pdfjob.JbAttach(c.job, []byte(a.Name), a.Data, []byte(a.MIME), []byte(a.Relationship),
-		[]byte(a.Description), []byte(a.Modified))
-	return c
+	return c.guard(func() {
+		if c.job == nil {
+			c.job = port.NewCells()
+		}
+		pdfjob.JbAttach(c.job, []byte(a.Name), a.Data, []byte(a.MIME), []byte(a.Relationship),
+			[]byte(a.Description), []byte(a.Modified))
+	})
 }
 
 // OutputIntent sets the ICC profile of the press the PDF is for (B13): a CMYK
@@ -1140,11 +1203,12 @@ func (c *Config) Attach(a Attachment) *Config {
 // `Setting("color-conversion", "cmyk")`. nome ships no press profile; see
 // docs/settings.md#cmyk-and-pdfx.
 func (c *Config) OutputIntent(profile []byte) *Config {
-	if c.job == nil {
-		c.job = port.NewCells()
-	}
-	pdfjob.JbIntent(c.job, profile)
-	return c
+	return c.guard(func() {
+		if c.job == nil {
+			c.job = port.NewCells()
+		}
+		pdfjob.JbIntent(c.job, profile)
+	})
 }
 
 // SettingOf returns this config's choice, or the environment/Kin default.
@@ -1160,22 +1224,35 @@ func (c *Config) SettingOf(kind int32) int32 {
 	return port.SettingOf(kind)
 }
 
-// Limit configures a bound by its lowercase NOME_LIMIT_* name.
+// Limit configures a bound by its lowercase NOME_LIMIT_* name. A name nome
+// does not have is the config's error (`Err`; `New` returns it).
 func (c *Config) Limit(name string, value int32) *Config {
-	kind := limits.LkFind([]byte(name))
-	if kind < 0 {
-		panic(fmt.Sprintf("`%s` is not a limit nome has.", name))
-	}
-	if c.limits == nil {
-		c.limits = map[int32]int32{}
-	}
-	c.limits[kind] = value
-	return c
+	return c.guard(func() {
+		kind := limits.LkFind([]byte(name))
+		if kind < 0 {
+			panic(fmt.Sprintf("`%s` is not a limit nome has.", name))
+		}
+		if c.limits == nil {
+			c.limits = map[int32]int32{}
+		}
+		c.limits[kind] = value
+	})
 }
 
 // New freezes configured inputs in an immutable execution context. Native
 // thread scopes bind that context at every SDK entry and restore it on exit.
-func New(cfg *Config) *Engine {
+//
+// The config's first refusal (`Config.Err`) is New's error, and no engine is
+// built (D1484).
+func New(cfg *Config) (e *Engine, err error) {
+	if cfg != nil && cfg.err != nil {
+		return nil, cfg.err
+	}
+	defer recovered(&err)
+	return newEngine(cfg), nil
+}
+
+func newEngine(cfg *Config) *Engine {
 	installHeapFloor()
 	// Default the config before installing its settings.
 	if cfg == nil {

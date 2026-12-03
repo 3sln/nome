@@ -91,7 +91,8 @@ public final class Engine {
          * Unspecified; modified is UTC `YYYY-MM-DDTHH:MM:SSZ` or empty.
          */
         public Config attach(String name, byte[] data, String mime, String relationship,
-                             String description, String modified) {
+                             String description, String modified) { return NomeException.configured(() -> attachUnguarded(name, data, mime, relationship, description, modified)); }
+        private Config attachUnguarded(String name, byte[] data, String mime, String relationship, String description, String modified) {
             java.nio.charset.Charset u = java.nio.charset.StandardCharsets.UTF_8;
             nome.Pdfjob.jbAttach(job, name.getBytes(u), data, mime.getBytes(u),
                 relationship.getBytes(u), description.getBytes(u), modified.getBytes(u));
@@ -104,13 +105,15 @@ public final class Engine {
          * colour to, with setting("pdf-x", "PDF/X-4") or
          * setting("color-conversion", "cmyk"). nome ships no press profile.
          */
-        public Config outputIntent(byte[] profile) {
+        public Config outputIntent(byte[] profile) { return NomeException.configured(() -> outputIntentUnguarded(profile)); }
+        private Config outputIntentUnguarded(byte[] profile) {
             nome.Pdfjob.jbIntent(job, profile);
             return this;
         }
 
         /** Configured bound; takes precedence over NOME_LIMIT_*. */
-        public Config limit(String name, int value) {
+        public Config limit(String name, int value) { return NomeException.configured(() -> limitUnguarded(name, value)); }
+        private Config limitUnguarded(String name, int value) {
             int kind=nome.Limits.lkFind(name.getBytes(java.nio.charset.StandardCharsets.UTF_8));
             if(kind<0)throw new IllegalArgumentException("`"+name+"` is not a limit nome has.");
             limits.put(kind, value);
@@ -125,7 +128,8 @@ public final class Engine {
          * ONE WORD MAY BE TWO SETTINGS: `PDF/A-2a` is a part AND a level,
          * because that is how a conformance claim is written down.
          */
-        public Config setting(String name, String value) {
+        public Config setting(String name, String value) { return NomeException.configured(() -> settingUnguarded(name, value)); }
+        private Config settingUnguarded(String name, String value) {
             // A JOB SETTING THAT IS NOT A NUMBER (D1300) goes to `nome.pdfjob`.
             int jobKind = nome.Pdfjob.jbFind(name.getBytes(java.nio.charset.StandardCharsets.UTF_8));
             if (jobKind >= 0) {
@@ -409,11 +413,12 @@ public final class Engine {
         /// later registration for the same tag replaces it. The library never
         /// fetches one: the projection's missing-hyphenation warning names a
         /// language no dictionary answered.
-        public Config hyphenation(String tag, String format, byte[] dictionary) {
+        public Config hyphenation(String tag, String format, byte[] dictionary) { return NomeException.configured(() -> hyphenationUnguarded(tag, format, dictionary)); }
+        private Config hyphenationUnguarded(String tag, String format, byte[] dictionary) {
             nome.Port.Bytes msg = nome.Port.newBytes();
             java.nio.charset.Charset utf8 = java.nio.charset.StandardCharsets.UTF_8;
             if (nome.Hyphenreg.hrRegister(hyph, tag.getBytes(utf8), format.getBytes(utf8), dictionary, msg) != 1) {
-                throw new IllegalArgumentException(new String(nome.Port.bytesBlob(msg), utf8));
+                throw NomeException.configError(new String(nome.Port.bytesBlob(msg), utf8));
             }
             return this;
         }
@@ -429,11 +434,12 @@ public final class Engine {
         /// the same tag replaces it. The library never fetches one: the
         /// projection's missing-segmentation warning names a language no
         /// dictionary answered.
-        public Config segmentation(String tag, String format, byte[] words) {
+        public Config segmentation(String tag, String format, byte[] words) { return NomeException.configured(() -> segmentationUnguarded(tag, format, words)); }
+        private Config segmentationUnguarded(String tag, String format, byte[] words) {
             nome.Port.Bytes msg = nome.Port.newBytes();
             java.nio.charset.Charset utf8 = java.nio.charset.StandardCharsets.UTF_8;
             if (nome.Segreg.srRegister(hyph, tag.getBytes(utf8), format.getBytes(utf8), words, msg) != 1) {
-                throw new IllegalArgumentException(new String(nome.Port.bytesBlob(msg), utf8));
+                throw NomeException.configError(new String(nome.Port.bytesBlob(msg), utf8));
             }
             return this;
         }
@@ -448,7 +454,8 @@ public final class Engine {
         /// a mismatch throws. The pack's family joins the `nome-font:`
         /// catalogue, so `font-family: "Noto Sans Arabic"` loads it on demand;
         /// a config without the call behaves as it always did.
-        public Config fontPack(String pack, byte[] font) {
+        public Config fontPack(String pack, byte[] font) { return NomeException.configured(() -> fontPackUnguarded(pack, font)); }
+        private Config fontPackUnguarded(String pack, byte[] font) {
             int id = nome.Bundledfonts.bfPackId(pack.getBytes(java.nio.charset.StandardCharsets.UTF_8));
             if (id < 0) {
                 throw new IllegalArgumentException("`" + pack + "` is not a font pack nome has: arabic, hebrew, devanagari, bengali, thai, cjk-jp, cjk-kr, cjk-sc, cjk-tc.");
@@ -469,11 +476,12 @@ public final class Engine {
         /// dictionary nome cannot read or a face that is not the pinned one
         /// throws, naming it, and the config is then unchanged. Nothing is
         /// fetched.
-        public Config pack(byte[] pack) {
+        public Config pack(byte[] pack) { return NomeException.configured(() -> packUnguarded(pack)); }
+        private Config packUnguarded(byte[] pack) {
             nome.Port.Cells entries = nome.Port.newCells();
             nome.Port.Bytes msg = nome.Port.newBytes();
             if (nome.Respack.rpRegister(pack, hyph, entries, msg) != 1) {
-                throw new IllegalArgumentException(new String(nome.Port.bytesBlob(msg), java.nio.charset.StandardCharsets.UTF_8));
+                throw NomeException.configError(new String(nome.Port.bytesBlob(msg), java.nio.charset.StandardCharsets.UTF_8));
             }
             int stride = nome.Respack.rpStride();
             for (int e = 0; e + stride <= nome.Port.cellsLen(entries); e += stride) {
@@ -792,7 +800,8 @@ public final class Engine {
      * builds its inputs -- the page geometry, the layout facts, the break values,
      * the floats' shapes -- and reads the arenas a `Projection` keeps.
      */
-    public nome.Projection project(nome.Document d, nome.Medium given) { nome.Executor was=nome.Port.installExecutor(executor); try { long started=System.nanoTime(); nome.Projection result=projectFaces(d,given);nome.Limits.lkStage(System.nanoTime()-started); return result; } finally { nome.Port.installExecutor(was); } }
+    public nome.Projection project(nome.Document d, nome.Medium given) { return NomeException.guard(() -> projectTimed(d, given)); }
+    private nome.Projection projectTimed(nome.Document d, nome.Medium given) { nome.Executor was=nome.Port.installExecutor(executor); try { long started=System.nanoTime(); nome.Projection result=projectFaces(d,given);nome.Limits.lkStage(System.nanoTime()-started); return result; } finally { nome.Port.installExecutor(was); } }
     // R1: a stage that asked for a pending face runs again once filled.
     private nome.Projection projectFaces(nome.Document d, nome.Medium given) {
         if (d.pendingFaces()==0) return projectStage(d,given);
@@ -861,7 +870,8 @@ public final class Engine {
      *
      * Kin owns emission (HK.4); this binds pictures and the existing tables.
      */
-    public byte[] emit(nome.Projection p, nome.Document d) { nome.Executor was=nome.Port.installExecutor(executor); try { long started=System.nanoTime(); byte[] result=emitFaces(p,d);nome.Limits.lkStage(System.nanoTime()-started); return result; } finally { nome.Port.installExecutor(was); } }
+    public byte[] emit(nome.Projection p, nome.Document d) { return NomeException.guard(() -> emitTimed(p, d)); }
+    private byte[] emitTimed(nome.Projection p, nome.Document d) { nome.Executor was=nome.Port.installExecutor(executor); try { long started=System.nanoTime(); byte[] result=emitFaces(p,d);nome.Limits.lkStage(System.nanoTime()-started); return result; } finally { nome.Port.installExecutor(was); } }
     private byte[] emitFaces(nome.Projection p, nome.Document d) {
         if (d.pendingFaces()==0) return emitStage(p,d);
         while (true) {
@@ -883,8 +893,13 @@ public final class Engine {
     /**
      * SPEC 8's `render(source, medium) -> bytes`: the whole engine in one call.
      * A CONVENIENCE AND NOT A FIFTH STAGE.
+     *
+     * A refusal, a limit breach, a broken executor or a bug in nome is a
+     * {@link NomeException}, whose kind and name say which (D1484); the engine
+     * is reusable after one.
      */
-    public byte[] render(String source, nome.Medium m) {
+    public byte[] render(String source, nome.Medium m) { return NomeException.guard(() -> renderStage(source, m)); }
+    private byte[] renderStage(String source, nome.Medium m) {
         nome.Document d = expand(source);
         d.resolve(this);
         nome.Projection p = project(d, m);
@@ -900,7 +915,8 @@ public final class Engine {
         return emit(p, d);
     }
 
-    public Document expand(String source) { long started=System.nanoTime(); Document result=expandStage(source);nome.Limits.lkStage(System.nanoTime()-started); return result; }
+    public Document expand(String source) { return NomeException.guard(() -> expandTimed(source)); }
+    private Document expandTimed(String source) { long started=System.nanoTime(); Document result=expandStage(source);nome.Limits.lkStage(System.nanoTime()-started); return result; }
     private Document expandStage(String source) {
         // THE REGISTRY COMMENT IS PREPENDED TO THE SOURCE rather than spliced
         // into the tree (P7.1 slice 5), because a comment is a NODE and building
@@ -930,7 +946,8 @@ public final class Engine {
 
     /** Stage 0 and stage 1 (SPEC 8) on a built tree: what {@code expand}
      *  does once its HTML is parsed. A TreeBuilder is expanded once. */
-    public Document expandTree(TreeBuilder t) {
+    public Document expandTree(TreeBuilder t) { return NomeException.guard(() -> expandTreeTimed(t)); }
+    private Document expandTreeTimed(TreeBuilder t) {
         long started = System.nanoTime();
         t.finish();
         Document result = expandBuilt(t, false, true);

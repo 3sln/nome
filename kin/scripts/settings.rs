@@ -85,7 +85,7 @@ fn main() {
         let mut out = String::new();
         for (name, value) in SAID {
             let mut cfg = nome_api::Config::new();
-            cfg.setting(name, value);
+            ok(cfg.setting(name, value));
             if !out.is_empty() {
                 out.push(' ');
             }
@@ -109,8 +109,8 @@ fn main() {
         // correctly: a config answering its own settings proves nothing about
         // whether kin can see them.
         let mut cfg = nome_api::Config::new();
-        cfg.setting("conformance", "PDF/A-3u");
-        cfg.setting("pdf-ua", "yes");
+        ok(cfg.setting("conformance", "PDF/A-3u"));
+        ok(cfg.setting("pdf-ua", "yes"));
         let _eng = nome_api::Engine::new(&cfg);
         println!("{}", settings::sk_claim());
     } else if arg == "job-pdf" {
@@ -123,20 +123,20 @@ fn main() {
             format!("{}:{}", b.len(), h)
         };
         let mut enc = nome_api::Config::new();
-        enc.setting("encryption", "aes-256"); enc.setting("user-password", "u");
-        enc.setting("owner-password", "o"); enc.setting("permissions", "print,copy");
-        enc.setting("object-streams", "on");
-        enc.attach("data.csv", b"a,b\n1,2\n", "text/csv", "Data", "Export", "");
+        ok(enc.setting("encryption", "aes-256")); ok(enc.setting("user-password", "u"));
+        ok(enc.setting("owner-password", "o")); ok(enc.setting("permissions", "print,copy"));
+        ok(enc.setting("object-streams", "on"));
+        ok(enc.attach("data.csv", b"a,b\n1,2\n", "text/csv", "Data", "Export", ""));
         let mut fx = nome_api::Config::new();
-        fx.setting("conformance", "PDF/A-3b"); fx.setting("factur-x", "EN 16931");
-        fx.attach("factur-x.xml", b"<x/>", "text/xml", "Alternative", "Invoice", "2025-01-31T09:30:00Z");
+        ok(fx.setting("conformance", "PDF/A-3b")); ok(fx.setting("factur-x", "EN 16931"));
+        ok(fx.attach("factur-x.xml", b"<x/>", "text/xml", "Alternative", "Invoice", "2025-01-31T09:30:00Z"));
         if let Ok(v) = std::env::var("NOME_FIXED_ENTROPY") {
             let seed: i64 = v.parse().unwrap_or(0);
             enc.fixed_entropy(seed);
             fx.fixed_entropy(seed);
         }
-        let a = fnv(&nome_api::Engine::new(&enc).render(src, m()));
-        let b = fnv(&nome_api::Engine::new(&fx).render(src, m()));
+        let a = fnv(&ok(nome_api::Engine::new(&enc).render(src, m())));
+        let b = fnv(&ok(nome_api::Engine::new(&fx).render(src, m())));
         println!("{} {}", a, b);
     } else if arg == "two-engines" {
         // D1415: see the Go arm.
@@ -149,18 +149,18 @@ fn main() {
         };
         let enc = |seed: Option<i64>| {
             let mut c = nome_api::Config::new();
-            c.setting("encryption", "aes-256"); c.setting("user-password", "u");
+            ok(c.setting("encryption", "aes-256")); ok(c.setting("user-password", "u"));
             if let Some(s) = seed { c.fixed_entropy(s); }
             nome_api::Engine::new(&c)
         };
         let (a, b) = (enc(Some(1)), enc(Some(2)));
-        let (a1, b1, a2) = (a.render(src, m()), b.render(src, m()), a.render(src, m()));
-        let (r1, r2) = (enc(None).render(src, m()), enc(None).render(src, m()));
+        let (a1, b1, a2) = (ok(a.render(src, m())), ok(b.render(src, m())), ok(a.render(src, m())));
+        let (r1, r2) = (ok(enc(None).render(src, m())), ok(enc(None).render(src, m())));
         println!("{} {} {} {} {}", fnv(&a1), fnv(&b1), a1 == a2, a1 != b1, r1 != r2);
     } else if arg == "bad-attach" {
         println!("{}", caught(|| {
             let mut cfg = nome_api::Config::new();
-            cfg.attach("a.txt", b"", "", "Other", "", "");
+            ok(cfg.attach("a.txt", b"", "", "Other", "", ""));
         }));
     } else if let Some(rest) = arg.strip_prefix("bad-spelling-") {
         // AND AN UNKNOWN SPELLING IS A NAMED ERROR, for the reason
@@ -170,7 +170,7 @@ fn main() {
         let (name, value) = (name.to_string(), value.to_string());
         println!("{}", caught(move || {
             let mut cfg = nome_api::Config::new();
-            cfg.setting(&name, &value);
+            ok(cfg.setting(&name, &value));
         }));
     } else if arg == "ranges" {
         let mut out = String::new();
@@ -190,4 +190,11 @@ fn main() {
     } else {
         println!("{}", settings::sk_of(kind_of(&arg)));
     }
+}
+
+/// nome's entry points answer `Result`s (D1484); a harness raises the error as
+/// the panic it used to be, with the same sentence.
+#[allow(dead_code)]
+fn ok<T>(r: Result<T, nome_api::Error>) -> T {
+    r.unwrap_or_else(|e| panic!("{}", e))
 }

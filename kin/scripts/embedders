@@ -460,12 +460,8 @@ var pseudos = []string{"before", "after", "first-line", "first-letter",
 // The engine asked to expand, and whether it refused.
 func expandOrRefuse(eng *nome.Engine, line string) (d *nome.Document,
 	refused bool) {
-	defer func() {
-		if r := recover(); r != nil {
-			refused = true
-		}
-	}()
-	return eng.Expand(line), false
+	d, err := eng.Expand(line)
+	return d, err != nil
 }
 
 func resourceOf(ctx *nome.Context, ref string) []byte {
@@ -686,7 +682,10 @@ func main() {
 		expOrder = nil
 		decl = map[string]bool{}
 		prov = map[string]string{}
-		eng := nome.New(cfg)
+		eng, err := nome.New(cfg)
+		if err != nil {
+			panic(err)
+		}
 		// AND A DOCUMENT THE ENGINE REFUSES PRINTS THE REFUSAL, which is the
 		// only way a corpus can state SPEC §2.0.1's error: two registry
 		// comments are two engines disagreeing about what a document was
@@ -714,7 +713,11 @@ func main() {
 		fmt.Printf("  quirks %v\n", doc.Quirks())
 		fmt.Printf("  doc-element %d\n", doc.DocumentElement())
 		fmt.Printf("  registry-comment %q\n", doc.RegistryComment())
-		fmt.Printf("  resolved %d\n", doc.Resolve(eng))
+		resolved, err := doc.Resolve(eng)
+		if err != nil {
+			panic(err)
+		}
+		fmt.Printf("  resolved %d\n", resolved)
 		// AND WHAT THE DOCUMENT RECORDS IT WAS EXPANDED UNDER: one comment is
 		// the only right answer for a document nome produced, and zero is the
 		// right answer for an engine with no registry.
@@ -1718,7 +1721,7 @@ static class CascCheck {
             nome.Document doc;
             try {
                 doc = eng.Expand(raw);
-            } catch (System.InvalidOperationException) {
+            } catch (nome.NomeException) {
                 // AND A DOCUMENT THE ENGINE REFUSES PRINTS THE REFUSAL.
                 outp.Append("case ").Append(name).Append('\n');
                 outp.Append("  expand refused\n");

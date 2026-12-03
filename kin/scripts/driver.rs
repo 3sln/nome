@@ -325,8 +325,8 @@ fn stress(src: &str, o: &Opts) {
         cfg.viewport_width = o.vw;
         cfg.viewport_height = o.vh;
         cfg.base_url = o.base.clone();
-        cfg.setting("imposition", "cut");
-        cfg.setting("n-up", up);
+        ok(cfg.setting("imposition", "cut"));
+        ok(cfg.setting("n-up", up));
         if !o.root.is_empty() {
             let (base, root) = (o.base.clone(), o.root.clone());
             cfg.resolver(&scheme_of(&o.base), move |u: &str| {
@@ -342,8 +342,8 @@ fn stress(src: &str, o: &Opts) {
         cfg.threads(threads);
         nome_api::Engine::new(&cfg)
     };
-    let one = build(0, "1").render(src, medium);
-    let two = build(0, "2").render(src, medium);
+    let one = ok(build(0, "1").render(src, medium));
+    let two = ok(build(0, "2").render(src, medium));
     if one == two { die("stress: n-up 1 and 2 print the same bytes, so a crossed setting would not show"); }
     const RENDERS: usize = 12;
     let fails: Vec<String> = std::thread::scope(|scope| {
@@ -354,7 +354,7 @@ fn stress(src: &str, o: &Opts) {
                 let want = if up == "1" { one } else { two };
                 let e = build(threads, up);
                 for _ in 0..2 {
-                    if &e.render(src, medium) != want {
+                    if &ok(e.render(src, medium)) != want {
                         return format!("render {} (threads {}, n-up {}) changed bytes", j, threads, up);
                     }
                 }
@@ -435,14 +435,14 @@ fn main() {
         for spec in specs.split(';') {
             if let Some(i) = spec.find('=') {
                 if i > 0 {
-                    cfg.setting(&spec[..i], &spec[i + 1..]);
+                    ok(cfg.setting(&spec[..i], &spec[i + 1..]));
                 }
             }
         }
     }
     if let Ok(path) = std::env::var("NOME_OUTPUT_INTENT") {
         match std::fs::read(&path) {
-            Ok(b) => cfg.output_intent(&b),
+            Ok(b) => ok(cfg.output_intent(&b)),
             Err(e) => die(&format!("{}", e)),
         }
     }
@@ -451,7 +451,7 @@ fn main() {
         for spec in specs.split(';') {
             if let Some(i) = spec.find('=') {
                 match std::fs::read(&spec[i + 1..]) {
-                    Ok(b) => cfg.font_pack(&spec[..i], b),
+                    Ok(b) => ok(cfg.font_pack(&spec[..i], b)),
                     Err(e) => die(&format!("{}", e)),
                 }
             }
@@ -463,7 +463,7 @@ fn main() {
             match std::fs::read(path) {
                 Ok(b) => {
                     if let Err(e) = cfg.pack(&b) {
-                        die(&e);
+                        die(e.message());
                     }
                 }
                 Err(e) => die(&format!("{}", e)),
@@ -478,7 +478,7 @@ fn main() {
                     match std::fs::read(&spec[j + 1..]) {
                         Ok(b) => {
                             if let Err(e) = cfg.hyphenation(&spec[..i], &spec[i + 1..j], &b) {
-                                die(&e);
+                                die(e.message());
                             }
                         }
                         Err(e) => die(&format!("{}", e)),
@@ -523,13 +523,13 @@ fn main() {
 
     let eng = nome_api::Engine::new(&cfg);
     let mut d = if std::env::var("NOME_DRIVER_TREE").map(|v| v == "1").unwrap_or(false) {
-        eng.expand_tree(replay_tree(&src))
+        ok(eng.expand_tree(replay_tree(&src)))
     } else {
-        eng.expand(&src)
+        ok(eng.expand(&src))
     };
     let mut resolved = 0;
     if !o.root.is_empty() {
-        resolved = d.resolve(&eng);
+        resolved = ok(d.resolve(&eng));
     }
     // THE WHOLE PIPELINE, LAST (D952); the Go half's comment has the rest.
     if o.stage == "render" {
@@ -537,10 +537,10 @@ fn main() {
             inline: 40800, first_room: 52800, next_room: 52800,
             mode: nome::wm::wm_horizontal_tb(), dir: nome::wm::wm_ltr(),
         };
-        let mut p = eng.project(&mut d, medium);
+        let mut p = ok(eng.project(&mut d, medium));
         let pdf = match &packs {
             Some(ps) => {
-                let pdf = eng.render(&src, medium);
+                let pdf = ok(eng.render(&src, medium));
                 for n in ps.take_notes() { pack_log.borrow_mut().push(format!("note {n}")); }
                 // D1483: what the render's requests came to (`bb packs` reads these two).
                 pack_log.borrow_mut().push(format!("summary {}", ps.summary()));
@@ -552,10 +552,10 @@ fn main() {
                 }
                 pdf
             }
-            None => eng.emit(&mut p, &mut d),
+            None => ok(eng.emit(&mut p, &mut d)),
         };
         if std::env::var("NOME_SVG_CACHE_TEST").as_deref()==Ok("1") {
-            let render=|html:&str|eng.render(html,nome_api::Medium {inline:40800,first_room:52800,next_room:52800,mode:nome::wm::wm_horizontal_tb(),dir:nome::wm::wm_ltr()});
+            let render=|html:&str|ok(eng.render(html,nome_api::Medium {inline:40800,first_room:52800,next_room:52800,mode:nome::wm::wm_horizontal_tb(),dir:nome::wm::wm_ltr()}));
             assert_eq!(pdf,render(&src),"warm SVG cache changed PDF");
             render(&format!("{}{}",src,r#"<svg width="8" height="8"><rect width="8" height="8" fill="red"/></svg>"#));
             assert_eq!(pdf,render(&src),"reordered SVG documents changed PDF");
@@ -2812,4 +2812,11 @@ fn replay_tree(src: &str) -> nome_api::TreeBuilder {
     let root = t.document();
     walk(&mut nodes, &mut attrs, &text, &mut t, &el_ns, &attr_ns, doc, root);
     t
+}
+
+/// nome's entry points answer `Result`s (D1484); a harness raises the error as
+/// the panic it used to be, with the same sentence.
+#[allow(dead_code)]
+fn ok<T>(r: Result<T, nome_api::Error>) -> T {
+    r.unwrap_or_else(|e| panic!("{}", e))
 }

@@ -266,40 +266,40 @@ pub fn pm_issue(claim: i32, meta: &mut crate::port::Cells, tags: &mut crate::por
 }
 pub fn pm_refuse(issue: i32) -> i32 {
     if issue == 1 {
-        panic!("{}", "PDF/A-1 has no Unicode-only conformance level u");
+        panic!("{}", "pdfa-1-level-u: PDF/A-1 has no Unicode-only conformance level u");
     }
     if issue == 2 {
-        panic!("{}", "PDF/A-1 forbids transparency");
+        panic!("{}", "pdfa-1-transparency: PDF/A-1 forbids transparency");
     }
     if issue == 3 {
-        panic!("{}", "PDF/A sRGB OutputIntent cannot characterize DeviceCMYK");
+        panic!("{}", "pdfa-srgb-cmyk: PDF/A sRGB OutputIntent cannot characterize DeviceCMYK");
     }
     if issue == 4 {
-        panic!("{}", "PDF profile requires a document language");
+        panic!("{}", "pdf-profile-lang: PDF profile requires a document language");
     }
     if issue == 5 {
-        panic!("{}", "PDF/UA requires a document title");
+        panic!("{}", "pdf-ua-title: PDF/UA requires a document title");
     }
     if issue == 6 {
         panic!("{}", "pdf-ua-figure-alt: PDF/UA Figure requires alternative text");
     }
     if issue == 7 {
-        panic!("{}", "PDF metadata date must be a valid UTC YYYY-MM-DDTHH:mm:ssZ");
+        panic!("{}", "pdf-metadata-date: PDF metadata date must be a valid UTC YYYY-MM-DDTHH:mm:ssZ");
     }
     if issue == 8 {
-        panic!("{}", "PDF metadata contains a character XML 1.0 cannot represent");
+        panic!("{}", "pdf-metadata-char: PDF metadata contains a character XML 1.0 cannot represent");
     }
     if issue == 9 {
-        panic!("{}", "PDF profile requires a structure tree");
+        panic!("{}", "pdf-profile-structure: PDF profile requires a structure tree");
     }
     if issue == 10 {
-        panic!("{}", "PDF profile requires embedded fonts");
+        panic!("{}", "pdf-profile-fonts: PDF profile requires embedded fonts");
     }
     if issue == 11 {
-        panic!("{}", "PDF profile requires a Unicode mapping for every drawn glyph");
+        panic!("{}", "pdf-profile-unicode: PDF profile requires a Unicode mapping for every drawn glyph");
     }
     if issue == 12 {
-        panic!("{}", "PDF/A-1 writer requires CIDSet inventory for embedded font subsets");
+        panic!("{}", "pdfa-1-cidset: PDF/A-1 writer requires CIDSet inventory for embedded font subsets");
     }
     if issue == 13 {
         panic!("{}", "pdfa-notdef: PDF/A forbids drawing .notdef; a character no face draws");

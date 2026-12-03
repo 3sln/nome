@@ -3916,7 +3916,7 @@
     (if (or (== (pm-len meta 3) 0) (== (pm-len meta 4) 0))
       (panic "pdfx-needs-dates: PDF/X needs CreationDate and ModDate; give meta dcterms.created and dcterms.modified"))
     (if (or (== (pm-date meta 3) 0) (== (pm-date meta 4) 0))
-      (panic "PDF metadata date must be a valid UTC YYYY-MM-DDTHH:mm:ssZ"))
+      (panic "pdf-metadata-date: PDF metadata date must be a valid UTC YYYY-MM-DDTHH:mm:ssZ"))
     (while (< a (cells-len alphas))
       (do (if (< (cells-at alphas a) 255) (set transparency 1)) (set a (+ a 1))))
     (if (> (cells-len forms) 0) (set transparency 1))
@@ -3969,7 +3969,7 @@
                 (if (and (== (pd-image-cell images im 6) (pd-kind-jpeg))
                          (== (pd-image-cell images im 4) 4)) (set cmyk 1))
                 (if (== (pd-image-cell images im 6) (pd-kind-jpx))
-                  (do (if (== (cn-allows (sk-claim) (cn-jpx)) 0) (panic "PDF/A-1 forbids JPXDecode"))
+                  (do (if (== (cn-allows (sk-claim) (cn-jpx)) 0) (panic "pdfa-1-jpx: PDF/A-1 forbids JPXDecode"))
                       (if (== (pd-image-cell images im 12) 1) (set transparency 1))))
                 (set im (+ im 1))))
           (let [^I32 issue (pm-issue (sk-claim) meta tags transparency cmyk)]

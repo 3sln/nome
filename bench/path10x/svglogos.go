@@ -43,14 +43,14 @@ func main() {
 		}
 		return resources.Outcome{Kind: resources.Found, Bytes: b}
 	})
-	engine := nome.New(cfg)
+	engine := mustNome(nome.New(cfg))
 	total := 0
 	var first [32]byte
 	for i := 0; i < count; i++ {
 		if os.Args[4] == "cold" {
-			engine = nome.New(cfg)
+			engine = mustNome(nome.New(cfg))
 		}
-		pdf := engine.Render(string(html), nome.Medium{Inline: 640 * 64, FirstRoom: 480 * 64, NextRoom: 480 * 64})
+		pdf := mustNome(engine.Render(string(html), nome.Medium{Inline: 640 * 64, FirstRoom: 480 * 64, NextRoom: 480 * 64}))
 		digest := sha256.Sum256(pdf)
 		if i == 0 {
 			first = digest
@@ -60,4 +60,14 @@ func main() {
 		total += len(pdf)
 	}
 	fmt.Printf("%s jobs=%d bytes=%d sha256=%x\n", os.Args[4], count, total, first)
+}
+
+
+// mustNome is the old panicking call over nome's error-returning entry
+// points (D1484), for a harness whose checks recover a refusal.
+func mustNome[T any](v T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return v
 }

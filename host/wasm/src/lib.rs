@@ -174,6 +174,17 @@ pub extern "C" fn nome_result_ptr() -> *const u8 {
     RESULT.with(|r| r.borrow().as_ptr())
 }
 
+/// An engine `Result` in this binding (D1484): the value, or the error's
+/// sentence raised as it always was -- `wasm32-unknown-unknown` cannot unwind,
+/// so the library's `Err` is this module's trap, its words written by the panic
+/// hook for the SDK to throw. (A native build of the library returns it.)
+fn ok<T>(r: Result<T, nome_api::Error>) -> T {
+    match r {
+        Ok(v) => v,
+        Err(e) => panic!("{}", e.message()),
+    }
+}
+
 fn said(s: String) -> i32 {
     let b = s.into_bytes();
     let n = b.len() as i32;
@@ -236,7 +247,7 @@ pub unsafe extern "C" fn nome_config_setting(cfg: i32, np: *const u8, nn: i32,
                                              vp: *const u8, vn: i32) {
     CONFIGS.with(|c| {
         if let Some(k) = c.borrow_mut().get_mut(cfg as usize) {
-            k.setting(&text(np, nn), &text(vp, vn));
+            ok(k.setting(&text(np, nn), &text(vp, vn)));
         }
     });
 }
@@ -247,7 +258,7 @@ pub unsafe extern "C" fn nome_config_output_intent(cfg: i32, dp: *const u8, dn: 
     let data = bytes(dp, dn);
     CONFIGS.with(|c| {
         if let Some(k) = c.borrow_mut().get_mut(cfg as usize) {
-            k.output_intent(&data);
+            ok(k.output_intent(&data));
         }
     });
 }
@@ -260,7 +271,7 @@ pub unsafe extern "C" fn nome_config_attach(cfg: i32, np: *const u8, nn: i32, dp
     let data = bytes(dp, dn);
     CONFIGS.with(|c| {
         if let Some(k) = c.borrow_mut().get_mut(cfg as usize) {
-            k.attach(&text(np, nn), &data, &text(mp, mn), &text(rp, rn), &text(sp, sn), &text(op, on));
+            ok(k.attach(&text(np, nn), &data, &text(mp, mn), &text(rp, rn), &text(sp, sn), &text(op, on)));
         }
     });
 }
@@ -291,11 +302,11 @@ pub unsafe extern "C" fn nome_config_hyphenation(cfg: i32, tp: *const u8, tn: i3
     let data = bytes(dp, dn);
     let outcome = CONFIGS.with(|c| match c.borrow_mut().get_mut(cfg as usize) {
         Some(k) => k.hyphenation(&text(tp, tn), &text(fp, fln), &data),
-        None => Err("nome: no such config".to_string()),
+        None => Err(nome_api::Error::config("nome: no such config")),
     });
     match outcome {
         Ok(()) => 0,
-        Err(words) => said(words),
+        Err(words) => said(words.message().to_string()),
     }
 }
 
@@ -309,11 +320,11 @@ pub unsafe extern "C" fn nome_config_segmentation(cfg: i32, tp: *const u8, tn: i
     let data = bytes(dp, dn);
     let outcome = CONFIGS.with(|c| match c.borrow_mut().get_mut(cfg as usize) {
         Some(k) => k.segmentation(&text(tp, tn), &text(fp, fln), &data),
-        None => Err("nome: no such config".to_string()),
+        None => Err(nome_api::Error::config("nome: no such config")),
     });
     match outcome {
         Ok(()) => 0,
-        Err(words) => said(words),
+        Err(words) => said(words.message().to_string()),
     }
 }
 
@@ -327,11 +338,11 @@ pub unsafe extern "C" fn nome_config_pack(cfg: i32, dp: *const u8, dn: i32) -> i
     let data = bytes(dp, dn);
     let outcome = CONFIGS.with(|c| match c.borrow_mut().get_mut(cfg as usize) {
         Some(k) => k.pack_dictionaries(&data),
-        None => Err("nome: no such config".to_string()),
+        None => Err(nome_api::Error::config("nome: no such config")),
     });
     match outcome {
         Ok(fonts) => said(fonts.iter().map(|(n, a, b)| format!("{n} {a} {b}\n")).collect()),
-        Err(words) => -said(words),
+        Err(words) => -said(words.message().to_string()),
     }
 }
 
@@ -375,7 +386,7 @@ pub extern "C" fn nome_projection_prince_compat(projection: i32) -> i32 {
 pub unsafe extern "C" fn nome_config_limit(cfg: i32, np: *const u8, nn: i32, value: i32) {
     CONFIGS.with(|c| {
         if let Some(k) = c.borrow_mut().get_mut(cfg as usize) {
-            k.limit(&text(np, nn), value);
+            ok(k.limit(&text(np, nn), value));
         }
     });
 }
@@ -408,7 +419,7 @@ pub unsafe extern "C" fn nome_render(eng: i32, p: *const u8, n: i32, medium: i32
     ENGINES.with(|es| MEDIA.with(|ms| {
         match (es.borrow().get(eng as usize), ms.borrow().get(medium as usize)) {
             (Some(e), Some(Some(m))) => {
-                let bytes = e.render(&text(p, n), *m);
+                let bytes = ok(e.render(&text(p, n), *m));
                 let len = bytes.len() as i32;
                 RESULT.with(|r| *r.borrow_mut() = bytes);
                 len
@@ -423,8 +434,8 @@ pub extern "C" fn nome_emit(eng: i32, h: i32, medium: i32) -> i32 {
     ENGINES.with(|es| MEDIA.with(|ms| {
         match (es.borrow().get(eng as usize), ms.borrow().get(medium as usize)) {
             (Some(e), Some(Some(m))) => with(h, -1, |d| {
-                let mut projection = e.project(d, *m);
-                let bytes = e.emit(&mut projection, d);
+                let mut projection = ok(e.project(d, *m));
+                let bytes = ok(e.emit(&mut projection, d));
                 let n = bytes.len() as i32;
                 RESULT.with(|r| *r.borrow_mut() = bytes);
                 n
@@ -756,7 +767,7 @@ pub unsafe extern "C" fn nome_expand(eng: i32, p: *const u8, len: i32) -> i32 {
         let e = e.borrow();
         match e.get(eng as usize) {
             None => None,
-            Some(engine) => Some(engine.expand(&src)),
+            Some(engine) => Some(ok(engine.expand(&src))),
         }
     });
     match d {
@@ -793,7 +804,7 @@ pub unsafe extern "C" fn nome_expand(eng: i32, p: *const u8, len: i32) -> i32 {
 pub unsafe extern "C" fn nome_parse(eng: i32, p: *const u8, len: i32) -> i32 {
     let src = text(p, len);
     let d = ENGINES.with(|e| {
-        e.borrow().get(eng as usize).map(|engine| engine.parse(&src))
+        e.borrow().get(eng as usize).map(|engine| ok(engine.parse(&src)))
     });
     match d {
         None => -1,
@@ -922,7 +933,8 @@ pub unsafe extern "C" fn nome_compile_xhtml(p: *const u8, n: i32) -> i32 {
             ts.push(Some(t));
             (ts.len() - 1) as i32
         }),
-        Err(e) => tree_refused(e.to_string()),
+        Err(e) if e.kind() == nome_api::ErrorKind::Tree => tree_refused(e.to_string()),
+        Err(e) => ok(Err(e)),
     }
 }
 
@@ -930,7 +942,7 @@ pub unsafe extern "C" fn nome_compile_xhtml(p: *const u8, n: i32) -> i32 {
 pub extern "C" fn nome_parse_tree(eng: i32, t: i32) -> i32 {
     let tree = TREES.with(|ts| ts.borrow_mut().get_mut(t as usize).and_then(|x| x.take()));
     let Some(tree) = tree else { return -1 };
-    let d = ENGINES.with(|e| e.borrow().get(eng as usize).map(|engine| engine.parse_tree(tree)));
+    let d = ENGINES.with(|e| e.borrow().get(eng as usize).map(|engine| ok(engine.parse_tree(tree))));
     match d {
         None => -1,
         Some(doc) => DOCS.with(|ds| {
@@ -1040,7 +1052,7 @@ pub extern "C" fn nome_settle(eng: i32, h: i32) {
     ENGINES.with(|e| {
         let e = e.borrow();
         if let Some(engine) = e.get(eng as usize) {
-            with(h, (), |d| engine.settle(d));
+            with(h, (), |d| ok(engine.settle(d)));
         }
     });
 }
@@ -1102,7 +1114,7 @@ pub extern "C" fn nome_resolve(eng: i32, h: i32) -> i32 {
         let e = e.borrow();
         match e.get(eng as usize) {
             None => -1,
-            Some(engine) => with(h, -1, |d| d.resolve(engine)),
+            Some(engine) => with(h, -1, |d| ok(d.resolve(engine))),
         }
     });
     RESOLVING.with(|c| c.set(-1));
@@ -1272,7 +1284,7 @@ pub extern "C" fn nome_project(eng:i32,doc:i32,medium:i32)->i32 {
     // R1: a pending bundled face layout asks for is WANTED by this document,
     // as in a resolve round; the SDK supplies it and projects again.
     RESOLVING.with(|c| c.set(doc));
-    let projection=e.project(d,*m);
+    let projection=ok(e.project(d,*m));
     RESOLVING.with(|c| c.set(-1));
     PROJECTIONS.with(|ps|{let mut ps=ps.borrow_mut();let value=Some((eng,doc,projection));
      if let Some(i)=ps.iter().position(Option::is_none){ps[i]=value;i as i32}else{ps.push(value);(ps.len()-1) as i32}})
@@ -1286,7 +1298,7 @@ pub extern "C" fn nome_emit_projected(eng:i32,doc:i32,projection:i32)->i32 {
   match (es.borrow().get(eng as usize),ps.borrow_mut().get_mut(projection as usize)) {
    (Some(e),Some(Some((owner,source,p)))) if *owner==eng && *source==doc =>with(doc,-1,|d|{
     RESOLVING.with(|c| c.set(doc));
-    let bytes=e.emit(p,d);
+    let bytes=ok(e.emit(p,d));
     RESOLVING.with(|c| c.set(-1));let n=bytes.len() as i32;RESULT.with(|r|*r.borrow_mut()=bytes);n
    }),_=>-1,
   }

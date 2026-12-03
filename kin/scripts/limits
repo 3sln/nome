@@ -186,6 +186,19 @@ done
 
 [ "$fails" -eq 0 ] || exit 1
 echo "  ok   every WIRED bound of SPEC 5.5 is configurable and named alike"
+# D1484: A LIBRARY NEVER PANICS. One failure of each kind -- a limit, a named
+# refusal, a tree refusal, a configuration nome does not have, an executor that
+# broke its contract and a bug (an expander indexing past an empty array) --
+# through each SDK's public API is an error value (Go *nome.Error, Rust
+# nome::Error, Java/C# NomeException) of the same kind and name in all four,
+# none caught as a panic, and the engines that failed render again, the same
+# bytes as before the failures.
+if [ -z "$selection" ] || [ "$selection" = errors ]; then
+  run_all errors
+  agree "every failure is a returned error of the same kind in four hosts, and the engine is reusable" \
+    "limit:nodes refused:pdf-ua-title tree: config: executor:executor-contract internal:+stack reused"
+  [ "$fails" -eq 0 ] || exit 1
+fi
 if [ -z "$selection" ]; then
 for scenario in prod-tree-100k prod-template-100k; do
  run_all "$scenario"

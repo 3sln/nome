@@ -52,7 +52,7 @@ public final class TreeBuilder {
         live();
         int el = nome.Dombuild.dbElement(nodes, text, utf8(name),
                                          nome.Dombuild.dbNsElement(utf8(namespace)));
-        if (el < 0) throw new IllegalArgumentException("nome: tree: not an element name: \"" + name + "\"");
+        if (el < 0) throw NomeException.tree("not an element name: \"" + name + "\"");
         return el;
     }
 
@@ -61,8 +61,8 @@ public final class TreeBuilder {
         live();
         int r = nome.Dombuild.dbAttr(nodes, attrs, text, el, utf8(name),
                                      nome.Dombuild.dbNsAttr(utf8(namespace)), utf8(value));
-        if (r == -1) throw new IllegalArgumentException("nome: tree: no attribute \"" + name + "\" on node " + el);
-        if (r == -2) throw new IllegalArgumentException("nome: tree: duplicate attribute \"" + name + "\"");
+        if (r == -1) throw NomeException.tree("no attribute \"" + name + "\" on node " + el);
+        if (r == -2) throw NomeException.tree("duplicate attribute \"" + name + "\"");
     }
 
     /** A detached text node. Adjacent text nodes become one. */
@@ -75,7 +75,7 @@ public final class TreeBuilder {
     public int processingInstruction(String target, String data) {
         live();
         int n = nome.Dombuild.dbPi(nodes, text, utf8(target), utf8(data));
-        if (n < 0) throw new IllegalArgumentException("nome: tree: not a processing-instruction target: \"" + target + "\"");
+        if (n < 0) throw NomeException.tree("not a processing-instruction target: \"" + target + "\"");
         return n;
     }
 
@@ -89,11 +89,11 @@ public final class TreeBuilder {
     public void append(int parent, int child) {
         live();
         if (nome.Dombuild.dbAppend(nodes, parent, child) < 0)
-            throw new IllegalArgumentException("nome: tree: cannot append node " + child + " to node " + parent);
+            throw NomeException.tree("cannot append node " + child + " to node " + parent);
     }
 
     private void live() {
-        if (used) throw new IllegalStateException("nome: this TreeBuilder has been expanded; build another");
+        if (used) throw NomeException.tree("this TreeBuilder has been expanded; build another");
     }
 
     void finish() {

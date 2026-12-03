@@ -107,11 +107,11 @@ func main() {
 		}
 		return resources.Outcome{Kind: resources.Found, Bytes: b}
 	})
-	eng := nomeapi.New(cfg)
-	d := eng.Expand(string(src))
-	d.Resolve(eng)
-	p := eng.Project(d, nomeapi.Medium{Inline: 40800, FirstRoom: 52800,
-		NextRoom: 52800, Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()})
+	eng := mustNome(nomeapi.New(cfg))
+	d := mustNome(eng.Expand(string(src)))
+	mustNome(d.Resolve(eng))
+	p := mustNome(eng.Project(d, nomeapi.Medium{Inline: 40800, FirstRoom: 52800,
+		NextRoom: 52800, Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()}))
 	placed, frags := cellsField(p, "placed"), cellsField(p, "frags")
 
 	pages := p.Pages()
@@ -311,4 +311,14 @@ func main() {
 	out := map[string]any{"pages": pages, "placements": n, "trees": trees, "tree-records": treeEnd, "checks": checks}
 	b, _ := json.Marshal(out)
 	fmt.Println(string(b))
+}
+
+
+// mustNome is the old panicking call over nome's error-returning entry
+// points (D1484), for a harness whose checks recover a refusal.
+func mustNome[T any](v T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return v
 }

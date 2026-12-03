@@ -399,7 +399,14 @@ func (d *Document) Elements() []int32 {
 // `xd-apply` applies the answer and counts it; this file never decides which
 // element is next, because SPEC §7 depends on that order and four hosts
 // deciding it would be four chances to differ (D190).
-func (e *Engine) Expand(source string) *Document {
+//
+// A refusal, a breach or a bug is the error, never a panic (D1484).
+func (e *Engine) Expand(source string) (d *Document, err error) {
+	defer recovered(&err)
+	return e.expand(source), nil
+}
+
+func (e *Engine) expand(source string) *Document {
 	leave := e.cfg.execution.Enter()
 	defer leave()
 	started := time.Now()
@@ -410,7 +417,12 @@ func (e *Engine) Expand(source string) *Document {
 
 // ExpandTree is stage 0 and stage 1 (SPEC §8) on a built tree: what Expand
 // does once its HTML is parsed.
-func (e *Engine) ExpandTree(t *TreeBuilder) *Document {
+func (e *Engine) ExpandTree(t *TreeBuilder) (d *Document, err error) {
+	defer recovered(&err)
+	return e.expandTree(t), nil
+}
+
+func (e *Engine) expandTree(t *TreeBuilder) *Document {
 	leave := e.cfg.execution.Enter()
 	defer leave()
 	started := time.Now()
@@ -492,7 +504,7 @@ func (e *Engine) newDocument(t *TreeBuilder) *Document {
 // parsed document has instead had prepended to its source.
 func (e *Engine) expandBuilt(t *TreeBuilder, prepended, insert bool) *Document {
 	if t.used {
-		panic("nome: a TreeBuilder is expanded once; build another")
+		panic(treeErr(usedTree))
 	}
 	t.used = true
 	d := e.newDocument(t)
@@ -731,7 +743,7 @@ func (d *Document) takeRecord(prepended bool) {
 				d.text(annot.CommentAt(d.Nodes, c),
 					annot.CommentLen(d.Nodes, c))+"-->")
 		}
-		panic("this document carries " + strconv.Itoa(len(found)) +
+		panic("registry-comments: this document carries " + strconv.Itoa(len(found)) +
 			" registry comments and a document may carry one: " +
 			strings.Join(found, " and ") +
 			". Two of them is two engines disagreeing about what the " +
@@ -891,7 +903,14 @@ func (d *Document) Deferred() int {
 }
 
 // Resolve binds native resources to kin's suspended resolve program (SPEC 5.6).
-func (d *Document) Resolve(e *Engine) int {
+//
+// A refusal, a breach or a bug is the error, never a panic (D1484).
+func (d *Document) Resolve(e *Engine) (n int, err error) {
+	defer recovered(&err)
+	return d.resolve(e), nil
+}
+
+func (d *Document) resolve(e *Engine) int {
 	leave := e.cfg.execution.Enter()
 	defer leave()
 	started := time.Now()
@@ -2399,7 +2418,8 @@ func faceFromHead(c *port.Cells) *Face {
 // Unmarshal reads one back. The arenas are restored exactly; what a host port
 // owns is re-derived, which is SPEC §5's line and is why there is nothing
 // here to re-derive yet.
-func Unmarshal(text string) (*Document, error) {
+func Unmarshal(text string) (doc *Document, err error) {
+	defer recovered(&err)
 	in := port.NewCells()
 	for _, f := range strings.Fields(text) {
 		v, err := strconv.Atoi(f)
@@ -2416,7 +2436,7 @@ func Unmarshal(text string) (*Document, error) {
 		Text: port.NewCells(), SlotOf: port.NewCells(),
 		style: port.NewCells(), styleIndex: port.NewCells(),
 		cnames: port.NewCells(),
-		ctext:  port.NewCells(), cfg: New(nil).cfg, vp: port.NewCells(),
+		ctext:  port.NewCells(), cfg: newEngine(nil).cfg, vp: port.NewCells(),
 		lys: map[int32]*port.Cells{}, lyText: map[int32]*port.Cells{},
 		pstyle: map[int32]*port.Cells{},
 		ords:   map[int32]*port.Cells{},
@@ -3026,7 +3046,14 @@ func (d *Document) emissionPictures(e *Engine, geo *port.Cells) ([][]byte, int32
 	return pictures, bgBase
 }
 
-func (e *Engine) Emit(p *Projection, d *Document) []byte {
+// Emit is stage 3, the file. A refusal, a breach or a bug is the error,
+// never a panic (D1484).
+func (e *Engine) Emit(p *Projection, d *Document) (pdf []byte, err error) {
+	defer recovered(&err)
+	return e.emit(p, d), nil
+}
+
+func (e *Engine) emit(p *Projection, d *Document) []byte {
 	leave := e.cfg.execution.Enter()
 	defer leave()
 	started := time.Now()
@@ -3070,23 +3097,32 @@ func (e *Engine) emitStage(p *Projection, d *Document) []byte {
 // Render is SPEC §8's `render(source, medium) → bytes`, which is the whole engine
 // in one call: expand, project, emit.
 //
+// IT NEVER PANICS (D1484): a refusal, a limit breach, a broken executor or a
+// bug in nome is the *Error, whose Kind and Name say which and whose Message
+// is the diagnostic. The engine is reusable after one.
+//
 // IT IS A CONVENIENCE AND NOT A FIFTH STAGE, which is why it is three lines: SPEC
 // §8 names it beside the other three because a caller that wants a PDF from a
 // string should not have to know there are stages, and a caller that wants to look
 // between them still can.
-func (e *Engine) Render(source string, m Medium) []byte {
+func (e *Engine) Render(source string, m Medium) (pdf []byte, err error) {
+	defer recovered(&err)
+	return e.render(source, m), nil
+}
+
+func (e *Engine) render(source string, m Medium) []byte {
 	leave := e.cfg.execution.Enter()
 	defer leave()
-	d := e.Expand(source)
-	d.Resolve(e)
-	p := e.Project(d, m)
+	d := e.expand(source)
+	d.resolve(e)
+	p := e.project(d, m)
 	// D1462: what a `Packs` obtained for this render's warnings, registered
 	// on a copy of the config, and the document rendered again by it. With
 	// no `Packs`, or nothing missing, this is the render it always was.
 	if next := e.packed(p); next != nil {
-		return next.Render(source, m)
+		return next.render(source, m)
 	}
-	return e.Emit(p, d)
+	return e.emit(p, d)
 }
 
 // Project runs SPEC 2.2's loop and answers the `Projection` it settled on.
@@ -3097,7 +3133,14 @@ func (e *Engine) Render(source string, m Medium) []byte {
 // inputs, which are SPEC §5.6's tables and the cascade's own answers (the page
 // geometry `@page` makes, the break values, the floats' `shape-outside`), and
 // reading the arenas a `Projection` keeps.
-func (e *Engine) Project(d *Document, m Medium) *Projection {
+//
+// A refusal, a breach or a bug is the error, never a panic (D1484).
+func (e *Engine) Project(d *Document, m Medium) (p *Projection, err error) {
+	defer recovered(&err)
+	return e.project(d, m), nil
+}
+
+func (e *Engine) project(d *Document, m Medium) *Projection {
 	leave := e.cfg.execution.Enter()
 	defer leave()
 	started := time.Now()

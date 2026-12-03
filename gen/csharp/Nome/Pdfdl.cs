@@ -4726,7 +4726,7 @@ public static class Pdfdl {
             throw new System.ArgumentException("pdfx-needs-dates: PDF/X needs CreationDate and ModDate; give meta dcterms.created and dcterms.modified");
         }
         if ((Pdfprofile.PmDate(meta, 3) == 0) || (Pdfprofile.PmDate(meta, 4) == 0)) {
-            throw new System.ArgumentException("PDF metadata date must be a valid UTC YYYY-MM-DDTHH:mm:ssZ");
+            throw new System.ArgumentException("pdf-metadata-date: PDF metadata date must be a valid UTC YYYY-MM-DDTHH:mm:ssZ");
         }
         while (a < nome.Port.CellsLen(alphas)) {
             if (nome.Port.CellsAt(alphas, a) < 255) {
@@ -4809,7 +4809,7 @@ public static class Pdfdl {
                 }
                 if (PdImageCell(images, im, 6) == PdKindJpx()) {
                     if (Conform.CnAllows(Settings.SkClaim(), Conform.CnJpx()) == 0) {
-                        throw new System.ArgumentException("PDF/A-1 forbids JPXDecode");
+                        throw new System.ArgumentException("pdfa-1-jpx: PDF/A-1 forbids JPXDecode");
                     }
                     if (PdImageCell(images, im, 12) == 1) {
                         transparency = 1;

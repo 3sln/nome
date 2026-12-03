@@ -64,13 +64,13 @@ func TestConcurrentEngineExecutionContexts(t *testing.T) {
 			}
 			return nome.Answer{Declined: true}
 		})
-		engines[i] = nome.New(cfg)
+		engines[i] = mustNome(nome.New(cfg))
 		// Construction must freeze the map, not retain the mutable Config maps.
 		cfg.Setting("n-up", "16").Setting("extensions", "off").Limit("nodes", 0)
 	}
 	expected := make([][32]byte, 2)
 	for i, e := range engines {
-		expected[i] = sha256.Sum256(e.Render(scopeSource, scopeMedium))
+		expected[i] = sha256.Sum256(mustNome(e.Render(scopeSource, scopeMedium)))
 	}
 	if expected[0] == expected[1] {
 		t.Fatal("settings controls must move bytes")
@@ -82,7 +82,7 @@ func TestConcurrentEngineExecutionContexts(t *testing.T) {
 		go func(i int, e *nome.Engine) {
 			defer wg.Done()
 			if why := refusal(func() {
-				if got := sha256.Sum256(e.Render(scopeSource, scopeMedium)); got != expected[i] {
+				if got := sha256.Sum256(mustNome(e.Render(scopeSource, scopeMedium))); got != expected[i] {
 					problems <- fmt.Sprintf("engine%d PDF differs", i)
 				}
 			}); why != "" {
@@ -94,8 +94,8 @@ func TestConcurrentEngineExecutionContexts(t *testing.T) {
 	<-arrived
 	// Both live executions stay in scope while another constructor installs
 	// contradictory defaults. Global serialization would deadlock this barrier.
-	denied := nome.New(scopeConfig("2", "off", "flip-short-edge", 0))
-	want := refusal(func() { denied.Render("<p>bound</p>", scopeMedium) })
+	denied := mustNome(nome.New(scopeConfig("2", "off", "flip-short-edge", 0)))
+	want := refusal(func() { mustNome(denied.Render("<p>bound</p>", scopeMedium)) })
 	if want == "" {
 		t.Fatal("zero-node control must refuse")
 	}
@@ -106,7 +106,7 @@ func TestConcurrentEngineExecutionContexts(t *testing.T) {
 	go func() {
 		defer wg.Done()
 		for i := 0; i < 40; i++ {
-			nome.New(scopeConfig("16", "off", "simplex", 1))
+			mustNome(nome.New(scopeConfig("16", "off", "simplex", 1)))
 		}
 	}()
 	for round := 0; round < 4; round++ {
@@ -115,7 +115,7 @@ func TestConcurrentEngineExecutionContexts(t *testing.T) {
 			go func(i int, e *nome.Engine) {
 				defer wg.Done()
 				why := refusal(func() {
-					if got := sha256.Sum256(e.Render(scopeSource, scopeMedium)); got != expected[i] {
+					if got := sha256.Sum256(mustNome(e.Render(scopeSource, scopeMedium))); got != expected[i] {
 						problems <- fmt.Sprintf("round%d engine%d differs", round, i)
 					}
 				})
@@ -127,7 +127,7 @@ func TestConcurrentEngineExecutionContexts(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if got := refusal(func() { denied.Render("<p>bound</p>", scopeMedium) }); got != want {
+			if got := refusal(func() { mustNome(denied.Render("<p>bound</p>", scopeMedium)) }); got != want {
 				problems <- fmt.Sprintf("limit changed: %s", got)
 			}
 		}()
@@ -139,22 +139,22 @@ func TestConcurrentEngineExecutionContexts(t *testing.T) {
 	}
 }
 func TestNestedPanicAndStagedContextRestoration(t *testing.T) {
-	inner := nome.New(scopeConfig("4", "off", "flip-short-edge", 5000))
+	inner := mustNome(nome.New(scopeConfig("4", "off", "flip-short-edge", 5000)))
 	var outer *nome.Engine
 	cfg := scopeConfig("2", "on", "flip-long-edge", 20000)
 	cfg.Expander("x-scope", func(*nome.Context) nome.Answer {
 		if port.SettingOf(settings.SkUp()) != 2 {
 			panic("outer context absent")
 		}
-		nome.New(scopeConfig("16", "off", "simplex", 1))
-		if !bytes.Contains(inner.Render("<p>inner</p>", scopeMedium), []byte("/Subtype /Form")) {
+		mustNome(nome.New(scopeConfig("16", "off", "simplex", 1)))
+		if !bytes.Contains(mustNome(inner.Render("<p>inner</p>", scopeMedium)), []byte("/Subtype /Form")) {
 			panic("nested setting absent")
 		}
 		if port.SettingOf(settings.SkUp()) != 2 || port.LimitOf(limits.LkNodes()) != 20000 {
 			panic("nested context not restored")
 		}
-		bad := nome.New(scopeConfig("16", "off", "simplex", 20000).Expander("x-bad", func(*nome.Context) nome.Answer { panic("callback sentinel") }))
-		if refusal(func() { bad.Render("<x-bad></x-bad>", scopeMedium) }) != "callback sentinel" {
+		bad := mustNome(nome.New(scopeConfig("16", "off", "simplex", 20000).Expander("x-bad", func(*nome.Context) nome.Answer { panic("callback sentinel") })))
+		if refusal(func() { mustNome(bad.Render("<x-bad></x-bad>", scopeMedium)) }) != "callback sentinel" {
 			panic("panic was lost")
 		}
 		if port.SettingOf(settings.SkUp()) != 2 {
@@ -162,17 +162,17 @@ func TestNestedPanicAndStagedContextRestoration(t *testing.T) {
 		}
 		return nome.Answer{Declined: true}
 	})
-	outer = nome.New(cfg)
-	want := outer.Render(scopeSource, scopeMedium)
+	outer = mustNome(nome.New(cfg))
+	want := mustNome(outer.Render(scopeSource, scopeMedium))
 	// Every stage may run on a different goroutine. An unrelated construction
 	// between stages cannot choose its settings; Value uses the document context.
 	var d *nome.Document
 	done := make(chan struct{})
-	go func() { d = outer.Expand(scopeSource); close(done) }()
+	go func() { d = mustNome(outer.Expand(scopeSource)); close(done) }()
 	<-done
-	nome.New(scopeConfig("16", "off", "simplex", 0))
+	mustNome(nome.New(scopeConfig("16", "off", "simplex", 0)))
 	done = make(chan struct{})
-	go func() { d.Resolve(outer); close(done) }()
+	go func() { mustNome(d.Resolve(outer)); close(done) }()
 	<-done
 	var x int32
 	for _, el := range d.Elements() {
@@ -185,17 +185,17 @@ func TestNestedPanicAndStagedContextRestoration(t *testing.T) {
 	}
 	var p *nome.Projection
 	done = make(chan struct{})
-	go func() { p = outer.Project(d, scopeMedium); close(done) }()
+	go func() { p = mustNome(outer.Project(d, scopeMedium)); close(done) }()
 	<-done
 	var got []byte
 	done = make(chan struct{})
-	go func() { got = outer.Emit(p, d); close(done) }()
+	go func() { got = mustNome(outer.Emit(p, d)); close(done) }()
 	<-done
 	if !bytes.Equal(got, want) {
 		t.Fatal("staged context changed PDF")
 	}
 	// After an SDK panic, a later independent render can still enter normally.
-	if why := refusal(func() { inner.Render("<p>after</p>", scopeMedium) }); why != "" {
+	if why := refusal(func() { mustNome(inner.Render("<p>after</p>", scopeMedium)) }); why != "" {
 		t.Fatal(why)
 	}
 }
@@ -214,7 +214,7 @@ func TestTaskContextsInheritAndRestore(t *testing.T) {
 		func() {
 			leave := context.Enter()
 			defer leave()
-			nome.New(scopeConfig("16", "off", "simplex", 1))
+			mustNome(nome.New(scopeConfig("16", "off", "simplex", 1)))
 			results := port.TaskRun(4, func(i int) any {
 				if port.SettingOf(settings.SkUp()) != 4 || port.LimitOf(limits.LkNodes()) != 123 {
 					return "worker context absent"
@@ -244,18 +244,18 @@ func TestTaskContextsInheritAndRestore(t *testing.T) {
 func TestUnspecifiedInputsUseDefaultsAndEnvironment(t *testing.T) {
 	t.Setenv("NOME_SETTING_IMPOSE_UP", "1")
 	t.Setenv("NOME_LIMIT_NODES", "20000")
-	nome.New(scopeConfig("4", "on", "flip-long-edge", 0))
+	mustNome(nome.New(scopeConfig("4", "on", "flip-long-edge", 0)))
 	if got := nome.NewConfig().SettingOf(settings.SkUp()); got != 1 {
 		t.Fatalf("config inherited n-up %d", got)
 	}
-	e := nome.New(nil)
-	pdf := e.Render("<p>default context</p>", scopeMedium)
+	e := mustNome(nome.New(nil))
+	pdf := mustNome(e.Render("<p>default context</p>", scopeMedium))
 	if bytes.Contains(pdf, []byte("/Subtype /Form")) || bytes.Contains(pdf, []byte("/Duplex")) {
 		t.Fatal("unspecified inputs inherited another engine")
 	}
 	// Config still wins over environment inside its execution scope.
-	explicit := nome.New(scopeConfig("2", "off", "simplex", 20000))
-	if !bytes.Contains(explicit.Render("<p>configured context</p>", scopeMedium), []byte("/Subtype /Form")) {
+	explicit := mustNome(nome.New(scopeConfig("2", "off", "simplex", 20000)))
+	if !bytes.Contains(mustNome(explicit.Render("<p>configured context</p>", scopeMedium)), []byte("/Subtype /Form")) {
 		t.Fatal("environment replaced configured n-up")
 	}
 }
@@ -311,11 +311,11 @@ func TestThreadCountNeverChangesBytes(t *testing.T) {
 		case a.threads > 1:
 			cfg.Executor(counting(nome.Workers(a.threads)))
 		}
-		return nome.New(cfg)
+		return mustNome(nome.New(cfg))
 	}
 	want := map[string][32]byte{}
 	for _, up := range []string{"1", "2", "4"} {
-		want[up] = sha256.Sum256(build(arm{up, 0}).Render(source, scopeMedium))
+		want[up] = sha256.Sum256(mustNome(build(arm{up, 0}).Render(source, scopeMedium)))
 	}
 	if want["1"] == want["2"] || want["2"] == want["4"] {
 		t.Fatal("the n-up arms must differ, or the compare cannot see a crossed setting")
@@ -330,7 +330,7 @@ func TestThreadCountNeverChangesBytes(t *testing.T) {
 			e := build(a)
 			for k := 0; k < 2; k++ {
 				var got []byte
-				if why := refusal(func() { got = e.Render(source, scopeMedium) }); why != "" {
+				if why := refusal(func() { got = mustNome(e.Render(source, scopeMedium)) }); why != "" {
 					problems <- fmt.Sprintf("render %d (%+v): %s", r, a, why)
 					return
 				}
@@ -367,7 +367,7 @@ func TestPageJobsGiveKinsBytes(t *testing.T) {
 	medium := nome.Medium{Inline: 12800, FirstRoom: 7680, NextRoom: 7680}
 	saved, savedTape := port.Zlib, port.Tape
 	port.Zlib, port.Tape = nil, nil
-	want := sha256.Sum256(nome.New(scopeConfig("1", "off", "simplex", 20000)).Render(src, medium))
+	want := sha256.Sum256(mustNome(mustNome(nome.New(scopeConfig("1", "off", "simplex", 20000))).Render(src, medium)))
 	port.Zlib, port.Tape = saved, savedTape
 	if saved == nil || savedTape == nil {
 		t.Fatal("the engine layer registered no deflater or tape builder")
@@ -394,11 +394,20 @@ func TestPageJobsGiveKinsBytes(t *testing.T) {
 		if e != nil {
 			cfg.Executor(e)
 		}
-		if got := sha256.Sum256(nome.New(cfg).Render(src, medium)); got != want {
+		if got := sha256.Sum256(mustNome(mustNome(nome.New(cfg)).Render(src, medium))); got != want {
 			t.Errorf("%s: the page jobs changed the PDF", name)
 		}
 	}
 	if units.Load() < 64 {
 		t.Fatalf("only %d units reached a parallel executor; a full window is 64", units.Load())
 	}
+}
+
+// mustNome is the old panicking call over nome's error-returning entry
+// points (D1484), for a harness whose checks recover a refusal.
+func mustNome[T any](v T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return v
 }

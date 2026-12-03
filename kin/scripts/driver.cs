@@ -1656,7 +1656,7 @@ static class Driver {
         }
         if (stage == "render") {
             try { return Render(file, baseUrl, root); }
-            catch (ArgumentException ex) {
+            catch (nome.NomeException ex) {
                 Console.Error.WriteLine(ex.Message);
                 return 1;
             }

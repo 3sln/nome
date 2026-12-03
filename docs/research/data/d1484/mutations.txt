@@ -1,0 +1,10 @@
+go: Render recovers nothing: RED (exit 2)
+    
+rust: guarded does not catch the unwind: RED (exit 101)
+    
+java: guard lets the engine's exception through: RED (exit 1)
+    
+csharp: Guard lets the engine's exception through: RED (exit 124)
+      FAIL stopped by signal 6: dotnet out/lim.dll errors /var/folders/rs/0t9zt6rj0kbclxsglm95f88w0000gn/T//nome-limits.qFLrkA/cases
+kin: a backtick message is not config: RED (exit 1)
+      FAIL every failure is a returned error of the same kind in four hosts, and the engine is reusable: expected something containing "limit:nodes refused:pdf-ua-title tree: config: executor:executor-contract internal:+stack reused"

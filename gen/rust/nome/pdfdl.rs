@@ -4764,7 +4764,7 @@ pub(crate) fn pd_x_preflight(nodes: &mut crate::port::Cells, attrs: &mut crate::
         panic!("{}", "pdfx-needs-dates: PDF/X needs CreationDate and ModDate; give meta dcterms.created and dcterms.modified");
     }
     if (pm_date(meta, 3) == 0) || (pm_date(meta, 4) == 0) {
-        panic!("{}", "PDF metadata date must be a valid UTC YYYY-MM-DDTHH:mm:ssZ");
+        panic!("{}", "pdf-metadata-date: PDF metadata date must be a valid UTC YYYY-MM-DDTHH:mm:ssZ");
     }
     while a < crate::port::cells_len(alphas) {
         if crate::port::cells_at(alphas, a) < 255 {
@@ -4847,7 +4847,7 @@ pub fn pd_forms_document_body(streams: &mut crate::port::Cells, index: &mut crat
             }
             if pd_image_cell(images, im, 6) == pd_kind_jpx() {
                 if cn_allows(sk_claim(), cn_jpx()) == 0 {
-                    panic!("{}", "PDF/A-1 forbids JPXDecode");
+                    panic!("{}", "pdfa-1-jpx: PDF/A-1 forbids JPXDecode");
                 }
                 if pd_image_cell(images, im, 12) == 1 {
                     transparency = 1;

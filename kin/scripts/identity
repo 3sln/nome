@@ -154,6 +154,15 @@ import (
 // flat makes a run of text printable on one line, the same way in three
 // languages: a gate that compared `%q` against `{:?}` against whatever Java
 // spells would be comparing three quoting rules.
+// must is a call of nome's error-returning entry points (D1484) whose error
+// this harness does not expect.
+func must[T any](v T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return v
+}
+
 func flat(s string) string {
 	s = strings.ReplaceAll(s, "\n", "|")
 	return strings.ReplaceAll(s, "\r", "~")
@@ -191,13 +200,13 @@ func main() {
 			}
 			return resources.Outcome{Kind: resources.Absent}
 		})
-		g2 := nomeapi.New(cfg2)
-		d2 := g2.Expand(string(src))
-		d2.Resolve(g2)
-		pr := g2.Project(d2, nomeapi.Medium{
+		g2 := must(nomeapi.New(cfg2))
+		d2 := must(g2.Expand(string(src)))
+		must(d2.Resolve(g2))
+		pr := must(g2.Project(d2, nomeapi.Medium{
 			Inline: 12800, FirstRoom: 6400, NextRoom: 6400,
 			Mode: 0, Dir: 0,
-		})
+		}))
 		fmt.Printf("projection %d %d %v\n", pr.Pages(), pr.Rounds(),
 			pr.Settled())
 		for pg := int32(0); pg < pr.Pages(); pg++ {
@@ -233,8 +242,8 @@ func main() {
 	// be held to without a second implementation to compare against.
 	if len(os.Args) > 2 && os.Args[2] == "bundle" {
 		cfg := nomeapi.NewConfig()
-		eng := nomeapi.New(cfg)
-		d := eng.Expand(string(src))
+		eng := must(nomeapi.New(cfg))
+		d := must(eng.Expand(string(src)))
 		b := d.Marshal()
 		fmt.Print(b)
 		again, err := nomeapi.Unmarshal(b)
@@ -259,8 +268,8 @@ func main() {
 	}
 	if len(os.Args) > 2 && os.Args[2] == "tree" {
 		cfg := nomeapi.NewConfig()
-		eng := nomeapi.New(cfg)
-		d := eng.Expand(string(src))
+		eng := must(nomeapi.New(cfg))
+		d := must(eng.Expand(string(src)))
 		fmt.Printf("root %d\n", d.Root)
 		fmt.Printf("documentElement %d\n", d.DocumentElement())
 		fmt.Printf("quirks %v\n", d.Quirks())
@@ -305,9 +314,9 @@ func main() {
 		}
 		return resources.Outcome{Kind: resources.Absent}
 	})
-	eng := nomeapi.New(cfg)
-	d := eng.Expand(string(src))
-	n := d.Resolve(eng)
+	eng := must(nomeapi.New(cfg))
+	d := must(eng.Expand(string(src)))
+	n := must(d.Resolve(eng))
 	// AND ONE MODE PRINTS THE RESOLVED BUNDLE AND NOTHING ELSE, which is
 	// what a second arm can be given: the comparison below is Go against
 	// Rust over this arm's whole output, and Java's `unmarshal` needs the
@@ -409,11 +418,11 @@ fn main() {
             resources::Outcome::Absent
         });
         let eng2 = nome_api::Engine::new(&cfg2);
-        let mut d2 = eng2.expand(&src);
-        d2.resolve(&eng2);
+        let mut d2 = eng2.expand(&src).unwrap();
+        d2.resolve(&eng2).unwrap();
         let mut pr = eng2.project(&mut d2, nome_api::Medium {
             inline: 12800, first_room: 6400, next_room: 6400, mode: 0, dir: 0,
-        });
+        }).unwrap();
         println!("projection {} {} {}", pr.pages(), pr.rounds(), pr.settled());
         for pg in 0..pr.pages() {
             let mut tape = port::Cells::new();
@@ -450,8 +459,8 @@ fn main() {
         resources::Outcome::Absent
     });
     let eng = nome_api::Engine::new(&cfg);
-    let mut d = eng.expand(&src);
-    println!("resolved {}", d.resolve(&eng));
+    let mut d = eng.expand(&src).unwrap();
+    println!("resolved {}", d.resolve(&eng).unwrap());
     let b = d.marshal();
     print!("{}", b);
     // AND THE ROUND TRIP OVER A RESOLVED BUNDLE, for the reason the Go arm

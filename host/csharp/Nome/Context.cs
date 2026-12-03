@@ -117,7 +117,7 @@ public sealed class Context {
     // lives too -- a sentence is not something four languages should have to agree
     // about character for character.
     private string CycleMessage(int want) {
-        var sb = new System.Text.StringBuilder("expanding <");
+        var sb = new System.Text.StringBuilder("expansion-cycle: expanding <");
         sb.Append(doc.TagName(want)).Append("> would re-enter an expansion")
           .Append(" already running. The path is: ");
         int n = nome.Expand.XdDepth(run.State);

@@ -138,3 +138,5 @@
 # HERE ANY MORE. A `Context` that offered them and always answered the same
 # would have been worse than one that does not offer them, which is this file's
 # whole rule -- so the corpus asks each of them for an answer that would change.
+
+err  not deferred but different by design (D1484): Go keeps a refused setter on the chained config for New to return; this binding throws NomeException at the call.

@@ -33,6 +33,11 @@ new_config   Go spells a constructor `NewConfig` at package level where Rust
 # only because Go's `bb ua` harness reads the sheet directly. Making the Rust
 # ones `pub` is a one-word change; whether an EMBEDDER should see them is the
 # question, and SPEC §8 does not say.
+err              Go only (D1484): Go's Config setters chain, so a refused
+                 one is kept on the config, `Err` answers it and `New`
+                 returns it; Rust's setters return their `Result`, Java's
+                 and C#'s throw `NomeException` at the call.
+
 quirks_sheet     private in Rust, exported in Go
 hints_sheet      private in Rust, exported in Go
 encoding_sheet   private in Rust, exported in Go

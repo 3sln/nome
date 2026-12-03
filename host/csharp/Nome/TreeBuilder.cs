@@ -48,7 +48,7 @@ public sealed class TreeBuilder {
     public int Element(string ns, string name) {
         Live();
         int el = nome.Dombuild.DbElement(nodes, text, Utf8(name), nome.Dombuild.DbNsElement(Utf8(ns)));
-        if (el < 0) throw new System.ArgumentException("nome: tree: not an element name: \"" + name + "\"");
+        if (el < 0) throw NomeException.Tree("not an element name: \"" + name + "\"");
         return el;
     }
 
@@ -56,8 +56,8 @@ public sealed class TreeBuilder {
     public void Attr(int el, string ns, string name, string value) {
         Live();
         int r = nome.Dombuild.DbAttr(nodes, attrs, text, el, Utf8(name), nome.Dombuild.DbNsAttr(Utf8(ns)), Utf8(value));
-        if (r == -1) throw new System.ArgumentException("nome: tree: no attribute \"" + name + "\" on node " + el);
-        if (r == -2) throw new System.ArgumentException("nome: tree: duplicate attribute \"" + name + "\"");
+        if (r == -1) throw NomeException.Tree("no attribute \"" + name + "\" on node " + el);
+        if (r == -2) throw NomeException.Tree("duplicate attribute \"" + name + "\"");
     }
 
     /// <summary>A detached text node. Adjacent text nodes become one.</summary>
@@ -70,7 +70,7 @@ public sealed class TreeBuilder {
     public int ProcessingInstruction(string target, string data) {
         Live();
         int n = nome.Dombuild.DbPi(nodes, text, Utf8(target), Utf8(data));
-        if (n < 0) throw new System.ArgumentException("nome: tree: not a processing-instruction target: \"" + target + "\"");
+        if (n < 0) throw NomeException.Tree("not a processing-instruction target: \"" + target + "\"");
         return n;
     }
 
@@ -84,11 +84,11 @@ public sealed class TreeBuilder {
     public void Append(int parent, int child) {
         Live();
         if (nome.Dombuild.DbAppend(nodes, parent, child) < 0)
-            throw new System.ArgumentException("nome: tree: cannot append node " + child + " to node " + parent);
+            throw NomeException.Tree("cannot append node " + child + " to node " + parent);
     }
 
     private void Live() {
-        if (used) throw new System.InvalidOperationException("nome: this TreeBuilder has been expanded; build another");
+        if (used) throw NomeException.Tree("this TreeBuilder has been expanded; build another");
     }
 
     internal void Finish() {
@@ -131,7 +131,7 @@ public interface ICompiler {
 /// <summary>nome's own compilers.</summary>
 public static class Compilers {
     private sealed class HtmlCompiler : ICompiler {
-        public TreeBuilder Compile(byte[] source) => TreeBuilder.CompileHtml(source);
+        public TreeBuilder Compile(byte[] source) => NomeException.Guard(() => TreeBuilder.CompileHtml(source));
     }
 
     /// <summary>nome's WHATWG HTML parser. It never fails: HTML has no fatal errors.</summary>

@@ -50,7 +50,7 @@ Its keys come from the platform's CSPRNG; `Config::fixed_entropy(seed)` fixes
 the source for tests only ([encryption](../settings.md#encryption)).
 `Config::hyphenation(tag, format, bytes)`, `Config::segmentation(tag, "icu",
 bytes)` and `Config::pack(bytes)` register a hyphenation dictionary, a word list
-and a resource pack, as every binding does; a refusal throws `nome::Error`.
+and a resource pack, as every binding does; a refusal throws `nome::Error`, whose `kind()` is the same word every SDK uses (`limit`, `refused`, `tree`, `config`, `executor`, `internal`; D1484).
 See [settings](../settings.md), the [generated limits](../limits.md),
 [fonts](../fonts.md) and [resolver security](../security.md). External resource
 schemes are opt-in. Pin resource bytes and keep bundled fonts for the

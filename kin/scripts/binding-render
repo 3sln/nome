@@ -153,8 +153,8 @@ RUST = r'''
 mod nome; mod nome_api; mod port; mod resources;
 use nome_api::{Config,Engine,Medium};
 fn config(ua: bool) -> Config {
-    let mut c = Config::new(); c.setting("imposition","cut"); c.setting("n-up","1"); c.setting("duplex","simplex"); c.setting("extensions","off"); c.setting("pdf-ua", if ua {"yes"} else {"no"}); c.setting("font-sources","bundled");
-    c.limit("nodes", 20000); c.limit("pages", 1000); c.limit("pixels",67108864);c.limit("pixels-total",268435456);c.limit("fetches",1024);c.limit("tree-depth",128);c.limit("import-depth",32);c.limit("stage-ms",300000); c
+    let mut c = Config::new(); c.setting("imposition","cut").unwrap(); c.setting("n-up","1").unwrap(); c.setting("duplex","simplex").unwrap(); c.setting("extensions","off").unwrap(); c.setting("pdf-ua", if ua {"yes"} else {"no"}).unwrap(); c.setting("font-sources","bundled").unwrap();
+    for (k,v) in [("nodes",20000),("pages",1000),("pixels",67108864),("pixels-total",268435456),("fetches",1024),("tree-depth",128),("import-depth",32),("stage-ms",300000)] { c.limit(k,v).unwrap(); } c
 }
 fn main() {
     std::panic::set_hook(Box::new(|_| {}));
@@ -164,31 +164,33 @@ fn main() {
         let mut c=config(*ua); @@CASE_SETTINGS@@ let e=Engine::new(&c);
         let src=std::fs::read_to_string(format!("{root}/{name}.html")).unwrap();
         let medium = || Medium{inline:a[0],first_room:a[1],next_room:a[2],mode:a[3],dir:a[4]};
-        let bytes=e.render(&src,medium());
+        let bytes=e.render(&src,medium()).unwrap();
         if *name=="raster-png" {
             let plain=Engine::new(&config(false));
-            assert!(plain.render(&src,medium()).starts_with(b"%PDF-"), "default engine after PNG");
-            assert_eq!(e.render(&src,medium()),bytes,"second render with the PNG engine");
+            assert!(plain.render(&src,medium()).unwrap().starts_with(b"%PDF-"), "default engine after PNG");
+            assert_eq!(e.render(&src,medium()).unwrap(),bytes,"second render with the PNG engine");
         }
         std::fs::write(format!("{root}/rust-{i}.pdf"),bytes).unwrap();
     }
     let c=config(false);let e=Engine::new(&c);let src=std::fs::read_to_string(format!("{root}/stock-reference.html")).unwrap();
-    std::fs::write(format!("{root}/rust-stock.pdf"),e.render(&src,Medium{inline:19200,first_room:12800,next_room:16000,mode:0,dir:0})).unwrap();
+    std::fs::write(format!("{root}/rust-stock.pdf"),e.render(&src,Medium{inline:19200,first_room:12800,next_room:16000,mode:0,dir:0}).unwrap()).unwrap();
     let c=config(false);let e=Engine::new(&c);let src=std::fs::read_to_string(format!("{root}/stock.html")).unwrap();
-    std::fs::write(format!("{root}/rust-stock-control.pdf"),e.render(&src,Medium{inline:19200,first_room:12800,next_room:16000,mode:0,dir:0})).unwrap();
+    std::fs::write(format!("{root}/rust-stock-control.pdf"),e.render(&src,Medium{inline:19200,first_room:12800,next_room:16000,mode:0,dir:0}).unwrap()).unwrap();
     // Read every configured kind through the actual port, including replacement.
     for (i,name) in ["rounds","depth","nodes","bytes","pages","resource","expansions","pixels","pixels-total","fetches","tree-depth","import-depth","stage-ms","entities"].iter().enumerate() {
-        let mut c=config(false); c.limit(name,123); c.limit(name,321);
+        let mut c=config(false); c.limit(name,123).unwrap(); c.limit(name,321).unwrap();
         let _e=Engine::new(&c); assert_eq!(port::limit_of(i as i32),321);
         port::install_limit(i as i32,None);
     }
     for name in [@@ERROR_NAMES@@] {
-        let mut c=config(false);if name!="tree-100k" && name!="tagged-nup" && name!="unsupported-fold"{c.limit(name,0);}
+        let mut c=config(false);if name!="tree-100k" && name!="tagged-nup" && name!="unsupported-fold"{c.limit(name,0).unwrap();}
         @@ERROR_SETTINGS@@ c.resolver("file",resources::files(&root,&[]));let e=Engine::new(&c);
         let source=std::fs::read_to_string(format!("{root}/prod-{name}.html")).unwrap();
-        let got=std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| e.render(&source,Medium{inline:19200,first_room:12800,next_room:16000,mode:0,dir:0})));
-        let p=got.expect_err("configured bound must breach");
-        let msg=p.downcast_ref::<String>().cloned().unwrap_or_else(||p.downcast_ref::<&str>().unwrap().to_string());
+        // D1484: an Err, never a panic, and the engine renders again after it.
+        let got=e.render(&source,Medium{inline:19200,first_room:12800,next_room:16000,mode:0,dir:0});
+        let err=got.expect_err("configured bound must breach");
+        let msg=err.message().to_string();
+        std::fs::write(format!("{root}/rust-{name}.kind"),err.kind().name()).unwrap();
         if name=="tagged-nup" {assert_eq!(msg,"imposition-tagged-pdf");}
         else if name=="unsupported-fold" {assert_eq!(msg,"imposition-unsupported-fold");}
         else {let expected=if name=="tree-100k"{"tree-depth"}else{name};
@@ -200,19 +202,19 @@ fn main() {
     let rsrc=String::from_utf8(read("registered.html")).unwrap();
     let rm=||Medium{inline:19200,first_room:51200,next_room:51200,mode:0,dir:0};
     let (pl,lo,pk)=(read("pl.pat"),read("lo.txt"),read("nome-pack-segmentation-lo.nomepack"));
-    let c=config(false);std::fs::write(format!("{root}/rust-unregistered.pdf"),Engine::new(&c).render(&rsrc,rm())).unwrap();
-    let mut c=config(false);c.hyphenation("pl","pat",&pl).unwrap();std::fs::write(format!("{root}/rust-registered-pl.pdf"),Engine::new(&c).render(&rsrc,rm())).unwrap();
-    let mut c=config(false);c.hyphenation("pl","pat",&pl).unwrap();c.segmentation("lo","icu",&lo).unwrap();std::fs::write(format!("{root}/rust-registered.pdf"),Engine::new(&c).render(&rsrc,rm())).unwrap();
-    let mut c=config(false);c.hyphenation("pl","pat",&pl).unwrap();c.pack(&pk).unwrap();std::fs::write(format!("{root}/rust-registered-pack.pdf"),Engine::new(&c).render(&rsrc,rm())).unwrap();
+    let c=config(false);std::fs::write(format!("{root}/rust-unregistered.pdf"),Engine::new(&c).render(&rsrc,rm()).unwrap()).unwrap();
+    let mut c=config(false);c.hyphenation("pl","pat",&pl).unwrap();std::fs::write(format!("{root}/rust-registered-pl.pdf"),Engine::new(&c).render(&rsrc,rm()).unwrap()).unwrap();
+    let mut c=config(false);c.hyphenation("pl","pat",&pl).unwrap();c.segmentation("lo","icu",&lo).unwrap();std::fs::write(format!("{root}/rust-registered.pdf"),Engine::new(&c).render(&rsrc,rm()).unwrap()).unwrap();
+    let mut c=config(false);c.hyphenation("pl","pat",&pl).unwrap();c.pack(&pk).unwrap();std::fs::write(format!("{root}/rust-registered-pack.pdf"),Engine::new(&c).render(&rsrc,rm()).unwrap()).unwrap();
     let mut c=config(false);
-    std::fs::write(format!("{root}/rust-refused-hyphenation.txt"),c.hyphenation("pl","pat",b"a12b").unwrap_err()).unwrap();
-    std::fs::write(format!("{root}/rust-refused-segmentation.txt"),c.segmentation("lo","dic",&lo).unwrap_err()).unwrap();
-    std::fs::write(format!("{root}/rust-refused-pack.txt"),c.pack(&pk[..pk.len()-1]).unwrap_err()).unwrap();
-    std::fs::write(format!("{root}/rust-after-refusals.pdf"),Engine::new(&c).render(&rsrc,rm())).unwrap();
+    std::fs::write(format!("{root}/rust-refused-hyphenation.txt"),c.hyphenation("pl","pat",b"a12b").unwrap_err().message()).unwrap();
+    std::fs::write(format!("{root}/rust-refused-segmentation.txt"),c.segmentation("lo","dic",&lo).unwrap_err().message()).unwrap();
+    std::fs::write(format!("{root}/rust-refused-pack.txt"),c.pack(&pk[..pk.len()-1]).unwrap_err().message()).unwrap();
+    std::fs::write(format!("{root}/rust-after-refusals.pdf"),Engine::new(&c).render(&rsrc,rm()).unwrap()).unwrap();
     // B22: an encrypted file under the fixed seed 4242 -- the config's, D1415 -- for the wasm arm.
-    let mut c=config(false);c.fixed_entropy(4242);c.setting("encryption","aes-256");c.setting("user-password","\u{2168}\u{00ad}");c.setting("owner-password","owner");
+    let mut c=config(false);c.fixed_entropy(4242);c.setting("encryption","aes-256").unwrap();c.setting("user-password","\u{2168}\u{00ad}").unwrap();c.setting("owner-password","owner").unwrap();
     let src=std::fs::read_to_string(format!("{root}/invoice-services.html")).unwrap();
-    std::fs::write(format!("{root}/rust-encrypted.pdf"),Engine::new(&c).render(&src,Medium{inline:38400,first_room:51200,next_room:51200,mode:0,dir:0})).unwrap();
+    std::fs::write(format!("{root}/rust-encrypted.pdf"),Engine::new(&c).render(&src,Medium{inline:38400,first_room:51200,next_room:51200,mode:0,dir:0}).unwrap()).unwrap();
 }
 '''
 
@@ -269,6 +271,7 @@ int main(int argc,char **argv) {
     int len=123;const uint8_t *bytes=nome_render(e,source,(int)count,nome_medium_new(19200,12800,16000,0,0),&len);free(source);
     check(bytes==NULL && len==0);nome_str msg=nome_last_error();
     snprintf(path,sizeof(path),"%s/c-%s.txt",argv[1],name);f=fopen(path,"wb");check(f!=NULL);fwrite(msg.ptr,1,msg.len,f);fclose(f);nome_str_free(msg);
+    nome_str kind=nome_last_error_kind();snprintf(path,sizeof(path),"%s/c-%s.kind",argv[1],name);f=fopen(path,"wb");check(f!=NULL);fwrite(kind.ptr,1,kind.len,f);fclose(f);nome_str_free(kind);
     nome_engine_free(e);nome_config_free(c);
  }
 
@@ -327,7 +330,7 @@ int main(int argc,char **argv) {
    std::ifstream input(root+"/prod-"+name+".html");std::string source((std::istreambuf_iterator<char>(input)),{});
    nome::Engine e(c); bool refused=false;
    try { e.render(source,nome::Medium(19200,12800,16000)); }
-   catch(const nome::Error &err) { refused=true; std::ofstream(root+"/cpp-"+name+".txt")<<err.what(); }
+   catch(const nome::Error &err) { refused=true; std::ofstream(root+"/cpp-"+name+".txt")<<err.what(); std::ofstream(root+"/cpp-"+name+".kind")<<err.kind(); }
    assert(refused);
  }
  bool refused=false;
@@ -501,6 +504,12 @@ def compare(arm):
             kind="tree-depth" if name=="tree-100k" else name
             assert "NOME_LIMIT_"+kind.upper().replace("-","_") in expected, (name,expected)
         assert actual == expected, f"{arm} configured {name} breach differs: {actual!r} vs {expected!r}"
+        # D1484: the error's KIND is the same word in every binding that reports one.
+        want_kind = "refused" if name in NAMED_REFUSALS else "limit"
+        assert (work / f"rust-{name}.kind").read_text() == want_kind, (name, (work / f"rust-{name}.kind").read_text())
+        if (work / f"{arm}-{name}.kind").exists():
+            got_kind = (work / f"{arm}-{name}.kind").read_text()
+            assert got_kind == want_kind, f"{arm} {name} is kind {got_kind!r}, Rust's is {want_kind!r}"
     print(f"  ok   {arm}: {len(CASES)} render cases byte-identical to Rust; {len(ERROR_NAMES)} configured/default/named refusals agree (config wins over env)")
     if arm in ["c","cpp","pod"]:
         for name in REGISTERED:
@@ -520,7 +529,7 @@ def scenario_source(program, language):
     for i,(name,ua,medium) in enumerate(CASES):
         choices=CASE_SETTINGS.get(name,{})
         if not choices:continue
-        if language=="rust":body="".join("c.setting("+json.dumps(k)+","+json.dumps(v)+");" for k,v in choices.items());statement=f"if i=={i} {{{body}}}"
+        if language=="rust":body="".join("c.setting("+json.dumps(k)+","+json.dumps(v)+").unwrap();" for k,v in choices.items());statement=f"if i=={i} {{{body}}}"
         elif language=="c":body="".join(f"check(nome_config_setting(c,{json.dumps(k)},{len(k)},{json.dumps(v)},{len(v)})==0);" for k,v in choices.items());statement=f"if(i=={i}){{{body}}}"
         elif language=="cpp":body="".join("c.setting("+json.dumps(k)+","+json.dumps(v)+");" for k,v in choices.items());statement=f"if(i=={i}){{{body}}}"
         elif language in ["go","java","cs"]:
@@ -537,7 +546,7 @@ def scenario_source(program, language):
     program=program.replace("@@CASE_NAMES@@",names).replace("@@GEOMETRY@@",geometry).replace("@@RUST_CASES@@",rust).replace("@@CASE_COUNT@@",str(len(CASES))).replace("@@CASE_SETTINGS@@",settings)
     errors=[]
     for name,choices in ERROR_SETTINGS.items():
-        if language=="rust":body="".join("c.setting("+json.dumps(k)+","+json.dumps(v)+");" for k,v in choices.items());statement="if name=="+json.dumps(name)+" {"+body+"}"
+        if language=="rust":body="".join("c.setting("+json.dumps(k)+","+json.dumps(v)+").unwrap();" for k,v in choices.items());statement="if name=="+json.dumps(name)+" {"+body+"}"
         elif language=="c":body="".join(f"check(nome_config_setting(c,{json.dumps(k)},{len(k)},{json.dumps(v)},{len(v)})==0);" for k,v in choices.items());statement="if(strcmp(name,"+json.dumps(name)+")==0){"+body+"}"
         elif language=="cpp":body="".join("c.setting("+json.dumps(k)+","+json.dumps(v)+");" for k,v in choices.items());statement="if(std::string(name)=="+json.dumps(name)+"){"+body+"}"
         elif language in ["go","java","cs"]:
@@ -558,16 +567,16 @@ def scenario_source(program, language):
 def native_hosts():
     GO = r'''
 package main
-import("fmt";"os";"nome/nome";"nome/port";"nome/resources")
+import("errors";"fmt";"os";"nome/nome";"nome/port";"nome/resources")
 func check(b bool){if !b{panic("binding assertion failed")}}
 func cfg(ua bool)*nome.Config{c:=nome.NewConfig();c.Setting("imposition","cut");c.Setting("n-up","1");c.Setting("duplex","simplex");c.Setting("extensions","off"); v:="no";if ua{v="yes"};c.Setting("font-sources","bundled");c.Setting("pdf-ua",v);c.Limit("nodes",20000);c.Limit("pages",1000);c.Limit("pixels",67108864);c.Limit("pixels-total",268435456);c.Limit("fetches",1024);c.Limit("tree-depth",128);c.Limit("import-depth",32);c.Limit("stage-ms",300000);return c}
-func caught(f func())(s string){defer func(){if r:=recover();r!=nil{s=fmt.Sprint(r)}}();f();return "no refusal"}
+func must[T any](v T,err error)T{if err!=nil{panic(err)};return v}
 func main(){root:=os.Args[1];names:=[]string@@CASE_NAMES@@
  a:=[][5]int32@@GEOMETRY@@
- for i,name:=range names {c:=cfg(i==1||i==3);@@CASE_SETTINGS@@e:=nome.New(c);s,err:=os.ReadFile(root+"/"+name+".html");check(err==nil);m:=nome.Medium{Inline:a[i][0],FirstRoom:a[i][1],NextRoom:a[i][2],Mode:a[i][3],Dir:a[i][4]};check(os.WriteFile(fmt.Sprintf("%s/go-%d.pdf",root,i),e.Render(string(s),m),0600)==nil)}
- for i,name:=range []string{"rounds","depth","nodes","bytes","pages","resource","expansions","pixels","pixels-total","fetches","tree-depth","import-depth","stage-ms","entities"}{c:=cfg(false);c.Limit(name,123);c.Limit(name,321);nome.New(c);check(port.LimitOf(int32(i))==321);port.InstallLimit(int32(i),0,false)}
- for _,name:=range []string{@@ERROR_NAMES@@}{c:=cfg(false);if name!="tree-100k" && name!="tagged-nup" && name!="unsupported-fold"{c.Limit(name,0)};@@ERROR_SETTINGS@@c.Resolver("file",resources.Files(root,resources.FileOptions{}));e:=nome.New(c);source,err:=os.ReadFile(root+"/prod-"+name+".html");check(err==nil);msg:=caught(func(){e.Render(string(source),nome.Medium{Inline:19200,FirstRoom:12800,NextRoom:16000})});check(msg!="no refusal");check(os.WriteFile(root+"/go-"+name+".txt",[]byte(msg),0600)==nil)}
- check(caught(func(){cfg(false).Limit("typo",1)})!="no refusal")
+ for i,name:=range names {c:=cfg(i==1||i==3);@@CASE_SETTINGS@@e:=must(nome.New(c));s,err:=os.ReadFile(root+"/"+name+".html");check(err==nil);m:=nome.Medium{Inline:a[i][0],FirstRoom:a[i][1],NextRoom:a[i][2],Mode:a[i][3],Dir:a[i][4]};check(os.WriteFile(fmt.Sprintf("%s/go-%d.pdf",root,i),must(e.Render(string(s),m)),0600)==nil)}
+ for i,name:=range []string{"rounds","depth","nodes","bytes","pages","resource","expansions","pixels","pixels-total","fetches","tree-depth","import-depth","stage-ms","entities"}{c:=cfg(false);c.Limit(name,123);c.Limit(name,321);must(nome.New(c));check(port.LimitOf(int32(i))==321);port.InstallLimit(int32(i),0,false)}
+ for _,name:=range []string{@@ERROR_NAMES@@}{c:=cfg(false);if name!="tree-100k" && name!="tagged-nup" && name!="unsupported-fold"{c.Limit(name,0)};@@ERROR_SETTINGS@@c.Resolver("file",resources.Files(root,resources.FileOptions{}));e:=must(nome.New(c));source,err:=os.ReadFile(root+"/prod-"+name+".html");check(err==nil);_,err=e.Render(string(source),nome.Medium{Inline:19200,FirstRoom:12800,NextRoom:16000});var ne *nome.Error;check(errors.As(err,&ne));check(os.WriteFile(root+"/go-"+name+".txt",[]byte(ne.Message),0600)==nil);check(os.WriteFile(root+"/go-"+name+".kind",[]byte(ne.Kind),0600)==nil)}
+ _,err:=nome.New(cfg(false).Limit("typo",1));check(errors.Is(err,nome.ErrConfig))
 }
 '''
     JAVA = r'''
@@ -581,14 +590,14 @@ public class BindingRender {
  for(int i=0;i<@@CASE_COUNT@@;i++){var c=cfg(i==1||i==3);@@CASE_SETTINGS@@var e=new nome.Engine(c);var bytes=e.render(Files.readString(Path.of(root,names[i]+".html")),new nome.Medium(a[i][0],a[i][1],a[i][2],a[i][3],a[i][4]));Files.write(Path.of(root,"java-"+i+".pdf"),bytes);}
  String[]limits={"rounds","depth","nodes","bytes","pages","resource","expansions","pixels","pixels-total","fetches","tree-depth","import-depth","stage-ms","entities"};
  for(int i=0;i<limits.length;i++){var c=cfg(false);c.limit(limits[i],123).limit(limits[i],321);new nome.Engine(c);check(nome.Port.limitOf(i)==321);nome.Port.installLimit(i,0,false);}
- for(String name:new String[]{@@ERROR_NAMES@@}){var c=cfg(false);if(!name.equals("tree-100k") && !name.equals("tagged-nup") && !name.equals("unsupported-fold"))c.limit(name,0);@@ERROR_SETTINGS@@c.resolver("file",nome.Resources.files(root,new String[]{}));var e=new nome.Engine(c);boolean refused=false;try{e.render(Files.readString(Path.of(root,"prod-"+name+".html")),new nome.Medium(19200,12800,16000,0,0));}catch(RuntimeException err){refused=true;Files.writeString(Path.of(root,"java-"+name+".txt"),err.getMessage());}check(refused);}
+ for(String name:new String[]{@@ERROR_NAMES@@}){var c=cfg(false);if(!name.equals("tree-100k") && !name.equals("tagged-nup") && !name.equals("unsupported-fold"))c.limit(name,0);@@ERROR_SETTINGS@@c.resolver("file",nome.Resources.files(root,new String[]{}));var e=new nome.Engine(c);boolean refused=false;try{e.render(Files.readString(Path.of(root,"prod-"+name+".html")),new nome.Medium(19200,12800,16000,0,0));}catch(nome.NomeException err){refused=true;Files.writeString(Path.of(root,"java-"+name+".txt"),err.getMessage());Files.writeString(Path.of(root,"java-"+name+".kind"),err.kind());}check(refused);}
  // A thread's engine must not change the invoking thread's settings or limits.
  new nome.Engine(cfg(true));
  var failure=new java.util.concurrent.atomic.AtomicReference<Throwable>();
  Thread t=new Thread(()->{try{check(nome.Port.limitOf(nome.Limits.lkNodes())==1);check(nome.Port.settingOf(nome.Settings.skProfileUa())==0);new nome.Engine(cfg(false).limit("nodes",5));check(nome.Port.limitOf(nome.Limits.lkNodes())==5);}catch(Throwable err){failure.set(err);}});
  t.start();t.join();if(failure.get()!=null)throw new AssertionError(failure.get());
  check(nome.Port.limitOf(nome.Limits.lkNodes())==20000);check(nome.Port.settingOf(nome.Settings.skProfileUa())==1);
- boolean refused=false;try{cfg(false).limit("typo",1);}catch(IllegalArgumentException err){refused=true;}check(refused);
+ boolean refused=false;try{cfg(false).limit("typo",1);}catch(nome.NomeException err){refused=err.kind().equals("config");}check(refused);
  }
 }
 '''
@@ -602,12 +611,12 @@ class BindingRender {
  for(int i=0;i<@@CASE_COUNT@@;i++){var c=Cfg(i==1||i==3);@@CASE_SETTINGS@@var e=new nome.Engine(c);var bytes=e.Render(File.ReadAllText(Path.Combine(root,names[i]+".html")),new nome.Medium(a[i][0],a[i][1],a[i][2],a[i][3],a[i][4]));File.WriteAllBytes(Path.Combine(root,"csharp-"+i+".pdf"),bytes);}
  string[]limits={"rounds","depth","nodes","bytes","pages","resource","expansions","pixels","pixels-total","fetches","tree-depth","import-depth","stage-ms","entities"};
  for(int i=0;i<limits.Length;i++){var c=Cfg(false);c.Limit(limits[i],123).Limit(limits[i],321);new nome.Engine(c);Check(nome.Port.LimitOf(i)==321);nome.Port.InstallLimit(i,0,false);}
- foreach(string name in new[]{@@ERROR_NAMES@@}){var c=Cfg(false);if(name!="tree-100k" && name!="tagged-nup" && name!="unsupported-fold")c.Limit(name,0);@@ERROR_SETTINGS@@c.Resolver("file",nome.Resources.Files(root,new string[]{}));var e=new nome.Engine(c);bool refused=false;try{e.Render(File.ReadAllText(Path.Combine(root,"prod-"+name+".html")),new nome.Medium(19200,12800,16000,0,0));}catch(Exception err){refused=true;File.WriteAllText(Path.Combine(root,"csharp-"+name+".txt"),err.Message);}Check(refused);}
+ foreach(string name in new[]{@@ERROR_NAMES@@}){var c=Cfg(false);if(name!="tree-100k" && name!="tagged-nup" && name!="unsupported-fold")c.Limit(name,0);@@ERROR_SETTINGS@@c.Resolver("file",nome.Resources.Files(root,new string[]{}));var e=new nome.Engine(c);bool refused=false;try{e.Render(File.ReadAllText(Path.Combine(root,"prod-"+name+".html")),new nome.Medium(19200,12800,16000,0,0));}catch(nome.NomeException err){refused=true;File.WriteAllText(Path.Combine(root,"csharp-"+name+".txt"),err.Message);File.WriteAllText(Path.Combine(root,"csharp-"+name+".kind"),err.Kind);}Check(refused);}
  new nome.Engine(Cfg(true));Exception failure=null;
  var t=new System.Threading.Thread(()=>{try{Check(nome.Port.LimitOf(nome.Limits.LkNodes())==1);Check(nome.Port.SettingOf(nome.Settings.SkProfileUa())==0);new nome.Engine(Cfg(false).Limit("nodes",5));Check(nome.Port.LimitOf(nome.Limits.LkNodes())==5);}catch(Exception err){failure=err;}});
  t.Start();t.Join();if(failure!=null)throw failure;
  Check(nome.Port.LimitOf(nome.Limits.LkNodes())==20000);Check(nome.Port.SettingOf(nome.Settings.SkProfileUa())==1);
- bool bad=false;try{Cfg(false).Limit("typo",1);}catch(ArgumentException){bad=true;}Check(bad);
+ bool bad=false;try{Cfg(false).Limit("typo",1);}catch(nome.NomeException err){bad=err.Kind=="config";}Check(bad);
  }
 }
 '''

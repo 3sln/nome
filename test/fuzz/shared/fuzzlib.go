@@ -25,13 +25,13 @@ func Run(kind int32, raw []byte) (answer string) {
  grants:=map[int32]int32{}
  for k:=int32(0);k<limits.LkCount();k++ {grants[k]=fuzzprobe.FzLimit(k)}
  leave:=port.NewExecutionContext(nil,grants).Enter();defer leave()
- defer func(){if p:=recover();p!=nil {if s,ok:=p.(string);ok && NamedLimit(s) {answer="LIMIT "+s;return};panic(p)}}()
+ defer func(){if p:=recover();p!=nil {if s:=fmt.Sprint(p);NamedLimit(s) {answer="LIMIT "+s;return};panic(p)}}()
  if fuzzprobe.FzRenders(kind)==1 {
   doc:=port.NewBytes();fuzzprobe.FzDocument(kind,raw,doc)
   cfg:=nomeapi.NewConfig()
   for k:=int32(0);k<limits.LkCount();k++ {cfg.Limit(limitName(k),fuzzprobe.FzLimit(k))}
-  eng:=nomeapi.New(cfg)
-  pdf:=eng.Render(string(doc.V),nomeapi.Medium{Inline:15360,FirstRoom:15360,NextRoom:15360})
+  eng:=mustNome(nomeapi.New(cfg))
+  pdf:=mustNome(eng.Render(string(doc.V),nomeapi.Medium{Inline:15360,FirstRoom:15360,NextRoom:15360}))
   var b strings.Builder;fmt.Fprintf(&b,"PDF %d",len(pdf));for _,v:=range pdf {fmt.Fprintf(&b," %d",v)};return b.String()
  }
  return fmt.Sprint(fuzzprobe.FzProbe(kind,raw))
@@ -43,4 +43,14 @@ func SaveInput(kind int32, raw []byte) {
  if root:=os.Getenv("NOME_FUZZ_LAST");root!="" {
   _=os.WriteFile(fmt.Sprintf("%s/%d.bin",root,kind),raw,0600)
  }
+}
+
+
+// mustNome is the old panicking call over nome's error-returning entry
+// points (D1484), for a harness whose checks recover a refusal.
+func mustNome[T any](v T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return v
 }

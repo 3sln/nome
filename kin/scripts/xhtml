@@ -75,8 +75,14 @@ func main() {
 	if err != nil {
 		panic(err)
 	}
-	e := nome.New(nome.NewConfig())
-	d := e.ExpandTree(t)
+	e, err := nome.New(nome.NewConfig())
+	if err != nil {
+		panic(err)
+	}
+	d, err := e.ExpandTree(t)
+	if err != nil {
+		panic(err)
+	}
 	for _, id := range []string{"up", "lo", "p"} {
 		for _, el := range d.Elements() {
 			if d.Attr(el, "id") == id {
@@ -93,8 +99,8 @@ func main() {
 	for _, f := range []string{"bad", "laughs"} {
 		b, _ := os.ReadFile(os.Args[2] + "/" + f + ".xhtml")
 		func() {
-			// D1478: a billion laughs breaches the entities limit, a panic
-			// as every limit's breach is.
+			// D1478: a billion laughs breaches the entities limit -- an
+			// error of kind limit since D1484, never a panic.
 			defer func() {
 				if r := recover(); r != nil {
 					fmt.Println(f, r)

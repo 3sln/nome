@@ -16,7 +16,7 @@ import (
 //
 // No DTD is loaded and no external entity is fetched; internal entities
 // expand within the `entities` limit (D1478, NOME_LIMIT_ENTITIES), so a
-// billion-laughs document is a named breach (a panic, as every limit's is).
+// billion-laughs document is a named breach, KindLimit (D1484).
 // The first well-formedness error is fatal (XML 1.0 2.8).
 
 // XHTMLCompiler compiles XHTML -- or any XML -- into an XML TreeBuilder.
@@ -38,7 +38,11 @@ func (e *XMLError) Unwrap() error { return ErrTree }
 
 // Compile reads source as XML. A document that is not well-formed is an
 // *XMLError and no tree.
-func (XHTMLCompiler) Compile(source []byte) (*TreeBuilder, error) {
+//
+// A limit the read reaches (`entities`, the tree depth) is an *Error of
+// KindLimit, not a panic (D1484).
+func (XHTMLCompiler) Compile(source []byte) (tb *TreeBuilder, err error) {
+	defer recovered(&err)
 	t := &TreeBuilder{nodes: port.NewCells(), attrs: port.NewCells(), text: port.NewCells(),
 		xml: true, finished: true}
 	errs := port.NewCells()

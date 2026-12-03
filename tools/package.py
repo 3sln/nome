@@ -287,10 +287,10 @@ def unpack(artifact, dest):
     with (zipfile.ZipFile(artifact) if artifact.suffix=='.zip' else tarfile.open(artifact)) as z: z.extractall(dest,filter='data') if isinstance(z,tarfile.TarFile) else z.extractall(dest)
     return next(p for p in dest.iterdir() if p.is_dir())
 
-RUST='''use nome::{Config,Engine,Medium};fn main(){let c=Config::new();let pdf=Engine::new(&c).render(&std::fs::read_to_string("invoice.html").unwrap(),Medium{inline:50816,first_room:71872,next_room:71872,mode:0,dir:0});std::fs::write("out.pdf",pdf).unwrap();}'''
+RUST='''use nome::{Config,Engine,Medium};fn main(){let c=Config::new();let pdf=Engine::new(&c).render(&std::fs::read_to_string("invoice.html").unwrap(),Medium{inline:50816,first_room:71872,next_room:71872,mode:0,dir:0}).unwrap();std::fs::write("out.pdf",pdf).unwrap();}'''
 GO='''package main
 import("os";nome "github.com/3sln/nome/go")
-func main(){s,e:=os.ReadFile("invoice.html");if e!=nil{panic(e)};p:=nome.New(nome.NewConfig()).Render(string(s),nome.Medium{Inline:50816,FirstRoom:71872,NextRoom:71872});if e=os.WriteFile("out.pdf",p,0600);e!=nil{panic(e)}}
+func main(){s,e:=os.ReadFile("invoice.html");if e!=nil{panic(e)};g,e:=nome.New(nome.NewConfig());if e!=nil{panic(e)};p,e:=g.Render(string(s),nome.Medium{Inline:50816,FirstRoom:71872,NextRoom:71872});if e!=nil{panic(e)};if e=os.WriteFile("out.pdf",p,0600);e!=nil{panic(e)}}
 '''
 JAVA='''import java.nio.file.*;class Consumer { public static void main(String[] a)throws Exception {var e=new nome.Engine(nome.Engine.newConfig());Files.write(Path.of("out.pdf"),e.render(Files.readString(Path.of("invoice.html")),new nome.Medium(50816,71872,71872,0,0)));}}'''
 CS='''using System.IO;var e=new nome.Engine(nome.Engine.NewConfig());File.WriteAllBytes("out.pdf",e.Render(File.ReadAllText("invoice.html"),new nome.Medium(50816,71872,71872,0,0)));'''

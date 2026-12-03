@@ -3,7 +3,10 @@
 //! and manages the pinned language resources the library itself never
 //! fetches (`store`, B15).
 mod store;
-use nome::{Config, Engine, Medium, resources, migrate_prince, packs, compiler_for};
+use nome::{Config, Engine, Medium, resources, migrate_prince, packs, compiler_for, ErrorKind};
+
+/// An engine error as the CLI prints it: its sentence (D1484; `main` adds `nome: `).
+fn said(e: nome::Error) -> String { e.message().to_string() }
 use std::{env, fs, path::PathBuf};
 use store::{Kind, Store};
 const VERSION: &str = "0.0.0-dev";
@@ -40,7 +43,7 @@ fn register(cfg: &mut Config, kind: &Kind, id: &str, tags: &[String], format: &s
         match kind {
             Kind::Hyphenation => cfg.hyphenation(tag, format, data).map_err(|e| format!("{id}: {e}"))?,
             Kind::Segmentation => cfg.segmentation(tag, format, data).map_err(|e| format!("{id}: {e}"))?,
-            Kind::Font => cfg.font_pack(tag, data.to_vec()),
+            Kind::Font => cfg.font_pack(tag, data.to_vec()).map_err(|e| format!("{id}: {e}"))?,
             Kind::Pack => return Err(format!("{id}: a pack is registered by its members")),
         }
     }
@@ -59,25 +62,27 @@ fn register(cfg: &mut Config, kind: &Kind, id: &str, tags: &[String], format: &s
 /// first render to report its errors, so compiling it again cannot fail.
 enum Input { Html(String), Xhtml(Vec<u8>) }
 
-fn render_once(cfg: &mut Config, source: &Input, packs: Option<&packs::Packs>) -> (Vec<u8>, Option<String>, (String, String), String, usize) {
+type Rendered = (Vec<u8>, Option<String>, (String, String), String, usize);
+
+fn render_once(cfg: &mut Config, source: &Input, packs: Option<&packs::Packs>) -> Result<Rendered, String> {
     let engine = Engine::new(cfg);
     let mut doc = match source {
         Input::Html(s) => engine.expand(s),
         Input::Xhtml(b) => engine.expand_tree(compiler_for("application/xhtml+xml")
-            .expect("checked before the first render").compile(b).expect("compiled before the first render")),
-    };
-    doc.resolve(&engine);
+            .expect("checked before the first render").compile(b).map_err(said)?),
+    }.map_err(said)?;
+    doc.resolve(&engine).map_err(said)?;
     let mut projection = engine.project(&mut doc, Medium {
         inline: 794*64, first_room: 1123*64, next_room: 1123*64, mode: 0, dir: 0,
-    });
+    }).map_err(said)?;
     let glyphs = if projection.missing_glyphs() > 0 {
         Some(format!("nome: warning: missing-glyphs: {} character(s) no font has: {}",
             projection.missing_glyphs(), projection.missing_glyph_text()))
     } else { None };
     let missing = (projection.missing_hyphenation(), projection.missing_segmentation());
     let prince = projection.prince_compat();
-    let answered = packs.map_or(0, |p| p.answer(cfg, &projection));
-    (engine.emit(&mut projection, &mut doc), glyphs, missing, prince, answered)
+    let answered = match packs { Some(p) => p.answer(cfg, &projection).map_err(said)?, None => 0 };
+    Ok((engine.emit(&mut projection, &mut doc).map_err(said)?, glyphs, missing, prince, answered))
 }
 
 /// The CLI's pack policy (D1462, B15): what nome may redistribute is
@@ -217,12 +222,12 @@ fn run() -> Result<(), String> {
             // decides otherwise (`.xhtml` and `.xht` are XHTML).
             "--input-format" => input_format = Some(args.next().ok_or_else(|| format!("{arg} requires a value"))?),
             // B26: Prince's names through the compatibility bridge.
-            "--prince-compat" => { cfg.setting("prince-compat", "on"); }
+            "--prince-compat" => { cfg.setting("prince-compat", "on").map_err(said)?; }
             "--output-intent" => {
                 // The press's ICC profile (B13), by its file.
                 let value = args.next().ok_or_else(|| format!("{arg} requires a value"))?;
                 let data = fs::read(&value).map_err(|e| format!("--output-intent {value}: {e}"))?;
-                cfg.output_intent(&data);
+                cfg.output_intent(&data).map_err(said)?;
             }
             "--attach" => {
                 // A file the PDF carries (D1300), named as its file is.
@@ -234,24 +239,24 @@ fn run() -> Result<(), String> {
                 let desc = parts.next().unwrap_or("");
                 let data = fs::read(&path).map_err(|e| format!("--attach {}: {e}", path.display()))?;
                 let name = path.file_name().and_then(|n| n.to_str()).ok_or("--attach needs a file name")?;
-                cfg.attach(name, &data, mime, rel, desc, "");
+                cfg.attach(name, &data, mime, rel, desc, "").map_err(said)?;
             }
             "-o" | "--output" | "--format" | "--impose" | "--root" | "--setting" | "--limit" | "--allow-host" | "--hyphenation" | "--segmentation" | "--font-pack" | "--pack" | "--lockfile" | "--catalogue" | "--threads" => {
                 let value = args.next().ok_or_else(|| format!("{arg} requires a value"))?;
                 match arg.as_str() {
                     "-o" | "--output" => output = Some(PathBuf::from(value)),
                     // The output format by its setting's own words (P5.15).
-                    "--format" => { cfg.setting("output-format", &value); }
+                    "--format" => { cfg.setting("output-format", &value).map_err(said)?; }
                     // P6.6: imposition by its job settings' own words. A
                     // booklet is the saddle-stitched folio printed duplex
                     // about the short edge; `nup=N` is N page boxes a side.
                     // Later `--setting`s (signature, creep, sheet-size,
                     // duplex) refine it.
                     "--impose" => match value.as_str() {
-                        "booklet" => { cfg.setting("imposition", "fold"); cfg.setting("n-up", "2"); cfg.setting("duplex", "flip-short-edge"); }
-                        "none" => { cfg.setting("imposition", "cut"); cfg.setting("n-up", "1"); }
+                        "booklet" => { cfg.setting("imposition", "fold").map_err(said)?; cfg.setting("n-up", "2").map_err(said)?; cfg.setting("duplex", "flip-short-edge").map_err(said)?; }
+                        "none" => { cfg.setting("imposition", "cut").map_err(said)?; cfg.setting("n-up", "1").map_err(said)?; }
                         v => match v.strip_prefix("nup=") {
-                            Some(n) => { cfg.setting("imposition", "cut"); cfg.setting("n-up", n); }
+                            Some(n) => { cfg.setting("imposition", "cut").map_err(said)?; cfg.setting("n-up", n).map_err(said)?; }
                             None => return Err(format!("--impose {v}: booklet, nup=N or none")),
                         },
                     },
@@ -276,8 +281,8 @@ fn run() -> Result<(), String> {
                     "--threads" => cfg.threads(value.parse().map_err(|_| format!("--threads {value}: a worker count, 0 or more"))?),
                     _ => {
                         let (name, val) = value.split_once('=').ok_or_else(|| format!("{arg} requires NAME=VALUE"))?;
-                        if arg == "--setting" { cfg.setting(name, val); }
-                        else { cfg.limit(name, val.parse().map_err(|_| "--limit requires an i32 integer")?); }
+                        if arg == "--setting" { cfg.setting(name, val).map_err(said)?; }
+                        else { cfg.limit(name, val.parse().map_err(|_| "--limit requires an i32 integer")?).map_err(said)?; }
                     }
                 }
             }
@@ -319,7 +324,7 @@ fn run() -> Result<(), String> {
         // D1478: under the configured limits (`--limit entities=N`), which
         // an engine installs on this thread; the compiler runs before any.
         let _limits = Engine::new(&cfg);
-        compiler.compile(&bytes).map_err(|e| format!("{}: {e}", input.display()))?;
+        compiler.compile(&bytes).map_err(|e| if e.kind() == ErrorKind::Tree { format!("{}: {e}", input.display()) } else { said(e) })?;
         Input::Xhtml(bytes)
     } else {
         Input::Html(fs::read_to_string(&input).map_err(|e| e.to_string())?)
@@ -359,7 +364,7 @@ fn run() -> Result<(), String> {
     }
     for (name, path) in packs {
         match path {
-            Some(p) => cfg.font_pack(&name, fs::read(&p).map_err(|e| format!("--font-pack {}: {e}", p.display()))?),
+            Some(p) => cfg.font_pack(&name, fs::read(&p).map_err(|e| format!("--font-pack {}: {e}", p.display()))?).map_err(said)?,
             None => {
                 if let Some((path, lock)) = &store.lock {
                     if !lock.entries.iter().any(|l| l.kind == Kind::Font && l.tags.contains(&name)) {
@@ -369,7 +374,7 @@ fn run() -> Result<(), String> {
                 }
                 let entry = store.catalogue.entries.iter().find(|e| e.kind == Kind::Font && e.tags.contains(&name))
                     .ok_or_else(|| format!("--font-pack {name}: no font pack of that name in the catalogue"))?;
-                cfg.font_pack(&name, store.get(entry).map_err(|e| format!("--font-pack {name}: {e}"))?);
+                cfg.font_pack(&name, store.get(entry).map_err(|e| format!("--font-pack {name}: {e}"))?).map_err(said)?;
             }
         }
     }
@@ -392,9 +397,9 @@ fn run() -> Result<(), String> {
         let text = match &catalogue { Some(p) => Some(fs::read(p).map_err(|e| format!("{}: {e}", p.display()))?), None => None };
         Some(cli_packs(offline, accept_licences, fetch_fonts, text, store::cache_root()?, &mirrors, cache_limit))
     } else { None };
-    let (mut bytes, mut glyphs, mut missing, prince, answered) = render_once(&mut cfg, &source, packs.as_ref());
+    let (mut bytes, mut glyphs, mut missing, prince, answered) = render_once(&mut cfg, &source, packs.as_ref())?;
     if answered > 0 {
-        (bytes, glyphs, missing, _, _) = render_once(&mut cfg, &source, None);
+        (bytes, glyphs, missing, _, _) = render_once(&mut cfg, &source, None)?;
     }
     let mut hints: Vec<String> = Vec::new();
     let mut hint_seg: Vec<String> = Vec::new();

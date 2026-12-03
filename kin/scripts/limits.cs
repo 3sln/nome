@@ -5,6 +5,46 @@ System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureIn
         System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.InvariantCulture;
         System.Console.InputEncoding = new System.Text.UTF8Encoding(false);
         System.Console.OutputEncoding = new System.Text.UTF8Encoding(false);
+static void Say(System.Collections.Generic.List<string> output, System.Func<object> f) {
+    try {
+        f();
+        output.Add("no-error");
+    } catch (nome.NomeException x) {
+        string w = x.Kind + ":" + x.Name;
+        if (x.Kind == "internal" && x.InnerException != null) w += "+stack";
+        output.Add(w);
+    }
+}
+
+// One failure of each kind through the public API, then renders again on the
+// engines that failed (D1484).
+static string Errors(string root) {
+    var m = new nome.Medium(19200, 12800, 16000, 0, 0);
+    var output = new System.Collections.Generic.List<string>();
+    string doc = "<!doctype html><html lang=\"en\"><title>Errors</title><p>reuse</p></html>";
+    var e = new nome.Engine(nome.Engine.NewConfig().Setting("pdf-ua", "no").Expander("x-bug", ctx => {
+        var none = new int[0];
+        return new nome.Answer().WithShadow("" + none[root.Length]);
+    }));
+    byte[] first = e.Render(doc, m);
+    var lim = new nome.Engine(nome.Engine.NewConfig().Setting("pdf-ua", "no").Limit("nodes", 30));
+    Say(output, () => lim.Render("<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a", m));
+    Say(output, () => new nome.Engine(nome.Engine.NewConfig().Setting("pdf-ua", "yes")).Render("<!doctype html><html lang=\"en\"><p>untitled</p></html>", m));
+    var t = new nome.TreeBuilder(true);
+    int el = t.Element("", "a");
+    t.Attr(el, "", "x", "1");
+    Say(output, () => { t.Attr(el, "", "x", "2"); return null; });
+    Say(output, () => nome.Engine.NewConfig().Setting("duplex", "sideways"));
+    var skip = new nome.Engine(nome.Engine.NewConfig().Setting("pdf-ua", "no").Executor((n, job) => { for (int i = 1; i < n; i++) job(i); }));
+    string images = System.IO.File.ReadAllText(System.IO.Path.Combine(root, "errors-images.html"));
+    Say(output, () => skip.Render(images, m));
+    Say(output, () => e.Render("<x-bug></x-bug>", m));
+    byte[] again = e.Render(doc, m);
+    lim.Render("<p>a", m);
+    output.Add(System.Linq.Enumerable.SequenceEqual(first, again) ? "reused" : "not-reused");
+    return string.Join(" ", output);
+}
+
 static string Caught(System.Action f) {
     try {
         f();
@@ -160,6 +200,11 @@ switch (which) {
             ApplyOne(nome.Expand.XdNext(xState, xReg, nome.Port.NewCells(),
                 xNodes, xText));
         });
+        break;
+    // D1484: every kind of failure is a NomeException; nothing else is
+    // caught here, so any other exception would end the program.
+    case "errors":
+        msg = Errors(System.Environment.GetCommandLineArgs()[2]);
         break;
     default:
         msg=Caught(()=>{

@@ -27,6 +27,7 @@ use std::rc::Rc;
 
 thread_local! {
     static LAST_ERROR: RefCell<String> = RefCell::new(String::new());
+    static LAST_KIND: RefCell<String> = RefCell::new(String::new());
     /// WHAT AN EXPANDER SAID WENT WRONG, if it did -- see `nome_ctx_fail`.
     static FAILED: RefCell<Option<String>> = RefCell::new(None);
 }
@@ -76,13 +77,37 @@ pub extern "C" fn nome_last_error() -> NomeStr {
     NomeStr::new(LAST_ERROR.with(|e| e.borrow().clone()))
 }
 
-/// Runs `f` and turns a panic into a message plus `absent`.
-///
-/// THE MESSAGE IS THE PAYLOAD, not the hook's string: `panicked at nome.rs:1295`
-/// is this host's internals and an embedder cannot act on it. What SPEC §5.5
-/// promises is a NAMED error, and the name is what nome wrote.
+/// The last error's kind (D1484): `limit`, `refused`, `tree`, `config`,
+/// `executor` or `internal`, the words every SDK uses; empty when the last
+/// call succeeded.
+#[no_mangle]
+pub extern "C" fn nome_last_error_kind() -> NomeStr {
+    NomeStr::new(LAST_KIND.with(|e| e.borrow().clone()))
+}
+
+/// Records an engine `Error` as the last error, its sentence and its kind.
+fn failed(e: &nome_api::Error) {
+    LAST_ERROR.with(|x| *x.borrow_mut() = e.message().to_string());
+    LAST_KIND.with(|x| *x.borrow_mut() = e.kind().name().to_string());
+}
+
+/// An entry point's `Result` as the C API answers it: the value, or `absent`
+/// with the error recorded (D1484: the library answers errors; nothing here
+/// catches a refusal any more).
+fn answered<T>(absent: T, r: std::result::Result<T, nome_api::Error>) -> T {
+    match r {
+        Ok(v) => v,
+        Err(e) => { failed(&e); absent }
+    }
+}
+
+/// Runs `f`, clearing the last error first. The library's entry points answer
+/// `Result`s (D1484), which `answered` records; what is still caught here is a
+/// panic of this binding's own or an embedder callback's (an expander, a
+/// resolver), which must not cross the C ABI: it is an `internal` error.
 fn guard<T>(absent: T, f: impl FnOnce() -> T) -> T {
     LAST_ERROR.with(|e| e.borrow_mut().clear());
+    LAST_KIND.with(|e| e.borrow_mut().clear());
     match catch_unwind(AssertUnwindSafe(f)) {
         Ok(v) => v,
         Err(p) => {
@@ -93,7 +118,7 @@ fn guard<T>(absent: T, f: impl FnOnce() -> T) -> T {
                     None => "nome stopped and said nothing".to_string(),
                 },
             };
-            LAST_ERROR.with(|e| *e.borrow_mut() = msg);
+            failed(&nome_api::Error::diagnosed(&msg));
             absent
         }
     }
@@ -333,10 +358,12 @@ pub unsafe extern "C" fn nome_render(eng: *const nome_api::Engine,
     let Some(e) = eng.as_ref() else { return std::ptr::null() };
     let s = text(src, len);
     guard(std::ptr::null(), || {
-        let bytes = e.render(&s, nome_api::Medium {
+        let rendered = e.render(&s, nome_api::Medium {
             inline: m.inline, first_room: m.first_room, next_room: m.next_room,
             mode: m.mode, dir: m.dir,
-        }).into_boxed_slice();
+        });
+        let Some(bytes) = answered(None, rendered.map(Some)) else { return std::ptr::null() };
+        let bytes = bytes.into_boxed_slice();
         if !out_len.is_null() { *out_len = bytes.len() as i32; }
         Box::into_raw(bytes) as *const u8
     })
@@ -346,7 +373,7 @@ pub unsafe extern "C" fn nome_render(eng: *const nome_api::Engine,
 pub unsafe extern "C" fn nome_config_setting(cfg: *mut nome_api::Config,
     name: *const u8, name_len: i32, value: *const u8, value_len: i32) -> i32 {
     let Some(k) = cfg.as_mut() else { return -1 };
-    guard(-1, || { k.setting(&text(name, name_len), &text(value, value_len)); 0 })
+    guard(-1, || answered(-1, k.setting(&text(name, name_len), &text(value, value_len)).map(|_| 0)))
 }
 
 /// The press's ICC profile (B13); see `nome_config_output_intent` in nome.h.
@@ -356,7 +383,7 @@ pub unsafe extern "C" fn nome_config_output_intent(cfg: *mut nome_api::Config,
     let Some(k) = cfg.as_mut() else { return -1 };
     let bytes = if profile.is_null() || profile_len <= 0 { Vec::new() }
                 else { std::slice::from_raw_parts(profile, profile_len as usize).to_vec() };
-    guard(-1, || { k.output_intent(&bytes); 0 })
+    guard(-1, || answered(-1, k.output_intent(&bytes).map(|_| 0)))
 }
 
 /// A file the PDF carries (D1300); see `nome_config_attach` in nome.h.
@@ -368,20 +395,14 @@ pub unsafe extern "C" fn nome_config_attach(cfg: *mut nome_api::Config,
     let Some(k) = cfg.as_mut() else { return -1 };
     let bytes = if data.is_null() || data_len <= 0 { Vec::new() }
                 else { std::slice::from_raw_parts(data, data_len as usize).to_vec() };
-    guard(-1, || {
-        k.attach(&text(name, name_len), &bytes, &text(mime, mime_len), &text(relationship, rel_len),
-                 &text(description, desc_len), &text(modified, mod_len));
-        0
-    })
+    guard(-1, || answered(-1, k.attach(&text(name, name_len), &bytes, &text(mime, mime_len), &text(relationship, rel_len),
+                 &text(description, desc_len), &text(modified, mod_len)).map(|_| 0)))
 }
 
 /// A registration's outcome as the C API answers one (B22): 0, or -1 with
 /// kin's reason in `nome_last_error` and the config unchanged.
-fn registered(outcome: std::result::Result<(), String>) -> i32 {
-    match outcome {
-        Ok(()) => 0,
-        Err(why) => { LAST_ERROR.with(|e| *e.borrow_mut() = why); -1 }
-    }
+fn registered(outcome: std::result::Result<(), nome_api::Error>) -> i32 {
+    answered(-1, outcome.map(|_| 0))
 }
 
 unsafe fn owned(p: *const u8, len: i32) -> Vec<u8> {
@@ -423,7 +444,7 @@ pub unsafe extern "C" fn nome_config_pack(cfg: *mut nome_api::Config,
 pub unsafe extern "C" fn nome_config_limit(cfg: *mut nome_api::Config,
     name: *const u8, name_len: i32, value: i32) -> i32 {
     let Some(k) = cfg.as_mut() else { return -1 };
-    guard(-1, || { k.limit(&text(name, name_len), value); 0 })
+    guard(-1, || answered(-1, k.limit(&text(name, name_len), value).map(|_| 0)))
 }
 
 // THE ENTROPY PORT FIXED, FOR TESTS (D1415): an encrypting emit then reads
@@ -514,7 +535,10 @@ pub unsafe extern "C" fn nome_expand(eng: *const nome_api::Engine,
                                      -> *mut nome_api::Document {
     let Some(e) = eng.as_ref() else { return std::ptr::null_mut() };
     let s = text(src, len);
-    guard(std::ptr::null_mut(), || Box::into_raw(Box::new(e.expand(&s))))
+    guard(std::ptr::null_mut(), || match e.expand(&s) {
+        Ok(d) => Box::into_raw(Box::new(d)),
+        Err(x) => { failed(&x); std::ptr::null_mut() }
+    })
 }
 
 // --- the built DOM, the document input (D1467) --------------------------------
@@ -526,6 +550,7 @@ pub unsafe extern "C" fn nome_expand(eng: *const nome_api::Engine,
 
 fn tree_fail(why: String) -> i32 {
     LAST_ERROR.with(|e| *e.borrow_mut() = why);
+    LAST_KIND.with(|e| *e.borrow_mut() = "tree".to_string());
     -1
 }
 
@@ -612,7 +637,7 @@ pub unsafe extern "C" fn nome_compile_xhtml(src: *const u8, len: i32) -> *mut no
         use nome_api::Compiler;
         match nome_api::XhtmlCompiler.compile(bytes) {
             Ok(t) => Box::into_raw(Box::new(t)),
-            Err(e) => { LAST_ERROR.with(|x| *x.borrow_mut() = e.to_string()); std::ptr::null_mut() }
+            Err(e) => { failed(&e); std::ptr::null_mut() }
         }
     })
 }
@@ -625,7 +650,10 @@ pub unsafe extern "C" fn nome_expand_tree(eng: *const nome_api::Engine,
     if t.is_null() { return std::ptr::null_mut() }
     let tree = *Box::from_raw(t);
     let Some(e) = eng.as_ref() else { return std::ptr::null_mut() };
-    guard(std::ptr::null_mut(), || Box::into_raw(Box::new(e.expand_tree(tree))))
+    guard(std::ptr::null_mut(), || match e.expand_tree(tree) {
+        Ok(d) => Box::into_raw(Box::new(d)),
+        Err(x) => { failed(&x); std::ptr::null_mut() }
+    })
 }
 
 #[no_mangle]
@@ -639,7 +667,7 @@ pub unsafe extern "C" fn nome_document_free(doc: *mut nome_api::Document) {
 pub unsafe extern "C" fn nome_resolve(doc: *mut nome_api::Document,
                                       eng: *const nome_api::Engine) -> i32 {
     let (Some(d), Some(e)) = (doc.as_mut(), eng.as_ref()) else { return -1 };
-    guard(-1, || d.resolve(e))
+    guard(-1, || answered(-1, d.resolve(e)))
 }
 
 // --- what a document answers -------------------------------------------------

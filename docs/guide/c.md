@@ -64,7 +64,7 @@ Medium dimensions are **LayoutUnits (1/64 CSS pixel)**. This example supplies
 794×1123 CSS pixels, horizontal writing mode and LTR direction as the fallback.
 Author `@page` rules can replace that geometry.
 
-Check NULL/-1 and read nome_last_error. Free returned strings with nome_str_free, PDFs with nome_bytes_free, and handles with their matching free function. Input strings are borrowed only for the call. The engine copies its configuration; callback user data must stay valid for
+Check NULL/-1 and read nome_last_error; nome_last_error_kind is its kind, the word every SDK uses (`limit`, `refused`, `tree`, `config`, `executor` or `internal`; D1484). Free returned strings with nome_str_free, PDFs with nome_bytes_free, and handles with their matching free function. Input strings are borrowed only for the call. The engine copies its configuration; callback user data must stay valid for
 any engine calls that use it.
 
 Use this binding’s Config setting/limit methods before constructing the engine.

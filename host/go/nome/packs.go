@@ -313,7 +313,15 @@ func parsePackRequests(text string) []PackRequest {
 // Answer answers what `proj` needs and registers each pack it obtains on
 // `cfg` (which a later engine reads); it answers how many it registered. A
 // request that ends without bytes leaves a note and its fallback.
-func (p *Packs) Answer(cfg *Config, proj *Projection) int {
+//
+// A required request that ended without its bytes is the error
+// (`pack-required`, KindRefused), not a panic (D1484).
+func (p *Packs) Answer(cfg *Config, proj *Projection) (n int, err error) {
+	defer recovered(&err)
+	return p.answer(cfg, proj), nil
+}
+
+func (p *Packs) answer(cfg *Config, proj *Projection) int {
 	if p == nil || (p.mode == PacksNever && !p.required) {
 		return 0
 	}
@@ -351,12 +359,8 @@ func registerPack(cfg *Config, r PackRequest, data []byte) (err error) {
 	case "segmentation":
 		return cfg.Segmentation(r.Tag, r.Format, data)
 	case "font":
-		defer func() {
-			if x := recover(); x != nil {
-				err = fmt.Errorf("%v", x)
-			}
-		}()
-		cfg.FontPack(r.Tag, data)
+		defer recovered(&err)
+		cfg.checkedFontPack(r.Tag, data)
 		return nil
 	}
 	return fmt.Errorf("a %s cannot be registered", r.Kind)
@@ -696,10 +700,10 @@ func (e *Engine) packed(proj *Projection) *Engine {
 	}
 	next := e.cfg.clone()
 	next.answer = nil
-	if ps.Answer(next, proj) == 0 {
+	if ps.answer(next, proj) == 0 {
 		return nil
 	}
-	return New(next)
+	return newEngine(next)
 }
 
 // clone is a config whose registrations may grow without touching this one.

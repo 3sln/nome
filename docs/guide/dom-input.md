@@ -85,10 +85,14 @@ msup := el(el(body, nome.NamespaceMathML, "math"), nome.NamespaceMathML, "msup")
 t.Append(el(msup, nome.NamespaceMathML, "mi"), t.Text("x"))
 t.Append(el(msup, nome.NamespaceMathML, "mn"), t.Text("2"))
 
-engine := nome.New(nome.NewConfig())
-doc := engine.ExpandTree(t)
-doc.Resolve(engine)
-pdf := engine.Emit(engine.Project(doc, medium), doc)
+engine, err := nome.New(nome.NewConfig())
+if err != nil { return err }
+doc, err := engine.ExpandTree(t) // every stage returns its error (D1484)
+if err != nil { return err }
+if _, err := doc.Resolve(engine); err != nil { return err }
+proj, err := engine.Project(doc, medium)
+if err != nil { return err }
+pdf, err := engine.Emit(proj, doc)
 ```
 
 `nome.CompilerFor("text/html")` returns `nome.HTMLCompiler{}`; its
@@ -124,13 +128,13 @@ let x = t.text("x");
 t.append(mi, x).unwrap();
 
 let engine = Engine::new(&Config::new());
-let mut doc = engine.expand_tree(t);
-doc.resolve(&engine);
+let mut doc = engine.expand_tree(t)?; // every stage returns Result<_, nome::Error> (D1484)
+doc.resolve(&engine)?;
 ```
 
 `nome::compiler_for("text/html")` returns the HTML compiler. The
 `Compiler` trait has one method, `compile(&self, &[u8]) -> Result<TreeBuilder,
-TreeError>`. `Engine::parse_tree` is `parse` for a built tree, for a host that
+nome::Error>` (a `TreeError` converts with `?` or `Error::tree`). `Engine::parse_tree` is `parse` for a built tree, for a host that
 runs the expansion loop itself.
 
 ## The XHTML compiler

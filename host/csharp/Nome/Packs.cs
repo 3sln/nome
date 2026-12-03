@@ -183,7 +183,8 @@ public sealed class Packs {
 
     // Answers what `proj` needs and registers each pack it obtains on `cfg`;
     // answers how many. A request that ends without bytes leaves a note.
-    public int Answer(Engine.Config cfg, Projection proj) {
+    public int Answer(Engine.Config cfg, Projection proj) => NomeException.Guard(() => AnswerUnguarded(cfg, proj));
+    private int AnswerUnguarded(Engine.Config cfg, Projection proj) {
         if (mode == Never && !required) return 0;
         lock (gate) {
             int n = 0, before = notes.Count;

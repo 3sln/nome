@@ -274,7 +274,7 @@ then
     # AND THE MESSAGE STARTS WITH NOME'S OWN SENTENCE, with no `panicked at
     # nome_api.rs:1295:9` in front of it: the file and line are the host's
     # internals and an embedder cannot act on them.
-    "true true this document carries 2 registry comments"*"refuses"*)
+    "true true registry-comments: this document carries 2 registry comments"*"refuses"*)
       echo "  ok   a refused document arrives with nome's own wording" ;;
     *)
       echo "  FAIL a refusal did not arrive as a named error:"
@@ -405,12 +405,8 @@ func cAskOf(ctx *nome.Context, tag string) (out string) {
 
 // `Expand` with a refusal caught -- SPEC §2.0.1's error.
 func cTryExpand(eng *nome.Engine, src string) (d *nome.Document, refused bool) {
-	defer func() {
-		if r := recover(); r != nil {
-			refused = true
-		}
-	}()
-	return eng.Expand(src), false
+	d, err := eng.Expand(src)
+	return d, err != nil
 }
 
 // THERE IS NO PREFIX ANY MORE, AND THERE NEVER NEEDED TO BE ONE.
@@ -645,7 +641,10 @@ func main() {
 		exp = map[string][8]string{}
 		expOrder = nil
 		decl = map[string]bool{}
-		eng := nome.New(cfg)
+		eng, err := nome.New(cfg)
+		if err != nil {
+			panic(err)
+		}
 		cases++
 		fmt.Printf("case %s\n", name)
 		// AND A DOCUMENT THE ENGINE REFUSES PRINTS THE REFUSAL, which is the only
@@ -660,7 +659,11 @@ func main() {
 		// the count is what a round-based resolver can get wrong without any
 		// single value differing: a position filled twice and a position not
 		// filled at all both leave the cascade answering something.
-		fmt.Printf("  resolved %d\n", doc.Resolve(eng))
+		resolved, err := doc.Resolve(eng)
+		if err != nil {
+			panic(err)
+		}
+		fmt.Printf("  resolved %d\n", resolved)
 		fmt.Printf("  fetches %d\n", fetches)
 		fmt.Printf("  quirks %v\n", doc.Quirks())
 		fmt.Printf("  doc-element %d\n", doc.DocumentElement())

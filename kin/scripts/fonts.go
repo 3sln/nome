@@ -59,7 +59,7 @@ func main() {
 	render := func(family string) []byte {
 		c := nome.NewConfig()
 		c.Setting("font-sources", "bundled")
-		return nome.New(c).Render(`<html lang="en"><title>Aliases</title><style>p{font:16px `+family+`;line-height:24px}</style><p>AV To fi 0123456789 <b>Bold</b> <i>Italic <b>Both</b></i></p></html>`, medium)
+		return mustNome(mustNome(nome.New(c)).Render(`<html lang="en"><title>Aliases</title><style>p{font:16px `+family+`;line-height:24px}</style><p>AV To fi 0123456789 <b>Bold</b> <i>Italic <b>Both</b></i></p></html>`, medium))
 	}
 	for _, pair := range [][2]string{{"serif", "Tinos"}, {"sans-serif", "Arimo"}, {"monospace", "Cousine"}, {"system-ui", "Arimo"}, {"ui-monospace", "Cousine"}, {"cursive", "Arimo"}, {"fantasy", "Arimo"}, {"math", "'STIX Two Math'"}, {"Arial", "Arimo"}, {"Helvetica", "Arimo"}, {"Times", "Tinos"}, {"'Times New Roman'", "Tinos"}, {"Courier", "Cousine"}, {"'Courier New'", "Cousine"}} {
 		need(bytes.Equal(render(pair[0]), render(pair[1])), "generic/alias PDF "+pair[0])
@@ -83,17 +83,17 @@ func main() {
 	// fills them), which is D1195's document.
 	staged := func(body string) (pending, fetched, after int, charged int64) {
 		source := `<html lang="en"><title>Faces</title>` + body + `</html>`
-		e := nome.New(nome.NewConfig())
-		d := e.Expand(source)
-		d.Resolve(e)
+		e := mustNome(nome.New(nome.NewConfig()))
+		d := mustNome(e.Expand(source))
+		mustNome(d.Resolve(e))
 		pending, fetched = d.PendingFaces(), d.FaceCount()-d.PendingFaces()
-		pdf := e.Emit(e.Project(d, medium), d)
+		pdf := mustNome(e.Emit(mustNome(e.Project(d, medium)), d))
 		after, charged = d.PendingFaces(), d.ResourceBytes()
-		e = nome.New(nome.NewConfig())
-		full := e.Expand(source)
-		full.Resolve(e)
+		e = mustNome(nome.New(nome.NewConfig()))
+		full := mustNome(e.Expand(source))
+		mustNome(full.Resolve(e))
 		full.FaceAt(0)
-		need(full.PendingFaces() == 0 && bytes.Equal(pdf, e.Emit(e.Project(full, medium), full)), "faces on demand change no byte: "+body)
+		need(full.PendingFaces() == 0 && bytes.Equal(pdf, mustNome(e.Emit(mustNome(e.Project(full, medium)), full))), "faces on demand change no byte: "+body)
 		return
 	}
 	arimo := size("Arimo-Regular.ttf", "Arimo-Bold.ttf", "Arimo-Italic.ttf", "Arimo-BoldItalic.ttf")
@@ -126,24 +126,34 @@ func main() {
 		return c
 	}
 	packSource := `<html lang="en"><title>Packs</title><p>नमस्ते दुनिया</p></html>`
-	e := nome.New(packed())
-	d := e.Expand(packSource)
-	d.Resolve(e)
+	e := mustNome(nome.New(packed()))
+	d := mustNome(e.Expand(packSource))
+	mustNome(d.Resolve(e))
 	pending = d.PendingFaces()
-	pdf := e.Emit(e.Project(d, medium), d)
+	pdf := mustNome(e.Emit(mustNome(e.Project(d, medium)), d))
 	after, charged = d.PendingFaces(), d.ResourceBytes()
-	e = nome.New(packed())
-	full := e.Expand(packSource)
-	full.Resolve(e)
+	e = mustNome(nome.New(packed()))
+	full := mustNome(e.Expand(packSource))
+	mustNome(full.Resolve(e))
 	full.FaceAt(0)
-	need(bytes.Equal(pdf, e.Emit(e.Project(full, medium), full)), "a pack face left pending changes no byte")
+	need(bytes.Equal(pdf, mustNome(e.Emit(mustNome(e.Project(full, medium)), full))), "a pack face left pending changes no byte")
 	need(pending == 15 && after == 1 && charged == full.ResourceBytes()-int64(len(ben)),
 		fmt.Sprintf("a want fills only the pack faces asked for: %d pending before, %d after, %d of %d bytes", pending, after, charged, full.ResourceBytes()))
     // Empty override isolates system modes from the machine running the gate.
     old,had:=os.LookupEnv("NOME_FONT_PATH");os.Setenv("NOME_FONT_PATH","")
     defer func(){if had{os.Setenv("NOME_FONT_PATH",old)}else{os.Unsetenv("NOME_FONT_PATH")}}()
-    for _,mode:=range []string{"bundled+system","system+bundled"}{c:=nome.NewConfig();c.Setting("font-sources",mode);g:=nome.New(c);p:=g.Render("<p>Empty system inventory</p>",medium);need(len(p)>100,"B2 mode accepted: "+mode)}
+    for _,mode:=range []string{"bundled+system","system+bundled"}{c:=nome.NewConfig();c.Setting("font-sources",mode);g:=mustNome(nome.New(c));p:=mustNome(g.Render("<p>Empty system inventory</p>",medium));need(len(p)>100,"B2 mode accepted: "+mode)}
 
 	fmt.Println("  ok   14 runtime identities, 28 integrity refusals, 1,140 kin metrics, 14 generic/alias PDFs and B2 empty-inventory modes")
 	fmt.Println("  ok   R1 faces on demand: one family fetches 5 of 14 and lays out with 9 pending; an alias reaches its family; an unknown family fetches face nought; an uncovered character fills the rest; a want fills only the pack faces asked for")
+}
+
+
+// mustNome is the old panicking call over nome's error-returning entry
+// points (D1484), for a harness whose checks recover a refusal.
+func mustNome[T any](v T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return v
 }

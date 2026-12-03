@@ -111,7 +111,7 @@ func main() {
 		cfg := nome.NewConfig()
 		cfg = cfg.Setting("conformance", "PDF/A-3u")
 		cfg = cfg.Setting("pdf-ua", "yes")
-		nome.New(cfg)
+		mustNome(nome.New(cfg))
 		fmt.Println(settings.SkClaim())
 	case arg == "job-pdf":
 		// D1300: the job's non-numeric inputs reach the writer alike in four
@@ -139,7 +139,7 @@ func main() {
 			enc.FixedEntropy(seed)
 			fx.FixedEntropy(seed)
 		}
-		fmt.Println(fnv(nome.New(enc).Render(src, m)), fnv(nome.New(fx).Render(src, m)))
+		fmt.Println(fnv(mustNome(mustNome(nome.New(enc)).Render(src, m))), fnv(mustNome(mustNome(nome.New(fx)).Render(src, m))))
 	case arg == "two-engines":
 		// D1415: THE ENTROPY IS THE ENGINE'S, NOT THE PROCESS'S. Two engines
 		// in one process with two fixed sources print two files, each the
@@ -149,13 +149,14 @@ func main() {
 		enc := func() *nome.Config {
 			return nome.NewConfig().Setting("encryption", "aes-256").Setting("user-password", "u")
 		}
-		a, b := nome.New(enc().FixedEntropy(1)), nome.New(enc().FixedEntropy(2))
-		a1, b1, a2 := a.Render(src, m), b.Render(src, m), a.Render(src, m)
-		r1, r2 := nome.New(enc()).Render(src, m), nome.New(enc()).Render(src, m)
+		a, b := mustNome(nome.New(enc().FixedEntropy(1))), mustNome(nome.New(enc().FixedEntropy(2)))
+		a1, b1, a2 := mustNome(a.Render(src, m)), mustNome(b.Render(src, m)), mustNome(a.Render(src, m))
+		r1, r2 := mustNome(mustNome(nome.New(enc())).Render(src, m)), mustNome(mustNome(nome.New(enc())).Render(src, m))
 		fmt.Println(fnvOf(a1), fnvOf(b1), string(a1) == string(a2), string(a1) != string(b1), string(r1) != string(r2))
 	case arg == "bad-attach":
 		fmt.Println(caught(func() {
-			nome.NewConfig().Attach(nome.Attachment{Name: "a.txt", Relationship: "Other"})
+			// D1484: a setter's refusal is the config's error, New's.
+			mustNome(nome.New(nome.NewConfig().Attach(nome.Attachment{Name: "a.txt", Relationship: "Other"})))
 		}))
 	case strings.HasPrefix(arg, "bad-spelling-"):
 		// AND AN UNKNOWN SPELLING IS A NAMED ERROR, for the reason
@@ -166,6 +167,7 @@ func main() {
 		fmt.Println(caught(func() {
 			cfg := nome.NewConfig()
 			cfg.Setting(name, value)
+			mustNome(nome.New(cfg))
 		}))
 	case arg == "ranges":
 		var b strings.Builder
@@ -192,4 +194,14 @@ func fnvOf(b []byte) string {
 		h *= 16777619
 	}
 	return fmt.Sprintf("%d:%d", len(b), h)
+}
+
+
+// mustNome is the old panicking call over nome's error-returning entry
+// points (D1484), for a harness whose checks recover a refusal.
+func mustNome[T any](v T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return v
 }

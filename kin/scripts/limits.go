@@ -2,6 +2,8 @@
 package main
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
 	"nome/adjoin"
 	"nome/blocklayout"
@@ -18,6 +20,7 @@ import (
 	"nome/tree"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 func caught(f func()) (msg string) {
@@ -140,7 +143,7 @@ func main() {
 	// points of replacement text against a bound of ten.
 	case "entities":
 		msg = caught(func() {
-			nome.CompilerFor("application/xhtml+xml").Compile([]byte("<!DOCTYPE a [<!ENTITY x '0123456789ABCDEF'>]><a>&x;</a>"))
+			mustNome(nome.CompilerFor("application/xhtml+xml").Compile([]byte("<!DOCTYPE a [<!ENTITY x '0123456789ABCDEF'>]><a>&x;</a>")))
 		})
 	case "bytes", "resource":
 		msg = caught(func() {
@@ -172,6 +175,11 @@ func main() {
 			apply(el)
 			apply(expand.XdNext(state, reg, port.NewCells(), nodes, text))
 		})
+	// D1484: EVERY KIND OF FAILURE IS AN ERROR THE SDK RETURNS. Nothing here
+	// recovers: a panic that escaped an entry point would end this program
+	// and the four arms would not agree.
+	case "errors":
+		msg = errorsScenario(os.Args[2])
 	default:
 		msg = caught(func() {
 			root := os.Args[2]
@@ -182,9 +190,82 @@ func main() {
 			c := nome.NewConfig()
 			c.Setting("pdf-ua", "no")
 			c.Resolver("file", resources.Files(root, resources.FileOptions{}))
-			e := nome.New(c)
-			e.Render(string(b), nome.Medium{Inline: 19200, FirstRoom: 12800, NextRoom: 16000})
+			e := mustNome(nome.New(c))
+			mustNome(e.Render(string(b), nome.Medium{Inline: 19200, FirstRoom: 12800, NextRoom: 16000}))
 		})
 	}
 	fmt.Println(msg)
+}
+
+
+// errorsScenario provokes one failure of each kind through the public API
+// and prints `kind:name` for each, then renders again on the engines that
+// failed (D1484). The words must be the same in every host.
+func errorsScenario(root string) string {
+	m := nome.Medium{Inline: 19200, FirstRoom: 12800, NextRoom: 16000}
+	var out []string
+	say := func(err error) {
+		var e *nome.Error
+		if !errors.As(err, &e) {
+			out = append(out, fmt.Sprintf("no-error(%v)", err))
+			return
+		}
+		word := string(e.Kind) + ":" + e.Name
+		if e.Kind == nome.KindInternal && e.Stack != "" {
+			word += "+stack"
+		}
+		out = append(out, word)
+	}
+	doc := "<!doctype html><html lang=\"en\"><title>Errors</title><p>reuse</p></html>"
+	bug := nome.NewConfig().Setting("pdf-ua", "no").Expander("x-bug", func(*nome.Context) nome.Answer {
+		var none []int
+		return nome.Answer{Shadow: fmt.Sprint(none[len(root)])}
+	})
+	e, err := nome.New(bug)
+	if err != nil {
+		return "new: " + err.Error()
+	}
+	first, err := e.Render(doc, m)
+	if err != nil {
+		return "first: " + err.Error()
+	}
+	lim, _ := nome.New(nome.NewConfig().Setting("pdf-ua", "no").Limit("nodes", 30))
+	_, err = lim.Render("<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a", m)
+	say(err)
+	ua, _ := nome.New(nome.NewConfig().Setting("pdf-ua", "yes"))
+	_, err = ua.Render("<!doctype html><html lang=\"en\"><p>untitled</p></html>", m)
+	say(err)
+	t := nome.NewTreeBuilder(true)
+	el, _ := t.Element("", "a")
+	t.Attr(el, "", "x", "1")
+	say(t.Attr(el, "", "x", "2"))
+	_, err = nome.New(nome.NewConfig().Setting("duplex", "sideways"))
+	say(err)
+	skip, _ := nome.New(nome.NewConfig().Setting("pdf-ua", "no").Executor(func(n int, job func(int)) {
+		for i := 1; i < n; i++ {
+			job(i)
+		}
+	}))
+	images, _ := os.ReadFile(filepath.Join(root, "errors-images.html"))
+	_, err = skip.Render(string(images), m)
+	say(err)
+	_, err = e.Render("<x-bug></x-bug>", m)
+	say(err)
+	again, err := e.Render(doc, m)
+	_, small := lim.Render("<p>a", m)
+	if err == nil && small == nil && bytes.Equal(first, again) {
+		out = append(out, "reused")
+	} else {
+		out = append(out, fmt.Sprintf("not-reused(%v %v)", err, small))
+	}
+	return strings.Join(out, " ")
+}
+
+// mustNome is the old panicking call over nome's error-returning entry
+// points (D1484), for a harness whose checks recover a refusal.
+func mustNome[T any](v T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return v
 }

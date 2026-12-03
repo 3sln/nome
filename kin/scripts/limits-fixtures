@@ -28,4 +28,6 @@ cases['prod-import-depth']='<style>@import "data:text/css,div%7Bcolor:red%7D";</
 for name in ['tree-depth','stage-ms']:cases['prod-'+name]='<p>limit</p>'
 cases['prod-tree-100k']='<div>'*100000+'x'+'</div>'*100000
 cases['prod-template-100k']='<template>'*100000+'x'+'</template>'*100000
+# D1484: two images, so a resolve's decodes reach the executor (one unit is serial).
+cases['errors-images']=image('image/png',png(4,3))+image('image/png',png(5,2))
 for name,body in cases.items():(out/(name+'.html')).write_text('<!doctype html><html lang="en"><title>Limits</title>'+body+'</html>')

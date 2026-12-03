@@ -30,7 +30,7 @@ Medium dimensions are **LayoutUnits (1/64 CSS pixel)**. This example supplies
 794×1123 CSS pixels, horizontal writing mode and LTR direction as the fallback.
 Author `@page` rules can replace that geometry.
 
-Engine refusals throw an exception with the named message. Settings/limits are thread-local installations; the last installation lasts until replaced.
+Every failure an entry point meets is a `nome.NomeException` (D1484): `Kind` is `limit` (a [generated limit](../limits.md) reached; ``Name`` is the limit, `pixels-total`), `refused` (a named refusal such as `pdf-ua-figure-alt` or `pack-required`), `tree` (a document that is not a tree), `config` (a setting, limit or pack nome does not have), `executor` (`executor-contract`) or `internal` (a bug in nome, or your own callback's exception: the kind says so and `InnerException` keeps the original exception and its stack), the same words in every SDK, and `Message` is the sentence every host prints. Nothing else escapes `Render`, the stages, the compilers, the `TreeBuilder` or the validating `Config` setters, and the engine renders again after one. Settings/limits are thread-local installations; the last installation lasts until replaced.
 
 Use this binding’s Config setting/limit methods before constructing the engine.
 `forms` set to `interactive` makes HTML controls fillable PDF fields.
@@ -81,7 +81,7 @@ copyleft-only and the end user's choice: show its licence and URL. See
 [settings](../settings.md#pack-requests).
 
 To fail instead of falling back (D1473), make the handler required with
-`.Required(true)`: a render with a request that ended without its bytes throws with
+`.Required(true)`: a render with a request that ended without its bytes throws a `NomeException` (kind `refused`) with
 `pack-required: NOTE | NOTE`. A character's font request follows its
 element's `lang` as the fallback does (`zh-Hant` Han asks for cjk-tc).
 

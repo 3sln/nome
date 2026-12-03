@@ -103,9 +103,9 @@ fn main() {
             None => resources::Outcome::Absent,
         });
         let eng = nome_api::Engine::new(&cfg);
-        let mut doc = eng.expand(&html);
+        let mut doc = ok(eng.expand(&html));
         let at = std::time::Instant::now();
-        let got = doc.resolve(&eng);
+        let got = ok(doc.resolve(&eng));
         (at.elapsed().as_secs_f64() * 1000.0, got)
     };
 
@@ -140,4 +140,11 @@ fn main() {
     } else {
         println!("verdict  NO WIN EITHER WAY -- serial stays the default (SPEC §6)");
     }
+}
+
+/// nome's entry points answer `Result`s (D1484); a harness raises the error as
+/// the panic it used to be, with the same sentence.
+#[allow(dead_code)]
+fn ok<T>(r: Result<T, nome_api::Error>) -> T {
+    r.unwrap_or_else(|e| panic!("{}", e))
 }

@@ -4726,7 +4726,7 @@ public final class Pdfdl {
             throw new IllegalArgumentException("pdfx-needs-dates: PDF/X needs CreationDate and ModDate; give meta dcterms.created and dcterms.modified");
         }
         if ((Pdfprofile.pmDate(meta, 3) == 0) || (Pdfprofile.pmDate(meta, 4) == 0)) {
-            throw new IllegalArgumentException("PDF metadata date must be a valid UTC YYYY-MM-DDTHH:mm:ssZ");
+            throw new IllegalArgumentException("pdf-metadata-date: PDF metadata date must be a valid UTC YYYY-MM-DDTHH:mm:ssZ");
         }
         while (a < nome.Port.cellsLen(alphas)) {
             if (nome.Port.cellsAt(alphas, a) < 255) {
@@ -4809,7 +4809,7 @@ public final class Pdfdl {
                 }
                 if (pdImageCell(images, im, 6) == pdKindJpx()) {
                     if (Conform.cnAllows(Settings.skClaim(), Conform.cnJpx()) == 0) {
-                        throw new IllegalArgumentException("PDF/A-1 forbids JPXDecode");
+                        throw new IllegalArgumentException("pdfa-1-jpx: PDF/A-1 forbids JPXDecode");
                     }
                     if (pdImageCell(images, im, 12) == 1) {
                         transparency = 1;

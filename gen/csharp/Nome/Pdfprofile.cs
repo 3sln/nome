@@ -255,40 +255,40 @@ public static class Pdfprofile {
     }
     public static int PmRefuse(int issue) {
         if (issue == 1) {
-            throw new System.ArgumentException("PDF/A-1 has no Unicode-only conformance level u");
+            throw new System.ArgumentException("pdfa-1-level-u: PDF/A-1 has no Unicode-only conformance level u");
         }
         if (issue == 2) {
-            throw new System.ArgumentException("PDF/A-1 forbids transparency");
+            throw new System.ArgumentException("pdfa-1-transparency: PDF/A-1 forbids transparency");
         }
         if (issue == 3) {
-            throw new System.ArgumentException("PDF/A sRGB OutputIntent cannot characterize DeviceCMYK");
+            throw new System.ArgumentException("pdfa-srgb-cmyk: PDF/A sRGB OutputIntent cannot characterize DeviceCMYK");
         }
         if (issue == 4) {
-            throw new System.ArgumentException("PDF profile requires a document language");
+            throw new System.ArgumentException("pdf-profile-lang: PDF profile requires a document language");
         }
         if (issue == 5) {
-            throw new System.ArgumentException("PDF/UA requires a document title");
+            throw new System.ArgumentException("pdf-ua-title: PDF/UA requires a document title");
         }
         if (issue == 6) {
             throw new System.ArgumentException("pdf-ua-figure-alt: PDF/UA Figure requires alternative text");
         }
         if (issue == 7) {
-            throw new System.ArgumentException("PDF metadata date must be a valid UTC YYYY-MM-DDTHH:mm:ssZ");
+            throw new System.ArgumentException("pdf-metadata-date: PDF metadata date must be a valid UTC YYYY-MM-DDTHH:mm:ssZ");
         }
         if (issue == 8) {
-            throw new System.ArgumentException("PDF metadata contains a character XML 1.0 cannot represent");
+            throw new System.ArgumentException("pdf-metadata-char: PDF metadata contains a character XML 1.0 cannot represent");
         }
         if (issue == 9) {
-            throw new System.ArgumentException("PDF profile requires a structure tree");
+            throw new System.ArgumentException("pdf-profile-structure: PDF profile requires a structure tree");
         }
         if (issue == 10) {
-            throw new System.ArgumentException("PDF profile requires embedded fonts");
+            throw new System.ArgumentException("pdf-profile-fonts: PDF profile requires embedded fonts");
         }
         if (issue == 11) {
-            throw new System.ArgumentException("PDF profile requires a Unicode mapping for every drawn glyph");
+            throw new System.ArgumentException("pdf-profile-unicode: PDF profile requires a Unicode mapping for every drawn glyph");
         }
         if (issue == 12) {
-            throw new System.ArgumentException("PDF/A-1 writer requires CIDSet inventory for embedded font subsets");
+            throw new System.ArgumentException("pdfa-1-cidset: PDF/A-1 writer requires CIDSet inventory for embedded font subsets");
         }
         if (issue == 13) {
             throw new System.ArgumentException("pdfa-notdef: PDF/A forbids drawing .notdef; a character no face draws");

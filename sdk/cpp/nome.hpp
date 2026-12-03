@@ -36,10 +36,16 @@
 
 namespace nome {
 
-/// What nome said went wrong, with nome's own wording.
+/// What nome said went wrong, with nome's own wording, and its kind (D1484):
+/// `limit`, `refused`, `tree`, `config`, `executor` or `internal` (a bug in
+/// nome) -- the words every SDK uses.
 class Error : public std::runtime_error {
 public:
-    explicit Error(const std::string &what) : std::runtime_error(what) {}
+    explicit Error(const std::string &what, std::string kind = "config")
+        : std::runtime_error(what), kind_(std::move(kind)) {}
+    const std::string &kind() const noexcept { return kind_; }
+private:
+    std::string kind_;
 };
 
 namespace detail {
@@ -62,6 +68,13 @@ inline std::string take(nome_str s) {
 
 inline std::string last_error() {
     return take(nome_last_error());
+}
+
+/// The last failing call as an `Error`, its sentence and its kind.
+inline Error last_failure() {
+    std::string what = take(nome_last_error());
+    std::string kind = take(nome_last_error_kind());
+    return Error(what, kind.empty() ? std::string("internal") : kind);
 }
 
 } // namespace detail
@@ -161,7 +174,7 @@ public:
         nome_str st{nullptr, 0};
         int32_t has = 0, live = 0;
         int32_t code = nome_ctx_expand(raw_, node, &st, &has, &live);
-        if (code < 0) throw Error(detail::last_error());
+        if (code < 0) throw detail::last_failure();
         Result r;
         r.outcome = static_cast<Outcome>(code);
         r.state = detail::take(st);
@@ -216,7 +229,7 @@ public:
     Config &setting(std::string_view name, std::string_view value) {
         if (nome_config_setting(raw_, name.data(), static_cast<int32_t>(name.size()),
                                 value.data(), static_cast<int32_t>(value.size())) < 0)
-            throw Error(detail::last_error());
+            throw detail::last_failure();
         return *this;
     }
     // The press's ICC profile (B13): the PDF/X output intent and the CMYK
@@ -224,7 +237,7 @@ public:
     // setting("color-conversion", "cmyk").
     Config &output_intent(const std::vector<uint8_t> &profile) {
         if (nome_config_output_intent(raw_, profile.data(), static_cast<int32_t>(profile.size())) < 0)
-            throw Error(detail::last_error());
+            throw detail::last_failure();
         return *this;
     }
     Config &attach(std::string_view name, const std::vector<uint8_t> &data,
@@ -236,7 +249,7 @@ public:
                                relationship.data(), static_cast<int32_t>(relationship.size()),
                                description.data(), static_cast<int32_t>(description.size()),
                                modified.data(), static_cast<int32_t>(modified.size())) < 0)
-            throw Error(detail::last_error());
+            throw detail::last_failure();
         return *this;
     }
     // Registered dictionaries and resource packs (SPEC 5.3, B15; B22): a
@@ -248,7 +261,7 @@ public:
         if (nome_config_hyphenation(raw_, tag.data(), static_cast<int32_t>(tag.size()),
                                     format.data(), static_cast<int32_t>(format.size()),
                                     dictionary.data(), static_cast<int32_t>(dictionary.size())) < 0)
-            throw Error(detail::last_error());
+            throw detail::last_failure();
         return *this;
     }
     Config &segmentation(std::string_view tag, std::string_view format,
@@ -256,24 +269,24 @@ public:
         if (nome_config_segmentation(raw_, tag.data(), static_cast<int32_t>(tag.size()),
                                      format.data(), static_cast<int32_t>(format.size()),
                                      words.data(), static_cast<int32_t>(words.size())) < 0)
-            throw Error(detail::last_error());
+            throw detail::last_failure();
         return *this;
     }
     Config &pack(const std::vector<uint8_t> &pack) {
         if (nome_config_pack(raw_, pack.data(), static_cast<int32_t>(pack.size())) < 0)
-            throw Error(detail::last_error());
+            throw detail::last_failure();
         return *this;
     }
     Config &limit(std::string_view name, int32_t value) {
         if (nome_config_limit(raw_, name.data(), static_cast<int32_t>(name.size()), value) < 0)
-            throw Error(detail::last_error());
+            throw detail::last_failure();
         return *this;
     }
     /// Fixes the Entropy port -- the platform's CSPRNG by default -- to
     /// `seed`'s eight bytes, little-endian, repeated: FOR TESTS (D1415).
     Config &fixed_entropy(int64_t seed) {
         if (nome_config_fixed_entropy(raw_, seed) < 0)
-            throw Error(detail::last_error());
+            throw detail::last_failure();
         return *this;
     }
 
@@ -291,20 +304,20 @@ public:
                 (*f)(n, [job, job_ctx](int32_t i) { job(job_ctx, i); });
             };
         if (nome_config_executor(raw_, run, exec_.get()) < 0)
-            throw Error(detail::last_error());
+            throw detail::last_failure();
         return *this;
     }
     /// The stock pool at `threads` workers; 0 or 1 is serial.
     Config &threads(int32_t threads) {
         if (nome_config_threads(raw_, threads) < 0)
-            throw Error(detail::last_error());
+            throw detail::last_failure();
         return *this;
     }
 
     Config &files(std::string_view root, std::string_view extensions = {}) {
         if (nome_config_files(raw_,root.data(),static_cast<int32_t>(root.size()),
                               extensions.data(),static_cast<int32_t>(extensions.size())) < 0)
-            throw Error(detail::last_error());
+            throw detail::last_failure();
         return *this;
     }
     Config &http(std::string_view allow_hosts = {}, int32_t max_bytes = 0,
@@ -312,7 +325,7 @@ public:
                  bool deny_private_addrs = true) {
         if (nome_config_http(raw_,allow_hosts.data(),static_cast<int32_t>(allow_hosts.size()),
                              max_bytes,timeout_ms,max_redirects,deny_private_addrs?1:0) < 0)
-            throw Error(detail::last_error());
+            throw detail::last_failure();
         return *this;
     }
 
@@ -347,7 +360,7 @@ public:
                                   return static_cast<PackHandlers *>(user)->event(*ev) ? 1 : 0;
                               } : nullptr,
                               packs_.get()) < 0)
-            throw Error(detail::last_error());
+            throw detail::last_failure();
         return *this;
     }
     /// The notes pack requests left (`pack-WHAT:ID[: DETAIL]; fallback: ...`),
@@ -617,7 +630,7 @@ public:
     static constexpr const char *xmlns = "http://www.w3.org/2000/xmlns/";
 
     explicit TreeBuilder(bool xml = false) : raw_(nome_tree_new(xml ? 1 : 0)) {
-        if (!raw_) throw Error("nome: no tree");
+        if (!raw_) throw Error("nome: tree: no tree", "tree");
     }
     ~TreeBuilder() { nome_tree_free(raw_); }
     TreeBuilder(const TreeBuilder &) = delete;
@@ -651,7 +664,7 @@ public:
     /// the line, column and reason when they are not well-formed XML.
     static TreeBuilder from_xhtml(std::string_view bytes) {
         nome_tree *t = nome_compile_xhtml(bytes.data(), static_cast<int32_t>(bytes.size()));
-        if (!t) throw Error(detail::last_error());
+        if (!t) throw detail::last_failure();
         return TreeBuilder(t);
     }
 #endif
@@ -659,12 +672,12 @@ public:
 private:
     explicit TreeBuilder(nome_tree *raw) : raw_(raw) {}
     nome_tree *live() const {
-        if (!raw_) throw Error("nome: this tree has been expanded; build another");
+        if (!raw_) throw Error("nome: tree: this tree has been expanded; build another", "tree");
         return raw_;
     }
     static int32_t len(std::string_view s) { return static_cast<int32_t>(s.size()); }
     static int32_t check(int32_t v) {
-        if (v < 0) throw Error(detail::last_error());
+        if (v < 0) throw detail::last_failure();
         return v;
     }
     nome_tree *raw_;
@@ -689,7 +702,7 @@ public:
     Document expand(std::string_view src) const {
         nome_document *d = nome_expand(raw_, src.data(),
                                        static_cast<int32_t>(src.size()));
-        if (!d) throw Error(detail::last_error());
+        if (!d) throw detail::last_failure();
         return Document(d);
     }
 
@@ -697,7 +710,7 @@ public:
     /// is nome's HTML compiler and this.
     Document expand_tree(TreeBuilder &tree) const {
         nome_document *d = nome_expand_tree(raw_, tree.release());
-        if (!d) throw Error(detail::last_error());
+        if (!d) throw detail::last_failure();
         return Document(d);
     }
 
@@ -705,7 +718,7 @@ public:
         int32_t n = 0;
         const uint8_t *p = nome_render(raw_, source.data(),
                                       static_cast<int32_t>(source.size()), medium.raw(), &n);
-        if (!p) throw Error(detail::last_error());
+        if (!p) throw detail::last_failure();
         // Own the allocation while copying, including if vector allocation throws.
         auto free_bytes = [n](const uint8_t *b) { nome_bytes_free(b, n); };
         std::unique_ptr<const uint8_t, decltype(free_bytes)> owned(p, free_bytes);
@@ -715,7 +728,7 @@ public:
     /// Stage 2. Throws on a breached limit.
     int32_t resolve(Document &doc) const {
         int32_t n = nome_resolve(doc.raw(), raw_);
-        if (n < 0) throw Error(detail::last_error());
+        if (n < 0) throw detail::last_failure();
         return n;
     }
 
