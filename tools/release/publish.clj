@@ -18,6 +18,8 @@
 ;;   maven   MAVEN_CENTRAL_USERNAME, MAVEN_CENTRAL_PASSWORD, MAVEN_GPG_PRIVATE_KEY, MAVEN_GPG_PASSPHRASE
 ;;           sign the four files of dist/java/maven/com/3sln/nome/V with the key, re-zip the bundle, upload it to the Central Portal
 ;;           (https://central.sonatype.com/api/v1/publisher, publishingType AUTOMATIC) and wait for PUBLISHED or FAILED
+;;   pub     (none: pub.dev automated publishing, the OIDC token of pub.yml's run) `bb publish pub --tag vV --dir DIR`: download the release's
+;;           nome-dart-V.tar.gz and SHA256SUMS, refuse a hash mismatch, skip a version pub.dev has, else `dart pub publish --force` (D1486)
 ;;   go      (no registry) GITHUB_TOKEN or a pushing checkout: commit dist/stage/go/tree/go as go/ on a TAG-ONLY commit on top of HEAD and push the tag go/vV
 ;;           (D542); the Go proxy learns of it on first request, and this asks it once
 (require '[babashka.fs :as fs]
@@ -42,7 +44,20 @@
    "nuget" ["NUGET_API_KEY"]
    ;; MAVEN_GPG_PASSPHRASE is optional: the maintainer's signing key has no passphrase (2026-10-14).
    "maven" ["MAVEN_CENTRAL_USERNAME" "MAVEN_CENTRAL_PASSWORD" "MAVEN_GPG_PRIVATE_KEY"]
-   "go" []})
+   "go" []
+   ;; D1486: pub.dev automated publishing authenticates with the run's OIDC token (pub.yml grants id-token: write): no stored secret
+   "pub" []})
+
+;; ---------------------------------------------------------------------------------------------------- pub.dev (D1486, emon K5)
+(def pub-packages "The Dart packages, in publishing order: nome has one." ["nome"])
+
+(defn pub-version-url "pub.dev's answer about one version of one package: 200 when it exists, 404 when not." [pkg v] (str "https://pub.dev/api/packages/" pkg "/versions/" v))
+
+(defn pub-tag->version "v0.3.0-preview.1 -> 0.3.0-preview.1; nil when it is not such a tag." [tag]
+  (second (re-matches #"v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)" (str tag))))
+
+(defn sums-hash "The hash SHA256SUMS lists for a file name, or nil." [sums name]
+  (some (fn [l] (let [[h n] (str/split (str/trim l) #"\s+\*?" 2)] (when (and n (= n name)) h))) (str/split-lines (str sums))))
 
 (defn gpg-sign-args
   "The gpg arguments that detach-sign file f with key fpr; a passphrase is fed on fd 0 only when one is set."
@@ -133,7 +148,9 @@
   (let [names (if (and dry? (= registry "nuget")) [] (needs registry))
         miss (missing-env names (System/getenv))]
     (doseq [n names] (say "  " (if (some #{n} miss) "MISSING" "set    ") " " n))
-    (when (and (seq miss) (not dry?))
+    ;; D1486 (emon): in Actions a dry run fails on a missing secret too, so the owner finds out before a release does; a local
+    ;; dry run (no CI) only reports it, since the secrets live in GitHub alone
+    (when (and (seq miss) (or (not dry?) (= "true" (System/getenv "CI"))))
       (rl/die 1 (str "bb publish " registry ": " (str/join ", " miss) " is not set. Grant the organization secret to 3sln/nome or create a repository secret (docs/releasing.md)"
                      (when dry? " -- the dry run fails on it so you find out before a release does"))))))
 
@@ -291,6 +308,39 @@
                 (say "published com.3sln:nome:" v " (visible on repo1.maven.org within about 30 minutes)")
                 (outcome! "published"))))))
 
+;; ---------------------------------------------------------------------------------------------------- pub.dev (D1486, emon K5)
+(defn pub [dry? {:keys [tag dir]}]
+  (let [v (or (pub-tag->version tag) (rl/die 2 "bb publish pub: --tag must be vX.Y.Z, the tag that started this run"))
+        _ (when-not (= v (version)) (rl/die 1 (str "bb publish pub: the tag is for " v " but version.edn at this commit says " (version) ": the tag must point at the release commit")))
+        dir (or dir (rl/die 2 "bb publish pub: --dir is required"))
+        asset (str "nome-dart-" v ".tar.gz")
+        rel (str "v" v)]
+    (say "pub.dev: nome-dart " v " from release " rel)
+    (fs/create-dirs dir)
+    (let [r (run-live! {} "gh" "release" "download" rel "--repo" (rl/repo) "--pattern" asset "--pattern" "SHA256SUMS" "--dir" dir "--clobber")]
+      (when-not (zero? (:exit r)) (rl/die 1 (str "bb publish pub: could not download " asset " and SHA256SUMS from " rel))))
+    (let [listed (sums-hash (slurp (str dir "/SHA256SUMS")) asset)
+          got (digest-hex "SHA-256" (io/file (str dir "/" asset)))]
+      (when-not listed (rl/die 1 (str "bb publish pub: SHA256SUMS of " rel " does not list " asset)))
+      (when-not (= listed got) (rl/die 1 (str "bb publish pub: " asset " is " got ", not the " listed " SHA256SUMS lists: refusing to publish it")))
+      (say "  " asset " matches SHA256SUMS (" (subs got 0 16) "...)"))
+    (rl/run! {} "tar" "xzf" (str dir "/" asset) "-C" dir)
+    (let [tree (str dir "/nome-dart-" v)
+          results (doall
+                   (for [name pub-packages]
+                     (let [st (:status (http-get (pub-version-url name v)))
+                           pkg-dir (str tree "/" name)]
+                       (when-not (fs/exists? (str pkg-dir "/pubspec.yaml")) (rl/die 1 (str "bb publish pub: " asset " has no package " name)))
+                       (cond
+                         (= 200 st) (do (say "  " name " " v " is already on pub.dev: skipped") :skipped)
+                         (not= 404 st) (rl/die 1 (str "pub.dev answered HTTP " st " for " name " " v))
+                         dry? (do (say "  [dry run] would publish " name " " v " (dart pub publish --force)") :dry-run)
+                         :else (let [r (run-live! {:dir pkg-dir} "dart" "pub" "publish" "--force")]
+                                 (if (zero? (:exit r))
+                                   (do (say "  published " name " " v) :published)
+                                   (rl/die 1 (str "bb publish pub: " name " " v " was not published (exit " (:exit r) "); re-run this job (pub.dev never takes a version twice)"))))))))]
+      (outcome! (cond dry? "dry-run" (every? #{:skipped} results) "already-published" :else "published")))))
+
 ;; ---------------------------------------------------------------------------------------------------- Go
 (defn go [dry?]
   (let [v (version) tag (go-tag v) tree "dist/stage/go/tree/go" head (rl/head-sha)]
@@ -332,7 +382,12 @@
 (defn self-test []
   (let [[t! done!] (rl/selftest-runner)]
     (t! "missing-env names the blank and absent ones" (= ["B" "C"] (missing-env ["A" "B" "C"] {"A" "x" "B" "  "})))
-    (t! "every registry has a credential list; go needs none" (and (= 5 (count needs)) (empty? (needs "go"))))
+    (t! "every registry has a credential list; go and pub need none" (and (= 6 (count needs)) (empty? (needs "go")) (empty? (needs "pub"))))
+    (t! "pub: the tag names the version" (and (= "0.1.0" (pub-tag->version "v0.1.0")) (= "0.2.0-rc.1" (pub-tag->version "v0.2.0-rc.1"))
+                                               (nil? (pub-tag->version "go/v0.1.0")) (nil? (pub-tag->version "main"))))
+    (t! "pub: the version url" (= "https://pub.dev/api/packages/nome/versions/0.1.0" (pub-version-url "nome" "0.1.0")))
+    (t! "pub: one package, the one host/dart holds" (= pub-packages ["nome"] (vec (for [d (fs/list-dir "host/dart") :when (fs/exists? (fs/path d "pubspec.yaml"))] (str (fs/file-name d))))))
+    (t! "SHA256SUMS lookup" (and (= "ab" (sums-hash "ab  nome-dart-0.1.0.tar.gz\ncd  x\n" "nome-dart-0.1.0.tar.gz")) (nil? (sums-hash "cd  x\n" "nome-dart-0.1.0.tar.gz"))))
     (t! "maven needs three secrets; the passphrase is optional"
         (= #{"MAVEN_CENTRAL_USERNAME" "MAVEN_CENTRAL_PASSWORD" "MAVEN_GPG_PRIVATE_KEY"} (set (needs "maven"))))
     (t! "gpg reads a passphrase only when one is set"
@@ -424,14 +479,20 @@
     (done!)))
 
 ;; ---------------------------------------------------------------------------------------------------- main
+(def usage "usage: bb publish crates|npm|nuget|maven|go [--dry-run] | pub --tag vX.Y.Z --dir DIR [--dry-run] | --self-test")
+
 (defn -main [args]
   (let [dry? (boolean (some #{"--dry-run"} args))
-        [registry & more] (remove #{"--dry-run"} args)]
-    (when (seq more) (rl/die 2 "usage: bb publish crates|npm|nuget|maven|go [--dry-run] | --self-test"))
+        [registry & more] (remove #{"--dry-run"} args)
+        opts (when (= registry "pub")
+               (let [m (apply hash-map more)]
+                 (when-not (and (even? (count more)) (every? #{"--tag" "--dir"} (keys m))) (rl/die 2 usage))
+                 {:tag (m "--tag") :dir (m "--dir")}))]
+    (when (and (seq more) (not= registry "pub")) (rl/die 2 usage))
     (say "bb publish " registry (when dry? " (dry run)") " " (version))
     (case registry
-      "crates" (crates dry?) "npm" (npm dry?) "nuget" (nuget dry?) "maven" (maven dry?) "go" (go dry?)
-      (rl/die 2 "usage: bb publish crates|npm|nuget|maven|go [--dry-run] | --self-test"))))
+      "crates" (crates dry?) "npm" (npm dry?) "nuget" (nuget dry?) "maven" (maven dry?) "go" (go dry?) "pub" (pub dry? opts)
+      (rl/die 2 usage))))
 
 (when (= *file* (System/getProperty "babashka.file"))
   (if (= ["--self-test"] (vec *command-line-args*))

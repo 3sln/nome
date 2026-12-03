@@ -59,7 +59,7 @@ impl NomeStr {
 /// Package version; never consulted by PDF generation.
 #[no_mangle]
 pub extern "C" fn nome_version() -> *const std::os::raw::c_char {
-    static VERSION: &[u8] = b"0.1.0\0";
+    static VERSION: &[u8] = b"0.0.0-dev\0";
     VERSION.as_ptr() as *const std::os::raw::c_char
 }
 

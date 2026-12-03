@@ -9,7 +9,7 @@ regardless of locale.
 
 
 Packages are **not published yet**. The instructions here consume local `bb package`
-artifacts at the repository's current 0.1.0 version; no registry install is implied.
+artifacts at the version `version.edn` names (`<version>` below); no registry install is implied.
 See [the install table](../../README.md#install) for planned registry coordinates.
 Package assembly requires the corresponding toolchain; [releasing](../releasing.md)
 lists the complete maintainer setup.
@@ -20,7 +20,7 @@ directory as `invoice.html`. The program renders it using bundled fonts and writ
 by copying it to the same input name. No file or HTTP resolver is needed because
 both documents contain their styles and use bundled fonts.
 
-Run `bb package --host java`. Use `dist/java/maven/com/3sln/nome/0.1.0/nome-0.1.0.jar`: compile with `javac -cp /path/to/nome-0.1.0.jar Consumer.java`, then run `java -cp .:/path/to/nome-0.1.0.jar Consumer` (use `;` for the Windows classpath separator). The jar carries all bundled fonts.
+Run `bb package --host java`. Use `dist/java/maven/com/3sln/nome/<version>/nome-<version>.jar`: compile with `javac -cp /path/to/nome-<version>.jar Consumer.java`, then run `java -cp .:/path/to/nome-<version>.jar Consumer` (use `;` for the Windows classpath separator). The jar carries all bundled fonts.
 
 ```java snippet=Consumer.java
 import java.nio.file.Files;

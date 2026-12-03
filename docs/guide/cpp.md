@@ -4,7 +4,7 @@ C++17 compiler; the same native archive as C.
 
 
 Packages are **not published yet**. The instructions here consume local `bb package`
-artifacts at the repository's current 0.1.0 version; no registry install is implied.
+artifacts at the version `version.edn` names (`<version>` below); no registry install is implied.
 See [the install table](../../README.md#install) for planned registry coordinates.
 Package assembly requires the corresponding toolchain; [releasing](../releasing.md)
 lists the complete maintainer setup.

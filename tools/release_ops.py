@@ -12,6 +12,22 @@
     bb release-ops release --tag vV --sha SHA --notes FILE --dir DIR --only LIST [--dry-run]
         after verification: create (or reuse at the same commit) the tag and a
         PUBLISHED release with the notes and every asset. A tag is never moved.
+    bb release-ops dart --dir DIR
+        D1486 (emon ops.clj `dart`): from the checked release set in DIR, the
+        stamped, publishable Dart package with the SHA-256 table of the C
+        bundles (`bb dart --stamp --publishable --sums`), packed as
+        nome-dart-V.tar.gz in DIR; SHA256SUMS is rewritten to list it.
+    bb release-ops verdict --sha SHA --gates R --core R --has-gates B --base SHA [--dry-run]
+        verify.yml's commit status nome/verified: success only when the gates
+        and the core passed; a failure is described "NOT verified: ...", so no
+        reader can take it for a pass (emon ops.clj `verdict`).
+    bb release-ops pub-dispatch --tag vV --sha SHA [--dry-run]
+        release-run.yml's `pub` job: the tag is at SHA and the published release
+        carries nome-dart-V.tar.gz, then `gh workflow run pub.yml --ref vV`.
+    bb release-ops pub-guard --tag vV [--wait-minutes N]
+        pub.yml's guard: the ref is a version tag, version.edn agrees, HEAD is
+        the tagged commit with a green nome/verified status, and the published
+        release carries the Dart asset (polled every 30 s up to N minutes).
     bb release-ops summary --tag vV --results "job=result:outcome,..." [--dry-run]
         the pipeline's report; exits 1 unless every job succeeded or was skipped.
 
@@ -23,7 +39,7 @@ import argparse, hashlib, json, os, re, shutil, subprocess, sys
 from package import ROOT, version, run
 
 REPO = os.environ.get('GITHUB_REPOSITORY') or '3sln/nome'
-REGISTRIES = ['crates', 'npm', 'nuget', 'maven', 'go']
+REGISTRIES = ['crates', 'npm', 'nuget', 'maven', 'go', 'pub']
 TARGETS = ['x86_64-unknown-linux-gnu', 'aarch64-unknown-linux-gnu', 'x86_64-pc-windows-gnu', 'aarch64-apple-darwin', 'x86_64-apple-darwin']
 STATUS = 'nome/verified'
 SUMS = 'SHA256SUMS'
@@ -101,28 +117,61 @@ def pack_names():
 
 
 def native_assets(v):
-    return [f'nome-{host}-{v}-{t}' + ('.zip' if 'windows' in t else '.tar.gz') for host in ['c', 'pod', 'cli'] for t in TARGETS]
+    # D1486 (emon): the C bundle is a .tar.gz on every target (the Dart build hook reads only that).
+    return [f'nome-{host}-{v}-{t}' + ('.zip' if 'windows' in t and host != 'c' else '.tar.gz') for host in ['c', 'pod', 'cli'] for t in TARGETS]
 
 
 def pack_assets(v):
     return [f'nome-pack-{name}-{v}.nomepack' for name in pack_names()]
 
 
-def expected_assets(v): return sorted(native_assets(v) + pack_assets(v))
+def dart_asset(v): return f'nome-dart-{v}.tar.gz'
+
+
+def expected_assets(v, dart=True):
+    return sorted(native_assets(v) + pack_assets(v) + ([dart_asset(v)] if dart else []))
 
 
 def sums_text(directory, names):
     return ''.join(hashlib.sha256((directory / n).read_bytes()).hexdigest() + '  ' + n + '\n' for n in sorted(names))
 
 
-def check_dir(directory, v):
+def check_dir(directory, v, dart=True):
     """The problems of an asset directory: missing or extra files, or a SHA256SUMS that does not hash them."""
     names = {p.name for p in directory.iterdir() if p.is_file()} if directory.is_dir() else set()
-    want = set(expected_assets(v))
+    want = set(expected_assets(v, dart))
     problems = [f'missing {n}' for n in sorted(want - names)] + [f'unexpected {n}' for n in sorted(names - want - {SUMS})]
     if SUMS not in names: problems.append('missing ' + SUMS)
     elif not problems and (directory / SUMS).read_text() != sums_text(directory, want): problems.append(SUMS + ' does not match the files')
     return problems
+
+
+def bundle_entries(target):
+    """What every C bundle must hold (emon's bundle-problems): the headers, both libraries, the licence."""
+    shared = 'nome.dll' if 'windows' in target else 'libnome.dylib' if 'apple' in target else 'libnome.so'
+    return ['nome.h', 'nome.hpp', 'libnome.a', shared, 'LICENSE', 'THIRD_PARTY_NOTICES.md']
+
+
+def bundle_problems(path, v):
+    import tarfile
+    target = path.name[len(f'nome-c-{v}-'):-len('.tar.gz')]
+    try:
+        with tarfile.open(path) as t: names = set(t.getnames())
+    except (tarfile.TarError, OSError) as e: return [f'{path.name}: not a .tar.gz ({e})']
+    root = f'nome-c-{v}-{target}/'
+    return [f'{path.name}: no {e}' for e in bundle_entries(target) if root + e not in names]
+
+
+def verdict_decision(gates, core, has_gates, base):
+    ok = (gates == 'success' or (gates == 'skipped' and has_gates == 'false')) and core == 'success'
+    what = 'full gate map' if has_gates == 'true' else f'core only, no gate since {base[:7]}'
+    return ('success', 'verified: ' + what) if ok else ('failure', f'NOT verified: gates={gates}, core={core}')
+
+
+def tag_problems(tag, current):
+    if not re.fullmatch(r'v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?', tag): return [f'{tag} is not a version tag vX.Y.Z']
+    if tag != 'v' + current: return [f'version.edn at the tag is {current}, not {tag[1:]}']
+    return []
 
 
 def parse_results(s):
@@ -180,6 +229,8 @@ def archive(a):
     assert len(names) == len(set(names)), 'duplicate archive'
     want = native_assets(v) + (pack_assets(v) if a.packs else [])
     assert sorted(names) == sorted(want), f'missing {sorted(set(want) - set(names))} extra {sorted(set(names) - set(want))}'
+    problems = [p for f in files if f.name.startswith(f'nome-c-{v}-') for p in bundle_problems(f, v)]
+    assert not problems, 'C bundles: ' + '; '.join(problems)
     a.out.mkdir(parents=True, exist_ok=True)
     for f in files: shutil.copyfile(f, a.out / f.name)
     (a.out / SUMS).write_text(sums_text(a.out, names))
@@ -216,6 +267,65 @@ def release(a):
     output('outcome', 'dry-run' if a.dry_run else 'release and assets ready')
 
 
+def dart(a):
+    import tarfile, tempfile
+    v = version()
+    sums = a.dir / SUMS
+    if sums.exists():  # a rerun: the Dart line goes, the rest must be the release set
+        sums.write_text(''.join(l for l in sums.read_text().splitlines(True) if not l.rstrip().endswith('  ' + dart_asset(v))))
+    (a.dir / dart_asset(v)).unlink(missing_ok=True)
+    problems = check_dir(a.dir, v, dart=False)
+    if problems: sys.exit('dart: the asset directory is not the release set:\n  ' + '\n  '.join(problems))
+    with tempfile.TemporaryDirectory(prefix='nome-dart-') as tmp:
+        top = Path(tmp) / f'nome-dart-{v}'
+        run(sys.executable, ROOT / 'tools/dart.py', '--stamp', top, '--publishable', '--sums', sums)
+        with tarfile.open(a.dir / dart_asset(v), 'w:gz') as t:
+            for p in sorted(top.rglob('*')):
+                if p.is_file(): t.add(p, arcname=str(p.relative_to(tmp)))
+    sums.write_text(sums_text(a.dir, expected_assets(v)))
+    print(f'ok {dart_asset(v)} added to {SUMS}')
+
+
+def verdict(a):
+    state, desc = verdict_decision(a.gates, a.core, a.has_gates, a.base)
+    url = f'{os.environ.get("GITHUB_SERVER_URL", "https://github.com")}/{REPO}/actions/runs/{os.environ.get("GITHUB_RUN_ID", "0")}'
+    if a.dry_run: print(f'[dry run] would post {STATUS}={state} "{desc}" on {a.sha}')
+    else: gh(f'repos/{REPO}/statuses/{a.sha}', 'POST', {'state': state, 'context': STATUS, 'description': desc, 'target_url': url})
+    print(f'{STATUS}: {state} ({desc})')
+    if state != 'success': sys.exit(1)
+
+
+def release_has_dart(tag, v):
+    rel = find_release(tag)
+    return bool(rel and not rel.get('draft') and any(x.get('name') == dart_asset(v) for x in rel.get('assets', [])))
+
+
+def pub_dispatch(a):
+    v = version()
+    if a.tag != 'v' + v or a.sha != git('rev-parse', 'HEAD'): sys.exit('pub: the tag, version.edn and the checkout must name the release')
+    if a.dry_run:
+        print(f'[dry run] would dispatch pub.yml on {a.tag} (the tag at {a.sha}, the release carrying {dart_asset(v)})'); output('outcome', 'dry-run'); return
+    if remote_tag_sha(a.tag) != a.sha: sys.exit(f'pub: the tag {a.tag} is not at {a.sha}')
+    if not release_has_dart(a.tag, v): sys.exit(f'pub: the published release {a.tag} does not carry {dart_asset(v)}')
+    run('gh', 'workflow', 'run', 'pub.yml', '--repo', REPO, '--ref', a.tag)
+    output('outcome', 'dispatched')
+
+
+def pub_guard(a):
+    import time
+    v = version()
+    problems = tag_problems(a.tag, v)
+    head = git('rev-parse', 'HEAD')
+    if not problems and git('rev-parse', f'refs/tags/{a.tag}^{{commit}}') != head: problems.append(f'HEAD {head} is not the commit {a.tag} names')
+    if not problems and not verified(head): problems.append(f'{head} has no successful {STATUS} status')
+    if problems: sys.exit('pub-guard: ' + '; '.join(problems))
+    deadline = time.time() + 60 * a.wait_minutes
+    while not release_has_dart(a.tag, v):
+        if time.time() > deadline: sys.exit(f'pub-guard: the published release {a.tag} does not carry {dart_asset(v)} after {a.wait_minutes} minutes')
+        print(f'waiting for {dart_asset(v)} on the published release {a.tag} ...', flush=True); time.sleep(30)
+    print(f'ok {a.tag}: verified, and the release carries {dart_asset(v)}')
+
+
 def summary(a):
     md, ok = summary_md(a.tag, parse_results(a.results), a.dry_run)
     print(md)
@@ -232,8 +342,14 @@ def main():
     s = sub.add_parser('release'); s.add_argument('--tag', required=True); s.add_argument('--sha', required=True); s.add_argument('--notes', required=True, type=Path)
     s.add_argument('--dir', required=True, type=Path); s.add_argument('--only', default=''); s.add_argument('--dry-run', action='store_true')
     s = sub.add_parser('summary'); s.add_argument('--tag', required=True); s.add_argument('--results', required=True); s.add_argument('--dry-run', action='store_true')
+    s = sub.add_parser('dart'); s.add_argument('--dir', required=True, type=Path)
+    s = sub.add_parser('verdict'); s.add_argument('--sha', required=True); s.add_argument('--gates', required=True); s.add_argument('--core', required=True)
+    s.add_argument('--has-gates', required=True); s.add_argument('--base', default='none'); s.add_argument('--dry-run', action='store_true')
+    s = sub.add_parser('pub-dispatch'); s.add_argument('--tag', required=True); s.add_argument('--sha', required=True); s.add_argument('--dry-run', action='store_true')
+    s = sub.add_parser('pub-guard'); s.add_argument('--tag', required=True); s.add_argument('--wait-minutes', type=int, default=30)
     a = p.parse_args()
-    {'prepare': prepare, 'archive': archive, 'release': release, 'summary': summary}[a.op](a)
+    {'prepare': prepare, 'archive': archive, 'release': release, 'summary': summary, 'dart': dart, 'verdict': verdict,
+     'pub-dispatch': pub_dispatch, 'pub-guard': pub_guard}[a.op](a)
 
 
 if __name__ == '__main__': main()

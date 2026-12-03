@@ -4,7 +4,7 @@ Rust 2021 toolchain; Cargo.
 
 
 Packages are **not published yet**. The instructions here consume local `bb package`
-artifacts at the repository's current 0.1.0 version; no registry install is implied.
+artifacts at the version `version.edn` names (`<version>` below); no registry install is implied.
 See [the install table](../../README.md#install) for planned registry coordinates.
 Package assembly requires the corresponding toolchain; [releasing](../releasing.md)
 lists the complete maintainer setup.
@@ -15,7 +15,7 @@ directory as `invoice.html`. The program renders it using bundled fonts and writ
 by copying it to the same input name. No file or HTTP resolver is needed because
 both documents contain their styles and use bundled fonts.
 
-Run `bb package --host rust`. Unpack `dist/rust/nome-0.1.0.crate` and add a Cargo path dependency on its `nome-0.1.0` directory. Save the program as `src/main.rs`, then run `cargo run --release`.
+Run `bb package --host rust`. Unpack `dist/rust/nome-<version>.crate` and add a Cargo path dependency on its `nome-<version>` directory. Save the program as `src/main.rs`, then run `cargo run --release`.
 
 ```rust snippet=rust.rs
 use nome::{Config, Engine, Medium};

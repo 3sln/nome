@@ -226,6 +226,13 @@ jobs:
           distribution: temurin
           java-version: "21"
 
+      # D1486: the Dart package's gate needs a Dart 3.10+ SDK (it fails under CI without one).
+      - name: Set up Dart
+        if: matrix.gate == 'dart'
+        uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b # v1.8.2 (the v1 tag's commit)
+        with:
+          sdk: stable
+
       - name: Set up Babashka
         run: |
           curl -fsSL https://raw.githubusercontent.com/babashka/babashka/master/install \

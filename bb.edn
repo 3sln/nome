@@ -187,6 +187,8 @@
     :task (apply shell "bb" "-cp" "tools" "-f" "tools/release/verify.clj" *command-line-args*)}
   release-ops {:doc "Release tooling: release-ops."
     :task (apply shell "python3" "tools/release_ops.py" *command-line-args*)}
+  dart {:doc "The Dart package host/dart/nome (D1486; emon's host/dart): its @Native bindings agree with host/c/nome.h, dart analyze --fatal-infos, then dart test against a fresh `bb package --host c` (the examples' PDFs byte for byte, refusals as NomeException, the stamped version) and the stamped publishable copy. SKIPs with a reason when no Dart 3.10+ SDK is on PATH, except under CI or NOME_REQUIRE_DART=1, where that FAILs.  bb dart | --check | --test | --stamp DIR [--publishable] [--sums FILE] | --sha-table FILE | --self-test"
+    :task (apply shell "python3" "tools/dart.py" *command-line-args*)}
   site {:doc "Assemble the GitHub Pages site (pages.yml): bb site --out DIR [--check]. A builder, not a gate."
     :task (apply shell "python3" "tools/site.py" *command-line-args*)}
 

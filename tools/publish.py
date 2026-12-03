@@ -3,7 +3,7 @@
 from pathlib import Path
 import hashlib,json,subprocess,sys
 from package import ROOT,version
-ALIASES={'rust':'crates','js':'npm','fonts':'npm','java':'maven','csharp':'nuget'}
+ALIASES={'rust':'crates','js':'npm','fonts':'npm','java':'maven','csharp':'nuget','dart':'pub'}
 def main():
     args=sys.argv[1:]
     if args and args[0] in ['c','pod','cli']:

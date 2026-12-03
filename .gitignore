@@ -23,3 +23,7 @@ __pycache__/
 # D1459: pages.yml assembles and renders the site here (`bb site --out _site-src`).
 /_site-src/
 /_site/
+
+# D1486: the Dart package's pub client and build-hook state.
+.dart_tool/
+pubspec.lock

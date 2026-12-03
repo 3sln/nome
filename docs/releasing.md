@@ -1,23 +1,41 @@
 # Releasing nome
 
-The release system mirrors emon's (D1459; emon D886): `version.edn` is the one
-release input, a change to it on `main` releases that verified commit end to
-end, and every publishing step is idempotent and dry-runnable. Nothing has been
-published. A push releases only after the owner sets the repository variable
-`NOME_RELEASE_ON_PUSH` to `true`, and a manual dispatch is a dry run unless it
-says `dry_run=false`; both are the owner's go-ahead
-([ROADMAP PR.F](../ROADMAP.md)). The comparison with emon, piece by piece, is
-[research/release-ci.md](research/release-ci.md).
+The release system mirrors emon's (D1459, D1486; emon D886): `version.edn` is
+the one release input and the only place a version is written, a change to it on
+`main` releases that verified commit end to end, and every publishing step is
+idempotent and dry-runnable. **Release is on hold** (owner, 2026-12-03) until the
+owner has set up the package registries ([below](#registry-and-repository-setup-the-owner-must-do));
+nothing has been published. A push releases only after the owner sets the
+repository variable `NOME_RELEASE_ON_PUSH` to `true` (the hold switch, nome's one
+addition to emon's guards), and a manual dispatch is a dry run unless it says
+`dry_run=false` ([ROADMAP PR.F](../ROADMAP.md)). The comparison with emon, piece
+by piece, is [research/release-ci.md](research/release-ci.md).
 
 ## Versions and the 0.x contract
 
-`version.edn` is the source of truth. `bb version` prints it; `bb version set
-0.2.0`, `bb version bump minor` and `bb version --check v0.1.0` operate on an
-explicit inventory. `bb version --paths` lists that inventory. It includes the
-packaged Cargo manifest, assembled unit Cargo manifest, CLI manifest and
-`--version`, Maven/NuGet manifests, both npm manifests, the optional fonts peer
-range, C's `nome_version()` and pod `capabilities`' `:version`. No release
-version reaches the PDF writer or is added to PDF metadata.
+`version.edn` is the source of truth, and since D1486 the only file a version is
+written in (emon D886). `bb version` prints it; `bb version set 0.2.0` and
+`bb version bump minor` (also `patch`, `major`) rewrite `version.edn` and nothing
+else. Every tracked release field holds the placeholder `0.0.0-dev`: the packaged
+Cargo manifest, the CLI's manifest and `--version` string, the assembled unit
+Cargo manifest, the Maven POM, the NuGet project, the three npm manifests and the
+eleven `@3sln/nome-*` peer ranges, C's `nome_version()`, the pod's `capabilities`
+`:version`, the Dart `pubspec.yaml` and the Dart build hook's release table
+(`bb version --paths` lists them). The packagers stamp the copies they stage:
+`tools/package.py`'s `put` and `rust_tree`, `sdk/hyphenation/prepare.py`,
+`sdk/font-packs/prepare.py` and `bb dart --stamp`; `bb version --stamp FILE` and
+`--stamp-copy SRC DST` do the same for a script. Go's version is its tag
+`go/vX.Y.Z` and the module zip's prefix.
+
+`bb version --check vX.Y.Z` is the version gate: it fails when `version.edn`
+differs from the tag, when any tracked field holds anything but the placeholder
+(a hard-coded version, or a field its pattern no longer finds), and when a staged
+copy under `dist/stage` carries another version (`--source-only` skips the staged
+copies). `bb package`, `bb ci core` and the release's `prepare` run it;
+`bb release-check` holds that `tools/package.py` stamps exactly the inventory's
+packaged templates. Tracked documentation writes `<version>`; the site (`bb site`)
+shows `version.edn`'s. No release version reaches the PDF writer or is added to
+PDF metadata.
 
 During 0.x, a **minor** version may change public API and PDF bytes. A **patch**
 must preserve both. `bb api-diff` freezes the source declarations in
@@ -67,6 +85,7 @@ bb package --host packs
 bb package --host c
 bb package --host pod
 bb package --host cli
+bb dart
 bb package-check --no-build
 bb docs --check
 bb publish crates --dry-run
@@ -77,6 +96,7 @@ bb publish npm --dry-run
 bb publish c --dry-run
 bb publish pod --dry-run
 bb publish cli --dry-run
+bb dart --stamp /tmp/nome-dart --publishable
 bb release-notes --out /tmp/nome-notes.md
 bb release-ops summary --tag v0.1.0 --results verify=success --dry-run
 bb site --out /tmp/nome-site --check
@@ -100,7 +120,8 @@ library. See [guide/cli.md](guide/cli.md).
 | hyphenation | npm `@3sln/nome-hyphenation`, the bundled dictionaries' registry blob for wasm |
 | font-packs | npm `@3sln/nome-fonts-{arabic,hebrew,devanagari,bengali,thai,cjk-jp,cjk-kr,cjk-sc,cjk-tc}`, each one pinned Noto face (downloaded once into `.cache/font-packs-src`; not built unless named) |
 | packs | `nome-pack-NAME-V.nomepack`, every resource pack of release/packs.json (members vendored, cached or, through `tools/resource_packs.py build`, fetched); release assets |
-| c | `libnome.a`, `nome.h`, `nome.hpp`, licences/notices |
+| c | the C bundle, a `.tar.gz` on every target: `libnome.a` and the shared library (`libnome.so`, `libnome.dylib`, `nome.dll`) from one rustc invocation, `nome.h`, `nome.hpp`, licences/notices |
+| dart | pub.dev `nome` (host/dart/nome): `bb dart --stamp DIR --publishable` writes the stamped package; the release packs it as `nome-dart-<version>.tar.gz` with the C bundles' SHA-256 table (below) |
 | pod | `nome-pod`, licences/notices |
 | cli | `nome`, licences/notices |
 
@@ -154,20 +175,26 @@ equals the input and that `bb version --check` passes, then calls
 `release-run.yml` (one run per version at a time, never cancelled):
 
 1. `verify` calls `verify.yml` with `mode=full`: the whole gate map, the release
-   core and `acceptance --verify`; the verdict posts `nome/verified`.
+   core and `acceptance --verify`; `bb release-ops verdict` posts `nome/verified`
+   (red, described `NOT verified: ...`, whenever anything failed, including the
+   plan).
 2. `native` (`native.yml`) builds the C library, pod and CLI archives on one
    runner per target: Linux x86_64 and arm64, Windows (MinGW, cross-built on
-   Linux), macOS arm64 and x86_64. `packs` (`packs.yml`) fetches every pinned
+   Linux), macOS arm64 and x86_64, and runs the packed CLI and the C bundle's
+   shared library where the runner can. `packs` (`packs.yml`) fetches every pinned
    resource-pack member and builds every pack against its pin.
-3. `assets` collects the 15 archives and 21 packs, writes `SHA256SUMS`
-   (`bb release-ops archive`), generates notes from the ROADMAP D-rows since the
+3. `assets` collects the 15 archives and 21 packs, opens every C bundle and
+   refuses one that lacks a header, a library or the licence, writes `SHA256SUMS`
+   (`bb release-ops archive`), makes `nome-dart-<version>.tar.gz` and adds it to
+   `SHA256SUMS` (`bb release-ops dart`), generates notes from the ROADMAP D-rows since the
    previous tag (`bb release-notes`), and creates the tag `v<version>` and a
    **published** release with every asset (`bb release-ops release`, which
    requires a green `nome/verified` status and reuses a release at the same
    commit).
 4. `crates`, `npm`, `nuget`, `maven` and `go` run independently: each
    `bb package --host H` then `bb publish REGISTRY`, which skips a version the
-   registry already has.
+   registry already has. `pub` dispatches `pub.yml` on the tag
+   (`bb release-ops pub-dispatch`; see "Dart: pub.dev").
 5. `summary` writes the table and fails when any selected job failed.
 
 ## Retry or dry run
@@ -181,7 +208,8 @@ gh workflow run release.yml --ref main -f version=0.1.0 -f dry_run=false
 gh workflow run release.yml --ref main -f version=0.1.0 -f only=npm,nuget -f dry_run=false
 ```
 
-`only` is a comma list of `assets,crates,npm,nuget,maven,go`; blank selects all.
+`only` is a comma list of `assets,crates,npm,nuget,maven,go,pub`; blank selects
+all (`pub` dispatches `pub.yml` on the release tag).
 Registries without `assets` need the published release and tag, and the tagged
 commit's green `nome/verified` status; full verification is then skipped.
 **Re-run failed jobs** also works. Never move a released tag: a code defect is
@@ -204,13 +232,91 @@ GitHub's prerelease flag and npm's `next` tag.
   `NOME_PAGES_ON_PUSH` is `true`.
 - `native.yml` and `packs.yml` can be dispatched alone; they upload workflow
   artifacts only.
+- `pub.yml`: publishes the Dart package to pub.dev from a run on a `v*` tag
+  (below).
+
+## Dart: pub.dev (D1486; emon K5, D885, D905, D938)
+
+One package, `nome` (host/dart/nome, [guide](guide/dart.md)): a Dart API over the
+C library through `dart:ffi`, whose build hook bundles the C bundle's shared
+library for the target. A published version downloads
+`nome-c-<version>-<triple>.tar.gz` from the GitHub release and checks it against
+the SHA-256 table the release writes into the package; a checkout names a local
+directory (`hooks: user_defines: nome: native_dir:`, or `NOME_NATIVE_DIR`). `bb dart`
+is the gate (bindings against `nome.h`, `dart analyze`, `dart test` against a fresh
+`bb package --host c`: the examples' PDFs byte for byte); it SKIPs locally without
+a Dart 3.10+ SDK and FAILs under CI without one.
+
+**How a release reaches pub.dev.** pub.dev accepts automated publishing only from a
+workflow run that a tag push started, or a `workflow_dispatch` run on a tag,
+authenticated by GitHub's OIDC token, and only for a package that already exists.
+A push made with `GITHUB_TOKEN` starts no workflow, but a dispatch does, so:
+
+1. `release-run.yml`'s `assets` job adds `nome-dart-<version>.tar.gz` to the
+   release (the package stamped, made publishable, with the C bundles' table) and
+   creates the tag `v<version>` once verification has passed.
+2. Its `pub` job dispatches `pub.yml` on that tag (`gh workflow run pub.yml --ref
+   v<version>`); `release.yml -f only=pub` dispatches it again.
+3. `pub.yml` first runs `bb release-ops pub-guard`: the ref must be a tag
+   `vX.Y.Z` (a branch dispatch is refused), `version.edn` at the tagged commit must
+   agree, the commit must carry a green `nome/verified` status, and the published
+   release must carry the Dart asset (polled up to 30 minutes, for a tag push that
+   starts the run before the assets exist). It then runs `bb publish pub`: download
+   the asset, check it against `SHA256SUMS`, skip when pub.dev has the version, else
+   `dart pub publish --force`.
+4. **Retry.** *Re-run failed jobs* on the pub run, or `gh workflow run pub.yml --ref
+   v<version>`: nothing is published twice. A run uses `pub.yml` as it is at the
+   tag, so a fix to the workflow reaches only the next release.
+
+**First publish (once).** After the release exists:
+`python3 tools/release/pub_first.py --version X.Y.Z[-pre]` downloads the asset,
+checks it against `SHA256SUMS`, dry-runs and, after confirmation, publishes with
+the owner's own pub.dev login.
 
 ## Registry and repository setup the owner must do
 
-Nothing below was created by D1459. The secrets are the organization-level ones
-emon uses; an organization secret or variable reaches nome only once its
-*Repository access* includes **3sln/nome**. There is no deployment environment
-(emon D882); the go-ahead is the two switches above.
+Nothing below was created by D1459 or D1486: the owner sets up the registries
+(2026-12-03). The secrets are the organization-level ones emon uses; an
+organization secret or variable reaches nome only once its *Repository access*
+includes **3sln/nome**. There is no deployment environment (emon D882); the
+go-ahead is the two switches above. In Actions, a dry run fails on a missing
+secret too, so a dry-run release shows what is still missing before a real one
+does (a local dry run only reports it).
+
+**The checklist, in order:**
+
+1. **GitHub.** Grant **3sln/nome** access to the organization secrets
+   `CARGO_REGISTRY_TOKEN`, `MAVEN_CENTRAL_USERNAME`, `MAVEN_CENTRAL_PASSWORD`,
+   `MAVEN_GPG_PRIVATE_KEY` (and `MAVEN_GPG_PASSPHRASE` if the key has one) and the
+   organization variable `NUGET_USER`. Settings > Actions > General: workflow
+   permissions read and write. Allow GitHub Actions to create `v*` and `go/v*` tags
+   in any tag ruleset. Settings > Pages > Source: GitHub Actions.
+2. **crates.io.** The crate `nome` is new: the token needs `publish-new` and
+   `publish-update` (narrow it to the crate after the first publish).
+3. **Maven Central.** Namespace `com.3sln` verified (emon's); the user-token pair
+   and the signing key are emon's.
+4. **NuGet.** A Trusted Publishing policy on nuget.org: owner `3sln`, repository
+   `nome`, workflow file `release-run.yml`, environment blank (covers `Nome` and
+   `Nome.Slim`).
+5. **npm.** All twelve packages are new and a trusted publisher can be added only
+   to a package that exists: publish each first version once by hand (or with an
+   `NPM_TOKEN` secret for that one run), then add the trusted publisher to each
+   (organization `3sln`, repository `nome`, workflow `release.yml`, environment
+   blank) and delete any token. Details below.
+6. **pub.dev.** The verified publisher `3sln.com` exists (emon's). After the first
+   release: `python3 tools/release/pub_first.py --version X.Y.Z` (the first publish
+   of `nome`, by hand), then on `https://pub.dev/packages/nome/admin`: *Automated
+   publishing* > enable publishing from GitHub Actions with **push** and
+   **workflow_dispatch** events, repository `3sln/nome`, tag pattern
+   `v{{version}}`, no environment, no service account; and move the package to the
+   publisher `3sln.com`. Until then the dispatched `pub.yml` fails at the publish
+   and is retried with `gh workflow run pub.yml --ref v<version>`.
+7. **Go.** Nothing to set up: the module is `github.com/3sln/nome/go`, its version
+   the tag `go/vX.Y.Z` (the repository is public).
+8. **Lift the hold.** Dry-run first (`gh workflow run release.yml --ref main -f
+   version=0.1.0`), read the summary, then `-f dry_run=false` for 0.1.0 (already
+   in `version.edn`); set `NOME_RELEASE_ON_PUSH`, `NOME_VERIFY_ON_PUSH` and
+   `NOME_PAGES_ON_PUSH` to `true` when pushes should release, verify and deploy.
 
 | Secret or variable | Use |
 |---|---|

@@ -15,7 +15,7 @@ belong to this workload; unsupported profile combinations refuse by name.
 ## Install
 
 **Packages have not been published.** These are intended coordinates, not live
-registry-install instructions. Version 0.1.0 is prepared locally. Build with
+registry-install instructions. The version `version.edn` names is prepared locally. Build with
 `bb package` and follow the guide for your language to consume its artifacts.
 Registry eligibility and cross-platform release jobs remain unverified.
 
@@ -30,6 +30,7 @@ Registry eligibility and cross-platform release jobs remain unverified.
 | C++ | same native archive | library + `nome.hpp` · [C++](docs/guide/cpp.md) |
 | Babashka / Clojure | native pod archive | `nome-pod` · [pod](docs/guide/pod.md) |
 | CLI | native executable archive | `nome` · [CLI](docs/guide/cli.md) |
+| Dart | pub.dev `nome` (FFI over the C library, bundled per platform by a build hook) | the C archive + `host/dart/nome` · [Dart](docs/guide/dart.md) |
 
 With a locally packaged CLI on PATH and [the invoice](examples/invoice/index.html)
 copied to `invoice.html`:

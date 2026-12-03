@@ -4,7 +4,7 @@ Node with ES modules, import.meta.resolve and WebAssembly support (Node 20+); np
 
 
 Packages are **not published yet**. The instructions here consume local `bb package`
-artifacts at the repository's current 0.1.0 version; no registry install is implied.
+artifacts at the version `version.edn` names (`<version>` below); no registry install is implied.
 See [the install table](../../README.md#install) for planned registry coordinates.
 Package assembly requires the corresponding toolchain; [releasing](../releasing.md)
 lists the complete maintainer setup.
@@ -15,7 +15,7 @@ directory as `invoice.html`. The program renders it using bundled fonts and writ
 by copying it to the same input name. No file or HTTP resolver is needed because
 both documents contain their styles and use bundled fonts.
 
-Run `bb package --host js --host fonts`. In a fresh ESM application, install both local tarballs from `dist/js` and `dist/fonts` with `npm install --offline --ignore-scripts /path/to/3sln-nome-0.1.0.tgz /path/to/3sln-nome-fonts-0.1.0.tgz`. Save `consumer.mjs` and run `node consumer.mjs`. TypeScript declarations ship alongside the module.
+Run `bb package --host js --host fonts`. In a fresh ESM application, install both local tarballs from `dist/js` and `dist/fonts` with `npm install --offline --ignore-scripts /path/to/3sln-nome-<version>.tgz /path/to/3sln-nome-fonts-<version>.tgz`. Save `consumer.mjs` and run `node consumer.mjs`. TypeScript declarations ship alongside the module.
 
 ```js snippet=js.mjs
 import {readFile, writeFile} from 'node:fs/promises';

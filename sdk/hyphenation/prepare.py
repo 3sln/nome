@@ -2,6 +2,7 @@
 """Assemble the optional WebAssembly pattern archive locally."""
 import argparse
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -24,8 +25,11 @@ def main():
         # default build links as `nome.hyphdefaults`.
         subprocess.run([sys.executable, str(ROOT / 'kin/scripts/hyphen.py'), str(ROOT / 'test/hyphen'),
                         '--defaults-blob', str(stage / 'patterns.bin')], check=True)
-        for name in ('package.json', 'index.mjs'):
-            shutil.copyfile(Path(__file__).with_name(name), stage / name)
+        shutil.copyfile(Path(__file__).with_name('index.mjs'), stage / 'index.mjs')
+        # D1486: the tracked manifest holds 0.0.0-dev; the staged one carries version.edn's version.
+        version = re.fullmatch(r'\{:version "([^"]+)"\}\s*', (ROOT / 'version.edn').read_text())[1]
+        (stage / 'package.json').write_text(
+            Path(__file__).with_name('package.json').read_text().replace('0.0.0-dev', version))
         notices = [ROOT / f'release/hyphenation/Hyphenation-{group}.txt'
                    for group in ('MIT', 'Portuguese', 'Swedish', 'Hungarian', 'Turkish')]
         (stage / 'THIRD_PARTY_NOTICES.md').write_text(

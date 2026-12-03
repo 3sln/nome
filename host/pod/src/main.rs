@@ -544,7 +544,7 @@ fn describe() -> Ben {
 fn invoke(var: &str, a: &[Json]) -> Json {
     let arg = |i: usize| -> &Json { a.get(i).unwrap_or(&Json::Null) };
     match var {
-        "capabilities" => Json::Obj(vec![("version".into(), Json::Str("0.1.0".into()))]),
+        "capabilities" => Json::Obj(vec![("version".into(), Json::Str("0.0.0-dev".into()))]),
         "config" => CONFIGS.with(|c| {
             let mut c = c.borrow_mut();
             c.push(nome_api::Config::new());

@@ -83,6 +83,8 @@
                          ["ROADMAP is scored" (= ["scores"] (pr-gates pr ["ROADMAP.md"]))]
                          ["a WPT case requests wpt only" (= ["wpt"] (pr-gates pr ["test/wpt/css/a.html"]))]
                          ["host code requests the usual remote set" (= ["engine" "unit" "limits" "driver" "check" "harnesses" "identity"] (pr-gates pr ["host/go/nome/document.go"]))]
+                         ["the Dart package requests its gate alone" (= ["dart"] (pr-gates pr ["host/dart/nome/lib/src/api.dart"]))]
+                         ["the C API requests the usual remote set and the Dart gate" (= #{"engine" "unit" "limits" "driver" "check" "harnesses" "identity" "dart"} (set (pr-gates pr ["host/c/nome.h"])))]
                          ["an unknown path requests every heavy gate" (= heavy (pr-gates pr ["tools/package.py" "docs/a.md"]))]
                          ["docs-only diff plans no verify gate" (docs-only? ["docs/a.md" "docs/research/b.md"])]
                          ["docs/snippets is not docs-only (docs --check compiles it)" (not (docs-only? ["docs/snippets/go.go"]))]

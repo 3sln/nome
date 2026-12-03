@@ -1,6 +1,6 @@
 {
   "name": "@3sln/nome",
-  "version": "0.1.0",
+  "version": "0.0.0-dev",
   "type": "module",
   "description": "Deterministic HTML/CSS to PDF with WebAssembly",
   "license": "MIT",
@@ -23,17 +23,17 @@
     "./nome.wasm": "./nome.wasm"
   },
   "peerDependencies": {
-    "@3sln/nome-fonts": "^0.1.0",
-    "@3sln/nome-hyphenation": "^0.1.0",
-    "@3sln/nome-fonts-arabic": "^0.1.0",
-    "@3sln/nome-fonts-hebrew": "^0.1.0",
-    "@3sln/nome-fonts-devanagari": "^0.1.0",
-    "@3sln/nome-fonts-bengali": "^0.1.0",
-    "@3sln/nome-fonts-thai": "^0.1.0",
-    "@3sln/nome-fonts-cjk-jp": "^0.1.0",
-    "@3sln/nome-fonts-cjk-kr": "^0.1.0",
-    "@3sln/nome-fonts-cjk-sc": "^0.1.0",
-    "@3sln/nome-fonts-cjk-tc": "^0.1.0"
+    "@3sln/nome-fonts": "^0.0.0-dev",
+    "@3sln/nome-hyphenation": "^0.0.0-dev",
+    "@3sln/nome-fonts-arabic": "^0.0.0-dev",
+    "@3sln/nome-fonts-hebrew": "^0.0.0-dev",
+    "@3sln/nome-fonts-devanagari": "^0.0.0-dev",
+    "@3sln/nome-fonts-bengali": "^0.0.0-dev",
+    "@3sln/nome-fonts-thai": "^0.0.0-dev",
+    "@3sln/nome-fonts-cjk-jp": "^0.0.0-dev",
+    "@3sln/nome-fonts-cjk-kr": "^0.0.0-dev",
+    "@3sln/nome-fonts-cjk-sc": "^0.0.0-dev",
+    "@3sln/nome-fonts-cjk-tc": "^0.0.0-dev"
   },
   "peerDependenciesMeta": {
     "@3sln/nome-hyphenation": {

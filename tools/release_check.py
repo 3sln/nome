@@ -41,6 +41,8 @@ def main():
     law('Rust trait callback types are frozen',api.extract('x.rs','pub trait Provider { fn acquire(&self, key: &str) -> i32; }')!=api.extract('x.rs','pub trait Provider { fn acquire(&self, key: &[u8]) -> i32; }'))
     law('implicit Java interface methods are frozen',api.extract('x.java','public interface Expander { String expand(String s); }')!=api.extract('x.java','public interface Expander { String expand(byte[] s); }'))
     law('Go exported fields are frozen',api.extract('x.go','type Medium struct { Inline int32 }')!=api.extract('x.go','type Medium struct { Inline int64 }'))
+    law('Dart public signatures are frozen, bodies and private names are not',api.extract('x.dart','class A { Uint8List render(String h) { return x; } }')!=api.extract('x.dart','class A { Uint8List render(List<int> h) { return x; } }')
+        and api.extract('x.dart','class A { void f() { a(); } void _g() {} }')==api.extract('x.dart','class A { void f() { b(); } void _h() {} }') and api.extract('x.dart','void f({int a = 1}) {}')!=api.extract('x.dart','void f({int a = 2}) {}'))
     law('private Rust bodies do not change the API',api.extract('x.rs','pub fn f() -> i32 { 1 }')==api.extract('x.rs','pub fn f() -> i32 { 2 }'))
     law('comment URLs are not stripped from strings',api.clean('pub const URL: &str = "http://x"; // ignored').strip()=='pub const URL: &str = "http://x";')
     law('public surface snapshot exists',json.loads((ROOT/'api/surface.json').read_text())==api.surface())
@@ -56,9 +58,22 @@ def main():
     law('only a dispatch can ask for a dry run; a push never does',"dry_run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || false }}" in wf['release.yml'])
     run_wf=wf['release-run.yml']
     law('the pipeline derives one dry-run flag',"DRY_FLAG: ${{ inputs.dry_run && '--dry-run' || '' }}" in run_wf)
-    pubs=re.findall(r'(?m)^ +(?:run: )?bb (?:publish \w+|release-ops release) .*',run_wf)
-    law('five registries and the release step, each passing the flag',len(pubs)==6 and all(x.endswith('${DRY_FLAG:+"$DRY_FLAG"}') for x in pubs))
-    law('no other workflow publishes or creates a release',all(not re.search(r'bb (publish \w|release-ops release)',t) for n,t in wf.items() if n!='release-run.yml'))
+    pubs=re.findall(r'(?m)^ +(?:run: )?bb (?:publish \w+|release-ops release|release-ops pub-dispatch) .*',run_wf)
+    law('five registries, the release step and the pub dispatch, each passing the flag',len(pubs)==7 and all(x.endswith('${DRY_FLAG:+"$DRY_FLAG"}') for x in pubs))
+    law('no other workflow publishes or creates a release, except pub.yml publishing to pub.dev',all(not re.search(r'bb (publish \w|release-ops release)',t) for n,t in wf.items() if n not in ('release-run.yml','pub.yml'))
+        and re.findall(r'(?m)^ +run: (bb publish \w+)',wf['pub.yml'])==['bb publish pub'])
+    # D1486: pub.yml, emon's: a tag ref only, the verified-status guard before the publish, OIDC and no stored secret
+    pub=wf['pub.yml']
+    law('pub.yml runs only on a tag and is never cancelled',"if: ${{ github.event.deleted != true && github.ref_type == 'tag' }}" in pub and 'cancel-in-progress: false' in pub and "tags:\n      - 'v*'" in pub)
+    law('pub.yml guards (verified status, the Dart asset) before it publishes',0<pub.index('run: bb release-ops pub-guard')<pub.index('run: bb publish pub') and 'id-token: write' in pub and 'secrets.' not in pub)
+    law('the release grants the pub dispatch actions: write and makes the Dart tree',"actions: write" in wf['release.yml'] and 'bb release-ops dart --dir' in run_wf)
+    law('the release path pins every action by commit',all(re.search(r'@[0-9a-f]{40}',u) for n in ['release.yml','release-run.yml','pub.yml','native.yml','packs.yml','verify.yml']
+        for u in re.findall(r'(?m)^ +(?:- )?uses: ([^\s]+)',wf[n]) if not u.startswith('./') and not u.startswith('dtolnay/')))
+    law('verify posts its verdict through release-ops verdict, even after a failed plan',"bb release-ops verdict" in wf['verify.yml'] and "if: always() && needs.plan.outputs.on_main == 'true'" in wf['verify.yml'])
+    law('a failed verification is never described as verified',ops.verdict_decision('failure','success','true','a')[1].startswith('NOT verified')
+        and ops.verdict_decision('success','success','true','a')==('success','verified: full gate map') and ops.verdict_decision('skipped','success','false','abcdef123')[0]=='success'
+        and ops.verdict_decision('plan-failed','skipped','true','none')[0]=='failure')
+    law('pub-guard: only a version tag naming version.edn',ops.tag_problems('v0.1.0','0.1.0')==[] and ops.tag_problems('main','0.1.0') and ops.tag_problems('v0.2.0','0.1.0') and ops.tag_problems('v0.1.0-rc.1','0.1.0-rc.1')==[])
     law('NuGet login only on a real release',"if: ${{ !inputs.dry_run }}\n        uses: NuGet/login" in run_wf)
     law('the release verifies in full first','uses: ./.github/workflows/verify.yml\n    with:\n      sha: ${{ inputs.sha }}\n      mode: full' in run_wf)
     law('emon secret names',all(k in run_wf for k in ['secrets.CARGO_REGISTRY_TOKEN','secrets.MAVEN_CENTRAL_USERNAME','secrets.MAVEN_CENTRAL_PASSWORD','secrets.MAVEN_GPG_PRIVATE_KEY','secrets.MAVEN_GPG_PASSPHRASE','vars.NUGET_USER']) and 'NPM_TOKEN' not in run_wf)
@@ -68,12 +83,22 @@ def main():
     law('remote-gates still pushes ci-tmp branches to gates.yml','- "ci-tmp/**"' in wf['gates.yml'] and '.ci-gates' in wf['gates.yml'])
     law('no workflow but gates.yml runs on a ci-tmp push',all('ci-tmp' not in t for n,t in wf.items() if n!='gates.yml'))
     v='0.1.0'
-    law('release assets: fifteen native archives and every resource pack',len(ops.native_assets(v))==15 and len(ops.pack_assets(v))==len(json.loads((ROOT/'release/packs.json').read_text())['packs']) and len(ops.expected_assets(v))==len(set(ops.expected_assets(v))))
+    law('release assets: fifteen native archives, every resource pack and the Dart tree',len(ops.native_assets(v))==15 and len(ops.pack_assets(v))==len(json.loads((ROOT/'release/packs.json').read_text())['packs'])
+        and len(ops.expected_assets(v))==len(set(ops.expected_assets(v)))==len(ops.expected_assets(v,dart=False))+1 and 'nome-dart-0.1.0.tar.gz' in ops.expected_assets(v))
+    law('the C bundle is a .tar.gz on every target (the Dart hook reads only that)',all(a.endswith('.tar.gz') for a in ops.native_assets(v) if a.startswith('nome-c-')) and any(a.endswith('.zip') for a in ops.native_assets(v)))
+    law('every C bundle must hold both libraries',all({'libnome.a','nome.h'}<=set(ops.bundle_entries(t)) and ('nome.dll' if 'windows' in t else 'libnome.dylib' if 'apple' in t else 'libnome.so') in ops.bundle_entries(t) for t in ops.TARGETS))
+    # D1486 (emon D886): version.edn is the one source; every packaged template is stamped, and the inventory and the stamping agree
+    inventory=set(subprocess.check_output(['bb','version','--paths'],cwd=ROOT,text=True).split())-{'version.edn','kin/scripts/unit','host/dart/nome/pubspec.yaml','host/dart/nome/lib/src/native_assets.g.dart'}
+    law('package.py stamps exactly the inventory\'s packaged templates',inventory==pkg.TEMPLATES)
+    law('a stamped copy carries version.edn, the tracked file the placeholder',all(pkg.PLACEHOLDER in (ROOT/f).read_text() for f in pkg.TEMPLATES) and pkg.stamp('v=0.0.0-dev')=='v='+pkg.version())
+    subprocess.run(['bb','version','--check',pkg.version(),'--source-only'],cwd=ROOT,check=True)
+    subprocess.run(['python3','tools/dart.py','--self-test'],cwd=ROOT,check=True)
     d=ops.prepare_decision
     law('prepare: a fresh version runs',d('0.1.0','','','push',None,'a')=={'run':True,'version':'0.1.0','sha':'a','retry':False})
     law('prepare: a push whose tag exists at the same commit plans nothing',d('0.1.0','','','push','a','a')['run'] is False)
     law('prepare: the input version must equal version.edn','error' in d('0.1.0','0.2.0','','workflow_dispatch',None,'a'))
-    law('prepare: unknown registries and whitespace are refused','error' in d('0.1.0','','npm,pub','workflow_dispatch',None,'a') and 'error' in d('0.1.0','','npm, go','workflow_dispatch',None,'a'))
+    law('prepare: pub is a registry',d('0.1.0','','pub','workflow_dispatch',None,'a')['run'] is True)
+    law('prepare: unknown registries and whitespace are refused','error' in d('0.1.0','','npm,docker','workflow_dispatch',None,'a') and 'error' in d('0.1.0','','npm, go','workflow_dispatch',None,'a'))
     law('prepare: a tag elsewhere is never retargeted','error' in d('0.1.0','','','workflow_dispatch','b','a'))
     law('prepare: a registry-only dispatch retries the tagged commit',d('0.1.0','','npm,nuget','workflow_dispatch','b','a')=={'run':True,'version':'0.1.0','sha':'b','retry':True})
     r=ops.release_decision

@@ -1,0 +1,87 @@
+# Dart quickstart
+
+Dart 3.10 or newer (build hooks). Desktop targets: Linux x86_64 and arm64, macOS
+arm64 and x86_64, Windows x86_64.
+
+
+Packages are **not published yet**. The instructions here consume local `bb package`
+artifacts at the version `version.edn` names (`<version>` below); no registry install is implied.
+See [the install table](../../README.md#install) for planned registry coordinates.
+Package assembly requires the corresponding toolchain; [releasing](../releasing.md)
+lists the complete maintainer setup.
+
+The package `nome` ([host/dart/nome](../../host/dart/nome/README.md), D1486) is a
+small Dart API over [nome's C library](c.md), called through `dart:ffi`. Its build
+hook bundles the shared library of the C archive (`libnome.so`, `libnome.dylib` or
+`nome.dll`) as a code asset, the way emon's Dart packages bundle emon's: a published
+version downloads `nome-c-<version>-<triple>.tar.gz` from the GitHub release and
+checks it against a SHA-256 table written into the package at release time; a
+checkout names a local directory instead.
+
+Run `bb package --host c` (it writes `dist/c/nome-c-<version>-<triple>.tar.gz`). In
+your application's `pubspec.yaml`, depend on the package by path and point its hook
+at that directory:
+
+```yaml unverified: an application's own pubspec; paths are the reader's checkout
+dependencies:
+  nome:
+    path: /path/to/nome/host/dart/nome
+
+hooks:
+  user_defines:
+    nome:
+      native_dir: /path/to/nome/dist/c
+```
+
+(`NOME_NATIVE_DIR` works too when the user-define is absent.) Copy
+[the invoice HTML](../../examples/invoice/index.html) into your working directory as
+`invoice.html`, save the program below as `bin/main.dart` and run `dart run`. It
+writes `out.pdf`, byte for byte the PDF every other binding writes for this input
+(`bb dart` checks that against `examples/invoice/output.pdf`).
+
+```dart unverified: the same calls bb dart's tests make (host/dart/nome/test/nome_test.dart)
+import 'dart:io';
+
+import 'package:nome/nome.dart';
+
+void main() {
+  final html = File('invoice.html').readAsStringSync();
+  try {
+    final pdf = renderPdf(html, config: const NomeConfig(settings: {'pdf-ua': 'yes'}));
+    File('out.pdf').writeAsBytesSync(pdf);
+  } on NomeException catch (e) {
+    stderr.writeln(e.message);
+    exitCode = 1;
+  }
+}
+```
+
+## The API
+
+- `renderPdf(html, {config, medium})` renders with a fresh engine.
+  `Nome(config)` is an engine for many documents: `render(html, {medium})`, then
+  `close()` (a finalizer frees an engine that is dropped without it).
+- `NomeConfig`: `settings` and `limits` by name (the [settings](../settings.md) and
+  [limits](../limits.md) of every binding), extra `stylesheets`
+  (`Stylesheet(css, origin: SheetOrigin.user)`), `baseUrl`, the viewport, `fileRoot`
+  (the stock file resolver, below that directory only, with optional
+  `fileExtensions`) and resource `packs` (the bytes of `nome-pack-NAME-V.nomepack`).
+- `Medium`: the fallback page geometry in LayoutUnits (1/64 CSS pixel).
+  `Medium.a4` is 794×1123 CSS pixels, what every quickstart uses;
+  `Medium.css(width, height)` takes CSS pixels. Author `@page` rules can replace it.
+- **Errors are exceptions.** An unknown setting, a refused value, a breached limit or
+  a refused document throws `NomeException`, whose `message` is nome's own sentence
+  (`the nodes limit is 1 and this document reached 2. ...`).
+- `Nome.version` is the loaded library's version.
+
+Rendering is synchronous and holds the calling isolate; run it with `Isolate.run`
+to keep a Flutter UI responsive. The package covers the C API's basics; expanders,
+custom resolvers, the pack hook and DOM input are the C API's
+([C](c.md)) and not yet bound.
+
+## Distribution
+
+The release (docs/releasing.md, "Dart: pub.dev") builds the C archive on every
+target, adds `nome-dart-<version>.tar.gz` (the package stamped with the version and
+the archives' SHA-256 table) to the GitHub release, and `pub.yml` publishes it to
+pub.dev. The first publish is the owner's, by hand.

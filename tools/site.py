@@ -89,6 +89,8 @@ def build(out):
     for rel in md:
         text = (ROOT / rel).read_text()
         if rel == 'LICENSE': text = '# Licence\n\n```text\n' + text + '```\n'
+        # D1486 (emon): tracked docs keep the stable placeholder `<version>`; the site shows version.edn's version
+        text = text.replace('<version>', re.fullmatch(r'\{:version "([^"]+)"\}\s*', (ROOT / 'version.edn').read_text())[1])
         body = rewrite(rel, text, on_site, problems)
         dst = out / site_path(rel)
         dst.parent.mkdir(parents=True, exist_ok=True)

@@ -32,9 +32,20 @@ def run(*args, cwd=ROOT, env=None, capture=False):
     return r.stdout.decode() if capture else ''
 
 def version(): return re.fullmatch(r'\{:version "([^"\n]+)"\}\s*', (ROOT/'version.edn').read_text())[1]
+# D1486 (emon D886): tracked release fields hold this placeholder; every staged copy of a template
+# carries version.edn's version instead (tools/version.clj's inventory, `bb version --check`).
+PLACEHOLDER='0.0.0-dev'
+TEMPLATES={'sdk/js/package.json','sdk/fonts/package.json','sdk/hyphenation/package.json','release/pkg/rust/Cargo.toml',
+           'host/cli/Cargo.toml','host/cli/src/main.rs','host/c/src/lib.rs','host/pod/src/main.rs',
+           'release/pkg/java/pom.xml','release/pkg/csharp/Nome.csproj'}
+def stamp(s): return s.replace(PLACEHOLDER, version())
+def template(src):
+    try: return Path(src).resolve().relative_to(ROOT).as_posix() in TEMPLATES
+    except ValueError: return False
 def put(src, dst):
     dst.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(src, dst)
+    if template(src): dst.write_text(stamp(Path(src).read_text()))
+    else: shutil.copyfile(src, dst)
 def text(dst, value):
     dst.parent.mkdir(parents=True, exist_ok=True); dst.write_text(value)
 def source(p): return not re.search(r'(test|probe)$', p.stem, re.I)
@@ -74,7 +85,7 @@ def rust_tree(stage, facade=None, wasm=False):
     declarations='#![allow(dead_code, unused_mut, unused_variables, unused_parens)]\npub mod port;\npub mod resources;\npub mod nome_api;\npub mod nome {\n'
     # The `slim` feature leaves the bundled dictionaries out (B15).
     declarations+=''.join(('#[cfg(not(feature = "slim"))] ' if p.stem=='hyphdefaults' else '')+'pub mod '+p.stem+';\n' for p in mods)+'}\n'
-    if facade: declarations+=(ROOT/facade).read_text()
+    if facade: declarations+=stamp((ROOT/facade).read_text())
     else: declarations+='pub use nome_api::*;\n'
     text(src/('main.rs' if facade and 'pod' in facade else 'lib.rs'),declarations)
 
@@ -247,13 +258,25 @@ def build(host, dist, target=None):
     else:
         rust_tree(stage, 'host/c/src/lib.rs' if host=='c' else 'host/pod/src/main.rs')
         payload=stage/'archive';payload.mkdir();common(payload)
+        linker=['-C','linker='+os.environ['NOME_LINKER']] if os.environ.get('NOME_LINKER') else []
         if host=='c':
-            flags=['--crate-type','staticlib'];output=payload/('nome.lib' if 'msvc' in target else 'libnome.a')
+            # D1486: the C archive carries the static library AND the shared
+            # one (libnome.so, libnome.dylib, nome.dll), which the Dart
+            # package's build hook bundles as a code asset (emon's C bundle).
+            # One rustc invocation, so both are the same compilation.
             put(ROOT/'host/c/nome.h',payload/'nome.h');put(ROOT/'sdk/cpp/nome.hpp',payload/'nome.hpp')
-        else:flags=[];output=payload/('nome-pod.exe' if 'windows' in target else 'nome-pod')
-        run('rustc','--target',target,'--edition','2021','-O','-A','warnings',*flags,*(['-C','linker='+os.environ['NOME_LINKER']] if os.environ.get('NOME_LINKER') else []),'-o',output,stage/('src/lib.rs' if host=='c' else 'src/main.rs'))
-        if host=='pod':output.chmod(0o755)
-    return archive(payload,out,f'nome-{host}-{v}-{target}',target)
+            built=stage/'cbuild';built.mkdir()
+            mac=['-C','link-arg=-Wl,-install_name,@rpath/libnome.dylib'] if 'apple' in target else []
+            run('rustc','--target',target,'--edition','2021','-O','-A','warnings','--crate-name','nome','--crate-type','staticlib','--crate-type','cdylib',*linker,*mac,'--out-dir',built,stage/'src/lib.rs')
+            static='nome.lib' if 'msvc' in target else 'libnome.a'
+            shared='nome.dll' if 'windows' in target else ('libnome.dylib' if 'apple' in target else 'libnome.so')
+            for name in [static,shared]: put(built/name,payload/name)
+        else:
+            output=payload/('nome-pod.exe' if 'windows' in target else 'nome-pod')
+            run('rustc','--target',target,'--edition','2021','-O','-A','warnings',*linker,'-o',output,stage/'src/main.rs')
+            output.chmod(0o755)
+    # D1486 (emon): the C bundle is a .tar.gz on every OS, the one format the Dart build hook reads.
+    return archive(payload,out,f'nome-{host}-{v}-{target}','' if host=='c' else target)
 
 def npm_pack(stage,out):
     result=run('npm','pack','--ignore-scripts','--json','--pack-destination',out,cwd=stage,capture=True)

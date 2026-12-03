@@ -10,12 +10,53 @@ ROOT=Path(__file__).resolve().parents[1]
 SNAP=ROOT/'api/surface.json'
 PATTERNS=['host/rust/src/*.rs','host/go/*/*.go','host/java/nome/*.java','host/csharp/Nome/*.cs',
           'host/c/nome.h','sdk/cpp/nome.hpp','sdk/js/nome.d.ts','host/api-differences.txt',
-          'host/pod/src/main.rs','host/cli/src/main.rs','sdk/js/package.json','sdk/fonts/package.json','kin/limits.kin','kin/settings.kin']
+          'host/pod/src/main.rs','host/cli/src/main.rs','sdk/js/package.json','sdk/fonts/package.json','kin/limits.kin','kin/settings.kin',
+          'host/dart/nome/lib/*.dart','host/dart/nome/lib/src/api.dart']
 def git(*args):return subprocess.check_output(['git',*args],cwd=ROOT).decode()
 def clean(s):
     # Preserve string contents, particularly URLs and declaration defaults.
     return re.sub(r'"(?:\\.|[^"\\])*"|/\*.*?\*/|//[^\n]*',lambda m: m[0] if m[0].startswith('"') else ' ',s,flags=re.S)
+def dart_surface(s):
+    """D1486: the public declarations of a Dart library: top-level and class-member headers (brace depth 0 and 1), bodies
+    dropped, `_`-private names left out. String literals are blanked first so an interpolation's braces cannot unbalance it."""
+    s=re.sub(r'/\*.*?\*/|//[^\n]*','',s,flags=re.S)
+    s=re.sub(r"'(?:\\.|[^'\\\n])*'|\"(?:\\.|[^\"\\\n])*\"","''",s)
+    out=[];depth=0;acc=''
+    def record(text):
+        head=re.sub(r'\s+',' ',text).strip().split('=>')[0].strip()
+        if not head or head.startswith(('import ','library','part ')):return
+        if re.search(r'\b(?:class|enum|mixin|extension|typedef)\s+_',head):return
+        # the declared name: before the first top-level `(` (a function or constructor; a leading record type is skipped)
+        # or the last identifier before a top-level `=` (a field)
+        level=0;cut=None;kind=None
+        for i,c in enumerate(head):
+            if c in '([{<':
+                if c=='(' and level==0 and re.search(r'[\w$.]\s*$',head[:i]):cut,kind=i,'fn';break
+                level+=1
+            elif c in ')]}>':level-=1
+            elif c=='=' and level==0:cut,kind=i,'field';break
+        names=re.findall(r'[A-Za-z_$][\w$.]*',head[:cut] if cut is not None else head)
+        if names and (names[-1].startswith('_') or '._' in names[-1] or names[-1].endswith('._')):return
+        out.append(head)
+    stack=[];parens=0  # stack: 'type' (a class/enum/mixin/extension body, whose members are API) or 'body'
+    for ch in s:
+        public=all(k=='type' for k in stack)
+        if ch in '([':parens+=1
+        elif ch in ')]':parens-=1
+        if parens>0 or ch in ')]':
+            if public:acc+=ch
+            continue
+        if ch=='{':
+            if public:record(acc)
+            stack.append('type' if public and re.search(r'\b(?:class|enum|mixin|extension)\b',acc) else 'body');acc=''
+        elif ch=='}':
+            if stack:stack.pop()
+            acc=''
+        elif ch==';' and public:record(acc);acc=''
+        elif public:acc+=ch
+    return sorted(set(out))
 def extract(path,s):
+    if path.endswith('.dart'):return dart_surface(s)
     if path.endswith('package.json'):
         package=json.loads(s);return [json.dumps({key:package.get(key) for key in ['name','type','exports']},sort_keys=True)]
     s=clean(s);norm=lambda x:re.sub(r'\s+',' ',x).strip()

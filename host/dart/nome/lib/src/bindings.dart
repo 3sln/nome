@@ -1,0 +1,84 @@
+// The part of nome's C API (host/c/nome.h) the Dart package calls, as @Native declarations bound to the code asset the build hook
+// bundles (D1486). Written by hand: `bb dart --check` compares every declaration here with the header.
+// ignore_for_file: non_constant_identifier_names, camel_case_types
+@ffi.DefaultAsset('package:nome/src/bindings.dart')
+library;
+
+import 'dart:ffi' as ffi;
+
+final class nome_config extends ffi.Opaque {}
+
+final class nome_engine extends ffi.Opaque {}
+
+/// `nome_str`: owned by the caller, freed with [nome_str_free].
+final class nome_str extends ffi.Struct {
+  external ffi.Pointer<ffi.Uint8> ptr;
+
+  @ffi.Int32()
+  external int len;
+}
+
+/// `nome_medium`: sizes in LayoutUnits (1/64 CSS pixel).
+final class nome_medium extends ffi.Struct {
+  @ffi.Int32()
+  external int inline_size;
+  @ffi.Int32()
+  external int first_room;
+  @ffi.Int32()
+  external int next_room;
+  @ffi.Int32()
+  external int mode;
+  @ffi.Int32()
+  external int dir;
+}
+
+@ffi.Native<ffi.Pointer<ffi.Uint8> Function()>()
+external ffi.Pointer<ffi.Uint8> nome_version();
+
+@ffi.Native<nome_str Function()>()
+external nome_str nome_last_error();
+
+@ffi.Native<ffi.Void Function(nome_str)>()
+external void nome_str_free(nome_str s);
+
+@ffi.Native<ffi.Pointer<nome_config> Function()>()
+external ffi.Pointer<nome_config> nome_config_new();
+
+@ffi.Native<ffi.Void Function(ffi.Pointer<nome_config>)>()
+external void nome_config_free(ffi.Pointer<nome_config> cfg);
+
+@ffi.Native<ffi.Void Function(ffi.Pointer<nome_config>, ffi.Pointer<ffi.Uint8>, ffi.Int32, ffi.Int32)>()
+external void nome_config_sheet(ffi.Pointer<nome_config> cfg, ffi.Pointer<ffi.Uint8> css, int len, int origin);
+
+@ffi.Native<ffi.Void Function(ffi.Pointer<nome_config>, ffi.Pointer<ffi.Uint8>, ffi.Int32)>()
+external void nome_config_base_url(ffi.Pointer<nome_config> cfg, ffi.Pointer<ffi.Uint8> url, int len);
+
+@ffi.Native<ffi.Void Function(ffi.Pointer<nome_config>, ffi.Int32, ffi.Int32)>()
+external void nome_config_viewport(ffi.Pointer<nome_config> cfg, int width, int height);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<nome_config>, ffi.Pointer<ffi.Uint8>, ffi.Int32, ffi.Pointer<ffi.Uint8>, ffi.Int32)>()
+external int nome_config_setting(ffi.Pointer<nome_config> cfg, ffi.Pointer<ffi.Uint8> name, int nameLen, ffi.Pointer<ffi.Uint8> value, int valueLen);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<nome_config>, ffi.Pointer<ffi.Uint8>, ffi.Int32, ffi.Int32)>()
+external int nome_config_limit(ffi.Pointer<nome_config> cfg, ffi.Pointer<ffi.Uint8> name, int nameLen, int value);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<nome_config>, ffi.Pointer<ffi.Uint8>, ffi.Int32, ffi.Pointer<ffi.Uint8>, ffi.Int32)>()
+external int nome_config_files(ffi.Pointer<nome_config> cfg, ffi.Pointer<ffi.Uint8> root, int rootLen, ffi.Pointer<ffi.Uint8> extensions, int extensionsLen);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<nome_config>, ffi.Pointer<ffi.Uint8>, ffi.Int32)>()
+external int nome_config_pack(ffi.Pointer<nome_config> cfg, ffi.Pointer<ffi.Uint8> data, int len);
+
+@ffi.Native<ffi.Pointer<nome_engine> Function(ffi.Pointer<nome_config>)>()
+external ffi.Pointer<nome_engine> nome_engine_new(ffi.Pointer<nome_config> cfg);
+
+@ffi.Native<ffi.Void Function(ffi.Pointer<nome_engine>)>()
+external void nome_engine_free(ffi.Pointer<nome_engine> eng);
+
+@ffi.Native<nome_medium Function(ffi.Int32, ffi.Int32, ffi.Int32, ffi.Int32, ffi.Int32)>()
+external nome_medium nome_medium_new(int inlineSize, int firstRoom, int nextRoom, int mode, int dir);
+
+@ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<nome_engine>, ffi.Pointer<ffi.Uint8>, ffi.Int32, nome_medium, ffi.Pointer<ffi.Int32>)>()
+external ffi.Pointer<ffi.Uint8> nome_render(ffi.Pointer<nome_engine> eng, ffi.Pointer<ffi.Uint8> source, int len, nome_medium medium, ffi.Pointer<ffi.Int32> outLen);
+
+@ffi.Native<ffi.Void Function(ffi.Pointer<ffi.Uint8>, ffi.Int32)>()
+external void nome_bytes_free(ffi.Pointer<ffi.Uint8> p, int len);
