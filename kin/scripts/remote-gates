@@ -4,6 +4,28 @@
 #
 #     kin/scripts/remote-gates engine unit identity limits
 #     kin/scripts/remote-gates wpt reftest --keep
+#     kin/scripts/remote-gates --inventory --base main [--expect-identical]
+#     kin/scripts/remote-gates --inventory --base 7b6f3807 --after 0bd21def
+#
+# THE INVENTORY (D1453). `--inventory --base <ref>` runs the four-host
+# byte-identity inventory (kin/scripts/overflow-inventory: every tracked
+# test/ HTML, 200 small documents, books 3-192, 100 SVG invoices, about
+# 14,000 renders) on GitHub instead of here: drivers for <ref> against
+# drivers for the snapshot (or `--after <ref>`: a committed tree instead of
+# this working tree), rendered in `--jobs N` (default 8) runners x 4 shards
+# and merged by kin/scripts/inventory-summary into the same summary JSON
+# and verdict a local run gives. `--expect-identical` is the local
+# `--expect-after-identical`. It prints the verdict, leaves the summary and
+# shard files in `.cache/remote-gates/<run-id>/inventory-summary/` and, with
+# `--pdfs`, the changed inputs' before/after PDFs beside them. Gates may be
+# named in the same call; they run alongside the inventory.
+#
+# HOW THE BASE GETS THERE. Local main is not pushed, so the base (and an
+# `--after` commit) may exist only here. Each one that is not already an
+# ancestor of HEAD becomes an extra PARENT of the snapshot commit, so the
+# one push of the transient branch carries its objects; the runner then
+# fetches it by sha (GitHub serves any sha reachable from a ref). Nothing
+# else is pushed, and deleting the branch drops them again.
 #
 # WHAT THIS PUSHES. `.github/workflows/gates.yml` already runs each gate as
 # its own matrix job on `workflow_dispatch` -- but a dispatch takes nome's
@@ -39,18 +61,43 @@ cd "$(dirname "$0")/../.."
 repo=$(pwd)
 kin_dir="$HOME/Projects/@3sln/kin"
 
+usage() {
+  echo "usage: kin/scripts/remote-gates [gate...] [--inventory --base <ref> [--after <ref>] [--expect-identical] [--jobs N] [--pdfs]] [--keep]" >&2
+  exit 2
+}
 keep=0
 gates=""
-for arg in "$@"; do
-  case "$arg" in
+inventory=0
+inv_base=""
+inv_after=""
+inv_expect=0
+inv_jobs=8
+inv_pdfs=0
+while [ $# -gt 0 ]; do
+  case "$1" in
     --keep) keep=1 ;;
-    -*) echo "usage: kin/scripts/remote-gates gate... [--keep]" >&2; exit 2 ;;
-    *) gates="${gates:+$gates }$arg" ;;
+    --inventory) inventory=1 ;;
+    --base) [ $# -ge 2 ] || usage; inv_base=$2; shift ;;
+    --after) [ $# -ge 2 ] || usage; inv_after=$2; shift ;;
+    --expect-identical|--expect-after-identical) inv_expect=1 ;;
+    --jobs) [ $# -ge 2 ] || usage; inv_jobs=$2; shift ;;
+    --pdfs) inv_pdfs=1 ;;
+    -*) usage ;;
+    *) gates="${gates:+$gates }$1" ;;
   esac
+  shift
 done
-if [ -z "$gates" ]; then
-  echo "usage: kin/scripts/remote-gates gate... [--keep]" >&2
+if [ "$inventory" = 1 ] && [ -z "$inv_base" ]; then
+  echo "FAIL --inventory needs --base <ref> (a commit to compare this tree against)" >&2
   exit 2
+fi
+if [ "$inventory" = 0 ] && { [ -n "$inv_base" ] || [ -n "$inv_after" ] || [ "$inv_expect" = 1 ]; }; then
+  echo "FAIL --base/--after/--expect-identical only mean something with --inventory" >&2
+  exit 2
+fi
+case "$inv_jobs" in ''|*[!0-9]*|0) echo "FAIL --jobs takes a positive integer" >&2; exit 2 ;; esac
+if [ -z "$gates" ] && [ "$inventory" = 0 ]; then
+  usage
 fi
 
 # --- kin's HEAD must already be reachable from kin's origin -------------
@@ -72,6 +119,19 @@ fi
 
 # --- snapshot the working tree into a throwaway index --------------------
 head_sha=$(git rev-parse HEAD)
+parents="-p $head_sha"
+if [ "$inventory" = 1 ]; then
+  inv_base=$(git rev-parse --verify --quiet "$inv_base^{commit}") ||
+    { echo "FAIL --base is not a commit here" >&2; exit 2; }
+  git merge-base --is-ancestor "$inv_base" "$head_sha" || parents="$parents -p $inv_base"
+  if [ -n "$inv_after" ]; then
+    inv_after=$(git rev-parse --verify --quiet "$inv_after^{commit}") ||
+      { echo "FAIL --after is not a commit here" >&2; exit 2; }
+    if ! git merge-base --is-ancestor "$inv_after" "$head_sha" && [ "$inv_after" != "$inv_base" ]; then
+      parents="$parents -p $inv_after"
+    fi
+  fi
+fi
 tmp_index=$(mktemp "${TMPDIR:-/tmp}/nome-remote-gates-index.XXXXXX")
 rm -f "$tmp_index" # git wants the path free, not a real empty file
 export GIT_INDEX_FILE="$tmp_index"
@@ -83,11 +143,22 @@ git add -A
 ci_gates_content="gates: $gates
 kin: $kin_sha
 "
+if [ "$inventory" = 1 ]; then
+  ci_gates_content="${ci_gates_content}inventory-base: $inv_base
+inventory-jobs: $inv_jobs
+inventory-expect-identical: $inv_expect
+"
+  [ -n "$inv_after" ] && ci_gates_content="${ci_gates_content}inventory-after: $inv_after
+"
+fi
 ci_gates_blob=$(printf '%s' "$ci_gates_content" | git hash-object -w --stdin)
 git update-index --add --cacheinfo 100644,"$ci_gates_blob",.ci-gates
 
 tree=$(git write-tree)
-snapshot=$(git commit-tree "$tree" -p "$head_sha" -m "ci-tmp snapshot: $gates")
+what="$gates"
+[ "$inventory" = 1 ] && what="${what:+$what + }inventory vs $inv_base"
+# shellcheck disable=SC2086 # $parents is a list of `-p <sha>` pairs
+snapshot=$(git commit-tree "$tree" $parents -m "ci-tmp snapshot: $what")
 cleanup_index
 unset GIT_INDEX_FILE
 
@@ -139,28 +210,49 @@ trap cleanup EXIT INT TERM
 
 git push -q origin "$snapshot:refs/heads/$branch"
 branch_pushed=1
-echo "  pushed $branch ($snapshot) -- gates: $gates; kin $kin_sha"
+pushed_at=$(date +%s)
+echo "  pushed $branch ($snapshot) -- $what; kin $kin_sha"
+[ "$inventory" = 1 ] && echo "  inventory: base $inv_base, after ${inv_after:-the snapshot}, $inv_jobs jobs x 4 shards$([ "$inv_expect" = 1 ] && echo ', expect identical')"
 
 # --- find the run this push triggered -------------------------------------
+# SPARSE POLLING (D1453). The GitHub API rate limit is shared by every agent
+# on this account, and D1442/D1449 saw both "no run appeared after 120s" (a
+# busy Actions queue registers a push run late) and rate-limit refusals.
+# So: a first look after 20s, then one every 45s for up to 20 minutes, and
+# a failed call is just a miss, not an error.
 run_id=""
-tries=0
-while [ "$tries" -lt 60 ]; do
+waited=0
+sleep 20
+while :; do
   run_id=$(gh run list --repo 3sln/nome --workflow gates.yml --branch "$branch" \
              --event push --json databaseId --jq '.[0].databaseId' 2>/dev/null || true)
   [ -n "$run_id" ] && [ "$run_id" != "null" ] && break
-  tries=$((tries + 1))
-  sleep 2
+  waited=$((waited + 45))
+  if [ "$waited" -gt 1200 ]; then
+    echo "FAIL no gates.yml push run appeared for $branch after 20 minutes" >&2
+    exit 1
+  fi
+  sleep 45
 done
-if [ -z "$run_id" ] || [ "$run_id" = "null" ]; then
-  echo "FAIL no gates.yml push run appeared for $branch after 120s" >&2
-  exit 1
-fi
 echo "  run https://github.com/3sln/nome/actions/runs/$run_id"
 
-# --- wait for it; a per-gate failure is not a script failure here, the ----
-# summary below decides that from the gates actually requested
-watch_rc=0
-gh run watch "$run_id" --repo 3sln/nome --exit-status || watch_rc=$?
+# --- wait for it, one status call a minute (`gh run watch` polls every 3s,
+# which is what burned the shared rate limit); a per-gate failure is not a
+# script failure here, the summary below decides that from what was asked.
+# Failed status calls (rate limit, blips) are tolerated; four hours is the
+# ceiling, above every job's own timeout.
+polls=0
+while :; do
+  status=$(gh run view "$run_id" --repo 3sln/nome --json status --jq .status 2>/dev/null || true)
+  [ "$status" = completed ] && break
+  polls=$((polls + 1))
+  if [ "$polls" -gt 240 ]; then
+    echo "FAIL run $run_id still ${status:-unknown} after 4 hours" >&2
+    exit 1
+  fi
+  sleep 60
+done
+echo "  run completed $(( $(date +%s) - pushed_at ))s after the push"
 
 # --- download artifacts and apply the same green rule as guarded.sh ------
 # (exit 0 AND no `FAIL` line) to what actually came back, rather than
@@ -168,7 +260,17 @@ gh run watch "$run_id" --repo 3sln/nome --exit-status || watch_rc=$?
 # artifact (cancelled, runner lost) is not a pass either way.
 out_dir="$repo/.cache/remote-gates/$run_id"
 mkdir -p "$out_dir"
-gh_retry gh run download "$run_id" --repo 3sln/nome --dir "$out_dir" >/dev/null 2>&1 || true
+if [ -n "$gates" ]; then
+  gh_retry gh run download "$run_id" --repo 3sln/nome --dir "$out_dir" -p 'gate-*' >/dev/null 2>&1 || true
+fi
+if [ "$inventory" = 1 ]; then
+  gh_retry gh run download "$run_id" --repo 3sln/nome -n inventory-summary \
+    --dir "$out_dir/inventory-summary" >/dev/null 2>&1 || true
+  if [ "$inv_pdfs" = 1 ]; then
+    gh_retry gh run download "$run_id" --repo 3sln/nome -n inventory-pdfs \
+      --dir "$out_dir/inventory-pdfs" >/dev/null 2>&1 || true
+  fi
+fi
 
 jobs_json=""
 jt=0
@@ -181,9 +283,9 @@ if [ -z "$jobs_json" ]; then
   exit 1
 fi
 
-echo ""
-echo "  gate            result   duration"
 overall=0
+echo ""
+[ -n "$gates" ] && echo "  gate            result   duration"
 for gate in $gates; do
   job=$(printf '%s' "$jobs_json" | jq -c --arg n "gate ($gate)" '.jobs[] | select(.name == $n)')
   conclusion=$(printf '%s' "$job" | jq -r '.conclusion // "missing"')
@@ -216,6 +318,32 @@ print(int((b-a).total_seconds()))
   [ "$result" = "FAIL" ] && overall=1
   printf '  %-15s %-8s %-8s %s\n' "$gate" "$result" "$dur" "$note"
 done
+
+# --- the inventory's verdict: inventory-summary's own (PASS needs every
+# shard complete, the hosts agreeing, and no change under --expect-identical)
+if [ "$inventory" = 1 ]; then
+  job_dur() { # job_dur <name>: seconds from start to end, or ?
+    printf '%s' "$jobs_json" | jq -r --arg n "$1" '
+      [.jobs[] | select(.name | startswith($n)) | select(.startedAt != null and .completedAt != null)]
+      | if length == 0 then "?" else
+        ((map(.completedAt | fromdate) | max) - (map(.startedAt | fromdate) | min) | tostring) + "s" end'
+  }
+  verdict_file="$out_dir/inventory-summary/verdict.txt"
+  echo ""
+  echo "  inventory: build $(job_dur inventory-build), render $(job_dur inventory-render), merge $(job_dur inventory-merge)"
+  if [ -f "$verdict_file" ] && [ -f "$out_dir/inventory-summary/inventory-summary.json" ]; then
+    sed 's/^/  /' "$verdict_file"
+    verdict=$(jq -r .verdict "$out_dir/inventory-summary/inventory-summary.json")
+    [ "$verdict" = PASS ] || overall=1
+    nchanged=$(jq '.changed | length' "$out_dir/inventory-summary/inventory-summary.json")
+    if [ "$nchanged" != 0 ] && [ "$inv_pdfs" = 0 ]; then
+      echo "  changed PDFs (before/after): gh run download $run_id --repo 3sln/nome -n inventory-pdfs --dir $out_dir/inventory-pdfs"
+    fi
+  else
+    echo "  FAIL inventory: no summary downloaded (inventory-merge did not run or upload; see the run page)"
+    overall=1
+  fi
+fi
 echo ""
 echo "  artifacts: $out_dir"
 

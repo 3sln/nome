@@ -1,0 +1,9 @@
+  pushed ci-tmp/cfd8550a-f44d143d (cfd8550ab07d03d8200ecff6647425f567893fc2) -- inventory vs 0bd21def2ce491944d7f7914b42233814353c0ea; kin 312beab8b6a4234ef5f7cb1dd00b5c9ff5b3a815
+  inventory: base 0bd21def2ce491944d7f7914b42233814353c0ea, after the snapshot, 8 jobs x 4 shards, expect identical
+  run https://github.com/3sln/nome/actions/runs/47010604072
+  run completed 882s after the push
+
+
+  inventory: build 349s, render 444s, merge 15s
+  inventory 1792 inputs in 32 shards; 1792 byte-identical; the four hosts agree on every PDF ; changes: []
+  VERDICT PASS 1792 inputs, 0 changed (expect identical)

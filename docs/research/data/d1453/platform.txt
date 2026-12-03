@@ -1,0 +1,18 @@
+D1453 platform check: proof 2's remote (GitHub ubuntu-24.04) shard files, run 47007041313,
+against D1446's local (macOS) inventory, docs/research/data/d1446/inventory-[0-3].json.
+7b6f3807 (proof 2's before) and 587fd9cc (D1446's before) have the same gen/, host/ and driver
+sources; 0bd21def (proof 2's after) differs from 92f4d5b0 (D1446's after) by D1449 alone.
+Inputs matched by name, source_sha256 and resolver_root; Go hash compared (each side asserts
+the four hosts agree).
+xplat.py remote before vs local before:
+remote 1792 local 1792 common 1792 same source 1792 platform-different 0
+xplat.py remote after vs local after:
+remote 1792 local 1792 common 1792 same source 1792 platform-different 1
+  DIFF test/driver/render/doc.html eb4931d18dff d4c503488917   (D1449's own change, not the platform:
+       eb4931d1 is the hash D1449's local macOS inventory recorded for its tree, data/d1449)
+
+Local subset of the same pair (macOS, this machine at load ~31): drivers built from 7b6f3807
+(708 s) and 0bd21def (497 s), overflow-inventory --shards 32 --shard 31 --baseline 7b6f3807
+(56 inputs, 448 renders, 148 s, one process): 55 byte-identical, changed test/driver/render/doc.html,
+hosts agree. All 56 rows equal the remote shard 31 row for row (source, before and after hashes
+of all four hosts): 56 of 56.

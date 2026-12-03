@@ -1,19 +1,37 @@
 #!/usr/bin/env python3
-"""D1172: all prior HTML, small documents and books, byte-checked in four hosts."""
+"""D1172: all prior HTML, small documents and books, byte-checked in four hosts.
+
+D1453 added, for the remote run (.github/workflows/gates.yml's inventory jobs,
+started by `kin/scripts/remote-gates --inventory`): `--shards N --shard K`
+(`--cohort K` is `--shards 4 --shard K`), `--inputs-root` (the tree whose
+test/ files and generators are rendered and whose git answers the listing;
+default this checkout), `--keep-going` (a host disagreement is recorded as
+`hosts_agree: false` and the run goes on, exit 1 at the end, instead of an
+assertion on the first one) and `--save-changed DIR` (the PDFs of every
+changed or disagreeing input, DIR/before/<name>.pdf and DIR/after/<name>.pdf,
+one file per host under DIR/<arm>-<host>/ when the hosts disagree).
+`kin/scripts/inventory-summary` merges the per-shard files into one summary
+and verdict, locally or remotely."""
 from pathlib import Path
-import argparse,subprocess,hashlib,json,tempfile,shutil
+import argparse,subprocess,hashlib,json,tempfile,shutil,sys
 repo=Path(__file__).resolve().parents[2]
-p=argparse.ArgumentParser(description=__doc__);p.add_argument('--before',type=Path,required=True);p.add_argument('--after',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--baseline',default='HEAD');p.add_argument('--cohort',type=int,choices=range(4));p.add_argument('--reuse-from',type=Path);p.add_argument('--reuse-arm',choices=['before','after'],default='after');p.add_argument('--expect-after-identical',action='store_true');p.add_argument('--render-timeout',type=int,default=180,help='seconds per render; D1214 raised it for the 1536-page book under load');p.add_argument('--listing',help='commit whose test/ tree lists the inputs (default: --baseline); it must list every baseline input (D1297), so it can only add inputs the baseline removed');a=p.parse_args()
-def run(args):return subprocess.run([str(x) for x in args],check=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=a.render_timeout).stdout
-def disk():assert shutil.disk_usage(repo).free>=10*1024**3,'STOP disk floor'
-baseline=run(['git','rev-parse',a.baseline]).decode().strip()
+p=argparse.ArgumentParser(description=__doc__,formatter_class=argparse.RawDescriptionHelpFormatter);p.add_argument('--before',type=Path,required=True);p.add_argument('--after',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--baseline',default='HEAD');p.add_argument('--cohort',type=int,choices=range(4));p.add_argument('--shards',type=int);p.add_argument('--shard',type=int);p.add_argument('--inputs-root',type=Path,default=repo);p.add_argument('--keep-going',action='store_true');p.add_argument('--save-changed',type=Path);p.add_argument('--reuse-from',type=Path);p.add_argument('--reuse-arm',choices=['before','after'],default='after');p.add_argument('--expect-after-identical',action='store_true');p.add_argument('--render-timeout',type=int,default=180,help='seconds per render; D1214 raised it for the 1536-page book under load');p.add_argument('--listing',help='commit whose test/ tree lists the inputs (default: --baseline); it must list every baseline input (D1297), so it can only add inputs the baseline removed');a=p.parse_args()
+if a.cohort is not None:
+ assert a.shards is None and a.shard is None,'--cohort is --shards 4 --shard K; give one or the other';a.shards,a.shard=4,a.cohort
+assert (a.shards is None)==(a.shard is None),'--shards and --shard go together'
+if a.shards is not None:assert a.shards>=1 and 0<=a.shard<a.shards,'--shard must be in [0, --shards)'
+root_dir=a.inputs_root.resolve()
+def run(args,cwd=None):return subprocess.run([str(x) for x in args],check=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=a.render_timeout,cwd=cwd).stdout
+def git(*args):return run(['git',*args],cwd=root_dir)
+def disk():assert shutil.disk_usage(root_dir).free>=10*1024**3,'STOP disk floor'
+baseline=git('rev-parse',a.baseline).decode().strip()
 runtime=hashlib.sha256()
-for source in sorted((repo/'kin').glob('*.kin')):runtime.update(source.name.encode()+b'\0'+source.read_bytes())
+for source in sorted((root_dir/'kin').glob('*.kin')):runtime.update(source.name.encode()+b'\0'+source.read_bytes())
 reuse={};evidence={}
 if a.reuse_from:
  baseline_runtime=hashlib.sha256()
- for name in run(['git','ls-tree','-r','--name-only',baseline,'kin']).decode().splitlines():
-  if name.count('/')==1 and name.endswith('.kin'):baseline_runtime.update(Path(name).name.encode()+b'\0'+run(['git','show',baseline+':'+name]))
+ for name in git('ls-tree','-r','--name-only',baseline,'kin').decode().splitlines():
+  if name.count('/')==1 and name.endswith('.kin'):baseline_runtime.update(Path(name).name.encode()+b'\0'+git('show',baseline+':'+name))
  for source in sorted(a.reuse_from.glob('inventory-[0-3].json')):
   previous=json.loads(source.read_text())
   if a.reuse_arm=='before':assert previous['baseline']==baseline,'before evidence has a different baseline'
@@ -25,48 +43,66 @@ results={}
 if a.output.exists():
  previous=json.loads(a.output.read_text());assert previous['baseline']==baseline and previous['implementation_sha256']==runtime.hexdigest() and previous.get('before_evidence',{})==evidence,'resume tree differs'
  results=previous['pdfs'];print('resuming',len(results),'completed inputs',flush=True)
+def save(arm,name,pdfs):
+ # One file when the hosts agree (they are the same bytes), one per host when not.
+ if len(set(pdfs.values()))==1:targets=[(a.save_changed/arm/(name+'.pdf'),pdfs['go'])]
+ else:targets=[(a.save_changed/(arm+'-'+host)/(name+'.pdf'),pdf) for host,pdf in pdfs.items()]
+ for target,pdf in targets:target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes(pdf)
 with tempfile.TemporaryDirectory(prefix='nome-overflow-inventory-') as tmp:
  w=Path(tmp);cases=[]
- paths=run(['git','ls-tree','-r','--name-only',a.listing or a.baseline,'test']).decode().splitlines()
+ paths=git('ls-tree','-r','--name-only',a.listing or a.baseline,'test').decode().splitlines()
  # D1297: A PINNED LISTING MAY NOT LEAVE INPUTS OUT. D1212-D1295 passed D1204's
  # listing, which predates the WPT files, so the four-host check never saw
  # counter-001/002 disagree in C#. An older listing can only add inputs.
- omitted=sorted(set(x for x in run(['git','ls-tree','-r','--name-only',a.baseline,'test']).decode().splitlines() if x.endswith('.html'))-set(paths))
+ omitted=sorted(set(x for x in git('ls-tree','-r','--name-only',a.baseline,'test').decode().splitlines() if x.endswith('.html'))-set(paths))
  assert not omitted,('--listing omits baseline inputs',len(omitted),omitted[:5])
  for name in paths:
   if not name.endswith('.html'):continue
-  path=repo/name
+  path=root_dir/name
   # The acceptance documents resolve their bundled font links and assets
   # from that corpus; all other fixtures use the driver's historical test root.
-  root=repo/'test/acceptance' if name.startswith('test/acceptance/') else repo/'test'
+  root=root_dir/'test/acceptance' if name.startswith('test/acceptance/') else root_dir/'test'
   cases.append((name,path,root))
  for i in range(200):
-  path=w/('small-'+str(i)+'.html');path.write_bytes(run(['python3',repo/'bench/path10x/smalldoc.py',i]));cases.append(('small/'+str(i),path,repo/'test'))
+  path=w/('small-'+str(i)+'.html');path.write_bytes(run(['python3',root_dir/'bench/path10x/smalldoc.py',i]));cases.append(('small/'+str(i),path,root_dir/'test'))
  for n in [3,6,12,24,48,96,192]:
-  path=w/('book-'+str(n)+'.html');path.write_bytes(run(['python3',repo/'kin/scripts/benchbook.py',n]));cases.append(('book/'+str(n),path,repo/'test'))
- template=(repo/'test/acceptance/invoice-svg-logo.html').read_text()
+  path=w/('book-'+str(n)+'.html');path.write_bytes(run(['python3',root_dir/'kin/scripts/benchbook.py',n]));cases.append(('book/'+str(n),path,root_dir/'test'))
+ template=(root_dir/'test/acceptance/invoice-svg-logo.html').read_text()
  for n in range(100):
-  path=w/('svg-'+str(n)+'.html');path.write_text(template.replace('Invoice', 'Invoice '+str(n),1));cases.append(('svg/'+str(n),path,repo/'test/acceptance'))
- if a.cohort is not None:cases=[x for i,x in enumerate(cases) if i%4==a.cohort]
+  path=w/('svg-'+str(n)+'.html');path.write_text(template.replace('Invoice', 'Invoice '+str(n),1));cases.append(('svg/'+str(n),path,root_dir/'test/acceptance'))
+ total=len(cases)
+ if a.shards is not None:cases=[x for i,x in enumerate(cases) if i%a.shards==a.shard]
+ disagreed=[]
+ def write():
+  out=dict(baseline=baseline,implementation_sha256=runtime.hexdigest(),before_evidence=evidence,expect_after_identical=a.expect_after_identical,inputs=len(results),pdfs=results)
+  if a.shards is not None:out.update(shards=a.shards,shard=a.shard,shard_inputs=len(cases),total_inputs=total)
+  a.output.write_text(json.dumps(out,indent=2)+'\n')
  for i,(name,path,root) in enumerate(cases):
   if name in results:
    assert results[name]['source_sha256']==hashlib.sha256(path.read_bytes()).hexdigest(),'resume input differs';continue
-  disk();row=dict(source_sha256=hashlib.sha256(path.read_bytes()).hexdigest(),resolver_root=str(root.relative_to(repo)))
+  disk();row=dict(source_sha256=hashlib.sha256(path.read_bytes()).hexdigest(),resolver_root=str(root.relative_to(root_dir)))
+  pdfs={}
   for arm,drivers in [('before',a.before),('after',a.after)]:
    if arm=='before' and name in reuse:
     cached,file=reuse[name];assert cached['source_sha256']==row['source_sha256'] and cached['resolver_root']==row['resolver_root'],'reused input changed'
     hashes=dict(cached[a.reuse_arm]);assert set(hashes)=={'go','rust','java','csharp'} and len(set(hashes.values()))==1
     row['before']=hashes;row['before_reused_from']=dict(file=file,arm=a.reuse_arm);continue
-   hashes={}
+   hashes={};pdfs[arm]={}
    for host in ['go','rust','java','csharp']:
     binary=drivers/('render-java' if host=='java' else 'driver-'+host)
     data=run([binary,'--stage=render','--base=https://example.org/d/','--root='+str(root),path]);cells=data.split();pdf=bytes(map(int,cells[1:]));assert int(cells[0])==len(pdf) and pdf.startswith(b'%PDF-'),name
-    hashes[host]=hashlib.sha256(pdf).hexdigest()
-   assert len(set(hashes.values()))==1,(name,arm,hashes)
+    hashes[host]=hashlib.sha256(pdf).hexdigest();pdfs[arm][host]=pdf
+   if len(set(hashes.values()))!=1:
+    assert a.keep_going,(name,arm,hashes)
+    row['hosts_agree']=False;disagreed.append((name,arm));print('DISAGREE',name,arm,hashes,flush=True)
    row[arm]=hashes
   # Cached and freshly rendered baseline files obey the same byte contract.
   if a.expect_after_identical:assert row['after']==row['before'],(name,'refactor changed PDF bytes')
   row['unchanged']=row['before']==row['after'];results[name]=row
+  if a.save_changed and (not row['unchanged'] or row.get('hosts_agree') is False):
+   for arm in pdfs:save(arm,name,pdfs[arm])
   if (i+1)%50==0:print(i+1,'inputs; changed',sum(not x['unchanged'] for x in results.values()),flush=True)
-  a.output.write_text(json.dumps(dict(baseline=baseline,implementation_sha256=runtime.hexdigest(),before_evidence=evidence,expect_after_identical=a.expect_after_identical,inputs=len(results),pdfs=results),indent=2)+'\n')
+  write()
+ write()
 print('inventory',len(results),'inputs;',sum(x['unchanged'] for x in results.values()),'byte-identical; changes:',[k for k,v in results.items() if not v['unchanged']],flush=True)
+if disagreed:print('FAIL hosts disagree on',disagreed,flush=True);sys.exit(1)

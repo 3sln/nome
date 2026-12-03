@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+"""D1453: merge kin/scripts/overflow-inventory's per-shard (or per-cohort) files
+into one summary and a verdict.
+
+    kin/scripts/inventory-summary --output summary.json inventory-*.json
+    kin/scripts/inventory-summary --expect-after-identical --output s.json dir/
+
+The same script answers a local four-cohort run and the remote one
+(.github/workflows/gates.yml's inventory-merge job), so both report the same
+JSON and the same verdict. PASS = every shard present and complete, the four
+hosts agree on every PDF of both arms, and (with --expect-after-identical) no
+input changed bytes. Exit 0 on PASS, 1 on FAIL; the last line is
+`VERDICT PASS ...` or `VERDICT FAIL ...`."""
+from pathlib import Path
+import argparse,json,sys
+p=argparse.ArgumentParser(description=__doc__,formatter_class=argparse.RawDescriptionHelpFormatter)
+p.add_argument('inputs',nargs='+',type=Path,help='shard files, or directories holding inventory-*.json')
+p.add_argument('--output',type=Path,required=True)
+p.add_argument('--expect-after-identical',action='store_true')
+p.add_argument('--before-label',default='');p.add_argument('--after-label',default='')
+a=p.parse_args()
+files=[]
+for x in a.inputs:files+=sorted(x.rglob('inventory-*.json')) if x.is_dir() else [x]
+files=[f for f in files if f.name!='inventory-summary.json']
+reasons=[]
+if not files:reasons.append('no shard files')
+shards={};baselines=set();pdfs={};totals=set();counts=set()
+for i,f in enumerate(sorted(files)):
+ d=json.loads(f.read_text())
+ baselines.add(d['baseline'])
+ if 'shards' in d:k=d['shard'];counts.add(d['shards']);totals.add(d['total_inputs']);want=d['shard_inputs']
+ else:
+  # A pre-D1453 cohort file: inventory-<k>.json, four cohorts, no totals recorded.
+  k=int(f.stem.rsplit('-',1)[1]);counts.add(4);want=None
+ if k in shards:reasons.append('shard %s given twice'%k)
+ rows=d['pdfs']
+ if want is not None and len(rows)!=want:reasons.append('shard %s incomplete: %d of %d inputs'%(k,len(rows),want))
+ for name in rows:
+  if name in pdfs:reasons.append('input %s in two shards'%name)
+ pdfs.update(rows)
+ shards[k]=dict(file=f.name,inputs=len(rows),identical=sum(r['unchanged'] for r in rows.values()))
+if len(baselines)>1:reasons.append('shards have different baselines %s'%sorted(baselines))
+if len(counts)>1:reasons.append('shards disagree on the shard count %s'%sorted(counts))
+if len(totals)>1:reasons.append('shards disagree on the input total %s'%sorted(totals))
+if counts:
+ missing=sorted(set(range(max(counts)))-set(shards))
+ if missing:reasons.append('missing shards %s of %d'%(missing,max(counts)))
+if totals and len(pdfs)!=max(totals):reasons.append('%d inputs merged, %d listed'%(len(pdfs),max(totals)))
+hosts=['go','rust','java','csharp']
+changed={};disagree={}
+for name,r in sorted(pdfs.items()):
+ agree=all(len(set(r[arm].values()))==1 for arm in ['before','after'])
+ if not agree:disagree[name]={arm:r[arm] for arm in ['before','after'] if len(set(r[arm].values()))!=1}
+ if not r['unchanged']:
+  changed[name]=dict(before=r['before']['go'],after=r['after']['go'],hosts_agree=agree) if agree else dict(before=r['before'],after=r['after'],hosts_agree=False)
+if disagree:reasons.append('hosts disagree on %d inputs: %s'%(len(disagree),sorted(disagree)[:10]))
+if a.expect_after_identical and changed:reasons.append('--expect-after-identical but %d inputs changed: %s'%(len(changed),sorted(changed)[:10]))
+fresh=sum(('before_reused_from' not in r) for r in pdfs.values())
+summary=dict(baseline=sorted(baselines)[0] if baselines else None,before=a.before_label or None,after=a.after_label or None,hosts=hosts,
+ shards={str(k):v for k,v in sorted(shards.items())},inputs=len(pdfs),renders=4*(len(pdfs)+fresh),
+ identical=sum(r['unchanged'] for r in pdfs.values()),hosts_agree=not disagree,changed=changed,disagree=disagree,
+ expect_after_identical=a.expect_after_identical,verdict='FAIL' if reasons else 'PASS',reasons=reasons)
+a.output.parent.mkdir(parents=True,exist_ok=True);a.output.write_text(json.dumps(summary,indent=1)+'\n')
+print('inventory',len(pdfs),'inputs in',len(shards),'shards;',summary['identical'],'byte-identical;',
+ 'the four hosts agree on every PDF' if not disagree else 'hosts DISAGREE on %d'%len(disagree),'; changes:',sorted(changed))
+for r in reasons:print('  FAIL',r)
+print('VERDICT',summary['verdict'],'%d inputs, %d changed%s'%(len(pdfs),len(changed),' (expect identical)' if a.expect_after_identical else ''))
+sys.exit(1 if reasons else 0)
