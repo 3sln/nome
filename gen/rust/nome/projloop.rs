@@ -1227,6 +1227,9 @@ pub(crate) fn pj_page_local(mut frags: &mut crate::port::Cells, mut links: &mut 
         tf_box_parents(boxes, kids, intr_parents);
     }
     going = rd_pages_open(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, room, mode, dir, 1, -1, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), prec, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), work, pst);
+    // THE TOKENS' WRITES LOGGED (D1490), so a kept start is a mark in
+    // the log and not a copy of every box's token.
+    crate::port::cells_set(pst, rd_pst_log(), 1);
     while going == 1 {
         p = crate::port::cells_len(pagefrags);
         // THE STARTS KEPT ARE THOSE OF THE PAGE BEFORE THE FIRST PAGE
@@ -1265,9 +1268,9 @@ pub(crate) fn pj_page_local(mut frags: &mut crate::port::Cells, mut links: &mut 
                     cut = crate::port::cells_at(sidx, cut_at);
                 }
                 // The arena is compacted only once what it no longer
-                // needs outweighs what it keeps: a start is a token per
-                // box, and copying the kept ones every page was most of
-                // the loop's own cost.
+                // needs outweighs what it keeps. A start is a mark in
+                // the tokens' log since D1490, a few cells, where it
+                // was a token per box (D1471).
                 if cut > (crate::port::cells_len(states) - cut) {
                     crate::port::cells_append(kept2, states, cut, crate::port::cells_len(states) - cut);
                     crate::port::cells_drop(states, 0);
@@ -1297,7 +1300,7 @@ pub(crate) fn pj_page_local(mut frags: &mut crate::port::Cells, mut links: &mut 
             crate::port::cells_drop(flog, crate::port::cells_len(flog) - 2);
         }
         crate::port::cells_push(sidx, crate::port::cells_len(states));
-        rd_page_start_state(frags, links, results, struts, kidbuf, pagefrags, prec, tokens, pst, ps);
+        rd_page_mark(frags, links, results, struts, kidbuf, pagefrags, prec, tokens, pst, ps);
         crate::port::cells_append(states, ps, 0, crate::port::cells_len(ps));
         going = rd_pages_step(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, room, mode, dir, 1, -1, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), prec, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), work, pst);
         crate::port::cells_push(poff, crate::port::cells_len(pall));
@@ -1418,14 +1421,7 @@ pub(crate) fn pj_page_local(mut frags: &mut crate::port::Cells, mut links: &mut 
                         if back < 0 {
                             back = 0;
                         }
-                        let s0: i32 = crate::port::cells_at(sidx, back - sbase);
-                        let mut s1: i32 = crate::port::cells_len(states);
-                        if ((back - sbase) + 1) < crate::port::cells_len(sidx) {
-                            s1 = crate::port::cells_at(sidx, (back - sbase) + 1);
-                        }
-                        crate::port::cells_drop(ps, 0);
-                        crate::port::cells_append(ps, states, s0, s1 - s0);
-                        rd_page_rewind(frags, links, results, struts, kidbuf, pagefrags, prec, tokens, pst, ps);
+                        rd_page_unwind(frags, links, results, struts, kidbuf, pagefrags, prec, tokens, pst, states, crate::port::cells_at(sidx, back - sbase));
                         going = 1;
                         relaid += 1;
                     }

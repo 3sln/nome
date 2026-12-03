@@ -1074,7 +1074,24 @@ func RdProjectionProgression(brk *port.Cells, rootbox int32, mode int32, dir int
 	return prog + (2 * RdLeadBlanks(brk, rootbox, prog))
 }
 
-func RdTokens(frags *port.Cells, tokens *port.Cells, prevmark int32, mark int32, boxes int32) int32 {
+func RdTokPut(tokens *port.Cells, at int32, v int32, log *port.Cells, logon int32) int32 {
+	tokensV := tokens.V
+	// One token cell written, and with `logon` its old value logged
+	// first (D1490): `log` gets the cell and the value it held, so a
+	// page's start is where the log stood, not a copy of every box's
+	// cell. A write that changes nothing logs nothing.
+	if logon == 1 {
+		var old int32 = tokensV[at]
+		if old != v {
+			port.CellsPush(log, at)
+			port.CellsPush(log, old)
+		}
+	}
+	tokensV[at] = v
+	return 0
+}
+
+func RdTokensIn(frags *port.Cells, tokens *port.Cells, prevmark int32, mark int32, boxes int32, log *port.Cells, logon int32) int32 {
 	// The token for the NEXT page, read off the page just laid out:
 	// every fragment row this call added that STOPPED names where its
 	// box carries on, and a row that finished names nothing. One cell
@@ -1124,7 +1141,7 @@ func RdTokens(frags *port.Cells, tokens *port.Cells, prevmark int32, mark int32,
 		var undobox int32 = fragment.FrAt(frags, u, fragment.FfBox())
 		if undobox < boxes {
 			if port.CellsAt(tokens, undobox) != fragment.FrPfPlaced() {
-				port.CellsSet(tokens, undobox, fragment.FrComplete())
+				RdTokPut(tokens, undobox, fragment.FrComplete(), log, logon)
 			}
 		}
 		u += 1
@@ -1136,11 +1153,11 @@ func RdTokens(frags *port.Cells, tokens *port.Cells, prevmark int32, mark int32,
 		var stop int32 = fragment.FrAt(frags, r, fragment.FfBreak())
 		if stop >= 0 {
 			if box < boxes {
-				port.CellsSet(tokens, box, stop)
+				RdTokPut(tokens, box, stop, log, logon)
 				// AND WHAT IT CONSUMED (D1215), beside the token:
 				// the consumed region past the page's three cells.
 				if port.CellsLen(tokens) >= ((boxes * 2) + 3) {
-					port.CellsSet(tokens, (boxes+3)+box, fragment.FrAt(frags, r, fragment.FfConsumed()))
+					RdTokPut(tokens, (boxes+3)+box, fragment.FrAt(frags, r, fragment.FfConsumed()), log, logon)
 				}
 			}
 		}
@@ -1153,7 +1170,7 @@ func RdTokens(frags *port.Cells, tokens *port.Cells, prevmark int32, mark int32,
 		// measure passes are dropped before the real one.
 		if stop == fragment.FrComplete() {
 			if box < boxes {
-				port.CellsSet(tokens, box, stop)
+				RdTokPut(tokens, box, stop, log, logon)
 				// AND A SLICE'S CONTINUATION (B1, D1296): a
 				// monolithic box too tall for its page finished
 				// here but showed only a band of itself, and the
@@ -1162,7 +1179,7 @@ func RdTokens(frags *port.Cells, tokens *port.Cells, prevmark int32, mark int32,
 				// clears.
 				if box >= 0 {
 					if port.CellsLen(tokens) >= ((boxes * 2) + 3) {
-						port.CellsSet(tokens, (boxes+3)+box, fragment.FrBandOut(frags, r))
+						RdTokPut(tokens, (boxes+3)+box, fragment.FrBandOut(frags, r), log, logon)
 					}
 				}
 			}
@@ -1171,12 +1188,17 @@ func RdTokens(frags *port.Cells, tokens *port.Cells, prevmark int32, mark int32,
 		// own cell: place me at the next page's top.
 		if (stop == fragment.FrDeferred()) || ((stop == fragment.FrPfDeferredStart()) || ((stop == fragment.FrPfDeferredEnd()) || ((stop == fragment.FrPfPlaced()) || (fragment.FrPfIsWait(stop) == 1)))) {
 			if box < boxes {
-				port.CellsSet(tokens, box, stop)
+				RdTokPut(tokens, box, stop, log, logon)
 			}
 		}
 		r += 1
 	}
 	return 0
+}
+
+func RdTokens(frags *port.Cells, tokens *port.Cells, prevmark int32, mark int32, boxes int32) int32 {
+	// `rd-tokens-in` with nothing logged.
+	return RdTokensIn(frags, tokens, prevmark, mark, boxes, port.NewCells(), 0)
 }
 
 func RdMarginsSafeCount(model *port.Cells, n int32) int32 {
@@ -1206,7 +1228,7 @@ func RdMarginsSafe(model *port.Cells) int32 {
 	return RdMarginsSafeCount(model, n)
 }
 
-func RdTokenRoom(tokens *port.Cells, boxes int32, room int32, capped int32) int32 {
+func RdTokenRoomIn(tokens *port.Cells, boxes int32, room int32, capped int32, log *port.Cells, logon int32) int32 {
 	// The token arena with the page's own room one cell past its last
 	// box, which `bl-page-room` reads (P3.13 b-lite): a float that fits
 	// a page and not the room left goes to the next page, and one
@@ -1218,9 +1240,9 @@ func RdTokenRoom(tokens *port.Cells, boxes int32, room int32, capped int32) int3
 	// the three cells rewritten in place after that.
 	if port.CellsLen(tokens) >= ((boxes * 2) + 3) {
 		port.CellsDrop(tokens, (boxes*2)+3)
-		port.CellsSet(tokens, boxes, room)
-		port.CellsSet(tokens, boxes+1, -1)
-		port.CellsSet(tokens, boxes+2, capped)
+		RdTokPut(tokens, boxes, room, log, logon)
+		RdTokPut(tokens, boxes+1, -1, log, logon)
+		RdTokPut(tokens, boxes+2, capped, log, logon)
 		return 0
 	}
 	if port.CellsLen(tokens) > boxes {
@@ -1236,6 +1258,11 @@ func RdTokenRoom(tokens *port.Cells, boxes int32, room int32, capped int32) int3
 		port.CellsPush(tokens, 0)
 	}
 	return 0
+}
+
+func RdTokenRoom(tokens *port.Cells, boxes int32, room int32, capped int32) int32 {
+	// `rd-token-room-in` with nothing logged.
+	return RdTokenRoomIn(tokens, boxes, room, capped, port.NewCells(), 0)
 }
 
 func rdSegmentBreak(boxes *port.Cells, kids *port.Cells, facts *port.Cells, brk *port.Cells, parent int32, slot int32) int32 {
@@ -1541,8 +1568,12 @@ func RdPstMost() int32 {
 	return 8
 }
 
-func RdPstStride() int32 {
+func RdPstLog() int32 {
 	return 9
+}
+
+func RdPstStride() int32 {
+	return 10
 }
 
 func RdPagesOpen(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, pagefrags *port.Cells, cands *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, sizes *port.Cells, rootbox int32, avail int32, room int32, mode int32, dir int32, printed int32, sectionRoot int32, path *port.Cells, starts *port.Cells, dirty *port.Cells, records *port.Cells, previous *port.Cells, oldFrags *port.Cells, oldLinks *port.Cells, oldResults *port.Cells, oldRoots *port.Cells, work *port.Cells, pst *port.Cells) int32 {
@@ -1601,18 +1632,18 @@ func RdPagesOpen(frags *port.Cells, links *port.Cells, results *port.Cells, stru
 }
 
 func RdPagesStep(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, pagefrags *port.Cells, cands *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, sizes *port.Cells, rootbox int32, avail int32, room int32, mode int32, dir int32, printed int32, sectionRoot int32, path *port.Cells, starts *port.Cells, dirty *port.Cells, records *port.Cells, previous *port.Cells, oldFrags *port.Cells, oldLinks *port.Cells, oldResults *port.Cells, oldRoots *port.Cells, work *port.Cells, pst *port.Cells) int32 {
-	pstV := pst.V
 	// One page: laid out from the token, or a clean segment's pages
 	// copied (BA5). Answers 1 while there is more to lay out.
-	var lead int32 = pstV[RdPstLead()]
-	var most int32 = pstV[RdPstMost()]
-	var capped int32 = pstV[RdPstCapped()]
+	var lead int32 = port.CellsAt(pst, RdPstLead())
+	var most int32 = port.CellsAt(pst, RdPstMost())
+	var capped int32 = port.CellsAt(pst, RdPstCapped())
+	var logon int32 = port.CellsAt(pst, RdPstLog())
 	var going int32 = 1
-	var prevmark int32 = pstV[RdPstPrevmark()]
-	var lastMark int32 = pstV[RdPstLastMark()]
-	var current int32 = pstV[RdPstCurrent()]
-	var laid int32 = pstV[RdPstLaid()]
-	var copied int32 = pstV[RdPstCopied()]
+	var prevmark int32 = port.CellsAt(pst, RdPstPrevmark())
+	var lastMark int32 = port.CellsAt(pst, RdPstLastMark())
+	var current int32 = port.CellsAt(pst, RdPstCurrent())
+	var laid int32 = port.CellsAt(pst, RdPstLaid())
+	var copied int32 = port.CellsAt(pst, RdPstCopied())
 	var mark int32 = fragment.FrCount(frags)
 	// AND THIS PAGE'S OWN SIZE, which is `avail` and `room`
 	// for a document whose pages are all alike and the arena's
@@ -1630,7 +1661,7 @@ func RdPagesStep(frags *port.Cells, links *port.Cells, results *port.Cells, stru
 	var nextPhysical int32 = (p + 1) + (printed * lead)
 	var available int32 = blocklayout.BlRootRoom(model, rootbox, rdIsFirst(p), blocklayout.BlFragmentRoom(RdPageRoom(sizes, p, room)))
 	var nextAvailable int32 = blocklayout.BlFragmentRoom(RdPageRoom(sizes, p+1, room))
-	RdTokenRoom(tokens, boxtree.BxCount(boxes), available, capped)
+	RdTokenRoomIn(tokens, boxtree.BxCount(boxes), available, capped, pst, logon)
 	var entry int32 = rdSegmentEntry(path, starts, tokens, sectionRoot, p)
 	var take int32 = 0
 	if (entry >= 0) && (entry != current) {
@@ -1651,7 +1682,7 @@ func RdPagesStep(frags *port.Cells, links *port.Cells, results *port.Cells, stru
 		if fragment.FrIsComplete(frags, last) == 1 {
 			going = 0
 		} else {
-			RdTokens(frags, tokens, prevmark, lastMark, boxtree.BxCount(boxes))
+			RdTokensIn(frags, tokens, prevmark, lastMark, boxtree.BxCount(boxes), pst, logon)
 			prevmark = lastMark
 		}
 	} else {
@@ -1668,7 +1699,7 @@ func RdPagesStep(frags *port.Cells, links *port.Cells, results *port.Cells, stru
 			if fragment.FrIsComplete(frags, frag) == 1 {
 				going = 0
 			} else {
-				RdTokens(frags, tokens, prevmark, mark, boxtree.BxCount(boxes))
+				RdTokensIn(frags, tokens, prevmark, mark, boxtree.BxCount(boxes), pst, logon)
 				prevmark = mark
 				// AND A SPREAD BREAK MAY WANT A BLANK PAGE FIRST
 				// (D721): `break-before: left` forces `one or two
@@ -1685,12 +1716,12 @@ func RdPagesStep(frags *port.Cells, links *port.Cells, results *port.Cells, stru
 			}
 		}
 	}
-	pstV[RdPstGoing()] = going
-	pstV[RdPstPrevmark()] = prevmark
-	pstV[RdPstLastMark()] = lastMark
-	pstV[RdPstCurrent()] = current
-	pstV[RdPstLaid()] = laid
-	pstV[RdPstCopied()] = copied
+	port.CellsSet(pst, RdPstGoing(), going)
+	port.CellsSet(pst, RdPstPrevmark(), prevmark)
+	port.CellsSet(pst, RdPstLastMark(), lastMark)
+	port.CellsSet(pst, RdPstCurrent(), current)
+	port.CellsSet(pst, RdPstLaid(), laid)
+	port.CellsSet(pst, RdPstCopied(), copied)
 	return going
 }
 
@@ -1809,6 +1840,73 @@ func RdPageStartsSame(a *port.Cells, b *port.Cells) int32 {
 		i += 1
 	}
 	return 1
+}
+
+func RdPmHeader() int32 {
+	return 9
+}
+
+func RdPageMark(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, pagefrags *port.Cells, records *port.Cells, tokens *port.Cells, pst *port.Cells, out *port.Cells) int32 {
+	fragsV := frags.V
+	linksV := links.V
+	resultsV := results.V
+	strutsV := struts.V
+	kidbufV := kidbuf.V
+	pagefragsV := pagefrags.V
+	tokensV := tokens.V
+	// The start the next `rd-pages-step` lays out from, into `out`,
+	// without the tokens: `pst`'s log holds what they were.
+	port.CellsDrop(out, 0)
+	port.CellsPush(out, int32(len(fragsV)))
+	port.CellsPush(out, int32(len(linksV)))
+	port.CellsPush(out, int32(len(resultsV)))
+	port.CellsPush(out, int32(len(strutsV)))
+	port.CellsPush(out, int32(len(kidbufV)))
+	port.CellsPush(out, int32(len(pagefragsV)))
+	port.CellsPush(out, port.CellsLen(records))
+	port.CellsPush(out, int32(len(tokensV)))
+	port.CellsPush(out, port.CellsLen(pst))
+	port.CellsAppend(out, pst, 0, RdPstStride())
+	port.CellsAppend(out, records, 0, port.CellsLen(records))
+	return port.CellsLen(out)
+}
+
+func RdPageUnwind(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, pagefrags *port.Cells, records *port.Cells, tokens *port.Cells, pst *port.Cells, saved *port.Cells, from int32) int32 {
+	// Back to the start `rd-page-mark` kept at `saved`'s offset `from`:
+	// every page laid out since is dropped, the token writes logged
+	// since are undone, and the next step lays the page out again.
+	// Answers the page it starts.
+	var h int32 = RdPmHeader()
+	var nrec int32 = port.CellsAt(saved, from+6)
+	var ntok int32 = port.CellsAt(saved, from+7)
+	var logged int32 = port.CellsAt(saved, from+8)
+	var at int32 = (from + h) + RdPstStride()
+	port.CellsDrop(frags, port.CellsAt(saved, from))
+	port.CellsDrop(links, port.CellsAt(saved, from+1))
+	port.CellsDrop(results, port.CellsAt(saved, from+2))
+	port.CellsDrop(struts, port.CellsAt(saved, from+3))
+	port.CellsDrop(kidbuf, port.CellsAt(saved, from+4))
+	port.CellsDrop(pagefrags, port.CellsAt(saved, from+5))
+	for port.CellsLen(pst) > logged {
+		var un int32 = port.CellsLen(pst)
+		var uat int32 = port.CellsAt(pst, un-2)
+		var uold int32 = port.CellsAt(pst, un-1)
+		port.CellsDrop(pst, un-2)
+		if uat < port.CellsLen(tokens) {
+			port.CellsSet(tokens, uat, uold)
+		}
+	}
+	var k int32 = 0
+	for k < RdPstStride() {
+		port.CellsSet(pst, k, port.CellsAt(saved, (from+h)+k))
+		k += 1
+	}
+	port.CellsDrop(records, 0)
+	port.CellsAppend(records, saved, at, nrec)
+	if port.CellsLen(tokens) > ntok {
+		port.CellsDrop(tokens, ntok)
+	}
+	return port.CellsLen(pagefrags)
 }
 
 func RdPageFragsMode(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, pagefrags *port.Cells, cands *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, sizes *port.Cells, rootbox int32, avail int32, room int32, mode int32, dir int32, printed int32) int32 {

@@ -1182,6 +1182,9 @@ public static class Projloop {
             Textfaces.TfBoxParents(boxes, kids, intrParents);
         }
         going = Round.RdPagesOpen(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, room, mode, dir, 1, -1, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), prec, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), work, pst);
+        // THE TOKENS' WRITES LOGGED (D1490), so a kept start is a mark in
+        // the log and not a copy of every box's token.
+        nome.Port.CellsSet(pst, Round.RdPstLog(), 1);
         while (going == 1) {
             p = nome.Port.CellsLen(pagefrags);
             // THE STARTS KEPT ARE THOSE OF THE PAGE BEFORE THE FIRST PAGE
@@ -1220,9 +1223,9 @@ public static class Projloop {
                         cut = nome.Port.CellsAt(sidx, cutAt);
                     }
                     // The arena is compacted only once what it no longer
-                    // needs outweighs what it keeps: a start is a token per
-                    // box, and copying the kept ones every page was most of
-                    // the loop's own cost.
+                    // needs outweighs what it keeps. A start is a mark in
+                    // the tokens' log since D1490, a few cells, where it
+                    // was a token per box (D1471).
                     if (cut > (nome.Port.CellsLen(states) - cut)) {
                         nome.Port.CellsAppend(kept2, states, cut, nome.Port.CellsLen(states) - cut);
                         nome.Port.CellsDrop(states, 0);
@@ -1252,7 +1255,7 @@ public static class Projloop {
                 nome.Port.CellsDrop(flog, nome.Port.CellsLen(flog) - 2);
             }
             nome.Port.CellsPush(sidx, nome.Port.CellsLen(states));
-            Round.RdPageStartState(frags, links, results, struts, kidbuf, pagefrags, prec, tokens, pst, ps);
+            Round.RdPageMark(frags, links, results, struts, kidbuf, pagefrags, prec, tokens, pst, ps);
             nome.Port.CellsAppend(states, ps, 0, nome.Port.CellsLen(ps));
             going = Round.RdPagesStep(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, room, mode, dir, 1, -1, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), prec, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), work, pst);
             nome.Port.CellsPush(poff, nome.Port.CellsLen(pall));
@@ -1373,14 +1376,7 @@ public static class Projloop {
                             if (back < 0) {
                                 back = 0;
                             }
-                            int s0 = nome.Port.CellsAt(sidx, back - sbase);
-                            int s1 = nome.Port.CellsLen(states);
-                            if (((back - sbase) + 1) < nome.Port.CellsLen(sidx)) {
-                                s1 = nome.Port.CellsAt(sidx, (back - sbase) + 1);
-                            }
-                            nome.Port.CellsDrop(ps, 0);
-                            nome.Port.CellsAppend(ps, states, s0, s1 - s0);
-                            Round.RdPageRewind(frags, links, results, struts, kidbuf, pagefrags, prec, tokens, pst, ps);
+                            Round.RdPageUnwind(frags, links, results, struts, kidbuf, pagefrags, prec, tokens, pst, states, nome.Port.CellsAt(sidx, back - sbase));
                             going = 1;
                             relaid += 1;
                         }

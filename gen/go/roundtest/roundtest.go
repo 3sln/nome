@@ -3470,6 +3470,126 @@ func TestThePageLoopInStepsIsTheLoopAndAKeptStartLaysItsPageOutAgain(t *testing.
 	port.AssertEq(t, port.CellsAt(sp, 1), port.CellsAt(pagefrags, 1), "page two's fragment")
 }
 
+func TestALoggedTokenWriteKeepsTheOldValueAndOnlyAChangeIsLogged(t *testing.T) {
+	var tokens *port.Cells = port.NewCells()
+	var log *port.Cells = port.NewCells()
+	port.CellsPush(tokens, 7)
+	port.CellsPush(tokens, 8)
+	round.RdTokPut(tokens, 1, 8, log, 1)
+	port.AssertEq(t, port.CellsLen(log), 0, "the same value logs nothing")
+	round.RdTokPut(tokens, 0, 3, log, 1)
+	port.AssertEq(t, port.CellsAt(tokens, 0), 3, "written")
+	port.AssertEq(t, port.CellsLen(log), 2, "one entry")
+	port.AssertEq(t, port.CellsAt(log, 0), 0, "the cell")
+	port.AssertEq(t, port.CellsAt(log, 1), 7, "and what it held")
+	round.RdTokPut(tokens, 1, 4, log, 0)
+	port.AssertEq(t, port.CellsAt(tokens, 1), 4, "written unlogged")
+	port.AssertEq(t, port.CellsLen(log), 2, "and nothing logged")
+}
+
+func TestALoggedTokenPassIsThePassAndItsLogUndoesIt(t *testing.T) {
+	var frags *port.Cells = port.NewCells()
+	var plain *port.Cells = port.NewCells()
+	var logged *port.Cells = port.NewCells()
+	var log *port.Cells = port.NewCells()
+	var before *port.Cells = port.NewCells()
+	fragment.FrPush(frags, 2, 0, 0, 0, 0, 0, fragment.FrNoBaseline(), fragment.FrNoBaseline(), fragment.FrComplete())
+	fragment.FrPush(frags, 1, 0, 0, 0, 0, 0, fragment.FrNoBaseline(), fragment.FrNoBaseline(), 5)
+	round.RdTokens(frags, plain, 0, 0, 3)
+	round.RdTokensIn(frags, logged, 0, 0, 3, log, 1)
+	fragment.FrPush(frags, 0, 0, 0, 0, 0, 0, fragment.FrNoBaseline(), fragment.FrNoBaseline(), 9)
+	round.RdTokens(frags, plain, 0, 2, 3)
+	port.CellsAppend(before, logged, 0, port.CellsLen(logged))
+	port.CellsDrop(log, 0)
+	round.RdTokensIn(frags, logged, 0, 2, 3, log, 1)
+	port.AssertEq(t, port.CellsLen(logged), port.CellsLen(plain), "as long")
+	var i int32 = 0
+	for i < port.CellsLen(plain) {
+		port.AssertEq(t, port.CellsAt(logged, i), port.CellsAt(plain, i), "cell for cell")
+		i += 1
+	}
+	port.AssertThat(t, port.CellsLen(log) > 0, "page two changed cells")
+	for port.CellsLen(log) > 0 {
+		var un int32 = port.CellsLen(log)
+		port.CellsSet(logged, port.CellsAt(log, un-2), port.CellsAt(log, un-1))
+		port.CellsDrop(log, un-2)
+	}
+	var j int32 = 0
+	for j < port.CellsLen(before) {
+		port.AssertEq(t, port.CellsAt(logged, j), port.CellsAt(before, j), "back to page two's start")
+		j += 1
+	}
+}
+
+func TestAPageMarkUnwoundIsTheStartItMarked(t *testing.T) {
+	var nodes *port.Cells = port.NewCells()
+	var disp *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var brk *port.Cells = port.NewCells()
+	var slotof *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var flts *port.Cells = port.NewCells()
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var scratch *port.Cells = port.NewCells()
+	var fkids *port.Cells = port.NewCells()
+	var fstack *port.Cells = port.NewCells()
+	var cands *port.Cells = port.NewCells()
+	var intr *port.Cells = port.NewCells()
+	var heights *port.Cells = port.NewCells()
+	var lines *port.Cells = port.NewCells()
+	var sizes *port.Cells = port.NewCells()
+	var sf *port.Cells = port.NewCells()
+	var sl *port.Cells = port.NewCells()
+	var sr *port.Cells = port.NewCells()
+	var ss *port.Cells = port.NewCells()
+	var sk *port.Cells = port.NewCells()
+	var sp *port.Cells = port.NewCells()
+	var st *port.Cells = port.NewCells()
+	var records *port.Cells = port.NewCells()
+	var pst *port.Cells = port.NewCells()
+	var work *port.Cells = port.NewCells()
+	var m1 *port.Cells = port.NewCells()
+	var f1 *port.Cells = port.NewCells()
+	var f2 *port.Cells = port.NewCells()
+	var frags2 *port.Cells = port.NewCells()
+	var root int32 = buildDoc(nodes, disp, facts, model, brk, 3, 3200)
+	port.CellsDrop(brk, 0)
+	pushBreak(brk, breaks.BkAuto())
+	pushBreak(brk, breaks.BkAuto())
+	pushBreak(brk, breaks.BkPage())
+	pushBreak(brk, breaks.BkPage())
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, port.NewCells(), root)
+	round.RdPagesOpen(sf, sl, sr, ss, sk, sp, cands, st, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr(), 0, -1, port.NewCells(), port.NewCells(), port.NewCells(), records, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), work, pst)
+	port.CellsSet(pst, round.RdPstLog(), 1)
+	round.RdPagesStep(sf, sl, sr, ss, sk, sp, cands, st, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr(), 0, -1, port.NewCells(), port.NewCells(), port.NewCells(), records, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), work, pst)
+	round.RdPageMark(sf, sl, sr, ss, sk, sp, records, st, pst, m1)
+	round.RdPageStartState(sf, sl, sr, ss, sk, sp, records, st, pst, f1)
+	var logged int32 = port.CellsLen(pst)
+	round.RdPagesStep(sf, sl, sr, ss, sk, sp, cands, st, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr(), 0, -1, port.NewCells(), port.NewCells(), port.NewCells(), records, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), work, pst)
+	port.AssertThat(t, port.CellsLen(pst) > logged, "page two's writes logged")
+	port.AssertEq(t, round.RdPagesStep(sf, sl, sr, ss, sk, sp, cands, st, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr(), 0, -1, port.NewCells(), port.NewCells(), port.NewCells(), records, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), work, pst), 0, "page three, the last")
+	port.CellsAppend(frags2, sf, 0, port.CellsLen(sf))
+	port.AssertEq(t, round.RdPageUnwind(sf, sl, sr, ss, sk, sp, records, st, pst, m1, 0), 1, "back to page two")
+	port.AssertEq(t, port.CellsLen(pst), logged, "the log where it stood")
+	round.RdPageStartState(sf, sl, sr, ss, sk, sp, records, st, pst, f2)
+	port.AssertEq(t, port.CellsLen(f2), port.CellsLen(f1), "as long as the full start")
+	var i int32 = 0
+	for i < port.CellsLen(f1) {
+		port.AssertEq(t, port.CellsAt(f2, i), port.CellsAt(f1, i), "the full start, cell for cell")
+		i += 1
+	}
+	round.RdPagesStep(sf, sl, sr, ss, sk, sp, cands, st, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr(), 0, -1, port.NewCells(), port.NewCells(), port.NewCells(), records, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), work, pst)
+	round.RdPagesStep(sf, sl, sr, ss, sk, sp, cands, st, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr(), 0, -1, port.NewCells(), port.NewCells(), port.NewCells(), records, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), work, pst)
+	port.AssertEq(t, port.CellsLen(sf), port.CellsLen(frags2), "the same fragments")
+	var j int32 = 0
+	for j < port.CellsLen(sf) {
+		port.AssertEq(t, port.CellsAt(sf, j), port.CellsAt(frags2, j), "cell for cell again")
+		j += 1
+	}
+}
+
 func TestAStepCarriesTheLoopSMarksToTheNextPage(t *testing.T) {
 	// D1469: three pages, two forced breaks. A step leaves the mark
 	// the next page's tokens are read from: page two's start.

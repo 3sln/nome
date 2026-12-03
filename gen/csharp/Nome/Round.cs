@@ -982,7 +982,22 @@ public static class Round {
         }
         return prog + (2 * RdLeadBlanks(brk, rootbox, prog));
     }
-    public static int RdTokens(nome.Port.Cells frags, nome.Port.Cells tokens, int prevmark, int mark, int boxes) {
+    public static int RdTokPut(nome.Port.Cells tokens, int at, int v, nome.Port.Cells log, int logon) {
+        // One token cell written, and with `logon` its old value logged
+        // first (D1490): `log` gets the cell and the value it held, so a
+        // page's start is where the log stood, not a copy of every box's
+        // cell. A write that changes nothing logs nothing.
+        if (logon == 1) {
+            int old = nome.Port.CellsAt(tokens, at);
+            if (old != v) {
+                nome.Port.CellsPush(log, at);
+                nome.Port.CellsPush(log, old);
+            }
+        }
+        nome.Port.CellsSet(tokens, at, v);
+        return 0;
+    }
+    public static int RdTokensIn(nome.Port.Cells frags, nome.Port.Cells tokens, int prevmark, int mark, int boxes, nome.Port.Cells log, int logon) {
         // The token for the NEXT page, read off the page just laid out:
         // every fragment row this call added that STOPPED names where its
         // box carries on, and a row that finished names nothing. One cell
@@ -1032,7 +1047,7 @@ public static class Round {
             int undobox = Fragment.FrAt(frags, u, Fragment.FfBox());
             if (undobox < boxes) {
                 if (nome.Port.CellsAt(tokens, undobox) != Fragment.FrPfPlaced()) {
-                    nome.Port.CellsSet(tokens, undobox, Fragment.FrComplete());
+                    RdTokPut(tokens, undobox, Fragment.FrComplete(), log, logon);
                 }
             }
             u += 1;
@@ -1044,11 +1059,11 @@ public static class Round {
             int stop = Fragment.FrAt(frags, r, Fragment.FfBreak());
             if (stop >= 0) {
                 if (box < boxes) {
-                    nome.Port.CellsSet(tokens, box, stop);
+                    RdTokPut(tokens, box, stop, log, logon);
                     // AND WHAT IT CONSUMED (D1215), beside the token:
                     // the consumed region past the page's three cells.
                     if (nome.Port.CellsLen(tokens) >= ((boxes * 2) + 3)) {
-                        nome.Port.CellsSet(tokens, (boxes + 3) + box, Fragment.FrAt(frags, r, Fragment.FfConsumed()));
+                        RdTokPut(tokens, (boxes + 3) + box, Fragment.FrAt(frags, r, Fragment.FfConsumed()), log, logon);
                     }
                 }
             }
@@ -1061,7 +1076,7 @@ public static class Round {
             // measure passes are dropped before the real one.
             if (stop == Fragment.FrComplete()) {
                 if (box < boxes) {
-                    nome.Port.CellsSet(tokens, box, stop);
+                    RdTokPut(tokens, box, stop, log, logon);
                     // AND A SLICE'S CONTINUATION (B1, D1296): a
                     // monolithic box too tall for its page finished
                     // here but showed only a band of itself, and the
@@ -1070,7 +1085,7 @@ public static class Round {
                     // clears.
                     if (box >= 0) {
                         if (nome.Port.CellsLen(tokens) >= ((boxes * 2) + 3)) {
-                            nome.Port.CellsSet(tokens, (boxes + 3) + box, Fragment.FrBandOut(frags, r));
+                            RdTokPut(tokens, (boxes + 3) + box, Fragment.FrBandOut(frags, r), log, logon);
                         }
                     }
                 }
@@ -1079,12 +1094,16 @@ public static class Round {
             // own cell: place me at the next page's top.
             if ((stop == Fragment.FrDeferred()) || ((stop == Fragment.FrPfDeferredStart()) || ((stop == Fragment.FrPfDeferredEnd()) || ((stop == Fragment.FrPfPlaced()) || (Fragment.FrPfIsWait(stop) == 1))))) {
                 if (box < boxes) {
-                    nome.Port.CellsSet(tokens, box, stop);
+                    RdTokPut(tokens, box, stop, log, logon);
                 }
             }
             r += 1;
         }
         return 0;
+    }
+    public static int RdTokens(nome.Port.Cells frags, nome.Port.Cells tokens, int prevmark, int mark, int boxes) {
+        // `rd-tokens-in` with nothing logged.
+        return RdTokensIn(frags, tokens, prevmark, mark, boxes, nome.Port.NewCells(), 0);
     }
     public static int RdMarginsSafeCount(nome.Port.Cells model, int n) {
         // 1 when no box has a negative margin, or a percentage one not yet
@@ -1110,7 +1129,7 @@ public static class Round {
         int n = Blocklayout.BmCount(model);
         return RdMarginsSafeCount(model, n);
     }
-    public static int RdTokenRoom(nome.Port.Cells tokens, int boxes, int room, int capped) {
+    public static int RdTokenRoomIn(nome.Port.Cells tokens, int boxes, int room, int capped, nome.Port.Cells log, int logon) {
         // The token arena with the page's own room one cell past its last
         // box, which `bl-page-room` reads (P3.13 b-lite): a float that fits
         // a page and not the room left goes to the next page, and one
@@ -1122,9 +1141,9 @@ public static class Round {
         // the three cells rewritten in place after that.
         if (nome.Port.CellsLen(tokens) >= ((boxes * 2) + 3)) {
             nome.Port.CellsDrop(tokens, (boxes * 2) + 3);
-            nome.Port.CellsSet(tokens, boxes, room);
-            nome.Port.CellsSet(tokens, boxes + 1, -1);
-            nome.Port.CellsSet(tokens, boxes + 2, capped);
+            RdTokPut(tokens, boxes, room, log, logon);
+            RdTokPut(tokens, boxes + 1, -1, log, logon);
+            RdTokPut(tokens, boxes + 2, capped, log, logon);
             return 0;
         }
         if (nome.Port.CellsLen(tokens) > boxes) {
@@ -1140,6 +1159,10 @@ public static class Round {
             nome.Port.CellsPush(tokens, 0);
         }
         return 0;
+    }
+    public static int RdTokenRoom(nome.Port.Cells tokens, int boxes, int room, int capped) {
+        // `rd-token-room-in` with nothing logged.
+        return RdTokenRoomIn(tokens, boxes, room, capped, nome.Port.NewCells(), 0);
     }
     internal static int RdSegmentBreak(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells brk, int parent, int slot) {
         int child = Boxtree.BxKid(boxes, kids, parent, slot);
@@ -1411,8 +1434,11 @@ public static class Round {
     public static int RdPstMost() {
         return 8;
     }
-    public static int RdPstStride() {
+    public static int RdPstLog() {
         return 9;
+    }
+    public static int RdPstStride() {
+        return 10;
     }
     public static int RdPagesOpen(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells pagefrags, nome.Port.Cells cands, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells sizes, int rootbox, int avail, int room, int mode, int dir, int printed, int sectionRoot, nome.Port.Cells path, nome.Port.Cells starts, nome.Port.Cells dirty, nome.Port.Cells records, nome.Port.Cells previous, nome.Port.Cells oldFrags, nome.Port.Cells oldLinks, nome.Port.Cells oldResults, nome.Port.Cells oldRoots, nome.Port.Cells work, nome.Port.Cells pst) {
         // One fragment per page, in `pagefrags`. Answers how many pages.
@@ -1474,6 +1500,7 @@ public static class Round {
         int lead = nome.Port.CellsAt(pst, RdPstLead());
         int most = nome.Port.CellsAt(pst, RdPstMost());
         int capped = nome.Port.CellsAt(pst, RdPstCapped());
+        int logon = nome.Port.CellsAt(pst, RdPstLog());
         int going = 1;
         int prevmark = nome.Port.CellsAt(pst, RdPstPrevmark());
         int lastMark = nome.Port.CellsAt(pst, RdPstLastMark());
@@ -1497,7 +1524,7 @@ public static class Round {
         int nextPhysical = (p + 1) + (printed * lead);
         int available = Blocklayout.BlRootRoom(model, rootbox, RdIsFirst(p), Blocklayout.BlFragmentRoom(RdPageRoom(sizes, p, room)));
         int nextAvailable = Blocklayout.BlFragmentRoom(RdPageRoom(sizes, p + 1, room));
-        RdTokenRoom(tokens, Boxtree.BxCount(boxes), available, capped);
+        RdTokenRoomIn(tokens, Boxtree.BxCount(boxes), available, capped, pst, logon);
         int entry = RdSegmentEntry(path, starts, tokens, sectionRoot, p);
         int take = 0;
         if ((entry >= 0) && (entry != current)) {
@@ -1518,7 +1545,7 @@ public static class Round {
             if (Fragment.FrIsComplete(frags, last) == 1) {
                 going = 0;
             } else {
-                RdTokens(frags, tokens, prevmark, lastMark, Boxtree.BxCount(boxes));
+                RdTokensIn(frags, tokens, prevmark, lastMark, Boxtree.BxCount(boxes), pst, logon);
                 prevmark = lastMark;
             }
         } else {
@@ -1535,7 +1562,7 @@ public static class Round {
                 if (Fragment.FrIsComplete(frags, frag) == 1) {
                     going = 0;
                 } else {
-                    RdTokens(frags, tokens, prevmark, mark, Boxtree.BxCount(boxes));
+                    RdTokensIn(frags, tokens, prevmark, mark, Boxtree.BxCount(boxes), pst, logon);
                     prevmark = mark;
                     // AND A SPREAD BREAK MAY WANT A BLANK PAGE FIRST
                     // (D721): `break-before: left` forces `one or two
@@ -1660,6 +1687,63 @@ public static class Round {
             i += 1;
         }
         return 1;
+    }
+    public static int RdPmHeader() {
+        return 9;
+    }
+    public static int RdPageMark(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells pagefrags, nome.Port.Cells records, nome.Port.Cells tokens, nome.Port.Cells pst, nome.Port.Cells @out) {
+        // The start the next `rd-pages-step` lays out from, into `out`,
+        // without the tokens: `pst`'s log holds what they were.
+        nome.Port.CellsDrop(@out, 0);
+        nome.Port.CellsPush(@out, nome.Port.CellsLen(frags));
+        nome.Port.CellsPush(@out, nome.Port.CellsLen(links));
+        nome.Port.CellsPush(@out, nome.Port.CellsLen(results));
+        nome.Port.CellsPush(@out, nome.Port.CellsLen(struts));
+        nome.Port.CellsPush(@out, nome.Port.CellsLen(kidbuf));
+        nome.Port.CellsPush(@out, nome.Port.CellsLen(pagefrags));
+        nome.Port.CellsPush(@out, nome.Port.CellsLen(records));
+        nome.Port.CellsPush(@out, nome.Port.CellsLen(tokens));
+        nome.Port.CellsPush(@out, nome.Port.CellsLen(pst));
+        nome.Port.CellsAppend(@out, pst, 0, RdPstStride());
+        nome.Port.CellsAppend(@out, records, 0, nome.Port.CellsLen(records));
+        return nome.Port.CellsLen(@out);
+    }
+    public static int RdPageUnwind(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells pagefrags, nome.Port.Cells records, nome.Port.Cells tokens, nome.Port.Cells pst, nome.Port.Cells saved, int from) {
+        // Back to the start `rd-page-mark` kept at `saved`'s offset `from`:
+        // every page laid out since is dropped, the token writes logged
+        // since are undone, and the next step lays the page out again.
+        // Answers the page it starts.
+        int h = RdPmHeader();
+        int nrec = nome.Port.CellsAt(saved, from + 6);
+        int ntok = nome.Port.CellsAt(saved, from + 7);
+        int logged = nome.Port.CellsAt(saved, from + 8);
+        int at = (from + h) + RdPstStride();
+        nome.Port.CellsDrop(frags, nome.Port.CellsAt(saved, from));
+        nome.Port.CellsDrop(links, nome.Port.CellsAt(saved, from + 1));
+        nome.Port.CellsDrop(results, nome.Port.CellsAt(saved, from + 2));
+        nome.Port.CellsDrop(struts, nome.Port.CellsAt(saved, from + 3));
+        nome.Port.CellsDrop(kidbuf, nome.Port.CellsAt(saved, from + 4));
+        nome.Port.CellsDrop(pagefrags, nome.Port.CellsAt(saved, from + 5));
+        while (nome.Port.CellsLen(pst) > logged) {
+            int un = nome.Port.CellsLen(pst);
+            int uat = nome.Port.CellsAt(pst, un - 2);
+            int uold = nome.Port.CellsAt(pst, un - 1);
+            nome.Port.CellsDrop(pst, un - 2);
+            if (uat < nome.Port.CellsLen(tokens)) {
+                nome.Port.CellsSet(tokens, uat, uold);
+            }
+        }
+        int k = 0;
+        while (k < RdPstStride()) {
+            nome.Port.CellsSet(pst, k, nome.Port.CellsAt(saved, (from + h) + k));
+            k += 1;
+        }
+        nome.Port.CellsDrop(records, 0);
+        nome.Port.CellsAppend(records, saved, at, nrec);
+        if (nome.Port.CellsLen(tokens) > ntok) {
+            nome.Port.CellsDrop(tokens, ntok);
+        }
+        return nome.Port.CellsLen(pagefrags);
     }
     public static int RdPageFragsMode(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells pagefrags, nome.Port.Cells cands, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells sizes, int rootbox, int avail, int room, int mode, int dir, int printed) {
         return RdPageFragsCore(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, avail, room, mode, dir, printed, -1, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());

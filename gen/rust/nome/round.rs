@@ -1012,7 +1012,22 @@ pub fn rd_projection_progression(brk: &mut crate::port::Cells, rootbox: i32, mod
     }
     return prog + (2 * rd_lead_blanks(brk, rootbox, prog));
 }
-pub fn rd_tokens(frags: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, prevmark: i32, mark: i32, boxes: i32) -> i32 {
+pub fn rd_tok_put(mut tokens: &mut crate::port::Cells, at: i32, v: i32, mut log: &mut crate::port::Cells, logon: i32) -> i32 {
+    // One token cell written, and with `logon` its old value logged
+    // first (D1490): `log` gets the cell and the value it held, so a
+    // page's start is where the log stood, not a copy of every box's
+    // cell. A write that changes nothing logs nothing.
+    if logon == 1 {
+        let old: i32 = crate::port::cells_at(tokens, at);
+        if old != v {
+            crate::port::cells_push(log, at);
+            crate::port::cells_push(log, old);
+        }
+    }
+    crate::port::cells_set(tokens, at, v);
+    return 0;
+}
+pub fn rd_tokens_in(frags: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, prevmark: i32, mark: i32, boxes: i32, mut log: &mut crate::port::Cells, logon: i32) -> i32 {
     // The token for the NEXT page, read off the page just laid out:
     // every fragment row this call added that STOPPED names where its
     // box carries on, and a row that finished names nothing. One cell
@@ -1062,7 +1077,7 @@ pub fn rd_tokens(frags: &mut crate::port::Cells, mut tokens: &mut crate::port::C
         let undobox: i32 = fr_at(frags, u, ff_box());
         if undobox < boxes {
             if crate::port::cells_at(tokens, undobox) != fr_pf_placed() {
-                crate::port::cells_set(tokens, undobox, fr_complete());
+                rd_tok_put(tokens, undobox, fr_complete(), log, logon);
             }
         }
         u += 1;
@@ -1074,11 +1089,11 @@ pub fn rd_tokens(frags: &mut crate::port::Cells, mut tokens: &mut crate::port::C
         let stop: i32 = fr_at(frags, r, ff_break());
         if stop >= 0 {
             if r#box < boxes {
-                crate::port::cells_set(tokens, r#box, stop);
+                rd_tok_put(tokens, r#box, stop, log, logon);
                 // AND WHAT IT CONSUMED (D1215), beside the token:
                 // the consumed region past the page's three cells.
                 if crate::port::cells_len(tokens) >= ((boxes * 2) + 3) {
-                    crate::port::cells_set(tokens, (boxes + 3) + r#box, fr_at(frags, r, ff_consumed()));
+                    rd_tok_put(tokens, (boxes + 3) + r#box, fr_at(frags, r, ff_consumed()), log, logon);
                 }
             }
         }
@@ -1091,7 +1106,7 @@ pub fn rd_tokens(frags: &mut crate::port::Cells, mut tokens: &mut crate::port::C
         // measure passes are dropped before the real one.
         if stop == fr_complete() {
             if r#box < boxes {
-                crate::port::cells_set(tokens, r#box, stop);
+                rd_tok_put(tokens, r#box, stop, log, logon);
                 // AND A SLICE'S CONTINUATION (B1, D1296): a
                 // monolithic box too tall for its page finished
                 // here but showed only a band of itself, and the
@@ -1100,7 +1115,7 @@ pub fn rd_tokens(frags: &mut crate::port::Cells, mut tokens: &mut crate::port::C
                 // clears.
                 if r#box >= 0 {
                     if crate::port::cells_len(tokens) >= ((boxes * 2) + 3) {
-                        crate::port::cells_set(tokens, (boxes + 3) + r#box, fr_band_out(frags, r));
+                        rd_tok_put(tokens, (boxes + 3) + r#box, fr_band_out(frags, r), log, logon);
                     }
                 }
             }
@@ -1109,12 +1124,16 @@ pub fn rd_tokens(frags: &mut crate::port::Cells, mut tokens: &mut crate::port::C
         // own cell: place me at the next page's top.
         if (stop == fr_deferred()) || ((stop == fr_pf_deferred_start()) || ((stop == fr_pf_deferred_end()) || ((stop == fr_pf_placed()) || (fr_pf_is_wait(stop) == 1)))) {
             if r#box < boxes {
-                crate::port::cells_set(tokens, r#box, stop);
+                rd_tok_put(tokens, r#box, stop, log, logon);
             }
         }
         r += 1;
     }
     return 0;
+}
+pub fn rd_tokens(frags: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, prevmark: i32, mark: i32, boxes: i32) -> i32 {
+    // `rd-tokens-in` with nothing logged.
+    return rd_tokens_in(frags, tokens, prevmark, mark, boxes, &mut crate::port::Cells::new(), 0);
 }
 pub fn rd_margins_safe_count(model: &mut crate::port::Cells, n: i32) -> i32 {
     // 1 when no box has a negative margin, or a percentage one not yet
@@ -1140,7 +1159,7 @@ pub fn rd_margins_safe(model: &mut crate::port::Cells) -> i32 {
     let n: i32 = bm_count(model);
     return rd_margins_safe_count(model, n);
 }
-pub fn rd_token_room(mut tokens: &mut crate::port::Cells, boxes: i32, room: i32, capped: i32) -> i32 {
+pub fn rd_token_room_in(mut tokens: &mut crate::port::Cells, boxes: i32, room: i32, capped: i32, mut log: &mut crate::port::Cells, logon: i32) -> i32 {
     // The token arena with the page's own room one cell past its last
     // box, which `bl-page-room` reads (P3.13 b-lite): a float that fits
     // a page and not the room left goes to the next page, and one
@@ -1152,9 +1171,9 @@ pub fn rd_token_room(mut tokens: &mut crate::port::Cells, boxes: i32, room: i32,
     // the three cells rewritten in place after that.
     if crate::port::cells_len(tokens) >= ((boxes * 2) + 3) {
         crate::port::cells_drop(tokens, (boxes * 2) + 3);
-        crate::port::cells_set(tokens, boxes, room);
-        crate::port::cells_set(tokens, boxes + 1, -1);
-        crate::port::cells_set(tokens, boxes + 2, capped);
+        rd_tok_put(tokens, boxes, room, log, logon);
+        rd_tok_put(tokens, boxes + 1, -1, log, logon);
+        rd_tok_put(tokens, boxes + 2, capped, log, logon);
         return 0;
     }
     if crate::port::cells_len(tokens) > boxes {
@@ -1170,6 +1189,10 @@ pub fn rd_token_room(mut tokens: &mut crate::port::Cells, boxes: i32, room: i32,
         crate::port::cells_push(tokens, 0);
     }
     return 0;
+}
+pub fn rd_token_room(mut tokens: &mut crate::port::Cells, boxes: i32, room: i32, capped: i32) -> i32 {
+    // `rd-token-room-in` with nothing logged.
+    return rd_token_room_in(tokens, boxes, room, capped, &mut crate::port::Cells::new(), 0);
 }
 pub(crate) fn rd_segment_break(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, brk: &mut crate::port::Cells, parent: i32, slot: i32) -> i32 {
     let child: i32 = bx_kid(boxes, kids, parent, slot);
@@ -1441,8 +1464,11 @@ pub fn rd_pst_capped() -> i32 {
 pub fn rd_pst_most() -> i32 {
     return 8;
 }
-pub fn rd_pst_stride() -> i32 {
+pub fn rd_pst_log() -> i32 {
     return 9;
+}
+pub fn rd_pst_stride() -> i32 {
+    return 10;
 }
 pub fn rd_pages_open(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut pagefrags: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, sizes: &mut crate::port::Cells, rootbox: i32, avail: i32, room: i32, mode: i32, dir: i32, printed: i32, section_root: i32, path: &mut crate::port::Cells, starts: &mut crate::port::Cells, dirty: &mut crate::port::Cells, mut records: &mut crate::port::Cells, mut previous: &mut crate::port::Cells, mut old_frags: &mut crate::port::Cells, mut old_links: &mut crate::port::Cells, mut old_results: &mut crate::port::Cells, mut old_roots: &mut crate::port::Cells, mut work: &mut crate::port::Cells, mut pst: &mut crate::port::Cells) -> i32 {
     // One fragment per page, in `pagefrags`. Answers how many pages.
@@ -1504,6 +1530,7 @@ pub fn rd_pages_step(mut frags: &mut crate::port::Cells, mut links: &mut crate::
     let lead: i32 = crate::port::cells_at(pst, rd_pst_lead());
     let most: i32 = crate::port::cells_at(pst, rd_pst_most());
     let capped: i32 = crate::port::cells_at(pst, rd_pst_capped());
+    let logon: i32 = crate::port::cells_at(pst, rd_pst_log());
     let mut going: i32 = 1;
     let mut prevmark: i32 = crate::port::cells_at(pst, rd_pst_prevmark());
     let mut last_mark: i32 = crate::port::cells_at(pst, rd_pst_last_mark());
@@ -1527,7 +1554,7 @@ pub fn rd_pages_step(mut frags: &mut crate::port::Cells, mut links: &mut crate::
     let next_physical: i32 = (p + 1) + (printed * lead);
     let available: i32 = bl_root_room(model, rootbox, rd_is_first(p), bl_fragment_room(rd_page_room(sizes, p, room)));
     let next_available: i32 = bl_fragment_room(rd_page_room(sizes, p + 1, room));
-    rd_token_room(tokens, bx_count(boxes), available, capped);
+    rd_token_room_in(tokens, bx_count(boxes), available, capped, pst, logon);
     let entry: i32 = rd_segment_entry(path, starts, tokens, section_root, p);
     let mut take: i32 = 0;
     if (entry >= 0) && (entry != current) {
@@ -1548,7 +1575,7 @@ pub fn rd_pages_step(mut frags: &mut crate::port::Cells, mut links: &mut crate::
         if fr_is_complete(frags, last) == 1 {
             going = 0;
         } else {
-            rd_tokens(frags, tokens, prevmark, last_mark, bx_count(boxes));
+            rd_tokens_in(frags, tokens, prevmark, last_mark, bx_count(boxes), pst, logon);
             prevmark = last_mark;
         }
     } else {
@@ -1565,7 +1592,7 @@ pub fn rd_pages_step(mut frags: &mut crate::port::Cells, mut links: &mut crate::
             if fr_is_complete(frags, frag) == 1 {
                 going = 0;
             } else {
-                rd_tokens(frags, tokens, prevmark, mark, bx_count(boxes));
+                rd_tokens_in(frags, tokens, prevmark, mark, bx_count(boxes), pst, logon);
                 prevmark = mark;
                 // AND A SPREAD BREAK MAY WANT A BLANK PAGE FIRST
                 // (D721): `break-before: left` forces `one or two
@@ -1690,6 +1717,63 @@ pub fn rd_page_starts_same(a: &mut crate::port::Cells, b: &mut crate::port::Cell
         i += 1;
     }
     return 1;
+}
+pub fn rd_pm_header() -> i32 {
+    return 9;
+}
+pub fn rd_page_mark(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, results: &mut crate::port::Cells, struts: &mut crate::port::Cells, kidbuf: &mut crate::port::Cells, pagefrags: &mut crate::port::Cells, records: &mut crate::port::Cells, tokens: &mut crate::port::Cells, pst: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // The start the next `rd-pages-step` lays out from, into `out`,
+    // without the tokens: `pst`'s log holds what they were.
+    crate::port::cells_drop(out, 0);
+    crate::port::cells_push(out, crate::port::cells_len(frags));
+    crate::port::cells_push(out, crate::port::cells_len(links));
+    crate::port::cells_push(out, crate::port::cells_len(results));
+    crate::port::cells_push(out, crate::port::cells_len(struts));
+    crate::port::cells_push(out, crate::port::cells_len(kidbuf));
+    crate::port::cells_push(out, crate::port::cells_len(pagefrags));
+    crate::port::cells_push(out, crate::port::cells_len(records));
+    crate::port::cells_push(out, crate::port::cells_len(tokens));
+    crate::port::cells_push(out, crate::port::cells_len(pst));
+    crate::port::cells_append(out, pst, 0, rd_pst_stride());
+    crate::port::cells_append(out, records, 0, crate::port::cells_len(records));
+    return crate::port::cells_len(out);
+}
+pub fn rd_page_unwind(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut pagefrags: &mut crate::port::Cells, mut records: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, mut pst: &mut crate::port::Cells, saved: &mut crate::port::Cells, from: i32) -> i32 {
+    // Back to the start `rd-page-mark` kept at `saved`'s offset `from`:
+    // every page laid out since is dropped, the token writes logged
+    // since are undone, and the next step lays the page out again.
+    // Answers the page it starts.
+    let h: i32 = rd_pm_header();
+    let nrec: i32 = crate::port::cells_at(saved, from + 6);
+    let ntok: i32 = crate::port::cells_at(saved, from + 7);
+    let logged: i32 = crate::port::cells_at(saved, from + 8);
+    let at: i32 = (from + h) + rd_pst_stride();
+    crate::port::cells_drop(frags, crate::port::cells_at(saved, from));
+    crate::port::cells_drop(links, crate::port::cells_at(saved, from + 1));
+    crate::port::cells_drop(results, crate::port::cells_at(saved, from + 2));
+    crate::port::cells_drop(struts, crate::port::cells_at(saved, from + 3));
+    crate::port::cells_drop(kidbuf, crate::port::cells_at(saved, from + 4));
+    crate::port::cells_drop(pagefrags, crate::port::cells_at(saved, from + 5));
+    while crate::port::cells_len(pst) > logged {
+        let un: i32 = crate::port::cells_len(pst);
+        let uat: i32 = crate::port::cells_at(pst, un - 2);
+        let uold: i32 = crate::port::cells_at(pst, un - 1);
+        crate::port::cells_drop(pst, un - 2);
+        if uat < crate::port::cells_len(tokens) {
+            crate::port::cells_set(tokens, uat, uold);
+        }
+    }
+    let mut k: i32 = 0;
+    while k < rd_pst_stride() {
+        crate::port::cells_set(pst, k, crate::port::cells_at(saved, (from + h) + k));
+        k += 1;
+    }
+    crate::port::cells_drop(records, 0);
+    crate::port::cells_append(records, saved, at, nrec);
+    if crate::port::cells_len(tokens) > ntok {
+        crate::port::cells_drop(tokens, ntok);
+    }
+    return crate::port::cells_len(pagefrags);
 }
 pub fn rd_page_frags_mode(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut pagefrags: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, sizes: &mut crate::port::Cells, rootbox: i32, avail: i32, room: i32, mode: i32, dir: i32, printed: i32) -> i32 {
     return rd_page_frags_core(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, avail, room, mode, dir, printed, -1, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());

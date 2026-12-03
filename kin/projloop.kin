@@ -77,7 +77,7 @@
             [nome.limits :refer [lk-rounds]]
             [nome.settle :refer [se-running se-settled se-cycling se-push
                                  se-status se-rounds se-winner se-holds se-cycle-length]]
-            [nome.round :refer [rd-block-flow-chain rd-bands-merge rd-bix-parents rd-para-bands-of rd-place-page-in rd-is-float rd-pages-open rd-pages-step rd-pages-close rd-page-start-state rd-page-rewind rd-bands-stride rd-wants-side rd-ortho-widths rd-ortho-turn rd-stretch-pcts rd-abs-widths rd-printed-break rd-printed-frags-reusing
+            [nome.round :refer [rd-block-flow-chain rd-bands-merge rd-bix-parents rd-para-bands-of rd-place-page-in rd-is-float rd-pages-open rd-pages-step rd-pages-close rd-page-mark rd-page-unwind rd-pst-log rd-bands-stride rd-wants-side rd-ortho-widths rd-ortho-turn rd-stretch-pcts rd-abs-widths rd-printed-break rd-printed-frags-reusing
                                 rd-segment-plan rd-token-pages rd-placements rd-placements-in rd-line-windows
                                 rd-para-bands rd-bands-begin rd-bands-step
                                 rd-bands-same rd-push-band-digests
@@ -849,7 +849,8 @@
 ;; moved are put into the round's bands (`pj-bands-put`) and re-fitted alone
 ;; (`tp-refit-in`), each at most four times a round, and the pages are laid
 ;; out again from the start of the page before the first one's
-;; (`rd-page-rewind`). The pin rule (D1069) runs page by page. The round
+;; (`rd-page-unwind`: a page's start is a mark in the tokens' log, D1490,
+;; not a copy of the token arena). The pin rule (D1069) runs page by page. The round
 ;; still derives every band afterwards and settles when they are the ones it
 ;; fitted against, so the answer is one of the round loop's fixpoints (SPEC
 ;; 2.2.1); over the four-host inventory it is the same one.
@@ -1081,6 +1082,9 @@
                               boxes kids facts model flts brk lines psizes broot inline room mode dir
                               1 -1 (new-cells) (new-cells) (new-cells) prec (new-cells) (new-cells)
                               (new-cells) (new-cells) (new-cells) work pst))
+    (comment "THE TOKENS' WRITES LOGGED (D1490), so a kept start is a mark in")
+    (comment "the log and not a copy of every box's token.")
+    (cells-set pst (rd-pst-log) 1)
     (while (== going 1)
       (do (set p (cells-len pagefrags))
           (comment "THE STARTS KEPT ARE THOSE OF THE PAGE BEFORE THE FIRST PAGE")
@@ -1103,9 +1107,9 @@
                       ^Cells kept2 (new-cells) ^:mut ^I32 c3 0 ^:mut ^I32 moved 0]
                   (if (< cut-at (cells-len sidx)) (set cut (cells-at sidx cut-at)))
                   (comment "The arena is compacted only once what it no longer")
-                  (comment "needs outweighs what it keeps: a start is a token per")
-                  (comment "box, and copying the kept ones every page was most of")
-                  (comment "the loop's own cost.")
+                  (comment "needs outweighs what it keeps. A start is a mark in")
+                  (comment "the tokens' log since D1490, a few cells, where it")
+                  (comment "was a token per box (D1471).")
                   (if (> cut (- (cells-len states) cut))
                     (do (cells-append kept2 states cut (- (cells-len states) cut))
                         (cells-drop states 0)
@@ -1126,7 +1130,7 @@
             (do (cells-set first (cells-at flog (- (cells-len flog) 2)) -1)
                 (cells-drop flog (- (cells-len flog) 2))))
           (cells-push sidx (cells-len states))
-          (rd-page-start-state frags links results struts kidbuf pagefrags prec tokens pst ps)
+          (rd-page-mark frags links results struts kidbuf pagefrags prec tokens pst ps)
           (cells-append states ps 0 (cells-len ps))
           (set going (rd-pages-step frags links results struts kidbuf pagefrags cands tokens intr heights
                                     boxes kids facts model flts brk lines psizes broot inline room mode dir
@@ -1215,12 +1219,8 @@
                               (set back (- back 1))
                               (if (< back sbase) (set back sbase))
                               (if (< back 0) (set back 0))
-                              (let [^I32 s0 (cells-at sidx (- back sbase))
-                                    ^:mut ^I32 s1 (cells-len states)]
-                                (if (< (+ (- back sbase) 1) (cells-len sidx)) (set s1 (cells-at sidx (+ (- back sbase) 1))))
-                                (cells-drop ps 0)
-                                (cells-append ps states s0 (- s1 s0))
-                                (rd-page-rewind frags links results struts kidbuf pagefrags prec tokens pst ps))
+                              (rd-page-unwind frags links results struts kidbuf pagefrags prec tokens pst
+                                              states (cells-at sidx (- back sbase)))
                               (set going 1)
                               (set relaid (+ relaid 1))))))))))))
     (rd-pages-close frags links results struts kidbuf pagefrags cands tokens intr heights

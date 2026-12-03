@@ -1210,8 +1210,22 @@
 ;; terminates -- and a loop whose termination is an argument rather than a bound
 ;; is a loop that hangs the day the argument is wrong.
 
-(defn ^:pub ^I32 rd-tokens [^Cells frags ^:mut ^Cells tokens ^I32 prevmark
-                            ^I32 mark ^I32 boxes]
+(defn ^:pub ^I32 rd-tok-put [^:mut ^Cells tokens ^I32 at ^I32 v
+                             ^:mut ^Cells log ^I32 logon]
+  (comment "One token cell written, and with `logon` its old value logged")
+  (comment "first (D1490): `log` gets the cell and the value it held, so a")
+  (comment "page's start is where the log stood, not a copy of every box's")
+  (comment "cell. A write that changes nothing logs nothing.")
+  (if (== logon 1)
+    (let [^I32 old (cells-at tokens at)]
+      (if (!= old v)
+        (do (cells-push log at)
+            (cells-push log old)))))
+  (cells-set tokens at v)
+  (return 0))
+
+(defn ^:pub ^I32 rd-tokens-in [^Cells frags ^:mut ^Cells tokens ^I32 prevmark
+                               ^I32 mark ^I32 boxes ^:mut ^Cells log ^I32 logon]
   (comment "The token for the NEXT page, read off the page just laid out:")
   (comment "every fragment row this call added that STOPPED names where its")
   (comment "box carries on, and a row that finished names nothing. One cell")
@@ -1257,7 +1271,7 @@
       (do (let [^I32 undobox (fr-at frags u (ff-box))]
             (if (< undobox boxes)
               (if (!= (cells-at tokens undobox) (fr-pf-placed))
-                (cells-set tokens undobox (fr-complete)))))
+                (rd-tok-put tokens undobox (fr-complete) log logon))))
           (set u (+ u 1)))))
   (let [^I32 n (fr-count frags)
         ^:mut ^I32 r mark]
@@ -1266,12 +1280,12 @@
                 ^I32 stop (fr-at frags r (ff-break))]
             (if (>= stop 0)
               (if (< box boxes)
-                (do (cells-set tokens box stop)
+                (do (rd-tok-put tokens box stop log logon)
                     (comment "AND WHAT IT CONSUMED (D1215), beside the token:")
                     (comment "the consumed region past the page's three cells.")
                     (if (>= (cells-len tokens) (+ (* boxes 2) 3))
-                      (cells-set tokens (+ (+ boxes 3) box)
-                                 (fr-at frags r (ff-consumed)))))))
+                      (rd-tok-put tokens (+ (+ boxes 3) box)
+                                  (fr-at frags r (ff-consumed)) log logon)))))
             (comment "AND A ROW THAT FINISHED UNDOES AN EARLIER ONE THAT")
             (comment "STOPPED (D1013): a paragraph that broke at the foot of")
             (comment "one column and ended in the next has both on this page,")
@@ -1281,7 +1295,7 @@
             (comment "measure passes are dropped before the real one.")
             (if (== stop (fr-complete))
               (if (< box boxes)
-                (do (cells-set tokens box stop)
+                (do (rd-tok-put tokens box stop log logon)
                     (comment "AND A SLICE'S CONTINUATION (B1, D1296): a")
                     (comment "monolithic box too tall for its page finished")
                     (comment "here but showed only a band of itself, and the")
@@ -1290,8 +1304,8 @@
                     (comment "clears.")
                     (if (>= box 0)
                       (if (>= (cells-len tokens) (+ (* boxes 2) 3))
-                        (cells-set tokens (+ (+ boxes 3) box)
-                                   (fr-band-out frags r)))))))
+                        (rd-tok-put tokens (+ (+ boxes 3) box)
+                                    (fr-band-out frags r) log logon))))))
             (comment "AND A DEFERRED FLOAT'S MARKER (P3.13 b-lite) is its")
             (comment "own cell: place me at the next page's top.")
             (if (or (== stop (fr-deferred))
@@ -1299,9 +1313,14 @@
                         (or (== stop (fr-pf-deferred-end))
                             (or (== stop (fr-pf-placed)) (== (fr-pf-is-wait stop) 1)))))
               (if (< box boxes)
-                (cells-set tokens box stop))))
+                (rd-tok-put tokens box stop log logon))))
           (set r (+ r 1))))
     (return 0)))
+
+(defn ^:pub ^I32 rd-tokens [^Cells frags ^:mut ^Cells tokens ^I32 prevmark
+                            ^I32 mark ^I32 boxes]
+  (comment "`rd-tokens-in` with nothing logged.")
+  (return (rd-tokens-in frags tokens prevmark mark boxes (new-cells) 0)))
 
 (defn ^:pub ^I32 rd-margins-safe-count [^Cells model ^I32 n]
   (comment "1 when no box has a negative margin, or a percentage one not yet")
@@ -1326,8 +1345,8 @@
   (let [^I32 n (bm-count model)]
     (return (rd-margins-safe-count model n))))
 
-(defn ^:pub ^I32 rd-token-room [^:mut ^Cells tokens ^I32 boxes ^I32 room
-                          ^I32 capped]
+(defn ^:pub ^I32 rd-token-room-in [^:mut ^Cells tokens ^I32 boxes ^I32 room
+                                   ^I32 capped ^:mut ^Cells log ^I32 logon]
   (comment "The token arena with the page's own room one cell past its last")
   (comment "box, which `bl-page-room` reads (P3.13 b-lite): a float that fits")
   (comment "a page and not the room left goes to the next page, and one")
@@ -1339,9 +1358,9 @@
   (comment "the three cells rewritten in place after that.")
   (if (>= (cells-len tokens) (+ (* boxes 2) 3))
     (do (cells-drop tokens (+ (* boxes 2) 3))
-        (cells-set tokens boxes room)
-        (cells-set tokens (+ boxes 1) -1)
-        (cells-set tokens (+ boxes 2) capped)
+        (rd-tok-put tokens boxes room log logon)
+        (rd-tok-put tokens (+ boxes 1) -1 log logon)
+        (rd-tok-put tokens (+ boxes 2) capped log logon)
         (return 0)))
   (if (> (cells-len tokens) boxes)
     (cells-drop tokens boxes))
@@ -1353,6 +1372,11 @@
   (while (< (cells-len tokens) (+ (* boxes 2) 3))
     (cells-push tokens 0))
   (return 0))
+
+(defn ^:pub ^I32 rd-token-room [^:mut ^Cells tokens ^I32 boxes ^I32 room
+                          ^I32 capped]
+  (comment "`rd-token-room-in` with nothing logged.")
+  (return (rd-token-room-in tokens boxes room capped (new-cells) 0)))
 
 ;; Layout can resume at a forced break in the ordinary root flow. Keep the
 ;; path to that flow and the chapter of each descendant box.
@@ -1552,7 +1576,8 @@
 (defn ^:pub ^I32 rd-pst-lead [] (return 6))
 (defn ^:pub ^I32 rd-pst-capped [] (return 7))
 (defn ^:pub ^I32 rd-pst-most [] (return 8))
-(defn ^:pub ^I32 rd-pst-stride [] (return 9))
+(defn ^:pub ^I32 rd-pst-log [] (return 9))
+(defn ^:pub ^I32 rd-pst-stride [] (return 10))
 
 (defn ^:pub ^I32 rd-pages-open [^:mut ^Cells frags ^:mut ^Cells links
                                 ^:mut ^Cells results ^:mut ^Cells struts
@@ -1639,6 +1664,7 @@
   (let [^I32 lead (cells-at pst (rd-pst-lead))
         ^I32 most (cells-at pst (rd-pst-most))
         ^I32 capped (cells-at pst (rd-pst-capped))
+        ^I32 logon (cells-at pst (rd-pst-log))
         ^:mut ^I32 going 1
         ^:mut ^I32 prevmark (cells-at pst (rd-pst-prevmark))
         ^:mut ^I32 last-mark (cells-at pst (rd-pst-last-mark))
@@ -1664,7 +1690,7 @@
                     ^I32 available (bl-root-room model rootbox (rd-is-first p)
                                                  (bl-fragment-room (rd-page-room sizes p room)))
                     ^I32 next-available (bl-fragment-room (rd-page-room sizes (+ p 1) room))]
-                (rd-token-room tokens (bx-count boxes) available capped)
+                (rd-token-room-in tokens (bx-count boxes) available capped pst logon)
                 (let [^I32 entry (rd-segment-entry path starts tokens section-root p)
                       ^:mut ^I32 take 0]
                   (if (and (>= entry 0) (!= entry current))
@@ -1683,7 +1709,8 @@
                         (let [^I32 last (cells-at pagefrags (- (cells-len pagefrags) 1))]
                           (if (== (fr-is-complete frags last) 1)
                             (set going 0)
-                            (do (rd-tokens frags tokens prevmark last-mark (bx-count boxes))
+                            (do (rd-tokens-in frags tokens prevmark last-mark (bx-count boxes)
+                                              pst logon)
                                 (set prevmark last-mark)))))
                     (do (set last-mark mark) (set laid (+ laid 1))
                 ;; D1385: a root block-start margin the first page cannot hold
@@ -1703,7 +1730,7 @@
                     (limit-breach (lk-pages) (cells-len pagefrags)))
                   (if (== (fr-is-complete frags frag) 1)
                     (set going 0)
-                    (do (rd-tokens frags tokens prevmark mark (bx-count boxes))
+                    (do (rd-tokens-in frags tokens prevmark mark (bx-count boxes) pst logon)
                         (set prevmark mark)
                         (comment "AND A SPREAD BREAK MAY WANT A BLANK PAGE FIRST")
                         (comment "(D721): `break-before: left` forces `one or two")
@@ -1863,6 +1890,72 @@
       (do (if (!= (cells-at a (+ ta i)) (cells-at b (+ tb i))) (return 0))
           (set i (+ i 1))))
     (return 1)))
+
+;; A PAGE'S START AS A MARK (D1490): `rd-page-start-state` copies the token
+;; arena, two cells a box, so a caller that keeps every page's start pays
+;; pages times boxes. With `rd-pst-log` set, `rd-pages-step` logs each token
+;; cell it changes (`rd-tok-put`) past `pst`'s own cells, and a start is
+;; where that log stood: nine cells of where the arenas stood (the eight
+;; `rd-page-start-state` keeps and `pst`'s length), the loop's variables and
+;; the segment records. `rd-page-unwind` undoes the log back to it, newest
+;; first, which leaves the tokens cell for cell as they were.
+
+(defn ^:pub ^I32 rd-pm-header [] (return 9))
+
+(defn ^:pub ^I32 rd-page-mark [^Cells frags ^Cells links ^Cells results
+                               ^Cells struts ^Cells kidbuf ^Cells pagefrags
+                               ^Cells records ^Cells tokens ^Cells pst
+                               ^:mut ^Cells out]
+  (comment "The start the next `rd-pages-step` lays out from, into `out`,")
+  (comment "without the tokens: `pst`'s log holds what they were.")
+  (cells-drop out 0)
+  (cells-push out (cells-len frags))
+  (cells-push out (cells-len links))
+  (cells-push out (cells-len results))
+  (cells-push out (cells-len struts))
+  (cells-push out (cells-len kidbuf))
+  (cells-push out (cells-len pagefrags))
+  (cells-push out (cells-len records))
+  (cells-push out (cells-len tokens))
+  (cells-push out (cells-len pst))
+  (cells-append out pst 0 (rd-pst-stride))
+  (cells-append out records 0 (cells-len records))
+  (return (cells-len out)))
+
+(defn ^:pub ^I32 rd-page-unwind [^:mut ^Cells frags ^:mut ^Cells links
+                                 ^:mut ^Cells results ^:mut ^Cells struts
+                                 ^:mut ^Cells kidbuf ^:mut ^Cells pagefrags
+                                 ^:mut ^Cells records ^:mut ^Cells tokens
+                                 ^:mut ^Cells pst ^Cells saved ^I32 from]
+  (comment "Back to the start `rd-page-mark` kept at `saved`'s offset `from`:")
+  (comment "every page laid out since is dropped, the token writes logged")
+  (comment "since are undone, and the next step lays the page out again.")
+  (comment "Answers the page it starts.")
+  (let [^I32 h (rd-pm-header) ^I32 nrec (cells-at saved (+ from 6))
+        ^I32 ntok (cells-at saved (+ from 7)) ^I32 logged (cells-at saved (+ from 8))
+        ^I32 at (+ (+ from h) (rd-pst-stride))]
+    (cells-drop frags (cells-at saved from))
+    (cells-drop links (cells-at saved (+ from 1)))
+    (cells-drop results (cells-at saved (+ from 2)))
+    (cells-drop struts (cells-at saved (+ from 3)))
+    (cells-drop kidbuf (cells-at saved (+ from 4)))
+    (cells-drop pagefrags (cells-at saved (+ from 5)))
+    (while (> (cells-len pst) logged)
+      (let [^I32 un (cells-len pst)
+            ^I32 uat (cells-at pst (- un 2))
+            ^I32 uold (cells-at pst (- un 1))]
+        (cells-drop pst (- un 2))
+        (if (< uat (cells-len tokens))
+          (cells-set tokens uat uold))))
+    (let [^:mut ^I32 k 0]
+      (while (< k (rd-pst-stride))
+        (do (cells-set pst k (cells-at saved (+ (+ from h) k)))
+            (set k (+ k 1)))))
+    (cells-drop records 0)
+    (cells-append records saved at nrec)
+    (if (> (cells-len tokens) ntok)
+      (cells-drop tokens ntok))
+    (return (cells-len pagefrags))))
 
 (defn ^:pub ^I32 rd-page-frags-mode [^:mut ^Cells frags ^:mut ^Cells links
                                 ^:mut ^Cells results ^:mut ^Cells struts

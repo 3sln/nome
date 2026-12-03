@@ -626,3 +626,84 @@ colbook12, −31% on gridbook12 (Go; [perf-checkpoint-2026-12.md §12.5](perf-ch
 Two engine rows pinned the old round counts and were updated: BA5's book
 settles in round 1 now, so it has no clean round to copy, and D1069's pinned
 paragraph is pinned inside round 1 and settles in three rounds, not five.
+
+### 8.9 D1490: a page's start as a mark in the tokens' log, and the frame path measured
+
+**The undo log.** D1475 left the stock books' gain falling with their
+length: the page-local fit keeps every page's start, and
+`rd-page-start-state` copies the whole token arena into it (a cell per box
+and a consumed cell per box). That copy grows with pages times boxes.
+
+- `rd-tok-put` writes one token cell. With the log on, it first appends
+  the cell and its old value to a log, and only when the value changes.
+- `rd-tokens-in` and `rd-token-room-in` are `rd-tokens` and
+  `rd-token-room` with every write through `rd-tok-put`. The old names
+  call them with the log off, so the footnote flow and the ordinary page
+  loop write nothing more.
+- The log lives in `pst` past the loop's own cells, switched on by a new
+  cell `rd-pst-log` (stride 9 → 10). `rd-pages-step` passes `pst` itself
+  as the log. Layout's own overlays (`bl-tok-set`) are pushed and undone
+  past the arena's end within a step, so the two writers above are the only
+  ones a page leaves behind.
+- `rd-page-mark` keeps a start as nine cells of where the arenas stood
+  (`rd-page-start-state`'s eight and `pst`'s length), the loop's variables
+  and the segment records: no tokens. `rd-page-unwind` truncates the
+  arenas, undoes the log newest first back to the mark, restores the loop's
+  variables and drops the tokens to their old length. It reads the mark in
+  place, so the page-local fit no longer copies the kept start out first.
+- `pj-page-local` turns the log on after `rd-pages-open` and keeps marks.
+  `rd-page-start-state`, `rd-page-rewind` and `rd-page-starts-same` stay as
+  they were: a full start is still the comparable value PP6 needs.
+
+**Checks.** A Go build kept a full copy of the tokens and the loop's
+variables at every mark and compared them, cell for cell, after every
+unwind, panicking on any difference. It ran over the 1,491 tracked `test/`
+HTML inputs with no difference and no failure, and over books 12 and 48,
+colbook12, gridbook12 and book192 (18, 18, 18, 71 and 281 unwinds) with
+none. The remote inventory is byte-identical (see the D1490 row).
+
+**Cost** ([perf-checkpoint-2026-12.md §12.6](perf-checkpoint-2026-12.md)):
+book192 −1.90% in Go and −2.70% in Rust, book48 −0.45% and −0.72%, every
+other workload within spread.
+
+**The frame path.** D1475 left the frame path (`fl-run`), which every
+realistic book takes, running whole rounds. A debug build printed, for each
+round, whether the bands held and how many page references changed
+(`xchanged`, D1113); [data/d1490/frame-rounds.txt](data/d1490/frame-rounds.txt):
+
+| Book | Round 1 | Round 2 | Round 3 | Round 4 | Rounds |
+|---|---|---|---|---|---:|
+| realistic12 | 382 refs, bands moved | 311, moved | 128, moved | 0, moved | 5 |
+| realistic48 | 1,382, moved | 1,313, moved | 1,077, moved | 0, moved | 5 |
+
+Rounds 1–3 change page references every time. SPEC §2.2.1 makes a round a
+function of the previous round's page assignments, so no band fit inside a
+round can settle them. Only the fifth round is there for the bands alone.
+Stopping the loop early (bytes differ) gives what each round costs:
+realistic48 takes 46.5, 54.1, 61.2 and 65.3 G at 2, 3, 4 and 5 rounds, and
+realistic12 13.8, 15.3 and 16.3 G at 3, 4 and 5. A page-local fit on the
+frame path could therefore save at most the fifth round: 6.2% of
+realistic48 and 6.5% of realistic12, before the page loop's own cost. On
+the page path that cost took most of a −15% ceiling (book12 gained 4.4%).
+
+To get there, the frame path needs all of what the page path needed:
+
+- `fl-run` as open, step and close. Its loop state is about 25 scalars and
+  30 arenas; several are a cell per node (`cursor`, `fstate`) or per box
+  (`tokens`, `current-tokens`, `ntokens`, the progress extents and the
+  track continuations), so a kept start needs its own undo log.
+- A per-page `fg-bands` for a page's paragraphs.
+- `tp-refit` on the frame path. That path runs its text pass in mode 1
+  because `fl-bind` reads the packed `texts` and `runs` every round, so a
+  re-fit would need the paragraphs re-packed as well.
+
+D1490 did not build it. A projected 2–3% on the realistic books does not
+pay for that much new state. The frame path's cost is in its rounds 2–4,
+which page references drive, and each costs a whole `fl-run`, a text pass
+that replays almost every paragraph, and `fg-bands`. Cheaper page-reference
+rounds would gain more than the fit.
+
+One cheaper idea was measured and dropped. Every page's frame could rebuild
+`fg-layout-model` when a left and a right page alternate. A Go prototype
+that kept one model per side moved realistic48 by +0.15% in instructions:
+the model is not rebuilt per page there.

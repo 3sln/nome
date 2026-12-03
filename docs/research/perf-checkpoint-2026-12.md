@@ -1096,3 +1096,25 @@ The stock books' gain falls with their length: the page loop keeps one start
 a page, and a start holds a token for every box of the document, so that
 copy grows with pages times boxes while the rounds it saves grow with pages.
 Raw numbers are in [data/d1475/perf-summary.txt](data/d1475/perf-summary.txt).
+
+### 12.6 D1490: a page's start as a mark in the tokens' log
+
+Main a0302f7b against the tree with D1490's undo log
+([break-in-layout.md §8.9](break-in-layout.md)), by the same method. Every
+workload's bytes were the same.
+
+| Workload | Go | Rust |
+|---|---:|---:|
+| book12 | 7.959 → 7.951 G (−0.11%) | 4.702 → 4.697 G (−0.10%) |
+| book48 | 30.985 → 30.846 G (−0.45%) | 18.443 → 18.310 G (−0.72%) |
+| book192 | 129.515 → 127.055 G (−1.90%) | 77.518 → 75.425 G (−2.70%) |
+| realistic12, realistic48 | +0.07%, +0.16% | −0.01%, −0.33% |
+| colbook12, gridbook12 | −0.11%, −0.09% | −0.09%, −0.11% |
+| mixed, invoices | +0.05%, −0.09% | −0.09%, −0.14% |
+
+The gain grows with the book, as §12.5 predicted: the copy it removes was
+pages times boxes. Taken with §12.5 (another sitting), book192 is about 3%
+below the round loop in both hosts. The realistic books take the frame path, which this
+does not touch. Their rounds are driven by page references, and a
+page-local fit there could save at most the last round, about 6% (§8.9).
+Raw numbers are in [data/d1490/perf-summary.txt](data/d1490/perf-summary.txt).

@@ -982,7 +982,22 @@ public final class Round {
         }
         return prog + (2 * rdLeadBlanks(brk, rootbox, prog));
     }
-    public static int rdTokens(nome.Port.Cells frags, nome.Port.Cells tokens, int prevmark, int mark, int boxes) {
+    public static int rdTokPut(nome.Port.Cells tokens, int at, int v, nome.Port.Cells log, int logon) {
+        // One token cell written, and with `logon` its old value logged
+        // first (D1490): `log` gets the cell and the value it held, so a
+        // page's start is where the log stood, not a copy of every box's
+        // cell. A write that changes nothing logs nothing.
+        if (logon == 1) {
+            int old = nome.Port.cellsAt(tokens, at);
+            if (old != v) {
+                nome.Port.cellsPush(log, at);
+                nome.Port.cellsPush(log, old);
+            }
+        }
+        nome.Port.cellsSet(tokens, at, v);
+        return 0;
+    }
+    public static int rdTokensIn(nome.Port.Cells frags, nome.Port.Cells tokens, int prevmark, int mark, int boxes, nome.Port.Cells log, int logon) {
         // The token for the NEXT page, read off the page just laid out:
         // every fragment row this call added that STOPPED names where its
         // box carries on, and a row that finished names nothing. One cell
@@ -1032,7 +1047,7 @@ public final class Round {
             int undobox = Fragment.frAt(frags, u, Fragment.ffBox());
             if (undobox < boxes) {
                 if (nome.Port.cellsAt(tokens, undobox) != Fragment.frPfPlaced()) {
-                    nome.Port.cellsSet(tokens, undobox, Fragment.frComplete());
+                    rdTokPut(tokens, undobox, Fragment.frComplete(), log, logon);
                 }
             }
             u += 1;
@@ -1044,11 +1059,11 @@ public final class Round {
             int stop = Fragment.frAt(frags, r, Fragment.ffBreak());
             if (stop >= 0) {
                 if (box < boxes) {
-                    nome.Port.cellsSet(tokens, box, stop);
+                    rdTokPut(tokens, box, stop, log, logon);
                     // AND WHAT IT CONSUMED (D1215), beside the token:
                     // the consumed region past the page's three cells.
                     if (nome.Port.cellsLen(tokens) >= ((boxes * 2) + 3)) {
-                        nome.Port.cellsSet(tokens, (boxes + 3) + box, Fragment.frAt(frags, r, Fragment.ffConsumed()));
+                        rdTokPut(tokens, (boxes + 3) + box, Fragment.frAt(frags, r, Fragment.ffConsumed()), log, logon);
                     }
                 }
             }
@@ -1061,7 +1076,7 @@ public final class Round {
             // measure passes are dropped before the real one.
             if (stop == Fragment.frComplete()) {
                 if (box < boxes) {
-                    nome.Port.cellsSet(tokens, box, stop);
+                    rdTokPut(tokens, box, stop, log, logon);
                     // AND A SLICE'S CONTINUATION (B1, D1296): a
                     // monolithic box too tall for its page finished
                     // here but showed only a band of itself, and the
@@ -1070,7 +1085,7 @@ public final class Round {
                     // clears.
                     if (box >= 0) {
                         if (nome.Port.cellsLen(tokens) >= ((boxes * 2) + 3)) {
-                            nome.Port.cellsSet(tokens, (boxes + 3) + box, Fragment.frBandOut(frags, r));
+                            rdTokPut(tokens, (boxes + 3) + box, Fragment.frBandOut(frags, r), log, logon);
                         }
                     }
                 }
@@ -1079,12 +1094,16 @@ public final class Round {
             // own cell: place me at the next page's top.
             if ((stop == Fragment.frDeferred()) || ((stop == Fragment.frPfDeferredStart()) || ((stop == Fragment.frPfDeferredEnd()) || ((stop == Fragment.frPfPlaced()) || (Fragment.frPfIsWait(stop) == 1))))) {
                 if (box < boxes) {
-                    nome.Port.cellsSet(tokens, box, stop);
+                    rdTokPut(tokens, box, stop, log, logon);
                 }
             }
             r += 1;
         }
         return 0;
+    }
+    public static int rdTokens(nome.Port.Cells frags, nome.Port.Cells tokens, int prevmark, int mark, int boxes) {
+        // `rd-tokens-in` with nothing logged.
+        return rdTokensIn(frags, tokens, prevmark, mark, boxes, nome.Port.newCells(), 0);
     }
     public static int rdMarginsSafeCount(nome.Port.Cells model, int n) {
         // 1 when no box has a negative margin, or a percentage one not yet
@@ -1110,7 +1129,7 @@ public final class Round {
         int n = Blocklayout.bmCount(model);
         return rdMarginsSafeCount(model, n);
     }
-    public static int rdTokenRoom(nome.Port.Cells tokens, int boxes, int room, int capped) {
+    public static int rdTokenRoomIn(nome.Port.Cells tokens, int boxes, int room, int capped, nome.Port.Cells log, int logon) {
         // The token arena with the page's own room one cell past its last
         // box, which `bl-page-room` reads (P3.13 b-lite): a float that fits
         // a page and not the room left goes to the next page, and one
@@ -1122,9 +1141,9 @@ public final class Round {
         // the three cells rewritten in place after that.
         if (nome.Port.cellsLen(tokens) >= ((boxes * 2) + 3)) {
             nome.Port.cellsDrop(tokens, (boxes * 2) + 3);
-            nome.Port.cellsSet(tokens, boxes, room);
-            nome.Port.cellsSet(tokens, boxes + 1, -1);
-            nome.Port.cellsSet(tokens, boxes + 2, capped);
+            rdTokPut(tokens, boxes, room, log, logon);
+            rdTokPut(tokens, boxes + 1, -1, log, logon);
+            rdTokPut(tokens, boxes + 2, capped, log, logon);
             return 0;
         }
         if (nome.Port.cellsLen(tokens) > boxes) {
@@ -1140,6 +1159,10 @@ public final class Round {
             nome.Port.cellsPush(tokens, 0);
         }
         return 0;
+    }
+    public static int rdTokenRoom(nome.Port.Cells tokens, int boxes, int room, int capped) {
+        // `rd-token-room-in` with nothing logged.
+        return rdTokenRoomIn(tokens, boxes, room, capped, nome.Port.newCells(), 0);
     }
     public static int rdSegmentBreak(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells brk, int parent, int slot) {
         int child = Boxtree.bxKid(boxes, kids, parent, slot);
@@ -1411,8 +1434,11 @@ public final class Round {
     public static int rdPstMost() {
         return 8;
     }
-    public static int rdPstStride() {
+    public static int rdPstLog() {
         return 9;
+    }
+    public static int rdPstStride() {
+        return 10;
     }
     public static int rdPagesOpen(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells pagefrags, nome.Port.Cells cands, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells sizes, int rootbox, int avail, int room, int mode, int dir, int printed, int sectionRoot, nome.Port.Cells path, nome.Port.Cells starts, nome.Port.Cells dirty, nome.Port.Cells records, nome.Port.Cells previous, nome.Port.Cells oldFrags, nome.Port.Cells oldLinks, nome.Port.Cells oldResults, nome.Port.Cells oldRoots, nome.Port.Cells work, nome.Port.Cells pst) {
         // One fragment per page, in `pagefrags`. Answers how many pages.
@@ -1474,6 +1500,7 @@ public final class Round {
         int lead = nome.Port.cellsAt(pst, rdPstLead());
         int most = nome.Port.cellsAt(pst, rdPstMost());
         int capped = nome.Port.cellsAt(pst, rdPstCapped());
+        int logon = nome.Port.cellsAt(pst, rdPstLog());
         int going = 1;
         int prevmark = nome.Port.cellsAt(pst, rdPstPrevmark());
         int lastMark = nome.Port.cellsAt(pst, rdPstLastMark());
@@ -1497,7 +1524,7 @@ public final class Round {
         int nextPhysical = (p + 1) + (printed * lead);
         int available = Blocklayout.blRootRoom(model, rootbox, rdIsFirst(p), Blocklayout.blFragmentRoom(rdPageRoom(sizes, p, room)));
         int nextAvailable = Blocklayout.blFragmentRoom(rdPageRoom(sizes, p + 1, room));
-        rdTokenRoom(tokens, Boxtree.bxCount(boxes), available, capped);
+        rdTokenRoomIn(tokens, Boxtree.bxCount(boxes), available, capped, pst, logon);
         int entry = rdSegmentEntry(path, starts, tokens, sectionRoot, p);
         int take = 0;
         if ((entry >= 0) && (entry != current)) {
@@ -1518,7 +1545,7 @@ public final class Round {
             if (Fragment.frIsComplete(frags, last) == 1) {
                 going = 0;
             } else {
-                rdTokens(frags, tokens, prevmark, lastMark, Boxtree.bxCount(boxes));
+                rdTokensIn(frags, tokens, prevmark, lastMark, Boxtree.bxCount(boxes), pst, logon);
                 prevmark = lastMark;
             }
         } else {
@@ -1535,7 +1562,7 @@ public final class Round {
                 if (Fragment.frIsComplete(frags, frag) == 1) {
                     going = 0;
                 } else {
-                    rdTokens(frags, tokens, prevmark, mark, Boxtree.bxCount(boxes));
+                    rdTokensIn(frags, tokens, prevmark, mark, Boxtree.bxCount(boxes), pst, logon);
                     prevmark = mark;
                     // AND A SPREAD BREAK MAY WANT A BLANK PAGE FIRST
                     // (D721): `break-before: left` forces `one or two
@@ -1660,6 +1687,63 @@ public final class Round {
             i += 1;
         }
         return 1;
+    }
+    public static int rdPmHeader() {
+        return 9;
+    }
+    public static int rdPageMark(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells pagefrags, nome.Port.Cells records, nome.Port.Cells tokens, nome.Port.Cells pst, nome.Port.Cells out) {
+        // The start the next `rd-pages-step` lays out from, into `out`,
+        // without the tokens: `pst`'s log holds what they were.
+        nome.Port.cellsDrop(out, 0);
+        nome.Port.cellsPush(out, nome.Port.cellsLen(frags));
+        nome.Port.cellsPush(out, nome.Port.cellsLen(links));
+        nome.Port.cellsPush(out, nome.Port.cellsLen(results));
+        nome.Port.cellsPush(out, nome.Port.cellsLen(struts));
+        nome.Port.cellsPush(out, nome.Port.cellsLen(kidbuf));
+        nome.Port.cellsPush(out, nome.Port.cellsLen(pagefrags));
+        nome.Port.cellsPush(out, nome.Port.cellsLen(records));
+        nome.Port.cellsPush(out, nome.Port.cellsLen(tokens));
+        nome.Port.cellsPush(out, nome.Port.cellsLen(pst));
+        nome.Port.cellsAppend(out, pst, 0, rdPstStride());
+        nome.Port.cellsAppend(out, records, 0, nome.Port.cellsLen(records));
+        return nome.Port.cellsLen(out);
+    }
+    public static int rdPageUnwind(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells pagefrags, nome.Port.Cells records, nome.Port.Cells tokens, nome.Port.Cells pst, nome.Port.Cells saved, int from) {
+        // Back to the start `rd-page-mark` kept at `saved`'s offset `from`:
+        // every page laid out since is dropped, the token writes logged
+        // since are undone, and the next step lays the page out again.
+        // Answers the page it starts.
+        int h = rdPmHeader();
+        int nrec = nome.Port.cellsAt(saved, from + 6);
+        int ntok = nome.Port.cellsAt(saved, from + 7);
+        int logged = nome.Port.cellsAt(saved, from + 8);
+        int at = (from + h) + rdPstStride();
+        nome.Port.cellsDrop(frags, nome.Port.cellsAt(saved, from));
+        nome.Port.cellsDrop(links, nome.Port.cellsAt(saved, from + 1));
+        nome.Port.cellsDrop(results, nome.Port.cellsAt(saved, from + 2));
+        nome.Port.cellsDrop(struts, nome.Port.cellsAt(saved, from + 3));
+        nome.Port.cellsDrop(kidbuf, nome.Port.cellsAt(saved, from + 4));
+        nome.Port.cellsDrop(pagefrags, nome.Port.cellsAt(saved, from + 5));
+        while (nome.Port.cellsLen(pst) > logged) {
+            int un = nome.Port.cellsLen(pst);
+            int uat = nome.Port.cellsAt(pst, un - 2);
+            int uold = nome.Port.cellsAt(pst, un - 1);
+            nome.Port.cellsDrop(pst, un - 2);
+            if (uat < nome.Port.cellsLen(tokens)) {
+                nome.Port.cellsSet(tokens, uat, uold);
+            }
+        }
+        int k = 0;
+        while (k < rdPstStride()) {
+            nome.Port.cellsSet(pst, k, nome.Port.cellsAt(saved, (from + h) + k));
+            k += 1;
+        }
+        nome.Port.cellsDrop(records, 0);
+        nome.Port.cellsAppend(records, saved, at, nrec);
+        if (nome.Port.cellsLen(tokens) > ntok) {
+            nome.Port.cellsDrop(tokens, ntok);
+        }
+        return nome.Port.cellsLen(pagefrags);
     }
     public static int rdPageFragsMode(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells pagefrags, nome.Port.Cells cands, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells sizes, int rootbox, int avail, int room, int mode, int dir, int printed) {
         return rdPageFragsCore(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, avail, room, mode, dir, printed, -1, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells());

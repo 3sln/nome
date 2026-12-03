@@ -20,7 +20,7 @@
   (:require [nome.lang :refer [I32 Cells]]
             [nome.test :refer [deftest assert-eq assert-eq-at assert-that
                                assert-that-at new-cells]]
-            [nome.port :refer [cells-push cells-len cells-at cells-drop cells-set cells-fill]]
+            [nome.port :refer [cells-push cells-len cells-at cells-drop cells-set cells-fill cells-append]]
             [nome.dom :refer [new-node append-child nk-document nk-element
                               nk-text]]
             [nome.adjoin :refer [af-push af-set af-bfc]]
@@ -80,7 +80,9 @@
                                 rd-page-start-state rd-page-rewind
                                 rd-page-starts-same rd-page-bands-in
                                 rd-bix-parents rd-para-bands-of
-                                rd-pst-prevmark]]
+                                rd-pst-prevmark rd-pst-log
+                                rd-tok-put rd-tokens-in rd-page-mark
+                                rd-page-unwind]]
             [nome.impose :refer [im-cut im-fold im-flip-long]]
             [nome.breaks :refer [bk-slice bk-auto bk-avoid bk-page bk-left bk-right
                                  bk-recto bk-verso]]
@@ -3725,6 +3727,139 @@
             (do (assert-eq (cells-at sf j) (cells-at frags j) "cell for cell again")
                 (set j (+ j 1)))))
         (assert-eq (cells-at sp 1) (cells-at pagefrags 1) "page two's fragment")))))
+
+;; A LOGGED WRITE KEEPS WHAT IT OVERWROTE (D1490), and only when it changes
+;; something: the log is the cell and its old value, newest last.
+(deftest test-a-logged-token-write-keeps-the-old-value-and-only-a-change-is-logged
+  (let [^Cells tokens (new-cells) ^Cells log (new-cells)]
+    (cells-push tokens 7) (cells-push tokens 8)
+    (rd-tok-put tokens 1 8 log 1)
+    (assert-eq (cells-len log) 0 "the same value logs nothing")
+    (rd-tok-put tokens 0 3 log 1)
+    (assert-eq (cells-at tokens 0) 3 "written")
+    (assert-eq (cells-len log) 2 "one entry")
+    (assert-eq (cells-at log 0) 0 "the cell")
+    (assert-eq (cells-at log 1) 7 "and what it held")
+    (rd-tok-put tokens 1 4 log 0)
+    (assert-eq (cells-at tokens 1) 4 "written unlogged")
+    (assert-eq (cells-len log) 2 "and nothing logged")))
+
+;; `rd-tokens-in` LOGGING WRITES THE SAME ARENA AS `rd-tokens`, and undoing its
+;; log newest first gives back the arena it started from (D1490). The fixture
+;; is `test-a-later-page-undoes-exactly-what-an-earlier-page-set`'s.
+(deftest test-a-logged-token-pass-is-the-pass-and-its-log-undoes-it
+  (let [^Cells frags (new-cells) ^Cells plain (new-cells) ^Cells logged (new-cells)
+        ^Cells log (new-cells) ^Cells before (new-cells)]
+    (fr-push frags 2 0 0 0 0 0 (fr-no-baseline) (fr-no-baseline) (fr-complete))
+    (fr-push frags 1 0 0 0 0 0 (fr-no-baseline) (fr-no-baseline) 5)
+    (rd-tokens frags plain 0 0 3)
+    (rd-tokens-in frags logged 0 0 3 log 1)
+    (fr-push frags 0 0 0 0 0 0 (fr-no-baseline) (fr-no-baseline) 9)
+    (rd-tokens frags plain 0 2 3)
+    (cells-append before logged 0 (cells-len logged))
+    (cells-drop log 0)
+    (rd-tokens-in frags logged 0 2 3 log 1)
+    (assert-eq (cells-len logged) (cells-len plain) "as long")
+    (let [^:mut ^I32 i 0]
+      (while (< i (cells-len plain))
+        (do (assert-eq (cells-at logged i) (cells-at plain i) "cell for cell")
+            (set i (+ i 1)))))
+    (assert-that (> (cells-len log) 0) "page two changed cells")
+    (while (> (cells-len log) 0)
+      (let [^I32 un (cells-len log)]
+        (cells-set logged (cells-at log (- un 2)) (cells-at log (- un 1)))
+        (cells-drop log (- un 2))))
+    (let [^:mut ^I32 j 0]
+      (while (< j (cells-len before))
+        (do (assert-eq (cells-at logged j) (cells-at before j) "back to page two's start")
+            (set j (+ j 1)))))))
+
+;; A MARK UNWOUND IS THE START IT MARKED (D1490): three pages, two forced
+;; breaks, the tokens' writes logged. Page two's start is kept both ways --
+;; a mark and the full value -- the last two pages laid out, the mark unwound:
+;; the tokens and the loop's variables are page two's full start cell for
+;; cell, the log is back where it stood, and page two lays out again to the
+;; same fragments.
+(deftest test-a-page-mark-unwound-is-the-start-it-marked
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells brk (new-cells) ^Cells slotof (new-cells)
+        ^Cells text (new-cells) ^Cells flts (new-cells)
+        ^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells scratch (new-cells) ^Cells fkids (new-cells)
+        ^Cells fstack (new-cells) ^Cells cands (new-cells)
+        ^Cells intr (new-cells) ^Cells heights (new-cells)
+        ^Cells lines (new-cells) ^Cells sizes (new-cells)
+        ^Cells sf (new-cells) ^Cells sl (new-cells) ^Cells sr (new-cells)
+        ^Cells ss (new-cells) ^Cells sk (new-cells) ^Cells sp (new-cells)
+        ^Cells st (new-cells) ^Cells records (new-cells) ^Cells pst (new-cells)
+        ^Cells work (new-cells) ^Cells m1 (new-cells) ^Cells f1 (new-cells)
+        ^Cells f2 (new-cells) ^Cells frags2 (new-cells)]
+    (let [^I32 root (build-doc nodes disp facts model brk 3 3200)]
+      (cells-drop brk 0)
+      (push-break brk (bk-auto))
+      (push-break brk (bk-auto))
+      (push-break brk (bk-page))
+      (push-break brk (bk-page))
+      (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
+                                   slotof text disp (new-cells) root)]
+        (rd-pages-open sf sl sr ss sk sp cands st intr heights boxes kids
+                       facts model flts brk lines sizes rootbox 12800 6400
+                       (wm-horizontal-tb) (wm-ltr) 0 -1 (new-cells)
+                       (new-cells) (new-cells) records (new-cells)
+                       (new-cells) (new-cells) (new-cells) (new-cells)
+                       work pst)
+        (cells-set pst (rd-pst-log) 1)
+        (rd-pages-step sf sl sr ss sk sp cands st intr heights boxes kids
+                       facts model flts brk lines sizes rootbox 12800 6400
+                       (wm-horizontal-tb) (wm-ltr) 0 -1 (new-cells)
+                       (new-cells) (new-cells) records (new-cells)
+                       (new-cells) (new-cells) (new-cells) (new-cells)
+                       work pst)
+        (rd-page-mark sf sl sr ss sk sp records st pst m1)
+        (rd-page-start-state sf sl sr ss sk sp records st pst f1)
+        (let [^I32 logged (cells-len pst)]
+          (rd-pages-step sf sl sr ss sk sp cands st intr heights boxes kids
+                         facts model flts brk lines sizes rootbox 12800 6400
+                         (wm-horizontal-tb) (wm-ltr) 0 -1 (new-cells)
+                         (new-cells) (new-cells) records (new-cells)
+                         (new-cells) (new-cells) (new-cells) (new-cells)
+                         work pst)
+          (assert-that (> (cells-len pst) logged) "page two's writes logged")
+          (assert-eq (rd-pages-step sf sl sr ss sk sp cands st intr heights boxes kids
+                                    facts model flts brk lines sizes rootbox 12800 6400
+                                    (wm-horizontal-tb) (wm-ltr) 0 -1 (new-cells)
+                                    (new-cells) (new-cells) records (new-cells)
+                                    (new-cells) (new-cells) (new-cells) (new-cells)
+                                    work pst)
+                     0 "page three, the last")
+          (cells-append frags2 sf 0 (cells-len sf))
+          (assert-eq (rd-page-unwind sf sl sr ss sk sp records st pst m1 0) 1
+                     "back to page two")
+          (assert-eq (cells-len pst) logged "the log where it stood")
+          (rd-page-start-state sf sl sr ss sk sp records st pst f2)
+          (assert-eq (cells-len f2) (cells-len f1) "as long as the full start")
+          (let [^:mut ^I32 i 0]
+            (while (< i (cells-len f1))
+              (do (assert-eq (cells-at f2 i) (cells-at f1 i) "the full start, cell for cell")
+                  (set i (+ i 1)))))
+          (rd-pages-step sf sl sr ss sk sp cands st intr heights boxes kids
+                         facts model flts brk lines sizes rootbox 12800 6400
+                         (wm-horizontal-tb) (wm-ltr) 0 -1 (new-cells)
+                         (new-cells) (new-cells) records (new-cells)
+                         (new-cells) (new-cells) (new-cells) (new-cells)
+                         work pst)
+          (rd-pages-step sf sl sr ss sk sp cands st intr heights boxes kids
+                         facts model flts brk lines sizes rootbox 12800 6400
+                         (wm-horizontal-tb) (wm-ltr) 0 -1 (new-cells)
+                         (new-cells) (new-cells) records (new-cells)
+                         (new-cells) (new-cells) (new-cells) (new-cells)
+                         work pst)
+          (assert-eq (cells-len sf) (cells-len frags2) "the same fragments")
+          (let [^:mut ^I32 j 0]
+            (while (< j (cells-len sf))
+              (do (assert-eq (cells-at sf j) (cells-at frags2 j) "cell for cell again")
+                  (set j (+ j 1))))))))))
 
 (deftest test-a-step-carries-the-loop-s-marks-to-the-next-page
   (comment "D1469: three pages, two forced breaks. A step leaves the mark")

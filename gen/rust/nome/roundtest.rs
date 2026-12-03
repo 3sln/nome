@@ -3448,6 +3448,126 @@ fn test_the_page_loop_in_steps_is_the_loop_and_a_kept_start_lays_its_page_out_ag
     crate::port::assert_eq(crate::port::cells_at(sp, 1), crate::port::cells_at(pagefrags, 1), "page two's fragment");
 }
 #[test]
+fn test_a_logged_token_write_keeps_the_old_value_and_only_a_change_is_logged() {
+    let tokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let log: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(tokens, 7);
+    crate::port::cells_push(tokens, 8);
+    rd_tok_put(tokens, 1, 8, log, 1);
+    crate::port::assert_eq(crate::port::cells_len(log), 0, "the same value logs nothing");
+    rd_tok_put(tokens, 0, 3, log, 1);
+    crate::port::assert_eq(crate::port::cells_at(tokens, 0), 3, "written");
+    crate::port::assert_eq(crate::port::cells_len(log), 2, "one entry");
+    crate::port::assert_eq(crate::port::cells_at(log, 0), 0, "the cell");
+    crate::port::assert_eq(crate::port::cells_at(log, 1), 7, "and what it held");
+    rd_tok_put(tokens, 1, 4, log, 0);
+    crate::port::assert_eq(crate::port::cells_at(tokens, 1), 4, "written unlogged");
+    crate::port::assert_eq(crate::port::cells_len(log), 2, "and nothing logged");
+}
+#[test]
+fn test_a_logged_token_pass_is_the_pass_and_its_log_undoes_it() {
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let plain: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let logged: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let log: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let before: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    fr_push(frags, 2, 0, 0, 0, 0, 0, fr_no_baseline(), fr_no_baseline(), fr_complete());
+    fr_push(frags, 1, 0, 0, 0, 0, 0, fr_no_baseline(), fr_no_baseline(), 5);
+    rd_tokens(frags, plain, 0, 0, 3);
+    rd_tokens_in(frags, logged, 0, 0, 3, log, 1);
+    fr_push(frags, 0, 0, 0, 0, 0, 0, fr_no_baseline(), fr_no_baseline(), 9);
+    rd_tokens(frags, plain, 0, 2, 3);
+    crate::port::cells_append(before, logged, 0, crate::port::cells_len(logged));
+    crate::port::cells_drop(log, 0);
+    rd_tokens_in(frags, logged, 0, 2, 3, log, 1);
+    crate::port::assert_eq(crate::port::cells_len(logged), crate::port::cells_len(plain), "as long");
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(plain) {
+        crate::port::assert_eq(crate::port::cells_at(logged, i), crate::port::cells_at(plain, i), "cell for cell");
+        i += 1;
+    }
+    crate::port::assert_that(crate::port::cells_len(log) > 0, "page two changed cells");
+    while crate::port::cells_len(log) > 0 {
+        let un: i32 = crate::port::cells_len(log);
+        crate::port::cells_set(logged, crate::port::cells_at(log, un - 2), crate::port::cells_at(log, un - 1));
+        crate::port::cells_drop(log, un - 2);
+    }
+    let mut j: i32 = 0;
+    while j < crate::port::cells_len(before) {
+        crate::port::assert_eq(crate::port::cells_at(logged, j), crate::port::cells_at(before, j), "back to page two's start");
+        j += 1;
+    }
+}
+#[test]
+fn test_a_page_mark_unwound_is_the_start_it_marked() {
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let disp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let brk: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let slotof: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let flts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let scratch: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fkids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fstack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cands: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let intr: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let heights: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lines: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sizes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sl: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sr: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ss: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sk: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let st: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let records: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pst: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let work: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let m1: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let f1: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let f2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let root: i32 = build_doc(nodes, disp, facts, model, brk, 3, 3200);
+    crate::port::cells_drop(brk, 0);
+    push_break(brk, bk_auto());
+    push_break(brk, bk_auto());
+    push_break(brk, bk_page());
+    push_break(brk, bk_page());
+    let rootbox: i32 = rd_boxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, &mut crate::port::Cells::new(), root);
+    rd_pages_open(sf, sl, sr, ss, sk, sp, cands, st, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, wm_horizontal_tb(), wm_ltr(), 0, -1, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), records, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), work, pst);
+    crate::port::cells_set(pst, rd_pst_log(), 1);
+    rd_pages_step(sf, sl, sr, ss, sk, sp, cands, st, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, wm_horizontal_tb(), wm_ltr(), 0, -1, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), records, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), work, pst);
+    rd_page_mark(sf, sl, sr, ss, sk, sp, records, st, pst, m1);
+    rd_page_start_state(sf, sl, sr, ss, sk, sp, records, st, pst, f1);
+    let logged: i32 = crate::port::cells_len(pst);
+    rd_pages_step(sf, sl, sr, ss, sk, sp, cands, st, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, wm_horizontal_tb(), wm_ltr(), 0, -1, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), records, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), work, pst);
+    crate::port::assert_that(crate::port::cells_len(pst) > logged, "page two's writes logged");
+    crate::port::assert_eq(rd_pages_step(sf, sl, sr, ss, sk, sp, cands, st, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, wm_horizontal_tb(), wm_ltr(), 0, -1, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), records, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), work, pst), 0, "page three, the last");
+    crate::port::cells_append(frags2, sf, 0, crate::port::cells_len(sf));
+    crate::port::assert_eq(rd_page_unwind(sf, sl, sr, ss, sk, sp, records, st, pst, m1, 0), 1, "back to page two");
+    crate::port::assert_eq(crate::port::cells_len(pst), logged, "the log where it stood");
+    rd_page_start_state(sf, sl, sr, ss, sk, sp, records, st, pst, f2);
+    crate::port::assert_eq(crate::port::cells_len(f2), crate::port::cells_len(f1), "as long as the full start");
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(f1) {
+        crate::port::assert_eq(crate::port::cells_at(f2, i), crate::port::cells_at(f1, i), "the full start, cell for cell");
+        i += 1;
+    }
+    rd_pages_step(sf, sl, sr, ss, sk, sp, cands, st, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, wm_horizontal_tb(), wm_ltr(), 0, -1, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), records, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), work, pst);
+    rd_pages_step(sf, sl, sr, ss, sk, sp, cands, st, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, wm_horizontal_tb(), wm_ltr(), 0, -1, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), records, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), work, pst);
+    crate::port::assert_eq(crate::port::cells_len(sf), crate::port::cells_len(frags2), "the same fragments");
+    let mut j: i32 = 0;
+    while j < crate::port::cells_len(sf) {
+        crate::port::assert_eq(crate::port::cells_at(sf, j), crate::port::cells_at(frags2, j), "cell for cell again");
+        j += 1;
+    }
+}
+#[test]
 fn test_a_step_carries_the_loop_s_marks_to_the_next_page() {
     // D1469: three pages, two forced breaks. A step leaves the mark
     // the next page's tokens are read from: page two's start.

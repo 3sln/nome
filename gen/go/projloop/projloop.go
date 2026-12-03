@@ -1319,6 +1319,9 @@ func pjPageLocal(frags *port.Cells, links *port.Cells, results *port.Cells, stru
 		textfaces.TfBoxParents(boxes, kids, intrParents)
 	}
 	going = round.RdPagesOpen(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, room, mode, dir, 1, -1, port.NewCells(), port.NewCells(), port.NewCells(), prec, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), work, pst)
+	// THE TOKENS' WRITES LOGGED (D1490), so a kept start is a mark in
+	// the log and not a copy of every box's token.
+	port.CellsSet(pst, round.RdPstLog(), 1)
 	for going == 1 {
 		p = port.CellsLen(pagefrags)
 		// THE STARTS KEPT ARE THOSE OF THE PAGE BEFORE THE FIRST PAGE
@@ -1357,9 +1360,9 @@ func pjPageLocal(frags *port.Cells, links *port.Cells, results *port.Cells, stru
 					cut = port.CellsAt(sidx, cutAt)
 				}
 				// The arena is compacted only once what it no longer
-				// needs outweighs what it keeps: a start is a token per
-				// box, and copying the kept ones every page was most of
-				// the loop's own cost.
+				// needs outweighs what it keeps. A start is a mark in
+				// the tokens' log since D1490, a few cells, where it
+				// was a token per box (D1471).
 				if cut > (port.CellsLen(states) - cut) {
 					port.CellsAppend(kept2, states, cut, port.CellsLen(states)-cut)
 					port.CellsDrop(states, 0)
@@ -1389,7 +1392,7 @@ func pjPageLocal(frags *port.Cells, links *port.Cells, results *port.Cells, stru
 			port.CellsDrop(flog, port.CellsLen(flog)-2)
 		}
 		port.CellsPush(sidx, port.CellsLen(states))
-		round.RdPageStartState(frags, links, results, struts, kidbuf, pagefrags, prec, tokens, pst, ps)
+		round.RdPageMark(frags, links, results, struts, kidbuf, pagefrags, prec, tokens, pst, ps)
 		port.CellsAppend(states, ps, 0, port.CellsLen(ps))
 		going = round.RdPagesStep(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, room, mode, dir, 1, -1, port.NewCells(), port.NewCells(), port.NewCells(), prec, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), work, pst)
 		port.CellsPush(poff, port.CellsLen(pall))
@@ -1510,14 +1513,7 @@ func pjPageLocal(frags *port.Cells, links *port.Cells, results *port.Cells, stru
 						if back < 0 {
 							back = 0
 						}
-						var s0 int32 = port.CellsAt(sidx, back-sbase)
-						var s1 int32 = port.CellsLen(states)
-						if ((back - sbase) + 1) < port.CellsLen(sidx) {
-							s1 = port.CellsAt(sidx, (back-sbase)+1)
-						}
-						port.CellsDrop(ps, 0)
-						port.CellsAppend(ps, states, s0, s1-s0)
-						round.RdPageRewind(frags, links, results, struts, kidbuf, pagefrags, prec, tokens, pst, ps)
+						round.RdPageUnwind(frags, links, results, struts, kidbuf, pagefrags, prec, tokens, pst, states, port.CellsAt(sidx, back-sbase))
 						going = 1
 						relaid += 1
 					}

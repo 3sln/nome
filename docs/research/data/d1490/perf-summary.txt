@@ -1,0 +1,10 @@
+# D1490 perf: main a0302f7b against the tree with the tokens' undo log (rd-tok-put, rd-page-mark/-unwind); compare.py, warm-up + 3 alternating rounds, median retired instructions, Go GOGC=off
+book12       | go   7.959->  7.951G  -0.11% cpu-med 0.691->0.717 same-bytes=True | rust   4.702->  4.697G  -0.10% cpu-med 0.393->0.411 same-bytes=True
+book48       | go  30.985-> 30.846G  -0.45% cpu-med 2.551->2.545 same-bytes=True | rust  18.443-> 18.310G  -0.72% cpu-med 1.520->1.483 same-bytes=True
+book192      | go 129.515->127.055G  -1.90% cpu-med 11.499->10.916 same-bytes=True | rust  77.518-> 75.425G  -2.70% cpu-med 6.513->6.217 same-bytes=True
+realistic12  | go  16.259-> 16.271G  +0.07% cpu-med 1.304->1.351 same-bytes=True | rust   9.305->  9.303G  -0.01% cpu-med 0.693->0.731 same-bytes=True
+realistic48  | go  65.140-> 65.243G  +0.16% cpu-med 5.297->5.323 same-bytes=True | rust  37.616-> 37.490G  -0.33% cpu-med 3.001->2.828 same-bytes=True
+colbook12    | go  10.040-> 10.030G  -0.11% cpu-med 0.839->0.803 same-bytes=True | rust   5.806->  5.801G  -0.09% cpu-med 0.457->0.455 same-bytes=True
+gridbook12   | go  23.492-> 23.471G  -0.09% cpu-med 1.743->1.700 same-bytes=True | rust  13.076-> 13.061G  -0.11% cpu-med 0.869->0.885 same-bytes=True
+mixed        | go  21.848-> 21.860G  +0.05% cpu-med 1.991->2.020 same-bytes=True | rust  12.581-> 12.570G  -0.09% cpu-med 1.121->1.158 same-bytes=True
+invoices     | go  14.562-> 14.549G  -0.09% cpu-med 1.368->1.318 same-bytes=True | rust   8.278->  8.266G  -0.14% cpu-med 0.740->0.725 same-bytes=True
