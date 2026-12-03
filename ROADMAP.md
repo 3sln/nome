@@ -51,10 +51,10 @@ Checked against the tree on 2026-12-02 (D1450); each still blocks the work named
 - ~~**PDF 2.0 / PDF/UA-2 MathML associated files on `Formula`** (B20, SPEC).~~ **Decided 2026-12-03: yes, once nome emits PDF/UA-2** (the files ride with that work; nothing to do while output is PDF/UA-1).
 - **Compiled GPL/LPPL hyphenation packs** (B15: whether nome may ship a compiled form of the other hyph-utf8 licences; also gates `-nome-hyphenate-patterns` with document-supplied patterns, P6.8). **Decided 2026-12-03: the end user decides** -- nome offers such packs through the SDK pack-request handler (D1462: URL, licence, fallbacks, cache, events, modelled on emon); a refused pack falls back to generic behaviour.
 - **A learned phrase model for `word-break: auto-phrase`** (B24: vendoring BudouX's data and its Apache-2.0 licence).
-- **The orthographic-3D print policy** (P5.9): `preserve-3d`, `perspective` properties and backface culling are flattened by decision (D1173); changing it reopens those leaves.
+- **The orthographic-3D print policy** (P5.9): `preserve-3d`, `perspective` properties and backface culling are flattened by decision (D1173); changing it reopens those leaves. **Decided 2026-12-03: keep flattening for now** (low priority); reopen if Chrome's print output handles 3D better -- the aim is to be competitive with Chromium's print pipeline.
 - **The UA `body { margin: 8px }`** (HTML rendering default, absent from nome's UA sheet; found by root-margin-001, "What B25 slice 3 leaves" (g)): adding it changes every document's bytes.
 - **XHTML input** (raised 2026-12-02 after D1434): nome parses `.xhtml` / `application/xhtml+xml` as HTML (no XML parser); WPT references written as XHTML can't pass, and EPUB content documents are XHTML. Whether to add an XML parse path is a scope decision.
-- **`--source-root` for spool** (`.mcp.json`): without it spool submits from worktrees fail ("source resolves outside the configured source roots"), so heavy gates run locally or on GitHub instead.
+- **`--source-root` for spool** (`.mcp.json`): without it spool submits from worktrees fail ("source resolves outside the configured source roots"), so heavy gates run locally or on GitHub instead. **Done 2026-12-03:** `.mcp.json` now passes `--source-root` (takes effect after a spool server restart).
 
 ## Next feature batches
 
