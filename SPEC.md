@@ -709,6 +709,13 @@ Input: expanded HTML, plus stylesheets. Output: a `Document`.
   deterministic; date display uses the fixed en-US print order. The UA
   supplement supplies bordered boxes, padding, minimum line sizes and
   disabled/readonly styles; author rules retain normal cascade precedence.
+  An empty text `input` (text and the types read as text, number, email,
+  password) or `textarea` with a non-empty `placeholder` prints that text,
+  line breaks stripped (HTML 4.10.5.1.18, 4.10.11), in a `::placeholder` box
+  (css-pseudo-4 4.3; D1452) that takes the control's place as its content
+  and is styled by `::placeholder` rules -- the supplement's is Chrome's
+  `color: #757575`. A drop-down `select` has Chrome's computed start padding,
+  0, inside the widget's own 4px value inset (D1452).
   Checkboxes, radio marks, select arrows and basic progress/meter fractions are
   native paths. Progress/meter fallback text is suppressed. Ordinary horizontal
   fieldsets place their first rendered legend across the block-start border,
@@ -999,7 +1006,12 @@ This stage owns:
   every line by an equal share of what the lines and gaps leave (the
   remainder to the first lines, as a row's), its stretched items with it, and
   the other values move the lines as they move a row's; a column split into
-  stacks of lines across pages keeps its lines at their own widths. **A grid item's `auto` margins (css-grid-2 §11.2, D1414)**
+  stacks of lines across pages keeps its lines at their own widths. **A
+  `wrap-reverse` container mirrors its lines across its content box
+  (§5.2's swapped cross-start and cross-end, D1452)**: a row's from its
+  foot, a wrapping column's from its inline end (each fragment of a split
+  one within its own box), each item's MARGIN box mirrored, so an item sits
+  at its line's new cross-start by its own margin on that side. **A grid item's `auto` margins (css-grid-2 §11.2, D1414)**
   take its area's room before `justify-self`/`align-self` do, in both axes:
   an item with one is not stretched (its `auto` width is fit-content), two
   centre it, one alone pushes it from that side, and where the area is too
@@ -2472,7 +2484,12 @@ nested column's items, a block's children; D1449) splits its row there: a
 single-line row, or the line of a wrapping row that holds it, is laid out
 as the parallel flows a row no page holds is (css-break-3 §2.1), every item
 against the room below its own top, and the line's part on this page ends
-at its tallest item's part rather than filling the room. BREAK PROPAGATION INTO A FLEX CONTAINER (§10, D1414): an unreversed
+at its tallest item's part rather than filling the room. AN ITEM (OR GRID
+ITEM) THAT FINISHED ON AN EARLIER PAGE of a split row is nought tall on the
+row's later fragments (css-break-3 §4.4: its specified height was the first
+fragment's to consume, D1452), so it neither repaints its height nor makes
+the row's part taller; a stretched `auto` one is stretched to the part as
+before. BREAK PROPAGATION INTO A FLEX CONTAINER (§10, D1414): an unreversed
 column's first item's `break-before` and last item's `break-after`, every
 item's of a single-line row (all are on its first and last line), and a
 wrapping row's first item's `break-before` and last item's `break-after`
@@ -5371,9 +5388,10 @@ one fact, and it was four before a field was added to three of them.
 rather than an accident of the implementation.
 
 **AND THE NAME MAY BE A PSEUDO-ELEMENT'S, WHICH THIS SAID ONLY OF PROPERTIES.**
-`pseudo_value(el, "placeholder", "content")` names a pseudo-element nome does
-not implement — css-pseudo defines `::placeholder`, and `kin/selectors.kin`
-refuses it on purpose, because a pseudo-element that parses and generates
+`pseudo_value(el, "selection", "content")` names a pseudo-element nome does
+not implement — css-pseudo defines `::selection`, and `kin/selectors.kin`
+refuses it on purpose (`::placeholder` was the example until D1452 generated
+it), because a pseudo-element that parses and generates
 nothing would be a selector that silently keeps declarations nobody applies. So
 there is no box, there is no value, and the answer is no text. THREE OF THE FOUR
 HOSTS ANSWERED THE INITIAL VALUE instead — `content: normal`, a fact about a box

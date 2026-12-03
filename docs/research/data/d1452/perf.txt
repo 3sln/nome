@@ -1,0 +1,9 @@
+colbook12 go: instr 12.019G -> 12.029G (+0.1%), cpu median 1.048 -> 1.058, pages 96/96
+colbook12 rust: instr 6.887G -> 6.919G (+0.5%), cpu median 0.612 -> 0.624, pages 96/96
+book12 go: instr 8.213G -> 8.203G (-0.1%), cpu median 0.778 -> 0.795, pages 96/96
+book12 rust: instr 4.870G -> 4.888G (+0.4%), cpu median 0.453 -> 0.486, pages 96/96
+mixed go: instr 21.283G -> 21.203G (-0.4%), cpu median 2.127 -> 2.115, pages 208/208
+mixed rust: instr 12.563G -> 12.592G (+0.2%), cpu median 1.258 -> 1.385, pages 208/208
+invoices go: instr 14.086G -> 14.087G (+0.0%), cpu median 1.342 -> 1.328, pages 108/108
+invoices rust: instr 8.257G -> 8.269G (+0.1%), cpu median 0.836 -> 0.856, pages 108/108
+# main 0bd21def -> D1452 (git archive main / this tree, kin/scripts/driver build), bench/path10x/compare.py native arms (Go, Rust), a warm-up and three alternating rounds; median retired instructions (G) and median CPU seconds; same pages in every pair.

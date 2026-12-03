@@ -24,9 +24,11 @@
 ;; look like a contradiction are that sentence four times.
 (ns nome.cascadetest
   (:require [nome.lang :refer [I32]]
-            [nome.test :refer [deftest assert-eq assert-that]]
+            [nome.test :refer [deftest assert-eq assert-that text-blob]]
             [nome.cascade :refer [cc-rank cc-rank-layer cc-rank-above
-                                  cc-layer-span or-ua or-user or-author]]
+                                  cc-layer-span or-ua or-user or-author
+                                  cc-want-slot cc-slot-want cc-want-slots]]
+            [nome.selectors :refer [pseudo-name ps-placeholder is-element-pseudo]]
             [nome.layers :refer [ly-unlayered]]
             [kin.lang :refer [defn return comment > < ==]]))
 
@@ -143,3 +145,12 @@
                "and two different contexts do not")
   (assert-that (> (cc-layer-span) (ly-unlayered))
                "the layer span holds every slot a layer can have"))
+
+;; D1452: `::placeholder` parses, exactly, and has a cascade slot of its own.
+(deftest test-placeholder-pseudo-has-its-own-slot
+  (assert-eq (pseudo-name (text-blob "placeholder")) (ps-placeholder) "it parses")
+  (assert-eq (pseudo-name (text-blob "placeholdex")) -1 "the last three bytes are checked")
+  (assert-eq (pseudo-name (text-blob "placeholders")) -1 "and the length")
+  (assert-eq (cc-slot-want (cc-want-slot (ps-placeholder))) (ps-placeholder) "slot round trip")
+  (assert-that (< (cc-want-slot (ps-placeholder)) (cc-want-slots)) "inside the slots")
+  (assert-eq (is-element-pseudo (ps-placeholder)) 1 "its specificity is a type's"))

@@ -102,8 +102,9 @@ geometry. No earlier acceptance allowance or reference is relaxed.
 
 The default sheet provides deterministic print-oriented UA dimensions and
 colors, not a platform theme API. Calendar/spinner interaction, listbox UI,
-textarea resizing, placeholder pseudo-elements and live form state are outside
-this static attribute-based slice. Documents should supply their desired font
+textarea resizing and live form state are outside this static attribute-based
+slice. (A static `placeholder` is printed since D1452, in a `::placeholder` box
+the form sheet colours #757575, Chrome's.) Documents should supply their desired font
 and authored dimensions as they do for other native text. Existing engine
 font/resource and coordinate bounds continue to apply.
 

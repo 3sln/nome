@@ -1,0 +1,381 @@
+{
+ "baseline": "9c3e3a1c07c28ccfb5d4742d7ff8b9cea997bd57",
+ "before": "9c3e3a1c07c28ccfb5d4742d7ff8b9cea997bd57",
+ "after": "ee4239430d187477a9b9feffc17f9067fe96f47b",
+ "hosts": [
+  "go",
+  "rust",
+  "java",
+  "csharp"
+ ],
+ "shards": {
+  "0": {
+   "file": "inventory-0.json",
+   "inputs": 56,
+   "identical": 55
+  },
+  "1": {
+   "file": "inventory-1.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "2": {
+   "file": "inventory-2.json",
+   "inputs": 56,
+   "identical": 55
+  },
+  "3": {
+   "file": "inventory-3.json",
+   "inputs": 56,
+   "identical": 55
+  },
+  "4": {
+   "file": "inventory-4.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "5": {
+   "file": "inventory-5.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "6": {
+   "file": "inventory-6.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "7": {
+   "file": "inventory-7.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "8": {
+   "file": "inventory-8.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "9": {
+   "file": "inventory-9.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "10": {
+   "file": "inventory-10.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "11": {
+   "file": "inventory-11.json",
+   "inputs": 56,
+   "identical": 55
+  },
+  "12": {
+   "file": "inventory-12.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "13": {
+   "file": "inventory-13.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "14": {
+   "file": "inventory-14.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "15": {
+   "file": "inventory-15.json",
+   "inputs": 56,
+   "identical": 54
+  },
+  "16": {
+   "file": "inventory-16.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "17": {
+   "file": "inventory-17.json",
+   "inputs": 56,
+   "identical": 55
+  },
+  "18": {
+   "file": "inventory-18.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "19": {
+   "file": "inventory-19.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "20": {
+   "file": "inventory-20.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "21": {
+   "file": "inventory-21.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "22": {
+   "file": "inventory-22.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "23": {
+   "file": "inventory-23.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "24": {
+   "file": "inventory-24.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "25": {
+   "file": "inventory-25.json",
+   "inputs": 56,
+   "identical": 55
+  },
+  "26": {
+   "file": "inventory-26.json",
+   "inputs": 56,
+   "identical": 55
+  },
+  "27": {
+   "file": "inventory-27.json",
+   "inputs": 56,
+   "identical": 55
+  },
+  "28": {
+   "file": "inventory-28.json",
+   "inputs": 56,
+   "identical": 55
+  },
+  "29": {
+   "file": "inventory-29.json",
+   "inputs": 56,
+   "identical": 54
+  },
+  "30": {
+   "file": "inventory-30.json",
+   "inputs": 56,
+   "identical": 55
+  },
+  "31": {
+   "file": "inventory-31.json",
+   "inputs": 56,
+   "identical": 55
+  }
+ },
+ "inputs": 1792,
+ "renders": 14336,
+ "identical": 1777,
+ "hosts_agree": true,
+ "changed": {
+  "test/acceptance/forminput/case-17.html": {
+   "before": "7df4c261d7d8960c22455f918753b374269c3ecb6cd142172a54a2bf5be6b1ab",
+   "after": "42944f85da6b5b5be866b2a33d3481fc310eeacd944c8426da4cc5342828dfa4",
+   "hosts_agree": true
+  },
+  "test/acceptance/forminput/case-18.html": {
+   "before": "7194b7fe81c79d23d19df0176292c90b6ea6b4742cc01f60d1ae37395962fea5",
+   "after": "e40c0c4959d4413d3ffb7dda04747557f1b6634be33c3a3e313135c1c0125177",
+   "hosts_agree": true
+  },
+  "test/acceptance/forminput/case-19.html": {
+   "before": "0e73867465d1c7070d3dcd86db4bd7cf1df9a019fad364e420fa8f23df9bc54e",
+   "after": "17ccb9f66074bb0f7f74ff48fdfb28b43f24e5034cbf56e63cb24e12ffa42d3b",
+   "hosts_agree": true
+  },
+  "test/acceptance/forminput/case-20.html": {
+   "before": "e7a72773c7e9b3e834b5b29b97a744e526348971d1a8fe57ff99403e25f017d5",
+   "after": "7fd001c7ce8da604d32ec7316651d1fd9a467546585264227d71c5feb6f4fab6",
+   "hosts_agree": true
+  },
+  "test/acceptance/forminput/case-21.html": {
+   "before": "e7a72773c7e9b3e834b5b29b97a744e526348971d1a8fe57ff99403e25f017d5",
+   "after": "7fd001c7ce8da604d32ec7316651d1fd9a467546585264227d71c5feb6f4fab6",
+   "hosts_agree": true
+  },
+  "test/acceptance/forminput/case-22.html": {
+   "before": "e8d1109c93b53d37a9ce28a370e30c76447c4b77b810efed7d0756db7deecbf5",
+   "after": "3c8ee16f4b15c5167629fd010a67bd76faaa02a2da263a0428a4c09e093e1469",
+   "hosts_agree": true
+  },
+  "test/acceptance/forminput/case-23.html": {
+   "before": "793f8563bab7c86259cd1e5fc621e70ea3137e04fd603d8cfaf2a66ebedf4c70",
+   "after": "ebd224a83062e121152c797aad13516e9975a0e890f29b960000fb8a88312d9c",
+   "hosts_agree": true
+  },
+  "test/acceptance/forminput/case-24.html": {
+   "before": "479812e77d42b367499e32288441e0879bfec3cf897eefea0d5e21a3209bb7e9",
+   "after": "7aac12616bd473f257b4344fdd22609364bd295225a8f3713a68876bfb889c60",
+   "hosts_agree": true
+  },
+  "test/chromediff/form-survey.html": {
+   "before": "3c3346bf3fceaaf34107b2eb8a8f1426285b91d088f62829e3e6030ce29496b3",
+   "after": "3bc453b9819a80fa48c50fa336caa9fe91b2570b9fac294a04b18cc2c22ae968",
+   "hosts_agree": true
+  },
+  "test/chromediff/repro/legend-select-width.html": {
+   "before": "f3ad3697e4e442aace05ca1f1d882c6b824c5d03a9fd6270119ae701fe1a22a2",
+   "after": "e382b85e159ed7a41198e41ffe92173fadf2bbcc969c4d9cafca2eac3d1289ee",
+   "hosts_agree": true
+  },
+  "test/chromediff/repro/select-in-inline-block.html": {
+   "before": "b675b81db69454d7f96bed13a5cd860616f39474079c138f455dbb4f16967612",
+   "after": "e5621ee240eb443ead4112ca54cb7b13ca286cdd2b14f90af89099d32f52f07c",
+   "hosts_agree": true
+  },
+  "test/forms/fields.html": {
+   "before": "5d20654015b6d26c2c5c1355192a508b36fe73f2666ea42c039d2fc67352a2a6",
+   "after": "65af769d61431b6aa905f60d7fdb71bf8a886809cc887cccc63d1b7af42b3f31",
+   "hosts_agree": true
+  },
+  "test/reftests/replaced-in-atomic/basic-ref.html": {
+   "before": "7ec980c71420ff73ae54f0aac8d49f1d01f4073e796839318073b2524876aa82",
+   "after": "b352e54b917aecb9f55078b6e7feb40a1dc8b4af06d466455a64be39b0d06b25",
+   "hosts_agree": true
+  },
+  "test/reftests/replaced-in-atomic/basic.html": {
+   "before": "f27edbaeffa2584051c683421152d140efc26c95e862dc988363375f38a70826",
+   "after": "9aa520126045dfb8ceaffa53a308ed269b844e13e719b9cfdf216f2ffda14735",
+   "hosts_agree": true
+  },
+  "test/selectors/content.html": {
+   "before": "983e49d177f94242ab3376b60e592774e8d775ad446e8293eaafc745933a6b85",
+   "after": "0be6376c3c549f01ae8676d7cad6cf456faa0564d19ca93d1e6cfbe45df75e69",
+   "hosts_agree": true
+  }
+ },
+ "disagree": {},
+ "expect_after_identical": false,
+ "verdict": "PASS",
+ "reasons": [],
+ "attribution": {
+  "test/acceptance/forminput/case-17.html": {
+   "fix1-finished": "d1452",
+   "fix2-col-reverse": "d1452",
+   "fix3-row-margins": "d1452",
+   "fix4-placeholder": "d1452",
+   "fix5-select-padding": "main",
+   "none": "d1452"
+  },
+  "test/acceptance/forminput/case-18.html": {
+   "fix1-finished": "d1452",
+   "fix2-col-reverse": "d1452",
+   "fix3-row-margins": "d1452",
+   "fix4-placeholder": "d1452",
+   "fix5-select-padding": "main",
+   "none": "d1452"
+  },
+  "test/acceptance/forminput/case-19.html": {
+   "fix1-finished": "d1452",
+   "fix2-col-reverse": "d1452",
+   "fix3-row-margins": "d1452",
+   "fix4-placeholder": "d1452",
+   "fix5-select-padding": "main",
+   "none": "d1452"
+  },
+  "test/acceptance/forminput/case-20.html": {
+   "fix1-finished": "d1452",
+   "fix2-col-reverse": "d1452",
+   "fix3-row-margins": "d1452",
+   "fix4-placeholder": "d1452",
+   "fix5-select-padding": "main",
+   "none": "d1452"
+  },
+  "test/acceptance/forminput/case-21.html": {
+   "fix1-finished": "d1452",
+   "fix2-col-reverse": "d1452",
+   "fix3-row-margins": "d1452",
+   "fix4-placeholder": "d1452",
+   "fix5-select-padding": "main",
+   "none": "d1452"
+  },
+  "test/acceptance/forminput/case-22.html": {
+   "fix1-finished": "d1452",
+   "fix2-col-reverse": "d1452",
+   "fix3-row-margins": "d1452",
+   "fix4-placeholder": "d1452",
+   "fix5-select-padding": "main",
+   "none": "d1452"
+  },
+  "test/acceptance/forminput/case-23.html": {
+   "fix1-finished": "d1452",
+   "fix2-col-reverse": "d1452",
+   "fix3-row-margins": "d1452",
+   "fix4-placeholder": "d1452",
+   "fix5-select-padding": "main",
+   "none": "d1452"
+  },
+  "test/acceptance/forminput/case-24.html": {
+   "fix1-finished": "d1452",
+   "fix2-col-reverse": "d1452",
+   "fix3-row-margins": "d1452",
+   "fix4-placeholder": "d1452",
+   "fix5-select-padding": "main",
+   "none": "d1452"
+  },
+  "test/chromediff/form-survey.html": {
+   "fix1-finished": "d1452",
+   "fix2-col-reverse": "d1452",
+   "fix3-row-margins": "d1452",
+   "fix4-placeholder": "d1452",
+   "fix5-select-padding": "main",
+   "none": "d1452"
+  },
+  "test/chromediff/repro/legend-select-width.html": {
+   "fix1-finished": "d1452",
+   "fix2-col-reverse": "d1452",
+   "fix3-row-margins": "d1452",
+   "fix4-placeholder": "d1452",
+   "fix5-select-padding": "main",
+   "none": "d1452"
+  },
+  "test/chromediff/repro/select-in-inline-block.html": {
+   "fix1-finished": "d1452",
+   "fix2-col-reverse": "d1452",
+   "fix3-row-margins": "d1452",
+   "fix4-placeholder": "d1452",
+   "fix5-select-padding": "main",
+   "none": "d1452"
+  },
+  "test/forms/fields.html": {
+   "fix1-finished": "d1452",
+   "fix2-col-reverse": "d1452",
+   "fix3-row-margins": "d1452",
+   "fix4-placeholder": "d1452",
+   "fix5-select-padding": "main",
+   "none": "d1452"
+  },
+  "test/reftests/replaced-in-atomic/basic-ref.html": {
+   "fix1-finished": "d1452",
+   "fix2-col-reverse": "d1452",
+   "fix3-row-margins": "d1452",
+   "fix4-placeholder": "d1452",
+   "fix5-select-padding": "main",
+   "none": "d1452"
+  },
+  "test/reftests/replaced-in-atomic/basic.html": {
+   "fix1-finished": "d1452",
+   "fix2-col-reverse": "d1452",
+   "fix3-row-margins": "d1452",
+   "fix4-placeholder": "d1452",
+   "fix5-select-padding": "main",
+   "none": "d1452"
+  },
+  "test/selectors/content.html": {
+   "fix1-finished": "d1452",
+   "fix2-col-reverse": "d1452",
+   "fix3-row-margins": "d1452",
+   "fix4-placeholder": "d1452",
+   "fix5-select-padding": "main",
+   "none": "d1452"
+  }
+ },
+ "attribution_note": "Each changed PDF rendered by Go drivers built with one fix reverted (revert.py; the drivers were built on 0bd21def, whose bytes for these inputs D1447/D1451 left alone): main = the base's bytes back, d1452 = this tree's. Every one is fix5, the select start padding, alone. Remote run https://github.com/3sln/nome/actions/runs/47013389559."
+}

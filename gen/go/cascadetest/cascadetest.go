@@ -7,6 +7,7 @@ import (
 	"nome/cascade"
 	"nome/layers"
 	"nome/port"
+	"nome/selectors"
 	"testing"
 )
 
@@ -82,4 +83,13 @@ func TestTheUnpackingIsThePackingReadBack(t *testing.T) {
 	port.AssertThat(t, cascade.CcRankAbove(cascade.CcRank(cascade.OrAuthor(), 0, 3, 1, 7)) == cascade.CcRankAbove(cascade.CcRank(cascade.OrAuthor(), 0, 3, 1, 2)), "two layers of the same thing share everything above")
 	port.AssertThat(t, cascade.CcRankAbove(cascade.CcRank(cascade.OrAuthor(), 0, 1, 0, u())) < cascade.CcRankAbove(cascade.CcRank(cascade.OrAuthor(), 0, 0, 0, u())), "and two different contexts do not")
 	port.AssertThat(t, cascade.CcLayerSpan() > layers.LyUnlayered(), "the layer span holds every slot a layer can have")
+}
+
+func TestPlaceholderPseudoHasItsOwnSlot(t *testing.T) {
+	port.AssertEq(t, selectors.PseudoName(port.TextBlob("placeholder")), selectors.PsPlaceholder(), "it parses")
+	port.AssertEq(t, selectors.PseudoName(port.TextBlob("placeholdex")), -1, "the last three bytes are checked")
+	port.AssertEq(t, selectors.PseudoName(port.TextBlob("placeholders")), -1, "and the length")
+	port.AssertEq(t, cascade.CcSlotWant(cascade.CcWantSlot(selectors.PsPlaceholder())), selectors.PsPlaceholder(), "slot round trip")
+	port.AssertThat(t, cascade.CcWantSlot(selectors.PsPlaceholder()) < cascade.CcWantSlots(), "inside the slots")
+	port.AssertEq(t, selectors.IsElementPseudo(selectors.PsPlaceholder()), 1, "its specificity is a type's")
 }

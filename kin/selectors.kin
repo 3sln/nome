@@ -217,7 +217,7 @@
 ;; for specificity.
 ;;
 ;; THE OTHERS CSS DEFINES ARE STILL REFUSED and each for the same reason:
-;; `::placeholder`, `::selection`, `::file-selector-button`, `::backdrop` and
+;; `::selection`, `::file-selector-button`, `::backdrop` and
 ;; `::details-content` are about interaction or about a widget a print engine
 ;; does not have, and `::first-letter::prefix` and `::suffix` wait on P3.10d's
 ;; own leaf. A pseudo-element that parses and generates nothing would be a
@@ -249,6 +249,13 @@
 ;; Kept outside the historical range so existing selector codes stay stable.
 (defn ^:pub ^I32 ps-footnote-call [] (return 36))
 (defn ^:pub ^I32 ps-footnote-marker [] (return 37))
+;; `::placeholder` (css-pseudo-4 4.3, D1452): the placeholder text an empty
+;; text `input` or `textarea` shows, which a print engine DOES generate -- the
+;; static page prints what the control shows, and an empty control with a
+;; `placeholder` attribute shows that (HTML 4.10.5.1.18). `nome.generated`
+;; makes it a styled box (`gn-placeholders`); outside the historical range
+;; like the footnote pseudo-elements, so existing codes stay stable.
+(defn ^:pub ^I32 ps-placeholder [] (return 38))
 
 
 (defn ^I32 op-width [^Cells prog ^I32 at]
@@ -274,6 +281,7 @@
   (comment "class as a class -- and only an element may end a compound.")
   (if (== code (ps-footnote-call)) (return 1))
   (if (== code (ps-footnote-marker)) (return 1))
+  (if (== code (ps-placeholder)) (return 1))
   (if (< code (ps-before))
     (return 0))
   (if (> code (ps-marker))
@@ -628,6 +636,15 @@
   (if (== (name-is b toks i 7 115 108 111 116 116 101 100 -1) 1) (return (ps-slotted)))
   (if (== (name-is b toks i 4 112 97 114 116 -1 -1 -1 -1) 1) (return (ps-part)))
   (if (== (name-is b toks i 6 109 97 114 107 101 114 -1 -1) 1) (return (ps-marker)))
+  (comment "`placeholder`: its first eight bytes and length, then the last three,")
+  (comment "so no name sharing the eight-byte prefix is an alias.")
+  (if (== (name-is b toks i 11 112 108 97 99 101 104 111 108) 1)
+    (let [^I32 pat (cells-at toks (+ i 1))]
+      (if (and (== (lower (blob-u8 b (+ pat 8))) 100)
+               (and (== (lower (blob-u8 b (+ pat 9))) 101)
+                    (== (lower (blob-u8 b (+ pat 10))) 114)))
+        (return (ps-placeholder)))
+      (return 0)))
   (return (footnote-element-code b toks i)))
 
 (defn ^I32 legacy-element [^I32 code]

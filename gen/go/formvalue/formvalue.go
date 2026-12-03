@@ -11,7 +11,7 @@ import (
 	"nome/tags"
 )
 
-var fcWords [177]int32 = [177]int32{
+var fcWords [188]int32 = [188]int32{
 	116, 121, 112, 101, 118, 97, 108, 117, 101, 99, 104, 101, 99, 107, 101, 100,
 	115, 101, 108, 101, 99, 116, 101, 100, 100, 105, 115, 97, 98, 108, 101, 100,
 	108, 97, 98, 101, 108, 109, 117, 108, 116, 105, 112, 108, 101, 115, 105, 122,
@@ -23,15 +23,15 @@ var fcWords [177]int32 = [177]int32{
 	100, 100, 101, 110, 105, 109, 97, 103, 101, 112, 97, 115, 115, 119, 111, 114,
 	100, 114, 101, 97, 100, 111, 110, 108, 121, 112, 114, 111, 103, 114, 101, 115,
 	115, 109, 101, 116, 101, 114, 108, 101, 103, 101, 110, 100, 105, 100, 102, 111,
-	114,
+	114, 112, 108, 97, 99, 101, 104, 111, 108, 100, 101, 114,
 }
 
-var fcSpans [66]int32 = [66]int32{
+var fcSpans [68]int32 = [68]int32{
 	0, 4, 4, 5, 9, 7, 16, 8, 24, 8, 32, 5, 37, 8, 45, 4,
 	49, 3, 52, 3, 55, 3, 58, 4, 62, 7, 69, 4, 73, 4, 77, 4,
 	81, 6, 87, 5, 92, 4, 96, 8, 104, 5, 109, 6, 115, 6, 121, 5,
 	126, 6, 132, 5, 137, 8, 145, 8, 153, 8, 161, 5, 166, 6, 172, 2,
-	174, 3,
+	174, 3, 177, 11,
 }
 
 func FcWord(text *port.Cells, at int32, n int32, word int32) int32 {
@@ -735,6 +735,52 @@ func FcLabel(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, o
 	}
 	var rawSize int32 = port.CellsLen(raw)
 	return fcCopy(raw, 0, rawSize, out, 1)
+}
+
+func FcPlaceholder(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, out *port.Cells) int32 {
+	textV := text.V
+	port.CellsDrop(out, 0)
+	var tag int32 = dom.NodeAt(nodes, el, dom.NfTag())
+	if (tag != tags.TagInput()) && (tag != tags.TagTextarea()) {
+		return 0
+	}
+	if tag == tags.TagInput() {
+		var kind int32 = FcType(nodes, attrs, text, el)
+		if ((kind != 15) && (kind != 16)) && ((kind != 17) && (kind != 26)) {
+			return 0
+		}
+		if FcValue(nodes, attrs, text, el, out) != 0 {
+			port.CellsDrop(out, 0)
+			return 0
+		}
+	}
+	if tag == tags.TagTextarea() {
+		var c int32 = dom.NodeAt(nodes, el, dom.NfFirst())
+		for c >= 0 {
+			if dom.NodeAt(nodes, c, dom.NfKind()) != dom.NkText() {
+				return 0
+			}
+			if dom.NodeAt(nodes, c, dom.NfSpan()) > 0 {
+				return 0
+			}
+			c = dom.NodeAt(nodes, c, dom.NfNext())
+		}
+	}
+	var a int32 = FcAttr(nodes, attrs, text, el, 33)
+	if a < 0 {
+		return 0
+	}
+	var at int32 = dom.AttrAt(attrs, a, dom.AfValue())
+	var span int32 = dom.AttrAt(attrs, a, dom.AfValueSpan())
+	var i int32 = 0
+	for i < span {
+		var ch int32 = textV[at+i]
+		if (ch != 10) && (ch != 13) {
+			port.CellsPush(out, ch)
+		}
+		i += 1
+	}
+	return port.CellsLen(out)
 }
 
 func FcGenerate(nodes *port.Cells, attrs *port.Cells, text *port.Cells, pgen *port.Cells, el int32) int32 {

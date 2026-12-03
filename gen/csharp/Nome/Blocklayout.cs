@@ -4374,12 +4374,18 @@ public static class Blocklayout {
         // item's border box mirrored across the content box.
         // D1349: a window's own items only, each fragment stacking its
         // lines from its own foot.
+        // D1452: the MARGIN box mirrored, so an item sits at its
+        // line's cross-start -- now the foot -- by its foot margin, as
+        // `align-self` says, not by its head one.
         if (BmAt(model, box, BmFlexWrap()) == 2) {
             int r = 0;
             while (r < linked) {
                 int fr = nome.Port.CellsAt(kidbuf, kmark + (r * 3));
+                int rb = Fragment.FrAt(frags, fr, Fragment.FfBox());
+                int rhead = BlMargin(BmAt(model, rb, BmMarginBlockStart()));
+                int rfoot = BlMargin(BmAt(model, rb, BmMarginBlockEnd()));
                 int rel = nome.Port.CellsAt(kidbuf, (kmark + (r * 3)) + 2) - ebs;
-                nome.Port.CellsSet(kidbuf, (kmark + (r * 3)) + 2, ebs + (content - (rel + Fragment.FrAt(frags, fr, Fragment.FfBlockSize()))));
+                nome.Port.CellsSet(kidbuf, (kmark + (r * 3)) + 2, ebs + ((content - (rel + (Fragment.FrAt(frags, fr, Fragment.FfBlockSize()) + rfoot))) + rhead));
                 r += 1;
             }
         }
@@ -4620,6 +4626,19 @@ public static class Blocklayout {
             i += 1;
         }
         return 0;
+    }
+    internal static int BlColWrapReverse(nome.Port.Cells frags, nome.Port.Cells kidbuf, nome.Port.Cells model, int kmark, int placed, int eis, int inner) {
+        int r = 0;
+        while (r < placed) {
+            int fr = nome.Port.CellsAt(kidbuf, kmark + (r * 3));
+            int kb = Fragment.FrAt(frags, fr, Fragment.FfBox());
+            int left = BlMargin(BmAt(model, kb, BmMarginInlineStart()));
+            int right = BlMargin(BmAt(model, kb, BmMarginInlineEnd()));
+            int rel = nome.Port.CellsAt(kidbuf, (kmark + (r * 3)) + 1) - eis;
+            nome.Port.CellsSet(kidbuf, (kmark + (r * 3)) + 1, eis + ((inner - (rel + (Fragment.FrAt(frags, fr, Fragment.FfInlineSize()) + right))) + left));
+            r += 1;
+        }
+        return placed;
     }
     internal static int BlColLine(nome.Port.Cells frags, nome.Port.Cells kidbuf, nome.Port.Cells model, nome.Port.Cells facts, nome.Port.Cells cands, int box, int kmark, int ls, int le, int gap, int justify, int definite, int content, int inner, int eis, int ebs, int reverse, int wrap, int xoff, int lplus) {
         // One line of a column, items `ls` to `le`: §9.7 along the block
@@ -5686,6 +5705,9 @@ public static class Blocklayout {
             if (stop == Fragment.FrComplete()) {
                 return -1;
             }
+        }
+        if (wrap == 2) {
+            BlColWrapReverse(frags, kidbuf, model, kmark, placed, eis, inner);
         }
         int span = BlFlush(links, kidbuf, kmark, frags, facts, box, isize);
         int frag = BlFragment(model, facts, frags, box, isize, total, mode, span, placed, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), stop);
@@ -7455,6 +7477,12 @@ public static class Blocklayout {
                     BlTokSet(tokens, kid, past);
                     int pf = BlIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, Lu.LuNone(), -1, Breaks.BkTypePage(), mode, dir);
                     BlTokUndo(tokens, umark);
+                    // D1452: and it is NOUGHT TALL: the past-end layout took
+                    // a specified `height` again (a 60px item finished on the
+                    // first page painted 60px on the next), which the first
+                    // fragment consumed (css-break-3 4.4); a stretched `auto`
+                    // one is then stretched to the row's part, as before.
+                    nome.Port.CellsSet(frags, (pf * Fragment.FrStride()) + Fragment.FfBlockSize(), 0);
                     return pf;
                 }
             }

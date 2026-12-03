@@ -1,0 +1,80 @@
+# D1452 mutants, baked into a private copy of the tree's kin in three groups with disjoint target rows (mutations.py);
+# the probe (the engine rows' own helpers over the generated Go) runs every case in cases.tsv.
+# Lines are 'case<TAB>pages'; '<' = the change, '>' = the mutant. Every mutant turns its rows RED (9 of 9).
+## group A: M1 a finished item keeps its specified height, M2 a column never mirrored, M5 no placeholder generated
+1,4c1,4
+< split-fixed	p0 [0,0,3200,3840] p1 [0,0,3200,0]
+< split-rest	p0 [0,0,3200,3840] p1 [0,0,3200,0 0,1280,25600,640]
+< split-wrap	p0 [0,0,3200,3840] p1 [0,0,3200,0]
+< split-grid	p0 [0,0,3200,3840] p1 [0,0,3200,0]
+---
+> split-fixed	p0 [0,0,3200,3840] p1 [0,0,3200,3840]
+> split-rest	p0 [0,0,3200,3840] p1 [0,0,3200,3840 0,3840,25600,640]
+> split-wrap	p0 [0,0,3200,3840] p1 [0,0,3200,3840]
+> split-grid	p0 [0,0,3200,3840] p1 [0,0,3200,3840]
+6,10c6,10
+< col-rev-start	p0 [11520,0,1280,4480 9600,0,1920,4480]
+< col-rev-stretch	p0 [11520,0,1280,4480 4800,0,1920,4480]
+< col-rev-margin	p0 [11520,0,1280,4480 8960,0,1920,4480]
+< col-rev-one	p0 [11520,0,1280,4480]
+< col-rev-rtl	p0 [0,0,1280,4480 1280,0,1920,4480]
+---
+> col-rev-start	p0 [0,0,1280,4480 1280,0,1920,4480]
+> col-rev-stretch	p0 [0,0,1280,4480 6080,0,1920,4480]
+> col-rev-margin	p0 [640,0,1280,4480 1920,0,1920,4480]
+> col-rev-one	p0 [0,0,1280,4480]
+> col-rev-rtl	p0 [11520,0,1280,4480 9600,0,1920,4480]
+14,21c14,21
+< ph-input	p0 [g757575:4@256,967]
+< ph-author	p0 [gff0000:4@256,967]
+< ph-bare	p0 [gff0000:4@256,967]
+< ph-ctlcolour	p0 [g757575:4@256,967]
+< ph-otherel	p0 [g757575:4@256,967]
+< ph-textarea	p0 [g757575:5@192,964]
+< ph-number	p0 [g757575:2@256,967]
+< ph-newline	p0 [g757575:2@256,967]
+---
+> ph-input	p0 []
+> ph-author	p0 []
+> ph-bare	p0 []
+> ph-ctlcolour	p0 []
+> ph-otherel	p0 []
+> ph-textarea	p0 []
+> ph-number	p0 []
+> ph-newline	p0 []
+## group B: M3 a column mirrors border boxes, M4 a row mirrors border boxes, M6 no ::placeholder declarations, M8 a number input takes none
+8c8
+< col-rev-margin	p0 [11520,0,1280,4480 8960,0,1920,4480]
+---
+> col-rev-margin	p0 [10880,0,1280,4480 8960,0,1920,4480]
+12c12
+< row-rev-margin	p0 [0,5120,4480,1280 0,2560,4480,1920]
+---
+> row-rev-margin	p0 [0,4480,4480,1280 0,2560,4480,1920]
+14,21c14,21
+< ph-input	p0 [g757575:4@256,967]
+< ph-author	p0 [gff0000:4@256,967]
+< ph-bare	p0 [gff0000:4@256,967]
+< ph-ctlcolour	p0 [g757575:4@256,967]
+< ph-otherel	p0 [g757575:4@256,967]
+< ph-textarea	p0 [g757575:5@192,964]
+< ph-number	p0 [g757575:2@256,967]
+< ph-newline	p0 [g757575:2@256,967]
+---
+> ph-input	p0 [g000000:4@256,967]
+> ph-author	p0 [g000000:4@256,967]
+> ph-bare	p0 [g000000:4@256,967]
+> ph-ctlcolour	p0 [g0000ff:4@256,967]
+> ph-otherel	p0 [g000000:4@256,967]
+> ph-textarea	p0 [g000000:5@192,964]
+> ph-number	p0 []
+> ph-newline	p0 [g000000:2@256,967]
+## group C: M7 line breaks kept, M9 a textarea with text still shows it
+21c21
+< ph-newline	p0 [g757575:2@256,967]
+---
+> ph-newline	p0 [g757575:1@256,964 g757575:1@256,1917]
+23c23
+< ph-ctl-tafilled	p0 [g000000:1@192,964]
+---
+> ph-ctl-tafilled	p0 [g757575:5@192,964 g000000:1@2420,964]

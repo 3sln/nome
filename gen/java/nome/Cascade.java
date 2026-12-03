@@ -502,12 +502,13 @@ public final class Cascade {
         return ccRank(orAuthor(), important, 0, 1, Layers.lyUnlayered());
     }
     public static int ccWantSlots() {
-        return 8;
+        return 9;
     }
     public static int ccWantSlot(int want) {
         // The slot a pass's `want` keeps its specificity in: 0 the
         // element, then `::before`, `::after`, `::first-line`,
-        // `::first-letter`, `::marker` -- the generated pseudo-elements
+        // `::first-letter`, `::marker`, the two footnote ones and
+        // `::placeholder` (D1452) -- the generated pseudo-elements
         // (`cc-member-pseudo`); -1 for any other code.
         if (want == -1) {
             return 0;
@@ -520,6 +521,9 @@ public final class Cascade {
         }
         if (want == Selectors.psFootnoteMarker()) {
             return 7;
+        }
+        if (want == Selectors.psPlaceholder()) {
+            return 8;
         }
         if ((want >= Selectors.psBefore()) && (want <= Selectors.psFirstLetter())) {
             return (want - Selectors.psBefore()) + 1;
@@ -539,6 +543,9 @@ public final class Cascade {
         }
         if (slot == 7) {
             return Selectors.psFootnoteMarker();
+        }
+        if (slot == 8) {
+            return Selectors.psPlaceholder();
         }
         return Selectors.psBefore() + (slot - 1);
     }

@@ -78,4 +78,13 @@ public static class Cascadetest {
         nome.Port.AssertThat(Cascade.CcRankAbove(Cascade.CcRank(Cascade.OrAuthor(), 0, 1, 0, U())) < Cascade.CcRankAbove(Cascade.CcRank(Cascade.OrAuthor(), 0, 0, 0, U())), "and two different contexts do not");
         nome.Port.AssertThat(Cascade.CcLayerSpan() > Layers.LyUnlayered(), "the layer span holds every slot a layer can have");
     }
+    [Xunit.Fact]
+    public static void TestPlaceholderPseudoHasItsOwnSlot() {
+        nome.Port.AssertEq(Selectors.PseudoName(nome.Port.TextBlob("placeholder")), Selectors.PsPlaceholder(), "it parses");
+        nome.Port.AssertEq(Selectors.PseudoName(nome.Port.TextBlob("placeholdex")), -1, "the last three bytes are checked");
+        nome.Port.AssertEq(Selectors.PseudoName(nome.Port.TextBlob("placeholders")), -1, "and the length");
+        nome.Port.AssertEq(Cascade.CcSlotWant(Cascade.CcWantSlot(Selectors.PsPlaceholder())), Selectors.PsPlaceholder(), "slot round trip");
+        nome.Port.AssertThat(Cascade.CcWantSlot(Selectors.PsPlaceholder()) < Cascade.CcWantSlots(), "inside the slots");
+        nome.Port.AssertEq(Selectors.IsElementPseudo(Selectors.PsPlaceholder()), 1, "its specificity is a type's");
+    }
 }

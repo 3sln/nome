@@ -195,6 +195,9 @@ pub fn ps_footnote_call() -> i32 {
 pub fn ps_footnote_marker() -> i32 {
     return 37;
 }
+pub fn ps_placeholder() -> i32 {
+    return 38;
+}
 pub(crate) fn op_width(prog: &mut crate::port::Cells, at: i32) -> i32 {
     // How many cells the instruction at `at` occupies.
     let op: i32 = crate::port::cells_at(prog, at);
@@ -246,6 +249,9 @@ pub fn is_element_pseudo(code: i32) -> i32 {
         return 1;
     }
     if code == ps_footnote_marker() {
+        return 1;
+    }
+    if code == ps_placeholder() {
         return 1;
     }
     if code < ps_before() {
@@ -813,6 +819,15 @@ pub(crate) fn element_code(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i
     }
     if name_is(b, toks, i, 6, 109, 97, 114, 107, 101, 114, -1, -1) == 1 {
         return ps_marker();
+    }
+    // `placeholder`: its first eight bytes and length, then the last three,
+    // so no name sharing the eight-byte prefix is an alias.
+    if name_is(b, toks, i, 11, 112, 108, 97, 99, 101, 104, 111, 108) == 1 {
+        let pat: i32 = crate::port::cells_at(toks, i + 1);
+        if (lower(crate::port::blob_u8(b, pat + 8)) == 100) && ((lower(crate::port::blob_u8(b, pat + 9)) == 101) && (lower(crate::port::blob_u8(b, pat + 10)) == 114)) {
+            return ps_placeholder();
+        }
+        return 0;
     }
     return footnote_element_code(b, toks, i);
 }

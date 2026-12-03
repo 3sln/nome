@@ -6,7 +6,7 @@ use crate::nome::dom::*;
 use crate::nome::kwtable::*;
 use crate::nome::tags::*;
 
-pub(crate) static FC_WORDS: [i32; 177] = [
+pub(crate) static FC_WORDS: [i32; 188] = [
     116, 121, 112, 101, 118, 97, 108, 117, 101, 99, 104, 101, 99, 107, 101, 100,
     115, 101, 108, 101, 99, 116, 101, 100, 100, 105, 115, 97, 98, 108, 101, 100,
     108, 97, 98, 101, 108, 109, 117, 108, 116, 105, 112, 108, 101, 115, 105, 122,
@@ -18,14 +18,14 @@ pub(crate) static FC_WORDS: [i32; 177] = [
     100, 100, 101, 110, 105, 109, 97, 103, 101, 112, 97, 115, 115, 119, 111, 114,
     100, 114, 101, 97, 100, 111, 110, 108, 121, 112, 114, 111, 103, 114, 101, 115,
     115, 109, 101, 116, 101, 114, 108, 101, 103, 101, 110, 100, 105, 100, 102, 111,
-    114
+    114, 112, 108, 97, 99, 101, 104, 111, 108, 100, 101, 114
 ];
-pub(crate) static FC_SPANS: [i32; 66] = [
+pub(crate) static FC_SPANS: [i32; 68] = [
     0, 4, 4, 5, 9, 7, 16, 8, 24, 8, 32, 5, 37, 8, 45, 4,
     49, 3, 52, 3, 55, 3, 58, 4, 62, 7, 69, 4, 73, 4, 77, 4,
     81, 6, 87, 5, 92, 4, 96, 8, 104, 5, 109, 6, 115, 6, 121, 5,
     126, 6, 132, 5, 137, 8, 145, 8, 153, 8, 161, 5, 166, 6, 172, 2,
-    174, 3
+    174, 3, 177, 11
 ];
 pub fn fc_word(text: &mut crate::port::Cells, at: i32, n: i32, word: i32) -> i32 {
     if n != FC_SPANS[((word * 2) + 1) as usize] {
@@ -696,6 +696,50 @@ pub fn fc_label(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, 
     }
     let raw_size: i32 = crate::port::cells_len(raw);
     return fc_copy(raw, 0, raw_size, out, 1);
+}
+pub fn fc_placeholder(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, mut out: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_drop(out, 0);
+    let tag: i32 = node_at(nodes, el, nf_tag());
+    if (tag != tag_input()) && (tag != tag_textarea()) {
+        return 0;
+    }
+    if tag == tag_input() {
+        let kind: i32 = fc_type(nodes, attrs, text, el);
+        if ((kind != 15) && (kind != 16)) && ((kind != 17) && (kind != 26)) {
+            return 0;
+        }
+        if fc_value(nodes, attrs, text, el, out) != 0 {
+            crate::port::cells_drop(out, 0);
+            return 0;
+        }
+    }
+    if tag == tag_textarea() {
+        let mut c: i32 = node_at(nodes, el, nf_first());
+        while c >= 0 {
+            if node_at(nodes, c, nf_kind()) != nk_text() {
+                return 0;
+            }
+            if node_at(nodes, c, nf_span()) > 0 {
+                return 0;
+            }
+            c = node_at(nodes, c, nf_next());
+        }
+    }
+    let a: i32 = fc_attr(nodes, attrs, text, el, 33);
+    if a < 0 {
+        return 0;
+    }
+    let at: i32 = attr_at(attrs, a, af_value());
+    let span: i32 = attr_at(attrs, a, af_value_span());
+    let mut i: i32 = 0;
+    while i < span {
+        let ch: i32 = crate::port::cells_at(text, at + i);
+        if (ch != 10) && (ch != 13) {
+            crate::port::cells_push(out, ch);
+        }
+        i += 1;
+    }
+    return crate::port::cells_len(out);
 }
 pub fn fc_generate(mut nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut pgen: &mut crate::port::Cells, el: i32) -> i32 {
     let tag: i32 = node_at(nodes, el, nf_tag());

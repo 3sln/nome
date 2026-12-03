@@ -3276,6 +3276,67 @@ public final class Generated {
         Computed.svIndex(style, index);
         return made;
     }
+    public static int gnPlaceholders(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells pgen, nome.Port.Cells attrs, nome.Port.Cells cel, nome.Port.Cells cmt, nome.Port.Cells cdr, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells cpp, nome.Port.Cells cor, nome.Port.Cells cwm) {
+        nome.Port.Cells chars = nome.Port.newCells();
+        nome.Port.Cells pp = nome.Port.newCells();
+        nome.Port.Cells unused = nome.Port.newCells();
+        int made = 0;
+        int i = 0;
+        while (i < Cascadeloop.cwElCount(cel)) {
+            int el = Cascadeloop.cwElAt(cel, i);
+            int tag = Dom.nodeAt(nodes, el, Dom.nfTag());
+            if ((tag == Tags.tagInput()) || (tag == Tags.tagTextarea())) {
+                int n = Formvalue.fcPlaceholder(nodes, attrs, text, el, chars);
+                int at = (el * Boxtree.pgStride()) + (Boxtree.pgBefore() * Boxtree.pgSize());
+                if ((n > 0) && ((at + 2) < nome.Port.cellsLen(pgen))) {
+                    if (nome.Port.cellsAt(pgen, at) == Display.otNone()) {
+                        int w = gnNewWrapper(nodes, text, unused, el, Boxtree.pgBefore());
+                        int start = nome.Port.cellsLen(text);
+                        int k = 0;
+                        while (k < n) {
+                            nome.Port.cellsPush(text, nome.Port.cellsAt(chars, k));
+                            k += 1;
+                        }
+                        int tn = Dom.newNode(nodes, Dom.nkText(), start, n);
+                        Dom.nodePut(nodes, tn, Dom.nfParent(), w);
+                        Dom.nodePut(nodes, w, Dom.nfFirst(), tn);
+                        Dom.nodePut(nodes, w, Dom.nfLast(), tn);
+                        nome.Port.cellsSet(pgen, at, Display.otInline());
+                        nome.Port.cellsSet(pgen, at + 1, Display.itFlow());
+                        nome.Port.cellsSet(pgen, at + 2, tn + 1);
+                        nome.Port.cellsSet(pgen, ((el * Boxtree.pgStride()) + (Boxtree.pgWrappers() * Boxtree.pgSize())) + Boxtree.pgBefore(), w + 1);
+                        // THE OWN ONE-SPACE LINE GOES: the text holds it.
+                        if (tag == Tags.tagInput()) {
+                            nome.Port.cellsSet(pgen, (el * Boxtree.pgStride()) + (Boxtree.pgSelf() * Boxtree.pgSize()), Boxtree.pgEmpty());
+                        }
+                        nome.Port.cellsDrop(pp, 0);
+                        Cascadeloop.cwPseudoAt(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, pp, Selectors.psPlaceholder(), i);
+                        int r = 0;
+                        while (r < Computed.svCount(pp)) {
+                            if (Computed.svAt(pp, r, Computed.vfEl()) == el) {
+                                int f = 0;
+                                while (f < Computed.svStride()) {
+                                    if (f == Computed.vfEl()) {
+                                        nome.Port.cellsPush(style, w);
+                                    } else {
+                                        nome.Port.cellsPush(style, Computed.svAt(pp, r, f));
+                                    }
+                                    f += 1;
+                                }
+                            }
+                            r += 1;
+                        }
+                        made += 1;
+                    }
+                }
+            }
+            i += 1;
+        }
+        if (made > 0) {
+            Computed.svIndex(style, index);
+        }
+        return made;
+    }
     public static int gnGenerate(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells cel, nome.Port.Cells cmt, nome.Port.Cells cdr, nome.Port.Cells cpp, nome.Port.Cells cor, nome.Port.Cells cwm, byte[] t, nome.Port.Cells rows, nome.Port.Cells attrs, nome.Port.Cells cimg, nome.Port.Cells text, nome.Port.Cells pgen, nome.Port.Cells pimg, nome.Port.Cells gcx, nome.Port.Cells cpg) {
         nome.Port.Cells pb = nome.Port.newCells();
         nome.Port.Cells pa = nome.Port.newCells();
@@ -3290,6 +3351,7 @@ public final class Generated {
         int anyNotes = gnBase(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pb, pa, pm, t, rows, attrs, cimg, text, pgen, pimg, gcx, wraps);
         gnWrap(style, index, nodes, text, pb, pa, pgen, wraps);
         gnMarkerWrap(style, index, nodes, text, pm, pgen);
+        gnPlaceholders(style, index, nodes, text, pgen, attrs, cel, cmt, cdr, cdx, cdb, cpp, cor, cwm);
         // AND EACH ::first-letter (D1260), once the wrappers are made.
         nome.Port.Cells pfl = nome.Port.newCells();
         Cascadeloop.cwPseudo(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, pfl, Selectors.psFirstLetter());

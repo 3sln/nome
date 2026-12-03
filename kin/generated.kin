@@ -27,7 +27,7 @@
 ;; text arena, and `pimg`, the image nodes the walk made (each an `<img>`
 ;; element `lo-display` makes replaced).
 (ns nome.generated
-  (:require [nome.formvalue :refer [fc-generate]]
+  (:require [nome.formvalue :refer [fc-generate fc-placeholder]]
             [nome.imagemeta :refer [im-find im-css-magic]]
             [nome.gradientname :refer [cg-kind]]
             [nome.lang :refer [I32 Blob Bytes Cells new-cells new-bytes
@@ -71,7 +71,7 @@
             [nome.display :refer [dp-parse dp-marker ot-none ot-inline
                                   it-flow it-flow-root]]
             [nome.marker :refer [mk-content mk-image mk-string mk-space-cp]]
-            [nome.selectors :refer [ps-before ps-after ps-marker ps-footnote-call ps-footnote-marker ps-first-letter ps-first-line]]
+            [nome.selectors :refer [ps-before ps-after ps-marker ps-footnote-call ps-footnote-marker ps-first-letter ps-first-line ps-placeholder]]
             [nome.firstletter :refer [fl-extent]]
             [nome.propname :refer [inherits row-list-style-image pf-name pf-name-len]]
             [nome.props :refer [prop-float prop-position prop-content prop-display prop-width prop-height prop-initial-letter
@@ -94,7 +94,7 @@
             [nome.layoutfill :refer [lo-running]]
             [nome.leader :refer [ld-chars ld-clean ld-node-tag ld-arg-at]]
             [nome.kwtable :refer [kw-index kwt-out-of-flow kwt-float-side kwt-footnote-word kwt-layout-word kwt-footnote-atomic kwt-flex-or-grid]]
-            [nome.tags :refer [tag-span tag-br unusual-of un-replaced]]
+            [nome.tags :refer [tag-span tag-br tag-input tag-textarea unusual-of un-replaced]]
             [kin.lang :refer [defdata defn declarefn return let set while if do comment
                               quot rem + - * < > <= >= == != and or]]))
 
@@ -2886,6 +2886,69 @@
     (sv-index style index)
     (return made)))
 
+;; D1452: `::placeholder` (css-pseudo-4 4.3). An empty text control with a
+;; `placeholder` (`fc-placeholder`) shows that text, so the page prints it:
+;; the control's content is a `::before`-slot wrapper like D1235's -- a
+;; detached `span` holding the text, the pseudo-element's declarations as its
+;; own (the form sheet's `color: #757575`, Chrome's) -- and its own one-space
+;; line (`fc-generate`) is dropped, the placeholder holding the line instead.
+;; Cascaded per control (`cw-pseudo-at`, as the footnote pseudo-elements are),
+;; and only where the slot is free: an author `::before` on an `input` keeps it.
+(defn ^I32 gn-placeholders [^:mut ^Cells style ^:mut ^Cells index
+                            ^:mut ^Cells nodes ^:mut ^Cells text
+                            ^:mut ^Cells pgen ^Cells attrs ^Cells cel
+                            ^Cells cmt ^Cells cdr ^Cells cdx ^Cells cdb
+                            ^Cells cpp ^Cells cor ^Cells cwm]
+  (let [^Cells chars (new-cells)
+        ^Cells pp (new-cells)
+        ^Cells unused (new-cells)
+        ^:mut ^I32 made 0
+        ^:mut ^I32 i 0]
+    (while (< i (cw-el-count cel))
+      (do (let [^I32 el (cw-el-at cel i)
+                ^I32 tag (node-at nodes el (nf-tag))]
+            (if (or (== tag (tag-input)) (== tag (tag-textarea)))
+              (let [^I32 n (fc-placeholder nodes attrs text el chars)
+                    ^I32 at (+ (* el (pg-stride)) (* (pg-before) (pg-size)))]
+                (if (and (> n 0) (< (+ at 2) (cells-len pgen)))
+                  (if (== (cells-at pgen at) (ot-none))
+                    (let [^I32 w (gn-new-wrapper nodes text unused el (pg-before))
+                          ^I32 start (cells-len text)
+                          ^:mut ^I32 k 0]
+                      (while (< k n)
+                        (do (cells-push text (cells-at chars k))
+                            (set k (+ k 1))))
+                      (let [^I32 tn (new-node nodes (nk-text) start n)]
+                        (node-put nodes tn (nf-parent) w)
+                        (node-put nodes w (nf-first) tn)
+                        (node-put nodes w (nf-last) tn)
+                        (cells-set pgen at (ot-inline))
+                        (cells-set pgen (+ at 1) (it-flow))
+                        (cells-set pgen (+ at 2) (+ tn 1))
+                        (cells-set pgen (+ (+ (* el (pg-stride)) (* (pg-wrappers) (pg-size)))
+                                              (pg-before))
+                                   (+ w 1))
+                        (comment "THE OWN ONE-SPACE LINE GOES: the text holds it.")
+                        (if (== tag (tag-input))
+                          (cells-set pgen (+ (* el (pg-stride)) (* (pg-self) (pg-size)))
+                                     (pg-empty))))
+                      (cells-drop pp 0)
+                      (cw-pseudo-at cel cmt cdr cdx cdb cpp cor cwm pp (ps-placeholder) i)
+                      (let [^:mut ^I32 r 0]
+                        (while (< r (sv-count pp))
+                          (do (if (== (sv-at pp r (vf-el)) el)
+                                (let [^:mut ^I32 f 0]
+                                  (while (< f (sv-stride))
+                                    (do (if (== f (vf-el)) (cells-push style w)
+                                          (cells-push style (sv-at pp r f)))
+                                        (set f (+ f 1))))))
+                              (set r (+ r 1)))))
+                      (set made (+ made 1))))))))
+          (set i (+ i 1))))
+    (if (> made 0)
+      (sv-index style index))
+    (return made)))
+
 (defn ^:pub ^I32 gn-generate [^:mut ^Cells style ^:mut ^Cells index
                               ^:mut ^Cells nodes ^Cells cnames ^Cells ctext
                               ^Bytes cdt ^Cells cdx ^Cells cdb ^Cells cel
@@ -2905,6 +2968,8 @@
                                   t rows attrs cimg text pgen pimg gcx wraps)]
       (gn-wrap style index nodes text pb pa pgen wraps)
       (gn-marker-wrap style index nodes text pm pgen)
+      (gn-placeholders style index nodes text pgen attrs cel cmt cdr cdx cdb cpp
+                       cor cwm)
       (comment "AND EACH ::first-letter (D1260), once the wrappers are made.")
       (let [^Cells pfl (new-cells)]
         (cw-pseudo cel cmt cdr cdx cdb cpp cor cwm pfl (ps-first-letter))

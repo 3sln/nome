@@ -4738,12 +4738,18 @@ func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 	// item's border box mirrored across the content box.
 	// D1349: a window's own items only, each fragment stacking its
 	// lines from its own foot.
+	// D1452: the MARGIN box mirrored, so an item sits at its
+	// line's cross-start -- now the foot -- by its foot margin, as
+	// `align-self` says, not by its head one.
 	if BmAt(model, box, BmFlexWrap()) == 2 {
 		var r int32 = 0
 		for r < linked {
 			var fr int32 = port.CellsAt(kidbuf, kmark+(r*3))
+			var rb int32 = fragment.FrAt(frags, fr, fragment.FfBox())
+			var rhead int32 = BlMargin(BmAt(model, rb, BmMarginBlockStart()))
+			var rfoot int32 = BlMargin(BmAt(model, rb, BmMarginBlockEnd()))
 			var rel int32 = port.CellsAt(kidbuf, (kmark+(r*3))+2) - ebs
-			port.CellsSet(kidbuf, (kmark+(r*3))+2, ebs+(content-(rel+fragment.FrAt(frags, fr, fragment.FfBlockSize()))))
+			port.CellsSet(kidbuf, (kmark+(r*3))+2, ebs+((content-(rel+(fragment.FrAt(frags, fr, fragment.FfBlockSize())+rfoot)))+rhead))
 			r += 1
 		}
 	}
@@ -4997,6 +5003,21 @@ func blColLinesMoved(total int32, nlines int32, inner int32, align int32) int32 
 		i += 1
 	}
 	return 0
+}
+
+func blColWrapReverse(frags *port.Cells, kidbuf *port.Cells, model *port.Cells, kmark int32, placed int32, eis int32, inner int32) int32 {
+	kidbufV := kidbuf.V
+	var r int32 = 0
+	for r < placed {
+		var fr int32 = kidbufV[kmark+(r*3)]
+		var kb int32 = fragment.FrAt(frags, fr, fragment.FfBox())
+		var left int32 = BlMargin(BmAt(model, kb, BmMarginInlineStart()))
+		var right int32 = BlMargin(BmAt(model, kb, BmMarginInlineEnd()))
+		var rel int32 = kidbufV[(kmark+(r*3))+1] - eis
+		kidbufV[(kmark+(r*3))+1] = (eis + ((inner - (rel + (fragment.FrAt(frags, fr, fragment.FfInlineSize()) + right))) + left))
+		r += 1
+	}
+	return placed
 }
 
 func blColLine(frags *port.Cells, kidbuf *port.Cells, model *port.Cells, facts *port.Cells, cands *port.Cells, box int32, kmark int32, ls int32, le int32, gap int32, justify int32, definite int32, content int32, inner int32, eis int32, ebs int32, reverse int32, wrap int32, xoff int32, lplus int32) int32 {
@@ -6092,6 +6113,9 @@ func blFlexColRun(frags *port.Cells, links *port.Cells, results *port.Cells, str
 		if stop == fragment.FrComplete() {
 			return -1
 		}
+	}
+	if wrap == 2 {
+		blColWrapReverse(frags, kidbuf, model, kmark, placed, eis, inner)
 	}
 	var span int32 = blFlush(links, kidbuf, kmark, frags, facts, box, isize)
 	var frag int32 = blFragment(model, facts, frags, box, isize, total, mode, span, placed, fragment.FrNoBaseline(), fragment.FrNoBaseline(), stop)
@@ -7939,6 +7963,12 @@ func blRowItem(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 				BlTokSet(tokens, kid, past)
 				var pf int32 = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, lu.LuNone(), -1, breaks.BkTypePage(), mode, dir)
 				BlTokUndo(tokens, umark)
+				// D1452: and it is NOUGHT TALL: the past-end layout took
+				// a specified `height` again (a 60px item finished on the
+				// first page painted 60px on the next), which the first
+				// fragment consumed (css-break-3 4.4); a stretched `auto`
+				// one is then stretched to the row's part, as before.
+				port.CellsSet(frags, (pf*fragment.FrStride())+fragment.FfBlockSize(), 0)
 				return pf
 			}
 		}

@@ -96,8 +96,8 @@
    :status "unsupported" :note "Static document engine: no animation timeline or script execution."
    :refs ["SPEC.md#4-no-script-stated-as-a-boundary"]}
   {:name "Static form controls" :properties "appearance|accent-color"
-   :status "partial" :note "Static values and native shells; no live UI. The forms: interactive setting adds fillable AcroForm fields."
-   :refs ["D1187" "docs/research/static-form-controls.md" "D1294" "docs/settings.md"]}
+   :status "partial" :note "Static values and native shells; an empty text control prints its placeholder, styled by ::placeholder (D1452); no live UI. The forms: interactive setting adds fillable AcroForm fields."
+   :refs ["D1187" "docs/research/static-form-controls.md" "D1294" "docs/settings.md" "D1452"]}
   {:name "Fixed backgrounds and canvas images" :properties "background-attachment"
    :status "partial" :note "fixed is page-anchored (CSS 2.1 14.2.1): positioned in each page's page area, or the whole page box for @page; root/body layers paint over the canvas on every page. local is scroll. Margin boxes paint their background images; a scrolling @page layer is positioned in the page box's padding box."
    :refs ["D1311" "D1312" "D1397" "SPEC.md"]}

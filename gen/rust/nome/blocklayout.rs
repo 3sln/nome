@@ -4395,12 +4395,18 @@ pub(crate) fn bl_flex_row(mut frags: &mut crate::port::Cells, mut links: &mut cr
     // item's border box mirrored across the content box.
     // D1349: a window's own items only, each fragment stacking its
     // lines from its own foot.
+    // D1452: the MARGIN box mirrored, so an item sits at its
+    // line's cross-start -- now the foot -- by its foot margin, as
+    // `align-self` says, not by its head one.
     if bm_at(model, r#box, bm_flex_wrap()) == 2 {
         let mut r: i32 = 0;
         while r < linked {
             let fr: i32 = crate::port::cells_at(kidbuf, kmark + (r * 3));
+            let rb: i32 = fr_at(frags, fr, ff_box());
+            let rhead: i32 = bl_margin(bm_at(model, rb, bm_margin_block_start()));
+            let rfoot: i32 = bl_margin(bm_at(model, rb, bm_margin_block_end()));
             let rel: i32 = crate::port::cells_at(kidbuf, (kmark + (r * 3)) + 2) - ebs;
-            crate::port::cells_set(kidbuf, (kmark + (r * 3)) + 2, ebs + (content - (rel + fr_at(frags, fr, ff_block_size()))));
+            crate::port::cells_set(kidbuf, (kmark + (r * 3)) + 2, ebs + ((content - (rel + (fr_at(frags, fr, ff_block_size()) + rfoot))) + rhead));
             r += 1;
         }
     }
@@ -4641,6 +4647,19 @@ pub(crate) fn bl_col_lines_moved(total: i32, nlines: i32, inner: i32, align: i32
         i += 1;
     }
     return 0;
+}
+pub(crate) fn bl_col_wrap_reverse(frags: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, model: &mut crate::port::Cells, kmark: i32, placed: i32, eis: i32, inner: i32) -> i32 {
+    let mut r: i32 = 0;
+    while r < placed {
+        let fr: i32 = crate::port::cells_at(kidbuf, kmark + (r * 3));
+        let kb: i32 = fr_at(frags, fr, ff_box());
+        let left: i32 = bl_margin(bm_at(model, kb, bm_margin_inline_start()));
+        let right: i32 = bl_margin(bm_at(model, kb, bm_margin_inline_end()));
+        let rel: i32 = crate::port::cells_at(kidbuf, (kmark + (r * 3)) + 1) - eis;
+        crate::port::cells_set(kidbuf, (kmark + (r * 3)) + 1, eis + ((inner - (rel + (fr_at(frags, fr, ff_inline_size()) + right))) + left));
+        r += 1;
+    }
+    return placed;
 }
 pub(crate) fn bl_col_line(mut frags: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, model: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, r#box: i32, kmark: i32, ls: i32, le: i32, gap: i32, justify: i32, definite: i32, content: i32, inner: i32, eis: i32, ebs: i32, reverse: i32, wrap: i32, xoff: i32, lplus: i32) -> i32 {
     // One line of a column, items `ls` to `le`: §9.7 along the block
@@ -5707,6 +5726,9 @@ pub(crate) fn bl_flex_col_run(mut frags: &mut crate::port::Cells, mut links: &mu
         if stop == fr_complete() {
             return -1;
         }
+    }
+    if wrap == 2 {
+        bl_col_wrap_reverse(frags, kidbuf, model, kmark, placed, eis, inner);
     }
     let span: i32 = bl_flush(links, kidbuf, kmark, frags, facts, r#box, isize);
     let frag: i32 = bl_fragment(model, facts, frags, r#box, isize, total, mode, span, placed, fr_no_baseline(), fr_no_baseline(), stop);
@@ -7476,6 +7498,12 @@ pub(crate) fn bl_row_item(mut frags: &mut crate::port::Cells, mut links: &mut cr
                 bl_tok_set(tokens, kid, past);
                 let pf: i32 = bl_isolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, lu_none(), -1, bk_type_page(), mode, dir);
                 bl_tok_undo(tokens, umark);
+                // D1452: and it is NOUGHT TALL: the past-end layout took
+                // a specified `height` again (a 60px item finished on the
+                // first page painted 60px on the next), which the first
+                // fragment consumed (css-break-3 4.4); a stretched `auto`
+                // one is then stretched to the row's part, as before.
+                crate::port::cells_set(frags, (pf * fr_stride()) + ff_block_size(), 0);
                 return pf;
             }
         }

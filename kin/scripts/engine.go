@@ -1382,7 +1382,12 @@ func main() {
         // fall back on, and its answer is the unbounded layout's (main at
         // D1429). The plain case: blue 150px, a red item of two 50px blocks
         // crossing the 200px room, green after it; the body's measure of the
-        // grid is cut at its cap (`bl-grid-cut`).
+        // grid is cut at its cap (`bl-grid-cut`). D1452: an item that
+        // finished on an earlier page is nought tall on a later fragment of
+        // its split row or band (css-break-3 4.4, its height consumed); four
+        // rows below recorded it painted whole again there ("a spanning item
+        // beside a row past the room", "... sliced is measured whole", "a span
+        // of three rows", "a band of spanned rows split at the room").
         g0:=`<div style="display:grid"><div class=b style="height:150px"></div><div><div class=r style="height:50px"></div><div class=r style="height:50px"></div></div><div class=g style="height:50px"></div></div>`
         check("D1431 bounded grid: the rows past the room go to the next page as before",all(g0),"2 p0[b 0,0,25600,9600][r ][g ] p1[b ][r 0,0,25600,3200 0,3200,25600,3200][g 0,6400,25600,3200] sliced 0")
         // A definite height shares its free space over every row: the `1fr`
@@ -1424,14 +1429,14 @@ func main() {
         check("D1431 bounded grid: a grid nothing of which fits below content moves whole",all(g8),"3 p0[b ][r ][g ] p1[b 0,0,25600,9600][r ][g ] p2[b ][r 0,0,25600,9600][g ] sliced 0")
         // A spanning item across rows one and two beside a 210px row.
         g9:=`<div style="display:grid;grid-template-columns:100px 100px"><div class=b style="grid-row:1/span 2;grid-column:1;height:250px"></div><div class=r style="grid-row:1;grid-column:2;height:210px"></div><div class=r style="grid-row:2;grid-column:2;height:300px"></div><div class=g style="grid-row:3;grid-column:1;height:20px"></div></div>`
-        check("D1431 bounded grid: a spanning item beside a row past the room",all(g9),"3 p0[b 0,0,6400,16000][r 6400,0,6400,13440][g ] p1[b 0,0,6400,16000][r 6400,0,6400,13440 6400,0,6400,19200][g ] p2[b 0,0,6400,16000][r 6400,0,6400,19200][g 0,0,6400,1280] sliced 0")
+        check("D1431 bounded grid: a spanning item beside a row past the room",all(g9),"3 p0[b 0,0,6400,16000][r 6400,0,6400,13440][g ] p1[b 0,0,6400,0][r 6400,0,6400,0 6400,0,6400,0][g ] p2[b 0,0,6400,0][r 6400,0,6400,0][g 0,0,6400,1280] sliced 0")
         // A row subgrid adds its items to the rows it spans only.
         g10:=`<div style="display:grid"><div class=b style="height:150px"></div><div style="display:grid;grid-row:span 2;grid-template-rows:subgrid"><div class=r style="height:100px"></div><div class=g style="height:100px"></div></div></div>`
         check("D1431 bounded grid: a row subgrid",all(g10),"2 p0[b 0,0,25600,9600][r ][g ] p1[b ][r 0,0,25600,6400][g 0,6400,25600,6400] sliced 0")
         // A continuation of a grid an earlier page sliced is laid out whole,
         // its measure kept (`bl-slice-in`, D1296): no cap (`bl-kid-cap-in`).
         g11:=`<div style="display:grid;grid-template-columns:1fr 1fr"><div><div class=b style="height:150px"></div><div class=b style="height:150px"></div></div><div class=r style="height:100px"></div><div class=g style="height:120px"></div><div class=g style="height:60px"></div><div class=r style="height:250px"></div></div>`
-        check("D1431 bounded grid: a grid an earlier page sliced is measured whole",all(g11),"6 p0[b 0,0,12800,9600 0,9600,12800,3200][r 12800,0,12800,6400][g ] p1[b 0,0,12800,6400][r 12800,0,12800,6400][g ] p2[b ][r 0,7680,12800,16000][g 0,0,12800,7680 12800,0,12800,3840] p3[b 0,-12800,12800,9600 0,-3200,12800,9600][r 12800,-12800,12800,6400 0,14080,12800,16000][g 0,6400,12800,7680 12800,6400,12800,3840] p4[b 0,-25600,12800,9600 0,-16000,12800,9600][r 12800,-25600,12800,6400 0,1280,12800,16000][g 0,-6400,12800,7680 12800,-6400,12800,3840] p5[b 0,-38400,12800,9600 0,-28800,12800,9600][r 12800,-38400,12800,6400 0,-11520,12800,16000][g 0,-19200,12800,7680 12800,-19200,12800,3840] sliced 25")
+        check("D1431 bounded grid: a grid an earlier page sliced is measured whole",all(g11),"6 p0[b 0,0,12800,9600 0,9600,12800,3200][r 12800,0,12800,6400][g ] p1[b 0,0,12800,6400][r 12800,0,12800,0][g ] p2[b ][r 0,7680,12800,16000][g 0,0,12800,7680 12800,0,12800,3840] p3[b 0,-12800,12800,9600 0,-3200,12800,9600][r 12800,-12800,12800,6400 0,14080,12800,16000][g 0,6400,12800,7680 12800,6400,12800,3840] p4[b 0,-25600,12800,9600 0,-16000,12800,9600][r 12800,-25600,12800,6400 0,1280,12800,16000][g 0,-6400,12800,7680 12800,-6400,12800,3840] p5[b 0,-38400,12800,9600 0,-28800,12800,9600][r 12800,-38400,12800,6400 0,-11520,12800,16000][g 0,-19200,12800,7680 12800,-19200,12800,3840] sliced 25")
         // Below a paragraph, with padding and row gaps: the measure's cap is
         // the room less the paragraph.
         g12:=`<p style="height:50px"></p><div style="display:grid;row-gap:10px;padding-top:20px"><div class=b style="height:100px"></div><div class=r style="height:100px"></div><div class=g style="height:100px"></div><div class=b style="height:100px"></div></div>`
@@ -1441,7 +1446,7 @@ func main() {
         check("D1431 bounded grid: a forced row break past the room",all(g13),"3 p0[b 0,0,25600,7680][r ][g ] p1[b ][r 0,0,25600,7680][g ] p2[b 0,1280,25600,1280][r ][g 0,0,25600,1280] sliced 0")
         // A three-row span beside a 250px row.
         g14:=`<div style="display:grid;grid-template-columns:100px 100px"><div class=b style="grid-row:1/span 3;grid-column:1;height:400px"></div><div class=r style="grid-row:1;grid-column:2;height:250px"></div><div class=g style="grid-row:2;grid-column:2;height:10px"></div><div class=g style="grid-row:3;grid-column:2;height:10px"></div><div class=r style="grid-row:4;grid-column:1;height:20px"></div></div>`
-        check("D1431 bounded grid: a span of three rows",all(g14),"2 p0[b 0,0,6400,25600][r 6400,0,6400,16000][g ] p1[b 0,0,6400,25600][r 6400,0,6400,16000 0,1280,6400,1280][g 6400,0,6400,640 6400,640,6400,640] sliced 0")
+        check("D1431 bounded grid: a span of three rows",all(g14),"2 p0[b 0,0,6400,25600][r 6400,0,6400,16000][g ] p1[b 0,0,6400,0][r 6400,0,6400,0 0,1280,6400,1280][g 6400,0,6400,640 6400,640,6400,640] sliced 0")
         // The first child of a 100px-padded block: the first row does not fit
         // the 100px left and is not at the page top, so the whole grid is
         // taken and overflows; that needs every row, and the run falls back.
@@ -1450,7 +1455,7 @@ func main() {
         // A band of three spanned rows with a capped first row: the walk does
         // not cut inside the band (and the post-checks would fall back).
         g16:=`<div style="display:grid;grid-template-columns:100px 100px;grid-template-rows:minmax(0,150px)"><div class=b style="grid-row:1/span 3;grid-column:1;height:400px"></div><div class=r style="grid-row:1;grid-column:2;height:250px"></div><div class=g style="grid-row:2;grid-column:2;height:100px"></div><div class=g style="grid-row:3;grid-column:2;height:10px"></div><div class=r style="grid-row:4;grid-column:1;height:20px"></div></div>`
-        check("D1431 bounded grid: a band of spanned rows split at the room",all(g16),"2 p0[b 0,0,6400,25600][r 6400,0,6400,16000][g 6400,9600,6400,6400] p1[b 0,0,6400,25600][r 0,640,6400,1280][g 6400,0,6400,6400 6400,0,6400,640] sliced 0")
+        check("D1431 bounded grid: a band of spanned rows split at the room",all(g16),"2 p0[b 0,0,6400,25600][r 6400,0,6400,16000][g 6400,9600,6400,6400] p1[b 0,0,6400,0][r 0,640,6400,1280][g 6400,0,6400,0 6400,0,6400,640] sliced 0")
         // D1433 (B21): A COLUMN'S MEASURE STOPS AT THE CAP (`bl-col-bounds`,
         // `bl-col-cut`, `bl-kid-cap-in`), as D1431's grid's does. The body's
         // measure of a column, and the root's of the body, are cut once the
@@ -2147,6 +2152,101 @@ func main() {
         check("D1449 vertical line: (control) an empty one already was",one(vl+`<span style="display:inline-block;width:10px;height:10px;background:blue"></span>x</div>`),"p0 [24000,640,640,640]")
     }
 
+    // D1452 (B25, P8.1): (1) A FINISHED ITEM OF A SPLIT ROW IS NOUGHT TALL ON
+    // THE CONTINUATION (css-break-3 4.4: its specified height was the first
+    // fragment's to consume; D1449's finding): a 60px item beside one split
+    // over two 200px pages painted 60px on both, and made the row's part on
+    // the second page 60px where the split item's rest is 20px. A flex row, a
+    // wrapping row and a grid row; a stretched `auto` item still fills the
+    // row's part (control). (2) `wrap-reverse` IN A WRAPPING COLUMN swaps
+    // cross-start and cross-end (css-flexbox-1 5.2): two 70px items in a
+    // 100px-tall, 200px-wide column make two lines stacked from the RIGHT, each
+    // item at its line's right edge -- 20px and 30px wide, `flex-start`: at
+    // 180px and 150px; `stretch` (lines of 95px and 105px): at 180px and 75px;
+    // a 10px left margin is on the far side: 180px and 140px. Right-to-left it
+    // stacks from the left. (3) A `wrap-reverse` ROW mirrors its items' margin
+    // boxes, not their border boxes: a 20px item with a 10px top margin in a
+    // 100px row's first (foot) line sits at 80px, not 70px. LU, 64 a px.
+    {
+        e:=nomeapi.New(nomeapi.NewConfig())
+        shot:=func(body string, room int32) string {
+            med:=nomeapi.Medium{Inline:25600,FirstRoom:room,NextRoom:room,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
+            d:=e.Expand(`<!doctype html><style>body{margin:0}.g>div{background:blue}</style>`+body);d.Resolve(e)
+            pr:=e.Project(d,med);var all []string
+            for pg:=int32(0);pg<pr.Pages();pg++ {
+                t:=port.NewCells();pr.DisplayList(e,d,pg,t);var out []string
+                for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
+                    if displaylist.DlOp(t,a)!=displaylist.DlFill() || displaylist.DlFillColour(t,a)!=-16776961 {continue}
+                    p:=displaylist.DlFillPathAt(t,a);x0,y0:=port.CellsAt(t,p+2),port.CellsAt(t,p+3);x1,y1:=x0,y0
+                    for k:=int32(1);k<4;k++ {x,y:=port.CellsAt(t,p+2+k*2),port.CellsAt(t,p+3+k*2);if x<x0 {x0=x};if y<y0 {y0=y};if x>x1 {x1=x};if y>y1 {y1=y}}
+                    out=append(out,fmt.Sprint(x0,",",y0,",",x1-x0,",",y1-y0))
+                }
+                all=append(all,fmt.Sprint("p",pg," [",strings.Join(out," "),"]"))
+            }
+            return strings.Join(all," ")
+        }
+        pg:=func(body string) string {return shot(body,12800)}
+        one:=func(body string) string {return shot(body,25600)}
+        fin:=`<div style="height:60px;width:50px;background:blue"></div>`
+        rest:=func(h string) string {return `<div style="width:50px"><div style="height:`+h+`"></div></div>`}
+        check("D1452 split row: a finished item with a height is nought tall on the continuation",pg(`<div style="display:flex">`+fin+rest("300px")+`</div>`),"p0 [0,0,3200,3840] p1 [0,0,3200,0]")
+        check("D1452 split row: and the row's part there is the split item's rest",pg(`<div style="display:flex">`+fin+rest("220px")+`</div><div style="height:10px;background:blue"></div>`),"p0 [0,0,3200,3840] p1 [0,0,3200,0 0,1280,25600,640]")
+        check("D1452 split row: in a wrapping row's split line",pg(`<div style="display:flex;flex-wrap:wrap;width:100px">`+fin+rest("300px")+`</div>`),"p0 [0,0,3200,3840] p1 [0,0,3200,0]")
+        check("D1452 split row: in a split grid row",pg(`<div style="display:grid;grid-template-columns:50px 50px">`+fin+rest("300px")+`</div>`),"p0 [0,0,3200,3840] p1 [0,0,3200,0]")
+        check("D1452 split row: (control) a stretched auto item fills the row's part",pg(`<div style="display:flex"><div style="width:50px;background:blue"></div>`+rest("300px")+`</div>`),"p0 [0,0,3200,12800] p1 [0,0,3200,6400]")
+        wr:=func(style, items string) string {return one(`<div class=g style="display:flex;flex-direction:column;height:100px;width:200px;`+style+`">`+items+`</div>`)}
+        two:=`<div style="height:70px;width:20px"></div><div style="height:70px;width:30px"></div>`
+        check("D1452 column wrap-reverse: flex-start packs the lines from the right",wr("flex-wrap:wrap-reverse;align-content:flex-start",two),"p0 [11520,0,1280,4480 9600,0,1920,4480]")
+        check("D1452 column wrap-reverse: stretched lines, each item at its line's right",wr("flex-wrap:wrap-reverse",two),"p0 [11520,0,1280,4480 4800,0,1920,4480]")
+        check("D1452 column wrap-reverse: a left margin stays on the far side",wr("flex-wrap:wrap-reverse;align-content:flex-start",`<div style="height:70px;width:20px;margin-left:10px"></div><div style="height:70px;width:30px"></div>`),"p0 [11520,0,1280,4480 8960,0,1920,4480]")
+        check("D1452 column wrap-reverse: one line is at the right too",wr("flex-wrap:wrap-reverse;align-content:flex-start",`<div style="height:70px;width:20px"></div>`),"p0 [11520,0,1280,4480]")
+        check("D1452 column wrap-reverse: right-to-left stacks from the left",wr("direction:rtl;flex-wrap:wrap-reverse;align-content:flex-start",two),"p0 [0,0,1280,4480 1280,0,1920,4480]")
+        check("D1452 column wrap-reverse: (control) wrap stacks from the left",wr("flex-wrap:wrap;align-content:flex-start",two),"p0 [0,0,1280,4480 1280,0,1920,4480]")
+        rr:=func(items string) string {return one(`<div class=g style="display:flex;flex-wrap:wrap-reverse;align-content:flex-start;height:100px;width:100px">`+items+`</div>`)}
+        check("D1452 row wrap-reverse: a head margin stays above the item",rr(`<div style="height:20px;width:70px;margin-top:10px"></div><div style="height:30px;width:70px"></div>`),"p0 [0,5120,4480,1280 0,2560,4480,1920]")
+        check("D1452 row wrap-reverse: (control) no margins",rr(`<div style="height:20px;width:70px"></div><div style="height:30px;width:70px"></div>`),"p0 [0,5120,4480,1280 0,3200,4480,1920]")
+    }
+
+    // D1452 (P8.1): (4) A STATIC PLACEHOLDER IS PRINTED (HTML 4.10.5.1.18,
+    // 4.10.11; css-pseudo-4 4.3): an empty text `input` (text, the types read
+    // as text, number, email, password) or an empty `textarea` with a
+    // `placeholder` shows it, in the form sheet's `::placeholder` colour,
+    // Chrome's #757575 (Chrome 158 prints .4588 grey at the value's origin,
+    // 4px and 3px in), which an author `::placeholder` rule overrides and the
+    // control's own `color` does not reach. Not with a value, nor for a date
+    // or checkbox; an invalid number's sanitized value is empty, so it shows;
+    // line breaks are stripped. (5) A DROP-DOWN `select`'s value starts 5px
+    // in, as Chrome's: the form sheet's start padding is 0, Chrome's computed
+    // one, inside the 1px border and the widget's 4px (`fl-text-inset`); it
+    // was 2px, 7px in. Glyph runs: colour, count, first glyph's origin (LU).
+    {
+        e:=nomeapi.New(nomeapi.NewConfig())
+        runs:=func(body string) string {
+            med:=nomeapi.Medium{Inline:25600,FirstRoom:51200,NextRoom:51200,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
+            d:=e.Expand(`<!doctype html><style>body{margin:0}</style>`+body);d.Resolve(e)
+            pr:=e.Project(d,med);t:=port.NewCells();pr.DisplayList(e,d,0,t);var out []string
+            for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
+                if displaylist.DlOp(t,a)!=displaylist.DlGlyphs() || displaylist.DlGlyphCount(t,a)==0 {continue}
+                out=append(out,fmt.Sprintf("%06x:%d@%d,%d",uint32(displaylist.DlGlyphColour(t,a))&0xffffff,displaylist.DlGlyphCount(t,a),displaylist.DlGlyphX(t,a,0),displaylist.DlGlyphY(t,a,0)))
+            }
+            return strings.Join(out," ")
+        }
+        check("D1452 placeholder: an empty text input prints it in the placeholder colour",runs(`<input placeholder="Name">`),"757575:4@256,967")
+        check("D1452 placeholder: an author ::placeholder rule colours it",runs(`<style>input::placeholder{color:red}</style><input placeholder="Name">`),"ff0000:4@256,967")
+        check("D1452 placeholder: a bare ::placeholder rule too",runs(`<style>::placeholder{color:red}</style><input placeholder="Name">`),"ff0000:4@256,967")
+        check("D1452 placeholder: the control's colour does not reach it",runs(`<style>input{color:blue}</style><input placeholder="Name">`),"757575:4@256,967")
+        check("D1452 placeholder: another element's ::placeholder does not",runs(`<style>p::placeholder{color:red}</style><input placeholder="Name">`),"757575:4@256,967")
+        check("D1452 placeholder: an empty textarea prints it",runs(`<textarea placeholder="Notes"></textarea>`),"757575:5@192,964")
+        check("D1452 placeholder: an invalid number's empty value shows it",runs(`<input type=number value="zz" placeholder="42">`),"757575:2@256,967")
+        check("D1452 placeholder: line breaks are stripped",runs(`<input placeholder="A&#10;B">`),"757575:2@256,967")
+        check("D1452 placeholder: (control) a value is printed instead",runs(`<input placeholder="Name" value="Bob">`),"000000:3@256,967")
+        check("D1452 placeholder: (control) a textarea with text",runs(`<textarea placeholder="Notes">x</textarea>`),"000000:1@192,964")
+        check("D1452 placeholder: (control) not for a checkbox",runs(`<input type=checkbox placeholder="Name">`),"")
+        check("D1452 placeholder: (control) nor an empty attribute",runs(`<input placeholder="">`),"")
+        check("D1452 select: the value starts 5px in, as Chrome's",runs(`<select><option>Name</option></select>`),"000000:4@320,913")
+        check("D1452 select: (control) with no padding still 5px in",runs(`<select style="padding:0"><option>Name</option></select>`),"000000:4@320,913")
+    }
+
     // D1323 (B7): container queries, css-conditional-5 9. A rule under
     // `@container [name] <condition>` applies to an element when its nearest
     // ancestor query container -- `container-type: inline-size | size`,
@@ -2541,7 +2641,9 @@ func main() {
         // ThreeDFace}` was dropped whole, so a legend sat 2px out and no
         // fieldset had a border. Default fieldset: border 2px (128) and
         // padding 0.75em (768), legend padding 2px (128).
-        check("deprecated system colour: a fieldset has its UA border, so its legend sits inside it",ink(`fieldset{margin:0}.z{padding:0;border:0}`,`<fieldset class=z><legend class=r>a</legend></fieldset>`,`<fieldset class=z><legend class=r style="padding:0 10px">a</legend></fieldset>`,`<fieldset><legend class=r>a</legend></fieldset>`,`<fieldset style="width:300px"><legend class=r>a</legend><select><option>aa</option></select></fieldset>`),"[R0,0,711,1135 68@128] [R0,0,1735,1135 68@640] [R896,0,711,1135 68@1024] [R896,0,711,1135 68@1024 68@1344 68@1818]")
+        // D1452: the select's value starts 2px further left -- the form
+        // sheet's start padding is 0, Chrome's computed one.
+        check("deprecated system colour: a fieldset has its UA border, so its legend sits inside it",ink(`fieldset{margin:0}.z{padding:0;border:0}`,`<fieldset class=z><legend class=r>a</legend></fieldset>`,`<fieldset class=z><legend class=r style="padding:0 10px">a</legend></fieldset>`,`<fieldset><legend class=r>a</legend></fieldset>`,`<fieldset style="width:300px"><legend class=r>a</legend><select><option>aa</option></select></fieldset>`),"[R0,0,711,1135 68@128] [R0,0,1735,1135 68@640] [R896,0,711,1135 68@1024] [R896,0,711,1135 68@1024 68@1216 68@1690]")
         check("deprecated system colour: a border in one, and the colour itself",ink(`.k{border-left:10px solid ThreeDFace}.w{color:windowtext;background:red}`,`<p class=k>a</p>`,`<p class=w style="border-left:10px solid buttonhighlight">a</p>`),"[68@640] [R0,0,25600,1135 68@640]")
     }
 
@@ -14971,7 +15073,7 @@ func main() {
 	// THE CLAIM IS THE HOST'S, which is why it belongs here: `pseudoCode` maps a
 	// name it does not know to -1, and -1 already means THE ELEMENT ITSELF, so
 	// the guard that answers "" rather than the element's own value is the whole
-	// of the behaviour. Without it `::placeholder` would quietly answer about the
+	// of the behaviour. Without it `::selection` would quietly answer about the
 	// `p`, which is a wrong answer dressed as a right one.
 	cfgNP := nomeapi.NewConfig()
 	engNP := nomeapi.New(cfgNP)
@@ -14979,7 +15081,7 @@ func main() {
 		`<html><body><p id=t style="content: 'e'">t</p></body></html>`)
 	elNP := byID(dNP, "t")
 	check("a pseudo-element this build does not have answers nothing",
-		dNP.PseudoValue(engNP, elNP, "placeholder", "content"), "")
+		dNP.PseudoValue(engNP, elNP, "selection", "content"), "")
 	// AND A NAME THAT IS NOT A PSEUDO-ELEMENT AT ALL answers the same, which is
 	// the row that says the guard is about the CODE and not about a list of
 	// spellings somebody has to keep.

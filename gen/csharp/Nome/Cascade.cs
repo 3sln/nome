@@ -502,12 +502,13 @@ public static class Cascade {
         return CcRank(OrAuthor(), important, 0, 1, Layers.LyUnlayered());
     }
     public static int CcWantSlots() {
-        return 8;
+        return 9;
     }
     public static int CcWantSlot(int want) {
         // The slot a pass's `want` keeps its specificity in: 0 the
         // element, then `::before`, `::after`, `::first-line`,
-        // `::first-letter`, `::marker` -- the generated pseudo-elements
+        // `::first-letter`, `::marker`, the two footnote ones and
+        // `::placeholder` (D1452) -- the generated pseudo-elements
         // (`cc-member-pseudo`); -1 for any other code.
         if (want == -1) {
             return 0;
@@ -520,6 +521,9 @@ public static class Cascade {
         }
         if (want == Selectors.PsFootnoteMarker()) {
             return 7;
+        }
+        if (want == Selectors.PsPlaceholder()) {
+            return 8;
         }
         if ((want >= Selectors.PsBefore()) && (want <= Selectors.PsFirstLetter())) {
             return (want - Selectors.PsBefore()) + 1;
@@ -539,6 +543,9 @@ public static class Cascade {
         }
         if (slot == 7) {
             return Selectors.PsFootnoteMarker();
+        }
+        if (slot == 8) {
+            return Selectors.PsPlaceholder();
         }
         return Selectors.PsBefore() + (slot - 1);
     }

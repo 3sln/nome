@@ -43,7 +43,8 @@
                                     pseudo-selects-element sel-subject-info
                                     sel-type-allows sel-subject-alts
                                     sel-name-hash sel-same-name ps-before
-                                    ps-first-letter ps-marker ps-footnote-call ps-footnote-marker]]
+                                    ps-first-letter ps-marker ps-footnote-call ps-footnote-marker
+                                    ps-placeholder]]
             [kin.lang :refer [defn declarefn return let set while if comment do
                               + - * < > <= >= == != quot rem and]]))
 
@@ -565,17 +566,19 @@
 ;; question in one walk -- the same members asked the same way, since a pass
 ;; asked a member exactly when its pseudo-element was the pass's.
 
-(defn ^:pub ^I32 cc-want-slots [] (return 8))
+(defn ^:pub ^I32 cc-want-slots [] (return 9))
 
 (defn ^:pub ^I32 cc-want-slot [^I32 want]
   (comment "The slot a pass's `want` keeps its specificity in: 0 the")
   (comment "element, then `::before`, `::after`, `::first-line`,")
-  (comment "`::first-letter`, `::marker` -- the generated pseudo-elements")
+  (comment "`::first-letter`, `::marker`, the two footnote ones and")
+  (comment "`::placeholder` (D1452) -- the generated pseudo-elements")
   (comment "(`cc-member-pseudo`); -1 for any other code.")
   (if (== want -1) (return 0))
   (if (== want (ps-marker)) (return 5))
   (if (== want (ps-footnote-call)) (return 6))
   (if (== want (ps-footnote-marker)) (return 7))
+  (if (== want (ps-placeholder)) (return 8))
   (if (and (>= want (ps-before)) (<= want (ps-first-letter)))
     (return (+ (- want (ps-before)) 1)))
   (return -1))
@@ -586,6 +589,7 @@
   (if (== slot 5) (return (ps-marker)))
   (if (== slot 6) (return (ps-footnote-call)))
   (if (== slot 7) (return (ps-footnote-marker)))
+  (if (== slot 8) (return (ps-placeholder)))
   (return (+ (ps-before) (- slot 1))))
 
 (defn ^:pub ^I32 cc-sel-spec [^Cells rules ^Cells sels ^:mut ^Cells ix

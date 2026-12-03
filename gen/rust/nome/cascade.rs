@@ -504,12 +504,13 @@ pub fn cc_inline_rank(important: i32) -> i32 {
     return cc_rank(or_author(), important, 0, 1, ly_unlayered());
 }
 pub fn cc_want_slots() -> i32 {
-    return 8;
+    return 9;
 }
 pub fn cc_want_slot(want: i32) -> i32 {
     // The slot a pass's `want` keeps its specificity in: 0 the
     // element, then `::before`, `::after`, `::first-line`,
-    // `::first-letter`, `::marker` -- the generated pseudo-elements
+    // `::first-letter`, `::marker`, the two footnote ones and
+    // `::placeholder` (D1452) -- the generated pseudo-elements
     // (`cc-member-pseudo`); -1 for any other code.
     if want == -1 {
         return 0;
@@ -522,6 +523,9 @@ pub fn cc_want_slot(want: i32) -> i32 {
     }
     if want == ps_footnote_marker() {
         return 7;
+    }
+    if want == ps_placeholder() {
+        return 8;
     }
     if (want >= ps_before()) && (want <= ps_first_letter()) {
         return (want - ps_before()) + 1;
@@ -541,6 +545,9 @@ pub fn cc_slot_want(slot: i32) -> i32 {
     }
     if slot == 7 {
         return ps_footnote_marker();
+    }
+    if slot == 8 {
+        return ps_placeholder();
     }
     return ps_before() + (slot - 1);
 }

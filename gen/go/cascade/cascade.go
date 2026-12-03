@@ -550,13 +550,14 @@ func CcInlineRank(important int32) int32 {
 }
 
 func CcWantSlots() int32 {
-	return 8
+	return 9
 }
 
 func CcWantSlot(want int32) int32 {
 	// The slot a pass's `want` keeps its specificity in: 0 the
 	// element, then `::before`, `::after`, `::first-line`,
-	// `::first-letter`, `::marker` -- the generated pseudo-elements
+	// `::first-letter`, `::marker`, the two footnote ones and
+	// `::placeholder` (D1452) -- the generated pseudo-elements
 	// (`cc-member-pseudo`); -1 for any other code.
 	if want == -1 {
 		return 0
@@ -569,6 +570,9 @@ func CcWantSlot(want int32) int32 {
 	}
 	if want == selectors.PsFootnoteMarker() {
 		return 7
+	}
+	if want == selectors.PsPlaceholder() {
+		return 8
 	}
 	if (want >= selectors.PsBefore()) && (want <= selectors.PsFirstLetter()) {
 		return (want - selectors.PsBefore()) + 1
@@ -589,6 +593,9 @@ func CcSlotWant(slot int32) int32 {
 	}
 	if slot == 7 {
 		return selectors.PsFootnoteMarker()
+	}
+	if slot == 8 {
+		return selectors.PsPlaceholder()
 	}
 	return selectors.PsBefore() + (slot - 1)
 }

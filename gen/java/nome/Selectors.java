@@ -191,6 +191,9 @@ public final class Selectors {
     public static int psFootnoteMarker() {
         return 37;
     }
+    public static int psPlaceholder() {
+        return 38;
+    }
     public static int opWidth(nome.Port.Cells prog, int at) {
         // How many cells the instruction at `at` occupies.
         int op = nome.Port.cellsAt(prog, at);
@@ -242,6 +245,9 @@ public final class Selectors {
             return 1;
         }
         if (code == psFootnoteMarker()) {
+            return 1;
+        }
+        if (code == psPlaceholder()) {
             return 1;
         }
         if (code < psBefore()) {
@@ -809,6 +815,15 @@ public final class Selectors {
         }
         if (nameIs(b, toks, i, 6, 109, 97, 114, 107, 101, 114, -1, -1) == 1) {
             return psMarker();
+        }
+        // `placeholder`: its first eight bytes and length, then the last three,
+        // so no name sharing the eight-byte prefix is an alias.
+        if (nameIs(b, toks, i, 11, 112, 108, 97, 99, 101, 104, 111, 108) == 1) {
+            int pat = nome.Port.cellsAt(toks, i + 1);
+            if ((lower(nome.Port.blobU8(b, pat + 8)) == 100) && ((lower(nome.Port.blobU8(b, pat + 9)) == 101) && (lower(nome.Port.blobU8(b, pat + 10)) == 114))) {
+                return psPlaceholder();
+            }
+            return 0;
         }
         return footnoteElementCode(b, toks, i);
     }

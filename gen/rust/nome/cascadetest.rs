@@ -3,6 +3,7 @@
 
 use crate::nome::cascade::*;
 use crate::nome::layers::*;
+use crate::nome::selectors::*;
 
 pub(crate) fn u() -> i32 {
     return ly_unlayered();
@@ -76,4 +77,13 @@ fn test_the_unpacking_is_the_packing_read_back() {
     crate::port::assert_that(cc_rank_above(cc_rank(or_author(), 0, 3, 1, 7)) == cc_rank_above(cc_rank(or_author(), 0, 3, 1, 2)), "two layers of the same thing share everything above");
     crate::port::assert_that(cc_rank_above(cc_rank(or_author(), 0, 1, 0, u())) < cc_rank_above(cc_rank(or_author(), 0, 0, 0, u())), "and two different contexts do not");
     crate::port::assert_that(cc_layer_span() > ly_unlayered(), "the layer span holds every slot a layer can have");
+}
+#[test]
+fn test_placeholder_pseudo_has_its_own_slot() {
+    crate::port::assert_eq(pseudo_name(&crate::port::text_blob("placeholder")[..]), ps_placeholder(), "it parses");
+    crate::port::assert_eq(pseudo_name(&crate::port::text_blob("placeholdex")[..]), -1, "the last three bytes are checked");
+    crate::port::assert_eq(pseudo_name(&crate::port::text_blob("placeholders")[..]), -1, "and the length");
+    crate::port::assert_eq(cc_slot_want(cc_want_slot(ps_placeholder())), ps_placeholder(), "slot round trip");
+    crate::port::assert_that(cc_want_slot(ps_placeholder()) < cc_want_slots(), "inside the slots");
+    crate::port::assert_eq(is_element_pseudo(ps_placeholder()), 1, "its specificity is a type's");
 }

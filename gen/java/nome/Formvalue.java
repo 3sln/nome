@@ -17,14 +17,14 @@ public final class Formvalue {
         100, 100, 101, 110, 105, 109, 97, 103, 101, 112, 97, 115, 115, 119, 111, 114,
         100, 114, 101, 97, 100, 111, 110, 108, 121, 112, 114, 111, 103, 114, 101, 115,
         115, 109, 101, 116, 101, 114, 108, 101, 103, 101, 110, 100, 105, 100, 102, 111,
-        114
+        114, 112, 108, 97, 99, 101, 104, 111, 108, 100, 101, 114
     };
     public static final int[] FC_SPANS = {
         0, 4, 4, 5, 9, 7, 16, 8, 24, 8, 32, 5, 37, 8, 45, 4,
         49, 3, 52, 3, 55, 3, 58, 4, 62, 7, 69, 4, 73, 4, 77, 4,
         81, 6, 87, 5, 92, 4, 96, 8, 104, 5, 109, 6, 115, 6, 121, 5,
         126, 6, 132, 5, 137, 8, 145, 8, 153, 8, 161, 5, 166, 6, 172, 2,
-        174, 3
+        174, 3, 177, 11
     };
     public static int fcWord(nome.Port.Cells text, int at, int n, int word) {
         if (n != FC_SPANS[(word * 2) + 1]) {
@@ -695,6 +695,50 @@ public final class Formvalue {
         }
         int rawSize = nome.Port.cellsLen(raw);
         return fcCopy(raw, 0, rawSize, out, 1);
+    }
+    public static int fcPlaceholder(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, nome.Port.Cells out) {
+        nome.Port.cellsDrop(out, 0);
+        int tag = Dom.nodeAt(nodes, el, Dom.nfTag());
+        if ((tag != Tags.tagInput()) && (tag != Tags.tagTextarea())) {
+            return 0;
+        }
+        if (tag == Tags.tagInput()) {
+            int kind = fcType(nodes, attrs, text, el);
+            if (((kind != 15) && (kind != 16)) && ((kind != 17) && (kind != 26))) {
+                return 0;
+            }
+            if (fcValue(nodes, attrs, text, el, out) != 0) {
+                nome.Port.cellsDrop(out, 0);
+                return 0;
+            }
+        }
+        if (tag == Tags.tagTextarea()) {
+            int c = Dom.nodeAt(nodes, el, Dom.nfFirst());
+            while (c >= 0) {
+                if (Dom.nodeAt(nodes, c, Dom.nfKind()) != Dom.nkText()) {
+                    return 0;
+                }
+                if (Dom.nodeAt(nodes, c, Dom.nfSpan()) > 0) {
+                    return 0;
+                }
+                c = Dom.nodeAt(nodes, c, Dom.nfNext());
+            }
+        }
+        int a = fcAttr(nodes, attrs, text, el, 33);
+        if (a < 0) {
+            return 0;
+        }
+        int at = Dom.attrAt(attrs, a, Dom.afValue());
+        int span = Dom.attrAt(attrs, a, Dom.afValueSpan());
+        int i = 0;
+        while (i < span) {
+            int ch = nome.Port.cellsAt(text, at + i);
+            if ((ch != 10) && (ch != 13)) {
+                nome.Port.cellsPush(out, ch);
+            }
+            i += 1;
+        }
+        return nome.Port.cellsLen(out);
     }
     public static int fcGenerate(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells pgen, int el) {
         int tag = Dom.nodeAt(nodes, el, Dom.nfTag());

@@ -1,0 +1,27 @@
+split-fixed	p	<div style="display:flex"><div style="height:60px;width:50px;background:blue"></div><div style="width:50px"><div style="height:300px"></div></div></div>
+split-rest	p	<div style="display:flex"><div style="height:60px;width:50px;background:blue"></div><div style="width:50px"><div style="height:220px"></div></div></div><div style="height:10px;background:blue"></div>
+split-wrap	p	<div style="display:flex;flex-wrap:wrap;width:100px"><div style="height:60px;width:50px;background:blue"></div><div style="width:50px"><div style="height:300px"></div></div></div>
+split-grid	p	<div style="display:grid;grid-template-columns:50px 50px"><div style="height:60px;width:50px;background:blue"></div><div style="width:50px"><div style="height:300px"></div></div></div>
+split-ctl-auto	p	<div style="display:flex"><div style="width:50px;background:blue"></div><div style="width:50px"><div style="height:300px"></div></div></div>
+col-rev-start	b	<div class=g style="display:flex;flex-direction:column;height:100px;width:200px;flex-wrap:wrap-reverse;align-content:flex-start"><div style="height:70px;width:20px"></div><div style="height:70px;width:30px"></div></div>
+col-rev-stretch	b	<div class=g style="display:flex;flex-direction:column;height:100px;width:200px;flex-wrap:wrap-reverse"><div style="height:70px;width:20px"></div><div style="height:70px;width:30px"></div></div>
+col-rev-margin	b	<div class=g style="display:flex;flex-direction:column;height:100px;width:200px;flex-wrap:wrap-reverse;align-content:flex-start"><div style="height:70px;width:20px;margin-left:10px"></div><div style="height:70px;width:30px"></div></div>
+col-rev-one	b	<div class=g style="display:flex;flex-direction:column;height:100px;width:200px;flex-wrap:wrap-reverse;align-content:flex-start"><div style="height:70px;width:20px"></div></div>
+col-rev-rtl	b	<div class=g style="display:flex;flex-direction:column;height:100px;width:200px;direction:rtl;flex-wrap:wrap-reverse;align-content:flex-start"><div style="height:70px;width:20px"></div><div style="height:70px;width:30px"></div></div>
+col-ctl-wrap	b	<div class=g style="display:flex;flex-direction:column;height:100px;width:200px;flex-wrap:wrap;align-content:flex-start"><div style="height:70px;width:20px"></div><div style="height:70px;width:30px"></div></div>
+row-rev-margin	b	<div class=g style="display:flex;flex-wrap:wrap-reverse;align-content:flex-start;height:100px;width:100px"><div style="height:20px;width:70px;margin-top:10px"></div><div style="height:30px;width:70px"></div></div>
+row-ctl-rev	b	<div class=g style="display:flex;flex-wrap:wrap-reverse;align-content:flex-start;height:100px;width:100px"><div style="height:20px;width:70px"></div><div style="height:30px;width:70px"></div></div>
+ph-input	t	<input placeholder="Name">
+ph-author	t	<style>input::placeholder{color:red}</style><input placeholder="Name">
+ph-bare	t	<style>::placeholder{color:red}</style><input placeholder="Name">
+ph-ctlcolour	t	<style>input{color:blue}</style><input placeholder="Name">
+ph-otherel	t	<style>p::placeholder{color:red}</style><input placeholder="Name">
+ph-textarea	t	<textarea placeholder="Notes"></textarea>
+ph-number	t	<input type=number value="zz" placeholder="42">
+ph-newline	t	<input placeholder="A&#10;B">
+ph-ctl-value	t	<input placeholder="Name" value="Bob">
+ph-ctl-tafilled	t	<textarea placeholder="Notes">x</textarea>
+ph-ctl-checkbox	t	<input type=checkbox placeholder="Name">
+ph-ctl-emptyattr	t	<input placeholder="">
+sel-start	t	<select><option>Name</option></select>
+sel-ctl-nopad	t	<select style="padding:0"><option>Name</option></select>

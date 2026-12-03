@@ -4665,14 +4665,22 @@
         (comment "item's border box mirrored across the content box.")
         (comment "D1349: a window's own items only, each fragment stacking its")
         (comment "lines from its own foot.")
+        (comment "D1452: the MARGIN box mirrored, so an item sits at its")
+        (comment "line's cross-start -- now the foot -- by its foot margin, as")
+        (comment "`align-self` says, not by its head one.")
         (if (== (bm-at model box (bm-flex-wrap)) 2)
           (let [^:mut ^I32 r 0]
             (while (< r linked)
               (do (let [^I32 fr (cells-at kidbuf (+ kmark (* r 3)))
+                        ^I32 rb (fr-at frags fr (ff-box))
+                        ^I32 rhead (bl-margin (bm-at model rb (bm-margin-block-start)))
+                        ^I32 rfoot (bl-margin (bm-at model rb (bm-margin-block-end)))
                         ^I32 rel (- (cells-at kidbuf (+ (+ kmark (* r 3)) 2)) ebs)]
                     (cells-set kidbuf (+ (+ kmark (* r 3)) 2)
-                               (+ ebs (- content (+ rel (fr-at frags fr
-                                                                (ff-block-size)))))))
+                               (+ ebs (+ (- content (+ rel (+ (fr-at frags fr
+                                                                     (ff-block-size))
+                                                              rfoot)))
+                                         rhead))))
                   (set r (+ r 1))))))
         (let [^I32 span (bl-flush links kidbuf kmark frags facts box isize)
               ^I32 ebe (bl-edge-end model brk box lout)
@@ -4911,6 +4919,28 @@
           (if (!= (ca-content-offset nlines total inner align i) 0) (return 1))
           (set i (+ i 1))))
     (return 0)))
+
+;; D1452: A WRAPPING COLUMN'S `wrap-reverse` (css-flexbox-1 5.2: "the
+;; cross-start and cross-end directions are swapped") stacks its lines from
+;; the cross-end edge -- the inline-end of a column -- and each item sits at
+;; its line's other edge: the placed items' MARGIN boxes mirrored across the
+;; content box, as `bl-flex-row` mirrors a `wrap-reverse` row's from the foot.
+;; Until D1452 the lines were stacked from the start edge, as `wrap`'s.
+(defn ^I32 bl-col-wrap-reverse [^Cells frags ^:mut ^Cells kidbuf ^Cells model
+                                ^I32 kmark ^I32 placed ^I32 eis ^I32 inner]
+  (let [^:mut ^I32 r 0]
+    (while (< r placed)
+      (do (let [^I32 fr (cells-at kidbuf (+ kmark (* r 3)))
+                ^I32 kb (fr-at frags fr (ff-box))
+                ^I32 left (bl-margin (bm-at model kb (bm-margin-inline-start)))
+                ^I32 right (bl-margin (bm-at model kb (bm-margin-inline-end)))
+                ^I32 rel (- (cells-at kidbuf (+ (+ kmark (* r 3)) 1)) eis)]
+            (cells-set kidbuf (+ (+ kmark (* r 3)) 1)
+                       (+ eis (+ (- inner (+ rel (+ (fr-at frags fr (ff-inline-size))
+                                                    right)))
+                                 left))))
+          (set r (+ r 1))))
+    (return placed)))
 
 (defn ^I32 bl-col-line [^:mut ^Cells frags ^:mut ^Cells kidbuf ^Cells model
                         ^Cells facts ^:mut ^Cells cands ^I32 box ^I32 kmark
@@ -5947,6 +5977,8 @@
         (if (== cut 1)
           (if (== stop (fr-complete))
             (return -1)))
+        (if (== wrap 2)
+          (bl-col-wrap-reverse frags kidbuf model kmark placed eis inner))
         (let [^I32 span (bl-flush links kidbuf kmark frags facts box isize)
               ^I32 frag (bl-fragment model facts frags box isize total mode span
                                  placed (fr-no-baseline) (fr-no-baseline)
@@ -7769,6 +7801,12 @@
                                      tokens intr heights kid avail (lu-none) -1
                                      (bk-type-page) mode dir)]
             (bl-tok-undo tokens umark)
+            (comment "D1452: and it is NOUGHT TALL: the past-end layout took")
+            (comment "a specified `height` again (a 60px item finished on the")
+            (comment "first page painted 60px on the next), which the first")
+            (comment "fragment consumed (css-break-3 4.4); a stretched `auto`")
+            (comment "one is then stretched to the row's part, as before.")
+            (cells-set frags (+ (* pf (fr-stride)) (ff-block-size)) 0)
             (return pf))))))
   (return (bl-isolated frags links results struts kidbuf boxes kids facts
                        cands model flts brk lines tokens intr heights kid
