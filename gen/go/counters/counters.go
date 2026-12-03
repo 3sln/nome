@@ -707,7 +707,7 @@ func CtPushRow(tree *port.Cells, parent int32, prev int32, boxed int32, hasReset
 	return 0
 }
 
-var lhFragBytes [471]int32 = [471]int32{
+var lhFragBytes [589]int32 = [589]int32{
 	58, 119, 104, 101, 114, 101, 40, 111, 108, 58, 110, 111, 116, 40, 91, 114,
 	101, 118, 101, 114, 115, 101, 100, 93, 41, 91, 115, 116, 97, 114, 116, 61,
 	34, 34, 93, 41, 123, 99, 111, 117, 110, 116, 101, 114, 45, 114, 101, 115,
@@ -737,10 +737,17 @@ var lhFragBytes [471]int32 = [471]int32{
 	44, 116, 104, 41, 44, 58, 119, 104, 101, 114, 101, 40, 116, 97, 98, 108,
 	101, 91, 34, 93, 41, 62, 58, 119, 104, 101, 114, 101, 40, 116, 114, 41,
 	62, 58, 119, 104, 101, 114, 101, 40, 116, 100, 44, 116, 104, 41, 123, 112,
-	97, 100, 100, 105, 110, 103, 58,
+	97, 100, 100, 105, 110, 103, 58, 58, 119, 104, 101, 114, 101, 40, 98, 111,
+	100, 121, 91, 109, 97, 114, 103, 105, 110, 104, 101, 105, 103, 104, 116, 116,
+	111, 112, 109, 97, 114, 103, 105, 110, 109, 97, 114, 103, 105, 110, 119, 105,
+	100, 116, 104, 108, 101, 102, 116, 109, 97, 114, 103, 105, 110, 34, 93, 41,
+	123, 109, 97, 114, 103, 105, 110, 45, 116, 111, 112, 58, 112, 120, 59, 109,
+	97, 114, 103, 105, 110, 45, 98, 111, 116, 116, 111, 109, 58, 34, 93, 41,
+	123, 109, 97, 114, 103, 105, 110, 45, 108, 101, 102, 116, 58, 112, 120, 59,
+	109, 97, 114, 103, 105, 110, 45, 114, 105, 103, 104, 116, 58,
 }
 
-var lhFragSlots [56]int32 = [56]int32{
+var lhFragSlots [74]int32 = [74]int32{
 	0, 33,
 	33, 28,
 	61, 2,
@@ -769,6 +776,15 @@ var lhFragSlots [56]int32 = [56]int32{
 	355, 11,
 	366, 68,
 	434, 37,
+	471, 12,
+	483, 12,
+	495, 9,
+	504, 11,
+	515, 10,
+	525, 15,
+	540, 17,
+	557, 16,
+	573, 16,
 }
 
 func lhPushFrag(out *port.Cells, k int32) int32 {
@@ -1168,6 +1184,52 @@ func thAppend(nodes *port.Cells, attrs *port.Cells, text *port.Cells, out *port.
 	return rules
 }
 
+func bmAxis(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, first int32, second int32, head int32, tail int32, out *port.Cells) int32 {
+	var name int32 = first
+	var a int32 = lhAttr(nodes, attrs, text, el, first)
+	if a < 0 {
+		name = second
+		a = lhAttr(nodes, attrs, text, el, second)
+	}
+	if a < 0 {
+		return 0
+	}
+	var at int32 = dom.AttrAt(attrs, a, dom.AfValue())
+	var span int32 = dom.AttrAt(attrs, a, dom.AfValueSpan())
+	var d int32 = lhDigitsAt(text, at, span)
+	if d < 0 {
+		return 0
+	}
+	var v int32 = lhInt(text, at, span, d)
+	if v < 0 {
+		return 0
+	}
+	lhPushFrag(out, 28)
+	lhPushFrag(out, name)
+	lhPushFrag(out, 14)
+	lhPushString(out, text, at, span)
+	lhPushFrag(out, head)
+	lhPushInt(out, v)
+	lhPushFrag(out, tail)
+	lhPushInt(out, v)
+	lhPushFrag(out, 17)
+	return 1
+}
+
+func bmAppend(nodes *port.Cells, attrs *port.Cells, text *port.Cells, out *port.Cells) int32 {
+	var n int32 = dom.NodeCount(nodes)
+	var el int32 = 0
+	var rules int32 = 0
+	for el < n {
+		if lhIsTag(nodes, el, tags.TagBody()) == 1 {
+			rules += bmAxis(nodes, attrs, text, el, 29, 30, 33, 34, out)
+			rules += bmAxis(nodes, attrs, text, el, 31, 32, 35, 36, out)
+		}
+		el += 1
+	}
+	return rules
+}
+
 func LhSheet(nodes *port.Cells, attrs *port.Cells, text *port.Cells, out *port.Cells) int32 {
 	// The list and image-attribute hints for one document, as UTF-8 bytes of
 	// CSS in `out`. Answers how many rules it wrote.
@@ -1224,5 +1286,6 @@ func LhSheet(nodes *port.Cells, attrs *port.Cells, text *port.Cells, out *port.C
 	}
 	var imageRules int32 = ihAppend(nodes, attrs, text, out)
 	var tableRules int32 = thAppend(nodes, attrs, text, out)
-	return (rules + imageRules) + tableRules
+	var bodyRules int32 = bmAppend(nodes, attrs, text, out)
+	return ((rules + imageRules) + tableRules) + bodyRules
 }

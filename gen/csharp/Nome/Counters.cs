@@ -664,7 +664,14 @@ public static class Counters {
         44, 116, 104, 41, 44, 58, 119, 104, 101, 114, 101, 40, 116, 97, 98, 108,
         101, 91, 34, 93, 41, 62, 58, 119, 104, 101, 114, 101, 40, 116, 114, 41,
         62, 58, 119, 104, 101, 114, 101, 40, 116, 100, 44, 116, 104, 41, 123, 112,
-        97, 100, 100, 105, 110, 103, 58
+        97, 100, 100, 105, 110, 103, 58, 58, 119, 104, 101, 114, 101, 40, 98, 111,
+        100, 121, 91, 109, 97, 114, 103, 105, 110, 104, 101, 105, 103, 104, 116, 116,
+        111, 112, 109, 97, 114, 103, 105, 110, 109, 97, 114, 103, 105, 110, 119, 105,
+        100, 116, 104, 108, 101, 102, 116, 109, 97, 114, 103, 105, 110, 34, 93, 41,
+        123, 109, 97, 114, 103, 105, 110, 45, 116, 111, 112, 58, 112, 120, 59, 109,
+        97, 114, 103, 105, 110, 45, 98, 111, 116, 116, 111, 109, 58, 34, 93, 41,
+        123, 109, 97, 114, 103, 105, 110, 45, 108, 101, 102, 116, 58, 112, 120, 59,
+        109, 97, 114, 103, 105, 110, 45, 114, 105, 103, 104, 116, 58
     };
     internal static readonly int[] LhFragSlots = new int[] {
         0, 33,
@@ -694,7 +701,16 @@ public static class Counters {
         341, 14,
         355, 11,
         366, 68,
-        434, 37
+        434, 37,
+        471, 12,
+        483, 12,
+        495, 9,
+        504, 11,
+        515, 10,
+        525, 15,
+        540, 17,
+        557, 16,
+        573, 16
     };
     internal static int LhPushFrag(nome.Port.Cells @out, int k) {
         int at = LhFragSlots[k * 2 + 0];
@@ -1069,6 +1085,50 @@ public static class Counters {
         }
         return rules;
     }
+    internal static int BmAxis(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, int first, int second, int head, int tail, nome.Port.Cells @out) {
+        int name = first;
+        int a = LhAttr(nodes, attrs, text, el, first);
+        if (a < 0) {
+            name = second;
+            a = LhAttr(nodes, attrs, text, el, second);
+        }
+        if (a < 0) {
+            return 0;
+        }
+        int at = Dom.AttrAt(attrs, a, Dom.AfValue());
+        int span = Dom.AttrAt(attrs, a, Dom.AfValueSpan());
+        int d = LhDigitsAt(text, at, span);
+        if (d < 0) {
+            return 0;
+        }
+        int v = LhInt(text, at, span, d);
+        if (v < 0) {
+            return 0;
+        }
+        LhPushFrag(@out, 28);
+        LhPushFrag(@out, name);
+        LhPushFrag(@out, 14);
+        LhPushString(@out, text, at, span);
+        LhPushFrag(@out, head);
+        LhPushInt(@out, v);
+        LhPushFrag(@out, tail);
+        LhPushInt(@out, v);
+        LhPushFrag(@out, 17);
+        return 1;
+    }
+    internal static int BmAppend(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells @out) {
+        int n = Dom.NodeCount(nodes);
+        int el = 0;
+        int rules = 0;
+        while (el < n) {
+            if (LhIsTag(nodes, el, Tags.TagBody()) == 1) {
+                rules += BmAxis(nodes, attrs, text, el, 29, 30, 33, 34, @out);
+                rules += BmAxis(nodes, attrs, text, el, 31, 32, 35, 36, @out);
+            }
+            el += 1;
+        }
+        return rules;
+    }
     public static int LhSheet(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells @out) {
         // The list and image-attribute hints for one document, as UTF-8 bytes of
         // CSS in `out`. Answers how many rules it wrote.
@@ -1125,6 +1185,7 @@ public static class Counters {
         }
         int imageRules = IhAppend(nodes, attrs, text, @out);
         int tableRules = ThAppend(nodes, attrs, text, @out);
-        return (rules + imageRules) + tableRules;
+        int bodyRules = BmAppend(nodes, attrs, text, @out);
+        return ((rules + imageRules) + tableRules) + bodyRules;
     }
 }

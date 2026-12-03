@@ -1,0 +1,2478 @@
+{
+ "baseline": "5ac69bf21a88692e33180aa5ed63b6c6ff35165d",
+ "before": "5ac69bf21a88692e33180aa5ed63b6c6ff35165d",
+ "after": "e8670d0736a9ccf4ce64d0ee930073a67c9cd54f",
+ "hosts": [
+  "go",
+  "rust",
+  "java",
+  "csharp"
+ ],
+ "shards": {
+  "0": {
+   "file": "inventory-0.json",
+   "inputs": 57,
+   "identical": 42
+  },
+  "1": {
+   "file": "inventory-1.json",
+   "inputs": 57,
+   "identical": 41
+  },
+  "2": {
+   "file": "inventory-2.json",
+   "inputs": 57,
+   "identical": 41
+  },
+  "3": {
+   "file": "inventory-3.json",
+   "inputs": 57,
+   "identical": 41
+  },
+  "4": {
+   "file": "inventory-4.json",
+   "inputs": 57,
+   "identical": 42
+  },
+  "5": {
+   "file": "inventory-5.json",
+   "inputs": 57,
+   "identical": 42
+  },
+  "6": {
+   "file": "inventory-6.json",
+   "inputs": 56,
+   "identical": 40
+  },
+  "7": {
+   "file": "inventory-7.json",
+   "inputs": 56,
+   "identical": 43
+  },
+  "8": {
+   "file": "inventory-8.json",
+   "inputs": 56,
+   "identical": 41
+  },
+  "9": {
+   "file": "inventory-9.json",
+   "inputs": 56,
+   "identical": 42
+  },
+  "10": {
+   "file": "inventory-10.json",
+   "inputs": 56,
+   "identical": 40
+  },
+  "11": {
+   "file": "inventory-11.json",
+   "inputs": 56,
+   "identical": 42
+  },
+  "12": {
+   "file": "inventory-12.json",
+   "inputs": 56,
+   "identical": 41
+  },
+  "13": {
+   "file": "inventory-13.json",
+   "inputs": 56,
+   "identical": 41
+  },
+  "14": {
+   "file": "inventory-14.json",
+   "inputs": 56,
+   "identical": 43
+  },
+  "15": {
+   "file": "inventory-15.json",
+   "inputs": 56,
+   "identical": 43
+  },
+  "16": {
+   "file": "inventory-16.json",
+   "inputs": 56,
+   "identical": 41
+  },
+  "17": {
+   "file": "inventory-17.json",
+   "inputs": 56,
+   "identical": 40
+  },
+  "18": {
+   "file": "inventory-18.json",
+   "inputs": 56,
+   "identical": 40
+  },
+  "19": {
+   "file": "inventory-19.json",
+   "inputs": 56,
+   "identical": 42
+  },
+  "20": {
+   "file": "inventory-20.json",
+   "inputs": 56,
+   "identical": 44
+  },
+  "21": {
+   "file": "inventory-21.json",
+   "inputs": 56,
+   "identical": 42
+  },
+  "22": {
+   "file": "inventory-22.json",
+   "inputs": 56,
+   "identical": 43
+  },
+  "23": {
+   "file": "inventory-23.json",
+   "inputs": 56,
+   "identical": 43
+  },
+  "24": {
+   "file": "inventory-24.json",
+   "inputs": 56,
+   "identical": 43
+  },
+  "25": {
+   "file": "inventory-25.json",
+   "inputs": 56,
+   "identical": 45
+  },
+  "26": {
+   "file": "inventory-26.json",
+   "inputs": 56,
+   "identical": 41
+  },
+  "27": {
+   "file": "inventory-27.json",
+   "inputs": 56,
+   "identical": 42
+  },
+  "28": {
+   "file": "inventory-28.json",
+   "inputs": 56,
+   "identical": 43
+  },
+  "29": {
+   "file": "inventory-29.json",
+   "inputs": 56,
+   "identical": 43
+  },
+  "30": {
+   "file": "inventory-30.json",
+   "inputs": 56,
+   "identical": 40
+  },
+  "31": {
+   "file": "inventory-31.json",
+   "inputs": 56,
+   "identical": 42
+  }
+ },
+ "inputs": 1798,
+ "renders": 14384,
+ "identical": 1339,
+ "hosts_agree": true,
+ "changed": {
+  "test/acceptance/counterinput/values.html": {
+   "before": "7bda2b60993a6f19e371cac4d12652b087dea6558d3fe3065cc797a5a0fa8a52",
+   "after": "f549d3e3b7f461d7153051dc15c6e9c60219df6151762c34a7c04b2b1a7c1ca1",
+   "hosts_agree": true
+  },
+  "test/acceptance/variablesinput/values.html": {
+   "before": "dff98658f2a371e7f3e696a3e126c97ca52fd0faee6106fe9724685516acafb7",
+   "after": "d3d445126fee7e54b5de62d3f3372518cc62829b0b552ac14c74f2f3891d3205",
+   "hosts_agree": true
+  },
+  "test/adjoin/css2-box.html": {
+   "before": "0750c9042aab3bff9b3865c5cc6076fea64ef19f0e9d8d2a8ebf06e7e9facdd1",
+   "after": "a16142b25f3ca523413f0a8245c6bd43e3ba1f884f645411e90e2230aa7a6382",
+   "hosts_agree": true
+  },
+  "test/background/css-backgrounds-3.html": {
+   "before": "213187c77b0a3a665b01104554b01d2a603ace8fb2594b2328282777a7be2bca",
+   "after": "cd3924183bbe3c092243022a36e7b357aea3df5a7520a3cb269f455287446aff",
+   "hosts_agree": true
+  },
+  "test/background/css-images-3.html": {
+   "before": "01dc422cc50ef3291e193aaf152f2297af9ab79a86901dd511e31a46001c2a5c",
+   "after": "77774dba21eab17a1faba50b169a9a907c733b9e6371d81d48f3e51e683fd4ec",
+   "hosts_agree": true
+  },
+  "test/bookmark/css-content-3.html": {
+   "before": "f3e027d51ab4f164b16d89f1da7e354b5fea218b4519be6a885b85780f94edaa",
+   "after": "81a6e32e22f82099bb140ab0c99ebdce75a8efef209a0b6ab3ea982c364d7456",
+   "hosts_agree": true
+  },
+  "test/bookmark/css-gcpm-3.html": {
+   "before": "0dcdfec8c4bf6ff66b147190bc7f6352abde30f9a788e68c5a94ae55ee7a02c9",
+   "after": "33ddcd12200393aff59397e23cfa32032f5c5955099c7eea60100757336264f0",
+   "hosts_agree": true
+  },
+  "test/boxtree/css-display-3.html": {
+   "before": "9dbedaf58dbbfdaf7ec7ca1a4fa0ee8ba0b9a02057e27496b3a2334b9fa94d7d",
+   "after": "f3292a2946eed5b7815af9eb8fa38a697cd81abcc1c0496b59fc408c3ada9eeb",
+   "hosts_agree": true
+  },
+  "test/breaks/css-break-3.html": {
+   "before": "3bef72a8d830968c4b7ba76828cfaa4ecec8004ad4326375714e0bf292612693",
+   "after": "577a249b94ceaf458970490cf7f71e8b60c1dc6dcae0cfd693eddbcfe9f66f05",
+   "hosts_agree": true
+  },
+  "test/clip/css-masking-1.html": {
+   "before": "56e88c7329ceebc05749e968d1a98c14a8b76a7b93fbdeca72f7772fd8820d18",
+   "after": "83cf1fe9e827316188fe2c415e8aa892b1f9458a73f8d2c396ac1e0becdd1bc9",
+   "hosts_agree": true
+  },
+  "test/clip/css-shapes-1.html": {
+   "before": "560830315793e821fba1060f3dc07e19d7de181f1ae466ab16815c6204de37c4",
+   "after": "a1260b358b1b64ce035f991a6485bf8e5fee2eccc6055821fdb2f63343d8991a",
+   "hosts_agree": true
+  },
+  "test/clip/filter-effects-1.html": {
+   "before": "00c4e68aad7394923c9c1d8284f1f7dc18b0c19be4ec6c23f8c40724bb448262",
+   "after": "9f62d2f3a2a3bfa2b9058dde69c95639e7ee0007d9f001eed0b48d31dfff8335",
+   "hosts_agree": true
+  },
+  "test/counters/css-counter-styles-3.html": {
+   "before": "3e5de537f950921830491c14bdd32ac0a19013383f418a9b49c3029180091755",
+   "after": "fd5e0b69c2e5baf38a7247caa169c728ddf27076e5724a6751e4bbaea4576ec3",
+   "hosts_agree": true
+  },
+  "test/counters/css-lists-3-ed.html": {
+   "before": "09e7502609a36efd9f329596d27c1c91e04efc3130153c5504f3397250ca104a",
+   "after": "bd13b4d0348274e229573803d9dc919c09126c153b42211c8587c2fd0090358a",
+   "hosts_agree": true
+  },
+  "test/counters/css-lists-3.html": {
+   "before": "759dd57861ee85719abca2efde19e6b29b7716c426635df174a6ea1578b742e8",
+   "after": "fcbc8a66c2963623c4422d3405a822420a6068c562aeace02c4ba0e018ee36a9",
+   "hosts_agree": true
+  },
+  "test/css-lengths/viewport-units-compute.html": {
+   "before": "418e7a400aa726dbf2946a44ae6b5be38081894578e3228508759ceb181e2ae9",
+   "after": "527dbe80400384ccf6284175f8804e908fe8e67eaba166f8fd1fbe3d62abdca6",
+   "hosts_agree": true
+  },
+  "test/driver/cascade/doc.html": {
+   "before": "a867a984eb1e0ed7ff21d92881d090a3741757b6720f16d8c320714a7068f9b0",
+   "after": "666699b5249b8f55813eab5c39abc88bb6b17240f602a02744648a41c4b33a5f",
+   "hosts_agree": true
+  },
+  "test/driver/identity/doc.html": {
+   "before": "0395ed2cce22378ccf986ac3cb87553a7012570d98bbf85e91937df743a401a4",
+   "after": "9cd6ddccaa25983389e400f8778ecb5afe2c52280448c14bcf3652bea7f9b9e5",
+   "hosts_agree": true
+  },
+  "test/driver/render/colorprofile.html": {
+   "before": "16917be7ef5e245a71d828a0454be78baa51d7b906bc8202a48a67a789994bfb",
+   "after": "69964dc30219a490d98a0a956512f337fd972d5e82c5e281a571ca432ff8165b",
+   "hosts_agree": true
+  },
+  "test/driver/text/doc.html": {
+   "before": "505d8bc9294ccd8c9c8e30482cbe692f1784d2a5b5faa9496267545615998107",
+   "after": "2587f352bb38e0dd17b583803adf41c743c1e1dbd73865d82e9359986caf09a6",
+   "hosts_agree": true
+  },
+  "test/firstletter/css-pseudo-4.html": {
+   "before": "3672789df7cf8b5abbe3d9c2fd705dd7db7ccb681dd9e97300d300f667557fc0",
+   "after": "689617af3a5a66169e9da4f79a48d72c232c443e5d191a6b075a22e35d9bd4be",
+   "hosts_agree": true
+  },
+  "test/flex/css-flexbox-1.html": {
+   "before": "d4e6a6bb2fb42bf58c89b092ff9b228f1900bfc1ee960f3cf9e6f46a9cf21a14",
+   "after": "9c4fe36b9c13649c3cd41ecb19fc393f9e397b124bdc9090d27f4f41e3062d08",
+   "hosts_agree": true
+  },
+  "test/floats/css2-visuren.html": {
+   "before": "eef07dc3f280fd965bf77e0783213bc4d6899edeb8e3e83a0f615d512231581c",
+   "after": "a4e3cf1694c22d1c91261625831aebd808e255aab27e4dc03485aed42a21edc6",
+   "hosts_agree": true
+  },
+  "test/fonts/bundled.html": {
+   "before": "2169448adcb25cd407194b7f092686b35ed8197bd97df9cb6517f92828d82ab4",
+   "after": "6449e4080a3259ed1da1fc762ff6b32c21eee3bc6f81ddf996074f85adbdb2b4",
+   "hosts_agree": true
+  },
+  "test/fonts/packfallback.html": {
+   "before": "8b00687ba3d5702a96de9d96507d889405b3ceb8f525e177f340df93afec56bc",
+   "after": "e5164896b20bc05cf1312a88447ad5e8525e24b51702544e434c5c7181ef7363",
+   "hosts_agree": true
+  },
+  "test/fonts/packs.html": {
+   "before": "e33811b014b891d781d83d172ca2a73ecc30382a3686eef1b07ca62eb0719a3d",
+   "after": "a8cdb306a9e9dd7b2a9f8d32db45d3b8dfff2b456ed722e932fe287e1d7fe356",
+   "hosts_agree": true
+  },
+  "test/gradient/css-images-4.html": {
+   "before": "234d94b9ce126a82398c633e1977b757999d5572b2d6cb5dc21dea4c559c0cd6",
+   "after": "393a495609ca900c902f1873b4cc87880cbcf314d4044b7b0e49fcc178239f5e",
+   "hosts_agree": true
+  },
+  "test/grid/css-grid-2.html": {
+   "before": "20ffefe153024b1f0dcf36459e6ffac2b9b02646cafa0b41d446a71c2cd267ce",
+   "after": "189cab483d200152afd1a2a30f366a1b42b15287fb4ad732a7b35ae6b4513d4c",
+   "hosts_agree": true
+  },
+  "test/hyphen/bundled.html": {
+   "before": "e0ebea1bc45ea006278313a7ab682c36b2e9963e325f90f0461f6bcc325d0bdd",
+   "after": "654cc02a6284f42b4079628f7bed09d38594bfa23f9f9319498a999dec325531",
+   "hosts_agree": true
+  },
+  "test/hyphen/registered.html": {
+   "before": "9f890ac44d32f13333a1592e3b53807a3ede929969b42abee7ac6095f00ba6e4",
+   "after": "e06c5daff6427404f878a024b6d981328d21b6abe1a8d161f195235e86e954f6",
+   "hosts_agree": true
+  },
+  "test/linebox/css2-visudet.html": {
+   "before": "2b6d4e0fcc098aac952cabb4f5b49f315c0d958e2a350efee81e7360df996c8d",
+   "after": "15a38e04d0cf31854193e22fd773850c8cdfcc4b0dcd170405dca51d5629f08c",
+   "hosts_agree": true
+  },
+  "test/logical/css-logical-1.html": {
+   "before": "c1ff98871038a9203adf183bf3828d765edcf73a8cba2989f347830a208c43a5",
+   "after": "1dbcb034ce439baf88d4dde7c2bb426f4b6b95f528b56437dedcb2de2c76a17e",
+   "hosts_agree": true
+  },
+  "test/mathfn/css-values-4.html": {
+   "before": "48a102ae4915f1e6f95274aea56cef8d9f771a088cfecdbfcd26f39474e4c7d7",
+   "after": "0297562898711e7e8f5d53b35c105817d7d530458e6b757fdd896e1645ea8548",
+   "hosts_agree": true
+  },
+  "test/multicol/css-multicol-1.html": {
+   "before": "d61873eb9d5d6fe7cc4bf03e5be42135065973cbe3e7548343c5405a92f44f87",
+   "after": "d2724dfa3ab88e1b6c3b74282f8ca22e59334c9b75fc9dcfa7c3d646b57c95a2",
+   "hosts_agree": true
+  },
+  "test/packs/devanagari.html": {
+   "before": "3215a1950cf5e660d79af999fe67f0cf3d6d5eb7863d623d80729fa3217b40aa",
+   "after": "892753cf06dea4005e7090c8cf809556396e1ca4c7bdbdf14615942282d3fbdc",
+   "hosts_agree": true
+  },
+  "test/pagebox/css-page-3.html": {
+   "before": "16ea3fffaf717d253d8df1f78fc095b05e7359a668377b1355827b5d1361b0c7",
+   "after": "abe0113d41e400efd66dfd3ee09bd971e1d7e79f4fd7fd183b96e74b5d9030a3",
+   "hosts_agree": true
+  },
+  "test/pagefloats/css-page-floats-3.html": {
+   "before": "2df84cbb1fc372a326805d741d175493ff45978bd2ecda304d5e4bc3f0796664",
+   "after": "b6a86692319b161df772e4d6526f891b5da49a1e42a8a6a0e232bfe4ef96d35f",
+   "hosts_agree": true
+  },
+  "test/paint/css-contain-2.html": {
+   "before": "4be3626b1cc6f0169cfc796c81995fb9ce18a56908c4d2d5bb2c7d411e86a6e8",
+   "after": "2e3e315027749fdcc9e0f2a4439b68c4f33811cafd376ec5c75cc7429e664cac",
+   "hosts_agree": true
+  },
+  "test/paint/css-contain-3.html": {
+   "before": "aaa9796f997a09cb82effcf18bb4f582ac8b757638f61aa341220e54f3895baa",
+   "after": "fb2be65cc74548446a73832b6b7dd56c4d1976315c01b2a6a52f360009077793",
+   "hosts_agree": true
+  },
+  "test/paint/css-position-3.html": {
+   "before": "2d50f55d2f6f9f3227564aa2a7d143158b50d54bbced4b62d7de3344d94cfee3",
+   "after": "3974d4017158279fdb03aa32fcef944cd7cb5f965d69b8d02fbf3b93ce8ab56d",
+   "hosts_agree": true
+  },
+  "test/paint/css-will-change-1.html": {
+   "before": "3fe27e014d1533f997bfbe8231c7818235847e3dd51bb51ba1a5ce3fbc892b18",
+   "after": "2b624601f6093ba2338314fdd1b3f71b0443d7cb7ec0436ca77f5a27f0344301",
+   "hosts_agree": true
+  },
+  "test/paint/css2-zindex.html": {
+   "before": "8444e5cc0e17b1aed6c2dafea2c554972f113a39b647d6976b5fd6e22b99ac22",
+   "after": "8818b08e546cc1afb0e9890458e74d6e85cb3ea64493e609e49f90fc88b0e3d6",
+   "hosts_agree": true
+  },
+  "test/paint/filter-effects-2.html": {
+   "before": "e43bc3d7e9fb79c21d119ba0c5ed61bd54de8589b5aec9d32b653cae584d9a77",
+   "after": "6bd5071e63046a104fc05d4bc4e48ad669bc78de154edaa9e60d7848ef11e489",
+   "hosts_agree": true
+  },
+  "test/png/png-3.html": {
+   "before": "bed455c3f10c0a7b232a32a6712720850f2c2a86fb2c63a6a04f45093cbd6166",
+   "after": "622eba079857118b325221783a9bdd7c60c092799ba8d1a55872b3b3a232a66c",
+   "hosts_agree": true
+  },
+  "test/running/css-gcpm-3.html": {
+   "before": "0dcdfec8c4bf6ff66b147190bc7f6352abde30f9a788e68c5a94ae55ee7a02c9",
+   "after": "33ddcd12200393aff59397e23cfa32032f5c5955099c7eea60100757336264f0",
+   "hosts_agree": true
+  },
+  "test/selectors/content.html": {
+   "before": "9a116b13b05bcb562520acc284b23c96fe9e616c8eef6e7cbed24187bfac18c3",
+   "after": "5d65967be0bb901a240203a76fcb141fdf5616103c49319fdb7e92de5644c830",
+   "hosts_agree": true
+  },
+  "test/selectors/selectors-4.html": {
+   "before": "642cbfafb47827debaa8b7c0ef2a8d4330c3393060761d55700ec7fae4a2c534",
+   "after": "cbe46ee718cf9601ba1d7c36514f51986d8c85bddc0f9cf9bf4eab28876b4ac3",
+   "hosts_agree": true
+  },
+  "test/sizing/css2-visudet.html": {
+   "before": "2b6d4e0fcc098aac952cabb4f5b49f315c0d958e2a350efee81e7360df996c8d",
+   "after": "15a38e04d0cf31854193e22fd773850c8cdfcc4b0dcd170405dca51d5629f08c",
+   "hosts_agree": true
+  },
+  "test/surface/compositing-1.html": {
+   "before": "bb8299851e2e97fc0b89393b0c95ca769683743c4fadb78972abcbe3db00e69b",
+   "after": "f77345ebf5ca8d2c123d9ef7d5fc6b3519185fb419fe6585e2d541a7871df9a3",
+   "hosts_agree": true
+  },
+  "test/tables/css2-tables.html": {
+   "before": "092e4704206c1519d223c7b169a96775d7da444d0b37191f0790b8440a47dc3b",
+   "after": "d4f7422ea4fa24f1d84f35714d2ec4a656e9428dbb49cc301c2f3b8fc2c64a60",
+   "hosts_agree": true
+  },
+  "test/transform/css-transforms-1.html": {
+   "before": "e223cdbff9dcb97aa952f8cad5ebb26c2ac43a6c70555db9c026af982a99b99f",
+   "after": "b7ee6a79a57707caf04234a2a3b6e21b4ce562f155a48931ca2fbe9c83e6fb3a",
+   "hosts_agree": true
+  },
+  "test/transform/css-transforms-2.html": {
+   "before": "b0baa93363d0840df35553e3ec5d8c4f1583889d2ae3e4f1eae4f8c2f5f4ba2f",
+   "after": "79e43d9e243f073563708c8eddbda8d345c9b5aef23eb23043e69c1d19e8993d",
+   "hosts_agree": true
+  },
+  "test/ua/rendering.html": {
+   "before": "0652ee6e5658280bcfea9b18d91e8dc441729647fd99f4218c69b2b44da40b2c",
+   "after": "3d5727bb04aeb29d19dcf341eb99e3d7d9d28e423d8143480959f168d500abad",
+   "hosts_agree": true
+  },
+  "test/wm/css-writing-modes-4.html": {
+   "before": "d29cae2910aa7143ef1d0c7f9dbc58de422cae6c4dffc3a9cf193d3a615a80c9",
+   "after": "b9db6e269ecfee2e1e43631f0535994c302ca1e2c4e7d057420c11360e81386a",
+   "hosts_agree": true
+  },
+  "test/woff/woff1.html": {
+   "before": "7ce4428116b4371494b9c195e119f389bf045d6f6f18e7d25d79d7d6980be838",
+   "after": "045f536b62fcc9a6b39fb79fe9bd30ecc2b4e11226888a45dd1eb59e8ed43c0a",
+   "hosts_agree": true
+  },
+  "test/woff2/woff2.html": {
+   "before": "f1501011dc543023476126598a13ae44f4890287eea89d9c3b9dbe6050c859be",
+   "after": "d68d08fd0fc7852594b3e9526a873f73a8f6cd5ee52e41ac74720445025fbbe6",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-backgrounds/background-clip-content-box-001.html": {
+   "before": "abe9b3770bab87259f5598a53892118823743c35c49526bd1a616faf3f4bc14e",
+   "after": "098a73cf8de76e13f74c4edebe6c8dea74b20e19da224bd260a24e1c7f28baf8",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-backgrounds/reference/background-clip-content-box-ref.html": {
+   "before": "fec8d90005714603c10dd468b1d31ba794fa43cebc9571a695a8acdb34b451f0",
+   "after": "0a201aca7c6c2082e19eb597ba379986958f7b380880dfbc26a8a056dbe86029",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-break/abspos-in-clipped-overflow-print-ref.html": {
+   "before": "73dde07310d3b28b3d7e3980fcbecb8fa0fcd78112fb03c3295a396129972035",
+   "after": "e67729fda5dd4c64ff6a0eff902b4408f6ebf3326cf87a239132f84847555afb",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-break/abspos-in-clipped-overflow-print.html": {
+   "before": "bffb630cc562839365ecd540fdf48baf277a461873674f4d7be581dbc4b41b5a",
+   "after": "bddf03d301dc1fade150f294e8ff0a27fd0d26dd2c3f4bcd5894b750e968606b",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-break/block-in-inline-001.html": {
+   "before": "0be5f147e8b29b3e46d3261152df9a30761cdfae71b162267f9258668c9ed494",
+   "after": "d424b026d831f0970bc7dc9a5bd9cf468ca982818ed52e838f090b04d3ad2dcc",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-break/grid/monolithic-overflow-print-ref.html": {
+   "before": "9e7d3db7b3f0de7f4798cb194383021a1f085f1530ba5115116540b3506dc56c",
+   "after": "bb6395131cdde5b653ae1a466c021a0afccbba413f042aa7de2629fab74c90f0",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-break/grid/monolithic-overflow-print.html": {
+   "before": "9e7d3db7b3f0de7f4798cb194383021a1f085f1530ba5115116540b3506dc56c",
+   "after": "bb6395131cdde5b653ae1a466c021a0afccbba413f042aa7de2629fab74c90f0",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-break/root-margin-001-print-ref.html": {
+   "before": "a3d0dc31b2fb47289b78e4a9163036df737909e9a1c7dba5f640d2df548f4423",
+   "after": "9686c052ce9651e5b3647d74228d09a610750ac56f5963e1b69a108aafdaf368",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-break/root-margin-001-print.html": {
+   "before": "d333ee08b020846ef9f4a8b21e8fa0adaef3ec981d738b7b190872bb9a0c811c",
+   "after": "9686c052ce9651e5b3647d74228d09a610750ac56f5963e1b69a108aafdaf368",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-color/background-color-hsl-001-ref.html": {
+   "before": "3b51ccb20507314968f25f09946684e8e29d5c939b1100098d7ebc0fee4ecc14",
+   "after": "b4efbc9e05c3c64f64f056f27a52c2a0eba6f58a0b93be96363e48da0ec88c85",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-color/background-color-hsl-001.html": {
+   "before": "3b51ccb20507314968f25f09946684e8e29d5c939b1100098d7ebc0fee4ecc14",
+   "after": "b4efbc9e05c3c64f64f056f27a52c2a0eba6f58a0b93be96363e48da0ec88c85",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-color/background-color-rgb-001-ref.html": {
+   "before": "b24cada02c2e7906bcbb1553517710ac3324d37aa42bd240c8f7fa8eb32de6d0",
+   "after": "6a94032018698fb7cbed6793facd00df90b316926bbe36d64c4e2b0f870aef17",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-color/background-color-rgb-001.html": {
+   "before": "b24cada02c2e7906bcbb1553517710ac3324d37aa42bd240c8f7fa8eb32de6d0",
+   "after": "6a94032018698fb7cbed6793facd00df90b316926bbe36d64c4e2b0f870aef17",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-content-001.html": {
+   "before": "1e3c8c982f3a3bc07b9613a8b41474dc7823b272aa42e370855c12bfda4f7929",
+   "after": "a4eed6fdc34ccfe5cf2651aa4ff1b0ce21fbfc9caf0507573ef98d0982f4b2e8",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-content-002.html": {
+   "before": "d6a2bf056982483f26171cfcf6556a0609d6457dadadf6b17c7c647880718f91",
+   "after": "18f84fac7cbe71b7effd8a20142d09d105927a633be994271af3eccb2ec374d9",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-content-004.html": {
+   "before": "7cf1ac34620d55447449610bcb40e31568dc0cd71dd14316024249ff321b8bf3",
+   "after": "334ab81ae22b768f9f5a95c958cdbfa70b9a5a448c1b2a0a9c7e15ba4d415bf8",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-content-011.html": {
+   "before": "c997bc91f2a9943eea67211052e736852a3d3c36bc0d07cb8eb3986abdf3e69e",
+   "after": "f44159ddd83d082ebf482c38e6528ac85feb5fba160216405b2c9b59348eebd9",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-layout-containing-block-absolute-001.html": {
+   "before": "4ba91991a9f2ce3313125c95d8f9463f8e7d1fb26763064ca85b22293b6af848",
+   "after": "4d00ba7ecf24f28515d5a8c1dd3ff2e2d6b58c3978cb65270e7159288dcff9d9",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-layout-containing-block-fixed-001.html": {
+   "before": "4ba91991a9f2ce3313125c95d8f9463f8e7d1fb26763064ca85b22293b6af848",
+   "after": "4d00ba7ecf24f28515d5a8c1dd3ff2e2d6b58c3978cb65270e7159288dcff9d9",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-layout-formatting-context-float-001.html": {
+   "before": "549a4e6f646185bddf2ffc95a7b2d2621722e48ac8f68494aee29a417bfc74df",
+   "after": "9e741b6e532db6e02d9600e33d5528b0ea59dcd908ca4e95d0a18c0fc41bb945",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-layout-formatting-context-margin-001-ref.html": {
+   "before": "af231a297c05592e7ff17aa97cf73793a6c5a3e7f30a5b138a36697dd478969f",
+   "after": "2d1c228d8d9c70036465f1036b267d110ed0a6450bfd3b113161982774c030be",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-layout-formatting-context-margin-001.html": {
+   "before": "af231a297c05592e7ff17aa97cf73793a6c5a3e7f30a5b138a36697dd478969f",
+   "after": "2d1c228d8d9c70036465f1036b267d110ed0a6450bfd3b113161982774c030be",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-layout-ignored-cases-no-principal-box-001.html": {
+   "before": "ceb4b459f56632d14608f13a2763e1d7cfc3e01b8633c360c6a7adc61493e32d",
+   "after": "af7d266d7ca3d8aeee94cc17f4916c09383175ee106edc0afce8166c96f4a3b0",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-layout-independent-formatting-context-001.html": {
+   "before": "5caee10ce984ccdc8bfe4fc3de17ef9f02fe286a3707754c40dac07cb4b8ce7b",
+   "after": "699b5b9d04654b10c65482999587044ccb201ba8bfd7d22652e911313eca86f0",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-layout-independent-formatting-context-002.html": {
+   "before": "bcbe68be4d9004cfbe4f499f9c2c7443d3ac3969d25f3403fe0999b94cf3ed69",
+   "after": "de70239de4174b431cef844e0d0a6838cd2e5f60f37efcabf5afb0906a7c0c1e",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-layout-independent-formatting-context-003.html": {
+   "before": "47aade5f3eddc4c0e6772960f93b7d6b657c30b61668a3ddcb4d0b729b822b0c",
+   "after": "7054b87e9826fd134bd53df2e8484390444b9273461cf59a190c16298944220d",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-layout-stacking-context-001.html": {
+   "before": "24c4b33efd71ab75d0b5ffe08801ac5a6166cbfd0685ed11cea003eb5dafbb8e",
+   "after": "66bfdaf5b8c6721d04c5d2fadaf9039cd4f37f47fec4365e3d3c589c9b38e100",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-001.html": {
+   "before": "fb082c82d0fa9de3399ba7a5fffeaf8036128c5db7588ab36e8d70f52f15ca31",
+   "after": "97ee235386bfc69843ca631061159c6aa5e16ca11cf6c64a5e287db74a76069f",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-002.html": {
+   "before": "4473be697ec52b8346fcfa9b2a3a0e5796aedefb37eadec379fa9c482b3c194d",
+   "after": "4aca065c6a659b4e69b3a2840baf9004529780bef25d42084109ee7166f2b810",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-004.html": {
+   "before": "5921dcfed4d717345e153ec0b2b2d8f9c17af1f55dc0b6a1cad46e7e87de9407",
+   "after": "1383f0fc40d5ec9e905ee9e967329a5a60a6d3f2c076169f890affd71e1e56a3",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-005.html": {
+   "before": "4473be697ec52b8346fcfa9b2a3a0e5796aedefb37eadec379fa9c482b3c194d",
+   "after": "4aca065c6a659b4e69b3a2840baf9004529780bef25d42084109ee7166f2b810",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-006.html": {
+   "before": "4473be697ec52b8346fcfa9b2a3a0e5796aedefb37eadec379fa9c482b3c194d",
+   "after": "4aca065c6a659b4e69b3a2840baf9004529780bef25d42084109ee7166f2b810",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-007.html": {
+   "before": "e209ca38851f98b34d3b3c7819d2a9e596f8ff3437586290f6b41ddddd2f07d5",
+   "after": "28b7b6e8c12a5b6465f15e263808af813a5d5f7e849e36af09deaa789c13b47c",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-008.html": {
+   "before": "3a6bc754bd2d2ce82aa8864dfd07f3b61bbf02bdb542a8b27203dc5fec100a9d",
+   "after": "7be059c9a58c2ed65ec0be01bc824f5ed672a588e567e2add5537203e80b7820",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-014.html": {
+   "before": "44a762c489eca65f6718438a3f3cafdbbddd3ee4236a65bfb3c1f36f464a171c",
+   "after": "ccac74d76e228fe7d7c3000ee8972566041c00adfa095e72dbfc4845c35d37c4",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-015.html": {
+   "before": "961c5d6c542555e4c81a4f5dc2bd39d77710c7b08bf6a377b0d0d130644848da",
+   "after": "e9a1758ac5e1006a75f307143ee881f8a9320eb75d26821fc8b5e9e5a96607de",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-016.html": {
+   "before": "961c5d6c542555e4c81a4f5dc2bd39d77710c7b08bf6a377b0d0d130644848da",
+   "after": "e9a1758ac5e1006a75f307143ee881f8a9320eb75d26821fc8b5e9e5a96607de",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-017.html": {
+   "before": "961c5d6c542555e4c81a4f5dc2bd39d77710c7b08bf6a377b0d0d130644848da",
+   "after": "e9a1758ac5e1006a75f307143ee881f8a9320eb75d26821fc8b5e9e5a96607de",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-018.html": {
+   "before": "961c5d6c542555e4c81a4f5dc2bd39d77710c7b08bf6a377b0d0d130644848da",
+   "after": "e9a1758ac5e1006a75f307143ee881f8a9320eb75d26821fc8b5e9e5a96607de",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-019.html": {
+   "before": "bbcb4fb70066f4097876abe7f80c6efcc02422d9696fbcf0e7b2bda412ef366b",
+   "after": "30d617e9670b8a5ec84c67aaf3c69f757acf8389bc7c3f2422d62e038b6a84db",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-020.html": {
+   "before": "020f28866402a45755180c3bab8be4bc86d60fb8c1a6664b6866808c8f81e76a",
+   "after": "17e725e75624468681162e00edee72d32dbfa9ad8947591d667f6e2b837ea5a6",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-021.html": {
+   "before": "350be05b92d07483e604ebb977d75f2810699a7d768972d1bb5674f80cea0b40",
+   "after": "81121f30e16ed36bcb88d21cd859dadc0e81a8e45daeabfad65351922af081b5",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-022.html": {
+   "before": "d31b6de30d6260d33f4eca3d2c788bb536e74ddb222e3238b63f5cbfe6009eaa",
+   "after": "ca795a25d0941f2291867bf85792b9ca9ae25451f264a0c19033b5ae0cecae1c",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-025.html": {
+   "before": "7b51d5129a061d57a85f02d5e74aca1cc2a99c17bc68b7764e717e6931afe4cc",
+   "after": "6c2692a1782d032f56af25af248b80e53b287635ef7486a5e7f448123fbfefec",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-047.html": {
+   "before": "f8670b58815f3d21ff1e9328e69532d42ab51207ee473a930a0f89f57a0a2f60",
+   "after": "fb9ff0776d8637dba71785c87c15b25e1c84d1ff77994a22f8c24116e4959779",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-048.html": {
+   "before": "6e18b9ed40056511dc2e070ed9ec96c56fa4075a77393d652cf1a20700a5de74",
+   "after": "ab611ca4bae57f87a7cdbc326cac1d06bb87684b572c2bbd8dc4e8a3094550e7",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-clip-001-ref.html": {
+   "before": "9a61d45417e9578e4286e6b5c81de1b610416b39df7fb031bccfed703d17b9ac",
+   "after": "597cbea356d20161223bddf73231afb348644a4779ec66c28aa191f1c95fd452",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-clip-001.html": {
+   "before": "8dcab3cafc20d9733c19fa5a7da6dc2b09f0824cb7d50ad6719d234db0b48cb4",
+   "after": "cce7347a6b4657b48d79f0c8d4189aac780c07ba6ebc27bea33cd89b55739352",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-clip-002-ref.html": {
+   "before": "0e4e4bf1a59e3c66b4594889ca53949526f727624b79ea67adfb2ca50202e2b0",
+   "after": "0edc2f09c487cbabfe3646cefc242e4b80931261a1bcab91113ebab4ded57b4c",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-clip-002.html": {
+   "before": "0e4e4bf1a59e3c66b4594889ca53949526f727624b79ea67adfb2ca50202e2b0",
+   "after": "0edc2f09c487cbabfe3646cefc242e4b80931261a1bcab91113ebab4ded57b4c",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-clip-003-ref.html": {
+   "before": "b5a106d5a6f684226fbf5d47a8800398e5dc3a3d4aa0a1df3ae66332419eb426",
+   "after": "1f90eea7e1c655f7fbd7edc22d8cbdfc595b4d7eaa41078e05084457a160f316",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-clip-003.html": {
+   "before": "b5a106d5a6f684226fbf5d47a8800398e5dc3a3d4aa0a1df3ae66332419eb426",
+   "after": "1f90eea7e1c655f7fbd7edc22d8cbdfc595b4d7eaa41078e05084457a160f316",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-clip-004-ref.html": {
+   "before": "b5a106d5a6f684226fbf5d47a8800398e5dc3a3d4aa0a1df3ae66332419eb426",
+   "after": "1f90eea7e1c655f7fbd7edc22d8cbdfc595b4d7eaa41078e05084457a160f316",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-clip-004.html": {
+   "before": "b5a106d5a6f684226fbf5d47a8800398e5dc3a3d4aa0a1df3ae66332419eb426",
+   "after": "1f90eea7e1c655f7fbd7edc22d8cbdfc595b4d7eaa41078e05084457a160f316",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-clip-005.html": {
+   "before": "af249ae38a675dc991eb9cac74cb7f2ae60e50512786bc01df296eaec3fc7fa8",
+   "after": "823720b95805caf5501516e97801ccf443a0a03f23d487c637ee4bf72f53acaf",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-clip-006-ref.html": {
+   "before": "3fffd6bc5a2efb46037105221556c4da799febbd993b4d21192c9044713a5aa6",
+   "after": "9d09dbb4bdb49dd3376aa0d1c72976040497af5adbd85fdc6e0a904544b97d43",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-clip-006.html": {
+   "before": "3fffd6bc5a2efb46037105221556c4da799febbd993b4d21192c9044713a5aa6",
+   "after": "9d09dbb4bdb49dd3376aa0d1c72976040497af5adbd85fdc6e0a904544b97d43",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-clip-015.html": {
+   "before": "11d2a0821ae52d627d3e5bc40fcdf53fc3ecd1ecfdb897c45fdcb793bab954f1",
+   "after": "bfe903235590b6a98a3aa2e27dd3d436be94323ea98dc097b4f9adaafb9f94f7",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-clip-016.html": {
+   "before": "11d2a0821ae52d627d3e5bc40fcdf53fc3ecd1ecfdb897c45fdcb793bab954f1",
+   "after": "bfe903235590b6a98a3aa2e27dd3d436be94323ea98dc097b4f9adaafb9f94f7",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-clip-017.html": {
+   "before": "21a58ff8e8908773160bd9cfa2db86a4a694a3dfe2781795c12c9e7d6607d2e4",
+   "after": "feb6b25dc32ff55feb79f28ffcfbad2dc199370442b022f35347fae50e7020d7",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-clip-018.html": {
+   "before": "3d02f3e8591c3a4137f4f7c62ef6354a3aae75b41e5c7a21dd142da3ee34abf2",
+   "after": "c6d611768244bd6aac82477246300978deef9b08434292c518661333882be595",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-clip-019.html": {
+   "before": "8ffb7178bd38ba1973f506957266bd9db5a1760dae222011ad1ea6ebc1c2227f",
+   "after": "be6afc2cb99c2169a633154cafae4999df620409b120de60039d5a790716c103",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-containing-block-absolute-001-ref.html": {
+   "before": "acd61852e46ab341f9b44924c546941c18ceeee0805e2970d84bcd52ef0ca148",
+   "after": "01d1e1e339ff924b9a8c2d9ce209ac4f7cd504a6aeb292ee70d2a55c498671dc",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-containing-block-absolute-001.html": {
+   "before": "6ed6fbe8c913064c5df78210dee317e4668da38cf8c616e864a8d94bbfdb5b5f",
+   "after": "a56682864f4b54f6dcce0f7419e2506a21d3993b8ef1403e568257239dbbbaef",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-containing-block-fixed-001-ref.html": {
+   "before": "acd61852e46ab341f9b44924c546941c18ceeee0805e2970d84bcd52ef0ca148",
+   "after": "01d1e1e339ff924b9a8c2d9ce209ac4f7cd504a6aeb292ee70d2a55c498671dc",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-containing-block-fixed-001.html": {
+   "before": "6ed6fbe8c913064c5df78210dee317e4668da38cf8c616e864a8d94bbfdb5b5f",
+   "after": "a56682864f4b54f6dcce0f7419e2506a21d3993b8ef1403e568257239dbbbaef",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-formatting-context-float-001-ref.html": {
+   "before": "c70aed672be4312e418b34ea90e5c2f40788eaa7ea745279520e4bcdbca011f7",
+   "after": "a6bd615de4a09a1b219fde6883f4d83be70e8a4fc612e08cc8e2ba1400acfa2a",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-formatting-context-float-001.html": {
+   "before": "ac380c7a5886350e320807bcb720db343cc769366ce25e72a4b49466fd7765bb",
+   "after": "2db6b0ddafee74a4764118b4f1ec4f30aa761b6904f4ac89a3903465306a568b",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-formatting-context-margin-001-ref.html": {
+   "before": "8da45541fb856b1f38c049cbcd35f2e7ae3bdf903da2a2048d1e3fba2af8c86e",
+   "after": "79bdefab8ca2904fbc7cf553fd590e93afdfd1a19e19aba280d580d4caf6f689",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-formatting-context-margin-001.html": {
+   "before": "f9b930a30d5b96caed2fec4a656ff4d820bc611d4d30fc02ff473a0976f4e240",
+   "after": "37233040fb9423e0dcf81ae8fb75ce61683dfc205c0bfe94d2027c6aab9b532a",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-ignored-cases-internal-table-001-ref.html": {
+   "before": "09a29453324207807ff860214fff7759fc1114ed2a57348685d670a8b2c21027",
+   "after": "a2fe9836c7a9c1184baa9c834648df901b5650c9881828015f5033dfc0c4bfde",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-ignored-cases-internal-table-001a.html": {
+   "before": "09a29453324207807ff860214fff7759fc1114ed2a57348685d670a8b2c21027",
+   "after": "a2fe9836c7a9c1184baa9c834648df901b5650c9881828015f5033dfc0c4bfde",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-ignored-cases-internal-table-001b.html": {
+   "before": "09a29453324207807ff860214fff7759fc1114ed2a57348685d670a8b2c21027",
+   "after": "a2fe9836c7a9c1184baa9c834648df901b5650c9881828015f5033dfc0c4bfde",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-ignored-cases-no-principal-box-001-ref.html": {
+   "before": "ceb4b459f56632d14608f13a2763e1d7cfc3e01b8633c360c6a7adc61493e32d",
+   "after": "af7d266d7ca3d8aeee94cc17f4916c09383175ee106edc0afce8166c96f4a3b0",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-ignored-cases-no-principal-box-001.html": {
+   "before": "ceb4b459f56632d14608f13a2763e1d7cfc3e01b8633c360c6a7adc61493e32d",
+   "after": "af7d266d7ca3d8aeee94cc17f4916c09383175ee106edc0afce8166c96f4a3b0",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-ignored-cases-ruby-containing-block-001-ref.html": {
+   "before": "467434d6ccf5bbc539d9ab67f968f7c257725d41fc981c3fb26c138f8628288e",
+   "after": "4059db972f5fec926238859e4d52b75ab8e36aca5638261afccd8d25299b3045",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-ignored-cases-ruby-containing-block-001.html": {
+   "before": "467434d6ccf5bbc539d9ab67f968f7c257725d41fc981c3fb26c138f8628288e",
+   "after": "4059db972f5fec926238859e4d52b75ab8e36aca5638261afccd8d25299b3045",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-ignored-cases-ruby-stacking-and-clipping-001-ref.html": {
+   "before": "ecd742291375245e823694d969d32e82bda3ee04c81538ef1d8a3e7986c0666b",
+   "after": "c3413355b3d22b303c6b18e811d0fc8b2cfe35fcfcb46ae1a0bc5476266b734f",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-ignored-cases-ruby-stacking-and-clipping-001.html": {
+   "before": "44bdf8cbda1daddb7af9a1137ae6a338e703fc37a78cb267847523e8ba0fde39",
+   "after": "5558c59c30d067e842e45fa55ac7be536a49021b2ba26bd6a5ebe4a020641304",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-independent-formatting-context-001.html": {
+   "before": "5f85f50682dc2973e1c4989a99518aca821332784429e3ca06b17972d09dcd64",
+   "after": "c982743934c1bc01109964a7ef00860c9f30fa76f5b6f0cbcd4a33f9616f3c56",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-independent-formatting-context-002.html": {
+   "before": "4cdd593c905219bd9529d68ff5d60c9feca82f3c5a88437cd5172d1943846534",
+   "after": "5457c59abb531282c2fed436487edc76276ae9ee6001ef5e7e2b85f6d748278d",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-independent-formatting-context-003.html": {
+   "before": "47aade5f3eddc4c0e6772960f93b7d6b657c30b61668a3ddcb4d0b729b822b0c",
+   "after": "7054b87e9826fd134bd53df2e8484390444b9273461cf59a190c16298944220d",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-stacking-context-001-ref.html": {
+   "before": "00d5bec1463d7d242de60137f5852cd66d5e70e0f43d45904f11a2a57402a880",
+   "after": "e703ebe5edb4313d122405edb482041951ba4f36f0d16dfb370061e634e1ee3f",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-stacking-context-001a.html": {
+   "before": "291c0ec096ed5495b7cc727a997c6a56141eac9e834b5095e1cb0d69fb8a4124",
+   "after": "aa23b7733b6dbc90c403aef55a9772bd418a521c22e535f23f302e42afac89df",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-stacking-context-001b.html": {
+   "before": "24c4b33efd71ab75d0b5ffe08801ac5a6166cbfd0685ed11cea003eb5dafbb8e",
+   "after": "66bfdaf5b8c6721d04c5d2fadaf9039cd4f37f47fec4365e3d3c589c9b38e100",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/reference/contain-content-011-ref.html": {
+   "before": "7cb8da12501b951a9ace382a6b2e76e4b801d7cb9c09a74550c5957505421d30",
+   "after": "cb869ac2e463d6e29855aa06afcfa8281b7648adb5d35a8f14b9d2aea44f6125",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/reference/contain-layout-cell-001-ref.html": {
+   "before": "8419717d9f4f91bd9e8d02a2393d035009d346757e6be8ee2f6638334629642f",
+   "after": "5735bd1d335ed5c264c1ccce4f8467d101ec08db361ca9bfb18a16afd779ba42",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/reference/contain-layout-ifc-022-ref.html": {
+   "before": "fd3590469e05553078ead2109bda505914295065ad69633b30dd0e0a585341bc",
+   "after": "7f458164f3f8cc64aee80b014f3abe4c084f4403111a2dd3754f6bffec897faa",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/reference/contain-paint-001-ref.html": {
+   "before": "565d7a63db26fa44d035f4a91568a66d213b02c4839221da610ebd98050a3cc0",
+   "after": "1908dc71dad6d8c15261b678608c1a08119d78b03d5e44fe23c68cfa0b97e03a",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/reference/contain-paint-007-ref.html": {
+   "before": "e209ca38851f98b34d3b3c7819d2a9e596f8ff3437586290f6b41ddddd2f07d5",
+   "after": "28b7b6e8c12a5b6465f15e263808af813a5d5f7e849e36af09deaa789c13b47c",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/reference/contain-paint-008-ref.html": {
+   "before": "3a6bc754bd2d2ce82aa8864dfd07f3b61bbf02bdb542a8b27203dc5fec100a9d",
+   "after": "7be059c9a58c2ed65ec0be01bc824f5ed672a588e567e2add5537203e80b7820",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/reference/contain-paint-022-ref.html": {
+   "before": "b95a808961575cf0da56dd3ec9edeaeb8e5d87e678eea8aeaace7c8d8a07cd41",
+   "after": "bc6789a6b423b94362e002cce0e96a9fbc36d6ea0fd43cd3c7564e86c2f8de36",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/reference/contain-paint-047-ref.html": {
+   "before": "8f984c244fb4a99c151a46dda9c049bc11e8690a0b65b7bfbb7b105668226731",
+   "after": "6e481124c088a9a27e1aacf09d1a10b1e3769c06ac7d911edbdbda1b9d8703df",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/reference/contain-paint-clip-015-ref.html": {
+   "before": "ba42d2939ea285d80bf09a81b4dcb071b0cf386899d32ac65477228c77cc16cd",
+   "after": "66c427506c4ba111526f844a17439bce9c52286c6524213892dfd9a5043c2be7",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/reference/contain-paint-clip-019-ref.html": {
+   "before": "97182fb49a167bbb823e18eba52202b227ec9a1c99b8d1474ce8efed6895586b",
+   "after": "1faacfcfbecb354d38a0f34bc63152237ff4545ffc01a5ee306de7e92079b3ee",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/reference/contain-paint-ifc-011-ref.html": {
+   "before": "0c3c3c4004f3c457d74c831afee514c5e9c5aef00614e1141335e5161145e4bb",
+   "after": "8a53fb014b84cb0037be0d54854c90a104f4d4e2d93210fcce915d233c4047fd",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/reference/contain-paint-independent-formatting-context-001-ref.html": {
+   "before": "5caee10ce984ccdc8bfe4fc3de17ef9f02fe286a3707754c40dac07cb4b8ce7b",
+   "after": "699b5b9d04654b10c65482999587044ccb201ba8bfd7d22652e911313eca86f0",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/reference/contain-paint-independent-formatting-context-003-ref.html": {
+   "before": "47aade5f3eddc4c0e6772960f93b7d6b657c30b61668a3ddcb4d0b729b822b0c",
+   "after": "7054b87e9826fd134bd53df2e8484390444b9273461cf59a190c16298944220d",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-counter-styles/counter-name-case-sensitive-ref.html": {
+   "before": "cdc15710261811d22eec2770a48473d0f2bb8e3e65192ec2c74f57659e36a9dc",
+   "after": "c8953719af699a923b6c7de91d6aaf0274ce43879a42da5008127909818da9f6",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-counter-styles/counter-name-case-sensitive.html": {
+   "before": "cdc15710261811d22eec2770a48473d0f2bb8e3e65192ec2c74f57659e36a9dc",
+   "after": "c8953719af699a923b6c7de91d6aaf0274ce43879a42da5008127909818da9f6",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-counter-styles/counter-suffix-ref.html": {
+   "before": "62eb210be21e91b274a985cd6d2cc8aae938ece23d1ae73eca814f492899d79e",
+   "after": "da47321c7f1867def1da3b03bf36e756e17e11a5a841d581a5329f991b691f5c",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-counter-styles/counter-suffix.html": {
+   "before": "e2cee9d8a737ccb7ff9ad6c5abbb58bb68565e409781149981215b8b3090b10a",
+   "after": "f363684ed2867470d5a6a89e8f7b8f23f22ebf22cb98ac564524897710bba205",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-flexbox/reference/align-content-001-ref.html": {
+   "before": "00a7b6916bdc1f88e1710fb4b7b365bb1ad13e7a6561658d3224d698f658fd2a",
+   "after": "53de94b7d08fdf3145ecf4e9aac78b37e3aee9f8eded578d3ae91c1ff1eff887",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-fonts/font-size-zero-1-ref.html": {
+   "before": "59af17861c4fe550b7d50985bf930572fa9f1df65f17ca2c5a6a567cd51e374b",
+   "after": "13aabb4f3a7df37bceef11c10bbc0e27531533b03c4368e33b3b8669f88e7146",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-fonts/font-size-zero-1.html": {
+   "before": "59af17861c4fe550b7d50985bf930572fa9f1df65f17ca2c5a6a567cd51e374b",
+   "after": "13aabb4f3a7df37bceef11c10bbc0e27531533b03c4368e33b3b8669f88e7146",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-grid/anonymous-grid-items-001.html": {
+   "before": "af9bb02bfde1dd455c955960817078b8711f71fa6cf0bd15a18282c74605e7c1",
+   "after": "97886510299ad082ce04de6e1c89ba503d380c10e7d3760433f3cc134e019586",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-grid/grid-fragmentation-between-rows-001-print-ref.tentative.html": {
+   "before": "645d3019f76556155f31bc5631b2bbcd3f14f785537ebd8659d89f9d4bab07d1",
+   "after": "7880acccca8c4b13adc85f9ce1fea7d2afa96784f7f54cd956f9be00f55e903c",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-grid/grid-fragmentation-between-rows-001-print.tentative.html": {
+   "before": "645d3019f76556155f31bc5631b2bbcd3f14f785537ebd8659d89f9d4bab07d1",
+   "after": "7880acccca8c4b13adc85f9ce1fea7d2afa96784f7f54cd956f9be00f55e903c",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-grid/reference/anonymous-grid-items-001-ref.html": {
+   "before": "af9bb02bfde1dd455c955960817078b8711f71fa6cf0bd15a18282c74605e7c1",
+   "after": "97886510299ad082ce04de6e1c89ba503d380c10e7d3760433f3cc134e019586",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-lists/counter-001-ref.html": {
+   "before": "8b803a869b5cd44117719335fdbb0fee8605a1604031082c716d8074c2e05523",
+   "after": "dd035d0ef3b3c5522a2db1dec8c9109ccf8515195b136b581445de4b305edb22",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-lists/counter-001.html": {
+   "before": "c018b2891b988e8d6f318066a985a15d1b786e7ca4080d703928603f4afddd81",
+   "after": "19ded8db89bc9cab5ffd3fae647789fd6cf6f43507066fde1f76447b790925b3",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-lists/counter-002-ref.html": {
+   "before": "2cc28aacb7b2049fa2487a3b1759513c6b60830e7791a1f5c2ba367f6f2a9e8c",
+   "after": "071019a7cd56a1f2c02e28435f92b51d5bc4a9e9eb5ccc97cebf189d71f36441",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-lists/counter-002.html": {
+   "before": "e7162b1915acc176df961d53168c023cb4a41e99a5e5cc1b76e38e35411bc369",
+   "after": "d974b392cbd677d27e68d4bbd95806b2d3a28523ea2dba8afc80649ef48089ef",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-multicol/baseline-000-ref.html": {
+   "before": "12ad9f6747e1b4473c3c4a53daee30cfa33fe030268b1125326a38603bc5e18a",
+   "after": "d6bed7cd8fde77cbe262a55fd02ff11dc2e342838ff87088a8dcfe843589bed1",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-multicol/baseline-000.html": {
+   "before": "43b9de35a65ba01592ed549bf55609583054379e4e6fccbb93a6e0b7c27d2a09",
+   "after": "bf91a567d37627968bd042e033121c5bde6f6c3fa8e49196e1a09019ac334da2",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-multicol/column-balancing-paged-001-print-ref.html": {
+   "before": "48f99d7933493a3c03d24a435fc514af3f77050c5979f2cac6bcb9829802df24",
+   "after": "6cc1bb7ebf215ed7a644b8899b0d7523187f5d1cf2fbbb1a10907f8cd8aaf8b3",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-multicol/column-balancing-paged-001-print.html": {
+   "before": "463d90b7d12f0f78644d7163184eec2a2cfe535cc44e8d6028230f7cedca47d6",
+   "after": "de5d7e8323b4e63b801146a2dcc61ad69a01438c335519e88165dbdbbe768a17",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-multicol/column-count-used-001.html": {
+   "before": "57334f4bbdfc457f9cc866186d39367a7923c27564afe71be42d61d5ad5e4533",
+   "after": "c665f0da511906d4d476b0961e28bb22bf616151047ae3bf9302148d4b186445",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-multicol/column-height-001.html": {
+   "before": "2b2f19e1ccf768b9026e596215a96b77b41384928e25791690cf0081922d2ca1",
+   "after": "07743830b5d51468bfaf0b042367053c9747eb606e99100eddb6eed431e33b6e",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-multicol/column-rule-002-ref.html": {
+   "before": "d0556235c162a8998dc7f9b812d7034884138d5e2729be47da2b10ce2d40a7c8",
+   "after": "70ed9fcde730fae95f173f7ad98f946a2a6dc46f0bcf0ccf13ef8b0e544e0109",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-multicol/column-rule-002.html": {
+   "before": "d3099621da0abd90e11f93689ffac00d9dfe515c1f1679050a96c45ff4f2314e",
+   "after": "b524bbae7cc9103dc0795f4e91553dc422c2f2c1f2cd570a004b720ff1d0b4f7",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-multicol/multicol-breaking-002-ref.html": {
+   "before": "4174293d790b1cb504f2a4b799cb14d268627ea421783c4470fd53b9a3986f0c",
+   "after": "e223af0547b897f4ca62e1edfe8b874eb49f7977476e45ef2fd8a8d7bb6db7c1",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-multicol/multicol-breaking-002.html": {
+   "before": "3e71957c1f8bb0e558d7795ab928838cf83a12d834272acbfbfa2b83f6c5847b",
+   "after": "9933f7249acb81769d09b5978ddb3d4a5c6eb09de5116b8717868f68e03bcba1",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-multicol/multicol-list-item-007-ref.html": {
+   "before": "f56fc974f1ebb5f05e2b9f1482d339581d8d8ae364a38bb84be4d529c0610a1b",
+   "after": "764da09e800f6d58e0176253187a02f4b8e951514ffa46a7a75de00273a43b26",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-multicol/multicol-list-item-007.html": {
+   "before": "f56fc974f1ebb5f05e2b9f1482d339581d8d8ae364a38bb84be4d529c0610a1b",
+   "after": "764da09e800f6d58e0176253187a02f4b8e951514ffa46a7a75de00273a43b26",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-multicol/multicol-nested-029-ref.html": {
+   "before": "ac2eda6df68ebe351afdf0f43dcae4bc5775f98b7d212ade9f12f043c27af0c2",
+   "after": "bad1f63af42aa9e54dccb9a7db8258d4fd8cb589f88e7318d6d0479566dd63e3",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-multicol/multicol-nested-029.html": {
+   "before": "ac2eda6df68ebe351afdf0f43dcae4bc5775f98b7d212ade9f12f043c27af0c2",
+   "after": "bad1f63af42aa9e54dccb9a7db8258d4fd8cb589f88e7318d6d0479566dd63e3",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-multicol/multicol-rule-nested-balancing-003-ref.html": {
+   "before": "ad9f371c68453e93f04aa86b29e924eeb5822e7c033d8afe3ac68b307999b97f",
+   "after": "6b421ddcc5caebe3e480e42b1a34dfad7b61f1fe6bd60d6db19a0e5b67df5285",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-multicol/multicol-rule-nested-balancing-003.html": {
+   "before": "ae3682e21c92429b40109b4dc9b2b08d7eb9a4d576078f3af1251672d3045835",
+   "after": "209e1adaf3a0b033f2466b17fd97a81dfad4e68260fa442917bfe3410f290d1f",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-multicol/multicol-span-all-004-ref.html": {
+   "before": "ccfbc69c15e412afc3a059c662dd38066bf8ecfbe03a9186c362f7e0532f9eac",
+   "after": "eb68fb75b54c2ca078b19c51136dabb0c5d1a51e02bb5a37097cdc1353c33d35",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-multicol/multicol-span-all-004.html": {
+   "before": "ccfbc69c15e412afc3a059c662dd38066bf8ecfbe03a9186c362f7e0532f9eac",
+   "after": "eb68fb75b54c2ca078b19c51136dabb0c5d1a51e02bb5a37097cdc1353c33d35",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-multicol/multicol-span-all-005-ref.html": {
+   "before": "44a248305bf92ddc4d00ffd3ceaf5b3cddcaa01d2b99fdb7589ddc19a185fecc",
+   "after": "ac72282ebda512f8e9f37ab73e380b52db94ebffcbaebad4776686d3eab3087f",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-multicol/multicol-span-all-005.html": {
+   "before": "44a248305bf92ddc4d00ffd3ceaf5b3cddcaa01d2b99fdb7589ddc19a185fecc",
+   "after": "ac72282ebda512f8e9f37ab73e380b52db94ebffcbaebad4776686d3eab3087f",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-multicol/multicol-width-004-ref.html": {
+   "before": "2b15f92056146fe61a6848545993a6ba05154804165077baecea22edbed21bc4",
+   "after": "fbab90a5ab3e79a0990f2515dcfb1430db2be567f80b946fae36cd4336f04ab0",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-multicol/multicol-width-004.html": {
+   "before": "de627cb04a28bf1d2f6b6c4d93da45347d5f36a410cf6f647095917d10a7dd78",
+   "after": "0d65ca80f63ab08564832d82ca76d72572fb0f0eb2daaa406f5149033a3f8a6a",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-multicol/multicol-zero-height-003-ref.html": {
+   "before": "1b5bce7db50460b8ca3555783e6fe17c3e9f2d7a40971eed5db45644896762c5",
+   "after": "b1b9d164a00ddb12470fa9ca818c37b2cc7d549b5ff2e7984b0dc9a7d9bf859e",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-multicol/multicol-zero-height-003.html": {
+   "before": "1b5bce7db50460b8ca3555783e6fe17c3e9f2d7a40971eed5db45644896762c5",
+   "after": "b1b9d164a00ddb12470fa9ca818c37b2cc7d549b5ff2e7984b0dc9a7d9bf859e",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-multicol/nested-oofs-in-relative-multicol.html": {
+   "before": "ecc3c06443d9fe82cc1acffd08313da4e6c81ee1cd1f113acea1d254bd0f47f3",
+   "after": "36dda04856ecb54cf36bc5908c21cf547b5cee06544ee8449c7045c1ce851ace",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-multicol/overflow-unsplittable-001-ref.html": {
+   "before": "2832dc11a22bc01173c7ddca5f891ce8d42ced624bfc46f01d668c262ddc94f1",
+   "after": "410b8cb7bb689d75035aaf35d9c96e90053dfeeacb847e10a61a40c15ffd9797",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-multicol/overflow-unsplittable-001.html": {
+   "before": "523116ff950a2607b7c72bc032d8280819bf44080058c587fa61c07ffaf13d73",
+   "after": "e045f7a13eb6b3dd20f544e2442c5cf6997139c1ba9e4d186b0789ebbd7f7676",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-multicol/reference/nested-oofs-in-relative-multicol-ref.html": {
+   "before": "83ab0b4043c2386f9dfa611fd794ed417cbf067d3ee90dfe58c4a8c583b6f4a4",
+   "after": "fd200d00a47747fdf1d9dd32a5543c9136974485a3d9476f1639fed2b547bccf",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/block-ellipsis-001.html": {
+   "before": "c0901cb9fe7c85e811d1b725d197c903bf508b07f7d663c35cf29364fe2fa7f7",
+   "after": "6b0f2584f4904b6c059787a35ebdf14618a0f374f583109648358b0a303d1f74",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/block-ellipsis-012.html": {
+   "before": "5095c0cbf3a32ccbc9e663d38a63088845a3ea7ea2e098c1324e9c6ed1b2bcda",
+   "after": "61f99551940be0c6416b3270667b4cfe88a657210538c99db941a76061acd3fa",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/block-ellipsis-013.html": {
+   "before": "3b422c6b4faac2a1da6a563baa62c04b54e157236dfde90350df010b6d88c5ac",
+   "after": "24d07eff55cabdd255b5bb7aec9c0829813ce6dcf263d1ebb6bbc0166fcfa4ed",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/block-ellipsis-014.html": {
+   "before": "3b422c6b4faac2a1da6a563baa62c04b54e157236dfde90350df010b6d88c5ac",
+   "after": "24d07eff55cabdd255b5bb7aec9c0829813ce6dcf263d1ebb6bbc0166fcfa4ed",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/block-ellipsis-016.html": {
+   "before": "473e313007f767fda6bc2aad450e4ec0fb50c28f3a4e9c030e3af5b7d5365c45",
+   "after": "f043e41c44197709a361712e9d159443b2cd01a39a79857a1e000c75d1c99749",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/block-ellipsis-017.html": {
+   "before": "3b422c6b4faac2a1da6a563baa62c04b54e157236dfde90350df010b6d88c5ac",
+   "after": "24d07eff55cabdd255b5bb7aec9c0829813ce6dcf263d1ebb6bbc0166fcfa4ed",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/block-ellipsis-023.html": {
+   "before": "564e83d63183bdb56546233aa3cd7928b9f65120ae2810a4c9de2a40d4c95e6d",
+   "after": "dc57214e301e0f8b08ee7924175742bee7d6dff1fe4abe673b859e3215c25f29",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/block-ellipsis-024.html": {
+   "before": "564e83d63183bdb56546233aa3cd7928b9f65120ae2810a4c9de2a40d4c95e6d",
+   "after": "dc57214e301e0f8b08ee7924175742bee7d6dff1fe4abe673b859e3215c25f29",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/block-ellipsis-029.html": {
+   "before": "9646aa08d6f42e0dfffc2ae980962f7a1b23d167484273cc28ea009eb9e31c94",
+   "after": "381d79ad1ca8efa743b8f8746ff8181e4fc92df65bb561ad6fc2539698a75cb7",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/block-ellipsis-034.html": {
+   "before": "a270712e49b1bd595d15fc43abef8d7c9add4298d205f304e81bf5ca806e4168",
+   "after": "459011494f2b72f4a2fa6198da3d3ea92e4e281514fd49b8697cb7cf6677644a",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/block-ellipsis-038.html": {
+   "before": "8afc7ba4ee9cea093138e464db8ff9e59a356ef94e613e110825eb7f8f008d04",
+   "after": "28e3c1b41fb2084441023b027dc9f9b324653c48d9ca4748e1ee305918f276bf",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/block-ellipsis-041.html": {
+   "before": "6968c62e99f899a2bdebd75883085527af7c73dd4b06a8c42ffd6f5ff91acb92",
+   "after": "eb13cc9ffec314f8fcbfaba0efb611b9dd20e46d56584211079dde7e559b31cd",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/continue-001.html": {
+   "before": "eb2f6a704cbced52d0f2e67a2caa37463af52c2a64906caed3dfd7712eec3e1a",
+   "after": "55993139f8932925069ef457189fd7d94754fec5b1a04cd4554fa69b17650506",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-001.html": {
+   "before": "33fa1fb3b1cd20136a31265237e0e6fbe2170e02adfbe55a76fe65ae3c98fc99",
+   "after": "af27c8ad644bf7d8fc64b9527035693359bdf603173f2538dca4dd1f325b6633",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-005.html": {
+   "before": "7171985f3e0661c92fd86398048ad381387b3a15a67db91242e18834311ace23",
+   "after": "774c351d717069363b3272df229e120cde802cda54c14cea515507d101548119",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-006.html": {
+   "before": "3b91dbc6232f802521974f49b9f89f8c770505ffd6bc5b4bf9d6906b49042771",
+   "after": "4a8f34dbaae16b5e3558432324334108ddf7b5e0c275ed6d5c13dacdec10061b",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-007.html": {
+   "before": "7333173aa4d66f22944f9c60c8c0bf6aae66945f12ba9a4a41a90c89b3374a34",
+   "after": "3b07c3fa0541fc6c208ca4086fd534c29cadfe52cc7ad82a54fd184e14ac9ce9",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-008.html": {
+   "before": "1527c778055bfe3b3ccbe845aca7729869b09b116473add1e3056d7e6e70adb8",
+   "after": "ca25ebaaaef0efaf96cbdee7e9ee3f5297c85f55f4e3a786a0485115ba58b049",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-009.html": {
+   "before": "ad14fcf7f5b7b9391861afa5d77aab962eae46c6223d2f893c0afdf6bbc6394b",
+   "after": "8215cfc79664330da2abdc1689e6880982fc55a4a557a4959409a7f4bb361b4d",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-011.html": {
+   "before": "2c0da38dca4ee44761367176b204142c4f806e62dc106d9563977576ca2e33fc",
+   "after": "71490735994180106db59869a7ce696dcda64847d6f95a3ca0b84d075e4df670",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-012.html": {
+   "before": "0b0f39933e9a888efcd30551105a986c2617280155fdc18294bc8854cb2e0fd6",
+   "after": "091bafb50a54dc9c964ce1ca23bb1b464f38195a473a8218e6a1d2d96e6d3537",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-013.html": {
+   "before": "1f9338b1acb7ecc94b2db4fd16f22b43181df5a912f65b43dd0965edb118cb10",
+   "after": "6aae525defa2774a9b73878fd882a1a0c202aca6e48502c373351881429ffbbe",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-017.html": {
+   "before": "33fa1fb3b1cd20136a31265237e0e6fbe2170e02adfbe55a76fe65ae3c98fc99",
+   "after": "af27c8ad644bf7d8fc64b9527035693359bdf603173f2538dca4dd1f325b6633",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-019.html": {
+   "before": "33fa1fb3b1cd20136a31265237e0e6fbe2170e02adfbe55a76fe65ae3c98fc99",
+   "after": "af27c8ad644bf7d8fc64b9527035693359bdf603173f2538dca4dd1f325b6633",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-022.html": {
+   "before": "99140e5d5004eb2160013da13c2c7293dc185807fa8b3c53ef286f243a08ba38",
+   "after": "ae42c28431449ec1348517145a5e84ea310860d9b0657b7d028cbe885c5327a3",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-023.html": {
+   "before": "8b32b3729ca66b93298d06ff16bc12c9d5dc5f527ed2d745aa5d313722341e98",
+   "after": "668c9e1fe2845fb65fbaa873ea621479d5e380a103406876678bd4c666050e7a",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-024.html": {
+   "before": "99140e5d5004eb2160013da13c2c7293dc185807fa8b3c53ef286f243a08ba38",
+   "after": "ae42c28431449ec1348517145a5e84ea310860d9b0657b7d028cbe885c5327a3",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-025.html": {
+   "before": "8b32b3729ca66b93298d06ff16bc12c9d5dc5f527ed2d745aa5d313722341e98",
+   "after": "668c9e1fe2845fb65fbaa873ea621479d5e380a103406876678bd4c666050e7a",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-030.html": {
+   "before": "2c284f644614e36c3a47ab413a8a91a2cbd266783bbc9cef4b18bbcd43b872e4",
+   "after": "e644ff09655f22b81bbb9c59440952ceae4290c740006a170a40031e12910e49",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-031.html": {
+   "before": "152e99c34e20978c058b6c99cba6c2b11498532ae257ac442a4c680e58c52ee7",
+   "after": "e6b87d73dbc93789ab33b6dfd231742d019d3b3a7329982eef0fe62b048d02a2",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-034.html": {
+   "before": "fb1f0c3c17e954a791033aeaf0fead3d934517d1778e40d0b2711973a0da97c7",
+   "after": "0a1fa7c426026050b685cf0b02e0ef01af3612bbb27071ee077d9c6ba1ec4ff0",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-035.html": {
+   "before": "2c0da38dca4ee44761367176b204142c4f806e62dc106d9563977576ca2e33fc",
+   "after": "71490735994180106db59869a7ce696dcda64847d6f95a3ca0b84d075e4df670",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-037.html": {
+   "before": "fb1f0c3c17e954a791033aeaf0fead3d934517d1778e40d0b2711973a0da97c7",
+   "after": "0a1fa7c426026050b685cf0b02e0ef01af3612bbb27071ee077d9c6ba1ec4ff0",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-038.html": {
+   "before": "294fdf15816b2e71cad1932b12d78077f87e3bf9e8b00c2a17c115d059ce824e",
+   "after": "dda70afc8479e41a692228b4e88db1a54af9e1b4a0eba65a1758cd1c48663d7f",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-042.html": {
+   "before": "d87791d99e02d929dd8405e7c3c2cf685c4619a9b75503366ad603ac0b89a686",
+   "after": "3d2b8cbbf519e41c63983c5cba2bd900a92b83271a07fd5df0e35883ee11bd15",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-001.html": {
+   "before": "d87791d99e02d929dd8405e7c3c2cf685c4619a9b75503366ad603ac0b89a686",
+   "after": "3d2b8cbbf519e41c63983c5cba2bd900a92b83271a07fd5df0e35883ee11bd15",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-004.html": {
+   "before": "d87791d99e02d929dd8405e7c3c2cf685c4619a9b75503366ad603ac0b89a686",
+   "after": "3d2b8cbbf519e41c63983c5cba2bd900a92b83271a07fd5df0e35883ee11bd15",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-005.html": {
+   "before": "44fd5b5466ee7406b7e373df493af95a992adb6ac5c6683f8f20db5bda55278a",
+   "after": "9f5a6a8743a9e2fb1bf60e39005456abe46f29230e7feac480bddf17058144e5",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-006.html": {
+   "before": "fb1f0c3c17e954a791033aeaf0fead3d934517d1778e40d0b2711973a0da97c7",
+   "after": "0a1fa7c426026050b685cf0b02e0ef01af3612bbb27071ee077d9c6ba1ec4ff0",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-007.html": {
+   "before": "fb1f0c3c17e954a791033aeaf0fead3d934517d1778e40d0b2711973a0da97c7",
+   "after": "0a1fa7c426026050b685cf0b02e0ef01af3612bbb27071ee077d9c6ba1ec4ff0",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-011.html": {
+   "before": "e61d899fa47ee0e266a8b5c8fe0d0ca0a24aa3a5bfc9d27e150f28fb8c9f9398",
+   "after": "ac3c16db1fc786964a4047638d1dae4186b10e2c8a66cb1d3dcc49ccc03d4101",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-013.html": {
+   "before": "d87791d99e02d929dd8405e7c3c2cf685c4619a9b75503366ad603ac0b89a686",
+   "after": "3d2b8cbbf519e41c63983c5cba2bd900a92b83271a07fd5df0e35883ee11bd15",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-015.html": {
+   "before": "c3c3ebee01d0f3431d818a21f34448510979b812313f5e8b2de24c83958a6e60",
+   "after": "7cc10b6f78ba42c8bc30ba3e2b29e9affbda573af926d6cceb10c0e54acf1bfc",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-017.html": {
+   "before": "d87791d99e02d929dd8405e7c3c2cf685c4619a9b75503366ad603ac0b89a686",
+   "after": "3d2b8cbbf519e41c63983c5cba2bd900a92b83271a07fd5df0e35883ee11bd15",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-018.html": {
+   "before": "5af20eca3e3f7fadb0dee7f95b3ba66145557f62a186ac002369b01b10cadbec",
+   "after": "ea35a1160f20d03b1570090668028e2a1cd83d7805abdbf4499f94304c557f48",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-019.html": {
+   "before": "cfdd8d12a19cb82ef7fa5b222c80210f8523be38530f157165cdac6e74383ccd",
+   "after": "319a8c4a037504d735d270a049d311c6f4beeb9225163c04c7fe24ef26ff90f8",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-021.html": {
+   "before": "16e9044b1f054b0c7a99b61b5f6a5c9825fa1e15408bdb80d1577a94cd91434a",
+   "after": "d78aaa2fcfce5a2cb0989d67a188605a8817c9e531094c822bb712bcf2e70b1a",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-022.html": {
+   "before": "16e9044b1f054b0c7a99b61b5f6a5c9825fa1e15408bdb80d1577a94cd91434a",
+   "after": "d78aaa2fcfce5a2cb0989d67a188605a8817c9e531094c822bb712bcf2e70b1a",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-028.html": {
+   "before": "dfe9828d80ea45f0497fde3625c608de578c8a3b2fb9e0c24822257a037f2527",
+   "after": "0e689b0474962b411b5601fefe5e7e4ef9589d0a85b6fb87349efedd8e301869",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-029.html": {
+   "before": "b6d20fb37051d6961a5101799d2adc19244bf51dd60422945d5114466513736d",
+   "after": "b805a347d81c7aa1b7b22feed9ff767b969b205f7db778473b303350aa2e700b",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-030.html": {
+   "before": "b6d20fb37051d6961a5101799d2adc19244bf51dd60422945d5114466513736d",
+   "after": "b805a347d81c7aa1b7b22feed9ff767b969b205f7db778473b303350aa2e700b",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-032.html": {
+   "before": "96d3240c80c16210c0e175a28bdc0ded13606b8ce37b9e1dc07c73299b6fa5e9",
+   "after": "a7c821d8ff92c98970cf35214dabeb8367c1f4c46d7fdca3bf5cd88f5430e714",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-037.html": {
+   "before": "e61d899fa47ee0e266a8b5c8fe0d0ca0a24aa3a5bfc9d27e150f28fb8c9f9398",
+   "after": "ac3c16db1fc786964a4047638d1dae4186b10e2c8a66cb1d3dcc49ccc03d4101",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-045.html": {
+   "before": "7166fcb10ddb91523ac39911cf81aeda693fc78ff079c192081ddabc2ece51fb",
+   "after": "bc9ca9d122e3cc5146f0d47893d38d7a48bb6354c56f4615163ed39a7156aab7",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-058.html": {
+   "before": "420af4978efb742b2bf9197bfe41971496adbbfbf7554f42869010fdd9e4ee49",
+   "after": "7220119c2af837543fc91735d872760088721105507977b9ae46a4f7db958540",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-059.html": {
+   "before": "8abd123aebc0d7696b3c8a75bd2e10ecc012a19a7187a00ef775d68e250976f0",
+   "after": "590db0c5a61bd3a31e0ee5f22f1eee3999a6075b0f9d33c5f62b6e2a6ad72ae7",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-060.html": {
+   "before": "8abd123aebc0d7696b3c8a75bd2e10ecc012a19a7187a00ef775d68e250976f0",
+   "after": "590db0c5a61bd3a31e0ee5f22f1eee3999a6075b0f9d33c5f62b6e2a6ad72ae7",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-061.html": {
+   "before": "8abd123aebc0d7696b3c8a75bd2e10ecc012a19a7187a00ef775d68e250976f0",
+   "after": "590db0c5a61bd3a31e0ee5f22f1eee3999a6075b0f9d33c5f62b6e2a6ad72ae7",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-062.html": {
+   "before": "5cd4730a2a2ff38171d2d1abeb0cd9932d988e8d42853e5c6dc38b3e603392c9",
+   "after": "9b1236407198c7954fcb1239586b14f62de9afc82e7234b1b8bc799852f0d9e4",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-with-ruby-001.html": {
+   "before": "f22431e38ecc608cfe46620de707b3b9150ad032a5127c9c2a4365872f8ac9af",
+   "after": "c74f286468074479e2d2ba73b40fba1ae73da6687f49d27726d9fff93df89038",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-with-ruby-002.html": {
+   "before": "ed155d66d882969f15b187e7b01e4e9e9216c33027b7bc5bfdfb6fe16f18a542",
+   "after": "55effbd0d8006842ea353e925a8929db05b19b682f1f45b38a8eb1dea0248c8c",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-with-ruby-003.html": {
+   "before": "e558e9681ffc3adaae279e6d894ad1fe33115caba2126fb4c824a26a46e85c4a",
+   "after": "9374302a2a16598a0b752ac2b47545b7ce40a1896f3c9b35e61e29f41ae69ce0",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-with-ruby-004.html": {
+   "before": "8688b23059df15dc74150c44d1f9e276b20b272c4806f7bb60a72322aadf0af9",
+   "after": "8d8b7ca0fcd69e3cad5a18319454414d68798186d37411b63de00d6ee6fe0bc8",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-balance-003.html": {
+   "before": "5dcbe07c37e20b8ec81a578cc9a4fb1616c605e89a38ebe54ac308c944acba1b",
+   "after": "0c9d4dbb3deecb9b244ffd2826e763d54caff033b118f70d7f72911a17cc16ca",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-balance-006.html": {
+   "before": "346db6ab6e61e1646d84714907f0e39b8f55ccea36b84426f00ed4114bb67e08",
+   "after": "a86d2c399a1920c71eed08155a951184b26c1dd809a67e0c2610a0f07219dd5c",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-with-abspos-002.html": {
+   "before": "178538b10a242c546e72b2bec07388317fe2aba479478eaf9a8d773235249e87",
+   "after": "a0ad9dbca344d7dd935c79eda5e95d09aca55b0357b97e9e0263ad127106195d",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-with-abspos-011.html": {
+   "before": "d87791d99e02d929dd8405e7c3c2cf685c4619a9b75503366ad603ac0b89a686",
+   "after": "3d2b8cbbf519e41c63983c5cba2bd900a92b83271a07fd5df0e35883ee11bd15",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-with-abspos-018.html": {
+   "before": "fb70ea2360d9a72f8b71723231b32139199758732cbec9d009f4e9efab641aea",
+   "after": "078ec1c6ba27344a62187b81b4c1c32573a8296df613f20b33bcf86b7db702e7",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-with-abspos-021.html": {
+   "before": "d87791d99e02d929dd8405e7c3c2cf685c4619a9b75503366ad603ac0b89a686",
+   "after": "3d2b8cbbf519e41c63983c5cba2bd900a92b83271a07fd5df0e35883ee11bd15",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-with-abspos-022.html": {
+   "before": "36acccdab6855c98a308cd3d5e02f61830f432b61389fac25fc66a86d52bdfed",
+   "after": "54b690e7ec1a31f5bb593af4a553c551310556b01dcafe177a38bcd5db7d20b9",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-with-block-in-inline-001.html": {
+   "before": "7171985f3e0661c92fd86398048ad381387b3a15a67db91242e18834311ace23",
+   "after": "774c351d717069363b3272df229e120cde802cda54c14cea515507d101548119",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-with-fixed-pos-016.html": {
+   "before": "d87791d99e02d929dd8405e7c3c2cf685c4619a9b75503366ad603ac0b89a686",
+   "after": "3d2b8cbbf519e41c63983c5cba2bd900a92b83271a07fd5df0e35883ee11bd15",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-with-floats-002.html": {
+   "before": "6e417cd052d7f19b7f80bb575ab4c764ec9274293ad1d46c35c6cf6e905830b7",
+   "after": "8c37483f294afa7048e301577fff73fc98cff36339462f9f995a7fa41af41618",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-with-floats-003.html": {
+   "before": "33fa1fb3b1cd20136a31265237e0e6fbe2170e02adfbe55a76fe65ae3c98fc99",
+   "after": "af27c8ad644bf7d8fc64b9527035693359bdf603173f2538dca4dd1f325b6633",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-with-floats-005.html": {
+   "before": "a175dc2767887c7804241c1620c1c01b5914b98768a164a349aa173fe3c2b37d",
+   "after": "3eaa8ee699ac1f4b776abf9244f8baa43e498fd1c7eb8f9744af08958a22a19a",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/line-clamp-with-floats-006.html": {
+   "before": "4e67456dc851a096b49daf51def0e083ebee61e8d7091ecd4351bbb9d5d397ce",
+   "after": "2a6d7c0c059bf5884e02fb55f4f3f8736592e462d1e4e9f5d6d4a3878599f044",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/reference/block-ellipsis-001-ref.html": {
+   "before": "24673b0e1fc9d948afbd33e9d6c95f5a59c4f0a0f8067a61c61c2453c0ae5b1e",
+   "after": "f2d86dd990c05d64a12870db0e6c14d045ecef434dea1e6ff6ee1dbc0eba1097",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/reference/block-ellipsis-012-ref.html": {
+   "before": "07ab10be39b2b630b3f96f29cc1ff59728fb866d83423c6c47ab229786f4b63e",
+   "after": "dda375ffd7768c779b781b561d14e8222ee101a492b97b84ca37c0192ca5cd7c",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/reference/block-ellipsis-013-ref.html": {
+   "before": "075ba4088784d914eb8d9217c4bedaba4aaccec3f8a46c153c662e65fafb9eec",
+   "after": "6afca0c5af65db2862154aae17f547cab45efdeba651ae7734f88fbc7fafa1a5",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/reference/block-ellipsis-016-ref.html": {
+   "before": "7614d985db0fb1df7ffc0c1b109faa49edac4a35402de0e5d574597edd5e8670",
+   "after": "667e581b621b9449874927abb9c14df2d5340035c385c33e025393b20d1a15c4",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/reference/block-ellipsis-023-ref.html": {
+   "before": "2168620159b62d53b4224654cdaadcdac0117fa25bf341bbc2695b2853c6e58c",
+   "after": "5d7fa0f873c2da447b980b68b32157ca80aadcb3fed2836a65f3b3c2c78758e5",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/reference/block-ellipsis-029-ref.html": {
+   "before": "691b8331934b63354ea4bb7ce2090146fdbdb34dac39105fb058321afba01bc4",
+   "after": "ae5aee726b1275b919d81328dde6b4e7b8a7c54dc625d8ab84711b6b9f106124",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/reference/block-ellipsis-034-ref.html": {
+   "before": "66c93f06c7307269d288d1e97208e379eec4be917a77520a17dc0bd7cdce2393",
+   "after": "a9fd04a34cc2cf348212bae0305f1ebd6caa8d64bab25479b675b9b30a3494db",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/reference/block-ellipsis-038-ref.html": {
+   "before": "07c5b0bc4de8ccc5c65d9f82c4575fbedc03c2bc4a99d10f15aeaf4ec23d0ede",
+   "after": "b576477a8eed827ab47a1239575ce203d6bf59e856f2b6d267d40c57ac3d0ffb",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/reference/block-ellipsis-041-ref.html": {
+   "before": "0259c9b3dc533d5f4ef64178795736837eea62fc15b63f080b5f74badc55f050",
+   "after": "f4f71b3d04149775e27c64741e1c32d839971c8493073672b3680acb68dc0ba4",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/reference/continue-001-ref.html": {
+   "before": "05973508bd01d0a64beae333cc21f922fe2fcb22c44eed63b2df9626c66f6740",
+   "after": "e090aaada3918f0e7738fce7431f0e15d7ad7583642e71325ec025ec3ed111c1",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/reference/line-clamp-011-ref.html": {
+   "before": "d0837cf5a3bd13dacdbb7f52dc45c3536b4464aba01c49b3ddf555d861904758",
+   "after": "c8e9e66a3572217ccc21654e80b0af4961fb99a3e04850728842a16a2df876d4",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/reference/line-clamp-012-ref.html": {
+   "before": "fdc78a049025ba97fa7afb99ed74dd2ff4fc1cf7be0976837aa9737527258ea5",
+   "after": "6f02bb24bccff15e874324c18fecb8f99f7849202a53583f8fdd69040e33e7a9",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/reference/line-clamp-013-ref.html": {
+   "before": "fd7337d2c2331feddf755caf20a176e20cdb8c70283038b9ef5ca32d14600f11",
+   "after": "91aa2646f8da662f260fb1785c7c717c78a779c7e71b183013f430c92149ba76",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/reference/line-clamp-022-ref.html": {
+   "before": "c43803fcf72c3bfb765bd4c64c53f32294cf235f3f4f97b6d4ee1d3f23abc7f0",
+   "after": "962124e89a4c76e34b0be8e69d51896dcc122ef26f0bfee0b7afb88f9ba71637",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/reference/line-clamp-023-ref.html": {
+   "before": "59b0e28801e9c18b3176924863c73ba88b08a0b1c5bf28170d069f744e354ce8",
+   "after": "66330ea530412de3ec844101a09c8ff72ee62d9bee7a7f9ed9c4269df97cef1b",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/reference/line-clamp-auto-005-ref.html": {
+   "before": "527802dea684fbe26899563c8128ca89a5748259f5aadfbf8910d805a29eddd2",
+   "after": "2bf5df3eaeec6424d8935dd5dc4fbba6bc6526a9eed100ec60c7754ae4d7c2e1",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/reference/line-clamp-auto-011-ref.html": {
+   "before": "e61d899fa47ee0e266a8b5c8fe0d0ca0a24aa3a5bfc9d27e150f28fb8c9f9398",
+   "after": "ac3c16db1fc786964a4047638d1dae4186b10e2c8a66cb1d3dcc49ccc03d4101",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/reference/line-clamp-auto-018-ref.html": {
+   "before": "153b24ff90870486d9e4b38adc3eb1d3958ba4114a2a3e32b2b73ab5ec595d6a",
+   "after": "2c092169debdd7f09c1a9ec1b19cf73739065b4f4611db154b0b4e84f2aaca07",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/reference/line-clamp-auto-019-ref.html": {
+   "before": "1f309733b94cf662fd840b54272dd6d33defb28b640ee6f32fbde6d145e4c60b",
+   "after": "663637303e418535e147f99a8c10e6dc9a074c694066427807e9feca1921db48",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/reference/line-clamp-auto-021-ref.html": {
+   "before": "dd9742c3c9a0a8d020b646d3b405c66b9f8e90bd2debdc3431f07bdcf7de3a99",
+   "after": "3d9b0dffe6a5644633cb53b55bdcdd3af15f704b36453531b4319e6862d0181d",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/reference/line-clamp-auto-028-ref.html": {
+   "before": "5682530c4b9e9cce3523cb4728cc9ffc1a7ed8e4e846215a111998604208b890",
+   "after": "e6e3a96946fdbd13b1dea44ce0d3b6aa2519db29a34e00b7e7acb1663e4b63b2",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/reference/line-clamp-auto-029-ref.html": {
+   "before": "0c06a893e2608bef0a5d2a34fe65c763a7f4be63629a64d276727f1fae13f8aa",
+   "after": "57cbb346e58beb81cabc6bd903fc21c096512ba26e76ce6e33e110b8b12c1596",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/reference/line-clamp-auto-032-ref.html": {
+   "before": "96d3240c80c16210c0e175a28bdc0ded13606b8ce37b9e1dc07c73299b6fa5e9",
+   "after": "a7c821d8ff92c98970cf35214dabeb8367c1f4c46d7fdca3bf5cd88f5430e714",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/reference/line-clamp-auto-045-ref.html": {
+   "before": "c8b636bc6aa2d57a19732c90669809e3ee9a2f0410aa933a79cb216b891276d7",
+   "after": "8b356249979195e17c4f66fdfed8908c817d4e2919d0a90de3df98541dfc659c",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/reference/line-clamp-auto-058-ref.html": {
+   "before": "1ae41cfcd67d5b6b97b9677967b5b01a08f1937fb27ff7df2aa1b66f670744f7",
+   "after": "818380be1d8e961b2590e6bfebaae43ce84db890ac1d01329c232be089662f12",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/reference/line-clamp-auto-with-ruby-001-ref.html": {
+   "before": "6722a8da4b03da8d8d91734b55dbbc1bf02b7dfbe19283de542730733e8b9db1",
+   "after": "1855a29a8d1da049573d08fa4aa19e09b8afbfe4f958a80833ad3f67da91daaf",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/reference/line-clamp-auto-with-ruby-003-ref.html": {
+   "before": "9350c28a91ff906e4199a6d1ebe09a9e58d49e419955d750605263f54ecc9320",
+   "after": "0e77096f8dc062055111478297896d2cab4e0ee1f912d73686f7712ba402dc9c",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/reference/line-clamp-balance-003-ref.html": {
+   "before": "17292a65b4d6c93d80f0801981e17b6db3bb7a37e4770c5b1d959c15c9d4be8b",
+   "after": "589dd66259b0c0f018b7a46111ed7981bb1794d40793a24827dcdd045763d6df",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/reference/line-clamp-balance-006-ref.html": {
+   "before": "3f856708992e2619759ca2ea17d9423c692b8470f1fe5bffbef883c5575273ce",
+   "after": "d15387469ce2236027e639d7f36629d72036b30e7d6311418e54e2a5e540bf43",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/reference/line-clamp-with-abspos-001-ref.html": {
+   "before": "97ab2a1a75e8b5faecde12d80ef2664140ac99d12554a60327b127a5f2b1b247",
+   "after": "b9b3aa383e46fc4ad08a72b75be8dd619a27bca16f303668a273e9207251a7b0",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/reference/line-clamp-with-abspos-018-ref.html": {
+   "before": "4c4d5696c5f36fb4b3642fc230fd3a7a3d504c4ceea405a6c041482f5709b16c",
+   "after": "19f8adedc9bb2740fc9e02d93c071edce51268a06e4ce62a44f84828b17fb21b",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/reference/line-clamp-with-floats-001-ref.html": {
+   "before": "5a30db7121ca2c7574c5992d80a6b92d69f63e0d3f19da5640331f123d2a401b",
+   "after": "8e750f037b0a6e892d895733a387d825fa0f1e19a2f4370d3e95f9d01436df20",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/reference/line-clamp-with-floats-005-ref.html": {
+   "before": "0c1ef6f0f9f2dc620c08034bda602ca670738c79eb18473607c8e37397e3954d",
+   "after": "d13c3f09aee3aef453c814c3d24a716c554eb5d4a256e202d94cde938d155a6f",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/reference/webkit-line-clamp-001-ref.html": {
+   "before": "fb1f0c3c17e954a791033aeaf0fead3d934517d1778e40d0b2711973a0da97c7",
+   "after": "0a1fa7c426026050b685cf0b02e0ef01af3612bbb27071ee077d9c6ba1ec4ff0",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/reference/webkit-line-clamp-005-ref.html": {
+   "before": "0d70cf2b7b992a8e3deab825c9c14915a8c4761dcf5d2296530340d5c47e5f4d",
+   "after": "4c1298b40d13cd267cfedc0524271fd2f90181a261101fe28257baa49b129dd1",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/reference/webkit-line-clamp-006-ref.html": {
+   "before": "b6bfd226d2f0498595c34d7fcb8a3718fe6e22fa6a2edffb7eb0e82a24a92331",
+   "after": "1bfbf50511b57f44e6dfa9166373bcbbc12810c1a5a5d780d6965e5f5e609732",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/reference/webkit-line-clamp-007-ref.html": {
+   "before": "0d70cf2b7b992a8e3deab825c9c14915a8c4761dcf5d2296530340d5c47e5f4d",
+   "after": "4c1298b40d13cd267cfedc0524271fd2f90181a261101fe28257baa49b129dd1",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/reference/webkit-line-clamp-009-ref.html": {
+   "before": "df18f74a43f3de994b3c8b4ecc3bbf2795d3599d5cdac292325f2208db444734",
+   "after": "87cc208d55a2e1144b14cc50a54a8f2707430fe240e03f479a21b49cf011218b",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/reference/webkit-line-clamp-010-ref.html": {
+   "before": "4efa3ebc18af9decd435c8e6a9ae2513d2b4af2da7b0045c2f988373dc94a583",
+   "after": "1108ff991aed21fdb4ad7bf5398debe97ad7801a19be2c2cdbc1441ed158b5f0",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/reference/webkit-line-clamp-011-ref.html": {
+   "before": "36f3ec90eb4cff890c8e909d0b3a1eaccd022a66b2b4653bee3cab07418aebb6",
+   "after": "a12c308bfe95cc1d6894c92faf01f203e6b10aef18090a6e1d791c4a93f704b7",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/reference/webkit-line-clamp-016-ref.html": {
+   "before": "d7551e768553a9a611bb20462fc8e1c9c685220e19837adacb34c803c44cff75",
+   "after": "b3c959c88f44b56868406c06b88a31def0145588261728dc74250e5cebfd7716",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/reference/webkit-line-clamp-024-ref.html": {
+   "before": "f911b5665ba83dcbcb66f4a7de1d33e4cf58dc87fdf5fc0edb36fadca5d1ca6a",
+   "after": "52419fe03fb28b934df01e7a72fb4dfb6ec19b378af0567947f80807d75604dc",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/reference/webkit-line-clamp-027-ref.html": {
+   "before": "ec76eb5c1013398634a0886c39efee0a77d66426d728dc23d14ef08e3af5412d",
+   "after": "9995bb918fc9625c2a87905bb9853b1564dc7934c9d810a3139908b7be365251",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/reference/webkit-line-clamp-030-ref.html": {
+   "before": "135e5b2aa27e086d5e49c411af7514aff2cb7d3711bd0422f78d0b655550b8d1",
+   "after": "2c3ca303bed3cc038e30f324df8a261e68ee6081ab5abbe8492f3a92bcaed358",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/webkit-line-clamp-007.html": {
+   "before": "fff6eaaa4a819408dc1eb8587161c8c799a484a9ab8dee37732f41c300770188",
+   "after": "2aea0d1afd4ec6b51eedcf0964d3d8775b7797ed5cbcd66cec620966545a0044",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/webkit-line-clamp-009.html": {
+   "before": "b323c079dd66d95e1de9dbe6626288512e84f9c8b67304fda6248049216e7c20",
+   "after": "4c14a91581e4a9c36f54d3803a32ee90baa353cb3ee4a2bf0d316932319c432b",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/webkit-line-clamp-010.html": {
+   "before": "32fd493ecb140491984dfce87a9b05577a990f924887a329c15899e0fa7ee563",
+   "after": "23b9642359075d4f33b15d434dd03335ef85b258b161917aa4cc49ef4adcc894",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/webkit-line-clamp-011.html": {
+   "before": "8b377e81b84f3a39939d2bea39a4ca5e586808e684755918ccf37e0e0c85d5c9",
+   "after": "5ad746a6de6c5483432df1f105dc9fe540f2cd24a9854713ca24df0eee8bfba6",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/webkit-line-clamp-016.html": {
+   "before": "10d7285b6dbb894ff4e8cb76f13df7ffe939d959e8a09230552be93e1cf3da71",
+   "after": "41a8019d494e5330e5a59d6690708ecbac9c834b776012f84bf2f421618f3f4e",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/webkit-line-clamp-024.html": {
+   "before": "75604588b0fdbab0cadca74e6c6c4e77237a93dfa3ace4bda38bfae336ebd21d",
+   "after": "0acf35725c68394d19f2a01e18e3d6dedabfe32c41632ac3e0db33ab7d53ed12",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/webkit-line-clamp-027.html": {
+   "before": "83b53dcab17c711341feea34884b6bfaf55c8b3e35ec44d2beb6f734eb4bab0c",
+   "after": "b8d87c01e406ea3af4cf20229b5243273eafbb1664cbac079a6958ff18bc8491",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/webkit-line-clamp-030.html": {
+   "before": "6303ed868a075037d4b9f7a1158dddb22b7d3d7e657b7fde7561366b94b6257d",
+   "after": "a17b3519f7e25508ab7d73c8787e72fe3c50533843ae80a4de7ba91c614bf248",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-overflow/line-clamp/webkit-line-clamp-with-max-height.html": {
+   "before": "0f3d10e1a39df0f16c1c540468763de14dd065a753739a72936b833f9a7964c8",
+   "after": "e074d5ffe4211babfea4bad219b2ab5ef0009e1588716c06b47373cc700634f0",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-page/layers-001-print-ref.html": {
+   "before": "82b67214bb4cf4a825c60e450e01884dac29c373dfc78f6067ae6e26662e0fed",
+   "after": "580cd47c3e0ff1dd09ecfde5caebdb926181c5b70b2d76097f2719e54f740856",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-page/layers-001-print.html": {
+   "before": "82b67214bb4cf4a825c60e450e01884dac29c373dfc78f6067ae6e26662e0fed",
+   "after": "580cd47c3e0ff1dd09ecfde5caebdb926181c5b70b2d76097f2719e54f740856",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-page/layers-003-print-ref.html": {
+   "before": "580bcc80c719b14ea0c3f7a412a0670acacb7f37148c25ba935311c39252ac2b",
+   "after": "7fa442b79d7dc5b97e8119e543d0de25266894b672c5ae9c2e761db1118d5adc",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-page/layers-003-print.html": {
+   "before": "233955b82faf94217328043a49d43f2ab5d870a77a483fbb8474c0f830af10ef",
+   "after": "d8d77d2ca5ff95ea006022c411a7e63df9a1dabbfcbeaa8b8d511f2df88a9673",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-page/margin-boxes/auto-margins-001-print.html": {
+   "before": "be4ae5d3906a7e03bedf01186bb8bcabe994f01674bfc94e11aaaeeadcbbb614",
+   "after": "c9b64d11f49a6206d422325744f32523b334da38d1d8ebb3c91bc408455c1d99",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-tables/anonymous-table-ws-001-ref.html": {
+   "before": "047b5d4cac14d33fc47e64b42b492dc0e6afaff98aba9c46b1dd6c7ad9bf8c50",
+   "after": "a4abd7d02828567b9a3716b4b5b098b9d1afd2085c131068ed309d9ac3153eec",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-tables/anonymous-table-ws-001.html": {
+   "before": "ba497d8daeb5984cf51f695f0c66febc46ac04c96f4296c47ac4e50862625e89",
+   "after": "6b0ba9926f7b8601236bb495df01e947862cefedca01c604e71ba4098da0c129",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-tables/border-collapse-empty-cell-ref.html": {
+   "before": "4a99a26e8b7063a150cb71018cadebd259370e22add9086f0e4eaeaaee6e291f",
+   "after": "20087d9023c1c7bd550a4bbe4f774b995f35bf4a65d56a20fd88ea46453e9dc2",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-tables/border-collapse-empty-cell.html": {
+   "before": "4a99a26e8b7063a150cb71018cadebd259370e22add9086f0e4eaeaaee6e291f",
+   "after": "20087d9023c1c7bd550a4bbe4f774b995f35bf4a65d56a20fd88ea46453e9dc2",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-tables/height-distribution/percentage-sizing-of-table-cell-007-ref.html": {
+   "before": "24b19b9d5ed51e62a18be864359a7c2fa2d1770acefb1e2e320fa80d4dc37ef2",
+   "after": "8af4cd6a22ca178595d2791dc9fcb7f15655aefd578a340f3ef9471db638b6e4",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-tables/height-distribution/percentage-sizing-of-table-cell-007.html": {
+   "before": "24b19b9d5ed51e62a18be864359a7c2fa2d1770acefb1e2e320fa80d4dc37ef2",
+   "after": "8af4cd6a22ca178595d2791dc9fcb7f15655aefd578a340f3ef9471db638b6e4",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-tables/visibility-collapse-colspan-003-ref.html": {
+   "before": "9f68eae14973b79bac4f014a4b0881ff60753a361d7f6d33cd67b6663b3ba50c",
+   "after": "1102aa32513244402f13b47aac015bc7810e3520692bd96a53b159e526f3ad43",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-tables/visibility-collapse-colspan-003.html": {
+   "before": "ccb3b170a324ddc939c297dc4447dc3f4353ea0d87256b875129c8304a463882",
+   "after": "d808a560317feebde4e1141d5f1d551ef4cd5a2c0decf94cf1454e7c156f8dcb",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-text/hyphens/hyphens-manual-010.html": {
+   "before": "46722ce891710297b8891081f508630849433c2f169ddf73257d095f5b8cec36",
+   "after": "3f0a8ba94bfcf1eb81352bb6834ca3348c69ef3f36275b4138e5231e4981c990",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-text/hyphens/hyphens-none-shy-on-2nd-line-001.html": {
+   "before": "d9e62744813db0855097c904e3c4986df62073319227e5dbf864fce338d0da9c",
+   "after": "3edb0d6ef13c3036bd0fa5cf141a43a8bc3fab5b0f764702505bedf4881649a3",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-text/hyphens/hyphens-vertical-001.html": {
+   "before": "c87488091171676903a85d5247e5f18af5dade838556e8344baeefa6ef530f36",
+   "after": "09a373af1e457a0ff8cc8c1e17ddd856fca9cbafe743ef60623bbf7c58b59db7",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-text/hyphens/reference/hyphens-manual-010-ref.html": {
+   "before": "46722ce891710297b8891081f508630849433c2f169ddf73257d095f5b8cec36",
+   "after": "3f0a8ba94bfcf1eb81352bb6834ca3348c69ef3f36275b4138e5231e4981c990",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-text/hyphens/reference/hyphens-none-shy-on-2nd-line-001-ref.html": {
+   "before": "d9e62744813db0855097c904e3c4986df62073319227e5dbf864fce338d0da9c",
+   "after": "3edb0d6ef13c3036bd0fa5cf141a43a8bc3fab5b0f764702505bedf4881649a3",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-text/hyphens/reference/hyphens-vertical-001-ref.html": {
+   "before": "c88d67510dbc59b9daeb047e82efcf9b63c5e9183374584ad321617d3b84812b",
+   "after": "729248b4cdc0ebb6f0861664771cf01f4f46d2d23d1b8d7ca25e67a977c6e5e0",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-text/letter-spacing/letter-spacing-percent-001.html": {
+   "before": "7cb06f1675da12bd120a2b20c0754e5a80695f5c20df8ad04861f5ec9c1bdcf5",
+   "after": "d21e587cfb78a54b88dd633f2c11371b84018619244992adf9b610edd457f2a8",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-text/letter-spacing/reference/letter-spacing-percent-001-ref.html": {
+   "before": "7cb06f1675da12bd120a2b20c0754e5a80695f5c20df8ad04861f5ec9c1bdcf5",
+   "after": "d21e587cfb78a54b88dd633f2c11371b84018619244992adf9b610edd457f2a8",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-text/line-breaking/line-breaking-replaced-004.html": {
+   "before": "e00394171badcd9d02e2c1b71dcbb6404452570a1b42eef178aef4535995e580",
+   "after": "d54de45262a3dc4f2016e6e0f9f75a424a1c0676e6b8daa2fe08307c33439735",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-text/line-breaking/reference/line-breaking-replaced-004-ref.html": {
+   "before": "d910346a585be83e336d48061ee67a1b90a15d7e0dec5876108a35b5bb827c28",
+   "after": "520bf57e3eef9f304100ae9a48b82a89697f0c74fab8b1c2d35048e735ffab44",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-text/overflow-wrap/overflow-wrap-cluster-002.html": {
+   "before": "cd1bdd741e955b10f42638dffbc14059471444e7bf7833a9532b6b86f833964a",
+   "after": "ee864a36aff14a16c0c6e60b21572917aa9d3302c1304cbf26ad1a5dc72c988c",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-text/overflow-wrap/reference/overflow-wrap-cluster-001-ref.html": {
+   "before": "a279b2cdb6d2841133eb357515ed738bbf71988f9d7ae91fc2756e5717a87dfe",
+   "after": "d504ecc2f52a0008068b25cb67c1dd2f1279a72e2cd99ec9e0e22652d81e4ad4",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-text/tab-size/tab-size-spacing-002-ref.html": {
+   "before": "dc9f3c517a77ec5d09f6437cb5ef02efb8fd4ecd495f594c6f1cd39d353637f7",
+   "after": "2a7be72f5b1def9a1b862906676c115021ccdecfb85ec61331058ea32271f55f",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-text/tab-size/tab-size-spacing-002.html": {
+   "before": "2d987f905735e76f2962cd6b4ac2f5d073efdcdb3d098e6b30a0291f54588292",
+   "after": "38dcd9ad2dedfd0a197b142e2a51560aa8f59a94c4eab9410d6fa41ec855f0e8",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-text/text-indent/reference/text-indent-percentage-002-ref.html": {
+   "before": "319bf76b93a4033b26b1995c3b93ae45044c7bce226b173a0d424177cc781774",
+   "after": "4fba8e9e304c55d1d40cc4062d42d7b508a967c1125963ccd9f3f7972a8b6bc3",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-text/text-indent/text-indent-percentage-003.html": {
+   "before": "2b57478ff0aeff8aad6ccb53941dfab41c972a035e36d8a641ae9115c4aa7eac",
+   "after": "e071116fca4bbd0fd404291458bdf94f5e4d3bedf639c3e2fa66dfb994bdc96a",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-text/text-transform/reference/text-transform-tailoring-003-ref.html": {
+   "before": "adf239869bc4dff7089ebeefbfc45fe8a9bb31f9f611c86d49eed23473b11249",
+   "after": "e9970171654b45d785484b5b9fdb2e6c2bbf1a06812422043b672b8f23b4a8ee",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-text/text-transform/text-transform-tailoring-003.html": {
+   "before": "adf239869bc4dff7089ebeefbfc45fe8a9bb31f9f611c86d49eed23473b11249",
+   "after": "e9970171654b45d785484b5b9fdb2e6c2bbf1a06812422043b672b8f23b4a8ee",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-text/white-space/control-chars-00D.html": {
+   "before": "0ac9f3e9ced46e2e55103546555309b2bc17f7bf44d7ae7498ce54e03ea1b2aa",
+   "after": "59b735a16e117c82dbeb2e80b0248de8f62d2964116bb7cea94389b0d5795210",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-text/white-space/reference/control-chars-00D-ref.html": {
+   "before": "0ac9f3e9ced46e2e55103546555309b2bc17f7bf44d7ae7498ce54e03ea1b2aa",
+   "after": "59b735a16e117c82dbeb2e80b0248de8f62d2964116bb7cea94389b0d5795210",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-text/white-space/reference/white-space-normal-011-ref.html": {
+   "before": "8c7b557d19c881a5cf6c02819d5e85b950b50dffce5e691cf24c39a3c0449915",
+   "after": "ef46c156aa74e7bb4daf1a9c538b6f661678c09314d8cb5390332b70569bad52",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-text/white-space/reference/white-space-pre-011-ref.html": {
+   "before": "ea053e575d54e30449824ad2f8fa2c7ccaf9f10b27ab47268f699c977a9aacd2",
+   "after": "5d29605e8c616788a344629b64bd6bd35d2cabd08ff32f67c15e3d9c260f9ae5",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-text/white-space/reference/white-space-pre-wrap-justify-005-ref.html": {
+   "before": "4442f07eb8cbaa5ad29125e141786b85fe0a7aa85d029f02641ad7bbde81d9bd",
+   "after": "d414f161643196f00f6256fe0495d5205da4043c4a82d3f05b26eea2fbf7e20f",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-text/white-space/white-space-normal-011.html": {
+   "before": "8c7b557d19c881a5cf6c02819d5e85b950b50dffce5e691cf24c39a3c0449915",
+   "after": "ef46c156aa74e7bb4daf1a9c538b6f661678c09314d8cb5390332b70569bad52",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-text/white-space/white-space-pre-011.html": {
+   "before": "5c4c83dae1df5eb32a44065df41aa9186b59b2631b1c71f92783fd0a6360b82e",
+   "after": "d2564e7b21d61152888414f93697a074dfdf7f33b15d39712bb04c558246641e",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-text/white-space/white-space-pre-wrap-justify-005.html": {
+   "before": "4442f07eb8cbaa5ad29125e141786b85fe0a7aa85d029f02641ad7bbde81d9bd",
+   "after": "d414f161643196f00f6256fe0495d5205da4043c4a82d3f05b26eea2fbf7e20f",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-text/word-break/auto-phrase/reference/word-break-auto-phrase-001-ref.html": {
+   "before": "c6c5aae0cce1b14c50fa713935ee2d4ecf0901ca53cebaa3b2cc24991f4ffa53",
+   "after": "f77f66f71dfb0af0c10be64159c3d6cd50fba526de5bee9c4b6ffadd89884967",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-text/word-break/auto-phrase/word-break-auto-phrase-001.html": {
+   "before": "c6c5aae0cce1b14c50fa713935ee2d4ecf0901ca53cebaa3b2cc24991f4ffa53",
+   "after": "f77f66f71dfb0af0c10be64159c3d6cd50fba526de5bee9c4b6ffadd89884967",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-text/word-break/reference/word-break-break-all-inline-005-ref.html": {
+   "before": "ff41a7a0d3b5a26a39b30cacc0c27dc094c40a2953e4b4d9e2f8252683550e79",
+   "after": "32b73eb30fa27ff0ba0c070e521b357ad0343fd9e6e55c2d906ace37b6447b7f",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-text/word-break/reference/word-break-keep-all-005-ref.html": {
+   "before": "124381aab47e1edec9e000fc454b8fb0ce36781a188046b0c837bca1232267d8",
+   "after": "e3b593d845f4f0a23e8d3b7a2eb04141db42e23ddece46178a0db0af1251acb8",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-text/word-break/word-break-break-all-inline-005.html": {
+   "before": "0de667d62c308e9b0cc9fc36f808933d35131fa34c4afbf6359b9186cc7ddc72",
+   "after": "3b5467b12ab2ad1d8cc1730b54bfc5236397f5763d46cdfa9dc7c2d6308e3a42",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-text/word-break/word-break-keep-all-005.html": {
+   "before": "dce5b700055f07674ae42a85f2b8fa5f9fbd04706482c825ca2b36a4a8a726d8",
+   "after": "a175e6d96c6c62c42e35fc0a62df7345d5cac0c168dd30060ea6234b864b2632",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-text/word-spacing/reference/word-spacing-percent-001-ref.html": {
+   "before": "dfa5c0e610a1ff00d13eaaa5a8e8be0e776f66e89496059ebf556305a338fea5",
+   "after": "285c411f0635416ede0c6c6f0bf04e50ce52e79804f459f9a30d32c714cbd97f",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-text/word-spacing/word-spacing-percent-001.html": {
+   "before": "dfa5c0e610a1ff00d13eaaa5a8e8be0e776f66e89496059ebf556305a338fea5",
+   "after": "285c411f0635416ede0c6c6f0bf04e50ce52e79804f459f9a30d32c714cbd97f",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-values/angle-units-001.html": {
+   "before": "35eea7cd0363548b44d782e109bf8bc28601eca15b5750245aadc68aad2b99dd",
+   "after": "dff0aa1f0346c2edf50c729c777968527473c9603b3291be52e1cb00dddbcecc",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-values/calc-width-block-1-ref.html": {
+   "before": "4016d0cce4092d9557c400e5ffeb8095caeba9b4a960e5b49f5253e0b5e03aa7",
+   "after": "1e44542bdf54d5b42bc6aa950d0ec458a35e5cc43d4348295648141926047dd1",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-values/calc-width-block-1.html": {
+   "before": "4016d0cce4092d9557c400e5ffeb8095caeba9b4a960e5b49f5253e0b5e03aa7",
+   "after": "1e44542bdf54d5b42bc6aa950d0ec458a35e5cc43d4348295648141926047dd1",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-will-change/will-change-abspos-cb-001-ref.html": {
+   "before": "ae17e38637492ccd55df22d0635b620b2e6d9c9fa4ef416660d9d31c510f5dfa",
+   "after": "d901f2316b911095cb4c8231f56e7fc39acbed9cbde9f52feb06e3fbdc52bf16",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-will-change/will-change-abspos-cb-001.html": {
+   "before": "ae17e38637492ccd55df22d0635b620b2e6d9c9fa4ef416660d9d31c510f5dfa",
+   "after": "d901f2316b911095cb4c8231f56e7fc39acbed9cbde9f52feb06e3fbdc52bf16",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-will-change/will-change-abspos-cb-002-ref.html": {
+   "before": "d33a710571b182df9e6c467f3b20cc4c1233d6bd4c0734cd7eade8d516f3c027",
+   "after": "91ce578c7af53a496a821c07e930bd5ea9a24452f77eed458549aa1438ce59ad",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-will-change/will-change-abspos-cb-002.html": {
+   "before": "158a2c5fac4e57a25a94ac04f0857200caddae89fb8503e383c9801f44f017b5",
+   "after": "7446477a1e33a924b8186e19c0caae3cad4e521c1fb2c086698d507504bb5378",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-will-change/will-change-abspos-cb-003-ref.html": {
+   "before": "d33a710571b182df9e6c467f3b20cc4c1233d6bd4c0734cd7eade8d516f3c027",
+   "after": "91ce578c7af53a496a821c07e930bd5ea9a24452f77eed458549aa1438ce59ad",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-will-change/will-change-abspos-cb-003.html": {
+   "before": "158a2c5fac4e57a25a94ac04f0857200caddae89fb8503e383c9801f44f017b5",
+   "after": "7446477a1e33a924b8186e19c0caae3cad4e521c1fb2c086698d507504bb5378",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-will-change/will-change-fixedpos-cb-001-ref.html": {
+   "before": "d33a710571b182df9e6c467f3b20cc4c1233d6bd4c0734cd7eade8d516f3c027",
+   "after": "91ce578c7af53a496a821c07e930bd5ea9a24452f77eed458549aa1438ce59ad",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-will-change/will-change-fixedpos-cb-001.html": {
+   "before": "158a2c5fac4e57a25a94ac04f0857200caddae89fb8503e383c9801f44f017b5",
+   "after": "7446477a1e33a924b8186e19c0caae3cad4e521c1fb2c086698d507504bb5378",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-will-change/will-change-fixedpos-cb-002-ref.html": {
+   "before": "f9fd625be753d7f657a46d0c919d817aad34a320fb5bdfdab2d832d14de8abc7",
+   "after": "0480bf164e58f8b66fd5f4a9ab61fea1079955903f540f67f002f2cd707e2172",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-will-change/will-change-fixedpos-cb-002.html": {
+   "before": "d042a6ef2e82202cb882c0ec312a0b3c602eaa4ae617e8945a0c3cbea90a5c47",
+   "after": "054a8f3e77feae0285f0405074ccb6765834a86538c7aec129d5322026c78449",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-will-change/will-change-fixedpos-cb-004-ref.html": {
+   "before": "d33a710571b182df9e6c467f3b20cc4c1233d6bd4c0734cd7eade8d516f3c027",
+   "after": "91ce578c7af53a496a821c07e930bd5ea9a24452f77eed458549aa1438ce59ad",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-will-change/will-change-fixedpos-cb-004.html": {
+   "before": "158a2c5fac4e57a25a94ac04f0857200caddae89fb8503e383c9801f44f017b5",
+   "after": "7446477a1e33a924b8186e19c0caae3cad4e521c1fb2c086698d507504bb5378",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-will-change/will-change-fixedpos-cb-005-ref.html": {
+   "before": "f9fd625be753d7f657a46d0c919d817aad34a320fb5bdfdab2d832d14de8abc7",
+   "after": "0480bf164e58f8b66fd5f4a9ab61fea1079955903f540f67f002f2cd707e2172",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-will-change/will-change-fixedpos-cb-005.html": {
+   "before": "d042a6ef2e82202cb882c0ec312a0b3c602eaa4ae617e8945a0c3cbea90a5c47",
+   "after": "054a8f3e77feae0285f0405074ccb6765834a86538c7aec129d5322026c78449",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-will-change/will-change-transform-image-ref.html": {
+   "before": "e4b356aad475ee963d9d5966f4858435543815878455005ca117fb10eecce061",
+   "after": "268865ee221da48c7f571c10b15abea4e600f03aac54bc6e59b21c7a04190466",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-will-change/will-change-transform-inline-ref.html": {
+   "before": "63325c4576aea95c3ccacb6c05814272132de328bb36ad890fe902197de9d714",
+   "after": "8b8485c3bd37b18da2207dda7145f29c8ecf52f7859d38ea9ef2088b90376b7d",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-will-change/will-change-transform-inline.html": {
+   "before": "63325c4576aea95c3ccacb6c05814272132de328bb36ad890fe902197de9d714",
+   "after": "8b8485c3bd37b18da2207dda7145f29c8ecf52f7859d38ea9ef2088b90376b7d",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-will-change/will-change-transform-zero-size-child-overflow-visible-ref.html": {
+   "before": "49e79766dd288f337dab4a5ed4aa3ad2ff0d5cac2266c6ab29e6ac2222a666f0",
+   "after": "e174fe2008e73de16df07839b23138c30aab2e714abfbc855c22f9893fe1a55e",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-will-change/will-change-transform-zero-size-child-overflow-visible.html": {
+   "before": "49e79766dd288f337dab4a5ed4aa3ad2ff0d5cac2266c6ab29e6ac2222a666f0",
+   "after": "e174fe2008e73de16df07839b23138c30aab2e714abfbc855c22f9893fe1a55e",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-writing-modes/available-size-006.html": {
+   "before": "a31f1ca37315cf34fc2e08d748c4d1482ad8f01c73dca96336e22be8e0c07ddc",
+   "after": "3414f3436a998960884ec3342034899a5d3c96cdd35db262768930636a6c017b",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-writing-modes/ch-units-vrl-004.html": {
+   "before": "d19610e2574839d19ec620d79cf3358ce0978d7ba9d27d1c87653f9d953d0b74",
+   "after": "0adb9516291c29eb82d30bd44d7e23e9e1bfed09508c404f1c521b6318630244",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-writing-modes/flexbox_align-items-stretch-writing-modes-ref.html": {
+   "before": "a50c140a173034bd6628bca35bf1d607b97f3bf2e7045ce1c051a08426400cfb",
+   "after": "0effb19d90b3eb889c8d7b02ac5c0a20c6494d7e9f8029f4fc6260fa455d89a4",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-writing-modes/flexbox_align-items-stretch-writing-modes.html": {
+   "before": "e9d836e298d13740df0842f91a9a162ebf93bbe1249d91f275f243b7439c65d9",
+   "after": "d79d2961829c70e8ab77efb94dfa06ffa496740d36ba592145e1c88a962deba7",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-writing-modes/logical-props-003.html": {
+   "before": "30a4c117a124866fc76182da54d97a439ced9a828f8b1fdd80531e36659c4625",
+   "after": "599f1b80ad94c49e61940d5b357fc1894fa8b801fd9598c108244ae64d32abf7",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-writing-modes/orthogonal-cell-001-ref.html": {
+   "before": "55336f86989b0345e432f5b92616614780f4b901c4c375bfc0f3da2c71ea7706",
+   "after": "82fbbfca0661c4f00f89abbdc8d5fb190ddc763c3452acc9f16b9fb4a5834f5c",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-writing-modes/orthogonal-cell-001.html": {
+   "before": "55336f86989b0345e432f5b92616614780f4b901c4c375bfc0f3da2c71ea7706",
+   "after": "82fbbfca0661c4f00f89abbdc8d5fb190ddc763c3452acc9f16b9fb4a5834f5c",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-writing-modes/reference/available-size-002-ref.html": {
+   "before": "c976d627098712fc700a4a469a76e0376bc2a457e3dfacb9678fbc8b8860188b",
+   "after": "9056ecd08cd706ff730775145585cdf4a5f41d72da111c09535fd92111c4f951",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-writing-modes/reference/ch-units-vrl-001-ref.html": {
+   "before": "02e3c69f1cde6509130ee56fe1c69ac782835e865cdf5b23dc83db7a418f4fc9",
+   "after": "6bab6785cfe060daee1162c745b44ba364002848a6d0b0f999c7d3662575af36",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-writing-modes/reference/logical-props-001-ref.html": {
+   "before": "1b79526073424f88caa12d8719fa3b7184307a15f08b6ab79c9f3be852903d40",
+   "after": "83713d5e95788a1c86a7a1ded5b6e543d46994aef5ff1f2833672469a60f8941",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-writing-modes/reference/sideways-lr-main-axis-ref.html": {
+   "before": "7ea1308f4e411e7973c6b52bf16430b497c8df3a2e706d88e39a3baf3c489a78",
+   "after": "42c05a6ff7ae0319a61983c538620d431cd0b43065ecf278abf97ab5b580fed5",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-writing-modes/reference/text-combine-upright-sideways-002-ref.html": {
+   "before": "d6eef94f5e0a3bb0620a4af47a498777ae383672bfa302530823381d7c600f69",
+   "after": "bbbec2efa5fbe02eefda1def202fb24dc25846cd24197a1908323445106930a7",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-writing-modes/sideways-lr-main-axis.html": {
+   "before": "f6357f326adb072fafea96130ab5789ed4ace5457edce76733d7ad7a11485369",
+   "after": "30c1692b0b2de7455a068be501fae1d545bc66e5192d5ab898f13de1340cd92b",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-writing-modes/table-progression-001-ref.html": {
+   "before": "a2b1de14d7a78919667c1efc1a10634e5fd728e7958ec3b6e984ea2e41533c78",
+   "after": "7395381ec3e1691361363c449560b7f4cfc7ff8dd3131712314a88908c94cf99",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-writing-modes/table-progression-002-ref.html": {
+   "before": "dd31e2c1fb497a3addfd61cb7c191051a844c80615c6ef9d5bfa9c36161329fe",
+   "after": "841a45f15ed2360abed4721183845cc440b38e5adaa09fa59250a9508a8566f7",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-writing-modes/table-progression-vlr-002.html": {
+   "before": "dd31e2c1fb497a3addfd61cb7c191051a844c80615c6ef9d5bfa9c36161329fe",
+   "after": "841a45f15ed2360abed4721183845cc440b38e5adaa09fa59250a9508a8566f7",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-writing-modes/table-progression-vrl-001.html": {
+   "before": "8b13e261b04950a7b6d83e8795eb9eb1261efbbad552892464f5ac6eb0288b80",
+   "after": "0f285d4c60aa839a99659bb4325194748e73a0e45458d329d52818a9268bf569",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-writing-modes/table-progression-vrl-002.html": {
+   "before": "dd31e2c1fb497a3addfd61cb7c191051a844c80615c6ef9d5bfa9c36161329fe",
+   "after": "841a45f15ed2360abed4721183845cc440b38e5adaa09fa59250a9508a8566f7",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-writing-modes/text-combine-upright-letter-spacing-001-ref.html": {
+   "before": "6211d1abc0578ba9a97ca95771325709fdade9ceeb0f9c63091278e23630116e",
+   "after": "ff778a66c637a43277c009faeaff5ad177958b4f84983185b07c3a2bef6890d9",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-writing-modes/text-combine-upright-letter-spacing-001.html": {
+   "before": "fdcdf5af50a7742ad0f8fe65ab4797992f8c0205ae28cd15307e6f5e893908d0",
+   "after": "42ed39c4104ff694b8a14915b0490161fc2ab2cdc69cb7523571ae1ff8373533",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-writing-modes/text-combine-upright-sideways-002.html": {
+   "before": "474eeed6825ef6a377e2e873f30777b5f19e5290268dc64a4fc2d150da155a9f",
+   "after": "83596efc5c8e2c1650b2adf20e5074f2f0b64cba350b288ae1af10bd893e6996",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-writing-modes/vrl-text-orientation-sideways-alongside-vrl-floats-ref.html": {
+   "before": "6d601cb41d5f15e5016562f09fc22faf5c7ba6ac055029d59ce2f4a7aa6eea48",
+   "after": "4e64d010e463a7d086c51fdefbd621add77f9023c01b8f0363076065d1e13727",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-writing-modes/vrl-text-orientation-sideways-alongside-vrl-floats.html": {
+   "before": "6d601cb41d5f15e5016562f09fc22faf5c7ba6ac055029d59ce2f4a7aa6eea48",
+   "after": "4e64d010e463a7d086c51fdefbd621add77f9023c01b8f0363076065d1e13727",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-writing-modes/wm-propagation-body-041.html": {
+   "before": "14842fba0d687759cd1c1b8346b66eaeda3771cbbff461552b078c0c07e9363a",
+   "after": "89dc76b3d5f0ea20ce8e93ffd116d79ca8552141710df09724d40518fc4944b0",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-writing-modes/writing-mode-initial-ref.html": {
+   "before": "8e78363dde779cbdebb2e379d2f42c6ddca2812a06a76e427931a96a89bb0a43",
+   "after": "66c1cdf1a0e34be1764df3a60d06dc3319d736720c63b3259ca6b592b36c075f",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-writing-modes/writing-mode-initial.html": {
+   "before": "8e78363dde779cbdebb2e379d2f42c6ddca2812a06a76e427931a96a89bb0a43",
+   "after": "66c1cdf1a0e34be1764df3a60d06dc3319d736720c63b3259ca6b592b36c075f",
+   "hosts_agree": true
+  },
+  "test/wpt/css/reference/nothing.html": {
+   "before": "b4eb964f11bb7bcb870f306f65a335aa7df7fb39bb40d34306e5156ee2ad515d",
+   "after": "bf24cbef8cc5395eb23209929a6ff73c61dc0c976ee867efc0dad744a3c30f53",
+   "hosts_agree": true
+  },
+  "test/wpt/css/reference/pass_if_pass_below.html": {
+   "before": "961c5d6c542555e4c81a4f5dc2bd39d77710c7b08bf6a377b0d0d130644848da",
+   "after": "e9a1758ac5e1006a75f307143ee881f8a9320eb75d26821fc8b5e9e5a96607de",
+   "hosts_agree": true
+  },
+  "test/wpt/mathml/presentation-markup/fractions/frac-invalid-2-ref.html": {
+   "before": "dcebf23d11dbf75627683cf867d8133eeb2c7d1f686a495d660ddad5af9a0b8b",
+   "after": "12e7814dab2c52972961831a085ac90a71b0d83588747f7abd00d981da882f82",
+   "hosts_agree": true
+  },
+  "test/wpt/mathml/presentation-markup/fractions/frac-invalid-2.html": {
+   "before": "dcebf23d11dbf75627683cf867d8133eeb2c7d1f686a495d660ddad5af9a0b8b",
+   "after": "12e7814dab2c52972961831a085ac90a71b0d83588747f7abd00d981da882f82",
+   "hosts_agree": true
+  },
+  "test/wpt/mathml/presentation-markup/mrow/semantics-002-ref.html": {
+   "before": "f9ae2b4dc77c0fbf265fbd146a9de0028f3ba372a58270fb2248a321e569bcaf",
+   "after": "2e1d3045298bae35313db92adcf5267b7ae5c5cd061d567897604727345b6809",
+   "hosts_agree": true
+  },
+  "test/wpt/mathml/presentation-markup/mrow/semantics-002.html": {
+   "before": "f9ae2b4dc77c0fbf265fbd146a9de0028f3ba372a58270fb2248a321e569bcaf",
+   "after": "2e1d3045298bae35313db92adcf5267b7ae5c5cd061d567897604727345b6809",
+   "hosts_agree": true
+  },
+  "test/wpt/mathml/presentation-markup/operators/mo-invisibleoperators-ref.html": {
+   "before": "e4f21634b8295cec0daf3cb55fe176120d1ae9b03df994429bc3af816655b396",
+   "after": "2de0c8531c169d4945f2a24af52c706d4e0d569eced2a31327e94186724a37d9",
+   "hosts_agree": true
+  },
+  "test/wpt/mathml/presentation-markup/operators/mo-invisibleoperators.html": {
+   "before": "e4f21634b8295cec0daf3cb55fe176120d1ae9b03df994429bc3af816655b396",
+   "after": "2de0c8531c169d4945f2a24af52c706d4e0d569eced2a31327e94186724a37d9",
+   "hosts_agree": true
+  },
+  "test/wpt/mathml/presentation-markup/operators/mo-lspace-rspace-2-ref.html": {
+   "before": "e08fda9c08d3759346f5495b588c44339daf558a619b7a53e635a346b388a2e3",
+   "after": "e93f8f50b169d1ebf93ab51f65a6fa701603b20bd1feaed043a9786c62e6bee7",
+   "hosts_agree": true
+  },
+  "test/wpt/mathml/presentation-markup/operators/mo-lspace-rspace-2.html": {
+   "before": "2984e5eca94ea24047313cd04194661b954a9cfb01a6d0cfc0f8dac51d038232",
+   "after": "b92368163348d99ec0b8b7f8b3a7ac12851268787a1cacbc2c3256d4b762126f",
+   "hosts_agree": true
+  },
+  "test/wpt/mathml/presentation-markup/operators/op-dict-4-ref.html": {
+   "before": "b44e29d9a95210b74edad163549b841088ac24ebb6548c9b1278f25694b95e67",
+   "after": "4abe1aea3843cc4e92389c08ceb886dd204cbde3d455174cf08957af3ff625f7",
+   "hosts_agree": true
+  },
+  "test/wpt/mathml/presentation-markup/operators/op-dict-4.html": {
+   "before": "b44e29d9a95210b74edad163549b841088ac24ebb6548c9b1278f25694b95e67",
+   "after": "4abe1aea3843cc4e92389c08ceb886dd204cbde3d455174cf08957af3ff625f7",
+   "hosts_agree": true
+  },
+  "test/wpt/mathml/presentation-markup/scripts/mmultiscript-002-ref.html": {
+   "before": "8770b745d8f89edbc5e84cef52f3e5bf271f1226d40ceab653138b7fbce45129",
+   "after": "8deaffaf6adb75d24fa354a7a34ced3a9c13b787dac5220886a4f903475288fb",
+   "hosts_agree": true
+  },
+  "test/wpt/mathml/presentation-markup/scripts/mmultiscript-002.html": {
+   "before": "8770b745d8f89edbc5e84cef52f3e5bf271f1226d40ceab653138b7fbce45129",
+   "after": "8deaffaf6adb75d24fa354a7a34ced3a9c13b787dac5220886a4f903475288fb",
+   "hosts_agree": true
+  },
+  "test/wpt/mathml/presentation-markup/scripts/munder-mover-align-accent-true-ref.html": {
+   "before": "adcaaf5cdf883086237071eea13a09819e1158057f8d7d8723a851d43741e798",
+   "after": "c8e07acca823bf70b9e850ceab66ac9a004a852878ddc1113042d7fc87290a02",
+   "hosts_agree": true
+  },
+  "test/wpt/mathml/presentation-markup/scripts/munder-mover-align-accent-true.html": {
+   "before": "adcaaf5cdf883086237071eea13a09819e1158057f8d7d8723a851d43741e798",
+   "after": "c8e07acca823bf70b9e850ceab66ac9a004a852878ddc1113042d7fc87290a02",
+   "hosts_agree": true
+  },
+  "test/wpt/mathml/presentation-markup/scripts/munderover-align-accent-false-ref.html": {
+   "before": "da983c38e1eac9055d2bd46a517b753be8d9b7d20e6fa7767edca67fb5dfb96e",
+   "after": "497b9ce849aed8438b13a610586c1b1bc6d6bd8369c744f8727d1794b3e46578",
+   "hosts_agree": true
+  },
+  "test/wpt/mathml/presentation-markup/scripts/munderover-align-accent-false.html": {
+   "before": "93bfa69e8e5d37bc6df9777e192350edddf8b2266842e0e3ad2b0b1e29277a44",
+   "after": "aaa12698cdadcbacaa9cf58191f743b2cbafc1977d8169f598721194550b70ca",
+   "hosts_agree": true
+  },
+  "test/wpt/mathml/presentation-markup/spaces/mspace-percentage-001-ref.html": {
+   "before": "ad550fa07e1c010584093297bd0f72f3178882d45297188f4200c2941f3f107b",
+   "after": "91d79e592d3ff00fb3b141f3767d26f02c5e349682b43e12b1cd15226c7577e3",
+   "hosts_agree": true
+  },
+  "test/wpt/mathml/presentation-markup/spaces/mspace-percentage-001.html": {
+   "before": "c1346149a10d862e4a5bc06c3deeb2bc963b65aa2b94ecb60aaace16ded0b2a7",
+   "after": "11319747a42a369bb62b2e3ff180a52eecf71f1077f3d54e0abddee68469d93d",
+   "hosts_agree": true
+  },
+  "test/wpt/mathml/presentation-markup/tables/columnspan-rowspan-002.html": {
+   "before": "c7a9cbbff4f81b66d23e93233cbd42e7cc33caa5ab2ab38e984fd65ab5dd919c",
+   "after": "f41326034f6f4f88348cb546598099e5483417217537fae271d843b7abb039a8",
+   "hosts_agree": true
+  },
+  "test/wpt/mathml/presentation-markup/tables/columnspan-rowspan-ref.html": {
+   "before": "c7a9cbbff4f81b66d23e93233cbd42e7cc33caa5ab2ab38e984fd65ab5dd919c",
+   "after": "f41326034f6f4f88348cb546598099e5483417217537fae271d843b7abb039a8",
+   "hosts_agree": true
+  },
+  "test/wpt/mathml/relations/css-styling/anchor-mathbackground-001-ref.html": {
+   "before": "03ed78b43224f50f5164bc460db1de1613f2554255d145899cd026388f54ab7c",
+   "after": "83857de37fc17a0aa18fb176cb2197ce052be7b5ecba6d6b4c8510ee73a807d4",
+   "hosts_agree": true
+  },
+  "test/wpt/mathml/relations/css-styling/anchor-mathbackground-001.html": {
+   "before": "03ed78b43224f50f5164bc460db1de1613f2554255d145899cd026388f54ab7c",
+   "after": "83857de37fc17a0aa18fb176cb2197ce052be7b5ecba6d6b4c8510ee73a807d4",
+   "hosts_agree": true
+  },
+  "test/wpt/mathml/relations/css-styling/first-line-first-letter-pseudo-elements-001-ref.html": {
+   "before": "37a0345d12791159cde86c62ce1c2d29f255f98eeb1fcfd1482d1b555df87aaa",
+   "after": "d0067a96c1beb6334e21b75a52b8b628d2ef8f985e7c9a2da01ae2089b203fdf",
+   "hosts_agree": true
+  },
+  "test/wpt/mathml/relations/css-styling/first-line-first-letter-pseudo-elements-001.html": {
+   "before": "37a0345d12791159cde86c62ce1c2d29f255f98eeb1fcfd1482d1b555df87aaa",
+   "after": "d0067a96c1beb6334e21b75a52b8b628d2ef8f985e7c9a2da01ae2089b203fdf",
+   "hosts_agree": true
+  },
+  "test/wpt/mathml/relations/css-styling/mathvariant-font-style-font-weight-ref.html": {
+   "before": "92acb3503aaf086a61071a0d70478678430a1d9fb0a6062d1f9aed631b0fcdf3",
+   "after": "5b51f0ace4bba0c7176cc0911910f014c554b6789ad13fa813fcf634184776e4",
+   "hosts_agree": true
+  },
+  "test/wpt/mathml/relations/css-styling/mathvariant-font-style-font-weight.html": {
+   "before": "92acb3503aaf086a61071a0d70478678430a1d9fb0a6062d1f9aed631b0fcdf3",
+   "after": "5b51f0ace4bba0c7176cc0911910f014c554b6789ad13fa813fcf634184776e4",
+   "hosts_agree": true
+  },
+  "test/wpt/mathml/relations/css-styling/out-of-flow/absolutely-positioned-001-ref.html": {
+   "before": "4789e2f2d4975518a08c5ef9d9ecc2c58eddf662d10be374e8a0dd372d7d1979",
+   "after": "a55071a089b2bf5ceba3f3cf1c1f0339c5b3d0fa77242c108dcec530e4bec7f6",
+   "hosts_agree": true
+  },
+  "test/wpt/mathml/relations/css-styling/out-of-flow/absolutely-positioned-001.html": {
+   "before": "a554847801642126f092df6c2591ead75379cda412171eb3f8c1f1023a708ddc",
+   "after": "e31cd5fc91ae73551d6bc89092d616d53af8283a0b3c948f3a94ad520af611be",
+   "hosts_agree": true
+  },
+  "test/wpt/mathml/relations/css-styling/padding-border-margin/padding-border-margin-001-ref.html": {
+   "before": "516aeebd1243be2a828f80d8936fc8590af326edf740066bec6c098a5ca95bb7",
+   "after": "ae48ad743e023e373b37c49cfdc9adeb6d8f55cd4ac430640714aa54dbb5f581",
+   "hosts_agree": true
+  },
+  "test/wpt/mathml/relations/css-styling/padding-border-margin/padding-border-margin-001.html": {
+   "before": "cf4a5c30167aa7c8845c19bafdf8f27688694e330a6f008a8de49cc4a3dbf4a9",
+   "after": "a35973ad558d2a68decb8457bad0c9c60e205ad91195500fa792a444bdf9c009",
+   "hosts_agree": true
+  },
+  "test/wpt/mathml/relations/html5-tree/integration-point-1-ref.html": {
+   "before": "a5a15927d8afb79a2deb41dbee78643e30abbd2b17f7f4869f42fb2b05699795",
+   "after": "2f76cf95381b8c66b9a8abe0cd1a5b3ea0b1dd193544cded5ca3e2a4271b60ee",
+   "hosts_agree": true
+  },
+  "test/wpt/mathml/relations/html5-tree/integration-point-1.html": {
+   "before": "068d92a151a2dd2a7b9a44e794f74735a4f6d2fd26ea00f225b6eee670343149",
+   "after": "db0c97b3e95dc22973017573278177db9fa69fa58367f79c0b77b56023a2ae35",
+   "hosts_agree": true
+  },
+  "test/wpt/svg/extensibility/foreignObject/foreign-object-size-ref.html": {
+   "before": "9858833de7ee43a0a9a109a216a9531744713cb4388c26a5d52ee34595933443",
+   "after": "a42bff9676fb32ce170ddca0cd21212e13a3e444966201fed6919c2286daf23d",
+   "hosts_agree": true
+  },
+  "test/wpt/svg/extensibility/foreignObject/foreign-object-size.html": {
+   "before": "2d55f6459b1dc1863018a556122e4949a0bcc03f9343987dc2e1af7f8ba8c705",
+   "after": "6548e255af7d7a51b09ff629626fc2bfff0b12f5ad4b407146665fcf7523bdd9",
+   "hosts_agree": true
+  },
+  "test/wspace/css-text-3.html": {
+   "before": "5210a1ace6d16cf4c02667fbb66b8da5c7188e3d2849bd6346d2ad9eaacffa51",
+   "after": "6ec0b868e71b49e3667b2711f65f28ad12ea8196d368a13477732240e82122c5",
+   "hosts_agree": true
+  },
+  "test/xref/css-content-3.html": {
+   "before": "f3e027d51ab4f164b16d89f1da7e354b5fea218b4519be6a885b85780f94edaa",
+   "after": "81a6e32e22f82099bb140ab0c99ebdce75a8efef209a0b6ab3ea982c364d7456",
+   "hosts_agree": true
+  }
+ },
+ "disagree": {},
+ "expect_after_identical": false,
+ "verdict": "PASS",
+ "reasons": []
+}

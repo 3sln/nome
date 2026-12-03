@@ -20,7 +20,7 @@ The counts below derive from committed expectations, not a new WPT run.
 | WPT suite | Expected matches / executed | Skipped |
 | --- | ---: | ---: |
 | css-backgrounds | 1 / 2 | 0 |
-| css-break | 13 / 16 | 0 |
+| css-break | 14 / 16 | 0 |
 | css-color | 2 / 2 | 0 |
 | css-contain | 41 / 61 | 0 |
 | css-counter-styles | 2 / 2 | 0 |
@@ -31,11 +31,11 @@ The counts below derive from committed expectations, not a new WPT run.
 | css-lists | 2 / 2 | 0 |
 | css-multicol | 9 / 15 | 0 |
 | css-overflow | 84 / 85 | 0 |
-| css-page | 12 / 15 | 0 |
+| css-page | 11 / 15 | 0 |
 | css-tables | 4 / 4 | 0 |
 | css-text | 16 / 17 | 0 |
 | css-values | 1 / 2 | 0 |
-| css-will-change | 28 / 38 | 0 |
+| css-will-change | 26 / 38 | 0 |
 | css-writing-modes | 9 / 14 | 0 |
 | mathml | 10 / 16 | 0 |
 | svg | 1 / 2 | 0 |

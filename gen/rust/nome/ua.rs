@@ -60,7 +60,7 @@ pub fn ua_fill(mut out: &mut crate::port::Cells) -> i32 {
     // after it needs the arena to still hold this one, and a caller
     // that wanted an empty arena had one.
     let fonts_n: i32 = 1690;
-    let n: i32 = 10608;
+    let n: i32 = 10630;
     let m: i32 = 587;
     let math_n: i32 = 57;
     let forms_n: i32 = 2077;

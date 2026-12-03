@@ -11261,6 +11261,37 @@ func main() {
 		check("CD38: cellspacing 0 is border-spacing 0",cd38(`cellspacing="0"`,""),cd38("","border-spacing:0"))
 		check("CD38: cellspacing 8 is 8px",cd38(`cellspacing="8"`,""),cd38("","border-spacing:8px"))
 		check("CD38: a negative cellspacing is no hint",cd38(`cellspacing="-3"`,""),cd38("",""))
+		// D1464, HTML 15.3.2: a body with none of the table's attributes
+		// has "a default value of 8px" on each margin, which nome's UA
+		// sheet now says as `body { margin: 8px }` -- the text moves 6pt
+		// right and down from where `margin:0` puts it. `marginheight`
+		// then `topmargin` map to the pixel length of margin-top/-bottom,
+		// `marginwidth` then `leftmargin` to margin-left/-right; a value
+		// that fails the non-negative integer rules leaves the 8px (the
+		// next attribute is not tried); an author rule beats the hint.
+		bm:=func(attrs, style string) string {
+			pdf:=renderText(`<html><head><style>`+fontCSS+`p{font:16px A;line-height:20px;margin:0}`+style+`</style></head><body `+attrs+`><p>ab</p></body></html>`)
+			m:=regexp.MustCompile(`1 0 0 1 ([0-9.]+) ([0-9.]+) Tm`).FindSubmatch(pdf)
+			if m==nil { return "no text" }
+			return string(m[1])+" "+string(m[2])
+		}
+		bm0:=strings.Fields(bm("","body{margin:0}"))
+		bm8:=strings.Fields(bm("",""))
+		bmShift:="no text"
+		if len(bm0)==2 && len(bm8)==2 {
+			x0,_:=strconv.ParseFloat(bm0[0],64); y0,_:=strconv.ParseFloat(bm0[1],64)
+			x8,_:=strconv.ParseFloat(bm8[0],64); y8,_:=strconv.ParseFloat(bm8[1],64)
+			bmShift=fmt.Sprintf("%.2f %.2f",x8-x0,y0-y8)
+		}
+		check("D1464: the UA body margin is 8px (6pt right and down)",bmShift,"6.00 6.00")
+		check("D1464: and is the author's body{margin:8px}",bm("",""),bm("","body{margin:8px}"))
+		check("D1464: marginheight maps to the block margins",bm(`marginheight="0"`,""),bm("","body{margin:0 8px}"))
+		check("D1464: marginwidth to the inline margins",bm(`marginwidth="30"`,""),bm("","body{margin:8px 30px}"))
+		check("D1464: topmargin when there is no marginheight",bm(`topmargin="20"`,""),bm("","body{margin:20px 8px}"))
+		check("D1464: leftmargin when there is no marginwidth",bm(`leftmargin="20"`,""),bm("","body{margin:8px 20px}"))
+		check("D1464: marginheight first",bm(`marginheight="4" topmargin="20"`,""),bm("","body{margin:4px 8px}"))
+		check("D1464: an unparsable marginheight leaves 8px, topmargin untried",bm(`marginheight="x" topmargin="20"`,""),bm("",""))
+		check("D1464: an author rule beats the hint",bm(`marginheight="0" marginwidth="0"`,"body{margin:4px}"),bm("","body{margin:4px}"))
 		// CD40, CSS 2.1 10.6.4 rule 1: an `auto`-height box placed by
 		// `bottom` has its content's height and `top` follows -- the
 		// content height, not the border box, which already holds the

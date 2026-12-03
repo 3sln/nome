@@ -7,12 +7,12 @@
  },
  "test/background/css-backgrounds-3.html": {
   "off-page": {
-   "count": 100,
-   "reason": "A table wider than the page area: its right-hand cells lie wholly past the page box, which clips them (CSS 2.1 13.2.3, decided in D1298; bb textcomplete lists the same clipped words)."
+   "count": 102,
+   "reason": "A table wider than the page area: its right-hand cells lie wholly past the page box, which clips them (CSS 2.1 13.2.3, decided in D1298; bb textcomplete lists the same clipped words). D1464: HTML's UA `body { margin: 8px }` starts this content 8px further right in a 16px narrower page area, so a wide table or <pre> reaches further past its auto-sized wrapper and the page box, and page breaks move."
   },
   "outside-parent": {
-   "count": 9,
-   "reason": "content wider than its auto-sized container (a wide table, pre, image or calc() margin) overflows it, overflow: visible (CSS 2.1 11.1)."
+   "count": 10,
+   "reason": "content wider than its auto-sized container (a wide table, pre, image or calc() margin) overflows it, overflow: visible (CSS 2.1 11.1). D1464: HTML's UA `body { margin: 8px }` starts this content 8px further right in a 16px narrower page area, so a wide table or <pre> reaches further past its auto-sized wrapper and the page box, and page breaks move."
   }
  },
  "test/background/css-images-3.html": {
@@ -49,18 +49,30 @@
  },
  "test/clip/filter-effects-1.html": {
   "off-page": {
-   "count": 7,
+   "count": 6,
    "reason": "A table wider than the page area: its right-hand cells lie wholly past the page box, which clips them (CSS 2.1 13.2.3, decided in D1298; bb textcomplete lists the same clipped words)."
   },
   "outside-parent": {
-   "count": 3,
+   "count": 2,
    "reason": "content wider than its auto-sized container (a wide table, pre, image or calc() margin) overflows it, overflow: visible (CSS 2.1 11.1)."
   }
  },
  "test/counters/css-counter-styles-3.html": {
   "outside-parent": {
-   "count": 2,
+   "count": 1,
    "reason": "a cell taller than its row: a row-spanning cell belongs to every row it spans (CSS 2.1 17.5), or a cell broken across pages keeps its full height."
+  }
+ },
+ "test/counters/css-lists-3-ed.html": {
+  "outside-parent": {
+   "count": 2,
+   "reason": "content wider than its auto-sized container (a wide table, pre, image or calc() margin) overflows it, overflow: visible (CSS 2.1 11.1). A table in a <div class=big-element-wrapper> wider than the wrapper, on the two pages it spans. D1464: HTML's UA `body { margin: 8px }` starts this content 8px further right in a 16px narrower page area, so a wide table or <pre> reaches further past its auto-sized wrapper and the page box, and page breaks move."
+  }
+ },
+ "test/counters/css-lists-3.html": {
+  "outside-parent": {
+   "count": 2,
+   "reason": "content wider than its auto-sized container (a wide table, pre, image or calc() margin) overflows it, overflow: visible (CSS 2.1 11.1). A table in a <div class=big-element-wrapper> wider than the wrapper, on the two pages it spans. D1464: HTML's UA `body { margin: 8px }` starts this content 8px further right in a 16px narrower page area, so a wide table or <pre> reaches further past its auto-sized wrapper and the page box, and page breaks move."
   }
  },
  "test/driver/render/table-invoice.html": {
@@ -75,24 +87,30 @@
    "reason": "A table wider than the page area: its right-hand cells lie wholly past the page box, which clips them (CSS 2.1 13.2.3, decided in D1298; bb textcomplete lists the same clipped words)."
   },
   "outside-parent": {
-   "count": 40,
-   "reason": "content wider than its auto-sized container (a wide table, pre, image or calc() margin) overflows it, overflow: visible (CSS 2.1 11.1)."
+   "count": 42,
+   "reason": "content wider than its auto-sized container (a wide table, pre, image or calc() margin) overflows it, overflow: visible (CSS 2.1 11.1). D1464: HTML's UA `body { margin: 8px }` starts this content 8px further right in a 16px narrower page area, so a wide table or <pre> reaches further past its auto-sized wrapper and the page box, and page breaks move."
+  }
+ },
+ "test/gradient/css-images-4.html": {
+  "continuation": {
+   "count": 1,
+   "reason": "an anonymous block box stops at its own end on page 26 (token 1) with no later fragment, the signature test/pagebox/css-page-3.html's deferred-float stop had (bl-at-end tells the parent, which carries on; D1385 diagnosis). It appeared when D1464's 8px body margin moved the page breaks, as css-page-3's went away; bb textcomplete finds no word of this input lost."
   }
  },
  "test/grid/css-grid-2.html": {
   "outside-parent": {
-   "count": 5,
-   "reason": "content wider than its auto-sized container (a wide table, pre, image or calc() margin) overflows it, overflow: visible (CSS 2.1 11.1)."
+   "count": 6,
+   "reason": "content wider than its auto-sized container (a wide table, pre, image or calc() margin) overflows it, overflow: visible (CSS 2.1 11.1). D1464: HTML's UA `body { margin: 8px }` starts this content 8px further right in a 16px narrower page area, so a wide table or <pre> reaches further past its auto-sized wrapper and the page box, and page breaks move."
   }
  },
  "test/logical/css-logical-1.html": {
   "off-page": {
-   "count": 59,
-   "reason": "A table wider than the page area: its right-hand cells lie wholly past the page box, which clips them (CSS 2.1 13.2.3, decided in D1298; bb textcomplete lists the same clipped words)."
+   "count": 60,
+   "reason": "A table wider than the page area: its right-hand cells lie wholly past the page box, which clips them (CSS 2.1 13.2.3, decided in D1298; bb textcomplete lists the same clipped words). D1464: HTML's UA `body { margin: 8px }` starts this content 8px further right in a 16px narrower page area, so a wide table or <pre> reaches further past its auto-sized wrapper and the page box, and page breaks move."
   },
   "outside-parent": {
-   "count": 6,
-   "reason": "content wider than its auto-sized container (a wide table, pre, image or calc() margin) overflows it, overflow: visible (CSS 2.1 11.1)."
+   "count": 7,
+   "reason": "content wider than its auto-sized container (a wide table, pre, image or calc() margin) overflows it, overflow: visible (CSS 2.1 11.1). D1464: HTML's UA `body { margin: 8px }` starts this content 8px further right in a 16px narrower page area, so a wide table or <pre> reaches further past its auto-sized wrapper and the page box, and page breaks move."
   }
  },
  "test/mathfn/css-values-4.html": {
@@ -101,11 +119,13 @@
    "reason": "content wider than its auto-sized container (a wide table, pre, image or calc() margin) overflows it, overflow: visible (CSS 2.1 11.1); a cell taller than its row: a row-spanning cell belongs to every row it spans (CSS 2.1 17.5), or a cell broken across pages keeps its full height."
   }
  },
+ "test/multicol/css-multicol-1.html": {
+  "outside-parent": {
+   "count": 2,
+   "reason": "content wider than its auto-sized container (a wide table, pre, image or calc() margin) overflows it, overflow: visible (CSS 2.1 11.1). A table in a <div class=big-element-wrapper> wider than the wrapper, on the two pages it spans. D1464: HTML's UA `body { margin: 8px }` starts this content 8px further right in a 16px narrower page area, so a wide table or <pre> reaches further past its auto-sized wrapper and the page box, and page breaks move."
+  }
+ },
  "test/pagebox/css-page-3.html": {
-  "continuation": {
-   "count": 1,
-   "reason": "a box that ended with a float deferred to the next page (css-page-floats-3; here a floated image) stops at its own end (`bl-at-end`) only to tell its parent, which carries on past it with `pending` set; the float is placed at the top of the next page by an ancestor and nothing resumes the box itself, so its token has no later fragment and no content is lost (D1385 diagnosis; completing the token loses deferred floats: 16 engine rows red)."
-  },
   "outside-parent": {
    "count": 23,
    "reason": "a cell taller than its row: a row-spanning cell belongs to every row it spans (CSS 2.1 17.5), or a cell broken across pages keeps its full height."
@@ -119,8 +139,8 @@
  },
  "test/paint/css-position-3.html": {
   "outside-parent": {
-   "count": 11,
-   "reason": "8 are row-spanning cells taller than their first row (a row-spanning cell belongs to every row it spans, CSS 2.1 17.5) and 3 are a wide table box wider than the auto-sized wrapper div holding it (a table is at least its min-content width, CSS 2.1 17.5.2.2; overflow: visible, 11.1). Input added by D1436 without a fragassert run; the D1414 engine gives the same count, so not a regression (D1445)."
+   "count": 10,
+   "reason": "Row-spanning cells (8 before D1464; one fewer since its 8px body margin moved the page breaks) taller than their first row (a row-spanning cell belongs to every row it spans, CSS 2.1 17.5) and 3 are a wide table box wider than the auto-sized wrapper div holding it (a table is at least its min-content width, CSS 2.1 17.5.2.2; overflow: visible, 11.1). Input added by D1436 without a fragassert run; the D1414 engine gives the same count, so not a regression (D1445)."
   }
  },
  "test/png/png-3.html": {
@@ -149,12 +169,12 @@
  },
  "test/transform/css-transforms-2.html": {
   "off-page": {
-   "count": 9,
-   "reason": "A table wider than the page area: its right-hand cells lie wholly past the page box, which clips them (CSS 2.1 13.2.3, decided in D1298; bb textcomplete lists the same clipped words)."
+   "count": 10,
+   "reason": "A table wider than the page area: its right-hand cells lie wholly past the page box, which clips them (CSS 2.1 13.2.3, decided in D1298; bb textcomplete lists the same clipped words). D1464: HTML's UA `body { margin: 8px }` starts this content 8px further right in a 16px narrower page area, so a wide table or <pre> reaches further past its auto-sized wrapper and the page box, and page breaks move."
   },
   "outside-parent": {
-   "count": 2,
-   "reason": "content wider than its auto-sized container (a wide table, pre, image or calc() margin) overflows it, overflow: visible (CSS 2.1 11.1)."
+   "count": 3,
+   "reason": "content wider than its auto-sized container (a wide table, pre, image or calc() margin) overflows it, overflow: visible (CSS 2.1 11.1). D1464: HTML's UA `body { margin: 8px }` starts this content 8px further right in a 16px narrower page area, so a wide table or <pre> reaches further past its auto-sized wrapper and the page box, and page breaks move."
   }
  },
  "test/ua/rendering.html": {
@@ -165,8 +185,8 @@
  },
  "test/wm/css-writing-modes-4.html": {
   "outside-parent": {
-   "count": 5,
-   "reason": "a cell taller than its row: a row-spanning cell belongs to every row it spans (CSS 2.1 17.5), or a cell broken across pages keeps its full height."
+   "count": 6,
+   "reason": "a cell taller than its row: a row-spanning cell belongs to every row it spans (CSS 2.1 17.5), or a cell broken across pages keeps its full height. D1464: HTML's UA `body { margin: 8px }` starts this content 8px further right in a 16px narrower page area, so a wide table or <pre> reaches further past its auto-sized wrapper and the page box, and page breaks move."
   }
  },
  "test/wpt/css/css-break/break-nested-float-in-table-001-print.html": {

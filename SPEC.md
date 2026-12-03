@@ -715,6 +715,24 @@ document's kind. See [Bring your own parser](docs/guide/dom-input.md).
   embedder replacing it builds a config without it; an embedder adding to it
   supplies a sheet at the same origin, which follows and so wins the ties.
 
+  It includes the one default HTML's rendering section states in prose
+  rather than CSS (D1464): the body element's **8px margin** (15.3.2,
+  "a default value of 8px is expected to be used"), written as `body {
+  margin: 8px }` right after 15.3.2's `html, body { display: block }`, as
+  every browser writes it. So an unstyled document is inset 8px inside the
+  page area, exactly as it prints from a browser; `@page` margins are
+  separate and unchanged, and an author's `body { margin: 0 }` (or `*`)
+  removes it. Margin collapsing is CSS 2.1's in every mode: the body's
+  block-start margin collapses with its first child's (an `h1`'s 0.67em
+  wins over 8px), never with the root's, and nome has no quirks-mode
+  margin rule. The table's attributes are presentational hints: the
+  first of `marginheight`, `topmargin` that exists sets `margin-top` and
+  `margin-bottom`, the first of `marginwidth`, `leftmargin` sets
+  `margin-left` and `margin-right`, each a non-negative integer in pixels;
+  a value that does not parse leaves 8px (the next attribute is not
+  tried), and the container frame's attributes never apply because nome
+  has no frames.
+
   It gets **no privilege beyond its origin**. It is parsed by the same parser
   as an author's sheet, so a selector nome cannot compile invalidates its rule
   exactly as it would anywhere, and the count of rules that happens to is

@@ -67,7 +67,7 @@ func UaFill(out *port.Cells) int32 {
 	// after it needs the arena to still hold this one, and a caller
 	// that wanted an empty arena had one.
 	var fontsN int32 = 1690
-	var n int32 = 10608
+	var n int32 = 10630
 	var m int32 = 587
 	var mathN int32 = 57
 	var formsN int32 = 2077

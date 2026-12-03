@@ -51,8 +51,8 @@
   ]
  },
  "test/adjoin/css2-box.html": {
-  "missing": 7,
-  "reason": "reader: hyphen re-joins; <pre> examples wider than the page area, clipped by the page (CSS 2.1 13.2.3)",
+  "missing": 9,
+  "reason": "reader: hyphen re-joins; <pre> examples wider than the page area, clipped by the page (CSS 2.1 13.2.3); D1464: HTML's UA body margin moves the text 8px right and narrows the measure 16px, so other hyphenated words fall at a line end and the clipped <pre> lines lose their last 8px (e.g. \"thic\" now \"thi\")",
   "sample": [
    "thick",
    "2em",
@@ -197,7 +197,7 @@
   ]
  },
  "test/driver/render/doc.html": {
-  "missing": 15,
+  "missing": 12,
   "reason": "reader: bidi-override reversal, full-width transforms with Turkish casing, Arabic shaping and letter-spacing extract differently; the fixed box drawn over flowing lines joins words (D1357's orthogonal blocks moved the lines under it, so one join is three words)",
   "sample": [
    "باب",
@@ -221,8 +221,8 @@
   ]
  },
  "test/floats/css2-visuren.html": {
-  "missing": 10,
-  "reason": "reader: hyphenated compounds re-joined by pdftotext; a few <pre> words wider than the page area, clipped by the page (CSS 2.1 13.2.3)",
+  "missing": 11,
+  "reason": "reader: hyphenated compounds re-joined by pdftotext; a few <pre> words wider than the page area, clipped by the page (CSS 2.1 13.2.3); D1464: HTML's UA body margin moves the text 8px right and narrows the measure 16px, so other hyphenated words fall at a line end and the clipped <pre> lines lose their last 8px (e.g. \"thic\" now \"thi\")",
   "sample": [
    "floating",
    "footer",
@@ -265,15 +265,15 @@
   ]
  },
  "test/linebox/css2-visudet.html": {
-  "missing": 2,
-  "reason": "reader: hyphen re-joins (max-width, min-height)",
+  "missing": 4,
+  "reason": "reader: hyphen re-joins (max-width, min-height); D1464: HTML's UA body margin moves the text 8px right and narrows the measure 16px, so other hyphenated words fall at a line end and the clipped <pre> lines lose their last 8px (e.g. \"thic\" now \"thi\")",
   "sample": [
    "max",
    "x"
   ]
  },
  "test/png/png-3.html": {
-  "missing": 48,
+  "missing": 35,
   "reason": "reader: superscripts and inline code joined to words (`sample<sup>decoding_exponent</sup>`) and section numbers hung left of the page edge; the headings drawn below the page are gone (D1298)",
   "sample": [
    "x",
@@ -309,16 +309,16 @@
   ]
  },
  "test/sizing/css2-visudet.html": {
-  "missing": 2,
-  "reason": "reader: hyphen re-joins (max-width, min-height)",
+  "missing": 4,
+  "reason": "reader: hyphen re-joins (max-width, min-height); D1464: HTML's UA body margin moves the text 8px right and narrows the measure 16px, so other hyphenated words fall at a line end and the clipped <pre> lines lose their last 8px (e.g. \"thic\" now \"thi\")",
   "sample": [
    "max",
    "x"
   ]
  },
  "test/tables/css2-tables.html": {
-  "missing": 7,
-  "reason": "reader: hyphen re-joins; a few <pre> words wider than the page area, clipped by the page (CSS 2.1 13.2.3)",
+  "missing": 8,
+  "reason": "reader: hyphen re-joins; a few <pre> words wider than the page area, clipped by the page (CSS 2.1 13.2.3); D1464: HTML's UA body margin moves the text 8px right and narrows the measure 16px, so other hyphenated words fall at a line end and the clipped <pre> lines lose their last 8px (e.g. \"thic\" now \"thi\")",
   "sample": [
    "right",
    "inheritable",
@@ -328,8 +328,8 @@
   ]
  },
  "test/ua/rendering.html": {
-  "missing": 93,
-  "reason": "clipped by the page (CSS 2.1 13.2.3, content outside the page box; D1298): the style sheets in <pre> are wider than the page area, laid out as Chrome lays them out",
+  "missing": 98,
+  "reason": "clipped by the page (CSS 2.1 13.2.3, content outside the page box; D1298): the style sheets in <pre> are wider than the page area, laid out as Chrome lays them out; D1464: HTML's UA body margin moves the text 8px right and narrows the measure 16px, so other hyphenated words fall at a line end and the clipped <pre> lines lose their last 8px (e.g. \"thic\" now \"thi\")",
   "sample": [
    "em",
    "px",
@@ -346,7 +346,7 @@
   ]
  },
  "test/woff/woff1.html": {
-  "missing": 47,
+  "missing": 41,
   "reason": "clipped by the page (CSS 2.1 13.2.3, content outside the page box; D1298): XML metadata and struct <pre> wider than the page area, laid out as Chrome lays them out",
   "sample": [
    "based",
@@ -364,7 +364,7 @@
   ]
  },
  "test/woff2/woff2.html": {
-  "missing": 3,
+  "missing": 2,
   "reason": "clipped by the page (CSS 2.1 13.2.3, content outside the page box; D1298): a struct <pre> wider than the page area, laid out as Chrome lays it out",
   "sample": [
    "false",

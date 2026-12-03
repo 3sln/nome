@@ -60,7 +60,7 @@ public final class Ua {
         // after it needs the arena to still hold this one, and a caller
         // that wanted an empty arena had one.
         int fontsN = 1690;
-        int n = 10608;
+        int n = 10630;
         int m = 587;
         int mathN = 57;
         int formsN = 2077;

@@ -1,0 +1,9591 @@
+{
+ "summary": {
+  "content": 15,
+  "translate8": 377,
+  "clipped": 31,
+  "translate8-collapsed": 8,
+  "reflow": 24,
+  "reflow-reorder": 4
+ },
+ "page_count_changes": [
+  [
+   "test/background/css-backgrounds-3.html.pdf",
+   68,
+   69
+  ],
+  [
+   "test/bookmark/css-content-3.html.pdf",
+   36,
+   37
+  ],
+  [
+   "test/boxtree/css-display-3.html.pdf",
+   43,
+   44
+  ],
+  [
+   "test/clip/filter-effects-1.html.pdf",
+   147,
+   149
+  ],
+  [
+   "test/counters/css-lists-3-ed.html.pdf",
+   39,
+   40
+  ],
+  [
+   "test/counters/css-lists-3.html.pdf",
+   37,
+   38
+  ],
+  [
+   "test/firstletter/css-pseudo-4.html.pdf",
+   39,
+   40
+  ],
+  [
+   "test/flex/css-flexbox-1.html.pdf",
+   119,
+   120
+  ],
+  [
+   "test/grid/css-grid-2.html.pdf",
+   98,
+   99
+  ],
+  [
+   "test/mathfn/css-values-4.html.pdf",
+   89,
+   90
+  ],
+  [
+   "test/png/png-3.html.pdf",
+   120,
+   122
+  ],
+  [
+   "test/selectors/selectors-4.html.pdf",
+   83,
+   84
+  ],
+  [
+   "test/wspace/css-text-3.html.pdf",
+   70,
+   71
+  ],
+  [
+   "test/xref/css-content-3.html.pdf",
+   36,
+   37
+  ]
+ ],
+ "rows": [
+  {
+   "doc": "test/acceptance/counterinput/values.html.pdf",
+   "class": "content",
+   "pages_before": 3,
+   "pages_after": 3,
+   "words": 50,
+   "words_after": 50,
+   "top_vectors": [],
+   "census_diff": {},
+   "first_word_diff": [
+    19,
+    [
+     "0000000.",
+     "End",
+     "Sheet",
+     "Leaf",
+     "17End",
+     "17)"
+    ],
+    [
+     "00000000.",
+     "End",
+     "Sheet",
+     "Leaf",
+     "17End",
+     "17)"
+    ]
+   ],
+   "chars_lost": 0,
+   "chars_gained": 1
+  },
+  {
+   "doc": "test/acceptance/variablesinput/values.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 0,
+   "words_after": 0,
+   "top_vectors": [],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/adjoin/css2-box.html.pdf",
+   "class": "clipped",
+   "pages_before": 14,
+   "pages_after": 14,
+   "words": 3962,
+   "words_after": 3961,
+   "top_vectors": [],
+   "census_diff": {},
+   "first_word_diff": [
+    76,
+    [
+     "'border-",
+     "left-style',",
+     "and",
+     "'border-style'",
+     "\u25e6",
+     "8.5.4"
+    ],
+    [
+     "'border-left-style',",
+     "and",
+     "'border-style'",
+     "\u25e6",
+     "8.5.4",
+     "Border"
+    ]
+   ],
+   "chars_lost": 6,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/background/css-backgrounds-3.html.pdf",
+   "class": "content",
+   "pages_before": 68,
+   "pages_after": 69,
+   "words": 18509,
+   "words_after": 18514,
+   "top_vectors": [],
+   "census_diff": {},
+   "first_word_diff": [
+    1561,
+    [
+     "right",
+     "background-origin:",
+     "border-box,",
+     "content-box;",
+     "background-repeat:",
+     "no-repeat;"
+    ],
+    [
+     "righ",
+     "background-origin:",
+     "border-box,",
+     "content-box;",
+     "background-repeat:",
+     "no-repeat;"
+    ]
+   ],
+   "chars_lost": 14,
+   "chars_gained": 47
+  },
+  {
+   "doc": "test/background/css-images-3.html.pdf",
+   "class": "clipped",
+   "pages_before": 41,
+   "pages_after": 41,
+   "words": 12758,
+   "words_after": 12749,
+   "top_vectors": [],
+   "census_diff": {},
+   "first_word_diff": [
+    333,
+    [
+     "\u201ccss-images\u201d",
+     "in",
+     "the",
+     "title,",
+     "like",
+     "this:"
+    ],
+    [
+     "\u201ccss-",
+     "images\u201d",
+     "in",
+     "the",
+     "title,",
+     "like"
+    ]
+   ],
+   "chars_lost": 85,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/bookmark/css-content-3.html.pdf",
+   "class": "clipped",
+   "pages_before": 36,
+   "pages_after": 37,
+   "words": 8268,
+   "words_after": 8269,
+   "top_vectors": [],
+   "census_diff": {},
+   "first_word_diff": [
+    245,
+    [
+     "\u201ccss-content\u201d",
+     "in",
+     "the",
+     "title,",
+     "like",
+     "this:"
+    ],
+    [
+     "\u201ccss-",
+     "content\u201d",
+     "in",
+     "the",
+     "title,",
+     "like"
+    ]
+   ],
+   "chars_lost": 20,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/bookmark/css-gcpm-3.html.pdf",
+   "class": "clipped",
+   "pages_before": 27,
+   "pages_after": 27,
+   "words": 6132,
+   "words_after": 6137,
+   "top_vectors": [],
+   "census_diff": {},
+   "first_word_diff": [
+    297,
+    [
+     "www-style@w3.org.",
+     "This",
+     "document",
+     "is",
+     "governed",
+     "by"
+    ],
+    [
+     "www-",
+     "style@w3.org.",
+     "This",
+     "document",
+     "is",
+     "governed"
+    ]
+   ],
+   "chars_lost": 4,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/boxtree/css-display-3.html.pdf",
+   "class": "content",
+   "pages_before": 43,
+   "pages_after": 44,
+   "words": 12331,
+   "words_after": 12350,
+   "top_vectors": [],
+   "census_diff": {},
+   "first_word_diff": [
+    190,
+    [
+     "\u201ccss-display\u201d",
+     "in",
+     "the",
+     "title,",
+     "like",
+     "this:"
+    ],
+    [
+     "\u201ccss-",
+     "display\u201d",
+     "in",
+     "the",
+     "title,",
+     "like"
+    ]
+   ],
+   "chars_lost": 9,
+   "chars_gained": 19
+  },
+  {
+   "doc": "test/breaks/css-break-3.html.pdf",
+   "class": "content",
+   "pages_before": 29,
+   "pages_after": 29,
+   "words": 9071,
+   "words_after": 9065,
+   "top_vectors": [],
+   "census_diff": {},
+   "first_word_diff": [
+    1936,
+    [
+     "column",
+     "Value:",
+     "|",
+     "avoid-region",
+     "|",
+     "region"
+    ],
+    [
+     "Value:",
+     "column",
+     "|",
+     "avoid-region",
+     "|",
+     "region"
+    ]
+   ],
+   "chars_lost": 79,
+   "chars_gained": 8
+  },
+  {
+   "doc": "test/clip/css-masking-1.html.pdf",
+   "class": "clipped",
+   "pages_before": 64,
+   "pages_after": 64,
+   "words": 14282,
+   "words_after": 14278,
+   "top_vectors": [],
+   "census_diff": {},
+   "first_word_diff": [
+    356,
+    [
+     "\u201ccss-masking\u201d",
+     "in",
+     "the",
+     "title,",
+     "like",
+     "this:"
+    ],
+    [
+     "\u201ccss-",
+     "masking\u201d",
+     "in",
+     "the",
+     "title,",
+     "like"
+    ]
+   ],
+   "chars_lost": 93,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/clip/css-shapes-1.html.pdf",
+   "class": "clipped",
+   "pages_before": 48,
+   "pages_after": 48,
+   "words": 11485,
+   "words_after": 11481,
+   "top_vectors": [],
+   "census_diff": {},
+   "first_word_diff": [
+    290,
+    [
+     "\u201ccss-shapes\u201d",
+     "in",
+     "the",
+     "title,",
+     "like",
+     "this:"
+    ],
+    [
+     "\u201ccss-",
+     "shapes\u201d",
+     "in",
+     "the",
+     "title,",
+     "like"
+    ]
+   ],
+   "chars_lost": 16,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/clip/filter-effects-1.html.pdf",
+   "class": "clipped",
+   "pages_before": 147,
+   "pages_after": 149,
+   "words": 33278,
+   "words_after": 33251,
+   "top_vectors": [],
+   "census_diff": {},
+   "first_word_diff": [
+    1364,
+    [
+     "w",
+     "<desc>Produces",
+     "a",
+     "3D",
+     "lighting",
+     "effect.</desc>"
+    ],
+    [
+     "<desc>Produces",
+     "a",
+     "3D",
+     "lighting",
+     "effect.</desc>",
+     "<feGaussianBlur"
+    ]
+   ],
+   "chars_lost": 300,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/counters/css-counter-styles-3.html.pdf",
+   "class": "content",
+   "pages_before": 52,
+   "pages_after": 52,
+   "words": 14141,
+   "words_after": 14139,
+   "top_vectors": [],
+   "census_diff": {},
+   "first_word_diff": [
+    266,
+    [
+     "\u201ccss-counter-",
+     "styles\u201d",
+     "in",
+     "the",
+     "title,",
+     "like"
+    ],
+    [
+     "\u201ccss-",
+     "counter-styles\u201d",
+     "in",
+     "the",
+     "title,",
+     "like"
+    ]
+   ],
+   "chars_lost": 54,
+   "chars_gained": 31
+  },
+  {
+   "doc": "test/counters/css-lists-3-ed.html.pdf",
+   "class": "clipped",
+   "pages_before": 39,
+   "pages_after": 40,
+   "words": 9370,
+   "words_after": 9375,
+   "top_vectors": [],
+   "census_diff": {},
+   "first_word_diff": [
+    225,
+    [
+     "www-style@w3.org.",
+     "This",
+     "document",
+     "is",
+     "governed",
+     "by"
+    ],
+    [
+     "www-",
+     "style@w3.org.",
+     "This",
+     "document",
+     "is",
+     "governed"
+    ]
+   ],
+   "chars_lost": 7,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/counters/css-lists-3.html.pdf",
+   "class": "clipped",
+   "pages_before": 37,
+   "pages_after": 38,
+   "words": 9149,
+   "words_after": 9147,
+   "top_vectors": [],
+   "census_diff": {},
+   "first_word_diff": [
+    286,
+    [
+     "www-style@w3.org.",
+     "This",
+     "document",
+     "is",
+     "governed",
+     "by"
+    ],
+    [
+     "www-",
+     "style@w3.org.",
+     "This",
+     "document",
+     "is",
+     "governed"
+    ]
+   ],
+   "chars_lost": 6,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/css-lengths/viewport-units-compute.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 0,
+   "words_after": 0,
+   "top_vectors": [],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/driver/cascade/doc.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 2,
+   "words_after": 2,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     2
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/driver/identity/doc.html.pdf",
+   "class": "translate8-collapsed",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 3,
+   "words_after": 3,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      3.0
+     ],
+     3
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/driver/render/colorprofile.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 39,
+   "words_after": 39,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     39
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/driver/text/doc.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 20,
+   "words_after": 20,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     20
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/firstletter/css-pseudo-4.html.pdf",
+   "class": "clipped",
+   "pages_before": 39,
+   "pages_after": 40,
+   "words": 10410,
+   "words_after": 10412,
+   "top_vectors": [],
+   "census_diff": {},
+   "first_word_diff": [
+    256,
+    [
+     "\u201ccss-pseudo\u201d",
+     "in",
+     "the",
+     "title,",
+     "like",
+     "this:"
+    ],
+    [
+     "\u201ccss-",
+     "pseudo\u201d",
+     "in",
+     "the",
+     "title,",
+     "like"
+    ]
+   ],
+   "chars_lost": 8,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/flex/css-flexbox-1.html.pdf",
+   "class": "content",
+   "pages_before": 119,
+   "pages_after": 120,
+   "words": 31457,
+   "words_after": 31608,
+   "top_vectors": [],
+   "census_diff": {},
+   "first_word_diff": [
+    358,
+    [
+     "\u201ccss-flexbox\u201d",
+     "in",
+     "the",
+     "title,",
+     "like",
+     "this:"
+    ],
+    [
+     "\u201ccss-",
+     "flexbox\u201d",
+     "in",
+     "the",
+     "title,",
+     "like"
+    ]
+   ],
+   "chars_lost": 6,
+   "chars_gained": 188
+  },
+  {
+   "doc": "test/floats/css2-visuren.html.pdf",
+   "class": "clipped",
+   "pages_before": 36,
+   "pages_after": 36,
+   "words": 11538,
+   "words_after": 11543,
+   "top_vectors": [],
+   "census_diff": {},
+   "first_word_diff": [
+    761,
+    [
+     "block-level",
+     "box",
+     "is",
+     "also",
+     "a",
+     "block"
+    ],
+    [
+     "block-",
+     "level",
+     "box",
+     "is",
+     "also",
+     "a"
+    ]
+   ],
+   "chars_lost": 7,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/fonts/bundled.html.pdf",
+   "class": "translate8-collapsed",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 65,
+   "words_after": 65,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      3.0
+     ],
+     65
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/fonts/packfallback.html.pdf",
+   "class": "translate8-collapsed",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 18,
+   "words_after": 18,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      3.0
+     ],
+     18
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/fonts/packs.html.pdf",
+   "class": "reflow",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 22,
+   "words_after": 22,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      3.0
+     ],
+     21
+    ],
+    [
+     [
+      -6.0,
+      3.0
+     ],
+     1
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/gradient/css-images-4.html.pdf",
+   "class": "clipped",
+   "pages_before": 65,
+   "pages_after": 65,
+   "words": 17106,
+   "words_after": 17103,
+   "top_vectors": [],
+   "census_diff": {},
+   "first_word_diff": [
+    306,
+    [
+     "\u201ccss-images\u201d",
+     "in",
+     "the",
+     "title,",
+     "like",
+     "this:"
+    ],
+    [
+     "\u201ccss-",
+     "images\u201d",
+     "in",
+     "the",
+     "title,",
+     "like"
+    ]
+   ],
+   "chars_lost": 24,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/grid/css-grid-2.html.pdf",
+   "class": "content",
+   "pages_before": 98,
+   "pages_after": 99,
+   "words": 29973,
+   "words_after": 29979,
+   "top_vectors": [],
+   "census_diff": {},
+   "first_word_diff": [
+    337,
+    [
+     "www-style@w3.org.",
+     "This",
+     "document",
+     "is",
+     "governed",
+     "by"
+    ],
+    [
+     "www-",
+     "style@w3.org.",
+     "This",
+     "document",
+     "is",
+     "governed"
+    ]
+   ],
+   "chars_lost": 41,
+   "chars_gained": 21
+  },
+  {
+   "doc": "test/hyphen/bundled.html.pdf",
+   "class": "reflow",
+   "pages_before": 2,
+   "pages_after": 2,
+   "words": 65,
+   "words_after": 65,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     41
+    ],
+    [
+     [
+      6.0,
+      0.0
+     ],
+     24
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/hyphen/registered.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 31,
+   "words_after": 31,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     31
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/linebox/css2-visudet.html.pdf",
+   "class": "clipped",
+   "pages_before": 21,
+   "pages_after": 21,
+   "words": 7666,
+   "words_after": 7655,
+   "top_vectors": [],
+   "census_diff": {},
+   "first_word_diff": [
+    132,
+    [
+     "'inline-",
+     "block'",
+     "replaced",
+     "elements",
+     "in",
+     "normal"
+    ],
+    [
+     "'inline-block'",
+     "replaced",
+     "elements",
+     "in",
+     "normal",
+     "flow"
+    ]
+   ],
+   "chars_lost": 46,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/logical/css-logical-1.html.pdf",
+   "class": "content",
+   "pages_before": 33,
+   "pages_after": 33,
+   "words": 7666,
+   "words_after": 7664,
+   "top_vectors": [],
+   "census_diff": {},
+   "first_word_diff": [
+    206,
+    [
+     "\u201ccss-logical\u201d",
+     "in",
+     "the",
+     "title,",
+     "like",
+     "this:"
+    ],
+    [
+     "\u201ccss-",
+     "logical\u201d",
+     "in",
+     "the",
+     "title,",
+     "like"
+    ]
+   ],
+   "chars_lost": 153,
+   "chars_gained": 38
+  },
+  {
+   "doc": "test/mathfn/css-values-4.html.pdf",
+   "class": "clipped",
+   "pages_before": 89,
+   "pages_after": 90,
+   "words": 27509,
+   "words_after": 27507,
+   "top_vectors": [],
+   "census_diff": {},
+   "first_word_diff": [
+    1228,
+    [
+     "<custom-",
+     "ident>",
+     "<integer>?",
+     "]\u2019,",
+     "not",
+     "\u2018["
+    ],
+    [
+     "<custom-ident>",
+     "<integer>?",
+     "]\u2019,",
+     "not",
+     "\u2018[",
+     "<custom-ident>"
+    ]
+   ],
+   "chars_lost": 17,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/multicol/css-multicol-1.html.pdf",
+   "class": "clipped",
+   "pages_before": 36,
+   "pages_after": 36,
+   "words": 9469,
+   "words_after": 9463,
+   "top_vectors": [],
+   "census_diff": {},
+   "first_word_diff": [
+    282,
+    [
+     "\u201ccss-multicol\u201d",
+     "in",
+     "the",
+     "title,",
+     "like",
+     "this:"
+    ],
+    [
+     "\u201ccss-",
+     "multicol\u201d",
+     "in",
+     "the",
+     "title,",
+     "like"
+    ]
+   ],
+   "chars_lost": 6,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/packs/devanagari.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 8,
+   "words_after": 8,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     8
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/pagebox/css-page-3.html.pdf",
+   "class": "content",
+   "pages_before": 50,
+   "pages_after": 50,
+   "words": 13950,
+   "words_after": 13951,
+   "top_vectors": [],
+   "census_diff": {},
+   "first_word_diff": [
+    325,
+    [
+     "www-style@w3.org.",
+     "This",
+     "document",
+     "is",
+     "governed",
+     "by"
+    ],
+    [
+     "www-",
+     "style@w3.org.",
+     "This",
+     "document",
+     "is",
+     "governed"
+    ]
+   ],
+   "chars_lost": 50,
+   "chars_gained": 1
+  },
+  {
+   "doc": "test/pagefloats/css-page-floats-3.html.pdf",
+   "class": "clipped",
+   "pages_before": 27,
+   "pages_after": 27,
+   "words": 7009,
+   "words_after": 7004,
+   "top_vectors": [],
+   "census_diff": {},
+   "first_word_diff": [
+    852,
+    [
+     "block-start/block-end",
+     "Floating",
+     "elements",
+     "can",
+     "float",
+     "to"
+    ],
+    [
+     "block-start/block-",
+     "end",
+     "Floating",
+     "elements",
+     "can",
+     "float"
+    ]
+   ],
+   "chars_lost": 6,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/paint/css-contain-2.html.pdf",
+   "class": "clipped",
+   "pages_before": 35,
+   "pages_after": 35,
+   "words": 10018,
+   "words_after": 10020,
+   "top_vectors": [],
+   "census_diff": {},
+   "first_word_diff": [
+    254,
+    [
+     "\u201ccss-contain\u201d",
+     "in",
+     "the",
+     "title,",
+     "like",
+     "this:"
+    ],
+    [
+     "\u201ccss-",
+     "contain\u201d",
+     "in",
+     "the",
+     "title,",
+     "like"
+    ]
+   ],
+   "chars_lost": 4,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/paint/css-contain-3.html.pdf",
+   "class": "clipped",
+   "pages_before": 30,
+   "pages_after": 30,
+   "words": 6899,
+   "words_after": 6901,
+   "top_vectors": [],
+   "census_diff": {},
+   "first_word_diff": [
+    254,
+    [
+     "\u201ccss-contain\u201d",
+     "in",
+     "the",
+     "title,",
+     "like",
+     "this:"
+    ],
+    [
+     "\u201ccss-",
+     "contain\u201d",
+     "in",
+     "the",
+     "title,",
+     "like"
+    ]
+   ],
+   "chars_lost": 15,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/paint/css-position-3.html.pdf",
+   "class": "clipped",
+   "pages_before": 39,
+   "pages_after": 39,
+   "words": 11067,
+   "words_after": 11055,
+   "top_vectors": [],
+   "census_diff": {},
+   "first_word_diff": [
+    243,
+    [
+     "\u201ccss-position\u201d",
+     "in",
+     "the",
+     "title,",
+     "like",
+     "this:"
+    ],
+    [
+     "\u201ccss-",
+     "position\u201d",
+     "in",
+     "the",
+     "title,",
+     "like"
+    ]
+   ],
+   "chars_lost": 70,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/paint/css-will-change-1.html.pdf",
+   "class": "clipped",
+   "pages_before": 13,
+   "pages_after": 13,
+   "words": 3861,
+   "words_after": 3859,
+   "top_vectors": [],
+   "census_diff": {},
+   "first_word_diff": [
+    523,
+    [
+     "start-",
+     "up",
+     "cost,",
+     "which",
+     "can",
+     "have"
+    ],
+    [
+     "start-up",
+     "cost,",
+     "which",
+     "can",
+     "have",
+     "a"
+    ]
+   ],
+   "chars_lost": 1,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/paint/css2-zindex.html.pdf",
+   "class": "reflow",
+   "pages_before": 6,
+   "pages_after": 6,
+   "words": 1189,
+   "words_after": 1189,
+   "top_vectors": [],
+   "census_diff": {},
+   "first_word_diff": [
+    886,
+    [
+     "line-through,",
+     "if",
+     "any,",
+     "is",
+     "drawn",
+     "bottommost)."
+    ],
+    [
+     "line-",
+     "through,",
+     "if",
+     "any,",
+     "is",
+     "drawn"
+    ]
+   ],
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/paint/filter-effects-2.html.pdf",
+   "class": "clipped",
+   "pages_before": 15,
+   "pages_after": 15,
+   "words": 4520,
+   "words_after": 4518,
+   "top_vectors": [],
+   "census_diff": {},
+   "first_word_diff": [
+    309,
+    [
+     "\u201cfilter-effects\u201d",
+     "in",
+     "the",
+     "title,",
+     "like",
+     "this:"
+    ],
+    [
+     "\u201cfilter-",
+     "effects\u201d",
+     "in",
+     "the",
+     "title,",
+     "like"
+    ]
+   ],
+   "chars_lost": 4,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/png/png-3.html.pdf",
+   "class": "content",
+   "pages_before": 120,
+   "pages_after": 122,
+   "words": 38276,
+   "words_after": 38278,
+   "top_vectors": [],
+   "census_diff": {},
+   "first_word_diff": [
+    235,
+    [
+     "Indexed-color,",
+     "greyscale,",
+     "and",
+     "truecolor",
+     "images",
+     "are"
+    ],
+    [
+     "Indexed-",
+     "color,",
+     "greyscale,",
+     "and",
+     "truecolor",
+     "images"
+    ]
+   ],
+   "chars_lost": 0,
+   "chars_gained": 11
+  },
+  {
+   "doc": "test/running/css-gcpm-3.html.pdf",
+   "class": "clipped",
+   "pages_before": 27,
+   "pages_after": 27,
+   "words": 6132,
+   "words_after": 6137,
+   "top_vectors": [],
+   "census_diff": {},
+   "first_word_diff": [
+    297,
+    [
+     "www-style@w3.org.",
+     "This",
+     "document",
+     "is",
+     "governed",
+     "by"
+    ],
+    [
+     "www-",
+     "style@w3.org.",
+     "This",
+     "document",
+     "is",
+     "governed"
+    ]
+   ],
+   "chars_lost": 4,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/selectors/content.html.pdf",
+   "class": "reflow-reorder",
+   "pages_before": 2,
+   "pages_after": 2,
+   "words": 74,
+   "words_after": 74,
+   "top_vectors": [],
+   "census_diff": {},
+   "first_word_diff": [
+    66,
+    [
+     "All",
+     "pseudo-element",
+     "tests",
+     "\u2022",
+     "Disabled",
+     "\u2022"
+    ],
+    [
+     "Disabled",
+     "All",
+     "pseudo-element",
+     "tests",
+     "\u2022",
+     "\u2022"
+    ]
+   ],
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/selectors/selectors-4.html.pdf",
+   "class": "content",
+   "pages_before": 83,
+   "pages_after": 84,
+   "words": 24923,
+   "words_after": 24932,
+   "top_vectors": [],
+   "census_diff": {},
+   "first_word_diff": [
+    293,
+    [
+     "www-style@w3.org.",
+     "This",
+     "document",
+     "is",
+     "governed",
+     "by"
+    ],
+    [
+     "www-",
+     "style@w3.org.",
+     "This",
+     "document",
+     "is",
+     "governed"
+    ]
+   ],
+   "chars_lost": 20,
+   "chars_gained": 1
+  },
+  {
+   "doc": "test/sizing/css2-visudet.html.pdf",
+   "class": "clipped",
+   "pages_before": 21,
+   "pages_after": 21,
+   "words": 7666,
+   "words_after": 7655,
+   "top_vectors": [],
+   "census_diff": {},
+   "first_word_diff": [
+    132,
+    [
+     "'inline-",
+     "block'",
+     "replaced",
+     "elements",
+     "in",
+     "normal"
+    ],
+    [
+     "'inline-block'",
+     "replaced",
+     "elements",
+     "in",
+     "normal",
+     "flow"
+    ]
+   ],
+   "chars_lost": 46,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/surface/compositing-1.html.pdf",
+   "class": "clipped",
+   "pages_before": 36,
+   "pages_after": 36,
+   "words": 8840,
+   "words_after": 8823,
+   "top_vectors": [],
+   "census_diff": {},
+   "first_word_diff": [
+    392,
+    [
+     "www-",
+     "style@w3.org.",
+     "This",
+     "document",
+     "is",
+     "governed"
+    ],
+    [
+     "www-style@w3.org.",
+     "This",
+     "document",
+     "is",
+     "governed",
+     "by"
+    ]
+   ],
+   "chars_lost": 83,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/tables/css2-tables.html.pdf",
+   "class": "clipped",
+   "pages_before": 23,
+   "pages_after": 23,
+   "words": 8232,
+   "words_after": 8228,
+   "top_vectors": [],
+   "census_diff": {},
+   "first_word_diff": [
+    1388,
+    [
+     "tbody",
+     "{",
+     "display:",
+     "table",
+     "}",
+     "{"
+    ],
+    [
+     "{",
+     "display:",
+     "table",
+     "}",
+     "{",
+     "display:"
+    ]
+   ],
+   "chars_lost": 1,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/transform/css-transforms-1.html.pdf",
+   "class": "content",
+   "pages_before": 44,
+   "pages_after": 44,
+   "words": 10459,
+   "words_after": 10465,
+   "top_vectors": [],
+   "census_diff": {},
+   "first_word_diff": [
+    999,
+    [
+     "non-replaced",
+     "inline",
+     "boxes,",
+     "table-column",
+     "boxes,",
+     "and"
+    ],
+    [
+     "non-",
+     "replaced",
+     "inline",
+     "boxes,",
+     "table-column",
+     "boxes,"
+    ]
+   ],
+   "chars_lost": 46,
+   "chars_gained": 9
+  },
+  {
+   "doc": "test/transform/css-transforms-2.html.pdf",
+   "class": "content",
+   "pages_before": 46,
+   "pages_after": 46,
+   "words": 12702,
+   "words_after": 12718,
+   "top_vectors": [],
+   "census_diff": {},
+   "first_word_diff": [
+    842,
+    [
+     "three-",
+     "dimensional",
+     "coordinate",
+     "system,",
+     "the",
+     "elements"
+    ],
+    [
+     "three-dimensional",
+     "coordinate",
+     "system,",
+     "the",
+     "elements",
+     "themselves"
+    ]
+   ],
+   "chars_lost": 10,
+   "chars_gained": 67
+  },
+  {
+   "doc": "test/ua/rendering.html.pdf",
+   "class": "clipped",
+   "pages_before": 61,
+   "pages_after": 61,
+   "words": 18354,
+   "words_after": 18345,
+   "top_vectors": [],
+   "census_diff": {},
+   "first_word_diff": [
+    1149,
+    [
+     "aspect-",
+     "ratio",
+     "property,",
+     "it",
+     "means",
+     "that"
+    ],
+    [
+     "aspect-ratio",
+     "property,",
+     "it",
+     "means",
+     "that",
+     "if"
+    ]
+   ],
+   "chars_lost": 48,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wm/css-writing-modes-4.html.pdf",
+   "class": "content",
+   "pages_before": 64,
+   "pages_after": 64,
+   "words": 16680,
+   "words_after": 16709,
+   "top_vectors": [],
+   "census_diff": {},
+   "first_word_diff": [
+    196,
+    [
+     "\u201ccss-writing-",
+     "modes\u201d",
+     "in",
+     "the",
+     "title,",
+     "like"
+    ],
+    [
+     "\u201ccss-",
+     "writing-modes\u201d",
+     "in",
+     "the",
+     "title,",
+     "like"
+    ]
+   ],
+   "chars_lost": 43,
+   "chars_gained": 117
+  },
+  {
+   "doc": "test/woff/woff1.html.pdf",
+   "class": "clipped",
+   "pages_before": 28,
+   "pages_after": 28,
+   "words": 8778,
+   "words_after": 8769,
+   "top_vectors": [],
+   "census_diff": {},
+   "first_word_diff": [
+    93,
+    [
+     "@font-face",
+     "rules.",
+     "Any",
+     "properly",
+     "licensed",
+     "TrueType/OpenType/Open"
+    ],
+    [
+     "@font-",
+     "face",
+     "rules.",
+     "Any",
+     "properly",
+     "licensed"
+    ]
+   ],
+   "chars_lost": 37,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/woff2/woff2.html.pdf",
+   "class": "clipped",
+   "pages_before": 33,
+   "pages_after": 33,
+   "words": 11873,
+   "words_after": 11874,
+   "top_vectors": [],
+   "census_diff": {},
+   "first_word_diff": [
+    1354,
+    [
+     "metadata",
+     "WOFF2Header",
+     "and",
+     "private",
+     "data",
+     "blocks."
+    ],
+    [
+     "WOFF2Header",
+     "metadata",
+     "and",
+     "private",
+     "data",
+     "blocks."
+    ]
+   ],
+   "chars_lost": 3,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-backgrounds/background-clip-content-box-001.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 12,
+   "words_after": 12,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     12
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-backgrounds/reference/background-clip-content-box-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 12,
+   "words_after": 12,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     12
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-break/abspos-in-clipped-overflow-print-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 6,
+   "words_after": 6,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     6
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-break/abspos-in-clipped-overflow-print.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 6,
+   "words_after": 6,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     6
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-break/block-in-inline-001.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 12,
+   "words_after": 12,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     12
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-break/grid/monolithic-overflow-print-ref.html.pdf",
+   "class": "reflow",
+   "pages_before": 3,
+   "pages_after": 3,
+   "words": 26,
+   "words_after": 26,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     20
+    ],
+    [
+     [
+      31.66,
+      0.0
+     ],
+     5
+    ],
+    [
+     [
+      -447.29,
+      13.3
+     ],
+     1
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-break/grid/monolithic-overflow-print.html.pdf",
+   "class": "reflow",
+   "pages_before": 3,
+   "pages_after": 3,
+   "words": 26,
+   "words_after": 26,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     20
+    ],
+    [
+     [
+      31.66,
+      0.0
+     ],
+     5
+    ],
+    [
+     [
+      -447.29,
+      13.3
+     ],
+     1
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-break/root-margin-001-print-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 2,
+   "pages_after": 2,
+   "words": 14,
+   "words_after": 14,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     14
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-break/root-margin-001-print.html.pdf",
+   "class": "translate8",
+   "pages_before": 2,
+   "pages_after": 2,
+   "words": 14,
+   "words_after": 14,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     14
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-color/background-color-hsl-001-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 10,
+   "words_after": 10,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     10
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-color/background-color-hsl-001.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 10,
+   "words_after": 10,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     10
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-color/background-color-rgb-001-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 10,
+   "words_after": 10,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     10
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-color/background-color-rgb-001.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 10,
+   "words_after": 10,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     10
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-content-001.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 12,
+   "words_after": 12,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     12
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-content-002.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 36,
+   "words_after": 36,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     36
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-content-004.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 16,
+   "words_after": 16,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     16
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-content-011.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 16,
+   "words_after": 16,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     16
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-layout-containing-block-absolute-001.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 0,
+   "words_after": 0,
+   "top_vectors": [],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-layout-containing-block-fixed-001.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 0,
+   "words_after": 0,
+   "top_vectors": [],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-layout-formatting-context-float-001.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 0,
+   "words_after": 0,
+   "top_vectors": [],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-layout-formatting-context-margin-001-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 0,
+   "words_after": 0,
+   "top_vectors": [],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-layout-formatting-context-margin-001.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 0,
+   "words_after": 0,
+   "top_vectors": [],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-layout-ignored-cases-no-principal-box-001.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 0,
+   "words_after": 0,
+   "top_vectors": [],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-layout-independent-formatting-context-001.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 24,
+   "words_after": 24,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     24
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-layout-independent-formatting-context-002.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 24,
+   "words_after": 24,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     24
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-layout-independent-formatting-context-003.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 20,
+   "words_after": 20,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     20
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-layout-stacking-context-001.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 7,
+   "words_after": 7,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     7
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-paint-001.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 16,
+   "words_after": 16,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     16
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-paint-002.html.pdf",
+   "class": "reflow",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 10,
+   "words_after": 10,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     9
+    ],
+    [
+     [
+      0.0,
+      0.0
+     ],
+     1
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-paint-004.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 11,
+   "words_after": 11,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     11
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-paint-005.html.pdf",
+   "class": "reflow",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 10,
+   "words_after": 10,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     9
+    ],
+    [
+     [
+      0.0,
+      0.0
+     ],
+     1
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-paint-006.html.pdf",
+   "class": "reflow",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 10,
+   "words_after": 10,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     9
+    ],
+    [
+     [
+      0.0,
+      0.0
+     ],
+     1
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-paint-007.html.pdf",
+   "class": "reflow",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 12,
+   "words_after": 12,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     11
+    ],
+    [
+     [
+      0.0,
+      0.0
+     ],
+     1
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-paint-008.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 11,
+   "words_after": 11,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     11
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-paint-014.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 6,
+   "words_after": 6,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     6
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-paint-015.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 10,
+   "words_after": 10,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     10
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-paint-016.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 10,
+   "words_after": 10,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     10
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-paint-017.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 10,
+   "words_after": 10,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     10
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-paint-018.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 10,
+   "words_after": 10,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     10
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-paint-019.html.pdf",
+   "class": "reflow",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 6,
+   "words_after": 6,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     5
+    ],
+    [
+     [
+      0.0,
+      0.0
+     ],
+     1
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-paint-020.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 10,
+   "words_after": 10,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     10
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-paint-021.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 5,
+   "words_after": 5,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     5
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-paint-022.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 12,
+   "words_after": 12,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     12
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-paint-025.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 6,
+   "words_after": 6,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     6
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-paint-047.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 8,
+   "words_after": 8,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     8
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-paint-048.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 8,
+   "words_after": 8,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     8
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-paint-clip-001-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 0,
+   "words_after": 0,
+   "top_vectors": [],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-paint-clip-001.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 0,
+   "words_after": 0,
+   "top_vectors": [],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-paint-clip-002-ref.html.pdf",
+   "class": "clipped",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 73,
+   "words_after": 73,
+   "top_vectors": [],
+   "census_diff": {},
+   "first_word_diff": [
+    0,
+    [
+     "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+     "This",
+     "text",
+     "should",
+     "be",
+     "clipped"
+    ],
+    [
+     "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+     "This",
+     "text",
+     "should",
+     "be",
+     "clipped"
+    ]
+   ],
+   "chars_lost": 1,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-paint-clip-002.html.pdf",
+   "class": "clipped",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 73,
+   "words_after": 73,
+   "top_vectors": [],
+   "census_diff": {},
+   "first_word_diff": [
+    0,
+    [
+     "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+     "This",
+     "text",
+     "should",
+     "be",
+     "clipped"
+    ],
+    [
+     "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+     "This",
+     "text",
+     "should",
+     "be",
+     "clipped"
+    ]
+   ],
+   "chars_lost": 1,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-paint-clip-003-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 73,
+   "words_after": 73,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     73
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-paint-clip-003.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 73,
+   "words_after": 73,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     73
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-paint-clip-004-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 73,
+   "words_after": 73,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     73
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-paint-clip-004.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 73,
+   "words_after": 73,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     73
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-paint-clip-005.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 74,
+   "words_after": 74,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     74
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-paint-clip-006-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 74,
+   "words_after": 74,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     74
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-paint-clip-006.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 74,
+   "words_after": 74,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     74
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-paint-clip-015.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 12,
+   "words_after": 12,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     12
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-paint-clip-016.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 12,
+   "words_after": 12,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     12
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-paint-clip-017.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 12,
+   "words_after": 12,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     12
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-paint-clip-018.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 12,
+   "words_after": 12,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     12
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-paint-clip-019.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 17,
+   "words_after": 17,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     17
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-paint-containing-block-absolute-001-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 0,
+   "words_after": 0,
+   "top_vectors": [],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-paint-containing-block-absolute-001.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 0,
+   "words_after": 0,
+   "top_vectors": [],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-paint-containing-block-fixed-001-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 0,
+   "words_after": 0,
+   "top_vectors": [],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-paint-containing-block-fixed-001.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 0,
+   "words_after": 0,
+   "top_vectors": [],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-paint-formatting-context-float-001-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 0,
+   "words_after": 0,
+   "top_vectors": [],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-paint-formatting-context-float-001.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 0,
+   "words_after": 0,
+   "top_vectors": [],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-paint-formatting-context-margin-001-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 0,
+   "words_after": 0,
+   "top_vectors": [],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-paint-formatting-context-margin-001.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 0,
+   "words_after": 0,
+   "top_vectors": [],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-paint-ignored-cases-internal-table-001-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 1,
+   "words_after": 1,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     1
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-paint-ignored-cases-internal-table-001a.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 1,
+   "words_after": 1,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     1
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-paint-ignored-cases-internal-table-001b.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 1,
+   "words_after": 1,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     1
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-paint-ignored-cases-no-principal-box-001-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 0,
+   "words_after": 0,
+   "top_vectors": [],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-paint-ignored-cases-no-principal-box-001.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 0,
+   "words_after": 0,
+   "top_vectors": [],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-paint-ignored-cases-ruby-containing-block-001-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 0,
+   "words_after": 0,
+   "top_vectors": [],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-paint-ignored-cases-ruby-containing-block-001.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 0,
+   "words_after": 0,
+   "top_vectors": [],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-paint-ignored-cases-ruby-stacking-and-clipping-001-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 0,
+   "words_after": 0,
+   "top_vectors": [],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-paint-ignored-cases-ruby-stacking-and-clipping-001.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 0,
+   "words_after": 0,
+   "top_vectors": [],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-paint-independent-formatting-context-001.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 24,
+   "words_after": 24,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     24
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-paint-independent-formatting-context-002.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 24,
+   "words_after": 24,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     24
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-paint-independent-formatting-context-003.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 20,
+   "words_after": 20,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     20
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-paint-stacking-context-001-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 7,
+   "words_after": 7,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     7
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-paint-stacking-context-001a.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 7,
+   "words_after": 7,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     7
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/contain-paint-stacking-context-001b.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 7,
+   "words_after": 7,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     7
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/reference/contain-content-011-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 16,
+   "words_after": 16,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     16
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/reference/contain-layout-cell-001-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 15,
+   "words_after": 15,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     15
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/reference/contain-layout-ifc-022-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 12,
+   "words_after": 12,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     12
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/reference/contain-paint-001-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 16,
+   "words_after": 16,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     16
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/reference/contain-paint-007-ref.html.pdf",
+   "class": "reflow",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 12,
+   "words_after": 12,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     11
+    ],
+    [
+     [
+      0.0,
+      0.0
+     ],
+     1
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/reference/contain-paint-008-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 11,
+   "words_after": 11,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     11
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/reference/contain-paint-022-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 12,
+   "words_after": 12,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     12
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/reference/contain-paint-047-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 8,
+   "words_after": 8,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     8
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/reference/contain-paint-clip-015-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 12,
+   "words_after": 12,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     12
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/reference/contain-paint-clip-019-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 17,
+   "words_after": 17,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     17
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/reference/contain-paint-ifc-011-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 36,
+   "words_after": 36,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     36
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/reference/contain-paint-independent-formatting-context-001-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 24,
+   "words_after": 24,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     24
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-contain/reference/contain-paint-independent-formatting-context-003-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 20,
+   "words_after": 20,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     20
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-counter-styles/counter-name-case-sensitive-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 6,
+   "words_after": 6,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     6
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-counter-styles/counter-name-case-sensitive.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 6,
+   "words_after": 6,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     6
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-counter-styles/counter-suffix-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 22,
+   "words_after": 22,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     22
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-counter-styles/counter-suffix.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 24,
+   "words_after": 24,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     24
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-flexbox/reference/align-content-001-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 11,
+   "words_after": 11,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     11
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-fonts/font-size-zero-1-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 2,
+   "words_after": 2,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     2
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-fonts/font-size-zero-1.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 2,
+   "words_after": 2,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     2
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-grid/anonymous-grid-items-001.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 14,
+   "words_after": 14,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     14
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-grid/grid-fragmentation-between-rows-001-print-ref.tentative.html.pdf",
+   "class": "translate8",
+   "pages_before": 2,
+   "pages_after": 2,
+   "words": 23,
+   "words_after": 23,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     23
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-grid/grid-fragmentation-between-rows-001-print.tentative.html.pdf",
+   "class": "translate8",
+   "pages_before": 2,
+   "pages_after": 2,
+   "words": 23,
+   "words_after": 23,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     23
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-grid/reference/anonymous-grid-items-001-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 14,
+   "words_after": 14,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     14
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-lists/counter-001-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 38,
+   "words_after": 38,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     38
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-lists/counter-001.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 38,
+   "words_after": 38,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     38
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-lists/counter-002-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 46,
+   "words_after": 46,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     46
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-lists/counter-002.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 46,
+   "words_after": 46,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     46
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-multicol/baseline-000-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 12,
+   "words_after": 12,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     12
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-multicol/baseline-000.html.pdf",
+   "class": "reflow-reorder",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 13,
+   "words_after": 13,
+   "top_vectors": [],
+   "census_diff": {},
+   "first_word_diff": [
+    11,
+    [
+     "PA",
+     "SS"
+    ],
+    [
+     "SS",
+     "PA"
+    ]
+   ],
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-multicol/column-balancing-paged-001-print-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 3,
+   "words_after": 3,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     3
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-multicol/column-balancing-paged-001-print.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 3,
+   "words_after": 3,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     3
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-multicol/column-count-used-001.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 12,
+   "words_after": 12,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     12
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-multicol/column-height-001.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 12,
+   "words_after": 12,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     12
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-multicol/column-rule-002-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 10,
+   "words_after": 10,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     10
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-multicol/column-rule-002.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 10,
+   "words_after": 10,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     10
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-multicol/multicol-breaking-002-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 30,
+   "words_after": 30,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     30
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-multicol/multicol-breaking-002.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 30,
+   "words_after": 30,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     30
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-multicol/multicol-list-item-007-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 10,
+   "words_after": 10,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     10
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-multicol/multicol-list-item-007.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 10,
+   "words_after": 10,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     10
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-multicol/multicol-nested-029-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 8,
+   "words_after": 8,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     8
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-multicol/multicol-nested-029.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 8,
+   "words_after": 8,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     8
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-multicol/multicol-rule-nested-balancing-003-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 0,
+   "words_after": 0,
+   "top_vectors": [],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-multicol/multicol-rule-nested-balancing-003.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 0,
+   "words_after": 0,
+   "top_vectors": [],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-multicol/multicol-span-all-004-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 19,
+   "words_after": 19,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     19
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-multicol/multicol-span-all-004.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 19,
+   "words_after": 19,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     19
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-multicol/multicol-span-all-005-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 32,
+   "words_after": 32,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     32
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-multicol/multicol-span-all-005.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 32,
+   "words_after": 32,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     32
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-multicol/multicol-width-004-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 12,
+   "words_after": 12,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     12
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-multicol/multicol-width-004.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 12,
+   "words_after": 12,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     12
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-multicol/multicol-zero-height-003-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 10,
+   "words_after": 10,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     10
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-multicol/multicol-zero-height-003.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 10,
+   "words_after": 10,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     10
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-multicol/nested-oofs-in-relative-multicol.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 0,
+   "words_after": 0,
+   "top_vectors": [],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-multicol/overflow-unsplittable-001-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 0,
+   "words_after": 0,
+   "top_vectors": [],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-multicol/overflow-unsplittable-001.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 0,
+   "words_after": 0,
+   "top_vectors": [],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-multicol/reference/nested-oofs-in-relative-multicol-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 0,
+   "words_after": 0,
+   "top_vectors": [],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/block-ellipsis-001.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 20,
+   "words_after": 20,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     20
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/block-ellipsis-012.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 6,
+   "words_after": 6,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     6
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/block-ellipsis-013.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 13,
+   "words_after": 13,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     13
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/block-ellipsis-014.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 13,
+   "words_after": 13,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     13
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/block-ellipsis-016.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 6,
+   "words_after": 6,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     6
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/block-ellipsis-017.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 13,
+   "words_after": 13,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     13
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/block-ellipsis-023.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 15,
+   "words_after": 15,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     15
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/block-ellipsis-024.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 15,
+   "words_after": 15,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     15
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/block-ellipsis-029.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 11,
+   "words_after": 11,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     11
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/block-ellipsis-034.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 7,
+   "words_after": 7,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     7
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/block-ellipsis-038.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 4,
+   "words_after": 4,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     4
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/block-ellipsis-041.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 12,
+   "words_after": 12,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     12
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/continue-001.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 24,
+   "words_after": 24,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     24
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/line-clamp-001.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 8,
+   "words_after": 8,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     8
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/line-clamp-005.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 6,
+   "words_after": 6,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     6
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/line-clamp-006.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 10,
+   "words_after": 10,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     10
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/line-clamp-007.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 10,
+   "words_after": 10,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     10
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/line-clamp-008.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 8,
+   "words_after": 8,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     8
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/line-clamp-009.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 10,
+   "words_after": 10,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     10
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/line-clamp-011.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 8,
+   "words_after": 8,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     8
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/line-clamp-012.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 10,
+   "words_after": 10,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     10
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/line-clamp-013.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 10,
+   "words_after": 10,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     10
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/line-clamp-017.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 8,
+   "words_after": 8,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     8
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/line-clamp-019.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 8,
+   "words_after": 8,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     8
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/line-clamp-022.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 10,
+   "words_after": 10,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     10
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/line-clamp-023.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 10,
+   "words_after": 10,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     10
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/line-clamp-024.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 10,
+   "words_after": 10,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     10
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/line-clamp-025.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 10,
+   "words_after": 10,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     10
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/line-clamp-030.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 8,
+   "words_after": 8,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     8
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/line-clamp-031.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 9,
+   "words_after": 9,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     9
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/line-clamp-034.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 10,
+   "words_after": 10,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     10
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/line-clamp-035.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 8,
+   "words_after": 8,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     8
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/line-clamp-037.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 10,
+   "words_after": 10,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     10
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/line-clamp-038.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 10,
+   "words_after": 10,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     10
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/line-clamp-042.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 8,
+   "words_after": 8,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     8
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-001.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 8,
+   "words_after": 8,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     8
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-004.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 8,
+   "words_after": 8,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     8
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-005.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 8,
+   "words_after": 8,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     8
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-006.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 10,
+   "words_after": 10,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     10
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-007.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 10,
+   "words_after": 10,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     10
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-011.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 2,
+   "words_after": 2,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     2
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-013.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 8,
+   "words_after": 8,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     8
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-015.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 8,
+   "words_after": 8,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     8
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-017.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 8,
+   "words_after": 8,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     8
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-018.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 8,
+   "words_after": 8,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     8
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-019.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 8,
+   "words_after": 8,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     8
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-021.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 8,
+   "words_after": 8,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     8
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-022.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 8,
+   "words_after": 8,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     8
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-028.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 8,
+   "words_after": 8,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     8
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-029.html.pdf",
+   "class": "translate8-collapsed",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 8,
+   "words_after": 8,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      3.0
+     ],
+     8
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-030.html.pdf",
+   "class": "translate8-collapsed",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 8,
+   "words_after": 8,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      3.0
+     ],
+     8
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-032.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 8,
+   "words_after": 8,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     8
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-037.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 2,
+   "words_after": 2,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     2
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-045.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 13,
+   "words_after": 13,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     13
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-058.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 7,
+   "words_after": 7,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     7
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-059.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 6,
+   "words_after": 6,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     6
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-060.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 6,
+   "words_after": 6,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     6
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-061.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 6,
+   "words_after": 6,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     6
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-062.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 6,
+   "words_after": 6,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     6
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-with-ruby-001.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 11,
+   "words_after": 11,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     11
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-with-ruby-002.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 8,
+   "words_after": 8,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     8
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-with-ruby-003.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 13,
+   "words_after": 13,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     13
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/line-clamp-auto-with-ruby-004.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 8,
+   "words_after": 8,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     8
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/line-clamp-balance-003.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 22,
+   "words_after": 22,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     22
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/line-clamp-balance-006.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 23,
+   "words_after": 23,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     23
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/line-clamp-with-abspos-002.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 8,
+   "words_after": 8,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     8
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/line-clamp-with-abspos-011.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 8,
+   "words_after": 8,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     8
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/line-clamp-with-abspos-018.html.pdf",
+   "class": "reflow",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 18,
+   "words_after": 18,
+   "top_vectors": [
+    [
+     [
+      0.0,
+      6.0
+     ],
+     10
+    ],
+    [
+     [
+      6.0,
+      6.0
+     ],
+     8
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/line-clamp-with-abspos-021.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 8,
+   "words_after": 8,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     8
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/line-clamp-with-abspos-022.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 8,
+   "words_after": 8,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     8
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/line-clamp-with-block-in-inline-001.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 6,
+   "words_after": 6,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     6
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/line-clamp-with-fixed-pos-016.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 8,
+   "words_after": 8,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     8
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/line-clamp-with-floats-002.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 8,
+   "words_after": 8,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     8
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/line-clamp-with-floats-003.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 8,
+   "words_after": 8,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     8
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/line-clamp-with-floats-005.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 8,
+   "words_after": 8,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     8
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/line-clamp-with-floats-006.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 8,
+   "words_after": 8,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     8
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/reference/block-ellipsis-001-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 19,
+   "words_after": 19,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     19
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/reference/block-ellipsis-012-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 6,
+   "words_after": 6,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     6
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/reference/block-ellipsis-013-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 13,
+   "words_after": 13,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     13
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/reference/block-ellipsis-016-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 6,
+   "words_after": 6,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     6
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/reference/block-ellipsis-023-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 15,
+   "words_after": 15,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     15
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/reference/block-ellipsis-029-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 11,
+   "words_after": 11,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     11
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/reference/block-ellipsis-034-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 7,
+   "words_after": 7,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     7
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/reference/block-ellipsis-038-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 4,
+   "words_after": 4,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     4
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/reference/block-ellipsis-041-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 12,
+   "words_after": 12,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     12
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/reference/continue-001-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 24,
+   "words_after": 24,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     24
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/reference/line-clamp-011-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 8,
+   "words_after": 8,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     8
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/reference/line-clamp-012-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 10,
+   "words_after": 10,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     10
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/reference/line-clamp-013-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 10,
+   "words_after": 10,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     10
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/reference/line-clamp-022-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 10,
+   "words_after": 10,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     10
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/reference/line-clamp-023-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 10,
+   "words_after": 10,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     10
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/reference/line-clamp-auto-005-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 8,
+   "words_after": 8,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     8
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/reference/line-clamp-auto-011-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 2,
+   "words_after": 2,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     2
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/reference/line-clamp-auto-018-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 8,
+   "words_after": 8,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     8
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/reference/line-clamp-auto-019-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 8,
+   "words_after": 8,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     8
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/reference/line-clamp-auto-021-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 8,
+   "words_after": 8,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     8
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/reference/line-clamp-auto-028-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 8,
+   "words_after": 8,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     8
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/reference/line-clamp-auto-029-ref.html.pdf",
+   "class": "translate8-collapsed",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 8,
+   "words_after": 8,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      3.0
+     ],
+     8
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/reference/line-clamp-auto-032-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 8,
+   "words_after": 8,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     8
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/reference/line-clamp-auto-045-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 13,
+   "words_after": 13,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     13
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/reference/line-clamp-auto-058-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 6,
+   "words_after": 6,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     6
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/reference/line-clamp-auto-with-ruby-001-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 11,
+   "words_after": 11,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     11
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/reference/line-clamp-auto-with-ruby-003-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 13,
+   "words_after": 13,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     13
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/reference/line-clamp-balance-003-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 21,
+   "words_after": 21,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     21
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/reference/line-clamp-balance-006-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 22,
+   "words_after": 22,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     22
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/reference/line-clamp-with-abspos-001-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 8,
+   "words_after": 8,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     8
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/reference/line-clamp-with-abspos-018-ref.html.pdf",
+   "class": "reflow",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 18,
+   "words_after": 18,
+   "top_vectors": [
+    [
+     [
+      0.0,
+      6.0
+     ],
+     10
+    ],
+    [
+     [
+      6.0,
+      6.0
+     ],
+     8
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/reference/line-clamp-with-floats-001-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 8,
+   "words_after": 8,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     8
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/reference/line-clamp-with-floats-005-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 8,
+   "words_after": 8,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     8
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/reference/webkit-line-clamp-001-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 10,
+   "words_after": 10,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     10
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/reference/webkit-line-clamp-005-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 8,
+   "words_after": 8,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     8
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/reference/webkit-line-clamp-006-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 10,
+   "words_after": 10,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     10
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/reference/webkit-line-clamp-007-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 8,
+   "words_after": 8,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     8
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/reference/webkit-line-clamp-009-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 6,
+   "words_after": 6,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     6
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/reference/webkit-line-clamp-010-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 10,
+   "words_after": 10,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     10
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/reference/webkit-line-clamp-011-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 10,
+   "words_after": 10,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     10
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/reference/webkit-line-clamp-016-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 4,
+   "words_after": 4,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     4
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/reference/webkit-line-clamp-024-ref.html.pdf",
+   "class": "reflow-reorder",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 9,
+   "words_after": 9,
+   "top_vectors": [],
+   "census_diff": {},
+   "first_word_diff": [
+    0,
+    [
+     "Before",
+     "Line",
+     "1",
+     "Line",
+     "2",
+     "Line\u2026"
+    ],
+    [
+     "Line",
+     "1",
+     "Line",
+     "2",
+     "Before",
+     "Line\u2026"
+    ]
+   ],
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/reference/webkit-line-clamp-027-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 16,
+   "words_after": 16,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     16
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/reference/webkit-line-clamp-030-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 8,
+   "words_after": 8,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     8
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/webkit-line-clamp-007.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 8,
+   "words_after": 8,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     8
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/webkit-line-clamp-009.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 6,
+   "words_after": 6,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     6
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/webkit-line-clamp-010.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 10,
+   "words_after": 10,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     10
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/webkit-line-clamp-011.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 10,
+   "words_after": 10,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     10
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/webkit-line-clamp-016.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 4,
+   "words_after": 4,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     4
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/webkit-line-clamp-024.html.pdf",
+   "class": "reflow-reorder",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 10,
+   "words_after": 10,
+   "top_vectors": [],
+   "census_diff": {},
+   "first_word_diff": [
+    0,
+    [
+     "Before",
+     "Line",
+     "1",
+     "Line",
+     "2",
+     "Line"
+    ],
+    [
+     "Line",
+     "1",
+     "Line",
+     "2",
+     "Before",
+     "Line"
+    ]
+   ],
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/webkit-line-clamp-027.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 16,
+   "words_after": 16,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     16
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/webkit-line-clamp-030.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 8,
+   "words_after": 8,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     8
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-overflow/line-clamp/webkit-line-clamp-with-max-height.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 8,
+   "words_after": 8,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     8
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-page/layers-001-print-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 2,
+   "pages_after": 2,
+   "words": 0,
+   "words_after": 0,
+   "top_vectors": [],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-page/layers-001-print.html.pdf",
+   "class": "translate8",
+   "pages_before": 2,
+   "pages_after": 2,
+   "words": 0,
+   "words_after": 0,
+   "top_vectors": [],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-page/layers-003-print-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 2,
+   "pages_after": 2,
+   "words": 0,
+   "words_after": 0,
+   "top_vectors": [],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-page/layers-003-print.html.pdf",
+   "class": "translate8",
+   "pages_before": 2,
+   "pages_after": 2,
+   "words": 0,
+   "words_after": 0,
+   "top_vectors": [],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-page/margin-boxes/auto-margins-001-print.html.pdf",
+   "class": "reflow",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 52,
+   "words_after": 52,
+   "top_vectors": [
+    [
+     [
+      40.34,
+      6.0
+     ],
+     9
+    ],
+    [
+     [
+      6.0,
+      6.0
+     ],
+     7
+    ],
+    [
+     [
+      26.36,
+      6.0
+     ],
+     7
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-tables/anonymous-table-ws-001-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 14,
+   "words_after": 14,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     14
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-tables/anonymous-table-ws-001.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 14,
+   "words_after": 14,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     14
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-tables/border-collapse-empty-cell-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 0,
+   "words_after": 0,
+   "top_vectors": [],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-tables/border-collapse-empty-cell.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 0,
+   "words_after": 0,
+   "top_vectors": [],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-tables/height-distribution/percentage-sizing-of-table-cell-007-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 0,
+   "words_after": 0,
+   "top_vectors": [],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-tables/height-distribution/percentage-sizing-of-table-cell-007.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 0,
+   "words_after": 0,
+   "top_vectors": [],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-tables/visibility-collapse-colspan-003-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 16,
+   "words_after": 16,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     16
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-tables/visibility-collapse-colspan-003.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 17,
+   "words_after": 17,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     17
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-text/hyphens/hyphens-manual-010.html.pdf",
+   "class": "reflow",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 27,
+   "words_after": 27,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     18
+    ],
+    [
+     [
+      33.01,
+      0.0
+     ],
+     8
+    ],
+    [
+     [
+      -440.16,
+      13.3
+     ],
+     1
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-text/hyphens/hyphens-none-shy-on-2nd-line-001.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 4,
+   "words_after": 4,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     4
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-text/hyphens/hyphens-vertical-001.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 13,
+   "words_after": 13,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     13
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-text/hyphens/reference/hyphens-manual-010-ref.html.pdf",
+   "class": "reflow",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 27,
+   "words_after": 27,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     18
+    ],
+    [
+     [
+      33.01,
+      0.0
+     ],
+     8
+    ],
+    [
+     [
+      -440.16,
+      13.3
+     ],
+     1
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-text/hyphens/reference/hyphens-none-shy-on-2nd-line-001-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 4,
+   "words_after": 4,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     4
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-text/hyphens/reference/hyphens-vertical-001-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 13,
+   "words_after": 13,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     13
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-text/letter-spacing/letter-spacing-percent-001.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 67,
+   "words_after": 67,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     67
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-text/letter-spacing/reference/letter-spacing-percent-001-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 67,
+   "words_after": 67,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     67
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-text/line-breaking/line-breaking-replaced-004.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 9,
+   "words_after": 9,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     9
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-text/line-breaking/reference/line-breaking-replaced-004-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 9,
+   "words_after": 9,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     9
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-text/overflow-wrap/overflow-wrap-cluster-002.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 15,
+   "words_after": 15,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     15
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-text/overflow-wrap/reference/overflow-wrap-cluster-001-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 15,
+   "words_after": 15,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     15
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-text/tab-size/tab-size-spacing-002-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 27,
+   "words_after": 27,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     27
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-text/tab-size/tab-size-spacing-002.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 27,
+   "words_after": 27,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     27
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-text/text-indent/reference/text-indent-percentage-002-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 12,
+   "words_after": 12,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     12
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-text/text-indent/text-indent-percentage-003.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 12,
+   "words_after": 12,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     12
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-text/text-transform/reference/text-transform-tailoring-003-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 12,
+   "words_after": 12,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     12
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-text/text-transform/text-transform-tailoring-003.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 12,
+   "words_after": 12,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     12
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-text/white-space/control-chars-00D.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 32,
+   "words_after": 32,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     32
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-text/white-space/reference/control-chars-00D-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 32,
+   "words_after": 32,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     32
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-text/white-space/reference/white-space-normal-011-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 26,
+   "words_after": 26,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     26
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-text/white-space/reference/white-space-pre-011-ref.html.pdf",
+   "class": "reflow",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 34,
+   "words_after": 34,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     26
+    ],
+    [
+     [
+      33.01,
+      0.0
+     ],
+     7
+    ],
+    [
+     [
+      -440.16,
+      13.3
+     ],
+     1
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-text/white-space/reference/white-space-pre-wrap-justify-005-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 24,
+   "words_after": 24,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     24
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-text/white-space/white-space-normal-011.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 26,
+   "words_after": 26,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     26
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-text/white-space/white-space-pre-011.html.pdf",
+   "class": "reflow",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 34,
+   "words_after": 34,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     26
+    ],
+    [
+     [
+      33.01,
+      0.0
+     ],
+     7
+    ],
+    [
+     [
+      -440.16,
+      13.3
+     ],
+     1
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-text/white-space/white-space-pre-wrap-justify-005.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 24,
+   "words_after": 24,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     24
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-text/word-break/auto-phrase/reference/word-break-auto-phrase-001-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 18,
+   "words_after": 18,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     18
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-text/word-break/auto-phrase/word-break-auto-phrase-001.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 18,
+   "words_after": 18,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     18
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-text/word-break/reference/word-break-break-all-inline-005-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 19,
+   "words_after": 19,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     19
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-text/word-break/reference/word-break-keep-all-005-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 16,
+   "words_after": 16,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     16
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-text/word-break/word-break-break-all-inline-005.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 19,
+   "words_after": 19,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     19
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-text/word-break/word-break-keep-all-005.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 16,
+   "words_after": 16,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     16
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-text/word-spacing/reference/word-spacing-percent-001-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 51,
+   "words_after": 51,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     51
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-text/word-spacing/word-spacing-percent-001.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 51,
+   "words_after": 51,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     51
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-values/angle-units-001.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 12,
+   "words_after": 12,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     12
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-values/calc-width-block-1-ref.html.pdf",
+   "class": "translate8-collapsed",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 35,
+   "words_after": 35,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      5.25
+     ],
+     35
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-values/calc-width-block-1.html.pdf",
+   "class": "translate8-collapsed",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 35,
+   "words_after": 35,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      5.25
+     ],
+     35
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-will-change/will-change-abspos-cb-001-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 0,
+   "words_after": 0,
+   "top_vectors": [],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-will-change/will-change-abspos-cb-001.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 0,
+   "words_after": 0,
+   "top_vectors": [],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-will-change/will-change-abspos-cb-002-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 0,
+   "words_after": 0,
+   "top_vectors": [],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-will-change/will-change-abspos-cb-002.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 0,
+   "words_after": 0,
+   "top_vectors": [],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-will-change/will-change-abspos-cb-003-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 0,
+   "words_after": 0,
+   "top_vectors": [],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-will-change/will-change-abspos-cb-003.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 0,
+   "words_after": 0,
+   "top_vectors": [],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-will-change/will-change-fixedpos-cb-001-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 0,
+   "words_after": 0,
+   "top_vectors": [],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-will-change/will-change-fixedpos-cb-001.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 0,
+   "words_after": 0,
+   "top_vectors": [],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-will-change/will-change-fixedpos-cb-002-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 0,
+   "words_after": 0,
+   "top_vectors": [],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-will-change/will-change-fixedpos-cb-002.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 1,
+   "words_after": 1,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     1
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-will-change/will-change-fixedpos-cb-004-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 0,
+   "words_after": 0,
+   "top_vectors": [],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-will-change/will-change-fixedpos-cb-004.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 0,
+   "words_after": 0,
+   "top_vectors": [],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-will-change/will-change-fixedpos-cb-005-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 0,
+   "words_after": 0,
+   "top_vectors": [],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-will-change/will-change-fixedpos-cb-005.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 1,
+   "words_after": 1,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     1
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-will-change/will-change-transform-image-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 0,
+   "words_after": 0,
+   "top_vectors": [],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-will-change/will-change-transform-inline-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 12,
+   "words_after": 12,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     12
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-will-change/will-change-transform-inline.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 12,
+   "words_after": 12,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     12
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-will-change/will-change-transform-zero-size-child-overflow-visible-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 4,
+   "words_after": 4,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     4
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-will-change/will-change-transform-zero-size-child-overflow-visible.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 4,
+   "words_after": 4,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     4
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-writing-modes/available-size-006.html.pdf",
+   "class": "translate8",
+   "pages_before": 2,
+   "pages_after": 2,
+   "words": 13,
+   "words_after": 13,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     13
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-writing-modes/ch-units-vrl-004.html.pdf",
+   "class": "reflow",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 49,
+   "words_after": 49,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     47
+    ],
+    [
+     [
+      -437.86,
+      13.3
+     ],
+     1
+    ],
+    [
+     [
+      41.66,
+      0.0
+     ],
+     1
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-writing-modes/flexbox_align-items-stretch-writing-modes-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 12,
+   "words_after": 12,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     12
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-writing-modes/flexbox_align-items-stretch-writing-modes.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 12,
+   "words_after": 12,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     12
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-writing-modes/logical-props-003.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 13,
+   "words_after": 13,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     13
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-writing-modes/orthogonal-cell-001-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 16,
+   "words_after": 16,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     16
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-writing-modes/orthogonal-cell-001.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 16,
+   "words_after": 16,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     16
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-writing-modes/reference/available-size-002-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 12,
+   "words_after": 12,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     12
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-writing-modes/reference/ch-units-vrl-001-ref.html.pdf",
+   "class": "reflow",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 49,
+   "words_after": 49,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     47
+    ],
+    [
+     [
+      -437.86,
+      13.3
+     ],
+     1
+    ],
+    [
+     [
+      41.66,
+      0.0
+     ],
+     1
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-writing-modes/reference/logical-props-001-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 13,
+   "words_after": 13,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     13
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-writing-modes/reference/sideways-lr-main-axis-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 0,
+   "words_after": 0,
+   "top_vectors": [],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-writing-modes/reference/text-combine-upright-sideways-002-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 14,
+   "words_after": 14,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     14
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-writing-modes/sideways-lr-main-axis.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 0,
+   "words_after": 0,
+   "top_vectors": [],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-writing-modes/table-progression-001-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 9,
+   "words_after": 9,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     9
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-writing-modes/table-progression-002-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 10,
+   "words_after": 10,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     10
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-writing-modes/table-progression-vlr-002.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 10,
+   "words_after": 10,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     10
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-writing-modes/table-progression-vrl-001.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 9,
+   "words_after": 9,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     9
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-writing-modes/table-progression-vrl-002.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 10,
+   "words_after": 10,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     10
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-writing-modes/text-combine-upright-letter-spacing-001-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 3,
+   "words_after": 3,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     3
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-writing-modes/text-combine-upright-letter-spacing-001.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 3,
+   "words_after": 3,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     3
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-writing-modes/text-combine-upright-sideways-002.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 14,
+   "words_after": 14,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     14
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-writing-modes/vrl-text-orientation-sideways-alongside-vrl-floats-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 0,
+   "words_after": 0,
+   "top_vectors": [],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-writing-modes/vrl-text-orientation-sideways-alongside-vrl-floats.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 0,
+   "words_after": 0,
+   "top_vectors": [],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-writing-modes/wm-propagation-body-041.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 0,
+   "words_after": 0,
+   "top_vectors": [],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-writing-modes/writing-mode-initial-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 1,
+   "words_after": 1,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     1
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/css-writing-modes/writing-mode-initial.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 1,
+   "words_after": 1,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     1
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/reference/nothing.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 5,
+   "words_after": 5,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     5
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/css/reference/pass_if_pass_below.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 10,
+   "words_after": 10,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     10
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/mathml/presentation-markup/fractions/frac-invalid-2-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 9,
+   "words_after": 9,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     9
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/mathml/presentation-markup/fractions/frac-invalid-2.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 9,
+   "words_after": 9,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     9
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/mathml/presentation-markup/mrow/semantics-002-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 36,
+   "words_after": 36,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     36
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/mathml/presentation-markup/mrow/semantics-002.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 36,
+   "words_after": 36,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     36
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/mathml/presentation-markup/operators/mo-invisibleoperators-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 1,
+   "words_after": 1,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     1
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/mathml/presentation-markup/operators/mo-invisibleoperators.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 1,
+   "words_after": 1,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     1
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/mathml/presentation-markup/operators/mo-lspace-rspace-2-ref.html.pdf",
+   "class": "reflow",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 95,
+   "words_after": 95,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     93
+    ],
+    [
+     [
+      0.0,
+      0.0
+     ],
+     2
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/mathml/presentation-markup/operators/mo-lspace-rspace-2.html.pdf",
+   "class": "reflow",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 95,
+   "words_after": 95,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     93
+    ],
+    [
+     [
+      0.0,
+      0.0
+     ],
+     2
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/mathml/presentation-markup/operators/op-dict-4-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 4,
+   "words_after": 4,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     4
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/mathml/presentation-markup/operators/op-dict-4.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 4,
+   "words_after": 4,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     4
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/mathml/presentation-markup/scripts/mmultiscript-002-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 1,
+   "words_after": 1,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     1
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/mathml/presentation-markup/scripts/mmultiscript-002.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 1,
+   "words_after": 1,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     1
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/mathml/presentation-markup/scripts/munder-mover-align-accent-true-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 14,
+   "words_after": 14,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     14
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/mathml/presentation-markup/scripts/munder-mover-align-accent-true.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 14,
+   "words_after": 14,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     14
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/mathml/presentation-markup/scripts/munderover-align-accent-false-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 21,
+   "words_after": 21,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     21
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/mathml/presentation-markup/scripts/munderover-align-accent-false.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 21,
+   "words_after": 21,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     21
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/mathml/presentation-markup/spaces/mspace-percentage-001-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 12,
+   "words_after": 12,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     12
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/mathml/presentation-markup/spaces/mspace-percentage-001.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 12,
+   "words_after": 12,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     12
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/mathml/presentation-markup/tables/columnspan-rowspan-002.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 9,
+   "words_after": 9,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     9
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/mathml/presentation-markup/tables/columnspan-rowspan-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 9,
+   "words_after": 9,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     9
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/mathml/relations/css-styling/anchor-mathbackground-001-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 2,
+   "words_after": 2,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     2
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/mathml/relations/css-styling/anchor-mathbackground-001.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 2,
+   "words_after": 2,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      6.0
+     ],
+     2
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/mathml/relations/css-styling/first-line-first-letter-pseudo-elements-001-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 11,
+   "words_after": 11,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     11
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/mathml/relations/css-styling/first-line-first-letter-pseudo-elements-001.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 11,
+   "words_after": 11,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     11
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/mathml/relations/css-styling/mathvariant-font-style-font-weight-ref.html.pdf",
+   "class": "reflow",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 32,
+   "words_after": 32,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     27
+    ],
+    [
+     [
+      30.35,
+      0.0
+     ],
+     4
+    ],
+    [
+     [
+      -443.89,
+      13.3
+     ],
+     1
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/mathml/relations/css-styling/mathvariant-font-style-font-weight.html.pdf",
+   "class": "reflow",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 32,
+   "words_after": 32,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     27
+    ],
+    [
+     [
+      30.35,
+      0.0
+     ],
+     4
+    ],
+    [
+     [
+      -443.89,
+      13.3
+     ],
+     1
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/mathml/relations/css-styling/out-of-flow/absolutely-positioned-001-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 11,
+   "words_after": 11,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     11
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/mathml/relations/css-styling/out-of-flow/absolutely-positioned-001.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 11,
+   "words_after": 11,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     11
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/mathml/relations/css-styling/padding-border-margin/padding-border-margin-001-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 32,
+   "words_after": 32,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     32
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/mathml/relations/css-styling/padding-border-margin/padding-border-margin-001.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 32,
+   "words_after": 32,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     32
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/mathml/relations/html5-tree/integration-point-1-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 11,
+   "words_after": 11,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     11
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/mathml/relations/html5-tree/integration-point-1.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 11,
+   "words_after": 11,
+   "top_vectors": [
+    [
+     [
+      6.0,
+      0.0
+     ],
+     11
+    ]
+   ],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/svg/extensibility/foreignObject/foreign-object-size-ref.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 0,
+   "words_after": 0,
+   "top_vectors": [],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wpt/svg/extensibility/foreignObject/foreign-object-size.html.pdf",
+   "class": "translate8",
+   "pages_before": 1,
+   "pages_after": 1,
+   "words": 0,
+   "words_after": 0,
+   "top_vectors": [],
+   "census_diff": {},
+   "chars_lost": 0,
+   "chars_gained": 0
+  },
+  {
+   "doc": "test/wspace/css-text-3.html.pdf",
+   "class": "content",
+   "pages_before": 70,
+   "pages_after": 71,
+   "words": 21348,
+   "words_after": 21373,
+   "top_vectors": [],
+   "census_diff": {},
+   "first_word_diff": [
+    1453,
+    [
+     "a",
+     "\u00b6",
+     "combination",
+     "(-Kore).",
+     "Historical",
+     "documents"
+    ],
+    [
+     "\u00b6",
+     "a",
+     "combination",
+     "(-Kore).",
+     "Historical",
+     "documents"
+    ]
+   ],
+   "chars_lost": 2,
+   "chars_gained": 98
+  },
+  {
+   "doc": "test/xref/css-content-3.html.pdf",
+   "class": "clipped",
+   "pages_before": 36,
+   "pages_after": 37,
+   "words": 8268,
+   "words_after": 8269,
+   "top_vectors": [],
+   "census_diff": {},
+   "first_word_diff": [
+    245,
+    [
+     "\u201ccss-content\u201d",
+     "in",
+     "the",
+     "title,",
+     "like",
+     "this:"
+    ],
+    [
+     "\u201ccss-",
+     "content\u201d",
+     "in",
+     "the",
+     "title,",
+     "like"
+    ]
+   ],
+   "chars_lost": 20,
+   "chars_gained": 0
+  }
+ ]
+}

@@ -29,7 +29,7 @@
                               nf-attrs nk-element ns-html attr-at af-name
                               af-name-span af-value af-value-span af-next]]
             [nome.svghints :refer [sh-sheet]]
-            [nome.tags :refer [tag-ol tag-li tag-img tag-table]]
+            [nome.tags :refer [tag-ol tag-li tag-img tag-table tag-body]]
             [kin.lang :refer [defn defdata return let set while if
                               comment do and + - * < > <= >= == != quot
                               bit-or]]))
@@ -710,7 +710,16 @@
          58 119 104 101 114 101 40 116 97 98 108 101 91 99 101 108 108 115 112 97 99 105 110 103 98 111 114 100 101 114 45 115 112 97 99 105 110 103
          99 101 108 108 112 97 100 100 105 110 103
          34 93 41 62 58 119 104 101 114 101 40 116 98 111 100 121 44 116 104 101 97 100 44 116 102 111 111 116 41 62 58 119 104 101 114 101 40 116 114 41 62 58 119 104 101 114 101 40 116 100 44 116 104 41 44 58 119 104 101 114 101 40 116 97 98 108 101 91
-         34 93 41 62 58 119 104 101 114 101 40 116 114 41 62 58 119 104 101 114 101 40 116 100 44 116 104 41 123 112 97 100 100 105 110 103 58]
+         34 93 41 62 58 119 104 101 114 101 40 116 114 41 62 58 119 104 101 114 101 40 116 100 44 116 104 41 123 112 97 100 100 105 110 103 58
+         58 119 104 101 114 101 40 98 111 100 121 91
+         109 97 114 103 105 110 104 101 105 103 104 116
+         116 111 112 109 97 114 103 105 110
+         109 97 114 103 105 110 119 105 100 116 104
+         108 101 102 116 109 97 114 103 105 110
+         34 93 41 123 109 97 114 103 105 110 45 116 111 112 58
+         112 120 59 109 97 114 103 105 110 45 98 111 116 116 111 109 58
+         34 93 41 123 109 97 114 103 105 110 45 108 101 102 116 58
+         112 120 59 109 97 114 103 105 110 45 114 105 103 104 116 58]
   :accessors {^I32 lh-frag-len [^I32 ignored]
               ^I32 lh-frag-byte [^I32 ignored ^I32 i]})
 
@@ -718,13 +727,16 @@
 ;; `start`, `value` and `reversed` (5, 6 and 7); and the reversed list's three
 ;; (8 to 10) -- the whole rule for a bare `reversed`, then the two halves of
 ;; one with a `start`. 22 to 24 are the table's `cellspacing` (P8.9 CD38), 25
-;; to 27 its `cellpadding` (CD45).
+;; to 27 its `cellpadding` (CD45). 28 to 36 are the body's margin attributes
+;; (D1464): the selector head, the four names, then the two declaration
+;; halves for each axis.
 (defdata lh-frag-slots
   :emitter kin.lang/flat-array
   :stride 2
   :data [0 33 33 28 61 2 63 17 80 26 106 5 111 5 116 8 124 56 180 27 207 38 245 5
          250 6 256 11 267 2 269 4 273 1 274 4 278 3 281 11 292 22 314 3
-         317 13 330 11 341 14 355 11 366 68 434 37]
+         317 13 330 11 341 14 355 11 366 68 434 37
+         471 12 483 12 495 9 504 11 515 10 525 15 540 17 557 16 573 16]
   :accessors {^I32 lh-frag-count [^I32 ignored]
               ^I32 lh-frag-at [^I32 ignored ^I32 k ^I32 field]})
 
@@ -996,6 +1008,46 @@
           (set el (+ el 1))))
     (return rules)))
 
+;; HTML 15.3.2 (D1464): for `margin-top`/`margin-bottom`, then for
+;; `margin-left`/`margin-right`, "the first attribute that exists maps to the
+;; pixel length property on the body element" -- `marginheight` then
+;; `topmargin` for the first pair, `marginwidth` then `leftmargin` for the
+;; second (the container frame's attributes, the table's third row, need a
+;; frame, which nome never has). A value that fails the rules for parsing
+;; non-negative integers is no hint, and the attribute after it is NOT tried
+;; ("the value of the attribute that was found"): the user-agent sheet's
+;; `body { margin: 8px }` answers instead. Written like `cellspacing`:
+;; `:where(body[marginheight="0"]){margin-top:0px;margin-bottom:0px}`.
+(defn ^I32 bm-axis [^Cells nodes ^Cells attrs ^Cells text ^I32 el
+                    ^I32 first ^I32 second ^I32 head ^I32 tail ^:mut ^Cells out]
+  (let [^:mut ^I32 name first
+        ^:mut ^I32 a (lh-attr nodes attrs text el first)]
+    (if (< a 0)
+      (do (set name second)
+          (set a (lh-attr nodes attrs text el second))))
+    (if (< a 0) (return 0))
+    (let [^I32 at (attr-at attrs a (af-value))
+          ^I32 span (attr-at attrs a (af-value-span))
+          ^I32 d (lh-digits-at text at span)]
+      (if (< d 0) (return 0))
+      (let [^I32 v (lh-int text at span d)]
+        (if (< v 0) (return 0))
+        (lh-push-frag out 28) (lh-push-frag out name)
+        (lh-push-frag out 14) (lh-push-string out text at span)
+        (lh-push-frag out head) (lh-push-int out v)
+        (lh-push-frag out tail) (lh-push-int out v)
+        (lh-push-frag out 17)
+        (return 1)))))
+
+(defn ^I32 bm-append [^Cells nodes ^Cells attrs ^Cells text ^:mut ^Cells out]
+  (let [^I32 n (node-count nodes) ^:mut ^I32 el 0 ^:mut ^I32 rules 0]
+    (while (< el n)
+      (do (if (== (lh-is-tag nodes el (tag-body)) 1)
+            (do (set rules (+ rules (bm-axis nodes attrs text el 29 30 33 34 out)))
+                (set rules (+ rules (bm-axis nodes attrs text el 31 32 35 36 out)))))
+          (set el (+ el 1))))
+    (return rules)))
+
 (defn ^:pub ^I32 lh-sheet [^Cells nodes ^Cells attrs ^Cells text
                            ^:mut ^Cells out]
   (comment "The list and image-attribute hints for one document, as UTF-8 bytes of")
@@ -1040,5 +1092,6 @@
                       (set rules (+ rules 1)))))))
           (set el (+ el 1))))
     (let [^I32 image-rules (ih-append nodes attrs text out)
-          ^I32 table-rules (th-append nodes attrs text out)]
-      (return (+ (+ rules image-rules) table-rules)))))
+          ^I32 table-rules (th-append nodes attrs text out)
+          ^I32 body-rules (bm-append nodes attrs text out)]
+      (return (+ (+ (+ rules image-rules) table-rules) body-rules)))))

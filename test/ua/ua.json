@@ -137,6 +137,12 @@
       "html": "<p dir=auto>x</p>",
       "prop": "direction",
       "want": "html=ltr head=ltr style=ltr body=ltr p=ltr"
+    },
+    {
+      "name": "the body's 8px margin, HTML 15.3.2's default (D1464)",
+      "html": "<div>x</div>",
+      "prop": "margin-left",
+      "want": "html=0 head=0 style=0 body=8px div=0"
     }
   ],
   "unparsed": [

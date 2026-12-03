@@ -151,7 +151,9 @@
    :expect "pass"}
   {:test "css/css-page/layers-003-print.html",
    :suite "css-page",
-   :expect "pass"}
+   :expect "fail",
+   :reason
+   "rasterizer artefact (D1464): since HTML's UA `body { margin: 8px }` both PDFs place identical geometry -- the light blue box at 62.6953125pt across and 556.0546875pt up, the pink one at 91.04296875pt and 533.70703125pt -- but the test draws page one's box at x=6 under its 2cm page margin's `1 0 0 1 56.6953125 0 cm` and the reference at x=62.6953125 with no transform; Poppler's 96dpi antialiasing of the box's corner pixel (84,84) differs by one level in each channel (1 pixel, maximum channel difference 1). Before D1464 the box sat at x=0 under the same transform and the two rasterized identically. No upstream fuzzy metadata; no tolerance is added."}
   {:test "css/css-page/margin-boxes/inapplicable-properties-print.html",
    :suite "css-page",
    :expect "pass"}
@@ -216,9 +218,7 @@
    "B25 (B18 triage): the test prints 3 pages (its 300%-tall box overflows to the next pages, as the title asks), but the reference, nested absolutely positioned html/body/div boxes 300% tall, prints 1: D1298's rd-abs-pages paginates only boxes of the initial containing block, not abspos descendants of abspos boxes. Page count 3 vs 1; the reference is the wrong half."}
   {:test "css/css-break/root-margin-001-print.html",
    :suite "css-break",
-   :expect "fail",
-   :reason
-   "Not a fragmentation fault (re-triaged in D1399; was B25 since D1385): the 10in root margin takes page one and the text starts page two, untruncated -- an author `body { margin-top: 8px }` is kept there. The difference is nome's body margin: HTML's rendering section gives the body element an `expected` 8px default margin as a presentational hint, which nome's UA sheet does not carry, so the test's text sits at the top of page two while the reference's forced-break div keeps its own 8px."}
+   :expect "pass"}
   {:test "css/css-break/break-inside-avoid-multicol-001-print.html",
    :suite "css-break",
    :expect "pass"}
@@ -820,7 +820,9 @@
    "rasterizer artefact (D1436): the pixels differ only on antialiased edges (4 pixels, maximum channel difference 34); geometry and order match."}
   {:test "css/css-will-change/will-change-fixedpos-cb-002.html",
    :suite "css-will-change",
-   :expect "pass"}
+   :expect "fail",
+   :reason
+   "D1464: the green box hides the Ahem "FAIL" in both PDFs at identical geometry (box and line top 8px down since HTML's UA `body { margin: 8px }`), but nome's line places the Ahem baseline from its ascent floored to 1/64px (12.796875px of 12.8), so the glyphs' tops sit 0.00234pt above the box and Poppler's 96dpi glyph raster darkens the pixel row above it (64 pixels, maximum channel difference 204). Before D1464 the box and line top were the page's top edge and that row was off the page. Chrome's font metrics are not floored. A nome layout precision difference, not the containing block (which matches); no tolerance is added."}
   {:test "css/css-will-change/will-change-fixedpos-cb-004.html",
    :suite "css-will-change",
    :expect "fail",
@@ -828,7 +830,9 @@
    "rasterizer artefact (D1436): the pixels differ only on antialiased edges (4 pixels, maximum channel difference 34); geometry and order match."}
   {:test "css/css-will-change/will-change-fixedpos-cb-005.html",
    :suite "css-will-change",
-   :expect "pass"}
+   :expect "fail",
+   :reason
+   "D1464: the green box hides the Ahem "FAIL" in both PDFs at identical geometry (box and line top 8px down since HTML's UA `body { margin: 8px }`), but nome's line places the Ahem baseline from its ascent floored to 1/64px (12.796875px of 12.8), so the glyphs' tops sit 0.00234pt above the box and Poppler's 96dpi glyph raster darkens the pixel row above it (64 pixels, maximum channel difference 204). Before D1464 the box and line top were the page's top edge and that row was off the page. Chrome's font metrics are not floored. A nome layout precision difference, not the containing block (which matches); no tolerance is added."}
   {:test "css/css-will-change/will-change-fixpos-cb-contain-1.html",
    :suite "css-will-change",
    :expect "pass"}

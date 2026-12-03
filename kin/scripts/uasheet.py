@@ -181,6 +181,24 @@ def main():
     # would report eighteen dropped at-rules that the spec never wrote.
     body = "\n".join(l for l in "\n".join(taken).splitlines() if l.strip() != NS)
 
+    # BODY_MARGIN (D1464) is 15.3.2's PROSE default, which no `<pre><code>`
+    # block carries: for `margin-top`/`margin-bottom` and
+    # `margin-left`/`margin-right`, "if none of the attributes for a property
+    # are found, or if the value of the attribute that was found cannot be
+    # parsed successfully, then a default value of 8px is expected to be used
+    # for that property instead." Every browser says it as a user-agent rule,
+    # `body { margin: 8px }`, and so does nome: placed
+    # right after the 15.3.2 block it belongs to, at the user-agent origin, so
+    # an author's `body { margin: 0 }` or `* { margin: 0 }` beats it and the
+    # attributes the table names (`marginheight`, `topmargin`, `marginwidth`,
+    # `leftmargin`) arrive as presentational hints above it -- written per
+    # document beside `cellspacing` (`kin/counters.kin`, `bm-append`).
+    # The anchor is checked, so a reworded 15.3.2 fails here by name.
+    PAGE_RULE = "html, body { display: block; }\n"
+    if body.count(PAGE_RULE) != 1:
+        sys.exit("uasheet: 15.3.2's `html, body { display: block; }` not found once")
+    body = body.replace(PAGE_RULE, PAGE_RULE + "body { margin: 8px; }\n")
+
     # DIR_SUPPLEMENT is the one piece of this sheet NOT extracted from the
     # spec: 15.3.5's own rules for the `dir` attribute --
     #   [dir]:dir(ltr), bdi:dir(ltr), input[type=tel i]:dir(ltr) { direction: ltr; }
@@ -289,6 +307,9 @@ def main():
 ;; the rules CSS already states for a sheet from anywhere. `bb ua` counts
 ;; what survives, so the gap is a number and not a belief.
 ;;
+;; One rule is 15.3.2's prose default rather than a block: `body {{ margin:
+;; 8px; }}`, the value HTML expects when no `marginheight`/`marginwidth`
+;; attribute gives one (D1464; see `uasheet.py`'s `BODY_MARGIN`).
 ;; The final rules supplement HTML with GCPM footnote defaults and a
 ;; nome-authored supplement for the `dir` attribute, appended because the
 ;; spec's own rules for it use `:dir()`, which nome does not parse (see
