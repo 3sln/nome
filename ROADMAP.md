@@ -17225,6 +17225,23 @@ Check `pgrep -f check-kin` first.
 
 ## Found in kin, not ours to fix here
 
+### Open kin issues and the workarounds to remove when they close
+
+Owner rule (2026-12-03): a kin problem found while working gets a 3sln/kin
+issue, a row here, and a workaround in nome (a kin form override, a split
+form, a host helper) so work keeps moving. When an issue closes, remove its
+workaround and tick the row.
+
+| [ ] | kin issue | Problem | nome workaround to remove |
+|---|---|---|---|
+| [ ] | [#2](https://github.com/3sln/kin/issues/2) | Rust E0499/E0716: nested calls reusing a `&mut` arena or taking a temporary | the inner call bound to a `let` first (see below) |
+| [ ] | [#3](https://github.com/3sln/kin/issues/3) | codegen performance (bounds checks, shifts/bit-scans, hash maps; S-E) | none; measured only |
+| [ ] | [#4](https://github.com/3sln/kin/issues/4) | K-PAR: no checked parallel-for form | host port forms over the PP0 executor (`zlib-each` D1479, `tape-inputs`/`tape-each` D1480) |
+| [ ] | [#5](https://github.com/3sln/kin/issues/5) | templates take at most ten arguments (`{0}`–`{9}`) | D1480's port form split in two (`tape-inputs` hands over the inputs, `tape-each` runs the jobs) |
+| [ ] | [#6](https://github.com/3sln/kin/issues/6) | Rust passes read-only `Cells` as `&mut` | `shared_view` (one `unsafe` helper in the Rust port, D1480), sound because kin never writes a non-`^:mut` parameter; Go's race detector checks the same jobs |
+
+### Older notes
+
 Recorded so they are not rediscovered. Neither blocks nome; both would be kin
 issues if nome ever needs them.
 

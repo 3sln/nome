@@ -4,6 +4,7 @@ Repo: /Users/raystubbs/Projects/@3sln/nome. Kin sources `kin/*.kin` emit to `gen
 
 ## Hard rules
 - KIN FIRST, NOT KIN ONLY: put as much logic in kin as can cleanly go there, especially pure logic. Platform-dependent code, or code that is much faster or better done host-specifically and isn't huge or complex, may live in the host; thin plumbing in hosts is fine. Justify host additions in the D row. Codegen-level changes go in ~/Projects/@3sln/kin (separate commits, its own tests).
+- KIN PROBLEMS DON'T BLOCK: when kin (the language/codegen) gets in the way, do NOT edit ~/Projects/@3sln/kin. Report the problem to the coordinator (who opens a 3sln/kin issue and adds a row to ROADMAP's "Open kin issues and the workarounds to remove" table), and work around it in nome (a kin form override, a split form, a host helper) so the work keeps moving. Name the workaround in your D row so it can be removed when the issue closes.
 - NEVER modify ~/Projects/@3sln/flint. Leave other projects' files and processes alone. Never run `go clean -cache`.
 - Commit by explicit path only (never `git add -A`, `.`, or `-a`), including changed `gen/` files; never commit `.mutation-lock` or build dirs. Push to origin main after committing.
 - Commit message ends with a `Co-Authored-By:` line naming your own model/tool (e.g. `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>` or `Co-Authored-By: Codex <noreply@openai.com>`).
