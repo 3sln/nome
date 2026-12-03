@@ -14314,7 +14314,7 @@ have it.
 
 ## Phase 8 — Conformance, performance, parallelism
 
-- [~] **P8.1 — The acceptance harness.** See `TESTING.md`.
+- [x] **P8.1 — The acceptance harness.** See `TESTING.md`.
   - [x] **Real document workload (D1131).** `test/acceptance/` has 24 invoices,
     receipts, quotes, letters, reports, labels, certificates, statements, a resume
     and a packing list; bundled fonts, PNG/JPEG assets and no network.
@@ -14326,7 +14326,7 @@ have it.
   - [x] General fragment assertions (D1382): `bb fragassert` checks page
     range, `PageOf`, sizes, continuations, order, off-page and child-in-parent
     over every inventory input, against `test/fragassert/known.json`.
-  **Open (D1450 triage, D1452, D1456):** the differential is 72/72 (D1420, D1452); a static `placeholder` is printed and a drop-down `select`'s value starts where Chrome's does (D1452); the reviewed Chrome 158 re-pin is DONE (D1456: all 72 references reproduce exactly, scores unchanged); the drop-down `select`'s width is DONE too (D1457: its arrow room is the widget's own 12px, not 18px of end padding, and `appearance: none` drops it).
+  **Open (D1450 triage, D1452, D1456):** the differential is 72/72 (D1420, D1452); a static `placeholder` is printed and a drop-down `select`'s value starts where Chrome's does (D1452); the reviewed Chrome 158 re-pin is DONE (D1456: all 72 references reproduce exactly, scores unchanged); the drop-down `select`'s width is DONE too (D1457: its arrow room is the widget's own 12px, not 18px of end padding, and `appearance: none` drops it). **Closed 2026-12-03:** nothing in its Open line remains.
 - [x] **P8.2 — WPT subset (D1205).** Pinned BSD-3-Clause static reftests,
   CC0 Ahem, complete dependency hashes and pass/fail/skip reasons. `bb wpt`
   ratchets passes and reports improvements, with stable shards and suite rates.
