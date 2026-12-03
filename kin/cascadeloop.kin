@@ -77,7 +77,7 @@
             [nome.port :refer [blob-u8 blob-len cells-len cells-at cells-push
                                cells-set cells-drop]]
             [nome.dom :refer [node-count node-at first-child nf-kind nf-next
-                              nf-parent nf-shadow nf-ns ns-html nk-element
+                              nf-parent nf-shadow nf-ns ns-html nk-element name-folds doc-xml
                               nf-tag nk-document]]
             [nome.tags :refer [tag-html tag-body]]
             [nome.sheet :refer [url-ref rule-count rule-at rf-kind rf-first-kid
@@ -309,7 +309,7 @@
                 ^:mut ^I32 tk 3
                 ^:mut ^I32 ak (sel-key-attr)
                 ^:mut ^I32 w3 0]
-            (if (== (node-at nodes el3 (nf-ns)) (ns-html))
+            (if (== (name-folds nodes el3) 1)
               (do (set tk (sel-key-type))
                   (set ak (sel-key-attr-html))))
             (let [^I32 nk3 (cw-el-key cel q2 0)
@@ -1113,7 +1113,7 @@
                   (cw-bucket-add bt bl size (sel-key-type)
                                  (sel-token-key b toks (cells-at sels (+ t 1)) 1)
                                  o)
-                  (if (!= (cells-at sels (+ t 2)) 100)
+                  (if (or (!= (cells-at sels (+ t 2)) 100) (== (doc-xml nodes) 1))
                     (cw-bucket-add bt bl size 3 (sel-token-key b toks (cells-at sels (+ t 1)) 0) o))
                   (set j (+ j 1)))))
             (do (if (== (cells-at skey 0) (sel-key-any))
@@ -1131,7 +1131,7 @@
                   (cw-bucket-add bt bl size (cells-at skey 0) (cells-at skey 1) o))
                 (if (== (cells-at skey 0) (sel-key-type))
                   (let [^I32 typed (cells-at ix (+ row 3))]
-                    (if (!= (cells-at sels (+ typed 2)) 100)
+                    (if (or (!= (cells-at sels (+ typed 2)) 100) (== (doc-xml nodes) 1))
                       (cw-bucket-add bt bl size 3 (sel-token-key b toks (cells-at sels (+ typed 1)) 0) o)))))))
           (set o (+ o 1)))))
     (let [^:mut ^I32 p lo]
@@ -1144,7 +1144,7 @@
               ^I32 an (cw-el-key cel p 4)
               ^:mut ^I32 typekind 3
               ^:mut ^I32 attrkind (sel-key-attr)]
-          (if (== (node-at nodes el (nf-ns)) (ns-html))
+          (if (== (name-folds nodes el) 1)
             (do (set typekind (sel-key-type))
                 (set attrkind (sel-key-attr-html))))
           (cells-drop cur 0)

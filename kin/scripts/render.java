@@ -108,14 +108,21 @@ public class Render {
         // AND THE BUNDLE (D954): the resolved `Document` marshalled, which is
         // `driver.go`'s `--stage=bundle` asked of the Java host.
         if (stage.equals("bundle")) {
-            nome.Document d = eng.expand(source(file));
+            nome.Document d = "1".equals(System.getenv("NOME_DRIVER_TREE")) ? eng.expandTree(replayTree(source(file))) : eng.expand(source(file));
             if (!root.isEmpty()) d.resolve(eng);
             System.out.print(d.marshal());
             return;
         }
         String html=source(file);
         nome.Medium medium=new nome.Medium(40800,52800,52800,nome.Wm.wmHorizontalTb(),nome.Wm.wmLtr());
-        byte[] pdf=eng.render(html,medium);
+        byte[] pdf;
+        if ("1".equals(System.getenv("NOME_DRIVER_TREE"))) {
+            nome.Document td = eng.expandTree(replayTree(html));
+            td.resolve(eng);
+            pdf = eng.emit(eng.project(td, medium), td);
+        } else {
+            pdf=eng.render(html,medium);
+        }
         if (packs != null) {
             for (String n : packs.takeNotes()) packLog.add("note " + n);
             String logPath = System.getenv("NOME_PACK_LOG");
@@ -173,5 +180,59 @@ public class Render {
             return false;
         });
         return p;
+    }
+
+    // A THIRD-PARTY FRONT END (D1467): driver.go's `replayTree` has the rest.
+    static nome.TreeBuilder replayTree(String html) {
+        nome.Port.Cells nodes = nome.Port.newCells(), attrs = nome.Port.newCells(), text = nome.Port.newCells();
+        int doc = nome.Tree.build(html.getBytes(java.nio.charset.StandardCharsets.UTF_8), nodes, attrs, text,
+                                  nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells());
+        nome.TreeBuilder t = new nome.TreeBuilder(false);
+        replayWalk(nodes, attrs, text, t, doc, t.document());
+        return t;
+    }
+
+    static String str(nome.Port.Cells text, int at, int n) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < n; i++) sb.appendCodePoint(nome.Port.cellsAt(text, at + i));
+        return sb.toString();
+    }
+
+    static final String[] EL_NS = {nome.TreeBuilder.NAMESPACE_HTML, nome.TreeBuilder.NAMESPACE_MATHML, nome.TreeBuilder.NAMESPACE_SVG, ""};
+    static final String[] ATTR_NS = {"", nome.TreeBuilder.NAMESPACE_XLINK, nome.TreeBuilder.NAMESPACE_XML, nome.TreeBuilder.NAMESPACE_XMLNS};
+
+    static void replayWalk(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.TreeBuilder t, int from, int to) {
+        for (int c = nome.Dom.firstChild(nodes, from); c >= 0; c = nome.Dom.nodeAt(nodes, c, nome.Dom.nfNext())) {
+            int at = nome.Dom.nodeAt(nodes, c, nome.Dom.nfStart()), n = nome.Dom.nodeAt(nodes, c, nome.Dom.nfSpan());
+            int kind = nome.Dom.nodeAt(nodes, c, nome.Dom.nfKind());
+            int made = -1;
+            if (kind == nome.Dom.nkElement()) {
+                made = t.element(EL_NS[nome.Dom.nodeAt(nodes, c, nome.Dom.nfNs())], str(text, at, n));
+                for (int a = nome.Dom.nodeAt(nodes, c, nome.Dom.nfAttrs()); a >= 0; a = nome.Dom.attrAt(attrs, a, nome.Dom.afNext()))
+                    t.attr(made, ATTR_NS[nome.Dom.attrAt(attrs, a, nome.Dom.afNs())],
+                           str(text, nome.Dom.attrAt(attrs, a, nome.Dom.afName()), nome.Dom.attrAt(attrs, a, nome.Dom.afNameSpan())),
+                           str(text, nome.Dom.attrAt(attrs, a, nome.Dom.afValue()), nome.Dom.attrAt(attrs, a, nome.Dom.afValueSpan())));
+            } else if (kind == nome.Dom.nkText()) {
+                made = t.text(str(text, at, n));
+            } else if (kind == nome.Dom.nkComment()) {
+                made = t.comment(str(text, at, n));
+            } else if (kind == nome.Dom.nkPi()) {
+                made = t.processingInstruction(str(text, at, n),
+                    str(text, nome.Dom.nodeAt(nodes, c, nome.Dom.nfData()), nome.Dom.nodeAt(nodes, c, nome.Dom.nfDataSpan())));
+            } else if (kind == nome.Dom.nkDoctype()) {
+                int ps = nome.Dom.nodeAt(nodes, c, nome.Dom.nfPublicSpan()), ss = nome.Dom.nodeAt(nodes, c, nome.Dom.nfSystemSpan());
+                made = t.doctype(str(text, at, n),
+                    ps > 0 ? str(text, nome.Dom.nodeAt(nodes, c, nome.Dom.nfPublic()), ps) : "",
+                    ss > 0 ? str(text, nome.Dom.nodeAt(nodes, c, nome.Dom.nfSystem()), ss) : "");
+            }
+            if (made < 0) continue;
+            t.append(to, made);
+            if (kind == nome.Dom.nkElement()) {
+                int frag = nome.Dom.nodeAt(nodes, c, nome.Dom.nfShadow());
+                if (frag >= 0 && nome.Dom.nodeAt(nodes, frag, nome.Dom.nfKind()) == nome.Dom.nkFragment())
+                    replayWalk(nodes, attrs, text, t, frag, made);
+                replayWalk(nodes, attrs, text, t, c, made);
+            }
+        }
     }
 }

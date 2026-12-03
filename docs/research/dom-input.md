@@ -1,4 +1,4 @@
-# DOM input: a "bring your own parser" seam, and an optional XHTML front end (D1466, design for owner review)
+# DOM input: the built DOM as the document input, and an optional XHTML compiler (D1466 design; D1467/D1468 built)
 
 Status: **design only, no code changed.** Written for the owner's 2026-12-03
 direction on XHTML input: "Rather than specifically supporting XHTML, it can
@@ -338,3 +338,39 @@ XHTML-reference WPT cases red.
 3. Follow-ups, not in the estimate: `<?xml-stylesheet?>`; unknown namespaces
    through the builder; expander answers parsed as XML in XML documents; pod
    exposure.
+
+## 6. Owner decision and what was built (2026-12-03, D1467)
+
+The owner approved §5 with one reframing: "rework the SDK so that the built
+DOM is the main input, and then we can have the two compilers and any
+third-party ones." So the seam is not a side door, it is THE input:
+
+    bytes --compiler--> TreeBuilder --ExpandTree--> Document
+
+- **Compilers.** A compiler (a front end) turns bytes into a `TreeBuilder`'s
+  tree. nome's HTML parser is `HTMLCompiler` (Go), `HtmlCompiler` (Rust),
+  `Compiler.HTML` (Java), `Compilers.Html` (C#); `CompilerFor(contentType)` /
+  `compiler_for` / `Engine.compilerFor` / `Engine.CompilerFor` answer nome's
+  own compiler for `text/html` and, when built in (D1468),
+  `application/xhtml+xml`. A third-party compiler implements the one-method
+  interface, or simply builds a `TreeBuilder`; nothing is registered.
+- **`Expand(html)` is the HTML compiler and `ExpandTree`**, internally on its
+  old fast path (the registry comment parsed in rather than inserted), so its
+  output is byte-identical (the four-host inventory, `--expect-identical`).
+- **Per SDK:** Go/Rust/Java/C# `TreeBuilder` + `ExpandTree` (`parse_tree`
+  in Rust for the stepped loop); C `nome_tree_*` + `nome_expand_tree`; C++
+  `nome::TreeBuilder` + `Engine::expand_tree`; Wasm `nome_tree_*` +
+  `nome_parse_tree` and the JS SDK's `nome.tree(xml)` + `engine.expandTree`.
+  pod is unchanged (its protocol is source text).
+- **Kin:** `nome.dombuild` as §2.1; `doc-xml`/`name-folds` in `nome.dom`;
+  the seven selector fold sites and the two bucket kinds use `name-folds`; a
+  rule restricted to the HTML namespace is also filed under the exact-name
+  bucket kind in an XML document only (so an HTML document's buckets are
+  unchanged); `lang-attr-on` (`:lang()`) and `ut-lang-attr` read `xml:lang`
+  first. Unknown namespaces are `ns-other`/`an-other` (-1).
+- **Per-host proof:** `bb driver` renders four documents with
+  `NOME_DRIVER_TREE=1`, where every arm parses the document into arenas of
+  its own and rebuilds it node by node through its host's public builder (a
+  third-party front end in miniature); the four hosts agree, and the tree
+  prints the parsed document's PDF. `bb capi` builds an XML document through
+  C and C++.

@@ -227,7 +227,7 @@ func CwBegin(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells,
 		var tk int32 = 3
 		var ak int32 = selectors.SelKeyAttr()
 		var w3 int32 = 0
-		if dom.NodeAt(nodes, el3, dom.NfNs()) == dom.NsHtml() {
+		if dom.NameFolds(nodes, el3) == 1 {
 			tk = selectors.SelKeyType()
 			ak = selectors.SelKeyAttrHtml()
 		}
@@ -1163,7 +1163,7 @@ func cwSheetMatch(cel *port.Cells, cmt *port.Cells, kept *port.Cells, rules *por
 				for j < acount {
 					var t int32 = ixV[astart+j]
 					CwBucketAdd(bt, bl, size, selectors.SelKeyType(), selectors.SelTokenKey(b, toks, port.CellsAt(sels, t+1), 1), o)
-					if port.CellsAt(sels, t+2) != 100 {
+					if (port.CellsAt(sels, t+2) != 100) || (dom.DocXml(nodes) == 1) {
 						CwBucketAdd(bt, bl, size, 3, selectors.SelTokenKey(b, toks, port.CellsAt(sels, t+1), 0), o)
 					}
 					j += 1
@@ -1187,7 +1187,7 @@ func cwSheetMatch(cel *port.Cells, cmt *port.Cells, kept *port.Cells, rules *por
 				}
 				if port.CellsAt(skey, 0) == selectors.SelKeyType() {
 					var typed int32 = ixV[row+3]
-					if port.CellsAt(sels, typed+2) != 100 {
+					if (port.CellsAt(sels, typed+2) != 100) || (dom.DocXml(nodes) == 1) {
 						CwBucketAdd(bt, bl, size, 3, selectors.SelTokenKey(b, toks, port.CellsAt(sels, typed+1), 0), o)
 					}
 				}
@@ -1205,7 +1205,7 @@ func cwSheetMatch(cel *port.Cells, cmt *port.Cells, kept *port.Cells, rules *por
 		var an int32 = CwElKey(cel, p, 4)
 		var typekind int32 = 3
 		var attrkind int32 = selectors.SelKeyAttr()
-		if dom.NodeAt(nodes, el, dom.NfNs()) == dom.NsHtml() {
+		if dom.NameFolds(nodes, el) == 1 {
 			typekind = selectors.SelKeyType()
 			attrkind = selectors.SelKeyAttrHtml()
 		}

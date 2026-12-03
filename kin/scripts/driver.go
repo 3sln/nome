@@ -497,7 +497,12 @@ func main() {
 	}
 
 	eng := nomeapi.New(cfg)
-	d := eng.Expand(string(src))
+	var d *nomeapi.Document
+	if os.Getenv("NOME_DRIVER_TREE") == "1" {
+		d = eng.ExpandTree(replayTree(src))
+	} else {
+		d = eng.Expand(string(src))
+	}
 	resolved := int32(0)
 	if o.root != "" {
 		resolved = int32(d.Resolve(eng))
@@ -3054,4 +3059,80 @@ func packLog(p *nomeapi.Packs) {
 			die(err.Error())
 		}
 	}
+}
+
+// replayTree is a THIRD-PARTY FRONT END (D1467): the document parsed into
+// arenas of its own and then built again, node by node, through nothing but
+// the public TreeBuilder -- element and attribute names with their namespace
+// URIs, text, comments, processing instructions and the doctype -- the way
+// a parser an embedder brings would build it. A template's contents are
+// replayed as its children (the builder's finish moves them back). With
+// NOME_DRIVER_TREE=1 every document stage renders this tree, and the four
+// hosts must agree on it as they agree on the parsed one.
+func replayTree(src []byte) *nomeapi.TreeBuilder {
+	nodes, attrs, text := port.NewCells(), port.NewCells(), port.NewCells()
+	doc := tree.Build(src, nodes, attrs, text, port.NewCells(), port.NewCells(),
+		port.NewCells(), port.NewCells())
+	str := func(at, n int32) string {
+		var sb strings.Builder
+		for i := int32(0); i < n; i++ {
+			sb.WriteRune(rune(port.CellsAt(text, at+i)))
+		}
+		return sb.String()
+	}
+	elNS := []string{nomeapi.NamespaceHTML, nomeapi.NamespaceMathML, nomeapi.NamespaceSVG, ""}
+	attrNS := []string{"", nomeapi.NamespaceXLink, nomeapi.NamespaceXML, nomeapi.NamespaceXMLNS}
+	t := nomeapi.NewTreeBuilder(false)
+	must := func(err error) {
+		if err != nil {
+			die(err.Error())
+		}
+	}
+	var walk func(from, to int32)
+	walk = func(from, to int32) {
+		for c := dom.FirstChild(nodes, from); c >= 0; c = dom.NodeAt(nodes, c, dom.NfNext()) {
+			at, n := dom.NodeAt(nodes, c, dom.NfStart()), dom.NodeAt(nodes, c, dom.NfSpan())
+			made := int32(-1)
+			switch dom.NodeAt(nodes, c, dom.NfKind()) {
+			case dom.NkElement():
+				el, err := t.Element(elNS[dom.NodeAt(nodes, c, dom.NfNs())], str(at, n))
+				must(err)
+				for a := dom.NodeAt(nodes, c, dom.NfAttrs()); a >= 0; a = dom.AttrAt(attrs, a, dom.AfNext()) {
+					must(t.Attr(el, attrNS[dom.AttrAt(attrs, a, dom.AfNs())],
+						str(dom.AttrAt(attrs, a, dom.AfName()), dom.AttrAt(attrs, a, dom.AfNameSpan())),
+						str(dom.AttrAt(attrs, a, dom.AfValue()), dom.AttrAt(attrs, a, dom.AfValueSpan()))))
+				}
+				made = el
+			case dom.NkText():
+				made = t.Text(str(at, n))
+			case dom.NkComment():
+				made = t.Comment(str(at, n))
+			case dom.NkPi():
+				pi, err := t.ProcessingInstruction(str(at, n), str(dom.NodeAt(nodes, c, dom.NfData()), dom.NodeAt(nodes, c, dom.NfDataSpan())))
+				must(err)
+				made = pi
+			case dom.NkDoctype():
+				pub, sys := "", ""
+				if dom.NodeAt(nodes, c, dom.NfPublicSpan()) > 0 {
+					pub = str(dom.NodeAt(nodes, c, dom.NfPublic()), dom.NodeAt(nodes, c, dom.NfPublicSpan()))
+				}
+				if dom.NodeAt(nodes, c, dom.NfSystemSpan()) > 0 {
+					sys = str(dom.NodeAt(nodes, c, dom.NfSystem()), dom.NodeAt(nodes, c, dom.NfSystemSpan()))
+				}
+				made = t.Doctype(str(at, n), pub, sys)
+			}
+			if made < 0 {
+				continue
+			}
+			must(t.Append(to, made))
+			if dom.NodeAt(nodes, c, dom.NfKind()) == dom.NkElement() {
+				if frag := dom.NodeAt(nodes, c, dom.NfShadow()); frag >= 0 && dom.NodeAt(nodes, frag, dom.NfKind()) == dom.NkFragment() {
+					walk(frag, made)
+				}
+				walk(c, made)
+			}
+		}
+	}
+	walk(doc, t.Document())
+	return t
 }

@@ -1,0 +1,19 @@
+D1467 gates, on the final tree rebased on afbe6daa (D1461; D1462's pack requests included).
+
+remote (GitHub Linux, run 47055300305):
+  engine PASS (5,749), unit PASS, limits PASS, identity PASS, driver PASS,
+  check PASS, harnesses PASS
+  inventory: 1,798 inputs, 1,798 byte-identical, the four hosts agree on every
+  PDF; expect identical: VERDICT PASS (inventory-summary.json)
+  driver's tree stage: driver-tree.txt (four documents, four hosts, and each
+  rebuilt tree prints the parsed document's PDF)
+
+  An earlier run (47045383641, on 50ecb465) failed only unit's Rust arm: a test
+  nested two arena borrows in one call; rewritten to bind first.
+
+local (macOS):
+  api-diff --write, api-diff, seams, release-check, docs --lint,
+  gen kin/hello.kin, tables, research-index: rc=0, no FAIL
+  embedders, capi, wasm, pod, cli, settings: rc=0, no FAIL
+  engine (NOME_REQUIRE_TOOLS=1): 5,768 of 5,768, no SKIP
+  docs --check, package-check: rc=0, no FAIL

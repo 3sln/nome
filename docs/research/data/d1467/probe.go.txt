@@ -1,0 +1,75 @@
+// D1467 mutation probe: the engine rows' XML-document questions, small.
+package main
+
+import (
+	"fmt"
+	"os"
+
+	nome "nome/nome"
+)
+
+func main() {
+	t := nome.NewTreeBuilder(true)
+	ids := map[string]int32{}
+	el := func(parent int32, ns, name string, attrs ...string) int32 {
+		n, err := t.Element(ns, name)
+		if err != nil {
+			panic(err)
+		}
+		for i := 0; i+2 < len(attrs); i += 3 {
+			if err := t.Attr(n, attrs[i], attrs[i+1], attrs[i+2]); err != nil {
+				panic(err)
+			}
+			if attrs[i+1] == "id" {
+				ids[attrs[i+2]] = n
+			}
+		}
+		if err := t.Append(parent, n); err != nil {
+			panic(err)
+		}
+		return n
+	}
+	h := nome.NamespaceHTML
+	root := el(t.Document(), h, "html")
+	st := el(el(root, h, "head"), h, "style")
+	t.Append(st, t.Text(`@namespace x url(http://www.w3.org/1999/xhtml); div{color:red} DIV{color:green} x|DIV{border-top-style:dotted} :is(x|DIV){border-left-style:groove} p:lang(fr){color:blue}`))
+	st2 := el(el(root, h, "head"), h, "style")
+	t.Append(st2, t.Text(`@namespace url(http://www.w3.org/1999/xhtml); DIV{border-bottom-style:dashed}`))
+	body := el(root, h, "body")
+	el(body, h, "DIV", "", "id", "up")
+	el(body, h, "p", "", "id", "p", "", "lang", "en", nome.NamespaceXML, "lang", "fr")
+	tpl := el(body, h, "template", "", "id", "tpl")
+	t.Append(el(tpl, h, "span"), t.Text("hidden"))
+	e := nome.New(nil)
+	d := e.ExpandTree(t)
+	byID := func(id string) int32 {
+		for _, x := range d.Elements() {
+			if d.Attr(x, "id") == id {
+				return x
+			}
+		}
+		return -1
+	}
+	fail := 0
+	chk := func(name, got, want string) {
+		if got != want {
+			fmt.Printf("FAIL %s: got %q want %q\n", name, got, want)
+			fail++
+		}
+	}
+	chk("fold", d.Value(byID("up"), "color"), "green")
+	chk("ns bucket", d.Value(byID("up"), "border-top-style"), "dotted")
+	chk("is() ns bucket", d.Value(byID("up"), "border-left-style"), "groove")
+	chk("default ns bucket", d.Value(byID("up"), "border-bottom-style"), "dashed")
+	chk("xml:lang", d.Value(byID("p"), "color"), "blue")
+	chk("template", d.ChildText(byID("tpl")), "")
+	b := nome.NewTreeBuilder(false)
+	r1, _ := b.Element(h, "html")
+	r2, _ := b.Element(h, "html")
+	b.Append(b.Document(), r1)
+	chk("second root", fmt.Sprint(b.Append(b.Document(), r2) != nil), "true")
+	if fail > 0 {
+		os.Exit(1)
+	}
+	fmt.Println("probe ok")
+}

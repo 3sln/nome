@@ -249,6 +249,13 @@ export class Nome {
     return new Config(this, this.#x, this.#x.nome_config());
   }
 
+  // A document's DOM to build node by node (D1467) -- what a parser you bring
+  // (a `DOMParser`, an XML library) hands the engine; `engine.expandTree(tree)`
+  // expands it. `xml` true makes an XML document.
+  tree(xml = false) {
+    return new TreeBuilder(this, this.#x, this.#x.nome_tree_new(xml ? 1 : 0), xml);
+  }
+
   _guardCall(f) { return this._guard(f); }
   _send(s) { return this.#send(s); }
   _said(n) { return this.#said(n); }
@@ -569,6 +576,18 @@ export class Engine {
     const [p, n] = this._nome._send(source);
     const h = this._nome._guardCall(() => this._x.nome_parse(this._id, p, n));
     this._nome._free(p, n);
+    return this._fixpoint(h, started);
+  }
+
+  // A BUILT TREE, expanded (D1467): the document input every front end feeds --
+  // `expand(source)` is nome's HTML compiler and this. The tree is used up.
+  async expandTree(tree) {
+    const started=performance.now();
+    const h = this._nome._guardCall(() => this._x.nome_parse_tree(this._id, tree._take()));
+    return this._fixpoint(h, started);
+  }
+
+  async _fixpoint(h, started) {
     if (h < 0) throw new Error("nome: the engine refused the document");
     const doc = new Document(this._nome, this._x, h);
     const dr = this._x.nome_driver(this._id, h);
@@ -1062,6 +1081,83 @@ export class ExpandContext {
     r.state = st.state;
     r.has = st.has;
     return r;
+  }
+}
+
+// One document's DOM, built node by node (D1467). Nodes are numbers; a node is made
+// detached and attached once with `append`. Namespaces are URIs ("" is none). A
+// refusal throws, with the builder's sentence.
+export class TreeBuilder {
+  static HTML = "http://www.w3.org/1999/xhtml";
+  static SVG = "http://www.w3.org/2000/svg";
+  static MATHML = "http://www.w3.org/1998/Math/MathML";
+  static XLINK = "http://www.w3.org/1999/xlink";
+  static XML = "http://www.w3.org/XML/1998/namespace";
+  static XMLNS = "http://www.w3.org/2000/xmlns/";
+
+  constructor(nome, x, h, xml) {
+    this._nome = nome;
+    this._x = x;
+    this._h = h;
+    this._xml = xml;
+  }
+
+  get xml() { return this._xml; }
+
+  _strs(strs, f) {
+    const sent = strs.map((s) => this._nome._send(s));
+    try {
+      return this._checked(this._nome._guardCall(() => f(...sent.flat())));
+    } finally {
+      for (const [p, n] of sent) this._nome._free(p, n);
+    }
+  }
+
+  // A REFUSAL IS -1 AND A SENTENCE, not a trap: the module stays usable.
+  _checked(r) {
+    if (r < 0) throw new Error(this._nome._said(this._x.nome_tree_error()));
+    return r;
+  }
+
+  _live() {
+    if (this._h < 0) throw new Error("nome: this tree has been expanded; build another");
+    return this._h;
+  }
+
+  _take() {
+    const h = this._live();
+    this._h = -1;
+    return h;
+  }
+
+  get document() { return this._checked(this._x.nome_tree_document(this._live())); }
+  element(namespace, name) {
+    const t = this._live();
+    return this._strs([namespace, name], (a, b, c, d) => this._x.nome_tree_element(t, a, b, c, d));
+  }
+  attr(el, namespace, name, value) {
+    const t = this._live();
+    this._strs([namespace, name, value], (a, b, c, d, e, f) => this._x.nome_tree_attr(t, el, a, b, c, d, e, f));
+  }
+  text(data) {
+    const t = this._live();
+    return this._strs([data], (a, b) => this._x.nome_tree_text(t, a, b));
+  }
+  comment(data) {
+    const t = this._live();
+    return this._strs([data], (a, b) => this._x.nome_tree_comment(t, a, b));
+  }
+  processingInstruction(target, data) {
+    const t = this._live();
+    return this._strs([target, data], (a, b, c, d) => this._x.nome_tree_pi(t, a, b, c, d));
+  }
+  doctype(name, publicId = "", systemId = "") {
+    const t = this._live();
+    return this._strs([name, publicId, systemId], (a, b, c, d, e, f) => this._x.nome_tree_doctype(t, a, b, c, d, e, f));
+  }
+  append(parent, child) {
+    const t = this._live();
+    this._checked(this._x.nome_tree_append(t, parent, child));
   }
 }
 

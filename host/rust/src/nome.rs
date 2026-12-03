@@ -87,6 +87,7 @@ use crate::nome::shorthand;
 use crate::nome::slots;
 use crate::nome::srcset;
 use crate::nome::tree;
+use crate::nome::dombuild;
 use crate::nome::url;
 use crate::nome::ua;
 use crate::nome::values;
@@ -2275,27 +2276,55 @@ impl Engine {
         // every element the engine annotates reads as stale and is offered
         // again, for ever.
         let full = format!("{}{}", self.registry_comment(), source);
-        let b = full.as_bytes().to_vec();
+        // AN HTML DOCUMENT IS THE HTML COMPILER'S DOM (D1467), with the
+        // registry comment parsed in rather than inserted.
+        let t = compile_html(full.as_bytes());
+        self.parse_built(t, !self.registry_comment().is_empty(), false)
+    }
+
+    /// Stage 0 on a built tree: what `expand_tree` does before its fixpoint,
+    /// for a host that runs the expansion loop itself (`parse`'s twin).
+    pub fn parse_tree(&self, mut t: TreeBuilder) -> Document {
+        let _stage_clock=StageClock::start();
+        t.finish();
+        self.parse_built(t, false, true)
+    }
+
+    /// Stage 0 and stage 1 (SPEC §8) on a built tree: what `expand` does once
+    /// its HTML is parsed.
+    pub fn expand_tree(&self, t: TreeBuilder) -> Document {
+        let mut d = self.parse_tree(t);
+        {
+            let mut guard = ReleaseGuard { d: &mut d };
+            self.run_fixpoint(guard.d);
+        }
+        self.settle(&mut d);
+        d
+    }
+
+    /// A Document around a built tree. `insert` puts the engine's registry
+    /// comment in as the document's first child, which a parsed document has
+    /// had prepended to its source instead.
+    fn parse_built(&self, t: TreeBuilder, prepended: bool, insert: bool) -> Document {
         let mut d = Document::empty(self.cfg.clone());
-        // THE STATE ARENA IS KEPT, not handed over fresh and dropped: the
-        // builder decides the document's quirks mode while parsing and
-        // writes it into `st-doc-quirks`. D571.
-        let mut st = port::Cells::new();
-        d.root = tree::build(
-            &b,
-            &mut d.nodes,
-            &mut d.attrs,
-            &mut d.text,
-            &mut port::Cells::new(),
-            &mut st,
-            &mut port::Cells::new(),
-            &mut port::Cells::new(),
-        );
-        d.quirks = port::cells_at(&mut st, tree::st_doc_quirks()) == 1;
+        d.nodes = t.nodes;
+        d.attrs = t.attrs;
+        d.text = t.text;
+        d.root = t.doc;
+        d.quirks = t.quirks;
+        let mut prepended = prepended;
+        let rc = self.registry_comment();
+        if insert && !rc.is_empty() {
+            let payload = &rc.as_bytes()[4..rc.len() - 3];
+            let c = dombuild::db_comment(&mut d.nodes, &mut d.text, payload);
+            let first = dom::first_child(&mut d.nodes, d.root);
+            dom::insert_before(&mut d.nodes, d.root, c, first);
+            prepended = true;
+        }
         // THE DOCUMENT'S OWN RECORD, READ AND THEN REMOVED -- and read HERE,
-        // because the comment prepended above is in the tree now and a later
-        // reader cannot tell the two apart.
-        Self::take_record(&mut d, !self.registry_comment().is_empty());
+        // because the engine's comment is in the tree now and a later reader
+        // cannot tell the two apart.
+        Self::take_record(&mut d, prepended);
         d
     }
 
@@ -4763,3 +4792,141 @@ pub mod packs {
         }
     }
 }
+
+// ---------------------------------------------------------------------------
+// THE BUILT DOM IS THE DOCUMENT INPUT (D1467). A front end -- a `Compiler` --
+// turns a document's bytes into a `TreeBuilder`'s tree and the engine expands
+// the tree: parse -> DOM -> engine. nome's HTML parser is one Compiler, its
+// XHTML reader another (D1468, optional at build time), a parser an embedder
+// brings a third. `Engine::expand(source)` is the HTML compiler and
+// `expand_tree` composed and gives the bytes it always gave. Every check and
+// every name decision is kin's (`nome.dombuild`); this carries strings across.
+
+/// The namespace URIs nome has codes for. Any other URI is kept apart from
+/// "no namespace" (an `epub:type` attribute does not match `[type]`).
+pub const NAMESPACE_HTML: &str = "http://www.w3.org/1999/xhtml";
+pub const NAMESPACE_SVG: &str = "http://www.w3.org/2000/svg";
+pub const NAMESPACE_MATHML: &str = "http://www.w3.org/1998/Math/MathML";
+pub const NAMESPACE_XLINK: &str = "http://www.w3.org/1999/xlink";
+pub const NAMESPACE_XML: &str = "http://www.w3.org/XML/1998/namespace";
+pub const NAMESPACE_XMLNS: &str = "http://www.w3.org/2000/xmlns/";
+
+/// What a `TreeBuilder` refuses, and what a `Compiler` fails with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TreeError(pub String);
+impl std::fmt::Display for TreeError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { write!(f, "nome: tree: {}", self.0) }
+}
+impl std::error::Error for TreeError {}
+
+/// One document's DOM, built a node at a time. Nodes are `i32` ids; a node is
+/// made detached and attached once with `append`. An XML document compares
+/// element and attribute names exactly in selectors and is never in quirks
+/// mode; an HTML document folds its HTML elements' names, as a parsed one does.
+pub struct TreeBuilder {
+    nodes: port::Cells,
+    attrs: port::Cells,
+    text: port::Cells,
+    doc: i32,
+    xml: bool,
+    quirks: bool,
+    finished: bool,
+}
+
+impl TreeBuilder {
+    /// A document; `xml` makes it an XML document.
+    pub fn new(xml: bool) -> TreeBuilder {
+        let mut nodes = port::Cells::new();
+        let doc = dombuild::db_document(&mut nodes, if xml { 1 } else { 0 });
+        TreeBuilder { nodes, attrs: port::Cells::new(), text: port::Cells::new(), doc, xml, quirks: false, finished: false }
+    }
+    /// The document node, the parent of the root element.
+    pub fn document(&self) -> i32 { self.doc }
+    /// Whether this is an XML document.
+    pub fn xml(&self) -> bool { self.xml }
+    /// A detached element named `name` in `namespace` (a URI; "" is none).
+    pub fn element(&mut self, namespace: &str, name: &str) -> std::result::Result<i32, TreeError> {
+        let ns = dombuild::db_ns_element(namespace.as_bytes());
+        let el = dombuild::db_element(&mut self.nodes, &mut self.text, name.as_bytes(), ns);
+        if el < 0 { return Err(TreeError(format!("not an element name: {:?}", name))); }
+        Ok(el)
+    }
+    /// An attribute on element `el`; a second one of the same name in the
+    /// same namespace is refused, as DOM and XML refuse it.
+    pub fn attr(&mut self, el: i32, namespace: &str, name: &str, value: &str) -> std::result::Result<(), TreeError> {
+        let ns = dombuild::db_ns_attr(namespace.as_bytes());
+        match dombuild::db_attr(&mut self.nodes, &mut self.attrs, &mut self.text, el, name.as_bytes(), ns, value.as_bytes()) {
+            -1 => Err(TreeError(format!("no attribute {:?} on node {}", name, el))),
+            -2 => Err(TreeError(format!("duplicate attribute {:?}", name))),
+            _ => Ok(()),
+        }
+    }
+    /// A detached text node. Adjacent text nodes become one.
+    pub fn text(&mut self, data: &str) -> i32 { dombuild::db_text(&mut self.nodes, &mut self.text, data.as_bytes()) }
+    /// A detached comment.
+    pub fn comment(&mut self, data: &str) -> i32 { dombuild::db_comment(&mut self.nodes, &mut self.text, data.as_bytes()) }
+    /// A detached processing instruction.
+    pub fn processing_instruction(&mut self, target: &str, data: &str) -> std::result::Result<i32, TreeError> {
+        let n = dombuild::db_pi(&mut self.nodes, &mut self.text, target.as_bytes(), data.as_bytes());
+        if n < 0 { return Err(TreeError(format!("not a processing-instruction target: {:?}", target))); }
+        Ok(n)
+    }
+    /// A detached doctype; an empty identifier is a missing one.
+    pub fn doctype(&mut self, name: &str, public_id: &str, system_id: &str) -> i32 {
+        dombuild::db_doctype(&mut self.nodes, &mut self.text, name.as_bytes(), public_id.as_bytes(), system_id.as_bytes())
+    }
+    /// Attaches a detached `child` as `parent`'s last child.
+    pub fn append(&mut self, parent: i32, child: i32) -> std::result::Result<(), TreeError> {
+        if dombuild::db_append(&mut self.nodes, parent, child) < 0 {
+            return Err(TreeError(format!("cannot append node {} to node {}", child, parent)));
+        }
+        Ok(())
+    }
+    fn finish(&mut self) {
+        if !self.finished {
+            self.finished = true;
+            dombuild::db_finish(&mut self.nodes, &mut self.attrs, &mut self.text, self.doc);
+        }
+    }
+}
+
+/// A front end: a document's bytes, in the format it reads, into a built DOM.
+pub trait Compiler {
+    fn compile(&self, source: &[u8]) -> std::result::Result<TreeBuilder, TreeError>;
+}
+
+/// nome's WHATWG HTML parser as a `Compiler`. Its tree is an HTML document
+/// whose quirks mode is the parser's decision; it never fails.
+pub struct HtmlCompiler;
+impl Compiler for HtmlCompiler {
+    fn compile(&self, source: &[u8]) -> std::result::Result<TreeBuilder, TreeError> { Ok(compile_html(source)) }
+}
+
+fn compile_html(b: &[u8]) -> TreeBuilder {
+    let mut t = TreeBuilder { nodes: port::Cells::new(), attrs: port::Cells::new(), text: port::Cells::new(),
+                              doc: 0, xml: false, quirks: false, finished: true };
+    // THE STATE ARENA IS KEPT, not handed over fresh and dropped: the
+    // builder decides the document's quirks mode while parsing and writes
+    // it into `st-doc-quirks`. D571.
+    let mut st = port::Cells::new();
+    t.doc = tree::build(b, &mut t.nodes, &mut t.attrs, &mut t.text, &mut port::Cells::new(),
+                        &mut st, &mut port::Cells::new(), &mut port::Cells::new());
+    t.quirks = port::cells_at(&mut st, tree::st_doc_quirks()) == 1;
+    t
+}
+
+/// nome's own `Compiler` for a content type (parameters ignored), or `None`:
+/// `text/html`, and `application/xhtml+xml` when the XHTML compiler is built
+/// in. A third-party Compiler needs no registering: its tree goes to
+/// `expand_tree` like these.
+pub fn compiler_for(content_type: &str) -> Option<Box<dyn Compiler>> {
+    let mt = content_type.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+    match mt.as_str() {
+        "text/html" => Some(Box::new(HtmlCompiler)),
+        "application/xhtml+xml" => xhtml_compiler(),
+        _ => None,
+    }
+}
+
+// D1468 adds nome's XHTML compiler here, behind the `noxhtml` feature.
+fn xhtml_compiler() -> Option<Box<dyn Compiler>> { None }

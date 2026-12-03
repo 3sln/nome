@@ -2015,7 +2015,7 @@ pub(crate) fn fold_if(c: i32, fold: i32) -> i32 {
 pub fn find_attr(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, el: i32, t: i32) -> i32 {
     let mut a: i32 = node_at(nodes, el, nf_attrs());
     let mut fold: i32 = 0;
-    if node_at(nodes, el, nf_ns()) == ns_html() {
+    if name_folds(nodes, el) == 1 {
         fold = 1;
     }
     while a >= 0 {
@@ -3227,7 +3227,7 @@ pub(crate) fn simple_matches(nodes: &mut crate::port::Cells, attrs: &mut crate::
             return 0;
         }
         let mut fold: i32 = 0;
-        if node_at(nodes, el, nf_ns()) == ns_html() {
+        if name_folds(nodes, el) == 1 {
             fold = 1;
         }
         return text_matches(text, node_at(nodes, el, nf_start()), node_at(nodes, el, nf_span()), b, toks, crate::port::cells_at(prog, i + 1), fold);
@@ -3251,7 +3251,7 @@ pub(crate) fn simple_matches(nodes: &mut crate::port::Cells, attrs: &mut crate::
         let packed: i32 = crate::port::cells_at(prog, i + 4);
         let namespace: i32 = packed / 4;
         let mut fold: i32 = 0;
-        if node_at(nodes, el, nf_ns()) == ns_html() {
+        if name_folds(nodes, el) == 1 {
             fold = 1;
         }
         while a >= 0 {
@@ -3339,13 +3339,29 @@ pub(crate) fn nth_op(nodes: &mut crate::port::Cells, text: &mut crate::port::Cel
     }
     return nth_matches(a, bb, sibling_index(nodes, text, el, 1, 1));
 }
+pub(crate) fn lang_attr_on(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32) -> i32 {
+    // The attribute that says `el`'s language, or -1: `xml:lang` (the
+    // XML namespace's `lang`) before a `lang` in no namespace, which is
+    // HTML 3.2.6.2's order in either kind of document (D1467). The HTML
+    // parser namespaces `xml:lang` only on a foreign element.
+    let mut at: i32 = node_at(nodes, el, nf_attrs());
+    while at >= 0 {
+        if attr_at(attrs, at, af_ns()) == an_xml() {
+            if arena_name_is(text, attr_at(attrs, at, af_name()), attr_at(attrs, at, af_name_span()), 108, 97, 110, 103, -1, -1, -1, -1) == 1 {
+                return at;
+            }
+        }
+        at = attr_at(attrs, at, af_next());
+    }
+    return find_attr_named(nodes, attrs, text, el, 108, 97, 110, 103, -1, -1, -1, -1);
+}
 pub(crate) fn lang_matches(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, el: i32, t: i32) -> i32 {
     // `:lang(en)` matches `en` and `en-GB`, and INHERITS -- an element
     // with no `lang` takes its nearest ancestor's, which is the whole
     // reason the attribute exists.
     let mut e: i32 = el;
     while e >= 0 {
-        let a: i32 = find_attr_named(nodes, attrs, text, e, 108, 97, 110, 103, -1, -1, -1, -1);
+        let a: i32 = lang_attr_on(nodes, attrs, text, e);
         if a >= 0 {
             if text_matches(text, attr_at(attrs, a, af_value()), attr_at(attrs, a, af_value_span()), b, toks, t, 1) == 1 {
                 return 1;
@@ -3714,7 +3730,7 @@ pub fn sel_name_hash(nodes: &mut crate::port::Cells, text: &mut crate::port::Cel
     let mut h: i32 = span + (node_at(nodes, el, nf_ns()) * 131);
     let mut fold: i32 = 0;
     let mut k: i32 = 0;
-    if node_at(nodes, el, nf_ns()) == ns_html() {
+    if name_folds(nodes, el) == 1 {
         fold = 1;
     }
     while k < span {
@@ -3757,7 +3773,7 @@ pub fn sel_el_keys(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cell
     // the attributes `op-id` and `op-class` find, the words `has-word`
     // walks. Answers how many class words.
     let mut fold: i32 = 0;
-    if node_at(nodes, el, nf_ns()) == ns_html() {
+    if name_folds(nodes, el) == 1 {
         fold = 1;
     }
     crate::port::cells_push(out, sel_run_key(text, node_at(nodes, el, nf_start()), node_at(nodes, el, nf_span()), fold));
@@ -3960,7 +3976,7 @@ pub fn sel_el_attr_keys(nodes: &mut crate::port::Cells, attrs: &mut crate::port:
     let mut fold: i32 = 0;
     let mut a: i32 = node_at(nodes, el, nf_attrs());
     let mut n: i32 = 0;
-    if node_at(nodes, el, nf_ns()) == ns_html() {
+    if name_folds(nodes, el) == 1 {
         fold = 1;
     }
     while a >= 0 {
@@ -4069,7 +4085,7 @@ pub fn sel_same_name(nodes: &mut crate::port::Cells, text: &mut crate::port::Cel
     if node_at(nodes, a, nf_ns()) != node_at(nodes, b, nf_ns()) {
         return 0;
     }
-    if node_at(nodes, a, nf_ns()) == ns_html() {
+    if name_folds(nodes, a) == 1 {
         fold = 1;
     }
     if span != node_at(nodes, b, nf_span()) {

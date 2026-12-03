@@ -2276,21 +2276,38 @@ pub fn ut_unicode_bidi(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 
     }
     return pa_ub_normal();
 }
+pub(crate) fn ut_lang_in(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, e: i32, space: i32) -> i32 {
+    // `e`'s attribute named `lang` in namespace `space`, or -1.
+    let mut a: i32 = node_at(nodes, e, nf_attrs());
+    while a >= 0 {
+        if attr_at(attrs, a, af_ns()) == space {
+            let nat: i32 = attr_at(attrs, a, af_name());
+            let nspan: i32 = attr_at(attrs, a, af_name_span());
+            if kw_index_cells(text, nat, nat + nspan, kwt_lang_attr(), 0) == 0 {
+                return a;
+            }
+        }
+        a = attr_at(attrs, a, af_next());
+    }
+    return -1;
+}
 pub fn ut_lang_attr(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32) -> i32 {
     // The attribute record of the nearest `lang` on `el` or an
     // ancestor element, or -1 where none says. The name is compared
     // exactly: the parser has already lowercased an HTML attribute's.
+    // `xml:lang` (the XML namespace's) wins over a `lang` in no
+    // namespace on the same element, HTML 3.2.6.2 (D1467); a `lang` in
+    // any other namespace says nothing.
     let mut e: i32 = el;
     while e >= 0 {
         if node_at(nodes, e, nf_kind()) == nk_element() {
-            let mut a: i32 = node_at(nodes, e, nf_attrs());
-            while a >= 0 {
-                let nat: i32 = attr_at(attrs, a, af_name());
-                let nspan: i32 = attr_at(attrs, a, af_name_span());
-                if kw_index_cells(text, nat, nat + nspan, kwt_lang_attr(), 0) == 0 {
-                    return a;
-                }
-                a = attr_at(attrs, a, af_next());
+            let x: i32 = ut_lang_in(nodes, attrs, text, e, an_xml());
+            if x >= 0 {
+                return x;
+            }
+            let h: i32 = ut_lang_in(nodes, attrs, text, e, an_none());
+            if h >= 0 {
+                return h;
             }
         }
         e = node_at(nodes, e, nf_parent());

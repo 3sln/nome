@@ -535,6 +535,32 @@ else
   fails=$((fails+1))
 fi
 rm -rf "$bomdir"
+# THE BUILT DOM AS THE INPUT (D1467). NOME_DRIVER_TREE=1 makes every arm parse
+# the document into arenas of its own and BUILD IT AGAIN, node by node, through
+# its host's public TreeBuilder -- what a parser an embedder brings does -- and
+# render that tree through ExpandTree. The four hosts must agree on it, and it
+# must print the parsed document's own PDF: the tree is the input, the HTML
+# parser one compiler of it.
+export NOME_DRIVER_TREE=1
+for doc in "$repo/test/driver/render/doc.html" "$repo/test/driver/render/invoice.html" \
+           "$repo/test/driver/render/report.html" "$repo/test/driver/render/footnote-report.html"; do
+  root="$repo/test"
+  label="--stage=render tree $(basename "$doc")"
+  run --stage=render
+  compare "$label" assert
+  others "$label" --stage=render
+  cp "$out/go.txt" "$out/tree.txt"
+  unset NOME_DRIVER_TREE
+  "$out/driver-go" --base="$base" --root="$root" --stage=render "$doc" > "$out/parsed.txt"
+  export NOME_DRIVER_TREE=1
+  if cmp -s "$out/tree.txt" "$out/parsed.txt"; then
+    echo "  ok   a tree built through TreeBuilder prints the parsed document's PDF: $(basename "$doc")"
+  else
+    echo "  FAIL a tree built through TreeBuilder prints another PDF than the parsed $(basename "$doc")"
+    fails=$((fails+1))
+  fi
+done
+unset NOME_DRIVER_TREE
 # The same invoice and report, now requesting tagged output through the
 # existing configuration port. Compare the actual PDF across all four hosts.
 export NOME_SETTING_PROFILE_UA=1

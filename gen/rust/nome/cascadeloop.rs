@@ -208,7 +208,7 @@ pub fn cw_begin(mut cel: &mut crate::port::Cells, mut cmt: &mut crate::port::Cel
         let mut tk: i32 = 3;
         let mut ak: i32 = sel_key_attr();
         let mut w3: i32 = 0;
-        if node_at(nodes, el3, nf_ns()) == ns_html() {
+        if name_folds(nodes, el3) == 1 {
             tk = sel_key_type();
             ak = sel_key_attr_html();
         }
@@ -1073,7 +1073,7 @@ pub(crate) fn cw_sheet_match(cel: &mut crate::port::Cells, mut cmt: &mut crate::
                 while j < acount {
                     let t: i32 = crate::port::cells_at(ix, astart + j);
                     cw_bucket_add(bt, bl, size, sel_key_type(), sel_token_key(b, toks, crate::port::cells_at(sels, t + 1), 1), o);
-                    if crate::port::cells_at(sels, t + 2) != 100 {
+                    if (crate::port::cells_at(sels, t + 2) != 100) || (doc_xml(nodes) == 1) {
                         cw_bucket_add(bt, bl, size, 3, sel_token_key(b, toks, crate::port::cells_at(sels, t + 1), 0), o);
                     }
                     j += 1;
@@ -1097,7 +1097,7 @@ pub(crate) fn cw_sheet_match(cel: &mut crate::port::Cells, mut cmt: &mut crate::
                 }
                 if crate::port::cells_at(skey, 0) == sel_key_type() {
                     let typed: i32 = crate::port::cells_at(ix, row + 3);
-                    if crate::port::cells_at(sels, typed + 2) != 100 {
+                    if (crate::port::cells_at(sels, typed + 2) != 100) || (doc_xml(nodes) == 1) {
                         cw_bucket_add(bt, bl, size, 3, sel_token_key(b, toks, crate::port::cells_at(sels, typed + 1), 0), o);
                     }
                 }
@@ -1115,7 +1115,7 @@ pub(crate) fn cw_sheet_match(cel: &mut crate::port::Cells, mut cmt: &mut crate::
         let an: i32 = cw_el_key(cel, p, 4);
         let mut typekind: i32 = 3;
         let mut attrkind: i32 = sel_key_attr();
-        if node_at(nodes, el, nf_ns()) == ns_html() {
+        if name_folds(nodes, el) == 1 {
             typekind = sel_key_type();
             attrkind = sel_key_attr_html();
         }

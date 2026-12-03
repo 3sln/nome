@@ -17,7 +17,7 @@
                                cells-drop cells-set]]
             [nome.dom :refer [nk-element nf-kind nf-start nf-span nf-parent
                               nf-first nf-last nf-next nf-prev nf-attrs
-                              af-ns nf-tag nf-ns ns-html ns-none nk-shadow node-at attr-at af-name
+                              af-ns nf-tag nf-ns ns-html ns-none name-folds an-xml nk-shadow node-at attr-at af-name
                               af-name-span af-value af-value-span af-next
                               first-child]]
             [nome.cssnamespace :refer [nq-resolve nq-match nq-qualify]]
@@ -1690,7 +1690,7 @@
 
 (defn ^:pub ^I32 find-attr [^Cells nodes ^Cells attrs ^Cells text ^Blob b ^Cells toks ^I32 el ^I32 t]
   (let [^:mut ^I32 a (node-at nodes el (nf-attrs)) ^:mut ^I32 fold 0]
-    (if (== (node-at nodes el (nf-ns)) (ns-html)) (set fold 1))
+    (if (== (name-folds nodes el) 1) (set fold 1))
     (while (>= a 0)
       (do (if (== (attr-at attrs a (af-ns)) 0)
             (if (== (text-matches text (attr-at attrs a (af-name)) (attr-at attrs a (af-name-span)) b toks t fold) 1) (return a)))
@@ -2701,7 +2701,7 @@
       (do (if (== (ns-allows nodes attrs text b toks el (cells-at prog (+ i 2))) 0)
             (return 0))
           (let [^:mut ^I32 fold 0]
-            (if (== (node-at nodes el (nf-ns)) (ns-html)) (set fold 1))
+            (if (== (name-folds nodes el) 1) (set fold 1))
             (return (text-matches text (node-at nodes el (nf-start)) (node-at nodes el (nf-span)) b toks (cells-at prog (+ i 1)) fold)))))
     (if (== op (op-id))
       (let [^I32 a (find-attr-named nodes attrs text el 105 100 -1 -1 -1 -1 -1 -1)]
@@ -2720,7 +2720,7 @@
     (if (== op (op-attr))
       (let [^:mut ^I32 a (node-at nodes el (nf-attrs)) ^I32 packed (cells-at prog (+ i 4))
             ^I32 namespace (quot packed 4) ^:mut ^I32 fold 0]
-        (if (== (node-at nodes el (nf-ns)) (ns-html)) (set fold 1))
+        (if (== (name-folds nodes el) 1) (set fold 1))
         (while (>= a 0)
           (let [^I32 ans (attr-at attrs a (af-ns)) ^:mut ^I32 allowed 0]
             (if (== namespace 0) (if (== ans 0) (set allowed 1)))
@@ -2781,6 +2781,21 @@
       (return (nth-matches a bb (sibling-index nodes text el 1 0))))
     (return (nth-matches a bb (sibling-index nodes text el 1 1)))))
 
+(defn ^I32 lang-attr-on [^Cells nodes ^Cells attrs ^Cells text ^I32 el]
+  (comment "The attribute that says `el`'s language, or -1: `xml:lang` (the")
+  (comment "XML namespace's `lang`) before a `lang` in no namespace, which is")
+  (comment "HTML 3.2.6.2's order in either kind of document (D1467). The HTML")
+  (comment "parser namespaces `xml:lang` only on a foreign element.")
+  (let [^:mut ^I32 at (node-at nodes el (nf-attrs))]
+    (while (>= at 0)
+      (do (if (== (attr-at attrs at (af-ns)) (an-xml))
+            (if (== (arena-name-is text (attr-at attrs at (af-name))
+                                   (attr-at attrs at (af-name-span))
+                                   108 97 110 103 -1 -1 -1 -1) 1)
+              (return at)))
+          (set at (attr-at attrs at (af-next))))))
+  (return (find-attr-named nodes attrs text el 108 97 110 103 -1 -1 -1 -1)))
+
 (defn ^I32 lang-matches [^Cells nodes ^Cells attrs ^Cells text ^Blob b
                          ^Cells toks ^I32 el ^I32 t]
   (comment "`:lang(en)` matches `en` and `en-GB`, and INHERITS -- an element")
@@ -2788,7 +2803,7 @@
   (comment "reason the attribute exists.")
   (let [^:mut ^I32 e el]
     (while (>= e 0)
-      (do (let [^I32 a (find-attr-named nodes attrs text e 108 97 110 103 -1 -1 -1 -1)]
+      (do (let [^I32 a (lang-attr-on nodes attrs text e)]
             (if (>= a 0)
               (do (if (== (text-matches text (attr-at attrs a (af-value))
                                         (attr-at attrs a (af-value-span))
@@ -3136,7 +3151,7 @@
         ^:mut ^I32 h (+ span (* (node-at nodes el (nf-ns)) 131))
         ^:mut ^I32 fold 0
         ^:mut ^I32 k 0]
-    (if (== (node-at nodes el (nf-ns)) (ns-html)) (set fold 1))
+    (if (== (name-folds nodes el) 1) (set fold 1))
     (while (< k span)
       (do (set h (rem (+ (* h 31) (fold-if (cells-at text (+ at k)) fold)) 1000003))
           (set k (+ k 1))))
@@ -3187,7 +3202,7 @@
   (comment "the attributes `op-id` and `op-class` find, the words `has-word`")
   (comment "walks. Answers how many class words.")
   (let [^:mut ^I32 fold 0]
-    (if (== (node-at nodes el (nf-ns)) (ns-html)) (set fold 1))
+    (if (== (name-folds nodes el) 1) (set fold 1))
     (cells-push out (sel-run-key text (node-at nodes el (nf-start)) (node-at nodes el (nf-span)) fold)))
   (let [^I32 a (find-attr-named nodes attrs text el 105 100 -1 -1 -1 -1 -1 -1)]
     (if (< a 0)
@@ -3358,7 +3373,7 @@
   (let [^:mut ^I32 fold 0
         ^:mut ^I32 a (node-at nodes el (nf-attrs))
         ^:mut ^I32 n 0]
-    (if (== (node-at nodes el (nf-ns)) (ns-html)) (set fold 1))
+    (if (== (name-folds nodes el) 1) (set fold 1))
     (while (>= a 0)
       (do (cells-push out (sel-run-key text (attr-at attrs a (af-name))
                                        (attr-at attrs a (af-name-span)) fold))
@@ -3453,7 +3468,7 @@
         ^I32 span (node-at nodes a (nf-span))
         ^:mut ^I32 k 0 ^:mut ^I32 fold 0]
     (if (!= (node-at nodes a (nf-ns)) (node-at nodes b (nf-ns))) (return 0))
-    (if (== (node-at nodes a (nf-ns)) (ns-html)) (set fold 1))
+    (if (== (name-folds nodes a) 1) (set fold 1))
     (if (!= span (node-at nodes b (nf-span)))
       (return 0))
     (while (< k span)

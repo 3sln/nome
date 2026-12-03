@@ -805,6 +805,124 @@ pub unsafe extern "C" fn nome_parse(eng: i32, p: *const u8, len: i32) -> i32 {
     }
 }
 
+// --- the built DOM, the document input (D1467) --------------------------------
+//
+// A tree is a handle like everything else here. A REFUSAL IS NOT A PANIC: a panic
+// in this target is an abort that leaves the module unusable, and a duplicate
+// attribute is an embedder's ordinary mistake. So a refusing call answers -1 and
+// keeps the builder's sentence for `nome_tree_error`, which the SDK throws.
+// `nome_parse_tree` is `nome_parse` for a built tree: the SDK runs the expansion
+// loop and `nome_settle` after it.
+
+thread_local! {
+    static TREES: RefCell<Vec<Option<nome_api::TreeBuilder>>> = RefCell::new(Vec::new());
+    static TREE_ERROR: RefCell<String> = RefCell::new(String::new());
+}
+
+fn tree_refused(why: String) -> i32 {
+    TREE_ERROR.with(|e| *e.borrow_mut() = why);
+    -1
+}
+
+fn with_tree(t: i32, f: impl FnOnce(&mut nome_api::TreeBuilder) -> i32) -> i32 {
+    let r = TREES.with(|ts| {
+        let mut ts = ts.borrow_mut();
+        ts.get_mut(t as usize).and_then(|x| x.as_mut()).map(f)
+    });
+    match r {
+        Some(v) => v,
+        None => tree_refused("nome: this tree has been expanded; build another".to_string()),
+    }
+}
+
+fn refused<T>(r: Result<T, nome_api::TreeError>, ok: impl FnOnce(T) -> i32) -> i32 {
+    match r {
+        Ok(v) => ok(v),
+        Err(e) => tree_refused(e.to_string()),
+    }
+}
+
+// The last refusal's sentence, into the result buffer.
+#[no_mangle]
+pub extern "C" fn nome_tree_error() -> i32 {
+    said(TREE_ERROR.with(|e| e.borrow().clone()))
+}
+
+#[no_mangle]
+pub extern "C" fn nome_tree_new(xml: i32) -> i32 {
+    TREES.with(|ts| {
+        let mut ts = ts.borrow_mut();
+        ts.push(Some(nome_api::TreeBuilder::new(xml != 0)));
+        (ts.len() - 1) as i32
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn nome_tree_drop(t: i32) {
+    TREES.with(|ts| if let Some(x) = ts.borrow_mut().get_mut(t as usize) { *x = None; });
+}
+
+#[no_mangle]
+pub extern "C" fn nome_tree_document(t: i32) -> i32 { with_tree(t, |tree| tree.document()) }
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_tree_element(t: i32, nsp: *const u8, nsn: i32, np: *const u8, nn: i32) -> i32 {
+    let (ns, name) = (text(nsp, nsn), text(np, nn));
+    with_tree(t, |tree| refused(tree.element(&ns, &name), |n| n))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_tree_attr(t: i32, el: i32, nsp: *const u8, nsn: i32, np: *const u8, nn: i32,
+                                        vp: *const u8, vn: i32) -> i32 {
+    let (ns, name, value) = (text(nsp, nsn), text(np, nn), text(vp, vn));
+    with_tree(t, |tree| refused(tree.attr(el, &ns, &name, &value), |_| 0))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_tree_text(t: i32, p: *const u8, n: i32) -> i32 {
+    let data = text(p, n);
+    with_tree(t, |tree| tree.text(&data))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_tree_comment(t: i32, p: *const u8, n: i32) -> i32 {
+    let data = text(p, n);
+    with_tree(t, |tree| tree.comment(&data))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_tree_pi(t: i32, tp: *const u8, tn: i32, dp: *const u8, dn: i32) -> i32 {
+    let (target, data) = (text(tp, tn), text(dp, dn));
+    with_tree(t, |tree| refused(tree.processing_instruction(&target, &data), |n| n))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_tree_doctype(t: i32, np: *const u8, nn: i32, pp: *const u8, pn: i32,
+                                           sp: *const u8, sn: i32) -> i32 {
+    let (name, public_id, system_id) = (text(np, nn), text(pp, pn), text(sp, sn));
+    with_tree(t, |tree| tree.doctype(&name, &public_id, &system_id))
+}
+
+#[no_mangle]
+pub extern "C" fn nome_tree_append(t: i32, parent: i32, child: i32) -> i32 {
+    with_tree(t, |tree| refused(tree.append(parent, child), |_| 0))
+}
+
+#[no_mangle]
+pub extern "C" fn nome_parse_tree(eng: i32, t: i32) -> i32 {
+    let tree = TREES.with(|ts| ts.borrow_mut().get_mut(t as usize).and_then(|x| x.take()));
+    let Some(tree) = tree else { return -1 };
+    let d = ENGINES.with(|e| e.borrow().get(eng as usize).map(|engine| engine.parse_tree(tree)));
+    match d {
+        None => -1,
+        Some(doc) => DOCS.with(|ds| {
+            let mut ds = ds.borrow_mut();
+            ds.push(Some(doc));
+            (ds.len() - 1) as i32
+        }),
+    }
+}
+
 #[no_mangle]
 pub extern "C" fn nome_driver(eng: i32, h: i32) -> i32 {
     let dr = ENGINES.with(|e| {

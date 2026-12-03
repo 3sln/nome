@@ -94,3 +94,4 @@ cfg := nome.NewConfig().Packs(pk)
 pdf := nome.New(cfg).Render(source, medium)
 for _, n := range pk.TakeNotes() { log.Println(n) } // pack-declined:...; fallback: ...
 ```
+The document input is a built DOM; `Expand(html)` is the HTML compiler and `ExpandTree`. To feed a DOM from a parser you bring, see [Bring your own parser](dom-input.md).

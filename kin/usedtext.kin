@@ -108,7 +108,7 @@
                                   kwt-visual-box]]
             [nome.dom :refer [node-at nf-parent nf-kind nk-element nf-attrs nf-start utf8-cp
                               attr-at af-next af-name af-name-span af-value
-                              af-value-span]]
+                              af-value-span af-ns an-xml an-none]]
             [nome.para :refer [pa-align-pack pa-ws-mode pa-ub-normal pa-ub-embed
                                pa-ub-isolate pa-ub-bidi-override
                                pa-ub-isolate-override pa-ub-plaintext]]
@@ -1239,21 +1239,35 @@
 
 ;; ------------------------------------------------------------ the language
 
+(defn ^I32 ut-lang-in [^Cells nodes ^Cells attrs ^Cells text ^I32 e ^I32 space]
+  (comment "`e`'s attribute named `lang` in namespace `space`, or -1.")
+  (let [^:mut ^I32 a (node-at nodes e (nf-attrs))]
+    (while (>= a 0)
+      (do (if (== (attr-at attrs a (af-ns)) space)
+            (let [^I32 nat (attr-at attrs a (af-name))
+                  ^I32 nspan (attr-at attrs a (af-name-span))]
+              (if (== (kw-index-cells text nat (+ nat nspan)
+                                      (kwt-lang-attr) 0) 0)
+                (return a))))
+          (set a (attr-at attrs a (af-next))))))
+  (return -1))
+
 (defn ^:pub ^I32 ut-lang-attr [^Cells nodes ^Cells attrs ^Cells text ^I32 el]
   (comment "The attribute record of the nearest `lang` on `el` or an")
   (comment "ancestor element, or -1 where none says. The name is compared")
   (comment "exactly: the parser has already lowercased an HTML attribute's.")
+  (comment "`xml:lang` (the XML namespace's) wins over a `lang` in no")
+  (comment "namespace on the same element, HTML 3.2.6.2 (D1467); a `lang` in")
+  (comment "any other namespace says nothing.")
   (let [^:mut ^I32 e el]
     (while (>= e 0)
       (do (if (== (node-at nodes e (nf-kind)) (nk-element))
-            (let [^:mut ^I32 a (node-at nodes e (nf-attrs))]
-              (while (>= a 0)
-                (do (let [^I32 nat (attr-at attrs a (af-name))
-                          ^I32 nspan (attr-at attrs a (af-name-span))]
-                      (if (== (kw-index-cells text nat (+ nat nspan)
-                                              (kwt-lang-attr) 0) 0)
-                        (return a)))
-                    (set a (attr-at attrs a (af-next)))))))
+            (let [^I32 x (ut-lang-in nodes attrs text e (an-xml))]
+              (if (>= x 0)
+                (return x))
+              (let [^I32 h (ut-lang-in nodes attrs text e (an-none))]
+                (if (>= h 0)
+                  (return h)))))
           (set e (node-at nodes e (nf-parent)))))
     (return -1)))
 

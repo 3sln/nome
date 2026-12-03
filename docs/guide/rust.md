@@ -81,3 +81,4 @@ cfg.packs(Some(pk.clone()));
 let pdf = nome::Engine::new(&cfg).render(&source, medium);
 for n in pk.take_notes() { eprintln!("{n}"); }
 ```
+The document input is a built DOM; `Expand(html)` is the HTML compiler and `ExpandTree`. To feed a DOM from a parser you bring, see [Bring your own parser](dom-input.md).

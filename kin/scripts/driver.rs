@@ -456,7 +456,11 @@ fn main() {
     }
 
     let eng = nome_api::Engine::new(&cfg);
-    let mut d = eng.expand(&src);
+    let mut d = if std::env::var("NOME_DRIVER_TREE").map(|v| v == "1").unwrap_or(false) {
+        eng.expand_tree(replay_tree(&src))
+    } else {
+        eng.expand(&src)
+    };
     let mut resolved = 0;
     if !o.root.is_empty() {
         resolved = d.resolve(&eng);
@@ -2668,4 +2672,73 @@ fn packs_from_env(log: std::rc::Rc<std::cell::RefCell<Vec<String>>>) -> Option<s
         false
     });
     Some(std::rc::Rc::new(p))
+}
+
+// A THIRD-PARTY FRONT END (D1467): the Go half's `replayTree` has the rest.
+fn replay_tree(src: &str) -> nome_api::TreeBuilder {
+    use nome::dom as d;
+    let mut nodes = port::Cells::new();
+    let mut attrs = port::Cells::new();
+    let mut text = port::Cells::new();
+    let doc = nome::tree::build(src.as_bytes(), &mut nodes, &mut attrs, &mut text,
+                                &mut port::Cells::new(), &mut port::Cells::new(),
+                                &mut port::Cells::new(), &mut port::Cells::new());
+    let el_ns = [nome_api::NAMESPACE_HTML, nome_api::NAMESPACE_MATHML, nome_api::NAMESPACE_SVG, ""];
+    let attr_ns = ["", nome_api::NAMESPACE_XLINK, nome_api::NAMESPACE_XML, nome_api::NAMESPACE_XMLNS];
+    let mut t = nome_api::TreeBuilder::new(false);
+    fn s(text: &port::Cells, at: i32, n: i32) -> String {
+        (0..n).map(|i| char::from_u32(port::cells_at(text, at + i) as u32).unwrap_or('\u{fffd}')).collect()
+    }
+    fn walk(nodes: &mut port::Cells, attrs: &mut port::Cells, text: &port::Cells, t: &mut nome_api::TreeBuilder,
+            el_ns: &[&str; 4], attr_ns: &[&str; 4], from: i32, to: i32) {
+        let mut c = nome::dom::first_child(nodes, from);
+        while c >= 0 {
+            let at = nome::dom::node_at(nodes, c, nome::dom::nf_start());
+            let n = nome::dom::node_at(nodes, c, nome::dom::nf_span());
+            let kind = nome::dom::node_at(nodes, c, nome::dom::nf_kind());
+            let made = if kind == nome::dom::nk_element() {
+                let ns = nome::dom::node_at(nodes, c, nome::dom::nf_ns()) as usize;
+                let el = t.element(el_ns[ns], &s(text, at, n)).unwrap_or_else(|e| die(&e.to_string()));
+                let mut a = nome::dom::node_at(nodes, c, nome::dom::nf_attrs());
+                while a >= 0 {
+                    let ans = nome::dom::attr_at(attrs, a, nome::dom::af_ns()) as usize;
+                    let name = s(text, nome::dom::attr_at(attrs, a, nome::dom::af_name()), nome::dom::attr_at(attrs, a, nome::dom::af_name_span()));
+                    let value = s(text, nome::dom::attr_at(attrs, a, nome::dom::af_value()), nome::dom::attr_at(attrs, a, nome::dom::af_value_span()));
+                    t.attr(el, attr_ns[ans], &name, &value).unwrap_or_else(|e| die(&e.to_string()));
+                    a = nome::dom::attr_at(attrs, a, nome::dom::af_next());
+                }
+                el
+            } else if kind == nome::dom::nk_text() {
+                t.text(&s(text, at, n))
+            } else if kind == nome::dom::nk_comment() {
+                t.comment(&s(text, at, n))
+            } else if kind == nome::dom::nk_pi() {
+                let data = s(text, nome::dom::node_at(nodes, c, nome::dom::nf_data()), nome::dom::node_at(nodes, c, nome::dom::nf_data_span()));
+                t.processing_instruction(&s(text, at, n), &data).unwrap_or_else(|e| die(&e.to_string()))
+            } else if kind == nome::dom::nk_doctype() {
+                let ps = nome::dom::node_at(nodes, c, nome::dom::nf_public_span());
+                let ss = nome::dom::node_at(nodes, c, nome::dom::nf_system_span());
+                let p = if ps > 0 { s(text, nome::dom::node_at(nodes, c, nome::dom::nf_public()), ps) } else { String::new() };
+                let y = if ss > 0 { s(text, nome::dom::node_at(nodes, c, nome::dom::nf_system()), ss) } else { String::new() };
+                t.doctype(&s(text, at, n), &p, &y)
+            } else {
+                -1
+            };
+            if made >= 0 {
+                t.append(to, made).unwrap_or_else(|e| die(&e.to_string()));
+                if kind == nome::dom::nk_element() {
+                    let frag = nome::dom::node_at(nodes, c, nome::dom::nf_shadow());
+                    if frag >= 0 && nome::dom::node_at(nodes, frag, nome::dom::nf_kind()) == nome::dom::nk_fragment() {
+                        walk(nodes, attrs, text, t, el_ns, attr_ns, frag, made);
+                    }
+                    walk(nodes, attrs, text, t, el_ns, attr_ns, c, made);
+                }
+            }
+            c = nome::dom::node_at(nodes, c, nome::dom::nf_next());
+        }
+    }
+    let _ = d::nk_document;
+    let root = t.document();
+    walk(&mut nodes, &mut attrs, &text, &mut t, &el_ns, &attr_ns, doc, root);
+    t
 }

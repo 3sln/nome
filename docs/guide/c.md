@@ -109,3 +109,4 @@ nome_config_packs(cfg, NOME_PACKS_AUTO, NULL, 0, NULL, 0, 0, on_pack, NULL, NULL
 nome_str notes = nome_config_pack_notes(cfg); /* one a line */
 nome_str_free(notes);
 ```
+The document input is a built DOM; `Expand(html)` is the HTML compiler and `ExpandTree`. To feed a DOM from a parser you bring, see [Bring your own parser](dom-input.md).

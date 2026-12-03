@@ -168,6 +168,21 @@ pub fn ns_svg() -> i32 {
 pub fn ns_none() -> i32 {
     return 3;
 }
+pub fn ns_other() -> i32 {
+    return -1;
+}
+pub fn an_other() -> i32 {
+    return -1;
+}
+pub fn nf_doc_type() -> i32 {
+    return 10;
+}
+pub fn dt_html() -> i32 {
+    return 0;
+}
+pub fn dt_xml() -> i32 {
+    return 1;
+}
 pub fn node_count(nodes: &mut crate::port::Cells) -> i32 {
     return crate::port::cells_len(nodes) / node_stride();
 }
@@ -235,6 +250,30 @@ pub fn new_element(mut nodes: &mut crate::port::Cells, start: i32, span: i32, ta
     node_put(nodes, el, nf_tag(), tag);
     node_put(nodes, el, nf_ns(), space);
     return el;
+}
+pub fn doc_xml(nodes: &mut crate::port::Cells) -> i32 {
+    if crate::port::cells_len(nodes) < node_stride() {
+        return 0;
+    }
+    if crate::port::cells_at(nodes, nf_kind()) != nk_document() {
+        return 0;
+    }
+    if crate::port::cells_at(nodes, nf_doc_type()) == dt_xml() {
+        return 1;
+    }
+    return 0;
+}
+pub fn name_folds(nodes: &mut crate::port::Cells, el: i32) -> i32 {
+    // 1 when `el`'s name and its attributes' names compare ASCII
+    // case-insensitively: an HTML element in an HTML document
+    // (selectors-4 6.1). An XHTML element in an XML document does not.
+    if node_at(nodes, el, nf_ns()) != ns_html() {
+        return 0;
+    }
+    if doc_xml(nodes) == 1 {
+        return 0;
+    }
+    return 1;
 }
 pub(crate) fn node_depth_first(nodes: &mut crate::port::Cells, n: i32) -> i32 {
     let kind: i32 = node_at(nodes, n, nf_kind());

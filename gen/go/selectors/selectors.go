@@ -2193,7 +2193,7 @@ func foldIf(c int32, fold int32) int32 {
 func FindAttr(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, el int32, t int32) int32 {
 	var a int32 = dom.NodeAt(nodes, el, dom.NfAttrs())
 	var fold int32 = 0
-	if dom.NodeAt(nodes, el, dom.NfNs()) == dom.NsHtml() {
+	if dom.NameFolds(nodes, el) == 1 {
 		fold = 1
 	}
 	for a >= 0 {
@@ -3478,7 +3478,7 @@ func simpleMatches(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []b
 			return 0
 		}
 		var fold int32 = 0
-		if dom.NodeAt(nodes, el, dom.NfNs()) == dom.NsHtml() {
+		if dom.NameFolds(nodes, el) == 1 {
 			fold = 1
 		}
 		return TextMatches(text, dom.NodeAt(nodes, el, dom.NfStart()), dom.NodeAt(nodes, el, dom.NfSpan()), b, toks, port.CellsAt(prog, i+1), fold)
@@ -3502,7 +3502,7 @@ func simpleMatches(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []b
 		var packed int32 = port.CellsAt(prog, i+4)
 		var namespace int32 = packed / 4
 		var fold int32 = 0
-		if dom.NodeAt(nodes, el, dom.NfNs()) == dom.NsHtml() {
+		if dom.NameFolds(nodes, el) == 1 {
 			fold = 1
 		}
 		for a >= 0 {
@@ -3596,13 +3596,30 @@ func nthOp(nodes *port.Cells, text *port.Cells, prog *port.Cells, i int32, el in
 	return NthMatches(a, bb, siblingIndex(nodes, text, el, 1, 1))
 }
 
+func langAttrOn(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32) int32 {
+	// The attribute that says `el`'s language, or -1: `xml:lang` (the
+	// XML namespace's `lang`) before a `lang` in no namespace, which is
+	// HTML 3.2.6.2's order in either kind of document (D1467). The HTML
+	// parser namespaces `xml:lang` only on a foreign element.
+	var at int32 = dom.NodeAt(nodes, el, dom.NfAttrs())
+	for at >= 0 {
+		if dom.AttrAt(attrs, at, dom.AfNs()) == dom.AnXml() {
+			if arenaNameIs(text, dom.AttrAt(attrs, at, dom.AfName()), dom.AttrAt(attrs, at, dom.AfNameSpan()), 108, 97, 110, 103, -1, -1, -1, -1) == 1 {
+				return at
+			}
+		}
+		at = dom.AttrAt(attrs, at, dom.AfNext())
+	}
+	return findAttrNamed(nodes, attrs, text, el, 108, 97, 110, 103, -1, -1, -1, -1)
+}
+
 func langMatches(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, el int32, t int32) int32 {
 	// `:lang(en)` matches `en` and `en-GB`, and INHERITS -- an element
 	// with no `lang` takes its nearest ancestor's, which is the whole
 	// reason the attribute exists.
 	var e int32 = el
 	for e >= 0 {
-		var a int32 = findAttrNamed(nodes, attrs, text, e, 108, 97, 110, 103, -1, -1, -1, -1)
+		var a int32 = langAttrOn(nodes, attrs, text, e)
 		if a >= 0 {
 			if TextMatches(text, dom.AttrAt(attrs, a, dom.AfValue()), dom.AttrAt(attrs, a, dom.AfValueSpan()), b, toks, t, 1) == 1 {
 				return 1
@@ -3986,7 +4003,7 @@ func SelNameHash(nodes *port.Cells, text *port.Cells, el int32) int32 {
 	var h int32 = span + (dom.NodeAt(nodes, el, dom.NfNs()) * 131)
 	var fold int32 = 0
 	var k int32 = 0
-	if dom.NodeAt(nodes, el, dom.NfNs()) == dom.NsHtml() {
+	if dom.NameFolds(nodes, el) == 1 {
 		fold = 1
 	}
 	for k < span {
@@ -4034,7 +4051,7 @@ func SelElKeys(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32,
 	// the attributes `op-id` and `op-class` find, the words `has-word`
 	// walks. Answers how many class words.
 	var fold int32 = 0
-	if dom.NodeAt(nodes, el, dom.NfNs()) == dom.NsHtml() {
+	if dom.NameFolds(nodes, el) == 1 {
 		fold = 1
 	}
 	port.CellsPush(out, SelRunKey(text, dom.NodeAt(nodes, el, dom.NfStart()), dom.NodeAt(nodes, el, dom.NfSpan()), fold))
@@ -4250,7 +4267,7 @@ func SelElAttrKeys(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el in
 	var fold int32 = 0
 	var a int32 = dom.NodeAt(nodes, el, dom.NfAttrs())
 	var n int32 = 0
-	if dom.NodeAt(nodes, el, dom.NfNs()) == dom.NsHtml() {
+	if dom.NameFolds(nodes, el) == 1 {
 		fold = 1
 	}
 	for a >= 0 {
@@ -4369,7 +4386,7 @@ func SelSameName(nodes *port.Cells, text *port.Cells, a int32, b int32) int32 {
 	if dom.NodeAt(nodes, a, dom.NfNs()) != dom.NodeAt(nodes, b, dom.NfNs()) {
 		return 0
 	}
-	if dom.NodeAt(nodes, a, dom.NfNs()) == dom.NsHtml() {
+	if dom.NameFolds(nodes, a) == 1 {
 		fold = 1
 	}
 	if span != dom.NodeAt(nodes, b, dom.NfSpan()) {

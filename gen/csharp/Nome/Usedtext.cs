@@ -2259,21 +2259,38 @@ public static class Usedtext {
         }
         return Para.PaUbNormal();
     }
+    internal static int UtLangIn(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int e, int space) {
+        // `e`'s attribute named `lang` in namespace `space`, or -1.
+        int a = Dom.NodeAt(nodes, e, Dom.NfAttrs());
+        while (a >= 0) {
+            if (Dom.AttrAt(attrs, a, Dom.AfNs()) == space) {
+                int nat = Dom.AttrAt(attrs, a, Dom.AfName());
+                int nspan = Dom.AttrAt(attrs, a, Dom.AfNameSpan());
+                if (Kwtable.KwIndexCells(text, nat, nat + nspan, Kwtable.KwtLangAttr(), 0) == 0) {
+                    return a;
+                }
+            }
+            a = Dom.AttrAt(attrs, a, Dom.AfNext());
+        }
+        return -1;
+    }
     public static int UtLangAttr(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el) {
         // The attribute record of the nearest `lang` on `el` or an
         // ancestor element, or -1 where none says. The name is compared
         // exactly: the parser has already lowercased an HTML attribute's.
+        // `xml:lang` (the XML namespace's) wins over a `lang` in no
+        // namespace on the same element, HTML 3.2.6.2 (D1467); a `lang` in
+        // any other namespace says nothing.
         int e = el;
         while (e >= 0) {
             if (Dom.NodeAt(nodes, e, Dom.NfKind()) == Dom.NkElement()) {
-                int a = Dom.NodeAt(nodes, e, Dom.NfAttrs());
-                while (a >= 0) {
-                    int nat = Dom.AttrAt(attrs, a, Dom.AfName());
-                    int nspan = Dom.AttrAt(attrs, a, Dom.AfNameSpan());
-                    if (Kwtable.KwIndexCells(text, nat, nat + nspan, Kwtable.KwtLangAttr(), 0) == 0) {
-                        return a;
-                    }
-                    a = Dom.AttrAt(attrs, a, Dom.AfNext());
+                int x = UtLangIn(nodes, attrs, text, e, Dom.AnXml());
+                if (x >= 0) {
+                    return x;
+                }
+                int h = UtLangIn(nodes, attrs, text, e, Dom.AnNone());
+                if (h >= 0) {
+                    return h;
                 }
             }
             e = Dom.NodeAt(nodes, e, Dom.NfParent());

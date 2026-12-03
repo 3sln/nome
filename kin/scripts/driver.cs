@@ -1452,7 +1452,7 @@ static class Driver {
 
     static int Bundle(string file, string baseUrl, string root) {
         var eng = Make(baseUrl, root);
-        var d = eng.Expand(Source(file));
+        var d = System.Environment.GetEnvironmentVariable("NOME_DRIVER_TREE")=="1" ? eng.ExpandTree(ReplayTree(Source(file))) : eng.Expand(Source(file));
         if (root != "") d.Resolve(eng);
         Console.Out.Write(d.Marshal());
         return 0;
@@ -1548,7 +1548,14 @@ static class Driver {
         var eng = Make(baseUrl, root);
         string html=Source(file);
         var medium=new nome.Medium(40800,52800,52800,nome.Wm.WmHorizontalTb(),nome.Wm.WmLtr());
-        byte[] pdf=eng.Render(html,medium);
+        byte[] pdf;
+        if (System.Environment.GetEnvironmentVariable("NOME_DRIVER_TREE")=="1") {
+            var td = eng.ExpandTree(ReplayTree(html));
+            td.Resolve(eng);
+            pdf = eng.Emit(eng.Project(td, medium), td);
+        } else {
+            pdf=eng.Render(html,medium);
+        }
         if (PackSet != null) {
             foreach (var n in PackSet.TakeNotes()) PackLog.Add("note " + n);
             var logPath = System.Environment.GetEnvironmentVariable("NOME_PACK_LOG");
@@ -1666,5 +1673,59 @@ static class Driver {
         Console.Out.Write(sb.ToString());
         Console.Out.Flush();
         return 0;
+    }
+
+    // A THIRD-PARTY FRONT END (D1467): driver.go's `replayTree` has the rest.
+    static nome.TreeBuilder ReplayTree(string html) {
+        var nodes = nome.Port.NewCells(); var attrs = nome.Port.NewCells(); var text = nome.Port.NewCells();
+        int doc = nome.Tree.Build(Encoding.UTF8.GetBytes(html), nodes, attrs, text,
+                                  nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
+        var t = new nome.TreeBuilder(false);
+        ReplayWalk(nodes, attrs, text, t, doc, t.Document);
+        return t;
+    }
+
+    static string Str(nome.Port.Cells text, int at, int n) {
+        var sb = new StringBuilder();
+        for (int i = 0; i < n; i++) sb.Append(char.ConvertFromUtf32(nome.Port.CellsAt(text, at + i)));
+        return sb.ToString();
+    }
+
+    static readonly string[] ElNs = {nome.TreeBuilder.NamespaceHtml, nome.TreeBuilder.NamespaceMathMl, nome.TreeBuilder.NamespaceSvg, ""};
+    static readonly string[] AttrNs = {"", nome.TreeBuilder.NamespaceXLink, nome.TreeBuilder.NamespaceXml, nome.TreeBuilder.NamespaceXmlns};
+
+    static void ReplayWalk(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.TreeBuilder t, int from, int to) {
+        for (int c = nome.Dom.FirstChild(nodes, from); c >= 0; c = nome.Dom.NodeAt(nodes, c, nome.Dom.NfNext())) {
+            int at = nome.Dom.NodeAt(nodes, c, nome.Dom.NfStart()), n = nome.Dom.NodeAt(nodes, c, nome.Dom.NfSpan());
+            int kind = nome.Dom.NodeAt(nodes, c, nome.Dom.NfKind());
+            int made = -1;
+            if (kind == nome.Dom.NkElement()) {
+                made = t.Element(ElNs[nome.Dom.NodeAt(nodes, c, nome.Dom.NfNs())], Str(text, at, n));
+                for (int a = nome.Dom.NodeAt(nodes, c, nome.Dom.NfAttrs()); a >= 0; a = nome.Dom.AttrAt(attrs, a, nome.Dom.AfNext()))
+                    t.Attr(made, AttrNs[nome.Dom.AttrAt(attrs, a, nome.Dom.AfNs())],
+                           Str(text, nome.Dom.AttrAt(attrs, a, nome.Dom.AfName()), nome.Dom.AttrAt(attrs, a, nome.Dom.AfNameSpan())),
+                           Str(text, nome.Dom.AttrAt(attrs, a, nome.Dom.AfValue()), nome.Dom.AttrAt(attrs, a, nome.Dom.AfValueSpan())));
+            } else if (kind == nome.Dom.NkText()) {
+                made = t.Text(Str(text, at, n));
+            } else if (kind == nome.Dom.NkComment()) {
+                made = t.Comment(Str(text, at, n));
+            } else if (kind == nome.Dom.NkPi()) {
+                made = t.ProcessingInstruction(Str(text, at, n),
+                    Str(text, nome.Dom.NodeAt(nodes, c, nome.Dom.NfData()), nome.Dom.NodeAt(nodes, c, nome.Dom.NfDataSpan())));
+            } else if (kind == nome.Dom.NkDoctype()) {
+                int ps = nome.Dom.NodeAt(nodes, c, nome.Dom.NfPublicSpan()), ss = nome.Dom.NodeAt(nodes, c, nome.Dom.NfSystemSpan());
+                made = t.Doctype(Str(text, at, n),
+                    ps > 0 ? Str(text, nome.Dom.NodeAt(nodes, c, nome.Dom.NfPublic()), ps) : "",
+                    ss > 0 ? Str(text, nome.Dom.NodeAt(nodes, c, nome.Dom.NfSystem()), ss) : "");
+            }
+            if (made < 0) continue;
+            t.Append(to, made);
+            if (kind == nome.Dom.NkElement()) {
+                int frag = nome.Dom.NodeAt(nodes, c, nome.Dom.NfShadow());
+                if (frag >= 0 && nome.Dom.NodeAt(nodes, frag, nome.Dom.NfKind()) == nome.Dom.NkFragment())
+                    ReplayWalk(nodes, attrs, text, t, frag, made);
+                ReplayWalk(nodes, attrs, text, t, c, made);
+            }
+        }
     }
 }

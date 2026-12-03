@@ -993,20 +993,45 @@ public sealed class Engine {
         // not a field.
         string withRecord = RegistryComment() + source;
         byte[] b = System.Text.Encoding.UTF8.GetBytes(withRecord);
-        var nodes = nome.Port.NewCells();
-        var attrs = nome.Port.NewCells();
-        var text = nome.Port.NewCells();
+        // AN HTML DOCUMENT IS THE HTML COMPILER'S DOM, EXPANDED (D1467), with the
+        // registry comment parsed in rather than inserted.
+        return ExpandBuilt(TreeBuilder.CompileHtml(b), RegistryComment().Length > 0, false);
+    }
+
+    /// <summary>nome's own compiler for a content type (parameters ignored), or
+    /// null: <c>text/html</c>, and <c>application/xhtml+xml</c> when the XHTML
+    /// compiler is built in (D1467).</summary>
+    public static ICompiler CompilerFor(string contentType) {
+        string mt = contentType.Split(';', 2)[0].Trim().ToLowerInvariant();
+        if (mt == "text/html") return Compilers.Html;
+        if (mt == "application/xhtml+xml") return Compilers.Xhtml;
+        return null;
+    }
+
+    /// <summary>Stage 0 and stage 1 (SPEC 8) on a built tree: what <c>Expand</c>
+    /// does once its HTML is parsed. A TreeBuilder is expanded once.</summary>
+    public Document ExpandTree(TreeBuilder t) {
+        long started = System.Diagnostics.Stopwatch.GetTimestamp();
+        t.Finish();
+        Document result = ExpandBuilt(t, false, true);
+        nome.Limits.LkStage(System.Diagnostics.Stopwatch.GetElapsedTime(started).Ticks * 100);
+        return result;
+    }
+
+    private Document ExpandBuilt(TreeBuilder t, bool prepended, bool insert) {
+        t.Take();
         var slotOf = nome.Port.NewCells();
-        var st = nome.Port.NewCells();
-        int root = nome.Tree.Build(b, nodes, attrs, text,
-                                   nome.Port.NewCells(), st,
-                                   nome.Port.NewCells(),
-                                   nome.Port.NewCells());
-        bool quirks = nome.Port.CellsAt(st, nome.Tree.StDocQuirks()) == 1;
-        var d = new Document(nodes, attrs, text, slotOf, root, quirks, cfg);
+        var d = new Document(t.nodes, t.attrs, t.text, slotOf, t.doc, t.quirks, cfg);
+        string rc = RegistryComment();
+        if (insert && rc.Length > 0) {
+            byte[] payload = System.Text.Encoding.UTF8.GetBytes(rc.Substring(4, rc.Length - 7));
+            int c = nome.Dombuild.DbComment(t.nodes, t.text, payload);
+            nome.Dom.InsertBefore(t.nodes, t.doc, c, nome.Dom.FirstChild(t.nodes, t.doc));
+            prepended = true;
+        }
         // THE DOCUMENT'S OWN RECORD, READ AND THEN REPLACED, which is what the
         // staleness rule stands on.
-        d.TakeRecord(RegistryComment().Length > 0);
+        d.TakeRecord(prepended);
         // AND THE RELEASE IS IN A `finally`, which is what makes the acquisitions a
         // LIFECYCLE rather than a convention: SPEC §2.0.2 says the run gives back
         // what an expander forgot, including when the run ends in an error.
@@ -1036,7 +1061,7 @@ public sealed class Engine {
             d.AddSheetAt(System.Text.Encoding.UTF8.GetBytes(EncodingSheet()),
                          0, 0);
         }
-        if (quirks) {
+        if (t.quirks) {
             d.AddSheetAt(System.Text.Encoding.UTF8.GetBytes(QuirksSheet()),
                          0, 0);
         }

@@ -80,3 +80,4 @@ cfg.packs(NOME_PACKS_AUTO, [](const nome_pack_request &r) {
 // render, then:
 std::string notes = cfg.pack_notes();
 ```
+The document input is a built DOM; `Expand(html)` is the HTML compiler and `ExpandTree`. To feed a DOM from a parser you bring, see [Bring your own parser](dom-input.md).

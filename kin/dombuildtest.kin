@@ -1,0 +1,185 @@
+;; D1467: the built DOM -- `nome.dombuild`'s invariants, and what the
+;; document's XML/HTML bit changes in selector matching and language.
+(ns nome.dombuildtest
+  (:require [nome.lang :refer [I32 Blob Cells]]
+            [nome.port :refer [cells-at cells-len]]
+            [nome.test :refer [deftest assert-eq assert-that new-cells text-blob]]
+            [nome.dombuild :refer [db-document db-element db-attr db-text db-comment db-pi
+                                   db-doctype db-append db-finish db-ns-element db-ns-attr]]
+            [nome.dom :refer [node-at first-child nf-kind nf-tag nf-span nf-next nf-shadow
+                              nk-text nk-fragment doc-xml name-folds ns-html ns-svg
+                              ns-mathml ns-none ns-other an-none an-xlink an-xml an-xmlns an-other]]
+            [nome.tags :refer [tag-div tag-template tag-foreignobject]]
+            [nome.csstokens :refer [css-tokenize]]
+            [nome.sheet :refer [build rule-count rule-at rf-kind rf-sel rk-style]]
+            [nome.selectors :refer [matches]]
+            [nome.usedtext :refer [ut-lang-attr]]
+            [kin.lang :refer [defn return let set while if do comment + - < > <= >= == != and or]]))
+
+(defn ^I32 dt-xhtml [] (return 1))
+
+(defn ^I32 dt-tag-of [^Cells nodes ^Cells text ^Blob name ^I32 space]
+  (comment "The interned tag of a fresh element (one arena borrow at a time).")
+  (let [^I32 e (db-element nodes text name space)]
+    (return (node-at nodes e (nf-tag)))))
+
+(defn ^I32 dt-put [^Cells nodes ^I32 parent ^I32 child]
+  (return (db-append nodes parent child)))
+
+(defn ^I32 dt-next2 [^Cells nodes ^I32 n]
+  (let [^I32 a (node-at nodes n (nf-next))]
+    (return (node-at nodes a (nf-next)))))
+
+(defn ^I32 dt-tree [^Cells nodes ^Cells attrs ^Cells text ^I32 xml]
+  (comment "doc 0 > html 1 > body 2 > DIV 3 (`CLASS=a`, `xml:lang=fr`, `lang=en`)")
+  (comment "> div 4. Answers the html element.")
+  (let [^I32 doc (db-document nodes xml)
+        ^Blob x (text-blob "http://www.w3.org/1999/xhtml")
+        ^I32 h (db-element nodes text (text-blob "html") (db-ns-element x))
+        ^I32 b (db-element nodes text (text-blob "body") (db-ns-element x))
+        ^I32 up (db-element nodes text (text-blob "DIV") (db-ns-element x))
+        ^I32 low (db-element nodes text (text-blob "div") (db-ns-element x))]
+    (db-append nodes doc h)
+    (db-append nodes h b)
+    (db-append nodes b up)
+    (db-append nodes up low)
+    (db-attr nodes attrs text up (text-blob "CLASS") (an-none) (text-blob "a"))
+    (db-attr nodes attrs text up (text-blob "lang") (an-none) (text-blob "en"))
+    (db-attr nodes attrs text up (text-blob "lang")
+             (db-ns-attr (text-blob "http://www.w3.org/XML/1998/namespace")) (text-blob "fr"))
+    (db-finish nodes attrs text doc)
+    (return h)))
+
+(defn ^I32 dt-match [^I32 xml ^Blob css ^I32 el]
+  (let [^Cells nodes (new-cells) ^Cells attrs (new-cells) ^Cells text (new-cells)
+        ^Cells toks (new-cells) ^Cells rules (new-cells) ^Cells sels (new-cells) ^:mut ^I32 r 0
+        ^I32 root (dt-tree nodes attrs text xml)]
+    (css-tokenize toks css)
+    (build rules (new-cells) sels (new-cells) (new-cells) (new-cells) css toks)
+    (while (< r (rule-count rules))
+      (do (if (== (rule-at rules r (rf-kind)) (rk-style))
+            (do (if (< (rule-at rules r (rf-sel)) 0) (return -1))
+                (return (matches nodes attrs text css toks sels (new-cells) el root (new-cells) (new-cells) -1))))
+          (set r (+ r 1))))) (return -1))
+
+(deftest test-namespace-uris-map-to-the-parsers-codes
+  (assert-eq (db-ns-element (text-blob "http://www.w3.org/1999/xhtml")) (ns-html) "XHTML")
+  (assert-eq (db-ns-element (text-blob "http://www.w3.org/2000/svg")) (ns-svg) "SVG")
+  (assert-eq (db-ns-element (text-blob "http://www.w3.org/1998/Math/MathML")) (ns-mathml) "MathML")
+  (assert-eq (db-ns-element (text-blob "")) (ns-none) "no namespace")
+  (assert-eq (db-ns-element (text-blob "http://www.idpf.org/2007/ops")) (ns-other) "unknown")
+  (assert-eq (db-ns-element (text-blob "http://www.w3.org/1999/XHTML")) (ns-other) "URIs are case-sensitive")
+  (assert-eq (db-ns-attr (text-blob "")) (an-none) "no attribute namespace")
+  (assert-eq (db-ns-attr (text-blob "http://www.w3.org/1999/xlink")) (an-xlink) "XLink")
+  (assert-eq (db-ns-attr (text-blob "http://www.w3.org/XML/1998/namespace")) (an-xml) "XML")
+  (assert-eq (db-ns-attr (text-blob "http://www.w3.org/2000/xmlns/")) (an-xmlns) "XMLNS")
+  (assert-eq (db-ns-attr (text-blob "http://www.w3.org/1999/xhtml")) -7 "XHTML as xmlread writes it")
+  (assert-eq (db-ns-attr (text-blob "http://www.idpf.org/2007/ops")) (an-other) "epub:type's"))
+
+(deftest test-the-document-is-node-zero-and-carries-the-bit
+  (let [^Cells a (new-cells) ^Cells b (new-cells) ^Cells bare (new-cells)]
+    (assert-eq (db-document a 1) 0 "first node")
+    (assert-eq (db-document a 1) -1 "only into an empty arena")
+    (assert-eq (doc-xml a) 1 "XML")
+    (assert-eq (db-document b 0) 0 "HTML document")
+    (assert-eq (doc-xml b) 0 "HTML")
+    (assert-eq (doc-xml bare) 0 "an arena with no document is HTML's")))
+
+(deftest test-names-intern-as-the-parser-interns-them
+  (let [^Cells nodes (new-cells) ^Cells text (new-cells)]
+    (db-document nodes 1)
+    (assert-eq (dt-tag-of nodes text (text-blob "div") (ns-html)) (tag-div) "div")
+    (assert-eq (dt-tag-of nodes text (text-blob "DIV") (ns-html)) -1 "DIV is no div")
+    (assert-eq (dt-tag-of nodes text (text-blob "foreignObject") (ns-svg)) (tag-foreignobject) "SVG's own case")
+    (assert-eq (dt-tag-of nodes text (text-blob "foreignobject") (ns-svg)) -1 "not SVG's spelling")
+    (assert-eq (dt-tag-of nodes text (text-blob "x-card") (ns-html)) -1 "custom")
+    (assert-eq (db-element nodes text (text-blob "") (ns-html)) -1 "empty name")
+    (assert-eq (db-element nodes text (text-blob "a b") (ns-html)) -1 "two names")))
+
+(deftest test-append-keeps-the-tree-a-tree
+  (let [^Cells nodes (new-cells) ^Cells text (new-cells)
+        ^I32 doc (db-document nodes 0)
+        ^I32 h (db-element nodes text (text-blob "html") (ns-html))
+        ^I32 b (db-element nodes text (text-blob "body") (ns-html))
+        ^I32 other (db-element nodes text (text-blob "html") (ns-html))
+        ^I32 tx (db-text nodes text (text-blob "x"))]
+    (assert-eq (db-append nodes doc tx) -1 "no text on the document")
+    (assert-eq (db-append nodes doc h) h "the root")
+    (assert-eq (db-append nodes doc other) -1 "one root element")
+    (assert-eq (db-append nodes h b) b "a child")
+    (assert-eq (db-append nodes doc b) -1 "already attached")
+    (assert-eq (db-append nodes b doc) -1 "never the document")
+    (assert-eq (db-append nodes b h) -1 "attached, and an ancestor")
+    (assert-eq (db-append nodes other other) -1 "not under itself")
+    (assert-eq (db-append nodes b 99) -1 "no such node")
+    (assert-eq (db-append nodes tx other) -1 "a text node holds nothing")
+    (let [^I32 cm (db-comment nodes text (text-blob "c"))] (assert-eq (dt-put nodes doc cm) 5 "a comment on the document"))
+    (let [^I32 pi (db-pi nodes text (text-blob "xml-stylesheet") (text-blob "href='a'"))] (assert-eq (dt-put nodes doc pi) 6 "a PI"))
+    (assert-eq (db-pi nodes text (text-blob "") (text-blob "")) -1 "a PI needs a target")
+    (let [^I32 dty (db-doctype nodes text (text-blob "html") (text-blob "") (text-blob ""))] (assert-eq (dt-put nodes doc dty) 7 "a doctype"))))
+
+(deftest test-attributes-are-unique-per-namespace
+  (let [^Cells nodes (new-cells) ^Cells attrs (new-cells) ^Cells text (new-cells)
+        ^I32 doc (db-document nodes 1)
+        ^I32 e (db-element nodes text (text-blob "p") (ns-html))]
+    (assert-eq (db-attr nodes attrs text e (text-blob "lang") (an-none) (text-blob "en")) 0 "first")
+    (assert-eq (db-attr nodes attrs text e (text-blob "lang") (an-xml) (text-blob "fr")) 1 "xml:lang is another")
+    (assert-eq (db-attr nodes attrs text e (text-blob "lang") (an-none) (text-blob "de")) -2 "a second lang")
+    (assert-eq (db-attr nodes attrs text e (text-blob "LANG") (an-none) (text-blob "de")) 2 "case-sensitive names")
+    (assert-eq (db-attr nodes attrs text doc (text-blob "a") (an-none) (text-blob "b")) -1 "only on an element")))
+
+(deftest test-finish-merges-text-and-makes-templates-inert
+  (let [^Cells nodes (new-cells) ^Cells attrs (new-cells) ^Cells text (new-cells)
+        ^I32 doc (db-document nodes 1)
+        ^I32 h (db-element nodes text (text-blob "html") (ns-html))
+        ^I32 tpl (db-element nodes text (text-blob "template") (ns-html))
+        ^I32 inner (db-element nodes text (text-blob "p") (ns-html))]
+    (db-append nodes doc h)
+    (let [^I32 x1 (db-text nodes text (text-blob "ab"))
+          ^I32 x2 (db-text nodes text (text-blob ""))
+          ^I32 x3 (db-comment nodes text (text-blob "between"))
+          ^I32 x4 (db-text nodes text (text-blob "c"))
+          ^I32 x5 (db-text nodes text (text-blob "de"))]
+      (db-append nodes h x1) (db-append nodes h x2) (db-append nodes h x3)
+      (db-append nodes h x4) (db-append nodes h x5))
+    (db-append nodes h tpl)
+    (db-append nodes tpl inner)
+    (db-finish nodes attrs text doc)
+    (let [^I32 t1 (first-child nodes h)
+          ^I32 t2 (dt-next2 nodes t1)]
+      (assert-eq (node-at nodes t1 (nf-span)) 2 "ab, the empty one dropped")
+      (assert-eq (node-at nodes t1 (nf-next)) 6 "then the comment")
+      (assert-eq (node-at nodes t2 (nf-kind)) (nk-text) "one text node")
+      (assert-eq (node-at nodes t2 (nf-span)) 3 "c and de merged")
+      (assert-eq (node-at nodes t2 (nf-next)) tpl "then the template"))
+    (assert-eq (node-at nodes tpl (nf-tag)) (tag-template) "a template")
+    (assert-eq (first-child nodes tpl) -1 "no children of its own")
+    (let [^I32 frag (node-at nodes tpl (nf-shadow))]
+      (assert-eq (node-at nodes frag (nf-kind)) (nk-fragment) "a contents fragment")
+      (assert-eq (first-child nodes frag) inner "holding them"))))
+
+(deftest test-an-xml-document-compares-names-exactly
+  (assert-eq (dt-match 0 (text-blob "div{color:red}") 3) 1 "HTML: div matches DIV, folded")
+  (assert-eq (dt-match (dt-xhtml) (text-blob "div{color:red}") 3) 0 "XML: div is not DIV")
+  (assert-eq (dt-match (dt-xhtml) (text-blob "DIV{color:red}") 3) 1 "XML: DIV is DIV")
+  (assert-eq (dt-match (dt-xhtml) (text-blob "DIV{color:red}") 4) 0 "XML: DIV is not div")
+  (assert-eq (dt-match 0 (text-blob "[class]{color:red}") 3) 1 "HTML: [class] finds CLASS")
+  (assert-eq (dt-match (dt-xhtml) (text-blob "[class]{color:red}") 3) 0 "XML: [class] does not")
+  (assert-eq (dt-match (dt-xhtml) (text-blob "[CLASS]{color:red}") 3) 1 "XML: [CLASS] does")
+  (assert-eq (dt-match (dt-xhtml) (text-blob "DIV > div{color:red}") 4) 1 "XML: a chain"))
+
+(deftest test-name-folds-only-html-elements-of-html-documents
+  (let [^Cells a (new-cells) ^Cells b (new-cells) ^Cells at (new-cells) ^Cells bt (new-cells)]
+    (dt-tree a (new-cells) at 0)
+    (dt-tree b (new-cells) bt (dt-xhtml))
+    (assert-eq (name-folds a 3) 1 "HTML element, HTML document")
+    (assert-eq (name-folds b 3) 0 "HTML element, XML document")
+    (let [^I32 r (db-element a at (text-blob "Rect") (ns-svg))] (assert-eq (name-folds a r) 0 "SVG element, HTML document"))))
+
+(deftest test-xml-lang-wins-over-lang
+  (let [^Cells nodes (new-cells) ^Cells attrs (new-cells) ^Cells text (new-cells)]
+    (dt-tree nodes attrs text (dt-xhtml))
+    (assert-eq (ut-lang-attr nodes attrs text 4) 2 "the inherited xml:lang, not lang")
+    (assert-eq (dt-match (dt-xhtml) (text-blob ":lang(fr){color:red}") 4) 1 ":lang sees xml:lang")
+    (assert-eq (dt-match (dt-xhtml) (text-blob ":lang(en){color:red}") 4) 0 "and not the lang it beats")
+    (assert-eq (dt-match 0 (text-blob ":lang(fr){color:red}") 3) 1 "in an HTML document too")))

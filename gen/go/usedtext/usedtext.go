@@ -2550,21 +2550,39 @@ func UtUnicodeBidi(t []byte, rows *port.Cells, el int32) int32 {
 	return para.PaUbNormal()
 }
 
+func utLangIn(nodes *port.Cells, attrs *port.Cells, text *port.Cells, e int32, space int32) int32 {
+	// `e`'s attribute named `lang` in namespace `space`, or -1.
+	var a int32 = dom.NodeAt(nodes, e, dom.NfAttrs())
+	for a >= 0 {
+		if dom.AttrAt(attrs, a, dom.AfNs()) == space {
+			var nat int32 = dom.AttrAt(attrs, a, dom.AfName())
+			var nspan int32 = dom.AttrAt(attrs, a, dom.AfNameSpan())
+			if kwtable.KwIndexCells(text, nat, nat+nspan, kwtable.KwtLangAttr(), 0) == 0 {
+				return a
+			}
+		}
+		a = dom.AttrAt(attrs, a, dom.AfNext())
+	}
+	return -1
+}
+
 func UtLangAttr(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32) int32 {
 	// The attribute record of the nearest `lang` on `el` or an
 	// ancestor element, or -1 where none says. The name is compared
 	// exactly: the parser has already lowercased an HTML attribute's.
+	// `xml:lang` (the XML namespace's) wins over a `lang` in no
+	// namespace on the same element, HTML 3.2.6.2 (D1467); a `lang` in
+	// any other namespace says nothing.
 	var e int32 = el
 	for e >= 0 {
 		if dom.NodeAt(nodes, e, dom.NfKind()) == dom.NkElement() {
-			var a int32 = dom.NodeAt(nodes, e, dom.NfAttrs())
-			for a >= 0 {
-				var nat int32 = dom.AttrAt(attrs, a, dom.AfName())
-				var nspan int32 = dom.AttrAt(attrs, a, dom.AfNameSpan())
-				if kwtable.KwIndexCells(text, nat, nat+nspan, kwtable.KwtLangAttr(), 0) == 0 {
-					return a
-				}
-				a = dom.AttrAt(attrs, a, dom.AfNext())
+			var x int32 = utLangIn(nodes, attrs, text, e, dom.AnXml())
+			if x >= 0 {
+				return x
+			}
+			var h int32 = utLangIn(nodes, attrs, text, e, dom.AnNone())
+			if h >= 0 {
+				return h
 			}
 		}
 		e = dom.NodeAt(nodes, e, dom.NfParent())

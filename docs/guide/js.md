@@ -73,3 +73,4 @@ packs.onPackStatus((s) => console.log(s.pack, Packs.stateName(s.state), s.source
 const pdf = await nome.config().packs(packs).build().render(source, medium);
 console.log(packs.takeNotes());
 ```
+The document input is a built DOM; `Expand(html)` is the HTML compiler and `ExpandTree`. To feed a DOM from a parser you bring, see [Bring your own parser](dom-input.md).

@@ -879,24 +879,54 @@ public final class Engine {
         String withRecord = registryComment() + source;
         byte[] b = withRecord.getBytes(
             java.nio.charset.StandardCharsets.UTF_8);
-        nome.Port.Cells nodes = nome.Port.newCells();
-        nome.Port.Cells attrs = nome.Port.newCells();
-        nome.Port.Cells text = nome.Port.newCells();
+        // AN HTML DOCUMENT IS THE HTML COMPILER'S DOM, EXPANDED (D1467), with
+        // the registry comment parsed in rather than inserted.
+        return expandBuilt(TreeBuilder.compileHtml(b),
+                           !registryComment().isEmpty(), false);
+    }
+
+    /**
+     * nome's own {@link Compiler} for a content type (parameters ignored), or
+     * null: {@code text/html}, and {@code application/xhtml+xml} when the XHTML
+     * compiler is built in (D1467).
+     */
+    public static Compiler compilerFor(String contentType) {
+        String mt = contentType.split(";", 2)[0].trim().toLowerCase(java.util.Locale.ROOT);
+        if (mt.equals("text/html")) return Compiler.HTML;
+        if (mt.equals("application/xhtml+xml")) return Compilers.xhtml();
+        return null;
+    }
+
+    /** Stage 0 and stage 1 (SPEC 8) on a built tree: what {@code expand}
+     *  does once its HTML is parsed. A TreeBuilder is expanded once. */
+    public Document expandTree(TreeBuilder t) {
+        long started = System.nanoTime();
+        t.finish();
+        Document result = expandBuilt(t, false, true);
+        nome.Limits.lkStage(System.nanoTime() - started);
+        return result;
+    }
+
+    private Document expandBuilt(TreeBuilder t, boolean prepended,
+                                 boolean insert) {
+        t.take();
         nome.Port.Cells slotOf = nome.Port.newCells();
-        nome.Port.Cells st = nome.Port.newCells();
-        int root = nome.Tree.build(b, nodes, attrs, text,
-                                  nome.Port.newCells(), st,
-                                  nome.Port.newCells(),
-                                  nome.Port.newCells());
-        boolean quirks =
-            nome.Port.cellsAt(st, nome.Tree.stDocQuirks()) == 1;
-        Document d = new Document(nodes, attrs, text, slotOf, root, quirks,
-                                  cfg);
+        Document d = new Document(t.nodes, t.attrs, t.text, slotOf, t.doc,
+                                  t.quirks, cfg);
+        String rc = registryComment();
+        if (insert && !rc.isEmpty()) {
+            byte[] payload = rc.substring(4, rc.length() - 3).getBytes(
+                java.nio.charset.StandardCharsets.UTF_8);
+            int c = nome.Dombuild.dbComment(t.nodes, t.text, payload);
+            nome.Dom.insertBefore(t.nodes, t.doc, c,
+                                  nome.Dom.firstChild(t.nodes, t.doc));
+            prepended = true;
+        }
         // THE DOCUMENT'S OWN RECORD, READ AND THEN REPLACED. Everything the
-        // staleness rule does depends on this being the comment the DOCUMENT
-        // arrived with and not the one this engine just prepended -- so it is
-        // taken now, before anything asks.
-        d.takeRecord(!registryComment().isEmpty());
+        // staleness rule depends on is this being the comment the DOCUMENT
+        // arrived with and not the one this engine put in -- so it is taken
+        // now, before anything asks.
+        d.takeRecord(prepended);
         // AND STAGE 0, which is the expansion fixpoint: kin owns the ORDER
         // (`xd-next` answers which element is next) and the host owns the LOOP,
         // because an expander's answer is HTML and `nome.lang` has no way to
@@ -933,7 +963,7 @@ public final class Engine {
             d.addSheetAt(encodingSheet().getBytes(
                 java.nio.charset.StandardCharsets.UTF_8), 0, 0);
         }
-        if (quirks) {
+        if (t.quirks) {
             d.addSheetAt(quirksSheet().getBytes(
                 java.nio.charset.StandardCharsets.UTF_8), 0, 0);
         }

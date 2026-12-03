@@ -183,7 +183,7 @@ public final class Cascadeloop {
             int tk = 3;
             int ak = Selectors.selKeyAttr();
             int w3 = 0;
-            if (Dom.nodeAt(nodes, el3, Dom.nfNs()) == Dom.nsHtml()) {
+            if (Dom.nameFolds(nodes, el3) == 1) {
                 tk = Selectors.selKeyType();
                 ak = Selectors.selKeyAttrHtml();
             }
@@ -1048,7 +1048,7 @@ public final class Cascadeloop {
                     while (j < acount) {
                         int t = nome.Port.cellsAt(ix, astart + j);
                         cwBucketAdd(bt, bl, size, Selectors.selKeyType(), Selectors.selTokenKey(b, toks, nome.Port.cellsAt(sels, t + 1), 1), o);
-                        if (nome.Port.cellsAt(sels, t + 2) != 100) {
+                        if ((nome.Port.cellsAt(sels, t + 2) != 100) || (Dom.docXml(nodes) == 1)) {
                             cwBucketAdd(bt, bl, size, 3, Selectors.selTokenKey(b, toks, nome.Port.cellsAt(sels, t + 1), 0), o);
                         }
                         j += 1;
@@ -1072,7 +1072,7 @@ public final class Cascadeloop {
                     }
                     if (nome.Port.cellsAt(skey, 0) == Selectors.selKeyType()) {
                         int typed = nome.Port.cellsAt(ix, row + 3);
-                        if (nome.Port.cellsAt(sels, typed + 2) != 100) {
+                        if ((nome.Port.cellsAt(sels, typed + 2) != 100) || (Dom.docXml(nodes) == 1)) {
                             cwBucketAdd(bt, bl, size, 3, Selectors.selTokenKey(b, toks, nome.Port.cellsAt(sels, typed + 1), 0), o);
                         }
                     }
@@ -1090,7 +1090,7 @@ public final class Cascadeloop {
             int an = cwElKey(cel, p, 4);
             int typekind = 3;
             int attrkind = Selectors.selKeyAttr();
-            if (Dom.nodeAt(nodes, el, Dom.nfNs()) == Dom.nsHtml()) {
+            if (Dom.nameFolds(nodes, el) == 1) {
                 typekind = Selectors.selKeyType();
                 attrkind = Selectors.selKeyAttrHtml();
             }

@@ -155,6 +155,26 @@
 (defn ^:pub ^I32 ns-mathml [] (return 1))
 (defn ^:pub ^I32 ns-svg [] (return 2))
 (defn ^:pub ^I32 ns-none [] (return 3))
+;; A NAMESPACE NOME HAS NO CODE FOR, from a tree built through `nome.dombuild`
+;; (D1467): an `epub:type` attribute or an element of some vocabulary nome does
+;; not know. It is never "no namespace", so `[type]` does not match it while
+;; `[*|type]` does. -1 is free in both sets: `xmlread` interns its unknown URIs
+;; from -3 down and uses -2, -7 and -8 for SVG, XHTML and MathML attributes.
+(defn ^:pub ^I32 ns-other [] (return -1))
+(defn ^:pub ^I32 an-other [] (return -1))
+
+;; ------------------------------------------------------- the document's type
+;;
+;; AN XML DOCUMENT AND AN HTML DOCUMENT DIFFER IN WHAT CSS DOES WITH THEM
+;; (D1467): selectors-4 6.1 folds the case of a type selector and of an
+;; attribute name only for an HTML element IN AN HTML DOCUMENT, and an XML
+;; document is never in quirks mode. The bit is the DOCUMENT node's namespace
+;; cell, which a document has no other use for and which every document made
+;; before D1467 holds as 0 -- so `dt-html` is what all of them already say, and
+;; the bit travels in a bundle with the rest of the arena.
+(defn ^:pub ^I32 nf-doc-type [] (return 10))
+(defn ^:pub ^I32 dt-html [] (return 0))
+(defn ^:pub ^I32 dt-xml [] (return 1))
 
 ;; ------------------------------------------------------------ node access
 
@@ -221,6 +241,30 @@
     (node-put nodes el (nf-tag) tag)
     (node-put nodes el (nf-ns) space)
     (return el)))
+
+;; THE DOCUMENT IS NODE 0 in every tree that has one -- the HTML parser, the
+;; XML reader and `nome.dombuild` all make it first -- so asking costs two
+;; cell reads rather than a walk to the root, which matters because the
+;; selector matcher asks for every element it folds a name for. An arena
+;; with no document at its head (a test's bare elements) is HTML's.
+(defn ^:pub ^I32 doc-xml [^Cells nodes]
+  (if (< (cells-len nodes) (node-stride))
+    (return 0))
+  (if (!= (cells-at nodes (nf-kind)) (nk-document))
+    (return 0))
+  (if (== (cells-at nodes (nf-doc-type)) (dt-xml))
+    (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 name-folds [^Cells nodes ^I32 el]
+  (comment "1 when `el`'s name and its attributes' names compare ASCII")
+  (comment "case-insensitively: an HTML element in an HTML document")
+  (comment "(selectors-4 6.1). An XHTML element in an XML document does not.")
+  (if (!= (node-at nodes el (nf-ns)) (ns-html))
+    (return 0))
+  (if (== (doc-xml nodes) 1)
+    (return 0))
+  (return 1))
 
 ;; ------------------------------------------------------------- the linking
 ;;

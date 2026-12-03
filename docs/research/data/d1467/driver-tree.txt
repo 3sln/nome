@@ -1,0 +1,16 @@
+  ok   --stage=render tree doc.html: go and rust agree on 119923 integers
+  ok   --stage=render tree doc.html: go and csharp agree on 119923 integers
+  ok   --stage=render tree doc.html: go and java agree on 119923 integers
+  ok   a tree built through TreeBuilder prints the parsed document's PDF: doc.html
+  ok   --stage=render tree invoice.html: go and rust agree on 26068 integers
+  ok   --stage=render tree invoice.html: go and csharp agree on 26068 integers
+  ok   --stage=render tree invoice.html: go and java agree on 26068 integers
+  ok   a tree built through TreeBuilder prints the parsed document's PDF: invoice.html
+  ok   --stage=render tree report.html: go and rust agree on 50575 integers
+  ok   --stage=render tree report.html: go and csharp agree on 50575 integers
+  ok   --stage=render tree report.html: go and java agree on 50575 integers
+  ok   a tree built through TreeBuilder prints the parsed document's PDF: report.html
+  ok   --stage=render tree footnote-report.html: go and rust agree on 31319 integers
+  ok   --stage=render tree footnote-report.html: go and csharp agree on 31319 integers
+  ok   --stage=render tree footnote-report.html: go and java agree on 31319 integers
+  ok   a tree built through TreeBuilder prints the parsed document's PDF: footnote-report.html

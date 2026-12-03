@@ -2011,7 +2011,7 @@ public static class Selectors {
     public static int FindAttr(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, int el, int t) {
         int a = Dom.NodeAt(nodes, el, Dom.NfAttrs());
         int fold = 0;
-        if (Dom.NodeAt(nodes, el, Dom.NfNs()) == Dom.NsHtml()) {
+        if (Dom.NameFolds(nodes, el) == 1) {
             fold = 1;
         }
         while (a >= 0) {
@@ -3223,7 +3223,7 @@ public static class Selectors {
                 return 0;
             }
             int fold = 0;
-            if (Dom.NodeAt(nodes, el, Dom.NfNs()) == Dom.NsHtml()) {
+            if (Dom.NameFolds(nodes, el) == 1) {
                 fold = 1;
             }
             return TextMatches(text, Dom.NodeAt(nodes, el, Dom.NfStart()), Dom.NodeAt(nodes, el, Dom.NfSpan()), b, toks, nome.Port.CellsAt(prog, i + 1), fold);
@@ -3247,7 +3247,7 @@ public static class Selectors {
             int packed = nome.Port.CellsAt(prog, i + 4);
             int @namespace = packed / 4;
             int fold = 0;
-            if (Dom.NodeAt(nodes, el, Dom.NfNs()) == Dom.NsHtml()) {
+            if (Dom.NameFolds(nodes, el) == 1) {
                 fold = 1;
             }
             while (a >= 0) {
@@ -3335,13 +3335,29 @@ public static class Selectors {
         }
         return NthMatches(a, bb, SiblingIndex(nodes, text, el, 1, 1));
     }
+    internal static int LangAttrOn(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el) {
+        // The attribute that says `el`'s language, or -1: `xml:lang` (the
+        // XML namespace's `lang`) before a `lang` in no namespace, which is
+        // HTML 3.2.6.2's order in either kind of document (D1467). The HTML
+        // parser namespaces `xml:lang` only on a foreign element.
+        int at = Dom.NodeAt(nodes, el, Dom.NfAttrs());
+        while (at >= 0) {
+            if (Dom.AttrAt(attrs, at, Dom.AfNs()) == Dom.AnXml()) {
+                if (ArenaNameIs(text, Dom.AttrAt(attrs, at, Dom.AfName()), Dom.AttrAt(attrs, at, Dom.AfNameSpan()), 108, 97, 110, 103, -1, -1, -1, -1) == 1) {
+                    return at;
+                }
+            }
+            at = Dom.AttrAt(attrs, at, Dom.AfNext());
+        }
+        return FindAttrNamed(nodes, attrs, text, el, 108, 97, 110, 103, -1, -1, -1, -1);
+    }
     internal static int LangMatches(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, int el, int t) {
         // `:lang(en)` matches `en` and `en-GB`, and INHERITS -- an element
         // with no `lang` takes its nearest ancestor's, which is the whole
         // reason the attribute exists.
         int e = el;
         while (e >= 0) {
-            int a = FindAttrNamed(nodes, attrs, text, e, 108, 97, 110, 103, -1, -1, -1, -1);
+            int a = LangAttrOn(nodes, attrs, text, e);
             if (a >= 0) {
                 if (TextMatches(text, Dom.AttrAt(attrs, a, Dom.AfValue()), Dom.AttrAt(attrs, a, Dom.AfValueSpan()), b, toks, t, 1) == 1) {
                     return 1;
@@ -3710,7 +3726,7 @@ public static class Selectors {
         int h = span + (Dom.NodeAt(nodes, el, Dom.NfNs()) * 131);
         int fold = 0;
         int k = 0;
-        if (Dom.NodeAt(nodes, el, Dom.NfNs()) == Dom.NsHtml()) {
+        if (Dom.NameFolds(nodes, el) == 1) {
             fold = 1;
         }
         while (k < span) {
@@ -3753,7 +3769,7 @@ public static class Selectors {
         // the attributes `op-id` and `op-class` find, the words `has-word`
         // walks. Answers how many class words.
         int fold = 0;
-        if (Dom.NodeAt(nodes, el, Dom.NfNs()) == Dom.NsHtml()) {
+        if (Dom.NameFolds(nodes, el) == 1) {
             fold = 1;
         }
         nome.Port.CellsPush(@out, SelRunKey(text, Dom.NodeAt(nodes, el, Dom.NfStart()), Dom.NodeAt(nodes, el, Dom.NfSpan()), fold));
@@ -3956,7 +3972,7 @@ public static class Selectors {
         int fold = 0;
         int a = Dom.NodeAt(nodes, el, Dom.NfAttrs());
         int n = 0;
-        if (Dom.NodeAt(nodes, el, Dom.NfNs()) == Dom.NsHtml()) {
+        if (Dom.NameFolds(nodes, el) == 1) {
             fold = 1;
         }
         while (a >= 0) {
@@ -4065,7 +4081,7 @@ public static class Selectors {
         if (Dom.NodeAt(nodes, a, Dom.NfNs()) != Dom.NodeAt(nodes, b, Dom.NfNs())) {
             return 0;
         }
-        if (Dom.NodeAt(nodes, a, Dom.NfNs()) == Dom.NsHtml()) {
+        if (Dom.NameFolds(nodes, a) == 1) {
             fold = 1;
         }
         if (span != Dom.NodeAt(nodes, b, Dom.NfSpan())) {

@@ -1,0 +1,135 @@
+namespace nome;
+
+/// <summary>
+/// One document's DOM, built a node at a time -- THE DOCUMENT INPUT (D1467). A
+/// <see cref="ICompiler"/> (nome's HTML parser, its XHTML reader, or a parser an
+/// embedder brings) produces one; <see cref="Engine.ExpandTree"/> expands it.
+/// Nodes are int ids; a node is made detached and attached once with
+/// <see cref="Append"/>. An XML document compares element and attribute names
+/// exactly in selectors and is never in quirks mode; an HTML document folds its
+/// HTML elements' names, as a parsed one does. Every check is kin's
+/// (<c>nome.dombuild</c>); this carries strings across.
+/// </summary>
+public sealed class TreeBuilder {
+    public const string NamespaceHtml = "http://www.w3.org/1999/xhtml";
+    public const string NamespaceSvg = "http://www.w3.org/2000/svg";
+    public const string NamespaceMathMl = "http://www.w3.org/1998/Math/MathML";
+    public const string NamespaceXLink = "http://www.w3.org/1999/xlink";
+    public const string NamespaceXml = "http://www.w3.org/XML/1998/namespace";
+    public const string NamespaceXmlns = "http://www.w3.org/2000/xmlns/";
+
+    internal readonly nome.Port.Cells nodes = nome.Port.NewCells();
+    internal readonly nome.Port.Cells attrs = nome.Port.NewCells();
+    internal readonly nome.Port.Cells text = nome.Port.NewCells();
+    internal int doc;
+    internal bool quirks;
+    private bool used, finished;
+
+    /// <summary>A document; <paramref name="xml"/> makes it an XML document.</summary>
+    public TreeBuilder(bool xml) {
+        Xml = xml;
+        doc = nome.Dombuild.DbDocument(nodes, xml ? 1 : 0);
+    }
+
+    private TreeBuilder(bool xml, bool finished) {
+        Xml = xml;
+        this.finished = finished;
+    }
+
+    private static byte[] Utf8(string s) => System.Text.Encoding.UTF8.GetBytes(s);
+
+    /// <summary>The document node, the parent of the root element.</summary>
+    public int Document => doc;
+
+    /// <summary>Whether this is an XML document.</summary>
+    public bool Xml { get; }
+
+    /// <summary>A detached element named <paramref name="name"/> in <paramref name="ns"/> (a URI; "" is none).</summary>
+    public int Element(string ns, string name) {
+        Live();
+        int el = nome.Dombuild.DbElement(nodes, text, Utf8(name), nome.Dombuild.DbNsElement(Utf8(ns)));
+        if (el < 0) throw new System.ArgumentException("nome: tree: not an element name: \"" + name + "\"");
+        return el;
+    }
+
+    /// <summary>An attribute on element <paramref name="el"/>; a second of the same name in the same namespace is refused.</summary>
+    public void Attr(int el, string ns, string name, string value) {
+        Live();
+        int r = nome.Dombuild.DbAttr(nodes, attrs, text, el, Utf8(name), nome.Dombuild.DbNsAttr(Utf8(ns)), Utf8(value));
+        if (r == -1) throw new System.ArgumentException("nome: tree: no attribute \"" + name + "\" on node " + el);
+        if (r == -2) throw new System.ArgumentException("nome: tree: duplicate attribute \"" + name + "\"");
+    }
+
+    /// <summary>A detached text node. Adjacent text nodes become one.</summary>
+    public int Text(string data) { Live(); return nome.Dombuild.DbText(nodes, text, Utf8(data)); }
+
+    /// <summary>A detached comment.</summary>
+    public int Comment(string data) { Live(); return nome.Dombuild.DbComment(nodes, text, Utf8(data)); }
+
+    /// <summary>A detached processing instruction.</summary>
+    public int ProcessingInstruction(string target, string data) {
+        Live();
+        int n = nome.Dombuild.DbPi(nodes, text, Utf8(target), Utf8(data));
+        if (n < 0) throw new System.ArgumentException("nome: tree: not a processing-instruction target: \"" + target + "\"");
+        return n;
+    }
+
+    /// <summary>A detached doctype; an empty identifier is a missing one.</summary>
+    public int Doctype(string name, string publicId, string systemId) {
+        Live();
+        return nome.Dombuild.DbDoctype(nodes, text, Utf8(name), Utf8(publicId), Utf8(systemId));
+    }
+
+    /// <summary>Attaches a detached <paramref name="child"/> as <paramref name="parent"/>'s last child.</summary>
+    public void Append(int parent, int child) {
+        Live();
+        if (nome.Dombuild.DbAppend(nodes, parent, child) < 0)
+            throw new System.ArgumentException("nome: tree: cannot append node " + child + " to node " + parent);
+    }
+
+    private void Live() {
+        if (used) throw new System.InvalidOperationException("nome: this TreeBuilder has been expanded; build another");
+    }
+
+    internal void Finish() {
+        if (!finished) {
+            finished = true;
+            nome.Dombuild.DbFinish(nodes, attrs, text, doc);
+        }
+    }
+
+    internal void Take() {
+        Live();
+        used = true;
+    }
+
+    /// <summary>nome's HTML parser into a tree: an HTML document, quirks as the parser decides.</summary>
+    internal static TreeBuilder CompileHtml(byte[] b) {
+        var t = new TreeBuilder(false, true);
+        var st = nome.Port.NewCells();
+        t.doc = nome.Tree.Build(b, t.nodes, t.attrs, t.text, nome.Port.NewCells(), st,
+                                nome.Port.NewCells(), nome.Port.NewCells());
+        t.quirks = nome.Port.CellsAt(st, nome.Tree.StDocQuirks()) == 1;
+        return t;
+    }
+}
+
+/// <summary>A front end (D1467): a document's bytes, in the format it reads, into a
+/// built DOM for <see cref="Engine.ExpandTree"/>. A third-party parser implements
+/// it, or simply builds a <see cref="TreeBuilder"/>; nothing needs registering.</summary>
+public interface ICompiler {
+    TreeBuilder Compile(byte[] source);
+}
+
+/// <summary>nome's own compilers.</summary>
+public static class Compilers {
+    private sealed class HtmlCompiler : ICompiler {
+        public TreeBuilder Compile(byte[] source) => TreeBuilder.CompileHtml(source);
+    }
+
+    /// <summary>nome's WHATWG HTML parser. It never fails: HTML has no fatal errors.</summary>
+    public static readonly ICompiler Html = new HtmlCompiler();
+
+    /// <summary>D1468 sets nome's XHTML compiler; a build without it leaves null.</summary>
+    internal static ICompiler Xhtml => null;
+}

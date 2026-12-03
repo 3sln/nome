@@ -14,6 +14,7 @@ import (
 	xmlpkg "encoding/xml"
 	"encoding/json"
 	"bytes"
+	"errors"
 	"compress/zlib"
  "encoding/hex"
 	"fmt"
@@ -4272,6 +4273,117 @@ func main() {
 		for _,tc:=range []struct{id,prop,want string}{
 			{"pct","margin-top","0"},{"fn","background-color","transparent"},{"empty","margin-top","4px"},{"empty","margin-right","4px"},{"empty","padding-top","5px"},{"blank","margin-top","0"},{"blank","color","purple"},{"comment","background-image","none"},
 		}{check("pending shorthand: token law "+tc.id+" "+tc.prop,ed.Value(byID(ed,tc.id),tc.prop),tc.want)}
+	}
+
+	// --- D1467: the built DOM is the document input. `Expand(html)` is the
+	// HTML compiler and `ExpandTree` composed; a tree built through the public
+	// TreeBuilder is what any other front end hands the engine, and its
+	// XML/HTML bit is what selectors-4 6.1 and HTML 3.2.6.2 read.
+	{
+		tm := nomeapi.Medium{Inline: 300 * 64, FirstRoom: 400 * 64, NextRoom: 400 * 64}
+		pdfOf := func(e *nomeapi.Engine, d *nomeapi.Document) []byte {
+			d.Resolve(e)
+			return e.Emit(e.Project(d, tm), d)
+		}
+		const page = `<!doctype html><html><head><style>p{color:green}</style></head><body><p id=a>Hello <b>world</b></p><svg width="20" height="10"><rect width="20" height="10" fill="red"/></svg><math><mi>x</mi></math></body></html>`
+		te := nomeapi.New(nil)
+		tb, err := nomeapi.HTMLCompiler{}.Compile([]byte(page))
+		check("D1467 tree: the HTML compiler never fails", fmt.Sprint(err), "<nil>")
+		check("D1467 tree: Expand is the HTML compiler and ExpandTree, byte for byte",
+			fmt.Sprint(bytes.Equal(pdfOf(te, te.Expand(page)), pdfOf(te, te.ExpandTree(tb)))), "true")
+		check("D1467 tree: text/html; charset=utf-8 is HTML",
+			fmt.Sprintf("%T", nomeapi.CompilerFor("Text/HTML; charset=utf-8")), "nome.HTMLCompiler")
+		check("D1467 tree: an unknown content type has no compiler",
+			fmt.Sprint(nomeapi.CompilerFor("text/markdown") == nil), "true")
+		// WITH AN EXPANDER the engine's registry comment is put into the built
+		// tree as the HTML path parses it in: one record, and the element
+		// expanded once.
+		xc := nomeapi.NewConfig()
+		xc.Expander("x-hi", func(c *nomeapi.Context) nomeapi.Answer { return nomeapi.Answer{Children: "<i>hi</i>"} })
+		xe := nomeapi.New(xc)
+		xt, _ := nomeapi.HTMLCompiler{}.Compile([]byte(`<p><x-hi id=h></x-hi></p>`))
+		xd := xe.ExpandTree(xt)
+		check("D1467 tree: a built tree carries one registry comment", fmt.Sprint(xd.RegistryCount()), "1")
+		check("D1467 tree: and is expanded like a parsed one", xd.ChildText(byID(xd, "h")), "hi")
+		check("D1467 tree: expanded output matches Expand's",
+			fmt.Sprint(bytes.Equal(pdfOf(xe, xe.Expand(`<p><x-hi id=h></x-hi></p>`)), pdfOf(xe, xd))), "true")
+
+		// A TREE BUILT BY HAND, as a third-party XHTML parser would build it.
+		build := func(xml bool) (*nomeapi.TreeBuilder, map[string]int32) {
+			t := nomeapi.NewTreeBuilder(xml)
+			ids := map[string]int32{}
+			el := func(parent int32, ns, name string, attrs ...string) int32 {
+				n, err := t.Element(ns, name)
+				if err != nil {
+					panic(err)
+				}
+				for i := 0; i+2 < len(attrs); i += 3 {
+					if err := t.Attr(n, attrs[i], attrs[i+1], attrs[i+2]); err != nil {
+						panic(err)
+					}
+					if attrs[i+1] == "id" {
+						ids[attrs[i+2]] = n
+					}
+				}
+				if err := t.Append(parent, n); err != nil {
+					panic(err)
+				}
+				return n
+			}
+			h := nomeapi.NamespaceHTML
+			root := el(t.Document(), h, "html", "", "lang", "en")
+			head := el(root, h, "head")
+			st := el(head, h, "style")
+			t.Append(st, t.Text(`@namespace x url(http://www.w3.org/1999/xhtml); div{color:red} DIV{color:green} [CLASS]{background-color:lime} [class]{background-color:red} p:lang(fr){color:blue} p:lang(en){color:olive} x|DIV{border-top-style:dotted} :is(x|DIV){border-left-style:groove}`))
+			body := el(root, h, "body")
+			up := el(body, h, "DIV", "", "id", "up", "", "CLASS", "x")
+			t.Append(up, t.Text("upper"))
+			lo := el(body, h, "div", "", "id", "lo")
+			t.Append(lo, t.Text("lower"))
+			p := el(body, h, "p", "", "id", "p", "", "lang", "en", nomeapi.NamespaceXML, "lang", "fr")
+			t.Append(p, t.Text("bonjour"))
+			tpl := el(body, h, "template", "", "id", "tpl")
+			t.Append(el(tpl, h, "span", "", "id", "inert"), t.Text("hidden"))
+			svg := el(body, nomeapi.NamespaceSVG, "svg", "", "width", "10", "", "height", "10")
+			el(svg, nomeapi.NamespaceSVG, "rect", "", "id", "r", "", "width", "10", "", "height", "10", "", "fill", "green")
+			el(body, "http://www.idpf.org/2007/ops", "aside", "", "id", "o")
+			return t, ids
+		}
+		xt2, _ := build(true)
+		xd2 := te.ExpandTree(xt2)
+		check("D1467 XML: div{} does not match <DIV>", xd2.Value(byID(xd2, "up"), "color"), "green")
+		check("D1467 XML: DIV{} does not match <div>", xd2.Value(byID(xd2, "lo"), "color"), "red")
+		check("D1467 XML: [class] does not find CLASS", xd2.Value(byID(xd2, "up"), "background-color"), "lime")
+		check("D1467 XML: :lang reads xml:lang before lang", xd2.Value(byID(xd2, "p"), "color"), "blue")
+		check("D1467 XML: a namespaced x|DIV reaches the exact-name bucket", xd2.Value(byID(xd2, "up"), "border-top-style"), "dotted")
+		check("D1467 XML: and not <div>", xd2.Value(byID(xd2, "lo"), "border-top-style"), "none")
+		check("D1467 XML: so does an :is() alternative", xd2.Value(byID(xd2, "up"), "border-left-style"), "groove")
+		check("D1467 XML: never quirks", fmt.Sprint(xd2.Quirks()), "false")
+		check("D1467 XML: a template's children are its inert contents", fmt.Sprint(xd2.ChildText(byID(xd2, "tpl")), "|", xd2.ChildText(byID(xd2, "inert"))), "|hidden")
+		check("D1467 XML: an SVG element by URI", xd2.TagName(byID(xd2, "r")), "rect")
+		ht2, _ := build(false)
+		hd2 := te.ExpandTree(ht2)
+		check("D1467 HTML tree: <DIV> folds and the later rule wins", hd2.Value(byID(hd2, "up"), "color"), "green")
+		check("D1467 HTML tree: <div> folds too", hd2.Value(byID(hd2, "lo"), "color"), "green")
+		check("D1467 HTML tree: [class] finds CLASS", hd2.Value(byID(hd2, "up"), "background-color"), "red")
+		check("D1467 HTML tree: xml:lang wins here too", hd2.Value(byID(hd2, "p"), "color"), "blue")
+		check("D1467 HTML tree: not quirks without a doctype", fmt.Sprint(hd2.Quirks()), "false")
+		check("D1467 XML: the document renders", fmt.Sprint(len(pdfOf(te, te.ExpandTree(func() *nomeapi.TreeBuilder { t, _ := build(true); return t }()))) > 1000), "true")
+
+		// AND THE BUILDER REFUSES WHAT WOULD NOT BE A TREE.
+		bt := nomeapi.NewTreeBuilder(true)
+		be, _ := bt.Element(nomeapi.NamespaceHTML, "p")
+		_, nameErr := bt.Element(nomeapi.NamespaceHTML, "a b")
+		check("D1467 builder: a name with a space is refused", fmt.Sprint(errors.Is(nameErr, nomeapi.ErrTree)), "true")
+		bt.Attr(be, "", "id", "1")
+		check("D1467 builder: a duplicate attribute is refused", fmt.Sprint(bt.Attr(be, "", "id", "2") != nil), "true")
+		check("D1467 builder: the same name in another namespace is not", fmt.Sprint(bt.Attr(be, nomeapi.NamespaceXML, "id", "2")), "<nil>")
+		check("D1467 builder: text is no child of the document", fmt.Sprint(bt.Append(bt.Document(), bt.Text("x")) != nil), "true")
+		bt.Append(bt.Document(), be)
+		check("D1467 builder: a node is attached once", fmt.Sprint(bt.Append(bt.Document(), be) != nil), "true")
+		be2, _ := bt.Element(nomeapi.NamespaceHTML, "q")
+		check("D1467 builder: one root element", fmt.Sprint(bt.Append(bt.Document(), be2) != nil), "true")
+		check("D1467 builder: never under itself", fmt.Sprint(bt.Append(be2, be2) != nil), "true")
 	}
 
 	// --- the shape SPEC 8 names

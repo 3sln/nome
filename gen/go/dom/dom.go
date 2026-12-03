@@ -228,6 +228,26 @@ func NsNone() int32 {
 	return 3
 }
 
+func NsOther() int32 {
+	return -1
+}
+
+func AnOther() int32 {
+	return -1
+}
+
+func NfDocType() int32 {
+	return 10
+}
+
+func DtHtml() int32 {
+	return 0
+}
+
+func DtXml() int32 {
+	return 1
+}
+
 func NodeCount(nodes *port.Cells) int32 {
 	nodesV := nodes.V
 	return int32(len(nodesV)) / NodeStride()
@@ -304,6 +324,33 @@ func NewElement(nodes *port.Cells, start int32, span int32, tag int32, space int
 	NodePut(nodes, el, NfTag(), tag)
 	NodePut(nodes, el, NfNs(), space)
 	return el
+}
+
+func DocXml(nodes *port.Cells) int32 {
+	nodesV := nodes.V
+	if int32(len(nodesV)) < NodeStride() {
+		return 0
+	}
+	if nodesV[NfKind()] != NkDocument() {
+		return 0
+	}
+	if nodesV[NfDocType()] == DtXml() {
+		return 1
+	}
+	return 0
+}
+
+func NameFolds(nodes *port.Cells, el int32) int32 {
+	// 1 when `el`'s name and its attributes' names compare ASCII
+	// case-insensitively: an HTML element in an HTML document
+	// (selectors-4 6.1). An XHTML element in an XML document does not.
+	if NodeAt(nodes, el, NfNs()) != NsHtml() {
+		return 0
+	}
+	if DocXml(nodes) == 1 {
+		return 0
+	}
+	return 1
 }
 
 func nodeDepthFirst(nodes *port.Cells, n int32) int32 {

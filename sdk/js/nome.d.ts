@@ -53,6 +53,8 @@ export declare class Nome {
   engine(): Engine;
   /** A config to configure, then `build()`. */
   config(): Config;
+  /** A document's DOM to build node by node (D1467); `xml` makes an XML document. */
+  tree(xml?: boolean): TreeBuilder;
 }
 
 /**
@@ -62,6 +64,30 @@ export declare class Nome {
  * the SDK, which drives the asynchronous expansion and resource protocols.
  */
 /** Page-area geometry in LayoutUnits (1/64 CSS px). */
+/**
+ * One document's DOM, built node by node (D1467). Nodes are numbers, made
+ * detached and attached once with `append`; namespaces are URIs ("" is none).
+ * An XML document compares names exactly in selectors and is never in quirks
+ * mode. A refusal throws.
+ */
+export declare class TreeBuilder {
+  static readonly HTML: string;
+  static readonly SVG: string;
+  static readonly MATHML: string;
+  static readonly XLINK: string;
+  static readonly XML: string;
+  static readonly XMLNS: string;
+  readonly xml: boolean;
+  readonly document: number;
+  element(namespace: string, name: string): number;
+  attr(el: number, namespace: string, name: string, value: string): void;
+  text(data: string): number;
+  comment(data: string): number;
+  processingInstruction(target: string, data: string): number;
+  doctype(name: string, publicId?: string, systemId?: string): number;
+  append(parent: number, child: number): void;
+}
+
 export declare class Medium {
   constructor(inline: number, firstRoom: number, nextRoom: number, mode?: number, dir?: number);
   readonly inline: number;
@@ -222,6 +248,11 @@ export declare class Engine {
   resolve(doc: Document): Promise<number>;
   /** The one-call path, for an engine with no expanders. */
   expandSync(source: string): Document;
+  /**
+   * Expand a built tree (D1467): the document input every front end feeds, of
+   * which `expand(source)` is nome's HTML compiler. The tree is used up.
+   */
+  expandTree(tree: TreeBuilder): Promise<Document>;
 }
 
 /**

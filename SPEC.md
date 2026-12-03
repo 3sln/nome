@@ -631,6 +631,25 @@ The registration API therefore takes the token alongside the expander:
 
 Input: expanded HTML, plus stylesheets. Output: a `Document`.
 
+**Input formats: the built DOM is the input (D1467).** What stage 0 and
+stage 1 consume is a *built DOM*: `nome.dom`'s arenas, made through
+`nome.dombuild` and each host's `TreeBuilder` (element and attribute names
+with namespace URIs, text, comments, processing instructions, a doctype)
+plus one bit: the document is an XML document or an HTML document. A front
+end -- a *compiler* -- turns bytes into that tree: the WHATWG HTML parser
+below is one, `Expand(source)` is it composed with `ExpandTree` (byte for
+byte what it always was), and a parser an embedder brings builds the same
+tree through the same calls. The XML bit changes exactly what the specs
+say it does: selectors-4 6.1's case folding of type selectors and attribute
+names applies only to HTML elements in an HTML document, and an XML document
+is never in quirks mode (a built HTML document is not either; quirks mode is
+the HTML parser's decision). In either, `xml:lang` takes precedence over
+`lang` (HTML 3.2.6.2). A built tree's `<template>` children become its inert
+contents, adjacent text is one node, and the `nodes` and `tree-depth` limits
+(§5.5) bind it as they bind a parsed one. Declarative shadow roots stay an
+HTML-parser feature, and expanders answer HTML fragments whatever the
+document's kind. See [Bring your own parser](docs/guide/dom-input.md).
+
 * **HTML parsing** to the WHATWG specification, tree construction and error
   recovery included. Real documents are not well-formed, and the recovery rules
   *are* the compatibility story — an engine that only parses valid HTML is an
@@ -5380,6 +5399,7 @@ Small, and the same shape in all four languages, allowing for spelling.
 
     Engine(config)                       an engine, holding the ports
       .expand(source)        → Document  stage 0 + 1
+      .expandTree(tree)      → Document  stage 0 + 1 on a built DOM (D1467)
       .project(doc, medium)  → Projection
       .emit(projection)      → bytes
       .render(source, medium) → bytes    the three, composed

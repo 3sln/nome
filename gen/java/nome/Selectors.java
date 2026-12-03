@@ -2011,7 +2011,7 @@ public final class Selectors {
     public static int findAttr(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, int el, int t) {
         int a = Dom.nodeAt(nodes, el, Dom.nfAttrs());
         int fold = 0;
-        if (Dom.nodeAt(nodes, el, Dom.nfNs()) == Dom.nsHtml()) {
+        if (Dom.nameFolds(nodes, el) == 1) {
             fold = 1;
         }
         while (a >= 0) {
@@ -3223,7 +3223,7 @@ public final class Selectors {
                 return 0;
             }
             int fold = 0;
-            if (Dom.nodeAt(nodes, el, Dom.nfNs()) == Dom.nsHtml()) {
+            if (Dom.nameFolds(nodes, el) == 1) {
                 fold = 1;
             }
             return textMatches(text, Dom.nodeAt(nodes, el, Dom.nfStart()), Dom.nodeAt(nodes, el, Dom.nfSpan()), b, toks, nome.Port.cellsAt(prog, i + 1), fold);
@@ -3247,7 +3247,7 @@ public final class Selectors {
             int packed = nome.Port.cellsAt(prog, i + 4);
             int namespace = packed / 4;
             int fold = 0;
-            if (Dom.nodeAt(nodes, el, Dom.nfNs()) == Dom.nsHtml()) {
+            if (Dom.nameFolds(nodes, el) == 1) {
                 fold = 1;
             }
             while (a >= 0) {
@@ -3335,13 +3335,29 @@ public final class Selectors {
         }
         return nthMatches(a, bb, siblingIndex(nodes, text, el, 1, 1));
     }
+    public static int langAttrOn(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el) {
+        // The attribute that says `el`'s language, or -1: `xml:lang` (the
+        // XML namespace's `lang`) before a `lang` in no namespace, which is
+        // HTML 3.2.6.2's order in either kind of document (D1467). The HTML
+        // parser namespaces `xml:lang` only on a foreign element.
+        int at = Dom.nodeAt(nodes, el, Dom.nfAttrs());
+        while (at >= 0) {
+            if (Dom.attrAt(attrs, at, Dom.afNs()) == Dom.anXml()) {
+                if (arenaNameIs(text, Dom.attrAt(attrs, at, Dom.afName()), Dom.attrAt(attrs, at, Dom.afNameSpan()), 108, 97, 110, 103, -1, -1, -1, -1) == 1) {
+                    return at;
+                }
+            }
+            at = Dom.attrAt(attrs, at, Dom.afNext());
+        }
+        return findAttrNamed(nodes, attrs, text, el, 108, 97, 110, 103, -1, -1, -1, -1);
+    }
     public static int langMatches(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, int el, int t) {
         // `:lang(en)` matches `en` and `en-GB`, and INHERITS -- an element
         // with no `lang` takes its nearest ancestor's, which is the whole
         // reason the attribute exists.
         int e = el;
         while (e >= 0) {
-            int a = findAttrNamed(nodes, attrs, text, e, 108, 97, 110, 103, -1, -1, -1, -1);
+            int a = langAttrOn(nodes, attrs, text, e);
             if (a >= 0) {
                 if (textMatches(text, Dom.attrAt(attrs, a, Dom.afValue()), Dom.attrAt(attrs, a, Dom.afValueSpan()), b, toks, t, 1) == 1) {
                     return 1;
@@ -3710,7 +3726,7 @@ public final class Selectors {
         int h = span + (Dom.nodeAt(nodes, el, Dom.nfNs()) * 131);
         int fold = 0;
         int k = 0;
-        if (Dom.nodeAt(nodes, el, Dom.nfNs()) == Dom.nsHtml()) {
+        if (Dom.nameFolds(nodes, el) == 1) {
             fold = 1;
         }
         while (k < span) {
@@ -3753,7 +3769,7 @@ public final class Selectors {
         // the attributes `op-id` and `op-class` find, the words `has-word`
         // walks. Answers how many class words.
         int fold = 0;
-        if (Dom.nodeAt(nodes, el, Dom.nfNs()) == Dom.nsHtml()) {
+        if (Dom.nameFolds(nodes, el) == 1) {
             fold = 1;
         }
         nome.Port.cellsPush(out, selRunKey(text, Dom.nodeAt(nodes, el, Dom.nfStart()), Dom.nodeAt(nodes, el, Dom.nfSpan()), fold));
@@ -3956,7 +3972,7 @@ public final class Selectors {
         int fold = 0;
         int a = Dom.nodeAt(nodes, el, Dom.nfAttrs());
         int n = 0;
-        if (Dom.nodeAt(nodes, el, Dom.nfNs()) == Dom.nsHtml()) {
+        if (Dom.nameFolds(nodes, el) == 1) {
             fold = 1;
         }
         while (a >= 0) {
@@ -4065,7 +4081,7 @@ public final class Selectors {
         if (Dom.nodeAt(nodes, a, Dom.nfNs()) != Dom.nodeAt(nodes, b, Dom.nfNs())) {
             return 0;
         }
-        if (Dom.nodeAt(nodes, a, Dom.nfNs()) == Dom.nsHtml()) {
+        if (Dom.nameFolds(nodes, a) == 1) {
             fold = 1;
         }
         if (span != Dom.nodeAt(nodes, b, Dom.nfSpan())) {

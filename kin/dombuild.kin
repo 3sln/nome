@@ -1,0 +1,312 @@
+;; D1467: THE BUILT DOM IS THE DOCUMENT INPUT. A front end -- nome's HTML
+;; parser, its XHTML reader, or a parser an embedder brings -- produces the
+;; arenas `nome.dom` describes, and the engine takes them from there. This
+;; module is the PUBLIC way to produce them, one node at a time, with the
+;; invariants the HTML parser keeps by construction checked instead:
+;;
+;;   * the document is node 0 and carries the XML/HTML bit (`nf-doc-type`);
+;;   * an element's name is interned exactly as the parser interns it, so
+;;     every `(== tag (tag-td))` downstream answers the same for either;
+;;   * a node is appended once, to a parent that can hold it, never under
+;;     itself, and through `append-child`, so `tree-depth` and `nodes` bind
+;;     a built tree as they bind a parsed one (SPEC 5.5);
+;;   * `db-finish` does what the parser does after the last token: adjacent
+;;     text is one node, a `<template>`'s children are its inert contents,
+;;     and every `select` is filled.
+;;
+;; Namespaces arrive as URIs, because that is what every DOM and every XML
+;; parser has, and are mapped here, so no host keeps its own copy of the URI
+;; list. A URI nome has no code for is `ns-other` / `an-other`.
+(ns nome.dombuild
+  (:require [nome.lang :refer [I32 Blob Cells new-cells]]
+            [nome.port :refer [blob-len blob-u8 cells-len cells-at cells-push cells-drop]]
+            [nome.dom :refer [new-node new-element node-at node-put node-count append-child
+                              detach first-child add-attr attr-at attr-put text-span text-len
+                              text-eq nk-document nk-element nk-text nk-comment nk-doctype
+                              nk-fragment nk-pi nf-kind nf-start nf-span nf-parent nf-next
+                              nf-attrs nf-ns nf-tag nf-shadow nf-data nf-data-span nf-public
+                              nf-public-span nf-system nf-system-span nf-doc-type dt-html dt-xml
+                              af-name af-name-span af-next af-ns ns-html ns-svg ns-mathml
+                              ns-none ns-other an-none an-xlink an-xml an-xmlns an-other]]
+            [nome.tags :refer [tag-id tag-template svg-case-len svg-case-byte-at]]
+            [nome.cssnamespace :refer [nq-known]]
+            [nome.tree :refer [fill-selects]]
+            [kin.lang :refer [defn declarefn return let set while if do comment
+                              + - < > <= >= == != and or]]))
+
+;; ------------------------------------------------------------ namespaces
+
+(defn ^I32 db-known [^Blob uri]
+  (comment "`nq-known`'s code for a namespace URI: 1 XHTML, 2 SVG, 3 MathML,")
+  (comment "4 XLink, 5 XML, 6 XMLNS; 0 for the empty URI, -1 for another.")
+  (let [^Cells c (new-cells) ^:mut ^I32 i 0]
+    (while (< i (blob-len uri))
+      (do (cells-push c (blob-u8 uri i)) (set i (+ i 1))))
+    (if (== (blob-len uri) 0)
+      (return 0))
+    (return (nq-known c 0 (cells-len c)))))
+
+(defn ^:pub ^I32 db-ns-element [^Blob uri]
+  (comment "An element namespace URI as `nf-ns` spells it.")
+  (let [^I32 k (db-known uri)]
+    (if (== k 0) (return (ns-none)))
+    (if (== k 1) (return (ns-html)))
+    (if (== k 2) (return (ns-svg)))
+    (if (== k 3) (return (ns-mathml)))
+    (return (ns-other))))
+
+(defn ^:pub ^I32 db-ns-attr [^Blob uri]
+  (comment "An attribute namespace URI as `af-ns` spells it -- the codes")
+  (comment "`xmlread` writes and `nq-match` reads: XLink 1, XML 2, XMLNS 3,")
+  (comment "SVG -2, XHTML -7, MathML -8.")
+  (let [^I32 k (db-known uri)]
+    (if (== k 0) (return (an-none)))
+    (if (== k 4) (return (an-xlink)))
+    (if (== k 5) (return (an-xml)))
+    (if (== k 6) (return (an-xmlns)))
+    (if (== k 1) (return -7))
+    (if (== k 2) (return -2))
+    (if (== k 3) (return -8))
+    (return (an-other))))
+
+;; ----------------------------------------------------------------- names
+
+(defn ^I32 db-name-ok [^Blob name]
+  (comment "A name is not empty and holds no ASCII white space -- the two")
+  (comment "things that would make it something other than one name to every")
+  (comment "selector and serializer downstream. The rest of XML's `Name` is")
+  (comment "the parser's to check.")
+  (if (== (blob-len name) 0)
+    (return 0))
+  (let [^:mut ^I32 i 0]
+    (while (< i (blob-len name))
+      (let [^I32 c (blob-u8 name i)]
+        (if (or (== c 32) (or (== c 9) (or (== c 10) (or (== c 12) (== c 13)))))
+          (return 0))
+        (set i (+ i 1)))))
+  (return 1))
+
+(defn ^:pub ^I32 db-tag [^Cells text ^I32 at ^I32 span ^I32 space]
+  (comment "The interned id the HTML parser would give this name in this")
+  (comment "namespace: the exact name against the (lowercase) table, and for")
+  (comment "an SVG element whose name the parser case-adjusts -- `foreignObject`")
+  (comment "-- that adjusted spelling, exactly. `<DIV>` is no `div`, and an SVG")
+  (comment "`foreignobject` is no `foreignObject`: names are case-sensitive")
+  (comment "outside the HTML parser.")
+  (let [^I32 t (tag-id text at span)]
+    (if (>= t 0)
+      (if (or (!= space (ns-svg)) (<= (svg-case-len t) 0))
+        (return t)))
+    (if (!= space (ns-svg))
+      (return -1))
+    (let [^Cells low (new-cells) ^:mut ^I32 k 0]
+      (while (< k span)
+        (let [^I32 c (cells-at text (+ at k))]
+          (if (and (>= c 65) (<= c 90))
+            (cells-push low (+ c 32))
+            (cells-push low c))
+          (set k (+ k 1))))
+      (let [^I32 lt (tag-id low 0 span)]
+        (if (< lt 0)
+          (return -1))
+        (if (!= (svg-case-len lt) span)
+          (return -1))
+        (set k 0)
+        (while (< k span)
+          (do (if (!= (cells-at text (+ at k)) (svg-case-byte-at lt k))
+                (return -1))
+              (set k (+ k 1))))
+        (return lt)))))
+
+;; ----------------------------------------------------------------- nodes
+
+(defn ^:pub ^I32 db-document [^:mut ^Cells nodes ^I32 xml]
+  (comment "The document, which must be the arena's first node: -1 if the")
+  (comment "arena is not empty. `xml` 1 makes it an XML document.")
+  (if (> (cells-len nodes) 0)
+    (return -1))
+  (let [^I32 doc (new-node nodes (nk-document) 0 0)]
+    (if (== xml 1)
+      (node-put nodes doc (nf-doc-type) (dt-xml))
+      (node-put nodes doc (nf-doc-type) (dt-html)))
+    (return doc)))
+
+(defn ^:pub ^I32 db-element [^:mut ^Cells nodes ^:mut ^Cells text ^Blob name
+                             ^I32 space]
+  (comment "A detached element named `name` (UTF-8) in namespace code")
+  (comment "`space`, or -1 for a name that is not one.")
+  (if (== (db-name-ok name) 0)
+    (return -1))
+  (let [^I32 at (text-span text name 0 (blob-len name) 0)
+        ^I32 span (text-len text at)]
+    (return (new-element nodes at span (db-tag text at span space) space))))
+
+(defn ^:pub ^I32 db-attr [^:mut ^Cells nodes ^:mut ^Cells attrs ^:mut ^Cells text
+                          ^I32 el ^Blob name ^I32 space ^Blob value]
+  (comment "An attribute on element `el`. Answers its record, -1 when `el` is")
+  (comment "no element or the name is not one, -2 when `el` already has an")
+  (comment "attribute of this name in this namespace (DOM and XML both refuse")
+  (comment "a second; the HTML parser keeps the first).")
+  (if (or (< el 0) (>= el (node-count nodes)))
+    (return -1))
+  (if (!= (node-at nodes el (nf-kind)) (nk-element))
+    (return -1))
+  (if (== (db-name-ok name) 0)
+    (return -1))
+  (let [^I32 nat (text-span text name 0 (blob-len name) 0)
+        ^I32 nspan (text-len text nat)
+        ^:mut ^I32 a (node-at nodes el (nf-attrs))]
+    (while (>= a 0)
+      (do (if (== (attr-at attrs a (af-ns)) space)
+            (if (== (text-eq text (attr-at attrs a (af-name)) (attr-at attrs a (af-name-span))
+                             nat nspan) 1)
+              (do (cells-drop text nat)
+                  (return -2))))
+          (set a (attr-at attrs a (af-next)))))
+    (let [^I32 vat (text-span text value 0 (blob-len value) 0)
+          ^I32 vspan (text-len text vat)
+          ^I32 made (add-attr nodes attrs el nat nspan vat vspan)]
+      (attr-put attrs made (af-ns) space)
+      (return made))))
+
+(defn ^:pub ^I32 db-text [^:mut ^Cells nodes ^:mut ^Cells text ^Blob data]
+  (let [^I32 at (text-span text data 0 (blob-len data) 0)]
+    (return (new-node nodes (nk-text) at (text-len text at)))))
+
+(defn ^:pub ^I32 db-comment [^:mut ^Cells nodes ^:mut ^Cells text ^Blob data]
+  (let [^I32 at (text-span text data 0 (blob-len data) 0)]
+    (return (new-node nodes (nk-comment) at (text-len text at)))))
+
+(defn ^:pub ^I32 db-pi [^:mut ^Cells nodes ^:mut ^Cells text ^Blob target ^Blob data]
+  (comment "A processing instruction: its target is the name, its data in")
+  (comment "the two cells a comment would use for children, as the parser")
+  (comment "lays one out. -1 for a target that is not a name.")
+  (if (== (db-name-ok target) 0)
+    (return -1))
+  (let [^I32 at (text-span text target 0 (blob-len target) 0)
+        ^I32 pi (new-node nodes (nk-pi) at (text-len text at))
+        ^I32 da (text-span text data 0 (blob-len data) 0)]
+    (node-put nodes pi (nf-data) da)
+    (node-put nodes pi (nf-data-span) (text-len text da))
+    (return pi)))
+
+(defn ^:pub ^I32 db-doctype [^:mut ^Cells nodes ^:mut ^Cells text ^Blob name
+                             ^Blob pubid ^Blob sysid]
+  (comment "A doctype. An empty identifier is a missing one; it decides")
+  (comment "nothing here, since quirks mode is the HTML parser's to decide.")
+  (let [^I32 at (text-span text name 0 (blob-len name) 0)
+        ^I32 dt (new-node nodes (nk-doctype) at (text-len text at))]
+    (if (> (blob-len pubid) 0)
+      (let [^I32 p (text-span text pubid 0 (blob-len pubid) 0)]
+        (node-put nodes dt (nf-public) p)
+        (node-put nodes dt (nf-public-span) (text-len text p))))
+    (if (> (blob-len sysid) 0)
+      (let [^I32 s (text-span text sysid 0 (blob-len sysid) 0)]
+        (node-put nodes dt (nf-system) s)
+        (node-put nodes dt (nf-system-span) (text-len text s))))
+    (return dt)))
+
+;; ------------------------------------------------------------- appending
+
+(defn ^I32 db-holds [^I32 pk ^I32 ck]
+  (comment "Can a node of kind `pk` hold one of kind `ck`? A document holds")
+  (comment "elements, comments, PIs and a doctype; an element or a fragment")
+  (comment "anything but a document or a doctype.")
+  (if (== ck (nk-document)) (return 0))
+  (if (== pk (nk-document))
+    (do (if (== ck (nk-text)) (return 0))
+        (return 1)))
+  (if (or (== pk (nk-element)) (== pk (nk-fragment)))
+    (do (if (== ck (nk-doctype)) (return 0))
+        (return 1)))
+  (return 0))
+
+(defn ^:pub ^I32 db-append [^:mut ^Cells nodes ^I32 parent ^I32 child]
+  (comment "`child` as `parent`'s last child. Answers `child`, or -1 when")
+  (comment "either is no node, `child` is already attached (or is the")
+  (comment "document), `parent` cannot hold it, `parent` is inside `child`,")
+  (comment "or it would be a document's second element.")
+  (let [^I32 n (node-count nodes)]
+    (if (or (< parent 0) (or (>= parent n) (or (< child 0) (>= child n))))
+      (return -1)))
+  (if (>= (node-at nodes child (nf-parent)) 0)
+    (return -1))
+  (let [^I32 pk (node-at nodes parent (nf-kind))
+        ^I32 ck (node-at nodes child (nf-kind))]
+    (if (== (db-holds pk ck) 0)
+      (return -1))
+    (let [^:mut ^I32 up parent]
+      (while (>= up 0)
+        (do (if (== up child)
+              (return -1))
+            (set up (node-at nodes up (nf-parent))))))
+    (if (and (== pk (nk-document)) (== ck (nk-element)))
+      (let [^:mut ^I32 c (first-child nodes parent)]
+        (while (>= c 0)
+          (do (if (== (node-at nodes c (nf-kind)) (nk-element))
+                (return -1))
+              (set c (node-at nodes c (nf-next)))))))
+    (append-child nodes parent child)
+    (return child)))
+
+;; ------------------------------------------------------------- finishing
+
+(defn ^I32 db-merge [^:mut ^Cells nodes ^:mut ^Cells text ^I32 a ^I32 b]
+  (comment "Text node `b`'s characters onto `a`'s, and `b` out of the tree.")
+  (comment "Contiguous runs just grow; others are copied to the arena's end")
+  (comment "together, as `insert-run` does.")
+  (let [^I32 s (node-at nodes a (nf-start)) ^I32 n (node-at nodes a (nf-span))
+        ^I32 t (node-at nodes b (nf-start)) ^I32 m (node-at nodes b (nf-span))]
+    (if (== (+ s n) t)
+      (node-put nodes a (nf-span) (+ n m))
+      (let [^I32 fresh (cells-len text) ^:mut ^I32 k 0]
+        (while (< k n)
+          (do (cells-push text (cells-at text (+ s k))) (set k (+ k 1))))
+        (set k 0)
+        (while (< k m)
+          (do (cells-push text (cells-at text (+ t k))) (set k (+ k 1))))
+        (node-put nodes a (nf-start) fresh)
+        (node-put nodes a (nf-span) (+ n m))))
+    (detach nodes b)
+    (return 0)))
+
+(declarefn db-tidy)
+
+(defn ^I32 db-tidy [^:mut ^Cells nodes ^:mut ^Cells text ^I32 n]
+  (comment "`n`'s subtree as the parser would have left it: no empty text")
+  (comment "node, no two text nodes side by side, and an HTML `template`'s")
+  (comment "children moved into its contents fragment.")
+  (if (and (== (node-at nodes n (nf-kind)) (nk-element))
+           (and (== (node-at nodes n (nf-ns)) (ns-html))
+                (== (node-at nodes n (nf-tag)) (tag-template))))
+    (do (if (< (node-at nodes n (nf-shadow)) 0)
+          (let [^I32 made (new-node nodes (nk-fragment) 0 0)]
+            (node-put nodes n (nf-shadow) made)))
+        (let [^I32 frag (node-at nodes n (nf-shadow))
+              ^:mut ^I32 tc (first-child nodes n)]
+          (while (>= tc 0)
+            (let [^I32 tn (node-at nodes tc (nf-next))]
+              (detach nodes tc)
+              (append-child nodes frag tc)
+              (set tc tn)))
+          (db-tidy nodes text frag))))
+  (let [^:mut ^I32 c (first-child nodes n)]
+    (while (>= c 0)
+      (let [^I32 next (node-at nodes c (nf-next))]
+        (if (== (node-at nodes c (nf-kind)) (nk-text))
+          (if (== (node-at nodes c (nf-span)) 0)
+            (do (detach nodes c) (set c next))
+            (if (and (>= next 0) (== (node-at nodes next (nf-kind)) (nk-text)))
+              (db-merge nodes text c next)
+              (set c next)))
+          (do (db-tidy nodes text c)
+              (set c next))))))
+  (return 0))
+
+(defn ^:pub ^I32 db-finish [^:mut ^Cells nodes ^:mut ^Cells attrs ^:mut ^Cells text
+                            ^I32 doc]
+  (comment "What the HTML parser does once its last token is in, for a tree")
+  (comment "built any other way. Called once, before the engine takes it.")
+  (db-tidy nodes text doc)
+  (fill-selects nodes attrs text doc)
+  (return 0))

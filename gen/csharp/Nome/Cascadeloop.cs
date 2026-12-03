@@ -183,7 +183,7 @@ public static class Cascadeloop {
             int tk = 3;
             int ak = Selectors.SelKeyAttr();
             int w3 = 0;
-            if (Dom.NodeAt(nodes, el3, Dom.NfNs()) == Dom.NsHtml()) {
+            if (Dom.NameFolds(nodes, el3) == 1) {
                 tk = Selectors.SelKeyType();
                 ak = Selectors.SelKeyAttrHtml();
             }
@@ -1048,7 +1048,7 @@ public static class Cascadeloop {
                     while (j < acount) {
                         int t = nome.Port.CellsAt(ix, astart + j);
                         CwBucketAdd(bt, bl, size, Selectors.SelKeyType(), Selectors.SelTokenKey(b, toks, nome.Port.CellsAt(sels, t + 1), 1), o);
-                        if (nome.Port.CellsAt(sels, t + 2) != 100) {
+                        if ((nome.Port.CellsAt(sels, t + 2) != 100) || (Dom.DocXml(nodes) == 1)) {
                             CwBucketAdd(bt, bl, size, 3, Selectors.SelTokenKey(b, toks, nome.Port.CellsAt(sels, t + 1), 0), o);
                         }
                         j += 1;
@@ -1072,7 +1072,7 @@ public static class Cascadeloop {
                     }
                     if (nome.Port.CellsAt(skey, 0) == Selectors.SelKeyType()) {
                         int typed = nome.Port.CellsAt(ix, row + 3);
-                        if (nome.Port.CellsAt(sels, typed + 2) != 100) {
+                        if ((nome.Port.CellsAt(sels, typed + 2) != 100) || (Dom.DocXml(nodes) == 1)) {
                             CwBucketAdd(bt, bl, size, 3, Selectors.SelTokenKey(b, toks, nome.Port.CellsAt(sels, typed + 1), 0), o);
                         }
                     }
@@ -1090,7 +1090,7 @@ public static class Cascadeloop {
             int an = CwElKey(cel, p, 4);
             int typekind = 3;
             int attrkind = Selectors.SelKeyAttr();
-            if (Dom.NodeAt(nodes, el, Dom.NfNs()) == Dom.NsHtml()) {
+            if (Dom.NameFolds(nodes, el) == 1) {
                 typekind = Selectors.SelKeyType();
                 attrkind = Selectors.SelKeyAttrHtml();
             }

@@ -170,6 +170,21 @@ public static class Dom {
     public static int NsNone() {
         return 3;
     }
+    public static int NsOther() {
+        return -1;
+    }
+    public static int AnOther() {
+        return -1;
+    }
+    public static int NfDocType() {
+        return 10;
+    }
+    public static int DtHtml() {
+        return 0;
+    }
+    public static int DtXml() {
+        return 1;
+    }
     public static int NodeCount(nome.Port.Cells nodes) {
         return nome.Port.CellsLen(nodes) / NodeStride();
     }
@@ -237,6 +252,30 @@ public static class Dom {
         NodePut(nodes, el, NfTag(), tag);
         NodePut(nodes, el, NfNs(), space);
         return el;
+    }
+    public static int DocXml(nome.Port.Cells nodes) {
+        if (nome.Port.CellsLen(nodes) < NodeStride()) {
+            return 0;
+        }
+        if (nome.Port.CellsAt(nodes, NfKind()) != NkDocument()) {
+            return 0;
+        }
+        if (nome.Port.CellsAt(nodes, NfDocType()) == DtXml()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int NameFolds(nome.Port.Cells nodes, int el) {
+        // 1 when `el`'s name and its attributes' names compare ASCII
+        // case-insensitively: an HTML element in an HTML document
+        // (selectors-4 6.1). An XHTML element in an XML document does not.
+        if (NodeAt(nodes, el, NfNs()) != NsHtml()) {
+            return 0;
+        }
+        if (DocXml(nodes) == 1) {
+            return 0;
+        }
+        return 1;
     }
     internal static int NodeDepthFirst(nome.Port.Cells nodes, int n) {
         int kind = NodeAt(nodes, n, NfKind());

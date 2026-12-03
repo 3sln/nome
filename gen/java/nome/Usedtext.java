@@ -2259,21 +2259,38 @@ public final class Usedtext {
         }
         return Para.paUbNormal();
     }
+    public static int utLangIn(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int e, int space) {
+        // `e`'s attribute named `lang` in namespace `space`, or -1.
+        int a = Dom.nodeAt(nodes, e, Dom.nfAttrs());
+        while (a >= 0) {
+            if (Dom.attrAt(attrs, a, Dom.afNs()) == space) {
+                int nat = Dom.attrAt(attrs, a, Dom.afName());
+                int nspan = Dom.attrAt(attrs, a, Dom.afNameSpan());
+                if (Kwtable.kwIndexCells(text, nat, nat + nspan, Kwtable.kwtLangAttr(), 0) == 0) {
+                    return a;
+                }
+            }
+            a = Dom.attrAt(attrs, a, Dom.afNext());
+        }
+        return -1;
+    }
     public static int utLangAttr(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el) {
         // The attribute record of the nearest `lang` on `el` or an
         // ancestor element, or -1 where none says. The name is compared
         // exactly: the parser has already lowercased an HTML attribute's.
+        // `xml:lang` (the XML namespace's) wins over a `lang` in no
+        // namespace on the same element, HTML 3.2.6.2 (D1467); a `lang` in
+        // any other namespace says nothing.
         int e = el;
         while (e >= 0) {
             if (Dom.nodeAt(nodes, e, Dom.nfKind()) == Dom.nkElement()) {
-                int a = Dom.nodeAt(nodes, e, Dom.nfAttrs());
-                while (a >= 0) {
-                    int nat = Dom.attrAt(attrs, a, Dom.afName());
-                    int nspan = Dom.attrAt(attrs, a, Dom.afNameSpan());
-                    if (Kwtable.kwIndexCells(text, nat, nat + nspan, Kwtable.kwtLangAttr(), 0) == 0) {
-                        return a;
-                    }
-                    a = Dom.attrAt(attrs, a, Dom.afNext());
+                int x = utLangIn(nodes, attrs, text, e, Dom.anXml());
+                if (x >= 0) {
+                    return x;
+                }
+                int h = utLangIn(nodes, attrs, text, e, Dom.anNone());
+                if (h >= 0) {
+                    return h;
                 }
             }
             e = Dom.nodeAt(nodes, e, Dom.nfParent());

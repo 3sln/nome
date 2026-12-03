@@ -161,6 +161,47 @@ else
   bad=1
 fi
 
+
+# --- the built DOM (D1467) ---------------------------------------------------
+#
+# THE TREE IS THE DOCUMENT INPUT here too: an XML document built through
+# `nome.tree(true)` -- the way a page would walk a `DOMParser` result into it --
+# expanded with `engine.expandTree`. Its type selector is case-sensitive, a
+# duplicate attribute throws the builder's own sentence, and a used tree refuses.
+cat > "$work/tree.mjs" <<JS
+import { load, TreeBuilder } from "$repo/sdk/js/nome.mjs";
+const nome = await load("$work/wasm/nome.wasm");
+const t = nome.tree(true);
+const H = TreeBuilder.HTML;
+const el = (parent, name) => { const n = t.element(H, name); t.append(parent, n); return n; };
+const html = el(t.document, "html");
+t.append(el(el(html, "head"), "style"), t.text("div{color:red} DIV{color:green}"));
+const up = el(el(html, "body"), "DIV");
+t.attr(up, "", "id", "up");
+let dup = "accepted";
+try { t.attr(up, "", "id", "x"); } catch (e) { dup = String(e.message).includes("duplicate attribute") ? "refused" : e.message; }
+const doc = await nome.engine().expandTree(t);
+const found = doc.elements().filter((e) => doc.attr(e, "id") === "up")[0];
+let used = "accepted";
+try { t.text("late"); } catch (e) { used = "refused"; }
+console.log([doc.tagName(found), doc.value(found, "color"), dup, used, doc.quirks()].join(" "));
+doc.drop();
+JS
+if guarded 30 "$work/tree.out" "$work/tree.err" "$NODE" "$work/tree.mjs"; then
+  got=$(cat "$work/tree.out")
+  case "$got" in
+    "DIV green refused refused false")
+      echo "  ok   a JavaScript tree builds an XML document -- $got" ;;
+    *)
+      echo "  FAIL the JavaScript tree answered '$got' and not 'DIV green refused refused false'"
+      bad=1 ;;
+  esac
+else
+  echo "  FAIL the JavaScript tree builder:"
+  sed 's/^/    /' < "$work/tree.err" | head -20
+  bad=1
+fi
+
 # --- a named error reaches the embedder --------------------------------------
 #
 # SPEC §5.5 says every bound is "reported as a named error rather than a hang" and

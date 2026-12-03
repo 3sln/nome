@@ -1124,6 +1124,134 @@ CXXPACKS
   fi
 fi
 
+# --- the built DOM (D1467) ----------------------------------------------------
+#
+# THE TREE IS THE DOCUMENT INPUT, and `nome_expand_tree` its entry point. One XML
+# document built through `nome_tree_*` -- as a parser the embedder brings would
+# build it -- asked what an XML document changes (a type selector is
+# case-sensitive) and what the builder refuses, through C and through C++. The
+# expected answers are written here: they are the engine rows' answers.
+cat > "$work/carm/tree.c" <<'CTREE'
+#include <stdio.h>
+#include <string.h>
+#include "nome.h"
+#define S(x) (x), (int32_t)strlen(x)
+static const char *H = "http://www.w3.org/1999/xhtml";
+static int32_t el(nome_tree *t, int32_t parent, const char *name) {
+    int32_t n = nome_tree_element(t, S(H), S(name));
+    nome_tree_append(t, parent, n);
+    return n;
+}
+int main(void) {
+    nome_config *cfg = nome_config_new();
+    nome_engine *eng = nome_engine_new(cfg);
+    nome_config_free(cfg);
+    nome_tree *t = nome_tree_new(1);
+    int32_t html = el(t, nome_tree_document(t), "html");
+    int32_t head = el(t, html, "head");
+    int32_t style = el(t, head, "style");
+    nome_tree_append(t, style, nome_tree_text(t, S("div{color:red} DIV{color:green}")));
+    int32_t body = el(t, html, "body");
+    int32_t up = el(t, body, "DIV");
+    nome_tree_attr(t, up, S(""), S("id"), S("up"));
+    printf("bad-name %d\n", nome_tree_element(t, S(H), S("a b")));
+    printf("duplicate %d\n", nome_tree_attr(t, up, S(""), S("id"), S("x")));
+    nome_str why = nome_last_error();
+    printf("why %s\n", why.ptr);
+    nome_str_free(why);
+    printf("again %d\n", nome_tree_append(t, body, up));
+    printf("second-root %d\n", nome_tree_append(t, nome_tree_document(t), nome_tree_element(t, S(H), S("x"))));
+    nome_document *d = nome_expand_tree(eng, t);
+    if (!d) { printf("refused\n"); return 1; }
+    int32_t n = 0;
+    int32_t *els = nome_elements(d, &n);
+    for (int32_t i = 0; i < n; i++) {
+        nome_str id = nome_attr(d, els[i], S("id"));
+        if (id.ptr && strcmp(id.ptr, "up") == 0) {
+            nome_str c = nome_value(d, els[i], S("color"));
+            nome_str tg = nome_tag_name(d, els[i]);
+            printf("%s %s\n", tg.ptr, c.ptr);
+            nome_str_free(c);
+            nome_str_free(tg);
+        }
+        nome_str_free(id);
+    }
+    nome_i32s_free(els, n);
+    printf("quirks %d\n", nome_quirks(d));
+    nome_document_free(d);
+    nome_engine_free(eng);
+    return 0;
+}
+CTREE
+cat > "$work/tree.want" <<'TREEWANT'
+bad-name -1
+duplicate -1
+why nome: tree: duplicate attribute "id"
+again -1
+second-root -1
+DIV green
+quirks 0
+TREEWANT
+if "$CC" -std=c11 -O1 -I"$repo/host/c" -o "$work/carm/tree" \
+     "$work/carm/tree.c" "$work/c/libnome.a" > "$work/tree.err" 2>&1 &&
+   guarded 120 "$work/tree.c.txt" "$work/tree.err" "$work/carm/tree" &&
+   cmp -s "$work/tree.want" "$work/tree.c.txt"; then
+  echo "  ok   a C tree builds an XML document whose selectors are case-sensitive"
+else
+  echo "  FAIL the C tree builder:"
+  diff "$work/tree.want" "$work/tree.c.txt" 2>/dev/null | sed 's/^/    /' | head -12
+  sed 's/^/    /' < "$work/tree.err" | head -12
+  bad=1
+fi
+if command -v "$CXX" > /dev/null; then
+  cat > "$work/carm/tree.cpp" <<'CXXTREE'
+#include <cstdio>
+#include "nome.hpp"
+int main() {
+    nome::Config cfg;
+    nome::Engine eng(cfg);
+    nome::TreeBuilder t(true);
+    auto el = [&](int32_t parent, const char *name) {
+        int32_t n = t.element(nome::TreeBuilder::html, name);
+        t.append(parent, n);
+        return n;
+    };
+    int32_t html = el(t.document(), "html");
+    int32_t style = el(el(html, "head"), "style");
+    t.append(style, t.text("div{color:red} DIV{color:green}"));
+    int32_t up = el(el(html, "body"), "DIV");
+    t.attr(up, "", "id", "up");
+    try { t.element(nome::TreeBuilder::html, "a b"); std::printf("bad-name accepted\n"); }
+    catch (const nome::Error &) { std::printf("bad-name -1\n"); }
+    try { t.attr(up, "", "id", "x"); std::printf("duplicate accepted\n"); }
+    catch (const nome::Error &e) { std::printf("duplicate -1\nwhy %s\n", e.what()); }
+    try { t.append(html, up); std::printf("again accepted\n"); }
+    catch (const nome::Error &) { std::printf("again -1\n"); }
+    try { t.append(t.document(), t.element(nome::TreeBuilder::html, "x")); std::printf("second-root accepted\n"); }
+    catch (const nome::Error &) { std::printf("second-root -1\n"); }
+    nome::Document d = eng.expand_tree(t);
+    for (int32_t e : d.elements()) {
+        if (d.attr(e, "id") == "up") std::printf("%s %s\n", d.tag_name(e).c_str(), d.value(e, "color").c_str());
+    }
+    std::printf("quirks %d\n", d.quirks() ? 1 : 0);
+    try { t.text("late"); std::printf("used tree accepted\n"); }
+    catch (const nome::Error &) {}
+    return 0;
+}
+CXXTREE
+  if "$CXX" -std=c++17 -O1 -I"$repo/host/c" -I"$repo/sdk/cpp" -o "$work/carm/treexx" \
+       "$work/carm/tree.cpp" "$work/c/libnome.a" > "$work/treexx.err" 2>&1 &&
+     guarded 120 "$work/tree.cc.txt" "$work/treexx.err" "$work/carm/treexx" &&
+     cmp -s "$work/tree.want" "$work/tree.cc.txt"; then
+    echo "  ok   the C++ TreeBuilder answers what the C one does"
+  else
+    echo "  FAIL the C++ tree builder:"
+    diff "$work/tree.want" "$work/tree.cc.txt" 2>/dev/null | sed 's/^/    /' | head -12
+    sed 's/^/    /' < "$work/treexx.err" | head -12
+    bad=1
+  fi
+fi
+
 if ! "$repo/kin/scripts/binding-render" capi "$work"; then bad=1; fi
 
 [ -n "$bad" ] && exit 1

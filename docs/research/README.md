@@ -41,7 +41,7 @@ notes and evidence directories.
 - [css-text-controls.md](css-text-controls.md) — Whitespace, wrapping and production CSS Text controls (D1170).
 - [css-text-shadows.md](css-text-shadows.md) — Native glyph shadows, shared blur and Chrome text/ink observations (D1175).
 - [css-transforms.md](css-transforms.md) — HTML affine transforms, containing blocks and native tagged-PDF proofs (D1173).
-- [dom-input.md](dom-input.md) — Bring-your-own-parser DOM seam with an XML/HTML mode bit and an optional XHTML front end on `xmlread`: design for owner review (D1466).
+- [dom-input.md](dom-input.md) — The built DOM as the document input: what existed, the design (D1466), the owner's reframing and what D1467/D1468 built (compilers, TreeBuilder per SDK, XML/HTML bit).
 - [fixpoint.md](fixpoint.md) — Projection cycles, propagated breaks, monotone band unions and incremental replay design.
 - [footnotes.md](footnotes.md) — Production footnote integration, policies, area layout and subsequent implementation receipts.
 - [fuzzing.md](fuzzing.md) — Native Go fuzzing of nome's parsers, codecs and render; crashers, fixes and four-host replay (D1202–D1204).

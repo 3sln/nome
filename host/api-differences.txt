@@ -97,6 +97,8 @@ is_custom        Rust exposes HTML's `PCENChar` test as a question an embedder
                  may ask; Go decides it inside `ctx.Expand` and answers
                  `NotCustom`, so the predicate has no name of its own there
 parse            Rust splits SPEC §8's stage 0 out of `expand`; Go's is inline
+parse_tree       the same split for a built tree (D1467): `expand_tree` is
+                 `parse_tree`, the fixpoint and `settle`, as `expand` is `parse`'s
 migrate_prince   Rust only (D1418, listed by D1416): the CLI's `nome migrate --from
                  prince` (host/cli) is Rust and calls it; the other hosts reach the
                  same kin rewrite (`nome.prince`) through the `prince-compat` setting

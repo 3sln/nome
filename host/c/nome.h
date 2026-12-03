@@ -247,6 +247,33 @@ nome_document *nome_expand(const nome_engine *eng, const char *src,
                            int32_t len);
 void nome_document_free(nome_document *doc);
 
+/* THE BUILT DOM IS THE DOCUMENT INPUT (D1467). A front end -- nome's HTML
+ * parser (`nome_expand`), its XHTML reader, or a parser you bring -- builds a
+ * tree; `nome_expand_tree` expands it. Nodes are int32 ids, made detached and
+ * attached once with `nome_tree_append`. Namespaces are URIs (empty: none).
+ * `xml` non-zero makes an XML document: element and attribute names compare
+ * exactly in selectors, and it is never in quirks mode. Every call answers -1
+ * on a refusal, with the sentence in `nome_last_error`. */
+typedef struct nome_tree nome_tree;
+nome_tree *nome_tree_new(int32_t xml);
+void nome_tree_free(nome_tree *t);
+int32_t nome_tree_document(const nome_tree *t);
+int32_t nome_tree_element(nome_tree *t, const char *ns, int32_t ns_len,
+                          const char *name, int32_t name_len);
+int32_t nome_tree_attr(nome_tree *t, int32_t el, const char *ns, int32_t ns_len,
+                       const char *name, int32_t name_len,
+                       const char *value, int32_t value_len);
+int32_t nome_tree_text(nome_tree *t, const char *data, int32_t len);
+int32_t nome_tree_comment(nome_tree *t, const char *data, int32_t len);
+int32_t nome_tree_pi(nome_tree *t, const char *target, int32_t target_len,
+                     const char *data, int32_t data_len);
+int32_t nome_tree_doctype(nome_tree *t, const char *name, int32_t name_len,
+                          const char *public_id, int32_t public_len,
+                          const char *system_id, int32_t system_len);
+int32_t nome_tree_append(nome_tree *t, int32_t parent, int32_t child);
+/* Stage 0 and stage 1 on a built tree. CONSUMES `t` (freed either way). */
+nome_document *nome_expand_tree(const nome_engine *eng, nome_tree *t);
+
 /* Stage 2: the positions a `<link>` or an `@import` reserved, filled. Answers
  * how many, or -1 on a breached limit. */
 int32_t nome_resolve(nome_document *doc, const nome_engine *eng);

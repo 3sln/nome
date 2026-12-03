@@ -1,0 +1,36 @@
+baseline: unit=green probe=green
+M1 name-folds ignores the document's kind: unit=RED probe=green
+    --- FAIL: TestAnXmlDocumentComparesNamesExactly (0.00s)
+                  want 0
+                  got  1
+                  want 0
+M2 SVG names never take their adjusted spelling: unit=RED probe=green
+    --- FAIL: TestNamesInternAsTheParserInternsThem (0.00s)
+                  want 71
+                  got  -1
+    FAIL
+M3 xml:lang not preferred by :lang(): unit=RED probe=RED
+    --- FAIL: TestXmlLangWinsOverLang (0.00s)
+                  want 1
+                  got  0
+                  want 0
+M4 a document takes a second root: unit=RED probe=RED
+    --- FAIL: TestAppendKeepsTheTreeATree (0.00s)
+                  want -1
+                  got  3
+    FAIL
+M5 a template keeps its children: unit=RED probe=RED
+    --- FAIL: TestFinishMergesTextAndMakesTemplatesInert (0.00s)
+                  want -1
+                  got  3
+    FAIL	nome/dombuildtest	0.219s
+M6 a namespaced rule is not in the exact-name bucket: unit=green probe=RED
+    FAIL ns bucket: got "none" want "dotted"
+    FAIL default ns bucket: got "none" want "dashed"
+M6a an :is() type alternative is not in the exact-name bucket: unit=green probe=RED
+    FAIL is() ns bucket: got "none" want "groove"
+M7 adjacent text stays apart: unit=RED probe=green
+    --- FAIL: TestFinishMergesTextAndMakesTemplatesInert (0.00s)
+                  want 3
+                  got  1
+                  want 2

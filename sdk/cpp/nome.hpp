@@ -550,6 +550,63 @@ inline Document Context::document() const {
     return Document::borrowed(nome_ctx_document(raw_));
 }
 
+/// One document's DOM, built node by node (D1467) -- what a parser you bring hands
+/// the engine; `Engine::expand_tree` expands it. Nodes are int32 ids, made detached
+/// and attached once with `append`; namespaces are URIs ("" is none). An XML
+/// document compares names exactly in selectors and is never in quirks mode. A
+/// refusal throws `nome::Error` with the builder's sentence.
+class TreeBuilder {
+public:
+    static constexpr const char *html = "http://www.w3.org/1999/xhtml";
+    static constexpr const char *svg = "http://www.w3.org/2000/svg";
+    static constexpr const char *mathml = "http://www.w3.org/1998/Math/MathML";
+    static constexpr const char *xlink = "http://www.w3.org/1999/xlink";
+    static constexpr const char *xml_ns = "http://www.w3.org/XML/1998/namespace";
+    static constexpr const char *xmlns = "http://www.w3.org/2000/xmlns/";
+
+    explicit TreeBuilder(bool xml = false) : raw_(nome_tree_new(xml ? 1 : 0)) {
+        if (!raw_) throw Error("nome: no tree");
+    }
+    ~TreeBuilder() { nome_tree_free(raw_); }
+    TreeBuilder(const TreeBuilder &) = delete;
+    TreeBuilder &operator=(const TreeBuilder &) = delete;
+    TreeBuilder(TreeBuilder &&o) noexcept : raw_(o.raw_) { o.raw_ = nullptr; }
+
+    int32_t document() const { return nome_tree_document(raw_); }
+    int32_t element(std::string_view ns, std::string_view name) {
+        return check(nome_tree_element(live(), ns.data(), len(ns), name.data(), len(name)));
+    }
+    void attr(int32_t el, std::string_view ns, std::string_view name, std::string_view value) {
+        check(nome_tree_attr(live(), el, ns.data(), len(ns), name.data(), len(name),
+                             value.data(), len(value)));
+    }
+    int32_t text(std::string_view data) { return check(nome_tree_text(live(), data.data(), len(data))); }
+    int32_t comment(std::string_view data) { return check(nome_tree_comment(live(), data.data(), len(data))); }
+    int32_t processing_instruction(std::string_view target, std::string_view data) {
+        return check(nome_tree_pi(live(), target.data(), len(target), data.data(), len(data)));
+    }
+    int32_t doctype(std::string_view name, std::string_view public_id = {}, std::string_view system_id = {}) {
+        return check(nome_tree_doctype(live(), name.data(), len(name), public_id.data(), len(public_id),
+                                       system_id.data(), len(system_id)));
+    }
+    void append(int32_t parent, int32_t child) { check(nome_tree_append(live(), parent, child)); }
+
+    /// Hands the tree over; this object is empty after.
+    nome_tree *release() { nome_tree *t = live(); raw_ = nullptr; return t; }
+
+private:
+    nome_tree *live() const {
+        if (!raw_) throw Error("nome: this tree has been expanded; build another");
+        return raw_;
+    }
+    static int32_t len(std::string_view s) { return static_cast<int32_t>(s.size()); }
+    static int32_t check(int32_t v) {
+        if (v < 0) throw Error(detail::last_error());
+        return v;
+    }
+    nome_tree *raw_;
+};
+
 class Engine {
 public:
     /// THE CONFIG MUST OUTLIVE THIS, because the closures the C API was handed live
@@ -569,6 +626,14 @@ public:
     Document expand(std::string_view src) const {
         nome_document *d = nome_expand(raw_, src.data(),
                                        static_cast<int32_t>(src.size()));
+        if (!d) throw Error(detail::last_error());
+        return Document(d);
+    }
+
+    /// Stage 0 and stage 1 on a built tree (D1467), which this USES UP: `expand`
+    /// is nome's HTML compiler and this.
+    Document expand_tree(TreeBuilder &tree) const {
+        nome_document *d = nome_expand_tree(raw_, tree.release());
         if (!d) throw Error(detail::last_error());
         return Document(d);
     }

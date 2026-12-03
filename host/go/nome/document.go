@@ -23,6 +23,7 @@ import (
 	"nome/custom"
 	"nome/docurl"
 	"nome/dom"
+	"nome/dombuild"
 	"nome/emitfile"
 	"nome/emitloop"
 	"nome/htmlfilter"
@@ -52,7 +53,6 @@ import (
 	"nome/srcset"
 	"nome/textfaces"
 	"nome/textpass"
-	"nome/tree"
 	"nome/url"
 )
 
@@ -408,6 +408,36 @@ func (e *Engine) Expand(source string) *Document {
 	return result
 }
 
+// ExpandTree is stage 0 and stage 1 (SPEC §8) on a built tree: what Expand
+// does once its HTML is parsed.
+func (e *Engine) ExpandTree(t *TreeBuilder) *Document {
+	leave := e.cfg.execution.Enter()
+	defer leave()
+	started := time.Now()
+	t.finish()
+	d := e.expandBuilt(t, false, true)
+	limits.LkStage(time.Since(started).Nanoseconds())
+	return d
+}
+
+// xhtmlCompiler is nome's XHTML compiler when it is built in (D1468), nil
+// when the build leaves it out (`-tags nome_noxhtml`).
+var xhtmlCompiler Compiler
+
+// CompilerFor answers nome's own Compiler for a content type (parameters
+// ignored, so "text/html; charset=utf-8" is HTML), or nil: "text/html", and
+// "application/xhtml+xml" when the XHTML compiler is built in. A third-party
+// Compiler needs no registering -- its tree goes to ExpandTree like these.
+func CompilerFor(contentType string) Compiler {
+	switch strings.ToLower(strings.TrimSpace(strings.SplitN(contentType, ";", 2)[0])) {
+	case "text/html":
+		return HTMLCompiler{}
+	case "application/xhtml+xml":
+		return xhtmlCompiler
+	}
+	return nil
+}
+
 func (e *Engine) expandStage(source string) *Document {
 	// THE REGISTRY COMMENT GOES INTO THE DOCUMENT, and it has to: SPEC
 	// §2.0.1 makes staleness a comparison between the registry a document
@@ -426,10 +456,18 @@ func (e *Engine) expandStage(source string) *Document {
 	// the document, which is the whole reason it is a comment and not a
 	// field.
 	source = e.registryComment() + source
-	b := []byte(source)
+	// AN HTML DOCUMENT IS THE HTML COMPILER'S DOM, EXPANDED (D1467): the
+	// same path `ExpandTree` takes, with the registry comment parsed in
+	// rather than inserted, which is what it has always been.
+	t := compileHTML([]byte(source))
+	return e.expandBuilt(t, e.registryComment() != "", false)
+}
+
+// newDocument is a Document around a built tree's arenas.
+func (e *Engine) newDocument(t *TreeBuilder) *Document {
 	d := &Document{
-		Nodes: port.NewCells(), Attrs: port.NewCells(),
-		Text: port.NewCells(), SlotOf: port.NewCells(),
+		Nodes: t.nodes, Attrs: t.attrs,
+		Text: t.text, SlotOf: port.NewCells(),
 		style: port.NewCells(), styleIndex: port.NewCells(),
 		cnames: port.NewCells(),
 		ctext:  port.NewCells(), cfg: e.cfg, vp: port.NewCells(),
@@ -442,19 +480,32 @@ func (e *Engine) expandStage(source string) *Document {
 		cssDensity: map[imgKey]int32{},
 		faceByURL:  map[string]*Face{},
 	}
-	// THE PARSER STATE IS KEPT, not thrown away. `nome.tree` decides the
-	// document's quirks mode while parsing and writes it into
-	// `st-doc-quirks` -- a cell in this arena -- and every caller until now
-	// handed `Build` a fresh one and dropped it on the floor, which is why
-	// five blocks of HTML's rendering section had nothing to ask.
-	st := port.NewCells()
-	d.Root = tree.Build(b, d.Nodes, d.Attrs, d.Text, port.NewCells(),
-		st, port.NewCells(), port.NewCells())
-	d.quirks = port.CellsAt(st, tree.StDocQuirks()) == 1
+	d.Root = t.doc
+	d.quirks = t.quirks
+	return d
+}
+
+// expandBuilt is stage 0 and stage 1 on a built tree: the registry record
+// taken, the fixpoint run, the slots assigned and the sheets cascaded --
+// everything `Expand` did after its parse, unchanged. `insert` puts the
+// engine's registry comment in as the document's first child, which a
+// parsed document has instead had prepended to its source.
+func (e *Engine) expandBuilt(t *TreeBuilder, prepended, insert bool) *Document {
+	if t.used {
+		panic("nome: a TreeBuilder is expanded once; build another")
+	}
+	t.used = true
+	d := e.newDocument(t)
+	if rc := e.registryComment(); insert && rc != "" {
+		payload := rc[len("<!--") : len(rc)-len("-->")]
+		c := dombuild.DbComment(d.Nodes, d.Text, []byte(payload))
+		dom.InsertBefore(d.Nodes, d.Root, c, dom.FirstChild(d.Nodes, d.Root))
+		prepended = true
+	}
 	// THE DOCUMENT'S OWN RECORD, READ AND THEN REPLACED. Everything the
 	// staleness rule does depends on this being the comment the DOCUMENT
 	// arrived with and not the one this engine just prepended.
-	d.takeRecord(e.registryComment() != "")
+	d.takeRecord(prepended)
 
 	// EVERY ACQUISITION IS RELEASED WHEN THE RUN ENDS, INCLUDING WHEN IT
 	// ENDS IN AN ERROR -- SPEC §2.0.2. Deferred rather than called after

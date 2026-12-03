@@ -462,6 +462,100 @@ pub unsafe extern "C" fn nome_expand(eng: *const nome_api::Engine,
     guard(std::ptr::null_mut(), || Box::into_raw(Box::new(e.expand(&s))))
 }
 
+// --- the built DOM, the document input (D1467) --------------------------------
+//
+// A front end -- nome's HTML parser (`nome_expand`), its XHTML reader, or a
+// parser the embedder brings -- builds a tree and `nome_expand_tree` expands it.
+// Every id is an int32 node; -1 is a refusal with the sentence in
+// `nome_last_error`.
+
+fn tree_fail(why: String) -> i32 {
+    LAST_ERROR.with(|e| *e.borrow_mut() = why);
+    -1
+}
+
+#[no_mangle]
+pub extern "C" fn nome_tree_new(xml: i32) -> *mut nome_api::TreeBuilder {
+    Box::into_raw(Box::new(nome_api::TreeBuilder::new(xml != 0)))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_tree_free(t: *mut nome_api::TreeBuilder) {
+    if !t.is_null() {
+        drop(Box::from_raw(t));
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_tree_document(t: *const nome_api::TreeBuilder) -> i32 {
+    match t.as_ref() { Some(t) => t.document(), None => -1 }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_tree_element(t: *mut nome_api::TreeBuilder, ns: *const u8, ns_len: i32,
+                                           name: *const u8, name_len: i32) -> i32 {
+    let Some(t) = t.as_mut() else { return -1 };
+    let (ns, name) = (text(ns, ns_len), text(name, name_len));
+    guard(-1, || match t.element(&ns, &name) { Ok(n) => n, Err(e) => tree_fail(e.to_string()) })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_tree_attr(t: *mut nome_api::TreeBuilder, el: i32, ns: *const u8, ns_len: i32,
+                                        name: *const u8, name_len: i32,
+                                        value: *const u8, value_len: i32) -> i32 {
+    let Some(t) = t.as_mut() else { return -1 };
+    let (ns, name, value) = (text(ns, ns_len), text(name, name_len), text(value, value_len));
+    guard(-1, || match t.attr(el, &ns, &name, &value) { Ok(()) => 0, Err(e) => tree_fail(e.to_string()) })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_tree_text(t: *mut nome_api::TreeBuilder, data: *const u8, len: i32) -> i32 {
+    let Some(t) = t.as_mut() else { return -1 };
+    let data = text(data, len);
+    guard(-1, || t.text(&data))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_tree_comment(t: *mut nome_api::TreeBuilder, data: *const u8, len: i32) -> i32 {
+    let Some(t) = t.as_mut() else { return -1 };
+    let data = text(data, len);
+    guard(-1, || t.comment(&data))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_tree_pi(t: *mut nome_api::TreeBuilder, target: *const u8, target_len: i32,
+                                      data: *const u8, data_len: i32) -> i32 {
+    let Some(t) = t.as_mut() else { return -1 };
+    let (target, data) = (text(target, target_len), text(data, data_len));
+    guard(-1, || match t.processing_instruction(&target, &data) { Ok(n) => n, Err(e) => tree_fail(e.to_string()) })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_tree_doctype(t: *mut nome_api::TreeBuilder, name: *const u8, name_len: i32,
+                                           public_id: *const u8, public_len: i32,
+                                           system_id: *const u8, system_len: i32) -> i32 {
+    let Some(t) = t.as_mut() else { return -1 };
+    let (name, p, s) = (text(name, name_len), text(public_id, public_len), text(system_id, system_len));
+    guard(-1, || t.doctype(&name, &p, &s))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_tree_append(t: *mut nome_api::TreeBuilder, parent: i32, child: i32) -> i32 {
+    let Some(t) = t.as_mut() else { return -1 };
+    guard(-1, || match t.append(parent, child) { Ok(()) => 0, Err(e) => tree_fail(e.to_string()) })
+}
+
+/// Stage 0 and stage 1 on a built tree. CONSUMES the tree, which is freed
+/// whether or not a document comes back.
+#[no_mangle]
+pub unsafe extern "C" fn nome_expand_tree(eng: *const nome_api::Engine,
+                                          t: *mut nome_api::TreeBuilder) -> *mut nome_api::Document {
+    if t.is_null() { return std::ptr::null_mut() }
+    let tree = *Box::from_raw(t);
+    let Some(e) = eng.as_ref() else { return std::ptr::null_mut() };
+    guard(std::ptr::null_mut(), || Box::into_raw(Box::new(e.expand_tree(tree))))
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn nome_document_free(doc: *mut nome_api::Document) {
     if !doc.is_null() {
