@@ -1,0 +1,310 @@
+== book48 (go tool pprof -top -cum, nome functions and stages)
+Duration: 17.05s, Total samples = 8.43s (49.45%)
+         0     0%     0%      7.52s 89.21%  nome/nome.(*Document).withFaces
+         0     0%     0%      5.38s 63.82%  nome/nome.(*Engine).Project
+         0     0%     0%      5.38s 63.82%  nome/nome.(*Engine).Project.func1
+         0     0%     0%      5.38s 63.82%  nome/nome.(*Engine).projectOnce
+         0     0%     0%      5.38s 63.82%  nome/nome.(*Engine).projectStage
+         0     0%     0%      4.11s 48.75%  nome/projloop.PjProject
+         0     0%     0%      4.07s 48.28%  nome/projloop.pjRun
+     0.01s  0.12%  0.12%      2.66s 31.55%  nome/textpass.TpTextPassIncChanges
+         0     0%  0.12%      2.14s 25.39%  nome/nome.(*Engine).Emit
+         0     0%  0.12%      2.14s 25.39%  nome/nome.(*Engine).Emit.func1
+         0     0%  0.12%      2.14s 25.39%  nome/nome.(*Engine).emitStage
+         0     0%  0.12%      2.03s 24.08%  nome/textpass.TpTextPassInc
+         0     0%  0.12%      1.84s 21.83%  nome/textpass.tpParagraphKept
+     0.39s  4.63%  4.74%      1.72s 20.40%  nome/port.CellsPush (inline)
+         0     0%  4.74%      1.65s 19.57%  nome/textpass.TpParagraph
+         0     0%  4.98%      1.41s 16.73%  nome/emitfile.EfEmitJob
+         0     0%  4.98%      1.23s 14.59%  nome/emitloop.EpPagesColour
+         0     0%  4.98%      0.96s 11.39%  nome/port.configuredInput
+         0     0%  4.98%      0.96s 11.39%  nome/port.currentFrame
+         0     0%  4.98%      0.96s 11.39%  nome/port.executionThreadID (inline)
+         0     0% 26.33%      0.81s  9.61%  nome/textpass.TpParaLines
+         0     0% 26.33%      0.78s  9.25%  nome/port.SettingOf
+         0     0% 26.33%      0.78s  9.25%  nome/settings.SkOf
+         0     0% 34.76%      0.70s  8.30%  nome/nome.(*Document).used
+         0     0% 34.76%      0.69s  8.19%  nome/nome.(*Document).BoxTree
+         0     0% 34.76%      0.67s  7.95%  nome/round.RdPrintedFragsReusing
+         0     0% 34.76%      0.67s  7.95%  nome/round.rdPageFragsCore
+         0     0% 34.76%      0.66s  7.83%  nome/dlbuild.DbPageArea (inline)
+         0     0% 34.76%      0.66s  7.83%  nome/dlbuild.DbPageAreaOwned
+         0     0% 34.76%      0.66s  7.83%  nome/dlbuild.dbPageDraw
+         0     0% 34.76%      0.66s  7.83%  nome/emitloop.EpTaggedPageTape
+     0.01s  0.12% 34.88%      0.63s  7.47%  nome/blocklayout.BlLayout
+     0.04s  0.47% 35.35%      0.63s  7.47%  nome/blocklayout.BlLayoutBody
+         0     0% 35.35%      0.63s  7.47%  nome/blocklayout.BlLayoutFrame
+         0     0% 35.35%      0.63s  7.47%  nome/nome.(*Document).Display
+         0     0% 35.35%      0.62s  7.35%  nome/blocklayout.blKid
+         0     0% 35.35%      0.60s  7.12%  nome/substitute.SuFill
+         0     0% 35.35%      0.59s  7.00%  nome/nome.(*Projection).paintInputs
+         0     0% 35.35%      0.56s  6.64%  nome/settings.SkClaim
+         0     0% 35.35%      0.54s  6.41%  nome/tagged.StEnabled
+         0     0% 35.71%      0.52s  6.17%  nome/emitloop.EpTablePaintInputs
+         0     0% 35.71%      0.51s  6.05%  nome/nome.(*Document).Generated
+         0     0% 35.71%      0.49s  5.81%  nome/emitloop.EpPageStream
+         0     0% 35.71%      0.47s  5.58%  nome/deflate.DzZlib
+         0     0% 35.71%      0.46s  5.46%  nome/deflate.DzDeflate
+         0     0% 35.71%      0.43s  5.10%  nome/nome.(*Document).LayoutFacts
+         0     0% 35.71%      0.41s  4.86%  nome/port.CellsAppend (inline)
+     0.04s  0.47% 36.18%      0.41s  4.86%  nome/textpass.TpParaRuns
+         0     0% 36.18%      0.40s  4.74%  nome/layoutfill.LoLayoutFacts
+         0     0% 36.18%      0.39s  4.63%  nome/nome.(*Engine).Expand
+         0     0% 36.18%      0.39s  4.63%  nome/nome.(*Engine).expandStage
+     0.01s  0.12% 36.30%      0.38s  4.51%  nome/emitloop.EpTaggedPaintInputs
+     0.06s  0.71% 37.25%      0.35s  4.15%  nome/deflate.dzTokens
+         0     0% 37.25%      0.35s  4.15%  nome/layoutfill.loFactsRow
+         0     0% 37.25%      0.29s  3.44%  nome/blocklayout.BlContentInlineCache (inline)
+         0     0% 37.25%      0.29s  3.44%  nome/blocklayout.blContentWalk
+         0     0% 37.25%      0.29s  3.44%  nome/textpass.tcCopy (inline)
+     0.09s  1.07% 38.32%      0.27s  3.20%  nome/blocklayout.BmAt
+         0     0% 38.32%      0.26s  3.08%  nome/blocklayout.BlContentInline
+     0.12s  1.42% 42.82%      0.24s  2.85%  nome/kwtable.KwIndex
+     0.06s  0.71% 43.53%      0.24s  2.85%  nome/usedtext.UtWord
+         0     0% 43.53%      0.23s  2.73%  nome/nome.(*Engine).cascade
+         0     0% 43.53%      0.23s  2.73%  nome/nome.(*Engine).cascadeOnce
+     0.01s  0.12% 43.65%      0.23s  2.73%  nome/textfaces.TfLineMetrics
+         0     0% 43.65%      0.22s  2.61%  nome/cssshape.CsShape
+     0.19s  2.25% 45.91%      0.22s  2.61%  nome/deflate.dzFind
+         0     0% 45.91%      0.22s  2.61%  nome/fontpick.FpChoose
+         0     0% 45.91%      0.22s  2.61%  nome/fontpick.FpPick
+         0     0% 45.91%      0.22s  2.61%  nome/fontpick.fpSelected
+         0     0% 45.91%      0.22s  2.61%  nome/textfaces.tfFaceBase
+         0     0% 45.91%      0.21s  2.49%  nome/styleshare.SyFill
+     0.06s  0.71% 46.62%      0.20s  2.37%  nome/blocklayout.BmCount
+     0.01s  0.12% 46.74%      0.19s  2.25%  nome/inlinerect.IrBuild
+     0.01s  0.12% 46.86%      0.19s  2.25%  nome/lines.LnIndex
+         0     0% 46.86%      0.19s  2.25%  nome/port.LimitOf
+         0     0% 46.86%      0.19s  2.25%  nome/textpass.TcRecord
+         0     0% 46.86%      0.18s  2.14%  nome/emitfile.EfFileSheeted
+         0     0% 46.86%      0.18s  2.14%  nome/generated.GnGenerate
+     0.18s  2.14% 48.99%      0.18s  2.14%  nome/modelmeta.MmHeadAt
+         0     0% 48.99%      0.17s  2.02%  nome/linebreak.LbPrepare
+         0     0% 48.99%      0.17s  2.02%  nome/port.CellsReserve (inline)
+         0     0% 48.99%      0.17s  2.02%  nome/textfaces.TfFaceOf
+         0     0% 51.01%      0.16s  1.90%  nome/blocklayout.BlInlineSize
+     0.01s  0.12% 51.13%      0.16s  1.90%  nome/cssshape.csDirect
+         0     0% 51.13%      0.16s  1.90%  nome/generated.gnBase
+     0.01s  0.12% 51.25%      0.16s  1.90%  nome/para.PaLineSlices
+         0     0% 51.25%      0.15s  1.78%  nome/nome.(*Document).lens (inline)
+     0.14s  1.66% 52.91%      0.15s  1.78%  nome/usedtext.UtExtraField
+     0.01s  0.12% 53.02%      0.15s  1.78%  nome/wordcache.WcShapeAppendX
+         0     0% 54.80%      0.14s  1.66%  nome/csstokens.CssStep
+     0.06s  0.71% 55.52%      0.14s  1.66%  nome/modelmeta.MmRowCount
+         0     0% 55.52%      0.14s  1.66%  nome/sizing.SzInlineMm
+     0.01s  0.12% 55.63%      0.14s  1.66%  nome/substitute.suRowText
+         0     0% 55.63%      0.14s  1.66%  nome/textpass.TpParaText
+== book192 (go tool pprof -top -cum, nome functions and stages)
+Duration: 32.51s, Total samples = 14.39s (44.27%)
+         0     0%     0%     13.17s 91.52%  nome/nome.(*Document).withFaces
+         0     0%     0%      9.57s 66.50%  nome/nome.(*Engine).Project
+         0     0%     0%      9.57s 66.50%  nome/nome.(*Engine).Project.func1
+         0     0%     0%      9.57s 66.50%  nome/nome.(*Engine).projectOnce
+         0     0%     0%      9.57s 66.50%  nome/nome.(*Engine).projectStage
+         0     0%     0%      7.18s 49.90%  nome/projloop.PjProject
+         0     0%     0%      7.03s 48.85%  nome/projloop.pjRun
+         0     0%     0%      4.77s 33.15%  nome/textpass.TpTextPassIncChanges
+         0     0%     0%      3.84s 26.69%  nome/textpass.TpTextPassInc
+         0     0%     0%      3.61s 25.09%  nome/nome.(*Engine).Emit
+         0     0%     0%      3.60s 25.02%  nome/nome.(*Engine).Emit.func1
+         0     0%     0%      3.60s 25.02%  nome/nome.(*Engine).emitStage
+     0.81s  5.63%  5.63%      3.58s 24.88%  nome/port.CellsPush (inline)
+         0     0%  5.63%      3.48s 24.18%  nome/textpass.tpParagraphKept
+         0     0%  5.70%      3.08s 21.40%  nome/textpass.TpParagraph
+         0     0%  5.70%      2.26s 15.71%  nome/emitfile.EfEmitJob
+         0     0% 20.50%      1.97s 13.69%  nome/emitloop.EpPagesColour
+         0     0% 32.11%      1.42s  9.87%  nome/nome.(*Document).BoxTree
+     0.01s 0.069% 32.18%      1.38s  9.59%  nome/textpass.TpParaLines
+         0     0% 32.18%      1.34s  9.31%  nome/nome.(*Document).used
+         0     0% 32.18%      1.33s  9.24%  nome/nome.(*Document).Display
+         0     0% 32.18%      1.21s  8.41%  nome/port.configuredInput
+         0     0% 32.18%      1.21s  8.41%  nome/port.currentFrame
+         0     0% 32.18%      1.21s  8.41%  nome/port.executionThreadID (inline)
+         0     0% 40.51%      1.13s  7.85%  nome/nome.(*Projection).paintInputs
+     0.01s 0.069% 40.58%      1.08s  7.51%  nome/substitute.SuFill
+         0     0% 40.58%      1.03s  7.16%  nome/nome.(*Document).Generated
+         0     0% 40.58%      1.01s  7.02%  nome/dlbuild.DbPageArea (inline)
+         0     0% 40.58%      1.01s  7.02%  nome/dlbuild.DbPageAreaOwned
+         0     0% 40.58%      1.01s  7.02%  nome/dlbuild.dbPageDraw
+         0     0% 40.58%      1.01s  7.02%  nome/emitloop.EpTaggedPageTape
+         0     0% 40.58%      0.98s  6.81%  nome/emitloop.EpTablePaintInputs
+         0     0% 40.58%      0.98s  6.81%  nome/port.SettingOf
+         0     0% 40.58%      0.98s  6.81%  nome/settings.SkOf
+         0     0% 40.58%      0.95s  6.60%  nome/round.RdPrintedFragsReusing
+         0     0% 40.58%      0.95s  6.60%  nome/round.rdPageFragsCore
+         0     0% 40.58%      0.93s  6.46%  nome/port.CellsAppend (inline)
+         0     0% 40.58%      0.87s  6.05%  nome/blocklayout.BlLayout
+     0.01s 0.069% 40.65%      0.87s  6.05%  nome/blocklayout.BlLayoutBody
+         0     0% 40.65%      0.87s  6.05%  nome/blocklayout.BlLayoutFrame
+         0     0% 40.65%      0.87s  6.05%  nome/blocklayout.blKid
+     0.65s  4.52% 45.73%      0.77s  5.35%  nome/usedtext.UtWord
+         0     0% 45.73%      0.75s  5.21%  nome/emitloop.EpPageStream
+         0     0% 45.73%      0.75s  5.21%  nome/nome.(*Document).LayoutFacts
+         0     0% 45.73%      0.70s  4.86%  nome/layoutfill.LoLayoutFacts
+         0     0% 45.73%      0.68s  4.73%  nome/deflate.DzZlib
+         0     0% 45.73%      0.66s  4.59%  nome/emitloop.EpTaggedPaintInputs
+         0     0% 45.73%      0.66s  4.59%  nome/nome.(*Engine).Expand
+         0     0% 45.73%      0.66s  4.59%  nome/nome.(*Engine).expandStage
+         0     0% 45.73%      0.65s  4.52%  nome/deflate.DzDeflate
+         0     0% 45.73%      0.63s  4.38%  nome/settings.SkClaim
+         0     0% 45.73%      0.60s  4.17%  nome/tagged.StEnabled
+         0     0% 45.73%      0.59s  4.10%  nome/layoutfill.loFactsRow
+     0.58s  4.03% 49.76%      0.58s  4.03%  nome/usedlen.UlSort
+     0.02s  0.14% 49.90%      0.52s  3.61%  nome/textpass.TpParaRuns
+         0     0% 49.90%      0.52s  3.61%  nome/textpass.tcCopy (inline)
+     0.04s  0.28% 50.17%      0.48s  3.34%  nome/deflate.dzTokens
+         0     0% 50.17%      0.45s  3.13%  nome/nome.(*Engine).cascade
+         0     0% 50.17%      0.45s  3.13%  nome/nome.(*Engine).cascadeOnce
+     0.19s  1.32% 51.49%      0.44s  3.06%  nome/blocklayout.BmAt
+         0     0% 51.49%      0.41s  2.85%  nome/lines.LnIndex
+         0     0% 51.49%      0.40s  2.78%  nome/generated.GnGenerate
+         0     0% 51.49%      0.40s  2.78%  nome/textpass.TcRecord
+     0.01s 0.069% 51.56%      0.39s  2.71%  nome/linebreak.LbPrepare
+         0     0% 51.56%      0.38s  2.64%  nome/port.CellsReserve (inline)
+         0     0% 51.56%      0.38s  2.64%  nome/styleshare.SyFill
+         0     0% 51.56%      0.38s  2.64%  nome/textfaces.TfLineMetrics
+         0     0% 51.56%      0.37s  2.57%  nome/blocklayout.BlContentInlineCache (inline)
+         0     0% 51.56%      0.37s  2.57%  nome/blocklayout.blContentWalk
+     0.22s  1.53% 53.09%      0.36s  2.50%  nome/port.CellsFill (inline)
+     0.02s  0.14% 53.23%      0.36s  2.50%  nome/substitute.SuValue
+     0.17s  1.18% 54.41%      0.35s  2.43%  nome/dlbuild.dbFeatureText
+         0     0% 54.41%      0.35s  2.43%  nome/dlbuild.dbGlyphs
+         0     0% 54.41%      0.35s  2.43%  nome/dlbuild.dbGlyphsIn
+         0     0% 54.41%      0.35s  2.43%  nome/generated.gnBase
+         0     0% 54.41%      0.35s  2.43%  nome/textpass.TpParaText
+         0     0% 54.41%      0.35s  2.43%  nome/usedlen.UlUsedLineHeight
+         0     0% 54.41%      0.34s  2.36%  nome/blocklayout.BlContentInline
+         0     0% 54.41%      0.34s  2.36%  nome/fontpick.FpChoose
+         0     0% 54.41%      0.34s  2.36%  nome/fontpick.FpPick
+         0     0% 54.41%      0.34s  2.36%  nome/fontpick.fpSelected
+     0.01s 0.069% 54.48%      0.34s  2.36%  nome/para.PaLineSlices
+         0     0% 54.48%      0.34s  2.36%  nome/textfaces.tfFaceBase
+         0     0% 54.48%      0.33s  2.29%  nome/blocklayout.BmPushBordered
+         0     0% 54.48%      0.33s  2.29%  nome/blocklayout.BmPushBounded
+         0     0% 54.48%      0.32s  2.22%  nome/cascadeloop.CwSheet
+         0     0% 54.48%      0.32s  2.22%  nome/cascadeloop.cwSheetMatch
+         0     0% 54.48%      0.32s  2.22%  nome/textpass.tpParaTextOf
+     0.30s  2.08% 56.57%      0.30s  2.08%  nome/computed.SvAt (inline)
+     0.22s  1.53% 58.10%      0.30s  2.08%  nome/deflate.dzFind
+         0     0% 58.10%      0.30s  2.08%  nome/usedtext.UtWhiteSpace
+         0     0% 58.10%      0.28s  1.95%  nome/emitfile.EfFileSheeted
+         0     0% 58.10%      0.28s  1.95%  nome/inlinerect.IrBuild
+         0     0% 58.10%      0.27s  1.88%  nome/substitute.suRowText
+         0     0% 58.10%      0.27s  1.88%  nome/tablepaint.TpPaintInputs
+     0.26s  1.81% 59.90%      0.26s  1.81%  nome/blocklayout.BmClamped
+         0     0% 59.90%      0.26s  1.81%  nome/nome.(*Document).lens (inline)
+         0     0% 59.90%      0.26s  1.81%  nome/nome.(*Document).used.func1
+         0     0% 59.90%      0.26s  1.81%  nome/unitfaces.UfUsedFill
+         0     0% 59.90%      0.26s  1.81%  nome/unitfaces.UfViewportSettle
+         0     0% 59.90%      0.25s  1.74%  nome/projloop.PjPageGeometry
+     0.07s  0.49% 60.39%      0.24s  1.67%  nome/blocklayout.BmCount
+     0.04s  0.28% 60.67%      0.24s  1.67%  nome/computed.CvSpecified
+         0     0% 60.67%      0.23s  1.60%  nome/generated.gnMarker
+         0     0% 60.67%      0.23s  1.60%  nome/port.LimitOf
+     0.01s 0.069% 60.74%      0.23s  1.60%  nome/styleshare.SyCopy
+         0     0% 60.74%      0.23s  1.60%  nome/textfaces.TfFaceOf
+     0.01s 0.069% 60.81%      0.21s  1.46%  nome/cascade.CcSelSpec
+     0.21s  1.46% 62.27%      0.21s  1.46%  nome/modelmeta.MmHeadAt
+== real48 (go tool pprof -top -cum, nome functions and stages)
+Duration: 31.70s, Total samples = 7.36s (23.22%)
+         0     0%     0%      6.79s 92.26%  nome/nome.(*Document).withFaces
+         0     0%     0%      5.84s 79.35%  nome/nome.(*Engine).Project
+         0     0%     0%      5.84s 79.35%  nome/nome.(*Engine).Project.func1
+         0     0%     0%      5.84s 79.35%  nome/nome.(*Engine).projectOnce
+         0     0%     0%      5.84s 79.35%  nome/nome.(*Engine).projectStage
+         0     0%     0%      5.08s 69.02%  nome/projloop.PjProject
+         0     0%     0%      5.01s 68.07%  nome/projloop.pjRun
+         0     0%     0%      2.35s 31.93%  nome/textpass.TpTextPassIncChanges
+     0.27s  3.67%  3.67%      1.86s 25.27%  nome/port.CellsPush (inline)
+         0     0%  3.67%      1.68s 22.83%  nome/textpass.tpParagraphKept
+         0     0%  3.67%      1.51s 20.52%  nome/textpass.TpParagraph
+         0     0%  3.67%      1.35s 18.34%  nome/footflow.FlRun
+         0     0% 19.02%      1.10s 14.95%  nome/textpass.TpTextPassInc
+         0     0% 33.42%      0.95s 12.91%  nome/nome.(*Engine).Emit
+         0     0% 33.42%      0.95s 12.91%  nome/nome.(*Engine).Emit.func1
+         0     0% 33.42%      0.95s 12.91%  nome/nome.(*Engine).emitStage
+         0     0% 33.42%      0.85s 11.55%  nome/port.configuredInput
+         0     0% 33.42%      0.85s 11.55%  nome/port.currentFrame
+         0     0% 33.42%      0.85s 11.55%  nome/port.executionThreadID (inline)
+         0     0% 44.97%      0.66s  8.97%  nome/textpass.TpParaLines
+         0     0% 44.97%      0.64s  8.70%  nome/emitfile.EfEmitJob
+     0.06s  0.82% 45.79%      0.63s  8.56%  nome/flowpage.fgCopy (inline)
+         0     0% 45.79%      0.59s  8.02%  nome/port.LimitOf
+         0     0% 45.79%      0.58s  7.88%  nome/port.CellsAppend (inline)
+         0     0% 45.79%      0.57s  7.74%  nome/flowpage.FgLayoutModel
+         0     0% 45.79%      0.57s  7.74%  nome/flowpage.FgRewidth
+         0     0% 45.79%      0.56s  7.61%  nome/emitloop.EpPagesColour
+         0     0% 45.79%      0.53s  7.20%  nome/flowpage.FgBands
+         0     0% 45.79%      0.46s  6.25%  nome/nome.(*Document).BoxTree
+         0     0% 47.01%      0.44s  5.98%  nome/nome.(*Document).Display
+         0     0% 47.01%      0.44s  5.98%  nome/textpass.tcCopy (inline)
+         0     0% 47.01%      0.42s  5.71%  nome/flowpage.fgRestore
+         0     0% 47.01%      0.39s  5.30%  nome/footflow.flLayout
+         0     0% 47.01%      0.39s  5.30%  nome/nome.(*Document).used
+     0.01s  0.14% 47.15%      0.37s  5.03%  nome/blocklayout.BlLayoutFrame
+         0     0% 47.15%      0.36s  4.89%  nome/blocklayout.BlLayout
+     0.05s  0.68% 47.83%      0.36s  4.89%  nome/blocklayout.BlLayoutBody
+     0.01s  0.14% 47.96%      0.33s  4.48%  nome/flowpage.fgAdjust
+     0.01s  0.14% 48.10%      0.33s  4.48%  nome/substitute.SuFill
+         0     0% 48.10%      0.32s  4.35%  nome/blocklayout.blKid
+         0     0% 48.10%      0.32s  4.35%  nome/emitloop.EpPageStream
+     0.01s  0.14% 48.23%      0.32s  4.35%  nome/textpass.TpParaRuns
+     0.32s  4.35% 52.58%      0.32s  4.35%  nome/usedlen.UlSort
+         0     0% 52.58%      0.31s  4.21%  nome/nome.(*Document).Generated
+         0     0% 52.58%      0.30s  4.08%  nome/deflate.DzZlib
+         0     0% 52.58%      0.29s  3.94%  nome/deflate.DzDeflate
+     0.26s  3.53% 56.11%      0.28s  3.80%  nome/usedtext.UtWord
+         0     0% 56.11%      0.27s  3.67%  nome/nome.(*Projection).paintInputs
+         0     0% 56.11%      0.27s  3.67%  nome/port.SettingOf
+         0     0% 56.11%      0.27s  3.67%  nome/settings.SkOf
+     0.09s  1.22% 57.34%      0.25s  3.40%  nome/blocklayout.BmAt
+         0     0% 57.34%      0.23s  3.12%  nome/blocklayout.BlContentInline
+         0     0% 57.34%      0.23s  3.12%  nome/blocklayout.BlContentInlineCache (inline)
+         0     0% 57.34%      0.23s  3.12%  nome/blocklayout.blContentWalk
+         0     0% 57.34%      0.23s  3.12%  nome/emitloop.EpTablePaintInputs
+         0     0% 57.34%      0.23s  3.12%  nome/linebreak.LbPrepare
+     0.02s  0.27% 57.61%      0.22s  2.99%  nome/deflate.dzTokens
+         0     0% 57.61%      0.22s  2.99%  nome/dlbuild.DbPageAreaOwned
+         0     0% 57.61%      0.22s  2.99%  nome/dlbuild.dbPageDraw
+         0     0% 57.61%      0.22s  2.99%  nome/emitloop.EpTaggedPageTape
+         0     0% 57.61%      0.22s  2.99%  nome/layoutfill.LoLayoutFacts
+         0     0% 57.61%      0.22s  2.99%  nome/nome.(*Document).LayoutFacts
+     0.01s  0.14% 57.74%      0.22s  2.99%  nome/textpass.TcReplay
+         0     0% 57.74%      0.21s  2.85%  nome/lines.LnIndex
+         0     0% 57.74%      0.21s  2.85%  nome/port.CellsReserve (inline)
+         0     0% 57.74%      0.21s  2.85%  nome/textpass.TcRecord
+         0     0% 57.74%      0.20s  2.72%  nome/flowpage.fgContent
+         0     0% 57.74%      0.20s  2.72%  nome/layoutfill.loFactsRow
+         0     0% 57.74%      0.19s  2.58%  nome/textpass.TpParaText
+         0     0% 57.74%      0.18s  2.45%  nome/emitloop.EpTaggedPaintInputs
+     0.08s  1.09% 61.28%      0.17s  2.31%  nome/blocklayout.BmCount
+     0.09s  1.22% 62.50%      0.17s  2.31%  nome/deflate.dzFind
+         0     0% 62.50%      0.17s  2.31%  nome/margin.MgPass
+         0     0% 62.50%      0.17s  2.31%  nome/textpass.tpParaTextOf
+         0     0% 62.50%      0.16s  2.17%  nome/dom.NewNode
+         0     0% 62.50%      0.16s  2.17%  nome/styleshare.SyFill
+         0     0% 62.50%      0.15s  2.04%  nome/generated.GnGenerate
+         0     0% 62.50%      0.15s  2.04%  nome/settings.SkClaim
+         0     0% 62.50%      0.15s  2.04%  nome/tagged.StEnabled
+         0     0% 62.50%      0.15s  2.04%  nome/usedlen.UlUsedLineHeight
+         0     0% 62.50%      0.14s  1.90%  nome/usedlen.UlLength
+         0     0% 62.50%      0.13s  1.77%  nome/generated.gnBase
+         0     0% 62.50%      0.13s  1.77%  nome/inlinerect.IrBuild
+         0     0% 62.50%      0.12s  1.63%  nome/fontpick.FpChoose
+         0     0% 62.50%      0.12s  1.63%  nome/fontpick.FpPick
+         0     0% 62.50%      0.12s  1.63%  nome/fontpick.fpSelected
+         0     0% 62.50%      0.12s  1.63%  nome/textfaces.tfFaceBase
+         0     0% 62.50%      0.11s  1.49%  nome/para.PaLineSlices
+     0.04s  0.54% 63.04%      0.11s  1.49%  nome/port.CellsFill (inline)
+         0     0% 63.04%      0.11s  1.49%  nome/textfaces.TfLineMetrics
+         0     0% 63.04%      0.10s  1.36%  nome/dom.NewElement
+         0     0% 63.04%      0.10s  1.36%  nome/flowpage.FgWindows
+         0     0% 63.04%      0.10s  1.36%  nome/footarea.faBox
+     0.01s  0.14% 63.18%      0.10s  1.36%  nome/intrinsic.InFillC
+     0.09s  1.22% 64.40%      0.10s  1.36%  nome/port.CellsAt (inline)
+         0     0% 64.40%      0.10s  1.36%  nome/projloop.PjPageGeometry
+         0     0% 64.40%      0.10s  1.36%  nome/textpass.TpDecorations
+     0.01s  0.14% 64.54%      0.09s  1.22%  nome/blocklayout.BlInlineSize
+         0     0% 64.54%      0.09s  1.22%  nome/cssshape.CsShape
+         0     0% 64.54%      0.09s  1.22%  nome/csstokens.CssStep
+         0     0% 64.54%      0.09s  1.22%  nome/csstokens.identLike

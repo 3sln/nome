@@ -1,0 +1,495 @@
+# Per-page parallelism: where the time goes, the executor seam, Wasm threads (D1465)
+
+*Design spike, 2026-12-02, on main `32e9ca2d` (D1460). The owner decided on
+2026-12-03: "Yes to per-page parallelism. To make it work in kin the host
+probably needs to supply a thread pool. And we need to design a system/seam
+that could feasibly work with the Wasm threads system, with shared memory and
+each thread a separate worker." The goal is to compete with Chromium's print
+pipeline on wall-clock time. No code landed: a prototype ran on a scratch copy
+of the generated Go (§6). Raw numbers and the prototype diff are in
+[data/d1465/](data/d1465/).*
+
+**Verdict.** Per-page parallelism after pagination is worth building, but on
+its own it cannot win on wall-clock time. Paint plus PDF emission is only
+14–15% of a stock book's CPU, and 8% of a realistic one's. Even with
+unlimited threads, parallelizing every page job after pagination makes a
+book at most **1.17x** faster (Amdahl). The time is in the projection: the
+text pass (31–33%), the style and box-tree tables (about 25%) and layout
+(8–15%). The seam below therefore runs **any** independent kin job, not only
+page jobs. The slices start with the page jobs because they are the easiest
+to prove byte-identical. The step that changes the result is the text pass
+per paragraph (PP4), and then speculative layout per chapter (PP6), which
+BA10's page-local loop (D1460) makes possible. With PP1–PP4, a book reaches
+about **1.9x at 8 threads**. Against Rust's ~1.9 s for book48 that is about
+1.0 s, below Chrome's ~1.2 s full job. PP6 raises the ceiling again.
+
+---
+
+## 1. Where the time goes
+
+**Method.** A Go harness, `scratchpad`-built from main's `gen/go` and
+`host/go`, ran each workload through the public stages
+(`Expand`/`Resolve`/`Project`/`Emit`). It took the process CPU time of each
+stage with `getrusage` and a `pprof` CPU profile over the run. The shares are
+cumulative pprof samples (inclusive time) of all samples, so the collector's
+background workers are in the denominator. The machine's load was 26–32 on 10
+cores throughout, so wall times are not usable, and only CPU and sample
+shares are reported. The harness is
+[data/d1465/stagesgo.go](data/d1465/stagesgo.go) and the profiles' `-top`
+output is in [data/d1465/profiles.txt](data/d1465/profiles.txt).
+
+Stage CPU (Go, seconds, median of the reps):
+
+| Workload | Pages | Expand | Resolve | Project | Emit | Total |
+|---|---:|---:|---:|---:|---:|---:|
+| book48 | 384 | 0.15 | 0.02 | 2.06–2.28 | 0.67–0.87 | 2.9–3.1 |
+| book192 | 1536 | 0.82 | 0.07 | 10.55 | 3.88 | 15.3 |
+| realistic48 | 394 | 0.16 | 0.03 | 6.56 | 1.03 | 7.77 |
+
+Phases as shares of all samples:
+
+| Phase | Where | book48 | book192 | realistic48 | Per page after pagination? |
+|---|---|---:|---:|---:|---|
+| Parse and expansion | `Expand` | 4.6% | 4.6% | 1.2% | no: whole document, before style |
+| Cascade | `cascade` (all passes) | 2.7% | 3.1% | 0.5% | no: per element |
+| Style tables, box tree, generated content, layout facts | `used`, `BoxTree`, `Generated`, `LayoutFacts` (overlapping) | ~25% | ~27% | ~16% | no: per element and per box, element ranges are independent |
+| Text pass, every round | `tp-text-pass-inc-changes` | 31.6% | 33.2% | 31.9% | no: per paragraph, before breaks, so independent of pagination |
+| Layout and pagination, every round | `rd-printed-frags-reusing` (8.0/6.6), `bl-layout` (7.5/6.1), `fl-run` (realistic 18.3) | ~15% | ~13% | ~23% | **no**: page *n+1* starts at page *n*'s break |
+| Paint inputs | `paintInputs` (`ep-table-paint-inputs`) | 7.0% | 7.9% | 3.7% | no: per box, ranges are independent |
+| Page tapes (display lists) | `ep-tagged-page-tape` | 7.8% | 7.0% | 3.0% | **yes** |
+| Content-stream operators | `pd-colour-ops` | 0.7% | 0.6% | <0.5% | **yes**, except resource names (§4, H1) |
+| Page deflate | `ep-page-stream` → `dz-zlib` | 5.8% | 5.2% | 4.3% | **yes**, purely |
+| The rest of the page loop (alphas, glyph sets, SVG lowering) | `ep-pages-colour` remainder | ~0.3% | ~0.9% | ~0.3% | ordered merge |
+| Fonts, annotations, outline, writer | `ef-file-sheeted` | 2.1% | 2.0% | 1.1% | per face: font subsetting is independent per face |
+
+Three things stand out:
+
+1. **The page loop is small.** All of `ep-pages-colour` is 14.6% (book48),
+   13.7% (book192) and 7.6% (realistic48). Producing the operators is under
+   1%. The loop's cost is building the display list (the tape) and deflating
+   it.
+2. **The biggest independent unit is the paragraph, not the page.** The text
+   pass shapes and breaks each paragraph at a known width. It runs before
+   pagination, and nothing in it depends on another paragraph's result,
+   apart from the exceptions in §4 H2. It is a third of every workload.
+3. **Layout is the truly serial part**, and it is smaller than it looks:
+   13–23% across all of its rounds, and BA10 removes most of the extra
+   rounds (D1460: −15% books, −20 to −28% realistic).
+
+### 1.1 Amdahl per workload
+
+`S(N) = 1 / ((1 − p) + p/N)`. Each tier includes the ones above it.
+
+| Tier | What runs in parallel | p book48 | 2 | 4 | 8 | 16 | ∞ |
+|---|---|---:|---:|---:|---:|---:|---:|
+| T1 | page deflate | 5.8% | 1.03 | 1.05 | 1.05 | 1.06 | 1.06 |
+| T2 | the whole page job (tape, ops, deflate) | 14.6% | 1.08 | 1.12 | 1.15 | 1.16 | 1.17 |
+| T3 | + paint inputs by box range | 21.6% | 1.12 | 1.19 | 1.23 | 1.25 | 1.28 |
+| T4 | + text pass by paragraph | 53.2% | 1.36 | 1.66 | 1.87 | 2.00 | 2.14 |
+| T5 | + style and box tables by element range (~25%) | ~78% | 1.64 | 2.40 | 3.15 | 3.71 | 4.5 |
+| T6 | + layout by chapter (speculative, PP6; ~70% of layout after BA10) | ~85% | 1.74 | 2.76 | 3.90 | 4.92 | 6.7 |
+
+| Tier | p book192 | 2 | 4 | 8 | 16 | p realistic48 | 2 | 4 | 8 | 16 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| T1 | 5.2% | 1.03 | 1.04 | 1.05 | 1.05 | 4.3% | 1.02 | 1.03 | 1.04 | 1.04 |
+| T2 | 13.7% | 1.07 | 1.11 | 1.14 | 1.15 | 7.6% | 1.04 | 1.06 | 1.07 | 1.08 |
+| T3 | 21.6% | 1.12 | 1.19 | 1.23 | 1.25 | 11.3% | 1.06 | 1.09 | 1.11 | 1.12 |
+| T4 | 54.7% | 1.38 | 1.70 | 1.92 | 2.05 | 43.2% | 1.28 | 1.48 | 1.61 | 1.68 |
+
+T5 and T6 are estimates. Their shares come from the same profiles, but
+nothing has been built to measure them. Realistic books gain less: `fl-run`
+(the frame path for named pages and footnotes, 18%) is serial today, and
+only BA10c′'s page-local loop on that path opens it to speculation.
+
+**Small documents** (invoices, letters, mixed-200) are 1–3 pages long. They
+have nothing to split, and a fork/join costs more than a page of work (SPEC
+§6 "a unit must be coarser than the port's own cost"). For them the answer
+is already shipped. D1200 lets independent engines render concurrently with
+no global lock, so a service runs N documents on N threads. Per-page
+parallelism is for long documents. The executor must stay serial below a
+size threshold that kin decides from the units' sizes, never from the thread
+count (§3.2).
+
+### 1.2 What this means against Chromium
+
+Chrome's print job for book48 is about 1.13–1.22 CPU-s for the whole job
+(path-to-10x §0 correction 1). Its layout and paint run on one renderer main
+thread. nome's Rust host is about 1.9 CPU-s on book48 (checkpoint 6: 18.9 G
+instructions, 204 pages/s) and Go is about 3.0 CPU-s. At 8 threads, T4
+brings Rust to about 1.0 s of wall-clock time and T5 to about 0.6 s. Both
+need BA10 and checkpoint 6's single-thread work to hold, because Amdahl
+multiplies whatever serial time remains.
+
+---
+
+## 2. The seam: a host-supplied executor on the config
+
+### 2.1 The shape: a fixed parallel-for, not submit and join
+
+```
+executor.run(n, job)    // calls job(i) exactly once for every i in [0, n),
+                        // on any threads, in any order, and returns when
+                        // all have returned. A failure is re-raised after
+                        // all have finished: the failure with the LOWEST i.
+```
+
+Why a parallel-for over `n` and not a general submit/join:
+
+- **SPEC §6's rule 3 becomes structural.** Every unit writes only its own
+  output slot `i`, and the merge reads slots in index order. The executor
+  cannot see the results, so it cannot reorder them.
+- **It is the only shape a Wasm worker pool can run without closures
+  crossing threads.** A unit is `(job, i)`, where `job` is an address in
+  shared memory. Workers claim `i` with one atomic add. No closure,
+  continuation or message crosses the thread boundary.
+- **It is the only shape C can state in one function pointer.**
+- **Nested parallelism is not needed.** Every candidate unit in §1 is one
+  level: pages, paragraphs, boxes, faces, chapters. A job that calls `run`
+  again is run serially inside the worker, which is always correct.
+
+Today's `Task` port (`TaskRun`/`task_run`/`taskRun`, one image-decoding
+caller, selected by `NOME_TASKS=parallel`) has the same contract, but it
+starts **one goroutine or OS thread per unit**, unbounded. 1,536 pages would
+mean 1,536 OS threads, because each Go unit also locks its thread to enter
+D1200's execution frame. The executor replaces this: a fixed number of
+workers, each pulling indices from an atomic counter. Each worker enters its
+execution frame **once per `run`**, not once per unit. `TaskRun` stays as
+the serial/parallel reference over the executor, so `bb repeat` and
+`bb bench-tasks` keep working.
+
+### 2.2 Per language
+
+| Host | Port on the config | Serial default | Stock parallel executor | Embedder adapters |
+|---|---|---|---|---|
+| Go | `type Executor func(n int, job func(i int))`; `cfg.Executor(e)` | a `for` loop | `nome.Workers(k)`: k goroutines, `atomic.Int32` counter, `sync.WaitGroup`; each worker `LockOSThread`s and `Enter`s the engine's snapshot once | any pool: wrap `errgroup.SetLimit` |
+| Rust (and C, C++, pod, CLI) | `pub trait Executor: Send + Sync { fn run(&self, n: usize, job: &(dyn Fn(usize) + Sync)); }`; `cfg.executor(Arc<dyn Executor>)` | `SerialExecutor` | `ThreadsExecutor { threads }`: `std::thread::scope`, k workers, `AtomicUsize`. No crate | three lines for rayon in the embedder's code: `pool.install(\|\| (0..n).into_par_iter().for_each(job))`. nome does not depend on rayon |
+| Java | `interface Executor { void run(int n, IntConsumer job); }`; `config.executor(e)` | a loop | `Executors.workers(k)` over a `ForkJoinPool(k)`: k tasks pulling from an `AtomicInteger` | `Executor.of(ExecutorService)` |
+| C# | `public delegate void Executor(int n, Action<int> job)`; `config.Executor(e)` | a loop | `Parallel.For(0, n, new ParallelOptions { MaxDegreeOfParallelism = k }, job)` | any `TaskScheduler` through `ParallelOptions` |
+| C | `typedef void (*nome_job)(void *job_ctx, int32_t i);` `typedef void (*nome_executor)(void *user, int32_t n, nome_job job, void *job_ctx);` `nome_config_executor(cfg, fn, user)` | `NULL`, a loop | `nome_config_threads(cfg, k)` (the Rust stock executor) | the embedder's pool calls `job(job_ctx, i)` for each `i`; nome catches a Rust panic per unit before it crosses the FFI and re-raises it after the join |
+| C++ | `nome::Config::executor(std::function<void(int, const std::function<void(int)>&)>)` | | `threads(k)` | e.g. TBB `parallel_for` |
+| CLI / pod | `--threads N` (0 = serial, the default) | | stock executor | |
+| JS / Wasm | `load(url, { threads: k })` | the import-free serial module | §3.3 | |
+
+**A worker inherits its caller's configuration.** In Rust, Java and C# the
+settings and limits are thread-local installs (SPEC §5.5). In Go they live in
+D1200's frames. Before its first unit, a stock worker copies the caller's
+install, as `task_run` and `TaskRun` already do. An embedder's own executor
+gets the same treatment, because nome wraps `job` before handing it over: the
+wrapper installs the caller's snapshot on whatever thread runs it, then
+restores. The embedder never sees settings.
+
+**The serial default is the reference.** As SPEC §6 requires, the default
+stays serial until a benchmark on a real document says otherwise. The gate is
+the existing serial/parallel comparison (`bb repeat`'s `NOME_TASKS=parallel`
+arm), extended to the inventory (§5).
+
+### 2.3 How kin says "these N jobs are independent"
+
+Kin never spawns and holds no closures (SPEC §6), so it needs three things:
+
+1. **A named job function**: a top-level `defn` whose parameters are the unit
+   index, read-only inputs (no `^:mut`) and one owned output arena.
+2. **A call that names it**: `(par-each n job-fn ro-arg… outs)`. Here `outs`
+   is a fresh per-unit output set (a `Blobs`-like array of arenas), so a
+   unit can write only its own slot.
+3. **A merge, written as ordinary kin after the call**, that reads `outs` in
+   index order. Renumbering, offset rebasing and first-seen de-duplication
+   are all done here, serially and deterministically.
+
+**Until kin has `par-each`**, nome can write each job's trampoline as a host
+port form. For example, `(zlib-each raw spans outs)` runs `dz-zlib` over N
+ranges, and its body in each host is `executor.run(n, i -> DzZlib(...))`.
+That costs four host functions per job kind, but it needs no kin change and
+proves the seam. §7 has the proposal for `par-each` as a kin form. It would
+generate exactly these trampolines and check the purity rules at compile
+time.
+
+---
+
+## 3. Memory model
+
+### 3.1 What a job reads and writes
+
+| Job | Reads (shared, immutable during the run) | Writes (its own) | Merge (serial, index order) |
+|---|---|---|---|
+| page deflate (PP1) | the page's raw operator bytes | its zlib stream | append to `streams`; push the `pindex` entries |
+| page job (PP2) | the paint inputs (`steps`, `colours`, `borders`, `radii`, `images`, `lattice`, `index`), the projection (`placed`, `windows`, `frags`, `texts`, `runs`), `geo`, the face table, the prepared SVG, the job's `xform` (read-only once built) | the page's tape, its operators with **page-local** resource numbers, its alpha list, its glyph list (first-drawn order), its pattern and form rows, its tag rows, its budget charges | rebase pattern and form numbers, merge alphas and glyphs as ordered first-seen unions, append tags, sum budgets in page order, deflate (in parallel again) |
+| paint inputs by box range (PP3) | box tree, computed-style table | rows for its box range | concatenate |
+| paragraph fit (PP4) | box tree, style table, faces, widths, bands | its lines, runs, uni, atomics, links and rects arenas, with **paragraph-relative** offsets, and its per-box rows | concatenate, add the arena's running length to each offset (one rebase pass), write the model rows |
+| font subset (PP5) | the face blob, its kept glyphs | its subset and its `/W` | append in face order |
+| chapter layout (PP6) | everything layout reads, and the speculated page-start state | its pages' fragments, from its own page 0 | check the speculation and renumber pages, or re-run serially |
+
+The shared inputs are **immutable for the duration of `run`** because kin's
+model has no global mutable state. Every memo, cache and table is an arena
+that a function receives as a parameter. The 285 `defdata` tables are
+constants (package-level `var`s in Go, written only at init). The one mutable
+global in generated code is Rust's `systemfontcache` (`OnceLock<Mutex>`),
+which is thread-safe and outside these jobs. This is the property that makes
+the design feasible. It also means that whatever was shared and mutable is
+visible in a function's signature as a `^:mut` parameter, which is what §4
+lists.
+
+### 3.2 Determinism (mandatory: the same bytes at any thread count)
+
+1. **The partition is a function of the document, never of the thread
+   count.** The units (pages, paragraphs, box ranges of a fixed size, faces,
+   chapters at forced breaks) and any window of them come from kin. The
+   executor decides only where a unit runs. The prototype's 64-page window is
+   a constant.
+2. **Outputs are slot-addressed, and merges read slots in index order.**
+3. **A job may keep a private cache only if a hit and a miss give the same
+   bytes.** That holds for the word-shape cache, the font fallback memo and
+   the CMS memo, which are keyed exactly. A cache shared across jobs is
+   forbidden. A per-job cache costs some hit rate.
+4. **Anything sequential is in the merge.** Resource numbering, first-seen
+   orders and limit budgets belong there. A job whose behaviour depends on a
+   running budget (the raster budget in SVG lowering, §4 H1) is either given
+   a prefix it can be checked against, or kept in the serial part.
+5. **Errors.** Every unit runs. The executor re-raises the failure with the
+   lowest index, which is the one the serial loop would have hit first,
+   provided units do not depend on each other.
+6. **No floats** (SPEC §7) and no map-order reads. Go's randomized map order
+   already acts as a fuzzer in every run, and `cssImageTable` documents that
+   kin does not depend on its order.
+
+### 3.3 Wasm threads
+
+**Today.** The module is the Rust host compiled for
+`wasm32-unknown-unknown` with one plain `rustc` call. It has no
+`wasm-bindgen` and no Cargo, and it imports nothing (D800, `kin/scripts/wasm`).
+`sdk/js/nome.mjs` is hand-written glue over its C ABI. Every handle registry
+in `host/wasm/src/lib.rs` is a `thread_local!`, which on a single-threaded
+module is simply a static. Go cannot build a threaded Wasm module: neither
+`GOOS=js` nor `wasip1` has threads, goroutines multiplex onto one, and TinyGo
+is the same. **So Wasm threading is the Rust host's job, and through it the
+C/C++/pod/CLI path's.**
+
+**The model the owner described**, as it maps onto the platform:
+
+- **One linear memory, backed by a `SharedArrayBuffer`.** It is created by
+  JS (`new WebAssembly.Memory({ initial, maximum, shared: true })`) and
+  imported by every instance. A shared memory must declare a maximum. Growth
+  is visible to every agent, and JS must re-create its typed-array views
+  after a grow, as the SDK already does after a call.
+- **Each thread is a Worker running its own instance of the same module**
+  (one compiled `WebAssembly.Module`, posted to each Worker, then
+  `instantiate`d against the shared memory). Globals are per instance, so the
+  stack pointer and the TLS base are per thread. Memory is shared.
+- **Per-thread stacks and TLS.** Each thread needs its own stack region and
+  TLS block, allocated from the shared heap. The new instance's
+  `__stack_pointer` is set to the top of that region and
+  `__wasm_init_tls(block)` is called before any Rust code runs. The data
+  segments are passive, and `__wasm_init_memory` copies them exactly once,
+  behind an atomic flag that the linker generates. After that, the Rust
+  `thread_local!`s (the `Cells` pool, the settings installs) are genuinely
+  per thread.
+- **The job queue uses atomics in linear memory.** Rust's stock executor is
+  unchanged: workers park on `memory.atomic.wait32` (via a futex in std) and
+  claim `i` with `fetch_add`. JS never touches the queue.
+- **Two ways to build it:**
+  - **W1, `wasm32-wasip1-threads` (recommended).** Stable Rust ships this
+    target's `std` prebuilt with `+atomics,+bulk-memory`. `std::thread`
+    works: a spawn calls the `wasi:thread-spawn` import, and the new thread
+    enters through the exported `wasi_thread_start`. So `ThreadsExecutor`
+    (and today's `task_run`) compiles unchanged. The JS side implements
+    `thread-spawn` by posting `(module, memory, tid, arg)` to a fresh Worker,
+    plus about eight WASI imports (`fd_write` for panics, `random_get`,
+    `clock_time_get`, `environ_*` answering empty, `proc_exit`,
+    `sched_yield`). The pool's workers are spawned **once**, at
+    `nome_threads_init(k)`, and stay parked between renders, so Worker
+    start-up (milliseconds) is not paid per render. The cost: it is a second
+    artifact with imports, where today's module is import-free.
+  - **W2, `wasm32-unknown-unknown` with `-Z build-std` (nightly).** Build
+    with `-C target-feature=+atomics,+bulk-memory,+mutable-globals` and the
+    link arguments `--shared-memory --import-memory --max-memory=…
+    --export=__wasm_init_tls,__tls_size,__tls_align,__tls_base`, plus the
+    stack-pointer global. `std::thread::spawn` panics on this target, so the
+    executor is JS-driven, as in `wasm-bindgen-rayon`: JS starts k Workers,
+    each instance sets its stack and TLS and calls an exported
+    `nome_worker_loop()` that parks on the shared queue. The module stays
+    import-free, but the build needs nightly, which every other arm avoids.
+- **Browsers require cross-origin isolation for `SharedArrayBuffer`.** The
+  embedding page must be served with `Cross-Origin-Opener-Policy:
+  same-origin` and `Cross-Origin-Embedder-Policy: require-corp` (or
+  `credentialless`), so that `crossOriginIsolated === true`. Node needs
+  nothing and uses `worker_threads`.
+- **The browser's main thread cannot `Atomics.wait`.** The thread that
+  calls `render` must itself be a Worker. With `threads`, the SDK's `load`
+  moves the leader instance into a dedicated Worker and proxies the
+  (already async) API to it with `postMessage`. Without `threads`, nothing
+  changes.
+- **The fallback is the serial module.** If `typeof SharedArrayBuffer ===
+  'undefined'`, or `!crossOriginIsolated` in a browser, or `threads` is 0,
+  `load` instantiates today's import-free module. Its bytes are identical by
+  §3.2, so the fallback is a speed difference, never a correctness one.
+- **Allocator.** Rust's `wasm32` allocator (dlmalloc) takes a global spin
+  lock under `+atomics`. The thread-local `Cells` pool (`port.rs`, K4)
+  absorbs most arena churn. If profiles show contention, the fix is a
+  per-thread arena allocator, which is host-only code.
+- **Resolve stays on the leader.** Stages 0 and 1 are async state machines
+  over JS callbacks (SPEC §2.0.3). Parallel jobs exist only in stages 2–3,
+  which are synchronous (SPEC §2.0's "Where asynchrony stops"), so a worker
+  never needs to call back into JS.
+- **Handle registries** (`DOCS`, `ENGINES`, `PROJECTIONS`…) become
+  per-thread under real threads. Only the leader may touch them, and jobs
+  never do, because a job receives arenas, not handles.
+
+---
+
+## 4. Concurrency hazards in today's code
+
+| # | Where | Hazard | What parallelism needs |
+|---|---|---|---|
+| H1 | `ep-pages-colour` (`kin/emitloop.kin`) | One loop carries document-global mutable state across pages: `alphas`/`aseen` (the `/ExtGState` alphas in first-seen order), `kseen`/`pairs` (each face's glyphs in first-drawn order, plus their `/W` widths read by `pd-colour-ops`), `patterns`/`gforms`/`gbytes` (**document-wide numbering that appears in the content bytes**: `pd-pattern-name` writes `/P<k>` with `k` = patterns so far), `tags` (structure rows), `xform` (colour-transform memo), `imgrows`/`imgbytes`/`svg`/`live` (`ep-lower-page` appends lowered SVG pictures), `limit-budget` (the raster budget, charged in page order), `fields` (form widgets take their page's paint), `psheet` | PP1 (deflate) needs none of it. PP2 needs a per-page output record, plus a merge: ordered first-seen unions for alphas and glyphs (identical by construction), a prefix sum over each page's pattern and form counts, and either page-local names rewritten before deflate or a second, cheap pass. Widths are a pure function of `(face, glyph)`, so a job can compute its own. SVG lowering and the raster budget stay serial (they are per-page only on SVG-heavy documents) |
+| H2 | `tp-paragraph` and the text pass (`kin/textpass.kin`) | Each paragraph **appends** into document-global arenas (`lns`, `heights`, `texts`, `runs`, `uni`, `atomics`, `links`, `rects`), and per-box rows store absolute offsets into them. The shared memos `memo` (font fallback) and `wc` (word cache) are mutated. A `line-clamp` container is one unit across several paragraphs (`tp-clamp-run`, D1428/D1435). Inline-blocks are laid out by the text pass in post-order (`rd-ib-layout`, D1252) | Per-unit output arenas with relative offsets, plus one rebase pass in the merge. Per-worker caches (allowed by §3.2 rule 3). Units are "a clamp run or a paragraph", and an inline-block's own paragraph precedes its holder, so a unit is a subtree in post-order. This is the same unit BA10a′'s `tp-refit` needs (D1460 §8.2 3), so PP4 and BA10a′ should share the entry point |
+| H3 | Go `port.TaskRun`, D1200 frames | One goroutine per unit, each `LockOSThread`ed (an unbounded number of OS threads). `Enter` copies the whole frame map under `executionFramesMu` (copy-on-write) for every unit. Settings reads find the frame by OS thread id, a 222 ns syscall on Darwin (D1444) | Fixed workers that `Enter` once per `run`. A worker's settings reads cost what the leader's do |
+| H4 | `FacePending` counters (Go `faceWants`/`faceWantAt`, C# and the others alike) | Process-global atomics: concurrent renders already cross-signal (a spurious extra fill, which is harmless). Inside a stage, a job that asks for a pending face would race with the stage-level retry in `withFaces` | Every job's wants are collected, and the retry stays whole-stage (as today). A job never fills a face |
+| H5 | Rust `thread_local!`s (`POOL`, `INSTALLED*`, hyphenation installs), the Wasm registries | Per-thread by design. A worker must be seeded (as `task_run` does) | The executor wrapper seeds them once per worker per `run` (§2.2) |
+| H6 | `Cells` `Drop` returns its buffer to the *dropping* thread's pool | A buffer allocated on a worker and dropped on the leader migrates pools, which is benign (the pools are bounded) | none |
+| H7 | Rust `task_run` on `wasm32-unknown-unknown` | `std::thread::spawn` panics. Today it is safe only because `NOME_TASKS` cannot be read there | the executor replaces it, and the serial module never has a parallel executor |
+| H8 | Memory (D1230) | A book's peak memory is bounded by deflating each page as it is made. Parallel pages hold a window of raw operator arenas plus one set of deflate scratch arenas per worker | A fixed window (64 pages is ~25 MB of raw cells at book192's ~390 KB a page). Scratch arenas belong to the worker, not the unit |
+| H9 | Go collector | Per-unit `new-cells` raises allocation rate. The collector's workers already use other cores, so a Go wall-clock figure includes concurrent GC | Per-worker scratch reuse. Measure Rust for the headline |
+| H10 | Determinism of `withFaces` re-runs and `stage-ms` | The stage clock is read at stage boundaries only (SPEC §5.5), so it is unaffected | none |
+
+Not hazards: kin's generated code has no mutable globals besides
+`systemfontcache` (§3.1), no floats, and no map iteration. The host's map
+iterations either sort (`sortedKeys`, `filterAssets`) or feed lookups that
+kin documents as order-free.
+
+---
+
+## 5. The slices
+
+Each slice is byte-identical. Its proof is the **serial/parallel compare**:
+the remote inventory (`kin/scripts/remote-gates --inventory --base main
+--expect-identical`) with the parallel executor on the *after* side (an
+environment poke, `NOME_THREADS=8`, read by the drivers), plus `bb repeat`'s
+parallel arm. Gains are book48 Go at 8 threads, from §1.1.
+
+| Slice | What | Kin / host | Proof | Expected gain (8 threads) |
+|---|---|---|---|---|
+| **PP0** | The executor port on all configs (§2.2): serial default, stock `Workers(k)`/`ThreadsExecutor`, the C ABI, the CLI's `--threads`. `TaskRun`/`task_run`/`taskRun` re-expressed over it (bounded workers, one `Enter` per worker). `NOME_THREADS` as the drivers' poke | host only, plus `api-diff --write` and docs | `bb repeat`, `bb tasks`, `go-context` (frames), `settings`/`capi`/`wasm`/`embedders` | 0 (seam). Fixes H3 |
+| **PP1** | Page deflate in parallel: `ep-page-stream` buffers a fixed 64-page window of raw operators, and a `zlib-each` port form deflates the window through the executor, appended in page order (the §6 prototype) | kin `emitloop` + one port form ×4 | inventory serial vs 8 threads, identical; prototype already identical on book48/192 | 1.05x book, ~1.04x realistic |
+| **PP2** | The page job: tape, lowering-free pages, operators with page-local pattern and form numbers, alphas and glyphs as per-page lists. The merge rebases and de-duplicates. Pages with SVG lowering or form widgets fall back to the serial loop | kin `emitloop`/`pdfdl`, via `zlib-each`-style forms or K-PAR | inventory identical **if** the names are rebased before deflate. If page-local names are chosen instead (every page's `/Resources` is its own), the bytes change once: one rebaseline, with raster equality | 1.15x book |
+| **PP3** | Paint inputs and font subsetting: fixed-size box ranges (`ep-table-paint-inputs`), and per face (`pd-font`) | kin `emitloop`/`emitfile` | inventory identical | 1.23x book (with PP2) |
+| **PP4** | **The text pass per unit** (H2): per-unit output arenas with relative offsets, a rebase merge, per-worker word and fallback caches. This is the first slice that changes the picture. It shares `tp-refit`'s unit and entry point with BA10a′ and should land after BA10a′ | kin `textpass` (large) | inventory identical; `bb drift`, `fragassert` | **1.87x book, 1.61x realistic** |
+| **PP5** | Element-range style tables: `used`, `BoxTree`, `Generated`, `LayoutFacts` over fixed element ranges, where the rows are per element (the counter tree and generated content's tree-order pass stay serial) | kin `layoutfill`/`boxtree`/`computed` | inventory identical | ~3x book (T5, estimate) |
+| **PP6** | **Speculative chapter layout**, after BA10c′. Forced breaks (`break-before: page` with no carried float and no running state) split the flow into chapters. Each chapter is laid out from a *speculated* page-start state: the page token, left/right parity, the named page and the counters. The merge checks each chapter's actual incoming state against the speculation, renumbers its pages, and re-runs any chapter whose speculation missed, serially | kin `projloop`/`round`/`footflow` | inventory identical, plus a mutant that forces every speculation to miss (serial path) and one that forces a wrong state to be "accepted" (must go red) | ~3.9x book (T6, estimate) |
+
+**Interaction with BA10 (D1460/D1463).** BA10c′'s page-local loop is what
+makes PP6 possible. Today's rounds re-run the whole document, which is serial
+by construction. A page-local loop makes each page's layout a function of
+(the page-start state, the content). The request to that work is to keep the
+**page-start state a value**: one arena holding the token, the carried
+floats, the counters and the named page, comparable with one call. That is
+exactly what PP6 speculates on and checks. PP4 and BA10a′ want the same unit
+(the paragraph or clamp run) and the same O(changed) re-fit entry, so PP4
+should land after BA10a′ and reuse it. PP1–PP3 are independent of BA10 and
+can go first.
+
+---
+
+## 6. Prototype: parallel page deflate (PP1) on a scratch copy
+
+**What was built** (scratch only, not landed;
+[data/d1465/prototype.diff](data/d1465/prototype.diff)). The copy of the
+generated Go `emitloop.go` was changed so that `EpPageStream` appends the
+page's `shift`+`ops` bytes to a window when `NOME_D1465_WINDOW` > 0. A full
+window (64 pages), and the rest after the loop, is deflated with
+`port.TaskRun`. Each unit runs `deflate.DzZlib` with its own scratch arenas,
+and the results are appended to `streams`/`pindex` in page order. Thread
+count is `GOMAXPROCS`.
+
+**Bytes.** `cmp` finds book48 (384 pages) identical across the original
+build, the window off, and the window on in parallel (default `GOMAXPROCS`).
+It finds book192 (1,536 pages) identical between the original build and the
+window at 8 threads. Every timed run at 1, 2, 4 and 8 threads wrote the same
+byte count (3,355,911 and 13,204,158). That is expected, because `dz-zlib`
+is a pure function of a page's bytes. The inventory-wide serial/parallel
+compare belongs to PP1, once the form exists in all four hosts.
+
+**Wall-clock** (book48: 4 interleaved rounds; book192: 2 rounds; emit-stage
+wall and whole-run CPU, medians; load average 24–32 on 10 cores):
+
+| Book | Run | Emit wall, median [min] | Whole run wall, median | Emit CPU | Whole run CPU |
+|---|---|---:|---:|---:|---:|
+| book48 | serial (window off) | 2.08 [0.90] | 8.91 | 0.81 | 3.32 |
+| book48 | window, 1 thread | 2.13 [0.99] | 9.66 | 0.87 | 3.55 |
+| book48 | window, 2 threads | 1.11 [0.70] | 7.73 | 0.80 | 3.31 |
+| book48 | window, 4 threads | 0.97 [0.65] | 6.90 | 0.77 | 3.08 |
+| book48 | window, 8 threads | 1.04 [0.65] | 6.16 | 0.77 | 3.24 |
+| book192 | serial (window off) | 8.48 [7.72] | 44.97 | 3.72 | 16.49 |
+| book192 | window, 1 thread | 9.15 [8.09] | 44.90 | 3.99 | 16.10 |
+| book192 | window, 2 threads | 6.43 [6.27] | 37.75 | 4.32 | 16.78 |
+| book192 | window, 4 threads | 7.15 [6.98] | 34.16 | 4.03 | 15.47 |
+| book192 | window, 8 threads | 8.76 [6.71] | 48.94 | 4.77 | 16.97 |
+
+Seconds. Raw lines are in [data/d1465/prototype-bench.txt](data/d1465/prototype-bench.txt).
+
+**Reading it.** At this load each runnable thread gets about a third of a
+core. A serial run's wall time is 2–4x its CPU time and varies that much from
+round to round. book48's emit wall halves at 2–8 threads (2.08 → ~1.0 s).
+That is more than deflate's share of emit (~40%) can explain, so most of it
+is the oversubscribed scheduler giving a multi-threaded process a larger
+slice of the machine, not the design. book192's emit improves at 2 threads
+(8.48 → 6.43 s) and loses it again at 8, where the CPU also rises
+(3.72 → 4.77 s): eight workers each allocate deflate scratch arenas, and the
+collector competes with them. These wall figures cannot resolve the
+prototype's real ceiling of 5–6% (§1.1, T1). The CPU column shows that 1–4
+workers add no work beyond the spread, and that per-worker scratch reuse
+(H8, H9) matters at 8. An unloaded
+machine, or Rust's thread CPU per stage (`bench/path10x/stages.rs`), is
+needed for a scaling curve. The prototype has done its job: the seam works,
+and the bytes hold at every thread count. It was not landed because PP1
+alone (≤1.06x) does not pay for a kin change plus four host forms before PP0
+exists.
+
+---
+
+## 7. Kin-side proposal (not a change): `par-each`
+
+For `~/Projects/@3sln/kin`, as an issue. Nothing in the kin repository was
+modified.
+
+> **K-PAR: a parallel-for form whose units are named top-level functions.**
+>
+> `(par-each n job-fn arg… outs)`. Here `job-fn` is a top-level `defn`
+> with the signature `[^I32 i <ro params…> ^:mut ^Cells out]`.
+>
+> - **Checks, at compile time.** No parameter of `job-fn` except `out` is
+>   `^:mut`, and nothing `job-fn` reaches through its call graph writes a
+>   parameter other than `out` or a local. Generated code already has no
+>   mutable globals besides declared caches, and those would be rejected
+>   inside a job.
+> - **`outs`** is a new arena array type (`Cellses`, the `Cells` analogue of
+>   `Blobs`), created with `n` empty arenas by the form, so unit `i` can only
+>   reach `outs[i]`.
+> - **Emission.** A call to the host's executor port with a per-target
+>   closure: Go `port.ParEach(n, func(i int) { job(int32(i), a, b, outs.At(i)) })`,
+>   Rust `port::par_each(n, &|i| job(i as i32, &a, &b, &mut *outs.slot(i)))`
+>   (the slot handed out once per index, so the borrow checker accepts it),
+>   Java `Port.parEach(n, i -> job(i, a, b, outs.at(i)))`, C# likewise.
+>   Shared read-only arenas are `&Cells` in Rust, which is `Sync` because it
+>   is a `Vec<i32>`.
+> - **Serial semantics are the definition.** `par-each` means "for i from 0
+>   to n". The executor may run units concurrently only because of the
+>   checks. A kin test harness runs it serially.
+>
+> Until K-PAR exists, nome writes the trampolines by hand as port forms
+> (`zlib-each`), one per job kind and four hosts each. That is acceptable
+> for PP1–PP3 and becomes too costly at PP4.
+
+---
+
+## 8. Method and reproduction
+
+- `scratchpad/d1465/gomod`: `gen/go/*` plus `host/go/*` plus
+  `go.mod` (`module nome`), as `kin/scripts/driver` assembles it, with
+  [stagesgo.go](data/d1465/stagesgo.go) as `main.go`. Workloads come from
+  `bench/path10x/workloads.py <dir> book48 book192 realistic48`.
+- Profiles: `stagesgo doc root reps out.pprof`, then `go tool pprof -top
+  -cum`. Shares are of all samples.
+- Prototype: apply [prototype.diff](data/d1465/prototype.diff) to the
+  copy's `emitloop/emitloop.go`. Run `NOME_TASKS=parallel
+  NOME_D1465_WINDOW=64 GOMAXPROCS=N`, with `STAGES_OUT` to write the PDF
+  for `cmp`.

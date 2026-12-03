@@ -1,0 +1,84 @@
+--- a/emitloop/emitloop.go
++++ b/emitloop/emitloop.go
+@@ -4,6 +4,8 @@
+ package emitloop
+ 
+ import (
++	"os"
++	"strconv"
+ 	"nome/acroform"
+ 	"nome/blendvalue"
+ 	"nome/border"
+@@ -798,16 +800,54 @@
+ 	// 1536-page book's operators were 600 MB, four bytes a cell, and the
+ 	// arena doubling to hold them was most of the render's peak memory.
+ 	// Answers the stream's byte count.
+-	port.CellsDrop(whole, 0)
+-	EpCopy(shift, whole)
+-	EpCopy(ops, whole)
+-	deflate.DzZlib(whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
+-	port.CellsPush(pindex, port.CellsLen(streams))
+-	port.CellsPush(pindex, pdfdl.PdIndexZlib(port.CellsLen(zout)))
+-	EpCopy(zout, streams)
+-	return port.CellsLen(zout)
++	if d1465Window() <= 0 {
++		port.CellsDrop(whole, 0)
++		EpCopy(shift, whole)
++		EpCopy(ops, whole)
++		deflate.DzZlib(whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
++		port.CellsPush(pindex, port.CellsLen(streams))
++		port.CellsPush(pindex, pdfdl.PdIndexZlib(port.CellsLen(zout)))
++		EpCopy(zout, streams)
++		return port.CellsLen(zout)
++	}
++	// D1465 PROTOTYPE: the page's raw bytes join a window; the window is
++	// deflated as independent jobs and appended IN PAGE ORDER.
++	raw := port.NewCells()
++	EpCopy(shift, raw)
++	EpCopy(ops, raw)
++	d1465Pending = append(d1465Pending, raw)
++	if int32(len(d1465Pending)) >= d1465Window() {
++		d1465Flush(streams, pindex)
++	}
++	return 0
+ }
+ 
++var d1465Pending []*port.Cells
++
++func d1465Window() int32 {
++	if v := os.Getenv("NOME_D1465_WINDOW"); v != "" {
++		n, _ := strconv.Atoi(v)
++		return int32(n)
++	}
++	return 0
++}
++
++func d1465Flush(streams *port.Cells, pindex *port.Cells) {
++	jobs := d1465Pending
++	d1465Pending = nil
++	out := port.TaskRun(len(jobs), func(i int) any {
++		zout, ztmp, zst, zhead, zprev, zbest, ztoks := port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()
++		deflate.DzZlib(jobs[i], zout, ztmp, zst, zhead, zprev, zbest, ztoks)
++		return zout
++	})
++	for _, r := range out {
++		z := r.(*port.Cells)
++		port.CellsPush(pindex, port.CellsLen(streams))
++		port.CellsPush(pindex, pdfdl.PdIndexZlib(port.CellsLen(z)))
++		EpCopy(z, streams)
++	}
++}
++
+ func epFormScope(op int32) int32 {
+ 	// 1 for a command that opens a clip or a transform, 2 for one that
+ 	// closes one, else 0.
+@@ -1183,6 +1223,9 @@
+ 		}
+ 		pg += 1
+ 	}
++	if len(d1465Pending) > 0 {
++		d1465Flush(streams, pindex)
++	}
+ 	if svg == 1 {
+ 		svgimage.SiDropUnused(imgrows, imgbytes, bgbase, live, patterns, pdfdl.PdPatternStride())
+ 	}

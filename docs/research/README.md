@@ -53,6 +53,7 @@ notes and evidence directories.
 - [locale-determinism.md](locale-determinism.md) — UTF-8 boundaries, invariant culture and the cross-host locale matrix (D1189).
 - [modern-colors.md](modern-colors.md) — Fixed-point sRGB paint conversion, local-MINDE gamut mapping and numeric references (D1168).
 - [paged-viewport.md](paged-viewport.md) — Viewport units resolve against the first page's page area, and media queries against the default page; Chrome print evidence (D1225, D1227).
+- [parallel-pages.md](parallel-pages.md) — Per-page and per-unit parallelism: phase profile, Amdahl, the host executor seam, Wasm threads, hazards and slices PP0–PP6 (D1465).
 - [path-to-10x.md](path-to-10x.md) — Workload positioning, codegen experiments and the staged throughput plan (D1088 onward).
 - [pdf-output-b4.md](pdf-output-b4.md) — Attachments, Factur-X, AES-256 encryption as a pass, object streams and PDF/A-1 CIDSet in kin, with their oracles (D1300).
 - [perf-checkpoint-2026-11.md](perf-checkpoint-2026-11.md) — Same-sitting nome vs Chrome 157 on small documents, chromediff and books; bisected D1195/D1169/D1171 regressions and recovery slices R1–R6 (D1285).
