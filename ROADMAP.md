@@ -48,8 +48,8 @@ Checked against the tree on 2026-12-02 (D1450); each still blocks the work named
 - **PR.F publication** (first release, registry and tag publish): "user go-ahead required". The repo itself was made public by the owner on 2026-12-01 to reopen GitHub Actions; local main is not pushed.
 - **BA10** (B21: text breaking inside layout): changes every cycling book's bytes; only BA10a and BA10b are byte-identical.
 - **`<foreignObject>`** (B17): inert today, or HTML laid out inside the SVG's Form; nothing is built until decided ("What B17 leaves of SVG input" (a)).
-- **PDF 2.0 / PDF/UA-2 MathML associated files on `Formula`** (B20, SPEC).
-- **Compiled GPL/LPPL hyphenation packs** (B15: whether nome may ship a compiled form of the other hyph-utf8 licences; also gates `-nome-hyphenate-patterns` with document-supplied patterns, P6.8).
+- ~~**PDF 2.0 / PDF/UA-2 MathML associated files on `Formula`** (B20, SPEC).~~ **Decided 2026-12-03: yes, once nome emits PDF/UA-2** (the files ride with that work; nothing to do while output is PDF/UA-1).
+- **Compiled GPL/LPPL hyphenation packs** (B15: whether nome may ship a compiled form of the other hyph-utf8 licences; also gates `-nome-hyphenate-patterns` with document-supplied patterns, P6.8). **Decided 2026-12-03: the end user decides** -- nome offers such packs through the SDK pack-request handler (D1462: URL, licence, fallbacks, cache, events, modelled on emon); a refused pack falls back to generic behaviour.
 - **A learned phrase model for `word-break: auto-phrase`** (B24: vendoring BudouX's data and its Apache-2.0 licence).
 - **The orthographic-3D print policy** (P5.9): `preserve-3d`, `perspective` properties and backface culling are flattened by decision (D1173); changing it reopens those leaves.
 - **The UA `body { margin: 8px }`** (HTML rendering default, absent from nome's UA sheet; found by root-margin-001, "What B25 slice 3 leaves" (g)): adding it changes every document's bytes.
