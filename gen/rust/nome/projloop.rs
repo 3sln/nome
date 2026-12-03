@@ -1052,7 +1052,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         }
         while pp < 2 {
             bl_content_inline(model, boxes, kids, broot, inline, dir, prewidths);
-            bm_resolve_blocks(model, facts, boxes, kids, broot, first_room);
+            bm_resolve_blocks_keep(model, facts, boxes, kids, broot, first_room);
             pp += 1;
         }
     }
@@ -1139,7 +1139,10 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     }
     // AND EVERY PERCENTAGE HEIGHT against a definite containing
     // block's (D883), after the text pass's percentage paddings.
-    bm_resolve_blocks(model, facts, boxes, kids, broot, first_room);
+    // D1457: a percentage under a stretched flex item is kept, and
+    // resolved against the item's laid-out size (`rd-stretch-pcts`).
+    bm_resolve_blocks_keep(model, facts, boxes, kids, broot, first_room);
+    rd_stretch_pcts(model, facts, boxes, kids, brk, lines, intr, heights, broot, inline, mode, dir);
     let pf_base: i32 = crate::port::cells_len(brk) + 2;
     let page_floats: i32 = lb_page_floats(boxes, nodes, t, rows, sizes, root, vw, vh, brk);
     let caption_pages: i32 = lb_caption_pages(boxes, kids, t, rows, brk);

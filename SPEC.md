@@ -714,8 +714,11 @@ Input: expanded HTML, plus stylesheets. Output: a `Document`.
   line breaks stripped (HTML 4.10.5.1.18, 4.10.11), in a `::placeholder` box
   (css-pseudo-4 4.3; D1452) that takes the control's place as its content
   and is styled by `::placeholder` rules -- the supplement's is Chrome's
-  `color: #757575`. A drop-down `select` has Chrome's computed start padding,
-  0, inside the widget's own 4px value inset (D1452).
+  `color: #757575`. A drop-down `select` has Chrome's computed padding, 0,
+  inside the widget's own 4px value inset (D1452) and 12px arrow room at its
+  end, where the arrow is drawn; an author's padding adds to them, and
+  `appearance: none` drops both, as Chrome's does (D1457; it was 18px of end
+  padding, kept with `appearance: none`).
   Checkboxes, radio marks, select arrows and basic progress/meter fractions are
   native paths. Progress/meter fallback text is suppressed. Ordinary horizontal
   fieldsets place their first rendered legend across the block-start border,
@@ -995,9 +998,15 @@ This stage owns:
   D1414)**: its content box -- the container's inner block size less its
   margins and edges, clamped -- is what its children's percentage heights
   resolve against (the item's own size cell stays `auto`; layout stretches
-  it as before). An item of a container whose block size is `auto` is not
-  made definite by its line's size (§9.4 step 11's relayout), and a wrapping
-  row's is not either. **In a wrapping column only an item whose width is
+  it as before). **A stretched item of a row whose block size is `auto`,
+  or of a wrapping row, is laid out again at its used size (§9.4 step 11,
+  D1457)**: a child's percentage height under it is kept, not spent, when
+  percentages resolve; the document is laid out once, unpaginated, and the
+  item's first fragment's size (less its edges) is what such children
+  resolve against, a percentage of one of them too. The item keeps that
+  size (it becomes its `max-height`): the line was sized with the
+  percentages `auto`, so what they add overflows the item. A document with
+  no such percentage is not laid out the extra time. **In a wrapping column only an item whose width is
   `auto` is widened to its line (§9.4 step 11, D1414)**: one with a definite
   or percentage width keeps it (the line's start, `stretch` acting as
   `flex-start`). **A wrapping column's lines take `align-content` (§9.4 step
@@ -2489,7 +2498,9 @@ ITEM) THAT FINISHED ON AN EARLIER PAGE of a split row is nought tall on the
 row's later fragments (css-break-3 §4.4: its specified height was the first
 fragment's to consume, D1452), so it neither repaints its height nor makes
 the row's part taller; a stretched `auto` one is stretched to the part as
-before. BREAK PROPAGATION INTO A FLEX CONTAINER (§10, D1414): an unreversed
+before. A band of spanned grid rows split again on a continuation below its
+first row starts that row's items fresh: only the first row's were started
+before, and an untouched token reads as finished (D1457). BREAK PROPAGATION INTO A FLEX CONTAINER (§10, D1414): an unreversed
 column's first item's `break-before` and last item's `break-after`, every
 item's of a single-line row (all are on its first and last line), and a
 wrapping row's first item's `break-before` and last item's `break-after`
@@ -6116,7 +6127,13 @@ Carried into `ROADMAP.md` rather than guessed at here.
    only its parent's block-start edge (the parent has the whole page's room
    and nothing in flow before the child), or in a column the multicol's own
    `height` made shorter than the page, which is that fragmentainer's whole
-   height (D1449). A column shorter only by balancing is not relaxed: a
+   height (D1449), or below several ancestors' start edges, each the first
+   thing in flow in the one above it (D1457: the walk that lays such a child
+   out against the room names it in the frame flags, overlaid for the call).
+   An avoid child taller than a whole page that is the FIRST child of a box
+   not at the top is not sliced there: the box stops before it, and that
+   break is the box's own, so the box moves whole to the next page, where
+   the avoid is relaxed (D1457). A column shorter only by balancing is not relaxed: a
    taller balanced column may hold the child. `avoid` values BETWEEN children are the block walk's class A
    retreat, as at a page, and a retreat first tries the latest break INSIDE
    the child before the refused point (B8, css-break-3 3.2's class B points:

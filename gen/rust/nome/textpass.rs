@@ -1678,7 +1678,7 @@ pub(crate) fn tp_select_intrinsic(boxes: &mut crate::port::Cells, nodes: &mut cr
         }
         k += 1;
     }
-    let used: i32 = widest + fl_text_inset(boxes, nodes, attrs, text, t, rows, b);
+    let used: i32 = (widest + fl_text_inset(boxes, nodes, attrs, text, t, rows, b)) + fl_end_inset(boxes, nodes, attrs, text, t, rows, b);
     crate::port::cells_set(intr, at + in_min(), used);
     crate::port::cells_set(intr, at + in_max(), used);
     return used;
@@ -3345,11 +3345,12 @@ pub fn tp_para_lines(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Ce
         }
         let control_shift: i32 = fl_center(model, b, control_total);
         let control_inset: i32 = fl_text_inset(boxes, nodes, attrs, text, t, rows, b);
+        let control_end: i32 = fl_end_inset(boxes, nodes, attrs, text, t, rows, b);
         control_line = 0;
         while control_line < count {
             crate::port::cells_set(cum, control_line, crate::port::cells_at(cum, control_line) + control_shift);
             crate::port::cells_set(bstart, control_line, crate::port::cells_at(bstart, control_line) + control_inset);
-            crate::port::cells_set(bavail, control_line, crate::port::cells_at(bavail, control_line) - control_inset);
+            crate::port::cells_set(bavail, control_line, crate::port::cells_at(bavail, control_line) - (control_inset + control_end));
             control_line += 1;
         }
     }

@@ -1009,7 +1009,7 @@ public static class Projloop {
             }
             while (pp < 2) {
                 Blocklayout.BlContentInline(model, boxes, kids, broot, inline, dir, prewidths);
-                Blocklayout.BmResolveBlocks(model, facts, boxes, kids, broot, firstRoom);
+                Blocklayout.BmResolveBlocksKeep(model, facts, boxes, kids, broot, firstRoom);
                 pp += 1;
             }
         }
@@ -1096,7 +1096,10 @@ public static class Projloop {
         }
         // AND EVERY PERCENTAGE HEIGHT against a definite containing
         // block's (D883), after the text pass's percentage paddings.
-        Blocklayout.BmResolveBlocks(model, facts, boxes, kids, broot, firstRoom);
+        // D1457: a percentage under a stretched flex item is kept, and
+        // resolved against the item's laid-out size (`rd-stretch-pcts`).
+        Blocklayout.BmResolveBlocksKeep(model, facts, boxes, kids, broot, firstRoom);
+        Round.RdStretchPcts(model, facts, boxes, kids, brk, lines, intr, heights, broot, inline, mode, dir);
         int pfBase = nome.Port.CellsLen(brk) + 2;
         int pageFloats = Layoutbreak.LbPageFloats(boxes, nodes, t, rows, sizes, root, vw, vh, brk);
         int captionPages = Layoutbreak.LbCaptionPages(boxes, kids, t, rows, brk);

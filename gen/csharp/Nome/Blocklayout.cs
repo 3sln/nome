@@ -637,7 +637,23 @@ public static class Blocklayout {
         }
         return v;
     }
-    internal static int BmResolveBlocksIn(nome.Port.Cells model, nome.Port.Cells facts, nome.Port.Cells boxes, nome.Port.Cells kids, int box, int cblock, int stretch) {
+    internal static int BmPendRow(nome.Port.Cells model, nome.Port.Cells boxes, int box, int kstretch) {
+        // D1457: whether `box` is a flex ROW whose stretched items' block
+        // size only its layout decides (`bm-stretch-cb` gave none):
+        // css-flexbox-1 9.4 step 11 lays such an item out again at its
+        // used size, definite for its children's percentages.
+        if (Sizing.SzIsAuto(kstretch) == 0) {
+            return 0;
+        }
+        if (Boxtree.BxAt(boxes, box, Boxtree.BfInner()) != Display.ItFlex()) {
+            return 0;
+        }
+        if (BmAt(model, box, BmFlexDir()) >= 2) {
+            return 0;
+        }
+        return 2;
+    }
+    internal static int BmResolveBlocksIn(nome.Port.Cells model, nome.Port.Cells facts, nome.Port.Cells boxes, nome.Port.Cells kids, int box, int cblock, int stretch, int pend) {
         // Every percentage block size below `box`, top-down, against
         // the containing block's DEFINITE block size `cblock` -- `sz-auto`
         // when it has none, where a percentage stays `auto` (§10.5). A
@@ -645,6 +661,12 @@ public static class Blocklayout {
         // definite exactly when it is not `auto`; an inline box hands on
         // its container's. The root's is the initial containing block's,
         // the page area (D883).
+        // D1457: `pend` is bits. 4: keep a percentage that cannot resolve
+        // yet where layout will make its containing block definite, for
+        // `bm-resolve-stretched`; 1: this box's containing block is such
+        // a box (a stretched item of a flex row, `bm-pend-row`, or a box
+        // whose own percentage was kept); 2: this box is an item of such
+        // a row. Without 4 nothing is kept, as before.
         if (box < 0) {
             return 0;
         }
@@ -653,7 +675,11 @@ public static class Blocklayout {
         }
         int row = box * BmStride();
         int pct = nome.Port.CellsAt(model, row + BmBlockPct());
-        if (Sizing.SzIsAuto(pct) == 0) {
+        int kept = 0;
+        if ((Sizing.SzIsAuto(pct) == 0) && ((Sizing.SzIsAuto(cblock) == 1) && ((pend & 5) == 5))) {
+            kept = 1;
+        }
+        if ((Sizing.SzIsAuto(pct) == 0) && (kept == 0)) {
             if (Sizing.SzIsAuto(cblock) == 0) {
                 int v = Lu.LuAdd(Lu.LuScale(cblock, pct, 6400), nome.Port.CellsAt(model, row + BmBlockPctAdd()));
                 // AND WHAT A `calc()` ADDS (D908), nought for a bare one.
@@ -747,18 +773,89 @@ public static class Blocklayout {
                 inner = BmStretchedBlock(model, facts, box, stretch);
             }
         }
+        int kpend = pend & 4;
+        if ((kpend == 4) && (Sizing.SzIsAuto(inner) == 1)) {
+            if (plain == 1) {
+                kpend |= pend & 1;
+            } else if (Sizing.SzIsAuto(nome.Port.CellsAt(model, (box * BmStride()) + BmBlockPct())) == 0) {
+                kpend = 5;
+            } else if (((pend & 2) == 2) && (Sizing.SzIsAuto(BmStretchedBlock(model, facts, box, 0)) == 0)) {
+                kpend = 5;
+            }
+        }
         int n = Boxtree.BxAt(boxes, box, Boxtree.BfCount());
         int kstretch = BmStretchCb(model, facts, boxes, box, inner);
         int k = 0;
+        if ((kpend & 4) == 4) {
+            kpend |= BmPendRow(model, boxes, box, kstretch);
+        }
         while (k < n) {
             int kid = Boxtree.BxKid(boxes, kids, box, k);
-            BmResolveBlocksIn(model, facts, boxes, kids, kid, inner, kstretch);
+            BmResolveBlocksIn(model, facts, boxes, kids, kid, inner, kstretch, kpend);
+            k += 1;
+        }
+        return 0;
+    }
+    internal static int BmResolveKids(nome.Port.Cells model, nome.Port.Cells facts, nome.Port.Cells boxes, nome.Port.Cells kids, int box, int inner) {
+        // `bm-resolve-blocks-in` for each child of `box`, whose content
+        // block size is `inner`, keeping what still cannot resolve.
+        int n = Boxtree.BxAt(boxes, box, Boxtree.BfCount());
+        int kstretch = BmStretchCb(model, facts, boxes, box, inner);
+        int kp = 4 | BmPendRow(model, boxes, box, kstretch);
+        int k = 0;
+        while (k < n) {
+            int kid = Boxtree.BxKid(boxes, kids, box, k);
+            BmResolveBlocksIn(model, facts, boxes, kids, kid, inner, kstretch, kp);
             k += 1;
         }
         return 0;
     }
     public static int BmResolveBlocks(nome.Port.Cells model, nome.Port.Cells facts, nome.Port.Cells boxes, nome.Port.Cells kids, int box, int cblock) {
-        return BmResolveBlocksIn(model, facts, boxes, kids, box, cblock, Sizing.SzAuto());
+        return BmResolveBlocksIn(model, facts, boxes, kids, box, cblock, Sizing.SzAuto(), 0);
+    }
+    public static int BmResolveBlocksKeep(nome.Port.Cells model, nome.Port.Cells facts, nome.Port.Cells boxes, nome.Port.Cells kids, int box, int cblock) {
+        // D1457: `bm-resolve-blocks`, keeping (not spending) a percentage
+        // block size whose containing block is a stretched item of a flex
+        // row that layout sizes; `bm-resolve-stretched` resolves it once
+        // an unpaginated layout has sized the item, and spends the rest.
+        return BmResolveBlocksIn(model, facts, boxes, kids, box, cblock, Sizing.SzAuto(), 4);
+    }
+    public static int BmPendingPct(nome.Port.Cells model, int box) {
+        // 1 where `box`'s percentage block size was kept (D1457).
+        if (box >= BmCount(model)) {
+            return 0;
+        }
+        if (Sizing.SzIsAuto(BmAt(model, box, BmBlockPct())) == 0) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int BmResolveStretched(nome.Port.Cells model, nome.Port.Cells facts, nome.Port.Cells boxes, nome.Port.Cells kids, int box, int size) {
+        // D1457: `box`'s children's kept percentages against its laid-out
+        // border-box block size `size` (css-flexbox-1 9.4 step 11).
+        int inner = size - (Lu.LuClamp(BmAt(model, box, BmEdgesBlockStart())) + Lu.LuClamp(BmAt(model, box, BmEdgesBlockEnd())));
+        if (inner < 0) {
+            return BmResolveKids(model, facts, boxes, kids, box, 0);
+        }
+        // AND THE ITEM KEEPS THAT SIZE: the line's cross size was
+        // decided with the percentages `auto`, so what they add
+        // overflows the item rather than growing it and the line.
+        int hi = BmBlockMaxOf(model, box);
+        if ((hi < 0) || (hi > inner)) {
+            nome.Port.CellsSet(model, (box * BmStride()) + BmMaxBlock(), inner);
+        }
+        return BmResolveKids(model, facts, boxes, kids, box, inner);
+    }
+    public static int BmSpendPending(nome.Port.Cells model) {
+        // D1457: every percentage still kept reads as `auto`, as
+        // `bm-resolve-blocks` leaves one it cannot resolve.
+        int n = BmCount(model);
+        int b = 0;
+        while (b < n) {
+            nome.Port.CellsSet(model, (b * BmStride()) + BmBlockPct(), Sizing.SzAuto());
+            b += 1;
+        }
+        return 0;
     }
     public static int BmSetBoundPct(nome.Port.Cells model, int box, int which, int pct) {
         // A percentage clamp: `which` 0 is the minimum, 1 the maximum;
@@ -2188,6 +2285,16 @@ public static class Blocklayout {
             }
             r += 1;
         }
+        // D1457: AND A CHILD THAT STARTED HERE AND BROKE BEFORE ITS FIRST
+        // CHILD (`bl-avoid-first`) placed nothing but its start edge: the
+        // break before it is the same break, taken whole.
+        if (to == from) {
+            if ((Fragment.FrAt(frags, to, Fragment.FfBreak()) == 0) && (BlLineCount(lines, Fragment.FrAt(frags, to, Fragment.FfBox())) == 0)) {
+                if (BlResumed(tokens, Fragment.FrAt(frags, to, Fragment.FfBox())) == 0) {
+                    return 1;
+                }
+            }
+        }
         return 0;
     }
     public static int BlInsideBase() {
@@ -2437,9 +2544,25 @@ public static class Blocklayout {
         }
         return 1;
     }
-    internal static int BlWalkAtTop(int room, int prev, int pageroom) {
+    internal static int BlTopBox(nome.Port.Cells tokens, nome.Port.Cells boxes) {
+        // D1457: the box whose walk starts at a fragmentainer's top below
+        // only its ancestors' start edges, or -1: (box + 1) * 1024 in the
+        // frame flags cell, whose own bits are below 1024. Its parent's
+        // walk overlays it while it lays that box out against the room.
+        int at = Boxtree.BxCount(boxes) + 2;
+        if (at >= nome.Port.CellsLen(tokens)) {
+            return -1;
+        }
+        return (nome.Port.CellsAt(tokens, at) / 1024) - 1;
+    }
+    internal static int BlTopFlags(nome.Port.Cells tokens, nome.Port.Cells boxes, int kid) {
+        // The frame flags cell naming `kid` as `bl-top-box`.
+        return (nome.Port.CellsAt(tokens, Boxtree.BxCount(boxes) + 2) % 1024) + ((kid + 1) * 1024);
+    }
+    internal static int BlWalkAtTop(int room, int prev, int pageroom, nome.Port.Cells tokens, nome.Port.Cells boxes, int box) {
         // D1449: whether a walk's next child is the first thing in flow at
         // a fragmentainer's top -- below its parent's start edge only.
+        // D1457: or below several ancestors' (`bl-top-box` names `box`).
         if (room == Lu.LuNone()) {
             return 0;
         }
@@ -2450,6 +2573,46 @@ public static class Blocklayout {
             return 0;
         }
         if (room < pageroom) {
+            if (BlTopBox(tokens, boxes) != box) {
+                return 0;
+            }
+        }
+        return 1;
+    }
+    internal static int BlAvoidFirst(nome.Port.Cells brk, int kid, int room, int ksize, int kind, int pageroom, int shortcol, int attop, int resumed, int prev) {
+        // D1457: whether a walk stops BEFORE its first child, a
+        // `break-inside: avoid` box taller than a whole fragmentainer, where
+        // the walk does not start at its top: the break before the child is
+        // the box's own (css-break-3 4.1's class A, propagated), and the next
+        // fragmentainer's top is where 4.4 relaxes the avoid
+        // (`bl-avoid-relaxed`). Its first child was taken whole and sliced.
+        // Not in a continuation, which is at its top: one empty fragment at
+        // most, so the walk still progresses.
+        if (room == Lu.LuNone()) {
+            return 0;
+        }
+        if (pageroom == Lu.LuNone()) {
+            return 0;
+        }
+        if (shortcol == 1) {
+            return 0;
+        }
+        if (prev >= 0) {
+            return 0;
+        }
+        if (resumed == 1) {
+            return 0;
+        }
+        if (attop == 1) {
+            return 0;
+        }
+        if (ksize <= pageroom) {
+            return 0;
+        }
+        if (BlBreakAt(brk, kid, BlInside()) <= -1173001) {
+            return 0;
+        }
+        if (Breaks.BkAvoids(BlBreakAt(brk, kid, BlInside()), kind) == 0) {
             return 0;
         }
         return 1;
@@ -7137,10 +7300,12 @@ public static class Blocklayout {
                                     wsplit = 1;
                                 }
                             }
+                            // D1457: only `r0`'s items were started on
+                            // the page before; a band split again below it
+                            // (`gsplit` past `r0`) starts its later rows'
+                            // items fresh, whose untouched tokens read as
+                            // finished.
                             if (wrow == r0) {
-                                wsin = ginside;
-                            }
-                            if (wrow == gsplit) {
                                 wsin = ginside;
                             }
                             if (wsplit == 1) {
@@ -10372,13 +10537,22 @@ public static class Blocklayout {
                         if (again == 1) {
                             int left0 = BlRoomLeft(struts, inner, kidroom, content, escaping, cleared, kstart);
                             int left = BlInsideLeft(upto, k, ksize, left0);
-                            if ((BlAgainOk(brk, kid, kidroom, left, kind, floatsonly) == 1) || (BlAvoidRelaxed(brk, kid, kidroom, left, kind, BlPageRoom(tokens, boxes), BlShortColumn(tokens, boxes), BlWalkAtTop(room, prev, BlPageRoom(tokens, boxes))) == 1)) {
+                            int wattop = BlWalkAtTop(room, prev, BlPageRoom(tokens, boxes), tokens, boxes, box);
+                            if ((BlAgainOk(brk, kid, kidroom, left, kind, floatsonly) == 1) || (BlAvoidRelaxed(brk, kid, kidroom, left, kind, BlPageRoom(tokens, boxes), BlShortColumn(tokens, boxes), wattop) == 1)) {
+                                int tmark = nome.Port.CellsLen(tokens);
                                 nome.Port.CellsDrop(frags, fmark);
                                 nome.Port.CellsDrop(results, rmark);
                                 nome.Port.CellsDrop(links, lmark);
                                 nome.Port.CellsDrop(kidbuf, bmark);
                                 nome.Port.CellsDrop(flts, qmark);
+                                // D1457: A CHILD AT THE TOP is told so, for
+                                // its own first child (`bl-top-box`).
+                                if ((wattop == 1) && ((Boxtree.BxCount(boxes) + 2) < nome.Port.CellsLen(tokens))) {
+                                    int topflags = BlTopFlags(tokens, boxes, kid);
+                                    BlTokSet(tokens, Boxtree.BxCount(boxes) + 2, topflags);
+                                }
                                 kidfrag = BlKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, kavail, left, -1, kind, mode, dir, qin, qtop);
+                                BlTokUndo(tokens, tmark);
                                 kstart = BlAfterBreak(BrAt(results, kidfrag, BrMarginStart()), resumed, attached, entryForced);
                                 kend = BrAt(results, kidfrag, BrMarginEnd());
                                 kthrough = BrAt(results, kidfrag, BrThrough());
@@ -10413,7 +10587,7 @@ public static class Blocklayout {
                         } else if (kthrough == 0) {
                             clrheld = 0;
                         }
-                        if ((illegal + BlDefer(struts, inner, kidroom, content, escaping, cleared, kstart, ksize, attached + occupied)) >= 1) {
+                        if (((illegal + BlDefer(struts, inner, kidroom, content, escaping, cleared, kstart, ksize, attached + occupied)) + ((1 - kidcut) * BlAvoidFirst(brk, kid, kidroom, ksize, kind, BlPageRoom(tokens, boxes), BlShortColumn(tokens, boxes), BlWalkAtTop(room, prev, BlPageRoom(tokens, boxes), tokens, boxes, box), resumed, prev))) >= 1) {
                             nome.Port.CellsDrop(frags, fmark);
                             nome.Port.CellsDrop(results, rmark);
                             nome.Port.CellsDrop(links, lmark);

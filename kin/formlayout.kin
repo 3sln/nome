@@ -79,6 +79,18 @@
   (if (== (node-at nodes el (nf-tag)) (tag-select)) (return 256))
   (if (== (fc-type nodes attrs text el) 18) (return 64))) (return 0))
 
+;; D1457: A DROP-DOWN'S ARROW ROOM IS THE WIDGET'S OWN, as its 4px value
+;; inset is: Chrome draws the arrow inside the widget with a computed
+;; `padding` of 0 (Chrome 158: a "Name" drop-down is 12px wider than its
+;; value inset and label, an author `padding-right: 10px` adds 10px to that,
+;; and `appearance: none` drops both the inset and the room). The supplement
+;; kept 18px of end padding, which `appearance: none` kept too.
+(defn ^:pub ^I32 fl-end-inset [^Cells boxes ^Cells nodes ^Cells attrs ^Cells text ^Blob t ^Cells rows ^I32 box]
+ (let [^I32 el (bx-at boxes box (bf-el))]
+  (if (< el 0) (return 0))
+  (if (!= (node-at nodes el (nf-tag)) (tag-select)) (return 0))
+  (if (> (fc-listbox nodes attrs text el) 0) (return 0))
+  (if (== (fl-text-inset boxes nodes attrs text t rows box) 0) (return 0))) (return 768))
 (defn ^:pub ^I32 fl-date-spacing [^Cells nodes ^Cells attrs ^Cells source ^I32 el ^Cells cps ^:mut ^Cells buf]
  (if (!= (fc-type nodes attrs source el) 18) (return 0))
  (if (< (cells-len cps) 10) (return 0))

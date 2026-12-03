@@ -69,13 +69,13 @@
             [nome.footpara :refer [fp-tapes]]
             [nome.footpayload :refer [fpd-marker fpd-frame-view fpd-frames]]
             [nome.footnote :refer [fn-record-count]]
-            [nome.blocklayout :refer [bm-resolve-blocks bm-complete-fragment-edges bm-atomic-pct-blocks]]
+            [nome.blocklayout :refer [bm-resolve-blocks bm-resolve-blocks-keep bm-complete-fragment-edges bm-atomic-pct-blocks]]
             [nome.tablelayout :refer [tl-prepare tl-raw-parts tl-widths]]
             [nome.layoutfill :refer [lo-positioned-rows lo-grid-columns lo-layout-facts]]
             [nome.limits :refer [lk-rounds]]
             [nome.settle :refer [se-running se-settled se-cycling se-push
                                  se-status se-rounds se-winner se-holds se-cycle-length]]
-            [nome.round :refer [rd-wants-side rd-ortho-widths rd-ortho-turn rd-abs-widths rd-printed-break rd-printed-frags-reusing
+            [nome.round :refer [rd-wants-side rd-ortho-widths rd-ortho-turn rd-stretch-pcts rd-abs-widths rd-printed-break rd-printed-frags-reusing
                                 rd-segment-plan rd-token-pages rd-placements rd-placements-in rd-line-windows
                                 rd-para-bands rd-bands-begin rd-bands-step
                                 rd-bands-same rd-push-band-digests
@@ -963,7 +963,7 @@
         (while (< pi (bx-count boxes)) (do (cells-push prewidths 0) (set pi (+ pi 1))))
         (while (< pp 2)
           (do (bl-content-inline model boxes kids broot inline dir prewidths)
-              (bm-resolve-blocks model facts boxes kids broot first-room)
+              (bm-resolve-blocks-keep model facts boxes kids broot first-room)
               (set pp (+ pp 1))))))
     (set tables (tl-prepare boxes kids nodes attrs text t rows sizes lens root vw vh facts model))
     (comment "AND THE SAME TO THE NAMED-PAGE FLOW'S RAW COPY (P8.9 CD43), taken")
@@ -1073,7 +1073,10 @@
               (pj-abs-widths model boxes kids intr pfixed pabs pposn broot inline dir)))))
     (comment "AND EVERY PERCENTAGE HEIGHT against a definite containing")
     (comment "block's (D883), after the text pass's percentage paddings.")
-    (bm-resolve-blocks model facts boxes kids broot first-room)
+    (comment "D1457: a percentage under a stretched flex item is kept, and")
+    (comment "resolved against the item's laid-out size (`rd-stretch-pcts`).")
+    (bm-resolve-blocks-keep model facts boxes kids broot first-room)
+    (rd-stretch-pcts model facts boxes kids brk lines intr heights broot inline mode dir)
     (let [^I32 pf-base (+ (cells-len brk) 2)
           ^I32 page-floats (lb-page-floats boxes nodes t rows sizes root vw vh brk)
           ^I32 caption-pages (lb-caption-pages boxes kids t rows brk)]

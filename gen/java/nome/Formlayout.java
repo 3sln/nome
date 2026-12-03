@@ -130,6 +130,22 @@ public final class Formlayout {
         }
         return 0;
     }
+    public static int flEndInset(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, int box) {
+        int el = Boxtree.bxAt(boxes, box, Boxtree.bfEl());
+        if (el < 0) {
+            return 0;
+        }
+        if (Dom.nodeAt(nodes, el, Dom.nfTag()) != Tags.tagSelect()) {
+            return 0;
+        }
+        if (Formvalue.fcListbox(nodes, attrs, text, el) > 0) {
+            return 0;
+        }
+        if (flTextInset(boxes, nodes, attrs, text, t, rows, box) == 0) {
+            return 0;
+        }
+        return 768;
+    }
     public static int flDateSpacing(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells source, int el, nome.Port.Cells cps, nome.Port.Cells buf) {
         if (Formvalue.fcType(nodes, attrs, source, el) != 18) {
             return 0;

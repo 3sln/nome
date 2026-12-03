@@ -788,7 +788,24 @@ func bmStretchedBlock(model *port.Cells, facts *port.Cells, box int32, stretch i
 	return v
 }
 
-func bmResolveBlocksIn(model *port.Cells, facts *port.Cells, boxes *port.Cells, kids *port.Cells, box int32, cblock int32, stretch int32) int32 {
+func bmPendRow(model *port.Cells, boxes *port.Cells, box int32, kstretch int32) int32 {
+	// D1457: whether `box` is a flex ROW whose stretched items' block
+	// size only its layout decides (`bm-stretch-cb` gave none):
+	// css-flexbox-1 9.4 step 11 lays such an item out again at its
+	// used size, definite for its children's percentages.
+	if sizing.SzIsAuto(kstretch) == 0 {
+		return 0
+	}
+	if boxtree.BxAt(boxes, box, boxtree.BfInner()) != display.ItFlex() {
+		return 0
+	}
+	if BmAt(model, box, BmFlexDir()) >= 2 {
+		return 0
+	}
+	return 2
+}
+
+func bmResolveBlocksIn(model *port.Cells, facts *port.Cells, boxes *port.Cells, kids *port.Cells, box int32, cblock int32, stretch int32, pend int32) int32 {
 	// Every percentage block size below `box`, top-down, against
 	// the containing block's DEFINITE block size `cblock` -- `sz-auto`
 	// when it has none, where a percentage stays `auto` (§10.5). A
@@ -796,6 +813,12 @@ func bmResolveBlocksIn(model *port.Cells, facts *port.Cells, boxes *port.Cells, 
 	// definite exactly when it is not `auto`; an inline box hands on
 	// its container's. The root's is the initial containing block's,
 	// the page area (D883).
+	// D1457: `pend` is bits. 4: keep a percentage that cannot resolve
+	// yet where layout will make its containing block definite, for
+	// `bm-resolve-stretched`; 1: this box's containing block is such
+	// a box (a stretched item of a flex row, `bm-pend-row`, or a box
+	// whose own percentage was kept); 2: this box is an item of such
+	// a row. Without 4 nothing is kept, as before.
 	if box < 0 {
 		return 0
 	}
@@ -804,7 +827,11 @@ func bmResolveBlocksIn(model *port.Cells, facts *port.Cells, boxes *port.Cells, 
 	}
 	var row int32 = box * BmStride()
 	var pct int32 = port.CellsAt(model, row+BmBlockPct())
-	if sizing.SzIsAuto(pct) == 0 {
+	var kept int32 = 0
+	if (sizing.SzIsAuto(pct) == 0) && ((sizing.SzIsAuto(cblock) == 1) && ((pend & 5) == 5)) {
+		kept = 1
+	}
+	if (sizing.SzIsAuto(pct) == 0) && (kept == 0) {
 		if sizing.SzIsAuto(cblock) == 0 {
 			var v int32 = lu.LuAdd(lu.LuScale(cblock, pct, 6400), port.CellsAt(model, row+BmBlockPctAdd()))
 			// AND WHAT A `calc()` ADDS (D908), nought for a bare one.
@@ -898,19 +925,96 @@ func bmResolveBlocksIn(model *port.Cells, facts *port.Cells, boxes *port.Cells, 
 			inner = bmStretchedBlock(model, facts, box, stretch)
 		}
 	}
+	var kpend int32 = pend & 4
+	if (kpend == 4) && (sizing.SzIsAuto(inner) == 1) {
+		if plain == 1 {
+			kpend |= pend & 1
+		} else if sizing.SzIsAuto(port.CellsAt(model, (box*BmStride())+BmBlockPct())) == 0 {
+			kpend = 5
+		} else if ((pend & 2) == 2) && (sizing.SzIsAuto(bmStretchedBlock(model, facts, box, 0)) == 0) {
+			kpend = 5
+		}
+	}
 	var n int32 = boxtree.BxAt(boxes, box, boxtree.BfCount())
 	var kstretch int32 = bmStretchCb(model, facts, boxes, box, inner)
 	var k int32 = 0
+	if (kpend & 4) == 4 {
+		kpend |= bmPendRow(model, boxes, box, kstretch)
+	}
 	for k < n {
 		var kid int32 = boxtree.BxKid(boxes, kids, box, k)
-		bmResolveBlocksIn(model, facts, boxes, kids, kid, inner, kstretch)
+		bmResolveBlocksIn(model, facts, boxes, kids, kid, inner, kstretch, kpend)
+		k += 1
+	}
+	return 0
+}
+
+func bmResolveKids(model *port.Cells, facts *port.Cells, boxes *port.Cells, kids *port.Cells, box int32, inner int32) int32 {
+	// `bm-resolve-blocks-in` for each child of `box`, whose content
+	// block size is `inner`, keeping what still cannot resolve.
+	var n int32 = boxtree.BxAt(boxes, box, boxtree.BfCount())
+	var kstretch int32 = bmStretchCb(model, facts, boxes, box, inner)
+	var kp int32 = 4 | bmPendRow(model, boxes, box, kstretch)
+	var k int32 = 0
+	for k < n {
+		var kid int32 = boxtree.BxKid(boxes, kids, box, k)
+		bmResolveBlocksIn(model, facts, boxes, kids, kid, inner, kstretch, kp)
 		k += 1
 	}
 	return 0
 }
 
 func BmResolveBlocks(model *port.Cells, facts *port.Cells, boxes *port.Cells, kids *port.Cells, box int32, cblock int32) int32 {
-	return bmResolveBlocksIn(model, facts, boxes, kids, box, cblock, sizing.SzAuto())
+	return bmResolveBlocksIn(model, facts, boxes, kids, box, cblock, sizing.SzAuto(), 0)
+}
+
+func BmResolveBlocksKeep(model *port.Cells, facts *port.Cells, boxes *port.Cells, kids *port.Cells, box int32, cblock int32) int32 {
+	// D1457: `bm-resolve-blocks`, keeping (not spending) a percentage
+	// block size whose containing block is a stretched item of a flex
+	// row that layout sizes; `bm-resolve-stretched` resolves it once
+	// an unpaginated layout has sized the item, and spends the rest.
+	return bmResolveBlocksIn(model, facts, boxes, kids, box, cblock, sizing.SzAuto(), 4)
+}
+
+func BmPendingPct(model *port.Cells, box int32) int32 {
+	// 1 where `box`'s percentage block size was kept (D1457).
+	if box >= BmCount(model) {
+		return 0
+	}
+	if sizing.SzIsAuto(BmAt(model, box, BmBlockPct())) == 0 {
+		return 1
+	}
+	return 0
+}
+
+func BmResolveStretched(model *port.Cells, facts *port.Cells, boxes *port.Cells, kids *port.Cells, box int32, size int32) int32 {
+	// D1457: `box`'s children's kept percentages against its laid-out
+	// border-box block size `size` (css-flexbox-1 9.4 step 11).
+	var inner int32 = size - (lu.LuClamp(BmAt(model, box, BmEdgesBlockStart())) + lu.LuClamp(BmAt(model, box, BmEdgesBlockEnd())))
+	if inner < 0 {
+		return bmResolveKids(model, facts, boxes, kids, box, 0)
+	}
+	// AND THE ITEM KEEPS THAT SIZE: the line's cross size was
+	// decided with the percentages `auto`, so what they add
+	// overflows the item rather than growing it and the line.
+	var hi int32 = bmBlockMaxOf(model, box)
+	if (hi < 0) || (hi > inner) {
+		port.CellsSet(model, (box*BmStride())+BmMaxBlock(), inner)
+	}
+	return bmResolveKids(model, facts, boxes, kids, box, inner)
+}
+
+func BmSpendPending(model *port.Cells) int32 {
+	modelV := model.V
+	// D1457: every percentage still kept reads as `auto`, as
+	// `bm-resolve-blocks` leaves one it cannot resolve.
+	var n int32 = BmCount(model)
+	var b int32 = 0
+	for b < n {
+		modelV[(b*BmStride())+BmBlockPct()] = sizing.SzAuto()
+		b += 1
+	}
+	return 0
 }
 
 func BmSetBoundPct(model *port.Cells, box int32, which int32, pct int32) int32 {
@@ -2463,6 +2567,16 @@ func blIllegalWithin(frags *port.Cells, brk *port.Cells, lines *port.Cells, toke
 		}
 		r += 1
 	}
+	// D1457: AND A CHILD THAT STARTED HERE AND BROKE BEFORE ITS FIRST
+	// CHILD (`bl-avoid-first`) placed nothing but its start edge: the
+	// break before it is the same break, taken whole.
+	if to == from {
+		if (fragment.FrAt(frags, to, fragment.FfBreak()) == 0) && (BlLineCount(lines, fragment.FrAt(frags, to, fragment.FfBox())) == 0) {
+			if BlResumed(tokens, fragment.FrAt(frags, to, fragment.FfBox())) == 0 {
+				return 1
+			}
+		}
+	}
 	return 0
 }
 
@@ -2728,9 +2842,29 @@ func blAvoidRelaxed(brk *port.Cells, kid int32, room int32, left int32, kind int
 	return 1
 }
 
-func blWalkAtTop(room int32, prev int32, pageroom int32) int32 {
+func blTopBox(tokens *port.Cells, boxes *port.Cells) int32 {
+	tokensV := tokens.V
+	// D1457: the box whose walk starts at a fragmentainer's top below
+	// only its ancestors' start edges, or -1: (box + 1) * 1024 in the
+	// frame flags cell, whose own bits are below 1024. Its parent's
+	// walk overlays it while it lays that box out against the room.
+	var at int32 = boxtree.BxCount(boxes) + 2
+	if at >= int32(len(tokensV)) {
+		return -1
+	}
+	return (tokensV[at] / 1024) - 1
+}
+
+func blTopFlags(tokens *port.Cells, boxes *port.Cells, kid int32) int32 {
+	tokensV := tokens.V
+	// The frame flags cell naming `kid` as `bl-top-box`.
+	return (tokensV[boxtree.BxCount(boxes)+2] % 1024) + ((kid + 1) * 1024)
+}
+
+func blWalkAtTop(room int32, prev int32, pageroom int32, tokens *port.Cells, boxes *port.Cells, box int32) int32 {
 	// D1449: whether a walk's next child is the first thing in flow at
 	// a fragmentainer's top -- below its parent's start edge only.
+	// D1457: or below several ancestors' (`bl-top-box` names `box`).
 	if room == lu.LuNone() {
 		return 0
 	}
@@ -2741,6 +2875,47 @@ func blWalkAtTop(room int32, prev int32, pageroom int32) int32 {
 		return 0
 	}
 	if room < pageroom {
+		if blTopBox(tokens, boxes) != box {
+			return 0
+		}
+	}
+	return 1
+}
+
+func blAvoidFirst(brk *port.Cells, kid int32, room int32, ksize int32, kind int32, pageroom int32, shortcol int32, attop int32, resumed int32, prev int32) int32 {
+	// D1457: whether a walk stops BEFORE its first child, a
+	// `break-inside: avoid` box taller than a whole fragmentainer, where
+	// the walk does not start at its top: the break before the child is
+	// the box's own (css-break-3 4.1's class A, propagated), and the next
+	// fragmentainer's top is where 4.4 relaxes the avoid
+	// (`bl-avoid-relaxed`). Its first child was taken whole and sliced.
+	// Not in a continuation, which is at its top: one empty fragment at
+	// most, so the walk still progresses.
+	if room == lu.LuNone() {
+		return 0
+	}
+	if pageroom == lu.LuNone() {
+		return 0
+	}
+	if shortcol == 1 {
+		return 0
+	}
+	if prev >= 0 {
+		return 0
+	}
+	if resumed == 1 {
+		return 0
+	}
+	if attop == 1 {
+		return 0
+	}
+	if ksize <= pageroom {
+		return 0
+	}
+	if BlBreakAt(brk, kid, BlInside()) <= -1173001 {
+		return 0
+	}
+	if breaks.BkAvoids(BlBreakAt(brk, kid, BlInside()), kind) == 0 {
 		return 0
 	}
 	return 1
@@ -7604,10 +7779,12 @@ func blGridRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 								wsplit = 1
 							}
 						}
+						// D1457: only `r0`'s items were started on
+						// the page before; a band split again below it
+						// (`gsplit` past `r0`) starts its later rows'
+						// items fresh, whose untouched tokens read as
+						// finished.
 						if wrow == r0 {
-							wsin = ginside
-						}
-						if wrow == gsplit {
 							wsin = ginside
 						}
 						if wsplit == 1 {
@@ -10968,13 +11145,22 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 					if again == 1 {
 						var left0 int32 = blRoomLeft(struts, inner, kidroom, content, escaping, cleared, kstart)
 						var left int32 = blInsideLeft(upto, k, ksize, left0)
-						if (blAgainOk(brk, kid, kidroom, left, kind, floatsonly) == 1) || (blAvoidRelaxed(brk, kid, kidroom, left, kind, BlPageRoom(tokens, boxes), blShortColumn(tokens, boxes), blWalkAtTop(room, prev, BlPageRoom(tokens, boxes))) == 1) {
+						var wattop int32 = blWalkAtTop(room, prev, BlPageRoom(tokens, boxes), tokens, boxes, box)
+						if (blAgainOk(brk, kid, kidroom, left, kind, floatsonly) == 1) || (blAvoidRelaxed(brk, kid, kidroom, left, kind, BlPageRoom(tokens, boxes), blShortColumn(tokens, boxes), wattop) == 1) {
+							var tmark int32 = port.CellsLen(tokens)
 							port.CellsDrop(frags, fmark)
 							port.CellsDrop(results, rmark)
 							port.CellsDrop(links, lmark)
 							port.CellsDrop(kidbuf, bmark)
 							port.CellsDrop(flts, qmark)
+							// D1457: A CHILD AT THE TOP is told so, for
+							// its own first child (`bl-top-box`).
+							if (wattop == 1) && ((boxtree.BxCount(boxes) + 2) < port.CellsLen(tokens)) {
+								var topflags int32 = blTopFlags(tokens, boxes, kid)
+								BlTokSet(tokens, boxtree.BxCount(boxes)+2, topflags)
+							}
 							kidfrag = blKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, kavail, left, -1, kind, mode, dir, qin, qtop)
+							BlTokUndo(tokens, tmark)
 							kstart = BlAfterBreak(BrAt(results, kidfrag, BrMarginStart()), resumed, attached, entryForced)
 							kend = BrAt(results, kidfrag, BrMarginEnd())
 							kthrough = BrAt(results, kidfrag, BrThrough())
@@ -11009,7 +11195,7 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 					} else if kthrough == 0 {
 						clrheld = 0
 					}
-					if (illegal + blDefer(struts, inner, kidroom, content, escaping, cleared, kstart, ksize, attached+occupied)) >= 1 {
+					if ((illegal + blDefer(struts, inner, kidroom, content, escaping, cleared, kstart, ksize, attached+occupied)) + ((1 - kidcut) * blAvoidFirst(brk, kid, kidroom, ksize, kind, BlPageRoom(tokens, boxes), blShortColumn(tokens, boxes), blWalkAtTop(room, prev, BlPageRoom(tokens, boxes), tokens, boxes, box), resumed, prev))) >= 1 {
 						port.CellsDrop(frags, fmark)
 						port.CellsDrop(results, rmark)
 						port.CellsDrop(links, lmark)

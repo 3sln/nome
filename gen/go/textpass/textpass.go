@@ -1788,7 +1788,7 @@ func tpSelectIntrinsic(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, 
 		}
 		k += 1
 	}
-	var used int32 = widest + formlayout.FlTextInset(boxes, nodes, attrs, text, t, rows, b)
+	var used int32 = (widest + formlayout.FlTextInset(boxes, nodes, attrs, text, t, rows, b)) + formlayout.FlEndInset(boxes, nodes, attrs, text, t, rows, b)
 	intrV[at+intrinsic.InMin()] = used
 	intrV[at+intrinsic.InMax()] = used
 	return used
@@ -3540,11 +3540,12 @@ func TpParaLines(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *
 		}
 		var controlShift int32 = formlayout.FlCenter(model, b, controlTotal)
 		var controlInset int32 = formlayout.FlTextInset(boxes, nodes, attrs, text, t, rows, b)
+		var controlEnd int32 = formlayout.FlEndInset(boxes, nodes, attrs, text, t, rows, b)
 		controlLine = 0
 		for controlLine < count {
 			port.CellsSet(cum, controlLine, port.CellsAt(cum, controlLine)+controlShift)
 			port.CellsSet(bstart, controlLine, port.CellsAt(bstart, controlLine)+controlInset)
-			port.CellsSet(bavail, controlLine, port.CellsAt(bavail, controlLine)-controlInset)
+			port.CellsSet(bavail, controlLine, port.CellsAt(bavail, controlLine)-(controlInset+controlEnd))
 			controlLine += 1
 		}
 	}

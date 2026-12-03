@@ -1622,7 +1622,7 @@ public final class Textpass {
             }
             k += 1;
         }
-        int used = widest + Formlayout.flTextInset(boxes, nodes, attrs, text, t, rows, b);
+        int used = (widest + Formlayout.flTextInset(boxes, nodes, attrs, text, t, rows, b)) + Formlayout.flEndInset(boxes, nodes, attrs, text, t, rows, b);
         nome.Port.cellsSet(intr, at + Intrinsic.inMin(), used);
         nome.Port.cellsSet(intr, at + Intrinsic.inMax(), used);
         return used;
@@ -3289,11 +3289,12 @@ public final class Textpass {
             }
             int controlShift = Formlayout.flCenter(model, b, controlTotal);
             int controlInset = Formlayout.flTextInset(boxes, nodes, attrs, text, t, rows, b);
+            int controlEnd = Formlayout.flEndInset(boxes, nodes, attrs, text, t, rows, b);
             controlLine = 0;
             while (controlLine < count) {
                 nome.Port.cellsSet(cum, controlLine, nome.Port.cellsAt(cum, controlLine) + controlShift);
                 nome.Port.cellsSet(bstart, controlLine, nome.Port.cellsAt(bstart, controlLine) + controlInset);
-                nome.Port.cellsSet(bavail, controlLine, nome.Port.cellsAt(bavail, controlLine) - controlInset);
+                nome.Port.cellsSet(bavail, controlLine, nome.Port.cellsAt(bavail, controlLine) - (controlInset + controlEnd));
                 controlLine += 1;
             }
         }

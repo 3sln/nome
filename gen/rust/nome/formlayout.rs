@@ -139,6 +139,22 @@ pub fn fl_text_inset(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Ce
     }
     return 0;
 }
+pub fn fl_end_inset(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, r#box: i32) -> i32 {
+    let el: i32 = bx_at(boxes, r#box, bf_el());
+    if el < 0 {
+        return 0;
+    }
+    if node_at(nodes, el, nf_tag()) != tag_select() {
+        return 0;
+    }
+    if fc_listbox(nodes, attrs, text, el) > 0 {
+        return 0;
+    }
+    if fl_text_inset(boxes, nodes, attrs, text, t, rows, r#box) == 0 {
+        return 0;
+    }
+    return 768;
+}
 pub fn fl_date_spacing(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, source: &mut crate::port::Cells, el: i32, cps: &mut crate::port::Cells, mut buf: &mut crate::port::Cells) -> i32 {
     if fc_type(nodes, attrs, source, el) != 18 {
         return 0;

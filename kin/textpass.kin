@@ -21,7 +21,7 @@
 ;; paragraphs' heights the pass itself wrote) and `links` (the rectangles a
 ;; link's text covers, which emission places).
 (ns nome.textpass
-  (:require [nome.formlayout :refer [fl-text-control fl-center fl-text-inset fl-date-spacing]]
+  (:require [nome.formlayout :refer [fl-text-control fl-center fl-text-inset fl-end-inset fl-date-spacing]]
             [nome.formvalue :refer [fc-option-labels]]
             [nome.aspectratio :refer [ar-content-min ar-record-content ar-size-contained]]
             [nome.shadowvalue :refer [sv-text-enabled]]
@@ -1584,7 +1584,8 @@
             (if (> w widest)
               (set widest w))))
         (set k (+ k 1))))
-    (let [^I32 used (+ widest (fl-text-inset boxes nodes attrs text t rows b))]
+    (let [^I32 used (+ (+ widest (fl-text-inset boxes nodes attrs text t rows b))
+                       (fl-end-inset boxes nodes attrs text t rows b))]
       (cells-set intr (+ at (in-min)) used)
       (cells-set intr (+ at (in-max)) used)
       (return used))))
@@ -3029,12 +3030,13 @@
           (do (set control-total (+ control-total (pa-counted-height out owner lmetrics b control-line lbs facts)))
               (set control-line (+ control-line 1))))
         (let [^I32 control-shift (fl-center model b control-total)
-              ^I32 control-inset (fl-text-inset boxes nodes attrs text t rows b)]
+              ^I32 control-inset (fl-text-inset boxes nodes attrs text t rows b)
+              ^I32 control-end (fl-end-inset boxes nodes attrs text t rows b)]
           (set control-line 0)
           (while (< control-line count)
             (do (cells-set cum control-line (+ (cells-at cum control-line) control-shift))
                 (cells-set bstart control-line (+ (cells-at bstart control-line) control-inset))
-                (cells-set bavail control-line (- (cells-at bavail control-line) control-inset))
+                (cells-set bavail control-line (- (cells-at bavail control-line) (+ control-inset control-end)))
                 (set control-line (+ control-line 1)))))))
     (pa-trim-spacing cps buf letters out)
     (cj-lines cps buf cjk out bavail indent)

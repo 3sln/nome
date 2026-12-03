@@ -1622,7 +1622,7 @@ public static class Textpass {
             }
             k += 1;
         }
-        int used = widest + Formlayout.FlTextInset(boxes, nodes, attrs, text, t, rows, b);
+        int used = (widest + Formlayout.FlTextInset(boxes, nodes, attrs, text, t, rows, b)) + Formlayout.FlEndInset(boxes, nodes, attrs, text, t, rows, b);
         nome.Port.CellsSet(intr, at + Intrinsic.InMin(), used);
         nome.Port.CellsSet(intr, at + Intrinsic.InMax(), used);
         return used;
@@ -3289,11 +3289,12 @@ public static class Textpass {
             }
             int controlShift = Formlayout.FlCenter(model, b, controlTotal);
             int controlInset = Formlayout.FlTextInset(boxes, nodes, attrs, text, t, rows, b);
+            int controlEnd = Formlayout.FlEndInset(boxes, nodes, attrs, text, t, rows, b);
             controlLine = 0;
             while (controlLine < count) {
                 nome.Port.CellsSet(cum, controlLine, nome.Port.CellsAt(cum, controlLine) + controlShift);
                 nome.Port.CellsSet(bstart, controlLine, nome.Port.CellsAt(bstart, controlLine) + controlInset);
-                nome.Port.CellsSet(bavail, controlLine, nome.Port.CellsAt(bavail, controlLine) - controlInset);
+                nome.Port.CellsSet(bavail, controlLine, nome.Port.CellsAt(bavail, controlLine) - (controlInset + controlEnd));
                 controlLine += 1;
             }
         }

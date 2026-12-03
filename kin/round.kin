@@ -60,7 +60,7 @@
             [nome.tablepage :refer [tp-repeated]]
             [nome.ortho :refer [or-fit or-fallback or-column-width or-used-inline]]
             [nome.intrinsic :refer [in-turn]]
-            [nome.blocklayout :refer [bm-clamped bl-cp-base bl-cp-code bm-ortho-mode bm-set-pct bm-pct-add-of bl-band bm-content-block bm-clamp-inline bm-base-first bl-layout bl-layout-frame bl-forced br-stride bl-break-at bl-before bl-stride bm-pct-of bm-explicit-min bm-compressible bm-set-col-stretch
+            [nome.blocklayout :refer [bm-clamped bl-cp-base bl-cp-code bm-ortho-mode bm-set-pct bm-pct-add-of bl-band bm-content-block bm-clamp-inline bm-base-first bl-layout bl-layout-frame bl-forced br-stride bm-pending-pct bm-resolve-stretched bm-spend-pending bl-break-at bl-before bl-stride bm-pct-of bm-explicit-min bm-compressible bm-set-col-stretch
                                       bl-token-at bl-split-base bl-fragment-room
                                       bl-root-room bl-root-block bl-root-inline bl-root-margin
                                       bm-at bm-inline-of bm-used-inline bm-block-size
@@ -2627,6 +2627,68 @@
                   (set b (+ b 1))))
             (set deepest (- deepest 1))))
       (return turned))))
+
+;; D1457: A PERCENTAGE HEIGHT IN A STRETCHED FLEX ITEM (css-flexbox-1 9.4
+;; step 11: "If the flex item has `align-self: stretch`, redo layout for its
+;; contents, treating this used size as its definite cross size so that
+;; percentage-sized children can be resolved"). In a row container whose
+;; block size is `auto` (or that wraps), the item's size is its line's, which
+;; only layout knows; `bm-resolve-blocks-keep` kept such a child's percentage
+;; instead of spending it. Here the document is laid out once, unpaginated,
+;; as `rd-ortho-turn` lays an orthogonal root out; each box with a kept child
+;; (and none of its own) takes its first fragment's block size, its
+;; children's percentages resolve against that, and what is still kept is
+;; spent. A document with nothing kept is not laid out. Answers how many
+;; boxes were sized.
+(defn ^I32 rd-sp-sizes [^Cells frags ^Cells links ^I32 f ^:mut ^Cells sizes]
+  (comment "Each box's first fragment's block size under `f`, preorder.")
+  (if (< f 0) (return 0))
+  (let [^I32 b (fr-at frags f (ff-box))]
+    (if (and (>= b 0) (< b (cells-len sizes)))
+      (if (< (cells-at sizes b) 0)
+        (cells-set sizes b (fr-at frags f (ff-block-size))))))
+  (let [^I32 total (fr-at frags f (ff-count))
+        ^:mut ^I32 k 0]
+    (while (< k total)
+      (do (let [^I32 c (fr-child frags links f k)]
+            (rd-sp-sizes frags links c sizes))
+          (set k (+ k 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 rd-stretch-pcts [^:mut ^Cells model ^:mut ^Cells facts
+                                  ^Cells boxes ^Cells kids ^Cells brk
+                                  ^Cells lines ^Cells intr ^Cells heights
+                                  ^I32 root ^I32 inline ^I32 mode ^I32 dir]
+  (let [^I32 n (bx-count boxes) ^:mut ^I32 b 0 ^:mut ^I32 any 0]
+    (while (and (< b n) (== any 0))
+      (do (if (== (bm-pending-pct model b) 1) (set any 1))
+          (set b (+ b 1))))
+    (if (or (== any 0) (< root 0)) (return 0))
+    (let [^Cells sfrags (new-cells) ^Cells slinks (new-cells) ^Cells sresults (new-cells)
+          ^Cells sstruts (new-cells) ^Cells skidbuf (new-cells) ^Cells scands (new-cells)
+          ^Cells sflts (new-cells) ^Cells stokens (new-cells) ^Cells sizes (new-cells)
+          ^:mut ^I32 sized 0
+          ^I32 rf (bl-layout sfrags slinks sresults sstruts skidbuf boxes kids facts
+                             scands model sflts brk lines stokens intr heights root
+                             inline (lu-none) -1 (bk-type-page) mode dir)]
+      (set b 0)
+      (while (< b n) (do (cells-push sizes -1) (set b (+ b 1))))
+      (rd-sp-sizes sfrags slinks rf sizes)
+      (set b 0)
+      (while (< b n)
+        (do (if (and (and (>= (cells-at sizes b) 0) (== (bm-pending-pct model b) 0))
+                     (or (!= (bx-at boxes b (bf-outer)) (ot-inline))
+                         (!= (bx-at boxes b (bf-inner)) (it-flow))))
+              (let [^I32 nk (bx-at boxes b (bf-count)) ^:mut ^I32 k 0 ^:mut ^I32 has 0]
+                (while (< k nk)
+                  (do (if (== (bm-pending-pct model (bx-kid boxes kids b k)) 1) (set has 1))
+                      (set k (+ k 1))))
+                (if (== has 1)
+                  (do (bm-resolve-stretched model facts boxes kids b (cells-at sizes b))
+                      (set sized (+ sized 1))))))
+            (set b (+ b 1))))
+      (bm-spend-pending model)
+      (return sized))))
 
 ;; AN ABSOLUTELY POSITIONED BOX'S LINES ARE BROKEN AT ITS OWN WIDTH (D1240).
 ;; CSS 2.1 10.3.7: with `width: auto`, `left` and `right` both given make the

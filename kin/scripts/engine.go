@@ -1427,9 +1427,13 @@ func main() {
         // the next page whole.
         g8:=`<p style="height:100px"></p><div style="display:grid"><div class=b style="height:150px"></div><div class=r style="height:150px"></div></div>`
         check("D1431 bounded grid: a grid nothing of which fits below content moves whole",all(g8),"3 p0[b ][r ][g ] p1[b 0,0,25600,9600][r ][g ] p2[b ][r 0,0,25600,9600][g ] sliced 0")
-        // A spanning item across rows one and two beside a 210px row.
+        // A spanning item across rows one and two beside a 210px row. D1457:
+        // the 300px red of row two is started on page two, where the band is
+        // split again at row two (css-break-3 4.4); it read its untouched token
+        // as finished there and was nought tall (D1452) or painted again on
+        // page three (before D1452).
         g9:=`<div style="display:grid;grid-template-columns:100px 100px"><div class=b style="grid-row:1/span 2;grid-column:1;height:250px"></div><div class=r style="grid-row:1;grid-column:2;height:210px"></div><div class=r style="grid-row:2;grid-column:2;height:300px"></div><div class=g style="grid-row:3;grid-column:1;height:20px"></div></div>`
-        check("D1431 bounded grid: a spanning item beside a row past the room",all(g9),"3 p0[b 0,0,6400,16000][r 6400,0,6400,13440][g ] p1[b 0,0,6400,0][r 6400,0,6400,0 6400,0,6400,0][g ] p2[b 0,0,6400,0][r 6400,0,6400,0][g 0,0,6400,1280] sliced 0")
+        check("D1431 bounded grid: a spanning item beside a row past the room",all(g9),"3 p0[b 0,0,6400,16000][r 6400,0,6400,13440][g ] p1[b 0,0,6400,0][r 6400,0,6400,0 6400,0,6400,19200][g ] p2[b 0,0,6400,0][r 6400,0,6400,0][g 0,0,6400,1280] sliced 0")
         // A row subgrid adds its items to the rows it spans only.
         g10:=`<div style="display:grid"><div class=b style="height:150px"></div><div style="display:grid;grid-row:span 2;grid-template-rows:subgrid"><div class=r style="height:100px"></div><div class=g style="height:100px"></div></div></div>`
         check("D1431 bounded grid: a row subgrid",all(g10),"2 p0[b 0,0,25600,9600][r ][g ] p1[b ][r 0,0,25600,6400][g 0,6400,25600,6400] sliced 0")
@@ -2026,15 +2030,17 @@ func main() {
         // D1414: A STRETCHED ITEM IS DEFINITE (css-flexbox-1 9.8 item 1) in
         // a single-line row of definite height: 50% of the 100px item is
         // 50px; with 10px padding and a 20px margin the item is 70px, so
-        // 35px. A flex-start item and a wrapping row's item are not definite
-        // (their child's 50% is auto, nought). Nested: the 100px-wide
+        // 35px. A flex-start item is not definite (its child's 50% is auto,
+        // nought). D1457: a wrapping row's stretched item is not definite
+        // before layout but is laid out again at its used size (9.4 step 11),
+        // so its child's 50% is 50px (Chrome 158: 50). Nested: the 100px-wide
         // stretched flex item of a 200px row is definite, so its child's 70%
         // is 140px, centred by its auto block margins (dimensions-001's
         // reference).
         check("D1414 stretched flex item: a percentage height inside is of its stretched size",blue(`<div style="display:flex;height:100px"><div class=g><div style="height:50%;width:10px"></div></div></div>`),"[0,0,640,3200]")
         check("D1414 stretched flex item: less its margins and padding",blue(`<div style="display:flex;height:100px"><div class=g style="padding-top:10px;margin-bottom:20px"><div style="height:50%;width:10px"></div></div></div>`),"[0,640,640,2240]")
         check("D1414 stretched flex item: (control) a flex-start item's is auto",blue(`<div style="display:flex;height:100px"><div class=g style="align-self:flex-start"><div style="height:50%;width:10px"></div></div></div>`),"[0,0,640,0]")
-        check("D1414 stretched flex item: (control) and a wrapping row's",blue(`<div style="display:flex;height:100px;flex-wrap:wrap"><div class=g><div style="height:50%;width:10px"></div></div></div>`),"[0,0,640,0]")
+        check("D1414 stretched flex item: and a wrapping row's, laid out again (D1457)",blue(`<div style="display:flex;height:100px;flex-wrap:wrap"><div class=g><div style="height:50%;width:10px"></div></div></div>`),"[0,0,640,3200]")
         check("D1414 stretched flex item: nested, the stretched item a flex container",blue(`<div style="display:flex;height:200px"><div style="display:flex;width:100px" class=g><div style="width:70%;height:70%;margin:auto 0"></div></div></div>`),"[0,1920,4480,8960]")
     }
 
@@ -2205,6 +2211,116 @@ func main() {
         rr:=func(items string) string {return one(`<div class=g style="display:flex;flex-wrap:wrap-reverse;align-content:flex-start;height:100px;width:100px">`+items+`</div>`)}
         check("D1452 row wrap-reverse: a head margin stays above the item",rr(`<div style="height:20px;width:70px;margin-top:10px"></div><div style="height:30px;width:70px"></div>`),"p0 [0,5120,4480,1280 0,2560,4480,1920]")
         check("D1452 row wrap-reverse: (control) no margins",rr(`<div style="height:20px;width:70px"></div><div style="height:30px;width:70px"></div>`),"p0 [0,5120,4480,1280 0,3200,4480,1920]")
+    }
+
+    // D1457 (B25, P8.1): (1) A PERCENTAGE HEIGHT IN A STRETCHED FLEX ITEM of
+    // a row whose block size is `auto` (or that wraps) resolves against the
+    // item's used size (css-flexbox-1 9.4 step 11: "redo layout for its
+    // contents, treating this used size as its definite cross size so that
+    // percentage-sized children can be resolved"); it read as `auto`. A 50px
+    // item beside a 200px one: its 50% child is 100px (Chrome 158: 100); 100%
+    // of a 120px line; 50% of 50% is 50px (Chrome: 50); 10px padding leaves
+    // 180px, so 90px; two 25% children 50px each; 50% under a 40px block is
+    // 100px; in a wrapping row too (Chrome: 100); the item of a 100px flex
+    // item stretched to 200px gets 100px (Chrome: 100). What the percentage
+    // adds overflows the item and does not grow the line (Chrome: a 150px
+    // item, its 50% child 75px, the item beside it 150px). Controls: a
+    // `flex-start` item's, a column's (Chrome: 0) and a block's stay auto.
+    // (2) A BAND CONTINUATION OF A SPLIT GRID starts a later row's item fresh
+    // (D1452's finding): a 250px item spanning rows one and two beside a
+    // 210px row-one item splits the band on page one; on page two the band is
+    // split again at row two, whose item was never started, and it read its
+    // untouched token as finished, so it was nought tall there (D1452) or
+    // painted again on page three (before it). Now 300px on page two, nought
+    // on three; a breakable one breaks at the room (150px and 50px, then
+    // 100px). (3) `break-inside: avoid` RELAXED BELOW SEVERAL ANCESTORS'
+    // EDGES at a page top (css-break-3 4.4): two (and three) nested padded
+    // boxes, the 300px avoid box breaks inside (160px, then 140px) instead of
+    // being sliced; and an avoid box taller than a page that is the first
+    // child of a box below other content moves with that box to the next
+    // page (the break before the box is the break before its first child),
+    // where it breaks inside (200px, 100px), as one that is not wrapped does.
+    // A padded wrapper moves whole with it. (5) A DROP-DOWN `select`'s ARROW
+    // ROOM is the widget's own 12px, not 18px of end padding (Chrome 158: a
+    // "Name" drop-down 54px, 38px with `appearance: none`, 64px and 48px
+    // with `padding-right: 10px`): 2275 LU of label, 256 of value inset, 768
+    // of arrow room and two 64 LU borders; `appearance: none` drops the inset
+    // and the room. A list box and a sized one are unchanged. LU, 64 a px.
+    {
+        e:=nomeapi.New(nomeapi.NewConfig())
+        shot:=func(body string, room int32) string {
+            med:=nomeapi.Medium{Inline:25600,FirstRoom:room,NextRoom:room,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
+            d:=e.Expand(`<!doctype html><style>body{margin:0}.g>div{background:blue}</style>`+body);d.Resolve(e)
+            pr:=e.Project(d,med);var all []string
+            for pg:=int32(0);pg<pr.Pages();pg++ {
+                t:=port.NewCells();pr.DisplayList(e,d,pg,t);var out []string
+                for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
+                    if displaylist.DlOp(t,a)!=displaylist.DlFill() || displaylist.DlFillColour(t,a)!=-16776961 {continue}
+                    p:=displaylist.DlFillPathAt(t,a);x0,y0:=port.CellsAt(t,p+2),port.CellsAt(t,p+3);x1,y1:=x0,y0
+                    for k:=int32(1);k<4;k++ {x,y:=port.CellsAt(t,p+2+k*2),port.CellsAt(t,p+3+k*2);if x<x0 {x0=x};if y<y0 {y0=y};if x>x1 {x1=x};if y>y1 {y1=y}}
+                    out=append(out,fmt.Sprint(x0,",",y0,",",x1-x0,",",y1-y0))
+                }
+                all=append(all,fmt.Sprint("p",pg," [",strings.Join(out," "),"]"))
+            }
+            return strings.Join(all," ")
+        }
+        pg:=func(body string) string {return shot(body,12800)}
+        one:=func(body string) string {return shot(body,25600)}
+        row:=func(item string) string {return one(`<div style="display:flex">`+item+`<div style="width:50px;height:200px"></div></div>`)}
+        check("D1457 stretched percentage: of the auto-height row's line",row(`<div class=g style="width:50px"><div style="height:50%"></div></div>`),"p0 [0,0,3200,6400]")
+        check("D1457 stretched percentage: 100% of a line another item sets",one(`<div style="display:flex"><div class=g style="width:50px"><div style="height:100%"></div></div><div style="width:50px;height:120px"></div></div>`),"p0 [0,0,3200,7680]")
+        check("D1457 stretched percentage: a percentage of a percentage",row(`<div style="width:50px"><div style="height:50%"><div style="height:50%;background:blue"></div></div></div>`),"p0 [0,0,3200,3200]")
+        check("D1457 stretched percentage: less the item's padding",row(`<div class=g style="width:50px;padding:10px"><div style="height:50%"></div></div>`),"p0 [640,640,3200,5760]")
+        check("D1457 stretched percentage: two quarters",row(`<div class=g style="width:50px"><div style="height:25%"></div><div style="height:25%"></div></div>`),"p0 [0,0,3200,3200 0,3200,3200,3200]")
+        check("D1457 stretched percentage: below other content",row(`<div class=g style="width:50px"><div style="height:40px"></div><div style="height:50%"></div></div>`),"p0 [0,0,3200,2560 0,2560,3200,6400]")
+        check("D1457 stretched percentage: in a wrapping row",one(`<div style="display:flex;flex-wrap:wrap"><div class=g style="width:50px"><div style="height:50%"></div></div><div style="width:50px;height:200px"></div></div>`),"p0 [0,0,3200,6400]")
+        check("D1457 stretched percentage: in an item of a stretched flex item",row(`<div style="width:100px;display:flex"><div class=g style="width:50px"><div style="height:50%"></div></div></div>`),"p0 [0,0,3200,6400]")
+        check("D1457 stretched percentage: what it adds overflows, the line keeps its size",one(`<div style="display:flex"><div style="width:50px"><div style="height:150px"></div><div style="height:50%"></div></div><div style="width:50px;background:blue"></div><div style="width:50px;height:100px"></div></div>`),"p0 [3200,0,3200,9600]")
+        check("D1457 stretched percentage: (control) a flex-start item's stays auto",row(`<div class=g style="width:50px;align-self:flex-start"><div style="height:50%"></div></div>`),"p0 [0,0,3200,0]")
+        check("D1457 stretched percentage: (control) a column's stays auto",one(`<div style="display:flex;flex-direction:column"><div class=g style="width:50px"><div style="height:50%"></div></div><div style="width:50px;height:200px"></div></div>`),"p0 [0,0,3200,0]")
+        check("D1457 stretched percentage: (control) a block's stays auto",one(`<div><div class=g style="width:50px"><div style="height:50%"></div></div><div style="width:50px;height:200px"></div></div>`),"p0 [0,0,3200,0]")
+        av:=`<div style="break-inside:avoid;background:blue"><div style="height:150px"></div><div style="height:150px"></div></div>`
+        check("D1457 avoid relaxed: below two padded ancestors at a page top",pg(`<div style="padding-top:20px"><div style="padding-top:20px">`+av+`</div></div>`),"p0 [0,2560,25600,10240] p1 [0,0,25600,8960]")
+        check("D1457 avoid relaxed: below three ancestors' edges",pg(`<div style="padding-top:20px"><div style="border-top:20px solid red"><div style="padding-top:20px">`+av+`</div></div></div>`),"p0 [0,3840,25600,8960] p1 [0,0,25600,10240]")
+        check("D1457 avoid relaxed: a first child below content moves with its box",pg(`<div style="height:50px"></div><div>`+av+`</div>`),"p0 [] p1 [0,0,25600,12800] p2 [0,0,25600,6400]")
+        check("D1457 avoid relaxed: and a padded box whole",pg(`<div style="height:50px"></div><div style="padding-top:20px">`+av+`</div>`),"p0 [] p1 [0,1280,25600,11520] p2 [0,0,25600,7680]")
+        check("D1457 avoid relaxed: a box below a sibling in a padded box at the top",pg(`<div style="padding-top:20px"><div style="height:10px"></div><div>`+av+`</div></div>`),"p0 [] p1 [0,0,25600,12800] p2 [0,0,25600,6400]")
+        check("D1457 avoid relaxed: (control) one not wrapped",pg(`<div style="height:50px"></div>`+av),"p0 [] p1 [0,0,25600,12800] p2 [0,0,25600,6400]")
+        check("D1457 avoid relaxed: (control) one a page holds moves with its box",pg(`<div style="height:50px"></div><div><div style="break-inside:avoid;background:blue"><div style="height:80px"></div><div style="height:80px"></div></div></div>`),"p0 [] p1 [0,0,25600,10240]")
+        sel:=func(style string) string {return one(`<select style="background:blue;`+style+`"><option>Name</option></select>`)}
+        check("D1457 select: the arrow's room is the widget's 12px",sel(""),"p0 [0,42,3427,1152]")
+        check("D1457 select: appearance none drops it and the inset",sel("appearance:none"),"p0 [0,42,2403,1152]")
+        check("D1457 select: an author's end padding adds to it",sel("padding-right:10px"),"p0 [0,42,4067,1152]")
+        check("D1457 select: and without the widget",sel("appearance:none;padding-right:10px"),"p0 [0,42,3043,1152]")
+        check("D1457 select: (control) a list box",one(`<select size=2 style="background:blue"><option>Name</option><option>B</option></select>`),"p0 [0,0,2531,2034]")
+        check("D1457 select: (control) a sized one",sel("width:100px"),"p0 [0,42,6400,1152]")
+    }
+    {
+        e:=nomeapi.New(nomeapi.NewConfig())
+        med:=nomeapi.Medium{Inline:25600,FirstRoom:12800,NextRoom:12800,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
+        doc:=func(body string) *nomeapi.Document { return e.Expand(`<style>body{margin:0}p{margin:0}.b{background:blue}.r{background:red}.g{background:lime}</style>`+body) }
+        all:=func(body string) string {
+            d:=doc(body);pr:=e.Project(d,med);var r []string
+            for pg:=int32(0);pg<pr.Pages();pg++ {
+                t:=port.NewCells();pr.DisplayList(e,d,pg,t)
+                fills:=func(colour int32) string {
+                    var out []string
+                    for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
+                        if displaylist.DlOp(t,a)!=displaylist.DlFill() || displaylist.DlFillColour(t,a)!=colour {continue}
+                        p:=displaylist.DlFillPathAt(t,a);x0,y0:=port.CellsAt(t,p+2),port.CellsAt(t,p+3);x1,y1:=x0,y0
+                        for k:=int32(1);k<4;k++ {x,y:=port.CellsAt(t,p+2+k*2),port.CellsAt(t,p+3+k*2);if x<x0 {x0=x};if y<y0 {y0=y};if x>x1 {x1=x};if y>y1 {y1=y}}
+                        out=append(out,fmt.Sprint(x0,",",y0,",",x1-x0,",",y1-y0))
+                    }
+                    return strings.Join(out," ")
+                }
+                r=append(r,"p"+fmt.Sprint(pg)+"[b "+fills(-16776961)+"][r "+fills(-65536)+"][g "+fills(-16711936)+"]")
+            }
+            return fmt.Sprint(pr.Pages())+" "+strings.Join(r," ")
+        }
+        band:=func(second string) string {return all(`<div style="display:grid;grid-template-columns:100px 100px"><div class=b style="grid-row:1/span 2;grid-column:1;height:250px"></div><div class=r style="grid-row:1;grid-column:2;height:210px"></div>`+second+`<div class=b style="grid-row:3;grid-column:1;height:20px"></div></div>`)}
+        check("D1457 band continuation: a later row's item starts fresh",band(`<div class=g style="grid-row:2;grid-column:2;height:300px"></div>`),"3 p0[b 0,0,6400,16000][r 6400,0,6400,13440][g ] p1[b 0,0,6400,0][r 6400,0,6400,0][g 6400,0,6400,19200] p2[b 0,0,6400,0 0,0,6400,1280][r ][g 6400,0,6400,0]")
+        check("D1457 band continuation: and a breakable one breaks at the room",band(`<div style="grid-row:2;grid-column:2"><div class=g style="height:150px"></div><div class=g style="height:150px"></div></div>`),"3 p0[b 0,0,6400,16000][r 6400,0,6400,13440][g ] p1[b 0,0,6400,0][r 6400,0,6400,0][g 6400,0,6400,9600 6400,9600,6400,3200] p2[b 0,0,6400,0 0,6400,6400,1280][r ][g 6400,0,6400,6400]")
+        check("D1457 band continuation: (control) a row that fits the next page",band(`<div class=g style="grid-row:2;grid-column:2;height:100px"></div>`),"2 p0[b 0,0,6400,16000][r 6400,0,6400,13440][g ] p1[b 0,0,6400,0 0,6400,6400,1280][r 6400,0,6400,0][g 6400,0,6400,6400]")
     }
 
     // D1452 (P8.1): (4) A STATIC PLACEHOLDER IS PRINTED (HTML 4.10.5.1.18,
@@ -11129,13 +11245,15 @@ func main() {
 		// of "ab" and "abcdef" is where it is after a select of "abcdef"
 		// alone, an optgroup's options count, and the inset is inside the
 		// widget's width (with `appearance:none`, which has no arrow, the
-		// "z" is 3pt to the left). A specified width still wins.
+		// "z" is 12pt to the left: the 4px inset and, since D1457, the 12px
+		// arrow room that was end padding, Chrome 158's 54px against 38px).
+		// A specified width still wins.
 		cd23:=func(opts, style string, z int) float64 {
 			v,_:=strconv.ParseFloat(strings.Fields(at(`<p style="width:auto"><select style="font:16px A;`+style+`">`+opts+`</select>z</p>`,z))[0],64); return v
 		}
 		cd23wide:=cd23(`<option>abcdef</option>`,"",6)
 		check("CD23: a select is as wide as its widest option",fmt.Sprint(cd23(`<option>ab</option><option>abcdef</option>`,"",2)," ",cd23(`<option>abcdef</option><option selected>ab</option>`,"",2)," ",cd23(`<option>ab</option><optgroup label=g><option>abcdef</option></optgroup>`,"",2)),fmt.Sprint(cd23wide," ",cd23wide," ",cd23wide))
-		check("CD23: its arrow's room is inside its width",fmt.Sprint(cd23wide-cd23(`<option>abcdef</option>`,"appearance:none",6)),"3")
+		check("CD23: its arrow's room is inside its width",fmt.Sprint(cd23wide-cd23(`<option>abcdef</option>`,"appearance:none",6)),"12")
 		check("CD23: a specified width still wins",fmt.Sprint(cd23(`<option>ab</option><option>abcdef</option>`,"width:40px",2)),fmt.Sprint(cd23(`<option>ab</option>`,"width:40px",2)))
 		check("and stretch makes an item as tall as its line",
 			fillH(`<div style="display:flex">`+item("background-color:#00ff00", "ab")+item("line-height:60px", "cd")+`</div>`)+" / "+

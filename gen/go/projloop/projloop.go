@@ -1120,7 +1120,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		}
 		for pp < 2 {
 			blocklayout.BlContentInline(model, boxes, kids, broot, inline, dir, prewidths)
-			blocklayout.BmResolveBlocks(model, facts, boxes, kids, broot, firstRoom)
+			blocklayout.BmResolveBlocksKeep(model, facts, boxes, kids, broot, firstRoom)
 			pp += 1
 		}
 	}
@@ -1207,7 +1207,10 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	}
 	// AND EVERY PERCENTAGE HEIGHT against a definite containing
 	// block's (D883), after the text pass's percentage paddings.
-	blocklayout.BmResolveBlocks(model, facts, boxes, kids, broot, firstRoom)
+	// D1457: a percentage under a stretched flex item is kept, and
+	// resolved against the item's laid-out size (`rd-stretch-pcts`).
+	blocklayout.BmResolveBlocksKeep(model, facts, boxes, kids, broot, firstRoom)
+	round.RdStretchPcts(model, facts, boxes, kids, brk, lines, intr, heights, broot, inline, mode, dir)
 	var pfBase int32 = port.CellsLen(brk) + 2
 	var pageFloats int32 = layoutbreak.LbPageFloats(boxes, nodes, t, rows, sizes, root, vw, vh, brk)
 	var captionPages int32 = layoutbreak.LbCaptionPages(boxes, kids, t, rows, brk)

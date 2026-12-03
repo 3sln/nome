@@ -2429,6 +2429,78 @@ pub fn rd_ortho_turn(mut intr: &mut crate::port::Cells, boxes: &mut crate::port:
     }
     return turned;
 }
+pub(crate) fn rd_sp_sizes(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, f: i32, mut sizes: &mut crate::port::Cells) -> i32 {
+    // Each box's first fragment's block size under `f`, preorder.
+    if f < 0 {
+        return 0;
+    }
+    let b: i32 = fr_at(frags, f, ff_box());
+    if (b >= 0) && (b < crate::port::cells_len(sizes)) {
+        if crate::port::cells_at(sizes, b) < 0 {
+            crate::port::cells_set(sizes, b, fr_at(frags, f, ff_block_size()));
+        }
+    }
+    let total: i32 = fr_at(frags, f, ff_count());
+    let mut k: i32 = 0;
+    while k < total {
+        let c: i32 = fr_child(frags, links, f, k);
+        rd_sp_sizes(frags, links, c, sizes);
+        k += 1;
+    }
+    return 0;
+}
+pub fn rd_stretch_pcts(mut model: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, root: i32, inline: i32, mode: i32, dir: i32) -> i32 {
+    let n: i32 = bx_count(boxes);
+    let mut b: i32 = 0;
+    let mut any: i32 = 0;
+    while (b < n) && (any == 0) {
+        if bm_pending_pct(model, b) == 1 {
+            any = 1;
+        }
+        b += 1;
+    }
+    if (any == 0) || (root < 0) {
+        return 0;
+    }
+    let sfrags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let slinks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sresults: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sstruts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let skidbuf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let scands: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sflts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let stokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sizes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut sized: i32 = 0;
+    let rf: i32 = bl_layout(sfrags, slinks, sresults, sstruts, skidbuf, boxes, kids, facts, scands, model, sflts, brk, lines, stokens, intr, heights, root, inline, lu_none(), -1, bk_type_page(), mode, dir);
+    b = 0;
+    while b < n {
+        crate::port::cells_push(sizes, -1);
+        b += 1;
+    }
+    rd_sp_sizes(sfrags, slinks, rf, sizes);
+    b = 0;
+    while b < n {
+        if ((crate::port::cells_at(sizes, b) >= 0) && (bm_pending_pct(model, b) == 0)) && ((bx_at(boxes, b, bf_outer()) != ot_inline()) || (bx_at(boxes, b, bf_inner()) != it_flow())) {
+            let nk: i32 = bx_at(boxes, b, bf_count());
+            let mut k: i32 = 0;
+            let mut has: i32 = 0;
+            while k < nk {
+                if bm_pending_pct(model, bx_kid(boxes, kids, b, k)) == 1 {
+                    has = 1;
+                }
+                k += 1;
+            }
+            if has == 1 {
+                bm_resolve_stretched(model, facts, boxes, kids, b, crate::port::cells_at(sizes, b));
+                sized += 1;
+            }
+        }
+        b += 1;
+    }
+    bm_spend_pending(model);
+    return sized;
+}
 pub fn rd_abs_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, intr: &mut crate::port::Cells, rows: &mut crate::port::Cells, posn: &mut crate::port::Cells, mut parents: &mut crate::port::Cells, mut widths: &mut crate::port::Cells, mut poi: &mut crate::port::Cells, fixed: i32, root: i32, inline: i32, dir: i32) -> i32 {
     let count: i32 = rd_fx_count(rows);
     let mut moved: i32 = 0;

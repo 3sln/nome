@@ -130,6 +130,22 @@ public static class Formlayout {
         }
         return 0;
     }
+    public static int FlEndInset(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, int box) {
+        int el = Boxtree.BxAt(boxes, box, Boxtree.BfEl());
+        if (el < 0) {
+            return 0;
+        }
+        if (Dom.NodeAt(nodes, el, Dom.NfTag()) != Tags.TagSelect()) {
+            return 0;
+        }
+        if (Formvalue.FcListbox(nodes, attrs, text, el) > 0) {
+            return 0;
+        }
+        if (FlTextInset(boxes, nodes, attrs, text, t, rows, box) == 0) {
+            return 0;
+        }
+        return 768;
+    }
     public static int FlDateSpacing(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells source, int el, nome.Port.Cells cps, nome.Port.Cells buf) {
         if (Formvalue.FcType(nodes, attrs, source, el) != 18) {
             return 0;

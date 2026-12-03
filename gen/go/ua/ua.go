@@ -70,7 +70,7 @@ func UaFill(out *port.Cells) int32 {
 	var n int32 = 10608
 	var m int32 = 587
 	var mathN int32 = 57
-	var formsN int32 = 2095
+	var formsN int32 = 2077
 	var i int32 = 0
 	for i < mathN {
 		port.CellsPush(out, MathNamespace[i])

@@ -2399,6 +2399,78 @@ public static class Round {
         }
         return turned;
     }
+    internal static int RdSpSizes(nome.Port.Cells frags, nome.Port.Cells links, int f, nome.Port.Cells sizes) {
+        // Each box's first fragment's block size under `f`, preorder.
+        if (f < 0) {
+            return 0;
+        }
+        int b = Fragment.FrAt(frags, f, Fragment.FfBox());
+        if ((b >= 0) && (b < nome.Port.CellsLen(sizes))) {
+            if (nome.Port.CellsAt(sizes, b) < 0) {
+                nome.Port.CellsSet(sizes, b, Fragment.FrAt(frags, f, Fragment.FfBlockSize()));
+            }
+        }
+        int total = Fragment.FrAt(frags, f, Fragment.FfCount());
+        int k = 0;
+        while (k < total) {
+            int c = Fragment.FrChild(frags, links, f, k);
+            RdSpSizes(frags, links, c, sizes);
+            k += 1;
+        }
+        return 0;
+    }
+    public static int RdStretchPcts(nome.Port.Cells model, nome.Port.Cells facts, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, int root, int inline, int mode, int dir) {
+        int n = Boxtree.BxCount(boxes);
+        int b = 0;
+        int any = 0;
+        while ((b < n) && (any == 0)) {
+            if (Blocklayout.BmPendingPct(model, b) == 1) {
+                any = 1;
+            }
+            b += 1;
+        }
+        if ((any == 0) || (root < 0)) {
+            return 0;
+        }
+        nome.Port.Cells sfrags = nome.Port.NewCells();
+        nome.Port.Cells slinks = nome.Port.NewCells();
+        nome.Port.Cells sresults = nome.Port.NewCells();
+        nome.Port.Cells sstruts = nome.Port.NewCells();
+        nome.Port.Cells skidbuf = nome.Port.NewCells();
+        nome.Port.Cells scands = nome.Port.NewCells();
+        nome.Port.Cells sflts = nome.Port.NewCells();
+        nome.Port.Cells stokens = nome.Port.NewCells();
+        nome.Port.Cells sizes = nome.Port.NewCells();
+        int sized = 0;
+        int rf = Blocklayout.BlLayout(sfrags, slinks, sresults, sstruts, skidbuf, boxes, kids, facts, scands, model, sflts, brk, lines, stokens, intr, heights, root, inline, Lu.LuNone(), -1, Breaks.BkTypePage(), mode, dir);
+        b = 0;
+        while (b < n) {
+            nome.Port.CellsPush(sizes, -1);
+            b += 1;
+        }
+        RdSpSizes(sfrags, slinks, rf, sizes);
+        b = 0;
+        while (b < n) {
+            if (((nome.Port.CellsAt(sizes, b) >= 0) && (Blocklayout.BmPendingPct(model, b) == 0)) && ((Boxtree.BxAt(boxes, b, Boxtree.BfOuter()) != Display.OtInline()) || (Boxtree.BxAt(boxes, b, Boxtree.BfInner()) != Display.ItFlow()))) {
+                int nk = Boxtree.BxAt(boxes, b, Boxtree.BfCount());
+                int k = 0;
+                int has = 0;
+                while (k < nk) {
+                    if (Blocklayout.BmPendingPct(model, Boxtree.BxKid(boxes, kids, b, k)) == 1) {
+                        has = 1;
+                    }
+                    k += 1;
+                }
+                if (has == 1) {
+                    Blocklayout.BmResolveStretched(model, facts, boxes, kids, b, nome.Port.CellsAt(sizes, b));
+                    sized += 1;
+                }
+            }
+            b += 1;
+        }
+        Blocklayout.BmSpendPending(model);
+        return sized;
+    }
     public static int RdAbsWidths(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells intr, nome.Port.Cells rows, nome.Port.Cells posn, nome.Port.Cells parents, nome.Port.Cells widths, nome.Port.Cells poi, int @fixed, int root, int inline, int dir) {
         int count = RdFxCount(rows);
         int moved = 0;

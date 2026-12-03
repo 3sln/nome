@@ -2594,6 +2594,80 @@ func RdOrthoTurn(intr *port.Cells, boxes *port.Cells, kids *port.Cells, facts *p
 	return turned
 }
 
+func rdSpSizes(frags *port.Cells, links *port.Cells, f int32, sizes *port.Cells) int32 {
+	// Each box's first fragment's block size under `f`, preorder.
+	if f < 0 {
+		return 0
+	}
+	var b int32 = fragment.FrAt(frags, f, fragment.FfBox())
+	if (b >= 0) && (b < port.CellsLen(sizes)) {
+		if port.CellsAt(sizes, b) < 0 {
+			port.CellsSet(sizes, b, fragment.FrAt(frags, f, fragment.FfBlockSize()))
+		}
+	}
+	var total int32 = fragment.FrAt(frags, f, fragment.FfCount())
+	var k int32 = 0
+	for k < total {
+		var c int32 = fragment.FrChild(frags, links, f, k)
+		rdSpSizes(frags, links, c, sizes)
+		k += 1
+	}
+	return 0
+}
+
+func RdStretchPcts(model *port.Cells, facts *port.Cells, boxes *port.Cells, kids *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, root int32, inline int32, mode int32, dir int32) int32 {
+	var n int32 = boxtree.BxCount(boxes)
+	var b int32 = 0
+	var any int32 = 0
+	for (b < n) && (any == 0) {
+		if blocklayout.BmPendingPct(model, b) == 1 {
+			any = 1
+		}
+		b += 1
+	}
+	if (any == 0) || (root < 0) {
+		return 0
+	}
+	var sfrags *port.Cells = port.NewCells()
+	var slinks *port.Cells = port.NewCells()
+	var sresults *port.Cells = port.NewCells()
+	var sstruts *port.Cells = port.NewCells()
+	var skidbuf *port.Cells = port.NewCells()
+	var scands *port.Cells = port.NewCells()
+	var sflts *port.Cells = port.NewCells()
+	var stokens *port.Cells = port.NewCells()
+	var sizes *port.Cells = port.NewCells()
+	var sized int32 = 0
+	var rf int32 = blocklayout.BlLayout(sfrags, slinks, sresults, sstruts, skidbuf, boxes, kids, facts, scands, model, sflts, brk, lines, stokens, intr, heights, root, inline, lu.LuNone(), -1, breaks.BkTypePage(), mode, dir)
+	b = 0
+	for b < n {
+		port.CellsPush(sizes, -1)
+		b += 1
+	}
+	rdSpSizes(sfrags, slinks, rf, sizes)
+	b = 0
+	for b < n {
+		if ((port.CellsAt(sizes, b) >= 0) && (blocklayout.BmPendingPct(model, b) == 0)) && ((boxtree.BxAt(boxes, b, boxtree.BfOuter()) != display.OtInline()) || (boxtree.BxAt(boxes, b, boxtree.BfInner()) != display.ItFlow())) {
+			var nk int32 = boxtree.BxAt(boxes, b, boxtree.BfCount())
+			var k int32 = 0
+			var has int32 = 0
+			for k < nk {
+				if blocklayout.BmPendingPct(model, boxtree.BxKid(boxes, kids, b, k)) == 1 {
+					has = 1
+				}
+				k += 1
+			}
+			if has == 1 {
+				blocklayout.BmResolveStretched(model, facts, boxes, kids, b, port.CellsAt(sizes, b))
+				sized += 1
+			}
+		}
+		b += 1
+	}
+	blocklayout.BmSpendPending(model)
+	return sized
+}
+
 func RdAbsWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, intr *port.Cells, rows *port.Cells, posn *port.Cells, parents *port.Cells, widths *port.Cells, poi *port.Cells, fixed int32, root int32, inline int32, dir int32) int32 {
 	var count int32 = RdFxCount(rows)
 	var moved int32 = 0

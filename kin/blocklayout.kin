@@ -706,9 +706,19 @@
       (if (< v 0) (set v 0))
       (return v))))
 
+(defn ^I32 bm-pend-row [^Cells model ^Cells boxes ^I32 box ^I32 kstretch]
+  (comment "D1457: whether `box` is a flex ROW whose stretched items' block")
+  (comment "size only its layout decides (`bm-stretch-cb` gave none):")
+  (comment "css-flexbox-1 9.4 step 11 lays such an item out again at its")
+  (comment "used size, definite for its children's percentages.")
+  (if (== (sz-is-auto kstretch) 0) (return 0))
+  (if (!= (bx-at boxes box (bf-inner)) (it-flex)) (return 0))
+  (if (>= (bm-at model box (bm-flex-dir)) 2) (return 0))
+  (return 2))
+
 (defn ^I32 bm-resolve-blocks-in [^:mut ^Cells model ^:mut ^Cells facts
                                  ^Cells boxes ^Cells kids ^I32 box
-                                 ^I32 cblock ^I32 stretch]
+                                 ^I32 cblock ^I32 stretch ^I32 pend]
   (comment "Every percentage block size below `box`, top-down, against")
   (comment "the containing block's DEFINITE block size `cblock` -- `sz-auto`")
   (comment "when it has none, where a percentage stays `auto` (§10.5). A")
@@ -716,13 +726,22 @@
   (comment "definite exactly when it is not `auto`; an inline box hands on")
   (comment "its container's. The root's is the initial containing block's,")
   (comment "the page area (D883).")
+  (comment "D1457: `pend` is bits. 4: keep a percentage that cannot resolve")
+  (comment "yet where layout will make its containing block definite, for")
+  (comment "`bm-resolve-stretched`; 1: this box's containing block is such")
+  (comment "a box (a stretched item of a flex row, `bm-pend-row`, or a box")
+  (comment "whose own percentage was kept); 2: this box is an item of such")
+  (comment "a row. Without 4 nothing is kept, as before.")
   (if (< box 0)
     (return 0))
   (if (>= box (bm-count model))
     (return 0))
   (let [^I32 row (* box (bm-stride))
-        ^I32 pct (cells-at model (+ row (bm-block-pct)))]
-    (if (== (sz-is-auto pct) 0)
+        ^I32 pct (cells-at model (+ row (bm-block-pct)))
+        ^:mut ^I32 kept 0]
+    (if (and (== (sz-is-auto pct) 0) (and (== (sz-is-auto cblock) 1) (== (bit-and pend 5) 5)))
+      (set kept 1))
+    (if (and (== (sz-is-auto pct) 0) (== kept 0))
       (do (if (== (sz-is-auto cblock) 0)
             (let [^I32 v (lu-add (lu-scale cblock pct 6400)
                                  (cells-at model (+ row (bm-block-pct-add))))]
@@ -795,19 +814,84 @@
             (if (== (bit-and (mp-flags model box) 256) 0) (set inner (sz-auto))))
           (if (== (sz-is-auto inner) 1)
             (set inner (bm-stretched-block model facts box stretch)))))
-    (let [^I32 n (bx-at boxes box (bf-count))
-          ^I32 kstretch (bm-stretch-cb model facts boxes box inner)
-          ^:mut ^I32 k 0]
-      (while (< k n)
-        (do (let [^I32 kid (bx-kid boxes kids box k)]
-              (bm-resolve-blocks-in model facts boxes kids kid inner kstretch))
-            (set k (+ k 1))))))
+    (let [^:mut ^I32 kpend (bit-and pend 4)]
+      (if (and (== kpend 4) (== (sz-is-auto inner) 1))
+        (if (== plain 1)
+          (set kpend (bit-or kpend (bit-and pend 1)))
+          (if (== (sz-is-auto (cells-at model (+ (* box (bm-stride)) (bm-block-pct)))) 0)
+            (set kpend 5)
+            (if (and (== (bit-and pend 2) 2)
+                     (== (sz-is-auto (bm-stretched-block model facts box 0)) 0))
+              (set kpend 5)))))
+      (let [^I32 n (bx-at boxes box (bf-count))
+            ^I32 kstretch (bm-stretch-cb model facts boxes box inner)
+            ^:mut ^I32 k 0]
+        (if (== (bit-and kpend 4) 4)
+          (set kpend (bit-or kpend (bm-pend-row model boxes box kstretch))))
+        (while (< k n)
+          (do (let [^I32 kid (bx-kid boxes kids box k)]
+                (bm-resolve-blocks-in model facts boxes kids kid inner kstretch kpend))
+              (set k (+ k 1)))))))
+  (return 0))
+
+(defn ^I32 bm-resolve-kids [^:mut ^Cells model ^:mut ^Cells facts
+                            ^Cells boxes ^Cells kids ^I32 box ^I32 inner]
+  (comment "`bm-resolve-blocks-in` for each child of `box`, whose content")
+  (comment "block size is `inner`, keeping what still cannot resolve.")
+  (let [^I32 n (bx-at boxes box (bf-count))
+        ^I32 kstretch (bm-stretch-cb model facts boxes box inner)
+        ^I32 kp (bit-or 4 (bm-pend-row model boxes box kstretch))
+        ^:mut ^I32 k 0]
+    (while (< k n)
+      (do (let [^I32 kid (bx-kid boxes kids box k)]
+            (bm-resolve-blocks-in model facts boxes kids kid inner kstretch kp))
+          (set k (+ k 1)))))
   (return 0))
 
 (defn ^:pub ^I32 bm-resolve-blocks [^:mut ^Cells model ^:mut ^Cells facts
                                     ^Cells boxes ^Cells kids ^I32 box
                                     ^I32 cblock]
-  (return (bm-resolve-blocks-in model facts boxes kids box cblock (sz-auto))))
+  (return (bm-resolve-blocks-in model facts boxes kids box cblock (sz-auto) 0)))
+
+(defn ^:pub ^I32 bm-resolve-blocks-keep [^:mut ^Cells model ^:mut ^Cells facts
+                                         ^Cells boxes ^Cells kids ^I32 box
+                                         ^I32 cblock]
+  (comment "D1457: `bm-resolve-blocks`, keeping (not spending) a percentage")
+  (comment "block size whose containing block is a stretched item of a flex")
+  (comment "row that layout sizes; `bm-resolve-stretched` resolves it once")
+  (comment "an unpaginated layout has sized the item, and spends the rest.")
+  (return (bm-resolve-blocks-in model facts boxes kids box cblock (sz-auto) 4)))
+
+(defn ^:pub ^I32 bm-pending-pct [^Cells model ^I32 box]
+  (comment "1 where `box`'s percentage block size was kept (D1457).")
+  (if (>= box (bm-count model)) (return 0))
+  (if (== (sz-is-auto (bm-at model box (bm-block-pct))) 0) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 bm-resolve-stretched [^:mut ^Cells model ^:mut ^Cells facts
+                                       ^Cells boxes ^Cells kids ^I32 box
+                                       ^I32 size]
+  (comment "D1457: `box`'s children's kept percentages against its laid-out")
+  (comment "border-box block size `size` (css-flexbox-1 9.4 step 11).")
+  (let [^I32 inner (- size (+ (lu-clamp (bm-at model box (bm-edges-block-start)))
+                              (lu-clamp (bm-at model box (bm-edges-block-end)))))]
+    (if (< inner 0) (return (bm-resolve-kids model facts boxes kids box 0)))
+    (comment "AND THE ITEM KEEPS THAT SIZE: the line's cross size was")
+    (comment "decided with the percentages `auto`, so what they add")
+    (comment "overflows the item rather than growing it and the line.")
+    (let [^I32 hi (bm-block-max-of model box)]
+      (if (or (< hi 0) (> hi inner))
+        (cells-set model (+ (* box (bm-stride)) (bm-max-block)) inner)))
+    (return (bm-resolve-kids model facts boxes kids box inner))))
+
+(defn ^:pub ^I32 bm-spend-pending [^:mut ^Cells model]
+  (comment "D1457: every percentage still kept reads as `auto`, as")
+  (comment "`bm-resolve-blocks` leaves one it cannot resolve.")
+  (let [^I32 n (bm-count model) ^:mut ^I32 b 0]
+    (while (< b n)
+      (do (cells-set model (+ (* b (bm-stride)) (bm-block-pct)) (sz-auto))
+          (set b (+ b 1)))))
+  (return 0))
 
 (defn ^:pub ^I32 bm-set-bound-pct [^:mut ^Cells model ^I32 box ^I32 which
                                    ^I32 pct]
@@ -2394,6 +2478,14 @@
                             (bk-no))
                       (return 1)))))))
           (set r (+ r 1))))
+    (comment "D1457: AND A CHILD THAT STARTED HERE AND BROKE BEFORE ITS FIRST")
+    (comment "CHILD (`bl-avoid-first`) placed nothing but its start edge: the")
+    (comment "break before it is the same break, taken whole.")
+    (if (== to from)
+      (if (and (== (fr-at frags to (ff-break)) 0)
+               (== (bl-line-count lines (fr-at frags to (ff-box))) 0))
+        (if (== (bl-resumed tokens (fr-at frags to (ff-box))) 0)
+          (return 1))))
     (return 0)))
 
 (defn ^:pub ^I32 bl-inside-base [] (return 536870912))
@@ -2603,13 +2695,52 @@
   (if (== (bk-avoids (bl-break-at brk kid (bl-inside)) kind) 0) (return 0))
   (return 1))
 
-(defn ^I32 bl-walk-at-top [^I32 room ^I32 prev ^I32 pageroom]
+(defn ^I32 bl-top-box [^Cells tokens ^Cells boxes]
+  (comment "D1457: the box whose walk starts at a fragmentainer's top below")
+  (comment "only its ancestors' start edges, or -1: (box + 1) * 1024 in the")
+  (comment "frame flags cell, whose own bits are below 1024. Its parent's")
+  (comment "walk overlays it while it lays that box out against the room.")
+  (let [^I32 at (+ (bx-count boxes) 2)]
+    (if (>= at (cells-len tokens)) (return -1))
+    (return (- (quot (cells-at tokens at) 1024) 1))))
+
+(defn ^I32 bl-top-flags [^Cells tokens ^Cells boxes ^I32 kid]
+  (comment "The frame flags cell naming `kid` as `bl-top-box`.")
+  (return (+ (rem (cells-at tokens (+ (bx-count boxes) 2)) 1024)
+             (* (+ kid 1) 1024))))
+
+(defn ^I32 bl-walk-at-top [^I32 room ^I32 prev ^I32 pageroom ^Cells tokens
+                           ^Cells boxes ^I32 box]
   (comment "D1449: whether a walk's next child is the first thing in flow at")
   (comment "a fragmentainer's top -- below its parent's start edge only.")
+  (comment "D1457: or below several ancestors' (`bl-top-box` names `box`).")
   (if (== room (lu-none)) (return 0))
   (if (== pageroom (lu-none)) (return 0))
   (if (>= prev 0) (return 0))
-  (if (< room pageroom) (return 0))
+  (if (< room pageroom)
+    (if (!= (bl-top-box tokens boxes) box) (return 0)))
+  (return 1))
+
+(defn ^I32 bl-avoid-first [^Cells brk ^I32 kid ^I32 room ^I32 ksize ^I32 kind
+                           ^I32 pageroom ^I32 shortcol ^I32 attop ^I32 resumed
+                           ^I32 prev]
+  (comment "D1457: whether a walk stops BEFORE its first child, a")
+  (comment "`break-inside: avoid` box taller than a whole fragmentainer, where")
+  (comment "the walk does not start at its top: the break before the child is")
+  (comment "the box's own (css-break-3 4.1's class A, propagated), and the next")
+  (comment "fragmentainer's top is where 4.4 relaxes the avoid")
+  (comment "(`bl-avoid-relaxed`). Its first child was taken whole and sliced.")
+  (comment "Not in a continuation, which is at its top: one empty fragment at")
+  (comment "most, so the walk still progresses.")
+  (if (== room (lu-none)) (return 0))
+  (if (== pageroom (lu-none)) (return 0))
+  (if (== shortcol 1) (return 0))
+  (if (>= prev 0) (return 0))
+  (if (== resumed 1) (return 0))
+  (if (== attop 1) (return 0))
+  (if (<= ksize pageroom) (return 0))
+  (if (<= (bl-break-at brk kid (bl-inside)) -1173001) (return 0))
+  (if (== (bk-avoids (bl-break-at brk kid (bl-inside)) kind) 0) (return 0))
   (return 1))
 
 (defn ^I32 bl-again-ok [^Cells brk ^I32 kid ^I32 room ^I32 left ^I32 kind
@@ -7380,9 +7511,12 @@
                             (if (== gcarry 1)
                               (if (== wrow r0)
                                 (set wsplit 1)))
+                            (comment "D1457: only `r0`'s items were started on")
+                            (comment "the page before; a band split again below it")
+                            (comment "(`gsplit` past `r0`) starts its later rows'")
+                            (comment "items fresh, whose untouched tokens read as")
+                            (comment "finished.")
                             (if (== wrow r0)
-                              (set wsin ginside))
-                            (if (== wrow gsplit)
                               (set wsin ginside))
                             (if (== wsplit 1)
                               (set wf (bl-row-item frags links results struts
@@ -10727,25 +10861,34 @@
                         (let [^I32 left0 (bl-room-left struts inner kidroom
                                                        content escaping cleared
                                                        kstart)
-                              ^I32 left (bl-inside-left upto k ksize left0)]
+                              ^I32 left (bl-inside-left upto k ksize left0)
+                              ^I32 wattop (bl-walk-at-top room prev
+                                                          (bl-page-room tokens boxes)
+                                                          tokens boxes box)]
                           (if (or (== (bl-again-ok brk kid kidroom left kind
                                                    floatsonly) 1)
                                   (== (bl-avoid-relaxed brk kid kidroom left kind
                                                         (bl-page-room tokens boxes)
                                                         (bl-short-column tokens boxes)
-                                                        (bl-walk-at-top room prev
-                                                                        (bl-page-room tokens boxes))) 1))
-                            (do (cells-drop frags fmark)
+                                                        wattop) 1))
+                            (let [^I32 tmark (cells-len tokens)]
+                                (cells-drop frags fmark)
                                 (cells-drop results rmark)
                                 (cells-drop links lmark)
                                 (cells-drop kidbuf bmark)
                                 (cells-drop flts qmark)
+                                (comment "D1457: A CHILD AT THE TOP is told so, for")
+                                (comment "its own first child (`bl-top-box`).")
+                                (if (and (== wattop 1) (< (+ (bx-count boxes) 2) (cells-len tokens)))
+                                  (let [^I32 topflags (bl-top-flags tokens boxes kid)]
+                                    (bl-tok-set tokens (+ (bx-count boxes) 2) topflags)))
                                 (set kidfrag
                                      (bl-kid frags links results struts
                                              kidbuf boxes kids facts cands
                                              model flts brk lines tokens
                                              intr heights kid kavail
                                              left -1 kind mode dir qin qtop))
+                                (bl-tok-undo tokens tmark)
                                 (set kstart (bl-after-break
                                               (br-at results kidfrag
                                                      (br-margin-start))
@@ -10794,9 +10937,17 @@
                         (set clrheld kthrough)
                         (if (== kthrough 0)
                           (set clrheld 0)))
-                      (if (>= (+ illegal
-                                 (bl-defer struts inner kidroom content escaping
-                                           cleared kstart ksize (+ attached occupied)))
+                      (if (>= (+ (+ illegal
+                                    (bl-defer struts inner kidroom content escaping
+                                              cleared kstart ksize (+ attached occupied)))
+                                 (* (- 1 kidcut)
+                                    (bl-avoid-first brk kid kidroom ksize kind
+                                                    (bl-page-room tokens boxes)
+                                                    (bl-short-column tokens boxes)
+                                                    (bl-walk-at-top room prev
+                                                                    (bl-page-room tokens boxes)
+                                                                    tokens boxes box)
+                                                    resumed prev)))
                               1)
                         (do (cells-drop frags fmark)
                             (cells-drop results rmark)

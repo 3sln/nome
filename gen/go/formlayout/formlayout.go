@@ -150,6 +150,23 @@ func FlTextInset(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *
 	return 0
 }
 
+func FlEndInset(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, box int32) int32 {
+	var el int32 = boxtree.BxAt(boxes, box, boxtree.BfEl())
+	if el < 0 {
+		return 0
+	}
+	if dom.NodeAt(nodes, el, dom.NfTag()) != tags.TagSelect() {
+		return 0
+	}
+	if formvalue.FcListbox(nodes, attrs, text, el) > 0 {
+		return 0
+	}
+	if FlTextInset(boxes, nodes, attrs, text, t, rows, box) == 0 {
+		return 0
+	}
+	return 768
+}
+
 func FlDateSpacing(nodes *port.Cells, attrs *port.Cells, source *port.Cells, el int32, cps *port.Cells, buf *port.Cells) int32 {
 	cpsV := cps.V
 	if formvalue.FcType(nodes, attrs, source, el) != 18 {

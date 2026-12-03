@@ -658,7 +658,23 @@ pub(crate) fn bm_stretched_block(model: &mut crate::port::Cells, facts: &mut cra
     }
     return v;
 }
-pub(crate) fn bm_resolve_blocks_in(mut model: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, r#box: i32, cblock: i32, stretch: i32) -> i32 {
+pub(crate) fn bm_pend_row(model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, r#box: i32, kstretch: i32) -> i32 {
+    // D1457: whether `box` is a flex ROW whose stretched items' block
+    // size only its layout decides (`bm-stretch-cb` gave none):
+    // css-flexbox-1 9.4 step 11 lays such an item out again at its
+    // used size, definite for its children's percentages.
+    if sz_is_auto(kstretch) == 0 {
+        return 0;
+    }
+    if bx_at(boxes, r#box, bf_inner()) != it_flex() {
+        return 0;
+    }
+    if bm_at(model, r#box, bm_flex_dir()) >= 2 {
+        return 0;
+    }
+    return 2;
+}
+pub(crate) fn bm_resolve_blocks_in(mut model: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, r#box: i32, cblock: i32, stretch: i32, pend: i32) -> i32 {
     // Every percentage block size below `box`, top-down, against
     // the containing block's DEFINITE block size `cblock` -- `sz-auto`
     // when it has none, where a percentage stays `auto` (§10.5). A
@@ -666,6 +682,12 @@ pub(crate) fn bm_resolve_blocks_in(mut model: &mut crate::port::Cells, mut facts
     // definite exactly when it is not `auto`; an inline box hands on
     // its container's. The root's is the initial containing block's,
     // the page area (D883).
+    // D1457: `pend` is bits. 4: keep a percentage that cannot resolve
+    // yet where layout will make its containing block definite, for
+    // `bm-resolve-stretched`; 1: this box's containing block is such
+    // a box (a stretched item of a flex row, `bm-pend-row`, or a box
+    // whose own percentage was kept); 2: this box is an item of such
+    // a row. Without 4 nothing is kept, as before.
     if r#box < 0 {
         return 0;
     }
@@ -674,7 +696,11 @@ pub(crate) fn bm_resolve_blocks_in(mut model: &mut crate::port::Cells, mut facts
     }
     let row: i32 = r#box * bm_stride();
     let pct: i32 = crate::port::cells_at(model, row + bm_block_pct());
-    if sz_is_auto(pct) == 0 {
+    let mut kept: i32 = 0;
+    if (sz_is_auto(pct) == 0) && ((sz_is_auto(cblock) == 1) && ((pend & 5) == 5)) {
+        kept = 1;
+    }
+    if (sz_is_auto(pct) == 0) && (kept == 0) {
         if sz_is_auto(cblock) == 0 {
             let v: i32 = lu_add(lu_scale(cblock, pct, 6400), crate::port::cells_at(model, row + bm_block_pct_add()));
             // AND WHAT A `calc()` ADDS (D908), nought for a bare one.
@@ -768,18 +794,89 @@ pub(crate) fn bm_resolve_blocks_in(mut model: &mut crate::port::Cells, mut facts
             inner = bm_stretched_block(model, facts, r#box, stretch);
         }
     }
+    let mut kpend: i32 = pend & 4;
+    if (kpend == 4) && (sz_is_auto(inner) == 1) {
+        if plain == 1 {
+            kpend |= pend & 1;
+        } else if sz_is_auto(crate::port::cells_at(model, (r#box * bm_stride()) + bm_block_pct())) == 0 {
+            kpend = 5;
+        } else if ((pend & 2) == 2) && (sz_is_auto(bm_stretched_block(model, facts, r#box, 0)) == 0) {
+            kpend = 5;
+        }
+    }
     let n: i32 = bx_at(boxes, r#box, bf_count());
     let kstretch: i32 = bm_stretch_cb(model, facts, boxes, r#box, inner);
     let mut k: i32 = 0;
+    if (kpend & 4) == 4 {
+        kpend |= bm_pend_row(model, boxes, r#box, kstretch);
+    }
     while k < n {
         let kid: i32 = bx_kid(boxes, kids, r#box, k);
-        bm_resolve_blocks_in(model, facts, boxes, kids, kid, inner, kstretch);
+        bm_resolve_blocks_in(model, facts, boxes, kids, kid, inner, kstretch, kpend);
+        k += 1;
+    }
+    return 0;
+}
+pub(crate) fn bm_resolve_kids(mut model: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, r#box: i32, inner: i32) -> i32 {
+    // `bm-resolve-blocks-in` for each child of `box`, whose content
+    // block size is `inner`, keeping what still cannot resolve.
+    let n: i32 = bx_at(boxes, r#box, bf_count());
+    let kstretch: i32 = bm_stretch_cb(model, facts, boxes, r#box, inner);
+    let kp: i32 = 4 | bm_pend_row(model, boxes, r#box, kstretch);
+    let mut k: i32 = 0;
+    while k < n {
+        let kid: i32 = bx_kid(boxes, kids, r#box, k);
+        bm_resolve_blocks_in(model, facts, boxes, kids, kid, inner, kstretch, kp);
         k += 1;
     }
     return 0;
 }
 pub fn bm_resolve_blocks(mut model: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, r#box: i32, cblock: i32) -> i32 {
-    return bm_resolve_blocks_in(model, facts, boxes, kids, r#box, cblock, sz_auto());
+    return bm_resolve_blocks_in(model, facts, boxes, kids, r#box, cblock, sz_auto(), 0);
+}
+pub fn bm_resolve_blocks_keep(mut model: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, r#box: i32, cblock: i32) -> i32 {
+    // D1457: `bm-resolve-blocks`, keeping (not spending) a percentage
+    // block size whose containing block is a stretched item of a flex
+    // row that layout sizes; `bm-resolve-stretched` resolves it once
+    // an unpaginated layout has sized the item, and spends the rest.
+    return bm_resolve_blocks_in(model, facts, boxes, kids, r#box, cblock, sz_auto(), 4);
+}
+pub fn bm_pending_pct(model: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // 1 where `box`'s percentage block size was kept (D1457).
+    if r#box >= bm_count(model) {
+        return 0;
+    }
+    if sz_is_auto(bm_at(model, r#box, bm_block_pct())) == 0 {
+        return 1;
+    }
+    return 0;
+}
+pub fn bm_resolve_stretched(mut model: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, r#box: i32, size: i32) -> i32 {
+    // D1457: `box`'s children's kept percentages against its laid-out
+    // border-box block size `size` (css-flexbox-1 9.4 step 11).
+    let inner: i32 = size - (lu_clamp(bm_at(model, r#box, bm_edges_block_start())) + lu_clamp(bm_at(model, r#box, bm_edges_block_end())));
+    if inner < 0 {
+        return bm_resolve_kids(model, facts, boxes, kids, r#box, 0);
+    }
+    // AND THE ITEM KEEPS THAT SIZE: the line's cross size was
+    // decided with the percentages `auto`, so what they add
+    // overflows the item rather than growing it and the line.
+    let hi: i32 = bm_block_max_of(model, r#box);
+    if (hi < 0) || (hi > inner) {
+        crate::port::cells_set(model, (r#box * bm_stride()) + bm_max_block(), inner);
+    }
+    return bm_resolve_kids(model, facts, boxes, kids, r#box, inner);
+}
+pub fn bm_spend_pending(mut model: &mut crate::port::Cells) -> i32 {
+    // D1457: every percentage still kept reads as `auto`, as
+    // `bm-resolve-blocks` leaves one it cannot resolve.
+    let n: i32 = bm_count(model);
+    let mut b: i32 = 0;
+    while b < n {
+        crate::port::cells_set(model, (b * bm_stride()) + bm_block_pct(), sz_auto());
+        b += 1;
+    }
+    return 0;
 }
 pub fn bm_set_bound_pct(mut model: &mut crate::port::Cells, r#box: i32, which: i32, pct: i32) -> i32 {
     // A percentage clamp: `which` 0 is the minimum, 1 the maximum;
@@ -2209,6 +2306,16 @@ pub(crate) fn bl_illegal_within(frags: &mut crate::port::Cells, brk: &mut crate:
         }
         r += 1;
     }
+    // D1457: AND A CHILD THAT STARTED HERE AND BROKE BEFORE ITS FIRST
+    // CHILD (`bl-avoid-first`) placed nothing but its start edge: the
+    // break before it is the same break, taken whole.
+    if to == from {
+        if (fr_at(frags, to, ff_break()) == 0) && (bl_line_count(lines, fr_at(frags, to, ff_box())) == 0) {
+            if bl_resumed(tokens, fr_at(frags, to, ff_box())) == 0 {
+                return 1;
+            }
+        }
+    }
     return 0;
 }
 pub fn bl_inside_base() -> i32 {
@@ -2458,9 +2565,25 @@ pub(crate) fn bl_avoid_relaxed(brk: &mut crate::port::Cells, kid: i32, room: i32
     }
     return 1;
 }
-pub(crate) fn bl_walk_at_top(room: i32, prev: i32, pageroom: i32) -> i32 {
+pub(crate) fn bl_top_box(tokens: &mut crate::port::Cells, boxes: &mut crate::port::Cells) -> i32 {
+    // D1457: the box whose walk starts at a fragmentainer's top below
+    // only its ancestors' start edges, or -1: (box + 1) * 1024 in the
+    // frame flags cell, whose own bits are below 1024. Its parent's
+    // walk overlays it while it lays that box out against the room.
+    let at: i32 = bx_count(boxes) + 2;
+    if at >= crate::port::cells_len(tokens) {
+        return -1;
+    }
+    return (crate::port::cells_at(tokens, at) / 1024) - 1;
+}
+pub(crate) fn bl_top_flags(tokens: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kid: i32) -> i32 {
+    // The frame flags cell naming `kid` as `bl-top-box`.
+    return (crate::port::cells_at(tokens, bx_count(boxes) + 2) % 1024) + ((kid + 1) * 1024);
+}
+pub(crate) fn bl_walk_at_top(room: i32, prev: i32, pageroom: i32, tokens: &mut crate::port::Cells, boxes: &mut crate::port::Cells, r#box: i32) -> i32 {
     // D1449: whether a walk's next child is the first thing in flow at
     // a fragmentainer's top -- below its parent's start edge only.
+    // D1457: or below several ancestors' (`bl-top-box` names `box`).
     if room == lu_none() {
         return 0;
     }
@@ -2471,6 +2594,46 @@ pub(crate) fn bl_walk_at_top(room: i32, prev: i32, pageroom: i32) -> i32 {
         return 0;
     }
     if room < pageroom {
+        if bl_top_box(tokens, boxes) != r#box {
+            return 0;
+        }
+    }
+    return 1;
+}
+pub(crate) fn bl_avoid_first(brk: &mut crate::port::Cells, kid: i32, room: i32, ksize: i32, kind: i32, pageroom: i32, shortcol: i32, attop: i32, resumed: i32, prev: i32) -> i32 {
+    // D1457: whether a walk stops BEFORE its first child, a
+    // `break-inside: avoid` box taller than a whole fragmentainer, where
+    // the walk does not start at its top: the break before the child is
+    // the box's own (css-break-3 4.1's class A, propagated), and the next
+    // fragmentainer's top is where 4.4 relaxes the avoid
+    // (`bl-avoid-relaxed`). Its first child was taken whole and sliced.
+    // Not in a continuation, which is at its top: one empty fragment at
+    // most, so the walk still progresses.
+    if room == lu_none() {
+        return 0;
+    }
+    if pageroom == lu_none() {
+        return 0;
+    }
+    if shortcol == 1 {
+        return 0;
+    }
+    if prev >= 0 {
+        return 0;
+    }
+    if resumed == 1 {
+        return 0;
+    }
+    if attop == 1 {
+        return 0;
+    }
+    if ksize <= pageroom {
+        return 0;
+    }
+    if bl_break_at(brk, kid, bl_inside()) <= -1173001 {
+        return 0;
+    }
+    if bk_avoids(bl_break_at(brk, kid, bl_inside()), kind) == 0 {
         return 0;
     }
     return 1;
@@ -7158,10 +7321,12 @@ pub(crate) fn bl_grid_run(mut frags: &mut crate::port::Cells, mut links: &mut cr
                                 wsplit = 1;
                             }
                         }
+                        // D1457: only `r0`'s items were started on
+                        // the page before; a band split again below it
+                        // (`gsplit` past `r0`) starts its later rows'
+                        // items fresh, whose untouched tokens read as
+                        // finished.
                         if wrow == r0 {
-                            wsin = ginside;
-                        }
-                        if wrow == gsplit {
                             wsin = ginside;
                         }
                         if wsplit == 1 {
@@ -10393,13 +10558,22 @@ pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate:
                     if again == 1 {
                         let left0: i32 = bl_room_left(struts, inner, kidroom, content, escaping, cleared, kstart);
                         let left: i32 = bl_inside_left(upto, k, ksize, left0);
-                        if (bl_again_ok(brk, kid, kidroom, left, kind, floatsonly) == 1) || (bl_avoid_relaxed(brk, kid, kidroom, left, kind, bl_page_room(tokens, boxes), bl_short_column(tokens, boxes), bl_walk_at_top(room, prev, bl_page_room(tokens, boxes))) == 1) {
+                        let wattop: i32 = bl_walk_at_top(room, prev, bl_page_room(tokens, boxes), tokens, boxes, r#box);
+                        if (bl_again_ok(brk, kid, kidroom, left, kind, floatsonly) == 1) || (bl_avoid_relaxed(brk, kid, kidroom, left, kind, bl_page_room(tokens, boxes), bl_short_column(tokens, boxes), wattop) == 1) {
+                            let tmark: i32 = crate::port::cells_len(tokens);
                             crate::port::cells_drop(frags, fmark);
                             crate::port::cells_drop(results, rmark);
                             crate::port::cells_drop(links, lmark);
                             crate::port::cells_drop(kidbuf, bmark);
                             crate::port::cells_drop(flts, qmark);
+                            // D1457: A CHILD AT THE TOP is told so, for
+                            // its own first child (`bl-top-box`).
+                            if (wattop == 1) && ((bx_count(boxes) + 2) < crate::port::cells_len(tokens)) {
+                                let topflags: i32 = bl_top_flags(tokens, boxes, kid);
+                                bl_tok_set(tokens, bx_count(boxes) + 2, topflags);
+                            }
                             kidfrag = bl_kid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, kavail, left, -1, kind, mode, dir, qin, qtop);
+                            bl_tok_undo(tokens, tmark);
                             kstart = bl_after_break(br_at(results, kidfrag, br_margin_start()), resumed, attached, entry_forced);
                             kend = br_at(results, kidfrag, br_margin_end());
                             kthrough = br_at(results, kidfrag, br_through());
@@ -10434,7 +10608,7 @@ pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate:
                     } else if kthrough == 0 {
                         clrheld = 0;
                     }
-                    if (illegal + bl_defer(struts, inner, kidroom, content, escaping, cleared, kstart, ksize, attached + occupied)) >= 1 {
+                    if ((illegal + bl_defer(struts, inner, kidroom, content, escaping, cleared, kstart, ksize, attached + occupied)) + ((1 - kidcut) * bl_avoid_first(brk, kid, kidroom, ksize, kind, bl_page_room(tokens, boxes), bl_short_column(tokens, boxes), bl_walk_at_top(room, prev, bl_page_room(tokens, boxes), tokens, boxes, r#box), resumed, prev))) >= 1 {
                         crate::port::cells_drop(frags, fmark);
                         crate::port::cells_drop(results, rmark);
                         crate::port::cells_drop(links, lmark);
