@@ -15,7 +15,7 @@ with tempfile.TemporaryDirectory(prefix='nome-math-formula-reference-') as folde
  work=Path(folder)
  try:
   chrome=api['Chrome'](work,server.origin)
-  assert chrome.version.rsplit(' ',1)[-1]==manifest['chrome'].rsplit(' ',1)[-1], 'renderer version differs from pin'
+  assert chrome.version.rsplit(' ',1)[-1]==manifest['supplementary_chrome'].rsplit(' ',1)[-1], 'renderer version differs from pin'
   pdf=work/'math.pdf';word_pdf=work/'words.pdf'
   chrome.render({'id':doc['manual_reference'][:-5]},pdf);chrome.render({'id':doc['manual_word_source'][:-5]},word_pdf)
   api['run'](['node','kin/scripts/acceptance-chrome.mjs',chrome.endpoint,server.origin+'/'+doc['id']+'.html',work/'original.pdf',work/'metrics.json'])

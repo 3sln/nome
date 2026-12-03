@@ -70,7 +70,7 @@ try:
         print(f'  PASS {name}: four identical PDFs, {actual_forms} Form(s), {actual_do} Do, zero Image XObjects; Chrome whole page + RGB; warm/reordered engine and loopback HTTP',flush=True)
         print('  scores:',result,flush=True)
     layout=json.loads((api['CORPUS']/'svginput/inline-layout-reference.json').read_text())
-    assert layout['chrome']==manifest['chrome'],'supplementary Chrome version pin'
+    assert layout['chrome']==manifest['supplementary_chrome'],'supplementary Chrome version pin'
     document=layout['spec'];source=api['CORPUS']/(document['id']+'.html')
     assert hashlib.sha256(source.read_bytes()).hexdigest()==layout['sha256'],'supplementary source changed'
     folder=work/'inline-layout';folder.mkdir(exist_ok=True);first=None
@@ -92,7 +92,7 @@ try:
     print('  PASS inline layout: four identical vector PDFs; pinned Chrome sizing, nested viewports, baseline, vertical-align and visible overflow',result,flush=True)
     for extra in ('consumer-layout','nested-images','gradients','compositing','text','patterns-markers'):
         layout=json.loads((api['CORPUS']/('svginput/'+extra+'-reference.json')).read_text())
-        assert (layout['chrome'].split()[-1]==manifest['chrome'].split()[-1] if extra=='patterns-markers' else layout['chrome']==manifest['chrome']),'supplementary Chrome pin'
+        assert (layout['chrome'].split()[-1]==manifest['supplementary_chrome'].split()[-1] if extra=='patterns-markers' else layout['chrome']==manifest['supplementary_chrome']),'supplementary Chrome pin'
         document=layout['spec']
         if extra=='patterns-markers':assert hashlib.sha256(Path('kin/scripts/svgpattern-oracle.mjs').read_bytes()).hexdigest()==layout['normalizer_sha256'],'normalizer changed: regenerate explicitly'
         assert hashlib.sha256((api['CORPUS']/(document['id']+'.html')).read_bytes()).hexdigest()==layout['sha256']

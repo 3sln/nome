@@ -45,6 +45,11 @@ SHA-256 hashes, raster settings, page dimensions, extracted word sequences and
 zlib-compressed 4×4-pixel ink averages. Graphic regions additionally retain compressed RGB samples. `--verify` refuses stale inputs/settings. `--regenerate` is
 explicit and full-corpus only, never a side effect of verification. Regeneration
 can exit nonzero: saving Chrome's answer does not make nome's failures pass.
+A Chrome bump captures first with `--regenerate --reference-out <scratch file>`
+(no pin check, committed file untouched), diffs every record, and only then
+replaces the reference and the `chrome` pin; the procedure is in
+`docs/research/acceptance.md` (D1456). `supplementary_chrome` pins the separate
+manual, `svginput` and `vectorpath` oracles.
 
 Comparison uses Poppler for both PDFs, grayscale at 96 dpi, aligned at the
 physical page origin. Each page reports mean absolute difference between ink

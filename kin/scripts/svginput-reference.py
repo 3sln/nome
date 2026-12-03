@@ -17,7 +17,7 @@ with tempfile.TemporaryDirectory(prefix='nome-inline-oracle-') as tmp:
     work=Path(tmp);server=api['FixtureServer']([document['id']+'.html',oracle['id']+'.html'])
     chrome=api['Chrome'](work,server.origin)
     try:
-        assert chrome.version==manifest['chrome'],'Chrome version pin differs'
+        assert chrome.version==manifest['supplementary_chrome'],'Chrome version pin differs'
         chrome.render(oracle,work/'chrome.pdf')
         if document.get('word_source'):chrome.render(dict(document,id=document['word_source']),work/'words.pdf')
         actual={'chrome':chrome.version,

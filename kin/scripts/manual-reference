@@ -7,11 +7,11 @@ import argparse, hashlib, json, runpy, tempfile
 api=runpy.run_path(str(Path(__file__).with_name('acceptance')),run_name='manual_reference_api')
 p=argparse.ArgumentParser();p.add_argument('--regenerate',action='store_true',required=True);p.parse_args()
 api['disk_check']();corpus=api['CORPUS'];manifest=json.loads((corpus/'manifest.json').read_text())
-output={'schema':1,'chrome':manifest['chrome'],'raster':manifest['raster'],'documents':{}}
+output={'schema':1,'chrome':manifest['supplementary_chrome'],'raster':manifest['raster'],'documents':{}}
 with tempfile.TemporaryDirectory(prefix='nome-manual-reference-') as temp:
     work=Path(temp);chrome=api['Chrome'](work)
     try:
-        assert chrome.version==manifest['chrome'],'Chrome version differs from manifest'
+        assert chrome.version==manifest['supplementary_chrome'],'Chrome version differs from manifest'
         for doc in manifest['documents']:
             if 'manual_reference' not in doc:continue
             source=corpus/doc['manual_reference'];html=source.read_text()

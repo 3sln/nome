@@ -1,0 +1,19 @@
+old Google Chrome 155.0.8059.85 new Google Chrome 158.0.8127.107
+fingerprints same
+raster same
+schema same
+invoice-gradient-header          parts=['source_chrome'] pages 1->1 size_changed=False maxMAE=0.00000 maxInk=0.0000 text_edits=[] fails=[]
+report-gradient-cover            parts=['source_chrome'] pages 1->1 size_changed=False maxMAE=0.00000 maxInk=0.0000 text_edits=[] fails=[]
+label-gradient-stripes           parts=['source_chrome'] pages 1->1 size_changed=False maxMAE=0.00000 maxInk=0.0000 text_edits=[] fails=[]
+letter-woff2                     parts=['source_chrome'] pages 1->1 size_changed=False maxMAE=0.00000 maxInk=0.0000 text_edits=[] fails=[]
+webp-lossless                    parts=['source_chrome'] pages 1->1 size_changed=False maxMAE=0.00000 maxInk=0.0000 text_edits=[] fails=[]
+webp-lossy                       parts=['source_chrome'] pages 1->1 size_changed=False maxMAE=0.00000 maxInk=0.0000 text_edits=[] fails=[]
+webp-first-frame                 parts=['source_chrome'] pages 1->1 size_changed=False maxMAE=0.00000 maxInk=0.0000 text_edits=[] fails=[]
+svg-masks                        parts=['source_chrome'] pages 1->1 size_changed=False maxMAE=0.00000 maxInk=0.0000 text_edits=[] fails=[]
+variables-dispatch               parts=['source_chrome'] pages 1->1 size_changed=False maxMAE=0.00000 maxInk=0.0000 text_edits=[] fails=[]
+dispatch-color-palette           parts=['source_chrome'] pages 1->1 size_changed=False maxMAE=0.00000 maxInk=0.0000 text_edits=[] fails=[]
+report-inline-badges             parts=['source_chrome'] pages 1->1 size_changed=False maxMAE=0.00000 maxInk=0.0000 text_edits=[] fails=[]
+letter-inline-fragments          parts=['source_chrome'] pages 3->3 size_changed=False maxMAE=0.00000 maxInk=0.0000 text_edits=[] fails=[]
+report-inline-opacity            parts=['source_chrome'] pages 1->1 size_changed=False maxMAE=0.00000 maxInk=0.0000 text_edits=[] fails=[]
+invoice-tabular-figures          parts=['capture_chrome'] pages 1->1 size_changed=False maxMAE=0.00000 maxInk=0.0000 text_edits=[] fails=[]
+identical 58 changed 14

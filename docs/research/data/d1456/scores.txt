@@ -1,0 +1,74 @@
+live==before True verify==before True
+EX invoice-single                   mae 0.00615/0.012 (0.0059)  ink 0.2011/0.22 (0.0189) text 0.0000 {'max_ink_diff': 0.22}
+EX invoice-services                 mae 0.00506/0.012 (0.0069)  ink 0.1858/0.21 (0.0242) text 0.0000 {'max_ink_diff': 0.21}
+EX invoice-multipage                mae 0.01097/0.012 (0.0010)  ink 0.1856/0.21 (0.0244) text 0.0000 {'max_ink_diff': 0.21}
+EX invoice-spans                    mae 0.00334/0.012 (0.0087)  ink 0.1668/0.19 (0.0232) text 0.0000 {'max_ink_diff': 0.19}
+EX quote                            mae 0.00584/0.012 (0.0062)  ink 0.1931/0.22 (0.0269) text 0.0000 {'max_ink_diff': 0.22}
+EX receipt-thermal                  mae 0.00640/0.012 (0.0056)  ink 0.2910/0.31 (0.0190) text 0.0000 {'max_ink_diff': 0.31}
+EX receipt-return                   mae 0.00367/0.012 (0.0083)  ink 0.1943/0.22 (0.0257) text 0.0000 {'max_ink_diff': 0.22}
+EX letter-business                  mae 0.00958/0.012 (0.0024)  ink 0.2978/0.32 (0.0222) text 0.0000 {'max_ink_diff': 0.32}
+EX letter-window                    mae 0.00589/0.012 (0.0061)  ink 0.2781/0.3 (0.0219) text 0.0000 {'max_ink_diff': 0.3}
+EX letter-multipage                 mae 0.01709/0.018 (0.0009)  ink 0.3059/0.33 (0.0241) text 0.0000 {'max_mae': 0.018, 'max_ink_diff': 0.33}
+EX report-quarterly                 mae 0.01037/0.012 (0.0016)  ink 0.2138/0.24 (0.0262) text 0.0000 {'max_ink_diff': 0.24}
+EX report-toc                       mae 0.00855/0.012 (0.0034)  ink 0.6598/0.67 (0.0102) text 0.0327 {'max_ink_diff': 0.67}
+EX report-footnotes                 mae 0.00538/0.0065 (0.0011)  ink 0.2582/0.28 (0.0218) text 0.0000 {'max_ink_diff': 0.28, 'max_mae': 0.0065}
+EX report-audit                     mae 0.00684/0.012 (0.0052)  ink 0.1684/0.19 (0.0216) text 0.0000 {'max_ink_diff': 0.19}
+   shipping-label                   mae 0.00564/0.012 (0.0064)  ink 0.1481/0.15 (0.0019) text 0.0000 
+EX shipping-customs                 mae 0.00779/0.012 (0.0042)  ink 0.2365/0.26 (0.0235) text 0.0000 {'max_ink_diff': 0.26}
+EX product-grid                     mae 0.00472/0.012 (0.0073)  ink 0.2840/0.31 (0.0260) text 0.0000 {'max_ink_diff': 0.31}
+   product-card                     mae 0.00255/0.012 (0.0095)  ink 0.1390/0.15 (0.0110) text 0.0000 
+EX certificate                      mae 0.00306/0.012 (0.0089)  ink 0.2317/0.25 (0.0183) text 0.0000 {'max_ink_diff': 0.25}
+EX certificate-landscape            mae 0.00405/0.012 (0.0079)  ink 0.2462/0.27 (0.0238) text 0.0000 {'max_ink_diff': 0.27}
+EX statement-bank                   mae 0.01269/0.014 (0.0013)  ink 0.2846/0.31 (0.0254) text 0.0000 {'max_ink_diff': 0.31, 'max_mae': 0.014}
+EX statement-account                mae 0.00954/0.012 (0.0025)  ink 0.1935/0.22 (0.0265) text 0.0000 {'max_ink_diff': 0.22}
+EX resume                           mae 0.00914/0.012 (0.0029)  ink 0.2998/0.32 (0.0202) text 0.0222 {'max_ink_diff': 0.32}
+EX packing-list                     mae 0.00532/0.012 (0.0067)  ink 0.2137/0.24 (0.0263) text 0.0000 {'max_ink_diff': 0.24}
+   invoice-svg-logo                 mae 0.00124/0.012 (0.0108)  ink 0.0053/0.15 (0.1447) text 0.0000 
+   invoice-svg-sprites              mae 0.00131/0.012 (0.0107)  ink 0.0094/0.15 (0.1406) text 0.0000 
+   invoice-inline-svg               mae 0.00121/0.012 (0.0108)  ink 0.0052/0.15 (0.1448) text 0.0000 
+   svg-image-contexts               mae 0.00414/0.012 (0.0079)  ink 0.0238/0.15 (0.1262) text 0.0000 
+   shipping-svg-code                mae 0.00112/0.012 (0.0109)  ink 0.0073/0.15 (0.1427) text 0.0000 
+   report-svg-gradients             mae 0.00220/0.012 (0.0098)  ink 0.0102/0.15 (0.1398) text 0.0000 
+   svg-compositing-tagged           mae 0.00151/0.012 (0.0105)  ink 0.0160/0.15 (0.1340) text 0.0000 
+   report-svg-chart                 mae 0.00161/0.012 (0.0104)  ink 0.0849/0.15 (0.0651) text 0.0000 
+   svg-patterns-diagram             mae 0.00443/0.012 (0.0076)  ink 0.0281/0.15 (0.1219) text 0.0000 
+   report-math-inline               mae 0.00139/0.012 (0.0106)  ink 0.0890/0.15 (0.0610) text 0.0000 
+   report-math-formulas             mae 0.00245/0.012 (0.0095)  ink 0.1075/0.15 (0.0425) text 0.0000 
+   report-math-matrices             mae 0.00276/0.012 (0.0092)  ink 0.1322/0.15 (0.0178) text 0.0000 
+   invoice-gradient-header          mae 0.00484/0.012 (0.0072)  ink 0.0399/0.15 (0.1101) text 0.0000 
+   report-gradient-cover            mae 0.00213/0.012 (0.0099)  ink 0.0061/0.15 (0.1439) text 0.0000 
+   label-gradient-stripes           mae 0.00345/0.012 (0.0085)  ink 0.0629/0.15 (0.0871) text 0.0000 
+EX letter-woff2                     mae 0.00958/0.012 (0.0024)  ink 0.2978/0.32 (0.0222) text 0.0000 {'max_ink_diff': 0.32}
+   webp-lossless                    mae 0.00798/0.012 (0.0040)  ink 0.1127/0.15 (0.0373) text 0.0000 
+   webp-lossy                       mae 0.00909/0.012 (0.0029)  ink 0.1343/0.15 (0.0157) text 0.0000 
+EX webp-first-frame                 mae 0.00667/0.012 (0.0053)  ink 0.1630/0.18 (0.0170) text 0.0000 {'max_ink_diff': 0.18}
+   borderimage-vector               mae 0.00585/0.012 (0.0062)  ink 0.0775/0.15 (0.0725) text 0.0000 
+   borderimage-raster               mae 0.00764/0.012 (0.0044)  ink 0.0735/0.15 (0.0765) text 0.0000 
+   borderimage-gradients            mae 0.00397/0.012 (0.0080)  ink 0.0470/0.15 (0.1030) text 0.0000 
+   background-percentage-padding    mae 0.00156/0.012 (0.0104)  ink 0.0360/0.15 (0.1140) text 0.0000 
+EX leaders-dispatch                 mae 0.00452/0.012 (0.0075)  ink 0.2211/0.25 (0.0289) text 0.0000 {'max_ink_diff': 0.25}
+   svg-masks                        mae 0.00258/0.012 (0.0094)  ink 0.0135/0.15 (0.1365) text 0.0000 
+   variables-dispatch               mae 0.00168/0.012 (0.0103)  ink 0.0191/0.15 (0.1309) text 0.0000 
+   dispatch-color-palette           mae 0.00130/0.012 (0.0107)  ink 0.0049/0.15 (0.1451) text 0.0000 
+EX report-inline-badges             mae 0.00461/0.012 (0.0074)  ink 0.2675/0.28 (0.0125) text 0.0000 {'max_ink_diff': 0.28}
+EX letter-inline-fragments          mae 0.01316/0.014 (0.0008)  ink 0.1370/0.15 (0.0130) text 0.0000 {'max_mae': 0.014}
+   report-inline-opacity            mae 0.00287/0.012 (0.0091)  ink 0.0407/0.15 (0.1093) text 0.0000 
+EX letter-text-controls             mae 0.00579/0.012 (0.0062)  ink 0.2612/0.27 (0.0088) text 0.0000 {'max_ink_diff': 0.27}
+   invoice-tabular-figures          mae 0.00065/0.012 (0.0114)  ink 0.0191/0.15 (0.1309) text 0.0000 
+   report-clipped-dispatch          mae 0.00254/0.012 (0.0095)  ink 0.0447/0.15 (0.1053) text 0.0000 
+   report-transformed-dispatch      mae 0.00238/0.012 (0.0096)  ink 0.0776/0.15 (0.0724) text 0.0000 
+   report-shadow-panels             mae 0.00285/0.012 (0.0091)  ink 0.0552/0.15 (0.0948) text 0.0000 
+   memo-text-shadows                mae 0.00473/0.012 (0.0073)  ink 0.1485/0.15 (0.0015) text 0.0000 
+   review-outline-cards             mae 0.00544/0.012 (0.0066)  ink 0.0879/0.15 (0.0621) text 0.0000 
+   sizing-ratio-cards               mae 0.00444/0.012 (0.0076)  ink 0.0840/0.15 (0.0660) text 0.0000 
+   type-alignment-register          mae 0.00106/0.012 (0.0109)  ink 0.0203/0.15 (0.1297) text 0.0000 
+   layout-math-register             mae 0.00076/0.012 (0.0112)  ink 0.0085/0.15 (0.1415) text 0.0000 
+   counter-style-register           mae 0.00095/0.012 (0.0110)  ink 0.0195/0.15 (0.1305) text 0.0000 
+   clipped-production-cards         mae 0.00109/0.012 (0.0109)  ink 0.0109/0.15 (0.1391) text 0.0000 
+   masked-production-cards          mae 0.00168/0.012 (0.0103)  ink 0.0179/0.15 (0.1321) text 0.0000 
+   blended-production-cards         mae 0.00075/0.012 (0.0113)  ink 0.0059/0.15 (0.1441) text 0.0000 
+   image-sampling-register          mae 0.00582/0.012 (0.0062)  ink 0.0506/0.15 (0.0994) text 0.0000 
+   sticky-print-register            mae 0.00227/0.012 (0.0097)  ink 0.0253/0.15 (0.1247) text 0.0000 
+   filter-color-register            mae 0.00309/0.012 (0.0089)  ink 0.0427/0.15 (0.1073) text 0.0000 
+   invoice-static-controls          mae 0.00417/0.012 (0.0078)  ink 0.0727/0.15 (0.0773) text 0.0000 
+28 docs with raster exceptions

@@ -840,3 +840,65 @@ repeated header now keeps the table's top edge on page 2 and 3). The live
 Chrome on this machine is 158, not the pinned 155, so the comparison is against
 the committed references; no reference was regenerated. No other allowance has
 more than 0.03 of headroom over its measured score; none was loosened.
+
+## D1456: Chrome 158 re-pin (2026-12-02)
+
+The 72-document reference is now pinned to **Google Chrome 158.0.8127.107**
+(`manifest.json` `chrome`). It had been recorded under 155.0.8059.85, with
+fourteen records appended later under 156.0.8078.48 (their per-record
+`source_chrome`/`capture_chrome` labels). A full `--regenerate` with Chrome 158
+into a scratch file, compared record by record against the committed one:
+
+- identical fingerprints, raster settings and document inventory;
+- **all 72 records reproduce exactly**: every page count, page size, 4x4 ink
+  grid (96 dpi), `pdftotext -layout` word sequence and 288-dpi RGB region;
+  58 records are byte-equal, and the other 14 differ only by dropping the stale
+  156 label (a full capture records one version, at the top level);
+- no Chrome-side or environment change is visible at the reference's
+  resolution (macOS 14.6, the bundled fonts only, the same CDP print
+  settings: `preferCSSPageSize`, backgrounds, zero margins, scale 1,
+  `--force-device-scale-factor=1 --disable-lcd-text --window-size=1280,960`,
+  print media, UTC, en-US). Nothing in 156-158 (font hinting, form-control
+  UA sheets, print defaults) reaches this corpus.
+
+nome's comparison therefore does not move: the live differential against
+Chrome 158 (`bb acceptance`), `--verify` against the new reference and the
+`--verify` run against the old 155 reference give identical per-document
+results (72 of 72; every MAE, ink, text score and word edit equal; the
+largest are `statement-bank` MAE 0.01269 and `report-toc` ink 0.6598, as in
+D1420). No allowance changes: nothing loosens, and since the scores did not
+move there is no new headroom to take (every raster exception is still within
+0.03 of its measured value, the corpus's measured-plus-0.02 convention).
+
+The supplementary oracles are separate captures and stay where they were,
+under their own pin `supplementary_chrome` (155.0.8059.85):
+`manual-reference.json` (nine independently authored or normalized
+references, several not produced by Chrome at all), the seven
+`svginput/*-reference.json` layouts and `test/vectorpath/chrome-reference.json`.
+Their gates (`acceptance`'s manual check, `svginput`, `vectorpath`) and their
+regenerators (`manual-reference`, `svginput-reference.py`, `vectorpath
+--regenerate`, `mathml*-reference`, `svgpattern-reference`) check that pin;
+re-pinning them is a separate, per-oracle step with the same review.
+
+### Procedure for the next Chrome bump
+
+1. `kin/scripts/driver build-go`, then capture without touching the
+   committed file: `kin/scripts/acceptance --regenerate --reference-out
+   <scratch>/chrome-new.json --output <scratch>/live --drivers <dir>`.
+   `--reference-out` records the installed version and skips the pin check;
+   without it, `--regenerate` and the live run still refuse a version that
+   differs from the pin.
+2. `kin/scripts/acceptance --verify --output <scratch>/before --drivers <dir>`
+   for the scores against the old reference.
+3. Diff every record (`pages`, `rasters` width/height and ink grids through the
+   harness's own `compare`, `words` by edit opcodes, `regions` through
+   `compare_regions`); the D1456 script is `docs/research/data/d1456/refdiff.py` (its output for
+   this bump is `refdiff.txt`; per-document scores and headroom, `scores.txt`).
+   Classify each changed record: a Chrome-side change (cite the release
+   note) or environment (fonts, OS). Stop and write it up if any is
+   unexplained.
+4. Only then: copy the capture over `test/acceptance/chrome-reference.json`,
+   set `manifest.json` `chrome` to the new version, and run `bb acceptance`,
+   `bb acceptance --verify` and `bb acceptance-check`. Compare per-document
+   scores with step 2; tighten an exception with headroom, and loosen one
+   only for an explained Chrome-side cause, listed for review.

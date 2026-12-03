@@ -379,7 +379,10 @@ def main():
     parser.add_argument('--output',type=Path,help='keep PDFs, metrics and text edits here (otherwise temporary)')
     parser.add_argument('--drivers',type=Path,help='reuse an explicitly built driver directory')
     parser.add_argument('--doc',action='append',help='select an id; repeatable; cannot regenerate a partial reference')
+    parser.add_argument('--reference-out',type=Path,help='with --regenerate: write the capture here for review instead of the committed reference; '
+                        'records the installed Chrome version without requiring the pin (a Chrome bump, docs/research/acceptance.md)')
     args=parser.parse_args()
+    assert args.regenerate or not args.reference_out,'--reference-out needs --regenerate'
     global BASE_URL
     os.chdir(REPO);disk_check()
     manifest=json.loads((CORPUS/'manifest.json').read_text());lint(manifest)
@@ -395,7 +398,7 @@ def main():
     references={'schema':1,'fingerprints':fingerprint(),'raster':manifest['raster'],'documents':{}}
     manual_refs=json.loads(MANUAL_REFERENCE.read_text()) if any('manual_reference' in d for d in docs) else None
     if manual_refs:
-        assert manual_refs['chrome']==manifest['chrome'] and manual_refs['raster']==manifest['raster'], 'stale manual reference settings'
+        assert manual_refs['chrome']==manifest['supplementary_chrome'] and manual_refs['raster']==manifest['raster'], 'stale manual reference settings'
         for d in docs:
             if 'manual_reference' in d:
                 source=CORPUS/d['manual_reference'];ref=manual_refs['documents'][d['id']]
@@ -434,7 +437,8 @@ def main():
     try:
         if not args.self and not args.verify:
             chrome=Chrome(work,BASE_URL)
-            assert chrome.version==manifest['chrome'], 'Chrome version differs from manifest pin; review pin and regenerate'
+            if not args.reference_out:
+                assert chrome.version==manifest['chrome'], 'Chrome version differs from manifest pin; capture with --regenerate --reference-out, review, then bump the pin'
             references['chrome']=chrome.version
         print('document                         nome/chrome  max MAE  max ink  text diff  result',flush=True)
         for d in docs:
@@ -506,7 +510,7 @@ def main():
                 print(name+' FAIL '+str(error),flush=True)
         if args.regenerate:
             assert all('error' not in r for r in results),'refuse incomplete reference'
-            REFERENCE.write_text(json.dumps(references,sort_keys=True,separators=(',',':'))+'\n')
+            (args.reference_out or REFERENCE).write_text(json.dumps(references,sort_keys=True,separators=(',',':'))+'\n')
         summary={'schema':1,'mode':'self' if args.self else 'verify' if args.verify else 'chrome',
                  'chrome':references.get('chrome'),'raster':manifest['raster'],
                  'passed':len(docs)-errors,'failed':errors,'results':results}

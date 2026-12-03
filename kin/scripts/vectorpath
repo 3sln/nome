@@ -13,7 +13,7 @@ args=p.parse_args();api['disk_check']()
 settings={'dpi':96,'tile':4,'max_mae':0.004,'max_ink_diff':0.04,'max_size_delta_px':0}
 document={'regions':[{'page':1,'x':0,'y':0,'width':640,'height':480,'dpi':288,'max_mae':0.004,'max_ink_diff':0.04}]}
 fingerprints={name:hashlib.sha256((corpus/name).read_bytes()).hexdigest() for name in ('geometry.path','geometry.html')}
-pin=json.loads((api['CORPUS']/'manifest.json').read_text())['chrome']
+pin=json.loads((api['CORPUS']/'manifest.json').read_text())['supplementary_chrome']
 drivers=args.drivers.resolve() if args.drivers else api['build_drivers'](True)
 temp=tempfile.TemporaryDirectory(prefix='nome-vector-reference-') if not args.output else None
 work=Path(temp.name) if temp else args.output.resolve();work.mkdir(parents=True,exist_ok=True)

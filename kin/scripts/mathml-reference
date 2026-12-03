@@ -12,7 +12,7 @@ with tempfile.TemporaryDirectory(prefix='nome-math-reference-') as folder:
  work=Path(folder)
  try:
   chrome=api['Chrome'](work,server.origin)
-  assert chrome.version.rsplit(' ',1)[-1]==manifest['chrome'].rsplit(' ',1)[-1],'renderer version differs from pin'
+  assert chrome.version.rsplit(' ',1)[-1]==manifest['supplementary_chrome'].rsplit(' ',1)[-1],'renderer version differs from pin'
   pdf=work/'math.pdf';chrome.render({'id':doc['manual_reference'][:-5]},pdf)
   expected={'pages':api['page_count'](pdf),'words':api['pdf_words'](pdf),'rasters':api['raster'](pdf,work/'math',manifest['raster']),'regions':api['regions'](pdf,work/'math',doc)}
   manual['documents'][doc['id']]={'source':doc['manual_reference'],'sha256':hashlib.sha256(source.read_bytes()).hexdigest(),

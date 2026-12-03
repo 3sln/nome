@@ -13,7 +13,7 @@ proof={}
 with tempfile.TemporaryDirectory(prefix='nome-s9-normalize-') as td:
  work=Path(td);server=api['FixtureServer'](['svginput/patterns-markers.html']);c=api['Chrome'](work,server.origin)
  try:
-  assert c.version.split()[-1]==m['chrome'].split()[-1]
+  assert c.version.split()[-1]==m['supplementary_chrome'].split()[-1]
   for d,w,h,dest in pairs:
    api['disk_check']()
    limits={'width':w,'height':h,'regions':d['regions']}

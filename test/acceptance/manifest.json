@@ -3036,7 +3036,8 @@
       "spec": "docs/research/modern-colors.md"
     }
   },
-  "chrome": "Google Chrome 155.0.8059.85",
+  "chrome": "Google Chrome 158.0.8127.107",
+  "supplementary_chrome": "Google Chrome 155.0.8059.85",
   "fonts": [
     {
       "family": "Acceptance",
