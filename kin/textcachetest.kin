@@ -18,7 +18,7 @@
                                    tc-stat-broken tc-stat-replayed tc-texts-at
                                    tc-rects-on tc-rects-len
                                    tp-kept-ready tp-kept-store tp-kept-take
-                                   tp-kept-math tp-kept-header]]
+                                   tp-kept-math tp-kept-header tp-uni-settle tp-refit-ok tp-uni-cut-order]]
             [nome.inlinerect :refer [ir-image-marker]]
             [nome.blocklayout :refer [bm-stride bm-border-box]]
             [nome.adjoin :refer [af-stride]]
@@ -486,3 +486,58 @@
     (assert-eq (tp-kept-store kept 4 0 w m u p q 0) 0 "a fontless pass keeps nothing")
     (assert-eq (cells-len kept) 0 "and drops what was kept")
     (assert-eq (tp-kept-ready kept 4 3 2) 0 "so the next pass builds its own")))
+
+(defn ^I32 ct-pair [^:mut ^Cells uni ^I32 key ^I32 ch]
+  (cells-push uni key) (cells-push uni ch)
+  (return 0))
+
+(deftest test-a-paragraph-s-own-glyph-table-is-cut-to-the-glyphs-nothing-before-named
+  (comment "BA10a' (D1470): the pass's table holds glyphs 5 and 9; a")
+  (comment "paragraph's own table names 7 (a ligature, two characters), 5 and")
+  (comment "11. Its runs for 7 and 11 stay, whole and in order, and 5 goes:")
+  (comment "what `pa-unicode-faced` appended reading the whole table.")
+  (let [^Cells uni (new-cells) ^Cells none (new-cells)]
+    (ct-pair uni 5 97) (ct-pair uni 9 98)
+    (ct-pair uni 7 102) (ct-pair uni 7 105)
+    (ct-pair uni 5 120)
+    (ct-pair uni (+ 65536 9) 99)
+    (assert-eq (tp-uni-settle uni 4) 3 "the ligature's two pairs and the other 9")
+    (assert-eq (cells-len uni) 10 "two pairs before, three kept")
+    (assert-eq (cells-at uni 4) 7 "the ligature first") (assert-eq (cells-at uni 5) 102 "f")
+    (assert-eq (cells-at uni 7) 105 "and i, its run whole")
+    (assert-eq (cells-at uni 8) (+ 65536 9) "a cell written another way is another key")
+    (assert-eq (cells-at uni 9) 99 "as `pa-has-glyph` reads it")
+    (assert-eq (tp-uni-settle uni 10) 0 "nothing appended, nothing kept")
+    (assert-eq (cells-len uni) 10 "and nothing dropped")
+    (ct-pair none 5 97) (ct-pair none 5 98)
+    (assert-eq (tp-uni-settle none 0) 2 "with nothing before, every run stays")))
+
+(deftest test-a-round-re-fits-alone-only-where-no-walk-of-its-own-is-needed
+  (comment "BA10a' (D1470): `tp-refit` breaks paragraphs in the walk's order")
+  (comment "one at a time; a line-clamp run (tree order, shared lines), the")
+  (comment "cursor, math and the post-order walk need the full pass. Painted")
+  (comment "inline boxes are kept with their records (R2), so they may.")
+  (assert-eq (tp-refit-ok 0 0 0 0 0) 1 "a plain document")
+  (assert-eq (tp-refit-ok 0 0 1 0 0) 2 "with its inline rectangles kept")
+  (assert-eq (tp-refit-ok 1 0 0 0 0) 0 "a line-clamp container")
+  (assert-eq (tp-refit-ok 0 1 0 0 0) 0 "the cursor")
+  (assert-eq (tp-refit-ok 0 0 0 1 0) 0 "math")
+  (assert-eq (tp-refit-ok 0 0 0 0 7) 0 "the post-order walk")
+  (assert-eq (tp-refit-ok 0 0 1 1 0) 0 "math, whatever else"))
+
+(deftest test-a-record-keeps-the-runs-its-pass-cut-first-then-the-rest
+  (comment "D1470: the pass's table holds 5 and 9; a paragraph's own table")
+  (comment "names 7 (a ligature), 5 and 11. The runs nothing before named")
+  (comment "come first (7, then 11), then 5; the pass keeps the first six cells.")
+  (let [^Cells uni (new-cells)]
+    (ct-pair uni 5 97) (ct-pair uni 9 98)
+    (ct-pair uni 7 102) (ct-pair uni 7 105)
+    (ct-pair uni 5 120)
+    (ct-pair uni 11 99)
+    (assert-eq (tp-uni-cut-order uni 4) 6 "the ligature's four cells and 11's two")
+    (assert-eq (cells-len uni) 12 "nothing dropped")
+    (assert-eq (cells-at uni 4) 7 "the ligature first")
+    (assert-eq (cells-at uni 7) 105 "whole")
+    (assert-eq (cells-at uni 8) 11 "then 11")
+    (assert-eq (cells-at uni 10) 5 "then the run the pass had")
+    (assert-eq (cells-at uni 11) 120 "as the paragraph named it")))

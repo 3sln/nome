@@ -1,0 +1,113 @@
+30c30,31
+<             [nome.blocklayout :refer [bl-content-inline bl-break-at bl-stride bl-before bl-after]]
+---
+>             [nome.blocklayout :refer [bl-content-inline bl-break-at bl-stride bl-before bl-after
+>                                       bl-line-count bl-line-first bl-line-height-at]]
+37c38
+<             [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set cells-fill blob-u8 limit-of limit-breach]]
+---
+>             [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set cells-fill cells-append blob-u8 limit-of limit-breach]]
+103c104,107
+<                                    tc-stat-replayed tc-stat-forgot]]
+---
+>                                    tc-stat-replayed tc-stat-forgot tc-at tc-result tc-heights-at tc-heights-len
+>                                    tc-runs-at tc-runs-len tc-uni-at tc-uni-len tc-atomics-at tc-atomics-len
+>                                    tc-links-at tc-links-len tc-texts-count tc-lines-count tc-intr-min tc-intr-max
+>                                    tc-last-base tc-rects-len]]
+818a823,874
+>   (return 0))
+> 
+> (defn ^I32 pj-vsame [^Cells a ^Cells b]
+>   (if (!= (cells-len a) (cells-len b)) (return (cells-at a 999999999)))
+>   (let [^:mut ^I32 i 0]
+>     (while (< i (cells-len a))
+>       (do (if (!= (cells-at a i) (cells-at b i)) (return (cells-at a 999999999)))
+>           (set i (+ i 1)))))
+>   (return 0))
+> 
+> (defn ^I32 pj-veq [^I32 x ^I32 y]
+>   (let [^Cells z (new-cells)]
+>     (if (!= x y) (return (cells-at z 999999999))))
+>   (return 0))
+> 
+> (defn ^I32 pj-vslice [^Cells a ^I32 at ^Cells b ^I32 bt ^I32 cnt]
+>   (let [^:mut ^I32 i 0]
+>     (while (< i cnt)
+>       (do (pj-veq (cells-at a (+ at i)) (cells-at b (+ bt i)))
+>           (set i (+ i 1)))))
+>   (return 0))
+> 
+> (defn ^I32 pj-vrec [^Cells tc ^Cells td ^Cells ctc ^Cells ctd ^I32 b]
+>   (pj-veq (tc-at tc b (tc-result)) (tc-at ctc b (tc-result)))
+>   (pj-veq (tc-at tc b (tc-texts-count)) (tc-at ctc b (tc-texts-count)))
+>   (pj-veq (tc-at tc b (tc-lines-count)) (tc-at ctc b (tc-lines-count)))
+>   (pj-veq (tc-at tc b (tc-intr-min)) (tc-at ctc b (tc-intr-min)))
+>   (pj-veq (tc-at tc b (tc-intr-max)) (tc-at ctc b (tc-intr-max)))
+>   (pj-veq (tc-at tc b (tc-last-base)) (tc-at ctc b (tc-last-base)))
+>   (pj-veq (tc-at tc b (tc-rects-len)) (tc-at ctc b (tc-rects-len)))
+>   (pj-veq (tc-at tc b (tc-heights-len)) (tc-at ctc b (tc-heights-len)))
+>   (pj-veq (tc-at tc b (tc-runs-len)) (tc-at ctc b (tc-runs-len)))
+>   (pj-veq (tc-at tc b (tc-uni-len)) (tc-at ctc b (tc-uni-len)))
+>   (pj-veq (tc-at tc b (tc-atomics-len)) (tc-at ctc b (tc-atomics-len)))
+>   (pj-veq (tc-at tc b (tc-links-len)) (tc-at ctc b (tc-links-len)))
+>   (pj-vslice td (tc-at tc b (tc-heights-at)) ctd (tc-at ctc b (tc-heights-at)) (tc-at tc b (tc-heights-len)))
+>   (pj-vslice td (tc-at tc b (tc-runs-at)) ctd (tc-at ctc b (tc-runs-at)) (tc-at tc b (tc-runs-len)))
+>   (pj-vslice td (tc-at tc b (tc-atomics-at)) ctd (tc-at ctc b (tc-atomics-at)) (tc-at tc b (tc-atomics-len)))
+>   (pj-vslice td (tc-at tc b (tc-links-at)) ctd (tc-at ctc b (tc-links-at)) (tc-at tc b (tc-links-len)))
+>   (return 0))
+> 
+> (defn ^I32 pj-vlines [^Cells la ^Cells ha ^Cells lb ^Cells hb ^I32 n]
+>   (let [^:mut ^I32 b 0]
+>     (while (< b n)
+>       (let [^I32 c (bl-line-count la b)]
+>         (pj-veq c (bl-line-count lb b))
+>         (if (> c 0)
+>           (let [^I32 fa (bl-line-first la b) ^I32 fb (bl-line-first lb b) ^:mut ^I32 i 0]
+>             (while (< i c)
+>               (do (pj-veq (bl-line-height-at ha fa i) (bl-line-height-at hb fb i))
+>                   (set i (+ i 1))))))
+>         (set b (+ b 1)))))
+1202a1259,1288
+>                       (let [^Cells cfacts (new-cells) ^Cells cmodel (new-cells) ^Cells clines (new-cells)
+>                             ^Cells cheights (new-cells) ^Cells cintr (new-cells) ^Cells cauto (new-cells)
+>                             ^Cells ctc (new-cells) ^Cells ctdata (new-cells) ^Cells ctdirty (new-cells)
+>                             ^Cells ctstat (new-cells) ^Cells cmemo (new-cells) ^Cells cpd (new-cells)
+>                             ^Cells cwc (new-cells) ^Cells ckept (new-cells) ^Cells clm (new-cells)
+>                             ^Cells clb (new-cells) ^Cells cch (new-cells) ^Cells cff (new-cells)
+>                             ^Cells cfnm (new-cells) ^Cells cftx (new-cells) ^Cells ccov (new-cells)
+>                             ^Cells cran (new-cells) ^Cells clmemo (new-cells)
+>                             ^:mut ^I32 vok 0]
+>                         (if (> (cells-len tlmpost) 0)
+>                           (if (> (cells-len tkept) 8)
+>                             (if (> (cells-at tkept 8) 0) (set vok 1))))
+>                         (if (== vok 1)
+>                           (do (cells-append cfacts facts 0 (cells-len facts)) (cells-append cmodel model 0 (cells-len model))
+>                               (cells-append clines lines 0 (cells-len lines)) (cells-append cheights heights 0 (cells-len heights))
+>                               (cells-append cintr round-intr 0 (cells-len round-intr)) (cells-append cauto auto 0 (cells-len auto))
+>                               (cells-append ctc tc 0 (cells-len tc)) (cells-append ctdata tdata 0 (cells-len tdata))
+>                               (cells-append ctdirty tdirty 0 (cells-len tdirty)) (cells-append ctstat tstat 0 (cells-len tstat))
+>                               (cells-append cmemo tmemo 0 (cells-len tmemo)) (cells-append cpd tpd 0 (cells-len tpd))
+>                               (cells-append cwc twc 0 (cells-len twc)) (cells-append ckept tkept 0 (cells-len tkept))
+>                               (cells-append clm tlmpost 0 (cells-len tlmpost)) (cells-append clb tlbpost 0 (cells-len tlbpost))
+>                               (cells-append cff tff 0 (cells-len tff)) (cells-append cfnm tfnm 0 (cells-len tfnm))
+>                               (cells-append cftx tftx 0 (cells-len tftx)) (cells-append ccov tcover 0 (cells-len tcover))
+>                               (cells-append cran tranges 0 (cells-len tranges)) (cells-append clmemo tlmemo 0 (cells-len tlmemo))
+>                               (tp-text-pass-inc-changes boxes kids nodes attrs text t rows sizes lens
+>                                       wmd imgs faces fdesc fspan cfacts cmodel clines
+>                                       cheights (new-cells) (new-cells) (new-cells) (new-cells) cintr tbands
+>                                       cauto (new-cells) ctc ctdata ctdirty (new-cells) ctstat cff
+>                                       cfnm cftx ccov cran cmemo clmemo cpd cwc broot
+>                                       inline dir root 3 cch ckept clm clb)))
+1213a1300,1311
+>                         (if (== vok 1)
+>                           (do (pj-vsame changed-paragraphs cch)
+>                               (pj-vsame model cmodel) (pj-vsame facts cfacts) (pj-vsame auto cauto)
+>                               (pj-vsame tdirty ctdirty) (pj-vsame round-intr cintr)
+>                               (pj-vsame tlbpost clb) (pj-vsame tlmpost clm)
+>                               (pj-veq (cells-at tstat (tc-stat-broken)) (cells-at ctstat (tc-stat-broken)))
+>                               (pj-veq (cells-at tstat (tc-stat-replayed)) (cells-at ctstat (tc-stat-replayed)))
+>                               (pj-vlines lines heights clines cheights (cells-len tdirty))
+>                               (let [^:mut ^I32 vi 0]
+>                                 (while (< vi (cells-len changed-paragraphs))
+>                                   (do (pj-vrec tc tdata ctc ctdata (cells-at changed-paragraphs vi))
+>                                       (set vi (+ vi 1))))))))

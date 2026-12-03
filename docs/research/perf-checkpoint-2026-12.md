@@ -1026,3 +1026,24 @@ hosts. That is inside run-to-run spread, and the bytes were equal on every
 workload. The steps cost one call a page, and nothing reads the new
 functions yet. Raw numbers are in
 [data/d1469/perf-summary.txt](data/d1469/perf-summary.txt).
+
+### 12.3 D1470: BA10a′'s re-fit
+
+Main 1d7604a3 (with D1464's body margin) was compared against the working
+tree with D1470, using the same method. Every workload's bytes were the
+same, the realistic books included.
+
+| Workload | Go | Rust |
+|---|---:|---:|
+| book12 | +0.11% | −0.11% |
+| book48 | +0.11% | +0.27% |
+| book192 | −0.15% | +0.15% |
+| realistic12, realistic48 | +0.09%, +0.27% | +0.16%, +0.16% |
+| colbook12, gridbook12 | +0.02%, +0.08% | +0.07%, +0.13% |
+| mixed, invoices | +0.31%, +0.41% | +0.43%, +0.32% |
+
+All of it is spread. The re-fit is a prerequisite for BA10c′, not a gain on
+its own (break-in-layout.md §8.6). A first version, which cut every
+replay's glyph table, cost the books +0.6% to +1.0% and changed the
+realistic books' bytes. It was replaced. Raw numbers are in
+[data/d1470/perf-summary.txt](data/d1470/perf-summary.txt).

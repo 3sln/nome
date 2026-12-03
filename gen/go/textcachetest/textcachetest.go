@@ -597,3 +597,70 @@ func TestOnlyARoundSPassOverTheSameBoxesAndFacesTakesKeptRows(t *testing.T) {
 	port.AssertEq(t, port.CellsLen(kept), 0, "and drops what was kept")
 	port.AssertEq(t, textpass.TpKeptReady(kept, 4, 3, 2), 0, "so the next pass builds its own")
 }
+
+func ctPair(uni *port.Cells, key int32, ch int32) int32 {
+	port.CellsPush(uni, key)
+	port.CellsPush(uni, ch)
+	return 0
+}
+
+func TestAParagraphSOwnGlyphTableIsCutToTheGlyphsNothingBeforeNamed(t *testing.T) {
+	// BA10a' (D1470): the pass's table holds glyphs 5 and 9; a
+	// paragraph's own table names 7 (a ligature, two characters), 5 and
+	// 11. Its runs for 7 and 11 stay, whole and in order, and 5 goes:
+	// what `pa-unicode-faced` appended reading the whole table.
+	var uni *port.Cells = port.NewCells()
+	var none *port.Cells = port.NewCells()
+	ctPair(uni, 5, 97)
+	ctPair(uni, 9, 98)
+	ctPair(uni, 7, 102)
+	ctPair(uni, 7, 105)
+	ctPair(uni, 5, 120)
+	ctPair(uni, 65536+9, 99)
+	port.AssertEq(t, textpass.TpUniSettle(uni, 4), 3, "the ligature's two pairs and the other 9")
+	port.AssertEq(t, port.CellsLen(uni), 10, "two pairs before, three kept")
+	port.AssertEq(t, port.CellsAt(uni, 4), 7, "the ligature first")
+	port.AssertEq(t, port.CellsAt(uni, 5), 102, "f")
+	port.AssertEq(t, port.CellsAt(uni, 7), 105, "and i, its run whole")
+	port.AssertEq(t, port.CellsAt(uni, 8), 65536+9, "a cell written another way is another key")
+	port.AssertEq(t, port.CellsAt(uni, 9), 99, "as `pa-has-glyph` reads it")
+	port.AssertEq(t, textpass.TpUniSettle(uni, 10), 0, "nothing appended, nothing kept")
+	port.AssertEq(t, port.CellsLen(uni), 10, "and nothing dropped")
+	ctPair(none, 5, 97)
+	ctPair(none, 5, 98)
+	port.AssertEq(t, textpass.TpUniSettle(none, 0), 2, "with nothing before, every run stays")
+}
+
+func TestARoundReFitsAloneOnlyWhereNoWalkOfItsOwnIsNeeded(t *testing.T) {
+	// BA10a' (D1470): `tp-refit` breaks paragraphs in the walk's order
+	// one at a time; a line-clamp run (tree order, shared lines), the
+	// cursor, math and the post-order walk need the full pass. Painted
+	// inline boxes are kept with their records (R2), so they may.
+	port.AssertEq(t, textpass.TpRefitOk(0, 0, 0, 0, 0), 1, "a plain document")
+	port.AssertEq(t, textpass.TpRefitOk(0, 0, 1, 0, 0), 2, "with its inline rectangles kept")
+	port.AssertEq(t, textpass.TpRefitOk(1, 0, 0, 0, 0), 0, "a line-clamp container")
+	port.AssertEq(t, textpass.TpRefitOk(0, 1, 0, 0, 0), 0, "the cursor")
+	port.AssertEq(t, textpass.TpRefitOk(0, 0, 0, 1, 0), 0, "math")
+	port.AssertEq(t, textpass.TpRefitOk(0, 0, 0, 0, 7), 0, "the post-order walk")
+	port.AssertEq(t, textpass.TpRefitOk(0, 0, 1, 1, 0), 0, "math, whatever else")
+}
+
+func TestARecordKeepsTheRunsItsPassCutFirstThenTheRest(t *testing.T) {
+	// D1470: the pass's table holds 5 and 9; a paragraph's own table
+	// names 7 (a ligature), 5 and 11. The runs nothing before named
+	// come first (7, then 11), then 5; the pass keeps the first six cells.
+	var uni *port.Cells = port.NewCells()
+	ctPair(uni, 5, 97)
+	ctPair(uni, 9, 98)
+	ctPair(uni, 7, 102)
+	ctPair(uni, 7, 105)
+	ctPair(uni, 5, 120)
+	ctPair(uni, 11, 99)
+	port.AssertEq(t, textpass.TpUniCutOrder(uni, 4), 6, "the ligature's four cells and 11's two")
+	port.AssertEq(t, port.CellsLen(uni), 12, "nothing dropped")
+	port.AssertEq(t, port.CellsAt(uni, 4), 7, "the ligature first")
+	port.AssertEq(t, port.CellsAt(uni, 7), 105, "whole")
+	port.AssertEq(t, port.CellsAt(uni, 8), 11, "then 11")
+	port.AssertEq(t, port.CellsAt(uni, 10), 5, "then the run the pass had")
+	port.AssertEq(t, port.CellsAt(uni, 11), 120, "as the paragraph named it")
+}

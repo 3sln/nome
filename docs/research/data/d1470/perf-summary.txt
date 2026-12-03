@@ -1,0 +1,9 @@
+book12       | go   8.188->  8.196G  +0.11% cpu-med 0.624->0.625 same-bytes=True | rust   4.840->  4.835G  -0.11% cpu-med 0.375->0.373 same-bytes=True
+book48       | go  32.016-> 32.050G  +0.11% cpu-med 2.663->2.529 same-bytes=True | rust  18.875-> 18.925G  +0.27% cpu-med 1.485->1.496 same-bytes=True
+book192      | go 131.482->131.289G  -0.15% cpu-med 11.395->11.503 same-bytes=True | rust  77.414-> 77.528G  +0.15% cpu-med 6.037->6.109 same-bytes=True
+realistic12  | go  16.193-> 16.206G  +0.09% cpu-med 1.307->1.248 same-bytes=True | rust   9.261->  9.277G  +0.16% cpu-med 0.710->0.676 same-bytes=True
+realistic48  | go  64.854-> 65.030G  +0.27% cpu-med 5.380->5.111 same-bytes=True | rust  37.394-> 37.454G  +0.16% cpu-med 2.842->2.836 same-bytes=True
+colbook12    | go  12.024-> 12.027G  +0.02% cpu-med 0.891->0.888 same-bytes=True | rust   6.845->  6.850G  +0.07% cpu-med 0.488->0.484 same-bytes=True
+gridbook12   | go  33.847-> 33.872G  +0.08% cpu-med 2.176->2.170 same-bytes=True | rust  18.531-> 18.554G  +0.13% cpu-med 1.103->1.142 same-bytes=True
+mixed        | go  21.825-> 21.891G  +0.31% cpu-med 1.836->1.844 same-bytes=True | rust  12.548-> 12.602G  +0.43% cpu-med 1.083->1.071 same-bytes=True
+invoices     | go  14.492-> 14.551G  +0.41% cpu-med 1.150->1.151 same-bytes=True | rust   8.245->  8.272G  +0.32% cpu-med 0.644->0.656 same-bytes=True

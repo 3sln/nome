@@ -965,6 +965,9 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     let tpd: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let twc: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let tkept: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tlmpost: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tlbpost: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let trtexts: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let xsave: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let xplan: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let xup: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -1301,7 +1304,11 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
                     if xchanged > 0 {
                         crate::port::cells_drop(tkept, 0);
                     }
-                    tp_text_pass_inc_changes(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, round_intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 3, changed_paragraphs, tkept);
+                    // BA10a' (D1470): only the changed paragraphs, where
+                    // the last round's pass left what that needs.
+                    if tp_refit(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, faces, facts, model, lines, heights, round_intr, tbands, auto, tc, tdata, tdirty, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, root, tkept, tlmpost, tlbpost, trtexts, changed_paragraphs) < 0 {
+                        tp_text_pass_inc_changes(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, round_intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 3, changed_paragraphs, tkept, tlmpost, tlbpost);
+                    }
                     in_replace_changed(intr_parents, round_intr, changed_paragraphs, intr, intr_dirty);
                     in_fill_changed(boxes, kids, facts, model, intr, t, rows, intr_dirty, broot);
                 } else {
@@ -1310,7 +1317,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
                         pass_mode = 2;
                         pack_text = 1;
                     }
-                    tp_text_pass_inc_changes(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, pass_mode, changed_paragraphs, &mut crate::port::Cells::new());
+                    tp_text_pass_inc_changes(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, pass_mode, changed_paragraphs, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
                 }
                 if (broot >= 0) && ((flow == 1) || (rounds == 1)) {
                     if ((tracks > 0) || (tables > 0)) && (xchanged > 0) {

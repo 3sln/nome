@@ -920,6 +920,9 @@ public final class Projloop {
         nome.Port.Cells tpd = nome.Port.newCells();
         nome.Port.Cells twc = nome.Port.newCells();
         nome.Port.Cells tkept = nome.Port.newCells();
+        nome.Port.Cells tlmpost = nome.Port.newCells();
+        nome.Port.Cells tlbpost = nome.Port.newCells();
+        nome.Port.Cells trtexts = nome.Port.newCells();
         nome.Port.Cells xsave = nome.Port.newCells();
         nome.Port.Cells xplan = nome.Port.newCells();
         nome.Port.Cells xup = nome.Port.newCells();
@@ -1256,7 +1259,11 @@ public final class Projloop {
                         if (xchanged > 0) {
                             nome.Port.cellsDrop(tkept, 0);
                         }
-                        Textpass.tpTextPassIncChanges(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, roundIntr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 3, changedParagraphs, tkept);
+                        // BA10a' (D1470): only the changed paragraphs, where
+                        // the last round's pass left what that needs.
+                        if (Textpass.tpRefit(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, faces, facts, model, lines, heights, roundIntr, tbands, auto, tc, tdata, tdirty, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, root, tkept, tlmpost, tlbpost, trtexts, changedParagraphs) < 0) {
+                            Textpass.tpTextPassIncChanges(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, roundIntr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 3, changedParagraphs, tkept, tlmpost, tlbpost);
+                        }
                         Intrinsic.inReplaceChanged(intrParents, roundIntr, changedParagraphs, intr, intrDirty);
                         Intrinsic.inFillChanged(boxes, kids, facts, model, intr, t, rows, intrDirty, broot);
                     } else {
@@ -1265,7 +1272,7 @@ public final class Projloop {
                             passMode = 2;
                             packText = 1;
                         }
-                        Textpass.tpTextPassIncChanges(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, passMode, changedParagraphs, nome.Port.newCells());
+                        Textpass.tpTextPassIncChanges(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, passMode, changedParagraphs, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells());
                     }
                     if ((broot >= 0) && ((flow == 1) || (rounds == 1))) {
                         if (((tracks > 0) || (tables > 0)) && (xchanged > 0)) {

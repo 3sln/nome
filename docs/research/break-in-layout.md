@@ -404,3 +404,92 @@ passes, 17–40 G. That is half to all of what the whole book costs now
 (32 G). So BA10c′ needs
 the O(changed) re-fit first: the rest of BA10a′ in §8.4, including a way
 around `uni`'s traversal order.
+
+### 8.6 BA10a′ (D1470): a round re-fits only what changed
+
+**A record's glyph table is its own.** `pa-unicode-faced` used to append
+only the glyphs that no earlier paragraph had named, so each record's `uni`
+segment depended on every paragraph before it. Now:
+
+- `tp-paragraph` builds the paragraph's whole table.
+- A pass that knows the table before it (`tp-uni-cut-order`) reorders that
+  table into two parts: first the runs nothing before it named, then the
+  rest.
+- The pass keeps the first part, which is exactly what it appended before.
+- The record keeps both parts, plus the first part's length
+  (`tc-uni-cut`).
+- A replay copies the first part, exactly as before.
+- `tp-refit` breaks a paragraph with no table before it. Its record has no
+  cut, so its table is cut against the pass's table when it is replayed
+  (`tc-uni-replay`, `tp-uni-settle`).
+
+Three earlier forms were wrong, and the inventory caught each one:
+
+- **De-duplicating once each pass ended** merged a glyph that ends one
+  paragraph's table with the same glyph starting the next, so a digit was
+  mapped to "55". 71 inputs changed.
+- **Cutting at every replay** reordered three line-clamp documents'
+  ToUnicode entries. A clamp run breaks its paragraphs in tree order and
+  replays them in walk order.
+- **The same cut** also made every replay scan the table: books cost +0.6%
+  to +1.0%, and the realistic books changed bytes.
+
+Replaying the recorded cut avoids all three.
+
+**`tp-refit`** replaces the full pass for rounds 2 and later on the page
+path when the last round's full pass allows it.
+
+- **What it re-breaks:** exactly the paragraphs the full pass would. That
+  is any paragraph whose bands changed, whose record is gone, or which is
+  tainted because a paragraph inside it was broken again. It walks them in
+  the same order.
+- **What it reuses:** the rows the last full pass left behind:
+  - D1463's kept rows;
+  - the line metrics with every inline-block's taken (`lmpost`);
+  - every box's last baseline (`lbpost`);
+  - a text-row arena whose rows are reset after each record.
+- **Inline-blocks:** it takes an inline-block's metrics again only above a
+  paragraph it broke.
+- **What it no longer does per round:** the per-box fills, `lc-plan`, the
+  clean paragraphs' `tc-reuse-geometry` and their `uni` copies.
+- **When it declines:** it answers −1, and the full pass runs, where the
+  document has a line-clamp run, the cursor, math or the post-order walk
+  (`tp-refit-ok`). Painted inline boxes are fine: their rectangles ride in
+  the records (R2).
+
+**Verification.** A build was made in which every round that re-fits also
+runs the full pass on copies of every arena it touches. It then compares:
+
+- the changed list;
+- the model, facts, `auto`, `tdirty`, the round's intrinsic rows, `lmpost`
+  and `lbpost`;
+- each paragraph's line count and line heights;
+- the cache's broken and replayed counts;
+- every new record's fields and its heights, runs, atomics and links
+  segments, and the length of its `uni` segment. The full pass orders
+  that segment by its cut, and the re-fit does not.
+
+Any difference indexes out of range ([data/d1470/verify.diff](data/d1470/verify.diff)).
+Results:
+
+- The inventory's 1,702 local inputs: 0 mismatches.
+- `bb engine`: 5,777 of 5,777 rows passed.
+- A build that panics on the path showed it is taken by books 12–192,
+  colbook12 and gridbook12 ([data/d1470/refit-path-inputs.txt](data/d1470/refit-path-inputs.txt)).
+
+**Bytes and cost.** The remote inventory, 1,798 inputs on main 1d7604a3,
+is byte-identical, and so is every bench workload, the realistic books
+included.
+
+In instructions, every workload moved −0.15% to +0.43% in Go and Rust,
+which is spread ([perf-checkpoint-2026-12.md §12.3](perf-checkpoint-2026-12.md)).
+So BA10a′ alone does not make the books faster. A round's per-box rows were
+already kept (D1463). What `tp-refit` saves is the clean paragraphs'
+geometry copies and the per-box fills, and its own walk of every box with a
+cheap check costs about as much.
+
+What it buys is the property BA10c′ needs: breaking one page's paragraphs
+again no longer needs the rest of the document. A re-fit of a few
+paragraphs is now a call whose cost is those paragraphs plus one cheap walk
+of the boxes. BA10c′ should pass the page's paragraphs and their ancestors
+instead of that walk.

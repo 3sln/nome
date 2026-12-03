@@ -100,7 +100,7 @@
             [nome.pagesize :refer [pz-used-bleed]]
             [nome.cascadeloop :refer [cw-page-geometry-progression cw-root-el]]
             [nome.wm :refer [wm-vertical]]
-            [nome.textpass :refer [tp-text-pass-inc tp-text-pass-inc-changes tp-pack-text tp-plain-clusters tc-stat-broken
+            [nome.textpass :refer [tp-text-pass-inc tp-text-pass-inc-changes tp-refit tp-pack-text tp-plain-clusters tc-stat-broken
                                    tc-stat-replayed tc-stat-forgot]]
             [kin.lang :refer [defn return let set while if do comment quot
                               + - * < > <= >= == != and or]]))
@@ -903,6 +903,7 @@
         ^Cells tpd (new-cells)
         ^Cells twc (new-cells)
         ^Cells tkept (new-cells)
+        ^Cells tlmpost (new-cells) ^Cells tlbpost (new-cells) ^Cells trtexts (new-cells)
         ^Cells xsave (new-cells) ^Cells xplan (new-cells)
         ^Cells xup (new-cells)
         ^Cells xpgc (new-cells)
@@ -1217,12 +1218,19 @@
                       (comment "BA10a' (D1463): the per-box rows a round's pass")
                       (comment "keeps hold until the page references change the text.")
                       (if (> xchanged 0) (cells-drop tkept 0))
-                      (tp-text-pass-inc-changes boxes kids nodes attrs text t rows sizes lens
-                                    wmd imgs faces fdesc fspan facts model lines
-                                    heights texts runs uni atomics round-intr tbands
-                                    auto tlinks tc tdata tdirty tsnap tstat tff
-                                    tfnm tftx tcover tranges tmemo tlmemo tpd twc broot
-                                    inline dir root 3 changed-paragraphs tkept)
+                      (comment "BA10a' (D1470): only the changed paragraphs, where")
+                      (comment "the last round's pass left what that needs.")
+                      (if (< (tp-refit boxes kids nodes attrs text t rows sizes lens wmd faces
+                                       facts model lines heights round-intr tbands auto
+                                       tc tdata tdirty tstat tff tfnm tftx tcover tranges
+                                       tmemo tpd twc root tkept tlmpost tlbpost trtexts
+                                       changed-paragraphs) 0)
+                        (tp-text-pass-inc-changes boxes kids nodes attrs text t rows sizes lens
+                                      wmd imgs faces fdesc fspan facts model lines
+                                      heights texts runs uni atomics round-intr tbands
+                                      auto tlinks tc tdata tdirty tsnap tstat tff
+                                      tfnm tftx tcover tranges tmemo tlmemo tpd twc broot
+                                      inline dir root 3 changed-paragraphs tkept tlmpost tlbpost))
                       (in-replace-changed intr-parents round-intr changed-paragraphs intr intr-dirty)
                       (in-fill-changed boxes kids facts model intr t rows intr-dirty broot))
                   (let [^:mut ^I32 pass-mode 1]
@@ -1232,7 +1240,8 @@
                                       heights texts runs uni atomics intr tbands
                                       auto tlinks tc tdata tdirty tsnap tstat tff
                                       tfnm tftx tcover tranges tmemo tlmemo tpd twc broot
-                                      inline dir root pass-mode changed-paragraphs (new-cells))))
+                                      inline dir root pass-mode changed-paragraphs (new-cells)
+                                      (new-cells) (new-cells))))
                 (if (and (>= broot 0) (or (== flow 1) (== rounds 1)))
                   (do (if (and (or (> tracks 0) (> tables 0)) (> xchanged 0))
                         (do (fg-raw intr track-intr)

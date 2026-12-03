@@ -3124,7 +3124,14 @@
                    b ir-align ir-rtl indent irx iry ir-only rects)))
     (comment "WHAT EACH GLYPH STANDS FOR (9.10.3's ToUnicode), the last point")
     (comment "where a glyph and its character are one array read apart.")
-    (pa-unicode-faced cps buf uni)
+    (comment "BA10a' (D1470): THE PARAGRAPH'S OWN TABLE, every glyph it draws,")
+    (comment "not only those no earlier paragraph named: its record then holds")
+    (comment "nothing that depends on the paragraphs before it, so it can be")
+    (comment "broken again alone. Its caller cuts the pass's copy to the glyphs")
+    (comment "no earlier paragraph named (`tp-uni-settle`), the table as before.")
+    (let [^Cells puni (new-cells)]
+      (pa-unicode-faced cps buf puni)
+      (cells-append uni puni 0 (cells-len puni)))
     (let [^Cells col (new-cells) ^:mut ^I32 colour 0
           ^:mut ^I32 has-colour (pf-colour t rows (new-cells) (new-cells) (new-cells)
                                         (new-cells) (new-cells) col el (us-color))]
@@ -3205,7 +3212,74 @@
 ;; four counters: live data cells, paragraphs broken, paragraphs replayed,
 ;; passes that forgot the cache (a model of another shape).
 
-(defn ^:pub ^I32 tc-stride [] (return 25))
+(defn ^:pub ^I32 tp-uni-settle [^:mut ^Cells uni ^I32 u0]
+  (comment "BA10a' (D1470): a paragraph's own glyph table, appended at `u0`,")
+  (comment "cut to the runs whose glyph nothing before `u0` names -- what")
+  (comment "`pa-unicode-faced` appended when it read the whole table. A record")
+  (comment "keeps the paragraph's own table, so it needs no earlier paragraph;")
+  (comment "the pass's table is the one it always was. A run is one glyph's")
+  (comment "pairs (a ligature names several characters); a glyph is one run in")
+  (comment "a table of its own. Answers the pairs kept.")
+  (let [^Cells tail (new-cells) ^I32 pairs (quot (- (cells-len uni) u0) 2)
+        ^:mut ^I32 i 0 ^:mut ^I32 kept 0]
+    (if (<= pairs 0) (return 0))
+    (cells-append tail uni u0 (* pairs 2))
+    (cells-drop uni u0)
+    (while (< i pairs)
+      (let [^I32 key (cells-at tail (* i 2)) ^:mut ^I32 e (+ i 1)
+            ^:mut ^I32 seen 0 ^:mut ^I32 j 0]
+        (while (and (< e pairs) (== (cells-at tail (* e 2)) key)) (set e (+ e 1)))
+        (while (and (< j u0) (== seen 0))
+          (do (if (== (cells-at uni j) key) (set seen 1))
+              (set j (+ j 2))))
+        (if (== seen 0)
+          (do (cells-append uni tail (* i 2) (* (- e i) 2))
+              (set kept (+ kept (- e i)))))
+        (set i e)))
+    (return kept)))
+
+;; BA10a' (D1463, docs/research/break-in-layout.md §8.3): THE PER-BOX ROWS A
+;; ROUND'S PASS KEEPS FOR THE NEXT ONE. A mode-3 pass (`reuse` 3: a round after
+;; the first, on the page path) rebuilt five whole-document rows that no round
+;; changes: the box parents (`tf-box-parents`), each box's used content width
+;; (`bl-content-inline`), the line metrics before any inline-block's are taken
+;; (`tf-line-metrics`), the metric parents (`pa-metric-parents`) and the bidi
+;; rows. Between two round passes nothing writes the model but the text pass,
+;; and the text pass writes none of what these read (D1463 checked every row
+;; against a fresh one over the four-host inventory's inputs). `projloop`
+;; empties the arena when the page references changed the text.
+;; `kept` is a nine-cell header -- the box count, the face count, whether the
+;; document has math, the five rows' lengths and whether `tp-refit` may serve
+;; the next round (D1470) -- then the rows in that order:
+;; widths, metrics, bidi, parents, metric parents.
+
+(defn ^:pub ^I32 tp-uni-cut-order [^:mut ^Cells uni ^I32 u0]
+  (comment "D1470: a paragraph's own table at `u0` reordered as the runs no")
+  (comment "glyph before `u0` names, then the rest, each part in its order.")
+  (comment "Answers the first part's cells: the pass keeps those, the record")
+  (comment "keeps both, so it can be replayed as it was or cut again.")
+  (let [^Cells tail (new-cells) ^Cells rest (new-cells)
+        ^I32 pairs (quot (- (cells-len uni) u0) 2)
+        ^:mut ^I32 i 0 ^:mut ^I32 cut 0]
+    (if (<= pairs 0) (return 0))
+    (cells-append tail uni u0 (* pairs 2))
+    (cells-drop uni u0)
+    (while (< i pairs)
+      (let [^I32 key (cells-at tail (* i 2)) ^:mut ^I32 e (+ i 1)
+            ^:mut ^I32 seen 0 ^:mut ^I32 j 0]
+        (while (and (< e pairs) (== (cells-at tail (* e 2)) key)) (set e (+ e 1)))
+        (while (and (< j u0) (== seen 0))
+          (do (if (== (cells-at uni j) key) (set seen 1))
+              (set j (+ j 2))))
+        (if (== seen 0)
+          (do (cells-append uni tail (* i 2) (* (- e i) 2))
+              (set cut (+ cut (* (- e i) 2))))
+          (cells-append rest tail (* i 2) (* (- e i) 2)))
+        (set i e)))
+    (cells-append uni rest 0 (cells-len rest))
+    (return cut)))
+
+(defn ^:pub ^I32 tc-stride [] (return 26))
 (defn ^:pub ^I32 tc-valid [] (return 0))
 (defn ^:pub ^I32 tc-result [] (return 1))
 (defn ^:pub ^I32 tc-bands-at [] (return 2))
@@ -3231,6 +3305,10 @@
 (defn ^:pub ^I32 tc-rects-at [] (return 22))
 (defn ^:pub ^I32 tc-rects-len [] (return 23))
 (defn ^:pub ^I32 tc-rects-on [] (return 24))
+(comment "D1470: one more than the cells of the record's glyph table the pass")
+(comment "kept (the runs no earlier paragraph named, first); nought for a")
+(comment "record `tp-refit` made, whose table is cut when it is replayed.")
+(defn ^:pub ^I32 tc-uni-cut [] (return 25))
 
 (defn ^:pub ^I32 tc-stat-live [] (return 0))
 (defn ^:pub ^I32 tc-stat-broken [] (return 1))
@@ -3429,14 +3507,26 @@
       (tc-bump tstat (tc-stat-broken) 1)
       (return size))))
 
+(defn ^I32 tc-uni-replay [^Cells tc ^Cells tdata ^I32 b ^:mut ^Cells uni]
+  (comment "D1470: a record's glyph table into the pass's: the cells it was")
+  (comment "cut to when it was made, or, for a record `tp-refit` made, the")
+  (comment "whole table cut against the pass's table now.")
+  (let [^I32 uat (tc-at tc b (tc-uni-at)) ^I32 k (tc-at tc b (tc-uni-cut))
+        ^I32 u0 (cells-len uni)]
+    (if (> k 0)
+      (tc-copy tdata uat (+ uat (- k 1)) uni)
+      (do (tc-copy tdata uat (+ uat (tc-at tc b (tc-uni-len))) uni)
+          (tp-uni-settle uni u0)))
+    (return 0)))
+
 (defn ^I32 tc-reuse-geometry [^Cells tc ^Cells tdata ^:mut ^Cells tstat ^I32 b
                                   ^:mut ^Cells intr ^:mut ^Cells last-base
                                   ^:mut ^Cells uni]
   (comment "A clean paragraph still owns its line row and height slice.")
-  (let [^I32 irow (* b (in-stride)) ^I32 uat (tc-at tc b (tc-uni-at))]
+  (let [^I32 irow (* b (in-stride))]
     (comment "The next dirty paragraph names glyphs against the preceding")
     (comment "paragraphs' contributions, in the original traversal order.")
-    (tc-copy tdata uat (+ uat (tc-at tc b (tc-uni-len))) uni)
+    (tc-uni-replay tc tdata b uni)
     (cells-set intr (+ irow (in-min)) (tc-at tc b (tc-intr-min)))
     (cells-set intr (+ irow (in-max)) (tc-at tc b (tc-intr-max)))
     (cells-set last-base b (tc-at tc b (tc-last-base)))
@@ -3457,7 +3547,6 @@
         ^I32 shift (- r0 (tc-at tc b (tc-runs-base)))
         ^I32 hat (tc-at tc b (tc-heights-at))
         ^I32 rat (tc-at tc b (tc-runs-at))
-        ^I32 uat (tc-at tc b (tc-uni-at))
         ^I32 aat (tc-at tc b (tc-atomics-at))
         ^I32 kat (tc-at tc b (tc-links-at))
         ^I32 tat (tc-at tc b (tc-texts-at))
@@ -3468,7 +3557,7 @@
         ^:mut ^I32 q 0]
     (tc-copy tdata hat (+ hat (tc-at tc b (tc-heights-len))) heights)
     (tc-copy tdata rat (+ rat (tc-at tc b (tc-runs-len))) runs)
-    (tc-copy tdata uat (+ uat (tc-at tc b (tc-uni-len))) uni)
+    (tc-uni-replay tc tdata b uni)
     (tc-copy tdata aat (+ aat (tc-at tc b (tc-atomics-len))) atomics)
     (tc-copy tdata kat (+ kat (tc-at tc b (tc-links-len))) links)
     (let [^I32 xat (tc-at tc b (tc-rects-at))]
@@ -3696,7 +3785,7 @@
                               ^:mut ^Cells tdirty ^:mut ^Cells tstat
                               ^Cells bix ^Cells blist ^I32 b ^I32 root
                               ^:mut ^Cells pd ^:mut ^Cells wc ^Cells consumed ^:mut ^Cells trace ^:mut ^Cells rects
-                              ^I32 lc-limit ^I32 lc-follow]
+                              ^I32 lc-limit ^I32 lc-follow ^I32 known]
   (comment "Paragraph `b` broken afresh, its record kept, and every box")
   (comment "above it tainted: what it wrote may be what one of them reads.")
   (let [^I32 h0 (cells-len heights)
@@ -3712,11 +3801,50 @@
                                  auto links widths lmetrics lbs last-base up
                                  bparents ubidi bface seen owidths wrote b
                                  root pd wc consumed trace rects -1 -1 -1 lc-limit lc-follow)]
-      (tc-record tc tdata tstat b got bands bix blist heights h0 runs r0 uni u0
-                 atomics a0 links l0 texts wrote lns intr last-base rects x0)
+      (comment "D1470: WHERE THE PASS KNOWS THE TABLE BEFORE IT (`known`), the")
+      (comment "record keeps the runs it cut first and says how many cells: a")
+      (comment "replay copies those, as before. `tp-refit` breaks a paragraph")
+      (comment "with no table before it; its record is cut when replayed.")
+      (let [^:mut ^I32 cut -1]
+        (if (== known 1) (set cut (tp-uni-cut-order uni u0)))
+        (tc-record tc tdata tstat b got bands bix blist heights h0 runs r0 uni u0
+                   atomics a0 links l0 texts wrote lns intr last-base rects x0)
+        (cells-set tc (+ (* b (tc-stride)) (tc-uni-cut)) (+ cut 1))
+        (if (== known 1) (cells-drop uni (+ u0 cut))))
       (cells-set tdirty b 0)
       (tc-taint up tdirty b)
       (return got))))
+
+(defn ^I32 tp-paragraph-settled [^Cells boxes ^Cells kids ^Cells nodes
+                                 ^Cells attrs ^Cells text ^Blob t ^Cells rows
+                                 ^Cells sizes ^Cells lens ^Blobs faces
+                                 ^Cells ff ^Cells fnm ^Cells ftx ^Cells cover
+                                 ^Cells ranges ^:mut ^Cells memo
+                                 ^:mut ^Cells facts ^:mut ^Cells model
+                                 ^:mut ^Cells lns ^:mut ^Cells heights
+                                 ^:mut ^Cells texts ^:mut ^Cells runs
+                                 ^:mut ^Cells uni ^:mut ^Cells atomics
+                                 ^:mut ^Cells intr ^Cells bands
+                                 ^:mut ^Cells auto ^:mut ^Cells links
+                                 ^Cells widths ^Cells lmetrics
+                                 ^:mut ^Cells lbs ^:mut ^Cells last-base
+                                 ^Cells up ^Cells bparents ^Cells ubidi
+                                 ^:mut ^Cells bface ^:mut ^Cells seen
+                                 ^:mut ^Cells owidths ^:mut ^Cells wrote
+                                 ^I32 b ^I32 root ^:mut ^Cells pd
+                                 ^:mut ^Cells wc ^Cells consumed ^:mut ^Cells trace ^:mut ^Cells rects
+                                 ^I32 lc-limit ^I32 lc-follow]
+  (comment "`tp-paragraph` with nothing kept: its glyph table cut at once")
+  (comment "(`tp-uni-settle`, D1470).")
+  (let [^I32 u0 (cells-len uni)
+        ^I32 got (tp-paragraph boxes kids nodes attrs text t rows sizes lens
+                               faces ff fnm ftx cover ranges memo facts model
+                               lns heights texts runs uni atomics intr bands
+                               auto links widths lmetrics lbs last-base up
+                               bparents ubidi bface seen owidths wrote b
+                               root pd wc consumed trace rects -1 -1 -1 lc-limit lc-follow)]
+    (tp-uni-settle uni u0)
+    (return got)))
 
 (defn ^I32 tp-drop-to [^Cells marks ^I32 at
                        ^:mut ^Cells heights ^:mut ^Cells runs ^:mut ^Cells uni
@@ -3779,14 +3907,14 @@
   (comment "`lcmap`/`lcplan` are unused here: the parameter list is")
   (comment "`tp-clamp-run`'s. Answers how many it measured.")
   (if (== keep -1)
-    (return (tp-paragraph boxes kids nodes attrs text t rows
+    (return (tp-paragraph-settled boxes kids nodes attrs text t rows
                           sizes lens faces ff fnm ftx cover
                           ranges memo facts model lns
                           heights texts runs uni atomics intr
                           bands auto links widths lmetrics
                           lbs last-base up bparents ubidi
                           bface seen owidths wrote p root
-                          pd wc consumed trace rects -1 -1 -1 limit follow)))
+                          pd wc consumed trace rects limit follow)))
   (if (>= reuse 2)
     (do (cells-push changes p)
         (cells-set lns (* p (bl-lines-stride)) 0)
@@ -3797,7 +3925,7 @@
                              intr bands auto links widths lmetrics lbs last-base
                              up bparents ubidi bface seen owidths wrote tc tdata
                              tdirty tstat bix blist p root pd wc consumed trace rects
-                             limit follow)))
+                             limit follow 1)))
 
 (defn ^I32 tp-clamp-run [^Cells boxes ^Cells kids ^Cells nodes
                          ^Cells attrs ^Cells text ^Blob t ^Cells rows
@@ -4025,21 +4153,26 @@
           (set b (+ b 1)))))
   (return 0))
 
-;; BA10a' (D1463, docs/research/break-in-layout.md §8.3): THE PER-BOX ROWS A
-;; ROUND'S PASS KEEPS FOR THE NEXT ONE. A mode-3 pass (`reuse` 3: a round after
-;; the first, on the page path) rebuilt five whole-document rows that no round
-;; changes: the box parents (`tf-box-parents`), each box's used content width
-;; (`bl-content-inline`), the line metrics before any inline-block's are taken
-;; (`tf-line-metrics`), the metric parents (`pa-metric-parents`) and the bidi
-;; rows. Between two round passes nothing writes the model but the text pass,
-;; and the text pass writes none of what these read (D1463 checked every row
-;; against a fresh one over the four-host inventory's inputs). `projloop`
-;; empties the arena when the page references changed the text.
-;; `kept` is an eight-cell header -- the box count, the face count, whether the
-;; document has math, and the five rows' lengths -- then the rows in that order:
-;; widths, metrics, bidi, parents, metric parents.
+(defn ^I32 tp-uni-key [^I32 key]
+  (comment "A pair's or a run's glyph key with its face always above the id:")
+  (comment "a bare id is face nought's.")
+  (if (< key (pa-face-key)) (return (+ key (pa-face-key))))
+  (return key))
 
-(defn ^:pub ^I32 tp-kept-header [] (return 8))
+(defn ^I32 tp-uni-slot [^Cells keys ^I32 key]
+  (comment "Where `key` is in the open-addressed table, or the empty slot")
+  (comment "where it would go. The table is a power of two, never full.")
+  (let [^I32 size (cells-len keys)
+        ^:mut ^I32 at (rem key size)
+        ^:mut ^I32 steps 0]
+    (while (< steps size)
+      (do (if (== (cells-at keys at) -1) (return at))
+          (if (== (cells-at keys at) key) (return at))
+          (set at (rem (+ at 1) size))
+          (set steps (+ steps 1))))
+    (return -1)))
+
+(defn ^:pub ^I32 tp-kept-header [] (return 9))
 
 (defn ^:pub ^I32 tp-kept-ready [^Cells kept ^I32 n ^I32 reuse ^I32 nfaces]
   (comment "1 when a pass may take its per-box rows from `kept`: a round's")
@@ -4080,12 +4213,38 @@
   (cells-push kept (cells-len ubidi))
   (cells-push kept (cells-len up))
   (cells-push kept (cells-len bparents))
+  (cells-push kept 0)
   (cells-append kept widths 0 (cells-len widths))
   (cells-append kept lmetrics 0 (cells-len lmetrics))
   (cells-append kept ubidi 0 (cells-len ubidi))
   (cells-append kept up 0 (cells-len up))
   (cells-append kept bparents 0 (cells-len bparents))
   (return (cells-len kept)))
+
+(defn ^:pub ^I32 tp-refit-ok [^I32 clamps ^I32 cursor ^I32 image ^I32 math ^I32 order]
+  (comment "Whether a round may re-fit only its changed paragraphs (D1470):")
+  (comment "0 not, 1 yes, 2 yes with the inline rectangles kept (R2).")
+  (if (> clamps 0) (return 0))
+  (if (!= cursor 0) (return 0))
+  (if (!= math 0) (return 0))
+  (if (> order 0) (return 0))
+  (if (!= image 0) (return 2))
+  (return 1))
+
+(defn ^I32 tp-texts-reset [^:mut ^Cells texts ^Cells wrote]
+  (comment "The rows a paragraph wrote, back to `tp-init-texts`' nothing.")
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len wrote))
+      (let [^I32 row (* (cells-at wrote i) (tx-stride))]
+        (if (<= (+ row (tx-stride)) (cells-len texts))
+          (do (cells-set texts row -1) (cells-set texts (+ row 1) 0)
+              (cells-set texts (+ row 2) -1) (cells-set texts (+ row 3) 0)
+              (cells-set texts (+ row 4) (bg-none)) (cells-set texts (+ row 5) 0)
+              (cells-set texts (+ row 6) -1) (cells-set texts (+ row 7) -1)
+              (cells-set texts (+ row 8) 0) (cells-set texts (+ row 9) 0)
+              (cells-set texts (+ row 10) 0) (cells-set texts (+ row 11) 0)))
+        (set i (+ i 1)))))
+  (return 0))
 
 (defn ^:pub ^I32 tp-text-pass-inc-changes [^Cells boxes ^Cells kids ^Cells nodes
                                    ^Cells attrs ^Cells text ^Blob t
@@ -4106,7 +4265,8 @@
                                    ^:mut ^Cells memo ^:mut ^Cells lmemo
                                    ^:mut ^Cells pd
                                    ^:mut ^Cells wc ^I32 broot ^I32 inline ^I32 dir ^I32 root
-                                   ^I32 reuse ^:mut ^Cells changes ^:mut ^Cells kept]
+                                   ^I32 reuse ^:mut ^Cells changes ^:mut ^Cells kept
+                                   ^:mut ^Cells lmpost ^:mut ^Cells lbpost]
   (comment "SPEC 2.2.1's text stage over the whole box tree -- every host's")
   (comment "`TextPass`. Answers how many paragraphs it measured.")
   (comment "")
@@ -4287,14 +4447,14 @@
           (if (>= b 0)
             (if (== keep -1)
               (set measured (+ measured
-                               (tp-paragraph boxes kids nodes attrs text t rows
+                               (tp-paragraph-settled boxes kids nodes attrs text t rows
                                              sizes lens faces ff fnm ftx cover
                                              ranges memo facts model lns
                                              heights texts runs uni atomics intr
                                              bands auto links widths lmetrics
                                              lbs last-base up bparents ubidi
                                              bface seen owidths wrote b root
-                                             pd wc consumed trace rects -1 -1 -1 -1 0)))
+                                             pd wc consumed trace rects -1 0)))
               (if (== (pa-context boxes kids facts b) 1)
                 (if (and (== (tc-at tc b (tc-valid)) 1)
                          (== (cells-at tdirty b) 0)
@@ -4315,7 +4475,7 @@
                                                  facts model lns heights texts runs uni atomics
                                                  intr bands auto links widths lmetrics lbs last-base
                                                  up bparents ubidi bface seen owidths wrote tc tdata
-                                                 tdirty tstat bix blist b root pd wc consumed trace rects -1 0))))))))
+                                                 tdirty tstat bix blist b root pd wc consumed trace rects -1 0 1))))))))
           (set previous b) (set cursor (- cursor 1))))
     (if (>= keep 0)
       (do (if (< reuse 3) (tc-snap tsnap model facts auto))
@@ -4323,8 +4483,116 @@
     (if (== cursor-active 1) (tcx-state-finish tstat trace rects)
       (if (== image-inline 1) (ir-image-finish rects boxes nodes t rows lens model tstat)))
     (if (== has-math 1) (cells-push texts -1156010))
+    (comment "BA10a' (D1470): A ROUND'S PASS LEAVES what `tp-refit` starts the")
+    (comment "next round from -- the line metrics with every inline-block's")
+    (comment "taken, every box's last baseline -- and whether it may: none of")
+    (comment "the walks it does not do (a line-clamp run, the cursor, painted")
+    (comment "inline boxes, math, the post-order walk) is in the document.")
+    (if (and (>= reuse 3) (== (tp-kept-ready kept n reuse (blobs-len faces)) 1))
+      (do (cells-drop lmpost 0) (cells-append lmpost lmetrics 0 (cells-len lmetrics))
+          (cells-drop lbpost 0) (cells-append lbpost last-base 0 (cells-len last-base))
+          (cells-set kept 8 (tp-refit-ok clamps cursor-active image-inline has-math
+                                         (cells-len box-order)))))
     (return measured)))
 
+
+;; B21 BA10a' (D1470, docs/research/break-in-layout.md §8.6): A ROUND'S TEXT
+;; RE-FITS ONLY WHAT CHANGED. A round after the first on the page path
+;; (`reuse` 3) used to walk the whole document: every per-box row filled
+;; again, every clean paragraph's record copied back (`tc-reuse-geometry`).
+;; What the round reads from it is the line geometry of the paragraphs it
+;; broke again (`lines`, `heights`), their intrinsic rows and the model; the
+;; paint rows are packed from the records once the loop settles
+;; (`tp-pack-text`). So `tp-refit` breaks again exactly the paragraphs the
+;; full pass would -- a band changed, the record is gone, or a paragraph
+;; inside it was broken (`tdirty`) -- in the walk's order, with the rows the
+;; last round's pass kept (`kept`, `lmpost`, `lbpost`), and takes an
+;; inline-block's metrics again only above a paragraph it broke. Since D1470
+;; a record's glyph table is its own (`tp-uni-settle`), so no paragraph
+;; needs the ones before it. It answers -1, and the caller runs the full
+;; pass, where the last pass did not leave those rows or the document needs
+;; a walk this does not do (`tp-refit-ok`).
+
+(defn ^:pub ^I32 tp-refit [^Cells boxes ^Cells kids ^Cells nodes
+                           ^Cells attrs ^Cells text ^Blob t
+                           ^Cells rows ^Cells sizes ^Cells lens
+                           ^Cells wmd ^Blobs faces
+                           ^:mut ^Cells facts ^:mut ^Cells model
+                           ^:mut ^Cells lns ^:mut ^Cells heights
+                           ^:mut ^Cells intr ^Cells bands
+                           ^:mut ^Cells auto
+                           ^:mut ^Cells tc ^:mut ^Cells tdata
+                           ^:mut ^Cells tdirty ^:mut ^Cells tstat
+                           ^:mut ^Cells ff ^:mut ^Cells fnm ^:mut ^Cells ftx
+                           ^:mut ^Cells cover ^:mut ^Cells ranges
+                           ^:mut ^Cells memo ^:mut ^Cells pd ^:mut ^Cells wc
+                           ^I32 root ^Cells kept ^:mut ^Cells lmpost
+                           ^:mut ^Cells lbpost
+                           ^:mut ^Cells rtexts ^:mut ^Cells changes]
+  (let [^I32 n (bx-count boxes)
+        ^I32 nf (blobs-len faces)
+        ^Cells widths (new-cells) ^Cells up (new-cells) ^Cells bparents (new-cells)
+        ^Cells ubidi (new-cells) ^Cells lbs (new-cells)
+        ^Cells bface (new-cells) ^Cells seen (new-cells) ^Cells owidths (new-cells)
+        ^Cells wrote (new-cells) ^Cells bix (new-cells) ^Cells blist (new-cells)
+        ^Cells runs (new-cells) ^Cells uni (new-cells) ^Cells atomics (new-cells)
+        ^Cells links (new-cells) ^Cells rects (new-cells) ^Cells consumed (new-cells)
+        ^Cells trace (new-cells) ^Cells touched (new-cells)
+        ^:mut ^I32 rmode 0
+        ^:mut ^I32 measured 0 ^:mut ^I32 b 0]
+    (if (!= (tp-kept-ready kept n 3 nf) 1) (return -1))
+    (if (<= (cells-at kept 8) 0) (return -1))
+    (if (!= (cells-len lbpost) n) (return -1))
+    (if (== (cells-len lmpost) 0) (return -1))
+    (if (== (cells-len memo) 0) (return -1))
+    (set rmode (- (cells-at kept 8) 1))
+    (cells-drop changes 0)
+    (tp-kept-take kept 0 widths)
+    (tp-kept-take kept 2 ubidi)
+    (tp-kept-take kept 3 up)
+    (tp-kept-take kept 4 bparents)
+    (if (!= (cells-len rtexts) (* n (tx-stride)))
+      (do (cells-drop rtexts 0) (tp-init-texts rtexts n)))
+    (cells-fill bface n 0)
+    (cells-fill seen n -1)
+    (cells-fill owidths n 0)
+    (cells-fill touched n 0)
+    (while (< (cells-len tdirty) n) (cells-push tdirty 0))
+    (while (< (cells-len auto) n) (cells-push auto 0))
+    (tc-band-index bands n bix blist)
+    (sh-pos-digest-start pd nf)
+    (if (== rmode 1) (cells-push rects (ir-image-marker)))
+    (set b (- n 1))
+    (while (>= b 0)
+      (do (if (== (pa-context boxes kids facts b) 1)
+            (if (and (== (tc-at tc b (tc-valid)) 1)
+                     (== (cells-at tdirty b) 0)
+                     (== (tc-bands-same tc tdata b bands bix blist) 1)
+                     (== (tc-at tc b (tc-rects-on)) rmode))
+              (do (tc-bump tstat (tc-stat-replayed) 1)
+                  (set measured (+ measured (tc-at tc b (tc-result)))))
+              (do (cells-push changes b)
+                  (cells-set lns (* b (bl-lines-stride)) 0)
+                  (cells-set lns (+ (* b (bl-lines-stride)) 1) 0)
+                  (set measured
+                       (+ measured
+                          (tp-paragraph-kept boxes kids nodes attrs text t rows
+                                             sizes lens faces ff fnm ftx cover ranges memo
+                                             facts model lns heights rtexts runs uni atomics
+                                             intr bands auto links widths lmpost lbs lbpost
+                                             up bparents ubidi bface seen owidths wrote tc tdata
+                                             tdirty tstat bix blist b root pd wc consumed trace rects -1 0 0)))
+                  (tp-texts-reset rtexts wrote)
+                  (let [^:mut ^I32 a b]
+                    (while (and (>= a 0) (== (cells-at touched a) 0))
+                      (do (cells-set touched a 1)
+                          (set a (cells-at up a))))))))
+          (if (== (cells-at touched b) 1)
+            (tp-inline-block-metrics boxes kids t rows wmd facts model lns
+                                     heights intr lmpost lbpost b))
+          (set b (- b 1))))
+    (tc-compact tc tdata tstat n)
+    (return measured)))
 
 (defn ^:pub ^I32 tp-text-pass-inc [^Cells boxes ^Cells kids ^Cells nodes
                                    ^Cells attrs ^Cells text ^Blob t
@@ -4349,7 +4617,8 @@
   (return (tp-text-pass-inc-changes boxes kids nodes attrs text t rows sizes lens wmd imgs
             faces fdesc fspan facts model lns heights texts runs uni atomics
             intr bands auto links tc tdata tdirty tsnap tstat ff fnm
-            ftx cover ranges memo lmemo pd wc broot inline dir root reuse (new-cells) (new-cells))))
+            ftx cover ranges memo lmemo pd wc broot inline dir root reuse (new-cells) (new-cells)
+            (new-cells) (new-cells))))
 
 (defn ^:pub ^I32 tp-pack-text [^Cells boxes ^Cells kids ^Cells nodes
                                 ^Blob t ^Cells rows ^Cells lens ^Cells imgs
@@ -4429,25 +4698,6 @@
 ;; pair in the document names as that character alone, is marked PLAIN (its
 ;; code -1) and drawn as a document without features draws it; every other
 ;; cluster keeps its span.
-
-(defn ^I32 tp-uni-key [^I32 key]
-  (comment "A pair's or a run's glyph key with its face always above the id:")
-  (comment "a bare id is face nought's.")
-  (if (< key (pa-face-key)) (return (+ key (pa-face-key))))
-  (return key))
-
-(defn ^I32 tp-uni-slot [^Cells keys ^I32 key]
-  (comment "Where `key` is in the open-addressed table, or the empty slot")
-  (comment "where it would go. The table is a power of two, never full.")
-  (let [^I32 size (cells-len keys)
-        ^:mut ^I32 at (rem key size)
-        ^:mut ^I32 steps 0]
-    (while (< steps size)
-      (do (if (== (cells-at keys at) -1) (return at))
-          (if (== (cells-at keys at) key) (return at))
-          (set at (rem (+ at 1) size))
-          (set steps (+ steps 1))))
-    (return -1)))
 
 (defn ^:pub ^I32 tp-plain-clusters [^Cells texts ^:mut ^Cells runs ^Cells uni ^I32 n]
   (comment "Marks every plain cluster of boxes 0..n-1's feature runs (above);")

@@ -585,4 +585,70 @@ public static class Textcachetest {
         nome.Port.AssertEq(nome.Port.CellsLen(kept), 0, "and drops what was kept");
         nome.Port.AssertEq(Textpass.TpKeptReady(kept, 4, 3, 2), 0, "so the next pass builds its own");
     }
+    internal static int CtPair(nome.Port.Cells uni, int key, int ch) {
+        nome.Port.CellsPush(uni, key);
+        nome.Port.CellsPush(uni, ch);
+        return 0;
+    }
+    [Xunit.Fact]
+    public static void TestAParagraphSOwnGlyphTableIsCutToTheGlyphsNothingBeforeNamed() {
+        // BA10a' (D1470): the pass's table holds glyphs 5 and 9; a
+        // paragraph's own table names 7 (a ligature, two characters), 5 and
+        // 11. Its runs for 7 and 11 stay, whole and in order, and 5 goes:
+        // what `pa-unicode-faced` appended reading the whole table.
+        nome.Port.Cells uni = nome.Port.NewCells();
+        nome.Port.Cells none = nome.Port.NewCells();
+        CtPair(uni, 5, 97);
+        CtPair(uni, 9, 98);
+        CtPair(uni, 7, 102);
+        CtPair(uni, 7, 105);
+        CtPair(uni, 5, 120);
+        CtPair(uni, 65536 + 9, 99);
+        nome.Port.AssertEq(Textpass.TpUniSettle(uni, 4), 3, "the ligature's two pairs and the other 9");
+        nome.Port.AssertEq(nome.Port.CellsLen(uni), 10, "two pairs before, three kept");
+        nome.Port.AssertEq(nome.Port.CellsAt(uni, 4), 7, "the ligature first");
+        nome.Port.AssertEq(nome.Port.CellsAt(uni, 5), 102, "f");
+        nome.Port.AssertEq(nome.Port.CellsAt(uni, 7), 105, "and i, its run whole");
+        nome.Port.AssertEq(nome.Port.CellsAt(uni, 8), 65536 + 9, "a cell written another way is another key");
+        nome.Port.AssertEq(nome.Port.CellsAt(uni, 9), 99, "as `pa-has-glyph` reads it");
+        nome.Port.AssertEq(Textpass.TpUniSettle(uni, 10), 0, "nothing appended, nothing kept");
+        nome.Port.AssertEq(nome.Port.CellsLen(uni), 10, "and nothing dropped");
+        CtPair(none, 5, 97);
+        CtPair(none, 5, 98);
+        nome.Port.AssertEq(Textpass.TpUniSettle(none, 0), 2, "with nothing before, every run stays");
+    }
+    [Xunit.Fact]
+    public static void TestARoundReFitsAloneOnlyWhereNoWalkOfItsOwnIsNeeded() {
+        // BA10a' (D1470): `tp-refit` breaks paragraphs in the walk's order
+        // one at a time; a line-clamp run (tree order, shared lines), the
+        // cursor, math and the post-order walk need the full pass. Painted
+        // inline boxes are kept with their records (R2), so they may.
+        nome.Port.AssertEq(Textpass.TpRefitOk(0, 0, 0, 0, 0), 1, "a plain document");
+        nome.Port.AssertEq(Textpass.TpRefitOk(0, 0, 1, 0, 0), 2, "with its inline rectangles kept");
+        nome.Port.AssertEq(Textpass.TpRefitOk(1, 0, 0, 0, 0), 0, "a line-clamp container");
+        nome.Port.AssertEq(Textpass.TpRefitOk(0, 1, 0, 0, 0), 0, "the cursor");
+        nome.Port.AssertEq(Textpass.TpRefitOk(0, 0, 0, 1, 0), 0, "math");
+        nome.Port.AssertEq(Textpass.TpRefitOk(0, 0, 0, 0, 7), 0, "the post-order walk");
+        nome.Port.AssertEq(Textpass.TpRefitOk(0, 0, 1, 1, 0), 0, "math, whatever else");
+    }
+    [Xunit.Fact]
+    public static void TestARecordKeepsTheRunsItsPassCutFirstThenTheRest() {
+        // D1470: the pass's table holds 5 and 9; a paragraph's own table
+        // names 7 (a ligature), 5 and 11. The runs nothing before named
+        // come first (7, then 11), then 5; the pass keeps the first six cells.
+        nome.Port.Cells uni = nome.Port.NewCells();
+        CtPair(uni, 5, 97);
+        CtPair(uni, 9, 98);
+        CtPair(uni, 7, 102);
+        CtPair(uni, 7, 105);
+        CtPair(uni, 5, 120);
+        CtPair(uni, 11, 99);
+        nome.Port.AssertEq(Textpass.TpUniCutOrder(uni, 4), 6, "the ligature's four cells and 11's two");
+        nome.Port.AssertEq(nome.Port.CellsLen(uni), 12, "nothing dropped");
+        nome.Port.AssertEq(nome.Port.CellsAt(uni, 4), 7, "the ligature first");
+        nome.Port.AssertEq(nome.Port.CellsAt(uni, 7), 105, "whole");
+        nome.Port.AssertEq(nome.Port.CellsAt(uni, 8), 11, "then 11");
+        nome.Port.AssertEq(nome.Port.CellsAt(uni, 10), 5, "then the run the pass had");
+        nome.Port.AssertEq(nome.Port.CellsAt(uni, 11), 120, "as the paragraph named it");
+    }
 }

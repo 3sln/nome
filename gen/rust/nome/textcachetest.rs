@@ -587,3 +587,69 @@ fn test_only_a_round_s_pass_over_the_same_boxes_and_faces_takes_kept_rows() {
     crate::port::assert_eq(crate::port::cells_len(kept), 0, "and drops what was kept");
     crate::port::assert_eq(tp_kept_ready(kept, 4, 3, 2), 0, "so the next pass builds its own");
 }
+pub(crate) fn ct_pair(mut uni: &mut crate::port::Cells, key: i32, ch: i32) -> i32 {
+    crate::port::cells_push(uni, key);
+    crate::port::cells_push(uni, ch);
+    return 0;
+}
+#[test]
+fn test_a_paragraph_s_own_glyph_table_is_cut_to_the_glyphs_nothing_before_named() {
+    // BA10a' (D1470): the pass's table holds glyphs 5 and 9; a
+    // paragraph's own table names 7 (a ligature, two characters), 5 and
+    // 11. Its runs for 7 and 11 stay, whole and in order, and 5 goes:
+    // what `pa-unicode-faced` appended reading the whole table.
+    let uni: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let none: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    ct_pair(uni, 5, 97);
+    ct_pair(uni, 9, 98);
+    ct_pair(uni, 7, 102);
+    ct_pair(uni, 7, 105);
+    ct_pair(uni, 5, 120);
+    ct_pair(uni, 65536 + 9, 99);
+    crate::port::assert_eq(tp_uni_settle(uni, 4), 3, "the ligature's two pairs and the other 9");
+    crate::port::assert_eq(crate::port::cells_len(uni), 10, "two pairs before, three kept");
+    crate::port::assert_eq(crate::port::cells_at(uni, 4), 7, "the ligature first");
+    crate::port::assert_eq(crate::port::cells_at(uni, 5), 102, "f");
+    crate::port::assert_eq(crate::port::cells_at(uni, 7), 105, "and i, its run whole");
+    crate::port::assert_eq(crate::port::cells_at(uni, 8), 65536 + 9, "a cell written another way is another key");
+    crate::port::assert_eq(crate::port::cells_at(uni, 9), 99, "as `pa-has-glyph` reads it");
+    crate::port::assert_eq(tp_uni_settle(uni, 10), 0, "nothing appended, nothing kept");
+    crate::port::assert_eq(crate::port::cells_len(uni), 10, "and nothing dropped");
+    ct_pair(none, 5, 97);
+    ct_pair(none, 5, 98);
+    crate::port::assert_eq(tp_uni_settle(none, 0), 2, "with nothing before, every run stays");
+}
+#[test]
+fn test_a_round_re_fits_alone_only_where_no_walk_of_its_own_is_needed() {
+    // BA10a' (D1470): `tp-refit` breaks paragraphs in the walk's order
+    // one at a time; a line-clamp run (tree order, shared lines), the
+    // cursor, math and the post-order walk need the full pass. Painted
+    // inline boxes are kept with their records (R2), so they may.
+    crate::port::assert_eq(tp_refit_ok(0, 0, 0, 0, 0), 1, "a plain document");
+    crate::port::assert_eq(tp_refit_ok(0, 0, 1, 0, 0), 2, "with its inline rectangles kept");
+    crate::port::assert_eq(tp_refit_ok(1, 0, 0, 0, 0), 0, "a line-clamp container");
+    crate::port::assert_eq(tp_refit_ok(0, 1, 0, 0, 0), 0, "the cursor");
+    crate::port::assert_eq(tp_refit_ok(0, 0, 0, 1, 0), 0, "math");
+    crate::port::assert_eq(tp_refit_ok(0, 0, 0, 0, 7), 0, "the post-order walk");
+    crate::port::assert_eq(tp_refit_ok(0, 0, 1, 1, 0), 0, "math, whatever else");
+}
+#[test]
+fn test_a_record_keeps_the_runs_its_pass_cut_first_then_the_rest() {
+    // D1470: the pass's table holds 5 and 9; a paragraph's own table
+    // names 7 (a ligature), 5 and 11. The runs nothing before named
+    // come first (7, then 11), then 5; the pass keeps the first six cells.
+    let uni: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    ct_pair(uni, 5, 97);
+    ct_pair(uni, 9, 98);
+    ct_pair(uni, 7, 102);
+    ct_pair(uni, 7, 105);
+    ct_pair(uni, 5, 120);
+    ct_pair(uni, 11, 99);
+    crate::port::assert_eq(tp_uni_cut_order(uni, 4), 6, "the ligature's four cells and 11's two");
+    crate::port::assert_eq(crate::port::cells_len(uni), 12, "nothing dropped");
+    crate::port::assert_eq(crate::port::cells_at(uni, 4), 7, "the ligature first");
+    crate::port::assert_eq(crate::port::cells_at(uni, 7), 105, "whole");
+    crate::port::assert_eq(crate::port::cells_at(uni, 8), 11, "then 11");
+    crate::port::assert_eq(crate::port::cells_at(uni, 10), 5, "then the run the pass had");
+    crate::port::assert_eq(crate::port::cells_at(uni, 11), 120, "as the paragraph named it");
+}
