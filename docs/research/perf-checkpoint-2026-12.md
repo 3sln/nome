@@ -1075,3 +1075,24 @@ container fragments were stale); the difference is the price of being right
 ([break-in-layout.md §8.7](break-in-layout.md)). With the flag off every
 workload is main's, instruction for instruction within spread. Raw numbers
 are in [data/d1471/perf-summary.txt](data/d1471/perf-summary.txt).
+
+### 12.5 D1475: BA10d′, the page-local fit on
+
+Main 5f296fd8 against the tree with the flag on (the code D1471 landed, with
+the lazy compaction), by the same method. Every workload's bytes were the
+same.
+
+| Workload | Go | Rust |
+|---|---:|---:|
+| book12 | 8.247 → 7.888 G (−4.35%) | 4.850 → 4.674 G (−3.63%) |
+| book48 | 32.120 → 30.937 G (−3.68%) | 18.949 → 18.410 G (−2.84%) |
+| book192 | 131.256 → 129.304 G (−1.49%) | 77.811 → 77.462 G (−0.45%) |
+| realistic12, realistic48 | −0.20%, −0.05% | −0.21%, −0.19% |
+| colbook12 | 12.079 → 9.989 G (−17.31%) | 6.878 → 5.777 G (−16.02%) |
+| gridbook12 | 33.932 → 23.438 G (−30.93%) | 18.570 → 13.057 G (−29.69%) |
+| mixed, invoices | +0.24%, +0.16% | +0.27%, −0.03% |
+
+The stock books' gain falls with their length: the page loop keeps one start
+a page, and a start holds a token for every box of the document, so that
+copy grows with pages times boxes while the rounds it saves grow with pages.
+Raw numbers are in [data/d1475/perf-summary.txt](data/d1475/perf-summary.txt).

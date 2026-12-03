@@ -227,12 +227,18 @@ func main() {
 		d.Resolve(renderer)
 		p := renderer.Project(d, nomeapi.Medium{Inline: 25600, FirstRoom: 25600, NextRoom: 25600})
 		laid, reused := p.LayoutWork()
-		status := "clean pages reused"
-		if laid <= p.Pages() || reused < p.Pages()/2 {
+		// D1475 (BA10d'): THE PAGE-LOCAL FIT SETTLES THIS BOOK IN ROUND 1.
+		// The first chapter's rebanded paragraph is fitted again on its own
+		// page, so there is no third round for BA5's clean chapters to be
+		// copied in; round 0 lays out every page once, and round 1 page by
+		// page. BA5 still serves where the page-local fit does not
+		// (`tp-refit-can`: line-clamp, the cursor, math, the post-order walk).
+		status := "settled in round 1"
+		if p.Rounds() != 2 || laid < p.Pages() {
 			status = fmt.Sprintf("%d pages, %d rounds, %d laid, %d reused",
 				p.Pages(), p.Rounds(), laid, reused)
 		}
-		check("BA5 incremental: clean chapter pages skip layout", status, "clean pages reused")
+		check("BA5 incremental: the page-local fit leaves no clean round to reuse", status, "settled in round 1")
 		check("BA5 incremental: every page round is accounted for",
 			fmt.Sprint(laid+reused >= p.Pages()*(p.Rounds()-1)), "true")
 		// The repeated words have fourteen distinct letters plus the space.
@@ -15809,8 +15815,14 @@ func main() {
 				check("and the pinned paragraph's text avoids every band of the cycle",
 					strings.Join(xs, " "), "6400 0 0")
 			}
-			check("and the pinned loop settles: three rounds, a pinned fourth, a free fifth",
-				fmt.Sprint(pr.Settled(), " ", pr.Rounds()), "true 5")
+			// D1475 (BA10d'): THE PIN IS TAKEN INSIDE ROUND 1. The page-local
+			// fit breaks the paragraph against the float, sees the rows it
+			// started from come back, and pins the union there (D1069's rule,
+			// page by page); round 1's own bands are then the ones its text was
+			// broken against, so the loop settles with a free second round:
+			// the same union, the same pages, two rounds sooner.
+			check("and the pinned loop settles: round 0, a pinned round 1, a free round 2",
+				fmt.Sprint(pr.Settled(), " ", pr.Rounds()), "true 3")
 		}
 
 		// AND AN ATOMIC INLINE (D927) BESIDE A FLOAT SITS IN THE LINE'S OWN

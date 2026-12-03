@@ -917,7 +917,7 @@ pub(crate) fn pj_segment_dirty(starts: &mut crate::port::Cells, owner: &mut crat
     return 0;
 }
 pub fn pj_page_local_on() -> i32 {
-    return 0;
+    return 1;
 }
 pub fn pj_rows_for(bands: &mut crate::port::Cells, para: i32, mut out: &mut crate::port::Cells) -> i32 {
     // Paragraph `para`'s rows of `bands`, which are in paragraph order,

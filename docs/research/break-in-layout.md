@@ -604,7 +604,25 @@ third of the gain the page loop makes. The page limit is now read once per
 loop (`rd-pst-most`); `limit-of` goes through the host's setting lookup and
 had become one lookup a page with D1469.
 
-**Not done.** The frame path (`fl-run`: named pages, footnotes, margin
+**Not done.** The page starts copy the whole token arena each page (two
+cells a box); an undo log written by `rd-tokens` would make that the page's
+own boxes. The frame path (`fl-run`: named pages, footnotes, margin
 boxes) still runs whole rounds, so the realistic books do not move. It needs
 D1469's split for `fl-run`, with its carried notes, frame and named page in
 the start value.
+
+### 8.8 BA10d′ (D1475): the flag on
+
+`pj-page-local-on` answers 1, and SPEC §2.2.1 says how a round on the page
+path interleaves its layout and text stages page by page. §8.3 planned this
+slice as the one that changes bytes, with the inventory rebaselined once. It
+changes none: the four-host inventory with the flag on is byte-identical to
+main (D1471's run 47101755472 and D1475's run 47111422552,
+[data/d1475/inventory-summary.json](data/d1475/inventory-summary.json)), so nothing is rebaselined
+and §4's classes did not occur. What changes is the number of rounds the
+stock books, colbook12 and gridbook12 take (two instead of 7–8), and their
+cost: −4.4%, −3.7% and −1.5% on book12, book48 and book192, −17% on
+colbook12, −31% on gridbook12 (Go; [perf-checkpoint-2026-12.md §12.5](perf-checkpoint-2026-12.md)).
+Two engine rows pinned the old round counts and were updated: BA5's book
+settles in round 1 now, so it has no clean round to copy, and D1069's pinned
+paragraph is pinned inside round 1 and settles in three rounds, not five.

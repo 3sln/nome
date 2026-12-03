@@ -872,7 +872,7 @@ public final class Projloop {
         return 0;
     }
     public static int pjPageLocalOn() {
-        return 0;
+        return 1;
     }
     public static int pjRowsFor(nome.Port.Cells bands, int para, nome.Port.Cells out) {
         // Paragraph `para`'s rows of `bands`, which are in paragraph order,

@@ -2412,6 +2412,32 @@ like the page assignments, and not a stage revisited inside one: a paragraph's
 lines cannot know a float's band before layout has placed the float, so the
 first round lays out unbanded lines and the next one corrects them.
 
+**On the page path a round fits its paragraphs page by page** (BA10c′,
+D1471, D1475). From round 1 on, where the text stage's re-fit can serve
+(`tp-refit-can`: no line-clamp run, cursor, math or post-order walk), the
+layout and text stages of a round interleave at page granularity
+(`pj-page-local`): each page is laid out; the paragraphs whole by its end are
+banded by the floats of the pages they are on, in the form the round carries
+(a pinned paragraph's pin first, `rd-bands-merge`); a paragraph whose rows
+differ from the ones it was broken with is broken again against them (at most
+four times a round), and the pages are laid out again from the start of the
+page before that paragraph's first, because where that page breaks depends
+on the paragraph after it. A paragraph whose new rows it was broken with
+earlier in the round is pinned to the union of its rows since (D1069's rule,
+inside one round). When a paragraph broken again has an ancestor outside
+normal block flow (a flex or grid container, a table, a column set, a
+float), the round lays the document out once more from its first page. The
+round then derives every paragraph's bands from its placements and compares
+them with the ones its text was broken against, exactly as below, so the
+loop's answer is still a fixpoint of the round map: text broken against
+bands that the layout of that text gives back. A round stays a pure function
+of the `Document`, the medium and the previous round's state; the order is
+the pages' order, so every target runs it the same way. It reaches in two
+rounds the fixpoint the round-at-a-time loop reached in up to eight (the
+four-host inventory is byte-identical, D1471). The frame path (named pages,
+footnotes, margin boxes) still corrects a paragraph's lines a whole round
+later.
+
 **A float inside inline content adds nothing to what is carried** (P3.13 inline
 floats, D985), nor to its line's height: its placeholder's line metrics are
 nought once its own lines are broken (D1260, CSS 2.1 10.8), as an absolutely

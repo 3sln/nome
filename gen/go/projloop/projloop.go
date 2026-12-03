@@ -987,7 +987,7 @@ func pjSegmentDirty(starts *port.Cells, owner *port.Cells, changed *port.Cells, 
 }
 
 func PjPageLocalOn() int32 {
-	return 0
+	return 1
 }
 
 func PjRowsFor(bands *port.Cells, para int32, out *port.Cells) int32 {

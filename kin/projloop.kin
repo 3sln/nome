@@ -839,7 +839,8 @@
   (return 0))
 
 ;; B21 BA10c' (D1471, docs/research/break-in-layout.md §8.7): THE PAGE-LOCAL
-;; FIT. Behind `pj-page-local-on` (0: the round loop exactly as before). With it
+;; FIT. Behind `pj-page-local-on`, on since D1475 (0: the round loop exactly as
+;; before, D1471). With it
 ;; on, every round after the first on the page path, where `tp-refit` can
 ;; serve, lays the document out a page at a time (`pj-page-local`): each page
 ;; is laid out (`rd-pages-step`) and placed; the paragraphs whole by its end
@@ -853,7 +854,7 @@
 ;; fitted against, so the answer is one of the round loop's fixpoints (SPEC
 ;; 2.2.1); over the four-host inventory it is the same one.
 
-(defn ^:pub ^I32 pj-page-local-on [] (return 0))
+(defn ^:pub ^I32 pj-page-local-on [] (return 1))
 
 (defn ^:pub ^I32 pj-rows-for [^Cells bands ^I32 para ^:mut ^Cells out]
   (comment "Paragraph `para`'s rows of `bands`, which are in paragraph order,")
