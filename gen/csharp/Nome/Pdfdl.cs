@@ -237,6 +237,18 @@ public static class Pdfdl {
                         oi = Cms.CmRelative();
                     }
                     Cms.CmBuildIntent(intent, oi, xo);
+                    // D1454: black point compensation asked for, both
+                    // sides: the intent's black and the source profile's.
+                    if (Pdfjob.JbBpcOf(job) == 1) {
+                        nome.Port.Cells src = nome.Port.NewCells();
+                        int b = 0;
+                        Cms.CmCompensate(intent, oi, xo);
+                        while (b < nome.Port.CellsAt(profs, sat)) {
+                            nome.Port.CellsPush(src, nome.Port.CellsAt(profs, (sat + 1) + b));
+                            b += 1;
+                        }
+                        Cms.CmInputCompensate(src, xi);
+                    }
                     k = 0;
                     while (k < count) {
                         int e = (start + 1) + (k * PdIccStride());
@@ -3045,6 +3057,9 @@ public static class Pdfdl {
             }
             if (st != Cms.CmOk()) {
                 throw new System.ArgumentException("output-intent-unsupported: the output intent's B2A table is not mft1, mft2 or mBA");
+            }
+            if (Pdfjob.JbBpcOf(job) == 1) {
+                Cms.CmCompensate(profile, Pdfjob.JbIntentOf(job), xform);
             }
         }
         nome.Port.Cells profs = nome.Port.NewCells();

@@ -34,6 +34,7 @@ variables; wasm uses configuration without an environment.
 | `pdf-x` | `none` | `PDF/X-1a`, `PDF/X-3`, `PDF/X-4`; needs an output intent and document dates |
 | `output-condition` | `Custom` | The output intent's `OutputConditionIdentifier`, e.g. `FOGRA39` (printable ASCII) |
 | `rendering-intent` | `relative-colorimetric` | `perceptual`, `saturation`: which of the output intent's B2A tables converts |
+| `black-point-compensation` | `off` | `on` maps the source's black onto the output intent's when converting (Little CMS's `-b`) |
 
 Files to embed are added with Config's attach method; see below.
 
@@ -512,7 +513,15 @@ relative colorimetric, no black point compensation; profiles whose B2A table
 is `mft1`, `mft2` or `mBA `). `rendering-intent: perceptual` converts through
 the profile's B2A0 table and `saturation` through B2A2 (else B2A0), with the
 black point compensation Little CMS applies to a v4 profile's perceptual and
-saturation intents. Images keep their own space and are never
+saturation intents. `black-point-compensation: on` asks for it under every
+intent, as Little CMS's `transicc -b` and Adobe's "Use Black Point
+Compensation" do: the source's black (sRGB's, or an `@color-profile`
+profile's) is mapped onto the press's, which is found the way Adobe's
+black point paper and Little CMS find it (a round trip through the press
+profile, and a curve fitted to its shadows). Without conversion it changes
+nothing. A profile's float `D2Bx` tables (multiProcessElements) are not
+read: nome reads its `A2Bx` tables or matrix and curves, which ICC
+profiles that carry float tables must also have. Images keep their own space and are never
 converted; a CMYK JPEG passes through. A profile that is not a CMYK output
 profile refuses `output-intent-not-cmyk` (and `-not-icc`, `-no-b2a`,
 `-unsupported`); conversion without one refuses

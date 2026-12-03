@@ -158,6 +158,14 @@ fi
 # themselves as an output intent): the curves, their lcms2 reversal, the
 # inverse matrix and the black points, which all four targets agreed on at
 # the first run.
+# D1454 appends `cms.Probe` and `cms.ProbeInput` of test/icc/cmyk-toe.icc (a
+# raised black), and both probes now fold each intent's detected destination
+# black, the transforms compensated to it and an input profile's compensated
+# conversion -- so the four `cms.Probe` folds (2035652891 -1829082906
+# 1942241812 2065993019 -> 429585639 -1079465670 -1596699506 523190983) and
+# cmyk-mab's `cms.ProbeInput` (-1732083567 -> 1791001686) move, the profiles
+# without a B2A table hold, and two folds are appended -- identically in all
+# four targets.
 # D1408: a colour byte is written over 255 (`pw-channel`, 255 is `1`, 128
 # `0.502`), so `pdfdl.Probe`'s content stream -- its glyph run and fill
 # colours -- moves -1200463589 -> 872075847, identically in all four
@@ -180,7 +188,7 @@ fi
 # -719913828 -> 813132660 and -669691899 -> -594328397, and the sheet dump
 # (test/ir/sheet.ir) moves with them. Identically in all four targets; others
 # hold.
-expected="6 21 6 88 2 99577 749 559866760 497719067 2067684852 1705079068 22153296 -911012704 -2056127912 -872549423 -554404325 -98693395 -420740585 1094463847 84040411 -967319435 1247512446 -532768772 -791304620 361930670 -338428400 1018720325 -333656018 -1703660848 1944511885 321712348 -1779845328 -542198123 1725650709 1555584548 775677115 -2047472501 -376577291 -1811524877 2127206309 1294240360 1209697884 -699960360 1237076860 1447654505 235916868 1820135983 -1966554817 -1832613707 -1144132419 -522771258 642010567 -642720383 -664219215 -759304309 -698250122 173521400 1058139482 928147860 307170624 -111128555 1556482808 723217137 1232592770 260399328 -1022500320 1224314918 -995809533 -1426479168 678219422 2027595992 2296 -152 5 586868382 315 952767 328805632 147169987 1356364675 -1943304200 366908691 -894746407 -1806316257 56408833 -1441332407 1692839837 2055899160 -55125186 1551616166 -1137427753 -261291881 -1102518436 1107857330 1903891276 -772167077 -1074336037 -1707633006 1951952030 -1994302052 939977654 1431268432 -22627756 -1559307973 -1045474369 1315304251 1978439130 1806895858 1257747686 1534715330 -1247393682 -1390637147 1448494699 -1768444114 2048284761 1356108733 -316047004 317612823 -1198230587 1416346584 -2049063578 844157739 -565197372 872075847 1771743751 -129366721 1520684008 730270502 -1745020386 -573988717 1922336116 66358734 -1854438598 2002578316 -62953705 1204667078 -1322932421 1624994248 705157657 2172128 3422823 -1015209627 1018947 2880 317902572 -1506004844 120108 -1960967737 333301 33 -215244400 813132660 1781385445 -88171897 -492544784 -1248031100 -1801694630 -544673820 713 -588552269 -594328397 1897764579 265110570 425140819 161482206 1 1 37629 2320 8405056 2035652891 -1829082906 1942241812 2065993019 -1006655530 -812963386 -1041373238 -1732083567"
+expected="6 21 6 88 2 99577 749 559866760 497719067 2067684852 1705079068 22153296 -911012704 -2056127912 -872549423 -554404325 -98693395 -420740585 1094463847 84040411 -967319435 1247512446 -532768772 -791304620 361930670 -338428400 1018720325 -333656018 -1703660848 1944511885 321712348 -1779845328 -542198123 1725650709 1555584548 775677115 -2047472501 -376577291 -1811524877 2127206309 1294240360 1209697884 -699960360 1237076860 1447654505 235916868 1820135983 -1966554817 -1832613707 -1144132419 -522771258 642010567 -642720383 -664219215 -759304309 -698250122 173521400 1058139482 928147860 307170624 -111128555 1556482808 723217137 1232592770 260399328 -1022500320 1224314918 -995809533 -1426479168 678219422 2027595992 2296 -152 5 586868382 315 952767 328805632 147169987 1356364675 -1943304200 366908691 -894746407 -1806316257 56408833 -1441332407 1692839837 2055899160 -55125186 1551616166 -1137427753 -261291881 -1102518436 1107857330 1903891276 -772167077 -1074336037 -1707633006 1951952030 -1994302052 939977654 1431268432 -22627756 -1559307973 -1045474369 1315304251 1978439130 1806895858 1257747686 1534715330 -1247393682 -1390637147 1448494699 -1768444114 2048284761 1356108733 -316047004 317612823 -1198230587 1416346584 -2049063578 844157739 -565197372 872075847 1771743751 -129366721 1520684008 730270502 -1745020386 -573988717 1922336116 66358734 -1854438598 2002578316 -62953705 1204667078 -1322932421 1624994248 705157657 2172128 3422823 -1015209627 1018947 2880 317902572 -1506004844 120108 -1960967737 333301 33 -215244400 813132660 1781385445 -88171897 -492544784 -1248031100 -1801694630 -544673820 713 -588552269 -594328397 1897764579 265110570 425140819 161482206 1 1 37629 2320 8405056 429585639 -1079465670 -1596699506 523190983 -1006655530 -812963386 -1041373238 1791001686 2079805699 412414671"
 work=$(mktemp -d "${TMPDIR:-/tmp}/nome-check.XXXXXX")
 # THE FONT IS AN ARGUMENT, not a path each language guesses at. Every target
 # runs from its own directory under $work, so a relative path would mean four
@@ -652,7 +660,7 @@ fn main() {
         tree::build(SLOTS, &mut sn, &mut sa, &mut stx, &mut k1, &mut k2,
                     &mut k3, &mut k4);
     }
-    println!("{} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}",
+    println!("{} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}",
              hello::gcd(12, 18), hello::gcd(42, 63),
              hello::label_bytes(), pagespike::paginate(100), fixpoint::settle(100),
              bytes::probe(&[0x00, 0x01, 0x80, 0xFF, 0x12, 0x34, 0xFF, 0xFE]),
@@ -1168,7 +1176,9 @@ fn main() {
              cms::probe_input(&std::fs::read(std::path::Path::new(&std::env::args().nth(4).unwrap()).join("rgb-para.icc")).unwrap()),
              cms::probe_input(&std::fs::read(std::path::Path::new(&std::env::args().nth(4).unwrap()).join("rgb-curv.icc")).unwrap()),
              cms::probe_input(&std::fs::read(std::path::Path::new(&std::env::args().nth(4).unwrap()).join("cmyk-input.icc")).unwrap()),
-             cms::probe_input(&std::fs::read(std::path::Path::new(&std::env::args().nth(4).unwrap()).join("cmyk-mab.icc")).unwrap()));
+             cms::probe_input(&std::fs::read(std::path::Path::new(&std::env::args().nth(4).unwrap()).join("cmyk-mab.icc")).unwrap()),
+             cms::probe(&std::fs::read(std::path::Path::new(&std::env::args().nth(4).unwrap()).join("cmyk-toe.icc")).unwrap()),
+             cms::probe_input(&std::fs::read(std::path::Path::new(&std::env::args().nth(4).unwrap()).join("cmyk-toe.icc")).unwrap()));
     let mut sink = String::new();
     ir::emit_layout(&mut sink, 100);
     println!("{}", sink.trim_end());
@@ -2094,7 +2104,9 @@ func main() {
 		cms.ProbeInput(iccFile("rgb-para.icc")),
 		cms.ProbeInput(iccFile("rgb-curv.icc")),
 		cms.ProbeInput(iccFile("cmyk-input.icc")),
-		cms.ProbeInput(iccFile("cmyk-mab.icc")))
+		cms.ProbeInput(iccFile("cmyk-mab.icc")),
+		cms.Probe(iccFile("cmyk-toe.icc")),
+		cms.ProbeInput(iccFile("cmyk-toe.icc")))
 	var sink strings.Builder
 	ir.EmitLayout(&sink, 100)
 	fmt.Println(strings.TrimRight(sink.String(), " "))
@@ -2702,7 +2714,9 @@ public class Main {
                            + " " + nome.Cms.probeInput(java.nio.file.Files.readAllBytes(java.nio.file.Path.of(a[3], "rgb-para.icc")))
                            + " " + nome.Cms.probeInput(java.nio.file.Files.readAllBytes(java.nio.file.Path.of(a[3], "rgb-curv.icc")))
                            + " " + nome.Cms.probeInput(java.nio.file.Files.readAllBytes(java.nio.file.Path.of(a[3], "cmyk-input.icc")))
-                           + " " + nome.Cms.probeInput(java.nio.file.Files.readAllBytes(java.nio.file.Path.of(a[3], "cmyk-mab.icc"))));
+                           + " " + nome.Cms.probeInput(java.nio.file.Files.readAllBytes(java.nio.file.Path.of(a[3], "cmyk-mab.icc")))
+                           + " " + nome.Cms.probe(java.nio.file.Files.readAllBytes(java.nio.file.Path.of(a[3], "cmyk-toe.icc")))
+                           + " " + nome.Cms.probeInput(java.nio.file.Files.readAllBytes(java.nio.file.Path.of(a[3], "cmyk-toe.icc"))));
         StringBuilder sink = new StringBuilder();
         nome.Ir.emitLayout(sink, 100);
         System.out.println(sink.toString().stripTrailing());
@@ -3014,7 +3028,9 @@ System.Console.WriteLine(nome.Hello.Gcd(12, 18) + " " + nome.Hello.Gcd(42, 63)
                          + " " + nome.Cms.ProbeInput(System.IO.File.ReadAllBytes(System.IO.Path.Combine(args[3], "rgb-para.icc")))
                          + " " + nome.Cms.ProbeInput(System.IO.File.ReadAllBytes(System.IO.Path.Combine(args[3], "rgb-curv.icc")))
                          + " " + nome.Cms.ProbeInput(System.IO.File.ReadAllBytes(System.IO.Path.Combine(args[3], "cmyk-input.icc")))
-                         + " " + nome.Cms.ProbeInput(System.IO.File.ReadAllBytes(System.IO.Path.Combine(args[3], "cmyk-mab.icc"))));
+                         + " " + nome.Cms.ProbeInput(System.IO.File.ReadAllBytes(System.IO.Path.Combine(args[3], "cmyk-mab.icc")))
+                         + " " + nome.Cms.Probe(System.IO.File.ReadAllBytes(System.IO.Path.Combine(args[3], "cmyk-toe.icc")))
+                         + " " + nome.Cms.ProbeInput(System.IO.File.ReadAllBytes(System.IO.Path.Combine(args[3], "cmyk-toe.icc"))));
 var sink = new System.Text.StringBuilder();
 nome.Ir.EmitLayout(sink, 100);
 System.Console.WriteLine(sink.ToString().TrimEnd());

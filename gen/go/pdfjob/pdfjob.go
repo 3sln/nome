@@ -63,12 +63,16 @@ func JbRenderingIntent() int32 {
 	return 12
 }
 
-func JbKinds() int32 {
+func JbBlackPointCompensation() int32 {
 	return 13
 }
 
+func JbKinds() int32 {
+	return 14
+}
+
 func JbOutputIntent() int32 {
-	return 13
+	return 14
 }
 
 func JbName() int32 {
@@ -115,6 +119,9 @@ func JbFind(name []byte) int32 {
 	}
 	if colourwords.XwBlob(name, colourwords.XwSetRenderingIntent()) == 1 {
 		return JbRenderingIntent()
+	}
+	if colourwords.XwBlob(name, colourwords.XwSetBlackPointCompensation()) == 1 {
+		return JbBlackPointCompensation()
 	}
 	return -1
 }
@@ -550,6 +557,11 @@ func JbSet(job *port.Cells, kind int32, value []byte) int32 {
 	if kind == JbRenderingIntent() {
 		if jbIntentWord(v, 0, n) < 0 {
 			panic("`rendering-intent` takes perceptual, relative-colorimetric or saturation")
+		}
+	}
+	if kind == JbBlackPointCompensation() {
+		if jbWord(v, 0, n, cryptwords.CwOn(), 2) < 0 {
+			panic("`black-point-compensation` takes on or off")
 		}
 	}
 	if kind == JbSignature() {
@@ -1048,6 +1060,18 @@ func JbSheetOf(job *port.Cells, axis int32) int32 {
 		return 0
 	}
 	return JbSheetDim(job, at+1, jobV[at], axis)
+}
+
+func JbBpcOf(job *port.Cells) int32 {
+	jobV := job.V
+	// D1454: 1 under `black-point-compensation: on`, which the
+	// conversion to the output intent applies (`nome.cms`'
+	// `cm-compensate`, lcms2's `-b`); unset or `off`, 0.
+	var at int32 = JbTextAt(job, JbBlackPointCompensation())
+	if at < 0 {
+		return 0
+	}
+	return cryptwords.CwCells(job, at+1, jobV[at], cryptwords.CwOn())
 }
 
 func JbIntentOf(job *port.Cells) int32 {

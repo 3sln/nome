@@ -45,11 +45,14 @@ pub fn jb_sheet_size() -> i32 {
 pub fn jb_rendering_intent() -> i32 {
     return 12;
 }
-pub fn jb_kinds() -> i32 {
+pub fn jb_black_point_compensation() -> i32 {
     return 13;
 }
+pub fn jb_kinds() -> i32 {
+    return 14;
+}
 pub fn jb_output_intent() -> i32 {
-    return 13;
+    return 14;
 }
 pub fn jb_name() -> i32 {
     return 0;
@@ -90,6 +93,9 @@ pub fn jb_find(name: &[u8]) -> i32 {
     }
     if xw_blob(name, xw_set_rendering_intent()) == 1 {
         return jb_rendering_intent();
+    }
+    if xw_blob(name, xw_set_black_point_compensation()) == 1 {
+        return jb_black_point_compensation();
     }
     return -1;
 }
@@ -505,6 +511,11 @@ pub fn jb_set(mut job: &mut crate::port::Cells, kind: i32, value: &[u8]) -> i32 
     if kind == jb_rendering_intent() {
         if jb_intent_word(v, 0, n) < 0 {
             panic!("{}", "`rendering-intent` takes perceptual, relative-colorimetric or saturation");
+        }
+    }
+    if kind == jb_black_point_compensation() {
+        if jb_word(v, 0, n, cw_on(), 2) < 0 {
+            panic!("{}", "`black-point-compensation` takes on or off");
         }
     }
     if kind == jb_signature() {
@@ -950,6 +961,16 @@ pub fn jb_sheet_of(job: &mut crate::port::Cells, axis: i32) -> i32 {
         return 0;
     }
     return jb_sheet_dim(job, at + 1, crate::port::cells_at(job, at), axis);
+}
+pub fn jb_bpc_of(job: &mut crate::port::Cells) -> i32 {
+    // D1454: 1 under `black-point-compensation: on`, which the
+    // conversion to the output intent applies (`nome.cms`'
+    // `cm-compensate`, lcms2's `-b`); unset or `off`, 0.
+    let at: i32 = jb_text_at(job, jb_black_point_compensation());
+    if at < 0 {
+        return 0;
+    }
+    return cw_cells(job, at + 1, crate::port::cells_at(job, at), cw_on());
 }
 pub fn jb_intent_of(job: &mut crate::port::Cells) -> i32 {
     // B13: the conversion's ICC rendering intent, `nome.cms`' number;

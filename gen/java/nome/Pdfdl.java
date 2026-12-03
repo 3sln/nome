@@ -237,6 +237,18 @@ public final class Pdfdl {
                         oi = Cms.cmRelative();
                     }
                     Cms.cmBuildIntent(intent, oi, xo);
+                    // D1454: black point compensation asked for, both
+                    // sides: the intent's black and the source profile's.
+                    if (Pdfjob.jbBpcOf(job) == 1) {
+                        nome.Port.Cells src = nome.Port.newCells();
+                        int b = 0;
+                        Cms.cmCompensate(intent, oi, xo);
+                        while (b < nome.Port.cellsAt(profs, sat)) {
+                            nome.Port.cellsPush(src, nome.Port.cellsAt(profs, (sat + 1) + b));
+                            b += 1;
+                        }
+                        Cms.cmInputCompensate(src, xi);
+                    }
                     k = 0;
                     while (k < count) {
                         int e = (start + 1) + (k * pdIccStride());
@@ -3045,6 +3057,9 @@ public final class Pdfdl {
             }
             if (st != Cms.cmOk()) {
                 throw new IllegalArgumentException("output-intent-unsupported: the output intent's B2A table is not mft1, mft2 or mBA");
+            }
+            if (Pdfjob.jbBpcOf(job) == 1) {
+                Cms.cmCompensate(profile, Pdfjob.jbIntentOf(job), xform);
             }
         }
         nome.Port.Cells profs = nome.Port.newCells();

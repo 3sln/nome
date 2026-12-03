@@ -210,12 +210,59 @@ func cmCurveLen(x *port.Cells, at int32) int32 {
 func CmCurve(x *port.Cells, at int32, v0 int32) int32 {
 	xV := x.V
 	// The curve at `at` of `v0`, both at 2^24, the input clamped to
-	// [0, 1] and so the answer (lcms2 clamps a curve's input the
-	// same way in its float pipeline).
+	// [0, 1] and so the answer (lcms2 clamps a sampled curve's input the
+	// same way in its float pipeline) -- but a NEGATIVE input to an
+	// identity or a parametric curve is lcms2's float evaluation, which
+	// does not clamp it (D1454: black point compensation from a source
+	// black above the destination's puts the darkest colours below the
+	// PCS's nought): an identity or a gamma of one passes it, a type 3 or
+	// 4 curve's linear foot carries on through it, other gammas and a
+	// type 1 or 2 below their foot answer nought or `c`.
 	var v int32 = cmClamp(v0)
 	var kind int32 = xV[at]
 	if kind == 0 {
-		return v
+		if v0 < 0 {
+			return v0
+		} else {
+			return v
+		}
+	}
+	if (kind == 1) && ((v0 < 0) && (xV[at+1] == CmOne())) {
+		return v0
+	}
+	if (kind == 3) && (v0 < 0) {
+		var nt int32 = xV[at+1]
+		var ng int32 = xV[at+2]
+		var na int32 = xV[at+3]
+		var nb int32 = xV[at+4]
+		var nc int32 = xV[at+5]
+		var nf int32 = xV[at+8]
+		var nlin int32 = cmMul(na, v0) + nb
+		if nt == 0 {
+			if ng == CmOne() {
+				return v0
+			} else {
+				return 0
+			}
+		}
+		if nt == 1 {
+			if nlin < 0 {
+				return 0
+			} else {
+				return cmClamp(cmPow(nlin, ng))
+			}
+		}
+		if nt == 2 {
+			if nlin < 0 {
+				return cmClamp(nc)
+			} else {
+				return cmClamp(cmPow(nlin, ng) + nc)
+			}
+		}
+		if nt == 3 {
+			return cmMul(nc, v0)
+		}
+		return cmMul(nc, v0) + nf
 	}
 	if kind == 1 {
 		return cmClamp(cmPow(v, xV[at+1]))
@@ -1075,6 +1122,73 @@ func CmBuild(p *port.Cells, x *port.Cells) int32 {
 	return CmBuildIntent(p, CmRelative(), x)
 }
 
+func cmBpcEmpty(x *port.Cells, bpc int32, bin *port.Cells) int32 {
+	xV := x.V
+	binV := bin.V
+	// D1454: 1 when compensating from black `bin` to the three cells
+	// at `x[bpc]` is so near the identity that lcms2 leaves it out --
+	// `IsEmptyLayer`: the matrix's distance from the identity plus the
+	// offsets' (over `MAX_ENCODEABLE_XYZ`, 65535/32768) under 0.002.
+	// Per axis that is |Bout - Bin| / (D50 - Bin) (1 + D50 32768/65535).
+	var sum int64 = int64(0)
+	var axis int32 = 0
+	for axis < 3 {
+		var white int32 = 16777216
+		var bi int32 = binV[axis]
+		var gap int64 = int64(xV[bpc+axis]) - int64(bi)
+		if axis == 0 {
+			white = cmWx()
+		}
+		if axis == 2 {
+			white = cmWz()
+		}
+		if white <= bi {
+			return 0
+		}
+		if gap < int64(0) {
+			gap = int64(0) - gap
+		}
+		var ratio int64 = int64(cmRat(gap*int64(16777216), int64(white)-int64(bi)))
+		var factor int64 = int64(16777216) + int64(cmRat(int64(white)*int64(32768), int64(65535)))
+		sum += int64(cmRat(ratio*factor, int64(16777216)))
+		axis += 1
+	}
+	if (sum * int64(1000)) < (int64(2) * int64(16777216)) {
+		return 1
+	}
+	return 0
+}
+
+func cmLiftBlack(x *port.Cells, v *port.Cells) int32 {
+	xV := x.V
+	vV := v.V
+	// Black point compensation from a black of XYZ nought (sRGB's) to
+	// the destination's at `x[7]`, when there is one and it is not
+	// `cm-bpc-empty`: lcms2's per-axis `X' = X + bp (1 - X / D50)`,
+	// over XYZ at 2^24 in `v`.
+	var bpc int32 = xV[7]
+	var nought *port.Cells = port.NewCells()
+	port.CellsPush(nought, 0)
+	port.CellsPush(nought, 0)
+	port.CellsPush(nought, 0)
+	if (bpc >= 0) && (cmBpcEmpty(x, bpc, nought) == 0) {
+		var axis int32 = 0
+		for axis < 3 {
+			var white int32 = 16777216
+			var c int32 = vV[axis]
+			if axis == 0 {
+				white = cmWx()
+			}
+			if axis == 2 {
+				white = cmWz()
+			}
+			vV[axis] = (c + cmRat((int64(white)-int64(c))*int64(xV[bpc+axis]), int64(white)))
+			axis += 1
+		}
+	}
+	return 0
+}
+
 func CmRgbQ24(x *port.Cells, r int32, g int32, b int32, v *port.Cells) int32 {
 	xV := x.V
 	// Eight-bit sRGB to CMYK at 2^24, in `v` (cleared). No memo.
@@ -1088,22 +1202,7 @@ func CmRgbQ24(x *port.Cells, r int32, g int32, b int32, v *port.Cells) int32 {
 		port.CellsPush(v, cmRat(((int64(xV[m+(row*3)])*int64(lr))+(int64(xV[(m+(row*3))+1])*int64(lg)))+(int64(xV[(m+(row*3))+2])*int64(lb)), int64(65536)))
 		row += 1
 	}
-	var bpc int32 = xV[7]
-	if bpc >= 0 {
-		var axis int32 = 0
-		for axis < 3 {
-			var white int32 = 16777216
-			var c int32 = port.CellsAt(v, axis)
-			if axis == 0 {
-				white = cmWx()
-			}
-			if axis == 2 {
-				white = cmWz()
-			}
-			port.CellsSet(v, axis, c+cmRat((int64(white)-int64(c))*int64(xV[bpc+axis]), int64(white)))
-			axis += 1
-		}
-	}
+	cmLiftBlack(x, v)
 	var pcs int32 = xV[0]
 	if pcs != CmPcsXyz() {
 		cmXyzToLab(port.CellsAt(v, 0), port.CellsAt(v, 1), port.CellsAt(v, 2), v)
@@ -1199,7 +1298,7 @@ func CmAbsolute() int32 {
 }
 
 func CmInputHead() int32 {
-	return 16
+	return 17
 }
 
 func cmWord16(v int32) int32 {
@@ -1778,6 +1877,15 @@ func cmInputBlack(xi *port.Cells, b *port.Cells) int32 {
 		port.CellsPush(b, 48151)
 		return 0
 	}
+	var own int32 = xiV[16]
+	// D1454: a CMYK output profile's relative black is its
+	// perceptual one, `cm-input-compensate`'s.
+	if own >= 0 {
+		port.CellsPush(b, xiV[own])
+		port.CellsPush(b, xiV[own+1])
+		port.CellsPush(b, xiV[own+2])
+		return 0
+	}
 	if (xiV[0] == 3) && (xiV[15] == 0) {
 		port.CellsPush(b, 0)
 		port.CellsPush(b, 0)
@@ -1834,6 +1942,9 @@ func CmInputCmyk(xi *port.Cells, xo *port.Cells, owhite *port.Cells, c *port.Cel
 		var bin *port.Cells = port.NewCells()
 		var axis int32 = 0
 		cmInputBlack(xi, bin)
+		if cmBpcEmpty(xo, bpc, bin) == 1 {
+			axis = 3
+		}
 		for axis < 3 {
 			var white int32 = 16777216
 			var x int32 = port.CellsAt(v, axis)
@@ -1868,6 +1979,441 @@ func CmWhite(p *port.Cells, out *port.Cells) int32 {
 	// Profile `p`'s media white point at 2^24, three cells.
 	port.CellsDrop(out, 0)
 	return cmWhiteOf(p, out)
+}
+
+func cmMuldiv(a int64, b int32, c int64) int64 {
+	// `a * b / c` rounded half away from zero, for `b` from 0 to
+	// 2^31 - 1 and `c` from 1 to 2^62, though `a * b` leaves the i64:
+	// the long multiplication a bit of `b` at a time, the quotient and
+	// remainder by `c` carried, so nothing passes 2c.
+	var m int64 = a
+	var neg int32 = 0
+	if m < int64(0) {
+		m = int64(0) - m
+		neg = 1
+	}
+	var q int64 = m / c
+	var r int64 = m % c
+	var rq int64 = int64(0)
+	var rr int64 = int64(0)
+	var left int32 = b
+	var bit int32 = 1073741824
+	for bit > 0 {
+		rq *= int64(2)
+		rr *= int64(2)
+		if rr >= c {
+			rq += int64(1)
+			rr -= c
+		}
+		if left >= bit {
+			left -= bit
+			rq += q
+			rr += r
+			if rr >= c {
+				rq += int64(1)
+				rr -= c
+			}
+		}
+		bit = bit / 2
+	}
+	if (rr * int64(2)) >= c {
+		rq += int64(1)
+	}
+	if neg == 1 {
+		return int64(0) - rq
+	}
+	return rq
+}
+
+func cmRat64(num int64, den int64) int64 {
+	// `cm-rat` with an i64 answer; `den` positive.
+	if num < int64(0) {
+		return int64(0) - ((((int64(0) - num) * int64(2)) + den) / (den * int64(2)))
+	}
+	return ((num * int64(2)) + den) / (den * int64(2))
+}
+
+func cmIsqrt(v int64) int64 {
+	// floor(sqrt(v)) for v >= 0, Newton's method from above. A FLOOR
+	// (SPEC 7.1 4): its argument is at 2^40 and its answer at 2^20, so
+	// the unit it can lose is a millionth of the fit's data.
+	if v <= int64(0) {
+		return int64(0)
+	}
+	var x int64 = v
+	var y int64 = (v / int64(2)) + int64(1)
+	if v < int64(4) {
+		return int64(1)
+	}
+	for y < x {
+		x = y
+		y = (x + (v / x)) / int64(2)
+	}
+	return x
+}
+
+func cmFitRoot(ys *port.Cells, loL int32, hiL int32) int32 {
+	ysV := ys.V
+	// lcms2's `RootOfLeastSquaresFitQuadraticCurve` over the trip's
+	// points `lo-l`..`hi-l` (L* = l x 100 / 255, the normalised trip
+	// `ys[l]` at 2^20): where the fitted quadratic crosses nought, as
+	// L* at 2^24 a unit, in 0..50; nought for under four points, a
+	// straight fit, or no crossing.
+	var n int32 = (hiL - loL) + 1
+	var h int32 = hiL - loL
+	var mid int32 = loL + hiL
+	var s2 int64 = int64(0)
+	var s4 int64 = int64(0)
+	var t0 int64 = int64(0)
+	var t1 int64 = int64(0)
+	var t2 int64 = int64(0)
+	var l int32 = loL
+	if n < 4 {
+		return 0
+	}
+	// v = 2l - (lo-l + hi-l): symmetric, so the odd sums are nought.
+	// |v| <= 255: v^4 * 256 < 2^41, Y v^2 * 256 < 2^43.
+	for l <= hiL {
+		var v int64 = int64((l * 2) - mid)
+		var y int64 = int64(ysV[l])
+		s2 += v * v
+		s4 += (v * v) * (v * v)
+		t0 += y
+		t1 += y * v
+		t2 += (y * v) * v
+		l += 1
+	}
+	var da int64 = (int64(n) * s4) - (s2 * s2)
+	var na int64 = (int64(n) * t2) - (s2 * t0)
+	if da <= int64(0) {
+		return 0
+	}
+	// y = a w^2 + b w + c with w = v / h, each at 2^20.
+	var a int64 = cmMuldiv(na, h*h, da)
+	var b int64 = cmMuldiv(t1, h, s2)
+	var c int64 = int64(cmRat(t0-cmMuldiv(na, int32(s2), da), int64(n)))
+	// lcms2's |a| < 1e-10 (per L*^2) is a nought here: one unit
+	// of `a` is 26.01 / (2^20 h^2) > 3.8e-10. Its straight branch
+	// answers min(0, max(50, -c/b)), which is nought.
+	if a == int64(0) {
+		return 0
+	}
+	var d int64 = (b * b) - ((int64(4) * a) * c)
+	if d <= int64(0) {
+		return 0
+	}
+	var sq int64 = cmIsqrt(d)
+	var w int64 = int64(0)
+	// (-b + sqrt d) / 2a, or 2c / (-b - sqrt d), which is the
+	// same number without the cancellation when b > 0.
+	if b > int64(0) {
+		w = int64(0) - cmRat64((c*int64(2))*int64(1048576), b+sq)
+	} else if a > int64(0) {
+		w = cmRat64((sq-b)*int64(1048576), a*int64(2))
+	} else {
+		w = int64(0) - cmRat64((sq-b)*int64(1048576), (int64(0)-a)*int64(2))
+	}
+	// Far outside the run is outside 0..50 too: bound w so
+	// the scaling below stays inside the i64.
+	if w > int64(68719476736) {
+		w = int64(68719476736)
+	}
+	if w < int64(-68719476736) {
+		w = int64(-68719476736)
+	}
+	var lx int64 = cmRat64(((w*int64(h))+(int64(mid)*int64(1048576)))*int64(800), int64(255))
+	if lx < int64(0) {
+		return 0
+	}
+	if lx > (int64(50) * int64(16777216)) {
+		return 50 * 16777216
+	}
+	return int32(lx)
+}
+
+func cmTripL(x *port.Cells, l int32, a int32, b int32) int32 {
+	xV := x.V
+	// Lab (each at 2^24 a unit) through `x`'s B2A table and back
+	// through its A2B table: the L* that comes back, at 2^24 a unit.
+	// lcms2's `CreateRoundtripXForm`: a v4 table's forced black point
+	// compensation (`x[7]`) is on the way out, from Lab's nought.
+	var v *port.Cells = port.NewCells()
+	var pcs int32 = xV[0]
+	if (xV[7] < 0) && (pcs != CmPcsXyz()) {
+		port.CellsPush(v, l)
+		port.CellsPush(v, a)
+		port.CellsPush(v, b)
+	} else {
+		cmLabXyz(cmRat(int64(l), int64(256)), cmRat(int64(a), int64(256)), cmRat(int64(b), int64(256)), v)
+		cmLiftBlack(x, v)
+		if pcs != CmPcsXyz() {
+			cmXyzToLab(port.CellsAt(v, 0), port.CellsAt(v, 1), port.CellsAt(v, 2), v)
+		}
+	}
+	cmEncode(pcs, v)
+	CmRun(x, xV[1], xV[2], v)
+	var i int32 = 0
+	for i < port.CellsLen(v) {
+		port.CellsSet(v, i, cmClamp(port.CellsAt(v, i)))
+		i += 1
+	}
+	CmRun(x, xV[5], xV[6], v)
+	CmDecode(xV[4], v)
+	if xV[4] == CmPcsXyz() {
+		cmXyzToLab(port.CellsAt(v, 0), port.CellsAt(v, 1), port.CellsAt(v, 2), v)
+		return port.CellsAt(v, 0)
+	}
+	return port.CellsAt(v, 0) * 256
+}
+
+func cmPushZero(out *port.Cells) int32 {
+	port.CellsDrop(out, 0)
+	port.CellsPush(out, 0)
+	port.CellsPush(out, 0)
+	port.CellsPush(out, 0)
+	return 0
+}
+
+func cmClassIs(p *port.Cells, a int32, b int32, c int32, d int32) int32 {
+	if cmU32(p, 12) == int64(cmSig(a, b, c, d)) {
+		return 1
+	}
+	return 0
+}
+
+func cmNoBlack(p *port.Cells) int32 {
+	// 1 for a device link, an abstract or a named colour profile,
+	// which have no black point (lcms2 answers nought).
+	if cmClassIs(p, 108, 105, 110, 107) == 1 {
+		return 1
+	}
+	if cmClassIs(p, 97, 98, 115, 116) == 1 {
+		return 1
+	}
+	if cmClassIs(p, 110, 109, 99, 108) == 1 {
+		return 1
+	}
+	return 0
+}
+
+func cmFixedBlack(out *port.Cells) int32 {
+	port.CellsDrop(out, 0)
+	port.CellsPush(out, 56371)
+	port.CellsPush(out, 58269)
+	port.CellsPush(out, 48151)
+	return 0
+}
+
+func CmPerceptualBlack(p *port.Cells, out *port.Cells) int32 {
+	// lcms2's `BlackPointUsingPerceptualBlack` of a CMYK output
+	// profile, XYZ at 2^24 in `out`: Lab nought through B2A0 and back
+	// through A2B1, its L* at most 50, made neutral. Nought when the
+	// profile has no A2B0 (perceptual is not an input intent of it) or
+	// no B2A0 (no round trip).
+	cmPushZero(out)
+	if CmTag(p, cmSig(65, 50, 66, 48)) < 0 {
+		return 0
+	}
+	var x *port.Cells = port.NewCells()
+	if CmBuildIntent(p, CmPerceptual(), x) != CmOk() {
+		return 0
+	}
+	if port.CellsAt(x, 5) < 0 {
+		return 0
+	}
+	var l int32 = cmTripL(x, 0, 0, 0)
+	if l > (50 * 16777216) {
+		l = 50 * 16777216
+	}
+	cmLabXyz(cmRat(int64(l), int64(256)), 0, 0, out)
+	return 0
+}
+
+func CmSourceBlack(p *port.Cells, intent int32, out *port.Cells) int32 {
+	// lcms2's `cmsDetectBlackPoint` of profile `p` under `intent`
+	// (0-2), XYZ at 2^24 in `out`.
+	cmPushZero(out)
+	if cmNoBlack(p) == 1 {
+		return 0
+	}
+	if (intent < 0) || (intent > 2) {
+		return 0
+	}
+	if (cmU8(p, 8) >= 4) && (intent != CmRelative()) {
+		if cmChannelsOf(p) == 4 {
+			return cmFixedBlack(out)
+		}
+	}
+	if (intent == CmRelative()) && ((cmClassIs(p, 112, 114, 116, 114) == 1) && (cmChannelsOf(p) == 4)) {
+		return CmPerceptualBlack(p, out)
+	}
+	var xi *port.Cells = port.NewCells()
+	if CmBuildInput(p, intent, xi) != CmOk() {
+		return 0
+	}
+	cmInputBlack(xi, out)
+	return 0
+}
+
+func CmDestBlack(p *port.Cells, intent int32, out *port.Cells) int32 {
+	// lcms2's `cmsDetectDestinationBlackPoint` of CMYK output profile
+	// `p` under `intent` (0-2), XYZ at 2^24 in `out` (see above).
+	cmPushZero(out)
+	if cmNoBlack(p) == 1 {
+		return 0
+	}
+	if (intent < 0) || (intent > 2) {
+		return 0
+	}
+	if (cmU8(p, 8) >= 4) && (intent != CmRelative()) {
+		return cmFixedBlack(out)
+	}
+	var own int32 = cmSig(66, 50, 65, 49)
+	if intent == CmPerceptual() {
+		own = cmSig(66, 50, 65, 48)
+	}
+	if intent == CmSaturation() {
+		own = cmSig(66, 50, 65, 50)
+	}
+	if CmTag(p, own) < 0 {
+		return CmSourceBlack(p, intent, out)
+	}
+	var guess *port.Cells = port.NewCells()
+	var lab *port.Cells = port.NewCells()
+	var x *port.Cells = port.NewCells()
+	var ys *port.Cells = port.NewCells()
+	var outs *port.Cells = port.NewCells()
+	var unit int32 = 16777216
+	cmPushZero(lab)
+	if intent == CmRelative() {
+		CmSourceBlack(p, intent, guess)
+		cmXyzToLab(port.CellsAt(guess, 0), port.CellsAt(guess, 1), port.CellsAt(guess, 2), lab)
+	}
+	if CmBuildIntent(p, intent, x) != CmOk() {
+		return 0
+	}
+	if port.CellsAt(x, 5) < 0 {
+		return 0
+	}
+	var ta int32 = port.CellsAt(lab, 1)
+	var tb int32 = port.CellsAt(lab, 2)
+	var l int32 = 0
+	if ta > (50 * unit) {
+		ta = 50 * unit
+	}
+	if ta < (-50 * unit) {
+		ta = -50 * unit
+	}
+	if tb > (50 * unit) {
+		tb = 50 * unit
+	}
+	if tb < (-50 * unit) {
+		tb = -50 * unit
+	}
+	for l < 256 {
+		port.CellsPush(outs, cmTripL(x, cmRat(int64(l)*int64(1677721600), int64(255)), ta, tb))
+		l += 1
+	}
+	// Monotonic from the top, the first step excepted, as lcms2.
+	var m int32 = 254
+	for m > 0 {
+		if port.CellsAt(outs, m) > port.CellsAt(outs, m+1) {
+			port.CellsSet(outs, m, port.CellsAt(outs, m+1))
+		}
+		m -= 1
+	}
+	var lo int64 = int64(port.CellsAt(outs, 0))
+	var hi int64 = int64(port.CellsAt(outs, 255))
+	var span int64 = hi - lo
+	if span <= int64(0) {
+		return 0
+	}
+	if intent == CmRelative() {
+		var straight int32 = 1
+		var sk int32 = 0
+		for sk < 256 {
+			var lin int64 = int64(cmRat(int64(sk)*int64(1677721600), int64(255)))
+			var gap int64 = lin - int64(port.CellsAt(outs, sk))
+			if gap < int64(0) {
+				gap = int64(0) - gap
+			}
+			if ((lin * int64(5)) > ((lo * int64(5)) + span)) && (gap >= (int64(4) * int64(unit))) {
+				straight = 0
+			}
+			sk += 1
+		}
+		if straight == 1 {
+			port.CellsDrop(out, 0)
+			port.CellsPush(out, port.CellsAt(guess, 0))
+			port.CellsPush(out, port.CellsAt(guess, 1))
+			port.CellsPush(out, port.CellsAt(guess, 2))
+			return 0
+		}
+	}
+	// The shadows: lo <= y < hi of the normalised trip, consecutive
+	// steps because the trip is monotonic past its first.
+	var firstL int32 = -1
+	var lastL int32 = -1
+	var k int32 = 1
+	var numLo int64 = int64(10)
+	var numHi int64 = int64(2)
+	var denLo int64 = int64(1)
+	if intent != CmRelative() {
+		numLo = int64(100)
+		denLo = int64(3)
+		numHi = int64(4)
+	}
+	port.CellsPush(ys, 0)
+	for k < 256 {
+		var y int64 = int64(port.CellsAt(outs, k)) - lo
+		port.CellsPush(ys, cmRat(y*int64(1048576), span))
+		if ((y * numLo) >= (span * denLo)) && ((y * numHi) < span) {
+			if firstL < 0 {
+				firstL = k
+			}
+			lastL = k
+		}
+		k += 1
+	}
+	// Fewer than three points: no black (lcms2 answers nought).
+	if (firstL < 0) || ((lastL - firstL) < 2) {
+		return 0
+	}
+	var root int32 = cmFitRoot(ys, firstL, lastL)
+	cmLabXyz(cmRat(int64(root), int64(256)), cmRat(int64(port.CellsAt(lab, 1)), int64(256)), cmRat(int64(port.CellsAt(lab, 2)), int64(256)), out)
+	return 0
+}
+
+func CmCompensate(p *port.Cells, intent int32, x *port.Cells) int32 {
+	// D1454: black point compensation asked for, on transform `x`
+	// (`cm-build-intent p intent`): its destination black is now the
+	// one detected above, at `x[7]`, and `cm-rgb-q24` (from sRGB's
+	// black, nought) and `cm-input-cmyk` (from the source profile's)
+	// compensate to it. The memo must still be empty.
+	var b *port.Cells = port.NewCells()
+	CmDestBlack(p, intent, b)
+	port.CellsSet(x, 7, port.CellsLen(x))
+	port.CellsPush(x, port.CellsAt(b, 0))
+	port.CellsPush(x, port.CellsAt(b, 1))
+	port.CellsPush(x, port.CellsAt(b, 2))
+	return 0
+}
+
+func CmInputCompensate(p *port.Cells, xi *port.Cells) int32 {
+	// D1454: and the source's side, on input transform `xi`
+	// (`cm-build-input p ...`): under relative colorimetry a CMYK
+	// output-class source's black is its perceptual one, which needs
+	// the profile's B2A0 -- so it is found here, once, and only when
+	// a job asks (`xi[16]`).
+	if (port.CellsAt(xi, 9) == CmRelative()) && ((cmClassIs(p, 112, 114, 116, 114) == 1) && (cmChannelsOf(p) == 4)) {
+		var b *port.Cells = port.NewCells()
+		CmPerceptualBlack(p, b)
+		port.CellsSet(xi, 16, port.CellsLen(xi))
+		port.CellsPush(xi, port.CellsAt(b, 0))
+		port.CellsPush(xi, port.CellsAt(b, 1))
+		port.CellsPush(xi, port.CellsAt(b, 2))
+	}
+	return 0
 }
 
 func cmFoldQ24(acc int32, v *port.Cells) int32 {
@@ -1907,6 +2453,8 @@ func ProbeInput(b []byte) int32 {
 		var v *port.Cells = port.NewCells()
 		var st int32 = CmBuildInput(p, intent, xi)
 		var ost int32 = -1
+		var xb *port.Cells = port.NewCells()
+		var xob *port.Cells = port.NewCells()
 		var s int32 = 4321 + intent
 		var n int32 = 0
 		acc = (acc * 31) + (st + 1)
@@ -1916,6 +2464,13 @@ func ProbeInput(b []byte) int32 {
 				oi = CmRelative()
 			}
 			ost = CmBuildIntent(p, oi, xo)
+			// D1454: and with black point compensation asked for.
+			if ost == CmOk() {
+				CmBuildInput(p, intent, xb)
+				CmInputCompensate(p, xb)
+				CmBuildIntent(p, oi, xob)
+				CmCompensate(p, oi, xob)
+			}
 			CmWhite(p, white)
 			for n < 64 {
 				port.CellsDrop(c, 0)
@@ -1929,6 +2484,8 @@ func ProbeInput(b []byte) int32 {
 				acc = cmFoldQ24(acc, v)
 				if ost == CmOk() {
 					CmInputCmyk(xi, xo, white, c, v)
+					acc = cmFoldQ24(acc, v)
+					CmInputCmyk(xb, xob, white, c, v)
 					acc = cmFoldQ24(acc, v)
 				}
 				n += 1
@@ -1962,6 +2519,25 @@ func Probe(b []byte) int32 {
 	acc = (acc * 31) + (st + 1)
 	if st != CmOk() {
 		return acc
+	}
+	// D1454: each intent's detected destination black, and the
+	// eight corners and a grey ramp through its compensated transform.
+	var t int32 = 0
+	for t < 3 {
+		var xc *port.Cells = port.NewCells()
+		var bk *port.Cells = port.NewCells()
+		CmDestBlack(p, t, bk)
+		acc = cmFoldQ24(acc, bk)
+		if CmBuildIntent(p, t, xc) == CmOk() {
+			CmCompensate(p, t, xc)
+			var bg int32 = 0
+			for bg <= 255 {
+				CmRgbQ24(xc, bg, (bg*7)%256, (bg*13)%256, v)
+				acc = cmFoldQ24(acc, v)
+				bg += 17
+			}
+		}
+		t += 1
 	}
 	var c int32 = 0
 	for c < 8 {

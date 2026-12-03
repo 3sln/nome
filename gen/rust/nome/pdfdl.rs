@@ -275,6 +275,18 @@ pub(crate) fn pd_profile_region(job: &mut crate::port::Cells, profs: &mut crate:
                     oi = cm_relative();
                 }
                 cm_build_intent(intent, oi, xo);
+                // D1454: black point compensation asked for, both
+                // sides: the intent's black and the source profile's.
+                if jb_bpc_of(job) == 1 {
+                    let src: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                    let mut b: i32 = 0;
+                    cm_compensate(intent, oi, xo);
+                    while b < crate::port::cells_at(profs, sat) {
+                        crate::port::cells_push(src, crate::port::cells_at(profs, (sat + 1) + b));
+                        b += 1;
+                    }
+                    cm_input_compensate(src, xi);
+                }
                 k = 0;
                 while k < count {
                     let e: i32 = (start + 1) + (k * pd_icc_stride());
@@ -3083,6 +3095,9 @@ pub fn pd_transform(job: &mut crate::port::Cells, mut xform: &mut crate::port::C
         }
         if st != cm_ok() {
             panic!("{}", "output-intent-unsupported: the output intent's B2A table is not mft1, mft2 or mBA");
+        }
+        if jb_bpc_of(job) == 1 {
+            cm_compensate(profile, jb_intent_of(job), xform);
         }
     }
     let profs: &mut crate::port::Cells = &mut crate::port::Cells::new();

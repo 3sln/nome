@@ -189,10 +189,26 @@
 
 (defn ^:pub ^I32 cm-curve [^Cells x ^I32 at ^I32 v0]
   (comment "The curve at `at` of `v0`, both at 2^24, the input clamped to")
-  (comment "[0, 1] and so the answer (lcms2 clamps a curve's input the")
-  (comment "same way in its float pipeline).")
+  (comment "[0, 1] and so the answer (lcms2 clamps a sampled curve's input the")
+  (comment "same way in its float pipeline) -- but a NEGATIVE input to an")
+  (comment "identity or a parametric curve is lcms2's float evaluation, which")
+  (comment "does not clamp it (D1454: black point compensation from a source")
+  (comment "black above the destination's puts the darkest colours below the")
+  (comment "PCS's nought): an identity or a gamma of one passes it, a type 3 or")
+  (comment "4 curve's linear foot carries on through it, other gammas and a")
+  (comment "type 1 or 2 below their foot answer nought or `c`.")
   (let [^I32 v (cm-clamp v0) ^I32 kind (cells-at x at)]
-    (if (== kind 0) (return v))
+    (if (== kind 0) (if (< v0 0) (return v0) (return v)))
+    (if (and (== kind 1) (and (< v0 0) (== (cells-at x (+ at 1)) (cm-one)))) (return v0))
+    (if (and (== kind 3) (< v0 0))
+      (let [^I32 nt (cells-at x (+ at 1)) ^I32 ng (cells-at x (+ at 2))
+            ^I32 na (cells-at x (+ at 3)) ^I32 nb (cells-at x (+ at 4)) ^I32 nc (cells-at x (+ at 5))
+            ^I32 nf (cells-at x (+ at 8)) ^I32 nlin (+ (cm-mul na v0) nb)]
+        (if (== nt 0) (if (== ng (cm-one)) (return v0) (return 0)))
+        (if (== nt 1) (if (< nlin 0) (return 0) (return (cm-clamp (cm-pow nlin ng)))))
+        (if (== nt 2) (if (< nlin 0) (return (cm-clamp nc)) (return (cm-clamp (+ (cm-pow nlin ng) nc)))))
+        (if (== nt 3) (return (cm-mul nc v0)))
+        (return (+ (cm-mul nc v0) nf))))
     (if (== kind 1) (return (cm-clamp (cm-pow v (cells-at x (+ at 1))))))
     (if (== kind 2)
       (let [^I32 n (cells-at x (+ at 1))]
@@ -731,6 +747,45 @@
   (comment "`cm-build-intent` relative colorimetric, PDF's default intent.")
   (return (cm-build-intent p (cm-relative) x)))
 
+(defn ^I32 cm-bpc-empty [^Cells x ^I32 bpc ^Cells bin]
+  (comment "D1454: 1 when compensating from black `bin` to the three cells")
+  (comment "at `x[bpc]` is so near the identity that lcms2 leaves it out --")
+  (comment "`IsEmptyLayer`: the matrix's distance from the identity plus the")
+  (comment "offsets' (over `MAX_ENCODEABLE_XYZ`, 65535/32768) under 0.002.")
+  (comment "Per axis that is |Bout - Bin| / (D50 - Bin) (1 + D50 32768/65535).")
+  (let [^:mut ^I64 sum (i64 0) ^:mut ^I32 axis 0]
+    (while (< axis 3)
+      (let [^:mut ^I32 white 16777216 ^I32 bi (cells-at bin axis)
+            ^:mut ^I64 gap (- (i64 (cells-at x (+ bpc axis))) (i64 bi))]
+        (if (== axis 0) (set white (cm-wx)))
+        (if (== axis 2) (set white (cm-wz)))
+        (if (<= white bi) (return 0))
+        (if (< gap (i64 0)) (set gap (- (i64 0) gap)))
+        (let [^I64 ratio (i64 (cm-rat (* gap (i64 16777216)) (- (i64 white) (i64 bi))))
+              ^I64 factor (+ (i64 16777216) (i64 (cm-rat (* (i64 white) (i64 32768)) (i64 65535))))]
+          (set sum (+ sum (i64 (cm-rat (* ratio factor) (i64 16777216))))))
+        (set axis (+ axis 1))))
+    (if (< (* sum (i64 1000)) (* (i64 2) (i64 16777216))) (return 1)))
+  (return 0))
+
+(defn ^I32 cm-lift-black [^Cells x ^:mut ^Cells v]
+  (comment "Black point compensation from a black of XYZ nought (sRGB's) to")
+  (comment "the destination's at `x[7]`, when there is one and it is not")
+  (comment "`cm-bpc-empty`: lcms2's per-axis `X' = X + bp (1 - X / D50)`,")
+  (comment "over XYZ at 2^24 in `v`.")
+  (let [^I32 bpc (cells-at x 7) ^Cells nought (new-cells)]
+    (cells-push nought 0) (cells-push nought 0) (cells-push nought 0)
+    (if (and (>= bpc 0) (== (cm-bpc-empty x bpc nought) 0))
+      (let [^:mut ^I32 axis 0]
+        (while (< axis 3)
+          (do (let [^:mut ^I32 white 16777216 ^I32 c (cells-at v axis)]
+                (if (== axis 0) (set white (cm-wx)))
+                (if (== axis 2) (set white (cm-wz)))
+                (cells-set v axis (+ c (cm-rat (* (- (i64 white) (i64 c)) (i64 (cells-at x (+ bpc axis))))
+                                               (i64 white)))))
+              (set axis (+ axis 1)))))))
+  (return 0))
+
 (defn ^:pub ^I32 cm-rgb-q24 [^Cells x ^I32 r ^I32 g ^I32 b ^:mut ^Cells v]
   (comment "Eight-bit sRGB to CMYK at 2^24, in `v` (cleared). No memo.")
   (let [^I32 lr (cells-at x (+ 8 r)) ^I32 lg (cells-at x (+ (+ 8 256) g))
@@ -742,16 +797,7 @@
                                    (* (i64 (cells-at x (+ (+ m (* row 3)) 2))) (i64 lb)))
                                 (i64 65536)))
           (set row (+ row 1)))))
-  (let [^I32 bpc (cells-at x 7)]
-    (if (>= bpc 0)
-      (let [^:mut ^I32 axis 0]
-        (while (< axis 3)
-          (do (let [^:mut ^I32 white 16777216 ^I32 c (cells-at v axis)]
-                (if (== axis 0) (set white (cm-wx)))
-                (if (== axis 2) (set white (cm-wz)))
-                (cells-set v axis (+ c (cm-rat (* (- (i64 white) (i64 c)) (i64 (cells-at x (+ bpc axis))))
-                                               (i64 white)))))
-              (set axis (+ axis 1)))))))
+  (cm-lift-black x v)
   (let [^I32 pcs (cells-at x 0)]
     (if (!= pcs (cm-pcs-xyz))
       (cm-xyz-to-lab (cells-at v 0) (cells-at v 1) (cells-at v 2) v))
@@ -849,10 +895,12 @@
 ;; (three of 4096 words), [9] the intent, [10]-[12] the media white at 2^24,
 ;; [13] the version's major byte, [14] 1 for a v2 display profile, [15]
 ;; 1 when the table is the intent's own (A2B0, A2B1, A2B2, A2B1 for 0-3),
-;; not a fallback to A2B0; then the data.
+;; not a fallback to A2B0, [16] where the source black a job's black point
+;; compensation reads under relative colorimetry begins (-1: none, D1454,
+;; `cm-input-compensate`); then the data.
 
 (defn ^:pub ^I32 cm-absolute [] (return 3))
-(defn ^:pub ^I32 cm-input-head [] (return 16))
+(defn ^:pub ^I32 cm-input-head [] (return 17))
 
 (defn ^I32 cm-word16 [^I32 v]
   (comment "lcms2's `_cmsQuickSaturateWord(v * 65535)` of `v` at 2^24:")
@@ -1215,6 +1263,12 @@
            (and (>= (cells-at xi 13) 4)
                 (or (== (cells-at xi 9) (cm-perceptual)) (== (cells-at xi 9) (cm-saturation)))))
     (do (cells-push b 56371) (cells-push b 58269) (cells-push b 48151) (return 0)))
+  (let [^I32 own (cells-at xi 16)]
+    (comment "D1454: a CMYK output profile's relative black is its")
+    (comment "perceptual one, `cm-input-compensate`'s.")
+    (if (>= own 0)
+      (do (cells-push b (cells-at xi own)) (cells-push b (cells-at xi (+ own 1)))
+          (cells-push b (cells-at xi (+ own 2))) (return 0))))
   (if (and (== (cells-at xi 0) 3) (== (cells-at xi 15) 0))
     (do (cells-push b 0) (cells-push b 0) (cells-push b 0) (return 0)))
   (let [^Cells c (new-cells) ^Cells v (new-cells) ^:mut ^I32 i 0 ^:mut ^I32 ink 0]
@@ -1243,6 +1297,7 @@
     (if (and (>= bpc 0) (!= (cells-at xi 9) (cm-absolute)))
       (let [^Cells bin (new-cells) ^:mut ^I32 axis 0]
         (cm-input-black xi bin)
+        (if (== (cm-bpc-empty xo bpc bin) 1) (set axis 3))
         (while (< axis 3)
           (do (let [^:mut ^I32 white 16777216 ^I32 x (cells-at v axis)
                     ^I32 bi (cells-at bin axis) ^I32 bo (cells-at xo (+ bpc axis))]
@@ -1265,6 +1320,298 @@
   (comment "Profile `p`'s media white point at 2^24, three cells.")
   (cells-drop out 0)
   (return (cm-white-of p out)))
+
+;; ------------------------------- black point compensation asked for (D1454)
+;;
+;; A job may ask for black point compensation (`black-point-compensation:
+;; on`), which is Little CMS's `transicc -b` and Adobe's "Use Black Point
+;; Compensation": under every intent but absolute colorimetric, the source's
+;; black is moved onto the destination's by the same per-axis scaling in
+;; the PCS that lcms2 forces for a v4 perceptual table. What is new is the
+;; DESTINATION's black, which lcms2 2.19 finds as Adobe's "Black Point
+;; Compensation" paper says (`cmsDetectDestinationBlackPoint`, cmssamp.c):
+;;
+;;   * a v4 profile's perceptual and saturation black is the ICC's fixed one;
+;;   * a profile with no B2A table for the intent has its SOURCE black
+;;     (`cmsDetectBlackPoint`: the fixed one, or for relative colorimetry
+;;     through a CMYK output profile the perceptual black -- Lab nought
+;;     through B2A0 and back through A2B1, L clipped to 50, made neutral --
+;;     or the darkest colorant through the A2B table);
+;;   * otherwise a ROUND TRIP, L* from 0 to 100 in 256 steps (a and b the
+;;     first guess's, clipped to 50) through the intent's B2A table and back
+;;     through A2B1, made monotonic from the top; under relative colorimetry
+;;     a trip that is straight in its mid range (every L* above the darkest
+;;     fifth within 4 of where it went) keeps the first guess, the source
+;;     black; otherwise the shadows -- the trip's normalised L* from 0.1 to
+;;     0.5 (relative) or 0.03 to 0.25 (perceptual, saturation) -- are fitted
+;;     with a quadratic by least squares, and where it crosses nought, in
+;;     0..50, is the black's L* (lcms2's `RootOfLeastSquaresFitQuadraticCurve`,
+;;     including a straight fit answering nought).
+;;
+;; THE FIT IS INTEGER, per SPEC 7.1, and exact up to its last division: the
+;; points are consecutive L* steps, so measured from the middle of their run
+;; the odd sums vanish and the normal equations come apart; the quadratic is
+;; then taken over the run scaled to -1..1, where its coefficients are a few
+;; times the data's, at 2^20 (`cm-fit-root`). A least-squares fit's root does
+;; not depend on where its abscissa starts or what its unit is, so this is
+;; lcms2's root up to rounding.
+
+(defn ^I64 cm-muldiv [^I64 a ^I32 b ^I64 c]
+  (comment "`a * b / c` rounded half away from zero, for `b` from 0 to")
+  (comment "2^31 - 1 and `c` from 1 to 2^62, though `a * b` leaves the i64:")
+  (comment "the long multiplication a bit of `b` at a time, the quotient and")
+  (comment "remainder by `c` carried, so nothing passes 2c.")
+  (let [^:mut ^I64 m a ^:mut ^I32 neg 0]
+    (if (< m (i64 0)) (do (set m (- (i64 0) m)) (set neg 1)))
+    (let [^I64 q (quot m c) ^I64 r (rem m c) ^:mut ^I64 rq (i64 0) ^:mut ^I64 rr (i64 0)
+          ^:mut ^I32 left b ^:mut ^I32 bit 1073741824]
+      (while (> bit 0)
+        (do (set rq (* rq (i64 2))) (set rr (* rr (i64 2)))
+            (if (>= rr c) (do (set rq (+ rq (i64 1))) (set rr (- rr c))))
+            (if (>= left bit)
+              (do (set left (- left bit))
+                  (set rq (+ rq q)) (set rr (+ rr r))
+                  (if (>= rr c) (do (set rq (+ rq (i64 1))) (set rr (- rr c))))))
+            (set bit (quot bit 2))))
+      (if (>= (* rr (i64 2)) c) (set rq (+ rq (i64 1))))
+      (if (== neg 1) (return (- (i64 0) rq)))
+      (return rq))))
+
+(defn ^I64 cm-rat64 [^I64 num ^I64 den]
+  (comment "`cm-rat` with an i64 answer; `den` positive.")
+  (if (< num (i64 0)) (return (- (i64 0) (quot (+ (* (- (i64 0) num) (i64 2)) den) (* den (i64 2))))))
+  (return (quot (+ (* num (i64 2)) den) (* den (i64 2)))))
+
+(defn ^I64 cm-isqrt [^I64 v]
+  (comment "floor(sqrt(v)) for v >= 0, Newton's method from above. A FLOOR")
+  (comment "(SPEC 7.1 4): its argument is at 2^40 and its answer at 2^20, so")
+  (comment "the unit it can lose is a millionth of the fit's data.")
+  (if (<= v (i64 0)) (return (i64 0)))
+  (let [^:mut ^I64 x v ^:mut ^I64 y (+ (quot v (i64 2)) (i64 1))]
+    (if (< v (i64 4)) (return (i64 1)))
+    (while (< y x)
+      (do (set x y)
+          (set y (quot (+ x (quot v x)) (i64 2)))))
+    (return x)))
+
+(defn ^I32 cm-fit-root [^Cells ys ^I32 lo-l ^I32 hi-l]
+  (comment "lcms2's `RootOfLeastSquaresFitQuadraticCurve` over the trip's")
+  (comment "points `lo-l`..`hi-l` (L* = l x 100 / 255, the normalised trip")
+  (comment "`ys[l]` at 2^20): where the fitted quadratic crosses nought, as")
+  (comment "L* at 2^24 a unit, in 0..50; nought for under four points, a")
+  (comment "straight fit, or no crossing.")
+  (let [^I32 n (+ (- hi-l lo-l) 1) ^I32 h (- hi-l lo-l) ^I32 mid (+ lo-l hi-l)
+        ^:mut ^I64 s2 (i64 0) ^:mut ^I64 s4 (i64 0)
+        ^:mut ^I64 t0 (i64 0) ^:mut ^I64 t1 (i64 0) ^:mut ^I64 t2 (i64 0) ^:mut ^I32 l lo-l]
+    (if (< n 4) (return 0))
+    (comment "v = 2l - (lo-l + hi-l): symmetric, so the odd sums are nought.")
+    (comment "|v| <= 255: v^4 * 256 < 2^41, Y v^2 * 256 < 2^43.")
+    (while (<= l hi-l)
+      (let [^I64 v (i64 (- (* l 2) mid)) ^I64 y (i64 (cells-at ys l))]
+        (set s2 (+ s2 (* v v))) (set s4 (+ s4 (* (* v v) (* v v))))
+        (set t0 (+ t0 y)) (set t1 (+ t1 (* y v))) (set t2 (+ t2 (* (* y v) v)))
+        (set l (+ l 1))))
+    (let [^I64 da (- (* (i64 n) s4) (* s2 s2))
+          ^I64 na (- (* (i64 n) t2) (* s2 t0))]
+      (if (<= da (i64 0)) (return 0))
+      (comment "y = a w^2 + b w + c with w = v / h, each at 2^20.")
+      (let [^I64 a (cm-muldiv na (* h h) da)
+            ^I64 b (cm-muldiv t1 h s2)
+            ^I64 c (i64 (cm-rat (- t0 (cm-muldiv na (i32 s2) da)) (i64 n)))]
+        (comment "lcms2's |a| < 1e-10 (per L*^2) is a nought here: one unit")
+        (comment "of `a` is 26.01 / (2^20 h^2) > 3.8e-10. Its straight branch")
+        (comment "answers min(0, max(50, -c/b)), which is nought.")
+        (if (== a (i64 0)) (return 0))
+        (let [^I64 d (- (* b b) (* (* (i64 4) a) c))]
+          (if (<= d (i64 0)) (return 0))
+          (let [^I64 sq (cm-isqrt d) ^:mut ^I64 w (i64 0)]
+            (comment "(-b + sqrt d) / 2a, or 2c / (-b - sqrt d), which is the")
+            (comment "same number without the cancellation when b > 0.")
+            (if (> b (i64 0))
+              (set w (- (i64 0) (cm-rat64 (* (* c (i64 2)) (i64 1048576)) (+ b sq))))
+              (if (> a (i64 0))
+                (set w (cm-rat64 (* (- sq b) (i64 1048576)) (* a (i64 2))))
+                (set w (- (i64 0) (cm-rat64 (* (- sq b) (i64 1048576)) (* (- (i64 0) a) (i64 2)))))))
+            (comment "Far outside the run is outside 0..50 too: bound w so")
+            (comment "the scaling below stays inside the i64.")
+            (if (> w (i64 68719476736)) (set w (i64 68719476736)))
+            (if (< w (i64 -68719476736)) (set w (i64 -68719476736)))
+            (let [^I64 lx (cm-rat64 (* (+ (* w (i64 h)) (* (i64 mid) (i64 1048576))) (i64 800)) (i64 255))]
+              (if (< lx (i64 0)) (return 0))
+              (if (> lx (* (i64 50) (i64 16777216))) (return (* 50 16777216)))
+              (return (i32 lx)))))))))
+
+(defn ^I32 cm-trip-l [^Cells x ^I32 l ^I32 a ^I32 b]
+  (comment "Lab (each at 2^24 a unit) through `x`'s B2A table and back")
+  (comment "through its A2B table: the L* that comes back, at 2^24 a unit.")
+  (comment "lcms2's `CreateRoundtripXForm`: a v4 table's forced black point")
+  (comment "compensation (`x[7]`) is on the way out, from Lab's nought.")
+  (let [^Cells v (new-cells) ^I32 pcs (cells-at x 0)]
+    (if (and (< (cells-at x 7) 0) (!= pcs (cm-pcs-xyz)))
+      (do (cells-push v l) (cells-push v a) (cells-push v b))
+      (do (cm-lab-xyz (cm-rat (i64 l) (i64 256)) (cm-rat (i64 a) (i64 256)) (cm-rat (i64 b) (i64 256)) v)
+          (cm-lift-black x v)
+          (if (!= pcs (cm-pcs-xyz))
+            (cm-xyz-to-lab (cells-at v 0) (cells-at v 1) (cells-at v 2) v))))
+    (cm-encode pcs v)
+    (cm-run x (cells-at x 1) (cells-at x 2) v)
+    (let [^:mut ^I32 i 0]
+      (while (< i (cells-len v)) (do (cells-set v i (cm-clamp (cells-at v i))) (set i (+ i 1)))))
+    (cm-run x (cells-at x 5) (cells-at x 6) v)
+    (cm-decode (cells-at x 4) v)
+    (if (== (cells-at x 4) (cm-pcs-xyz))
+      (do (cm-xyz-to-lab (cells-at v 0) (cells-at v 1) (cells-at v 2) v)
+          (return (cells-at v 0))))
+    (return (* (cells-at v 0) 256))))
+
+(defn ^I32 cm-push-zero [^:mut ^Cells out]
+  (cells-drop out 0)
+  (cells-push out 0) (cells-push out 0) (cells-push out 0)
+  (return 0))
+
+(defn ^I32 cm-class-is [^Cells p ^I32 a ^I32 b ^I32 c ^I32 d]
+  (if (== (cm-u32 p 12) (i64 (cm-sig a b c d))) (return 1))
+  (return 0))
+
+(defn ^I32 cm-no-black [^Cells p]
+  (comment "1 for a device link, an abstract or a named colour profile,")
+  (comment "which have no black point (lcms2 answers nought).")
+  (if (== (cm-class-is p 108 105 110 107) 1) (return 1))
+  (if (== (cm-class-is p 97 98 115 116) 1) (return 1))
+  (if (== (cm-class-is p 110 109 99 108) 1) (return 1))
+  (return 0))
+
+(defn ^I32 cm-fixed-black [^:mut ^Cells out]
+  (cells-drop out 0)
+  (cells-push out 56371) (cells-push out 58269) (cells-push out 48151)
+  (return 0))
+
+(defn ^:pub ^I32 cm-perceptual-black [^Cells p ^:mut ^Cells out]
+  (comment "lcms2's `BlackPointUsingPerceptualBlack` of a CMYK output")
+  (comment "profile, XYZ at 2^24 in `out`: Lab nought through B2A0 and back")
+  (comment "through A2B1, its L* at most 50, made neutral. Nought when the")
+  (comment "profile has no A2B0 (perceptual is not an input intent of it) or")
+  (comment "no B2A0 (no round trip).")
+  (cm-push-zero out)
+  (if (< (cm-tag p (cm-sig 65 50 66 48)) 0) (return 0))
+  (let [^Cells x (new-cells)]
+    (if (!= (cm-build-intent p (cm-perceptual) x) (cm-ok)) (return 0))
+    (if (< (cells-at x 5) 0) (return 0))
+    (let [^:mut ^I32 l (cm-trip-l x 0 0 0)]
+      (if (> l (* 50 16777216)) (set l (* 50 16777216)))
+      (cm-lab-xyz (cm-rat (i64 l) (i64 256)) 0 0 out)))
+  (return 0))
+
+(defn ^:pub ^I32 cm-source-black [^Cells p ^I32 intent ^:mut ^Cells out]
+  (comment "lcms2's `cmsDetectBlackPoint` of profile `p` under `intent`")
+  (comment "(0-2), XYZ at 2^24 in `out`.")
+  (cm-push-zero out)
+  (if (== (cm-no-black p) 1) (return 0))
+  (if (or (< intent 0) (> intent 2)) (return 0))
+  (if (and (>= (cm-u8 p 8) 4) (!= intent (cm-relative)))
+    (if (== (cm-channels-of p) 4) (return (cm-fixed-black out))))
+  (if (and (== intent (cm-relative))
+           (and (== (cm-class-is p 112 114 116 114) 1) (== (cm-channels-of p) 4)))
+    (return (cm-perceptual-black p out)))
+  (let [^Cells xi (new-cells)]
+    (if (!= (cm-build-input p intent xi) (cm-ok)) (return 0))
+    (cm-input-black xi out))
+  (return 0))
+
+(defn ^:pub ^I32 cm-dest-black [^Cells p ^I32 intent ^:mut ^Cells out]
+  (comment "lcms2's `cmsDetectDestinationBlackPoint` of CMYK output profile")
+  (comment "`p` under `intent` (0-2), XYZ at 2^24 in `out` (see above).")
+  (cm-push-zero out)
+  (if (== (cm-no-black p) 1) (return 0))
+  (if (or (< intent 0) (> intent 2)) (return 0))
+  (if (and (>= (cm-u8 p 8) 4) (!= intent (cm-relative)))
+    (return (cm-fixed-black out)))
+  (let [^:mut ^I32 own (cm-sig 66 50 65 49)]
+    (if (== intent (cm-perceptual)) (set own (cm-sig 66 50 65 48)))
+    (if (== intent (cm-saturation)) (set own (cm-sig 66 50 65 50)))
+    (if (< (cm-tag p own) 0) (return (cm-source-black p intent out))))
+  (let [^Cells guess (new-cells) ^Cells lab (new-cells) ^Cells x (new-cells) ^Cells ys (new-cells)
+        ^Cells outs (new-cells) ^I32 unit 16777216]
+    (cm-push-zero lab)
+    (if (== intent (cm-relative))
+      (do (cm-source-black p intent guess)
+          (cm-xyz-to-lab (cells-at guess 0) (cells-at guess 1) (cells-at guess 2) lab)))
+    (if (!= (cm-build-intent p intent x) (cm-ok)) (return 0))
+    (if (< (cells-at x 5) 0) (return 0))
+    (let [^:mut ^I32 ta (cells-at lab 1) ^:mut ^I32 tb (cells-at lab 2) ^:mut ^I32 l 0]
+      (if (> ta (* 50 unit)) (set ta (* 50 unit)))
+      (if (< ta (* -50 unit)) (set ta (* -50 unit)))
+      (if (> tb (* 50 unit)) (set tb (* 50 unit)))
+      (if (< tb (* -50 unit)) (set tb (* -50 unit)))
+      (while (< l 256)
+        (do (cells-push outs (cm-trip-l x (cm-rat (* (i64 l) (i64 1677721600)) (i64 255)) ta tb))
+            (set l (+ l 1)))))
+    (comment "Monotonic from the top, the first step excepted, as lcms2.")
+    (let [^:mut ^I32 m 254]
+      (while (> m 0)
+        (do (if (> (cells-at outs m) (cells-at outs (+ m 1))) (cells-set outs m (cells-at outs (+ m 1))))
+            (set m (- m 1)))))
+    (let [^I64 lo (i64 (cells-at outs 0)) ^I64 hi (i64 (cells-at outs 255)) ^I64 span (- hi lo)]
+      (if (<= span (i64 0)) (return 0))
+      (if (== intent (cm-relative))
+        (let [^:mut ^I32 straight 1 ^:mut ^I32 sk 0]
+          (while (< sk 256)
+            (let [^I64 lin (i64 (cm-rat (* (i64 sk) (i64 1677721600)) (i64 255)))
+                  ^:mut ^I64 gap (- lin (i64 (cells-at outs sk)))]
+              (if (< gap (i64 0)) (set gap (- (i64 0) gap)))
+              (if (and (> (* lin (i64 5)) (+ (* lo (i64 5)) span)) (>= gap (* (i64 4) (i64 unit))))
+                (set straight 0))
+              (set sk (+ sk 1))))
+          (if (== straight 1)
+            (do (cells-drop out 0)
+                (cells-push out (cells-at guess 0)) (cells-push out (cells-at guess 1))
+                (cells-push out (cells-at guess 2))
+                (return 0)))))
+      (comment "The shadows: lo <= y < hi of the normalised trip, consecutive")
+      (comment "steps because the trip is monotonic past its first.")
+      (let [^:mut ^I32 first-l -1 ^:mut ^I32 last-l -1 ^:mut ^I32 k 1
+            ^:mut ^I64 num-lo (i64 10) ^:mut ^I64 num-hi (i64 2) ^:mut ^I64 den-lo (i64 1)]
+        (if (!= intent (cm-relative)) (do (set num-lo (i64 100)) (set den-lo (i64 3)) (set num-hi (i64 4))))
+        (cells-push ys 0)
+        (while (< k 256)
+          (let [^I64 y (- (i64 (cells-at outs k)) lo)]
+            (cells-push ys (cm-rat (* y (i64 1048576)) span))
+            (if (and (>= (* y num-lo) (* span den-lo)) (< (* y num-hi) span))
+              (do (if (< first-l 0) (set first-l k))
+                  (set last-l k)))
+            (set k (+ k 1))))
+        (comment "Fewer than three points: no black (lcms2 answers nought).")
+        (if (or (< first-l 0) (< (- last-l first-l) 2)) (return 0))
+        (let [^I32 root (cm-fit-root ys first-l last-l)]
+          (cm-lab-xyz (cm-rat (i64 root) (i64 256)) (cm-rat (i64 (cells-at lab 1)) (i64 256))
+                      (cm-rat (i64 (cells-at lab 2)) (i64 256)) out)))))
+  (return 0))
+
+(defn ^:pub ^I32 cm-compensate [^Cells p ^I32 intent ^:mut ^Cells x]
+  (comment "D1454: black point compensation asked for, on transform `x`")
+  (comment "(`cm-build-intent p intent`): its destination black is now the")
+  (comment "one detected above, at `x[7]`, and `cm-rgb-q24` (from sRGB's")
+  (comment "black, nought) and `cm-input-cmyk` (from the source profile's)")
+  (comment "compensate to it. The memo must still be empty.")
+  (let [^Cells b (new-cells)]
+    (cm-dest-black p intent b)
+    (cells-set x 7 (cells-len x))
+    (cells-push x (cells-at b 0)) (cells-push x (cells-at b 1)) (cells-push x (cells-at b 2)))
+  (return 0))
+
+(defn ^:pub ^I32 cm-input-compensate [^Cells p ^:mut ^Cells xi]
+  (comment "D1454: and the source's side, on input transform `xi`")
+  (comment "(`cm-build-input p ...`): under relative colorimetry a CMYK")
+  (comment "output-class source's black is its perceptual one, which needs")
+  (comment "the profile's B2A0 -- so it is found here, once, and only when")
+  (comment "a job asks (`xi[16]`).")
+  (if (and (== (cells-at xi 9) (cm-relative))
+           (and (== (cm-class-is p 112 114 116 114) 1) (== (cm-channels-of p) 4)))
+    (let [^Cells b (new-cells)]
+      (cm-perceptual-black p b)
+      (cells-set xi 16 (cells-len xi))
+      (cells-push xi (cells-at b 0)) (cells-push xi (cells-at b 1)) (cells-push xi (cells-at b 2))))
+  (return 0))
 
 ;; ------------------------------------------------------------- the probe
 
@@ -1290,12 +1637,17 @@
       (while (< intent 4)
         (let [^Cells xi (new-cells) ^Cells xo (new-cells) ^Cells white (new-cells) ^Cells c (new-cells)
               ^Cells v (new-cells) ^I32 st (cm-build-input p intent xi) ^:mut ^I32 ost -1
+              ^Cells xb (new-cells) ^Cells xob (new-cells)
               ^:mut ^I32 s (+ 4321 intent) ^:mut ^I32 n 0]
           (set acc (+ (* acc 31) (+ st 1)))
           (if (== st (cm-ok))
             (do (let [^:mut ^I32 oi intent]
                   (if (== oi (cm-absolute)) (set oi (cm-relative)))
-                  (set ost (cm-build-intent p oi xo)))
+                  (set ost (cm-build-intent p oi xo))
+                  (comment "D1454: and with black point compensation asked for.")
+                  (if (== ost (cm-ok))
+                    (do (cm-build-input p intent xb) (cm-input-compensate p xb)
+                        (cm-build-intent p oi xob) (cm-compensate p oi xob))))
                 (cm-white p white)
                 (while (< n 64)
                   (do (cells-drop c 0)
@@ -1308,6 +1660,8 @@
                       (set acc (cm-fold-q24 acc v))
                       (if (== ost (cm-ok))
                         (do (cm-input-cmyk xi xo white c v)
+                            (set acc (cm-fold-q24 acc v))
+                            (cm-input-cmyk xb xob white c v)
                             (set acc (cm-fold-q24 acc v))))
                       (set n (+ n 1))))))
           (set intent (+ intent 1)))))
@@ -1329,6 +1683,21 @@
     (let [^I32 st (cm-build p x)]
       (set acc (+ (* acc 31) (+ st 1)))
       (if (!= st (cm-ok)) (return acc)))
+    (comment "D1454: each intent's detected destination black, and the")
+    (comment "eight corners and a grey ramp through its compensated transform.")
+    (let [^:mut ^I32 t 0]
+      (while (< t 3)
+        (let [^Cells xc (new-cells) ^Cells bk (new-cells)]
+          (cm-dest-black p t bk)
+          (set acc (cm-fold-q24 acc bk))
+          (if (== (cm-build-intent p t xc) (cm-ok))
+            (do (cm-compensate p t xc)
+                (let [^:mut ^I32 bg 0]
+                  (while (<= bg 255)
+                    (do (cm-rgb-q24 xc bg (rem (* bg 7) 256) (rem (* bg 13) 256) v)
+                        (set acc (cm-fold-q24 acc v))
+                        (set bg (+ bg 17)))))))
+          (set t (+ t 1)))))
     (let [^:mut ^I32 c 0]
       (while (< c 8)
         (do (cm-rgb-q24 x (* (rem c 2) 255) (* (rem (quot c 2) 2) 255) (* (quot c 4) 255) v)

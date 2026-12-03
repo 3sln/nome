@@ -30,7 +30,8 @@
   (:require [nome.lang :refer [I32 Cells Blob new-cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop blob-len blob-u8]]
             [nome.colourwords :refer [xw-blob xw-cells xw-set-color-conversion xw-cmyk xw-x1a xw-x3 xw-x4
-                                      xw-set-rendering-intent xw-ri-perceptual]]
+                                      xw-set-rendering-intent xw-ri-perceptual
+                                      xw-set-black-point-compensation]]
             [nome.cryptwords :refer [cw-blob cw-cells cw-set-encryption cw-set-signature cw-none cw-aes-256
                                      cw-on cw-all cw-perm-print cw-fx-minimum
                                      cw-rel-source cw-rel-unspecified]]
@@ -56,10 +57,12 @@
 (defn ^:pub ^I32 jb-sheet-size [] (return 11))
 ;; B13, in `nome.colourwords`' order after the PDF/X words.
 (defn ^:pub ^I32 jb-rendering-intent [] (return 12))
-(defn ^:pub ^I32 jb-kinds [] (return 13))
+;; D1454, after the intent.
+(defn ^:pub ^I32 jb-black-point-compensation [] (return 13))
+(defn ^:pub ^I32 jb-kinds [] (return 14))
 ;; The output intent's ICC profile: bytes and not text, so not a setting a
 ;; name reaches; `jb-intent` stores it as one, in the same record shape.
-(defn ^:pub ^I32 jb-output-intent [] (return 13))
+(defn ^:pub ^I32 jb-output-intent [] (return 14))
 
 ;; An attachment's fields, in record order.
 (defn ^:pub ^I32 jb-name [] (return 0))
@@ -81,7 +84,8 @@
     (while (< k (jb-rendering-intent))
       (do (if (== (cw-blob name (+ (cw-set-signature) (- k (jb-signature)))) 1) (return k))
           (set k (+ k 1))))
-    (if (== (xw-blob name (xw-set-rendering-intent)) 1) (return (jb-rendering-intent))))
+    (if (== (xw-blob name (xw-set-rendering-intent)) 1) (return (jb-rendering-intent)))
+    (if (== (xw-blob name (xw-set-black-point-compensation)) 1) (return (jb-black-point-compensation))))
   (return -1))
 
 (defn ^I32 jb-word [^Cells c ^I32 at ^I32 n ^I32 first ^I32 count]
@@ -321,6 +325,9 @@
     (if (== kind (jb-rendering-intent))
       (if (< (jb-intent-word v 0 n) 0)
         (panic "`rendering-intent` takes perceptual, relative-colorimetric or saturation")))
+    (if (== kind (jb-black-point-compensation))
+      (if (< (jb-word v 0 n (cw-on) 2) 0)
+        (panic "`black-point-compensation` takes on or off")))
     (if (== kind (jb-signature))
       (let [^I32 sheets (jb-whole v 0 n)]
         (if (or (< sheets 1) (> sheets 256))
@@ -607,6 +614,14 @@
   (let [^I32 at (jb-text-at job (jb-sheet-size))]
     (if (< at 0) (return 0))
     (return (jb-sheet-dim job (+ at 1) (cells-at job at) axis))))
+
+(defn ^:pub ^I32 jb-bpc-of [^Cells job]
+  (comment "D1454: 1 under `black-point-compensation: on`, which the")
+  (comment "conversion to the output intent applies (`nome.cms`'")
+  (comment "`cm-compensate`, lcms2's `-b`); unset or `off`, 0.")
+  (let [^I32 at (jb-text-at job (jb-black-point-compensation))]
+    (if (< at 0) (return 0))
+    (return (cw-cells job (+ at 1) (cells-at job at) (cw-on)))))
 
 (defn ^:pub ^I32 jb-intent-of [^Cells job]
   (comment "B13: the conversion's ICC rendering intent, `nome.cms`' number;")

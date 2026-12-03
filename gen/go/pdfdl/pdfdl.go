@@ -301,6 +301,18 @@ func pdProfileRegion(job *port.Cells, profs *port.Cells, xform *port.Cells) int3
 					oi = cms.CmRelative()
 				}
 				cms.CmBuildIntent(intent, oi, xo)
+				// D1454: black point compensation asked for, both
+				// sides: the intent's black and the source profile's.
+				if pdfjob.JbBpcOf(job) == 1 {
+					var src *port.Cells = port.NewCells()
+					var b int32 = 0
+					cms.CmCompensate(intent, oi, xo)
+					for b < profsV[sat] {
+						port.CellsPush(src, profsV[(sat+1)+b])
+						b += 1
+					}
+					cms.CmInputCompensate(src, xi)
+				}
 				k = 0
 				for k < count {
 					var e int32 = (start + 1) + (k * PdIccStride())
@@ -3262,6 +3274,9 @@ func PdTransform(job *port.Cells, xform *port.Cells) int32 {
 		}
 		if st != cms.CmOk() {
 			panic("output-intent-unsupported: the output intent's B2A table is not mft1, mft2 or mBA")
+		}
+		if pdfjob.JbBpcOf(job) == 1 {
+			cms.CmCompensate(profile, pdfjob.JbIntentOf(job), xform)
 		}
 	}
 	var profs *port.Cells = port.NewCells()

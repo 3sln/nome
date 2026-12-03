@@ -85,7 +85,10 @@ would be the next oracle.
   PDF/X-4 with an RGB output intent, PDF/X with bleed or imposition (the
   imposition worker's TrimBox/BleedBox).
 * Overprint (`-nome-overprint`, OPM): not written; SPEC has no proposal.
-* Perceptual/saturation intents and black point compensation; `mpet`.
+* ~~Perceptual/saturation intents and black point compensation~~ (D1380;
+  BPC on request D1454, `black-point-compensation: on`); `mpet` float tables
+  are not read by decision (D1454, SPEC); `/TR` is not written by decision
+  (D1454); a press profile to ship is an owner decision.
 * device-cmyk() through SVG paint, gradient stops and decorations with their
   own colour; `@color-profile` with `color()`.
 * RGB image conversion (an image keeps its own space, by design; X-1a

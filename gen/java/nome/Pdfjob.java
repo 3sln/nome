@@ -44,11 +44,14 @@ public final class Pdfjob {
     public static int jbRenderingIntent() {
         return 12;
     }
-    public static int jbKinds() {
+    public static int jbBlackPointCompensation() {
         return 13;
     }
+    public static int jbKinds() {
+        return 14;
+    }
     public static int jbOutputIntent() {
-        return 13;
+        return 14;
     }
     public static int jbName() {
         return 0;
@@ -89,6 +92,9 @@ public final class Pdfjob {
         }
         if (Colourwords.xwBlob(name, Colourwords.xwSetRenderingIntent()) == 1) {
             return jbRenderingIntent();
+        }
+        if (Colourwords.xwBlob(name, Colourwords.xwSetBlackPointCompensation()) == 1) {
+            return jbBlackPointCompensation();
         }
         return -1;
     }
@@ -504,6 +510,11 @@ public final class Pdfjob {
         if (kind == jbRenderingIntent()) {
             if (jbIntentWord(v, 0, n) < 0) {
                 throw new IllegalArgumentException("`rendering-intent` takes perceptual, relative-colorimetric or saturation");
+            }
+        }
+        if (kind == jbBlackPointCompensation()) {
+            if (jbWord(v, 0, n, Cryptwords.cwOn(), 2) < 0) {
+                throw new IllegalArgumentException("`black-point-compensation` takes on or off");
             }
         }
         if (kind == jbSignature()) {
@@ -949,6 +960,16 @@ public final class Pdfjob {
             return 0;
         }
         return jbSheetDim(job, at + 1, nome.Port.cellsAt(job, at), axis);
+    }
+    public static int jbBpcOf(nome.Port.Cells job) {
+        // D1454: 1 under `black-point-compensation: on`, which the
+        // conversion to the output intent applies (`nome.cms`'
+        // `cm-compensate`, lcms2's `-b`); unset or `off`, 0.
+        int at = jbTextAt(job, jbBlackPointCompensation());
+        if (at < 0) {
+            return 0;
+        }
+        return Cryptwords.cwCells(job, at + 1, nome.Port.cellsAt(job, at), Cryptwords.cwOn());
     }
     public static int jbIntentOf(nome.Port.Cells job) {
         // B13: the conversion's ICC rendering intent, `nome.cms`' number;

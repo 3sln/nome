@@ -3147,10 +3147,36 @@ are additions rather than rewrites.
   scaling in the PCS); `mft1`, `mft2` or `mBA `, in fixed point at 2^24,
   interpolated as Little CMS does (trilinear for a Lab-indexed output table,
   tetrahedral otherwise) and checked against it in `bb cms`. A converted
-  component is written in thousandths. Black point compensation asked for
-  under relative colorimetric (Adobe's detection by round trip and curve
-  fit), absolute colorimetric, `mpet` and named-colour tables are not
-  implemented; an image is never converted -- it keeps its own space, and a
+  component is written in thousandths. **Black point compensation is asked
+  for by the job** (`black-point-compensation: on | off`, default `off`; D1454):
+  CSS has no surface for it -- css-color-5's `rendering-intent` descriptor
+  names an intent and nothing else -- and like `rendering-intent` it is the
+  conversion's, so a job setting and not a property. Under every intent but
+  absolute colorimetric it moves the source's black onto the destination's
+  by that same per-axis scaling, Little CMS 2.19's `transicc -b`: the
+  destination's black is the fixed one for a v4 perceptual or saturation
+  table, the source black of a profile with no B2A table for the intent,
+  and otherwise Adobe's detection (`cmsDetectDestinationBlackPoint`): a
+  round trip of L* 0..100 through the intent's B2A and back through A2B1,
+  made monotonic; under relative colorimetry a trip straight in its mid
+  range keeps the first guess (the profile's perceptual black: Lab nought
+  through B2A0 and back, L* at most 50, neutral), and otherwise a quadratic
+  is fitted by least squares to the shadows (normalised L* 0.1..0.5, or
+  0.03..0.25 for perceptual and saturation) and its crossing of nought, in
+  0..50, is the black's L*. The fit is integer arithmetic, exact up to its
+  last division. The source black is sRGB's (nought) or an `@color-profile`
+  profile's (`cmsDetectBlackPoint`, a CMYK output-class profile's perceptual
+  black under relative colorimetry). The display list's sRGB word is not
+  compensated: the setting is the press conversion's. Absolute colorimetric
+  and named-colour tables are not implemented. **A profile's
+  multiProcessElements tables (`D2Bx`, `B2Dx`, ICC.1:2010's float tags) are
+  not read, by decision** (D1454): support for them is optional for a CMM
+  (ICC White Paper 28), and a profile that carries them must carry the
+  integer `A2Bx`/`B2Ax` tables (or matrix and curves) as well, which nome
+  reads -- so such a profile converts through those, where Little CMS,
+  which prefers the float tags, may differ; a profile with only float
+  tables has no table nome reads and is refused as any such profile is. An
+  image is never converted -- it keeps its own space, and a
   CMYK JPEG (Adobe's inverted ones included) passes through as it is. A job
   that converts without a profile, or with one that is not a CMYK output
   profile nome can read, is refused by name (`*-needs-output-intent`,
@@ -3192,6 +3218,15 @@ are additions rather than rewrites.
   still not a certification. Overprint is not written: no CSS specification
   has a property for it (css-color-5 and css-print are silent) and this
   specification has not added one, so nothing could ask for `/OP` or `/OPM`.
+  **Nor is a transfer function, by decision (D1454)**: an ExtGState's `/TR`
+  and `/TR2` adjust a device's output -- ISO 32000-1 10.5, device-dependent
+  and applied after colour conversion -- and ISO 32000-2 8.4.5 deprecates
+  both; PDF/A (ISO 19005-1 6.2.8, ISO 19005-2/-3 6.2.5) forbids `/TR` and
+  admits `/TR2` only as `/Default`, ISO 15930 restricts them likewise, and no
+  CSS property describes a press's tone curve (css-color-5's colour
+  management is profiles, which nome converts through itself). So nome
+  writes neither, needs no PDF function evaluator for them, and a press
+  curve belongs in the output intent's profile.
 
 ##### The display list is the backend contract
 

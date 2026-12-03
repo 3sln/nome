@@ -3911,6 +3911,30 @@ func main() {
             check("B13: rendering-intent "+row.intent+": the ink",why+fmt.Sprint(strings.Contains(ops(pdf),row.want)),"no refusaltrue")
         }
         check("B13: rendering-intent absolute-colorimetric is refused by name",refused(func(){nomeapi.NewConfig().Setting("rendering-intent","absolute-colorimetric")}),"`rendering-intent` takes perceptual, relative-colorimetric or saturation")
+        // D1454: BLACK POINT COMPENSATION ASKED FOR (`black-point-compensation:
+        // on`, lcms2's `-b`). test/icc/cmyk-toe.icc's darkest ink is L* 16 and
+        // its relative B2A1 reaches it by a soft toe, so Adobe's detection fits
+        // the shadows (L* 11.4); lcms2's `transicc -t1` says rgb(30,20,40) is
+        // 0 30.6966 3.3326 98.6862 per cent without it and 4.7181 22.3346
+        // 7.3274 95.2651 with `-b` -- in thousandths, the `k` below. Unset is
+        // off; with no conversion it changes nothing.
+        bp:=doc(dated,`<p style="color:rgb(30,20,40)">ink</p>`)
+        for _,row:=range []struct{bpc,want string}{
+            {"","0 0.307 0.033 0.987 k"},
+            {"off","0 0.307 0.033 0.987 k"},
+            {"on","0.047 0.223 0.073 0.953 k"},
+        }{
+            c:=nomeapi.NewConfig().Setting("color-conversion","cmyk").OutputIntent(icc("cmyk-toe.icc"))
+            if row.bpc!="" {c.Setting("black-point-compensation",row.bpc)}
+            var pdf []byte
+            why:=refused(func(){pdf=nomeapi.New(c).Render(bp,medium)})
+            check("D1454: black-point-compensation "+row.bpc+": the ink",why+fmt.Sprint(strings.Contains(ops(pdf),row.want)),"no refusaltrue")
+            // D1454: nome writes no transfer function (SPEC, by decision).
+            check("D1454: no /TR or /TR2 with black-point-compensation "+row.bpc,fmt.Sprint(regexp.MustCompile(`/TR2?\s*[/\[<0-9]`).Match(pdf)),"false")
+        }
+        nob:=nomeapi.New(nomeapi.NewConfig().Setting("black-point-compensation","on")).Render(bp,medium)
+        check("D1454: black-point-compensation without conversion: the sRGB",fmt.Sprint(bytes.Equal(nob,nomeapi.New(nomeapi.NewConfig()).Render(bp,medium))),"true")
+        check("D1454: black-point-compensation yes is refused by name",refused(func(){nomeapi.NewConfig().Setting("black-point-compensation","yes")}),"`black-point-compensation` takes on or off")
         x1:=nomeapi.New(xcfg("PDF/X-1a")).Render(page,medium)
         check("B13: PDF/X-1a's Info names it twice",fmt.Sprint(bytes.Contains(x1,[]byte("/GTS_PDFXVersion (PDF/X-1a:2003) /GTS_PDFXConformance (PDF/X-1a:2003) /Trapped /False"))),"true")
         check("B13: PDF/X-1a is a classic cross-reference table",fmt.Sprint(bytes.Contains(x1,[]byte("\nxref\n")),bytes.Contains(x1,[]byte("/XRef"))),"true false")

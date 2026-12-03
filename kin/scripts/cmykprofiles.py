@@ -482,11 +482,88 @@ def build_cmyk_input():
         (b'A2B1', mft2(4, 3, 7, a2b_of(0.0), in_gamma, ident))])
 
 
+# ------------------------------------------- a raised black (D1454, P5.7)
+#
+# Black point compensation the job asks for (`black-point-compensation: on`,
+# lcms2's `-b`) changes nothing through the presses above: each one's B2A
+# round trip reaches L 0, so Adobe's detection finds a black of nought and
+# there is nothing to compensate (D1376's parking-lot note). A real press
+# does not reach L 0, so these two do not either: the darkest ink is L 16,
+# and lightness below it separates to full black. Their B2A tables differ in
+# how they reach that floor -- a hard corner (the requested L or 16, which
+# ever is larger) or a toe -- because Adobe's detection takes two different
+# paths: a round trip straight in its mid range (every L* above the darkest
+# fifth within 4 of where it went) keeps the first guess, and one that is
+# not fits a quadratic to the shadows.
+#
+#   cmyk-toe.icc   v2.1: B2A1 a soft toe (the curve fit), B2A0 the hard
+#                  corner, B2A2 a softer toe (the fit's perceptual window)
+#   cmyk-flat.icc  v2.1: B2A1 a gentle toe that strays 3.3 from straight
+#                  in the mid range -- straight by 4, not by 3, so the
+#                  first guess, and the threshold is held -- B2A0 the soft
+#                  toe
+
+RAISED_L = 16.0
+
+
+def raised_toe(soft):
+    def toe(L):
+        top = math.sqrt(1e4 + soft * soft) - soft
+        return RAISED_L + (100 - RAISED_L) * (math.sqrt(L * L + soft * soft) - soft) / top
+    return toe
+
+
+def raised_corner(L):
+    return max(L, RAISED_L)
+
+
+def raised_a2b(p):
+    c, m, y, k = p
+    L = RAISED_L + (100 - RAISED_L) * (1 - k) * (1 - 0.25 * max(c, m, y))
+    a = 60 * (m - c) * (1 - k)
+    b = 60 * (y - (c + m) / 2) * (1 - k)
+    return tuple(v / 0xFFFF for v in lab16_legacy(L, a, b))
+
+
+def raised_b2a(lmap):
+    def b2a(p):
+        L, a, b = lab_from16_legacy(tuple(inv_in_gamma(i, p[i]) * 0xFFFF for i in range(3)))
+        k = clamp(1 - (lmap(L) - RAISED_L) / (100 - RAISED_L))
+        s = max(1 - k, 0.5)
+        d1, d2 = a / 60 / s, b / 60 / s
+        m, c = max(d1, 0), max(-d1, 0)
+        cmyk = (clamp(c), clamp(m), clamp(d2 + (c + m) / 2), k)
+        return tuple(inv_out_s(i, cmyk[i]) for i in range(4))
+    return b2a
+
+
+def build_raised(what, b2a0, b2a1, b2a2=None):
+    a2b_tag = mft2(4, 3, 9, raised_a2b, ident, ident)
+    tags = [(b'desc', desc_tag('nome invented press, raised black, ' + what)),
+            (b'cprt', text_tag('No copyright: nome test fixture')),
+            (b'wtpt', xyz_tag(*D50)),
+            (b'A2B0', a2b_tag), (b'A2B1', a2b_tag),
+            (b'B2A0', mft2(3, 4, 17, raised_b2a(b2a0), in_gamma, out_s)),
+            (b'B2A1', mft2(3, 4, 17, raised_b2a(b2a1), in_gamma, out_s))]
+    if b2a2 is not None:
+        tags.append((b'B2A2', mft2(3, 4, 17, raised_b2a(b2a2), in_gamma, out_s)))
+    return profile(0x0210, b'Lab ', tags)
+
+
+def build_toe():
+    return build_raised('soft toe', raised_corner, raised_toe(45.0), raised_toe(30.0))
+
+
+def build_flat():
+    return build_raised('gentle toe', raised_toe(45.0), raised_toe(14.0))
+
+
 BUILDS = {'cmyk-lut16.icc': build_lut16, 'cmyk-lut8.icc': build_lut8,
           'cmyk-mab.icc': build_mab, 'cmyk-xyz16.icc': build_xyz16,
           'cmyk-intents.icc': build_intents,
           'rgb-curv.icc': build_rgb_curv, 'rgb-para.icc': build_rgb_para,
-          'cmyk-input.icc': build_cmyk_input}
+          'cmyk-input.icc': build_cmyk_input,
+          'cmyk-toe.icc': build_toe, 'cmyk-flat.icc': build_flat}
 
 
 def main():

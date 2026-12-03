@@ -59,13 +59,20 @@ func main() {
 		}
 		return b
 	}
-	for _, name := range []string{"cmyk-lut16", "cmyk-lut8", "cmyk-mab", "cmyk-xyz16", "cmyk-intents"} {
+	for _, name := range []string{"cmyk-lut16", "cmyk-lut8", "cmyk-mab", "cmyk-xyz16", "cmyk-intents", "cmyk-toe", "cmyk-flat"} {
 		x := port.NewCells()
 		st := cms.CmBuild(cellsOf(read(name+".icc")), x)
 		// B13: the perceptual and saturation transforms, rows of their own.
 		xi := map[string]*port.Cells{"perceptual": port.NewCells(), "saturation": port.NewCells()}
 		check(cms.CmBuildIntent(cellsOf(read(name+".icc")), cms.CmPerceptual(), xi["perceptual"]) == cms.CmOk(), name+": builds perceptual")
 		check(cms.CmBuildIntent(cellsOf(read(name+".icc")), cms.CmSaturation(), xi["saturation"]) == cms.CmOk(), name+": builds saturation")
+		// D1454: black point compensation asked for, `bpc<t>` rows.
+		for t := 0; t < 3; t++ {
+			k := fmt.Sprint("bpc", t)
+			xi[k] = port.NewCells()
+			check(cms.CmBuildIntent(cellsOf(read(name+".icc")), int32(t), xi[k]) == cms.CmOk(), name+": builds "+k)
+			cms.CmCompensate(cellsOf(read(name+".icc")), int32(t), xi[k])
+		}
 		check(st == cms.CmOk(), fmt.Sprintf("%s: builds (status %d)", name, st))
 		if st != cms.CmOk() {
 			continue
@@ -158,13 +165,19 @@ func main() {
 	// a sixteen-bit CLUT through sixteen-bit arithmetic even in a float
 	// transform, and the sRGB curve's toe multiplies a dark XYZ's last
 	// places by 12.92 -- the XYZ-PCS table's worst row.)
-	for _, name := range []string{"gray", "rgb", "rgb-curv", "rgb-para", "cmyk-input", "cmyk-lut16", "cmyk-mab", "cmyk-xyz16", "cmyk-lut8"} {
+	for _, name := range []string{"gray", "rgb", "rgb-curv", "rgb-para", "cmyk-input", "cmyk-lut16", "cmyk-mab", "cmyk-xyz16", "cmyk-lut8", "cmyk-toe"} {
 		prof := cellsOf(read(name + ".icc"))
 		xi := map[int]*port.Cells{}
+		// D1454: the same transforms with the source's side of black point
+		// compensation (`tob<t>` rows).
+		xb := map[int]*port.Cells{}
 		for t := 0; t < 4; t++ {
 			xi[t] = port.NewCells()
 			st := cms.CmBuildInput(prof, int32(t), xi[t])
 			check(st == cms.CmOk(), fmt.Sprintf("input %s: builds intent %d (status %d)", name, t, st))
+			xb[t] = port.NewCells()
+			cms.CmBuildInput(prof, int32(t), xb[t])
+			cms.CmInputCompensate(prof, xb[t])
 		}
 		xo := map[string]*port.Cells{}
 		white := map[string]*port.Cells{}
@@ -217,7 +230,8 @@ func main() {
 					}
 				}
 			} else {
-				key := fmt.Sprint(out, t)
+				bpc := strings.HasPrefix(ins[0], "tob")
+				key := fmt.Sprint(out, t, bpc)
 				if xo[key] == nil {
 					xo[key] = port.NewCells()
 					ip := t
@@ -225,10 +239,17 @@ func main() {
 						ip = 1
 					}
 					cms.CmBuildIntent(cellsOf(read(out+".icc")), int32(ip), xo[key])
+					if bpc {
+						cms.CmCompensate(cellsOf(read(out+".icc")), int32(ip), xo[key])
+					}
 					white[out] = port.NewCells()
 					cms.CmWhite(cellsOf(read(out+".icc")), white[out])
 				}
-				cms.CmInputCmyk(xi[t], xo[key], white[out], c, v)
+				from := xi[t]
+				if bpc {
+					from = xb[t]
+				}
+				cms.CmInputCmyk(from, xo[key], white[out], c, v)
 				for i := 0; i < 4; i++ {
 					got := at(v, i) / 16777216 * 100
 					d := math.Abs(got - num(want[i]))
@@ -247,6 +268,43 @@ func main() {
 	st := func(name string) int32 { return cms.CmBuild(cellsOf(read(name)), port.NewCells()) }
 	check(st("rgb.icc") == cms.CmNotCmyk(), "an RGB profile is not a CMYK output intent")
 	check(st("cmyk.icc") == cms.CmNoTable(), "a CMYK profile with no B2A table cannot convert")
+	// D1454: multiProcessElements (`D2Bx`) tables are not read, by decision:
+	// a CMYK profile whose only tables are float ones has none nome reads.
+	// cmyk-input.icc with its A2B0/A2B1 tags renamed D2B0/D2B1 (the tag
+	// table's signatures only) is refused as a profile without an A2B table.
+	float := append([]byte(nil), read("cmyk-input.icc")...)
+	renamed := 0
+	for i := 132; i+12 <= 132+12*int(float[131]); i += 12 {
+		if string(float[i:i+3]) == "A2B" {
+			float[i] = 'D'
+			renamed++
+		}
+	}
+	check(renamed == 2, "D1454: the fixture's two A2B tags renamed")
+	for t := 0; t < 4; t++ {
+		check(cms.CmBuildInput(cellsOf(float), int32(t), port.NewCells()) == cms.CmNoTable(),
+			fmt.Sprintf("D1454: a profile with only D2Bx tables is refused under intent %d", t))
+	}
+	// D1454: black point compensation asked for, without the oracle: from
+	// sRGB's black onto cmyk-toe's (L* 11.4 relative), black gets less
+	// black ink than it does uncompensated, and white stays white (up to
+	// the last places of sRGB white's X and Z against D50's).
+	toe := cellsOf(read("cmyk-toe.icc"))
+	plain, comp := port.NewCells(), port.NewCells()
+	cms.CmBuildIntent(toe, cms.CmRelative(), plain)
+	cms.CmBuildIntent(toe, cms.CmRelative(), comp)
+	cms.CmCompensate(toe, cms.CmRelative(), comp)
+	pv, cv := port.NewCells(), port.NewCells()
+	cms.CmRgbQ24(plain, 0, 0, 0, pv)
+	cms.CmRgbQ24(comp, 0, 0, 0, cv)
+	check(at(cv, 3) < at(pv, 3), "D1454: compensated black has less black ink")
+	cms.CmRgbQ24(plain, 255, 255, 255, pv)
+	cms.CmRgbQ24(comp, 255, 255, 255, cv)
+	same := true
+	for i := 0; i < 4; i++ {
+		same = same && math.Abs(at(pv, i)-at(cv, i)) < 1678
+	}
+	check(same, "D1454: compensation leaves white where it was (within 0.01 per cent)")
 	short := read("cmyk-lut16.icc")[:400]
 	check(cms.CmBuild(cellsOf(short), port.NewCells()) == cms.CmNotIcc(), "a profile cut short is not one")
 	check(cms.CmBuild(cellsOf([]byte("not a profile")), port.NewCells()) == cms.CmNotIcc(), "nor is text")

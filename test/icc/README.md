@@ -41,7 +41,9 @@ the way ICC.1:2010 says and Little CMS does, in fixed point. The four
 `cmyk-*.icc` profiles are an invented press built by
 `kin/scripts/cmykprofiles.py`, one per table type; what Little CMS's
 `transicc` made of each is committed in `test/cms` by
-`kin/scripts/cmscorpus.py`. nome ships no real press profile (FOGRA, GRACoL
+`kin/scripts/cmscorpus.py`. `cmyk-toe.icc` and `cmyk-flat.icc` (D1454) are
+presses whose black is L* 16, not nought, so black point compensation (`-b`)
+has something to do. nome ships no real press profile (FOGRA, GRACoL
 and vendor profiles are their owners'); an embedder supplies one with
 `Config.OutputIntent`.
 

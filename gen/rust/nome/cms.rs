@@ -180,12 +180,59 @@ pub(crate) fn cm_curve_len(x: &mut crate::port::Cells, at: i32) -> i32 {
 }
 pub fn cm_curve(x: &mut crate::port::Cells, at: i32, v0: i32) -> i32 {
     // The curve at `at` of `v0`, both at 2^24, the input clamped to
-    // [0, 1] and so the answer (lcms2 clamps a curve's input the
-    // same way in its float pipeline).
+    // [0, 1] and so the answer (lcms2 clamps a sampled curve's input the
+    // same way in its float pipeline) -- but a NEGATIVE input to an
+    // identity or a parametric curve is lcms2's float evaluation, which
+    // does not clamp it (D1454: black point compensation from a source
+    // black above the destination's puts the darkest colours below the
+    // PCS's nought): an identity or a gamma of one passes it, a type 3 or
+    // 4 curve's linear foot carries on through it, other gammas and a
+    // type 1 or 2 below their foot answer nought or `c`.
     let v: i32 = cm_clamp(v0);
     let kind: i32 = crate::port::cells_at(x, at);
     if kind == 0 {
-        return v;
+        if v0 < 0 {
+            return v0;
+        } else {
+            return v;
+        }
+    }
+    if (kind == 1) && ((v0 < 0) && (crate::port::cells_at(x, at + 1) == cm_one())) {
+        return v0;
+    }
+    if (kind == 3) && (v0 < 0) {
+        let nt: i32 = crate::port::cells_at(x, at + 1);
+        let ng: i32 = crate::port::cells_at(x, at + 2);
+        let na: i32 = crate::port::cells_at(x, at + 3);
+        let nb: i32 = crate::port::cells_at(x, at + 4);
+        let nc: i32 = crate::port::cells_at(x, at + 5);
+        let nf: i32 = crate::port::cells_at(x, at + 8);
+        let nlin: i32 = cm_mul(na, v0) + nb;
+        if nt == 0 {
+            if ng == cm_one() {
+                return v0;
+            } else {
+                return 0;
+            }
+        }
+        if nt == 1 {
+            if nlin < 0 {
+                return 0;
+            } else {
+                return cm_clamp(cm_pow(nlin, ng));
+            }
+        }
+        if nt == 2 {
+            if nlin < 0 {
+                return cm_clamp(nc);
+            } else {
+                return cm_clamp(cm_pow(nlin, ng) + nc);
+            }
+        }
+        if nt == 3 {
+            return cm_mul(nc, v0);
+        }
+        return cm_mul(nc, v0) + nf;
     }
     if kind == 1 {
         return cm_clamp(cm_pow(v, crate::port::cells_at(x, at + 1)));
@@ -992,20 +1039,51 @@ pub fn cm_build(p: &mut crate::port::Cells, mut x: &mut crate::port::Cells) -> i
     // `cm-build-intent` relative colorimetric, PDF's default intent.
     return cm_build_intent(p, cm_relative(), x);
 }
-pub fn cm_rgb_q24(x: &mut crate::port::Cells, r: i32, g: i32, b: i32, mut v: &mut crate::port::Cells) -> i32 {
-    // Eight-bit sRGB to CMYK at 2^24, in `v` (cleared). No memo.
-    let lr: i32 = crate::port::cells_at(x, 8 + r);
-    let lg: i32 = crate::port::cells_at(x, (8 + 256) + g);
-    let lb: i32 = crate::port::cells_at(x, (8 + 512) + b);
-    let m: i32 = 8 + 768;
-    let mut row: i32 = 0;
-    crate::port::cells_drop(v, 0);
-    while row < 3 {
-        crate::port::cells_push(v, cm_rat((((crate::port::cells_at(x, m + (row * 3)) as i64) * (lr as i64)) + ((crate::port::cells_at(x, (m + (row * 3)) + 1) as i64) * (lg as i64))) + ((crate::port::cells_at(x, (m + (row * 3)) + 2) as i64) * (lb as i64)), 65536 as i64));
-        row += 1;
+pub(crate) fn cm_bpc_empty(x: &mut crate::port::Cells, bpc: i32, bin: &mut crate::port::Cells) -> i32 {
+    // D1454: 1 when compensating from black `bin` to the three cells
+    // at `x[bpc]` is so near the identity that lcms2 leaves it out --
+    // `IsEmptyLayer`: the matrix's distance from the identity plus the
+    // offsets' (over `MAX_ENCODEABLE_XYZ`, 65535/32768) under 0.002.
+    // Per axis that is |Bout - Bin| / (D50 - Bin) (1 + D50 32768/65535).
+    let mut sum: i64 = 0 as i64;
+    let mut axis: i32 = 0;
+    while axis < 3 {
+        let mut white: i32 = 16777216;
+        let bi: i32 = crate::port::cells_at(bin, axis);
+        let mut gap: i64 = (crate::port::cells_at(x, bpc + axis) as i64) - (bi as i64);
+        if axis == 0 {
+            white = cm_wx();
+        }
+        if axis == 2 {
+            white = cm_wz();
+        }
+        if white <= bi {
+            return 0;
+        }
+        if gap < (0 as i64) {
+            gap = (0 as i64) - gap;
+        }
+        let ratio: i64 = cm_rat(gap * (16777216 as i64), (white as i64) - (bi as i64)) as i64;
+        let factor: i64 = (16777216 as i64) + (cm_rat((white as i64) * (32768 as i64), 65535 as i64) as i64);
+        sum += cm_rat(ratio * factor, 16777216 as i64) as i64;
+        axis += 1;
     }
+    if (sum * (1000 as i64)) < ((2 as i64) * (16777216 as i64)) {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn cm_lift_black(x: &mut crate::port::Cells, mut v: &mut crate::port::Cells) -> i32 {
+    // Black point compensation from a black of XYZ nought (sRGB's) to
+    // the destination's at `x[7]`, when there is one and it is not
+    // `cm-bpc-empty`: lcms2's per-axis `X' = X + bp (1 - X / D50)`,
+    // over XYZ at 2^24 in `v`.
     let bpc: i32 = crate::port::cells_at(x, 7);
-    if bpc >= 0 {
+    let nought: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(nought, 0);
+    crate::port::cells_push(nought, 0);
+    crate::port::cells_push(nought, 0);
+    if (bpc >= 0) && (cm_bpc_empty(x, bpc, nought) == 0) {
         let mut axis: i32 = 0;
         while axis < 3 {
             let mut white: i32 = 16777216;
@@ -1020,6 +1098,21 @@ pub fn cm_rgb_q24(x: &mut crate::port::Cells, r: i32, g: i32, b: i32, mut v: &mu
             axis += 1;
         }
     }
+    return 0;
+}
+pub fn cm_rgb_q24(x: &mut crate::port::Cells, r: i32, g: i32, b: i32, mut v: &mut crate::port::Cells) -> i32 {
+    // Eight-bit sRGB to CMYK at 2^24, in `v` (cleared). No memo.
+    let lr: i32 = crate::port::cells_at(x, 8 + r);
+    let lg: i32 = crate::port::cells_at(x, (8 + 256) + g);
+    let lb: i32 = crate::port::cells_at(x, (8 + 512) + b);
+    let m: i32 = 8 + 768;
+    let mut row: i32 = 0;
+    crate::port::cells_drop(v, 0);
+    while row < 3 {
+        crate::port::cells_push(v, cm_rat((((crate::port::cells_at(x, m + (row * 3)) as i64) * (lr as i64)) + ((crate::port::cells_at(x, (m + (row * 3)) + 1) as i64) * (lg as i64))) + ((crate::port::cells_at(x, (m + (row * 3)) + 2) as i64) * (lb as i64)), 65536 as i64));
+        row += 1;
+    }
+    cm_lift_black(x, v);
     let pcs: i32 = crate::port::cells_at(x, 0);
     if pcs != cm_pcs_xyz() {
         cm_xyz_to_lab(crate::port::cells_at(v, 0), crate::port::cells_at(v, 1), crate::port::cells_at(v, 2), v);
@@ -1107,7 +1200,7 @@ pub fn cm_absolute() -> i32 {
     return 3;
 }
 pub fn cm_input_head() -> i32 {
-    return 16;
+    return 17;
 }
 pub(crate) fn cm_word16(v: i32) -> i32 {
     // lcms2's `_cmsQuickSaturateWord(v * 65535)` of `v` at 2^24:
@@ -1648,6 +1741,15 @@ pub(crate) fn cm_input_black(xi: &mut crate::port::Cells, mut b: &mut crate::por
         crate::port::cells_push(b, 48151);
         return 0;
     }
+    let own: i32 = crate::port::cells_at(xi, 16);
+    // D1454: a CMYK output profile's relative black is its
+    // perceptual one, `cm-input-compensate`'s.
+    if own >= 0 {
+        crate::port::cells_push(b, crate::port::cells_at(xi, own));
+        crate::port::cells_push(b, crate::port::cells_at(xi, own + 1));
+        crate::port::cells_push(b, crate::port::cells_at(xi, own + 2));
+        return 0;
+    }
     if (crate::port::cells_at(xi, 0) == 3) && (crate::port::cells_at(xi, 15) == 0) {
         crate::port::cells_push(b, 0);
         crate::port::cells_push(b, 0);
@@ -1700,6 +1802,9 @@ pub fn cm_input_cmyk(xi: &mut crate::port::Cells, xo: &mut crate::port::Cells, o
         let bin: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let mut axis: i32 = 0;
         cm_input_black(xi, bin);
+        if cm_bpc_empty(xo, bpc, bin) == 1 {
+            axis = 3;
+        }
         while axis < 3 {
             let mut white: i32 = 16777216;
             let x: i32 = crate::port::cells_at(v, axis);
@@ -1733,6 +1838,425 @@ pub fn cm_white(p: &mut crate::port::Cells, mut out: &mut crate::port::Cells) ->
     // Profile `p`'s media white point at 2^24, three cells.
     crate::port::cells_drop(out, 0);
     return cm_white_of(p, out);
+}
+pub(crate) fn cm_muldiv(a: i64, b: i32, c: i64) -> i64 {
+    // `a * b / c` rounded half away from zero, for `b` from 0 to
+    // 2^31 - 1 and `c` from 1 to 2^62, though `a * b` leaves the i64:
+    // the long multiplication a bit of `b` at a time, the quotient and
+    // remainder by `c` carried, so nothing passes 2c.
+    let mut m: i64 = a;
+    let mut neg: i32 = 0;
+    if m < (0 as i64) {
+        m = (0 as i64) - m;
+        neg = 1;
+    }
+    let q: i64 = m / c;
+    let r: i64 = m % c;
+    let mut rq: i64 = 0 as i64;
+    let mut rr: i64 = 0 as i64;
+    let mut left: i32 = b;
+    let mut bit: i32 = 1073741824;
+    while bit > 0 {
+        rq *= 2 as i64;
+        rr *= 2 as i64;
+        if rr >= c {
+            rq += 1 as i64;
+            rr -= c;
+        }
+        if left >= bit {
+            left -= bit;
+            rq += q;
+            rr += r;
+            if rr >= c {
+                rq += 1 as i64;
+                rr -= c;
+            }
+        }
+        bit = bit / 2;
+    }
+    if (rr * (2 as i64)) >= c {
+        rq += 1 as i64;
+    }
+    if neg == 1 {
+        return (0 as i64) - rq;
+    }
+    return rq;
+}
+pub(crate) fn cm_rat64(num: i64, den: i64) -> i64 {
+    // `cm-rat` with an i64 answer; `den` positive.
+    if num < (0 as i64) {
+        return (0 as i64) - (((((0 as i64) - num) * (2 as i64)) + den) / (den * (2 as i64)));
+    }
+    return ((num * (2 as i64)) + den) / (den * (2 as i64));
+}
+pub(crate) fn cm_isqrt(v: i64) -> i64 {
+    // floor(sqrt(v)) for v >= 0, Newton's method from above. A FLOOR
+    // (SPEC 7.1 4): its argument is at 2^40 and its answer at 2^20, so
+    // the unit it can lose is a millionth of the fit's data.
+    if v <= (0 as i64) {
+        return 0 as i64;
+    }
+    let mut x: i64 = v;
+    let mut y: i64 = (v / (2 as i64)) + (1 as i64);
+    if v < (4 as i64) {
+        return 1 as i64;
+    }
+    while y < x {
+        x = y;
+        y = (x + (v / x)) / (2 as i64);
+    }
+    return x;
+}
+pub(crate) fn cm_fit_root(ys: &mut crate::port::Cells, lo_l: i32, hi_l: i32) -> i32 {
+    // lcms2's `RootOfLeastSquaresFitQuadraticCurve` over the trip's
+    // points `lo-l`..`hi-l` (L* = l x 100 / 255, the normalised trip
+    // `ys[l]` at 2^20): where the fitted quadratic crosses nought, as
+    // L* at 2^24 a unit, in 0..50; nought for under four points, a
+    // straight fit, or no crossing.
+    let n: i32 = (hi_l - lo_l) + 1;
+    let h: i32 = hi_l - lo_l;
+    let mid: i32 = lo_l + hi_l;
+    let mut s2: i64 = 0 as i64;
+    let mut s4: i64 = 0 as i64;
+    let mut t0: i64 = 0 as i64;
+    let mut t1: i64 = 0 as i64;
+    let mut t2: i64 = 0 as i64;
+    let mut l: i32 = lo_l;
+    if n < 4 {
+        return 0;
+    }
+    // v = 2l - (lo-l + hi-l): symmetric, so the odd sums are nought.
+    // |v| <= 255: v^4 * 256 < 2^41, Y v^2 * 256 < 2^43.
+    while l <= hi_l {
+        let v: i64 = ((l * 2) - mid) as i64;
+        let y: i64 = crate::port::cells_at(ys, l) as i64;
+        s2 += v * v;
+        s4 += (v * v) * (v * v);
+        t0 += y;
+        t1 += y * v;
+        t2 += (y * v) * v;
+        l += 1;
+    }
+    let da: i64 = ((n as i64) * s4) - (s2 * s2);
+    let na: i64 = ((n as i64) * t2) - (s2 * t0);
+    if da <= (0 as i64) {
+        return 0;
+    }
+    // y = a w^2 + b w + c with w = v / h, each at 2^20.
+    let a: i64 = cm_muldiv(na, h * h, da);
+    let b: i64 = cm_muldiv(t1, h, s2);
+    let c: i64 = cm_rat(t0 - cm_muldiv(na, s2 as i32, da), n as i64) as i64;
+    // lcms2's |a| < 1e-10 (per L*^2) is a nought here: one unit
+    // of `a` is 26.01 / (2^20 h^2) > 3.8e-10. Its straight branch
+    // answers min(0, max(50, -c/b)), which is nought.
+    if a == (0 as i64) {
+        return 0;
+    }
+    let d: i64 = (b * b) - (((4 as i64) * a) * c);
+    if d <= (0 as i64) {
+        return 0;
+    }
+    let sq: i64 = cm_isqrt(d);
+    let mut w: i64 = 0 as i64;
+    // (-b + sqrt d) / 2a, or 2c / (-b - sqrt d), which is the
+    // same number without the cancellation when b > 0.
+    if b > (0 as i64) {
+        w = (0 as i64) - cm_rat64((c * (2 as i64)) * (1048576 as i64), b + sq);
+    } else if a > (0 as i64) {
+        w = cm_rat64((sq - b) * (1048576 as i64), a * (2 as i64));
+    } else {
+        w = (0 as i64) - cm_rat64((sq - b) * (1048576 as i64), ((0 as i64) - a) * (2 as i64));
+    }
+    // Far outside the run is outside 0..50 too: bound w so
+    // the scaling below stays inside the i64.
+    if w > (68719476736 as i64) {
+        w = 68719476736 as i64;
+    }
+    if w < (-68719476736 as i64) {
+        w = -68719476736 as i64;
+    }
+    let lx: i64 = cm_rat64(((w * (h as i64)) + ((mid as i64) * (1048576 as i64))) * (800 as i64), 255 as i64);
+    if lx < (0 as i64) {
+        return 0;
+    }
+    if lx > ((50 as i64) * (16777216 as i64)) {
+        return 50 * 16777216;
+    }
+    return lx as i32;
+}
+pub(crate) fn cm_trip_l(x: &mut crate::port::Cells, l: i32, a: i32, b: i32) -> i32 {
+    // Lab (each at 2^24 a unit) through `x`'s B2A table and back
+    // through its A2B table: the L* that comes back, at 2^24 a unit.
+    // lcms2's `CreateRoundtripXForm`: a v4 table's forced black point
+    // compensation (`x[7]`) is on the way out, from Lab's nought.
+    let v: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pcs: i32 = crate::port::cells_at(x, 0);
+    if (crate::port::cells_at(x, 7) < 0) && (pcs != cm_pcs_xyz()) {
+        crate::port::cells_push(v, l);
+        crate::port::cells_push(v, a);
+        crate::port::cells_push(v, b);
+    } else {
+        cm_lab_xyz(cm_rat(l as i64, 256 as i64), cm_rat(a as i64, 256 as i64), cm_rat(b as i64, 256 as i64), v);
+        cm_lift_black(x, v);
+        if pcs != cm_pcs_xyz() {
+            cm_xyz_to_lab(crate::port::cells_at(v, 0), crate::port::cells_at(v, 1), crate::port::cells_at(v, 2), v);
+        }
+    }
+    cm_encode(pcs, v);
+    cm_run(x, crate::port::cells_at(x, 1), crate::port::cells_at(x, 2), v);
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(v) {
+        crate::port::cells_set(v, i, cm_clamp(crate::port::cells_at(v, i)));
+        i += 1;
+    }
+    cm_run(x, crate::port::cells_at(x, 5), crate::port::cells_at(x, 6), v);
+    cm_decode(crate::port::cells_at(x, 4), v);
+    if crate::port::cells_at(x, 4) == cm_pcs_xyz() {
+        cm_xyz_to_lab(crate::port::cells_at(v, 0), crate::port::cells_at(v, 1), crate::port::cells_at(v, 2), v);
+        return crate::port::cells_at(v, 0);
+    }
+    return crate::port::cells_at(v, 0) * 256;
+}
+pub(crate) fn cm_push_zero(mut out: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_drop(out, 0);
+    crate::port::cells_push(out, 0);
+    crate::port::cells_push(out, 0);
+    crate::port::cells_push(out, 0);
+    return 0;
+}
+pub(crate) fn cm_class_is(p: &mut crate::port::Cells, a: i32, b: i32, c: i32, d: i32) -> i32 {
+    if cm_u32(p, 12) == (cm_sig(a, b, c, d) as i64) {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn cm_no_black(p: &mut crate::port::Cells) -> i32 {
+    // 1 for a device link, an abstract or a named colour profile,
+    // which have no black point (lcms2 answers nought).
+    if cm_class_is(p, 108, 105, 110, 107) == 1 {
+        return 1;
+    }
+    if cm_class_is(p, 97, 98, 115, 116) == 1 {
+        return 1;
+    }
+    if cm_class_is(p, 110, 109, 99, 108) == 1 {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn cm_fixed_black(mut out: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_drop(out, 0);
+    crate::port::cells_push(out, 56371);
+    crate::port::cells_push(out, 58269);
+    crate::port::cells_push(out, 48151);
+    return 0;
+}
+pub fn cm_perceptual_black(p: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // lcms2's `BlackPointUsingPerceptualBlack` of a CMYK output
+    // profile, XYZ at 2^24 in `out`: Lab nought through B2A0 and back
+    // through A2B1, its L* at most 50, made neutral. Nought when the
+    // profile has no A2B0 (perceptual is not an input intent of it) or
+    // no B2A0 (no round trip).
+    cm_push_zero(out);
+    if cm_tag(p, cm_sig(65, 50, 66, 48)) < 0 {
+        return 0;
+    }
+    let x: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    if cm_build_intent(p, cm_perceptual(), x) != cm_ok() {
+        return 0;
+    }
+    if crate::port::cells_at(x, 5) < 0 {
+        return 0;
+    }
+    let mut l: i32 = cm_trip_l(x, 0, 0, 0);
+    if l > (50 * 16777216) {
+        l = 50 * 16777216;
+    }
+    cm_lab_xyz(cm_rat(l as i64, 256 as i64), 0, 0, out);
+    return 0;
+}
+pub fn cm_source_black(p: &mut crate::port::Cells, intent: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // lcms2's `cmsDetectBlackPoint` of profile `p` under `intent`
+    // (0-2), XYZ at 2^24 in `out`.
+    cm_push_zero(out);
+    if cm_no_black(p) == 1 {
+        return 0;
+    }
+    if (intent < 0) || (intent > 2) {
+        return 0;
+    }
+    if (cm_u8(p, 8) >= 4) && (intent != cm_relative()) {
+        if cm_channels_of(p) == 4 {
+            return cm_fixed_black(out);
+        }
+    }
+    if (intent == cm_relative()) && ((cm_class_is(p, 112, 114, 116, 114) == 1) && (cm_channels_of(p) == 4)) {
+        return cm_perceptual_black(p, out);
+    }
+    let xi: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    if cm_build_input(p, intent, xi) != cm_ok() {
+        return 0;
+    }
+    cm_input_black(xi, out);
+    return 0;
+}
+pub fn cm_dest_black(p: &mut crate::port::Cells, intent: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // lcms2's `cmsDetectDestinationBlackPoint` of CMYK output profile
+    // `p` under `intent` (0-2), XYZ at 2^24 in `out` (see above).
+    cm_push_zero(out);
+    if cm_no_black(p) == 1 {
+        return 0;
+    }
+    if (intent < 0) || (intent > 2) {
+        return 0;
+    }
+    if (cm_u8(p, 8) >= 4) && (intent != cm_relative()) {
+        return cm_fixed_black(out);
+    }
+    let mut own: i32 = cm_sig(66, 50, 65, 49);
+    if intent == cm_perceptual() {
+        own = cm_sig(66, 50, 65, 48);
+    }
+    if intent == cm_saturation() {
+        own = cm_sig(66, 50, 65, 50);
+    }
+    if cm_tag(p, own) < 0 {
+        return cm_source_black(p, intent, out);
+    }
+    let guess: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lab: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let x: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ys: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let outs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let unit: i32 = 16777216;
+    cm_push_zero(lab);
+    if intent == cm_relative() {
+        cm_source_black(p, intent, guess);
+        cm_xyz_to_lab(crate::port::cells_at(guess, 0), crate::port::cells_at(guess, 1), crate::port::cells_at(guess, 2), lab);
+    }
+    if cm_build_intent(p, intent, x) != cm_ok() {
+        return 0;
+    }
+    if crate::port::cells_at(x, 5) < 0 {
+        return 0;
+    }
+    let mut ta: i32 = crate::port::cells_at(lab, 1);
+    let mut tb: i32 = crate::port::cells_at(lab, 2);
+    let mut l: i32 = 0;
+    if ta > (50 * unit) {
+        ta = 50 * unit;
+    }
+    if ta < (-50 * unit) {
+        ta = -50 * unit;
+    }
+    if tb > (50 * unit) {
+        tb = 50 * unit;
+    }
+    if tb < (-50 * unit) {
+        tb = -50 * unit;
+    }
+    while l < 256 {
+        crate::port::cells_push(outs, cm_trip_l(x, cm_rat((l as i64) * (1677721600 as i64), 255 as i64), ta, tb));
+        l += 1;
+    }
+    // Monotonic from the top, the first step excepted, as lcms2.
+    let mut m: i32 = 254;
+    while m > 0 {
+        if crate::port::cells_at(outs, m) > crate::port::cells_at(outs, m + 1) {
+            crate::port::cells_set(outs, m, crate::port::cells_at(outs, m + 1));
+        }
+        m -= 1;
+    }
+    let lo: i64 = crate::port::cells_at(outs, 0) as i64;
+    let hi: i64 = crate::port::cells_at(outs, 255) as i64;
+    let span: i64 = hi - lo;
+    if span <= (0 as i64) {
+        return 0;
+    }
+    if intent == cm_relative() {
+        let mut straight: i32 = 1;
+        let mut sk: i32 = 0;
+        while sk < 256 {
+            let lin: i64 = cm_rat((sk as i64) * (1677721600 as i64), 255 as i64) as i64;
+            let mut gap: i64 = lin - (crate::port::cells_at(outs, sk) as i64);
+            if gap < (0 as i64) {
+                gap = (0 as i64) - gap;
+            }
+            if ((lin * (5 as i64)) > ((lo * (5 as i64)) + span)) && (gap >= ((4 as i64) * (unit as i64))) {
+                straight = 0;
+            }
+            sk += 1;
+        }
+        if straight == 1 {
+            crate::port::cells_drop(out, 0);
+            crate::port::cells_push(out, crate::port::cells_at(guess, 0));
+            crate::port::cells_push(out, crate::port::cells_at(guess, 1));
+            crate::port::cells_push(out, crate::port::cells_at(guess, 2));
+            return 0;
+        }
+    }
+    // The shadows: lo <= y < hi of the normalised trip, consecutive
+    // steps because the trip is monotonic past its first.
+    let mut first_l: i32 = -1;
+    let mut last_l: i32 = -1;
+    let mut k: i32 = 1;
+    let mut num_lo: i64 = 10 as i64;
+    let mut num_hi: i64 = 2 as i64;
+    let mut den_lo: i64 = 1 as i64;
+    if intent != cm_relative() {
+        num_lo = 100 as i64;
+        den_lo = 3 as i64;
+        num_hi = 4 as i64;
+    }
+    crate::port::cells_push(ys, 0);
+    while k < 256 {
+        let y: i64 = (crate::port::cells_at(outs, k) as i64) - lo;
+        crate::port::cells_push(ys, cm_rat(y * (1048576 as i64), span));
+        if ((y * num_lo) >= (span * den_lo)) && ((y * num_hi) < span) {
+            if first_l < 0 {
+                first_l = k;
+            }
+            last_l = k;
+        }
+        k += 1;
+    }
+    // Fewer than three points: no black (lcms2 answers nought).
+    if (first_l < 0) || ((last_l - first_l) < 2) {
+        return 0;
+    }
+    let root: i32 = cm_fit_root(ys, first_l, last_l);
+    cm_lab_xyz(cm_rat(root as i64, 256 as i64), cm_rat(crate::port::cells_at(lab, 1) as i64, 256 as i64), cm_rat(crate::port::cells_at(lab, 2) as i64, 256 as i64), out);
+    return 0;
+}
+pub fn cm_compensate(p: &mut crate::port::Cells, intent: i32, mut x: &mut crate::port::Cells) -> i32 {
+    // D1454: black point compensation asked for, on transform `x`
+    // (`cm-build-intent p intent`): its destination black is now the
+    // one detected above, at `x[7]`, and `cm-rgb-q24` (from sRGB's
+    // black, nought) and `cm-input-cmyk` (from the source profile's)
+    // compensate to it. The memo must still be empty.
+    let b: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    cm_dest_black(p, intent, b);
+    crate::port::cells_set(x, 7, crate::port::cells_len(x));
+    crate::port::cells_push(x, crate::port::cells_at(b, 0));
+    crate::port::cells_push(x, crate::port::cells_at(b, 1));
+    crate::port::cells_push(x, crate::port::cells_at(b, 2));
+    return 0;
+}
+pub fn cm_input_compensate(p: &mut crate::port::Cells, mut xi: &mut crate::port::Cells) -> i32 {
+    // D1454: and the source's side, on input transform `xi`
+    // (`cm-build-input p ...`): under relative colorimetry a CMYK
+    // output-class source's black is its perceptual one, which needs
+    // the profile's B2A0 -- so it is found here, once, and only when
+    // a job asks (`xi[16]`).
+    if (crate::port::cells_at(xi, 9) == cm_relative()) && ((cm_class_is(p, 112, 114, 116, 114) == 1) && (cm_channels_of(p) == 4)) {
+        let b: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        cm_perceptual_black(p, b);
+        crate::port::cells_set(xi, 16, crate::port::cells_len(xi));
+        crate::port::cells_push(xi, crate::port::cells_at(b, 0));
+        crate::port::cells_push(xi, crate::port::cells_at(b, 1));
+        crate::port::cells_push(xi, crate::port::cells_at(b, 2));
+    }
+    return 0;
 }
 pub(crate) fn cm_fold_q24(acc: i32, v: &mut crate::port::Cells) -> i32 {
     // `acc` with every value of `v` folded in, in the engine's
@@ -1769,6 +2293,8 @@ pub fn probe_input(b: &[u8]) -> i32 {
         let v: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let st: i32 = cm_build_input(p, intent, xi);
         let mut ost: i32 = -1;
+        let xb: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let xob: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let mut s: i32 = 4321 + intent;
         let mut n: i32 = 0;
         acc = (acc * 31) + (st + 1);
@@ -1778,6 +2304,13 @@ pub fn probe_input(b: &[u8]) -> i32 {
                 oi = cm_relative();
             }
             ost = cm_build_intent(p, oi, xo);
+            // D1454: and with black point compensation asked for.
+            if ost == cm_ok() {
+                cm_build_input(p, intent, xb);
+                cm_input_compensate(p, xb);
+                cm_build_intent(p, oi, xob);
+                cm_compensate(p, oi, xob);
+            }
             cm_white(p, white);
             while n < 64 {
                 crate::port::cells_drop(c, 0);
@@ -1791,6 +2324,8 @@ pub fn probe_input(b: &[u8]) -> i32 {
                 acc = cm_fold_q24(acc, v);
                 if ost == cm_ok() {
                     cm_input_cmyk(xi, xo, white, c, v);
+                    acc = cm_fold_q24(acc, v);
+                    cm_input_cmyk(xb, xob, white, c, v);
                     acc = cm_fold_q24(acc, v);
                 }
                 n += 1;
@@ -1823,6 +2358,25 @@ pub fn probe(b: &[u8]) -> i32 {
     acc = (acc * 31) + (st + 1);
     if st != cm_ok() {
         return acc;
+    }
+    // D1454: each intent's detected destination black, and the
+    // eight corners and a grey ramp through its compensated transform.
+    let mut t: i32 = 0;
+    while t < 3 {
+        let xc: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let bk: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        cm_dest_black(p, t, bk);
+        acc = cm_fold_q24(acc, bk);
+        if cm_build_intent(p, t, xc) == cm_ok() {
+            cm_compensate(p, t, xc);
+            let mut bg: i32 = 0;
+            while bg <= 255 {
+                cm_rgb_q24(xc, bg, (bg * 7) % 256, (bg * 13) % 256, v);
+                acc = cm_fold_q24(acc, v);
+                bg += 17;
+            }
+        }
+        t += 1;
     }
     let mut c: i32 = 0;
     while c < 8 {

@@ -40,7 +40,7 @@
             [nome.colourwords :refer [xw-write xw-trim-key]]
             [nome.pdfxcheck :refer [xc-check xc-clean xc-rgb-name xc-rgb-operator xc-icc-1a]]
             [nome.cms :refer [cm-word cm-build-intent cm-ok cm-not-icc cm-not-cmyk cm-no-table cm-converting cm-input-cmyk cm-white
-                              cm-relative cm-absolute]]
+                              cm-relative cm-absolute cm-compensate cm-input-compensate]]
             [nome.lang :refer [I32 I64 Cells Blob i64 i32 new-cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set cells-append blob-u8 blob-len]]
@@ -62,7 +62,7 @@
                                       dl-put-ungroup dl-owner dl-arg]]
             [nome.vectorpath :refer [vp-valid vp-compose vp-transform vp-error vp-limit vp-abs]]
             [nome.pdfprofile :refer [pm-collect pm-write pm-catalog pm-catalog-job pm-id pm-trailer-keys pm-issue pm-refuse pm-unicode pm-notdef pm-at pm-len pm-date]]
-            [nome.pdfjob :refer [jb-profile-table jb-intent-of jb-signature-of jb-creep-of jb-sheet-of jb-converting jb-has-intent jb-pdfx jb-text jb-output-intent jb-encrypting jb-perms jb-attachments jb-fx-level jb-packed jb-text-at
+            [nome.pdfjob :refer [jb-profile-table jb-intent-of jb-bpc-of jb-signature-of jb-creep-of jb-sheet-of jb-converting jb-has-intent jb-pdfx jb-text jb-output-intent jb-encrypting jb-perms jb-attachments jb-fx-level jb-packed jb-text-at
                                  jb-user-password jb-owner-password jb-permissions]]
             [nome.pdfattach :refer [pa-write pa-catalog pa-invoice]]
             [nome.pdfcrypt :refer [pc-setup pc-pass pc-dict pc-white]]
@@ -336,6 +336,13 @@
                   (while (< i (cells-at profs xa)) (do (cells-push xi (cells-at profs (+ (+ xa 1) i))) (set i (+ i 1))))
                   (if (== oi (cm-absolute)) (set oi (cm-relative)))
                   (cm-build-intent intent oi xo)
+                  (comment "D1454: black point compensation asked for, both")
+                  (comment "sides: the intent's black and the source profile's.")
+                  (if (== (jb-bpc-of job) 1)
+                    (let [^Cells src (new-cells) ^:mut ^I32 b 0]
+                      (cm-compensate intent oi xo)
+                      (while (< b (cells-at profs sat)) (do (cells-push src (cells-at profs (+ (+ sat 1) b))) (set b (+ b 1))))
+                      (cm-input-compensate src xi)))
                   (set k 0)
                   (while (< k count)
                     (do (let [^I32 e (+ (+ start 1) (* k (pd-icc-stride)))]
@@ -2529,7 +2536,8 @@
             (if (== st (cm-not-icc)) (panic "output-intent-not-icc: the output intent is not an ICC profile"))
             (if (== st (cm-not-cmyk)) (panic "output-intent-not-cmyk: the output intent's data colour space is not CMYK"))
             (if (== st (cm-no-table)) (panic "output-intent-no-b2a: the output intent has no B2A0 or B2A1 table"))
-            (if (!= st (cm-ok)) (panic "output-intent-unsupported: the output intent's B2A table is not mft1, mft2 or mBA"))))))
+            (if (!= st (cm-ok)) (panic "output-intent-unsupported: the output intent's B2A table is not mft1, mft2 or mBA"))
+            (if (== (jb-bpc-of job) 1) (cm-compensate profile (jb-intent-of job) xform))))))
   (let [^Cells profs (new-cells)]
     (if (== (jb-profile-table job profs) 1)
       (if (>= (cp-colour-at profs 0) 0)

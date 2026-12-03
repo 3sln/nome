@@ -1,0 +1,12 @@
+M1 the relative fit window ends at a third, not a half: RED -- rc=1; FAIL cms: 56091 of 57565
+M2 lcms2's empty-layer threshold halved: RED -- rc=1; FAIL cms: 56239 of 57565
+first run (cmyk-flat B2A1 a hard corner, no mid-range deviation near 4): M3 a straight mid range within 3, not 4: SURVIVED -- rc=0;   input cmyk-lut8: 2308 rows, worst sRGB 0.0311 (of 255), worst CMYK 0.0158% |   input cmyk-toe: 2308 rows, worst sRGB 0.0233 (of 255), worst CMYK 0.0092% |   ok   cms: 57565 of 57565
+after cmyk-flat B2A1 became a gentle toe straying 3.3: M3 a straight mid range within 3, not 4: RED -- rc=1; FAIL cms: 56750 of 57565
+M4 an output-class source's relative black is not its perceptual one: RED -- rc=1; FAIL cms: 56380 of 57565
+first run (the identity curve, which no row drives negative): M5 a negative input to an identity curve is clamped: SURVIVED -- rc=0;   input cmyk-lut8: 2308 rows, worst sRGB 0.0311 (of 255), worst CMYK 0.0158% |   input cmyk-toe: 2308 rows, worst sRGB 0.0233 (of 255), worst CMYK 0.0092% |   ok   cms: 57565 of 57565
+mutant moved to the type 3 foot the cmyk-mab rows drive: M5 a negative input to a type 3 curve's linear foot is clamped: RED -- rc=1; FAIL cms: 57563 of 57565
+M6 the round trip skips a v4 table's forced compensation: RED -- rc=1; FAIL cms: 57328 of 57565
+M7 the fit's root for b > 0 has the wrong sign: RED -- rc=1; FAIL cms: 49459 of 57565
+M8 the PDF writer ignores the setting for sRGB colour: RED -- rc=1; D1454: black-point-compensation on: the ink
+M9 `on` is read as off: RED -- rc=1; D1454: black-point-compensation on: the ink
+M10 any value is accepted: RED -- rc=1; D1454: black-point-compensation yes is refused by name
