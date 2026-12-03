@@ -27,6 +27,8 @@
             [nome.metrics :refer [advance]]
             [nome.cmap :refer [glyph-for]]
             [nome.fontbytes :refer [fb-u16 fb-i16]]
+            [nome.pdfdl :refer [pd-font pd-font-prepare pd-font-write]]
+            [nome.pdfwrite :refer [pw-begin]]
             [kin.lang :refer [defn defdata return let set while if do comment quot + - * < >= == !=]]))
 
 (defdata vft-bytes :emitter kin.lang/flat-array
@@ -284,3 +286,54 @@
     (assert-eq (vft-glyf-at bold h 6) (+ (vft-glyf-at plain h 6) 42) "on both sides")
     (assert-eq (vft-glyf-at slant h 6) (+ (vft-glyf-at plain h 6) 373) "oblique shears by a quarter of the height, 372.5 rounded")
     (assert-eq (vft-glyf-at slant h 2) 180 "and leaves the baseline where it was")))
+
+(defn ^I32 vft-same-cells [^Cells a ^Cells b]
+  (comment "1 when `a` and `b` hold the same cells, else 0.")
+  (if (!= (cells-len a) (cells-len b)) (return 0))
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len a))
+      (do (if (!= (cells-at a i) (cells-at b i)) (return 0))
+          (set i (+ i 1)))))
+  (return 1))
+
+(defn ^I32 vft-two-step [^Blob b ^I32 flate]
+  (comment "PP3 (D1481): `b` embedded by `pd-font` and by `pd-font-prepare`")
+  (comment "then `pd-font-write` into a second file. 1 when the two files and")
+  (comment "their cross-reference tables are cell for cell the same, the")
+  (comment "answers are the same object, and the record's status is 0.")
+  (let [^Cells keep (new-cells) ^Cells uni (new-cells) ^Cells name (new-cells)
+        ^Cells out1 (new-cells) ^Cells xref1 (new-cells) ^Cells out2 (new-cells)
+        ^Cells xref2 (new-cells) ^Cells rec (new-cells) ^Cells base (new-cells)
+        ^Cells tmp (new-cells) ^Cells flags (new-cells) ^Cells fbytes (new-cells)
+        ^Cells lo (new-cells) ^Cells dir (new-cells) ^Cells zout (new-cells)
+        ^Cells ztmp (new-cells) ^Cells zst (new-cells) ^Cells zhead (new-cells)
+        ^Cells zprev (new-cells) ^Cells zbest (new-cells) ^Cells ztoks (new-cells)
+        ^Cells sub1 (new-cells) ^Cells sub2 (new-cells)
+        ^I32 h (glyph-for b 72) ^I32 i (glyph-for b 105)]
+    (cells-push keep h) (cells-push keep i) (cells-push keep h)
+    (cells-push uni h) (cells-push uni 72) (cells-push uni i) (cells-push uni 105)
+    (cells-push name 78) (cells-push name 111) (cells-push name 109) (cells-push name 101)
+    (pw-begin out1 xref1)
+    (pw-begin out2 xref2)
+    (let [^I32 one (pd-font b sub1 keep name uni flate out1 xref1 base tmp flags fbytes lo dir
+                            zout ztmp zst zhead zprev zbest ztoks)
+          ^I32 status (pd-font-prepare b keep uni flate rec sub2 flags fbytes lo dir zout ztmp
+                                       zst zhead zprev zbest ztoks)
+          ^I32 two (pd-font-write b name uni flate rec out2 xref2 base tmp flags fbytes dir)]
+      (if (!= status 0) (return 0))
+      (if (< one 0) (return 0))
+      (if (!= one two) (return 0))
+      (if (< (cells-len out1) 100) (return 0))
+      (return (* (vft-same-cells out1 out2) (vft-same-cells xref1 xref2))))))
+
+(deftest test-a-face-prepared-then-written-is-the-face-embedded
+  (comment "PP3 (D1481): the job half (`pd-font-prepare`: checks, subset,")
+  (comment "streams) and the serial half (`pd-font-write`: the five objects)")
+  (comment "give `pd-font`'s file, deflated and not, for a face and for its")
+  (comment "derived instance.")
+  (let [^Bytes fb (new-bytes) ^I32 filled (vft-fill fb) ^Blob b (bytes-blob fb)
+        ^Bytes db (new-bytes) ^I32 dok (vft-derive b 0 14 900 db) ^Blob d (bytes-blob db)]
+    (assert-eq (+ filled dok) 1641 "the fixture and its instance")
+    (assert-eq (vft-two-step b 1) 1 "deflated, the same file")
+    (assert-eq (vft-two-step b 0) 1 "and not deflated")
+    (assert-eq (vft-two-step d 1) 1 "the instance, deflated")))

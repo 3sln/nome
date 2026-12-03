@@ -911,6 +911,44 @@ pub fn tape_each(lattice: &Cells, first: i32, end: i32, mode: i32, index: &Cells
     1
 }
 
+/// `nome.emitloop`'s `ep-font-job` (PP3, D1481), registered by the engine
+/// layer. Unset, `font_each` answers 0 and kin prepares the faces.
+pub type FontJobFn = fn(&[&[u8]], &mut Cells, &mut Cells, &mut Cells, i32, i32, &mut Cells) -> i32;
+static FONT_JOB: std::sync::OnceLock<FontJobFn> = std::sync::OnceLock::new();
+
+pub fn set_font_job(f: FontJobFn) {
+    let _ = FONT_JOB.set(f);
+}
+
+// @kin:link:form:font-each: {:template "crate::port::font_each({0}, {1}, {2}, {3}, {4}, {5}, {6})" :arity 7}
+//
+// PP3's job form (D1481): every face's `ep-font-job` record (its checks,
+// subset and compressed streams) made as an independent unit through the
+// running executor (`par_for`), appended to `recs` IN FACE ORDER with each
+// record's (start, length) pushed to `rspans`. The inputs are shared and only
+// read (`shared_view`, D1480); a unit's record is its own. Answers 1, or 0
+// when no font job is registered.
+#[allow(clippy::too_many_arguments)]
+pub fn font_each(faces: &[&[u8]], keeps: &Cells, kspan: &Cells, uni: &Cells, flate: i32,
+                 recs: &mut Cells, rspans: &mut Cells) -> i32 {
+    let Some(job) = FONT_JOB.get().copied() else { return 0 };
+    let n = faces.len();
+    let outs: Vec<std::sync::Mutex<Vec<i32>>> = (0..n).map(|_| std::sync::Mutex::new(Vec::new())).collect();
+    par_for(n, &|i| {
+        let (mut ke, mut ks, mut un) = (shared_view(keeps), shared_view(kspan), shared_view(uni));
+        let mut rec = Cells::new();
+        job(faces, &mut ke, &mut ks, &mut un, flate, i as i32, &mut rec);
+        *outs[i].lock().unwrap_or_else(|p| p.into_inner()) = std::mem::take(&mut rec.v);
+    });
+    for o in outs {
+        let o = o.into_inner().unwrap_or_else(|p| p.into_inner());
+        rspans.v.push(recs.v.len() as i32);
+        rspans.v.push(o.len() as i32);
+        recs.v.extend_from_slice(&o);
+    }
+    1
+}
+
 /// Runs `n` independent units through `par_for` and answers their results IN
 /// SUBMISSION ORDER.
 ///

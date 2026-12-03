@@ -22,6 +22,8 @@ public final class Engine {
         nome.Port.zlib = nome.Deflate::dzZlib;
         // PP2 (D1480): the page-tape jobs' unit.
         nome.Port.tape = nome.Emitloop::epTaggedPageTape;
+        // PP3 (D1481): the font-preparation jobs' unit.
+        nome.Port.fontJob = nome.Emitloop::epFontJob;
         // B15: the port merges an engine's registry with the bundled one.
         nome.Port.hyphenationMerge = (a, b) -> {
             nome.Port.Bytes out = nome.Port.newBytes();

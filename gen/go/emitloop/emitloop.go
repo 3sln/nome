@@ -1356,6 +1356,60 @@ func EpFontInputs(face []byte, keeps *port.Cells, kspan *port.Cells, uni *port.C
 	return n
 }
 
+func EpFontJob(faces [][]byte, keeps *port.Cells, kspan *port.Cells, uni *port.Cells, flate int32, f int32, rec *port.Cells) int32 {
+	// PP3 (D1481): face `f`'s `pd-font-prepare` record -- its checks,
+	// subset and compressed streams -- AS AN INDEPENDENT JOB: it reads
+	// the face table and the glyph lists and writes only `rec`, so any
+	// thread may run it. A face no page drew gets an empty record.
+	// Its scratch is its own, a job's arenas are never shared.
+	port.CellsDrop(rec, 0)
+	if EpKeepCount(kspan, f) == 0 {
+		return 0
+	}
+	var face []byte = (faces)[f]
+	var keep *port.Cells = port.NewCells()
+	var sub *port.Cells = port.NewCells()
+	var name *port.Cells = port.NewCells()
+	var funi *port.Cells = port.NewCells()
+	var flags *port.Cells = port.NewCells()
+	var fbytes *port.Cells = port.NewCells()
+	var lo *port.Cells = port.NewCells()
+	var dir *port.Cells = port.NewCells()
+	var zout *port.Cells = port.NewCells()
+	var ztmp *port.Cells = port.NewCells()
+	var zst *port.Cells = port.NewCells()
+	var zhead *port.Cells = port.NewCells()
+	var zprev *port.Cells = port.NewCells()
+	var zbest *port.Cells = port.NewCells()
+	var ztoks *port.Cells = port.NewCells()
+	EpFontInputs(face, keeps, kspan, uni, f, keep, sub, name, funi)
+	return pdfdl.PdFontPrepare(face, keep, funi, flate, rec, sub, flags, fbytes, lo, dir, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
+}
+
+func EpFontRecords(faces [][]byte, keeps *port.Cells, kspan *port.Cells, uni *port.Cells, flate int32, recs *port.Cells, rspans *port.Cells, rec *port.Cells) int32 {
+	// PP3 (D1481): every face's `ep-font-job` record, into `recs` in FACE
+	// ORDER with each one's (start, length) in `rspans`. The jobs run
+	// through the host's executor (`font-each`, PP0): the partition is
+	// the face table, never the thread count, and the records are
+	// slot-addressed, so any thread count gives the serial records. The
+	// objects are written afterwards, serially, by `pd-font-write`. A
+	// host with no font job registered answers 0 and the records are
+	// made here, one after another. Answers the face count.
+	port.CellsDrop(recs, 0)
+	port.CellsDrop(rspans, 0)
+	if port.FontEach(faces, keeps, kspan, uni, flate, recs, rspans) == 0 {
+		var f int32 = 0
+		for f < int32(len(faces)) {
+			EpFontJob(faces, keeps, kspan, uni, flate, f, rec)
+			port.CellsPush(rspans, port.CellsLen(recs))
+			port.CellsPush(rspans, port.CellsLen(rec))
+			port.CellsAppend(recs, rec, 0, port.CellsLen(rec))
+			f += 1
+		}
+	}
+	return int32(len(faces))
+}
+
 func EpLinkRow(page int32, kind int32, rect *port.Cells, at int32, span int32, owner int32, annots *port.Cells, tags *port.Cells) int32 {
 	rectV := rect.V
 	var row int32 = port.CellsLen(annots) / pdfdl.PdAnnotStride()

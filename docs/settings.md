@@ -588,7 +588,8 @@ staged and task-worker tests under Go's race detector.
 
 A render's independent units -- today a resolve's image decodes and the
 page streams' deflate and the pages' display lists, 64 pages at a time (PP1
-D1479, PP2 D1480); with B21's next slices the paint inputs and the text pass
+D1479, PP2 D1480), and each embedded face's subset and streams (PP3 D1481);
+with B21's next slices the paint inputs and the text pass
 by paragraph -- run where the config's **executor** puts them (PP0, D1472; SPEC §6). An
 executor is a fixed parallel-for: `run(n, job)` calls `job(i)` exactly once
 for every `i` in `[0, n)`, on any threads and in any order, and returns when

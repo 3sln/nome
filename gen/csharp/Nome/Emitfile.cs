@@ -786,7 +786,6 @@ public static class Emitfile {
         nome.Port.Cells tmp = nome.Port.NewCells();
         nome.Port.Cells flags = nome.Port.NewCells();
         nome.Port.Cells fbytes = nome.Port.NewCells();
-        nome.Port.Cells lo = nome.Port.NewCells();
         nome.Port.Cells dir = nome.Port.NewCells();
         nome.Port.Cells zout = nome.Port.NewCells();
         nome.Port.Cells ztmp = nome.Port.NewCells();
@@ -801,7 +800,15 @@ public static class Emitfile {
         nome.Port.Cells marks = nome.Port.NewCells();
         nome.Port.Cells mbytes = nome.Port.NewCells();
         int f = 0;
+        nome.Port.Cells recs = nome.Port.NewCells();
+        nome.Port.Cells rspans = nome.Port.NewCells();
+        nome.Port.Cells rec = nome.Port.NewCells();
         Pdfwrite.PwBegin(@out, xref);
+        // PP3 (D1481): each face's subset and streams are prepared first, as
+        // independent jobs (`ep-font-records`), and its objects are then
+        // written here in face order, so every object number is the one
+        // `pd-font` face after face gave.
+        Emitloop.EpFontRecords(faces, keeps, kspan, uni, 1, recs, rspans, rec);
         while (f < (faces).Length) {
             if (Emitloop.EpKeepCount(kspan, f) == 0) {
                 nome.Port.CellsPush(fonts, -1);
@@ -812,7 +819,9 @@ public static class Emitfile {
                 nome.Port.Cells name = nome.Port.NewCells();
                 nome.Port.Cells funi = nome.Port.NewCells();
                 Emitloop.EpFontInputs(face, keeps, kspan, uni, f, keep, sub, name, funi);
-                int obj = Pdfdl.PdFont(face, sub, keep, name, funi, 1, @out, xref, @base, tmp, flags, fbytes, lo, dir, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+                nome.Port.CellsDrop(rec, 0);
+                nome.Port.CellsAppend(rec, recs, nome.Port.CellsAt(rspans, 2 * f), nome.Port.CellsAt(rspans, (2 * f) + 1));
+                int obj = Pdfdl.PdFontWrite(face, name, funi, 1, rec, @out, xref, @base, tmp, flags, fbytes, dir);
                 if (obj < 0) {
                     nome.Port.CellsDrop(@out, 0);
                     return -1;

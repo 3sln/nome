@@ -674,6 +674,8 @@ func init() {
 	port.Zlib = deflate.DzZlib
 	// PP2 (D1480): the page-tape jobs' unit.
 	port.Tape = emitloop.EpTaggedPageTape
+	// PP3 (D1481): the font-preparation jobs' unit.
+	port.FontJob = emitloop.EpFontJob
 	port.HyphenationMerge = func(first, then []byte) []byte {
 		out := port.NewBytes()
 		hyphenreg.HrMerge(first, then, out)

@@ -400,6 +400,37 @@ public static class Port {
         return 1;
     }
 
+    /// `nome.emitloop`'s `ep-font-job` (PP3, D1481), registered by the engine layer.
+    public delegate int FontJobFn(byte[][] faces, Cells keeps, Cells kspan, Cells uni, int flate, int f, Cells rec);
+
+    /// The registered font job; null leaves FontEach answering 0.
+    public static volatile FontJobFn FontJob;
+
+    // @kin:link:form:font-each: {:template "nome.Port.FontEach({0}, {1}, {2}, {3}, {4}, {5}, {6})" :arity 7}
+    /// PP3's job form (D1481): every face's `ep-font-job` record (its checks,
+    /// subset and compressed streams) made as an independent unit through the
+    /// running executor (ParFor), appended to `recs` IN FACE ORDER with each
+    /// record's (start, length) pushed to `rspans`. The inputs are shared and
+    /// only read. Answers 1, or 0 when no font job is registered.
+    public static int FontEach(byte[][] faces, Cells keeps, Cells kspan, Cells uni, int flate, Cells recs, Cells rspans) {
+        var j = FontJob;
+        if (j == null) return 0;
+        int n = faces.Length;
+        var outs = new int[n][];
+        ParFor(n, i => {
+            var rec = new Cells();
+            j(faces, keeps, kspan, uni, flate, i, rec);
+            outs[i] = new int[rec.N];
+            System.Array.Copy(rec.V, outs[i], rec.N);
+        });
+        foreach (var o in outs) {
+            CellsPush(rspans, recs.N);
+            CellsPush(rspans, o.Length);
+            foreach (int b in o) CellsPush(recs, b);
+        }
+        return 1;
+    }
+
     /// Runs `n` independent units through ParFor and answers their results IN
     /// SUBMISSION ORDER: each unit writes its own slot, which is rule 3.
     public static System.Collections.Generic.IList<object> TaskRun(

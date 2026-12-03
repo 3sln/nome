@@ -529,6 +529,36 @@ func TapeEach(lattice *Cells, first, end, mode int32, index, geo, tags, tapes, s
 	return 1
 }
 
+// FontJob is `nome.emitloop`'s `ep-font-job`, set by the engine layer (PP3,
+// D1481). Nil leaves `FontEach` answering 0, and kin prepares the faces.
+var FontJob func(faces [][]byte, keeps, kspan, uni *Cells, flate, f int32, rec *Cells) int32
+
+// @kin:link:form:font-each: {:template "port.FontEach({0}, {1}, {2}, {3}, {4}, {5}, {6})" :import "nome/port" :arity 7}
+//
+// FontEach is PP3's job form (D1481): every face's `ep-font-job` record (its
+// checks, subset and compressed streams) made as an independent unit through
+// the running executor (`ParallelFor`), appended to `recs` IN FACE ORDER with
+// each record's (start, length) pushed to `rspans`. Every input is shared and
+// only read; a unit's arenas are its own. Answers 1, or 0 when no font job is
+// registered.
+func FontEach(faces [][]byte, keeps, kspan, uni *Cells, flate int32, recs, rspans *Cells) int32 {
+	if FontJob == nil {
+		return 0
+	}
+	n := len(faces)
+	outs := make([][]int32, n)
+	ParallelFor(n, func(i int) {
+		rec := NewCells()
+		FontJob(faces, keeps, kspan, uni, flate, int32(i), rec)
+		outs[i] = rec.V
+	})
+	for _, o := range outs {
+		rspans.V = append(rspans.V, int32(len(recs.V)), int32(len(o)))
+		recs.V = append(recs.V, o...)
+	}
+	return 1
+}
+
 // TaskRun runs n independent units through `ParallelFor` and answers their
 // results IN SUBMISSION ORDER.
 //

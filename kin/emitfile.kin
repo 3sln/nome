@@ -56,12 +56,12 @@
             [nome.imagecodec :refer [ic-image-row ic-image-row-plain]]
             [nome.svgimage :refer [si-project si-needed]]
             [nome.svgasset :refer [sa-decode sa-copy]]
-            [nome.pdfdl :refer [pd-kind-svg-source pd-image-stride pd-kind-jpeg pd-png-decode pd-pages pd-font pd-forms-document-body pd-transform]]
+            [nome.pdfdl :refer [pd-kind-svg-source pd-image-stride pd-kind-jpeg pd-png-decode pd-pages pd-font-write pd-forms-document-body pd-transform]]
             [nome.pdfwrite :refer [pw-begin]]
             [nome.round :refer [rd-place-links rd-link-stride rd-anchor-places rd-fp-at rd-fp-page rd-fp-block rd-first-placement]]
             [nome.link :refer [lk-flip lk-goto lk-uri lk-widget]]
             [nome.url :refer [clean parse field serialize uf-valid]]
-            [nome.emitloop :refer [ep-page-bg-keys ep-page-bg-images ep-tagged-page-tape ep-lower-page ep-pages ep-pages-fields ep-pages-colour ep-one-up ep-copy ep-font-inputs ep-keep-count ep-link-row ep-bookmark-row ep-flip ep-page-geo]]
+            [nome.emitloop :refer [ep-page-bg-keys ep-page-bg-images ep-tagged-page-tape ep-lower-page ep-pages ep-pages-fields ep-pages-colour ep-one-up ep-copy ep-font-inputs ep-font-records ep-keep-count ep-link-row ep-bookmark-row ep-flip ep-page-geo]]
             [nome.footpayload :refer [fpd-links fpd-anchor]]
             [nome.pagectx :refer [pcx-geo-area-left pcx-geo-area-top pcx-geo-box-width pcx-geo-box-height
                                   pcx-page-counter]]
@@ -689,21 +689,28 @@
   (comment "`ef-file-job` with P6.6's sheeting rows (`ip-sheet-stride` a page).")
   (if (<= (pd-pages index) 0) (return -1))
   (let [^Cells xref (new-cells) ^Cells base (new-cells) ^Cells tmp (new-cells)
-        ^Cells flags (new-cells) ^Cells fbytes (new-cells) ^Cells lo (new-cells)
+        ^Cells flags (new-cells) ^Cells fbytes (new-cells)
         ^Cells dir (new-cells) ^Cells zout (new-cells) ^Cells ztmp (new-cells)
         ^Cells zst (new-cells) ^Cells zhead (new-cells) ^Cells zprev (new-cells)
         ^Cells zbest (new-cells) ^Cells ztoks (new-cells) ^Cells fonts (new-cells)
         ^Cells annots (new-cells) ^Cells abytes (new-cells)
-        ^Cells marks (new-cells) ^Cells mbytes (new-cells) ^:mut ^I32 f 0]
+        ^Cells marks (new-cells) ^Cells mbytes (new-cells) ^:mut ^I32 f 0
+        ^Cells recs (new-cells) ^Cells rspans (new-cells) ^Cells rec (new-cells)]
     (pw-begin out xref)
+    (comment "PP3 (D1481): each face's subset and streams are prepared first, as")
+    (comment "independent jobs (`ep-font-records`), and its objects are then")
+    (comment "written here in face order, so every object number is the one")
+    (comment "`pd-font` face after face gave.")
+    (ep-font-records faces keeps kspan uni 1 recs rspans rec)
     (while (< f (blobs-len faces))
       (do (if (== (ep-keep-count kspan f) 0)
             (cells-push fonts -1)
             (let [^Blob face (blobs-at faces f) ^Cells keep (new-cells)
                   ^Cells sub (new-cells) ^Cells name (new-cells) ^Cells funi (new-cells)]
               (ep-font-inputs face keeps kspan uni f keep sub name funi)
-              (let [^I32 obj (pd-font face sub keep name funi 1 out xref base tmp flags fbytes lo dir
-                                     zout ztmp zst zhead zprev zbest ztoks)]
+              (cells-drop rec 0)
+              (cells-append rec recs (cells-at rspans (* 2 f)) (cells-at rspans (+ (* 2 f) 1)))
+              (let [^I32 obj (pd-font-write face name funi 1 rec out xref base tmp flags fbytes dir)]
                 (if (< obj 0) (do (cells-drop out 0) (return -1)))
                 (cells-push fonts obj))))
           (set f (+ f 1))))

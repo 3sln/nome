@@ -2738,6 +2738,111 @@
                                 ztoks lo dir)))))
     (return font)))
 
+;; PP3 (D1481): `pd-font` IN TWO STEPS, so the heavy half runs per face as an
+;; independent job. `pd-font-prepare` is everything `pd-font` does before it
+;; writes an object -- the conformance checks, the kept-glyph flags, the
+;; subset (or the whole program) and its zlib stream, the ToUnicode CMap's
+;; zlib stream -- into one RECORD, and touches nothing shared;
+;; `pd-font-write` writes the five objects from the record into the file, in
+;; the caller's order, so the object numbers are the serial loop's.
+;;
+;; A RECORD is `[status len1 nflags flags... nprog prog... ncmapz cmapz...]`:
+;; `status` 0 is a program to write, -1 one `pf-embed` refuses (an empty
+;; compact program), and 11 or 13 the `pm-refuse` issue the checks found --
+;; recorded, not raised, so the write raises it IN FACE ORDER, where the
+;; serial loop would have, and a later face's job can never pre-empt it.
+;; `len1` is the clear program's length (Table 126's `Length1`), `prog` the
+;; program as it will be written (deflated when `flate` is 1), `cmapz` the
+;; CMap deflated (empty when `flate` is 0).
+
+(defn ^I32 pd-font-record [^Cells prog ^I32 flate ^Cells flags ^Cells uni
+                           ^:mut ^Cells rec ^:mut ^Cells cmap ^:mut ^Cells cmapz
+                           ^:mut ^Cells zout ^:mut ^Cells ztmp ^:mut ^Cells zst
+                           ^:mut ^Cells zhead ^:mut ^Cells zprev ^:mut ^Cells zbest
+                           ^:mut ^Cells ztoks]
+  (comment "`pd-embed`'s compression, into a record instead of the file.")
+  (cells-drop cmapz 0)
+  (cells-push rec 0)
+  (cells-push rec (cells-len prog))
+  (cells-push rec (cells-len flags))
+  (cells-append rec flags 0 (cells-len flags))
+  (if (== flate 1)
+    (do (pf-cmap uni cmap)
+        (dz-zlib cmap cmapz ztmp zst zhead zprev zbest ztoks)
+        (dz-zlib prog zout ztmp zst zhead zprev zbest ztoks)
+        (cells-push rec (cells-len zout))
+        (cells-append rec zout 0 (cells-len zout)))
+    (do (cells-push rec (cells-len prog))
+        (cells-append rec prog 0 (cells-len prog))))
+  (cells-push rec (cells-len cmapz))
+  (cells-append rec cmapz 0 (cells-len cmapz))
+  (return 0))
+
+(defn ^:pub ^I32 pd-font-prepare [^Blob face ^Cells keep ^Cells uni ^I32 flate
+                                  ^:mut ^Cells rec ^:mut ^Cells sub
+                                  ^:mut ^Cells flags ^:mut ^Cells fbytes
+                                  ^:mut ^Cells lo ^:mut ^Cells dir
+                                  ^:mut ^Cells zout ^:mut ^Cells ztmp
+                                  ^:mut ^Cells zst ^:mut ^Cells zhead
+                                  ^:mut ^Cells zprev ^:mut ^Cells zbest
+                                  ^:mut ^Cells ztoks]
+  (comment "ONE FACE's record (above): `pd-font` up to the first object it")
+  (comment "would write, branch for branch. `sub` is the whole program's")
+  (comment "arena, EMPTY unless the caller already holds the program (as")
+  (comment "`pd-font`'s). Answers the record's status.")
+  (cells-drop rec 0)
+  (if (== (cn-requires (sk-claim) (cn-req-unicode)) 1)
+    (if (== (pm-unicode keep uni) 0)
+      (do (cells-push rec 11) (return 11))))
+  (if (>= (cn-part (sk-claim)) 2)
+    (if (== (pm-notdef keep) 1)
+      (do (cells-push rec 13) (return 13))))
+  (cells-drop flags 0)
+  (cells-drop fbytes 0)
+  (cells-drop lo 0)
+  (cells-drop dir 0)
+  (pd-keep-flags face keep flags)
+  (if (== (pf-compact face) 1)
+    (do (if (!= (cf-subset face flags fbytes) (cf-ok))
+          (pd-cff-table face fbytes))
+        (if (== (cells-len fbytes) 0)
+          (do (cells-push rec -1) (return -1)))
+        (pd-font-record fbytes flate flags uni rec lo dir zout ztmp zst zhead zprev zbest ztoks))
+    (if (== (sb-ready face) 1)
+      (if (== (sb-subset face flags fbytes lo dir) (sb-ok))
+        (pd-font-record fbytes flate flags uni rec lo dir zout ztmp zst zhead zprev zbest ztoks)
+        (do (pd-whole face sub)
+            (pd-font-record sub flate flags uni rec lo dir zout ztmp zst zhead zprev zbest ztoks)))
+      (do (pd-whole face sub)
+          (pd-font-record sub flate flags uni rec lo dir zout ztmp zst zhead zprev zbest ztoks))))
+  (return 0))
+
+(defn ^:pub ^I32 pd-font-write [^Blob face ^Cells fname ^Cells uni ^I32 flate
+                                ^Cells rec ^:mut ^Cells out ^:mut ^Cells xref
+                                ^:mut ^Cells base ^:mut ^Cells tmp
+                                ^:mut ^Cells flags ^:mut ^Cells prog
+                                ^:mut ^Cells cmapz]
+  (comment "ONE FACE's five objects from its `pd-font-prepare` record, written")
+  (comment "where `pd-font` would have written them. Answers what `pd-font`")
+  (comment "answers: the Type 0 font's object number, or -1. A recorded")
+  (comment "refusal is raised here, in the caller's face order.")
+  (let [^I32 status (cells-at rec 0)]
+    (if (> status 0) (pm-refuse status))
+    (if (< status 0) (return -1)))
+  (cells-drop flags 0)
+  (cells-drop prog 0)
+  (cells-drop cmapz 0)
+  (cells-drop base 0)
+  (cells-drop tmp 0)
+  (let [^I32 len1 (cells-at rec 1) ^I32 nf (cells-at rec 2)
+        ^I32 pat (+ 3 nf) ^I32 np (cells-at rec (+ 3 nf))
+        ^I32 cat (+ (+ pat 1) np) ^I32 nc (cells-at rec (+ (+ pat 1) np))]
+    (cells-append flags rec 3 nf)
+    (cells-append prog rec (+ pat 1) np)
+    (cells-append cmapz rec (+ cat 1) nc)
+    (return (pf-embed-set face prog len1 flate flags fname uni 0 out xref base tmp
+                          cmapz (pd-pdfa-1)))))
+
 (defn ^:pub ^I32 pd-file [^Cells streams ^Cells index ^Cells sizes
                           ^Blob face ^Cells sub ^Cells keep ^Cells fname
                           ^Cells uni ^Cells alphas ^Cells imgbytes

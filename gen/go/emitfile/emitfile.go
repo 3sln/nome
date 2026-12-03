@@ -879,7 +879,6 @@ func EfFileSheeted(faces [][]byte, keeps *port.Cells, kspan *port.Cells, uni *po
 	var tmp *port.Cells = port.NewCells()
 	var flags *port.Cells = port.NewCells()
 	var fbytes *port.Cells = port.NewCells()
-	var lo *port.Cells = port.NewCells()
 	var dir *port.Cells = port.NewCells()
 	var zout *port.Cells = port.NewCells()
 	var ztmp *port.Cells = port.NewCells()
@@ -894,7 +893,15 @@ func EfFileSheeted(faces [][]byte, keeps *port.Cells, kspan *port.Cells, uni *po
 	var marks *port.Cells = port.NewCells()
 	var mbytes *port.Cells = port.NewCells()
 	var f int32 = 0
+	var recs *port.Cells = port.NewCells()
+	var rspans *port.Cells = port.NewCells()
+	var rec *port.Cells = port.NewCells()
 	pdfwrite.PwBegin(out, xref)
+	// PP3 (D1481): each face's subset and streams are prepared first, as
+	// independent jobs (`ep-font-records`), and its objects are then
+	// written here in face order, so every object number is the one
+	// `pd-font` face after face gave.
+	emitloop.EpFontRecords(faces, keeps, kspan, uni, 1, recs, rspans, rec)
 	for f < int32(len(faces)) {
 		if emitloop.EpKeepCount(kspan, f) == 0 {
 			port.CellsPush(fonts, -1)
@@ -905,7 +912,9 @@ func EfFileSheeted(faces [][]byte, keeps *port.Cells, kspan *port.Cells, uni *po
 			var name *port.Cells = port.NewCells()
 			var funi *port.Cells = port.NewCells()
 			emitloop.EpFontInputs(face, keeps, kspan, uni, f, keep, sub, name, funi)
-			var obj int32 = pdfdl.PdFont(face, sub, keep, name, funi, 1, out, xref, base, tmp, flags, fbytes, lo, dir, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
+			port.CellsDrop(rec, 0)
+			port.CellsAppend(rec, recs, port.CellsAt(rspans, 2*f), port.CellsAt(rspans, (2*f)+1))
+			var obj int32 = pdfdl.PdFontWrite(face, name, funi, 1, rec, out, xref, base, tmp, flags, fbytes, dir)
 			if obj < 0 {
 				port.CellsDrop(out, 0)
 				return -1

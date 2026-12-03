@@ -1247,6 +1247,58 @@ public final class Emitloop {
         Para.paUniFace(uni, f, funi);
         return n;
     }
+    public static int epFontJob(byte[][] faces, nome.Port.Cells keeps, nome.Port.Cells kspan, nome.Port.Cells uni, int flate, int f, nome.Port.Cells rec) {
+        // PP3 (D1481): face `f`'s `pd-font-prepare` record -- its checks,
+        // subset and compressed streams -- AS AN INDEPENDENT JOB: it reads
+        // the face table and the glyph lists and writes only `rec`, so any
+        // thread may run it. A face no page drew gets an empty record.
+        // Its scratch is its own, a job's arenas are never shared.
+        nome.Port.cellsDrop(rec, 0);
+        if (epKeepCount(kspan, f) == 0) {
+            return 0;
+        }
+        byte[] face = (faces)[f];
+        nome.Port.Cells keep = nome.Port.newCells();
+        nome.Port.Cells sub = nome.Port.newCells();
+        nome.Port.Cells name = nome.Port.newCells();
+        nome.Port.Cells funi = nome.Port.newCells();
+        nome.Port.Cells flags = nome.Port.newCells();
+        nome.Port.Cells fbytes = nome.Port.newCells();
+        nome.Port.Cells lo = nome.Port.newCells();
+        nome.Port.Cells dir = nome.Port.newCells();
+        nome.Port.Cells zout = nome.Port.newCells();
+        nome.Port.Cells ztmp = nome.Port.newCells();
+        nome.Port.Cells zst = nome.Port.newCells();
+        nome.Port.Cells zhead = nome.Port.newCells();
+        nome.Port.Cells zprev = nome.Port.newCells();
+        nome.Port.Cells zbest = nome.Port.newCells();
+        nome.Port.Cells ztoks = nome.Port.newCells();
+        epFontInputs(face, keeps, kspan, uni, f, keep, sub, name, funi);
+        return Pdfdl.pdFontPrepare(face, keep, funi, flate, rec, sub, flags, fbytes, lo, dir, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+    }
+    public static int epFontRecords(byte[][] faces, nome.Port.Cells keeps, nome.Port.Cells kspan, nome.Port.Cells uni, int flate, nome.Port.Cells recs, nome.Port.Cells rspans, nome.Port.Cells rec) {
+        // PP3 (D1481): every face's `ep-font-job` record, into `recs` in FACE
+        // ORDER with each one's (start, length) in `rspans`. The jobs run
+        // through the host's executor (`font-each`, PP0): the partition is
+        // the face table, never the thread count, and the records are
+        // slot-addressed, so any thread count gives the serial records. The
+        // objects are written afterwards, serially, by `pd-font-write`. A
+        // host with no font job registered answers 0 and the records are
+        // made here, one after another. Answers the face count.
+        nome.Port.cellsDrop(recs, 0);
+        nome.Port.cellsDrop(rspans, 0);
+        if (nome.Port.fontEach(faces, keeps, kspan, uni, flate, recs, rspans) == 0) {
+            int f = 0;
+            while (f < (faces).length) {
+                epFontJob(faces, keeps, kspan, uni, flate, f, rec);
+                nome.Port.cellsPush(rspans, nome.Port.cellsLen(recs));
+                nome.Port.cellsPush(rspans, nome.Port.cellsLen(rec));
+                nome.Port.cellsAppend(recs, rec, 0, nome.Port.cellsLen(rec));
+                f += 1;
+            }
+        }
+        return (faces).length;
+    }
     public static int epLinkRow(int page, int kind, nome.Port.Cells rect, int at, int span, int owner, nome.Port.Cells annots, nome.Port.Cells tags) {
         int row = nome.Port.cellsLen(annots) / Pdfdl.pdAnnotStride();
         int i = 0;

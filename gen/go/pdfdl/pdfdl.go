@@ -3508,6 +3508,103 @@ func PdFont(face []byte, sub *port.Cells, keep *port.Cells, fname *port.Cells, u
 	return font
 }
 
+func pdFontRecord(prog *port.Cells, flate int32, flags *port.Cells, uni *port.Cells, rec *port.Cells, cmap *port.Cells, cmapz *port.Cells, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells) int32 {
+	// `pd-embed`'s compression, into a record instead of the file.
+	port.CellsDrop(cmapz, 0)
+	port.CellsPush(rec, 0)
+	port.CellsPush(rec, port.CellsLen(prog))
+	port.CellsPush(rec, port.CellsLen(flags))
+	port.CellsAppend(rec, flags, 0, port.CellsLen(flags))
+	if flate == 1 {
+		pdffont.PfCmap(uni, cmap)
+		deflate.DzZlib(cmap, cmapz, ztmp, zst, zhead, zprev, zbest, ztoks)
+		deflate.DzZlib(prog, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
+		port.CellsPush(rec, port.CellsLen(zout))
+		port.CellsAppend(rec, zout, 0, port.CellsLen(zout))
+	} else {
+		port.CellsPush(rec, port.CellsLen(prog))
+		port.CellsAppend(rec, prog, 0, port.CellsLen(prog))
+	}
+	port.CellsPush(rec, port.CellsLen(cmapz))
+	port.CellsAppend(rec, cmapz, 0, port.CellsLen(cmapz))
+	return 0
+}
+
+func PdFontPrepare(face []byte, keep *port.Cells, uni *port.Cells, flate int32, rec *port.Cells, sub *port.Cells, flags *port.Cells, fbytes *port.Cells, lo *port.Cells, dir *port.Cells, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells) int32 {
+	// ONE FACE's record (above): `pd-font` up to the first object it
+	// would write, branch for branch. `sub` is the whole program's
+	// arena, EMPTY unless the caller already holds the program (as
+	// `pd-font`'s). Answers the record's status.
+	port.CellsDrop(rec, 0)
+	if conform.CnRequires(settings.SkClaim(), conform.CnReqUnicode()) == 1 {
+		if pdfprofile.PmUnicode(keep, uni) == 0 {
+			port.CellsPush(rec, 11)
+			return 11
+		}
+	}
+	if conform.CnPart(settings.SkClaim()) >= 2 {
+		if pdfprofile.PmNotdef(keep) == 1 {
+			port.CellsPush(rec, 13)
+			return 13
+		}
+	}
+	port.CellsDrop(flags, 0)
+	port.CellsDrop(fbytes, 0)
+	port.CellsDrop(lo, 0)
+	port.CellsDrop(dir, 0)
+	PdKeepFlags(face, keep, flags)
+	if pdffont.PfCompact(face) == 1 {
+		if cffsubset.CfSubset(face, flags, fbytes) != cffsubset.CfOk() {
+			pdCffTable(face, fbytes)
+		}
+		if port.CellsLen(fbytes) == 0 {
+			port.CellsPush(rec, -1)
+			return -1
+		}
+		pdFontRecord(fbytes, flate, flags, uni, rec, lo, dir, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
+	} else if fontsubset.SbReady(face) == 1 {
+		if fontsubset.SbSubset(face, flags, fbytes, lo, dir) == fontsubset.SbOk() {
+			pdFontRecord(fbytes, flate, flags, uni, rec, lo, dir, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
+		} else {
+			PdWhole(face, sub)
+			pdFontRecord(sub, flate, flags, uni, rec, lo, dir, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
+		}
+	} else {
+		PdWhole(face, sub)
+		pdFontRecord(sub, flate, flags, uni, rec, lo, dir, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
+	}
+	return 0
+}
+
+func PdFontWrite(face []byte, fname *port.Cells, uni *port.Cells, flate int32, rec *port.Cells, out *port.Cells, xref *port.Cells, base *port.Cells, tmp *port.Cells, flags *port.Cells, prog *port.Cells, cmapz *port.Cells) int32 {
+	// ONE FACE's five objects from its `pd-font-prepare` record, written
+	// where `pd-font` would have written them. Answers what `pd-font`
+	// answers: the Type 0 font's object number, or -1. A recorded
+	// refusal is raised here, in the caller's face order.
+	var status int32 = port.CellsAt(rec, 0)
+	if status > 0 {
+		pdfprofile.PmRefuse(status)
+	}
+	if status < 0 {
+		return -1
+	}
+	port.CellsDrop(flags, 0)
+	port.CellsDrop(prog, 0)
+	port.CellsDrop(cmapz, 0)
+	port.CellsDrop(base, 0)
+	port.CellsDrop(tmp, 0)
+	var len1 int32 = port.CellsAt(rec, 1)
+	var nf int32 = port.CellsAt(rec, 2)
+	var pat int32 = 3 + nf
+	var np int32 = port.CellsAt(rec, 3+nf)
+	var cat int32 = (pat + 1) + np
+	var nc int32 = port.CellsAt(rec, (pat+1)+np)
+	port.CellsAppend(flags, rec, 3, nf)
+	port.CellsAppend(prog, rec, pat+1, np)
+	port.CellsAppend(cmapz, rec, cat+1, nc)
+	return pdffont.PfEmbedSet(face, prog, len1, flate, flags, fname, uni, 0, out, xref, base, tmp, cmapz, pdPdfa1())
+}
+
 func PdFile(streams *port.Cells, index *port.Cells, sizes *port.Cells, face []byte, sub *port.Cells, keep *port.Cells, fname *port.Cells, uni *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, xobjects *port.Cells, buf *port.Cells, pbuf *port.Cells, out *port.Cells, xref *port.Cells, base *port.Cells, tmp *port.Cells, flags *port.Cells, fbytes *port.Cells, lo *port.Cells, dir *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, gbytes *port.Cells, annots *port.Cells, abytes *port.Cells, marks *port.Cells, mbytes *port.Cells) int32 {
 	keepV := keep.V
 	// A whole PDF from one content stream a page. Answers the CATALOG's

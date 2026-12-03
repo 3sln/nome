@@ -1285,6 +1285,58 @@ pub fn ep_font_inputs(face: &[u8], keeps: &mut crate::port::Cells, kspan: &mut c
     pa_uni_face(uni, f, funi);
     return n;
 }
+pub fn ep_font_job(faces: &[&[u8]], keeps: &mut crate::port::Cells, kspan: &mut crate::port::Cells, uni: &mut crate::port::Cells, flate: i32, f: i32, mut rec: &mut crate::port::Cells) -> i32 {
+    // PP3 (D1481): face `f`'s `pd-font-prepare` record -- its checks,
+    // subset and compressed streams -- AS AN INDEPENDENT JOB: it reads
+    // the face table and the glyph lists and writes only `rec`, so any
+    // thread may run it. A face no page drew gets an empty record.
+    // Its scratch is its own, a job's arenas are never shared.
+    crate::port::cells_drop(rec, 0);
+    if ep_keep_count(kspan, f) == 0 {
+        return 0;
+    }
+    let face: &[u8] = (faces)[(f) as usize];
+    let keep: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sub: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let name: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let funi: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let flags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fbytes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lo: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let dir: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let zout: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ztmp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let zst: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let zhead: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let zprev: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let zbest: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ztoks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    ep_font_inputs(face, keeps, kspan, uni, f, keep, sub, name, funi);
+    return pd_font_prepare(face, keep, funi, flate, rec, sub, flags, fbytes, lo, dir, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+}
+pub fn ep_font_records(faces: &[&[u8]], keeps: &mut crate::port::Cells, kspan: &mut crate::port::Cells, uni: &mut crate::port::Cells, flate: i32, mut recs: &mut crate::port::Cells, mut rspans: &mut crate::port::Cells, mut rec: &mut crate::port::Cells) -> i32 {
+    // PP3 (D1481): every face's `ep-font-job` record, into `recs` in FACE
+    // ORDER with each one's (start, length) in `rspans`. The jobs run
+    // through the host's executor (`font-each`, PP0): the partition is
+    // the face table, never the thread count, and the records are
+    // slot-addressed, so any thread count gives the serial records. The
+    // objects are written afterwards, serially, by `pd-font-write`. A
+    // host with no font job registered answers 0 and the records are
+    // made here, one after another. Answers the face count.
+    crate::port::cells_drop(recs, 0);
+    crate::port::cells_drop(rspans, 0);
+    if crate::port::font_each(faces, keeps, kspan, uni, flate, recs, rspans) == 0 {
+        let mut f: i32 = 0;
+        while f < ((faces).len() as i32) {
+            ep_font_job(faces, keeps, kspan, uni, flate, f, rec);
+            crate::port::cells_push(rspans, crate::port::cells_len(recs));
+            crate::port::cells_push(rspans, crate::port::cells_len(rec));
+            crate::port::cells_append(recs, rec, 0, crate::port::cells_len(rec));
+            f += 1;
+        }
+    }
+    return (faces).len() as i32;
+}
 pub fn ep_link_row(page: i32, kind: i32, rect: &mut crate::port::Cells, at: i32, span: i32, owner: i32, mut annots: &mut crate::port::Cells, mut tags: &mut crate::port::Cells) -> i32 {
     let row: i32 = crate::port::cells_len(annots) / pd_annot_stride();
     let mut i: i32 = 0;

@@ -431,6 +431,41 @@ public final class Port {
         return 1;
     }
 
+    /** `nome.emitloop`'s `ep-font-job` (PP3, D1481), registered by the engine layer. */
+    @FunctionalInterface
+    public interface FontJob {
+        int run(byte[][] faces, Cells keeps, Cells kspan, Cells uni, int flate, int f, Cells rec);
+    }
+
+    /** The registered font job; null leaves fontEach answering 0. */
+    public static volatile FontJob fontJob;
+
+    // @kin:link:form:font-each: {:template "nome.Port.fontEach({0}, {1}, {2}, {3}, {4}, {5}, {6})" :arity 7}
+    /**
+     * PP3's job form (D1481): every face's `ep-font-job` record (its checks,
+     * subset and compressed streams) made as an independent unit through the
+     * running executor (parFor), appended to `recs` IN FACE ORDER with each
+     * record's (start, length) pushed to `rspans`. The inputs are shared and
+     * only read. Answers 1, or 0 when no font job is registered.
+     */
+    public static int fontEach(byte[][] faces, Cells keeps, Cells kspan, Cells uni, int flate, Cells recs, Cells rspans) {
+        FontJob j = fontJob;
+        if (j == null) return 0;
+        int n = faces.length;
+        int[][] outs = new int[n][];
+        parFor(n, i -> {
+            Cells rec = new Cells();
+            j.run(faces, keeps, kspan, uni, flate, i, rec);
+            outs[i] = java.util.Arrays.copyOf(rec.v, rec.n);
+        });
+        for (int[] o : outs) {
+            cellsPush(rspans, recs.n);
+            cellsPush(rspans, o.length);
+            for (int b : o) cellsPush(recs, b);
+        }
+        return 1;
+    }
+
     /**
      * Runs `n` independent units through parFor and answers their results IN
      * SUBMISSION ORDER: each unit writes its own slot, which is rule 3

@@ -5400,8 +5400,13 @@ projection, the paint inputs and the structure tree's box owners and writes
 nothing shared, so it is the job, while everything after it -- alphas, glyphs,
 SVG lowering, the operators with their document-wide pattern and form numbers,
 the structure tree's content references, form widgets -- stays the serial loop's
-in page order, and no resource is renumbered. B21's later jobs (PP3-PP6) join
-one slice at a time.
+in page order, and no resource is renumbered. Each embedded face is prepared as
+an independent job before the file is written (PP3, D1481, `font-each`): its
+checks, kept-glyph flags, subset and zlib streams go into one record, and its
+five objects are written afterwards in face order, so every object number is
+the serial loop's; a refusal the checks find is recorded and raised by the write,
+in face order. B21's later jobs (PP3's paint inputs, PP4-PP6) join one slice at
+a time.
 
 ---
 

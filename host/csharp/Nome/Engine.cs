@@ -15,6 +15,8 @@ public sealed class Engine {
         nome.Port.Zlib = nome.Deflate.DzZlib;
         // PP2 (D1480): the page-tape jobs' unit.
         nome.Port.Tape = nome.Emitloop.EpTaggedPageTape;
+        // PP3 (D1481): the font-preparation jobs' unit.
+        nome.Port.FontJob = nome.Emitloop.EpFontJob;
         // B15: the port merges an engine's registry with the bundled one.
         nome.Port.HyphenationMerge = (a, b) => {
             var output = nome.Port.NewBytes();

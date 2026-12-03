@@ -493,3 +493,40 @@ modified.
   copy's `emitloop/emitloop.go`. Run `NOME_TASKS=parallel
   NOME_D1465_WINDOW=64 GOMAXPROCS=N`, with `STAGES_OUT` to write the PDF
   for `cmp`.
+
+---
+
+## 9. PP3: font preparation by face (D1481)
+
+*Landed on main after D1480. Raw numbers: [data/d1481/](data/d1481/).*
+
+**The split.** `pd-font` wrote a face's five objects straight into the file,
+so the object numbers depended on the faces before it. It is now two steps
+beside it (`kin/pdfdl.kin`). `pd-font-prepare` does everything before the
+first object: the PDF/A checks, the kept-glyph flags, the subset (or the
+whole program) and the zlib streams of the program and of the ToUnicode
+CMap. It writes them into one record and touches nothing shared.
+`pd-font-write` writes the objects from the record, in the caller's order.
+A refusal the checks find (issues 11 and 13) is recorded, not raised, and
+the write raises it in face order, so a later face's job cannot pre-empt the
+error the serial loop would have raised first. `ef-file-sheeted` prepares
+every face's record as an independent job (`ep-font-job` through the
+`font-each` port form, `ep-font-records`), then writes the objects serially.
+A host with no font job registered answers 0 and kin makes the records one
+after another.
+
+**The law.** `test-a-face-prepared-then-written-is-the-face-embedded`
+(`kin/varfonttest.kin`, whose 1,640-byte TrueType fixture is the only real
+face a law can reach) embeds a face with `pd-font` and with prepare-then-write
+into two files, deflated and not, and for a derived instance. The files and
+their cross-reference tables are the same cell for cell.
+
+**What it is worth.** Less than the design expected. A Rust timer around
+the two steps (scratch instrumentation of the generated code, nothing
+landed) puts the preparation at 3–4 ms of book48's 1.69 CPU-s and
+realistic48's 2.83 CPU-s, about 0.2%. The writes are 0.3 ms. D1465's 2% was
+Go's whole `ef-file-sheeted`, which also holds the links, the bookmarks and
+the document body. The bundled faces subset quickly. So the slice is in
+the wall-clock spread, and it lands because the split is the shape a
+CJK-heavy document needs (a face of 10,000 kept glyphs subsets for tens of
+milliseconds) and because it costs nothing at one thread.

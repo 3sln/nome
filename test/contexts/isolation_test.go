@@ -411,3 +411,50 @@ func mustNome[T any](v T, err error) T {
 	}
 	return v
 }
+
+// PP3 (D1481): every face's subset and streams are prepared as an independent
+// job (`ep-font-job` through `FontEach`) and written serially in face order;
+// any executor gives the bytes kin's own face-by-face loop gives, and the
+// race detector sees the jobs share only what they read.
+func TestFontJobsGiveKinsBytes(t *testing.T) {
+	src := `<!doctype html><html lang=en><title>Faces</title><style>@page{size:300px 200px;margin:10px}body{margin:0}</style>` +
+		`<p style="font-family:serif">Serif text, plain.</p><p style="font-family:serif;font-weight:bold">Serif bold.</p>` +
+		`<p style="font-family:sans-serif">Sans text.</p><p style="font-family:sans-serif;font-style:italic">Sans italic.</p>` +
+		`<p style="font-family:monospace">Mono text.</p><p style="font-family:monospace;font-weight:bold;font-style:italic">Mono bold italic.</p></html>`
+	medium := nome.Medium{Inline: 19200, FirstRoom: 11520, NextRoom: 11520}
+	saved := port.FontJob
+	if saved == nil {
+		t.Fatal("the engine layer registered no font job")
+	}
+	port.FontJob = nil
+	want := sha256.Sum256(mustNome(mustNome(nome.New(scopeConfig("1", "off", "simplex", 20000))).Render(src, medium)))
+	var jobs atomic.Int64
+	port.FontJob = func(faces [][]byte, keeps, kspan, uni *port.Cells, flate, f int32, rec *port.Cells) int32 {
+		r := saved(faces, keeps, kspan, uni, flate, f, rec)
+		if len(rec.V) > 0 {
+			jobs.Add(1)
+		}
+		return r
+	}
+	defer func() { port.FontJob = saved }()
+	goroutineEach := func(n int, job func(int)) {
+		var wg sync.WaitGroup
+		wg.Add(n)
+		for i := 0; i < n; i++ {
+			go func(i int) { defer wg.Done(); job(i) }(i)
+		}
+		wg.Wait()
+	}
+	for name, e := range map[string]nome.Executor{"serial": nil, "workers": nome.Workers(8), "goroutines": goroutineEach} {
+		cfg := scopeConfig("1", "off", "simplex", 20000)
+		if e != nil {
+			cfg.Executor(e)
+		}
+		if got := sha256.Sum256(mustNome(mustNome(nome.New(cfg)).Render(src, medium))); got != want {
+			t.Errorf("%s: the font jobs changed the PDF", name)
+		}
+	}
+	if jobs.Load() < 3*4 {
+		t.Fatalf("only %d face records were made by jobs; three renders of at least four faces want 12", jobs.Load())
+	}
+}

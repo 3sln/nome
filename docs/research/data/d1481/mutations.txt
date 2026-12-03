@@ -1,0 +1,7 @@
+D1481 mutants (each applied to the tree, the gate run, the source restored byte for byte; gen re-emitted after the kin mutant)
+1. kin/pdfdl.kin pd-font-write: (cells-append prog rec (+ pat 1) np) -> (cells-append prog rec pat np), the program read one cell early
+   kin/scripts/unit go: RED -- TestAFacePreparedThenWrittenIsTheFaceEmbedded FAIL (nome/varfonttest)
+2. host/go/port/port.go FontEach: records appended in reverse face order
+   bb go-context: RED -- TestConcurrentEngineExecutionContexts panics (index out of range: an undrawn face's empty record read as a drawn face's)
+3. host/rust/src/port.rs font_each: every unit runs ep_font_job for face 0
+   remote driver (run 47122373470): RED -- "FAIL --stage=render doc.html: the two differ", woff1.html, bom-utf16le.html, ... (Go and Rust renders differ); remote identity PASS (one face)

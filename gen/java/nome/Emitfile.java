@@ -786,7 +786,6 @@ public final class Emitfile {
         nome.Port.Cells tmp = nome.Port.newCells();
         nome.Port.Cells flags = nome.Port.newCells();
         nome.Port.Cells fbytes = nome.Port.newCells();
-        nome.Port.Cells lo = nome.Port.newCells();
         nome.Port.Cells dir = nome.Port.newCells();
         nome.Port.Cells zout = nome.Port.newCells();
         nome.Port.Cells ztmp = nome.Port.newCells();
@@ -801,7 +800,15 @@ public final class Emitfile {
         nome.Port.Cells marks = nome.Port.newCells();
         nome.Port.Cells mbytes = nome.Port.newCells();
         int f = 0;
+        nome.Port.Cells recs = nome.Port.newCells();
+        nome.Port.Cells rspans = nome.Port.newCells();
+        nome.Port.Cells rec = nome.Port.newCells();
         Pdfwrite.pwBegin(out, xref);
+        // PP3 (D1481): each face's subset and streams are prepared first, as
+        // independent jobs (`ep-font-records`), and its objects are then
+        // written here in face order, so every object number is the one
+        // `pd-font` face after face gave.
+        Emitloop.epFontRecords(faces, keeps, kspan, uni, 1, recs, rspans, rec);
         while (f < (faces).length) {
             if (Emitloop.epKeepCount(kspan, f) == 0) {
                 nome.Port.cellsPush(fonts, -1);
@@ -812,7 +819,9 @@ public final class Emitfile {
                 nome.Port.Cells name = nome.Port.newCells();
                 nome.Port.Cells funi = nome.Port.newCells();
                 Emitloop.epFontInputs(face, keeps, kspan, uni, f, keep, sub, name, funi);
-                int obj = Pdfdl.pdFont(face, sub, keep, name, funi, 1, out, xref, base, tmp, flags, fbytes, lo, dir, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+                nome.Port.cellsDrop(rec, 0);
+                nome.Port.cellsAppend(rec, recs, nome.Port.cellsAt(rspans, 2 * f), nome.Port.cellsAt(rspans, (2 * f) + 1));
+                int obj = Pdfdl.pdFontWrite(face, name, funi, 1, rec, out, xref, base, tmp, flags, fbytes, dir);
                 if (obj < 0) {
                     nome.Port.cellsDrop(out, 0);
                     return -1;

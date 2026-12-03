@@ -838,7 +838,6 @@ pub fn ef_file_sheeted(faces: &[&[u8]], keeps: &mut crate::port::Cells, kspan: &
     let tmp: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let flags: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let fbytes: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let lo: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let dir: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let zout: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let ztmp: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -853,7 +852,15 @@ pub fn ef_file_sheeted(faces: &[&[u8]], keeps: &mut crate::port::Cells, kspan: &
     let marks: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mbytes: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut f: i32 = 0;
+    let recs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rspans: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rec: &mut crate::port::Cells = &mut crate::port::Cells::new();
     pw_begin(out, xref);
+    // PP3 (D1481): each face's subset and streams are prepared first, as
+    // independent jobs (`ep-font-records`), and its objects are then
+    // written here in face order, so every object number is the one
+    // `pd-font` face after face gave.
+    ep_font_records(faces, keeps, kspan, uni, 1, recs, rspans, rec);
     while f < ((faces).len() as i32) {
         if ep_keep_count(kspan, f) == 0 {
             crate::port::cells_push(fonts, -1);
@@ -864,7 +871,9 @@ pub fn ef_file_sheeted(faces: &[&[u8]], keeps: &mut crate::port::Cells, kspan: &
             let name: &mut crate::port::Cells = &mut crate::port::Cells::new();
             let funi: &mut crate::port::Cells = &mut crate::port::Cells::new();
             ep_font_inputs(face, keeps, kspan, uni, f, keep, sub, name, funi);
-            let obj: i32 = pd_font(face, sub, keep, name, funi, 1, out, xref, base, tmp, flags, fbytes, lo, dir, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+            crate::port::cells_drop(rec, 0);
+            crate::port::cells_append(rec, recs, crate::port::cells_at(rspans, 2 * f), crate::port::cells_at(rspans, (2 * f) + 1));
+            let obj: i32 = pd_font_write(face, name, funi, 1, rec, out, xref, base, tmp, flags, fbytes, dir);
             if obj < 0 {
                 crate::port::cells_drop(out, 0);
                 return -1;

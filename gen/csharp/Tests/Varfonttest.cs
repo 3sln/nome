@@ -440,4 +440,95 @@ public static class Varfonttest {
         nome.Port.AssertEq(VftGlyfAt(slant, h, 6), VftGlyfAt(plain, h, 6) + 373, "oblique shears by a quarter of the height, 372.5 rounded");
         nome.Port.AssertEq(VftGlyfAt(slant, h, 2), 180, "and leaves the baseline where it was");
     }
+    internal static int VftSameCells(nome.Port.Cells a, nome.Port.Cells b) {
+        // 1 when `a` and `b` hold the same cells, else 0.
+        if (nome.Port.CellsLen(a) != nome.Port.CellsLen(b)) {
+            return 0;
+        }
+        int i = 0;
+        while (i < nome.Port.CellsLen(a)) {
+            if (nome.Port.CellsAt(a, i) != nome.Port.CellsAt(b, i)) {
+                return 0;
+            }
+            i += 1;
+        }
+        return 1;
+    }
+    internal static int VftTwoStep(byte[] b, int flate) {
+        // PP3 (D1481): `b` embedded by `pd-font` and by `pd-font-prepare`
+        // then `pd-font-write` into a second file. 1 when the two files and
+        // their cross-reference tables are cell for cell the same, the
+        // answers are the same object, and the record's status is 0.
+        nome.Port.Cells keep = nome.Port.NewCells();
+        nome.Port.Cells uni = nome.Port.NewCells();
+        nome.Port.Cells name = nome.Port.NewCells();
+        nome.Port.Cells out1 = nome.Port.NewCells();
+        nome.Port.Cells xref1 = nome.Port.NewCells();
+        nome.Port.Cells out2 = nome.Port.NewCells();
+        nome.Port.Cells xref2 = nome.Port.NewCells();
+        nome.Port.Cells rec = nome.Port.NewCells();
+        nome.Port.Cells @base = nome.Port.NewCells();
+        nome.Port.Cells tmp = nome.Port.NewCells();
+        nome.Port.Cells flags = nome.Port.NewCells();
+        nome.Port.Cells fbytes = nome.Port.NewCells();
+        nome.Port.Cells lo = nome.Port.NewCells();
+        nome.Port.Cells dir = nome.Port.NewCells();
+        nome.Port.Cells zout = nome.Port.NewCells();
+        nome.Port.Cells ztmp = nome.Port.NewCells();
+        nome.Port.Cells zst = nome.Port.NewCells();
+        nome.Port.Cells zhead = nome.Port.NewCells();
+        nome.Port.Cells zprev = nome.Port.NewCells();
+        nome.Port.Cells zbest = nome.Port.NewCells();
+        nome.Port.Cells ztoks = nome.Port.NewCells();
+        nome.Port.Cells sub1 = nome.Port.NewCells();
+        nome.Port.Cells sub2 = nome.Port.NewCells();
+        int h = Cmap.GlyphFor(b, 72);
+        int i = Cmap.GlyphFor(b, 105);
+        nome.Port.CellsPush(keep, h);
+        nome.Port.CellsPush(keep, i);
+        nome.Port.CellsPush(keep, h);
+        nome.Port.CellsPush(uni, h);
+        nome.Port.CellsPush(uni, 72);
+        nome.Port.CellsPush(uni, i);
+        nome.Port.CellsPush(uni, 105);
+        nome.Port.CellsPush(name, 78);
+        nome.Port.CellsPush(name, 111);
+        nome.Port.CellsPush(name, 109);
+        nome.Port.CellsPush(name, 101);
+        Pdfwrite.PwBegin(out1, xref1);
+        Pdfwrite.PwBegin(out2, xref2);
+        int one = Pdfdl.PdFont(b, sub1, keep, name, uni, flate, out1, xref1, @base, tmp, flags, fbytes, lo, dir, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+        int status = Pdfdl.PdFontPrepare(b, keep, uni, flate, rec, sub2, flags, fbytes, lo, dir, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+        int two = Pdfdl.PdFontWrite(b, name, uni, flate, rec, out2, xref2, @base, tmp, flags, fbytes, dir);
+        if (status != 0) {
+            return 0;
+        }
+        if (one < 0) {
+            return 0;
+        }
+        if (one != two) {
+            return 0;
+        }
+        if (nome.Port.CellsLen(out1) < 100) {
+            return 0;
+        }
+        return VftSameCells(out1, out2) * VftSameCells(xref1, xref2);
+    }
+    [Xunit.Fact]
+    public static void TestAFacePreparedThenWrittenIsTheFaceEmbedded() {
+        // PP3 (D1481): the job half (`pd-font-prepare`: checks, subset,
+        // streams) and the serial half (`pd-font-write`: the five objects)
+        // give `pd-font`'s file, deflated and not, for a face and for its
+        // derived instance.
+        nome.Port.Bytes fb = nome.Port.NewBytes();
+        int filled = VftFill(fb);
+        byte[] b = nome.Port.BytesBlob(fb);
+        nome.Port.Bytes db = nome.Port.NewBytes();
+        int dok = VftDerive(b, 0, 14, 900, db);
+        byte[] d = nome.Port.BytesBlob(db);
+        nome.Port.AssertEq(filled + dok, 1641, "the fixture and its instance");
+        nome.Port.AssertEq(VftTwoStep(b, 1), 1, "deflated, the same file");
+        nome.Port.AssertEq(VftTwoStep(b, 0), 1, "and not deflated");
+        nome.Port.AssertEq(VftTwoStep(d, 1), 1, "the instance, deflated");
+    }
 }

@@ -10,6 +10,8 @@ import (
 	"nome/fontsubset"
 	"nome/gvar"
 	"nome/metrics"
+	"nome/pdfdl"
+	"nome/pdfwrite"
 	"nome/port"
 	"nome/varmath"
 	"testing"
@@ -456,4 +458,99 @@ func TestVarfontSynthesis(t *testing.T) {
 	port.AssertEq(t, vftGlyfAt(bold, h, 6), vftGlyfAt(plain, h, 6)+42, "on both sides")
 	port.AssertEq(t, vftGlyfAt(slant, h, 6), vftGlyfAt(plain, h, 6)+373, "oblique shears by a quarter of the height, 372.5 rounded")
 	port.AssertEq(t, vftGlyfAt(slant, h, 2), 180, "and leaves the baseline where it was")
+}
+
+func vftSameCells(a *port.Cells, b *port.Cells) int32 {
+	aV := a.V
+	bV := b.V
+	// 1 when `a` and `b` hold the same cells, else 0.
+	if int32(len(aV)) != int32(len(bV)) {
+		return 0
+	}
+	var i int32 = 0
+	for i < int32(len(aV)) {
+		if aV[i] != bV[i] {
+			return 0
+		}
+		i += 1
+	}
+	return 1
+}
+
+func vftTwoStep(b []byte, flate int32) int32 {
+	// PP3 (D1481): `b` embedded by `pd-font` and by `pd-font-prepare`
+	// then `pd-font-write` into a second file. 1 when the two files and
+	// their cross-reference tables are cell for cell the same, the
+	// answers are the same object, and the record's status is 0.
+	var keep *port.Cells = port.NewCells()
+	var uni *port.Cells = port.NewCells()
+	var name *port.Cells = port.NewCells()
+	var out1 *port.Cells = port.NewCells()
+	var xref1 *port.Cells = port.NewCells()
+	var out2 *port.Cells = port.NewCells()
+	var xref2 *port.Cells = port.NewCells()
+	var rec *port.Cells = port.NewCells()
+	var base *port.Cells = port.NewCells()
+	var tmp *port.Cells = port.NewCells()
+	var flags *port.Cells = port.NewCells()
+	var fbytes *port.Cells = port.NewCells()
+	var lo *port.Cells = port.NewCells()
+	var dir *port.Cells = port.NewCells()
+	var zout *port.Cells = port.NewCells()
+	var ztmp *port.Cells = port.NewCells()
+	var zst *port.Cells = port.NewCells()
+	var zhead *port.Cells = port.NewCells()
+	var zprev *port.Cells = port.NewCells()
+	var zbest *port.Cells = port.NewCells()
+	var ztoks *port.Cells = port.NewCells()
+	var sub1 *port.Cells = port.NewCells()
+	var sub2 *port.Cells = port.NewCells()
+	var h int32 = cmap.GlyphFor(b, 72)
+	var i int32 = cmap.GlyphFor(b, 105)
+	port.CellsPush(keep, h)
+	port.CellsPush(keep, i)
+	port.CellsPush(keep, h)
+	port.CellsPush(uni, h)
+	port.CellsPush(uni, 72)
+	port.CellsPush(uni, i)
+	port.CellsPush(uni, 105)
+	port.CellsPush(name, 78)
+	port.CellsPush(name, 111)
+	port.CellsPush(name, 109)
+	port.CellsPush(name, 101)
+	pdfwrite.PwBegin(out1, xref1)
+	pdfwrite.PwBegin(out2, xref2)
+	var one int32 = pdfdl.PdFont(b, sub1, keep, name, uni, flate, out1, xref1, base, tmp, flags, fbytes, lo, dir, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
+	var status int32 = pdfdl.PdFontPrepare(b, keep, uni, flate, rec, sub2, flags, fbytes, lo, dir, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
+	var two int32 = pdfdl.PdFontWrite(b, name, uni, flate, rec, out2, xref2, base, tmp, flags, fbytes, dir)
+	if status != 0 {
+		return 0
+	}
+	if one < 0 {
+		return 0
+	}
+	if one != two {
+		return 0
+	}
+	if port.CellsLen(out1) < 100 {
+		return 0
+	}
+	return vftSameCells(out1, out2) * vftSameCells(xref1, xref2)
+}
+
+func TestAFacePreparedThenWrittenIsTheFaceEmbedded(t *testing.T) {
+	// PP3 (D1481): the job half (`pd-font-prepare`: checks, subset,
+	// streams) and the serial half (`pd-font-write`: the five objects)
+	// give `pd-font`'s file, deflated and not, for a face and for its
+	// derived instance.
+	var fb *port.Bytes = port.NewBytes()
+	var filled int32 = vftFill(fb)
+	var b []byte = port.BytesBlob(fb)
+	var db *port.Bytes = port.NewBytes()
+	var dok int32 = vftDerive(b, 0, 14, 900, db)
+	var d []byte = port.BytesBlob(db)
+	port.AssertEq(t, filled+dok, 1641, "the fixture and its instance")
+	port.AssertEq(t, vftTwoStep(b, 1), 1, "deflated, the same file")
+	port.AssertEq(t, vftTwoStep(b, 0), 1, "and not deflated")
+	port.AssertEq(t, vftTwoStep(d, 1), 1, "the instance, deflated")
 }

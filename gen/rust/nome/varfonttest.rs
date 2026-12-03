@@ -7,6 +7,8 @@ use crate::nome::fontbytes::*;
 use crate::nome::fontsubset::*;
 use crate::nome::gvar::*;
 use crate::nome::metrics::*;
+use crate::nome::pdfdl::*;
+use crate::nome::pdfwrite::*;
 use crate::nome::varmath::*;
 
 pub(crate) static VFT_BYTES: [i32; 1640] = [
@@ -443,4 +445,95 @@ fn test_varfont_synthesis() {
     crate::port::assert_eq(vft_glyf_at(bold, h, 6), vft_glyf_at(plain, h, 6) + 42, "on both sides");
     crate::port::assert_eq(vft_glyf_at(slant, h, 6), vft_glyf_at(plain, h, 6) + 373, "oblique shears by a quarter of the height, 372.5 rounded");
     crate::port::assert_eq(vft_glyf_at(slant, h, 2), 180, "and leaves the baseline where it was");
+}
+pub(crate) fn vft_same_cells(a: &mut crate::port::Cells, b: &mut crate::port::Cells) -> i32 {
+    // 1 when `a` and `b` hold the same cells, else 0.
+    if crate::port::cells_len(a) != crate::port::cells_len(b) {
+        return 0;
+    }
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(a) {
+        if crate::port::cells_at(a, i) != crate::port::cells_at(b, i) {
+            return 0;
+        }
+        i += 1;
+    }
+    return 1;
+}
+pub(crate) fn vft_two_step(b: &[u8], flate: i32) -> i32 {
+    // PP3 (D1481): `b` embedded by `pd-font` and by `pd-font-prepare`
+    // then `pd-font-write` into a second file. 1 when the two files and
+    // their cross-reference tables are cell for cell the same, the
+    // answers are the same object, and the record's status is 0.
+    let keep: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let uni: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let name: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out1: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let xref1: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let xref2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rec: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let base: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tmp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let flags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fbytes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lo: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let dir: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let zout: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ztmp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let zst: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let zhead: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let zprev: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let zbest: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ztoks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sub1: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sub2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let h: i32 = glyph_for(b, 72);
+    let i: i32 = glyph_for(b, 105);
+    crate::port::cells_push(keep, h);
+    crate::port::cells_push(keep, i);
+    crate::port::cells_push(keep, h);
+    crate::port::cells_push(uni, h);
+    crate::port::cells_push(uni, 72);
+    crate::port::cells_push(uni, i);
+    crate::port::cells_push(uni, 105);
+    crate::port::cells_push(name, 78);
+    crate::port::cells_push(name, 111);
+    crate::port::cells_push(name, 109);
+    crate::port::cells_push(name, 101);
+    pw_begin(out1, xref1);
+    pw_begin(out2, xref2);
+    let one: i32 = pd_font(b, sub1, keep, name, uni, flate, out1, xref1, base, tmp, flags, fbytes, lo, dir, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+    let status: i32 = pd_font_prepare(b, keep, uni, flate, rec, sub2, flags, fbytes, lo, dir, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+    let two: i32 = pd_font_write(b, name, uni, flate, rec, out2, xref2, base, tmp, flags, fbytes, dir);
+    if status != 0 {
+        return 0;
+    }
+    if one < 0 {
+        return 0;
+    }
+    if one != two {
+        return 0;
+    }
+    if crate::port::cells_len(out1) < 100 {
+        return 0;
+    }
+    return vft_same_cells(out1, out2) * vft_same_cells(xref1, xref2);
+}
+#[test]
+fn test_a_face_prepared_then_written_is_the_face_embedded() {
+    // PP3 (D1481): the job half (`pd-font-prepare`: checks, subset,
+    // streams) and the serial half (`pd-font-write`: the five objects)
+    // give `pd-font`'s file, deflated and not, for a face and for its
+    // derived instance.
+    let fb: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let filled: i32 = vft_fill(fb);
+    let b: &[u8] = &(fb)[..];
+    let db: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let dok: i32 = vft_derive(b, 0, 14, 900, db);
+    let d: &[u8] = &(db)[..];
+    crate::port::assert_eq(filled + dok, 1641, "the fixture and its instance");
+    crate::port::assert_eq(vft_two_step(b, 1), 1, "deflated, the same file");
+    crate::port::assert_eq(vft_two_step(b, 0), 1, "and not deflated");
+    crate::port::assert_eq(vft_two_step(d, 1), 1, "the instance, deflated");
 }

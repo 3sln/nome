@@ -46,7 +46,7 @@
             [nome.lang :refer [I32 Blob Blobs Cells new-cells blobs-len new-blobs new-bytes bytes-blob
                               blobs-at]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop cells-fill cells-append
-                               cells-set zlib-each tape-inputs tape-each]]
+                               cells-set zlib-each tape-inputs tape-each font-each]]
             [nome.tablepaint :refer [tp-paint-inputs]]
             [nome.paint :refer [pa-parent pa-makes-context pa-count pa-order pa-group-marks pa-steps pa-box-at pa-phase-at pa-outline pa-canvas-bg-color]]
             [nome.paintfill :refer [pf-paint-boxes pf-backgrounds pf-borders pf-set-rules pf-canvas-fixed
@@ -59,7 +59,7 @@
                                       dl-glyph-count dl-glyph-id dl-glyph-size dl-owner dl-arg dl-put-fill dl-put-tile
                                       dl-clip-push dl-clip-pop dl-curve-clip dl-transform dl-untransform]]
             [nome.raster :refer [ra-nonzero]]
-            [nome.pdfdl :refer [pd-image-stride pd-kind-vector pd-vector-kind pd-tagged-ops pd-colour-ops pd-shift pd-alpha pd-width-span pd-annot-stride pd-index-zlib pd-pattern-stride]]
+            [nome.pdfdl :refer [pd-image-stride pd-kind-vector pd-vector-kind pd-tagged-ops pd-colour-ops pd-shift pd-alpha pd-width-span pd-annot-stride pd-index-zlib pd-pattern-stride pd-font-prepare]]
             [nome.deflate :refer [dz-zlib]]
             [nome.pdffont :refer [pf-width]]
             [nome.tagged :refer [st-build st-owner st-annotation st-enabled]]
@@ -1103,6 +1103,48 @@
     (if (> f 0) (pw-int name f))
     (pa-uni-face uni f funi)
     (return n)))
+
+(defn ^:pub ^I32 ep-font-job [^Blobs faces ^Cells keeps ^Cells kspan ^Cells uni
+                               ^I32 flate ^I32 f ^:mut ^Cells rec]
+  (comment "PP3 (D1481): face `f`'s `pd-font-prepare` record -- its checks,")
+  (comment "subset and compressed streams -- AS AN INDEPENDENT JOB: it reads")
+  (comment "the face table and the glyph lists and writes only `rec`, so any")
+  (comment "thread may run it. A face no page drew gets an empty record.")
+  (comment "Its scratch is its own, a job's arenas are never shared.")
+  (cells-drop rec 0)
+  (if (== (ep-keep-count kspan f) 0) (return 0))
+  (let [^Blob face (blobs-at faces f) ^Cells keep (new-cells) ^Cells sub (new-cells)
+        ^Cells name (new-cells) ^Cells funi (new-cells) ^Cells flags (new-cells)
+        ^Cells fbytes (new-cells) ^Cells lo (new-cells) ^Cells dir (new-cells)
+        ^Cells zout (new-cells) ^Cells ztmp (new-cells) ^Cells zst (new-cells)
+        ^Cells zhead (new-cells) ^Cells zprev (new-cells) ^Cells zbest (new-cells)
+        ^Cells ztoks (new-cells)]
+    (ep-font-inputs face keeps kspan uni f keep sub name funi)
+    (return (pd-font-prepare face keep funi flate rec sub flags fbytes lo dir zout ztmp
+                             zst zhead zprev zbest ztoks))))
+
+(defn ^:pub ^I32 ep-font-records [^Blobs faces ^Cells keeps ^Cells kspan ^Cells uni
+                                   ^I32 flate ^:mut ^Cells recs ^:mut ^Cells rspans
+                                   ^:mut ^Cells rec]
+  (comment "PP3 (D1481): every face's `ep-font-job` record, into `recs` in FACE")
+  (comment "ORDER with each one's (start, length) in `rspans`. The jobs run")
+  (comment "through the host's executor (`font-each`, PP0): the partition is")
+  (comment "the face table, never the thread count, and the records are")
+  (comment "slot-addressed, so any thread count gives the serial records. The")
+  (comment "objects are written afterwards, serially, by `pd-font-write`. A")
+  (comment "host with no font job registered answers 0 and the records are")
+  (comment "made here, one after another. Answers the face count.")
+  (cells-drop recs 0)
+  (cells-drop rspans 0)
+  (if (== (font-each faces keeps kspan uni flate recs rspans) 0)
+    (let [^:mut ^I32 f 0]
+      (while (< f (blobs-len faces))
+        (do (ep-font-job faces keeps kspan uni flate f rec)
+            (cells-push rspans (cells-len recs))
+            (cells-push rspans (cells-len rec))
+            (cells-append recs rec 0 (cells-len rec))
+            (set f (+ f 1))))))
+  (return (blobs-len faces)))
 
 (defn ^:pub ^I32 ep-link-row [^I32 page ^I32 kind ^Cells rect ^I32 at ^I32 span
                                ^I32 owner ^:mut ^Cells annots ^:mut ^Cells tags]

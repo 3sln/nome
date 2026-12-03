@@ -250,6 +250,7 @@
     "public string Summary() => Report(0)"
   ],
   "host/csharp/Nome/Port.cs": [
+    "public delegate int FontJobFn(byte[][] faces, Cells keeps, Cells kspan, Cells uni, int flate, int f, Cells rec)",
     "public delegate int TapeFn(Cells steps, Cells placed, Cells windows, Cells frags, Cells colours, Cells borders, Cells radii, Cells texts, Cells runs, Cells images, Cells lattice, int page, int mode, Cells path, Cells quad, Cells tape, Cells index, Cells geo, Cells tags)",
     "public delegate int ZlibFn(Cells src, Cells @out, Cells tmp, Cells st, Cells head, Cells prev, Cells best, Cells toks)",
     "public sealed class Bytes",
@@ -291,6 +292,7 @@
     "public static int CellsLen(Cells c)",
     "public static int CellsPush(Cells c, int v)",
     "public static int FacePending(int face)",
+    "public static int FontEach(byte[][] faces, Cells keeps, Cells kspan, Cells uni, int flate, Cells recs, Cells rspans)",
     "public static int FontRead(byte[] path,int most,Bytes output)",
     "public static int FontScan(Bytes paths,Bytes stamp)",
     "public static int LimitBreach(int kind,int actual)",
@@ -311,6 +313,7 @@
     "public static void InstallSetting(int kind, int value, bool on)",
     "public static void ParFor(int n, System.Action<int> job)",
     "public static void SinkI32(System.Text.StringBuilder s, int v)",
+    "public static volatile FontJobFn FontJob",
     "public static volatile TapeFn Tape",
     "public static volatile ZlibFn Zlib"
   ],
@@ -759,6 +762,7 @@
     "func FacePending(face int32) int32",
     "func FaceWantedSince(face int, since int64) bool",
     "func FaceWants() int64",
+    "func FontEach(faces [][]byte, keeps, kspan, uni *Cells, flate int32, recs, rspans *Cells) int32",
     "func FontRead(path []byte, most int32, out *Bytes) int32",
     "func FontScan(paths, stamp *Bytes) int32",
     "func HyphenationPack() []byte",
@@ -787,6 +791,7 @@
     "type ExecutionContext struct { settings map[int32]int32 limits map[int32]int32 hyph *Hyphenation executor Executor }",
     "type Executor func(n int, job func(i int))",
     "type Hyphenation struct { once sync.Once user []byte blob []byte }",
+    "var FontJob func(faces [][]byte, keeps, kspan, uni *Cells, flate, f int32, rec *Cells) int32",
     "var HyphenationBundled func() []byte",
     "var HyphenationMerge func(first, then []byte) []byte",
     "var Tape func(steps, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice *Cells, page, mode int32, path, quad, tape, index, geo, tags *Cells) int32",
@@ -1044,6 +1049,8 @@
   ],
   "host/java/nome/Port.java": [
     "public final class Port",
+    "public interface FontJob",
+    "public interface FontJob { int run(byte[][] faces, Cells keeps, Cells kspan, Cells uni, int flate, int f, Cells rec); }",
     "public interface Tape",
     "public interface Tape { int run(Cells steps, Cells placed, Cells windows, Cells frags, Cells colours, Cells borders, Cells radii, Cells texts, Cells runs, Cells images, Cells lattice, int page, int mode, Cells path, Cells quad, Cells tape, Cells index, Cells geo, Cells tags); }",
     "public interface Zlib",
@@ -1076,6 +1083,7 @@
     "public static int cellsLen(Cells c)",
     "public static int cellsPush(Cells c, int v)",
     "public static int facePending(int face)",
+    "public static int fontEach(byte[][] faces, Cells keeps, Cells kspan, Cells uni, int flate, Cells recs, Cells rspans)",
     "public static int fontRead(byte[] path,int most,Bytes out)",
     "public static int fontScan(Bytes paths,Bytes stamp)",
     "public static int limitBreach(int kind,int actual)",
@@ -1096,6 +1104,7 @@
     "public static void installSetting(int kind, int value, boolean on)",
     "public static void parFor(int n, java.util.function.IntConsumer job)",
     "public static void sinkI32(StringBuilder s, int v)",
+    "public static volatile FontJob fontJob",
     "public static volatile Tape tape",
     "public static volatile Zlib zlib",
     "public static volatile java.util.function.BinaryOperator<byte[]> hyphenationMerge"
@@ -1693,6 +1702,7 @@
     "pub fn enter() -> Quiet",
     "pub fn face_pending(face: i32) -> i32",
     "pub fn face_wants() -> i64",
+    "pub fn font_each(faces: &[&[u8]], keeps: &Cells, kspan: &Cells, uni: &Cells, flate: i32, recs: &mut Cells, rspans: &mut Cells) -> i32",
     "pub fn font_read(path:&[u8],most:i32,out:&mut Vec<u8>)->i32",
     "pub fn font_scan(paths: &mut Vec<u8>, stamp: &mut Vec<u8>) -> i32",
     "pub fn hyphenation_pack() -> &'static [u8]",
@@ -1712,6 +1722,7 @@
     "pub fn par_for(n: usize, job: &(dyn Fn(usize) + Sync))",
     "pub fn quiet_take() -> Option<String>",
     "pub fn resource_get(url: &str) -> Result<Vec<u8>, String>",
+    "pub fn set_font_job(f: FontJobFn)",
     "pub fn set_hyphenation_hooks(hooks: HyphenationHooks)",
     "pub fn set_tape(f: TapeFn)",
     "pub fn set_zlib(f: ZlibFn)",
@@ -1741,6 +1752,7 @@
     "pub threads: usize",
     "pub trait Executor: Send + Sync",
     "pub trait Executor: Send + Sync { fn run(&self, n: usize, job: &(dyn Fn(usize) + Sync)); }",
+    "pub type FontJobFn = fn(&[&[u8]], &mut Cells, &mut Cells, &mut Cells, i32, i32, &mut Cells) -> i32",
     "pub type TapeFn = fn(&mut Cells, &mut Cells, &mut Cells, &mut Cells, &mut Cells, &mut Cells, &mut Cells, &mut Cells, &mut Cells, &mut Cells, &mut Cells, i32, i32, &mut Cells, &mut Cells, &mut Cells, &mut Cells, &mut Cells, &mut Cells) -> i32",
     "pub type ZlibFn = fn(&mut Cells, &mut Cells, &mut Cells, &mut Cells, &mut Cells, &mut Cells, &mut Cells, &mut Cells) -> i32"
   ],

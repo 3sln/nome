@@ -3316,6 +3316,100 @@ pub fn pd_font(face: &[u8], sub: &mut crate::port::Cells, keep: &mut crate::port
     }
     return font;
 }
+pub(crate) fn pd_font_record(prog: &mut crate::port::Cells, flate: i32, flags: &mut crate::port::Cells, uni: &mut crate::port::Cells, mut rec: &mut crate::port::Cells, mut cmap: &mut crate::port::Cells, mut cmapz: &mut crate::port::Cells, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells) -> i32 {
+    // `pd-embed`'s compression, into a record instead of the file.
+    crate::port::cells_drop(cmapz, 0);
+    crate::port::cells_push(rec, 0);
+    crate::port::cells_push(rec, crate::port::cells_len(prog));
+    crate::port::cells_push(rec, crate::port::cells_len(flags));
+    crate::port::cells_append(rec, flags, 0, crate::port::cells_len(flags));
+    if flate == 1 {
+        pf_cmap(uni, cmap);
+        dz_zlib(cmap, cmapz, ztmp, zst, zhead, zprev, zbest, ztoks);
+        dz_zlib(prog, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+        crate::port::cells_push(rec, crate::port::cells_len(zout));
+        crate::port::cells_append(rec, zout, 0, crate::port::cells_len(zout));
+    } else {
+        crate::port::cells_push(rec, crate::port::cells_len(prog));
+        crate::port::cells_append(rec, prog, 0, crate::port::cells_len(prog));
+    }
+    crate::port::cells_push(rec, crate::port::cells_len(cmapz));
+    crate::port::cells_append(rec, cmapz, 0, crate::port::cells_len(cmapz));
+    return 0;
+}
+pub fn pd_font_prepare(face: &[u8], keep: &mut crate::port::Cells, uni: &mut crate::port::Cells, flate: i32, mut rec: &mut crate::port::Cells, mut sub: &mut crate::port::Cells, mut flags: &mut crate::port::Cells, mut fbytes: &mut crate::port::Cells, mut lo: &mut crate::port::Cells, mut dir: &mut crate::port::Cells, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells) -> i32 {
+    // ONE FACE's record (above): `pd-font` up to the first object it
+    // would write, branch for branch. `sub` is the whole program's
+    // arena, EMPTY unless the caller already holds the program (as
+    // `pd-font`'s). Answers the record's status.
+    crate::port::cells_drop(rec, 0);
+    if cn_requires(sk_claim(), cn_req_unicode()) == 1 {
+        if pm_unicode(keep, uni) == 0 {
+            crate::port::cells_push(rec, 11);
+            return 11;
+        }
+    }
+    if cn_part(sk_claim()) >= 2 {
+        if pm_notdef(keep) == 1 {
+            crate::port::cells_push(rec, 13);
+            return 13;
+        }
+    }
+    crate::port::cells_drop(flags, 0);
+    crate::port::cells_drop(fbytes, 0);
+    crate::port::cells_drop(lo, 0);
+    crate::port::cells_drop(dir, 0);
+    pd_keep_flags(face, keep, flags);
+    if pf_compact(face) == 1 {
+        if cf_subset(face, flags, fbytes) != cf_ok() {
+            pd_cff_table(face, fbytes);
+        }
+        if crate::port::cells_len(fbytes) == 0 {
+            crate::port::cells_push(rec, -1);
+            return -1;
+        }
+        pd_font_record(fbytes, flate, flags, uni, rec, lo, dir, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+    } else if sb_ready(face) == 1 {
+        if sb_subset(face, flags, fbytes, lo, dir) == sb_ok() {
+            pd_font_record(fbytes, flate, flags, uni, rec, lo, dir, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+        } else {
+            pd_whole(face, sub);
+            pd_font_record(sub, flate, flags, uni, rec, lo, dir, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+        }
+    } else {
+        pd_whole(face, sub);
+        pd_font_record(sub, flate, flags, uni, rec, lo, dir, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+    }
+    return 0;
+}
+pub fn pd_font_write(face: &[u8], fname: &mut crate::port::Cells, uni: &mut crate::port::Cells, flate: i32, rec: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, mut base: &mut crate::port::Cells, mut tmp: &mut crate::port::Cells, mut flags: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut cmapz: &mut crate::port::Cells) -> i32 {
+    // ONE FACE's five objects from its `pd-font-prepare` record, written
+    // where `pd-font` would have written them. Answers what `pd-font`
+    // answers: the Type 0 font's object number, or -1. A recorded
+    // refusal is raised here, in the caller's face order.
+    let status: i32 = crate::port::cells_at(rec, 0);
+    if status > 0 {
+        pm_refuse(status);
+    }
+    if status < 0 {
+        return -1;
+    }
+    crate::port::cells_drop(flags, 0);
+    crate::port::cells_drop(prog, 0);
+    crate::port::cells_drop(cmapz, 0);
+    crate::port::cells_drop(base, 0);
+    crate::port::cells_drop(tmp, 0);
+    let len1: i32 = crate::port::cells_at(rec, 1);
+    let nf: i32 = crate::port::cells_at(rec, 2);
+    let pat: i32 = 3 + nf;
+    let np: i32 = crate::port::cells_at(rec, 3 + nf);
+    let cat: i32 = (pat + 1) + np;
+    let nc: i32 = crate::port::cells_at(rec, (pat + 1) + np);
+    crate::port::cells_append(flags, rec, 3, nf);
+    crate::port::cells_append(prog, rec, pat + 1, np);
+    crate::port::cells_append(cmapz, rec, cat + 1, nc);
+    return pf_embed_set(face, prog, len1, flate, flags, fname, uni, 0, out, xref, base, tmp, cmapz, pd_pdfa_1());
+}
 pub fn pd_file(streams: &mut crate::port::Cells, index: &mut crate::port::Cells, sizes: &mut crate::port::Cells, face: &[u8], sub: &mut crate::port::Cells, keep: &mut crate::port::Cells, fname: &mut crate::port::Cells, uni: &mut crate::port::Cells, alphas: &mut crate::port::Cells, imgbytes: &mut crate::port::Cells, images: &mut crate::port::Cells, mut xobjects: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut pbuf: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, mut base: &mut crate::port::Cells, mut tmp: &mut crate::port::Cells, mut flags: &mut crate::port::Cells, mut fbytes: &mut crate::port::Cells, mut lo: &mut crate::port::Cells, mut dir: &mut crate::port::Cells, flate: i32, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells, patterns: &mut crate::port::Cells, mut pobjs: &mut crate::port::Cells, forms: &mut crate::port::Cells, gbytes: &mut crate::port::Cells, annots: &mut crate::port::Cells, abytes: &mut crate::port::Cells, marks: &mut crate::port::Cells, mbytes: &mut crate::port::Cells) -> i32 {
     // A whole PDF from one content stream a page. Answers the CATALOG's
     // object number, which is what `/Root` in the trailer points at and

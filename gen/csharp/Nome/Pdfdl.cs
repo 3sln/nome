@@ -3278,6 +3278,100 @@ public static class Pdfdl {
         }
         return font;
     }
+    internal static int PdFontRecord(nome.Port.Cells prog, int flate, nome.Port.Cells flags, nome.Port.Cells uni, nome.Port.Cells rec, nome.Port.Cells cmap, nome.Port.Cells cmapz, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks) {
+        // `pd-embed`'s compression, into a record instead of the file.
+        nome.Port.CellsDrop(cmapz, 0);
+        nome.Port.CellsPush(rec, 0);
+        nome.Port.CellsPush(rec, nome.Port.CellsLen(prog));
+        nome.Port.CellsPush(rec, nome.Port.CellsLen(flags));
+        nome.Port.CellsAppend(rec, flags, 0, nome.Port.CellsLen(flags));
+        if (flate == 1) {
+            Pdffont.PfCmap(uni, cmap);
+            Deflate.DzZlib(cmap, cmapz, ztmp, zst, zhead, zprev, zbest, ztoks);
+            Deflate.DzZlib(prog, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+            nome.Port.CellsPush(rec, nome.Port.CellsLen(zout));
+            nome.Port.CellsAppend(rec, zout, 0, nome.Port.CellsLen(zout));
+        } else {
+            nome.Port.CellsPush(rec, nome.Port.CellsLen(prog));
+            nome.Port.CellsAppend(rec, prog, 0, nome.Port.CellsLen(prog));
+        }
+        nome.Port.CellsPush(rec, nome.Port.CellsLen(cmapz));
+        nome.Port.CellsAppend(rec, cmapz, 0, nome.Port.CellsLen(cmapz));
+        return 0;
+    }
+    public static int PdFontPrepare(byte[] face, nome.Port.Cells keep, nome.Port.Cells uni, int flate, nome.Port.Cells rec, nome.Port.Cells sub, nome.Port.Cells flags, nome.Port.Cells fbytes, nome.Port.Cells lo, nome.Port.Cells dir, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks) {
+        // ONE FACE's record (above): `pd-font` up to the first object it
+        // would write, branch for branch. `sub` is the whole program's
+        // arena, EMPTY unless the caller already holds the program (as
+        // `pd-font`'s). Answers the record's status.
+        nome.Port.CellsDrop(rec, 0);
+        if (Conform.CnRequires(Settings.SkClaim(), Conform.CnReqUnicode()) == 1) {
+            if (Pdfprofile.PmUnicode(keep, uni) == 0) {
+                nome.Port.CellsPush(rec, 11);
+                return 11;
+            }
+        }
+        if (Conform.CnPart(Settings.SkClaim()) >= 2) {
+            if (Pdfprofile.PmNotdef(keep) == 1) {
+                nome.Port.CellsPush(rec, 13);
+                return 13;
+            }
+        }
+        nome.Port.CellsDrop(flags, 0);
+        nome.Port.CellsDrop(fbytes, 0);
+        nome.Port.CellsDrop(lo, 0);
+        nome.Port.CellsDrop(dir, 0);
+        PdKeepFlags(face, keep, flags);
+        if (Pdffont.PfCompact(face) == 1) {
+            if (Cffsubset.CfSubset(face, flags, fbytes) != Cffsubset.CfOk()) {
+                PdCffTable(face, fbytes);
+            }
+            if (nome.Port.CellsLen(fbytes) == 0) {
+                nome.Port.CellsPush(rec, -1);
+                return -1;
+            }
+            PdFontRecord(fbytes, flate, flags, uni, rec, lo, dir, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+        } else if (Fontsubset.SbReady(face) == 1) {
+            if (Fontsubset.SbSubset(face, flags, fbytes, lo, dir) == Fontsubset.SbOk()) {
+                PdFontRecord(fbytes, flate, flags, uni, rec, lo, dir, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+            } else {
+                PdWhole(face, sub);
+                PdFontRecord(sub, flate, flags, uni, rec, lo, dir, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+            }
+        } else {
+            PdWhole(face, sub);
+            PdFontRecord(sub, flate, flags, uni, rec, lo, dir, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+        }
+        return 0;
+    }
+    public static int PdFontWrite(byte[] face, nome.Port.Cells fname, nome.Port.Cells uni, int flate, nome.Port.Cells rec, nome.Port.Cells @out, nome.Port.Cells xref, nome.Port.Cells @base, nome.Port.Cells tmp, nome.Port.Cells flags, nome.Port.Cells prog, nome.Port.Cells cmapz) {
+        // ONE FACE's five objects from its `pd-font-prepare` record, written
+        // where `pd-font` would have written them. Answers what `pd-font`
+        // answers: the Type 0 font's object number, or -1. A recorded
+        // refusal is raised here, in the caller's face order.
+        int status = nome.Port.CellsAt(rec, 0);
+        if (status > 0) {
+            Pdfprofile.PmRefuse(status);
+        }
+        if (status < 0) {
+            return -1;
+        }
+        nome.Port.CellsDrop(flags, 0);
+        nome.Port.CellsDrop(prog, 0);
+        nome.Port.CellsDrop(cmapz, 0);
+        nome.Port.CellsDrop(@base, 0);
+        nome.Port.CellsDrop(tmp, 0);
+        int len1 = nome.Port.CellsAt(rec, 1);
+        int nf = nome.Port.CellsAt(rec, 2);
+        int pat = 3 + nf;
+        int np = nome.Port.CellsAt(rec, 3 + nf);
+        int cat = (pat + 1) + np;
+        int nc = nome.Port.CellsAt(rec, (pat + 1) + np);
+        nome.Port.CellsAppend(flags, rec, 3, nf);
+        nome.Port.CellsAppend(prog, rec, pat + 1, np);
+        nome.Port.CellsAppend(cmapz, rec, cat + 1, nc);
+        return Pdffont.PfEmbedSet(face, prog, len1, flate, flags, fname, uni, 0, @out, xref, @base, tmp, cmapz, PdPdfa1());
+    }
     public static int PdFile(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, byte[] face, nome.Port.Cells sub, nome.Port.Cells keep, nome.Port.Cells fname, nome.Port.Cells uni, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells pbuf, nome.Port.Cells @out, nome.Port.Cells xref, nome.Port.Cells @base, nome.Port.Cells tmp, nome.Port.Cells flags, nome.Port.Cells fbytes, nome.Port.Cells lo, nome.Port.Cells dir, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells patterns, nome.Port.Cells pobjs, nome.Port.Cells forms, nome.Port.Cells gbytes, nome.Port.Cells annots, nome.Port.Cells abytes, nome.Port.Cells marks, nome.Port.Cells mbytes) {
         // A whole PDF from one content stream a page. Answers the CATALOG's
         // object number, which is what `/Root` in the trailer points at and
