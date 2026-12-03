@@ -598,7 +598,21 @@ cat >> "$work/packs.clj" <<'CLJPACKS'
               (.contains (k ostat "status") "\"state\":\"failed\""))]
   (println (if ok "  ok   pod: config-packs' policies fall back with their notes; never asks nothing"
                   (str "  FAIL pod: config-packs " (pr-str [nlog dlog olog nstat dstat ostat]))))
-  (System/exit (if ok 0 1)))
+  ;; D1488: a PDF/X job with no output intent asks for the FOGRA51 press
+  ;; profile pack; the `ship` policy declines it (fetch-only), and the render
+  ;; is today's refusal, naming the pack.
+  (let [cfg (nome/config)
+        _ (nome/config-setting cfg "pdf-x" "PDF/X-4")
+        _ (nome/config-packs cfg "cache" "ship" "" [] false)
+        eng (nome/engine cfg)
+        err (try (nome/render eng "<!doctype html><meta name=dcterms.created content=2026-12-03T10:00:00Z><meta name=dcterms.modified content=2026-12-03T10:00:00Z><p>x</p>" (nome/medium 40800 52800 52800 0 0)) nil
+                 (catch Exception e (str (ex-message e) (pr-str (ex-data e)))))
+        plog (nome/config-pack-log cfg)
+        pok (and err (.contains err "pdfx-needs-output-intent") (.contains err "(icc/fogra51)")
+                 (some #{"status icc/fogra51 declined "} (k plog "log")))]
+    (println (if pok "  ok   pod: a PDF/X job with no intent asks for the FOGRA51 pack; declined, the refusal names it (D1488)"
+                     (str "  FAIL pod: the press profile pack " (pr-str [err plog]))))
+    (System/exit (if (and ok pok) 0 1))))
 CLJPACKS
 if ! guarded 300 "$work/packs.txt" "$work/packs.err" bb "$work/packs.clj"; then
   sed 's/^/    /' < "$work/packs.err" | head -20; bad=1

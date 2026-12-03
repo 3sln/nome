@@ -1,6 +1,7 @@
 // The Dart package against the C bundle of `bb package --host c` (D1486): the examples' PDFs are the other bindings' bytes,
 // refusals are NomeExceptions with nome's sentence, and the library is the version.edn release.
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:nome/nome.dart';
 import 'package:test/test.dart';
@@ -62,6 +63,60 @@ void main() {
     nome.close();
   });
 
+  // D1488: the pack handler (D1462's, which this package lacked) and the press profile pack. No network and no cache:
+  // the handler declines or provides, and nome's own catalogue pins the real FOGRA51 profile, which no test bytes match.
+  const pdfx = '<!doctype html><meta name="dcterms.created" content="2026-12-03T10:00:00Z">'
+      '<meta name="dcterms.modified" content="2026-12-03T10:00:00Z"><p style="color: red">x</p>';
+  test('a PDF/X job with no output intent asks for the FOGRA51 pack; declined, the refusal names it', () {
+    final asked = <String>[];
+    final states = <int>[];
+    final nome = Nome(NomeConfig(settings: const {'pdf-x': 'PDF/X-4'}, packHandler: PackHandler(mode: PacksMode.cache, cacheDir: '',
+        onPackNeeded: (r) {
+          asked.add('${r.pack} ${r.kind} ${r.tag} ${r.redistributable} ${r.urls.length}');
+          return const PackDecision.decline();
+        }, onPackStatus: (s) => states.add(s.state))));
+    expect(() => nome.render(pdfx),
+        throwsA(isA<NomeException>().having((e) => e.message, 'message', allOf(contains('pdfx-needs-output-intent'), contains('(icc/fogra51)')))));
+    expect(asked, ['icc/fogra51 icc FOGRA51 false 2']);
+    expect(states, [6]);
+    expect(nome.takePackNotes().single, startsWith('pack-declined:icc/fogra51; fallback: no output intent'));
+    expect(nome.packSummary(), 'packs: 1 requested, 0 served (0 cached), 1 declined, 0 failed, 0 unanswered');
+    nome.close();
+  });
+
+  test('a source is read by offset and checked against the pins; one too large is refused before a byte is read', () {
+    var reads = 0;
+    final wrong = _Source(Uint8List(1000), () => reads++);
+    final nome = Nome(NomeConfig(settings: const {'pdf-x': 'PDF/X-4'}, packHandler: PackHandler(mode: PacksMode.cache, cacheDir: '',
+        onPackNeeded: (r) => PackDecision.provideSource(wrong))));
+    expect(() => nome.render(pdfx), throwsA(isA<NomeException>()));
+    expect(reads, greaterThan(0));
+    expect(nome.takePackNotes().single, startsWith('pack-provide-failed:icc/fogra51: size mismatch'));
+    nome.close();
+    reads = 0;
+    final huge = _Source(Uint8List(8), () => reads++, size: 1 << 40);
+    final big = Nome(NomeConfig(settings: const {'pdf-x': 'PDF/X-4'}, packHandler: PackHandler(mode: PacksMode.cache, cacheDir: '',
+        onPackNeeded: (r) => PackDecision.provideSource(huge))));
+    expect(() => big.render(pdfx), throwsA(isA<NomeException>()));
+    expect(reads, 0);
+    expect(big.takePackNotes().single, contains('source-too-large'));
+    big.close();
+  });
+
+  test('the embedder\'s output intent: nothing is asked', () {
+    var asked = 0;
+    final profile = File.fromUri(_repo.resolve('test/icc/cmyk-lut16.icc')).readAsBytesSync();
+    // pdf-ua says no: an earlier test's engine leaves its settings on this thread (the Rust thread-state leak the limit test
+    // below notes), and PDF/X is refused beside PDF/UA.
+    final pdf = renderPdf(pdfx, config: NomeConfig(settings: const {'pdf-x': 'PDF/X-4', 'pdf-ua': 'no'}, outputIntent: profile,
+        packHandler: PackHandler(mode: PacksMode.cache, cacheDir: '', onPackNeeded: (r) {
+          asked++;
+          return const PackDecision.decline();
+        })));
+    expect(asked, 0);
+    expect(String.fromCharCodes(pdf).contains('/GTS_PDFX'), isTrue);
+  });
+
   // Last: an engine's limits stay installed on its thread (host/rust Engine::new), so an engine made after this one would inherit them.
   test('a breached limit is a NomeException naming the limit', () {
     final nome = Nome(const NomeConfig(limits: {'nodes': 1}));
@@ -71,4 +126,23 @@ void main() {
     );
     nome.close();
   });
+}
+
+/// A [PackSource] over bytes that counts its reads; [size] may claim more than it holds.
+class _Source implements PackSource {
+  _Source(this.bytes, this.counted, {int? size}) : size = size ?? bytes.length;
+
+  final Uint8List bytes;
+  final void Function() counted;
+  @override
+  final int size;
+
+  @override
+  int readAt(int offset, Uint8List buffer) {
+    counted();
+    if (offset >= bytes.length) return 0;
+    final n = buffer.length < bytes.length - offset ? buffer.length : bytes.length - offset;
+    buffer.setRange(0, n, bytes, offset);
+    return n;
+  }
 }

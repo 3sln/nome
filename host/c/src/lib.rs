@@ -1024,8 +1024,26 @@ pub struct NomePackRequest {
     urls: *const *const std::ffi::c_char, url_count: i32,
 }
 
+/// D1488: `size`, `read_at` and `source` after the three fields a hook has
+/// always filled: a source read by offset instead of bytes. nome zeroes them
+/// before the hook, so a hook built before never sets them.
 #[repr(C)]
-pub struct NomePackDecision { action: i32, data: *const u8, len: i32 }
+pub struct NomePackDecision {
+    action: i32, data: *const u8, len: i32,
+    size: i64, read_at: Option<extern "C" fn(*mut std::ffi::c_void, i64, *mut u8, i64) -> i64>, source: *mut std::ffi::c_void,
+}
+
+/// A C hook's source (D1488): its size and its `read_at`, which answers how
+/// many bytes it read, 0 at the end, or -1 for an error.
+struct CPackSource { size: i64, read_at: extern "C" fn(*mut std::ffi::c_void, i64, *mut u8, i64) -> i64, source: UserPtr }
+impl nome_api::packs::PackSource for CPackSource {
+    fn size(&self) -> u64 { self.size.max(0) as u64 }
+    fn read_at(&self, offset: u64, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = (self.read_at)(self.source.0, offset as i64, buf.as_mut_ptr(), buf.len() as i64);
+        if n < 0 || n as usize > buf.len() { return Err(std::io::Error::new(std::io::ErrorKind::Other, "the source read_at failed")); }
+        Ok(n as usize)
+    }
+}
 
 #[repr(C)]
 pub struct NomePackStatus {
@@ -1073,10 +1091,12 @@ pub unsafe extern "C" fn nome_config_packs(cfg: *mut nome_api::Config, mode: i32
                     tag: f8[4].as_ptr(), format: f8[5].as_ptr(), sha256: f8[6].as_ptr(), licence: f8[7].as_ptr(),
                     version: f8[8].as_ptr(), fallback: f8[9].as_ptr(), bytes: r.bytes as i64, redistributable: r.redistributable as i32,
                     urls: ptrs.as_ptr(), url_count: ptrs.len() as i32 };
-                let mut out = NomePackDecision { action: 0, data: std::ptr::null(), len: 0 };
+                let mut out = NomePackDecision { action: 0, data: std::ptr::null(), len: 0, size: 0, read_at: None, source: std::ptr::null_mut() };
                 f(u.0, &req, &mut out);
                 match out.action {
                     1 => PackDecision::Fetch,
+                    2 if out.data.is_null() && out.read_at.is_some() =>
+                        PackDecision::ProvideSource(Box::new(CPackSource { size: out.size, read_at: out.read_at.unwrap(), source: UserPtr(out.source) })),
                     2 => PackDecision::Provide(owned(out.data, out.len)),
                     3 => PackDecision::Decline,
                     _ => PackDecision::Defer,

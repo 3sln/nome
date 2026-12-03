@@ -3230,7 +3230,21 @@ are additions rather than rewrites.
   `--output-intent`) takes a CMYK output ICC profile; `output-condition`
   names it (default `Custom`). nome ships no press profile: FOGRA, GRACoL and
   vendor profiles each have their owner's terms, and the fixtures under
-  `test/icc` are built (`kin/scripts/cmykprofiles.py`). With
+  `test/icc` are built (`kin/scripts/cmykprofiles.py`). **A press profile is
+  an optional pack** (D1488, docs/research/pack-requests.md section 10): a
+  job that converts and has no output intent -- and only such a job -- asks
+  the config's `Packs` for the profile of its `output-condition`, unset or
+  `Custom` being FOGRA51 (PSO Coated v3), and CGATS21-2-CRPC6,
+  CGATS21-2-CRPC5 and JCS2011 listed beside it (`release/press-profiles.tsv`:
+  the ICC registry's file, its size and SHA-256, the publisher's ZIP as a
+  fallback; nome records where it lives and what it hashes to, and ships and
+  mirrors none). The handler fetches it, provides it (bytes, or a source read
+  by offset -- the plain `.icc`/`.icm` or a publisher's `.zip`, whose entry
+  kin reads, `nome.packzip`) or refuses; what it gets passes the pins and is
+  the output intent, written with the registered condition, `/RegistryName
+  (http://www.color.org)` and the profile's description as `/Info`. Refused,
+  failed or offline, the job is refused as below, and the refusal names the
+  pack. With
   `color-conversion: cmyk`, or any PDF/X claim, every sRGB colour WORD -- a
   fill, a stroke, a glyph run, an axial, radial or mesh gradient's stops, an
   isolated group's blending space -- is converted to the intent's CMYK by
@@ -3275,8 +3289,10 @@ are additions rather than rewrites.
   tables has no table nome reads and is refused as any such profile is. An
   image is never converted -- it keeps its own space, and a
   CMYK JPEG (Adobe's inverted ones included) passes through as it is. A job
-  that converts without a profile, or with one that is not a CMYK output
-  profile nome can read, is refused by name (`*-needs-output-intent`,
+  that converts without a profile (and with no pack answered for it), or with
+  one that is not a CMYK output profile nome can read, is refused by name
+  (`*-needs-output-intent`, naming the press profile pack when the condition
+  has one,
   `output-intent-not-icc`, `-not-cmyk`, `-no-b2a`, `-unsupported`). Without
   conversion or a claim, an intent changes nothing: the default bytes are
   the bytes.

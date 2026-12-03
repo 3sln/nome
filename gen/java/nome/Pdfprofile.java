@@ -496,6 +496,14 @@ public final class Pdfprofile {
             Pdfwrite.pwOpen(out, xref);
             Colourwords.xwWrite(out, Colourwords.xwIntentX());
             pmLiteral(out, cond);
+            // D1488: a press profile pack's intent names the ICC
+            // registry its condition is registered in, and the
+            // profile's description as `/Info`; the embedder's says
+            // its condition twice, as it always has.
+            if (Pdfjob.jbTextAt(job, Pdfjob.jbOutputRegistry()) >= 0) {
+                Colourwords.xwWrite(out, Colourwords.xwIntentRegistry());
+                Pdfjob.jbText(job, Pdfjob.jbOutputInfo(), cond);
+            }
             Colourwords.xwWrite(out, Colourwords.xwIntentInfo());
             pmLiteral(out, cond);
             Colourwords.xwWrite(out, Colourwords.xwIntentProfile());

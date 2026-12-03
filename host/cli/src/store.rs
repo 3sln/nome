@@ -125,6 +125,10 @@ impl Catalogue {
             let at = |e: String| format!("catalogue line {}: {e}", n + 1);
             let c: Vec<&str> = line.split('\t').collect();
             if c.len() != 10 { return Err(at(format!("{} columns, not 10", c.len()))); }
+            // D1488: a press profile (`icc`) and the archive that carries one
+            // (`zip`) are the library's `Packs`' rows, asked by a CMYK job;
+            // the command's store keeps no file of them.
+            if c[0] == "icc" || c[0] == "zip" { continue; }
             let kind = Kind::parse(c[0]).map_err(at)?;
             check_id(c[1]).map_err(at)?;
             let tags = check_tags(c[2]).map_err(at)?;

@@ -69,7 +69,7 @@ else:
     if r.returncode or not m:
         print('  FAIL the drivers did not build\n' + r.stdout[-3000:] + r.stderr[-3000:]); sys.exit(1)
     drivers = Path(m[1])
-HOSTS = ['go', 'rust', 'java', 'csharp']
+HOSTS = os.environ.get('NOME_PACKS_HOSTS', 'go rust java csharp').split()  # a subset, for a development loop
 
 work = Path(tempfile.mkdtemp(prefix='nome-packs.'))
 files = work / 'files'; files.mkdir()
@@ -123,6 +123,7 @@ def render(host, env, page=None, cat=True):
     r = subprocess.run([str(driver(host)), '--stage=render', '--base=https://packs.test/', f'--root={page.parent}', str(page)],
                        capture_output=True, env=full, timeout=900)
     if r.returncode:
+        failed_log[host] = apart(host, log.read_text().splitlines()) if log.exists() else []
         return None, ['ERROR ' + r.stderr.decode(errors='replace')[:8000]]
     n = list(map(int, r.stdout.split()))
     lines = log.read_text().splitlines() if log.exists() else []
@@ -130,6 +131,7 @@ def render(host, env, page=None, cat=True):
 
 
 reports = {}
+failed_log = {}
 
 
 def apart(host, lines):
@@ -157,6 +159,7 @@ def wasm_render(env, page=None, cat=True):
     r = subprocess.run(['node', str(ROOT / 'test/wasm/packs-requests.mjs'), str(wasm_sdk), str(wasm_module), str(page)],
                        capture_output=True, env=full, timeout=900)
     if r.returncode:
+        failed_log['wasm'] = apart('wasm', log.read_text().splitlines()) if log.exists() else []
         return None, ['ERROR ' + r.stderr.decode(errors='replace')[:8000]]
     pdf = r.stdout
     lines = log.read_text().splitlines() if log.exists() else []
@@ -349,6 +352,136 @@ def held(d):
     return files, memos
 
 
+def zip_eci(entries):
+    """A ZIP as ECI writes `pso-coated_v3.zip`: general purpose flag bit 3 (no
+    CRC, no sizes in the local header; a data descriptor after the data),
+    deflated entries, a `__MACOSX/` directory. `entries` are (name, data,
+    method, flags); the central directory has the true sizes."""
+    import struct, zlib
+    out, cd = bytearray(), bytearray()
+    for name, data, method, flags in entries:
+        n = name.encode()
+        body = data
+        if method == 8:
+            c = zlib.compressobj(9, zlib.DEFLATED, -15); body = c.compress(data) + c.flush()
+        crc = zlib.crc32(data)
+        at = len(out)
+        out += struct.pack('<IHHHHHIIIHH', 0x04034b50, 20, flags | 8, method, 0, 0, 0, 0, 0, len(n), 0) + n + body
+        out += struct.pack('<IIII', 0x08074b50, crc, len(body), len(data))
+        cd += struct.pack('<IHHHHHHIIIHHHHHII', 0x02014b50, 20, 20, flags | 8, method, 0, 0, crc, len(body), len(data),
+                          len(n), 0, 0, 0, 0, 0, at) + n
+    end = struct.pack('<IHHHHIIH', 0x06054b50, 0, 0, len(entries), len(entries), len(cd), len(out), 0)
+    return bytes(out + cd + end)
+
+
+def press_scenarios():
+    """D1488: A PRESS PROFILE AS A PACK. A PDF/X job (`pdf-x: PDF/X-4`) with
+    no output intent asks for the FOGRA51 pack -- here a test catalogue whose
+    FOGRA51 row pins test/icc/cmyk-lut16.icc, served from loopback as the
+    registry's plain file, with an ECI-style ZIP of it as the fallback. Served
+    (fetched, provided as bytes, as a source of a plain file or a ZIP): one PDF
+    in every host, its intent naming FOGRA51 and the ICC registry; declined,
+    a hash mismatch, a bad ZIP entry or an encrypted one: today's refusal,
+    which now names the pack; the embedder's own intent: no request at all."""
+    prof = (ROOT / 'test/icc/cmyk-lut16.icc').read_bytes()
+    psha = sha(prof)
+    other = bytearray(prof); other[400] ^= 1; other = bytes(other)
+    info = b'%PDF-1.4 a publisher\'s notes'
+    good_zip = zip_eci([('PSOcoated_v3.icc', prof, 8, 0), ('PSOcoated_v3_info.pdf', info, 8, 0), ('__MACOSX/', b'', 0, 0)])
+    bad_entry = zip_eci([('PSOcoated_v3.icc', other, 8, 0), ('PSOcoated_v3_info.pdf', info, 8, 0)])
+    handler_zip = zip_eci([('Profiles/Test Press.icm', prof, 8, 0)])
+    secret_zip = zip_eci([('PSOcoated_v3.icc', prof, 8, 1)])
+    for b in (prof, good_zip, bad_entry): (files / sha(b)).write_bytes(b)
+    srcs = {}
+    for key, b in (('icc', prof), ('zip', handler_zip), ('secret', secret_zip)):
+        d = work / f'press-{key}'; d.mkdir(exist_ok=True); (d / psha).write_bytes(b); srcs[key] = d
+
+    def cat(registry, zkind, zipbytes):
+        rows = ['icc\ticc/fogra51\tFOGRA51\ticc\t%d\t%s\tLicenseRef-test\tfetch-only\tTest Press\t%s/%s/sha256/%s' % (len(prof), psha, base, registry, psha),
+                'zip\ticc/fogra51.zip\ticc/fogra51\tzip:PSOcoated_v3.icc\t%d\t%s\tLicenseRef-test\tfetch-only\ttest zip\t%s/%s/sha256/%s'
+                % (len(zipbytes), sha(zipbytes), base, zkind, sha(zipbytes))]
+        p = work / f'press-cat-{registry}-{zkind}-{sha(zipbytes)[:8]}.tsv'
+        p.write_text('# press test catalogue\n' + '\n'.join(rows) + '\n')
+        return str(p)
+
+    page = ROOT / 'test/packs/press.html'
+    reg = lambda kind: f'{base}/{kind}/sha256/{psha}'
+    zurl = lambda kind, b: f'{base}/{kind}/sha256/{sha(b)}'
+    P = 'icc/fogra51'
+    FB = '; fallback: no output intent: the job is refused by name, as without a Packs'
+    HOOK = f'hook {P} icc FOGRA51 FOGRA51 {len(prof)} LicenseRef-test false 2'
+    X4 = {'NOME_JOB_SETTINGS': 'pdf-x=PDF/X-4', 'NOME_PACK_MODE': 'auto', 'NOME_PACK_CACHE': ''}
+    REFUSAL = "pdfx-needs-output-intent: PDF/X needs Config.OutputIntent, the press's ICC profile, or the FOGRA51 press profile pack (icc/fogra51) through Config.Packs"
+    good = cat('good', 'good', good_zip)
+    served = [  # (name, env, expected log)
+        ('fetched from the registry', {'NOME_PACK_HOOK': 'fetch', 'NOME_PACK_CATALOGUE': good}, [HOOK, *fetched(P, reg('good'))]),
+        ('the registry fails, ECI\'s zip is read', {'NOME_PACK_HOOK': 'fetch', 'NOME_PACK_CATALOGUE': cat('missing', 'good', good_zip)},
+         [HOOK, f'status {P} queued', f'status {P} downloading', f'event 1 {P} {reg("missing")}', f'event 4 {P} {reg("missing")}',
+          f'status {P} downloading', f'event 1 {P} {zurl("good", good_zip)}', f'status {P} verifying', f'event 3 {P} {zurl("good", good_zip)}',
+          f'status {P} ready download']),
+        ('provided as bytes, a zip', {'NOME_PACK_HOOK': f'provide:{srcs["zip"]}', 'NOME_PACK_CATALOGUE': good},
+         [HOOK, f'status {P} verifying', f'status {P} ready provided']),
+        ('provided as a source, a plain .icc', {'NOME_PACK_HOOK': f'source:{srcs["icc"]}', 'NOME_PACK_CATALOGUE': good},
+         [HOOK, f'status {P} verifying', f'status {P} ready provided']),
+        ('provided as a source, a zip of another name (.icm)', {'NOME_PACK_HOOK': f'source:{srcs["zip"]}', 'NOME_PACK_CATALOGUE': good},
+         [HOOK, f'status {P} verifying', f'status {P} ready provided']),
+    ]
+    refused = [
+        ('declined', {'NOME_PACK_HOOK': 'decline', 'NOME_PACK_CATALOGUE': good}, [HOOK, f'status {P} declined', f'note pack-declined:{P}{FB}']),
+        ('a hash mismatch everywhere', {'NOME_PACK_HOOK': 'fetch', 'NOME_PACK_CATALOGUE': cat('corrupt', 'corrupt', good_zip)},
+         [HOOK, f'status {P} queued', f'status {P} downloading', f'event 1 {P} {reg("corrupt")}', f'status {P} verifying', f'event 4 {P} {reg("corrupt")}',
+          f'status {P} downloading', f'event 1 {P} {zurl("corrupt", good_zip)}', f'status {P} verifying', f'event 4 {P} {zurl("corrupt", good_zip)}',
+          f'status {P} failed', f'note pack-hash-mismatch:{P}{FB}']),
+        ('the pinned zip\'s entry is not the profile', {'NOME_PACK_HOOK': 'fetch', 'NOME_PACK_CATALOGUE': cat('missing', 'good', bad_entry)},
+         [HOOK, f'status {P} queued', f'status {P} downloading', f'event 1 {P} {reg("missing")}', f'event 4 {P} {reg("missing")}',
+          f'status {P} downloading', f'event 1 {P} {zurl("good", bad_entry)}', f'status {P} verifying', f'event 4 {P} {zurl("good", bad_entry)}',
+          f'status {P} failed', f'note pack-hash-mismatch:{P}{FB}']),
+        ('a source zip whose entry is encrypted', {'NOME_PACK_HOOK': f'source:{srcs["secret"]}', 'NOME_PACK_CATALOGUE': good},
+         [HOOK, f'status {P} verifying', f'status {P} failed', f'note pack-provide-failed:{P}{FB}']),
+        ('mode never asks nothing', {'NOME_PACK_HOOK': 'fetch', 'NOME_PACK_CATALOGUE': good, 'NOME_PACK_MODE': 'never'}, []),
+    ]
+    ref = None
+    for name, env, want in served:
+        for host in hosts:
+            run = (lambda e: wasm_render(e, page, False)) if host == 'wasm' else (lambda e, h=host: render(h, e, page, False))
+            pdf, log = run({**X4, **env})
+            ref = ref or pdf
+            check(pdf is not None and pdf == ref, f'{host}: press {name}: the served PDF every host prints', '\n    '.join(log[:12]))
+            check(log == want, f'{host}: press {name}: hooks, statuses, events and notes',
+                  'want:\n      ' + '\n      '.join(want) + '\n    got:\n      ' + '\n      '.join(log))
+            check_report(host, f'press {name}', want)
+    check(ref is not None and b'/OutputConditionIdentifier (FOGRA51) /RegistryName (http://www.color.org) /Info (Test Press)' in (ref or b''),
+          'press: the intent names FOGRA51, the ICC registry and the profile\'s description')
+    if ref and shutil.which('qpdf'):
+        out = work / 'press-served.pdf'; out.write_bytes(ref)
+        r = subprocess.run([sys.executable, str(ROOT / 'kin/scripts/pdfxcheck.py'), str(out), '4'], capture_output=True, text=True)
+        check(r.returncode == 0, 'press: the served PDF passes the PDF/X-4 checklist (kin/scripts/pdfxcheck.py)', r.stdout + r.stderr)
+    for name, env, want in refused:
+        for host in hosts:
+            run = (lambda e: wasm_render(e, page, False)) if host == 'wasm' else (lambda e, h=host: render(h, e, page, False))
+            failed_log.pop(host, None)
+            pdf, log = run({**X4, **env})
+            check(pdf is None and REFUSAL in (log or [''])[0], f'{host}: press {name}: today\'s refusal, naming the pack', (log or [''])[0][:900])
+            got = failed_log.get(host, [])
+            check(got == want, f'{host}: press {name}: hooks, statuses, events and notes',
+                  'want:\n      ' + '\n      '.join(want) + '\n    got:\n      ' + '\n      '.join(got))
+    # The embedder's own intent: the iff rule -- no request, no hook, no status.
+    plain = None
+    for host in hosts:
+        run = (lambda e: wasm_render(e, page, False)) if host == 'wasm' else (lambda e, h=host: render(h, e, page, False))
+        pdf, log = run({**X4, 'NOME_PACK_HOOK': 'fetch', 'NOME_PACK_CATALOGUE': good,
+                        'NOME_OUTPUT_INTENT': str(ROOT / 'test/icc/cmyk-lut16.icc')})
+        plain = plain or pdf
+        check(pdf is not None and log == [], f'{host}: press: the embedder\'s intent asks for nothing', '\n'.join(log[:6]))
+        check(reports.get(host, {}).get('summary', '').startswith('packs: 0 requested'), f'{host}: press: and its summary says so')
+        check(pdf == plain and b'/RegistryName' not in (pdf or b'RegistryName'), f'{host}: press: the embedder\'s intent is written as before')
+        pdf, log = run({'NOME_PACK_MODE': 'auto', 'NOME_PACK_HOOK': 'fetch', 'NOME_PACK_CATALOGUE': good, 'NOME_PACK_CACHE': ''})
+        check(pdf is not None and log == [], f'{host}: press: a job that does not convert asks for nothing', '\n'.join(log[:6]))
+    global PRESS_CASES
+    PRESS_CASES = len(served) + len(refused) + 2
+
+
+PRESS_CASES = 0
 wasm = '--wasm' in sys.argv or os.environ.get('NOME_PACKS_WASM') == '1'
 hosts = HOSTS + (['wasm'] if wasm else [])
 if wasm:
@@ -446,10 +579,11 @@ try:
             check(sorted(asked) == sorted(want), f'{host}: cjk {key}: asks for {", ".join(want)}', str(log[:8]))
             plain = plain or pdf
             check(pdf is not None and pdf == plain, f'{host}: cjk {key}: declined, the PDF every host prints')
+    press_scenarios()
 finally:
     server.shutdown(); server.server_close()
     shutil.rmtree(work, ignore_errors=True)
 
-print(f'  {"FAIL" if bad else "ok  "} packs: {len(SCENARIOS)} scenarios, 3 required and 5 CJK-language cases in {len(hosts)} hosts'
+print(f'  {"FAIL" if bad else "ok  "} packs: {len(SCENARIOS)} scenarios, 3 required, 5 CJK-language and {PRESS_CASES} press-profile cases in {len(hosts)} hosts'
       + (f', {len(bad)} failed' if bad else ''))
 sys.exit(1 if bad else 0)

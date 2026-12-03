@@ -412,7 +412,8 @@ export interface PackRequest {
   bytes: number; sha256: string; licence: string; redistributable: boolean; version: string;
   urls: string[]; fallback: string;
 }
-export interface PackDecision { action: "fetch" | "provide" | "decline" | "defer"; data?: Uint8Array; }
+/** D1488: `data` may be a Blob (its size is checked before it is read) or a ReadableStream (read to the cap), holding the file or a ZIP of it. */
+export interface PackDecision { action: "fetch" | "provide" | "decline" | "defer"; data?: Uint8Array | ArrayBuffer | Blob | ReadableStream<Uint8Array>; }
 /** state: 0 missing, 1 queued, 2 downloading, 3 verifying, 4 ready, 5 failed, 6 declined. */
 export interface PackStatus { pack: string; state: number; done: number; total: number; mirror: string; reason: string; source: string; }
 /** kind: 1 start, 2 progress, 3 done, 4 failed, 5 cancelled. */

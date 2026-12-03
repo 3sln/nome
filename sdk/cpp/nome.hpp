@@ -210,10 +210,23 @@ private:
 class Engine;
 
 /// A pack hook's answer (D1462): NOME_PACK_DEFER, NOME_PACK_FETCH,
-/// NOME_PACK_PROVIDE (with `data`) or NOME_PACK_DECLINE.
+/// NOME_PACK_PROVIDE (with `data`, or D1488's source) or NOME_PACK_DECLINE.
 struct PackDecision {
     int32_t action = NOME_PACK_DEFER;
     std::vector<uint8_t> data;
+    /// D1488: a source instead of bytes -- its size and reads by offset
+    /// (`read_at(offset, buf, len)` answers how many it read, 0 at the end, -1
+    /// an error) -- holding the file or a ZIP of it; nome checks the size
+    /// before reading a byte and reads it before the render returns.
+    int64_t size = 0;
+    std::function<int64_t(int64_t, uint8_t *, int64_t)> read_at;
+    static PackDecision provide_source(int64_t size, std::function<int64_t(int64_t, uint8_t *, int64_t)> read_at) {
+        PackDecision d;
+        d.action = NOME_PACK_PROVIDE;
+        d.size = size;
+        d.read_at = std::move(read_at);
+        return d;
+    }
 };
 
 class Config {
@@ -341,7 +354,7 @@ public:
                   std::function<void(const nome_pack_status &)> status = {},
                   std::function<bool(const nome_pack_event &)> event = {},
                   const std::string *cache_dir = nullptr, std::string_view mirrors = {}, bool replace = false) {
-        packs_ = std::make_unique<PackHandlers>(PackHandlers{std::move(hook), std::move(status), std::move(event), {}});
+        packs_ = std::make_unique<PackHandlers>(PackHandlers{std::move(hook), std::move(status), std::move(event), {}, {}});
         if (nome_config_packs(raw_, mode, cache_dir ? cache_dir->data() : nullptr,
                               cache_dir ? static_cast<int32_t>(cache_dir->size()) : 0,
                               mirrors.data(), static_cast<int32_t>(mirrors.size()), replace ? 1 : 0,
@@ -352,6 +365,15 @@ public:
                                   out->action = d.action;
                                   out->data = h->provided.data();
                                   out->len = static_cast<int32_t>(h->provided.size());
+                                  h->read_at = std::move(d.read_at);
+                                  if (h->read_at && h->provided.empty()) {
+                                      out->data = nullptr;
+                                      out->size = d.size;
+                                      out->source = h;
+                                      out->read_at = [](void *s, int64_t at, uint8_t *buf, int64_t n) -> int64_t {
+                                          try { return static_cast<PackHandlers *>(s)->read_at(at, buf, n); } catch (...) { return -1; }
+                                      };
+                                  }
                               } : nullptr,
                               packs_->status ? +[](void *user, const nome_pack_status *st) {
                                   static_cast<PackHandlers *>(user)->status(*st);
@@ -522,6 +544,7 @@ private:
         std::function<void(const nome_pack_status &)> status;
         std::function<bool(const nome_pack_event &)> event;
         std::vector<uint8_t> provided;
+        std::function<int64_t(int64_t, uint8_t *, int64_t)> read_at;
     };
     std::unique_ptr<PackHandlers> packs_;
     std::unique_ptr<std::function<void(int32_t, const std::function<void(int32_t)> &)>> exec_;

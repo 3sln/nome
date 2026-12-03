@@ -37,7 +37,7 @@
                                      cw-rel-source cw-rel-unspecified]]
             [nome.saslprep :refer [sp-prep sp-utf8-in sp-utf8-out]]
             [nome.pagesize :refer [pz-sizes pz-name-size pz-name-byte pz-to-units pz-width pz-height]]
-            [kin.lang :refer [defn return let set while if do comment panic
+            [kin.lang :refer [defdata defn return let set while if do comment panic
                               + - * < > <= >= == != and or bit-or quot]]))
 
 ;; The kinds, in `nome.cryptwords`' order of their names.
@@ -63,6 +63,11 @@
 ;; The output intent's ICC profile: bytes and not text, so not a setting a
 ;; name reaches; `jb-intent` stores it as one, in the same record shape.
 (defn ^:pub ^I32 jb-output-intent [] (return 14))
+;; D1488: an intent a press profile PACK supplied names its condition in the
+;; ICC characterisation registry: the registry's name and the profile's own
+;; description, records only `jb-intent-pack` writes (no setting reaches them).
+(defn ^:pub ^I32 jb-output-registry [] (return 15))
+(defn ^:pub ^I32 jb-output-info [] (return 16))
 
 ;; An attachment's fields, in record order.
 (defn ^:pub ^I32 jb-name [] (return 0))
@@ -474,6 +479,20 @@
   (jb-push-blob job profile)
   (return 0))
 
+(defn ^:pub ^I32 jb-intent-pack [^:mut ^Cells job ^Blob profile ^Blob condition ^Blob info]
+  (comment "D1488: the output intent a press profile pack answered: the")
+  (comment "verified profile, the printing condition it characterises (the")
+  (comment "registry's reference name, `FOGRA51`), a mark that the name is")
+  (comment "the ICC registry's, and the profile's description -- what")
+  (comment "the writer puts in `/OutputConditionIdentifier`, `/RegistryName`")
+  (comment "and `/Info` (ISO 15930-7 6.2.4). Only a host registering a pack")
+  (comment "calls this, on its copy of the config.")
+  (jb-intent job profile)
+  (cells-push job 1) (cells-push job (jb-output-condition)) (jb-push-blob job condition)
+  (cells-push job 1) (cells-push job (jb-output-registry)) (cells-push job 0)
+  (cells-push job 1) (cells-push job (jb-output-info)) (jb-push-blob job info)
+  (return 0))
+
 (defn ^:pub ^I32 jb-with-profiles [^Cells job ^Cells profiles ^:mut ^Cells out]
   (comment "D1405: `job` and then the document's `@color-profile` table")
   (comment "(`nome.colorprofile`) as a record of its own (kind 4: its length,")
@@ -556,6 +575,55 @@
   (let [^I32 at (jb-text-at job (jb-color-conversion))]
     (if (< at 0) (return 0))
     (return (xw-cells job (+ at 1) (cells-at job at) (xw-cmyk)))))
+
+;; D1488: THE IFF RULE for a press profile pack, here and not in
+;; `nome.packreq` so that the writer's refusal (`nome.pdfdl`) can name the
+;; pack without the catalogue: a job asks for its condition's press profile
+;; if and only if it converts and the embedder gave no output intent.
+(defdata jb-press-names
+  :emitter nome.lang/phrases
+  :data ["custom" "fogra51" "cgats21-2-crpc6" "cgats21-2-crpc5" "jcs2011" "FOGRA51"]
+  :accessors {^I32 jb-press-name-at [^I32 ignored ^I32 i]})
+
+(defn ^I32 jb-press-is [^Cells c ^I32 k]
+  (comment "1 when `c` is press name `k`, ASCII case-insensitively.")
+  (let [^I32 start (jb-press-name-at 0 (+ 1 (* k 2))) ^I32 n (jb-press-name-at 0 (+ 2 (* k 2))) ^:mut ^I32 i 0]
+    (if (!= n (cells-len c)) (return 0))
+    (while (< i n)
+      (do (let [^I32 ch (cells-at c i) ^:mut ^I32 low ch]
+            (if (and (>= ch 65) (<= ch 90)) (set low (+ ch 32)))
+            (if (!= low (jb-press-name-at 0 (+ start i))) (return 0)))
+          (set i (+ i 1)))))
+  (return 1))
+
+(defn ^:pub ^I32 jb-press-want [^Cells job ^:mut ^Cells out]
+  (comment "1, and the printing condition onto `out`, when the job converts")
+  (comment "and the embedder gave no output intent; else 0. `output-condition`")
+  (comment "unset or `Custom` is FOGRA51.")
+  (cells-drop out 0)
+  (if (== (jb-converting job) 0) (return 0))
+  (if (== (jb-has-intent job) 1) (return 0))
+  (let [^Cells cond (new-cells) ^I32 given (jb-text job (jb-output-condition) cond)]
+    (if (or (== given 0) (== (jb-press-is cond 0) 1))
+      (let [^I32 start (jb-press-name-at 0 11) ^I32 n (jb-press-name-at 0 12) ^:mut ^I32 i 0]
+        (while (< i n) (do (cells-push out (jb-press-name-at 0 (+ start i))) (set i (+ i 1))))
+        (return 1)))
+    (let [^:mut ^I32 j 0]
+      (while (< j (cells-len cond)) (do (cells-push out (cells-at cond j)) (set j (+ j 1)))))
+    (return 1)))
+
+(defn ^:pub ^I32 jb-press-known [^Cells job]
+  (comment "Which of nome's four catalogued conditions the job's press pack")
+  (comment "would be -- 0 FOGRA51, 1 CGATS21-2-CRPC6, 2 CGATS21-2-CRPC5, 3")
+  (comment "JCS2011 -- or -1 (no pack wanted, or another condition): the")
+  (comment "refusal at emit names the pack by it (`pd-transform`).")
+  (let [^Cells cond (new-cells)]
+    (if (== (jb-press-want job cond) 0) (return -1))
+    (let [^:mut ^I32 k 0]
+      (while (< k 4)
+        (do (if (== (jb-press-is cond (+ k 1)) 1) (return k))
+            (set k (+ k 1))))))
+  (return -1))
 
 (defn ^:pub ^I32 jb-packed [^Cells job]
   (comment "1 under `object-streams: on`.")

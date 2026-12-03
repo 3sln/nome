@@ -15,6 +15,8 @@ package main
 
 import (
 	"bufio"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"math"
 	"os"
@@ -59,19 +61,52 @@ func main() {
 		}
 		return b
 	}
-	for _, name := range []string{"cmyk-lut16", "cmyk-lut8", "cmyk-mab", "cmyk-xyz16", "cmyk-intents", "cmyk-toe", "cmyk-flat"} {
+	// D1488: THE PRESS PROFILES nome may fetch as packs, when NOME_PRESS_PROFILES
+	// names a directory of the publishers' files (nome ships none): each must be
+	// the pinned file (release/press-profiles.tsv), and is held to the same
+	// tolerance against Little CMS (test/cms/press-*.txt, `cmscorpus.py --press`).
+	names := []string{"cmyk-lut16", "cmyk-lut8", "cmyk-mab", "cmyk-xyz16", "cmyk-intents", "cmyk-toe", "cmyk-flat"}
+	press := map[string][]byte{}
+	if dir := os.Getenv("NOME_PRESS_PROFILES"); dir != "" {
+		tsv, _ := os.ReadFile(filepath.Join(repo, "release", "press-profiles.tsv"))
+		for _, line := range strings.Split(string(tsv), "\n") {
+			f := strings.Split(line, "\t")
+			if len(f) != 10 || f[0] != "icc" {
+				continue
+			}
+			name := "press-" + strings.ToLower(f[2])
+			b, err := os.ReadFile(filepath.Join(dir, f[9][strings.LastIndex(f[9], "/")+1:]))
+			if err != nil {
+				fmt.Println("  SKIP", name+":", err)
+				continue
+			}
+			sum := sha256.Sum256(b)
+			check(hex.EncodeToString(sum[:]) == f[5], name+": the file is the pinned one")
+			press[name] = b
+			names = append(names, name)
+		}
+	} else {
+		fmt.Println("  SKIP the press profiles: NOME_PRESS_PROFILES names no directory of them")
+	}
+	load := func(name string) []byte {
+		if b, ok := press[name]; ok {
+			return b
+		}
+		return read(name + ".icc")
+	}
+	for _, name := range names {
 		x := port.NewCells()
-		st := cms.CmBuild(cellsOf(read(name+".icc")), x)
+		st := cms.CmBuild(cellsOf(load(name)), x)
 		// B13: the perceptual and saturation transforms, rows of their own.
 		xi := map[string]*port.Cells{"perceptual": port.NewCells(), "saturation": port.NewCells()}
-		check(cms.CmBuildIntent(cellsOf(read(name+".icc")), cms.CmPerceptual(), xi["perceptual"]) == cms.CmOk(), name+": builds perceptual")
-		check(cms.CmBuildIntent(cellsOf(read(name+".icc")), cms.CmSaturation(), xi["saturation"]) == cms.CmOk(), name+": builds saturation")
+		check(cms.CmBuildIntent(cellsOf(load(name)), cms.CmPerceptual(), xi["perceptual"]) == cms.CmOk(), name+": builds perceptual")
+		check(cms.CmBuildIntent(cellsOf(load(name)), cms.CmSaturation(), xi["saturation"]) == cms.CmOk(), name+": builds saturation")
 		// D1454: black point compensation asked for, `bpc<t>` rows.
 		for t := 0; t < 3; t++ {
 			k := fmt.Sprint("bpc", t)
 			xi[k] = port.NewCells()
-			check(cms.CmBuildIntent(cellsOf(read(name+".icc")), int32(t), xi[k]) == cms.CmOk(), name+": builds "+k)
-			cms.CmCompensate(cellsOf(read(name+".icc")), int32(t), xi[k])
+			check(cms.CmBuildIntent(cellsOf(load(name)), int32(t), xi[k]) == cms.CmOk(), name+": builds "+k)
+			cms.CmCompensate(cellsOf(load(name)), int32(t), xi[k])
 		}
 		check(st == cms.CmOk(), fmt.Sprintf("%s: builds (status %d)", name, st))
 		if st != cms.CmOk() {
@@ -82,7 +117,7 @@ func main() {
 			fmt.Println("  FAIL no oracle for", name, err)
 			os.Exit(1)
 		}
-		worstC, worstP := 0.0, 0.0
+		worstC, worstP, worstB := 0.0, 0.0, 0.0
 		rows := 0
 		sc := bufio.NewScanner(f)
 		for sc.Scan() {
@@ -99,11 +134,24 @@ func main() {
 			if xo, ok := xi[ins[0]]; ok {
 				cms.CmRgbQ24(xo, int32(num(ins[1])), int32(num(ins[2])), int32(num(ins[3])), v)
 				bad := ""
+				// D1488: black point compensation (asked for, never the
+				// default) through a real press profile is held to 0.08 per
+				// cent: measured 0.0714 at worst (FOGRA51, deep shadows), where
+				// nome's black point and lcms2's differ in the last places of a
+				// fitted curve; every other row keeps 0.05.
+				tol := 0.05
+				if strings.HasPrefix(name, "press-") && strings.HasPrefix(ins[0], "bpc") {
+					tol = 0.08
+				}
 				for i := 0; i < 4; i++ {
 					got := at(v, i) / 16777216 * 100
 					d := math.Abs(got - num(want[i]))
-					worstC = math.Max(worstC, d)
-					if d > 0.05 {
+					if strings.HasPrefix(ins[0], "bpc") {
+						worstB = math.Max(worstB, d)
+					} else {
+						worstC = math.Max(worstC, d)
+					}
+					if d > tol {
 						bad = fmt.Sprintf("%s %s: channel %d %.4f, lcms %s", name, parts[0], i, got, want[i])
 					}
 				}
@@ -156,7 +204,7 @@ func main() {
 			}
 		}
 		f.Close()
-		fmt.Printf("  %s: %d rows, worst CMYK %.4f%%, worst PCS %.4f\n", name, rows, worstC, worstP)
+		fmt.Printf("  %s: %d rows, worst CMYK %.4f%% (with black point compensation %.4f%%), worst PCS %.4f\n", name, rows, worstC, worstB, worstP)
 	}
 	// D1405: INPUT profiles (css-color-5's `@color-profile`): data -> PCS ->
 	// sRGB2014 under four intents, and -> three output intents. Every

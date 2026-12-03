@@ -1,0 +1,26 @@
+# D1488, 2026-12-03: NOME_PRESS_PROFILES=DIR kin/scripts/cms "" -v, DIR holding the four registry files
+# (each checked against its pinned SHA-256); the oracle is test/cms/press-*.txt from
+# kin/scripts/cmscorpus.py --press DIR (transicc, Little CMS). Tolerances: CMYK 0.05 per cent,
+# PCS 0.01; black point compensation through a press profile 0.08.
+  cmyk-lut16: 3540 rows, worst CMYK 0.0190% (with black point compensation 0.0214%), worst PCS 0.0031
+  cmyk-lut8: 3540 rows, worst CMYK 0.0249% (with black point compensation 0.0356%), worst PCS 0.0031
+  cmyk-mab: 3540 rows, worst CMYK 0.0148% (with black point compensation 0.0152%), worst PCS 0.0033
+  cmyk-xyz16: 3540 rows, worst CMYK 0.0143% (with black point compensation 0.0124%), worst PCS 0.0031
+  cmyk-intents: 3540 rows, worst CMYK 0.0193% (with black point compensation 0.0219%), worst PCS 0.0031
+  cmyk-toe: 3540 rows, worst CMYK 0.0257% (with black point compensation 0.0335%), worst PCS 0.0016
+  cmyk-flat: 3540 rows, worst CMYK 0.0257% (with black point compensation 0.0421%), worst PCS 0.0016
+  press-fogra51: 3540 rows, worst CMYK 0.0398% (with black point compensation 0.0714%), worst PCS 0.0039
+  press-cgats21-2-crpc6: 3540 rows, worst CMYK 0.0385% (with black point compensation 0.0555%), worst PCS 0.0039
+  press-cgats21-2-crpc5: 3540 rows, worst CMYK 0.0427% (with black point compensation 0.0415%), worst PCS 0.0039
+  press-jcs2011: 3540 rows, worst CMYK 0.0327% (with black point compensation 0.0258%), worst PCS 0.0034
+  input gray: 920 rows, worst sRGB 0.0116 (of 255), worst CMYK 0.0094%
+  input rgb: 4272 rows, worst sRGB 0.0039 (of 255), worst CMYK 0.0144%
+  input rgb-curv: 4272 rows, worst sRGB 0.0506 (of 255), worst CMYK 0.0242%
+  input rgb-para: 4272 rows, worst sRGB 0.0506 (of 255), worst CMYK 0.0154%
+  input cmyk-input: 2308 rows, worst sRGB 0.0234 (of 255), worst CMYK 0.0122%
+  input cmyk-lut16: 2308 rows, worst sRGB 0.0234 (of 255), worst CMYK 0.0162%
+  input cmyk-mab: 2308 rows, worst sRGB 0.0273 (of 255), worst CMYK 0.0138%
+  input cmyk-xyz16: 2308 rows, worst sRGB 0.1167 (of 255), worst CMYK 0.0342%
+  input cmyk-lut8: 2308 rows, worst sRGB 0.0311 (of 255), worst CMYK 0.0158%
+  input cmyk-toe: 2308 rows, worst sRGB 0.0233 (of 255), worst CMYK 0.0092%
+  ok   cms: 74669 of 74669

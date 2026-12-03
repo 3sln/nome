@@ -53,6 +53,12 @@ public static class Pdfjob {
     public static int JbOutputIntent() {
         return 14;
     }
+    public static int JbOutputRegistry() {
+        return 15;
+    }
+    public static int JbOutputInfo() {
+        return 16;
+    }
     public static int JbName() {
         return 0;
     }
@@ -753,6 +759,26 @@ public static class Pdfjob {
         JbPushBlob(job, profile);
         return 0;
     }
+    public static int JbIntentPack(nome.Port.Cells job, byte[] profile, byte[] condition, byte[] info) {
+        // D1488: the output intent a press profile pack answered: the
+        // verified profile, the printing condition it characterises (the
+        // registry's reference name, `FOGRA51`), a mark that the name is
+        // the ICC registry's, and the profile's description -- what
+        // the writer puts in `/OutputConditionIdentifier`, `/RegistryName`
+        // and `/Info` (ISO 15930-7 6.2.4). Only a host registering a pack
+        // calls this, on its copy of the config.
+        JbIntent(job, profile);
+        nome.Port.CellsPush(job, 1);
+        nome.Port.CellsPush(job, JbOutputCondition());
+        JbPushBlob(job, condition);
+        nome.Port.CellsPush(job, 1);
+        nome.Port.CellsPush(job, JbOutputRegistry());
+        nome.Port.CellsPush(job, 0);
+        nome.Port.CellsPush(job, 1);
+        nome.Port.CellsPush(job, JbOutputInfo());
+        JbPushBlob(job, info);
+        return 0;
+    }
     public static int JbWithProfiles(nome.Port.Cells job, nome.Port.Cells profiles, nome.Port.Cells @out) {
         // D1405: `job` and then the document's `@color-profile` table
         // (`nome.colorprofile`) as a record of its own (kind 4: its length,
@@ -877,6 +903,82 @@ public static class Pdfjob {
             return 0;
         }
         return Colourwords.XwCells(job, at + 1, nome.Port.CellsAt(job, at), Colourwords.XwCmyk());
+    }
+    internal static readonly int[] JbPressNames = new int[] {
+        6, 13, 6, 19, 7, 26, 15, 41, 15, 56, 7, 63, 7, 99, 117, 115,
+        116, 111, 109, 102, 111, 103, 114, 97, 53, 49, 99, 103, 97, 116, 115, 50,
+        49, 45, 50, 45, 99, 114, 112, 99, 54, 99, 103, 97, 116, 115, 50, 49,
+        45, 50, 45, 99, 114, 112, 99, 53, 106, 99, 115, 50, 48, 49, 49, 70,
+        79, 71, 82, 65, 53, 49
+    };
+    internal static int JbPressIs(nome.Port.Cells c, int k) {
+        // 1 when `c` is press name `k`, ASCII case-insensitively.
+        int start = JbPressNames[1 + (k * 2)];
+        int n = JbPressNames[2 + (k * 2)];
+        int i = 0;
+        if (n != nome.Port.CellsLen(c)) {
+            return 0;
+        }
+        while (i < n) {
+            int ch = nome.Port.CellsAt(c, i);
+            int low = ch;
+            if ((ch >= 65) && (ch <= 90)) {
+                low = ch + 32;
+            }
+            if (low != JbPressNames[start + i]) {
+                return 0;
+            }
+            i += 1;
+        }
+        return 1;
+    }
+    public static int JbPressWant(nome.Port.Cells job, nome.Port.Cells @out) {
+        // 1, and the printing condition onto `out`, when the job converts
+        // and the embedder gave no output intent; else 0. `output-condition`
+        // unset or `Custom` is FOGRA51.
+        nome.Port.CellsDrop(@out, 0);
+        if (JbConverting(job) == 0) {
+            return 0;
+        }
+        if (JbHasIntent(job) == 1) {
+            return 0;
+        }
+        nome.Port.Cells cond = nome.Port.NewCells();
+        int given = JbText(job, JbOutputCondition(), cond);
+        if ((given == 0) || (JbPressIs(cond, 0) == 1)) {
+            int start = JbPressNames[11];
+            int n = JbPressNames[12];
+            int i = 0;
+            while (i < n) {
+                nome.Port.CellsPush(@out, JbPressNames[start + i]);
+                i += 1;
+            }
+            return 1;
+        }
+        int j = 0;
+        while (j < nome.Port.CellsLen(cond)) {
+            nome.Port.CellsPush(@out, nome.Port.CellsAt(cond, j));
+            j += 1;
+        }
+        return 1;
+    }
+    public static int JbPressKnown(nome.Port.Cells job) {
+        // Which of nome's four catalogued conditions the job's press pack
+        // would be -- 0 FOGRA51, 1 CGATS21-2-CRPC6, 2 CGATS21-2-CRPC5, 3
+        // JCS2011 -- or -1 (no pack wanted, or another condition): the
+        // refusal at emit names the pack by it (`pd-transform`).
+        nome.Port.Cells cond = nome.Port.NewCells();
+        if (JbPressWant(job, cond) == 0) {
+            return -1;
+        }
+        int k = 0;
+        while (k < 4) {
+            if (JbPressIs(cond, k + 1) == 1) {
+                return k;
+            }
+            k += 1;
+        }
+        return -1;
     }
     public static int JbPacked(nome.Port.Cells job) {
         // 1 under `object-streams: on`.

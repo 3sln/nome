@@ -75,6 +75,14 @@ func JbOutputIntent() int32 {
 	return 14
 }
 
+func JbOutputRegistry() int32 {
+	return 15
+}
+
+func JbOutputInfo() int32 {
+	return 16
+}
+
 func JbName() int32 {
 	return 0
 }
@@ -820,6 +828,27 @@ func JbIntent(job *port.Cells, profile []byte) int32 {
 	return 0
 }
 
+func JbIntentPack(job *port.Cells, profile []byte, condition []byte, info []byte) int32 {
+	// D1488: the output intent a press profile pack answered: the
+	// verified profile, the printing condition it characterises (the
+	// registry's reference name, `FOGRA51`), a mark that the name is
+	// the ICC registry's, and the profile's description -- what
+	// the writer puts in `/OutputConditionIdentifier`, `/RegistryName`
+	// and `/Info` (ISO 15930-7 6.2.4). Only a host registering a pack
+	// calls this, on its copy of the config.
+	JbIntent(job, profile)
+	port.CellsPush(job, 1)
+	port.CellsPush(job, JbOutputCondition())
+	jbPushBlob(job, condition)
+	port.CellsPush(job, 1)
+	port.CellsPush(job, JbOutputRegistry())
+	port.CellsPush(job, 0)
+	port.CellsPush(job, 1)
+	port.CellsPush(job, JbOutputInfo())
+	jbPushBlob(job, info)
+	return 0
+}
+
 func JbWithProfiles(job *port.Cells, profiles *port.Cells, out *port.Cells) int32 {
 	jobV := job.V
 	profilesV := profiles.V
@@ -959,6 +988,87 @@ func JbConverting(job *port.Cells) int32 {
 		return 0
 	}
 	return colourwords.XwCells(job, at+1, jobV[at], colourwords.XwCmyk())
+}
+
+var jbPressNames [70]int32 = [70]int32{
+	6, 13, 6, 19, 7, 26, 15, 41, 15, 56, 7, 63, 7, 99, 117, 115,
+	116, 111, 109, 102, 111, 103, 114, 97, 53, 49, 99, 103, 97, 116, 115, 50,
+	49, 45, 50, 45, 99, 114, 112, 99, 54, 99, 103, 97, 116, 115, 50, 49,
+	45, 50, 45, 99, 114, 112, 99, 53, 106, 99, 115, 50, 48, 49, 49, 70,
+	79, 71, 82, 65, 53, 49,
+}
+
+func jbPressIs(c *port.Cells, k int32) int32 {
+	cV := c.V
+	// 1 when `c` is press name `k`, ASCII case-insensitively.
+	var start int32 = jbPressNames[1+(k*2)]
+	var n int32 = jbPressNames[2+(k*2)]
+	var i int32 = 0
+	if n != int32(len(cV)) {
+		return 0
+	}
+	for i < n {
+		var ch int32 = cV[i]
+		var low int32 = ch
+		if (ch >= 65) && (ch <= 90) {
+			low = ch + 32
+		}
+		if low != jbPressNames[start+i] {
+			return 0
+		}
+		i += 1
+	}
+	return 1
+}
+
+func JbPressWant(job *port.Cells, out *port.Cells) int32 {
+	// 1, and the printing condition onto `out`, when the job converts
+	// and the embedder gave no output intent; else 0. `output-condition`
+	// unset or `Custom` is FOGRA51.
+	port.CellsDrop(out, 0)
+	if JbConverting(job) == 0 {
+		return 0
+	}
+	if JbHasIntent(job) == 1 {
+		return 0
+	}
+	var cond *port.Cells = port.NewCells()
+	var given int32 = JbText(job, JbOutputCondition(), cond)
+	if (given == 0) || (jbPressIs(cond, 0) == 1) {
+		var start int32 = jbPressNames[11]
+		var n int32 = jbPressNames[12]
+		var i int32 = 0
+		for i < n {
+			port.CellsPush(out, jbPressNames[start+i])
+			i += 1
+		}
+		return 1
+	}
+	var j int32 = 0
+	for j < port.CellsLen(cond) {
+		port.CellsPush(out, port.CellsAt(cond, j))
+		j += 1
+	}
+	return 1
+}
+
+func JbPressKnown(job *port.Cells) int32 {
+	// Which of nome's four catalogued conditions the job's press pack
+	// would be -- 0 FOGRA51, 1 CGATS21-2-CRPC6, 2 CGATS21-2-CRPC5, 3
+	// JCS2011 -- or -1 (no pack wanted, or another condition): the
+	// refusal at emit names the pack by it (`pd-transform`).
+	var cond *port.Cells = port.NewCells()
+	if JbPressWant(job, cond) == 0 {
+		return -1
+	}
+	var k int32 = 0
+	for k < 4 {
+		if jbPressIs(cond, k+1) == 1 {
+			return k
+		}
+		k += 1
+	}
+	return -1
 }
 
 func JbPacked(job *port.Cells) int32 {

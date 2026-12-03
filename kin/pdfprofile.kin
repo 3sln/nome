@@ -37,11 +37,11 @@
                                    pw-hex-string pw-objects pw-xref]]
             [nome.deflate :refer [dz-zlib]]
             [nome.pdfattach :refer [pa-xmp]]
-            [nome.pdfjob :refer [jb-pdfx jb-text jb-output-intent jb-output-condition]]
+            [nome.pdfjob :refer [jb-pdfx jb-text jb-text-at jb-output-intent jb-output-condition jb-output-registry jb-output-info]]
             [nome.colourwords :refer [xw-write xw-xmp-x-start xw-xmp-x1a xw-xmp-x3 xw-xmp-x4 xw-xmp-trapped
                                       xw-xmp-doc-start xw-xmp-doc-end xw-icc-cmyk xw-intent-x xw-intent-info
                                       xw-intent-profile xw-version-key xw-conformance-key xw-trapped
-                                      xw-v-x1a xw-v-x3 xw-v-x4]]
+                                      xw-v-x1a xw-v-x3 xw-v-x4 xw-intent-registry]]
             [kin.lang :refer [defn declarefn return let set while if do comment panic
                               + - * quot rem < > <= >= == != and or]]))
 
@@ -344,6 +344,13 @@
           (px-write out (px-filter)) (pw-stream out zout) (pw-close out)
           (pw-open out xref) (xw-write out (xw-intent-x))
           (pm-literal out cond)
+          (comment "D1488: a press profile pack's intent names the ICC")
+          (comment "registry its condition is registered in, and the")
+          (comment "profile's description as `/Info`; the embedder's says")
+          (comment "its condition twice, as it always has.")
+          (if (>= (jb-text-at job (jb-output-registry)) 0)
+            (do (xw-write out (xw-intent-registry))
+                (jb-text job (jb-output-info) cond)))
           (xw-write out (xw-intent-info))
           (pm-literal out cond)
           (xw-write out (xw-intent-profile)) (pw-ref out profile)

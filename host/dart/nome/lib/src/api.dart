@@ -74,6 +74,8 @@ class NomeConfig {
     this.fileRoot,
     this.fileExtensions = const [],
     this.packs = const [],
+    this.outputIntent,
+    this.packHandler,
   });
 
   /// Settings by name, such as `{'pdf-ua': 'yes', 'pdf-a': 'PDF/A-2b'}`.
@@ -99,6 +101,98 @@ class NomeConfig {
 
   /// Resource packs (`nome-pack-NAME-V.nomepack` bytes), each checked whole before anything is registered.
   final List<Uint8List> packs;
+
+  /// The press's CMYK ICC profile (B13): PDF/X's output intent, and what sRGB converts to with `pdf-x` or
+  /// `color-conversion: cmyk`. Without one, such a job asks [packHandler] for its condition's press profile pack (D1488).
+  final Uint8List? outputIntent;
+
+  /// Who answers what a render needs and nobody registered (D1462): dictionaries, word lists, font packs and, for a CMYK
+  /// job with no [outputIntent], the press profile (D1488). Null: nothing is asked.
+  final PackHandler? packHandler;
+}
+
+/// A pack handler's mode (emon's): never asks and fetches nothing; cache asks the hook and uses what is present, never the
+/// network; auto fetches.
+enum PacksMode {
+  never(1),
+  cache(2),
+  auto(3);
+
+  const PacksMode(this.code);
+
+  final int code;
+}
+
+/// One resource a render needs (kin's request line): `kind` hyphenation, segmentation, font or icc (a press profile).
+class PackRequest {
+  PackRequest._(this.reason, this.want, this.kind, this.pack, this.tag, this.format, this.bytes, this.sha256, this.licence,
+      this.redistributable, this.version, this.urls, this.fallback);
+
+  final String reason, want, kind, pack, tag, format, sha256, licence, version, fallback;
+  final int bytes;
+
+  /// False: nome never ships it (copyleft-only, or a press profile): the user's choice.
+  final bool redistributable;
+  final List<String> urls;
+}
+
+/// What a hook may provide instead of bytes (D1488): a size and reads by offset, so nome needs no path or file handle.
+/// nome checks [size] against the most a pack's file may be before reading a byte, then reads it whole: the file as its
+/// publisher serves it (`.icc`, `.icm`) or a ZIP holding it.
+abstract interface class PackSource {
+  int get size;
+
+  /// Up to `buffer.length` bytes from [offset] into [buffer]; how many it read (0 at the end).
+  int readAt(int offset, Uint8List buffer);
+}
+
+/// A hook's answer.
+class PackDecision {
+  const PackDecision._(this._action, [this._data, this._source]);
+
+  /// Leave it missing for this render; asked again next time.
+  const PackDecision.defer() : this._(0);
+
+  /// Fetch it (under [PacksMode.auto]) from its URLs with the library's fetcher.
+  const PackDecision.fetch() : this._(1);
+
+  /// Refuse it.
+  const PackDecision.decline() : this._(3);
+
+  /// The bytes themselves (or a ZIP of them), checked against the pins.
+  const PackDecision.provide(Uint8List data) : this._(2, data);
+
+  /// A source read by offset (D1488).
+  const PackDecision.provideSource(PackSource source) : this._(2, null, source);
+
+  final int _action;
+  final Uint8List? _data;
+  final PackSource? _source;
+}
+
+/// One status change (`state` 0 missing .. 6 declined); `source`, on ready: memory, cache, provided or download.
+class PackStatus {
+  PackStatus._(this.pack, this.state, this.done, this.total, this.mirror, this.reason, this.source);
+
+  final String pack, mirror, reason, source;
+  final int state, done, total;
+}
+
+/// Who answers a render's pack requests (D1462, docs/research/pack-requests.md): the hook is asked synchronously, during
+/// [Nome.render]. [cacheDir] null is the `nome` command's cache, '' none.
+class PackHandler {
+  const PackHandler({this.mode = PacksMode.never, this.required = false, this.cacheDir, this.mirrors = const [], this.replaceMirrors = false,
+      this.onPackNeeded, this.onPackStatus});
+
+  final PacksMode mode;
+
+  /// A request that ends without its bytes fails the render instead of falling back (D1473).
+  final bool required;
+  final String? cacheDir;
+  final List<String> mirrors;
+  final bool replaceMirrors;
+  final PackDecision Function(PackRequest request)? onPackNeeded;
+  final void Function(PackStatus status)? onPackStatus;
 }
 
 /// An engine: configured once, then renders any number of documents. Call [close] when done (a finalizer frees it otherwise).
@@ -108,17 +202,37 @@ class Nome implements Finalizable {
   /// An engine for [config]. Throws [NomeException] when nome refuses a setting, limit, file root or pack.
   factory Nome([NomeConfig config = const NomeConfig()]) {
     final cfg = c.nome_config_new();
+    _Packs? packs;
     try {
       _configure(cfg, config);
+      if (config.packHandler != null) packs = _Packs(cfg, config.packHandler!);
       final eng = c.nome_engine_new(cfg);
       if (eng == nullptr) throw _failure('the engine was not made');
       final nome = Nome._(eng);
+      nome._packs = packs;
       _finalizer.attach(nome, eng.cast(), detach: nome);
       return nome;
+    } catch (_) {
+      packs?.close();
+      packs = null;
+      rethrow;
     } finally {
-      c.nome_config_free(cfg);
+      // With a pack handler the config lives on: its notes are read through it, and [close] frees it.
+      if (packs == null) c.nome_config_free(cfg);
     }
   }
+
+  _Packs? _packs;
+
+  /// The notes pack requests left (`pack-WHAT:ID[: DETAIL]; fallback: ...`), drained; empty with no [PackHandler].
+  List<String> takePackNotes() =>
+      _packs == null ? const [] : _str(c.nome_config_pack_notes(_packs!.cfg)).split('\n').where((l) => l.isNotEmpty).toList();
+
+  /// One line over every pack the handler answered, by its last status (D1483).
+  String packSummary() => _packs == null ? '' : _str(c.nome_config_pack_summary(_packs!.cfg));
+
+  /// A JSON snapshot of the same (D1483).
+  String packStatusJson() => _packs == null ? '' : _str(c.nome_config_pack_status_json(_packs!.cfg));
 
   static final _finalizer = NativeFinalizer(Native.addressOf<NativeFunction<Void Function(Pointer<c.nome_engine>)>>(c.nome_engine_free).cast());
 
@@ -150,6 +264,101 @@ class Nome implements Finalizable {
     _finalizer.detach(this);
     c.nome_engine_free(_engine);
     _engine = nullptr;
+    _packs?.close();
+    _packs = null;
+  }
+}
+
+/// The callbacks a [PackHandler] runs through -- isolate-local: the C library calls them on this thread, during a render --
+/// what they last provided, and the config they were installed on.
+class _Packs {
+  _Packs(this.cfg, this.handler) {
+    using((arena) {
+      final dir = handler.cacheDir;
+      final (dp, dn) = dir == null ? (nullptr.cast<Uint8>(), 0) : _utf8(dir, arena);
+      final (mp, mn) = _utf8(handler.mirrors.join('\n'), arena);
+      final mode = handler.mode.code | (handler.required ? 16 : 0);
+      if (c.nome_config_packs(cfg, mode, dp, dn, mp, mn, handler.replaceMirrors ? 1 : 0, handler.onPackNeeded == null ? nullptr : hook.nativeFunction,
+              handler.onPackStatus == null ? nullptr : status.nativeFunction, nullptr, nullptr) !=
+          0) {
+        final why = _lastError('the pack handler was refused');
+        _closeCallbacks();
+        throw NomeException(why);
+      }
+    });
+  }
+
+  final Pointer<c.nome_config> cfg;
+  final PackHandler handler;
+  late final hook = NativeCallable<Void Function(Pointer<Void>, Pointer<c.nome_pack_request>, Pointer<c.nome_pack_decision>)>.isolateLocal(_hook);
+  late final status = NativeCallable<Void Function(Pointer<Void>, Pointer<c.nome_pack_status>)>.isolateLocal(_status);
+  late final readAt = NativeCallable<Int64 Function(Pointer<Void>, Int64, Pointer<Uint8>, Int64)>.isolateLocal(_readAt, exceptionalReturn: -1);
+  Pointer<Uint8> provided = nullptr;
+  PackSource? source;
+  bool closed = false;
+
+  static String _s(Pointer<Uint8> p) => p == nullptr ? '' : p.cast<Utf8>().toDartString();
+
+  void _hook(Pointer<Void> user, Pointer<c.nome_pack_request> rp, Pointer<c.nome_pack_decision> out) {
+    final r = rp.ref;
+    final urls = [for (var i = 0; i < r.url_count; i++) _s(r.urls[i])];
+    final req = PackRequest._(_s(r.reason), _s(r.want), _s(r.kind), _s(r.pack), _s(r.tag), _s(r.format), r.bytes, _s(r.sha256), _s(r.licence),
+        r.redistributable != 0, _s(r.version), urls, _s(r.fallback));
+    PackDecision d;
+    try {
+      d = handler.onPackNeeded!(req);
+    } catch (_) {
+      d = const PackDecision.decline(); // a hook that throws declines, as in every binding
+    }
+    if (provided != nullptr) malloc.free(provided);
+    provided = nullptr;
+    source = d._source;
+    out.ref.action = d._action;
+    final data = d._data;
+    if (data != null) {
+      provided = malloc<Uint8>(data.isEmpty ? 1 : data.length);
+      provided.asTypedList(data.length).setAll(0, data);
+      out.ref.data = provided;
+      out.ref.len = data.length;
+    } else if (source != null) {
+      out.ref.size = source!.size;
+      out.ref.read_at = readAt.nativeFunction;
+    }
+  }
+
+  int _readAt(Pointer<Void> s, int offset, Pointer<Uint8> buf, int len) {
+    final src = source;
+    if (src == null) return -1;
+    return src.readAt(offset, buf.asTypedList(len));
+  }
+
+  void _status(Pointer<Void> user, Pointer<c.nome_pack_status> sp) {
+    final s = sp.ref;
+    handler.onPackStatus!(PackStatus._(_s(s.pack), s.state, s.done, s.total, _s(s.mirror), _s(s.reason), _s(s.source)));
+  }
+
+  void _closeCallbacks() {
+    hook.close();
+    status.close();
+    readAt.close();
+    if (provided != nullptr) malloc.free(provided);
+    provided = nullptr;
+  }
+
+  void close() {
+    if (closed) return;
+    closed = true;
+    _closeCallbacks();
+    c.nome_config_free(cfg);
+  }
+}
+
+String _str(c.nome_str s) {
+  try {
+    if (s.ptr == nullptr || s.len <= 0) return '';
+    return utf8.decode(s.ptr.asTypedList(s.len), allowMalformed: true);
+  } finally {
+    c.nome_str_free(s);
   }
 }
 
@@ -194,6 +403,12 @@ void _configure(Pointer<c.nome_config> cfg, NomeConfig config) {
       final p = arena<Uint8>(pack.isEmpty ? 1 : pack.length);
       p.asTypedList(pack.length).setAll(0, pack);
       if (c.nome_config_pack(cfg, p, pack.length) != 0) throw _failure('pack refused');
+    }
+    final intent = config.outputIntent;
+    if (intent != null) {
+      final p = arena<Uint8>(intent.isEmpty ? 1 : intent.length);
+      p.asTypedList(intent.length).setAll(0, intent);
+      if (c.nome_config_output_intent(cfg, p, intent.length) != 0) throw NomeException(_lastError('output intent refused'));
     }
   });
 }

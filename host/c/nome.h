@@ -195,7 +195,19 @@ typedef struct {
     const char *const *urls;
     int32_t url_count;
 } nome_pack_request;
-typedef struct { int32_t action; const uint8_t *data; int32_t len; } nome_pack_decision;
+/* D1488: a hook may PROVIDE a source instead of bytes -- `size`, and
+ * `read_at(source, offset, buf, len)` answering how many bytes it read (0 at
+ * the end, -1 an error) -- with `data` NULL: nome checks `size` against the
+ * most a pack's file may be before reading a byte, reads it whole before the
+ * render returns, and never needs a path. It may hold the file or a ZIP of it
+ * (`.icc`, `.icm`, `.zip`). The three fields after `len` are new; nome zeroes
+ * them before the hook, so a hook built before ignores them. */
+typedef struct {
+    int32_t action; const uint8_t *data; int32_t len;
+    int64_t size;
+    int64_t (*read_at)(void *source, int64_t offset, uint8_t *buf, int64_t len);
+    void *source;
+} nome_pack_decision;
 typedef struct {
     const char *pack; int32_t state; int64_t done, total;
     const char *mirror, *reason, *source; /* source on READY: memory, cache, provided, download */

@@ -62,6 +62,20 @@ rule: every real profile belongs to somebody). Revisit if a profile's licence
 is confirmed; the hash-and-terms pattern of `test/icc/sRGB2014-LICENSE.txt`
 is how one would be pinned.
 
+**D1488: a press profile as a pack.** The licences were read in D1485
+(press-profile-pack.md). nome still ships none; it now records where the
+publishers serve four and what they hash to (`release/press-profiles.tsv`:
+FOGRA51 from the ICC registry with ECI's zip as the fallback, and
+CGATS21-2-CRPC6, CGATS21-2-CRPC5, JCS2011), and a job with no output intent
+asks the config's `Packs` for its condition's (pack-requests.md section 10).
+Step 1 of that note, run: `nome.cms` on the four real profiles against
+`transicc` on the fixtures' sample tables (`cmscorpus.py --press DIR`,
+`NOME_PRESS_PROFILES=DIR bb cms`): relative colorimetric, perceptual and
+saturation within 0.0427 per cent of Little CMS's CMYK at worst (SWOP 2013),
+the PCS within 0.0039; black point compensation within 0.0714 (FOGRA51's
+deepest shadows), above the fixtures' 0.05, so the press rows with it are
+held to 0.08 (docs/research/data/d1488/cms-press.txt).
+
 ## PDF/X, and validating it
 
 veraPDF has flavours 1a..4e, ua1, ua2, wt1r, wt1a -- PDF/A and PDF/UA, no
@@ -88,7 +102,8 @@ would be the next oracle.
 * ~~Perceptual/saturation intents and black point compensation~~ (D1380;
   BPC on request D1454, `black-point-compensation: on`); `mpet` float tables
   are not read by decision (D1454, SPEC); `/TR` is not written by decision
-  (D1454); a press profile to ship is an owner decision.
+  (D1454); ~~a press profile to ship~~ (D1488: a pack the user's handler
+  fetches; nome ships none).
 * device-cmyk() through SVG paint, gradient stops and decorations with their
   own colour; `@color-profile` with `color()`.
 * RGB image conversion (an image keeps its own space, by design; X-1a

@@ -1408,6 +1408,61 @@ pub unsafe extern "C" fn nome_pack_report(tp: *const u8, tn: i32, json: i32) -> 
     said(String::from_utf8_lossy(&out).into_owned())
 }
 
+/// D1488: the press profile request a config's job makes (`pq-press-requests`;
+/// an empty catalogue is nome's), and registering what a `Packs` got for it on
+/// a config (`jb-intent-pack`).
+#[no_mangle]
+pub unsafe extern "C" fn nome_pack_press_requests(cfg: i32, cp: *const u8, cn: i32, mp: *const u8, mn: i32, replace: i32) -> i32 {
+    let (cat, mirrors) = (bytes(cp, cn), bytes(mp, mn));
+    let out = CONFIGS.with(|c| c.borrow().get(cfg as usize).map(|k| k.pack_press_requests(&cat, &mirrors, replace == 1)).unwrap_or_default());
+    said(String::from_utf8_lossy(&out).into_owned())
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_config_intent_pack(cfg: i32, dp: *const u8, dn: i32, tp: *const u8, tn: i32, ip: *const u8, in_: i32) {
+    let (data, cond, info) = (bytes(dp, dn), text(tp, tn), text(ip, in_));
+    CONFIGS.with(|c| {
+        if let Some(k) = c.borrow_mut().get_mut(cfg as usize) { k.output_intent_pack(&data, &cond, &info); }
+    });
+}
+
+/// D1488: what a source gave, as a pack's bytes (`pq-unpack`): -CODE for a
+/// refusal; else the entry's length, the entry in the result buffer (0: the
+/// bytes themselves are the pack's).
+#[no_mangle]
+pub unsafe extern "C" fn nome_pack_unpack(dp: *const u8, dn: i32, cp: *const u8, cn: i32, pp: *const u8, pn: i32,
+                                          up: *const u8, un: i32, size: i32, sp: *const u8, sn: i32) -> i32 {
+    let mut cat = bytes(cp, cn);
+    if cat.is_empty() { nome::packreq::pq_builtin(&mut cat); }
+    let mut out = Vec::new();
+    let code = nome::packreq::pq_unpack(&bytes(dp, dn), &cat, &bytes(pp, pn), &bytes(up, un), size, &bytes(sp, sn), &mut out);
+    if code != 0 { return -code; }
+    let n = out.len() as i32;
+    RESULT.with(|r| *r.borrow_mut() = out);
+    n
+}
+
+#[no_mangle]
+pub extern "C" fn nome_pack_unpack_why(code: i32, limit: i32) -> i32 {
+    let mut out = Vec::new();
+    nome::packreq::pq_unpack_why(code, limit, &mut out);
+    said(String::from_utf8_lossy(&out).into_owned())
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_pack_url_max(cp: *const u8, cn: i32, pp: *const u8, pn: i32, up: *const u8, un: i32, size: i32) -> i32 {
+    let mut cat = bytes(cp, cn);
+    if cat.is_empty() { nome::packreq::pq_builtin(&mut cat); }
+    nome::packreq::pq_url_max(&cat, &bytes(pp, pn), &bytes(up, un), size)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_pack_source_max(cp: *const u8, cn: i32, pp: *const u8, pn: i32, size: i32) -> i32 {
+    let mut cat = bytes(cp, cn);
+    if cat.is_empty() { nome::packreq::pq_builtin(&mut cat); }
+    nome::packreq::pq_source_max(&cat, &bytes(pp, pn), size)
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn nome_pack_note(what: i32, ip: *const u8, in_: i32, dp: *const u8, dn: i32,
                                         fp: *const u8, fln: i32) -> i32 {

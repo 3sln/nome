@@ -146,4 +146,11 @@ cfg := nome.NewConfig().Packs(pk)
 engine, err := nome.New(cfg) // and pdf, err := engine.Render(source, medium)
 for _, n := range pk.TakeNotes() { log.Println(n) } // pack-declined:...; fallback: ...
 ```
+
+A CMYK or PDF/X job with no `OutputIntent` asks for its press profile the
+same way (D1488; `r.Kind == "icc"`, FOGRA51 unless `output-condition` names
+another; [settings](../settings.md#cmyk-and-pdfx)). A handler may provide a
+`PackSource` -- `io.ReaderAt` and `Size()`, such as an `*io.SectionReader` --
+instead of bytes, holding the `.icc`, `.icm` or the publisher's `.zip`:
+`nome.PackDecision{Action: nome.PackProvide, Source: io.NewSectionReader(f, 0, size)}`.
 The document input is a built DOM; `Expand(html)` is the HTML compiler and `ExpandTree`. To feed a DOM from a parser you bring, see [Bring your own parser](dom-input.md).

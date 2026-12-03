@@ -294,3 +294,59 @@ rest fit. Sizes and times are 64-bit in kin.
   `pack_summary()`/`pack_status_json()`, the pod's `config-pack-status`. The CLI
   keeps its stderr hints: it has one process per run and no embedder to read a
   table.
+
+## 10. D1488: the press profile as a pack, and a byte source
+
+Owner decisions 2026-12-03 (docs/research/press-profile-pack.md): FOGRA51
+(PSO Coated v3) from the ICC registry's plain `.icc` is the default; ECI's
+`pso-coated_v3.zip` is the fallback, read by a small zip reader in kin; the
+other registered conditions are listed; nome ships and mirrors no profile.
+
+**The request (kin).** Press profiles are catalogue rows like any other
+(`release/press-profiles.tsv`, appended to `pq-cat` by `packcat.py`): kind
+`icc`, `tags` the ICC characterisation registry's name (FOGRA51,
+CGATS21-2-CRPC6, CGATS21-2-CRPC5, JCS2011), `version` the profile's `desc`;
+kind `zip`, `tags` the profile's id and `format` `zip:ENTRY`, an archive that
+carries the same bytes. `pq-press-requests` writes one request line (reason
+`missing-output-intent`) IF AND ONLY IF the job converts (`color-conversion:
+cmyk` or a PDF/X claim) and has no output intent (`pq-press-want`); the
+condition is `output-condition`, and unset or `Custom` is FOGRA51. Its URLs:
+the registry's, the app's mirrors, then the publisher's zip. A condition with
+no row asks nothing. What is obtained is registered on the copy of the config
+by `jb-intent-pack` (profile, condition, the profile's description), so the
+writer adds `/RegistryName (http://www.color.org)` and `/Info (desc)`; an
+embedder's intent is written as before. Nothing obtained: today's refusal,
+`pdfx-needs-output-intent` / `color-conversion-needs-output-intent`, whose
+text now names the pack (`pq-press-known`).
+
+**What a source may be (kin).** `pq-unpack` takes whatever bytes a fetcher
+or handler gave: not a ZIP, they are `pq-verify`d as always; a ZIP from one of
+the pack's `zip` URLs (or of a `zip` row's exact size) must be that row's
+bytes (size, SHA-256) and its pinned entry is read; any other ZIP (a
+handler's: ECI, Idealliance, VIGC and JPMA all ship zips) is searched for a
+`.icc`/`.icm` entry of the pinned size. The entry then passes the profile's
+own pins. `nome.packzip` reads the central directory (an ECI zip's local
+header has no sizes: flag bit 3), stored or deflated entries through
+`nome.inflate` (raw, `iz-raw-limit`), and refuses by name encryption, ZIP64,
+more than one disk, other methods, a missing or wrongly sized entry, a stream
+that would inflate past the pinned size, and an archive cut short. A fetch of
+a `zip` URL may answer the archive's pinned size (`pq-url-max`); a handler's
+source may hold the larger of the pins and `NOME_LIMIT_RESOURCE`
+(`pq-source-max`, 32 MiB by default), checked BEFORE the host reads it.
+
+**The byte source (hosts).** A handler's PROVIDE still takes bytes. It may
+instead hand nome a source: its size, then reads by offset, so nome checks the
+size against `pq-source-max` before reading a byte and never needs a path or
+a file handle. nome reads it whole (a ZIP's directory is at its end, so a
+stream would be buffered anyway, and the cap bounds it), then `pq-unpack`s.
+
+| Binding | A source | Bytes still |
+| --- | --- | --- |
+| Go | `PackSource` = `io.ReaderAt` + `Size() int64` (`*bytes.Reader`, `*io.SectionReader`): `PackDecision{Action: PackProvide, Source: s}` | `Data` |
+| Rust | trait `PackSource { size(); read_at(offset, buf) }`, `PackDecision::ProvideSource(Box<dyn PackSource>)` | `Provide(Vec<u8>)` |
+| Java | interface `Packs.PackSource { size(); read(offset, buf, off, len) }`, `PackSource.of(byte[])`, `PackSource.of(SeekableByteChannel)`; `PackDecision.provide(PackSource)` | `provide(byte[])` |
+| C# | a `Stream`: `PackDecision.Provide(Stream)`; a seekable one's `Length` is checked first, another is read to the cap | `Provide(byte[])` |
+| JS | `{action: "provide", data: Blob}` (size, then `slice().arrayBuffer()`), or a `ReadableStream` (read to the cap) | `Uint8Array`, `ArrayBuffer` |
+| C | `nome_pack_decision` gains `size`, `read_at(source, offset, buf, len)` and `source` after its three fields; nome zeroes them before the hook, so a hook built before ignores them | `data`, `len` |
+| C++ | `PackDecision::provide_source(size, std::function<int64_t(int64_t, uint8_t*, int64_t)>)` | `provide(bytes)` |
+| pod, CLI | no callback: the pod's `fetch` and the CLI's downloads go through the same `pq-unpack`; the CLI's `--press-profile FILE` provides an `.icc`, `.icm` or `.zip` the user downloaded | |

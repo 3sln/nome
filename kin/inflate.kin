@@ -627,6 +627,21 @@
   (cells-drop out 0)
   (return (iz-run st src out a b c d e)))
 
+(defn ^:pub ^I32 iz-raw-limit [^Cells src ^:mut ^Cells out ^:mut ^Cells st
+                               ^:mut ^Cells a ^:mut ^Cells b ^:mut ^Cells c
+                               ^:mut ^Cells d ^:mut ^Cells e ^I32 start ^I32 limit]
+  (comment "D1488: a RAW deflate stream (RFC 1951, no zlib wrapper) that")
+  (comment "starts at byte `start` of `src` -- a ZIP entry's data -- read")
+  (comment "until its final block, never past `limit` bytes of output (a")
+  (comment "block that would write more fails `iz-bad-length`): the bound a")
+  (comment "zip-bomb meets. The stream's own end, not a size, stops it, so")
+  (comment "an entry whose local header carries no sizes still reads.")
+  (iz-new st)
+  (cells-push st limit)
+  (cells-drop out 0)
+  (cells-set st 0 start)
+  (return (iz-run st src out a b c d e)))
+
 (defn ^:pub ^I32 iz-zlib-limit [^Cells src ^:mut ^Cells out ^:mut ^Cells st
                           ^:mut ^Cells a ^:mut ^Cells b ^:mut ^Cells c
                           ^:mut ^Cells d ^:mut ^Cells e ^I32 limit]

@@ -1,0 +1,250 @@
+;; D1488: the press profile as a pack -- the iff rule (a request only when the
+;; job converts and the embedder gave no output intent), the request line from
+;; the catalogue, the zip reader (`nome.packzip`) and what a source may be
+;; (`pq-unpack`: the plain file, a pinned archive, another archive).
+;;
+;; Archives are built here byte by byte, as ECI builds its own: general
+;; purpose flag bit 3, so the local header carries no CRC and no sizes and a
+;; data descriptor follows the data; the deflated entry is one stored DEFLATE
+;; block (RFC 1951 3.2.4), which is method 8 without a compressor.
+(ns nome.presspacktest
+  (:require [nome.lang :refer [I32 Blob Cells Bytes new-cells new-bytes bytes-push bytes-blob bytes-len bytes-at]]
+            [nome.port :refer [cells-at cells-push cells-len blob-len blob-u8]]
+            [nome.test :refer [deftest assert-eq text-blob]]
+            [nome.digest :refer [dg-sha256]]
+            [nome.pdfjob :refer [jb-set jb-intent jb-color-conversion jb-pdf-x jb-output-condition jb-press-known]]
+            [nome.packzip :refer [pz-entry pz-profile-name pz-ok pz-truncated pz-encrypted pz-zip64 pz-multidisk
+                                  pz-method pz-no-entry pz-size pz-corrupt]]
+            [nome.packreq :refer [pq-builtin pq-press-want pq-press-requests pq-unpack pq-unpack-why
+                                  pq-url-max pq-source-max]]
+            [kin.lang :refer [defn return let set while if do comment + - * < > >= == != quot rem]]))
+
+(defn ^I32 has [^Blob hay ^Blob needle]
+  (let [^:mut ^I32 i 0]
+    (while (< (+ i (blob-len needle)) (+ (blob-len hay) 1))
+      (let [^:mut ^I32 j 0 ^:mut ^I32 ok 1]
+        (while (< j (blob-len needle))
+          (do (if (!= (blob-u8 hay (+ i j)) (blob-u8 needle j)) (set ok 0))
+              (set j (+ j 1))))
+        (if (== ok 1) (return 1))
+        (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 z16 [^:mut ^Bytes b ^I32 v]
+  (bytes-push b (rem v 256)) (bytes-push b (quot v 256))
+  (return 0))
+
+(defn ^I32 z32 [^:mut ^Bytes b ^I32 v]
+  (z16 b (rem v 65536)) (z16 b (quot v 65536))
+  (return 0))
+
+(defn ^I32 zcopy [^:mut ^Bytes b ^Blob s]
+  (let [^:mut ^I32 i 0]
+    (while (< i (blob-len s)) (do (bytes-push b (blob-u8 s i)) (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 body-of [^:mut ^Bytes b ^I32 n]
+  (comment "n bytes of a pattern no two runs of which repeat soon.")
+  (let [^:mut ^I32 i 0]
+    (while (< i n) (do (bytes-push b (rem (+ (* i 7) (quot i 13)) 251)) (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 zip-one [^:mut ^Bytes z ^Blob name ^Blob body ^I32 method ^I32 flags ^I32 usize ^I32 disk ^I32 locator]
+  (comment "One entry: local header (no sizes, bit 3), data, data descriptor,")
+  (comment "central directory, a ZIP64 locator when asked, the end record.")
+  (let [^Bytes data (new-bytes)]
+    (if (== method 8)
+      (do (bytes-push data 1) (z16 data (blob-len body)) (z16 data (- 65535 (blob-len body))) (zcopy data body))
+      (zcopy data body))
+    (z32 z 67324752) (z16 z 20) (z16 z flags) (z16 z method) (z16 z 0) (z16 z 0)
+    (z32 z 0) (z32 z 0) (z32 z 0) (z16 z (blob-len name)) (z16 z 0) (zcopy z name)
+    (zcopy z (bytes-blob data))
+    (z32 z 134695760) (z32 z 0) (z32 z (bytes-len data)) (z32 z usize)
+    (let [^I32 cdat (bytes-len z)]
+      (z32 z 33639248) (z16 z 20) (z16 z 20) (z16 z flags) (z16 z method) (z16 z 0) (z16 z 0)
+      (z32 z 0) (z32 z (bytes-len data)) (z32 z usize) (z16 z (blob-len name)) (z16 z 0) (z16 z 0)
+      (z16 z disk) (z16 z 0) (z32 z 0) (z32 z 0) (zcopy z name)
+      (let [^I32 cdsize (- (bytes-len z) cdat)]
+        (if (== locator 1)
+          (do (z32 z 117853008) (z32 z 0) (z32 z 0) (z32 z 0) (z32 z 1)))
+        (z32 z 101010256) (z16 z 0) (z16 z 0) (z16 z 1) (z16 z 1)
+        (z32 z cdsize) (z32 z cdat) (z16 z 0))))
+  (return 0))
+
+(defn ^I32 patched [^Bytes z ^I32 at ^I32 v ^:mut ^Bytes out]
+  (comment "`z` with byte `at` set to `v`, onto `out`.")
+  (let [^:mut ^I32 i 0]
+    (while (< i (bytes-len z))
+      (do (if (== i at) (bytes-push out v) (bytes-push out (bytes-at z i))) (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 hex-of [^:mut ^Bytes out ^Blob b]
+  (comment "The SHA-256 of `b` as 64 lower-case hex digits.")
+  (let [^Cells msg (new-cells) ^Cells d (new-cells) ^:mut ^I32 i 0]
+    (while (< i (blob-len b)) (do (cells-push msg (blob-u8 b i)) (set i (+ i 1))))
+    (dg-sha256 msg d)
+    (let [^:mut ^I32 k 0]
+      (while (< k 32)
+        (do (let [^I32 hi (quot (cells-at d k) 16) ^I32 lo (rem (cells-at d k) 16)]
+              (if (< hi 10) (bytes-push out (+ 48 hi)) (bytes-push out (+ 87 hi)))
+              (if (< lo 10) (bytes-push out (+ 48 lo)) (bytes-push out (+ 87 lo))))
+            (set k (+ k 1))))))
+  (return 0))
+
+(defn ^I32 same [^Bytes a ^Bytes b]
+  (if (!= (bytes-len a) (bytes-len b)) (return 0))
+  (let [^:mut ^I32 i 0]
+    (while (< i (bytes-len a))
+      (do (if (!= (bytes-at a i) (bytes-at b i)) (return 0)) (set i (+ i 1)))))
+  (return 1))
+
+(deftest test-press-pack-iff
+  (let [^Cells job (new-cells) ^Bytes w (new-bytes)]
+    (assert-eq (pq-press-want job w) 0 "a job that does not convert asks for nothing")
+    (jb-set job (jb-color-conversion) (text-blob "cmyk"))
+    (assert-eq (pq-press-want job w) 1 "cmyk conversion without an intent asks")
+    (assert-eq (has (bytes-blob w) (text-blob "FOGRA51")) 1 "for FOGRA51, the default condition")
+    (assert-eq (jb-press-known job) 0 "which is pack 0")
+    (jb-intent job (text-blob "the embedder's profile"))
+    (let [^Bytes w2 (new-bytes)]
+      (assert-eq (pq-press-want job w2) 0 "the embedder's intent: no request")
+      (assert-eq (jb-press-known job) -1 "and no pack to name")))
+  (let [^Cells x (new-cells) ^Bytes w3 (new-bytes)]
+    (jb-set x (jb-pdf-x) (text-blob "PDF/X-4"))
+    (assert-eq (pq-press-want x w3) 1 "a PDF/X claim converts, so it asks")
+    (jb-set x (jb-output-condition) (text-blob "CGATS21-2-CRPC6"))
+    (let [^Bytes w4 (new-bytes)]
+      (assert-eq (pq-press-want x w4) 1 "with a named condition")
+      (assert-eq (has (bytes-blob w4) (text-blob "CGATS21-2-CRPC6")) 1 "for that condition")
+      (assert-eq (jb-press-known x) 1 "pack 1"))
+    (jb-set x (jb-output-condition) (text-blob "Custom"))
+    (assert-eq (jb-press-known x) 0 "Custom is the default, FOGRA51")
+    (jb-set x (jb-output-condition) (text-blob "FOGRA39"))
+    (assert-eq (jb-press-known x) -1 "a condition nome lists no pack for")
+    (let [^Bytes cat (new-bytes) ^Bytes out (new-bytes)]
+      (pq-builtin cat)
+      (assert-eq (pq-press-requests x (bytes-blob cat) (text-blob "") 0 out) 0 "asks for nothing")
+      (assert-eq (bytes-len out) 0 "and writes nothing"))))
+
+(deftest test-press-pack-request-line
+  (let [^Cells job (new-cells) ^Bytes cat (new-bytes) ^Bytes out (new-bytes)]
+    (pq-builtin cat)
+    (jb-set job (jb-color-conversion) (text-blob "cmyk"))
+    (assert-eq (pq-press-requests job (bytes-blob cat) (text-blob "") 0 out) 1 "one request")
+    (assert-eq (has (bytes-blob out) (text-blob "missing-output-intent\tFOGRA51\ticc\ticc/fogra51\tFOGRA51\ticc\t2195228\tc30ad2c01e8f93135ec7682c535e0a81bc2d177c301e196376c5f5838b5c8e86\tLicenseRef-ECI-PSO-Coated-v3\tfetch-only\tPSO Coated v3\t")) 1 "its fields")
+    (assert-eq (has (bytes-blob out) (text-blob "\thttps://registry.color.org/profile-registry/profiles/PSOcoated_v3.icc https://eci.org/lib/exe/pso-coated_v3.zip\t")) 1 "the registry, then ECI's archive")
+    (assert-eq (has (bytes-blob out) (text-blob "\tno output intent: the job is refused by name, as without a Packs\n")) 1 "the fallback is the refusal"))
+  (let [^Cells j2 (new-cells) ^Bytes cat2 (new-bytes) ^Bytes o2 (new-bytes)]
+    (pq-builtin cat2)
+    (jb-set j2 (jb-pdf-x) (text-blob "PDF/X-1a"))
+    (jb-set j2 (jb-output-condition) (text-blob "JCS2011"))
+    (assert-eq (pq-press-requests j2 (bytes-blob cat2) (text-blob "https://m.example/") 1 o2) 1 "Japan Color 2011")
+    (assert-eq (has (bytes-blob o2) (text-blob "\thttps://m.example/sha256/73202ea802e57a63a0be05ed993fde8e4d51cc436120e6c47815ce785ff42916\t")) 1 "replaced by the app's mirror alone")
+    (assert-eq (has (bytes-blob o2) (text-blob "registry.color.org")) 0 "no registry URL")))
+
+(deftest test-press-pack-zip-reader
+  (let [^Bytes body (new-bytes) ^Bytes z (new-bytes) ^Bytes got (new-bytes)]
+    (body-of body 300)
+    (zip-one z (text-blob "dir/p.icc") (bytes-blob body) 8 8 300 0 0)
+    (assert-eq (pz-entry (bytes-blob z) (text-blob "") 300 got) (pz-ok) "a deflated entry with a data descriptor reads")
+    (assert-eq (same got body) 1 "its bytes")
+    (let [^Bytes gn (new-bytes)]
+      (assert-eq (pz-entry (bytes-blob z) (text-blob "dir/p.icc") 300 gn) (pz-ok) "by its name")
+      (assert-eq (pz-entry (bytes-blob z) (text-blob "other.icc") 301 gn) (pz-no-entry) "another name, another size: none")))
+  (let [^Bytes b1 (new-bytes) ^Bytes s1 (new-bytes) ^Bytes g1 (new-bytes)]
+    (body-of b1 40)
+    (zip-one s1 (text-blob "P.ICM") (bytes-blob b1) 0 0 40 0 0)
+    (assert-eq (pz-entry (bytes-blob s1) (text-blob "") 40 g1) (pz-ok) "a stored entry, .ICM in any case")
+    (assert-eq (same g1 b1) 1 "its bytes"))
+  (let [^Bytes b2 (new-bytes) ^Bytes s2 (new-bytes) ^Bytes g2 (new-bytes)]
+    (body-of b2 40)
+    (zip-one s2 (text-blob "p.txt") (bytes-blob b2) 8 8 40 0 0)
+    (assert-eq (pz-entry (bytes-blob s2) (text-blob "") 40 g2) (pz-no-entry) "no profile-named entry"))
+  (let [^Bytes b3 (new-bytes) ^Bytes s3 (new-bytes) ^Bytes g3 (new-bytes)]
+    (body-of b3 40)
+    (zip-one s3 (text-blob "p.icc") (bytes-blob b3) 8 9 40 0 0)
+    (assert-eq (pz-entry (bytes-blob s3) (text-blob "p.icc") 40 g3) (pz-encrypted) "flag bit 0 is encryption, refused")
+    (assert-eq (bytes-len g3) 0 "nothing read")
+    (let [^Bytes cd-only (new-bytes) ^Bytes g3c (new-bytes)]
+      (patched s3 6 8 cd-only)
+      (assert-eq (pz-entry (bytes-blob cd-only) (text-blob "p.icc") 40 g3c) (pz-encrypted) "the directory's bit alone is refused")))
+  (let [^Bytes b3l (new-bytes) ^Bytes s3l (new-bytes) ^Bytes local-only (new-bytes) ^Bytes g3l (new-bytes)]
+    (body-of b3l 40)
+    (zip-one s3l (text-blob "p.icc") (bytes-blob b3l) 8 8 40 0 0)
+    (patched s3l 6 9 local-only)
+    (assert-eq (pz-entry (bytes-blob local-only) (text-blob "p.icc") 40 g3l) (pz-encrypted) "and the local header's alone"))
+  (let [^Bytes b4 (new-bytes) ^Bytes s4 (new-bytes) ^Bytes g4 (new-bytes)]
+    (body-of b4 40)
+    (zip-one s4 (text-blob "p.icc") (bytes-blob b4) 12 8 40 0 0)
+    (assert-eq (pz-entry (bytes-blob s4) (text-blob "p.icc") 40 g4) (pz-method) "bzip2 (12) is refused"))
+  (let [^Bytes b5 (new-bytes) ^Bytes s5 (new-bytes) ^Bytes g5 (new-bytes)]
+    (body-of b5 40)
+    (zip-one s5 (text-blob "p.icc") (bytes-blob b5) 8 8 41 0 0)
+    (assert-eq (pz-entry (bytes-blob s5) (text-blob "p.icc") 40 g5) (pz-size) "the pinned entry, another size")
+    (assert-eq (pz-entry (bytes-blob s5) (text-blob "") 40 g5) (pz-no-entry) "and no profile of the pinned size"))
+  (let [^Bytes b6 (new-bytes) ^Bytes s6 (new-bytes) ^Bytes g6 (new-bytes)]
+    (comment "A ZIP BOMB in miniature: the directory says 40, the stream holds 400.")
+    (body-of b6 400)
+    (zip-one s6 (text-blob "p.icc") (bytes-blob b6) 8 8 40 0 0)
+    (assert-eq (pz-entry (bytes-blob s6) (text-blob "p.icc") 40 g6) (pz-corrupt) "inflation stops at the pinned size")
+    (let [^:mut ^I32 past 0]
+      (if (> (bytes-len g6) 40) (set past 1))
+      (assert-eq past 0 "and never writes past it")))
+  (let [^Bytes b7 (new-bytes) ^Bytes s7 (new-bytes) ^Bytes g7 (new-bytes)]
+    (body-of b7 40)
+    (zip-one s7 (text-blob "p.icc") (bytes-blob b7) 8 8 40 1 0)
+    (assert-eq (pz-entry (bytes-blob s7) (text-blob "p.icc") 40 g7) (pz-multidisk) "an entry on another disk"))
+  (let [^Bytes b8 (new-bytes) ^Bytes s8 (new-bytes) ^Bytes g8 (new-bytes)]
+    (body-of b8 40)
+    (zip-one s8 (text-blob "p.icc") (bytes-blob b8) 8 8 40 0 1)
+    (assert-eq (pz-entry (bytes-blob s8) (text-blob "p.icc") 40 g8) (pz-zip64) "a ZIP64 locator"))
+  (let [^Bytes b9 (new-bytes) ^Bytes s9 (new-bytes) ^Bytes cut (new-bytes) ^Bytes g9 (new-bytes) ^:mut ^I32 i 0]
+    (body-of b9 40)
+    (zip-one s9 (text-blob "p.icc") (bytes-blob b9) 8 8 40 0 0)
+    (while (< i (- (bytes-len s9) 10)) (do (bytes-push cut (bytes-at s9 i)) (set i (+ i 1))))
+    (assert-eq (pz-entry (bytes-blob cut) (text-blob "p.icc") 40 g9) (pz-truncated) "an archive cut short"))
+  (assert-eq (pz-profile-name (text-blob "a/b.Icc") 0 7) 1 "a profile name")
+  (assert-eq (pz-profile-name (text-blob "__MACOSX/._b.icc") 0 16) 0 "a macOS fork is not")
+  (assert-eq (pz-profile-name (text-blob "x/._b.icc") 0 9) 0 "nor an AppleDouble file"))
+
+(deftest test-press-pack-unpack
+  (let [^Bytes body (new-bytes) ^Bytes z (new-bytes) ^Bytes psha (new-bytes) ^Bytes zsha (new-bytes)
+        ^Bytes out (new-bytes)]
+    (body-of body 300)
+    (zip-one z (text-blob "p.icc") (bytes-blob body) 8 8 300 0 0)
+    (hex-of psha (bytes-blob body))
+    (hex-of zsha (bytes-blob z))
+    (let [^Bytes c2 (new-bytes) ^I32 n (bytes-len z)]
+      (zcopy c2 (text-blob "icc\tt/p\tTEST\ticc\t300\t")) (zcopy c2 (bytes-blob psha))
+      (zcopy c2 (text-blob "\tL\tfetch-only\tv\thttps://a.example/p.icc\nzip\tt/p.zip\tt/p\tzip:p.icc\t"))
+      (bytes-push c2 (+ 48 (quot n 100))) (bytes-push c2 (+ 48 (rem (quot n 10) 10))) (bytes-push c2 (+ 48 (rem n 10)))
+      (bytes-push c2 9) (zcopy c2 (bytes-blob zsha))
+      (zcopy c2 (text-blob "\tL\tfetch-only\tv\thttps://b.example/p.zip\n"))
+      (assert-eq (pq-unpack (bytes-blob body) (bytes-blob c2) (text-blob "t/p") (text-blob "https://a.example/p.icc") 300 (bytes-blob psha) out) 0 "the plain file passes")
+      (assert-eq (bytes-len out) 0 "and is used as it is")
+      (assert-eq (pq-unpack (bytes-blob z) (bytes-blob c2) (text-blob "t/p") (text-blob "https://b.example/p.zip") 300 (bytes-blob psha) out) 0 "the pinned archive's entry passes")
+      (assert-eq (same out body) 1 "and is the profile")
+      (assert-eq (pq-url-max (bytes-blob c2) (text-blob "t/p") (text-blob "https://b.example/p.zip") 300) n "an archive URL may answer the archive's size")
+      (assert-eq (pq-url-max (bytes-blob c2) (text-blob "t/p") (text-blob "https://a.example/p.icc") 300) 300 "another, the profile's")
+      (assert-eq (pq-source-max (bytes-blob c2) (text-blob "t/p") 300) 33554432 "a source may hold the resource limit")
+      (let [^Bytes bad (new-bytes) ^Bytes o3 (new-bytes) ^:mut ^I32 i 0]
+        (while (< i (bytes-len z))
+          (do (if (== i 50) (bytes-push bad (- 255 (bytes-at z i))) (bytes-push bad (bytes-at z i))) (set i (+ i 1))))
+        (assert-eq (pq-unpack (bytes-blob bad) (bytes-blob c2) (text-blob "t/p") (text-blob "https://b.example/p.zip") 300 (bytes-blob psha) o3) 4 "the archive's URL with other bytes: its digest")
+        (assert-eq (bytes-len o3) 0 "nothing read from it"))
+      (let [^Bytes z2 (new-bytes) ^Bytes o4 (new-bytes)]
+        (comment "A handler's own archive: another name, the profile inside.")
+        (zip-one z2 (text-blob "Profiles/P.icc") (bytes-blob body) 0 0 300 0 0)
+        (assert-eq (pq-unpack (bytes-blob z2) (bytes-blob c2) (text-blob "t/p") (text-blob "") 300 (bytes-blob psha) o4) 0 "another archive is read for the profile")
+        (assert-eq (same o4 body) 1 "the profile"))
+      (let [^Bytes other (new-bytes) ^Bytes z3 (new-bytes) ^Bytes o5 (new-bytes)]
+        (body-of other 301)
+        (let [^Bytes o300 (new-bytes) ^:mut ^I32 k 1]
+          (while (< k 301) (do (bytes-push o300 (bytes-at other k)) (set k (+ k 1))))
+          (zip-one z3 (text-blob "pq.icc") (bytes-blob o300) 8 8 300 0 0))
+        (assert-eq (pq-unpack (bytes-blob z3) (bytes-blob c2) (text-blob "t/p") (text-blob "") 300 (bytes-blob psha) o5) 2 "a profile of the size with other bytes: refused by its digest"))
+      (let [^Bytes w (new-bytes)]
+        (pq-unpack-why 15 0 w)
+        (assert-eq (has (bytes-blob w) (text-blob "zip-no-entry: ")) 1 "a refusal is named")
+        (pq-unpack-why -1 1000 w)
+        (assert-eq (has (bytes-blob w) (text-blob "source-too-large: the source is larger than the 1000 bytes")) 1 "a source too large is named")))))

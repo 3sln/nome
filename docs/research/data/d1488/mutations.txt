@@ -1,0 +1,10 @@
+# D1488 mutants: each baked in, its gate run, the file restored (scratch mutate.py). All RED.
+RED  iff: an embedder intent is ignored  (kin/scripts/unit go)  FAIL go | assert.go:43: the embedder's intent: no request | assert.go:43: and no pack to name | --- FAIL: TestPressPackIff (0.00s)
+RED  iff: a job that does not convert asks too  (kin/scripts/unit go)  FAIL go | assert.go:43: a job that does not convert asks for nothing | --- FAIL: TestPressPackIff (0.00s) | FAIL
+RED  zip: inflation not bounded by the pinned size  (kin/scripts/unit go)  FAIL go | assert.go:43: inflation stops at the pinned size | --- FAIL: TestPressPackZipReader (0.00s) | FAIL
+RED  zip: ZIP64 locator not refused  (kin/scripts/unit go)  FAIL go | assert.go:43: a ZIP64 locator | --- FAIL: TestPressPackZipReader (0.00s) | FAIL
+RED  fallback: the publisher's zip URL not offered  (kin/scripts/unit go)  FAIL go | assert.go:43: the registry, then ECI's archive | --- FAIL: TestPressPackRequestLine (0.00s) | FAIL
+RED  fallback: a pinned archive's own digest not checked  (kin/scripts/unit go)  FAIL go | assert.go:43: the archive's URL with other bytes: its digest | assert.go:43: nothing read from it | --- FAIL: TestPressPackUnpack (0.00s)
+RED  zip: encryption not refused  (kin/scripts/unit go)  FAIL go | assert.go:43: the directory's bit alone is refused | --- FAIL: TestPressPackZipReader (0.00s) | FAIL
+RED  zip: the local header's encryption bit not refused  (kin/scripts/unit go)  FAIL go | assert.go:43: and the local header's alone | --- FAIL: TestPressPackZipReader (0.00s) | FAIL
+RED  go host: a press pack registered without its registry  (D=$(mktemp -d) && kin/scripts/driver build-go $D >/dev/null && NOME_PACKS_HOSTS=go python3 kin/scripts/packs $D; r=$?; rm -rf $D; exit $r)  FAIL press: the intent names FOGRA51, the ICC registry and 

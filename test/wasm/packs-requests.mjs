@@ -23,6 +23,12 @@ for (const spec of (env.NOME_FONT_PACKS ?? "").split(";")) {
   const eq = spec.indexOf("=");
   if (eq > 0) config.fontPack(spec.slice(0, eq), new Uint8Array(await readFile(spec.slice(eq + 1))));
 }
+// D1488: the job settings and the embedder's own intent, as the drivers read them.
+for (const spec of (env.NOME_JOB_SETTINGS ?? "").split(";")) {
+  const eq = spec.indexOf("=");
+  if (eq > 0) config.setting(spec.slice(0, eq), spec.slice(eq + 1));
+}
+if (env.NOME_OUTPUT_INTENT) config.outputIntent(new Uint8Array(await readFile(env.NOME_OUTPUT_INTENT)));
 const log = [];
 const mode = {never: sdk.Packs.NEVER, cache: sdk.Packs.CACHE, auto: sdk.Packs.AUTO}[env.NOME_PACK_MODE];
 let packs = null;
@@ -43,6 +49,11 @@ if (mode) {
         const data = await readFile(join(hook.slice(8), r.sha256)).catch(() => new Uint8Array(0));
         return {action: "provide", data: new Uint8Array(data)};
       }
+      if (hook.startsWith("source:")) {
+        // D1488: the same file as a Blob: a size, then its bytes.
+        const data = await readFile(join(hook.slice(7), r.sha256)).catch(() => new Uint8Array(0));
+        return {action: "provide", data: new Blob([data])};
+      }
       return {action: "defer"};
     });
   }
@@ -50,9 +61,14 @@ if (mode) {
   packs.onPackEvent((e) => { if (e.kind !== 2) log.push(`event ${e.kind} ${e.pack} ${e.mirror}`); return false; });
   config.packs(packs);
 }
-const pdf = await config.build().render(await readFile(htmlPath, "utf8"), new sdk.Medium(40800, 52800, 52800));
-if (packs) for (const n of packs.takeNotes()) log.push("note " + n);
-// D1483: what the render's requests came to (`bb packs` reads these two).
-if (packs) log.push("summary " + packs.summary(), "json " + packs.statusJson());
-if (env.NOME_PACK_LOG) await writeFile(env.NOME_PACK_LOG, log.join("\n") + "\n");
+let pdf;
+try {
+  pdf = await config.build().render(await readFile(htmlPath, "utf8"), new sdk.Medium(40800, 52800, 52800));
+} finally {
+  // D1488: a refused render still leaves its pack log.
+  if (packs) for (const n of packs.takeNotes()) log.push("note " + n);
+  // D1483: what the render's requests came to (`bb packs` reads these two).
+  if (packs) log.push("summary " + packs.summary(), "json " + packs.statusJson());
+  if (env.NOME_PACK_LOG) await writeFile(env.NOME_PACK_LOG, log.join("\n") + "\n");
+}
 process.stdout.write(pdf);

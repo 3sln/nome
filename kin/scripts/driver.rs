@@ -540,7 +540,8 @@ fn main() {
         let mut p = ok(eng.project(&mut d, medium));
         let pdf = match &packs {
             Some(ps) => {
-                let pdf = ok(eng.render(&src, medium));
+                // D1488: a refused render still leaves its pack log.
+                let done = eng.render(&src, medium);
                 for n in ps.take_notes() { pack_log.borrow_mut().push(format!("note {n}")); }
                 // D1483: what the render's requests came to (`bb packs` reads these two).
                 pack_log.borrow_mut().push(format!("summary {}", ps.summary()));
@@ -550,7 +551,7 @@ fn main() {
                     text.push('\n');
                     std::fs::write(path, text).unwrap_or_else(|e| die(&format!("{}", e)));
                 }
-                pdf
+                ok(done)
             }
             None => ok(eng.emit(&mut p, &mut d)),
         };
@@ -2731,6 +2732,21 @@ fn packs_from_env(log: std::rc::Rc<std::cell::RefCell<Vec<String>>>) -> Option<s
                 "fetch" => PackDecision::Fetch,
                 "decline" => PackDecision::Decline,
                 h if h.starts_with("provide:") => PackDecision::Provide(std::fs::read(format!("{}/{}", &h[8..], r.sha256)).unwrap_or_default()),
+                // D1488: the same file as a PackSource: a size and reads by offset.
+                h if h.starts_with("source:") => {
+                    struct FileSource(std::fs::File, u64);
+                    impl PackSource for FileSource {
+                        fn size(&self) -> u64 { self.1 }
+                        fn read_at(&self, offset: u64, buf: &mut [u8]) -> std::io::Result<usize> {
+                            use std::os::unix::fs::FileExt;
+                            self.0.read_at(buf, offset)
+                        }
+                    }
+                    match std::fs::File::open(format!("{}/{}", &h[7..], r.sha256)) {
+                        Ok(f) => { let n = f.metadata().map(|m| m.len()).unwrap_or(0); PackDecision::ProvideSource(Box::new(FileSource(f, n))) }
+                        Err(_) => PackDecision::ProvideSource(Box::new(Vec::new())),
+                    }
+                }
                 _ => PackDecision::Defer,
             }
         });

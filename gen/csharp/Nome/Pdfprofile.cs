@@ -496,6 +496,14 @@ public static class Pdfprofile {
             Pdfwrite.PwOpen(@out, xref);
             Colourwords.XwWrite(@out, Colourwords.XwIntentX());
             PmLiteral(@out, cond);
+            // D1488: a press profile pack's intent names the ICC
+            // registry its condition is registered in, and the
+            // profile's description as `/Info`; the embedder's says
+            // its condition twice, as it always has.
+            if (Pdfjob.JbTextAt(job, Pdfjob.JbOutputRegistry()) >= 0) {
+                Colourwords.XwWrite(@out, Colourwords.XwIntentRegistry());
+                Pdfjob.JbText(job, Pdfjob.JbOutputInfo(), cond);
+            }
             Colourwords.XwWrite(@out, Colourwords.XwIntentInfo());
             PmLiteral(@out, cond);
             Colourwords.XwWrite(@out, Colourwords.XwIntentProfile());

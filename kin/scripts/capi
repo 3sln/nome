@@ -1069,12 +1069,23 @@ static unsigned char *face; static long face_len;
 static char log_[4096];
 static char summary_[512], json_[2048];
 static int mode_;
+// D1488: a source read by offset instead of bytes; `reads` counts the calls.
+static int reads;
+static int64_t read_face(void *source, int64_t at, uint8_t *buf, int64_t n) {
+    (void) source; reads++;
+    if (at >= face_len) return 0;
+    if (n > face_len - at) n = face_len - at;
+    memcpy(buf, face + at, (size_t) n); return n;
+}
 static void hook(void *user, const nome_pack_request *r, nome_pack_decision *out) {
     (void) user;
     strcat(log_, "hook "); strcat(log_, r->pack); strcat(log_, " "); strcat(log_, r->licence);
     strcat(log_, r->redistributable ? " ship\n" : " fetch-only\n");
+    if (out->size != 0 || out->read_at || out->source) strcat(log_, "the new fields were not zeroed\n");
     if (mode_ == 1) { out->action = NOME_PACK_PROVIDE; out->data = face; out->len = (int32_t) face_len; }
     else if (mode_ == 2) { out->action = NOME_PACK_PROVIDE; out->data = face; out->len = 100; }
+    else if (mode_ == 4) { out->action = NOME_PACK_PROVIDE; out->size = face_len; out->read_at = read_face; }
+    else if (mode_ == 5) { out->action = NOME_PACK_PROVIDE; out->size = (int64_t) 1 << 40; out->read_at = read_face; }
     else out->action = NOME_PACK_DECLINE;
 }
 static void status(void *user, const nome_pack_status *s) {
@@ -1167,6 +1178,36 @@ int main(int argc, char **argv) {
           "a provided face is a served pack, not a cached one (D1483)");
     render(html, (int32_t) hn, -1, &got);
     CHECK(summary_[0] == 0 && json_[0] == 0, "a config with no Packs has neither summary nor snapshot (D1483)");
+    // D1488: a source (size and read_at) instead of bytes.
+    unsigned char *sourced, *bytes_;
+    int32_t pc = render(html, (int32_t) hn, 1, &bytes_);
+    reads = 0;
+    int32_t s = render(html, (int32_t) hn, 4, &sourced);
+    CHECK(s == pc && !memcmp(sourced, bytes_, pc) && reads > 0 && strstr(log_, "status font/devanagari 4 provided")
+          && !strstr(log_, "not zeroed"), "a source read by offset is verified and registered as bytes are (D1488)");
+    reads = 0;
+    int32_t s2 = render(html, (int32_t) hn, 5, &sourced);
+    CHECK(s2 == a && !memcmp(sourced, plain, a) && reads == 0 && strstr(log_, "source-too-large"),
+          "a source larger than a pack may be is refused before a byte is read (D1488)");
+    // D1488: a PDF/X job with no output intent asks for the FOGRA51 press
+    // profile pack; declined, it is refused by name, naming the pack.
+    {
+        const char *x = "<!doctype html><meta name=dcterms.created content=2026-12-03T10:00:00Z>"
+                        "<meta name=dcterms.modified content=2026-12-03T10:00:00Z><p style='color:red'>x</p>";
+        nome_config *cfg = nome_config_new();
+        mode_ = 3; log_[0] = 0;
+        nome_config_setting(cfg, "pdf-x", 5, "PDF/X-4", 7);
+        nome_config_packs(cfg, NOME_PACKS_CACHE, "", 0, NULL, 0, 0, hook, status, NULL, NULL);
+        nome_engine *e = nome_engine_new(cfg);
+        int32_t len = 0;
+        const uint8_t *pdf = nome_render(e, x, (int32_t) strlen(x), nome_medium_new(40800, 52800, 52800, 0, 0), &len);
+        nome_str err = nome_last_error();
+        CHECK(pdf == NULL && strstr(log_, "hook icc/fogra51 LicenseRef-ECI-PSO-Coated-v3 fetch-only") && err.ptr
+              && strstr(err.ptr, "pdfx-needs-output-intent") && strstr(err.ptr, "(icc/fogra51)"),
+              "a PDF/X job with no intent asks for the FOGRA51 pack; declined, the refusal names it (D1488)");
+        nome_str_free(err);
+        nome_engine_free(e); nome_config_free(cfg);
+    }
     // D1483: nome_config_pack_cache_limit.
     {
         int refused;
@@ -1198,6 +1239,7 @@ CPACKS
   if [ -n "${CXX:-}" ] || command -v c++ > /dev/null; then
     CXX=${CXX:-c++}
     cat > "$work/carm/packs.cpp" <<'CXXPACKS'
+#include <algorithm>
 #include <cstdio>
 #include <fstream>
 #include <iterator>
@@ -1240,7 +1282,22 @@ int main(int argc, char **argv) {
     bool refused = false;
     try { bare.pack_cache_limit(5); } catch (const nome::Error &) { refused = true; }
     std::printf("  %s C++: Config::pack_cache_limit sets, and a config with no Packs throws (D1483)\n", limit && refused ? "ok  " : "FAIL");
-    return ok && sum && limit && refused ? 0 : 1;
+    // D1488: PackDecision::provide_source, a size and reads by offset.
+    nome::Config src;
+    int reads = 0;
+    src.packs(NOME_PACKS_CACHE, [&](const nome_pack_request &) {
+        return nome::PackDecision::provide_source(static_cast<int64_t>(face.size()), [&](int64_t at, uint8_t *buf, int64_t n) -> int64_t {
+            reads++;
+            if (at >= static_cast<int64_t>(face.size())) return 0;
+            n = std::min<int64_t>(n, static_cast<int64_t>(face.size()) - at);
+            std::copy(face.begin() + at, face.begin() + at + n, buf);
+            return n;
+        });
+    }, {}, {}, &nocache);
+    nome::Engine se(src);
+    bool sourced = se.render(html, nome::Medium{40800, 52800, 52800, 0, 0}) == yes && reads > 0;
+    std::printf("  %s C++: PackDecision::provide_source is read and registered as bytes are (D1488)\n", sourced ? "ok  " : "FAIL");
+    return ok && sum && limit && refused && sourced ? 0 : 1;
 }
 CXXPACKS
     if "$CXX" -std=c++17 -O1 -I"$repo/host/c" -I"$repo/sdk/cpp" -o "$work/carm/packsxx" "$work/carm/packs.cpp" "$work/c/libnome.a" > "$work/packsxx.err" 2>&1; then

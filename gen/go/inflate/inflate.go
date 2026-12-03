@@ -748,6 +748,20 @@ func IzInflate(src *port.Cells, out *port.Cells, st *port.Cells, a *port.Cells, 
 	return izRun(st, src, out, a, b, c, d, e)
 }
 
+func IzRawLimit(src *port.Cells, out *port.Cells, st *port.Cells, a *port.Cells, b *port.Cells, c *port.Cells, d *port.Cells, e *port.Cells, start int32, limit int32) int32 {
+	// D1488: a RAW deflate stream (RFC 1951, no zlib wrapper) that
+	// starts at byte `start` of `src` -- a ZIP entry's data -- read
+	// until its final block, never past `limit` bytes of output (a
+	// block that would write more fails `iz-bad-length`): the bound a
+	// zip-bomb meets. The stream's own end, not a size, stops it, so
+	// an entry whose local header carries no sizes still reads.
+	IzNew(st)
+	port.CellsPush(st, limit)
+	port.CellsDrop(out, 0)
+	port.CellsSet(st, 0, start)
+	return izRun(st, src, out, a, b, c, d, e)
+}
+
 func IzZlibLimit(src *port.Cells, out *port.Cells, st *port.Cells, a *port.Cells, b *port.Cells, c *port.Cells, d *port.Cells, e *port.Cells, limit int32) int32 {
 	srcV := src.V
 	// RFC 1950. Two header bytes, the deflate stream, and an

@@ -21,11 +21,50 @@ public final class Packs {
         public static final int DEFER = 0, FETCH = 1, PROVIDE = 2, DECLINE = 3;
         public final int action;
         public final byte[] data;
-        private PackDecision(int action, byte[] data) { this.action = action; this.data = data; }
-        public static PackDecision defer() { return new PackDecision(DEFER, null); }
-        public static PackDecision fetch() { return new PackDecision(FETCH, null); }
-        public static PackDecision provide(byte[] data) { return new PackDecision(PROVIDE, data); }
-        public static PackDecision decline() { return new PackDecision(DECLINE, null); }
+        /** D1488: what PROVIDE gave instead of bytes, or null. */
+        public final PackSource source;
+        private PackDecision(int action, byte[] data, PackSource source) { this.action = action; this.data = data; this.source = source; }
+        public static PackDecision defer() { return new PackDecision(DEFER, null, null); }
+        public static PackDecision fetch() { return new PackDecision(FETCH, null, null); }
+        public static PackDecision provide(byte[] data) { return new PackDecision(PROVIDE, data, null); }
+        /** D1488: provides a {@link PackSource} instead of bytes. */
+        public static PackDecision provide(PackSource source) { return new PackDecision(PROVIDE, null, source); }
+        public static PackDecision decline() { return new PackDecision(DECLINE, null, null); }
+    }
+
+    /** D1488: what a hook may provide instead of bytes -- a size and reads by
+     *  offset, so nome needs no path and no file handle. nome checks
+     *  {@link #size} against the most a pack's file may be (kin's
+     *  {@code pq-source-max}: the pinned sizes, or NOME_LIMIT_RESOURCE) before
+     *  reading a byte, then reads it whole: the profile as its publisher serves
+     *  it ({@code .icc}, {@code .icm}) or a ZIP holding it (kin's
+     *  {@code pq-unpack} finds the entry; every byte used passes the pins). */
+    public interface PackSource {
+        long size() throws java.io.IOException;
+        /** Up to {@code len} bytes from {@code offset} into {@code buf} at
+         *  {@code off}; how many it read, or -1 at the end. */
+        int read(long offset, byte[] buf, int off, int len) throws java.io.IOException;
+
+        static PackSource of(byte[] bytes) {
+            return new PackSource() {
+                public long size() { return bytes.length; }
+                public int read(long offset, byte[] buf, int off, int len) {
+                    if (offset >= bytes.length) return -1;
+                    int n = (int) Math.min(len, bytes.length - offset);
+                    System.arraycopy(bytes, (int) offset, buf, off, n);
+                    return n;
+                }
+            };
+        }
+
+        static PackSource of(java.nio.channels.SeekableByteChannel ch) {
+            return new PackSource() {
+                public long size() throws java.io.IOException { return ch.size(); }
+                public int read(long offset, byte[] buf, int off, int len) throws java.io.IOException {
+                    synchronized (ch) { ch.position(offset); return ch.read(java.nio.ByteBuffer.wrap(buf, off, len)); }
+                }
+            };
+        }
     }
 
     /** One resource a render needs (kin's request line). {@code redistributable}
@@ -188,10 +227,24 @@ public final class Packs {
     static final java.nio.charset.Charset UTF8 = java.nio.charset.StandardCharsets.UTF_8;
     static final String[] FONT_PACKS = {"arabic", "hebrew", "devanagari", "bengali", "thai", "cjk-jp", "cjk-kr", "cjk-sc", "cjk-tc"};
 
-    /** What {@code proj} needs that {@code cfg} has not registered. */
+    private byte[] cat() { return catalogue != null ? catalogue : builtinCatalogue(); }
+
+    /** What {@code proj} needs that {@code cfg} has not registered:
+     *  dictionaries, word lists and font packs from its warnings, and (D1488)
+     *  the press profile a job that converts to CMYK needs when the config has
+     *  no output intent. */
     public java.util.List<PackRequest> requests(Engine.Config cfg, Projection proj) {
         java.util.List<PackRequest> out = new java.util.ArrayList<>();
-        if (proj.missingHyphenation.isEmpty() && proj.missingSegmentation.isEmpty() && proj.missingWants.isEmpty()) return out;
+        java.util.List<PackRequest> press = new java.util.ArrayList<>();
+        nome.Port.Bytes pb = nome.Port.newBytes();
+        nome.Port.Cells job = nome.Port.newCells();
+        nome.Port.cellsAppend(job, cfg.job, 0, nome.Port.cellsLen(cfg.job));
+        nome.Packreq.pqPressRequests(job, cat(), mirrors.getBytes(UTF8), replace ? 1 : 0, pb);
+        for (String line : new String(nome.Port.bytesBlob(pb), UTF8).split("\n")) {
+            String[] f = line.split("\t", -1);
+            if (f.length == 13) press.add(new PackRequest(f));
+        }
+        if (proj.missingHyphenation.isEmpty() && proj.missingSegmentation.isEmpty() && proj.missingWants.isEmpty()) return press;
         StringBuilder have = new StringBuilder();
         for (String name : FONT_PACKS)
             if (cfg.packs.containsKey(nome.Bundledfonts.bfPackId(name.getBytes(UTF8)))) have.append("font/").append(name).append('\n');
@@ -203,7 +256,49 @@ public final class Packs {
             String[] f = line.split("\t", -1);
             if (f.length == 13) out.add(new PackRequest(f));
         }
+        out.addAll(press);
         return out;
+    }
+
+    /** D1488: what a fetcher or hook gave, as the pack's bytes -- the file
+     *  itself, or the entry of a ZIP holding it (kin's {@code pq-unpack}) --
+     *  every byte checked against the pins. Throws why not. */
+    private byte[] unpack(PackRequest r, byte[] data, String url) {
+        nome.Port.Bytes b = nome.Port.newBytes();
+        int code = nome.Packreq.pqUnpack(data, cat(), r.pack.getBytes(UTF8), url.getBytes(UTF8), (int) r.bytes, r.sha256.getBytes(UTF8), b);
+        if (code == 0) {
+            byte[] out = nome.Port.bytesBlob(b);
+            return out.length > 0 ? out.clone() : data;
+        }
+        if (code == 1) throw new IllegalStateException("size mismatch: expected " + r.bytes + " bytes, got " + data.length);
+        if (code == 2) throw new IllegalStateException("SHA-256 mismatch");
+        nome.Port.Bytes why = nome.Port.newBytes();
+        nome.Packreq.pqUnpackWhy(code, 0, why);
+        throw new IllegalStateException(new String(nome.Port.bytesBlob(why), UTF8));
+    }
+
+    /** D1488: a hook's {@link PackSource}, read whole -- refused, before a byte
+     *  is read, when larger than kin's {@code pq-source-max}. */
+    private byte[] readSource(PackRequest r, PackSource s) {
+        int max = nome.Packreq.pqSourceMax(cat(), r.pack.getBytes(UTF8), (int) r.bytes);
+        long n;
+        try { n = s.size(); } catch (java.io.IOException e) { throw new IllegalStateException("the source: " + e.getMessage()); }
+        if (n < 0 || n > max) {
+            nome.Port.Bytes why = nome.Port.newBytes();
+            nome.Packreq.pqUnpackWhy(-1, max, why);
+            throw new IllegalStateException(new String(nome.Port.bytesBlob(why), UTF8));
+        }
+        byte[] b = new byte[(int) n];
+        int at = 0;
+        try {
+            while (at < b.length) {
+                int k = s.read(at, b, at, b.length - at);
+                if (k <= 0) break;
+                at += k;
+            }
+        } catch (java.io.IOException e) { throw new IllegalStateException("the source: " + e.getMessage()); }
+        if (at != b.length) throw new IllegalStateException("the source gave " + at + " of its " + n + " bytes");
+        return b;
     }
 
     /** Answers what {@code proj} needs and registers each pack it obtains on
@@ -222,6 +317,9 @@ public final class Packs {
                     case "hyphenation": cfg.hyphenation(r.tag, r.format, data); break;
                     case "segmentation": cfg.segmentation(r.tag, r.format, data); break;
                     case "font": cfg.fontPack(r.tag, data); break;
+                    // D1488: the press profile, as the output intent with its
+                    // registered condition and description (`jb-intent-pack`).
+                    case "icc": nome.Pdfjob.jbIntentPack(cfg.job, data, r.tag.getBytes(UTF8), r.version.getBytes(UTF8)); break;
                     default: throw new IllegalArgumentException("a " + r.kind + " cannot be registered");
                 }
                 n++;
@@ -385,12 +483,14 @@ public final class Packs {
         if (c != null) { memory.put(r.sha256, c); status(r, READY, r.bytes, "", "", "cache"); return c; }
         int answer = PackDecision.DEFER, hooked = 0;
         byte[] provided = null;
+        PackSource source = null;
         if (mode != NEVER && hook != null) {
             hooked = 1;
             try {
                 PackDecision d = hook.apply(r);
                 answer = d == null ? PackDecision.DEFER : d.action;
                 provided = d == null ? null : d.data;
+                source = d == null ? null : d.source;
             } catch (RuntimeException e) {
                 answer = PackDecision.DECLINE;
             }
@@ -405,9 +505,12 @@ public final class Packs {
             note(nome.Packreq.pqNoteUnavailable(), r, why);
         } else if (go == nome.Packreq.pqGoInstall()) {
             status(r, VERIFYING, 0, "", "", "");
-            byte[] p = provided == null ? new byte[0] : provided;
-            String why = verify(p, r);
-            if (why != null) {
+            byte[] p;
+            try {
+                p = provided == null && source != null ? readSource(r, source) : provided == null ? new byte[0] : provided;
+                p = unpack(r, p, "");
+            } catch (IllegalStateException e) {
+                String why = e.getMessage();
                 status(r, FAILED, 0, "", why, "");
                 note(nome.Packreq.pqNoteProvideFailed(), r, why);
                 return null;
@@ -432,7 +535,8 @@ public final class Packs {
             if (event(r, START, 0, url, "")) return cancelled(r, url);
             byte[] data;
             try {
-                data = fetcher.fetch(url, r.bytes, done -> event(r, PROGRESS, done, url, ""));
+                long max = nome.Packreq.pqUrlMax(cat(), r.pack.getBytes(UTF8), url.getBytes(UTF8), (int) r.bytes);
+                data = fetcher.fetch(url, max, done -> event(r, PROGRESS, done, url, ""));
             } catch (Cancelled e) {
                 return cancelled(r, url);
             } catch (Exception e) {
@@ -442,10 +546,11 @@ public final class Packs {
                 continue;
             }
             status(r, VERIFYING, data.length, url, "", "");
-            String v = verify(data, r);
-            if (v != null) {
+            try {
+                data = unpack(r, data, url);
+            } catch (IllegalStateException e) {
                 what = nome.Packreq.pqNoteHashMismatch();
-                why = url + ": " + v;
+                why = url + ": " + e.getMessage();
                 event(r, FAIL, 0, url, why);
                 continue;
             }

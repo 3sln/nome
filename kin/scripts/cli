@@ -360,6 +360,39 @@ try:
           and '`--font-pack devanagari`' in r.stderr, '--require-packs: a declined font pack is an error and no PDF', r.stderr)
     r, devreq2 = render(devdoc, '--require-packs', '--fetch-fonts')
     check(r.returncode == 0 and devreq2 == devyes, '--require-packs with every pack obtained renders as before', r.stderr)
+    # D1488: a PDF/X job with no --output-intent asks for the FOGRA51 press
+    # profile pack; the store skips the catalogue's `icc`/`zip` rows, and
+    # --press-profile provides the file the user downloaded (here a ZIP of the
+    # test profile a test catalogue pins), checked against the pin.
+    import zipfile, io
+    prof = (ROOT / 'test/icc/cmyk-lut16.icc').read_bytes()
+    press_cat = work / 'press.tsv'
+    press_cat.write_text('icc\ticc/fogra51\tFOGRA51\ticc\t%d\t%s\tLicenseRef-test\tfetch-only\tTest Press\thttps://press.invalid/p.icc\n' % (len(prof), sha(prof)))
+    zbuf = io.BytesIO()
+    with zipfile.ZipFile(zbuf, 'w', zipfile.ZIP_DEFLATED) as z: z.writestr('Profiles/p.icc', prof)
+    pzip = work / 'press.zip'; pzip.write_bytes(zbuf.getvalue())
+    wrong = work / 'wrong.icc'; wrong.write_bytes(prof[:-1] + b'X')
+    xdoc = ROOT / 'test/packs/press.html'
+    xout = work / 'x.pdf'
+    def xrender(*args, cat=press_cat):
+        if xout.exists(): xout.unlink()
+        r = nome(xdoc, '-o', xout, '--setting', 'pdf-x=PDF/X-4', '--offline', *args, catalogue_=cat)
+        return r, (xout.read_bytes() if xout.exists() else b'')
+    r, xbad = xrender('--press-profile', wrong)
+    check(r.returncode != 0 and xbad == b'' and 'pdfx-needs-output-intent' in r.stderr and '(icc/fogra51)' in r.stderr,
+          '--press-profile with other bytes: the job is refused, naming the pack (D1488)', r.stderr)
+    r, xpdf = xrender('--press-profile', pzip)
+    check(r.returncode == 0 and b'/OutputConditionIdentifier (FOGRA51) /RegistryName (http://www.color.org) /Info (Test Press)' in xpdf
+          and (cache / 'resources/sha256' / sha(prof)).is_file(),
+          '--press-profile: a ZIP of the pinned profile is the output intent, named for the ICC registry, and the profile is cached (D1488)', r.stderr)
+    (cache / 'resources/sha256' / sha(prof)).unlink()
+    r, xown = xrender('--output-intent', ROOT / 'test/icc/cmyk-lut16.icc', '--press-profile', wrong)
+    check(r.returncode == 0 and xown and b'/RegistryName' not in xown,
+          '--output-intent: no press profile is asked for, and the intent is written as before (D1488)', r.stderr)
+    r, xnone = xrender(cat=None)
+    check(r.returncode != 0 and 'registry.color.org/profile-registry/profiles/PSOcoated_v3.icc' in r.stderr
+          and 'LicenseRef-ECI-PSO-Coated-v3' in r.stderr and '(icc/fogra51)' in r.stderr,
+          'nome\'s catalogue: FOGRA51 is offered with its licence and URL, and declined it is the named refusal (D1488)', r.stderr)
     (cache / 'resources/sha256' / sha(dev)).unlink()
     # D1473: `resources fetch` asks the library's URL list -- the pinned
     # URL, then (for a GitHub raw URL) jsDelivr, then --mirror -- in order.

@@ -65,7 +65,18 @@ void main() {
   [limits](../limits.md) of every binding), extra `stylesheets`
   (`Stylesheet(css, origin: SheetOrigin.user)`), `baseUrl`, the viewport, `fileRoot`
   (the stock file resolver, below that directory only, with optional
-  `fileExtensions`) and resource `packs` (the bytes of `nome-pack-NAME-V.nomepack`).
+  `fileExtensions`), resource `packs` (the bytes of `nome-pack-NAME-V.nomepack`),
+  the press's `outputIntent` (a CMYK ICC profile) and a `packHandler`.
+- `PackHandler` (D1462's pack hook; the Dart package's since D1488): `mode`
+  (`PacksMode.never`, `cache`, `auto`), `required`, `cacheDir` (null the `nome`
+  command's cache, `''` none), `mirrors`, and `onPackNeeded(PackRequest)`, answered
+  synchronously during `render` with `PackDecision.fetch()`, `.decline()`, `.defer()`,
+  `.provide(bytes)` or `.provideSource(source)` -- a `PackSource`, a `size` and
+  `readAt(offset, buffer)`, so nome needs no path or file handle -- and
+  `onPackStatus(PackStatus)`. A PDF/X or CMYK job with no `outputIntent` asks it for
+  its condition's press profile (`kind` `icc`, FOGRA51 by default; the `.icc`, `.icm`
+  or publisher's `.zip` may be provided); `takePackNotes()`, `packSummary()` and
+  `packStatusJson()` say what it came to.
 - `Medium`: the fallback page geometry in LayoutUnits (1/64 CSS pixel).
   `Medium.a4` is 794×1123 CSS pixels, what every quickstart uses;
   `Medium.css(width, height)` takes CSS pixels. Author `@page` rules can replace it.
@@ -80,7 +91,7 @@ void main() {
 
 Rendering is synchronous and holds the calling isolate; run it with `Isolate.run`
 to keep a Flutter UI responsive. The package covers the C API's basics; expanders,
-custom resolvers, the pack hook and DOM input are the C API's
+custom resolvers and DOM input are the C API's
 ([C](c.md)) and not yet bound.
 
 ## Distribution

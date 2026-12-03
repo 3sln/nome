@@ -1,0 +1,168 @@
+;; D1488: THE SMALLEST ZIP READER A PACK NEEDS.
+;;
+;; A press profile's publisher may ship it inside a ZIP (ECI's
+;; `pso-coated_v3.zip`; Idealliance's, VIGC's and JPMA's downloads), and a
+;; pack handler may hand nome such a file. This reads ONE entry out of one,
+;; through the central directory (APPNOTE.TXT 6.3.10, 4.3.12, 4.3.16) -- the
+;; only way to find an entry whose local header carries no sizes (general
+;; purpose flag bit 3: CRC and sizes follow the data in a data descriptor,
+;; as ECI's do) -- and inflates it with `nome.inflate`.
+;;
+;; WHAT IT READS: a single-disk archive, the end-of-central-directory record
+;; within the last 65,557 bytes, entries stored (method 0) or deflated (8).
+;; WHAT IT REFUSES, BY NAME (`pz-why`): encryption (flag bit 0 or 6),
+;; ZIP64 (a ZIP64 locator, or a size or offset of 0xFFFFFFFF), more than one
+;; disk, any other method, a missing entry, an entry whose size is not the
+;; pinned one, a stream that is corrupt or would inflate past the pinned
+;; size, and an archive cut short. A zip bomb meets two bounds: the archive's
+;; own size (the host reads at most `pq-source-max` bytes before this runs)
+;; and the pinned size of the entry, which inflation never exceeds.
+;;
+;; WHICH ENTRY: the one named (a manifest pins the entry of a pinned
+;; archive), else the first whose name ends `.icc` or `.icm` (any case) and
+;; whose central-directory size is the pinned size. The caller then checks
+;; the bytes' SHA-256 (`pq-verify`), so a wrong pick is refused, never used.
+(ns nome.packzip
+  (:require [nome.lang :refer [I32 I64 Cells Blob Bytes new-cells bytes-push i64 i32]]
+            [nome.port :refer [cells-len cells-at cells-push blob-len blob-u8]]
+            [nome.inflate :refer [iz-raw-limit iz-ok]]
+            [kin.lang :refer [defn return let set while if comment do
+                              and or + - * < > <= >= == != quot rem]]))
+
+;; Outcomes. 0 is an entry read; the rest are refusals.
+(defn ^:pub ^I32 pz-ok [] (return 0))
+(defn ^:pub ^I32 pz-truncated [] (return 10))
+(defn ^:pub ^I32 pz-encrypted [] (return 11))
+(defn ^:pub ^I32 pz-zip64 [] (return 12))
+(defn ^:pub ^I32 pz-multidisk [] (return 13))
+(defn ^:pub ^I32 pz-method [] (return 14))
+(defn ^:pub ^I32 pz-no-entry [] (return 15))
+(defn ^:pub ^I32 pz-size [] (return 16))
+(defn ^:pub ^I32 pz-corrupt [] (return 17))
+
+(defn ^:pub ^I32 pz-is-zip [^Blob b]
+  (comment "1 when `b` starts as a ZIP does: a local header (PK 3 4) or, for")
+  (comment "an archive with no entries, the end record (PK 5 6).")
+  (if (< (blob-len b) 4) (return 0))
+  (if (or (!= (blob-u8 b 0) 80) (!= (blob-u8 b 1) 75)) (return 0))
+  (if (and (== (blob-u8 b 2) 3) (== (blob-u8 b 3) 4)) (return 1))
+  (if (and (== (blob-u8 b 2) 5) (== (blob-u8 b 3) 6)) (return 1))
+  (return 0))
+
+(defn ^I32 pz-u16 [^Blob b ^I32 at]
+  (return (+ (blob-u8 b at) (* 256 (blob-u8 b (+ at 1))))))
+
+(defn ^I64 pz-u32 [^Blob b ^I32 at]
+  (comment "Little-endian, in 64 bits: 0xFFFFFFFF is ZIP64's marker, not -1.")
+  (return (+ (i64 (pz-u16 b at)) (* (i64 65536) (i64 (pz-u16 b (+ at 2)))))))
+
+(defn ^I32 pz-sig [^Blob b ^I32 at ^I32 third ^I32 fourth]
+  (comment "1 when the four bytes at `at` are P K `third` `fourth`.")
+  (if (or (< at 0) (> (+ at 4) (blob-len b))) (return 0))
+  (if (and (== (blob-u8 b at) 80) (and (== (blob-u8 b (+ at 1)) 75)
+           (and (== (blob-u8 b (+ at 2)) third) (== (blob-u8 b (+ at 3)) fourth))))
+    (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 pz-end [^Blob zip]
+  (comment "Where the end-of-central-directory record starts (APPNOTE")
+  (comment "4.3.16), the last one within the 22 bytes and 65,535 of comment")
+  (comment "it may end with, or -1.")
+  (let [^I32 n (blob-len zip) ^:mut ^I32 at (- (blob-len zip) 22) ^I32 floor (- (- (blob-len zip) 22) 65535)]
+    (while (and (>= at 0) (>= at floor))
+      (do (if (== (pz-sig zip at 5 6) 1)
+            (if (<= (+ (+ at 22) (pz-u16 zip (+ at 20))) n) (return at)))
+          (set at (- at 1)))))
+  (return -1))
+
+(defn ^I32 pz-name-is [^Blob zip ^I32 at ^I32 n ^Blob name]
+  (if (!= n (blob-len name)) (return 0))
+  (let [^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (!= (blob-u8 zip (+ at i)) (blob-u8 name i)) (return 0))
+          (set i (+ i 1)))))
+  (return 1))
+
+(defn ^I32 pz-lower [^I32 c]
+  (if (and (>= c 65) (<= c 90)) (return (+ c 32)))
+  (return c))
+
+(defn ^:pub ^I32 pz-profile-name [^Blob zip ^I32 at ^I32 n]
+  (comment "1 when the name ends `.icc` or `.icm`, any case, and is not a")
+  (comment "macOS resource fork (`__MACOSX/`, `._NAME`).")
+  (if (< n 5) (return 0))
+  (if (and (== (blob-u8 zip at) 95) (== (blob-u8 zip (+ at 1)) 95)) (return 0))
+  (let [^:mut ^I32 base 0 ^:mut ^I32 i 0]
+    (while (< i n) (do (if (== (blob-u8 zip (+ at i)) 47) (set base (+ i 1))) (set i (+ i 1))))
+    (if (and (< (+ base 1) n) (and (== (blob-u8 zip (+ at base)) 46) (== (blob-u8 zip (+ at (+ base 1))) 95)))
+      (return 0)))
+  (if (!= (blob-u8 zip (+ at (- n 4))) 46) (return 0))
+  (if (!= (pz-lower (blob-u8 zip (+ at (- n 3)))) 105) (return 0))
+  (if (!= (pz-lower (blob-u8 zip (+ at (- n 2)))) 99) (return 0))
+  (let [^I32 last (pz-lower (blob-u8 zip (+ at (- n 1))))]
+    (if (or (== last 99) (== last 109)) (return 1)))
+  (return 0))
+
+(defn ^:pub ^I32 pz-find [^Blob zip ^Blob name ^I32 want]
+  (comment "Where the chosen entry's central-directory record starts, or a")
+  (comment "refusal as a negative outcome (-10 an archive cut short, ...).")
+  (comment "The entry is the one called `name` when `name` is not empty and")
+  (comment "the archive has it, else the first profile-named entry whose")
+  (comment "size is `want`.")
+  (let [^I32 end (pz-end zip)]
+    (if (< end 0) (return (- 0 (pz-truncated))))
+    (if (== (pz-sig zip (- end 20) 6 7) 1) (return (- 0 (pz-zip64))))
+    (if (or (!= (pz-u16 zip (+ end 4)) 0) (!= (pz-u16 zip (+ end 6)) 0)) (return (- 0 (pz-multidisk))))
+    (if (!= (pz-u16 zip (+ end 8)) (pz-u16 zip (+ end 10))) (return (- 0 (pz-multidisk))))
+    (let [^I32 count (pz-u16 zip (+ end 10)) ^I64 cdsize (pz-u32 zip (+ end 12)) ^I64 cdat (pz-u32 zip (+ end 16))]
+      (if (or (== count 65535) (or (== cdsize (i64 4294967295)) (== cdat (i64 4294967295)))) (return (- 0 (pz-zip64))))
+      (if (> (+ cdat cdsize) (i64 end)) (return (- 0 (pz-truncated))))
+      (let [^:mut ^I32 at (i32 cdat) ^:mut ^I32 k 0 ^:mut ^I32 named -1 ^:mut ^I32 sized -1]
+        (while (< k count)
+          (do (if (or (> (+ at 46) end) (== (pz-sig zip at 1 2) 0)) (return (- 0 (pz-truncated))))
+              (let [^I32 nl (pz-u16 zip (+ at 28)) ^I32 xl (pz-u16 zip (+ at 30)) ^I32 cl (pz-u16 zip (+ at 32))]
+                (if (> (+ (+ (+ (+ at 46) nl) xl) cl) end) (return (- 0 (pz-truncated))))
+                (if (and (< named 0) (and (> (blob-len name) 0) (== (pz-name-is zip (+ at 46) nl name) 1)))
+                  (set named at))
+                (if (and (< sized 0) (and (== (pz-u32 zip (+ at 24)) (i64 want)) (== (pz-profile-name zip (+ at 46) nl) 1)))
+                  (set sized at))
+                (set at (+ (+ (+ (+ at 46) nl) xl) cl)))
+              (set k (+ k 1))))
+        (if (>= named 0) (return named))
+        (if (>= sized 0) (return sized))
+        (return (- 0 (pz-no-entry)))))))
+
+(defn ^:pub ^I32 pz-entry [^Blob zip ^Blob name ^I32 want ^:mut ^Bytes out]
+  (comment "The chosen entry's bytes onto `out` (see `pz-find`), exactly")
+  (comment "`want` of them; answers `pz-ok` or the refusal.")
+  (let [^I32 cd (pz-find zip name want)]
+    (if (< cd 0) (return (- 0 cd)))
+    (let [^I32 flags (pz-u16 zip (+ cd 8)) ^I32 method (pz-u16 zip (+ cd 10))
+          ^I64 csize (pz-u32 zip (+ cd 20)) ^I64 usize (pz-u32 zip (+ cd 24))
+          ^I64 local (pz-u32 zip (+ cd 42))]
+      (if (or (== (rem flags 2) 1) (== (rem (quot flags 64) 2) 1)) (return (pz-encrypted)))
+      (if (or (== csize (i64 4294967295)) (or (== usize (i64 4294967295)) (== local (i64 4294967295)))) (return (pz-zip64)))
+      (if (!= (pz-u16 zip (+ cd 34)) 0) (return (pz-multidisk)))
+      (if (and (!= method 0) (!= method 8)) (return (pz-method)))
+      (if (!= usize (i64 want)) (return (pz-size)))
+      (if (> (+ local (i64 30)) (i64 (blob-len zip))) (return (pz-truncated)))
+      (let [^I32 lh (i32 local)]
+        (if (== (pz-sig zip lh 3 4) 0) (return (pz-truncated)))
+        (if (== (rem (pz-u16 zip (+ lh 6)) 2) 1) (return (pz-encrypted)))
+        (let [^I32 start (+ (+ (+ lh 30) (pz-u16 zip (+ lh 26))) (pz-u16 zip (+ lh 28)))]
+          (if (> (+ (i64 start) csize) (i64 (blob-len zip))) (return (pz-truncated)))
+          (let [^I32 clen (i32 csize)]
+            (if (== method 0)
+              (do (if (!= clen want) (return (pz-size)))
+                  (let [^:mut ^I32 j 0]
+                    (while (< j clen) (do (bytes-push out (blob-u8 zip (+ start j))) (set j (+ j 1)))))
+                  (return (pz-ok))))
+            (let [^Cells src (new-cells) ^Cells got (new-cells) ^Cells st (new-cells)
+                  ^Cells a (new-cells) ^Cells b (new-cells) ^Cells c (new-cells) ^Cells d (new-cells) ^Cells e (new-cells)
+                  ^:mut ^I32 i 0]
+              (while (< i clen) (do (cells-push src (blob-u8 zip (+ start i))) (set i (+ i 1))))
+              (if (!= (iz-raw-limit src got st a b c d e 0 want) (iz-ok)) (return (pz-corrupt)))
+              (if (!= (cells-len got) want) (return (pz-size)))
+              (set i 0)
+              (while (< i want) (do (bytes-push out (cells-at got i)) (set i (+ i 1))))
+              (return (pz-ok)))))))))

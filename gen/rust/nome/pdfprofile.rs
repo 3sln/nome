@@ -507,6 +507,14 @@ pub fn pm_write(mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Ce
         pw_open(out, xref);
         xw_write(out, xw_intent_x());
         pm_literal(out, cond);
+        // D1488: a press profile pack's intent names the ICC
+        // registry its condition is registered in, and the
+        // profile's description as `/Info`; the embedder's says
+        // its condition twice, as it always has.
+        if jb_text_at(job, jb_output_registry()) >= 0 {
+            xw_write(out, xw_intent_registry());
+            jb_text(job, jb_output_info(), cond);
+        }
         xw_write(out, xw_intent_info());
         pm_literal(out, cond);
         xw_write(out, xw_intent_profile());

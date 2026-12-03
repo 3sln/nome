@@ -85,3 +85,75 @@ external ffi.Pointer<ffi.Uint8> nome_render(ffi.Pointer<nome_engine> eng, ffi.Po
 
 @ffi.Native<ffi.Void Function(ffi.Pointer<ffi.Uint8>, ffi.Int32)>()
 external void nome_bytes_free(ffi.Pointer<ffi.Uint8> p, int len);
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<nome_config>, ffi.Pointer<ffi.Uint8>, ffi.Int32)>()
+external int nome_config_output_intent(ffi.Pointer<nome_config> cfg, ffi.Pointer<ffi.Uint8> profile, int len);
+
+// PACK REQUESTS (D1462; the Dart package's since D1488): the hook, a status callback and the notes, summary and snapshot.
+
+/// `nome_pack_request`: borrowed for the hook's call.
+final class nome_pack_request extends ffi.Struct {
+  external ffi.Pointer<ffi.Uint8> reason;
+  external ffi.Pointer<ffi.Uint8> want;
+  external ffi.Pointer<ffi.Uint8> kind;
+  external ffi.Pointer<ffi.Uint8> pack;
+  external ffi.Pointer<ffi.Uint8> tag;
+  external ffi.Pointer<ffi.Uint8> format;
+  external ffi.Pointer<ffi.Uint8> sha256;
+  external ffi.Pointer<ffi.Uint8> licence;
+  external ffi.Pointer<ffi.Uint8> version;
+  external ffi.Pointer<ffi.Uint8> fallback;
+  @ffi.Int64()
+  external int bytes;
+  @ffi.Int32()
+  external int redistributable;
+  external ffi.Pointer<ffi.Pointer<ffi.Uint8>> urls;
+  @ffi.Int32()
+  external int url_count;
+}
+
+/// `nome_pack_decision`: what the hook fills; `size`, `read_at` and `source` are D1488's byte source.
+final class nome_pack_decision extends ffi.Struct {
+  @ffi.Int32()
+  external int action;
+  external ffi.Pointer<ffi.Uint8> data;
+  @ffi.Int32()
+  external int len;
+  @ffi.Int64()
+  external int size;
+  external ffi.Pointer<ffi.NativeFunction<ffi.Int64 Function(ffi.Pointer<ffi.Void>, ffi.Int64, ffi.Pointer<ffi.Uint8>, ffi.Int64)>> read_at;
+  external ffi.Pointer<ffi.Void> source;
+}
+
+/// `nome_pack_status`: borrowed for the callback's call.
+final class nome_pack_status extends ffi.Struct {
+  external ffi.Pointer<ffi.Uint8> pack;
+  @ffi.Int32()
+  external int state;
+  @ffi.Int64()
+  external int done;
+  @ffi.Int64()
+  external int total;
+  external ffi.Pointer<ffi.Uint8> mirror;
+  external ffi.Pointer<ffi.Uint8> reason;
+  external ffi.Pointer<ffi.Uint8> source;
+}
+
+final class nome_pack_event extends ffi.Opaque {}
+
+typedef nome_pack_needed_fn = ffi.Pointer<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>, ffi.Pointer<nome_pack_request>, ffi.Pointer<nome_pack_decision>)>>;
+typedef nome_pack_status_fn = ffi.Pointer<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>, ffi.Pointer<nome_pack_status>)>>;
+typedef nome_pack_event_fn = ffi.Pointer<ffi.NativeFunction<ffi.Int32 Function(ffi.Pointer<ffi.Void>, ffi.Pointer<nome_pack_event>)>>;
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<nome_config>, ffi.Int32, ffi.Pointer<ffi.Uint8>, ffi.Int32, ffi.Pointer<ffi.Uint8>, ffi.Int32, ffi.Int32, nome_pack_needed_fn, nome_pack_status_fn, nome_pack_event_fn, ffi.Pointer<ffi.Void>)>()
+external int nome_config_packs(ffi.Pointer<nome_config> cfg, int mode, ffi.Pointer<ffi.Uint8> cacheDir, int cacheLen, ffi.Pointer<ffi.Uint8> mirrors, int mirrorsLen, int replace,
+    nome_pack_needed_fn hook, nome_pack_status_fn status, nome_pack_event_fn event, ffi.Pointer<ffi.Void> user);
+
+@ffi.Native<nome_str Function(ffi.Pointer<nome_config>)>()
+external nome_str nome_config_pack_notes(ffi.Pointer<nome_config> cfg);
+
+@ffi.Native<nome_str Function(ffi.Pointer<nome_config>)>()
+external nome_str nome_config_pack_summary(ffi.Pointer<nome_config> cfg);
+
+@ffi.Native<nome_str Function(ffi.Pointer<nome_config>)>()
+external nome_str nome_config_pack_status_json(ffi.Pointer<nome_config> cfg);

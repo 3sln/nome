@@ -697,6 +697,19 @@ public final class Inflate {
         nome.Port.cellsDrop(out, 0);
         return izRun(st, src, out, a, b, c, d, e);
     }
+    public static int izRawLimit(nome.Port.Cells src, nome.Port.Cells out, nome.Port.Cells st, nome.Port.Cells a, nome.Port.Cells b, nome.Port.Cells c, nome.Port.Cells d, nome.Port.Cells e, int start, int limit) {
+        // D1488: a RAW deflate stream (RFC 1951, no zlib wrapper) that
+        // starts at byte `start` of `src` -- a ZIP entry's data -- read
+        // until its final block, never past `limit` bytes of output (a
+        // block that would write more fails `iz-bad-length`): the bound a
+        // zip-bomb meets. The stream's own end, not a size, stops it, so
+        // an entry whose local header carries no sizes still reads.
+        izNew(st);
+        nome.Port.cellsPush(st, limit);
+        nome.Port.cellsDrop(out, 0);
+        nome.Port.cellsSet(st, 0, start);
+        return izRun(st, src, out, a, b, c, d, e);
+    }
     public static int izZlibLimit(nome.Port.Cells src, nome.Port.Cells out, nome.Port.Cells st, nome.Port.Cells a, nome.Port.Cells b, nome.Port.Cells c, nome.Port.Cells d, nome.Port.Cells e, int limit) {
         // RFC 1950. Two header bytes, the deflate stream, and an
         // Adler-32 of the OUTPUT -- and §2.3 says all three are checked:

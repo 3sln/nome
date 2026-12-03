@@ -11,4 +11,5 @@
 /// ```
 library;
 
-export 'src/api.dart' show Medium, Nome, NomeConfig, NomeException, SheetOrigin, Stylesheet, renderPdf;
+export 'src/api.dart'
+    show Medium, Nome, NomeConfig, NomeException, PackDecision, PackHandler, PackRequest, PackSource, PackStatus, PacksMode, SheetOrigin, Stylesheet, renderPdf;

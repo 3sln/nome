@@ -28,6 +28,9 @@
             [nome.packcat :refer [pq-cat-size pq-cat-at]]
             [nome.digest :refer [dg-sha256]]
             [nome.bundledfonts :refer [bf-pack-script bs-han bs-kana bs-hangul bs-bopomofo]]
+            [nome.pdfjob :refer [jb-press-want]]
+            [nome.packzip :refer [pz-is-zip pz-entry pz-ok]]
+            [nome.limits :refer [lk-bound lk-resource]]
             [kin.lang :refer [defdata defn declarefn return let set while if comment do
                               and or + - * < > <= >= == != quot rem]]))
 
@@ -52,7 +55,20 @@
          ",\"packs\":[" "{\"pack\":" ",\"state\":" ",\"source\":" ",\"done\":" ",\"total\":"
          ",\"mirror\":" ",\"reason\":"
          "missing" "queued" "downloading" "verifying" "ready" "failed" "declined"
-         "memory" "cache" "\\u00"]
+         "memory" "cache" "\\u00"
+         "missing-output-intent" "no output intent: the job is refused by name, as without a Packs"
+         "(unused)" "(unused)" "zip:" "icc" "zip"
+         "zip-truncated: the archive is cut short, or is not a ZIP"
+         "zip-encrypted: the entry is encrypted, which nome does not read"
+         "zip-zip64: a ZIP64 archive, which nome does not read"
+         "zip-multidisk: an archive on more than one disk, which nome does not read"
+         "zip-method: the entry is neither stored nor deflated"
+         "zip-no-entry: the archive holds no entry by the pinned name, nor a profile of the pinned size"
+         "zip-size: the entry is not the pinned size"
+         "zip-corrupt: the entry's deflate stream is corrupt, or inflates past the pinned size"
+         "archive size mismatch" "archive SHA-256 mismatch"
+         "source-too-large: the source is larger than the "
+         " bytes a pack's file may be (the pinned sizes, or the resource limit)"]
   :accessors {^I32 pq-phrase-at [^I32 ignored ^I32 i]})
 
 (defn ^I32 pq-p-reason [] (return 0))
@@ -80,6 +96,12 @@
 (defn ^I32 pq-p-memory [] (return 74))
 (defn ^I32 pq-p-cache [] (return 75))
 (defn ^I32 pq-p-u00 [] (return 76))
+(defn ^I32 pq-p-press [] (return 77))
+(defn ^I32 pq-p-icc [] (return 82))
+(defn ^I32 pq-p-zip [] (return 83))
+(defn ^I32 pq-p-zipwhy [] (return 84))
+(defn ^I32 pq-p-archive [] (return 92))
+(defn ^I32 pq-p-toolarge [] (return 94))
 
 (defn ^I32 pq-say [^:mut ^Bytes out ^I32 k]
   (let [^I32 start (pq-phrase-at 0 (+ 1 (* k 2)))
@@ -850,3 +872,160 @@
           (set at (+ (pq-line-end table at) 1)))))
     (bytes-push out 93) (bytes-push out 125)
     (return requested)))
+
+;; ------------------------------------------------- D1488: the press profile
+;;
+;; A job that converts to CMYK (`color-conversion: cmyk`, or a PDF/X claim)
+;; needs its press's ICC profile as the output intent. When the embedder
+;; supplied none, the profile is a PACK: catalogue rows of kind `icc` (one a
+;; printing condition, its `tags` the ICC characterisation registry's name --
+;; FOGRA51, CGATS21-2-CRPC6 ...; release/press-profiles.tsv) say where the
+;; publisher serves it and what it hashes to, and rows of kind `zip` (`tags`
+;; the profile's id, `format` `zip:ENTRY`) name an archive that also carries
+;; it -- the publisher's own download, as a fallback. nome ships and mirrors
+;; no profile. A request is made IF AND ONLY IF the job converts and has no
+;; output intent; `output-condition` names the condition, and unset (or
+;; `Custom`) is FOGRA51. A condition the catalogue does not list asks for
+;; nothing, and the job is refused at emit as it always was.
+
+(defn ^:pub ^I32 pq-press-want [^Cells job ^:mut ^Bytes out]
+  (comment "1, and the printing condition onto `out`, when the job converts")
+  (comment "and the embedder gave no output intent; else 0. THE IFF RULE is")
+  (comment "`nome.pdfjob`'s (`jb-press-want`), where the writer's refusal reads it.")
+  (let [^Cells cond (new-cells) ^I32 want (jb-press-want job cond) ^:mut ^I32 i 0]
+    (while (< i (cells-len cond)) (do (bytes-push out (cells-at cond i)) (set i (+ i 1))))
+    (return want)))
+
+(defn ^I32 pq-exact-field [^Blob cat ^Cells rows ^I32 r ^I32 field ^Blob b ^I32 at ^I32 n]
+  (comment "1 when row `r`'s field is exactly `b[at..at+n]` (case matters:")
+  (comment "a condition's registered name, an id and a URL are exact).")
+  (let [^I32 fat (pq-at rows r field) ^I32 fl (pq-len rows r field) ^:mut ^I32 i 0]
+    (if (!= fl n) (return 0))
+    (while (< i n)
+      (do (if (!= (blob-u8 cat (+ fat i)) (blob-u8 b (+ at i))) (return 0))
+          (set i (+ i 1)))))
+  (return 1))
+
+(defn ^:pub ^I32 pq-press-row [^Blob cat ^Cells rows ^I32 nrows ^Blob cond]
+  (comment "The `icc` row for printing condition `cond`, or -1.")
+  (let [^:mut ^I32 r 0]
+    (while (< r nrows)
+      (do (if (== (pq-is-phrase cat (pq-at rows r 0) (pq-len rows r 0) (pq-p-icc)) 1)
+            (if (== (pq-exact-field cat rows r 2 cond 0 (blob-len cond)) 1) (return r)))
+          (set r (+ r 1)))))
+  (return -1))
+
+(defn ^I32 pq-zip-row [^Blob cat ^Cells rows ^I32 nrows ^Blob pack ^I32 from]
+  (comment "The next `zip` row at or after `from` whose tags name `pack`, or -1.")
+  (let [^:mut ^I32 r from]
+    (while (< r nrows)
+      (do (if (== (pq-is-phrase cat (pq-at rows r 0) (pq-len rows r 0) (pq-p-zip)) 1)
+            (if (== (pq-exact-field cat rows r 2 pack 0 (blob-len pack)) 1) (return r)))
+          (set r (+ r 1)))))
+  (return -1))
+
+(defn ^:pub ^I32 pq-press-requests [^Cells job ^Blob cat ^Blob mirrors ^I32 replace ^:mut ^Bytes out]
+  (comment "The press profile's request line (the namespace comment's")
+  (comment "fields; reason `missing-output-intent`, want and tag the")
+  (comment "condition), or nothing; answers how many lines (0 or 1). Its URLs:")
+  (comment "the row's own, the app's mirrors, then the publisher's archives")
+  (comment "(`zip` rows) -- with `replace` and any mirror, the app's alone.")
+  (let [^Bytes cond (new-bytes)]
+    (if (== (pq-press-want job cond) 0) (return 0))
+    (let [^Cells rows (new-cells) ^I32 nrows (pq-rows cat rows) ^Blob cb (bytes-blob cond)
+          ^I32 r (pq-press-row cat rows nrows cb)]
+      (if (< r 0) (return 0))
+      (pq-say out (pq-p-press)) (bytes-push out 9)
+      (pq-copy out cb 0 (blob-len cb)) (bytes-push out 9)
+      (pq-copy out cat (pq-at rows r 0) (pq-len rows r 0)) (bytes-push out 9)
+      (pq-copy out cat (pq-at rows r 1) (pq-len rows r 1)) (bytes-push out 9)
+      (pq-copy out cat (pq-at rows r 2) (pq-len rows r 2)) (bytes-push out 9)
+      (let [^:mut ^I32 f 3]
+        (while (<= f 8)
+          (do (pq-copy out cat (pq-at rows r f) (pq-len rows r f)) (bytes-push out 9)
+              (set f (+ f 1)))))
+      (let [^I32 count (pq-urls cat rows r mirrors replace out) ^:mut ^I32 any 0 ^:mut ^I32 x 0]
+        (while (< x (blob-len mirrors))
+          (do (if (and (!= (blob-u8 mirrors x) 32) (and (!= (blob-u8 mirrors x) 44) (!= (blob-u8 mirrors x) 10)))
+                (set any 1))
+              (set x (+ x 1))))
+        (if (or (== replace 0) (== any 0))
+          (let [^Bytes id (new-bytes) ^:mut ^I32 z 0]
+            (pq-copy id cat (pq-at rows r 1) (pq-len rows r 1))
+            (set z (pq-zip-row cat rows nrows (bytes-blob id) 0))
+            (while (>= z 0)
+              (do (if (> count 0) (bytes-push out 32))
+                  (pq-copy out cat (pq-at rows z 9) (pq-len rows z 9))
+                  (set z (pq-zip-row cat rows nrows (bytes-blob id) (+ z 1))))))))
+      (bytes-push out 9)
+      (pq-say out (+ (pq-p-press) 1))
+      (bytes-push out 10)
+      (return 1))))
+
+(defn ^:pub ^I32 pq-url-max [^Blob cat ^Blob pack ^Blob url ^I32 bytes]
+  (comment "The most bytes a fetch of `url` for `pack` may answer: the")
+  (comment "archive's pinned size when `url` is one of the pack's `zip` rows,")
+  (comment "else the pack's own pinned size.")
+  (let [^Cells rows (new-cells) ^I32 nrows (pq-rows cat rows) ^:mut ^I32 z (pq-zip-row cat rows nrows pack 0)]
+    (while (>= z 0)
+      (do (if (== (pq-exact-field cat rows z 9 url 0 (blob-len url)) 1)
+            (return (pq-int cat (pq-at rows z 4) (pq-len rows z 4))))
+          (set z (pq-zip-row cat rows nrows pack (+ z 1))))))
+  (return bytes))
+
+(defn ^:pub ^I32 pq-source-max [^Blob cat ^Blob pack ^I32 bytes]
+  (comment "The most bytes a handler's SOURCE (a blob, stream or bytes it")
+  (comment "provides) may hold before the host reads it: the pinned sizes of")
+  (comment "the pack and its archives, or one resource's limit")
+  (comment "(`NOME_LIMIT_RESOURCE`) -- the room another publisher's archive")
+  (comment "gets -- whichever is the most.")
+  (let [^Cells rows (new-cells) ^I32 nrows (pq-rows cat rows) ^:mut ^I32 most bytes
+        ^I32 limit (lk-bound (lk-resource)) ^:mut ^I32 z (pq-zip-row cat rows nrows pack 0)]
+    (if (> limit most) (set most limit))
+    (while (>= z 0)
+      (do (let [^I32 zb (pq-int cat (pq-at rows z 4) (pq-len rows z 4))]
+            (if (> zb most) (set most zb)))
+          (set z (pq-zip-row cat rows nrows pack (+ z 1)))))
+    (return most)))
+
+;; What `pq-unpack` answers: 0 the bytes are the pack's; 1 and 2 `pq-verify`'s
+;; size and digest; 3 and 4 a pinned archive's own size and digest; 10..17
+;; `nome.packzip`'s refusals.
+(defn ^:pub ^I32 pq-unpack [^Blob data ^Blob cat ^Blob pack ^Blob url ^I32 size ^Blob sha ^:mut ^Bytes out]
+  (comment "WHATEVER A SOURCE GAVE -- the plain file (an ICC profile, `.icc`")
+  (comment "or `.icm`, or any other pack's file) or a ZIP holding it, as the")
+  (comment "publishers ship them -- checked against the pins. Not a ZIP: the")
+  (comment "bytes themselves are `pq-verify`d and `out` stays empty (use")
+  (comment "`data`). A ZIP: when `url` is one of the pack's `zip` rows, or the")
+  (comment "bytes are one's exact size, the archive must be that row's bytes")
+  (comment "and its pinned entry is read; any other ZIP (a handler's) is read")
+  (comment "for a profile of the pinned size; the entry, onto `out`, is then")
+  (comment "`pq-verify`d. Every byte used passes the pack's own pins.")
+  (if (== (pz-is-zip data) 0) (return (pq-verify data size sha)))
+  (let [^Cells rows (new-cells) ^I32 nrows (pq-rows cat rows) ^Bytes name (new-bytes)
+        ^:mut ^I32 z (pq-zip-row cat rows nrows pack 0)]
+    (while (>= z 0)
+      (let [^I32 zb (pq-int cat (pq-at rows z 4) (pq-len rows z 4)) ^Bytes zsha (new-bytes) ^:mut ^I32 next (+ z 1)]
+        (pq-copy zsha cat (pq-at rows z 5) (pq-len rows z 5))
+        (if (or (== (pq-exact-field cat rows z 9 url 0 (blob-len url)) 1) (== (blob-len data) zb))
+          (let [^I32 v (pq-verify data zb (bytes-blob zsha))]
+            (if (== v 1) (return 3))
+            (if (== v 2) (return 4))
+            (comment "`zip:ENTRY`")
+            (pq-copy name cat (+ (pq-at rows z 3) 4) (- (pq-len rows z 3) 4))
+            (set next nrows)))
+        (set z (pq-zip-row cat rows nrows pack next))))
+    (let [^I32 got (pz-entry data (bytes-blob name) size out)]
+      (if (!= got (pz-ok)) (return got))
+      (return (pq-verify (bytes-blob out) size sha)))))
+
+(defn ^:pub ^I32 pq-unpack-why [^I32 code ^I32 limit ^:mut ^Bytes out]
+  (comment "Words a refusal of `pq-unpack` (3 and up) or a source larger")
+  (comment "than `pq-source-max` (code -1, `limit` its bound); 1 and 2 the")
+  (comment "hosts word as they always have.")
+  (if (== code -1)
+    (do (pq-say out (pq-p-toolarge)) (pq-decimal out (i64 limit)) (pq-say out (+ (pq-p-toolarge) 1))
+        (return 1)))
+  (if (or (== code 3) (== code 4)) (do (pq-say out (+ (pq-p-archive) (- code 3))) (return 1)))
+  (if (and (>= code 10) (<= code 17)) (do (pq-say out (+ (pq-p-zipwhy) (- code 10))) (return 1)))
+  (return 0))

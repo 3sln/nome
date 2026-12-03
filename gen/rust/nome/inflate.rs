@@ -694,6 +694,19 @@ pub fn iz_inflate(src: &mut crate::port::Cells, mut out: &mut crate::port::Cells
     crate::port::cells_drop(out, 0);
     return iz_run(st, src, out, a, b, c, d, e);
 }
+pub fn iz_raw_limit(src: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut a: &mut crate::port::Cells, mut b: &mut crate::port::Cells, mut c: &mut crate::port::Cells, mut d: &mut crate::port::Cells, mut e: &mut crate::port::Cells, start: i32, limit: i32) -> i32 {
+    // D1488: a RAW deflate stream (RFC 1951, no zlib wrapper) that
+    // starts at byte `start` of `src` -- a ZIP entry's data -- read
+    // until its final block, never past `limit` bytes of output (a
+    // block that would write more fails `iz-bad-length`): the bound a
+    // zip-bomb meets. The stream's own end, not a size, stops it, so
+    // an entry whose local header carries no sizes still reads.
+    iz_new(st);
+    crate::port::cells_push(st, limit);
+    crate::port::cells_drop(out, 0);
+    crate::port::cells_set(st, 0, start);
+    return iz_run(st, src, out, a, b, c, d, e);
+}
 pub fn iz_zlib_limit(src: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut a: &mut crate::port::Cells, mut b: &mut crate::port::Cells, mut c: &mut crate::port::Cells, mut d: &mut crate::port::Cells, mut e: &mut crate::port::Cells, limit: i32) -> i32 {
     // RFC 1950. Two header bytes, the deflate stream, and an
     // Adler-32 of the OUTPUT -- and §2.3 says all three are checked:

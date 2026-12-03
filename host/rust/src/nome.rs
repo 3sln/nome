@@ -1105,6 +1105,26 @@ impl Config {
         configured(|| { crate::nome::pdfjob::jb_intent(&mut self.job, profile); })
     }
 
+    /// D1488: the press profile request this config's job makes (kin's
+    /// `pq-press-requests`: one line when the job converts to CMYK and has no
+    /// output intent), against `cat` (empty: nome's catalogue). The `Packs`
+    /// of every binding asks this; the crate's, for the WebAssembly module's.
+    pub(crate) fn pack_press_requests(&self, cat: &[u8], mirrors: &[u8], replace: bool) -> Vec<u8> {
+        let mut builtin = Vec::new();
+        if cat.is_empty() { crate::nome::packreq::pq_builtin(&mut builtin); }
+        let mut out = Vec::new();
+        crate::nome::packreq::pq_press_requests(&mut self.job.clone(), if cat.is_empty() { &builtin } else { cat },
+                                                mirrors, if replace { 1 } else { 0 }, &mut out);
+        out
+    }
+
+    /// D1488: registers a press profile pack's bytes as the output intent with
+    /// its registered condition and the profile's description (kin's
+    /// `jb-intent-pack`), as a `Packs` does on its copy of the config.
+    pub(crate) fn output_intent_pack(&mut self, profile: &[u8], condition: &str, info: &str) {
+        crate::nome::pdfjob::jb_intent_pack(&mut self.job, profile, condition.as_bytes(), info.as_bytes());
+    }
+
     /// What this config says a setting is, or the port's answer when it says
     /// nothing. WORTH EXPOSING because a spelling that parsed to the wrong number
     /// is otherwise invisible until something reads the setting -- and nothing does
@@ -4727,9 +4747,44 @@ pub mod packs {
     pub enum Mode { Never = 1, Cache = 2, Auto = 3 }
 
     /// A hook's answer. `Defer` (emon's none) leaves the pack missing for this
-    /// render and asks again next time; `Decline` refuses it.
-    #[derive(Clone, Debug)]
-    pub enum PackDecision { Defer, Fetch, Provide(Vec<u8>), Decline }
+    /// render and asks again next time; `Decline` refuses it. `ProvideSource`
+    /// (D1488) provides a `PackSource` instead of bytes.
+    pub enum PackDecision { Defer, Fetch, Provide(Vec<u8>), ProvideSource(Box<dyn PackSource>), Decline }
+
+    /// What a hook may provide instead of bytes (D1488): a size and reads by
+    /// offset, so nome needs no path and no file handle. nome checks `size`
+    /// against the most a pack's file may be (kin's `pq-source-max`: the pinned
+    /// sizes, or NOME_LIMIT_RESOURCE) before reading a byte, then reads it
+    /// whole: the profile as its publisher serves it (`.icc`, `.icm`) or a ZIP
+    /// holding it (kin's `pq-unpack` finds the entry; every byte used passes
+    /// the pack's pins). `Vec<u8>` is one.
+    pub trait PackSource {
+        fn size(&self) -> u64;
+        /// Up to `buf.len()` bytes from `offset`; how many it read (0 at the end).
+        fn read_at(&self, offset: u64, buf: &mut [u8]) -> std::io::Result<usize>;
+    }
+
+    impl PackSource for Vec<u8> {
+        fn size(&self) -> u64 { self.len() as u64 }
+        fn read_at(&self, offset: u64, buf: &mut [u8]) -> std::io::Result<usize> {
+            let at = (offset as usize).min(self.len());
+            let n = buf.len().min(self.len() - at);
+            buf[..n].copy_from_slice(&self[at..at + n]);
+            Ok(n)
+        }
+    }
+
+    impl std::fmt::Debug for PackDecision {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                PackDecision::Defer => write!(f, "Defer"),
+                PackDecision::Fetch => write!(f, "Fetch"),
+                PackDecision::Provide(b) => write!(f, "Provide({} bytes)", b.len()),
+                PackDecision::ProvideSource(s) => write!(f, "ProvideSource({} bytes)", s.size()),
+                PackDecision::Decline => write!(f, "Decline"),
+            }
+        }
+    }
 
     /// One resource a render needs (kin's request line).
     #[derive(Clone, Debug, Default)]
@@ -4947,10 +5002,17 @@ pub mod packs {
         /// Drains the diagnostics: `pack-WHAT:ID[: DETAIL]; fallback: ...`.
         pub fn take_notes(&self) -> Vec<String> { std::mem::take(&mut self.inner.borrow_mut().notes) }
 
-        /// What `proj` needs that `cfg` has not registered.
+        fn cat(&self) -> std::borrow::Cow<'_, [u8]> {
+            match &self.catalogue { Some(c) => std::borrow::Cow::Borrowed(c), None => std::borrow::Cow::Owned(builtin_catalogue()) }
+        }
+
+        /// What `proj` needs that `cfg` has not registered: dictionaries, word
+        /// lists and font packs from its warnings, and (D1488) the press profile
+        /// a job that converts to CMYK needs when the config has no output intent.
         pub fn requests(&self, cfg: &super::Config, proj: &super::Projection) -> Vec<PackRequest> {
+            let press = parse(&cfg.pack_press_requests(&self.cat(), self.mirrors.as_bytes(), self.replace));
             if proj.missing_hyphenation.is_empty() && proj.missing_segmentation.is_empty() && proj.missing_wants.is_empty() {
-                return Vec::new();
+                return press;
             }
             let mut have = String::new();
             for name in FONT_PACKS {
@@ -4962,7 +5024,45 @@ pub mod packs {
             let mut out = Vec::new();
             pq::pq_requests(proj.missing_hyphenation.as_bytes(), proj.missing_segmentation.as_bytes(), proj.missing_wants.as_bytes(),
                             have.as_bytes(), cat, self.mirrors.as_bytes(), if self.replace { 1 } else { 0 }, &mut out);
-            parse(&out)
+            let mut all = parse(&out);
+            all.extend(press);
+            all
+        }
+
+        /// D1488: what a fetcher or hook gave, as the pack's bytes -- the file
+        /// itself, or the entry of a ZIP holding it (kin's `pq-unpack`) -- every
+        /// byte checked against the pins; or why not.
+        fn unpack(&self, r: &PackRequest, data: Vec<u8>, url: &str) -> Result<Vec<u8>, String> {
+            let mut out = Vec::new();
+            match pq::pq_unpack(&data, &self.cat(), r.pack.as_bytes(), url.as_bytes(), r.bytes as i32, r.sha256.as_bytes(), &mut out) {
+                0 => Ok(if out.is_empty() { data } else { out }),
+                1 => Err(format!("size mismatch: expected {} bytes, got {}", r.bytes, data.len())),
+                2 => Err("SHA-256 mismatch".into()),
+                code => { let mut why = Vec::new(); pq::pq_unpack_why(code, 0, &mut why); Err(String::from_utf8_lossy(&why).into_owned()) }
+            }
+        }
+
+        /// D1488: a hook's `PackSource`, read whole -- refused, before a byte is
+        /// read, when larger than kin's `pq-source-max`.
+        fn read_source(&self, r: &PackRequest, s: &dyn PackSource) -> Result<Vec<u8>, String> {
+            let max = pq::pq_source_max(&self.cat(), r.pack.as_bytes(), r.bytes as i32) as u64;
+            let n = s.size();
+            if n > max {
+                let mut why = Vec::new();
+                pq::pq_unpack_why(-1, max as i32, &mut why);
+                return Err(String::from_utf8_lossy(&why).into_owned());
+            }
+            let mut b = vec![0u8; n as usize];
+            let mut at = 0usize;
+            while at < b.len() {
+                match s.read_at(at as u64, &mut b[at..]) {
+                    Ok(0) => break,
+                    Ok(k) => at += k,
+                    Err(e) => return Err(format!("the source: {e}")),
+                }
+            }
+            if at != b.len() { return Err(format!("the source gave {at} of its {n} bytes")); }
+            Ok(b)
         }
 
         /// Answers what `proj` needs and registers each pack it obtains on `cfg`;
@@ -4988,6 +5088,9 @@ pub mod packs {
                         if id >= 0 && bundledfonts::bf_check(id, &data) == 1 { cfg.font_pack(&r.tag, data.as_ref().clone()).map_err(|e| e.message().to_string()) }
                         else { Err(format!("`{}` is not the pinned face", r.tag)) }
                     }
+                    // D1488: the press profile, as the output intent with its
+                    // registered condition and description (`jb-intent-pack`).
+                    "icc" => { cfg.output_intent_pack(&data, &r.tag, &r.version); Ok(()) }
                     k => Err(format!("a {k} cannot be registered")),
                 };
                 match done {
@@ -5144,6 +5247,7 @@ pub mod packs {
                 return Some(b);
             }
             let (mut answer, mut hooked, mut provided) = (pq::pq_defer(), 0, Vec::new());
+            let mut source: Option<Box<dyn PackSource>> = None;
             if self.mode != Mode::Never {
                 if let Some(h) = &self.hook {
                     hooked = 1;
@@ -5151,6 +5255,7 @@ pub mod packs {
                         Ok(PackDecision::Defer) => pq::pq_defer(),
                         Ok(PackDecision::Fetch) => pq::pq_fetch(),
                         Ok(PackDecision::Provide(b)) => { provided = b; pq::pq_provide() }
+                        Ok(PackDecision::ProvideSource(s)) => { source = Some(s); pq::pq_provide() }
                         Ok(PackDecision::Decline) | Err(_) => pq::pq_decline(),
                     };
                 }
@@ -5165,12 +5270,18 @@ pub mod packs {
                 self.note(pq::pq_note_unavailable(), r, why);
             } else if go == pq::pq_go_install() {
                 self.status(r, PackState::Verifying, 0, "", "", "");
-                if let Some(why) = Self::verify(&provided, r) {
-                    self.status(r, PackState::Failed, 0, "", &why, "");
-                    self.note(pq::pq_note_provide_failed(), r, &why);
-                    return None;
+                let got = match &source {
+                    Some(s) => self.read_source(r, s.as_ref()),
+                    None => Ok(provided),
+                }.and_then(|b| self.unpack(r, b, ""));
+                match got {
+                    Err(why) => {
+                        self.status(r, PackState::Failed, 0, "", &why, "");
+                        self.note(pq::pq_note_provide_failed(), r, &why);
+                        return None;
+                    }
+                    Ok(b) => return Some(self.keep(r, b, "provided")),
                 }
-                return Some(self.keep(r, provided, "provided"));
             } else if go == pq::pq_go_fetch() {
                 return self.download(r);
             } else {
@@ -5188,7 +5299,8 @@ pub mod packs {
                 if pq::pq_url_ok(url.as_bytes()) != 1 { continue; }
                 self.status(r, PackState::Downloading, 0, url, "", "");
                 if self.event(r, PackEventKind::Start, 0, url, "") { return self.cancelled(r, url); }
-                let got = fetcher(url, r.bytes, &mut |done| self.event(r, PackEventKind::Progress, done, url, ""));
+                let max = pq::pq_url_max(&self.cat(), r.pack.as_bytes(), url.as_bytes(), r.bytes as i32) as u64;
+                let got = fetcher(url, max, &mut |done| self.event(r, PackEventKind::Progress, done, url, ""));
                 let data = match got {
                     Err(e) if e == CANCELLED => return self.cancelled(r, url),
                     Err(e) => {
@@ -5199,11 +5311,14 @@ pub mod packs {
                     Ok(d) => d,
                 };
                 self.status(r, PackState::Verifying, data.len() as u64, url, "", "");
-                if let Some(v) = Self::verify(&data, r) {
-                    what = pq::pq_note_hash_mismatch(); why = format!("{url}: {v}");
-                    self.event(r, PackEventKind::Failed, 0, url, &why);
-                    continue;
-                }
+                let data = match self.unpack(r, data, url) {
+                    Ok(d) => d,
+                    Err(v) => {
+                        what = pq::pq_note_hash_mismatch(); why = format!("{url}: {v}");
+                        self.event(r, PackEventKind::Failed, 0, url, &why);
+                        continue;
+                    }
+                };
                 self.event(r, PackEventKind::Done, r.bytes, url, "");
                 return Some(self.keep(r, data, "download"));
             }

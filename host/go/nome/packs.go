@@ -43,6 +43,7 @@ import (
 
 	"nome/bundledfonts"
 	"nome/packreq"
+	"nome/pdfjob"
 	"nome/port"
 	"nome/resources"
 )
@@ -68,17 +69,31 @@ const (
 	PackDecline PackAction = 3
 )
 
-// PackDecision is what the hook answers: an action and, for PROVIDE, the bytes.
+// PackDecision is what the hook answers: an action and, for PROVIDE, the bytes
+// -- or, instead of them, a Source (D1488).
 type PackDecision struct {
 	Action PackAction
 	Data   []byte
+	Source PackSource
+}
+
+// PackSource is what a hook may PROVIDE instead of bytes (D1488): a size and
+// reads by offset -- `*bytes.Reader`, `*strings.Reader` and `*io.SectionReader`
+// are ones -- so nome never needs a path or a file handle. nome checks Size
+// against the most a pack's file may be (kin's `pq-source-max`: the pinned
+// sizes, or NOME_LIMIT_RESOURCE) before reading a byte, then reads it whole: a
+// profile as its publisher serves it (`.icc`, `.icm`) or a ZIP holding it (kin's
+// `pq-unpack` finds the entry; every byte used passes the pack's pins).
+type PackSource interface {
+	io.ReaderAt
+	Size() int64
 }
 
 // PackRequest is one resource a render needs (kin's request line).
 type PackRequest struct {
-	Reason          string // missing-hyphenation, missing-segmentation or missing-glyphs
-	Want            string // the document's tag, or the font pack's name
-	Kind            string // hyphenation, segmentation or font
+	Reason          string // missing-hyphenation, missing-segmentation, missing-glyphs or missing-output-intent
+	Want            string // the document's tag, the font pack's name, or the printing condition
+	Kind            string // hyphenation, segmentation, font or icc (a press profile, D1488)
 	Pack            string // the catalogue id, e.g. hyph-utf8/pl
 	Tag             string // what it is registered for (a font pack's name)
 	Format          string
@@ -270,10 +285,13 @@ var builtinCatalogue = sync.OnceValue(func() []byte {
 
 var fontPackNames = []string{"arabic", "hebrew", "devanagari", "bengali", "thai", "cjk-jp", "cjk-kr", "cjk-sc", "cjk-tc"}
 
-// Requests is what `proj` needs that `cfg` has not registered.
+// Requests is what `proj` needs that `cfg` has not registered: dictionaries,
+// word lists and font packs from its warnings, and (D1488) the press profile
+// a job that converts to CMYK needs when the config has no OutputIntent.
 func (p *Packs) Requests(cfg *Config, proj *Projection) []PackRequest {
+	press := cfg.pressRequests(p.cat(), p.mirrors, p.replace)
 	if proj == nil || (proj.missingHyphenation == "" && proj.missingSegmentation == "" && proj.missingWants == "") {
-		return nil
+		return press
 	}
 	var have strings.Builder
 	for _, name := range fontPackNames {
@@ -292,7 +310,37 @@ func (p *Packs) Requests(cfg *Config, proj *Projection) []PackRequest {
 	out := port.NewBytes()
 	packreq.PqRequests([]byte(proj.missingHyphenation), []byte(proj.missingSegmentation), []byte(proj.missingWants),
 		[]byte(have.String()), cat, []byte(p.mirrors), replace, out)
+	return append(parsePackRequests(string(out.V)), press...)
+}
+
+func (p *Packs) cat() []byte {
+	if p.catalogue != nil {
+		return p.catalogue
+	}
+	return builtinCatalogue()
+}
+
+// pressRequests is kin's press profile request (`pq-press-requests`): one
+// when the job converts and has no output intent, for its condition.
+func (c *Config) pressRequests(cat []byte, mirrors string, replace bool) []PackRequest {
+	job := c.job
+	if job == nil {
+		job = port.NewCells()
+	}
+	r := int32(0)
+	if replace {
+		r = 1
+	}
+	out := port.NewBytes()
+	if packreq.PqPressRequests(job, cat, []byte(mirrors), r, out) == 0 {
+		return nil
+	}
 	return parsePackRequests(string(out.V))
+}
+
+// wantsPress: the job converts and has no output intent (kin's iff rule).
+func (c *Config) wantsPress() bool {
+	return c.job != nil && packreq.PqPressWant(c.job, port.NewBytes()) == 1
 }
 
 func parsePackRequests(text string) []PackRequest {
@@ -362,6 +410,14 @@ func registerPack(cfg *Config, r PackRequest, data []byte) (err error) {
 		defer recovered(&err)
 		cfg.checkedFontPack(r.Tag, data)
 		return nil
+	case "icc":
+		// D1488: the press profile, as the output intent with its registered
+		// condition and description (kin's `jb-intent-pack`).
+		if cfg.job == nil {
+			cfg.job = port.NewCells()
+		}
+		pdfjob.JbIntentPack(cfg.job, data, []byte(r.Tag), []byte(r.Version))
+		return nil
 	}
 	return fmt.Errorf("a %s cannot be registered", r.Kind)
 }
@@ -396,6 +452,45 @@ func verifyPack(data []byte, r PackRequest) string {
 	return "SHA-256 mismatch"
 }
 
+// unpack is what a fetcher or hook gave, as the pack's bytes (D1488): the
+// file itself, or the entry of a ZIP holding it (kin's `pq-unpack`), every
+// byte checked against the pins; and "" or why not.
+func (p *Packs) unpack(r PackRequest, data []byte, url string) ([]byte, string) {
+	out := port.NewBytes()
+	switch code := packreq.PqUnpack(data, p.cat(), []byte(r.Pack), []byte(url), int32(r.Bytes), []byte(r.SHA256), out); code {
+	case 0:
+		if len(out.V) > 0 {
+			return out.V, ""
+		}
+		return data, ""
+	case 1:
+		return nil, fmt.Sprintf("size mismatch: expected %d bytes, got %d", r.Bytes, len(data))
+	case 2:
+		return nil, "SHA-256 mismatch"
+	default:
+		why := port.NewBytes()
+		packreq.PqUnpackWhy(code, 0, why)
+		return nil, string(why.V)
+	}
+}
+
+// readSource reads a hook's PackSource whole, refusing one larger than kin's
+// `pq-source-max` before reading a byte.
+func (p *Packs) readSource(r PackRequest, s PackSource) ([]byte, string) {
+	max := int64(packreq.PqSourceMax(p.cat(), []byte(r.Pack), int32(r.Bytes)))
+	n := s.Size()
+	if n < 0 || n > max {
+		why := port.NewBytes()
+		packreq.PqUnpackWhy(-1, int32(max), why)
+		return nil, string(why.V)
+	}
+	b := make([]byte, n)
+	if k, err := s.ReadAt(b, 0); int64(k) != n {
+		return nil, fmt.Sprintf("the source gave %d of its %d bytes: %v", k, n, err)
+	}
+	return b, ""
+}
+
 // obtain is one request's bytes, verified, or false.
 func (p *Packs) obtain(r PackRequest) ([]byte, bool) {
 	if b, ok := p.memory[r.SHA256]; ok {
@@ -409,13 +504,14 @@ func (p *Packs) obtain(r PackRequest) ([]byte, bool) {
 	}
 	answer, hooked := PackDefer, int32(0)
 	var provided []byte
+	var source PackSource
 	if p.mode != PacksNever && p.hook != nil {
 		hooked = 1
 		answer = PackDecline
 		func() {
 			defer func() { recover() }()
 			d := p.hook(r)
-			answer, provided = d.Action, d.Data
+			answer, provided, source = d.Action, d.Data, d.Source
 		}()
 	}
 	fetcher := int32(0)
@@ -435,7 +531,14 @@ func (p *Packs) obtain(r PackRequest) ([]byte, bool) {
 		p.note(packreq.PqNoteUnavailable(), r, why)
 	case packreq.PqGoInstall():
 		p.status(PackStatus{Pack: r.Pack, State: PackVerifying, Total: r.Bytes})
-		if why := verifyPack(provided, r); why != "" {
+		why := ""
+		if source != nil && provided == nil {
+			provided, why = p.readSource(r, source)
+		}
+		if why == "" {
+			provided, why = p.unpack(r, provided, "")
+		}
+		if why != "" {
 			p.status(PackStatus{Pack: r.Pack, State: PackFailed, Total: r.Bytes, Reason: why})
 			p.note(packreq.PqNoteProvideFailed(), r, why)
 			return nil, false
@@ -469,7 +572,8 @@ func (p *Packs) download(r PackRequest) ([]byte, bool) {
 		if p.event(PackEvent{Kind: PackStart, Pack: r.Pack, Total: r.Bytes, Mirror: url}) {
 			return p.cancelled(r, url)
 		}
-		data, err := p.fetcher(url, r.Bytes, func(done int64) bool {
+		max := int64(packreq.PqUrlMax(p.cat(), []byte(r.Pack), []byte(url), int32(r.Bytes)))
+		data, err := p.fetcher(url, max, func(done int64) bool {
 			return p.event(PackEvent{Kind: PackProgress, Pack: r.Pack, Done: done, Total: r.Bytes, Mirror: url})
 		})
 		if errors.Is(err, ErrPackCancelled) {
@@ -481,7 +585,8 @@ func (p *Packs) download(r PackRequest) ([]byte, bool) {
 			continue
 		}
 		p.status(PackStatus{Pack: r.Pack, State: PackVerifying, Done: int64(len(data)), Total: r.Bytes, Mirror: url})
-		if v := verifyPack(data, r); v != "" {
+		data, v := p.unpack(r, data, url)
+		if v != "" {
 			what, why = packreq.PqNoteHashMismatch(), url+": "+v
 			p.event(PackEvent{Kind: PackFail, Pack: r.Pack, Total: r.Bytes, Mirror: url, Message: why})
 			continue
@@ -695,7 +800,7 @@ func (e *Engine) packed(proj *Projection) *Engine {
 	if ps == nil || (ps.mode == PacksNever && !ps.required) {
 		return nil
 	}
-	if proj.missingHyphenation == "" && proj.missingSegmentation == "" && proj.missingWants == "" {
+	if proj.missingHyphenation == "" && proj.missingSegmentation == "" && proj.missingWants == "" && !e.cfg.wantsPress() {
 		return nil
 	}
 	next := e.cfg.clone()

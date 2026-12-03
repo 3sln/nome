@@ -29,6 +29,7 @@ import (
 	"bufio"
 	"bytes"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -586,8 +587,17 @@ func main() {
 	if o.stage == "render" {
 		var pdf []byte
 		if packs != nil {
-			pdf = mustNome(eng.Render(string(src), nomeapi.Medium{Inline: 40800, FirstRoom: 52800,
-				NextRoom: 52800, Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()}))
+			// D1488: a refused render still leaves its pack log.
+			func() {
+				defer func() {
+					if x := recover(); x != nil {
+						packLog(packs)
+						panic(x)
+					}
+				}()
+				pdf = mustNome(eng.Render(string(src), nomeapi.Medium{Inline: 40800, FirstRoom: 52800,
+					NextRoom: 52800, Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()}))
+			}()
 			packLog(packs)
 		} else {
 			pdf = mustNome(eng.Emit(mustNome(eng.Project(d, nomeapi.Medium{Inline: 40800, FirstRoom: 52800,
@@ -3110,6 +3120,15 @@ func packsFromEnv() *nomeapi.Packs {
 			case strings.HasPrefix(hook, "provide:"):
 				b, _ := os.ReadFile(strings.TrimPrefix(hook, "provide:") + "/" + r.SHA256)
 				return nomeapi.PackDecision{Action: nomeapi.PackProvide, Data: b}
+			case strings.HasPrefix(hook, "source:"):
+				// D1488: the same file as a PackSource -- a size and reads by
+				// offset -- which nome reads within its cap (an .icc or a .zip).
+				f, err := os.Open(strings.TrimPrefix(hook, "source:") + "/" + r.SHA256)
+				if err != nil {
+					return nomeapi.PackDecision{Action: nomeapi.PackProvide, Source: bytes.NewReader(nil)}
+				}
+				fi, _ := f.Stat()
+				return nomeapi.PackDecision{Action: nomeapi.PackProvide, Source: io.NewSectionReader(f, 0, fi.Size())}
 			}
 			return nomeapi.PackDecision{Action: nomeapi.PackDefer}
 		})

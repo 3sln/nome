@@ -3038,8 +3038,35 @@ public final class Pdfdl {
         nome.Port.cellsDrop(xform, 0);
         if (Pdfjob.jbConverting(job) == 1) {
             if (Pdfjob.jbHasIntent(job) == 0) {
+                int known = Pdfjob.jbPressKnown(job);
+                // D1488: the refusal names the press profile pack a Packs could
+                // have answered (`jb-press-known`); another condition, none.
                 if (Pdfjob.jbPdfx(job) > 0) {
+                    if (known == 0) {
+                        throw new IllegalArgumentException("pdfx-needs-output-intent: PDF/X needs Config.OutputIntent, the press's ICC profile, or the FOGRA51 press profile pack (icc/fogra51) through Config.Packs");
+                    }
+                    if (known == 1) {
+                        throw new IllegalArgumentException("pdfx-needs-output-intent: PDF/X needs Config.OutputIntent, the press's ICC profile, or the CGATS21-2-CRPC6 press profile pack (icc/cgats21-2-crpc6) through Config.Packs");
+                    }
+                    if (known == 2) {
+                        throw new IllegalArgumentException("pdfx-needs-output-intent: PDF/X needs Config.OutputIntent, the press's ICC profile, or the CGATS21-2-CRPC5 press profile pack (icc/cgats21-2-crpc5) through Config.Packs");
+                    }
+                    if (known == 3) {
+                        throw new IllegalArgumentException("pdfx-needs-output-intent: PDF/X needs Config.OutputIntent, the press's ICC profile, or the JCS2011 press profile pack (icc/jcs2011) through Config.Packs");
+                    }
                     throw new IllegalArgumentException("pdfx-needs-output-intent: PDF/X needs Config.OutputIntent, the press's ICC profile");
+                }
+                if (known == 0) {
+                    throw new IllegalArgumentException("color-conversion-needs-output-intent: cmyk conversion needs Config.OutputIntent, the press's ICC profile, or the FOGRA51 press profile pack (icc/fogra51) through Config.Packs");
+                }
+                if (known == 1) {
+                    throw new IllegalArgumentException("color-conversion-needs-output-intent: cmyk conversion needs Config.OutputIntent, the press's ICC profile, or the CGATS21-2-CRPC6 press profile pack (icc/cgats21-2-crpc6) through Config.Packs");
+                }
+                if (known == 2) {
+                    throw new IllegalArgumentException("color-conversion-needs-output-intent: cmyk conversion needs Config.OutputIntent, the press's ICC profile, or the CGATS21-2-CRPC5 press profile pack (icc/cgats21-2-crpc5) through Config.Packs");
+                }
+                if (known == 3) {
+                    throw new IllegalArgumentException("color-conversion-needs-output-intent: cmyk conversion needs Config.OutputIntent, the press's ICC profile, or the JCS2011 press profile pack (icc/jcs2011) through Config.Packs");
                 }
                 throw new IllegalArgumentException("color-conversion-needs-output-intent: cmyk conversion needs Config.OutputIntent, the press's ICC profile");
             }

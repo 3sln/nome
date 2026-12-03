@@ -514,6 +514,35 @@ ships none, because press profiles are their owners' to license:
 | pod | `(config-output-intent cfg profile-text)` |
 | CLI | `--output-intent FOGRA39.icc` |
 
+**Or a press profile pack** (D1488). With no output intent, a job that
+converts asks the config's `Packs` (docs/research/pack-requests.md) for its
+condition's profile -- and a job that does not convert, or has an intent,
+asks nothing. `output-condition` picks it; unset or `Custom` is FOGRA51:
+
+| `output-condition` | Profile | Pack | From |
+| --- | --- | --- | --- |
+| `FOGRA51` (default) | PSO Coated v3 (ISO 12647-2:2013 premium coated) | `icc/fogra51` | the ICC registry's `PSOcoated_v3.icc`, else ECI's `pso-coated_v3.zip` |
+| `CGATS21-2-CRPC6` | GRACoL2013_CRPC6 | `icc/cgats21-2-crpc6` | the ICC registry |
+| `CGATS21-2-CRPC5` | SWOP2013C3_CRPC5 | `icc/cgats21-2-crpc5` | the ICC registry |
+| `JCS2011` | Japan Color 2011 Coated | `icc/jcs2011` | the ICC registry |
+
+nome records each file's URL, size and SHA-256 (`release/press-profiles.tsv`)
+and ships and mirrors none of them: every one is `fetch-only`, its licence
+shown on the request, and the handler fetches it or refuses. A handler may
+provide the file itself as bytes or as a source read by offset (Go
+`PackSource`, Rust `PackDecision::ProvideSource`, Java
+`PackDecision.provide(PackSource)`, C# `PackDecision.Provide(Stream)`, JS a
+`Blob` or `ReadableStream`, C `nome_pack_decision`'s `read_at`, C++
+`PackDecision::provide_source`), as the publisher serves it: a plain `.icc`
+or `.icm`, or a `.zip` (nome reads the entry: stored or deflated, no
+encryption, no ZIP64, one disk, never inflated past the pinned size). What it
+gets must be the pinned bytes. The intent is then written with the
+condition, `/RegistryName (http://www.color.org)` and the profile's
+description. The CLI fetches it with `--accept-licences` (or a yes at a
+terminal), or takes the file you downloaded: `--press-profile
+PSOcoated_v3.icc` (or the `.zip`). Declined, failed or offline: the refusal
+below, naming the pack.
+
 With `color-conversion: cmyk` every sRGB colour -- text, fills, strokes,
 borders, CSS and SVG gradients -- is converted to the intent's CMYK (ICC
 relative colorimetric, no black point compensation; profiles whose B2A table
@@ -531,8 +560,9 @@ read: nome reads its `A2Bx` tables or matrix and curves, which ICC
 profiles that carry float tables must also have. Images keep their own space and are never
 converted; a CMYK JPEG passes through. A profile that is not a CMYK output
 profile refuses `output-intent-not-cmyk` (and `-not-icc`, `-no-b2a`,
-`-unsupported`); conversion without one refuses
-`color-conversion-needs-output-intent`.
+`-unsupported`); conversion without one (and no pack answered) refuses
+`color-conversion-needs-output-intent`, naming the press profile pack of
+the condition when it has one.
 
 `pdf-x` claims PDF/X-1a:2003, PDF/X-3:2003 or PDF/X-4, converting as above
 and writing the output intent, the identification, `TrimBox` and the PDF

@@ -185,7 +185,20 @@ public class Render {
             td.resolve(eng);
             pdf = eng.emit(eng.project(td, medium), td);
         } else {
-            pdf=eng.render(html,medium);
+            try {
+                pdf=eng.render(html,medium);
+            } catch (RuntimeException e) {
+                // D1488: a refused render still leaves its pack log.
+                if (packs != null) {
+                    for (String n : packs.takeNotes()) packLog.add("note " + n);
+                    packLog.add("summary " + packs.summary());
+                    packLog.add("json " + packs.statusJson());
+                    String logPath = System.getenv("NOME_PACK_LOG");
+                    if (logPath != null && !logPath.isEmpty())
+                        Files.write(Path.of(logPath), (String.join("\n", packLog) + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                }
+                throw e;
+            }
         }
         if (packs != null) {
             for (String n : packs.takeNotes()) packLog.add("note " + n);
@@ -240,6 +253,11 @@ public class Render {
                 if (hook.startsWith("provide:")) {
                     try { return nome.Packs.PackDecision.provide(Files.readAllBytes(Path.of(hook.substring(8), r.sha256))); }
                     catch (java.io.IOException e) { return nome.Packs.PackDecision.provide(new byte[0]); }
+                }
+                if (hook.startsWith("source:")) {
+                    // D1488: the same file as a PackSource over a channel.
+                    try { return nome.Packs.PackDecision.provide(nome.Packs.PackSource.of(Files.newByteChannel(Path.of(hook.substring(7), r.sha256)))); }
+                    catch (java.io.IOException e) { return nome.Packs.PackDecision.provide(nome.Packs.PackSource.of(new byte[0])); }
                 }
                 return nome.Packs.PackDecision.defer();
             });

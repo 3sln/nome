@@ -341,6 +341,15 @@ export class Config {
     return this;
   }
 
+  // D1488: a press profile pack's bytes as the output intent, with its
+  // registered condition and the profile's description (`jb-intent-pack`).
+  _intentPack(profile, condition, info) {
+    const parts = [profile, condition, info].map((v) => this._nome._send(v));
+    try { this._x.nome_config_intent_pack(this._id, ...parts.flat()); }
+    finally { for (const [p, n] of parts) this._nome._free(p, n); }
+    return this;
+  }
+
   // A copy of this config whose registrations may grow without touching it.
   _copy() {
     const id = this._x.nome_config_clone(this._id);
@@ -1553,6 +1562,56 @@ export class Packs {
     const [p, n] = nome._send(url);
     try { return x.nome_pack_url_ok(p, n) === 1; } finally { nome._free(p, n); }
   }
+  // D1488: what a fetcher or hook gave, as the pack's bytes -- the file
+  // itself, or the entry of a ZIP holding it (the module's `pq-unpack`) --
+  // every byte checked against the pins: [bytes, null] or [null, why].
+  _unpack(nome, x, data, r, url) {
+    const parts = [data, this._catalogue ?? "", r.pack, url, r.sha256].map((v) => nome._send(v));
+    let n;
+    try { n = nome._guardCall(() => x.nome_pack_unpack(...parts.slice(0, 4).flat(), r.bytes, ...parts[4])); }
+    finally { for (const [p, k] of parts) nome._free(p, k); }
+    if (n === 0) return [data, null];
+    if (n > 0) return [new Uint8Array(x.memory.buffer, x.nome_result_ptr(), n).slice(), null];
+    if (n === -1) return [null, `size mismatch: expected ${r.bytes} bytes, got ${data.length}`];
+    if (n === -2) return [null, "SHA-256 mismatch"];
+    return [null, nome._said(x.nome_pack_unpack_why(-n, 0))];
+  }
+  _max(nome, x, r, url) {
+    const parts = [this._catalogue ?? "", r.pack, url ?? ""].map((v) => nome._send(v));
+    try {
+      return url == null ? x.nome_pack_source_max(...parts.slice(0, 2).flat(), r.bytes)
+                         : x.nome_pack_url_max(...parts.flat(), r.bytes);
+    } finally { for (const [p, k] of parts) nome._free(p, k); }
+  }
+  // D1488: what a hook provided, as bytes: a Uint8Array or an ArrayBuffer as
+  // it is; a Blob (a size, then its bytes) refused before it is read when
+  // larger than the module's `pq-source-max`; a ReadableStream read to one
+  // byte past it.
+  async _source(nome, x, r, d) {
+    if (d instanceof Uint8Array) return [d, null];
+    if (d instanceof ArrayBuffer) return [new Uint8Array(d), null];
+    const max = this._max(nome, x, r, null);
+    const tooLarge = () => [null, nome._said(x.nome_pack_unpack_why(-1, max))];
+    if (typeof Blob !== "undefined" && d instanceof Blob) {
+      if (d.size > max) return tooLarge();
+      return [new Uint8Array(await d.arrayBuffer()), null];
+    }
+    if (d && typeof d.getReader === "function") {
+      const reader = d.getReader(), parts = [];
+      let done = 0;
+      for (;;) {
+        const { value, done: end } = await reader.read();
+        if (end) break;
+        parts.push(value); done += value.length;
+        if (done > max) { await reader.cancel(); return tooLarge(); }
+      }
+      const out = new Uint8Array(done);
+      let at = 0;
+      for (const p of parts) { out.set(p, at); at += p.length; }
+      return [out, null];
+    }
+    return [new Uint8Array(0), null];
+  }
 
   // What a projection needs that `engine`'s config has not registered.
   _requests(engine, projection) {
@@ -1562,6 +1621,9 @@ export class Packs {
     let text;
     try {
       text = nome._said(nome._guardCall(() => x.nome_pack_requests(projection, ...parts.flat(), this._replace ? 1 : 0)));
+      // D1488: and the press profile a job that converts to CMYK needs when
+      // the config has no output intent.
+      text += nome._said(nome._guardCall(() => x.nome_pack_press_requests(engine._config._id, ...parts.slice(1).flat(), this._replace ? 1 : 0)));
     } finally { for (const [p, n] of parts) nome._free(p, n); }
     return text.split("\n").map((l) => l.split("\t")).filter((f) => f.length === 13).map((f) => ({
       reason: f[0], want: f[1], kind: f[2], pack: f[3], tag: f[4], format: f[5], bytes: Number(f[6]),
@@ -1590,6 +1652,7 @@ export class Packs {
           if (r.kind === "hyphenation") copy.hyphenation(r.tag, r.format, data);
           else if (r.kind === "segmentation") copy.segmentation(r.tag, r.format, data);
           else if (r.kind === "font") copy.fontPack(r.tag, data);
+          else if (r.kind === "icc") copy._intentPack(data, r.tag, r.version);
           else throw new Error("a " + r.kind + " cannot be registered");
           next = copy;
         } catch (error) {
@@ -1697,8 +1760,8 @@ export class Packs {
       this._note(nome, x, 2, r, why);
     } else if (go === 3) {
       this._status(r, 3, 0, "", "", "");
-      const p = provided instanceof Uint8Array ? provided : new Uint8Array(0);
-      const why = this._verify(nome, x, p, r);
+      let [p, why] = await this._source(nome, x, r, provided).catch((e) => [null, "the source: " + (e?.message ?? String(e))]);
+      if (!why) [p, why] = this._unpack(nome, x, p, r, "");
       if (why) {
         this._status(r, 5, 0, "", why, "");
         this._note(nome, x, 5, r, why);
@@ -1724,7 +1787,7 @@ export class Packs {
       if (this._event(r, 1, 0, url, "")) return this._cancelled(engine, r, url);
       let data;
       try {
-        data = await this._fetcher(url, r.bytes, (done) => this._event(r, 2, done, url, ""));
+        data = await this._fetcher(url, this._max(nome, x, r, url), (done) => this._event(r, 2, done, url, ""));
       } catch (error) {
         if (error instanceof PackCancelled) return this._cancelled(engine, r, url);
         what = 3; why = url + ": " + (error?.message ?? String(error));
@@ -1732,7 +1795,8 @@ export class Packs {
         continue;
       }
       this._status(r, 3, data.length, url, "", "");
-      const v = this._verify(nome, x, data, r);
+      const [unpacked, v] = this._unpack(nome, x, data, r, url);
+      data = unpacked;
       if (v) {
         what = 4; why = url + ": " + v;
         this._event(r, 4, 0, url, why);

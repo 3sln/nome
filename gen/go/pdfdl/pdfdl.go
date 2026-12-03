@@ -3255,8 +3255,35 @@ func PdTransform(job *port.Cells, xform *port.Cells) int32 {
 	port.CellsDrop(xform, 0)
 	if pdfjob.JbConverting(job) == 1 {
 		if pdfjob.JbHasIntent(job) == 0 {
+			var known int32 = pdfjob.JbPressKnown(job)
+			// D1488: the refusal names the press profile pack a Packs could
+			// have answered (`jb-press-known`); another condition, none.
 			if pdfjob.JbPdfx(job) > 0 {
+				if known == 0 {
+					panic("pdfx-needs-output-intent: PDF/X needs Config.OutputIntent, the press's ICC profile, or the FOGRA51 press profile pack (icc/fogra51) through Config.Packs")
+				}
+				if known == 1 {
+					panic("pdfx-needs-output-intent: PDF/X needs Config.OutputIntent, the press's ICC profile, or the CGATS21-2-CRPC6 press profile pack (icc/cgats21-2-crpc6) through Config.Packs")
+				}
+				if known == 2 {
+					panic("pdfx-needs-output-intent: PDF/X needs Config.OutputIntent, the press's ICC profile, or the CGATS21-2-CRPC5 press profile pack (icc/cgats21-2-crpc5) through Config.Packs")
+				}
+				if known == 3 {
+					panic("pdfx-needs-output-intent: PDF/X needs Config.OutputIntent, the press's ICC profile, or the JCS2011 press profile pack (icc/jcs2011) through Config.Packs")
+				}
 				panic("pdfx-needs-output-intent: PDF/X needs Config.OutputIntent, the press's ICC profile")
+			}
+			if known == 0 {
+				panic("color-conversion-needs-output-intent: cmyk conversion needs Config.OutputIntent, the press's ICC profile, or the FOGRA51 press profile pack (icc/fogra51) through Config.Packs")
+			}
+			if known == 1 {
+				panic("color-conversion-needs-output-intent: cmyk conversion needs Config.OutputIntent, the press's ICC profile, or the CGATS21-2-CRPC6 press profile pack (icc/cgats21-2-crpc6) through Config.Packs")
+			}
+			if known == 2 {
+				panic("color-conversion-needs-output-intent: cmyk conversion needs Config.OutputIntent, the press's ICC profile, or the CGATS21-2-CRPC5 press profile pack (icc/cgats21-2-crpc5) through Config.Packs")
+			}
+			if known == 3 {
+				panic("color-conversion-needs-output-intent: cmyk conversion needs Config.OutputIntent, the press's ICC profile, or the JCS2011 press profile pack (icc/jcs2011) through Config.Packs")
 			}
 			panic("color-conversion-needs-output-intent: cmyk conversion needs Config.OutputIntent, the press's ICC profile")
 		}

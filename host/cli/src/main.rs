@@ -10,7 +10,7 @@ fn said(e: nome::Error) -> String { e.message().to_string() }
 use std::{env, fs, path::PathBuf};
 use store::{Kind, Store};
 const VERSION: &str = "0.0.0-dev";
-const USAGE: &str = "nome input.html|input.xhtml -o out.pdf|out.png|out.svg [--format pdf|png|svg] [--input-format html|xhtml] [--setting NAME=VALUE] [--impose booklet|nup=N|none] [--limit NAME=INTEGER] [--root DIR] [--allow-host HOST] [--attach FILE[,RELATIONSHIP[,MIME[,DESCRIPTION]]]] [--output-intent PROFILE.icc] [--hyphenation TAG=PATH[:FORMAT]] [--segmentation TAG=PATH] [--font-pack NAME[=PATH]] [--pack NAME|PATH] [--offline|--no-fetch] [--accept-licences] [--fetch-fonts] [--require-packs] [--cache-limit BYTES] [--mirror URL] [--lockfile PATH] [--catalogue PATH] [--prince-compat] [--threads N]\n       nome resources list|fetch|verify|pin|prune [ID|TAG...] [--all] [--offline] [--mirror URL] [--lockfile PATH] [--catalogue PATH]\n       nome migrate --from prince input.css [-o output.css]";
+const USAGE: &str = "nome input.html|input.xhtml -o out.pdf|out.png|out.svg [--format pdf|png|svg] [--input-format html|xhtml] [--setting NAME=VALUE] [--impose booklet|nup=N|none] [--limit NAME=INTEGER] [--root DIR] [--allow-host HOST] [--attach FILE[,RELATIONSHIP[,MIME[,DESCRIPTION]]]] [--output-intent PROFILE.icc] [--press-profile PROFILE.icc|.zip] [--hyphenation TAG=PATH[:FORMAT]] [--segmentation TAG=PATH] [--font-pack NAME[=PATH]] [--pack NAME|PATH] [--offline|--no-fetch] [--accept-licences] [--fetch-fonts] [--require-packs] [--cache-limit BYTES] [--mirror URL] [--lockfile PATH] [--catalogue PATH] [--prince-compat] [--threads N]\n       nome resources list|fetch|verify|pin|prune [ID|TAG...] [--all] [--offline] [--mirror URL] [--lockfile PATH] [--catalogue PATH]\n       nome migrate --from prince input.css [-o output.css]";
 const RESOURCES_USAGE: &str = "nome resources list                 the catalogue, what is cached and what is locked
 nome resources fetch ID|TAG|PACK... download into the cache (a pack: its members; none named: the lockfile's; --all: every entry)
 nome resources verify [ID|TAG...]   re-check cached files' size and SHA-256, and that locked ones are cached
@@ -82,6 +82,10 @@ fn render_once(cfg: &mut Config, source: &Input, packs: Option<&packs::Packs>) -
     let missing = (projection.missing_hyphenation(), projection.missing_segmentation());
     let prince = projection.prince_compat();
     let answered = match packs { Some(p) => p.answer(cfg, &projection).map_err(said)?, None => 0 };
+    // D1488: a render something was registered for is rendered again, so
+    // this one is not emitted -- an emit could refuse what the registration
+    // answered (a press profile for a CMYK job).
+    if answered > 0 { return Ok((Vec::new(), glyphs, missing, prince, answered)); }
     Ok((engine.emit(&mut projection, &mut doc).map_err(said)?, glyphs, missing, prince, answered))
 }
 
@@ -91,7 +95,8 @@ fn render_once(cfg: &mut Config, source: &Input, packs: Option<&packs::Packs>) -
 /// terminal, declined otherwise -- and its licence and URL are shown either
 /// way. Font packs are fetched only with `--fetch-fonts` (a cached one is
 /// used). Downloads and cache repairs are reported on standard error.
-fn cli_packs(offline: bool, accept: bool, fonts: bool, catalogue: Option<Vec<u8>>, root: PathBuf, mirrors: &[String], limit: u64) -> packs::Packs {
+fn cli_packs(offline: bool, accept: bool, fonts: bool, catalogue: Option<Vec<u8>>, root: PathBuf, mirrors: &[String], limit: u64,
+             press: Option<Vec<u8>>) -> packs::Packs {
     use packs::*;
     use std::cell::RefCell;
     let mut p = Packs::new().mode(if offline { Mode::Cache } else { Mode::Auto }).fetcher(curl_fetcher()).cache_dir(Some(root))
@@ -100,6 +105,10 @@ fn cli_packs(offline: bool, accept: bool, fonts: bool, catalogue: Option<Vec<u8>
     if let Some(c) = catalogue { p = p.catalogue(c); }
     p = p.on_pack_needed(move |r: &PackRequest| {
         if r.kind == "font" && !fonts { return PackDecision::Decline; }
+        // D1488: `--press-profile FILE`, the profile the user downloaded (a
+        // plain `.icc`/`.icm` or the publisher's `.zip`), checked by the
+        // library against the pack's pins like any other bytes.
+        if r.kind == "icc" { if let Some(b) = &press { return PackDecision::Provide(b.clone()); } }
         if r.redistributable || accept { return PackDecision::Fetch; }
         let url = r.urls.first().cloned().unwrap_or_default();
         eprintln!("nome: {} ({} {}, {} bytes) is {}, which nome does not redistribute: {}", r.pack, r.kind, r.tag, r.bytes, r.licence, url);
@@ -198,6 +207,7 @@ fn run() -> Result<(), String> {
     let mut segmentation: Vec<(String, PathBuf)> = Vec::new();
     let (mut offline, mut lockfile, mut catalogue) = (false, None, None);
     let (mut accept_licences, mut fetch_fonts, mut require_packs) = (false, false, false);
+    let mut press_profile: Option<Vec<u8>> = None;
     let mut mirrors: Vec<String> = Vec::new();
     let mut cache_limit: u64 = 0;
     let mut input_format: Option<String> = None;
@@ -223,6 +233,12 @@ fn run() -> Result<(), String> {
             "--input-format" => input_format = Some(args.next().ok_or_else(|| format!("{arg} requires a value"))?),
             // B26: Prince's names through the compatibility bridge.
             "--prince-compat" => { cfg.setting("prince-compat", "on").map_err(said)?; }
+            "--press-profile" => {
+                // D1488: the press profile pack's bytes, by the file the user
+                // downloaded (.icc, .icm or the publisher's .zip).
+                let value = args.next().ok_or_else(|| format!("{arg} requires a value"))?;
+                press_profile = Some(fs::read(&value).map_err(|e| format!("--press-profile {value}: {e}"))?);
+            }
             "--output-intent" => {
                 // The press's ICC profile (B13), by its file.
                 let value = args.next().ok_or_else(|| format!("{arg} requires a value"))?;
@@ -395,7 +411,7 @@ fn run() -> Result<(), String> {
     // already says what this render may use -- and the render again.
     let packs = if store.lock.is_none() {
         let text = match &catalogue { Some(p) => Some(fs::read(p).map_err(|e| format!("{}: {e}", p.display()))?), None => None };
-        Some(cli_packs(offline, accept_licences, fetch_fonts, text, store::cache_root()?, &mirrors, cache_limit))
+        Some(cli_packs(offline, accept_licences, fetch_fonts, text, store::cache_root()?, &mirrors, cache_limit, press_profile.clone()))
     } else { None };
     let (mut bytes, mut glyphs, mut missing, prince, answered) = render_once(&mut cfg, &source, packs.as_ref())?;
     if answered > 0 {

@@ -54,6 +54,12 @@ pub fn jb_kinds() -> i32 {
 pub fn jb_output_intent() -> i32 {
     return 14;
 }
+pub fn jb_output_registry() -> i32 {
+    return 15;
+}
+pub fn jb_output_info() -> i32 {
+    return 16;
+}
 pub fn jb_name() -> i32 {
     return 0;
 }
@@ -754,6 +760,26 @@ pub fn jb_intent(mut job: &mut crate::port::Cells, profile: &[u8]) -> i32 {
     jb_push_blob(job, profile);
     return 0;
 }
+pub fn jb_intent_pack(mut job: &mut crate::port::Cells, profile: &[u8], condition: &[u8], info: &[u8]) -> i32 {
+    // D1488: the output intent a press profile pack answered: the
+    // verified profile, the printing condition it characterises (the
+    // registry's reference name, `FOGRA51`), a mark that the name is
+    // the ICC registry's, and the profile's description -- what
+    // the writer puts in `/OutputConditionIdentifier`, `/RegistryName`
+    // and `/Info` (ISO 15930-7 6.2.4). Only a host registering a pack
+    // calls this, on its copy of the config.
+    jb_intent(job, profile);
+    crate::port::cells_push(job, 1);
+    crate::port::cells_push(job, jb_output_condition());
+    jb_push_blob(job, condition);
+    crate::port::cells_push(job, 1);
+    crate::port::cells_push(job, jb_output_registry());
+    crate::port::cells_push(job, 0);
+    crate::port::cells_push(job, 1);
+    crate::port::cells_push(job, jb_output_info());
+    jb_push_blob(job, info);
+    return 0;
+}
 pub fn jb_with_profiles(job: &mut crate::port::Cells, profiles: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // D1405: `job` and then the document's `@color-profile` table
     // (`nome.colorprofile`) as a record of its own (kind 4: its length,
@@ -878,6 +904,82 @@ pub fn jb_converting(job: &mut crate::port::Cells) -> i32 {
         return 0;
     }
     return xw_cells(job, at + 1, crate::port::cells_at(job, at), xw_cmyk());
+}
+pub(crate) static JB_PRESS_NAMES: [i32; 70] = [
+    6, 13, 6, 19, 7, 26, 15, 41, 15, 56, 7, 63, 7, 99, 117, 115,
+    116, 111, 109, 102, 111, 103, 114, 97, 53, 49, 99, 103, 97, 116, 115, 50,
+    49, 45, 50, 45, 99, 114, 112, 99, 54, 99, 103, 97, 116, 115, 50, 49,
+    45, 50, 45, 99, 114, 112, 99, 53, 106, 99, 115, 50, 48, 49, 49, 70,
+    79, 71, 82, 65, 53, 49
+];
+pub(crate) fn jb_press_is(c: &mut crate::port::Cells, k: i32) -> i32 {
+    // 1 when `c` is press name `k`, ASCII case-insensitively.
+    let start: i32 = JB_PRESS_NAMES[(1 + (k * 2)) as usize];
+    let n: i32 = JB_PRESS_NAMES[(2 + (k * 2)) as usize];
+    let mut i: i32 = 0;
+    if n != crate::port::cells_len(c) {
+        return 0;
+    }
+    while i < n {
+        let ch: i32 = crate::port::cells_at(c, i);
+        let mut low: i32 = ch;
+        if (ch >= 65) && (ch <= 90) {
+            low = ch + 32;
+        }
+        if low != JB_PRESS_NAMES[(start + i) as usize] {
+            return 0;
+        }
+        i += 1;
+    }
+    return 1;
+}
+pub fn jb_press_want(job: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // 1, and the printing condition onto `out`, when the job converts
+    // and the embedder gave no output intent; else 0. `output-condition`
+    // unset or `Custom` is FOGRA51.
+    crate::port::cells_drop(out, 0);
+    if jb_converting(job) == 0 {
+        return 0;
+    }
+    if jb_has_intent(job) == 1 {
+        return 0;
+    }
+    let cond: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let given: i32 = jb_text(job, jb_output_condition(), cond);
+    if (given == 0) || (jb_press_is(cond, 0) == 1) {
+        let start: i32 = JB_PRESS_NAMES[(11) as usize];
+        let n: i32 = JB_PRESS_NAMES[(12) as usize];
+        let mut i: i32 = 0;
+        while i < n {
+            crate::port::cells_push(out, JB_PRESS_NAMES[(start + i) as usize]);
+            i += 1;
+        }
+        return 1;
+    }
+    let mut j: i32 = 0;
+    while j < crate::port::cells_len(cond) {
+        crate::port::cells_push(out, crate::port::cells_at(cond, j));
+        j += 1;
+    }
+    return 1;
+}
+pub fn jb_press_known(job: &mut crate::port::Cells) -> i32 {
+    // Which of nome's four catalogued conditions the job's press pack
+    // would be -- 0 FOGRA51, 1 CGATS21-2-CRPC6, 2 CGATS21-2-CRPC5, 3
+    // JCS2011 -- or -1 (no pack wanted, or another condition): the
+    // refusal at emit names the pack by it (`pd-transform`).
+    let cond: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    if jb_press_want(job, cond) == 0 {
+        return -1;
+    }
+    let mut k: i32 = 0;
+    while k < 4 {
+        if jb_press_is(cond, k + 1) == 1 {
+            return k;
+        }
+        k += 1;
+    }
+    return -1;
 }
 pub fn jb_packed(job: &mut crate::port::Cells) -> i32 {
     // 1 under `object-streams: on`.

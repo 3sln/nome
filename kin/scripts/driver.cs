@@ -1485,6 +1485,11 @@ static class Driver {
                     var f = System.IO.Path.Combine(hook.Substring(8), r.Sha256);
                     return nome.Packs.PackDecision.Provide(System.IO.File.Exists(f) ? System.IO.File.ReadAllBytes(f) : new byte[0]);
                 }
+                if (hook.StartsWith("source:")) {
+                    // D1488: the same file as a Stream (seekable: its Length is checked first).
+                    var f = System.IO.Path.Combine(hook.Substring(7), r.Sha256);
+                    return nome.Packs.PackDecision.Provide(System.IO.File.Exists(f) ? (System.IO.Stream) System.IO.File.OpenRead(f) : new System.IO.MemoryStream());
+                }
                 return nome.Packs.PackDecision.Defer();
             });
         }
@@ -1601,7 +1606,19 @@ static class Driver {
             td.Resolve(eng);
             pdf = eng.Emit(eng.Project(td, medium), td);
         } else {
-            pdf=eng.Render(html,medium);
+            try {
+                pdf=eng.Render(html,medium);
+            } catch (System.Exception) {
+                // D1488: a refused render still leaves its pack log.
+                if (PackSet != null) {
+                    foreach (var n in PackSet.TakeNotes()) PackLog.Add("note " + n);
+                    PackLog.Add("summary " + PackSet.Summary());
+                    PackLog.Add("json " + PackSet.StatusJson());
+                    var failedLog = System.Environment.GetEnvironmentVariable("NOME_PACK_LOG");
+                    if (!string.IsNullOrEmpty(failedLog)) System.IO.File.WriteAllText(failedLog, string.Join("\n", PackLog) + "\n");
+                }
+                throw;
+            }
         }
         if (PackSet != null) {
             foreach (var n in PackSet.TakeNotes()) PackLog.Add("note " + n);

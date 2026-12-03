@@ -543,6 +543,14 @@ func PmWrite(out *port.Cells, xref *port.Cells, meta *port.Cells, zout *port.Cel
 		pdfwrite.PwOpen(out, xref)
 		colourwords.XwWrite(out, colourwords.XwIntentX())
 		pmLiteral(out, cond)
+		// D1488: a press profile pack's intent names the ICC
+		// registry its condition is registered in, and the
+		// profile's description as `/Info`; the embedder's says
+		// its condition twice, as it always has.
+		if pdfjob.JbTextAt(job, pdfjob.JbOutputRegistry()) >= 0 {
+			colourwords.XwWrite(out, colourwords.XwIntentRegistry())
+			pdfjob.JbText(job, pdfjob.JbOutputInfo(), cond)
+		}
 		colourwords.XwWrite(out, colourwords.XwIntentInfo())
 		pmLiteral(out, cond)
 		colourwords.XwWrite(out, colourwords.XwIntentProfile())

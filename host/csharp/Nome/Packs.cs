@@ -18,10 +18,19 @@ public sealed class Packs {
         public const int DeferAction = 0, FetchAction = 1, ProvideAction = 2, DeclineAction = 3;
         public readonly int Action;
         public readonly byte[] Data;
-        private PackDecision(int action, byte[] data) { Action = action; Data = data; }
+        // D1488: what Provide gave instead of bytes, or null.
+        public readonly System.IO.Stream Source;
+        private PackDecision(int action, byte[] data, System.IO.Stream source = null) { Action = action; Data = data; Source = source; }
         public static PackDecision Defer() => new(DeferAction, null);
         public static PackDecision Fetch() => new(FetchAction, null);
         public static PackDecision Provide(byte[] data) => new(ProvideAction, data);
+        // D1488: provides a Stream instead of bytes -- .NET's blob with a size
+        // and reads by offset when it can seek (its Length is checked against
+        // the most a pack's file may be, kin's `pq-source-max`, before a byte
+        // is read), else read to that cap. nome reads it whole -- the profile
+        // as its publisher serves it (.icc, .icm) or a ZIP holding it (kin's
+        // `pq-unpack` finds the entry) -- and disposes of it.
+        public static PackDecision Provide(System.IO.Stream source) => new(ProvideAction, null, source);
         public static PackDecision Decline() => new(DeclineAction, null);
     }
 
@@ -164,10 +173,23 @@ public sealed class Packs {
     static byte[] U(string s) => System.Text.Encoding.UTF8.GetBytes(s);
     static readonly string[] FontPacks = { "arabic", "hebrew", "devanagari", "bengali", "thai", "cjk-jp", "cjk-kr", "cjk-sc", "cjk-tc" };
 
-    // What `proj` needs that `cfg` has not registered.
+    byte[] Cat() => catalogue ?? BuiltinCatalogue();
+
+    // What `proj` needs that `cfg` has not registered: dictionaries, word
+    // lists and font packs from its warnings, and (D1488) the press profile a
+    // job that converts to CMYK needs when the config has no output intent.
     public System.Collections.Generic.List<PackRequest> Requests(Engine.Config cfg, Projection proj) {
         var reqs = new System.Collections.Generic.List<PackRequest>();
-        if (proj.MissingHyphenationText.Length == 0 && proj.MissingSegmentationText.Length == 0 && proj.MissingWants.Length == 0) return reqs;
+        var press = new System.Collections.Generic.List<PackRequest>();
+        var pb = nome.Port.NewBytes();
+        var job = nome.Port.NewCells();
+        nome.Port.CellsAppend(job, cfg.Job, 0, nome.Port.CellsLen(cfg.Job));
+        nome.Packreq.PqPressRequests(job, Cat(), U(mirrors), replace ? 1 : 0, pb);
+        foreach (var line in System.Text.Encoding.UTF8.GetString(nome.Port.BytesBlob(pb)).Split('\n')) {
+            var f = line.Split('\t');
+            if (f.Length == 13) press.Add(new PackRequest(f));
+        }
+        if (proj.MissingHyphenationText.Length == 0 && proj.MissingSegmentationText.Length == 0 && proj.MissingWants.Length == 0) return press;
         var have = new System.Text.StringBuilder();
         foreach (var name in FontPacks)
             if (cfg.FontPackBytes.ContainsKey(nome.Bundledfonts.BfPackId(U(name)))) have.Append("font/").Append(name).Append('\n');
@@ -178,7 +200,63 @@ public sealed class Packs {
             var f = line.Split('\t');
             if (f.Length == 13) reqs.Add(new PackRequest(f));
         }
+        reqs.AddRange(press);
         return reqs;
+    }
+
+    // D1488: what a fetcher or hook gave, as the pack's bytes -- the file
+    // itself, or the entry of a ZIP holding it (kin's `pq-unpack`) -- every
+    // byte checked against the pins; `why` says why not.
+    byte[] Unpack(PackRequest r, byte[] data, string url, out string why) {
+        var b = nome.Port.NewBytes();
+        int code = nome.Packreq.PqUnpack(data, Cat(), U(r.Pack), U(url), (int) r.Bytes, U(r.Sha256), b);
+        why = null;
+        if (code == 0) {
+            var o = nome.Port.BytesBlob(b);
+            return o.Length > 0 ? (byte[])o.Clone() : data;
+        }
+        if (code == 1) why = "size mismatch: expected " + r.Bytes + " bytes, got " + data.Length;
+        else if (code == 2) why = "SHA-256 mismatch";
+        else {
+            var w = nome.Port.NewBytes();
+            nome.Packreq.PqUnpackWhy(code, 0, w);
+            why = System.Text.Encoding.UTF8.GetString(nome.Port.BytesBlob(w));
+        }
+        return null;
+    }
+
+    // D1488: a hook's Stream, read whole -- a seekable one refused, before a
+    // byte is read, when longer than kin's `pq-source-max`; another read to
+    // one byte past it.
+    byte[] ReadSource(PackRequest r, System.IO.Stream s, out string why) {
+        int max = nome.Packreq.PqSourceMax(Cat(), U(r.Pack), (int) r.Bytes);
+        why = null;
+        try {
+            using (s) {
+                if (s.CanSeek && s.Length - s.Position > max) {
+                    var w = nome.Port.NewBytes();
+                    nome.Packreq.PqUnpackWhy(-1, max, w);
+                    why = System.Text.Encoding.UTF8.GetString(nome.Port.BytesBlob(w));
+                    return null;
+                }
+                var ms = new System.IO.MemoryStream();
+                var buf = new byte[1 << 16];
+                int k;
+                while ((k = s.Read(buf, 0, buf.Length)) > 0) {
+                    ms.Write(buf, 0, k);
+                    if (ms.Length > max) {
+                        var w = nome.Port.NewBytes();
+                        nome.Packreq.PqUnpackWhy(-1, max, w);
+                        why = System.Text.Encoding.UTF8.GetString(nome.Port.BytesBlob(w));
+                        return null;
+                    }
+                }
+                return ms.ToArray();
+            }
+        } catch (System.IO.IOException e) {
+            why = "the source: " + e.Message;
+            return null;
+        }
     }
 
     // Answers what `proj` needs and registers each pack it obtains on `cfg`;
@@ -197,6 +275,9 @@ public sealed class Packs {
                         case "hyphenation": cfg.Hyphenation(r.Tag, r.Format, data); break;
                         case "segmentation": cfg.Segmentation(r.Tag, r.Format, data); break;
                         case "font": cfg.FontPack(r.Tag, data); break;
+                        // D1488: the press profile, as the output intent with its
+                        // registered condition and description (`jb-intent-pack`).
+                        case "icc": nome.Pdfjob.JbIntentPack(cfg.Job, data, U(r.Tag), U(r.Version)); break;
                         default: throw new System.ArgumentException("a " + r.Kind + " cannot be registered");
                     }
                     n++;
@@ -359,12 +440,14 @@ public sealed class Packs {
         if (c != null) { memory[r.Sha256] = c; Status(r, Ready, r.Bytes, "", "", "cache"); return c; }
         int answer = PackDecision.DeferAction, hooked = 0;
         byte[] provided = null;
+        System.IO.Stream source = null;
         if (mode != Never && hook != null) {
             hooked = 1;
             try {
                 var d = hook(r);
                 answer = d?.Action ?? PackDecision.DeferAction;
                 provided = d?.Data;
+                source = d?.Source;
             } catch (System.Exception) {
                 answer = PackDecision.DeclineAction;
             }
@@ -379,8 +462,9 @@ public sealed class Packs {
             Note(nome.Packreq.PqNoteUnavailable(), r, why);
         } else if (go == nome.Packreq.PqGoInstall()) {
             Status(r, Verifying, 0, "", "", "");
-            var p = provided ?? System.Array.Empty<byte>();
-            var why = Verify(p, r);
+            string why = null;
+            var p = provided ?? (source != null ? ReadSource(r, source, out why) : System.Array.Empty<byte>());
+            if (why == null) p = Unpack(r, p, "", out why);
             if (why != null) {
                 Status(r, Failed, 0, "", why, "");
                 Note(nome.Packreq.PqNoteProvideFailed(), r, why);
@@ -406,7 +490,8 @@ public sealed class Packs {
             if (Event(r, Start, 0, url, "")) return CancelledAt(r, url);
             byte[] data;
             try {
-                data = fetcher(url, r.Bytes, done => Event(r, Progress, done, url, ""));
+                long max = nome.Packreq.PqUrlMax(Cat(), U(r.Pack), U(url), (int) r.Bytes);
+                data = fetcher(url, max, done => Event(r, Progress, done, url, ""));
             } catch (System.OperationCanceledException) {
                 return CancelledAt(r, url);
             } catch (System.Exception e) {
@@ -416,7 +501,7 @@ public sealed class Packs {
                 continue;
             }
             Status(r, Verifying, data.Length, url, "", "");
-            var v = Verify(data, r);
+            data = Unpack(r, data, url, out var v);
             if (v != null) {
                 what = nome.Packreq.PqNoteHashMismatch();
                 why = url + ": " + v;

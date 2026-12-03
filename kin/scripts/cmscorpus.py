@@ -51,24 +51,61 @@ def main():
              for y in (0, 20, 85, 100) for k in (0, 50, 90, 100)]
     out = ROOT / 'test' / 'cms'
     out.mkdir(exist_ok=True)
+    if '--press' in sys.argv:
+        return press(sys.argv[sys.argv.index('--press') + 1], srgb, rgbs, cmyks, out)
     for name in PROFILES:
         prof = str(ROOT / 'test' / 'icc' / (name + '.icc'))
         pcs = '*XYZ' if 'xyz' in name else '*Lab'
-        a = run(['-i', srgb, '-o', prof, '-t1', '-c0', '-n'], rgbs)
-        b = run(['-i', prof, '-o', pcs, '-t1', '-c0', '-n'], cmyks)
-        p0 = run(['-i', srgb, '-o', prof, '-t0', '-c0', '-n'], rgbs)
-        p2 = run(['-i', srgb, '-o', prof, '-t2', '-c0', '-n'], rgbs)
-        text = ['# transicc -t1 -c0 -n (LittleCMS); kin/scripts/cmscorpus.py -- do not edit']
-        text += ['srgb %s -> %s' % (i, ' '.join(o)) for i, o in zip(rgbs, a)]
-        text += ['pcs %s -> %s' % (i, ' '.join(o)) for i, o in zip(cmyks, b)]
-        text += ['perceptual %s -> %s' % (i, ' '.join(o)) for i, o in zip(rgbs, p0)]
-        text += ['saturation %s -> %s' % (i, ' '.join(o)) for i, o in zip(rgbs, p2)]
-        for t in range(3):
-            got = run(['-i', srgb, '-o', prof, '-t%d' % t, '-b', '-c0', '-n'], BPC_RGBS)
-            text += ['bpc%d %s -> %s' % (t, i, ' '.join(o)) for i, o in zip(BPC_RGBS, got)]
+        text, n = oracle(srgb, prof, pcs, rgbs, cmyks)
         (out / (name + '.txt')).write_text('\n'.join(text) + '\n')
-        print('wrote test/cms/%s.txt (%d rows)' % (name, len(a) + len(b) + len(p0) + len(p2)))
+        print('wrote test/cms/%s.txt (%d rows)' % (name, n))
     inputs(srgb, out)
+
+
+def oracle(srgb, prof, pcs, rgbs, cmyks):
+    a = run(['-i', srgb, '-o', prof, '-t1', '-c0', '-n'], rgbs)
+    b = run(['-i', prof, '-o', pcs, '-t1', '-c0', '-n'], cmyks)
+    p0 = run(['-i', srgb, '-o', prof, '-t0', '-c0', '-n'], rgbs)
+    p2 = run(['-i', srgb, '-o', prof, '-t2', '-c0', '-n'], rgbs)
+    text = ['# transicc -t1 -c0 -n (LittleCMS); kin/scripts/cmscorpus.py -- do not edit']
+    text += ['srgb %s -> %s' % (i, ' '.join(o)) for i, o in zip(rgbs, a)]
+    text += ['pcs %s -> %s' % (i, ' '.join(o)) for i, o in zip(cmyks, b)]
+    text += ['perceptual %s -> %s' % (i, ' '.join(o)) for i, o in zip(rgbs, p0)]
+    text += ['saturation %s -> %s' % (i, ' '.join(o)) for i, o in zip(rgbs, p2)]
+    for t in range(3):
+        got = run(['-i', srgb, '-o', prof, '-t%d' % t, '-b', '-c0', '-n'], BPC_RGBS)
+        text += ['bpc%d %s -> %s' % (t, i, ' '.join(o)) for i, o in zip(BPC_RGBS, got)]
+    return text, len(a) + len(b) + len(p0) + len(p2)
+
+
+# D1488: THE PRESS PROFILES nome may fetch as packs (release/press-profiles.tsv)
+# are not in the repository -- nome ships none -- so their oracle is made here
+# from a directory holding the publishers' files, each checked against its
+# pinned SHA-256 first, into test/cms/press-<condition>.txt; `bb cms` checks
+# nome against it when NOME_PRESS_PROFILES names such a directory. The answers
+# are Little CMS's numbers for sample colours, not the profile.
+#
+#     python3 kin/scripts/cmscorpus.py --press DIR
+def press_rows():
+    for line in (ROOT / 'release' / 'press-profiles.tsv').read_text().splitlines():
+        f = line.split('\t')
+        if len(f) == 10 and f[0] == 'icc':
+            yield f[2], f[9].rsplit('/', 1)[1], f[5]
+
+
+def press(directory, srgb, rgbs, cmyks, out):
+    import hashlib
+    for cond, file, sha in press_rows():
+        p = Path(directory) / file
+        if not p.exists():
+            print('skipped %s: no %s' % (cond, p))
+            continue
+        if hashlib.sha256(p.read_bytes()).hexdigest() != sha:
+            sys.exit('%s is not the pinned %s' % (p, cond))
+        text, n = oracle(srgb, str(p), '*Lab', rgbs, cmyks)
+        name = 'press-' + cond.lower()
+        (out / (name + '.txt')).write_text('\n'.join(text) + '\n')
+        print('wrote test/cms/%s.txt (%d rows)' % (name, n))
 
 
 # D1405: INPUT profiles, css-color-5's `@color-profile`. Each is read data ->

@@ -85,7 +85,10 @@ def header_functions(h):
 C_TO_FFI = {'void': 'ffi.Void', 'int32_t': 'ffi.Int32', 'int64_t': 'ffi.Int64', 'nome_str': 'nome_str', 'nome_medium': 'nome_medium',
             'const char *': 'ffi.Pointer<ffi.Uint8>', 'const uint8_t *': 'ffi.Pointer<ffi.Uint8>',
             'int32_t *': 'ffi.Pointer<ffi.Int32>', 'nome_config *': 'ffi.Pointer<nome_config>', 'const nome_config *': 'ffi.Pointer<nome_config>',
-            'nome_engine *': 'ffi.Pointer<nome_engine>', 'const nome_engine *': 'ffi.Pointer<nome_engine>'}
+            'nome_engine *': 'ffi.Pointer<nome_engine>', 'const nome_engine *': 'ffi.Pointer<nome_engine>',
+            # D1488: the pack handler's callbacks, as the Dart typedefs of the same names
+            'void *': 'ffi.Pointer<ffi.Void>', 'nome_pack_needed_fn': 'nome_pack_needed_fn',
+            'nome_pack_status_fn': 'nome_pack_status_fn', 'nome_pack_event_fn': 'nome_pack_event_fn'}
 
 
 def binding_problems(h, dart):

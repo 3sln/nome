@@ -62,7 +62,7 @@
                                       dl-put-ungroup dl-owner dl-arg]]
             [nome.vectorpath :refer [vp-valid vp-compose vp-transform vp-error vp-limit vp-abs]]
             [nome.pdfprofile :refer [pm-collect pm-write pm-catalog pm-catalog-job pm-id pm-trailer-keys pm-issue pm-figure-issue pm-refuse pm-unicode pm-notdef pm-at pm-len pm-date]]
-            [nome.pdfjob :refer [jb-profile-table jb-intent-of jb-bpc-of jb-signature-of jb-creep-of jb-sheet-of jb-converting jb-has-intent jb-pdfx jb-text jb-output-intent jb-encrypting jb-perms jb-attachments jb-fx-level jb-packed jb-text-at
+            [nome.pdfjob :refer [jb-profile-table jb-intent-of jb-bpc-of jb-signature-of jb-creep-of jb-sheet-of jb-converting jb-has-intent jb-press-known jb-pdfx jb-text jb-output-intent jb-encrypting jb-perms jb-attachments jb-fx-level jb-packed jb-text-at
                                  jb-user-password jb-owner-password jb-permissions]]
             [nome.pdfattach :refer [pa-write pa-catalog pa-invoice]]
             [nome.pdfcrypt :refer [pc-setup pc-pass pc-dict pc-white]]
@@ -2528,8 +2528,21 @@
   (cells-drop xform 0)
   (if (== (jb-converting job) 1)
     (do (if (== (jb-has-intent job) 0)
-          (do (if (> (jb-pdfx job) 0) (panic "pdfx-needs-output-intent: PDF/X needs Config.OutputIntent, the press's ICC profile"))
-              (panic "color-conversion-needs-output-intent: cmyk conversion needs Config.OutputIntent, the press's ICC profile")))
+          (let [^I32 known (jb-press-known job)]
+            (comment "D1488: the refusal names the press profile pack a Packs could")
+            (comment "have answered (`jb-press-known`); another condition, none.")
+            (if (> (jb-pdfx job) 0)
+              (do
+                  (if (== known 0) (panic "pdfx-needs-output-intent: PDF/X needs Config.OutputIntent, the press's ICC profile, or the FOGRA51 press profile pack (icc/fogra51) through Config.Packs"))
+                  (if (== known 1) (panic "pdfx-needs-output-intent: PDF/X needs Config.OutputIntent, the press's ICC profile, or the CGATS21-2-CRPC6 press profile pack (icc/cgats21-2-crpc6) through Config.Packs"))
+                  (if (== known 2) (panic "pdfx-needs-output-intent: PDF/X needs Config.OutputIntent, the press's ICC profile, or the CGATS21-2-CRPC5 press profile pack (icc/cgats21-2-crpc5) through Config.Packs"))
+                  (if (== known 3) (panic "pdfx-needs-output-intent: PDF/X needs Config.OutputIntent, the press's ICC profile, or the JCS2011 press profile pack (icc/jcs2011) through Config.Packs"))
+                  (panic "pdfx-needs-output-intent: PDF/X needs Config.OutputIntent, the press's ICC profile")))
+            (if (== known 0) (panic "color-conversion-needs-output-intent: cmyk conversion needs Config.OutputIntent, the press's ICC profile, or the FOGRA51 press profile pack (icc/fogra51) through Config.Packs"))
+            (if (== known 1) (panic "color-conversion-needs-output-intent: cmyk conversion needs Config.OutputIntent, the press's ICC profile, or the CGATS21-2-CRPC6 press profile pack (icc/cgats21-2-crpc6) through Config.Packs"))
+            (if (== known 2) (panic "color-conversion-needs-output-intent: cmyk conversion needs Config.OutputIntent, the press's ICC profile, or the CGATS21-2-CRPC5 press profile pack (icc/cgats21-2-crpc5) through Config.Packs"))
+            (if (== known 3) (panic "color-conversion-needs-output-intent: cmyk conversion needs Config.OutputIntent, the press's ICC profile, or the JCS2011 press profile pack (icc/jcs2011) through Config.Packs"))
+            (panic "color-conversion-needs-output-intent: cmyk conversion needs Config.OutputIntent, the press's ICC profile")))
         (let [^Cells profile (new-cells)]
           (jb-text job (jb-output-intent) profile)
           (let [^I32 st (cm-build-intent profile (jb-intent-of job) xform)]
