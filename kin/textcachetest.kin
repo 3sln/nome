@@ -18,7 +18,8 @@
                                    tc-stat-broken tc-stat-replayed tc-texts-at
                                    tc-rects-on tc-rects-len
                                    tp-kept-ready tp-kept-store tp-kept-take
-                                   tp-kept-math tp-kept-header tp-uni-settle tp-refit-ok tp-uni-cut-order]]
+                                   tp-kept-math tp-kept-header tp-uni-settle tp-refit-ok tp-uni-cut-order
+                                   tp-band-index-sorted]]
             [nome.inlinerect :refer [ir-image-marker]]
             [nome.blocklayout :refer [bm-stride bm-border-box]]
             [nome.adjoin :refer [af-stride]]
@@ -129,6 +130,42 @@
     (assert-eq (cells-at rl (cells-at ix 2)) 1 "row 1")
     (assert-eq (cells-at ix 1) 0 "box 0 none")
     (assert-eq (cells-len rl) 3 "and a row naming no box is nobody's")))
+
+(deftest test-the-sorted-band-index-is-the-band-index-for-rows-in-order
+  (comment "BA10c' (D1471): the rounds' bands are in paragraph order, so a")
+  (comment "box's rows are one run and `tp-band-index-sorted` answers what")
+  (comment "the counting sort does, cell for cell; rows out of that order,")
+  (comment "or naming no box, it declines.")
+  (let [^Cells bands (new-cells) ^Cells ix (new-cells) ^Cells rl (new-cells)
+        ^Cells ix2 (new-cells) ^Cells rl2 (new-cells)]
+    (ct-row bands 1 0 200)
+    (ct-row bands 3 0 100)
+    (ct-row bands 3 300 400)
+    (ct-row bands 5 0 50)
+    (assert-eq (tc-band-index bands 6 ix rl) 4 "the counting sort")
+    (assert-eq (tp-band-index-sorted bands 6 ix2 rl2) 4 "and the run")
+    (assert-eq (cells-len ix2) (cells-len ix) "an index the same length")
+    (comment "Each box's count, and the first row of each box that has one")
+    (comment "(a box with none is never read for it).")
+    (let [^:mut ^I32 i 0]
+      (while (< i 6)
+        (do (assert-eq (cells-at ix2 (+ (* i 2) 1)) (cells-at ix (+ (* i 2) 1)) "the same count")
+            (if (> (cells-at ix (+ (* i 2) 1)) 0)
+              (assert-eq (cells-at ix2 (* i 2)) (cells-at ix (* i 2)) "the same first row"))
+            (set i (+ i 1)))))
+    (assert-eq (cells-len rl2) (cells-len rl) "the same row list")
+    (let [^:mut ^I32 j 0]
+      (while (< j (cells-len rl))
+        (do (assert-eq (cells-at rl2 j) (cells-at rl j) "row for row")
+            (set j (+ j 1)))))
+    (assert-eq (cells-at ix2 7) 2 "box 3 has two")
+    (assert-eq (cells-at ix2 6) 1 "from row 1")
+    (ct-row bands 2 0 10)
+    (assert-eq (tp-band-index-sorted bands 6 ix2 rl2) -1 "a row out of order")
+    (assert-eq (cells-at ix2 7) 2 "and the index is left as it was")
+    (cells-drop bands 0)
+    (ct-row bands 7 0 10)
+    (assert-eq (tp-band-index-sorted bands 6 ix2 rl2) -1 "a row naming no box")))
 
 (deftest test-the-key-is-a-box-s-own-rows-row-for-row
   (let [^Cells bands (new-cells) ^Cells ix (new-cells) ^Cells rl (new-cells)

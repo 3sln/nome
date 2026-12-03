@@ -20,7 +20,7 @@
   (:require [nome.lang :refer [I32 Cells]]
             [nome.test :refer [deftest assert-eq assert-eq-at assert-that
                                assert-that-at new-cells]]
-            [nome.port :refer [cells-push cells-len cells-at cells-drop cells-set]]
+            [nome.port :refer [cells-push cells-len cells-at cells-drop cells-set cells-fill]]
             [nome.dom :refer [new-node append-child nk-document nk-element
                               nk-text]]
             [nome.adjoin :refer [af-push af-set af-bfc]]
@@ -79,6 +79,7 @@
                                 rd-pages-open rd-pages-step rd-pages-close
                                 rd-page-start-state rd-page-rewind
                                 rd-page-starts-same rd-page-bands-in
+                                rd-bix-parents rd-para-bands-of
                                 rd-pst-prevmark]]
             [nome.impose :refer [im-cut im-fold im-flip-long]]
             [nome.breaks :refer [bk-slice bk-auto bk-avoid bk-page bk-left bk-right
@@ -3144,6 +3145,22 @@
       (assert-eq (rd-page-bands-in frags placed boxes kids facts model lines nowin noshape
                                    2 pp pout)
                  0 "and a page with nothing on it has no bands"))
+    ;; D1471 (BA10c'): `rd-para-bands-of` IS `rd-para-bands` FOR A LIST of
+    ;; paragraphs, its index spanning only them and the floats: the same row,
+    ;; cell for cell, and none for a list without the paragraph.
+    (let [^Cells par (new-cells) ^Cells lst (new-cells) ^Cells mk (new-cells)
+          ^Cells pix (new-cells) ^Cells pout2 (new-cells)]
+      (assert-eq (rd-bix-parents boxes kids par) (bx-count boxes) "a parent a box")
+      (cells-fill mk (bx-count boxes) 0)
+      (cells-push lst 7) (cells-set mk 7 1)
+      (assert-eq (rd-para-bands-of frags placed boxes kids facts model lines nowin noshape
+                                   par lst mk pix pout2)
+                 1 "the paragraph's one row")
+      (assert-eq (rd-bands-same out pout2) 1 "the same row, cell for cell")
+      (cells-drop lst 0) (cells-set mk 7 0)
+      (assert-eq (rd-para-bands-of frags placed boxes kids facts model lines nowin noshape
+                                   par lst mk pix pout2)
+                 0 "and none for no paragraph"))
     ;; `rd-para-flts` FILTERS BY BOX, into `nome.floats`' own five cells a
     ;; row -- ready for `pa-lines-band` with no conversion of its own.
     (assert-eq (rd-para-flts out 7 0 0 scratch) 1 "one float for the paragraph")

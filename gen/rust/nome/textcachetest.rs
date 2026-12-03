@@ -133,6 +133,49 @@ fn test_the_band_index_groups_each_box_s_rows_in_row_order() {
     crate::port::assert_eq(crate::port::cells_len(rl), 3, "and a row naming no box is nobody's");
 }
 #[test]
+fn test_the_sorted_band_index_is_the_band_index_for_rows_in_order() {
+    // BA10c' (D1471): the rounds' bands are in paragraph order, so a
+    // box's rows are one run and `tp-band-index-sorted` answers what
+    // the counting sort does, cell for cell; rows out of that order,
+    // or naming no box, it declines.
+    let bands: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ix: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rl: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ix2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rl2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    ct_row(bands, 1, 0, 200);
+    ct_row(bands, 3, 0, 100);
+    ct_row(bands, 3, 300, 400);
+    ct_row(bands, 5, 0, 50);
+    crate::port::assert_eq(tc_band_index(bands, 6, ix, rl), 4, "the counting sort");
+    crate::port::assert_eq(tp_band_index_sorted(bands, 6, ix2, rl2), 4, "and the run");
+    crate::port::assert_eq(crate::port::cells_len(ix2), crate::port::cells_len(ix), "an index the same length");
+    // Each box's count, and the first row of each box that has one
+    // (a box with none is never read for it).
+    let mut i: i32 = 0;
+    while i < 6 {
+        crate::port::assert_eq(crate::port::cells_at(ix2, (i * 2) + 1), crate::port::cells_at(ix, (i * 2) + 1), "the same count");
+        if crate::port::cells_at(ix, (i * 2) + 1) > 0 {
+            crate::port::assert_eq(crate::port::cells_at(ix2, i * 2), crate::port::cells_at(ix, i * 2), "the same first row");
+        }
+        i += 1;
+    }
+    crate::port::assert_eq(crate::port::cells_len(rl2), crate::port::cells_len(rl), "the same row list");
+    let mut j: i32 = 0;
+    while j < crate::port::cells_len(rl) {
+        crate::port::assert_eq(crate::port::cells_at(rl2, j), crate::port::cells_at(rl, j), "row for row");
+        j += 1;
+    }
+    crate::port::assert_eq(crate::port::cells_at(ix2, 7), 2, "box 3 has two");
+    crate::port::assert_eq(crate::port::cells_at(ix2, 6), 1, "from row 1");
+    ct_row(bands, 2, 0, 10);
+    crate::port::assert_eq(tp_band_index_sorted(bands, 6, ix2, rl2), -1, "a row out of order");
+    crate::port::assert_eq(crate::port::cells_at(ix2, 7), 2, "and the index is left as it was");
+    crate::port::cells_drop(bands, 0);
+    ct_row(bands, 7, 0, 10);
+    crate::port::assert_eq(tp_band_index_sorted(bands, 6, ix2, rl2), -1, "a row naming no box");
+}
+#[test]
 fn test_the_key_is_a_box_s_own_rows_row_for_row() {
     let bands: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let ix: &mut crate::port::Cells = &mut crate::port::Cells::new();

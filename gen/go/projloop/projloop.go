@@ -986,6 +986,560 @@ func pjSegmentDirty(starts *port.Cells, owner *port.Cells, changed *port.Cells, 
 	return 0
 }
 
+func PjPageLocalOn() int32 {
+	return 0
+}
+
+func PjRowsFor(bands *port.Cells, para int32, out *port.Cells) int32 {
+	// Paragraph `para`'s rows of `bands`, which are in paragraph order,
+	// into `out`: found by halving, so a page asks it of its paragraphs
+	// at the cost of the rows' logarithm.
+	port.CellsDrop(out, 0)
+	var w int32 = round.RdBandsStride()
+	var lo int32 = 0
+	var hi int32 = port.CellsLen(bands) / w
+	for lo < hi {
+		var mid int32 = (lo + hi) / 2
+		if port.CellsAt(bands, mid*w) < para {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
+	}
+	for ((lo * w) < port.CellsLen(bands)) && (port.CellsAt(bands, lo*w) == para) {
+		port.CellsAppend(out, bands, lo*w, w)
+		lo += 1
+	}
+	return port.CellsLen(out)
+}
+
+func pjCellsSame(a *port.Cells, b *port.Cells) int32 {
+	aV := a.V
+	bV := b.V
+	if int32(len(aV)) != int32(len(bV)) {
+		return 0
+	}
+	var i int32 = 0
+	for i < int32(len(aV)) {
+		if aV[i] != bV[i] {
+			return 0
+		}
+		i += 1
+	}
+	return 1
+}
+
+func pjRowsIn(a *port.Cells, b *port.Cells) int32 {
+	aV := a.V
+	bV := b.V
+	// 1 when every row of `b` is a row of `a`.
+	var w int32 = round.RdBandsStride()
+	var na int32 = int32(len(aV)) / w
+	var nb int32 = int32(len(bV)) / w
+	var j int32 = 0
+	for j < nb {
+		var hit int32 = 0
+		var i int32 = 0
+		for (hit == 0) && (i < na) {
+			var c int32 = 0
+			var same int32 = 1
+			for c < w {
+				if aV[(i*w)+c] != bV[(j*w)+c] {
+					same = 0
+				}
+				c += 1
+			}
+			if same == 1 {
+				hit = 1
+			}
+			i += 1
+		}
+		if hit == 0 {
+			return 0
+		}
+		j += 1
+	}
+	return 1
+}
+
+func pjRowsUnion(into *port.Cells, more *port.Cells) int32 {
+	// `into` with each row of `more` it lacks, after its own.
+	var w int32 = round.RdBandsStride()
+	var n int32 = port.CellsLen(more) / w
+	var one *port.Cells = port.NewCells()
+	var j int32 = 0
+	for j < n {
+		port.CellsDrop(one, 0)
+		port.CellsAppend(one, more, j*w, w)
+		if pjRowsIn(into, one) == 0 {
+			port.CellsAppend(into, one, 0, w)
+		}
+		j += 1
+	}
+	return port.CellsLen(into)
+}
+
+func PjBandsPut(bands *port.Cells, para int32, rows *port.Cells) int32 {
+	// `bands` with paragraph `para`'s rows replaced by `rows`, kept in
+	// paragraph order: they go before the first row of a later paragraph.
+	var out *port.Cells = port.NewCells()
+	var w int32 = round.RdBandsStride()
+	var n int32 = port.CellsLen(bands) / w
+	var put int32 = 0
+	var i int32 = 0
+	for i < n {
+		var pa int32 = port.CellsAt(bands, i*w)
+		if (put == 0) && (pa > para) {
+			port.CellsAppend(out, rows, 0, port.CellsLen(rows))
+			put = 1
+		}
+		if pa != para {
+			port.CellsAppend(out, bands, i*w, w)
+		}
+		i += 1
+	}
+	if put == 0 {
+		port.CellsAppend(out, rows, 0, port.CellsLen(rows))
+	}
+	port.CellsDrop(bands, 0)
+	port.CellsAppend(bands, out, 0, port.CellsLen(out))
+	return port.CellsLen(out) / w
+}
+
+func pjPageHistFind(hent *port.Cells, hrows *port.Cells, box int32, rows *port.Cells) int32 {
+	hentV := hent.V
+	hrowsV := hrows.V
+	rowsV := rows.V
+	// The first of `box`'s entries in this page's history that holds
+	// exactly `rows`, or -1. An entry is three cells: box, first row
+	// cell, cell count.
+	var n int32 = int32(len(hentV)) / 3
+	var e int32 = 0
+	for e < n {
+		if hentV[e*3] == box {
+			var lo int32 = hentV[(e*3)+1]
+			var cnt int32 = hentV[(e*3)+2]
+			if cnt == int32(len(rowsV)) {
+				var c int32 = 0
+				var same int32 = 1
+				for c < cnt {
+					if hrowsV[lo+c] != rowsV[c] {
+						same = 0
+					}
+					c += 1
+				}
+				if same == 1 {
+					return e
+				}
+			}
+		}
+		e += 1
+	}
+	return -1
+}
+
+func pjPageHistPush(hent *port.Cells, hrows *port.Cells, box int32, rows *port.Cells) int32 {
+	port.CellsPush(hent, box)
+	port.CellsPush(hent, port.CellsLen(hrows))
+	port.CellsPush(hent, port.CellsLen(rows))
+	port.CellsAppend(hrows, rows, 0, port.CellsLen(rows))
+	return port.CellsLen(hent) / 3
+}
+
+func PjPageCands(list *port.Cells, pbands *port.Cells, tbands *port.Cells, picked *port.Cells, rnd int32, pins *port.Cells, hent *port.Cells, hrows *port.Cells, cand *port.Cells, nb *port.Cells) int32 {
+	listV := list.V
+	pickedV := picked.V
+	// Of the paragraphs in `list` -- each whole by the end of this page --
+	// those whose rows from the floats beside them, in the round's own
+	// form (a pinned paragraph's pin first, `rd-bands-merge`), are not
+	// the rows they were broken with. Each one goes into `cand`, and into
+	// `nb` as box, cell count, rows. A paragraph whose new rows it was
+	// broken with before in this round is pinned to the union of its rows
+	// since (D1069). Answers how many.
+	port.CellsDrop(cand, 0)
+	port.CellsDrop(nb, 0)
+	var n int32 = int32(len(listV))
+	var a *port.Cells = port.NewCells()
+	var b *port.Cells = port.NewCells()
+	var pin *port.Cells = port.NewCells()
+	var grown *port.Cells = port.NewCells()
+	var un *port.Cells = port.NewCells()
+	var one *port.Cells = port.NewCells()
+	var i int32 = 0
+	for i < n {
+		var box int32 = listV[i]
+		PjRowsFor(pbands, box, a)
+		if PjRowsFor(pins, box, pin) > 0 {
+			round.RdBandsMerge(a, pin, grown)
+			port.CellsDrop(a, 0)
+			port.CellsAppend(a, grown, 0, port.CellsLen(grown))
+		}
+		PjRowsFor(tbands, box, b)
+		if pjCellsSame(a, b) == 0 {
+			if pickedV[box] != rnd {
+				pickedV[box] = rnd
+				pjPageHistPush(hent, hrows, box, b)
+			}
+			var e int32 = pjPageHistFind(hent, hrows, box, a)
+			if e >= 0 {
+				var ne int32 = port.CellsLen(hent) / 3
+				var f int32 = e
+				port.CellsDrop(un, 0)
+				for f < ne {
+					if port.CellsAt(hent, f*3) == box {
+						port.CellsDrop(one, 0)
+						port.CellsAppend(one, hrows, port.CellsAt(hent, (f*3)+1), port.CellsAt(hent, (f*3)+2))
+						pjRowsUnion(un, one)
+					}
+					f += 1
+				}
+				pjRowsUnion(un, a)
+				port.CellsDrop(a, 0)
+				port.CellsAppend(a, un, 0, port.CellsLen(un))
+				PjBandsPut(pins, box, a)
+			}
+			if pjCellsSame(a, b) == 0 {
+				pjPageHistPush(hent, hrows, box, a)
+				port.CellsPush(cand, box)
+				port.CellsPush(nb, box)
+				port.CellsPush(nb, port.CellsLen(a))
+				port.CellsAppend(nb, a, 0, port.CellsLen(a))
+			}
+		}
+		i += 1
+	}
+	return port.CellsLen(cand)
+}
+
+func PjBandsReplace(tbands *port.Cells, nb *port.Cells, rowsof *port.Cells) int32 {
+	rowsofV := rowsof.V
+	// `tbands` with each paragraph's rows in `nb` (box, count, rows) put
+	// in; `rowsof` says which paragraphs have rows.
+	var prow *port.Cells = port.NewCells()
+	var at int32 = 0
+	var got int32 = 0
+	for at < port.CellsLen(nb) {
+		var box int32 = port.CellsAt(nb, at)
+		var cnt int32 = port.CellsAt(nb, at+1)
+		port.CellsDrop(prow, 0)
+		port.CellsAppend(prow, nb, at+2, cnt)
+		PjBandsPut(tbands, box, prow)
+		rowsofV[box] = 0
+		if cnt > 0 {
+			rowsofV[box] = 1
+		}
+		got += 1
+		at += 2 + cnt
+	}
+	return got
+}
+
+func pjSortCells(a *port.Cells) int32 {
+	aV := a.V
+	// `a` in ascending order, in place: a page's few paragraphs.
+	var i int32 = 1
+	for i < int32(len(aV)) {
+		var v int32 = aV[i]
+		var j int32 = i - 1
+		for (j >= 0) && (aV[j] > v) {
+			aV[j+1] = aV[j]
+			j -= 1
+		}
+		aV[j+1] = v
+		i += 1
+	}
+	return int32(len(aV))
+}
+
+func pjPageLocal(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, pagefrags *port.Cells, cands *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, pages *port.Cells, state *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, psizes *port.Cells, broot int32, inline int32, room int32, mode int32, dir int32, shapes *port.Cells, tbands *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, wmd *port.Cells, faces [][]byte, auto *port.Cells, tc *port.Cells, tdata *port.Cells, tdirty *port.Cells, tstat *port.Cells, tff *port.Cells, tfnm *port.Cells, tftx *port.Cells, tcover *port.Cells, tranges *port.Cells, tmemo *port.Cells, tpd *port.Cells, twc *port.Cells, root int32, tkept *port.Cells, tlmpost *port.Cells, tlbpost *port.Cells, trtexts *port.Cells, roundIntr *port.Cells, intrParents *port.Cells, intrDirty *port.Cells, pins *port.Cells, rnd int32) int32 {
+	// Answers how many times it went back to lay pages out again.
+	var nbx int32 = boxtree.BxCount(boxes)
+	var pst *port.Cells = port.NewCells()
+	var ps *port.Cells = port.NewCells()
+	var prec *port.Cells = port.NewCells()
+	var states *port.Cells = port.NewCells()
+	var sidx *port.Cells = port.NewCells()
+	var pall *port.Cells = port.NewCells()
+	var poff *port.Cells = port.NewCells()
+	var sub *port.Cells = port.NewCells()
+	var pw *port.Cells = port.NewCells()
+	var pnext *port.Cells = port.NewCells()
+	var pb *port.Cells = port.NewCells()
+	var plist *port.Cells = port.NewCells()
+	var pcand *port.Cells = port.NewCells()
+	var nb *port.Cells = port.NewCells()
+	var pchanged *port.Cells = port.NewCells()
+	var work *port.Cells = port.NewCells()
+	var first *port.Cells = port.NewCells()
+	var flog *port.Cells = port.NewCells()
+	var fits *port.Cells = port.NewCells()
+	var tick *port.Cells = port.NewCells()
+	var picked *port.Cells = port.NewCells()
+	var hent *port.Cells = port.NewCells()
+	var hrows *port.Cells = port.NewCells()
+	var rowsof *port.Cells = port.NewCells()
+	var parents *port.Cells = port.NewCells()
+	var pmark *port.Cells = port.NewCells()
+	var pix *port.Cells = port.NewCells()
+	var rwWidths *port.Cells = port.NewCells()
+	var rwUbidi *port.Cells = port.NewCells()
+	var rwUp *port.Cells = port.NewCells()
+	var rwBparents *port.Cells = port.NewCells()
+	var rwBface *port.Cells = port.NewCells()
+	var rwSeen *port.Cells = port.NewCells()
+	var rwOwidths *port.Cells = port.NewCells()
+	var rwTouched *port.Cells = port.NewCells()
+	var rwMark *port.Cells = port.NewCells()
+	var rwBix *port.Cells = port.NewCells()
+	var rwBlist *port.Cells = port.NewCells()
+	var sbase int32 = 0
+	var stamp int32 = 0
+	var going int32 = 1
+	var p int32 = 0
+	var relaid int32 = 0
+	var live int32 = 1
+	var deep int32 = 0
+	port.CellsFill(first, nbx, -1)
+	port.CellsFill(fits, nbx, 0)
+	port.CellsFill(tick, nbx, 0)
+	port.CellsFill(picked, nbx, 0)
+	port.CellsFill(rowsof, nbx, 0)
+	port.CellsFill(pmark, nbx, 0)
+	round.RdBixParents(boxes, kids, parents)
+	var w int32 = round.RdBandsStride()
+	var r int32 = 0
+	for (r * w) < port.CellsLen(tbands) {
+		var rp int32 = port.CellsAt(tbands, r*w)
+		if (rp >= 0) && (rp < nbx) {
+			port.CellsSet(rowsof, rp, 1)
+		}
+		r += 1
+	}
+	if port.CellsLen(intrParents) == 0 {
+		textfaces.TfBoxParents(boxes, kids, intrParents)
+	}
+	going = round.RdPagesOpen(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, room, mode, dir, 1, -1, port.NewCells(), port.NewCells(), port.NewCells(), prec, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), work, pst)
+	for going == 1 {
+		p = port.CellsLen(pagefrags)
+		// THE STARTS KEPT ARE THOSE OF THE PAGE BEFORE THE FIRST PAGE
+		// OF A PARAGRAPH STILL OPEN AT THE LAST PAGE'S END, and of the
+		// page before this one: no re-fit goes back further.
+		if (p > 0) && ((p - 1) < port.CellsLen(poff)) {
+			var low int32 = p
+			var q2 int32 = port.CellsAt(poff, p-1)
+			var qe int32 = port.CellsLen(pall)
+			if p < port.CellsLen(poff) {
+				qe = port.CellsAt(poff, p)
+			}
+			for q2 < qe {
+				var ob int32 = port.CellsAt(pall, q2+1)
+				var ofr int32 = port.CellsAt(pall, q2+2)
+				if (ob >= 0) && (ob < nbx) {
+					if (blocklayout.BlLineCount(lines, ob) > 0) && (fragment.FrIsComplete(frags, ofr) == 0) {
+						if (port.CellsAt(first, ob) >= 0) && (port.CellsAt(first, ob) < low) {
+							low = port.CellsAt(first, ob)
+						}
+					}
+				}
+				q2 += 5
+			}
+			low -= 1
+			if low < 0 {
+				low = 0
+			}
+			if low > sbase {
+				var cutAt int32 = low - sbase
+				var cut int32 = port.CellsLen(states)
+				var kept2 *port.Cells = port.NewCells()
+				var c3 int32 = 0
+				var moved int32 = 0
+				if cutAt < port.CellsLen(sidx) {
+					cut = port.CellsAt(sidx, cutAt)
+				}
+				// The arena is compacted only once what it no longer
+				// needs outweighs what it keeps: a start is a token per
+				// box, and copying the kept ones every page was most of
+				// the loop's own cost.
+				if cut > (port.CellsLen(states) - cut) {
+					port.CellsAppend(kept2, states, cut, port.CellsLen(states)-cut)
+					port.CellsDrop(states, 0)
+					port.CellsAppend(states, kept2, 0, port.CellsLen(kept2))
+					moved = cut
+				}
+				for (c3 + cutAt) < port.CellsLen(sidx) {
+					port.CellsSet(sidx, c3, port.CellsAt(sidx, c3+cutAt)-moved)
+					c3 += 1
+				}
+				port.CellsDrop(sidx, c3)
+				sbase = low
+			}
+		}
+		// PAGE p'S START, kept; a page laid out again drops what
+		// was kept, placed and first seen from it on.
+		if (p - sbase) < port.CellsLen(sidx) {
+			port.CellsDrop(states, port.CellsAt(sidx, p-sbase))
+			port.CellsDrop(sidx, p-sbase)
+		}
+		if p < port.CellsLen(poff) {
+			port.CellsDrop(pall, port.CellsAt(poff, p))
+			port.CellsDrop(poff, p)
+		}
+		for (port.CellsLen(flog) > 0) && (port.CellsAt(flog, port.CellsLen(flog)-1) >= p) {
+			port.CellsSet(first, port.CellsAt(flog, port.CellsLen(flog)-2), -1)
+			port.CellsDrop(flog, port.CellsLen(flog)-2)
+		}
+		port.CellsPush(sidx, port.CellsLen(states))
+		round.RdPageStartState(frags, links, results, struts, kidbuf, pagefrags, prec, tokens, pst, ps)
+		port.CellsAppend(states, ps, 0, port.CellsLen(ps))
+		going = round.RdPagesStep(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, room, mode, dir, 1, -1, port.NewCells(), port.NewCells(), port.NewCells(), prec, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), work, pst)
+		port.CellsPush(poff, port.CellsLen(pall))
+		if (port.CellsLen(pagefrags) > p) && (port.CellsAt(pagefrags, p) >= 0) {
+			var at int32 = port.CellsAt(poff, p)
+			var fmin int32 = p
+			var floats int32 = 0
+			var k int32 = 0
+			var isfirst int32 = 0
+			if p == 0 {
+				isfirst = 1
+			}
+			round.RdPlacePageIn(frags, links, psizes, model, facts, port.CellsAt(pagefrags, p), p, inline, room, isfirst, pall)
+			// Each box's first page, and the paragraphs whole by
+			// this page's end that may be fitted again.
+			stamp += 1
+			port.CellsDrop(plist, 0)
+			k = at
+			for k < port.CellsLen(pall) {
+				var box int32 = port.CellsAt(pall, k+1)
+				var frag int32 = port.CellsAt(pall, k+2)
+				if (box >= 0) && (box < nbx) {
+					if port.CellsAt(first, box) < 0 {
+						port.CellsSet(first, box, p)
+						port.CellsPush(flog, box)
+						port.CellsPush(flog, p)
+					}
+					if round.RdIsFloat(facts, model, box) == 1 {
+						floats = 1
+					}
+					if (live == 1) && ((port.CellsAt(tick, box) != stamp) && (port.CellsAt(fits, box) < 4)) {
+						if (blocklayout.BlLineCount(lines, box) > 0) && (fragment.FrIsComplete(frags, frag) == 1) {
+							port.CellsSet(tick, box, stamp)
+							port.CellsPush(plist, box)
+							if port.CellsAt(first, box) < fmin {
+								fmin = port.CellsAt(first, box)
+							}
+						}
+					}
+				}
+				k += 5
+			}
+			// A paragraph begun on an earlier page reads the floats of
+			// every page it is on.
+			if fmin < p {
+				var q int32 = port.CellsAt(poff, fmin)
+				for (floats == 0) && (q < at) {
+					var qb int32 = port.CellsAt(pall, q+1)
+					if (qb >= 0) && (qb < nbx) {
+						if round.RdIsFloat(facts, model, qb) == 1 {
+							floats = 1
+						}
+					}
+					q += 5
+				}
+			}
+			if floats == 0 {
+				var j int32 = 0
+				var keep int32 = 0
+				for j < port.CellsLen(plist) {
+					if port.CellsAt(rowsof, port.CellsAt(plist, j)) == 1 {
+						port.CellsSet(plist, keep, port.CellsAt(plist, j))
+						keep += 1
+					}
+					j += 1
+				}
+				port.CellsDrop(plist, keep)
+			}
+			if port.CellsLen(plist) > 0 {
+				port.CellsDrop(sub, 0)
+				port.CellsAppend(sub, pall, port.CellsAt(poff, fmin), port.CellsLen(pall)-port.CellsAt(poff, fmin))
+				pjSortCells(plist)
+				if floats == 1 {
+					var j2 int32 = 0
+					for j2 < port.CellsLen(plist) {
+						port.CellsSet(pmark, port.CellsAt(plist, j2), 1)
+						j2 += 1
+					}
+					round.RdLineWindows(frags, sub, lines, heights, model, brk, pnext, pw)
+					round.RdParaBandsOf(frags, sub, boxes, kids, facts, model, lines, pw, shapes, parents, plist, pmark, pix, pb)
+					j2 = 0
+					for j2 < port.CellsLen(plist) {
+						port.CellsSet(pmark, port.CellsAt(plist, j2), 0)
+						j2 += 1
+					}
+				} else {
+					port.CellsDrop(pb, 0)
+				}
+				if PjPageCands(plist, pb, tbands, picked, rnd, pins, hent, hrows, pcand, nb) > 0 {
+					PjBandsReplace(tbands, nb, rowsof)
+					if textpass.TpRefitIn(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, faces, facts, model, lines, heights, roundIntr, tbands, auto, tc, tdata, tdirty, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, root, tkept, tlmpost, tlbpost, trtexts, pchanged, pcand, rwWidths, rwUbidi, rwUp, rwBparents, rwBface, rwSeen, rwOwidths, rwTouched, rwMark, rwBix, rwBlist) < 0 {
+						live = 0
+					} else {
+						var back int32 = p
+						var c int32 = 0
+						for c < port.CellsLen(pcand) {
+							var cb int32 = port.CellsAt(pcand, c)
+							port.CellsSet(fits, cb, port.CellsAt(fits, cb)+1)
+							if round.RdBlockFlowChain(boxes, facts, model, parents, cb) == 0 {
+								deep = 1
+							}
+							if port.CellsAt(first, cb) < back {
+								back = port.CellsAt(first, cb)
+							}
+							c += 1
+						}
+						intrinsic.InReplaceChanged(intrParents, roundIntr, pchanged, intr, intrDirty)
+						intrinsic.InFillChanged(boxes, kids, facts, model, intr, t, rows, intrDirty, broot)
+						// BACK TO THE PAGE BEFORE THE FIRST PAGE OF ANY PARAGRAPH
+						// FITTED AGAIN: where that page breaks depends on the
+						// paragraph after its last line (orphans, widows, a
+						// break it avoids), so it may now hold the paragraph's
+						// first lines, or lose its own.
+						back -= 1
+						if back < sbase {
+							back = sbase
+						}
+						if back < 0 {
+							back = 0
+						}
+						var s0 int32 = port.CellsAt(sidx, back-sbase)
+						var s1 int32 = port.CellsLen(states)
+						if ((back - sbase) + 1) < port.CellsLen(sidx) {
+							s1 = port.CellsAt(sidx, (back-sbase)+1)
+						}
+						port.CellsDrop(ps, 0)
+						port.CellsAppend(ps, states, s0, s1-s0)
+						round.RdPageRewind(frags, links, results, struts, kidbuf, pagefrags, prec, tokens, pst, ps)
+						going = 1
+						relaid += 1
+					}
+				}
+			}
+		}
+	}
+	round.RdPagesClose(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, room, mode, dir, 1, -1, port.NewCells(), port.NewCells(), port.NewCells(), prec, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), work, pst)
+	// A PARAGRAPH FITTED AGAIN OUTSIDE NORMAL BLOCK FLOW -- in a flex
+	// or grid container, a table, a column set, a float -- may change
+	// how a page before its own was laid out (a column flex container
+	// measures every item on every page), so the document is laid out
+	// once more from the first page with the text as it now is.
+	if deep == 1 {
+		round.RdPrintedBreak(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, room, mode, dir)
+	} else {
+		round.RdTokenPages(frags, links, pagefrags, pages)
+		fragment.FrBoxState(frags, pages, boxtree.BxCount(boxes), state)
+	}
+	return relaid
+}
+
 func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, wmd *port.Cells, imgs *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, shapes *port.Cells, gnames *port.Cells, gtext *port.Cells, auto *port.Cells, tlinks *port.Cells, frags *port.Cells, placed *port.Cells, windows *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, out *port.Cells, info *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, pgen *port.Cells, pimg *port.Cells, gcx *port.Cells, style *port.Cells, sindex *port.Cells, cnames *port.Cells, ctext *port.Cells, geo *port.Cells, broot int32, inline int32, firstRoom int32, nextRoom int32, mode int32, dir int32, root int32, vw int32, vh int32, cimg *port.Cells) int32 {
 	// SPEC 2.2's loop over a document already cascaded and boxed:
 	// the text, the shrink passes, then rounds until `nome.settle`
@@ -1266,6 +1820,8 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		if flow == 1 {
 			var noteProg int32 = round.RdProjectionProgression(brk, broot, mode, dir)
 			footflow.FlRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, cuts, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, footer, flinks, fanchors, funi, praw, pcache, port.BytesBlob(ptext), pnames, pused, pgroups, pframes, pbudget, gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, noteProg, broot, inline, nextRoom, mode, dir, atomics, fcalled)
+		} else if ((PjPageLocalOn() == 1) && ((flow == 0) && (rounds >= 1))) && (textpass.TpRefitCan(boxes, faces, tkept, tlmpost, tlbpost, tmemo) == 1) {
+			pjPageLocal(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, nextRoom, mode, dir, shapes, tbands, nodes, attrs, text, t, rows, sizes, lens, wmd, faces, auto, tc, tdata, tdirty, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, root, tkept, tlmpost, tlbpost, trtexts, roundIntr, intrParents, intrDirty, pins, rounds)
 		} else if sectionRoot >= 0 {
 			round.RdPrintedFragsReusing(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, nextRoom, mode, dir, sectionRoot, sectionPath, sectionStarts, sectionDirty, sectionRecords, priorSections, priorFrags, priorLinks, priorResults, priorRoots, layoutWork)
 			round.RdTokenPages(frags, links, pagefrags, pages)
@@ -1387,7 +1943,21 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 						passMode = 2
 						packText = 1
 					}
-					textpass.TpTextPassIncChanges(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, passMode, changedParagraphs, port.NewCells(), port.NewCells(), port.NewCells())
+					if (PjPageLocalOn() == 1) && ((flow == 0) && (broot >= 0)) {
+						// BA10c' (D1471): the first round's pass keeps its
+						// rows, so the page-local fit can re-fit from the
+						// next round on.
+						port.CellsDrop(tkept, 0)
+						port.CellsPush(tkept, -1)
+						if port.CellsLen(intrParents) == 0 {
+							textfaces.TfBoxParents(boxes, kids, intrParents)
+						}
+						textpass.TpTextPassIncChanges(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, roundIntr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, passMode, changedParagraphs, tkept, tlmpost, tlbpost)
+						port.CellsDrop(intr, 0)
+						port.CellsAppend(intr, roundIntr, 0, port.CellsLen(roundIntr))
+					} else {
+						textpass.TpTextPassIncChanges(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, passMode, changedParagraphs, port.NewCells(), port.NewCells(), port.NewCells())
+					}
 				}
 				if (broot >= 0) && ((flow == 1) || (rounds == 1)) {
 					if ((tracks > 0) || (tables > 0)) && (xchanged > 0) {

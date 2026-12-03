@@ -4464,6 +4464,16 @@ public static class Textpass {
         }
         return 1;
     }
+    public static int TpKeptWanted(nome.Port.Cells kept) {
+        // BA10c' (D1471): 1 when `kept` is the one cell -1, a caller's ask
+        // that a pass before the rounds' own (`reuse` 2) keep its rows for
+        // `tp-refit` all the same. A page-local fit re-fits from the first
+        // round on.
+        if ((nome.Port.CellsLen(kept) == 1) && (nome.Port.CellsAt(kept, 0) == -1)) {
+            return 1;
+        }
+        return 0;
+    }
     public static int TpKeptMath(nome.Port.Cells kept) {
         return nome.Port.CellsAt(kept, 2);
     }
@@ -4594,6 +4604,7 @@ public static class Textpass {
         nome.Port.Cells lcplan = nome.Port.NewCells();
         int clamps = 0;
         int kload = TpKeptReady(kept, n, reuse, (faces).Length);
+        int kwant = TpKeptWanted(kept);
         int b = 0;
         nome.Port.CellsDrop(changes, 0);
         if (reuse >= 2) {
@@ -4708,7 +4719,7 @@ public static class Textpass {
                 nome.Port.CellsPush(ubidi, rtl);
                 b += 1;
             }
-            if (reuse >= 3) {
+            if ((reuse >= 3) || (kwant == 1)) {
                 TpKeptStore(kept, n, (faces).Length, widths, lmetrics, ubidi, up, bparents, hasMath);
             }
         }
@@ -4800,7 +4811,7 @@ public static class Textpass {
         // taken, every box's last baseline -- and whether it may: none of
         // the walks it does not do (a line-clamp run, the cursor, painted
         // inline boxes, math, the post-order walk) is in the document.
-        if ((reuse >= 3) && (TpKeptReady(kept, n, reuse, (faces).Length) == 1)) {
+        if (((reuse >= 3) || (kwant == 1)) && (TpKeptReady(kept, n, 3, (faces).Length) == 1)) {
             nome.Port.CellsDrop(lmpost, 0);
             nome.Port.CellsAppend(lmpost, lmetrics, 0, nome.Port.CellsLen(lmetrics));
             nome.Port.CellsDrop(lbpost, 0);
@@ -4809,20 +4820,68 @@ public static class Textpass {
         }
         return measured;
     }
-    public static int TpRefit(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells wmd, byte[][] faces, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lns, nome.Port.Cells heights, nome.Port.Cells intr, nome.Port.Cells bands, nome.Port.Cells auto, nome.Port.Cells tc, nome.Port.Cells tdata, nome.Port.Cells tdirty, nome.Port.Cells tstat, nome.Port.Cells ff, nome.Port.Cells fnm, nome.Port.Cells ftx, nome.Port.Cells cover, nome.Port.Cells ranges, nome.Port.Cells memo, nome.Port.Cells pd, nome.Port.Cells wc, int root, nome.Port.Cells kept, nome.Port.Cells lmpost, nome.Port.Cells lbpost, nome.Port.Cells rtexts, nome.Port.Cells changes) {
+    public static int TpBandIndexSorted(nome.Port.Cells bands, int n, nome.Port.Cells ix, nome.Port.Cells rowlist) {
+        // BA10c' (D1471): `tc-band-index` for rows already in paragraph
+        // order, each naming a box 0..n-1, as the rounds' bands are: a
+        // box's rows are one run, so the list is the rows themselves. -1,
+        // and nothing written, for rows out of that order.
+        int nr = Round.RdBandsCount(bands);
+        int i = 0;
+        int last = -1;
+        while (i < nr) {
+            int pa = Round.RdBandsAt(bands, i, Round.RdBandsPara());
+            if ((pa < last) || (pa >= n)) {
+                return -1;
+            }
+            last = pa;
+            i += 1;
+        }
+        nome.Port.CellsDrop(ix, 0);
+        nome.Port.CellsFill(ix, n * 2, 0);
+        nome.Port.CellsDrop(rowlist, 0);
+        i = 0;
+        while (i < nr) {
+            int pb = Round.RdBandsAt(bands, i, Round.RdBandsPara());
+            if (nome.Port.CellsAt(ix, (pb * 2) + 1) == 0) {
+                nome.Port.CellsSet(ix, pb * 2, i);
+            }
+            nome.Port.CellsSet(ix, (pb * 2) + 1, nome.Port.CellsAt(ix, (pb * 2) + 1) + 1);
+            nome.Port.CellsPush(rowlist, i);
+            i += 1;
+        }
+        return nr;
+    }
+    public static int TpRefitCan(nome.Port.Cells boxes, byte[][] faces, nome.Port.Cells kept, nome.Port.Cells lmpost, nome.Port.Cells lbpost, nome.Port.Cells memo) {
+        // 1 when `tp-refit` would serve rather than answer -1 (D1471): the
+        // last pass left its rows and the document needs no walk it skips.
+        int n = Boxtree.BxCount(boxes);
+        if (TpKeptReady(kept, n, 3, (faces).Length) != 1) {
+            return 0;
+        }
+        if (nome.Port.CellsAt(kept, 8) <= 0) {
+            return 0;
+        }
+        if (nome.Port.CellsLen(lbpost) != n) {
+            return 0;
+        }
+        if (nome.Port.CellsLen(lmpost) == 0) {
+            return 0;
+        }
+        if (nome.Port.CellsLen(memo) == 0) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int TpRefitIn(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells wmd, byte[][] faces, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lns, nome.Port.Cells heights, nome.Port.Cells intr, nome.Port.Cells bands, nome.Port.Cells auto, nome.Port.Cells tc, nome.Port.Cells tdata, nome.Port.Cells tdirty, nome.Port.Cells tstat, nome.Port.Cells ff, nome.Port.Cells fnm, nome.Port.Cells ftx, nome.Port.Cells cover, nome.Port.Cells ranges, nome.Port.Cells memo, nome.Port.Cells pd, nome.Port.Cells wc, int root, nome.Port.Cells kept, nome.Port.Cells lmpost, nome.Port.Cells lbpost, nome.Port.Cells rtexts, nome.Port.Cells changes, nome.Port.Cells only, nome.Port.Cells widths, nome.Port.Cells ubidi, nome.Port.Cells up, nome.Port.Cells bparents, nome.Port.Cells bface, nome.Port.Cells seen, nome.Port.Cells owidths, nome.Port.Cells touched, nome.Port.Cells mark, nome.Port.Cells bix, nome.Port.Cells blist) {
+        // `tp-refit` with its per-box rows in arenas a caller keeps across
+        // calls (BA10c', D1471): the kept rows are taken only into empty
+        // ones. `only`, when not empty, is the paragraphs a page found
+        // banded otherwise: the walk visits them and the boxes above them
+        // and no other, in the walk's order.
         int n = Boxtree.BxCount(boxes);
         int nf = (faces).Length;
-        nome.Port.Cells widths = nome.Port.NewCells();
-        nome.Port.Cells up = nome.Port.NewCells();
-        nome.Port.Cells bparents = nome.Port.NewCells();
-        nome.Port.Cells ubidi = nome.Port.NewCells();
         nome.Port.Cells lbs = nome.Port.NewCells();
-        nome.Port.Cells bface = nome.Port.NewCells();
-        nome.Port.Cells seen = nome.Port.NewCells();
-        nome.Port.Cells owidths = nome.Port.NewCells();
         nome.Port.Cells wrote = nome.Port.NewCells();
-        nome.Port.Cells bix = nome.Port.NewCells();
-        nome.Port.Cells blist = nome.Port.NewCells();
         nome.Port.Cells runs = nome.Port.NewCells();
         nome.Port.Cells uni = nome.Port.NewCells();
         nome.Port.Cells atomics = nome.Port.NewCells();
@@ -4830,38 +4889,34 @@ public static class Textpass {
         nome.Port.Cells rects = nome.Port.NewCells();
         nome.Port.Cells consumed = nome.Port.NewCells();
         nome.Port.Cells trace = nome.Port.NewCells();
-        nome.Port.Cells touched = nome.Port.NewCells();
+        nome.Port.Cells order = nome.Port.NewCells();
         int rmode = 0;
         int measured = 0;
         int b = 0;
-        if (TpKeptReady(kept, n, 3, nf) != 1) {
-            return -1;
-        }
-        if (nome.Port.CellsAt(kept, 8) <= 0) {
-            return -1;
-        }
-        if (nome.Port.CellsLen(lbpost) != n) {
-            return -1;
-        }
-        if (nome.Port.CellsLen(lmpost) == 0) {
-            return -1;
-        }
-        if (nome.Port.CellsLen(memo) == 0) {
+        int total = n;
+        int step = 0;
+        if (TpRefitCan(boxes, faces, kept, lmpost, lbpost, memo) == 0) {
             return -1;
         }
         rmode = nome.Port.CellsAt(kept, 8) - 1;
         nome.Port.CellsDrop(changes, 0);
-        TpKeptTake(kept, 0, widths);
-        TpKeptTake(kept, 2, ubidi);
-        TpKeptTake(kept, 3, up);
-        TpKeptTake(kept, 4, bparents);
+        if (nome.Port.CellsLen(up) != n) {
+            TpKeptTake(kept, 0, widths);
+            TpKeptTake(kept, 2, ubidi);
+            TpKeptTake(kept, 3, up);
+            TpKeptTake(kept, 4, bparents);
+        }
         if (nome.Port.CellsLen(rtexts) != (n * Dlbuild.TxStride())) {
             nome.Port.CellsDrop(rtexts, 0);
             TpInitTexts(rtexts, n);
         }
+        nome.Port.CellsDrop(bface, 0);
         nome.Port.CellsFill(bface, n, 0);
+        nome.Port.CellsDrop(seen, 0);
         nome.Port.CellsFill(seen, n, -1);
+        nome.Port.CellsDrop(owidths, 0);
         nome.Port.CellsFill(owidths, n, 0);
+        nome.Port.CellsDrop(touched, 0);
         nome.Port.CellsFill(touched, n, 0);
         while (nome.Port.CellsLen(tdirty) < n) {
             nome.Port.CellsPush(tdirty, 0);
@@ -4869,13 +4924,49 @@ public static class Textpass {
         while (nome.Port.CellsLen(auto) < n) {
             nome.Port.CellsPush(auto, 0);
         }
-        TcBandIndex(bands, n, bix, blist);
+        if (nome.Port.CellsLen(only) > 0) {
+            if (TpBandIndexSorted(bands, n, bix, blist) < 0) {
+                TcBandIndex(bands, n, bix, blist);
+            }
+        } else {
+            TcBandIndex(bands, n, bix, blist);
+        }
         Shape.ShPosDigestStart(pd, nf);
         if (rmode == 1) {
             nome.Port.CellsPush(rects, Inlinerect.IrImageMarker());
         }
-        b = n - 1;
-        while (b >= 0) {
+        if (nome.Port.CellsLen(only) > 0) {
+            int oi = 0;
+            nome.Port.CellsDrop(mark, 0);
+            nome.Port.CellsFill(mark, n, 0);
+            while (oi < nome.Port.CellsLen(only)) {
+                int oa = nome.Port.CellsAt(only, oi);
+                while ((oa >= 0) && (nome.Port.CellsAt(mark, oa) == 0)) {
+                    nome.Port.CellsSet(mark, oa, 1);
+                    nome.Port.CellsPush(order, oa);
+                    oa = nome.Port.CellsAt(up, oa);
+                }
+                oi += 1;
+            }
+            // The walk's order: the last box first.
+            int si = 1;
+            while (si < nome.Port.CellsLen(order)) {
+                int sv = nome.Port.CellsAt(order, si);
+                int sj = si - 1;
+                while ((sj >= 0) && (nome.Port.CellsAt(order, sj) < sv)) {
+                    nome.Port.CellsSet(order, sj + 1, nome.Port.CellsAt(order, sj));
+                    sj -= 1;
+                }
+                nome.Port.CellsSet(order, sj + 1, sv);
+                si += 1;
+            }
+            total = nome.Port.CellsLen(order);
+        }
+        while (step < total) {
+            b = (n - 1) - step;
+            if (nome.Port.CellsLen(only) > 0) {
+                b = nome.Port.CellsAt(order, step);
+            }
             if (Para.PaContext(boxes, kids, facts, b) == 1) {
                 if ((TcAt(tc, b, TcValid()) == 1) && (nome.Port.CellsAt(tdirty, b) == 0) && (TcBandsSame(tc, tdata, b, bands, bix, blist) == 1) && (TcAt(tc, b, TcRectsOn()) == rmode)) {
                     TcBump(tstat, TcStatReplayed(), 1);
@@ -4896,10 +4987,13 @@ public static class Textpass {
             if (nome.Port.CellsAt(touched, b) == 1) {
                 TpInlineBlockMetrics(boxes, kids, t, rows, wmd, facts, model, lns, heights, intr, lmpost, lbpost, b);
             }
-            b -= 1;
+            step += 1;
         }
         TcCompact(tc, tdata, tstat, n);
         return measured;
+    }
+    public static int TpRefit(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells wmd, byte[][] faces, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lns, nome.Port.Cells heights, nome.Port.Cells intr, nome.Port.Cells bands, nome.Port.Cells auto, nome.Port.Cells tc, nome.Port.Cells tdata, nome.Port.Cells tdirty, nome.Port.Cells tstat, nome.Port.Cells ff, nome.Port.Cells fnm, nome.Port.Cells ftx, nome.Port.Cells cover, nome.Port.Cells ranges, nome.Port.Cells memo, nome.Port.Cells pd, nome.Port.Cells wc, int root, nome.Port.Cells kept, nome.Port.Cells lmpost, nome.Port.Cells lbpost, nome.Port.Cells rtexts, nome.Port.Cells changes) {
+        return TpRefitIn(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, faces, facts, model, lns, heights, intr, bands, auto, tc, tdata, tdirty, tstat, ff, fnm, ftx, cover, ranges, memo, pd, wc, root, kept, lmpost, lbpost, rtexts, changes, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
     }
     public static int TpTextPassInc(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells wmd, nome.Port.Cells imgs, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lns, nome.Port.Cells heights, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells atomics, nome.Port.Cells intr, nome.Port.Cells bands, nome.Port.Cells auto, nome.Port.Cells links, nome.Port.Cells tc, nome.Port.Cells tdata, nome.Port.Cells tdirty, nome.Port.Cells tsnap, nome.Port.Cells tstat, nome.Port.Cells ff, nome.Port.Cells fnm, nome.Port.Cells ftx, nome.Port.Cells cover, nome.Port.Cells ranges, nome.Port.Cells memo, nome.Port.Cells lmemo, nome.Port.Cells pd, nome.Port.Cells wc, int broot, int inline, int dir, int root, int reuse) {
         return TpTextPassIncChanges(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, tc, tdata, tdirty, tsnap, tstat, ff, fnm, ftx, cover, ranges, memo, lmemo, pd, wc, broot, inline, dir, root, reuse, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());

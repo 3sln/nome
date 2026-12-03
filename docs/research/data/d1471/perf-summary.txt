@@ -1,0 +1,23 @@
+# D1471 perf (compare.py, native arms, warm-up + 3 alternating rounds, median retired instructions; Go GOGC=off)
+# base = main c0d68f5d/d3b2d039 (same gen); after = working tree with pj-page-local-on = 1
+# run 1: first settling version (rewind to the paragraph's first page; no fresh layout) -- WRONG on book192 (see break-in-layout.md 8.7)
+book12       | go   8.191->  7.844G  -4.23% cpu-med 0.624->0.592 same-bytes=True | rust   4.839->  4.651G  -3.88% cpu-med 0.366->0.357 same-bytes=True
+book48       | go  32.038-> 30.684G  -4.23% cpu-med 2.722->2.362 same-bytes=True | rust  18.903-> 18.280G  -3.29% cpu-med 1.465->1.429 same-bytes=True
+book192      | go 131.346->127.484G  -2.94% cpu-med 10.743->10.302 same-bytes=False | rust  77.494-> 76.439G  -1.36% cpu-med 6.009->6.083 same-bytes=False
+realistic12  | go  16.201-> 16.203G  +0.01% cpu-med 1.181->1.180 same-bytes=True | rust   9.248->  9.280G  +0.35% cpu-med 0.647->0.662 same-bytes=True
+realistic48  | go  65.153-> 65.208G  +0.08% cpu-med 5.205->5.210 same-bytes=True | rust  37.536-> 37.551G  +0.04% cpu-med 2.822->2.977 same-bytes=True
+colbook12    | go  12.041->  9.078G -24.61% cpu-med 0.889->0.692 same-bytes=True | rust   6.857->  5.298G -22.73% cpu-med 0.489->0.401 same-bytes=True
+gridbook12   | go  33.869-> 18.465G -45.48% cpu-med 2.139->1.242 same-bytes=True | rust  18.551-> 10.442G -43.71% cpu-med 1.120->0.710 same-bytes=True
+mixed        | go  21.893-> 21.918G  +0.12% cpu-med 1.811->1.943 same-bytes=True | rust  12.572-> 12.603G  +0.24% cpu-med 1.069->1.187 same-bytes=True
+invoices     | go  14.550-> 14.552G  +0.01% cpu-med 1.177->1.161 same-bytes=True | rust   8.259->  8.259G  -0.00% cpu-med 0.656->0.664 same-bytes=True
+# run 2: rewind to the page before, fresh layout after a re-fit outside block flow (before the lazy start compaction)
+book12       | go   8.214->  7.917G  -3.62% cpu-med 0.637->0.663 same-bytes=True | rust   4.829->  4.690G  -2.87% cpu-med 0.399->0.409 same-bytes=True
+book48       | go  32.062-> 31.020G  -3.25% cpu-med 2.710->2.576 same-bytes=True | rust  18.923-> 18.458G  -2.46% cpu-med 1.556->1.528 same-bytes=True
+book192      | go 131.160->130.210G  -0.72% cpu-med 10.593->11.136 same-bytes=True | rust  77.543-> 78.055G  +0.66% cpu-med 6.049->6.816 same-bytes=True
+realistic12  | go  16.204-> 16.203G  -0.00% cpu-med 1.284->1.261 same-bytes=True | rust   9.277->  9.292G  +0.16% cpu-med 0.709->0.690 same-bytes=True
+realistic48  | go  65.118-> 65.052G  -0.10% cpu-med 5.317->5.125 same-bytes=True | rust  37.545-> 37.537G  -0.02% cpu-med 2.799->2.892 same-bytes=True
+colbook12    | go  12.029->  9.992G -16.93% cpu-med 0.841->0.727 same-bytes=True | rust   6.843->  5.771G -15.68% cpu-med 0.469->0.407 same-bytes=True
+gridbook12   | go  33.885-> 23.429G -30.86% cpu-med 2.162->1.520 same-bytes=True | rust  18.538-> 13.059G -29.55% cpu-med 1.105->0.843 same-bytes=True
+mixed        | go  21.901-> 21.903G  +0.01% cpu-med 1.889->1.827 same-bytes=True | rust  12.599-> 12.594G  -0.04% cpu-med 1.038->1.052 same-bytes=True
+invoices     | go  14.581-> 14.597G  +0.11% cpu-med 1.225->1.316 same-bytes=True | rust   8.277->  8.318G  +0.50% cpu-med 0.709->0.761 same-bytes=True
+# quick check after lazy compaction (Go, GOGC=off, one run): book192 131.253G -> 129.047G (-1.68%)

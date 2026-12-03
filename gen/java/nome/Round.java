@@ -1408,8 +1408,11 @@ public final class Round {
     public static int rdPstCapped() {
         return 7;
     }
-    public static int rdPstStride() {
+    public static int rdPstMost() {
         return 8;
+    }
+    public static int rdPstStride() {
+        return 9;
     }
     public static int rdPagesOpen(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells pagefrags, nome.Port.Cells cands, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells sizes, int rootbox, int avail, int room, int mode, int dir, int printed, int sectionRoot, nome.Port.Cells path, nome.Port.Cells starts, nome.Port.Cells dirty, nome.Port.Cells records, nome.Port.Cells previous, nome.Port.Cells oldFrags, nome.Port.Cells oldLinks, nome.Port.Cells oldResults, nome.Port.Cells oldRoots, nome.Port.Cells work, nome.Port.Cells pst) {
         // One fragment per page, in `pagefrags`. Answers how many pages.
@@ -1438,6 +1441,9 @@ public final class Round {
         nome.Port.cellsDrop(pst, 0);
         nome.Port.cellsFill(pst, rdPstStride(), 0);
         nome.Port.cellsSet(pst, rdPstCurrent(), -1);
+        // THE PAGE LIMIT, read once (D1471): a setting is a lookup through
+        // the host, and a step a page made it one a page.
+        nome.Port.cellsSet(pst, rdPstMost(), nome.Port.limitOf(Limits.lkPages()));
         if (rootbox < 0) {
             return 0;
         }
@@ -1466,7 +1472,7 @@ public final class Round {
         // One page: laid out from the token, or a clean segment's pages
         // copied (BA5). Answers 1 while there is more to lay out.
         int lead = nome.Port.cellsAt(pst, rdPstLead());
-        int most = nome.Port.limitOf(Limits.lkPages());
+        int most = nome.Port.cellsAt(pst, rdPstMost());
         int capped = nome.Port.cellsAt(pst, rdPstCapped());
         int going = 1;
         int prevmark = nome.Port.cellsAt(pst, rdPstPrevmark());
@@ -5070,6 +5076,25 @@ public final class Round {
         }
         return 1;
     }
+    public static int rdBlockFlowChain(nome.Port.Cells boxes, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells parents, int box) {
+        // D1471: `rd-frame-flow` over a parent arena (`rd-bix-parents`): 1
+        // when `box` and every box above it are in normal block flow, so a
+        // page's layout depends only on what starts before its end -- no
+        // flex or grid container measuring every item, no table, no column
+        // set balancing its content, no float or shrink-to-fit box.
+        int at = box;
+        while (at >= 0) {
+            int kind = Boxtree.bxAt(boxes, at, Boxtree.bfInner());
+            if ((Adjoin.afAt(facts, at, Adjoin.afFlow()) != 1) || ((kind != Display.itFlow()) && (kind != Display.itFlowRoot()))) {
+                return 0;
+            }
+            if (Multicol.muIsMulticol(Blocklayout.bmAt(model, at, Blocklayout.bmMcWidth()), Blocklayout.bmAt(model, at, Blocklayout.bmMcCount())) == 1) {
+                return 0;
+            }
+            at = nome.Port.cellsAt(parents, at);
+        }
+        return 1;
+    }
     public static int rdFrameBandsOne(nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells boxes, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lines, nome.Port.Cells heights, nome.Port.Cells windows, nome.Port.Cells widths, nome.Port.Cells budget, nome.Port.Cells ix, int para, int round, nome.Port.Cells origins, nome.Port.Cells out) {
         int full = nome.Port.cellsAt(widths, para);
         int first = Blocklayout.blLineFirst(lines, para);
@@ -5136,6 +5161,167 @@ public final class Round {
         // Every paragraph's float bands, in box order, through its line
         // windows. Shape-outside supplies strips in place of a rectangle.
         return rdFrameBands(frags, placed, boxes, kids, facts, model, lines, nome.Port.newCells(), windows, shapes, nome.Port.newCells(), nome.Port.newCells(), 0, nome.Port.newCells(), out);
+    }
+    public static int rdBixParents(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells out) {
+        // Each box's parent, the first box listing it, -1 for none:
+        // `rd-band-index`'s section 2. Answers the box count.
+        nome.Port.cellsDrop(out, 0);
+        int n = Boxtree.bxCount(boxes);
+        int i = 0;
+        nome.Port.cellsFill(out, n, -1);
+        while (i < n) {
+            int count = Boxtree.bxAt(boxes, i, Boxtree.bfCount());
+            int k = 0;
+            while (k < count) {
+                int kid = Boxtree.bxKid(boxes, kids, i, k);
+                if ((kid >= 0) && (kid < n)) {
+                    if (nome.Port.cellsAt(out, kid) == -1) {
+                        nome.Port.cellsSet(out, kid, i);
+                    }
+                }
+                k += 1;
+            }
+            i += 1;
+        }
+        return n;
+    }
+    public static int rdParaBandsOf(nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lines, nome.Port.Cells windows, nome.Port.Cells shapes, nome.Port.Cells parents, nome.Port.Cells paras, nome.Port.Cells mark, nome.Port.Cells ix, nome.Port.Cells out) {
+        // `rd-para-bands` over `placed`, for the paragraphs in `paras`
+        // (ascending) alone: the same rows, in the same order. `mark` is
+        // 1 for each box of `paras` and nought elsewhere. Answers the rows.
+        nome.Port.cellsDrop(out, 0);
+        nome.Port.cellsDrop(ix, 0);
+        int n = Boxtree.bxCount(boxes);
+        int m = rdFpCount(placed);
+        int np = 0;
+        int lo = n;
+        int hi = -1;
+        int i = 0;
+        while (i < m) {
+            int b = rdFpAt(placed, i, rdFpBox());
+            int pg = rdFpAt(placed, i, rdFpPage());
+            if (pg >= np) {
+                np = pg + 1;
+            }
+            if ((b >= 0) && (b < n)) {
+                if ((nome.Port.cellsAt(mark, b) == 1) || (rdIsFloat(facts, model, b) == 1)) {
+                    if (b < lo) {
+                        lo = b;
+                    }
+                    if (b > hi) {
+                        hi = b;
+                    }
+                }
+            }
+            i += 1;
+        }
+        if (hi < lo) {
+            return 0;
+        }
+        int span = (hi - lo) + 1;
+        nome.Port.cellsPush(ix, n);
+        nome.Port.cellsPush(ix, np);
+        nome.Port.cellsFill(ix, 6, 0);
+        // 2: the parents, whole.
+        nome.Port.cellsSet(ix, 2, nome.Port.cellsLen(ix));
+        nome.Port.cellsAppend(ix, parents, 0, n);
+        // 3: each box's first placement, over the span.
+        nome.Port.cellsSet(ix, 3, nome.Port.cellsLen(ix) - lo);
+        nome.Port.cellsFill(ix, span, -1);
+        int fb = nome.Port.cellsAt(ix, 3);
+        i = 0;
+        while (i < m) {
+            int b1 = rdFpAt(placed, i, rdFpBox());
+            if ((b1 >= lo) && (b1 <= hi)) {
+                if (nome.Port.cellsAt(ix, fb + b1) == -1) {
+                    nome.Port.cellsSet(ix, fb + b1, i);
+                }
+            }
+            i += 1;
+        }
+        // 4 and 5: each box's placements, in placement order.
+        nome.Port.cellsSet(ix, 4, nome.Port.cellsLen(ix) - lo);
+        nome.Port.cellsFill(ix, span + 1, 0);
+        nome.Port.cellsSet(ix, 5, nome.Port.cellsLen(ix));
+        nome.Port.cellsFill(ix, m, 0);
+        int ooff = nome.Port.cellsAt(ix, 4);
+        int omem = nome.Port.cellsAt(ix, 5);
+        int ocur = nome.Port.cellsLen(ix) - lo;
+        i = 0;
+        while (i < m) {
+            int b2 = rdFpAt(placed, i, rdFpBox());
+            if ((b2 >= lo) && (b2 <= hi)) {
+                rdBixBump(ix, (ooff + b2) + 1);
+            }
+            i += 1;
+        }
+        rdBixSum(ix, ooff + lo, span);
+        int c = 0;
+        while (c < span) {
+            nome.Port.cellsPush(ix, nome.Port.cellsAt(ix, (ooff + lo) + c));
+            c += 1;
+        }
+        i = 0;
+        while (i < m) {
+            int b3 = rdFpAt(placed, i, rdFpBox());
+            if ((b3 >= lo) && (b3 <= hi)) {
+                int at = nome.Port.cellsAt(ix, ocur + b3);
+                nome.Port.cellsSet(ix, omem + at, i);
+                rdBixBump(ix, ocur + b3);
+            }
+            i += 1;
+        }
+        // 6 and 7: each page's floats, in box order.
+        nome.Port.cellsSet(ix, 6, nome.Port.cellsLen(ix));
+        nome.Port.cellsFill(ix, np + 1, 0);
+        int foff = nome.Port.cellsAt(ix, 6);
+        int fb2 = nome.Port.cellsAt(ix, 3);
+        int nf = 0;
+        int b4 = lo;
+        while (b4 <= hi) {
+            if (rdIsFloat(facts, model, b4) == 1) {
+                int fp = nome.Port.cellsAt(ix, fb2 + b4);
+                if (fp >= 0) {
+                    rdBixBump(ix, (foff + rdFpAt(placed, fp, rdFpPage())) + 1);
+                    nf += 1;
+                }
+            }
+            b4 += 1;
+        }
+        rdBixSum(ix, foff, np);
+        nome.Port.cellsSet(ix, 7, nome.Port.cellsLen(ix));
+        nome.Port.cellsFill(ix, nf, 0);
+        int fmem = nome.Port.cellsAt(ix, 7);
+        int fcur = nome.Port.cellsLen(ix);
+        int b5 = lo;
+        int c2 = 0;
+        while (c2 < np) {
+            nome.Port.cellsPush(ix, nome.Port.cellsAt(ix, foff + c2));
+            c2 += 1;
+        }
+        while (b5 <= hi) {
+            if (rdIsFloat(facts, model, b5) == 1) {
+                int fp2 = nome.Port.cellsAt(ix, fb2 + b5);
+                if (fp2 >= 0) {
+                    int pg2 = rdFpAt(placed, fp2, rdFpPage());
+                    int at2 = nome.Port.cellsAt(ix, fcur + pg2);
+                    nome.Port.cellsSet(ix, fmem + at2, b5);
+                    rdBixBump(ix, fcur + pg2);
+                }
+            }
+            b5 += 1;
+        }
+        int q = 0;
+        while (q < nome.Port.cellsLen(paras)) {
+            int para = nome.Port.cellsAt(paras, q);
+            if ((para >= lo) && (para <= hi)) {
+                if (Blocklayout.blLineCount(lines, para) > 0) {
+                    rdParaBandsOne(frags, placed, boxes, kids, facts, model, windows, shapes, para, ix, out);
+                }
+            }
+            q += 1;
+        }
+        return rdBandsCount(out);
     }
     public static int rdPlacedOnPage(nome.Port.Cells placed, int page, nome.Port.Cells out) {
         // The placements on page `page`, in order (D1469). Answers how many.

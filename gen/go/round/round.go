@@ -1537,8 +1537,12 @@ func RdPstCapped() int32 {
 	return 7
 }
 
-func RdPstStride() int32 {
+func RdPstMost() int32 {
 	return 8
+}
+
+func RdPstStride() int32 {
+	return 9
 }
 
 func RdPagesOpen(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, pagefrags *port.Cells, cands *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, sizes *port.Cells, rootbox int32, avail int32, room int32, mode int32, dir int32, printed int32, sectionRoot int32, path *port.Cells, starts *port.Cells, dirty *port.Cells, records *port.Cells, previous *port.Cells, oldFrags *port.Cells, oldLinks *port.Cells, oldResults *port.Cells, oldRoots *port.Cells, work *port.Cells, pst *port.Cells) int32 {
@@ -1568,6 +1572,9 @@ func RdPagesOpen(frags *port.Cells, links *port.Cells, results *port.Cells, stru
 	port.CellsDrop(pst, 0)
 	port.CellsFill(pst, RdPstStride(), 0)
 	port.CellsSet(pst, RdPstCurrent(), -1)
+	// THE PAGE LIMIT, read once (D1471): a setting is a lookup through
+	// the host, and a step a page made it one a page.
+	port.CellsSet(pst, RdPstMost(), port.LimitOf(limits.LkPages()))
 	if rootbox < 0 {
 		return 0
 	}
@@ -1598,7 +1605,7 @@ func RdPagesStep(frags *port.Cells, links *port.Cells, results *port.Cells, stru
 	// One page: laid out from the token, or a clean segment's pages
 	// copied (BA5). Answers 1 while there is more to lay out.
 	var lead int32 = pstV[RdPstLead()]
-	var most int32 = port.LimitOf(limits.LkPages())
+	var most int32 = pstV[RdPstMost()]
 	var capped int32 = pstV[RdPstCapped()]
 	var going int32 = 1
 	var prevmark int32 = pstV[RdPstPrevmark()]
@@ -5404,6 +5411,27 @@ func rdFrameFlow(boxes *port.Cells, facts *port.Cells, model *port.Cells, ix *po
 	return 1
 }
 
+func RdBlockFlowChain(boxes *port.Cells, facts *port.Cells, model *port.Cells, parents *port.Cells, box int32) int32 {
+	parentsV := parents.V
+	// D1471: `rd-frame-flow` over a parent arena (`rd-bix-parents`): 1
+	// when `box` and every box above it are in normal block flow, so a
+	// page's layout depends only on what starts before its end -- no
+	// flex or grid container measuring every item, no table, no column
+	// set balancing its content, no float or shrink-to-fit box.
+	var at int32 = box
+	for at >= 0 {
+		var kind int32 = boxtree.BxAt(boxes, at, boxtree.BfInner())
+		if (adjoin.AfAt(facts, at, adjoin.AfFlow()) != 1) || ((kind != display.ItFlow()) && (kind != display.ItFlowRoot())) {
+			return 0
+		}
+		if multicol.MuIsMulticol(blocklayout.BmAt(model, at, blocklayout.BmMcWidth()), blocklayout.BmAt(model, at, blocklayout.BmMcCount())) == 1 {
+			return 0
+		}
+		at = parentsV[at]
+	}
+	return 1
+}
+
 func rdFrameBandsOne(frags *port.Cells, placed *port.Cells, boxes *port.Cells, facts *port.Cells, model *port.Cells, lines *port.Cells, heights *port.Cells, windows *port.Cells, widths *port.Cells, budget *port.Cells, ix *port.Cells, para int32, round int32, origins *port.Cells, out *port.Cells) int32 {
 	widthsV := widths.V
 	budgetV := budget.V
@@ -5475,6 +5503,171 @@ func RdParaBands(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kids 
 	// Every paragraph's float bands, in box order, through its line
 	// windows. Shape-outside supplies strips in place of a rectangle.
 	return RdFrameBands(frags, placed, boxes, kids, facts, model, lines, port.NewCells(), windows, shapes, port.NewCells(), port.NewCells(), 0, port.NewCells(), out)
+}
+
+func RdBixParents(boxes *port.Cells, kids *port.Cells, out *port.Cells) int32 {
+	// Each box's parent, the first box listing it, -1 for none:
+	// `rd-band-index`'s section 2. Answers the box count.
+	port.CellsDrop(out, 0)
+	var n int32 = boxtree.BxCount(boxes)
+	var i int32 = 0
+	port.CellsFill(out, n, -1)
+	for i < n {
+		var count int32 = boxtree.BxAt(boxes, i, boxtree.BfCount())
+		var k int32 = 0
+		for k < count {
+			var kid int32 = boxtree.BxKid(boxes, kids, i, k)
+			if (kid >= 0) && (kid < n) {
+				if port.CellsAt(out, kid) == -1 {
+					port.CellsSet(out, kid, i)
+				}
+			}
+			k += 1
+		}
+		i += 1
+	}
+	return n
+}
+
+func RdParaBandsOf(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, lines *port.Cells, windows *port.Cells, shapes *port.Cells, parents *port.Cells, paras *port.Cells, mark *port.Cells, ix *port.Cells, out *port.Cells) int32 {
+	parasV := paras.V
+	markV := mark.V
+	// `rd-para-bands` over `placed`, for the paragraphs in `paras`
+	// (ascending) alone: the same rows, in the same order. `mark` is
+	// 1 for each box of `paras` and nought elsewhere. Answers the rows.
+	port.CellsDrop(out, 0)
+	port.CellsDrop(ix, 0)
+	var n int32 = boxtree.BxCount(boxes)
+	var m int32 = RdFpCount(placed)
+	var np int32 = 0
+	var lo int32 = n
+	var hi int32 = -1
+	var i int32 = 0
+	for i < m {
+		var b int32 = RdFpAt(placed, i, RdFpBox())
+		var pg int32 = RdFpAt(placed, i, RdFpPage())
+		if pg >= np {
+			np = pg + 1
+		}
+		if (b >= 0) && (b < n) {
+			if (markV[b] == 1) || (RdIsFloat(facts, model, b) == 1) {
+				if b < lo {
+					lo = b
+				}
+				if b > hi {
+					hi = b
+				}
+			}
+		}
+		i += 1
+	}
+	if hi < lo {
+		return 0
+	}
+	var span int32 = (hi - lo) + 1
+	port.CellsPush(ix, n)
+	port.CellsPush(ix, np)
+	port.CellsFill(ix, 6, 0)
+	// 2: the parents, whole.
+	port.CellsSet(ix, 2, port.CellsLen(ix))
+	port.CellsAppend(ix, parents, 0, n)
+	// 3: each box's first placement, over the span.
+	port.CellsSet(ix, 3, port.CellsLen(ix)-lo)
+	port.CellsFill(ix, span, -1)
+	var fb int32 = port.CellsAt(ix, 3)
+	i = 0
+	for i < m {
+		var b1 int32 = RdFpAt(placed, i, RdFpBox())
+		if (b1 >= lo) && (b1 <= hi) {
+			if port.CellsAt(ix, fb+b1) == -1 {
+				port.CellsSet(ix, fb+b1, i)
+			}
+		}
+		i += 1
+	}
+	// 4 and 5: each box's placements, in placement order.
+	port.CellsSet(ix, 4, port.CellsLen(ix)-lo)
+	port.CellsFill(ix, span+1, 0)
+	port.CellsSet(ix, 5, port.CellsLen(ix))
+	port.CellsFill(ix, m, 0)
+	var ooff int32 = port.CellsAt(ix, 4)
+	var omem int32 = port.CellsAt(ix, 5)
+	var ocur int32 = port.CellsLen(ix) - lo
+	i = 0
+	for i < m {
+		var b2 int32 = RdFpAt(placed, i, RdFpBox())
+		if (b2 >= lo) && (b2 <= hi) {
+			rdBixBump(ix, (ooff+b2)+1)
+		}
+		i += 1
+	}
+	rdBixSum(ix, ooff+lo, span)
+	var c int32 = 0
+	for c < span {
+		port.CellsPush(ix, port.CellsAt(ix, (ooff+lo)+c))
+		c += 1
+	}
+	i = 0
+	for i < m {
+		var b3 int32 = RdFpAt(placed, i, RdFpBox())
+		if (b3 >= lo) && (b3 <= hi) {
+			var at int32 = port.CellsAt(ix, ocur+b3)
+			port.CellsSet(ix, omem+at, i)
+			rdBixBump(ix, ocur+b3)
+		}
+		i += 1
+	}
+	// 6 and 7: each page's floats, in box order.
+	port.CellsSet(ix, 6, port.CellsLen(ix))
+	port.CellsFill(ix, np+1, 0)
+	var foff int32 = port.CellsAt(ix, 6)
+	var fb2 int32 = port.CellsAt(ix, 3)
+	var nf int32 = 0
+	var b4 int32 = lo
+	for b4 <= hi {
+		if RdIsFloat(facts, model, b4) == 1 {
+			var fp int32 = port.CellsAt(ix, fb2+b4)
+			if fp >= 0 {
+				rdBixBump(ix, (foff+RdFpAt(placed, fp, RdFpPage()))+1)
+				nf += 1
+			}
+		}
+		b4 += 1
+	}
+	rdBixSum(ix, foff, np)
+	port.CellsSet(ix, 7, port.CellsLen(ix))
+	port.CellsFill(ix, nf, 0)
+	var fmem int32 = port.CellsAt(ix, 7)
+	var fcur int32 = port.CellsLen(ix)
+	var b5 int32 = lo
+	var c2 int32 = 0
+	for c2 < np {
+		port.CellsPush(ix, port.CellsAt(ix, foff+c2))
+		c2 += 1
+	}
+	for b5 <= hi {
+		if RdIsFloat(facts, model, b5) == 1 {
+			var fp2 int32 = port.CellsAt(ix, fb2+b5)
+			if fp2 >= 0 {
+				var pg2 int32 = RdFpAt(placed, fp2, RdFpPage())
+				var at2 int32 = port.CellsAt(ix, fcur+pg2)
+				port.CellsSet(ix, fmem+at2, b5)
+				rdBixBump(ix, fcur+pg2)
+			}
+		}
+		b5 += 1
+	}
+	var q int32 = 0
+	for q < int32(len(parasV)) {
+		var para int32 = parasV[q]
+		if (para >= lo) && (para <= hi) {
+			if blocklayout.BlLineCount(lines, para) > 0 {
+				rdParaBandsOne(frags, placed, boxes, kids, facts, model, windows, shapes, para, ix, out)
+			}
+		}
+		q += 1
+	}
+	return RdBandsCount(out)
 }
 
 func RdPlacedOnPage(placed *port.Cells, page int32, out *port.Cells) int32 {

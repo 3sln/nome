@@ -24,17 +24,17 @@
 ;; candidates and kept texts, appended to the page geometry rows `geo`.
 (ns nome.projloop
   (:require [nome.formlayout :refer [fl-resolve]]
-            [nome.fragment :refer [fr-sliced-count fr-box-state]]
+            [nome.fragment :refer [fr-sliced-count fr-box-state fr-is-complete]]
             [nome.stickyposition :refer [sp-resolve]]
             [nome.modelmeta :refer [mm-row-count]]
-            [nome.blocklayout :refer [bl-content-inline bl-break-at bl-stride bl-before bl-after]]
+            [nome.blocklayout :refer [bl-content-inline bl-break-at bl-stride bl-before bl-after bl-line-count]]
             [nome.transformlayout :refer [tl-position tl-inline-cb]]
             [nome.svgforeignbox :refer [fo-position]]
             [nome.inlinerect :refer [ir-image-place ir-cb-rects]]
             [nome.geom :refer [gm-width]]
             [nome.lang :refer [I32 I64 i64 Blob Blobs Bytes Cells new-cells new-bytes bytes-blob
                                bytes-len bytes-at bytes-push blobs-at blobs-len]]
-            [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set cells-fill blob-u8 limit-of limit-breach]]
+            [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set cells-fill cells-append blob-u8 limit-of limit-breach]]
             [nome.cssvalues :refer [ctx-fill vp-width vp-height vp-set]]
             [nome.csstokens :refer [css-tokenize]]
             [nome.substitute :refer [su-text]]
@@ -77,7 +77,7 @@
             [nome.limits :refer [lk-rounds]]
             [nome.settle :refer [se-running se-settled se-cycling se-push
                                  se-status se-rounds se-winner se-holds se-cycle-length]]
-            [nome.round :refer [rd-wants-side rd-ortho-widths rd-ortho-turn rd-stretch-pcts rd-abs-widths rd-printed-break rd-printed-frags-reusing
+            [nome.round :refer [rd-block-flow-chain rd-bands-merge rd-bix-parents rd-para-bands-of rd-place-page-in rd-is-float rd-pages-open rd-pages-step rd-pages-close rd-page-start-state rd-page-rewind rd-bands-stride rd-wants-side rd-ortho-widths rd-ortho-turn rd-stretch-pcts rd-abs-widths rd-printed-break rd-printed-frags-reusing
                                 rd-segment-plan rd-token-pages rd-placements rd-placements-in rd-line-windows
                                 rd-para-bands rd-bands-begin rd-bands-step
                                 rd-bands-same rd-push-band-digests
@@ -100,7 +100,7 @@
             [nome.pagesize :refer [pz-used-bleed]]
             [nome.cascadeloop :refer [cw-page-geometry-progression cw-root-el]]
             [nome.wm :refer [wm-vertical]]
-            [nome.textpass :refer [tp-text-pass-inc tp-text-pass-inc-changes tp-refit tp-pack-text tp-plain-clusters tc-stat-broken
+            [nome.textpass :refer [tp-text-pass-inc tp-text-pass-inc-changes tp-refit tp-refit-in tp-refit-can tp-pack-text tp-plain-clusters tc-stat-broken
                                    tc-stat-replayed tc-stat-forgot]]
             [kin.lang :refer [defn return let set while if do comment quot
                               + - * < > <= >= == != and or]]))
@@ -838,6 +838,407 @@
         (set i (+ i 1)))))
   (return 0))
 
+;; B21 BA10c' (D1471, docs/research/break-in-layout.md §8.7): THE PAGE-LOCAL
+;; FIT. Behind `pj-page-local-on` (0: the round loop exactly as before). With it
+;; on, every round after the first on the page path, where `tp-refit` can
+;; serve, lays the document out a page at a time (`pj-page-local`): each page
+;; is laid out (`rd-pages-step`) and placed; the paragraphs whole by its end
+;; are banded by the floats of the pages they are on (`rd-para-bands-of`), in
+;; the round's own form, a pinned paragraph's pin first; those whose rows
+;; moved are put into the round's bands (`pj-bands-put`) and re-fitted alone
+;; (`tp-refit-in`), each at most four times a round, and the pages are laid
+;; out again from the start of the page before the first one's
+;; (`rd-page-rewind`). The pin rule (D1069) runs page by page. The round
+;; still derives every band afterwards and settles when they are the ones it
+;; fitted against, so the answer is one of the round loop's fixpoints (SPEC
+;; 2.2.1); over the four-host inventory it is the same one.
+
+(defn ^:pub ^I32 pj-page-local-on [] (return 0))
+
+(defn ^:pub ^I32 pj-rows-for [^Cells bands ^I32 para ^:mut ^Cells out]
+  (comment "Paragraph `para`'s rows of `bands`, which are in paragraph order,")
+  (comment "into `out`: found by halving, so a page asks it of its paragraphs")
+  (comment "at the cost of the rows' logarithm.")
+  (cells-drop out 0)
+  (let [^I32 w (rd-bands-stride) ^:mut ^I32 lo 0 ^:mut ^I32 hi (quot (cells-len bands) w)]
+    (while (< lo hi)
+      (let [^I32 mid (quot (+ lo hi) 2)]
+        (if (< (cells-at bands (* mid w)) para) (set lo (+ mid 1)) (set hi mid))))
+    (while (and (< (* lo w) (cells-len bands)) (== (cells-at bands (* lo w)) para))
+      (do (cells-append out bands (* lo w) w)
+          (set lo (+ lo 1)))))
+  (return (cells-len out)))
+
+(defn ^I32 pj-cells-same [^Cells a ^Cells b]
+  (if (!= (cells-len a) (cells-len b)) (return 0))
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len a))
+      (do (if (!= (cells-at a i) (cells-at b i)) (return 0))
+          (set i (+ i 1)))))
+  (return 1))
+
+;; THE PIN RULE, PAGE BY PAGE. A page's tries are a loop of their own: a
+;; paragraph whose rows come back to rows it was broken with on this page is
+;; the self-break class (fixpoint.md §3), and it is pinned as D1069 pins one
+;; across rounds -- to the union of the rows it took since, a pin that only
+;; grows. The pin joins the round's `pins`, so the round's own `T(n+1)` holds
+;; it too, and the rows a page writes are always in `rd-bands-merge`'s form:
+;; the rows a round would write for the same placements.
+
+(defn ^I32 pj-rows-in [^Cells a ^Cells b]
+  (comment "1 when every row of `b` is a row of `a`.")
+  (let [^I32 w (rd-bands-stride) ^I32 na (quot (cells-len a) w) ^I32 nb (quot (cells-len b) w)
+        ^:mut ^I32 j 0]
+    (while (< j nb)
+      (let [^:mut ^I32 hit 0 ^:mut ^I32 i 0]
+        (while (and (== hit 0) (< i na))
+          (let [^:mut ^I32 c 0 ^:mut ^I32 same 1]
+            (while (< c w)
+              (do (if (!= (cells-at a (+ (* i w) c)) (cells-at b (+ (* j w) c))) (set same 0))
+                  (set c (+ c 1))))
+            (if (== same 1) (set hit 1))
+            (set i (+ i 1))))
+        (if (== hit 0) (return 0))
+        (set j (+ j 1)))))
+  (return 1))
+
+(defn ^I32 pj-rows-union [^:mut ^Cells into ^Cells more]
+  (comment "`into` with each row of `more` it lacks, after its own.")
+  (let [^I32 w (rd-bands-stride) ^I32 n (quot (cells-len more) w) ^Cells one (new-cells)
+        ^:mut ^I32 j 0]
+    (while (< j n)
+      (do (cells-drop one 0)
+          (cells-append one more (* j w) w)
+          (if (== (pj-rows-in into one) 0) (cells-append into one 0 w))
+          (set j (+ j 1)))))
+  (return (cells-len into)))
+
+(defn ^:pub ^I32 pj-bands-put [^:mut ^Cells bands ^I32 para ^Cells rows]
+  (comment "`bands` with paragraph `para`'s rows replaced by `rows`, kept in")
+  (comment "paragraph order: they go before the first row of a later paragraph.")
+  (let [^Cells out (new-cells) ^I32 w (rd-bands-stride) ^I32 n (quot (cells-len bands) w)
+        ^:mut ^I32 put 0 ^:mut ^I32 i 0]
+    (while (< i n)
+      (let [^I32 pa (cells-at bands (* i w))]
+        (if (and (== put 0) (> pa para))
+          (do (cells-append out rows 0 (cells-len rows)) (set put 1)))
+        (if (!= pa para) (cells-append out bands (* i w) w))
+        (set i (+ i 1))))
+    (if (== put 0) (cells-append out rows 0 (cells-len rows)))
+    (cells-drop bands 0)
+    (cells-append bands out 0 (cells-len out))
+    (return (quot (cells-len out) w))))
+
+(defn ^I32 pj-page-hist-find [^Cells hent ^Cells hrows ^I32 box ^Cells rows]
+  (comment "The first of `box`'s entries in this page's history that holds")
+  (comment "exactly `rows`, or -1. An entry is three cells: box, first row")
+  (comment "cell, cell count.")
+  (let [^I32 n (quot (cells-len hent) 3) ^:mut ^I32 e 0]
+    (while (< e n)
+      (do (if (== (cells-at hent (* e 3)) box)
+            (let [^I32 lo (cells-at hent (+ (* e 3) 1)) ^I32 cnt (cells-at hent (+ (* e 3) 2))]
+              (if (== cnt (cells-len rows))
+                (let [^:mut ^I32 c 0 ^:mut ^I32 same 1]
+                  (while (< c cnt)
+                    (do (if (!= (cells-at hrows (+ lo c)) (cells-at rows c)) (set same 0))
+                        (set c (+ c 1))))
+                  (if (== same 1) (return e))))))
+          (set e (+ e 1)))))
+  (return -1))
+
+(defn ^I32 pj-page-hist-push [^:mut ^Cells hent ^:mut ^Cells hrows ^I32 box ^Cells rows]
+  (cells-push hent box)
+  (cells-push hent (cells-len hrows))
+  (cells-push hent (cells-len rows))
+  (cells-append hrows rows 0 (cells-len rows))
+  (return (quot (cells-len hent) 3)))
+
+(defn ^:pub ^I32 pj-page-cands [^Cells list ^Cells pbands ^Cells tbands
+                          ^:mut ^Cells picked ^I32 rnd ^:mut ^Cells pins
+                          ^:mut ^Cells hent ^:mut ^Cells hrows
+                          ^:mut ^Cells cand ^:mut ^Cells nb]
+  (comment "Of the paragraphs in `list` -- each whole by the end of this page --")
+  (comment "those whose rows from the floats beside them, in the round's own")
+  (comment "form (a pinned paragraph's pin first, `rd-bands-merge`), are not")
+  (comment "the rows they were broken with. Each one goes into `cand`, and into")
+  (comment "`nb` as box, cell count, rows. A paragraph whose new rows it was")
+  (comment "broken with before in this round is pinned to the union of its rows")
+  (comment "since (D1069). Answers how many.")
+  (cells-drop cand 0) (cells-drop nb 0)
+  (let [^I32 n (cells-len list) ^Cells a (new-cells) ^Cells b (new-cells)
+        ^Cells pin (new-cells) ^Cells grown (new-cells) ^Cells un (new-cells)
+        ^Cells one (new-cells)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (let [^I32 box (cells-at list i)]
+        (pj-rows-for pbands box a)
+        (if (> (pj-rows-for pins box pin) 0)
+          (do (rd-bands-merge a pin grown) (cells-drop a 0) (cells-append a grown 0 (cells-len grown))))
+        (pj-rows-for tbands box b)
+        (if (== (pj-cells-same a b) 0)
+          (do (if (!= (cells-at picked box) rnd)
+                (do (cells-set picked box rnd)
+                    (pj-page-hist-push hent hrows box b)))
+              (let [^I32 e (pj-page-hist-find hent hrows box a)]
+                (if (>= e 0)
+                  (let [^I32 ne (quot (cells-len hent) 3) ^:mut ^I32 f e]
+                    (cells-drop un 0)
+                    (while (< f ne)
+                      (do (if (== (cells-at hent (* f 3)) box)
+                            (do (cells-drop one 0)
+                                (cells-append one hrows (cells-at hent (+ (* f 3) 1))
+                                              (cells-at hent (+ (* f 3) 2)))
+                                (pj-rows-union un one)))
+                          (set f (+ f 1))))
+                    (pj-rows-union un a)
+                    (cells-drop a 0) (cells-append a un 0 (cells-len un))
+                    (pj-bands-put pins box a))))
+              (if (== (pj-cells-same a b) 0)
+                (do (pj-page-hist-push hent hrows box a)
+                    (cells-push cand box)
+                    (cells-push nb box)
+                    (cells-push nb (cells-len a))
+                    (cells-append nb a 0 (cells-len a))))))
+        (set i (+ i 1)))))
+  (return (cells-len cand)))
+
+(defn ^:pub ^I32 pj-bands-replace [^:mut ^Cells tbands ^Cells nb ^:mut ^Cells rowsof]
+  (comment "`tbands` with each paragraph's rows in `nb` (box, count, rows) put")
+  (comment "in; `rowsof` says which paragraphs have rows.")
+  (let [^Cells prow (new-cells) ^:mut ^I32 at 0 ^:mut ^I32 got 0]
+    (while (< at (cells-len nb))
+      (let [^I32 box (cells-at nb at) ^I32 cnt (cells-at nb (+ at 1))]
+        (cells-drop prow 0)
+        (cells-append prow nb (+ at 2) cnt)
+        (pj-bands-put tbands box prow)
+        (cells-set rowsof box 0)
+        (if (> cnt 0) (cells-set rowsof box 1))
+        (set got (+ got 1))
+        (set at (+ at (+ 2 cnt)))))
+    (return got)))
+
+(defn ^I32 pj-sort-cells [^:mut ^Cells a]
+  (comment "`a` in ascending order, in place: a page's few paragraphs.")
+  (let [^:mut ^I32 i 1]
+    (while (< i (cells-len a))
+      (let [^I32 v (cells-at a i) ^:mut ^I32 j (- i 1)]
+        (while (and (>= j 0) (> (cells-at a j) v))
+          (do (cells-set a (+ j 1) (cells-at a j))
+              (set j (- j 1))))
+        (cells-set a (+ j 1) v)
+        (set i (+ i 1)))))
+  (return (cells-len a)))
+
+(defn ^I32 pj-page-local [^:mut ^Cells frags ^:mut ^Cells links ^:mut ^Cells results
+                          ^:mut ^Cells struts ^:mut ^Cells kidbuf ^:mut ^Cells pagefrags
+                          ^:mut ^Cells cands ^:mut ^Cells tokens ^:mut ^Cells intr
+                          ^:mut ^Cells heights ^:mut ^Cells pages ^:mut ^Cells state
+                          ^Cells boxes ^Cells kids ^:mut ^Cells facts ^:mut ^Cells model
+                          ^:mut ^Cells flts ^Cells brk ^:mut ^Cells lines ^Cells psizes
+                          ^I32 broot ^I32 inline ^I32 room ^I32 mode ^I32 dir
+                          ^Cells shapes ^:mut ^Cells tbands
+                          ^Cells nodes ^Cells attrs ^Cells text ^Blob t ^Cells rows
+                          ^Cells sizes ^Cells lens ^Cells wmd ^Blobs faces ^:mut ^Cells auto
+                          ^:mut ^Cells tc ^:mut ^Cells tdata ^:mut ^Cells tdirty ^:mut ^Cells tstat
+                          ^:mut ^Cells tff ^:mut ^Cells tfnm ^:mut ^Cells tftx ^:mut ^Cells tcover
+                          ^:mut ^Cells tranges ^:mut ^Cells tmemo ^:mut ^Cells tpd ^:mut ^Cells twc
+                          ^I32 root ^Cells tkept ^:mut ^Cells tlmpost ^:mut ^Cells tlbpost
+                          ^:mut ^Cells trtexts ^:mut ^Cells round-intr ^:mut ^Cells intr-parents
+                          ^:mut ^Cells intr-dirty ^:mut ^Cells pins ^I32 rnd]
+  (comment "Answers how many times it went back to lay pages out again.")
+  (let [^I32 nbx (bx-count boxes)
+        ^Cells pst (new-cells) ^Cells ps (new-cells) ^Cells prec (new-cells)
+        ^Cells states (new-cells) ^Cells sidx (new-cells)
+        ^Cells pall (new-cells) ^Cells poff (new-cells) ^Cells sub (new-cells)
+        ^Cells pw (new-cells) ^Cells pnext (new-cells) ^Cells pb (new-cells)
+        ^Cells plist (new-cells) ^Cells pcand (new-cells) ^Cells nb (new-cells)
+        ^Cells pchanged (new-cells) ^Cells work (new-cells)
+        ^Cells first (new-cells) ^Cells flog (new-cells) ^Cells fits (new-cells)
+        ^Cells tick (new-cells) ^Cells picked (new-cells) ^Cells hent (new-cells) ^Cells hrows (new-cells)
+        ^Cells rowsof (new-cells) ^Cells parents (new-cells) ^Cells pmark (new-cells) ^Cells pix (new-cells)
+        ^Cells rw-widths (new-cells) ^Cells rw-ubidi (new-cells) ^Cells rw-up (new-cells)
+        ^Cells rw-bparents (new-cells) ^Cells rw-bface (new-cells) ^Cells rw-seen (new-cells)
+        ^Cells rw-owidths (new-cells) ^Cells rw-touched (new-cells) ^Cells rw-mark (new-cells)
+        ^Cells rw-bix (new-cells) ^Cells rw-blist (new-cells)
+        ^:mut ^I32 sbase 0
+        ^:mut ^I32 stamp 0 ^:mut ^I32 going 1 ^:mut ^I32 p 0 ^:mut ^I32 relaid 0
+        ^:mut ^I32 live 1 ^:mut ^I32 deep 0]
+    (cells-fill first nbx -1)
+    (cells-fill fits nbx 0)
+    (cells-fill tick nbx 0)
+    (cells-fill picked nbx 0)
+    (cells-fill rowsof nbx 0)
+    (cells-fill pmark nbx 0)
+    (rd-bix-parents boxes kids parents)
+    (let [^I32 w (rd-bands-stride) ^:mut ^I32 r 0]
+      (while (< (* r w) (cells-len tbands))
+        (do (let [^I32 rp (cells-at tbands (* r w))]
+              (if (and (>= rp 0) (< rp nbx)) (cells-set rowsof rp 1)))
+            (set r (+ r 1)))))
+    (if (== (cells-len intr-parents) 0) (tf-box-parents boxes kids intr-parents))
+    (set going (rd-pages-open frags links results struts kidbuf pagefrags cands tokens intr heights
+                              boxes kids facts model flts brk lines psizes broot inline room mode dir
+                              1 -1 (new-cells) (new-cells) (new-cells) prec (new-cells) (new-cells)
+                              (new-cells) (new-cells) (new-cells) work pst))
+    (while (== going 1)
+      (do (set p (cells-len pagefrags))
+          (comment "THE STARTS KEPT ARE THOSE OF THE PAGE BEFORE THE FIRST PAGE")
+          (comment "OF A PARAGRAPH STILL OPEN AT THE LAST PAGE'S END, and of the")
+          (comment "page before this one: no re-fit goes back further.")
+          (if (and (> p 0) (< (- p 1) (cells-len poff)))
+            (let [^:mut ^I32 low p ^:mut ^I32 q2 (cells-at poff (- p 1)) ^:mut ^I32 qe (cells-len pall)]
+              (if (< p (cells-len poff)) (set qe (cells-at poff p)))
+              (while (< q2 qe)
+                (do (let [^I32 ob (cells-at pall (+ q2 1)) ^I32 ofr (cells-at pall (+ q2 2))]
+                      (if (and (>= ob 0) (< ob nbx))
+                        (if (and (> (bl-line-count lines ob) 0) (== (fr-is-complete frags ofr) 0))
+                          (if (and (>= (cells-at first ob) 0) (< (cells-at first ob) low))
+                            (set low (cells-at first ob))))))
+                    (set q2 (+ q2 5))))
+              (set low (- low 1))
+              (if (< low 0) (set low 0))
+              (if (> low sbase)
+                (let [^I32 cut-at (- low sbase) ^:mut ^I32 cut (cells-len states)
+                      ^Cells kept2 (new-cells) ^:mut ^I32 c3 0 ^:mut ^I32 moved 0]
+                  (if (< cut-at (cells-len sidx)) (set cut (cells-at sidx cut-at)))
+                  (comment "The arena is compacted only once what it no longer")
+                  (comment "needs outweighs what it keeps: a start is a token per")
+                  (comment "box, and copying the kept ones every page was most of")
+                  (comment "the loop's own cost.")
+                  (if (> cut (- (cells-len states) cut))
+                    (do (cells-append kept2 states cut (- (cells-len states) cut))
+                        (cells-drop states 0)
+                        (cells-append states kept2 0 (cells-len kept2))
+                        (set moved cut)))
+                  (while (< (+ c3 cut-at) (cells-len sidx))
+                    (do (cells-set sidx c3 (- (cells-at sidx (+ c3 cut-at)) moved))
+                        (set c3 (+ c3 1))))
+                  (cells-drop sidx c3)
+                  (set sbase low)))))
+          (comment "PAGE p'S START, kept; a page laid out again drops what")
+          (comment "was kept, placed and first seen from it on.")
+          (if (< (- p sbase) (cells-len sidx))
+            (do (cells-drop states (cells-at sidx (- p sbase))) (cells-drop sidx (- p sbase))))
+          (if (< p (cells-len poff))
+            (do (cells-drop pall (cells-at poff p)) (cells-drop poff p)))
+          (while (and (> (cells-len flog) 0) (>= (cells-at flog (- (cells-len flog) 1)) p))
+            (do (cells-set first (cells-at flog (- (cells-len flog) 2)) -1)
+                (cells-drop flog (- (cells-len flog) 2))))
+          (cells-push sidx (cells-len states))
+          (rd-page-start-state frags links results struts kidbuf pagefrags prec tokens pst ps)
+          (cells-append states ps 0 (cells-len ps))
+          (set going (rd-pages-step frags links results struts kidbuf pagefrags cands tokens intr heights
+                                    boxes kids facts model flts brk lines psizes broot inline room mode dir
+                                    1 -1 (new-cells) (new-cells) (new-cells) prec (new-cells) (new-cells)
+                                    (new-cells) (new-cells) (new-cells) work pst))
+          (cells-push poff (cells-len pall))
+          (if (and (> (cells-len pagefrags) p) (>= (cells-at pagefrags p) 0))
+            (let [^I32 at (cells-at poff p) ^:mut ^I32 fmin p ^:mut ^I32 floats 0 ^:mut ^I32 k 0
+                  ^:mut ^I32 isfirst 0]
+              (if (== p 0) (set isfirst 1))
+              (rd-place-page-in frags links psizes model facts (cells-at pagefrags p) p
+                                inline room isfirst pall)
+              (comment "Each box's first page, and the paragraphs whole by")
+              (comment "this page's end that may be fitted again.")
+              (set stamp (+ stamp 1))
+              (cells-drop plist 0)
+              (set k at)
+              (while (< k (cells-len pall))
+                (let [^I32 box (cells-at pall (+ k 1)) ^I32 frag (cells-at pall (+ k 2))]
+                  (if (and (>= box 0) (< box nbx))
+                    (do (if (< (cells-at first box) 0)
+                          (do (cells-set first box p) (cells-push flog box) (cells-push flog p)))
+                        (if (== (rd-is-float facts model box) 1) (set floats 1))
+                        (if (and (== live 1) (and (!= (cells-at tick box) stamp) (< (cells-at fits box) 4)))
+                          (if (and (> (bl-line-count lines box) 0) (== (fr-is-complete frags frag) 1))
+                            (do (cells-set tick box stamp)
+                                (cells-push plist box)
+                                (if (< (cells-at first box) fmin) (set fmin (cells-at first box))))))))
+                  (set k (+ k 5))))
+              (comment "A paragraph begun on an earlier page reads the floats of")
+              (comment "every page it is on.")
+              (if (< fmin p)
+                (let [^:mut ^I32 q (cells-at poff fmin)]
+                  (while (and (== floats 0) (< q at))
+                    (do (let [^I32 qb (cells-at pall (+ q 1))]
+                          (if (and (>= qb 0) (< qb nbx))
+                            (if (== (rd-is-float facts model qb) 1) (set floats 1))))
+                        (set q (+ q 5))))))
+              (if (== floats 0)
+                (let [^:mut ^I32 j 0 ^:mut ^I32 keep 0]
+                  (while (< j (cells-len plist))
+                    (do (if (== (cells-at rowsof (cells-at plist j)) 1)
+                          (do (cells-set plist keep (cells-at plist j)) (set keep (+ keep 1))))
+                        (set j (+ j 1))))
+                  (cells-drop plist keep)))
+              (if (> (cells-len plist) 0)
+                (do (cells-drop sub 0)
+                    (cells-append sub pall (cells-at poff fmin) (- (cells-len pall) (cells-at poff fmin)))
+                    (pj-sort-cells plist)
+                    (if (== floats 1)
+                      (let [^:mut ^I32 j2 0]
+                        (while (< j2 (cells-len plist))
+                          (do (cells-set pmark (cells-at plist j2) 1) (set j2 (+ j2 1))))
+                        (rd-line-windows frags sub lines heights model brk pnext pw)
+                        (rd-para-bands-of frags sub boxes kids facts model lines pw shapes
+                                          parents plist pmark pix pb)
+                        (set j2 0)
+                        (while (< j2 (cells-len plist))
+                          (do (cells-set pmark (cells-at plist j2) 0) (set j2 (+ j2 1)))))
+                      (cells-drop pb 0))
+                    (if (> (pj-page-cands plist pb tbands picked rnd pins hent hrows pcand nb) 0)
+                      (do (pj-bands-replace tbands nb rowsof)
+                          (if (< (tp-refit-in boxes kids nodes attrs text t rows sizes lens wmd faces
+                                              facts model lines heights round-intr tbands auto
+                                              tc tdata tdirty tstat tff tfnm tftx tcover tranges
+                                              tmemo tpd twc root tkept tlmpost tlbpost trtexts
+                                              pchanged pcand rw-widths rw-ubidi rw-up rw-bparents
+                                              rw-bface rw-seen rw-owidths rw-touched rw-mark
+                                              rw-bix rw-blist) 0)
+                            (set live 0)
+                            (let [^:mut ^I32 back p ^:mut ^I32 c 0]
+                              (while (< c (cells-len pcand))
+                                (let [^I32 cb (cells-at pcand c)]
+                                  (cells-set fits cb (+ (cells-at fits cb) 1))
+                                  (if (== (rd-block-flow-chain boxes facts model parents cb) 0)
+                                    (set deep 1))
+                                  (if (< (cells-at first cb) back) (set back (cells-at first cb)))
+                                  (set c (+ c 1))))
+                              (in-replace-changed intr-parents round-intr pchanged intr intr-dirty)
+                              (in-fill-changed boxes kids facts model intr t rows intr-dirty broot)
+                              (comment "BACK TO THE PAGE BEFORE THE FIRST PAGE OF ANY PARAGRAPH")
+                              (comment "FITTED AGAIN: where that page breaks depends on the")
+                              (comment "paragraph after its last line (orphans, widows, a")
+                              (comment "break it avoids), so it may now hold the paragraph's")
+                              (comment "first lines, or lose its own.")
+                              (set back (- back 1))
+                              (if (< back sbase) (set back sbase))
+                              (if (< back 0) (set back 0))
+                              (let [^I32 s0 (cells-at sidx (- back sbase))
+                                    ^:mut ^I32 s1 (cells-len states)]
+                                (if (< (+ (- back sbase) 1) (cells-len sidx)) (set s1 (cells-at sidx (+ (- back sbase) 1))))
+                                (cells-drop ps 0)
+                                (cells-append ps states s0 (- s1 s0))
+                                (rd-page-rewind frags links results struts kidbuf pagefrags prec tokens pst ps))
+                              (set going 1)
+                              (set relaid (+ relaid 1))))))))))))
+    (rd-pages-close frags links results struts kidbuf pagefrags cands tokens intr heights
+                    boxes kids facts model flts brk lines psizes broot inline room mode dir
+                    1 -1 (new-cells) (new-cells) (new-cells) prec (new-cells) (new-cells)
+                    (new-cells) (new-cells) (new-cells) work pst)
+    (comment "A PARAGRAPH FITTED AGAIN OUTSIDE NORMAL BLOCK FLOW -- in a flex")
+    (comment "or grid container, a table, a column set, a float -- may change")
+    (comment "how a page before its own was laid out (a column flex container")
+    (comment "measures every item on every page), so the document is laid out")
+    (comment "once more from the first page with the text as it now is.")
+    (if (== deep 1)
+      (rd-printed-break frags links results struts kidbuf pagefrags cands tokens
+                        intr heights pages state boxes kids facts model flts brk
+                        lines psizes broot inline room mode dir)
+      (do (rd-token-pages frags links pagefrags pages)
+          (fr-box-state frags pages (bx-count boxes) state)))
+    (return relaid)))
+
 (defn ^I32 pj-run [^Cells boxes ^Cells kids ^:mut ^Cells nodes
                              ^Cells attrs ^:mut ^Cells text ^Blob t ^Cells rows
                              ^Cells sizes ^Cells lens ^Cells wmd ^Cells imgs
@@ -1123,6 +1524,13 @@
                       footer flinks fanchors funi praw pcache (bytes-blob ptext) pnames pused
                       pgroups pframes pbudget gridcols track-intr tracks tables pinsets pfirst pvary relem root vw vh
                       note-prog broot inline next-room mode dir atomics fcalled))
+          (if (and (and (== (pj-page-local-on) 1) (and (== flow 0) (>= rounds 1)))
+                   (== (tp-refit-can boxes faces tkept tlmpost tlbpost tmemo) 1))
+            (pj-page-local frags links results struts kidbuf pagefrags cands tokens intr heights
+                           pages state boxes kids facts model flts brk lines psizes broot inline
+                           next-room mode dir shapes tbands nodes attrs text t rows sizes lens wmd
+                           faces auto tc tdata tdirty tstat tff tfnm tftx tcover tranges tmemo tpd
+                           twc root tkept tlmpost tlbpost trtexts round-intr intr-parents intr-dirty pins rounds)
           (if (>= section-root 0)
             (do (rd-printed-frags-reusing frags links results struts kidbuf pagefrags
                                           cands tokens intr heights boxes kids facts model flts brk lines
@@ -1133,7 +1541,7 @@
                 (fr-box-state frags pages (bx-count boxes) state))
             (rd-printed-break frags links results struts kidbuf pagefrags cands tokens
                     intr heights pages state boxes kids facts model flts brk
-                    lines psizes broot inline next-room mode dir)))
+                    lines psizes broot inline next-room mode dir))))
           (comment "EACH PARAGRAPH'S BANDS from this round's placements, read")
           (comment "through each placement's window (D1015).")
           (rd-placements-in frags links pagefrags psizes model facts inline next-room rplaced)
@@ -1235,13 +1643,29 @@
                       (in-fill-changed boxes kids facts model intr t rows intr-dirty broot))
                   (let [^:mut ^I32 pass-mode 1]
                     (if (== flow 0) (do (set pass-mode 2) (set pack-text 1)))
-                    (tp-text-pass-inc-changes boxes kids nodes attrs text t rows sizes lens
+                    (if (and (== (pj-page-local-on) 1) (and (== flow 0) (>= broot 0)))
+                      (do (comment "BA10c' (D1471): the first round's pass keeps its")
+                          (comment "rows, so the page-local fit can re-fit from the")
+                          (comment "next round on.")
+                          (cells-drop tkept 0) (cells-push tkept -1)
+                          (if (== (cells-len intr-parents) 0)
+                            (tf-box-parents boxes kids intr-parents))
+                          (tp-text-pass-inc-changes boxes kids nodes attrs text t rows sizes lens
+                                      wmd imgs faces fdesc fspan facts model lines
+                                      heights texts runs uni atomics round-intr tbands
+                                      auto tlinks tc tdata tdirty tsnap tstat tff
+                                      tfnm tftx tcover tranges tmemo tlmemo tpd twc broot
+                                      inline dir root pass-mode changed-paragraphs tkept
+                                      tlmpost tlbpost)
+                          (cells-drop intr 0)
+                          (cells-append intr round-intr 0 (cells-len round-intr)))
+                      (tp-text-pass-inc-changes boxes kids nodes attrs text t rows sizes lens
                                       wmd imgs faces fdesc fspan facts model lines
                                       heights texts runs uni atomics intr tbands
                                       auto tlinks tc tdata tdirty tsnap tstat tff
                                       tfnm tftx tcover tranges tmemo tlmemo tpd twc broot
                                       inline dir root pass-mode changed-paragraphs (new-cells)
-                                      (new-cells) (new-cells))))
+                                      (new-cells) (new-cells)))))
                 (if (and (>= broot 0) (or (== flow 1) (== rounds 1)))
                   (do (if (and (or (> tracks 0) (> tables 0)) (> xchanged 0))
                         (do (fg-raw intr track-intr)

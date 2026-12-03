@@ -131,6 +131,49 @@ public static class Textcachetest {
         nome.Port.AssertEq(nome.Port.CellsLen(rl), 3, "and a row naming no box is nobody's");
     }
     [Xunit.Fact]
+    public static void TestTheSortedBandIndexIsTheBandIndexForRowsInOrder() {
+        // BA10c' (D1471): the rounds' bands are in paragraph order, so a
+        // box's rows are one run and `tp-band-index-sorted` answers what
+        // the counting sort does, cell for cell; rows out of that order,
+        // or naming no box, it declines.
+        nome.Port.Cells bands = nome.Port.NewCells();
+        nome.Port.Cells ix = nome.Port.NewCells();
+        nome.Port.Cells rl = nome.Port.NewCells();
+        nome.Port.Cells ix2 = nome.Port.NewCells();
+        nome.Port.Cells rl2 = nome.Port.NewCells();
+        CtRow(bands, 1, 0, 200);
+        CtRow(bands, 3, 0, 100);
+        CtRow(bands, 3, 300, 400);
+        CtRow(bands, 5, 0, 50);
+        nome.Port.AssertEq(Textpass.TcBandIndex(bands, 6, ix, rl), 4, "the counting sort");
+        nome.Port.AssertEq(Textpass.TpBandIndexSorted(bands, 6, ix2, rl2), 4, "and the run");
+        nome.Port.AssertEq(nome.Port.CellsLen(ix2), nome.Port.CellsLen(ix), "an index the same length");
+        // Each box's count, and the first row of each box that has one
+        // (a box with none is never read for it).
+        int i = 0;
+        while (i < 6) {
+            nome.Port.AssertEq(nome.Port.CellsAt(ix2, (i * 2) + 1), nome.Port.CellsAt(ix, (i * 2) + 1), "the same count");
+            if (nome.Port.CellsAt(ix, (i * 2) + 1) > 0) {
+                nome.Port.AssertEq(nome.Port.CellsAt(ix2, i * 2), nome.Port.CellsAt(ix, i * 2), "the same first row");
+            }
+            i += 1;
+        }
+        nome.Port.AssertEq(nome.Port.CellsLen(rl2), nome.Port.CellsLen(rl), "the same row list");
+        int j = 0;
+        while (j < nome.Port.CellsLen(rl)) {
+            nome.Port.AssertEq(nome.Port.CellsAt(rl2, j), nome.Port.CellsAt(rl, j), "row for row");
+            j += 1;
+        }
+        nome.Port.AssertEq(nome.Port.CellsAt(ix2, 7), 2, "box 3 has two");
+        nome.Port.AssertEq(nome.Port.CellsAt(ix2, 6), 1, "from row 1");
+        CtRow(bands, 2, 0, 10);
+        nome.Port.AssertEq(Textpass.TpBandIndexSorted(bands, 6, ix2, rl2), -1, "a row out of order");
+        nome.Port.AssertEq(nome.Port.CellsAt(ix2, 7), 2, "and the index is left as it was");
+        nome.Port.CellsDrop(bands, 0);
+        CtRow(bands, 7, 0, 10);
+        nome.Port.AssertEq(Textpass.TpBandIndexSorted(bands, 6, ix2, rl2), -1, "a row naming no box");
+    }
+    [Xunit.Fact]
     public static void TestTheKeyIsABoxSOwnRowsRowForRow() {
         nome.Port.Cells bands = nome.Port.NewCells();
         nome.Port.Cells ix = nome.Port.NewCells();

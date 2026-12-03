@@ -493,3 +493,118 @@ again no longer needs the rest of the document. A re-fit of a few
 paragraphs is now a call whose cost is those paragraphs plus one cheap walk
 of the boxes. BA10c′ should pass the page's paragraphs and their ancestors
 instead of that walk.
+
+### 8.7 BA10c′ (D1471): the page-local fit
+
+**What it does.** `pj-page-local` (kin/projloop.kin) replaces a round's
+layout on the page path (`flow` 0) from the first round on, behind the kin
+constant `pj-page-local-on`. Per page:
+
+1. Keep the page's start (`rd-page-start-state`) and lay it out
+   (`rd-pages-step`).
+2. Place it (`rd-place-page-in`) and list the paragraphs whole by its end
+   that have not been fitted four times this round.
+3. If a float is on the pages those paragraphs span, or one of them has
+   rows, band them from those pages' floats alone (`rd-para-bands-of`:
+   `rd-para-bands` for a list, its index spanning only the list and the
+   floats, so a page costs its own boxes, not the document's).
+4. Compare each paragraph's rows, **in the round's own form** (a pinned
+   paragraph's pin first, `rd-bands-merge`), with the rows it was broken
+   with. Put the changed ones into the round's bands in paragraph order
+   (`pj-bands-put`) and re-fit only them (`tp-refit-in`, with its per-box
+   arenas kept across the round's calls).
+5. Go back to the start of the page **before** the first page of any
+   paragraph re-fitted, and lay the pages out again.
+
+The round then derives every band from its placements as before and
+settles when they are the bands it fitted against. The pin rule (D1069)
+runs page by page: a paragraph whose new rows it was broken with earlier in
+the round is pinned to the union of its rows since, and the pin joins the
+round's `pins`.
+
+**Why the first version never settled.** The WIP wrote raw
+`rd-para-bands` rows into the round's bands. The round compares `T(n+1)`,
+which carries the pins, so a self-breaking paragraph flipped between two
+rows on every round and `rd-bands-same next tbands` never held. books 12/48,
+colbook12 and gridbook12 hit the round cap. A debug build that prints the
+round's bands next to the page loop's rows for the same paragraphs showed
+two causes:
+
+- the form: no pins (cause 1 in the WIP's notes);
+- book12's paragraph 10074 went from whole to split across the page while
+  it was being re-fitted, so the WIP stopped treating it as a candidate.
+  That left the page loop's rows for it and the layout disagreeing on every
+  round, with the round's own `T` never changing, so no cycle was noticed.
+
+The rows were sorted (cause 2 did not occur), and a page's windows gave the
+same rows as the whole document's for every paragraph that starts on it
+(cause 3 did not occur). A paragraph continued from an earlier page is now
+fitted when it ends, from the floats of every page it is on, and the loop
+goes back to its first page.
+
+**Two correctness fixes the inventory and a check build found.**
+
+- *Going back to the paragraph's first page is not enough.* The first
+  settling version changed book/192, pages 1039–1040: a four-line paragraph
+  split two and two in main sat whole on page 1040, leaving two empty lines
+  at the foot of 1039. The bands at the end were the same set as main's. A
+  build that lays the document out afresh after the page loop, with the same
+  text, gave main's bytes, so the page loop's layout was not the layout of
+  its own text. Where page *f*−1 breaks depends on the paragraph that starts
+  page *f* (orphans, widows, a break it avoids). The loop now goes back to
+  page *f*−1, and keeps the starts from there on.
+- *A paragraph outside normal block flow* (a flex or grid item, a table
+  cell, a column set, a float) changes how earlier pages lay out: a column
+  flex container measures every item on every page. In colbook12 the
+  container's fragments on pages before a re-fit kept the old block size
+  (96 cells, no bytes). When a re-fitted paragraph has such an ancestor
+  (`rd-block-flow-chain`), the document is laid out once more from the first
+  page after the loop.
+
+**Verification.**
+
+- A build that lays the document out afresh after every page-local round and
+  panics when any fragment cell differs
+  ([data/d1471/verify-fresh-layout.go.txt](data/d1471/verify-fresh-layout.go.txt))
+  ran over every tracked `test/` HTML (1,491 inputs) and books 12–192,
+  colbook12 and gridbook12: no difference and no failure.
+- **The remote inventory with the flag on, 1,798 inputs, is byte-identical
+  to main** in all four hosts (run 47101755472,
+  [data/d1471/inventory-flag-on.json](data/d1471/inventory-flag-on.json)).
+  Two earlier runs were not: run 47096255791 lost a shard to
+  css-writing-modes-4.html, which hit the round cap because `tp-refit`
+  declines there and the WIP wrote its rows anyway (now the loop runs only
+  where `tp-refit-can` holds); run 47099487019 changed book/192 as above.
+- With the flag off, the inventory is byte-identical as well (run
+  47106777680, [data/d1471/inventory-flag-off.json](data/d1471/inventory-flag-off.json)).
+
+So none of §4's byte changes happened. Every stock book settles in two
+rounds instead of 7–8 and reaches the same fixpoint the rounds did,
+including the pinned paragraphs (their pins hold the same rows, sometimes in
+another order, which the fitter does not read).
+
+**Cost.** Against main, median retired instructions, flag on
+([data/d1471/perf-summary.txt](data/d1471/perf-summary.txt),
+[perf-checkpoint-2026-12.md §12.4](perf-checkpoint-2026-12.md)):
+
+| Workload | Go | Rust |
+|---|---:|---:|
+| book12, book48 | −3.6%, −3.3% | −2.9%, −2.5% |
+| book192 | −0.7% (−1.7% after the lazy compaction) | +0.7% |
+| colbook12 | −16.9% | −15.7% |
+| gridbook12 | −30.9% | −29.6% |
+| realistic, mixed, invoices | spread | spread |
+
+The stock books gain less than the ablation's −15%: BA5 and D1470 had
+already made the later rounds cheap, and the page loop pays for itself:
+one start kept per page (the token arena, two cells a box), one extra page
+laid out per re-fit, and one band derivation per page with a float. On
+colbook12 and gridbook12 the fresh layout after the loop costs about a
+third of the gain the page loop makes. The page limit is now read once per
+loop (`rd-pst-most`); `limit-of` goes through the host's setting lookup and
+had become one lookup a page with D1469.
+
+**Not done.** The frame path (`fl-run`: named pages, footnotes, margin
+boxes) still runs whole rounds, so the realistic books do not move. It needs
+D1469's split for `fl-run`, with its carried notes, frame and named page in
+the start value.

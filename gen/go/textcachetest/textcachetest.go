@@ -142,6 +142,49 @@ func TestTheBandIndexGroupsEachBoxSRowsInRowOrder(t *testing.T) {
 	port.AssertEq(t, port.CellsLen(rl), 3, "and a row naming no box is nobody's")
 }
 
+func TestTheSortedBandIndexIsTheBandIndexForRowsInOrder(t *testing.T) {
+	// BA10c' (D1471): the rounds' bands are in paragraph order, so a
+	// box's rows are one run and `tp-band-index-sorted` answers what
+	// the counting sort does, cell for cell; rows out of that order,
+	// or naming no box, it declines.
+	var bands *port.Cells = port.NewCells()
+	var ix *port.Cells = port.NewCells()
+	var rl *port.Cells = port.NewCells()
+	var ix2 *port.Cells = port.NewCells()
+	var rl2 *port.Cells = port.NewCells()
+	ctRow(bands, 1, 0, 200)
+	ctRow(bands, 3, 0, 100)
+	ctRow(bands, 3, 300, 400)
+	ctRow(bands, 5, 0, 50)
+	port.AssertEq(t, textpass.TcBandIndex(bands, 6, ix, rl), 4, "the counting sort")
+	port.AssertEq(t, textpass.TpBandIndexSorted(bands, 6, ix2, rl2), 4, "and the run")
+	port.AssertEq(t, port.CellsLen(ix2), port.CellsLen(ix), "an index the same length")
+	// Each box's count, and the first row of each box that has one
+	// (a box with none is never read for it).
+	var i int32 = 0
+	for i < 6 {
+		port.AssertEq(t, port.CellsAt(ix2, (i*2)+1), port.CellsAt(ix, (i*2)+1), "the same count")
+		if port.CellsAt(ix, (i*2)+1) > 0 {
+			port.AssertEq(t, port.CellsAt(ix2, i*2), port.CellsAt(ix, i*2), "the same first row")
+		}
+		i += 1
+	}
+	port.AssertEq(t, port.CellsLen(rl2), port.CellsLen(rl), "the same row list")
+	var j int32 = 0
+	for j < port.CellsLen(rl) {
+		port.AssertEq(t, port.CellsAt(rl2, j), port.CellsAt(rl, j), "row for row")
+		j += 1
+	}
+	port.AssertEq(t, port.CellsAt(ix2, 7), 2, "box 3 has two")
+	port.AssertEq(t, port.CellsAt(ix2, 6), 1, "from row 1")
+	ctRow(bands, 2, 0, 10)
+	port.AssertEq(t, textpass.TpBandIndexSorted(bands, 6, ix2, rl2), -1, "a row out of order")
+	port.AssertEq(t, port.CellsAt(ix2, 7), 2, "and the index is left as it was")
+	port.CellsDrop(bands, 0)
+	ctRow(bands, 7, 0, 10)
+	port.AssertEq(t, textpass.TpBandIndexSorted(bands, 6, ix2, rl2), -1, "a row naming no box")
+}
+
 func TestTheKeyIsABoxSOwnRowsRowForRow(t *testing.T) {
 	var bands *port.Cells = port.NewCells()
 	var ix *port.Cells = port.NewCells()

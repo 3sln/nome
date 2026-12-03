@@ -1047,3 +1047,31 @@ its own (break-in-layout.md §8.6). A first version, which cut every
 replay's glyph table, cost the books +0.6% to +1.0% and changed the
 realistic books' bytes. It was replaced. Raw numbers are in
 [data/d1470/perf-summary.txt](data/d1470/perf-summary.txt).
+
+### 12.4 D1471: BA10c′'s page-local fit
+
+Main c0d68f5d (the same `gen/` as d3b2d039) against the working tree with
+`pj-page-local-on` set to 1, by the same method. Every workload's bytes were
+the same. The table gives median retired instructions.
+
+| Workload | Go | Rust |
+|---|---:|---:|
+| book12 | 8.214 → 7.917 G (−3.62%) | 4.829 → 4.690 G (−2.87%) |
+| book48 | 32.062 → 31.020 G (−3.25%) | 18.923 → 18.458 G (−2.46%) |
+| book192 | 131.160 → 130.210 G (−0.72%) | 77.543 → 78.055 G (+0.66%) |
+| realistic12, realistic48 | −0.00%, −0.10% | +0.16%, −0.02% |
+| colbook12 | 12.029 → 9.992 G (−16.93%) | 6.843 → 5.771 G (−15.68%) |
+| gridbook12 | 33.885 → 23.429 G (−30.86%) | 18.538 → 13.059 G (−29.55%) |
+| mixed, invoices | +0.01%, +0.11% | −0.04%, +0.50% |
+
+After this run the kept page starts were compacted lazily instead of every
+page; one Go run of book192 then measured 131.253 → 129.047 G (−1.68%).
+
+A first version that went back only to a re-fitted paragraph's first page
+and never laid the document out afresh measured −4.2% on book12 and book48,
+−2.9% on book192, −24.6% on colbook12 and −45.5% on gridbook12, but its
+layout was not always the layout of its own text (book/192 changed, colbook12's
+container fragments were stale); the difference is the price of being right
+([break-in-layout.md §8.7](break-in-layout.md)). With the flag off every
+workload is main's, instruction for instruction within spread. Raw numbers
+are in [data/d1471/perf-summary.txt](data/d1471/perf-summary.txt).

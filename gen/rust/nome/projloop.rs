@@ -916,6 +916,537 @@ pub(crate) fn pj_segment_dirty(starts: &mut crate::port::Cells, owner: &mut crat
     }
     return 0;
 }
+pub fn pj_page_local_on() -> i32 {
+    return 0;
+}
+pub fn pj_rows_for(bands: &mut crate::port::Cells, para: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // Paragraph `para`'s rows of `bands`, which are in paragraph order,
+    // into `out`: found by halving, so a page asks it of its paragraphs
+    // at the cost of the rows' logarithm.
+    crate::port::cells_drop(out, 0);
+    let w: i32 = rd_bands_stride();
+    let mut lo: i32 = 0;
+    let mut hi: i32 = crate::port::cells_len(bands) / w;
+    while lo < hi {
+        let mid: i32 = (lo + hi) / 2;
+        if crate::port::cells_at(bands, mid * w) < para {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    while ((lo * w) < crate::port::cells_len(bands)) && (crate::port::cells_at(bands, lo * w) == para) {
+        crate::port::cells_append(out, bands, lo * w, w);
+        lo += 1;
+    }
+    return crate::port::cells_len(out);
+}
+pub(crate) fn pj_cells_same(a: &mut crate::port::Cells, b: &mut crate::port::Cells) -> i32 {
+    if crate::port::cells_len(a) != crate::port::cells_len(b) {
+        return 0;
+    }
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(a) {
+        if crate::port::cells_at(a, i) != crate::port::cells_at(b, i) {
+            return 0;
+        }
+        i += 1;
+    }
+    return 1;
+}
+pub(crate) fn pj_rows_in(a: &mut crate::port::Cells, b: &mut crate::port::Cells) -> i32 {
+    // 1 when every row of `b` is a row of `a`.
+    let w: i32 = rd_bands_stride();
+    let na: i32 = crate::port::cells_len(a) / w;
+    let nb: i32 = crate::port::cells_len(b) / w;
+    let mut j: i32 = 0;
+    while j < nb {
+        let mut hit: i32 = 0;
+        let mut i: i32 = 0;
+        while (hit == 0) && (i < na) {
+            let mut c: i32 = 0;
+            let mut same: i32 = 1;
+            while c < w {
+                if crate::port::cells_at(a, (i * w) + c) != crate::port::cells_at(b, (j * w) + c) {
+                    same = 0;
+                }
+                c += 1;
+            }
+            if same == 1 {
+                hit = 1;
+            }
+            i += 1;
+        }
+        if hit == 0 {
+            return 0;
+        }
+        j += 1;
+    }
+    return 1;
+}
+pub(crate) fn pj_rows_union(mut into: &mut crate::port::Cells, more: &mut crate::port::Cells) -> i32 {
+    // `into` with each row of `more` it lacks, after its own.
+    let w: i32 = rd_bands_stride();
+    let n: i32 = crate::port::cells_len(more) / w;
+    let one: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut j: i32 = 0;
+    while j < n {
+        crate::port::cells_drop(one, 0);
+        crate::port::cells_append(one, more, j * w, w);
+        if pj_rows_in(into, one) == 0 {
+            crate::port::cells_append(into, one, 0, w);
+        }
+        j += 1;
+    }
+    return crate::port::cells_len(into);
+}
+pub fn pj_bands_put(mut bands: &mut crate::port::Cells, para: i32, rows: &mut crate::port::Cells) -> i32 {
+    // `bands` with paragraph `para`'s rows replaced by `rows`, kept in
+    // paragraph order: they go before the first row of a later paragraph.
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let w: i32 = rd_bands_stride();
+    let n: i32 = crate::port::cells_len(bands) / w;
+    let mut put: i32 = 0;
+    let mut i: i32 = 0;
+    while i < n {
+        let pa: i32 = crate::port::cells_at(bands, i * w);
+        if (put == 0) && (pa > para) {
+            crate::port::cells_append(out, rows, 0, crate::port::cells_len(rows));
+            put = 1;
+        }
+        if pa != para {
+            crate::port::cells_append(out, bands, i * w, w);
+        }
+        i += 1;
+    }
+    if put == 0 {
+        crate::port::cells_append(out, rows, 0, crate::port::cells_len(rows));
+    }
+    crate::port::cells_drop(bands, 0);
+    crate::port::cells_append(bands, out, 0, crate::port::cells_len(out));
+    return crate::port::cells_len(out) / w;
+}
+pub(crate) fn pj_page_hist_find(hent: &mut crate::port::Cells, hrows: &mut crate::port::Cells, r#box: i32, rows: &mut crate::port::Cells) -> i32 {
+    // The first of `box`'s entries in this page's history that holds
+    // exactly `rows`, or -1. An entry is three cells: box, first row
+    // cell, cell count.
+    let n: i32 = crate::port::cells_len(hent) / 3;
+    let mut e: i32 = 0;
+    while e < n {
+        if crate::port::cells_at(hent, e * 3) == r#box {
+            let lo: i32 = crate::port::cells_at(hent, (e * 3) + 1);
+            let cnt: i32 = crate::port::cells_at(hent, (e * 3) + 2);
+            if cnt == crate::port::cells_len(rows) {
+                let mut c: i32 = 0;
+                let mut same: i32 = 1;
+                while c < cnt {
+                    if crate::port::cells_at(hrows, lo + c) != crate::port::cells_at(rows, c) {
+                        same = 0;
+                    }
+                    c += 1;
+                }
+                if same == 1 {
+                    return e;
+                }
+            }
+        }
+        e += 1;
+    }
+    return -1;
+}
+pub(crate) fn pj_page_hist_push(mut hent: &mut crate::port::Cells, mut hrows: &mut crate::port::Cells, r#box: i32, rows: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_push(hent, r#box);
+    crate::port::cells_push(hent, crate::port::cells_len(hrows));
+    crate::port::cells_push(hent, crate::port::cells_len(rows));
+    crate::port::cells_append(hrows, rows, 0, crate::port::cells_len(rows));
+    return crate::port::cells_len(hent) / 3;
+}
+pub fn pj_page_cands(list: &mut crate::port::Cells, pbands: &mut crate::port::Cells, tbands: &mut crate::port::Cells, mut picked: &mut crate::port::Cells, rnd: i32, mut pins: &mut crate::port::Cells, mut hent: &mut crate::port::Cells, mut hrows: &mut crate::port::Cells, mut cand: &mut crate::port::Cells, mut nb: &mut crate::port::Cells) -> i32 {
+    // Of the paragraphs in `list` -- each whole by the end of this page --
+    // those whose rows from the floats beside them, in the round's own
+    // form (a pinned paragraph's pin first, `rd-bands-merge`), are not
+    // the rows they were broken with. Each one goes into `cand`, and into
+    // `nb` as box, cell count, rows. A paragraph whose new rows it was
+    // broken with before in this round is pinned to the union of its rows
+    // since (D1069). Answers how many.
+    crate::port::cells_drop(cand, 0);
+    crate::port::cells_drop(nb, 0);
+    let n: i32 = crate::port::cells_len(list);
+    let a: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let b: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pin: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let grown: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let un: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let one: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    while i < n {
+        let r#box: i32 = crate::port::cells_at(list, i);
+        pj_rows_for(pbands, r#box, a);
+        if pj_rows_for(pins, r#box, pin) > 0 {
+            rd_bands_merge(a, pin, grown);
+            crate::port::cells_drop(a, 0);
+            crate::port::cells_append(a, grown, 0, crate::port::cells_len(grown));
+        }
+        pj_rows_for(tbands, r#box, b);
+        if pj_cells_same(a, b) == 0 {
+            if crate::port::cells_at(picked, r#box) != rnd {
+                crate::port::cells_set(picked, r#box, rnd);
+                pj_page_hist_push(hent, hrows, r#box, b);
+            }
+            let e: i32 = pj_page_hist_find(hent, hrows, r#box, a);
+            if e >= 0 {
+                let ne: i32 = crate::port::cells_len(hent) / 3;
+                let mut f: i32 = e;
+                crate::port::cells_drop(un, 0);
+                while f < ne {
+                    if crate::port::cells_at(hent, f * 3) == r#box {
+                        crate::port::cells_drop(one, 0);
+                        crate::port::cells_append(one, hrows, crate::port::cells_at(hent, (f * 3) + 1), crate::port::cells_at(hent, (f * 3) + 2));
+                        pj_rows_union(un, one);
+                    }
+                    f += 1;
+                }
+                pj_rows_union(un, a);
+                crate::port::cells_drop(a, 0);
+                crate::port::cells_append(a, un, 0, crate::port::cells_len(un));
+                pj_bands_put(pins, r#box, a);
+            }
+            if pj_cells_same(a, b) == 0 {
+                pj_page_hist_push(hent, hrows, r#box, a);
+                crate::port::cells_push(cand, r#box);
+                crate::port::cells_push(nb, r#box);
+                crate::port::cells_push(nb, crate::port::cells_len(a));
+                crate::port::cells_append(nb, a, 0, crate::port::cells_len(a));
+            }
+        }
+        i += 1;
+    }
+    return crate::port::cells_len(cand);
+}
+pub fn pj_bands_replace(mut tbands: &mut crate::port::Cells, nb: &mut crate::port::Cells, mut rowsof: &mut crate::port::Cells) -> i32 {
+    // `tbands` with each paragraph's rows in `nb` (box, count, rows) put
+    // in; `rowsof` says which paragraphs have rows.
+    let prow: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut at: i32 = 0;
+    let mut got: i32 = 0;
+    while at < crate::port::cells_len(nb) {
+        let r#box: i32 = crate::port::cells_at(nb, at);
+        let cnt: i32 = crate::port::cells_at(nb, at + 1);
+        crate::port::cells_drop(prow, 0);
+        crate::port::cells_append(prow, nb, at + 2, cnt);
+        pj_bands_put(tbands, r#box, prow);
+        crate::port::cells_set(rowsof, r#box, 0);
+        if cnt > 0 {
+            crate::port::cells_set(rowsof, r#box, 1);
+        }
+        got += 1;
+        at += 2 + cnt;
+    }
+    return got;
+}
+pub(crate) fn pj_sort_cells(mut a: &mut crate::port::Cells) -> i32 {
+    // `a` in ascending order, in place: a page's few paragraphs.
+    let mut i: i32 = 1;
+    while i < crate::port::cells_len(a) {
+        let v: i32 = crate::port::cells_at(a, i);
+        let mut j: i32 = i - 1;
+        while (j >= 0) && (crate::port::cells_at(a, j) > v) {
+            crate::port::cells_set(a, j + 1, crate::port::cells_at(a, j));
+            j -= 1;
+        }
+        crate::port::cells_set(a, j + 1, v);
+        i += 1;
+    }
+    return crate::port::cells_len(a);
+}
+pub(crate) fn pj_page_local(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut pagefrags: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, mut pages: &mut crate::port::Cells, mut state: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, mut lines: &mut crate::port::Cells, psizes: &mut crate::port::Cells, broot: i32, inline: i32, room: i32, mode: i32, dir: i32, shapes: &mut crate::port::Cells, mut tbands: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, faces: &[&[u8]], mut auto: &mut crate::port::Cells, mut tc: &mut crate::port::Cells, mut tdata: &mut crate::port::Cells, mut tdirty: &mut crate::port::Cells, mut tstat: &mut crate::port::Cells, mut tff: &mut crate::port::Cells, mut tfnm: &mut crate::port::Cells, mut tftx: &mut crate::port::Cells, mut tcover: &mut crate::port::Cells, mut tranges: &mut crate::port::Cells, mut tmemo: &mut crate::port::Cells, mut tpd: &mut crate::port::Cells, mut twc: &mut crate::port::Cells, root: i32, tkept: &mut crate::port::Cells, mut tlmpost: &mut crate::port::Cells, mut tlbpost: &mut crate::port::Cells, mut trtexts: &mut crate::port::Cells, mut round_intr: &mut crate::port::Cells, mut intr_parents: &mut crate::port::Cells, mut intr_dirty: &mut crate::port::Cells, mut pins: &mut crate::port::Cells, rnd: i32) -> i32 {
+    // Answers how many times it went back to lay pages out again.
+    let nbx: i32 = bx_count(boxes);
+    let pst: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ps: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let prec: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let states: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sidx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pall: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let poff: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sub: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pw: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pnext: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pb: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let plist: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pcand: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let nb: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pchanged: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let work: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let first: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let flog: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fits: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tick: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let picked: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let hent: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let hrows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rowsof: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let parents: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pmark: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pix: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rw_widths: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rw_ubidi: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rw_up: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rw_bparents: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rw_bface: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rw_seen: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rw_owidths: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rw_touched: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rw_mark: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rw_bix: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rw_blist: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut sbase: i32 = 0;
+    let mut stamp: i32 = 0;
+    let mut going: i32 = 1;
+    let mut p: i32 = 0;
+    let mut relaid: i32 = 0;
+    let mut live: i32 = 1;
+    let mut deep: i32 = 0;
+    crate::port::cells_fill(first, nbx, -1);
+    crate::port::cells_fill(fits, nbx, 0);
+    crate::port::cells_fill(tick, nbx, 0);
+    crate::port::cells_fill(picked, nbx, 0);
+    crate::port::cells_fill(rowsof, nbx, 0);
+    crate::port::cells_fill(pmark, nbx, 0);
+    rd_bix_parents(boxes, kids, parents);
+    let w: i32 = rd_bands_stride();
+    let mut r: i32 = 0;
+    while (r * w) < crate::port::cells_len(tbands) {
+        let rp: i32 = crate::port::cells_at(tbands, r * w);
+        if (rp >= 0) && (rp < nbx) {
+            crate::port::cells_set(rowsof, rp, 1);
+        }
+        r += 1;
+    }
+    if crate::port::cells_len(intr_parents) == 0 {
+        tf_box_parents(boxes, kids, intr_parents);
+    }
+    going = rd_pages_open(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, room, mode, dir, 1, -1, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), prec, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), work, pst);
+    while going == 1 {
+        p = crate::port::cells_len(pagefrags);
+        // THE STARTS KEPT ARE THOSE OF THE PAGE BEFORE THE FIRST PAGE
+        // OF A PARAGRAPH STILL OPEN AT THE LAST PAGE'S END, and of the
+        // page before this one: no re-fit goes back further.
+        if (p > 0) && ((p - 1) < crate::port::cells_len(poff)) {
+            let mut low: i32 = p;
+            let mut q2: i32 = crate::port::cells_at(poff, p - 1);
+            let mut qe: i32 = crate::port::cells_len(pall);
+            if p < crate::port::cells_len(poff) {
+                qe = crate::port::cells_at(poff, p);
+            }
+            while q2 < qe {
+                let ob: i32 = crate::port::cells_at(pall, q2 + 1);
+                let ofr: i32 = crate::port::cells_at(pall, q2 + 2);
+                if (ob >= 0) && (ob < nbx) {
+                    if (bl_line_count(lines, ob) > 0) && (fr_is_complete(frags, ofr) == 0) {
+                        if (crate::port::cells_at(first, ob) >= 0) && (crate::port::cells_at(first, ob) < low) {
+                            low = crate::port::cells_at(first, ob);
+                        }
+                    }
+                }
+                q2 += 5;
+            }
+            low -= 1;
+            if low < 0 {
+                low = 0;
+            }
+            if low > sbase {
+                let cut_at: i32 = low - sbase;
+                let mut cut: i32 = crate::port::cells_len(states);
+                let kept2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                let mut c3: i32 = 0;
+                let mut moved: i32 = 0;
+                if cut_at < crate::port::cells_len(sidx) {
+                    cut = crate::port::cells_at(sidx, cut_at);
+                }
+                // The arena is compacted only once what it no longer
+                // needs outweighs what it keeps: a start is a token per
+                // box, and copying the kept ones every page was most of
+                // the loop's own cost.
+                if cut > (crate::port::cells_len(states) - cut) {
+                    crate::port::cells_append(kept2, states, cut, crate::port::cells_len(states) - cut);
+                    crate::port::cells_drop(states, 0);
+                    crate::port::cells_append(states, kept2, 0, crate::port::cells_len(kept2));
+                    moved = cut;
+                }
+                while (c3 + cut_at) < crate::port::cells_len(sidx) {
+                    crate::port::cells_set(sidx, c3, crate::port::cells_at(sidx, c3 + cut_at) - moved);
+                    c3 += 1;
+                }
+                crate::port::cells_drop(sidx, c3);
+                sbase = low;
+            }
+        }
+        // PAGE p'S START, kept; a page laid out again drops what
+        // was kept, placed and first seen from it on.
+        if (p - sbase) < crate::port::cells_len(sidx) {
+            crate::port::cells_drop(states, crate::port::cells_at(sidx, p - sbase));
+            crate::port::cells_drop(sidx, p - sbase);
+        }
+        if p < crate::port::cells_len(poff) {
+            crate::port::cells_drop(pall, crate::port::cells_at(poff, p));
+            crate::port::cells_drop(poff, p);
+        }
+        while (crate::port::cells_len(flog) > 0) && (crate::port::cells_at(flog, crate::port::cells_len(flog) - 1) >= p) {
+            crate::port::cells_set(first, crate::port::cells_at(flog, crate::port::cells_len(flog) - 2), -1);
+            crate::port::cells_drop(flog, crate::port::cells_len(flog) - 2);
+        }
+        crate::port::cells_push(sidx, crate::port::cells_len(states));
+        rd_page_start_state(frags, links, results, struts, kidbuf, pagefrags, prec, tokens, pst, ps);
+        crate::port::cells_append(states, ps, 0, crate::port::cells_len(ps));
+        going = rd_pages_step(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, room, mode, dir, 1, -1, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), prec, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), work, pst);
+        crate::port::cells_push(poff, crate::port::cells_len(pall));
+        if (crate::port::cells_len(pagefrags) > p) && (crate::port::cells_at(pagefrags, p) >= 0) {
+            let at: i32 = crate::port::cells_at(poff, p);
+            let mut fmin: i32 = p;
+            let mut floats: i32 = 0;
+            let mut k: i32 = 0;
+            let mut isfirst: i32 = 0;
+            if p == 0 {
+                isfirst = 1;
+            }
+            rd_place_page_in(frags, links, psizes, model, facts, crate::port::cells_at(pagefrags, p), p, inline, room, isfirst, pall);
+            // Each box's first page, and the paragraphs whole by
+            // this page's end that may be fitted again.
+            stamp += 1;
+            crate::port::cells_drop(plist, 0);
+            k = at;
+            while k < crate::port::cells_len(pall) {
+                let r#box: i32 = crate::port::cells_at(pall, k + 1);
+                let frag: i32 = crate::port::cells_at(pall, k + 2);
+                if (r#box >= 0) && (r#box < nbx) {
+                    if crate::port::cells_at(first, r#box) < 0 {
+                        crate::port::cells_set(first, r#box, p);
+                        crate::port::cells_push(flog, r#box);
+                        crate::port::cells_push(flog, p);
+                    }
+                    if rd_is_float(facts, model, r#box) == 1 {
+                        floats = 1;
+                    }
+                    if (live == 1) && ((crate::port::cells_at(tick, r#box) != stamp) && (crate::port::cells_at(fits, r#box) < 4)) {
+                        if (bl_line_count(lines, r#box) > 0) && (fr_is_complete(frags, frag) == 1) {
+                            crate::port::cells_set(tick, r#box, stamp);
+                            crate::port::cells_push(plist, r#box);
+                            if crate::port::cells_at(first, r#box) < fmin {
+                                fmin = crate::port::cells_at(first, r#box);
+                            }
+                        }
+                    }
+                }
+                k += 5;
+            }
+            // A paragraph begun on an earlier page reads the floats of
+            // every page it is on.
+            if fmin < p {
+                let mut q: i32 = crate::port::cells_at(poff, fmin);
+                while (floats == 0) && (q < at) {
+                    let qb: i32 = crate::port::cells_at(pall, q + 1);
+                    if (qb >= 0) && (qb < nbx) {
+                        if rd_is_float(facts, model, qb) == 1 {
+                            floats = 1;
+                        }
+                    }
+                    q += 5;
+                }
+            }
+            if floats == 0 {
+                let mut j: i32 = 0;
+                let mut keep: i32 = 0;
+                while j < crate::port::cells_len(plist) {
+                    if crate::port::cells_at(rowsof, crate::port::cells_at(plist, j)) == 1 {
+                        crate::port::cells_set(plist, keep, crate::port::cells_at(plist, j));
+                        keep += 1;
+                    }
+                    j += 1;
+                }
+                crate::port::cells_drop(plist, keep);
+            }
+            if crate::port::cells_len(plist) > 0 {
+                crate::port::cells_drop(sub, 0);
+                crate::port::cells_append(sub, pall, crate::port::cells_at(poff, fmin), crate::port::cells_len(pall) - crate::port::cells_at(poff, fmin));
+                pj_sort_cells(plist);
+                if floats == 1 {
+                    let mut j2: i32 = 0;
+                    while j2 < crate::port::cells_len(plist) {
+                        crate::port::cells_set(pmark, crate::port::cells_at(plist, j2), 1);
+                        j2 += 1;
+                    }
+                    rd_line_windows(frags, sub, lines, heights, model, brk, pnext, pw);
+                    rd_para_bands_of(frags, sub, boxes, kids, facts, model, lines, pw, shapes, parents, plist, pmark, pix, pb);
+                    j2 = 0;
+                    while j2 < crate::port::cells_len(plist) {
+                        crate::port::cells_set(pmark, crate::port::cells_at(plist, j2), 0);
+                        j2 += 1;
+                    }
+                } else {
+                    crate::port::cells_drop(pb, 0);
+                }
+                if pj_page_cands(plist, pb, tbands, picked, rnd, pins, hent, hrows, pcand, nb) > 0 {
+                    pj_bands_replace(tbands, nb, rowsof);
+                    if tp_refit_in(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, faces, facts, model, lines, heights, round_intr, tbands, auto, tc, tdata, tdirty, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, root, tkept, tlmpost, tlbpost, trtexts, pchanged, pcand, rw_widths, rw_ubidi, rw_up, rw_bparents, rw_bface, rw_seen, rw_owidths, rw_touched, rw_mark, rw_bix, rw_blist) < 0 {
+                        live = 0;
+                    } else {
+                        let mut back: i32 = p;
+                        let mut c: i32 = 0;
+                        while c < crate::port::cells_len(pcand) {
+                            let cb: i32 = crate::port::cells_at(pcand, c);
+                            crate::port::cells_set(fits, cb, crate::port::cells_at(fits, cb) + 1);
+                            if rd_block_flow_chain(boxes, facts, model, parents, cb) == 0 {
+                                deep = 1;
+                            }
+                            if crate::port::cells_at(first, cb) < back {
+                                back = crate::port::cells_at(first, cb);
+                            }
+                            c += 1;
+                        }
+                        in_replace_changed(intr_parents, round_intr, pchanged, intr, intr_dirty);
+                        in_fill_changed(boxes, kids, facts, model, intr, t, rows, intr_dirty, broot);
+                        // BACK TO THE PAGE BEFORE THE FIRST PAGE OF ANY PARAGRAPH
+                        // FITTED AGAIN: where that page breaks depends on the
+                        // paragraph after its last line (orphans, widows, a
+                        // break it avoids), so it may now hold the paragraph's
+                        // first lines, or lose its own.
+                        back -= 1;
+                        if back < sbase {
+                            back = sbase;
+                        }
+                        if back < 0 {
+                            back = 0;
+                        }
+                        let s0: i32 = crate::port::cells_at(sidx, back - sbase);
+                        let mut s1: i32 = crate::port::cells_len(states);
+                        if ((back - sbase) + 1) < crate::port::cells_len(sidx) {
+                            s1 = crate::port::cells_at(sidx, (back - sbase) + 1);
+                        }
+                        crate::port::cells_drop(ps, 0);
+                        crate::port::cells_append(ps, states, s0, s1 - s0);
+                        rd_page_rewind(frags, links, results, struts, kidbuf, pagefrags, prec, tokens, pst, ps);
+                        going = 1;
+                        relaid += 1;
+                    }
+                }
+            }
+        }
+    }
+    rd_pages_close(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, room, mode, dir, 1, -1, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), prec, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), work, pst);
+    // A PARAGRAPH FITTED AGAIN OUTSIDE NORMAL BLOCK FLOW -- in a flex
+    // or grid container, a table, a column set, a float -- may change
+    // how a page before its own was laid out (a column flex container
+    // measures every item on every page), so the document is laid out
+    // once more from the first page with the text as it now is.
+    if deep == 1 {
+        rd_printed_break(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, room, mode, dir);
+    } else {
+        rd_token_pages(frags, links, pagefrags, pages);
+        fr_box_state(frags, pages, bx_count(boxes), state);
+    }
+    return relaid;
+}
 pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, imgs: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut brk: &mut crate::port::Cells, shapes: &mut crate::port::Cells, mut gnames: &mut crate::port::Cells, mut gtext: &mut crate::port::Cells, mut auto: &mut crate::port::Cells, mut tlinks: &mut crate::port::Cells, mut frags: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut windows: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut info: &mut crate::port::Cells, cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, pgen: &mut crate::port::Cells, pimg: &mut crate::port::Cells, gcx: &mut crate::port::Cells, style: &mut crate::port::Cells, sindex: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, mut geo: &mut crate::port::Cells, broot: i32, mut inline: i32, mut first_room: i32, mut next_room: i32, mode: i32, dir: i32, root: i32, vw: i32, vh: i32, cimg: &mut crate::port::Cells) -> i32 {
     // SPEC 2.2's loop over a document already cascaded and boxed:
     // the text, the shrink passes, then rounds until `nome.settle`
@@ -1196,6 +1727,8 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         if flow == 1 {
             let note_prog: i32 = rd_projection_progression(brk, broot, mode, dir);
             fl_run(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, cuts, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, footer, flinks, fanchors, funi, praw, pcache, &(ptext)[..], pnames, pused, pgroups, pframes, pbudget, gridcols, track_intr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, note_prog, broot, inline, next_room, mode, dir, atomics, fcalled);
+        } else if ((pj_page_local_on() == 1) && ((flow == 0) && (rounds >= 1))) && (tp_refit_can(boxes, faces, tkept, tlmpost, tlbpost, tmemo) == 1) {
+            pj_page_local(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, next_room, mode, dir, shapes, tbands, nodes, attrs, text, t, rows, sizes, lens, wmd, faces, auto, tc, tdata, tdirty, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, root, tkept, tlmpost, tlbpost, trtexts, round_intr, intr_parents, intr_dirty, pins, rounds);
         } else if section_root >= 0 {
             rd_printed_frags_reusing(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, next_room, mode, dir, section_root, section_path, section_starts, section_dirty, section_records, prior_sections, prior_frags, prior_links, prior_results, prior_roots, layout_work);
             rd_token_pages(frags, links, pagefrags, pages);
@@ -1317,7 +1850,21 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
                         pass_mode = 2;
                         pack_text = 1;
                     }
-                    tp_text_pass_inc_changes(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, pass_mode, changed_paragraphs, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
+                    if (pj_page_local_on() == 1) && ((flow == 0) && (broot >= 0)) {
+                        // BA10c' (D1471): the first round's pass keeps its
+                        // rows, so the page-local fit can re-fit from the
+                        // next round on.
+                        crate::port::cells_drop(tkept, 0);
+                        crate::port::cells_push(tkept, -1);
+                        if crate::port::cells_len(intr_parents) == 0 {
+                            tf_box_parents(boxes, kids, intr_parents);
+                        }
+                        tp_text_pass_inc_changes(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, round_intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, pass_mode, changed_paragraphs, tkept, tlmpost, tlbpost);
+                        crate::port::cells_drop(intr, 0);
+                        crate::port::cells_append(intr, round_intr, 0, crate::port::cells_len(round_intr));
+                    } else {
+                        tp_text_pass_inc_changes(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, pass_mode, changed_paragraphs, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
+                    }
                 }
                 if (broot >= 0) && ((flow == 1) || (rounds == 1)) {
                     if ((tracks > 0) || (tables > 0)) && (xchanged > 0) {

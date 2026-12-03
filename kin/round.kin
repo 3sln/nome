@@ -1551,7 +1551,8 @@
 (defn ^:pub ^I32 rd-pst-copied [] (return 5))
 (defn ^:pub ^I32 rd-pst-lead [] (return 6))
 (defn ^:pub ^I32 rd-pst-capped [] (return 7))
-(defn ^:pub ^I32 rd-pst-stride [] (return 8))
+(defn ^:pub ^I32 rd-pst-most [] (return 8))
+(defn ^:pub ^I32 rd-pst-stride [] (return 9))
 
 (defn ^:pub ^I32 rd-pages-open [^:mut ^Cells frags ^:mut ^Cells links
                                 ^:mut ^Cells results ^:mut ^Cells struts
@@ -1592,6 +1593,9 @@
   (cells-drop pst 0)
   (cells-fill pst (rd-pst-stride) 0)
   (cells-set pst (rd-pst-current) -1)
+  (comment "THE PAGE LIMIT, read once (D1471): a setting is a lookup through")
+  (comment "the host, and a step a page made it one a page.")
+  (cells-set pst (rd-pst-most) (limit-of (lk-pages)))
   (if (< rootbox 0)
     (return 0))
   (comment "THE TOKEN IS AN ARENA AND IT IS REBUILT EACH PAGE, which is what")
@@ -1633,7 +1637,7 @@
   (comment "One page: laid out from the token, or a clean segment's pages")
   (comment "copied (BA5). Answers 1 while there is more to lay out.")
   (let [^I32 lead (cells-at pst (rd-pst-lead))
-        ^I32 most (limit-of (lk-pages))
+        ^I32 most (cells-at pst (rd-pst-most))
         ^I32 capped (cells-at pst (rd-pst-capped))
         ^:mut ^I32 going 1
         ^:mut ^I32 prevmark (cells-at pst (rd-pst-prevmark))
@@ -5181,6 +5185,25 @@
           (set at (rd-bix-parent ix at)))))
   (return 1))
 
+(defn ^:pub ^I32 rd-block-flow-chain [^Cells boxes ^Cells facts ^Cells model
+                                     ^Cells parents ^I32 box]
+  (comment "D1471: `rd-frame-flow` over a parent arena (`rd-bix-parents`): 1")
+  (comment "when `box` and every box above it are in normal block flow, so a")
+  (comment "page's layout depends only on what starts before its end -- no")
+  (comment "flex or grid container measuring every item, no table, no column")
+  (comment "set balancing its content, no float or shrink-to-fit box.")
+  (let [^:mut ^I32 at box]
+    (while (>= at 0)
+      (do (let [^I32 kind (bx-at boxes at (bf-inner))]
+            (if (or (!= (af-at facts at (af-flow)) 1)
+                    (and (!= kind (it-flow)) (!= kind (it-flow-root))))
+              (return 0))
+            (if (== (mu-is-multicol (bm-at model at (bm-mc-width))
+                                    (bm-at model at (bm-mc-count))) 1)
+              (return 0)))
+          (set at (cells-at parents at)))))
+  (return 1))
+
 (defn ^I32 rd-frame-bands-one [^Cells frags ^Cells placed ^Cells boxes ^Cells facts
                                ^Cells model ^Cells lines ^Cells heights ^Cells windows
                                ^Cells widths ^Cells budget ^Cells ix ^I32 para ^I32 round
@@ -5247,6 +5270,134 @@
   (comment "windows. Shape-outside supplies strips in place of a rectangle.")
   (return (rd-frame-bands frags placed boxes kids facts model lines (new-cells)
                           windows shapes (new-cells) (new-cells) 0 (new-cells) out)))
+
+;; BA10c' (D1471): ONE PAGE'S PARAGRAPHS, AT ONE PAGE'S COST. `rd-para-bands`
+;; walks every box twice over (the index's parents, its floats, every
+;; paragraph), which a page-local fit calling it once a page made O(pages x
+;; boxes). `rd-para-bands-of` answers the same rows for a list of paragraphs:
+;; the parents come in built once (`rd-bix-parents`), and the per-box sections
+;; of the index span only the boxes the placements hold that are floats or
+;; paragraphs of the list -- the only boxes those sections are asked about. A
+;; section's base is moved down by the span's first box, so the readers index
+;; it by box id as before.
+
+(defn ^:pub ^I32 rd-bix-parents [^Cells boxes ^Cells kids ^:mut ^Cells out]
+  (comment "Each box's parent, the first box listing it, -1 for none:")
+  (comment "`rd-band-index`'s section 2. Answers the box count.")
+  (cells-drop out 0)
+  (let [^I32 n (bx-count boxes) ^:mut ^I32 i 0]
+    (cells-fill out n -1)
+    (while (< i n)
+      (do (let [^I32 count (bx-at boxes i (bf-count)) ^:mut ^I32 k 0]
+            (while (< k count)
+              (do (let [^I32 kid (bx-kid boxes kids i k)]
+                    (if (and (>= kid 0) (< kid n))
+                      (if (== (cells-at out kid) -1)
+                        (cells-set out kid i))))
+                  (set k (+ k 1)))))
+          (set i (+ i 1))))
+    (return n)))
+
+(defn ^:pub ^I32 rd-para-bands-of [^Cells frags ^Cells placed ^Cells boxes
+                                   ^Cells kids ^Cells facts ^Cells model
+                                   ^Cells lines ^Cells windows ^Cells shapes
+                                   ^Cells parents ^Cells paras ^Cells mark
+                                   ^:mut ^Cells ix ^:mut ^Cells out]
+  (comment "`rd-para-bands` over `placed`, for the paragraphs in `paras`")
+  (comment "(ascending) alone: the same rows, in the same order. `mark` is")
+  (comment "1 for each box of `paras` and nought elsewhere. Answers the rows.")
+  (cells-drop out 0)
+  (cells-drop ix 0)
+  (let [^I32 n (bx-count boxes) ^I32 m (rd-fp-count placed)
+        ^:mut ^I32 np 0 ^:mut ^I32 lo n ^:mut ^I32 hi -1 ^:mut ^I32 i 0]
+    (while (< i m)
+      (let [^I32 b (rd-fp-at placed i (rd-fp-box)) ^I32 pg (rd-fp-at placed i (rd-fp-page))]
+        (if (>= pg np) (set np (+ pg 1)))
+        (if (and (>= b 0) (< b n))
+          (if (or (== (cells-at mark b) 1) (== (rd-is-float facts model b) 1))
+            (do (if (< b lo) (set lo b))
+                (if (> b hi) (set hi b)))))
+        (set i (+ i 1))))
+    (if (< hi lo) (return 0))
+    (let [^I32 span (+ (- hi lo) 1)]
+      (cells-push ix n) (cells-push ix np)
+      (cells-fill ix 6 0)
+      (comment "2: the parents, whole.")
+      (cells-set ix 2 (cells-len ix))
+      (cells-append ix parents 0 n)
+      (comment "3: each box's first placement, over the span.")
+      (cells-set ix 3 (- (cells-len ix) lo))
+      (cells-fill ix span -1)
+      (let [^I32 fb (cells-at ix 3)]
+        (set i 0)
+        (while (< i m)
+          (do (let [^I32 b1 (rd-fp-at placed i (rd-fp-box))]
+                (if (and (>= b1 lo) (<= b1 hi))
+                  (if (== (cells-at ix (+ fb b1)) -1)
+                    (cells-set ix (+ fb b1) i))))
+              (set i (+ i 1)))))
+      (comment "4 and 5: each box's placements, in placement order.")
+      (cells-set ix 4 (- (cells-len ix) lo))
+      (cells-fill ix (+ span 1) 0)
+      (cells-set ix 5 (cells-len ix))
+      (cells-fill ix m 0)
+      (let [^I32 ooff (cells-at ix 4) ^I32 omem (cells-at ix 5) ^I32 ocur (- (cells-len ix) lo)]
+        (set i 0)
+        (while (< i m)
+          (do (let [^I32 b2 (rd-fp-at placed i (rd-fp-box))]
+                (if (and (>= b2 lo) (<= b2 hi))
+                  (rd-bix-bump ix (+ (+ ooff b2) 1))))
+              (set i (+ i 1))))
+        (rd-bix-sum ix (+ ooff lo) span)
+        (let [^:mut ^I32 c 0]
+          (while (< c span)
+            (do (cells-push ix (cells-at ix (+ (+ ooff lo) c)))
+                (set c (+ c 1)))))
+        (set i 0)
+        (while (< i m)
+          (do (let [^I32 b3 (rd-fp-at placed i (rd-fp-box))]
+                (if (and (>= b3 lo) (<= b3 hi))
+                  (let [^I32 at (cells-at ix (+ ocur b3))]
+                    (cells-set ix (+ omem at) i)
+                    (rd-bix-bump ix (+ ocur b3)))))
+              (set i (+ i 1)))))
+      (comment "6 and 7: each page's floats, in box order.")
+      (cells-set ix 6 (cells-len ix))
+      (cells-fill ix (+ np 1) 0)
+      (let [^I32 foff (cells-at ix 6) ^I32 fb2 (cells-at ix 3) ^:mut ^I32 nf 0 ^:mut ^I32 b4 lo]
+        (while (<= b4 hi)
+          (do (if (== (rd-is-float facts model b4) 1)
+                (let [^I32 fp (cells-at ix (+ fb2 b4))]
+                  (if (>= fp 0)
+                    (do (rd-bix-bump ix (+ (+ foff (rd-fp-at placed fp (rd-fp-page))) 1))
+                        (set nf (+ nf 1))))))
+              (set b4 (+ b4 1))))
+        (rd-bix-sum ix foff np)
+        (cells-set ix 7 (cells-len ix))
+        (cells-fill ix nf 0)
+        (let [^I32 fmem (cells-at ix 7) ^I32 fcur (cells-len ix) ^:mut ^I32 b5 lo]
+          (let [^:mut ^I32 c2 0]
+            (while (< c2 np)
+              (do (cells-push ix (cells-at ix (+ foff c2)))
+                  (set c2 (+ c2 1)))))
+          (while (<= b5 hi)
+            (do (if (== (rd-is-float facts model b5) 1)
+                  (let [^I32 fp2 (cells-at ix (+ fb2 b5))]
+                    (if (>= fp2 0)
+                      (let [^I32 pg2 (rd-fp-at placed fp2 (rd-fp-page))
+                            ^I32 at2 (cells-at ix (+ fcur pg2))]
+                        (cells-set ix (+ fmem at2) b5)
+                        (rd-bix-bump ix (+ fcur pg2))))))
+                (set b5 (+ b5 1)))))))
+    (let [^:mut ^I32 q 0]
+      (while (< q (cells-len paras))
+        (do (let [^I32 para (cells-at paras q)]
+              (if (and (>= para lo) (<= para hi))
+                (if (> (bl-line-count lines para) 0)
+                  (rd-para-bands-one frags placed boxes kids facts model windows
+                                     shapes para ix out))))
+            (set q (+ q 1)))))
+    (return (rd-bands-count out))))
 
 (defn ^:pub ^I32 rd-placed-on-page [^Cells placed ^I32 page ^:mut ^Cells out]
   (comment "The placements on page `page`, in order (D1469). Answers how many.")

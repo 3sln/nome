@@ -1,0 +1,7 @@
+#!/bin/sh
+f=$1
+out=$(/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1471/gvd/driver-go --stage=render --base=https://example.org/d/ --root=/Users/raystubbs/Projects/@3sln/nome/.claude/worktrees/agent-aa0e8bb6bf81a48bb/test /Users/raystubbs/Projects/@3sln/nome/.claude/worktrees/agent-aa0e8bb6bf81a48bb/$f 2>&1 >/dev/null)
+rc=$?
+case "$out" in *"D1471 VERIFY"*) echo "VERIFYFAIL $f";; esac
+[ $rc -ne 0 ] && echo "RC$rc $f"
+exit 0

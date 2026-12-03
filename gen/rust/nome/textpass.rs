@@ -4520,6 +4520,16 @@ pub fn tp_kept_ready(kept: &mut crate::port::Cells, n: i32, reuse: i32, nfaces: 
     }
     return 1;
 }
+pub fn tp_kept_wanted(kept: &mut crate::port::Cells) -> i32 {
+    // BA10c' (D1471): 1 when `kept` is the one cell -1, a caller's ask
+    // that a pass before the rounds' own (`reuse` 2) keep its rows for
+    // `tp-refit` all the same. A page-local fit re-fits from the first
+    // round on.
+    if (crate::port::cells_len(kept) == 1) && (crate::port::cells_at(kept, 0) == -1) {
+        return 1;
+    }
+    return 0;
+}
 pub fn tp_kept_math(kept: &mut crate::port::Cells) -> i32 {
     return crate::port::cells_at(kept, 2);
 }
@@ -4650,6 +4660,7 @@ pub fn tp_text_pass_inc_changes(boxes: &mut crate::port::Cells, kids: &mut crate
     let lcplan: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut clamps: i32 = 0;
     let kload: i32 = tp_kept_ready(kept, n, reuse, (faces).len() as i32);
+    let kwant: i32 = tp_kept_wanted(kept);
     let mut b: i32 = 0;
     crate::port::cells_drop(changes, 0);
     if reuse >= 2 {
@@ -4764,7 +4775,7 @@ pub fn tp_text_pass_inc_changes(boxes: &mut crate::port::Cells, kids: &mut crate
             crate::port::cells_push(ubidi, rtl);
             b += 1;
         }
-        if reuse >= 3 {
+        if (reuse >= 3) || (kwant == 1) {
             tp_kept_store(kept, n, (faces).len() as i32, widths, lmetrics, ubidi, up, bparents, has_math);
         }
     }
@@ -4856,7 +4867,7 @@ pub fn tp_text_pass_inc_changes(boxes: &mut crate::port::Cells, kids: &mut crate
     // taken, every box's last baseline -- and whether it may: none of
     // the walks it does not do (a line-clamp run, the cursor, painted
     // inline boxes, math, the post-order walk) is in the document.
-    if (reuse >= 3) && (tp_kept_ready(kept, n, reuse, (faces).len() as i32) == 1) {
+    if ((reuse >= 3) || (kwant == 1)) && (tp_kept_ready(kept, n, 3, (faces).len() as i32) == 1) {
         crate::port::cells_drop(lmpost, 0);
         crate::port::cells_append(lmpost, lmetrics, 0, crate::port::cells_len(lmetrics));
         crate::port::cells_drop(lbpost, 0);
@@ -4865,20 +4876,68 @@ pub fn tp_text_pass_inc_changes(boxes: &mut crate::port::Cells, kids: &mut crate
     }
     return measured;
 }
-pub fn tp_refit(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, faces: &[&[u8]], mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut lns: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, bands: &mut crate::port::Cells, mut auto: &mut crate::port::Cells, mut tc: &mut crate::port::Cells, mut tdata: &mut crate::port::Cells, mut tdirty: &mut crate::port::Cells, mut tstat: &mut crate::port::Cells, mut ff: &mut crate::port::Cells, mut fnm: &mut crate::port::Cells, mut ftx: &mut crate::port::Cells, mut cover: &mut crate::port::Cells, mut ranges: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, root: i32, kept: &mut crate::port::Cells, mut lmpost: &mut crate::port::Cells, mut lbpost: &mut crate::port::Cells, mut rtexts: &mut crate::port::Cells, mut changes: &mut crate::port::Cells) -> i32 {
+pub fn tp_band_index_sorted(bands: &mut crate::port::Cells, n: i32, mut ix: &mut crate::port::Cells, mut rowlist: &mut crate::port::Cells) -> i32 {
+    // BA10c' (D1471): `tc-band-index` for rows already in paragraph
+    // order, each naming a box 0..n-1, as the rounds' bands are: a
+    // box's rows are one run, so the list is the rows themselves. -1,
+    // and nothing written, for rows out of that order.
+    let nr: i32 = rd_bands_count(bands);
+    let mut i: i32 = 0;
+    let mut last: i32 = -1;
+    while i < nr {
+        let pa: i32 = rd_bands_at(bands, i, rd_bands_para());
+        if (pa < last) || (pa >= n) {
+            return -1;
+        }
+        last = pa;
+        i += 1;
+    }
+    crate::port::cells_drop(ix, 0);
+    crate::port::cells_fill(ix, n * 2, 0);
+    crate::port::cells_drop(rowlist, 0);
+    i = 0;
+    while i < nr {
+        let pb: i32 = rd_bands_at(bands, i, rd_bands_para());
+        if crate::port::cells_at(ix, (pb * 2) + 1) == 0 {
+            crate::port::cells_set(ix, pb * 2, i);
+        }
+        crate::port::cells_set(ix, (pb * 2) + 1, crate::port::cells_at(ix, (pb * 2) + 1) + 1);
+        crate::port::cells_push(rowlist, i);
+        i += 1;
+    }
+    return nr;
+}
+pub fn tp_refit_can(boxes: &mut crate::port::Cells, faces: &[&[u8]], kept: &mut crate::port::Cells, lmpost: &mut crate::port::Cells, lbpost: &mut crate::port::Cells, memo: &mut crate::port::Cells) -> i32 {
+    // 1 when `tp-refit` would serve rather than answer -1 (D1471): the
+    // last pass left its rows and the document needs no walk it skips.
+    let n: i32 = bx_count(boxes);
+    if tp_kept_ready(kept, n, 3, (faces).len() as i32) != 1 {
+        return 0;
+    }
+    if crate::port::cells_at(kept, 8) <= 0 {
+        return 0;
+    }
+    if crate::port::cells_len(lbpost) != n {
+        return 0;
+    }
+    if crate::port::cells_len(lmpost) == 0 {
+        return 0;
+    }
+    if crate::port::cells_len(memo) == 0 {
+        return 0;
+    }
+    return 1;
+}
+pub fn tp_refit_in(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, faces: &[&[u8]], mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut lns: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, bands: &mut crate::port::Cells, mut auto: &mut crate::port::Cells, mut tc: &mut crate::port::Cells, mut tdata: &mut crate::port::Cells, mut tdirty: &mut crate::port::Cells, mut tstat: &mut crate::port::Cells, mut ff: &mut crate::port::Cells, mut fnm: &mut crate::port::Cells, mut ftx: &mut crate::port::Cells, mut cover: &mut crate::port::Cells, mut ranges: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, root: i32, kept: &mut crate::port::Cells, mut lmpost: &mut crate::port::Cells, mut lbpost: &mut crate::port::Cells, mut rtexts: &mut crate::port::Cells, mut changes: &mut crate::port::Cells, only: &mut crate::port::Cells, mut widths: &mut crate::port::Cells, mut ubidi: &mut crate::port::Cells, mut up: &mut crate::port::Cells, mut bparents: &mut crate::port::Cells, mut bface: &mut crate::port::Cells, mut seen: &mut crate::port::Cells, mut owidths: &mut crate::port::Cells, mut touched: &mut crate::port::Cells, mut mark: &mut crate::port::Cells, mut bix: &mut crate::port::Cells, mut blist: &mut crate::port::Cells) -> i32 {
+    // `tp-refit` with its per-box rows in arenas a caller keeps across
+    // calls (BA10c', D1471): the kept rows are taken only into empty
+    // ones. `only`, when not empty, is the paragraphs a page found
+    // banded otherwise: the walk visits them and the boxes above them
+    // and no other, in the walk's order.
     let n: i32 = bx_count(boxes);
     let nf: i32 = (faces).len() as i32;
-    let widths: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let up: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let bparents: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let ubidi: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let lbs: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let bface: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let seen: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let owidths: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let wrote: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let bix: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let blist: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let runs: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let uni: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let atomics: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -4886,38 +4945,34 @@ pub fn tp_refit(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, n
     let rects: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let consumed: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let trace: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let touched: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let order: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut rmode: i32 = 0;
     let mut measured: i32 = 0;
     let mut b: i32 = 0;
-    if tp_kept_ready(kept, n, 3, nf) != 1 {
-        return -1;
-    }
-    if crate::port::cells_at(kept, 8) <= 0 {
-        return -1;
-    }
-    if crate::port::cells_len(lbpost) != n {
-        return -1;
-    }
-    if crate::port::cells_len(lmpost) == 0 {
-        return -1;
-    }
-    if crate::port::cells_len(memo) == 0 {
+    let mut total: i32 = n;
+    let mut step: i32 = 0;
+    if tp_refit_can(boxes, faces, kept, lmpost, lbpost, memo) == 0 {
         return -1;
     }
     rmode = crate::port::cells_at(kept, 8) - 1;
     crate::port::cells_drop(changes, 0);
-    tp_kept_take(kept, 0, widths);
-    tp_kept_take(kept, 2, ubidi);
-    tp_kept_take(kept, 3, up);
-    tp_kept_take(kept, 4, bparents);
+    if crate::port::cells_len(up) != n {
+        tp_kept_take(kept, 0, widths);
+        tp_kept_take(kept, 2, ubidi);
+        tp_kept_take(kept, 3, up);
+        tp_kept_take(kept, 4, bparents);
+    }
     if crate::port::cells_len(rtexts) != (n * tx_stride()) {
         crate::port::cells_drop(rtexts, 0);
         tp_init_texts(rtexts, n);
     }
+    crate::port::cells_drop(bface, 0);
     crate::port::cells_fill(bface, n, 0);
+    crate::port::cells_drop(seen, 0);
     crate::port::cells_fill(seen, n, -1);
+    crate::port::cells_drop(owidths, 0);
     crate::port::cells_fill(owidths, n, 0);
+    crate::port::cells_drop(touched, 0);
     crate::port::cells_fill(touched, n, 0);
     while crate::port::cells_len(tdirty) < n {
         crate::port::cells_push(tdirty, 0);
@@ -4925,13 +4980,49 @@ pub fn tp_refit(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, n
     while crate::port::cells_len(auto) < n {
         crate::port::cells_push(auto, 0);
     }
-    tc_band_index(bands, n, bix, blist);
+    if crate::port::cells_len(only) > 0 {
+        if tp_band_index_sorted(bands, n, bix, blist) < 0 {
+            tc_band_index(bands, n, bix, blist);
+        }
+    } else {
+        tc_band_index(bands, n, bix, blist);
+    }
     sh_pos_digest_start(pd, nf);
     if rmode == 1 {
         crate::port::cells_push(rects, ir_image_marker());
     }
-    b = n - 1;
-    while b >= 0 {
+    if crate::port::cells_len(only) > 0 {
+        let mut oi: i32 = 0;
+        crate::port::cells_drop(mark, 0);
+        crate::port::cells_fill(mark, n, 0);
+        while oi < crate::port::cells_len(only) {
+            let mut oa: i32 = crate::port::cells_at(only, oi);
+            while (oa >= 0) && (crate::port::cells_at(mark, oa) == 0) {
+                crate::port::cells_set(mark, oa, 1);
+                crate::port::cells_push(order, oa);
+                oa = crate::port::cells_at(up, oa);
+            }
+            oi += 1;
+        }
+        // The walk's order: the last box first.
+        let mut si: i32 = 1;
+        while si < crate::port::cells_len(order) {
+            let sv: i32 = crate::port::cells_at(order, si);
+            let mut sj: i32 = si - 1;
+            while (sj >= 0) && (crate::port::cells_at(order, sj) < sv) {
+                crate::port::cells_set(order, sj + 1, crate::port::cells_at(order, sj));
+                sj -= 1;
+            }
+            crate::port::cells_set(order, sj + 1, sv);
+            si += 1;
+        }
+        total = crate::port::cells_len(order);
+    }
+    while step < total {
+        b = (n - 1) - step;
+        if crate::port::cells_len(only) > 0 {
+            b = crate::port::cells_at(order, step);
+        }
         if pa_context(boxes, kids, facts, b) == 1 {
             if (tc_at(tc, b, tc_valid()) == 1) && (crate::port::cells_at(tdirty, b) == 0) && (tc_bands_same(tc, tdata, b, bands, bix, blist) == 1) && (tc_at(tc, b, tc_rects_on()) == rmode) {
                 tc_bump(tstat, tc_stat_replayed(), 1);
@@ -4952,10 +5043,13 @@ pub fn tp_refit(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, n
         if crate::port::cells_at(touched, b) == 1 {
             tp_inline_block_metrics(boxes, kids, t, rows, wmd, facts, model, lns, heights, intr, lmpost, lbpost, b);
         }
-        b -= 1;
+        step += 1;
     }
     tc_compact(tc, tdata, tstat, n);
     return measured;
+}
+pub fn tp_refit(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, faces: &[&[u8]], mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut lns: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, bands: &mut crate::port::Cells, mut auto: &mut crate::port::Cells, mut tc: &mut crate::port::Cells, mut tdata: &mut crate::port::Cells, mut tdirty: &mut crate::port::Cells, mut tstat: &mut crate::port::Cells, mut ff: &mut crate::port::Cells, mut fnm: &mut crate::port::Cells, mut ftx: &mut crate::port::Cells, mut cover: &mut crate::port::Cells, mut ranges: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, root: i32, kept: &mut crate::port::Cells, mut lmpost: &mut crate::port::Cells, mut lbpost: &mut crate::port::Cells, mut rtexts: &mut crate::port::Cells, mut changes: &mut crate::port::Cells) -> i32 {
+    return tp_refit_in(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, faces, facts, model, lns, heights, intr, bands, auto, tc, tdata, tdirty, tstat, ff, fnm, ftx, cover, ranges, memo, pd, wc, root, kept, lmpost, lbpost, rtexts, changes, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
 }
 pub fn tp_text_pass_inc(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, imgs: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut lns: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut atomics: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, bands: &mut crate::port::Cells, mut auto: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut tc: &mut crate::port::Cells, mut tdata: &mut crate::port::Cells, mut tdirty: &mut crate::port::Cells, mut tsnap: &mut crate::port::Cells, mut tstat: &mut crate::port::Cells, mut ff: &mut crate::port::Cells, mut fnm: &mut crate::port::Cells, mut ftx: &mut crate::port::Cells, mut cover: &mut crate::port::Cells, mut ranges: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, mut lmemo: &mut crate::port::Cells, mut pd: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, broot: i32, inline: i32, dir: i32, root: i32, reuse: i32) -> i32 {
     return tp_text_pass_inc_changes(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, tc, tdata, tdirty, tsnap, tstat, ff, fnm, ftx, cover, ranges, memo, lmemo, pd, wc, broot, inline, dir, root, reuse, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());

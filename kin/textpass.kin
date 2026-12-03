@@ -4184,6 +4184,14 @@
   (if (!= (cells-at kept 1) nfaces) (return 0))
   (return 1))
 
+(defn ^:pub ^I32 tp-kept-wanted [^Cells kept]
+  (comment "BA10c' (D1471): 1 when `kept` is the one cell -1, a caller's ask")
+  (comment "that a pass before the rounds' own (`reuse` 2) keep its rows for")
+  (comment "`tp-refit` all the same. A page-local fit re-fits from the first")
+  (comment "round on.")
+  (if (and (== (cells-len kept) 1) (== (cells-at kept 0) -1)) (return 1))
+  (return 0))
+
 (defn ^:pub ^I32 tp-kept-math [^Cells kept]
   (return (cells-at kept 2)))
 
@@ -4307,6 +4315,7 @@
         ^:mut ^I32 has-math 0
         ^Cells lcmap (new-cells) ^Cells lcplan (new-cells) ^:mut ^I32 clamps 0
         ^I32 kload (tp-kept-ready kept n reuse (blobs-len faces))
+        ^I32 kwant (tp-kept-wanted kept)
         ^:mut ^I32 b 0]
     (cells-drop changes 0)
     (if (>= reuse 2) (set keep 1))
@@ -4397,7 +4406,7 @@
                   (cells-push ubidi kind)
                   (cells-push ubidi rtl))
                 (set b (+ b 1))))
-          (if (>= reuse 3)
+          (if (or (>= reuse 3) (== kwant 1))
             (tp-kept-store kept n (blobs-len faces) widths lmetrics ubidi up bparents has-math))))
     (comment "NO FACE, NO PARAGRAPH (P2.23), and no inline-block metrics a")
     (comment "paragraph would read: the rows above are all a fontless")
@@ -4488,7 +4497,7 @@
     (comment "taken, every box's last baseline -- and whether it may: none of")
     (comment "the walks it does not do (a line-clamp run, the cursor, painted")
     (comment "inline boxes, math, the post-order walk) is in the document.")
-    (if (and (>= reuse 3) (== (tp-kept-ready kept n reuse (blobs-len faces)) 1))
+    (if (and (or (>= reuse 3) (== kwant 1)) (== (tp-kept-ready kept n 3 (blobs-len faces)) 1))
       (do (cells-drop lmpost 0) (cells-append lmpost lmetrics 0 (cells-len lmetrics))
           (cells-drop lbpost 0) (cells-append lbpost last-base 0 (cells-len last-base))
           (cells-set kept 8 (tp-refit-ok clamps cursor-active image-inline has-math
@@ -4513,58 +4522,122 @@
 ;; pass, where the last pass did not leave those rows or the document needs
 ;; a walk this does not do (`tp-refit-ok`).
 
-(defn ^:pub ^I32 tp-refit [^Cells boxes ^Cells kids ^Cells nodes
-                           ^Cells attrs ^Cells text ^Blob t
-                           ^Cells rows ^Cells sizes ^Cells lens
-                           ^Cells wmd ^Blobs faces
-                           ^:mut ^Cells facts ^:mut ^Cells model
-                           ^:mut ^Cells lns ^:mut ^Cells heights
-                           ^:mut ^Cells intr ^Cells bands
-                           ^:mut ^Cells auto
-                           ^:mut ^Cells tc ^:mut ^Cells tdata
-                           ^:mut ^Cells tdirty ^:mut ^Cells tstat
-                           ^:mut ^Cells ff ^:mut ^Cells fnm ^:mut ^Cells ftx
-                           ^:mut ^Cells cover ^:mut ^Cells ranges
-                           ^:mut ^Cells memo ^:mut ^Cells pd ^:mut ^Cells wc
-                           ^I32 root ^Cells kept ^:mut ^Cells lmpost
-                           ^:mut ^Cells lbpost
-                           ^:mut ^Cells rtexts ^:mut ^Cells changes]
+(defn ^:pub ^I32 tp-band-index-sorted [^Cells bands ^I32 n ^:mut ^Cells ix
+                                 ^:mut ^Cells rowlist]
+  (comment "BA10c' (D1471): `tc-band-index` for rows already in paragraph")
+  (comment "order, each naming a box 0..n-1, as the rounds' bands are: a")
+  (comment "box's rows are one run, so the list is the rows themselves. -1,")
+  (comment "and nothing written, for rows out of that order.")
+  (let [^I32 nr (rd-bands-count bands) ^:mut ^I32 i 0 ^:mut ^I32 last -1]
+    (while (< i nr)
+      (let [^I32 pa (rd-bands-at bands i (rd-bands-para))]
+        (if (or (< pa last) (>= pa n)) (return -1))
+        (set last pa)
+        (set i (+ i 1))))
+    (cells-drop ix 0)
+    (cells-fill ix (* n 2) 0)
+    (cells-drop rowlist 0)
+    (set i 0)
+    (while (< i nr)
+      (let [^I32 pb (rd-bands-at bands i (rd-bands-para))]
+        (if (== (cells-at ix (+ (* pb 2) 1)) 0) (cells-set ix (* pb 2) i))
+        (cells-set ix (+ (* pb 2) 1) (+ (cells-at ix (+ (* pb 2) 1)) 1))
+        (cells-push rowlist i)
+        (set i (+ i 1))))
+    (return nr)))
+
+(defn ^:pub ^I32 tp-refit-can [^Cells boxes ^Blobs faces ^Cells kept ^Cells lmpost
+                               ^Cells lbpost ^Cells memo]
+  (comment "1 when `tp-refit` would serve rather than answer -1 (D1471): the")
+  (comment "last pass left its rows and the document needs no walk it skips.")
+  (let [^I32 n (bx-count boxes)]
+    (if (!= (tp-kept-ready kept n 3 (blobs-len faces)) 1) (return 0))
+    (if (<= (cells-at kept 8) 0) (return 0))
+    (if (!= (cells-len lbpost) n) (return 0))
+    (if (== (cells-len lmpost) 0) (return 0))
+    (if (== (cells-len memo) 0) (return 0))
+    (return 1)))
+
+(defn ^:pub ^I32 tp-refit-in [^Cells boxes ^Cells kids ^Cells nodes
+                              ^Cells attrs ^Cells text ^Blob t
+                              ^Cells rows ^Cells sizes ^Cells lens
+                              ^Cells wmd ^Blobs faces
+                              ^:mut ^Cells facts ^:mut ^Cells model
+                              ^:mut ^Cells lns ^:mut ^Cells heights
+                              ^:mut ^Cells intr ^Cells bands
+                              ^:mut ^Cells auto
+                              ^:mut ^Cells tc ^:mut ^Cells tdata
+                              ^:mut ^Cells tdirty ^:mut ^Cells tstat
+                              ^:mut ^Cells ff ^:mut ^Cells fnm ^:mut ^Cells ftx
+                              ^:mut ^Cells cover ^:mut ^Cells ranges
+                              ^:mut ^Cells memo ^:mut ^Cells pd ^:mut ^Cells wc
+                              ^I32 root ^Cells kept ^:mut ^Cells lmpost
+                              ^:mut ^Cells lbpost
+                              ^:mut ^Cells rtexts ^:mut ^Cells changes ^Cells only
+                              ^:mut ^Cells widths ^:mut ^Cells ubidi ^:mut ^Cells up
+                              ^:mut ^Cells bparents ^:mut ^Cells bface ^:mut ^Cells seen
+                              ^:mut ^Cells owidths ^:mut ^Cells touched ^:mut ^Cells mark
+                              ^:mut ^Cells bix ^:mut ^Cells blist]
+  (comment "`tp-refit` with its per-box rows in arenas a caller keeps across")
+  (comment "calls (BA10c', D1471): the kept rows are taken only into empty")
+  (comment "ones. `only`, when not empty, is the paragraphs a page found")
+  (comment "banded otherwise: the walk visits them and the boxes above them")
+  (comment "and no other, in the walk's order.")
   (let [^I32 n (bx-count boxes)
         ^I32 nf (blobs-len faces)
-        ^Cells widths (new-cells) ^Cells up (new-cells) ^Cells bparents (new-cells)
-        ^Cells ubidi (new-cells) ^Cells lbs (new-cells)
-        ^Cells bface (new-cells) ^Cells seen (new-cells) ^Cells owidths (new-cells)
-        ^Cells wrote (new-cells) ^Cells bix (new-cells) ^Cells blist (new-cells)
+        ^Cells lbs (new-cells) ^Cells wrote (new-cells)
         ^Cells runs (new-cells) ^Cells uni (new-cells) ^Cells atomics (new-cells)
         ^Cells links (new-cells) ^Cells rects (new-cells) ^Cells consumed (new-cells)
-        ^Cells trace (new-cells) ^Cells touched (new-cells)
+        ^Cells trace (new-cells) ^Cells order (new-cells)
         ^:mut ^I32 rmode 0
-        ^:mut ^I32 measured 0 ^:mut ^I32 b 0]
-    (if (!= (tp-kept-ready kept n 3 nf) 1) (return -1))
-    (if (<= (cells-at kept 8) 0) (return -1))
-    (if (!= (cells-len lbpost) n) (return -1))
-    (if (== (cells-len lmpost) 0) (return -1))
-    (if (== (cells-len memo) 0) (return -1))
+        ^:mut ^I32 measured 0 ^:mut ^I32 b 0 ^:mut ^I32 total n ^:mut ^I32 step 0]
+    (if (== (tp-refit-can boxes faces kept lmpost lbpost memo) 0) (return -1))
     (set rmode (- (cells-at kept 8) 1))
     (cells-drop changes 0)
-    (tp-kept-take kept 0 widths)
-    (tp-kept-take kept 2 ubidi)
-    (tp-kept-take kept 3 up)
-    (tp-kept-take kept 4 bparents)
+    (if (!= (cells-len up) n)
+      (do (tp-kept-take kept 0 widths)
+          (tp-kept-take kept 2 ubidi)
+          (tp-kept-take kept 3 up)
+          (tp-kept-take kept 4 bparents)))
     (if (!= (cells-len rtexts) (* n (tx-stride)))
       (do (cells-drop rtexts 0) (tp-init-texts rtexts n)))
-    (cells-fill bface n 0)
-    (cells-fill seen n -1)
-    (cells-fill owidths n 0)
-    (cells-fill touched n 0)
+    (cells-drop bface 0) (cells-fill bface n 0)
+    (cells-drop seen 0) (cells-fill seen n -1)
+    (cells-drop owidths 0) (cells-fill owidths n 0)
+    (cells-drop touched 0) (cells-fill touched n 0)
     (while (< (cells-len tdirty) n) (cells-push tdirty 0))
     (while (< (cells-len auto) n) (cells-push auto 0))
-    (tc-band-index bands n bix blist)
+    (if (> (cells-len only) 0)
+      (if (< (tp-band-index-sorted bands n bix blist) 0)
+        (tc-band-index bands n bix blist))
+      (tc-band-index bands n bix blist))
     (sh-pos-digest-start pd nf)
     (if (== rmode 1) (cells-push rects (ir-image-marker)))
-    (set b (- n 1))
-    (while (>= b 0)
-      (do (if (== (pa-context boxes kids facts b) 1)
+    (if (> (cells-len only) 0)
+      (let [^:mut ^I32 oi 0]
+        (cells-drop mark 0)
+        (cells-fill mark n 0)
+        (while (< oi (cells-len only))
+          (let [^:mut ^I32 oa (cells-at only oi)]
+            (while (and (>= oa 0) (== (cells-at mark oa) 0))
+              (do (cells-set mark oa 1)
+                  (cells-push order oa)
+                  (set oa (cells-at up oa))))
+            (set oi (+ oi 1))))
+        (comment "The walk's order: the last box first.")
+        (let [^:mut ^I32 si 1]
+          (while (< si (cells-len order))
+            (let [^I32 sv (cells-at order si) ^:mut ^I32 sj (- si 1)]
+              (while (and (>= sj 0) (< (cells-at order sj) sv))
+                (do (cells-set order (+ sj 1) (cells-at order sj))
+                    (set sj (- sj 1))))
+              (cells-set order (+ sj 1) sv)
+              (set si (+ si 1)))))
+        (set total (cells-len order))))
+    (while (< step total)
+      (do (set b (- (- n 1) step))
+          (if (> (cells-len only) 0) (set b (cells-at order step)))
+          (if (== (pa-context boxes kids facts b) 1)
             (if (and (== (tc-at tc b (tc-valid)) 1)
                      (== (cells-at tdirty b) 0)
                      (== (tc-bands-same tc tdata b bands bix blist) 1)
@@ -4590,9 +4663,32 @@
           (if (== (cells-at touched b) 1)
             (tp-inline-block-metrics boxes kids t rows wmd facts model lns
                                      heights intr lmpost lbpost b))
-          (set b (- b 1))))
+          (set step (+ step 1))))
     (tc-compact tc tdata tstat n)
     (return measured)))
+
+(defn ^:pub ^I32 tp-refit [^Cells boxes ^Cells kids ^Cells nodes
+                           ^Cells attrs ^Cells text ^Blob t
+                           ^Cells rows ^Cells sizes ^Cells lens
+                           ^Cells wmd ^Blobs faces
+                           ^:mut ^Cells facts ^:mut ^Cells model
+                           ^:mut ^Cells lns ^:mut ^Cells heights
+                           ^:mut ^Cells intr ^Cells bands
+                           ^:mut ^Cells auto
+                           ^:mut ^Cells tc ^:mut ^Cells tdata
+                           ^:mut ^Cells tdirty ^:mut ^Cells tstat
+                           ^:mut ^Cells ff ^:mut ^Cells fnm ^:mut ^Cells ftx
+                           ^:mut ^Cells cover ^:mut ^Cells ranges
+                           ^:mut ^Cells memo ^:mut ^Cells pd ^:mut ^Cells wc
+                           ^I32 root ^Cells kept ^:mut ^Cells lmpost
+                           ^:mut ^Cells lbpost
+                           ^:mut ^Cells rtexts ^:mut ^Cells changes]
+  (return (tp-refit-in boxes kids nodes attrs text t rows sizes lens wmd faces
+                       facts model lns heights intr bands auto tc tdata tdirty tstat
+                       ff fnm ftx cover ranges memo pd wc root kept lmpost lbpost rtexts
+                       changes (new-cells) (new-cells) (new-cells) (new-cells) (new-cells)
+                       (new-cells) (new-cells) (new-cells) (new-cells) (new-cells)
+                       (new-cells) (new-cells))))
 
 (defn ^:pub ^I32 tp-text-pass-inc [^Cells boxes ^Cells kids ^Cells nodes
                                    ^Cells attrs ^Cells text ^Blob t

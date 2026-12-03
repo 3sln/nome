@@ -4825,6 +4825,18 @@ func TpKeptReady(kept *port.Cells, n int32, reuse int32, nfaces int32) int32 {
 	return 1
 }
 
+func TpKeptWanted(kept *port.Cells) int32 {
+	keptV := kept.V
+	// BA10c' (D1471): 1 when `kept` is the one cell -1, a caller's ask
+	// that a pass before the rounds' own (`reuse` 2) keep its rows for
+	// `tp-refit` all the same. A page-local fit re-fits from the first
+	// round on.
+	if (int32(len(keptV)) == 1) && (keptV[0] == -1) {
+		return 1
+	}
+	return 0
+}
+
 func TpKeptMath(kept *port.Cells) int32 {
 	keptV := kept.V
 	return keptV[2]
@@ -4963,6 +4975,7 @@ func TpTextPassIncChanges(boxes *port.Cells, kids *port.Cells, nodes *port.Cells
 	var lcplan *port.Cells = port.NewCells()
 	var clamps int32 = 0
 	var kload int32 = TpKeptReady(kept, n, reuse, int32(len(faces)))
+	var kwant int32 = TpKeptWanted(kept)
 	var b int32 = 0
 	port.CellsDrop(changes, 0)
 	if reuse >= 2 {
@@ -5077,7 +5090,7 @@ func TpTextPassIncChanges(boxes *port.Cells, kids *port.Cells, nodes *port.Cells
 			port.CellsPush(ubidi, rtl)
 			b += 1
 		}
-		if reuse >= 3 {
+		if (reuse >= 3) || (kwant == 1) {
 			TpKeptStore(kept, n, int32(len(faces)), widths, lmetrics, ubidi, up, bparents, hasMath)
 		}
 	}
@@ -5169,7 +5182,7 @@ func TpTextPassIncChanges(boxes *port.Cells, kids *port.Cells, nodes *port.Cells
 	// taken, every box's last baseline -- and whether it may: none of
 	// the walks it does not do (a line-clamp run, the cursor, painted
 	// inline boxes, math, the post-order walk) is in the document.
-	if (reuse >= 3) && (TpKeptReady(kept, n, reuse, int32(len(faces))) == 1) {
+	if ((reuse >= 3) || (kwant == 1)) && (TpKeptReady(kept, n, 3, int32(len(faces))) == 1) {
 		port.CellsDrop(lmpost, 0)
 		port.CellsAppend(lmpost, lmetrics, 0, port.CellsLen(lmetrics))
 		port.CellsDrop(lbpost, 0)
@@ -5179,20 +5192,75 @@ func TpTextPassIncChanges(boxes *port.Cells, kids *port.Cells, nodes *port.Cells
 	return measured
 }
 
-func TpRefit(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, wmd *port.Cells, faces [][]byte, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, intr *port.Cells, bands *port.Cells, auto *port.Cells, tc *port.Cells, tdata *port.Cells, tdirty *port.Cells, tstat *port.Cells, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, pd *port.Cells, wc *port.Cells, root int32, kept *port.Cells, lmpost *port.Cells, lbpost *port.Cells, rtexts *port.Cells, changes *port.Cells) int32 {
+func TpBandIndexSorted(bands *port.Cells, n int32, ix *port.Cells, rowlist *port.Cells) int32 {
+	// BA10c' (D1471): `tc-band-index` for rows already in paragraph
+	// order, each naming a box 0..n-1, as the rounds' bands are: a
+	// box's rows are one run, so the list is the rows themselves. -1,
+	// and nothing written, for rows out of that order.
+	var nr int32 = round.RdBandsCount(bands)
+	var i int32 = 0
+	var last int32 = -1
+	for i < nr {
+		var pa int32 = round.RdBandsAt(bands, i, round.RdBandsPara())
+		if (pa < last) || (pa >= n) {
+			return -1
+		}
+		last = pa
+		i += 1
+	}
+	port.CellsDrop(ix, 0)
+	port.CellsFill(ix, n*2, 0)
+	port.CellsDrop(rowlist, 0)
+	i = 0
+	for i < nr {
+		var pb int32 = round.RdBandsAt(bands, i, round.RdBandsPara())
+		if port.CellsAt(ix, (pb*2)+1) == 0 {
+			port.CellsSet(ix, pb*2, i)
+		}
+		port.CellsSet(ix, (pb*2)+1, port.CellsAt(ix, (pb*2)+1)+1)
+		port.CellsPush(rowlist, i)
+		i += 1
+	}
+	return nr
+}
+
+func TpRefitCan(boxes *port.Cells, faces [][]byte, kept *port.Cells, lmpost *port.Cells, lbpost *port.Cells, memo *port.Cells) int32 {
+	keptV := kept.V
+	lmpostV := lmpost.V
+	lbpostV := lbpost.V
+	memoV := memo.V
+	// 1 when `tp-refit` would serve rather than answer -1 (D1471): the
+	// last pass left its rows and the document needs no walk it skips.
+	var n int32 = boxtree.BxCount(boxes)
+	if TpKeptReady(kept, n, 3, int32(len(faces))) != 1 {
+		return 0
+	}
+	if keptV[8] <= 0 {
+		return 0
+	}
+	if int32(len(lbpostV)) != n {
+		return 0
+	}
+	if int32(len(lmpostV)) == 0 {
+		return 0
+	}
+	if int32(len(memoV)) == 0 {
+		return 0
+	}
+	return 1
+}
+
+func TpRefitIn(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, wmd *port.Cells, faces [][]byte, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, intr *port.Cells, bands *port.Cells, auto *port.Cells, tc *port.Cells, tdata *port.Cells, tdirty *port.Cells, tstat *port.Cells, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, pd *port.Cells, wc *port.Cells, root int32, kept *port.Cells, lmpost *port.Cells, lbpost *port.Cells, rtexts *port.Cells, changes *port.Cells, only *port.Cells, widths *port.Cells, ubidi *port.Cells, up *port.Cells, bparents *port.Cells, bface *port.Cells, seen *port.Cells, owidths *port.Cells, touched *port.Cells, mark *port.Cells, bix *port.Cells, blist *port.Cells) int32 {
+	onlyV := only.V
+	// `tp-refit` with its per-box rows in arenas a caller keeps across
+	// calls (BA10c', D1471): the kept rows are taken only into empty
+	// ones. `only`, when not empty, is the paragraphs a page found
+	// banded otherwise: the walk visits them and the boxes above them
+	// and no other, in the walk's order.
 	var n int32 = boxtree.BxCount(boxes)
 	var nf int32 = int32(len(faces))
-	var widths *port.Cells = port.NewCells()
-	var up *port.Cells = port.NewCells()
-	var bparents *port.Cells = port.NewCells()
-	var ubidi *port.Cells = port.NewCells()
 	var lbs *port.Cells = port.NewCells()
-	var bface *port.Cells = port.NewCells()
-	var seen *port.Cells = port.NewCells()
-	var owidths *port.Cells = port.NewCells()
 	var wrote *port.Cells = port.NewCells()
-	var bix *port.Cells = port.NewCells()
-	var blist *port.Cells = port.NewCells()
 	var runs *port.Cells = port.NewCells()
 	var uni *port.Cells = port.NewCells()
 	var atomics *port.Cells = port.NewCells()
@@ -5200,38 +5268,34 @@ func TpRefit(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port
 	var rects *port.Cells = port.NewCells()
 	var consumed *port.Cells = port.NewCells()
 	var trace *port.Cells = port.NewCells()
-	var touched *port.Cells = port.NewCells()
+	var order *port.Cells = port.NewCells()
 	var rmode int32 = 0
 	var measured int32 = 0
 	var b int32 = 0
-	if TpKeptReady(kept, n, 3, nf) != 1 {
-		return -1
-	}
-	if port.CellsAt(kept, 8) <= 0 {
-		return -1
-	}
-	if port.CellsLen(lbpost) != n {
-		return -1
-	}
-	if port.CellsLen(lmpost) == 0 {
-		return -1
-	}
-	if port.CellsLen(memo) == 0 {
+	var total int32 = n
+	var step int32 = 0
+	if TpRefitCan(boxes, faces, kept, lmpost, lbpost, memo) == 0 {
 		return -1
 	}
 	rmode = port.CellsAt(kept, 8) - 1
 	port.CellsDrop(changes, 0)
-	TpKeptTake(kept, 0, widths)
-	TpKeptTake(kept, 2, ubidi)
-	TpKeptTake(kept, 3, up)
-	TpKeptTake(kept, 4, bparents)
+	if port.CellsLen(up) != n {
+		TpKeptTake(kept, 0, widths)
+		TpKeptTake(kept, 2, ubidi)
+		TpKeptTake(kept, 3, up)
+		TpKeptTake(kept, 4, bparents)
+	}
 	if port.CellsLen(rtexts) != (n * dlbuild.TxStride()) {
 		port.CellsDrop(rtexts, 0)
 		tpInitTexts(rtexts, n)
 	}
+	port.CellsDrop(bface, 0)
 	port.CellsFill(bface, n, 0)
+	port.CellsDrop(seen, 0)
 	port.CellsFill(seen, n, -1)
+	port.CellsDrop(owidths, 0)
 	port.CellsFill(owidths, n, 0)
+	port.CellsDrop(touched, 0)
 	port.CellsFill(touched, n, 0)
 	for port.CellsLen(tdirty) < n {
 		port.CellsPush(tdirty, 0)
@@ -5239,13 +5303,49 @@ func TpRefit(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port
 	for port.CellsLen(auto) < n {
 		port.CellsPush(auto, 0)
 	}
-	TcBandIndex(bands, n, bix, blist)
+	if int32(len(onlyV)) > 0 {
+		if TpBandIndexSorted(bands, n, bix, blist) < 0 {
+			TcBandIndex(bands, n, bix, blist)
+		}
+	} else {
+		TcBandIndex(bands, n, bix, blist)
+	}
 	shape.ShPosDigestStart(pd, nf)
 	if rmode == 1 {
 		port.CellsPush(rects, inlinerect.IrImageMarker())
 	}
-	b = n - 1
-	for b >= 0 {
+	if int32(len(onlyV)) > 0 {
+		var oi int32 = 0
+		port.CellsDrop(mark, 0)
+		port.CellsFill(mark, n, 0)
+		for oi < int32(len(onlyV)) {
+			var oa int32 = onlyV[oi]
+			for (oa >= 0) && (port.CellsAt(mark, oa) == 0) {
+				port.CellsSet(mark, oa, 1)
+				port.CellsPush(order, oa)
+				oa = port.CellsAt(up, oa)
+			}
+			oi += 1
+		}
+		// The walk's order: the last box first.
+		var si int32 = 1
+		for si < port.CellsLen(order) {
+			var sv int32 = port.CellsAt(order, si)
+			var sj int32 = si - 1
+			for (sj >= 0) && (port.CellsAt(order, sj) < sv) {
+				port.CellsSet(order, sj+1, port.CellsAt(order, sj))
+				sj -= 1
+			}
+			port.CellsSet(order, sj+1, sv)
+			si += 1
+		}
+		total = port.CellsLen(order)
+	}
+	for step < total {
+		b = (n - 1) - step
+		if int32(len(onlyV)) > 0 {
+			b = port.CellsAt(order, step)
+		}
 		if para.PaContext(boxes, kids, facts, b) == 1 {
 			if (TcAt(tc, b, TcValid()) == 1) && (port.CellsAt(tdirty, b) == 0) && (TcBandsSame(tc, tdata, b, bands, bix, blist) == 1) && (TcAt(tc, b, TcRectsOn()) == rmode) {
 				tcBump(tstat, TcStatReplayed(), 1)
@@ -5266,10 +5366,14 @@ func TpRefit(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port
 		if port.CellsAt(touched, b) == 1 {
 			TpInlineBlockMetrics(boxes, kids, t, rows, wmd, facts, model, lns, heights, intr, lmpost, lbpost, b)
 		}
-		b -= 1
+		step += 1
 	}
 	TcCompact(tc, tdata, tstat, n)
 	return measured
+}
+
+func TpRefit(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, wmd *port.Cells, faces [][]byte, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, intr *port.Cells, bands *port.Cells, auto *port.Cells, tc *port.Cells, tdata *port.Cells, tdirty *port.Cells, tstat *port.Cells, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, pd *port.Cells, wc *port.Cells, root int32, kept *port.Cells, lmpost *port.Cells, lbpost *port.Cells, rtexts *port.Cells, changes *port.Cells) int32 {
+	return TpRefitIn(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, faces, facts, model, lns, heights, intr, bands, auto, tc, tdata, tdirty, tstat, ff, fnm, ftx, cover, ranges, memo, pd, wc, root, kept, lmpost, lbpost, rtexts, changes, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
 }
 
 func TpTextPassInc(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, wmd *port.Cells, imgs *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells, intr *port.Cells, bands *port.Cells, auto *port.Cells, links *port.Cells, tc *port.Cells, tdata *port.Cells, tdirty *port.Cells, tsnap *port.Cells, tstat *port.Cells, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, lmemo *port.Cells, pd *port.Cells, wc *port.Cells, broot int32, inline int32, dir int32, root int32, reuse int32) int32 {

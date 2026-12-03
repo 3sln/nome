@@ -871,6 +871,537 @@ public static class Projloop {
         }
         return 0;
     }
+    public static int PjPageLocalOn() {
+        return 0;
+    }
+    public static int PjRowsFor(nome.Port.Cells bands, int para, nome.Port.Cells @out) {
+        // Paragraph `para`'s rows of `bands`, which are in paragraph order,
+        // into `out`: found by halving, so a page asks it of its paragraphs
+        // at the cost of the rows' logarithm.
+        nome.Port.CellsDrop(@out, 0);
+        int w = Round.RdBandsStride();
+        int lo = 0;
+        int hi = nome.Port.CellsLen(bands) / w;
+        while (lo < hi) {
+            int mid = (lo + hi) / 2;
+            if (nome.Port.CellsAt(bands, mid * w) < para) {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        while (((lo * w) < nome.Port.CellsLen(bands)) && (nome.Port.CellsAt(bands, lo * w) == para)) {
+            nome.Port.CellsAppend(@out, bands, lo * w, w);
+            lo += 1;
+        }
+        return nome.Port.CellsLen(@out);
+    }
+    internal static int PjCellsSame(nome.Port.Cells a, nome.Port.Cells b) {
+        if (nome.Port.CellsLen(a) != nome.Port.CellsLen(b)) {
+            return 0;
+        }
+        int i = 0;
+        while (i < nome.Port.CellsLen(a)) {
+            if (nome.Port.CellsAt(a, i) != nome.Port.CellsAt(b, i)) {
+                return 0;
+            }
+            i += 1;
+        }
+        return 1;
+    }
+    internal static int PjRowsIn(nome.Port.Cells a, nome.Port.Cells b) {
+        // 1 when every row of `b` is a row of `a`.
+        int w = Round.RdBandsStride();
+        int na = nome.Port.CellsLen(a) / w;
+        int nb = nome.Port.CellsLen(b) / w;
+        int j = 0;
+        while (j < nb) {
+            int hit = 0;
+            int i = 0;
+            while ((hit == 0) && (i < na)) {
+                int c = 0;
+                int same = 1;
+                while (c < w) {
+                    if (nome.Port.CellsAt(a, (i * w) + c) != nome.Port.CellsAt(b, (j * w) + c)) {
+                        same = 0;
+                    }
+                    c += 1;
+                }
+                if (same == 1) {
+                    hit = 1;
+                }
+                i += 1;
+            }
+            if (hit == 0) {
+                return 0;
+            }
+            j += 1;
+        }
+        return 1;
+    }
+    internal static int PjRowsUnion(nome.Port.Cells into, nome.Port.Cells more) {
+        // `into` with each row of `more` it lacks, after its own.
+        int w = Round.RdBandsStride();
+        int n = nome.Port.CellsLen(more) / w;
+        nome.Port.Cells one = nome.Port.NewCells();
+        int j = 0;
+        while (j < n) {
+            nome.Port.CellsDrop(one, 0);
+            nome.Port.CellsAppend(one, more, j * w, w);
+            if (PjRowsIn(into, one) == 0) {
+                nome.Port.CellsAppend(into, one, 0, w);
+            }
+            j += 1;
+        }
+        return nome.Port.CellsLen(into);
+    }
+    public static int PjBandsPut(nome.Port.Cells bands, int para, nome.Port.Cells rows) {
+        // `bands` with paragraph `para`'s rows replaced by `rows`, kept in
+        // paragraph order: they go before the first row of a later paragraph.
+        nome.Port.Cells @out = nome.Port.NewCells();
+        int w = Round.RdBandsStride();
+        int n = nome.Port.CellsLen(bands) / w;
+        int put = 0;
+        int i = 0;
+        while (i < n) {
+            int pa = nome.Port.CellsAt(bands, i * w);
+            if ((put == 0) && (pa > para)) {
+                nome.Port.CellsAppend(@out, rows, 0, nome.Port.CellsLen(rows));
+                put = 1;
+            }
+            if (pa != para) {
+                nome.Port.CellsAppend(@out, bands, i * w, w);
+            }
+            i += 1;
+        }
+        if (put == 0) {
+            nome.Port.CellsAppend(@out, rows, 0, nome.Port.CellsLen(rows));
+        }
+        nome.Port.CellsDrop(bands, 0);
+        nome.Port.CellsAppend(bands, @out, 0, nome.Port.CellsLen(@out));
+        return nome.Port.CellsLen(@out) / w;
+    }
+    internal static int PjPageHistFind(nome.Port.Cells hent, nome.Port.Cells hrows, int box, nome.Port.Cells rows) {
+        // The first of `box`'s entries in this page's history that holds
+        // exactly `rows`, or -1. An entry is three cells: box, first row
+        // cell, cell count.
+        int n = nome.Port.CellsLen(hent) / 3;
+        int e = 0;
+        while (e < n) {
+            if (nome.Port.CellsAt(hent, e * 3) == box) {
+                int lo = nome.Port.CellsAt(hent, (e * 3) + 1);
+                int cnt = nome.Port.CellsAt(hent, (e * 3) + 2);
+                if (cnt == nome.Port.CellsLen(rows)) {
+                    int c = 0;
+                    int same = 1;
+                    while (c < cnt) {
+                        if (nome.Port.CellsAt(hrows, lo + c) != nome.Port.CellsAt(rows, c)) {
+                            same = 0;
+                        }
+                        c += 1;
+                    }
+                    if (same == 1) {
+                        return e;
+                    }
+                }
+            }
+            e += 1;
+        }
+        return -1;
+    }
+    internal static int PjPageHistPush(nome.Port.Cells hent, nome.Port.Cells hrows, int box, nome.Port.Cells rows) {
+        nome.Port.CellsPush(hent, box);
+        nome.Port.CellsPush(hent, nome.Port.CellsLen(hrows));
+        nome.Port.CellsPush(hent, nome.Port.CellsLen(rows));
+        nome.Port.CellsAppend(hrows, rows, 0, nome.Port.CellsLen(rows));
+        return nome.Port.CellsLen(hent) / 3;
+    }
+    public static int PjPageCands(nome.Port.Cells list, nome.Port.Cells pbands, nome.Port.Cells tbands, nome.Port.Cells picked, int rnd, nome.Port.Cells pins, nome.Port.Cells hent, nome.Port.Cells hrows, nome.Port.Cells cand, nome.Port.Cells nb) {
+        // Of the paragraphs in `list` -- each whole by the end of this page --
+        // those whose rows from the floats beside them, in the round's own
+        // form (a pinned paragraph's pin first, `rd-bands-merge`), are not
+        // the rows they were broken with. Each one goes into `cand`, and into
+        // `nb` as box, cell count, rows. A paragraph whose new rows it was
+        // broken with before in this round is pinned to the union of its rows
+        // since (D1069). Answers how many.
+        nome.Port.CellsDrop(cand, 0);
+        nome.Port.CellsDrop(nb, 0);
+        int n = nome.Port.CellsLen(list);
+        nome.Port.Cells a = nome.Port.NewCells();
+        nome.Port.Cells b = nome.Port.NewCells();
+        nome.Port.Cells pin = nome.Port.NewCells();
+        nome.Port.Cells grown = nome.Port.NewCells();
+        nome.Port.Cells un = nome.Port.NewCells();
+        nome.Port.Cells one = nome.Port.NewCells();
+        int i = 0;
+        while (i < n) {
+            int box = nome.Port.CellsAt(list, i);
+            PjRowsFor(pbands, box, a);
+            if (PjRowsFor(pins, box, pin) > 0) {
+                Round.RdBandsMerge(a, pin, grown);
+                nome.Port.CellsDrop(a, 0);
+                nome.Port.CellsAppend(a, grown, 0, nome.Port.CellsLen(grown));
+            }
+            PjRowsFor(tbands, box, b);
+            if (PjCellsSame(a, b) == 0) {
+                if (nome.Port.CellsAt(picked, box) != rnd) {
+                    nome.Port.CellsSet(picked, box, rnd);
+                    PjPageHistPush(hent, hrows, box, b);
+                }
+                int e = PjPageHistFind(hent, hrows, box, a);
+                if (e >= 0) {
+                    int ne = nome.Port.CellsLen(hent) / 3;
+                    int f = e;
+                    nome.Port.CellsDrop(un, 0);
+                    while (f < ne) {
+                        if (nome.Port.CellsAt(hent, f * 3) == box) {
+                            nome.Port.CellsDrop(one, 0);
+                            nome.Port.CellsAppend(one, hrows, nome.Port.CellsAt(hent, (f * 3) + 1), nome.Port.CellsAt(hent, (f * 3) + 2));
+                            PjRowsUnion(un, one);
+                        }
+                        f += 1;
+                    }
+                    PjRowsUnion(un, a);
+                    nome.Port.CellsDrop(a, 0);
+                    nome.Port.CellsAppend(a, un, 0, nome.Port.CellsLen(un));
+                    PjBandsPut(pins, box, a);
+                }
+                if (PjCellsSame(a, b) == 0) {
+                    PjPageHistPush(hent, hrows, box, a);
+                    nome.Port.CellsPush(cand, box);
+                    nome.Port.CellsPush(nb, box);
+                    nome.Port.CellsPush(nb, nome.Port.CellsLen(a));
+                    nome.Port.CellsAppend(nb, a, 0, nome.Port.CellsLen(a));
+                }
+            }
+            i += 1;
+        }
+        return nome.Port.CellsLen(cand);
+    }
+    public static int PjBandsReplace(nome.Port.Cells tbands, nome.Port.Cells nb, nome.Port.Cells rowsof) {
+        // `tbands` with each paragraph's rows in `nb` (box, count, rows) put
+        // in; `rowsof` says which paragraphs have rows.
+        nome.Port.Cells prow = nome.Port.NewCells();
+        int at = 0;
+        int got = 0;
+        while (at < nome.Port.CellsLen(nb)) {
+            int box = nome.Port.CellsAt(nb, at);
+            int cnt = nome.Port.CellsAt(nb, at + 1);
+            nome.Port.CellsDrop(prow, 0);
+            nome.Port.CellsAppend(prow, nb, at + 2, cnt);
+            PjBandsPut(tbands, box, prow);
+            nome.Port.CellsSet(rowsof, box, 0);
+            if (cnt > 0) {
+                nome.Port.CellsSet(rowsof, box, 1);
+            }
+            got += 1;
+            at += 2 + cnt;
+        }
+        return got;
+    }
+    internal static int PjSortCells(nome.Port.Cells a) {
+        // `a` in ascending order, in place: a page's few paragraphs.
+        int i = 1;
+        while (i < nome.Port.CellsLen(a)) {
+            int v = nome.Port.CellsAt(a, i);
+            int j = i - 1;
+            while ((j >= 0) && (nome.Port.CellsAt(a, j) > v)) {
+                nome.Port.CellsSet(a, j + 1, nome.Port.CellsAt(a, j));
+                j -= 1;
+            }
+            nome.Port.CellsSet(a, j + 1, v);
+            i += 1;
+        }
+        return nome.Port.CellsLen(a);
+    }
+    internal static int PjPageLocal(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells pagefrags, nome.Port.Cells cands, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells pages, nome.Port.Cells state, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells psizes, int broot, int inline, int room, int mode, int dir, nome.Port.Cells shapes, nome.Port.Cells tbands, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells wmd, byte[][] faces, nome.Port.Cells auto, nome.Port.Cells tc, nome.Port.Cells tdata, nome.Port.Cells tdirty, nome.Port.Cells tstat, nome.Port.Cells tff, nome.Port.Cells tfnm, nome.Port.Cells tftx, nome.Port.Cells tcover, nome.Port.Cells tranges, nome.Port.Cells tmemo, nome.Port.Cells tpd, nome.Port.Cells twc, int root, nome.Port.Cells tkept, nome.Port.Cells tlmpost, nome.Port.Cells tlbpost, nome.Port.Cells trtexts, nome.Port.Cells roundIntr, nome.Port.Cells intrParents, nome.Port.Cells intrDirty, nome.Port.Cells pins, int rnd) {
+        // Answers how many times it went back to lay pages out again.
+        int nbx = Boxtree.BxCount(boxes);
+        nome.Port.Cells pst = nome.Port.NewCells();
+        nome.Port.Cells ps = nome.Port.NewCells();
+        nome.Port.Cells prec = nome.Port.NewCells();
+        nome.Port.Cells states = nome.Port.NewCells();
+        nome.Port.Cells sidx = nome.Port.NewCells();
+        nome.Port.Cells pall = nome.Port.NewCells();
+        nome.Port.Cells poff = nome.Port.NewCells();
+        nome.Port.Cells sub = nome.Port.NewCells();
+        nome.Port.Cells pw = nome.Port.NewCells();
+        nome.Port.Cells pnext = nome.Port.NewCells();
+        nome.Port.Cells pb = nome.Port.NewCells();
+        nome.Port.Cells plist = nome.Port.NewCells();
+        nome.Port.Cells pcand = nome.Port.NewCells();
+        nome.Port.Cells nb = nome.Port.NewCells();
+        nome.Port.Cells pchanged = nome.Port.NewCells();
+        nome.Port.Cells work = nome.Port.NewCells();
+        nome.Port.Cells first = nome.Port.NewCells();
+        nome.Port.Cells flog = nome.Port.NewCells();
+        nome.Port.Cells fits = nome.Port.NewCells();
+        nome.Port.Cells tick = nome.Port.NewCells();
+        nome.Port.Cells picked = nome.Port.NewCells();
+        nome.Port.Cells hent = nome.Port.NewCells();
+        nome.Port.Cells hrows = nome.Port.NewCells();
+        nome.Port.Cells rowsof = nome.Port.NewCells();
+        nome.Port.Cells parents = nome.Port.NewCells();
+        nome.Port.Cells pmark = nome.Port.NewCells();
+        nome.Port.Cells pix = nome.Port.NewCells();
+        nome.Port.Cells rwWidths = nome.Port.NewCells();
+        nome.Port.Cells rwUbidi = nome.Port.NewCells();
+        nome.Port.Cells rwUp = nome.Port.NewCells();
+        nome.Port.Cells rwBparents = nome.Port.NewCells();
+        nome.Port.Cells rwBface = nome.Port.NewCells();
+        nome.Port.Cells rwSeen = nome.Port.NewCells();
+        nome.Port.Cells rwOwidths = nome.Port.NewCells();
+        nome.Port.Cells rwTouched = nome.Port.NewCells();
+        nome.Port.Cells rwMark = nome.Port.NewCells();
+        nome.Port.Cells rwBix = nome.Port.NewCells();
+        nome.Port.Cells rwBlist = nome.Port.NewCells();
+        int sbase = 0;
+        int stamp = 0;
+        int going = 1;
+        int p = 0;
+        int relaid = 0;
+        int live = 1;
+        int deep = 0;
+        nome.Port.CellsFill(first, nbx, -1);
+        nome.Port.CellsFill(fits, nbx, 0);
+        nome.Port.CellsFill(tick, nbx, 0);
+        nome.Port.CellsFill(picked, nbx, 0);
+        nome.Port.CellsFill(rowsof, nbx, 0);
+        nome.Port.CellsFill(pmark, nbx, 0);
+        Round.RdBixParents(boxes, kids, parents);
+        int w = Round.RdBandsStride();
+        int r = 0;
+        while ((r * w) < nome.Port.CellsLen(tbands)) {
+            int rp = nome.Port.CellsAt(tbands, r * w);
+            if ((rp >= 0) && (rp < nbx)) {
+                nome.Port.CellsSet(rowsof, rp, 1);
+            }
+            r += 1;
+        }
+        if (nome.Port.CellsLen(intrParents) == 0) {
+            Textfaces.TfBoxParents(boxes, kids, intrParents);
+        }
+        going = Round.RdPagesOpen(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, room, mode, dir, 1, -1, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), prec, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), work, pst);
+        while (going == 1) {
+            p = nome.Port.CellsLen(pagefrags);
+            // THE STARTS KEPT ARE THOSE OF THE PAGE BEFORE THE FIRST PAGE
+            // OF A PARAGRAPH STILL OPEN AT THE LAST PAGE'S END, and of the
+            // page before this one: no re-fit goes back further.
+            if ((p > 0) && ((p - 1) < nome.Port.CellsLen(poff))) {
+                int low = p;
+                int q2 = nome.Port.CellsAt(poff, p - 1);
+                int qe = nome.Port.CellsLen(pall);
+                if (p < nome.Port.CellsLen(poff)) {
+                    qe = nome.Port.CellsAt(poff, p);
+                }
+                while (q2 < qe) {
+                    int ob = nome.Port.CellsAt(pall, q2 + 1);
+                    int ofr = nome.Port.CellsAt(pall, q2 + 2);
+                    if ((ob >= 0) && (ob < nbx)) {
+                        if ((Blocklayout.BlLineCount(lines, ob) > 0) && (Fragment.FrIsComplete(frags, ofr) == 0)) {
+                            if ((nome.Port.CellsAt(first, ob) >= 0) && (nome.Port.CellsAt(first, ob) < low)) {
+                                low = nome.Port.CellsAt(first, ob);
+                            }
+                        }
+                    }
+                    q2 += 5;
+                }
+                low -= 1;
+                if (low < 0) {
+                    low = 0;
+                }
+                if (low > sbase) {
+                    int cutAt = low - sbase;
+                    int cut = nome.Port.CellsLen(states);
+                    nome.Port.Cells kept2 = nome.Port.NewCells();
+                    int c3 = 0;
+                    int moved = 0;
+                    if (cutAt < nome.Port.CellsLen(sidx)) {
+                        cut = nome.Port.CellsAt(sidx, cutAt);
+                    }
+                    // The arena is compacted only once what it no longer
+                    // needs outweighs what it keeps: a start is a token per
+                    // box, and copying the kept ones every page was most of
+                    // the loop's own cost.
+                    if (cut > (nome.Port.CellsLen(states) - cut)) {
+                        nome.Port.CellsAppend(kept2, states, cut, nome.Port.CellsLen(states) - cut);
+                        nome.Port.CellsDrop(states, 0);
+                        nome.Port.CellsAppend(states, kept2, 0, nome.Port.CellsLen(kept2));
+                        moved = cut;
+                    }
+                    while ((c3 + cutAt) < nome.Port.CellsLen(sidx)) {
+                        nome.Port.CellsSet(sidx, c3, nome.Port.CellsAt(sidx, c3 + cutAt) - moved);
+                        c3 += 1;
+                    }
+                    nome.Port.CellsDrop(sidx, c3);
+                    sbase = low;
+                }
+            }
+            // PAGE p'S START, kept; a page laid out again drops what
+            // was kept, placed and first seen from it on.
+            if ((p - sbase) < nome.Port.CellsLen(sidx)) {
+                nome.Port.CellsDrop(states, nome.Port.CellsAt(sidx, p - sbase));
+                nome.Port.CellsDrop(sidx, p - sbase);
+            }
+            if (p < nome.Port.CellsLen(poff)) {
+                nome.Port.CellsDrop(pall, nome.Port.CellsAt(poff, p));
+                nome.Port.CellsDrop(poff, p);
+            }
+            while ((nome.Port.CellsLen(flog) > 0) && (nome.Port.CellsAt(flog, nome.Port.CellsLen(flog) - 1) >= p)) {
+                nome.Port.CellsSet(first, nome.Port.CellsAt(flog, nome.Port.CellsLen(flog) - 2), -1);
+                nome.Port.CellsDrop(flog, nome.Port.CellsLen(flog) - 2);
+            }
+            nome.Port.CellsPush(sidx, nome.Port.CellsLen(states));
+            Round.RdPageStartState(frags, links, results, struts, kidbuf, pagefrags, prec, tokens, pst, ps);
+            nome.Port.CellsAppend(states, ps, 0, nome.Port.CellsLen(ps));
+            going = Round.RdPagesStep(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, room, mode, dir, 1, -1, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), prec, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), work, pst);
+            nome.Port.CellsPush(poff, nome.Port.CellsLen(pall));
+            if ((nome.Port.CellsLen(pagefrags) > p) && (nome.Port.CellsAt(pagefrags, p) >= 0)) {
+                int at = nome.Port.CellsAt(poff, p);
+                int fmin = p;
+                int floats = 0;
+                int k = 0;
+                int isfirst = 0;
+                if (p == 0) {
+                    isfirst = 1;
+                }
+                Round.RdPlacePageIn(frags, links, psizes, model, facts, nome.Port.CellsAt(pagefrags, p), p, inline, room, isfirst, pall);
+                // Each box's first page, and the paragraphs whole by
+                // this page's end that may be fitted again.
+                stamp += 1;
+                nome.Port.CellsDrop(plist, 0);
+                k = at;
+                while (k < nome.Port.CellsLen(pall)) {
+                    int box = nome.Port.CellsAt(pall, k + 1);
+                    int frag = nome.Port.CellsAt(pall, k + 2);
+                    if ((box >= 0) && (box < nbx)) {
+                        if (nome.Port.CellsAt(first, box) < 0) {
+                            nome.Port.CellsSet(first, box, p);
+                            nome.Port.CellsPush(flog, box);
+                            nome.Port.CellsPush(flog, p);
+                        }
+                        if (Round.RdIsFloat(facts, model, box) == 1) {
+                            floats = 1;
+                        }
+                        if ((live == 1) && ((nome.Port.CellsAt(tick, box) != stamp) && (nome.Port.CellsAt(fits, box) < 4))) {
+                            if ((Blocklayout.BlLineCount(lines, box) > 0) && (Fragment.FrIsComplete(frags, frag) == 1)) {
+                                nome.Port.CellsSet(tick, box, stamp);
+                                nome.Port.CellsPush(plist, box);
+                                if (nome.Port.CellsAt(first, box) < fmin) {
+                                    fmin = nome.Port.CellsAt(first, box);
+                                }
+                            }
+                        }
+                    }
+                    k += 5;
+                }
+                // A paragraph begun on an earlier page reads the floats of
+                // every page it is on.
+                if (fmin < p) {
+                    int q = nome.Port.CellsAt(poff, fmin);
+                    while ((floats == 0) && (q < at)) {
+                        int qb = nome.Port.CellsAt(pall, q + 1);
+                        if ((qb >= 0) && (qb < nbx)) {
+                            if (Round.RdIsFloat(facts, model, qb) == 1) {
+                                floats = 1;
+                            }
+                        }
+                        q += 5;
+                    }
+                }
+                if (floats == 0) {
+                    int j = 0;
+                    int keep = 0;
+                    while (j < nome.Port.CellsLen(plist)) {
+                        if (nome.Port.CellsAt(rowsof, nome.Port.CellsAt(plist, j)) == 1) {
+                            nome.Port.CellsSet(plist, keep, nome.Port.CellsAt(plist, j));
+                            keep += 1;
+                        }
+                        j += 1;
+                    }
+                    nome.Port.CellsDrop(plist, keep);
+                }
+                if (nome.Port.CellsLen(plist) > 0) {
+                    nome.Port.CellsDrop(sub, 0);
+                    nome.Port.CellsAppend(sub, pall, nome.Port.CellsAt(poff, fmin), nome.Port.CellsLen(pall) - nome.Port.CellsAt(poff, fmin));
+                    PjSortCells(plist);
+                    if (floats == 1) {
+                        int j2 = 0;
+                        while (j2 < nome.Port.CellsLen(plist)) {
+                            nome.Port.CellsSet(pmark, nome.Port.CellsAt(plist, j2), 1);
+                            j2 += 1;
+                        }
+                        Round.RdLineWindows(frags, sub, lines, heights, model, brk, pnext, pw);
+                        Round.RdParaBandsOf(frags, sub, boxes, kids, facts, model, lines, pw, shapes, parents, plist, pmark, pix, pb);
+                        j2 = 0;
+                        while (j2 < nome.Port.CellsLen(plist)) {
+                            nome.Port.CellsSet(pmark, nome.Port.CellsAt(plist, j2), 0);
+                            j2 += 1;
+                        }
+                    } else {
+                        nome.Port.CellsDrop(pb, 0);
+                    }
+                    if (PjPageCands(plist, pb, tbands, picked, rnd, pins, hent, hrows, pcand, nb) > 0) {
+                        PjBandsReplace(tbands, nb, rowsof);
+                        if (Textpass.TpRefitIn(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, faces, facts, model, lines, heights, roundIntr, tbands, auto, tc, tdata, tdirty, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, root, tkept, tlmpost, tlbpost, trtexts, pchanged, pcand, rwWidths, rwUbidi, rwUp, rwBparents, rwBface, rwSeen, rwOwidths, rwTouched, rwMark, rwBix, rwBlist) < 0) {
+                            live = 0;
+                        } else {
+                            int back = p;
+                            int c = 0;
+                            while (c < nome.Port.CellsLen(pcand)) {
+                                int cb = nome.Port.CellsAt(pcand, c);
+                                nome.Port.CellsSet(fits, cb, nome.Port.CellsAt(fits, cb) + 1);
+                                if (Round.RdBlockFlowChain(boxes, facts, model, parents, cb) == 0) {
+                                    deep = 1;
+                                }
+                                if (nome.Port.CellsAt(first, cb) < back) {
+                                    back = nome.Port.CellsAt(first, cb);
+                                }
+                                c += 1;
+                            }
+                            Intrinsic.InReplaceChanged(intrParents, roundIntr, pchanged, intr, intrDirty);
+                            Intrinsic.InFillChanged(boxes, kids, facts, model, intr, t, rows, intrDirty, broot);
+                            // BACK TO THE PAGE BEFORE THE FIRST PAGE OF ANY PARAGRAPH
+                            // FITTED AGAIN: where that page breaks depends on the
+                            // paragraph after its last line (orphans, widows, a
+                            // break it avoids), so it may now hold the paragraph's
+                            // first lines, or lose its own.
+                            back -= 1;
+                            if (back < sbase) {
+                                back = sbase;
+                            }
+                            if (back < 0) {
+                                back = 0;
+                            }
+                            int s0 = nome.Port.CellsAt(sidx, back - sbase);
+                            int s1 = nome.Port.CellsLen(states);
+                            if (((back - sbase) + 1) < nome.Port.CellsLen(sidx)) {
+                                s1 = nome.Port.CellsAt(sidx, (back - sbase) + 1);
+                            }
+                            nome.Port.CellsDrop(ps, 0);
+                            nome.Port.CellsAppend(ps, states, s0, s1 - s0);
+                            Round.RdPageRewind(frags, links, results, struts, kidbuf, pagefrags, prec, tokens, pst, ps);
+                            going = 1;
+                            relaid += 1;
+                        }
+                    }
+                }
+            }
+        }
+        Round.RdPagesClose(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, room, mode, dir, 1, -1, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), prec, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), work, pst);
+        // A PARAGRAPH FITTED AGAIN OUTSIDE NORMAL BLOCK FLOW -- in a flex
+        // or grid container, a table, a column set, a float -- may change
+        // how a page before its own was laid out (a column flex container
+        // measures every item on every page), so the document is laid out
+        // once more from the first page with the text as it now is.
+        if (deep == 1) {
+            Round.RdPrintedBreak(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, room, mode, dir);
+        } else {
+            Round.RdTokenPages(frags, links, pagefrags, pages);
+            Fragment.FrBoxState(frags, pages, Boxtree.BxCount(boxes), state);
+        }
+        return relaid;
+    }
     internal static int PjRun(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells wmd, nome.Port.Cells imgs, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells shapes, nome.Port.Cells gnames, nome.Port.Cells gtext, nome.Port.Cells auto, nome.Port.Cells tlinks, nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells @out, nome.Port.Cells info, nome.Port.Cells cpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells pgen, nome.Port.Cells pimg, nome.Port.Cells gcx, nome.Port.Cells style, nome.Port.Cells sindex, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Cells geo, int broot, int inline, int firstRoom, int nextRoom, int mode, int dir, int root, int vw, int vh, nome.Port.Cells cimg) {
         // SPEC 2.2's loop over a document already cascaded and boxed:
         // the text, the shrink passes, then rounds until `nome.settle`
@@ -1151,6 +1682,8 @@ public static class Projloop {
             if (flow == 1) {
                 int noteProg = Round.RdProjectionProgression(brk, broot, mode, dir);
                 Footflow.FlRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, cuts, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, footer, flinks, fanchors, funi, praw, pcache, nome.Port.BytesBlob(ptext), pnames, pused, pgroups, pframes, pbudget, gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, noteProg, broot, inline, nextRoom, mode, dir, atomics, fcalled);
+            } else if (((PjPageLocalOn() == 1) && ((flow == 0) && (rounds >= 1))) && (Textpass.TpRefitCan(boxes, faces, tkept, tlmpost, tlbpost, tmemo) == 1)) {
+                PjPageLocal(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, nextRoom, mode, dir, shapes, tbands, nodes, attrs, text, t, rows, sizes, lens, wmd, faces, auto, tc, tdata, tdirty, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, root, tkept, tlmpost, tlbpost, trtexts, roundIntr, intrParents, intrDirty, pins, rounds);
             } else if (sectionRoot >= 0) {
                 Round.RdPrintedFragsReusing(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, nextRoom, mode, dir, sectionRoot, sectionPath, sectionStarts, sectionDirty, sectionRecords, priorSections, priorFrags, priorLinks, priorResults, priorRoots, layoutWork);
                 Round.RdTokenPages(frags, links, pagefrags, pages);
@@ -1272,7 +1805,21 @@ public static class Projloop {
                             passMode = 2;
                             packText = 1;
                         }
-                        Textpass.TpTextPassIncChanges(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, passMode, changedParagraphs, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
+                        if ((PjPageLocalOn() == 1) && ((flow == 0) && (broot >= 0))) {
+                            // BA10c' (D1471): the first round's pass keeps its
+                            // rows, so the page-local fit can re-fit from the
+                            // next round on.
+                            nome.Port.CellsDrop(tkept, 0);
+                            nome.Port.CellsPush(tkept, -1);
+                            if (nome.Port.CellsLen(intrParents) == 0) {
+                                Textfaces.TfBoxParents(boxes, kids, intrParents);
+                            }
+                            Textpass.TpTextPassIncChanges(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, roundIntr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, passMode, changedParagraphs, tkept, tlmpost, tlbpost);
+                            nome.Port.CellsDrop(intr, 0);
+                            nome.Port.CellsAppend(intr, roundIntr, 0, nome.Port.CellsLen(roundIntr));
+                        } else {
+                            Textpass.TpTextPassIncChanges(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, passMode, changedParagraphs, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
+                        }
                     }
                     if ((broot >= 0) && ((flow == 1) || (rounds == 1))) {
                         if (((tracks > 0) || (tables > 0)) && (xchanged > 0)) {

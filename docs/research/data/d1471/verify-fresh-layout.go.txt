@@ -1,0 +1,34 @@
+package projloop
+
+import (
+	"fmt"
+	"os"
+	"nome/port"
+)
+
+func dbgCopy(a *port.Cells) []int32 { return append([]int32(nil), a.V...) }
+
+func dbgCmpPages(f1, p1 []int32, frags, pagefrags *port.Cells) {
+	f2, p2 := frags.V, pagefrags.V
+	fmt.Fprintf(os.Stderr, "PAGES local=%d fresh=%d frags local=%d fresh=%d\n", len(p1), len(p2), len(f1), len(f2))
+	n := len(p1)
+	if len(p2) < n { n = len(p2) }
+	for i := 0; i < n; i++ {
+		if p1[i] != p2[i] {
+			fmt.Fprintf(os.Stderr, "first page whose fragment index differs: %d (%d vs %d)\n", i, p1[i], p2[i])
+			break
+		}
+	}
+	nd := 0
+	defer func() { fmt.Fprintln(os.Stderr, "DIFFCELLS", nd) }()
+	m := len(f1)
+	if len(f2) < m { m = len(f2) }
+	for i := 0; i < m; i++ {
+		if f1[i] != f2[i] {
+			if nd < 12 {
+				fmt.Fprintf(os.Stderr, "frag cell differing: row %d field %d box %d (%d vs %d)\n", i/23, i%23, f2[(i/23)*23], f1[i], f2[i])
+			}
+			nd++
+		}
+	}
+}

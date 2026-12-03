@@ -1,0 +1,124 @@
+;; Does the page-local fit (BA10c', D1471) keep the round's bands in the
+;; round's own form, and does a paragraph that breaks itself settle?
+;;
+;; `pj-page-local` (kin/projloop.kin) lays the document out a page at a time:
+;; the paragraphs whole by a page's end are banded by the floats on their own
+;; pages, the ones whose rows moved are fitted again, and the pages from the
+;; first of them are laid out again. Its termination is two rules, which these
+;; laws hold it to:
+;;
+;; - THE ROWS IT WRITES ARE IN THE ROUND'S FORM: in paragraph order, a pinned
+;;   paragraph's pin first (`rd-bands-merge`). Otherwise the round's own
+;;   `T(n+1)` never equals what the page loop fitted against, and the loop
+;;   never settles -- the first version of D1471 ran every book into the cap.
+;; - THE PIN RULE (D1069), PAGE BY PAGE: a paragraph whose new rows it was
+;;   broken with before in the round is pinned to the union of its rows since,
+;;   and a pinned paragraph whose rows come back inside its pin is no longer a
+;;   candidate. A self-breaking paragraph (fixpoint.md §3) is fitted at most
+;;   twice more.
+;;
+;; Rows are six cells: paragraph, side, inline start, inline end, block start,
+;; block end.
+(ns nome.pagelocaltest
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.test :refer [deftest assert-eq new-cells]]
+            [nome.port :refer [cells-push cells-drop cells-at cells-len cells-fill]]
+            [nome.projloop :refer [pj-rows-for pj-bands-put pj-page-cands pj-bands-replace]]
+            [kin.lang :refer [defn return let set while if do comment
+                              + - * < > <= >= == != quot]]))
+
+(defn ^I32 row [^:mut ^Cells a ^I32 para ^I32 bs ^I32 be]
+  (comment "One float row for `para`: a line-left float 0..100, block `bs`..`be`.")
+  (cells-push a para) (cells-push a 0) (cells-push a 0) (cells-push a 100)
+  (cells-push a bs) (cells-push a be)
+  (return (cells-len a)))
+
+(defn ^I32 paras [^Cells a]
+  (comment "Each row's paragraph, as one number a decimal digit per row.")
+  (let [^:mut ^I32 i 0 ^:mut ^I32 v 0]
+    (while (< (* i 6) (cells-len a))
+      (do (set v (+ (* v 10) (cells-at a (* i 6))))
+          (set i (+ i 1))))
+    (return v)))
+
+(deftest test-a-paragraph-s-rows-go-in-in-paragraph-order
+  (let [^Cells bands (new-cells) ^Cells two (new-cells) ^Cells none (new-cells)
+        ^Cells got (new-cells) ^Cells eight (new-cells)]
+    (row bands 3 0 10) (row bands 7 0 20) (row bands 9 0 30)
+    (row two 5 0 40) (row two 5 50 60)
+    (assert-eq (pj-bands-put bands 5 two) 5 "two rows in")
+    (assert-eq (paras bands) 35579 "before the first later paragraph")
+    (assert-eq (pj-rows-for bands 5 got) 12 "both of paragraph 5's rows")
+    (assert-eq (cells-at got 11) 60 "in their order")
+    (assert-eq (pj-bands-put bands 7 none) 4 "no rows: paragraph 7's go")
+    (assert-eq (paras bands) 3559 "and nothing else moves")
+    (row eight 8 0 70) (row eight 8 80 90)
+    (assert-eq (pj-bands-put bands 8 eight) 6 "a paragraph between")
+    (assert-eq (paras bands) 355889 "lands between")
+    (row none 9 0 1)
+    (assert-eq (pj-bands-put bands 9 none) 6 "a paragraph's rows replaced")
+    (assert-eq (pj-rows-for bands 9 got) 6 "one row")
+    (assert-eq (cells-at got 5) 1 "the new one")
+    (assert-eq (pj-rows-for bands 4 got) 0 "a paragraph with none")
+    (assert-eq (pj-rows-for bands 0 got) 0 "before every row")
+    (assert-eq (pj-rows-for bands 12 got) 0 "after every row")))
+
+(deftest test-a-paragraph-that-comes-back-is-pinned-and-settles
+  (let [^Cells tbands (new-cells) ^Cells pbands (new-cells) ^Cells pins (new-cells)
+        ^Cells picked (new-cells) ^Cells hent (new-cells) ^Cells hrows (new-cells)
+        ^Cells cand (new-cells) ^Cells nb (new-cells) ^Cells list (new-cells)
+        ^Cells rowsof (new-cells) ^Cells got (new-cells)]
+    (cells-fill picked 10 0)
+    (cells-fill rowsof 10 0)
+    (cells-push list 4)
+    (comment "THE ROUND BROKE PARAGRAPH 4 BESIDE A (0..10), and its page's")
+    (comment "float now says B (0..20): a candidate, B its new rows.")
+    (row tbands 2 0 5) (row tbands 4 0 10)
+    (row pbands 4 0 20)
+    (assert-eq (pj-page-cands list pbands tbands picked 1 pins hent hrows cand nb) 1
+               "B is not A")
+    (assert-eq (cells-at cand 0) 4 "paragraph 4")
+    (assert-eq (cells-at nb 1) 6 "one row")
+    (assert-eq (cells-at nb 7) 20 "B")
+    (assert-eq (cells-len pins) 0 "nothing pinned yet")
+    (pj-bands-replace tbands nb rowsof)
+    (assert-eq (cells-at rowsof 4) 1 "paragraph 4 has rows")
+    (comment "BROKEN BESIDE B, THE PAGE SAYS A AGAIN: the self-break class.")
+    (cells-drop pbands 0) (row pbands 4 0 10)
+    (assert-eq (pj-page-cands list pbands tbands picked 1 pins hent hrows cand nb) 1
+               "fitted once more")
+    (assert-eq (cells-at nb 1) 12 "against both rows")
+    (assert-eq (pj-rows-for pins 4 got) 12 "and pinned to both")
+    (assert-eq (cells-at got 5) 10 "A first, as it was first")
+    (assert-eq (cells-at got 11) 20 "then B")
+    (pj-bands-replace tbands nb rowsof)
+    (assert-eq (paras tbands) 244 "in paragraph order")
+    (comment "AND IT SETTLES: whichever of the two the page says next, the")
+    (comment "round's form of it is the pin, which is what it was broken with.")
+    (assert-eq (pj-page-cands list pbands tbands picked 1 pins hent hrows cand nb) 0
+               "A again is no change")
+    (cells-drop pbands 0) (row pbands 4 0 20)
+    (assert-eq (pj-page-cands list pbands tbands picked 1 pins hent hrows cand nb) 0
+               "nor is B")
+    (comment "A NEW ROW BESIDE THE PIN IS A CHANGE, the pin grown by it.")
+    (cells-drop pbands 0) (row pbands 4 0 30)
+    (assert-eq (pj-page-cands list pbands tbands picked 1 pins hent hrows cand nb) 1
+               "C is new")
+    (assert-eq (cells-at nb 1) 18 "the pin, then C")
+    (assert-eq (cells-at nb 19) 30 "C last")))
+
+(deftest test-a-paragraph-whose-rows-hold-is-left-alone
+  (let [^Cells tbands (new-cells) ^Cells pbands (new-cells) ^Cells pins (new-cells)
+        ^Cells picked (new-cells) ^Cells hent (new-cells) ^Cells hrows (new-cells)
+        ^Cells cand (new-cells) ^Cells nb (new-cells) ^Cells list (new-cells)]
+    (cells-fill picked 10 0)
+    (cells-push list 3) (cells-push list 6)
+    (row tbands 3 0 10) (row pbands 3 0 10)
+    (assert-eq (pj-page-cands list pbands tbands picked 1 pins hent hrows cand nb) 0
+               "the same rows, and no rows at all, are no change")
+    (assert-eq (cells-len hent) 0 "and nothing is remembered")
+    (comment "A PARAGRAPH THAT LOSES ITS FLOAT is a change to no rows.")
+    (cells-drop pbands 0)
+    (assert-eq (pj-page-cands list pbands tbands picked 1 pins hent hrows cand nb) 1
+               "its rows are gone")
+    (assert-eq (cells-at nb 1) 0 "to none")))
