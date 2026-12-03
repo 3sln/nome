@@ -1,0 +1,49 @@
+D1460: BA10 re-validation, main 8bbb90dd (D1458), 2026-12-02, load 11-16 on 10 cores.
+Builds: `kin/scripts/driver build` tree of main; bench/path10x/native.sh harnesses;
+a probe copy of smalldocsgo.go printing Projection.Rounds/Settled/TextCache/LayoutWork.
+Workloads: bench/path10x/workloads.py; nf-<w> = the same HTML with `.aside { float: none; ... }`
+(the only float rule of the bench book; D1337's ablation). One run each, retired
+instructions from /usr/bin/time -l (Go at GOGC=off).
+
+ROUNDS (Go probe)                    pages rounds broken replayed  laid reused
+book12                                  96     7    3679   17153    296   280
+nf-book12                              100     2    3516    2436    100     0
+book48                                 384     7   14644   80332   1160  1528
+nf-book48                              393     2   14032    9712    393     0
+book192                               1536     8   58380  320916   4600  6152
+nf-book192                            1568     2   56052   38772   1568     0
+realistic12                            101     5    4540   14258      0     0
+nf-realistic12                         108     3    4002    5397      0     0
+realistic48                            394     5   18391   56591      0     0
+nf-realistic48                         418     3   16287   33701      0     0
+colbook12                               96     7    3666   17075      0     0
+nf-colbook12                           100     2    3503    2423      0     0
+gridbook12                              96     7    6036   14705      0     0
+nf-gridbook12                          100     2    5926       0      0     0
+mixed (200 docs)                     every document 2 rounds
+invoices (100 docs)                  every document 2 rounds
+
+INSTRUCTIONS (G)          Go GOGC=off            Rust
+                       base     nf    delta   base     nf    delta
+book12                 8.354   7.129  -14.7%
+book48                32.650  27.679  -15.2%  19.230  16.403  -14.7%
+book192              135.238 114.794  -15.1%
+realistic12           16.189  11.723  -27.6%
+realistic48           64.925  51.211  -21.1%  37.439  29.785  -20.4%
+colbook12             12.105   7.461  -38.4%   6.872   4.403  -35.9%
+gridbook12            33.882  11.153  -67.1%  18.532   6.554  -64.6%
+
+GO CPU PROFILE (GOGC=off, pprof), pjRun's callees, share of all samples:
+book192 (11.57 s): first and shrink passes TpTextPassInc 2.48 s (21.4%);
+  rounds' passes TpTextPassIncChanges 0.58 s (5.0%); every round's layout
+  RdPrintedFragsReusing 0.79 s (6.8%); RdParaBands 0.07 s; emit 2.40 s (20.7%).
+book48 (2.79 s): TpTextPassInc 0.45 s; TpTextPassIncChanges 0.11 s (3.9%);
+  RdPrintedFragsReusing 0.17 s (6.1%).
+realistic12 (1.38 s): FlRun 0.17 s (12.3%); TpTextPassIncChanges 0.10 s (7.2%);
+  FgBands 0.08 s (5.8%); TpTextPassInc 0.11 s.
+colbook12 (0.86 s): RdPrintedBreak 0.15 s (17.4%, no segments: every round lays
+  out the whole book); TpTextPassInc 0.05 s; TpTextPassIncChanges 0.01 s.
+
+MODULE GRAPH (gen/go imports): nome/textpass imports nome/round and
+nome/blocklayout; nome/para imports nome/blocklayout; nome/round imports
+nome/blocklayout. bl-layout calling tp-fit would be an import cycle.

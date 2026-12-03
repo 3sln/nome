@@ -156,3 +156,129 @@ round for page numbers stays.
 | BA10b | `ex-band` from the floats layout has placed (§3.2), filled but unread | identical | an `ex-band` law against `rd-para-bands` on the float corpus |
 | BA10c | `tp-fit` called from `bl-layout` behind a projection flag; with the flag set, non-cycling documents must render the same bytes as the round loop | identical with the flag off | the inventory with the flag on: every difference is a §4 class |
 | BA10d | the flag on by default; SPEC §2.2.1 amended; the round loop keeps only §3.5's feedback | changes once | engine rows for each fixpoint.md §3 case; the inventory rebaselined with raster equality where the bands agree |
+
+## 8. Re-validation (D1460, 2026-12-02)
+
+The owner approved BA10 on one condition: "if it's still correct and offers
+significant performance gains". D1460 checked both on main D1458
+(`8bbb90dd`). Raw numbers are in [data/d1460/perf.txt](data/d1460/perf.txt).
+
+**Verdict.** The gain is significant: 15% of every stock book and 20–28% of
+the realistic books, with much more on the column and grid books. But the
+design in §3 cannot be built as written, so no slice landed. §8.3 replaces
+§7's slices.
+
+### 8.1 What BA10 can still win
+
+The ceiling is D1337's ablation: the same book with its one float rule
+(`.aside`) set to `float: none`. Without the float, every book settles in
+the floor of 2 rounds, or 3 with page references. The ablation also drops
+the float's own layout, so it slightly overstates the gain. It also has 3–6%
+more pages, which understates it.
+
+| Workload | Rounds | Go instructions | Rust instructions |
+|---|---|---:|---:|
+| book12 | 7 → 2 | −14.7% | |
+| book48 | 7 → 2 | −15.2% | −14.7% |
+| book192 | 8 → 2 | −15.1% | |
+| realistic12 | 5 → 3 | −27.6% | |
+| realistic48 | 5 → 3 | −21.1% | −20.4% |
+| colbook12 | 7 → 2 | −38.4% | −35.9% |
+| gridbook12 | 7 → 2 | −67.1% | −64.6% |
+| mixed, invoices | 2 (every document) | 0 | 0 |
+
+§5 estimated −7 to −9% on the stock book. Today's ceiling is higher, because
+BA5, BA9, BA4 and checkpoint 6's fixes shrank the rest of the run but not the
+rounds.
+
+Where the rounds' price goes (Go `pprof`, `GOGC=off`):
+
+- **book192.** The text passes of rounds 2 and later are 5.0% of all
+  samples. Layout over every round is 6.8%, and the band derivation 0.6%.
+- **colbook12 and gridbook12.** The book sits in one flex or grid
+  container, so BA5's segments never start, and each round lays out the
+  whole book again. On colbook12, `rd-printed-break` is 17% of all samples.
+  On gridbook12, the six extra layouts are two thirds of the run.
+- **realistic books.** A named page or a footnote takes the frame path:
+  `fl-run` and `fg-bands`, not `rd-printed-break`. Each of its 5 rounds is a
+  whole layout plus a mode-1 text pass that replays every clean paragraph.
+
+### 8.2 What no longer holds
+
+1. **`bl-layout` cannot call `tp-fit`.** `nome.textpass` requires
+   `nome.round` (`rd-ib-layout`: the text pass lays out inline-blocks) and
+   `nome.blocklayout`. `nome.para`, which holds `pa-lines-band-x`, requires
+   `nome.blocklayout` for the model readers (`bm-*`). So fitting inside
+   `bl-layout` (§3.3, BA10c) would be an import cycle in all four hosts
+   (`gen/go/textpass` imports `nome/round` and `nome/blocklayout`). It needs
+   one of two changes:
+   - the model readers and the line fitter moved below `blocklayout`, with
+     every `:refer` that names them; or
+   - the fit driven from a module above all three, which is §8.3.
+2. **BA10a alone buys under 1%.** Its gain is that a re-broken paragraph
+   stops reshaping. book48 re-breaks only 612 more paragraphs than its
+   float-free ablation (14,644 against 14,032). The band-free share of
+   those, about 40%, is under 1% of the run. The rounds' cost is the
+   **floor**: each later pass walks the whole document (`tf-line-metrics`,
+   `lc-plan`, `bl-content-inline`, the bidi rows, the snapshot taint) and
+   replays every clean paragraph (80,332 replays on book48, against 9,712
+   without the float). The rounds' layouts are the other part of the cost.
+   The split saves neither.
+3. **A unit of fitting is not always one paragraph.** Since D1428 and
+   D1435, `tp-clamp-run` breaks all of a `line-clamp` container's
+   paragraphs together, sharing out its N lines. Inline-blocks are laid out
+   by the text pass in post-order (D1252, `rd-ib-layout`). Any fit entry
+   point has to take a clamp run, and an inline-block's paragraph before
+   the paragraph that holds it.
+4. **The frame path is not covered.** §3 and §7 name `rd-printed-break`
+   only. Realistic books (named pages, footnotes, margin boxes) settle in
+   `fl-run`, with bands from `fg-bands` and windows from `fg-windows`.
+   Their rounds are the largest share in absolute terms (−21 to −28%).
+
+What still holds:
+
+- §1, §2 and §3.5: the browser's order, and the feedback the rounds keep.
+- §4's classes of byte change.
+- The floats: D1439 keeps a formatting-context root's border box off the
+  floats inside layout. That leaves paragraphs as the only consumers of
+  bands that layout does not compute in place.
+- D1447's inline containing blocks read the text pass's line pieces after
+  the loop (`ir-cb-rects`, `tstat`), so they are unaffected.
+- The flex and grid bounds (D1429–D1433) read the same `lines` and
+  `heights` arenas as before.
+
+### 8.3 The revised slices
+
+The fit moves to the page, not into `bl-layout`. A new driver in a module
+above `textpass`, `round` and `blocklayout`, or in `projloop` itself, runs
+the following loop for each page:
+
+1. Lay the page out from its token.
+2. Derive the bands of the paragraphs placed on it, from the floats placed
+   on it (`rd-para-bands` restricted to the page).
+3. Re-fit only the paragraphs whose bands changed.
+4. Lay the same page out again from the same token, until the page is
+   consistent with its own floats.
+
+The next page then starts from a settled page. A float still bands only the
+paragraphs after it on its own page, as §9.5.1 rule 6 and today's box-id
+filter require. The self-break class (fixpoint.md §3) becomes a page-local
+loop. It keeps D1069's pin rule and a cap.
+
+| Slice | What | Bytes | Expected gain |
+|---|---|---|---|
+| BA10a′ | **An O(changed) re-fit entry** (`tp-refit`): the projection keeps the pass's per-box rows (`widths`, `lmetrics`, `up`, `bparents`, `ubidi`, `bface`, the clamp plan) from its last whole pass, and re-fits a list of paragraphs, or a whole clamp run, writing geometry only (mode 2). The paint rows stay packed after settling (`tp-pack-text`). The round loop's rounds 2 and later call it in place of `tp-text-pass-inc-changes`. | identical: same rounds, same state | up to the rounds' text floor: about 4–5% of the stock books, more on realistic books (7% of realistic12's samples) |
+| BA10b′ | `rd-page-frags-core` split into open, page and close steps, with per-page bands for the paragraphs a page holds; built, then read by nothing | identical | 0 |
+| BA10c′ | The page-local loop above, behind a projection flag, on both the `rd-printed-break` path and the `fl-run` path | identical with the flag off; with it on, every changed document is one of §4's classes | the rest of the ablation: the extra rounds' layouts (colbook12, gridbook12, realistic books) |
+| BA10d′ | The flag on by default; SPEC §2.2.1 amended; the inventory rebaselined once, with raster equality wherever the bands agree | changes once | as BA10c′ |
+
+BA10a′ is the right first slice. It is byte-identical, it is worth a few
+percent by itself, and BA10c′ needs it: re-fitting a page's paragraphs is
+only cheap if a re-fit is O(changed). The original BA10a split
+(`tp-prepare`/`tp-fit`) can follow inside it if a profile of `tp-refit`
+shows reshaping.
+
+A non-cycling document reaches one of the round loop's fixpoints under the
+page-local loop as well, but not necessarily the same one where several
+exist. So "identical with the flag on" is a claim the inventory has to
+test, as §4 says.
