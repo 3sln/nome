@@ -497,3 +497,93 @@ fn test_a_record_keeps_its_inline_rectangles_and_a_replay_writes_them() {
     crate::port::assert_eq(crate::port::cells_at(again, 14), 900, "to the last cell");
     crate::port::assert_eq(crate::port::cells_at(again, 12), 2180, "where they were");
 }
+pub(crate) fn ct_kept_rows(mut w: &mut crate::port::Cells, mut m: &mut crate::port::Cells, mut u: &mut crate::port::Cells, mut p: &mut crate::port::Cells, mut q: &mut crate::port::Cells) -> i32 {
+    // Five rows of five different lengths, each cell its own value.
+    ct_fill(w, 4, 0);
+    crate::port::cells_set(w, 1, 640);
+    crate::port::cells_set(w, 3, 1280);
+    ct_fill(m, 9, 7);
+    crate::port::cells_set(m, 0, -3);
+    crate::port::cells_set(m, 8, 11);
+    ct_fill(u, 8, 0);
+    crate::port::cells_set(u, 2, 1);
+    crate::port::cells_set(u, 3, 1);
+    ct_fill(p, 4, -1);
+    crate::port::cells_set(p, 1, 0);
+    crate::port::cells_set(p, 3, 1);
+    ct_fill(q, 3, 2);
+    crate::port::cells_set(q, 2, 0);
+    return 5;
+}
+#[test]
+fn test_a_round_s_pass_takes_back_the_per_box_rows_the_last_one_kept() {
+    // BA10a' (D1463): every row comes back cell for cell, whichever
+    // order they are taken in, with the math flag.
+    let kept: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let w: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let m: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let u: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let p: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let q: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    ct_kept_rows(w, m, u, p, q);
+    crate::port::assert_eq(tp_kept_store(kept, 4, 2, w, m, u, p, q, 1), tp_kept_header() + 28, "the header and the 28 cells of the five rows");
+    crate::port::assert_eq(tp_kept_math(kept), 1, "the math flag");
+    crate::port::cells_push(out, 99);
+    crate::port::assert_eq(tp_kept_take(kept, 4, out), 3, "the metric parents last");
+    crate::port::assert_eq(crate::port::cells_len(out), 3, "replacing what the arena held");
+    while i < 3 {
+        crate::port::assert_eq(crate::port::cells_at(out, i), crate::port::cells_at(q, i), "metric parents");
+        i += 1;
+    }
+    crate::port::assert_eq(tp_kept_take(kept, 1, out), 9, "the metrics");
+    i = 0;
+    while i < 9 {
+        crate::port::assert_eq(crate::port::cells_at(out, i), crate::port::cells_at(m, i), "metrics");
+        i += 1;
+    }
+    crate::port::assert_eq(tp_kept_take(kept, 0, out), 4, "the widths");
+    i = 0;
+    while i < 4 {
+        crate::port::assert_eq(crate::port::cells_at(out, i), crate::port::cells_at(w, i), "widths");
+        i += 1;
+    }
+    crate::port::assert_eq(tp_kept_take(kept, 2, out), 8, "the bidi rows");
+    i = 0;
+    while i < 8 {
+        crate::port::assert_eq(crate::port::cells_at(out, i), crate::port::cells_at(u, i), "bidi");
+        i += 1;
+    }
+    crate::port::assert_eq(tp_kept_take(kept, 3, out), 4, "the parents");
+    i = 0;
+    while i < 4 {
+        crate::port::assert_eq(crate::port::cells_at(out, i), crate::port::cells_at(p, i), "parents");
+        i += 1;
+    }
+}
+#[test]
+fn test_only_a_round_s_pass_over_the_same_boxes_and_faces_takes_kept_rows() {
+    // BA10a' (D1463): the first pass, the shrink passes and the
+    // frame path (`reuse` below 3) build their own; so does a pass over
+    // another box or face count, and a fontless pass keeps nothing.
+    let kept: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let w: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let m: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let u: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let p: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let q: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    ct_kept_rows(w, m, u, p, q);
+    crate::port::assert_eq(tp_kept_ready(kept, 4, 3, 2), 0, "nothing kept yet");
+    tp_kept_store(kept, 4, 2, w, m, u, p, q, 0);
+    crate::port::assert_eq(tp_kept_ready(kept, 4, 3, 2), 1, "a round's pass over the same document");
+    crate::port::assert_eq(tp_kept_ready(kept, 4, 2, 2), 0, "a mode-2 pass");
+    crate::port::assert_eq(tp_kept_ready(kept, 4, 1, 2), 0, "a mode-1 pass");
+    crate::port::assert_eq(tp_kept_ready(kept, 5, 3, 2), 0, "another box count");
+    crate::port::assert_eq(tp_kept_ready(kept, 4, 3, 3), 0, "another face count");
+    crate::port::assert_eq(tp_kept_ready(kept, 4, 3, 0), 0, "no faces");
+    crate::port::assert_eq(tp_kept_math(kept), 0, "no math");
+    crate::port::assert_eq(tp_kept_store(kept, 4, 0, w, m, u, p, q, 0), 0, "a fontless pass keeps nothing");
+    crate::port::assert_eq(crate::port::cells_len(kept), 0, "and drops what was kept");
+    crate::port::assert_eq(tp_kept_ready(kept, 4, 3, 2), 0, "so the next pass builds its own");
+}

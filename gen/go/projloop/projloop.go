@@ -1001,6 +1001,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	var tlmemo *port.Cells = port.NewCells()
 	var tpd *port.Cells = port.NewCells()
 	var twc *port.Cells = port.NewCells()
+	var tkept *port.Cells = port.NewCells()
 	var xsave *port.Cells = port.NewCells()
 	var xplan *port.Cells = port.NewCells()
 	var xup *port.Cells = port.NewCells()
@@ -1331,7 +1332,12 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 						textfaces.TfBoxParents(boxes, kids, intrParents)
 					}
 					packText = 1
-					textpass.TpTextPassIncChanges(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, roundIntr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 3, changedParagraphs)
+					// BA10a' (D1463): the per-box rows a round's pass
+					// keeps hold until the page references change the text.
+					if xchanged > 0 {
+						port.CellsDrop(tkept, 0)
+					}
+					textpass.TpTextPassIncChanges(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, roundIntr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 3, changedParagraphs, tkept)
 					intrinsic.InReplaceChanged(intrParents, roundIntr, changedParagraphs, intr, intrDirty)
 					intrinsic.InFillChanged(boxes, kids, facts, model, intr, t, rows, intrDirty, broot)
 				} else {
@@ -1340,7 +1346,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 						passMode = 2
 						packText = 1
 					}
-					textpass.TpTextPassIncChanges(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, passMode, changedParagraphs)
+					textpass.TpTextPassIncChanges(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, passMode, changedParagraphs, port.NewCells())
 				}
 				if (broot >= 0) && ((flow == 1) || (rounds == 1)) {
 					if ((tracks > 0) || (tables > 0)) && (xchanged > 0) {

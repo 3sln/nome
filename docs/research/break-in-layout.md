@@ -282,3 +282,71 @@ A non-cycling document reaches one of the round loop's fixpoints under the
 page-local loop as well, but not necessarily the same one where several
 exist. So "identical with the flag on" is a claim the inventory has to
 test, as §4 says.
+
+### 8.4 BA10a′, first step (D1463): the per-box rows kept across rounds
+
+A round's pass (`reuse` 3: rounds 2 and later on the page path) rebuilt
+five whole-document rows on every round:
+
+- the box parents (`tf-box-parents`);
+- each box's used content width (`bl-content-inline`);
+- the line metrics before any inline-block's are taken (`tf-line-metrics`);
+- the metric parents (`pa-metric-parents`);
+- the bidi rows.
+
+None of them changes between two round passes. D1463 keeps them in a
+projection arena (`tkept`, the `tp-kept-*` functions in `kin/textpass.kin`)
+and takes them back in the next round's pass. `projloop` empties the arena
+when the page references changed the text (`xchanged`). The frame path, the
+first pass and the shrink passes build their own rows, as before.
+
+**Why it is safe.** Inside the flow-0 round loop, only the text pass writes
+the model. Layout, the bands, the page references and the intrinsic fold
+take the model read-only, and kin's `^:mut` checking holds that. Whether the
+text pass's own writes reach what these rows read was checked by running,
+not by argument. A build was made in which every kept row is compared cell
+for cell with a fresh one, and the model is compared before and after a
+fresh `bl-content-inline`; any difference indexes out of range
+([data/d1463/verify.diff](data/d1463/verify.diff)). That build was run on
+two sets:
+
+- **The inventory's 1,696 inputs:** every tracked `test/` HTML, 200 small
+  documents, books 3–192, realistic 12/48, colbook12 and gridbook12. There
+  were no mismatches and no failures.
+- **`bb engine`:** 5,693 of 5,693 rows passed.
+
+A third build panicked whenever the path was taken, to find which inputs
+reach it at all. Eight of the 1,696 do: books 12–192, colbook12, gridbook12
+and css-writing-modes-4.html
+([data/d1463/kept-path-inputs.txt](data/d1463/kept-path-inputs.txt)).
+Books 3 and 6 settle before a third pass.
+
+**Measured** with `compare.py`, native arms, a warm-up and three alternating
+rounds, median retired instructions (Go `GOGC=off`). Main 32e9ca2d was
+compared against the same tree with the three changed modules swapped in.
+The load was 20–34. Every workload's bytes were the same.
+
+| Workload | Go | Rust |
+|---|---:|---:|
+| book12 | −1.35% | −1.19% |
+| book48 | −2.10% | −1.87% |
+| book192 | −1.20% | −2.75% |
+| realistic12, realistic48 | −0.4%, −0.1% | +0.4%, +0.2% |
+| colbook12, gridbook12 | −0.6%, −0.4% | −0.3%, −0.2% |
+| mixed, invoices | +0.4%, −0.0% | +0.2%, +0.3% |
+
+The rows that never take the path are inside run-to-run spread.
+
+**What is left of BA10a′.** The rest of the round pass's floor:
+
+- the per-box fills (`intr`, `last-base`, `bface`, `seen`, `owidths`) and
+  `tp-init-texts`;
+- `lc-plan`;
+- `tc-reuse-geometry` for every clean paragraph, which copies its `uni`
+  segment, because a re-broken paragraph names glyphs against the earlier
+  paragraphs' contributions in traversal order;
+- `tp-inline-block-metrics` for every box.
+
+An O(changed) entry needs a way around `uni`'s traversal order first: a
+per-paragraph `uni` key, or a re-broken paragraph naming its glyphs after
+the last clean one.

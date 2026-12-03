@@ -16,7 +16,9 @@
                                    tc-record tc-replay tc-snap tc-snap-taint
                                    tc-compact tc-forget tc-at tc-valid
                                    tc-stat-broken tc-stat-replayed tc-texts-at
-                                   tc-rects-on tc-rects-len]]
+                                   tc-rects-on tc-rects-len
+                                   tp-kept-ready tp-kept-store tp-kept-take
+                                   tp-kept-math tp-kept-header]]
             [nome.inlinerect :refer [ir-image-marker]]
             [nome.blocklayout :refer [bm-stride bm-border-box]]
             [nome.adjoin :refer [af-stride]]
@@ -427,3 +429,60 @@
     (assert-eq (cells-len again) 15 "box 1's rows survive compacting")
     (assert-eq (cells-at again 14) 900 "to the last cell")
     (assert-eq (cells-at again 12) 2180 "where they were")))
+
+(defn ^I32 ct-kept-rows [^:mut ^Cells w ^:mut ^Cells m ^:mut ^Cells u
+                         ^:mut ^Cells p ^:mut ^Cells q]
+  (comment "Five rows of five different lengths, each cell its own value.")
+  (ct-fill w 4 0) (cells-set w 1 640) (cells-set w 3 1280)
+  (ct-fill m 9 7) (cells-set m 0 -3) (cells-set m 8 11)
+  (ct-fill u 8 0) (cells-set u 2 1) (cells-set u 3 1)
+  (ct-fill p 4 -1) (cells-set p 1 0) (cells-set p 3 1)
+  (ct-fill q 3 2) (cells-set q 2 0)
+  (return 5))
+
+(deftest test-a-round-s-pass-takes-back-the-per-box-rows-the-last-one-kept
+  (comment "BA10a' (D1463): every row comes back cell for cell, whichever")
+  (comment "order they are taken in, with the math flag.")
+  (let [^Cells kept (new-cells) ^Cells w (new-cells) ^Cells m (new-cells)
+        ^Cells u (new-cells) ^Cells p (new-cells) ^Cells q (new-cells)
+        ^Cells out (new-cells) ^:mut ^I32 i 0]
+    (ct-kept-rows w m u p q)
+    (assert-eq (tp-kept-store kept 4 2 w m u p q 1) (+ (tp-kept-header) 28)
+               "the header and the 28 cells of the five rows")
+    (assert-eq (tp-kept-math kept) 1 "the math flag")
+    (cells-push out 99)
+    (assert-eq (tp-kept-take kept 4 out) 3 "the metric parents last")
+    (assert-eq (cells-len out) 3 "replacing what the arena held")
+    (while (< i 3) (do (assert-eq (cells-at out i) (cells-at q i) "metric parents") (set i (+ i 1))))
+    (assert-eq (tp-kept-take kept 1 out) 9 "the metrics")
+    (set i 0)
+    (while (< i 9) (do (assert-eq (cells-at out i) (cells-at m i) "metrics") (set i (+ i 1))))
+    (assert-eq (tp-kept-take kept 0 out) 4 "the widths")
+    (set i 0)
+    (while (< i 4) (do (assert-eq (cells-at out i) (cells-at w i) "widths") (set i (+ i 1))))
+    (assert-eq (tp-kept-take kept 2 out) 8 "the bidi rows")
+    (set i 0)
+    (while (< i 8) (do (assert-eq (cells-at out i) (cells-at u i) "bidi") (set i (+ i 1))))
+    (assert-eq (tp-kept-take kept 3 out) 4 "the parents")
+    (set i 0)
+    (while (< i 4) (do (assert-eq (cells-at out i) (cells-at p i) "parents") (set i (+ i 1))))))
+
+(deftest test-only-a-round-s-pass-over-the-same-boxes-and-faces-takes-kept-rows
+  (comment "BA10a' (D1463): the first pass, the shrink passes and the")
+  (comment "frame path (`reuse` below 3) build their own; so does a pass over")
+  (comment "another box or face count, and a fontless pass keeps nothing.")
+  (let [^Cells kept (new-cells) ^Cells w (new-cells) ^Cells m (new-cells)
+        ^Cells u (new-cells) ^Cells p (new-cells) ^Cells q (new-cells)]
+    (ct-kept-rows w m u p q)
+    (assert-eq (tp-kept-ready kept 4 3 2) 0 "nothing kept yet")
+    (tp-kept-store kept 4 2 w m u p q 0)
+    (assert-eq (tp-kept-ready kept 4 3 2) 1 "a round's pass over the same document")
+    (assert-eq (tp-kept-ready kept 4 2 2) 0 "a mode-2 pass")
+    (assert-eq (tp-kept-ready kept 4 1 2) 0 "a mode-1 pass")
+    (assert-eq (tp-kept-ready kept 5 3 2) 0 "another box count")
+    (assert-eq (tp-kept-ready kept 4 3 3) 0 "another face count")
+    (assert-eq (tp-kept-ready kept 4 3 0) 0 "no faces")
+    (assert-eq (tp-kept-math kept) 0 "no math")
+    (assert-eq (tp-kept-store kept 4 0 w m u p q 0) 0 "a fontless pass keeps nothing")
+    (assert-eq (cells-len kept) 0 "and drops what was kept")
+    (assert-eq (tp-kept-ready kept 4 3 2) 0 "so the next pass builds its own")))

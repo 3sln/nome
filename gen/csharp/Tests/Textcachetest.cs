@@ -495,4 +495,94 @@ public static class Textcachetest {
         nome.Port.AssertEq(nome.Port.CellsAt(again, 14), 900, "to the last cell");
         nome.Port.AssertEq(nome.Port.CellsAt(again, 12), 2180, "where they were");
     }
+    internal static int CtKeptRows(nome.Port.Cells w, nome.Port.Cells m, nome.Port.Cells u, nome.Port.Cells p, nome.Port.Cells q) {
+        // Five rows of five different lengths, each cell its own value.
+        CtFill(w, 4, 0);
+        nome.Port.CellsSet(w, 1, 640);
+        nome.Port.CellsSet(w, 3, 1280);
+        CtFill(m, 9, 7);
+        nome.Port.CellsSet(m, 0, -3);
+        nome.Port.CellsSet(m, 8, 11);
+        CtFill(u, 8, 0);
+        nome.Port.CellsSet(u, 2, 1);
+        nome.Port.CellsSet(u, 3, 1);
+        CtFill(p, 4, -1);
+        nome.Port.CellsSet(p, 1, 0);
+        nome.Port.CellsSet(p, 3, 1);
+        CtFill(q, 3, 2);
+        nome.Port.CellsSet(q, 2, 0);
+        return 5;
+    }
+    [Xunit.Fact]
+    public static void TestARoundSPassTakesBackThePerBoxRowsTheLastOneKept() {
+        // BA10a' (D1463): every row comes back cell for cell, whichever
+        // order they are taken in, with the math flag.
+        nome.Port.Cells kept = nome.Port.NewCells();
+        nome.Port.Cells w = nome.Port.NewCells();
+        nome.Port.Cells m = nome.Port.NewCells();
+        nome.Port.Cells u = nome.Port.NewCells();
+        nome.Port.Cells p = nome.Port.NewCells();
+        nome.Port.Cells q = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        int i = 0;
+        CtKeptRows(w, m, u, p, q);
+        nome.Port.AssertEq(Textpass.TpKeptStore(kept, 4, 2, w, m, u, p, q, 1), Textpass.TpKeptHeader() + 28, "the header and the 28 cells of the five rows");
+        nome.Port.AssertEq(Textpass.TpKeptMath(kept), 1, "the math flag");
+        nome.Port.CellsPush(@out, 99);
+        nome.Port.AssertEq(Textpass.TpKeptTake(kept, 4, @out), 3, "the metric parents last");
+        nome.Port.AssertEq(nome.Port.CellsLen(@out), 3, "replacing what the arena held");
+        while (i < 3) {
+            nome.Port.AssertEq(nome.Port.CellsAt(@out, i), nome.Port.CellsAt(q, i), "metric parents");
+            i += 1;
+        }
+        nome.Port.AssertEq(Textpass.TpKeptTake(kept, 1, @out), 9, "the metrics");
+        i = 0;
+        while (i < 9) {
+            nome.Port.AssertEq(nome.Port.CellsAt(@out, i), nome.Port.CellsAt(m, i), "metrics");
+            i += 1;
+        }
+        nome.Port.AssertEq(Textpass.TpKeptTake(kept, 0, @out), 4, "the widths");
+        i = 0;
+        while (i < 4) {
+            nome.Port.AssertEq(nome.Port.CellsAt(@out, i), nome.Port.CellsAt(w, i), "widths");
+            i += 1;
+        }
+        nome.Port.AssertEq(Textpass.TpKeptTake(kept, 2, @out), 8, "the bidi rows");
+        i = 0;
+        while (i < 8) {
+            nome.Port.AssertEq(nome.Port.CellsAt(@out, i), nome.Port.CellsAt(u, i), "bidi");
+            i += 1;
+        }
+        nome.Port.AssertEq(Textpass.TpKeptTake(kept, 3, @out), 4, "the parents");
+        i = 0;
+        while (i < 4) {
+            nome.Port.AssertEq(nome.Port.CellsAt(@out, i), nome.Port.CellsAt(p, i), "parents");
+            i += 1;
+        }
+    }
+    [Xunit.Fact]
+    public static void TestOnlyARoundSPassOverTheSameBoxesAndFacesTakesKeptRows() {
+        // BA10a' (D1463): the first pass, the shrink passes and the
+        // frame path (`reuse` below 3) build their own; so does a pass over
+        // another box or face count, and a fontless pass keeps nothing.
+        nome.Port.Cells kept = nome.Port.NewCells();
+        nome.Port.Cells w = nome.Port.NewCells();
+        nome.Port.Cells m = nome.Port.NewCells();
+        nome.Port.Cells u = nome.Port.NewCells();
+        nome.Port.Cells p = nome.Port.NewCells();
+        nome.Port.Cells q = nome.Port.NewCells();
+        CtKeptRows(w, m, u, p, q);
+        nome.Port.AssertEq(Textpass.TpKeptReady(kept, 4, 3, 2), 0, "nothing kept yet");
+        Textpass.TpKeptStore(kept, 4, 2, w, m, u, p, q, 0);
+        nome.Port.AssertEq(Textpass.TpKeptReady(kept, 4, 3, 2), 1, "a round's pass over the same document");
+        nome.Port.AssertEq(Textpass.TpKeptReady(kept, 4, 2, 2), 0, "a mode-2 pass");
+        nome.Port.AssertEq(Textpass.TpKeptReady(kept, 4, 1, 2), 0, "a mode-1 pass");
+        nome.Port.AssertEq(Textpass.TpKeptReady(kept, 5, 3, 2), 0, "another box count");
+        nome.Port.AssertEq(Textpass.TpKeptReady(kept, 4, 3, 3), 0, "another face count");
+        nome.Port.AssertEq(Textpass.TpKeptReady(kept, 4, 3, 0), 0, "no faces");
+        nome.Port.AssertEq(Textpass.TpKeptMath(kept), 0, "no math");
+        nome.Port.AssertEq(Textpass.TpKeptStore(kept, 4, 0, w, m, u, p, q, 0), 0, "a fontless pass keeps nothing");
+        nome.Port.AssertEq(nome.Port.CellsLen(kept), 0, "and drops what was kept");
+        nome.Port.AssertEq(Textpass.TpKeptReady(kept, 4, 3, 2), 0, "so the next pass builds its own");
+    }
 }

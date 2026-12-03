@@ -4290,7 +4290,68 @@ public final class Textpass {
         }
         return 0;
     }
-    public static int tpTextPassIncChanges(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells wmd, nome.Port.Cells imgs, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lns, nome.Port.Cells heights, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells atomics, nome.Port.Cells intr, nome.Port.Cells bands, nome.Port.Cells auto, nome.Port.Cells links, nome.Port.Cells tc, nome.Port.Cells tdata, nome.Port.Cells tdirty, nome.Port.Cells tsnap, nome.Port.Cells tstat, nome.Port.Cells ff, nome.Port.Cells fnm, nome.Port.Cells ftx, nome.Port.Cells cover, nome.Port.Cells ranges, nome.Port.Cells memo, nome.Port.Cells lmemo, nome.Port.Cells pd, nome.Port.Cells wc, int broot, int inline, int dir, int root, int reuse, nome.Port.Cells changes) {
+    public static int tpKeptHeader() {
+        return 8;
+    }
+    public static int tpKeptReady(nome.Port.Cells kept, int n, int reuse, int nfaces) {
+        // 1 when a pass may take its per-box rows from `kept`: a round's
+        // pass (`reuse` 3), with faces, over the box count they were kept for.
+        if (reuse < 3) {
+            return 0;
+        }
+        if (nfaces <= 0) {
+            return 0;
+        }
+        if (nome.Port.cellsLen(kept) < tpKeptHeader()) {
+            return 0;
+        }
+        if (nome.Port.cellsAt(kept, 0) != n) {
+            return 0;
+        }
+        if (nome.Port.cellsAt(kept, 1) != nfaces) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int tpKeptMath(nome.Port.Cells kept) {
+        return nome.Port.cellsAt(kept, 2);
+    }
+    public static int tpKeptTake(nome.Port.Cells kept, int part, nome.Port.Cells out) {
+        // Row `part` (0 widths, 1 metrics, 2 bidi, 3 parents, 4 metric
+        // parents) into `out`, which it replaces. Answers its length.
+        int at = tpKeptHeader();
+        int i = 0;
+        while (i < part) {
+            at += nome.Port.cellsAt(kept, 3 + i);
+            i += 1;
+        }
+        nome.Port.cellsDrop(out, 0);
+        nome.Port.cellsAppend(out, kept, at, nome.Port.cellsAt(kept, 3 + part));
+        return nome.Port.cellsAt(kept, 3 + part);
+    }
+    public static int tpKeptStore(nome.Port.Cells kept, int n, int nfaces, nome.Port.Cells widths, nome.Port.Cells lmetrics, nome.Port.Cells ubidi, nome.Port.Cells up, nome.Port.Cells bparents, int math) {
+        // The five rows a pass built, for the next round's pass. No faces,
+        // nothing kept: a fontless pass writes its texts in the bidi walk.
+        nome.Port.cellsDrop(kept, 0);
+        if (nfaces <= 0) {
+            return 0;
+        }
+        nome.Port.cellsPush(kept, n);
+        nome.Port.cellsPush(kept, nfaces);
+        nome.Port.cellsPush(kept, math);
+        nome.Port.cellsPush(kept, nome.Port.cellsLen(widths));
+        nome.Port.cellsPush(kept, nome.Port.cellsLen(lmetrics));
+        nome.Port.cellsPush(kept, nome.Port.cellsLen(ubidi));
+        nome.Port.cellsPush(kept, nome.Port.cellsLen(up));
+        nome.Port.cellsPush(kept, nome.Port.cellsLen(bparents));
+        nome.Port.cellsAppend(kept, widths, 0, nome.Port.cellsLen(widths));
+        nome.Port.cellsAppend(kept, lmetrics, 0, nome.Port.cellsLen(lmetrics));
+        nome.Port.cellsAppend(kept, ubidi, 0, nome.Port.cellsLen(ubidi));
+        nome.Port.cellsAppend(kept, up, 0, nome.Port.cellsLen(up));
+        nome.Port.cellsAppend(kept, bparents, 0, nome.Port.cellsLen(bparents));
+        return nome.Port.cellsLen(kept);
+    }
+    public static int tpTextPassIncChanges(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells wmd, nome.Port.Cells imgs, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lns, nome.Port.Cells heights, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells atomics, nome.Port.Cells intr, nome.Port.Cells bands, nome.Port.Cells auto, nome.Port.Cells links, nome.Port.Cells tc, nome.Port.Cells tdata, nome.Port.Cells tdirty, nome.Port.Cells tsnap, nome.Port.Cells tstat, nome.Port.Cells ff, nome.Port.Cells fnm, nome.Port.Cells ftx, nome.Port.Cells cover, nome.Port.Cells ranges, nome.Port.Cells memo, nome.Port.Cells lmemo, nome.Port.Cells pd, nome.Port.Cells wc, int broot, int inline, int dir, int root, int reuse, nome.Port.Cells changes, nome.Port.Cells kept) {
         // SPEC 2.2.1's text stage over the whole box tree -- every host's
         // `TextPass`. Answers how many paragraphs it measured.
         // 
@@ -4337,6 +4398,7 @@ public final class Textpass {
         nome.Port.Cells lcmap = nome.Port.newCells();
         nome.Port.Cells lcplan = nome.Port.newCells();
         int clamps = 0;
+        int kload = tpKeptReady(kept, n, reuse, (faces).length);
         int b = 0;
         nome.Port.cellsDrop(changes, 0);
         if (reuse >= 2) {
@@ -4366,7 +4428,15 @@ public final class Textpass {
         while (nome.Port.cellsLen(auto) < n) {
             nome.Port.cellsPush(auto, 0);
         }
-        Textfaces.tfBoxParents(boxes, kids, up);
+        // BA10a' (D1463): A ROUND'S PASS AFTER THE FIRST TAKES THE PER-BOX
+        // ROWS the last one kept (`tp-kept-ready`): the parents, the used
+        // content widths, the line metrics and the bidi rows. Nothing
+        // between two round passes writes what they read.
+        if (kload == 1) {
+            tpKeptTake(kept, 3, up);
+        } else {
+            Textfaces.tfBoxParents(boxes, kids, up);
+        }
         // AND EVERY LINE-CLAMP CONTAINER'S PARAGRAPHS (D1428).
         clamps = Lineclamp.lcPlan(boxes, kids, nodes, facts, model, t, rows, lcmap, lcplan);
         // A PASS THAT STARTS ON ANOTHER MODEL TAINTS WHAT IT REACHES: the
@@ -4395,7 +4465,9 @@ public final class Textpass {
         }
         // EVERY BOX'S USED CONTENT WIDTH, which a paragraph breaks to
         // (D865): the model holds the COMPUTED width.
-        if (broot >= 0) {
+        if (kload == 1) {
+            tpKeptTake(kept, 0, widths);
+        } else if (broot >= 0) {
             Blocklayout.blContentInline(model, boxes, kids, broot, inline, dir, widths);
         }
         // THE FACE SET AND ITS MEMO ONCE A PROJECTION (D1087): they are
@@ -4408,32 +4480,42 @@ public final class Textpass {
             Textfaces.tfFaceSizes(memo, sizes, root);
         }
         Shape.shPosDigestStart(pd, (faces).length);
-        Textfaces.tfLineMetrics(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, imgs, faces, ff, fnm, ftx, memo, lmemo, model, root, lmetrics);
-        // EVERY INLINE'S `unicode-bidi` AND `direction` (bidi S4), with
-        // every box's parent; only an element's inline box is asked.
-        Para.paMetricParents(boxes, kids, nodes, bparents);
-        b = 0;
-        while (b < n) {
-            int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
-            int kind = Para.paUbNormal();
-            int rtl = 0;
-            if (Mathdata.mdMath(nodes, el) == 1) {
-                hasMath = 1;
-                if ((faces).length == 0) {
-                    nome.Port.cellsSet(texts, (b * Dlbuild.txStride()) + 9, -1156009);
-                }
-            }
-            if (el >= 0) {
-                if (Boxtree.bxAt(boxes, b, Boxtree.bfOuter()) == Display.otInline()) {
-                    if (Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkElement()) {
-                        kind = Usedtext.utUnicodeBidi(t, rows, el);
-                        rtl = Usedtext.utRtl(t, rows, el);
+        if (kload == 1) {
+            tpKeptTake(kept, 1, lmetrics);
+            tpKeptTake(kept, 4, bparents);
+            tpKeptTake(kept, 2, ubidi);
+            hasMath = tpKeptMath(kept);
+        } else {
+            Textfaces.tfLineMetrics(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, imgs, faces, ff, fnm, ftx, memo, lmemo, model, root, lmetrics);
+            // EVERY INLINE'S `unicode-bidi` AND `direction` (bidi S4), with
+            // every box's parent; only an element's inline box is asked.
+            Para.paMetricParents(boxes, kids, nodes, bparents);
+            b = 0;
+            while (b < n) {
+                int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
+                int kind = Para.paUbNormal();
+                int rtl = 0;
+                if (Mathdata.mdMath(nodes, el) == 1) {
+                    hasMath = 1;
+                    if ((faces).length == 0) {
+                        nome.Port.cellsSet(texts, (b * Dlbuild.txStride()) + 9, -1156009);
                     }
                 }
+                if (el >= 0) {
+                    if (Boxtree.bxAt(boxes, b, Boxtree.bfOuter()) == Display.otInline()) {
+                        if (Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkElement()) {
+                            kind = Usedtext.utUnicodeBidi(t, rows, el);
+                            rtl = Usedtext.utRtl(t, rows, el);
+                        }
+                    }
+                }
+                nome.Port.cellsPush(ubidi, kind);
+                nome.Port.cellsPush(ubidi, rtl);
+                b += 1;
             }
-            nome.Port.cellsPush(ubidi, kind);
-            nome.Port.cellsPush(ubidi, rtl);
-            b += 1;
+            if (reuse >= 3) {
+                tpKeptStore(kept, n, (faces).length, widths, lmetrics, ubidi, up, bparents, hasMath);
+            }
         }
         // NO FACE, NO PARAGRAPH (P2.23), and no inline-block metrics a
         // paragraph would read: the rows above are all a fontless
@@ -4521,7 +4603,7 @@ public final class Textpass {
         return measured;
     }
     public static int tpTextPassInc(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells wmd, nome.Port.Cells imgs, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lns, nome.Port.Cells heights, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells atomics, nome.Port.Cells intr, nome.Port.Cells bands, nome.Port.Cells auto, nome.Port.Cells links, nome.Port.Cells tc, nome.Port.Cells tdata, nome.Port.Cells tdirty, nome.Port.Cells tsnap, nome.Port.Cells tstat, nome.Port.Cells ff, nome.Port.Cells fnm, nome.Port.Cells ftx, nome.Port.Cells cover, nome.Port.Cells ranges, nome.Port.Cells memo, nome.Port.Cells lmemo, nome.Port.Cells pd, nome.Port.Cells wc, int broot, int inline, int dir, int root, int reuse) {
-        return tpTextPassIncChanges(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, tc, tdata, tdirty, tsnap, tstat, ff, fnm, ftx, cover, ranges, memo, lmemo, pd, wc, broot, inline, dir, root, reuse, nome.Port.newCells());
+        return tpTextPassIncChanges(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, tc, tdata, tdirty, tsnap, tstat, ff, fnm, ftx, cover, ranges, memo, lmemo, pd, wc, broot, inline, dir, root, reuse, nome.Port.newCells(), nome.Port.newCells());
     }
     public static int tpPackText(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, nome.Port.Cells imgs, nome.Port.Cells model, byte[][] faces, nome.Port.Cells tc, nome.Port.Cells tdata, nome.Port.Cells tstat, nome.Port.Cells lns, nome.Port.Cells heights, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells atomics, nome.Port.Cells links) {
         // The settled round's cached paint rows in their usual text-pass

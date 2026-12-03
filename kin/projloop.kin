@@ -881,6 +881,7 @@
         ^Cells tlmemo (new-cells)
         ^Cells tpd (new-cells)
         ^Cells twc (new-cells)
+        ^Cells tkept (new-cells)
         ^Cells xsave (new-cells) ^Cells xplan (new-cells)
         ^Cells xup (new-cells)
         ^Cells xpgc (new-cells)
@@ -1191,12 +1192,15 @@
                   (do (if (== (cells-len intr-parents) 0)
                         (tf-box-parents boxes kids intr-parents))
                       (set pack-text 1)
+                      (comment "BA10a' (D1463): the per-box rows a round's pass")
+                      (comment "keeps hold until the page references change the text.")
+                      (if (> xchanged 0) (cells-drop tkept 0))
                       (tp-text-pass-inc-changes boxes kids nodes attrs text t rows sizes lens
                                     wmd imgs faces fdesc fspan facts model lines
                                     heights texts runs uni atomics round-intr tbands
                                     auto tlinks tc tdata tdirty tsnap tstat tff
                                     tfnm tftx tcover tranges tmemo tlmemo tpd twc broot
-                                    inline dir root 3 changed-paragraphs)
+                                    inline dir root 3 changed-paragraphs tkept)
                       (in-replace-changed intr-parents round-intr changed-paragraphs intr intr-dirty)
                       (in-fill-changed boxes kids facts model intr t rows intr-dirty broot))
                   (let [^:mut ^I32 pass-mode 1]
@@ -1206,7 +1210,7 @@
                                       heights texts runs uni atomics intr tbands
                                       auto tlinks tc tdata tdirty tsnap tstat tff
                                       tfnm tftx tcover tranges tmemo tlmemo tpd twc broot
-                                      inline dir root pass-mode changed-paragraphs)))
+                                      inline dir root pass-mode changed-paragraphs (new-cells))))
                 (if (and (>= broot 0) (or (== flow 1) (== rounds 1)))
                   (do (if (and (or (> tracks 0) (> tables 0)) (> xchanged 0))
                         (do (fg-raw intr track-intr)

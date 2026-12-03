@@ -506,3 +506,94 @@ func TestARecordKeepsItsInlineRectanglesAndAReplayWritesThem(t *testing.T) {
 	port.AssertEq(t, port.CellsAt(again, 14), 900, "to the last cell")
 	port.AssertEq(t, port.CellsAt(again, 12), 2180, "where they were")
 }
+
+func ctKeptRows(w *port.Cells, m *port.Cells, u *port.Cells, p *port.Cells, q *port.Cells) int32 {
+	// Five rows of five different lengths, each cell its own value.
+	ctFill(w, 4, 0)
+	port.CellsSet(w, 1, 640)
+	port.CellsSet(w, 3, 1280)
+	ctFill(m, 9, 7)
+	port.CellsSet(m, 0, -3)
+	port.CellsSet(m, 8, 11)
+	ctFill(u, 8, 0)
+	port.CellsSet(u, 2, 1)
+	port.CellsSet(u, 3, 1)
+	ctFill(p, 4, -1)
+	port.CellsSet(p, 1, 0)
+	port.CellsSet(p, 3, 1)
+	ctFill(q, 3, 2)
+	port.CellsSet(q, 2, 0)
+	return 5
+}
+
+func TestARoundSPassTakesBackThePerBoxRowsTheLastOneKept(t *testing.T) {
+	// BA10a' (D1463): every row comes back cell for cell, whichever
+	// order they are taken in, with the math flag.
+	var kept *port.Cells = port.NewCells()
+	var w *port.Cells = port.NewCells()
+	var m *port.Cells = port.NewCells()
+	var u *port.Cells = port.NewCells()
+	var p *port.Cells = port.NewCells()
+	var q *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var i int32 = 0
+	ctKeptRows(w, m, u, p, q)
+	port.AssertEq(t, textpass.TpKeptStore(kept, 4, 2, w, m, u, p, q, 1), textpass.TpKeptHeader()+28, "the header and the 28 cells of the five rows")
+	port.AssertEq(t, textpass.TpKeptMath(kept), 1, "the math flag")
+	port.CellsPush(out, 99)
+	port.AssertEq(t, textpass.TpKeptTake(kept, 4, out), 3, "the metric parents last")
+	port.AssertEq(t, port.CellsLen(out), 3, "replacing what the arena held")
+	for i < 3 {
+		port.AssertEq(t, port.CellsAt(out, i), port.CellsAt(q, i), "metric parents")
+		i += 1
+	}
+	port.AssertEq(t, textpass.TpKeptTake(kept, 1, out), 9, "the metrics")
+	i = 0
+	for i < 9 {
+		port.AssertEq(t, port.CellsAt(out, i), port.CellsAt(m, i), "metrics")
+		i += 1
+	}
+	port.AssertEq(t, textpass.TpKeptTake(kept, 0, out), 4, "the widths")
+	i = 0
+	for i < 4 {
+		port.AssertEq(t, port.CellsAt(out, i), port.CellsAt(w, i), "widths")
+		i += 1
+	}
+	port.AssertEq(t, textpass.TpKeptTake(kept, 2, out), 8, "the bidi rows")
+	i = 0
+	for i < 8 {
+		port.AssertEq(t, port.CellsAt(out, i), port.CellsAt(u, i), "bidi")
+		i += 1
+	}
+	port.AssertEq(t, textpass.TpKeptTake(kept, 3, out), 4, "the parents")
+	i = 0
+	for i < 4 {
+		port.AssertEq(t, port.CellsAt(out, i), port.CellsAt(p, i), "parents")
+		i += 1
+	}
+}
+
+func TestOnlyARoundSPassOverTheSameBoxesAndFacesTakesKeptRows(t *testing.T) {
+	// BA10a' (D1463): the first pass, the shrink passes and the
+	// frame path (`reuse` below 3) build their own; so does a pass over
+	// another box or face count, and a fontless pass keeps nothing.
+	var kept *port.Cells = port.NewCells()
+	var w *port.Cells = port.NewCells()
+	var m *port.Cells = port.NewCells()
+	var u *port.Cells = port.NewCells()
+	var p *port.Cells = port.NewCells()
+	var q *port.Cells = port.NewCells()
+	ctKeptRows(w, m, u, p, q)
+	port.AssertEq(t, textpass.TpKeptReady(kept, 4, 3, 2), 0, "nothing kept yet")
+	textpass.TpKeptStore(kept, 4, 2, w, m, u, p, q, 0)
+	port.AssertEq(t, textpass.TpKeptReady(kept, 4, 3, 2), 1, "a round's pass over the same document")
+	port.AssertEq(t, textpass.TpKeptReady(kept, 4, 2, 2), 0, "a mode-2 pass")
+	port.AssertEq(t, textpass.TpKeptReady(kept, 4, 1, 2), 0, "a mode-1 pass")
+	port.AssertEq(t, textpass.TpKeptReady(kept, 5, 3, 2), 0, "another box count")
+	port.AssertEq(t, textpass.TpKeptReady(kept, 4, 3, 3), 0, "another face count")
+	port.AssertEq(t, textpass.TpKeptReady(kept, 4, 3, 0), 0, "no faces")
+	port.AssertEq(t, textpass.TpKeptMath(kept), 0, "no math")
+	port.AssertEq(t, textpass.TpKeptStore(kept, 4, 0, w, m, u, p, q, 0), 0, "a fontless pass keeps nothing")
+	port.AssertEq(t, port.CellsLen(kept), 0, "and drops what was kept")
+	port.AssertEq(t, textpass.TpKeptReady(kept, 4, 3, 2), 0, "so the next pass builds its own")
+}

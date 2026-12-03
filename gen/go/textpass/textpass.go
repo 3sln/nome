@@ -4637,7 +4637,75 @@ func tpInitTexts(texts *port.Cells, n int32) int32 {
 	return 0
 }
 
-func TpTextPassIncChanges(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, wmd *port.Cells, imgs *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells, intr *port.Cells, bands *port.Cells, auto *port.Cells, links *port.Cells, tc *port.Cells, tdata *port.Cells, tdirty *port.Cells, tsnap *port.Cells, tstat *port.Cells, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, lmemo *port.Cells, pd *port.Cells, wc *port.Cells, broot int32, inline int32, dir int32, root int32, reuse int32, changes *port.Cells) int32 {
+func TpKeptHeader() int32 {
+	return 8
+}
+
+func TpKeptReady(kept *port.Cells, n int32, reuse int32, nfaces int32) int32 {
+	keptV := kept.V
+	// 1 when a pass may take its per-box rows from `kept`: a round's
+	// pass (`reuse` 3), with faces, over the box count they were kept for.
+	if reuse < 3 {
+		return 0
+	}
+	if nfaces <= 0 {
+		return 0
+	}
+	if int32(len(keptV)) < TpKeptHeader() {
+		return 0
+	}
+	if keptV[0] != n {
+		return 0
+	}
+	if keptV[1] != nfaces {
+		return 0
+	}
+	return 1
+}
+
+func TpKeptMath(kept *port.Cells) int32 {
+	keptV := kept.V
+	return keptV[2]
+}
+
+func TpKeptTake(kept *port.Cells, part int32, out *port.Cells) int32 {
+	// Row `part` (0 widths, 1 metrics, 2 bidi, 3 parents, 4 metric
+	// parents) into `out`, which it replaces. Answers its length.
+	var at int32 = TpKeptHeader()
+	var i int32 = 0
+	for i < part {
+		at += port.CellsAt(kept, 3+i)
+		i += 1
+	}
+	port.CellsDrop(out, 0)
+	port.CellsAppend(out, kept, at, port.CellsAt(kept, 3+part))
+	return port.CellsAt(kept, 3+part)
+}
+
+func TpKeptStore(kept *port.Cells, n int32, nfaces int32, widths *port.Cells, lmetrics *port.Cells, ubidi *port.Cells, up *port.Cells, bparents *port.Cells, math int32) int32 {
+	// The five rows a pass built, for the next round's pass. No faces,
+	// nothing kept: a fontless pass writes its texts in the bidi walk.
+	port.CellsDrop(kept, 0)
+	if nfaces <= 0 {
+		return 0
+	}
+	port.CellsPush(kept, n)
+	port.CellsPush(kept, nfaces)
+	port.CellsPush(kept, math)
+	port.CellsPush(kept, port.CellsLen(widths))
+	port.CellsPush(kept, port.CellsLen(lmetrics))
+	port.CellsPush(kept, port.CellsLen(ubidi))
+	port.CellsPush(kept, port.CellsLen(up))
+	port.CellsPush(kept, port.CellsLen(bparents))
+	port.CellsAppend(kept, widths, 0, port.CellsLen(widths))
+	port.CellsAppend(kept, lmetrics, 0, port.CellsLen(lmetrics))
+	port.CellsAppend(kept, ubidi, 0, port.CellsLen(ubidi))
+	port.CellsAppend(kept, up, 0, port.CellsLen(up))
+	port.CellsAppend(kept, bparents, 0, port.CellsLen(bparents))
+	return port.CellsLen(kept)
+}
+
+func TpTextPassIncChanges(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, wmd *port.Cells, imgs *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells, intr *port.Cells, bands *port.Cells, auto *port.Cells, links *port.Cells, tc *port.Cells, tdata *port.Cells, tdirty *port.Cells, tsnap *port.Cells, tstat *port.Cells, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, lmemo *port.Cells, pd *port.Cells, wc *port.Cells, broot int32, inline int32, dir int32, root int32, reuse int32, changes *port.Cells, kept *port.Cells) int32 {
 	// SPEC 2.2.1's text stage over the whole box tree -- every host's
 	// `TextPass`. Answers how many paragraphs it measured.
 	//
@@ -4684,6 +4752,7 @@ func TpTextPassIncChanges(boxes *port.Cells, kids *port.Cells, nodes *port.Cells
 	var lcmap *port.Cells = port.NewCells()
 	var lcplan *port.Cells = port.NewCells()
 	var clamps int32 = 0
+	var kload int32 = TpKeptReady(kept, n, reuse, int32(len(faces)))
 	var b int32 = 0
 	port.CellsDrop(changes, 0)
 	if reuse >= 2 {
@@ -4713,7 +4782,15 @@ func TpTextPassIncChanges(boxes *port.Cells, kids *port.Cells, nodes *port.Cells
 	for port.CellsLen(auto) < n {
 		port.CellsPush(auto, 0)
 	}
-	textfaces.TfBoxParents(boxes, kids, up)
+	// BA10a' (D1463): A ROUND'S PASS AFTER THE FIRST TAKES THE PER-BOX
+	// ROWS the last one kept (`tp-kept-ready`): the parents, the used
+	// content widths, the line metrics and the bidi rows. Nothing
+	// between two round passes writes what they read.
+	if kload == 1 {
+		TpKeptTake(kept, 3, up)
+	} else {
+		textfaces.TfBoxParents(boxes, kids, up)
+	}
 	// AND EVERY LINE-CLAMP CONTAINER'S PARAGRAPHS (D1428).
 	clamps = lineclamp.LcPlan(boxes, kids, nodes, facts, model, t, rows, lcmap, lcplan)
 	// A PASS THAT STARTS ON ANOTHER MODEL TAINTS WHAT IT REACHES: the
@@ -4742,7 +4819,9 @@ func TpTextPassIncChanges(boxes *port.Cells, kids *port.Cells, nodes *port.Cells
 	}
 	// EVERY BOX'S USED CONTENT WIDTH, which a paragraph breaks to
 	// (D865): the model holds the COMPUTED width.
-	if broot >= 0 {
+	if kload == 1 {
+		TpKeptTake(kept, 0, widths)
+	} else if broot >= 0 {
 		blocklayout.BlContentInline(model, boxes, kids, broot, inline, dir, widths)
 	}
 	// THE FACE SET AND ITS MEMO ONCE A PROJECTION (D1087): they are
@@ -4755,32 +4834,42 @@ func TpTextPassIncChanges(boxes *port.Cells, kids *port.Cells, nodes *port.Cells
 		textfaces.TfFaceSizes(memo, sizes, root)
 	}
 	shape.ShPosDigestStart(pd, int32(len(faces)))
-	textfaces.TfLineMetrics(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, imgs, faces, ff, fnm, ftx, memo, lmemo, model, root, lmetrics)
-	// EVERY INLINE'S `unicode-bidi` AND `direction` (bidi S4), with
-	// every box's parent; only an element's inline box is asked.
-	para.PaMetricParents(boxes, kids, nodes, bparents)
-	b = 0
-	for b < n {
-		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
-		var kind int32 = para.PaUbNormal()
-		var rtl int32 = 0
-		if mathdata.MdMath(nodes, el) == 1 {
-			hasMath = 1
-			if int32(len(faces)) == 0 {
-				port.CellsSet(texts, (b*dlbuild.TxStride())+9, -1156009)
-			}
-		}
-		if el >= 0 {
-			if boxtree.BxAt(boxes, b, boxtree.BfOuter()) == display.OtInline() {
-				if dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement() {
-					kind = usedtext.UtUnicodeBidi(t, rows, el)
-					rtl = usedtext.UtRtl(t, rows, el)
+	if kload == 1 {
+		TpKeptTake(kept, 1, lmetrics)
+		TpKeptTake(kept, 4, bparents)
+		TpKeptTake(kept, 2, ubidi)
+		hasMath = TpKeptMath(kept)
+	} else {
+		textfaces.TfLineMetrics(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, imgs, faces, ff, fnm, ftx, memo, lmemo, model, root, lmetrics)
+		// EVERY INLINE'S `unicode-bidi` AND `direction` (bidi S4), with
+		// every box's parent; only an element's inline box is asked.
+		para.PaMetricParents(boxes, kids, nodes, bparents)
+		b = 0
+		for b < n {
+			var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+			var kind int32 = para.PaUbNormal()
+			var rtl int32 = 0
+			if mathdata.MdMath(nodes, el) == 1 {
+				hasMath = 1
+				if int32(len(faces)) == 0 {
+					port.CellsSet(texts, (b*dlbuild.TxStride())+9, -1156009)
 				}
 			}
+			if el >= 0 {
+				if boxtree.BxAt(boxes, b, boxtree.BfOuter()) == display.OtInline() {
+					if dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement() {
+						kind = usedtext.UtUnicodeBidi(t, rows, el)
+						rtl = usedtext.UtRtl(t, rows, el)
+					}
+				}
+			}
+			port.CellsPush(ubidi, kind)
+			port.CellsPush(ubidi, rtl)
+			b += 1
 		}
-		port.CellsPush(ubidi, kind)
-		port.CellsPush(ubidi, rtl)
-		b += 1
+		if reuse >= 3 {
+			TpKeptStore(kept, n, int32(len(faces)), widths, lmetrics, ubidi, up, bparents, hasMath)
+		}
 	}
 	// NO FACE, NO PARAGRAPH (P2.23), and no inline-block metrics a
 	// paragraph would read: the rows above are all a fontless
@@ -4869,7 +4958,7 @@ func TpTextPassIncChanges(boxes *port.Cells, kids *port.Cells, nodes *port.Cells
 }
 
 func TpTextPassInc(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, wmd *port.Cells, imgs *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells, intr *port.Cells, bands *port.Cells, auto *port.Cells, links *port.Cells, tc *port.Cells, tdata *port.Cells, tdirty *port.Cells, tsnap *port.Cells, tstat *port.Cells, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, lmemo *port.Cells, pd *port.Cells, wc *port.Cells, broot int32, inline int32, dir int32, root int32, reuse int32) int32 {
-	return TpTextPassIncChanges(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, tc, tdata, tdirty, tsnap, tstat, ff, fnm, ftx, cover, ranges, memo, lmemo, pd, wc, broot, inline, dir, root, reuse, port.NewCells())
+	return TpTextPassIncChanges(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, tc, tdata, tdirty, tsnap, tstat, ff, fnm, ftx, cover, ranges, memo, lmemo, pd, wc, broot, inline, dir, root, reuse, port.NewCells(), port.NewCells())
 }
 
 func TpPackText(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, imgs *port.Cells, model *port.Cells, faces [][]byte, tc *port.Cells, tdata *port.Cells, tstat *port.Cells, lns *port.Cells, heights *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells, links *port.Cells) int32 {

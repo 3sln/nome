@@ -890,6 +890,7 @@ public static class Projloop {
         nome.Port.Cells tlmemo = nome.Port.NewCells();
         nome.Port.Cells tpd = nome.Port.NewCells();
         nome.Port.Cells twc = nome.Port.NewCells();
+        nome.Port.Cells tkept = nome.Port.NewCells();
         nome.Port.Cells xsave = nome.Port.NewCells();
         nome.Port.Cells xplan = nome.Port.NewCells();
         nome.Port.Cells xup = nome.Port.NewCells();
@@ -1220,7 +1221,12 @@ public static class Projloop {
                             Textfaces.TfBoxParents(boxes, kids, intrParents);
                         }
                         packText = 1;
-                        Textpass.TpTextPassIncChanges(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, roundIntr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 3, changedParagraphs);
+                        // BA10a' (D1463): the per-box rows a round's pass
+                        // keeps hold until the page references change the text.
+                        if (xchanged > 0) {
+                            nome.Port.CellsDrop(tkept, 0);
+                        }
+                        Textpass.TpTextPassIncChanges(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, roundIntr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 3, changedParagraphs, tkept);
                         Intrinsic.InReplaceChanged(intrParents, roundIntr, changedParagraphs, intr, intrDirty);
                         Intrinsic.InFillChanged(boxes, kids, facts, model, intr, t, rows, intrDirty, broot);
                     } else {
@@ -1229,7 +1235,7 @@ public static class Projloop {
                             passMode = 2;
                             packText = 1;
                         }
-                        Textpass.TpTextPassIncChanges(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, passMode, changedParagraphs);
+                        Textpass.TpTextPassIncChanges(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, passMode, changedParagraphs, nome.Port.NewCells());
                     }
                     if ((broot >= 0) && ((flow == 1) || (rounds == 1))) {
                         if (((tracks > 0) || (tables > 0)) && (xchanged > 0)) {

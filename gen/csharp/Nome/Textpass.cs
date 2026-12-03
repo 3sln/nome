@@ -4290,7 +4290,68 @@ public static class Textpass {
         }
         return 0;
     }
-    public static int TpTextPassIncChanges(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells wmd, nome.Port.Cells imgs, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lns, nome.Port.Cells heights, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells atomics, nome.Port.Cells intr, nome.Port.Cells bands, nome.Port.Cells auto, nome.Port.Cells links, nome.Port.Cells tc, nome.Port.Cells tdata, nome.Port.Cells tdirty, nome.Port.Cells tsnap, nome.Port.Cells tstat, nome.Port.Cells ff, nome.Port.Cells fnm, nome.Port.Cells ftx, nome.Port.Cells cover, nome.Port.Cells ranges, nome.Port.Cells memo, nome.Port.Cells lmemo, nome.Port.Cells pd, nome.Port.Cells wc, int broot, int inline, int dir, int root, int reuse, nome.Port.Cells changes) {
+    public static int TpKeptHeader() {
+        return 8;
+    }
+    public static int TpKeptReady(nome.Port.Cells kept, int n, int reuse, int nfaces) {
+        // 1 when a pass may take its per-box rows from `kept`: a round's
+        // pass (`reuse` 3), with faces, over the box count they were kept for.
+        if (reuse < 3) {
+            return 0;
+        }
+        if (nfaces <= 0) {
+            return 0;
+        }
+        if (nome.Port.CellsLen(kept) < TpKeptHeader()) {
+            return 0;
+        }
+        if (nome.Port.CellsAt(kept, 0) != n) {
+            return 0;
+        }
+        if (nome.Port.CellsAt(kept, 1) != nfaces) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int TpKeptMath(nome.Port.Cells kept) {
+        return nome.Port.CellsAt(kept, 2);
+    }
+    public static int TpKeptTake(nome.Port.Cells kept, int part, nome.Port.Cells @out) {
+        // Row `part` (0 widths, 1 metrics, 2 bidi, 3 parents, 4 metric
+        // parents) into `out`, which it replaces. Answers its length.
+        int at = TpKeptHeader();
+        int i = 0;
+        while (i < part) {
+            at += nome.Port.CellsAt(kept, 3 + i);
+            i += 1;
+        }
+        nome.Port.CellsDrop(@out, 0);
+        nome.Port.CellsAppend(@out, kept, at, nome.Port.CellsAt(kept, 3 + part));
+        return nome.Port.CellsAt(kept, 3 + part);
+    }
+    public static int TpKeptStore(nome.Port.Cells kept, int n, int nfaces, nome.Port.Cells widths, nome.Port.Cells lmetrics, nome.Port.Cells ubidi, nome.Port.Cells up, nome.Port.Cells bparents, int math) {
+        // The five rows a pass built, for the next round's pass. No faces,
+        // nothing kept: a fontless pass writes its texts in the bidi walk.
+        nome.Port.CellsDrop(kept, 0);
+        if (nfaces <= 0) {
+            return 0;
+        }
+        nome.Port.CellsPush(kept, n);
+        nome.Port.CellsPush(kept, nfaces);
+        nome.Port.CellsPush(kept, math);
+        nome.Port.CellsPush(kept, nome.Port.CellsLen(widths));
+        nome.Port.CellsPush(kept, nome.Port.CellsLen(lmetrics));
+        nome.Port.CellsPush(kept, nome.Port.CellsLen(ubidi));
+        nome.Port.CellsPush(kept, nome.Port.CellsLen(up));
+        nome.Port.CellsPush(kept, nome.Port.CellsLen(bparents));
+        nome.Port.CellsAppend(kept, widths, 0, nome.Port.CellsLen(widths));
+        nome.Port.CellsAppend(kept, lmetrics, 0, nome.Port.CellsLen(lmetrics));
+        nome.Port.CellsAppend(kept, ubidi, 0, nome.Port.CellsLen(ubidi));
+        nome.Port.CellsAppend(kept, up, 0, nome.Port.CellsLen(up));
+        nome.Port.CellsAppend(kept, bparents, 0, nome.Port.CellsLen(bparents));
+        return nome.Port.CellsLen(kept);
+    }
+    public static int TpTextPassIncChanges(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells wmd, nome.Port.Cells imgs, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lns, nome.Port.Cells heights, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells atomics, nome.Port.Cells intr, nome.Port.Cells bands, nome.Port.Cells auto, nome.Port.Cells links, nome.Port.Cells tc, nome.Port.Cells tdata, nome.Port.Cells tdirty, nome.Port.Cells tsnap, nome.Port.Cells tstat, nome.Port.Cells ff, nome.Port.Cells fnm, nome.Port.Cells ftx, nome.Port.Cells cover, nome.Port.Cells ranges, nome.Port.Cells memo, nome.Port.Cells lmemo, nome.Port.Cells pd, nome.Port.Cells wc, int broot, int inline, int dir, int root, int reuse, nome.Port.Cells changes, nome.Port.Cells kept) {
         // SPEC 2.2.1's text stage over the whole box tree -- every host's
         // `TextPass`. Answers how many paragraphs it measured.
         // 
@@ -4337,6 +4398,7 @@ public static class Textpass {
         nome.Port.Cells lcmap = nome.Port.NewCells();
         nome.Port.Cells lcplan = nome.Port.NewCells();
         int clamps = 0;
+        int kload = TpKeptReady(kept, n, reuse, (faces).Length);
         int b = 0;
         nome.Port.CellsDrop(changes, 0);
         if (reuse >= 2) {
@@ -4366,7 +4428,15 @@ public static class Textpass {
         while (nome.Port.CellsLen(auto) < n) {
             nome.Port.CellsPush(auto, 0);
         }
-        Textfaces.TfBoxParents(boxes, kids, up);
+        // BA10a' (D1463): A ROUND'S PASS AFTER THE FIRST TAKES THE PER-BOX
+        // ROWS the last one kept (`tp-kept-ready`): the parents, the used
+        // content widths, the line metrics and the bidi rows. Nothing
+        // between two round passes writes what they read.
+        if (kload == 1) {
+            TpKeptTake(kept, 3, up);
+        } else {
+            Textfaces.TfBoxParents(boxes, kids, up);
+        }
         // AND EVERY LINE-CLAMP CONTAINER'S PARAGRAPHS (D1428).
         clamps = Lineclamp.LcPlan(boxes, kids, nodes, facts, model, t, rows, lcmap, lcplan);
         // A PASS THAT STARTS ON ANOTHER MODEL TAINTS WHAT IT REACHES: the
@@ -4395,7 +4465,9 @@ public static class Textpass {
         }
         // EVERY BOX'S USED CONTENT WIDTH, which a paragraph breaks to
         // (D865): the model holds the COMPUTED width.
-        if (broot >= 0) {
+        if (kload == 1) {
+            TpKeptTake(kept, 0, widths);
+        } else if (broot >= 0) {
             Blocklayout.BlContentInline(model, boxes, kids, broot, inline, dir, widths);
         }
         // THE FACE SET AND ITS MEMO ONCE A PROJECTION (D1087): they are
@@ -4408,32 +4480,42 @@ public static class Textpass {
             Textfaces.TfFaceSizes(memo, sizes, root);
         }
         Shape.ShPosDigestStart(pd, (faces).Length);
-        Textfaces.TfLineMetrics(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, imgs, faces, ff, fnm, ftx, memo, lmemo, model, root, lmetrics);
-        // EVERY INLINE'S `unicode-bidi` AND `direction` (bidi S4), with
-        // every box's parent; only an element's inline box is asked.
-        Para.PaMetricParents(boxes, kids, nodes, bparents);
-        b = 0;
-        while (b < n) {
-            int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
-            int kind = Para.PaUbNormal();
-            int rtl = 0;
-            if (Mathdata.MdMath(nodes, el) == 1) {
-                hasMath = 1;
-                if ((faces).Length == 0) {
-                    nome.Port.CellsSet(texts, (b * Dlbuild.TxStride()) + 9, -1156009);
-                }
-            }
-            if (el >= 0) {
-                if (Boxtree.BxAt(boxes, b, Boxtree.BfOuter()) == Display.OtInline()) {
-                    if (Dom.NodeAt(nodes, el, Dom.NfKind()) == Dom.NkElement()) {
-                        kind = Usedtext.UtUnicodeBidi(t, rows, el);
-                        rtl = Usedtext.UtRtl(t, rows, el);
+        if (kload == 1) {
+            TpKeptTake(kept, 1, lmetrics);
+            TpKeptTake(kept, 4, bparents);
+            TpKeptTake(kept, 2, ubidi);
+            hasMath = TpKeptMath(kept);
+        } else {
+            Textfaces.TfLineMetrics(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, imgs, faces, ff, fnm, ftx, memo, lmemo, model, root, lmetrics);
+            // EVERY INLINE'S `unicode-bidi` AND `direction` (bidi S4), with
+            // every box's parent; only an element's inline box is asked.
+            Para.PaMetricParents(boxes, kids, nodes, bparents);
+            b = 0;
+            while (b < n) {
+                int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
+                int kind = Para.PaUbNormal();
+                int rtl = 0;
+                if (Mathdata.MdMath(nodes, el) == 1) {
+                    hasMath = 1;
+                    if ((faces).Length == 0) {
+                        nome.Port.CellsSet(texts, (b * Dlbuild.TxStride()) + 9, -1156009);
                     }
                 }
+                if (el >= 0) {
+                    if (Boxtree.BxAt(boxes, b, Boxtree.BfOuter()) == Display.OtInline()) {
+                        if (Dom.NodeAt(nodes, el, Dom.NfKind()) == Dom.NkElement()) {
+                            kind = Usedtext.UtUnicodeBidi(t, rows, el);
+                            rtl = Usedtext.UtRtl(t, rows, el);
+                        }
+                    }
+                }
+                nome.Port.CellsPush(ubidi, kind);
+                nome.Port.CellsPush(ubidi, rtl);
+                b += 1;
             }
-            nome.Port.CellsPush(ubidi, kind);
-            nome.Port.CellsPush(ubidi, rtl);
-            b += 1;
+            if (reuse >= 3) {
+                TpKeptStore(kept, n, (faces).Length, widths, lmetrics, ubidi, up, bparents, hasMath);
+            }
         }
         // NO FACE, NO PARAGRAPH (P2.23), and no inline-block metrics a
         // paragraph would read: the rows above are all a fontless
@@ -4521,7 +4603,7 @@ public static class Textpass {
         return measured;
     }
     public static int TpTextPassInc(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells wmd, nome.Port.Cells imgs, byte[][] faces, byte[] fdesc, nome.Port.Cells fspan, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lns, nome.Port.Cells heights, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells atomics, nome.Port.Cells intr, nome.Port.Cells bands, nome.Port.Cells auto, nome.Port.Cells links, nome.Port.Cells tc, nome.Port.Cells tdata, nome.Port.Cells tdirty, nome.Port.Cells tsnap, nome.Port.Cells tstat, nome.Port.Cells ff, nome.Port.Cells fnm, nome.Port.Cells ftx, nome.Port.Cells cover, nome.Port.Cells ranges, nome.Port.Cells memo, nome.Port.Cells lmemo, nome.Port.Cells pd, nome.Port.Cells wc, int broot, int inline, int dir, int root, int reuse) {
-        return TpTextPassIncChanges(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, tc, tdata, tdirty, tsnap, tstat, ff, fnm, ftx, cover, ranges, memo, lmemo, pd, wc, broot, inline, dir, root, reuse, nome.Port.NewCells());
+        return TpTextPassIncChanges(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, tc, tdata, tdirty, tsnap, tstat, ff, fnm, ftx, cover, ranges, memo, lmemo, pd, wc, broot, inline, dir, root, reuse, nome.Port.NewCells(), nome.Port.NewCells());
     }
     public static int TpPackText(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, nome.Port.Cells imgs, nome.Port.Cells model, byte[][] faces, nome.Port.Cells tc, nome.Port.Cells tdata, nome.Port.Cells tstat, nome.Port.Cells lns, nome.Port.Cells heights, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells atomics, nome.Port.Cells links) {
         // The settled round's cached paint rows in their usual text-pass

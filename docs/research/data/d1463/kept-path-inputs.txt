@@ -1,0 +1,9 @@
+test/wm/css-writing-modes-4.html LIVE
+book/12 LIVE
+book/24 LIVE
+book/48 LIVE
+book/96 LIVE
+book/192 LIVE
+colbook/12 LIVE
+gridbook/12 LIVE
+inputs 1696 mismatch 0 other-fail 8

@@ -987,3 +987,33 @@ an unconfigured setting falls back to an environment lookup. A `sample`
 profile of Rust's book192 puts `limit_of` and `setting_of` with their
 `getenv` at about 1.2% of samples, below the 2% bar, so they are unchanged.
 Java's and C#'s reads are a thread-local and a map lookup of the same shape.
+
+## 12. BA10 slices (D1460 →)
+
+D1460 re-validated BA10 and redrew its slices
+([break-in-layout.md §8](break-in-layout.md#8-re-validation-d1460-2026-12-02)).
+The method is §1's. Each slice is measured against the main it was built
+on, with that tree's changed modules swapped in.
+
+### 12.1 D1463: BA10a′'s per-box rows kept across rounds
+
+Main 32e9ca2d against the same tree with D1463's `textpass`, `projloop` and
+`textcachetest`. Go was run at `GOGC=off`. The load was 20–34. The bytes were
+the same on every workload. The table gives median retired instructions.
+
+| Workload | Go | Rust |
+|---|---:|---:|
+| book12 | 8.336 → 8.224 G (−1.35%) | 4.890 → 4.832 G (−1.19%) |
+| book48 | 32.941 → 32.249 G (−2.10%) | 19.349 → 18.988 G (−1.87%) |
+| book192 | 135.538 → 133.908 G (−1.20%) | 79.980 → 77.782 G (−2.75%) |
+| realistic12 | −0.44% | +0.37% |
+| realistic48 | −0.08% | +0.16% |
+| colbook12 | −0.61% | −0.31% |
+| gridbook12 | −0.41% | −0.18% |
+| mixed | +0.42% | +0.15% |
+| invoices | −0.04% | +0.32% |
+
+Only documents that need a third round pass on the page path take the new
+path: the stock books, colbook12 and gridbook12. Every other row is
+run-to-run spread. Raw numbers are in
+[data/d1463/perf-summary.txt](data/d1463/perf-summary.txt).
