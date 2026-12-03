@@ -108,6 +108,13 @@ public final class TreeBuilder {
         used = true;
     }
 
+    /** An empty XML tree for a compiler to fill: the arenas without a document node yet. */
+    static TreeBuilder forXml() {
+        TreeBuilder t = new TreeBuilder(true, true);
+        t.doc = 0;
+        return t;
+    }
+
     /** nome's HTML parser into a tree: an HTML document, quirks as the parser decides. */
     static TreeBuilder compileHtml(byte[] b) {
         TreeBuilder t = new TreeBuilder(false, true);

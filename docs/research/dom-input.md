@@ -374,3 +374,36 @@ third-party ones." So the seam is not a side door, it is THE input:
   third-party front end in miniature); the four hosts agree, and the tree
   prints the parsed document's PDF. `bb capi` builds an XML document through
   C and C++.
+
+## 7. The XHTML compiler as built (D1468)
+
+As §3 designed it, with these as-built details:
+- **Kin.** `xr-document` is `xr-parse` in document mode. The mode travels
+  in control cells, so `xr-read`'s image path reads the same bytes as
+  before.
+  - Comments and PIs become nodes, tags are interned by `db-tag`, and the
+    tree ends with `db-finish`.
+  - The text-arena cap and the 1 MiB source cap are image-only. In a
+    document, `nodes` and `tree-depth` apply instead.
+  - The entity budget charges every code point read inside replacement text,
+    at every depth.
+  - Errors are three kinds (encoding, not well-formed, entity budget), each
+    with a line and column.
+- **The budget is a kin constant (`xr-entity-budget`), not a configurable
+  limit.** It is a safety ceiling in the sense of SPEC 5.5's tree-depth
+  ceiling, and no real document comes near it. Making it a `NOME_LIMIT_*`
+  is a follow-up if ever wanted.
+- **Opt-outs.** Each opt-out is built and checked by `bb xhtml`:
+  - Go `-tags nome_noxhtml`;
+  - Java without `XhtmlCompiler.java`, found by name through reflection, so
+    leaving the file out needs no other edit;
+  - C# with `NOME_NOXHTML`;
+  - Rust and the C library with `--cfg feature="noxhtml"`, which compiles,
+    and naming `XhtmlCompiler` there does not.
+
+  `bb wasm` builds the module without it and checks that only the full one
+  exports `nome_compile_xhtml`. `bb cli` builds the CLI with
+  `--features noxhtml`.
+- **Not built.** `<?xml-stylesheet?>` is still unread. A
+  `NOME_LIMIT_*`-configurable entity budget, and XHTML WPT references
+  re-run through the compiler, are left for later.

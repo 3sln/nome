@@ -20,8 +20,8 @@ public final class Xmlread {
         }
         return 0;
     }
-    public static int xrSource(byte[] b, nome.Port.Cells s) {
-        if (nome.Port.blobLen(b) > 1048576) {
+    public static int xrSource(byte[] b, nome.Port.Cells s, int doc) {
+        if ((doc == 0) && (nome.Port.blobLen(b) > 1048576)) {
             return 0;
         }
         int at = 0;
@@ -217,7 +217,7 @@ public final class Xmlread {
         }
         return at;
     }
-    public static int xrEntity(nome.Port.Cells s, int at, int end, nome.Port.Cells entities, nome.Port.Cells text, int attribute, int depth) {
+    public static int xrEntity(nome.Port.Cells s, int at, int end, nome.Port.Cells entities, nome.Port.Cells text, int attribute, int depth, nome.Port.Cells ctl) {
         if (depth > 16) {
             return 0;
         }
@@ -279,17 +279,26 @@ public final class Xmlread {
         }
         while (i < nome.Port.cellsLen(entities)) {
             if (Svgdata.sdEq(s, at, end - at, nome.Port.cellsAt(entities, i), nome.Port.cellsAt(entities, i + 1)) == 1) {
-                return xrText(s, nome.Port.cellsAt(entities, i + 2), nome.Port.cellsAt(entities, i + 3), entities, text, attribute, depth + 1);
+                return xrText(s, nome.Port.cellsAt(entities, i + 2), nome.Port.cellsAt(entities, i + 3), entities, text, attribute, depth + 1, ctl);
             }
             i += 4;
         }
         return 0;
     }
-    public static int xrText(nome.Port.Cells s, int at, int end, nome.Port.Cells entities, nome.Port.Cells text, int attribute, int depth) {
+    public static int xrText(nome.Port.Cells s, int at, int end, nome.Port.Cells entities, nome.Port.Cells text, int attribute, int depth, nome.Port.Cells ctl) {
         int i = at;
         while (i < end) {
-            if (nome.Port.cellsLen(text) > 2097152) {
+            if (nome.Port.cellsLen(text) > nome.Port.cellsAt(ctl, 1)) {
                 return 0;
+            }
+            // EVERY CODE POINT READ INSIDE AN ENTITY'S REPLACEMENT TEXT is
+            // charged to the budget, at every depth, so nested references
+            // pay for what they multiply (XML 1.0 4.4.5's bomb).
+            if (depth > 0) {
+                nome.Port.cellsSet(ctl, 2, nome.Port.cellsAt(ctl, 2) - 1);
+                if (nome.Port.cellsAt(ctl, 2) < 0) {
+                    return 0;
+                }
             }
             int c = nome.Port.cellsAt(s, i);
             if (c == 38) {
@@ -301,7 +310,7 @@ public final class Xmlread {
                 if (i >= end) {
                     return 0;
                 }
-                if (xrEntity(s, start, i, entities, text, attribute, depth) == 0) {
+                if (xrEntity(s, start, i, entities, text, attribute, depth, ctl) == 0) {
                     return 0;
                 }
             } else {
@@ -553,7 +562,44 @@ public final class Xmlread {
         }
         return at + 1;
     }
-    public static int xrParse(nome.Port.Cells s, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int wide) {
+    public static int xrCopy(nome.Port.Cells s, int from, int to, nome.Port.Cells text) {
+        int at = nome.Port.cellsLen(text);
+        int k = from;
+        while (k < to) {
+            nome.Port.cellsPush(text, nome.Port.cellsAt(s, k));
+            k += 1;
+        }
+        return at;
+    }
+    public static int xrKeep(nome.Port.Cells ctl, nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells s, int kind, int a, int b, int c, int d) {
+        // A comment (`s` a..b) or a PI (target a..b, data c..d) as a node, in
+        // document mode only: an SVG image keeps neither.
+        if (nome.Port.cellsAt(ctl, 0) == 0) {
+            return -1;
+        }
+        int at = xrCopy(s, a, b, text);
+        int n = Dom.newNode(nodes, kind, at, b - a);
+        if (kind == Dom.nkPi()) {
+            int da = xrCopy(s, c, d, text);
+            Dom.nodePut(nodes, n, Dom.nfData(), da);
+            Dom.nodePut(nodes, n, Dom.nfDataSpan(), d - c);
+        }
+        if (nome.Port.cellsLen(stack) == 0) {
+            Dom.appendChild(nodes, 0, n);
+        } else {
+            Dom.appendChild(nodes, nome.Port.cellsAt(stack, nome.Port.cellsLen(stack) - 4), n);
+        }
+        return n;
+    }
+    public static int xrTag(nome.Port.Cells ctl, nome.Port.Cells text, int at, int span, int space) {
+        // An image's element ids as they always were; a document's as the
+        // builder interns them, so an XHTML `foreignObject` is the parser's.
+        if (nome.Port.cellsAt(ctl, 0) == 0) {
+            return Tags.tagId(text, at, span);
+        }
+        return Dombuild.dbTag(text, at, span, space);
+    }
+    public static int xrParse(nome.Port.Cells s, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int wide, nome.Port.Cells ctl) {
         nome.Port.Cells stack = nome.Port.newCells();
         nome.Port.Cells bindings = nome.Port.newCells();
         nome.Port.Cells uris = nome.Port.newCells();
@@ -563,8 +609,12 @@ public final class Xmlread {
         int dtd = 0;
         int declaration = 0;
         Dom.newNode(nodes, Dom.nkDocument(), 0, 0);
+        if (nome.Port.cellsAt(ctl, 0) == 1) {
+            Dom.nodePut(nodes, 0, Dom.nfDocType(), Dom.dtXml());
+        }
         while (at < nome.Port.cellsLen(s)) {
-            if (nome.Port.cellsLen(nodes) > 106496) {
+            nome.Port.cellsSet(ctl, 3, at);
+            if ((nome.Port.cellsAt(ctl, 0) == 0) && (nome.Port.cellsLen(nodes) > 106496)) {
                 return -1;
             }
             if (nome.Port.cellsAt(s, at) != 60) {
@@ -585,7 +635,7 @@ public final class Xmlread {
                         k += 1;
                     }
                 } else {
-                    if (xrText(s, begin, at, entities, text, 0, 0) == 0) {
+                    if (xrText(s, begin, at, entities, text, 0, 0, ctl) == 0) {
                         return -1;
                     }
                     int child = Dom.newNode(nodes, Dom.nkText(), dest, nome.Port.cellsLen(text) - dest);
@@ -625,17 +675,22 @@ public final class Xmlread {
                     if (xrDeclaration(s, stop, at, wide) == 0) {
                         return -1;
                     }
+                } else {
+                    int pdata = xrGap(s, stop);
+                    xrKeep(ctl, nodes, text, stack, s, Dom.nkPi(), begin, stop, pdata, at);
                 }
                 at += 2;
             } else if (xrChar(s, at + 1) == 33) {
                 if ((xrChar(s, at + 2) == 45) && (xrChar(s, at + 3) == 45)) {
-                    at += 4;
+                    int cstart = at + 4;
+                    at = cstart;
                     while ((at < nome.Port.cellsLen(s)) && ((xrChar(s, at) != 45) || (xrChar(s, at + 1) != 45))) {
                         at += 1;
                     }
                     if (xrChar(s, at + 2) != 62) {
                         return -1;
                     }
+                    xrKeep(ctl, nodes, text, stack, s, Dom.nkComment(), cstart, at, 0, 0);
                     at += 3;
                 } else if ((xrChar(s, at + 2) == 91) && (xrChar(s, at + 3) == 67) && (xrChar(s, at + 4) == 68) && (xrChar(s, at + 5) == 65) && (xrChar(s, at + 6) == 84) && (xrChar(s, at + 7) == 65) && (xrChar(s, at + 8) == 91)) {
                     int dest = nome.Port.cellsLen(text);
@@ -725,7 +780,7 @@ public final class Xmlread {
                         if (at >= nome.Port.cellsLen(s)) {
                             return -1;
                         }
-                        if (xrText(s, value, at, entities, text, 1, 0) == 0) {
+                        if (xrText(s, value, at, entities, text, 1, 0, ctl) == 0) {
                             return -1;
                         }
                         nome.Port.cellsPush(raw, attrname);
@@ -811,7 +866,7 @@ public final class Xmlread {
                 if (space == 7) {
                     space = 0;
                 }
-                int el = Dom.newElement(nodes, localdest, stop - elementLocal, Tags.tagId(text, localdest, stop - elementLocal), space);
+                int el = Dom.newElement(nodes, localdest, stop - elementLocal, xrTag(ctl, text, localdest, stop - elementLocal, space), space);
                 int a = 0;
                 if (nome.Port.cellsLen(stack) == 0) {
                     if (root >= 0) {
@@ -865,7 +920,7 @@ public final class Xmlread {
                     a += 4;
                 }
                 if (emptyTag == 0) {
-                    if (nome.Port.cellsLen(stack) >= 512) {
+                    if ((nome.Port.cellsAt(ctl, 0) == 0) && (nome.Port.cellsLen(stack) >= 512)) {
                         return -1;
                     }
                     nome.Port.cellsPush(stack, el);
@@ -882,20 +937,34 @@ public final class Xmlread {
         }
         return root;
     }
+    public static int xrCtl(nome.Port.Cells ctl, int doc, int limit, int budget) {
+        nome.Port.cellsDrop(ctl, 0);
+        nome.Port.cellsPush(ctl, doc);
+        nome.Port.cellsPush(ctl, limit);
+        nome.Port.cellsPush(ctl, budget);
+        nome.Port.cellsPush(ctl, 0);
+        nome.Port.cellsPush(ctl, 0);
+        return 0;
+    }
+    public static int xrWide(byte[] source) {
+        if (nome.Port.blobLen(source) >= 2) {
+            if (((nome.Port.blobU8(source, 0) == 255) && (nome.Port.blobU8(source, 1) == 254)) || ((nome.Port.blobU8(source, 0) == 254) && (nome.Port.blobU8(source, 1) == 255))) {
+                return 1;
+            }
+        }
+        return 0;
+    }
     public static int xrRead(byte[] source, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text) {
         nome.Port.cellsDrop(nodes, 0);
         nome.Port.cellsDrop(attrs, 0);
         nome.Port.cellsDrop(text, 0);
         nome.Port.Cells s = nome.Port.newCells();
+        nome.Port.Cells ctl = nome.Port.newCells();
         int root = -1;
-        int wide = 0;
-        if (nome.Port.blobLen(source) >= 2) {
-            if (((nome.Port.blobU8(source, 0) == 255) && (nome.Port.blobU8(source, 1) == 254)) || ((nome.Port.blobU8(source, 0) == 254) && (nome.Port.blobU8(source, 1) == 255))) {
-                wide = 1;
-            }
-        }
-        if (xrSource(source, s) == 1) {
-            root = xrParse(s, nodes, attrs, text, wide);
+        int wide = xrWide(source);
+        xrCtl(ctl, 0, 2097152, 2147483647);
+        if (xrSource(source, s, 0) == 1) {
+            root = xrParse(s, nodes, attrs, text, wide, ctl);
         }
         if (root < 0) {
             nome.Port.cellsDrop(nodes, 0);
@@ -903,5 +972,74 @@ public final class Xmlread {
             nome.Port.cellsDrop(text, 0);
         }
         return root;
+    }
+    public static int xrEntityBudget() {
+        return 1048576;
+    }
+    public static int xeEncoding() {
+        return 1;
+    }
+    public static int xeNotWellFormed() {
+        return 2;
+    }
+    public static int xeEntityBudget() {
+        return 3;
+    }
+    public static int xrLineCol(nome.Port.Cells s, int pos, nome.Port.Cells err, int kind) {
+        // `err` as kind, line, column (both from 1, in code points of the
+        // decoded and newline-normalised source).
+        int line = 1;
+        int start = 0;
+        int k = 0;
+        int end = pos;
+        if (end > nome.Port.cellsLen(s)) {
+            end = nome.Port.cellsLen(s);
+        }
+        while (k < end) {
+            if (nome.Port.cellsAt(s, k) == 10) {
+                line += 1;
+                start = k + 1;
+            }
+            k += 1;
+        }
+        nome.Port.cellsDrop(err, 0);
+        nome.Port.cellsPush(err, kind);
+        nome.Port.cellsPush(err, line);
+        nome.Port.cellsPush(err, (end - start) + 1);
+        return 0;
+    }
+    public static int xrDocument(byte[] source, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells err) {
+        // An XHTML (or any XML) document as a built DOM, the document node
+        // 0 answered; or -1 with `err` holding kind, line and column.
+        nome.Port.cellsDrop(nodes, 0);
+        nome.Port.cellsDrop(attrs, 0);
+        nome.Port.cellsDrop(text, 0);
+        nome.Port.cellsDrop(err, 0);
+        nome.Port.Cells s = nome.Port.newCells();
+        nome.Port.Cells ctl = nome.Port.newCells();
+        int root = -1;
+        int wide = xrWide(source);
+        xrCtl(ctl, 1, 2147483647, xrEntityBudget());
+        if (xrSource(source, s, 1) == 0) {
+            xrLineCol(s, nome.Port.cellsLen(s), err, xeEncoding());
+            nome.Port.cellsDrop(nodes, 0);
+            nome.Port.cellsDrop(attrs, 0);
+            nome.Port.cellsDrop(text, 0);
+            return -1;
+        }
+        root = xrParse(s, nodes, attrs, text, wide, ctl);
+        if (root < 0) {
+            if (nome.Port.cellsAt(ctl, 2) < 0) {
+                xrLineCol(s, nome.Port.cellsAt(ctl, 3), err, xeEntityBudget());
+            } else {
+                xrLineCol(s, nome.Port.cellsAt(ctl, 3), err, xeNotWellFormed());
+            }
+            nome.Port.cellsDrop(nodes, 0);
+            nome.Port.cellsDrop(attrs, 0);
+            nome.Port.cellsDrop(text, 0);
+            return -1;
+        }
+        Dombuild.dbFinish(nodes, attrs, text, 0);
+        return 0;
     }
 }

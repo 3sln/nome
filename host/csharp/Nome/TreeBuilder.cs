@@ -103,6 +103,13 @@ public sealed class TreeBuilder {
         used = true;
     }
 
+    /// <summary>An empty XML tree for a compiler to fill.</summary>
+    internal static TreeBuilder ForXml() {
+        var t = new TreeBuilder(true, true);
+        t.doc = 0;
+        return t;
+    }
+
     /// <summary>nome's HTML parser into a tree: an HTML document, quirks as the parser decides.</summary>
     internal static TreeBuilder CompileHtml(byte[] b) {
         var t = new TreeBuilder(false, true);
@@ -130,6 +137,11 @@ public static class Compilers {
     /// <summary>nome's WHATWG HTML parser. It never fails: HTML has no fatal errors.</summary>
     public static readonly ICompiler Html = new HtmlCompiler();
 
-    /// <summary>D1468 sets nome's XHTML compiler; a build without it leaves null.</summary>
+    /// <summary>nome's XHTML compiler (D1468), or null in a build with
+    /// <c>NOME_NOXHTML</c> defined, which leaves <c>XhtmlCompiler.cs</c> empty.</summary>
+#if NOME_NOXHTML
     internal static ICompiler Xhtml => null;
+#else
+    internal static ICompiler Xhtml => new XhtmlCompiler();
+#endif
 }

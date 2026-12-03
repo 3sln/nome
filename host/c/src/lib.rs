@@ -545,6 +545,23 @@ pub unsafe extern "C" fn nome_tree_append(t: *mut nome_api::TreeBuilder, parent:
     guard(-1, || match t.append(parent, child) { Ok(()) => 0, Err(e) => tree_fail(e.to_string()) })
 }
 
+/// THE XHTML COMPILER (D1468): the document's BYTES (UTF-8 or BOM-marked
+/// UTF-16, so not a C string) into an XML tree, or NULL with the line, column
+/// and reason in `nome_last_error`. Absent from a library built with the
+/// `noxhtml` feature, and `nome.h` hides it under `NOME_NO_XHTML`.
+#[cfg(not(feature = "noxhtml"))]
+#[no_mangle]
+pub unsafe extern "C" fn nome_compile_xhtml(src: *const u8, len: i32) -> *mut nome_api::TreeBuilder {
+    let bytes: &[u8] = if src.is_null() || len <= 0 { &[] } else { std::slice::from_raw_parts(src, len as usize) };
+    guard(std::ptr::null_mut(), || {
+        use nome_api::Compiler;
+        match nome_api::XhtmlCompiler.compile(bytes) {
+            Ok(t) => Box::into_raw(Box::new(t)),
+            Err(e) => { LAST_ERROR.with(|x| *x.borrow_mut() = e.to_string()); std::ptr::null_mut() }
+        }
+    })
+}
+
 /// Stage 0 and stage 1 on a built tree. CONSUMES the tree, which is freed
 /// whether or not a document comes back.
 #[no_mangle]

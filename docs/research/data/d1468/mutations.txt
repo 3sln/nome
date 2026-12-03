@@ -1,0 +1,31 @@
+M1 entity text is not charged to the budget: RED
+    --- FAIL: TestEntitiesAreBoundedAndNeverFetched (211.92s)
+                  want 3
+                  got  0
+M2 a document gets no XML bit: RED
+    --- FAIL: TestAnXhtmlDocumentIsAnXmlBuiltDom (0.00s)
+                  want 1
+                  got  0
+M3 comments and PIs are never kept: RED
+    --- FAIL: TestAnXhtmlDocumentIsAnXmlBuiltDom (0.00s)
+M4 an SVG image keeps comments: RED
+    --- FAIL: TestAnSvgImageIsReadAsItWas (0.00s)
+                  want 1
+                  got  2
+M5 a document's tags interned as an image's: RED
+    --- FAIL: TestAnXhtmlDocumentIsAnXmlBuiltDom (0.00s)
+                  want 71
+                  got  -1
+M6 lines counted from 0: RED
+    --- FAIL: TestTheFirstErrorIsFatalWithItsPlace (0.00s)
+                  want 2
+                  got  1
+M7 the budget refusal reported as not well-formed: RED
+    --- FAIL: TestEntitiesAreBoundedAndNeverFetched (0.01s)
+                  want 3
+                  got  2
+M8 a document is not finished: RED
+    --- FAIL: TestAnXhtmlDocumentIsAnXmlBuiltDom (0.00s)
+                  want -1
+                  got  8
+

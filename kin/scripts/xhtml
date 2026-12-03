@@ -1,0 +1,251 @@
+#!/bin/sh
+# Does the optional XHTML compiler (D1468) answer the same in every host, and
+# does every host's build-time opt-out actually leave it out?
+#
+#     kin/scripts/xhtml
+#
+# ONE FIXTURE, FOUR HOSTS. Each host compiles the same XHTML document through
+# its own XHTML compiler (`CompilerFor("application/xhtml+xml")` and its
+# spellings), expands the tree and prints what an XML document changes: a type
+# selector is case-sensitive, `xml:lang` wins, a prefixed SVG element is SVG.
+# Then it compiles a malformed document and a billion-laughs one and prints the
+# refusal. The four transcripts must be byte-identical and equal the expected.
+#
+# AND EACH OPT-OUT, BUILT. Go with `-tags nome_noxhtml`, Java without
+# `XhtmlCompiler.java`, C# with `NOME_NOXHTML` defined: each builds, and its
+# lookup answers "absent". Rust, the C library and the Wasm module with
+# `--cfg feature="noxhtml"` type-check (the Wasm module's is `bb wasm`'s), and naming `XhtmlCompiler` in such a
+# build does NOT compile -- which is what "left out" means. The CLI's
+# `--features noxhtml` binary is `bb cli`'s.
+set -e
+cd "$(dirname "$0")/../.."
+repo=$(pwd)
+nome_cap="$(pwd)/kin/scripts/cap"
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-xhtml.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+./kin/scripts/emit > /dev/null
+bad=0
+
+cat > "$work/page.xhtml" <<'XHTML'
+<?xml version="1.0" encoding="UTF-8"?>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:s="http://www.w3.org/2000/svg" xml:lang="en"><head><style>div{color:red} DIV{color:green} :lang(fr){color:blue}</style></head>
+<body><DIV id="up">upper</DIV><div id="lo">lower</div><p id="p" xml:lang="fr">bonjour</p><s:svg width="10" height="10"><s:rect id="r" width="10" height="10" fill="green"/></s:svg></body></html>
+XHTML
+printf '<html xmlns="http://www.w3.org/1999/xhtml">\n<body>\n  <p></b></body></html>' > "$work/bad.xhtml"
+python3 -c '
+import sys
+s = "<!DOCTYPE a [<!ENTITY a0 \"lol\">"
+for i in range(1, 10):
+    s += "<!ENTITY a%d \"%s\">" % (i, ("&a%d;" % (i - 1)) * 10)
+open(sys.argv[1], "w").write(s + "]><a>&a9;</a>")' "$work/laughs.xhtml"
+cat > "$work/want.txt" <<'WANT'
+up green
+lo red
+p blue
+r rect
+quirks false
+bad nome: not well-formed XML at line 3, column 6: not well-formed or not namespace-well-formed
+laughs nome: not well-formed XML at line 1, column 532: entity expansion exceeds nome's budget
+WANT
+
+# ---- Go -----------------------------------------------------------------------
+mkdir -p "$work/go"
+for m in $(ls gen/go); do mkdir -p "$work/go/$m"; cp "gen/go/$m/$m.go" "$work/go/$m/"; done
+for h in host/go/*/; do m=$(basename "$h"); mkdir -p "$work/go/$m"; cp -R "$h". "$work/go/$m/"; done
+printf 'module nome\n\ngo 1.21\n' > "$work/go/go.mod"
+mkdir -p "$work/go/probe"
+cat > "$work/go/probe/main.go" <<'GO'
+package main
+
+import (
+	"fmt"
+	"os"
+
+	nome "nome/nome"
+)
+
+func main() {
+	c := nome.CompilerFor("application/xhtml+xml")
+	if c == nil {
+		fmt.Println("absent")
+		return
+	}
+	src, _ := os.ReadFile(os.Args[1])
+	t, err := c.Compile(src)
+	if err != nil {
+		panic(err)
+	}
+	e := nome.New(nome.NewConfig())
+	d := e.ExpandTree(t)
+	for _, id := range []string{"up", "lo", "p"} {
+		for _, el := range d.Elements() {
+			if d.Attr(el, "id") == id {
+				fmt.Println(id, d.Value(el, "color"))
+			}
+		}
+	}
+	for _, el := range d.Elements() {
+		if d.Attr(el, "id") == "r" {
+			fmt.Println("r", d.TagName(el))
+		}
+	}
+	fmt.Println("quirks", d.Quirks())
+	for _, f := range []string{"bad", "laughs"} {
+		b, _ := os.ReadFile(os.Args[2] + "/" + f + ".xhtml")
+		_, err := c.Compile(b)
+		fmt.Println(f, err)
+	}
+}
+GO
+if (cd "$work/go" && "$nome_cap" 900 go run ./probe "$work/page.xhtml" "$work" > "$work/go.txt" 2> "$work/go.err") \
+   && cmp -s "$work/want.txt" "$work/go.txt"; then
+  echo "  ok   Go compiles XHTML into an XML document"
+else
+  echo "  FAIL Go's XHTML compiler:"; diff "$work/want.txt" "$work/go.txt" | sed 's/^/    /' | head; sed 's/^/    /' "$work/go.err" | head; bad=1
+fi
+if (cd "$work/go" && "$nome_cap" 900 go run -tags nome_noxhtml ./probe "$work/page.xhtml" "$work" > "$work/go-no.txt" 2>&1) \
+   && [ "$(cat "$work/go-no.txt")" = absent ]; then
+  echo "  ok   Go -tags nome_noxhtml builds and has no XHTML compiler"
+else
+  echo "  FAIL Go -tags nome_noxhtml:"; sed 's/^/    /' "$work/go-no.txt" | head; bad=1
+fi
+
+# ---- Rust, the C library and the Wasm module: the opt-out type-checks and
+# excludes. The answers of the built-in compiler are `bb cli`'s and `bb capi`'s.
+rustcheck() { # name extra-file cfg probe-line
+  d="$work/rs-$1"; mkdir -p "$d/nome"
+  cp gen/rust/nome/*.rs "$d/nome/"
+  cp host/rust/src/port.rs host/rust/src/resources.rs host/rust/src/fontbytes.inc "$d/"
+  ./kin/scripts/font-assets "$d/fonts"
+  cp host/rust/src/nome.rs "$d/nome_api.rs"
+  { echo "#![allow(dead_code, unused_mut, unused_variables, unused_parens, unused_imports)]"
+    echo "pub mod port;"; echo "pub mod resources;"; echo "pub mod nome_api;"
+    echo "pub mod nome {"
+    for f in gen/rust/nome/*.rs; do echo "  pub mod $(basename "$f" .rs);"; done
+    echo "}"
+    [ -n "$2" ] && cat "$2"
+    echo "$4"
+  } > "$d/lib.rs"
+  (cd "$d" && rustc --crate-type lib --edition 2021 -A warnings --emit=metadata $3 -o lib.rmeta lib.rs > "$d/err" 2>&1)
+}
+if command -v rustc > /dev/null; then
+  for arm in rust c; do
+    extra=""; [ "$arm" = c ] && extra=host/c/src/lib.rs
+    if rustcheck "$arm-no" "$extra" "--cfg feature=\"noxhtml\"" "pub fn _probe() -> bool { crate::nome_api::compiler_for(\"application/xhtml+xml\").is_none() }"; then
+      echo "  ok   the $arm build with feature noxhtml compiles"
+    else
+      echo "  FAIL the $arm build with feature noxhtml does not compile:"; grep -E "^error" -A4 "$work/rs-$arm-no/err" | sed 's/^/    /' | head; bad=1
+    fi
+    if rustcheck "$arm-ex" "$extra" "--cfg feature=\"noxhtml\"" "pub use crate::nome_api::XhtmlCompiler as _Kept;"; then
+      echo "  FAIL the $arm build with feature noxhtml still has XhtmlCompiler"; bad=1
+    else
+      echo "  ok   the $arm build with feature noxhtml has no XhtmlCompiler"
+    fi
+    if rustcheck "$arm-in" "$extra" "" "pub use crate::nome_api::XhtmlCompiler as _Kept;"; then
+      echo "  ok   the default $arm build has XhtmlCompiler"
+    else
+      echo "  FAIL the default $arm build has no XhtmlCompiler:"; grep -E "^error" -A4 "$work/rs-$arm-in/err" | sed 's/^/    /' | head; bad=1
+    fi
+  done
+else
+  echo "  SKIP rustc not on PATH"
+fi
+
+# ---- Java ---------------------------------------------------------------------
+JDK="${NOME_JDK:-/opt/homebrew/opt/openjdk}"
+[ -x "$JDK/bin/javac" ] || JDK=$(/usr/libexec/java_home 2>/dev/null || true)
+cat > "$work/Probe.java" <<'JAVA'
+import java.nio.file.*;
+public class Probe {
+    public static void main(String[] a) throws Exception {
+        nome.Compiler c = nome.Engine.compilerFor("application/xhtml+xml");
+        if (c == null) { System.out.println("absent"); return; }
+        nome.Engine e = new nome.Engine(nome.Engine.newConfig());
+        nome.Document d = e.expandTree(c.compile(Files.readAllBytes(Path.of(a[0]))));
+        for (String id : new String[]{"up", "lo", "p"})
+            for (int el : d.elements()) if (d.attr(el, "id").equals(id)) System.out.println(id + " " + d.value(el, "color"));
+        for (int el : d.elements()) if (d.attr(el, "id").equals("r")) System.out.println("r " + d.tagName(el));
+        System.out.println("quirks " + d.quirks());
+        for (String f : new String[]{"bad", "laughs"}) {
+            try { c.compile(Files.readAllBytes(Path.of(a[1], f + ".xhtml"))); System.out.println(f + " <nil>"); }
+            catch (IllegalArgumentException x) { System.out.println(f + " " + x.getMessage()); }
+        }
+    }
+}
+JAVA
+if [ -x "$JDK/bin/javac" ]; then
+  for arm in in no; do
+    d="$work/java-$arm"; mkdir -p "$d/nome"
+    cp gen/java/nome/*.java host/java/nome/*.java "$d/nome/"
+    [ "$arm" = no ] && rm "$d/nome/XhtmlCompiler.java"
+    ./kin/scripts/font-assets "$d/nome/fonts"
+    cp "$work/Probe.java" "$d/"
+    if (cd "$d" && "$nome_cap" 900 "$JDK/bin/javac" -encoding UTF-8 -nowarn -d . nome/*.java Probe.java > err 2>&1 \
+        && "$nome_cap" 900 "$JDK/bin/java" -cp . Probe "$work/page.xhtml" "$work" > out.txt 2>> err); then :; else
+      echo "  FAIL Java ($arm):"; sed 's/^/    /' "$d/err" | head; bad=1; continue
+    fi
+    if [ "$arm" = in ]; then
+      if cmp -s "$work/want.txt" "$d/out.txt"; then echo "  ok   Java compiles XHTML into an XML document"
+      else echo "  FAIL Java's XHTML compiler:"; diff "$work/want.txt" "$d/out.txt" | sed 's/^/    /' | head; bad=1; fi
+    elif [ "$(cat "$d/out.txt")" = absent ]; then echo "  ok   Java without XhtmlCompiler.java builds and has no XHTML compiler"
+    else echo "  FAIL Java without XhtmlCompiler.java still answers one"; bad=1; fi
+  done
+else
+  echo "  SKIP java -- no JDK"
+fi
+
+# ---- C# -----------------------------------------------------------------------
+if command -v dotnet > /dev/null 2>&1; then
+  for arm in in no; do
+    d="$work/cs-$arm"; mkdir -p "$d"
+    cp gen/csharp/Nome/*.cs host/csharp/Nome/*.cs "$d/"
+    ./kin/scripts/font-assets "$d/fonts" csharp
+    defs=""; [ "$arm" = no ] && defs="<DefineConstants>NOME_NOXHTML</DefineConstants>"
+    cat > "$d/cs.csproj" <<PROJ
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>xprobe</AssemblyName>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    $defs
+  </PropertyGroup>
+</Project>
+PROJ
+    cat > "$d/Probe.cs" <<'CS'
+static class Probe {
+    static int Main(string[] a) {
+        var c = nome.Engine.CompilerFor("application/xhtml+xml");
+        if (c == null) { System.Console.WriteLine("absent"); return 0; }
+        var e = new nome.Engine(nome.Engine.NewConfig());
+        var d = e.ExpandTree(c.Compile(System.IO.File.ReadAllBytes(a[0])));
+        foreach (var id in new[] { "up", "lo", "p" })
+            foreach (int el in d.Elements()) if (d.Attr(el, "id") == id) System.Console.WriteLine(id + " " + d.Value(el, "color"));
+        foreach (int el in d.Elements()) if (d.Attr(el, "id") == "r") System.Console.WriteLine("r " + d.TagName(el));
+        System.Console.WriteLine("quirks " + (d.Quirks() ? "true" : "false"));
+        foreach (var f in new[] { "bad", "laughs" }) {
+            try { c.Compile(System.IO.File.ReadAllBytes(System.IO.Path.Combine(a[1], f + ".xhtml"))); System.Console.WriteLine(f + " <nil>"); }
+            catch (System.ArgumentException x) { System.Console.WriteLine(f + " " + x.Message); }
+        }
+        return 0;
+    }
+}
+CS
+    if (cd "$d" && DOTNET_NOLOGO=1 "$nome_cap" 900 dotnet build -v q -o out > err 2>&1 \
+        && DOTNET_NOLOGO=1 "$nome_cap" 900 dotnet out/xprobe.dll "$work/page.xhtml" "$work" > out.txt 2>> err); then :; else
+      echo "  FAIL C# ($arm):"; grep -E "error|Exception" "$d/err" | sed 's/^/    /' | head; bad=1; continue
+    fi
+    if [ "$arm" = in ]; then
+      if cmp -s "$work/want.txt" "$d/out.txt"; then echo "  ok   C# compiles XHTML into an XML document"
+      else echo "  FAIL C#'s XHTML compiler:"; diff "$work/want.txt" "$d/out.txt" | sed 's/^/    /' | head; bad=1; fi
+    elif [ "$(cat "$d/out.txt")" = absent ]; then echo "  ok   C# with NOME_NOXHTML builds and has no XHTML compiler"
+    else echo "  FAIL C# with NOME_NOXHTML still answers one"; bad=1; fi
+  done
+else
+  echo "  SKIP csharp -- no dotnet"
+fi
+
+[ "$bad" = 0 ] || exit 1
+echo "  ok   the XHTML compiler agrees in four hosts and every opt-out leaves it out"

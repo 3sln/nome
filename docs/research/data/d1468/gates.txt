@@ -1,0 +1,27 @@
+D1468 gates, on the tree rebased on 1d7604a3 (D1464, the UA body margin).
+
+remote (GitHub Linux, run 47068652989):
+  engine PASS, unit PASS, limits PASS, identity PASS, driver PASS, check PASS
+  harnesses FAIL: `kin/scripts/xhtml` set its cap as nome_cap="$repo/..." and
+  the harness check reads only the two canonical forms; changed to
+  nome_cap="$(pwd)/kin/scripts/cap", then harnesses green locally.
+  inventory: 1,798 inputs, 1,798 byte-identical, four hosts agree;
+  expect identical: VERDICT PASS (inventory-summary.json).
+
+local (macOS):
+  emit: no gen drift; api-diff --write
+  api-diff, seams, release-check, docs --lint, gen kin/hello.kin, tables,
+  research-index: rc=0, no FAIL
+  xhtml, embedders, capi, pod, settings: rc=0, no FAIL
+  wasm, cli: first run FAILED (cli's fixture could not tell XHTML from HTML;
+  wasm expected Go's error spelling); fixed, then rc=0, no FAIL
+  harnesses (after the cap fix): rc=0
+  engine (NOME_REQUIRE_TOOLS=1): 5,793 of 5,793, no SKIP
+  docs --check, package-check: rc=0, no FAIL
+
+mutants: mutations.txt (8 of 8 RED), mutate.sh.
+
+after rebasing on b4b39e36 (D1473, D1474): emit no gen drift; api-diff --write;
+  api-diff, seams, release-check, docs --lint, gen kin/hello.kin, tables,
+  research-index, xhtml, embedders, capi, cli, wasm, harnesses: rc=0, no FAIL;
+  engine (NOME_REQUIRE_TOOLS=1) 5,800 of 5,800, no SKIP.

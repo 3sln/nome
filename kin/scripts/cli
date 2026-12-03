@@ -54,6 +54,39 @@ check(r.returncode == 0, 'cargo build --features slim', (r.stdout + r.stderr)[-3
 if r.returncode: sys.exit(1)
 slim_binary = WORK / 'target-slim/release' / ('nome.exe' if os.name == 'nt' else 'nome')
 print(f'  ..   the CLI is {binary.stat().st_size} bytes, {slim_binary.stat().st_size} slim')
+# D1468: the CLI without the XHTML compiler (`--features noxhtml`).
+noxhtml_env = dict(env, CARGO_TARGET_DIR=str(WORK / 'target-noxhtml'))
+r = subprocess.run(['cargo', 'build', '--release', '--offline', '--quiet', '--features', 'noxhtml'], cwd=stage / 'cli',
+                   env=noxhtml_env, capture_output=True, text=True)
+check(r.returncode == 0, 'cargo build --features noxhtml', (r.stdout + r.stderr)[-3000:])
+if r.returncode: sys.exit(1)
+noxhtml_binary = WORK / 'target-noxhtml/release' / ('nome.exe' if os.name == 'nt' else 'nome')
+
+# --- D1468: XHTML input routes through the XHTML compiler --------------------
+with tempfile.TemporaryDirectory(prefix='nome-cli-xhtml-') as tmp:
+    app = Path(tmp)
+    page = ('<?xml version="1.0" encoding="UTF-8"?>\n<html xmlns="http://www.w3.org/1999/xhtml"><head><title>X</title>'
+            '<style>div{color:red} DIV{color:green}</style></head><body><div>case</div></body></html>')
+    (app / 'page.xhtml').write_text(page)
+    (app / 'page.html').write_text(page)
+    (app / 'bad.xhtml').write_text('<html xmlns="http://www.w3.org/1999/xhtml">\n<body><p></b></body></html>')
+    run = lambda b, *a: subprocess.run([b, *a], cwd=app, capture_output=True, text=True)
+    x = run(binary, 'page.xhtml', '-o', 'x.pdf')
+    h = run(binary, 'page.html', '-o', 'h.pdf')
+    f = run(binary, 'page.html', '-o', 'f.pdf', '--input-format', 'xhtml')
+    xb = (app / 'x.pdf').read_bytes() if (app / 'x.pdf').exists() else b''
+    hb = (app / 'h.pdf').read_bytes() if (app / 'h.pdf').exists() else b''
+    fb = (app / 'f.pdf').read_bytes() if (app / 'f.pdf').exists() else b''
+    check(x.returncode == 0 and xb and xb != hb and h.returncode == 0,
+          '.xhtml is read as XML (DIV{} is case-sensitive there), .html as HTML', x.stderr + h.stderr)
+    check(f.returncode == 0 and fb == xb, '--input-format xhtml reads an .html file as XHTML', f.stderr)
+    b = run(binary, 'bad.xhtml', '-o', 'b.pdf')
+    check(b.returncode != 0 and 'line 2, column 10' in b.stderr and not (app / 'b.pdf').exists(),
+          'a malformed .xhtml fails with its line and column and writes nothing', b.stderr)
+    n = run(noxhtml_binary, 'page.xhtml', '-o', 'n.pdf')
+    check(n.returncode != 0 and 'without the XHTML compiler' in n.stderr, 'a noxhtml CLI refuses .xhtml by name', n.stderr)
+    m = run(noxhtml_binary, 'page.xhtml', '-o', 'm.pdf', '--input-format', 'html')
+    check(m.returncode == 0 and (app / 'm.pdf').read_bytes() == hb, 'and reads it as HTML when asked', m.stderr)
 
 # --- the packaged CLI's argument checks -------------------------------------
 with tempfile.TemporaryDirectory(prefix='nome-cli-') as tmp:

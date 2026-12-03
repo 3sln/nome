@@ -13,3 +13,5 @@ nome = { path = "../rust" }
 # B15: without the ten bundled hyphenation dictionaries; a missing language
 # is fetched from the catalogue (its `hyphenation-LANG` pack member) instead.
 slim = ["nome/slim"]
+# D1468: without the XHTML compiler; `.xhtml` input is then an error naming it.
+noxhtml = ["nome/noxhtml"]

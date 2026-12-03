@@ -2,14 +2,30 @@
 ;; expansion, literal internal entities, predefined/numeric references. No I/O.
 ;; External subsets are ignored; external/parameter entities are never loaded.
 ;; A malformed or unsupported entity document is refused transactionally.
+;;
+;; TWO CALLERS, ONE READER (D1468). `xr-read` reads an SVG IMAGE exactly as it
+;; always has (its caps, its tag ids, no comments kept). `xr-document` is the
+;; XHTML COMPILER: the same well-formedness and namespace rules, writing a
+;; built DOM (`nome.dombuild`'s) -- the XML bit set, names interned as the
+;; builder interns them, comments and processing instructions kept, finished
+;; like any built tree -- with the document's own bounds: `nodes` and
+;; `tree-depth` (SPEC 5.5) instead of the image caps, and an ENTITY BUDGET, the
+;; code points entity replacement may produce, so a billion-laughs document is
+;; refused at a megabyte of expansion rather than run. The first error is fatal,
+;; as XML 1.0 2.8 says, and is reported with its line and column.
+;;
+;; `ctl`, the reader's control cells: 0 document mode, 1 the text arena's cap,
+;; 2 the entity budget left, 3 where the construct being read began (the
+;; error's position), 4 spare.
 (ns nome.xmlread
   (:require [nome.lang :refer [I32 Blob Cells new-cells]]
             [nome.port :refer [blob-u8 blob-len cells-at cells-len cells-push cells-set cells-drop]]
             [nome.dom :refer [new-node new-element append-child add-attr attr-put attr-at node-at node-put
-                              nk-document nk-text nf-ns nf-tag nf-start nf-span nf-parent nf-attrs
+                              nk-document nk-text nk-comment nk-pi nf-data nf-data-span nf-doc-type dt-xml nf-ns nf-tag nf-start nf-span nf-parent nf-attrs
                               af-name af-name-span af-value af-value-span af-next af-ns]]
             [nome.tags :refer [tag-id]]
             [nome.cssnamespace :refer [nq-known]]
+            [nome.dombuild :refer [db-tag db-finish]]
             [nome.svgdata :refer [sd-is sd-eq sd-white sn-svg-uri sn-xlink-uri sn-xml-uri sn-xmlns-uri
                                   sn-version sn-encoding sn-standalone sn-yes sn-no sn-upper-utf8 sn-utf8 sn-upper-utf16 sn-utf16 sn-system sn-public
                                   sn-xml sn-xmlns sn-amp sn-lt sn-gt sn-apos sn-quot sn-doctype sn-entity]]
@@ -21,8 +37,8 @@
   (if (or (and (>= cp 32) (<= cp 55295))
           (or (and (>= cp 57344) (<= cp 65533)) (and (>= cp 65536) (<= cp 1114111)))) (return 1))
   (return 0))
-(defn ^I32 xr-source [^Blob b ^:mut ^Cells s]
-  (if (> (blob-len b) 1048576) (return 0))
+(defn ^I32 xr-source [^Blob b ^:mut ^Cells s ^I32 doc]
+  (if (and (== doc 0) (> (blob-len b) 1048576)) (return 0))
   (let [^:mut ^I32 at 0 ^:mut ^I32 wide 0 ^:mut ^I32 little 0 ^:mut ^I32 cr 0]
     (if (>= (blob-len b) 2)
       (do (if (and (== (blob-u8 b 0) 255) (== (blob-u8 b 1) 254)) (do (set wide 1) (set little 1) (set at 2)))
@@ -89,7 +105,7 @@
     (if (or (== colon at) (== colon (- (+ at n) 1))) (return -1))
     (if (>= colon 0) (do (if (== (xr-name-start (xr-char t (+ colon 1))) 0) (return -1)) (return (+ colon 1)))) (return at)))
 (declarefn xr-text)
-(defn ^I32 xr-entity [^Cells s ^I32 at ^I32 end ^Cells entities ^:mut ^Cells text ^I32 attribute ^I32 depth]
+(defn ^I32 xr-entity [^Cells s ^I32 at ^I32 end ^Cells entities ^:mut ^Cells text ^I32 attribute ^I32 depth ^:mut ^Cells ctl]
   (if (> depth 16) (return 0))
   (let [^:mut ^I32 cp -1 ^:mut ^I32 i 0]
     (if (== (xr-char s at) 35)
@@ -113,18 +129,24 @@
     (if (>= cp 0) (do (cells-push text cp) (return 1)))
     (while (< i (cells-len entities))
       (do (if (== (sd-eq s at (- end at) (cells-at entities i) (cells-at entities (+ i 1))) 1)
-            (return (xr-text s (cells-at entities (+ i 2)) (cells-at entities (+ i 3)) entities text attribute (+ depth 1))))
+            (return (xr-text s (cells-at entities (+ i 2)) (cells-at entities (+ i 3)) entities text attribute (+ depth 1) ctl)))
           (set i (+ i 4))))) (return 0))
-(defn ^I32 xr-text [^Cells s ^I32 at ^I32 end ^Cells entities ^:mut ^Cells text ^I32 attribute ^I32 depth]
+(defn ^I32 xr-text [^Cells s ^I32 at ^I32 end ^Cells entities ^:mut ^Cells text ^I32 attribute ^I32 depth ^:mut ^Cells ctl]
   (let [^:mut ^I32 i at]
     (while (< i end)
-      (do (if (> (cells-len text) 2097152) (return 0))
+      (do (if (> (cells-len text) (cells-at ctl 1)) (return 0))
+          (comment "EVERY CODE POINT READ INSIDE AN ENTITY'S REPLACEMENT TEXT is")
+          (comment "charged to the budget, at every depth, so nested references")
+          (comment "pay for what they multiply (XML 1.0 4.4.5's bomb).")
+          (if (> depth 0)
+            (do (cells-set ctl 2 (- (cells-at ctl 2) 1))
+                (if (< (cells-at ctl 2) 0) (return 0))))
           (let [^I32 c (cells-at s i)]
             (if (== c 38)
               (let [^I32 start (+ i 1)]
                 (set i start) (while (and (< i end) (!= (cells-at s i) 59)) (set i (+ i 1)))
                 (if (>= i end) (return 0))
-                (if (== (xr-entity s start i entities text attribute depth) 0) (return 0)))
+                (if (== (xr-entity s start i entities text attribute depth ctl) 0) (return 0)))
               (do (if (and (> depth 0) (== c 60)) (return 0))
                   (if (and (== attribute 1) (== (sd-white c) 1)) (cells-push text 32) (cells-push text c)))))
           (set i (+ i 1))))) (return 1))
@@ -219,12 +241,38 @@
                 (set at (xr-gap s at))))
           (set at (xr-gap s (+ at 1)))))
     (if (!= (xr-char s at) 62) (return -1)) (return (+ at 1))))
-(defn ^I32 xr-parse [^Cells s ^:mut ^Cells nodes ^:mut ^Cells attrs ^:mut ^Cells text ^I32 wide]
+(defn ^I32 xr-copy [^Cells s ^I32 from ^I32 to ^:mut ^Cells text]
+  (let [^I32 at (cells-len text) ^:mut ^I32 k from]
+    (while (< k to) (do (cells-push text (cells-at s k)) (set k (+ k 1))))
+    (return at)))
+(defn ^I32 xr-keep [^Cells ctl ^:mut ^Cells nodes ^:mut ^Cells text ^Cells stack ^Cells s
+                    ^I32 kind ^I32 a ^I32 b ^I32 c ^I32 d]
+  (comment "A comment (`s` a..b) or a PI (target a..b, data c..d) as a node, in")
+  (comment "document mode only: an SVG image keeps neither.")
+  (if (== (cells-at ctl 0) 0) (return -1))
+  (let [^I32 at (xr-copy s a b text)
+        ^I32 n (new-node nodes kind at (- b a))]
+    (if (== kind (nk-pi))
+      (let [^I32 da (xr-copy s c d text)]
+        (node-put nodes n (nf-data) da)
+        (node-put nodes n (nf-data-span) (- d c))))
+    (if (== (cells-len stack) 0)
+      (append-child nodes 0 n)
+      (append-child nodes (cells-at stack (- (cells-len stack) 4)) n))
+    (return n)))
+(defn ^I32 xr-tag [^Cells ctl ^Cells text ^I32 at ^I32 span ^I32 space]
+  (comment "An image's element ids as they always were; a document's as the")
+  (comment "builder interns them, so an XHTML `foreignObject` is the parser's.")
+  (if (== (cells-at ctl 0) 0) (return (tag-id text at span)))
+  (return (db-tag text at span space)))
+(defn ^I32 xr-parse [^Cells s ^:mut ^Cells nodes ^:mut ^Cells attrs ^:mut ^Cells text ^I32 wide ^:mut ^Cells ctl]
   (let [^Cells stack (new-cells) ^Cells bindings (new-cells) ^Cells uris (new-cells) ^Cells entities (new-cells)
         ^:mut ^I32 at 0 ^:mut ^I32 root -1 ^:mut ^I32 dtd 0 ^:mut ^I32 declaration 0]
     (new-node nodes (nk-document) 0 0)
+    (if (== (cells-at ctl 0) 1) (node-put nodes 0 (nf-doc-type) (dt-xml)))
     (while (< at (cells-len s))
-      (do (if (> (cells-len nodes) 106496) (return -1))
+      (do (cells-set ctl 3 at)
+          (if (and (== (cells-at ctl 0) 0) (> (cells-len nodes) 106496)) (return -1))
           (if (!= (cells-at s at) 60)
             (let [^I32 begin at ^I32 dest (cells-len text)]
               (while (and (< at (cells-len s)) (!= (cells-at s at) 60))
@@ -232,7 +280,7 @@
                     (set at (+ at 1))))
               (if (== (cells-len stack) 0)
                 (let [^:mut ^I32 k begin] (while (< k at) (do (if (== (sd-white (cells-at s k)) 0) (return -1)) (set k (+ k 1)))))
-                (do (if (== (xr-text s begin at entities text 0 0) 0) (return -1))
+                (do (if (== (xr-text s begin at entities text 0 0 ctl) 0) (return -1))
                     (let [^I32 child (new-node nodes (nk-text) dest (- (cells-len text) dest)) ^I32 parent (cells-at stack (- (cells-len stack) 4))]
                       (append-child nodes parent child)))))
             (if (== (xr-char s (+ at 1)) 63)
@@ -249,13 +297,18 @@
                 (if (and (== (sd-white (xr-char s at)) 0) (!= (xr-char s at) 63)) (return -1))
                 (while (and (< at (cells-len s)) (or (!= (xr-char s at) 63) (!= (xr-char s (+ at 1)) 62))) (set at (+ at 1)))
                 (if (>= at (cells-len s)) (return -1))
-                (if (== (sd-is s begin (- stop begin) (sn-xml)) 1) (if (== (xr-declaration s stop at wide) 0) (return -1)))
+                (if (== (sd-is s begin (- stop begin) (sn-xml)) 1) (if (== (xr-declaration s stop at wide) 0) (return -1))
+                  (let [^I32 pdata (xr-gap s stop)]
+                    (xr-keep ctl nodes text stack s (nk-pi) begin stop pdata at)))
                 (set at (+ at 2)))
               (if (== (xr-char s (+ at 1)) 33)
                 (if (and (== (xr-char s (+ at 2)) 45) (== (xr-char s (+ at 3)) 45))
-                  (do (set at (+ at 4))
-                      (while (and (< at (cells-len s)) (or (!= (xr-char s at) 45) (!= (xr-char s (+ at 1)) 45))) (set at (+ at 1)))
-                      (if (!= (xr-char s (+ at 2)) 62) (return -1)) (set at (+ at 3)))
+                  (let [^I32 cstart (+ at 4)]
+                    (set at cstart)
+                    (while (and (< at (cells-len s)) (or (!= (xr-char s at) 45) (!= (xr-char s (+ at 1)) 45))) (set at (+ at 1)))
+                    (if (!= (xr-char s (+ at 2)) 62) (return -1))
+                    (xr-keep ctl nodes text stack s (nk-comment) cstart at 0 0)
+                    (set at (+ at 3)))
                   (if (and (== (xr-char s (+ at 2)) 91) (== (xr-char s (+ at 3)) 67) (== (xr-char s (+ at 4)) 68)
                            (== (xr-char s (+ at 5)) 65) (== (xr-char s (+ at 6)) 84) (== (xr-char s (+ at 7)) 65) (== (xr-char s (+ at 8)) 91))
                     (let [^I32 dest (cells-len text)]
@@ -289,7 +342,7 @@
                               (while (and (< at (cells-len s)) (!= (cells-at s at) quote))
                                 (do (if (== (cells-at s at) 60) (return -1)) (set at (+ at 1))))
                               (if (>= at (cells-len s)) (return -1))
-                              (if (== (xr-text s value at entities text 1 0) 0) (return -1))
+                              (if (== (xr-text s value at entities text 1 0 ctl) 0) (return -1))
                               (cells-push raw attrname) (cells-push raw (- attrend attrname))
                               (cells-push raw dest) (cells-push raw (- (cells-len text) dest)) (set at (+ at 1)))))))
                     (if (== (xr-char s at) 47) (do (set emptyTag 1) (set at (+ at 1))))
@@ -321,7 +374,7 @@
                         (if (or (== space -1) (== (sd-is text elementNameStart (- stop begin) (sn-xmlns)) 1)) (return -1))
                         (if (== space 0) (set space 3))
                         (if (== space 7) (set space 0))
-                        (let [^I32 el (new-element nodes localdest (- stop elementLocal) (tag-id text localdest (- stop elementLocal)) space) ^:mut ^I32 a 0]
+                        (let [^I32 el (new-element nodes localdest (- stop elementLocal) (xr-tag ctl text localdest (- stop elementLocal) space) space) ^:mut ^I32 a 0]
                           (if (== (cells-len stack) 0)
                             (do (if (>= root 0) (return -1)) (set root el) (append-child nodes 0 el))
                             (let [^I32 parent (cells-at stack (- (cells-len stack) 4))] (append-child nodes parent el)))
@@ -341,15 +394,66 @@
                               (let [^I32 made (add-attr nodes attrs el alocal (- span (- alocal name)) (cells-at raw (+ a 2)) (cells-at raw (+ a 3)))]
                                 (attr-put attrs made (af-ns) ans)) (set a (+ a 4))))
                           (if (== emptyTag 0)
-                            (do (if (>= (cells-len stack) 512) (return -1))
+                            (do (if (and (== (cells-at ctl 0) 0) (>= (cells-len stack) 512)) (return -1))
                                 (cells-push stack el) (cells-push stack begin) (cells-push stack (- stop begin)) (cells-push stack oldbindings))
                             (cells-drop bindings oldbindings)))))))))))
     (if (or (< root 0) (> (cells-len stack) 0)) (return -1)) (return root)))
+(defn ^I32 xr-ctl [^:mut ^Cells ctl ^I32 doc ^I32 limit ^I32 budget]
+  (cells-drop ctl 0)
+  (cells-push ctl doc) (cells-push ctl limit) (cells-push ctl budget) (cells-push ctl 0) (cells-push ctl 0)
+  (return 0))
+(defn ^I32 xr-wide [^Blob source]
+  (if (>= (blob-len source) 2)
+    (if (or (and (== (blob-u8 source 0) 255) (== (blob-u8 source 1) 254))
+            (and (== (blob-u8 source 0) 254) (== (blob-u8 source 1) 255))) (return 1)))
+  (return 0))
 (defn ^:pub ^I32 xr-read [^Blob source ^:mut ^Cells nodes ^:mut ^Cells attrs ^:mut ^Cells text]
   (cells-drop nodes 0) (cells-drop attrs 0) (cells-drop text 0)
-  (let [^Cells s (new-cells) ^:mut ^I32 root -1 ^:mut ^I32 wide 0]
-    (if (>= (blob-len source) 2)
-      (if (or (and (== (blob-u8 source 0) 255) (== (blob-u8 source 1) 254))
-              (and (== (blob-u8 source 0) 254) (== (blob-u8 source 1) 255))) (set wide 1)))
-    (if (== (xr-source source s) 1) (set root (xr-parse s nodes attrs text wide)))
+  (let [^Cells s (new-cells) ^Cells ctl (new-cells) ^:mut ^I32 root -1 ^I32 wide (xr-wide source)]
+    (xr-ctl ctl 0 2097152 2147483647)
+    (if (== (xr-source source s 0) 1) (set root (xr-parse s nodes attrs text wide ctl)))
     (if (< root 0) (do (cells-drop nodes 0) (cells-drop attrs 0) (cells-drop text 0))) (return root)))
+
+;; ------------------------------------------------------- the XHTML compiler
+
+;; How many code points entity replacement may read in one document: a
+;; megabyte, which no real document's entities approach and which a
+;; billion-laughs document (10^9) reaches in its first millionth.
+(defn ^:pub ^I32 xr-entity-budget [] (return 1048576))
+;; The error kinds `xr-document` reports.
+(defn ^:pub ^I32 xe-encoding [] (return 1))
+(defn ^:pub ^I32 xe-not-well-formed [] (return 2))
+(defn ^:pub ^I32 xe-entity-budget [] (return 3))
+
+(defn ^I32 xr-line-col [^Cells s ^I32 pos ^:mut ^Cells err ^I32 kind]
+  (comment "`err` as kind, line, column (both from 1, in code points of the")
+  (comment "decoded and newline-normalised source).")
+  (let [^:mut ^I32 line 1 ^:mut ^I32 start 0 ^:mut ^I32 k 0 ^:mut ^I32 end pos]
+    (if (> end (cells-len s)) (set end (cells-len s)))
+    (while (< k end)
+      (do (if (== (cells-at s k) 10) (do (set line (+ line 1)) (set start (+ k 1))))
+          (set k (+ k 1))))
+    (cells-drop err 0)
+    (cells-push err kind) (cells-push err line) (cells-push err (+ (- end start) 1))
+    (return 0)))
+
+(defn ^:pub ^I32 xr-document [^Blob source ^:mut ^Cells nodes ^:mut ^Cells attrs ^:mut ^Cells text
+                              ^:mut ^Cells err]
+  (comment "An XHTML (or any XML) document as a built DOM, the document node")
+  (comment "0 answered; or -1 with `err` holding kind, line and column.")
+  (cells-drop nodes 0) (cells-drop attrs 0) (cells-drop text 0) (cells-drop err 0)
+  (let [^Cells s (new-cells) ^Cells ctl (new-cells) ^:mut ^I32 root -1 ^I32 wide (xr-wide source)]
+    (xr-ctl ctl 1 2147483647 (xr-entity-budget))
+    (if (== (xr-source source s 1) 0)
+      (do (xr-line-col s (cells-len s) err (xe-encoding))
+          (cells-drop nodes 0) (cells-drop attrs 0) (cells-drop text 0)
+          (return -1)))
+    (set root (xr-parse s nodes attrs text wide ctl))
+    (if (< root 0)
+      (do (if (< (cells-at ctl 2) 0)
+            (xr-line-col s (cells-at ctl 3) err (xe-entity-budget))
+            (xr-line-col s (cells-at ctl 3) err (xe-not-well-formed)))
+          (cells-drop nodes 0) (cells-drop attrs 0) (cells-drop text 0)
+          (return -1)))
+    (db-finish nodes attrs text 0)
+    (return 0)))

@@ -4955,5 +4955,38 @@ pub fn compiler_for(content_type: &str) -> Option<Box<dyn Compiler>> {
     }
 }
 
-// D1468 adds nome's XHTML compiler here, behind the `noxhtml` feature.
+// THE XHTML COMPILER (D1468): XML 1.0 + Namespaces into an XML tree through
+// kin's `xr-document`, the reader SVG images already use, in its document
+// mode. OPTIONAL: the `noxhtml` feature (`--cfg feature="noxhtml"` for a bare
+// rustc build) leaves it out, and `compiler_for("application/xhtml+xml")`
+// answers `None`. No DTD is loaded, no external entity fetched, and entity
+// expansion is budgeted (`xr-entity-budget`); the first error is fatal.
+#[cfg(not(feature = "noxhtml"))]
+pub struct XhtmlCompiler;
+
+#[cfg(not(feature = "noxhtml"))]
+impl Compiler for XhtmlCompiler {
+    fn compile(&self, source: &[u8]) -> std::result::Result<TreeBuilder, TreeError> {
+        let mut t = TreeBuilder { nodes: port::Cells::new(), attrs: port::Cells::new(), text: port::Cells::new(),
+                                  doc: 0, xml: true, quirks: false, finished: true };
+        let mut err = port::Cells::new();
+        if crate::nome::xmlread::xr_document(source, &mut t.nodes, &mut t.attrs, &mut t.text, &mut err) < 0 {
+            let kind = port::cells_at(&err, 0);
+            let reason = if kind == crate::nome::xmlread::xe_encoding() {
+                "the bytes are not UTF-8 or BOM-marked UTF-16, or hold a character XML forbids"
+            } else if kind == crate::nome::xmlread::xe_entity_budget() {
+                "entity expansion exceeds nome's budget"
+            } else {
+                "not well-formed or not namespace-well-formed"
+            };
+            return Err(TreeError(format!("not well-formed XML at line {}, column {}: {}",
+                port::cells_at(&err, 1), port::cells_at(&err, 2), reason)));
+        }
+        Ok(t)
+    }
+}
+
+#[cfg(not(feature = "noxhtml"))]
+fn xhtml_compiler() -> Option<Box<dyn Compiler>> { Some(Box::new(XhtmlCompiler)) }
+#[cfg(feature = "noxhtml")]
 fn xhtml_compiler() -> Option<Box<dyn Compiler>> { None }

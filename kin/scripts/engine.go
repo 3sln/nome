@@ -4386,6 +4386,63 @@ func main() {
 		check("D1467 builder: never under itself", fmt.Sprint(bt.Append(be2, be2) != nil), "true")
 	}
 
+	// --- D1468: the XHTML compiler. XML 1.0 + Namespaces into the built DOM
+	// through kin's `xr-document`: an XML document (case-sensitive selectors,
+	// `xml:lang`), the first error fatal with its place, entities bounded.
+	{
+		xm := nomeapi.Medium{Inline: 300 * 64, FirstRoom: 400 * 64, NextRoom: 400 * 64}
+		xc := nomeapi.CompilerFor("application/xhtml+xml")
+		check("D1468 xhtml: application/xhtml+xml has nome's compiler", fmt.Sprintf("%T", xc), "nome.XHTMLCompiler")
+		xe := nomeapi.New(nil)
+		const page = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:s="http://www.w3.org/2000/svg" xml:lang="en"><head><style>div{color:red} DIV{color:green} :lang(fr){color:blue}</style></head>
+<body><DIV id="up">upper</DIV><div id="lo">lower</div><p id="p" xml:lang="fr">bonjour</p><!-- a comment -->
+<s:svg width="10" height="10"><s:rect id="r" width="10" height="10" fill="green"/></s:svg><template id="tpl"><span>hidden</span></template></body></html>`
+		tb, err := xc.Compile([]byte(page))
+		check("D1468 xhtml: a well-formed page compiles", fmt.Sprint(err), "<nil>")
+		if err == nil {
+			d := xe.ExpandTree(tb)
+			check("D1468 xhtml: DIV{} matches <DIV>", d.Value(byID(d, "up"), "color"), "green")
+			check("D1468 xhtml: and not <div>", d.Value(byID(d, "lo"), "color"), "red")
+			check("D1468 xhtml: xml:lang", d.Value(byID(d, "p"), "color"), "blue")
+			check("D1468 xhtml: a prefixed SVG element", d.TagName(byID(d, "r")), "rect")
+			check("D1468 xhtml: never quirks", fmt.Sprint(d.Quirks()), "false")
+			check("D1468 xhtml: a template is inert", d.ChildText(byID(d, "tpl")), "")
+			d.Resolve(xe)
+			check("D1468 xhtml: it renders", fmt.Sprint(len(xe.Emit(xe.Project(d, xm), d)) > 1000), "true")
+		}
+		hd := xe.Expand(page)
+		check("D1468 xhtml: the same bytes as HTML fold <div> into DIV{}", hd.Value(byID(hd, "lo"), "color"), "green")
+		xmlErr := func(src string) string {
+			_, e := xc.Compile([]byte(src))
+			var xerr *nomeapi.XMLError
+			if errors.As(e, &xerr) {
+				return fmt.Sprint(xerr.Line, ":", xerr.Column, " ", xerr.Reason)
+			}
+			return fmt.Sprint(e)
+		}
+		check("D1468 xhtml: the first error is fatal, with its line and column",
+			xmlErr("<html xmlns=\"http://www.w3.org/1999/xhtml\">\n<body>\n  <p></b></body></html>"),
+			"3:6 not well-formed or not namespace-well-formed")
+		check("D1468 xhtml: bytes that are not UTF-8",
+			xmlErr("<a>\xff</a>"), "1:4 the bytes are not UTF-8 or BOM-marked UTF-16, or hold a character XML forbids")
+		laughs := "<!DOCTYPE a [<!ENTITY a0 'lol'>"
+		for i := 1; i <= 9; i++ {
+			laughs += fmt.Sprintf("<!ENTITY a%d '%s'>", i, strings.Repeat(fmt.Sprintf("&a%d;", i-1), 10))
+		}
+		laughs += "]><a>&a9;</a>"
+		check("D1468 xhtml: a billion laughs is refused by the entity budget",
+			strings.SplitN(xmlErr(laughs), " ", 2)[1], "entity expansion exceeds nome's budget")
+		check("D1468 xhtml: an external entity is never fetched",
+			strings.SplitN(xmlErr("<!DOCTYPE a [<!ENTITY x SYSTEM \"http://127.0.0.1:9/x\">]><a>&x;</a>"), " ", 2)[1],
+			"not well-formed or not namespace-well-formed")
+		_, extErr := xc.Compile([]byte(`<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml"/>`))
+		check("D1468 xhtml: an external DTD subset is not loaded and not needed", fmt.Sprint(extErr), "<nil>")
+		_, ndErr := xc.Compile([]byte(`<html xmlns="http://www.w3.org/1999/xhtml"><p>&nbsp;</p></html>`))
+		check("D1468 xhtml: so an HTML entity undeclared is an error, as in XML", fmt.Sprint(ndErr != nil), "true")
+	}
+
 	// --- the shape SPEC 8 names
 	eng := nomeapi.New(nil)
 	d := eng.Expand(`<html><head><style>p{color:red}</style></head>` +

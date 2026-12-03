@@ -264,6 +264,8 @@
          :task (shell "kin/scripts/hosts")}
   embedders {:doc "Does every host tree's embedder API still compile, and is it text?"
              :task (shell "kin/scripts/embedders")}
+  xhtml {:doc "Does the optional XHTML compiler agree in four hosts, and does each opt-out leave it out? (D1468)"
+         :task (shell "kin/scripts/xhtml")}
   packs {:doc "Pack requests (D1462): hooks, fetch, cache, integrity and fallback agree in four hosts and the Wasm SDK; loopback only."
          :task (apply shell "kin/scripts/packs" "--wasm" *command-line-args*)}
   resolver-policy {:doc "Confined stock files and pinned HTTP policy across hosts and JS; local fixtures only."

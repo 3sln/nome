@@ -596,7 +596,18 @@ public:
     /// Hands the tree over; this object is empty after.
     nome_tree *release() { nome_tree *t = live(); raw_ = nullptr; return t; }
 
+#ifndef NOME_NO_XHTML
+    /// nome's XHTML compiler (D1468): the bytes into an XML tree. Throws with
+    /// the line, column and reason when they are not well-formed XML.
+    static TreeBuilder from_xhtml(std::string_view bytes) {
+        nome_tree *t = nome_compile_xhtml(bytes.data(), static_cast<int32_t>(bytes.size()));
+        if (!t) throw Error(detail::last_error());
+        return TreeBuilder(t);
+    }
+#endif
+
 private:
+    explicit TreeBuilder(nome_tree *raw) : raw_(raw) {}
     nome_tree *live() const {
         if (!raw_) throw Error("nome: this tree has been expanded; build another");
         return raw_;

@@ -14,6 +14,8 @@
     <TieredPGO>false</TieredPGO>
     <NoWarn>$(NoWarn);CS1591;CS1572;CS1573;CS1574;CS1584;CS1587;CS1570;CS1571;CS1658;CS1717;CS0164;CS0162;CS0219</NoWarn>
     <Deterministic>true</Deterministic>
+    <!-- D1468: `dotnet build -p:NoXhtml=true` leaves the XHTML compiler out. -->
+    <DefineConstants Condition="'$(NoXhtml)' == 'true'">$(DefineConstants);NOME_NOXHTML</DefineConstants>
     <ContinuousIntegrationBuild Condition="'$(CI)' == 'true'">true</ContinuousIntegrationBuild>
 
     <PackageId>Nome</PackageId>

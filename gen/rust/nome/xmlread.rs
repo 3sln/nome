@@ -3,6 +3,7 @@
 
 use crate::nome::cssnamespace::*;
 use crate::nome::dom::*;
+use crate::nome::dombuild::*;
 use crate::nome::svgdata::*;
 use crate::nome::tags::*;
 
@@ -21,8 +22,8 @@ pub(crate) fn xr_valid(cp: i32) -> i32 {
     }
     return 0;
 }
-pub(crate) fn xr_source(b: &[u8], mut s: &mut crate::port::Cells) -> i32 {
-    if crate::port::blob_len(b) > 1048576 {
+pub(crate) fn xr_source(b: &[u8], mut s: &mut crate::port::Cells, doc: i32) -> i32 {
+    if (doc == 0) && (crate::port::blob_len(b) > 1048576) {
         return 0;
     }
     let mut at: i32 = 0;
@@ -218,7 +219,7 @@ pub(crate) fn xr_local(t: &mut crate::port::Cells, at: i32, n: i32) -> i32 {
     }
     return at;
 }
-pub(crate) fn xr_entity(s: &mut crate::port::Cells, at: i32, end: i32, entities: &mut crate::port::Cells, mut text: &mut crate::port::Cells, attribute: i32, depth: i32) -> i32 {
+pub(crate) fn xr_entity(s: &mut crate::port::Cells, at: i32, end: i32, entities: &mut crate::port::Cells, mut text: &mut crate::port::Cells, attribute: i32, depth: i32, mut ctl: &mut crate::port::Cells) -> i32 {
     if depth > 16 {
         return 0;
     }
@@ -280,17 +281,26 @@ pub(crate) fn xr_entity(s: &mut crate::port::Cells, at: i32, end: i32, entities:
     }
     while i < crate::port::cells_len(entities) {
         if sd_eq(s, at, end - at, crate::port::cells_at(entities, i), crate::port::cells_at(entities, i + 1)) == 1 {
-            return xr_text(s, crate::port::cells_at(entities, i + 2), crate::port::cells_at(entities, i + 3), entities, text, attribute, depth + 1);
+            return xr_text(s, crate::port::cells_at(entities, i + 2), crate::port::cells_at(entities, i + 3), entities, text, attribute, depth + 1, ctl);
         }
         i += 4;
     }
     return 0;
 }
-pub(crate) fn xr_text(s: &mut crate::port::Cells, at: i32, end: i32, entities: &mut crate::port::Cells, mut text: &mut crate::port::Cells, attribute: i32, depth: i32) -> i32 {
+pub(crate) fn xr_text(s: &mut crate::port::Cells, at: i32, end: i32, entities: &mut crate::port::Cells, mut text: &mut crate::port::Cells, attribute: i32, depth: i32, mut ctl: &mut crate::port::Cells) -> i32 {
     let mut i: i32 = at;
     while i < end {
-        if crate::port::cells_len(text) > 2097152 {
+        if crate::port::cells_len(text) > crate::port::cells_at(ctl, 1) {
             return 0;
+        }
+        // EVERY CODE POINT READ INSIDE AN ENTITY'S REPLACEMENT TEXT is
+        // charged to the budget, at every depth, so nested references
+        // pay for what they multiply (XML 1.0 4.4.5's bomb).
+        if depth > 0 {
+            crate::port::cells_set(ctl, 2, crate::port::cells_at(ctl, 2) - 1);
+            if crate::port::cells_at(ctl, 2) < 0 {
+                return 0;
+            }
         }
         let c: i32 = crate::port::cells_at(s, i);
         if c == 38 {
@@ -302,7 +312,7 @@ pub(crate) fn xr_text(s: &mut crate::port::Cells, at: i32, end: i32, entities: &
             if i >= end {
                 return 0;
             }
-            if xr_entity(s, start, i, entities, text, attribute, depth) == 0 {
+            if xr_entity(s, start, i, entities, text, attribute, depth, ctl) == 0 {
                 return 0;
             }
         } else {
@@ -554,7 +564,44 @@ pub(crate) fn xr_doctype(s: &mut crate::port::Cells, from: i32, mut entities: &m
     }
     return at + 1;
 }
-pub(crate) fn xr_parse(s: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, wide: i32) -> i32 {
+pub(crate) fn xr_copy(s: &mut crate::port::Cells, from: i32, to: i32, mut text: &mut crate::port::Cells) -> i32 {
+    let at: i32 = crate::port::cells_len(text);
+    let mut k: i32 = from;
+    while k < to {
+        crate::port::cells_push(text, crate::port::cells_at(s, k));
+        k += 1;
+    }
+    return at;
+}
+pub(crate) fn xr_keep(ctl: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, mut text: &mut crate::port::Cells, stack: &mut crate::port::Cells, s: &mut crate::port::Cells, kind: i32, a: i32, b: i32, c: i32, d: i32) -> i32 {
+    // A comment (`s` a..b) or a PI (target a..b, data c..d) as a node, in
+    // document mode only: an SVG image keeps neither.
+    if crate::port::cells_at(ctl, 0) == 0 {
+        return -1;
+    }
+    let at: i32 = xr_copy(s, a, b, text);
+    let n: i32 = new_node(nodes, kind, at, b - a);
+    if kind == nk_pi() {
+        let da: i32 = xr_copy(s, c, d, text);
+        node_put(nodes, n, nf_data(), da);
+        node_put(nodes, n, nf_data_span(), d - c);
+    }
+    if crate::port::cells_len(stack) == 0 {
+        append_child(nodes, 0, n);
+    } else {
+        append_child(nodes, crate::port::cells_at(stack, crate::port::cells_len(stack) - 4), n);
+    }
+    return n;
+}
+pub(crate) fn xr_tag(ctl: &mut crate::port::Cells, text: &mut crate::port::Cells, at: i32, span: i32, space: i32) -> i32 {
+    // An image's element ids as they always were; a document's as the
+    // builder interns them, so an XHTML `foreignObject` is the parser's.
+    if crate::port::cells_at(ctl, 0) == 0 {
+        return tag_id(text, at, span);
+    }
+    return db_tag(text, at, span, space);
+}
+pub(crate) fn xr_parse(s: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, wide: i32, mut ctl: &mut crate::port::Cells) -> i32 {
     let stack: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let bindings: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let uris: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -564,8 +611,12 @@ pub(crate) fn xr_parse(s: &mut crate::port::Cells, mut nodes: &mut crate::port::
     let mut dtd: i32 = 0;
     let mut declaration: i32 = 0;
     new_node(nodes, nk_document(), 0, 0);
+    if crate::port::cells_at(ctl, 0) == 1 {
+        node_put(nodes, 0, nf_doc_type(), dt_xml());
+    }
     while at < crate::port::cells_len(s) {
-        if crate::port::cells_len(nodes) > 106496 {
+        crate::port::cells_set(ctl, 3, at);
+        if (crate::port::cells_at(ctl, 0) == 0) && (crate::port::cells_len(nodes) > 106496) {
             return -1;
         }
         if crate::port::cells_at(s, at) != 60 {
@@ -586,7 +637,7 @@ pub(crate) fn xr_parse(s: &mut crate::port::Cells, mut nodes: &mut crate::port::
                     k += 1;
                 }
             } else {
-                if xr_text(s, begin, at, entities, text, 0, 0) == 0 {
+                if xr_text(s, begin, at, entities, text, 0, 0, ctl) == 0 {
                     return -1;
                 }
                 let child: i32 = new_node(nodes, nk_text(), dest, crate::port::cells_len(text) - dest);
@@ -626,17 +677,22 @@ pub(crate) fn xr_parse(s: &mut crate::port::Cells, mut nodes: &mut crate::port::
                 if xr_declaration(s, stop, at, wide) == 0 {
                     return -1;
                 }
+            } else {
+                let pdata: i32 = xr_gap(s, stop);
+                xr_keep(ctl, nodes, text, stack, s, nk_pi(), begin, stop, pdata, at);
             }
             at += 2;
         } else if xr_char(s, at + 1) == 33 {
             if (xr_char(s, at + 2) == 45) && (xr_char(s, at + 3) == 45) {
-                at += 4;
+                let cstart: i32 = at + 4;
+                at = cstart;
                 while (at < crate::port::cells_len(s)) && ((xr_char(s, at) != 45) || (xr_char(s, at + 1) != 45)) {
                     at += 1;
                 }
                 if xr_char(s, at + 2) != 62 {
                     return -1;
                 }
+                xr_keep(ctl, nodes, text, stack, s, nk_comment(), cstart, at, 0, 0);
                 at += 3;
             } else if (xr_char(s, at + 2) == 91) && (xr_char(s, at + 3) == 67) && (xr_char(s, at + 4) == 68) && (xr_char(s, at + 5) == 65) && (xr_char(s, at + 6) == 84) && (xr_char(s, at + 7) == 65) && (xr_char(s, at + 8) == 91) {
                 let dest: i32 = crate::port::cells_len(text);
@@ -726,7 +782,7 @@ pub(crate) fn xr_parse(s: &mut crate::port::Cells, mut nodes: &mut crate::port::
                     if at >= crate::port::cells_len(s) {
                         return -1;
                     }
-                    if xr_text(s, value, at, entities, text, 1, 0) == 0 {
+                    if xr_text(s, value, at, entities, text, 1, 0, ctl) == 0 {
                         return -1;
                     }
                     crate::port::cells_push(raw, attrname);
@@ -812,7 +868,7 @@ pub(crate) fn xr_parse(s: &mut crate::port::Cells, mut nodes: &mut crate::port::
             if space == 7 {
                 space = 0;
             }
-            let el: i32 = new_element(nodes, localdest, stop - elementLocal, tag_id(text, localdest, stop - elementLocal), space);
+            let el: i32 = new_element(nodes, localdest, stop - elementLocal, xr_tag(ctl, text, localdest, stop - elementLocal, space), space);
             let mut a: i32 = 0;
             if crate::port::cells_len(stack) == 0 {
                 if root >= 0 {
@@ -866,7 +922,7 @@ pub(crate) fn xr_parse(s: &mut crate::port::Cells, mut nodes: &mut crate::port::
                 a += 4;
             }
             if emptyTag == 0 {
-                if crate::port::cells_len(stack) >= 512 {
+                if (crate::port::cells_at(ctl, 0) == 0) && (crate::port::cells_len(stack) >= 512) {
                     return -1;
                 }
                 crate::port::cells_push(stack, el);
@@ -883,20 +939,34 @@ pub(crate) fn xr_parse(s: &mut crate::port::Cells, mut nodes: &mut crate::port::
     }
     return root;
 }
+pub(crate) fn xr_ctl(mut ctl: &mut crate::port::Cells, doc: i32, limit: i32, budget: i32) -> i32 {
+    crate::port::cells_drop(ctl, 0);
+    crate::port::cells_push(ctl, doc);
+    crate::port::cells_push(ctl, limit);
+    crate::port::cells_push(ctl, budget);
+    crate::port::cells_push(ctl, 0);
+    crate::port::cells_push(ctl, 0);
+    return 0;
+}
+pub(crate) fn xr_wide(source: &[u8]) -> i32 {
+    if crate::port::blob_len(source) >= 2 {
+        if ((crate::port::blob_u8(source, 0) == 255) && (crate::port::blob_u8(source, 1) == 254)) || ((crate::port::blob_u8(source, 0) == 254) && (crate::port::blob_u8(source, 1) == 255)) {
+            return 1;
+        }
+    }
+    return 0;
+}
 pub fn xr_read(source: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(nodes, 0);
     crate::port::cells_drop(attrs, 0);
     crate::port::cells_drop(text, 0);
     let s: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ctl: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut root: i32 = -1;
-    let mut wide: i32 = 0;
-    if crate::port::blob_len(source) >= 2 {
-        if ((crate::port::blob_u8(source, 0) == 255) && (crate::port::blob_u8(source, 1) == 254)) || ((crate::port::blob_u8(source, 0) == 254) && (crate::port::blob_u8(source, 1) == 255)) {
-            wide = 1;
-        }
-    }
-    if xr_source(source, s) == 1 {
-        root = xr_parse(s, nodes, attrs, text, wide);
+    let wide: i32 = xr_wide(source);
+    xr_ctl(ctl, 0, 2097152, 2147483647);
+    if xr_source(source, s, 0) == 1 {
+        root = xr_parse(s, nodes, attrs, text, wide, ctl);
     }
     if root < 0 {
         crate::port::cells_drop(nodes, 0);
@@ -904,4 +974,73 @@ pub fn xr_read(source: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mu
         crate::port::cells_drop(text, 0);
     }
     return root;
+}
+pub fn xr_entity_budget() -> i32 {
+    return 1048576;
+}
+pub fn xe_encoding() -> i32 {
+    return 1;
+}
+pub fn xe_not_well_formed() -> i32 {
+    return 2;
+}
+pub fn xe_entity_budget() -> i32 {
+    return 3;
+}
+pub(crate) fn xr_line_col(s: &mut crate::port::Cells, pos: i32, mut err: &mut crate::port::Cells, kind: i32) -> i32 {
+    // `err` as kind, line, column (both from 1, in code points of the
+    // decoded and newline-normalised source).
+    let mut line: i32 = 1;
+    let mut start: i32 = 0;
+    let mut k: i32 = 0;
+    let mut end: i32 = pos;
+    if end > crate::port::cells_len(s) {
+        end = crate::port::cells_len(s);
+    }
+    while k < end {
+        if crate::port::cells_at(s, k) == 10 {
+            line += 1;
+            start = k + 1;
+        }
+        k += 1;
+    }
+    crate::port::cells_drop(err, 0);
+    crate::port::cells_push(err, kind);
+    crate::port::cells_push(err, line);
+    crate::port::cells_push(err, (end - start) + 1);
+    return 0;
+}
+pub fn xr_document(source: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut err: &mut crate::port::Cells) -> i32 {
+    // An XHTML (or any XML) document as a built DOM, the document node
+    // 0 answered; or -1 with `err` holding kind, line and column.
+    crate::port::cells_drop(nodes, 0);
+    crate::port::cells_drop(attrs, 0);
+    crate::port::cells_drop(text, 0);
+    crate::port::cells_drop(err, 0);
+    let s: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ctl: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut root: i32 = -1;
+    let wide: i32 = xr_wide(source);
+    xr_ctl(ctl, 1, 2147483647, xr_entity_budget());
+    if xr_source(source, s, 1) == 0 {
+        xr_line_col(s, crate::port::cells_len(s), err, xe_encoding());
+        crate::port::cells_drop(nodes, 0);
+        crate::port::cells_drop(attrs, 0);
+        crate::port::cells_drop(text, 0);
+        return -1;
+    }
+    root = xr_parse(s, nodes, attrs, text, wide, ctl);
+    if root < 0 {
+        if crate::port::cells_at(ctl, 2) < 0 {
+            xr_line_col(s, crate::port::cells_at(ctl, 3), err, xe_entity_budget());
+        } else {
+            xr_line_col(s, crate::port::cells_at(ctl, 3), err, xe_not_well_formed());
+        }
+        crate::port::cells_drop(nodes, 0);
+        crate::port::cells_drop(attrs, 0);
+        crate::port::cells_drop(text, 0);
+        return -1;
+    }
+    db_finish(nodes, attrs, text, 0);
+    return 0;
 }

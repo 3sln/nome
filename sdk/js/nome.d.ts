@@ -55,6 +55,11 @@ export declare class Nome {
   config(): Config;
   /** A document's DOM to build node by node (D1467); `xml` makes an XML document. */
   tree(xml?: boolean): TreeBuilder;
+  /**
+   * nome's XHTML compiler (D1468): bytes or text into an XML tree. Throws with
+   * line, column and reason on a document that is not well-formed XML.
+   */
+  compileXhtml(source: Uint8Array | string): TreeBuilder;
 }
 
 /**

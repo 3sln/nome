@@ -119,5 +119,26 @@
     </plugins>
   </build>
 
+  <!-- D1468: `mvn -Pnoxhtml package` leaves the XHTML compiler out
+       (Engine.compilerFor("application/xhtml+xml") is then null). -->
+  <profiles>
+    <profile>
+      <id>noxhtml</id>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-compiler-plugin</artifactId>
+            <configuration>
+              <excludes>
+                <exclude>nome/XhtmlCompiler.java</exclude>
+              </excludes>
+            </configuration>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+  </profiles>
+
 
 </project>

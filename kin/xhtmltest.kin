@@ -1,0 +1,80 @@
+;; D1468: the XHTML compiler -- `xr-document`'s document mode of the XML
+;; reader: a built XML DOM, the first error fatal with its line and column,
+;; and the entity budget that refuses a billion laughs.
+(ns nome.xhtmltest
+  (:require [nome.lang :refer [I32 Blob Cells]]
+            [nome.port :refer [cells-at cells-len]]
+            [nome.test :refer [deftest assert-eq new-cells text-blob]]
+            [nome.xmlread :refer [xr-document xr-read xe-encoding xe-not-well-formed xe-entity-budget]]
+            [nome.dom :refer [node-at first-child doc-xml nf-kind nf-tag nf-ns nf-next nf-span
+                              nf-shadow nk-element nk-comment nk-pi nk-text ns-html ns-svg]]
+            [nome.tags :refer [tag-html tag-foreignobject tag-template]]
+            [kin.lang :refer [defn return let set while if do comment + - < > <= >= == != and or]]))
+
+(defn ^I32 xt-kind [^Blob src]
+  (comment "The error kind a document is refused with, 0 if it is read.")
+  (let [^Cells n (new-cells) ^Cells a (new-cells) ^Cells tx (new-cells) ^Cells e (new-cells)]
+    (if (== (xr-document src n a tx e) 0) (return 0))
+    (return (cells-at e 0))))
+
+(defn ^I32 xt-err [^Blob src ^I32 field]
+  (let [^Cells n (new-cells) ^Cells a (new-cells) ^Cells tx (new-cells) ^Cells e (new-cells)]
+    (xr-document src n a tx e)
+    (if (< (cells-len e) 3) (return -1))
+    (return (cells-at e field))))
+
+(deftest test-an-xhtml-document-is-an-xml-built-dom
+  (let [^Cells n (new-cells) ^Cells a (new-cells) ^Cells tx (new-cells) ^Cells e (new-cells)
+        ^I32 doc (xr-document (text-blob "<?xml version='1.0'?><!--a--><html xmlns='http://www.w3.org/1999/xhtml'><?pi data?><body><svg xmlns='http://www.w3.org/2000/svg'><foreignObject/></svg><template><p/></template></body></html>") n a tx e)
+        ^I32 c (first-child n 0)
+        ^I32 html (node-at n c (nf-next))
+        ^I32 pi (first-child n html)
+        ^I32 body (node-at n pi (nf-next))
+        ^I32 svg (first-child n body)
+        ^I32 fo (first-child n svg)
+        ^I32 tpl (node-at n svg (nf-next))]
+    (assert-eq doc 0 "the document node")
+    (assert-eq (doc-xml n) 1 "an XML document")
+    (assert-eq (node-at n c (nf-kind)) (nk-comment) "a comment kept")
+    (assert-eq (node-at n html (nf-tag)) (tag-html) "html interned")
+    (assert-eq (node-at n html (nf-ns)) (ns-html) "in the XHTML namespace")
+    (assert-eq (node-at n pi (nf-kind)) (nk-pi) "a PI kept")
+    (assert-eq (node-at n fo (nf-tag)) (tag-foreignobject) "SVG's spelling interned")
+    (assert-eq (node-at n fo (nf-ns)) (ns-svg) "in SVG")
+    (assert-eq (node-at n tpl (nf-tag)) (tag-template) "a template")
+    (assert-eq (first-child n tpl) -1 "its children are its contents")))
+
+(deftest test-text-across-cdata-and-comments-is-one-node-each-side
+  (let [^Cells n (new-cells) ^Cells a (new-cells) ^Cells tx (new-cells) ^Cells e (new-cells)]
+    (xr-document (text-blob "<p xmlns='http://www.w3.org/1999/xhtml'>a&amp;<![CDATA[<b>]]>c</p>") n a tx e)
+    (let [^I32 p (first-child n 0) ^I32 x (first-child n p)]
+      (assert-eq (node-at n x (nf-kind)) (nk-text) "text")
+      (assert-eq (node-at n x (nf-span)) 6 "a&<b>c, merged")
+      (assert-eq (node-at n x (nf-next)) -1 "one node"))))
+
+(deftest test-the-first-error-is-fatal-with-its-place
+  (assert-eq (xt-kind (text-blob "<a><b></a>")) (xe-not-well-formed) "mismatched end tag")
+  (assert-eq (xt-err (text-blob "<a>\n  <b></a>") 1) 2 "line 2")
+  (assert-eq (xt-err (text-blob "<a>\n  <b></a>") 2) 6 "at the end tag, column 6")
+  (assert-eq (xt-kind (text-blob "<a x='1' x='2'/>")) (xe-not-well-formed) "duplicate attribute")
+  (assert-eq (xt-kind (text-blob "<p:a/>")) (xe-not-well-formed) "an undeclared prefix")
+  (assert-eq (xt-kind (text-blob "<a>&nbsp;</a>")) (xe-not-well-formed) "an undeclared entity")
+  (assert-eq (xt-kind (text-blob "<a/><b/>")) (xe-not-well-formed) "two roots")
+  (assert-eq (xt-kind (text-blob "")) (xe-not-well-formed) "no root")
+  (assert-eq (xt-kind (text-blob "<a/>")) 0 "well-formed"))
+
+(deftest test-entities-are-bounded-and-never-fetched
+  (assert-eq (xt-kind (text-blob "<!DOCTYPE a [<!ENTITY x 'y'>]><a>&x;</a>")) 0 "an internal entity")
+  (assert-eq (xt-kind (text-blob "<!DOCTYPE a SYSTEM 'http://example.com/a.dtd'><a/>")) 0 "an external subset is not read")
+  (assert-eq (xt-kind (text-blob "<!DOCTYPE a [<!ENTITY x SYSTEM 'file:///etc/passwd'>]><a>&x;</a>")) (xe-not-well-formed) "an external entity is refused")
+  (assert-eq (xt-kind (text-blob "<!DOCTYPE a [<!ENTITY a0 'lol'><!ENTITY a1 '&a0;&a0;&a0;&a0;&a0;&a0;&a0;&a0;&a0;&a0;'><!ENTITY a2 '&a1;&a1;&a1;&a1;&a1;&a1;&a1;&a1;&a1;&a1;'><!ENTITY a3 '&a2;&a2;&a2;&a2;&a2;&a2;&a2;&a2;&a2;&a2;'><!ENTITY a4 '&a3;&a3;&a3;&a3;&a3;&a3;&a3;&a3;&a3;&a3;'><!ENTITY a5 '&a4;&a4;&a4;&a4;&a4;&a4;&a4;&a4;&a4;&a4;'><!ENTITY a6 '&a5;&a5;&a5;&a5;&a5;&a5;&a5;&a5;&a5;&a5;'><!ENTITY a7 '&a6;&a6;&a6;&a6;&a6;&a6;&a6;&a6;&a6;&a6;'><!ENTITY a8 '&a7;&a7;&a7;&a7;&a7;&a7;&a7;&a7;&a7;&a7;'><!ENTITY a9 '&a8;&a8;&a8;&a8;&a8;&a8;&a8;&a8;&a8;&a8;'>]><a>&a9;</a>")) (xe-entity-budget) "a billion laughs")
+  (assert-eq (xt-kind (text-blob "<!DOCTYPE a [<!ENTITY a0 'lol'><!ENTITY a1 '&a0;&a0;&a0;&a0;&a0;&a0;&a0;&a0;&a0;&a0;'><!ENTITY a2 '&a1;&a1;&a1;&a1;&a1;&a1;&a1;&a1;&a1;&a1;'><!ENTITY a3 '&a2;&a2;&a2;&a2;&a2;&a2;&a2;&a2;&a2;&a2;'>]><a>&a3;</a>")) 0 "a thousand laughs is a document"))
+
+(deftest test-an-svg-image-is-read-as-it-was
+  (let [^Cells n (new-cells) ^Cells a (new-cells) ^Cells tx (new-cells)
+        ^I32 root (xr-read (text-blob "<!--c--><svg xmlns='http://www.w3.org/2000/svg'><foreignObject/></svg>") n a tx)]
+    (assert-eq root 1 "the root element answered")
+    (assert-eq (doc-xml n) 0 "no XML bit")
+    (assert-eq (first-child n 0) 1 "no comment kept")
+    (let [^I32 fo (first-child n root)]
+      (assert-eq (node-at n fo (nf-tag)) -1 "tag ids as they were"))))

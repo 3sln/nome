@@ -6,6 +6,7 @@ package xmlread
 import (
 	"nome/cssnamespace"
 	"nome/dom"
+	"nome/dombuild"
 	"nome/port"
 	"nome/svgdata"
 	"nome/tags"
@@ -29,8 +30,8 @@ func xrValid(cp int32) int32 {
 	return 0
 }
 
-func xrSource(b []byte, s *port.Cells) int32 {
-	if port.BlobLen(b) > 1048576 {
+func xrSource(b []byte, s *port.Cells, doc int32) int32 {
+	if (doc == 0) && (port.BlobLen(b) > 1048576) {
 		return 0
 	}
 	var at int32 = 0
@@ -233,7 +234,7 @@ func xrLocal(t *port.Cells, at int32, n int32) int32 {
 	return at
 }
 
-func xrEntity(s *port.Cells, at int32, end int32, entities *port.Cells, text *port.Cells, attribute int32, depth int32) int32 {
+func xrEntity(s *port.Cells, at int32, end int32, entities *port.Cells, text *port.Cells, attribute int32, depth int32, ctl *port.Cells) int32 {
 	if depth > 16 {
 		return 0
 	}
@@ -295,18 +296,27 @@ func xrEntity(s *port.Cells, at int32, end int32, entities *port.Cells, text *po
 	}
 	for i < port.CellsLen(entities) {
 		if svgdata.SdEq(s, at, end-at, port.CellsAt(entities, i), port.CellsAt(entities, i+1)) == 1 {
-			return xrText(s, port.CellsAt(entities, i+2), port.CellsAt(entities, i+3), entities, text, attribute, depth+1)
+			return xrText(s, port.CellsAt(entities, i+2), port.CellsAt(entities, i+3), entities, text, attribute, depth+1, ctl)
 		}
 		i += 4
 	}
 	return 0
 }
 
-func xrText(s *port.Cells, at int32, end int32, entities *port.Cells, text *port.Cells, attribute int32, depth int32) int32 {
+func xrText(s *port.Cells, at int32, end int32, entities *port.Cells, text *port.Cells, attribute int32, depth int32, ctl *port.Cells) int32 {
 	var i int32 = at
 	for i < end {
-		if port.CellsLen(text) > 2097152 {
+		if port.CellsLen(text) > port.CellsAt(ctl, 1) {
 			return 0
+		}
+		// EVERY CODE POINT READ INSIDE AN ENTITY'S REPLACEMENT TEXT is
+		// charged to the budget, at every depth, so nested references
+		// pay for what they multiply (XML 1.0 4.4.5's bomb).
+		if depth > 0 {
+			port.CellsSet(ctl, 2, port.CellsAt(ctl, 2)-1)
+			if port.CellsAt(ctl, 2) < 0 {
+				return 0
+			}
 		}
 		var c int32 = port.CellsAt(s, i)
 		if c == 38 {
@@ -318,7 +328,7 @@ func xrText(s *port.Cells, at int32, end int32, entities *port.Cells, text *port
 			if i >= end {
 				return 0
 			}
-			if xrEntity(s, start, i, entities, text, attribute, depth) == 0 {
+			if xrEntity(s, start, i, entities, text, attribute, depth, ctl) == 0 {
 				return 0
 			}
 		} else {
@@ -579,7 +589,51 @@ func xrDoctype(s *port.Cells, from int32, entities *port.Cells) int32 {
 	return at + 1
 }
 
-func xrParse(s *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, wide int32) int32 {
+func xrCopy(s *port.Cells, from int32, to int32, text *port.Cells) int32 {
+	sV := s.V
+	var at int32 = port.CellsLen(text)
+	var k int32 = from
+	for k < to {
+		port.CellsPush(text, sV[k])
+		k += 1
+	}
+	return at
+}
+
+func xrKeep(ctl *port.Cells, nodes *port.Cells, text *port.Cells, stack *port.Cells, s *port.Cells, kind int32, a int32, b int32, c int32, d int32) int32 {
+	ctlV := ctl.V
+	stackV := stack.V
+	// A comment (`s` a..b) or a PI (target a..b, data c..d) as a node, in
+	// document mode only: an SVG image keeps neither.
+	if ctlV[0] == 0 {
+		return -1
+	}
+	var at int32 = xrCopy(s, a, b, text)
+	var n int32 = dom.NewNode(nodes, kind, at, b-a)
+	if kind == dom.NkPi() {
+		var da int32 = xrCopy(s, c, d, text)
+		dom.NodePut(nodes, n, dom.NfData(), da)
+		dom.NodePut(nodes, n, dom.NfDataSpan(), d-c)
+	}
+	if int32(len(stackV)) == 0 {
+		dom.AppendChild(nodes, 0, n)
+	} else {
+		dom.AppendChild(nodes, stackV[int32(len(stackV))-4], n)
+	}
+	return n
+}
+
+func xrTag(ctl *port.Cells, text *port.Cells, at int32, span int32, space int32) int32 {
+	ctlV := ctl.V
+	// An image's element ids as they always were; a document's as the
+	// builder interns them, so an XHTML `foreignObject` is the parser's.
+	if ctlV[0] == 0 {
+		return tags.TagId(text, at, span)
+	}
+	return dombuild.DbTag(text, at, span, space)
+}
+
+func xrParse(s *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, wide int32, ctl *port.Cells) int32 {
 	var stack *port.Cells = port.NewCells()
 	var bindings *port.Cells = port.NewCells()
 	var uris *port.Cells = port.NewCells()
@@ -589,8 +643,12 @@ func xrParse(s *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cel
 	var dtd int32 = 0
 	var declaration int32 = 0
 	dom.NewNode(nodes, dom.NkDocument(), 0, 0)
+	if port.CellsAt(ctl, 0) == 1 {
+		dom.NodePut(nodes, 0, dom.NfDocType(), dom.DtXml())
+	}
 	for at < port.CellsLen(s) {
-		if port.CellsLen(nodes) > 106496 {
+		port.CellsSet(ctl, 3, at)
+		if (port.CellsAt(ctl, 0) == 0) && (port.CellsLen(nodes) > 106496) {
 			return -1
 		}
 		if port.CellsAt(s, at) != 60 {
@@ -611,7 +669,7 @@ func xrParse(s *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cel
 					k += 1
 				}
 			} else {
-				if xrText(s, begin, at, entities, text, 0, 0) == 0 {
+				if xrText(s, begin, at, entities, text, 0, 0, ctl) == 0 {
 					return -1
 				}
 				var child int32 = dom.NewNode(nodes, dom.NkText(), dest, port.CellsLen(text)-dest)
@@ -651,17 +709,22 @@ func xrParse(s *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cel
 				if xrDeclaration(s, stop, at, wide) == 0 {
 					return -1
 				}
+			} else {
+				var pdata int32 = xrGap(s, stop)
+				xrKeep(ctl, nodes, text, stack, s, dom.NkPi(), begin, stop, pdata, at)
 			}
 			at += 2
 		} else if xrChar(s, at+1) == 33 {
 			if (xrChar(s, at+2) == 45) && (xrChar(s, at+3) == 45) {
-				at += 4
+				var cstart int32 = at + 4
+				at = cstart
 				for (at < port.CellsLen(s)) && ((xrChar(s, at) != 45) || (xrChar(s, at+1) != 45)) {
 					at += 1
 				}
 				if xrChar(s, at+2) != 62 {
 					return -1
 				}
+				xrKeep(ctl, nodes, text, stack, s, dom.NkComment(), cstart, at, 0, 0)
 				at += 3
 			} else if (xrChar(s, at+2) == 91) && (xrChar(s, at+3) == 67) && (xrChar(s, at+4) == 68) && (xrChar(s, at+5) == 65) && (xrChar(s, at+6) == 84) && (xrChar(s, at+7) == 65) && (xrChar(s, at+8) == 91) {
 				var dest int32 = port.CellsLen(text)
@@ -751,7 +814,7 @@ func xrParse(s *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cel
 					if at >= port.CellsLen(s) {
 						return -1
 					}
-					if xrText(s, value, at, entities, text, 1, 0) == 0 {
+					if xrText(s, value, at, entities, text, 1, 0, ctl) == 0 {
 						return -1
 					}
 					port.CellsPush(raw, attrname)
@@ -837,7 +900,7 @@ func xrParse(s *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cel
 			if space == 7 {
 				space = 0
 			}
-			var el int32 = dom.NewElement(nodes, localdest, stop-elementlocal, tags.TagId(text, localdest, stop-elementlocal), space)
+			var el int32 = dom.NewElement(nodes, localdest, stop-elementlocal, xrTag(ctl, text, localdest, stop-elementlocal, space), space)
 			var a int32 = 0
 			if port.CellsLen(stack) == 0 {
 				if root >= 0 {
@@ -891,7 +954,7 @@ func xrParse(s *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cel
 				a += 4
 			}
 			if emptytag == 0 {
-				if port.CellsLen(stack) >= 512 {
+				if (port.CellsAt(ctl, 0) == 0) && (port.CellsLen(stack) >= 512) {
 					return -1
 				}
 				port.CellsPush(stack, el)
@@ -909,20 +972,36 @@ func xrParse(s *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cel
 	return root
 }
 
+func xrCtl(ctl *port.Cells, doc int32, limit int32, budget int32) int32 {
+	port.CellsDrop(ctl, 0)
+	port.CellsPush(ctl, doc)
+	port.CellsPush(ctl, limit)
+	port.CellsPush(ctl, budget)
+	port.CellsPush(ctl, 0)
+	port.CellsPush(ctl, 0)
+	return 0
+}
+
+func xrWide(source []byte) int32 {
+	if port.BlobLen(source) >= 2 {
+		if ((port.BlobU8(source, 0) == 255) && (port.BlobU8(source, 1) == 254)) || ((port.BlobU8(source, 0) == 254) && (port.BlobU8(source, 1) == 255)) {
+			return 1
+		}
+	}
+	return 0
+}
+
 func XrRead(source []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells) int32 {
 	port.CellsDrop(nodes, 0)
 	port.CellsDrop(attrs, 0)
 	port.CellsDrop(text, 0)
 	var s *port.Cells = port.NewCells()
+	var ctl *port.Cells = port.NewCells()
 	var root int32 = -1
-	var wide int32 = 0
-	if port.BlobLen(source) >= 2 {
-		if ((port.BlobU8(source, 0) == 255) && (port.BlobU8(source, 1) == 254)) || ((port.BlobU8(source, 0) == 254) && (port.BlobU8(source, 1) == 255)) {
-			wide = 1
-		}
-	}
-	if xrSource(source, s) == 1 {
-		root = xrParse(s, nodes, attrs, text, wide)
+	var wide int32 = xrWide(source)
+	xrCtl(ctl, 0, 2097152, 2147483647)
+	if xrSource(source, s, 0) == 1 {
+		root = xrParse(s, nodes, attrs, text, wide, ctl)
 	}
 	if root < 0 {
 		port.CellsDrop(nodes, 0)
@@ -930,4 +1009,80 @@ func XrRead(source []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cell
 		port.CellsDrop(text, 0)
 	}
 	return root
+}
+
+func XrEntityBudget() int32 {
+	return 1048576
+}
+
+func XeEncoding() int32 {
+	return 1
+}
+
+func XeNotWellFormed() int32 {
+	return 2
+}
+
+func XeEntityBudget() int32 {
+	return 3
+}
+
+func xrLineCol(s *port.Cells, pos int32, err *port.Cells, kind int32) int32 {
+	sV := s.V
+	// `err` as kind, line, column (both from 1, in code points of the
+	// decoded and newline-normalised source).
+	var line int32 = 1
+	var start int32 = 0
+	var k int32 = 0
+	var end int32 = pos
+	if end > int32(len(sV)) {
+		end = int32(len(sV))
+	}
+	for k < end {
+		if sV[k] == 10 {
+			line += 1
+			start = k + 1
+		}
+		k += 1
+	}
+	port.CellsDrop(err, 0)
+	port.CellsPush(err, kind)
+	port.CellsPush(err, line)
+	port.CellsPush(err, (end-start)+1)
+	return 0
+}
+
+func XrDocument(source []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, err *port.Cells) int32 {
+	// An XHTML (or any XML) document as a built DOM, the document node
+	// 0 answered; or -1 with `err` holding kind, line and column.
+	port.CellsDrop(nodes, 0)
+	port.CellsDrop(attrs, 0)
+	port.CellsDrop(text, 0)
+	port.CellsDrop(err, 0)
+	var s *port.Cells = port.NewCells()
+	var ctl *port.Cells = port.NewCells()
+	var root int32 = -1
+	var wide int32 = xrWide(source)
+	xrCtl(ctl, 1, 2147483647, XrEntityBudget())
+	if xrSource(source, s, 1) == 0 {
+		xrLineCol(s, port.CellsLen(s), err, XeEncoding())
+		port.CellsDrop(nodes, 0)
+		port.CellsDrop(attrs, 0)
+		port.CellsDrop(text, 0)
+		return -1
+	}
+	root = xrParse(s, nodes, attrs, text, wide, ctl)
+	if root < 0 {
+		if port.CellsAt(ctl, 2) < 0 {
+			xrLineCol(s, port.CellsAt(ctl, 3), err, XeEntityBudget())
+		} else {
+			xrLineCol(s, port.CellsAt(ctl, 3), err, XeNotWellFormed())
+		}
+		port.CellsDrop(nodes, 0)
+		port.CellsDrop(attrs, 0)
+		port.CellsDrop(text, 0)
+		return -1
+	}
+	dombuild.DbFinish(nodes, attrs, text, 0)
+	return 0
 }

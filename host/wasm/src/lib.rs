@@ -908,6 +908,24 @@ pub extern "C" fn nome_tree_append(t: i32, parent: i32, child: i32) -> i32 {
     with_tree(t, |tree| refused(tree.append(parent, child), |_| 0))
 }
 
+// THE XHTML COMPILER (D1468): the document's bytes into a tree handle, or -1
+// with the line, column and reason for `nome_tree_error`. Absent from a module
+// built with `--cfg feature="noxhtml"`; the SDK then says so.
+#[cfg(not(feature = "noxhtml"))]
+#[no_mangle]
+pub unsafe extern "C" fn nome_compile_xhtml(p: *const u8, n: i32) -> i32 {
+    use nome_api::Compiler;
+    let bytes: &[u8] = if p.is_null() || n <= 0 { &[] } else { std::slice::from_raw_parts(p, n as usize) };
+    match nome_api::XhtmlCompiler.compile(bytes) {
+        Ok(t) => TREES.with(|ts| {
+            let mut ts = ts.borrow_mut();
+            ts.push(Some(t));
+            (ts.len() - 1) as i32
+        }),
+        Err(e) => tree_refused(e.to_string()),
+    }
+}
+
 #[no_mangle]
 pub extern "C" fn nome_parse_tree(eng: i32, t: i32) -> i32 {
     let tree = TREES.with(|ts| ts.borrow_mut().get_mut(t as usize).and_then(|x| x.take()));

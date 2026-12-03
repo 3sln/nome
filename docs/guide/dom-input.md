@@ -8,8 +8,8 @@ expands it:
 
 - nome's WHATWG HTML parser is one compiler. `Expand(html)` is that compiler
   followed by `ExpandTree`, and it gives the same bytes as before D1467.
-- nome's XHTML reader is another compiler (D1468). Each host can leave it out
-  at build time.
+- nome's XHTML compiler is another (D1468). Each host can leave it out at
+  build time; see [the XHTML compiler](#the-xhtml-compiler).
 - A parser you bring is a third. It builds the same tree through the same
   `TreeBuilder` calls. Nothing needs registering.
 
@@ -132,6 +132,50 @@ doc.resolve(&engine);
 `Compiler` trait has one method, `compile(&self, &[u8]) -> Result<TreeBuilder,
 TreeError>`. `Engine::parse_tree` is `parse` for a built tree, for a host that
 runs the expansion loop itself.
+
+## The XHTML compiler
+
+`CompilerFor("application/xhtml+xml")` answers nome's XHTML compiler. It
+reads XML 1.0 with Namespaces into an XML document's tree, with the same
+reader nome uses for SVG images:
+
+- **Input.** The input is UTF-8 or BOM-marked UTF-16. The XML declaration is
+  checked.
+- **Kept in the tree.** Namespaces are bound as XML binds them, with
+  prefixes. Comments and processing instructions become nodes. CDATA is
+  read as text. `<template>` contents are inert.
+- **Entities.** The predefined entities, character references and internal
+  general entities work. HTML's named entities such as `&nbsp;` do not,
+  as in any XML parser.
+- **Security.** No DTD is loaded. An external entity is refused and never
+  fetched. Entity expansion is bounded: one document's entity replacement
+  may read at most 1,048,576 code points, nested at most 16 deep, from at
+  most 256 declarations. A billion-laughs document is refused at the budget.
+  The `nodes` and `tree-depth` limits apply as they do to HTML.
+- **Errors.** The first well-formedness or namespace error is fatal, as XML
+  1.0 2.8 requires, and it is reported with its line and column, counted in
+  characters. There is no recovery and no fallback to the HTML parser.
+
+```go unverified: bb xhtml runs this compile in all four hosts
+compiler := nome.CompilerFor("application/xhtml+xml") // nil when built with -tags nome_noxhtml
+tree, err := compiler.Compile(source)                  // *nome.XMLError{Line, Column, Reason} when malformed
+if err != nil { return err }
+doc := engine.ExpandTree(tree)
+```
+
+| host | the compiler | leave it out at build time |
+|---|---|---|
+| Go | `nome.XHTMLCompiler`, errors `*nome.XMLError` | `go build -tags nome_noxhtml` |
+| Rust | `nome::XhtmlCompiler`, errors `TreeError` | the `noxhtml` Cargo feature (`--cfg feature="noxhtml"` for rustc) |
+| Java | `nome.XhtmlCompiler`, throws `IllegalArgumentException` | Maven profile `-Pnoxhtml` (leaves `XhtmlCompiler.java` out) |
+| C# | `nome.XhtmlCompiler`, throws `ArgumentException` | `dotnet build -p:NoXhtml=true` (defines `NOME_NOXHTML`) |
+| C / C++ | `nome_compile_xhtml(bytes, len)` → `nome_tree*`; `nome::TreeBuilder::from_xhtml` | a library built with the `noxhtml` feature; define `NOME_NO_XHTML` for the header |
+| Wasm / JS | `nome.compileXhtml(bytesOrText)` | `--cfg feature="noxhtml"`; `compileXhtml` then throws |
+| CLI | `.xhtml` / `.xht` inputs, or `--input-format xhtml` | `cargo build --features noxhtml`; such input is then an error naming the feature |
+
+When the compiler is left out, `CompilerFor` returns nil (or its
+equivalent). The XML reader itself stays in the build, because SVG images
+need it.
 
 ## The other SDKs
 

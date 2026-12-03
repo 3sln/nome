@@ -44,6 +44,15 @@ A tagged job can use `--setting pdf-ua=yes`; see the profile refusals in
 with the same command. [Install](../../README.md#install), [limits](../limits.md),
 [security](../security.md) and [determinism](../determinism.md) describe the contract.
 
+## XHTML input
+
+An input ending `.xhtml` or `.xht` is read by the XHTML compiler: XML 1.0
+with Namespaces, an XML document, the first error fatal with its line and
+column (D1468). `--input-format html|xhtml` overrides the extension. A CLI
+built with `--features noxhtml` has no XHTML compiler; such an input is then
+an error that says so, and `--input-format html` reads the file as HTML.
+See [Bring your own parser](dom-input.md#the-xhtml-compiler).
+
 ## Language resources
 
 Hyphenation dictionaries beyond the built-in ones, and the optional font packs,

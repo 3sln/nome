@@ -13,8 +13,18 @@ public interface Compiler {
 
 }
 
-/** D1468 puts nome's XHTML compiler here; a build without it answers null. */
+/**
+ * nome's XHTML compiler when the build has it (D1468), else null: it lives in
+ * its own file, {@code XhtmlCompiler.java}, which a build may leave out, so it
+ * is found by name rather than linked.
+ */
 final class Compilers {
     private Compilers() {}
-    static Compiler xhtml() { return null; }
+    static Compiler xhtml() {
+        try {
+            return (Compiler) Class.forName("nome.XhtmlCompiler").getDeclaredConstructor().newInstance();
+        } catch (ReflectiveOperationException e) {
+            return null;
+        }
+    }
 }

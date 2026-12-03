@@ -256,6 +256,26 @@ export class Nome {
     return new TreeBuilder(this, this.#x, this.#x.nome_tree_new(xml ? 1 : 0), xml);
   }
 
+  // nome's XHTML compiler (D1468): a document's bytes (or its text) into an XML
+  // tree for `engine.expandTree`. Throws with the line, column and reason when
+  // it is not well-formed XML, and says so when the module was built without it.
+  compileXhtml(source) {
+    if (typeof this.#x.nome_compile_xhtml !== "function") {
+      throw new Error("nome: this module was built without the XHTML compiler (noxhtml)");
+    }
+    const bytes = typeof source === "string" ? new TextEncoder().encode(source) : source;
+    const p = this.#x.nome_alloc(bytes.length);
+    new Uint8Array(this.#x.memory.buffer, p, bytes.length).set(bytes);
+    let h;
+    try {
+      h = this._guard(() => this.#x.nome_compile_xhtml(p, bytes.length));
+    } finally {
+      this.#x.nome_dealloc(p, bytes.length);
+    }
+    if (h < 0) throw new Error(this.#said(this.#x.nome_tree_error()));
+    return new TreeBuilder(this, this.#x, h, true);
+  }
+
   _guardCall(f) { return this._guard(f); }
   _send(s) { return this.#send(s); }
   _said(n) { return this.#said(n); }

@@ -121,6 +121,19 @@ else
   grep -E "^error" -A4 < "$work/build.err" | sed 's/^/    /' | head -30
   exit 1
 fi
+# AND WITHOUT THE XHTML COMPILER (D1468): `--cfg feature="noxhtml"` builds, and
+# the module it makes exports no `nome_compile_xhtml` -- the SDK's
+# `compileXhtml` then says the module was built without it.
+if (cd "$work/wasm" && "$RUSTUP" run "$TC" rustc \
+      --target wasm32-unknown-unknown --crate-type cdylib --edition 2021 \
+      --cfg 'feature="slim"' --cfg 'feature="noxhtml"' -o nome-noxhtml.wasm lib.rs > "$work/build-noxhtml.err" 2>&1) \
+   && ! grep -q nome_compile_xhtml "$work/wasm/nome-noxhtml.wasm" && grep -q nome_compile_xhtml "$work/wasm/nome.wasm"; then
+  echo "  ok   the WASM module builds without the XHTML compiler, and only it lacks nome_compile_xhtml"
+else
+  echo "  FAIL the noxhtml WASM module:"
+  grep -E "^error" -A4 < "$work/build-noxhtml.err" | sed 's/^/    /' | head -20
+  bad=1
+fi
 
 if [ "${1:-}" = "--build-only" ]; then exit 0; fi
 
@@ -200,6 +213,28 @@ else
   echo "  FAIL the JavaScript tree builder:"
   sed 's/^/    /' < "$work/tree.err" | head -20
   bad=1
+fi
+
+# --- the XHTML compiler (D1468) ------------------------------------------------
+cat > "$work/xhtml.mjs" <<JS
+import { load } from "$repo/sdk/js/nome.mjs";
+const nome = await load("$work/wasm/nome.wasm");
+const t = nome.compileXhtml('<html xmlns="http://www.w3.org/1999/xhtml"><head><style>div{color:red} DIV{color:green}</style></head><body><DIV id="up">x</DIV></body></html>');
+const doc = await nome.engine().expandTree(t);
+const up = doc.elements().filter((e) => doc.attr(e, "id") === "up")[0];
+let bad = "accepted";
+try { nome.compileXhtml("<a>\\n<b></a>"); } catch (e) { bad = e.message; }
+console.log([doc.value(up, "color"), bad].join(" | "));
+JS
+if guarded 30 "$work/xhtml.out" "$work/xhtml.err" "$NODE" "$work/xhtml.mjs"; then
+  got=$(cat "$work/xhtml.out")
+  case "$got" in
+    "green | nome: tree: not well-formed XML at line 2, column 4: not well-formed or not namespace-well-formed")
+      echo "  ok   the JavaScript SDK compiles XHTML -- $got" ;;
+    *) echo "  FAIL the JavaScript XHTML compiler answered '$got'"; bad=1 ;;
+  esac
+else
+  echo "  FAIL the JavaScript XHTML compiler:"; sed 's/^/    /' < "$work/xhtml.err" | head -20; bad=1
 fi
 
 # --- a named error reaches the embedder --------------------------------------

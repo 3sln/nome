@@ -3,11 +3,11 @@
 //! and manages the pinned language resources the library itself never
 //! fetches (`store`, B15).
 mod store;
-use nome::{Config, Engine, Medium, resources, migrate_prince, packs};
+use nome::{Config, Engine, Medium, resources, migrate_prince, packs, compiler_for};
 use std::{env, fs, path::PathBuf};
 use store::{Kind, Store};
 const VERSION: &str = "0.1.0";
-const USAGE: &str = "nome input.html -o out.pdf|out.png|out.svg [--format pdf|png|svg] [--setting NAME=VALUE] [--impose booklet|nup=N|none] [--limit NAME=INTEGER] [--root DIR] [--allow-host HOST] [--attach FILE[,RELATIONSHIP[,MIME[,DESCRIPTION]]]] [--output-intent PROFILE.icc] [--hyphenation TAG=PATH[:FORMAT]] [--segmentation TAG=PATH] [--font-pack NAME[=PATH]] [--pack NAME|PATH] [--offline|--no-fetch] [--accept-licences] [--fetch-fonts] [--require-packs] [--mirror URL] [--lockfile PATH] [--catalogue PATH] [--prince-compat]\n       nome resources list|fetch|verify|pin|prune [ID|TAG...] [--all] [--offline] [--mirror URL] [--lockfile PATH] [--catalogue PATH]\n       nome migrate --from prince input.css [-o output.css]";
+const USAGE: &str = "nome input.html|input.xhtml -o out.pdf|out.png|out.svg [--format pdf|png|svg] [--input-format html|xhtml] [--setting NAME=VALUE] [--impose booklet|nup=N|none] [--limit NAME=INTEGER] [--root DIR] [--allow-host HOST] [--attach FILE[,RELATIONSHIP[,MIME[,DESCRIPTION]]]] [--output-intent PROFILE.icc] [--hyphenation TAG=PATH[:FORMAT]] [--segmentation TAG=PATH] [--font-pack NAME[=PATH]] [--pack NAME|PATH] [--offline|--no-fetch] [--accept-licences] [--fetch-fonts] [--require-packs] [--mirror URL] [--lockfile PATH] [--catalogue PATH] [--prince-compat]\n       nome resources list|fetch|verify|pin|prune [ID|TAG...] [--all] [--offline] [--mirror URL] [--lockfile PATH] [--catalogue PATH]\n       nome migrate --from prince input.css [-o output.css]";
 const RESOURCES_USAGE: &str = "nome resources list                 the catalogue, what is cached and what is locked
 nome resources fetch ID|TAG|PACK... download into the cache (a pack: its members; none named: the lockfile's; --all: every entry)
 nome resources verify [ID|TAG...]   re-check cached files' size and SHA-256, and that locked ones are cached
@@ -52,9 +52,19 @@ fn register(cfg: &mut Config, kind: &Kind, id: &str, tags: &[String], format: &s
 /// warning (B26), a line per name.
 /// With `packs` (D1462), what the projection's warnings need is answered
 /// and registered on `cfg` first; the count says whether to render again.
-fn render_once(cfg: &mut Config, source: &str, packs: Option<&packs::Packs>) -> (Vec<u8>, Option<String>, (String, String), String, usize) {
+/// THE INPUT AND ITS COMPILER (D1467, D1468): HTML text through `expand` (the
+/// HTML compiler and `expand_tree`), or XHTML bytes through the XHTML
+/// compiler and `expand_tree`. An XHTML input was compiled once before the
+/// first render to report its errors, so compiling it again cannot fail.
+enum Input { Html(String), Xhtml(Vec<u8>) }
+
+fn render_once(cfg: &mut Config, source: &Input, packs: Option<&packs::Packs>) -> (Vec<u8>, Option<String>, (String, String), String, usize) {
     let engine = Engine::new(cfg);
-    let mut doc = engine.expand(source);
+    let mut doc = match source {
+        Input::Html(s) => engine.expand(s),
+        Input::Xhtml(b) => engine.expand_tree(compiler_for("application/xhtml+xml")
+            .expect("checked before the first render").compile(b).expect("compiled before the first render")),
+    };
     doc.resolve(&engine);
     let mut projection = engine.project(&mut doc, Medium {
         inline: 794*64, first_room: 1123*64, next_room: 1123*64, mode: 0, dir: 0,
@@ -182,6 +192,7 @@ fn run() -> Result<(), String> {
     let (mut offline, mut lockfile, mut catalogue) = (false, None, None);
     let (mut accept_licences, mut fetch_fonts, mut require_packs) = (false, false, false);
     let mut mirrors: Vec<String> = Vec::new();
+    let mut input_format: Option<String> = None;
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--version" => { println!("nome {VERSION}"); return Ok(()); }
@@ -193,6 +204,9 @@ fn run() -> Result<(), String> {
             "--fetch-fonts" => fetch_fonts = true,
             "--help" | "-h" => { println!("{USAGE}"); return Ok(()); }
             "--offline" | "--no-fetch" => offline = true,
+            // D1468: which compiler reads the input; the file's extension
+            // decides otherwise (`.xhtml` and `.xht` are XHTML).
+            "--input-format" => input_format = Some(args.next().ok_or_else(|| format!("{arg} requires a value"))?),
             // B26: Prince's names through the compatibility bridge.
             "--prince-compat" => { cfg.setting("prince-compat", "on"); }
             "--output-intent" => {
@@ -279,7 +293,21 @@ fn run() -> Result<(), String> {
         cfg.resolver("http", move |u| copy(u));
         cfg.resolver("https", move |u| resolver(u));
     }
-    let source = fs::read_to_string(input).map_err(|e| e.to_string())?;
+    let xhtml = match input_format.as_deref() {
+        Some("xhtml") => true,
+        Some("html") => false,
+        Some(other) => return Err(format!("--input-format {other}: html or xhtml")),
+        None => matches!(input.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).as_deref(), Some("xhtml") | Some("xht")),
+    };
+    let source = if xhtml {
+        let bytes = fs::read(&input).map_err(|e| e.to_string())?;
+        let compiler = compiler_for("application/xhtml+xml")
+            .ok_or("this nome was built without the XHTML compiler (the `noxhtml` feature); use --input-format html to read the file as HTML")?;
+        compiler.compile(&bytes).map_err(|e| format!("{}: {e}", input.display()))?;
+        Input::Xhtml(bytes)
+    } else {
+        Input::Html(fs::read_to_string(&input).map_err(|e| e.to_string())?)
+    };
     // RESOURCES (B15). A lockfile's resources are registered first, all of
     // them, so the render is a function of the lock; then --font-pack and
     // --hyphenation, whose later registration for a tag replaces the lock's.
