@@ -8,6 +8,8 @@ use crate::nome::geom::*;
 use crate::nome::htmltransform::*;
 use crate::nome::overflowpaint::*;
 use crate::nome::round::*;
+use crate::nome::svgforeign::*;
+use crate::nome::svgforeignbox::*;
 use crate::nome::transform::*;
 use crate::nome::usedlen::*;
 use crate::nome::usedtext::*;
@@ -26,7 +28,7 @@ pub fn hp_at(images: &mut crate::port::Cells, start: i32, q: i32) -> i32 {
     }
     return base + 1 + (q * 7);
 }
-pub fn hp_build(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, mut images: &mut crate::port::Cells) -> i32 {
+pub fn hp_build(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, root: i32, vw: i32, vh: i32, mut images: &mut crate::port::Cells) -> i32 {
     let start: i32 = ov_start(images);
     let mut b: i32 = 0;
     let mut enabled: i32 = 0;
@@ -35,6 +37,9 @@ pub fn hp_build(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, 
     }
     while b < bx_count(boxes) {
         if ht_active(boxes, nodes, t, rows, b) == 1 {
+            enabled = 1;
+        }
+        if fo_is(nodes, bx_at(boxes, b, bf_el())) == 1 {
             enabled = 1;
         }
         b += 1;
@@ -51,7 +56,11 @@ pub fn hp_build(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, 
     let around: &mut crate::port::Cells = &mut crate::port::Cells::new();
     while q < rd_fp_count(placed) {
         let r#box: i32 = rd_fp_at(placed, q, rd_fp_box());
-        let active: i32 = ht_active(boxes, nodes, t, rows, r#box);
+        let isfo: i32 = fo_is(nodes, bx_at(boxes, r#box, bf_el()));
+        let mut active: i32 = ht_active(boxes, nodes, t, rows, r#box);
+        if isfo == 1 {
+            active = 0;
+        }
         crate::port::cells_push(images, active);
         if active == 0 {
             let mut z: i32 = 0;
@@ -113,10 +122,52 @@ pub fn hp_build(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, 
                 k += 1;
             }
         }
+        // D1461: a foreignObject's box maps through its SVG's user
+        // space (`fo-matrix`); with no such map it is clipped away.
+        if isfo == 1 {
+            let fm: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            let at: i32 = crate::port::cells_len(images) - 7;
+            if fo_matrix(boxes, nodes, attrs, text, placed, frags, q, fm) == 1 {
+                crate::port::cells_set(images, at, 1);
+                let mut z: i32 = 0;
+                while z < 6 {
+                    crate::port::cells_set(images, at + 1 + z, crate::port::cells_at(fm, z));
+                    z += 1;
+                }
+            } else {
+                crate::port::cells_set(images, at, 2);
+            }
+        }
         q += 1;
     }
     crate::port::cells_push(images, ov_magic());
     crate::port::cells_push(images, start);
     crate::port::cells_push(images, ov_magic());
     return 1;
+}
+pub fn hp_rows(images: &mut crate::port::Cells, placed: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // D1461: each placement with a drawn matrix as `box a b c d e f`,
+    // for the emitter, which no longer has the paint inputs: a link
+    // inside an inline SVG's foreignObject maps through its box's.
+    let start: i32 = ov_start(images);
+    let mut q: i32 = 0;
+    if start < 0 {
+        return 0;
+    }
+    while q < rd_fp_count(placed) {
+        let at: i32 = hp_at(images, start, q);
+        if at < 0 {
+            return 0;
+        }
+        if crate::port::cells_at(images, at) == 1 {
+            crate::port::cells_push(out, rd_fp_at(placed, q, rd_fp_box()));
+            let mut k: i32 = 0;
+            while k < 6 {
+                crate::port::cells_push(out, crate::port::cells_at(images, at + 1 + k));
+                k += 1;
+            }
+        }
+        q += 1;
+    }
+    return 0;
 }

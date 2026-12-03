@@ -36,6 +36,7 @@ import (
 	"nome/round"
 	"nome/sizing"
 	"nome/stacking"
+	"nome/svgforeign"
 	"nome/svginline"
 	"nome/tabledata"
 	"nome/tags"
@@ -1851,6 +1852,8 @@ func LoDisplay(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte,
 		i += 1
 	}
 	loDisplayWalk(nodes, attrs, text, t, rows, res, resolved, root, toks, out, disp)
+	// D1461: which foreignObjects render, and their roots' boxes keep them.
+	svgforeign.FoDisplay(nodes, attrs, text, disp)
 	var k int32 = 0
 	for k < int32(len(pimgsV)) {
 		var base int32 = pimgsV[k] * display.DpSize()

@@ -18124,6 +18124,86 @@ func main() {
 		check("svg b17: SVG output wraps an SVG link's box in an <a>",
 			fmt.Sprint(strings.Contains(svgout, `<a xlink:href="https://e.test/plain"><rect x="41.96875" y="3.96875" width="10.0625" height="10.0625"`)), "true")
 	}
+	// B17 (D1461): an inline SVG's <foreignObject> lays its HTML out in the
+	// SVG's user space (SVG 2 23.2): an absolutely positioned formatting root
+	// in the root's padding box, drawn through the root's viewBox fit and every
+	// ancestor's transform (one cm), clipped to its box, its links mapped, its
+	// text real text; one in <defs>, of nought size, display:none, a <switch>'s
+	// unpicked child or an SVG image's stays inert. px x 0.75 = pt.
+	{
+		foPage := func(cfg *nomeapi.Config, body string) []byte {
+			page := `<!doctype html><html lang=en><head><title>F</title><style>@page{size:300px 300px;margin:0}body{margin:0}svg,img{display:block}</style></head><body>` + body + `</body></html>`
+			return nomeapi.New(cfg).Render(page, nomeapi.Medium{Inline: 300 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64})
+		}
+		foCms := func(s string) string {
+			var out []string
+			for _, l := range strings.Split(s, "\n") {
+				if strings.HasSuffix(l, " cm") && l != "1 0 0 -1 0 225 cm" && l != "1 0 0 1 0 0 cm" && !strings.HasSuffix(l, " 0 0 cm") {
+					out = append(out, l)
+				}
+			}
+			return strings.Join(out, "|")
+		}
+		foAnnots := func(s string) string {
+			var out []string
+			for _, m := range regexp.MustCompile(`/Subtype /Link /Rect \[([^\]]*)\][^\n]*?(/URI \([^)]*\)|/Dest)`).FindAllStringSubmatch(s, -1) {
+				out = append(out, m[1]+" "+m[2])
+			}
+			return strings.Join(out, "|")
+		}
+		green := `<div style="background:#00ff00;font:10px sans-serif">Hello <a href="https://e.test/fo">link</a></div>`
+		scaled := `<svg width="200" height="100" viewBox="0 0 100 50"><g transform="translate(10 5)"><foreignObject x="5" y="5" width="60" height="20">` + green + `</foreignObject></g></svg>`
+		got := string(inflated(foPage(nomeapi.NewConfig(), scaled)))
+		// viewBox 100x50 at 200x100 is scale 2; translate(10 5) is (20, 10)px,
+		// 15pt and 7.5pt down the flipped page; x/y 5 are layout, inside it.
+		check("svg d1461: a foreignObject's HTML is drawn through the viewBox fit and the group's translate, and paints",
+			fmt.Sprint(strings.Contains(foCms(got), "|2 0 0 2 15 7.5 cm"), " ", strings.Contains(got, "0 1 0 rg")), "true true")
+		// The link's laid-out box (y 5 to 16.1875px in user space) through the
+		// same map, 2u + (20, 10): 20px to 42.375px down, 210pt to 193.24pt up.
+		check("svg d1461: its link's annotation is the box the link is drawn at",
+			foAnnots(string(readable(foPage(nomeapi.NewConfig(), scaled)))), "60.84375 193.2421875 83.34375 210 /URI (https://e.test/fo)")
+		if need("pdftotext", "svg d1461: its text is real text, the page's own and in order") {
+			tmp, err := os.CreateTemp("", "nome-foreign-*.pdf")
+			if err != nil {
+				panic(err)
+			}
+			tmp.Write(foPage(nomeapi.NewConfig(), `<p>Before</p>`+scaled+`<p>After</p>`))
+			tmp.Close()
+			out, err := exec.Command("pdftotext", tmp.Name(), "-").Output()
+			os.Remove(tmp.Name())
+			if err != nil {
+				panic(err)
+			}
+			check("svg d1461: its text is real text, the page's own and in order", strings.Join(strings.Fields(string(out)), " "), "Before Hello link After")
+		}
+		// rotate(90 50 50) is x' = 100 - y, y' = x: e = 100px = 75pt, f = 0,
+		// on the page between its flips (the picture's own Form turns its
+		// empty group the same way, in the Form's 150pt frame).
+		check("svg d1461: a rotated group rotates it, about the user-space point",
+			fmt.Sprint(strings.Contains(string(inflated(foPage(nomeapi.NewConfig(), `<svg width="200" height="200"><g transform="rotate(90 50 50)"><foreignObject x="10" y="20" width="60" height="20">`+green+`</foreignObject></g></svg>`))), "1 0 0 -1 0 225 cm\n0 1 -1 0 75 0 cm\n1 0 0 -1 0 225 cm")), "true")
+		// In the root's content box (margin 30/20 plus padding 5): laid out at
+		// x/y 10 from the padding box's corner, px (40, 30) to (90, 40), pt
+		// 30..67.5 across and 202.5..195 up the 225pt page, and drawn moved by
+		// the padding (5px, 3.75pt): user (10, 10) is px (45, 35).
+		clipped := string(inflated(foPage(nomeapi.NewConfig(), `<svg width="200" height="100" style="margin:20px 0 0 30px;padding:5px"><foreignObject x="10" y="10" width="50" height="10"><div style="background:#00ff00;height:80px"></div></foreignObject></svg>`)))
+		check("svg d1461: its box clips what overflows it (overflow: clip), in the root's content box",
+			fmt.Sprint(strings.Contains(clipped, "1 0 0 1 3.75 3.75 cm\n1 0 0 -1 0 225 cm\nq\n30 202.5 m\n67.5 202.5 l\n67.5 195 l\n30 195 l\nh\nW\nn\n0 1 0 rg")), "true")
+		inert := func(body string) bool { return strings.Contains(string(inflated(foPage(nomeapi.NewConfig(), body))), "0 1 0 rg") }
+		check("svg d1461: one in <defs>, of nought size, display:none, under a display:none group, or a switch's unpicked child draws nothing",
+			fmt.Sprint(inert(`<svg width="100" height="100"><defs><foreignObject width="50" height="50">`+green+`</foreignObject></defs></svg>`),
+				inert(`<svg width="100" height="100"><foreignObject width="50">`+green+`</foreignObject></svg>`),
+				inert(`<svg width="100" height="100"><foreignObject width="50" height="50" style="display:none">`+green+`</foreignObject></svg>`),
+				inert(`<svg width="100" height="100"><g style="display:none"><foreignObject width="50" height="50">`+green+`</foreignObject></g></svg>`),
+				inert(`<svg width="100" height="100"><switch><text>t</text><foreignObject width="50" height="50">`+green+`</foreignObject></switch></svg>`)),
+			"false false false false false")
+		check("svg d1461: a switch's picked foreignObject draws, and its fallback does not",
+			fmt.Sprint(inert(`<svg width="100" height="100"><switch><foreignObject width="50" height="50" requiredFeatures="http://www.w3.org/TR/SVG11/feature#Extensibility">`+green+`</foreignObject><text y="20">fallback</text></switch></svg>`)), "true")
+		check("svg d1461: an SVG drawn as an <img> keeps its foreignObject inert (secure static mode)",
+			fmt.Sprint(inert(`<img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='50' height='50'%3E%3CforeignObject width='50' height='50'%3E%3Cdiv xmlns='http://www.w3.org/1999/xhtml' style='background:%2300ff00;height:50px'%3E%3C/div%3E%3C/foreignObject%3E%3C/svg%3E">`)), "false")
+		tagged := string(inflated(foPage(nomeapi.NewConfig().Setting("pdf-ua", "yes"), `<svg role="img" aria-label="Pic" width="200" height="100"><foreignObject x="5" y="5" width="120" height="40">`+green+`</foreignObject></svg>`)))
+		check("svg d1461: under PDF/UA its content is structure inside the Figure, its link a Link",
+			fmt.Sprint(strings.Contains(tagged, "/S /Div"), strings.Contains(tagged, "/S /Link"), strings.Contains(tagged, "/S /Figure")), "true true true")
+	}
 	// B17 (D1396): baseline-shift, textLength, textPath, device-cmyk() paint
 	// and a focal circle larger than the end circle. Glyph origins are read
 	// off the Tm and cm operators (px x 0.75 = pt, y measured up from 225pt).

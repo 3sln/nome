@@ -7,6 +7,7 @@ import (
 	"nome/dom"
 	"nome/port"
 	"nome/svgdata"
+	"nome/svgforeign"
 	"nome/svgpath"
 	"nome/svgstyle"
 	"nome/vectorpath"
@@ -255,6 +256,20 @@ func ShSheet(nodes *port.Cells, attrs *port.Cells, text *port.Cells, out *port.C
 			}
 		}
 		el += 1
+	}
+	var forules *port.Cells = port.NewCells()
+	var fon int32 = svgforeign.FoSheet(nodes, attrs, text, forules)
+	if fon > 0 {
+		if header == 0 {
+			shFrag(out, 0)
+			header = 1
+		}
+		var foj int32 = 0
+		for foj < port.CellsLen(forules) {
+			port.CellsPush(out, port.CellsAt(forules, foj))
+			foj += 1
+		}
+		count += fon
 	}
 	if count > 0 {
 		shFrag(out, 9)

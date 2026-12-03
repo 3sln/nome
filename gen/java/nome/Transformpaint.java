@@ -19,7 +19,7 @@ public final class Transformpaint {
         }
         return base + 1 + (q * 7);
     }
-    public static int hpBuild(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells placed, nome.Port.Cells frags, int root, int vw, int vh, nome.Port.Cells images) {
+    public static int hpBuild(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells placed, nome.Port.Cells frags, int root, int vw, int vh, nome.Port.Cells images) {
         int start = Overflowpaint.ovStart(images);
         int b = 0;
         int enabled = 0;
@@ -28,6 +28,9 @@ public final class Transformpaint {
         }
         while (b < Boxtree.bxCount(boxes)) {
             if (Htmltransform.htActive(boxes, nodes, t, rows, b) == 1) {
+                enabled = 1;
+            }
+            if (Svgforeign.foIs(nodes, Boxtree.bxAt(boxes, b, Boxtree.bfEl())) == 1) {
                 enabled = 1;
             }
             b += 1;
@@ -44,7 +47,11 @@ public final class Transformpaint {
         nome.Port.Cells around = nome.Port.newCells();
         while (q < Round.rdFpCount(placed)) {
             int box = Round.rdFpAt(placed, q, Round.rdFpBox());
+            int isfo = Svgforeign.foIs(nodes, Boxtree.bxAt(boxes, box, Boxtree.bfEl()));
             int active = Htmltransform.htActive(boxes, nodes, t, rows, box);
+            if (isfo == 1) {
+                active = 0;
+            }
             nome.Port.cellsPush(images, active);
             if (active == 0) {
                 int z = 0;
@@ -106,11 +113,53 @@ public final class Transformpaint {
                     k += 1;
                 }
             }
+            // D1461: a foreignObject's box maps through its SVG's user
+            // space (`fo-matrix`); with no such map it is clipped away.
+            if (isfo == 1) {
+                nome.Port.Cells fm = nome.Port.newCells();
+                int at = nome.Port.cellsLen(images) - 7;
+                if (Svgforeignbox.foMatrix(boxes, nodes, attrs, text, placed, frags, q, fm) == 1) {
+                    nome.Port.cellsSet(images, at, 1);
+                    int z = 0;
+                    while (z < 6) {
+                        nome.Port.cellsSet(images, at + 1 + z, nome.Port.cellsAt(fm, z));
+                        z += 1;
+                    }
+                } else {
+                    nome.Port.cellsSet(images, at, 2);
+                }
+            }
             q += 1;
         }
         nome.Port.cellsPush(images, Overflowpaint.ovMagic());
         nome.Port.cellsPush(images, start);
         nome.Port.cellsPush(images, Overflowpaint.ovMagic());
         return 1;
+    }
+    public static int hpRows(nome.Port.Cells images, nome.Port.Cells placed, nome.Port.Cells out) {
+        // D1461: each placement with a drawn matrix as `box a b c d e f`,
+        // for the emitter, which no longer has the paint inputs: a link
+        // inside an inline SVG's foreignObject maps through its box's.
+        int start = Overflowpaint.ovStart(images);
+        int q = 0;
+        if (start < 0) {
+            return 0;
+        }
+        while (q < Round.rdFpCount(placed)) {
+            int at = hpAt(images, start, q);
+            if (at < 0) {
+                return 0;
+            }
+            if (nome.Port.cellsAt(images, at) == 1) {
+                nome.Port.cellsPush(out, Round.rdFpAt(placed, q, Round.rdFpBox()));
+                int k = 0;
+                while (k < 6) {
+                    nome.Port.cellsPush(out, nome.Port.cellsAt(images, at + 1 + k));
+                    k += 1;
+                }
+            }
+            q += 1;
+        }
+        return 0;
     }
 }

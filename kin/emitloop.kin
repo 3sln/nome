@@ -250,7 +250,7 @@
       (do (ep-outline-steps radii steps) (db-index steps placed texts index)))
     (db-resolved-edges frags colours)
     (ov-build boxes kids nodes t rows placed images clipped))
-  (hp-build boxes nodes t rows sizes lens placed frags root vw vh images)
+  (hp-build boxes nodes attrs text t rows sizes lens placed frags root vw vh images)
   (hm-build boxes nodes attrs text t rows lens placed frags radii lattice vw vh images)
   (hc-build boxes nodes attrs text t rows sizes lens placed frags radii root vw vh images))
   (return (cells-len steps)))

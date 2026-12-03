@@ -1,0 +1,184 @@
+;; D1461 (B17): AN INLINE SVG's `<foreignObject>` LAYS ITS HTML OUT.
+;;
+;; SVG 2 23.2: a foreignObject is a CSS formatting root whose box is its
+;; x/y/width/height in the user space of the SVG, under every transform
+;; above it. nome builds it out of the machinery the HTML document already
+;; has, in four places, so the content is ordinary boxes -- text, links,
+;; tags, fonts and overflow are the HTML pipeline's own:
+;;
+;;   * CASCADE (`fo-sheet`, appended to `nome.svghints`' presentation layer):
+;;     every foreignObject is `position: absolute; display: block; overflow:
+;;     clip`, `width`/`height` nought unless the attributes say (SVG 2 makes
+;;     `auto` compute to nought here), and x/y become `left`/`top`. User units
+;;     are px before the transform, so a length lands as px.
+;;   * DISPLAY (`fo-display`): a foreignObject renders only as a direct
+;;     descendant of an inline SVG root through `<g>`, `<a>` and the child a
+;;     `<switch>` picks, every element on the way displayed and passing its
+;;     conditional attributes; any other is `display: none`, and the root is
+;;     `un-foreign-host` so the box tree gives its box the foreignObjects'.
+;;   * LAYOUT: the root's box is the containing block (`fo-position`), so the
+;;     box is placed at x/y from the root's padding box, laid out alone, on
+;;     the root's page (monolithic: an inline SVG is never split).
+;;   * PAINT (`fo-matrix`, from `hp-build`): the box's transform maps that
+;;     place through the root's viewBox/preserveAspectRatio fit, the root's
+;;     transform and each ancestor's, about the padding-box corner -- the same
+;;     matrix chain `sg-root`/`sg-walk` paint the SVG's own content with.
+;;
+;; An SVG used as an IMAGE (`<img>`, CSS) is parsed by `nome.xmlread`, never
+;; reaches this module, and keeps its foreignObject inert (secure static
+;; mode, as browsers do). What this slice leaves is ROADMAP "What B17 leaves"
+;; (a).
+(ns nome.svgforeign
+  (:require [nome.lang :refer [I32 I64 i32 i64 Blob Bytes Cells new-cells new-bytes bytes-blob bytes-len]]
+            [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop blob-u8 blob-len]]
+            [nome.dom :refer [node-at node-count nf-kind nf-ns nf-tag nf-parent nf-start nf-span nk-element]]
+            [nome.tags :refer [tag-foreignobject tag-svg un-none]]
+            [nome.boxtree :refer [un-foreign-host]]
+            [nome.display :refer [dp-size dp-outer dp-inner dp-replaced ot-none ot-block it-flow-root]]
+            [nome.svgdata :refer [sd-is sd-attr sn-x sn-y sn-width sn-height sn-g sn-a sn-switch]]
+            [nome.svgcondition :refer [sg-conditions sg-switch-pick]]
+            [nome.svgparse :refer [sv-length]]
+            [nome.svgpath :refer [sp-number]]
+            [nome.vectorpath :refer [vp-error]]
+            [kin.lang :refer [defn defdata return let set while if do comment + - * quot rem < > <= >= == != and or]]))
+
+(defdata fo-bytes :emitter kin.lang/flat-array :data [58 119 104 101 114 101 40 115 118 103 104 105 110 116 124 102 111 114 101 105 103 110 79 98 106 101 99 116 41 123 112 111 115 105 116 105 111 110 58 97 98 115 111 108 117 116 101 59 108 101 102 116 58 48 59 116 111 112 58 48 59 119 105 100 116 104 58 48 59 104 101 105 103 104 116 58 48 59 111 118 101 114 102 108 111 119 58 99 108 105 112 59 100 105 115 112 108 97 121 58 98 108 111 99 107 125 10 58 119 104 101 114 101 40 115 118 103 104 105 110 116 124 102 111 114 101 105 103 110 79 98 106 101 99 116 91 120 121 119 105 100 116 104 104 101 105 103 104 116 108 101 102 116 116 111 112 119 105 100 116 104 104 101 105 103 104 116 61 34 34 93 41 123 58 99 97 108 99 40 112 120 32 47 32 49 48 50 52 41 125 10 37 32 47 32 49 48 50 52 41 125 10 92 32] :accessors {^I32 fo-byte [^I32 ignored ^I32 i]})
+(defdata fo-rows :emitter kin.lang/flat-array :data [0 107 107 29 136 1 137 1 138 5 143 6 149 4 153 3 156 5 161 6 167 2 169 4 173 6 179 12 191 11 202 1 203 1] :accessors {^I32 fo-row [^I32 ignored ^I32 i]})
+
+(defn ^I32 fo-frag [^:mut ^Cells out ^I32 frag]
+  (let [^I32 start (fo-row 0 (* frag 2)) ^I32 n (fo-row 0 (+ (* frag 2) 1)) ^:mut ^I32 i 0]
+    (while (< i n) (do (cells-push out (fo-byte 0 (+ start i))) (set i (+ i 1))))) (return 0))
+
+(defn ^I32 fo-hex [^:mut ^Cells out ^I32 v]
+  (if (>= v 16) (fo-hex out (quot v 16)))
+  (let [^I32 d (rem v 16)] (if (< d 10) (cells-push out (+ 48 d)) (cells-push out (+ 87 d)))) (return 0))
+
+(defn ^I32 fo-decimal [^:mut ^Cells out ^I32 v]
+  (if (< v 0) (do (cells-push out 45) (return (fo-decimal out (- 0 v)))))
+  (if (>= v 10) (fo-decimal out (quot v 10)))
+  (cells-push out (+ 48 (rem v 10))) (return 0))
+
+(defn ^I32 fo-named [^Cells nodes ^Cells text ^I32 el ^I32 word]
+  (return (sd-is text (node-at nodes el (nf-start)) (node-at nodes el (nf-span)) word)))
+
+(defn ^:pub ^I32 fo-is [^Cells nodes ^I32 el]
+  (comment "Is node `el` an SVG `<foreignObject>` element?")
+  (if (< el 0) (return 0))
+  (if (!= (node-at nodes el (nf-kind)) (nk-element)) (return 0))
+  (if (!= (node-at nodes el (nf-ns)) 2) (return 0))
+  (if (!= (node-at nodes el (nf-tag)) (tag-foreignobject)) (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 fo-host [^Cells nodes ^Cells attrs ^Cells text ^I32 el]
+  (comment "The inline SVG root a foreignObject renders in, or -1: reached")
+  (comment "through `<g>`, `<a>` and a `<switch>`'s picked child only, each")
+  (comment "(and the foreignObject) passing its conditional attributes. A")
+  (comment "nested `<svg>`, `<defs>`, `<symbol>`, a clip path, mask, pattern,")
+  (comment "marker or text element on the way leaves it unrendered.")
+  (if (== (fo-is nodes el) 0) (return -1))
+  (if (== (sg-conditions nodes attrs text el) 0) (return -1))
+  (let [^:mut ^I32 child el ^:mut ^I32 p (node-at nodes el (nf-parent)) ^:mut ^I32 depth 0]
+    (while (and (>= p 0) (< depth 256))
+      (do (if (!= (node-at nodes p (nf-kind)) (nk-element)) (return -1))
+          (if (!= (node-at nodes p (nf-ns)) 2) (return -1))
+          (comment "An inline SVG root (`sl-root`): an `<svg>` with no SVG")
+          (comment "ancestor. One inside another's foreignObject is not a root.")
+          (if (== (node-at nodes p (nf-tag)) (tag-svg))
+            (let [^:mut ^I32 pp (node-at nodes p (nf-parent))]
+              (while (>= pp 0)
+                (do (if (and (== (node-at nodes pp (nf-kind)) (nk-element)) (== (node-at nodes pp (nf-ns)) 2)) (return -1))
+                    (set pp (node-at nodes pp (nf-parent)))))
+              (return p)))
+          (if (== (fo-named nodes text p (sn-switch)) 1)
+            (if (!= (sg-switch-pick nodes attrs text p) child) (return -1))
+            (if (and (== (fo-named nodes text p (sn-g)) 0) (== (fo-named nodes text p (sn-a)) 0))
+              (return -1)))
+          (if (== (sg-conditions nodes attrs text p) 0) (return -1))
+          (set child p) (set p (node-at nodes p (nf-parent))) (set depth (+ depth 1)))))
+  (return -1))
+
+(defn ^I32 fo-positive [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 word]
+  (comment "Does the attribute give a length above nought? SVG 2 23.2: a")
+  (comment "foreignObject whose width or height is nought (`auto`, absent)")
+  (comment "is not rendered.")
+  (let [^Bytes value (new-bytes) ^Cells cursor (new-cells)]
+    (if (== (sd-attr nodes attrs text el word 0 value) 0) (return 0))
+    (cells-push cursor 0)
+    (let [^I32 v (sp-number (bytes-blob value) cursor 1024 0)]
+      (if (== v (vp-error)) (return 0))
+      (if (<= v 0) (return 0))))
+  (return 1))
+
+(defn ^:pub ^I32 fo-display [^Cells nodes ^Cells attrs ^Cells text ^:mut ^Cells disp]
+  (comment "After `lo-display`'s walk: each rendered foreignObject is a")
+  (comment "block-level flow root and not replaced, and its root becomes")
+  (comment "`un-foreign-host`; every other foreignObject is `display: none`.")
+  (comment "Answers how many render.")
+  (let [^:mut ^I32 el 0 ^:mut ^I32 count 0 ^I32 n (node-count nodes)]
+    (while (< el n)
+      (do (if (== (fo-is nodes el) 1)
+            (let [^I32 base (* el (dp-size)) ^I32 host (fo-host nodes attrs text el) ^:mut ^I32 shown 0]
+              (if (or (== (fo-positive nodes attrs text el (sn-width)) 0) (== (fo-positive nodes attrs text el (sn-height)) 0))
+                (set shown -1))
+              (if (and (and (>= host 0) (== shown 0)) (< (+ base (dp-size)) (+ (cells-len disp) 1)))
+                (if (!= (cells-at disp (+ base (dp-outer))) (ot-none))
+                  (let [^I32 hbase (* host (dp-size)) ^:mut ^I32 up (node-at nodes el (nf-parent)) ^:mut ^I32 ok 1]
+                    (comment "SVG 2 15.2: `display: none` on an ancestor hides it.")
+                    (while (and (>= up 0) (!= up host))
+                      (do (if (== (cells-at disp (+ (* up (dp-size)) (dp-outer))) (ot-none)) (set ok 0))
+                          (set up (node-at nodes up (nf-parent)))))
+                    (if (== (cells-at disp (+ hbase (dp-outer))) (ot-none)) (set ok 0))
+                    (if (== ok 1)
+                      (do (cells-set disp (+ base (dp-outer)) (ot-block))
+                          (cells-set disp (+ base (dp-inner)) (it-flow-root))
+                          (cells-set disp (+ base (dp-replaced)) (un-none))
+                          (cells-set disp (+ hbase (dp-replaced)) (un-foreign-host))
+                          (set shown 1) (set count (+ count 1)))))))
+              (if (and (< shown 1) (< (+ base (dp-size)) (+ (cells-len disp) 1)))
+                (cells-set disp (+ base (dp-outer)) (ot-none)))))
+          (set el (+ el 1))))
+    (return count)))
+
+(defn ^I32 fo-rule [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 which ^:mut ^Cells out]
+  (comment "One attribute's rule, `:where(svghint|foreignObject[x=\"..\"]){left:")
+  (comment "calc(N px / 1024)}`: the selector escapes the value byte by byte")
+  (comment "and the declaration is digits nome wrote, so attribute text never")
+  (comment "reaches CSS as CSS. 0 when the attribute is absent or no length.")
+  (let [^Bytes value (new-bytes) ^Cells cursor (new-cells) ^:mut ^I32 word (sn-x)]
+    (if (== which 1) (set word (sn-y)))
+    (if (== which 2) (set word (sn-width)))
+    (if (== which 3) (set word (sn-height)))
+    (if (== (sd-attr nodes attrs text el word 0 value) 0) (return 0))
+    (cells-push cursor 0)
+    (let [^Blob b (bytes-blob value) ^I32 v (sp-number b cursor 1024 0) ^:mut ^I32 pct 0 ^:mut ^I32 px 0]
+      (if (== v (vp-error)) (return 0))
+      (let [^:mut ^I32 end (blob-len b) ^I32 at (cells-at cursor 0)]
+        (while (and (> end at) (or (== (blob-u8 b (- end 1)) 32) (or (== (blob-u8 b (- end 1)) 9) (or (== (blob-u8 b (- end 1)) 10) (== (blob-u8 b (- end 1)) 13)))))
+          (set end (- end 1)))
+        (if (and (== (- end at) 1) (== (blob-u8 b at) 37)) (set pct 1)))
+      (set px v)
+      (if (== pct 0)
+        (do (set px (sv-length b -1 (vp-error)))
+            (if (== px (vp-error)) (return 0))))
+      (fo-frag out 1) (fo-frag out (+ 2 which)) (fo-frag out 10)
+      (let [^:mut ^I32 k 0]
+        (while (< k (blob-len b))
+          (do (fo-frag out 15) (fo-hex out (blob-u8 b k)) (fo-frag out 16) (set k (+ k 1)))))
+      (fo-frag out 11) (fo-frag out (+ 6 which)) (fo-frag out 12) (fo-decimal out px)
+      (if (== pct 1) (fo-frag out 14) (fo-frag out 13))))
+  (return 1))
+
+(defn ^:pub ^I32 fo-sheet [^Cells nodes ^Cells attrs ^Cells text ^:mut ^Cells out]
+  (comment "The foreignObject rules for `sh-sheet`'s presentation layer, or")
+  (comment "nothing when the document has none. Answers how many rules.")
+  (let [^:mut ^I32 el 0 ^:mut ^I32 count 0 ^I32 n (node-count nodes)]
+    (while (< el n)
+      (do (if (== (fo-is nodes el) 1)
+            (do (if (== count 0) (do (fo-frag out 0) (set count 1)))
+                (let [^:mut ^I32 w 0]
+                  (while (< w 4)
+                    (do (set count (+ count (fo-rule nodes attrs text el w out)))
+                        (set w (+ w 1)))))))
+          (set el (+ el 1))))
+    (return count)))
+

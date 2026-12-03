@@ -12,6 +12,8 @@ import (
 	"nome/overflowpaint"
 	"nome/port"
 	"nome/round"
+	"nome/svgforeign"
+	"nome/svgforeignbox"
 	"nome/transform"
 	"nome/usedlen"
 	"nome/usedtext"
@@ -33,7 +35,7 @@ func HpAt(images *port.Cells, start int32, q int32) int32 {
 	return base + 1 + (q * 7)
 }
 
-func HpBuild(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, placed *port.Cells, frags *port.Cells, root int32, vw int32, vh int32, images *port.Cells) int32 {
+func HpBuild(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, placed *port.Cells, frags *port.Cells, root int32, vw int32, vh int32, images *port.Cells) int32 {
 	var start int32 = overflowpaint.OvStart(images)
 	var b int32 = 0
 	var enabled int32 = 0
@@ -42,6 +44,9 @@ func HpBuild(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, s
 	}
 	for b < boxtree.BxCount(boxes) {
 		if htmltransform.HtActive(boxes, nodes, t, rows, b) == 1 {
+			enabled = 1
+		}
+		if svgforeign.FoIs(nodes, boxtree.BxAt(boxes, b, boxtree.BfEl())) == 1 {
 			enabled = 1
 		}
 		b += 1
@@ -58,7 +63,11 @@ func HpBuild(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, s
 	var around *port.Cells = port.NewCells()
 	for q < round.RdFpCount(placed) {
 		var box int32 = round.RdFpAt(placed, q, round.RdFpBox())
+		var isfo int32 = svgforeign.FoIs(nodes, boxtree.BxAt(boxes, box, boxtree.BfEl()))
 		var active int32 = htmltransform.HtActive(boxes, nodes, t, rows, box)
+		if isfo == 1 {
+			active = 0
+		}
 		port.CellsPush(images, active)
 		if active == 0 {
 			var z int32 = 0
@@ -120,10 +129,54 @@ func HpBuild(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, s
 				k += 1
 			}
 		}
+		// D1461: a foreignObject's box maps through its SVG's user
+		// space (`fo-matrix`); with no such map it is clipped away.
+		if isfo == 1 {
+			var fm *port.Cells = port.NewCells()
+			var at int32 = port.CellsLen(images) - 7
+			if svgforeignbox.FoMatrix(boxes, nodes, attrs, text, placed, frags, q, fm) == 1 {
+				port.CellsSet(images, at, 1)
+				var z int32 = 0
+				for z < 6 {
+					port.CellsSet(images, at+1+z, port.CellsAt(fm, z))
+					z += 1
+				}
+			} else {
+				port.CellsSet(images, at, 2)
+			}
+		}
 		q += 1
 	}
 	port.CellsPush(images, overflowpaint.OvMagic())
 	port.CellsPush(images, start)
 	port.CellsPush(images, overflowpaint.OvMagic())
 	return 1
+}
+
+func HpRows(images *port.Cells, placed *port.Cells, out *port.Cells) int32 {
+	imagesV := images.V
+	// D1461: each placement with a drawn matrix as `box a b c d e f`,
+	// for the emitter, which no longer has the paint inputs: a link
+	// inside an inline SVG's foreignObject maps through its box's.
+	var start int32 = overflowpaint.OvStart(images)
+	var q int32 = 0
+	if start < 0 {
+		return 0
+	}
+	for q < round.RdFpCount(placed) {
+		var at int32 = HpAt(images, start, q)
+		if at < 0 {
+			return 0
+		}
+		if imagesV[at] == 1 {
+			port.CellsPush(out, round.RdFpAt(placed, q, round.RdFpBox()))
+			var k int32 = 0
+			for k < 6 {
+				port.CellsPush(out, imagesV[at+1+k])
+				k += 1
+			}
+		}
+		q += 1
+	}
+	return 0
 }

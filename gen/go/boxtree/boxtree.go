@@ -2275,6 +2275,40 @@ func tableKids(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *
 	return 0
 }
 
+func UnForeignHost() int32 {
+	return 3
+}
+
+func foreignWalk(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *port.Cells, fstack *port.Cells, nodes *port.Cells, slotof *port.Cells, text *port.Cells, disp *port.Cells, pgen *port.Cells, node int32, depth int32) int32 {
+	if depth > 128 {
+		return 0
+	}
+	var c int32 = dom.NodeAt(nodes, node, dom.NfFirst())
+	for c >= 0 {
+		if (dom.NodeAt(nodes, c, dom.NfKind()) == dom.NkElement()) && (dom.NodeAt(nodes, c, dom.NfNs()) == 2) {
+			if dom.NodeAt(nodes, c, dom.NfTag()) == tags.TagForeignobject() {
+				if outerOf(disp, c) != display.OtNone() {
+					var b int32 = bxAdd(boxes, c, display.OtBlock(), display.ItFlowRoot(), marksNode(disp, pgen, c))
+					port.CellsPush(scratch, b)
+					gather(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c, b)
+				}
+			} else {
+				foreignWalk(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c, depth+1)
+			}
+		}
+		c = dom.NodeAt(nodes, c, dom.NfNext())
+	}
+	return 0
+}
+
+func foreignKids(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *port.Cells, fstack *port.Cells, nodes *port.Cells, slotof *port.Cells, text *port.Cells, disp *port.Cells, pgen *port.Cells, host int32, box int32) int32 {
+	var mark int32 = port.CellsLen(scratch)
+	foreignWalk(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, host, 0)
+	attachRun(boxes, kids, scratch, mark, port.CellsLen(scratch)-mark, box, -1)
+	port.CellsDrop(scratch, mark)
+	return 0
+}
+
 func kidsOf(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *port.Cells, fstack *port.Cells, nodes *port.Cells, slotof *port.Cells, text *port.Cells, disp *port.Cells, pgen *port.Cells, node int32) int32 {
 	// Every box one node contributes, pushed onto `scratch`.
 	//
@@ -2296,7 +2330,11 @@ func kidsOf(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *por
 				if outer == display.OtContents() {
 					kidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c)
 				} else if childless(disp, c) == 1 {
-					port.CellsPush(scratch, bxAdd(boxes, c, outerOf(disp, c), innerOf(disp, c), marksNode(disp, pgen, c)))
+					var rb int32 = bxAdd(boxes, c, outerOf(disp, c), innerOf(disp, c), marksNode(disp, pgen, c))
+					if unusualOfNode(disp, c) == UnForeignHost() {
+						foreignKids(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c, rb)
+					}
+					port.CellsPush(scratch, rb)
 				} else if splitsAround(disp, c) == 1 {
 					var head int32 = bxAdd(boxes, c, display.OtInline(), innerOf(disp, c), marksNode(disp, pgen, c))
 					var kmark int32 = port.CellsLen(scratch)

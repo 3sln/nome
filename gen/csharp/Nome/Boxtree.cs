@@ -2137,6 +2137,37 @@ public static class Boxtree {
         nome.Port.CellsDrop(scratch, mark);
         return 0;
     }
+    public static int UnForeignHost() {
+        return 3;
+    }
+    internal static int ForeignWalk(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells scratch, nome.Port.Cells fkids, nome.Port.Cells fstack, nome.Port.Cells nodes, nome.Port.Cells slotof, nome.Port.Cells text, nome.Port.Cells disp, nome.Port.Cells pgen, int node, int depth) {
+        if (depth > 128) {
+            return 0;
+        }
+        int c = Dom.NodeAt(nodes, node, Dom.NfFirst());
+        while (c >= 0) {
+            if ((Dom.NodeAt(nodes, c, Dom.NfKind()) == Dom.NkElement()) && (Dom.NodeAt(nodes, c, Dom.NfNs()) == 2)) {
+                if (Dom.NodeAt(nodes, c, Dom.NfTag()) == Tags.TagForeignobject()) {
+                    if (OuterOf(disp, c) != Display.OtNone()) {
+                        int b = BxAdd(boxes, c, Display.OtBlock(), Display.ItFlowRoot(), MarksNode(disp, pgen, c));
+                        nome.Port.CellsPush(scratch, b);
+                        Gather(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c, b);
+                    }
+                } else {
+                    ForeignWalk(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c, depth + 1);
+                }
+            }
+            c = Dom.NodeAt(nodes, c, Dom.NfNext());
+        }
+        return 0;
+    }
+    internal static int ForeignKids(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells scratch, nome.Port.Cells fkids, nome.Port.Cells fstack, nome.Port.Cells nodes, nome.Port.Cells slotof, nome.Port.Cells text, nome.Port.Cells disp, nome.Port.Cells pgen, int host, int box) {
+        int mark = nome.Port.CellsLen(scratch);
+        ForeignWalk(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, host, 0);
+        AttachRun(boxes, kids, scratch, mark, nome.Port.CellsLen(scratch) - mark, box, -1);
+        nome.Port.CellsDrop(scratch, mark);
+        return 0;
+    }
     internal static int KidsOf(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells scratch, nome.Port.Cells fkids, nome.Port.Cells fstack, nome.Port.Cells nodes, nome.Port.Cells slotof, nome.Port.Cells text, nome.Port.Cells disp, nome.Port.Cells pgen, int node) {
         // Every box one node contributes, pushed onto `scratch`.
         // 
@@ -2158,7 +2189,11 @@ public static class Boxtree {
                     if (outer == Display.OtContents()) {
                         KidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c);
                     } else if (Childless(disp, c) == 1) {
-                        nome.Port.CellsPush(scratch, BxAdd(boxes, c, OuterOf(disp, c), InnerOf(disp, c), MarksNode(disp, pgen, c)));
+                        int rb = BxAdd(boxes, c, OuterOf(disp, c), InnerOf(disp, c), MarksNode(disp, pgen, c));
+                        if (UnusualOfNode(disp, c) == UnForeignHost()) {
+                            ForeignKids(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c, rb);
+                        }
+                        nome.Port.CellsPush(scratch, rb);
                     } else if (SplitsAround(disp, c) == 1) {
                         int head = BxAdd(boxes, c, Display.OtInline(), InnerOf(disp, c), MarksNode(disp, pgen, c));
                         int kmark = nome.Port.CellsLen(scratch);

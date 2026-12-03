@@ -132,9 +132,9 @@ relative and root-relative resources without network I/O. The HTML input path
 is used; the two installed-CSSTest-font XHTML cases are skipped, and a flex
 XHTML case requiring XML self-closing semantics was excluded during selection.
 
-The manifest names all 19 requested suites (B18 added css-writing-modes and
+The manifest names all 20 requested suites (B18 added css-writing-modes and
 mathml, whose tests live under `mathml/`; D1428 added css-overflow; D1436
-css-contain and css-will-change). At this pin `css-gcpm` has 20 manual
+css-contain and css-will-change; D1461 svg, for `<foreignObject>`). At this pin `css-gcpm` has 20 manual
 HTML tests and no `rel=match` tests. Its suite-level skip records that constraint;
 manual tests are not vendored or counted as passing. Two css-fonts cases have
 individual skip reasons because they require installed CSSTest fonts. The
@@ -237,9 +237,10 @@ show its gaps.
 | css-writing-modes | 9 / 14 | 64.3% | 0 |
 | mathml | 10 / 16 | 62.5% | 0 |
 | css-overflow | 84 / 85 | 98.8% | 0 |
-| css-contain | 38 / 61 | 62.3% | 0 |
-| css-will-change | 26 / 38 | 68.4% | 0 |
-| **Total** | **232 / 295** | **78.6%** | **2 cases + 1 suite** |
+| css-contain | 41 / 61 | 67.2% | 0 |
+| css-will-change | 28 / 38 | 73.7% | 0 |
+| svg | 1 / 2 | 50% | 0 |
+| **Total** | **238 / 297** | **80.1%** | **2 cases + 1 suite** |
 
 D1428 added 33 `css/css-overflow/line-clamp` cases and their 18 references
 from the same pin, chosen from a Go-only pre-run of the 120 static

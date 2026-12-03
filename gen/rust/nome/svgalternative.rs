@@ -50,7 +50,10 @@ pub(crate) fn sl_label(asset: &mut crate::port::Cells, mut label: &mut crate::po
     }
     return crate::port::cells_len(label);
 }
-pub fn sl_prepare(pictures: &[&[u8]], mut prepared: &mut crate::port::Cells, links: &mut crate::port::Cells) -> i32 {
+pub fn sl_matrix_tag() -> i32 {
+    return -3;
+}
+pub fn sl_prepare(pictures: &[&[u8]], mut prepared: &mut crate::port::Cells, links: &mut crate::port::Cells, matrices: &mut crate::port::Cells) -> i32 {
     let end: i32 = crate::port::cells_len(prepared);
     let metadata: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let seen: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -99,6 +102,16 @@ pub fn sl_prepare(pictures: &[&[u8]], mut prepared: &mut crate::port::Cells, lin
             sa_copy(links, r + 2, 5, metadata);
         }
         r += 7;
+    }
+    let mut mr: i32 = 0;
+    while (mr + 6) < crate::port::cells_len(matrices) {
+        if crate::port::cells_len(metadata) < 1048576 {
+            crate::port::cells_push(metadata, sl_matrix_tag());
+            crate::port::cells_push(metadata, crate::port::cells_at(matrices, mr));
+            crate::port::cells_push(metadata, 6);
+            sa_copy(matrices, mr + 1, 6, metadata);
+        }
+        mr += 7;
     }
     im_close(prepared, im_svg_alt_magic(), metadata);
     return 1;

@@ -46,6 +46,7 @@ import (
 	"nome/sheetplan"
 	"nome/stringset"
 	"nome/svgalternative"
+	"nome/svgforeignlink"
 	"nome/svgimage"
 	"nome/svginline"
 	"nome/svglink"
@@ -54,6 +55,7 @@ import (
 	"nome/tagged"
 	"nome/tags"
 	"nome/textfaces"
+	"nome/transformpaint"
 	"nome/url"
 	"nome/usedtext"
 	"nome/wspace"
@@ -458,7 +460,9 @@ func EfLinks(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port
 	var anchors *port.Cells = port.NewCells()
 	var state *port.Cells = port.NewCells()
 	var i int32 = 0
+	var fomaps *port.Cells = port.NewCells()
 	port.CellsPush(state, 0)
+	svgforeignlink.FoLinkMaps(boxes, nodes, svgprepared, fomaps)
 	round.RdPlaceLinks(placed, windows, links, pl)
 	footpayload.FpdLinks(geo, pl)
 	for i < port.CellsLen(pl) {
@@ -466,7 +470,15 @@ func EfLinks(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port
 		var el int32 = port.CellsAt(pl, i+1)
 		var a int32 = docurl.HrefOf(nodes, attrs, text, el)
 		var rect *port.Cells = port.NewCells()
-		link.LkFlip(rect, port.CellsAt(pl, i+2)+emitloop.EpPageGeo(geo, prog, pg, pagectx.PcxGeoAreaLeft()), port.CellsAt(pl, i+3), port.CellsAt(pl, i+4), port.CellsAt(pl, i+5), emitloop.EpFlip(geo, prog, pg))
+		// D1461: a link inside an inline SVG's foreignObject is the
+		// box its rectangle maps to through the SVG's user space.
+		if port.CellsLen(fomaps) == 0 {
+			link.LkFlip(rect, port.CellsAt(pl, i+2)+emitloop.EpPageGeo(geo, prog, pg, pagectx.PcxGeoAreaLeft()), port.CellsAt(pl, i+3), port.CellsAt(pl, i+4), port.CellsAt(pl, i+5), emitloop.EpFlip(geo, prog, pg))
+		} else {
+			var mapped *port.Cells = port.NewCells()
+			svgforeignlink.FoLinkRect(boxes, nodes, svgprepared, fomaps, el, port.CellsAt(pl, i+2), port.CellsAt(pl, i+3), port.CellsAt(pl, i+4), port.CellsAt(pl, i+5), mapped)
+			link.LkFlip(rect, port.CellsAt(mapped, 0)+emitloop.EpPageGeo(geo, prog, pg, pagectx.PcxGeoAreaLeft()), port.CellsAt(mapped, 1), port.CellsAt(mapped, 2), port.CellsAt(mapped, 3), emitloop.EpFlip(geo, prog, pg))
+		}
 		if a >= 0 {
 			var from int32 = dom.AttrAt(attrs, a, dom.AfValue())
 			var to int32 = from + dom.AttrAt(attrs, a, dom.AfValueSpan())
@@ -1001,7 +1013,9 @@ func EfSvgProject(steps *port.Cells, colours *port.Cells, borders *port.Cells, r
 			r += 7
 		}
 	}
-	svgalternative.SlPrepare(pictures, prepared, svglinks)
+	var matrices *port.Cells = port.NewCells()
+	transformpaint.HpRows(paintimages, placed, matrices)
+	svgalternative.SlPrepare(pictures, prepared, svglinks, matrices)
 	return 0
 }
 

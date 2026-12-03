@@ -265,7 +265,7 @@ func EpTablePaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, 
 	}
 	dlbuild.DbResolvedEdges(frags, colours)
 	overflowpaint.OvBuild(boxes, kids, nodes, t, rows, placed, images, clipped)
-	transformpaint.HpBuild(boxes, nodes, t, rows, sizes, lens, placed, frags, root, vw, vh, images)
+	transformpaint.HpBuild(boxes, nodes, attrs, text, t, rows, sizes, lens, placed, frags, root, vw, vh, images)
 	htmlmask.HmBuild(boxes, nodes, attrs, text, t, rows, lens, placed, frags, radii, lattice, vw, vh, images)
 	htmlclip.HcBuild(boxes, nodes, attrs, text, t, rows, sizes, lens, placed, frags, radii, root, vw, vh, images)
 	return port.CellsLen(steps)

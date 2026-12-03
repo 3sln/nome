@@ -232,6 +232,20 @@ public static class Svghints {
             }
             el += 1;
         }
+        nome.Port.Cells forules = nome.Port.NewCells();
+        int fon = Svgforeign.FoSheet(nodes, attrs, text, forules);
+        if (fon > 0) {
+            if (header == 0) {
+                ShFrag(@out, 0);
+                header = 1;
+            }
+            int foj = 0;
+            while (foj < nome.Port.CellsLen(forules)) {
+                nome.Port.CellsPush(@out, nome.Port.CellsAt(forules, foj));
+                foj += 1;
+            }
+            count += fon;
+        }
         if (count > 0) {
             ShFrag(@out, 9);
         }

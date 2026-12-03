@@ -11,6 +11,7 @@ use crate::nome::imagerender::*;
 use crate::nome::limits::*;
 use crate::nome::svgasset::*;
 use crate::nome::svgclip::*;
+use crate::nome::svgcondition::*;
 use crate::nome::svgdata::*;
 use crate::nome::svgfilter::*;
 use crate::nome::svggradient::*;
@@ -807,57 +808,6 @@ pub(crate) fn sg_text_patterns(faces: &[&[u8]], fontdata: &mut crate::port::Cell
         at = end;
     }
     return 1;
-}
-pub(crate) fn sg_language(b: &[u8]) -> i32 {
-    let mut at: i32 = 0;
-    while at < crate::port::blob_len(b) {
-        let mut from: i32 = at;
-        let mut end: i32 = at;
-        while (end < crate::port::blob_len(b)) && (crate::port::blob_u8(b, end) != 44) {
-            end += 1;
-        }
-        at = end + 1;
-        while (from < end) && (sd_white(crate::port::blob_u8(b, from)) == 1) {
-            from += 1;
-        }
-        while (end > from) && (sd_white(crate::port::blob_u8(b, end - 1)) == 1) {
-            end -= 1;
-        }
-        if (end - from) >= 2 {
-            if ((crate::port::blob_u8(b, from) == 101) || (crate::port::blob_u8(b, from) == 69)) && ((crate::port::blob_u8(b, from + 1) == 110) || (crate::port::blob_u8(b, from + 1) == 78)) {
-                if ((end - from) == 2) || (crate::port::blob_u8(b, from + 2) == 45) {
-                    return 1;
-                }
-            }
-        }
-    }
-    return 0;
-}
-pub(crate) fn sg_conditions(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32) -> i32 {
-    let v: &mut Vec<u8> = &mut Vec::<u8>::new();
-    if sd_attr(nodes, attrs, text, el, sn_system_language(), 0, v) == 1 {
-        if sg_language(&(v)[..]) == 0 {
-            return 0;
-        }
-    }
-    if sd_attr(nodes, attrs, text, el, sn_required_extensions(), 0, v) == 1 {
-        return 0;
-    }
-    return 1;
-}
-pub(crate) fn sg_switch_pick(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32) -> i32 {
-    let mut child: i32 = node_at(nodes, el, nf_first());
-    while child >= 0 {
-        if (node_at(nodes, child, nf_kind()) == nk_element()) && (node_at(nodes, child, nf_ns()) == 2) {
-            if ((sg_name(nodes, text, child, sn_title()) == 0) && (sg_name(nodes, text, child, sn_desc()) == 0)) && (sg_name(nodes, text, child, sn_metadata()) == 0) {
-                if sg_conditions(nodes, attrs, text, child) == 1 {
-                    return child;
-                }
-            }
-        }
-        child = node_at(nodes, child, nf_next());
-    }
-    return -1;
 }
 pub(crate) fn sg_origin_word(b: &[u8], at: i32, n: i32) -> i32 {
     if sd_blob_is(b, at, n, sn_left()) == 1 {

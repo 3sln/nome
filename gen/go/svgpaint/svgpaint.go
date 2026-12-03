@@ -15,6 +15,7 @@ import (
 	"nome/port"
 	"nome/svgasset"
 	"nome/svgclip"
+	"nome/svgcondition"
 	"nome/svgdata"
 	"nome/svgfilter"
 	"nome/svggradient"
@@ -854,60 +855,6 @@ func sgTextPatterns(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *p
 	return 1
 }
 
-func sgLanguage(b []byte) int32 {
-	var at int32 = 0
-	for at < port.BlobLen(b) {
-		var from int32 = at
-		var end int32 = at
-		for (end < port.BlobLen(b)) && (port.BlobU8(b, end) != 44) {
-			end += 1
-		}
-		at = end + 1
-		for (from < end) && (svgdata.SdWhite(port.BlobU8(b, from)) == 1) {
-			from += 1
-		}
-		for (end > from) && (svgdata.SdWhite(port.BlobU8(b, end-1)) == 1) {
-			end -= 1
-		}
-		if (end - from) >= 2 {
-			if ((port.BlobU8(b, from) == 101) || (port.BlobU8(b, from) == 69)) && ((port.BlobU8(b, from+1) == 110) || (port.BlobU8(b, from+1) == 78)) {
-				if ((end - from) == 2) || (port.BlobU8(b, from+2) == 45) {
-					return 1
-				}
-			}
-		}
-	}
-	return 0
-}
-
-func sgConditions(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32) int32 {
-	var v *port.Bytes = port.NewBytes()
-	if svgdata.SdAttr(nodes, attrs, text, el, svgdata.SnSystemLanguage(), 0, v) == 1 {
-		if sgLanguage(port.BytesBlob(v)) == 0 {
-			return 0
-		}
-	}
-	if svgdata.SdAttr(nodes, attrs, text, el, svgdata.SnRequiredExtensions(), 0, v) == 1 {
-		return 0
-	}
-	return 1
-}
-
-func sgSwitchPick(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32) int32 {
-	var child int32 = dom.NodeAt(nodes, el, dom.NfFirst())
-	for child >= 0 {
-		if (dom.NodeAt(nodes, child, dom.NfKind()) == dom.NkElement()) && (dom.NodeAt(nodes, child, dom.NfNs()) == 2) {
-			if ((svgshape.SgName(nodes, text, child, svgdata.SnTitle()) == 0) && (svgshape.SgName(nodes, text, child, svgdata.SnDesc()) == 0)) && (svgshape.SgName(nodes, text, child, svgdata.SnMetadata()) == 0) {
-				if sgConditions(nodes, attrs, text, child) == 1 {
-					return child
-				}
-			}
-		}
-		child = dom.NodeAt(nodes, child, dom.NfNext())
-	}
-	return -1
-}
-
 func sgOriginWord(b []byte, at int32, n int32) int32 {
 	if svgdata.SdBlobIs(b, at, n, svgdata.SnLeft()) == 1 {
 		return 1
@@ -1225,7 +1172,7 @@ func sgBody(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cell
 		return 1
 	}
 	if svgshape.SgName(nodes, text, el, svgdata.SnSwitch()) == 1 {
-		var picked int32 = sgSwitchPick(nodes, attrs, text, el)
+		var picked int32 = svgcondition.SgSwitchPick(nodes, attrs, text, el)
 		if picked >= 0 {
 			if sgWalk(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, picked, vw, vh, computed, total, depth+1, tape) == 0 {
 				return 0
@@ -1961,7 +1908,7 @@ func sgWalk(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cell
 	if (dom.NodeAt(nodes, el, dom.NfKind()) != dom.NkElement()) || (dom.NodeAt(nodes, el, dom.NfNs()) != 2) {
 		return 1
 	}
-	if sgConditions(nodes, attrs, text, el) == 0 {
+	if svgcondition.SgConditions(nodes, attrs, text, el) == 0 {
 		return 1
 	}
 	if (svgshape.SgName(nodes, text, el, svgdata.SnMask()) == 1) || (((svgshape.SgName(nodes, text, el, svgdata.SnPattern()) == 1) || (svgshape.SgName(nodes, text, el, svgdata.SnMarker()) == 1)) || ((svgshape.SgName(nodes, text, el, svgdata.SnDefs()) == 1) || (svgshape.SgName(nodes, text, el, svgdata.SnSymbol()) == 1))) {
@@ -2076,7 +2023,7 @@ func sgRoot(faces [][]byte, fontdata *port.Cells, uni *port.Cells, wc *port.Cell
 	if port.CellsAt(computed, 10) == 1 {
 		return 1
 	}
-	if sgConditions(nodes, attrs, text, root) == 0 {
+	if svgcondition.SgConditions(nodes, attrs, text, root) == 0 {
 		return 1
 	}
 	// SVG2 embedded content: the image owns aspect fitting; its SVG root uses none.

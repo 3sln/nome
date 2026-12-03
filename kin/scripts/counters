@@ -21,7 +21,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/nome-counters.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 ./kin/scripts/emit > /dev/null
-for m in counters cmyk imagerender blendvalue gamut paintcolor custom cells limits csstokens dom tags colornames convert cssnamespace cssparse cssvalues cxtable lu mathfn mix pow propname props registry selectors sheet slots svgdata svggeom svghints svgparse svgpath svgstyle svgtextstyle fontmatch urange grammar shorthand values trig trigtable vectorpath featuretags kwtable boxtree display flat formvalue marker conform extension impose pagesize pdfwrite roles settings acroform xntable; do
+for m in svgforeign svgcondition counters cmyk imagerender blendvalue gamut paintcolor custom cells limits csstokens dom tags colornames convert cssnamespace cssparse cssvalues cxtable lu mathfn mix pow propname props registry selectors sheet slots svgdata svggeom svghints svgparse svgpath svgstyle svgtextstyle fontmatch urange grammar shorthand values trig trigtable vectorpath featuretags kwtable boxtree display flat formvalue marker conform extension impose pagesize pdfwrite roles settings acroform xntable; do
   mkdir -p "$work/$m"
   cp "gen/go/$m/$m.go" "$work/$m/"
 done

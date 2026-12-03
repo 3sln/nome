@@ -19,7 +19,8 @@
   "mathml"
   "css-overflow"
   "css-contain"
-  "css-will-change"],
+  "css-will-change"
+  "svg"],
  :suite-skips
  {:css-gcpm
   "All 20 upstream HTML files are manual tests without rel=match at this pin; excluded by reftests-only policy. Local GCPM coverage is in test/reftests."},
@@ -1040,7 +1041,15 @@
    :expect "pass"}
   {:test "css/css-overflow/line-clamp/webkit-line-clamp-with-max-height.html",
    :suite "css-overflow",
-   :expect "pass"}],
+   :expect "pass"}
+  {:test "svg/extensibility/foreignObject/foreign-object-size.html",
+   :suite "svg",
+   :expect "pass"}
+  {:test "svg/extensibility/foreignObject/foreign-object-paints-before-rect.html",
+   :suite "svg",
+   :expect "fail",
+   :reason
+   "SVG paint order (D1461, ROADMAP \"What B17 leaves\" (a1)): nome lays the foreignObject's HTML out in the SVG's user space but paints it above all of the SVG's own content, so the later black rect is under the blue div instead of over it (the upper-left 250px square is blue, not black)."}],
  :files
  {
  "css/css-overflow/line-clamp/block-ellipsis-041.html"
@@ -2051,7 +2060,15 @@
   "css/reference/pass_if_pass_below.html"
   "6a777051156b63f43e5819452056fbbca8e3c1e1f5ebabb5e23ceacfe6dd2dd9",
   "images/green-256x256.png"
-  "eecab77770d57a583096613a720379c5b4e6cadc85a2ab67d68db233732ef20e"},
+  "eecab77770d57a583096613a720379c5b4e6cadc85a2ab67d68db233732ef20e",
+  "svg/extensibility/foreignObject/foreign-object-paints-before-rect-ref.html"
+  "1da0a5744eb30119700c7e984659a05023dcbb0de0b7caf1b7608f6c5b82ba8f",
+  "svg/extensibility/foreignObject/foreign-object-paints-before-rect.html"
+  "40ecf29fc3649755613ec4f472bc6991bcd5c905668f3b6fa526a7e2cf086fcf",
+  "svg/extensibility/foreignObject/foreign-object-size-ref.html"
+  "0bcf2c32f56e04823152bcfdf0cec88cae5d0ab494a90ca9e160099c8a3af6a5",
+  "svg/extensibility/foreignObject/foreign-object-size.html"
+  "ac9d3f3b19c6c761cb278747897d85c9fe3ae0e0a3cfddf2ff24a9ba82dedecb"},
  :source-mapping
  {:LICENSE "LICENSE.md",
   :fonts/Ahem-COPYING "https://dev.w3.org/CSS/fonts/ahem/COPYING",

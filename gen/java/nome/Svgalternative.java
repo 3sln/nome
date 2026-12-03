@@ -46,7 +46,10 @@ public final class Svgalternative {
         }
         return nome.Port.cellsLen(label);
     }
-    public static int slPrepare(byte[][] pictures, nome.Port.Cells prepared, nome.Port.Cells links) {
+    public static int slMatrixTag() {
+        return -3;
+    }
+    public static int slPrepare(byte[][] pictures, nome.Port.Cells prepared, nome.Port.Cells links, nome.Port.Cells matrices) {
         int end = nome.Port.cellsLen(prepared);
         nome.Port.Cells metadata = nome.Port.newCells();
         nome.Port.Cells seen = nome.Port.newCells();
@@ -95,6 +98,16 @@ public final class Svgalternative {
                 Svgasset.saCopy(links, r + 2, 5, metadata);
             }
             r += 7;
+        }
+        int mr = 0;
+        while ((mr + 6) < nome.Port.cellsLen(matrices)) {
+            if (nome.Port.cellsLen(metadata) < 1048576) {
+                nome.Port.cellsPush(metadata, slMatrixTag());
+                nome.Port.cellsPush(metadata, nome.Port.cellsAt(matrices, mr));
+                nome.Port.cellsPush(metadata, 6);
+                Svgasset.saCopy(matrices, mr + 1, 6, metadata);
+            }
+            mr += 7;
         }
         Imagemeta.imClose(prepared, Imagemeta.imSvgAltMagic(), metadata);
         return 1;

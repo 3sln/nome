@@ -785,57 +785,6 @@ public final class Svgpaint {
         }
         return 1;
     }
-    public static int sgLanguage(byte[] b) {
-        int at = 0;
-        while (at < nome.Port.blobLen(b)) {
-            int from = at;
-            int end = at;
-            while ((end < nome.Port.blobLen(b)) && (nome.Port.blobU8(b, end) != 44)) {
-                end += 1;
-            }
-            at = end + 1;
-            while ((from < end) && (Svgdata.sdWhite(nome.Port.blobU8(b, from)) == 1)) {
-                from += 1;
-            }
-            while ((end > from) && (Svgdata.sdWhite(nome.Port.blobU8(b, end - 1)) == 1)) {
-                end -= 1;
-            }
-            if ((end - from) >= 2) {
-                if (((nome.Port.blobU8(b, from) == 101) || (nome.Port.blobU8(b, from) == 69)) && ((nome.Port.blobU8(b, from + 1) == 110) || (nome.Port.blobU8(b, from + 1) == 78))) {
-                    if (((end - from) == 2) || (nome.Port.blobU8(b, from + 2) == 45)) {
-                        return 1;
-                    }
-                }
-            }
-        }
-        return 0;
-    }
-    public static int sgConditions(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el) {
-        nome.Port.Bytes v = nome.Port.newBytes();
-        if (Svgdata.sdAttr(nodes, attrs, text, el, Svgdata.snSystemLanguage(), 0, v) == 1) {
-            if (sgLanguage(nome.Port.bytesBlob(v)) == 0) {
-                return 0;
-            }
-        }
-        if (Svgdata.sdAttr(nodes, attrs, text, el, Svgdata.snRequiredExtensions(), 0, v) == 1) {
-            return 0;
-        }
-        return 1;
-    }
-    public static int sgSwitchPick(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el) {
-        int child = Dom.nodeAt(nodes, el, Dom.nfFirst());
-        while (child >= 0) {
-            if ((Dom.nodeAt(nodes, child, Dom.nfKind()) == Dom.nkElement()) && (Dom.nodeAt(nodes, child, Dom.nfNs()) == 2)) {
-                if (((Svgshape.sgName(nodes, text, child, Svgdata.snTitle()) == 0) && (Svgshape.sgName(nodes, text, child, Svgdata.snDesc()) == 0)) && (Svgshape.sgName(nodes, text, child, Svgdata.snMetadata()) == 0)) {
-                    if (sgConditions(nodes, attrs, text, child) == 1) {
-                        return child;
-                    }
-                }
-            }
-            child = Dom.nodeAt(nodes, child, Dom.nfNext());
-        }
-        return -1;
-    }
     public static int sgOriginWord(byte[] b, int at, int n) {
         if (Svgdata.sdBlobIs(b, at, n, Svgdata.snLeft()) == 1) {
             return 1;
@@ -1136,7 +1085,7 @@ public final class Svgpaint {
             return 1;
         }
         if (Svgshape.sgName(nodes, text, el, Svgdata.snSwitch()) == 1) {
-            int picked = sgSwitchPick(nodes, attrs, text, el);
+            int picked = Svgcondition.sgSwitchPick(nodes, attrs, text, el);
             if (picked >= 0) {
                 if (sgWalk(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, picked, vw, vh, computed, total, depth + 1, tape) == 0) {
                     return 0;
@@ -1848,7 +1797,7 @@ public final class Svgpaint {
         if ((Dom.nodeAt(nodes, el, Dom.nfKind()) != Dom.nkElement()) || (Dom.nodeAt(nodes, el, Dom.nfNs()) != 2)) {
             return 1;
         }
-        if (sgConditions(nodes, attrs, text, el) == 0) {
+        if (Svgcondition.sgConditions(nodes, attrs, text, el) == 0) {
             return 1;
         }
         if ((Svgshape.sgName(nodes, text, el, Svgdata.snMask()) == 1) || (((Svgshape.sgName(nodes, text, el, Svgdata.snPattern()) == 1) || (Svgshape.sgName(nodes, text, el, Svgdata.snMarker()) == 1)) || ((Svgshape.sgName(nodes, text, el, Svgdata.snDefs()) == 1) || (Svgshape.sgName(nodes, text, el, Svgdata.snSymbol()) == 1)))) {
@@ -1962,7 +1911,7 @@ public final class Svgpaint {
         if (nome.Port.cellsAt(computed, 10) == 1) {
             return 1;
         }
-        if (sgConditions(nodes, attrs, text, root) == 0) {
+        if (Svgcondition.sgConditions(nodes, attrs, text, root) == 0) {
             return 1;
         }
         // SVG2 embedded content: the image owns aspect fitting; its SVG root uses none.

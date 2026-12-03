@@ -12,7 +12,9 @@
             [nome.transform :refer [tf-around]]
             [nome.overflowpaint :refer [ov-start ov-magic]]
             [nome.boxtree :refer [bx-count bx-at bf-el]]
-            [kin.lang :refer [defn return let set while if do quot + - * < > >= == != and or]]))
+            [nome.svgforeign :refer [fo-is]]
+            [nome.svgforeignbox :refer [fo-matrix]]
+            [kin.lang :refer [defn return let set while if do comment quot + - * < > >= == != and or]]))
 (defn ^:pub ^I32 hp-at [^Cells images ^I32 start ^I32 q]
   (if (or (< start 0) (< q 0)) (return -1))
   (let [^I32 base (+ (+ start 2) (+ (* (cells-at images start) 5) (cells-at images (+ start 1))))
@@ -20,17 +22,20 @@
     (if (>= base end) (return -1))
     (if (!= (cells-at images base) -1173001) (return -1))
     (return (+ base 1 (* q 7)))))
-(defn ^:pub ^I32 hp-build [^Cells boxes ^Cells nodes ^Blob t ^Cells rows ^Cells sizes ^Cells lens
+(defn ^:pub ^I32 hp-build [^Cells boxes ^Cells nodes ^Cells attrs ^Cells text ^Blob t ^Cells rows ^Cells sizes ^Cells lens
                            ^Cells placed ^Cells frags ^I32 root ^I32 vw ^I32 vh ^:mut ^Cells images]
   (let [^I32 start (ov-start images) ^:mut ^I32 b 0 ^:mut ^I32 enabled 0]
     (if (< start 0) (return 0))
-    (while (< b (bx-count boxes)) (do (if (== (ht-active boxes nodes t rows b) 1) (set enabled 1)) (set b (+ b 1))))
+    (while (< b (bx-count boxes)) (do (if (== (ht-active boxes nodes t rows b) 1) (set enabled 1))
+                                      (if (== (fo-is nodes (bx-at boxes b (bf-el))) 1) (set enabled 1)) (set b (+ b 1))))
     (if (== enabled 0) (return 0))
     (cells-drop images (- (cells-len images) 3))
     (cells-push images -1173001)
     (let [^:mut ^I32 q 0 ^Cells ctx (new-cells) ^Cells matrix (new-cells) ^Cells origin (new-cells) ^Cells around (new-cells)]
       (while (< q (rd-fp-count placed))
-        (let [^I32 box (rd-fp-at placed q (rd-fp-box)) ^I32 active (ht-active boxes nodes t rows box)]
+        (let [^I32 box (rd-fp-at placed q (rd-fp-box)) ^I32 isfo (fo-is nodes (bx-at boxes box (bf-el)))
+              ^:mut ^I32 active (ht-active boxes nodes t rows box)]
+          (if (== isfo 1) (set active 0))
           (cells-push images active)
           (if (== active 0)
             (let [^:mut ^I32 z 0] (while (< z 6) (do (cells-push images 0) (set z (+ z 1)))))
@@ -63,6 +68,29 @@
                       (* (i64 (cells-at around 1)) (i64 (cells-at around 2))))
                 (cells-set images (- (cells-len images) 1) 2))
               (let [^:mut ^I32 k 0] (while (< k 6) (do (cells-push images (cells-at around k)) (set k (+ k 1)))))))
+          (comment "D1461: a foreignObject's box maps through its SVG's user")
+          (comment "space (`fo-matrix`); with no such map it is clipped away.")
+          (if (== isfo 1)
+            (let [^Cells fm (new-cells) ^I32 at (- (cells-len images) 7)]
+              (if (== (fo-matrix boxes nodes attrs text placed frags q fm) 1)
+                (do (cells-set images at 1)
+                    (let [^:mut ^I32 z 0] (while (< z 6) (do (cells-set images (+ at 1 z) (cells-at fm z)) (set z (+ z 1))))))
+                (cells-set images at 2))))
           (set q (+ q 1)))))
     (cells-push images (ov-magic)) (cells-push images start) (cells-push images (ov-magic)))
   (return 1))
+
+(defn ^:pub ^I32 hp-rows [^Cells images ^Cells placed ^:mut ^Cells out]
+  (comment "D1461: each placement with a drawn matrix as `box a b c d e f`,")
+  (comment "for the emitter, which no longer has the paint inputs: a link")
+  (comment "inside an inline SVG's foreignObject maps through its box's.")
+  (let [^I32 start (ov-start images) ^:mut ^I32 q 0]
+    (if (< start 0) (return 0))
+    (while (< q (rd-fp-count placed))
+      (let [^I32 at (hp-at images start q)]
+        (if (< at 0) (return 0))
+        (if (== (cells-at images at) 1)
+          (do (cells-push out (rd-fp-at placed q (rd-fp-box)))
+              (let [^:mut ^I32 k 0] (while (< k 6) (do (cells-push out (cells-at images (+ at 1 k))) (set k (+ k 1)))))))
+        (set q (+ q 1)))))
+  (return 0))

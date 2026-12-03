@@ -1035,6 +1035,7 @@ public static class Projloop {
             Layoutfill.LoPositionedRows(boxes, t, rows, lens, wmd, pfixed, pabs, pposn, prel, nome.Port.NewCells());
             Transformlayout.TlPosition(boxes, kids, nodes, t, rows, pfixed, pabs, pposn, prel);
             Transformlayout.TlInlineCb(boxes, kids, nodes, t, rows, pfixed, pabs, pposn, prel);
+            Svgforeignbox.FoPosition(boxes, kids, nodes, pabs, pposn);
             // THE INTRINSIC SIZES FOLDED UP THE TREE (D938); a `width:
             // auto` inline-block shrinks to fit (D944), a flex row's items
             // take their widths (D946), a grid's are placed and sized
@@ -1296,6 +1297,7 @@ public static class Projloop {
         Layoutfill.LoPositionedRows(boxes, t, rows, lens, wmd, @fixed, abs, posn, rel, relpct);
         Transformlayout.TlPosition(boxes, kids, nodes, t, rows, @fixed, abs, posn, rel);
         Transformlayout.TlInlineCb(boxes, kids, nodes, t, rows, @fixed, abs, posn, rel);
+        Svgforeignbox.FoPosition(boxes, kids, nodes, abs, posn);
         if ((nome.Port.CellsLen(@fixed) > 0) || (nome.Port.CellsLen(abs) > 0)) {
             nome.Port.Cells oof = nome.Port.NewCells();
             nome.Port.Cells oftok = nome.Port.NewCells();

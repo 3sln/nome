@@ -378,7 +378,9 @@ public final class Emitfile {
         nome.Port.Cells anchors = nome.Port.newCells();
         nome.Port.Cells state = nome.Port.newCells();
         int i = 0;
+        nome.Port.Cells fomaps = nome.Port.newCells();
         nome.Port.cellsPush(state, 0);
+        Svgforeignlink.foLinkMaps(boxes, nodes, svgprepared, fomaps);
         Round.rdPlaceLinks(placed, windows, links, pl);
         Footpayload.fpdLinks(geo, pl);
         while (i < nome.Port.cellsLen(pl)) {
@@ -386,7 +388,15 @@ public final class Emitfile {
             int el = nome.Port.cellsAt(pl, i + 1);
             int a = Docurl.hrefOf(nodes, attrs, text, el);
             nome.Port.Cells rect = nome.Port.newCells();
-            Link.lkFlip(rect, nome.Port.cellsAt(pl, i + 2) + Emitloop.epPageGeo(geo, prog, pg, Pagectx.pcxGeoAreaLeft()), nome.Port.cellsAt(pl, i + 3), nome.Port.cellsAt(pl, i + 4), nome.Port.cellsAt(pl, i + 5), Emitloop.epFlip(geo, prog, pg));
+            // D1461: a link inside an inline SVG's foreignObject is the
+            // box its rectangle maps to through the SVG's user space.
+            if (nome.Port.cellsLen(fomaps) == 0) {
+                Link.lkFlip(rect, nome.Port.cellsAt(pl, i + 2) + Emitloop.epPageGeo(geo, prog, pg, Pagectx.pcxGeoAreaLeft()), nome.Port.cellsAt(pl, i + 3), nome.Port.cellsAt(pl, i + 4), nome.Port.cellsAt(pl, i + 5), Emitloop.epFlip(geo, prog, pg));
+            } else {
+                nome.Port.Cells mapped = nome.Port.newCells();
+                Svgforeignlink.foLinkRect(boxes, nodes, svgprepared, fomaps, el, nome.Port.cellsAt(pl, i + 2), nome.Port.cellsAt(pl, i + 3), nome.Port.cellsAt(pl, i + 4), nome.Port.cellsAt(pl, i + 5), mapped);
+                Link.lkFlip(rect, nome.Port.cellsAt(mapped, 0) + Emitloop.epPageGeo(geo, prog, pg, Pagectx.pcxGeoAreaLeft()), nome.Port.cellsAt(mapped, 1), nome.Port.cellsAt(mapped, 2), nome.Port.cellsAt(mapped, 3), Emitloop.epFlip(geo, prog, pg));
+            }
             if (a >= 0) {
                 int from = Dom.attrAt(attrs, a, Dom.afValue());
                 int to = from + Dom.attrAt(attrs, a, Dom.afValueSpan());
@@ -906,7 +916,9 @@ public final class Emitfile {
                 r += 7;
             }
         }
-        Svgalternative.slPrepare(pictures, prepared, svglinks);
+        nome.Port.Cells matrices = nome.Port.newCells();
+        Transformpaint.hpRows(paintimages, placed, matrices);
+        Svgalternative.slPrepare(pictures, prepared, svglinks, matrices);
         return 0;
     }
     public static int efRasterDimension(int lu, int dpi) {

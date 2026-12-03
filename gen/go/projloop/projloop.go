@@ -43,6 +43,7 @@ import (
 	"nome/sizing"
 	"nome/stickyposition"
 	"nome/substitute"
+	"nome/svgforeignbox"
 	"nome/tablelayout"
 	"nome/textfaces"
 	"nome/textpass"
@@ -1146,6 +1147,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		layoutfill.LoPositionedRows(boxes, t, rows, lens, wmd, pfixed, pabs, pposn, prel, port.NewCells())
 		transformlayout.TlPosition(boxes, kids, nodes, t, rows, pfixed, pabs, pposn, prel)
 		transformlayout.TlInlineCb(boxes, kids, nodes, t, rows, pfixed, pabs, pposn, prel)
+		svgforeignbox.FoPosition(boxes, kids, nodes, pabs, pposn)
 		// THE INTRINSIC SIZES FOLDED UP THE TREE (D938); a `width:
 		// auto` inline-block shrinks to fit (D944), a flex row's items
 		// take their widths (D946), a grid's are placed and sized
@@ -1407,6 +1409,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	layoutfill.LoPositionedRows(boxes, t, rows, lens, wmd, fixed, abs, posn, rel, relpct)
 	transformlayout.TlPosition(boxes, kids, nodes, t, rows, fixed, abs, posn, rel)
 	transformlayout.TlInlineCb(boxes, kids, nodes, t, rows, fixed, abs, posn, rel)
+	svgforeignbox.FoPosition(boxes, kids, nodes, abs, posn)
 	if (port.CellsLen(fixed) > 0) || (port.CellsLen(abs) > 0) {
 		var oof *port.Cells = port.NewCells()
 		var oftok *port.Cells = port.NewCells()

@@ -378,7 +378,9 @@ public static class Emitfile {
         nome.Port.Cells anchors = nome.Port.NewCells();
         nome.Port.Cells state = nome.Port.NewCells();
         int i = 0;
+        nome.Port.Cells fomaps = nome.Port.NewCells();
         nome.Port.CellsPush(state, 0);
+        Svgforeignlink.FoLinkMaps(boxes, nodes, svgprepared, fomaps);
         Round.RdPlaceLinks(placed, windows, links, pl);
         Footpayload.FpdLinks(geo, pl);
         while (i < nome.Port.CellsLen(pl)) {
@@ -386,7 +388,15 @@ public static class Emitfile {
             int el = nome.Port.CellsAt(pl, i + 1);
             int a = Docurl.HrefOf(nodes, attrs, text, el);
             nome.Port.Cells rect = nome.Port.NewCells();
-            Link.LkFlip(rect, nome.Port.CellsAt(pl, i + 2) + Emitloop.EpPageGeo(geo, prog, pg, Pagectx.PcxGeoAreaLeft()), nome.Port.CellsAt(pl, i + 3), nome.Port.CellsAt(pl, i + 4), nome.Port.CellsAt(pl, i + 5), Emitloop.EpFlip(geo, prog, pg));
+            // D1461: a link inside an inline SVG's foreignObject is the
+            // box its rectangle maps to through the SVG's user space.
+            if (nome.Port.CellsLen(fomaps) == 0) {
+                Link.LkFlip(rect, nome.Port.CellsAt(pl, i + 2) + Emitloop.EpPageGeo(geo, prog, pg, Pagectx.PcxGeoAreaLeft()), nome.Port.CellsAt(pl, i + 3), nome.Port.CellsAt(pl, i + 4), nome.Port.CellsAt(pl, i + 5), Emitloop.EpFlip(geo, prog, pg));
+            } else {
+                nome.Port.Cells mapped = nome.Port.NewCells();
+                Svgforeignlink.FoLinkRect(boxes, nodes, svgprepared, fomaps, el, nome.Port.CellsAt(pl, i + 2), nome.Port.CellsAt(pl, i + 3), nome.Port.CellsAt(pl, i + 4), nome.Port.CellsAt(pl, i + 5), mapped);
+                Link.LkFlip(rect, nome.Port.CellsAt(mapped, 0) + Emitloop.EpPageGeo(geo, prog, pg, Pagectx.PcxGeoAreaLeft()), nome.Port.CellsAt(mapped, 1), nome.Port.CellsAt(mapped, 2), nome.Port.CellsAt(mapped, 3), Emitloop.EpFlip(geo, prog, pg));
+            }
             if (a >= 0) {
                 int from = Dom.AttrAt(attrs, a, Dom.AfValue());
                 int to = from + Dom.AttrAt(attrs, a, Dom.AfValueSpan());
@@ -906,7 +916,9 @@ public static class Emitfile {
                 r += 7;
             }
         }
-        Svgalternative.SlPrepare(pictures, prepared, svglinks);
+        nome.Port.Cells matrices = nome.Port.NewCells();
+        Transformpaint.HpRows(paintimages, placed, matrices);
+        Svgalternative.SlPrepare(pictures, prepared, svglinks, matrices);
         return 0;
     }
     internal static int EfRasterDimension(int lu, int dpi) {

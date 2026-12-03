@@ -1,0 +1,46 @@
+;; B17 (D1388): SVG 2 5.8 conditional processing and `<switch>`, over any
+;; DOM arenas: the painter's walk (`nome.svgpaint`) and, D1461, which inline
+;; `<foreignObject>` renders (`nome.svgforeign`) ask the same questions.
+(ns nome.svgcondition
+  (:require [nome.lang :refer [I32 Blob Bytes Cells new-bytes bytes-blob]]
+            [nome.port :refer [blob-u8 blob-len]]
+            [nome.dom :refer [node-at nf-kind nk-element nf-first nf-next nf-ns nf-start nf-span]]
+            [nome.svgdata :refer [sd-is sd-attr sd-white sn-system-language sn-required-extensions sn-title sn-desc sn-metadata]]
+            [kin.lang :refer [defn return let set while if do comment + - < > <= >= == != and or]]))
+;; B17, SVG 2 5.8 conditional processing. nome has no user locale, so its
+;; one user language is `en` (deterministic output; SPEC "Static SVG images"):
+;; systemLanguage is true when a comma-separated tag is `en` or starts `en-`.
+;; requiredExtensions names no extension nome supports, so any value (even an
+;; empty one) is false. requiredFeatures is ignored (SVG 2 removed it).
+(defn ^:pub ^I32 sg-language [^Blob b]
+  (let [^:mut ^I32 at 0]
+    (while (< at (blob-len b))
+      (let [^:mut ^I32 from at ^:mut ^I32 end at]
+        (while (and (< end (blob-len b)) (!= (blob-u8 b end) 44)) (set end (+ end 1)))
+        (set at (+ end 1))
+        (while (and (< from end) (== (sd-white (blob-u8 b from)) 1)) (set from (+ from 1)))
+        (while (and (> end from) (== (sd-white (blob-u8 b (- end 1))) 1)) (set end (- end 1)))
+        (if (>= (- end from) 2)
+          (if (and (or (== (blob-u8 b from) 101) (== (blob-u8 b from) 69))
+                   (or (== (blob-u8 b (+ from 1)) 110) (== (blob-u8 b (+ from 1)) 78)))
+            (if (or (== (- end from) 2) (== (blob-u8 b (+ from 2)) 45)) (return 1)))))))
+  (return 0))
+(defn ^I32 sc-named [^Cells nodes ^Cells text ^I32 el ^I32 word]
+  (return (sd-is text (node-at nodes el (nf-start)) (node-at nodes el (nf-span)) word)))
+(defn ^:pub ^I32 sg-conditions [^Cells nodes ^Cells attrs ^Cells text ^I32 el]
+  (let [^Bytes v (new-bytes)]
+    (if (== (sd-attr nodes attrs text el (sn-system-language) 0 v) 1)
+      (if (== (sg-language (bytes-blob v)) 0) (return 0)))
+    (if (== (sd-attr nodes attrs text el (sn-required-extensions) 0 v) 1) (return 0)))
+  (return 1))
+;; A <switch> renders its first direct SVG child element whose conditions hold;
+;; descriptive elements never render and are passed over.
+(defn ^:pub ^I32 sg-switch-pick [^Cells nodes ^Cells attrs ^Cells text ^I32 el]
+  (let [^:mut ^I32 child (node-at nodes el (nf-first))]
+    (while (>= child 0)
+      (do (if (and (== (node-at nodes child (nf-kind)) (nk-element)) (== (node-at nodes child (nf-ns)) 2))
+            (if (and (and (== (sc-named nodes text child (sn-title)) 0) (== (sc-named nodes text child (sn-desc)) 0))
+                     (== (sc-named nodes text child (sn-metadata)) 0))
+              (if (== (sg-conditions nodes attrs text child) 1) (return child))))
+          (set child (node-at nodes child (nf-next))))))
+  (return -1))

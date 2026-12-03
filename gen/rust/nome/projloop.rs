@@ -39,6 +39,7 @@ use crate::nome::settle::*;
 use crate::nome::sizing::*;
 use crate::nome::stickyposition::*;
 use crate::nome::substitute::*;
+use crate::nome::svgforeignbox::*;
 use crate::nome::tablelayout::*;
 use crate::nome::textfaces::*;
 use crate::nome::textpass::*;
@@ -1078,6 +1079,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         lo_positioned_rows(boxes, t, rows, lens, wmd, pfixed, pabs, pposn, prel, &mut crate::port::Cells::new());
         tl_position(boxes, kids, nodes, t, rows, pfixed, pabs, pposn, prel);
         tl_inline_cb(boxes, kids, nodes, t, rows, pfixed, pabs, pposn, prel);
+        fo_position(boxes, kids, nodes, pabs, pposn);
         // THE INTRINSIC SIZES FOLDED UP THE TREE (D938); a `width:
         // auto` inline-block shrinks to fit (D944), a flex row's items
         // take their widths (D946), a grid's are placed and sized
@@ -1339,6 +1341,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     lo_positioned_rows(boxes, t, rows, lens, wmd, fixed, abs, posn, rel, relpct);
     tl_position(boxes, kids, nodes, t, rows, fixed, abs, posn, rel);
     tl_inline_cb(boxes, kids, nodes, t, rows, fixed, abs, posn, rel);
+    fo_position(boxes, kids, nodes, abs, posn);
     if (crate::port::cells_len(fixed) > 0) || (crate::port::cells_len(abs) > 0) {
         let oof: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let oftok: &mut crate::port::Cells = &mut crate::port::Cells::new();

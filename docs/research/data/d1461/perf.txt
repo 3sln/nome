@@ -1,0 +1,4 @@
+mixed | go 21.133->21.295 G (+0.8%) cpu min/median 2.110/2.170 -> 2.183/2.217 s pages 208/208 | load 28-32
+book12 | go 8.251->8.235 G (-0.2%) cpu min/median 0.764/0.820 -> 0.760/0.799 s pages 96/96 | load 28-29
+svg-invoices | go 16.226->16.149 G (-0.5%) cpu min/median 1.599/1.626 -> 1.575/1.657 s pages 108/108 | load 25-27
+# Above: main 9518f302 (git archive gen/go host/go) -> D1461 (this tree), Go one-process batches (bench/path10x/smalldocsgo.go), bench/path10x/compare.py, a warm-up and five alternating rounds, median retired instructions in G; output bytes identical in every pair (mixed 4409148, book12 812137, svg-invoices 2560684). Per-sample instruction spread on mixed is 21.00-21.69 G for main alone, so the +0.8% median is within the run noise; none of these documents has a foreignObject (the new work there is two O(nodes) tag scans, fo-display and fo-sheet, and one O(boxes) scan in hp-build when a page has transforms).

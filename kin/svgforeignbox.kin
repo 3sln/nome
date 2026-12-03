@@ -1,0 +1,93 @@
+;; D1461 (B17): the layout and paint halves of an inline SVG's
+;; `<foreignObject>` (`nome.svgforeign` has the cascade and display halves
+;; and the design): its box's containing block, and the matrix that maps its
+;; layout through the SVG's user space onto the page.
+(ns nome.svgforeignbox
+  (:require [nome.lang :refer [I32 I64 i32 i64 Bytes Cells new-cells new-bytes bytes-blob]]
+            [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop]]
+            [nome.dom :refer [node-at nf-parent]]
+            [nome.svgdata :refer [sd-attr sn-transform]]
+            [nome.svgforeign :refer [fo-is fo-host]]
+            [nome.svgparse :refer [sv-viewport-fit sv-transform]]
+            [nome.vectorpath :refer [vp-compose]]
+            [nome.boxtree :refer [bx-count bx-at bf-el]]
+            [nome.positioned :refer [po-parents]]
+            [nome.round :refer [rd-fx-stride rd-fp-count rd-fp-at rd-fp-box rd-fp-inline rd-fp-block rd-fp-frag]]
+            [nome.fragment :refer [fr-at ff-inline-size ff-block-size ff-mode ff-padding ff-border]]
+            [nome.geom :refer [gm-width gm-height]]
+            [nome.transform :refer [tf-around]]
+            [kin.lang :refer [defn return let set while if do comment + - * quot < > <= >= == != and or]]))
+
+(defn ^:pub ^I32 fo-position [^Cells boxes ^Cells kids ^Cells nodes ^Cells abs ^:mut ^Cells posn]
+  (comment "Each absolutely positioned foreignObject box's containing block is")
+  (comment "its SVG root's box, its box-tree parent (`posn` `-2 - cb`, as")
+  (comment "`tl-position` points a box at a transformed ancestor). Answers how")
+  (comment "many; the parent index is built only when there is one.")
+  (let [^:mut ^I32 i 0 ^:mut ^I32 any 0 ^:mut ^I32 count 0]
+    (while (< i (cells-len abs))
+      (do (if (== (fo-is nodes (bx-at boxes (cells-at abs i) (bf-el))) 1) (set any 1))
+          (set i (+ i (rd-fx-stride)))))
+    (if (== any 0) (return 0))
+    (let [^Cells parents (new-cells)]
+      (po-parents boxes kids parents)
+      (set i 0)
+      (while (< i (cells-len abs))
+        (let [^I32 b (cells-at abs i)]
+          (if (and (== (fo-is nodes (bx-at boxes b (bf-el))) 1) (and (< b (cells-len posn)) (>= (cells-at parents b) 0)))
+            (do (cells-set posn b (- -2 (cells-at parents b))) (set count (+ count 1))))
+          (set i (+ i (rd-fx-stride)))))))
+  (return count))
+
+(defn ^:pub ^I32 fo-matrix [^Cells boxes ^Cells nodes ^Cells attrs ^Cells text ^Cells placed ^Cells frags
+                            ^I32 q ^:mut ^Cells out]
+  (comment "Placement `q` (a foreignObject's box) as `hp-build`'s six cells:")
+  (comment "the SVG's user space to the page, about the root's padding-box")
+  (comment "corner, translations in layout units. 0 when there is none to")
+  (comment "give (no root placement, a degenerate fit): the caller clips the")
+  (comment "content away rather than drawing it untransformed.")
+  (cells-drop out 0)
+  (let [^I32 el (bx-at boxes (rd-fp-at placed q (rd-fp-box)) (bf-el))
+        ^I32 host (fo-host nodes attrs text el)
+        ^:mut ^I32 hq -1 ^:mut ^I32 i 0]
+    (if (< host 0) (return 0))
+    (while (and (< i (rd-fp-count placed)) (< hq 0))
+      (do (if (== (bx-at boxes (rd-fp-at placed i (rd-fp-box)) (bf-el)) host) (set hq i))
+          (set i (+ i 1))))
+    (if (< hq 0) (return 0))
+    (let [^I32 frag (rd-fp-at placed hq (rd-fp-frag)) ^I32 mode (fr-at frags frag (ff-mode))
+          ^I32 w (gm-width (fr-at frags frag (ff-inline-size)) (fr-at frags frag (ff-block-size)) mode)
+          ^I32 h (gm-height (fr-at frags frag (ff-inline-size)) (fr-at frags frag (ff-block-size)) mode)
+          ^I32 bt (fr-at frags frag (ff-border)) ^I32 br (fr-at frags frag (+ (ff-border) 1))
+          ^I32 bb (fr-at frags frag (+ (ff-border) 2)) ^I32 bl (fr-at frags frag (+ (ff-border) 3))
+          ^I32 pt (fr-at frags frag (ff-padding)) ^I32 pr (fr-at frags frag (+ (ff-padding) 1))
+          ^I32 pb (fr-at frags frag (+ (ff-padding) 2)) ^I32 pl (fr-at frags frag (+ (ff-padding) 3))
+          ^I32 cw (- w (+ (+ bl br) (+ pl pr))) ^I32 ch (- h (+ (+ bt bb) (+ pt pb)))
+          ^I32 ox (+ (rd-fp-at placed hq (rd-fp-inline)) bl) ^I32 oy (+ (rd-fp-at placed hq (rd-fp-block)) bt)
+          ^Cells viewport (new-cells) ^Cells bases (new-cells) ^Cells local (new-cells) ^Cells total (new-cells)
+          ^Cells next (new-cells) ^Cells chain (new-cells) ^Cells m (new-cells) ^Bytes rootxf (new-bytes)]
+      (if (or (<= cw 0) (<= ch 0)) (return 0))
+      (if (== (sv-viewport-fit nodes attrs text host (* cw 16) (* ch 16) -1 viewport bases) 0) (return 0))
+      (comment "`sg-root`'s order: the root's own transform outside its fit.")
+      (sd-attr nodes attrs text host (sn-transform) 0 rootxf)
+      (if (== (sv-transform (bytes-blob rootxf) local) 0) (return 0))
+      (if (== (vp-compose local viewport total) 0) (return 0))
+      (let [^:mut ^I32 up el]
+        (while (and (>= up 0) (!= up host))
+          (do (cells-push chain up) (set up (node-at nodes up (nf-parent))))))
+      (let [^:mut ^I32 k (- (cells-len chain) 1)]
+        (while (>= k 0)
+          (let [^Bytes own (new-bytes)]
+            (if (== (sd-attr nodes attrs text (cells-at chain k) (sn-transform) 0 own) 1)
+              (do (if (== (sv-transform (bytes-blob own) local) 0) (return 0))
+                  (if (== (vp-compose total local next) 0) (return 0))
+                  (let [^:mut ^I32 c 0] (while (< c 6) (do (cells-set total c (cells-at next c)) (set c (+ c 1)))))))
+            (set k (- k 1)))))
+      (comment "Path units are sixteen to the layout unit; the content box")
+      (comment "starts the padding inside the corner the sandwich turns about.")
+      (cells-push m (cells-at total 0)) (cells-push m (cells-at total 1))
+      (cells-push m (cells-at total 2)) (cells-push m (cells-at total 3))
+      (cells-push m (+ (i32 (quot (i64 (cells-at total 4)) (i64 16))) pl))
+      (cells-push m (+ (i32 (quot (i64 (cells-at total 5)) (i64 16))) pt))
+      (tf-around out m ox oy)
+      (if (< (cells-len out) 6) (return 0))))
+  (return 1))

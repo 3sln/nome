@@ -213,7 +213,7 @@ public static class Emitloop {
         }
         Dlbuild.DbResolvedEdges(frags, colours);
         Overflowpaint.OvBuild(boxes, kids, nodes, t, rows, placed, images, clipped);
-        Transformpaint.HpBuild(boxes, nodes, t, rows, sizes, lens, placed, frags, root, vw, vh, images);
+        Transformpaint.HpBuild(boxes, nodes, attrs, text, t, rows, sizes, lens, placed, frags, root, vw, vh, images);
         Htmlmask.HmBuild(boxes, nodes, attrs, text, t, rows, lens, placed, frags, radii, lattice, vw, vh, images);
         Htmlclip.HcBuild(boxes, nodes, attrs, text, t, rows, sizes, lens, placed, frags, radii, root, vw, vh, images);
         return nome.Port.CellsLen(steps);

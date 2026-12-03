@@ -1756,6 +1756,8 @@ public final class Layoutfill {
             i += 1;
         }
         loDisplayWalk(nodes, attrs, text, t, rows, res, resolved, root, toks, out, disp);
+        // D1461: which foreignObjects render, and their roots' boxes keep them.
+        Svgforeign.foDisplay(nodes, attrs, text, disp);
         int k = 0;
         while (k < nome.Port.cellsLen(pimgs)) {
             int base = nome.Port.cellsAt(pimgs, k) * Display.dpSize();

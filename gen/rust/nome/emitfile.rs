@@ -42,6 +42,7 @@ use crate::nome::sheet::*;
 use crate::nome::sheetplan::*;
 use crate::nome::stringset::*;
 use crate::nome::svgalternative::*;
+use crate::nome::svgforeignlink::*;
 use crate::nome::svgimage::*;
 use crate::nome::svginline::*;
 use crate::nome::svglink::*;
@@ -50,6 +51,7 @@ use crate::nome::svgtext::*;
 use crate::nome::tagged::*;
 use crate::nome::tags::*;
 use crate::nome::textfaces::*;
+use crate::nome::transformpaint::*;
 use crate::nome::url::*;
 use crate::nome::usedtext::*;
 use crate::nome::wspace::*;
@@ -428,7 +430,9 @@ pub fn ef_links(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, 
     let anchors: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let state: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut i: i32 = 0;
+    let fomaps: &mut crate::port::Cells = &mut crate::port::Cells::new();
     crate::port::cells_push(state, 0);
+    fo_link_maps(boxes, nodes, svgprepared, fomaps);
     rd_place_links(placed, windows, links, pl);
     fpd_links(geo, pl);
     while i < crate::port::cells_len(pl) {
@@ -436,7 +440,15 @@ pub fn ef_links(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, 
         let el: i32 = crate::port::cells_at(pl, i + 1);
         let a: i32 = href_of(nodes, attrs, text, el);
         let rect: &mut crate::port::Cells = &mut crate::port::Cells::new();
-        lk_flip(rect, crate::port::cells_at(pl, i + 2) + ep_page_geo(geo, prog, pg, pcx_geo_area_left()), crate::port::cells_at(pl, i + 3), crate::port::cells_at(pl, i + 4), crate::port::cells_at(pl, i + 5), ep_flip(geo, prog, pg));
+        // D1461: a link inside an inline SVG's foreignObject is the
+        // box its rectangle maps to through the SVG's user space.
+        if crate::port::cells_len(fomaps) == 0 {
+            lk_flip(rect, crate::port::cells_at(pl, i + 2) + ep_page_geo(geo, prog, pg, pcx_geo_area_left()), crate::port::cells_at(pl, i + 3), crate::port::cells_at(pl, i + 4), crate::port::cells_at(pl, i + 5), ep_flip(geo, prog, pg));
+        } else {
+            let mapped: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            fo_link_rect(boxes, nodes, svgprepared, fomaps, el, crate::port::cells_at(pl, i + 2), crate::port::cells_at(pl, i + 3), crate::port::cells_at(pl, i + 4), crate::port::cells_at(pl, i + 5), mapped);
+            lk_flip(rect, crate::port::cells_at(mapped, 0) + ep_page_geo(geo, prog, pg, pcx_geo_area_left()), crate::port::cells_at(mapped, 1), crate::port::cells_at(mapped, 2), crate::port::cells_at(mapped, 3), ep_flip(geo, prog, pg));
+        }
         if a >= 0 {
             let from: i32 = attr_at(attrs, a, af_value());
             let to: i32 = from + attr_at(attrs, a, af_value_span());
@@ -956,7 +968,9 @@ pub fn ef_svg_project(steps: &mut crate::port::Cells, colours: &mut crate::port:
             r += 7;
         }
     }
-    sl_prepare(pictures, prepared, svglinks);
+    let matrices: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    hp_rows(paintimages, placed, matrices);
+    sl_prepare(pictures, prepared, svglinks, matrices);
     return 0;
 }
 pub(crate) fn ef_raster_dimension(lu: i32, dpi: i32) -> i32 {

@@ -29,6 +29,7 @@
             [nome.modelmeta :refer [mm-row-count]]
             [nome.blocklayout :refer [bl-content-inline bl-break-at bl-stride bl-before bl-after]]
             [nome.transformlayout :refer [tl-position tl-inline-cb]]
+            [nome.svgforeignbox :refer [fo-position]]
             [nome.inlinerect :refer [ir-image-place ir-cb-rects]]
             [nome.geom :refer [gm-width]]
             [nome.lang :refer [I32 I64 i64 Blob Blobs Bytes Cells new-cells new-bytes bytes-blob
@@ -986,6 +987,7 @@
         (lo-positioned-rows boxes t rows lens wmd pfixed pabs pposn prel (new-cells))
         (tl-position boxes kids nodes t rows pfixed pabs pposn prel)
         (tl-inline-cb boxes kids nodes t rows pfixed pabs pposn prel)
+        (fo-position boxes kids nodes pabs pposn)
         (comment "THE INTRINSIC SIZES FOLDED UP THE TREE (D938); a `width:")
         (comment "auto` inline-block shrinks to fit (D944), a flex row's items")
         (comment "take their widths (D946), a grid's are placed and sized")
@@ -1262,6 +1264,7 @@
       (lo-positioned-rows boxes t rows lens wmd fixed abs posn rel relpct)
       (tl-position boxes kids nodes t rows fixed abs posn rel)
       (tl-inline-cb boxes kids nodes t rows fixed abs posn rel)
+      (fo-position boxes kids nodes abs posn)
       (if (or (> (cells-len fixed) 0) (> (cells-len abs) 0))
         (let [^Cells oof (new-cells)
               ^Cells oftok (new-cells)

@@ -3703,15 +3703,31 @@ read. A radial gradient whose focal radius `fr` is larger than `r` (SVG 2
 13.4.2) runs from the larger circle inward, as a PDF radial shading with
 r0 > r1 does; equal radii keep the focal circle a unit inside.
 
-`<foreignObject>` paints nothing, in an inline SVG and in an SVG image alike.
-In secure-static image mode (an `<img>`, a CSS image) that is the policy, as
-in browsers: an image document's foreign content stays inert. In an inline SVG
-laying the HTML out as a formatting root inside the SVG's transformed vector
-Form is an OWNER DECISION POINT (B17 and D1396 leave it open; nothing is
-implemented): the choice is between keeping it inert (today) and building a
-nested box tree and projection inside a replaced element's tape, with links,
-text extraction and tagging inside it. Until the owner decides, the content
-is dropped and nothing else changes.
+`<foreignObject>` (SVG 2 23.2) in an INLINE SVG lays its HTML children out
+(D1461, owner decision 2026-12-02): the foreignObject is a block-level
+formatting root, absolutely positioned with the SVG root's padding box as its
+containing block, at its `x`/`y` and of its `width`/`height` (attributes; user
+units are px before the transform, percentages of the containing block; an
+absent or non-positive width or height leaves it unrendered, as `auto`
+computing to nought does), `overflow: clip` unless the author says otherwise.
+It renders only as a descendant of the root through `<g>`, `<a>` and the child
+a `<switch>` picks, every element on the way displayed and passing its
+conditional attributes; inside `<defs>`, `<symbol>`, a nested `<svg>`, a clip
+path, mask, pattern, marker or text element it is not rendered. Its box is
+drawn through one matrix: the root's viewBox/preserveAspectRatio fit at its
+used content size, the root's `transform` and each ancestor's, about the
+padding-box corner -- the chain the SVG's own content is painted with -- so
+CSS transforms around the SVG compose with it. The content is the document's:
+selectors, counters, fonts, text extraction, links (an annotation is the
+axis-aligned box of the mapped rectangle) and tagging (structure under the
+SVG's `Figure`) are the HTML pipeline's. It is placed on the root's page and
+never fragmented (an inline SVG is monolithic). In this slice the content
+paints above all of the SVG's own content (not between earlier and later SVG
+siblings), SVG ancestors' opacity, clip-path, mask and filter do not reach it,
+and an `<a>` link under a CSS transform outside the SVG keeps its untransformed
+rectangle, as an HTML link there does (ROADMAP "What B17 leaves" (a)). In
+secure-static image mode (an `<img>`, a CSS image) it stays inert, as in
+browsers: an image document's foreign content is never laid out.
 
 Natural width, height and ratio are independent, including absence. Replaced
 sizing and object fitting consume those facts, including percentage widths

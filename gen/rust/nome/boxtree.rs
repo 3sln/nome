@@ -2139,6 +2139,37 @@ pub(crate) fn table_kids(mut boxes: &mut crate::port::Cells, mut kids: &mut crat
     crate::port::cells_drop(scratch, mark);
     return 0;
 }
+pub fn un_foreign_host() -> i32 {
+    return 3;
+}
+pub(crate) fn foreign_walk(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, mut fkids: &mut crate::port::Cells, mut fstack: &mut crate::port::Cells, nodes: &mut crate::port::Cells, slotof: &mut crate::port::Cells, text: &mut crate::port::Cells, disp: &mut crate::port::Cells, pgen: &mut crate::port::Cells, node: i32, depth: i32) -> i32 {
+    if depth > 128 {
+        return 0;
+    }
+    let mut c: i32 = node_at(nodes, node, nf_first());
+    while c >= 0 {
+        if (node_at(nodes, c, nf_kind()) == nk_element()) && (node_at(nodes, c, nf_ns()) == 2) {
+            if node_at(nodes, c, nf_tag()) == tag_foreignobject() {
+                if outer_of(disp, c) != ot_none() {
+                    let b: i32 = bx_add(boxes, c, ot_block(), it_flow_root(), marks_node(disp, pgen, c));
+                    crate::port::cells_push(scratch, b);
+                    gather(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c, b);
+                }
+            } else {
+                foreign_walk(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c, depth + 1);
+            }
+        }
+        c = node_at(nodes, c, nf_next());
+    }
+    return 0;
+}
+pub(crate) fn foreign_kids(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, mut fkids: &mut crate::port::Cells, mut fstack: &mut crate::port::Cells, nodes: &mut crate::port::Cells, slotof: &mut crate::port::Cells, text: &mut crate::port::Cells, disp: &mut crate::port::Cells, pgen: &mut crate::port::Cells, host: i32, r#box: i32) -> i32 {
+    let mark: i32 = crate::port::cells_len(scratch);
+    foreign_walk(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, host, 0);
+    attach_run(boxes, kids, scratch, mark, crate::port::cells_len(scratch) - mark, r#box, -1);
+    crate::port::cells_drop(scratch, mark);
+    return 0;
+}
 pub(crate) fn kids_of(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, mut fkids: &mut crate::port::Cells, mut fstack: &mut crate::port::Cells, nodes: &mut crate::port::Cells, slotof: &mut crate::port::Cells, text: &mut crate::port::Cells, disp: &mut crate::port::Cells, pgen: &mut crate::port::Cells, node: i32) -> i32 {
     // Every box one node contributes, pushed onto `scratch`.
     // 
@@ -2160,7 +2191,11 @@ pub(crate) fn kids_of(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::
                 if outer == ot_contents() {
                     kids_of(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c);
                 } else if childless(disp, c) == 1 {
-                    crate::port::cells_push(scratch, bx_add(boxes, c, outer_of(disp, c), inner_of(disp, c), marks_node(disp, pgen, c)));
+                    let rb: i32 = bx_add(boxes, c, outer_of(disp, c), inner_of(disp, c), marks_node(disp, pgen, c));
+                    if unusual_of_node(disp, c) == un_foreign_host() {
+                        foreign_kids(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c, rb);
+                    }
+                    crate::port::cells_push(scratch, rb);
                 } else if splits_around(disp, c) == 1 {
                     let head: i32 = bx_add(boxes, c, ot_inline(), inner_of(disp, c), marks_node(disp, pgen, c));
                     let kmark: i32 = crate::port::cells_len(scratch);

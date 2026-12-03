@@ -3,6 +3,7 @@
 
 use crate::nome::dom::*;
 use crate::nome::svgdata::*;
+use crate::nome::svgforeign::*;
 use crate::nome::svgpath::*;
 use crate::nome::svgstyle::*;
 use crate::nome::vectorpath::*;
@@ -233,6 +234,20 @@ pub fn sh_sheet(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, 
             }
         }
         el += 1;
+    }
+    let forules: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fon: i32 = fo_sheet(nodes, attrs, text, forules);
+    if fon > 0 {
+        if header == 0 {
+            sh_frag(out, 0);
+            header = 1;
+        }
+        let mut foj: i32 = 0;
+        while foj < crate::port::cells_len(forules) {
+            crate::port::cells_push(out, crate::port::cells_at(forules, foj));
+            foj += 1;
+        }
+        count += fon;
     }
     if count > 0 {
         sh_frag(out, 9);

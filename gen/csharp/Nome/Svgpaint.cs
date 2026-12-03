@@ -785,57 +785,6 @@ public static class Svgpaint {
         }
         return 1;
     }
-    internal static int SgLanguage(byte[] b) {
-        int at = 0;
-        while (at < nome.Port.BlobLen(b)) {
-            int from = at;
-            int end = at;
-            while ((end < nome.Port.BlobLen(b)) && (nome.Port.BlobU8(b, end) != 44)) {
-                end += 1;
-            }
-            at = end + 1;
-            while ((from < end) && (Svgdata.SdWhite(nome.Port.BlobU8(b, from)) == 1)) {
-                from += 1;
-            }
-            while ((end > from) && (Svgdata.SdWhite(nome.Port.BlobU8(b, end - 1)) == 1)) {
-                end -= 1;
-            }
-            if ((end - from) >= 2) {
-                if (((nome.Port.BlobU8(b, from) == 101) || (nome.Port.BlobU8(b, from) == 69)) && ((nome.Port.BlobU8(b, from + 1) == 110) || (nome.Port.BlobU8(b, from + 1) == 78))) {
-                    if (((end - from) == 2) || (nome.Port.BlobU8(b, from + 2) == 45)) {
-                        return 1;
-                    }
-                }
-            }
-        }
-        return 0;
-    }
-    internal static int SgConditions(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el) {
-        nome.Port.Bytes v = nome.Port.NewBytes();
-        if (Svgdata.SdAttr(nodes, attrs, text, el, Svgdata.SnSystemLanguage(), 0, v) == 1) {
-            if (SgLanguage(nome.Port.BytesBlob(v)) == 0) {
-                return 0;
-            }
-        }
-        if (Svgdata.SdAttr(nodes, attrs, text, el, Svgdata.SnRequiredExtensions(), 0, v) == 1) {
-            return 0;
-        }
-        return 1;
-    }
-    internal static int SgSwitchPick(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el) {
-        int child = Dom.NodeAt(nodes, el, Dom.NfFirst());
-        while (child >= 0) {
-            if ((Dom.NodeAt(nodes, child, Dom.NfKind()) == Dom.NkElement()) && (Dom.NodeAt(nodes, child, Dom.NfNs()) == 2)) {
-                if (((Svgshape.SgName(nodes, text, child, Svgdata.SnTitle()) == 0) && (Svgshape.SgName(nodes, text, child, Svgdata.SnDesc()) == 0)) && (Svgshape.SgName(nodes, text, child, Svgdata.SnMetadata()) == 0)) {
-                    if (SgConditions(nodes, attrs, text, child) == 1) {
-                        return child;
-                    }
-                }
-            }
-            child = Dom.NodeAt(nodes, child, Dom.NfNext());
-        }
-        return -1;
-    }
     internal static int SgOriginWord(byte[] b, int at, int n) {
         if (Svgdata.SdBlobIs(b, at, n, Svgdata.SnLeft()) == 1) {
             return 1;
@@ -1136,7 +1085,7 @@ public static class Svgpaint {
             return 1;
         }
         if (Svgshape.SgName(nodes, text, el, Svgdata.SnSwitch()) == 1) {
-            int picked = SgSwitchPick(nodes, attrs, text, el);
+            int picked = Svgcondition.SgSwitchPick(nodes, attrs, text, el);
             if (picked >= 0) {
                 if (SgWalk(faces, fontdata, uni, wc, pd, asset, catalog, edges, variants, active, source, nodes, attrs, text, styles, values, picked, vw, vh, computed, total, depth + 1, tape) == 0) {
                     return 0;
@@ -1848,7 +1797,7 @@ public static class Svgpaint {
         if ((Dom.NodeAt(nodes, el, Dom.NfKind()) != Dom.NkElement()) || (Dom.NodeAt(nodes, el, Dom.NfNs()) != 2)) {
             return 1;
         }
-        if (SgConditions(nodes, attrs, text, el) == 0) {
+        if (Svgcondition.SgConditions(nodes, attrs, text, el) == 0) {
             return 1;
         }
         if ((Svgshape.SgName(nodes, text, el, Svgdata.SnMask()) == 1) || (((Svgshape.SgName(nodes, text, el, Svgdata.SnPattern()) == 1) || (Svgshape.SgName(nodes, text, el, Svgdata.SnMarker()) == 1)) || ((Svgshape.SgName(nodes, text, el, Svgdata.SnDefs()) == 1) || (Svgshape.SgName(nodes, text, el, Svgdata.SnSymbol()) == 1)))) {
@@ -1962,7 +1911,7 @@ public static class Svgpaint {
         if (nome.Port.CellsAt(computed, 10) == 1) {
             return 1;
         }
-        if (SgConditions(nodes, attrs, text, root) == 0) {
+        if (Svgcondition.SgConditions(nodes, attrs, text, root) == 0) {
             return 1;
         }
         // SVG2 embedded content: the image owns aspect fitting; its SVG root uses none.

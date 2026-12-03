@@ -73,7 +73,7 @@ notes and evidence directories.
 - [static-form-controls.md](static-form-controls.md) — Static HTML form values, native appearances and accessible print structure (D1187).
 - [stylo-cascade.md](stylo-cascade.md) — Original Stylo survey, cascade estimates and the measurements that changed its priority.
 - [svg-masks.md](svg-masks.md) — SVG mask geometry, alpha/luminance composition and native PDF resources (D1166).
-- [svg-mathml.md](svg-mathml.md) — SVG/MathML subsystem plan and implementation history through vector and formula proofs.
+- [svg-mathml.md](svg-mathml.md) — SVG/MathML subsystem plan and implementation history through vector and formula proofs; the `<foreignObject>` sizing, first slice and remainder (D1461).
 - [svg-filters.md](svg-filters.md) — SVG filter graphs: compile and resolve, vector lowering, the raster island and its primitives, resvg differences (B19, D1390).
 - [tables.md](tables.md) — Production table sizing, row pagination, repeated frames and later indexed layout/paint.
 - [variables-shorthands.md](variables-shorthands.md) — Pending shorthand substitution, computed-time validation and browser observations (D1167).

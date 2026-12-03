@@ -10,6 +10,7 @@
             [nome.svgparse :refer [sv-length]]
             [nome.vectorpath :refer [vp-error]]
             [nome.svgpath :refer [sp-number]]
+            [nome.svgforeign :refer [fo-sheet]]
             [kin.lang :refer [defn defdata return let set while if do comment + - * quot rem < > <= >= == != and or]]))
 (defdata sh-bytes :emitter kin.lang/flat-array :data [64 110 97 109 101 115 112 97 99 101 32 115 118 103 104 105 110 116 32 34 104 116 116 112 58 47 47 119 119 119 46 119 51 46 111 114 103 47 50 48 48 48 47 115 118 103 34 59 10 64 108 97 121 101 114 123 58 119 104 101 114 101 40 115 118 103 104 105 110 116 124 42 91 61 34 34 93 41 123 58 125 10 112 120 92 32 125 10] :accessors {^I32 sh-byte [^I32 ignored ^I32 i]})
 (defdata sh-rows :emitter kin.lang/flat-array :data [0 56 56 17 73 2 75 4 79 1 80 2 82 2 84 1 85 1 86 2] :accessors {^I32 sh-row [^I32 ignored ^I32 i]})
@@ -144,4 +145,11 @@
                           (sh-frag out 5) (set count (+ count 1))))
                         (set n (+ n 1))))
                   (set p (+ p 1))))))
-          (set el (+ el 1)))) (if (> count 0) (sh-frag out 9)) (return count)))
+          (set el (+ el 1))))
+    ;; D1461: and an inline SVG's foreignObject geometry (`nome.svgforeign`).
+    (let [^Cells forules (new-cells) ^I32 fon (fo-sheet nodes attrs text forules)]
+      (if (> fon 0)
+        (do (if (== header 0) (do (sh-frag out 0) (set header 1)))
+            (let [^:mut ^I32 foj 0] (while (< foj (cells-len forules)) (do (cells-push out (cells-at forules foj)) (set foj (+ foj 1)))))
+            (set count (+ count fon)))))
+    (if (> count 0) (sh-frag out 9)) (return count)))

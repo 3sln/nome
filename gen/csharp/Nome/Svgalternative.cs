@@ -46,7 +46,10 @@ public static class Svgalternative {
         }
         return nome.Port.CellsLen(label);
     }
-    public static int SlPrepare(byte[][] pictures, nome.Port.Cells prepared, nome.Port.Cells links) {
+    public static int SlMatrixTag() {
+        return -3;
+    }
+    public static int SlPrepare(byte[][] pictures, nome.Port.Cells prepared, nome.Port.Cells links, nome.Port.Cells matrices) {
         int end = nome.Port.CellsLen(prepared);
         nome.Port.Cells metadata = nome.Port.NewCells();
         nome.Port.Cells seen = nome.Port.NewCells();
@@ -95,6 +98,16 @@ public static class Svgalternative {
                 Svgasset.SaCopy(links, r + 2, 5, metadata);
             }
             r += 7;
+        }
+        int mr = 0;
+        while ((mr + 6) < nome.Port.CellsLen(matrices)) {
+            if (nome.Port.CellsLen(metadata) < 1048576) {
+                nome.Port.CellsPush(metadata, SlMatrixTag());
+                nome.Port.CellsPush(metadata, nome.Port.CellsAt(matrices, mr));
+                nome.Port.CellsPush(metadata, 6);
+                Svgasset.SaCopy(matrices, mr + 1, 6, metadata);
+            }
+            mr += 7;
         }
         Imagemeta.ImClose(prepared, Imagemeta.ImSvgAltMagic(), metadata);
         return 1;

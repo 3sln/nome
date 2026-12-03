@@ -1,0 +1,64 @@
+;; D1461 (B17): a link inside an inline SVG's `<foreignObject>`. Its
+;; rectangle is laid out in the SVG's user space, and the page shows it
+;; through the foreignObject box's matrix (`nome.svgforeignbox`), which the
+;; emitter reads back from the prepared table's matrix rows
+;; (`sl-matrix-tag`, written from `hp-rows`): the annotation is the
+;; axis-aligned box of the mapped rectangle, as an SVG `<a>`'s is (D1396).
+(ns nome.svgforeignlink
+  (:require [nome.lang :refer [I32 I64 i32 i64 Cells new-cells]]
+            [nome.port :refer [cells-at cells-len cells-push]]
+            [nome.dom :refer [node-at nf-parent]]
+            [nome.boxtree :refer [bx-at bf-el]]
+            [nome.imagemeta :refer [im-prefix im-svg-alt-magic]]
+            [nome.svgalternative :refer [sl-matrix-tag]]
+            [nome.svgforeign :refer [fo-is]]
+            [kin.lang :refer [defn return let set while if do comment + - * quot < > <= >= == != and or]]))
+
+(defn ^:pub ^I32 fo-link-maps [^Cells boxes ^Cells nodes ^Cells prepared ^:mut ^Cells out]
+  (comment "Each foreignObject's matrix row as `element offset` pairs (the")
+  (comment "offset of its six cells in `prepared`); empty when there is none.")
+  (let [^I32 prefix (im-prefix prepared (im-svg-alt-magic)) ^I32 end (- (cells-len prepared) 2) ^:mut ^I32 at prefix]
+    (if (>= prefix end) (return 0))
+    (while (< (+ at 2) end)
+      (let [^I32 count (cells-at prepared (+ at 2))]
+        (if (or (< count 0) (> count (- end at 3))) (return 0))
+        (if (and (== (cells-at prepared at) (sl-matrix-tag)) (== count 6))
+          (let [^I32 el (bx-at boxes (cells-at prepared (+ at 1)) (bf-el))]
+            (if (== (fo-is nodes el) 1) (do (cells-push out el) (cells-push out (+ at 3))))))
+        (set at (+ at 3 count)))))
+  (return (quot (cells-len out) 2)))
+
+(defn ^I32 fo-map-x [^Cells m ^I32 at ^I32 x ^I32 y]
+  (return (+ (i32 (quot (+ (* (i64 (cells-at m at)) (i64 x)) (* (i64 (cells-at m (+ at 2))) (i64 y))) (i64 65536)))
+             (cells-at m (+ at 4)))))
+(defn ^I32 fo-map-y [^Cells m ^I32 at ^I32 x ^I32 y]
+  (return (+ (i32 (quot (+ (* (i64 (cells-at m (+ at 1))) (i64 x)) (* (i64 (cells-at m (+ at 3))) (i64 y))) (i64 65536)))
+             (cells-at m (+ at 5)))))
+
+(defn ^:pub ^I32 fo-link-rect [^Cells boxes ^Cells nodes ^Cells prepared ^Cells maps ^I32 el
+                               ^I32 x ^I32 y ^I32 w ^I32 h ^:mut ^Cells out]
+  (comment "`x y w h` of element `el`'s link fragment as the page shows it:")
+  (comment "through its nearest foreignObject ancestor's matrix, else as is.")
+  (let [^:mut ^I32 up el ^:mut ^I32 at -1 ^:mut ^I32 depth 0]
+    (while (and (>= up 0) (and (< at 0) (< depth 4096)))
+      (do (if (== (fo-is nodes up) 1)
+            (let [^:mut ^I32 k 0]
+              (while (< k (cells-len maps))
+                (do (if (== (cells-at maps k) up) (set at (cells-at maps (+ k 1))))
+                    (set k (+ k 2))))
+              (set up -1))
+            (set up (node-at nodes up (nf-parent))))
+          (set depth (+ depth 1))))
+    (if (< at 0)
+      (do (cells-push out x) (cells-push out y) (cells-push out w) (cells-push out h) (return 0)))
+    (let [^I32 x0 (fo-map-x prepared at x y) ^I32 y0 (fo-map-y prepared at x y)
+          ^I32 x1 (fo-map-x prepared at (+ x w) y) ^I32 y1 (fo-map-y prepared at (+ x w) y)
+          ^I32 x2 (fo-map-x prepared at x (+ y h)) ^I32 y2 (fo-map-y prepared at x (+ y h))
+          ^I32 x3 (fo-map-x prepared at (+ x w) (+ y h)) ^I32 y3 (fo-map-y prepared at (+ x w) (+ y h))
+          ^:mut ^I32 lx x0 ^:mut ^I32 ly y0 ^:mut ^I32 hx x0 ^:mut ^I32 hy y0]
+      (if (< x1 lx) (set lx x1)) (if (< x2 lx) (set lx x2)) (if (< x3 lx) (set lx x3))
+      (if (> x1 hx) (set hx x1)) (if (> x2 hx) (set hx x2)) (if (> x3 hx) (set hx x3))
+      (if (< y1 ly) (set ly y1)) (if (< y2 ly) (set ly y2)) (if (< y3 ly) (set ly y3))
+      (if (> y1 hy) (set hy y1)) (if (> y2 hy) (set hy y2)) (if (> y3 hy) (set hy y3))
+      (cells-push out lx) (cells-push out ly) (cells-push out (- hx lx)) (cells-push out (- hy ly))))
+  (return 1))

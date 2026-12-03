@@ -1,0 +1,55 @@
+;; D1461 laws for an inline SVG's `<foreignObject>`: which ones render, and
+;; the presentation rules that give the box its place, size and clip.
+(ns nome.svgforeigntest
+  (:require [nome.lang :refer [I32 Cells new-cells]]
+            [nome.test :refer [deftest assert-eq text-blob]]
+            [nome.port :refer [cells-at cells-len]]
+            [nome.dom :refer [node-count node-at nf-tag]]
+            [nome.tags :refer [tag-svg]]
+            [nome.tree :refer [build]]
+            [nome.svgforeign :refer [fo-is fo-host fo-sheet]]
+            [kin.lang :refer [defn return let set while if do comment and + - < >= == !=]]))
+
+(defn ^I32 ft-nth [^Cells nodes ^I32 n]
+  (comment "The `n`th foreignObject in document order, or -1.")
+  (let [^:mut ^I32 el 0 ^:mut ^I32 seen 0]
+    (while (< el (node-count nodes))
+      (do (if (== (fo-is nodes el) 1)
+            (do (if (== seen n) (return el)) (set seen (+ seen 1))))
+          (set el (+ el 1)))))
+  (return -1))
+
+(defn ^I32 ft-root [^Cells nodes]
+  (let [^:mut ^I32 el 0]
+    (while (< el (node-count nodes))
+      (do (if (== (node-at nodes el (nf-tag)) (tag-svg)) (return el)) (set el (+ el 1)))))
+  (return -1))
+
+(deftest test-foreign-object-renders-through-groups-links-and-a-picked-switch-child-only
+  (let [^Cells nodes (new-cells) ^Cells attrs (new-cells) ^Cells text (new-cells)]
+    (build (text-blob "<svg><g><a href=x><foreignObject width=1 height=1></foreignObject></a></g><defs><foreignObject width=1 height=1></foreignObject></defs><switch><foreignObject width=1 height=1 requiredExtensions=x></foreignObject><foreignObject width=1 height=1></foreignObject></switch><svg><foreignObject width=1 height=1></foreignObject></svg><foreignObject systemLanguage=fr width=1 height=1></foreignObject></svg>")
+           nodes attrs text (new-cells) (new-cells) (new-cells) (new-cells))
+    (let [^I32 root (ft-root nodes) ^I32 f0 (ft-nth nodes 0) ^I32 f1 (ft-nth nodes 1) ^I32 f2 (ft-nth nodes 2)
+          ^I32 f3 (ft-nth nodes 3) ^I32 f4 (ft-nth nodes 4) ^I32 f5 (ft-nth nodes 5)]
+      (assert-eq (fo-host nodes attrs text f0) root "through g and a: the root")
+      (assert-eq (fo-host nodes attrs text f1) -1 "inside defs: not rendered")
+      (assert-eq (fo-host nodes attrs text f2) -1 "a switch child failing its condition")
+      (assert-eq (fo-host nodes attrs text f3) root "the switch's picked child")
+      (assert-eq (fo-host nodes attrs text f4) -1 "under a nested svg viewport: parked")
+      (assert-eq (fo-host nodes attrs text f5) -1 "its own systemLanguage fails"))))
+
+(deftest test-foreign-object-rules-are-digits-nome-wrote
+  (comment "One base rule and one per length attribute; a value that is not a")
+  (comment "length (here one carrying a declaration) writes no rule at all.")
+  (let [^Cells nodes (new-cells) ^Cells attrs (new-cells) ^Cells text (new-cells) ^Cells out (new-cells)]
+    (build (text-blob "<svg><foreignObject x=1.5 y=10% width=2in height=\"3px;color:red\"></foreignObject></svg>")
+           nodes attrs text (new-cells) (new-cells) (new-cells) (new-cells))
+    (assert-eq (fo-sheet nodes attrs text out) 4 "base, x, y and width; height refused")
+    (let [^:mut ^I32 i 0 ^:mut ^I32 semis 0]
+      (while (< i (cells-len out))
+        (do (if (== (cells-at out i) 59) (set semis (+ semis 1))) (set i (+ i 1))))
+      (assert-eq semis 6 "only the base rule's six separators: no declaration came from the attribute")))
+  (let [^Cells n2 (new-cells) ^Cells a2 (new-cells) ^Cells t2 (new-cells) ^Cells o2 (new-cells)]
+    (build (text-blob "<svg><rect width=3 /></svg>") n2 a2 t2 (new-cells) (new-cells) (new-cells) (new-cells))
+    (assert-eq (fo-sheet n2 a2 t2 o2) 0 "no foreignObject, no rules")
+    (assert-eq (cells-len o2) 0 "and no bytes")))

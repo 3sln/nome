@@ -2272,3 +2272,96 @@ failed, frame included). `rgba(0, 127, 0, 50%)`
 stays a known difference: resvg paints it black, CSS Color 4 makes it a valid
 half-transparent green, and nome now paints that. `stroke-dasharray="none"`
 was already solid; its 1438 pixels are half-pixel edge antialiasing.
+
+## `<foreignObject>`: size, plan and the first slice (D1461)
+
+The owner decided on 2026-12-02: "yes to HTML foreignObject, but we can defer
+it if it's a really big change". This section sizes the whole feature, records
+the slice D1461 landed and lists what is left with an estimate for each part.
+
+**What the feature is.** SVG 2 23.2: a `<foreignObject>` establishes a new CSS
+formatting context for its HTML children in the SVG's user space. The children
+are laid out by the CSS engine in a box of the element's x/y/width/height (user
+units, under every transform above it). They are painted in SVG paint order,
+under the SVG ancestors' group effects (opacity, clip-path, mask, filter), and
+clipped per `overflow`. They stay part of the document for selectors, counters,
+links and tagging. An SVG used as an image (secure static mode, SVG Integration
+2.2) never lays it out, and browsers agree.
+
+**How inline SVG worked before.** The pipeline had six facts that bear on this:
+
+- `lo-display-one` marks an inline root `un-replaced`.
+- `kids-of` skips a replaced element's subtree, so no SVG descendant is a box.
+- `sl-copy` drops non-SVG elements from the SVG's own copy.
+- The SVG is painted by `sg-root`/`sg-walk` into a vector picture placed by one `dl-image`.
+- The HTML cascade already computes rows for HTML elements under a foreignObject, but nothing reads them.
+- D1396's SVG links show the shape of carrying SVG-space geometry out to the page: a marker op, a walk over the page tape, and the emitter.
+
+**Sizing.** Two designs were weighed.
+
+1. **A separate nested layout** (`mg-pass`-style, as margin boxes lay out
+   running elements). This means a second box tree, facts, model and paint
+   inputs per foreignObject. The tape would go inside the SVG picture at the
+   foreignObject's place in paint order, so SVG effects and order come free.
+   The cost is that every page-level consumer has to learn about content
+   inside a picture: text extraction, links, tags with MCIDs (which Forms may
+   not carry), fonts, and font subsets. Estimate: 8–12 agent-days.
+2. **The foreignObject as a box of the main tree** (D1461). It is an
+   absolutely positioned child of the SVG root's replaced box, with the root
+   as its containing block, and it is drawn through a per-placement matrix
+   (the `hp-build` slot CSS transforms already use). Layout, text, fonts,
+   links, tags, clipping and stacking are the HTML pipeline's unchanged. The
+   new work is narrow: the cascade rules, which foreignObjects render, the
+   containing block, and the matrix. Estimate: 1.5–2 agent-days. It does not
+   give SVG paint order or SVG group effects.
+
+D1461 implements design 2 as the slice that fits. The remainder is
+design-2-compatible except paint order, which needs design 1's insertion
+point or a picture split.
+
+**What D1461 does.** Each part is a module or an edit:
+
+- **Cascade** (`nome.svgforeign` `fo-sheet`, appended to `nome.svghints`'
+  zero-specificity presentation layer, only when a foreignObject exists):
+  - `:where(svghint|foreignObject){position:absolute;left:0;top:0;width:0;height:0;overflow:clip;display:block}`;
+  - x/y/width/height become `left`/`top`/`width`/`height` as `calc(N px / 1024)` (or `%`).
+  - Values are written as digits by nome and selectors escape the attribute, so attribute text never becomes CSS.
+- **Display** (`fo-display`, after `lo-display`'s walk):
+  - A foreignObject renders only as a descendant of an inline root through
+    `<g>`, `<a>` and a `<switch>`'s picked child. Every element on the way must
+    be displayed and pass `systemLanguage`/`requiredExtensions` (the SVG
+    painter's `sg-conditions`/`sg-switch-pick`, moved to `nome.svgcondition`
+    so the HTML side can ask).
+  - Its width and height must be positive.
+  - The root becomes `un-foreign-host` (3, still `>= un-replaced`).
+- **Box tree** (`foreign-kids`): a foreign host's box keeps its
+  foreignObjects' boxes (block-level flow roots with their HTML children).
+- **Layout** (`nome.svgforeignbox` `fo-position`, after `tl-inline-cb`): the
+  box's containing block is the root (`posn` `-2 - cb`). D1447's
+  atomic-inline containing-block path places it on the root's page. It is
+  never fragmented.
+- **Paint** (`fo-matrix`, from `hp-build`):
+  - The matrix is `sv-viewport-fit` at the root's used content size, then the
+    root's `transform`, then each ancestor's (and the foreignObject's own)
+    `transform`, as in `sg-root`/`sg-walk`.
+  - It is turned about the padding-box corner, with the padding added.
+  - It is composed with CSS transforms around the SVG through `db-overflow`'s ancestor chain.
+- **Links** (`nome.svgforeignlink`): `hp-rows` carries drawn matrices to the
+  emitter through the prepared table (`sl-matrix-tag` rows). A link inside a
+  foreignObject is the axis-aligned box of its mapped rectangle. HTML links
+  under CSS transforms elsewhere are untouched: they keep their untransformed
+  rectangle, a pre-existing gap.
+- **Tagging**: the content is structure under the SVG's `Figure` (`Figure` > `Div` > `Link`). veraPDF UA-1 passes.
+
+**Left, with estimates (agent-days).**
+
+| Part | Estimate | What it needs |
+|---|---:|---|
+| (1) SVG paint order: content between earlier and later SVG siblings (WPT `foreign-object-paints-before-rect`) | 2–3 | A marker op at the foreignObject's place in `sg-walk`, and the picture split there into a before and an after Form (or design 1's in-picture tape), with the HTML layer drawn between. |
+| (2) SVG ancestor effects on the content: group opacity, clip-path, mask, filter | 2 | Replay the ancestors' `sg-effects` around the HTML layer, through the same matrix chain. |
+| (3) Nested `<svg>` viewports, CSS `transform`/`transform-origin` on SVG elements, x/y/width/height as author CSS geometry properties, percentages of the viewBox | 1 | — |
+| (4) `<use>` instances of a foreignObject; foreignObjects in patterns, markers and masks | 2–3 | A layout per instance. |
+| (5) Vertical-writing-mode roots and orthogonal hosts | 0.5 | — |
+| (6) Links under any CSS transform (the general HTML gap) and `/QuadPoints` for rotated ones | 1 | — |
+
+The total left is about 8.5–10.5 agent-days. Fragmentation needs nothing (an inline SVG is monolithic). Standalone SVG images need nothing (inert by policy).

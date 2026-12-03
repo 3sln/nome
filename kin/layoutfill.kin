@@ -109,6 +109,7 @@
                                   it-ruby-text-container]]
             [nome.replacedsize :refer [nr-put]]
             [nome.svginline :refer [sl-root]]
+            [nome.svgforeign :refer [fo-display]]
             [nome.mathdata :refer [md-math]]
             [nome.background :refer [bg-fit]]
             [nome.sizing :refer [sz-is-auto sz-auto sz-replaced sz-replaced-height sz-no-max]]
@@ -1562,6 +1563,8 @@
           (cells-push disp (cp-top))
           (set i (+ i 1)))))
   (lo-display-walk nodes attrs text t rows res resolved root toks out disp)
+  (comment "D1461: which foreignObjects render, and their roots' boxes keep them.")
+  (fo-display nodes attrs text disp)
   (let [^:mut ^I32 k 0]
     (while (< k (cells-len pimgs))
       (do (let [^I32 base (* (cells-at pimgs k) (dp-size))]

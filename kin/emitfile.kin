@@ -12,6 +12,8 @@
             [nome.textfaces :refer [tf-face-set]]
             [nome.shape :refer [sh-pos-digest-start]]
             [nome.svgalternative :refer [sl-prepare sl-apply]]
+            [nome.svgforeignlink :refer [fo-link-maps fo-link-rect]]
+            [nome.transformpaint :refer [hp-rows]]
             [nome.svglink :refer [sk-nth sk-row-tag sk-has sk-collect sk-href]]
             [nome.svginline :refer [sl-root]]
             [nome.imagemeta :refer [im-prefix im-svg-alt-magic]]
@@ -336,17 +338,27 @@
                            ^Cells geo ^I32 prog ^Cells svgprepared ^:mut ^Cells annots ^:mut ^Cells data
                            ^:mut ^Cells tags]
   (let [^Cells pl (new-cells) ^Cells ids (new-cells) ^Cells anchors (new-cells)
-        ^Cells state (new-cells) ^:mut ^I32 i 0]
+        ^Cells state (new-cells) ^:mut ^I32 i 0 ^Cells fomaps (new-cells)]
     (cells-push state 0)
+    (fo-link-maps boxes nodes svgprepared fomaps)
     (rd-place-links placed windows links pl)
     (fpd-links geo pl)
     (while (< i (cells-len pl))
       (do (let [^I32 pg (cells-at pl i) ^I32 el (cells-at pl (+ i 1))
                 ^I32 a (href-of nodes attrs text el)
                 ^Cells rect (new-cells)]
-            (lk-flip rect (+ (cells-at pl (+ i 2)) (ep-page-geo geo prog pg (pcx-geo-area-left)))
-                     (cells-at pl (+ i 3)) (cells-at pl (+ i 4)) (cells-at pl (+ i 5))
-                     (ep-flip geo prog pg))
+            (comment "D1461: a link inside an inline SVG's foreignObject is the")
+            (comment "box its rectangle maps to through the SVG's user space.")
+            (if (== (cells-len fomaps) 0)
+              (lk-flip rect (+ (cells-at pl (+ i 2)) (ep-page-geo geo prog pg (pcx-geo-area-left)))
+                       (cells-at pl (+ i 3)) (cells-at pl (+ i 4)) (cells-at pl (+ i 5))
+                       (ep-flip geo prog pg))
+              (let [^Cells mapped (new-cells)]
+                (fo-link-rect boxes nodes svgprepared fomaps el (cells-at pl (+ i 2)) (cells-at pl (+ i 3))
+                              (cells-at pl (+ i 4)) (cells-at pl (+ i 5)) mapped)
+                (lk-flip rect (+ (cells-at mapped 0) (ep-page-geo geo prog pg (pcx-geo-area-left)))
+                         (cells-at mapped 1) (cells-at mapped 2) (cells-at mapped 3)
+                         (ep-flip geo prog pg))))
             (if (>= a 0)
               (let [^I32 from (attr-at attrs a (af-value)) ^I32 to (+ from (attr-at attrs a (af-value-span)))]
                 (ef-link-to boxes nodes attrs text base placed geo prog pg rect el from
@@ -748,7 +760,9 @@
           (if (and (>= id 0) (< id (cells-len first))) (cells-set svglinks (+ r 1) (cells-at first id))
             (cells-set svglinks (+ r 1) -1))
           (set r (+ r 7))))))
-  (sl-prepare pictures prepared svglinks) (return 0))
+  (let [^Cells matrices (new-cells)]
+    (hp-rows paintimages placed matrices)
+    (sl-prepare pictures prepared svglinks matrices)) (return 0))
 
 (defn ^I32 ef-raster-dimension [^I32 lu ^I32 dpi]
   ;; A CSS inch spans 6144 layout units. Include every partially covered pixel.

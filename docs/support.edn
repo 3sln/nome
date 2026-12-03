@@ -128,6 +128,8 @@
  :non-css
  [{:name "Images" :status "partial" :note "PNG/JPEG/JP2/GIF/WebP/SVG input. GIF and WebP animations print their first frame, not a timeline; JP2 passes through as JPXDecode (not under PDF/A-1; a bare .j2k codestream is refused); JPEG, PNG and WebP EXIF orientation is applied."
    :refs ["D1162" "D1309" "D1310" "docs/research/webp.md"]}
+  {:name "SVG foreignObject" :status "implemented subset" :note "An inline SVG's <foreignObject> lays its HTML out as an absolutely positioned formatting root at its x/y/width/height in the SVG's user space, drawn through the root's viewBox fit and every ancestor's transform (rotations included) and clipped to its box; its text, links, fonts and tags are the document's. Rendered through <g>, <a> and a <switch>'s picked child only. Paints above the SVG's own content; SVG ancestors' opacity, clip-path, mask and filter, nested <svg> viewports and <use> instances are not done. Inert in an SVG drawn as an image (secure static mode)."
+   :refs ["D1461" "SPEC.md" "docs/research/svg-mathml.md"]}
   {:name "Resolver policy and bounds" :status "implemented subset" :note "Opt-in confined files and DNS-pinned HTTP, thirteen bounds, completed-stage time checks. Custom resolvers need their own policy."
    :refs ["D1193" "D1194" "docs/security.md" "docs/limits.md"]}
   {:name "Packaging, fonts and settings" :status "local verification" :note "Nine package hosts tested locally; publication pending. Imposition and duplex work; tagged n-up refuses."

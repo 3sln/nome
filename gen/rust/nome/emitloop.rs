@@ -251,7 +251,7 @@ pub fn ep_table_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::p
     }
     db_resolved_edges(frags, colours);
     ov_build(boxes, kids, nodes, t, rows, placed, images, clipped);
-    hp_build(boxes, nodes, t, rows, sizes, lens, placed, frags, root, vw, vh, images);
+    hp_build(boxes, nodes, attrs, text, t, rows, sizes, lens, placed, frags, root, vw, vh, images);
     hm_build(boxes, nodes, attrs, text, t, rows, lens, placed, frags, radii, lattice, vw, vh, images);
     hc_build(boxes, nodes, attrs, text, t, rows, sizes, lens, placed, frags, radii, root, vw, vh, images);
     return crate::port::cells_len(steps);

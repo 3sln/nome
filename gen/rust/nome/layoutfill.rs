@@ -32,6 +32,7 @@ use crate::nome::replacedsize::*;
 use crate::nome::round::*;
 use crate::nome::sizing::*;
 use crate::nome::stacking::*;
+use crate::nome::svgforeign::*;
 use crate::nome::svginline::*;
 use crate::nome::tabledata::*;
 use crate::nome::tags::*;
@@ -1790,6 +1791,8 @@ pub fn lo_display(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells
         i += 1;
     }
     lo_display_walk(nodes, attrs, text, t, rows, res, resolved, root, toks, out, disp);
+    // D1461: which foreignObjects render, and their roots' boxes keep them.
+    fo_display(nodes, attrs, text, disp);
     let mut k: i32 = 0;
     while k < crate::port::cells_len(pimgs) {
         let base: i32 = crate::port::cells_at(pimgs, k) * dp_size();

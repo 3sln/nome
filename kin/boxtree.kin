@@ -38,11 +38,11 @@
   (:require [nome.lang :refer [I32 Cells new-cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-set
                                cells-drop]]
-            [nome.dom :refer [nf-kind nf-tag nf-start nf-span nf-next nf-first nf-parent nk-element
+            [nome.dom :refer [nf-kind nf-tag nf-start nf-span nf-next nf-first nf-parent nf-ns nk-element
                               nk-text node-at node-count node-put new-node
                               new-element]]
             [nome.flat :refer [flat-children]]
-            [nome.tags :refer [un-none un-unusual un-replaced tag-br tag-wbr]]
+            [nome.tags :refer [un-none un-unusual un-replaced tag-br tag-wbr tag-foreignobject]]
             [nome.marker :refer [mk-image mk-generates]]
             [nome.display :refer [ot-none ot-contents ot-block ot-inline
                                   it-none it-flow it-flow-root it-flex it-grid it-table it-table-row
@@ -2185,6 +2185,44 @@
       (cells-drop scratch mark))
     (return 0)))
 
+;; D1461: AN INLINE SVG ROOT WITH A RENDERED `<foreignObject>` is replaced
+;; like any other (`>= un-replaced` holds), but its box keeps children: each
+;; foreignObject's box, laid out as an absolutely positioned formatting root
+;; in the SVG's user space (`nome.svgforeign` sets it). Here and not beside
+;; `un-replaced` because `nome.tags` is generated.
+(defn ^:pub ^I32 un-foreign-host [] (return 3))
+
+;; D1461: an inline SVG root's rendered `<foreignObject>`s, in document
+;; order, through the SVG elements between (layout decided which render:
+;; `fo-display` left every other one `display: none`). Each is a block-level
+;; flow root holding its HTML children; nothing else of the SVG is a box.
+(defn ^I32 foreign-walk [^:mut ^Cells boxes ^:mut ^Cells kids ^:mut ^Cells scratch
+                         ^:mut ^Cells fkids ^:mut ^Cells fstack ^Cells nodes
+                         ^Cells slotof ^Cells text ^Cells disp ^Cells pgen
+                         ^I32 node ^I32 depth]
+  (if (> depth 128) (return 0))
+  (let [^:mut ^I32 c (node-at nodes node (nf-first))]
+    (while (>= c 0)
+      (do (if (and (== (node-at nodes c (nf-kind)) (nk-element)) (== (node-at nodes c (nf-ns)) 2))
+            (if (== (node-at nodes c (nf-tag)) (tag-foreignobject))
+              (if (!= (outer-of disp c) (ot-none))
+                (let [^I32 b (bx-add boxes c (ot-block) (it-flow-root) (marks-node disp pgen c))]
+                  (cells-push scratch b)
+                  (gather boxes kids scratch fkids fstack nodes slotof text disp pgen c b)))
+              (foreign-walk boxes kids scratch fkids fstack nodes slotof text disp pgen c (+ depth 1))))
+          (set c (node-at nodes c (nf-next))))))
+  (return 0))
+
+(defn ^I32 foreign-kids [^:mut ^Cells boxes ^:mut ^Cells kids ^:mut ^Cells scratch
+                         ^:mut ^Cells fkids ^:mut ^Cells fstack ^Cells nodes
+                         ^Cells slotof ^Cells text ^Cells disp ^Cells pgen
+                         ^I32 host ^I32 box]
+  (let [^I32 mark (cells-len scratch)]
+    (foreign-walk boxes kids scratch fkids fstack nodes slotof text disp pgen host 0)
+    (attach-run boxes kids scratch mark (- (cells-len scratch) mark) box -1)
+    (cells-drop scratch mark))
+  (return 0))
+
 (defn ^I32 kids-of [^:mut ^Cells boxes ^:mut ^Cells kids ^:mut ^Cells scratch
                     ^:mut ^Cells fkids ^:mut ^Cells fstack ^Cells nodes
                     ^Cells slotof ^Cells text ^Cells disp ^Cells pgen
@@ -2228,10 +2266,16 @@
                         ;; element is not using. So the subtree is not
                         ;; visited -- the same shape `display: none` has,
                         ;; for a different reason.
-                        (cells-push scratch
-                                    (bx-add boxes c (outer-of disp c)
-                                            (inner-of disp c)
-                                            (marks-node disp pgen c)))
+                        (let [^I32 rb (bx-add boxes c (outer-of disp c)
+                                              (inner-of disp c)
+                                              (marks-node disp pgen c))]
+                          ;; D1461: BUT AN INLINE SVG'S `<foreignObject>`s ARE
+                          ;; ITS BOX'S, each a formatting root of HTML laid
+                          ;; out in the SVG's user space (SVG 2 23.2).
+                          (if (== (unusual-of-node disp c) (un-foreign-host))
+                            (foreign-kids boxes kids scratch fkids fstack nodes
+                                          slotof text disp pgen c rb))
+                          (cells-push scratch rb))
                         (if (== (splits-around disp c) 1)
                         ;; AN INLINE BOX MAY BECOME SEVERAL. Its first
                         ;; fragment is allocated here, before its children,
