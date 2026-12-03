@@ -1,0 +1,191 @@
+# Pack requests: emon's pack SDK, for nome (B15, D1462)
+
+Owner direction (2026-12-03): give nome's SDKs a pack request handler like
+emon's -- requests, events for progress and status, download URLs with
+fallbacks, caching where the platform has a cache, and a generic fallback
+when the embedder refuses. The related licence decision: optional packs
+whose licence nome will not redistribute (GPL/LGPL hyph-utf8 and LibreOffice
+dictionaries, `fetch-only` in the catalogue) are the END USER'S choice --
+nome offers them through this mechanism with their licence and URL shown,
+and the user's handler fetches or refuses them.
+
+## 1. What emon has
+
+Read from `~/Projects/@3sln/emon` (read only).
+
+- **Catalogue.** `release/packs/packs.edn`, generated into kin
+  (`kin/packdata.kin`). A pack (`PackInfo`) has an id, a revision, an engine,
+  a kind, an SPDX licence, a total size and files (`PackFile`: name, size,
+  SHA-256).
+- **Request.** `PackRequest` (C `emon_pack_request`): pack, rev, engine,
+  kind, licence, bytes, reason, request engine and files, each file with
+  `urls[]` best first. No "optional" flag: a pack only some pages need is
+  `conditional` and not fetched ahead of time.
+- **Hook.** One, `onPackNeeded`, asked only when the pack is missing, the
+  mode is not `never`, `EMON_OFFLINE` is unset and a hook is set. Answers
+  (`PackAction`): 0 none, 1 FETCH, 2 PROVIDE (bytes or a path), 3 DECLINE,
+  4 SUBSTITUTE. The final action is kin's (`ad-pack-action`,
+  `kin/adapters.kin`): present -> use; offline or `never` -> unread; no hook
+  -> `auto` fetches, else unread; FETCH fetches only under `auto`; PROVIDE
+  installs; anything else is unread. A hook that throws declines.
+- **Events.** Two streams. Download events: START 1, PROGRESS 2, DONE 3,
+  FAILED 4, CANCELLED 5 (kind, pack, done, total, initiator, message;
+  answering true cancels). Status for UIs: MISSING 0, QUEUED 1, DOWNLOADING
+  2, VERIFYING 3, READY 4, FAILED 5 (`PackStatus`: id, state, done, total,
+  mirror, reason, will_retry), plus summaries and a JSON snapshot.
+- **URLs.** A content-addressed primary (`<base>/sha256/<hex>`), GitHub
+  release assets as the fallback, then the app's mirrors (a base, or a
+  template with `{sha} {id} {rev} {file}`; `replace` drops the defaults).
+  The default fetchers try them in order, HTTPS only (HTTP to loopback for
+  tests), 20 s to connect, 64 KiB reads with progress, refused past the
+  pinned size; a mismatch, 404 or error moves to the next URL.
+- **Integrity.** Exact size, then SHA-256 as 64 lower-case hex digits,
+  whatever the source.
+- **Cache.** `<store>/<id>@<rev>/<file>` under the platform's user cache
+  (`EMON_PACK_CACHE`, `~/Library/Caches/emon/packs`, `%LOCALAPPDATA%`,
+  XDG), atomic writes (`.part` + rename), a bad file deleted, hits
+  re-verified. JS: the cache is injected (`get`/`put`), detected as Cache
+  Storage, IndexedDB, a Deno or node directory, else none.
+- **Defaults.** A library registry is `never` (no network); the turnkey
+  setups install the HTTP fetcher and `auto`; the CLI downloads. No licence
+  prompt: the licence is a field the app shows.
+- **Per language.** C, Rust (reference), Go, Java, C#, JS, Dart; each has
+  `onPackNeeded`, a fetcher type, event and status callbacks or streams.
+
+## 2. What nome had
+
+- **The catalogue** (B15, D1366): `release/resources.tsv`, 151 rows from
+  hyph-utf8 and LibreOffice at pinned commits, ICU's word lists and the nine
+  font packs, each with an id, tags, format, exact size, SHA-256, SPDX
+  licence, `ship` or `fetch-only`, version and one HTTPS URL; pack rows
+  name their members. Licence decisions in [resource-catalogue.md](resource-catalogue.md).
+- **The library never fetched.** A render reports what it lacked:
+  `Projection.MissingHyphenation()`, `MissingSegmentation()` and the
+  missing-glyph warning (`MissingGlyphText()`, `U+XXXX` code points).
+  Embedders register bytes: `Config.Hyphenation`, `Segmentation`,
+  `FontPack`, `Pack` (D1364, D1370, D1373; the C API, C++ and pod since
+  D1387).
+- **The CLI's store** (host/cli): catalogue lookup (RFC 4647, pack members
+  first), a content-addressed cache `resources/sha256/<hex>`, curl as HTTPS
+  transport, a lockfile, `nome resources list|fetch|verify|pin|prune`, and an
+  auto-fetch after a render that reported missing dictionaries -- including
+  copyleft-only ones, without asking.
+- **Ports on the config** (D1415): an embedder capability (entropy) is a
+  config field the engine reads when built, defaulting to the secure
+  platform source; the same shape suits a pack handler.
+
+## 3. The mapping
+
+| emon | nome |
+| --- | --- |
+| `packdata.kin` catalogue | `kin/packcat.kin`, generated from `release/resources.tsv` by `kin/scripts/packcat.py` (`bb tables` diffs it) |
+| `PackRequest` (pack, rev, engine, kind, licence, bytes, files[urls]) | `PackRequest`: reason, want, kind, pack (the catalogue id), tag, format, bytes, sha256, licence, redistributable (`ship`), version, urls, fallback -- one file a request, as every catalogue row is one file |
+| `ad-pack-action` | `pq-action` (kin): the same table; SUBSTITUTE has no nome meaning |
+| PackAction none/FETCH/PROVIDE/DECLINE | DEFER/FETCH/PROVIDE/DECLINE (DEFER is emon's none, asked again next render) |
+| status MISSING..FAILED | the same numbers, plus DECLINED 6; `source` on READY (memory, cache, provided, download) says "cached" |
+| events START..CANCELLED | the same numbers and meaning |
+| R2 `/sha256/<hex>` + GitHub fallback + app mirrors | the catalogue's pinned URL + the same commit on jsDelivr (`cdn.jsdelivr.net/gh/OWNER/REPO@REF/PATH`) + the app's mirrors (`BASE/sha256/HEX` or `{sha}`, `{id}`, `{name}`); `pq-urls` |
+| fetch policy | `pq-url-ok` (kin): HTTPS, or HTTP to 127.0.0.1, localhost, [::1] |
+| SHA-256 + size | `pq-verify` (kin, `nome.digest`): size, then digest |
+| `<store>/<id>@<rev>/<file>` | `ROOT/resources/sha256/<hex>`, the CLI's layout and root, so the library and the command share one cache |
+| JS injected cache, detected | the same: Cache Storage, IndexedDB, a node directory (the CLI's layout), else none |
+| library default `never` | `NewPacks()` is NEVER; a config without `Packs` asks nothing |
+| turnkey `auto` + fetcher | `DefaultPacks()` / `Packs::defaults()` / `Packs.defaults()` |
+| `takeNotes()` | `TakeNotes()`: `pack-WHAT:ID[: DETAIL]; fallback: ...` (`pq-note`) |
+
+What happens during a render: the engine projects as always. With a
+`Packs` that is not NEVER and a warning, `pq-requests` turns the warnings
+into requests (`have` = font packs the config already registered); each is
+answered (memory, verified cache file, hook, fetcher), every byte checked by
+`pq-verify`, cached, then registered on a COPY of the config (as
+`Hyphenation`, `Segmentation`, `FontPack` register), and a new engine from
+the copy renders the document again (it has no `Packs`, so it asks nothing).
+Nothing obtained: the first projection is emitted -- the fallback, which is
+what nome printed before (no hyphenation for that language, UAX #14
+breaking, the configured fonts and `.notdef`). Output is byte-identical for
+a document that needs nothing, and for any document without `Packs`.
+
+## 4. The API per language
+
+- **Go** (`host/go/nome/packs.go`): `NewPacks()`, `DefaultPacks()`,
+  `(*Packs).SetMode(PacksNever|PacksCache|PacksAuto)`, `OnPackNeeded(func(PackRequest) PackDecision)`,
+  `SetFetcher(PackFetcher)`, `SetCacheDir`, `SetMirrors(list, replace)`,
+  `SetCatalogue`, `OnPackEvent(func(PackEvent) bool)`, `OnPackStatus(func(PackStatus))`,
+  `TakeNotes()`, `Requests(cfg, proj)`, `Answer(cfg, proj)`;
+  `(*Config).Packs(p)`; `HTTPPackFetcher()`, `DefaultPackCacheDir()`,
+  `ErrPackCancelled`.
+- **Rust** (`nome::packs`): `Packs::new()`, `Packs::defaults()`, builder
+  `.mode(Mode::Auto)`, `.on_pack_needed(|r| PackDecision::Fetch)`,
+  `.fetcher(curl_fetcher())`, `.cache_dir(Option<PathBuf>)`,
+  `.mirrors(&[..], replace)`, `.catalogue(bytes)`, `.on_pack_event`,
+  `.on_pack_status`; `take_notes`, `requests`, `answer`;
+  `Config::packs(Option<Rc<Packs>>)`, `Config::packs_of()`.
+- **Java** (`nome.Packs`): `new Packs()`, `Packs.defaults()`, `mode(Packs.AUTO)`,
+  `onPackNeeded(Function<PackRequest, PackDecision>)` with
+  `PackDecision.fetch()/provide(byte[])/decline()/defer()`,
+  `fetcher(Packs.Fetcher)`, `cacheDir(Path)`, `mirrors(List, boolean)`,
+  `catalogue(byte[])`, `onPackEvent(Predicate)`, `onPackStatus(Consumer)`,
+  `takeNotes()`; `Engine.Config.packs(Packs)`; `Packs.httpFetcher()`.
+- **C#** (`nome.Packs`): the same in C#'s case: `Mode(Packs.Auto)`,
+  `OnPackNeeded(Func<PackRequest, PackDecision>)`, `Fetcher(PackFetcher)`,
+  `CacheDir`, `Mirrors`, `Catalogue`, `OnPackEvent(Func<PackEvent, bool>)`,
+  `OnPackStatus(Action<PackStatus>)`, `TakeNotes()`; `Config.Packs(p)`;
+  `Packs.HttpFetcher()`.
+- **JS / Wasm** (`sdk/js/nome.mjs`): `new Packs()`, `Packs.defaults()`,
+  `.mode("auto")`, `.onPackNeeded(async (r) => ({action: "fetch"}))`,
+  `.fetcher(httpPackFetcher())`, `.cache(detectPackCache() | nodePackCache(dir)
+  | cacheStoragePackCache() | indexedDBPackCache() | null)`, `.mirrors`,
+  `.catalogue`, `.onPackEvent(fn)` / `.onPackStatus(fn)` (each answers an
+  unsubscribe), `.takeNotes()`; `config.packs(p)`. The module's kin is
+  reached through `nome_pack_requests`, `nome_pack_action`,
+  `nome_pack_url_ok`, `nome_pack_verify`, `nome_pack_note` and
+  `nome_config_clone`.
+- **C** (`host/c/nome.h`): `nome_config_packs(cfg, mode, cache_dir, cache_len,
+  mirrors, mirrors_len, replace, hook, status, event, user)` with
+  `nome_pack_request`, `nome_pack_decision`, `nome_pack_status`,
+  `nome_pack_event` and the `NOME_PACKS_*`, `NOME_PACK_*` constants;
+  `nome_config_pack_notes(cfg)`. The curl fetcher is the library's.
+- **C++** (`sdk/cpp/nome.hpp`): `Config::packs(mode, hook, status, event,
+  cache_dir, mirrors, replace)` with `std::function`s and `PackDecision`;
+  `Config::pack_notes()`.
+- **pod**: `config-packs` (config, mode, a policy -- `fetch`, `decline`,
+  `defer` or `ship`, since a pod cannot call back -- cache directory,
+  mirrors, replace) and `config-pack-log` (the hook calls, statuses, events
+  and notes since the last call).
+- **CLI**: auto-fetch now goes through the library's `Packs` (cache mode
+  with `--offline`); what nome may redistribute is fetched, a `fetch-only`
+  resource is fetched only with `--accept-licences` or a yes at a terminal
+  prompt (its licence and URL are shown either way), a font pack only with
+  `--fetch-fonts` (a cached one is used); hints name what to do.
+
+## 5. Decisions
+
+- **Kin first.** What is needed (`pq-requests`, the RFC 4647 lookup with pack
+  members first, the CJK class choice), the action table (`pq-action`),
+  the URL list and mirror templates (`pq-urls`), the fetch policy
+  (`pq-url-ok`), the integrity verdict (`pq-verify`) and the notes are kin's.
+  The hosts keep the I/O: the hook call, the fetcher, the file cache, the
+  callbacks and the re-render.
+- **The catalogue is in the engine**, not only the CLI: a library request
+  carries its URLs and licence without the embedder shipping the TSV. 44 KB,
+  two six-bit units a byte in a units string (Java's constant pool limit).
+- **Render again, not mid-render.** An engine reads its registrations once
+  (SPEC 5.3 rule 4), so what a render obtained is registered on a copy of
+  the config and a second engine renders; the first engine is unchanged and
+  the next render asks again (answered from memory).
+- **No defaults that reach the network.** NEVER is the library default; a
+  fetch needs AUTO and a fetcher; the CLI's policy asks before a copyleft
+  download.
+- **Font requests** come from the missing-glyph warning's code points:
+  Arabic, Hebrew, Devanagari, Bengali, Thai; CJK text wants `cjk-jp` when it
+  has kana, `cjk-kr` for hangul and `cjk-sc` for han without kana.
+
+## 6. Left
+
+- A strict setting that fails a render whose required pack could not be had
+  (today a request never fails a render).
+- `nome resources fetch` still uses the store's own curl call (one URL);
+  the catalogue's jsDelivr fallback reaches it only through renders.
+- Status summaries and a JSON snapshot (emon's `PackSummary`, `status_json`).
+- Cache eviction (emon has none either) and an mtime memo for re-verifying
+  large cached faces.

@@ -122,6 +122,51 @@ int32_t nome_config_segmentation(nome_config *cfg, const char *tag, int32_t tag_
  * pack fonts, checked whole before anything is registered. */
 int32_t nome_config_pack(nome_config *cfg, const uint8_t *data, int32_t data_len);
 
+/* PACK REQUESTS (B15, D1462): emon's pack hook, for nome. A render whose
+ * warnings name a missing hyphenation dictionary, word list or font asks for
+ * it from nome's pinned catalogue; the hook answers each request with
+ * NOME_PACK_FETCH (the curl fetcher, under NOME_PACKS_AUTO), NOME_PACK_PROVIDE
+ * (data/len, copied), NOME_PACK_DECLINE or NOME_PACK_DEFER (left missing for
+ * this render). Every byte is checked against the request's size and SHA-256
+ * before it is cached or registered; what is obtained is registered on a copy
+ * of the config and the document rendered again, and what is not falls back
+ * (no hyphenation, UAX #14 breaking, the configured fonts) with a note, never
+ * an error. A config without the call, or in NOME_PACKS_NEVER with no hook,
+ * asks nothing. cache_dir NULL is the `nome` command's cache, "" none; mirrors
+ * newline-separated (a base, asked as BASE/sha256/HEX, or a template with
+ * {sha}, {id}, {name}), after the catalogue's URLs or with replace=1 instead.
+ * The callbacks run inline on the rendering thread; any may be NULL; every
+ * string they see is NUL-terminated and borrowed for the call. An event
+ * callback answering nonzero cancels the download. */
+enum { NOME_PACKS_NEVER = 1, NOME_PACKS_CACHE = 2, NOME_PACKS_AUTO = 3 };
+enum { NOME_PACK_DEFER = 0, NOME_PACK_FETCH = 1, NOME_PACK_PROVIDE = 2, NOME_PACK_DECLINE = 3 };
+enum { NOME_PACK_MISSING = 0, NOME_PACK_QUEUED = 1, NOME_PACK_DOWNLOADING = 2, NOME_PACK_VERIFYING = 3,
+       NOME_PACK_READY = 4, NOME_PACK_FAILED = 5, NOME_PACK_DECLINED = 6 };
+enum { NOME_PACK_START = 1, NOME_PACK_PROGRESS = 2, NOME_PACK_DONE = 3, NOME_PACK_FAIL = 4, NOME_PACK_CANCELLED = 5 };
+typedef struct {
+    const char *reason, *want, *kind, *pack, *tag, *format, *sha256, *licence, *version, *fallback;
+    int64_t bytes;
+    int32_t redistributable; /* 0: copyleft-only, nome never ships it -- the user's choice */
+    const char *const *urls;
+    int32_t url_count;
+} nome_pack_request;
+typedef struct { int32_t action; const uint8_t *data; int32_t len; } nome_pack_decision;
+typedef struct {
+    const char *pack; int32_t state; int64_t done, total;
+    const char *mirror, *reason, *source; /* source on READY: memory, cache, provided, download */
+} nome_pack_status;
+typedef struct { int32_t kind; const char *pack; int64_t done, total; const char *mirror, *message; } nome_pack_event;
+typedef void (*nome_pack_needed_fn)(void *user, const nome_pack_request *req, nome_pack_decision *out);
+typedef void (*nome_pack_status_fn)(void *user, const nome_pack_status *status);
+typedef int32_t (*nome_pack_event_fn)(void *user, const nome_pack_event *event);
+int32_t nome_config_packs(nome_config *cfg, int32_t mode, const char *cache_dir, int32_t cache_len,
+                          const char *mirrors, int32_t mirrors_len, int32_t replace,
+                          nome_pack_needed_fn hook, nome_pack_status_fn status,
+                          nome_pack_event_fn event, void *user);
+/* The notes pack requests left (`pack-WHAT:ID[: DETAIL]; fallback: ...`), one
+ * a line, drained; free with nome_str_free. */
+nome_str nome_config_pack_notes(const nome_config *cfg);
+
 /* Opt-in stock resolvers. Lists are newline-separated canonical names.
  * HTTP: max_bytes/timeout_ms=0 and max_redirects=-1 choose kin defaults;
  * deny_private_addrs=1 is the secure default. Registers http and https. */

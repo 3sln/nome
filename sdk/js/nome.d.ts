@@ -155,6 +155,13 @@ export declare class Config {
    * Nothing is fetched.
    */
   pack(bytes: Uint8Array): this;
+  /**
+   * Who answers this config's pack requests (D1462): a render whose warnings
+   * name a missing dictionary, word list or font pack asks for it from nome's
+   * catalogue; what is obtained is registered on a copy and the document
+   * rendered again. Null (the default) asks nothing.
+   */
+  packs(p: Packs | null): this;
   /** An engine reads the config ONCE; a later change does not reach it. */
   build(): Engine;
 }
@@ -355,3 +362,51 @@ export declare class Document {
    */
   drop(): void;
 }
+
+/** One resource a render needs (D1462). `redistributable` false: copyleft-only, the end user's choice. */
+export interface PackRequest {
+  reason: "missing-hyphenation" | "missing-segmentation" | "missing-glyphs";
+  want: string; kind: "hyphenation" | "segmentation" | "font"; pack: string; tag: string; format: string;
+  bytes: number; sha256: string; licence: string; redistributable: boolean; version: string;
+  urls: string[]; fallback: string;
+}
+export interface PackDecision { action: "fetch" | "provide" | "decline" | "defer"; data?: Uint8Array; }
+/** state: 0 missing, 1 queued, 2 downloading, 3 verifying, 4 ready, 5 failed, 6 declined. */
+export interface PackStatus { pack: string; state: number; done: number; total: number; mirror: string; reason: string; source: string; }
+/** kind: 1 start, 2 progress, 3 done, 4 failed, 5 cancelled. */
+export interface PackEvent { kind: number; pack: string; done: number; total: number; mirror: string; message: string; }
+export type PackFetcher = (url: string, max: number, progress?: (done: number) => boolean) => Promise<Uint8Array>;
+export interface PackCache {
+  get(sha256: string): Promise<Uint8Array | null>;
+  put(sha256: string, bytes: Uint8Array): Promise<void>;
+  delete?(sha256: string): Promise<void>;
+}
+/** emon's pack SDK, for nome (D1462; docs/settings.md "Pack requests"). */
+export declare class Packs {
+  static readonly NEVER: 1;
+  static readonly CACHE: 2;
+  static readonly AUTO: 3;
+  /** Mode `never`, the platform's cache, no fetcher. */
+  constructor();
+  /** `auto`, `httpPackFetcher()` and the platform's cache. */
+  static defaults(): Packs;
+  static stateName(state: number): string;
+  mode(m: 1 | 2 | 3 | "never" | "cache" | "auto"): this;
+  onPackNeeded(f: (r: PackRequest) => PackDecision | Promise<PackDecision>): this;
+  fetcher(f: PackFetcher | null): this;
+  cache(c: PackCache | null): this;
+  mirrors(list: string[], replace?: boolean): this;
+  catalogue(tsv: Uint8Array | string | null): this;
+  /** Answers an unsubscribe; an event callback answering true cancels the download. */
+  onPackEvent(f: (e: PackEvent) => boolean | void): () => void;
+  onPackStatus(f: (s: PackStatus) => void): () => void;
+  /** Drains the notes: `pack-WHAT:ID[: DETAIL]; fallback: ...`. */
+  takeNotes(): string[];
+}
+export declare class PackCancelled extends Error {}
+export function httpPackFetcher(): PackFetcher;
+export function nodePackCache(root: string): PackCache;
+export function cacheStoragePackCache(name?: string): PackCache;
+export function indexedDBPackCache(name?: string): PackCache;
+export function detectPackCache(): Promise<PackCache | null>;
+export function defaultNodePackCacheDir(): Promise<string | null>;

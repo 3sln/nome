@@ -576,3 +576,59 @@ refuse `execution-context-unsupported-platform`. Raw, unscoped `port` probes
 retain synchronized process defaults for diagnostic compatibility; SDK renders
 use their engine contexts. `bb go-context` runs overlap, snapshot, nested/panic,
 staged and task-worker tests under Go's race detector.
+
+## Pack requests
+
+A render whose warnings name a missing hyphenation dictionary, a missing
+segmentation word list or characters no font draws can ask for them (B15,
+D1462; [the design](research/pack-requests.md)). The engine writes the
+requests from nome's pinned catalogue (`release/resources.tsv`): the
+resource's id, kind, the tag it is registered for, format, exact size,
+SHA-256, SPDX licence, whether nome may redistribute it, version, URLs best
+first (the pinned one, the same commit on jsDelivr, then the app's mirrors)
+and what the render falls back to without it. A `Packs` on the config answers
+them, emon's pack SDK in nome's names:
+
+| | Go | Rust | Java / C# | JS / Wasm | C |
+| --- | --- | --- | --- | --- | --- |
+| on the config | `Config.Packs(p)` | `Config::packs(Some(rc))` | `config.packs(p)` / `Config.Packs(p)` | `config.packs(p)` | `nome_config_packs` |
+| default | `NewPacks()`: NEVER | `Packs::new()` | `new Packs()` | `new Packs()` | mode 1 |
+| turnkey | `DefaultPacks()` | `Packs::defaults()` | `Packs.defaults()` / `Packs.Defaults()` | `Packs.defaults()` | mode 3 |
+| hook | `OnPackNeeded` | `on_pack_needed` | `onPackNeeded` / `OnPackNeeded` | `onPackNeeded` (may be async) | `hook` |
+| events, status | `OnPackEvent`, `OnPackStatus` | `on_pack_event`, `on_pack_status` | `onPackEvent`, `onPackStatus` | `onPackEvent`, `onPackStatus` | `event`, `status` |
+| notes | `TakeNotes()` | `take_notes()` | `takeNotes()` / `TakeNotes()` | `takeNotes()` | `nome_config_pack_notes` |
+
+- **Modes.** NEVER (1, the default) asks no hook and fetches nothing: the
+  render is the one a config without `Packs` prints. CACHE (2) uses what is
+  in memory or the cache and asks the hook, but never uses the network.
+  AUTO (3) fetches: what the hook says to fetch, or everything when there is
+  no hook.
+- **The hook's answers.** FETCH (the fetcher, AUTO only), PROVIDE (bytes),
+  DECLINE, DEFER (missing for this render, asked again next time). A hook
+  that throws or panics declines.
+- **Integrity.** Every byte -- cached, provided or downloaded -- must be the
+  request's exact size and SHA-256 before it is cached or registered; a
+  cached file that is not is removed. A fetcher asks only HTTPS URLs, or
+  HTTP to a loopback host, follows no redirect and stops past the pinned
+  size; the next URL is tried after a failure or a mismatch.
+- **Cache.** `ROOT/resources/sha256/HEX`, the `nome` command's layout and
+  root (`NOME_CACHE_DIR`, an absolute `$XDG_CACHE_HOME/nome`,
+  `~/Library/Caches/nome`, `%LOCALAPPDATA%\nome\cache`, `~/.cache/nome`);
+  the JavaScript SDK uses Cache Storage, IndexedDB or that directory under
+  node, or a cache the embedder supplies (`get`, `put`, `delete`).
+- **Status** (`PackStatus`): missing 0, queued 1, downloading 2, verifying 3,
+  ready 4 (with `source` memory, cache, provided or download), failed 5,
+  declined 6. **Events** (`PackEvent`, downloads): start 1, progress 2, done
+  3, failed 4, cancelled 5; answering true cancels.
+- **Fallback, never failure.** What is not obtained leaves a note --
+  `pack-declined:hyph-utf8/cs; fallback: no hyphenation for cs: ...` (also
+  `pack-deferred`, `pack-fetch-unavailable`, `pack-fetch-failed`,
+  `pack-hash-mismatch`, `pack-provide-failed`, `pack-register-failed`,
+  `pack-cancelled`) -- and the render prints what it printed before. What is
+  obtained is registered on a copy of the config and the document rendered
+  again; the embedder's config is unchanged.
+- **Licences.** A `fetch-only` resource (`Redistributable` false: GPL, LGPL,
+  CC BY-SA) is never shipped by nome; fetching it is the end user's choice,
+  so a hook shows its licence and URL. The `nome` command fetches it only
+  with `--accept-licences` or a yes at its terminal prompt, and a font pack
+  only with `--fetch-fonts`.

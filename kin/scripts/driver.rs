@@ -421,6 +421,10 @@ fn main() {
             }
         }
     }
+    // NOME_PACK_* (D1462): pack requests, the Go driver's knobs.
+    let pack_log: std::rc::Rc<std::cell::RefCell<Vec<String>>> = Default::default();
+    let packs = packs_from_env(pack_log.clone());
+    if packs.is_some() { cfg.packs(packs.clone()); }
     for (origin, path) in o.sheets.iter() {
         let css = match std::fs::read_to_string(path) {
             Ok(s) => s,
@@ -459,11 +463,24 @@ fn main() {
     }
     // THE WHOLE PIPELINE, LAST (D952); the Go half's comment has the rest.
     if o.stage == "render" {
-        let mut p = eng.project(&mut d, nome_api::Medium {
+        let medium = nome_api::Medium {
             inline: 40800, first_room: 52800, next_room: 52800,
             mode: nome::wm::wm_horizontal_tb(), dir: nome::wm::wm_ltr(),
-        });
-        let pdf = eng.emit(&mut p, &mut d);
+        };
+        let mut p = eng.project(&mut d, medium);
+        let pdf = match &packs {
+            Some(ps) => {
+                let pdf = eng.render(&src, medium);
+                for n in ps.take_notes() { pack_log.borrow_mut().push(format!("note {n}")); }
+                if let Ok(path) = std::env::var("NOME_PACK_LOG") {
+                    let mut text = pack_log.borrow().join("\n");
+                    text.push('\n');
+                    std::fs::write(path, text).unwrap_or_else(|e| die(&format!("{}", e)));
+                }
+                pdf
+            }
+            None => eng.emit(&mut p, &mut d),
+        };
         if std::env::var("NOME_SVG_CACHE_TEST").as_deref()==Ok("1") {
             let render=|html:&str|eng.render(html,nome_api::Medium {inline:40800,first_room:52800,next_room:52800,mode:nome::wm::wm_horizontal_tb(),dir:nome::wm::wm_ltr()});
             assert_eq!(pdf,render(&src),"warm SVG cache changed PDF");
@@ -2614,4 +2631,41 @@ fn expand_row(out: &mut port::Cells, c: &mut port::Cells) {
     for id in ids {
         push_text(out, &id);
     }
+}
+
+/// D1462's knobs (see the Go driver), or `None`.
+fn packs_from_env(log: std::rc::Rc<std::cell::RefCell<Vec<String>>>) -> Option<std::rc::Rc<nome_api::packs::Packs>> {
+    use nome_api::packs::*;
+    let mode = match std::env::var("NOME_PACK_MODE").as_deref() {
+        Ok("never") => Mode::Never, Ok("cache") => Mode::Cache, Ok("auto") => Mode::Auto, _ => return None,
+    };
+    let cache = std::env::var("NOME_PACK_CACHE").ok().filter(|c| !c.is_empty()).map(std::path::PathBuf::from);
+    let mut p = Packs::new().mode(mode).fetcher(curl_fetcher()).cache_dir(cache);
+    if let Ok(m) = std::env::var("NOME_PACK_MIRRORS") {
+        if !m.is_empty() { let list: Vec<&str> = m.split(',').collect(); p = p.mirrors(&list, true); }
+    }
+    if let Ok(c) = std::env::var("NOME_PACK_CATALOGUE") {
+        if !c.is_empty() { p = p.catalogue(std::fs::read(&c).unwrap_or_else(|e| die(&format!("{}", e)))); }
+    }
+    let hook = std::env::var("NOME_PACK_HOOK").unwrap_or_default();
+    if !hook.is_empty() && hook != "none" {
+        let l = log.clone();
+        p = p.on_pack_needed(move |r: &PackRequest| {
+            l.borrow_mut().push(format!("hook {} {} {} {} {} {} {} {}", r.pack, r.kind, r.tag, r.want, r.bytes, r.licence, r.redistributable, r.urls.len()));
+            match hook.as_str() {
+                "fetch" => PackDecision::Fetch,
+                "decline" => PackDecision::Decline,
+                h if h.starts_with("provide:") => PackDecision::Provide(std::fs::read(format!("{}/{}", &h[8..], r.sha256)).unwrap_or_default()),
+                _ => PackDecision::Defer,
+            }
+        });
+    }
+    let l = log.clone();
+    p = p.on_pack_status(move |s: &PackStatus| l.borrow_mut().push(format!("status {} {} {}", s.pack, s.state.name(), s.source)));
+    let l = log.clone();
+    p = p.on_pack_event(move |e: &PackEvent| {
+        if e.kind != PackEventKind::Progress { l.borrow_mut().push(format!("event {} {} {}", e.kind as i32, e.pack, e.mirror)); }
+        false
+    });
+    Some(std::rc::Rc::new(p))
 }

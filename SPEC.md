@@ -4407,8 +4407,9 @@ it, as TeX's lccode makes it, except `.`, `-` and `‐`. The rules:
    A registered `tr` or `az` (and their subtags) folds case as Turkish does.
    Its minima are the source's (two and two where it states none);
    `hyphenate-limit-chars` overrides them as it does a built-in one's.
-3. **The library never fetches.** A dictionary is only ever bytes the
-   embedder registered or one nome ships. Text whose `hyphens: auto` asks for
+3. **The library never fetches on its own.** A dictionary is only ever bytes the
+   embedder registered, one nome ships, or one the embedder's pack handler
+   obtained when asked (rule 7). Text whose `hyphens: auto` asks for
    a language neither answers breaks only at its own soft hyphens, and the
    projection reports the warning beside the missing-glyph one
    (`Projection.MissingHyphenation()`, Rust `missing_hyphenation()`, Java
@@ -4453,11 +4454,16 @@ it, as TeX's lccode makes it, except `.`, `-` and `‐`. The rules:
    - **Render.** `--hyphenation TAG=PATH[:FORMAT]` and `--font-pack
      NAME[=PATH]` register files (a pack named alone comes from the cache or
      catalogue). When a render reports missing dictionaries (rule 3) and
-     there is no lockfile, the CLI takes each tag's catalogue dictionary by
-     rule 2's lookup -- from the cache, else fetched unless `--offline` /
-     `--no-fetch` -- registers it for the catalogue tag that matched, and
-     renders again; a tag it cannot answer stays a warning, followed by a
-     hint naming `nome resources fetch TAG` or `--hyphenation`.
+     there is no lockfile, the CLI answers them through rule 7's pack
+     requests: each tag's catalogue dictionary by rule 2's lookup -- from the
+     cache, else fetched unless `--offline` / `--no-fetch` -- registered for
+     the catalogue tag that matched, and the document rendered again. A
+     `fetch-only` dictionary is fetched only with `--accept-licences` or a
+     yes at the terminal prompt (its licence and URL are shown), a font pack
+     for characters no face drew only with `--fetch-fonts` (a cached one is
+     used); a tag it cannot answer stays a warning, followed by a hint
+     naming `nome resources fetch TAG`, `--accept-licences` or
+     `--hyphenation`.
    - **Lockfile.** `nome-resources.lock` in the current directory (or
      `--lockfile`), written by `nome resources pin`: a header line and one
      row per resource -- kind, id, the tags it is registered for, format,
@@ -4533,6 +4539,45 @@ it, as TeX's lccode makes it, except `.`, `-` and `‐`. The rules:
    `europe-central-east`, `mena`) are version 3 and every other dictionary
    is its upstream file. Quotes and OpenType language systems follow `lang` from
    built-in tables; nome reads no other per-locale data.
+7. **Pack requests (D1462).** A render may ASK for what its warnings name --
+   a hyphenation dictionary (rule 3), a segmentation word list, a font pack
+   for characters no face drew -- through a resource port on the
+   configuration, emon's pack SDK in nome's names: `Config.Packs(p)` in Go,
+   `Config::packs` in Rust, `config.packs` / `Config.Packs` in Java and C#,
+   `config.packs(p)` in the WebAssembly SDK, `nome_config_packs` in C,
+   `Config::packs` in C++, `config-packs` in the pod
+   ([settings](docs/settings.md#pack-requests),
+   [design](docs/research/pack-requests.md)). The rules:
+   - **Kin says what; the host does the I/O.** `nome.packreq` writes the
+     requests from the pinned catalogue (`nome.packcat`, generated from
+     `release/resources.tsv`) by rule 5's lookup -- id, kind, the tag it is
+     registered for, format, exact size, SHA-256, SPDX licence, whether nome
+     may redistribute it (`ship`), version, URLs best first (the pinned one,
+     the same commit on jsDelivr, then the embedder's mirrors) and the
+     fallback -- and decides which action a handler's answer comes to
+     (`pq-action`), which URLs a fetcher may use (HTTPS, or HTTP to a
+     loopback host: `pq-url-ok`) and whether bytes are the pinned ones (exact
+     size, then SHA-256: `pq-verify`, for every byte whatever its source).
+     The host keeps the handler call, the fetcher, the cache
+     (`ROOT/resources/sha256/HEX`, rule 5's root and layout; Cache Storage,
+     IndexedDB or the embedder's own in JavaScript) and the status and
+     download events.
+   - **Secure by default.** A configuration without a handler, or one in
+     mode NEVER (the default), asks nothing, fetches nothing and renders the
+     bytes it always did. CACHE uses memory and the cache and asks the hook;
+     only AUTO with a fetcher reaches the network. The handler answers each
+     request FETCH, PROVIDE (bytes), DECLINE or DEFER.
+   - **A render never fails for a pack.** What is obtained is registered on
+     a copy of the configuration (as rule 1 and §5.3's font packs register)
+     and the document is rendered again by an engine built from it; what is
+     not leaves a note (`pack-declined:ID; fallback: ...`) and the first
+     render stands: no hyphenation for that language, UAX #14 breaking, the
+     configured fonts. Determinism (rule 4) holds per answer: the same
+     document, settings and obtained bytes print the same PDF in every host.
+   - **Licences are the end user's choice.** A `fetch-only` resource
+     (copyleft-only: GPL, LGPL, CC BY-SA) is never in a nome package; a
+     request for one carries its licence and URL, and the handler decides.
+     The CLI fetches it only with `--accept-licences` or a yes at its prompt.
 
 **Segmentation dictionaries (B14/B15).** A word list the Southeast Asian
 segmentation above splits runs by is a resource an embedder supplies, as a

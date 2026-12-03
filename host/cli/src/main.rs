@@ -3,11 +3,11 @@
 //! and manages the pinned language resources the library itself never
 //! fetches (`store`, B15).
 mod store;
-use nome::{Config, Engine, Medium, resources, migrate_prince};
+use nome::{Config, Engine, Medium, resources, migrate_prince, packs};
 use std::{env, fs, path::PathBuf};
 use store::{Kind, Store};
 const VERSION: &str = "0.1.0";
-const USAGE: &str = "nome input.html -o out.pdf|out.png|out.svg [--format pdf|png|svg] [--setting NAME=VALUE] [--impose booklet|nup=N|none] [--limit NAME=INTEGER] [--root DIR] [--allow-host HOST] [--attach FILE[,RELATIONSHIP[,MIME[,DESCRIPTION]]]] [--output-intent PROFILE.icc] [--hyphenation TAG=PATH[:FORMAT]] [--segmentation TAG=PATH] [--font-pack NAME[=PATH]] [--pack NAME|PATH] [--offline|--no-fetch] [--lockfile PATH] [--catalogue PATH] [--prince-compat]\n       nome resources list|fetch|verify|pin|prune [ID|TAG...] [--all] [--offline] [--lockfile PATH] [--catalogue PATH]\n       nome migrate --from prince input.css [-o output.css]";
+const USAGE: &str = "nome input.html -o out.pdf|out.png|out.svg [--format pdf|png|svg] [--setting NAME=VALUE] [--impose booklet|nup=N|none] [--limit NAME=INTEGER] [--root DIR] [--allow-host HOST] [--attach FILE[,RELATIONSHIP[,MIME[,DESCRIPTION]]]] [--output-intent PROFILE.icc] [--hyphenation TAG=PATH[:FORMAT]] [--segmentation TAG=PATH] [--font-pack NAME[=PATH]] [--pack NAME|PATH] [--offline|--no-fetch] [--accept-licences] [--fetch-fonts] [--lockfile PATH] [--catalogue PATH] [--prince-compat]\n       nome resources list|fetch|verify|pin|prune [ID|TAG...] [--all] [--offline] [--lockfile PATH] [--catalogue PATH]\n       nome migrate --from prince input.css [-o output.css]";
 const RESOURCES_USAGE: &str = "nome resources list                 the catalogue, what is cached and what is locked
 nome resources fetch ID|TAG|PACK... download into the cache (a pack: its members; none named: the lockfile's; --all: every entry)
 nome resources verify [ID|TAG...]   re-check cached files' size and SHA-256, and that locked ones are cached
@@ -50,7 +50,9 @@ fn register(cfg: &mut Config, kind: &Kind, id: &str, tags: &[String], format: &s
 /// the bytes, the missing-glyph warning and the missing-dictionary tags --
 /// hyphenation's, then segmentation's -- and the Prince compatibility
 /// warning (B26), a line per name.
-fn render_once(cfg: &Config, source: &str) -> (Vec<u8>, Option<String>, (String, String), String) {
+/// With `packs` (D1462), what the projection's warnings need is answered
+/// and registered on `cfg` first; the count says whether to render again.
+fn render_once(cfg: &mut Config, source: &str, packs: Option<&packs::Packs>) -> (Vec<u8>, Option<String>, (String, String), String, usize) {
     let engine = Engine::new(cfg);
     let mut doc = engine.expand(source);
     doc.resolve(&engine);
@@ -63,7 +65,53 @@ fn render_once(cfg: &Config, source: &str) -> (Vec<u8>, Option<String>, (String,
     } else { None };
     let missing = (projection.missing_hyphenation(), projection.missing_segmentation());
     let prince = projection.prince_compat();
-    (engine.emit(&mut projection, &mut doc), glyphs, missing, prince)
+    let answered = packs.map_or(0, |p| p.answer(cfg, &projection));
+    (engine.emit(&mut projection, &mut doc), glyphs, missing, prince, answered)
+}
+
+/// The CLI's pack policy (D1462, B15): what nome may redistribute is
+/// fetched; a copyleft-only resource (`fetch-only`: GPL, LGPL) is the
+/// user's choice -- fetched with `--accept-licences`, asked about on a
+/// terminal, declined otherwise -- and its licence and URL are shown either
+/// way. Font packs are fetched only with `--fetch-fonts` (a cached one is
+/// used). Downloads and cache repairs are reported on standard error.
+fn cli_packs(offline: bool, accept: bool, fonts: bool, catalogue: Option<Vec<u8>>, root: PathBuf) -> packs::Packs {
+    use packs::*;
+    use std::cell::RefCell;
+    let mut p = Packs::new().mode(if offline { Mode::Cache } else { Mode::Auto }).fetcher(curl_fetcher()).cache_dir(Some(root));
+    if let Some(c) = catalogue { p = p.catalogue(c); }
+    p = p.on_pack_needed(move |r: &PackRequest| {
+        if r.kind == "font" && !fonts { return PackDecision::Decline; }
+        if r.redistributable || accept { return PackDecision::Fetch; }
+        let url = r.urls.first().cloned().unwrap_or_default();
+        eprintln!("nome: {} ({} {}, {} bytes) is {}, which nome does not redistribute: {}", r.pack, r.kind, r.tag, r.bytes, r.licence, url);
+        use std::io::IsTerminal;
+        if std::io::stdin().is_terminal() && std::io::stderr().is_terminal() {
+            eprint!("nome: fetch it into your cache under that licence? [y/N] ");
+            let mut answer = String::new();
+            let _ = std::io::stdin().read_line(&mut answer);
+            if matches!(answer.trim(), "y" | "Y" | "yes" | "Yes") { return PackDecision::Fetch; }
+        }
+        PackDecision::Decline
+    });
+    let checking: RefCell<Option<String>> = RefCell::new(None);
+    p = p.on_pack_status(move |s: &PackStatus| {
+        let mut c = checking.borrow_mut();
+        if let Some(pack) = c.take() {
+            if pack == s.pack && !(s.state == PackState::Ready && s.source == "cache") {
+                eprintln!("nome: warning: removed corrupt cache file for {pack}");
+            }
+        }
+        if s.state == PackState::Verifying && s.source == "cache" { *c = Some(s.pack.clone()); }
+    });
+    p.on_pack_event(|e: &PackEvent| {
+        match e.kind {
+            PackEventKind::Done => eprintln!("nome: fetched {} ({} bytes) from {}", e.pack, e.done, e.mirror),
+            PackEventKind::Failed => eprintln!("nome: warning: {}: {}", e.pack, e.message),
+            _ => {}
+        }
+        false
+    })
 }
 
 /// `nome migrate --from prince input.css [-o output.css]` (B26, SPEC 12.4):
@@ -131,9 +179,13 @@ fn run() -> Result<(), String> {
     let (mut hyphenation, mut packs, mut resource_packs) = (Vec::new(), Vec::new(), Vec::new());
     let mut segmentation: Vec<(String, PathBuf)> = Vec::new();
     let (mut offline, mut lockfile, mut catalogue) = (false, None, None);
+    let (mut accept_licences, mut fetch_fonts) = (false, false);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--version" => { println!("nome {VERSION}"); return Ok(()); }
+            // D1462: copyleft-only resources are fetched only with consent.
+            "--accept-licences" | "--accept-licence" => accept_licences = true,
+            "--fetch-fonts" => fetch_fonts = true,
             "--help" | "-h" => { println!("{USAGE}"); return Ok(()); }
             "--offline" | "--no-fetch" => offline = true,
             // B26: Prince's names through the compatibility bridge.
@@ -280,44 +332,50 @@ fn run() -> Result<(), String> {
         let data = fs::read(path).map_err(|e| format!("--segmentation {}: {e}", path.display()))?;
         cfg.segmentation(tag, "icu", &data).map_err(|e| format!("--segmentation {tag}: {e}"))?;
     }
-    let (mut bytes, mut glyphs, mut missing, prince) = render_once(&cfg, &source);
-    // A language no dictionary answered -- a hyphenation dictionary for a
-    // `hyphens: auto` language, a word list for a Lao, Khmer or Myanmar run
-    // (B14/B15) -- the catalogue's for it, from the cache or fetched -- never
-    // with a lockfile, which already says what this render may use, nor
-    // offline -- and the render again.
+    // PACK REQUESTS (D1462): a language no dictionary answered -- a
+    // hyphenation dictionary for a `hyphens: auto` language, a word list for
+    // a Lao, Khmer or Myanmar run (B14/B15) -- or a script no font draws is
+    // answered by the library's `Packs` from the catalogue (`--catalogue`'s
+    // or nome's): from the cache, else fetched (not offline), under the
+    // CLI's licence policy (`cli_packs`) -- never with a lockfile, which
+    // already says what this render may use -- and the render again.
+    let packs = if store.lock.is_none() {
+        let text = match &catalogue { Some(p) => Some(fs::read(p).map_err(|e| format!("{}: {e}", p.display()))?), None => None };
+        Some(cli_packs(offline, accept_licences, fetch_fonts, text, store::cache_root()?))
+    } else { None };
+    let (mut bytes, mut glyphs, mut missing, prince, answered) = render_once(&mut cfg, &source, packs.as_ref());
+    if answered > 0 {
+        (bytes, glyphs, missing, _, _) = render_once(&mut cfg, &source, None);
+    }
     let mut hints: Vec<String> = Vec::new();
     let mut hint_seg: Vec<String> = Vec::new();
-    if !missing.0.is_empty() || !missing.1.is_empty() {
-        let mut registered: Vec<String> = Vec::new();
-        for (kind, list) in [(Kind::Hyphenation, missing.0.clone()), (Kind::Segmentation, missing.1.clone())] {
-            if list.is_empty() { continue; }
-            let hints = if kind == Kind::Hyphenation { &mut hints } else { &mut hint_seg };
-            let flag = if kind == Kind::Hyphenation { "--hyphenation" } else { "--segmentation" };
-            for tag in list.split(", ").map(str::to_string).collect::<Vec<_>>() {
-                if let Some((path, _)) = &store.lock {
-                    hints.push(format!("{tag} is not locked in {}; `nome resources pin {tag}` adds it", path.display()));
-                    continue;
-                }
-                let found = if kind == Kind::Hyphenation { store.catalogue.hyphenation_for(&tag) } else { store.catalogue.segmentation_for(&tag) };
-                let Some((entry, matched)) = found else {
-                    hints.push(format!("nome's catalogue has no {} dictionary for {tag}; register a file with {flag} {tag}=PATH", kind.name()));
-                    continue;
-                };
-                let key = format!("{}={matched}", entry.id);
-                if registered.contains(&key) { continue; }
-                match store.get(entry) {
-                    Ok(data) => {
-                        register(&mut cfg, &kind, &entry.id, &[matched.clone()], &entry.format, &data)?;
-                        registered.push(key);
-                    }
-                    Err(e) => hints.push(format!("{e}; `nome resources fetch {tag}` downloads {}", entry.id)),
-                }
+    let notes = packs.as_ref().map(|p| p.take_notes()).unwrap_or_default();
+    for (kind, list) in [(Kind::Hyphenation, missing.0.clone()), (Kind::Segmentation, missing.1.clone())] {
+        let hints = if kind == Kind::Hyphenation { &mut hints } else { &mut hint_seg };
+        let flag = if kind == Kind::Hyphenation { "--hyphenation" } else { "--segmentation" };
+        for tag in list.split(", ").filter(|t| !t.is_empty() && !t.contains(';')).map(str::to_string).collect::<Vec<_>>() {
+            if let Some((path, _)) = &store.lock {
+                hints.push(format!("{tag} is not locked in {}; `nome resources pin {tag}` adds it", path.display()));
+                continue;
+            }
+            let found = if kind == Kind::Hyphenation { store.catalogue.hyphenation_for(&tag) } else { store.catalogue.segmentation_for(&tag) };
+            let Some((entry, _)) = found else {
+                hints.push(format!("nome's catalogue has no {} dictionary for {tag}; register a file with {flag} {tag}=PATH", kind.name()));
+                continue;
+            };
+            let why = notes.iter().find(|n| n.contains(&format!(":{}", entry.id))).cloned().unwrap_or_default();
+            if entry.fetch_only && why.starts_with("pack-declined:") {
+                hints.push(format!("{} is {}, which nome does not redistribute; `--accept-licences` (or `nome resources fetch {tag}`) fetches it from {}", entry.id, entry.licence, entry.url));
+            } else if why.starts_with("pack-fetch-unavailable:") {
+                hints.push(format!("{} is not cached and the network is off; `nome resources fetch {tag}` downloads {}", entry.id, entry.id));
+            } else {
+                hints.push(format!("{why}; `nome resources fetch {tag}` downloads {}", entry.id));
             }
         }
-        if !registered.is_empty() {
-            (bytes, glyphs, missing, _) = render_once(&cfg, &source);
-        }
+    }
+    for n in notes.iter().filter(|n| n.contains(":font/")) {
+        let name = n.split(":font/").nth(1).and_then(|r| r.split(|c| c == ':' || c == ';').next()).unwrap_or("");
+        eprintln!("nome: hint: `--font-pack {name}` (or `--fetch-fonts`) draws what {n} names");
     }
     if let Some(g) = glyphs { eprintln!("{g}"); }
     for line in prince.lines() { eprintln!("nome: warning: prince-compat: {line}"); }

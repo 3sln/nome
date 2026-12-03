@@ -1,0 +1,101 @@
+;; D1462: pack requests' kin -- what a render's warnings come to, the action
+;; table (emon's `ad-pack-action`), the fetch policy, the integrity verdict
+;; and the notes. Digests are FIPS 180-4's own `abc` example.
+(ns nome.packreqtest
+  (:require [nome.lang :refer [I32 Blob Cells Bytes new-cells new-bytes bytes-push bytes-blob bytes-len bytes-at]]
+            [nome.port :refer [cells-at cells-len blob-len blob-u8]]
+            [nome.test :refer [deftest assert-eq text-blob]]
+            [nome.packreq :refer [pq-builtin pq-requests pq-action pq-verify pq-url-ok pq-note pq-font-packs
+                                  pq-never pq-cache pq-auto pq-defer pq-fetch pq-provide pq-decline
+                                  pq-go-unread pq-go-use pq-go-fetch pq-go-install pq-go-declined pq-go-unavailable
+                                  pq-note-declined pq-note-hash-mismatch]]
+            [kin.lang :refer [defn return let set while if do comment + - * < >= == !=]]))
+
+(defn ^I32 has [^Blob hay ^Blob needle]
+  (comment "1 when `needle` occurs in `hay`.")
+  (let [^:mut ^I32 i 0]
+    (while (< (+ i (blob-len needle)) (+ (blob-len hay) 1))
+      (let [^:mut ^I32 j 0 ^:mut ^I32 ok 1]
+        (while (< j (blob-len needle))
+          (do (if (!= (blob-u8 hay (+ i j)) (blob-u8 needle j)) (set ok 0))
+              (set j (+ j 1))))
+        (if (== ok 1) (return 1))
+        (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 lines [^Bytes b]
+  (let [^:mut ^I32 i 0 ^:mut ^I32 n 0]
+    (while (< i (bytes-len b))
+      (do (if (== (bytes-at b i) 10) (set n (+ n 1)))
+          (set i (+ i 1))))
+    (return n)))
+
+(deftest test-pack-action-table
+  (assert-eq (pq-action 1 (pq-never) 0 (pq-defer) 0) (pq-go-use) "present is used, whatever the mode")
+  (assert-eq (pq-action 0 (pq-never) 1 (pq-fetch) 1) (pq-go-unread) "never asks nothing")
+  (assert-eq (pq-action 0 (pq-auto) 0 (pq-defer) 1) (pq-go-fetch) "auto without a hook fetches")
+  (assert-eq (pq-action 0 (pq-auto) 0 (pq-defer) 0) (pq-go-unavailable) "auto without a fetcher cannot")
+  (assert-eq (pq-action 0 (pq-cache) 0 (pq-defer) 1) (pq-go-unread) "cache without a hook leaves it")
+  (assert-eq (pq-action 0 (pq-cache) 1 (pq-fetch) 1) (pq-go-unavailable) "cache never uses the network")
+  (assert-eq (pq-action 0 (pq-auto) 1 (pq-provide) 0) (pq-go-install) "provide installs")
+  (assert-eq (pq-action 0 (pq-auto) 1 (pq-decline) 1) (pq-go-declined) "decline declines")
+  (assert-eq (pq-action 0 (pq-auto) 1 (pq-defer) 1) (pq-go-unread) "defer leaves it for this render"))
+
+(deftest test-pack-verify
+  (assert-eq (pq-verify (text-blob "abc") 3 (text-blob "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")) 0 "the pinned bytes")
+  (assert-eq (pq-verify (text-blob "abc") 3 (text-blob "BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD")) 0 "any hex case")
+  (assert-eq (pq-verify (text-blob "abd") 3 (text-blob "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")) 2 "one byte other")
+  (assert-eq (pq-verify (text-blob "abc") 3 (text-blob "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ae")) 2 "one digit other")
+  (assert-eq (pq-verify (text-blob "abcd") 3 (text-blob "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")) 1 "another size")
+  (assert-eq (pq-verify (text-blob "abc") 3 (text-blob "zz")) 2 "not a digest"))
+
+(deftest test-pack-url-policy
+  (assert-eq (pq-url-ok (text-blob "https://raw.githubusercontent.com/x")) 1 "https")
+  (assert-eq (pq-url-ok (text-blob "http://127.0.0.1:8080/x")) 1 "loopback http")
+  (assert-eq (pq-url-ok (text-blob "http://localhost/x")) 1 "localhost")
+  (assert-eq (pq-url-ok (text-blob "http://[::1]:9/x")) 1 "v6 loopback")
+  (assert-eq (pq-url-ok (text-blob "http://example.com/x")) 0 "plain http elsewhere")
+  (assert-eq (pq-url-ok (text-blob "http://localhost.example/x")) 0 "a host that only starts like loopback")
+  (assert-eq (pq-url-ok (text-blob "file:///etc/passwd")) 0 "file")
+  (assert-eq (pq-url-ok (text-blob "ftp://127.0.0.1/x")) 0 "ftp"))
+
+(deftest test-pack-font-classes
+  (let [^Cells p (new-cells)]
+    (assert-eq (pq-font-packs (text-blob "U+0915 U+4E2D U+0627") p) 3 "devanagari, cjk, arabic")
+    (assert-eq (cells-at p 0) 2 "devanagari first")
+    (assert-eq (cells-at p 1) 7 "han without kana is cjk-sc")
+    (assert-eq (cells-at p 2) 0 "then arabic"))
+  (let [^Cells q (new-cells)]
+    (assert-eq (pq-font-packs (text-blob "U+4E2D U+3042 U+AC00") q) 2 "kana and hangul")
+    (assert-eq (cells-at q 0) 5 "kana makes it cjk-jp")
+    (assert-eq (cells-at q 1) 6 "hangul is cjk-kr")))
+
+(deftest test-pack-requests-from-the-catalogue
+  (let [^Bytes cat (new-bytes) ^Bytes out (new-bytes)]
+    (pq-builtin cat)
+    (assert-eq (pq-requests (text-blob "") (text-blob "") (text-blob "") (text-blob "") (bytes-blob cat) (text-blob "") 0 out) 0 "nothing missing asks nothing")
+    (assert-eq (pq-requests (text-blob "pl, de-ch, xx, pl; and more") (text-blob "lo") (text-blob "U+0627")
+                            (text-blob "") (bytes-blob cat) (text-blob "") 0 out) 4 "pl, de-CH, lo, arabic; xx has no row")
+    (assert-eq (lines out) 4 "a line each")
+    (assert-eq (has (bytes-blob out) (text-blob "missing-hyphenation\tpl\thyphenation\thyph-utf8/pl\tpl\ttex\t")) 1 "pl's request")
+    (assert-eq (has (bytes-blob out) (text-blob "\tlibreoffice/de_CH\tde-CH\tdic\t")) 1 "the longest tag wins")
+    (assert-eq (has (bytes-blob out) (text-blob "LGPL-2.0-or-later\tfetch-only\t")) 1 "a copyleft-only row says so")
+    (assert-eq (has (bytes-blob out) (text-blob " https://cdn.jsdelivr.net/gh/hyphenation/tex-hyphen@5684c0f51c0b81133db2efbe60a408b4155a3ff5/hyph-utf8/")) 1 "the jsDelivr fallback")
+    (assert-eq (has (bytes-blob out) (text-blob "missing-segmentation\tlo\tsegmentation\ticu/laodict\t")) 1 "a word list")
+    (assert-eq (has (bytes-blob out) (text-blob "missing-glyphs\tarabic\tfont\tfont/arabic\t")) 1 "a font pack")
+    (assert-eq (has (bytes-blob out) (text-blob "\tno hyphenation for pl: hyphens: auto breaks only at soft hyphens\n")) 1 "the fallback"))
+  (let [^Bytes cat2 (new-bytes) ^Bytes out2 (new-bytes)]
+    (pq-builtin cat2)
+    (assert-eq (pq-requests (text-blob "de") (text-blob "") (text-blob "U+0627") (text-blob "font/arabic\n")
+                            (bytes-blob cat2) (text-blob "https://m.example/, http://127.0.0.1/{id}?{sha}") 1 out2) 1 "a registered pack is not asked again")
+    (assert-eq (has (bytes-blob out2) (text-blob "\thyph-utf8/de-1996\tde\t")) 1 "a pack's member answers its tag")
+    (assert-eq (has (bytes-blob out2) (text-blob "raw.githubusercontent")) 0 "replace drops the pinned URLs")
+    (assert-eq (has (bytes-blob out2) (text-blob "\thttps://m.example/sha256/374ad1ce3263f8a2791ec070ef9b516c532dae64456f3fb656e617e8ae53a9d3 http://127.0.0.1/hyph-utf8/de-1996?374ad1ce")) 1 "a base and a template mirror")))
+
+(deftest test-pack-notes
+  (let [^Bytes out (new-bytes)]
+    (pq-note (pq-note-declined) (text-blob "hyph-utf8/cs") (text-blob "") (text-blob "no hyphenation for cs") out)
+    (assert-eq (has (bytes-blob out) (text-blob "pack-declined:hyph-utf8/cs; fallback: no hyphenation for cs")) 1 "a declined note"))
+  (let [^Bytes out2 (new-bytes)]
+    (pq-note (pq-note-hash-mismatch) (text-blob "font/thai") (text-blob "u: SHA-256 mismatch") (text-blob "f") out2)
+    (assert-eq (has (bytes-blob out2) (text-blob "pack-hash-mismatch:font/thai: u: SHA-256 mismatch; fallback: f")) 1 "a detail")))

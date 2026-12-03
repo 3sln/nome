@@ -68,3 +68,29 @@ schemes are opt-in. Pin resource bytes and keep bundled fonts for the
 the local packaged artifact and compares its PDF with the checked-in invoice.
 Platform-specific install commands above are instructions, not a claim of
 executed Windows/Linux validation.
+
+## Pack requests
+
+A render whose warnings name a missing hyphenation dictionary, word list or
+font can ask for it from nome's pinned catalogue (D1462; emon's pack SDK in
+nome's names). The default asks nothing; give the config a `Packs` to answer:
+the hook fetches, provides bytes, declines or defers each request; every byte
+is checked against the request's size and SHA-256; what is obtained is
+cached (the `nome` command's cache) and the document rendered again, and what
+is not falls back with a note. A request whose `redistributable` is false is
+copyleft-only and the end user's choice: show its licence and URL. See
+[settings](../settings.md#pack-requests).
+
+```go unverified: a sketch of the calls; bb packs drives them in every binding
+pk := nome.DefaultPacks() // AUTO, the HTTP fetcher, the nome command's cache
+pk.OnPackNeeded(func(r nome.PackRequest) nome.PackDecision {
+    if !r.Redistributable { // GPL/LGPL: show r.Licence and r.URLs, ask the user
+        return nome.PackDecision{Action: nome.PackDecline}
+    }
+    return nome.PackDecision{Action: nome.PackFetch}
+})
+pk.OnPackStatus(func(s nome.PackStatus) { log.Println(s.Pack, s.State, s.Source) })
+cfg := nome.NewConfig().Packs(pk)
+pdf := nome.New(cfg).Render(source, medium)
+for _, n := range pk.TakeNotes() { log.Println(n) } // pack-declined:...; fallback: ...
+```

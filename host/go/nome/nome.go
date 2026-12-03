@@ -550,6 +550,9 @@ type Config struct {
 	// reads its random bytes. Nil is the default, the platform's CSPRNG
 	// (`crypto/rand`); `Entropy` replaces it and `FixedEntropy` fixes it.
 	entropy func([]byte) error
+	// answer is the pack requests' answerer (D1462, `Config.Packs`); nil
+	// asks nothing.
+	answer *Packs
 }
 
 // Entropy replaces the random source an encrypting emit reads (SPEC §8's
@@ -692,6 +695,12 @@ func (c *Config) Pack(pack []byte) error {
 	}
 	return nil
 }
+
+// Packs sets who answers this config's pack requests (D1462, packs.go): what
+// a render's warnings need from nome's catalogue, obtained, registered on a
+// copy of the config and rendered again by `Render`. Nil (the default) asks
+// nothing.
+func (c *Config) Packs(p *Packs) *Config { c.answer = p; return c }
 
 // Provider registers where an expander's `acquire` goes -- SPEC §2.0.2.
 // Nothing is registered by default, and with none an `acquire` answers nil
@@ -1157,7 +1166,13 @@ func New(cfg *Config) *Engine {
 	if cfg.hyph != nil {
 		hyphenreg.HrPack(cfg.hyph, pack)
 	}
+	// KEPT, a copy: a render whose pack requests were answered builds the
+	// next engine from it (`Engine.packed`).
 	copied.hyph = nil
+	if cfg.hyph != nil {
+		copied.hyph = port.NewCells()
+		port.CellsAppend(copied.hyph, cfg.hyph, 0, port.CellsLen(cfg.hyph))
+	}
 	copied.execution = port.NewExecutionContext(copied.settings, copied.limits).WithHyphenation(pack.V)
 	copied.execution.PublishDefaults()
 	copied.expanders = append([]registration(nil), cfg.expanders...)

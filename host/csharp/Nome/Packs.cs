@@ -1,0 +1,349 @@
+// PACK REQUESTS (B15, D1462): emon's pack SDK, mirrored; the Go host's
+// `packs.go` has the whole account. Kin (`nome.packreq`) says what a render's
+// warnings need, which action a hook's answer comes to, which URLs a fetcher
+// may use and whether bytes are the pinned ones; this is the I/O -- the hook,
+// the fetcher (HttpClient), the content-addressed cache the `nome` command
+// shares, and the callbacks. A config without `Packs`, or one in mode Never
+// (`new Packs()`'s), asks nothing and renders as it always did.
+namespace nome;
+
+public sealed class Packs {
+    // emon's modes: Never asks no hook and fetches nothing; Cache asks the
+    // hook and uses what is present, never the network; Auto fetches.
+    public const int Never = 1, Cache = 2, Auto = 3;
+
+    // A hook's answer. Defer (emon's none) leaves the pack missing for this
+    // render; Decline refuses it.
+    public sealed class PackDecision {
+        public const int DeferAction = 0, FetchAction = 1, ProvideAction = 2, DeclineAction = 3;
+        public readonly int Action;
+        public readonly byte[] Data;
+        private PackDecision(int action, byte[] data) { Action = action; Data = data; }
+        public static PackDecision Defer() => new(DeferAction, null);
+        public static PackDecision Fetch() => new(FetchAction, null);
+        public static PackDecision Provide(byte[] data) => new(ProvideAction, data);
+        public static PackDecision Decline() => new(DeclineAction, null);
+    }
+
+    // One resource a render needs (kin's request line). Redistributable
+    // false: copyleft-only, nome never ships it; the user's choice.
+    public sealed class PackRequest {
+        public readonly string Reason, Want, Kind, Pack, Tag, Format, Sha256, Licence, Version, Fallback;
+        public readonly long Bytes;
+        public readonly bool Redistributable;
+        public readonly System.Collections.Generic.IReadOnlyList<string> Urls;
+        internal PackRequest(string[] f) {
+            Reason = f[0]; Want = f[1]; Kind = f[2]; Pack = f[3]; Tag = f[4]; Format = f[5];
+            Bytes = long.Parse(f[6], System.Globalization.CultureInfo.InvariantCulture);
+            Sha256 = f[7].ToLowerInvariant(); Licence = f[8]; Redistributable = f[9] == "ship"; Version = f[10];
+            Urls = f[11].Split(' ', System.StringSplitOptions.RemoveEmptyEntries);
+            Fallback = f[12];
+        }
+    }
+
+    // emon's states plus Declined.
+    public const int Missing = 0, Queued = 1, Downloading = 2, Verifying = 3, Ready = 4, Failed = 5, Declined = 6;
+    static readonly string[] StateNames = { "missing", "queued", "downloading", "verifying", "ready", "failed", "declined" };
+    public static string StateName(int state) => StateNames[state];
+
+    // One status change; Source, on Ready: memory, cache, provided or download.
+    public sealed record PackStatus(string Pack, int State, long Done, long Total, string Mirror, string Reason, string Source);
+
+    // emon's download events.
+    public const int Start = 1, Progress = 2, Done = 3, Fail = 4, Cancelled = 5;
+    public sealed record PackEvent(int Kind, string Pack, long Done, long Total, string Mirror, string Message);
+
+    // One URL's bytes, at most `max`, calling `progress` as they arrive (true
+    // from it cancels: throw OperationCanceledException).
+    public delegate byte[] PackFetcher(string url, long max, System.Func<long, bool> progress);
+
+    int mode = Never;
+    System.Func<PackRequest, PackDecision> hook;
+    PackFetcher fetcher;
+    string cacheDir = DefaultCacheDir();
+    string mirrors = "";
+    bool replace;
+    byte[] catalogue;
+    System.Func<PackEvent, bool> onEvent;
+    System.Action<PackStatus> onStatus;
+    readonly System.Collections.Generic.List<string> notes = new();
+    readonly System.Collections.Generic.Dictionary<string, byte[]> memory = new();
+    readonly object gate = new();
+
+    // Mode Never, the default cache directory, no fetcher.
+    public Packs() { }
+
+    // The turnkey set: Auto, HttpFetcher and the default cache.
+    public static Packs Defaults() => new Packs().Mode(Auto).Fetcher(HttpFetcher());
+
+    public Packs Mode(int m) { mode = m; return this; }
+    public int Mode() => mode;
+    // The hook, asked for every request that is not present (unless Never). One that throws declines.
+    public Packs OnPackNeeded(System.Func<PackRequest, PackDecision> f) { hook = f; return this; }
+    public Packs Fetcher(PackFetcher f) { fetcher = f; return this; }
+    // The cache root (null: none); files at ROOT/resources/sha256/HEX.
+    public Packs CacheDir(string dir) { cacheDir = dir; return this; }
+    // The app's mirrors, after the catalogue's URLs or (replace) instead of
+    // them: a base (BASE/sha256/HEX) or a template with {sha}, {id}, {name}.
+    public Packs Mirrors(System.Collections.Generic.IEnumerable<string> list, bool replace) {
+        mirrors = string.Join("\n", list); this.replace = replace; return this;
+    }
+    // A replacement catalogue in release/resources.tsv's format (null: nome's).
+    public Packs Catalogue(byte[] tsv) { catalogue = tsv; return this; }
+    public Packs OnPackEvent(System.Func<PackEvent, bool> f) { onEvent = f; return this; }
+    public Packs OnPackStatus(System.Action<PackStatus> f) { onStatus = f; return this; }
+
+    // Drains the diagnostics: `pack-WHAT:ID[: DETAIL]; fallback: ...`.
+    public System.Collections.Generic.List<string> TakeNotes() {
+        lock (gate) { var n = new System.Collections.Generic.List<string>(notes); notes.Clear(); return n; }
+    }
+
+    // The `nome` command's cache root: NOME_CACHE_DIR, else an absolute
+    // $XDG_CACHE_HOME/nome, else ~/Library/Caches/nome on macOS,
+    // %LOCALAPPDATA%\nome\cache on Windows, ~/.cache/nome.
+    public static string DefaultCacheDir() {
+        var d = System.Environment.GetEnvironmentVariable("NOME_CACHE_DIR");
+        if (!string.IsNullOrEmpty(d)) return d;
+        var x = System.Environment.GetEnvironmentVariable("XDG_CACHE_HOME");
+        if (!string.IsNullOrEmpty(x) && System.IO.Path.IsPathRooted(x)) return System.IO.Path.Combine(x, "nome");
+        if (System.OperatingSystem.IsWindows()) {
+            var l = System.Environment.GetEnvironmentVariable("LOCALAPPDATA");
+            return string.IsNullOrEmpty(l) ? null : System.IO.Path.Combine(l, "nome", "cache");
+        }
+        var home = System.Environment.GetEnvironmentVariable("HOME");
+        if (string.IsNullOrEmpty(home)) return null;
+        return System.OperatingSystem.IsMacOS() ? System.IO.Path.Combine(home, "Library", "Caches", "nome")
+                                                : System.IO.Path.Combine(home, ".cache", "nome");
+    }
+
+    static byte[] builtin;
+
+    // The pinned catalogue (release/resources.tsv without its comments).
+    public static byte[] BuiltinCatalogue() {
+        lock (StateNames) {
+            if (builtin == null) {
+                var b = nome.Port.NewBytes();
+                nome.Packreq.PqBuiltin(b);
+                builtin = (byte[]) nome.Port.BytesBlob(b).Clone();
+            }
+            return builtin;
+        }
+    }
+
+    static byte[] U(string s) => System.Text.Encoding.UTF8.GetBytes(s);
+    static readonly string[] FontPacks = { "arabic", "hebrew", "devanagari", "bengali", "thai", "cjk-jp", "cjk-kr", "cjk-sc", "cjk-tc" };
+
+    // What `proj` needs that `cfg` has not registered.
+    public System.Collections.Generic.List<PackRequest> Requests(Engine.Config cfg, Projection proj) {
+        var reqs = new System.Collections.Generic.List<PackRequest>();
+        if (proj.MissingHyphenationText.Length == 0 && proj.MissingSegmentationText.Length == 0 && proj.MissingText.Length == 0) return reqs;
+        var have = new System.Text.StringBuilder();
+        foreach (var name in FontPacks)
+            if (cfg.FontPackBytes.ContainsKey(nome.Bundledfonts.BfPackId(U(name)))) have.Append("font/").Append(name).Append('\n');
+        var b = nome.Port.NewBytes();
+        nome.Packreq.PqRequests(U(proj.MissingHyphenationText), U(proj.MissingSegmentationText), U(proj.MissingText),
+            U(have.ToString()), catalogue ?? BuiltinCatalogue(), U(mirrors), replace ? 1 : 0, b);
+        foreach (var line in System.Text.Encoding.UTF8.GetString(nome.Port.BytesBlob(b)).Split('\n')) {
+            var f = line.Split('\t');
+            if (f.Length == 13) reqs.Add(new PackRequest(f));
+        }
+        return reqs;
+    }
+
+    // Answers what `proj` needs and registers each pack it obtains on `cfg`;
+    // answers how many. A request that ends without bytes leaves a note.
+    public int Answer(Engine.Config cfg, Projection proj) {
+        if (mode == Never) return 0;
+        lock (gate) {
+            int n = 0;
+            foreach (var r in Requests(cfg, proj)) {
+                var data = Obtain(r);
+                if (data == null) continue;
+                try {
+                    switch (r.Kind) {
+                        case "hyphenation": cfg.Hyphenation(r.Tag, r.Format, data); break;
+                        case "segmentation": cfg.Segmentation(r.Tag, r.Format, data); break;
+                        case "font": cfg.FontPack(r.Tag, data); break;
+                        default: throw new System.ArgumentException("a " + r.Kind + " cannot be registered");
+                    }
+                    n++;
+                } catch (System.ArgumentException e) {
+                    Status(r, Failed, 0, "", e.Message, "");
+                    Note(nome.Packreq.PqNoteRegisterFailed(), r, e.Message);
+                }
+            }
+            return n;
+        }
+    }
+
+    void Status(PackRequest r, int state, long done, string mirror, string reason, string source) =>
+        onStatus?.Invoke(new PackStatus(r.Pack, state, done, r.Bytes, mirror, reason, source));
+
+    bool Event(PackRequest r, int kind, long done, string mirror, string message) =>
+        onEvent != null && onEvent(new PackEvent(kind, r.Pack, done, r.Bytes, mirror, message));
+
+    void Note(int what, PackRequest r, string detail) {
+        var b = nome.Port.NewBytes();
+        nome.Packreq.PqNote(what, U(r.Pack), U(detail), U(r.Fallback), b);
+        notes.Add(System.Text.Encoding.UTF8.GetString(nome.Port.BytesBlob(b)));
+    }
+
+    static string Verify(byte[] data, PackRequest r) {
+        int v = nome.Packreq.PqVerify(data, (int) r.Bytes, U(r.Sha256));
+        if (v == 0) return null;
+        if (v == 1) return "size mismatch: expected " + r.Bytes + " bytes, got " + data.Length;
+        return "SHA-256 mismatch";
+    }
+
+    string CachePath(string sha) =>
+        cacheDir == null || sha.Length != 64 ? null : System.IO.Path.Combine(cacheDir, "resources", "sha256", sha);
+
+    byte[] CacheRead(PackRequest r) {
+        var path = CachePath(r.Sha256);
+        if (path == null || !System.IO.File.Exists(path)) return null;
+        byte[] b;
+        try { b = System.IO.File.ReadAllBytes(path); } catch (System.Exception) { return null; }
+        Status(r, Verifying, b.Length, "", "", "cache");
+        if (Verify(b, r) != null) {
+            try { System.IO.File.Delete(path); } catch (System.Exception) { }
+            return null;
+        }
+        return b;
+    }
+
+    static long next;
+
+    void CacheWrite(PackRequest r, byte[] b) {
+        var dst = CachePath(r.Sha256);
+        if (dst == null) return;
+        var tmp = System.IO.Path.Combine(cacheDir, "resources", "tmp");
+        var part = System.IO.Path.Combine(tmp, System.Environment.ProcessId + "-" + System.DateTime.UtcNow.Ticks + "-"
+            + System.Threading.Interlocked.Increment(ref next) + ".part");
+        try {
+            System.IO.Directory.CreateDirectory(tmp);
+            System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(dst));
+            System.IO.File.WriteAllBytes(part, b);
+            System.IO.File.Move(part, dst, true);
+        } catch (System.Exception) {
+            try { System.IO.File.Delete(part); } catch (System.Exception) { }
+        }
+    }
+
+    byte[] Keep(PackRequest r, byte[] data, string source) {
+        var b = (byte[]) data.Clone();
+        memory[r.Sha256] = b;
+        CacheWrite(r, b);
+        Status(r, Ready, r.Bytes, "", "", source);
+        return b;
+    }
+
+    // One request's bytes, verified, or null.
+    byte[] Obtain(PackRequest r) {
+        if (memory.TryGetValue(r.Sha256, out var m)) { Status(r, Ready, r.Bytes, "", "", "memory"); return m; }
+        var c = CacheRead(r);
+        if (c != null) { memory[r.Sha256] = c; Status(r, Ready, r.Bytes, "", "", "cache"); return c; }
+        int answer = PackDecision.DeferAction, hooked = 0;
+        byte[] provided = null;
+        if (mode != Never && hook != null) {
+            hooked = 1;
+            try {
+                var d = hook(r);
+                answer = d?.Action ?? PackDecision.DeferAction;
+                provided = d?.Data;
+            } catch (System.Exception) {
+                answer = PackDecision.DeclineAction;
+            }
+        }
+        int go = nome.Packreq.PqAction(0, mode, hooked, answer, fetcher != null ? 1 : 0);
+        if (go == nome.Packreq.PqGoDeclined()) {
+            Status(r, Declined, 0, "", "", "");
+            Note(nome.Packreq.PqNoteDeclined(), r, "");
+        } else if (go == nome.Packreq.PqGoUnavailable()) {
+            var why = mode != Auto ? "the network is not used in this mode" : "no fetcher";
+            Status(r, Failed, 0, "", why, "");
+            Note(nome.Packreq.PqNoteUnavailable(), r, why);
+        } else if (go == nome.Packreq.PqGoInstall()) {
+            Status(r, Verifying, 0, "", "", "");
+            var p = provided ?? System.Array.Empty<byte>();
+            var why = Verify(p, r);
+            if (why != null) {
+                Status(r, Failed, 0, "", why, "");
+                Note(nome.Packreq.PqNoteProvideFailed(), r, why);
+                return null;
+            }
+            return Keep(r, p, "provided");
+        } else if (go == nome.Packreq.PqGoFetch()) {
+            return Download(r);
+        } else {
+            Status(r, Missing, 0, "", "", "");
+            Note(nome.Packreq.PqNoteDeferred(), r, "");
+        }
+        return null;
+    }
+
+    byte[] Download(PackRequest r) {
+        Status(r, Queued, 0, "", "", "");
+        int what = nome.Packreq.PqNoteFetchFailed();
+        var why = "no URL a fetcher may use";
+        foreach (var url in r.Urls) {
+            if (nome.Packreq.PqUrlOk(U(url)) != 1) continue;
+            Status(r, Downloading, 0, url, "", "");
+            if (Event(r, Start, 0, url, "")) return CancelledAt(r, url);
+            byte[] data;
+            try {
+                data = fetcher(url, r.Bytes, done => Event(r, Progress, done, url, ""));
+            } catch (System.OperationCanceledException) {
+                return CancelledAt(r, url);
+            } catch (System.Exception e) {
+                what = nome.Packreq.PqNoteFetchFailed();
+                why = url + ": " + e.Message;
+                Event(r, Fail, 0, url, why);
+                continue;
+            }
+            Status(r, Verifying, data.Length, url, "", "");
+            var v = Verify(data, r);
+            if (v != null) {
+                what = nome.Packreq.PqNoteHashMismatch();
+                why = url + ": " + v;
+                Event(r, Fail, 0, url, why);
+                continue;
+            }
+            Event(r, Done, r.Bytes, url, "");
+            return Keep(r, data, "download");
+        }
+        Status(r, Failed, 0, "", why, "");
+        Note(what, r, why);
+        return null;
+    }
+
+    byte[] CancelledAt(PackRequest r, string url) {
+        Event(r, Cancelled, 0, url, "");
+        Status(r, Failed, 0, url, "cancelled", "");
+        Note(nome.Packreq.PqNoteCancelled(), r, "");
+        return null;
+    }
+
+    // The default fetcher: a GET of a URL kin allows (HTTPS, or HTTP to a
+    // loopback host), no redirect followed, connecting within 20 s, read in
+    // 64 KiB chunks, refused past `max` bytes, anything but 200 an error.
+    public static PackFetcher HttpFetcher() {
+        var client = new System.Net.Http.HttpClient(new System.Net.Http.SocketsHttpHandler {
+            AllowAutoRedirect = false, UseProxy = false, ConnectTimeout = System.TimeSpan.FromSeconds(20),
+        }) { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
+        return (url, max, progress) => {
+            if (nome.Packreq.PqUrlOk(U(url)) != 1) throw new System.IO.IOException("not an https:// URL or a loopback http:// one");
+            using var resp = client.Send(new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Get, url),
+                System.Net.Http.HttpCompletionOption.ResponseHeadersRead);
+            if ((int) resp.StatusCode != 200) throw new System.IO.IOException("HTTP " + (int) resp.StatusCode);
+            using var input = resp.Content.ReadAsStream();
+            var output = new System.IO.MemoryStream();
+            var buf = new byte[64 << 10];
+            for (int n; (n = input.Read(buf, 0, buf.Length)) > 0; ) {
+                output.Write(buf, 0, n);
+                if (output.Length > max) throw new System.IO.IOException("more than the " + max + " bytes pinned");
+                if (progress != null && progress(output.Length)) throw new System.OperationCanceledException();
+            }
+            return output.ToArray();
+        };
+    }
+}

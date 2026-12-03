@@ -293,6 +293,23 @@ export class Config {
     this._resolvers = new Map();
     this._fontPacks = new Map();
     this._provider = null;
+    this._packs = null;
+  }
+
+  // Who answers this config's pack requests (D1462): a `Packs`, or null (the
+  // default), which asks nothing.
+  packs(p) { this._packs = p ?? null; return this; }
+
+  // A copy of this config whose registrations may grow without touching it.
+  _copy() {
+    const id = this._x.nome_config_clone(this._id);
+    if (id < 0) throw new Error("nome: no such config");
+    const c = new Config(this._nome, this._x, id);
+    for (const [k, v] of this._expanders) c._expanders.set(k, v);
+    for (const [k, v] of this._resolvers) c._resolvers.set(k, v);
+    for (const [k, v] of this._fontPacks) c._fontPacks.set(k, v);
+    c._provider = this._provider;
+    return c;
   }
 
   // An expander for a tag, in ONE CALL like the other four hosts' -- even though the
@@ -511,6 +528,8 @@ export class Config {
     for (const [scheme, f] of this._resolvers) e._resolvers.set(scheme, f);
     for (const [id, pack] of this._fontPacks) e._fontPacks.set(id, pack);
     e._provider = this._provider;
+    e._config = this;
+    e._packs = this._packs;
     return e;
   }
 }
@@ -614,6 +633,18 @@ export class Engine {
             this._x.nome_projection_drop(projection);
             projection = -1;
             continue;
+          }
+          // D1462: what the config's `Packs` obtained for this render's
+          // warnings, registered on a copy of the config and rendered again;
+          // with none, or nothing missing, this is the render it always was.
+          const next = this._packs ? await this._packs._answer(this, projection) : null;
+          if (next) {
+            const again = next.build();
+            const out = await again.render(source, medium);
+            this.missingHyphenation = again.missingHyphenation;
+            this.missingSegmentation = again.missingSegmentation;
+            this.princeCompat = again.princeCompat;
+            return out;
           }
           started=performance.now();
           this._nome._entropy();
@@ -1111,4 +1142,356 @@ export class Document {
   // JavaScript object can reach: the handle table on the other side keeps it alive
   // until this says otherwise.
   drop() { this._x.nome_drop(this._h); }
+}
+
+// --- PACK REQUESTS (B15, D1462) ------------------------------------------------
+//
+// emon's pack SDK, mirrored; the Go host's `packs.go` has the whole account. A
+// render whose warnings name a missing dictionary, word list or font asks the
+// config's `Packs`: the module (kin's `nome.packreq`) writes the requests from
+// nome's catalogue -- id, kind, tag, format, size, SHA-256, licence, whether
+// nome may redistribute it, URLs best first, the fallback -- and this side
+// answers them: from memory, from the cache (Cache Storage, IndexedDB, a node
+// directory in the `nome` command's layout, or the embedder's own), from the
+// hook (which may be `async`) or through the fetcher, every byte checked by
+// the module before it is cached or registered. What is answered is registered
+// on a copy of the config and the document rendered again; what is not falls
+// back, with a note. A config without `packs`, or a `Packs` in mode `never`
+// (`new Packs()`'s), asks nothing and renders as it always did.
+
+const PACK_STATES = ["missing", "queued", "downloading", "verifying", "ready", "failed", "declined"];
+const PACK_MODES = { never: 1, cache: 2, auto: 3 };
+const PACK_ANSWERS = { defer: 0, fetch: 1, provide: 2, decline: 3 };
+
+export class PackCancelled extends Error {
+  constructor() { super("cancelled"); this.name = "PackCancelled"; }
+}
+
+// The default fetcher: a GET of a URL the module allows (HTTPS, or HTTP to a
+// loopback host), no redirect followed, read as it arrives, refused past `max`
+// bytes; `progress(done)` answering true cancels.
+export function httpPackFetcher() {
+  return async (url, max, progress) => {
+    const response = await fetch(url, { redirect: "manual" });
+    if (response.status !== 200) throw new Error("HTTP " + response.status);
+    const reader = response.body.getReader();
+    const parts = [];
+    let done = 0;
+    for (;;) {
+      const { value, done: end } = await reader.read();
+      if (end) break;
+      parts.push(value);
+      done += value.length;
+      if (done > max) { await reader.cancel(); throw new Error("more than the " + max + " bytes pinned"); }
+      if (progress && progress(done)) { await reader.cancel(); throw new PackCancelled(); }
+    }
+    const out = new Uint8Array(done);
+    let at = 0;
+    for (const p of parts) { out.set(p, at); at += p.length; }
+    return out;
+  };
+}
+
+// A node directory in the `nome` command's layout: ROOT/resources/sha256/HEX,
+// written through a temporary file renamed into place.
+export function nodePackCache(root) {
+  let n = 0;
+  const parts = async () => [await import("node:fs/promises"), await import("node:path")];
+  return {
+    async get(sha) {
+      const [fs, path] = await parts();
+      try { return new Uint8Array(await fs.readFile(path.join(root, "resources", "sha256", sha))); } catch { return null; }
+    },
+    async put(sha, bytes) {
+      const [fs, path] = await parts();
+      const tmp = path.join(root, "resources", "tmp");
+      const part = path.join(tmp, `${process.pid}-${Date.now()}-${++n}.part`);
+      await fs.mkdir(tmp, { recursive: true });
+      await fs.mkdir(path.join(root, "resources", "sha256"), { recursive: true });
+      await fs.writeFile(part, bytes);
+      await fs.rename(part, path.join(root, "resources", "sha256", sha)).catch(() => fs.rm(part, { force: true }));
+    },
+    async delete(sha) {
+      const [fs, path] = await parts();
+      await fs.rm(path.join(root, "resources", "sha256", sha), { force: true });
+    },
+  };
+}
+
+// The `nome` command's cache root, as the native hosts name it.
+export async function defaultNodePackCacheDir() {
+  const env = process.env, path = await import("node:path"), os = await import("node:os");
+  if (env.NOME_CACHE_DIR) return env.NOME_CACHE_DIR;
+  if (env.XDG_CACHE_HOME && path.isAbsolute(env.XDG_CACHE_HOME)) return path.join(env.XDG_CACHE_HOME, "nome");
+  if (process.platform === "win32") return env.LOCALAPPDATA ? path.join(env.LOCALAPPDATA, "nome", "cache") : null;
+  const home = os.homedir();
+  if (!home) return null;
+  return process.platform === "darwin" ? path.join(home, "Library", "Caches", "nome") : path.join(home, ".cache", "nome");
+}
+
+// The browser's Cache Storage, under a synthetic URL per digest.
+export function cacheStoragePackCache(name = "nome-packs") {
+  const key = (sha) => "https://nome-packs.invalid/sha256/" + sha;
+  return {
+    async get(sha) {
+      const r = await (await caches.open(name)).match(key(sha));
+      return r ? new Uint8Array(await r.arrayBuffer()) : null;
+    },
+    async put(sha, bytes) { await (await caches.open(name)).put(key(sha), new Response(bytes)); },
+    async delete(sha) { await (await caches.open(name)).delete(key(sha)); },
+  };
+}
+
+// IndexedDB: database `nome-packs`, store `files`, keyed by digest.
+export function indexedDBPackCache(name = "nome-packs") {
+  const open = () => new Promise((ok, no) => {
+    const r = indexedDB.open(name, 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("files");
+    r.onsuccess = () => ok(r.result);
+    r.onerror = () => no(r.error);
+  });
+  const run = async (mode, f) => {
+    const db = await open();
+    return new Promise((ok, no) => {
+      const t = db.transaction("files", mode);
+      const r = f(t.objectStore("files"));
+      t.oncomplete = () => { db.close(); ok(r.result); };
+      t.onerror = () => { db.close(); no(t.error); };
+    });
+  };
+  return {
+    async get(sha) { const v = await run("readonly", (s) => s.get(sha)); return v ? new Uint8Array(v) : null; },
+    async put(sha, bytes) { await run("readwrite", (s) => s.put(bytes, sha)); },
+    async delete(sha) { await run("readwrite", (s) => s.delete(sha)); },
+  };
+}
+
+// The first cache this platform has: Cache Storage, IndexedDB, a node
+// directory (the `nome` command's), else none.
+export async function detectPackCache() {
+  if (typeof caches !== "undefined" && caches?.open) return cacheStoragePackCache();
+  if (typeof indexedDB !== "undefined") return indexedDBPackCache();
+  if (typeof process !== "undefined" && process.versions?.node) {
+    const dir = await defaultNodePackCacheDir();
+    if (dir) return nodePackCache(dir);
+  }
+  return null;
+}
+
+export class Packs {
+  static NEVER = 1;
+  static CACHE = 2;
+  static AUTO = 3;
+
+  // Mode `never`, the platform's cache (`detectPackCache`), no fetcher.
+  constructor() {
+    this._mode = 1;
+    this._hook = null;
+    this._fetcher = null;
+    this._cache = undefined;
+    this._mirrors = "";
+    this._replace = false;
+    this._catalogue = null;
+    this._events = new Set();
+    this._statuses = new Set();
+    this._notes = [];
+    this._memory = new Map();
+    this._turn = Promise.resolve();
+  }
+
+  // The turnkey set: `auto`, `httpPackFetcher` and the platform's cache.
+  static defaults() { return new Packs().mode("auto").fetcher(httpPackFetcher()); }
+
+  static stateName(state) { return PACK_STATES[state]; }
+
+  // `never` asks no hook and fetches nothing; `cache` asks the hook and uses
+  // what is present, never the network; `auto` fetches.
+  mode(m) { this._mode = typeof m === "string" ? PACK_MODES[m] : m; return this; }
+  // The hook, asked for every request that is not present (unless `never`);
+  // answers `{action: "fetch" | "provide" | "decline" | "defer", data?}`, or a
+  // promise of one. One that throws declines.
+  onPackNeeded(f) { this._hook = f; return this; }
+  fetcher(f) { this._fetcher = f; return this; }
+  // `{get(sha), put(sha, bytes), delete?(sha)}`, or null for none.
+  cache(c) { this._cache = c; return this; }
+  // The app's mirrors, after the catalogue's URLs or (replace) instead of
+  // them: a base (BASE/sha256/HEX) or a template with {sha}, {id}, {name}.
+  mirrors(list, replace = false) { this._mirrors = list.join("\n"); this._replace = replace; return this; }
+  // A replacement catalogue in release/resources.tsv's format.
+  catalogue(tsv) { this._catalogue = tsv; return this; }
+  // `f(event)` per download event; answering true cancels. Answers an unsubscribe.
+  onPackEvent(f) { this._events.add(f); return () => this._events.delete(f); }
+  onPackStatus(f) { this._statuses.add(f); return () => this._statuses.delete(f); }
+  // Drains the diagnostics: `pack-WHAT:ID[: DETAIL]; fallback: ...`.
+  takeNotes() { const n = this._notes; this._notes = []; return n; }
+
+  _status(r, state, done, mirror, reason, source) {
+    for (const f of this._statuses) f({ pack: r.pack, state, done, total: r.bytes, mirror, reason, source });
+  }
+  _event(r, kind, done, mirror, message) {
+    let stop = false;
+    for (const f of this._events) stop = f({ kind, pack: r.pack, done, total: r.bytes, mirror, message }) === true || stop;
+    return stop;
+  }
+  _note(nome, x, what, r, detail) {
+    const parts = [r.pack, detail, r.fallback].map((v) => nome._send(v));
+    try { this._notes.push(nome._said(x.nome_pack_note(what, ...parts.flat()))); }
+    finally { for (const [p, n] of parts) nome._free(p, n); }
+  }
+  _verify(nome, x, data, r) {
+    const parts = [data, r.sha256].map((v) => nome._send(v));
+    let v;
+    try { v = nome._guardCall(() => x.nome_pack_verify(parts[0][0], parts[0][1], r.bytes, parts[1][0], parts[1][1])); }
+    finally { for (const [p, n] of parts) nome._free(p, n); }
+    if (v === 0) return null;
+    return v === 1 ? `size mismatch: expected ${r.bytes} bytes, got ${data.length}` : "SHA-256 mismatch";
+  }
+  _urlOk(nome, x, url) {
+    const [p, n] = nome._send(url);
+    try { return x.nome_pack_url_ok(p, n) === 1; } finally { nome._free(p, n); }
+  }
+
+  // What a projection needs that `engine`'s config has not registered.
+  _requests(engine, projection) {
+    const nome = engine._nome, x = engine._x;
+    const have = [...engine._fontPacks.values()].map((e) => "font/" + e.pack + "\n").join("");
+    const parts = [have, this._catalogue ?? "", this._mirrors].map((v) => nome._send(v));
+    let text;
+    try {
+      text = nome._said(nome._guardCall(() => x.nome_pack_requests(projection, ...parts.flat(), this._replace ? 1 : 0)));
+    } finally { for (const [p, n] of parts) nome._free(p, n); }
+    return text.split("\n").map((l) => l.split("\t")).filter((f) => f.length === 13).map((f) => ({
+      reason: f[0], want: f[1], kind: f[2], pack: f[3], tag: f[4], format: f[5], bytes: Number(f[6]),
+      sha256: f[7].toLowerCase(), licence: f[8], redistributable: f[9] === "ship", version: f[10],
+      urls: f[11].split(" ").filter((u) => u), fallback: f[12],
+    }));
+  }
+
+  // What `projection` needs, obtained and registered on a copy of the
+  // engine's config; answers the copy, or null when nothing was registered.
+  // One render's requests at a time, as emon serialises its fetches.
+  async _answer(engine, projection) {
+    if (this._mode === 1) return null;
+    const reqs = this._requests(engine, projection);
+    if (reqs.length === 0) return null;
+    const turn = this._turn.then(async () => {
+      if (this._cache === undefined) this._cache = await detectPackCache();
+      let next = null;
+      for (const r of reqs) {
+        const data = await this._obtain(engine, r);
+        if (!data) continue;
+        const copy = next ?? engine._config._copy();
+        try {
+          if (r.kind === "hyphenation") copy.hyphenation(r.tag, r.format, data);
+          else if (r.kind === "segmentation") copy.segmentation(r.tag, r.format, data);
+          else if (r.kind === "font") copy.fontPack(r.tag, data);
+          else throw new Error("a " + r.kind + " cannot be registered");
+          next = copy;
+        } catch (error) {
+          this._status(r, 5, 0, "", error.message, "");
+          this._note(engine._nome, engine._x, 6, r, error.message);
+        }
+      }
+      return next;
+    });
+    this._turn = turn.catch(() => {});
+    return turn;
+  }
+
+  async _keep(engine, r, data, source) {
+    this._memory.set(r.sha256, data);
+    try { await this._cache?.put(r.sha256, data); } catch {}
+    this._status(r, 4, r.bytes, "", "", source);
+    return data;
+  }
+
+  async _obtain(engine, r) {
+    const nome = engine._nome, x = engine._x;
+    const m = this._memory.get(r.sha256);
+    if (m) { this._status(r, 4, r.bytes, "", "", "memory"); return m; }
+    let c = null;
+    try { c = await this._cache?.get(r.sha256); } catch {}
+    if (c) {
+      this._status(r, 3, c.length, "", "", "cache");
+      if (!this._verify(nome, x, c, r)) {
+        this._memory.set(r.sha256, c);
+        this._status(r, 4, r.bytes, "", "", "cache");
+        return c;
+      }
+      try { await this._cache.delete?.(r.sha256); } catch {}
+    }
+    let answer = 0, hooked = 0, provided = null;
+    if (this._mode !== 1 && this._hook) {
+      hooked = 1;
+      try {
+        const d = await this._hook(r);
+        answer = PACK_ANSWERS[d?.action] ?? 0;
+        provided = d?.data ?? null;
+      } catch { answer = 3; }
+    }
+    const go = x.nome_pack_action(0, this._mode, hooked, answer, this._fetcher ? 1 : 0);
+    if (go === 4) {
+      this._status(r, 6, 0, "", "", "");
+      this._note(nome, x, 1, r, "");
+    } else if (go === 5) {
+      const why = this._mode !== 3 ? "the network is not used in this mode" : "no fetcher";
+      this._status(r, 5, 0, "", why, "");
+      this._note(nome, x, 2, r, why);
+    } else if (go === 3) {
+      this._status(r, 3, 0, "", "", "");
+      const p = provided instanceof Uint8Array ? provided : new Uint8Array(0);
+      const why = this._verify(nome, x, p, r);
+      if (why) {
+        this._status(r, 5, 0, "", why, "");
+        this._note(nome, x, 5, r, why);
+        return null;
+      }
+      return this._keep(engine, r, p.slice(), "provided");
+    } else if (go === 2) {
+      return this._download(engine, r);
+    } else {
+      this._status(r, 0, 0, "", "", "");
+      this._note(nome, x, 0, r, "");
+    }
+    return null;
+  }
+
+  async _download(engine, r) {
+    const nome = engine._nome, x = engine._x;
+    this._status(r, 1, 0, "", "", "");
+    let what = 3, why = "no URL a fetcher may use";
+    for (const url of r.urls) {
+      if (!this._urlOk(nome, x, url)) continue;
+      this._status(r, 2, 0, url, "", "");
+      if (this._event(r, 1, 0, url, "")) return this._cancelled(engine, r, url);
+      let data;
+      try {
+        data = await this._fetcher(url, r.bytes, (done) => this._event(r, 2, done, url, ""));
+      } catch (error) {
+        if (error instanceof PackCancelled) return this._cancelled(engine, r, url);
+        what = 3; why = url + ": " + (error?.message ?? String(error));
+        this._event(r, 4, 0, url, why);
+        continue;
+      }
+      this._status(r, 3, data.length, url, "", "");
+      const v = this._verify(nome, x, data, r);
+      if (v) {
+        what = 4; why = url + ": " + v;
+        this._event(r, 4, 0, url, why);
+        continue;
+      }
+      this._event(r, 3, r.bytes, url, "");
+      return this._keep(engine, r, data, "download");
+    }
+    this._status(r, 5, 0, "", why, "");
+    this._note(nome, x, what, r, why);
+    return null;
+  }
+
+  _cancelled(engine, r, url) {
+    this._event(r, 5, 0, url, "");
+    this._status(r, 5, 0, url, "cancelled", "");
+    this._note(engine._nome, engine._x, 7, r, "");
+    return null;
+  }
 }

@@ -3025,7 +3025,14 @@ func (e *Engine) Render(source string, m Medium) []byte {
 	defer leave()
 	d := e.Expand(source)
 	d.Resolve(e)
-	return e.Emit(e.Project(d, m), d)
+	p := e.Project(d, m)
+	// D1462: what a `Packs` obtained for this render's warnings, registered
+	// on a copy of the config, and the document rendered again by it. With
+	// no `Packs`, or nothing missing, this is the render it always was.
+	if next := e.packed(p); next != nil {
+		return next.Render(source, m)
+	}
+	return e.Emit(p, d)
 }
 
 // Project runs SPEC 2.2's loop and answers the `Projection` it settled on.

@@ -2071,8 +2071,16 @@ for f in ('host/go/nome/document.go', 'host/go/nome/nome.go'):
         if m.group(1) is None or m.group(1) in TYPES:
             go.add(snake(m.group(2)))
 
-rs, cur = set(), None
+rs, cur, inner = set(), None, False
 for line in open('host/rust/src/nome.rs'):
+    # A NESTED MODULE (`pub mod packs`, D1462) is its own surface, as Go's
+    # packs.go is not read here either: its functions are not the types'.
+    if re.match(r'^pub mod \w+ \{', line):
+        inner = True
+    if inner:
+        if re.match(r'^\}', line):
+            inner = False
+        continue
     mi = re.match(r'^impl (?:\w+ for )?(\w+)', line)
     if mi:
         cur = mi.group(1)

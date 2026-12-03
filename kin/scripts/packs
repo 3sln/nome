@@ -1,0 +1,275 @@
+#!/usr/bin/env python3
+"""`bb packs` -- PACK REQUESTS (B15, D1462) in every binding.
+
+A render whose warnings name a missing dictionary or font asks the config's
+`Packs` (emon's pack SDK, mirrored) for it: kin (`nome.packreq`) writes the
+requests from nome's catalogue, the hosts answer them -- from memory, a
+content-addressed cache, the embedder's hook (provide, fetch, decline,
+defer) or the default fetcher -- verify every byte (kin's `pq-verify`),
+register what they got and render again.
+
+Each scenario runs in the four native drivers (`kin/scripts/driver build`,
+knobs NOME_PACK_*) and, with `--wasm` or NOME_PACKS_WASM=1, the WebAssembly
+SDK, against a LOOPBACK HTTP server only: a good mirror, a corrupt one (same
+size, other bytes), a missing one (404). Every host must print the same PDF
+-- the one registering the same bytes by hand gives, or the one nothing
+registered gives -- and the same hook calls, statuses, events and notes (a
+note's free-text detail aside). A config in mode NEVER renders the bytes a
+config without packs does.
+
+  kin/scripts/packs [DRIVERS_DIR]
+"""
+from pathlib import Path
+import hashlib, http.server, os, re, shutil, subprocess, sys, tempfile, threading
+
+ROOT = Path(__file__).resolve().parents[2]
+bad = []
+
+
+def check(ok, what, detail=''):
+    if ok:
+        print(f'  ok   {what}', flush=True)
+    else:
+        print(f'  FAIL {what}' + (f'\n    {detail}' if detail else ''), flush=True)
+        bad.append(what)
+
+
+def sha(b): return hashlib.sha256(b).hexdigest()
+
+
+args = [a for a in sys.argv[1:] if not a.startswith('--')]
+if args:
+    drivers = Path(args[0])
+else:
+    r = subprocess.run([str(ROOT / 'kin/scripts/driver'), 'build'], cwd=ROOT, capture_output=True, text=True)
+    m = re.search(r' (?:in|into) (\S+)', r.stdout)
+    if r.returncode or not m:
+        print('  FAIL the drivers did not build\n' + r.stdout[-3000:] + r.stderr[-3000:]); sys.exit(1)
+    drivers = Path(m[1])
+HOSTS = ['go', 'rust', 'java', 'csharp']
+
+work = Path(tempfile.mkdtemp(prefix='nome-packs.'))
+files = work / 'files'; files.mkdir()
+pl = (ROOT / 'test/hyphen/tex/hyph-sv.tex').read_bytes()
+dev = (ROOT / 'test/fonts/NotoSansDevanagari-Regular.ttf').read_bytes()
+for b in (pl, dev): (files / sha(b)).write_bytes(b)
+# The catalogue: a fetch-only (GPL) dictionary for Polish -- Swedish patterns
+# under a test id, so the bytes are vendored -- and nome's own Devanagari row.
+dev_row = next(l for l in (ROOT / 'release/resources.tsv').read_text().splitlines() if l.startswith('font\tfont/devanagari\t'))
+assert dev_row.split('\t')[5] == sha(dev), 'the vendored Devanagari face is the catalogue\'s'
+catalogue = work / 'catalogue.tsv'
+catalogue.write_text('# test catalogue\n' + '\t'.join(['hyphenation', 'test/pl', 'pl', 'tex', str(len(pl)), sha(pl), 'GPL-2.0-only',
+                                                       'fetch-only', 'test', 'https://packs.invalid/hyph-pl.tex']) + '\n' + dev_row + '\n')
+
+hits = {}
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+
+    def do_GET(self):
+        hits[self.path] = hits.get(self.path, 0) + 1
+        m = re.fullmatch(r'/(good|corrupt|missing)/sha256/([0-9a-f]{64})', self.path) or \
+            re.fullmatch(r'/(t)/[^?]+\?([0-9a-f]{64})', self.path)
+        data = (files / m[2]).read_bytes() if m and (files / m[2]).exists() and m[1] != 'missing' else None
+        if data is None:
+            self.send_response(404); self.send_header('Content-Length', '0'); self.end_headers(); return
+        if m[1] == 'corrupt': data = bytes(b ^ 1 for b in data)
+        self.send_response(200); self.send_header('Content-Length', str(len(data))); self.end_headers()
+        try: self.wfile.write(data)
+        except (BrokenPipeError, ConnectionResetError): pass
+
+
+server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+threading.Thread(target=server.serve_forever, daemon=True).start()
+base = f'http://127.0.0.1:{server.server_address[1]}'
+fixture = ROOT / 'test/packs/requests.html'
+
+
+def driver(host):
+    return drivers / ('render-java' if host == 'java' else 'driver-' + host)
+
+
+def render(host, env):
+    log = work / f'log-{host}.txt'
+    if log.exists(): log.unlink()
+    full = {k: v for k, v in os.environ.items() if not k.startswith('NOME_PACK')}
+    full.update(env, NOME_PACK_LOG=str(log), NOME_PACK_CATALOGUE=str(catalogue))
+    r = subprocess.run([str(driver(host)), '--stage=render', '--base=https://packs.test/', f'--root={fixture.parent}', str(fixture)],
+                       capture_output=True, env=full, timeout=900)
+    if r.returncode:
+        return None, ['ERROR ' + r.stderr.decode(errors='replace')[-1500:]]
+    n = list(map(int, r.stdout.split()))
+    lines = log.read_text().splitlines() if log.exists() else []
+    return bytes(n[1:]), [normal(l) for l in lines if l.strip()]
+
+
+def normal(line):
+    # A note's detail (a URL and a transport's error) is host wording; its
+    # kind, id and fallback are kin's.
+    m = re.fullmatch(r'note (pack-[a-z-]+:[^:;]+)(?:: .*?)?(; fallback: .*)', line)
+    return f'note {m[1]}{m[2]}' if m else line.rstrip()
+
+
+def wasm_render(env):
+    log = work / 'log-wasm.txt'
+    if log.exists(): log.unlink()
+    full = dict(os.environ, **env, NOME_PACK_LOG=str(log), NOME_PACK_CATALOGUE=str(catalogue))
+    r = subprocess.run(['node', str(ROOT / 'test/wasm/packs-requests.mjs'), str(wasm_sdk), str(wasm_module), str(fixture)],
+                       capture_output=True, env=full, timeout=900)
+    if r.returncode:
+        return None, ['ERROR ' + r.stderr.decode(errors='replace')[-1500:]]
+    pdf = r.stdout
+    lines = log.read_text().splitlines() if log.exists() else []
+    return pdf, [normal(l) for l in lines if l.strip()]
+
+
+PL = 'test/pl'
+DV = 'font/devanagari'
+FB_PL = '; fallback: no hyphenation for pl: hyphens: auto breaks only at soft hyphens'
+FB_DV = '; fallback: no font for devanagari text: its characters print as missing glyphs'
+HOOK_PL = 'hook test/pl hyphenation pl pl %d GPL-2.0-only false %%d' % len(pl)
+HOOK_DV = 'hook font/devanagari font devanagari devanagari %d OFL-1.1 true %%d' % len(dev)
+
+
+def fetched(pack, mirror, before=()):
+    return [f'status {pack} queued', *before, f'status {pack} downloading', f'event 1 {pack} {mirror}',
+            f'status {pack} verifying', f'event 3 {pack} {mirror}', f'status {pack} ready download']
+
+
+def mirror(kind, pack):
+    s = sha(pl if pack == PL else dev)
+    return f'{base}/{kind}/sha256/{s}'
+
+
+caches = {k: work / f'cache-{k}' for k in ['fetch', 'corrupt', 'auto', 'template', 'badfile']}
+good, corrupt, missing = f'{base}/good', f'{base}/corrupt', f'{base}/missing'
+# (name, env, PDF: 'base' or 'registered', expected log lines)
+SCENARIOS = [
+    ('never asks nothing and prints the bytes no Packs prints', {'NOME_PACK_MODE': 'never', 'NOME_PACK_HOOK': 'fetch'}, 'base', []),
+    ('provide: the hook\'s bytes are verified and registered', {'NOME_PACK_MODE': 'auto', 'NOME_PACK_HOOK': f'provide:{files}',
+                                                               'NOME_PACK_MIRRORS': good, 'NOME_PACK_CACHE': ''}, 'registered',
+     [HOOK_PL % 1, f'status {PL} verifying', f'status {PL} ready provided', HOOK_DV % 1, f'status {DV} verifying', f'status {DV} ready provided']),
+    ('provide with the wrong bytes falls back', {'NOME_PACK_MODE': 'auto', 'NOME_PACK_HOOK': f'provide:{work}/nothing',
+                                                'NOME_PACK_MIRRORS': good, 'NOME_PACK_CACHE': ''}, 'base',
+     [HOOK_PL % 1, f'status {PL} verifying', f'status {PL} failed', HOOK_DV % 1, f'status {DV} verifying', f'status {DV} failed',
+      f'note pack-provide-failed:{PL}{FB_PL}', f'note pack-provide-failed:{DV}{FB_DV}']),
+    ('decline falls back with a note', {'NOME_PACK_MODE': 'auto', 'NOME_PACK_HOOK': 'decline', 'NOME_PACK_MIRRORS': good,
+                                       'NOME_PACK_CACHE': ''}, 'base',
+     [HOOK_PL % 1, f'status {PL} declined', HOOK_DV % 1, f'status {DV} declined',
+      f'note pack-declined:{PL}{FB_PL}', f'note pack-declined:{DV}{FB_DV}']),
+    ('defer leaves it missing for this render', {'NOME_PACK_MODE': 'auto', 'NOME_PACK_HOOK': 'defer', 'NOME_PACK_MIRRORS': good,
+                                                'NOME_PACK_CACHE': ''}, 'base',
+     [HOOK_PL % 1, f'status {PL} missing', HOOK_DV % 1, f'status {DV} missing',
+      f'note pack-deferred:{PL}{FB_PL}', f'note pack-deferred:{DV}{FB_DV}']),
+    ('fetch downloads, verifies, caches and registers', {'NOME_PACK_MODE': 'auto', 'NOME_PACK_HOOK': 'fetch', 'NOME_PACK_MIRRORS': good,
+                                                        'NOME_PACK_CACHE': '{fetch}'}, 'registered',
+     [HOOK_PL % 1, *fetched(PL, mirror('good', PL)), HOOK_DV % 1, *fetched(DV, mirror('good', DV))]),
+    ('a cache hit asks no hook and no server', {'NOME_PACK_MODE': 'auto', 'NOME_PACK_HOOK': 'decline', 'NOME_PACK_MIRRORS': good,
+                                               'NOME_PACK_CACHE': '{fetch}'}, 'registered',
+     [f'status {PL} verifying cache', f'status {PL} ready cache', f'status {DV} verifying cache', f'status {DV} ready cache']),
+    ('a corrupt mirror is passed over for the next', {'NOME_PACK_MODE': 'auto', 'NOME_PACK_HOOK': 'fetch',
+                                                     'NOME_PACK_MIRRORS': f'{corrupt},{good}', 'NOME_PACK_CACHE': '{corrupt}'}, 'registered',
+     [HOOK_PL % 2, *fetched(PL, mirror('good', PL), [f'status {PL} downloading', f'event 1 {PL} {mirror("corrupt", PL)}',
+                                                      f'status {PL} verifying', f'event 4 {PL} {mirror("corrupt", PL)}']),
+      HOOK_DV % 2, *fetched(DV, mirror('good', DV), [f'status {DV} downloading', f'event 1 {DV} {mirror("corrupt", DV)}',
+                                                      f'status {DV} verifying', f'event 4 {DV} {mirror("corrupt", DV)}'])]),
+    ('no good mirror: a 404 and a hash mismatch fall back', {'NOME_PACK_MODE': 'auto', 'NOME_PACK_HOOK': 'fetch',
+                                                            'NOME_PACK_MIRRORS': f'{missing},{corrupt}', 'NOME_PACK_CACHE': ''}, 'base',
+     [HOOK_PL % 2, f'status {PL} queued', f'status {PL} downloading', f'event 1 {PL} {mirror("missing", PL)}', f'event 4 {PL} {mirror("missing", PL)}',
+      f'status {PL} downloading', f'event 1 {PL} {mirror("corrupt", PL)}', f'status {PL} verifying', f'event 4 {PL} {mirror("corrupt", PL)}',
+      f'status {PL} failed',
+      HOOK_DV % 2, f'status {DV} queued', f'status {DV} downloading', f'event 1 {DV} {mirror("missing", DV)}', f'event 4 {DV} {mirror("missing", DV)}',
+      f'status {DV} downloading', f'event 1 {DV} {mirror("corrupt", DV)}', f'status {DV} verifying', f'event 4 {DV} {mirror("corrupt", DV)}',
+      f'status {DV} failed', f'note pack-hash-mismatch:{PL}{FB_PL}', f'note pack-hash-mismatch:{DV}{FB_DV}']),
+    ('a URL kin refuses is never asked', {'NOME_PACK_MODE': 'auto', 'NOME_PACK_HOOK': 'fetch', 'NOME_PACK_CACHE': '',
+                                         'NOME_PACK_MIRRORS': 'http://example.invalid/m,ftp://127.0.0.1/m,' + good}, 'registered',
+     [HOOK_PL % 3, *fetched(PL, mirror('good', PL)), HOOK_DV % 3, *fetched(DV, mirror('good', DV))]),
+    ('a template mirror names {id}, {name} and {sha}', {'NOME_PACK_MODE': 'auto', 'NOME_PACK_HOOK': 'fetch', 'NOME_PACK_CACHE': '{template}',
+                                                       'NOME_PACK_MIRRORS': base + '/t/{id}/{name}?{sha}'}, 'registered',
+     [HOOK_PL % 1, *fetched(PL, f'{base}/t/test/pl/hyph-pl.tex?{sha(pl)}'),
+      HOOK_DV % 1, *fetched(DV, f'{base}/t/font/devanagari/NotoSansDevanagari-Regular.ttf?{sha(dev)}')]),
+    ('cache mode never uses the network', {'NOME_PACK_MODE': 'cache', 'NOME_PACK_HOOK': 'fetch', 'NOME_PACK_MIRRORS': good,
+                                          'NOME_PACK_CACHE': ''}, 'base',
+     [HOOK_PL % 1, f'status {PL} failed', HOOK_DV % 1, f'status {DV} failed',
+      f'note pack-fetch-unavailable:{PL}{FB_PL}', f'note pack-fetch-unavailable:{DV}{FB_DV}']),
+    ('auto with no hook fetches', {'NOME_PACK_MODE': 'auto', 'NOME_PACK_MIRRORS': good, 'NOME_PACK_CACHE': '{auto}'}, 'registered',
+     [*fetched(PL, mirror('good', PL)), *fetched(DV, mirror('good', DV))]),
+    ('cache with no hook leaves it missing', {'NOME_PACK_MODE': 'cache', 'NOME_PACK_MIRRORS': good, 'NOME_PACK_CACHE': ''}, 'base',
+     [f'status {PL} missing', f'status {DV} missing', f'note pack-deferred:{PL}{FB_PL}', f'note pack-deferred:{DV}{FB_DV}']),
+    ('a cached file with the wrong bytes is removed and not used', {'NOME_PACK_MODE': 'auto', 'NOME_PACK_HOOK': 'decline',
+                                                                   'NOME_PACK_MIRRORS': good, 'NOME_PACK_CACHE': '{badfile}'}, 'base',
+     [f'status {PL} verifying cache', HOOK_PL % 1, f'status {PL} declined', f'status {DV} verifying cache', HOOK_DV % 1,
+      f'status {DV} declined', f'note pack-declined:{PL}{FB_PL}', f'note pack-declined:{DV}{FB_DV}']),
+]
+
+
+def prepare(env, host):
+    out = {}
+    for k, v in env.items():
+        m = re.fullmatch(r'\{(\w+)\}', v)
+        if m:
+            d = caches[m[1]] / host
+            if m[1] == 'badfile':
+                for b in (pl, dev):
+                    p = d / 'resources/sha256' / sha(b); p.parent.mkdir(parents=True, exist_ok=True)
+                    p.write_bytes(b'\0' * len(b))
+            v = str(d)
+        out[k] = v
+    return out
+
+
+wasm = '--wasm' in sys.argv or os.environ.get('NOME_PACKS_WASM') == '1'
+hosts = HOSTS + (['wasm'] if wasm else [])
+if wasm:
+    wdir = work / 'wasm-build'
+    r = subprocess.run([str(ROOT / 'kin/scripts/wasm'), '--build-only'], env=dict(os.environ, NOME_WASM_DIR=str(wdir)),
+                       cwd=ROOT, capture_output=True, text=True, timeout=900)
+    check(r.returncode == 0, 'the WebAssembly module builds', (r.stdout + r.stderr)[-2000:])
+    wasm_module = wdir / 'wasm/nome.wasm'
+    wasm_sdk = ROOT / 'sdk/js/nome.mjs'
+
+try:
+    pdfs = {}
+    for host in HOSTS:
+        reference = {}
+        for cls, env in [('base', {'NOME_PACK_MODE': 'never'}),
+                         ('registered', {'NOME_PACK_MODE': 'never', 'NOME_HYPHENATION': f'pl=tex:{files / sha(pl)}',
+                                         'NOME_FONT_PACKS': f'devanagari={files / sha(dev)}'})]:
+            pdf, log = render(host, env)
+            check(pdf is not None, f'{host}: the {cls} render', '\n'.join(log))
+            reference[cls] = pdf
+        full = {k: v for k, v in os.environ.items() if not k.startswith('NOME_PACK')}
+        r = subprocess.run([str(driver(host)), '--stage=render', '--base=https://packs.test/', f'--root={fixture.parent}', str(fixture)],
+                           capture_output=True, env=full, timeout=900)
+        plain = bytes(list(map(int, r.stdout.split()))[1:]) if r.returncode == 0 else None
+        check(plain == reference['base'], f'{host}: mode never prints the bytes a config without Packs prints')
+        check(reference['base'] != reference['registered'], f'{host}: the fixture needs both packs (registering them changes the PDF)')
+        pdfs[host] = reference
+    for host in HOSTS[1:]:
+        check(pdfs[host] == pdfs['go'], f'{host} prints the base and registered PDFs Go prints')
+    for name, env, want_pdf, want_log in SCENARIOS:
+        before = dict(hits)
+        for host in hosts:
+            e = prepare(env, host)
+            pdf, log = (wasm_render(e) if host == 'wasm' else render(host, e))
+            ref = pdfs['go'][want_pdf]
+            check(pdf == ref, f'{host}: {name}: the {want_pdf} PDF', '\n    '.join(log[:12]))
+            check(log == want_log, f'{host}: {name}: hooks, statuses, events and notes',
+                  'want:\n      ' + '\n      '.join(want_log) + '\n    got:\n      ' + '\n      '.join(log))
+            if 'badfile' in str(env.get('NOME_PACK_CACHE', '')):
+                left = [p for p in (caches['badfile'] / host / 'resources/sha256').glob('*')]
+                check(not left, f'{host}: {name}: the bad cache files are gone', str(left))
+            if env.get('NOME_PACK_CACHE') == '{fetch}' and want_log and want_log[0].startswith('hook'):
+                cached = sorted(p.name for p in (caches['fetch'] / host / 'resources/sha256').glob('*'))
+                check(cached == sorted([sha(pl), sha(dev)]), f'{host}: {name}: the cache holds both, by SHA-256', str(cached))
+        if 'cache hit' in name:
+            check(hits == before, f'{name}: no host asked the server', str({k: hits[k] - before.get(k, 0) for k in hits}))
+        if 'refuses' in name:
+            check(not any('invalid' in k or 'ftp' in k for k in hits), f'{name}: only loopback was asked')
+finally:
+    server.shutdown(); server.server_close()
+    shutil.rmtree(work, ignore_errors=True)
+
+print(f'  {"FAIL" if bad else "ok  "} packs: {len(SCENARIOS)} scenarios in {len(hosts)} hosts' + (f', {len(bad)} failed' if bad else ''))
+sys.exit(1 if bad else 0)

@@ -57,3 +57,24 @@ For large documents, consider setting the .NET GC's conserve-memory level:
 `DOTNET_GCConserveMemory=7` in the environment. Without it, D1230 measured the
 CLR keeping a 3.4 GB committed heap over 1.4 GB resident on a 192-chapter book,
 at the same CPU cost. Output is the same either way.
+
+## Pack requests
+
+A render whose warnings name a missing hyphenation dictionary, word list or
+font can ask for it from nome's pinned catalogue (D1462; emon's pack SDK in
+nome's names). The default asks nothing; give the config a `Packs` to answer:
+the hook fetches, provides bytes, declines or defers each request; every byte
+is checked against the request's size and SHA-256; what is obtained is
+cached (the `nome` command's cache) and the document rendered again, and what
+is not falls back with a note. A request whose `redistributable` is false is
+copyleft-only and the end user's choice: show its licence and URL. See
+[settings](../settings.md#pack-requests).
+
+```csharp unverified: a sketch of the calls; bb packs drives them in every binding
+var pk = nome.Packs.Defaults()
+    .OnPackNeeded(r => r.Redistributable ? nome.Packs.PackDecision.Fetch() : nome.Packs.PackDecision.Decline())
+    .OnPackStatus(s => Console.Error.WriteLine(s.Pack + " " + nome.Packs.StateName(s.State)));
+var cfg = nome.Engine.NewConfig().Packs(pk);
+byte[] pdf = new nome.Engine(cfg).Render(source, medium);
+foreach (var n in pk.TakeNotes()) Console.Error.WriteLine(n);
+```

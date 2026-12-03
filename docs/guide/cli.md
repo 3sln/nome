@@ -58,11 +58,18 @@ dictionaries](https://github.com/LibreOffice/dictionaries), the Noto packs).
 in, `fetch-only` (copyleft: fetched into your cache, never shipped by nome) or
 out.
 
-When a render reports `missing-hyphenation` for a `lang`, the CLI looks the tag
-up (the longest catalogue tag that is the tag or a `-`-bounded prefix of it),
-takes the dictionary from the cache or downloads it, registers it and renders
-again. `--offline` (or `--no-fetch`) never uses the network; the warning then
-names the command that would fetch it:
+When a render reports `missing-hyphenation` for a `lang`, the CLI asks the
+library's pack requests for it (D1462, [settings](../settings.md#pack-requests)):
+the tag is looked up (the longest catalogue tag that is the tag or a
+`-`-bounded prefix of it), the dictionary comes from the cache or is
+downloaded -- the pinned URL, then the same commit on jsDelivr -- verified,
+registered and the document rendered again. A `fetch-only` dictionary
+(GPL, LGPL: nome never ships it) is your choice: the CLI shows its licence and
+URL and fetches it only with `--accept-licences` or a yes at its prompt on a
+terminal. A script no font draws names its font pack in a hint; `--fetch-fonts`
+downloads it (a cached one is always used). `--offline` (or `--no-fetch`)
+never uses the network; the warning then names the command that would fetch
+it:
 
 ```text unverified: the shape of the warning; bb cli checks its words
 nome: warning: missing-hyphenation: no dictionary for pl (hyphens: auto breaks only at &shy;)

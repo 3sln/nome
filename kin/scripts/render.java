@@ -80,6 +80,10 @@ public class Render {
                     Files.readAllBytes(Path.of(spec.substring(colon + 1))));
             }
         }
+        // NOME_PACK_* (D1462): pack requests, the Go driver's knobs.
+        java.util.List<String> packLog = new java.util.ArrayList<>();
+        nome.Packs packs = packsFromEnv(packLog);
+        if (packs != null) cfg.packs(packs);
         int colon = base.indexOf(':');
         cfg.resolver(colon < 0 ? "" : base.substring(0, colon), u -> {
             if (!u.startsWith(b)) return nome.Resources.Outcome.absent();
@@ -112,6 +116,12 @@ public class Render {
         String html=source(file);
         nome.Medium medium=new nome.Medium(40800,52800,52800,nome.Wm.wmHorizontalTb(),nome.Wm.wmLtr());
         byte[] pdf=eng.render(html,medium);
+        if (packs != null) {
+            for (String n : packs.takeNotes()) packLog.add("note " + n);
+            String logPath = System.getenv("NOME_PACK_LOG");
+            if (logPath != null && !logPath.isEmpty())
+                Files.write(Path.of(logPath), (String.join("\n", packLog) + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        }
         if ("1".equals(System.getenv("NOME_SVG_CACHE_TEST"))) {
             if (!java.util.Arrays.equals(pdf,eng.render(html,medium))) throw new IllegalStateException("warm SVG cache changed PDF");
             eng.render(html+"<svg width='8' height='8'><rect width='8' height='8' fill='red'/></svg>",medium);
@@ -130,5 +140,38 @@ public class Render {
             o.write('0' + v % 10);
         }
         o.flush();
+    }
+
+    /** D1462's knobs (see the Go driver), or null. */
+    static nome.Packs packsFromEnv(java.util.List<String> log) throws Exception {
+        String m = System.getenv("NOME_PACK_MODE");
+        int mode = "never".equals(m) ? nome.Packs.NEVER : "cache".equals(m) ? nome.Packs.CACHE : "auto".equals(m) ? nome.Packs.AUTO : 0;
+        if (mode == 0) return null;
+        String cache = System.getenv("NOME_PACK_CACHE");
+        nome.Packs p = new nome.Packs().mode(mode).fetcher(nome.Packs.httpFetcher())
+            .cacheDir(cache == null || cache.isEmpty() ? null : Path.of(cache));
+        String mirrors = System.getenv("NOME_PACK_MIRRORS");
+        if (mirrors != null && !mirrors.isEmpty()) p.mirrors(java.util.Arrays.asList(mirrors.split(",")), true);
+        String cat = System.getenv("NOME_PACK_CATALOGUE");
+        if (cat != null && !cat.isEmpty()) p.catalogue(Files.readAllBytes(Path.of(cat)));
+        String hook = System.getenv("NOME_PACK_HOOK");
+        if (hook != null && !hook.isEmpty() && !hook.equals("none")) {
+            p.onPackNeeded(r -> {
+                log.add("hook " + r.pack + " " + r.kind + " " + r.tag + " " + r.want + " " + r.bytes + " " + r.licence + " " + r.redistributable + " " + r.urls.size());
+                if (hook.equals("fetch")) return nome.Packs.PackDecision.fetch();
+                if (hook.equals("decline")) return nome.Packs.PackDecision.decline();
+                if (hook.startsWith("provide:")) {
+                    try { return nome.Packs.PackDecision.provide(Files.readAllBytes(Path.of(hook.substring(8), r.sha256))); }
+                    catch (java.io.IOException e) { return nome.Packs.PackDecision.provide(new byte[0]); }
+                }
+                return nome.Packs.PackDecision.defer();
+            });
+        }
+        p.onPackStatus(s -> log.add("status " + s.pack + " " + nome.Packs.stateName(s.state) + " " + s.source));
+        p.onPackEvent(e -> {
+            if (e.kind != nome.Packs.PROGRESS) log.add("event " + e.kind + " " + e.pack + " " + e.mirror);
+            return false;
+        });
+        return p;
     }
 }

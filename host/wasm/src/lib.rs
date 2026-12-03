@@ -1160,3 +1160,62 @@ pub extern "C" fn nome_emit_projected(eng:i32,doc:i32,projection:i32)->i32 {
 pub extern "C" fn nome_projection_drop(projection:i32) {
  PROJECTIONS.with(|ps|{if let Some(p)=ps.borrow_mut().get_mut(projection as usize){*p=None;}});
 }
+
+// --- pack requests (B15, D1462) ------------------------------------------------
+//
+// THE SDK'S `Packs` IS JAVASCRIPT -- the hook, the fetcher and the cache are
+// asynchronous I/O -- and what it decides with is kin's, reached here: the
+// requests a projection's warnings come to, the action a hook's answer comes
+// to, which URLs a fetcher may use, the integrity verdict and the notes.
+
+// A copy of a config, to register what a render's packs obtained on.
+#[no_mangle]
+pub extern "C" fn nome_config_clone(cfg: i32) -> i32 {
+    CONFIGS.with(|c| {
+        let mut c = c.borrow_mut();
+        match c.get(cfg as usize).cloned() {
+            Some(k) => { c.push(k); (c.len() - 1) as i32 }
+            None => -1,
+        }
+    })
+}
+
+// The requests a projection's warnings come to (`pq-requests`), one a line;
+// `have` the ids already registered, `cat` a catalogue (empty: nome's).
+#[no_mangle]
+pub unsafe extern "C" fn nome_pack_requests(projection: i32, hp: *const u8, hn: i32, cp: *const u8, cn: i32,
+                                            mp: *const u8, mn: i32, replace: i32) -> i32 {
+    let (hyph, seg, glyphs) = PROJECTIONS.with(|ps| match ps.borrow().get(projection as usize) {
+        Some(Some((_, _, p))) => (p.missing_hyphenation(), p.missing_segmentation(), p.missing_glyph_text()),
+        _ => (String::new(), String::new(), String::new()),
+    });
+    let mut cat = bytes(cp, cn);
+    if cat.is_empty() { nome::packreq::pq_builtin(&mut cat); }
+    let mut out = Vec::new();
+    nome::packreq::pq_requests(hyph.as_bytes(), seg.as_bytes(), glyphs.as_bytes(), &bytes(hp, hn), &cat,
+                               &bytes(mp, mn), replace, &mut out);
+    said(String::from_utf8_lossy(&out).into_owned())
+}
+
+#[no_mangle]
+pub extern "C" fn nome_pack_action(present: i32, mode: i32, hooked: i32, answer: i32, fetcher: i32) -> i32 {
+    nome::packreq::pq_action(present, mode, hooked, answer, fetcher)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_pack_url_ok(p: *const u8, n: i32) -> i32 {
+    nome::packreq::pq_url_ok(&bytes(p, n))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_pack_verify(dp: *const u8, dn: i32, size: i32, sp: *const u8, sn: i32) -> i32 {
+    nome::packreq::pq_verify(&bytes(dp, dn), size, &bytes(sp, sn))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_pack_note(what: i32, ip: *const u8, in_: i32, dp: *const u8, dn: i32,
+                                        fp: *const u8, fln: i32) -> i32 {
+    let mut out = Vec::new();
+    nome::packreq::pq_note(what, &bytes(ip, in_), &bytes(dp, dn), &bytes(fp, fln), &mut out);
+    said(String::from_utf8_lossy(&out).into_owned())
+}

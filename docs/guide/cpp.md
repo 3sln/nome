@@ -60,3 +60,23 @@ schemes are opt-in. Pin resource bytes and keep bundled fonts for the
 the local packaged artifact and compares its PDF with the checked-in invoice.
 Platform-specific install commands above are instructions, not a claim of
 executed Windows/Linux validation.
+
+## Pack requests
+
+A render whose warnings name a missing hyphenation dictionary, word list or
+font can ask for it from nome's pinned catalogue (D1462; emon's pack SDK in
+nome's names). The default asks nothing; give the config a `Packs` to answer:
+the hook fetches, provides bytes, declines or defers each request; every byte
+is checked against the request's size and SHA-256; what is obtained is
+cached (the `nome` command's cache) and the document rendered again, and what
+is not falls back with a note. A request whose `redistributable` is false is
+copyleft-only and the end user's choice: show its licence and URL. See
+[settings](../settings.md#pack-requests).
+
+```cpp unverified: a sketch of the calls; bb packs drives them in every binding
+cfg.packs(NOME_PACKS_AUTO, [](const nome_pack_request &r) {
+    return nome::PackDecision{r.redistributable ? NOME_PACK_FETCH : NOME_PACK_DECLINE, {}};
+});
+// render, then:
+std::string notes = cfg.pack_notes();
+```

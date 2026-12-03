@@ -436,6 +436,8 @@ fn unhex(s: &str) -> Vec<u8> {
 thread_local! {
     static MEDIA: RefCell<Vec<nome_api::Medium>> = RefCell::new(Vec::new());
     static CONFIGS: RefCell<Vec<nome_api::Config>> = RefCell::new(Vec::new());
+    /// D1462: each config's pack log (statuses, events, hook calls).
+    static PACK_LOGS: RefCell<std::collections::HashMap<i32, Rc<RefCell<Vec<String>>>>> = RefCell::new(Default::default());
     static ENGINES: RefCell<Vec<nome_api::Engine>> = RefCell::new(Vec::new());
     static DOCS: RefCell<Vec<Option<nome_api::Document>>> = RefCell::new(Vec::new());
     static DRIVERS: RefCell<Vec<Option<nome_api::Driver>>> = RefCell::new(Vec::new());
@@ -511,6 +513,7 @@ const VARS: &[&str] = &[
     "engine", "expand", "parse", "settle", "resolve",
     "config-setting", "config-limit", "config-attach", "config-output-intent", "config-files", "config-http", "medium", "render", "emit",
     "config-hyphenation", "config-segmentation", "config-pack", "config-fixed-entropy",
+    "config-packs", "config-pack-log",
     "driver", "driver-next", "driver-apply", "driver-drop",
     "driver-force", "driver-pending", "driver-has-expander", "driver-path",
     "is-custom", "live", "resource",
@@ -605,6 +608,60 @@ fn invoke(var: &str, a: &[Json]) -> Json {
             });
             if let Err(why) = outcome { panic!("{}", why); }
             Json::Null
+        }
+        // PACK REQUESTS (B15, D1462): config, mode ("never", "cache",
+        // "auto"), policy -- the hook's answer to every request: "fetch",
+        // "decline", "defer", or "ship" (fetch what nome may redistribute,
+        // decline the rest: the CLI's policy without a prompt) -- cache
+        // directory (null: the `nome` command's, "": none), mirrors (a list)
+        // and replace. A pod cannot call back, so the hook is a policy and
+        // the statuses, events and notes are a log (`config-pack-log`).
+        "config-packs" => {
+            use nome_api::packs::*;
+            let mode = match arg(1).text().as_str() { "never" => Mode::Never, "cache" => Mode::Cache, "auto" => Mode::Auto,
+                m => panic!("nome: pack mode `{m}`: never, cache or auto") };
+            let policy = arg(2).text();
+            if !["fetch", "decline", "defer", "ship"].contains(&policy.as_str()) {
+                panic!("nome: pack policy `{policy}`: fetch, decline, defer or ship");
+            }
+            let mut p = Packs::new().mode(mode).fetcher(curl_fetcher());
+            if let Json::Str(d) = arg(3) { p = p.cache_dir(if d.is_empty() { None } else { Some(d.into()) }); }
+            if let Json::Arr(list) = arg(4) {
+                let names: Vec<String> = list.iter().map(|m| m.text()).collect();
+                let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+                if !refs.is_empty() { p = p.mirrors(&refs, matches!(arg(5), Json::Bool(true))); }
+            }
+            let cfg = arg(0).i32();
+            let log: Rc<RefCell<Vec<String>>> = Default::default();
+            let l = log.clone();
+            p = p.on_pack_needed(move |r: &PackRequest| {
+                l.borrow_mut().push(format!("hook {} {} {} {}", r.pack, r.kind, r.tag, r.licence));
+                match policy.as_str() {
+                    "fetch" => PackDecision::Fetch,
+                    "ship" if r.redistributable => PackDecision::Fetch,
+                    "defer" => PackDecision::Defer,
+                    _ => PackDecision::Decline,
+                }
+            });
+            let l = log.clone();
+            p = p.on_pack_status(move |st: &PackStatus| l.borrow_mut().push(format!("status {} {} {}", st.pack, st.state.name(), st.source)));
+            let l = log.clone();
+            p = p.on_pack_event(move |e: &PackEvent| {
+                if e.kind != PackEventKind::Progress { l.borrow_mut().push(format!("event {} {} {}", e.kind as i32, e.pack, e.mirror)); }
+                false
+            });
+            PACK_LOGS.with(|logs| logs.borrow_mut().insert(cfg, log));
+            CONFIGS.with(|c| if let Some(k) = c.borrow_mut().get_mut(cfg as usize) { k.packs(Some(Rc::new(p))); });
+            Json::Null
+        }
+        // The log a config's pack requests left since the last call, drained:
+        // {"log": [...], "notes": [...]}.
+        "config-pack-log" => {
+            let cfg = arg(0).i32();
+            let log = PACK_LOGS.with(|logs| logs.borrow().get(&cfg).map(|l| std::mem::take(&mut *l.borrow_mut()))).unwrap_or_default();
+            let notes = CONFIGS.with(|c| c.borrow().get(cfg as usize).and_then(|k| k.packs_of()).map(|p| p.take_notes())).unwrap_or_default();
+            Json::Obj(vec![("log".into(), Json::Arr(log.into_iter().map(Json::Str).collect())),
+                           ("notes".into(), Json::Arr(notes.into_iter().map(Json::Str).collect()))])
         }
         "medium" => MEDIA.with(|ms| {
             let mut ms = ms.borrow_mut();

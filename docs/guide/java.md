@@ -67,3 +67,24 @@ command that renders one document and exits spends much of its time compiling
 (D1230 measured 46 s of JIT on one spec document). For short-lived processes,
 run with `-XX:TieredStopAtLevel=1`, which cut CPU on that input from about 45 s
 to 16 s. Output is the same either way.
+
+## Pack requests
+
+A render whose warnings name a missing hyphenation dictionary, word list or
+font can ask for it from nome's pinned catalogue (D1462; emon's pack SDK in
+nome's names). The default asks nothing; give the config a `Packs` to answer:
+the hook fetches, provides bytes, declines or defers each request; every byte
+is checked against the request's size and SHA-256; what is obtained is
+cached (the `nome` command's cache) and the document rendered again, and what
+is not falls back with a note. A request whose `redistributable` is false is
+copyleft-only and the end user's choice: show its licence and URL. See
+[settings](../settings.md#pack-requests).
+
+```java unverified: a sketch of the calls; bb packs drives them in every binding
+nome.Packs pk = nome.Packs.defaults()
+    .onPackNeeded(r -> r.redistributable ? nome.Packs.PackDecision.fetch() : nome.Packs.PackDecision.decline())
+    .onPackStatus(s -> System.err.println(s.pack + " " + nome.Packs.stateName(s.state)));
+nome.Engine.Config cfg = nome.Engine.newConfig().packs(pk);
+byte[] pdf = new nome.Engine(cfg).render(source, medium);
+for (String n : pk.takeNotes()) System.err.println(n);
+```

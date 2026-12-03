@@ -1,0 +1,380 @@
+package nome;
+
+/**
+ * PACK REQUESTS (B15, D1462): emon's pack SDK, mirrored; the Go host's
+ * {@code packs.go} has the whole account. Kin ({@code nome.packreq}) says what
+ * a render's warnings need, which action a hook's answer comes to, which URLs
+ * a fetcher may use and whether bytes are the pinned ones; this is the I/O --
+ * the hook, the fetcher ({@link java.net.http.HttpClient}), the
+ * content-addressed cache the {@code nome} command shares, and the callbacks.
+ * A config without {@code packs}, or one in mode {@link #NEVER} ({@code new
+ * Packs()}'s), asks nothing and renders as it always did.
+ */
+public final class Packs {
+    /** emon's modes: NEVER asks no hook and fetches nothing; CACHE asks the
+     *  hook and uses what is present, never the network; AUTO fetches. */
+    public static final int NEVER = 1, CACHE = 2, AUTO = 3;
+
+    /** A hook's answer. DEFER (emon's none) leaves the pack missing for this
+     *  render; DECLINE refuses it. */
+    public static final class PackDecision {
+        public static final int DEFER = 0, FETCH = 1, PROVIDE = 2, DECLINE = 3;
+        public final int action;
+        public final byte[] data;
+        private PackDecision(int action, byte[] data) { this.action = action; this.data = data; }
+        public static PackDecision defer() { return new PackDecision(DEFER, null); }
+        public static PackDecision fetch() { return new PackDecision(FETCH, null); }
+        public static PackDecision provide(byte[] data) { return new PackDecision(PROVIDE, data); }
+        public static PackDecision decline() { return new PackDecision(DECLINE, null); }
+    }
+
+    /** One resource a render needs (kin's request line). {@code redistributable}
+     *  false: copyleft-only, nome never ships it; the user's choice. */
+    public static final class PackRequest {
+        public final String reason, want, kind, pack, tag, format, sha256, licence, version, fallback;
+        public final long bytes;
+        public final boolean redistributable;
+        public final java.util.List<String> urls;
+        PackRequest(String[] f) {
+            reason = f[0]; want = f[1]; kind = f[2]; pack = f[3]; tag = f[4]; format = f[5];
+            bytes = Long.parseLong(f[6]); sha256 = f[7].toLowerCase(java.util.Locale.ROOT); licence = f[8];
+            redistributable = f[9].equals("ship"); version = f[10];
+            java.util.List<String> u = new java.util.ArrayList<>();
+            for (String s : f[11].split(" ")) if (!s.isEmpty()) u.add(s);
+            urls = java.util.Collections.unmodifiableList(u);
+            fallback = f[12];
+        }
+    }
+
+    /** emon's states plus DECLINED. */
+    public static final int MISSING = 0, QUEUED = 1, DOWNLOADING = 2, VERIFYING = 3, READY = 4, FAILED = 5, DECLINED = 6;
+    static final String[] STATE_NAMES = {"missing", "queued", "downloading", "verifying", "ready", "failed", "declined"};
+    public static String stateName(int state) { return STATE_NAMES[state]; }
+
+    /** One status change; {@code source}, on READY: memory, cache, provided or download. */
+    public static final class PackStatus {
+        public final String pack, mirror, reason, source;
+        public final int state;
+        public final long done, total;
+        PackStatus(String pack, int state, long done, long total, String mirror, String reason, String source) {
+            this.pack = pack; this.state = state; this.done = done; this.total = total;
+            this.mirror = mirror; this.reason = reason; this.source = source;
+        }
+    }
+
+    /** emon's download events. */
+    public static final int START = 1, PROGRESS = 2, DONE = 3, FAIL = 4, CANCELLED = 5;
+
+    public static final class PackEvent {
+        public final int kind;
+        public final String pack, mirror, message;
+        public final long done, total;
+        PackEvent(int kind, String pack, long done, long total, String mirror, String message) {
+            this.kind = kind; this.pack = pack; this.done = done; this.total = total; this.mirror = mirror; this.message = message;
+        }
+    }
+
+    /** One URL's bytes, at most {@code max}, calling {@code progress} as they
+     *  arrive (true from it cancels: throw {@link Cancelled}). */
+    public interface Fetcher {
+        byte[] fetch(String url, long max, java.util.function.LongPredicate progress) throws Exception;
+    }
+
+    /** What a fetcher throws when {@code progress} asked it to stop. */
+    public static final class Cancelled extends Exception {
+        public Cancelled() { super("cancelled"); }
+    }
+
+    private int mode = NEVER;
+    private java.util.function.Function<PackRequest, PackDecision> hook;
+    private Fetcher fetcher;
+    private java.nio.file.Path cacheDir = defaultCacheDir();
+    private String mirrors = "";
+    private boolean replace;
+    private byte[] catalogue;
+    private java.util.function.Predicate<PackEvent> onEvent;
+    private java.util.function.Consumer<PackStatus> onStatus;
+    private final java.util.List<String> notes = new java.util.ArrayList<>();
+    private final java.util.Map<String, byte[]> memory = new java.util.HashMap<>();
+
+    /** Mode NEVER, the default cache directory, no fetcher. */
+    public Packs() { }
+
+    /** The turnkey set: AUTO, {@link #httpFetcher} and the default cache. */
+    public static Packs defaults() { return new Packs().mode(AUTO).fetcher(httpFetcher()); }
+
+    public Packs mode(int m) { this.mode = m; return this; }
+    public int mode() { return mode; }
+    /** The hook, asked for every request that is not present (unless NEVER). One that throws declines. */
+    public Packs onPackNeeded(java.util.function.Function<PackRequest, PackDecision> f) { this.hook = f; return this; }
+    public Packs fetcher(Fetcher f) { this.fetcher = f; return this; }
+    /** The cache root (null: none); files at ROOT/resources/sha256/HEX. */
+    public Packs cacheDir(java.nio.file.Path dir) { this.cacheDir = dir; return this; }
+    /** The app's mirrors, after the catalogue's URLs or (replace) instead of
+     *  them: a base (BASE/sha256/HEX) or a template with {sha}, {id}, {name}. */
+    public Packs mirrors(java.util.List<String> list, boolean replace) { this.mirrors = String.join("\n", list); this.replace = replace; return this; }
+    /** A replacement catalogue in release/resources.tsv's format (null: nome's). */
+    public Packs catalogue(byte[] tsv) { this.catalogue = tsv; return this; }
+    public Packs onPackEvent(java.util.function.Predicate<PackEvent> f) { this.onEvent = f; return this; }
+    public Packs onPackStatus(java.util.function.Consumer<PackStatus> f) { this.onStatus = f; return this; }
+
+    /** Drains the diagnostics: {@code pack-WHAT:ID[: DETAIL]; fallback: ...}. */
+    public synchronized java.util.List<String> takeNotes() {
+        java.util.List<String> n = new java.util.ArrayList<>(notes);
+        notes.clear();
+        return n;
+    }
+
+    /** The {@code nome} command's cache root: NOME_CACHE_DIR, else an absolute
+     *  $XDG_CACHE_HOME/nome, else ~/Library/Caches/nome on macOS,
+     *  %LOCALAPPDATA%\nome\cache on Windows, ~/.cache/nome. */
+    public static java.nio.file.Path defaultCacheDir() {
+        String d = System.getenv("NOME_CACHE_DIR");
+        if (d != null && !d.isEmpty()) return java.nio.file.Path.of(d);
+        String x = System.getenv("XDG_CACHE_HOME");
+        if (x != null && !x.isEmpty() && java.nio.file.Path.of(x).isAbsolute()) return java.nio.file.Path.of(x, "nome");
+        String os = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT);
+        if (os.contains("win")) {
+            String l = System.getenv("LOCALAPPDATA");
+            return l == null || l.isEmpty() ? null : java.nio.file.Path.of(l, "nome", "cache");
+        }
+        String home = System.getProperty("user.home");
+        if (home == null || home.isEmpty()) return null;
+        return os.contains("mac") ? java.nio.file.Path.of(home, "Library", "Caches", "nome") : java.nio.file.Path.of(home, ".cache", "nome");
+    }
+
+    private static byte[] builtin;
+
+    /** The pinned catalogue (release/resources.tsv without its comments). */
+    public static synchronized byte[] builtinCatalogue() {
+        if (builtin == null) {
+            nome.Port.Bytes b = nome.Port.newBytes();
+            nome.Packreq.pqBuiltin(b);
+            builtin = nome.Port.bytesBlob(b).clone();
+        }
+        return builtin;
+    }
+
+    static final java.nio.charset.Charset UTF8 = java.nio.charset.StandardCharsets.UTF_8;
+    static final String[] FONT_PACKS = {"arabic", "hebrew", "devanagari", "bengali", "thai", "cjk-jp", "cjk-kr", "cjk-sc", "cjk-tc"};
+
+    /** What {@code proj} needs that {@code cfg} has not registered. */
+    public java.util.List<PackRequest> requests(Engine.Config cfg, Projection proj) {
+        java.util.List<PackRequest> out = new java.util.ArrayList<>();
+        if (proj.missingHyphenation.isEmpty() && proj.missingSegmentation.isEmpty() && proj.missingText.isEmpty()) return out;
+        StringBuilder have = new StringBuilder();
+        for (String name : FONT_PACKS)
+            if (cfg.packs.containsKey(nome.Bundledfonts.bfPackId(name.getBytes(UTF8)))) have.append("font/").append(name).append('\n');
+        nome.Port.Bytes b = nome.Port.newBytes();
+        nome.Packreq.pqRequests(proj.missingHyphenation.getBytes(UTF8), proj.missingSegmentation.getBytes(UTF8),
+            proj.missingText.getBytes(UTF8), have.toString().getBytes(UTF8), catalogue != null ? catalogue : builtinCatalogue(),
+            mirrors.getBytes(UTF8), replace ? 1 : 0, b);
+        for (String line : new String(nome.Port.bytesBlob(b), UTF8).split("\n")) {
+            String[] f = line.split("\t", -1);
+            if (f.length == 13) out.add(new PackRequest(f));
+        }
+        return out;
+    }
+
+    /** Answers what {@code proj} needs and registers each pack it obtains on
+     *  {@code cfg}; answers how many. A request that ends without bytes
+     *  leaves a note and its fallback. */
+    public synchronized int answer(Engine.Config cfg, Projection proj) {
+        if (mode == NEVER) return 0;
+        int n = 0;
+        for (PackRequest r : requests(cfg, proj)) {
+            byte[] data = obtain(r);
+            if (data == null) continue;
+            try {
+                switch (r.kind) {
+                    case "hyphenation": cfg.hyphenation(r.tag, r.format, data); break;
+                    case "segmentation": cfg.segmentation(r.tag, r.format, data); break;
+                    case "font": cfg.fontPack(r.tag, data); break;
+                    default: throw new IllegalArgumentException("a " + r.kind + " cannot be registered");
+                }
+                n++;
+            } catch (RuntimeException e) {
+                status(r, FAILED, 0, "", String.valueOf(e.getMessage()), "");
+                note(nome.Packreq.pqNoteRegisterFailed(), r, String.valueOf(e.getMessage()));
+            }
+        }
+        return n;
+    }
+
+    private void status(PackRequest r, int state, long done, String mirror, String reason, String source) {
+        if (onStatus != null) onStatus.accept(new PackStatus(r.pack, state, done, r.bytes, mirror, reason, source));
+    }
+
+    private boolean event(PackRequest r, int kind, long done, String mirror, String message) {
+        return onEvent != null && onEvent.test(new PackEvent(kind, r.pack, done, r.bytes, mirror, message));
+    }
+
+    private void note(int what, PackRequest r, String detail) {
+        nome.Port.Bytes b = nome.Port.newBytes();
+        nome.Packreq.pqNote(what, r.pack.getBytes(UTF8), detail.getBytes(UTF8), r.fallback.getBytes(UTF8), b);
+        notes.add(new String(nome.Port.bytesBlob(b), UTF8));
+    }
+
+    private static String verify(byte[] data, PackRequest r) {
+        int v = nome.Packreq.pqVerify(data, (int) r.bytes, r.sha256.getBytes(UTF8));
+        if (v == 0) return null;
+        if (v == 1) return "size mismatch: expected " + r.bytes + " bytes, got " + data.length;
+        return "SHA-256 mismatch";
+    }
+
+    private java.nio.file.Path cachePath(String sha) {
+        return cacheDir == null || sha.length() != 64 ? null : cacheDir.resolve("resources").resolve("sha256").resolve(sha);
+    }
+
+    private byte[] cacheRead(PackRequest r) {
+        java.nio.file.Path path = cachePath(r.sha256);
+        if (path == null) return null;
+        byte[] b;
+        try { b = java.nio.file.Files.readAllBytes(path); } catch (java.io.IOException e) { return null; }
+        status(r, VERIFYING, b.length, "", "", "cache");
+        if (verify(b, r) != null) {
+            try { java.nio.file.Files.deleteIfExists(path); } catch (java.io.IOException e) { }
+            return null;
+        }
+        return b;
+    }
+
+    private static final java.util.concurrent.atomic.AtomicLong NEXT = new java.util.concurrent.atomic.AtomicLong();
+
+    private void cacheWrite(PackRequest r, byte[] b) {
+        java.nio.file.Path dst = cachePath(r.sha256);
+        if (dst == null) return;
+        java.nio.file.Path tmp = cacheDir.resolve("resources").resolve("tmp");
+        java.nio.file.Path part = tmp.resolve(ProcessHandle.current().pid() + "-" + System.nanoTime() + "-" + NEXT.incrementAndGet() + ".part");
+        try {
+            java.nio.file.Files.createDirectories(tmp);
+            java.nio.file.Files.createDirectories(dst.getParent());
+            java.nio.file.Files.write(part, b);
+            java.nio.file.Files.move(part, dst, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+        } catch (Exception e) {
+            try { java.nio.file.Files.deleteIfExists(part); } catch (java.io.IOException x) { }
+        }
+    }
+
+    private byte[] keep(PackRequest r, byte[] data, String source) {
+        byte[] b = data.clone();
+        memory.put(r.sha256, b);
+        cacheWrite(r, b);
+        status(r, READY, r.bytes, "", "", source);
+        return b;
+    }
+
+    /** One request's bytes, verified, or null. */
+    private byte[] obtain(PackRequest r) {
+        byte[] m = memory.get(r.sha256);
+        if (m != null) { status(r, READY, r.bytes, "", "", "memory"); return m; }
+        byte[] c = cacheRead(r);
+        if (c != null) { memory.put(r.sha256, c); status(r, READY, r.bytes, "", "", "cache"); return c; }
+        int answer = PackDecision.DEFER, hooked = 0;
+        byte[] provided = null;
+        if (mode != NEVER && hook != null) {
+            hooked = 1;
+            try {
+                PackDecision d = hook.apply(r);
+                answer = d == null ? PackDecision.DEFER : d.action;
+                provided = d == null ? null : d.data;
+            } catch (RuntimeException e) {
+                answer = PackDecision.DECLINE;
+            }
+        }
+        int go = nome.Packreq.pqAction(0, mode, hooked, answer, fetcher != null ? 1 : 0);
+        if (go == nome.Packreq.pqGoDeclined()) {
+            status(r, DECLINED, 0, "", "", "");
+            note(nome.Packreq.pqNoteDeclined(), r, "");
+        } else if (go == nome.Packreq.pqGoUnavailable()) {
+            String why = mode != AUTO ? "the network is not used in this mode" : "no fetcher";
+            status(r, FAILED, 0, "", why, "");
+            note(nome.Packreq.pqNoteUnavailable(), r, why);
+        } else if (go == nome.Packreq.pqGoInstall()) {
+            status(r, VERIFYING, 0, "", "", "");
+            byte[] p = provided == null ? new byte[0] : provided;
+            String why = verify(p, r);
+            if (why != null) {
+                status(r, FAILED, 0, "", why, "");
+                note(nome.Packreq.pqNoteProvideFailed(), r, why);
+                return null;
+            }
+            return keep(r, p, "provided");
+        } else if (go == nome.Packreq.pqGoFetch()) {
+            return download(r);
+        } else {
+            status(r, MISSING, 0, "", "", "");
+            note(nome.Packreq.pqNoteDeferred(), r, "");
+        }
+        return null;
+    }
+
+    private byte[] download(PackRequest r) {
+        status(r, QUEUED, 0, "", "", "");
+        int what = nome.Packreq.pqNoteFetchFailed();
+        String why = "no URL a fetcher may use";
+        for (String url : r.urls) {
+            if (nome.Packreq.pqUrlOk(url.getBytes(UTF8)) != 1) continue;
+            status(r, DOWNLOADING, 0, url, "", "");
+            if (event(r, START, 0, url, "")) return cancelled(r, url);
+            byte[] data;
+            try {
+                data = fetcher.fetch(url, r.bytes, done -> event(r, PROGRESS, done, url, ""));
+            } catch (Cancelled e) {
+                return cancelled(r, url);
+            } catch (Exception e) {
+                what = nome.Packreq.pqNoteFetchFailed();
+                why = url + ": " + e.getMessage();
+                event(r, FAIL, 0, url, why);
+                continue;
+            }
+            status(r, VERIFYING, data.length, url, "", "");
+            String v = verify(data, r);
+            if (v != null) {
+                what = nome.Packreq.pqNoteHashMismatch();
+                why = url + ": " + v;
+                event(r, FAIL, 0, url, why);
+                continue;
+            }
+            event(r, DONE, r.bytes, url, "");
+            return keep(r, data, "download");
+        }
+        status(r, FAILED, 0, "", why, "");
+        note(what, r, why);
+        return null;
+    }
+
+    private byte[] cancelled(PackRequest r, String url) {
+        event(r, CANCELLED, 0, url, "");
+        status(r, FAILED, 0, url, "cancelled", "");
+        note(nome.Packreq.pqNoteCancelled(), r, "");
+        return null;
+    }
+
+    /** The default fetcher: a GET of a URL kin allows (HTTPS, or HTTP to a
+     *  loopback host), no redirect followed, connecting within 20 s, read in
+     *  64 KiB chunks, refused past {@code max} bytes, anything but 200 an error. */
+    public static Fetcher httpFetcher() {
+        java.net.http.HttpClient client = java.net.http.HttpClient.newBuilder()
+            .followRedirects(java.net.http.HttpClient.Redirect.NEVER)
+            .proxy(java.net.ProxySelector.of(null))
+            .connectTimeout(java.time.Duration.ofSeconds(20)).build();
+        return (url, max, progress) -> {
+            if (nome.Packreq.pqUrlOk(url.getBytes(UTF8)) != 1) throw new java.io.IOException("not an https:// URL or a loopback http:// one");
+            java.net.http.HttpResponse<java.io.InputStream> resp = client.send(
+                java.net.http.HttpRequest.newBuilder(java.net.URI.create(url)).GET().build(),
+                java.net.http.HttpResponse.BodyHandlers.ofInputStream());
+            try (java.io.InputStream in = resp.body()) {
+                if (resp.statusCode() != 200) throw new java.io.IOException("HTTP " + resp.statusCode());
+                java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[64 << 10];
+                for (int n; (n = in.read(buf)) > 0; ) {
+                    out.write(buf, 0, n);
+                    if (out.size() > max) throw new java.io.IOException("more than the " + max + " bytes pinned");
+                    if (progress != null && progress.test(out.size())) throw new Cancelled();
+                }
+                return out.toByteArray();
+            }
+        };
+    }
+}

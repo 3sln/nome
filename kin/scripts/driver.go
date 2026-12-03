@@ -471,6 +471,17 @@ func main() {
 			}
 		}
 	}
+	// NOME_PACK_MODE=never|cache|auto turns on pack requests (D1462), the
+	// same knobs in every driver so `bb packs` compares four hosts' answers:
+	// NOME_PACK_HOOK=none|fetch|decline|defer|provide:DIR (DIR/SHA256 holds
+	// the bytes), NOME_PACK_MIRRORS (replacing the catalogue's URLs),
+	// NOME_PACK_CACHE (a cache root, "" none), NOME_PACK_CATALOGUE and
+	// NOME_PACK_LOG, a file each hook call, status, event and note is
+	// written to. The render is then `Engine.Render`, which answers them.
+	packs := packsFromEnv()
+	if packs != nil {
+		cfg.Packs(packs)
+	}
 	for _, s := range o.sheets {
 		b, err := os.ReadFile(s[1])
 		if err != nil {
@@ -498,8 +509,15 @@ func main() {
 	// it -- the text pass, the flex and grid pre-passes, the placement passes
 	// -- which no other stage reaches.
 	if o.stage == "render" {
-		pdf := eng.Emit(eng.Project(d, nomeapi.Medium{Inline: 40800, FirstRoom: 52800,
-			NextRoom: 52800, Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()}), d)
+		var pdf []byte
+		if packs != nil {
+			pdf = eng.Render(string(src), nomeapi.Medium{Inline: 40800, FirstRoom: 52800,
+				NextRoom: 52800, Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()})
+			packLog(packs)
+		} else {
+			pdf = eng.Emit(eng.Project(d, nomeapi.Medium{Inline: 40800, FirstRoom: 52800,
+				NextRoom: 52800, Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()}), d)
+		}
 		if os.Getenv("NOME_SVG_CACHE_TEST") == "1" {
 			medium := nomeapi.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800, Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()}
 			if !bytes.Equal(pdf, eng.Render(string(src), medium)) {
@@ -2977,4 +2995,63 @@ func expandRow(out, c *port.Cells) {
 		}
 	}
 	answer(ids)
+}
+
+var packLines []string
+
+// packsFromEnv is D1462's knobs (see where it is called), or nil.
+func packsFromEnv() *nomeapi.Packs {
+	mode := map[string]nomeapi.PacksMode{"never": nomeapi.PacksNever, "cache": nomeapi.PacksCache, "auto": nomeapi.PacksAuto}[os.Getenv("NOME_PACK_MODE")]
+	if mode == 0 {
+		return nil
+	}
+	p := nomeapi.NewPacks().SetMode(mode).SetFetcher(nomeapi.HTTPPackFetcher()).SetCacheDir(os.Getenv("NOME_PACK_CACHE"))
+	if m := os.Getenv("NOME_PACK_MIRRORS"); m != "" {
+		p.SetMirrors(strings.Split(m, ","), true)
+	}
+	if c := os.Getenv("NOME_PACK_CATALOGUE"); c != "" {
+		b, err := os.ReadFile(c)
+		if err != nil {
+			die(err.Error())
+		}
+		p.SetCatalogue(b)
+	}
+	hook := os.Getenv("NOME_PACK_HOOK")
+	if hook != "" && hook != "none" {
+		p.OnPackNeeded(func(r nomeapi.PackRequest) nomeapi.PackDecision {
+			packLines = append(packLines, fmt.Sprintf("hook %s %s %s %s %d %s %t %d", r.Pack, r.Kind, r.Tag, r.Want, r.Bytes, r.Licence, r.Redistributable, len(r.URLs)))
+			switch {
+			case hook == "fetch":
+				return nomeapi.PackDecision{Action: nomeapi.PackFetch}
+			case hook == "decline":
+				return nomeapi.PackDecision{Action: nomeapi.PackDecline}
+			case strings.HasPrefix(hook, "provide:"):
+				b, _ := os.ReadFile(strings.TrimPrefix(hook, "provide:") + "/" + r.SHA256)
+				return nomeapi.PackDecision{Action: nomeapi.PackProvide, Data: b}
+			}
+			return nomeapi.PackDecision{Action: nomeapi.PackDefer}
+		})
+	}
+	p.OnPackStatus(func(s nomeapi.PackStatus) {
+		packLines = append(packLines, fmt.Sprintf("status %s %s %s", s.Pack, s.State, s.Source))
+	})
+	p.OnPackEvent(func(e nomeapi.PackEvent) bool {
+		if e.Kind != nomeapi.PackProgress {
+			packLines = append(packLines, fmt.Sprintf("event %d %s %s", e.Kind, e.Pack, e.Mirror))
+		}
+		return false
+	})
+	return p
+}
+
+// packLog writes the render's pack lines and notes to NOME_PACK_LOG.
+func packLog(p *nomeapi.Packs) {
+	for _, n := range p.TakeNotes() {
+		packLines = append(packLines, "note "+n)
+	}
+	if path := os.Getenv("NOME_PACK_LOG"); path != "" {
+		if err := os.WriteFile(path, []byte(strings.Join(packLines, "\n")+"\n"), 0o644); err != nil {
+			die(err.Error())
+		}
+	}
 }

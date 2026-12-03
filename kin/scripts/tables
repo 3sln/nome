@@ -69,6 +69,7 @@ one segthai    kin/segthai.kin       python3 kin/scripts/segdict.py test/segment
 one hyphen     kin/hyphtable.kin     python3 kin/scripts/hyphen.py test/hyphen
 one hyphdefaults kin/hyphdefaults.kin python3 kin/scripts/hyphen.py test/hyphen --defaults
 one pctable    kin/pctable.kin       python3 kin/scripts/princecompat.py --stdout
+one packcat    kin/packcat.kin       python3 kin/scripts/packcat.py --stdout
 one pcdocs     docs/prince-compat.md python3 kin/scripts/princecompat.py --docs --stdout
 
 # THE TWO PROPERTY TABLES MUST AGREE ROW FOR ROW. `props.kin` and

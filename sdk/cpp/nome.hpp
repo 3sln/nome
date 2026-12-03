@@ -196,6 +196,13 @@ private:
 
 class Engine;
 
+/// A pack hook's answer (D1462): NOME_PACK_DEFER, NOME_PACK_FETCH,
+/// NOME_PACK_PROVIDE (with `data`) or NOME_PACK_DECLINE.
+struct PackDecision {
+    int32_t action = NOME_PACK_DEFER;
+    std::vector<uint8_t> data;
+};
+
 class Config {
 public:
     Config() : raw_(nome_config_new()) {
@@ -204,7 +211,7 @@ public:
     ~Config() { nome_config_free(raw_); }
     Config(const Config &) = delete;
     Config &operator=(const Config &) = delete;
-    Config(Config &&o) noexcept : raw_(o.raw_) { o.raw_ = nullptr; }
+    Config(Config &&o) noexcept : raw_(o.raw_), packs_(std::move(o.packs_)) { o.raw_ = nullptr; }
 
     Config &setting(std::string_view name, std::string_view value) {
         if (nome_config_setting(raw_, name.data(), static_cast<int32_t>(name.size()),
@@ -283,6 +290,47 @@ public:
                              max_bytes,timeout_ms,max_redirects,deny_private_addrs?1:0) < 0)
             throw Error(detail::last_error());
         return *this;
+    }
+
+    /// PACK REQUESTS (B15, D1462): emon's pack hook as closures. `hook` answers
+    /// each request with a PackDecision (FETCH uses the library's curl fetcher
+    /// under PacksMode AUTO); `status` and `event` see its progress (an event
+    /// answering true cancels the download). The closures live here, so this
+    /// config must outlive every engine built from it, as an expander's does.
+    /// `cache_dir` nullptr is the `nome` command's cache, "" none.
+    Config &packs(int32_t mode, std::function<PackDecision(const nome_pack_request &)> hook = {},
+                  std::function<void(const nome_pack_status &)> status = {},
+                  std::function<bool(const nome_pack_event &)> event = {},
+                  const std::string *cache_dir = nullptr, std::string_view mirrors = {}, bool replace = false) {
+        packs_ = std::make_unique<PackHandlers>(PackHandlers{std::move(hook), std::move(status), std::move(event), {}});
+        if (nome_config_packs(raw_, mode, cache_dir ? cache_dir->data() : nullptr,
+                              cache_dir ? static_cast<int32_t>(cache_dir->size()) : 0,
+                              mirrors.data(), static_cast<int32_t>(mirrors.size()), replace ? 1 : 0,
+                              packs_->hook ? [](void *user, const nome_pack_request *req, nome_pack_decision *out) {
+                                  auto *h = static_cast<PackHandlers *>(user);
+                                  PackDecision d = h->hook(*req);
+                                  h->provided = std::move(d.data);
+                                  out->action = d.action;
+                                  out->data = h->provided.data();
+                                  out->len = static_cast<int32_t>(h->provided.size());
+                              } : nullptr,
+                              packs_->status ? [](void *user, const nome_pack_status *st) {
+                                  static_cast<PackHandlers *>(user)->status(*st);
+                              } : nullptr,
+                              packs_->event ? [](void *user, const nome_pack_event *ev) -> int32_t {
+                                  return static_cast<PackHandlers *>(user)->event(*ev) ? 1 : 0;
+                              } : nullptr,
+                              packs_.get()) < 0)
+            throw Error(detail::last_error());
+        return *this;
+    }
+    /// The notes pack requests left (`pack-WHAT:ID[: DETAIL]; fallback: ...`),
+    /// one a line, drained.
+    std::string pack_notes() {
+        nome_str n = nome_config_pack_notes(raw_);
+        std::string out(n.ptr ? n.ptr : "", n.ptr ? static_cast<size_t>(n.len) : 0);
+        nome_str_free(n);
+        return out;
     }
 
     Config &sheet(std::string_view css, int32_t origin) {
@@ -400,6 +448,13 @@ public:
 
 private:
     nome_config *raw_;
+    struct PackHandlers {
+        std::function<PackDecision(const nome_pack_request &)> hook;
+        std::function<void(const nome_pack_status &)> status;
+        std::function<bool(const nome_pack_event &)> event;
+        std::vector<uint8_t> provided;
+    };
+    std::unique_ptr<PackHandlers> packs_;
     /// A `unique_ptr` PER EXPANDER AND NOT A `vector` OF THEM BY VALUE, because the
     /// address of each `std::function` is handed to C and must never move: a
     /// `vector<std::function>` reallocates on the second `push_back` and every

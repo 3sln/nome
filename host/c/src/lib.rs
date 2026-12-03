@@ -813,3 +813,106 @@ fn e_expand(c: &mut nome_api::Context, node: i32)
     };
     (code, r.state, r.has_state, r.live)
 }
+
+// --- pack requests (B15, D1462) ------------------------------------------------
+//
+// emon's C pack hook, for nome: the library's `packs::Packs` (Rust) with the
+// curl fetcher, the content-addressed cache, and three C callbacks called
+// inline on the rendering thread. Every string in a struct handed to a
+// callback is NUL-terminated and borrowed for the call.
+
+#[repr(C)]
+pub struct NomePackRequest {
+    reason: *const std::ffi::c_char, want: *const std::ffi::c_char, kind: *const std::ffi::c_char,
+    pack: *const std::ffi::c_char, tag: *const std::ffi::c_char, format: *const std::ffi::c_char,
+    sha256: *const std::ffi::c_char, licence: *const std::ffi::c_char, version: *const std::ffi::c_char,
+    fallback: *const std::ffi::c_char, bytes: i64, redistributable: i32,
+    urls: *const *const std::ffi::c_char, url_count: i32,
+}
+
+#[repr(C)]
+pub struct NomePackDecision { action: i32, data: *const u8, len: i32 }
+
+#[repr(C)]
+pub struct NomePackStatus {
+    pack: *const std::ffi::c_char, state: i32, done: i64, total: i64,
+    mirror: *const std::ffi::c_char, reason: *const std::ffi::c_char, source: *const std::ffi::c_char,
+}
+
+#[repr(C)]
+pub struct NomePackEvent {
+    kind: i32, pack: *const std::ffi::c_char, done: i64, total: i64,
+    mirror: *const std::ffi::c_char, message: *const std::ffi::c_char,
+}
+
+pub type PackNeededFn = Option<extern "C" fn(*mut std::ffi::c_void, *const NomePackRequest, *mut NomePackDecision)>;
+pub type PackStatusFn = Option<extern "C" fn(*mut std::ffi::c_void, *const NomePackStatus)>;
+pub type PackEventFn = Option<extern "C" fn(*mut std::ffi::c_void, *const NomePackEvent) -> i32>;
+
+fn cs(s: &str) -> std::ffi::CString { std::ffi::CString::new(s.replace('\0', "")).unwrap_or_default() }
+
+/// Who answers a config's pack requests; see `nome_config_packs`.
+#[no_mangle]
+pub unsafe extern "C" fn nome_config_packs(cfg: *mut nome_api::Config, mode: i32,
+    cache_dir: *const u8, cache_len: i32, mirrors: *const u8, mirrors_len: i32, replace: i32,
+    hook: PackNeededFn, status: PackStatusFn, event: PackEventFn, user: *mut std::ffi::c_void) -> i32 {
+    use nome_api::packs::*;
+    let Some(k) = cfg.as_mut() else { return -1 };
+    let (dir, list) = (text(cache_dir, cache_len), text(mirrors, mirrors_len));
+    let default_dir = cache_dir.is_null();
+    guard(-1, || {
+        let mode = match mode { 1 => Mode::Never, 2 => Mode::Cache, 3 => Mode::Auto,
+            _ => { LAST_ERROR.with(|e| *e.borrow_mut() = "mode is 1 (never), 2 (cache) or 3 (auto)".into()); return -1; } };
+        let mut p = Packs::new().mode(mode).fetcher(curl_fetcher());
+        if !default_dir { p = p.cache_dir(if dir.is_empty() { None } else { Some(dir.into()) }); }
+        let names: Vec<&str> = list.lines().filter(|l| !l.is_empty()).collect();
+        if !names.is_empty() { p = p.mirrors(&names, replace != 0); }
+        if let Some(f) = hook {
+            let u = UserPtr(user);
+            p = p.on_pack_needed(move |r: &PackRequest| {
+                let f8 = [&r.reason, &r.want, &r.kind, &r.pack, &r.tag, &r.format, &r.sha256, &r.licence, &r.version, &r.fallback].map(|s| cs(s));
+                let urls: Vec<std::ffi::CString> = r.urls.iter().map(|s| cs(s)).collect();
+                let ptrs: Vec<*const std::ffi::c_char> = urls.iter().map(|s| s.as_ptr()).collect();
+                let req = NomePackRequest { reason: f8[0].as_ptr(), want: f8[1].as_ptr(), kind: f8[2].as_ptr(), pack: f8[3].as_ptr(),
+                    tag: f8[4].as_ptr(), format: f8[5].as_ptr(), sha256: f8[6].as_ptr(), licence: f8[7].as_ptr(),
+                    version: f8[8].as_ptr(), fallback: f8[9].as_ptr(), bytes: r.bytes as i64, redistributable: r.redistributable as i32,
+                    urls: ptrs.as_ptr(), url_count: ptrs.len() as i32 };
+                let mut out = NomePackDecision { action: 0, data: std::ptr::null(), len: 0 };
+                f(u.0, &req, &mut out);
+                match out.action {
+                    1 => PackDecision::Fetch,
+                    2 => PackDecision::Provide(owned(out.data, out.len)),
+                    3 => PackDecision::Decline,
+                    _ => PackDecision::Defer,
+                }
+            });
+        }
+        if let Some(f) = status {
+            let u = UserPtr(user);
+            p = p.on_pack_status(move |s: &PackStatus| {
+                let t = [&s.pack, &s.mirror, &s.reason, &s.source].map(|x| cs(x));
+                f(u.0, &NomePackStatus { pack: t[0].as_ptr(), state: s.state as i32, done: s.done as i64, total: s.total as i64,
+                                         mirror: t[1].as_ptr(), reason: t[2].as_ptr(), source: t[3].as_ptr() });
+            });
+        }
+        if let Some(f) = event {
+            let u = UserPtr(user);
+            p = p.on_pack_event(move |e: &PackEvent| {
+                let t = [&e.pack, &e.mirror, &e.message].map(|x| cs(x));
+                f(u.0, &NomePackEvent { kind: e.kind as i32, pack: t[0].as_ptr(), done: e.done as i64, total: e.total as i64,
+                                        mirror: t[1].as_ptr(), message: t[2].as_ptr() }) != 0
+            });
+        }
+        k.packs(Some(Rc::new(p)));
+        0
+    })
+}
+
+/// The notes a config's pack requests left, one a line, drained.
+#[no_mangle]
+pub unsafe extern "C" fn nome_config_pack_notes(cfg: *const nome_api::Config) -> NomeStr {
+    match cfg.as_ref().and_then(|k| k.packs_of()) {
+        Some(p) => NomeStr::new(p.take_notes().join("\n")),
+        None => NomeStr::empty(),
+    }
+}

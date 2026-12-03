@@ -150,3 +150,7 @@ driver           Rust exposes the expansion loop's state as a value a host can
 # retain their context and Task workers inherit copies. Unscoped port probes keep
 # synchronized process defaults for diagnostics. Rust/Java/C# retain their existing
 # last-engine-per-thread installation lifetime; wasm remains instance-local.
+
+# --- pack requests (D1462) ----------------------------------------------------
+packs_of     Rust only: the C API and the pod read a config's `Packs` back for
+             its notes; a Go embedder keeps the *Packs it gave `Config.Packs`.

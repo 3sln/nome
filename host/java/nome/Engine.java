@@ -520,6 +520,54 @@ public final class Engine {
         /// does not supply, and `acquire` answers null.
         nome.Provider provider;
 
+        /// Who answers this config's pack requests (D1462); null asks nothing.
+        Packs packsAnswer;
+
+        /// The pack requests' answerer (D1462): what a render's warnings need
+        /// from nome's catalogue, obtained, registered on a copy of the config
+        /// and rendered again by `render`. Null (the default) asks nothing.
+        public Config packs(Packs p) {
+            this.packsAnswer = p;
+            return this;
+        }
+
+        /// A config whose registrations may grow without touching this one.
+        Config copy() {
+            Config n = new Config();
+            n.settings.putAll(settings);
+            n.limits.putAll(limits);
+            nome.Port.cellsAppend(n.job, job, 0, nome.Port.cellsLen(job));
+            n.entropy = entropy;
+            n.viewportWidth = viewportWidth;
+            n.viewportHeight = viewportHeight;
+            n.rootFontSize = rootFontSize;
+            n.devicePixelRatio = devicePixelRatio;
+            n.encoding = encoding;
+            n.baseURL = baseURL;
+            n.sheetSrc.addAll(sheetSrc);
+            n.sheetOrigin.addAll(sheetOrigin);
+            for (int i = 0; i < resolverScheme.size(); i++) {
+                if (resolverScheme.get(i).equals("nome-font") && !packs.isEmpty()) continue;
+                n.resolver(resolverScheme.get(i), resolverFn.get(i));
+            }
+            nome.Port.cellsAppend(n.hyph, hyph, 0, nome.Port.cellsLen(hyph));
+            if (!packs.isEmpty()) {
+                n.packs.putAll(packs);
+                java.util.Map<Integer, byte[]> m = n.packs;
+                n.resolver("nome-font", url -> {
+                    byte[] b = m.get(nome.Bundledfonts.bfId(url.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+                    return b == null ? nome.Resources.Outcome.absent() : nome.Resources.Outcome.found(b);
+                });
+            }
+            n.expanderName.addAll(expanderName);
+            n.expanderToken.addAll(expanderToken);
+            n.expanderHasToken.addAll(expanderHasToken);
+            n.expanderFn.addAll(expanderFn);
+            n.provider = provider;
+            n.packsAnswer = packsAnswer;
+            return n;
+        }
+
         public Config provider(nome.Provider p) {
             this.provider = p;
             return this;
@@ -808,7 +856,17 @@ public final class Engine {
     public byte[] render(String source, nome.Medium m) {
         nome.Document d = expand(source);
         d.resolve(this);
-        return emit(project(d, m), d);
+        nome.Projection p = project(d, m);
+        // D1462: what the config's `Packs` obtained for this render's
+        // warnings, registered on a copy and rendered again; with none, or
+        // nothing missing, this is the render it always was.
+        Packs ps = cfg.packsAnswer;
+        if (ps != null && ps.mode() != Packs.NEVER) {
+            Config next = cfg.copy();
+            next.packsAnswer = null;
+            if (ps.answer(next, p) > 0) return new Engine(next).render(source, m);
+        }
+        return emit(p, d);
     }
 
     public Document expand(String source) { long started=System.nanoTime(); Document result=expandStage(source);nome.Limits.lkStage(System.nanoTime()-started); return result; }

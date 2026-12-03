@@ -1,0 +1,618 @@
+package nome
+
+// PACK REQUESTS (B15, D1462): emon's pack SDK, mirrored. After a projection
+// reports a language with no dictionary, a Southeast Asian run with no word
+// list or characters no font has, kin (`nome.packreq`) turns the warnings into
+// requests against nome's pinned catalogue -- id, kind, tag, format, exact
+// size, SHA-256, licence, whether nome may redistribute it, URLs best first
+// and the fallback -- and a `Packs` on the config answers them: from memory,
+// from a content-addressed cache, from the embedder's hook (provide the bytes,
+// fetch, decline or defer) or through a fetcher. Every byte passes kin's
+// integrity check (`pq-verify`) before it is cached or registered. What is
+// answered is registered on a copy of the config and the document rendered
+// again; what is not falls back (no hyphenation for that language, UAX #14
+// breaking, the configured fonts) with a note, and the render never fails.
+//
+// THE LIBRARY DEFAULT IS emon's: a config without `Packs`, or a `Packs` in
+// mode NEVER (NewPacks's), asks nothing and fetches nothing, so it renders as
+// it always did. DefaultPacks is the turnkey one: AUTO, the HTTP fetcher and
+// the per-user cache the `nome` command shares.
+//
+// Host code because it is I/O (SPEC 5/8): the hook, the fetcher, the cache
+// directory and the callbacks. What is needed, which action an answer comes
+// to, which URLs a fetcher may use and whether bytes are the pinned ones are
+// kin's.
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"nome/bundledfonts"
+	"nome/packreq"
+	"nome/port"
+	"nome/resources"
+)
+
+// PacksMode is emon's: NEVER asks no hook and fetches nothing; CACHE asks the
+// hook and uses what is present but never the network; AUTO fetches.
+type PacksMode int32
+
+const (
+	PacksNever PacksMode = 1
+	PacksCache PacksMode = 2
+	PacksAuto  PacksMode = 3
+)
+
+// PackAction is a hook's answer. DEFER (emon's none) leaves the pack missing
+// for this render and asks again next time; DECLINE refuses it.
+type PackAction int32
+
+const (
+	PackDefer   PackAction = 0
+	PackFetch   PackAction = 1
+	PackProvide PackAction = 2
+	PackDecline PackAction = 3
+)
+
+// PackDecision is what the hook answers: an action and, for PROVIDE, the bytes.
+type PackDecision struct {
+	Action PackAction
+	Data   []byte
+}
+
+// PackRequest is one resource a render needs (kin's request line).
+type PackRequest struct {
+	Reason          string // missing-hyphenation, missing-segmentation or missing-glyphs
+	Want            string // the document's tag, or the font pack's name
+	Kind            string // hyphenation, segmentation or font
+	Pack            string // the catalogue id, e.g. hyph-utf8/pl
+	Tag             string // what it is registered for (a font pack's name)
+	Format          string
+	Bytes           int64
+	SHA256          string // 64 lower-case hex digits
+	Licence         string // SPDX
+	Redistributable bool   // false: copyleft-only, nome never ships it; the user's choice
+	Version         string
+	URLs            []string // best first
+	Fallback        string   // what the render does without it
+}
+
+// PackState is a request's status, emon's states plus DECLINED.
+type PackState int32
+
+const (
+	PackMissing     PackState = 0
+	PackQueued      PackState = 1
+	PackDownloading PackState = 2
+	PackVerifying   PackState = 3
+	PackReady       PackState = 4
+	PackFailed      PackState = 5
+	PackDeclined    PackState = 6
+)
+
+var packStateNames = []string{"missing", "queued", "downloading", "verifying", "ready", "failed", "declined"}
+
+func (s PackState) String() string {
+	if s >= 0 && int(s) < len(packStateNames) {
+		return packStateNames[s]
+	}
+	return strconv.Itoa(int(s))
+}
+
+// PackStatus is one status change. Source, on READY, is where the bytes came
+// from: memory, cache, provided or download.
+type PackStatus struct {
+	Pack        string
+	State       PackState
+	Done, Total int64
+	Mirror      string
+	Reason      string
+	Source      string
+}
+
+// PackEventKind is a download event's kind (emon's).
+type PackEventKind int32
+
+const (
+	PackStart     PackEventKind = 1
+	PackProgress  PackEventKind = 2
+	PackDone      PackEventKind = 3
+	PackFail      PackEventKind = 4
+	PackCancelled PackEventKind = 5
+)
+
+// PackEvent is one download event. Answering true from the callback cancels.
+type PackEvent struct {
+	Kind        PackEventKind
+	Pack        string
+	Done, Total int64
+	Mirror      string
+	Message     string
+}
+
+// PackFetcher fetches one URL: at most `max` bytes, calling `progress` as they
+// arrive (true from it cancels, and the fetcher answers ErrPackCancelled).
+type PackFetcher func(url string, max int64, progress func(done int64) bool) ([]byte, error)
+
+// ErrPackCancelled is a fetch an event callback cancelled.
+var ErrPackCancelled = errors.New("cancelled")
+
+// Packs answers a config's pack requests. Its zero value is not usable; make
+// one with NewPacks or DefaultPacks. Safe for several engines at once: one
+// request is answered at a time, as emon serialises its fetches.
+type Packs struct {
+	mu        sync.Mutex
+	mode      PacksMode
+	hook      func(PackRequest) PackDecision
+	fetcher   PackFetcher
+	cacheDir  string
+	mirrors   string
+	replace   bool
+	catalogue []byte
+	onEvent   func(PackEvent) bool
+	onStatus  func(PackStatus)
+	notes     []string
+	memory    map[string][]byte
+}
+
+// NewPacks is mode NEVER with the default cache directory and no fetcher.
+func NewPacks() *Packs {
+	return &Packs{mode: PacksNever, cacheDir: DefaultPackCacheDir(), memory: map[string][]byte{}}
+}
+
+// DefaultPacks is the turnkey set: AUTO, HTTPPackFetcher and the default cache.
+func DefaultPacks() *Packs {
+	return NewPacks().SetMode(PacksAuto).SetFetcher(HTTPPackFetcher())
+}
+
+func (p *Packs) SetMode(m PacksMode) *Packs { p.mode = m; return p }
+
+// OnPackNeeded sets the hook, asked for every request that is not present
+// (unless the mode is NEVER). A hook that panics declines.
+func (p *Packs) OnPackNeeded(f func(PackRequest) PackDecision) *Packs { p.hook = f; return p }
+
+func (p *Packs) SetFetcher(f PackFetcher) *Packs { p.fetcher = f; return p }
+
+// SetCacheDir is the cache's root ("" for none): files live at
+// ROOT/resources/sha256/HEX, the `nome` command's layout.
+func (p *Packs) SetCacheDir(dir string) *Packs { p.cacheDir = dir; return p }
+
+// SetMirrors adds the app's mirrors after the catalogue's URLs (or, with
+// replace, instead of them): a base URL, asked as BASE/sha256/HEX, or a
+// template with {sha}, {id} and {name}.
+func (p *Packs) SetMirrors(mirrors []string, replace bool) *Packs {
+	p.mirrors, p.replace = strings.Join(mirrors, "\n"), replace
+	return p
+}
+
+// SetCatalogue replaces nome's pinned catalogue (release/resources.tsv's
+// format); nil restores it.
+func (p *Packs) SetCatalogue(tsv []byte) *Packs { p.catalogue = tsv; return p }
+
+func (p *Packs) OnPackEvent(f func(PackEvent) bool) *Packs { p.onEvent = f; return p }
+func (p *Packs) OnPackStatus(f func(PackStatus)) *Packs   { p.onStatus = f; return p }
+
+// TakeNotes drains the diagnostics: `pack-WHAT:ID[: DETAIL]; fallback: ...`.
+func (p *Packs) TakeNotes() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	n := p.notes
+	p.notes = nil
+	return n
+}
+
+
+var builtinCatalogue = sync.OnceValue(func() []byte {
+	b := port.NewBytes()
+	packreq.PqBuiltin(b)
+	return b.V
+})
+
+var fontPackNames = []string{"arabic", "hebrew", "devanagari", "bengali", "thai", "cjk-jp", "cjk-kr", "cjk-sc", "cjk-tc"}
+
+// Requests is what `proj` needs that `cfg` has not registered.
+func (p *Packs) Requests(cfg *Config, proj *Projection) []PackRequest {
+	if proj == nil || (proj.missingHyphenation == "" && proj.missingSegmentation == "" && proj.missingText == "") {
+		return nil
+	}
+	var have strings.Builder
+	for _, name := range fontPackNames {
+		if _, ok := cfg.packs[bundledfonts.BfPackId([]byte(name))]; ok {
+			have.WriteString("font/" + name + "\n")
+		}
+	}
+	cat := p.catalogue
+	if cat == nil {
+		cat = builtinCatalogue()
+	}
+	replace := int32(0)
+	if p.replace {
+		replace = 1
+	}
+	out := port.NewBytes()
+	packreq.PqRequests([]byte(proj.missingHyphenation), []byte(proj.missingSegmentation), []byte(proj.missingText),
+		[]byte(have.String()), cat, []byte(p.mirrors), replace, out)
+	return parsePackRequests(string(out.V))
+}
+
+func parsePackRequests(text string) []PackRequest {
+	var reqs []PackRequest
+	for _, line := range strings.Split(text, "\n") {
+		f := strings.Split(line, "\t")
+		if len(f) != 13 {
+			continue
+		}
+		n, _ := strconv.ParseInt(f[6], 10, 64)
+		reqs = append(reqs, PackRequest{Reason: f[0], Want: f[1], Kind: f[2], Pack: f[3], Tag: f[4], Format: f[5],
+			Bytes: n, SHA256: strings.ToLower(f[7]), Licence: f[8], Redistributable: f[9] == "ship", Version: f[10],
+			URLs: strings.Fields(f[11]), Fallback: f[12]})
+	}
+	return reqs
+}
+
+// Answer answers what `proj` needs and registers each pack it obtains on
+// `cfg` (which a later engine reads); it answers how many it registered. A
+// request that ends without bytes leaves a note and its fallback.
+func (p *Packs) Answer(cfg *Config, proj *Projection) int {
+	if p == nil || p.mode == PacksNever {
+		return 0
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	registered := 0
+	for _, r := range p.Requests(cfg, proj) {
+		data, ok := p.obtain(r)
+		if !ok {
+			continue
+		}
+		if err := registerPack(cfg, r, data); err != nil {
+			p.status(PackStatus{Pack: r.Pack, State: PackFailed, Total: r.Bytes, Reason: err.Error()})
+			p.note(packreq.PqNoteRegisterFailed(), r, err.Error())
+			continue
+		}
+		registered++
+	}
+	return registered
+}
+
+func registerPack(cfg *Config, r PackRequest, data []byte) (err error) {
+	switch r.Kind {
+	case "hyphenation":
+		return cfg.Hyphenation(r.Tag, r.Format, data)
+	case "segmentation":
+		return cfg.Segmentation(r.Tag, r.Format, data)
+	case "font":
+		defer func() {
+			if x := recover(); x != nil {
+				err = fmt.Errorf("%v", x)
+			}
+		}()
+		cfg.FontPack(r.Tag, data)
+		return nil
+	}
+	return fmt.Errorf("a %s cannot be registered", r.Kind)
+}
+
+func (p *Packs) status(s PackStatus) {
+	if p.onStatus != nil {
+		p.onStatus(s)
+	}
+}
+
+func (p *Packs) event(e PackEvent) bool {
+	if p.onEvent != nil {
+		return p.onEvent(e)
+	}
+	return false
+}
+
+func (p *Packs) note(what int32, r PackRequest, detail string) {
+	out := port.NewBytes()
+	packreq.PqNote(what, []byte(r.Pack), []byte(detail), []byte(r.Fallback), out)
+	p.notes = append(p.notes, string(out.V))
+}
+
+func verifyPack(data []byte, r PackRequest) string {
+	switch packreq.PqVerify(data, int32(r.Bytes), []byte(r.SHA256)) {
+	case 0:
+		return ""
+	case 1:
+		return fmt.Sprintf("size mismatch: expected %d bytes, got %d", r.Bytes, len(data))
+	}
+	return "SHA-256 mismatch"
+}
+
+// obtain is one request's bytes, verified, or false.
+func (p *Packs) obtain(r PackRequest) ([]byte, bool) {
+	if b, ok := p.memory[r.SHA256]; ok {
+		p.status(PackStatus{Pack: r.Pack, State: PackReady, Done: r.Bytes, Total: r.Bytes, Source: "memory"})
+		return b, true
+	}
+	if b := p.cacheRead(r); b != nil {
+		p.memory[r.SHA256] = b
+		p.status(PackStatus{Pack: r.Pack, State: PackReady, Done: r.Bytes, Total: r.Bytes, Source: "cache"})
+		return b, true
+	}
+	answer, hooked := PackDefer, int32(0)
+	var provided []byte
+	if p.mode != PacksNever && p.hook != nil {
+		hooked = 1
+		answer = PackDecline
+		func() {
+			defer func() { recover() }()
+			d := p.hook(r)
+			answer, provided = d.Action, d.Data
+		}()
+	}
+	fetcher := int32(0)
+	if p.fetcher != nil {
+		fetcher = 1
+	}
+	switch packreq.PqAction(0, int32(p.mode), hooked, int32(answer), fetcher) {
+	case packreq.PqGoDeclined():
+		p.status(PackStatus{Pack: r.Pack, State: PackDeclined, Total: r.Bytes})
+		p.note(packreq.PqNoteDeclined(), r, "")
+	case packreq.PqGoUnavailable():
+		why := "no fetcher"
+		if p.mode != PacksAuto {
+			why = "the network is not used in this mode"
+		}
+		p.status(PackStatus{Pack: r.Pack, State: PackFailed, Total: r.Bytes, Reason: why})
+		p.note(packreq.PqNoteUnavailable(), r, why)
+	case packreq.PqGoInstall():
+		p.status(PackStatus{Pack: r.Pack, State: PackVerifying, Total: r.Bytes})
+		if why := verifyPack(provided, r); why != "" {
+			p.status(PackStatus{Pack: r.Pack, State: PackFailed, Total: r.Bytes, Reason: why})
+			p.note(packreq.PqNoteProvideFailed(), r, why)
+			return nil, false
+		}
+		return p.keep(r, provided, "provided"), true
+	case packreq.PqGoFetch():
+		return p.download(r)
+	default:
+		p.status(PackStatus{Pack: r.Pack, State: PackMissing, Total: r.Bytes})
+		p.note(packreq.PqNoteDeferred(), r, "")
+	}
+	return nil, false
+}
+
+func (p *Packs) keep(r PackRequest, data []byte, source string) []byte {
+	b := append([]byte(nil), data...)
+	p.memory[r.SHA256] = b
+	p.cacheWrite(r, b)
+	p.status(PackStatus{Pack: r.Pack, State: PackReady, Done: r.Bytes, Total: r.Bytes, Source: source})
+	return b
+}
+
+func (p *Packs) download(r PackRequest) ([]byte, bool) {
+	p.status(PackStatus{Pack: r.Pack, State: PackQueued, Total: r.Bytes})
+	what, why := packreq.PqNoteFetchFailed(), "no URL a fetcher may use"
+	for _, url := range r.URLs {
+		if packreq.PqUrlOk([]byte(url)) != 1 {
+			continue
+		}
+		p.status(PackStatus{Pack: r.Pack, State: PackDownloading, Total: r.Bytes, Mirror: url})
+		if p.event(PackEvent{Kind: PackStart, Pack: r.Pack, Total: r.Bytes, Mirror: url}) {
+			return p.cancelled(r, url)
+		}
+		data, err := p.fetcher(url, r.Bytes, func(done int64) bool {
+			return p.event(PackEvent{Kind: PackProgress, Pack: r.Pack, Done: done, Total: r.Bytes, Mirror: url})
+		})
+		if errors.Is(err, ErrPackCancelled) {
+			return p.cancelled(r, url)
+		}
+		if err != nil {
+			what, why = packreq.PqNoteFetchFailed(), url+": "+err.Error()
+			p.event(PackEvent{Kind: PackFail, Pack: r.Pack, Total: r.Bytes, Mirror: url, Message: why})
+			continue
+		}
+		p.status(PackStatus{Pack: r.Pack, State: PackVerifying, Done: int64(len(data)), Total: r.Bytes, Mirror: url})
+		if v := verifyPack(data, r); v != "" {
+			what, why = packreq.PqNoteHashMismatch(), url+": "+v
+			p.event(PackEvent{Kind: PackFail, Pack: r.Pack, Total: r.Bytes, Mirror: url, Message: why})
+			continue
+		}
+		p.event(PackEvent{Kind: PackDone, Pack: r.Pack, Done: r.Bytes, Total: r.Bytes, Mirror: url})
+		return p.keep(r, data, "download"), true
+	}
+	p.status(PackStatus{Pack: r.Pack, State: PackFailed, Total: r.Bytes, Reason: why})
+	p.note(what, r, why)
+	return nil, false
+}
+
+func (p *Packs) cancelled(r PackRequest, url string) ([]byte, bool) {
+	p.event(PackEvent{Kind: PackCancelled, Pack: r.Pack, Total: r.Bytes, Mirror: url})
+	p.status(PackStatus{Pack: r.Pack, State: PackFailed, Total: r.Bytes, Mirror: url, Reason: "cancelled"})
+	p.note(packreq.PqNoteCancelled(), r, "")
+	return nil, false
+}
+
+// ----------------------------------------------------------------- cache
+
+// DefaultPackCacheDir is the `nome` command's cache root: NOME_CACHE_DIR,
+// else an absolute $XDG_CACHE_HOME/nome, else ~/Library/Caches/nome on
+// macOS, %LOCALAPPDATA%\nome\cache on Windows, ~/.cache/nome; "" when none
+// can be named.
+func DefaultPackCacheDir() string {
+	if d := os.Getenv("NOME_CACHE_DIR"); d != "" {
+		return d
+	}
+	if x := os.Getenv("XDG_CACHE_HOME"); filepath.IsAbs(x) {
+		return filepath.Join(x, "nome")
+	}
+	if runtime.GOOS == "windows" {
+		if l := os.Getenv("LOCALAPPDATA"); l != "" {
+			return filepath.Join(l, "nome", "cache")
+		}
+		return ""
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return ""
+	}
+	if runtime.GOOS == "darwin" {
+		return filepath.Join(home, "Library", "Caches", "nome")
+	}
+	return filepath.Join(home, ".cache", "nome")
+}
+
+func (p *Packs) cachePath(sha string) string {
+	return filepath.Join(p.cacheDir, "resources", "sha256", sha)
+}
+
+// cacheRead is a cached file that passes the check; one that does not is
+// removed and treated as absent.
+func (p *Packs) cacheRead(r PackRequest) []byte {
+	if p.cacheDir == "" || len(r.SHA256) != 64 {
+		return nil
+	}
+	path := p.cachePath(r.SHA256)
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	p.status(PackStatus{Pack: r.Pack, State: PackVerifying, Done: int64(len(b)), Total: r.Bytes, Source: "cache"})
+	if verifyPack(b, r) != "" {
+		os.Remove(path)
+		return nil
+	}
+	return b
+}
+
+var packTmp atomic.Int64
+
+// cacheWrite stores verified bytes atomically: a temporary file in the cache,
+// renamed into place. A cache that cannot be written is not an error.
+func (p *Packs) cacheWrite(r PackRequest, b []byte) {
+	if p.cacheDir == "" || len(r.SHA256) != 64 {
+		return
+	}
+	dst := p.cachePath(r.SHA256)
+	tmp := filepath.Join(p.cacheDir, "resources", "tmp")
+	if os.MkdirAll(tmp, 0o755) != nil || os.MkdirAll(filepath.Dir(dst), 0o755) != nil {
+		return
+	}
+	part := filepath.Join(tmp, fmt.Sprintf("%d-%d-%d.part", os.Getpid(), time.Now().UnixNano(), packTmp.Add(1)))
+	if os.WriteFile(part, b, 0o644) != nil {
+		os.Remove(part)
+		return
+	}
+	if os.Rename(part, dst) != nil {
+		os.Remove(part)
+	}
+}
+
+// ------------------------------------------------------------- the fetcher
+
+// HTTPPackFetcher is the default fetcher: a GET of a URL kin allows (HTTPS,
+// or HTTP to a loopback host), no redirect followed, connecting within 20 s,
+// read in 64 KiB chunks, refused past `max` bytes, anything but 200 an error.
+func HTTPPackFetcher() PackFetcher {
+	client := &http.Client{
+		Transport: &http.Transport{Proxy: nil, DialContext: (&net.Dialer{Timeout: 20 * time.Second}).DialContext,
+			TLSHandshakeTimeout: 20 * time.Second},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	return func(url string, max int64, progress func(int64) bool) ([]byte, error) {
+		if packreq.PqUrlOk([]byte(url)) != 1 {
+			return nil, errors.New("not an https:// URL or a loopback http:// one")
+		}
+		resp, err := client.Get(url)
+		if err != nil {
+			return nil, err
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != 200 {
+			return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
+		}
+		var out []byte
+		buf := make([]byte, 64<<10)
+		for {
+			n, err := resp.Body.Read(buf)
+			out = append(out, buf[:n]...)
+			if int64(len(out)) > max {
+				return nil, fmt.Errorf("more than the %d bytes pinned", max)
+			}
+			if n > 0 && progress != nil && progress(int64(len(out))) {
+				return nil, ErrPackCancelled
+			}
+			if err == io.EOF {
+				return out, nil
+			}
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+}
+
+// ------------------------------------------------------ the render's loop
+
+// packed is the engine that renders again with what `p` obtained, or nil.
+// The copy has no `Packs`, so it asks nothing again.
+func (e *Engine) packed(proj *Projection) *Engine {
+	ps := e.cfg.answer
+	if ps == nil || ps.mode == PacksNever {
+		return nil
+	}
+	if proj.missingHyphenation == "" && proj.missingSegmentation == "" && proj.missingText == "" {
+		return nil
+	}
+	next := e.cfg.clone()
+	next.answer = nil
+	if ps.Answer(next, proj) == 0 {
+		return nil
+	}
+	return New(next)
+}
+
+// clone is a config whose registrations may grow without touching this one.
+func (c *Config) clone() *Config {
+	n := *c
+	n.settings = maps.Clone(c.settings)
+	n.limits = maps.Clone(c.limits)
+	n.job = port.NewCells()
+	if c.job != nil {
+		port.CellsAppend(n.job, c.job, 0, port.CellsLen(c.job))
+	}
+	if c.hyph != nil {
+		n.hyph = port.NewCells()
+		port.CellsAppend(n.hyph, c.hyph, 0, port.CellsLen(c.hyph))
+	}
+	n.sheets = append([]cfgSheet(nil), c.sheets...)
+	n.expanders = append([]registration(nil), c.expanders...)
+	n.resolvers = nil
+	for _, r := range c.resolvers {
+		if r.scheme != "nome-font" || c.packs == nil {
+			n.resolvers = append(n.resolvers, r)
+		}
+	}
+	if c.packs != nil {
+		m := maps.Clone(c.packs)
+		n.packs = m
+		n.resolvers = append(n.resolvers, schemeResolver{"nome-font", packResolver(m)})
+	}
+	return &n
+}
+
+// packResolver answers registered pack faces' `nome-font:` URLs.
+func packResolver(packs map[int32][]byte) resources.Resolver {
+	return func(url string) resources.Outcome {
+		if b, ok := packs[bundledfonts.BfId([]byte(url))]; ok {
+			return resources.Outcome{Kind: resources.Found, Bytes: b}
+		}
+		return resources.Outcome{Kind: resources.Absent}
+	}
+}

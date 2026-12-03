@@ -1458,6 +1458,41 @@ static class Driver {
         return 0;
     }
 
+    static nome.Packs PackSet;
+    static readonly System.Collections.Generic.List<string> PackLog = new();
+
+    // D1462's knobs (see the Go driver), or null.
+    static nome.Packs PacksFromEnv() {
+        var m = System.Environment.GetEnvironmentVariable("NOME_PACK_MODE");
+        int mode = m == "never" ? nome.Packs.Never : m == "cache" ? nome.Packs.Cache : m == "auto" ? nome.Packs.Auto : 0;
+        if (mode == 0) return null;
+        var cache = System.Environment.GetEnvironmentVariable("NOME_PACK_CACHE");
+        var p = new nome.Packs().Mode(mode).Fetcher(nome.Packs.HttpFetcher()).CacheDir(string.IsNullOrEmpty(cache) ? null : cache);
+        var mirrors = System.Environment.GetEnvironmentVariable("NOME_PACK_MIRRORS");
+        if (!string.IsNullOrEmpty(mirrors)) p.Mirrors(mirrors.Split(','), true);
+        var cat = System.Environment.GetEnvironmentVariable("NOME_PACK_CATALOGUE");
+        if (!string.IsNullOrEmpty(cat)) p.Catalogue(System.IO.File.ReadAllBytes(cat));
+        var hook = System.Environment.GetEnvironmentVariable("NOME_PACK_HOOK") ?? "";
+        if (hook != "" && hook != "none") {
+            p.OnPackNeeded(r => {
+                PackLog.Add("hook " + r.Pack + " " + r.Kind + " " + r.Tag + " " + r.Want + " " + r.Bytes + " " + r.Licence + " " + (r.Redistributable ? "true" : "false") + " " + r.Urls.Count);
+                if (hook == "fetch") return nome.Packs.PackDecision.Fetch();
+                if (hook == "decline") return nome.Packs.PackDecision.Decline();
+                if (hook.StartsWith("provide:")) {
+                    var f = System.IO.Path.Combine(hook.Substring(8), r.Sha256);
+                    return nome.Packs.PackDecision.Provide(System.IO.File.Exists(f) ? System.IO.File.ReadAllBytes(f) : new byte[0]);
+                }
+                return nome.Packs.PackDecision.Defer();
+            });
+        }
+        p.OnPackStatus(st => PackLog.Add("status " + st.Pack + " " + nome.Packs.StateName(st.State) + " " + st.Source));
+        p.OnPackEvent(e => {
+            if (e.Kind != nome.Packs.Progress) PackLog.Add("event " + e.Kind + " " + e.Pack + " " + e.Mirror);
+            return false;
+        });
+        return p;
+    }
+
     static nome.Engine Make(string baseUrl, string root) {
         var cfg = nome.Engine.NewConfig();
         cfg.BaseURL = baseUrl;
@@ -1486,6 +1521,9 @@ static class Driver {
             if (heq > 0 && hcolon > heq) cfg.Hyphenation(spec.Substring(0, heq), spec.Substring(heq + 1, hcolon - heq - 1),
                 System.IO.File.ReadAllBytes(spec.Substring(hcolon + 1)));
         }
+        // NOME_PACK_* (D1462): pack requests, the Go driver's knobs.
+        PackSet = PacksFromEnv();
+        if (PackSet != null) cfg.Packs(PackSet);
         int colon = baseUrl.IndexOf(':');
         string scheme = colon < 0 ? "" : baseUrl.Substring(0, colon);
         cfg.Resolver(scheme, u => {
@@ -1511,6 +1549,11 @@ static class Driver {
         string html=Source(file);
         var medium=new nome.Medium(40800,52800,52800,nome.Wm.WmHorizontalTb(),nome.Wm.WmLtr());
         byte[] pdf=eng.Render(html,medium);
+        if (PackSet != null) {
+            foreach (var n in PackSet.TakeNotes()) PackLog.Add("note " + n);
+            var logPath = System.Environment.GetEnvironmentVariable("NOME_PACK_LOG");
+            if (!string.IsNullOrEmpty(logPath)) System.IO.File.WriteAllText(logPath, string.Join("\n", PackLog) + "\n");
+        }
         if (System.Environment.GetEnvironmentVariable("NOME_SVG_CACHE_TEST")=="1") {
             if (!System.Linq.Enumerable.SequenceEqual(pdf,eng.Render(html,medium))) throw new ArgumentException("warm SVG cache changed PDF");
             eng.Render(html+"<svg width='8' height='8'><rect width='8' height='8' fill='red'/></svg>",medium);

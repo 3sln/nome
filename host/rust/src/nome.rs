@@ -513,6 +513,8 @@ pub struct Config {
     /// (`os_entropy`); `entropy` replaces it and `fixed_entropy` fixes it.
     /// An `Rc` for the reason the resolvers are one.
     entropy: Option<Rc<dyn Fn(&mut [u8]) -> std::result::Result<(), String>>>,
+    /// The pack requests' answerer (D1462, `packs`); `None` asks nothing.
+    packs_answer: Option<Rc<packs::Packs>>,
 }
 
 /// THE PLATFORM'S CSPRNG, the Entropy port's default (D1300, D1415):
@@ -744,6 +746,7 @@ impl Default for Config {
             job: port::Cells::new(),
             hyph: port::Cells::new(),
             entropy: None,
+            packs_answer: None,
             expanders: Vec::new(),
             viewport_width: 800 * 64,
             viewport_height: 600 * 64,
@@ -1027,6 +1030,19 @@ impl Config {
             e += stride;
         }
         Ok(fonts)
+    }
+
+    /// Who answers this config's pack requests (D1462): what a render's
+    /// warnings need from nome's catalogue, obtained, registered on a copy of
+    /// the config and rendered again by `Engine::render`. `None` (the
+    /// default) asks nothing.
+    pub fn packs(&mut self, p: Option<Rc<packs::Packs>>) {
+        self.packs_answer = p;
+    }
+
+    /// The config's pack requests' answerer, if any (to read its notes).
+    pub fn packs_of(&self) -> Option<Rc<packs::Packs>> {
+        self.packs_answer.clone()
     }
 
     pub fn resolver<F>(&mut self, scheme: &str, f: F)
@@ -2058,6 +2074,18 @@ impl Engine {
         let mut d = self.expand(source);
         d.resolve(self);
         let mut p = self.project(&mut d, m);
+        // D1462: what the config's `Packs` obtained for this render's
+        // warnings, registered on a copy and rendered again; with none, or
+        // nothing missing, this is the render it always was.
+        if let Some(ps) = self.cfg.packs_answer.clone() {
+            if ps.get_mode() != packs::Mode::Never {
+                let mut next = self.cfg.clone();
+                next.packs_answer = None;
+                if ps.answer(&mut next, &p) > 0 {
+                    return Engine::new(&next).render(source, m);
+                }
+            }
+        }
         self.emit(&mut p, &mut d)
     }
 
@@ -4360,3 +4388,378 @@ pub fn unmarshal(text: &str) -> Option<Document> {
     Some(d)
 }
 
+/// PACK REQUESTS (B15, D1462): emon's pack SDK, mirrored -- the Go host's
+/// `packs.go` has the whole account. Kin (`nome.packreq`) says what a render's
+/// warnings need, which action a hook's answer comes to, which URLs a fetcher
+/// may use and whether bytes are the pinned ones; this is the I/O: the hook,
+/// the fetcher (curl, as the resolvers use it), the content-addressed cache
+/// the `nome` command shares, and the callbacks. A config without `Packs`, or
+/// one in `Mode::Never` (`Packs::new`'s), asks nothing and renders as it
+/// always did.
+pub mod packs {
+    use crate::nome::packreq as pq;
+    use crate::nome::bundledfonts;
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+    use std::path::PathBuf;
+    use std::rc::Rc;
+
+    /// emon's modes: `Never` asks no hook and fetches nothing; `Cache` asks
+    /// the hook and uses what is present, never the network; `Auto` fetches.
+    #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+    pub enum Mode { Never = 1, Cache = 2, Auto = 3 }
+
+    /// A hook's answer. `Defer` (emon's none) leaves the pack missing for this
+    /// render and asks again next time; `Decline` refuses it.
+    #[derive(Clone, Debug)]
+    pub enum PackDecision { Defer, Fetch, Provide(Vec<u8>), Decline }
+
+    /// One resource a render needs (kin's request line).
+    #[derive(Clone, Debug, Default)]
+    pub struct PackRequest {
+        pub reason: String, pub want: String, pub kind: String, pub pack: String, pub tag: String,
+        pub format: String, pub bytes: u64, pub sha256: String, pub licence: String,
+        /// False: copyleft-only, nome never ships it; the user's choice.
+        pub redistributable: bool,
+        pub version: String, pub urls: Vec<String>, pub fallback: String,
+    }
+
+    /// emon's states plus `Declined`.
+    #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+    pub enum PackState { Missing = 0, Queued = 1, Downloading = 2, Verifying = 3, Ready = 4, Failed = 5, Declined = 6 }
+
+    impl PackState {
+        pub fn name(&self) -> &'static str {
+            ["missing", "queued", "downloading", "verifying", "ready", "failed", "declined"][*self as usize]
+        }
+    }
+
+    /// One status change; `source`, on `Ready`: memory, cache, provided or download.
+    #[derive(Clone, Debug)]
+    pub struct PackStatus {
+        pub pack: String, pub state: PackState, pub done: u64, pub total: u64,
+        pub mirror: String, pub reason: String, pub source: String,
+    }
+
+    /// emon's download events.
+    #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+    pub enum PackEventKind { Start = 1, Progress = 2, Done = 3, Failed = 4, Cancelled = 5 }
+
+    #[derive(Clone, Debug)]
+    pub struct PackEvent {
+        pub kind: PackEventKind, pub pack: String, pub done: u64, pub total: u64,
+        pub mirror: String, pub message: String,
+    }
+
+    /// The error a fetcher answers when `progress` asked it to stop.
+    pub const CANCELLED: &str = "cancelled";
+
+    /// One URL's bytes, at most `max`, calling `progress` as they arrive (true
+    /// from it cancels).
+    pub type PackFetcher = Rc<dyn Fn(&str, u64, &mut dyn FnMut(u64) -> bool) -> Result<Vec<u8>, String>>;
+
+    struct Inner {
+        notes: Vec<String>,
+        memory: HashMap<String, Rc<Vec<u8>>>,
+    }
+
+    /// Answers a config's pack requests. Configure it, then `Config::packs`
+    /// an `Rc` of it and keep a clone to read `take_notes`.
+    pub struct Packs {
+        mode: Mode,
+        hook: Option<Box<dyn Fn(&PackRequest) -> PackDecision>>,
+        fetcher: Option<PackFetcher>,
+        cache_dir: Option<PathBuf>,
+        mirrors: String,
+        replace: bool,
+        catalogue: Option<Vec<u8>>,
+        on_event: Option<Box<dyn Fn(&PackEvent) -> bool>>,
+        on_status: Option<Box<dyn Fn(&PackStatus)>>,
+        inner: RefCell<Inner>,
+    }
+
+    /// The `nome` command's cache root: `NOME_CACHE_DIR`, else an absolute
+    /// `$XDG_CACHE_HOME/nome`, else `~/Library/Caches/nome` on macOS,
+    /// `%LOCALAPPDATA%\nome\cache` on Windows, `~/.cache/nome`.
+    pub fn default_cache_dir() -> Option<PathBuf> {
+        let var = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
+        if let Some(d) = var("NOME_CACHE_DIR") { return Some(d); }
+        if let Some(x) = var("XDG_CACHE_HOME").filter(|p| p.is_absolute()) { return Some(x.join("nome")); }
+        if cfg!(windows) { return var("LOCALAPPDATA").map(|l| l.join("nome").join("cache")); }
+        let home = var("HOME")?;
+        Some(if cfg!(target_os = "macos") { home.join("Library/Caches/nome") } else { home.join(".cache/nome") })
+    }
+
+    /// The pinned catalogue (release/resources.tsv without its comments).
+    pub fn builtin_catalogue() -> Vec<u8> {
+        let mut out = Vec::new();
+        pq::pq_builtin(&mut out);
+        out
+    }
+
+    /// The default fetcher: curl as transport (no `.curlrc`, no redirect,
+    /// no proxy), a URL kin allows (HTTPS, or HTTP to a loopback host),
+    /// connecting within 20 s, read as it arrives, refused past `max` bytes.
+    pub fn curl_fetcher() -> PackFetcher {
+        Rc::new(|url: &str, max: u64, progress: &mut dyn FnMut(u64) -> bool| {
+            use std::io::Read;
+            if pq::pq_url_ok(url.as_bytes()) != 1 { return Err("not an https:// URL or a loopback http:// one".into()); }
+            let mut child = std::process::Command::new("curl")
+                .args(["--disable", "--silent", "--show-error", "--fail", "--noproxy", "*", "--proto", "=https,http",
+                       "--max-redirs", "0", "--connect-timeout", "20", "--max-filesize", &max.to_string(), "--output", "-", "--"])
+                .arg(url).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped())
+                .spawn().map_err(|e| format!("cannot run curl: {e}"))?;
+            let mut out = Vec::new();
+            let mut buf = vec![0u8; 64 << 10];
+            let mut stdout = child.stdout.take().unwrap();
+            loop {
+                let n = stdout.read(&mut buf).map_err(|e| e.to_string())?;
+                if n == 0 { break; }
+                out.extend_from_slice(&buf[..n]);
+                if out.len() as u64 > max { let _ = child.kill(); let _ = child.wait(); return Err(format!("more than the {max} bytes pinned")); }
+                if progress(out.len() as u64) { let _ = child.kill(); let _ = child.wait(); return Err(CANCELLED.into()); }
+            }
+            let mut err = String::new();
+            if let Some(mut e) = child.stderr.take() { let _ = e.read_to_string(&mut err); }
+            let status = child.wait().map_err(|e| e.to_string())?;
+            if !status.success() { return Err(err.trim().to_string()); }
+            Ok(out)
+        })
+    }
+
+    const FONT_PACKS: [&str; 9] = ["arabic", "hebrew", "devanagari", "bengali", "thai", "cjk-jp", "cjk-kr", "cjk-sc", "cjk-tc"];
+
+    fn parse(text: &[u8]) -> Vec<PackRequest> {
+        String::from_utf8_lossy(text).lines().filter_map(|line| {
+            let f: Vec<&str> = line.split('\t').collect();
+            if f.len() != 13 { return None; }
+            Some(PackRequest {
+                reason: f[0].into(), want: f[1].into(), kind: f[2].into(), pack: f[3].into(), tag: f[4].into(),
+                format: f[5].into(), bytes: f[6].parse().unwrap_or(0), sha256: f[7].to_ascii_lowercase(),
+                licence: f[8].into(), redistributable: f[9] == "ship", version: f[10].into(),
+                urls: f[11].split(' ').filter(|u| !u.is_empty()).map(String::from).collect(), fallback: f[12].into(),
+            })
+        }).collect()
+    }
+
+    impl Packs {
+        /// `Mode::Never`, the default cache directory, no fetcher.
+        pub fn new() -> Packs {
+            Packs { mode: Mode::Never, hook: None, fetcher: None, cache_dir: default_cache_dir(), mirrors: String::new(),
+                    replace: false, catalogue: None, on_event: None, on_status: None,
+                    inner: RefCell::new(Inner { notes: Vec::new(), memory: HashMap::new() }) }
+        }
+        /// The turnkey set: `Mode::Auto`, `curl_fetcher` and the default cache.
+        pub fn defaults() -> Packs { Packs::new().mode(Mode::Auto).fetcher(curl_fetcher()) }
+        pub fn mode(mut self, m: Mode) -> Packs { self.mode = m; self }
+        /// The hook, asked for every request that is not present (unless `Never`).
+        pub fn on_pack_needed<F: Fn(&PackRequest) -> PackDecision + 'static>(mut self, f: F) -> Packs { self.hook = Some(Box::new(f)); self }
+        pub fn fetcher(mut self, f: PackFetcher) -> Packs { self.fetcher = Some(f); self }
+        /// The cache root (`None`: no cache); files at ROOT/resources/sha256/HEX.
+        pub fn cache_dir(mut self, dir: Option<PathBuf>) -> Packs { self.cache_dir = dir; self }
+        /// The app's mirrors, after the catalogue's URLs or with `replace` instead
+        /// of them: a base (BASE/sha256/HEX) or a template with {sha}, {id}, {name}.
+        pub fn mirrors(mut self, list: &[&str], replace: bool) -> Packs { self.mirrors = list.join("\n"); self.replace = replace; self }
+        /// A replacement catalogue in release/resources.tsv's format.
+        pub fn catalogue(mut self, tsv: Vec<u8>) -> Packs { self.catalogue = Some(tsv); self }
+        pub fn on_pack_event<F: Fn(&PackEvent) -> bool + 'static>(mut self, f: F) -> Packs { self.on_event = Some(Box::new(f)); self }
+        pub fn on_pack_status<F: Fn(&PackStatus) + 'static>(mut self, f: F) -> Packs { self.on_status = Some(Box::new(f)); self }
+        pub fn get_mode(&self) -> Mode { self.mode }
+
+        /// Drains the diagnostics: `pack-WHAT:ID[: DETAIL]; fallback: ...`.
+        pub fn take_notes(&self) -> Vec<String> { std::mem::take(&mut self.inner.borrow_mut().notes) }
+
+        /// What `proj` needs that `cfg` has not registered.
+        pub fn requests(&self, cfg: &super::Config, proj: &super::Projection) -> Vec<PackRequest> {
+            if proj.missing_hyphenation.is_empty() && proj.missing_segmentation.is_empty() && proj.missing_text.is_empty() {
+                return Vec::new();
+            }
+            let mut have = String::new();
+            for name in FONT_PACKS {
+                let id = bundledfonts::bf_pack_id(name.as_bytes());
+                if cfg.packs.iter().any(|(k, _)| *k == id) { have.push_str("font/"); have.push_str(name); have.push('\n'); }
+            }
+            let builtin;
+            let cat: &[u8] = match &self.catalogue { Some(c) => c, None => { builtin = builtin_catalogue(); &builtin } };
+            let mut out = Vec::new();
+            pq::pq_requests(proj.missing_hyphenation.as_bytes(), proj.missing_segmentation.as_bytes(), proj.missing_text.as_bytes(),
+                            have.as_bytes(), cat, self.mirrors.as_bytes(), if self.replace { 1 } else { 0 }, &mut out);
+            parse(&out)
+        }
+
+        /// Answers what `proj` needs and registers each pack it obtains on `cfg`;
+        /// answers how many. A request that ends without bytes leaves a note.
+        pub fn answer(&self, cfg: &mut super::Config, proj: &super::Projection) -> usize {
+            if self.mode == Mode::Never { return 0; }
+            let mut n = 0;
+            for r in self.requests(cfg, proj) {
+                let Some(data) = self.obtain(&r) else { continue };
+                let done = match r.kind.as_str() {
+                    "hyphenation" => cfg.hyphenation(&r.tag, &r.format, &data),
+                    "segmentation" => cfg.segmentation(&r.tag, &r.format, &data),
+                    "font" => {
+                        let id = bundledfonts::bf_pack_id(r.tag.as_bytes());
+                        if id >= 0 && bundledfonts::bf_check(id, &data) == 1 { cfg.font_pack(&r.tag, data.as_ref().clone()); Ok(()) }
+                        else { Err(format!("`{}` is not the pinned face", r.tag)) }
+                    }
+                    k => Err(format!("a {k} cannot be registered")),
+                };
+                match done {
+                    Ok(()) => n += 1,
+                    Err(e) => {
+                        self.status(&r, PackState::Failed, 0, "", &e, "");
+                        self.note(pq::pq_note_register_failed(), &r, &e);
+                    }
+                }
+            }
+            n
+        }
+
+        fn status(&self, r: &PackRequest, state: PackState, done: u64, mirror: &str, reason: &str, source: &str) {
+            if let Some(f) = &self.on_status {
+                f(&PackStatus { pack: r.pack.clone(), state, done, total: r.bytes, mirror: mirror.into(), reason: reason.into(), source: source.into() });
+            }
+        }
+
+        fn event(&self, r: &PackRequest, kind: PackEventKind, done: u64, mirror: &str, message: &str) -> bool {
+            match &self.on_event {
+                Some(f) => f(&PackEvent { kind, pack: r.pack.clone(), done, total: r.bytes, mirror: mirror.into(), message: message.into() }),
+                None => false,
+            }
+        }
+
+        fn note(&self, what: i32, r: &PackRequest, detail: &str) {
+            let mut out = Vec::new();
+            pq::pq_note(what, r.pack.as_bytes(), detail.as_bytes(), r.fallback.as_bytes(), &mut out);
+            self.inner.borrow_mut().notes.push(String::from_utf8_lossy(&out).into_owned());
+        }
+
+        fn verify(data: &[u8], r: &PackRequest) -> Option<String> {
+            match pq::pq_verify(data, r.bytes as i32, r.sha256.as_bytes()) {
+                0 => None,
+                1 => Some(format!("size mismatch: expected {} bytes, got {}", r.bytes, data.len())),
+                _ => Some("SHA-256 mismatch".into()),
+            }
+        }
+
+        fn cache_path(&self, sha: &str) -> Option<PathBuf> {
+            if sha.len() != 64 { return None; }
+            self.cache_dir.as_ref().map(|d| d.join("resources").join("sha256").join(sha))
+        }
+
+        fn cache_read(&self, r: &PackRequest) -> Option<Vec<u8>> {
+            let path = self.cache_path(&r.sha256)?;
+            let b = std::fs::read(&path).ok()?;
+            self.status(r, PackState::Verifying, b.len() as u64, "", "", "cache");
+            if Self::verify(&b, r).is_some() { let _ = std::fs::remove_file(&path); return None; }
+            Some(b)
+        }
+
+        fn cache_write(&self, r: &PackRequest, b: &[u8]) {
+            let Some(dst) = self.cache_path(&r.sha256) else { return };
+            let tmp = self.cache_dir.as_ref().unwrap().join("resources").join("tmp");
+            if std::fs::create_dir_all(&tmp).is_err() || std::fs::create_dir_all(dst.parent().unwrap()).is_err() { return; }
+            static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+            let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+            let part = tmp.join(format!("{}-{}-{}.part", std::process::id(), nanos, NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+            if std::fs::write(&part, b).is_err() || std::fs::rename(&part, &dst).is_err() { let _ = std::fs::remove_file(&part); }
+        }
+
+        fn keep(&self, r: &PackRequest, data: Vec<u8>, source: &str) -> Rc<Vec<u8>> {
+            self.cache_write(r, &data);
+            let b = Rc::new(data);
+            self.inner.borrow_mut().memory.insert(r.sha256.clone(), b.clone());
+            self.status(r, PackState::Ready, r.bytes, "", "", source);
+            b
+        }
+
+        /// One request's bytes, verified, or `None`.
+        fn obtain(&self, r: &PackRequest) -> Option<Rc<Vec<u8>>> {
+            let remembered = self.inner.borrow().memory.get(&r.sha256).cloned();
+            if let Some(b) = remembered {
+                self.status(r, PackState::Ready, r.bytes, "", "", "memory");
+                return Some(b);
+            }
+            if let Some(b) = self.cache_read(r) {
+                let b = Rc::new(b);
+                self.inner.borrow_mut().memory.insert(r.sha256.clone(), b.clone());
+                self.status(r, PackState::Ready, r.bytes, "", "", "cache");
+                return Some(b);
+            }
+            let (mut answer, mut hooked, mut provided) = (pq::pq_defer(), 0, Vec::new());
+            if self.mode != Mode::Never {
+                if let Some(h) = &self.hook {
+                    hooked = 1;
+                    answer = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| h(r))) {
+                        Ok(PackDecision::Defer) => pq::pq_defer(),
+                        Ok(PackDecision::Fetch) => pq::pq_fetch(),
+                        Ok(PackDecision::Provide(b)) => { provided = b; pq::pq_provide() }
+                        Ok(PackDecision::Decline) | Err(_) => pq::pq_decline(),
+                    };
+                }
+            }
+            let go = pq::pq_action(0, self.mode as i32, hooked, answer, if self.fetcher.is_some() { 1 } else { 0 });
+            if go == pq::pq_go_declined() {
+                self.status(r, PackState::Declined, 0, "", "", "");
+                self.note(pq::pq_note_declined(), r, "");
+            } else if go == pq::pq_go_unavailable() {
+                let why = if self.mode != Mode::Auto { "the network is not used in this mode" } else { "no fetcher" };
+                self.status(r, PackState::Failed, 0, "", why, "");
+                self.note(pq::pq_note_unavailable(), r, why);
+            } else if go == pq::pq_go_install() {
+                self.status(r, PackState::Verifying, 0, "", "", "");
+                if let Some(why) = Self::verify(&provided, r) {
+                    self.status(r, PackState::Failed, 0, "", &why, "");
+                    self.note(pq::pq_note_provide_failed(), r, &why);
+                    return None;
+                }
+                return Some(self.keep(r, provided, "provided"));
+            } else if go == pq::pq_go_fetch() {
+                return self.download(r);
+            } else {
+                self.status(r, PackState::Missing, 0, "", "", "");
+                self.note(pq::pq_note_deferred(), r, "");
+            }
+            None
+        }
+
+        fn download(&self, r: &PackRequest) -> Option<Rc<Vec<u8>>> {
+            self.status(r, PackState::Queued, 0, "", "", "");
+            let fetcher = self.fetcher.clone()?;
+            let (mut what, mut why) = (pq::pq_note_fetch_failed(), "no URL a fetcher may use".to_string());
+            for url in &r.urls {
+                if pq::pq_url_ok(url.as_bytes()) != 1 { continue; }
+                self.status(r, PackState::Downloading, 0, url, "", "");
+                if self.event(r, PackEventKind::Start, 0, url, "") { return self.cancelled(r, url); }
+                let got = fetcher(url, r.bytes, &mut |done| self.event(r, PackEventKind::Progress, done, url, ""));
+                let data = match got {
+                    Err(e) if e == CANCELLED => return self.cancelled(r, url),
+                    Err(e) => {
+                        what = pq::pq_note_fetch_failed(); why = format!("{url}: {e}");
+                        self.event(r, PackEventKind::Failed, 0, url, &why);
+                        continue;
+                    }
+                    Ok(d) => d,
+                };
+                self.status(r, PackState::Verifying, data.len() as u64, url, "", "");
+                if let Some(v) = Self::verify(&data, r) {
+                    what = pq::pq_note_hash_mismatch(); why = format!("{url}: {v}");
+                    self.event(r, PackEventKind::Failed, 0, url, &why);
+                    continue;
+                }
+                self.event(r, PackEventKind::Done, r.bytes, url, "");
+                return Some(self.keep(r, data, "download"));
+            }
+            self.status(r, PackState::Failed, 0, "", &why, "");
+            self.note(what, r, &why);
+            None
+        }
+
+        fn cancelled(&self, r: &PackRequest, url: &str) -> Option<Rc<Vec<u8>>> {
+            self.event(r, PackEventKind::Cancelled, 0, url, "");
+            self.status(r, PackState::Failed, 0, url, "cancelled", "");
+            self.note(pq::pq_note_cancelled(), r, "");
+            None
+        }
+    }
+}

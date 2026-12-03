@@ -391,7 +391,7 @@ public sealed class Engine {
         }
 
         // Optional font packs registered by FontPack, by catalogue face id.
-        internal readonly System.Collections.Generic.Dictionary<int, byte[]> Packs = new();
+        internal readonly System.Collections.Generic.Dictionary<int, byte[]> FontPackBytes = new();
 
         // Registers an optional font pack: `arabic`, `hebrew`, `devanagari`,
         // `bengali`, `thai`, `cjk-jp`, `cjk-kr`, `cjk-sc` or `cjk-tc` (SPEC
@@ -439,18 +439,18 @@ public sealed class Engine {
         }
 
         private Config FontPack(int id, byte[] font) {
-            if (Packs.Count == 0) {
-                Resolver("nome-font", url => Packs.TryGetValue(nome.Bundledfonts.BfId(System.Text.Encoding.UTF8.GetBytes(url)), out var b)
+            if (FontPackBytes.Count == 0) {
+                Resolver("nome-font", url => FontPackBytes.TryGetValue(nome.Bundledfonts.BfId(System.Text.Encoding.UTF8.GetBytes(url)), out var b)
                     ? nome.Resources.Outcome.Found(b) : nome.Resources.Outcome.Absent());
             }
-            if (!Packs.ContainsKey(id)) {
+            if (!FontPackBytes.ContainsKey(id)) {
                 var cs = nome.Port.NewCells();
                 int n = nome.Bundledfonts.BfPackFill(id, cs);
                 var css = new byte[n];
                 for (int i = 0; i < n; i++) css[i] = (byte) nome.Port.CellsAt(cs, i);
                 Sheet(System.Text.Encoding.UTF8.GetString(css), 0);
             }
-            Packs[id] = font;
+            FontPackBytes[id] = font;
             return this;
         }
 
@@ -491,6 +491,52 @@ public sealed class Engine {
         }
 
         // The provider `ctx.acquire` asks.
+        // Who answers this config's pack requests (D1462); null asks nothing.
+        internal nome.Packs PacksAnswer;
+
+        // The pack requests' answerer (D1462): what a render's warnings need
+        // from nome's catalogue, obtained, registered on a copy of the config
+        // and rendered again by `Render`. Null (the default) asks nothing.
+        public Config Packs(nome.Packs p) {
+            PacksAnswer = p;
+            return this;
+        }
+
+        // A config whose registrations may grow without touching this one.
+        internal Config Copy() {
+            var n = new Config();
+            foreach (var kv in Settings) n.Settings[kv.Key] = kv.Value;
+            foreach (var kv in Limits) n.Limits[kv.Key] = kv.Value;
+            nome.Port.CellsAppend(n.Job, Job, 0, nome.Port.CellsLen(Job));
+            n.EntropySource = EntropySource;
+            n.ViewportWidth = ViewportWidth;
+            n.ViewportHeight = ViewportHeight;
+            n.RootFontSize = RootFontSize;
+            n.DevicePixelRatio = DevicePixelRatio;
+            n.Encoding = Encoding;
+            n.BaseURL = BaseURL;
+            n.SheetSrc.AddRange(SheetSrc);
+            n.SheetOrigin.AddRange(SheetOrigin);
+            for (int i = 0; i < ResolverScheme.Count; i++) {
+                if (ResolverScheme[i] == "nome-font" && FontPackBytes.Count > 0) continue;
+                n.Resolver(ResolverScheme[i], ResolverFn[i]);
+            }
+            nome.Port.CellsAppend(n.Hyph, Hyph, 0, nome.Port.CellsLen(Hyph));
+            if (FontPackBytes.Count > 0) {
+                foreach (var kv in FontPackBytes) n.FontPackBytes[kv.Key] = kv.Value;
+                var m = n.FontPackBytes;
+                n.Resolver("nome-font", url => m.TryGetValue(nome.Bundledfonts.BfId(System.Text.Encoding.UTF8.GetBytes(url)), out var b)
+                    ? nome.Resources.Outcome.Found(b) : nome.Resources.Outcome.Absent());
+            }
+            n.ExpanderName.AddRange(ExpanderName);
+            n.ExpanderFn.AddRange(ExpanderFn);
+            n.ExpanderToken.AddRange(ExpanderToken);
+            n.ExpanderHasToken.AddRange(ExpanderHasToken);
+            n.TheProvider = TheProvider;
+            n.PacksAnswer = PacksAnswer;
+            return n;
+        }
+
         public Config Provider(nome.Provider p) {
             TheProvider = p;
             return this;
@@ -925,7 +971,17 @@ public sealed class Engine {
     public byte[] Render(string source, nome.Medium m) {
         nome.Document d = Expand(source);
         d.Resolve(this);
-        return Emit(Project(d, m), d);
+        nome.Projection p = Project(d, m);
+        // D1462: what the config's `Packs` obtained for this render's
+        // warnings, registered on a copy and rendered again; with none, or
+        // nothing missing, this is the render it always was.
+        var ps = cfg.PacksAnswer;
+        if (ps != null && ps.Mode() != nome.Packs.Never) {
+            var next = cfg.Copy();
+            next.PacksAnswer = null;
+            if (ps.Answer(next, p) > 0) return new Engine(next).Render(source, m);
+        }
+        return Emit(p, d);
     }
 
     public Document Expand(string source) { long started=System.Diagnostics.Stopwatch.GetTimestamp(); Document result=ExpandStage(source);nome.Limits.LkStage(System.Diagnostics.Stopwatch.GetElapsedTime(started).Ticks*100); return result; }

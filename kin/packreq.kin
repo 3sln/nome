@@ -1,0 +1,554 @@
+;; B15 / D1462: PACK REQUESTS -- what a render needs and nobody registered.
+;;
+;; THE ENGINE SAYS WHAT, THE HOST DOES THE I/O (SPEC 5/8). After a
+;; projection reports a language with no hyphenation dictionary, a Lao,
+;; Khmer or Myanmar run with no word list, or characters no font has, this
+;; module turns those warnings into REQUESTS against nome's pinned
+;; catalogue (`nome.packcat`, release/resources.tsv): the resource that
+;; answers each, its id, kind, the tag it is registered for, its format,
+;; exact size, SHA-256, SPDX licence, whether nome may redistribute it, its
+;; version, the URLs to fetch it from, best first, and what the render falls
+;; back to without it. The hosts' `Packs` (emon's pack SDK, mirrored: a
+;; hook, a fetcher, a cache, events and status) answer them, register what
+;; they got and render again; a request nobody answers changes nothing.
+;;
+;; Also kin's: which action a hook's answer comes to (`pq-action`, emon's
+;; `ad-pack-action`), which URLs a default fetcher may use (`pq-url-ok`:
+;; HTTPS, or HTTP to a loopback host), the integrity verdict (`pq-verify`:
+;; the exact size, then the SHA-256 by `nome.digest`) and the diagnostics
+;; (`pq-note`).
+;;
+;; A REQUEST is one line of tab-separated fields (no field holds a tab or a
+;; newline): reason, want (the document's tag, or the font pack's script
+;; class), kind, id, tag, format, bytes, sha256, licence, use (`ship` or
+;; `fetch-only`), version, URLs (space-separated) and the fallback.
+(ns nome.packreq
+  (:require [nome.lang :refer [I32 Cells Blob Bytes new-cells bytes-push]]
+            [nome.port :refer [cells-len cells-at cells-push cells-set cells-fill cells-drop blob-len blob-u8]]
+            [nome.packcat :refer [pq-cat-size pq-cat-at]]
+            [nome.digest :refer [dg-sha256]]
+            [kin.lang :refer [defdata defn return let set while if comment do
+                              and or + - * < > <= >= == != quot rem]]))
+
+(defdata pq-phrases
+  :emitter nome.lang/phrases
+  :data ["missing-hyphenation" "missing-segmentation" "missing-glyphs"
+         "hyphenation" "segmentation" "font"
+         "https://raw.githubusercontent.com/" "https://cdn.jsdelivr.net/gh/"
+         "/sha256/"
+         "no hyphenation for " ": hyphens: auto breaks only at soft hyphens"
+         "no word list for " ": its runs break only where UAX #14 or overflow-wrap lets them"
+         "no font for " " text: its characters print as missing glyphs"
+         "pack-" "deferred" "declined" "fetch-unavailable" "fetch-failed"
+         "hash-mismatch" "provide-failed" "register-failed" "cancelled"
+         "; fallback: " ": "
+         "arabic" "hebrew" "devanagari" "bengali" "thai" "cjk-jp" "cjk-kr" "cjk-sc" "cjk-tc"
+         "{sha}" "{id}" "{name}"
+         "https://" "http://" "127.0.0.1" "localhost" "[::1]"]
+  :accessors {^I32 pq-phrase-at [^I32 ignored ^I32 i]})
+
+(defn ^I32 pq-p-reason [] (return 0))
+(defn ^I32 pq-p-kind [] (return 3))
+(defn ^I32 pq-p-raw [] (return 6))
+(defn ^I32 pq-p-cdn [] (return 7))
+(defn ^I32 pq-p-sha [] (return 8))
+(defn ^I32 pq-p-fallback [] (return 9))
+(defn ^I32 pq-p-pack [] (return 15))
+(defn ^I32 pq-p-what [] (return 16))
+(defn ^I32 pq-p-then [] (return 24))
+(defn ^I32 pq-p-colon [] (return 25))
+(defn ^I32 pq-p-font [] (return 26))
+(defn ^I32 pq-p-tsha [] (return 35))
+(defn ^I32 pq-p-tid [] (return 36))
+(defn ^I32 pq-p-tname [] (return 37))
+(defn ^I32 pq-p-https [] (return 38))
+(defn ^I32 pq-p-http [] (return 39))
+(defn ^I32 pq-p-loop [] (return 40))
+
+(defn ^I32 pq-say [^:mut ^Bytes out ^I32 k]
+  (let [^I32 start (pq-phrase-at 0 (+ 1 (* k 2)))
+        ^I32 n (pq-phrase-at 0 (+ 2 (* k 2)))
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (bytes-push out (pq-phrase-at 0 (+ start i)))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 pq-copy [^:mut ^Bytes out ^Blob b ^I32 at ^I32 n]
+  (let [^:mut ^I32 i 0]
+    (while (< i n)
+      (do (bytes-push out (blob-u8 b (+ at i)))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 pq-lower [^I32 c]
+  (if (and (>= c 65) (<= c 90)) (return (+ c 32)))
+  (return c))
+
+(defn ^I32 pq-is-phrase [^Blob b ^I32 at ^I32 n ^I32 k]
+  (comment "1 when `b[at..at+n]` is phrase `k`, ASCII case-insensitively.")
+  (let [^I32 start (pq-phrase-at 0 (+ 1 (* k 2)))
+        ^:mut ^I32 i 0]
+    (if (!= n (pq-phrase-at 0 (+ 2 (* k 2)))) (return 0))
+    (while (< i n)
+      (do (if (!= (pq-lower (blob-u8 b (+ at i))) (pq-phrase-at 0 (+ start i))) (return 0))
+          (set i (+ i 1)))))
+  (return 1))
+
+(defn ^I32 pq-starts [^Blob b ^I32 at ^I32 n ^I32 k]
+  (comment "1 when `b[at..at+n]` begins with phrase `k`, case-insensitively.")
+  (let [^I32 m (pq-phrase-at 0 (+ 2 (* k 2)))]
+    (if (< n m) (return 0))
+    (return (pq-is-phrase b at m k))))
+
+(defn ^I32 pq-find [^Blob b ^I32 at ^I32 n ^I32 k]
+  (comment "Where phrase `k` first starts in `b[at..at+n]`, or -1.")
+  (let [^I32 m (pq-phrase-at 0 (+ 2 (* k 2))) ^:mut ^I32 i 0]
+    (while (<= (+ i m) n)
+      (do (if (== (pq-is-phrase b (+ at i) m k) 1) (return (+ at i)))
+          (set i (+ i 1)))))
+  (return -1))
+
+(defn ^I32 pq-same [^Blob a ^I32 aat ^I32 an ^Blob b ^I32 bat ^I32 bn]
+  (comment "1 when the two ranges are the same bytes, ASCII case-insensitively.")
+  (let [^:mut ^I32 i 0]
+    (if (!= an bn) (return 0))
+    (while (< i an)
+      (do (if (!= (pq-lower (blob-u8 a (+ aat i))) (pq-lower (blob-u8 b (+ bat i)))) (return 0))
+          (set i (+ i 1)))))
+  (return 1))
+
+;; ------------------------------------------------------------ the catalogue
+
+(defn ^:pub ^I32 pq-builtin [^:mut ^Bytes out]
+  (comment "nome's pinned catalogue (release/resources.tsv without its comment")
+  (comment "lines) onto `out`; a host passes it, or a replacement, as `cat`.")
+  (let [^I32 n (quot (pq-cat-size 0) 2) ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (bytes-push out (+ (* 64 (pq-cat-at 0 (* i 2))) (pq-cat-at 0 (+ (* i 2) 1))))
+          (set i (+ i 1))))
+    (return n)))
+
+(defn ^I32 pq-stride [] (return 20))
+
+(defn ^:pub ^I32 pq-rows [^Blob cat ^:mut ^Cells rows]
+  (comment "Each row of ten tab-separated fields, as ten (start, length)")
+  (comment "pairs; `#` lines and lines without ten fields are skipped.")
+  (comment "Answers how many rows.")
+  (let [^I32 n (blob-len cat) ^Cells f (new-cells) ^:mut ^I32 at 0 ^:mut ^I32 count 0]
+    (while (< at n)
+      (let [^:mut ^I32 end at]
+        (while (and (< end n) (!= (blob-u8 cat end) 10)) (set end (+ end 1)))
+        (cells-drop f 0)
+        (if (and (< at end) (!= (blob-u8 cat at) 35))
+          (let [^:mut ^I32 s at ^:mut ^I32 j at]
+            (while (<= j end)
+              (do (if (or (== j end) (== (blob-u8 cat j) 9))
+                    (do (cells-push f s) (cells-push f (- j s)) (set s (+ j 1))))
+                  (set j (+ j 1))))
+            (if (== (cells-len f) (pq-stride))
+              (let [^:mut ^I32 k 0]
+                (while (< k (pq-stride)) (do (cells-push rows (cells-at f k)) (set k (+ k 1))))
+                (set count (+ count 1))))))
+        (set at (+ end 1))))
+    (return count)))
+
+(defn ^I32 pq-at [^Cells rows ^I32 r ^I32 field] (return (cells-at rows (+ (* r (pq-stride)) (* field 2)))))
+(defn ^I32 pq-len [^Cells rows ^I32 r ^I32 field] (return (cells-at rows (+ (+ (* r (pq-stride)) (* field 2)) 1))))
+(defn ^I32 pq-kind-of [^Blob cat ^Cells rows ^I32 r]
+  (comment "1 hyphenation, 2 segmentation, 3 font, 4 pack, 0 other: the kind's first letter.")
+  (let [^I32 c (blob-u8 cat (pq-at rows r 0))]
+    (if (== c 104) (return 1))
+    (if (== c 115) (return 2))
+    (if (== c 102) (return 3))
+    (if (== c 112) (return 4))
+    (return 0)))
+
+(defn ^I32 pq-by-id [^Blob cat ^Cells rows ^I32 nrows ^Blob b ^I32 at ^I32 n]
+  (let [^:mut ^I32 r 0]
+    (while (< r nrows)
+      (do (if (== (pq-same cat (pq-at rows r 1) (pq-len rows r 1) b at n) 1) (return r))
+          (set r (+ r 1)))))
+  (return -1))
+
+(defn ^I32 pq-int [^Blob cat ^I32 at ^I32 n]
+  (let [^:mut ^I32 v 0 ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (set v (+ (* v 10) (- (blob-u8 cat (+ at i)) 48)))
+          (set i (+ i 1))))
+    (return v)))
+
+(defn ^I32 pq-better [^Blob want ^I32 wat ^I32 wn ^Blob cat ^I32 tat ^I32 tn]
+  (comment "RFC 4647 lookup's test: the tag is the whole wanted tag or a")
+  (comment "`-`-bounded prefix of it, case-insensitively.")
+  (if (> tn wn) (return 0))
+  (if (== (pq-same want wat tn cat tat tn) 0) (return 0))
+  (if (== tn wn) (return 1))
+  (if (== (blob-u8 want (+ wat tn)) 45) (return 1))
+  (return 0))
+
+(defn ^I32 pq-lookup [^Blob cat ^Cells rows ^I32 nrows ^I32 kind ^Blob want ^I32 wat ^I32 wn
+                      ^:mut ^Cells best]
+  (comment "The dictionary of `kind` for the wanted tag, as the CLI's lookup")
+  (comment "(SPEC 5.3 rule 5): a pack's members for the tags the pack")
+  (comment "registers them for, then every row's own tags; the longest match")
+  (comment "wins and the catalogue's order breaks a tie (packs come first).")
+  (comment "Writes [row tag-at tag-len] to `best`; answers 1 when found.")
+  (let [^:mut ^I32 r 0 ^:mut ^I32 blen -1]
+    (cells-drop best 0)
+    (while (< r nrows)
+      (do (if (== (pq-kind-of cat rows r) 4)
+            (let [^I32 u (pq-at rows r 9) ^I32 un (pq-len rows r 9) ^:mut ^I32 i 5 ^:mut ^I32 s 5]
+              (comment "`pack:TAG=ID+TAG=ID+ID`")
+              (while (<= i un)
+                (do (if (or (== i un) (== (blob-u8 cat (+ u i)) 43))
+                      (let [^:mut ^I32 eq s]
+                        (while (and (< eq i) (!= (blob-u8 cat (+ u eq)) 61)) (set eq (+ eq 1)))
+                        (if (< eq i)
+                          (let [^I32 m (pq-by-id cat rows nrows cat (+ u (+ eq 1)) (- i (+ eq 1)))]
+                            (if (>= m 0)
+                              (if (== (pq-kind-of cat rows m) kind)
+                                (if (> (- eq s) blen)
+                                  (if (== (pq-better want wat wn cat (+ u s) (- eq s)) 1)
+                                    (do (cells-drop best 0)
+                                        (cells-push best m) (cells-push best (+ u s)) (cells-push best (- eq s))
+                                        (set blen (- eq s)))))))))
+                        (set s (+ i 1))))
+                    (set i (+ i 1))))))
+          (if (== (pq-kind-of cat rows r) kind)
+            (let [^I32 t (pq-at rows r 2) ^I32 tn (pq-len rows r 2) ^:mut ^I32 i2 0 ^:mut ^I32 s2 0]
+              (while (<= i2 tn)
+                (do (if (or (== i2 tn) (== (blob-u8 cat (+ t i2)) 44))
+                      (do (if (> (- i2 s2) blen)
+                            (if (== (pq-better want wat wn cat (+ t s2) (- i2 s2)) 1)
+                              (do (cells-drop best 0)
+                                  (cells-push best r) (cells-push best (+ t s2)) (cells-push best (- i2 s2))
+                                  (set blen (- i2 s2)))))
+                          (set s2 (+ i2 1))))
+                    (set i2 (+ i2 1))))))
+          (set r (+ r 1))))
+    (if (>= blen 0) (return 1))
+    (return 0)))
+
+;; ------------------------------------------------------------- font packs
+
+(defn ^:pub ^I32 pq-script-pack [^I32 c]
+  (comment "Which font pack draws code point `c`: 0 arabic, 1 hebrew, 2")
+  (comment "devanagari, 3 bengali, 4 thai, 10 kana, 11 hangul, 12 han (the")
+  (comment "CJK classes `pq-requests` turns into cjk-jp, cjk-kr or cjk-sc),")
+  (comment "-1 none.")
+  (if (or (and (>= c 1536) (<= c 1791)) (or (and (>= c 1872) (<= c 1919)) (or (and (>= c 2208) (<= c 2303))
+          (or (and (>= c 64336) (<= c 65023)) (and (>= c 65136) (<= c 65279)))))) (return 0))
+  (if (or (and (>= c 1424) (<= c 1535)) (and (>= c 64285) (<= c 64335))) (return 1))
+  (if (or (and (>= c 2304) (<= c 2431)) (and (>= c 43232) (<= c 43263))) (return 2))
+  (if (and (>= c 2432) (<= c 2559)) (return 3))
+  (if (and (>= c 3584) (<= c 3711)) (return 4))
+  (if (or (and (>= c 12352) (<= c 12543)) (and (>= c 12784) (<= c 12799))) (return 10))
+  (if (or (and (>= c 4352) (<= c 4607)) (or (and (>= c 12592) (<= c 12687)) (and (>= c 44032) (<= c 55215)))) (return 11))
+  (if (or (and (>= c 19968) (<= c 40959)) (or (and (>= c 13312) (<= c 19903)) (and (>= c 131072) (<= c 205743)))) (return 12))
+  (return -1))
+
+(defn ^I32 pq-hex [^I32 c]
+  (if (and (>= c 48) (<= c 57)) (return (- c 48)))
+  (if (and (>= c 65) (<= c 70)) (return (- c 55)))
+  (if (and (>= c 97) (<= c 102)) (return (- c 87)))
+  (return -1))
+
+(defn ^:pub ^I32 pq-font-packs [^Blob glyphs ^:mut ^Cells out]
+  (comment "The font packs the missing-glyph warning's `U+XXXX` code points")
+  (comment "need, as phrase offsets from `arabic` (0 to 8), in the order the")
+  (comment "text first needs them: CJK text wants cjk-jp when it has kana,")
+  (comment "cjk-kr for hangul and cjk-sc for han without kana. Answers how many.")
+  (let [^I32 n (blob-len glyphs) ^Cells rank (new-cells) ^:mut ^I32 at 0 ^:mut ^I32 next 1]
+    (cells-fill rank 13 0)
+    (while (< (+ at 2) n)
+      (do (if (and (== (blob-u8 glyphs at) 85) (== (blob-u8 glyphs (+ at 1)) 43))
+            (let [^:mut ^I32 j (+ at 2) ^:mut ^I32 c 0]
+              (while (and (< j n) (and (>= (pq-hex (blob-u8 glyphs j)) 0) (< c 1114112)))
+                (do (set c (+ (* c 16) (pq-hex (blob-u8 glyphs j)))) (set j (+ j 1))))
+              (let [^I32 p (pq-script-pack c)]
+                (if (>= p 0)
+                  (if (== (cells-at rank p) 0)
+                    (do (cells-set rank p next) (set next (+ next 1))))))
+              (set at j))
+            (set at (+ at 1)))))
+    (comment "One slot for the CJK group, at its first class's rank.")
+    (let [^:mut ^I32 cjk 0 ^:mut ^I32 k 10]
+      (while (<= k 12)
+        (do (if (> (cells-at rank k) 0)
+              (if (or (== cjk 0) (< (cells-at rank k) cjk)) (set cjk (cells-at rank k))))
+            (set k (+ k 1))))
+      (let [^:mut ^I32 r 1 ^:mut ^I32 count 0]
+        (while (< r next)
+          (do (let [^:mut ^I32 p2 0]
+                (while (<= p2 4)
+                  (do (if (== (cells-at rank p2) r) (do (cells-push out p2) (set count (+ count 1))))
+                      (set p2 (+ p2 1)))))
+              (if (== r cjk)
+                (do (if (> (cells-at rank 10) 0) (do (cells-push out 5) (set count (+ count 1))))
+                    (if (> (cells-at rank 11) 0) (do (cells-push out 6) (set count (+ count 1))))
+                    (if (and (> (cells-at rank 12) 0) (== (cells-at rank 10) 0))
+                      (do (cells-push out 7) (set count (+ count 1))))))
+              (set r (+ r 1))))
+        (return count)))))
+
+;; ------------------------------------------------------------------- URLs
+
+(defn ^I32 pq-mirror [^:mut ^Bytes out ^Blob m ^I32 at ^I32 n ^Blob cat ^Cells rows ^I32 r]
+  (comment "One app mirror for row `r`: a template with `{sha}`, `{id}` and")
+  (comment "`{name}` (the upstream file name) put in, else `BASE/sha256/HEX`.")
+  (let [^I32 brace (pq-find m at n (pq-p-tsha))
+        ^I32 brace2 (pq-find m at n (pq-p-tid))
+        ^I32 brace3 (pq-find m at n (pq-p-tname))]
+    (if (and (< brace 0) (and (< brace2 0) (< brace3 0)))
+      (let [^:mut ^I32 e n]
+        (while (and (> e 0) (== (blob-u8 m (+ at (- e 1))) 47)) (set e (- e 1)))
+        (pq-copy out m at e)
+        (pq-say out (pq-p-sha))
+        (pq-copy out cat (pq-at rows r 5) (pq-len rows r 5))
+        (return 0)))
+    (let [^:mut ^I32 i 0 ^I32 u (pq-at rows r 9) ^I32 un (pq-len rows r 9) ^:mut ^I32 slash 0]
+      (let [^:mut ^I32 q 0]
+        (while (< q un) (do (if (== (blob-u8 cat (+ u q)) 47) (set slash (+ q 1))) (set q (+ q 1)))))
+      (while (< i n)
+        (if (== (pq-starts m (+ at i) (- n i) (pq-p-tsha)) 1)
+          (do (pq-copy out cat (pq-at rows r 5) (pq-len rows r 5)) (set i (+ i 5)))
+          (if (== (pq-starts m (+ at i) (- n i) (pq-p-tid)) 1)
+            (do (pq-copy out cat (pq-at rows r 1) (pq-len rows r 1)) (set i (+ i 4)))
+            (if (== (pq-starts m (+ at i) (- n i) (pq-p-tname)) 1)
+              (do (pq-copy out cat (+ u slash) (- un slash)) (set i (+ i 6)))
+              (do (bytes-push out (blob-u8 m (+ at i))) (set i (+ i 1))))))))
+    (return 0)))
+
+(defn ^:pub ^I32 pq-urls [^Blob cat ^Cells rows ^I32 r ^Blob mirrors ^I32 replace ^:mut ^Bytes out]
+  (comment "Row `r`'s URLs, space-separated, best first: its pinned URL and,")
+  (comment "for a raw.githubusercontent.com one, the same commit's file on")
+  (comment "jsDelivr; then the app's mirrors (comma- or newline-separated);")
+  (comment "with `replace` 1 and any mirror, the app's alone. Answers how many.")
+  (let [^I32 mn (blob-len mirrors) ^:mut ^I32 count 0 ^:mut ^I32 any 0]
+    (let [^:mut ^I32 x 0]
+      (while (< x mn)
+        (do (if (and (!= (blob-u8 mirrors x) 32) (and (!= (blob-u8 mirrors x) 44) (!= (blob-u8 mirrors x) 10)))
+              (set any 1))
+            (set x (+ x 1)))))
+    (if (or (== replace 0) (== any 0))
+      (let [^I32 u (pq-at rows r 9) ^I32 un (pq-len rows r 9)]
+        (pq-copy out cat u un)
+        (set count 1)
+        (if (== (pq-starts cat u un (pq-p-raw)) 1)
+          (let [^I32 rest (+ u 34) ^:mut ^I32 seg 0 ^:mut ^I32 i 0]
+            (comment "OWNER/REPO/REF/PATH -> gh/OWNER/REPO@REF/PATH")
+            (bytes-push out 32)
+            (pq-say out (pq-p-cdn))
+            (while (< i (- un 34))
+              (let [^I32 c (blob-u8 cat (+ rest i))]
+                (if (== c 47) (set seg (+ seg 1)))
+                (if (and (== c 47) (== seg 2)) (bytes-push out 64) (bytes-push out c))
+                (set i (+ i 1))))
+            (set count 2)))))
+    (let [^:mut ^I32 s 0 ^:mut ^I32 j 0]
+      (while (<= j mn)
+        (do (if (or (== j mn) (or (== (blob-u8 mirrors j) 44) (== (blob-u8 mirrors j) 10)))
+              (let [^:mut ^I32 a s ^:mut ^I32 b j]
+                (while (and (< a b) (== (blob-u8 mirrors a) 32)) (set a (+ a 1)))
+                (while (and (> b a) (or (== (blob-u8 mirrors (- b 1)) 32) (== (blob-u8 mirrors (- b 1)) 13))) (set b (- b 1)))
+                (if (> b a)
+                  (do (if (> count 0) (bytes-push out 32))
+                      (pq-mirror out mirrors a (- b a) cat rows r)
+                      (set count (+ count 1))))
+                (set s (+ j 1))))
+            (set j (+ j 1)))))
+    (return count)))
+
+(defn ^:pub ^I32 pq-url-ok [^Blob url]
+  (comment "Whether a default fetcher may ask `url`: HTTPS anywhere, HTTP")
+  (comment "only to a loopback host (127.0.0.1, localhost, [::1]) -- a test")
+  (comment "server or a local mirror. Never another scheme.")
+  (let [^I32 n (blob-len url)]
+    (if (== (pq-starts url 0 n (pq-p-https)) 1) (if (> n 8) (return 1)))
+    (if (== (pq-starts url 0 n (pq-p-http)) 1)
+      (let [^:mut ^I32 k (pq-p-loop)]
+        (while (<= k (+ (pq-p-loop) 2))
+          (do (if (== (pq-starts url 7 (- n 7) k) 1)
+                (let [^I32 e (+ 7 (pq-phrase-at 0 (+ 2 (* k 2))))]
+                  (if (== e n) (return 1))
+                  (if (or (== (blob-u8 url e) 58) (== (blob-u8 url e) 47)) (return 1))))
+              (set k (+ k 1))))))
+    (return 0)))
+
+;; --------------------------------------------------------------- requests
+
+(defn ^I32 pq-listed [^Blob have ^Blob cat ^I32 at ^I32 n]
+  (comment "1 when `cat[at..at+n]` is a line of `have`.")
+  (let [^I32 hn (blob-len have) ^:mut ^I32 s 0 ^:mut ^I32 j 0]
+    (while (<= j hn)
+      (do (if (or (== j hn) (== (blob-u8 have j) 10))
+            (do (if (== (pq-same have s (- j s) cat at n) 1) (return 1))
+                (set s (+ j 1))))
+          (set j (+ j 1)))))
+  (return 0))
+
+(defn ^I32 pq-done [^Cells done ^Blob cat ^I32 r ^I32 tat ^I32 tn]
+  (comment "1 when row `r` was already asked for the same tag.")
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len done))
+      (do (if (== (cells-at done i) r)
+            (if (== (pq-same cat (cells-at done (+ i 1)) (cells-at done (+ i 2)) cat tat tn) 1) (return 1)))
+          (set i (+ i 3)))))
+  (return 0))
+
+(defn ^I32 pq-line [^:mut ^Bytes out ^Blob cat ^Cells rows ^I32 r ^I32 reason ^Blob want ^I32 wat ^I32 wn
+                    ^I32 tat ^I32 tn ^Blob mirrors ^I32 replace]
+  (comment "One request line; see the namespace comment for its fields.")
+  (let [^I32 kind (pq-kind-of cat rows r)]
+    (pq-say out (+ (pq-p-reason) reason)) (bytes-push out 9)
+    (pq-copy out want wat wn) (bytes-push out 9)
+    (pq-copy out cat (pq-at rows r 0) (pq-len rows r 0)) (bytes-push out 9)
+    (pq-copy out cat (pq-at rows r 1) (pq-len rows r 1)) (bytes-push out 9)
+    (pq-copy out cat tat tn) (bytes-push out 9)
+    (let [^:mut ^I32 f 3]
+      (while (<= f 8)
+        (do (pq-copy out cat (pq-at rows r f) (pq-len rows r f)) (bytes-push out 9)
+            (set f (+ f 1)))))
+    (pq-urls cat rows r mirrors replace out) (bytes-push out 9)
+    (pq-say out (+ (pq-p-fallback) (* 2 (- kind 1))))
+    (pq-copy out cat tat tn)
+    (pq-say out (+ (+ (pq-p-fallback) (* 2 (- kind 1))) 1))
+    (bytes-push out 10))
+  (return 0))
+
+(defn ^I32 pq-dicts [^Blob list ^I32 kind ^Blob have ^Blob cat ^Cells rows ^I32 nrows
+                    ^Blob mirrors ^I32 replace ^:mut ^Cells done ^:mut ^Bytes out]
+  (comment "The requests for one missing-dictionary list (`pl, cy`; a")
+  (comment "trailing `; and more` is not a tag). Answers how many.")
+  (let [^I32 n (blob-len list) ^Cells best (new-cells) ^:mut ^I32 s 0 ^:mut ^I32 j 0 ^:mut ^I32 count 0]
+    (while (<= j n)
+      (do (if (or (== j n) (or (== (blob-u8 list j) 44) (or (== (blob-u8 list j) 59) (== (blob-u8 list j) 32))))
+            (do (if (> j s)
+                  (if (== (pq-lookup cat rows nrows kind list s (- j s) best) 1)
+                    (let [^I32 r (cells-at best 0) ^I32 tat (cells-at best 1) ^I32 tn (cells-at best 2)]
+                      (if (and (== (pq-done done cat r tat tn) 0)
+                               (== (pq-listed have cat (pq-at rows r 1) (pq-len rows r 1)) 0))
+                        (do (cells-push done r) (cells-push done tat) (cells-push done tn)
+                            (pq-line out cat rows r (- kind 1) list s (- j s) tat tn mirrors replace)
+                            (set count (+ count 1)))))))
+                (set s (+ j 1))))
+          (set j (+ j 1))))
+    (return count)))
+
+(defn ^I32 pq-font-row [^Blob cat ^Cells rows ^I32 nrows ^I32 k]
+  (comment "The font row whose tags field is phrase `k` (a pack's name), or -1.")
+  (let [^:mut ^I32 r 0]
+    (while (< r nrows)
+      (do (if (== (pq-kind-of cat rows r) 3)
+            (if (== (pq-is-phrase cat (pq-at rows r 2) (pq-len rows r 2) k) 1) (return r)))
+          (set r (+ r 1)))))
+  (return -1))
+
+(defn ^:pub ^I32 pq-requests [^Blob hyph ^Blob seg ^Blob glyphs ^Blob have ^Blob cat
+                              ^Blob mirrors ^I32 replace ^:mut ^Bytes out]
+  (comment "The requests a render's warnings come to: `hyph` and `seg` the")
+  (comment "projection's missing-dictionary lists (`pl, cy`), `glyphs` its")
+  (comment "missing-glyph text, `have` the ids already registered or already")
+  (comment "answered, one a line (asked for again they would change nothing),")
+  (comment "`cat` the catalogue (`pq-builtin`'s or a replacement), `mirrors`")
+  (comment "and `replace` the app's mirrors. Hyphenation first, then")
+  (comment "segmentation, then fonts, each in the warning's order, one request")
+  (comment "per resource and tag. A tag the catalogue cannot answer asks for")
+  (comment "nothing. Answers how many lines it wrote.")
+  (if (and (== (blob-len hyph) 0) (and (== (blob-len seg) 0) (== (blob-len glyphs) 0))) (return 0))
+  (let [^Cells rows (new-cells) ^Cells done (new-cells) ^Cells packs (new-cells)
+        ^I32 nrows (pq-rows cat rows)
+        ^:mut ^I32 count (pq-dicts hyph 1 have cat rows nrows mirrors replace done out)]
+    (set count (+ count (pq-dicts seg 2 have cat rows nrows mirrors replace done out)))
+    (pq-font-packs glyphs packs)
+    (let [^:mut ^I32 i 0]
+      (while (< i (cells-len packs))
+        (let [^I32 r (pq-font-row cat rows nrows (+ (pq-p-font) (cells-at packs i)))]
+          (if (>= r 0)
+            (if (== (pq-listed have cat (pq-at rows r 1) (pq-len rows r 1)) 0)
+              (let [^I32 nat (pq-at rows r 2) ^I32 nn (pq-len rows r 2)]
+                (pq-line out cat rows r 2 cat nat nn nat nn mirrors replace)
+                (set count (+ count 1)))))
+          (set i (+ i 1)))))
+    (return count)))
+
+;; ------------------------------------------------------ actions and checks
+
+;; Modes (emon's): NEVER asks no hook and fetches nothing -- the library's
+;; default, so a config without packs renders as it always did; CACHE asks
+;; the hook and uses what is present but never the network; AUTO fetches.
+(defn ^:pub ^I32 pq-never [] (return 1))
+(defn ^:pub ^I32 pq-cache [] (return 2))
+(defn ^:pub ^I32 pq-auto [] (return 3))
+;; A hook's answers (emon's `PackAction`, and DEFER is emon's none).
+(defn ^:pub ^I32 pq-defer [] (return 0))
+(defn ^:pub ^I32 pq-fetch [] (return 1))
+(defn ^:pub ^I32 pq-provide [] (return 2))
+(defn ^:pub ^I32 pq-decline [] (return 3))
+;; What happens: the outcome `pq-action` answers.
+(defn ^:pub ^I32 pq-go-unread [] (return 0))
+(defn ^:pub ^I32 pq-go-use [] (return 1))
+(defn ^:pub ^I32 pq-go-fetch [] (return 2))
+(defn ^:pub ^I32 pq-go-install [] (return 3))
+(defn ^:pub ^I32 pq-go-declined [] (return 4))
+(defn ^:pub ^I32 pq-go-unavailable [] (return 5))
+
+(defn ^:pub ^I32 pq-action [^I32 present ^I32 mode ^I32 hooked ^I32 answer ^I32 fetcher]
+  (comment "emon's `ad-pack-action` for nome: what a request comes to.")
+  (comment "Present (in memory or a verified cache file) is used; NEVER")
+  (comment "leaves it unread; with no hook AUTO fetches and CACHE leaves it")
+  (comment "unread; a hook's FETCH fetches under AUTO with a fetcher and is")
+  (comment "unavailable otherwise; PROVIDE installs, DECLINE declines, DEFER")
+  (comment "(or anything else) leaves it unread for this render.")
+  (if (== present 1) (return (pq-go-use)))
+  (if (== mode (pq-never)) (return (pq-go-unread)))
+  (let [^:mut ^I32 want answer]
+    (if (== hooked 0)
+      (if (== mode (pq-auto)) (set want (pq-fetch)) (set want (pq-defer))))
+    (if (== want (pq-fetch))
+      (do (if (and (== mode (pq-auto)) (== fetcher 1)) (return (pq-go-fetch)))
+          (return (pq-go-unavailable))))
+    (if (== want (pq-provide)) (return (pq-go-install)))
+    (if (== want (pq-decline)) (return (pq-go-declined)))
+    (return (pq-go-unread))))
+
+(defn ^:pub ^I32 pq-verify [^Blob data ^I32 size ^Blob sha]
+  (comment "THE CHECK EVERY BYTE PASSES before it is registered or cached,")
+  (comment "whatever its source (cache, provided, downloaded): 0 when `data` is")
+  (comment "exactly `size` bytes whose SHA-256 is `sha` (64 hex digits, any")
+  (comment "case), 1 for another size, 2 for another digest.")
+  (if (!= (blob-len data) size) (return 1))
+  (if (!= (blob-len sha) 64) (return 2))
+  (let [^Cells msg (new-cells) ^Cells d (new-cells) ^:mut ^I32 i 0]
+    (while (< i size) (do (cells-push msg (blob-u8 data i)) (set i (+ i 1))))
+    (dg-sha256 msg d)
+    (let [^:mut ^I32 k 0]
+      (while (< k 32)
+        (do (if (!= (cells-at d k) (+ (* 16 (pq-hex (blob-u8 sha (* k 2)))) (pq-hex (blob-u8 sha (+ (* k 2) 1)))))
+              (return 2))
+            (if (or (< (pq-hex (blob-u8 sha (* k 2))) 0) (< (pq-hex (blob-u8 sha (+ (* k 2) 1))) 0)) (return 2))
+            (set k (+ k 1)))))
+    (return 0)))
+
+;; Diagnostics, `pack-WHAT:ID[: DETAIL]; fallback: FALLBACK`.
+(defn ^:pub ^I32 pq-note-deferred [] (return 0))
+(defn ^:pub ^I32 pq-note-declined [] (return 1))
+(defn ^:pub ^I32 pq-note-unavailable [] (return 2))
+(defn ^:pub ^I32 pq-note-fetch-failed [] (return 3))
+(defn ^:pub ^I32 pq-note-hash-mismatch [] (return 4))
+(defn ^:pub ^I32 pq-note-provide-failed [] (return 5))
+(defn ^:pub ^I32 pq-note-register-failed [] (return 6))
+(defn ^:pub ^I32 pq-note-cancelled [] (return 7))
+
+(defn ^:pub ^I32 pq-note [^I32 what ^Blob id ^Blob detail ^Blob fallback ^:mut ^Bytes out]
+  (comment "The diagnostic a request that ends without its bytes leaves; the")
+  (comment "render goes on with the fallback (never an error).")
+  (pq-say out (pq-p-pack))
+  (pq-say out (+ (pq-p-what) what))
+  (bytes-push out 58)
+  (pq-copy out id 0 (blob-len id))
+  (if (> (blob-len detail) 0) (do (pq-say out (pq-p-colon)) (pq-copy out detail 0 (blob-len detail))))
+  (pq-say out (pq-p-then))
+  (pq-copy out fallback 0 (blob-len fallback))
+  (return 0))

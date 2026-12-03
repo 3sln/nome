@@ -174,6 +174,9 @@ ROUTES.update({'/pl.pat': (200, {}, pl), '/kw.pat': (200, {}, kw), '/cy.pat': (2
 # B14/B15: a Lao word list (ICU's format), fetched for a run no list answers.
 lo = '# test\nເຈົ້າ\nເວົ້າ\nພາສາ\nອັງກິດ\nໄດ້\nບໍ່\n'.encode()
 ROUTES['/lo.txt'] = (200, {}, lo)
+# D1462: a copyleft-only dictionary is the user's choice.
+eo = 'a1 o1\n'.encode()
+ROUTES['/eo.pat'] = (200, {}, eo)
 def row(kind, id_, tags, fmt, data, path, use='ship', size=None):
     return '\t'.join([kind, id_, tags, fmt, str(size or len(data)), sha(data), 'MIT', use, '1', base + path])
 catalogue = work / 'catalogue.tsv'
@@ -190,6 +193,7 @@ catalogue.write_text('# test catalogue\n' + '\n'.join([
     '\t'.join(['pack', 'pack/hyphenation-de', 'de', 'nomepack', '100', sha(b'de'), 'MIT', 'ship', '1', 'pack:de=test/de-1996']),
     row('hyphenation', 'test/de-1996', 'de-1996', 'tex', de, '/de.tex'),
     row('segmentation', 'test/lo', 'lo', 'icu', lo, '/lo.txt'),
+    '\t'.join(['hyphenation', 'test/eo', 'eo', 'pat', str(len(eo)), sha(eo), 'GPL-2.0-only', 'fetch-only', '1', base + '/eo.pat']),
     '\t'.join(['pack', 'pack/test-lao', 'lo', 'nomepack', '100', sha(b'lao'), 'MIT', 'ship', '1', 'pack:lo=test/lo'])]) + '\n')
 check(cat['font/devanagari'][5] == sha(dev), 'the vendored Devanagari face is the catalogue\'s pack')
 plain = work / 'plain.tsv'; plain.write_text(row('hyphenation', 'test/pl', 'pl', 'pat', pl, '/pl.pat').replace('https://', 'http://') + '\n')
@@ -250,7 +254,7 @@ try:
 
     r, cynone = render(cydoc, '--offline')
     r, cyauto = render(cydoc)
-    check(r.returncode == 0 and 'sha256 mismatch' in r.stderr and cyauto == cynone and not cached(cy) and not cached(cy[:-2] + b'X\n') and tmp_empty(),
+    check(r.returncode == 0 and 'SHA-256 mismatch' in r.stderr and cyauto == cynone and not cached(cy) and not cached(cy[:-2] + b'X\n') and tmp_empty(),
           'served bytes with another digest are refused, nothing is kept, the render warns', r.stderr)
     r = nome('resources', 'fetch', 'test/big')
     check(r.returncode != 0 and not cached(kw) and tmp_empty() and ('size' in r.stderr.lower() or 'maximum file size' in r.stderr.lower()),
@@ -278,6 +282,28 @@ try:
           'a missing word list is fetched once, verified, cached, and the render is the registered one', f'{LOG} {r.stderr}')
     r, lpack = render(laodoc, '--pack', 'test-lao', '--offline')
     check(r.returncode == 0 and lpack == lfile, '--pack registers a pack\'s word list member', r.stderr)
+    # D1462: pack requests. A copyleft-only (fetch-only) dictionary is never
+    # fetched without consent: declined with its licence and URL shown, and
+    # fetched with --accept-licences. A font pack is fetched only with
+    # --fetch-fonts, and otherwise named in a hint.
+    eodoc = work / 'eo.html'
+    eodoc.write_text(doc.read_text().replace('lang="pl"', 'lang="eo"'), encoding='utf-8')
+    r, eonone = render(eodoc)
+    check(r.returncode == 0 and '/eo.pat' not in LOG and 'GPL-2.0-only, which nome does not redistribute' in r.stderr
+          and '--accept-licences' in r.stderr and 'missing-hyphenation: no dictionary for eo' in r.stderr and not cached(eo),
+          'a fetch-only dictionary is declined without consent, its licence and URL shown', r.stderr)
+    r, eoyes = render(eodoc, '--accept-licences')
+    check(r.returncode == 0 and LOG.count('/eo.pat') == 1 and cached(eo) and eoyes != eonone and 'missing-hyphenation' not in r.stderr,
+          '--accept-licences fetches it into the cache and it hyphenates', f'{LOG} {r.stderr}')
+    devdoc = work / 'dev.html'
+    devdoc.write_text('<!doctype html><meta charset="utf-8"><p lang="hi">\u0928\u092e\u0938\u094d\u0924\u0947</p>', encoding='utf-8')
+    r, devnone = render(devdoc)
+    check(r.returncode == 0 and '/dev.ttf' not in LOG and '`--font-pack devanagari`' in r.stderr and 'missing-glyphs' in r.stderr,
+          'a script no font draws names its font pack, fetching nothing', r.stderr)
+    r, devyes = render(devdoc, '--fetch-fonts')
+    check(r.returncode == 0 and LOG.count('/dev.ttf') == 1 and devyes != devnone and 'missing-glyphs' not in r.stderr and cached(dev),
+          '--fetch-fonts fetches the pack and the text is drawn', f'{LOG} {r.stderr}')
+    (cache / 'resources/sha256' / sha(dev)).unlink()  # later checks start without the face cached
     r = nome('resources', 'fetch', 'lo')
     check(r.returncode == 0, '`nome resources fetch lo` finds the word list by its tag', r.stdout + r.stderr)
 
